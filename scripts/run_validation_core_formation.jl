@@ -9,6 +9,8 @@ using .CoreFormationValidation:
     RAINOUT_CASE_ID,
     R_PLANET_PERC,
     R_PLANET_RAINOUT,
+    T_FORM_YR_PERC,
+    T_FORM_YR_RAINOUT,
     N_STEPS_PERC,
     N_STEPS_RAINOUT,
     DT_YR_CASE,
@@ -29,81 +31,42 @@ const RUNS = (
     ("rainout_nx65_noset", :rainout, 65, K_METAL_PERM_CASE, true, false),
 )
 
+function write_csv(path::String, header::String, cols...)
+    open(path, "w") do io
+        println(io, header)
+        for row in zip(cols...)
+            println(io, join(row, ","))
+        end
+    end
+    return nothing
+end
+
 """
     write_1d_outputs(outdir, ref_perc, ref_rain) -> Nothing
 
 Write 1-D radial profiles and normalized core-growth histories to `outdir`.
 """
 function write_1d_outputs(outdir::String, ref_perc, ref_rain)
-    open(joinpath(outdir, "profile_1d_perc.csv"), "w") do io
-        println(io, "r_m,r_frac,xfe,tmax_K,phi_d")
-        for i in eachindex(ref_perc.r)
-            println(
-                io,
-                join(
-                    (
-                        ref_perc.r[i],
-                        ref_perc.r[i] / R_PLANET_PERC,
-                        ref_perc.Xfe[i],
-                        ref_perc.T_max[i],
-                        ref_perc.phi_d[i],
-                    ),
-                    ",",
-                ),
-            )
-        end
-    end
-    open(joinpath(outdir, "profile_1d_rainout.csv"), "w") do io
-        println(io, "r_m,r_frac,xfe,tmax_K,phi_d")
-        for i in eachindex(ref_rain.r)
-            println(
-                io,
-                join(
-                    (
-                        ref_rain.r[i],
-                        ref_rain.r[i] / R_PLANET_RAINOUT,
-                        ref_rain.Xfe[i],
-                        ref_rain.T_max[i],
-                        ref_rain.phi_d[i],
-                    ),
-                    ",",
-                ),
-            )
-        end
-    end
-    open(joinpath(outdir, "history_1d_perc.csv"), "w") do io
-        println(io, "step,t_myr,rcore_m,rc_frac")
-        for s in eachindex(ref_perc.rcore_hist)
-            println(
-                io,
-                join(
-                    (
-                        s,
-                        s * DT_YR_CASE * 1.0e-6,
-                        ref_perc.rcore_hist[s],
-                        ref_perc.rcore_hist[s] / R_PLANET_PERC,
-                    ),
-                    ",",
-                ),
-            )
-        end
-    end
-    open(joinpath(outdir, "history_1d_rainout.csv"), "w") do io
-        println(io, "step,t_myr,rcore_m,rc_frac")
-        for s in eachindex(ref_rain.rcore_hist)
-            println(
-                io,
-                join(
-                    (
-                        s,
-                        s * DT_YR_CASE * 1.0e-6,
-                        ref_rain.rcore_hist[s],
-                        ref_rain.rcore_hist[s] / R_PLANET_RAINOUT,
-                    ),
-                    ",",
-                ),
-            )
-        end
+    for (sfx, ref, rp) in
+        (("perc", ref_perc, R_PLANET_PERC), ("rainout", ref_rain, R_PLANET_RAINOUT))
+        write_csv(
+            joinpath(outdir, "profile_1d_$(sfx).csv"),
+            "r_m,r_frac,xfe,tmax_K,phi_d",
+            ref.r,
+            ref.r ./ rp,
+            ref.Xfe,
+            ref.T_max,
+            ref.phi_d,
+        )
+        steps = eachindex(ref.rcore_hist)
+        write_csv(
+            joinpath(outdir, "history_1d_$(sfx).csv"),
+            "step,t_myr,rcore_m,rc_frac",
+            steps,
+            (steps .* DT_YR_CASE) .* 1.0e-6,
+            ref.rcore_hist,
+            ref.rcore_hist ./ rp,
+        )
     end
     return nothing
 end
@@ -116,56 +79,51 @@ Execute one entry of `RUNS`, write `profile_<tag>.csv`, `history_<tag>.csv`, and
 """
 function run_entry(outdir::String, entry, ref_perc, ref_rain)
     tag, kind, nx, k_ref, p_on, s_on = entry
-    if kind === :perc
-        case_id = CASE_ID
-        rp = R_PLANET_PERC
-        tf_myr = 0.85
-        nst = N_STEPS_PERC
-        t = @elapsed r = run_percolation_case(;
-            Nx=nx,
-            k_metal_ref=k_ref,
-            percolation_active=p_on,
-            settling_active=s_on,
-            reference=ref_perc,
+    runner, ref, case_id, rp, tf_myr, nst = if kind === :perc
+        (
+            run_percolation_case,
+            ref_perc,
+            CASE_ID,
+            R_PLANET_PERC,
+            T_FORM_YR_PERC * 1.0e-6,
+            N_STEPS_PERC,
         )
     else
-        case_id = RAINOUT_CASE_ID
-        rp = R_PLANET_RAINOUT
-        tf_myr = 0.35
-        nst = N_STEPS_RAINOUT
-        t = @elapsed r = run_rainout_case(;
-            Nx=nx,
-            k_metal_ref=k_ref,
-            percolation_active=p_on,
-            settling_active=s_on,
-            reference=ref_rain,
+        (
+            run_rainout_case,
+            ref_rain,
+            RAINOUT_CASE_ID,
+            R_PLANET_RAINOUT,
+            T_FORM_YR_RAINOUT * 1.0e-6,
+            N_STEPS_RAINOUT,
         )
     end
-
-    open(joinpath(outdir, "profile_$(tag).csv"), "w") do io
-        println(io, "r_m,r_frac,xfe,xfe_ref,tmax_K,tmax_ref_K")
-        for i in eachindex(r.r)
-            println(
-                io,
-                join(
-                    (r.r[i], r.r[i] / rp, r.xfe[i], r.xfe_ref[i], r.tmax[i], r.tmax_ref[i]),
-                    ",",
-                ),
-            )
-        end
-    end
-    open(joinpath(outdir, "history_$(tag).csv"), "w") do io
-        println(io, "step,t_myr,rcore_m,rc_frac")
-        for s in eachindex(r.rcore_hist)
-            println(
-                io,
-                join(
-                    (s, s * DT_YR_CASE * 1.0e-6, r.rcore_hist[s], r.rcore_hist[s] / rp), ","
-                ),
-            )
-        end
-    end
-
+    t = @elapsed r = runner(;
+        Nx=nx,
+        k_metal_ref=k_ref,
+        percolation_active=p_on,
+        settling_active=s_on,
+        reference=ref,
+    )
+    write_csv(
+        joinpath(outdir, "profile_$(tag).csv"),
+        "r_m,r_frac,xfe,xfe_ref,tmax_K,tmax_ref_K",
+        r.r,
+        r.r ./ rp,
+        r.xfe,
+        r.xfe_ref,
+        r.tmax,
+        r.tmax_ref,
+    )
+    steps = eachindex(r.rcore_hist)
+    write_csv(
+        joinpath(outdir, "history_$(tag).csv"),
+        "step,t_myr,rcore_m,rc_frac",
+        steps,
+        (steps .* DT_YR_CASE) .* 1.0e-6,
+        r.rcore_hist,
+        r.rcore_hist ./ rp,
+    )
     row = join(
         (
             tag,
@@ -199,6 +157,11 @@ end
 if abspath(PROGRAM_FILE) == @__FILE__
     isempty(ARGS) && error("Usage: run_validation_core_formation.jl <out_dir> [tag ...]")
     outdir = mkpath(ARGS[1])
+    known = Set(e[1] for e in RUNS)
+    tags = length(ARGS) > 1 ? ARGS[2:end] : [e[1] for e in RUNS]
+    unknown = [t for t in tags if !(t in known)]
+    isempty(unknown) || throw(ArgumentError("Unknown run tag(s): $(join(unknown, ", "))"))
+
     hdr_tmp = joinpath(outdir, ".header_$(getpid()).tmp")
     write(hdr_tmp, join(SUITE_RESULT_HEADER, ",") * "\n")
     mv(hdr_tmp, joinpath(outdir, "header.csv"); force=true)
@@ -207,7 +170,6 @@ if abspath(PROGRAM_FILE) == @__FILE__
     ref_rain = rainout_reference_solution()
     write_1d_outputs(outdir, ref_perc, ref_rain)
 
-    tags = length(ARGS) > 1 ? ARGS[2:end] : [e[1] for e in RUNS]
     for entry in RUNS
         if entry[1] in tags
             println(run_entry(outdir, entry, ref_perc, ref_rain))

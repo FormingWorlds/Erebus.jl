@@ -74,13 +74,9 @@ function metric_description(id::AbstractString)::String
 end
 
 function _format_config_kv(key::String, v)::String
-    if v isa AbstractVector
+    v isa Union{AbstractVector,AbstractString,Bool,Integer} &&
         return sprint(TOML.print, Dict(key => v))
-    elseif v isa AbstractString || v isa Bool || v isa Integer
-        return sprint(TOML.print, Dict(key => v))
-    else
-        return "$key = $(repr(Float64(v)))\n"
-    end
+    return "$key = $(repr(Float64(v)))\n"
 end
 
 function record_text(;
@@ -286,6 +282,12 @@ function write_suite_record(
     isempty(record_path) && throw(DomainError(record_path, "Record path must be non-empty"))
     commit = _checked_commit(something(src_commit, last_src_commit()))
     res = read_suite_results(run_dir)
+    live_refs = CFV.expected_suite_references()
+    for (id, pinned) in CFV.SUITE_REFERENCE_VALUES
+        isapprox(live_refs[id], pinned; rtol=1.0e-12, atol=0.0) || error(
+            "Suite reference '$id' recomputed $(live_refs[id]) != pinned $pinned; update SUITE_REFERENCE_VALUES",
+        )
+    end
     p129 = res["perc_nx129"]
     r65 = res["rainout_nx65"]
     r129 = res["rainout_nx129"]

@@ -1079,7 +1079,8 @@ end
             @test no_arg.value == 1
             @test occursin("spherical_pressure_diffusion.toml", no_arg.out)
             @test occursin("[reproducibility]", no_arg.err)
-            @test VALIDATION_CASES[end - 5].id == "spherical_pressure_diffusion"
+            @test validation_case("spherical_pressure_diffusion").id ==
+                "spherical_pressure_diffusion"
 
             exported = joinpath(tmpdir, "exported.toml")
             commit = String(raw_record["metadata"]["src_commit"])

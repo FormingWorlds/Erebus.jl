@@ -30,7 +30,7 @@ Every documentation figure and animation written to `docs/src/assets/` by `bench
 
 | Documentation Asset | Exporter / Data Script | Plotting / Rendering Script |
 |:---|:---|:---|
-| `core_formation_benchmark.png` / `.pdf` | `export_core_formation_benchmark.jl` | `generate_core_formation_benchmark.py` |
+| `core_formation_benchmark.png` / `.pdf` | `export_core_formation_benchmark.jl`, `generate_core_formation_benchmarks.jl` | `generate_core_formation_benchmark.py`, `render_core_formation_movie.py` |
 | `core_formation_differentiation.gif` / `.mp4` | `generate_core_formation_benchmarks.jl` | `render_core_formation_movie.py` |
 | `core_geochemistry_benchmark.png` / `.pdf` | (self-contained) | `generate_core_geochemistry_benchmarks.py` |
 | `coupled_atmosphere_benchmark.png` / `.pdf` | (self-contained) | `generate_coupled_atmosphere_benchmarks.py` |
@@ -54,10 +54,10 @@ Every documentation figure and animation written to `docs/src/assets/` by `bench
 
 All figures from this suite follow a four-tier grouping:
 
-- **Class A (2D Simulation Output)**: Figures from multi-dimensional `Erebus.jl` simulation runs.
-- **Class B (Julia Library Exporter / 1D Benchmark Solver)**: Figures from Julia exporters that evaluate compiled `Erebus.jl` modules or 1D finite-difference benchmark solvers.
-- **Class C (Analytical / Empirical Reference)**: Figures displaying closed-form mathematical formulas or published fits evaluated in Python for checks against discrete simulation behavior.
-- **Class D (Schematic Diagram)**: Procedural vector graphics drawn by Python scripts (such as `benchmarks/generate_reservoir_diagram.py` and `scripts/generate_architecture_figures.py`) showing system layouts and reservoir networks.
+- Class A (2D Simulation Output) covers figures from multi-dimensional `Erebus.jl` simulation runs.
+- Class B (Julia Library Exporter / 1D Benchmark Solver) covers figures from Julia exporters that evaluate compiled `Erebus.jl` modules or 1D finite-difference benchmark solvers.
+- Class C (Analytical / Empirical Reference) covers figures displaying closed-form mathematical formulas or published fits evaluated in Python for checks against discrete simulation behavior.
+- Class D (Schematic Diagram) covers procedural vector graphics drawn by Python scripts (such as `benchmarks/generate_reservoir_diagram.py` and `scripts/generate_architecture_figures.py`) showing system layouts and reservoir networks.
 
 Captions and documentation pages state the provenance tier for every figure.
 

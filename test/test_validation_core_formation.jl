@@ -45,11 +45,7 @@ end
 """
 Initialize a simulation state and close its telemetry stream.
 """
-function _cf_state(cfg::SimulationConfig)
-    st, coords, ws, tel, _ = Erebus.init_simulation(cfg; output_path=mktempdir())
-    tel !== nothing && close(tel)
-    return st, coords, ws
-end
+_cf_state(cfg::SimulationConfig) = CFV._init_state(cfg)
 
 @testset "Core Formation Validation" begin
     @testset "1-D reference constitutive laws, window closures and literal guards" begin
@@ -211,7 +207,7 @@ end
         @test iso_perc.fe_rel_error <= 1.0e-13
         @test iso_rain.fe_rel_error <= 1.0e-13
 
-        # Percolation 1-D step-size lag (dt = 10 kyr vs 1 kyr) and coarse arithmetic face shift
+        # Percolation and rain-out 1-D step-size lag (dt = 10 kyr vs 1 kyr) and coarse arithmetic face shift
         ref_10k = CFV.solve_core_formation_sphere(;
             R_p=20_000.0,
             phi_init=0.25,
@@ -228,6 +224,15 @@ end
             dt_yr=1.0e3,
             Nr=400,
         )
+        ref_nolat_1d = CFV.solve_core_formation_sphere(;
+            R_p=20_000.0,
+            phi_init=0.25,
+            t_form_yr=0.85e6,
+            t_end_yr=1.2e6,
+            dt_yr=1.0e4,
+            Nr=200,
+            L_metal=0.0,
+        )
         ref_arith_c = CFV.solve_core_formation_sphere(;
             R_p=20_000.0,
             phi_init=0.25,
@@ -237,14 +242,35 @@ end
             Nr=27,
             face_mode=:arithmetic,
         )
+        rain_10k = CFV.rainout_reference_solution()
+        rain_1k = CFV.rainout_reference_solution(; dt_yr=1.0e3)
+        @test !ref_10k.subcycle_truncated
+        @test !rain_10k.subcycle_truncated
+        @test !rain_1k.subcycle_truncated
         @test abs(ref_10k.T_max[1] - ref_1k.T_max[1]) <= 2.5
         @test -35.0 < ref_arith_c.T_max[1] - ref_10k.T_max[1] < -14.0
         @test 0.0 <= ref_10k.enthalpy_residual <= CFV.ENTHALPY_RESIDUAL_LIMIT
-        @test 0.70 < ref_10k.total_dissipation_J / ref_10k.delta_E_grav_J < 1.20
+        @test 0.0 <= ref_nolat_1d.enthalpy_residual <= CFV.ENTHALPY_RESIDUAL_LIMIT
+        @test 0.98 < ref_10k.total_dissipation_J / ref_10k.delta_E_grav_J < 1.02
+        @test 0.98 < rain_10k.total_dissipation_J / rain_10k.delta_E_grav_J < 1.02
+        @test 0.98 < rain_1k.total_dissipation_J / rain_1k.delta_E_grav_J < 1.02
+        @test 0.0 <= rain_1k.enthalpy_residual <= 0.005
+        @test isapprox(rain_1k.T_max[1], 1604.2; atol=1.0)
+        @test isapprox(rain_1k.rcore, 31700.0; atol=150.0)
+        @test 40.0 < rain_10k.T_max[1] - rain_1k.T_max[1] < 55.0
 
-        # Domain/argument contracts on 1-D solver
+        # Domain/argument contracts on 1-D solvers and tolerance helpers
         @test_throws DomainError CFV.solve_core_formation_sphere(;
             R_p=-1.0, phi_init=0.25, t_form_yr=0.85e6, t_end_yr=1.0e5, dt_yr=1.0e4
+        )
+        @test_throws DomainError CFV.solve_core_formation_sphere(;
+            R_p=20_000.0, phi_init=0.25, t_form_yr=0.85e6, t_end_yr=1.0e3, dt_yr=1.0e4
+        )
+        @test_throws DomainError CFV.solve_core_formation_sphere(;
+            R_p=20_000.0, phi_init=0.25, t_form_yr=0.85e6, t_end_yr=2.5e4, dt_yr=1.0e4
+        )
+        @test_throws DomainError CFV.solve_core_formation_sphere(;
+            R_p=20_000.0, phi_init=0.25, t_form_yr=0.85e6, t_end_yr=1.0e5, dt_yr=1.0e4, Nr=3
         )
         @test_throws ArgumentError CFV.solve_core_formation_sphere(;
             R_p=20_000.0,
@@ -254,6 +280,23 @@ end
             dt_yr=1.0e4,
             face_mode=:geometric,
         )
+        @test_throws DomainError CFV.solve_isothermal_segregation_1d(; R_p=-1.0)
+        @test_throws DomainError CFV.solve_isothermal_segregation_1d(; Xfe_init=0.90)
+        @test isapprox(
+            CFV.solve_isothermal_segregation_1d(; Xfe_init=0.0, t_yr=1.0e3).fe_rel_error,
+            0.0;
+            atol=1.0e-15,
+        )
+        @test_throws DomainError CFV.make_core_formation_config(; Nx=3)
+        @test_throws DomainError CFV.make_core_formation_config(; n_steps=0)
+        @test_throws DomainError CFV.make_core_formation_config(;
+            R_p=30_000.0, L_box=50_000.0
+        )
+        @test_throws DomainError CFV.core_radius_atol(1)
+        @test_throws DomainError CFV.porous_shell_atol(1, 400.0)
+        @test_throws ArgumentError CFV.metric_units("unknown_metric")
+        @test_throws ArgumentError CFV.metric_limit("unknown_metric")
+        @test_throws ArgumentError CFV.metric_limit("centre_tmax_nx33")
     end
 
     @testset "2-D sub-step analytical flux anchors, energetics, dry-porosity guard and planar mutant" begin
@@ -262,6 +305,7 @@ end
         darcy_chk = CFV.substep_darcy_flux_check(; Nx=65, phi_m_init=0.08, dt_s=200.0)
         # Double-factor mutant (phi_m - phi_residual)/phi_m = (0.08 - 0.02)/0.08 = 0.75 (-25%)
         @test isapprox(darcy_chk.dV_2d, darcy_chk.dV_exact; rtol=0.08)
+        @test isapprox(darcy_chk.diss_2d, darcy_chk.diss_2d_exact; rtol=0.12)
         @test abs(darcy_chk.dV_2d - darcy_chk.dV_exact) <
             0.65 * abs(darcy_33.dV_2d - darcy_33.dV_exact)
         @test 0.17 * darcy_chk.dV_exact <
@@ -297,8 +341,8 @@ end
         )
         @test 1.0e12 < abs(en_on.total_sensible_energy) < 1.0e22
 
-        # 4. Dry-porosity immobility guard (phi_dry >= 1e-3 freezes metal while scaling properties)
-        cfg_dry = CFV.make_percolation_case_config(; Nx=25, n_steps=1)
+        # 4. Dry-porosity immobility guard in both interpolation and apply_metal_segregation!
+        cfg_dry = CFV.make_percolation_case_config(; Nx=25, n_steps=1, k_metal_ref=1.0e-9)
         st_dry, c_dry, ws_dry = _cf_state(cfg_dry)
         rock_d = findall(<(3), st_dry.markers.core.tm)
         st_dry.markers.core.tkm[rock_d] .= 1350.0
@@ -315,6 +359,14 @@ end
         @test all(iszero, st_dry.markers.groups.metal.Xfem[rock_d])
         rho_exp = 0.95 * (0.80 * 3300.0 + 0.20 * 5450.0)
         @test isapprox(st_dry.markers.core.rhototalm[rock_d[1]], rho_exp; rtol=1e-13)
+        st_dry.markers.groups.metal.Xfem[rock_d] .= 0.20
+        gx_d, gy_d, gs_d = CFV._homogeneous_sphere_gravity_grids(
+            c_dry,
+            cfg_dry.geometry.xcenter,
+            cfg_dry.geometry.ycenter,
+            cfg_dry.geometry.rplanet,
+            rho_exp,
+        )
         seg_dry = Erebus.apply_metal_segregation!(
             st_dry.markers.core.xm,
             st_dry.markers.core.ym,
@@ -324,17 +376,44 @@ end
             st_dry.markers.groups.metal.Xfe_bulk,
             st_dry.markers.groups.metal.Xfem,
             length(st_dry.markers),
-            3.15576e11,
+            200.0,
             cfg_dry.coreformation;
             coords=c_dry,
             xcenter=cfg_dry.geometry.xcenter,
             ycenter=cfg_dry.geometry.ycenter,
             rplanet=cfg_dry.geometry.rplanet,
+            g_surf=gs_d,
+            gx=gx_d,
+            gy=gy_d,
             phi_dry=st_dry.markers.groups.porosity.phi_d,
             w3d_m=st_dry.markers.core.w3d_m,
         )
         @test seg_dry.n_subcycles == 0
         @test isapprox(st_dry.markers.groups.metal.Xfe_bulk, xfe_orig; rtol=1e-15)
+        st_dry.markers.groups.porosity.phi_d[rock_d] .= 0.0
+        st_dry.markers.groups.metal.Xfem[rock_d] .= 0.20
+        seg_sintered = Erebus.apply_metal_segregation!(
+            st_dry.markers.core.xm,
+            st_dry.markers.core.ym,
+            st_dry.markers.core.tm,
+            st_dry.markers.core.tkm,
+            st_dry.markers.core.phim,
+            st_dry.markers.groups.metal.Xfe_bulk,
+            st_dry.markers.groups.metal.Xfem,
+            length(st_dry.markers),
+            200.0,
+            cfg_dry.coreformation;
+            coords=c_dry,
+            xcenter=cfg_dry.geometry.xcenter,
+            ycenter=cfg_dry.geometry.ycenter,
+            rplanet=cfg_dry.geometry.rplanet,
+            g_surf=gs_d,
+            gx=gx_d,
+            gy=gy_d,
+            phi_dry=st_dry.markers.groups.porosity.phi_d,
+            w3d_m=st_dry.markers.core.w3d_m,
+        )
+        @test 1 <= seg_sintered.n_subcycles <= 100
 
         # 5. 3-D spherical (Rc/Rp -> 0.675) vs 2-D planar (Rc/Rp -> 0.555) core jump radius
         geom_chk = CFV.planar_vs_spherical_core_check(; Nx=33)
@@ -384,7 +463,7 @@ end
         @test size(tbl.rc_over_rp) == (4, 4)
         @test size(tbl.tc_max) == (4, 4)
         for i in 1:4, j in 1:4
-            @test isapprox(tbl.rc_over_rp[i, j], CFV.REGIME_TABLE_RC_FRAC[i, j]; atol=0.005)
+            @test isapprox(tbl.rc_over_rp[i, j], CFV.REGIME_TABLE_RC_FRAC[i, j]; atol=0.003)
             @test isapprox(tbl.tc_max[i, j], CFV.REGIME_TABLE_TC_MAX[i, j]; atol=0.3)
         end
         # Late formation (2.0 Myr) stays below metal eutectic with zero core across all radii
@@ -431,6 +510,14 @@ end
         @test isempty(errs_s)
         @test run_validation_cli(["--check", CF_SUITE_RECORD]) == 0
 
+        # Pinned suite references must match fresh 1-D solves at rtol = 1e-12
+        live_srefs = CFV.expected_suite_references(; ref_perc=bench.reference)
+        @test isapprox(bench.reference.rcore, 6680.0; atol=1.0)
+        @test isapprox(bench.reference.T_max[1], 1390.43; atol=0.02)
+        for (sid, pinned) in CFV.SUITE_REFERENCE_VALUES
+            @test isapprox(live_srefs[sid], pinned; rtol=1.0e-12, atol=0.0)
+        end
+
         suite_raw = TOML.parsefile(CF_SUITE_RECORD)
         suite_vals = Dict(
             String(x["id"]) => Float64(x["value"]) for x in suite_raw["metrics"]
@@ -442,10 +529,47 @@ end
         err_rc_129 = abs(suite_vals["core_radius_nx129"] - suite_refs["core_radius_nx129"])
         err_tc_65 = abs(m["centre_tmax_nx65"] - r65.T_centre_ref)
         err_tc_129 = abs(suite_vals["centre_tmax_nx129"] - suite_refs["centre_tmax_nx129"])
+        err_rrc_65 = abs(
+            suite_vals["rainout_core_radius_nx65"] - suite_refs["rainout_core_radius_nx65"]
+        )
+        err_rrc_129 = abs(
+            suite_vals["rainout_core_radius_nx129"] -
+            suite_refs["rainout_core_radius_nx129"],
+        )
+        err_rtc_65 = abs(
+            suite_vals["rainout_centre_tmax_nx65"] - suite_refs["rainout_centre_tmax_nx65"]
+        )
+        err_rtc_129 = abs(
+            suite_vals["rainout_centre_tmax_nx129"] -
+            suite_refs["rainout_centre_tmax_nx129"],
+        )
         @test err_rc_129 < 0.75 * err_rc_65
         @test err_tc_129 < 0.75 * err_tc_65
+        @test err_rrc_129 < 0.75 * err_rrc_65
+        @test err_rtc_129 < 0.75 * err_rtc_65
         @test 0.0 <= suite_vals["rainout_depleted_xfe_nx65"] <= 0.010
         @test 0.0 <= suite_vals["rainout_depleted_xfe_nx129"] <= 0.005
+
+        # Suite static checker tamper guards
+        @test_throws DomainError CFV.check_suite_record_static("")
+        @test !first(CFV.check_suite_record_static(CF_SUITE_RECORD * ".missing"))
+        mktempdir() do sdir_t
+            for (tag_t, mutate!) in (
+                ("atol", d -> (d["metrics"][1]["atol"] = 9999.0)),
+                ("ref", d -> (d["metrics"][1]["reference"] += 100.0)),
+                ("val", d -> (d["metrics"][1]["value"] += 2000.0)),
+                ("units", d -> (d["metrics"][1]["units"] = "km")),
+                ("case", d -> (d["metrics"][1]["case"] = "wrong_case")),
+                ("sha", d -> (d["metadata"]["config_sha256"] = repeat("0", 64))),
+            )
+                bad_s = deepcopy(suite_raw)
+                mutate!(bad_s)
+                p_bad = _cf_write_toml(joinpath(sdir_t, "bad_$(tag_t).toml"), bad_s)
+                ok_bs, errs_bs = CFV.check_suite_record_static(p_bad; check_doc_sync=false)
+                @test !ok_bs
+                @test !isempty(errs_bs)
+            end
+        end
 
         # Dual-case suite_config_sha256 must change if only the rain-out formation time changes
         h_nom = CFV.suite_config_sha256()
@@ -460,7 +584,10 @@ end
         @test isempty(errs)
         @test run_core_formation_validation_check(CF_RECORD; bench=bench)
         @test run_validation_cli(["--check", CF_RECORD]; core_formation_bench=bench) == 0
+        @test validation_case("core_formation").id == "core_formation"
         @test last(VALIDATION_CASES).id == "core_formation"
+        @test_throws DomainError CFV.check_validation_reproducibility(bench, "")
+        @test !first(CFV.check_validation_reproducibility(bench, CF_RECORD * ".missing"))
 
         raw = TOML.parsefile(CF_RECORD)
         @test [String(x["id"]) for x in raw["metrics"]] == collect(CFV.EXPECTED_METRIC_IDS)
@@ -616,8 +743,22 @@ end
             f -> any(endswith(f, ext) for ext in media_exts), readdir(assets_dir)
         )
         undocumented = [
-            f for f in asset_files if
-            !occursin(f, readme_text) && !occursin(splitext(f)[1], readme_text)
+            f for f in asset_files if !occursin(
+                Regex(
+                    "(?<![A-Za-z0-9_.-])" * replace(f, "." => "\\.") * "(?![A-Za-z0-9_.-])"
+                ),
+                readme_text,
+            ) &&
+                !occursin(
+                    Regex(
+                        "`" *
+                        replace(splitext(f)[1], "." => "\\.") *
+                        "\\.[A-Za-z0-9]+`\\s*/\\s*`\\" *
+                        splitext(f)[2] *
+                        "`",
+                    ),
+                    readme_text,
+                )
         ]
         @test length(asset_files) >= 40
         @test isempty(undocumented)

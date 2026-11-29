@@ -1136,7 +1136,7 @@ end
             @test no_arg.value == 1
             @test occursin("porous_shell.toml", no_arg.out)
             @test occursin("[reproducibility]", no_arg.err)
-            @test VALIDATION_CASES[end - 3].id == "porous_shell"
+            @test validation_case("porous_shell").id == "porous_shell"
 
             # A tampered record: a moved value, a changed configuration and its hash
             tampered = deepcopy(raw_record)

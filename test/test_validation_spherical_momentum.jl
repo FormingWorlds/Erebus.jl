@@ -1729,7 +1729,7 @@ end
             @test no_arg.value == 1
             @test occursin("spherical_momentum.toml", no_arg.out)
             @test occursin("[reproducibility]", no_arg.err)
-            @test VALIDATION_CASES[end - 4].id == "spherical_momentum"
+            @test validation_case("spherical_momentum").id == "spherical_momentum"
 
             exported = joinpath(tmpdir, "exported.toml")
             commit = String(raw_record["metadata"]["src_commit"])

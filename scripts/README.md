@@ -30,7 +30,7 @@ Architecture vector figures (`erebus_execution_pipeline.svg`, `erebus_planetesim
 | `hydrothermal_circulation_benchmark.png` / `.svg` | `generate_hydrothermal_benchmark.py` | Verification of 2D coupled Stokes-Darcy hydrothermal convection cells. |
 | `hydrothermal_grid_convergence.png` | `compare_grid_convergence.py` | Numerical grid convergence comparison across mesh resolutions ($16\times 16$, $32\times 32$, $64\times 64$, $128\times 128$). |
 | `hydrothermal_porosity_sweep.png` | `compare_porosity_sweep.py` | Hydrothermal circulation regime transitions across initial matrix porosity values. |
-| `hydrothermal_reaction_32.png`, `hydrothermal_reaction_128.png` / `.gif` / `.mp4` | `plot_reaction_benchmark.py`, `export_movie_frames.jl`, `render_movie_frames.py` | Serpentinization reaction progress, fluid consumption, and heat generation fields and animations. |
+| `hydrothermal_reaction_32.png`, `hydrothermal_reaction_128.png`, `hydrothermal_reaction_128.gif`, `hydrothermal_reaction_128.mp4` | `export_reaction_data.jl`, `plot_reaction_benchmark.py`, `export_movie_frames.jl`, `render_movie_frames.py` | Serpentinization reaction progress (`reaction_benchmark_summary.png` from `output_hydrothermal_reaction_on_32` for `32x32` and direct `128x128` asset export) and animations. |
 | `volatile_retention_benchmark.png` | `generate_volatile_retention_benchmark.py` | Volatile retention floor in nominally anhydrous minerals and hydrothermal venting drainage. |
 | `erebus_execution_pipeline.svg` / `erebus_planetesimal_stages.svg` | `generate_architecture_figures.py` | Procedural vector execution pipeline and 3-phase evolution cutaway figures for documentation. Requires `fwl-mpl` and `fwl-visual-language`. |
 

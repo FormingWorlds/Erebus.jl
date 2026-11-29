@@ -486,6 +486,9 @@ end
 # Standalone 1-D Constitutive Laws (no Erebus physics calls)
 # -----------------------------------------------------------------------------
 
+@inline _ramp(x::Real, x0::Float64, w::Float64)::Float64 =
+    clamp((Float64(x) - x0) / w, 0.0, 1.0)
+
 @inline function _hermite01(x::Float64, x0::Float64, x1::Float64)::Float64
     x <= x0 && return 0.0
     x >= x1 && return 1.0
@@ -616,23 +619,16 @@ function godunov_settling_flux_1d(
 )::Float64
     v0f = Float64(v0)
     (v0f <= 0.0 || phi_pack <= 0.0) && return 0.0
+    q(p::Float64) =
+        (p <= 0.0 || p >= phi_pack) ? 0.0 : v0f * p * (1.0 - p / phi_pack)^hindered_exponent
     pd = clamp(Float64(phi_D), 0.0, phi_pack)
     pr = clamp(Float64(phi_R), 0.0, phi_pack)
-    q_d = if (pd <= 0.0 || pd >= phi_pack)
-        0.0
-    else
-        v0f * pd * (1.0 - pd / phi_pack)^hindered_exponent
-    end
-    q_r = if (pr <= 0.0 || pr >= phi_pack)
-        0.0
-    else
-        v0f * pr * (1.0 - pr / phi_pack)^hindered_exponent
-    end
+    q_d, q_r = q(pd), q(pr)
     pd <= pr && return min(q_d, q_r)
     q_max = max(q_d, q_r)
     phi_star = phi_pack / (hindered_exponent + 1.0)
     if pr < phi_star < pd && 0.0 < phi_star < phi_pack
-        q_max = max(q_max, v0f * phi_star * (1.0 - phi_star / phi_pack)^hindered_exponent)
+        q_max = max(q_max, q(phi_star))
     end
     return q_max
 end
@@ -769,10 +765,35 @@ end
 @inline function _settling_deriv_abs_1d(
     phi::Float64, v0::Float64, m::Float64, phi_pack::Float64
 )::Float64
-    (v0 <= 0.0 || phi_pack <= 0.0 || phi < 0.0 || phi > phi_pack) && return 0.0
-    phi >= phi_pack && return 0.0
+    (v0 <= 0.0 || phi_pack <= 0.0 || phi < 0.0 || phi >= phi_pack) && return 0.0
     u = phi / phi_pack
     return v0 * (1.0 - u)^(m - 1.0) * abs(1.0 - (m + 1.0) * u)
+end
+
+function _limit_inward_flux_1d!(
+    flux_inward::Vector{Float64},
+    req_inward::Vector{Float64},
+    m_fe::Vector{Float64},
+    m_solid::Vector{Float64},
+    V::Vector{Float64},
+    phi_trap::AbstractVector{Float64},
+    dt_sub::Float64,
+)
+    Nr = length(V)
+    @inbounds for i in 2:Nr
+        r_req = req_inward[i - 1] * dt_sub
+        if r_req <= 0.0
+            flux_inward[i - 1] = 0.0
+        else
+            phi_m_D = clamp((m_fe[i] - m_solid[i]) / V[i], 0.0, 1.0)
+            m_avail = max(phi_m_D - phi_trap[i], 0.0) * V[i]
+            m_cap = max(PHI_PACK_REF - m_fe[i - 1] / V[i - 1], 0.0) * V[i - 1]
+            a_out = r_req > m_avail ? (m_avail > 0.0 ? m_avail / r_req : 0.0) : 1.0
+            a_in = r_req > m_cap ? (m_cap > 0.0 ? m_cap / r_req : 0.0) : 1.0
+            flux_inward[i - 1] = r_req * min(a_out, a_in)
+        end
+    end
+    return nothing
 end
 
 @inline function _godunov_wave_speed_1d(
@@ -896,7 +917,14 @@ function solve_core_formation_sphere(;
         throw(DomainError(t_form_yr, "Formation time t_form_yr must be >= 0"))
     (isfinite(t_end_yr) && t_end_yr > 0.0 && isfinite(dt_yr) && dt_yr > 0.0) ||
         throw(DomainError((t_end_yr, dt_yr), "t_end_yr and dt_yr must be positive"))
+    n_steps = round(Int, t_end_yr / dt_yr)
+    (n_steps >= 1 && isapprox(t_end_yr / dt_yr, Float64(n_steps); rtol=1.0e-9)) || throw(
+        DomainError(
+            (t_end_yr, dt_yr), "t_end_yr must be a positive integer multiple of dt_yr"
+        ),
+    )
     Nr >= 4 || throw(DomainError(Nr, "Radial cell count Nr must be >= 4"))
+    max_subcycles >= 1 || throw(DomainError(max_subcycles, "max_subcycles must be >= 1"))
     (isfinite(Xfe_init) && 0.0 <= Xfe_init <= PHI_PACK_REF) ||
         throw(DomainError(Xfe_init, "Xfe_init must be in [0, $PHI_PACK_REF]"))
     face_mode in (:harmonic, :arithmetic) ||
@@ -910,7 +938,6 @@ function solve_core_formation_sphere(;
     A_f = 4.0 .* pi .* rf .^ 2
     V = [(4.0 * pi / 3.0) .* (rf[i + 1]^3 - rf[i]^3) for i in 1:Nr]
     dt = dt_yr * PSV.YEARLENGTH_S
-    n_steps = round(Int, t_end_yr / dt_yr)
 
     core_on = percolation_active || settling_active
     has_xfe = core_on || Xfe_init > 0.0
@@ -943,10 +970,10 @@ function solve_core_formation_sphere(;
     eres = 0.0
 
     h_vol(temp::Float64, xfe_val::Float64) = begin
-        fs = clamp((temp - T_SOL_SIL) / (T_LIQ_SIL - T_SOL_SIL), 0.0, 1.0)
-        fm = clamp((temp - T_EUTECTIC_REF) / DT_METAL_REF, 0.0, 1.0)
+        fs = _ramp(temp, T_SOL_SIL, T_LIQ_SIL - T_SOL_SIL)
+        fm = _ramp(temp, T_EUTECTIC_REF, DT_METAL_REF)
         h_s = PSV.RHOCP_SOL * (temp - PSV.T_SPACE) + PSV.RHO_SOL * L_MELT_SIL * fs
-        h_m = RHOCP_METAL_REF * (temp - PSV.T_SPACE) + RHO_METAL_SOL * L_METAL_REF * fm
+        h_m = RHOCP_METAL_REF * (temp - PSV.T_SPACE) + RHO_METAL_SOL * L_metal * fm
         has_xfe ? ((1.0 - xfe_val) * h_s + xfe_val * h_m) : h_s
     end
 
@@ -955,22 +982,12 @@ function solve_core_formation_sphere(;
     flux_inward = zeros(Nr - 1)
     dE_sens = zeros(Nr)
     cond = zeros(Nr + 1)
+    max_sub_used = 0
+    sub_truncated = false
 
     for step in 1:n_steps
-        F_sil = [
-            if T[i] > T_SOL_SIL
-                clamp((T[i] - T_SOL_SIL) / (T_LIQ_SIL - T_SOL_SIL), 0.0, 1.0)
-            else
-                0.0
-            end for i in 1:Nr
-        ]
-        F_fe = [
-            if T[i] > T_EUTECTIC_REF
-                clamp((T[i] - T_EUTECTIC_REF) / DT_METAL_REF, 0.0, 1.0)
-            else
-                0.0
-            end for i in 1:Nr
-        ]
+        F_sil = [_ramp(T[i], T_SOL_SIL, T_LIQ_SIL - T_SOL_SIL) for i in 1:Nr]
+        F_fe = [_ramp(T[i], T_EUTECTIC_REF, DT_METAL_REF) for i in 1:Nr]
         rho_met_loc = [
             (1.0 - F_fe[i]) * RHO_METAL_SOL + F_fe[i] * RHO_METAL_LIQ for i in 1:Nr
         ]
@@ -1065,20 +1082,9 @@ function solve_core_formation_sphere(;
                 end
                 max_char <= 0.0 && break
                 dt_sub = min(t_rem, CFL_SETTLING_REF * dr / max_char)
-                @inbounds for i in 2:Nr
-                    r_req = req_inward[i - 1] * dt_sub
-                    if r_req <= 0.0
-                        flux_inward[i - 1] = 0.0
-                    else
-                        phi_m_D = clamp((m_fe[i] - m_solid[i]) / V[i], 0.0, 1.0)
-                        m_avail = max(phi_m_D - phi_trap[i], 0.0) * V[i]
-                        m_cap = max(PHI_PACK_REF - m_fe[i - 1] / V[i - 1], 0.0) * V[i - 1]
-                        a_out =
-                            r_req > m_avail ? (m_avail > 0.0 ? m_avail / r_req : 0.0) : 1.0
-                        a_in = r_req > m_cap ? (m_cap > 0.0 ? m_cap / r_req : 0.0) : 1.0
-                        flux_inward[i - 1] = r_req * min(a_out, a_in)
-                    end
-                end
+                _limit_inward_flux_1d!(
+                    flux_inward, req_inward, m_fe, m_solid, V, phi_trap, dt_sub
+                )
                 if sensible_heat_exchange
                     fill!(dE_sens, 0.0)
                     @inbounds for i in 2:Nr
@@ -1116,6 +1122,10 @@ function solve_core_formation_sphere(;
                 end
                 t_rem -= dt_sub
                 n_sub += 1
+            end
+            max_sub_used = max(max_sub_used, n_sub)
+            if t_rem > 1.0e-12 * dt && n_sub >= max_subcycles
+                sub_truncated = true
             end
             if sensible_heat_exchange && n_sub > 0
                 for i in 1:Nr
@@ -1213,6 +1223,8 @@ function solve_core_formation_sphere(;
         delta_E_grav_J,
         n_steps,
         dt_yr,
+        max_subcycles_used=max_sub_used,
+        subcycle_truncated=sub_truncated,
     )
 end
 
@@ -1221,6 +1233,11 @@ end
 
 Advance 1-D spherical self-gravitating segregation on an isothermal sintered body (`phi_d = 0`)
 at temperature `T_iso` [K] for duration `t_yr` [yr].
+
+Raises
+------
+DomainError
+    If `R_p`, `T_iso`, `Nr`, `k_metal_ref`, `t_yr`, or `Xfe_init` is out of bounds.
 """
 function solve_isothermal_segregation_1d(;
     R_p::Float64=R_PLANET_PERC,
@@ -1231,23 +1248,27 @@ function solve_isothermal_segregation_1d(;
     t_yr::Float64=5.0e4,
     Xfe_init::Float64=XFE_INIT_REF,
 )
+    (isfinite(R_p) && R_p > 0.0) ||
+        throw(DomainError(R_p, "R_p must be positive and finite"))
+    (isfinite(T_iso) && T_iso > 0.0) ||
+        throw(DomainError(T_iso, "T_iso must be positive and finite"))
+    Nr >= 4 || throw(DomainError(Nr, "Nr must be >= 4"))
+    (isfinite(k_metal_ref) && k_metal_ref > 0.0) ||
+        throw(DomainError(k_metal_ref, "k_metal_ref must be positive and finite"))
+    (isfinite(t_yr) && t_yr > 0.0) ||
+        throw(DomainError(t_yr, "t_yr must be positive and finite"))
+    (isfinite(Xfe_init) && 0.0 <= Xfe_init <= PHI_PACK_REF) ||
+        throw(DomainError(Xfe_init, "Xfe_init must be in [0, $PHI_PACK_REF]"))
     dr = R_p / Nr
     rf = [(i - 1) * dr for i in 1:(Nr + 1)]
     rc = [(i - 0.5) * dr for i in 1:Nr]
     A_f = 4.0 .* pi .* rf .^ 2
     V = [(4.0 * pi / 3.0) .* (rf[i + 1]^3 - rf[i]^3) for i in 1:Nr]
 
-    F_sil = if T_iso > T_SOL_SIL
-        clamp((T_iso - T_SOL_SIL) / (T_LIQ_SIL - T_SOL_SIL), 0.0, 1.0)
-    else
-        0.0
-    end
-    F_fe = if T_iso > T_EUTECTIC_REF
-        clamp((T_iso - T_EUTECTIC_REF) / DT_METAL_REF, 0.0, 1.0)
-    else
-        0.0
-    end
+    F_sil = _ramp(T_iso, T_SOL_SIL, T_LIQ_SIL - T_SOL_SIL)
+    F_fe = _ramp(T_iso, T_EUTECTIC_REF, DT_METAL_REF)
     phi_trap = trap_fraction_1d(F_sil; percolation_active=true, settling_active=true)
+    phi_trap_vec = fill(phi_trap, Nr)
     drho = RHO_METAL_LIQ - PSV.RHO_SOL
     r_drop = 0.5 * droplet_diameter_fixed
     eta_susp = F_sil >= F_SETTLE_START_REF ? roscoe_viscosity_1d(F_sil) : ETA_SOLID_REF
@@ -1299,19 +1320,9 @@ function solve_isothermal_segregation_1d(;
             end
             max_char <= 0.0 && break
             dt_sub = min(t_rem, CFL_SETTLING_REF * dr / max_char)
-            for i in 2:Nr
-                r_req = req_inward[i - 1] * dt_sub
-                if r_req <= 0.0
-                    flux_inward[i - 1] = 0.0
-                else
-                    phi_m_D = clamp((m_fe[i] - m_solid[i]) / V[i], 0.0, 1.0)
-                    m_avail = max(phi_m_D - phi_trap, 0.0) * V[i]
-                    m_cap = max(PHI_PACK_REF - m_fe[i - 1] / V[i - 1], 0.0) * V[i - 1]
-                    a_out = r_req > m_avail ? (m_avail > 0.0 ? m_avail / r_req : 0.0) : 1.0
-                    a_in = r_req > m_cap ? (m_cap > 0.0 ? m_cap / r_req : 0.0) : 1.0
-                    flux_inward[i - 1] = r_req * min(a_out, a_in)
-                end
-            end
+            _limit_inward_flux_1d!(
+                flux_inward, req_inward, m_fe, m_solid, V, phi_trap_vec, dt_sub
+            )
             for i in 1:Nr
                 f_in = i < Nr ? flux_inward[i] : 0.0
                 f_out = i > 1 ? flux_inward[i - 1] : 0.0
@@ -1330,13 +1341,9 @@ function solve_isothermal_segregation_1d(;
     rcore = V_core > 0.0 ? cbrt(3.0 * V_core / (4.0 * pi)) : 0.0
     rcore_packed = V_core_fe > 0.0 ? cbrt(3.0 * V_core_fe / (4.0 * pi * PHI_PACK_REF)) : 0.0
     fe_vol_end = sum(Xfe[i] * V[i] for i in 1:Nr)
-    return (;
-        r=rc,
-        Xfe,
-        rcore,
-        rcore_packed,
-        fe_rel_error=abs(fe_vol_end - fe_vol_init) / fe_vol_init,
-    )
+    fe_err =
+        fe_vol_init > 0.0 ? abs(fe_vol_end - fe_vol_init) / fe_vol_init : abs(fe_vol_end)
+    return (; r=rc, Xfe, rcore, rcore_packed, fe_rel_error=fe_err)
 end
 
 # -----------------------------------------------------------------------------
@@ -1390,6 +1397,12 @@ end
 # 2-D Sub-Step Analytical Anchors, Energetics, Geometry & Coupled Runs
 # -----------------------------------------------------------------------------
 
+function _init_state(cfg::SimulationConfig)
+    st, coords, ws, tel, _ = Erebus.init_simulation(cfg; output_path=mktempdir())
+    tel !== nothing && close(tel)
+    return st, coords, ws
+end
+
 function _homogeneous_sphere_gravity_grids(
     coords::GridCoordinates, xc::Float64, yc::Float64, R_p::Float64, rho0::Float64
 )
@@ -1434,11 +1447,7 @@ function substep_darcy_flux_check(;
         percolation_active=true,
         settling_active=false,
     )
-    st, coords, _ =
-        let (s, c, w, tel, _) = Erebus.init_simulation(cfg; output_path=mktempdir())
-            tel !== nothing && close(tel)
-            (s, c, w)
-        end
+    st, coords, _ = _init_state(cfg)
     xc = yc = cfg.grid.xsize / 2.0
     R_p = cfg.geometry.rplanet
     r0 = 0.55 * R_p
@@ -1458,6 +1467,7 @@ function substep_darcy_flux_check(;
 
     rho0 = (1.0 - phi_m_init) * PSV.RHO_SOL + phi_m_init * RHO_METAL_LIQ
     gx, gy, g_surf = _homogeneous_sphere_gravity_grids(coords, xc, yc, R_p, rho0)
+    Q_seg = zeros(coords.Ny1, coords.Nx1)
 
     vol_inner_before = sum(
         if (mk.core.tm[m] < 3 && hypot(mk.core.xm[m] - xc, mk.core.ym[m] - yc) <= r0)
@@ -1484,6 +1494,8 @@ function substep_darcy_flux_check(;
         g_surf=g_surf,
         gx=gx,
         gy=gy,
+        Q_seg_grid=Q_seg,
+        dissipation_heating=true,
         rho_silicate=PSV.RHO_SOL,
         rho_silicate_melt=PSV.RHO_SOL,
         eta_silicate=ETA_SOLID_REF,
@@ -1503,12 +1515,16 @@ function substep_darcy_flux_check(;
     )
 
     k_m = metal_permeability_1d(phi_m_init; k_metal_ref=k_test)
+    drho = RHO_METAL_LIQ - PSV.RHO_SOL
     g_r0 = g_surf * (r0 / R_p)
-    q_exact = (k_m / ETA_METAL_LIQ) * (RHO_METAL_LIQ - PSV.RHO_SOL) * g_r0
+    q_exact = (k_m / ETA_METAL_LIQ) * drho * g_r0
     dV_exact = 4.0 * pi * r0^2 * q_exact * dt_s
+    diss_2d_exact = (pi / 2.0) * R_p^2 * (k_m / ETA_METAL_LIQ) * (drho * g_surf)^2 * dt_s
     return (;
         dV_2d=vol_inner_after - vol_inner_before,
         dV_exact,
+        diss_2d=seg.total_dissipation_energy,
+        diss_2d_exact,
         raw_conservation_rel_error=seg.raw_conservation_rel_error,
     )
 end
@@ -1529,18 +1545,14 @@ function substep_stokes_flux_check(;
         percolation_active=false,
         settling_active=true,
     )
-    st, coords, _ =
-        let (s, c, w, tel, _) = Erebus.init_simulation(cfg; output_path=mktempdir())
-            tel !== nothing && close(tel)
-            (s, c, w)
-        end
+    st, coords, _ = _init_state(cfg)
     xc = yc = cfg.grid.xsize / 2.0
     R_p = cfg.geometry.rplanet
     r0 = 0.55 * R_p
     v_area = Erebus.marker_area(coords)
 
     mk = st.markers
-    F_fe_iso = clamp((T_iso - T_EUTECTIC_REF) / DT_METAL_REF, 0.0, 1.0)
+    F_fe_iso = _ramp(T_iso, T_EUTECTIC_REF, DT_METAL_REF)
     for m in 1:length(mk)
         if mk.core.tm[m] < 3
             mk.core.tkm[m] = T_iso
@@ -1628,11 +1640,7 @@ function substep_segregation_energetics_check(; Nx::Int=33, dissipation_heating:
         settling_active=true,
         segregation_heating=dissipation_heating,
     )
-    st, coords, _ =
-        let (s, c, w, tel, _) = Erebus.init_simulation(cfg; output_path=mktempdir())
-            tel !== nothing && close(tel)
-            (s, c, w)
-        end
+    st, coords, _ = _init_state(cfg)
     xc = yc = cfg.grid.xsize / 2.0
     R_p = cfg.geometry.rplanet
     mk = st.markers
@@ -1644,8 +1652,7 @@ function substep_segregation_energetics_check(; Nx::Int=33, dissipation_heating:
             mk.groups.porosity.phi_d[m] = 0.0
             xf = rm <= R_p ? XFE_INIT_REF : 0.0
             mk.groups.metal.Xfe_bulk[m] = xf
-            mk.groups.metal.Xfem[m] =
-                xf * clamp((tm_val - T_EUTECTIC_REF) / DT_METAL_REF, 0.0, 1.0)
+            mk.groups.metal.Xfem[m] = xf * _ramp(tm_val, T_EUTECTIC_REF, DT_METAL_REF)
         end
     end
     rho0 = (1.0 - XFE_INIT_REF) * PSV.RHO_SOL + XFE_INIT_REF * RHO_METAL_LIQ
@@ -1726,11 +1733,7 @@ function planar_vs_spherical_core_check(; Nx::Int=33)
             spherical_metric=sph,
             max_subcycles=50_000,
         )
-        st, coords, _ =
-            let (s, c, w, tel, _) = Erebus.init_simulation(cfg; output_path=mktempdir())
-                tel !== nothing && close(tel)
-                (s, c, w)
-            end
+        st, coords, _ = _init_state(cfg)
         xc = yc = cfg.grid.xsize / 2.0
         R_p = cfg.geometry.rplanet
         dx = cfg.grid.xsize / (Nx - 1)
@@ -1810,11 +1813,7 @@ function frozen_metal_latent_control(; Nx::Int=25, n_steps::Int=60)
         Nx=Nx, n_steps=n_steps, percolation_active=false, settling_active=true, L_metal=0.0
     )
 
-    st_chk, c_chk, ws_chk =
-        let (s, c, w, tel, _) = Erebus.init_simulation(cfg_lat; output_path=mktempdir())
-            tel !== nothing && close(tel)
-            (s, c, w)
-        end
+    st_chk, c_chk, ws_chk = _init_state(cfg_lat)
     has_metal_group = haskey(st_chk.markers.groups, :metal)
     rock0 = findall(<(3), st_chk.markers.core.tm)
     st_chk.markers.core.tkm[rock0] .= 1238.0
@@ -1954,11 +1953,16 @@ function run_core_formation_2d(
     depleted_xfe = sum(xfe_bin[dep_2d]) / count(dep_2d)
     depleted_xfe_ref = sum(ref.Xfe[dep_1d]) / count(dep_1d)
 
-    rc_hist_2d = if length(tel_lines) >= 2
-        [parse(Float64, split(l, ',')[5]) for l in tel_lines[2:end] if !isempty(strip(l))]
-    else
-        fill(st.accumulators.rcore, cfg.time.n_steps)
-    end
+    length(tel_lines) >= 2 || error(
+        "Telemetry file holds $(length(tel_lines)) lines; expected header and step rows"
+    )
+    tel_hdr = strip.(split(tel_lines[1], ','))
+    rc_col = findfirst(==("rcore"), tel_hdr)
+    rc_col === nothing && error("Telemetry header $tel_hdr holds no 'rcore' column")
+    rc_hist_2d = [
+        parse(Float64, split(l, ',')[rc_col]) for
+        l in tel_lines[2:end] if !isempty(strip(l))
+    ]
     half_target = 0.5 * ref.rcore
     i50_2d = something(findfirst(>=(half_target), rc_hist_2d), 0)
     i50_1d = something(findfirst(>=(half_target), ref.rcore_hist), 0)
@@ -2033,6 +2037,7 @@ function percolation_reference_solution(;
         dt_yr=dt_yr,
         Nr=Nr,
         face_mode=face_mode,
+        max_subcycles=MAX_SUBCYCLES_CASE,
     )
 end
 
@@ -2052,6 +2057,7 @@ function rainout_reference_solution(;
         t_end_yr=N_STEPS_RAINOUT * DT_YR_CASE,
         dt_yr=dt_yr,
         Nr=Nr,
+        max_subcycles=MAX_SUBCYCLES_CASE,
     )
 end
 
@@ -2162,47 +2168,38 @@ end
 Return `(; atol, rtol, comparison)` for CI or suite metric `id`.
 """
 function metric_limit(id::AbstractString; d_shell_ref::Float64=400.0)
-    T = NamedTuple{(:atol, :rtol, :comparison),Tuple{Float64,Float64,String}}
+    _lim(a::Real, cmp::String="isapprox") = (; atol=Float64(a), rtol=0.0, comparison=cmp)
     nx = metric_nx(id)
-    if startswith(id, "core_radius_")
-        return T((
-            core_radius_atol(nx; L_box=L_BOX_PERC, cells=CORE_RADIUS_ATOL_CELLS),
-            0.0,
-            "isapprox",
-        ))
-    elseif startswith(id, "core_t50_yr_")
-        atol = nx == 65 ? CORE_T50_ATOL_YR_NX65 : CORE_T50_ATOL_YR_NX129
-        return T((atol, 0.0, "isapprox"))
-    elseif startswith(id, "depleted_mantle_xfe_")
-        atol = nx == 65 ? DEPLETED_XFE_ATOL_NX65 : DEPLETED_XFE_ATOL_NX129
-        return T((atol, 0.0, "isapprox"))
-    elseif startswith(id, "centre_tmax_")
-        atol = nx == 65 ? CENTRE_TMAX_ATOL_NX65 : CENTRE_TMAX_ATOL_NX129
-        return T((atol, 0.0, "isapprox"))
-    elseif startswith(id, "tmax_rel_l2_hot_")
-        atol = nx == 65 ? TMAX_REL_L2_LIMIT_NX65 : TMAX_REL_L2_LIMIT_NX129
-        return T((atol, 0.0, "le_atol"))
-    elseif startswith(id, "porous_shell_depth_")
-        return T((porous_shell_atol(nx, d_shell_ref; L_box=L_BOX_PERC), 0.0, "isapprox"))
-    elseif startswith(id, "iron_inventory_drift_")
-        return T((IRON_DRIFT_LIMIT, 0.0, "le_atol"))
-    elseif startswith(id, "energy_lse_residual_")
-        return T((ENERGY_RESIDUAL_LIMIT, 0.0, "le_atol"))
-    elseif startswith(id, "enthalpy_residual_")
-        return T((ENTHALPY_RESIDUAL_LIMIT, 0.0, "le_atol"))
-    elseif startswith(id, "rainout_core_radius_")
-        return T((
-            core_radius_atol(nx; L_box=L_BOX_RAINOUT, cells=RAINOUT_RADIUS_ATOL_CELLS),
-            0.0,
-            "isapprox",
-        ))
-    elseif startswith(id, "rainout_depleted_xfe_")
-        atol = nx == 65 ? RAINOUT_DEPLETED_XFE_LIMIT_NX65 : RAINOUT_DEPLETED_XFE_LIMIT_NX129
-        return T((atol, 0.0, "le_atol"))
-    elseif startswith(id, "rainout_centre_tmax_")
-        atol = nx == 65 ? RAINOUT_CENTRE_TMAX_ATOL_NX65 : RAINOUT_CENTRE_TMAX_ATOL_NX129
-        return T((atol, 0.0, "isapprox"))
-    end
+    _nx_pair(a65::Float64, a129::Float64) =
+        if nx == 65
+            a65
+        else
+            (nx == 129 ? a129 : throw(ArgumentError("unsupported nx=$nx for '$id'")))
+        end
+    startswith(id, "core_radius_") &&
+        return _lim(core_radius_atol(nx; L_box=L_BOX_PERC, cells=CORE_RADIUS_ATOL_CELLS))
+    startswith(id, "core_t50_yr_") &&
+        return _lim(_nx_pair(CORE_T50_ATOL_YR_NX65, CORE_T50_ATOL_YR_NX129))
+    startswith(id, "depleted_mantle_xfe_") &&
+        return _lim(_nx_pair(DEPLETED_XFE_ATOL_NX65, DEPLETED_XFE_ATOL_NX129))
+    startswith(id, "centre_tmax_") &&
+        return _lim(_nx_pair(CENTRE_TMAX_ATOL_NX65, CENTRE_TMAX_ATOL_NX129))
+    startswith(id, "tmax_rel_l2_hot_") &&
+        return _lim(_nx_pair(TMAX_REL_L2_LIMIT_NX65, TMAX_REL_L2_LIMIT_NX129), "le_atol")
+    startswith(id, "porous_shell_depth_") &&
+        return _lim(porous_shell_atol(nx, d_shell_ref; L_box=L_BOX_PERC))
+    startswith(id, "iron_inventory_drift_") && return _lim(IRON_DRIFT_LIMIT, "le_atol")
+    startswith(id, "energy_lse_residual_") && return _lim(ENERGY_RESIDUAL_LIMIT, "le_atol")
+    startswith(id, "enthalpy_residual_") && return _lim(ENTHALPY_RESIDUAL_LIMIT, "le_atol")
+    startswith(id, "rainout_core_radius_") && return _lim(
+        core_radius_atol(nx; L_box=L_BOX_RAINOUT, cells=RAINOUT_RADIUS_ATOL_CELLS)
+    )
+    startswith(id, "rainout_depleted_xfe_") && return _lim(
+        _nx_pair(RAINOUT_DEPLETED_XFE_LIMIT_NX65, RAINOUT_DEPLETED_XFE_LIMIT_NX129),
+        "le_atol",
+    )
+    startswith(id, "rainout_centre_tmax_") &&
+        return _lim(_nx_pair(RAINOUT_CENTRE_TMAX_ATOL_NX65, RAINOUT_CENTRE_TMAX_ATOL_NX129))
     return throw(ArgumentError("unknown metric id '$id'"))
 end
 
@@ -2218,7 +2215,7 @@ end
 """
     evaluate_core_formation_benchmark(; seed=PSV.SEED_DEFAULT) -> NamedTuple
 
-Run the `Nx = 65` CI percolation benchmark against the `Nr = 1000` 1-D spherical reference.
+Run the `Nx = 65` CI percolation benchmark against the `Nr = 500` 1-D spherical reference.
 """
 function evaluate_core_formation_benchmark(; seed::Int=PSV.SEED_DEFAULT)
     ref = percolation_reference_solution()
@@ -2495,30 +2492,30 @@ const SUITE_CASES = (
     (
         "perc_nx129",
         CASE_ID,
-        129,
+        NX_SUITE,
         R_PLANET_PERC,
         L_BOX_PERC,
-        0.85,
+        T_FORM_YR_PERC * 1.0e-6,
         PHI_INIT_CASE,
         N_STEPS_PERC,
     ),
     (
         "rainout_nx65",
         RAINOUT_CASE_ID,
-        65,
+        NX_REFERENCE,
         R_PLANET_RAINOUT,
         L_BOX_RAINOUT,
-        0.35,
+        T_FORM_YR_RAINOUT * 1.0e-6,
         PHI_INIT_CASE,
         N_STEPS_RAINOUT,
     ),
     (
         "rainout_nx129",
         RAINOUT_CASE_ID,
-        129,
+        NX_SUITE,
         R_PLANET_RAINOUT,
         L_BOX_RAINOUT,
-        0.35,
+        T_FORM_YR_RAINOUT * 1.0e-6,
         PHI_INIT_CASE,
         N_STEPS_RAINOUT,
     ),
@@ -2576,6 +2573,10 @@ const SUITE_REFERENCE_VALUES = (
 
 const SUITE_HASHED_CONSTANTS = (
     :NX_SUITE,
+    :R_PLANET_RAINOUT,
+    :L_BOX_RAINOUT,
+    :T_FORM_YR_RAINOUT,
+    :N_STEPS_RAINOUT,
     :RAINOUT_RADIUS_ATOL_CELLS,
     :CORE_T50_ATOL_YR_NX129,
     :DEPLETED_XFE_ATOL_NX129,
@@ -2596,7 +2597,50 @@ function suite_reference_value(id::AbstractString)::Float64
     for (k, v) in SUITE_REFERENCE_VALUES
         k == id && return v
     end
-    return 0.0
+    id in (
+        "tmax_rel_l2_hot_nx129",
+        "iron_inventory_drift_nx129",
+        "rainout_depleted_xfe_nx65",
+        "rainout_depleted_xfe_nx129",
+    ) && return 0.0
+    return throw(ArgumentError("no reference registered for suite metric '$id'"))
+end
+
+function expected_suite_references(;
+    ref_perc=percolation_reference_solution(), ref_rain=rainout_reference_solution()
+)::Dict{String,Float64}
+    nr_p = length(ref_perc.T_max)
+    c1_p129 = clamp(
+        floor(Int, (0.25 * L_BOX_PERC / (NX_SUITE - 1)) / (R_PLANET_PERC / nr_p)) + 1,
+        1,
+        nr_p,
+    )
+    dep_p = [7_500.0 <= x <= 9_500.0 for x in ref_perc.r]
+    i50_p = something(findfirst(>=(0.5 * ref_perc.rcore), ref_perc.rcore_hist), 0)
+
+    nr_r = length(ref_rain.T_max)
+    c1_r65 = clamp(
+        floor(
+            Int, (0.25 * L_BOX_RAINOUT / (NX_REFERENCE - 1)) / (R_PLANET_RAINOUT / nr_r)
+        ) + 1,
+        1,
+        nr_r,
+    )
+    c1_r129 = clamp(
+        floor(Int, (0.25 * L_BOX_RAINOUT / (NX_SUITE - 1)) / (R_PLANET_RAINOUT / nr_r)) + 1,
+        1,
+        nr_r,
+    )
+    refs = Dict{String,Float64}(id => 0.0 for id in suite_metric_ids())
+    refs["core_radius_nx129"] = ref_perc.rcore
+    refs["core_t50_yr_nx129"] = i50_p * DT_YR_CASE
+    refs["depleted_mantle_xfe_nx129"] = sum(ref_perc.Xfe[dep_p]) / count(dep_p)
+    refs["centre_tmax_nx129"] = ref_perc.T_max[c1_p129]
+    refs["rainout_core_radius_nx65"] = ref_rain.rcore
+    refs["rainout_centre_tmax_nx65"] = ref_rain.T_max[c1_r65]
+    refs["rainout_core_radius_nx129"] = ref_rain.rcore
+    refs["rainout_centre_tmax_nx129"] = ref_rain.T_max[c1_r129]
+    return refs
 end
 
 function suite_case_config(case::Tuple; rainout_t_form_myr::Union{Nothing,Float64}=nothing)
