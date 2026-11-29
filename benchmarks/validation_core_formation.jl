@@ -989,8 +989,8 @@ function solve_core_formation_sphere(;
                 rhocp_eff_1d(T[i], phi_d[i], Xfe_pre[i]; L_metal=L_metal)
             else
                 PSV.rhocp_app_ref(
-                T[i], phi_d[i]; L_melt=L_MELT_SIL, T_sol=T_SOL_SIL, T_liq=T_LIQ_SIL
-            )
+                    T[i], phi_d[i]; L_melt=L_MELT_SIL, T_sol=T_SOL_SIL, T_liq=T_LIQ_SIL
+                )
             end for i in 1:Nr
         ]
         k_eff = zeros(Nr)
@@ -1001,9 +1001,9 @@ function solve_core_formation_sphere(;
             ks = PSV.k_soft_turb_ref(k_lat, T[i]; soft_turb=st_nt)
             k_eff[i] = if (core_on && Xfe_pre[i] > 0.0)
                 (
-                (1.0 - Xfe_pre[i]) * ks +
-                Xfe_pre[i] * PSV.k_porous_ref(K_METAL_COND, phi_d[i])
-            )
+                    (1.0 - Xfe_pre[i]) * ks +
+                    Xfe_pre[i] * PSV.k_porous_ref(K_METAL_COND, phi_d[i])
+                )
             else
                 ks
             end
