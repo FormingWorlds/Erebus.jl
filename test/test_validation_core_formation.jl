@@ -12,9 +12,11 @@ isdefined(@__MODULE__, :CoreFormationExport) ||
     include(joinpath(@__DIR__, "..", "tools", "export_validation_core_formation.jl"))
 
 const CFV = CoreFormationValidation
-const CF_RECORD = joinpath(@__DIR__, "..", "benchmarks", "records", "core_formation.toml")
-const CF_SUITE_RECORD = joinpath(
-    @__DIR__, "..", "benchmarks", "records", "core_formation_suite.toml"
+const CF_RECORD = normpath(
+    joinpath(@__DIR__, "..", "benchmarks", "records", "core_formation.toml")
+)
+const CF_SUITE_RECORD = normpath(
+    joinpath(@__DIR__, "..", "benchmarks", "records", "core_formation_suite.toml")
 )
 
 """
@@ -519,6 +521,88 @@ end
             @test_throws DomainError CoreFormationExport.run_export_cli(
                 [exported]; src_commit="bad", bench=bench, check_clean_tree=false
             )
+            @test_throws ArgumentError CoreFormationExport.metric_description("unknown_id")
+
+            # Suite export CLI round trip and malformed suite directory rejection
+            sdir = joinpath(dir, "suite_runs")
+            mkpath(sdir)
+            write(joinpath(sdir, "header.csv"), join(CFV.SUITE_RESULT_HEADER, ",") * "\n")
+            sraw = TOML.parsefile(CF_SUITE_RECORD)
+            smap = Dict(String(x["id"]) => Float64(x["value"]) for x in sraw["metrics"])
+            sref = Dict(String(x["id"]) => Float64(x["reference"]) for x in sraw["metrics"])
+            write(
+                joinpath(sdir, "result_perc_nx129.csv"),
+                join(
+                    Any[
+                        "perc_nx129",
+                        CFV.CASE_ID,
+                        129,
+                        CFV.R_PLANET_PERC,
+                        0.85,
+                        CFV.N_STEPS_PERC,
+                        CFV.L_BOX_PERC / 128,
+                        smap["core_radius_nx129"],
+                        sref["core_radius_nx129"],
+                        smap["core_t50_yr_nx129"],
+                        sref["core_t50_yr_nx129"],
+                        smap["depleted_mantle_xfe_nx129"],
+                        sref["depleted_mantle_xfe_nx129"],
+                        smap["centre_tmax_nx129"],
+                        sref["centre_tmax_nx129"],
+                        smap["tmax_rel_l2_hot_nx129"],
+                        375.0,
+                        400.0,
+                        smap["iron_inventory_drift_nx129"],
+                        1.0e-13,
+                        300.0,
+                    ],
+                    ",",
+                ) * "\n",
+            )
+            for (tag, nx) in (("rainout_nx65", 65), ("rainout_nx129", 129))
+                sfx = nx == 65 ? "nx65" : "nx129"
+                write(
+                    joinpath(sdir, "result_$(tag).csv"),
+                    join(
+                        Any[
+                            tag,
+                            CFV.RAINOUT_CASE_ID,
+                            nx,
+                            CFV.R_PLANET_RAINOUT,
+                            0.35,
+                            CFV.N_STEPS_RAINOUT,
+                            CFV.L_BOX_RAINOUT / (nx - 1),
+                            smap["rainout_core_radius_$(sfx)"],
+                            sref["rainout_core_radius_$(sfx)"],
+                            3.4e5,
+                            3.4e5,
+                            smap["rainout_depleted_xfe_$(sfx)"],
+                            0.0,
+                            smap["rainout_centre_tmax_$(sfx)"],
+                            sref["rainout_centre_tmax_$(sfx)"],
+                            0.02,
+                            5000.0,
+                            5000.0,
+                            2.5e-5,
+                            1.0e-13,
+                            200.0,
+                        ],
+                        ",",
+                    ) * "\n",
+                )
+            end
+            exported_suite = joinpath(dir, "exported_suite.toml")
+            @test CoreFormationExport.run_export_cli(
+                ["--suite", sdir, exported_suite]; src_commit=commit, check_clean_tree=false
+            ) == 0
+            ok_es, errs_es = CFV.check_suite_record_static(exported_suite)
+            @test ok_es
+            @test isempty(errs_es)
+            @test CoreFormationExport.run_export_cli(
+                ["--suite", joinpath(dir, "missing_dir"), exported_suite];
+                src_commit=commit,
+                check_clean_tree=false,
+            ) == 1
         end
 
         # Every figure/media asset in docs/src/assets/ must be documented in scripts/README.md or benchmarks/README.md
