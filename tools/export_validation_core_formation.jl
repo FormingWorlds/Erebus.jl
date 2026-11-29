@@ -38,6 +38,11 @@ function core_formation_validation_module(
     )
 end
 
+"""
+    _band_km_label(band) -> String
+
+Format radial band `band` [m] as `"[r_lo, r_hi] km"`.
+"""
 function _band_km_label(band::Tuple{Float64,Float64})::String
     fmt(m::Float64) =
         if isinteger(m / 1000.0)
@@ -85,12 +90,22 @@ function metric_description(id::AbstractString)::String
     return throw(ArgumentError("unknown metric id '$id'"))
 end
 
+"""
+    _format_config_kv(key, v) -> String
+
+Format one `[config]` TOML key-value line for `record_text`.
+"""
 function _format_config_kv(key::String, v)::String
     v isa Union{AbstractVector,AbstractString,Bool,Integer} &&
         return sprint(TOML.print, Dict(key => v))
     return "$key = $(repr(Float64(v)))\n"
 end
 
+"""
+    record_text(; id, title, citation, comment, src_commit, config_sha256, summary, keys, metrics, d_shell_ref=400.0) -> String
+
+Render a complete validation record TOML file as a string.
+"""
 function record_text(;
     id,
     title,
@@ -151,6 +166,11 @@ function record_text(;
     return String(take!(io))
 end
 
+"""
+    _write_validated(text, record_path, default_path) -> Dict{String,Any}
+
+Validate rendered TOML `text`, write it to `record_path`, and synchronize documentation when writing `default_path`.
+"""
 function _write_validated(text::String, record_path::String, default_path::String)
     CFV = core_formation_validation_module()
     data = TOML.parse(text)
@@ -169,6 +189,16 @@ function _write_validated(text::String, record_path::String, default_path::Strin
     return data
 end
 
+"""
+    _checked_commit(commit) -> String
+
+Verify that `commit` is a 40-character lowercase hexadecimal SHA-1 string.
+
+Raises
+------
+DomainError
+    If `commit` is malformed.
+"""
 function _checked_commit(commit::String)::String
     occursin(r"^[0-9a-f]{40}$", commit) || throw(
         DomainError(

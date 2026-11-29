@@ -508,9 +508,43 @@ end
 # Standalone 1-D Constitutive Laws (no Erebus physics calls)
 # -----------------------------------------------------------------------------
 
+"""
+    _ramp(x, x0, w) -> Float64
+
+Clamp linear ramp `(x - x0) / w` onto `[0, 1]`.
+
+Parameters
+----------
+x : Real
+    Input scalar (for example temperature [K]).
+x0 : Float64
+    Lower window threshold.
+w : Float64
+    Positive window width.
+
+Returns
+-------
+Float64
+    Dimensionless ramp value in `[0, 1]`.
+"""
 @inline _ramp(x::Real, x0::Float64, w::Float64)::Float64 =
     clamp((Float64(x) - x0) / w, 0.0, 1.0)
 
+"""
+    _hermite01(x, x0, x1) -> Float64
+
+Evaluate smooth cubic Hermite transition `3 u^2 - 2 u^3` across `[x0, x1]`.
+
+Parameters
+----------
+x, x0, x1 : Float64
+    Coordinate and lower/upper transition endpoints (`x1 > x0`).
+
+Returns
+-------
+Float64
+    Smooth weight in `[0, 1]`.
+"""
 @inline function _hermite01(x::Float64, x0::Float64, x1::Float64)::Float64
     x <= x0 && return 0.0
     x >= x1 && return 1.0
@@ -654,7 +688,7 @@ function godunov_settling_flux_1d(
         throw(DomainError(hindered_exponent, "hindered_exponent must be finite and >= 0"))
     (isfinite(phi_pack) && 0.0 < phi_pack <= 1.0) ||
         throw(DomainError(phi_pack, "phi_pack must be in (0, 1]"))
-    v0f == 0.0 && return 0.0
+    iszero(v0f) && return 0.0
     q(p::Float64) =
         (p <= 0.0 || p >= phi_pack) ? 0.0 : v0f * p * (1.0 - p / phi_pack)^hindered_exponent
     pd = clamp(pd_raw, 0.0, phi_pack)
@@ -713,6 +747,23 @@ function rhocp_eff_1d(
     return (1.0 - pf) * ((1.0 - xf) * c_sil + xf * c_met)
 end
 
+"""
+    _step_decay_avg(dt_s, tau_s) -> Float64
+
+Return step-averaged exponential decay factor `(1 - exp(-dt_s / tau_s)) / (dt_s / tau_s)`.
+
+Parameters
+----------
+dt_s : Float64
+    Step duration [s].
+tau_s : Float64
+    Mean decay lifetime [s].
+
+Returns
+-------
+Float64
+    Dimensionless step-average factor in `(0, 1]`.
+"""
 @inline function _step_decay_avg(dt_s::Float64, tau_s::Float64)::Float64
     iszero(dt_s) && return 1.0
     x = dt_s / tau_s
@@ -782,6 +833,12 @@ end
 # Standalone 1-D Spherical Coupled Core-Formation Solver
 # -----------------------------------------------------------------------------
 
+"""
+    _hydrostatic_pressure_and_gravity(rho_tot, R) -> Tuple{Vector{Float64},Vector{Float64}}
+
+Compute 1-D spherical hydrostatic pressure `P` [Pa] and enclosed-mass gravity `g_c` [m/s^2]
+at shell centres for radial density profile `rho_tot` [kg/m^3] on `[0, R]` [m].
+"""
 function _hydrostatic_pressure_and_gravity(rho_tot::Vector{Float64}, R::Float64)
     Nr = length(rho_tot)
     dr = R / Nr
@@ -803,6 +860,12 @@ function _hydrostatic_pressure_and_gravity(rho_tot::Vector{Float64}, R::Float64)
     return P, g_c
 end
 
+"""
+    _self_gravitational_energy(rho, R) -> Float64
+
+Return total self-gravitational potential energy `U_grav` [J] (`<= 0`) of a spherical density
+profile `rho` [kg/m^3] on `[0, R]` [m].
+"""
 function _self_gravitational_energy(rho::Vector{Float64}, R::Float64)::Float64
     Nr = length(rho)
     dr = R / Nr
@@ -820,6 +883,11 @@ function _self_gravitational_energy(rho::Vector{Float64}, R::Float64)::Float64
     return u_tot
 end
 
+"""
+    _settling_deriv_abs_1d(phi, v0, m, phi_pack) -> Float64
+
+Return `|dq / dphi|` [m/s] of hindered Stokes flux `q(phi) = v0 * phi * (1 - phi / phi_pack)^m`.
+"""
 @inline function _settling_deriv_abs_1d(
     phi::Float64, v0::Float64, m::Float64, phi_pack::Float64
 )::Float64
@@ -828,6 +896,12 @@ end
     return v0 * (1.0 - u)^(m - 1.0) * abs(1.0 - (m + 1.0) * u)
 end
 
+"""
+    _limit_inward_flux_1d!(flux_inward, req_inward, m_fe, m_solid, V, phi_trap, dt_sub) -> Nothing
+
+Scale requested inward face volume transfers [m^3] over `dt_sub` [s] to satisfy donor capillary
+trapping `phi_trap` and receiver packing `PHI_PACK_REF`.
+"""
 function _limit_inward_flux_1d!(
     flux_inward::Vector{Float64},
     req_inward::Vector{Float64},
@@ -854,6 +928,11 @@ function _limit_inward_flux_1d!(
     return nothing
 end
 
+"""
+    _godunov_wave_speed_1d(phi_D, phi_R, v0, m, phi_pack) -> Float64
+
+Return maximum characteristic wave speed `max |dq / dphi|` [m/s] across `[min(phi_D, phi_R), max(phi_D, phi_R)]`.
+"""
 @inline function _godunov_wave_speed_1d(
     phi_D::Float64, phi_R::Float64, v0::Float64, m::Float64, phi_pack::Float64
 )::Float64
@@ -873,6 +952,12 @@ end
     return wmax
 end
 
+"""
+    _face_rate_1d(phi_m_D, phi_tot_R, phi_trap_D, F_sil_D, drho_D, g_D, v0_D; percolation_active, settling_active, k_metal_ref) -> Tuple{Float64,Float64}
+
+Return `(q_tot, c_max)` [m/s] combining donor Darcy percolation and Godunov hindered Stokes
+settling across an active spherical shell face.
+"""
 @inline function _face_rate_1d(
     phi_m_D::Float64,
     phi_tot_R::Float64,
@@ -1424,14 +1509,14 @@ end
 const REGIME_RADII_M = (10_000.0, 20_000.0, 50_000.0, 100_000.0)
 const REGIME_TFORM_YR = (0.35e6, 0.85e6, 1.15e6, 2.00e6)
 
-const REGIME_TABLE_RC_FRAC = [
+const REGIME_TABLE_RC_FRAC = @SMatrix [
     0.105 0.0 0.0 0.0;
     0.485 0.340 0.0 0.0;
     0.670 0.530 0.475 0.0;
     0.675 0.655 0.545 0.0
 ]
 
-const REGIME_TABLE_TC_MAX = [
+const REGIME_TABLE_TC_MAX = @SMatrix [
     1254.64 1051.82 957.07 744.36;
     1585.60 1391.70 1230.96 848.27;
     1646.12 1592.18 1386.54 872.23;
@@ -1468,12 +1553,22 @@ end
 # 2-D Sub-Step Analytical Anchors, Energetics, Geometry & Coupled Runs
 # -----------------------------------------------------------------------------
 
+"""
+    _init_state(cfg) -> Tuple{SimulationState,GridCoordinates,Any}
+
+Initialize `cfg` in a temporary directory, close its telemetry stream, and return `(st, coords, ws)`.
+"""
 function _init_state(cfg::SimulationConfig)
     st, coords, ws, tel, _ = Erebus.init_simulation(cfg; output_path=mktempdir())
     tel !== nothing && close(tel)
     return st, coords, ws
 end
 
+"""
+    _quiet(f) -> Tuple{Any,String}
+
+Execute `f()` with `stdout` and `stderr` redirected to `devnull`, returning `(result, warn_log)`.
+"""
 function _quiet(f)
     log_io = IOBuffer()
     val = redirect_stdout(devnull) do
@@ -1486,6 +1581,11 @@ function _quiet(f)
     return val, String(take!(log_io))
 end
 
+"""
+    _iron_volume_within(mk, xc, yc, r_lim, scale=1.0) -> Float64
+
+Sum `Xfe_bulk * scale * w3d_m` over rock markers inside radius `r_lim` [m] around `(xc, yc)` [m].
+"""
 function _iron_volume_within(
     mk, xc::Float64, yc::Float64, r_lim::Float64, scale::Float64=1.0
 )::Float64
@@ -1499,6 +1599,12 @@ function _iron_volume_within(
     )
 end
 
+"""
+    _homogeneous_sphere_gravity_grids(coords, xc, yc, R_p, rho0) -> Tuple{Matrix{Float64},Matrix{Float64},Float64}
+
+Build analytical staggered-grid gravity components `(gx, gy, g_surf)` [m/s^2] for a uniform
+sphere of radius `R_p` [m] and density `rho0` [kg/m^3].
+"""
 function _homogeneous_sphere_gravity_grids(
     coords::GridCoordinates, xc::Float64, yc::Float64, R_p::Float64, rho0::Float64
 )
@@ -1524,6 +1630,12 @@ function _homogeneous_sphere_gravity_grids(
     return gx, gy, g_surf
 end
 
+"""
+    _seeded_state(cfg, T_of_r, xfe0=XFE_INIT_REF) -> NamedTuple
+
+Initialize sintered rock markers with temperature `T_of_r(r / R_p)` [K], bulk metal fraction
+`xfe0`, and homogeneous-sphere gravity grids.
+"""
 function _seeded_state(cfg::SimulationConfig, T_of_r, xfe0::Float64=XFE_INIT_REF)
     st, coords, _ = _init_state(cfg)
     xc = yc = cfg.grid.xsize / 2.0
@@ -1545,6 +1657,11 @@ function _seeded_state(cfg::SimulationConfig, T_of_r, xfe0::Float64=XFE_INIT_REF
     return (; st, coords, xc, yc, R_p, gx, gy, g_surf)
 end
 
+"""
+    _segregate!(s, cfg, dt_s; kw...) -> Any
+
+Advance `Erebus.apply_metal_segregation!` by `dt_s` [s] on seeded state `s`, forwarding `kw...`.
+"""
 function _segregate!(s, cfg::SimulationConfig, dt_s::Float64; kw...)
     mk = s.st.markers
     return Erebus.apply_metal_segregation!(
@@ -1661,6 +1778,12 @@ function substep_stokes_flux_check(;
     )
 end
 
+"""
+    _sensible_grid_diagnostics(s, Q_seg, dt_s) -> NamedTuple
+
+Compute 3-D spherical sensible-enthalpy relative imbalance and inner/rim mean heating rates
+[W/m^3] on `Q_seg` over step `dt_s` [s].
+"""
 function _sensible_grid_diagnostics(s, Q_seg::Matrix{Float64}, dt_s::Float64)
     coords = s.coords
     dx = (coords.x[end] - coords.x[1]) / (coords.Nx - 1)
@@ -1753,8 +1876,14 @@ function substep_segregation_energetics_check(; Nx::Int=33, dissipation_heating:
     )
     diag_eq = _sensible_grid_diagnostics(s_eq, Q_eq, dt_s)
 
+    k_m = metal_permeability_1d(XFE_INIT_REF; k_metal_ref=1.0e-10)
+    drho = RHO_METAL_LIQ - PSV.RHO_SOL
+    diss_2d_exact =
+        (pi / 2.0) * s_nom.R_p^2 * (k_m / ETA_METAL_LIQ) * (drho * s_nom.g_surf)^2 * dt_s
+
     return (;
         total_dissipation_energy=seg_nom.total_dissipation_energy,
+        diss_2d_exact,
         max_abs_q_isothermal=maximum(abs, Q_iso),
         rel_3d_sensible_imbalance=diag_eq.rel_3d_imbalance,
         mean_q_inner=diag_nom.mean_q_inner,
@@ -1762,6 +1891,11 @@ function substep_segregation_energetics_check(; Nx::Int=33, dissipation_heating:
     )
 end
 
+"""
+    _jump_radius_from_markers(xm, ym, tm, xfe; xc, yc, R_p, dr) -> Float64
+
+Return outermost radial bin edge [m] whose median rock-marker `Xfe_bulk` is at least `PHI_CORE_THRESHOLD_REF`.
+"""
 function _jump_radius_from_markers(
     xm::AbstractVector{Float64},
     ym::AbstractVector{Float64},
@@ -1881,6 +2015,11 @@ end
 # Coupled 2-D Percolation & Rain-Out Runs and Metric Extraction
 # -----------------------------------------------------------------------------
 
+"""
+    _initial_iron_inventory_3d(cfg) -> Float64
+
+Return initial 3-D `w3d_m`-weighted planetesimal iron inventory [m^2] of `cfg`.
+"""
 function _initial_iron_inventory_3d(cfg::SimulationConfig)::Float64
     return mktempdir() do d
         st0, _, _, tel0, _ = Erebus.init_simulation(cfg; output_path=d)
@@ -2135,6 +2274,11 @@ const EXPECTED_METRIC_IDS = (
     "enthalpy_residual_1d",
 )
 
+"""
+    metric_nx(id) -> Int
+
+Extract trailing grid resolution `Nx` from metric identifier `id` (or `0` for 1-D metrics).
+"""
 metric_nx(id::AbstractString)::Int = MSV.metric_nx(id)
 
 """
@@ -2208,6 +2352,11 @@ function metric_limit(id::AbstractString; d_shell_ref::Float64=400.0)
     return throw(ArgumentError("unknown metric id '$id'"))
 end
 
+"""
+    metric_passes(id, value, reference; d_shell_ref=400.0) -> Bool
+
+Return whether `value` passes the comparison and tolerance of metric `id` against `reference`.
+"""
 function metric_passes(
     id::AbstractString, value::Float64, reference::Float64; d_shell_ref::Float64=400.0
 )::Bool
@@ -2240,11 +2389,21 @@ function evaluate_core_formation_benchmark(; seed::Int=PSV.SEED_DEFAULT, referen
     return (; runs=Dict{Int,Any}(nx => run), metrics, reference=ref)
 end
 
+"""
+    _centre_cell(ref, L_box, nx, R_p) -> Int
+
+Return 1-D shell index matching the midpoint of the innermost `dx / 2` radial bin on an `nx` grid.
+"""
 function _centre_cell(ref, L_box::Float64, nx::Int, R_p::Float64)::Int
     nr = length(ref.T_max)
     return clamp(floor(Int, (0.25 * L_box / (nx - 1)) / (R_p / nr)) + 1, 1, nr)
 end
 
+"""
+    _percolation_ref_scalars(ref) -> Tuple{Float64,Float64}
+
+Return `(depleted_xfe_ref, core_t50_yr_ref)` from 1-D percolation reference `ref`.
+"""
 function _percolation_ref_scalars(ref)
     r_lo, r_hi = DEPLETED_BAND_PERC_M
     dep = [r_lo <= x <= r_hi for x in ref.r]
@@ -2252,6 +2411,11 @@ function _percolation_ref_scalars(ref)
     return sum(ref.Xfe[dep]) / count(dep), i50 * DT_YR_CASE
 end
 
+"""
+    expected_metric_references(; ref=percolation_reference_solution()) -> Dict{String,Float64}
+
+Build expected reference values keyed by `EXPECTED_METRIC_IDS` for CI percolation record `core_formation`.
+"""
 function expected_metric_references(;
     ref=percolation_reference_solution()
 )::Dict{String,Float64}
@@ -2269,24 +2433,22 @@ function expected_metric_references(;
 end
 
 # Regression bands: 3x 3-seed spread (seeds 42, 1, 2) at Nx = 65, with 1-step/1-bin floors on quantized metrics.
-const PHYSICS_REGRESSION_BANDS = Dict{
-    String,NamedTuple{(:atol, :rtol),Tuple{Float64,Float64}}
-}(
-    "core_radius_nx65" => (; atol=205.0, rtol=0.0),
-    "core_t50_yr_nx65" => (; atol=1.0e4, rtol=0.0),
-    "depleted_mantle_xfe_nx65" => (; atol=0.003, rtol=0.0),
-    "centre_tmax_nx65" => (; atol=1.5, rtol=0.0),
-    "tmax_rel_l2_hot_nx65" => (; atol=0.002, rtol=0.0),
-    "porous_shell_depth_nx65" => (; atol=375.0, rtol=0.0),
+const PHYSICS_REGRESSION_BANDS = (;
+    core_radius_nx65=(; atol=205.0, rtol=0.0),
+    core_t50_yr_nx65=(; atol=1.0e4, rtol=0.0),
+    depleted_mantle_xfe_nx65=(; atol=0.003, rtol=0.0),
+    centre_tmax_nx65=(; atol=1.5, rtol=0.0),
+    tmax_rel_l2_hot_nx65=(; atol=0.002, rtol=0.0),
+    porous_shell_depth_nx65=(; atol=375.0, rtol=0.0),
 )
 
 const REPLAY_RTOL = 1.0e-6
-const REPLAY_ATOL_BOUNDS = Dict{String,Float64}(
-    "core_radius_nx65" => 50.0,
-    "core_t50_yr_nx65" => 1.0e4,
-    "porous_shell_depth_nx65" => 375.0,
-    "iron_inventory_drift_nx65" => 1.0e-6,
-    "energy_lse_residual_nx65" => 1.0e-9,
+const REPLAY_ATOL_BOUNDS = (;
+    core_radius_nx65=50.0,
+    core_t50_yr_nx65=1.0e4,
+    porous_shell_depth_nx65=375.0,
+    iron_inventory_drift_nx65=1.0e-6,
+    energy_lse_residual_nx65=1.0e-9,
 )
 
 const HASHED_CASE_CONSTANTS = (
@@ -2311,10 +2473,20 @@ const HASHED_CASE_CONSTANTS = (
     REFERENCE_CF_CONSTANTS...,
 )
 
+"""
+    _constant(name) -> Any
+
+Resolve hashed constant `name` from `CoreFormationValidation` or `PorousShellValidation`.
+"""
 function _constant(name::Symbol)
     return isdefined(@__MODULE__, name) ? getfield(@__MODULE__, name) : getfield(PSV, name)
 end
 
+"""
+    canonical_config_text(cfg=make_percolation_case_config()) -> String
+
+Serialize `cfg` and all `HASHED_CASE_CONSTANTS` into deterministic canonical text.
+"""
 function canonical_config_text(cfg::SimulationConfig=make_percolation_case_config())::String
     io = IOBuffer()
     MSV._print_config_sections(io, cfg, "")
@@ -2324,9 +2496,19 @@ function canonical_config_text(cfg::SimulationConfig=make_percolation_case_confi
     return String(take!(io))
 end
 
+"""
+    canonical_config_sha256(cfg=make_percolation_case_config()) -> String
+
+Return 64-character lowercase hexadecimal SHA-256 digest of `canonical_config_text(cfg)`.
+"""
 canonical_config_sha256(cfg::SimulationConfig=make_percolation_case_config())::String =
     bytes2hex(sha256(canonical_config_text(cfg)))
 
+"""
+    expected_config_summary(cfg=make_percolation_case_config()) -> Dict{String,Any}
+
+Build `[config]` summary dictionary matching `REQUIRED_CONFIG_KEYS["core_formation"]`.
+"""
 function expected_config_summary(
     cfg::SimulationConfig=make_percolation_case_config()
 )::Dict{String,Any}
@@ -2371,6 +2553,11 @@ function expected_config_summary(
     )
 end
 
+"""
+    _check_recorded_limit!(errors, mid, m; d_shell_ref=400.0) -> Vector{String}
+
+Append an error to `errors` if recorded `(comparison, atol, rtol)` of `m` differs from `metric_limit(mid)`.
+"""
 function _check_recorded_limit!(
     errors::Vector{String}, mid::String, m; d_shell_ref::Float64=400.0
 )
@@ -2387,6 +2574,16 @@ function _check_recorded_limit!(
     return errors
 end
 
+"""
+    check_physics_regression_bands(metrics, record_path) -> Tuple{Bool,Vector{String}}
+
+Compare measured `metrics` against recorded values in `record_path` within `PHYSICS_REGRESSION_BANDS`.
+
+Raises
+------
+DomainError
+    If `isempty(record_path)`.
+"""
 function check_physics_regression_bands(metrics::Dict{String,Float64}, record_path::String)
     isempty(record_path) && throw(DomainError(record_path, "Record path must be non-empty"))
     isfile(record_path) || return (false, ["Validation record not found: $record_path"])
@@ -2401,8 +2598,9 @@ function check_physics_regression_bands(metrics::Dict{String,Float64}, record_pa
         end
     end
     errors = String[]
-    for mid in sort!(collect(keys(PHYSICS_REGRESSION_BANDS)))
-        band = PHYSICS_REGRESSION_BANDS[mid]
+    for sym in sort!(collect(keys(PHYSICS_REGRESSION_BANDS)); by=String)
+        mid = String(sym)
+        band = getfield(PHYSICS_REGRESSION_BANDS, sym)
         if !haskey(recorded, mid)
             push!(
                 errors,
@@ -2486,7 +2684,7 @@ function check_validation_reproducibility(
         )
         if replay
             recorded = Float64(m["value"])
-            atol = get(REPLAY_ATOL_BOUNDS, mid, 1.0e-12)
+            atol = get(REPLAY_ATOL_BOUNDS, Symbol(mid), 1.0e-12)
             isapprox(measured, recorded; rtol=REPLAY_RTOL, atol) || push!(
                 errors,
                 "Measured metric '$mid' = $measured differs from recorded value $recorded (rtol=$REPLAY_RTOL, atol=$atol)",
@@ -2608,8 +2806,23 @@ const SUITE_HASHED_CONSTANTS = (
     HASHED_CASE_CONSTANTS...,
 )
 
+"""
+    suite_metric_ids() -> Vector{String}
+
+Return ordered metric identifiers of `SUITE_METRIC_SPECS`.
+"""
 suite_metric_ids()::Vector{String} = [s[1] for s in SUITE_METRIC_SPECS]
 
+"""
+    suite_reference_value(id) -> Float64
+
+Return pinned 1-D reference value (or `0.0` for `le_atol` metrics) of suite metric `id`.
+
+Raises
+------
+ArgumentError
+    If `id` is not in `suite_metric_ids()`.
+"""
 function suite_reference_value(id::AbstractString)::Float64
     id in suite_metric_ids() || throw(ArgumentError("'$id' is not a suite metric"))
     for (k, v) in SUITE_REFERENCE_VALUES
@@ -2626,6 +2839,11 @@ function suite_reference_value(id::AbstractString)::Float64
     return throw(ArgumentError("no reference registered for suite metric '$id'"))
 end
 
+"""
+    expected_suite_references(; ref_perc, ref_rain) -> Dict{String,Float64}
+
+Recompute suite metric reference values from fresh 1-D `ref_perc` and `ref_rain` solutions.
+"""
 function expected_suite_references(;
     ref_perc=percolation_reference_solution(), ref_rain=rainout_reference_solution()
 )::Dict{String,Float64}
@@ -2646,6 +2864,11 @@ function expected_suite_references(;
     return refs
 end
 
+"""
+    suite_case_config(case; rainout_t_form_myr=nothing) -> SimulationConfig
+
+Build the `SimulationConfig` for an entry of `SUITE_CASES`.
+"""
 function suite_case_config(case::Tuple; rainout_t_form_myr::Union{Nothing,Float64}=nothing)
     tag, _, nx, rp, lbox, tf_myr, phi, nst = case
     tf_eff = startswith(tag, "rainout_") ? something(rainout_t_form_myr, tf_myr) : tf_myr
@@ -2683,6 +2906,11 @@ function suite_config_sha256(; rainout_t_form_myr::Union{Nothing,Float64}=nothin
     return bytes2hex(sha256(suite_config_text(; rainout_t_form_myr)))
 end
 
+"""
+    expected_suite_config_summary() -> Dict{String,Any}
+
+Build `[config]` summary dictionary matching `REQUIRED_CONFIG_KEYS["core_formation_suite"]`.
+"""
 function expected_suite_config_summary()::Dict{String,Any}
     return Dict{String,Any}(
         "tags" => [String(c[1]) for c in SUITE_CASES],

@@ -31,6 +31,11 @@ const RUNS = (
     ("rainout_nx65_noset", :rainout, 65, K_METAL_PERM_CASE, true, false),
 )
 
+"""
+    write_csv(path, header, cols...) -> Nothing
+
+Write column vectors `cols...` as comma-separated rows under `header` to `path`.
+"""
 function write_csv(path::String, header::String, cols...)
     open(path, "w") do io
         println(io, header)
@@ -41,6 +46,11 @@ function write_csv(path::String, header::String, cols...)
     return nothing
 end
 
+"""
+    write_history(path, hist, rp) -> Nothing
+
+Write core-radius history `hist` [m] normalized by `rp` [m] to `path`.
+"""
 function write_history(path::String, hist::AbstractVector{<:Real}, rp::Float64)
     steps = eachindex(hist)
     return write_csv(

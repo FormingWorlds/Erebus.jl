@@ -338,19 +338,20 @@ end
         @test abs(stokes_chk.dV_2d - stokes_chk.dV_exact) <
             0.65 * abs(stokes_33.dV_2d - stokes_33.dV_exact)
         @test stokes_chk.raw_conservation_rel_error <= 1.0e-12
-        @test 50.0 < stokes_chk.dV_2d < 200.0
+        dV_unhindered = stokes_chk.dV_exact / (1.0 - 0.20 / 0.65)^4.5
+        @test 0.12 * dV_unhindered < stokes_chk.dV_2d < 0.30 * dV_unhindered
 
         # 3. Gravitational dissipation and 3-D counterflow sensible-heat closure & radial signs
         en_on = CFV.substep_segregation_energetics_check(; Nx=33, dissipation_heating=true)
         en_off = CFV.substep_segregation_energetics_check(;
             Nx=33, dissipation_heating=false
         )
-        @test 1.0e10 < en_on.total_dissipation_energy < 1.0e14
+        @test isapprox(en_on.total_dissipation_energy, en_on.diss_2d_exact; rtol=0.15)
         @test isapprox(en_off.total_dissipation_energy, 0.0; atol=1.0e-20)
         @test 0.0 <= en_on.max_abs_q_isothermal <= 1.0e-10
         @test 0.0 <= en_on.rel_3d_sensible_imbalance <= 1.0e-10
-        @test -0.05 < en_on.mean_q_inner < -1.0e-3
-        @test 1.0e-3 < en_on.mean_q_rim < 0.05
+        @test -0.010 < en_on.mean_q_inner < -0.002
+        @test 0.0012 < en_on.mean_q_rim < 0.006
 
         # 4. Dry-porosity immobility guard in both interpolation and apply_metal_segregation!
         cfg_dry = CFV.make_percolation_case_config(; Nx=25, n_steps=1, k_metal_ref=1.0e-9)
@@ -599,6 +600,17 @@ end
         @test run_core_formation_validation_check(CF_RECORD; bench=bench)
         @test run_validation_cli(["--check", CF_RECORD]; core_formation_bench=bench) == 0
         @test validation_case("core_formation").id == "core_formation"
+        @test [c.id for c in VALIDATION_CASES] == [
+            "spherical_conduction",
+            "spherical_darcy_flow",
+            "spherical_compaction",
+            "spherical_pressure_diffusion",
+            "spherical_momentum",
+            "porous_shell",
+            "melting_shell",
+            "magma_ocean_conductivity",
+            "core_formation",
+        ]
         @test_throws DomainError CFV.check_validation_reproducibility(bench, "")
         @test !first(CFV.check_validation_reproducibility(bench, CF_RECORD * ".missing"))
 
