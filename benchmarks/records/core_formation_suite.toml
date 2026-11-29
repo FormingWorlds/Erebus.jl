@@ -7,9 +7,9 @@ id = "core_formation_suite"
 title = "Core Formation Suite Validation"
 page = "validation/core_formation.md"
 src_commit = "5063e0d481c9e82d909056fb033d71c8128f1043"
-timestamp_utc = "2026-11-29T21:22:07Z"
+timestamp_utc = "2026-11-29T22:16:27Z"
 julia_version = "1.12.7"
-config_sha256 = "c34d596e365888368f4fd81953b017200644bb961cdbd80c89a2030d6651660c"
+config_sha256 = "216ea3da31d02ce628ac4e86ce93e20abdd7654bb9135c14f6ee25967548b361"
 reference_type = "1d_fv"
 reference_citation = "One-dimensional spherical finite-volume coupled reference for percolation (R_p = 20 km, Nx = 129) and magma-ocean rain-out (R_p = 50 km, Nx = 65 and 129) in benchmarks/validation_core_formation.jl"
 
@@ -151,6 +151,19 @@ units = "K"
 status = "PASS"
 
 [[metrics]]
+id = "rainout_iron_inventory_drift_nx65"
+case = "rainout_r50_t0.35_phi0.25"
+description = "Relative end-to-start drift of the 3-D planetesimal iron volume inventory on rain-out (Nx=65)"
+nx = 65
+value = 2.5465659130308183e-05
+reference = 0.0000000000000000e+00
+atol = 5.0000000000000002e-05
+rtol = 0.0000000000000000e+00
+comparison = "le_atol"
+units = "dimensionless"
+status = "PASS"
+
+[[metrics]]
 id = "rainout_core_radius_nx129"
 case = "rainout_r50_t0.35_phi0.25"
 description = "Volume-equivalent 3-D core radius of the magma-ocean rain-out case against 1-D (Nx=129)"
@@ -187,4 +200,17 @@ atol = 2.2000000000000000e+01
 rtol = 0.0000000000000000e+00
 comparison = "isapprox"
 units = "K"
+status = "PASS"
+
+[[metrics]]
+id = "rainout_iron_inventory_drift_nx129"
+case = "rainout_r50_t0.35_phi0.25"
+description = "Relative end-to-start drift of the 3-D planetesimal iron volume inventory on rain-out (Nx=129)"
+nx = 129
+value = 2.4622686361275292e-05
+reference = 0.0000000000000000e+00
+atol = 5.0000000000000002e-05
+rtol = 0.0000000000000000e+00
+comparison = "le_atol"
+units = "dimensionless"
 status = "PASS"

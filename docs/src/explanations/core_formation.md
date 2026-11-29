@@ -81,7 +81,8 @@ $$(\rho C_p)_{\text{eff}} = (1 - X_{\text{fe,bulk}}) (\rho C_p)_{\text{sil}} + X
 
 Solid and liquid metal share baseline $k_{\text{metal}}$ and $(\rho C_p)_{\text{metal}}$.
 
-**Where this is checked.** [Core Formation validation](../validation/core_formation.md).
+**Where this is checked.** Constant-density mixture properties and metal latent heat: [Core Formation validation](../validation/core_formation.md).
+Alloy density models (`:sanloup2000`, `:morard2014`): [Core formation benchmark](../reference/benchmarks/core_formation.md).
 
 ### Marker properties with the dry porosity model
 

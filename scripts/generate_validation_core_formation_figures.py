@@ -182,7 +182,7 @@ def build_figure(run_dir: Path, t: dict):
         fontsize=8.0,
     )
     ax_a.annotate(
-        r"percolation floor $0.05$",
+        r"percolation threshold $0.05$",
         (0.03, PHI_CRIT_PERC + 0.015),
         ha="left",
         va="bottom",

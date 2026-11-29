@@ -7,11 +7,11 @@ id = "core_formation"
 title = "Core Formation Validation"
 page = "validation/core_formation.md"
 src_commit = "5063e0d481c9e82d909056fb033d71c8128f1043"
-timestamp_utc = "2026-11-29T19:58:31Z"
+timestamp_utc = "2026-11-29T22:18:43Z"
 julia_version = "1.12.7"
-config_sha256 = "d9f48595cd9a1e1c9cd474bd88f760d73ee22ca4ef2ad4d19705a01cef9908d4"
+config_sha256 = "5043ca799f8fdd348ff7fc9081caf4eba96dcde0c96c0b24bd39441e9d3eecbd"
 reference_type = "1d_fv"
-reference_citation = "One-dimensional spherical finite-volume coupled reference with dry porosity sintering, 26Al heating, Fe-FeS eutectic latent heat, Kozeny-Carman percolation, and hindered Stokes settling (solve_core_formation_sphere in benchmarks/validation_core_formation.jl)"
+reference_citation = "One-dimensional spherical finite-volume coupled reference with dry porosity sintering, 26Al heating, metal eutectic latent heat, Kozeny-Carman percolation, and hindered Stokes settling (solve_core_formation_sphere in benchmarks/validation_core_formation.jl)"
 
 [config]
 Nx = 65
@@ -158,7 +158,7 @@ status = "PASS"
 [[metrics]]
 id = "enthalpy_residual_1d"
 case = "percolation_r20_t0.85_phi0.25"
-description = "Relative enthalpy residual of the 1-D coupled spherical reference over the run"
+description = "Relative thermal-step latent-heat enthalpy residual of the 1-D spherical reference"
 nx = 0
 value = 7.8361144755360282e-04
 reference = 0.0000000000000000e+00

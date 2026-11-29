@@ -41,6 +41,18 @@ function write_csv(path::String, header::String, cols...)
     return nothing
 end
 
+function write_history(path::String, hist::AbstractVector{<:Real}, rp::Float64)
+    steps = eachindex(hist)
+    return write_csv(
+        path,
+        "step,t_myr,rcore_m,rc_frac",
+        steps,
+        (steps .* DT_YR_CASE) .* 1.0e-6,
+        hist,
+        hist ./ rp,
+    )
+end
+
 """
     write_1d_outputs(outdir, ref_perc, ref_rain) -> Nothing
 
@@ -58,15 +70,7 @@ function write_1d_outputs(outdir::String, ref_perc, ref_rain)
             ref.T_max,
             ref.phi_d,
         )
-        steps = eachindex(ref.rcore_hist)
-        write_csv(
-            joinpath(outdir, "history_1d_$(sfx).csv"),
-            "step,t_myr,rcore_m,rc_frac",
-            steps,
-            (steps .* DT_YR_CASE) .* 1.0e-6,
-            ref.rcore_hist,
-            ref.rcore_hist ./ rp,
-        )
+        write_history(joinpath(outdir, "history_1d_$(sfx).csv"), ref.rcore_hist, rp)
     end
     return nothing
 end
@@ -115,15 +119,7 @@ function run_entry(outdir::String, entry, ref_perc, ref_rain)
         r.tmax,
         r.tmax_ref,
     )
-    steps = eachindex(r.rcore_hist)
-    write_csv(
-        joinpath(outdir, "history_$(tag).csv"),
-        "step,t_myr,rcore_m,rc_frac",
-        steps,
-        (steps .* DT_YR_CASE) .* 1.0e-6,
-        r.rcore_hist,
-        r.rcore_hist ./ rp,
-    )
+    write_history(joinpath(outdir, "history_$(tag).csv"), r.rcore_hist, rp)
     row = join(
         (
             tag,
