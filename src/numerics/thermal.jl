@@ -393,8 +393,9 @@ end
 """
     apply_radiative_surface_boundary!(
         KX, KY, tk, coords, rplanet, xcenter, ycenter, T_amb;
-        emissivity=0.9, sigma_sb=5.670374419e-8,
-        k_rock=nothing, marker_property_mode=1
+        emissivity=0.9, sigma_sb=5.670374419e-8, k_rock=nothing,
+        marker_property_mode=1, phi=0.0, kfluid=50.0, tau_LW=0.0,
+        phi_dry_surface=nothing, phi_fe=0.0, k_metal=40.0
     )
 
 Apply linearized Stefan-Boltzmann radiative cooling at planetesimal-sticky air
@@ -405,10 +406,11 @@ Modifies interface conductivities in KX and KY using harmonic series resistance:
     1 / U_eff = (Δ / (2 * k_bulk)) + (1 / h_rad)
     k_face = U_eff * Δ = 2 * k_bulk * (h_rad * Δ) / (2 * k_bulk + h_rad * Δ)
 
-where `h_rad = compute_radiation_htc(T_surf, T_amb; emissivity, sigma_sb)`, and `k_bulk`
-is local rock thermal conductivity: evaluated dynamically via
-`compute_ksolidm(T_surf, marker_property_mode)` when `k_rock === nothing`, or given by
-constant scalar `k_rock` when specified.
+where `h_rad = compute_effective_radiation_htc(T_surf, T_amb, tau_LW; emissivity, sigma_sb)`,
+and `k_bulk` is local rock thermal conductivity: evaluated dynamically from
+`compute_ksolidm(T_surf, marker_property_mode)` (blended with `k_metal` at `phi_fe > 0`
+before `k_porous(..., phi_dry_surface)`) when `k_rock === nothing`, or given by constant
+scalar `k_rock` when specified.
 
 # Arguments
 - `KX`: Horizontal conductivity array at Vx nodes [W/(m K)]
@@ -419,14 +421,25 @@ constant scalar `k_rock` when specified.
 - `xcenter`: Center horizontal coordinate [m]
 - `ycenter`: Center vertical coordinate [m]
 - `T_amb`: Ambient disk temperature [K]
-- `emissivity`: Radiative emissivity
-- `sigma_sb`: Stefan-Boltzmann constant
+- `emissivity`: Radiative emissivity [-] (default: 0.9)
+- `sigma_sb`: Stefan-Boltzmann constant [W/(m^2 K^4)] (default: 5.670374419e-8)
 - `k_rock`: Rock thermal conductivity [W/(m K)] override
   (default: `nothing` for temperature-dependent calculation)
 - `marker_property_mode`: Marker property regime index (default: 1)
+- `phi`: Pore fluid fraction [-] (default: 0.0)
+- `kfluid`: Pore fluid conductivity [W/(m K)] (default: 50.0)
 - `tau_LW`: Infrared optical depth of atmosphere for greenhouse blanketing (default: 0.0)
 - `phi_dry_surface`: Dry porosity of the surface rock for `porosity.model = :henke2012`;
-  `k_bulk = k_porous(k_solid, phi_dry_surface)` (default: `nothing`, not used)
+  `k_bulk = k_porous(k_grain, phi_dry_surface)` (default: `nothing`, not used)
+- `phi_fe`: Surface metallic volume fraction in compact grain [-] (default: 0.0)
+- `k_metal`: Metallic thermal conductivity [W/(m K)] (default: 40.0)
+
+# Returns
+- `nothing`
+
+# Throws
+- `DomainError`: If `phi_fe` is outside `[0, 1]` or non-finite, or if `phi_fe > 0` and
+  `k_metal` is not positive and finite.
 """
 function apply_radiative_surface_boundary!(
     KX::AbstractMatrix{Float64},
@@ -445,11 +458,48 @@ function apply_radiative_surface_boundary!(
     kfluid::Real=50.0,
     tau_LW::Real=0.0,
     phi_dry_surface::Union{Nothing,Real}=nothing,
+    phi_fe::Real=0.0,
+    k_metal::Real=40.0,
 )
+    (isfinite(phi_fe) && 0.0 <= phi_fe <= 1.0) || throw(
+        DomainError(
+            phi_fe, "Surface metal volume fraction phi_fe must be finite and in [0, 1]"
+        ),
+    )
+    if phi_fe > 0.0
+        (isfinite(k_metal) && k_metal > 0.0) || throw(
+            DomainError(
+                k_metal,
+                "Metal thermal conductivity k_metal must be positive and finite",
+            ),
+        )
+    end
     Ny1, Nx1 = coords.Ny1, coords.Nx1
     dx = coords.dx
     dy = coords.dy
     rplanet2 = rplanet^2
+    blend_fe(k) = phi_fe > 0.0 ? metal_blended_conductivity(k, k_metal, phi_fe) : k
+    function face_k(T_surf, dl)
+        h_rad = if T_surf > 0.0 && T_amb > 0.0 && isfinite(T_surf) && isfinite(T_amb)
+            compute_effective_radiation_htc(
+                T_surf, T_amb, tau_LW; emissivity=emissivity, sigma_sb=sigma_sb
+            )
+        else
+            0.0
+        end
+        k_rad = h_rad * dl
+        k_bulk = if k_rock !== nothing
+            Float64(k_rock)
+        else
+            k_sil = compute_ksolidm(T_surf, marker_property_mode)
+            if phi_dry_surface !== nothing
+                k_porous(blend_fe(k_sil), phi_dry_surface)
+            else
+                blend_fe(phi > 0.0 ? ktotal(k_sil, Float64(kfluid), Float64(phi)) : k_sil)
+            end
+        end
+        return (2.0 * k_bulk * k_rad) / (2.0 * k_bulk + k_rad)
+    end
 
     # Horizontal faces KX[i, j] between P(i, j) and P(i, j+1)
     @inbounds for j in 1:(Nx1 - 1)
@@ -457,35 +507,11 @@ function apply_radiative_surface_boundary!(
         xj2 = coords.xp[j + 1] - xcenter
         for i in 1:Ny1
             yi = coords.yp[i] - ycenter
-            r1_sq = xj1^2 + yi^2
-            r2_sq = xj2^2 + yi^2
-            is_rock1 = r1_sq <= rplanet2
-            is_rock2 = r2_sq <= rplanet2
+            is_rock1 = (xj1^2 + yi^2) <= rplanet2
+            is_rock2 = (xj2^2 + yi^2) <= rplanet2
             if is_rock1 != is_rock2
                 T_surf = is_rock1 ? tk[i, j] : tk[i, j + 1]
-                h_rad =
-                    if T_surf > 0.0 && T_amb > 0.0 && isfinite(T_surf) && isfinite(T_amb)
-                        compute_effective_radiation_htc(
-                            T_surf, T_amb, tau_LW; emissivity=emissivity, sigma_sb=sigma_sb
-                        )
-                    else
-                        0.0
-                    end
-                k_rad = h_rad * dx
-                k_bulk = if k_rock !== nothing
-                    Float64(k_rock)
-                elseif phi_dry_surface !== nothing
-                    k_porous(compute_ksolidm(T_surf, marker_property_mode), phi_dry_surface)
-                elseif phi > 0.0
-                    ktotal(
-                        compute_ksolidm(T_surf, marker_property_mode),
-                        Float64(kfluid),
-                        Float64(phi),
-                    )
-                else
-                    compute_ksolidm(T_surf, marker_property_mode)
-                end
-                KX[i, j] = (2.0 * k_bulk * k_rad) / (2.0 * k_bulk + k_rad)
+                KX[i, j] = face_k(T_surf, dx)
             end
         end
     end
@@ -496,35 +522,11 @@ function apply_radiative_surface_boundary!(
         for i in 1:(Ny1 - 1)
             yi1 = coords.yp[i] - ycenter
             yi2 = coords.yp[i + 1] - ycenter
-            r1_sq = xj^2 + yi1^2
-            r2_sq = xj^2 + yi2^2
-            is_rock1 = r1_sq <= rplanet2
-            is_rock2 = r2_sq <= rplanet2
+            is_rock1 = (xj^2 + yi1^2) <= rplanet2
+            is_rock2 = (xj^2 + yi2^2) <= rplanet2
             if is_rock1 != is_rock2
                 T_surf = is_rock1 ? tk[i, j] : tk[i + 1, j]
-                h_rad =
-                    if T_surf > 0.0 && T_amb > 0.0 && isfinite(T_surf) && isfinite(T_amb)
-                        compute_effective_radiation_htc(
-                            T_surf, T_amb, tau_LW; emissivity=emissivity, sigma_sb=sigma_sb
-                        )
-                    else
-                        0.0
-                    end
-                k_rad = h_rad * dy
-                k_bulk = if k_rock !== nothing
-                    Float64(k_rock)
-                elseif phi_dry_surface !== nothing
-                    k_porous(compute_ksolidm(T_surf, marker_property_mode), phi_dry_surface)
-                elseif phi > 0.0
-                    ktotal(
-                        compute_ksolidm(T_surf, marker_property_mode),
-                        Float64(kfluid),
-                        Float64(phi),
-                    )
-                else
-                    compute_ksolidm(T_surf, marker_property_mode)
-                end
-                KY[i, j] = (2.0 * k_bulk * k_rad) / (2.0 * k_bulk + k_rad)
+                KY[i, j] = face_k(T_surf, dy)
             end
         end
     end

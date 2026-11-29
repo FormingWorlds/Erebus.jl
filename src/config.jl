@@ -2312,95 +2312,7 @@ function validate_config(cfg::SimulationConfig)
     @check_unit_interval cfg.retention.chi_vent
 
     # Core formation validation
-    if cfg.coreformation.percolation_active || cfg.coreformation.settling_active
-        cf = cfg.coreformation
-        (0.0 <= cf.sulfur_fraction <= 0.40 && isfinite(cf.sulfur_fraction)) || throw(
-            ArgumentError(
-                "sulfur_fraction must be in [0, 0.40] and finite, got $(cf.sulfur_fraction)",
-            ),
-        )
-        cf.metal_density_mode in Set([:sanloup2000, :morard2014, :constant]) || throw(
-            ArgumentError(
-                "metal_density_mode must be :sanloup2000, :morard2014, or :constant, got $(cf.metal_density_mode)",
-            ),
-        )
-        (isfinite(cf.rho_metal) && cf.rho_metal > cfg.materials.rhosolidm[1]) || throw(
-            ArgumentError(
-                "rho_metal ($(cf.rho_metal)) must be finite and exceed silicate rock density ($(cfg.materials.rhosolidm[1]))",
-            ),
-        )
-        (isfinite(cf.rho_metal_solid) && cf.rho_metal_solid > cf.rho_metal) || throw(
-            ArgumentError(
-                "rho_metal_solid ($(cf.rho_metal_solid)) must be finite and > rho_metal ($(cf.rho_metal))",
-            ),
-        )
-        @check_nonneg_finite cf.L_metal
-        @check_positive_finite cf.eta_metal
-        @check_positive_finite cf.k_metal
-        @check_positive_finite cf.rhocp_metal
-        (0.0 <= cf.Xfe_bulk <= cf.phi_pack) || throw(
-            ArgumentError(
-                "Xfe_bulk must be in [0, phi_pack] ($([0, cf.phi_pack])), got $(cf.Xfe_bulk)",
-            ),
-        )
-        (0.0 < cf.phi_pack <= 1.0) ||
-            throw(ArgumentError("phi_pack must be in (0, 1], got $(cf.phi_pack)"))
-        (0.0 <= cf.phi_residual <= cf.phi_crit_perc < cf.phi_pack) || throw(
-            ArgumentError(
-                "phi_residual ($(cf.phi_residual)) must be <= phi_crit_perc ($(cf.phi_crit_perc)) < phi_pack ($(cf.phi_pack))",
-            ),
-        )
-        (0.0 < cf.phi0 < 1.0) ||
-            throw(ArgumentError("phi0 must be in (0, 1), got $(cf.phi0)"))
-        (0.0 <= cf.F_settle_start <= cf.F_perc_end <= 1.0) || throw(
-            ArgumentError(
-                "F_settle_start ($(cf.F_settle_start)) must be <= F_perc_end ($(cf.F_perc_end)) in [0, 1]",
-            ),
-        )
-        (0.0 < cf.cfl_settling <= 1.0) ||
-            throw(ArgumentError("cfl_settling must be in (0, 1], got $(cf.cfl_settling)"))
-        cf.max_subcycles > 0 ||
-            throw(ArgumentError("max_subcycles must be > 0, got $(cf.max_subcycles)"))
-        cf.droplet_size_mode in
-        Set([:fixed, :capillary_mean, :bond_mean, :weber_mean, :weber_turbulent]) || throw(
-            ArgumentError(
-                "droplet_size_mode must be one of :fixed, :capillary_mean, :bond_mean, :weber_mean, :weber_turbulent, got $(cf.droplet_size_mode)",
-            ),
-        )
-        @check_positive_finite cf.droplet_diameter_fixed
-        @check_positive_finite cf.sigma_metal_silicate
-        @check_positive_finite cf.We_crit
-        @check_nonneg_finite cf.hindered_exponent
-        @check_positive_finite cf.droplet_radius_min
-        cf.droplet_radius_max > cf.droplet_radius_min || throw(
-            ArgumentError(
-                "droplet_radius_max ($(cf.droplet_radius_max)) must exceed droplet_radius_min ($(cf.droplet_radius_min))",
-            ),
-        )
-        @check_positive_finite cf.settling_drhog_floor
-        @check_positive_finite cf.g_acc_floor_settling
-        @check_positive_finite cf.v_rel_floor
-    end
-
-    if cfg.coreformation.percolation_active
-        cf = cfg.coreformation
-        cf.T_eutectic < cfg.melting.T_solidus[1] || throw(
-            ArgumentError(
-                "T_eutectic ($(cf.T_eutectic)) must be below silicate solidus ($(cfg.melting.T_solidus[1])) for percolation",
-            ),
-        )
-        @check_positive_finite cf.dT_metal
-        @check_positive_finite cf.k_metal_ref
-        @check_nonneg_finite cf.perm_exponent
-    end
-
-    if cfg.coreformation.settling_active
-        cfg.melting.active || throw(
-            ArgumentError(
-                "settling_active requires melting.active = true for silicate melt fraction",
-            ),
-        )
-    end
+    _validate_coreformation_config(cfg)
 
     if cfg.volatiles.active && !cfg.melting.active
         @warn "VolatilesConfig active=true without melting.active=true: silicate melt volatile exsolution occurs only when melting.active=true."
@@ -2869,7 +2781,7 @@ function validate_config(cfg::SimulationConfig)
         ),
     )
     _validate_spherical_flow(cfg)
-    _validate_porosity_config(cfg)
+    _validate_porosity_config(cfg; validate_cf=false)
 
     return nothing
 end
@@ -2905,7 +2817,7 @@ function _validate_porosity_fields(p::PorosityConfig)
 end
 
 """
-Validate the `[porosity]` section and the processes that `model = :henke2012` excludes.
+Validate the `[coreformation]` section and its cross-section preconditions.
 
 # Arguments
 - `cfg`: simulation configuration.
@@ -2914,18 +2826,128 @@ Validate the `[porosity]` section and the processes that `model = :henke2012` ex
 - `nothing`
 
 # Throws
+- `ArgumentError`: if an active `[coreformation]` field is outside its physical domain,
+  `T_eutectic >= melting.T_solidus[1]` with percolation active, or `melting.active = false`
+  with settling active.
+"""
+function _validate_coreformation_config(cfg::SimulationConfig)
+    cf = cfg.coreformation
+    if cf.percolation_active || cf.settling_active
+        (0.0 <= cf.sulfur_fraction <= 0.40 && isfinite(cf.sulfur_fraction)) || throw(
+            ArgumentError(
+                "sulfur_fraction must be in [0, 0.40] and finite, got $(cf.sulfur_fraction)",
+            ),
+        )
+        cf.metal_density_mode in Set([:sanloup2000, :morard2014, :constant]) || throw(
+            ArgumentError(
+                "metal_density_mode must be :sanloup2000, :morard2014, or :constant, got $(cf.metal_density_mode)",
+            ),
+        )
+        (isfinite(cf.rho_metal) && cf.rho_metal > cfg.materials.rhosolidm[1]) || throw(
+            ArgumentError(
+                "rho_metal ($(cf.rho_metal)) must be finite and exceed silicate rock density ($(cfg.materials.rhosolidm[1]))",
+            ),
+        )
+        (isfinite(cf.rho_metal_solid) && cf.rho_metal_solid > cf.rho_metal) || throw(
+            ArgumentError(
+                "rho_metal_solid ($(cf.rho_metal_solid)) must be finite and > rho_metal ($(cf.rho_metal))",
+            ),
+        )
+        @check_nonneg_finite cf.L_metal
+        @check_positive_finite cf.eta_metal
+        @check_positive_finite cf.k_metal
+        @check_positive_finite cf.rhocp_metal
+        (0.0 <= cf.Xfe_bulk <= cf.phi_pack) || throw(
+            ArgumentError(
+                "Xfe_bulk must be in [0, phi_pack] ($([0, cf.phi_pack])), got $(cf.Xfe_bulk)",
+            ),
+        )
+        (0.0 < cf.phi_pack <= 1.0) ||
+            throw(ArgumentError("phi_pack must be in (0, 1], got $(cf.phi_pack)"))
+        (0.0 <= cf.phi_residual <= cf.phi_crit_perc < cf.phi_pack) || throw(
+            ArgumentError(
+                "phi_residual ($(cf.phi_residual)) must be <= phi_crit_perc ($(cf.phi_crit_perc)) < phi_pack ($(cf.phi_pack))",
+            ),
+        )
+        (0.0 < cf.phi0 < 1.0) ||
+            throw(ArgumentError("phi0 must be in (0, 1), got $(cf.phi0)"))
+        (0.0 <= cf.F_settle_start <= cf.F_perc_end <= 1.0) || throw(
+            ArgumentError(
+                "F_settle_start ($(cf.F_settle_start)) must be <= F_perc_end ($(cf.F_perc_end)) in [0, 1]",
+            ),
+        )
+        (0.0 < cf.cfl_settling <= 1.0) ||
+            throw(ArgumentError("cfl_settling must be in (0, 1], got $(cf.cfl_settling)"))
+        cf.max_subcycles > 0 ||
+            throw(ArgumentError("max_subcycles must be > 0, got $(cf.max_subcycles)"))
+        cf.droplet_size_mode in
+        Set([:fixed, :capillary_mean, :bond_mean, :weber_mean, :weber_turbulent]) || throw(
+            ArgumentError(
+                "droplet_size_mode must be one of :fixed, :capillary_mean, :bond_mean, :weber_mean, :weber_turbulent, got $(cf.droplet_size_mode)",
+            ),
+        )
+        @check_positive_finite cf.droplet_diameter_fixed
+        @check_positive_finite cf.sigma_metal_silicate
+        @check_positive_finite cf.We_crit
+        @check_nonneg_finite cf.hindered_exponent
+        @check_positive_finite cf.droplet_radius_min
+        cf.droplet_radius_max > cf.droplet_radius_min || throw(
+            ArgumentError(
+                "droplet_radius_max ($(cf.droplet_radius_max)) must exceed droplet_radius_min ($(cf.droplet_radius_min))",
+            ),
+        )
+        @check_positive_finite cf.settling_drhog_floor
+        @check_positive_finite cf.g_acc_floor_settling
+        @check_positive_finite cf.v_rel_floor
+    end
+
+    if cf.percolation_active
+        cf.T_eutectic < cfg.melting.T_solidus[1] || throw(
+            ArgumentError(
+                "T_eutectic ($(cf.T_eutectic)) must be below silicate solidus ($(cfg.melting.T_solidus[1])) for percolation",
+            ),
+        )
+        @check_positive_finite cf.dT_metal
+        @check_positive_finite cf.k_metal_ref
+        @check_nonneg_finite cf.perm_exponent
+    end
+
+    (!cf.settling_active || cfg.melting.active) || throw(
+        ArgumentError(
+            "settling_active requires melting.active = true for silicate melt fraction"
+        ),
+    )
+    return nothing
+end
+
+"""
+Validate the `[porosity]` section and the processes that `model = :henke2012` excludes.
+
+# Arguments
+- `cfg`: simulation configuration.
+
+# Keyword Arguments
+- `validate_cf::Bool=true`: Whether to call `_validate_coreformation_config(cfg)` when core
+  formation is active.
+
+# Returns
+- `nothing`
+
+# Throws
 - `ArgumentError`: unknown model, a field outside its domain
   (`_validate_porosity_fields`), or henke2012 together with
   reaction, venting, hydrothermal convection, accretion, telescoping, volatiles, pyrolysis
-  kinetics, magma transport, magma degassing, iron (core formation, `hr_fe`, metal
-  partitioning, the redox state with its metallic iron), accessory phase tracking, a
-  volatile ice mixture, hydrofracture (`poroelasticity.hydrofracture`), a hydrous rock
+  kinetics, magma transport, magma degassing, metal partitioning, redox, accessory phase
+  tracking, a volatile ice mixture, hydrofracture (`poroelasticity.hydrofracture`), an
+  invalid `[coreformation]` configuration, `porosity.T_sinter >= coreformation.T_eutectic` or
+  initial rock temperature `>= coreformation.T_eutectic` when core formation is active, an
+  out-of-range `Xfe_bulk` or `rho_metal` when `thermodynamics.hr_fe` is active, a hydrous rock
   (`materials.XWsolidm_init[1:2]` not 0), `poroelasticity.phimin` outside (0, 1e-3],
   a Stokes-Darcy solver other than the direct one (`solver.hydromech_solver = :direct`), or a
   `materials.kphim0` entry that is not positive and finite, or a water porosity whose
   Darcy resistance η_f / k(φ_min) is not finite (`_dry_water_resistances`).
 """
-function _validate_porosity_config(cfg::SimulationConfig)
+function _validate_porosity_config(cfg::SimulationConfig; validate_cf::Bool=true)
     p = cfg.porosity
     _validate_porosity_fields(p)
     p.model === :henke2012 || return nothing
@@ -2942,9 +2964,6 @@ function _validate_porosity_config(cfg::SimulationConfig)
         ),
         ("magma_transport.active", cfg.magma_transport.active),
         ("magma_degassing.active", cfg.magma_degassing.active),
-        ("coreformation.percolation_active", cfg.coreformation.percolation_active),
-        ("coreformation.settling_active", cfg.coreformation.settling_active),
-        ("thermodynamics.hr_fe", cfg.thermodynamics.hr_fe),
         ("metal_partition.active", cfg.metal_partition.active),
         ("phase_tracking.active", cfg.phase_tracking.active),
         ("volatile_mixture.active", cfg.volatile_mixture.active),
@@ -2954,6 +2973,34 @@ function _validate_porosity_config(cfg::SimulationConfig)
         on && throw(
             ArgumentError(
                 "porosity.model = henke2012 requires $name = false; the dry porosity is not coupled to it",
+            ),
+        )
+    end
+    if cfg.coreformation.percolation_active || cfg.coreformation.settling_active
+        validate_cf && _validate_coreformation_config(cfg)
+        t_eut = cfg.coreformation.T_eutectic
+        p.T_sinter < t_eut || throw(
+            ArgumentError(
+                "porosity.model = henke2012 with core formation requires porosity.T_sinter < coreformation.T_eutectic ($t_eut K) so sintering starts before metal melting; got $(p.T_sinter)",
+            ),
+        )
+        tkm0 = cfg.materials.tkm0
+        all(t -> isfinite(t) && t < t_eut, tkm0[1:2]) || throw(
+            ArgumentError(
+                "porosity.model = henke2012 with core formation requires initial rock temperatures materials.tkm0[1:2] < coreformation.T_eutectic ($t_eut K) so sintering starts before metal melting; got $(tkm0[1]), $(tkm0[2])",
+            ),
+        )
+    end
+    if cfg.thermodynamics.hr_fe
+        cf = cfg.coreformation
+        (0.0 <= cf.Xfe_bulk <= 1.0) || throw(
+            ArgumentError(
+                "porosity.model = henke2012 with thermodynamics.hr_fe requires coreformation.Xfe_bulk in [0, 1]; got $(cf.Xfe_bulk)",
+            ),
+        )
+        (isfinite(cf.rho_metal) && cf.rho_metal > 0.0) || throw(
+            ArgumentError(
+                "porosity.model = henke2012 with thermodynamics.hr_fe requires positive finite coreformation.rho_metal; got $(cf.rho_metal)",
             ),
         )
     end

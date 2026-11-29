@@ -368,7 +368,9 @@ At $1.5$ Myr both radii form buffered mush cores (`1530.2` and `1530.3` K), and 
 
 These simplifications hold in both `Erebus.jl` and the 1-D reference, so the benchmark above does not test them:
 
-- Melt buoyancy (`melting.rho_melt = 3300` kg/m$^3$), two-phase silicate melt percolation (`magma_transport.active = false`) and iron-sulfide core segregation (`coreformation` off) are disabled, as required by `porosity.model = "henke2012"`.
+- Melt buoyancy is off (`melting.rho_melt = 3300` kg/m$^3$), so the melt does not rise.
+  Core formation (`coreformation` percolation and settling) is off, so no metal moves and no latent heat of metal enters.
+  Two-phase silicate melt percolation is off (`magma_transport.active = false`), as `porosity.model = "henke2012"` needs.
 - Thermal expansion and Stokes thermal buoyancy are zero (`alphasolidm = 0`, `thermal_buoyancy = false`), so no resolved Stokes convection occurs at the floor viscosity $\eta_{min}$; the benchmark therefore verifies implementation consistency of the parameterized $k_{eff}(F, T)$ law rather than resolved plume transport.
 - Radiogenic $^{26}$Al stays uniformly distributed in the silicate rock rather than partitioning into segregated crust or melt layers.
 - The planet radius stays fixed at $20$ km during pore sintering, and no volatile degassing or hydrothermal circulation acts.

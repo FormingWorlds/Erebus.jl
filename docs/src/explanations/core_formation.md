@@ -64,11 +64,14 @@ $$\rho_{\text{liquid}}(T, P) = \rho_0(w_S) \max\left(0.5,\ 1 - \alpha_m (T - T_0
 
 Marker properties pass marker pressure $P$, whereas segregation cells evaluate $P = 0$.
 
-Marker density and thermal conductivity blend rock-plus-pore silicate matrix ($\rho_{\text{sil}}$, $k_{\text{sil}}$) and metal with $X_{\text{fe,bulk}}$:
+Without the dry porosity model, marker density and thermal conductivity blend rock-plus-pore silicate matrix ($\rho_{\text{sil}}$, $k_{\text{sil}}$) and metal with $X_{\text{fe,bulk}}$:
 
 $$\rho_{\text{eff}} = (1 - X_{\text{fe,bulk}}) \rho_{\text{sil}} + X_{\text{fe,bulk}} \rho_{\text{metal}}(T)$$
 
 $$k_{\text{eff}} = (1 - X_{\text{fe,bulk}}) k_{\text{sil}} + X_{\text{fe,bulk}} k_{\text{metal}}$$
+
+**Known limit.** This volume mean is the parallel upper bound: no arrangement of the 2 phases conducts heat better.
+It exceeds the conductivity of isolated metal grains in solid silicate.
 
 Within $T_{\text{eutectic}} \le T \le T_{\text{eutectic}} + \Delta T_{\text{metal}}$, metal heat capacity includes latent heat $L_{\text{metal}}$ weighted by $\rho_{\text{metal,solid}}$:
 
@@ -77,6 +80,23 @@ $$(\rho C_p)_{\text{eff,metal}} = (\rho C_p)_{\text{metal}} + \rho_{\text{metal,
 $$(\rho C_p)_{\text{eff}} = (1 - X_{\text{fe,bulk}}) (\rho C_p)_{\text{sil}} + X_{\text{fe,bulk}} (\rho C_p)_{\text{eff,metal}}$$
 
 Solid and liquid metal share baseline $k_{\text{metal}}$ and $(\rho C_p)_{\text{metal}}$.
+
+### Marker properties with the dry porosity model
+
+How do the pores of the dry porosity model change the silicate and metal mixture above?
+With `porosity.model = "henke2012"`, the mixture above describes the pore-free grains, and the pores then scale it.
+The fraction $X_{\text{fe,bulk}}$ is the metal fraction of the pore-free grain volume ([Neumann et al., 2012](../reference/bibliography.md#Core-Formation-and-Metal-Silicate-Segregation)).
+The dry porosity $\phi_d$, without units, is the pore volume fraction of a marker.
+The factor $1 - \phi_d$ multiplies the grain density, the grain heat capacity per volume and the radiogenic heating.
+The pores lower the silicate and the metal conductivity separately, through the porous conductivity law $k_{por}(k, \phi_d)$ of [Henke et al. (2012)](../reference/bibliography.md#Porosity,-Cold-Pressing,-and-Sintering).
+
+With core formation on, `porosity.T_sinter` and the initial rock temperatures `materials.tkm0[1:2]` must lie strictly below $T_{\text{eutectic}}$ so pressurized interior rock sinters before reaching $T_{\text{eutectic}}$.
+Segregation moves metal only between markers with $\phi_d < 10^{-3}$ (`PHI_DRY_METAL_MOBILE`), whereas markers with $\phi_d \ge 10^{-3}$ keep their metal immobile ([Neumann et al., 2012](../reference/bibliography.md#Core-Formation-and-Metal-Silicate-Segregation), Sect. 2.2).
+The page [Porosity: cold pressing and hot sintering](porosity_sintering.md) gives the equations and a worked example.
+
+**Known limit.** Under `henke2012` the planet radius $R_p$ stays fixed while the pores close.
+The silicate mass and the metal mass of the body then rise in the same proportion.
+The marker sum $\sum w_{3\text{D}} X_{\text{fe,bulk}}$ stays constant, where $w_{3\text{D}}$ is the marker weight of the segregation step: $2r$ in the spherical slice and 1 in the plane.
 
 ---
 

@@ -75,6 +75,10 @@ The mathematical foundations, constitutive formulations, and numerical technique
   [https://doi.org/10.1016/j.epsl.2009.08.020](https://doi.org/10.1016/j.epsl.2009.08.020)  
   *Two-phase continuum formulation and gravitational dissipation heating for metal-silicate separation and planetary core formation.*
 
+- **Neumann, W., Breuer, D., & Spohn, T. (2012)**. Differentiation and core formation in accreting planetesimals. *Astronomy & Astrophysics*, 543, A141.  
+  [https://doi.org/10.1051/0004-6361/201219157](https://doi.org/10.1051/0004-6361/201219157)  
+  *Porous iron-silicate planetesimal differentiation with sintering below $\varphi = 10^{-3}$ before melt migration (Sect. 2.2), compact iron-silicate density scaled by $(1 - \varphi)$ (Eqs. 14 and 28), and Darcy Fe-Ni-S percolation (Sect. 2.3).*
+
 - **Rubie, D. C., Nimmo, F., & Melosh, H. J. (2015)**. Formation of the Earth's Core. In *Treatise on Geophysics* (2nd ed., Vol. 9, pp. 43-79). Elsevier.  
   [https://doi.org/10.1016/B978-0-444-53802-4.00154-8](https://doi.org/10.1016/B978-0-444-53802-4.00154-8)  
   *Comprehensive review of percolation, diapirism, and turbulent droplet emulsification during planetary core segregation.*
