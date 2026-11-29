@@ -574,7 +574,7 @@ end
         @test Erebus.validate_config(base) === nothing
     end
 
-    @testset "henke2012 needs dry rock and no volatile, magma or iron process" begin
+    @testset "henke2012 needs dry rock and rejects uncoupled volatile, magma and redox processes" begin
         por = Erebus.PorosityConfig(; model=:henke2012)
         react_off = Erebus.ReactionConfig(; active=false)
         dry = Erebus.MaterialConfig(; XWsolidm_init=[0.0, 0.0, NaN])
@@ -592,6 +592,110 @@ end
         @test check((;
             refractory=Erebus.RefractoryConfig(; active=false, kinetics_active=true)
         )) === nothing
+        # Core formation and 60Fe decay heating are coupled to henke2012
+        @test check((;
+            coreformation=Erebus.CoreFormationConfig(; percolation_active=true)
+        )) === nothing
+        @test check((;
+            melting=Erebus.MeltingConfig(; active=true),
+            coreformation=Erebus.CoreFormationConfig(; settling_active=true),
+        )) === nothing
+        @test check((; thermodynamics=Erebus.ThermalConfig(; hr_fe=true))) === nothing
+        @test check((;
+            melting=Erebus.MeltingConfig(; active=true),
+            thermodynamics=Erebus.ThermalConfig(; hr_al=true, hr_fe=true),
+            coreformation=Erebus.CoreFormationConfig(;
+                percolation_active=true, settling_active=true
+            ),
+        )) === nothing
+        # Preheated porous start (>= T_eutectic or non-finite) and T_sinter >= T_eutectic are rejected
+        for hot_tkm in (
+            [1250.0, 290.0, 170.0],
+            [290.0, 1250.0, 170.0],
+            [1213.0, 290.0, 170.0],
+            [NaN, 290.0, 170.0],
+            [290.0, Inf, 170.0],
+        )
+            e_hot = check((;
+                materials=Erebus.MaterialConfig(;
+                    XWsolidm_init=[0.0, 0.0, NaN], tkm0=hot_tkm
+                ),
+                coreformation=Erebus.CoreFormationConfig(; percolation_active=true),
+            ))
+            @test e_hot isa ArgumentError
+            @test occursin("T_eutectic", e_hot.msg) && occursin("henke2012", e_hot.msg)
+        end
+        # Hot sticky air tkm0[3] above T_eutectic is allowed when rock temperatures stay below T_eutectic
+        @test check((;
+            materials=Erebus.MaterialConfig(;
+                XWsolidm_init=[0.0, 0.0, NaN], tkm0=[290.0, 290.0, 1500.0]
+            ),
+            coreformation=Erebus.CoreFormationConfig(; percolation_active=true),
+        )) === nothing
+        # T_sinter >= T_eutectic is rejected when core formation is active on henke2012
+        for bad_ts in (1213.0, 1300.0)
+            e_ts = check((;
+                porosity=Erebus.PorosityConfig(; model=:henke2012, T_sinter=bad_ts),
+                coreformation=Erebus.CoreFormationConfig(; percolation_active=true),
+            ))
+            @test e_ts isa ArgumentError
+            @test occursin("T_sinter", e_ts.msg) && occursin("T_eutectic", e_ts.msg)
+        end
+        # Programmatic CoreFormationConfig bounds are enforced at _validate_porosity_config and init_simulation
+        e_cf = check((;
+            coreformation=Erebus.CoreFormationConfig(;
+                percolation_active=true, Xfe_bulk=0.80, phi_pack=0.65
+            ),
+        ))
+        @test e_cf isa ArgumentError
+        @test occursin("Xfe_bulk", e_cf.msg)
+        e_init_cf = _hk_error(
+            () -> Erebus.init_simulation(
+                Erebus.SimulationConfig(;
+                    porosity=por,
+                    reaction=react_off,
+                    materials=dry,
+                    coreformation=Erebus.CoreFormationConfig(;
+                        percolation_active=true, Xfe_bulk=0.80, phi_pack=0.65
+                    ),
+                );
+                output_path=mktempdir(),
+            ),
+        )
+        @test e_init_cf isa ArgumentError
+        @test occursin("Xfe_bulk", e_init_cf.msg)
+        e_init_hot = _hk_error(
+            () -> Erebus.init_simulation(
+                Erebus.SimulationConfig(;
+                    porosity=por,
+                    reaction=react_off,
+                    materials=Erebus.MaterialConfig(;
+                        XWsolidm_init=[0.0, 0.0, NaN], tkm0=[1250.0, 290.0, 170.0]
+                    ),
+                    coreformation=Erebus.CoreFormationConfig(; percolation_active=true),
+                );
+                output_path=mktempdir(),
+            ),
+        )
+        @test e_init_hot isa ArgumentError
+        @test occursin("T_eutectic", e_init_hot.msg)
+        e_set_nomelt = check((;
+            coreformation=Erebus.CoreFormationConfig(; settling_active=true)
+        ))
+        @test e_set_nomelt isa ArgumentError
+        @test occursin("melting.active", e_set_nomelt.msg)
+        e_hrfe_xfe = check((;
+            thermodynamics=Erebus.ThermalConfig(; hr_fe=true),
+            coreformation=Erebus.CoreFormationConfig(; Xfe_bulk=-0.1),
+        ))
+        @test e_hrfe_xfe isa ArgumentError
+        @test occursin("Xfe_bulk", e_hrfe_xfe.msg)
+        e_hrfe_rho = check((;
+            thermodynamics=Erebus.ThermalConfig(; hr_fe=true),
+            coreformation=Erebus.CoreFormationConfig(; rho_metal=-100.0),
+        ))
+        @test e_hrfe_rho isa ArgumentError
+        @test occursin("rho_metal", e_hrfe_rho.msg)
         # Each excluded process, with the name the message must give
         for (name, kw) in (
             ("XWsolidm_init", (; materials=Erebus.MaterialConfig())),
@@ -617,15 +721,6 @@ end
                 (; magma_degassing=Erebus.MagmaOceanDegassingConfig(; active=true)),
             ),
             (
-                "percolation_active",
-                (; coreformation=Erebus.CoreFormationConfig(; percolation_active=true)),
-            ),
-            (
-                "settling_active",
-                (; coreformation=Erebus.CoreFormationConfig(; settling_active=true)),
-            ),
-            ("hr_fe", (; thermodynamics=Erebus.ThermalConfig(; hr_fe=true))),
-            (
                 "metal_partition",
                 (; metal_partition=Erebus.MetalPartitionConfig(; active=true)),
             ),
@@ -648,6 +743,13 @@ end
             @test e isa ArgumentError
             @test occursin("henke2012", e.msg) && occursin(name, e.msg)
         end
+        # Excluded process still rejected when coreformation is also active
+        e_both = check((;
+            coreformation=Erebus.CoreFormationConfig(; percolation_active=true),
+            magma_transport=Erebus.MagmaTransportConfig(; active=true),
+        ))
+        @test e_both isa ArgumentError
+        @test occursin("magma_transport", e_both.msg)
         # Model none keeps the hydrous default and every process
         none = Erebus.SimulationConfig(;
             thermodynamics=Erebus.ThermalConfig(; hr_fe=true),
@@ -3517,5 +3619,1076 @@ end
         end
         @test_throws DomainError _shell(xm, ym, tm, pg; xc=NaN)
         @test_throws DomainError _shell(xm, ym, tm, pg; yc=Inf)
+    end
+end
+
+@testset "Dry porosity coupling with metallic iron core formation and 60Fe decay" begin
+    function _props(
+        tm_vec,
+        T::Real;
+        phim=[1.0e-4],
+        hrs=[1.0e-6, 2.0e-6, 0.0],
+        hrf=[5.0e-7, 5.0e-7, 0.0],
+        mode::Int=9,
+        kw...,
+    )
+        out = ntuple(_ -> zeros(1), 7)
+        Erebus.compute_marker_properties!(
+            1, tm_vec, [Float64(T)], out..., hrs, hrf, phim, [0.0], mode; kw...
+        )
+        return out
+    end
+
+    @testset "Porous silicate-metal grain mixture factorization and soft turbulence" begin
+        hrm = [4.0e-6, 4.0e-6, 0.0]
+        ks = [3.0, 3.0, 3000.0]
+
+        # Production Int32 marker phase vector matches Int64 phase vector bitwise
+        out_i32 = _props(Int32[2], 300.0; compute_hr=true, ksolidm_val=ks, phi_dry=[0.25])
+        out_i64 = _props([2], 300.0; compute_hr=true, ksolidm_val=ks, phi_dry=[0.25])
+        for j in 1:7
+            @test reinterpret(UInt64, out_i32[j][1]) == reinterpret(UInt64, out_i64[j][1])
+        end
+        @test isapprox(out_i64[1][1], 3300.0 * 0.75; rtol=1e-15)
+        @test isapprox(out_i64[5][1], Erebus.k_porous(3.0, 0.25); rtol=1e-15)
+
+        # Cold porous regolith (T = 300 K, phi_d = 0.50, Xfe_bulk = 0.20, mode = 9)
+        xfem = zeros(1)
+        rho, rhocp, _, hr, k, _, _ = _props(
+            Int32[2],
+            300.0;
+            compute_hr=true,
+            coreformation_active=true,
+            Xfe_bulk=[0.20],
+            Xfem=xfem,
+            hrmetalm=hrm,
+            ksolidm_val=ks,
+            k_metal_val=40.0,
+            rho_metal_solid_val=5700.0,
+            rhocp_metal_val=4.0e6,
+            phi_dry=[0.50],
+        )
+        # Direct checks on registered compact grain density (3780) and conductivity (10.4)
+        @test isapprox(
+            Erebus.metal_blended_density(3300.0, 5700.0, 0.20), 3780.0; rtol=1e-12
+        )
+        @test isapprox(Erebus.metal_blended_conductivity(3.0, 40.0, 0.20), 10.4; rtol=1e-12)
+        @test isapprox(rho[1], 1890.0; rtol=1e-12)
+        err_rho_unscaled = abs(rho[1] - 2460.0)
+        thr_rho = 500.0
+        @test err_rho_unscaled > thr_rho
+        @test 1500.0 < rho[1] < 2100.0
+        @test isapprox(rhocp[1], 1.72e6; rtol=1e-12)
+        @test !isapprox(rhocp[1], 2.12e6; rtol=0.05)
+        k_expected_por = Erebus.k_porous(10.4, 0.50)
+        @test isapprox(k[1], k_expected_por; rtol=1e-12)
+        @test isapprox(k[1], 0.15689065678005; rtol=1e-11)
+        @test 0.10 < k[1] < 0.50
+        @test iszero(xfem[1])
+        @test isapprox(hr[1], 1.2e-6; rtol=1e-12)
+
+        # Temperature-dependent mode = 1 and k_porous 1e-3 W/(m K) floor under metal blend
+        _, _, _, _, k_m1, _, _ = _props(
+            [2],
+            300.0;
+            mode=1,
+            coreformation_active=true,
+            Xfe_bulk=[0.20],
+            k_metal_val=40.0,
+            phi_dry=[0.50],
+        )
+        k_sil_m1 = Erebus.compute_ksolidm(300.0, 1)
+        @test isapprox(
+            k_m1[1], Erebus.k_porous(0.8 * k_sil_m1 + 0.2 * 40.0, 0.50); rtol=1e-12
+        )
+        _, _, _, _, k_flr, _, _ = _props(
+            [2],
+            300.0;
+            coreformation_active=true,
+            Xfe_bulk=[0.20],
+            ksolidm_val=[1.0e-4, 1.0e-4, 3000.0],
+            k_metal_val=1.0e-4,
+            phi_dry=[0.85],
+        )
+        @test isapprox(k_flr[1], 1.0e-3; rtol=1e-12)
+
+        # Fe-FeS eutectic melting interval (T = 1238 K, F_fe = 0.50, L_metal = 2.7e5)
+        kw_eut = (;
+            compute_hr=true,
+            coreformation_active=true,
+            Xfe_bulk=[0.20],
+            hrmetalm=hrm,
+            ksolidm_val=ks,
+            k_metal_val=40.0,
+            metal_density_mode_val=:constant,
+            rho_metal_val=5450.0,
+            rho_metal_solid_val=5700.0,
+            rhocp_metal_val=4.0e6,
+            L_metal_val=2.7e5,
+            T_eutectic_val=1213.0,
+            dT_metal_val=50.0,
+        )
+        for (phi_d_val, scale_fac, xfem_exp) in (
+            (0.25, 0.75, 0.0),
+            (Erebus.PHI_DRY_METAL_MOBILE, 1.0 - Erebus.PHI_DRY_METAL_MOBILE, 0.0),
+            (
+                0.999 * Erebus.PHI_DRY_METAL_MOBILE,
+                1.0 - 0.999 * Erebus.PHI_DRY_METAL_MOBILE,
+                0.10,
+            ),
+            (0.0, 1.0, 0.10),
+        )
+            xfem_e = zeros(1)
+            rho_e, rhocp_e, _, hr_e, k_e, _, _ = _props(
+                [1], 1238.0; kw_eut..., Xfem=xfem_e, phi_dry=[phi_d_val]
+            )
+            # Hand-pinned grain values at F_fe = 0.50: rho_met = 5575, rho_grain = 3755, rhocp_met_app = 34.78e6
+            @test isapprox(rho_e[1], scale_fac * 3755.0; rtol=1e-12)
+            @test isapprox(rhocp_e[1], scale_fac * 9.596e6; rtol=1e-12)
+            @test isapprox(
+                k_e[1],
+                0.8 * Erebus.k_porous(3.0, phi_d_val) +
+                0.2 * Erebus.k_porous(40.0, phi_d_val);
+                rtol=1e-12,
+            )
+            @test isapprox(hr_e[1], scale_fac * 1.6e-6; rtol=1e-12)
+            # Boundary at PHI_DRY_METAL_MOBILE (1e-3): >= 1e-3 keeps Xfem = 0; < 1e-3 gets 0.10
+            @test isapprox(xfem_e[1], xfem_exp; atol=1e-14)
+            if iszero(phi_d_val)
+                rho_n, rhocp_n, _, hr_n, k_n, _, _ = _props(
+                    [1], 1238.0; phim=[1.0e-12], kw_eut..., phi_dry=nothing
+                )
+                @test isapprox(rho_e[1], rho_n[1]; rtol=1e-10)
+                @test isapprox(rhocp_e[1], rhocp_n[1]; rtol=1e-10)
+                @test isapprox(k_e[1], k_n[1]; rtol=1e-10)
+                @test isapprox(hr_e[1], hr_n[1]; rtol=1e-10)
+            end
+        end
+
+        # Alloy liquid-density equations of state (:sanloup2000 and :morard2014) under phi_dry
+        for law in (:sanloup2000, :morard2014)
+            rho_law, _, _, _, _, _, _ = _props(
+                [1],
+                1300.0;
+                coreformation_active=true,
+                Xfe_bulk=[0.25],
+                metal_density_mode_val=law,
+                sulfur_fraction_val=0.20,
+                pm=[1.0e8],
+                phi_dry=[0.20],
+            )
+            rho_liq_exp = Erebus.compute_liquid_metal_density(
+                0.20; T=1300.0, P=1.0e8, law=law
+            )
+            @test isapprox(
+                rho_law[1], 0.80 * (0.75 * 3300.0 + 0.25 * rho_liq_exp); rtol=1e-12
+            )
+        end
+
+        # Sintered convecting magma ocean & core (T = 1650 K, F_melt = 0.625, phi_d = 0.0)
+        k_turb_sil = 3.0 * (1.0e12 / 100.0)^(1.0 / 3.0)
+        for (phi_fe_val, k_exp) in (
+            (0.0, k_turb_sil),
+            (0.20, 0.80 * k_turb_sil + 0.20 * 40.0),
+            (0.65, 0.35 * k_turb_sil + 0.65 * 40.0),
+            (1.0, 40.0),
+        )
+            _, _, _, _, k_m, _, _ = _props(
+                [1],
+                1650.0;
+                melting_active=true,
+                soft_turbulence=true,
+                coreformation_active=true,
+                Xfe_bulk=[phi_fe_val],
+                ksolidm_val=ks,
+                k_metal_val=40.0,
+                etamin=1.0e12,
+                eta_fluid_silicate_val=100.0,
+                phi_dry=[0.0],
+            )
+            @test isapprox(k_m[1], k_exp; rtol=1e-12)
+            # Silicate melt Nusselt factor does not multiply k_metal
+            @test 30.0 < k_m[1] < 7000.0
+        end
+
+        # Exact bitwise agreement across all 7 arrays between Xfe_bulk = [0.0] and nothing at k_cutoff, plus phi_fe > 0 at k_cutoff
+        out_z0 = _props(
+            [1],
+            1650.0;
+            compute_hr=true,
+            melting_active=true,
+            soft_turbulence=true,
+            coreformation_active=true,
+            Xfe_bulk=[0.0],
+            ksolidm_val=ks,
+            etamin=1.0e19,
+            eta_fluid_silicate_val=1.0,
+            phi_dry=[0.10],
+        )
+        out_zn = _props(
+            [1],
+            1650.0;
+            compute_hr=true,
+            melting_active=true,
+            soft_turbulence=true,
+            coreformation_active=false,
+            Xfe_bulk=nothing,
+            ksolidm_val=ks,
+            etamin=1.0e19,
+            eta_fluid_silicate_val=1.0,
+            phi_dry=[0.10],
+        )
+        for j in 1:7
+            @test reinterpret(UInt64, out_z0[j][1]) == reinterpret(UInt64, out_zn[j][1])
+        end
+        @test isapprox(out_z0[5][1], 1.0e6; rtol=1e-12)
+        _, _, _, _, k_cut_fe, _, _ = _props(
+            [1],
+            1650.0;
+            melting_active=true,
+            soft_turbulence=true,
+            coreformation_active=true,
+            Xfe_bulk=[0.20],
+            ksolidm_val=ks,
+            k_metal_val=40.0,
+            etamin=1.0e19,
+            eta_fluid_silicate_val=1.0,
+            phi_dry=[0.10],
+        )
+        @test isapprox(
+            k_cut_fe[1], 0.80 * 1.0e6 + 0.20 * Erebus.k_porous(40.0, 0.10); rtol=1e-12
+        )
+
+        # Inactive metal / normative zero-metal branches reset Xfem and normative minerals cleanly
+        xfem_off = [0.5]
+        _props([2], 300.0; coreformation_active=false, Xfem=xfem_off, phi_dry=[0.25])
+        @test iszero(xfem_off[1])
+        pt_cfg = Erebus.PhaseTrackingConfig(; active=true)
+        pt_arrs = Erebus.setup_marker_phase_tracking_properties(1, pt_cfg)
+        fill!(pt_arrs.Xmin_troilite_m, 0.5)
+        _props(
+            [2],
+            500.0;
+            phase_tracking_cfg=pt_cfg,
+            Xfe_bulk=[0.0],
+            Xmin_troilite_m=pt_arrs.Xmin_troilite_m,
+            Xmin_schreibersite_m=pt_arrs.Xmin_schreibersite_m,
+            Xmin_cohenite_m=pt_arrs.Xmin_cohenite_m,
+            Xmin_graphite_m=pt_arrs.Xmin_graphite_m,
+            Xmin_nitride_m=pt_arrs.Xmin_nitride_m,
+            Xmin_metal_matrix_m=pt_arrs.Xmin_metal_matrix_m,
+        )
+        @test iszero(pt_arrs.Xmin_troilite_m[1])
+
+        # Error contracts on unphysical Xfe_bulk under henke2012
+        for bad_xfe in (-0.05, 1.2, NaN, Inf)
+            @test_throws DomainError _props(
+                [2], 300.0; coreformation_active=true, Xfe_bulk=[bad_xfe], phi_dry=[0.25]
+            )
+            @test_throws DomainError _props(
+                [2],
+                300.0;
+                compute_hr=true,
+                coreformation_active=false,
+                hrmetalm=hrm,
+                Xfe_bulk=[bad_xfe],
+                phi_dry=[0.25],
+            )
+        end
+    end
+
+    @testset "60Fe radiogenic decay parity and 3 P2M paths with henke2012 and metal" begin
+        # Inactive coreformation with hr_fe = true: radiogenic_heating! and direct compute_hr agree
+        cfg_fe = _hk_cfg("thermodynamics.hr_al" => true, "thermodynamics.hr_fe" => true)
+        st_fe, coords_fe, _ = _hk_state(cfg_fe)
+        rock_idx = findall(<(3), st_fe.markers.tm)
+        st_fe.markers.phi_d[rock_idx] .= 0.40
+        st_fe.markers.Xfe_bulk[rock_idx] .= 0.25
+        Erebus.radiogenic_heating!(st_fe, coords_fe, cfg_fe)
+        m1 = rock_idx[1]
+        @test 1.0e-9 < st_fe.markers.hrtotalm[m1] < 1.0e-4
+        st_fe0, coords_fe0, _ = _hk_state(cfg_fe)
+        st_fe0.markers.phi_d[rock_idx] .= 0.0
+        st_fe0.markers.Xfe_bulk[rock_idx] .= 0.25
+        Erebus.radiogenic_heating!(st_fe0, coords_fe0, cfg_fe)
+        @test isapprox(
+            st_fe.markers.hrtotalm[m1], 0.60 * st_fe0.markers.hrtotalm[m1]; rtol=1e-13
+        )
+        # DomainError in radiogenic_heating! when Xfe_bulk is out of [0, 1] or NaN under henke2012
+        for bad_xfe in (-0.1, 1.2, NaN)
+            st_fe.markers.Xfe_bulk[m1] = bad_xfe
+            @test_throws DomainError Erebus.radiogenic_heating!(st_fe, coords_fe, cfg_fe)
+        end
+        st_fe.markers.Xfe_bulk[m1] = 0.25
+
+        r_d, _, _, hr_d, _, _, _ = _props(
+            [2],
+            300.0;
+            hrs=[2.0e-6, 2.0e-6, 0.0],
+            hrf=[0.0, 0.0, 0.0],
+            compute_hr=true,
+            coreformation_active=false,
+            Xfe_bulk=[0.25],
+            hrmetalm=[4.0e-6, 4.0e-6, 0.0],
+            phi_dry=[0.40],
+        )
+        @test isapprox(hr_d[1], 0.60 * (0.75 * 2.0e-6 + 0.25 * 4.0e-6); rtol=1e-13)
+        @test isapprox(r_d[1], 3300.0 * 0.60; rtol=1e-13)
+
+        # Coupled coreformation + hr_fe: radiogenic_heating! matches compute_marker_properties!(compute_hr=true) and hand value
+        cfg_fe_cf = _hk_cfg(
+            "thermodynamics.hr_al" => true,
+            "thermodynamics.hr_fe" => true,
+            "coreformation.percolation_active" => true,
+            "coreformation.Xfe_bulk" => 0.25,
+        )
+        st_fec, coords_fec, _ = _hk_state(cfg_fe_cf)
+        rk_fec = findall(<(3), st_fec.markers.tm)
+        st_fec.markers.phi_d[rk_fec] .= 0.40
+        Erebus.radiogenic_heating!(st_fec, coords_fec, cfg_fe_cf)
+        mc1 = rk_fec[1]
+        tm_mc1 = st_fec.markers.tm[mc1]
+        hrs_fec, _, hrm_fec = Erebus.calculate_radioactive_heating(
+            true,
+            true,
+            st_fec.timesum;
+            dt=st_fec.dt,
+            ratio_al=cfg_fe_cf.thermodynamics.ratio_al,
+            E_al=cfg_fe_cf.thermodynamics.E_al,
+            f_al=cfg_fe_cf.thermodynamics.f_al,
+            tau_al=cfg_fe_cf.thermodynamics.t_half_al / log(2.0),
+            ratio_fe=cfg_fe_cf.thermodynamics.ratio_fe,
+            E_fe=cfg_fe_cf.thermodynamics.E_fe,
+            f_fe=cfg_fe_cf.thermodynamics.f_fe,
+            tau_fe=cfg_fe_cf.thermodynamics.t_half_fe / log(2.0),
+            rhosolidm=cfg_fe_cf.materials.rhosolidm,
+            rhofluidm=cfg_fe_cf.materials.rhofluidm,
+            rho_metal=cfg_fe_cf.coreformation.rho_metal,
+            w_metal_ref=Erebus.metal_volume_to_mass_fraction(
+                cfg_fe_cf.coreformation.Xfe_bulk,
+                cfg_fe_cf.coreformation.rho_metal,
+                cfg_fe_cf.materials.rhosolidm[1],
+            ),
+        )
+        hr_hand = 0.60 * (0.75 * hrs_fec[tm_mc1] + 0.25 * hrm_fec[tm_mc1])
+        phi_chond = Erebus.chondritic_phi_fe(
+            cfg_fe_cf.materials.rhosolidm[tm_mc1], cfg_fe_cf.coreformation.rho_metal
+        )
+        hr_chond =
+            0.60 * ((1.0 - phi_chond) * hrs_fec[tm_mc1] + phi_chond * hrm_fec[tm_mc1])
+        @test isapprox(st_fec.markers.hrtotalm[mc1], hr_hand; rtol=1e-13)
+        @test !isapprox(st_fec.markers.hrtotalm[mc1], hr_chond; rtol=1e-3)
+        _, _, _, hr_prop_c, _, _, _ = _props(
+            Int32[tm_mc1],
+            st_fec.markers.tkm[mc1];
+            hrs=hrs_fec,
+            hrf=[0.0, 0.0, 0.0],
+            compute_hr=true,
+            coreformation_active=true,
+            Xfe_bulk=[0.25],
+            hrmetalm=hrm_fec,
+            phi_dry=[0.40],
+        )
+        @test isapprox(hr_prop_c[1], st_fec.markers.hrtotalm[mc1]; rtol=1e-13)
+
+        # Elementwise parity across all 3 P2M paths (:tiled, serial :buffered, threaded :buffered) plus centre RHO anchor
+        cfg_tiled = _hk_cfg(
+            "solver.p2m_mode" => :tiled,
+            "melting.active" => true,
+            "coreformation.percolation_active" => true,
+            "thermodynamics.hr_fe" => true,
+        )
+        cfg_buf = _hk_cfg(
+            "solver.p2m_mode" => :buffered,
+            "melting.active" => true,
+            "coreformation.percolation_active" => true,
+            "thermodynamics.hr_fe" => true,
+        )
+        st_t, c_t, ws_t = _hk_state(cfg_tiled)
+        st_bs, c_bs, ws_bs = _hk_state(cfg_buf)
+        st_bt, c_bt, ws_bt = _hk_state(cfg_buf)
+        for st_p in (st_t, st_bs, st_bt)
+            rk = findall(<(3), st_p.markers.tm)
+            st_p.markers.tkm[rk] .= 1238.0
+            st_p.markers.phi_d[rk[1:2:end]] .= 0.0
+            st_p.markers.phi_d[rk[2:2:end]] .= 0.20
+        end
+        Erebus.radiogenic_heating!(st_t, c_t, cfg_tiled)
+        Erebus.radiogenic_heating!(st_bs, c_bs, cfg_buf)
+        Erebus.radiogenic_heating!(st_bt, c_bt, cfg_buf)
+        Erebus.interpolate_markers_to_grid!(
+            st_t, c_t, cfg_tiled; p2m_workspace=ws_t.p2m, interp_arrays=ws_t.interp_arrays
+        )
+        Erebus.interpolate_markers_to_grid!(
+            st_bs, c_bs, cfg_buf; thread_buffers=nothing, interp_arrays=ws_bs.interp_arrays
+        )
+        Erebus.interpolate_markers_to_grid!(
+            st_bt,
+            c_bt,
+            cfg_buf;
+            thread_buffers=ws_bt.thread_buffers,
+            interp_arrays=ws_bt.interp_arrays,
+        )
+        for st_other in (st_bs, st_bt)
+            for (a, b) in (
+                (st_t.grids.RHO, st_other.grids.RHO),
+                (st_t.grids.RHOCP, st_other.grids.RHOCP),
+                (st_t.grids.KX, st_other.grids.KX),
+                (st_t.grids.KY, st_other.grids.KY),
+                (st_t.grids.HR, st_other.grids.HR),
+            )
+                @test all(((x, y),) -> isapprox(x, y; rtol=1e-12, atol=1e-24), zip(a, b))
+            end
+        end
+        # Absolute P-node RHO anchor at planet centre (uniform phi_d = 0.20, T = 300 K, Xfe_bulk = 0.20 -> 0.80 * 3780 = 3024)
+        st_anc, c_anc, ws_anc = _hk_state(cfg_tiled)
+        rk_anc = findall(<(3), st_anc.markers.tm)
+        st_anc.markers.tkm[rk_anc] .= 300.0
+        st_anc.markers.phi_d[rk_anc] .= 0.20
+        st_anc.markers.Xfe_bulk[rk_anc] .= 0.20
+        Erebus.interpolate_markers_to_grid!(
+            st_anc,
+            c_anc,
+            cfg_tiled;
+            p2m_workspace=ws_anc.p2m,
+            interp_arrays=ws_anc.interp_arrays,
+        )
+        ic_anc = (cfg_tiled.grid.Nx + 1) ÷ 2
+        rho_c_exp =
+            0.80 * (
+                0.80 * cfg_tiled.materials.rhosolidm[2] +
+                0.20 * cfg_tiled.coreformation.rho_metal_solid
+            )
+        @test isapprox(st_anc.grids.RHO[ic_anc, ic_anc], rho_c_exp; rtol=1e-3)
+    end
+
+    @testset "Hydrostatic setup profile and radiative surface faces with metal" begin
+        # Uniform-density limit for both percolation_active and settling_active across both gravity modes
+        for gmode in (:enclosed_mass, :poisson2d),
+            cf_pair in (
+                "coreformation.percolation_active" => true,
+                "coreformation.settling_active" => true,
+            )
+
+            cfg_u = _hk_cfg(
+                "geometry.gravity_mode" => gmode,
+                "porosity.phi_init" => 0.0,
+                "melting.active" => true,
+                cf_pair,
+                "coreformation.Xfe_bulk" => 0.20,
+                "coreformation.rho_metal_solid" => 5700.0,
+            )
+            _, P_u = Erebus.dry_hydrostatic_profile(cfg_u)
+            rho_grain = 0.80 * 3300.0 + 0.20 * 5700.0
+            P_exact =
+                (2.0 / 3.0) * pi * Erebus.G_GRAV * rho_grain^2 * cfg_u.geometry.rplanet^2
+            P_sil_only =
+                (2.0 / 3.0) * pi * Erebus.G_GRAV * 3300.0^2 * cfg_u.geometry.rplanet^2
+            @test isapprox(P_u[1], P_exact; rtol=1e-6)
+            @test !isapprox(P_u[1], P_sil_only; rtol=0.15)
+            @test iszero(P_u[end])
+        end
+        # DomainError on unphysical Xfe_bulk (-0.1, 1.5, NaN) or rho_metal_solid in dry_hydrostatic_profile
+        for bad_xfe_p in (-0.1, 1.5, NaN)
+            @test_throws DomainError Erebus.dry_hydrostatic_profile(
+                Erebus.SimulationConfig(;
+                    porosity=Erebus.PorosityConfig(; model=:henke2012),
+                    coreformation=Erebus.CoreFormationConfig(;
+                        percolation_active=true, Xfe_bulk=bad_xfe_p
+                    ),
+                );
+                nr=11,
+            )
+        end
+        @test_throws DomainError Erebus.dry_hydrostatic_profile(
+            Erebus.SimulationConfig(;
+                porosity=Erebus.PorosityConfig(; model=:henke2012),
+                coreformation=Erebus.CoreFormationConfig(;
+                    percolation_active=true, Xfe_bulk=0.2, rho_metal_solid=-100.0
+                ),
+            );
+            nr=11,
+        )
+
+        # Compressible powder (phi_init = 0.75) matches Step-1 Stokes central pressure within 5%
+        cfg_cp = _hk_cfg(
+            "grid.Nx" => 25,
+            "grid.Ny" => 25,
+            "porosity.phi_init" => 0.75,
+            "coreformation.percolation_active" => true,
+            "coreformation.Xfe_bulk" => 0.20,
+        )
+        _, P_cp = Erebus.dry_hydrostatic_profile(cfg_cp)
+        st_cp, c_cp, ws_cp = _hk_state(cfg_cp)
+        Erebus.prepare_step_ambient!(st_cp, c_cp, cfg_cp, ws_cp)
+        Erebus.interpolate_markers_to_grid!(
+            st_cp,
+            c_cp,
+            cfg_cp;
+            p2m_workspace=ws_cp.p2m,
+            thread_buffers=ws_cp.thread_buffers,
+            interp_arrays=ws_cp.interp_arrays,
+        )
+        Erebus.solve_gravity!(
+            st_cp, c_cp, cfg_cp; F_grav=ws_cp.F_grav, RP=ws_cp.RP, SP=ws_cp.SP
+        )
+        Erebus.update_step_start_pressures!(st_cp)
+        Erebus.solve_stokes_darcy!(st_cp, c_cp, cfg_cp, ws_cp; titer=1, dt_step_initial=1.0)
+        ic = (cfg_cp.grid.Nx + 1) ÷ 2
+        @test isapprox(
+            st_cp.grids.pr[ic, ic], P_cp[1] + cfg_cp.geometry.psurface; rtol=0.05
+        )
+
+        # With hr_fe = true and coreformation off, profile stays pure silicate (3300 kg/m^3)
+        cfg_hronly = _hk_cfg("porosity.phi_init" => 0.0, "thermodynamics.hr_fe" => true)
+        _, P_hr = Erebus.dry_hydrostatic_profile(cfg_hronly)
+        P_sil = (2.0 / 3.0) * pi * Erebus.G_GRAV * 3300.0^2 * cfg_hronly.geometry.rplanet^2
+        @test isapprox(P_hr[1], P_sil; rtol=1e-6)
+
+        # Radiative surface boundary blends metal conductivity on both KX and KY faces (percolation and settling)
+        cfg_rad0 = _hk_cfg(
+            "thermodynamics.surface_radiation" => true,
+            "coreformation.percolation_active" => true,
+            "coreformation.Xfe_bulk" => 0.20,
+            "coreformation.k_metal" => 40.0,
+        )
+        st_rad0, c_rad, _ = _hk_state(cfg_rad0)
+        T_amb_r, _, _ = Erebus.compute_ambient_conditions(st_rad0.timesum, cfg_rad0.disk)
+        h_rad = Erebus.compute_effective_radiation_htc(
+            300.0,
+            T_amb_r,
+            0.0;
+            emissivity=cfg_rad0.thermodynamics.emissivity,
+            sigma_sb=cfg_rad0.thermodynamics.sigma_sb,
+        )
+        k_sil_300 = Erebus.compute_ksolidm(300.0, Erebus.marker_property_mode)
+        face_k(k, d) = (2.0 * k * h_rad * d) / (2.0 * k + h_rad * d)
+        for cf_pair in (
+            "coreformation.percolation_active" => true,
+            "coreformation.settling_active" => true,
+        )
+            cfg_rad = _hk_cfg(
+                "melting.active" => true,
+                "thermodynamics.surface_radiation" => true,
+                cf_pair,
+                "coreformation.Xfe_bulk" => 0.20,
+                "coreformation.k_metal" => 40.0,
+            )
+            st_rad, c_rad_i, _ = _hk_state(cfg_rad)
+            fill!(st_rad.grids.tk1, 300.0)
+            fill!(st_rad.grids.KX, 99.0)
+            fill!(st_rad.grids.KY, 99.0)
+            Erebus.apply_surface_radiation!(st_rad, c_rad_i, cfg_rad)
+            k_bulk_por = Erebus.k_porous(0.80 * k_sil_300 + 0.20 * 40.0, 0.75)
+            kx_faces = filter(!=(99.0), vec(st_rad.grids.KX))
+            ky_faces = filter(!=(99.0), vec(st_rad.grids.KY))
+            @test !isempty(kx_faces) && !isempty(ky_faces)
+            @test all(
+                v -> isapprox(v, face_k(k_bulk_por, c_rad_i.dx); rtol=1e-12), kx_faces
+            )
+            @test all(
+                v -> isapprox(v, face_k(k_bulk_por, c_rad_i.dy); rtol=1e-12), ky_faces
+            )
+        end
+
+        # porosity.model = :none with coreformation + surface_radiation stays bitwise unchanged
+        cfg_none_cf = Erebus.SimulationConfig(;
+            grid=cfg_rad0.grid,
+            geometry=cfg_rad0.geometry,
+            thermodynamics=Erebus.ThermalConfig(; surface_radiation=true),
+            coreformation=Erebus.CoreFormationConfig(;
+                percolation_active=true, Xfe_bulk=0.20, k_metal=40.0
+            ),
+        )
+        cfg_none_nocf = Erebus.SimulationConfig(;
+            grid=cfg_rad0.grid,
+            geometry=cfg_rad0.geometry,
+            thermodynamics=Erebus.ThermalConfig(; surface_radiation=true),
+        )
+        st_ncf, c_ncf, _, _, _ = Erebus.init_simulation(
+            cfg_none_cf; output_path=mktempdir()
+        )
+        st_n0, c_n0, _, _, _ = Erebus.init_simulation(
+            cfg_none_nocf; output_path=mktempdir()
+        )
+        fill!(st_ncf.grids.tk1, 300.0)
+        fill!(st_n0.grids.tk1, 300.0)
+        fill!(st_ncf.grids.KX, 99.0)
+        fill!(st_n0.grids.KX, 99.0)
+        fill!(st_ncf.grids.KY, 99.0)
+        fill!(st_n0.grids.KY, 99.0)
+        Erebus.apply_surface_radiation!(st_ncf, c_ncf, cfg_none_cf)
+        Erebus.apply_surface_radiation!(st_n0, c_n0, cfg_none_nocf)
+        @test reinterpret(UInt64, vec(st_ncf.grids.KX)) ==
+            reinterpret(UInt64, vec(st_n0.grids.KX))
+        @test reinterpret(UInt64, vec(st_ncf.grids.KY)) ==
+            reinterpret(UInt64, vec(st_n0.grids.KY))
+
+        # Direct apply_radiative_surface_boundary! with phi_fe > 0 on wet (phi > 0) and compact (phi = 0) faces
+        for (phi_w, k_base_w) in
+            ((0.20, Erebus.ktotal(k_sil_300, 50.0, 0.20)), (0.0, k_sil_300))
+            kx_w = fill(99.0, c_rad.Ny1, c_rad.Nx1)
+            ky_w = fill(99.0, c_rad.Ny1, c_rad.Nx1)
+            Erebus.apply_radiative_surface_boundary!(
+                kx_w,
+                ky_w,
+                fill(300.0, c_rad.Ny1, c_rad.Nx1),
+                c_rad,
+                cfg_rad0.geometry.rplanet,
+                cfg_rad0.geometry.xcenter,
+                cfg_rad0.geometry.ycenter,
+                T_amb_r;
+                emissivity=cfg_rad0.thermodynamics.emissivity,
+                sigma_sb=cfg_rad0.thermodynamics.sigma_sb,
+                marker_property_mode=Erebus.marker_property_mode,
+                phi=phi_w,
+                kfluid=50.0,
+                phi_fe=0.20,
+                k_metal=40.0,
+            )
+            k_bl = 0.80 * k_base_w + 0.20 * 40.0
+            @test all(
+                v -> isapprox(v, face_k(k_bl, c_rad.dx); rtol=1e-12),
+                filter(!=(99.0), vec(kx_w)),
+            )
+            @test all(
+                v -> isapprox(v, face_k(k_bl, c_rad.dy); rtol=1e-12),
+                filter(!=(99.0), vec(ky_w)),
+            )
+        end
+
+        # DomainError guards on apply_radiative_surface_boundary!
+        for (bad_pfe, bad_km) in
+            ((-0.1, 40.0), (1.1, 40.0), (NaN, 40.0), (Inf, 40.0), (0.2, -5.0), (0.2, NaN))
+            @test_throws DomainError Erebus.apply_radiative_surface_boundary!(
+                zeros(c_rad.Ny1, c_rad.Nx1),
+                zeros(c_rad.Ny1, c_rad.Nx1),
+                fill(300.0, c_rad.Ny1, c_rad.Nx1),
+                c_rad,
+                cfg_rad0.geometry.rplanet,
+                cfg_rad0.geometry.xcenter,
+                cfg_rad0.geometry.ycenter,
+                170.0;
+                phi_dry_surface=0.75,
+                phi_fe=bad_pfe,
+                k_metal=bad_km,
+            )
+        end
+    end
+
+    @testset "Segregation porous-marker conservation guard and multi-step sintering restart" begin
+        # Porous markers (phi_d >= PHI_DRY_METAL_MOBILE) hold Xfe_bulk fixed and Xfem = 0 while
+        # eligible markers (0 <= phi_d < 1e-3, including 5e-4) conserve sum(w3d * Xfe_bulk)
+        for (perc_on, set_on, t_seg, fm_val) in
+            ((true, false, 1300.0, 0.0), (false, true, 1650.0, 0.65))
+            cfg_pg = _hk_cfg(
+                "grid.Nx" => 9,
+                "grid.Ny" => 9,
+                "geometry.spherical_metric" => true,
+                "melting.active" => true,
+                "coreformation.percolation_active" => perc_on,
+                "coreformation.settling_active" => set_on,
+                "coreformation.Xfe_bulk" => 0.20,
+                "coreformation.k_metal_ref" => 1.0e-7,
+            )
+            st_pg, c_pg, _ = _hk_state(cfg_pg)
+            rk_pg = findall(<(3), st_pg.markers.tm)
+            st_pg.markers.tkm[rk_pg] .= t_seg
+            st_pg.markers.Fm[rk_pg] .= fm_val
+            for (k, m) in enumerate(rk_pg)
+                rm = hypot(
+                    st_pg.markers.xm[m] - cfg_pg.geometry.xcenter,
+                    st_pg.markers.ym[m] - cfg_pg.geometry.ycenter,
+                )
+                st_pg.markers.phi_d[m] = if rm > 0.65 * cfg_pg.geometry.rplanet
+                    0.40
+                else
+                    iseven(k) ? 5.0e-4 : 0.0
+                end
+                st_pg.markers.Xfem[m] = 0.20
+            end
+            porous_idx = filter(
+                m -> st_pg.markers.phi_d[m] >= Erebus.PHI_DRY_METAL_MOBILE, rk_pg
+            )
+            sintered_idx = filter(
+                m -> st_pg.markers.phi_d[m] < Erebus.PHI_DRY_METAL_MOBILE, rk_pg
+            )
+            @test !isempty(porous_idx) && !isempty(sintered_idx)
+            elig_inv() = sum(
+                st_pg.markers.w3d_m[m] * st_pg.markers.Xfe_bulk[m] for m in sintered_idx
+            )
+            true_vol() = sum(
+                st_pg.markers.w3d_m[m] *
+                (1.0 - st_pg.markers.phi_d[m]) *
+                st_pg.markers.Xfe_bulk[m] for m in rk_pg
+            )
+            inv_e0 = elig_inv()
+            vol_0 = true_vol()
+            xfe_por_0 = copy(st_pg.markers.Xfe_bulk[porous_idx])
+            ws_pg = Erebus.MetalSegregationWorkspace(c_pg.Ny, c_pg.Nx)
+            seg_run(phid, dt_s) = Erebus.apply_metal_segregation!(
+                st_pg.markers.xm,
+                st_pg.markers.ym,
+                st_pg.markers.tm,
+                st_pg.markers.tkm,
+                st_pg.markers.phim,
+                st_pg.markers.Xfe_bulk,
+                st_pg.markers.Xfem,
+                length(st_pg.markers),
+                dt_s,
+                cfg_pg.coreformation;
+                coords=c_pg,
+                xcenter=cfg_pg.geometry.xcenter,
+                ycenter=cfg_pg.geometry.ycenter,
+                rplanet=cfg_pg.geometry.rplanet,
+                Fm=st_pg.markers.Fm,
+                spherical_metric=true,
+                w3d_m=st_pg.markers.w3d_m,
+                phi_dry=phid,
+                workspace=ws_pg,
+            )
+            if perc_on
+                # DomainError validates all markers before zeroing Xfem, and short phi_dry throws DimensionMismatch
+                bad_phid = copy(st_pg.markers.phi_d)
+                bad_phid[porous_idx[end]] = -0.1
+                xfem_before = copy(st_pg.markers.Xfem)
+                @test_throws DomainError seg_run(bad_phid, 1.0e9)
+                @test st_pg.markers.Xfem == xfem_before
+                @test_throws DimensionMismatch seg_run(
+                    st_pg.markers.phi_d[1:(end - 1)], 1.0e9
+                )
+            end
+            seg_pg = seg_run(st_pg.markers.phi_d, 5.0e11)
+            @test 0.0 <= seg_pg.raw_conservation_rel_error < 1.0e-12
+            @test isapprox(elig_inv(), inv_e0; rtol=1e-12)
+            @test isapprox(true_vol(), vol_0; rtol=1e-3)
+            @test isapprox(st_pg.markers.Xfe_bulk[porous_idx], xfe_por_0; rtol=1e-15)
+            @test all(iszero, st_pg.markers.Xfem[porous_idx])
+            @test 0.205 <
+                maximum(st_pg.markers.Xfe_bulk[sintered_idx]) <=
+                cfg_pg.coreformation.phi_pack + 1.0e-10
+        end
+
+        # Mixed-cell percolation guard: porous markers in a shared cell do not dilute sintered melt fraction below phi_crit_perc
+        c_def = Erebus.default_grid_coordinates()
+        cfg_mc = Erebus.CoreFormationConfig(;
+            percolation_active=true, Xfe_bulk=0.20, phi_crit_perc=0.08, k_metal_ref=1.0e-7
+        )
+        xm_mc = fill(c_def.xcenter + 0.5 * c_def.dx, 6)
+        ym_mc = vcat(
+            fill(c_def.ycenter - 1.5 * c_def.dy, 5), [c_def.ycenter - 0.5 * c_def.dy]
+        )
+        tm_mc = fill(Int32(1), 6)
+        tkm_mc = fill(1300.0, 6)
+        phim_mc = zeros(6)
+        xfe_mc = fill(0.20, 6)
+        xfem_mc = vcat([0.20], zeros(4), [0.0])
+        phid_mc = vcat([0.0], fill(0.40, 4), [0.0])
+        tkm_mc[6] = 1000.0
+        seg_mc = Erebus.apply_metal_segregation!(
+            xm_mc,
+            ym_mc,
+            tm_mc,
+            tkm_mc,
+            phim_mc,
+            xfe_mc,
+            xfem_mc,
+            6,
+            1.0e11,
+            cfg_mc;
+            coords=c_def,
+            rplanet=48e3,
+            phi_dry=phid_mc,
+        )
+        @test 1 <= seg_mc.n_subcycles <= cfg_mc.max_subcycles
+        @test xfe_mc[1] < 0.20 < xfe_mc[6]
+        @test all(m -> isapprox(xfe_mc[m], 0.20; rtol=1e-15), 2:5)
+
+        # Early return (n_sub == 0), volatile tracking, and marker conservation skip unsintered markers
+        xm_2 = [c_def.xcenter, c_def.xcenter]
+        ym_2 = [c_def.ycenter - 10e3, c_def.ycenter + 10e3]
+        tm_2 = Int32[1, 1]
+        tkm_2 = [1350.0, 1000.0]
+        phim_2 = [0.0, 0.0]
+        xfe_2 = [0.20, 0.20]
+        xfem_2 = [0.15, 0.0]
+        phid_2 = [0.30, 0.0]
+        Erebus.apply_metal_segregation!(
+            xm_2,
+            ym_2,
+            tm_2,
+            tkm_2,
+            phim_2,
+            xfe_2,
+            xfem_2,
+            2,
+            1.0e9,
+            cfg_mc;
+            coords=c_def,
+            rplanet=48e3,
+            phi_dry=phid_2,
+        )
+        @test iszero(xfem_2[1])
+        @test isapprox(xfe_2[1], 0.20; rtol=1e-15)
+        xfe_h2 = [100.0, 50.0]
+        xfe_z2 = [0.0, 0.0]
+        m_fe2 = zeros(c_def.Ny, c_def.Nx)
+        M_fe2 = zeros(c_def.Ny, c_def.Nx)
+        m_sol2 = zeros(c_def.Ny, c_def.Nx)
+        cap2 = fill(1.0e5, c_def.Ny, c_def.Nx)
+        W2 = fill(1.0e5, c_def.Ny, c_def.Nx)
+        m_H2 = zeros(c_def.Ny, c_def.Nx)
+        m_Z2 = zeros(c_def.Ny, c_def.Nx)
+        jc2 = clamp(Int(floor(xm_2[2] / c_def.dx)) + 1, 1, c_def.Nx)
+        ic2 = clamp(Int(floor(ym_2[2] / c_def.dy)) + 1, 1, c_def.Ny)
+        M_fe2[ic2, jc2] = 0.20 * 2.0 * 10e3
+        m_fe2[ic2, jc2] = 0.22 * 2.0 * 10e3
+        m_H2[ic2, jc2] = M_fe2[ic2, jc2] * 80.0
+        Erebus._redistribute_metal_markers!(
+            xfe_2,
+            xfem_2,
+            xm_2,
+            ym_2,
+            tm_2,
+            2,
+            m_fe2,
+            M_fe2,
+            m_sol2,
+            cap2,
+            W2,
+            cfg_mc;
+            Xfe_H_m=xfe_h2,
+            Xfe_C_m=copy(xfe_z2),
+            Xfe_N_m=copy(xfe_z2),
+            Xfe_S_m=copy(xfe_z2),
+            m_fe_H=m_H2,
+            m_fe_C=m_Z2,
+            m_fe_N=m_Z2,
+            m_fe_S=m_Z2,
+            track_volatiles=true,
+            xcenter=c_def.xcenter,
+            ycenter=c_def.ycenter,
+            rplanet=48e3,
+            dx_val=c_def.dx,
+            dy_val=c_def.dy,
+            Nx_val=c_def.Nx,
+            Ny_val=c_def.Ny,
+            dr_min=c_def.dx,
+            spherical_metric=true,
+            w3d_m=nothing,
+            phi_dry=phid_2,
+        )
+        @test isapprox(xfe_h2[1], 100.0; rtol=1e-15)
+        @test isapprox(xfe_2[1], 0.20; rtol=1e-15)
+        @test isapprox(xfe_2[2], 0.20; rtol=1e-12)
+        @test_throws DimensionMismatch Erebus._conserve_weighted_marker_fraction!(
+            xfe_2,
+            nothing,
+            xm_2,
+            ym_2,
+            tm_2,
+            2,
+            1.0,
+            1.0,
+            0.9;
+            xcenter=c_def.xcenter,
+            ycenter=c_def.ycenter,
+            rplanet=48e3,
+            dr_min=c_def.dx,
+            spherical_metric=true,
+            w3d_m=nothing,
+            phi_dry=[0.0],
+        )
+
+        mktempdir() do dir
+            dir_cont = joinpath(dir, "cont")
+            dir_res = joinpath(dir, "res")
+            mkpath(dir_cont)
+            mkpath(dir_res)
+            mat_sub = Erebus.MaterialConfig(;
+                XWsolidm_init=[0.0, 0.0, NaN],
+                tkm0=[650.0, 650.0, 290.0],
+                alphasolidm=[0.0, 0.0, 0.0],
+                alphafluidm=[0.0, 0.0, 0.0],
+            )
+            base_pairs = (
+                "grid.Nx" => 13,
+                "grid.Ny" => 13,
+                "grid.xsize" => 140000.0,
+                "grid.ysize" => 140000.0,
+                "geometry.rplanet" => 50000.0,
+                "geometry.rcrust" => 50000.0,
+                "geometry.xcenter" => 70000.0,
+                "geometry.ycenter" => 70000.0,
+                "geometry.spherical_metric" => true,
+                "geometry.spherical_flow" => true,
+                "geometry.gravity_mode" => :enclosed_mass,
+                "porosity.model" => :henke2012,
+                "porosity.phi_init" => 0.40,
+                "thermodynamics.hr_al" => true,
+                "thermodynamics.hr_fe" => true,
+                "thermodynamics.ratio_al" => 1.5e-4,
+                "thermodynamics.thermal_buoyancy" => false,
+                "thermodynamics.surface_temperature" => :fixed,
+                "disk.enabled" => true,
+                "disk.model" => :fixed,
+                "disk.t_ambient" => 290.0,
+                "disk.dispersal_active" => false,
+                "melting.active" => true,
+                "melting.soft_turbulence" => true,
+                "melting.rho_melt" => 3300.0,
+                "coreformation.percolation_active" => true,
+                "coreformation.settling_active" => true,
+                "coreformation.Xfe_bulk" => 0.25,
+                "coreformation.k_metal_ref" => 1.0e-7,
+                "time.start_time" => 0.0,
+                "time.dt_initial" => 2.5e4,
+                "time.dt_longest" => 4.0e4,
+                "time.DTmax" => 250.0,
+            )
+            cfg_4 = Erebus.override_config(
+                Erebus.SimulationConfig(;
+                    materials=mat_sub,
+                    reaction=Erebus.ReactionConfig(; active=false),
+                    output=Erebus.OutputConfig(;
+                        mode=:both, output_dir=dir_cont, savematstep=2
+                    ),
+                ),
+                Dict{String,Any}(base_pairs...),
+            )
+            cfg_4 = Erebus.override_config(cfg_4, Dict{String,Any}("time.n_steps" => 6))
+            st_init, c_init, _ = _hk_state(cfg_4)
+            rock0 = findall(<(3), st_init.markers.tm)
+            inv0 = sum(
+                st_init.markers.w3d_m[m] * st_init.markers.Xfe_bulk[m] for m in rock0
+            )
+
+            st_end = Erebus.simulation_loop(cfg_4; output_path=dir_cont)
+            rock_end = findall(<(3), st_end.markers.tm)
+            inv_end = sum(
+                st_end.markers.w3d_m[m] * st_end.markers.Xfe_bulk[m] for m in rock_end
+            )
+
+            # Every saved checkpoint (steps 2, 4, 6) obeys Xfem[m] > 0 => phi_d[m] < 1e-3
+            for step_idx in (2, 4, 6)
+                ck_step = Erebus.JLD2.load(
+                    joinpath(dir_cont, "output_0000$(step_idx).jld2")
+                )
+                rk_s = findall(<(3), ck_step["tm"])
+                @test all(
+                    m -> iszero(ck_step["Xfem"][m]) || ck_step["phi_d"][m] < 1.0e-3, rk_s
+                )
+            end
+
+            @test isapprox(inv_end, inv0; rtol=1e-4)
+            @test 1270.0 < maximum(st_end.markers.tkm[rock_end]) < 2500.0
+            @test 0.0 <= minimum(st_end.markers.phi_d[rock_end]) < 1.0e-4
+            rim = filter(m -> st_end.markers.phi_d[m] > 0.05, rock_end)
+            @test !isempty(rim)
+            @test all(m -> iszero(st_end.markers.Xfem[m]), rim)
+            @test 0.26 <
+                maximum(st_end.markers.Xfe_bulk[rock_end]) <=
+                cfg_4.coreformation.phi_pack + 1.0e-10
+            @test 0.0 < st_end.accumulators.rcore < cfg_4.geometry.rplanet
+
+            # Direct apply_metal_segregation! raw 3-D iron defect before marker rescale < 1e-12
+            ws_seg = Erebus.MetalSegregationWorkspace(c_init.Ny, c_init.Nx)
+            seg_r = Erebus.apply_metal_segregation!(
+                copy(st_end.markers.xm),
+                copy(st_end.markers.ym),
+                st_end.markers.tm,
+                st_end.markers.tkm,
+                st_end.markers.phim,
+                copy(st_end.markers.Xfe_bulk),
+                copy(st_end.markers.Xfem),
+                length(st_end.markers),
+                1.0e10,
+                cfg_4.coreformation;
+                coords=c_init,
+                xcenter=cfg_4.geometry.xcenter,
+                ycenter=cfg_4.geometry.ycenter,
+                rplanet=cfg_4.geometry.rplanet,
+                Fm=st_end.markers.Fm,
+                spherical_metric=true,
+                w3d_m=st_end.markers.w3d_m,
+                phi_dry=st_end.markers.phi_d,
+                workspace=ws_seg,
+            )
+            @test 0.0 <= seg_r.raw_conservation_rel_error < 1.0e-12
+
+            # Checkpoint restart from step 2 reproduces step 6 state identically
+            ckpt2 = joinpath(dir_cont, "output_00002.jld2")
+            @test isfile(ckpt2)
+            ck2_data = Erebus.JLD2.load(ckpt2)
+            cfg_res = Erebus.override_config(
+                cfg_4,
+                Dict{String,Any}(
+                    "output.output_dir" => dir_res, "output.restart_from" => ckpt2
+                ),
+            )
+            st_res = Erebus.simulation_loop(
+                cfg_res; output_path=dir_res, restart_from=ckpt2
+            )
+            @test isapprox(st_res.markers.Xfe_bulk, st_end.markers.Xfe_bulk; rtol=1e-14)
+            @test isapprox(st_res.markers.phi_d, st_end.markers.phi_d; rtol=1e-14)
+            @test isapprox(st_res.grids.tk2, st_end.grids.tk2; rtol=1e-14)
+
+            # Forced restart toggling coreformation/hr_fe off preserves checkpoint Xfe_bulk elementwise
+            dir_force = joinpath(dir, "force")
+            mkpath(dir_force)
+            cfg_force_off = Erebus.override_config(
+                cfg_4,
+                Dict{String,Any}(
+                    "coreformation.percolation_active" => false,
+                    "coreformation.settling_active" => false,
+                    "thermodynamics.hr_fe" => false,
+                    "time.n_steps" => 3,
+                    "output.output_dir" => dir_force,
+                ),
+            )
+            st_force = Erebus.simulation_loop(
+                cfg_force_off;
+                output_path=dir_force,
+                restart_from=ckpt2,
+                force_restart_config=true,
+            )
+            @test haskey(st_force.markers.groups, :porosity)
+            @test haskey(st_force.markers.groups, :metal)
+            @test isapprox(st_force.markers.Xfe_bulk, ck2_data["Xfe_bulk"]; rtol=1e-15)
+            @test all(isfinite, st_force.grids.tk2)
+
+            # Forced restart toggling coreformation ON from a pure-porosity checkpoint initializes Xfe_bulk
+            dir_off0 = joinpath(dir, "off0")
+            dir_on1 = joinpath(dir, "on1")
+            mkpath(dir_off0)
+            mkpath(dir_on1)
+            cfg_off0 = Erebus.override_config(
+                cfg_force_off,
+                Dict{String,Any}(
+                    "time.n_steps" => 1,
+                    "output.savematstep" => 1,
+                    "output.output_dir" => dir_off0,
+                ),
+            )
+            Erebus.simulation_loop(cfg_off0; output_path=dir_off0)
+            ckpt_off1 = joinpath(dir_off0, "output_00001.jld2")
+            cfg_on1 = Erebus.override_config(
+                cfg_4,
+                Dict{String,Any}(
+                    "time.n_steps" => 2,
+                    "output.output_dir" => dir_on1,
+                    "output.restart_from" => ckpt_off1,
+                ),
+            )
+            st_on1 = Erebus.simulation_loop(
+                cfg_on1;
+                output_path=dir_on1,
+                restart_from=ckpt_off1,
+                force_restart_config=true,
+            )
+            rk_on1 = findall(<(3), st_on1.markers.tm)
+            @test haskey(st_on1.markers.groups, :metal)
+            @test all(m -> st_on1.markers.Xfe_bulk[m] > 0.0, rk_on1)
+        end
     end
 end

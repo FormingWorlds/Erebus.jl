@@ -70,6 +70,14 @@ function radiogenic_heating!(
         t_m = tm[m]
         if t_m < 3
             if Xfe_bulk !== nothing
+                if has_dry
+                    (isfinite(Xfe_bulk[m]) && 0.0 <= Xfe_bulk[m] <= 1.0) || throw(
+                        DomainError(
+                            Xfe_bulk[m],
+                            "Marker bulk metal fraction Xfe_bulk must be finite and in [0, 1]",
+                        ),
+                    )
+                end
                 phi_fe = clamp(Xfe_bulk[m], 0.0, 1.0)
             else
                 rho_sol = cfg.materials.rhosolidm[t_m]

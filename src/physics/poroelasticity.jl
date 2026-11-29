@@ -693,6 +693,30 @@ once its cumulative sintering decrease `dphi_sinter` exceeds this value, and
 const DPHI_SINTERED = 1.0e-12
 
 """
+Dry porosity ceiling [-] below which rock markers participate in molten-metal segregation
+(Neumann et al. 2012, Sect. 2.2).
+"""
+const PHI_DRY_METAL_MOBILE = 1.0e-3
+
+"""
+Return whether marker `m` of phase `tm_m` is a rock marker whose dry porosity allows
+molten-metal generation and segregation.
+
+# Arguments
+- `tm_m`: Marker phase index (`< 3` for silicate rock).
+- `phi_dry`: Optional dry-porosity vector [-], or `nothing` when dry porosity is inactive.
+- `m`: Marker index.
+
+# Returns
+- `Bool`: `true` when `tm_m < 3` and either `phi_dry === nothing` or `phi_dry[m] < PHI_DRY_METAL_MOBILE`.
+"""
+@inline function _metal_mobile_marker(
+    tm_m::Integer, phi_dry::Union{Nothing,AbstractVector{<:Real}}, m::Integer
+)
+    return tm_m < 3 && (phi_dry === nothing || phi_dry[m] < PHI_DRY_METAL_MOBILE)
+end
+
+"""
 Backward Euler porosity over one substep `h` [s]: the root of
 g(φ) = φ - φ_old + h r(φ) in (0, φ_old] by bisection; g(0) < 0 since r(0) = 0.
 The bisection keeps g(lo) < 0 <= g(hi) until lo and hi are adjacent floats (at most

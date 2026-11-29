@@ -1019,3 +1019,23 @@ test_name = "test_magma_ocean_conductivity.jl"
 page = "validation/magma_ocean_conductivity.md"
 number = "20"
 test_name = "test_magma_ocean_conductivity.jl"
+
+[[entry]]
+page = "explanations/porosity_sintering.md"
+number = "1890"
+test_name = "test_porosity_henke.jl"
+
+[[entry]]
+page = "explanations/porosity_sintering.md"
+number = "3780"
+test_name = "test_porosity_henke.jl"
+
+[[entry]]
+page = "explanations/porosity_sintering.md"
+number = "10.4"
+test_name = "test_porosity_henke.jl"
+
+[[entry]]
+page = "explanations/porosity_sintering.md"
+number = "0.15689"
+test_name = "test_porosity_henke.jl"

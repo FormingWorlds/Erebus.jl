@@ -460,7 +460,7 @@ Parameters controlling iron core formation, porous metal percolation, Stokes dro
 | `eta_metal` | `Float64` | `1.0e-2` | Pa s | Dynamic viscosity of liquid metal phase | $> 0$ |
 | `k_metal` | `Float64` | `40.0` | W/(m K) | Thermal conductivity of metallic phase | $> 0$ |
 | `rhocp_metal` | `Float64` | `4.0e6` | $\text{J/(m}^3\text{ K)}$ | Volumetric heat capacity of metallic phase | $> 0$ |
-| `Xfe_bulk` | `Float64` | `0.20` | - | Initial bulk metal volume fraction in planet interior; also sets the radionuclide concentrations per phase | $\in [0, \phi_{\text{pack}}]$ |
+| `Xfe_bulk` | `Float64` | `0.20` | - | Initial metal volume fraction in planet interior (with `porosity.model = henke2012`, the metal fraction of the pore-free grain volume); also sets the radionuclide concentrations per phase | $\in [0, \phi_{\text{pack}}]$ |
 | `phi_pack` | `Float64` | `0.65` | - | Maximum packing fraction of segregated core metal | $\in (0, 1]$ |
 | `T_eutectic` | `Float64` | `1213.0` | K | Metallic Fe-Ni-S initial melting temperature (eutectic lowered by Ni, P, C) | $> 0$ |
 | `dT_metal` | `Float64` | `50.0` | K | Temperature range for complete metal melting | $> 0$ |
@@ -764,7 +764,8 @@ buffer_markers_per_cell = 16
 Dry rock porosity by cold pressing and hot sintering, after [Henke et al. (2012)](bibliography.md#Porosity,-Cold-Pressing,-and-Sintering) and [Lichtenberg et al. (2016a)](bibliography.md#Porosity,-Cold-Pressing,-and-Sintering).
 With `model = "none"` the porosity code of the other sections runs unchanged and no extra marker arrays exist.
 With `model = "henke2012"` every rock marker carries a dry porosity that cold pressing and hot sintering lower.
-This model needs dry rock and switches off the processes that need pore water, melt or metal, as in the example below.
+This model needs dry rock.
+The configuration check rejects it when a process listed below the table is on; the example below shows a dry setup.
 The equations, units and limits are on the page [Porosity: cold pressing and hot sintering](../explanations/porosity_sintering.md).
 
 ```toml
@@ -787,7 +788,7 @@ n = 1.5
 
 | Parameter | Type | Default | Units | Description | Bounds / Options |
 |:----------|:-----|:--------|:------|:------------|:-----------------|
-| `model` | `Symbol` | `:none` | - | Dry porosity model; `henke2012` needs `materials.XWsolidm_init = [0, 0, NaN]` and reaction, venting, hydrothermal, accretion, telescoping, volatiles, pyrolysis kinetics, magma transport, magma degassing, core formation, `hr_fe`, metal partitioning, redox, phase tracking, the volatile ice mixture and `poroelasticity.hydrofracture` off, `0 < poroelasticity.phimin <= 1e-3`, a finite Darcy resistance $\eta_f / k$ at `phimin` and `solver.hydromech_solver = "direct"`; the Stokes-Darcy solve then holds no water; a restart cannot change it | `:none`, `:henke2012` |
+| `model` | `Symbol` | `:none` | - | Dry porosity model; `henke2012` needs the settings listed below the table; the Stokes-Darcy solve then holds no water; a restart cannot change it | `:none`, `:henke2012` |
 | `phi_init` | `Float64` | `0.75` | - | Initial porosity of the rock powder before cold pressing | $\in [0, 1]$ |
 | `grain_radius` | `Float64` | `1.0e-6` | m | Initial grain radius $R_0$ of the sintering geometry | $> 0$ |
 | `phi_cap` | `Float64` | `0.85` | - | Upper cap of the porosity before sintering | $\in (0, 1)$ |
@@ -795,6 +796,15 @@ n = 1.5
 | `A` | `Float64` | `4.0e-5` | $\text{cm}^3\,\text{bar}^{-n}\,\text{s}^{-1}$ | Prefactor of the creep law of the sintering rate | $\ge 0$ |
 | `E_act` | `Float64` | `85000.0` | cal/mol | Activation energy of the sintering rate | $\ge 0$ |
 | `n` | `Float64` | `1.5` | - | Stress exponent of the sintering rate | $> 0$ |
+
+With `model = "henke2012"` the configuration check needs:
+
+- `materials.XWsolidm_init = [0, 0, NaN]`;
+- reaction, venting, hydrothermal, accretion, telescoping, volatiles, pyrolysis kinetics, magma transport, magma degassing, metal partitioning, redox, phase tracking, the volatile ice mixture and `poroelasticity.hydrofracture` off;
+- `0 < poroelasticity.phimin <= 1e-3`, and a finite Darcy resistance $\eta_f / k$ at `phimin`;
+- `solver.hydromech_solver = "direct"`;
+- with core formation active, `porosity.T_sinter < coreformation.T_eutectic` and `materials.tkm0[1:2] < coreformation.T_eutectic`;
+- with `thermodynamics.hr_fe` on, `coreformation.Xfe_bulk` in $[0, 1]$ and a positive finite `coreformation.rho_metal`.
 
 ---
 

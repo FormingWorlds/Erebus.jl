@@ -754,7 +754,11 @@ Hydrostatic pressure of a dry porous body whose porosity follows the cold pressi
 # Details
 
 Integrates dP/dr = -ρ(r) g(r) inward from P(R_p) = 0, with ρ = ρ_s (1 - φ_0(P)),
-φ_0 = min(φ_init, φ_H(P), φ_cap) and ρ_s = `materials.rhosolidm[2]`. The gravity is
+φ_0 = min(φ_init, φ_H(P), φ_cap) and compact grain density ρ_s equal to
+`materials.rhosolidm[2]` when core formation is inactive, or
+`(1 - X_fe) materials.rhosolidm[2] + X_fe coreformation.rho_metal_solid` when
+`coreformation.percolation_active` or `coreformation.settling_active` is true.
+The gravity is
 that of the enclosed mass of a sphere (`gravity_mode = :enclosed_mass`) or that of the
 2-D Poisson equation ∇²Φ = (8/3) π G ρ of the Stokes solve (`:poisson2d`), which gives
 g = (8/3) π G m(r) / r with m(r) = ∫_0^r ρ r' dr' [kg/m], so 2π m(r) is the mass per
@@ -763,7 +767,7 @@ fixed point. Each cell holds the mean density of its 2 nodes, so a uniform densi
 the analytic profile P = (2/3) π G ρ² (R_p² - r²) in both modes.
 
 # Arguments
-- `cfg`: simulation configuration (`geometry`, `materials`, `porosity`).
+- `cfg`: simulation configuration (`geometry`, `materials`, `porosity`, `coreformation`).
 - `nr`: number of radial nodes from the centre to the surface.
 
 # Returns
@@ -772,6 +776,7 @@ the analytic profile P = (2/3) π G ρ² (R_p² - r²) in both modes.
 # Throws
 - `ArgumentError`: `nr < 2`, or `geometry.gravity_mode` not `:enclosed_mass` or
   `:poisson2d`.
+- `DomainError`: if metal blending is active and densities or `Xfe_bulk` are out of bounds.
 """
 function dry_hydrostatic_profile(cfg::SimulationConfig; nr::Int=4001)
     nr >= 2 || throw(ArgumentError("nr must be >= 2, got $nr"))
@@ -782,7 +787,18 @@ function dry_hydrostatic_profile(cfg::SimulationConfig; nr::Int=4001)
         ),
     )
     pc = cfg.porosity
-    rho_s = cfg.materials.rhosolidm[2]
+    metal_on = cfg.coreformation.percolation_active || cfg.coreformation.settling_active
+    rho_sil = cfg.materials.rhosolidm[2]
+    xfe = cfg.coreformation.Xfe_bulk
+    if metal_on
+        (0.0 <= xfe <= 1.0) ||
+            throw(DomainError(xfe, "Xfe_bulk must be finite and in [0, 1], got $xfe"))
+    end
+    rho_s = if metal_on && xfe > 0.0
+        metal_blended_density(rho_sil, cfg.coreformation.rho_metal_solid, xfe)
+    else
+        rho_sil
+    end
     w = mode === :enclosed_mass ? 2 : 1
     # 4 pi G for the sphere; (8/3) pi G, the source of the 2-D Poisson gravity solve
     g_coeff = w == 2 ? 4.0 * pi * G_GRAV : (8.0 / 3.0) * pi * G_GRAV

@@ -1209,6 +1209,303 @@ Float64
 end
 
 """
+Blend metallic iron-sulfide properties and dry porosity on a rock marker.
+
+Call only after `ktotalm[m]` already holds the silicate conductivity (including porous
+attenuation and any soft-turbulence or hydrothermal enhancement), because the dry-porosity
+branch reads `ktotalm[m]` and blends `k_porous(k_metal_val, phi_dry[m])` into it. Under
+`phi_dry !== nothing`, markers with dry porosity `phi_dry[m] >= PHI_DRY_METAL_MOBILE` keep
+`Xfem[m] = 0.0` so segregation acts only below that porosity limit (Neumann et al. 2012, Sect. 2.2).
+
+# Arguments
+- `m`: Marker index (`Integer`).
+- `tm_m`: Rock material index (`1` or `2`, `Integer`).
+- `T_m`: Marker temperature [K].
+- `F_melt`: Silicate melt fraction [-].
+- `rhosolidm0`: Unmelted silicate density [kg/m^3].
+- `rhosolid_eff`: Effective silicate density [kg/m^3].
+- `rhocpsolid_eff`: Effective silicate volumetric heat capacity [J/(m^3 K)].
+- `compute_hr`: Whether to evaluate `hrtotalm[m]` directly.
+
+# Keyword Arguments
+- `rhototalm`, `rhocptotalm`, `ktotalm`, `hrtotalm`: Marker bulk density [kg/m^3], heat
+  capacity [J/(m^3 K)], thermal conductivity [W/(m K)], and radiogenic heating [W/m^3].
+- `hrsolidm`, `hrfluidm`, `hrmetalm`: Phase radiogenic heating vectors [W/m^3].
+- `phim`, `phi_dry`, `pm`: Pore fluid fraction [-], optional dry porosity [-], and pressure [Pa].
+- `Xfe_bulk`, `Xfem`: Optional bulk and mobile molten metal volume fractions [-].
+- `coreformation_active`, `metal_partition_cfg`, `volatiles_active`, `volatiles_cfg`,
+  `deltaIW_m`, `XH2Om`, `XCm`, `XNm`, `XSm`, `Xfe_H_m`, `Xfe_C_m`, `Xfe_N_m`, `Xfe_S_m`:
+  Core-formation and volatile-partitioning switches and marker volatile inventories.
+- `sulfur_fraction_val`, `metal_density_mode_val`, `T_eutectic_val`, `dT_metal_val`,
+  `rho_metal_val`, `rho_metal_solid_val`, `L_metal_val`, `k_metal_val`, `rhocp_metal_val`,
+  `rhosolidm_val`: Metallic alloy EOS, melting interval [K], densities [kg/m^3], latent heat
+  [J/kg], conductivity [W/(m K)], and volumetric heat capacity [J/(m^3 K)].
+
+# Mutates
+- `rhototalm[m]`, `rhocptotalm[m]`, `ktotalm[m]`, and (when present/active) `hrtotalm[m]`,
+  `Xfem[m]`, and volatile partitioning arrays at index `m`.
+
+# Returns
+- `nothing`
+
+# Throws
+- `DomainError`: If `phi_dry !== nothing` and an active `Xfe_bulk[m]` is outside `[0, 1]`
+  or non-finite, or if blending helper arguments violate physical bounds.
+"""
+function _apply_marker_metal_and_porosity!(
+    m::Integer,
+    tm_m::Integer,
+    T_m::Real,
+    F_melt::Real,
+    rhosolidm0::Real,
+    rhosolid_eff::Real,
+    rhocpsolid_eff::Real,
+    compute_hr::Bool;
+    rhototalm,
+    rhocptotalm,
+    ktotalm,
+    hrtotalm,
+    hrsolidm,
+    hrfluidm,
+    hrmetalm,
+    phim,
+    phi_dry,
+    pm,
+    Xfe_bulk,
+    Xfem,
+    coreformation_active::Bool,
+    metal_partition_cfg::Union{Nothing,MetalPartitionConfig},
+    volatiles_active::Bool,
+    volatiles_cfg::Union{Nothing,VolatilesConfig},
+    deltaIW_m,
+    XH2Om,
+    XCm,
+    XNm,
+    XSm,
+    Xfe_H_m,
+    Xfe_C_m,
+    Xfe_N_m,
+    Xfe_S_m,
+    sulfur_fraction_val::Real,
+    metal_density_mode_val::Symbol,
+    T_eutectic_val::Real,
+    dT_metal_val::Real,
+    rho_metal_val::Real,
+    rho_metal_solid_val::Real,
+    L_metal_val::Real,
+    k_metal_val::Real,
+    rhocp_metal_val::Real,
+    rhosolidm_val,
+)
+    metal_partition_active = metal_partition_cfg !== nothing && metal_partition_cfg.active
+    if phi_dry !== nothing &&
+        Xfe_bulk !== nothing &&
+        (coreformation_active || metal_partition_active || hrmetalm !== nothing)
+        (0.0 <= Xfe_bulk[m] <= 1.0) || throw(
+            DomainError(
+                Xfe_bulk[m],
+                "Marker bulk metal fraction Xfe_bulk must be finite and in [0, 1]",
+            ),
+        )
+    end
+    if (coreformation_active || metal_partition_active) && Xfe_bulk !== nothing
+        phi_fe = Xfe_bulk[m]
+        if phi_fe > 0.0
+            F_fe = compute_metal_melt_fraction(
+                T_m; T_eutectic=T_eutectic_val, dT_metal=dT_metal_val
+            )
+            if Xfem !== nothing
+                Xfem[m] = _metal_mobile_marker(tm_m, phi_dry, m) ? phi_fe * F_fe : 0.0
+            end
+
+            if metal_partition_active &&
+                volatiles_active &&
+                F_fe > 0.0 &&
+                XH2Om !== nothing &&
+                Xfe_H_m !== nothing &&
+                Xfe_C_m !== nothing &&
+                Xfe_N_m !== nothing &&
+                Xfe_S_m !== nothing
+                P_val_equil = pm === nothing ? 0.0 : max(0.0, pm[m])
+                fO2_val = if deltaIW_m !== nothing
+                    deltaIW_m[m]
+                elseif volatiles_cfg !== nothing
+                    volatiles_cfg.fO2_delta_IW
+                else
+                    -1.0
+                end
+                equilibrate_metal_silicate_volatiles!(
+                    m,
+                    F_fe,
+                    F_melt,
+                    T_m,
+                    P_val_equil,
+                    fO2_val,
+                    Xfe_bulk,
+                    Xfem !== nothing ? Xfem : zeros(Float64, length(Xfe_bulk)),
+                    XH2Om,
+                    XCm,
+                    XNm,
+                    XSm,
+                    Xfe_H_m,
+                    Xfe_C_m,
+                    Xfe_N_m,
+                    Xfe_S_m,
+                    metal_partition_cfg;
+                    rho_silicate=rhosolidm0,
+                    rho_metal=rho_metal_val,
+                    equilibration_fraction=metal_partition_cfg.equilibration_rate,
+                )
+            end
+
+            rho_liq = if metal_density_mode_val !== :constant
+                P_val = pm === nothing ? 0.0 : max(0.0, pm[m])
+                w_S_eff =
+                    if metal_partition_active &&
+                        metal_partition_cfg.dynamic_sulfur_density &&
+                        Xfe_S_m !== nothing
+                        clamp(Xfe_S_m[m] * 1.0e-6, 0.0, 0.40)
+                    else
+                        sulfur_fraction_val
+                    end
+                compute_liquid_metal_density(
+                    w_S_eff; T=T_m, P=P_val, law=metal_density_mode_val
+                )
+            else
+                rho_metal_val
+            end
+            rho_metal_local = (1.0 - F_fe) * rho_metal_solid_val + F_fe * rho_liq
+            rhocp_eff_metal = rhocp_metal_val
+            if L_metal_val > 0.0 &&
+                T_m >= T_eutectic_val &&
+                T_m <= T_eutectic_val + dT_metal_val
+                rhocp_eff_metal += rho_metal_solid_val * L_metal_val / dT_metal_val
+            end
+            hr_metal_term = hrmetalm !== nothing ? hrmetalm[tm_m] : 0.0
+            if phi_dry === nothing
+                rhototalm[m] = metal_blended_density(rhototalm[m], rho_metal_local, phi_fe)
+                ktotalm[m] = metal_blended_conductivity(ktotalm[m], k_metal_val, phi_fe)
+                rhocptotalm[m] = metal_blended_heat_capacity(
+                    rhocptotalm[m], rhocp_eff_metal, phi_fe
+                )
+                if compute_hr
+                    hrtotalm[m] = (1.0 - phi_fe) * hrtotalm[m] + phi_fe * hr_metal_term
+                end
+            else
+                solid_frac = 1.0 - phi_dry[m]
+                rhototalm[m] =
+                    solid_frac *
+                    metal_blended_density(rhosolid_eff, rho_metal_local, phi_fe)
+                rhocptotalm[m] =
+                    solid_frac *
+                    metal_blended_heat_capacity(rhocpsolid_eff, rhocp_eff_metal, phi_fe)
+                ktotalm[m] = metal_blended_conductivity(
+                    ktotalm[m], k_porous(k_metal_val, phi_dry[m]), phi_fe
+                )
+                if compute_hr
+                    hr_grain = (1.0 - phi_fe) * hrsolidm[tm_m] + phi_fe * hr_metal_term
+                    hrtotalm[m] = solid_frac * hr_grain
+                end
+            end
+        else
+            Xfem !== nothing && (Xfem[m] = 0.0)
+        end
+    elseif !coreformation_active && hrmetalm !== nothing
+        if Xfe_bulk !== nothing
+            phi_fe = Xfe_bulk[m]
+            if compute_hr && phi_fe > 0.0
+                if phi_dry === nothing
+                    hrtotalm[m] = (1.0 - phi_fe) * hrtotalm[m] + phi_fe * hrmetalm[tm_m]
+                else
+                    hr_rock = (1.0 - phi_fe) * hrsolidm[tm_m] + phi_fe * hrmetalm[tm_m]
+                    hrtotalm[m] = (1.0 - phi_dry[m]) * hr_rock
+                end
+            end
+        elseif compute_hr
+            rho_sol = tm_m <= 2 ? rhosolidm_val[tm_m] : 0.0
+            phi_fe = chondritic_phi_fe(rho_sol, rho_metal_val)
+            hr_rock = (1.0 - phi_fe) * hrsolidm[tm_m] + phi_fe * hrmetalm[tm_m]
+            hrtotalm[m] = if phi_dry !== nothing
+                (1.0 - phi_dry[m]) * hr_rock
+            else
+                (1.0 - phim[m]) * hr_rock + phim[m] * hrfluidm[tm_m]
+            end
+        end
+        Xfem !== nothing && (Xfem[m] = 0.0)
+    elseif Xfem !== nothing
+        Xfem[m] = 0.0
+    end
+    return nothing
+end
+
+"""
+Update normative accessory mineral mass fractions on a rock marker.
+
+# Arguments
+- `m`: Marker index (`Integer`).
+- `T_m`: Marker temperature [K].
+- `Xfe_bulk`: Optional marker bulk metal volume fraction vector [-].
+- `Xfe_S_m`: Optional metallic sulfur abundance vector [ppm].
+- `Xfe_C_m`: Optional metallic carbon abundance vector [ppm].
+- `Xfe_N_m`: Optional metallic nitrogen abundance vector [ppm].
+- `phase_tracking_cfg`: Accessory mineral phase-tracking configuration.
+
+# Keyword Arguments
+- `Xmin_troilite_m`, `Xmin_schreibersite_m`, `Xmin_cohenite_m`, `Xmin_graphite_m`,
+  `Xmin_nitride_m`, `Xmin_metal_matrix_m`: Marker normative mineral mass fraction vectors [-].
+
+# Mutates
+- Normative mineral mass fraction vectors at index `m`.
+
+# Returns
+- `nothing`
+
+# Throws
+- `DomainError`: If underlying `compute_normative_mineral_assemblage` inputs are invalid.
+"""
+function _update_marker_normative_phases!(
+    m::Integer,
+    T_m::Real,
+    Xfe_bulk,
+    Xfe_S_m,
+    Xfe_C_m,
+    Xfe_N_m,
+    phase_tracking_cfg::PhaseTrackingConfig;
+    Xmin_troilite_m,
+    Xmin_schreibersite_m,
+    Xmin_cohenite_m,
+    Xmin_graphite_m,
+    Xmin_nitride_m,
+    Xmin_metal_matrix_m,
+)
+    fe_frac = Xfe_bulk !== nothing ? Xfe_bulk[m] : 0.0
+    if fe_frac > 0.0
+        T_safe = max(0.0, T_m)
+        w_S = Xfe_S_m !== nothing ? max(0.0, Xfe_S_m[m] * 1.0e-6) : 0.0
+        w_C = Xfe_C_m !== nothing ? max(0.0, Xfe_C_m[m] * 1.0e-6) : 0.0
+        w_N = Xfe_N_m !== nothing ? max(0.0, Xfe_N_m[m] * 1.0e-6) : 0.0
+        w_P = max(0.0, phase_tracking_cfg.bulk_P_ppm * 1.0e-6)
+        res_min = compute_normative_mineral_assemblage(
+            T_safe, w_S, w_C, w_N, w_P, phase_tracking_cfg
+        )
+        Xmin_troilite_m[m] = res_min.w_troilite
+        Xmin_schreibersite_m[m] = res_min.w_schreibersite
+        Xmin_cohenite_m[m] = res_min.w_cohenite
+        Xmin_graphite_m[m] = res_min.w_graphite
+        Xmin_nitride_m[m] = res_min.w_nitride
+        Xmin_metal_matrix_m[m] = res_min.w_metal_matrix
+    else
+        Xmin_troilite_m[m] = 0.0
+        Xmin_schreibersite_m[m] = 0.0
+        Xmin_cohenite_m[m] = 0.0
+        Xmin_graphite_m[m] = 0.0
+        Xmin_nitride_m[m] = 0.0
+        Xmin_metal_matrix_m[m] = 0.0
+    end
+    return nothing
+end
+
+"""
 Compute properties of given marker and save them to corresponding arrays.
 
 $(SIGNATURES)
@@ -1612,143 +1909,69 @@ function compute_marker_properties!(
             )
             ktotalm[m] = max(ktotalm[m], k_hydro)
         end
-        metal_partition_active =
-            metal_partition_cfg !== nothing && metal_partition_cfg.active
-        if (coreformation_active || metal_partition_active) && Xfe_bulk !== nothing
-            phi_fe = Xfe_bulk[m]
-            if phi_fe > 0.0
-                F_fe = compute_metal_melt_fraction(
-                    tkm[m]; T_eutectic=T_eutectic_val, dT_metal=dT_metal_val
-                )
-                if Xfem !== nothing
-                    Xfem[m] = phi_fe * F_fe
-                end
-
-                # Volatile partitioning between molten metal and silicate melt
-                if metal_partition_cfg !== nothing &&
-                    metal_partition_cfg.active &&
-                    volatiles_active &&
-                    F_fe > 0.0 &&
-                    XH2Om !== nothing &&
-                    Xfe_H_m !== nothing &&
-                    Xfe_C_m !== nothing &&
-                    Xfe_N_m !== nothing &&
-                    Xfe_S_m !== nothing
-                    P_val_equil = pm === nothing ? 0.0 : max(0.0, pm[m])
-                    fO2_val = if deltaIW_m !== nothing
-                        deltaIW_m[m]
-                    elseif volatiles_cfg !== nothing
-                        volatiles_cfg.fO2_delta_IW
-                    else
-                        -1.0
-                    end
-                    equilibrate_metal_silicate_volatiles!(
-                        m,
-                        F_fe,
-                        F_melt,
-                        tkm[m],
-                        P_val_equil,
-                        fO2_val,
-                        Xfe_bulk,
-                        Xfem !== nothing ? Xfem : zeros(Float64, length(Xfe_bulk)),
-                        XH2Om,
-                        XCm,
-                        XNm,
-                        XSm,
-                        Xfe_H_m,
-                        Xfe_C_m,
-                        Xfe_N_m,
-                        Xfe_S_m,
-                        metal_partition_cfg;
-                        rho_silicate=rhosolidm0,
-                        rho_metal=rho_metal_val,
-                        equilibration_fraction=metal_partition_cfg.equilibration_rate,
-                    )
-                end
-
-                rho_liq = if metal_density_mode_val !== :constant
-                    P_val = pm === nothing ? 0.0 : max(0.0, pm[m])
-                    w_S_eff =
-                        if metal_partition_cfg !== nothing &&
-                            metal_partition_cfg.active &&
-                            metal_partition_cfg.dynamic_sulfur_density &&
-                            Xfe_S_m !== nothing
-                            clamp(Xfe_S_m[m] * 1.0e-6, 0.0, 0.40)
-                        else
-                            sulfur_fraction_val
-                        end
-                    compute_liquid_metal_density(
-                        w_S_eff; T=tkm[m], P=P_val, law=metal_density_mode_val
-                    )
-                else
-                    rho_metal_val
-                end
-                rho_metal_local = (1.0 - F_fe) * rho_metal_solid_val + F_fe * rho_liq
-                rhototalm[m] = metal_blended_density(rhototalm[m], rho_metal_local, phi_fe)
-                ktotalm[m] = metal_blended_conductivity(ktotalm[m], k_metal_val, phi_fe)
-                rhocp_eff_metal = rhocp_metal_val
-                if L_metal_val > 0.0 &&
-                    tkm[m] >= T_eutectic_val &&
-                    tkm[m] <= T_eutectic_val + dT_metal_val
-                    rhocp_eff_metal += rho_metal_solid_val * L_metal_val / dT_metal_val
-                end
-                rhocptotalm[m] = metal_blended_heat_capacity(
-                    rhocptotalm[m], rhocp_eff_metal, phi_fe
-                )
-                if compute_hr
-                    hr_metal_term = hrmetalm !== nothing ? hrmetalm[tm[m]] : 0.0
-                    hrtotalm[m] = (1.0 - phi_fe) * hrtotalm[m] + phi_fe * hr_metal_term
-                end
-            else
-                Xfem !== nothing && (Xfem[m] = 0.0)
-            end
-        elseif !coreformation_active && hrmetalm !== nothing
-            if Xfe_bulk !== nothing
-                phi_fe = Xfe_bulk[m]
-                if compute_hr && phi_fe > 0.0
-                    hrtotalm[m] = (1.0 - phi_fe) * hrtotalm[m] + phi_fe * hrmetalm[tm[m]]
-                end
-            elseif compute_hr
-                rho_sol = tm[m] <= 2 ? rhosolidm_val[tm[m]] : 0.0
-                phi_fe = chondritic_phi_fe(rho_sol, rho_metal_val)
-                hr_rock = (1.0 - phi_fe) * hrsolidm[tm[m]] + phi_fe * hrmetalm[tm[m]]
-                hrtotalm[m] = if phi_dry !== nothing
-                    (1.0 - phi_dry[m]) * hr_rock
-                else
-                    (1.0 - phim[m]) * hr_rock + phim[m] * hrfluidm[tm[m]]
-                end
-            end
-            Xfem !== nothing && (Xfem[m] = 0.0)
-        elseif Xfem !== nothing
-            Xfem[m] = 0.0
-        end
+        _apply_marker_metal_and_porosity!(
+            m,
+            tm[m],
+            tkm[m],
+            F_melt,
+            rhosolidm0,
+            rhosolid_eff,
+            rhocpsolid_eff,
+            compute_hr;
+            rhototalm=rhototalm,
+            rhocptotalm=rhocptotalm,
+            ktotalm=ktotalm,
+            hrtotalm=hrtotalm,
+            hrsolidm=hrsolidm,
+            hrfluidm=hrfluidm,
+            hrmetalm=hrmetalm,
+            phim=phim,
+            phi_dry=phi_dry,
+            pm=pm,
+            Xfe_bulk=Xfe_bulk,
+            Xfem=Xfem,
+            coreformation_active=coreformation_active,
+            metal_partition_cfg=metal_partition_cfg,
+            volatiles_active=volatiles_active,
+            volatiles_cfg=volatiles_cfg,
+            deltaIW_m=deltaIW_m,
+            XH2Om=XH2Om,
+            XCm=XCm,
+            XNm=XNm,
+            XSm=XSm,
+            Xfe_H_m=Xfe_H_m,
+            Xfe_C_m=Xfe_C_m,
+            Xfe_N_m=Xfe_N_m,
+            Xfe_S_m=Xfe_S_m,
+            sulfur_fraction_val=sulfur_fraction_val,
+            metal_density_mode_val=metal_density_mode_val,
+            T_eutectic_val=T_eutectic_val,
+            dT_metal_val=dT_metal_val,
+            rho_metal_val=rho_metal_val,
+            rho_metal_solid_val=rho_metal_solid_val,
+            L_metal_val=L_metal_val,
+            k_metal_val=k_metal_val,
+            rhocp_metal_val=rhocp_metal_val,
+            rhosolidm_val=rhosolidm_val,
+        )
         if phase_tracking_cfg !== nothing &&
             phase_tracking_cfg.active &&
             Xmin_troilite_m !== nothing
-            fe_frac = Xfe_bulk !== nothing ? Xfe_bulk[m] : 0.0
-            if fe_frac > 0.0
-                T_safe = max(0.0, tkm[m])
-                w_S = Xfe_S_m !== nothing ? max(0.0, Xfe_S_m[m] * 1.0e-6) : 0.0
-                w_C = Xfe_C_m !== nothing ? max(0.0, Xfe_C_m[m] * 1.0e-6) : 0.0
-                w_N = Xfe_N_m !== nothing ? max(0.0, Xfe_N_m[m] * 1.0e-6) : 0.0
-                w_P = max(0.0, phase_tracking_cfg.bulk_P_ppm * 1.0e-6)
-                res_min = compute_normative_mineral_assemblage(
-                    T_safe, w_S, w_C, w_N, w_P, phase_tracking_cfg
-                )
-                Xmin_troilite_m[m] = res_min.w_troilite
-                Xmin_schreibersite_m[m] = res_min.w_schreibersite
-                Xmin_cohenite_m[m] = res_min.w_cohenite
-                Xmin_graphite_m[m] = res_min.w_graphite
-                Xmin_nitride_m[m] = res_min.w_nitride
-                Xmin_metal_matrix_m[m] = res_min.w_metal_matrix
-            else
-                Xmin_troilite_m[m] = 0.0
-                Xmin_schreibersite_m[m] = 0.0
-                Xmin_cohenite_m[m] = 0.0
-                Xmin_graphite_m[m] = 0.0
-                Xmin_nitride_m[m] = 0.0
-                Xmin_metal_matrix_m[m] = 0.0
-            end
+            _update_marker_normative_phases!(
+                m,
+                tkm[m],
+                Xfe_bulk,
+                Xfe_S_m,
+                Xfe_C_m,
+                Xfe_N_m,
+                phase_tracking_cfg;
+                Xmin_troilite_m=Xmin_troilite_m,
+                Xmin_schreibersite_m=Xmin_schreibersite_m,
+                Xmin_cohenite_m=Xmin_cohenite_m,
+                Xmin_graphite_m=Xmin_graphite_m,
+                Xmin_nitride_m=Xmin_nitride_m,
+                Xmin_metal_matrix_m=Xmin_metal_matrix_m,
+            )
         end
     else
         # sticky air

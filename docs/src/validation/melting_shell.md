@@ -267,7 +267,8 @@ These limits hold in Erebus and in the 1-D model alike, so the comparison above 
   In this case the rock above the solidus has sintered to almost no porosity, so this hardly matters here.
 - The planet radius stays fixed while the rock sinters, so the body does not shrink.
 - Only the silicate melting law acts, so neither metal nor melt moves.
-  The porosity model `porosity.model = "henke2012"` requires core formation (metal percolation and settling) and magma transport off: the configuration check throws an `ArgumentError` if one of them is on.
+  Core formation (`coreformation` percolation and settling) is off, so no latent heat of metal enters.
+  Magma transport is off as well: with `porosity.model = "henke2012"` the configuration check throws an `ArgumentError` when `magma_transport.active` is true.
 - The melt does not raise the conductivity of the rock: there is no effective conductivity of convecting melt.
   The [magma ocean conductivity page](magma_ocean_conductivity.md) turns that law on and checks it against the 1-D model.
 - The melt has the density of the solid, so it does not rise.

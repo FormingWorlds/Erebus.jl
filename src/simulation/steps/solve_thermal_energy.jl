@@ -352,6 +352,7 @@ function solve_thermal_energy!(
             Xfe_S_m=metal.Xfe_S_m,
             spherical_metric=cfg.geometry.spherical_metric,
             w3d_m=core.w3d_m,
+            phi_dry=dry_porosity(state.markers),
             workspace=ws.metal_segregation,
         )
         state.accumulators.max_v_seg_prev = seg_res.max_v_char

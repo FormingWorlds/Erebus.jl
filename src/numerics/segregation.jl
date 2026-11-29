@@ -1155,14 +1155,18 @@ function _redistribute_metal_markers!(
     dr_min::Float64,
     spherical_metric::Bool,
     w3d_m::Union{Nothing,AbstractVector{<:Real}},
+    phi_dry::Union{Nothing,AbstractVector{<:Real}}=nothing,
 )::Float64
+    phi_dry === nothing ||
+        length(phi_dry) >= marknum ||
+        throw(DimensionMismatch("length(phi_dry) must be >= marknum ($marknum)"))
     initial_sum = 0.0
     initial_sum_H = 0.0
     initial_sum_C = 0.0
     initial_sum_N = 0.0
     initial_sum_S = 0.0
     @inbounds for m in 1:marknum
-        if tm[m] < 3
+        if _metal_mobile_marker(tm[m], phi_dry, m)
             rmark = distance(xm[m], ym[m], xcenter, ycenter)
             if rmark <= rplanet
                 w_m = _marker_segregation_weight(m, rmark, dr_min, spherical_metric, w3d_m)
@@ -1179,7 +1183,7 @@ function _redistribute_metal_markers!(
     end
 
     @inbounds for m in 1:marknum
-        if tm[m] < 3
+        if _metal_mobile_marker(tm[m], phi_dry, m)
             rmark = distance(xm[m], ym[m], xcenter, ycenter)
             if rmark <= rplanet
                 j_c = clamp(Int(floor(xm[m] / dx_val)) + 1, 1, Nx_val)
@@ -1233,7 +1237,7 @@ function _redistribute_metal_markers!(
 
     raw_sum = 0.0
     @inbounds for m in 1:marknum
-        if tm[m] < 3
+        if _metal_mobile_marker(tm[m], phi_dry, m)
             rmark = distance(xm[m], ym[m], xcenter, ycenter)
             if rmark <= rplanet
                 w_m = _marker_segregation_weight(m, rmark, dr_min, spherical_metric, w3d_m)
@@ -1260,6 +1264,7 @@ function _redistribute_metal_markers!(
         dr_min=dr_min,
         spherical_metric=spherical_metric,
         w3d_m=w3d_m,
+        phi_dry=phi_dry,
     )
 
     if track_volatiles
@@ -1268,7 +1273,7 @@ function _redistribute_metal_markers!(
         cur_sum_N = 0.0
         cur_sum_S = 0.0
         @inbounds for m in 1:marknum
-            if tm[m] < 3
+            if _metal_mobile_marker(tm[m], phi_dry, m)
                 rmark = distance(xm[m], ym[m], xcenter, ycenter)
                 if rmark <= rplanet
                     w_m = _marker_segregation_weight(
@@ -1293,7 +1298,7 @@ function _redistribute_metal_markers!(
 
         if scale_H != 1.0 || scale_C != 1.0 || scale_N != 1.0 || scale_S != 1.0
             @inbounds for m in 1:marknum
-                if tm[m] < 3
+                if _metal_mobile_marker(tm[m], phi_dry, m)
                     rmark = distance(xm[m], ym[m], xcenter, ycenter)
                     if rmark <= rplanet
                         if scale_H != 1.0
@@ -1373,6 +1378,7 @@ References:
 - `dissipation_heating::Bool=cfg_core.segregation_heating`: Include gravitational dissipation heating on `Q_seg_grid`
 - `spherical_metric::Bool=true`: Weight marker and cell inventories by 3D spherical shell weight
 - `w3d_m::Union{Nothing,AbstractVector{<:Real}}=nothing`: Optional precomputed marker out-of-plane weights [m]
+- `phi_dry::Union{Nothing,AbstractVector{<:Real}}=nothing`: Optional dry porosity vector [-] for `porosity.model = :henke2012`; markers with `phi_dry[m] >= PHI_DRY_METAL_MOBILE` hold `Xfe_bulk` fixed and `Xfem = 0` (Neumann et al. 2012, Sect. 2.2)
 
 # Returns
 - NamedTuple `(; max_v_seg, max_v_char, n_subcycles, dt_sub, total_dissipation_energy, total_sensible_energy, raw_conservation_rel_error)`.
@@ -1419,6 +1425,7 @@ function apply_metal_segregation!(
     dissipation_heating::Bool=cfg_core.segregation_heating,
     spherical_metric::Bool=true,
     w3d_m::Union{Nothing,AbstractVector{<:Real}}=nothing,
+    phi_dry::Union{Nothing,AbstractVector{<:Real}}=nothing,
     workspace=nothing,
 )
     if (!cfg_core.percolation_active && !cfg_core.settling_active) ||
@@ -1511,8 +1518,28 @@ function apply_metal_segregation!(
         zeros(Float64, 0, 0)
     end
 
+    if phi_dry !== nothing
+        length(phi_dry) >= marknum ||
+            throw(DimensionMismatch("length(phi_dry) must be >= marknum ($marknum)"))
+        @inbounds for m in 1:marknum
+            if tm[m] < 3
+                pd = phi_dry[m]
+                (0.0 <= pd <= 1.0) || throw(
+                    DomainError(
+                        pd, "Dry porosity phi_dry must be finite and in [0, 1], got $pd"
+                    ),
+                )
+            end
+        end
+        @inbounds for m in 1:marknum
+            if tm[m] < 3 && phi_dry[m] >= PHI_DRY_METAL_MOBILE
+                Xfem[m] = 0.0
+            end
+        end
+    end
+
     @inbounds for m in 1:marknum
-        if tm[m] < 3
+        if _metal_mobile_marker(tm[m], phi_dry, m)
             rmark = distance(xm[m], ym[m], xcenter, ycenter)
             if rmark <= rplanet
                 j_c = clamp(Int(floor(xm[m] / dx_val)) + 1, 1, Nx_val)
@@ -1827,10 +1854,11 @@ function apply_metal_segregation!(
         dr_min=dr_min,
         spherical_metric=spherical_metric,
         w3d_m=w3d_m,
+        phi_dry=phi_dry,
     )
 
     @inbounds for m in 1:marknum
-        if tm[m] < 3
+        if _metal_mobile_marker(tm[m], phi_dry, m)
             F_fe = compute_metal_melt_fraction(
                 tkm[m]; T_eutectic=cfg_core.T_eutectic, dT_metal=cfg_core.dT_metal
             )
@@ -3072,10 +3100,14 @@ function _conserve_weighted_marker_fraction!(
     dr_min::Float64,
     spherical_metric::Bool,
     w3d_m::Union{AbstractVector{Float64},Nothing},
+    phi_dry::Union{Nothing,AbstractVector{<:Real}}=nothing,
 )
+    phi_dry === nothing ||
+        length(phi_dry) >= marknum ||
+        throw(DimensionMismatch("length(phi_dry) must be >= marknum ($marknum)"))
     final_sum = 0.0
     @inbounds for m in 1:marknum
-        if tm[m] < 3
+        if _metal_mobile_marker(tm[m], phi_dry, m)
             rmark = distance(xm[m], ym[m], xcenter, ycenter)
             if rmark <= rplanet
                 w_m = _marker_segregation_weight(m, rmark, dr_min, spherical_metric, w3d_m)
@@ -3088,7 +3120,7 @@ function _conserve_weighted_marker_fraction!(
     if abs(diff_sum) > 1.0e-12 * max(initial_sum, 1.0e-30) && initial_sum > 0.0
         eligible_weight = 0.0
         @inbounds for m in 1:marknum
-            if tm[m] < 3
+            if _metal_mobile_marker(tm[m], phi_dry, m)
                 rmark = distance(xm[m], ym[m], xcenter, ycenter)
                 if rmark <= rplanet
                     if (diff_sum > 0.0 && X_m[m] < phi_pack) ||
@@ -3104,7 +3136,7 @@ function _conserve_weighted_marker_fraction!(
             rem_diff = diff_sum
             rem_weight = eligible_weight
             @inbounds for m in 1:marknum
-                if tm[m] < 3
+                if _metal_mobile_marker(tm[m], phi_dry, m)
                     rmark = distance(xm[m], ym[m], xcenter, ycenter)
                     if rmark <= rplanet
                         if (diff_sum > 0.0 && X_m[m] < phi_pack) ||
