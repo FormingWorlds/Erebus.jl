@@ -58,6 +58,7 @@ makedocs(;
             "Porous Shell" => "validation/porous_shell.md",
             "Melting Shell" => "validation/melting_shell.md",
             "Magma Ocean Conductivity" => "validation/magma_ocean_conductivity.md",
+            "Core Formation" => "validation/core_formation.md",
         ],
         "Reference" => [
             "Configuration Schema" => "reference/config_schema.md",

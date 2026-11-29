@@ -883,6 +883,7 @@ end
                             porous_shell_bench=empty_bench,
                             melting_shell_bench=empty_bench,
                             magma_ocean_conductivity_bench=empty_bench,
+                            core_formation_bench=empty_bench,
                         )
                     end
                 end
@@ -901,6 +902,7 @@ end
                 "porous_shell",
                 "melting_shell",
                 "magma_ocean_conductivity",
+                "core_formation",
             ]
 
             # Export round trip.
@@ -993,6 +995,7 @@ end
             porous_shell_bench=empty_bench,
             melting_shell_bench=empty_bench,
             magma_ocean_conductivity_bench=empty_bench,
+            core_formation_bench=empty_bench,
         )
         @test_throws InterruptException run_compaction_validation_check(
             record_path; bench=InterruptingBench()

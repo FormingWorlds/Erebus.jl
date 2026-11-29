@@ -878,7 +878,7 @@ end
         @test run_validation_cli(
             ["--check", MO_RECORD]; magma_ocean_conductivity_bench=bench
         ) == 0
-        @test last(VALIDATION_CASES).id == "magma_ocean_conductivity"
+        @test VALIDATION_CASES[end - 1].id == "magma_ocean_conductivity"
 
         raw = TOML.parsefile(MO_RECORD)
         @test [String(m["id"]) for m in raw["metrics"]] == collect(MOSV.EXPECTED_METRIC_IDS)

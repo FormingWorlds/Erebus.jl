@@ -232,7 +232,7 @@ Each substep takes $\Delta t_{\text{sub}} = \min(t_{\text{rem}}, \Delta t_{\text
     5. Map negative cell changes onto molten markers proportionally to molten metal fraction $X_{\text{fem},m}$, and positive changes proportionally to $\phi_{\text{pack}} - X_{\text{fe,bulk},m}$.
     6. Correct roundoff to conserve $\sum_m X_{\text{fe,bulk},m} w_{3\text{D},m}$ within $10^{-12}$.
 
-**Where this is checked.** [Core formation benchmark](../reference/benchmarks/core_formation.md).
+**Where this is checked.** [Core Formation validation](../validation/core_formation.md) and [Core formation benchmark](../reference/benchmarks/core_formation.md).
 
 ---
 

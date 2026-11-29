@@ -24,6 +24,32 @@ The benchmark suite separates numerical data output from plotting:
    - Procedural diagram scripts (such as `benchmarks/generate_reservoir_diagram.py` and `scripts/generate_architecture_figures.py`) draw light vector diagrams.
    - Plots, diagrams, and animations are saved directly to `docs/src/assets/`.
 
+## Asset Catalog
+
+Every documentation figure and animation written to `docs/src/assets/` by `benchmarks/` maps to the scripts below (validation page SVGs and standalone diagnostic scripts are cataloged in `scripts/README.md`):
+
+| Documentation Asset | Exporter / Data Script | Plotting / Rendering Script |
+|:---|:---|:---|
+| `core_formation_benchmark.png` / `.pdf` | `export_core_formation_benchmark.jl` | `generate_core_formation_benchmark.py` |
+| `core_formation_differentiation.gif` / `.mp4` | `generate_core_formation_benchmarks.jl` | `render_core_formation_movie.py` |
+| `core_geochemistry_benchmark.png` / `.pdf` | (self-contained) | `generate_core_geochemistry_benchmarks.py` |
+| `coupled_atmosphere_benchmark.png` / `.pdf` | (self-contained) | `generate_coupled_atmosphere_benchmarks.py` |
+| `degassing_benchmark.png` / `.pdf` | `export_degassing_benchmark.jl` | `generate_degassing_benchmark.py` |
+| `gravity_two_layer_benchmark.png` / `.pdf` | `export_gravity_two_layer_benchmark.jl` | `generate_gravity_two_layer_benchmark.py` |
+| `hydrofracture_ramp_benchmark.png` / `.pdf` | `export_hydrofracture_ramp_benchmark.jl` | `generate_hydrofracture_ramp_benchmark.py` |
+| `hydrothermal_convection_benchmark.png` / `.pdf` | (self-contained) | `generate_hydrothermal_convection_benchmarks.py` |
+| `jeans_effusion_benchmark.png` | `export_jeans_effusion_benchmark.jl` | `generate_jeans_effusion_benchmark.py` |
+| `lunar_growth_tutorial.png` / `.pdf` | (self-contained) | `generate_lunar_growth_benchmarks.py` |
+| `magma_ocean_cooling_128.gif` / `.mp4`, `magma_ocean_cooling_benchmark.png`, `magma_ocean_grid_convergence.png`, `magma_ocean_regularization.png` | `generate_soft_turbulence_benchmarks.jl` | `render_magma_ocean_movie.py` |
+| `mineral_assemblage_benchmark.png` / `.pdf` | (self-contained) | `generate_mineral_assemblage_benchmarks.py` |
+| `multistage_accretion_benchmark.png` / `.pdf` | (self-contained) | `generate_multistage_accretion_benchmarks.py` |
+| `planetesimal_accretion_benchmark.png` / `.pdf` | (self-contained) | `generate_accretion_benchmarks.py` |
+| `radiogenic_decay_benchmark.png` / `.pdf` | `export_radiogenic_decay_benchmark.jl` | `generate_radiogenic_decay_benchmark.py` |
+| `telescoping_domain_benchmark.png` / `.pdf` | (self-contained) | `generate_telescoping_benchmarks.py` |
+| `thermal_slab_benchmark.png` / `.pdf` | `export_thermal_slab_benchmark.jl` | `generate_thermal_slab_benchmark.py` |
+| `volatile_mixtures_benchmark.png` / `.pdf` | (self-contained) | `generate_volatile_mixture_benchmarks.py` |
+| `volatile_reservoirs.svg` | (self-contained) | `generate_reservoir_diagram.py` |
+
 ## Provenance Taxonomy
 
 All figures from this suite follow a four-tier grouping:
