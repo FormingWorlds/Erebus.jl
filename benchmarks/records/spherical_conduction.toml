@@ -6,7 +6,7 @@
 id = "spherical_conduction"
 title = "Spherical Conduction and Radiogenic Heating Validation"
 page = "validation/thermal_conduction.md"
-src_commit = "abb8661cb575b174bc0420f8b6df3764790e78eb"
+src_commit = "0e88ec5715a1b05032403494f7ad33c3b23cc8f4"
 timestamp_utc = "2026-11-30T07:16:19Z"
 julia_version = "1.12.7"
 config_sha256 = "8c0027d908c869fd2071d4778b32cf5921a95e63597fbf2650b7d3382ffb36ed"

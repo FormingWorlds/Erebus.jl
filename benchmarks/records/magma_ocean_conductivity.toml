@@ -6,7 +6,7 @@
 id = "magma_ocean_conductivity"
 title = "Magma Ocean Effective Conductivity Validation"
 page = "validation/magma_ocean_conductivity.md"
-src_commit = "abb8661cb575b174bc0420f8b6df3764790e78eb"
+src_commit = "0e88ec5715a1b05032403494f7ad33c3b23cc8f4"
 timestamp_utc = "2026-11-27T08:19:32Z"
 julia_version = "1.12.7"
 config_sha256 = "1a0664584182e4b21439989b21d41b2c033d0274c13d3427a2c86cf7fad68412"

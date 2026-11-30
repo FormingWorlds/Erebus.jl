@@ -6,7 +6,7 @@
 id = "porous_shell"
 title = "Porous Shell Validation"
 page = "validation/porous_shell.md"
-src_commit = "abb8661cb575b174bc0420f8b6df3764790e78eb"
+src_commit = "0e88ec5715a1b05032403494f7ad33c3b23cc8f4"
 timestamp_utc = "2026-11-25T15:58:23Z"
 julia_version = "1.12.7"
 config_sha256 = "3f60851cbdf6454f7166db222d9ce898527012b9bff1e8c2ff2979b4010afc5d"

@@ -6,7 +6,7 @@
 id = "spherical_momentum"
 title = "Spherical Momentum Validation"
 page = "validation/spherical_momentum.md"
-src_commit = "abb8661cb575b174bc0420f8b6df3764790e78eb"
+src_commit = "0e88ec5715a1b05032403494f7ad33c3b23cc8f4"
 timestamp_utc = "2026-11-25T02:23:52Z"
 julia_version = "1.12.7"
 config_sha256 = "2f5fb4bcd51bb06311b758f2b284b914763714fb06829a2899d34f592bd0dc56"
