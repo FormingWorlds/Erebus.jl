@@ -6,10 +6,10 @@
 id = "melting_shell_suite"
 title = "Melting Shell Suite Validation"
 page = "validation/melting_shell.md"
-src_commit = "a6bab0962c50c67e141c7d2d7adc33f041e43777"
+src_commit = "0dd852856e4329e7ad762eb82c9c2038b4c73a98"
 timestamp_utc = "2026-11-25T21:33:17Z"
 julia_version = "1.12.7"
-config_sha256 = "a8dadbaf022e3a308487c41379182a6d27bc284645b1db8edf3e137bebbf5a05"
+config_sha256 = "819aae13284589bf02e5b3cbad53b082308384d0a869c570acede5067ae2f8d6"
 reference_type = "1d_fv"
 reference_citation = "One-dimensional spherical finite-volume solution of the run with the same time step and number of steps (solve_porous_sphere in benchmarks/validation_porous_shell.jl, with latent heat)"
 

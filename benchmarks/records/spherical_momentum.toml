@@ -6,10 +6,10 @@
 id = "spherical_momentum"
 title = "Spherical Momentum Validation"
 page = "validation/spherical_momentum.md"
-src_commit = "b16eaac1a62969b1fa137f49b0d5561bccf9bf86"
+src_commit = "0dd852856e4329e7ad762eb82c9c2038b4c73a98"
 timestamp_utc = "2026-11-25T02:23:52Z"
 julia_version = "1.12.7"
-config_sha256 = "af7c5cd92136c32985b2be7b5044374fd68775fbd88c98096bc0a52bf7dfffcf"
+config_sha256 = "2f5fb4bcd51bb06311b758f2b284b914763714fb06829a2899d34f592bd0dc56"
 reference_type = "analytical"
 reference_citation = "Closed forms of azimuthal shear u = r Omega(r) e_theta for the momentum equation with and without the spherical metric terms, a manufactured flow r u = curl(r^3 X Y (1 - rho^2)^6 e_z) for the documented spherical-slice momentum equation, and a radial compaction flow u = U0 R grad (1 - rho^2)^5 with q = -u for the 3-D sphere equations of a compressible matrix"
 

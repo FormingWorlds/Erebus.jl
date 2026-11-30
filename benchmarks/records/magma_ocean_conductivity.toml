@@ -6,10 +6,10 @@
 id = "magma_ocean_conductivity"
 title = "Magma Ocean Effective Conductivity Validation"
 page = "validation/magma_ocean_conductivity.md"
-src_commit = "a6bab0962c50c67e141c7d2d7adc33f041e43777"
+src_commit = "0dd852856e4329e7ad762eb82c9c2038b4c73a98"
 timestamp_utc = "2026-11-27T08:19:32Z"
 julia_version = "1.12.7"
-config_sha256 = "27bc838eb4e3365789975a3fc9fa542a11b05f7d6d4d11e16b53ca7052c008b9"
+config_sha256 = "1a0664584182e4b21439989b21d41b2c033d0274c13d3427a2c86cf7fad68412"
 reference_type = "1d_fv"
 reference_citation = "One-dimensional spherical finite-volume solution with the same time step: porous shell reference with silicate latent heat and regularized soft-turbulence conductivity (solve_porous_sphere in benchmarks/validation_porous_shell.jl)"
 

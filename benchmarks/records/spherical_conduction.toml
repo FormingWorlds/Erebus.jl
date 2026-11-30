@@ -6,10 +6,10 @@
 id = "spherical_conduction"
 title = "Spherical Conduction and Radiogenic Heating Validation"
 page = "validation/thermal_conduction.md"
-src_commit = "b16eaac1a62969b1fa137f49b0d5561bccf9bf86"
-timestamp_utc = "2026-11-25T02:21:06Z"
+src_commit = "0dd852856e4329e7ad762eb82c9c2038b4c73a98"
+timestamp_utc = "2026-11-30T06:25:46Z"
 julia_version = "1.12.7"
-config_sha256 = "a42a3aa3c3f8a8720e331995ab786b9370ddbc8164bb1cbfa5b9d4b1cf10ffb3"
+config_sha256 = "8c0027d908c869fd2071d4778b32cf5921a95e63597fbf2650b7d3382ffb36ed"
 reference_type = "analytical_and_1d_fv"
 reference_citation = "Exact spherical Poisson solution and step-averaged backward-Euler Dirichlet eigenmode series cross-verified against a 1D spherical finite-volume solver"
 
@@ -112,7 +112,7 @@ id = "transient_center_dT_nx65"
 case = "transient"
 description = "Transient centre temperature rise dT(r_min) vs step-averaged BE reference (Nx=65)"
 nx = 65
-value = 4.9089938754430284e+02
+value = 4.9089866369655954e+02
 reference = 5.0707692944959467e+02
 atol = 2.5000000000000000e+01
 rtol = 5.0000000000000003e-02
@@ -125,7 +125,7 @@ id = "transient_profile_l2_rel_error_nx65"
 case = "transient"
 description = "Transient radial profile L2 relative error vs step-averaged BE reference (r <= R, Nx=65)"
 nx = 65
-value = 8.3357706155292519e-02
+value = 8.3358824209238000e-02
 reference = 0.0000000000000000e+00
 atol = 1.0000000000000001e-01
 rtol = 0.0000000000000000e+00
@@ -138,7 +138,7 @@ id = "transient_profile_l2_convergence_ratio_65_33"
 case = "transient"
 description = "Transient radial profile L2 convergence ratio L2(Nx=65) / L2(Nx=33)"
 nx = 65
-value = 4.2528184798920976e-01
+value = 4.2528526677756523e-01
 reference = 0.0000000000000000e+00
 atol = 5.9999999999999998e-01
 rtol = 0.0000000000000000e+00
@@ -151,7 +151,7 @@ id = "transient_max_air_shell_temperature_nx65"
 case = "transient"
 description = "Maximum sticky-air temperature in r >= R + dx (Nx=65)"
 nx = 65
-value = 1.7000000709820333e+02
+value = 1.7000000709819082e+02
 reference = 1.7000000000000000e+02
 atol = 1.0000000000000000e-02
 rtol = 0.0000000000000000e+00

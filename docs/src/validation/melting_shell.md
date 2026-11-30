@@ -157,7 +157,7 @@ A pass means that the first point of `Nx = 129` lies within 10 K of the 1-D line
 <!-- VALIDATION_RECORD_START: melting_shell_suite -->
 ```
 
-**Validation record**: `benchmarks/records/melting_shell_suite.toml` (Source commit `a6bab096`, config SHA-256 `a8dadbaf022e`)
+**Validation record**: `benchmarks/records/melting_shell_suite.toml` (Source commit `0dd85285`, config SHA-256 `819aae132845`)
 
 | Case | Metric | Grid `Nx` | Measured | Reference | Tolerance | Units | Status |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -281,7 +281,7 @@ These limits hold in Erebus and in the 1-D model alike, so the comparison above 
 <!-- VALIDATION_RECORD_START: melting_shell -->
 ```
 
-**Validation record**: `benchmarks/records/melting_shell.toml` (Source commit `a6bab096`, config SHA-256 `bcf254530e18`)
+**Validation record**: `benchmarks/records/melting_shell.toml` (Source commit `0dd85285`, config SHA-256 `df05caade510`)
 
 | Case | Metric | Grid `Nx` | Measured | Reference | Tolerance | Units | Status |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
