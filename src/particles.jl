@@ -4892,6 +4892,7 @@ bilinear weights, also under the spherical metric.
       an entry that is not positive, or `nothing`, uses the constitutive value
     - fixed: Bool mask of the P nodes with a fixed temperature, or `nothing`; `DT` does
       not change there, so the relaxation heat of those nodes is boundary heat
+    - rho_ice_val: frozen pore-ice density below `tmfluidphase` [kg/m³]
 
 # Returns
 

@@ -7,10 +7,16 @@ $(SIGNATURES)
 
 # Arguments
 - `hrtotalm`: Output marker volumetric radiogenic heating vector [W/m^3].
-- `tm`: Marker material index vector.
+- `tm`: Marker material index vector [-].
 - `phim`: Marker pore-fluid porosity vector [-].
 - `XWsolidm0`: Marker wet silicate molar fraction vector [-].
-- `hrsolidm`, `hrfluidm`, `hrmetalm`: Phase radiogenic heating vectors [W/m^3].
+- `hrsolidm`, `hrfluidm`, `hrmetalm`: Phase volumetric radiogenic heating vectors [W/m^3].
+- `Xfe_bulk`: Optional marker bulk metallic iron volume fraction vector [-], or `nothing`.
+- `has_dry`: Whether dry sintered porosity (`porosity.model = :henke2012`) is active (`Bool`).
+- `phi_dry`: Marker dry porosity vector used when `has_dry` is `true` [-].
+- `rhosolidm`: Solid silicate reference density per material type [kg/m^3].
+- `rho_metal`: Metallic iron reference density [kg/m^3].
+- `reaction_active`: Whether hydrothermal mineral reactions are active (`Bool`).
 
 # Returns
 - `nothing`

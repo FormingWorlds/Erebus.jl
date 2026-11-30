@@ -206,6 +206,7 @@ $(SIGNATURES)
         - rhocpfluidm: constant fluid volumetric heat capacity array [J/(m³ K)]
         - tmfluidphase: fluid phase transition temperature [K]
         - Lᶠ: latent heat of fluid phase transition [J/kg]
+        - rho_ice: frozen pore-ice density below `tmfluidphase` [kg/m³]
 
 # Returns
     

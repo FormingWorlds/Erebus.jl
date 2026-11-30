@@ -194,7 +194,8 @@ Serpentinization and dehydration reactions exchange latent heat proportional to 
 
 $$\text{DHP} = -\Gamma_{\text{mass}} \frac{\Delta h_{\text{rxn}}}{M_{\text{H}_2\text{O}}}$$
 
-where $\Delta h_{\text{rxn}}$ is the molar reaction enthalpy [$\text{J/mol}$], $M_{\text{H}_2\text{O}} = 0.018015\text{ kg/mol}$ is the molar mass of water, and $\Gamma_{\text{mass}}$ [$\text{kg}\,\text{m}^{-3}\,\text{s}^{-1}$] is the rate at which solid silicate loses mass per unit reacted volume (positive for dehydration). With subscript $0$ denoting the step-start marker state, subscript $1$ the reacted state, and $RV = \rho_{\text{bulk},1} / \rho_{\text{bulk},0}$ the bulk-density ratio (equal to the parcel volume ratio $V_0 / V_1$ at fixed parcel mass):
+where $\Delta h_{\text{rxn}}$ is the molar reaction enthalpy [$\text{J/mol}$], $M_{\text{H}_2\text{O}} = 0.018015\text{ kg/mol}$ is the molar mass of water, and $\Gamma_{\text{mass}}$ [$\text{kg}\,\text{m}^{-3}\,\text{s}^{-1}$] is the rate at which solid silicate loses mass per unit reacted volume (positive for dehydration).
+With subscript $0$ denoting the step-start marker state, subscript $1$ the reacted state, and $RV = \rho_{\text{bulk},1} / \rho_{\text{bulk},0}$ the bulk-density ratio (equal to the parcel volume ratio $V_0 / V_1$ at fixed parcel mass):
 
 $$\Gamma_{\text{mass}} = \frac{\rho_0^s (1 - \phi_0) RV - \rho_1^s (1 - \phi_1)}{\Delta t}$$
 
@@ -338,7 +339,8 @@ The standard 2D Cartesian solver solves the Poisson equation for gravitational p
 
 $$\nabla^2 \Phi = 4 \pi G \rho_{\text{scaled}}$$
 
-where $\rho_{\text{scaled}} = (2/3) \rho$ applies the geometric correction factor to match the interior radial gravity gradient $(4/3) \pi G \rho r$ of a uniform sphere ([Gerya, 2019](../reference/bibliography.md#Primary-References)). The gravitational acceleration is obtained from the gradient of potential at staggered velocity nodes:
+where $\rho_{\text{scaled}} = (2/3) \rho$ applies the geometric correction factor to match the interior radial gravity gradient $(4/3) \pi G \rho r$ of a uniform sphere ([Gerya, 2019](../reference/bibliography.md#Primary-References)).
+The gravitational acceleration is obtained from the gradient of potential at staggered velocity nodes:
 
 $$g_x = -\frac{\partial \Phi}{\partial x}, \qquad g_y = -\frac{\partial \Phi}{\partial y}$$
 

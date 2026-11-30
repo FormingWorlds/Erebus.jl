@@ -276,9 +276,25 @@ $(SIGNATURES)
 # Arguments
 - `m`: Marker index (`Int`).
 - `i`, `j`: Lower-left P-node indices (`Int`).
-- `weights`: 4-node bilinear interpolation weights.
+- `weights`: 4-node bilinear interpolation weights [-].
 - `tknm`: Marker temperature interpolated from P-nodes [K].
 - `pfnm`: Relaxed marker fluid pressure [Pa].
+- `XWˢm₀`: Step-start marker wet silicate molar fraction vector [-].
+- `XWˢm`: Current-iterate marker wet silicate molar fraction vector [-].
+- `phim`: Step-start marker pore-fluid porosity vector [-].
+- `phinewm`: Updated marker pore-fluid porosity vector [-].
+- `DMPSUM`: P-node volumetric mass-transfer accumulator [1/s].
+- `DHPSUM`: P-node reaction enthalpy-transfer accumulator [W/m^3].
+- `DQPFSUM`: Optional P-node Darcy fluid source accumulator [1/s], or `nothing`.
+- `react_cfg`: Thermochemical reaction configuration (`ReactionConfig`).
+- `Δt`: Current computational timestep [s].
+- `dt_prev`: Timestep of the previous outer iteration [s].
+- `timestep`: Current simulation step index (`Int`).
+- `titer`: Current outer thermochemical iteration index (`Int`).
+- `backload_step1`: Whether step 1 overwrites `XWˢm₀` and `phim` in place (`Bool`).
+- `T_melt`: Pore water-ice melting threshold temperature [K].
+- `rho_ice_f`: Frozen pore-ice density below `T_melt` [kg/m^3].
+- `VH2O_ice`: Molar volume of frozen pore ice below `T_melt` [m^3/mol].
 
 # Returns
 - `nothing`
@@ -332,7 +348,8 @@ $(SIGNATURES)
     frozen = is_hydration && tknm <= T_melt
     rx_active = is_hydration ? react_cfg.hydration_active : react_cfg.dehydration_active
     skip_rx = !(is_hydration || is_dehydration) || !rx_active
-    if frozen || (skip_rx && (titer == 1 || XWˢm[m] == XWˢm₀[m]))
+    if frozen ||
+        (skip_rx && (titer == 1 || isapprox(XWˢm[m], XWˢm₀[m]; atol=1.0e-15, rtol=0.0)))
         XWˢm[m] = XWˢm₀[m]
         phinewm[m] = phim[m]
         return nothing
@@ -371,7 +388,9 @@ $(SIGNATURES)
         L0 = log((1.0 - XWˢm₀_cl) / XWˢm₀_cl)
         t_c = Δtr * (log((1.0 - XW_c) / XW_c) - L0) / (log(KWD_eq) - L0)
         scale = min(Δt, t_c) / min(dt_prev, t_c)
-        XW_prev_s = if skip_rx || XW_p == XWˢm₀_cl || !(t_c > 0.0) || scale == 1.0
+        same_xw_p = isapprox(XW_p, XWˢm₀_cl; atol=1.0e-15, rtol=0.0)
+        unit_scale = isapprox(scale, 1.0; atol=1.0e-15, rtol=0.0)
+        XW_prev_s = if skip_rx || same_xw_p || !(t_c > 0.0) || unit_scale
             XW_p
         else
             L_s = L0 + (log((1.0 - XW_p) / XW_p) - L0) * scale
@@ -393,7 +412,8 @@ $(SIGNATURES)
     Xᶠ₁ = 1.0 - Xˢ₁
 
     if 0.0 < Xᶠ₁ < 1.0
-        if XWˢm₁_star == XWˢm₀_cl && (XWˢm₀[m] <= eps_comp || XWˢm₀[m] >= 1.0 - eps_comp)
+        unchanged_xw = isapprox(XWˢm₁_star, XWˢm₀_cl; atol=1.0e-15, rtol=0.0)
+        if unchanged_xw && (XWˢm₀[m] <= eps_comp || XWˢm₀[m] >= 1.0 - eps_comp)
             XWˢm[m] = XWˢm₀[m]
             phinewm[m] = phim[m]
             return nothing
@@ -405,7 +425,7 @@ $(SIGNATURES)
         Γmass = (ρˢ₀ * RV * (1.0 - phim[m]) - ρˢ₁ * (1.0 - ϕ_new)) / Δt
         ΔMm = react_cfg.fluid_overpressure_coupling ? (-Γmass / ρˢ₁) : ((1.0 - RV) / Δt)
         dh_rxn = react_cfg.delta_H / MH₂O
-        ΔHm = ifelse(XWˢm₁_star == XWˢm₀_cl, zero(0.0), -Γmass * dh_rxn)
+        ΔHm = ifelse(unchanged_xw, zero(0.0), -Γmass * dh_rxn)
         ΔQmᶠ = Γmass / ρᶠ₀
 
         XWˢm[m] = XWˢm₁_star
