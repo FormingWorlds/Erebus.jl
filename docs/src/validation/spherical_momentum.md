@@ -26,7 +26,7 @@ The box "Test details" at the end of each case gives the reference, the toleranc
 **How the option enters the momentum equation.**
 The momentum equation says that the forces on each piece of rock balance: the stress, the pressure and the body force.
 The momentum rows are the rows of the linear system that hold this equation.
-With the option on, they solve the momentum equation of the spherical annulus (Hernlund and Tackley, 2008):
+With the option on, they solve the momentum equation of the spherical annulus ([Hernlund and Tackley, 2008](../reference/bibliography.md#Spherical-Geometry-in-2-D-Models)):
 
 $$\frac{1}{w} \partial_j (w \tau_{ij}) - \tau_{33} \frac{\partial_i w}{w} - \partial_i P_t + f_i = 0, \qquad i, j \in \{x, y\}, \qquad w = 2r.$$
 
@@ -41,7 +41,7 @@ With the option off, the rows solve the 2-D equation $\partial_j \tau^\mathrm{2D
     The stress is the 3-D deviatoric stress $\tau_{ij} = 2 \eta (\dot\varepsilon_{ij} - \delta_{ij} \nabla_3 \cdot \mathbf{u} / 3)$, with the viscosity $\eta$ in Pa s.
     The strain rate $\dot\varepsilon_{ij}$ and the out-of-plane strain rate $\dot\varepsilon_{33} = \mathbf{u} \cdot \nabla w / w$ are in 1/s.
     The 3-D divergence of the velocity is $\nabla_3 \cdot \mathbf{u} = \partial_j u_j + \dot\varepsilon_{33}$, in 1/s.
-    The equation is the momentum equation of the spherical annulus of Hernlund and Tackley (2008), written in Cartesian components (see [Discretization and Numerics](../explanations/discretization_numerics.md)).
+    The equation is the momentum equation of the spherical annulus of [Hernlund and Tackley (2008)](../reference/bibliography.md#Spherical-Geometry-in-2-D-Models), written in Cartesian components (see [Discretization and Numerics](../explanations/discretization_numerics.md)).
     It is their Eqs. (2) to (7) with $d = 2$ and the bulk viscosity $k_0 = 0$ Pa s.
     With $d = 2$ the equations hold the metric of a sphere, and with $d = 1$ that of a cylinder.
     Their Eq. (2) has a radial gravity only and their Eq. (3) no body force; the force $f_i$ here takes the place of the general body force $\rho g^i$ of their Eq. (14).
@@ -118,7 +118,7 @@ The force makes the flow 0 at $r = R$ and outside the sphere, with the option on
 The test checks both formulas against their equation in exact rational arithmetic.
 
 !!! details "How the exact solution follows, and why it is also a flow of the full sphere"
-    Hernlund and Tackley (2008) give the angular part of the momentum equation of the annulus as their Eq. (3), which has no body force.
+    [Hernlund and Tackley (2008)](../reference/bibliography.md#Spherical-Geometry-in-2-D-Models) give the angular part of the momentum equation of the annulus as their Eq. (3), which has no body force.
     We add an azimuthal body force $f_\theta$ as in their Eq. (14).
     Nothing changes along the angle $\theta$ around the centre, and the radial velocity is $v_r = 0$.
     The equation then reduces to the form above with $d = 2$ (the sphere, option on), and to the cylinder form with $d = 1$ (the 2-D equation of the option off for this flow).
@@ -229,7 +229,7 @@ The flow is a formula, so its exact stress divergence follows by differentiation
 The body force is minus this stress divergence, computed from the exact polynomials in rational arithmetic and not from the code.
 The test computes the force 2 more times.
 The first time uses finite differences of the exact velocity in the slice equation in Cartesian components.
-The second time uses finite differences in Eqs. (2) to (7) of Hernlund and Tackley (2008) with $d = 2$ in polar coordinates.
+The second time uses finite differences in Eqs. (2) to (7) of [Hernlund and Tackley (2008)](../reference/bibliography.md#Spherical-Geometry-in-2-D-Models) with $d = 2$ in polar coordinates.
 Both agree with the force to a relative $10^{-6}$, and the 2-D form with $d = 1$ does not agree.
 Case B therefore checks the slice against the documented equation of the spherical annulus, and not against the full 3-D equations of a sphere.
 
@@ -312,7 +312,7 @@ Here $\sigma_{rr} = \tau_{rr} - P_t$ is the radial total stress in Pa.
 The out-of-plane total stress is $\sigma_{\theta\theta} = \tau_{\theta\theta} - P_t$, in Pa.
 The radial body force $f_r$ is in N/m³.
 The deviatoric stresses are $\tau_{rr} = 2 \eta (\partial_r u_r - \nabla_3 \cdot \mathbf{u} / 3)$ and $\tau_{\theta\theta} = \tau_{33} = 2 \eta (u_r / r - \nabla_3 \cdot \mathbf{u} / 3)$, with $\nabla_3 \cdot \mathbf{u} = \partial_r u_r + 2 u_r / r$.
-This $\tau_{\theta\theta}$ is Eq. (6) of Hernlund and Tackley (2008) with $d = 2$ and the bulk viscosity $k_0 = 0$ Pa s.
+This $\tau_{\theta\theta}$ is Eq. (6) of [Hernlund and Tackley (2008)](../reference/bibliography.md#Spherical-Geometry-in-2-D-Models) with $d = 2$ and the bulk viscosity $k_0 = 0$ Pa s.
 The test computes $f_r$ from these equations by finite differences in $r$ in 256-bit arithmetic.
 It agrees with the force of the case to a relative $10^{-6}$ on the x axis and on the diagonal.
 The same equations without the trace need a force that differs by more than 10 % of the largest force.

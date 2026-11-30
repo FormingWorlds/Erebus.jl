@@ -263,7 +263,7 @@ The mathematical foundations, constitutive formulations, and numerical technique
 
 - **Kimura, J., Satoh, R., Terada, K., & Sasaki, S. (2026)**. Growth and thermal evolution of icy planetesimals. *Earth, Planets and Space*, 78(1), 32.  
   [https://doi.org/10.1186/s40623-025-02348-w](https://doi.org/10.1186/s40623-025-02348-w)  
-  *Coupled thermal evolution of icy planetesimals across pore-ice melting at 273 K, liquid-water-triggered serpentinization, and serpentine dehydration near 773 K.*
+  *Coupled thermal evolution of icy planetesimals with anhydrous-olivine volume scaling of radiogenic heating (Eq. 22), pore-ice melting at 273 K, liquid-water-triggered serpentinization, and serpentine dehydration near 773 K.*
 
 - **Travis, B. J., Bland, P. A., Feldman, W. C., & Sykes, M. V. (2018)**. Hydrothermal dynamics in a CM-based model of Ceres. *Meteoritics & Planetary Science*, 53(9), 2008-2032.  
   [https://doi.org/10.1111/maps.13138](https://doi.org/10.1111/maps.13138)  

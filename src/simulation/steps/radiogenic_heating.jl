@@ -32,6 +32,7 @@ function _populate_marker_radiogenic_heating!(
     rhosolidm::SVector{3,Float64},
     rho_metal::Float64,
     reaction_active::Bool=false,
+    metal_phase_active::Bool=false,
 )::Nothing
     @inbounds for m in eachindex(tm)
         t_m = tm[m]
@@ -49,11 +50,15 @@ function _populate_marker_radiogenic_heating!(
             else
                 phi_fe = chondritic_phi_fe(rhosolidm[t_m], rho_metal)
             end
-            hr_solid_rock = (1.0 - phi_fe) * hrsolidm[t_m] + phi_fe * hrmetalm[t_m]
-            if reaction_active && !has_dry
-                hr_solid_rock *= anhydrous_silicate_volume_fraction(
-                    clamp(XWsolidm0[m], 0.0, 1.0)
-                )
+            f_D = if reaction_active && !has_dry
+                anhydrous_silicate_volume_fraction(clamp(XWsolidm0[m], 0.0, 1.0))
+            else
+                1.0
+            end
+            hr_solid_rock = if metal_phase_active && Xfe_bulk !== nothing
+                (1.0 - phi_fe) * hrsolidm[t_m] * f_D + phi_fe * hrmetalm[t_m]
+            else
+                ((1.0 - phi_fe) * hrsolidm[t_m] + phi_fe * hrmetalm[t_m]) * f_D
             end
             hrtotalm[m] = if has_dry
                 (1.0 - phi_dry[m]) * hr_solid_rock
@@ -122,6 +127,10 @@ function radiogenic_heating!(
 
     core = state.markers.core
     has_dry = haskey(state.markers.groups, :porosity)
+    metal_phase_active =
+        cfg.coreformation.percolation_active ||
+        cfg.coreformation.settling_active ||
+        cfg.metal_partition.active
     _populate_marker_radiogenic_heating!(
         core.hrtotalm,
         core.tm,
@@ -136,6 +145,7 @@ function radiogenic_heating!(
         rhosolidm=cfg.materials.rhosolidm,
         rho_metal=cfg.coreformation.rho_metal,
         reaction_active=cfg.reaction.active,
+        metal_phase_active=metal_phase_active,
     )
     return nothing
 end

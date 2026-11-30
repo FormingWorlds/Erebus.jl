@@ -13,7 +13,7 @@ The page has 3 parts:
 
 - a short case that CI runs on every pull request, with recorded values;
 - 6 longer runs to the end of sintering, run by hand and shown in figures;
-- the shell at the inputs of Lichtenberg et al. (2016a), from the 1-D model only.
+- the shell at the inputs of [Lichtenberg et al. (2016a)](../reference/bibliography.md#Porosity,-Cold-Pressing,-and-Sintering), from the 1-D model only.
 
 Each case says why the check exists, what it tests, how we know the right answer and why it matters.
 The box "Test details" at the end of each case gives the reference, the tolerance, the test ids and the command.
@@ -193,10 +193,10 @@ In that mode the air markers set the temperature of the nodes around the planet,
 
 ---
 
-## The shell at the inputs of Lichtenberg et al. (2016a)
+## The shell at published planetesimal inputs
 
 **Why this check exists.**
-Lichtenberg et al. (2016a) computed the porous shells of planetesimals with the laws of Henke et al. (2012), in their Fig. 10.
+[Lichtenberg et al. (2016a)](../reference/bibliography.md#Porosity,-Cold-Pressing,-and-Sintering) computed the porous shells of planetesimals with the laws of [Henke et al. (2012)](../reference/bibliography.md#Porosity,-Cold-Pressing,-and-Sintering), in their Fig. 10.
 A user can compare an Erebus run with that figure.
 This part has no test.
 It shows how deep the shell is at those inputs, and why `Erebus.jl` does not compare with Fig. 10 in a test.
@@ -216,7 +216,7 @@ That is 0.001 to 0.03 of $R_p$, and less than 4 cells at `Nx = 129`.
 An Erebus run at these inputs therefore needs a much finer grid to resolve the shell.
 The shell is thinner at a higher initial porosity: at 1.4 Myr it is 320 m for $\phi_{init} = 0.25$ and 20 m for $\phi_{init} = 0.75$.
 A likely reason is the low conductivity of porous rock: a thin layer can hold the drop from 700 K to the surface temperature.
-Lichtenberg et al. (2016a) found that the initial porosity did not change the final shell depth much.
+[Lichtenberg et al. (2016a)](../reference/bibliography.md#Porosity,-Cold-Pressing,-and-Sintering) found that the initial porosity did not change the final shell depth much.
 Their paper does not give the formula of their shell measure, so the 2 results can measure different things.
 
 ```@raw html
@@ -240,7 +240,7 @@ Open symbols mark runs that reached the limit of 20 Myr while part of the body w
 
 **Known limit.**
 
-- Lichtenberg et al. (2016a) report the shell as a mean over the initial porosities, from 2-D runs.
+- [Lichtenberg et al. (2016a)](../reference/bibliography.md#Porosity,-Cold-Pressing,-and-Sintering) report the shell as a mean over the initial porosities, from 2-D runs.
   The 1-D model is a sphere.
   No test compares with their Fig. 10.
 - The 1-D model has no melting.

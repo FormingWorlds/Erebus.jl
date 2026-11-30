@@ -1443,7 +1443,89 @@ _mean(x) = sum(x) / length(x)
             end
         end
 
-        # 4. DomainError contracts on invalid tmfluidphase and rho_ice
+        # 5. Wet-end boundary preservation: XW0 = 1.0 at hydration conditions stays 1.0 with zero source
+        props_w = setup_marker_properties(marknum, c9)
+        xm_w, ym_w, tm_w, _, _, _, _, phim_w, phinewm_w, pfm0_w, XW_w, XW0_w, _ = props_w
+        tm_w .= 1
+        xm_w .= 4_000.0
+        ym_w .= 4_000.0
+        phim_w .= 0.25
+        phinewm_w .= 0.25
+        pfm0_w .= 1.0e5
+        XW0_w .= 1.0
+        XW_w .= 1.0
+        perform_thermochemical_reaction!(
+            DMP,
+            DHP,
+            DMPSUM,
+            DHPSUM,
+            WTPSUM,
+            pf,
+            fill(290.0, c9.Ny1, c9.Nx1),
+            tm_w,
+            xm_w,
+            ym_w,
+            XW0_w,
+            XW_w,
+            phim_w,
+            phinewm_w,
+            pfm0_w,
+            marknum,
+            1.0e10,
+            2,
+            1;
+            coords=c9,
+            DQPF=DQPF,
+            DQPFSUM=DQPFSUM,
+            cfg=ReactionConfig(; hydration_mode=9, dtreaction_hydration=1.0e8),
+            tmfluidphase=273.0,
+        )
+        @test isapprox(_mean(XW_w), 1.0; atol=1e-15)
+        @test isapprox(maximum(abs, DHP), 0.0; atol=1e-15)
+        @test isapprox(maximum(abs, DQPF), 0.0; atol=1e-15)
+
+        # 6. Equilibrium equality (XW_eq == XW0_cl) takes skip_rx without altering state
+        T_eq_mid = 40_000.0 / 60.0
+        props_eq = setup_marker_properties(marknum, c9)
+        xm_e, ym_e, tm_e, _, _, _, _, phim_e, phinewm_e, pfm0_e, XW_e, XW0_e, _ = props_eq
+        tm_e .= 1
+        xm_e .= 4_000.0
+        ym_e .= 4_000.0
+        phim_e .= 0.25
+        phinewm_e .= 0.25
+        pfm0_e .= 0.0
+        XW0_e .= 0.5
+        XW_e .= 0.5
+        perform_thermochemical_reaction!(
+            DMP,
+            DHP,
+            DMPSUM,
+            DHPSUM,
+            WTPSUM,
+            zeros(Float64, c9.Ny1, c9.Nx1),
+            fill(T_eq_mid, c9.Ny1, c9.Nx1),
+            tm_e,
+            xm_e,
+            ym_e,
+            XW0_e,
+            XW_e,
+            phim_e,
+            phinewm_e,
+            pfm0_e,
+            marknum,
+            1.0e8,
+            2,
+            1;
+            coords=c9,
+            DQPF=DQPF,
+            DQPFSUM=DQPFSUM,
+            cfg=ReactionConfig(; hydration_mode=9, dtreaction_hydration=1.0e8),
+            tmfluidphase=273.0,
+        )
+        @test isapprox(_mean(XW_e), 0.5; atol=1e-15)
+        @test isapprox(maximum(abs, DHP), 0.0; atol=1e-15)
+
+        # 7. DomainError contracts on invalid tmfluidphase and rho_ice
         @test_throws DomainError perform_thermochemical_reaction!(
             DMP,
             DHP,
@@ -1563,8 +1645,37 @@ _mean(x) = sum(x) / length(x)
                 (rho_s0 * (1.0 - phi0) + 1000.0 * phi0)
             # Parcel power per initial reference volume V0 = V1 * RV must be conserved
             @test isapprox(hr1 / RV, hr0; rtol=1e-13)
-            # Discrimination against unscaled (1 - phi) bug (+45.96% inflation)
-            @test abs(hr1 / RV - hr0) < 1.0e-10 * hr0
+            # True mutant discrimination against unscaled (1 - phi) formula (+45.96% inflation)
+            hr1_unscaled = hr1 / Erebus.anhydrous_silicate_volume_fraction(xw1)
+            @test 1.45 < (hr1_unscaled / RV) / hr0 < 1.47
+
+            # Pure metallic iron marker (Xfe_bulk = 1.0) does not hydrate: 60Fe power is invariant to XW
+            cfg_met = SimulationConfig(;
+                grid=cfg_hyd.grid,
+                geometry=cfg_hyd.geometry,
+                solver=cfg_hyd.solver,
+                thermodynamics=cfg_hyd.thermodynamics,
+                materials=MaterialConfig(;
+                    tkm0=Erebus.SVector(350.0, 350.0, 170.0),
+                    XWsolidm_init=Erebus.SVector(0.8, 0.8, NaN),
+                ),
+                coreformation=CoreFormationConfig(; percolation_active=true, Xfe_bulk=0.20),
+                reaction=ReactionConfig(; active=true),
+                output=cfg_hyd.output,
+            )
+            st_m, crd_m, _, tio_m, _ = Erebus.init_simulation(cfg_met; output_path=outdir)
+            tio_m !== nothing && close(tio_m)
+            st_m.dt = 1.0e6
+            m_fe = findfirst(m -> st_m.markers.core.tm[m] == 1, 1:length(st_m.markers))
+            st_m.markers.groups.metal.Xfe_bulk[m_fe] = 1.0
+            st_m.markers.core.XWsolidm0[m_fe] = 0.8
+            Erebus.radiogenic_heating!(st_m, crd_m, cfg_met)
+            hr_fe_wet = st_m.markers.core.hrtotalm[m_fe]
+            st_m.markers.core.XWsolidm0[m_fe] = 0.0
+            Erebus.radiogenic_heating!(st_m, crd_m, cfg_met)
+            hr_fe_dry = st_m.markers.core.hrtotalm[m_fe]
+            @test isapprox(hr_fe_wet, hr_fe_dry; rtol=1e-15)
+            @test 1.0e-7 < hr_fe_wet < 1.0e-2
 
             # When reaction.active == false, XWsolidm_init does not alter radiogenic heating
             cfg_off = SimulationConfig(;

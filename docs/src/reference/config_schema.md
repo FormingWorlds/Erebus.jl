@@ -64,7 +64,7 @@ Grid resolution and domain dimensions are configured per simulation run and cons
 |:---|:---|:---|:---|:---|:---|
 | `dsubgridt` | `Float64` | `1.0` | - | Subgrid thermal diffusion scaling factor | $\ge 0$ |
 | `dsubgrids` | `Float64` | `0.0` | - | Subgrid stress diffusion scaling factor | $\ge 0$ |
-| `randomize_composition` | `Bool` | `true` | - | Perturb initial marker porosity and wet silicate fraction within physical bounds when marker randomization is active | `true` / `false` |
+| `randomize_composition` | `Bool` | `true` | - | Multiply each rock marker's initial porosity and wet silicate fraction by a random factor in `[0.5, 1.5]`, then clamp porosity to `[phimin, phimax]` and wet fraction to `[0, 1]`; set `false` for spatially uniform composition while keeping random sub-cell marker positions | `true` / `false` |
 | `max_plastic_iterations` | `Int` | `10000` | - | Maximum plastic yielding iterations | $\ge 1$ |
 | `max_dt_reductions` | `Int` | `5` | - | Maximum timestep reductions on plastic non-convergence | $\ge 1$ |
 | `yerrmax` | `Float64` | `100.0` | Pa | Plastic yielding tolerance: RMS of $\sigma_{\text{II}} - \sigma_{\text{yield}}$ over yielding nodes | $(0, 10^6]$ |
@@ -173,7 +173,7 @@ Grid resolution and domain dimensions are configured per simulation run and cons
 | `tenssolidm` | `SVector{3}` | `[6.0e7, 6.0e7, 6.0e7]` | Pa | Compiled Constant / Telescoping | All $> 0$ | Tensile strength |
 | `kphim0` | `SVector{3}` | `[1.0e-13, 1.0e-13, 1.0e-17]` | $\text{m}^2$ | Compiled Constant / Telescoping | All $> 0$; with `porosity.model = henke2012` the Darcy resistance $\eta_f / k$ at `poroelasticity.phimin` must be finite for each material | Reference permeability; with `porosity.model = henke2012` it changes no velocity, pressure or temperature |
 | `tkm0` | `SVector{3}` | `[170.0, 170.0, 170.0]` | K | Compiled Constant / Telescoping | All $> 0$ | Initial temperature |
-| `XWsolidm_init` | `SVector{3}` | `[0.5, 0.5, NaN]` | - | Compiled Constant / Telescoping | All $\ge 0$ or `NaN` | Initial solid water fraction |
+| `XWsolidm_init` | `SVector{3}` | `[0.5, 0.5, NaN]` | - | Compiled Constant / Telescoping | Rock entries (`1:2`) in `[0, 1]`; air (`3`) `NaN` or $\ge 0$ | Initial solid water fraction |
 
 ---
 

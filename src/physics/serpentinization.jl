@@ -306,7 +306,7 @@ $(SIGNATURES)
     rho_ice_f::Float64,
     VH2O_ice::Float64,
 )::Nothing
-    if isnan(XWˢm₀[m]) || !(0.0 <= XWˢm₀[m] <= 1.0)
+    if !(0.0 <= XWˢm₀[m] <= 1.0)
         throw(
             DomainError(XWˢm₀[m], "Marker wet solid fraction must be in [0, 1] and non-NaN")
         )
@@ -325,38 +325,19 @@ $(SIGNATURES)
     is_dehydration = XW_eq < XWˢm₀_cl
 
     # Frozen solid pore ice cannot hydrate silicate rock; bypass eps_comp and Picard blend.
-    if is_hydration && tknm <= T_melt
+    frozen = is_hydration && tknm <= T_melt
+    rx_active = is_hydration ? react_cfg.hydration_active : react_cfg.dehydration_active
+    skip_rx = !(is_hydration || is_dehydration) || !rx_active
+    if frozen || (skip_rx && (titer == 1 || XWˢm[m] == XWˢm₀[m]))
         XWˢm[m] = XWˢm₀[m]
         phinewm[m] = phim[m]
         return nothing
     end
-
-    skip_rx = false
-    Δtr = 1.0e30
-    if is_hydration
-        if !react_cfg.hydration_active
-            skip_rx = true
-        else
-            Δtr = compute_Δtreaction(
-                tknm, phim[m], react_cfg.hydration_mode; cfg=react_cfg, is_hydration=true
-            )
-        end
-    elseif is_dehydration
-        if !react_cfg.dehydration_active
-            skip_rx = true
-        else
-            Δtr = compute_Δtreaction(
-                tknm, phim[m], react_cfg.dehydration_mode; cfg=react_cfg, is_hydration=false
-            )
-        end
+    Δtr = if skip_rx
+        1.0e30
     else
-        skip_rx = true
-    end
-
-    if skip_rx && (titer == 1 || XWˢm[m] == XWˢm₀[m])
-        XWˢm[m] = XWˢm₀[m]
-        phinewm[m] = phim[m]
-        return nothing
+        mode = is_hydration ? react_cfg.hydration_mode : react_cfg.dehydration_mode
+        compute_Δtreaction(tknm, phim[m], mode; cfg=react_cfg, is_hydration=is_hydration)
     end
 
     Xᶠ₀ =
@@ -408,7 +389,7 @@ $(SIGNATURES)
     Xᶠ₁ = 1.0 - Xˢ₁
 
     if 0.0 < Xᶠ₁ < 1.0
-        if XWˢm₁_star == XWˢm₀_cl && XWˢm₀[m] <= eps_comp
+        if XWˢm₁_star == XWˢm₀_cl && (XWˢm₀[m] <= eps_comp || XWˢm₀[m] >= 1.0 - eps_comp)
             XWˢm[m] = XWˢm₀[m]
             phinewm[m] = phim[m]
             return nothing
@@ -416,13 +397,12 @@ $(SIGNATURES)
         ϕ₁ = Xᶠ₁ * VH₂O / (Xᶠ₁ * VH₂O + Xˢ₁ * (XWˢm₁_star * VWˢ + XDˢm₁_star * VDˢ))
         ϕ_new = clamp(ϕ₁, phimin, phimax)
         ρˢ₁ = (MD + MH₂O * XWˢm₁_star) / (VDˢ * XDˢm₁_star + VWˢ * XWˢm₁_star)
-        ρᶠ₁ = ρᶠ₀
-        RV = (ρˢ₁ * (1.0 - ϕ_new) + ρᶠ₁ * ϕ_new) / (ρˢ₀ * (1.0 - phim[m]) + ρᶠ₀ * phim[m])
+        RV = (ρˢ₁ * (1.0 - ϕ_new) + ρᶠ₀ * ϕ_new) / (ρˢ₀ * (1.0 - phim[m]) + ρᶠ₀ * phim[m])
         Γmass = (ρˢ₀ * RV * (1.0 - phim[m]) - ρˢ₁ * (1.0 - ϕ_new)) / Δt
         ΔMm = react_cfg.fluid_overpressure_coupling ? (-Γmass / ρˢ₁) : ((1.0 - RV) / Δt)
         dh_rxn = react_cfg.delta_H / MH₂O
         ΔHm = ifelse(XWˢm₁_star == XWˢm₀_cl, zero(0.0), -Γmass * dh_rxn)
-        ΔQmᶠ = Γmass / ρᶠ₁
+        ΔQmᶠ = Γmass / ρᶠ₀
 
         XWˢm[m] = XWˢm₁_star
         phinewm[m] = ϕ_new

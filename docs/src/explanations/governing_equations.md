@@ -166,10 +166,12 @@ This gives two regimes. If the metal holds no more iron than CI ($w_{\text{m}} \
 
 A marker with porosity $\phi$, metal volume fraction $\phi_{\text{fe}}$ (`Xfe_bulk[m]`), and wet silicate molar fraction $X_W^s$ has the volumetric heating
 
-$$Q_{\text{radiogenic}} = (1 - \phi) f_{D,\text{vol}}(X_W^s) \left[ (1 - \phi_{\text{fe}}) \rho_s \left(Q_{\text{al,silicate}} + Q_{\text{fe,silicate}}\right) + \phi_{\text{fe}} \rho_{\text{metal}} Q_{\text{fe,metal}} \right]$$
+$$Q_{\text{radiogenic}} = (1 - \phi) \left[ (1 - \phi_{\text{fe}}) f_{D,\text{vol}}(X_W^s) \rho_s \left(Q_{\text{al,silicate}} + Q_{\text{fe,silicate}}\right) + \phi_{\text{fe}} \rho_{\text{metal}} Q_{\text{fe,metal}} \right]$$
 
 where $\rho_s$ is anhydrous solid silicate density and $\rho_{\text{metal}}$ is `cfg.coreformation.rho_metal`.
-When `reaction.active = true` in two-phase pore-fluid mode, the factor $f_{D,\text{vol}}(X_W^s) = V_D^s / ((1 - X_W^s) V_D^s + X_W^s V_W^s)$ (`anhydrous_silicate_volume_fraction`) excludes structural bound water volume in serpentine so $^{26}\text{Al}$ and $^{60}\text{Fe}$ power per unit dry rock mass stays constant during hydration and dehydration ([Kimura et al., 2026](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport)).
+Serpentine holds structural water, so a hydrated silicate grain occupies a larger molar volume than dry olivine.
+When `reaction.active = true` in two-phase pore-fluid mode, $f_{D,\text{vol}}(X_W^s) = V_D^s / ((1 - X_W^s) V_D^s + X_W^s V_W^s)$ (`anhydrous_silicate_volume_fraction`) divides out this bound-water volume using the dry ($V_D^s$) and wet ($V_W^s$) solid molar volumes ([Kimura et al., 2026](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport)).
+With core formation or metal-silicate partitioning active, $f_{D,\text{vol}}$ scales only the hydrating silicate term, because metallic iron forms a separate phase that does not hydrate; when both are inactive, the chondritic solid grain swells as one phase and $f_{D,\text{vol}}$ scales both the silicate and dispersed $^{60}\text{Fe}$ terms.
 When `reaction.active = false` or `porosity.model = :henke2012`, $f_{D,\text{vol}} = 1$.
 
 These concentrations belong to the body, not to a marker. For markers of equal volume, porosity and silicate density, the power does not change when metal moves between them. Three limits apply:
@@ -193,12 +195,14 @@ where $\Delta h_{\text{rxn}}$ is the molar reaction enthalpy [$\text{J/mol}$], $
 
 $$\Gamma_{\text{mass}} = \frac{\rho_0^s (1 - \phi_0) RV - \rho_1^s (1 - \phi_1)}{\Delta t}$$
 
-During hydration ($X_{W,1}^s > X_{W,0}^s$), forward serpentinization proceeds only when liquid pore water is present ($T > T_{\text{melt}}$, where $T_{\text{melt}}$ is `cfg.thermodynamics.tmfluidphase`, default $273\text{ K}$; [Wakita and Sekiya, 2011](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport); [Kimura et al., 2026](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport)).
-Below or at $T_{\text{melt}}$, frozen pore ice has density $\rho_{\text{ice}}$ (`cfg.thermodynamics.rho_ice`, default $1000\text{ kg/m}^3$ matching liquid water so pore water mass is continuous at melting) and forward hydration is zero.
-Above $T_{\text{melt}}$, the reacted wet solid molar fraction is bounded above by the pore-water supply ceiling $X_{W,\max}^s = \frac{(X_{\text{H}_2\text{O}}^t / X_D^t) V_{\text{H}_2\text{O}} - \xi_{\min} V_D^s}{V_{\text{H}_2\text{O}} + \xi_{\min}(V_W^s - V_D^s)}$ with $\xi_{\min} = \phi_{\min}/(1 - \phi_{\min})$, preserving $\phi_1 \ge \phi_{\min}$.
-Hydration reactions ($\Gamma_{\text{mass}} < 0$) produce exothermic heating ($\text{DHP} > 0$).
-Dehydration reactions ($\Gamma_{\text{mass}} > 0$) produce endothermic cooling ($\text{DHP} < 0$).
-Marker reaction enthalpy is regularized over the grid using full-domain volume weighting $\text{WTPSUM}$.
+Here subscripts $0$ and $1$ denote step-start and reacted marker states, and $RV = \rho_{\text{bulk},1} / \rho_{\text{bulk},0}$ is the step-start-to-reacted parcel volume ratio.
+Forward serpentinization requires liquid pore water ([Grimm and McSween, 1989](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport); [Wakita and Sekiya, 2011](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport); [Kimura et al., 2026](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport)).
+It proceeds only above $T_{\text{melt}}$ (`cfg.thermodynamics.tmfluidphase`, default $273\text{ K}$), using constant, Gaussian, pseudo-Arrhenius ([Bland and Travis, 2017](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport)), or Arrhenius ([Travis et al., 2018](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport)) kinetics, while high-temperature serpentine breakdown reverses the reaction ([Ulmer and Trommsdorff, 1995](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport)).
+At or below $T_{\text{melt}}$, pore water is solid ice and forward hydration is zero.
+The frozen pore-ice density $\rho_{\text{ice}}$ (`cfg.thermodynamics.rho_ice`) defaults to $1000\text{ kg/m}^3$, matching liquid water so pore water mass does not jump at melting (natural crystalline ice is about $917\text{ kg/m}^3$, stored in `ρH₂Oᶠⁱ`).
+Above $T_{\text{melt}}$, available pore water limits the reacted wet solid molar fraction to $X_{W,\max}^s = \frac{(X_{\text{H}_2\text{O}}^t / X_D^t) V_{\text{H}_2\text{O}} - \xi_{\min} V_D^s}{V_{\text{H}_2\text{O}} + \xi_{\min}(V_W^s - V_D^s)}$, where $X_{\text{H}_2\text{O}}^t$ and $X_D^t$ are the bulk marker water and dry silicate molar fractions, $V_{\text{H}_2\text{O}}$ is the pore water molar volume, and $\xi_{\min} = \phi_{\min}/(1 - \phi_{\min})$ keeps reacted porosity $\phi_1$ above the floor $\phi_{\min}$.
+Hydration ($\Gamma_{\text{mass}} < 0$) releases exothermic heat ($\text{DHP} > 0$), whereas dehydration ($\Gamma_{\text{mass}} > 0$) absorbs endothermic heat ($\text{DHP} < 0$).
+Each marker's reaction heat is interpolated to P-nodes with cell interpolation weight sum $\text{WTPSUM}$.
 
 ### Spherical Geometric Metric Weighting (2D Cartesian)
 In 3D spherically symmetric coordinates with radius $r = \sqrt{(x - x_c)^2 + (y - y_c)^2}$, the heat flux divergence is:

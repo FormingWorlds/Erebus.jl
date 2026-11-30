@@ -1304,14 +1304,8 @@ function _apply_marker_metal_and_porosity!(
     k_metal_val::Real,
     rhocp_metal_val::Real,
     rhosolidm_val,
-    XW_m::Real=0.0,
-    reaction_active::Bool=false,
+    f_D::Real=1.0,
 )
-    f_D = if reaction_active && phi_dry === nothing
-        anhydrous_silicate_volume_fraction(clamp(Float64(XW_m), 0.0, 1.0))
-    else
-        1.0
-    end
     metal_partition_active = metal_partition_cfg !== nothing && metal_partition_cfg.active
     if phi_dry !== nothing &&
         Xfe_bulk !== nothing &&
@@ -1396,7 +1390,7 @@ function _apply_marker_metal_and_porosity!(
                 T_m <= T_eutectic_val + dT_metal_val
                 rhocp_eff_metal += rho_metal_solid_val * L_metal_val / dT_metal_val
             end
-            hr_metal_term = hrmetalm !== nothing ? hrmetalm[tm_m] * f_D : 0.0
+            hr_metal_term = hrmetalm !== nothing ? hrmetalm[tm_m] : 0.0
             if phi_dry === nothing
                 rhototalm[m] = metal_blended_density(rhototalm[m], rho_metal_local, phi_fe)
                 ktotalm[m] = metal_blended_conductivity(ktotalm[m], k_metal_val, phi_fe)
@@ -1766,7 +1760,11 @@ function compute_marker_properties!(
         rhocptotalm[m] = total(
             rhocpsolid_eff,
             compute_rhocpfluidm(
-                tkm[m], mode; rhocpfluidm=rhocpfluidm_val, tmfluidphase=tmfluidphase_val
+                tkm[m],
+                mode;
+                rhocpfluidm=rhocpfluidm_val,
+                tmfluidphase=tmfluidphase_val,
+                rho_ice=rho_ice_val,
             ),
             phim[m],
         )
@@ -1782,15 +1780,12 @@ function compute_marker_properties!(
             tmfluidphase=tmfluidphase_val,
         )
         etatotalm[m] = max(etamin, etasolidcur, etafluidcur)
-        if compute_hr
-            hr_sol = if reaction_active && phi_dry === nothing
-                hrsolidm[tm[m]] *
-                anhydrous_silicate_volume_fraction(clamp(Float64(XWˢm₀[m]), 0.0, 1.0))
-            else
-                hrsolidm[tm[m]]
-            end
-            hrtotalm[m] = total(hr_sol, hrfluidm[tm[m]], phim[m])
+        f_D = if reaction_active && phi_dry === nothing
+            anhydrous_silicate_volume_fraction(clamp(XWˢm₀[m], 0.0, 1.0))
+        else
+            1.0
         end
+        compute_hr && (hrtotalm[m] = total(hrsolidm[tm[m]] * f_D, hrfluidm[tm[m]], phim[m]))
         k_solid = compute_ksolidm(tkm[m], mode; ksolidm=ksolidm_val)
         k_lattice = if phi_dry === nothing
             ktotal(
@@ -1979,8 +1974,7 @@ function compute_marker_properties!(
             k_metal_val=k_metal_val,
             rhocp_metal_val=rhocp_metal_val,
             rhosolidm_val=rhosolidm_val,
-            XW_m=XWˢm₀[m],
-            reaction_active=reaction_active,
+            f_D=f_D,
         )
         if phase_tracking_cfg !== nothing &&
             phase_tracking_cfg.active &&
