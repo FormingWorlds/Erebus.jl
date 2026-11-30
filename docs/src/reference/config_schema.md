@@ -64,6 +64,7 @@ Grid resolution and domain dimensions are configured per simulation run and cons
 |:---|:---|:---|:---|:---|:---|
 | `dsubgridt` | `Float64` | `1.0` | - | Subgrid thermal diffusion scaling factor | $\ge 0$ |
 | `dsubgrids` | `Float64` | `0.0` | - | Subgrid stress diffusion scaling factor | $\ge 0$ |
+| `randomize_composition` | `Bool` | `true` | - | Perturb initial marker porosity and wet silicate fraction within physical bounds when marker randomization is active | `true` / `false` |
 | `max_plastic_iterations` | `Int` | `10000` | - | Maximum plastic yielding iterations | $\ge 1$ |
 | `max_dt_reductions` | `Int` | `5` | - | Maximum timestep reductions on plastic non-convergence | $\ge 1$ |
 | `yerrmax` | `Float64` | `100.0` | Pa | Plastic yielding tolerance: RMS of $\sigma_{\text{II}} - \sigma_{\text{yield}}$ over yielding nodes | $(0, 10^6]$ |
@@ -131,6 +132,7 @@ Grid resolution and domain dimensions are configured per simulation run and cons
 | `tmsolidphase` | `Float64` | `1400.0` | K | Silicate rock solidus temperature | $> \text{tmfluidphase}$ |
 | `tmfluidphase` | `Float64` | `273.0` | K | Water ice melting temperature | $> 0$ |
 | `Lᶠ` | `Float64` | `333.55e+3` | J/kg | Latent heat of melting for water ice | $> 0$ |
+| `rho_ice` | `Float64` | `1000.0` | $\text{kg/m}^3$ | Frozen pore water ice density below `tmfluidphase` | $> 0$ |
 | `phim0` | `Float64` | `0.2` | - | Standard reference porosity | $\in (0, 1)$ |
 | `thermal_buoyancy` | `Bool` | `true` | - | Enable temperature-dependent fluid thermal buoyancy in Darcy flow | `true` / `false` |
 | `fluid_viscosity_mode` | `Symbol` | `:arrhenius` | - | Pore fluid viscosity calculation mode | `:arrhenius` / `:constant` |

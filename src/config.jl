@@ -119,6 +119,7 @@ Base.@kwdef struct SolverConfig
     etamax::Float64 = 1.0e+23
     dsubgridt::Float64 = 1.0
     dsubgrids::Float64 = 0.0
+    randomize_composition::Bool = true
     p2m_mode::Symbol = :tiled
     tile_size::Int = 4
     hydromech_solver::Symbol = :direct
@@ -223,6 +224,7 @@ Base.@kwdef struct ThermalConfig
     tmsolidphase::Float64 = 1400.0
     tmfluidphase::Float64 = 273.0
     Lᶠ::Float64 = 333.55e3
+    rho_ice::Float64 = 1000.0
     phim0::Float64 = 0.2
     thermal_buoyancy::Bool = true
     fluid_viscosity_mode::Symbol = :arrhenius
@@ -1858,6 +1860,7 @@ function validate_config(cfg::SimulationConfig)
         ),
     )
     @check_positive cfg.thermodynamics.Lᶠ
+    @check_positive_finite cfg.thermodynamics.rho_ice
     @check_positive_finite cfg.thermodynamics.E_al
     @check_positive_finite cfg.thermodynamics.f_al
     @check_positive_finite cfg.thermodynamics.t_half_al

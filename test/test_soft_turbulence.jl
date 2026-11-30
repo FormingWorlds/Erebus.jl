@@ -650,7 +650,8 @@ using JLD2
                 grid=GridConfig(; Nx=17, Ny=17, xsize=140000.0, ysize=140000.0),
                 time=TimeConfig(; dt_initial=100.0, dt_longest=100.0, n_steps=2),
                 materials=MaterialConfig(;
-                    tkm0=SVector{3,Float64}([1650.0, 1650.0, 300.0])
+                    tkm0=SVector{3,Float64}([1650.0, 1650.0, 300.0]),
+                    XWsolidm_init=SVector{3,Float64}([0.0, 0.0, NaN]),
                 ),
                 melting=MeltingConfig(;
                     active=true,

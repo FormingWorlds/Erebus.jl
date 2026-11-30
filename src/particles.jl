@@ -944,6 +944,8 @@ function define_markers!(
     ksolidm_val=ksolidm,
     start_hrsolidm_val=start_hrsolidm,
     phimin_val::Real=phimin,
+    phimax_val::Real=phimax,
+    randomize_composition::Bool=true,
     rng::AbstractRNG=Random.default_rng(),
 )
     @unpack_coords coords Nxm Nym dxm dym
@@ -965,16 +967,18 @@ function define_markers!(
             tm[m] = ifelse(rmark>rcrust_val, 2, 1)
             # porosity
             phim[m] = phim0_val
-            if randomized
+            if randomized && randomize_composition
                 phim[m] += phim0_val * (rand(rng)-0.5)
             end
+            phim[m] = clamp(phim[m], Float64(phimin_val), Float64(phimax_val))
             # matrix viscosity
             etavpm[m] = etasolidm_val[tm[m]] # * exp(-αη*phim[m]) # ∇! CHANGE!!!
             # wet solid molar fraction
             XWsolidm0[m] = XWsolidm_init_val[tm[m]]
-            if randomized
+            if randomized && randomize_composition
                 XWsolidm0[m] += XWsolidm_init_val[tm[m]] * (rand(rng)-0.5)
             end
+            XWsolidm0[m] = clamp(XWsolidm0[m], 0.0, 1.0)
             if Xfe_bulk !== nothing
                 Xfe_bulk[m] = Xfe_bulk_val
             end
@@ -1085,6 +1089,8 @@ function define_markers!(
     ksolidm_val=ksolidm,
     start_hrsolidm_val=start_hrsolidm,
     phimin_val::Real=phimin,
+    phimax_val::Real=phimax,
+    randomize_composition::Bool=true,
     rng::AbstractRNG=Random.default_rng(),
 )
     Xfe_bulk = haskey(markers.groups, :metal) ? markers.groups.metal.Xfe_bulk : nothing
@@ -1139,6 +1145,8 @@ function define_markers!(
         ksolidm_val=ksolidm_val,
         start_hrsolidm_val=start_hrsolidm_val,
         phimin_val=phimin_val,
+        phimax_val=phimax_val,
+        randomize_composition=randomize_composition,
         rng=rng,
     )
 
@@ -1296,7 +1304,14 @@ function _apply_marker_metal_and_porosity!(
     k_metal_val::Real,
     rhocp_metal_val::Real,
     rhosolidm_val,
+    XW_m::Real=0.0,
+    reaction_active::Bool=false,
 )
+    f_D = if reaction_active && phi_dry === nothing
+        anhydrous_silicate_volume_fraction(clamp(Float64(XW_m), 0.0, 1.0))
+    else
+        1.0
+    end
     metal_partition_active = metal_partition_cfg !== nothing && metal_partition_cfg.active
     if phi_dry !== nothing &&
         Xfe_bulk !== nothing &&
@@ -1381,7 +1396,7 @@ function _apply_marker_metal_and_porosity!(
                 T_m <= T_eutectic_val + dT_metal_val
                 rhocp_eff_metal += rho_metal_solid_val * L_metal_val / dT_metal_val
             end
-            hr_metal_term = hrmetalm !== nothing ? hrmetalm[tm_m] : 0.0
+            hr_metal_term = hrmetalm !== nothing ? hrmetalm[tm_m] * f_D : 0.0
             if phi_dry === nothing
                 rhototalm[m] = metal_blended_density(rhototalm[m], rho_metal_local, phi_fe)
                 ktotalm[m] = metal_blended_conductivity(ktotalm[m], k_metal_val, phi_fe)
@@ -1415,7 +1430,8 @@ function _apply_marker_metal_and_porosity!(
             phi_fe = Xfe_bulk[m]
             if compute_hr && phi_fe > 0.0
                 if phi_dry === nothing
-                    hrtotalm[m] = (1.0 - phi_fe) * hrtotalm[m] + phi_fe * hrmetalm[tm_m]
+                    hrtotalm[m] =
+                        (1.0 - phi_fe) * hrtotalm[m] + phi_fe * hrmetalm[tm_m] * f_D
                 else
                     hr_rock = (1.0 - phi_fe) * hrsolidm[tm_m] + phi_fe * hrmetalm[tm_m]
                     hrtotalm[m] = (1.0 - phi_dry[m]) * hr_rock
@@ -1424,7 +1440,7 @@ function _apply_marker_metal_and_porosity!(
         elseif compute_hr
             rho_sol = tm_m <= 2 ? rhosolidm_val[tm_m] : 0.0
             phi_fe = chondritic_phi_fe(rho_sol, rho_metal_val)
-            hr_rock = (1.0 - phi_fe) * hrsolidm[tm_m] + phi_fe * hrmetalm[tm_m]
+            hr_rock = ((1.0 - phi_fe) * hrsolidm[tm_m] + phi_fe * hrmetalm[tm_m]) * f_D
             hrtotalm[m] = if phi_dry !== nothing
                 (1.0 - phi_dry[m]) * hr_rock
             else
@@ -1555,6 +1571,8 @@ function compute_marker_properties!(
     thermal_buoyancy::Bool=true,
     alphafluid=nothing,
     tmfluidphase_val::Real=tmfluidphase,
+    rho_ice_val::Real=ρH₂Oᶠ,
+    reaction_active::Bool=false,
     fluid_viscosity_mode::Symbol=:arrhenius,
     fluid_viscosity_Ea::Real=15.0e3,
     fluid_viscosity_T0::Real=293.15,
@@ -1665,7 +1683,7 @@ function compute_marker_properties!(
                 tmfluidphase_val;
                 thermal_buoyancy=thermal_buoyancy,
             ),
-            ρH₂Oᶠⁱ,
+            Float64(rho_ice_val),
         ) # (16.162)
         if rhofluidcur !== nothing
             rhofluidcur[m] = rhofluidm0
@@ -1764,7 +1782,15 @@ function compute_marker_properties!(
             tmfluidphase=tmfluidphase_val,
         )
         etatotalm[m] = max(etamin, etasolidcur, etafluidcur)
-        compute_hr && (hrtotalm[m] = total(hrsolidm[tm[m]], hrfluidm[tm[m]], phim[m]))
+        if compute_hr
+            hr_sol = if reaction_active && phi_dry === nothing
+                hrsolidm[tm[m]] *
+                anhydrous_silicate_volume_fraction(clamp(Float64(XWˢm₀[m]), 0.0, 1.0))
+            else
+                hrsolidm[tm[m]]
+            end
+            hrtotalm[m] = total(hr_sol, hrfluidm[tm[m]], phim[m])
+        end
         k_solid = compute_ksolidm(tkm[m], mode; ksolidm=ksolidm_val)
         k_lattice = if phi_dry === nothing
             ktotal(
@@ -1953,6 +1979,8 @@ function compute_marker_properties!(
             k_metal_val=k_metal_val,
             rhocp_metal_val=rhocp_metal_val,
             rhosolidm_val=rhosolidm_val,
+            XW_m=XWˢm₀[m],
+            reaction_active=reaction_active,
         )
         if phase_tracking_cfg !== nothing &&
             phase_tracking_cfg.active &&

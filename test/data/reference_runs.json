@@ -1,23 +1,23 @@
 {
   "core_formation_benchmark": {
     "degassed_mass": 0.0,
-    "max_temperature": 1350.074544658266,
-    "core_radius": 27972.490387377162,
-    "total_mass": 2.601420290215322e13,
-    "total_energy": 3.9037053641280905e19
+    "max_temperature": 1350.0780867421238,
+    "core_radius": 27972.534110364388,
+    "total_mass": 2.807396954906143e13,
+    "total_energy": 4.149043845482243e19
   },
   "magma_ocean_cooling_turb_on_32": {
     "degassed_mass": 0.0,
-    "max_temperature": 1850.0000114592033,
+    "max_temperature": 1850.0000114694426,
     "core_radius": 0.0,
-    "total_mass": 2.2400230538019785e13,
-    "total_energy": 6.5768550313372615e19
+    "total_mass": 2.2400230116342066e13,
+    "total_energy": 6.576855281453633e19
   },
   "test_quick": {
     "degassed_mass": 0.0,
-    "max_temperature": 173.35491698799,
+    "max_temperature": 172.78976120981574,
     "core_radius": 0.0,
-    "total_mass": 1.960282979271495e13,
-    "total_energy": 1.114710842067909e19
+    "total_mass": 1.9732945447009047e13,
+    "total_energy": 1.1133209972018799e19
   }
 }

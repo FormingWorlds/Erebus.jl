@@ -85,7 +85,10 @@ function _step_thermochemical_reaction!(
             DQPF=state.grids.DQPF,
             DQPFSUM=state.grids.DQPFSUM,
             cfg=cfg.reaction,
+            backload_step1=false,
             dt_prev=dt_prev,
+            tmfluidphase=cfg.thermodynamics.tmfluidphase,
+            rho_ice=cfg.thermodynamics.rho_ice,
         )
     else
         fill!(state.grids.DMP, 0.0)

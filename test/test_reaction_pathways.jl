@@ -56,7 +56,7 @@ _mean(x) = sum(x) / length(x)
     end
 
     @testset "Travis et al. (2018) Mode 3 Reaction Parameters" begin
-        # Literature calibration: Travis et al. (2018) [DOI: 10.1016/j.icarus.2017.12.038]
+        # Literature calibration: Travis et al. (2018) [DOI: 10.1111/maps.13138]
         # Kinetic parameters: Sxo_T = 2.0e-11 s^-1, To_T = 293.0 K, Ea_T = 63.8 kJ/mol
         cfg_t4 = ReactionConfig()
         @test hasproperty(cfg_t4, :Sxo_T)
@@ -1291,5 +1291,366 @@ _mean(x) = sum(x) / length(x)
         react!(mk_off, 0.01 * dtr, 2; rcfg=off, dt_prev=0.5 * dtr)
         @test isapprox(mk_off.XW, mk_off.XW0; rtol=1e-12)
         @test all(isfinite, mk_off.phinewm)
+    end
+
+    @testset "Sub-Freezing Liquid-Water Threshold and Skip-Reaction Invariance" begin
+        c9 = GridCoordinates(GridConfig(; Nx=9, Ny=9, xsize=8_000.0, ysize=8_000.0))
+        marknum = 16
+        pf = fill(1.0e5, c9.Ny1, c9.Nx1)
+        DMP = zeros(Float64, c9.Ny1, c9.Nx1)
+        DHP = zeros(Float64, c9.Ny1, c9.Nx1)
+        DQPF = zeros(Float64, c9.Ny1, c9.Nx1)
+        DMPSUM = zeros(Float64, c9.Ny1, c9.Nx1)
+        DHPSUM = zeros(Float64, c9.Ny1, c9.Nx1)
+        DQPFSUM = zeros(Float64, c9.Ny1, c9.Nx1)
+        WTPSUM = zeros(Float64, c9.Ny1, c9.Nx1)
+
+        # 1. Sub-freezing solid ice (T <= tmfluidphase) never hydrates rock in any mode,
+        #    and XW0 = 0.0 remains 0.0 without eps_comp = 1e-4 bound-water creation
+        for hmode in (1, 2, 3, 9), T_ice in (200.0, 250.0, 273.0)
+            props = setup_marker_properties(marknum, c9)
+            xm, ym, tm, _, _, _, _, phim, phinewm, pfm0, XW, XW0, _ = props
+            tm .= 1
+            xm .= 4_000.0
+            ym .= 4_000.0
+            phim .= 0.35
+            phinewm .= 0.35
+            pfm0 .= 1.0e5
+            XW0 .= 0.0
+            XW .= 0.0
+            tk_ice = fill(T_ice, c9.Ny1, c9.Nx1)
+            rcfg = ReactionConfig(;
+                active=true, hydration_mode=hmode, dtreaction_hydration=1.0e8
+            )
+            perform_thermochemical_reaction!(
+                DMP,
+                DHP,
+                DMPSUM,
+                DHPSUM,
+                WTPSUM,
+                pf,
+                tk_ice,
+                tm,
+                xm,
+                ym,
+                XW0,
+                XW,
+                phim,
+                phinewm,
+                pfm0,
+                marknum,
+                3.15576e11,
+                2,
+                1;
+                coords=c9,
+                DQPF=DQPF,
+                DQPFSUM=DQPFSUM,
+                cfg=rcfg,
+                tmfluidphase=273.0,
+            )
+            @test isapprox(maximum(abs, XW), 0.0; atol=1e-15)
+            @test isapprox(phinewm, phim; rtol=1e-14)
+            @test isapprox(maximum(abs, DHP), 0.0; atol=1e-15)
+            @test isapprox(maximum(abs, DQPF), 0.0; atol=1e-15)
+        end
+
+        # 2. Picard under-relaxation bleed guard on titer > 1 when marker cools <= tmfluidphase
+        props_p = setup_marker_properties(marknum, c9)
+        xm_p, ym_p, tm_p, _, _, _, _, phim_p, phinewm_p, pfm0_p, XW_p, XW0_p, _ = props_p
+        tm_p .= 1
+        xm_p .= 4_000.0
+        ym_p .= 4_000.0
+        phim_p .= 0.35
+        phinewm_p .= 0.05
+        pfm0_p .= 1.0e5
+        XW0_p .= 0.0
+        XW_p .= 0.90
+        perform_thermochemical_reaction!(
+            DMP,
+            DHP,
+            DMPSUM,
+            DHPSUM,
+            WTPSUM,
+            pf,
+            fill(260.0, c9.Ny1, c9.Nx1),
+            tm_p,
+            xm_p,
+            ym_p,
+            XW0_p,
+            XW_p,
+            phim_p,
+            phinewm_p,
+            pfm0_p,
+            marknum,
+            1.0e10,
+            2,
+            2;
+            coords=c9,
+            DQPF=DQPF,
+            DQPFSUM=DQPFSUM,
+            cfg=ReactionConfig(; hydration_mode=9, dtreaction_hydration=1.0e8),
+            tmfluidphase=273.0,
+        )
+        @test isapprox(maximum(abs, XW_p), 0.0; atol=1e-15)
+        @test isapprox(phinewm_p, phim_p; rtol=1e-14)
+        @test isapprox(maximum(abs, DHP), 0.0; atol=1e-15)
+
+        # 3. Custom tmfluidphase threshold discrimination: blocked at 264 K, active at 266 K
+        for (T_try, should_react) in ((264.0, false), (266.0, true))
+            props_c = setup_marker_properties(marknum, c9)
+            xm_c, ym_c, tm_c, _, _, _, _, phim_c, phinewm_c, pfm0_c, XW_c, XW0_c, _ =
+                props_c
+            tm_c .= 1
+            xm_c .= 4_000.0
+            ym_c .= 4_000.0
+            phim_c .= 0.35
+            phinewm_c .= 0.35
+            pfm0_c .= 1.0e5
+            XW0_c .= 0.0
+            XW_c .= 0.0
+            perform_thermochemical_reaction!(
+                DMP,
+                DHP,
+                DMPSUM,
+                DHPSUM,
+                WTPSUM,
+                pf,
+                fill(T_try, c9.Ny1, c9.Nx1),
+                tm_c,
+                xm_c,
+                ym_c,
+                XW0_c,
+                XW_c,
+                phim_c,
+                phinewm_c,
+                pfm0_c,
+                marknum,
+                1.0e10,
+                2,
+                1;
+                coords=c9,
+                DQPF=DQPF,
+                DQPFSUM=DQPFSUM,
+                cfg=ReactionConfig(; hydration_mode=9, dtreaction_hydration=1.0e8),
+                tmfluidphase=265.0,
+            )
+            if should_react
+                @test 0.95 < _mean(XW_c) <= 1.0
+                @test 1.0e-3 < maximum(DHP) < 1.0e2
+            else
+                @test isapprox(_mean(XW_c), 0.0; atol=1e-15)
+                @test isapprox(maximum(abs, DHP), 0.0; atol=1e-15)
+            end
+        end
+
+        # 4. DomainError contracts on invalid tmfluidphase and rho_ice
+        @test_throws DomainError perform_thermochemical_reaction!(
+            DMP,
+            DHP,
+            DMPSUM,
+            DHPSUM,
+            WTPSUM,
+            pf,
+            fill(300.0, c9.Ny1, c9.Nx1),
+            tm_p,
+            xm_p,
+            ym_p,
+            XW0_p,
+            XW_p,
+            phim_p,
+            phinewm_p,
+            pfm0_p,
+            marknum,
+            1.0e8,
+            2,
+            1;
+            coords=c9,
+            tmfluidphase=0.0,
+        )
+        @test_throws DomainError perform_thermochemical_reaction!(
+            DMP,
+            DHP,
+            DMPSUM,
+            DHPSUM,
+            WTPSUM,
+            pf,
+            fill(300.0, c9.Ny1, c9.Nx1),
+            tm_p,
+            xm_p,
+            ym_p,
+            XW0_p,
+            XW_p,
+            phim_p,
+            phinewm_p,
+            pfm0_p,
+            marknum,
+            1.0e8,
+            2,
+            1;
+            coords=c9,
+            rho_ice=-100.0,
+        )
+    end
+
+    @testset "Stoichiometric 26Al and 60Fe Conservation Across Hydration" begin
+        # 1. Exact formula, monotonicity, and error contracts of anhydrous_silicate_volume_fraction
+        f0 = Erebus.anhydrous_silicate_volume_fraction(0.0)
+        f05 = Erebus.anhydrous_silicate_volume_fraction(0.5)
+        f1 = Erebus.anhydrous_silicate_volume_fraction(1.0)
+        @test isapprox(f0, 1.0; atol=1e-16)
+        @test isapprox(f05, Erebus.VDˢ / (0.5 * Erebus.VDˢ + 0.5 * Erebus.VWˢ); rtol=1e-14)
+        @test isapprox(f1, Erebus.VDˢ / Erebus.VWˢ; rtol=1e-14)
+        @test 0.65 < f1 < f05 < f0
+        @test_throws DomainError Erebus.anhydrous_silicate_volume_fraction(-0.01)
+        @test_throws DomainError Erebus.anhydrous_silicate_volume_fraction(1.01)
+        @test_throws DomainError Erebus.anhydrous_silicate_volume_fraction(NaN)
+
+        # 2. Lagrangian parcel 26Al and 60Fe conservation across hydration (XW: 1e-4 -> ~1)
+        cfg_hyd = SimulationConfig(;
+            grid=GridConfig(; Nx=9, Ny=9, xsize=16_000.0, ysize=16_000.0),
+            geometry=GeometryConfig(;
+                spherical_metric=false,
+                spherical_flow=false,
+                gravity_mode=:enclosed_mass,
+                rplanet=6_000.0,
+                rcrust=6_000.0,
+                xcenter=8_000.0,
+                ycenter=8_000.0,
+            ),
+            solver=SolverConfig(; randomize_composition=false, seed=42),
+            thermodynamics=ThermalConfig(;
+                hr_al=true, hr_fe=true, phim0=0.35, rho_ice=1000.0, thermal_buoyancy=false
+            ),
+            materials=MaterialConfig(;
+                tkm0=Erebus.SVector(350.0, 350.0, 170.0),
+                XWsolidm_init=Erebus.SVector(1.0e-4, 1.0e-4, NaN),
+            ),
+            reaction=ReactionConfig(;
+                active=true, hydration_mode=9, dtreaction_hydration=1.0e3
+            ),
+            output=OutputConfig(; savematstep=0, save_final=false),
+        )
+        mktempdir() do outdir
+            st, crd, ws, tio, _ = Erebus.init_simulation(cfg_hyd; output_path=outdir)
+            tio !== nothing && close(tio)
+            st.dt = 1.0e6
+            Erebus.radiogenic_heating!(st, crd, cfg_hyd)
+            core = st.markers.core
+            m_rock = findfirst(m -> core.tm[m] == 1, 1:length(st.markers))
+            phi0 = core.phim[m_rock]
+            xw0 = core.XWsolidm0[m_rock]
+            hr0 = core.hrtotalm[m_rock]
+            @test 1.0e-5 < hr0 < 1.0e-1
+
+            st.grids.tk2 .= 350.0
+            st.grids.pf .= 1.0e5
+            Erebus._step_thermochemical_reaction!(st, crd, cfg_hyd, ws, 1)
+            core.XWsolidm0 .= core.XWsolidm
+            core.phim .= core.phinewm
+            phi1 = core.phim[m_rock]
+            xw1 = core.XWsolidm0[m_rock]
+            @test 0.99 < xw1 <= 1.0
+            @test 1.0e-4 <= phi1 < 0.05
+
+            Erebus.radiogenic_heating!(st, crd, cfg_hyd)
+            hr1 = core.hrtotalm[m_rock]
+            rho_s0 =
+                (Erebus.MD + M_H2O * xw0) / (Erebus.VDˢ * (1.0 - xw0) + Erebus.VWˢ * xw0)
+            rho_s1 =
+                (Erebus.MD + M_H2O * xw1) / (Erebus.VDˢ * (1.0 - xw1) + Erebus.VWˢ * xw1)
+            RV =
+                (rho_s1 * (1.0 - phi1) + 1000.0 * phi1) /
+                (rho_s0 * (1.0 - phi0) + 1000.0 * phi0)
+            # Parcel power per initial reference volume V0 = V1 * RV must be conserved
+            @test isapprox(hr1 / RV, hr0; rtol=1e-13)
+            # Discrimination against unscaled (1 - phi) bug (+45.96% inflation)
+            @test abs(hr1 / RV - hr0) < 1.0e-10 * hr0
+
+            # When reaction.active == false, XWsolidm_init does not alter radiogenic heating
+            cfg_off = SimulationConfig(;
+                grid=cfg_hyd.grid,
+                geometry=cfg_hyd.geometry,
+                solver=cfg_hyd.solver,
+                thermodynamics=cfg_hyd.thermodynamics,
+                materials=MaterialConfig(;
+                    tkm0=Erebus.SVector(350.0, 350.0, 170.0),
+                    XWsolidm_init=Erebus.SVector(0.5, 0.5, NaN),
+                ),
+                reaction=ReactionConfig(; active=false),
+                output=cfg_hyd.output,
+            )
+            st_off, crd_off, _, tio_off, _ = Erebus.init_simulation(
+                cfg_off; output_path=outdir
+            )
+            tio_off !== nothing && close(tio_off)
+            st_off.dt = 1.0e6
+            Erebus.radiogenic_heating!(st_off, crd_off, cfg_off)
+            m_off = findfirst(m -> st_off.markers.core.tm[m] == 1, 1:length(st_off.markers))
+            @test isapprox(
+                st_off.markers.core.hrtotalm[m_off],
+                hr0 / Erebus.anhydrous_silicate_volume_fraction(xw0);
+                rtol=1e-13,
+            )
+        end
+    end
+
+    @testset "Step-1 Outer-Iteration Reaction Enthalpy Preservation & Pore-Ice Mass Continuity" begin
+        cfg_s1 = SimulationConfig(;
+            grid=GridConfig(; Nx=9, Ny=9, xsize=16_000.0, ysize=16_000.0),
+            geometry=GeometryConfig(;
+                spherical_metric=false,
+                spherical_flow=false,
+                gravity_mode=:enclosed_mass,
+                rplanet=6_000.0,
+                rcrust=6_000.0,
+                xcenter=8_000.0,
+                ycenter=8_000.0,
+            ),
+            solver=SolverConfig(; randomize_composition=false, seed=42),
+            thermodynamics=ThermalConfig(;
+                hr_al=false, phim0=0.35, rho_ice=1000.0, thermal_buoyancy=false
+            ),
+            materials=MaterialConfig(;
+                tkm0=Erebus.SVector(350.0, 350.0, 170.0),
+                XWsolidm_init=Erebus.SVector(0.0, 0.0, NaN),
+            ),
+            reaction=ReactionConfig(;
+                active=true,
+                hydration_mode=9,
+                dtreaction_hydration=1.0e3,
+                alpha_relaxation=1.0,
+            ),
+            output=OutputConfig(; savematstep=0, save_final=false),
+        )
+        @test isapprox(ThermalConfig().rho_ice, 1000.0; rtol=1e-12)
+        @test_throws ArgumentError validate_config(
+            SimulationConfig(; thermodynamics=ThermalConfig(; rho_ice=0.0))
+        )
+        @test_throws ArgumentError validate_config(
+            SimulationConfig(; thermodynamics=ThermalConfig(; rho_ice=NaN))
+        )
+
+        mktempdir() do outdir
+            st, crd, ws, tio, _ = Erebus.init_simulation(cfg_s1; output_path=outdir)
+            tio !== nothing && close(tio)
+            st.timestep = 1
+            st.dt = 1.0e6
+            st.grids.tk2 .= 350.0
+            st.grids.pf .= 1.0e5
+            core = st.markers.core
+            m_rock = findfirst(m -> core.tm[m] == 1, 1:length(st.markers))
+
+            Erebus._step_thermochemical_reaction!(st, crd, cfg_s1, ws, 1)
+            dhp_iter1 = maximum(st.grids.DHP)
+            @test 100.0 < dhp_iter1 < 1.0e5
+            @test isapprox(core.XWsolidm0[m_rock], 0.0; atol=1e-15)
+            @test isapprox(core.phim[m_rock], 0.35; rtol=1e-14)
+
+            Erebus._step_thermochemical_reaction!(st, crd, cfg_s1, ws, 2)
+            Erebus._step_thermochemical_reaction!(st, crd, cfg_s1, ws, 3)
+            dhp_iter3 = maximum(st.grids.DHP)
+            @test isapprox(dhp_iter3, dhp_iter1; rtol=1e-12)
+            @test isapprox(core.XWsolidm0[m_rock], 0.0; atol=1e-15)
+        end
     end
 end

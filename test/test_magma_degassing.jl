@@ -1340,6 +1340,7 @@ include("test_helpers.jl")
                 "time.n_steps" => 1,
                 "melting.active" => true,
                 "materials.tkm0" => [1900.0, 1900.0, 200.0],
+                "materials.XWsolidm_init" => [0.0, 0.0, NaN],
                 "volatiles.active" => true,
                 "volatiles.initial_water_wtpct" => 1.0,
                 "volatiles.initial_carbon_ppm" => 25000.0,

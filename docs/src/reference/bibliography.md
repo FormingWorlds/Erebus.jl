@@ -253,9 +253,29 @@ The mathematical foundations, constitutive formulations, and numerical technique
   [https://doi.org/10.1017/CBO9780511843877](https://doi.org/10.1017/CBO9780511843877)  
   *Standard textbook reference for porous flow, thermal convection scaling laws, and planetary thermal evolution.*
 
+- **Bland, P. A., & Travis, B. J. (2017)**. Giant convecting mud balls of the early solar system. *Science Advances*, 3(7), e1602514.  
+  [https://doi.org/10.1126/sciadv.1602514](https://doi.org/10.1126/sciadv.1602514)  
+  *Pseudo-Arrhenius serpentinization kinetics and coupled mud-convection modeling in carbonaceous chondrite parent bodies.*
+
+- **Grimm, R. E., & McSween, H. Y. (1989)**. Water and the thermal evolution of carbonaceous chondrite parent bodies. *Icarus*, 82(2), 244-280.  
+  [https://doi.org/10.1016/0019-1035(89)90038-9](https://doi.org/10.1016/0019-1035(89)90038-9)  
+  *Thermal modeling of ice melting, exothermic aqueous alteration, and hydrothermal heat transport in carbonaceous planetesimals.*
+
+- **Kimura, J., Satoh, R., Terada, K., & Sasaki, S. (2026)**. Growth and thermal evolution of icy planetesimals. *Earth, Planets and Space*, 78(1), 32.  
+  [https://doi.org/10.1186/s40623-025-02348-w](https://doi.org/10.1186/s40623-025-02348-w)  
+  *Coupled thermal evolution of icy planetesimals across pore-ice melting at 273 K, liquid-water-triggered serpentinization, and serpentine dehydration near 773 K.*
+
 - **Travis, B. J., Bland, P. A., Feldman, W. C., & Sykes, M. V. (2018)**. Hydrothermal dynamics in a CM-based model of Ceres. *Meteoritics & Planetary Science*, 53(9), 2008-2032.  
   [https://doi.org/10.1111/maps.13138](https://doi.org/10.1111/maps.13138)  
   *Arrhenius serpentinization kinetics for hydrothermal planetesimal evolution.*
+
+- **Ulmer, P., & Trommsdorff, V. (1995)**. Serpentine Stability to Mantle Depths and Subduction-Related Magmatism. *Science*, 268(5212), 858-861.  
+  [https://doi.org/10.1126/science.268.5212.858](https://doi.org/10.1126/science.268.5212.858)  
+  *Experimental phase equilibria establishing the pressure-dependent univariant dehydration boundary of antigorite serpentine.*
+
+- **Wakita, S., & Sekiya, M. (2011)**. Thermal evolution of icy planetesimals in the solar nebula. *Earth, Planets and Space*, 63(12), 1193-1206.  
+  [https://doi.org/10.5047/eps.2011.08.012](https://doi.org/10.5047/eps.2011.08.012)  
+  *Spherical heat conduction model of chondritic ice-rock planetesimals resolving the 273 K ice-melting plateau, exothermic hydration temperature rise, and 773 K serpentine dehydration plateau.*
 
 ---
 
