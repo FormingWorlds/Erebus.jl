@@ -286,7 +286,7 @@ The second command needs NumPy and Matplotlib.
 <!-- VALIDATION_RECORD_START: spherical_darcy_flow -->
 ```
 
-**Validation record**: `benchmarks/records/spherical_darcy_flow.toml` (Source commit `0dd85285`, config SHA-256 `4efefdf4d7f8`)
+**Validation record**: `benchmarks/records/spherical_darcy_flow.toml` (Source commit `abb8661c`, config SHA-256 `4efefdf4d7f8`)
 
 | Case | Metric | Grid `Nx` | Measured | Reference | Tolerance | Units | Status |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |

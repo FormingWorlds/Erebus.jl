@@ -185,7 +185,7 @@ Because the 2-D and 1-D runs share $\Delta t = 10$ kyr, comparing them isolates 
 <!-- VALIDATION_RECORD_START: core_formation_suite -->
 ```
 
-**Validation record**: `benchmarks/records/core_formation_suite.toml` (Source commit `0dd85285`, config SHA-256 `a48accf5b2a7`)
+**Validation record**: `benchmarks/records/core_formation_suite.toml` (Source commit `abb8661c`, config SHA-256 `a48accf5b2a7`)
 
 | Case | Metric | Grid `Nx` | Measured | Reference | Tolerance | Units | Status |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -379,7 +379,7 @@ These simplifications apply to both `Erebus.jl` and the 1-D reference in the ben
 <!-- VALIDATION_RECORD_START: core_formation -->
 ```
 
-**Validation record**: `benchmarks/records/core_formation.toml` (Source commit `0dd85285`, config SHA-256 `2663ed452d27`)
+**Validation record**: `benchmarks/records/core_formation.toml` (Source commit `abb8661c`, config SHA-256 `2663ed452d27`)
 
 | Case | Metric | Grid `Nx` | Measured | Reference | Tolerance | Units | Status |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |

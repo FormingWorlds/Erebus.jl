@@ -6,7 +6,7 @@
 id = "melting_shell"
 title = "Melting Shell Validation"
 page = "validation/melting_shell.md"
-src_commit = "0dd852856e4329e7ad762eb82c9c2038b4c73a98"
+src_commit = "abb8661cb575b174bc0420f8b6df3764790e78eb"
 timestamp_utc = "2026-11-25T21:33:00Z"
 julia_version = "1.12.7"
 config_sha256 = "df05caade510979377ac6a8f58bc96fc243ed95e68ddf79b0db50ee459b1469a"
