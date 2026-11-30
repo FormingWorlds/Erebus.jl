@@ -81,6 +81,9 @@ $$(\rho C_p)_{\text{eff}} = (1 - X_{\text{fe,bulk}}) (\rho C_p)_{\text{sil}} + X
 
 Solid and liquid metal share baseline $k_{\text{metal}}$ and $(\rho C_p)_{\text{metal}}$.
 
+**Where this is checked.** Constant-density mixture properties and metal latent heat: [Core Formation validation](../validation/core_formation.md).
+Alloy density models (`:sanloup2000`, `:morard2014`): [Core formation benchmark](../reference/benchmarks/core_formation.md).
+
 ### Marker properties with the dry porosity model
 
 How do the pores of the dry porosity model change the silicate and metal mixture above?
@@ -200,6 +203,8 @@ $$\xi(F_m) = 3 s^2 - 2 s^3$$
 
 $$v_{\text{seg}}(F_m) = (1 - \xi) \, v_{\text{perc}} + \xi \, v_{\text{settle}}$$
 
+**Where this is checked.** [Core Formation validation](../validation/core_formation.md).
+
 ---
 
 ## Continuum Transport: Drift-Flux Formulation
@@ -232,7 +237,7 @@ Each substep takes $\Delta t_{\text{sub}} = \min(t_{\text{rem}}, \Delta t_{\text
     5. Map negative cell changes onto molten markers proportionally to molten metal fraction $X_{\text{fem},m}$, and positive changes proportionally to $\phi_{\text{pack}} - X_{\text{fe,bulk},m}$.
     6. Correct roundoff to conserve $\sum_m X_{\text{fe,bulk},m} w_{3\text{D},m}$ within $10^{-12}$.
 
-**Where this is checked.** [Core formation benchmark](../reference/benchmarks/core_formation.md).
+**Where this is checked.** [Core Formation validation](../validation/core_formation.md) and [Core formation benchmark](../reference/benchmarks/core_formation.md).
 
 ---
 
@@ -266,6 +271,8 @@ The thermal solver applies the combined source $Q_{\text{seg}} = Q_{\text{diss}}
 $$\rho C_p \frac{DT}{dt} = \nabla \cdot (K \nabla T) + H_{\text{radio}} + Q_{\text{seg}} + Q_{\text{shear}}$$
 
 **Known limit.** Counterflow conserves bare sensible enthalpy using $(\rho C_p)_m$ and $(\rho C_p)_s$, excluding metal and silicate latent heat across faces with differing melt fractions.
+
+**Where this is checked.** [Core Formation validation](../validation/core_formation.md).
 
 ---
 

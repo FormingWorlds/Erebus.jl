@@ -1039,3 +1039,334 @@ test_name = "test_porosity_henke.jl"
 page = "explanations/porosity_sintering.md"
 number = "0.15689"
 test_name = "test_porosity_henke.jl"
+
+[[entry]]
+page = "validation/core_formation.md"
+number = "1213"
+test_name = "test_validation_core_formation.jl"
+
+[[entry]]
+page = "validation/core_formation.md"
+number = "1263"
+test_name = "test_validation_core_formation.jl"
+
+[[entry]]
+page = "validation/core_formation.md"
+number = "1400"
+test_name = "test_validation_core_formation.jl"
+
+[[entry]]
+page = "validation/core_formation.md"
+number = "1800"
+test_name = "test_validation_core_formation.jl"
+
+[[entry]]
+page = "validation/core_formation.md"
+number = "0.05"
+test_name = "test_validation_core_formation.jl"
+
+[[entry]]
+page = "validation/core_formation.md"
+number = "0.02"
+test_name = "test_validation_core_formation.jl"
+
+[[entry]]
+page = "validation/core_formation.md"
+number = "0.65"
+test_name = "test_validation_core_formation.jl"
+
+[[entry]]
+page = "validation/core_formation.md"
+number = "0.20"
+test_name = "test_validation_core_formation.jl"
+
+[[entry]]
+page = "validation/core_formation.md"
+number = "5700"
+test_name = "test_validation_core_formation.jl"
+
+[[entry]]
+page = "validation/core_formation.md"
+number = "5450"
+test_name = "test_validation_core_formation.jl"
+
+[[entry]]
+page = "validation/core_formation.md"
+number = "3300"
+test_name = "test_validation_core_formation.jl"
+
+[[entry]]
+page = "validation/core_formation.md"
+number = "0.40"
+test_name = "test_validation_core_formation.jl"
+
+[[entry]]
+page = "validation/core_formation.md"
+number = "0.50"
+test_name = "test_validation_core_formation.jl"
+
+[[entry]]
+page = "validation/core_formation.md"
+number = "0.75"
+test_name = "test_validation_core_formation.jl"
+
+[[entry]]
+page = "validation/core_formation.md"
+number = "12.0"
+test_name = "test_validation_core_formation.jl"
+
+[[entry]]
+page = "validation/core_formation.md"
+number = "2.5"
+test_name = "test_validation_core_formation.jl"
+
+[[entry]]
+page = "validation/core_formation.md"
+number = "0.010"
+test_name = "test_validation_core_formation.jl"
+
+[[entry]]
+page = "validation/core_formation.md"
+number = "0.005"
+test_name = "test_validation_core_formation.jl"
+
+[[entry]]
+page = "validation/core_formation.md"
+number = "8.0e4"
+test_name = "test_validation_core_formation.jl"
+
+[[entry]]
+page = "validation/core_formation.md"
+number = "2.5e5"
+test_name = "test_validation_core_formation.jl"
+
+[[entry]]
+page = "validation/core_formation.md"
+number = "20.0"
+test_name = "test_validation_core_formation.jl"
+
+[[entry]]
+page = "validation/core_formation.md"
+number = "45.0"
+test_name = "test_validation_core_formation.jl"
+
+[[entry]]
+page = "validation/core_formation.md"
+number = "22.0"
+test_name = "test_validation_core_formation.jl"
+
+[[entry]]
+page = "validation/core_formation.md"
+number = "42.0"
+test_name = "test_validation_core_formation.jl"
+
+[[entry]]
+page = "validation/core_formation.md"
+number = "89.5"
+test_name = "test_validation_core_formation.jl"
+
+[[entry]]
+page = "validation/core_formation.md"
+number = "10.4"
+test_name = "test_validation_core_formation.jl"
+
+[[entry]]
+page = "validation/core_formation.md"
+number = "27.05"
+test_name = "test_validation_core_formation.jl"
+
+[[entry]]
+page = "validation/core_formation.md"
+number = "5.6"
+test_name = "test_validation_core_formation.jl"
+
+[[entry]]
+page = "validation/core_formation.md"
+number = "6463.30"
+test_name = "test_validation_core_formation.jl"
+
+[[entry]]
+page = "validation/core_formation.md"
+number = "0.0747"
+test_name = "test_validation_core_formation.jl"
+
+[[entry]]
+page = "validation/core_formation.md"
+number = "1365.87"
+test_name = "test_validation_core_formation.jl"
+
+[[entry]]
+page = "validation/core_formation.md"
+number = "24.6"
+test_name = "test_validation_core_formation.jl"
+
+[[entry]]
+page = "validation/core_formation.md"
+number = "33000"
+test_name = "test_validation_core_formation.jl"
+
+[[entry]]
+page = "validation/core_formation.md"
+number = "1652.08"
+test_name = "test_validation_core_formation.jl"
+
+[[entry]]
+page = "validation/core_formation.md"
+number = "1623.77"
+test_name = "test_validation_core_formation.jl"
+
+[[entry]]
+page = "validation/core_formation.md"
+number = "1637.85"
+test_name = "test_validation_core_formation.jl"
+
+[[entry]]
+page = "validation/core_formation.md"
+number = "0.0201"
+test_name = "test_validation_core_formation.jl"
+
+[[entry]]
+page = "validation/core_formation.md"
+number = "0.0012"
+test_name = "test_validation_core_formation.jl"
+
+[[entry]]
+page = "validation/core_formation.md"
+number = "0.9966"
+test_name = "test_validation_core_formation.jl"
+
+[[entry]]
+page = "validation/core_formation.md"
+number = "0.9923"
+test_name = "test_validation_core_formation.jl"
+
+[[entry]]
+page = "validation/core_formation.md"
+number = "0.9994"
+test_name = "test_validation_core_formation.jl"
+
+[[entry]]
+page = "validation/core_formation.md"
+number = "0.62996"
+test_name = "test_validation_core_formation.jl"
+
+[[entry]]
+page = "validation/core_formation.md"
+number = "0.67511"
+test_name = "test_validation_core_formation.jl"
+
+[[entry]]
+page = "validation/core_formation.md"
+number = "1613.6"
+test_name = "test_validation_core_formation.jl"
+
+[[entry]]
+page = "validation/core_formation.md"
+number = "1496.8"
+test_name = "test_validation_core_formation.jl"
+
+[[entry]]
+page = "validation/core_formation.md"
+number = "1787.9"
+test_name = "test_validation_core_formation.jl"
+
+[[entry]]
+page = "validation/core_formation.md"
+number = "1744.0"
+test_name = "test_validation_core_formation.jl"
+
+[[entry]]
+page = "validation/core_formation.md"
+number = "5.0e-5"
+test_name = "test_validation_core_formation.jl"
+
+[[entry]]
+page = "validation/core_formation.md"
+number = "0.08"
+test_name = "test_validation_core_formation.jl"
+
+[[entry]]
+page = "validation/core_formation.md"
+number = "0.63"
+test_name = "test_validation_core_formation.jl"
+
+[[entry]]
+page = "validation/core_formation.md"
+number = "0.71"
+test_name = "test_validation_core_formation.jl"
+
+[[entry]]
+page = "validation/core_formation.md"
+number = "0.51"
+test_name = "test_validation_core_formation.jl"
+
+[[entry]]
+page = "validation/core_formation.md"
+number = "0.59"
+test_name = "test_validation_core_formation.jl"
+
+[[entry]]
+page = "validation/core_formation.md"
+number = "0.630"
+test_name = "test_validation_core_formation.jl"
+
+[[entry]]
+page = "validation/core_formation.md"
+number = "0.675"
+test_name = "test_validation_core_formation.jl"
+
+[[entry]]
+page = "validation/core_formation.md"
+number = "1.0e-7"
+test_name = "test_validation_core_formation.jl"
+
+[[entry]]
+page = "validation/core_formation.md"
+number = "0.006"
+test_name = "test_validation_core_formation.jl"
+
+[[entry]]
+page = "validation/core_formation.md"
+number = "0.003"
+test_name = "test_validation_core_formation.jl"
+
+[[entry]]
+page = "validation/core_formation.md"
+number = "0.3"
+test_name = "test_validation_core_formation.jl"
+
+[[entry]]
+page = "validation/core_formation.md"
+number = "0.98"
+test_name = "test_validation_core_formation.jl"
+
+[[entry]]
+page = "validation/core_formation.md"
+number = "1.02"
+test_name = "test_validation_core_formation.jl"
+
+[[entry]]
+page = "validation/core_formation.md"
+number = "0.12"
+test_name = "test_validation_core_formation.jl"
+
+[[entry]]
+page = "validation/core_formation.md"
+number = "1390.43"
+test_name = "test_validation_core_formation.jl"
+
+[[entry]]
+page = "validation/core_formation.md"
+number = "6680"
+test_name = "test_validation_core_formation.jl"
+
+[[entry]]
+page = "validation/core_formation.md"
+number = "1604.2"
+test_name = "test_validation_core_formation.jl"
+
+[[entry]]
+page = "validation/core_formation.md"
+number = "31700"
+test_name = "test_validation_core_formation.jl"
+

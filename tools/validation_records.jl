@@ -72,6 +72,66 @@ const MAGMA_OCEAN_CONDUCTIVITY_CONFIG_KEYS = (
     "spherical_metric",
 )
 
+const CORE_FORMATION_CONFIG_KEYS = (
+    "Nx",
+    "Nr_reference",
+    "n_steps",
+    "dt_yr",
+    "t_form_yr",
+    "phi_init",
+    "porosity_model",
+    "R_planet_m",
+    "L_box_m",
+    "ratio_al",
+    "Xfe_bulk",
+    "rho_metal_kg_m3",
+    "rho_metal_solid_kg_m3",
+    "L_metal_J_kg",
+    "T_eutectic_K",
+    "dT_metal_K",
+    "k_metal_W_mK",
+    "rhocp_metal_J_m3K",
+    "k_metal_ref_m2",
+    "phi_crit_perc",
+    "phi_residual",
+    "phi_pack",
+    "droplet_diameter_m",
+    "hindered_exponent",
+    "F_settle_start",
+    "F_perc_end",
+    "max_subcycles",
+    "L_melt_J_kg",
+    "T_solidus_K",
+    "T_liquidus_K",
+    "etasolid_Pa_s",
+    "etamin_Pa_s",
+    "eta_fluid_silicate_Pa_s",
+    "T_space_K",
+    "seed",
+    "spherical_metric",
+)
+
+const CORE_FORMATION_SUITE_CONFIG_KEYS = (
+    "tags",
+    "Nx",
+    "R_planet_m",
+    "L_box_m",
+    "t_form_myr",
+    "phi_init",
+    "n_steps",
+    "dt_yr",
+    "Nr_reference",
+    "Xfe_bulk",
+    "k_metal_ref_m2",
+    "droplet_diameter_m",
+    "etasolid_Pa_s",
+    "etamin_Pa_s",
+    "eta_fluid_silicate_Pa_s",
+    "seed",
+    "porosity_model",
+    "spherical_metric",
+)
+
 const REQUIRED_CONFIG_KEYS = Dict{String,NTuple{N,String} where N}(
     "spherical_conduction" => (
         "Nx_coarse",
@@ -223,6 +283,8 @@ const REQUIRED_CONFIG_KEYS = Dict{String,NTuple{N,String} where N}(
     "melting_shell_suite" => MELTING_SHELL_CONFIG_KEYS,
     "magma_ocean_conductivity" => MAGMA_OCEAN_CONDUCTIVITY_CONFIG_KEYS,
     "magma_ocean_conductivity_suite" => MAGMA_OCEAN_CONDUCTIVITY_CONFIG_KEYS,
+    "core_formation" => CORE_FORMATION_CONFIG_KEYS,
+    "core_formation_suite" => CORE_FORMATION_SUITE_CONFIG_KEYS,
 )
 
 const REQUIRED_METRIC_KEYS = (
