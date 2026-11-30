@@ -213,7 +213,11 @@ function compute_thermodynamic_xfer!(
 end # function compute_thermodynamic_xfer!
 
 """
-Compute the anhydrous silicate volume fraction of a hydrous-anhydrous solid grain.
+Compute the ratio of bound-water-free silicate molar volume `VDˢ` to hydrous solid molar volume.
+
+Because 1 mole of hydrous grain combines `1 - XW` moles of dry silicate (`VDˢ`) and `XW` moles
+of serpentine (`VWˢ`), its equivalent anhydrous silicate volume is `VDˢ` (distinct from the
+unreacted dry-mineral fraction `(1 - XW) * VDˢ / Vˢ`).
 
 $(SIGNATURES)
 
@@ -221,7 +225,7 @@ $(SIGNATURES)
 - `XW`: Wet solid molar fraction in `[0, 1]` [-].
 
 # Returns
-- `f_D`: Ratio of anhydrous silicate molar volume `VDˢ` to total solid molar volume [-].
+- `f_D`: Bound-water-free silicate volume ratio `VDˢ / ((1 - XW) * VDˢ + XW * VWˢ)` [-].
 
 # Throws
 - `DomainError`: If `XW` is non-finite or outside `[0, 1]`.

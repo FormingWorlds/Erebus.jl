@@ -1398,7 +1398,8 @@ function _apply_marker_metal_and_porosity!(
                     rhocptotalm[m], rhocp_eff_metal, phi_fe
                 )
                 if compute_hr
-                    hrtotalm[m] = (1.0 - phi_fe) * hrtotalm[m] + phi_fe * hr_metal_term
+                    hrtotalm[m] =
+                        (1.0 - phi_fe) * hrtotalm[m] + phi_fe * hr_metal_term * f_D
                 end
             else
                 solid_frac = 1.0 - phi_dry[m]
@@ -1780,7 +1781,7 @@ function compute_marker_properties!(
             tmfluidphase=tmfluidphase_val,
         )
         etatotalm[m] = max(etamin, etasolidcur, etafluidcur)
-        f_D = if reaction_active && phi_dry === nothing
+        f_D = if compute_hr && reaction_active && phi_dry === nothing
             anhydrous_silicate_volume_fraction(clamp(XWˢm₀[m], 0.0, 1.0))
         else
             1.0
@@ -4922,6 +4923,7 @@ function apply_subgrid_temperature_diffusion!(
     rhocptotalm=nothing,
     ktotalm=nothing,
     fixed=nothing,
+    rho_ice_val::Real=ρH₂Oᶠ,
 )
     (isfinite(dsubgridt) && dsubgridt >= 0.0) ||
         throw(DomainError(dsubgridt, "dsubgridt must be finite and non-negative"))
@@ -4964,7 +4966,11 @@ function apply_subgrid_temperature_diffusion!(
         elseif phi_dry !== nothing
             rhocpsolidm[tm[m]] * (1.0 - phi_dry[m])
         else
-            total(rhocpsolidm[tm[m]], compute_rhocpfluidm(tkm[m], mode), phim[m])
+            total(
+                rhocpsolidm[tm[m]],
+                compute_rhocpfluidm(tkm[m], mode; rho_ice=rho_ice_val),
+                phim[m],
+            )
         end
         @inbounds k_m = if ktotalm !== nothing && ktotalm[m] > 0.0
             ktotalm[m]

@@ -1645,37 +1645,74 @@ _mean(x) = sum(x) / length(x)
                 (rho_s0 * (1.0 - phi0) + 1000.0 * phi0)
             # Parcel power per initial reference volume V0 = V1 * RV must be conserved
             @test isapprox(hr1 / RV, hr0; rtol=1e-13)
-            # True mutant discrimination against unscaled (1 - phi) formula (+45.96% inflation)
-            hr1_unscaled = hr1 / Erebus.anhydrous_silicate_volume_fraction(xw1)
-            @test 1.45 < (hr1_unscaled / RV) / hr0 < 1.47
-
-            # Pure metallic iron marker (Xfe_bulk = 1.0) does not hydrate: 60Fe power is invariant to XW
-            cfg_met = SimulationConfig(;
+            # Independent wrong-formula oracle (reaction.active = false omits f_D: +45.96% inflation)
+            cfg_no_fD = SimulationConfig(;
                 grid=cfg_hyd.grid,
                 geometry=cfg_hyd.geometry,
                 solver=cfg_hyd.solver,
                 thermodynamics=cfg_hyd.thermodynamics,
-                materials=MaterialConfig(;
-                    tkm0=Erebus.SVector(350.0, 350.0, 170.0),
-                    XWsolidm_init=Erebus.SVector(0.8, 0.8, NaN),
-                ),
-                coreformation=CoreFormationConfig(; percolation_active=true, Xfe_bulk=0.20),
-                reaction=ReactionConfig(; active=true),
+                materials=cfg_hyd.materials,
+                reaction=ReactionConfig(; active=false),
                 output=cfg_hyd.output,
             )
-            st_m, crd_m, _, tio_m, _ = Erebus.init_simulation(cfg_met; output_path=outdir)
+            hr_vec_save = copy(core.hrtotalm)
+            Erebus.radiogenic_heating!(st, crd, cfg_no_fD)
+            hr1_unscaled = core.hrtotalm[m_rock]
+            core.hrtotalm .= hr_vec_save
+            @test 1.45 < (hr1_unscaled / RV) / hr0 < 1.47
+
+            # Pre-eutectic hydration with coreformation active also conserves 60Fe parcel power
+            cfg_met = SimulationConfig(;
+                grid=cfg_hyd.grid,
+                geometry=cfg_hyd.geometry,
+                solver=cfg_hyd.solver,
+                thermodynamics=ThermalConfig(;
+                    hr_al=false,
+                    hr_fe=true,
+                    phim0=0.35,
+                    rho_ice=1000.0,
+                    thermal_buoyancy=false,
+                ),
+                materials=MaterialConfig(;
+                    tkm0=Erebus.SVector(350.0, 350.0, 170.0),
+                    XWsolidm_init=Erebus.SVector(1.0e-4, 1.0e-4, NaN),
+                ),
+                coreformation=CoreFormationConfig(; percolation_active=true, Xfe_bulk=0.20),
+                reaction=ReactionConfig(;
+                    active=true, hydration_mode=9, dtreaction_hydration=1.0e3
+                ),
+                output=cfg_hyd.output,
+            )
+            st_m, crd_m, ws_m, tio_m, _ = Erebus.init_simulation(
+                cfg_met; output_path=outdir
+            )
             tio_m !== nothing && close(tio_m)
             st_m.dt = 1.0e6
             m_fe = findfirst(m -> st_m.markers.core.tm[m] == 1, 1:length(st_m.markers))
-            st_m.markers.groups.metal.Xfe_bulk[m_fe] = 1.0
-            st_m.markers.core.XWsolidm0[m_fe] = 0.8
+            phi0_fe = st_m.markers.core.phim[m_fe]
+            xw0_fe = st_m.markers.core.XWsolidm0[m_fe]
             Erebus.radiogenic_heating!(st_m, crd_m, cfg_met)
-            hr_fe_wet = st_m.markers.core.hrtotalm[m_fe]
-            st_m.markers.core.XWsolidm0[m_fe] = 0.0
+            hr0_fe = st_m.markers.core.hrtotalm[m_fe]
+            st_m.grids.tk2 .= 350.0
+            st_m.grids.pf .= 1.0e5
+            Erebus._step_thermochemical_reaction!(st_m, crd_m, cfg_met, ws_m, 1)
+            st_m.markers.core.XWsolidm0 .= st_m.markers.core.XWsolidm
+            st_m.markers.core.phim .= st_m.markers.core.phinewm
+            phi1_fe = st_m.markers.core.phim[m_fe]
+            xw1_fe = st_m.markers.core.XWsolidm0[m_fe]
             Erebus.radiogenic_heating!(st_m, crd_m, cfg_met)
-            hr_fe_dry = st_m.markers.core.hrtotalm[m_fe]
-            @test isapprox(hr_fe_wet, hr_fe_dry; rtol=1e-15)
-            @test 1.0e-7 < hr_fe_wet < 1.0e-2
+            hr1_fe = st_m.markers.core.hrtotalm[m_fe]
+            rho_s0_fe =
+                (Erebus.MD + M_H2O * xw0_fe) /
+                (Erebus.VDˢ * (1.0 - xw0_fe) + Erebus.VWˢ * xw0_fe)
+            rho_s1_fe =
+                (Erebus.MD + M_H2O * xw1_fe) /
+                (Erebus.VDˢ * (1.0 - xw1_fe) + Erebus.VWˢ * xw1_fe)
+            RV_fe =
+                (rho_s1_fe * (1.0 - phi1_fe) + 1000.0 * phi1_fe) /
+                (rho_s0_fe * (1.0 - phi0_fe) + 1000.0 * phi0_fe)
+            @test isapprox(hr1_fe / RV_fe, hr0_fe; rtol=1e-13)
+            @test 1.0e-9 < hr0_fe < 1.0e-5
 
             # When reaction.active == false, XWsolidm_init does not alter radiogenic heating
             cfg_off = SimulationConfig(;

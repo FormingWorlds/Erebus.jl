@@ -10,6 +10,7 @@ function fluid_heat_capacity(cfg::SimulationConfig)
         marker_property_mode;
         rhocpfluidm=cfg.materials.rhocpfluidm,
         tmfluidphase=cfg.thermodynamics.tmfluidphase,
+        rho_ice=cfg.thermodynamics.rho_ice,
     )
 end
 
