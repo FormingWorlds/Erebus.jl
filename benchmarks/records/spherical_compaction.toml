@@ -6,7 +6,7 @@
 id = "spherical_compaction"
 title = "Spherical Compaction Validation"
 page = "validation/spherical_compaction.md"
-src_commit = "0e88ec5715a1b05032403494f7ad33c3b23cc8f4"
+src_commit = "dbfa550bec51c99d41097ce3c30520b014f07244"
 timestamp_utc = "2026-11-25T02:21:37Z"
 julia_version = "1.12.7"
 config_sha256 = "f85bf8912fd0c4ba23606922fc93365b05b63fa23bfb780386439993bb9bb0a0"

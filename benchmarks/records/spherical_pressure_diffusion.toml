@@ -6,7 +6,7 @@
 id = "spherical_pressure_diffusion"
 title = "Spherical Pressure Diffusion Validation"
 page = "validation/spherical_pressure_diffusion.md"
-src_commit = "0e88ec5715a1b05032403494f7ad33c3b23cc8f4"
+src_commit = "dbfa550bec51c99d41097ce3c30520b014f07244"
 timestamp_utc = "2026-11-25T02:24:32Z"
 julia_version = "1.12.7"
 config_sha256 = "d625ac43e5610ccd460d68ce673bedfda2d9c372a672951ef7d61617d99eff6c"

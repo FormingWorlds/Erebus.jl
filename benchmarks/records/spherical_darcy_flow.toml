@@ -6,7 +6,7 @@
 id = "spherical_darcy_flow"
 title = "Spherical Darcy Flow Validation"
 page = "validation/spherical_darcy_flow.md"
-src_commit = "0e88ec5715a1b05032403494f7ad33c3b23cc8f4"
+src_commit = "dbfa550bec51c99d41097ce3c30520b014f07244"
 timestamp_utc = "2026-11-25T02:22:23Z"
 julia_version = "1.12.7"
 config_sha256 = "4efefdf4d7f8ce9674ffd6745bb2d79d4f90a15e4d43230729debe30e24ce2ec"

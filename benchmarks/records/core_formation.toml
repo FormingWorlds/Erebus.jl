@@ -6,7 +6,7 @@
 id = "core_formation"
 title = "Core Formation Validation"
 page = "validation/core_formation.md"
-src_commit = "0e88ec5715a1b05032403494f7ad33c3b23cc8f4"
+src_commit = "dbfa550bec51c99d41097ce3c30520b014f07244"
 timestamp_utc = "2026-11-29T22:18:43Z"
 julia_version = "1.12.7"
 config_sha256 = "2663ed452d2714bba5d39952f88cff889c3fd2bb913c5cced704012301f9f201"
