@@ -1,6 +1,79 @@
 # Radiogenic heating step: radioactive isotope decay power computation and marker heating
 
 """
+Compute volumetric radiogenic heating on rock markers (`tm < 3`) and zero sticky-air markers.
+
+$(SIGNATURES)
+
+# Arguments
+- `hrtotalm`: Output marker volumetric radiogenic heating vector [W/m^3].
+- `tm`: Marker material index vector [-].
+- `phim`: Marker pore-fluid porosity vector [-].
+- `XWsolidm0`: Marker wet silicate molar fraction vector [-].
+- `hrsolidm`, `hrfluidm`, `hrmetalm`: Phase volumetric radiogenic heating vectors [W/m^3].
+- `Xfe_bulk`: Optional marker bulk metallic iron volume fraction vector [-], or `nothing`.
+- `has_dry`: Whether dry sintered porosity (`porosity.model = :henke2012`) is active (`Bool`).
+- `phi_dry`: Marker dry porosity vector used when `has_dry` is `true` [-].
+- `rhosolidm`: Solid silicate reference density per material type [kg/m^3].
+- `rho_metal`: Metallic iron reference density [kg/m^3].
+- `reaction_active`: Whether hydrothermal mineral reactions are active (`Bool`).
+
+# Returns
+- `nothing`
+
+# Throws
+- `DomainError`: If `has_dry == true` and an active `Xfe_bulk[m]` is non-finite or outside `[0, 1]`.
+"""
+function _populate_marker_radiogenic_heating!(
+    hrtotalm::AbstractVector{Float64},
+    tm::AbstractVector{<:Integer},
+    phim::AbstractVector{Float64},
+    XWsolidm0::AbstractVector{Float64},
+    hrsolidm::SVector{3,Float64},
+    hrfluidm::SVector{3,Float64},
+    hrmetalm::SVector{3,Float64};
+    Xfe_bulk=nothing,
+    has_dry::Bool=false,
+    phi_dry=phim,
+    rhosolidm::SVector{3,Float64},
+    rho_metal::Float64,
+    reaction_active::Bool=false,
+)::Nothing
+    @inbounds for m in eachindex(tm)
+        t_m = tm[m]
+        if t_m < 3
+            if Xfe_bulk !== nothing
+                if has_dry
+                    (isfinite(Xfe_bulk[m]) && 0.0 <= Xfe_bulk[m] <= 1.0) || throw(
+                        DomainError(
+                            Xfe_bulk[m],
+                            "Marker bulk metal fraction Xfe_bulk must be finite and in [0, 1]",
+                        ),
+                    )
+                end
+                phi_fe = clamp(Xfe_bulk[m], 0.0, 1.0)
+            else
+                phi_fe = chondritic_phi_fe(rhosolidm[t_m], rho_metal)
+            end
+            f_D = if reaction_active && !has_dry
+                anhydrous_silicate_volume_fraction(clamp(XWsolidm0[m], 0.0, 1.0))
+            else
+                1.0
+            end
+            hr_solid_rock = ((1.0 - phi_fe) * hrsolidm[t_m] + phi_fe * hrmetalm[t_m]) * f_D
+            hrtotalm[m] = if has_dry
+                (1.0 - phi_dry[m]) * hr_solid_rock
+            else
+                (1.0 - phim[m]) * hr_solid_rock + phim[m] * hrfluidm[t_m]
+            end
+        else
+            hrtotalm[m] = 0.0
+        end
+    end
+    return nothing
+end
+
+"""
     radiogenic_heating!(state::SimulationState, coords::GridCoordinates, cfg::SimulationConfig)::Nothing
 
 Compute short-lived radionuclide (26Al and 60Fe) decay power and update marker radiogenic heating.
@@ -12,7 +85,6 @@ With `porosity.model = :henke2012` a rock marker heats as (1 - phi_d) solid rock
 function radiogenic_heating!(
     state::SimulationState, coords::GridCoordinates, cfg::SimulationConfig
 )::Nothing
-    # Empty marker set contract: return immediately with no mutations
     length(state.markers) == 0 && return nothing
 
     timesum = state.timesum
@@ -22,12 +94,8 @@ function radiogenic_heating!(
     (!isfinite(dt) || dt < 0.0) &&
         throw(DomainError(dt, "Timestep dt must be finite and non-negative, got $dt"))
 
-    hr_al = cfg.thermodynamics.hr_al
-    hr_fe = cfg.thermodynamics.hr_fe
-
     tau_al = cfg.thermodynamics.t_half_al / log(2.0)
     tau_fe = cfg.thermodynamics.t_half_fe / log(2.0)
-
     has_metal = haskey(state.markers.groups, :metal)
     w_metal_ref = if has_metal
         metal_volume_to_mass_fraction(
@@ -40,8 +108,8 @@ function radiogenic_heating!(
     end
 
     hrsolidm, hrfluidm, hrmetalm = calculate_radioactive_heating(
-        hr_al,
-        hr_fe,
+        cfg.thermodynamics.hr_al,
+        cfg.thermodynamics.hr_fe,
         timesum;
         dt=dt,
         ratio_al=cfg.thermodynamics.ratio_al,
@@ -59,48 +127,22 @@ function radiogenic_heating!(
     )
 
     core = state.markers.core
-    tm = core.tm
-    phim = core.phim
-    hrtotalm = core.hrtotalm
-    Xfe_bulk = has_metal ? state.markers.groups.metal.Xfe_bulk : nothing
     has_dry = haskey(state.markers.groups, :porosity)
-    phi_dry = has_dry ? state.markers.groups.porosity.phi_d : phim
-
-    @inbounds for m in 1:length(tm)
-        t_m = tm[m]
-        if t_m < 3
-            if Xfe_bulk !== nothing
-                if has_dry
-                    (isfinite(Xfe_bulk[m]) && 0.0 <= Xfe_bulk[m] <= 1.0) || throw(
-                        DomainError(
-                            Xfe_bulk[m],
-                            "Marker bulk metal fraction Xfe_bulk must be finite and in [0, 1]",
-                        ),
-                    )
-                end
-                phi_fe = clamp(Xfe_bulk[m], 0.0, 1.0)
-            else
-                rho_sol = cfg.materials.rhosolidm[t_m]
-                rho_met = cfg.coreformation.rho_metal
-                phi_fe = clamp(
-                    (X_FE_REF_CHONDRITE / rho_met) /
-                    (X_FE_REF_CHONDRITE / rho_met + (1.0 - X_FE_REF_CHONDRITE) / rho_sol),
-                    0.0,
-                    1.0,
-                )
-            end
-            hr_solid_rock = (1.0 - phi_fe) * hrsolidm[t_m] + phi_fe * hrmetalm[t_m]
-            hrtotalm[m] = if has_dry
-                (1.0 - phi_dry[m]) * hr_solid_rock
-            else
-                (1.0 - phim[m]) * hr_solid_rock + phim[m] * hrfluidm[t_m]
-            end
-        else
-            # Sticky air / space
-            hrtotalm[m] = 0.0
-        end
-    end
-
+    _populate_marker_radiogenic_heating!(
+        core.hrtotalm,
+        core.tm,
+        core.phim,
+        core.XWsolidm0,
+        hrsolidm,
+        hrfluidm,
+        hrmetalm;
+        Xfe_bulk=has_metal ? state.markers.groups.metal.Xfe_bulk : nothing,
+        has_dry=has_dry,
+        phi_dry=has_dry ? state.markers.groups.porosity.phi_d : core.phim,
+        rhosolidm=cfg.materials.rhosolidm,
+        rho_metal=cfg.coreformation.rho_metal,
+        reaction_active=cfg.reaction.active,
+    )
     return nothing
 end
 

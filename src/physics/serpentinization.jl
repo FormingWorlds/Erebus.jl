@@ -213,6 +213,31 @@ function compute_thermodynamic_xfer!(
 end # function compute_thermodynamic_xfer!
 
 """
+Compute the ratio of bound-water-free silicate molar volume `VDˢ` to hydrous solid molar volume.
+
+Because 1 mole of hydrous grain combines `1 - XW` moles of dry silicate (`VDˢ`) and `XW` moles
+of serpentine (`VWˢ`), its equivalent anhydrous silicate volume is `VDˢ` (distinct from the
+unreacted dry-mineral fraction `(1 - XW) * VDˢ / Vˢ`).
+
+$(SIGNATURES)
+
+# Arguments
+- `XW`: Wet solid molar fraction in `[0, 1]` [-].
+
+# Returns
+- `f_D`: Bound-water-free silicate volume ratio `VDˢ / ((1 - XW) * VDˢ + XW * VWˢ)` [-].
+
+# Throws
+- `DomainError`: If `XW` is non-finite or outside `[0, 1]`.
+"""
+@inline function anhydrous_silicate_volume_fraction(XW::Real)::Float64
+    (isfinite(XW) && 0.0 <= XW <= 1.0) ||
+        throw(DomainError(XW, "Wet solid molar fraction XW must be finite and in [0, 1]"))
+    xw = Float64(XW)
+    return VDˢ / ((1.0 - xw) * VDˢ + xw * VWˢ)
+end
+
+"""
 Compute the maximum wet solid molar fraction reachable by consuming available pore water.
 
 $(SIGNATURES)
@@ -244,6 +269,183 @@ $(SIGNATURES)
 end
 
 """
+Advance fluid-silicate hydration/dehydration on one rock marker and scatter P-node sources.
+
+$(SIGNATURES)
+
+# Arguments
+- `m`: Marker index (`Int`).
+- `i`, `j`: Lower-left P-node indices (`Int`).
+- `weights`: 4-node bilinear interpolation weights [-].
+- `tknm`: Marker temperature interpolated from P-nodes [K].
+- `pfnm`: Relaxed marker fluid pressure [Pa].
+- `XWˢm₀`: Step-start marker wet silicate molar fraction vector [-].
+- `XWˢm`: Current-iterate marker wet silicate molar fraction vector [-].
+- `phim`: Step-start marker pore-fluid porosity vector [-].
+- `phinewm`: Updated marker pore-fluid porosity vector [-].
+- `DMPSUM`: P-node volumetric mass-transfer accumulator [1/s].
+- `DHPSUM`: P-node reaction enthalpy-transfer accumulator [W/m^3].
+- `DQPFSUM`: Optional P-node Darcy fluid source accumulator [1/s], or `nothing`.
+- `react_cfg`: Thermochemical reaction configuration (`ReactionConfig`).
+- `Δt`: Current computational timestep [s].
+- `dt_prev`: Timestep of the previous outer iteration [s].
+- `timestep`: Current simulation step index (`Int`).
+- `titer`: Current outer thermochemical iteration index (`Int`).
+- `backload_step1`: Whether step 1 overwrites `XWˢm₀` and `phim` in place (`Bool`).
+- `T_melt`: Pore water-ice melting threshold temperature [K].
+- `rho_ice_f`: Frozen pore-ice density below `T_melt` [kg/m^3].
+- `VH2O_ice`: Molar volume of frozen pore ice below `T_melt` [m^3/mol].
+
+# Returns
+- `nothing`
+
+# Throws
+- `DomainError`: If `XWˢm₀[m]` is non-finite or outside `[0, 1]`, or kinetic inputs violate bounds.
+"""
+@inline function _react_single_marker!(
+    m::Int,
+    i::Int,
+    j::Int,
+    weights,
+    tknm::Float64,
+    pfnm::Float64;
+    XWˢm₀,
+    XWˢm,
+    phim,
+    phinewm,
+    DMPSUM,
+    DHPSUM,
+    DQPFSUM,
+    react_cfg::ReactionConfig,
+    Δt::Float64,
+    dt_prev::Float64,
+    timestep::Int,
+    titer::Int,
+    backload_step1::Bool,
+    T_melt::Float64,
+    rho_ice_f::Float64,
+    VH2O_ice::Float64,
+)::Nothing
+    if !(0.0 <= XWˢm₀[m] <= 1.0)
+        throw(
+            DomainError(XWˢm₀[m], "Marker wet solid fraction must be in [0, 1] and non-NaN")
+        )
+    end
+    eps_comp = 1.0e-4
+    alpha_rel = react_cfg.alpha_relaxation
+    XWˢm₀_cl = clamp(XWˢm₀[m], eps_comp, 1.0 - eps_comp)
+    XDˢm₀ = 1.0 - XWˢm₀_cl
+
+    VH₂O = ifelse(tknm > T_melt, VH₂Oᶠ, VH2O_ice)
+    ρᶠ₀ = ifelse(tknm > T_melt, ρH₂Oᶠ, rho_ice_f)
+
+    KWD_eq = compute_reaction_constant(tknm, pfnm, 0.0; cfg=react_cfg)
+    XW_eq = inv(KWD_eq + 1.0)
+    is_hydration = XW_eq > XWˢm₀_cl
+    is_dehydration = XW_eq < XWˢm₀_cl
+
+    # Frozen solid pore ice cannot hydrate silicate rock; bypass eps_comp and Picard blend.
+    frozen = is_hydration && tknm <= T_melt
+    rx_active = is_hydration ? react_cfg.hydration_active : react_cfg.dehydration_active
+    skip_rx = !(is_hydration || is_dehydration) || !rx_active
+    if frozen ||
+        (skip_rx && (titer == 1 || isapprox(XWˢm[m], XWˢm₀[m]; atol=1.0e-15, rtol=0.0)))
+        XWˢm[m] = XWˢm₀[m]
+        phinewm[m] = phim[m]
+        return nothing
+    end
+    Δtr = if skip_rx
+        1.0e30
+    else
+        mode = is_hydration ? react_cfg.hydration_mode : react_cfg.dehydration_mode
+        compute_Δtreaction(tknm, phim[m], mode; cfg=react_cfg, is_hydration=is_hydration)
+    end
+
+    Xᶠ₀ =
+        phim[m] * (XWˢm₀_cl * VWˢ + XDˢm₀ * VDˢ) /
+        ((1.0 - phim[m]) * VH₂O + phim[m] * (XWˢm₀_cl * VWˢ + XDˢm₀ * VDˢ))
+    Xˢ₀ = 1.0 - Xᶠ₀
+    XH₂Oᵗ = (XWˢm₀_cl * Xˢ₀ + Xᶠ₀) / (1.0 + XWˢm₀_cl * Xˢ₀)
+    XDᵗ = 1.0 - XH₂Oᵗ
+    ρˢ₀ = (MD + MH₂O * XWˢm₀_cl) / (VDˢ * XDˢm₀ + VWˢ * XWˢm₀_cl)
+
+    XWˢm₁ = if skip_rx
+        XWˢm₀_cl
+    else
+        ΔGWD_star = compute_gibbs_free_energy(
+            tknm, pfnm, XDˢm₀, XWˢm₀_cl, Δt, Δtr; cfg=react_cfg
+        )
+        KWD_star = compute_reaction_constant(tknm, pfnm, ΔGWD_star; cfg=react_cfg)
+        inv(KWD_star + 1.0)
+    end
+
+    XW_max = _max_hydration_wet_fraction(XWˢm₀_cl, XH₂Oᵗ, XDᵗ, phim[m], VH₂O, eps_comp)
+    XWˢm₁ = clamp(XWˢm₁, eps_comp, ifelse(XWˢm₁ > XWˢm₀_cl, XW_max, 1.0 - eps_comp))
+
+    XWˢm₁_rel = if titer > 1
+        XW_p = clamp(XWˢm[m], eps_comp, 1.0 - eps_comp)
+        XW_c = clamp(XW_eq, eps_comp, ifelse(XW_eq > XWˢm₀_cl, XW_max, 1.0 - eps_comp))
+        L0 = log((1.0 - XWˢm₀_cl) / XWˢm₀_cl)
+        t_c = Δtr * (log((1.0 - XW_c) / XW_c) - L0) / (log(KWD_eq) - L0)
+        scale = min(Δt, t_c) / min(dt_prev, t_c)
+        same_xw_p = isapprox(XW_p, XWˢm₀_cl; atol=1.0e-15, rtol=0.0)
+        unit_scale = isapprox(scale, 1.0; atol=1.0e-15, rtol=0.0)
+        XW_prev_s = if skip_rx || same_xw_p || !(t_c > 0.0) || unit_scale
+            XW_p
+        else
+            L_s = L0 + (log((1.0 - XW_p) / XW_p) - L0) * scale
+            inv(exp(L_s) + 1.0)
+        end
+        XW_prev = clamp(
+            XW_prev_s, eps_comp, ifelse(XW_prev_s > XWˢm₀_cl, XW_max, 1.0 - eps_comp)
+        )
+        alpha_rel * XWˢm₁ + (1.0 - alpha_rel) * XW_prev
+    else
+        XWˢm₁
+    end
+    XWˢm₁_star = clamp(
+        XWˢm₁_rel, eps_comp, ifelse(XWˢm₁_rel > XWˢm₀_cl, XW_max, 1.0 - eps_comp)
+    )
+    XDˢm₁_star = 1.0 - XWˢm₁_star
+
+    Xˢ₁ = clamp(XDᵗ / (1.0 - XDᵗ * XWˢm₁_star), 0.0, 1.0)
+    Xᶠ₁ = 1.0 - Xˢ₁
+
+    if 0.0 < Xᶠ₁ < 1.0
+        unchanged_xw = isapprox(XWˢm₁_star, XWˢm₀_cl; atol=1.0e-15, rtol=0.0)
+        if unchanged_xw && (XWˢm₀[m] <= eps_comp || XWˢm₀[m] >= 1.0 - eps_comp)
+            XWˢm[m] = XWˢm₀[m]
+            phinewm[m] = phim[m]
+            return nothing
+        end
+        ϕ₁ = Xᶠ₁ * VH₂O / (Xᶠ₁ * VH₂O + Xˢ₁ * (XWˢm₁_star * VWˢ + XDˢm₁_star * VDˢ))
+        ϕ_new = clamp(ϕ₁, phimin, phimax)
+        ρˢ₁ = (MD + MH₂O * XWˢm₁_star) / (VDˢ * XDˢm₁_star + VWˢ * XWˢm₁_star)
+        RV = (ρˢ₁ * (1.0 - ϕ_new) + ρᶠ₀ * ϕ_new) / (ρˢ₀ * (1.0 - phim[m]) + ρᶠ₀ * phim[m])
+        Γmass = (ρˢ₀ * RV * (1.0 - phim[m]) - ρˢ₁ * (1.0 - ϕ_new)) / Δt
+        ΔMm = react_cfg.fluid_overpressure_coupling ? (-Γmass / ρˢ₁) : ((1.0 - RV) / Δt)
+        dh_rxn = react_cfg.delta_H / MH₂O
+        ΔHm = ifelse(unchanged_xw, zero(0.0), -Γmass * dh_rxn)
+        ΔQmᶠ = Γmass / ρᶠ₀
+
+        XWˢm[m] = XWˢm₁_star
+        phinewm[m] = ϕ_new
+
+        if backload_step1 && timestep == 1
+            XWˢm₀[m] = XWˢm[m]
+            phim[m] = phinewm[m]
+        end
+
+        interpolate_add_to_grid!(i, j, weights, ΔMm, DMPSUM)
+        interpolate_add_to_grid!(i, j, weights, ΔHm, DHPSUM)
+        if DQPFSUM !== nothing
+            interpolate_add_to_grid!(i, j, weights, ΔQmᶠ, DQPFSUM)
+        end
+    end
+    return nothing
+end
+
+"""
 Perform hydrothermomechanical iterations to time step thermal field at P nodes.
 
 $(SIGNATURES)
@@ -254,9 +456,9 @@ $(SIGNATURES)
     - DHP: enthalpy transfer/latent heating term at P nodes
     - DMPSUM: interpolation of DMP (mass transfer term) at P nodes
     - DHPSUM: interpolation of DHP (enthalpy transfer term) at P nodes
-    - WTPSUM: interpolation weights at P nodes 
+    - WTPSUM: interpolation weights at P nodes
     - pf: fluid pressure at P nodes
-    - tk2: next temperature at P nodes 
+    - tk2: next temperature at P nodes
     - tm: type of markers
     - xm: x-coordinate of markers
     - ym: y-coordinate of markers
@@ -273,6 +475,8 @@ $(SIGNATURES)
       or the pore-water ceiling stops the clamped path (default `Δt`, no scaling)
     - timestep: current time step
     - titer: current thermochemical iteration number
+    - tmfluidphase: pore water-ice melting threshold [K]
+    - rho_ice: frozen pore-ice density below `tmfluidphase` [kg/m^3]
 
 # Returns
 
@@ -304,6 +508,8 @@ function perform_thermochemical_reaction!(
     cfg=nothing,
     backload_step1::Bool=true,
     dt_prev::Real=Δt,
+    tmfluidphase::Real=Erebus.tmfluidphase,
+    rho_ice::Real=ρH₂Oᶠ,
 )
     react_cfg = if cfg === nothing
         ReactionConfig()
@@ -318,6 +524,10 @@ function perform_thermochemical_reaction!(
     (isfinite(Δt) && Δt > 0.0) || throw(DomainError(Δt, "Δt must be positive and finite"))
     (isfinite(dt_prev) && dt_prev > 0.0) ||
         throw(DomainError(dt_prev, "dt_prev must be positive and finite"))
+    (isfinite(tmfluidphase) && tmfluidphase > 0.0) ||
+        throw(DomainError(tmfluidphase, "tmfluidphase must be positive and finite"))
+    (isfinite(rho_ice) && rho_ice > 0.0) ||
+        throw(DomainError(rho_ice, "rho_ice must be positive and finite"))
 
     if !react_cfg.active
         DMP .= zero(0.0)
@@ -328,17 +538,18 @@ function perform_thermochemical_reaction!(
         return nothing
     end
 
-    # reset interpolation arrays
     reset_thermochemical_properties!(DMPSUM, DHPSUM, WTPSUM, DQPFSUM)
     @unpack_coords coords xp yp dx dy jmin_p jmax_p imin_p imax_p
 
     pfcoeff_val = react_cfg.pfcoeff
     p_cav = react_cfg.p_cavitation
-    alpha_rel = react_cfg.alpha_relaxation
-    eps_comp = 1.0e-4
     has_grid_pf = any(!iszero, pf)
+    dt_f = Float64(Δt)
+    dt_prev_f = Float64(dt_prev)
+    T_melt = Float64(tmfluidphase)
+    rho_ice_f = Float64(rho_ice)
+    VH2O_ice = MH₂O / rho_ice_f
 
-    # iterate over markers
     @inbounds begin
         for m in 1:1:marknum
             i, j, weights = fix_weights(
@@ -355,202 +566,46 @@ function perform_thermochemical_reaction!(
             )
             interpolate_add_to_grid!(i, j, weights, one(1.0), WTPSUM)
             if tm[m] < 3
-                # interpolate temperature from P nodes
                 tknm = dot4(grid_vector(i, j, tk2), weights)
-                # interpolate fluid pressure from P nodes with cavitation floor
                 pfnm = if has_grid_pf
                     max(-p_cav, dot4(grid_vector(i, j, pf), weights))
                 else
                     max(-p_cav, pfm₀[m])
                 end
-                # factor in previous iteration marker fluid pressure
                 if titer > 2
                     pfnm = pfnm * (1.0 - pfcoeff_val) + pfm₀[m] * pfcoeff_val
                 end
-                # store current marker fluid pressure for next iteration
                 pfm₀[m] = pfnm
 
-                # compute bulk composition of solid and fluid system
-                if isnan(XWˢm₀[m]) || !(0.0 <= XWˢm₀[m] <= 1.0)
-                    throw(
-                        DomainError(
-                            XWˢm₀[m],
-                            "Marker wet solid fraction must be in [0, 1] and non-NaN",
-                        ),
-                    )
-                end
-                # clamp previous wet solid molar fraction to interior (prevent singular logs)
-                XWˢm₀_cl = clamp(XWˢm₀[m], eps_comp, 1.0 - eps_comp)
-                XDˢm₀ = 1.0 - XWˢm₀_cl
-
-                # get fluid molar volume
-                VH₂O = ifelse(tknm > tmfluidphase, VH₂Oᶠ, VH₂Oᶠⁱ)
-                # compute previous fluid molar fraction (16.164)
-                Xᶠ₀ =
-                    phim[m] * (XWˢm₀_cl * VWˢ + XDˢm₀ * VDˢ) /
-                    ((1.0 - phim[m]) * VH₂O + phim[m] * (XWˢm₀_cl * VWˢ + XDˢm₀ * VDˢ))
-                # compute previous equilibrium solid molar fraction (16.150)
-                Xˢ₀ = 1.0 - Xᶠ₀
-                # compute previous water molar fraction (16.147)
-                XH₂Oᵗ = (XWˢm₀_cl * Xˢ₀ + Xᶠ₀) / (1.0 + XWˢm₀_cl * Xˢ₀)
-                # compute dry solid molar fraction (16.149)
-                XDᵗ = 1.0 - XH₂Oᵗ
-                # compute previous solid density (16.161)
-                ρˢ₀ = (MD + MH₂O * XWˢm₀_cl) / (VDˢ * XDˢm₀ + VWˢ * XWˢm₀_cl)
-                # compute previous fluid density (16.162)
-                ρᶠ₀ = ifelse(tknm > tmfluidphase, ρH₂Oᶠ, ρH₂Oᶠⁱ)
-
-                # Continuous equilibrium state
-                KWD_eq = compute_reaction_constant(tknm, pfnm, 0.0; cfg=react_cfg)
-                XW_eq = inv(KWD_eq + 1.0)
-
-                # Select kinetic rate timescale based on continuous affinity direction
-                is_hydration = XW_eq > XWˢm₀_cl
-                is_dehydration = XW_eq < XWˢm₀_cl
-
-                skip_rx = false
-                Δtr = 1.0e30
-                if is_hydration
-                    if !react_cfg.hydration_active
-                        skip_rx = true
-                    else
-                        mode = react_cfg.hydration_mode
-                        Δtr = compute_Δtreaction(
-                            tknm, phim[m], mode; cfg=react_cfg, is_hydration=true
-                        )
-                    end
-                elseif is_dehydration
-                    if !react_cfg.dehydration_active
-                        skip_rx = true
-                    else
-                        mode = react_cfg.dehydration_mode
-                        Δtr = compute_Δtreaction(
-                            tknm, phim[m], mode; cfg=react_cfg, is_hydration=false
-                        )
-                    end
-                end
-
-                if skip_rx
-                    XWˢm₁ = XWˢm₀_cl
-                else
-                    # Finite-rate relaxation kinetics
-                    ΔGWD_star = compute_gibbs_free_energy(
-                        tknm, pfnm, XDˢm₀, XWˢm₀_cl, Δt, Δtr; cfg=react_cfg
-                    )
-                    KWD_star = compute_reaction_constant(
-                        tknm, pfnm, ΔGWD_star; cfg=react_cfg
-                    )
-                    XWˢm₁ = inv(KWD_star + 1.0)
-                end
-
-                # Clamp reacted fraction to interior and available pore water ceiling
-                XW_max = _max_hydration_wet_fraction(
-                    XWˢm₀_cl, XH₂Oᵗ, XDᵗ, phim[m], VH₂O, eps_comp
+                _react_single_marker!(
+                    m,
+                    i,
+                    j,
+                    weights,
+                    tknm,
+                    pfnm;
+                    XWˢm₀=XWˢm₀,
+                    XWˢm=XWˢm,
+                    phim=phim,
+                    phinewm=phinewm,
+                    DMPSUM=DMPSUM,
+                    DHPSUM=DHPSUM,
+                    DQPFSUM=DQPFSUM,
+                    react_cfg=react_cfg,
+                    Δt=dt_f,
+                    dt_prev=dt_prev_f,
+                    timestep=Int(timestep),
+                    titer=Int(titer),
+                    backload_step1=backload_step1,
+                    T_melt=T_melt,
+                    rho_ice_f=rho_ice_f,
+                    VH2O_ice=VH2O_ice,
                 )
-                XWˢm₁ = clamp(
-                    XWˢm₁, eps_comp, ifelse(XWˢm₁ > XWˢm₀_cl, XW_max, 1.0 - eps_comp)
-                )
+            end
+        end
 
-                # Picard under-relaxation on reacted wet silicate fraction across iterations
-                XWˢm₁_rel = if titer > 1
-                    # ln(XD/XW) moves linearly in time until Δtr or the clamp stops it at t_c:
-                    # scale the previous log-odds by min(dt, t_c) / min(dt_prev, t_c)
-                    XW_p = clamp(XWˢm[m], eps_comp, 1.0 - eps_comp)
-                    XW_c = clamp(
-                        XW_eq,
-                        eps_comp,
-                        ifelse(XW_eq > XWˢm₀_cl, XW_max, 1.0 - eps_comp),
-                    )
-                    L0 = log((1.0 - XWˢm₀_cl) / XWˢm₀_cl)
-                    t_c = Δtr * (log((1.0 - XW_c) / XW_c) - L0) / (log(KWD_eq) - L0)
-                    scale = min(Δt, t_c) / min(dt_prev, t_c)
-                    XW_prev_s =
-                        if skip_rx || XW_p == XWˢm₀_cl || !(t_c > 0.0) || scale == 1.0
-                            XW_p
-                        else
-                            L_s = L0 + (log((1.0 - XW_p) / XW_p) - L0) * scale
-                            inv(exp(L_s) + 1.0)
-                        end
-                    XW_prev = clamp(
-                        XW_prev_s,
-                        eps_comp,
-                        ifelse(XW_prev_s > XWˢm₀_cl, XW_max, 1.0 - eps_comp),
-                    )
-                    alpha_rel * XWˢm₁ + (1.0 - alpha_rel) * XW_prev
-                else
-                    XWˢm₁
-                end
-                XWˢm₁_star = clamp(
-                    XWˢm₁_rel,
-                    eps_comp,
-                    ifelse(XWˢm₁_rel > XWˢm₀_cl, XW_max, 1.0 - eps_comp),
-                )
-                XDˢm₁_star = 1.0 - XWˢm₁_star
-
-                # compute reacted total solid molar fraction (16.154)
-                Xˢ₁ = clamp(XDᵗ / (1.0 - XDᵗ * XWˢm₁_star), 0.0, 1.0)
-                # compute reacted fluid molar fraction (16.155)
-                Xᶠ₁ = 1.0 - Xˢ₁
-
-                # only process fluid-bearing rocks
-                if 0.0 < Xᶠ₁ < 1.0
-                    # compute reacted equilibrium porosity (16.156)
-                    ϕ₁ =
-                        Xᶠ₁ * VH₂O /
-                        (Xᶠ₁ * VH₂O + Xˢ₁ * (XWˢm₁_star * VWˢ + XDˢm₁_star * VDˢ))
-                    ϕ_new = clamp(ϕ₁, phimin, phimax)
-
-                    # compute equilibrium solid density (16.161)
-                    ρˢ₁ = (MD + MH₂O * XWˢm₁_star) / (VDˢ * XDˢm₁_star + VWˢ * XWˢm₁_star)
-                    # compute equilibrium fluid density (16.162)
-                    ρᶠ₁ = ifelse(tknm > tmfluidphase, ρH₂Oᶠ, ρH₂Oᶠⁱ)
-                    # compute previous-to-reacted-equilibrium volume ratio (16.106)
-                    RV =
-                        (ρˢ₁ * (1.0 - ϕ_new) + ρᶠ₁ * ϕ_new) /
-                        (ρˢ₀ * (1.0 - phim[m]) + ρᶠ₀ * phim[m])
-                    # compute mass transfer rate (16.103)
-                    Γmass = (ρˢ₀ * RV * (1.0 - phim[m]) - ρˢ₁ * (1.0 - ϕ_new)) / Δt
-                    # compute solid or bulk continuity source term
-                    ΔMm = if react_cfg.fluid_overpressure_coupling
-                        -Γmass / ρˢ₁
-                    else
-                        (1.0 - RV) / Δt
-                    end
-
-                    # Specific reaction enthalpy per kg pure water [J/kg]
-                    dh_rxn = (react_cfg === nothing ? ΔHWD : react_cfg.delta_H) / MH₂O
-
-                    # Latent heat transfer term DHP (positive for exothermic hydration)
-                    ΔHm = ifelse(XWˢm₁_star == XWˢm₀_cl, zero(0.0), -Γmass * dh_rxn)
-
-                    # Fluid continuity exchange diagnostic DQPF (water mass exchange into pore space)
-                    Γwater = Γmass
-                    ΔQmᶠ = Γwater / ρᶠ₁
-
-                    # update wet solid molar fraction
-                    XWˢm[m] = XWˢm₁_star
-                    # update porosity
-                    phinewm[m] = ϕ_new
-
-                    # backload properties during first timestep only when requested
-                    if backload_step1 && timestep == 1
-                        XWˢm₀[m] = XWˢm[m]
-                        phim[m] = phinewm[m]
-                    end
-
-                    # interpolate terms to P nodes
-                    interpolate_add_to_grid!(i, j, weights, ΔMm, DMPSUM)
-                    interpolate_add_to_grid!(i, j, weights, ΔHm, DHPSUM)
-                    if DQPFSUM !== nothing
-                        interpolate_add_to_grid!(i, j, weights, ΔQmᶠ, DQPFSUM)
-                    end
-                end
-            end # if tm[m] < 3
-        end # for m=1:1:marknum
-
-        # compute thermodynamic properties at P nodes
         compute_thermodynamic_xfer!(DMPSUM, DHPSUM, WTPSUM, DMP, DHP, DQPFSUM, DQPF)
-    end # @inbounds
+    end
     @info "min/max mass transfer term" extrema(DMP)
     @info "min/max enthalpy transfer term" extrema(DHP)
     if DQPF !== nothing

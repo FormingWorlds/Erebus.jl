@@ -119,6 +119,7 @@ Base.@kwdef struct SolverConfig
     etamax::Float64 = 1.0e+23
     dsubgridt::Float64 = 1.0
     dsubgrids::Float64 = 0.0
+    randomize_composition::Bool = true
     p2m_mode::Symbol = :tiled
     tile_size::Int = 4
     hydromech_solver::Symbol = :direct
@@ -223,6 +224,7 @@ Base.@kwdef struct ThermalConfig
     tmsolidphase::Float64 = 1400.0
     tmfluidphase::Float64 = 273.0
     Lᶠ::Float64 = 333.55e3
+    rho_ice::Float64 = 1000.0
     phim0::Float64 = 0.2
     thermal_buoyancy::Bool = true
     fluid_viscosity_mode::Symbol = :arrhenius
@@ -1729,6 +1731,36 @@ function _validate_surface_temperature(cfg)
 end
 
 """
+Validate that rock entries of `materials.XWsolidm_init` lie in `[0, 1]` and air entry is `NaN` or `>= 0`.
+
+$(SIGNATURES)
+
+# Arguments
+- `xw`: 3-element initial solid water molar fraction vector [-].
+
+# Returns
+- `nothing`
+
+# Throws
+- `ArgumentError`: If rock entries `1:2` are outside `[0, 1]` or non-finite, or air entry `3` is negative.
+"""
+function _validate_xwsolid_init(xw::SVector{3,Float64})::Nothing
+    for idx in (1, 2)
+        (isfinite(xw[idx]) && 0.0 <= xw[idx] <= 1.0) || throw(
+            ArgumentError(
+                "materials.XWsolidm_init[$idx] must be finite and in [0, 1], got $(xw[idx])",
+            ),
+        )
+    end
+    (isnan(xw[3]) || (isfinite(xw[3]) && xw[3] >= 0.0)) || throw(
+        ArgumentError(
+            "materials.XWsolidm_init[3] must be NaN or finite >= 0, got $(xw[3])"
+        ),
+    )
+    return nothing
+end
+
+"""
 Validates physical bounds and numerical consistency of a `SimulationConfig`.
 
 $(SIGNATURES)
@@ -1858,6 +1890,7 @@ function validate_config(cfg::SimulationConfig)
         ),
     )
     @check_positive cfg.thermodynamics.Lᶠ
+    @check_positive_finite cfg.thermodynamics.rho_ice
     @check_positive_finite cfg.thermodynamics.E_al
     @check_positive_finite cfg.thermodynamics.f_al
     @check_positive_finite cfg.thermodynamics.t_half_al
@@ -1979,6 +2012,7 @@ function validate_config(cfg::SimulationConfig)
             all(x -> x >= 0.0, arr) || throw(ArgumentError("$name elements must be >= 0"))
         end
     end
+    _validate_xwsolid_init(cfg.materials.XWsolidm_init)
 
     if cfg.materials.rhosolidm != rhosolidm ||
         cfg.materials.rhofluidm != rhofluidm ||

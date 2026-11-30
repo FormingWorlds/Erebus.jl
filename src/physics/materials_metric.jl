@@ -206,22 +206,31 @@ $(SIGNATURES)
         - rhocpfluidm: constant fluid volumetric heat capacity array [J/(m³ K)]
         - tmfluidphase: fluid phase transition temperature [K]
         - Lᶠ: latent heat of fluid phase transition [J/kg]
+        - rho_ice: frozen pore-ice density below `tmfluidphase` [kg/m³]
 
 # Returns
     
         - ρᶠCₚᶠ: volumetric isobaric heat capacity of fluid
 """
 function compute_rhocpfluidm(
-    T, mode; rhocpfluidm=rhocpfluidm, tmfluidphase::Real=tmfluidphase, Lᶠ::Real=Lᶠ
+    T,
+    mode;
+    rhocpfluidm=rhocpfluidm,
+    tmfluidphase::Real=tmfluidphase,
+    Lᶠ::Real=Lᶠ,
+    rho_ice::Real=ρH₂Oᶠ,
 )
     if mode == 1
         if T <= 0.0
             throw(DomainError(T, "Absolute temperature must be positive"))
         end
+        (isfinite(rho_ice) && rho_ice > 0.0) ||
+            throw(DomainError(rho_ice, "rho_ice must be positive and finite"))
+        rho_ice_f = Float64(rho_ice)
         if T < tmfluidphase - 5.0
-            ρᶠCₚᶠ = ρH₂Oᶠⁱ * 7.67T
+            ρᶠCₚᶠ = rho_ice_f * 7.67T
         elseif T < tmfluidphase
-            ρᶠCₚᶠ = ρH₂Oᶠⁱ * (7.67T + 0.1Lᶠ)
+            ρᶠCₚᶠ = rho_ice_f * (7.67T + 0.1Lᶠ)
         elseif T < tmfluidphase + 5.0
             ρᶠCₚᶠ = ρH₂Oᶠ * (4200.0 + 0.1Lᶠ)
         elseif T < 410.0

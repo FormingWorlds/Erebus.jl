@@ -1598,7 +1598,9 @@ end
         hr_met_cut = (Q_fe_t0 * fac_fe_cut / x_ci) * cfg_cut.coreformation.rho_metal
         pf_mc = clamp(xfe_ref[m_c], 0.0, 1.0)
         hr_cut_oracle =
-            (1.0 - phim_ref[m_c]) * ((1.0 - pf_mc) * hr_sol_cut + pf_mc * hr_met_cut)
+            (1.0 - phim_ref[m_c]) *
+            ((1.0 - pf_mc) * hr_sol_cut + pf_mc * hr_met_cut) *
+            Erebus.anhydrous_silicate_volume_fraction(0.01)
 
         @test isapprox(state_a.markers.core.hrtotalm[m_c], hr_cut_oracle; rtol=1e-13)
         @test size(state_a.grids.HR) == (coords_cut.Ny1, coords_cut.Nx1)

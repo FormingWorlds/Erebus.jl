@@ -6,10 +6,10 @@
 id = "porous_shell"
 title = "Porous Shell Validation"
 page = "validation/porous_shell.md"
-src_commit = "bf3e2d9133e3294d2b77bc6e42a2f657bbe13cdd"
+src_commit = "dbfa550bec51c99d41097ce3c30520b014f07244"
 timestamp_utc = "2026-11-25T15:58:23Z"
 julia_version = "1.12.7"
-config_sha256 = "7894a73569ac646acc0c795a8784336cb28b4a5ffc4f0a2c55949d3159422e01"
+config_sha256 = "3f60851cbdf6454f7166db222d9ce898527012b9bff1e8c2ff2979b4010afc5d"
 reference_type = "1d_fv"
 reference_citation = "One-dimensional spherical finite-volume solution with the same time step: backward Euler conduction with the porous conductivity of Lichtenberg et al. (2016a, Eq. 12), 26Al heating, cold pressing and hot sintering of Henke et al. (2012)"
 

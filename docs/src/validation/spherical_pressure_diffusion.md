@@ -253,7 +253,7 @@ The second command needs NumPy and Matplotlib.
 <!-- VALIDATION_RECORD_START: spherical_pressure_diffusion -->
 ```
 
-**Validation record**: `benchmarks/records/spherical_pressure_diffusion.toml` (Source commit `b16eaac1`, config SHA-256 `aacbb47f3547`)
+**Validation record**: `benchmarks/records/spherical_pressure_diffusion.toml` (Source commit `dbfa550b`, config SHA-256 `d625ac43e561`)
 
 | Case | Metric | Grid `Nx` | Measured | Reference | Tolerance | Units | Status |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |

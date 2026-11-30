@@ -30,6 +30,7 @@ n_steps = 5                  # total number of timesteps to run
 
 [materials]
 tkm0 = [1350.0, 1350.0, 170.0]  # planet interior preheated above Fe-FeS eutectic (1213 K)
+XWsolidm_init = [0.0, 0.0, 0.0] # anhydrous silicate matrix above serpentine stability
 
 [solver]
 max_plastic_iterations = 10000         # maximum global/plastic iterations

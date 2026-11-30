@@ -367,6 +367,8 @@ function setup_simulation_markers_and_state(
             ksolidm_val=cfg.materials.ksolidm,
             start_hrsolidm_val=hrsolidm,
             phimin_val=cfg.poroelasticity.phimin,
+            phimax_val=cfg.poroelasticity.phimax,
+            randomize_composition=cfg.solver.randomize_composition,
             rng=rng,
         )
 

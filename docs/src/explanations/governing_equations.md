@@ -6,7 +6,7 @@ This section states the complete mathematical system of partial differential equ
 
 ## Hydromechanical Conservation Equations
 
-The mechanical response of a two-phase deformable porous medium saturated with fluid is governed by the coupled Stokes-Darcy equations (Gerya, 2019).
+The mechanical response of a two-phase deformable porous medium saturated with fluid is governed by the coupled Stokes-Darcy equations ([Gerya, 2019](../reference/bibliography.md#Primary-References)).
 
 ### 1. Solid Momentum Conservation
 In the creeping-flow limit (negligible inertia, $\text{Re} \ll 1$), momentum conservation for the combined solid-fluid mixture is:
@@ -164,11 +164,16 @@ $$Q_{\text{fe,silicate}}(t) = \frac{Q_{\text{fe}}(t)}{X_{\text{CI}}} \frac{X_{\t
 
 This gives two regimes. If the metal holds no more iron than CI ($w_{\text{m}} \le X_{\text{CI}}$), the body is CI: the power per kg of bulk rock is $Q_{\text{al}} + Q_{\text{fe}}$, and the rest of the iron stays in the silicate. If the metal holds more iron than CI, the silicate carries no $^{60}\text{Fe}$ and the body holds extra metal, so the $^{60}\text{Fe}$ power grows with the metal while the power per kg of each phase stays at its CI value.
 
-A marker with porosity $\phi$ and metal volume fraction $\phi_{\text{fe}}$ (`Xfe_bulk[m]`) has the volumetric heating
+A marker with porosity $\phi$, metal volume fraction $\phi_{\text{fe}}$ (`Xfe_bulk[m]`), and wet silicate molar fraction $X_W^s$ has the volumetric heating
 
-$$Q_{\text{radiogenic}} = (1 - \phi) \left[ (1 - \phi_{\text{fe}}) \rho_s \left(Q_{\text{al,silicate}} + Q_{\text{fe,silicate}}\right) + \phi_{\text{fe}} \rho_{\text{metal}} Q_{\text{fe,metal}} \right]$$
+$$Q_{\text{radiogenic}} = (1 - \phi) \, f_{D,\text{vol}}(X_W^s) \left[ (1 - \phi_{\text{fe}}) \rho_s \left(Q_{\text{al,silicate}} + Q_{\text{fe,silicate}}\right) + \phi_{\text{fe}} \rho_{\text{metal}} Q_{\text{fe,metal}} \right]$$
 
-where $\rho_s$ is solid silicate density and $\rho_{\text{metal}}$ is `cfg.coreformation.rho_metal`.
+where $\rho_s$ is `cfg.materials.rhosolidm`, the dry silicate reference density (default $3300\text{ kg/m}^3$), and $\rho_{\text{metal}}$ is `cfg.coreformation.rho_metal`.
+Hydration adds structural water to the grain without adding $^{26}\text{Al}$ or $^{60}\text{Fe}$, so the decay power of a Lagrangian rock parcel must not change when the grain swells.
+When `reaction.active = true` and `porosity.model` is not `:henke2012` (pore space filled with water or ice), $f_{D,\text{vol}}(X_W^s) = V_D^s / ((1 - X_W^s) V_D^s + X_W^s V_W^s)$ (`anhydrous_silicate_volume_fraction`) divides out this bound-water volume using the dry ($V_D^s$) and wet ($V_W^s$) solid molar volumes ([Kimura et al., 2026](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport)).
+Because the hydration step dilates the entire marker solid fraction without renormalizing `Xfe_bulk`, $f_{D,\text{vol}}$ multiplies the full solid bracket.
+For the default start value $X_W^s = 0.5$, $f_{D,\text{vol}} \approx 0.81$; for fully hydrated rock ($X_W^s = 1$), $f_{D,\text{vol}} \approx 0.685$, so omitting it would inflate parcel heating by a factor of $1.46$.
+When `reaction.active = false` or `porosity.model = :henke2012`, markers do not swell by hydration and keep the dry volumetric calibration $f_{D,\text{vol}} = 1$.
 
 These concentrations belong to the body, not to a marker. For markers of equal volume, porosity and silicate density, the power does not change when metal moves between them. Three limits apply:
 
@@ -182,16 +187,29 @@ $$\overline{Q}_i(t_n, \Delta t) = \frac{1}{\Delta t} \int_{t_n}^{t_n + \Delta t}
 
 with a 4-term Taylor polynomial when $\Delta t / \tau_i < 10^{-8}$ and $\overline{Q}_i(t_n, 0) = Q_i(t_n)$.
 
+**Where this is checked.** [Spherical Heat Conduction](../validation/thermal_conduction.md) checks radionuclide decay heating, and `test/test_reaction_pathways.jl` checks parcel power conservation across hydration.
+
 ### Mineral Hydration and Dehydration Reaction Enthalpy
 Serpentinization and dehydration reactions exchange latent heat proportional to the reaction mass rate and the molar reaction enthalpy:
 
 $$\text{DHP} = -\Gamma_{\text{mass}} \frac{\Delta h_{\text{rxn}}}{M_{\text{H}_2\text{O}}}$$
 
-where $\Delta h_{\text{rxn}}$ is the molar reaction enthalpy [$\text{J/mol}$], $M_{\text{H}_2\text{O}} = 0.018015\text{ kg/mol}$ is the molar mass of water, and $\Gamma_{\text{mass}}$ is the mass rate of dehydration:
+where $\Delta h_{\text{rxn}}$ is the molar reaction enthalpy [$\text{J/mol}$], $M_{\text{H}_2\text{O}} = 0.018015\text{ kg/mol}$ is the molar mass of water, and $\Gamma_{\text{mass}}$ [$\text{kg}\,\text{m}^{-3}\,\text{s}^{-1}$] is the rate at which solid silicate loses mass per unit reacted volume (positive for dehydration).
+With subscript $0$ denoting the step-start marker state, subscript $1$ the reacted state, and $RV = \rho_{\text{bulk},1} / \rho_{\text{bulk},0}$ the bulk-density ratio (equal to the parcel volume ratio $V_0 / V_1$ at fixed parcel mass):
 
 $$\Gamma_{\text{mass}} = \frac{\rho_0^s (1 - \phi_0) RV - \rho_1^s (1 - \phi_1)}{\Delta t}$$
 
-During hydration ($X_{W,1}^s > X_{W,0}^s$), reacted wet solid molar fraction is bounded above by the pore-water supply ceiling $X_{W,\max}^s = \frac{(X_{\text{H}_2\text{O}}^t / X_D^t) V_{\text{H}_2\text{O}} - \xi_{\min} V_D^s}{V_{\text{H}_2\text{O}} + \xi_{\min}(V_W^s - V_D^s)}$ with $\xi_{\min} = \phi_{\min}/(1 - \phi_{\min})$, preserving $\phi_1 \ge \phi_{\min}$. Hydration reactions ($\Gamma_{\text{mass}} < 0$) produce exothermic heating ($\text{DHP} > 0$). Dehydration reactions ($\Gamma_{\text{mass}} > 0$) produce endothermic cooling ($\text{DHP} < 0$). Marker reaction enthalpy is regularized over the grid using full-domain volume weighting $\text{WTPSUM}$.
+Forward serpentinization requires liquid pore water ([Grimm and McSween, 1989](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport); [Wakita and Sekiya, 2011](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport); [Kimura et al., 2026](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport)).
+It proceeds only above $T_{\text{melt}}$ (`cfg.thermodynamics.tmfluidphase`, default $273\text{ K}$), while high-temperature serpentine breakdown reverses the reaction ([Ulmer and Trommsdorff, 1995](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport)).
+`reaction.hydration_mode` and `reaction.dehydration_mode` select the kinetic timescale law: `9` for a constant reaction time, `1` for Gaussian (hydration default), `2` for pseudo-Arrhenius ([Bland and Travis, 2017](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport), dehydration default), and `3` for Arrhenius ([Travis et al., 2018](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport)).
+At or below $T_{\text{melt}}$, pore water is solid ice and forward hydration is zero.
+The frozen pore-ice density $\rho_{\text{ice}}$ (`cfg.thermodynamics.rho_ice`) defaults to $1000\text{ kg/m}^3$, matching liquid water so pore water mass does not jump at melting (natural crystalline ice has a density of about $917\text{ kg/m}^3$; set `rho_ice = 917.0` to use it).
+Above $T_{\text{melt}}$, available pore water limits the reacted wet silicate molar fraction to $X_{W,\max}^s = \frac{(X_{\text{H}_2\text{O}}^t / X_D^t) V_{\text{H}_2\text{O}} - \xi_{\min} V_D^s}{V_{\text{H}_2\text{O}} + \xi_{\min}(V_W^s - V_D^s)}$.
+Here $X_{\text{H}_2\text{O}}^t$ and $X_D^t$ are the bulk marker water and dry silicate molar fractions [-], $V_{\text{H}_2\text{O}}$, $V_D^s$, and $V_W^s$ are the pore-water, dry-silicate, and wet-silicate molar volumes [$\text{m}^3/\text{mol}$], and $\xi_{\min} = \phi_{\min}/(1 - \phi_{\min})$ keeps reacted porosity $\phi_1$ above the constant floor $\phi_{\min} = 10^{-4}$.
+Hydration ($\Gamma_{\text{mass}} < 0$) releases exothermic heat ($\text{DHP} > 0$), whereas dehydration ($\Gamma_{\text{mass}} > 0$) absorbs endothermic heat ($\text{DHP} < 0$).
+Each marker's reaction heat is interpolated to P-nodes with cell interpolation weight sum $\text{WTPSUM}$.
+
+**Where this is checked.** [Hydrothermal Water-Rock Reactions](../reference/benchmarks/hydrothermal_reactions.md) and `test/test_reaction_pathways.jl` check reaction equilibrium, kinetics, enthalpy coupling, and water mass balance.
 
 ### Spherical Geometric Metric Weighting (2D Cartesian)
 In 3D spherically symmetric coordinates with radius $r = \sqrt{(x - x_c)^2 + (y - y_c)^2}$, the heat flux divergence is:
@@ -321,7 +339,8 @@ The standard 2D Cartesian solver solves the Poisson equation for gravitational p
 
 $$\nabla^2 \Phi = 4 \pi G \rho_{\text{scaled}}$$
 
-where $\rho_{\text{scaled}} = (2/3) \rho$ applies the geometric correction factor to match the interior radial gravity gradient $(4/3) \pi G \rho r$ of a uniform sphere (Gerya, 2019). The gravitational acceleration is obtained from the gradient of potential at staggered velocity nodes:
+where $\rho_{\text{scaled}} = (2/3) \rho$ applies the geometric correction factor to match the interior radial gravity gradient $(4/3) \pi G \rho r$ of a uniform sphere ([Gerya, 2019](../reference/bibliography.md#Primary-References)).
+The gravitational acceleration is obtained from the gradient of potential at staggered velocity nodes:
 
 $$g_x = -\frac{\partial \Phi}{\partial x}, \qquad g_y = -\frac{\partial \Phi}{\partial y}$$
 

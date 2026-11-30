@@ -462,14 +462,176 @@ include("test_helpers.jl")
             )
         end
 
-        # Sub-freezing marker (T = 200 K) -> frozen ice density
+        # Sub-freezing marker (T = 200 K) -> default mass-conserving pore-ice density (1000 kg/m^3)
+        @test isapprox(rhof_test[1], 1000.0; rtol=1e-12)
+        # Explicit crystalline ice density override (917 kg/m^3)
+        Erebus.compute_marker_properties!(
+            1,
+            tm_test,
+            tk_test,
+            rhotot_test,
+            rhocptot_test,
+            etatot_test,
+            hrtot_test,
+            ktot_test,
+            tkm_rhocptot_test,
+            eta_inv_k_test,
+            hrsolidm,
+            hrfluidm,
+            phi_test,
+            xw_test,
+            marker_property_mode,
+            rhof_test;
+            thermal_buoyancy=true,
+            alphafluid=2.0e-4,
+            tmfluidphase_val=273.0,
+            rho_ice_val=917.0,
+        )
         @test isapprox(rhof_test[1], 917.0; rtol=1e-12)
+        # Mode 1 fluid heat capacity also honors rho_ice and rejects non-positive rho_ice
+        @test isapprox(
+            Erebus.compute_rhocpfluidm(200.0, 1; rho_ice=1000.0),
+            1000.0 * 7.67 * 200.0;
+            rtol=1e-12,
+        )
+        @test isapprox(
+            Erebus.compute_rhocpfluidm(200.0, 1; rho_ice=917.0),
+            917.0 * 7.67 * 200.0;
+            rtol=1e-12,
+        )
+        @test_throws DomainError Erebus.compute_rhocpfluidm(200.0, 1; rho_ice=0.0)
         # Hot rock marker (T = 373 K) -> thermal expansion (density drops below 1000)
         @test rhof_test[2] < 1000.0
         @test isapprox(rhof_test[2], 1000.0 * (1.0 - 2.0e-4 * 100.0); rtol=1e-12)
         # Sticky air marker -> density is 1.0
         @test isapprox(rhof_test[3], 1.0; rtol=1e-12)
         @test isapprox(hrtot_test[3], 0.0; atol=1e-12)
+        # Direct compute_marker_properties! with compute_hr=true and reaction_active=true scales hrsolidm by f_D(XW)
+        xw_test[2] = 0.6
+        Erebus.compute_marker_properties!(
+            2,
+            tm_test,
+            tk_test,
+            rhotot_test,
+            rhocptot_test,
+            etatot_test,
+            hrtot_test,
+            ktot_test,
+            tkm_rhocptot_test,
+            eta_inv_k_test,
+            hrsolidm,
+            hrfluidm,
+            phi_test,
+            xw_test,
+            marker_property_mode,
+            rhof_test;
+            compute_hr=true,
+            reaction_active=true,
+        )
+        @test isapprox(
+            hrtot_test[2],
+            (1.0 - phi_test[2]) *
+            hrsolidm[2] *
+            Erebus.anhydrous_silicate_volume_fraction(0.6) + phi_test[2] * hrfluidm[2];
+            rtol=1e-13,
+        )
+    end
+
+    @testset "Marker Initialization Clamping and Uniform Composition Option" begin
+        # 1. High XWsolidm_init (0.85) and phim0 (0.80) with randomized = true clamp cleanly to bounds
+        cfg_high = SimulationConfig(;
+            grid=GridConfig(; Nx=17, Ny=17, xsize=40_000.0, ysize=40_000.0),
+            geometry=GeometryConfig(;
+                spherical_metric=true,
+                spherical_flow=true,
+                gravity_mode=:enclosed_mass,
+                rplanet=15_000.0,
+                rcrust=15_000.0,
+                xcenter=20_000.0,
+                ycenter=20_000.0,
+            ),
+            time=TimeConfig(; n_steps=1, dt_initial=0.01, dt_longest=0.01),
+            solver=SolverConfig(;
+                hydromech_solver=:direct, randomize_composition=true, seed=42
+            ),
+            thermodynamics=ThermalConfig(; phim0=0.80),
+            materials=MaterialConfig(;
+                tkm0=SVector{3,Float64}([300.0, 300.0, 300.0]),
+                XWsolidm_init=SVector{3,Float64}([0.85, 0.85, NaN]),
+            ),
+            reaction=ReactionConfig(; active=true),
+            output=OutputConfig(; savematstep=0, save_final=false, telemetrystep=1000),
+        )
+        mktempdir() do outdir
+            st_init, _, _, tio_i, _ = Erebus.init_simulation(cfg_high; output_path=outdir)
+            tio_i !== nothing && close(tio_i)
+            rock_init = findall(
+                m -> st_init.markers.core.tm[m] < 3, 1:length(st_init.markers)
+            )
+            @test all(
+                m ->
+                    cfg_high.poroelasticity.phimin <=
+                    st_init.markers.core.phim[m] <=
+                    cfg_high.poroelasticity.phimax,
+                rock_init,
+            )
+            @test all(m -> 0.0 <= st_init.markers.core.XWsolidm0[m] <= 1.0, rock_init)
+
+            st_hi = Erebus.simulation_loop(cfg_high; output_path=outdir)
+            core_hi = st_hi.markers.core
+            rock_hi = findall(m -> core_hi.tm[m] < 3, 1:length(st_hi.markers))
+            @test length(rock_hi) > 50
+            @test all(
+                m ->
+                    cfg_high.poroelasticity.phimin <=
+                    core_hi.phim[m] <=
+                    cfg_high.poroelasticity.phimax,
+                rock_hi,
+            )
+            @test all(m -> 0.0 <= core_hi.XWsolidm0[m] <= 1.0, rock_hi)
+        end
+        @test_throws ArgumentError validate_config(
+            SimulationConfig(;
+                materials=MaterialConfig(;
+                    XWsolidm_init=SVector{3,Float64}([1.2, 0.5, NaN])
+                ),
+            ),
+        )
+        @test_throws ArgumentError validate_config(
+            SimulationConfig(;
+                materials=MaterialConfig(;
+                    XWsolidm_init=SVector{3,Float64}([-0.1, 0.5, NaN])
+                ),
+            ),
+        )
+
+        # 2. randomize_composition = false sets uniform phim0 and XWsolidm_init while keeping position jitter
+        cfg_unif = SimulationConfig(;
+            grid=cfg_high.grid,
+            geometry=cfg_high.geometry,
+            time=cfg_high.time,
+            solver=SolverConfig(;
+                hydromech_solver=:direct, randomize_composition=false, seed=42
+            ),
+            thermodynamics=ThermalConfig(; phim0=0.35),
+            materials=MaterialConfig(;
+                tkm0=SVector{3,Float64}([200.0, 200.0, 170.0]),
+                XWsolidm_init=SVector{3,Float64}([0.25, 0.25, NaN]),
+            ),
+            reaction=ReactionConfig(; active=true),
+            output=cfg_high.output,
+        )
+        mktempdir() do outdir
+            st_u, crd_u, _, tio_u, _ = Erebus.init_simulation(cfg_unif; output_path=outdir)
+            tio_u !== nothing && close(tio_u)
+            core_u = st_u.markers.core
+            rock_u = findall(m -> core_u.tm[m] < 3, 1:length(st_u.markers))
+            @test all(m -> isapprox(core_u.phim[m], 0.35; atol=1e-15), rock_u)
+            @test all(m -> isapprox(core_u.XWsolidm0[m], 0.25; atol=1e-15), rock_u)
+            # Sub-cell position jitter remains active
+            offsets = [mod(core_u.xm[m], crd_u.dxm) / crd_u.dxm for m in rock_u]
+            @test 0.5 < (maximum(offsets) - minimum(offsets)) <= 1.0
+        end
     end
 
     @testset "Config-Driven Marker Initialization (phim0_val and XWsolidm_init_val)" begin
