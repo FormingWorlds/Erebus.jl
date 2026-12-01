@@ -6,10 +6,10 @@
 id = "porous_shell"
 title = "Porous Shell Validation"
 page = "validation/porous_shell.md"
-src_commit = "dbfa550bec51c99d41097ce3c30520b014f07244"
-timestamp_utc = "2026-11-25T15:58:23Z"
+src_commit = "126f680b1ff87013d7b173ebfaa29d7379dfbba7"
+timestamp_utc = "2026-12-01T02:53:58Z"
 julia_version = "1.12.7"
-config_sha256 = "3f60851cbdf6454f7166db222d9ce898527012b9bff1e8c2ff2979b4010afc5d"
+config_sha256 = "620b452860371ba8c0c753f6e00b6df27b33562c66264bca508fa607236221a9"
 reference_type = "1d_fv"
 reference_citation = "One-dimensional spherical finite-volume solution with the same time step: backward Euler conduction with the porous conductivity of Lichtenberg et al. (2016a, Eq. 12), 26Al heating, cold pressing and hot sintering of Henke et al. (2012)"
 
@@ -52,7 +52,7 @@ id = "tmax_rel_l2_nx65"
 case = "porous_shell_t2.5_phi0.25"
 description = "Relative L2 error of the binned peak temperature rise against the 1-D reference (Nx=65)"
 nx = 65
-value = 6.8222631963105610e-03
+value = 6.8222631963067116e-03
 reference = 0.0000000000000000e+00
 atol = 1.0000000000000001e-01
 rtol = 0.0000000000000000e+00
@@ -65,7 +65,7 @@ id = "energy_lse_residual_nx65"
 case = "porous_shell_t2.5_phi0.25"
 description = "Scaled energy residual of the last thermal step (Nx=65)"
 nx = 65
-value = 1.1549032049271359e-14
+value = 8.2680570352744631e-15
 reference = 0.0000000000000000e+00
 atol = 1.0000000000000001e-09
 rtol = 0.0000000000000000e+00

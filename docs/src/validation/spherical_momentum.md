@@ -481,7 +481,7 @@ The second command needs NumPy and Matplotlib.
 <!-- VALIDATION_RECORD_START: spherical_momentum -->
 ```
 
-**Validation record**: `benchmarks/records/spherical_momentum.toml` (Source commit `dbfa550b`, config SHA-256 `2f5fb4bcd51b`)
+**Validation record**: `benchmarks/records/spherical_momentum.toml` (Source commit `126f680b`, config SHA-256 `5eb01b7aea55`)
 
 | Case | Metric | Grid `Nx` | Measured | Reference | Tolerance | Units | Status |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
