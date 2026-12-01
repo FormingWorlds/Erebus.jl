@@ -207,7 +207,7 @@ Here $\phi_{\text{rock}}^n$ [-] is rock-marker P-node porosity, $\rho_{\text{ice
 Setting $\rho_{\text{ice}} = 1000\text{ kg/m}^3$ preserves pore-water mass at melting ($917\text{ kg/m}^3$ models crystalline ice).
 At fixed $\phi_{\text{rock}}^n$, summing $Q_{\text{ice}} \Delta t$ over the band equals $-\phi_{\text{rock}}^n \rho_{\text{ice}} L_f$ without adding spikes to $Q_{\text{fluid}}$.
 
-**Where this is checked.** `test/test_energy_balance.jl` checks single-step, multi-step, partial-melt, and freezing enthalpy budgets at $273\text{ K}$.
+**Where this is checked.** `test/test_energy_balance.jl` checks single-step, multi-step, partial-melt, and freezing enthalpy budgets at $273\text{ K}$, and [Ice, Hydration, and Dehydration](../validation/ice_hydration.md) checks the $273\text{ K}$ plateau in a full planetesimal simulation.
 
 #### How do silicate hydration and serpentine dehydration exchange heat and water?
 Hydration binds pore water into serpentine and releases heat; dehydration releases pore water and absorbs heat.
@@ -242,7 +242,7 @@ Inside the melting band $C_{\text{ice}} = \phi_{\text{rock}}^n \rho_{\text{ice}}
 Passes stop once $|T^{(k+1)} - T^{(k)}|$ and the phase-enthalpy residual fall below `reaction.tkerrmax` ($10^{-3}\text{ K}$).
 If pass `solver.max_thermochemical_iterations` (`50`) fails, `simulation_loop` restores the snapshot, sets $\Delta t = \min(\Delta t/2, \Delta t_{\text{next}})$, and throws `ThermochemicalConvergenceError` after `solver.max_dt_reductions` (`5`) cuts.
 
-**Where this is checked.** `test/test_reaction_pathways.jl` checks `:univariant` equilibrium, Clapeyron shifts, and kinetics, and [Hydrothermal Water-Rock Reactions](../reference/benchmarks/hydrothermal_reactions.md) shows planetesimal water balance.
+**Where this is checked.** `test/test_reaction_pathways.jl` checks `:univariant` equilibrium, Clapeyron shifts, and kinetics, [Hydrothermal Water-Rock Reactions](../reference/benchmarks/hydrothermal_reactions.md) shows planetesimal water balance, and [Ice, Hydration, and Dehydration](../validation/ice_hydration.md) checks coupled ice melting, hydration, and $773\text{ K}$ dehydration against a 1-D spherical solver.
 
 ### Spherical Geometric Metric Weighting (2D Cartesian)
 In 3D spherically symmetric coordinates with radius $r = \sqrt{(x - x_c)^2 + (y - y_c)^2}$, the heat flux divergence is:

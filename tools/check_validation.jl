@@ -37,6 +37,10 @@ const DEFAULT_CORE_FORMATION_RECORD = joinpath(
 const DEFAULT_CORE_FORMATION_SUITE_RECORD = joinpath(
     VALIDATION_RECORDS_DIR, "core_formation_suite.toml"
 )
+const DEFAULT_ICE_HYDRATION_RECORD = joinpath(VALIDATION_RECORDS_DIR, "ice_hydration.toml")
+const DEFAULT_ICE_HYDRATION_SUITE_RECORD = joinpath(
+    VALIDATION_RECORDS_DIR, "ice_hydration_suite.toml"
+)
 
 # Ordered table of the validation records: the no-argument run checks them in this order.
 const VALIDATION_CASES = (
@@ -112,6 +116,14 @@ const VALIDATION_CASES = (
         evaluate=:evaluate_core_formation_benchmark,
         bench_keyword=:core_formation_bench,
     ),
+    (;
+        id="ice_hydration",
+        module_name=:IceHydrationValidation,
+        file="validation_ice_hydration.jl",
+        record=DEFAULT_ICE_HYDRATION_RECORD,
+        evaluate=:evaluate_ice_hydration_benchmark,
+        bench_keyword=:ice_hydration_bench,
+    ),
 )
 
 # Records of runs too long for CI: a static check verifies them without a rerun, after
@@ -143,6 +155,13 @@ const STATIC_VALIDATION_CASES = (
         module_name=:CoreFormationValidation,
         file="validation_core_formation.jl",
         record=DEFAULT_CORE_FORMATION_SUITE_RECORD,
+        check=:check_suite_record_static,
+    ),
+    (;
+        id="ice_hydration_suite",
+        module_name=:IceHydrationValidation,
+        file="validation_ice_hydration.jl",
+        record=DEFAULT_ICE_HYDRATION_SUITE_RECORD,
         check=:check_suite_record_static,
     ),
 )
@@ -659,7 +678,39 @@ function run_core_formation_validation_check(
 end
 
 """
-    run_validation_cli(args::Vector{String}=ARGS; bench=nothing, darcy_bench=nothing, compaction_bench=nothing, diffusion_bench=nothing, momentum_bench=nothing, porous_shell_bench=nothing, melting_shell_bench=nothing, magma_ocean_conductivity_bench=nothing, core_formation_bench=nothing) -> Int
+    run_ice_hydration_validation_check(record_path::String=DEFAULT_ICE_HYDRATION_RECORD; bench=nothing) -> Bool
+
+Execute the ice-hydration validation benchmark and verify schema and metric
+reproducibility against `record_path` (see `run_record_check`).
+
+Parameters
+----------
+record_path : String, optional
+    Path to the TOML validation record file.
+bench : Any, optional
+    Pre-evaluated benchmark tuple, or `nothing` to run
+    `IceHydrationValidation.evaluate_ice_hydration_benchmark()`.
+
+Returns
+-------
+Bool
+    `true` when all validation and reproducibility checks pass.
+
+Raises
+------
+DomainError
+    If `isempty(record_path)`.
+InterruptException
+    If the run is interrupted.
+"""
+function run_ice_hydration_validation_check(
+    record_path::String=DEFAULT_ICE_HYDRATION_RECORD; bench=nothing
+)::Bool
+    return run_record_check(validation_case("ice_hydration"), record_path; bench=bench)
+end
+
+"""
+    run_validation_cli(args::Vector{String}=ARGS; bench=nothing, darcy_bench=nothing, compaction_bench=nothing, diffusion_bench=nothing, momentum_bench=nothing, porous_shell_bench=nothing, melting_shell_bench=nothing, magma_ocean_conductivity_bench=nothing, core_formation_bench=nothing, ice_hydration_bench=nothing) -> Int
 
 Run the command-line validation check. Without a record path it checks every record of
 `VALIDATION_CASES` in order and collects garbage after each case, then runs the static
@@ -691,6 +742,8 @@ magma_ocean_conductivity_bench : Any, optional
     Pre-evaluated magma-ocean conductivity benchmark tuple, or `nothing` to evaluate on demand.
 core_formation_bench : Any, optional
     Pre-evaluated core-formation benchmark tuple, or `nothing` to evaluate on demand.
+ice_hydration_bench : Any, optional
+    Pre-evaluated ice-hydration benchmark tuple, or `nothing` to evaluate on demand.
 
 Returns
 -------
@@ -713,6 +766,7 @@ function run_validation_cli(
     melting_shell_bench=nothing,
     magma_ocean_conductivity_bench=nothing,
     core_formation_bench=nothing,
+    ice_hydration_bench=nothing,
 )::Int
     benches = (;
         bench,
@@ -724,6 +778,7 @@ function run_validation_cli(
         melting_shell_bench,
         magma_ocean_conductivity_bench,
         core_formation_bench,
+        ice_hydration_bench,
     )
     record_path = nothing
     for arg in args

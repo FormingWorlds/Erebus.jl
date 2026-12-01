@@ -132,6 +132,67 @@ const CORE_FORMATION_SUITE_CONFIG_KEYS = (
     "spherical_metric",
 )
 
+const ICE_HYDRATION_CONFIG_KEYS = (
+    "Nx",
+    "Nr_reference",
+    "n_steps",
+    "dt_yr",
+    "t_form_yr",
+    "phi_init",
+    "porosity_model",
+    "R_planet_m",
+    "L_box_m",
+    "ratio_al",
+    "T_melt_ice_K",
+    "dT_ice_K",
+    "L_ice_J_kg",
+    "rho_ice_kg_m3",
+    "ice_latent_heat",
+    "equilibrium_mode",
+    "dT_dehydration_K",
+    "delta_H_J_mol",
+    "delta_S_J_molK",
+    "hydration_mode",
+    "dehydration_mode",
+    "dtreaction_hydration_yr",
+    "dtreaction_dehydration_yr",
+    "k_rock_W_mK",
+    "k_fluid_W_mK",
+    "rhocp_rock_J_m3K",
+    "rhocp_fluid_J_m3K",
+    "T_space_K",
+    "surface_temperature",
+    "radius_atol_cells",
+    "seed",
+    "spherical_metric",
+    "spherical_flow",
+)
+
+const ICE_HYDRATION_SUITE_CONFIG_KEYS = (
+    "tags",
+    "Nx",
+    "R_planet_m",
+    "L_box_m",
+    "t_form_myr",
+    "phi_init",
+    "n_steps",
+    "hydration_mode",
+    "dt_yr",
+    "Nr_reference",
+    "dT_ice_K",
+    "L_ice_J_kg",
+    "rho_ice_kg_m3",
+    "equilibrium_mode",
+    "dT_dehydration_K",
+    "delta_H_J_mol",
+    "delta_S_J_molK",
+    "T_space_K",
+    "seed",
+    "porosity_model",
+    "spherical_metric",
+    "spherical_flow",
+)
+
 const REQUIRED_CONFIG_KEYS = Dict{String,NTuple{N,String} where N}(
     "spherical_conduction" => (
         "Nx_coarse",
@@ -285,6 +346,8 @@ const REQUIRED_CONFIG_KEYS = Dict{String,NTuple{N,String} where N}(
     "magma_ocean_conductivity_suite" => MAGMA_OCEAN_CONDUCTIVITY_CONFIG_KEYS,
     "core_formation" => CORE_FORMATION_CONFIG_KEYS,
     "core_formation_suite" => CORE_FORMATION_SUITE_CONFIG_KEYS,
+    "ice_hydration" => ICE_HYDRATION_CONFIG_KEYS,
+    "ice_hydration_suite" => ICE_HYDRATION_SUITE_CONFIG_KEYS,
 )
 
 const REQUIRED_METRIC_KEYS = (

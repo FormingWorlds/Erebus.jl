@@ -49,6 +49,7 @@ Every light and dark vector figure on the validation pages in `docs/src/validati
 | `validation_melting_shell_light.svg`, `validation_melting_shell_dark.svg` | `run_validation_melting_shell.jl` | `generate_validation_melting_shell_figures.py` | `validation/melting_shell.md` |
 | `validation_magma_ocean_conductivity_light.svg`, `validation_magma_ocean_conductivity_dark.svg` | `run_validation_magma_ocean_conductivity.jl` | `generate_validation_magma_ocean_conductivity_figures.py` | `validation/magma_ocean_conductivity.md` |
 | `validation_core_formation_light.svg`, `validation_core_formation_dark.svg` | `run_validation_core_formation.jl` | `generate_validation_core_formation_figures.py` | `validation/core_formation.md` |
+| `validation_ice_hydration_light.svg`, `validation_ice_hydration_dark.svg` | `run_validation_ice_hydration.jl` | `generate_validation_ice_hydration_figures.py` | `validation/ice_hydration.md` |
 
 To regenerate a validation figure pair from a run directory `<run_dir>`:
 
