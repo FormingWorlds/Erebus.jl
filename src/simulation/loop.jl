@@ -194,6 +194,45 @@ function compute_surface_venting_rates(
 end
 
 """
+Throw `PlasticConvergenceError` or `ThermochemicalConvergenceError` after exhausting `dt` cuts.
+
+$(SIGNATURES)
+
+# Arguments
+- `timestep`: Current simulation step index (`Int`).
+- `res`: NamedTuple returned by `solve_thermomechanical_iterations!`.
+- `dt`: Failed timestep duration [s].
+- `max_reductions`: Maximum allowed `dt` reductions (`Int`).
+
+# Throws
+- `PlasticConvergenceError`: When `!res.plastic_converged`.
+- `ThermochemicalConvergenceError`: When `res.plastic_converged && !res.thermochemical_converged`.
+"""
+function _throw_outer_convergence_failure(
+    timestep::Int, res, dt::Float64, max_reductions::Int
+)
+    if !res.plastic_converged
+        throw(
+            PlasticConvergenceError(
+                timestep,
+                res.last_plastic_residual,
+                dt,
+                "Plastic iterations failed to converge after $max_reductions dt reductions",
+            ),
+        )
+    end
+    return throw(
+        ThermochemicalConvergenceError(
+            timestep,
+            res.last_tkerr,
+            res.last_pferr,
+            dt,
+            "Thermochemical iterations failed to converge after $max_reductions dt reductions",
+        ),
+    )
+end
+
+"""
 Main simulation loop: run calculations with timestepping.
 
 $(SIGNATURES)
@@ -323,17 +362,12 @@ function simulation_loop(
                     n_flips_last = res.n_flips_last
                     n_flips_step_total = res.n_flips_step_total
 
-                    # Check plastic convergence for retry
-                    if !res.plastic_converged
+                    # Check plastic or thermochemical convergence for retry
+                    if !res.plastic_converged || !res.thermochemical_converged
                         num_dt_reductions += 1
                         if num_dt_reductions > cfg.solver.max_dt_reductions
-                            throw(
-                                PlasticConvergenceError(
-                                    timestep,
-                                    res.last_plastic_residual,
-                                    state.dt,
-                                    "Plastic iterations failed to converge after $(cfg.solver.max_dt_reductions) dt reductions",
-                                ),
+                            _throw_outer_convergence_failure(
+                                timestep, res, state.dt, cfg.solver.max_dt_reductions
                             )
                         end
                         restore_step_state!(state, coords_ref, ws, snapshot)

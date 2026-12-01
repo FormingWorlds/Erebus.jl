@@ -194,6 +194,250 @@ function _metric_face_conductivities(g, ws::SimulationWorkspaces, cfg::Simulatio
 end
 
 """
+Populate P-node rock pore-water volume fraction `(sum_{tm < 3} w_m phim[m]) / sum_all w_m`.
+
+$(SIGNATURES)
+
+# Arguments
+- `phi_rock_p`: Output P-node rock porosity matrix [-].
+- `w_scratch`: Scratch P-node weight accumulator matrix [-].
+- `state`: Simulation state container (`SimulationState`).
+- `coords`: Grid coordinates (`GridCoordinates`).
+- `fixed`: Optional `Bool` mask of fixed P-nodes, or `nothing`.
+
+# Returns
+- `nothing`
+"""
+function _compute_rock_pore_fraction!(
+    phi_rock_p::Matrix{Float64},
+    w_scratch::Matrix{Float64},
+    state::SimulationState,
+    coords::GridCoordinates,
+    fixed,
+)::Nothing
+    fill!(phi_rock_p, 0.0)
+    marknum = length(state.markers)
+    if marknum == 0
+        @inbounds for j in 2:(coords.Nx1 - 1), i in 2:(coords.Ny1 - 1)
+            (fixed !== nothing && fixed[i, j]) && continue
+            phi_rock_p[i, j] = state.grids.PHI[i, j]
+        end
+        return nothing
+    end
+    fill!(w_scratch, 0.0)
+    core = state.markers.core
+    @unpack_coords coords xp yp dx dy jmin_p jmax_p imin_p imax_p
+    @inbounds for m in 1:marknum
+        i, j, w = fix_weights(
+            core.xm[m],
+            core.ym[m],
+            xp_val,
+            yp_val,
+            dx_val,
+            dy_val,
+            jmin_p_val,
+            jmax_p_val,
+            imin_p_val,
+            imax_p_val,
+        )
+        interpolate_add_to_grid!(i, j, w, 1.0, w_scratch)
+        if core.tm[m] < 3
+            interpolate_add_to_grid!(i, j, w, core.phim[m], phi_rock_p)
+        end
+    end
+    @inbounds for j in 2:(coords.Nx1 - 1), i in 2:(coords.Ny1 - 1)
+        if fixed !== nothing && fixed[i, j]
+            phi_rock_p[i, j] = 0.0
+        elseif w_scratch[i, j] > 0.0
+            phi_rock_p[i, j] *= inv(w_scratch[i, j])
+        end
+    end
+    @views begin
+        phi_rock_p[1, :] .= 0.0
+        phi_rock_p[coords.Ny1, :] .= 0.0
+        phi_rock_p[:, 1] .= 0.0
+        phi_rock_p[:, coords.Nx1] .= 0.0
+    end
+    return nothing
+end
+
+"""
+Populate conservative pore-ice fusion source `Q_ice` and linearized `C_extra` at pass `titer`.
+
+$(SIGNATURES)
+
+# Arguments
+- `ws`: Preallocated simulation workspaces (`SimulationWorkspaces`).
+- `state`: Simulation state container (`SimulationState`).
+- `coords`: Grid coordinates (`GridCoordinates`).
+- `cfg`: Simulation configuration (`SimulationConfig`).
+- `fixed`: Optional `Bool` mask of fixed P-nodes, or `nothing`.
+- `pore_water`: Whether markers hold pore water (`Bool`).
+- `titer`: Current outer thermochemical iteration index (`Int`).
+
+# Returns
+- `nothing`
+"""
+function _prepare_thermal_phase_terms!(
+    ws::SimulationWorkspaces,
+    state::SimulationState,
+    coords::GridCoordinates,
+    cfg::SimulationConfig,
+    fixed,
+    pore_water::Bool,
+    titer::Int,
+)::Nothing
+    g = state.grids
+    ws_th = ws.thermal
+    if titer == 1
+        ws_th.dt_prev_cut = NaN
+        ws_th.maxDT_prev_cut = NaN
+    end
+    tk_src = titer == 1 ? g.tk1 : g.tk2
+    fill!(ws_th.Q_ice, 0.0)
+    fill!(ws_th.C_ice, 0.0)
+    fill!(ws_th.C_extra, 0.0)
+    if !pore_water
+        copyto!(ws_th.tk2_prev_iter, tk_src)
+        return nothing
+    end
+
+    if cfg.thermodynamics.ice_latent_heat
+        if titer == 1
+            _compute_rock_pore_fraction!(
+                ws_th.phi_rock_p, ws_th.w_rock_sum, state, coords, fixed
+            )
+        end
+        T_lo = cfg.thermodynamics.tmfluidphase
+        dT_i = cfg.thermodynamics.dT_ice
+        T_hi = T_lo + dT_i
+        rho_L = cfg.thermodynamics.rho_ice * cfg.thermodynamics.Lᶠ
+        inv_dt = inv(state.dt)
+        inv_dTi = inv(dT_i)
+        @inbounds for j in 1:(coords.Nx1), i in 1:(coords.Ny1)
+            T_k = tk_src[i, j]
+            ws_th.tk2_prev_iter[i, j] = T_k
+            (1 < i < coords.Ny1 && 1 < j < coords.Nx1) || continue
+            (fixed !== nothing && fixed[i, j]) && continue
+            L_vol = ws_th.phi_rock_p[i, j] * rho_L
+            L_vol > 0.0 || continue
+            T_n = g.tk1[i, j]
+            f_n = compute_ice_liquid_fraction(T_n; tmfluidphase=T_lo, dT_ice=dT_i)
+            r_now = T_k <= T_lo ? Int8(-1) : (T_k >= T_hi ? Int8(1) : Int8(0))
+            reg = if titer == 1
+                r_now
+            else
+                r_prev = ws_th.ice_regime[i, j]
+                if (r_prev == Int8(-1) && r_now == Int8(1)) ||
+                    (r_prev == Int8(1) && r_now == Int8(-1))
+                    Int8(0)
+                else
+                    r_now
+                end
+            end
+            ws_th.ice_regime[i, j] = reg
+            if reg == Int8(-1)
+                ws_th.C_ice[i, j] = 0.0
+                ws_th.Q_ice[i, j] = -L_vol * (0.0 - f_n) * inv_dt
+            elseif reg == Int8(1)
+                ws_th.C_ice[i, j] = 0.0
+                ws_th.Q_ice[i, j] = -L_vol * (1.0 - f_n) * inv_dt
+            else
+                ws_th.C_ice[i, j] = L_vol * inv_dTi
+                f_lin = (T_k - T_lo) * inv_dTi
+                ws_th.Q_ice[i, j] = -L_vol * (f_lin - f_n) * inv_dt
+            end
+        end
+    else
+        copyto!(ws_th.tk2_prev_iter, tk_src)
+    end
+
+    rxn_on = cfg.reaction.active
+    @inbounds for j in 2:(coords.Nx1 - 1), i in 2:(coords.Ny1 - 1)
+        (fixed !== nothing && fixed[i, j]) && continue
+        ws_th.C_extra[i, j] = ws_th.C_ice[i, j] + (rxn_on ? ws_th.C_rxn[i, j] : 0.0)
+    end
+    return nothing
+end
+
+"""
+Evaluate interior temperature and phase-enthalpy residuals and nonlinear coupling activity.
+
+$(SIGNATURES)
+
+# Arguments
+- `g`: Staggered grid arrays (`GridArrays`).
+- `ws_th`: Thermal linear-system workspace (`ThermalLSEWorkspace`).
+- `coords`: Grid coordinates (`GridCoordinates`).
+- `cfg`: Simulation configuration (`SimulationConfig`).
+- `fixed`: Optional `Bool` mask of fixed P-nodes, or `nothing`.
+- `pore_water`: Whether markers hold pore water (`Bool`).
+- `dt`: Timestep duration used by the thermal linear solve [s].
+
+# Returns
+- `(tkerr, phase_err_max, nonlinear_active)`: Combined temperature/enthalpy residual [K], phase-enthalpy residual [K], and activity flag.
+"""
+function _assess_thermal_nonlinear_state(
+    g,
+    ws_th::ThermalLSEWorkspace,
+    coords::GridCoordinates,
+    cfg::SimulationConfig,
+    fixed,
+    pore_water::Bool,
+    dt::Float64,
+)
+    tkerr = 0.0
+    phase_err_max = 0.0
+    rxn_dT_max = 0.0
+    ice_active = false
+    hyd_crossed = false
+    T_m = cfg.thermodynamics.tmfluidphase
+    dT_i = cfg.thermodynamics.dT_ice
+    rho_L = cfg.thermodynamics.rho_ice * cfg.thermodynamics.Lᶠ
+    ice_on = pore_water && cfg.thermodynamics.ice_latent_heat
+    rxn_on = pore_water && cfg.reaction.active
+    hyd_on = rxn_on && cfg.reaction.hydration_active
+    T_hyd_min = hydration_temperature_threshold(cfg.thermodynamics)
+
+    @inbounds for j in 2:(coords.Nx1 - 1), i in 2:(coords.Ny1 - 1)
+        (fixed !== nothing && fixed[i, j]) && continue
+        T_new = g.tk2[i, j]
+        (!isfinite(T_new) || T_new <= 0.0) && return Inf, Inf, true
+        T_prev = ws_th.tk2_prev_iter[i, j]
+        dT_iter = abs(T_new - T_prev)
+        inv_rhocp = inv(max(g.RHOCP[i, j], 1.0))
+        rxn_err_K = rxn_on ? (ws_th.C_rxn[i, j] * dT_iter * inv_rhocp) : 0.0
+        if rxn_on
+            rxn_dT_max = max(rxn_dT_max, abs(g.DHP[i, j]) * dt * inv_rhocp)
+        end
+        ice_err_K = 0.0
+        if ice_on && ws_th.phi_rock_p[i, j] > 0.0
+            L_vol = ws_th.phi_rock_p[i, j] * rho_L
+            f_new = compute_ice_liquid_fraction(T_new; tmfluidphase=T_m, dT_ice=dT_i)
+            f_n = compute_ice_liquid_fraction(g.tk1[i, j]; tmfluidphase=T_m, dT_ice=dT_i)
+            applied_dH = ws_th.Q_ice[i, j] * dt - ws_th.C_ice[i, j] * (T_new - T_prev)
+            exact_dH = -L_vol * (f_new - f_n)
+            ice_err_K = abs(applied_dH - exact_dH) * inv_rhocp
+            if abs(f_new - f_n) > 0.0 ||
+                abs(ws_th.Q_ice[i, j]) > 0.0 ||
+                ws_th.C_ice[i, j] > 0.0 ||
+                ice_err_K > 0.0
+                ice_active = true
+            end
+        end
+        phase_err = max(ice_err_K, rxn_err_K)
+        phase_err_max = max(phase_err_max, phase_err)
+        tkerr = max(tkerr, dT_iter, phase_err)
+        if hyd_on && ((T_prev <= T_hyd_min < T_new) || (T_new <= T_hyd_min < T_prev))
+            hyd_crossed = true
+        end
+    end
+    rxn_active =
+        rxn_on && (rxn_dT_max > 0.01 * cfg.reaction.tkerrmax || maximum(ws_th.C_rxn) > 0.0)
+    return tkerr, phase_err_max, (ice_active || hyd_crossed || rxn_active)
+end
+
+"""
 Solve the thermal energy conservation equation with segregation sources and convection.
 
 $(SIGNATURES)
@@ -394,6 +638,11 @@ function solve_thermal_energy!(
     end
 
     fixed = cfg.thermodynamics.surface_temperature === :fixed ? g.fixed_tk : nothing
+    _prepare_thermal_phase_terms!(ws, state, coords, cfg, fixed, pore_water, titer)
+    has_extra = any(>(0.0), ws.thermal.C_extra)
+    c_extra_arg = has_extra ? ws.thermal.C_extra : nothing
+    q_ice_arg =
+        (pore_water && cfg.thermodynamics.ice_latent_heat) ? ws.thermal.Q_ice : nothing
     LT = assemble_thermal_lse!(
         g.tk1,
         g.RHOCP,
@@ -411,13 +660,16 @@ function solve_thermal_energy!(
         Q_lat=g.Q_lat_grid,
         Q_seg=Q_seg_val,
         Q_fluid=g.Q_fluid_grid,
+        C_extra=c_extra_arg,
+        tk_iter=ws.thermal.tk2_prev_iter,
+        Q_ice=q_ice_arg,
         workspace=ws.thermal,
         fixed=fixed,
     )
 
     if cfg.solver.hydromech_solver == :matrix_free
         op_thermal = MatrixFreeThermalOperator(
-            g.RHOCP, g.KX, g.KY, state.dt; coords=coords, fixed=fixed
+            g.RHOCP, g.KX, g.KY, state.dt; coords=coords, fixed=fixed, C_extra=c_extra_arg
         )
         _, stats_t = solve_thermal_iterative!(
             op_thermal,
@@ -460,20 +712,45 @@ function solve_thermal_energy!(
     end
     maxDTcurrent = maximum(abs, g.DT)
 
+    tkerr, phase_err_max, nonlinear_active = _assess_thermal_nonlinear_state(
+        g, ws.thermal, coords, cfg, fixed, pore_water, state.dt
+    )
+    use_secant_cut =
+        nonlinear_active &&
+        phase_err_max <= max(cfg.reaction.tkerrmax, 0.05 * cfg.time.DTmax)
     dt_next = finalize_thermochemical_iteration_pass(
-        maxDTcurrent, state.dt, titer, cfg.time.DTmax
+        maxDTcurrent,
+        state.dt,
+        titer,
+        cfg.time.DTmax;
+        dt_prev_cut=(use_secant_cut ? ws.thermal.dt_prev_cut : NaN),
+        maxDT_prev_cut=(use_secant_cut ? ws.thermal.maxDT_prev_cut : NaN),
     )
     dt_reduced_by_maxDT = (dt_next < state.dt)
-
+    if dt_reduced_by_maxDT && use_secant_cut
+        ws.thermal.dt_prev_cut = state.dt
+        ws.thermal.maxDT_prev_cut = maxDTcurrent
+    end
+    pf_prev_ref = pore_water ? ws.hydromech.pf_prev_iter : g.pf
+    pferr = 0.0
+    @inbounds for k in eachindex(g.pf, pf_prev_ref)
+        pferr = max(pferr, abs(g.pf[k] - pf_prev_ref[k]))
+    end
     thermochemical_converged = compute_thermochemical_iteration_outcome(
         g.DMP,
         g.pf,
-        ifelse(pore_water, ws.hydromech.pf_prev_iter, g.pf),
+        pf_prev_ref,
         titer;
         pferrmax=cfg.reaction.pferrmax,
         maxDTcurrent=maxDTcurrent,
         DTmax=cfg.time.DTmax,
+        tkerr=tkerr,
+        tkerrmax=cfg.reaction.tkerrmax,
+        thermal_nonlinear_active=nonlinear_active,
+        pferr=pferr,
     )
 
-    return (; thermochemical_converged, maxDTcurrent, dt_next, dt_reduced_by_maxDT)
+    return (;
+        thermochemical_converged, maxDTcurrent, dt_next, dt_reduced_by_maxDT, tkerr, pferr
+    )
 end

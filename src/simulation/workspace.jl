@@ -223,13 +223,40 @@ mutable struct ThermalLSEWorkspace
     Nx1::Int
     LT::ExtendableSparseMatrix{Float64,Int64}
     is_initialized::Bool
+    C_rxn::Matrix{Float64}
+    C_rxn_sum::Matrix{Float64}
+    C_ice::Matrix{Float64}
+    Q_ice::Matrix{Float64}
+    C_extra::Matrix{Float64}
+    tk2_prev_iter::Matrix{Float64}
+    phi_rock_p::Matrix{Float64}
+    w_rock_sum::Matrix{Float64}
+    ice_regime::Matrix{Int8}
+    dt_prev_cut::Float64
+    maxDT_prev_cut::Float64
 
     function ThermalLSEWorkspace(Ny1::Integer, Nx1::Integer)
         Ny1_val = Int(Ny1)
         Nx1_val = Int(Nx1)
         dim = Ny1_val * Nx1_val
         LT = ExtendableSparseMatrix(dim, dim)
-        return new(Ny1_val, Nx1_val, LT, false)
+        return new(
+            Ny1_val,
+            Nx1_val,
+            LT,
+            false,
+            zeros(Float64, Ny1_val, Nx1_val),
+            zeros(Float64, Ny1_val, Nx1_val),
+            zeros(Float64, Ny1_val, Nx1_val),
+            zeros(Float64, Ny1_val, Nx1_val),
+            zeros(Float64, Ny1_val, Nx1_val),
+            zeros(Float64, Ny1_val, Nx1_val),
+            zeros(Float64, Ny1_val, Nx1_val),
+            zeros(Float64, Ny1_val, Nx1_val),
+            zeros(Int8, Ny1_val, Nx1_val),
+            NaN,
+            NaN,
+        )
     end
 end
 ThermalLSEWorkspace(coords::GridCoordinates) = ThermalLSEWorkspace(coords.Ny1, coords.Nx1)

@@ -9,6 +9,7 @@ using Test
                 active=true,
                 hydration_active=true,
                 dehydration_active=true,
+                equilibrium_mode=:solid_solution,
                 hydration_mode=9,
                 dtreaction_hydration=1.0e6,
                 delta_H=40000.0, # 40 kJ / mol H2O
@@ -610,6 +611,7 @@ using Test
                     hr_al=hr_al,
                     hr_fe=hr_fe,
                     phim0=1.0e-4,
+                    ice_latent_heat=false,
                     thermal_buoyancy=false,
                     surface_radiation=false,
                 ),
@@ -802,5 +804,515 @@ using Test
         or_cut = _analytical_0d_oracles(res_cut.cfg, res_cut.t0, res_cut.dt_hist)
         @test res_cut.dt_hist[1] < 500_000.0 * Erebus.SECONDS_PER_YEAR
         @test isapprox(res_cut.dT_center, or_cut.dT_gl5; rtol=1e-12)
+    end
+
+    @testset "Pore-Ice Fusion Enthalpy Conservation, Solver Parity, and Rollback" begin
+        # 1. compute_ice_liquid_fraction unit contracts and 3-class discrimination guards
+        @test isapprox(
+            Erebus.compute_ice_liquid_fraction(270.0; tmfluidphase=273.0, dT_ice=2.0),
+            0.0;
+            atol=1e-15,
+        )
+        @test isapprox(
+            Erebus.compute_ice_liquid_fraction(273.0; tmfluidphase=273.0, dT_ice=2.0),
+            0.0;
+            atol=1e-15,
+        )
+        @test isapprox(
+            Erebus.compute_ice_liquid_fraction(274.0; tmfluidphase=273.0, dT_ice=2.0),
+            0.5;
+            rtol=1e-14,
+        )
+        @test isapprox(
+            Erebus.compute_ice_liquid_fraction(275.0; tmfluidphase=273.0, dT_ice=2.0),
+            1.0;
+            rtol=1e-14,
+        )
+        @test isapprox(
+            Erebus.compute_ice_liquid_fraction(300.0; tmfluidphase=273.0, dT_ice=2.0),
+            1.0;
+            rtol=1e-14,
+        )
+        @test_throws DomainError Erebus.compute_ice_liquid_fraction(0.0)
+        @test_throws DomainError Erebus.compute_ice_liquid_fraction(
+            274.0; tmfluidphase=0.0, dT_ice=2.0
+        )
+        @test_throws DomainError Erebus.compute_ice_liquid_fraction(
+            274.0; tmfluidphase=273.0, dT_ice=0.0
+        )
+        @test_throws DomainError Erebus.compute_ice_liquid_fraction(NaN)
+
+        # Helper: uniform adiabatic 0-D box traversing [273, 275] K with pore-ice fusion active
+        function _run_ice_fusion_box(;
+            T0::Float64=270.0,
+            dt_yr::Float64=60_000.0,
+            nsteps::Int=1,
+            DTmax::Float64=200.0,
+            ice_on::Bool=true,
+            solver_mode::Symbol=:direct,
+            Q_vol::Union{Nothing,Float64}=nothing,
+        )
+            yr = Erebus.SECONDS_PER_YEAR
+            sv3(a, b, c) = SVector{3,Float64}([a, b, c])
+            cfg = SimulationConfig(;
+                grid=GridConfig(; Nx=8, Ny=8, xsize=160_000.0, ysize=160_000.0),
+                geometry=GeometryConfig(;
+                    rplanet=70_000.0,
+                    rcrust=70_000.0,
+                    xcenter=80_000.0,
+                    ycenter=80_000.0,
+                    spherical_metric=false,
+                    gravity_mode=:enclosed_mass,
+                ),
+                time=TimeConfig(;
+                    n_steps=nsteps,
+                    start_time=1.0e6,
+                    dt_initial=dt_yr,
+                    dt_longest=dt_yr,
+                    dtcoefup=1.0,
+                    DTmax=DTmax,
+                    yearlength=yr,
+                ),
+                materials=MaterialConfig(;
+                    alphasolidm=sv3(0.0, 0.0, 0.0),
+                    alphafluidm=sv3(0.0, 0.0, 0.0),
+                    kphim0=sv3(1.0e-30, 1.0e-30, 1.0e-30),
+                    rhocpfluidm=sv3(4.2e6, 4.2e6, 3.0e6),
+                    tkm0=sv3(T0, T0, T0),
+                ),
+                thermodynamics=ThermalConfig(;
+                    hr_al=(Q_vol === nothing),
+                    hr_fe=false,
+                    phim0=0.35,
+                    rho_ice=1000.0,
+                    Lᶠ=333.55e3,
+                    tmfluidphase=273.0,
+                    ice_latent_heat=ice_on,
+                    dT_ice=2.0,
+                    thermal_buoyancy=false,
+                    surface_radiation=false,
+                ),
+                reaction=ReactionConfig(; active=false),
+                solver=SolverConfig(;
+                    dsubgridt=0.0,
+                    dsubgrids=0.0,
+                    randomize_composition=false,
+                    hydromech_solver=solver_mode,
+                    darcy_elimination=(solver_mode === :matrix_free),
+                    experimental=(solver_mode !== :direct),
+                    krylov_rtol=1.0e-10,
+                    krylov_atol=1.0e-12,
+                ),
+                output=OutputConfig(; savematstep=100, save_final=false),
+            )
+            Erebus.validate_config(cfg)
+            st, co, ws = mktempdir() do tmpdir
+                s, c, w, tio, _ = Erebus.init_simulation(cfg; output_path=tmpdir)
+                tio !== nothing && close(tio)
+                return s, c, w
+            end
+            fill!(st.markers.core.tm, Int8(1))
+            fill!(st.markers.core.phim, 0.35)
+            fill!(st.markers.core.phinewm, 0.35)
+            fill!(st.markers.core.tkm, T0)
+            st.timesum = 1.0e6 * yr
+            st.dt = dt_yr * yr
+            E_in = 0.0
+            T_steps = Float64[]
+            for step in 1:nsteps
+                st.timestep = step
+                Erebus.prepare_step_ambient!(st, co, cfg, ws)
+                Erebus.radiogenic_heating!(st, co, cfg)
+                if Q_vol !== nothing
+                    fill!(st.markers.core.hrtotalm, Q_vol)
+                end
+                Erebus.snapshot_radiogenic_step_start!(ws, st, cfg)
+                Erebus.interpolate_markers_to_grid!(
+                    st,
+                    co,
+                    cfg;
+                    p2m_workspace=ws.p2m,
+                    thread_buffers=ws.thread_buffers,
+                    interp_arrays=ws.interp_arrays,
+                )
+                st.grids.gx .= 0.0
+                st.grids.gy .= 0.0
+                Erebus.snapshot_step_start_inventories!(ws, st, cfg)
+                Erebus.update_step_start_pressures!(st)
+                res = Base.CoreLogging.with_logger(Base.CoreLogging.NullLogger()) do
+                    Erebus.solve_thermomechanical_iterations!(
+                        st, co, cfg, ws; dt_step_initial=st.dt
+                    )
+                end
+                @test res.thermochemical_converged == true
+                E_in += st.grids.HR[5, 5] * st.dt
+                push!(T_steps, st.grids.tk2[5, 5])
+                Erebus.diffuse_and_update_markers!(st, co, cfg, ws)
+                Erebus.vent_and_degas!(st, co, cfg; Fm_step_start=ws.Fm_step_start)
+                st.timesum += st.dt
+                st.dt = res.dt_next
+            end
+            return (;
+                T_end=st.grids.tk2[5, 5],
+                T_steps,
+                RHOCP=st.grids.RHOCP[5, 5],
+                E_in,
+                cfg,
+                st,
+                ws,
+            )
+        end
+
+        # 2. Coarse 1-step leap right across [273, 275] K (270 K -> > 276 K): exact enthalpy conservation
+        r_leap = _run_ice_fusion_box(; T0=270.0, dt_yr=140_000.0, nsteps=1, ice_on=true)
+        r_off = _run_ice_fusion_box(; T0=270.0, dt_yr=140_000.0, nsteps=1, ice_on=false)
+        L_vol_expected = 0.35 * 1000.0 * 333.55e3
+        @test 276.0 < r_leap.T_end < 420.0
+        # 3-class discrimination against lagged/disabled latent heat (~46 K higher!)
+        @test 25.0 < (r_off.T_end - r_leap.T_end) < 70.0
+        dH_total_leap = r_leap.RHOCP * (r_leap.T_end - 270.0) + L_vol_expected
+        @test isapprox(dH_total_leap, r_leap.E_in; rtol=1e-12)
+
+        # 3. Multi-step sub-band telescoping (8 steps of 6 kyr: >= 3 steps inside (273, 275) K -> > 276 K)
+        r_multi = _run_ice_fusion_box(; T0=272.0, dt_yr=6_000.0, nsteps=8, ice_on=true)
+        @test count(T -> 273.05 < T < 274.95, r_multi.T_steps) >= 3
+        @test 276.0 < r_multi.T_end < 320.0
+        dH_total_multi = r_multi.RHOCP * (r_multi.T_end - 272.0) + L_vol_expected
+        @test isapprox(dH_total_multi, r_multi.E_in; rtol=1e-11)
+
+        # 4. Partial-melt enthalpy conservation and solver parity (:direct == :iterative == :matrix_free)
+        r_dir = _run_ice_fusion_box(;
+            T0=272.0, dt_yr=15_000.0, nsteps=1, solver_mode=:direct
+        )
+        r_itr = _run_ice_fusion_box(;
+            T0=272.0, dt_yr=15_000.0, nsteps=1, solver_mode=:iterative
+        )
+        r_mf = _run_ice_fusion_box(;
+            T0=272.0, dt_yr=15_000.0, nsteps=1, solver_mode=:matrix_free
+        )
+        @test 273.1 < r_dir.T_end < 274.9
+        f_dir = Erebus.compute_ice_liquid_fraction(
+            r_dir.T_end; tmfluidphase=273.0, dT_ice=2.0
+        )
+        dH_dir = r_dir.RHOCP * (r_dir.T_end - 272.0) + L_vol_expected * f_dir
+        @test isapprox(dH_dir, r_dir.E_in; rtol=1e-11)
+        @test !isapprox(r_dir.RHOCP * (r_dir.T_end - 272.0), r_dir.E_in; rtol=0.1)
+        @test !isapprox(
+            r_dir.RHOCP * (r_dir.T_end - 272.0) + L_vol_expected, r_dir.E_in; rtol=0.1
+        )
+        @test isapprox(r_itr.T_end, r_dir.T_end; rtol=1e-7)
+        @test isapprox(r_mf.T_end, r_dir.T_end; rtol=1e-7)
+
+        # 4b. Exothermic refreezing across [273, 275] K (276 K -> < 272 K) & cycle-prone straddles + DTmax kinks
+        r_freeze = _run_ice_fusion_box(; T0=276.0, dt_yr=60_000.0, nsteps=1, Q_vol=-8.0e-5)
+        @test 255.0 < r_freeze.T_end < 272.0
+        dH_freeze = r_freeze.RHOCP * (r_freeze.T_end - 276.0) - L_vol_expected
+        @test isapprox(dH_freeze, r_freeze.E_in; rtol=1e-12)
+
+        for (T0_cyc, dt_cyc, DT_cap) in (
+            (266.0, 8_000.0, 20.0),
+            (270.0, 5_000.0, 20.0),
+            (271.5, 3_500.0, 20.0),
+            (255.0, 22_000.0, 200.0),
+            (253.0001, 30_000.0, 20.0),
+            (270.0, 25_000.0, 3.0),
+            (274.9, 3_000.0, 1.0),
+        )
+            r_c = _run_ice_fusion_box(; T0=T0_cyc, dt_yr=dt_cyc, nsteps=1, DTmax=DT_cap)
+            @test abs(r_c.T_end - T0_cyc) <= DT_cap + 1.0e-12
+            f0_c = Erebus.compute_ice_liquid_fraction(
+                T0_cyc; tmfluidphase=273.0, dT_ice=2.0
+            )
+            f1_c = Erebus.compute_ice_liquid_fraction(
+                r_c.T_end; tmfluidphase=273.0, dT_ice=2.0
+            )
+            dH_c = r_c.RHOCP * (r_c.T_end - T0_cyc) + L_vol_expected * (f1_c - f0_c)
+            @test isapprox(dH_c, r_c.E_in; rtol=1e-11)
+        end
+
+        # 5. Sticky-air nodes (tm = 3) carry zero pore-ice latent heat
+        cfg_air = SimulationConfig(;
+            grid=GridConfig(; Nx=9, Ny=9, xsize=140_000.0, ysize=140_000.0),
+            geometry=GeometryConfig(;
+                rplanet=30_000.0, rcrust=30_000.0, xcenter=70_000.0, ycenter=70_000.0
+            ),
+            materials=MaterialConfig(; tkm0=SVector{3,Float64}([272.0, 272.0, 272.0])),
+            thermodynamics=ThermalConfig(;
+                ice_latent_heat=true, dT_ice=2.0, phim0=0.35, rho_ice=1000.0
+            ),
+            reaction=ReactionConfig(; active=false),
+            output=OutputConfig(; savematstep=100, save_final=false),
+        )
+        mktempdir() do tmpdir
+            st_a, co_a, ws_a, tio_a, _ = Erebus.init_simulation(cfg_air; output_path=tmpdir)
+            tio_a !== nothing && close(tio_a)
+            Erebus.prepare_step_ambient!(st_a, co_a, cfg_air, ws_a)
+            Erebus.radiogenic_heating!(st_a, co_a, cfg_air)
+            Erebus.interpolate_markers_to_grid!(
+                st_a,
+                co_a,
+                cfg_air;
+                p2m_workspace=ws_a.p2m,
+                thread_buffers=ws_a.thread_buffers,
+                interp_arrays=ws_a.interp_arrays,
+            )
+            st_a.dt = 1.0e10
+            st_a.grids.ETAP .= 1.0e19
+            st_a.grids.ETAPHI .= 1.0e20
+            ws_a.hydromech.rx_eff .= 1.0e15
+            ws_a.hydromech.ry_eff .= 1.0e15
+            Erebus.solve_thermal_energy!(st_a, co_a, cfg_air, ws_a; titer=1)
+            st_a.grids.tk2 .= 274.0
+            Erebus.solve_thermal_energy!(st_a, co_a, cfg_air, ws_a; titer=2)
+            # Corner interior P-node (2, 2) is pure sticky air outside rplanet = 30 km
+            @test isapprox(ws_a.thermal.C_ice[2, 2], 0.0; atol=1e-15)
+            @test isapprox(ws_a.thermal.Q_ice[2, 2], 0.0; atol=1e-15)
+            # Center node (5, 5) is pure rock inside rplanet = 30 km
+            @test 1.0e7 < ws_a.thermal.C_ice[5, 5] < 1.0e9
+            # Non-positive trial temperature triggers retry residual rather than DomainError
+            st_a.grids.tk2[5, 5] = -5.0
+            tk_bad, ph_bad, nl_bad = Erebus._assess_thermal_nonlinear_state(
+                st_a.grids, ws_a.thermal, co_a, cfg_air, nothing, true, st_a.dt
+            )
+            @test isinf(tk_bad) && isinf(ph_bad) && nl_bad
+        end
+
+        # 6. Snapshot rollback verification (retry at dt/2 matches fresh dt/2 run) & ThermochemicalConvergenceError
+        cfg_retry = SimulationConfig(;
+            grid=GridConfig(; Nx=9, Ny=9, xsize=140_000.0, ysize=140_000.0),
+            geometry=GeometryConfig(;
+                rplanet=50_000.0,
+                rcrust=50_000.0,
+                xcenter=70_000.0,
+                ycenter=70_000.0,
+                spherical_metric=false,
+            ),
+            time=TimeConfig(;
+                n_steps=1, start_time=1.0e6, dt_initial=1_000.0, dt_longest=1_000.0
+            ),
+            materials=MaterialConfig(;
+                tkm0=SVector{3,Float64}([272.4, 272.4, 272.4]),
+                kphim0=SVector{3,Float64}([1.0e-30, 1.0e-30, 1.0e-30]),
+            ),
+            thermodynamics=ThermalConfig(;
+                hr_al=true, ice_latent_heat=true, dT_ice=2.0, phim0=0.35
+            ),
+            reaction=ReactionConfig(; active=false),
+            solver=SolverConfig(;
+                max_thermochemical_iterations=2,
+                max_dt_reductions=3,
+                randomize_composition=false,
+            ),
+            output=OutputConfig(; savematstep=100, save_final=false),
+        )
+        st_ret = mktempdir() do d_ret
+            Base.CoreLogging.with_logger(Base.CoreLogging.NullLogger()) do
+                Erebus.simulation_loop(cfg_retry; output_path=d_ret)
+            end
+        end
+        dt_ret_yr = st_ret.dt / Erebus.SECONDS_PER_YEAR
+        @test isapprox(dt_ret_yr, 250.0; rtol=1e-12)
+        cfg_half_fresh = Erebus.override_config(
+            cfg_retry,
+            Dict{String,Any}(
+                "time.dt_initial" => dt_ret_yr,
+                "time.dt_longest" => dt_ret_yr,
+                "solver.max_thermochemical_iterations" => 50,
+            ),
+        )
+        st_fr = mktempdir() do d_fr
+            Base.CoreLogging.with_logger(Base.CoreLogging.NullLogger()) do
+                Erebus.simulation_loop(cfg_half_fresh; output_path=d_fr)
+            end
+        end
+        @test isapprox(st_ret.grids.tk2, st_fr.grids.tk2; rtol=1e-13)
+        @test isapprox(st_ret.markers.core.tkm, st_fr.markers.core.tkm; rtol=1e-13)
+
+        cfg_rb = SimulationConfig(;
+            grid=GridConfig(; Nx=9, Ny=9, xsize=140_000.0, ysize=140_000.0),
+            geometry=GeometryConfig(;
+                rplanet=50_000.0,
+                rcrust=50_000.0,
+                xcenter=70_000.0,
+                ycenter=70_000.0,
+                spherical_metric=false,
+            ),
+            time=TimeConfig(;
+                n_steps=1, start_time=0.5e6, dt_initial=15_000.0, dt_longest=15_000.0
+            ),
+            materials=MaterialConfig(; tkm0=SVector{3,Float64}([272.5, 272.5, 170.0])),
+            thermodynamics=ThermalConfig(;
+                hr_al=true, ice_latent_heat=true, dT_ice=2.0, phim0=0.35
+            ),
+            reaction=ReactionConfig(; active=false),
+            solver=SolverConfig(;
+                max_thermochemical_iterations=1,
+                max_dt_reductions=1,
+                randomize_composition=false,
+            ),
+            output=OutputConfig(; savematstep=100, save_final=false),
+        )
+        mktempdir() do tmpdir
+            err_caught = nothing
+            try
+                Base.CoreLogging.with_logger(Base.CoreLogging.NullLogger()) do
+                    Erebus.simulation_loop(cfg_rb; output_path=tmpdir)
+                end
+            catch e
+                err_caught = e
+            end
+            @test err_caught isa Erebus.ThermochemicalConvergenceError
+            @test err_caught.step == 1
+            @test isapprox(err_caught.dt, 7_500.0 * Erebus.SECONDS_PER_YEAR; rtol=1e-12)
+            msg_str = sprint(showerror, err_caught)
+            @test occursin("ThermochemicalConvergenceError", msg_str)
+
+            # Workspace grid resize check (telescope_domain! support)
+            st_t, co_t, ws_t, tio_t, _ = Erebus.init_simulation(cfg_rb; output_path=tmpdir)
+            tio_t !== nothing && close(tio_t)
+            co_big = GridCoordinates(
+                GridConfig(; Nx=17, Ny=17, xsize=140_000.0, ysize=140_000.0)
+            )
+            Erebus.reset_workspaces_for_grid!(ws_t, co_big, cfg_rb, length(st_t.markers))
+            @test size(ws_t.thermal.C_rxn) == (co_big.Ny1, co_big.Nx1)
+            @test size(ws_t.thermal.C_ice) == (co_big.Ny1, co_big.Nx1)
+            @test size(ws_t.thermal.Q_ice) == (co_big.Ny1, co_big.Nx1)
+            @test size(ws_t.thermal.tk2_prev_iter) == (co_big.Ny1, co_big.Nx1)
+            @test size(ws_t.thermal.w_rock_sum) == (co_big.Ny1, co_big.Nx1)
+            @test size(ws_t.thermal.ice_regime) == (co_big.Ny1, co_big.Nx1)
+
+            # 7. Unit contracts on assemble_thermal_lse!, MatrixFreeThermalOperator, and convergence helpers
+            co_u = GridCoordinates(GridConfig(; Nx=5, Ny=5, xsize=10_000.0, ysize=10_000.0))
+            ny1, nx1 = co_u.Ny1, co_u.Nx1
+            tk1_u = fill(274.0, ny1, nx1)
+            rhocp_u = fill(3.3e6, ny1, nx1)
+            kx_u = fill(3.0, ny1, co_u.Nx)
+            ky_u = fill(3.0, co_u.Ny, nx1)
+            zero_p = zeros(Float64, ny1, nx1)
+            rt_u = zeros(Float64, ny1 * nx1)
+            c_ext_u = fill(2.5e7, ny1, nx1)
+            q_ice_u = fill(-1.0e-3, ny1, nx1)
+            @test_throws ArgumentError Erebus.assemble_thermal_lse!(
+                tk1_u,
+                rhocp_u,
+                kx_u,
+                ky_u,
+                zero_p,
+                zero_p,
+                zero_p,
+                zero_p,
+                rt_u,
+                1.0e9;
+                coords=co_u,
+                C_extra=zeros(2, 2),
+                tk_iter=tk1_u,
+            )
+            @test_throws ArgumentError Erebus.assemble_thermal_lse!(
+                tk1_u,
+                rhocp_u,
+                kx_u,
+                ky_u,
+                zero_p,
+                zero_p,
+                zero_p,
+                zero_p,
+                rt_u,
+                1.0e9;
+                coords=co_u,
+                C_extra=c_ext_u,
+            )
+            @test_throws ArgumentError Erebus.assemble_thermal_lse!(
+                tk1_u,
+                rhocp_u,
+                kx_u,
+                ky_u,
+                zero_p,
+                zero_p,
+                zero_p,
+                zero_p,
+                rt_u,
+                1.0e9;
+                coords=co_u,
+                Q_ice=zeros(2, 2),
+            )
+            @test_throws ArgumentError Erebus.MatrixFreeThermalOperator(
+                rhocp_u, kx_u, ky_u, 1.0e9; coords=co_u, C_extra=zeros(2, 2)
+            )
+            LT_u = Erebus.assemble_thermal_lse!(
+                tk1_u,
+                rhocp_u,
+                kx_u,
+                ky_u,
+                zero_p,
+                zero_p,
+                zero_p,
+                zero_p,
+                rt_u,
+                1.0e9;
+                coords=co_u,
+                C_extra=c_ext_u,
+                tk_iter=tk1_u,
+                Q_ice=q_ice_u,
+            )
+            op_u = Erebus.MatrixFreeThermalOperator(
+                rhocp_u, kx_u, ky_u, 1.0e9; coords=co_u, C_extra=c_ext_u
+            )
+            x_probe = collect(range(250.0, 310.0; length=ny1 * nx1))
+            y_mf = zeros(Float64, ny1 * nx1)
+            Erebus.apply_thermal_A!(y_mf, op_u, x_probe)
+            y_sp = LT_u.cscmatrix * x_probe
+            @test isapprox(y_mf, y_sp; rtol=1e-13)
+            diag_mf = Erebus.compute_operator_diagonal(op_u)
+            diag_sp = [LT_u.cscmatrix[k, k] for k in 1:(ny1 * nx1)]
+            @test isapprox(diag_mf, diag_sp; rtol=1e-13)
+
+            @test !Erebus.compute_thermochemical_iteration_outcome(
+                zero_p,
+                zero_p,
+                zero_p,
+                1;
+                thermal_nonlinear_active=true,
+                tkerr=0.0,
+                tkerrmax=1.0e-3,
+            )
+            @test !Erebus.compute_thermochemical_iteration_outcome(
+                zero_p,
+                zero_p,
+                zero_p,
+                2;
+                thermal_nonlinear_active=true,
+                tkerr=5.0e-3,
+                tkerrmax=1.0e-3,
+            )
+            @test Erebus.compute_thermochemical_iteration_outcome(
+                zero_p,
+                zero_p,
+                zero_p,
+                2;
+                thermal_nonlinear_active=true,
+                tkerr=5.0e-4,
+                tkerrmax=1.0e-3,
+                pferr=10.0,
+                pferrmax=100.0,
+            )
+            dt_sec_cut = Base.CoreLogging.with_logger(Base.CoreLogging.NullLogger()) do
+                Erebus.finalize_thermochemical_iteration_pass(
+                    20.506, 1.4598e11, 3, 20.0; dt_prev_cut=1.5000e11, maxDT_prev_cut=20.550
+                )
+            end
+            @test 0.8e11 < dt_sec_cut < 1.1e11
+            dt_large_ov = Base.CoreLogging.with_logger(Base.CoreLogging.NullLogger()) do
+                Erebus.finalize_thermochemical_iteration_pass(
+                    1000.0, 1.0e11, 3, 20.0; dt_prev_cut=2.0e11, maxDT_prev_cut=1001.0
+                )
+            end
+            @test isapprox(dt_large_ov, 1.0e11 * (20.0 / 1000.0); rtol=1e-12)
+            dt_concave_ov = Base.CoreLogging.with_logger(Base.CoreLogging.NullLogger()) do
+                Erebus.finalize_thermochemical_iteration_pass(
+                    70.0, 6.7315e8, 3, 20.0; dt_prev_cut=1.2262e10, maxDT_prev_cut=364.3
+                )
+            end
+            @test isapprox(dt_concave_ov, 6.7315e8 * (20.0 / 70.0); rtol=1e-12)
+        end
     end
 end

@@ -129,16 +129,17 @@ where $\eta_{\text{eff}} = \frac{\eta G \Delta t}{\eta + G \Delta t}$ is the eff
 
 Heat transport across the planetesimal is governed by the energy conservation equation:
 
-$$\rho_{\text{total}} c_p \frac{\partial T}{\partial t} = \nabla \cdot (k \nabla T) + Q_{\text{fluid}} + Q_{\text{radiogenic}} + Q_{\text{adiabatic}} + Q_{\text{shear}} + \text{DHP} + Q_{\text{seg}} + Q_{\text{lat}}$$
+$$\rho_{\text{total}} c_p \frac{\partial T}{\partial t} = \nabla \cdot (k \nabla T) + Q_{\text{fluid}} + Q_{\text{radiogenic}} + Q_{\text{adiabatic}} + Q_{\text{shear}} + Q_{\text{ice}} + \text{DHP} + Q_{\text{seg}} + Q_{\text{lat}}$$
 
 | Symbol | Description | Units |
 |:---|:---|:---|
-| $c_p$ | Specific heat capacity (with melting latent heat buffer) | $\text{J}/(\text{kg}\cdot\text{K})$ |
+| $c_p$ | Specific heat capacity (with silicate melting latent heat buffer) | $\text{J}/(\text{kg}\cdot\text{K})$ |
 | $k$ | Bulk thermal conductivity | $\text{W}/(\text{m}\cdot\text{K})$ |
 | $Q_{\text{fluid}}$ | Pore fluid advection in the frame of the solid, $-(\rho c_p)_f\,\mathbf{q}_D \cdot \nabla T$, first-order upwind | $\text{W/m}^3$ |
 | $Q_{\text{adiabatic}}$ | Adiabatic compression/decompression heating | $\text{W/m}^3$ |
 | $Q_{\text{shear}}$ | Viscous shear, compaction and Darcy friction dissipation | $\text{W/m}^3$ |
-| $\text{DHP}$ | Mineral dehydration reaction enthalpy transfer rate | $\text{W/m}^3$ |
+| $Q_{\text{ice}}$ | Conservative pore-ice fusion enthalpy transfer rate across $[T_{\text{melt}}, T_{\text{melt}} + \Delta T_{\text{ice}}]$ | $\text{W/m}^3$ |
+| $\text{DHP}$ | Mineral hydration and dehydration reaction enthalpy transfer rate | $\text{W/m}^3$ |
 | $Q_{\text{radiogenic}}$ | Total radiogenic heat production rate, from the phase powers in [Radiogenic Decay Kinetics](#Radiogenic-Decay-Kinetics) | $\text{W/m}^3$ |
 | $Q_{\text{seg}}$ | Gravitational dissipation heating from metal segregation | $\text{W/m}^3$ |
 | $Q_{\text{lat}}$ | Latent cooling rate from surface volatile sublimation | $\text{W/m}^3$ |
@@ -189,27 +190,59 @@ with a 4-term Taylor polynomial when $\Delta t / \tau_i < 10^{-8}$ and $\overlin
 
 **Where this is checked.** [Spherical Heat Conduction](../validation/thermal_conduction.md) checks radionuclide decay heating, and `test/test_reaction_pathways.jl` checks parcel power conservation across hydration.
 
-### Mineral Hydration and Dehydration Reaction Enthalpy
-Serpentinization and dehydration reactions exchange latent heat proportional to the reaction mass rate and the molar reaction enthalpy:
+### Pore-Ice Fusion and Mineral Reaction Enthalpy
+
+#### How does pore ice absorb latent heat at 273 K?
+Pore ice melts over a narrow band and absorbs latent heat (`thermodynamics.ice_latent_heat = true`, skipped for `porosity.model = :henke2012`; [Wakita and Sekiya, 2011](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport); [Kimura et al., 2026](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport)).
+At rock porosity $0.2$, melting absorbs $0.2 \times 1000 \times 3.3355\times 10^5 \approx 6.7\times 10^7\text{ J/m}^3$.
+Above $T_{\text{melt}}$ [$\text{K}$] (`tmfluidphase`, $273.0\text{ K}$) over width $\Delta T_{\text{ice}}$ [$\text{K}$] (`dT_ice`, $2.0\text{ K}$), the liquid fraction $f_{\text{liq}}(T)$ [-] is:
+
+$$f_{\text{liq}}(T) = \text{clamp}\!\left(\frac{T - T_{\text{melt}}}{\Delta T_{\text{ice}}}, \, 0, \, 1\right)$$
+
+Over step $\Delta t$ [$\text{s}$] from $T^n$ to $T^{n+1}$, each cell-centre pressure node (P-node) absorbs heat rate $Q_{\text{ice}}$ [$\text{W/m}^3$]:
+
+$$Q_{\text{ice}} = -\phi_{\text{rock}}^n \rho_{\text{ice}} L_f \frac{f_{\text{liq}}(T^{n+1}) - f_{\text{liq}}(T^n)}{\Delta t}$$
+
+Here $\phi_{\text{rock}}^n$ [-] is rock-marker P-node porosity, $\rho_{\text{ice}}$ [$\text{kg/m}^3$] is ice density (`rho_ice`, $1000\text{ kg/m}^3$), and $L_f$ [$\text{J/kg}$] is latent heat (`Lᶠ`, $3.3355\times 10^5\text{ J/kg}$).
+Setting $\rho_{\text{ice}} = 1000\text{ kg/m}^3$ preserves pore-water mass at melting ($917\text{ kg/m}^3$ models crystalline ice).
+At fixed $\phi_{\text{rock}}^n$, summing $Q_{\text{ice}} \Delta t$ over the band equals $-\phi_{\text{rock}}^n \rho_{\text{ice}} L_f$ without adding spikes to $Q_{\text{fluid}}$.
+
+**Where this is checked.** `test/test_energy_balance.jl` checks single-step, multi-step, partial-melt, and freezing enthalpy budgets at $273\text{ K}$.
+
+#### How do silicate hydration and serpentine dehydration exchange heat and water?
+Hydration binds pore water into serpentine and releases heat; dehydration releases pore water and absorbs heat.
+Let $\Gamma_{\text{mass}}$ [$\text{kg}\,\text{m}^{-3}\,\text{s}^{-1}$] be solid mass loss rate, $\Delta h_{\text{rxn}}$ [$\text{J/mol}$] be `reaction.delta_H`, and $M_{\text{H}_2\text{O}} = 0.018015\text{ kg/mol}$ be water molar mass.
+The reaction heat rate $\text{DHP}$ [$\text{W/m}^3$] is:
 
 $$\text{DHP} = -\Gamma_{\text{mass}} \frac{\Delta h_{\text{rxn}}}{M_{\text{H}_2\text{O}}}$$
 
-where $\Delta h_{\text{rxn}}$ is the molar reaction enthalpy [$\text{J/mol}$], $M_{\text{H}_2\text{O}} = 0.018015\text{ kg/mol}$ is the molar mass of water, and $\Gamma_{\text{mass}}$ [$\text{kg}\,\text{m}^{-3}\,\text{s}^{-1}$] is the rate at which solid silicate loses mass per unit reacted volume (positive for dehydration).
-With subscript $0$ denoting the step-start marker state, subscript $1$ the reacted state, and $RV = \rho_{\text{bulk},1} / \rho_{\text{bulk},0}$ the bulk-density ratio (equal to the parcel volume ratio $V_0 / V_1$ at fixed parcel mass):
+Between step-start state $0$ and reacted state $1$, fixed parcel mass sets volume ratio $RV = \rho_{\text{bulk},1} / \rho_{\text{bulk},0}$ [-]:
 
 $$\Gamma_{\text{mass}} = \frac{\rho_0^s (1 - \phi_0) RV - \rho_1^s (1 - \phi_1)}{\Delta t}$$
 
-Forward serpentinization requires liquid pore water ([Grimm and McSween, 1989](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport); [Wakita and Sekiya, 2011](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport); [Kimura et al., 2026](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport)).
-It proceeds only above $T_{\text{melt}}$ (`cfg.thermodynamics.tmfluidphase`, default $273\text{ K}$), while high-temperature serpentine breakdown reverses the reaction ([Ulmer and Trommsdorff, 1995](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport)).
-`reaction.hydration_mode` and `reaction.dehydration_mode` select the kinetic timescale law: `9` for a constant reaction time, `1` for Gaussian (hydration default), `2` for pseudo-Arrhenius ([Bland and Travis, 2017](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport), dehydration default), and `3` for Arrhenius ([Travis et al., 2018](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport)).
-At or below $T_{\text{melt}}$, pore water is solid ice and forward hydration is zero.
-The frozen pore-ice density $\rho_{\text{ice}}$ (`cfg.thermodynamics.rho_ice`) defaults to $1000\text{ kg/m}^3$, matching liquid water so pore water mass does not jump at melting (natural crystalline ice has a density of about $917\text{ kg/m}^3$; set `rho_ice = 917.0` to use it).
-Above $T_{\text{melt}}$, available pore water limits the reacted wet silicate molar fraction to $X_{W,\max}^s = \frac{(X_{\text{H}_2\text{O}}^t / X_D^t) V_{\text{H}_2\text{O}} - \xi_{\min} V_D^s}{V_{\text{H}_2\text{O}} + \xi_{\min}(V_W^s - V_D^s)}$.
-Here $X_{\text{H}_2\text{O}}^t$ and $X_D^t$ are the bulk marker water and dry silicate molar fractions [-], $V_{\text{H}_2\text{O}}$, $V_D^s$, and $V_W^s$ are the pore-water, dry-silicate, and wet-silicate molar volumes [$\text{m}^3/\text{mol}$], and $\xi_{\min} = \phi_{\min}/(1 - \phi_{\min})$ keeps reacted porosity $\phi_1$ above the constant floor $\phi_{\min} = 10^{-4}$.
-Hydration ($\Gamma_{\text{mass}} < 0$) releases exothermic heat ($\text{DHP} > 0$), whereas dehydration ($\Gamma_{\text{mass}} > 0$) absorbs endothermic heat ($\text{DHP} < 0$).
-Each marker's reaction heat is interpolated to P-nodes with cell interpolation weight sum $\text{WTPSUM}$.
+Forward hydration needs liquid water ([Grimm and McSween, 1989](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport)) and starts above $T_{\text{hyd,min}} = T_{\text{melt}} + \Delta T_{\text{ice}}$ when `ice_latent_heat = true` ($T_{\text{melt}}$ when `false`).
+Pore water caps wet silicate fraction $X_W^s$ [-] at $X_{W,\max}^s = \frac{(X_{\text{H}_2\text{O}}^t / X_D^t) V_{\text{H}_2\text{O}} - \xi_{\min} V_D^s}{V_{\text{H}_2\text{O}} + \xi_{\min}(V_W^s - V_D^s)}$.
+Here $X_{\text{H}_2\text{O}}^t, X_D^t$ [-] are bulk molar fractions, $V_{\text{H}_2\text{O}}, V_D^s, V_W^s$ [$\text{m}^3/\text{mol}$] are molar volumes, $\xi_{\min} = \phi_{\min}/(1 - \phi_{\min})$, and $\phi_{\min} = 10^{-4}$ is a fixed porosity floor.
 
-**Where this is checked.** [Hydrothermal Water-Rock Reactions](../reference/benchmarks/hydrothermal_reactions.md) and `test/test_reaction_pathways.jl` check reaction equilibrium, kinetics, enthalpy coupling, and water mass balance.
+Serpentine breaks down ([Ulmer and Trommsdorff, 1995](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport)) along $T_{\text{eq}}(P_f)$ [$\text{K}$] ([Gerya, 2019](../reference/bibliography.md#Primary-References)):
+
+$$T_{\text{eq}}(P_f) = \frac{\Delta H_{WD} + P_f \Delta V_{WD}}{\Delta S_{WD}}$$
+
+Here $\Delta H_{WD}$ [$\text{J/mol}$] is `delta_H` ($40\text{ kJ/mol}$), $\Delta S_{WD}$ [$\text{J/(mol}\cdot\text{K)}$] is `delta_S` ($60\text{ J/(mol}\cdot\text{K)}$, $T_{\text{eq}}(0) \approx 667\text{ K}$), and $P_f$ [$\text{Pa}$] is fluid pressure.
+Densities ($\rho_D^s = 3300$, $\rho_W^s = 2600$, $\rho_f = 1000\text{ kg/m}^3$) set $\Delta V_{WD} = +1.296\times 10^{-6}\text{ m}^3/\text{mol}$ ($dT_{\text{eq}}/dP_f \approx +2.2\times 10^{-8}\text{ K/Pa}$).
+The model keeps liquid density $\rho_f$ at all pressures.
+Below water's critical pressure ($22.064\text{ MPa}$), steam expands strongly, so planetesimal runs set `delta_H` and `delta_S` for the target $T_{\text{eq}}$ ($773\text{ K}$ in [Wakita and Sekiya, 2011](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport)).
+At equilibrium, $K_{WD,\text{eq}} = \exp(-\Delta G_{WD}^\circ/(R T))$ and $X_W^s = 1/(1 + K_{WD,\text{eq}})$ with $X_D^s = 1 - X_W^s$ [-].
+Default `:univariant` mode (`equilibrium_mode`) sets $\Delta G_{WD}^\circ = R T \cdot 4(T_{\text{eq}}(P_f) - T)/\Delta T_{\text{dehyd}}$ (`dT_dehydration`, $10\text{ K}$), giving $X_W^s \approx 0.98$ and $0.02$ at $T_{\text{eq}} \mp \Delta T_{\text{dehyd}}$.
+Mode `:solid_solution` sets $\Delta G_{WD}^\circ = \Delta H_{WD} - T \Delta S_{WD} + P_f \Delta V_{WD}$ ([Gerya, 2019](../reference/bibliography.md#Primary-References)).
+Settings `hydration_mode` (`1`) and `dehydration_mode` (`2`) pick kinetic time $\Delta t_r$ [$\text{s}$]: `9` constant, `1` Gaussian, `2` pseudo-Arrhenius ([Bland and Travis, 2017](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport)), or `3` Arrhenius ([Travis et al., 2018](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport); see [Configuration Schema](../reference/config_schema.md)).
+
+Each outer pass $k$ adds $(C_{\text{ice}} + C_{\text{rxn}})(T^{(k+1)} - T^{(k)})/\Delta t$ to the left side with $C_{\text{ice}}, C_{\text{rxn}} \ge 0$ [$\text{J}/(\text{m}^3\cdot\text{K})$].
+Inside the melting band $C_{\text{ice}} = \phi_{\text{rock}}^n \rho_{\text{ice}} L_f / \Delta T_{\text{ice}}$, outside it $C_{\text{ice}} = 0$, and a node that jumps past both band edges uses the band slope.
+Passes stop once $|T^{(k+1)} - T^{(k)}|$ and the phase-enthalpy residual fall below `reaction.tkerrmax` ($10^{-3}\text{ K}$).
+If pass `solver.max_thermochemical_iterations` (`50`) fails, `simulation_loop` restores the snapshot, sets $\Delta t = \min(\Delta t/2, \Delta t_{\text{next}})$, and throws `ThermochemicalConvergenceError` after `solver.max_dt_reductions` (`5`) cuts.
+
+**Where this is checked.** `test/test_reaction_pathways.jl` checks `:univariant` equilibrium, Clapeyron shifts, and kinetics, and [Hydrothermal Water-Rock Reactions](../reference/benchmarks/hydrothermal_reactions.md) shows planetesimal water balance.
 
 ### Spherical Geometric Metric Weighting (2D Cartesian)
 In 3D spherically symmetric coordinates with radius $r = \sqrt{(x - x_c)^2 + (y - y_c)^2}$, the heat flux divergence is:

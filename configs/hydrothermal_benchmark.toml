@@ -32,7 +32,7 @@ start_step = 1               # starting timestep counter
 n_steps = 15                 # total number of timesteps to run
 
 [solver]
-max_plastic_iterations = 10000         # maximum global/plastic iterations
+max_plastic_iterations = 10000         # maximum inner viscoplastic iterations
 max_dt_reductions = 5          # maximum dt reductions on non-convergence
 yerrmax = 100.0          # yielding tolerance level
 etawt = 0.0              # weight for old viscosity
@@ -60,6 +60,7 @@ ratio_al = 5.0e-5        # initial 26Al/27Al isotope ratio
 ratio_fe = 1.15e-8        # initial 60Fe/56Fe isotope ratio
 tmsolidphase = 1400.0    # solid phase melting temperature [K]
 tmfluidphase = 273.0     # fluid phase melting temperature [K]
+ice_latent_heat = false  # pure Darcy benchmark omits 273 K fusion buffer
 phim0 = 0.2              # standard reference porosity [-]
 thermal_buoyancy = true  # Darcy thermal buoyancy enabled
 fluid_viscosity_mode = "arrhenius" # temperature-dependent fluid viscosity
@@ -92,3 +93,6 @@ output_dir = "output_hydrothermal"
 savematstep = 1          # checkpoint storage periodicity
 visstep = 1              # visualization cadence
 restart_from = ""        # optional path to checkpoint .jld2 to resume from
+
+[reaction]
+active = false           # pure Darcy benchmark omits serpentinization reactions

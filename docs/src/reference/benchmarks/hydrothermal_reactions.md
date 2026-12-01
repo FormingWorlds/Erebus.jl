@@ -15,13 +15,17 @@ The benchmark verifies three core physical mechanisms:
 
 ### Thermodynamic Reaction Parameters
 
-The hydration and dehydration phase equilibrium in `Erebus.jl` follows the schematic thermodynamic parameterization of Gerya (2019, Chapter 16):
+The hydration and dehydration phase equilibrium in `Erebus.jl` follows the schematic thermodynamic parameterization of [Gerya (2019, Chapter 16)](../bibliography.md#Primary-References):
 
 $$\Delta H_{\text{WD}} = 40.0\text{ kJ/mol} \quad (40000.0\text{ J/mol})$$
 
 $$\Delta S_{\text{WD}} = 60.0\text{ J/(mol K)}$$
 
-The equilibrium temperature at zero pore pressure evaluates to $T_0 = \Delta H_{\text{WD}} / \Delta S_{\text{WD}} \approx 666.67\text{ K}$, with the pressure-dependent phase boundary defined by $T_{\text{eq}}(P) = (\Delta H_{\text{WD}} + P \Delta V_{\text{WD}}) / \Delta S_{\text{WD}}$. These values serve as schematic demonstration parameters for the coupled hydro-thermo-chemical benchmark.
+The equilibrium temperature at zero pore pressure evaluates to $T_0 = \Delta H_{\text{WD}} / \Delta S_{\text{WD}} \approx 666.67\text{ K}$, with the pressure-dependent phase boundary defined by $T_{\text{eq}}(P) = (\Delta H_{\text{WD}} + P \Delta V_{\text{WD}}) / \Delta S_{\text{WD}}$.
+These values serve as schematic demonstration parameters for the coupled hydro-thermo-chemical benchmark.
+The benchmark files `configs/hydrothermal_reaction_*.toml` set `reaction.equilibrium_mode = "solid_solution"` and `thermodynamics.ice_latent_heat = false`.
+These settings select the solid-solution law of [Gerya (2019)](../bibliography.md#Primary-References).
+The configuration defaults are `:univariant` dehydration and pore-ice latent heat at $273\text{ K}$.
 
 ### Benchmark Results
 
@@ -76,7 +80,7 @@ The parameter sweep reveals four physical responses:
 | Attribute | Specification |
 |:---|:---|
 | **Target Physics / Diagnostic** | 2D hydro-thermo-chemical planetesimal evolution, hydration/dehydration front kinetics, latent heat coupling, and Darcy circulation |
-| **Reference Standard** | Gerya (2019, Chapter 16); Hubmann (2022); Lichtenberg et al. (2019, 2021) |
+| **Reference Standard** | [Gerya (2019, Chapter 16)](../bibliography.md#Primary-References); [Hubmann (2022)](../bibliography.md#Primary-References); [Lichtenberg et al. (2019)](../bibliography.md#Primary-References); [Lichtenberg et al. (2021)](../bibliography.md#Primary-References) |
 | **Figure Provenance** | Class A (2D Simulation Output) |
 | **Generating Script** | Simulation loop on `configs/hydrothermal_reaction_*.toml` |
 | **Automated Verification Test** | `test/test_reaction_pathways.jl`, `test/test_stefan_benchmark.jl` |

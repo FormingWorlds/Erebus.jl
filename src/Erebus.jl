@@ -18,7 +18,12 @@ using StaticArrays
 using TimerOutputs
 using TOML
 
-export run_simulation, load_state, simulation_loop, PlasticConvergenceError
+export run_simulation,
+    load_state,
+    simulation_loop,
+    PlasticConvergenceError,
+    ThermochemicalConvergenceError,
+    compute_ice_liquid_fraction
 export accrete!,
     reconcile_accretion_timestep!,
     radiogenic_heating!,
@@ -505,6 +510,7 @@ module Physics
         etatotal_rocks,
         calculate_radioactive_heating,
         compute_rhocpfluidm,
+        compute_ice_liquid_fraction,
         compute_ksolidm,
         compute_kfluidm,
         compute_Δtreaction,
@@ -715,6 +721,7 @@ module Physics
         etatotal_rocks,
         calculate_radioactive_heating,
         compute_rhocpfluidm,
+        compute_ice_liquid_fraction,
         compute_ksolidm,
         compute_kfluidm,
         compute_Δtreaction,
@@ -1093,6 +1100,7 @@ module Numerics
         positive_max!,
         finalize_plastic_iteration_pass!,
         PlasticConvergenceError,
+        ThermochemicalConvergenceError,
         assemble_thermal_lse!,
         compute_fluid_advection_heat!,
         fluid_advection_inflow_rate,
@@ -1163,6 +1171,7 @@ module Numerics
         positive_max!,
         finalize_plastic_iteration_pass!,
         PlasticConvergenceError,
+        ThermochemicalConvergenceError,
         assemble_thermal_lse!,
         compute_fluid_advection_heat!,
         fluid_advection_inflow_rate,

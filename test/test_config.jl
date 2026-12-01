@@ -454,6 +454,20 @@ include("test_helpers.jl")
         @reject_config solver=SolverConfig(etamin=10.0, etamax=1.0)
         @reject_config solver=SolverConfig(etaphikoef=-0.1)
         @reject_config solver=SolverConfig(max_plastic_iterations=0)
+        @reject_config solver=SolverConfig(max_thermochemical_iterations=0)
+        @test_logs (:warn, r"max_thermochemical_iterations.*< 3") validate_config(
+            SimulationConfig(;
+                solver=SolverConfig(; max_thermochemical_iterations=2),
+                reaction=ReactionConfig(; active=true),
+            ),
+        )
+        @test_logs (:warn, r"max_thermochemical_iterations.*< 2") validate_config(
+            SimulationConfig(;
+                solver=SolverConfig(; max_thermochemical_iterations=1),
+                reaction=ReactionConfig(; active=false),
+                thermodynamics=ThermalConfig(; ice_latent_heat=true),
+            ),
+        )
     end
 
     @testset "Hydrothermal Configurations" begin
@@ -865,11 +879,55 @@ include("test_helpers.jl")
         @reject_config thermodynamics=ThermalConfig(phim0=NaN)
     end
 
+    @testset "Ice fusion, univariant dehydration, and thermochemical solver config" begin
+        th_def = ThermalConfig()
+        rx_def = ReactionConfig()
+        sv_def = SolverConfig()
+        @test th_def.ice_latent_heat == true
+        @test isapprox(th_def.dT_ice, 2.0; rtol=1e-12)
+        @test rx_def.equilibrium_mode === :univariant
+        @test isapprox(rx_def.dT_dehydration, 10.0; rtol=1e-12)
+        @test isapprox(rx_def.tkerrmax, 1.0e-3; rtol=1e-12)
+        @test sv_def.max_thermochemical_iterations == 50
+
+        cfg_custom = SimulationConfig(;
+            solver=SolverConfig(; max_thermochemical_iterations=25),
+            thermodynamics=ThermalConfig(; ice_latent_heat=false, dT_ice=4.0),
+            reaction=ReactionConfig(;
+                equilibrium_mode=:solid_solution, dT_dehydration=6.0, tkerrmax=5.0e-4
+            ),
+        )
+        validate_config(cfg_custom)
+        rt_cfg = load_config(sprint(save_config, cfg_custom))
+        @test rt_cfg.solver.max_thermochemical_iterations == 25
+        @test rt_cfg.thermodynamics.ice_latent_heat == false
+        @test isapprox(rt_cfg.thermodynamics.dT_ice, 4.0; rtol=1e-12)
+        @test rt_cfg.reaction.equilibrium_mode === :solid_solution
+        @test isapprox(rt_cfg.reaction.dT_dehydration, 6.0; rtol=1e-12)
+        @test isapprox(rt_cfg.reaction.tkerrmax, 5.0e-4; rtol=1e-12)
+
+        @reject_config solver=SolverConfig(; max_thermochemical_iterations=0)
+        @reject_config solver=SolverConfig(; max_thermochemical_iterations=-3)
+        @reject_config thermodynamics=ThermalConfig(; dT_ice=0.0)
+        @reject_config thermodynamics=ThermalConfig(; dT_ice=-2.0)
+        @reject_config thermodynamics=ThermalConfig(; dT_ice=NaN)
+        @reject_config thermodynamics=ThermalConfig(;
+            ice_latent_heat=true, tmfluidphase=273.0, dT_ice=1200.0, tmsolidphase=1400.0
+        )
+        @reject_config reaction=ReactionConfig(; equilibrium_mode=:invalid_mode)
+        @reject_config reaction=ReactionConfig(; dT_dehydration=0.0)
+        @reject_config reaction=ReactionConfig(; dT_dehydration=-5.0)
+        @reject_config reaction=ReactionConfig(; dT_dehydration=NaN)
+        @reject_config reaction=ReactionConfig(; tkerrmax=0.0)
+        @reject_config reaction=ReactionConfig(; tkerrmax=-1.0e-3)
+        @reject_config reaction=ReactionConfig(; tkerrmax=NaN)
+    end
+
     @testset "tools/check_config_schema.jl" begin
         cmd = `$(Base.julia_cmd()) --project=$(normpath(joinpath(@__DIR__, "..", "tools"))) $(joinpath(@__DIR__, "..", "tools", "check_config_schema.jl")) --check`
         out = read(cmd, String)
         @test occursin("Schema verification passed", out)
-        @test occursin("503 configuration fields", out)
+        @test occursin("509 configuration fields", out)
     end
 
     @testset "Materials config overrides constants in marker initialization" begin

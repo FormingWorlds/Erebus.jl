@@ -247,6 +247,37 @@ function compute_rhocpfluidm(
 end # function compute_rhocpfluidm
 
 """
+Compute the melted liquid fraction of pore water across `[tmfluidphase, tmfluidphase + dT_ice]`.
+
+$(SIGNATURES)
+
+# Arguments
+- `T`: Local temperature [K].
+
+# Keyword Arguments
+- `tmfluidphase`: Pore-ice melting onset temperature [K] (default: `273.0`).
+- `dT_ice`: Pore-ice melting interval width [K] (default: `2.0`).
+
+# Returns
+- `f_liq`: Melted liquid fraction in `[0, 1]` [-].
+
+# Throws
+- `DomainError`: If `T`, `tmfluidphase`, or `dT_ice` is non-positive or non-finite.
+"""
+@inline function compute_ice_liquid_fraction(
+    T::Real; tmfluidphase::Real=tmfluidphase, dT_ice::Real=2.0
+)::Float64
+    (isfinite(T) && T > 0.0) ||
+        throw(DomainError(T, "Temperature T must be positive and finite"))
+    (isfinite(tmfluidphase) && tmfluidphase > 0.0) || throw(
+        DomainError(tmfluidphase, "Melting onset tmfluidphase must be positive and finite"),
+    )
+    (isfinite(dT_ice) && dT_ice > 0.0) ||
+        throw(DomainError(dT_ice, "Melting interval dT_ice must be positive and finite"))
+    return clamp((Float64(T) - Float64(tmfluidphase)) / Float64(dT_ice), 0.0, 1.0)
+end
+
+"""
 Compute thermal conductivity of silicate (solid phase) based on temperature.
 
 $(SIGNATURES)

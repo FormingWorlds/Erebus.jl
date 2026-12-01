@@ -22,6 +22,9 @@ _mean(x) = sum(x) / length(x)
         @test isapprox(cfg_def.c_I, 543.0; rtol=1e-12)
         @test isapprox(cfg_def.alpha_relaxation, 0.5; rtol=1e-12)
         @test isapprox(cfg_def.p_cavitation, 1.0e7; rtol=1e-12)
+        @test cfg_def.equilibrium_mode === :univariant
+        @test isapprox(cfg_def.dT_dehydration, 10.0; rtol=1e-12)
+        @test isapprox(cfg_def.tkerrmax, 1.0e-3; rtol=1e-12)
 
         # SimulationConfig inclusion
         sim_cfg = default_config()
@@ -241,6 +244,7 @@ _mean(x) = sum(x) / length(x)
             coords=c17,
             DQPF=DQPF,
             DQPFSUM=DQPFSUM,
+            cfg=ReactionConfig(; equilibrium_mode=:solid_solution),
         )
 
         # 1. Hydration progression: wet silicate fraction increases
@@ -393,6 +397,7 @@ _mean(x) = sum(x) / length(x)
             coords=c17,
             DQPF=DQPF,
             DQPFSUM=DQPFSUM,
+            cfg=ReactionConfig(; equilibrium_mode=:solid_solution),
         )
 
         # 1. Dehydration progression: wet silicate fraction decreases
@@ -719,6 +724,7 @@ _mean(x) = sum(x) / length(x)
             coords=c17,
             DQPF=DQPF,
             DQPFSUM=DQPFSUM,
+            cfg=ReactionConfig(; equilibrium_mode=:solid_solution),
         )
         @test isapprox(_mean(XWsolidm0), _mean(XWsolidm); rtol=1e-10)
         @test isapprox(_mean(phim), _mean(phinewm); rtol=1e-10)
@@ -1800,5 +1806,400 @@ _mean(x) = sum(x) / length(x)
             @test isapprox(dhp_iter3, dhp_iter1; rtol=1e-12)
             @test isapprox(core.XWsolidm0[m_rock], 0.0; atol=1e-15)
         end
+    end
+
+    @testset "Univariant Dehydration Equilibrium, Aligned Ice-Melt Gate, and C_rxn Damping" begin
+        # Kimura et al. (2026, Eq. 28) / Wakita & Sekiya (2011): Teq(0) = 773 K, L_dehyd = 417 kJ/kg
+        dH_k = 57_552.0
+        dS_k = dH_k / 773.0
+        cfg_univ = ReactionConfig(;
+            equilibrium_mode=:univariant, dT_dehydration=10.0, delta_H=dH_k, delta_S=dS_k
+        )
+        cfg_ss = ReactionConfig(;
+            equilibrium_mode=:solid_solution,
+            dT_dehydration=10.0,
+            delta_H=dH_k,
+            delta_S=dS_k,
+        )
+
+        # 1. Exact phase-boundary midpoint and +/- dT_dehydration logistic sharpness
+        K_mid = compute_reaction_constant(773.0, 0.0, 0.0; cfg=cfg_univ)
+        @test isapprox(K_mid, 1.0; rtol=1e-13)
+        @test isapprox(inv(K_mid + 1.0), 0.5; rtol=1e-13)
+
+        XW_sub = inv(compute_reaction_constant(763.0, 0.0, 0.0; cfg=cfg_univ) + 1.0)
+        XW_sup = inv(compute_reaction_constant(783.0, 0.0, 0.0; cfg=cfg_univ) + 1.0)
+        XW_sup_ss = inv(compute_reaction_constant(783.0, 0.0, 0.0; cfg=cfg_ss) + 1.0)
+        @test isapprox(XW_sub, inv(1.0 + exp(-4.0)); rtol=1e-12)
+        @test isapprox(XW_sup, inv(1.0 + exp(4.0)); rtol=1e-12)
+        @test 0.98 < XW_sub < 1.0
+        @test 0.0 < XW_sup < 0.02
+        # 3-class discrimination against ideal solid-solution smearing (~0.47 at 783 K)
+        @test 0.45 < XW_sup_ss < 0.50
+        @test 20.0 < (XW_sup_ss / XW_sup) < 40.0
+
+        # 2. Clausius-Clapeyron pressure dependence dTeq/dPf = ΔVWD / ΔS
+        Pf_hi = 5.0e7
+        Teq_hi = (dH_k + Pf_hi * Erebus.ΔVWD) / dS_k
+        @test 773.1 < Teq_hi < 775.0
+        @test isapprox(
+            compute_reaction_constant(Teq_hi, Pf_hi, 0.0; cfg=cfg_univ), 1.0; rtol=1e-12
+        )
+
+        # 3. Exact finite-rate log-odds self-consistency between dG_star and K_star
+        T_kin = 780.0
+        xw0 = 0.80
+        xd0 = 0.20
+        dt_k = 35.0
+        dtr_k = 100.0
+        dG_star = compute_gibbs_free_energy(
+            T_kin, Pf_hi, xd0, xw0, dt_k, dtr_k; cfg=cfg_univ
+        )
+        K_star = compute_reaction_constant(T_kin, Pf_hi, dG_star; cfg=cfg_univ)
+        K_eq_kin = compute_reaction_constant(T_kin, Pf_hi, 0.0; cfg=cfg_univ)
+        expected_logK =
+            (dt_k / dtr_k) * log(K_eq_kin) + (1.0 - dt_k / dtr_k) * log(xd0 / xw0)
+        @test isapprox(log(K_star), expected_logK; rtol=1e-13)
+
+        # Error contracts on unphysical equilibrium_mode, dT_dehydration, delta_S, and dT_ice
+        cfg_bad_mode = ReactionConfig(; equilibrium_mode=:unknown_eq)
+        cfg_bad_dT = ReactionConfig(; dT_dehydration=-2.0)
+        cfg_bad_dS = ReactionConfig(; delta_S=0.0)
+        @test_throws ArgumentError compute_gibbs_free_energy(
+            773.0, 0.0, 0.5, 0.5, 1.0, 10.0; cfg=cfg_bad_mode
+        )
+        @test_throws DomainError compute_reaction_constant(773.0, 0.0, 0.0; cfg=cfg_bad_dT)
+        @test_throws DomainError compute_reaction_constant(773.0, 0.0, 0.0; cfg=cfg_bad_dS)
+        # Default ReactionConfig() uses :univariant around Teq(0) = 40000 / 60 = 666.6667 K
+        cfg_def = ReactionConfig()
+        @test cfg_def.equilibrium_mode === :univariant
+        @test isapprox(
+            compute_reaction_constant(40_000.0 / 60.0, 0.0, 0.0; cfg=cfg_def),
+            1.0;
+            rtol=1e-13,
+        )
+
+        # 4. Aligned hydration gate: T > tmfluidphase + dT_ice when ice_latent_heat = true
+        c9 = GridCoordinates(GridConfig(; Nx=9, Ny=9, xsize=8_000.0, ysize=8_000.0))
+        m_cnt = 16
+        pf9 = fill(1.0e5, c9.Ny1, c9.Nx1)
+        DMP9 = zeros(Float64, c9.Ny1, c9.Nx1)
+        DHP9 = zeros(Float64, c9.Ny1, c9.Nx1)
+        DQPF9 = zeros(Float64, c9.Ny1, c9.Nx1)
+        DMPSUM9 = zeros(Float64, c9.Ny1, c9.Nx1)
+        DHPSUM9 = zeros(Float64, c9.Ny1, c9.Nx1)
+        DQPFSUM9 = zeros(Float64, c9.Ny1, c9.Nx1)
+        WTPSUM9 = zeros(Float64, c9.Ny1, c9.Nx1)
+        CRXN9 = zeros(Float64, c9.Ny1, c9.Nx1)
+        CRXNSUM9 = zeros(Float64, c9.Ny1, c9.Nx1)
+        rcfg_fast = ReactionConfig(;
+            active=true,
+            hydration_mode=9,
+            dtreaction_hydration=1.0e5,
+            equilibrium_mode=:univariant,
+        )
+        for (ice_on, T_test, expect_hyd) in (
+            (true, 274.0, false),
+            (true, 275.0, false),
+            (true, 275.5, true),
+            (false, 274.0, true),
+        )
+            props = setup_marker_properties(m_cnt, c9)
+            xm, ym, tm, _, _, _, _, phim, phinewm, pfm0, XW, XW0, _ = props
+            tm .= 1
+            xm .= 4_000.0
+            ym .= 4_000.0
+            phim .= 0.35
+            phinewm .= 0.35
+            pfm0 .= 1.0e5
+            XW0 .= 0.0
+            XW .= 0.0
+            perform_thermochemical_reaction!(
+                DMP9,
+                DHP9,
+                DMPSUM9,
+                DHPSUM9,
+                WTPSUM9,
+                pf9,
+                fill(T_test, c9.Ny1, c9.Nx1),
+                tm,
+                xm,
+                ym,
+                XW0,
+                XW,
+                phim,
+                phinewm,
+                pfm0,
+                m_cnt,
+                1.0e8,
+                2,
+                1;
+                coords=c9,
+                DQPF=DQPF9,
+                DQPFSUM=DQPFSUM9,
+                C_rxn=CRXN9,
+                CRXNSUM=CRXNSUM9,
+                cfg=rcfg_fast,
+                tmfluidphase=273.0,
+                ice_latent_heat=ice_on,
+                dT_ice=2.0,
+            )
+            if expect_hyd
+                @test 0.95 < _mean(XW) <= 1.0
+                @test 1.0e-3 < maximum(DHP9) < 1.0e5
+            else
+                @test isapprox(_mean(XW), 0.0; atol=1e-15)
+                @test isapprox(maximum(abs, DHP9), 0.0; atol=1e-15)
+                @test isapprox(maximum(CRXN9), 0.0; atol=1e-15)
+            end
+        end
+
+        # 5. Non-negative C_rxn damping and stiff 773 K univariant dehydration plateau buffering
+        function _run_dehydration_plateau_box(; dehyd_on::Bool)
+            yr_s = Erebus.SECONDS_PER_YEAR
+            cfg_p = SimulationConfig(;
+                grid=GridConfig(; Nx=9, Ny=9, xsize=16_000.0, ysize=16_000.0),
+                geometry=GeometryConfig(;
+                    spherical_metric=false,
+                    spherical_flow=false,
+                    rplanet=7_000.0,
+                    rcrust=7_000.0,
+                    xcenter=8_000.0,
+                    ycenter=8_000.0,
+                ),
+                solver=SolverConfig(;
+                    randomize_composition=false, max_thermochemical_iterations=50, seed=42
+                ),
+                thermodynamics=ThermalConfig(;
+                    hr_al=true,
+                    ratio_al=5.0e-5,
+                    phim0=0.05,
+                    rho_ice=1000.0,
+                    ice_latent_heat=true,
+                    dT_ice=2.0,
+                    thermal_buoyancy=false,
+                ),
+                materials=MaterialConfig(;
+                    tkm0=Erebus.SVector(765.0, 765.0, 765.0),
+                    XWsolidm_init=Erebus.SVector(0.998, 0.998, NaN),
+                    kphim0=Erebus.SVector(1.0e-30, 1.0e-30, 1.0e-30),
+                    alphasolidm=Erebus.SVector(0.0, 0.0, 0.0),
+                    alphafluidm=Erebus.SVector(0.0, 0.0, 0.0),
+                ),
+                reaction=ReactionConfig(;
+                    active=true,
+                    hydration_active=true,
+                    dehydration_active=dehyd_on,
+                    equilibrium_mode=:univariant,
+                    dT_dehydration=5.0,
+                    delta_H=dH_k,
+                    delta_S=dS_k,
+                    dehydration_mode=9,
+                    dtreaction_dehydration=1.0e6,
+                    fluid_overpressure_coupling=false,
+                    cfl_reaction=1.0,
+                    dphi_reaction_max=1.0,
+                    tkerrmax=1.0e-3,
+                ),
+                time=TimeConfig(;
+                    start_time=0.5e6, dt_initial=40_000.0, dt_longest=40_000.0, DTmax=120.0
+                ),
+                output=OutputConfig(; savematstep=100, save_final=false),
+            )
+            return mktempdir() do outdir
+                st_p, crd_p, ws_p, tio_p, _ = Erebus.init_simulation(
+                    cfg_p; output_path=outdir
+                )
+                tio_p !== nothing && close(tio_p)
+                fill!(st_p.markers.core.tm, Int8(1))
+                fill!(st_p.markers.core.phim, 0.05)
+                fill!(st_p.markers.core.phinewm, 0.05)
+                fill!(st_p.markers.core.tkm, 765.0)
+                fill!(st_p.markers.core.XWsolidm0, 0.998)
+                fill!(st_p.markers.core.XWsolidm, 0.998)
+                st_p.timesum = 0.5e6 * yr_s
+                st_p.dt = 40_000.0 * yr_s
+                Erebus.prepare_step_ambient!(st_p, crd_p, cfg_p, ws_p)
+                Erebus.radiogenic_heating!(st_p, crd_p, cfg_p)
+                Erebus.snapshot_radiogenic_step_start!(ws_p, st_p, cfg_p)
+                Erebus.interpolate_markers_to_grid!(
+                    st_p,
+                    crd_p,
+                    cfg_p;
+                    p2m_workspace=ws_p.p2m,
+                    thread_buffers=ws_p.thread_buffers,
+                    interp_arrays=ws_p.interp_arrays,
+                )
+                st_p.grids.gx .= 0.0
+                st_p.grids.gy .= 0.0
+                Erebus.snapshot_step_start_inventories!(ws_p, st_p, cfg_p)
+                Erebus.update_step_start_pressures!(st_p)
+                res_p = Base.CoreLogging.with_logger(Base.CoreLogging.NullLogger()) do
+                    Erebus.solve_thermomechanical_iterations!(
+                        st_p, crd_p, cfg_p, ws_p; DHP_pyro=nothing, dt_step_initial=st_p.dt
+                    )
+                end
+                (;
+                    res_p,
+                    T_mid=st_p.grids.tk2[5, 5],
+                    XW_mean=_mean(st_p.markers.core.XWsolidm),
+                    C_rxn_min=minimum(ws_p.thermal.C_rxn),
+                    C_rxn_max=maximum(ws_p.thermal.C_rxn),
+                    DHP_mid=st_p.grids.DHP[5, 5],
+                )
+            end
+        end
+        r_plat = _run_dehydration_plateau_box(; dehyd_on=true)
+        r_unbuf = _run_dehydration_plateau_box(; dehyd_on=false)
+        @test r_plat.res_p.plastic_converged == true
+        @test r_plat.res_p.thermochemical_converged == true
+        @test 0.0 <= r_plat.res_p.last_tkerr < 1.0e-3
+        @test 1.0e6 < r_plat.C_rxn_min <= r_plat.C_rxn_max < 1.0e10
+        @test -1.0e-2 < r_plat.DHP_mid < -1.0e-5
+        @test 0.55 < r_plat.XW_mean < 0.88
+        # Endothermic plateau holds T inside the 773 K band while unbuffered rock heats > 810 K
+        @test 770.5 < r_plat.T_mid < 775.5
+        @test 810.0 < r_unbuf.T_mid < 870.0
+        @test 35.0 < (r_unbuf.T_mid - r_plat.T_mid) < 100.0
+
+        # 6. Closed-system water mass & enthalpy scaling in :univariant dehydration + dT_ice contract
+        props_u = setup_marker_properties(m_cnt, c9)
+        xm_u, ym_u, tm_u, _, _, _, _, phim_u, phinewm_u, pfm0_u, XW_u, XW0_u, _ = props_u
+        tm_u .= 1
+        xm_u .= 4_000.0
+        ym_u .= 4_000.0
+        phim_u .= 0.10
+        phinewm_u .= 0.10
+        pfm0_u .= 1.0e5
+        XW0_u .= 0.90
+        XW_u .= 0.90
+        @test_throws DomainError perform_thermochemical_reaction!(
+            DMP9,
+            DHP9,
+            DMPSUM9,
+            DHPSUM9,
+            WTPSUM9,
+            pf9,
+            fill(790.0, c9.Ny1, c9.Nx1),
+            tm_u,
+            xm_u,
+            ym_u,
+            XW0_u,
+            XW_u,
+            phim_u,
+            phinewm_u,
+            pfm0_u,
+            m_cnt,
+            1.0e8,
+            2,
+            1;
+            coords=c9,
+            ice_latent_heat=true,
+            dT_ice=0.0,
+        )
+        perform_thermochemical_reaction!(
+            DMP9,
+            DHP9,
+            DMPSUM9,
+            DHPSUM9,
+            WTPSUM9,
+            pf9,
+            fill(790.0, c9.Ny1, c9.Nx1),
+            tm_u,
+            xm_u,
+            ym_u,
+            XW0_u,
+            XW_u,
+            phim_u,
+            phinewm_u,
+            pfm0_u,
+            m_cnt,
+            1.0e8,
+            2,
+            1;
+            coords=c9,
+            DQPF=DQPF9,
+            DQPFSUM=DQPFSUM9,
+            C_rxn=CRXN9,
+            CRXNSUM=CRXNSUM9,
+            cfg=ReactionConfig(;
+                equilibrium_mode=:univariant,
+                dT_dehydration=10.0,
+                delta_H=dH_k,
+                delta_S=dS_k,
+                dehydration_mode=9,
+                dtreaction_dehydration=1.0e5,
+                alpha_relaxation=1.0,
+            ),
+        )
+        xw_deh = _mean(XW_u)
+        phi_deh = _mean(phinewm_u)
+        @test 0.0 < xw_deh < 0.05
+        @test 0.10 < phi_deh < 0.50
+        vs0_d = Erebus.VDˢ * 0.10 + Erebus.VWˢ * 0.90
+        vs1_d = Erebus.VDˢ * (1.0 - xw_deh) + Erebus.VWˢ * xw_deh
+        rho_s0_d = (Erebus.MD + M_H2O * 0.90) / vs0_d
+        rho_s1_d = (Erebus.MD + M_H2O * xw_deh) / vs1_d
+        RV_d =
+            (rho_s1_d * (1.0 - phi_deh) + 1000.0 * phi_deh) /
+            (rho_s0_d * 0.90 + 1000.0 * 0.10)
+        dm_sol_d =
+            (1.0 - phi_deh) * (xw_deh * M_H2O) / (RV_d * vs1_d) -
+            0.90 * (0.90 * M_H2O) / vs0_d
+        dm_por_d = 1000.0 * (phi_deh / RV_d - 0.10)
+        @test isapprox(dm_sol_d + dm_por_d, 0.0; atol=1e-11)
+        gamma_d = (rho_s0_d * 0.90 * RV_d - rho_s1_d * (1.0 - phi_deh)) / 1.0e8
+        @test isapprox(minimum(DHP9), -gamma_d * (dH_k / M_H2O); rtol=1e-12)
+
+        # 7. Multi-step 2-D planetesimal crossing 273 K into univariant serpentinization (dsubgridt = 1.0)
+        cfg_2d_rxn = SimulationConfig(;
+            grid=GridConfig(; Nx=11, Ny=11, xsize=140_000.0, ysize=140_000.0),
+            geometry=GeometryConfig(;
+                rplanet=50_000.0, rcrust=50_000.0, xcenter=70_000.0, ycenter=70_000.0
+            ),
+            time=TimeConfig(;
+                n_steps=6,
+                start_time=0.0,
+                dt_initial=15_000.0,
+                dt_longest=30_000.0,
+                DTmax=15.0,
+            ),
+            materials=MaterialConfig(;
+                tkm0=Erebus.SVector(274.5, 274.5, 170.0),
+                XWsolidm_init=Erebus.SVector(0.0, 0.0, NaN),
+            ),
+            thermodynamics=ThermalConfig(;
+                hr_al=true, phim0=0.30, ice_latent_heat=true, dT_ice=2.0
+            ),
+            reaction=ReactionConfig(;
+                active=true,
+                equilibrium_mode=:univariant,
+                dT_dehydration=10.0,
+                hydration_mode=9,
+                dtreaction_hydration=1.0e11,
+            ),
+            solver=SolverConfig(; dsubgridt=1.0, randomize_composition=false, seed=42),
+            output=OutputConfig(; savematstep=100, save_final=false),
+        )
+        st_2d = mktempdir() do d2
+            Base.CoreLogging.with_logger(Base.CoreLogging.NullLogger()) do
+                Erebus.simulation_loop(cfg_2d_rxn; output_path=d2)
+            end
+        end
+        @test st_2d.timestep == 6
+        @test 275.5 < maximum(st_2d.grids.tk2) < 420.0
+        rock_hot = [
+            m for m in 1:length(st_2d.markers) if
+            st_2d.markers.core.tm[m] < 3 && st_2d.markers.core.tkm[m] > 275.5
+        ]
+        rock_cold = [
+            m for m in 1:length(st_2d.markers) if
+            st_2d.markers.core.tm[m] < 3 && st_2d.markers.core.tkm[m] < 270.0
+        ]
+        @test !isempty(rock_hot) && !isempty(rock_cold)
+        @test 1.0e-4 < maximum(st_2d.markers.core.XWsolidm[m] for m in rock_hot) <= 1.0
+        @test isapprox(
+            maximum(st_2d.markers.core.XWsolidm[m] for m in rock_cold), 0.0; atol=1e-15
+        )
     end
 end

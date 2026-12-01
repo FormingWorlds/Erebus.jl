@@ -41,7 +41,7 @@ As these radionuclides decayed, they generated intense internal volumetric heati
 
 ### 1. Ice Melting
 Initial temperatures of $\approx 170\text{ K}$ rose rapidly.
-Once internal temperatures reached $273\text{ K}$, primordial water ice melted, absorbing latent heat ($L^f \approx 333\text{ kJ/kg}$) and generating mobile pore water in the porous silicate matrix.
+Once internal temperatures reached $273\text{ K}$, primordial water ice melted, absorbing latent heat ($L^f \approx 333\text{ kJ/kg}$) and generating mobile pore water in the porous silicate matrix (see [Pore-Ice Fusion and Mineral Reaction Enthalpy](governing_equations.md#Pore-Ice-Fusion-and-Mineral-Reaction-Enthalpy)).
 
 ### 2. Hydrothermal Circulation
 Liquid water percolated through the interconnected pore network under Darcy flow, driven by thermal buoyancy and compaction-induced fluid pressure gradients.
@@ -142,15 +142,18 @@ The simulation loop advances physical time in 10 sequential stages:
 
 ### Outer Iteration and Timestep Control
 
-Stages 4, 5, and 6 form an outer iteration loop that repeats up to $n_\mathrm{iter}$ (`solver.max_plastic_iterations`):
-- **Convergence criteria**: The loop stops when all 3 conditions are true:
+Stages 4, 5, and 6 form an outer iteration loop that repeats up to $n_\mathrm{iter}$ (`solver.max_thermochemical_iterations`, default `50`):
+- **Convergence criteria**: The loop stops when all 4 conditions are true:
   1. The fluid pressure error is below `reaction.pferrmax`.
   2. The loop ran more than 2 iterations, or the reaction rate is zero (`DMP == 0`).
-  3. The maximum temperature change is at most $\Delta T_\mathrm{max}$ (`time.DTmax`).
+  3. When a reaction runs (`DMP != 0`), pore ice melts or freezes, or a node crosses the hydration threshold, at least 2 iterations ran and the combined residual is below `reaction.tkerrmax` ($10^{-3}\text{ K}$).
+  4. The maximum temperature change is at most $\Delta T_\mathrm{max}$ (`time.DTmax`).
   From the second iteration on, the reaction scales the log-odds $\ln(X_D / X_W)$ of the previous iterate, relative to the start value, by $\min(\Delta t, t_c) / \min(\Delta t_\mathrm{prev}, t_c)$ before the under-relaxation, so a cut does not carry progress from the longer step. The log-odds move linearly in time until the reaction time $\Delta t_r$ or until the clamp to the pore-water ceiling stops them; $t_c \le \Delta t_r$ is the earlier of the two. An iterate at the start value, a pathway that is off and a step without a cut skip the scaling, so these keep the composition and the latent heat exact.
   The reaction of the last iteration uses the $\Delta t$ before the Stokes-Darcy solve of that iteration; a cut in that solve is not applied to it.
-  If the loop does not converge within `solver.max_plastic_iterations`, the step continues with `thermochemical_converged = false`.
-- **Plastic convergence and retries**: The code saves a snapshot (a copy of the state at the start of the step) before the outer loop. If plastic iterations fail to converge, the step restores the snapshot, sets $\Delta t = \min(\Delta t/2, \Delta t_\mathrm{next})$, and restarts from Stage 1. The simulation stops after `solver.max_dt_reductions` reductions.
+- **Plastic and thermochemical retries**:
+  The code saves a snapshot (a copy of the state at the start of the step) before the outer loop.
+  If plastic iterations fail to converge within `solver.max_plastic_iterations`, or outer thermochemical passes fail to converge within `solver.max_thermochemical_iterations`, the step restores the snapshot, sets $\Delta t = \min(\Delta t/2, \Delta t_\mathrm{next})$, and restarts from Stage 1.
+  After `solver.max_dt_reductions` reductions, the loop throws `PlasticConvergenceError` or `ThermochemicalConvergenceError`.
 - **Accretion timestep resync**: If `cfg.accretion.active` is true and $\Delta t$ was reduced during the step, the code restores the snapshot and restarts the step once at the reduced $\Delta t$ to preserve accretion rate synchronization.
 
 ---
@@ -236,7 +239,7 @@ Module: `src/simulation/loop.jl`, `src/config.jl`
 
 | Symbol | Meaning | Unit | Where in the code |
 |:---|:---|:---|:---|
-| $n_\mathrm{iter}$ | Maximum outer nonlinear iteration count | dimensionless | `solver.max_plastic_iterations` (`src/config.jl`) |
+| $n_\mathrm{iter}$ | Maximum outer thermochemical iteration count | dimensionless | `solver.max_thermochemical_iterations` (`src/config.jl`) |
 | $\text{iter}$ | Outer iteration loop counter | dimensionless | `simulation_loop` (`src/simulation/loop.jl`) |
 
 #### Stage 5: Hydro-Mechanical Stokes-Darcy

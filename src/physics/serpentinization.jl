@@ -64,23 +64,88 @@ function compute_Δtreaction(
 end # function compute_dtreaction
 
 """
-Compute molar Gibbs free energy for single dehydration reaction
-Wsilicate = Dsilicate + H₂O (16.144)
+Return Clausius-Clapeyron serpentine dehydration equilibrium temperature `T_eq(pf)` [K].
 
 $(SIGNATURES)
 
-# Details
-
-    - T: temperature
-    - pf: fluid pressure
-    - XDˢ: molar fraction of dry solid
-    - XWˢ: molar fraction of wet solid
-    - Δt: timestep size
-    - Δtr: total reaction time Δtreaction
+# Arguments
+- `dH`: Molar enthalpy of dehydration [J/mol].
+- `dS`: Molar entropy of dehydration [J/(mol K)].
+- `pf`: Pore fluid pressure [Pa].
 
 # Returns
+- `T_eq`: Equilibrium dehydration temperature `(dH + pf * ΔVWD) / dS` [K].
+"""
+@inline _dehydration_equilibrium_temperature(dH, dS, pf) = (dH + pf * ΔVWD) / dS
 
-    - ΔGWD: molar Gibbs free energy for single dehydration reaction (16.165a/b).
+"""
+Evaluate standard-state molar free energy of dehydration `Wsilicate -> Dsilicate + H2O`.
+
+$(SIGNATURES)
+
+# Arguments
+- `T`: Temperature [K].
+- `pf`: Pore fluid pressure [Pa].
+- `cfg`: `ReactionConfig` using `cfg.equilibrium_mode`, or `nothing` for compiled Gerya (2019) `:solid_solution` constants (`ΔHWD`, `ΔSWD`).
+
+# Returns
+- `ΔG0`: Standard-state molar Gibbs free energy of dehydration [J/mol].
+
+# Throws
+- `ArgumentError`: If `cfg.equilibrium_mode` is neither `:univariant` nor `:solid_solution`.
+- `DomainError`: If `cfg.delta_S` or `cfg.dT_dehydration` is non-positive or non-finite.
+"""
+@inline function _standard_dehydration_free_energy(T, pf, cfg)
+    cfg === nothing && return ΔHWD - T * ΔSWD + pf * ΔVWD
+    dH = cfg.delta_H
+    dS = cfg.delta_S
+    (isfinite(dS) && dS > 0.0) ||
+        throw(DomainError(dS, "Reaction entropy delta_S must be positive and finite"))
+    eq_mode = cfg.equilibrium_mode
+    if eq_mode === :solid_solution
+        return dH - T * dS + pf * ΔVWD
+    elseif eq_mode === :univariant
+        dT_deh = cfg.dT_dehydration
+        (isfinite(dT_deh) && dT_deh > 0.0) || throw(
+            DomainError(
+                dT_deh,
+                "Dehydration transition width dT_dehydration must be positive and finite",
+            ),
+        )
+        T_eq = _dehydration_equilibrium_temperature(dH, dS, pf)
+        return RG * T * clamp(4.0 * (T_eq - T) / dT_deh, -500.0, 500.0)
+    else
+        throw(
+            ArgumentError(
+                "equilibrium_mode must be :univariant or :solid_solution, got :$eq_mode"
+            ),
+        )
+    end
+end
+
+"""
+Compute molar Gibbs free energy for single dehydration reaction
+Wsilicate = Dsilicate + H₂O (16.144).
+
+$(SIGNATURES)
+
+# Arguments
+- `T`: Temperature [K].
+- `pf`: Pore fluid pressure [Pa].
+- `XDˢ`: Molar fraction of dry solid in `(0, 1)` [-].
+- `XWˢ`: Molar fraction of wet solid in `(0, 1)` [-].
+- `Δt`: Timestep duration [s].
+- `Δtr`: Characteristic reaction time `Δtreaction` [s].
+
+# Keyword Arguments
+- `cfg`: `nothing` (default, using low-level `:solid_solution` constants `ΔHWD`, `ΔSWD`, `ΔVWD`) or a `ReactionConfig` (`ReactionConfig()` selects `:univariant`).
+
+# Returns
+- `ΔGWD`: Relaxed molar Gibbs free energy of dehydration [J/mol].
+
+# Throws
+- `DomainError`: If `T`, `pf`, `XDˢ`, `XWˢ`, `Δt`, `Δtr`, or thermodynamic widths violate bounds.
+- `ArgumentError`: If `cfg.equilibrium_mode` is unrecognized.
 """
 @inline function compute_gibbs_free_energy(T, pf, XDˢ, XWˢ, Δt, Δtr; cfg=nothing)
     if T <= 0.0
@@ -100,17 +165,11 @@ $(SIGNATURES)
             ),
         )
     end
-    dH = cfg === nothing ? ΔHWD : cfg.delta_H
-    dS = cfg === nothing ? ΔSWD : cfg.delta_S
-    # compute incomplete reaction for short timestep Δt < Δtreaction
+    ΔG0 = _standard_dehydration_free_energy(T, pf, cfg)
     if Δt < Δtr
-        # compute ΔG for dehydration reaction (16.145), (16.165b)
-        ΔGWD = (dH - T * dS + pf * ΔVWD + RG * T * log(XDˢ / XWˢ)) * (1.0 - Δt / Δtr)
-    else
-        # Δt ≥ Δtreaction (16.165a)
-        ΔGWD = zero(0.0)
+        return (ΔG0 + RG * T * log(XDˢ / XWˢ)) * (1.0 - Δt / Δtr)
     end
-    return ΔGWD
+    return zero(0.0)
 end # function compute_gibbs_free_energy
 
 """
@@ -142,19 +201,24 @@ function compute_relative_enthalpy(Xsolid, XWsolid; cfg=nothing, tol=1e-12)
 end # function compute_relative_enthalpy
 
 """
-Compute dehydration reaction constant (16.151).
+Compute dehydration reaction equilibrium or kinetically relaxed constant `KWD`.
 
 $(SIGNATURES)
 
-# Details
+# Arguments
+- `T`: Temperature [K].
+- `pf`: Pore fluid pressure [Pa].
+- `ΔGWD`: Relaxed molar Gibbs free energy of dehydration [J/mol].
 
-    - T: temperature
-    - pf: fluid pressure
-    - ΔGWD: Gibbs free energy for dehydration reaction
+# Keyword Arguments
+- `cfg`: `nothing` (default, using low-level `:solid_solution` constants `ΔHWD`, `ΔSWD`, `ΔVWD`) or a `ReactionConfig` (`ReactionConfig()` selects `:univariant`).
 
 # Returns
+- `KWD`: Dimensionless dehydration reaction constant `XDˢ / XWˢ` [-].
 
-    - KWD: dehydration reaction constant (16.151)
+# Throws
+- `DomainError`: If `T`, `pf`, or thermodynamic widths violate bounds.
+- `ArgumentError`: If `cfg.equilibrium_mode` is unrecognized.
 """
 @inline function compute_reaction_constant(T, pf, ΔGWD; cfg=nothing)
     if T <= 0.0
@@ -164,31 +228,41 @@ $(SIGNATURES)
     if pf < -p_cav
         throw(DomainError(pf, "Fluid pressure must be >= -$p_cav"))
     end
-    dH = cfg === nothing ? ΔHWD : cfg.delta_H
-    dS = cfg === nothing ? ΔSWD : cfg.delta_S
-    # compute reaction constant (16.151)
-    return exp(-(dH - T * dS + ΔVWD * pf - ΔGWD) / (RG * T))
+    ΔG0 = _standard_dehydration_free_energy(T, pf, cfg)
+    return exp(clamp(-(ΔG0 - ΔGWD) / (RG * T), -500.0, 500.0))
 end # function compute_reaction_constant
 
 """
-Compute thermodynamic properties at P nodes based on interpolation arrays.
+Normalize P-node thermochemical mass, enthalpy, fluid source, and reaction heat-capacity sums.
 
 $(SIGNATURES)
 
-# Details
+# Arguments
+- `DMPSUM`: Weighted P-node mass-transfer sum [1/s].
+- `DHPSUM`: Weighted P-node reaction enthalpy-rate sum [W/m^3].
+- `WTPSUM`: P-node bilinear interpolation weight sum [-].
+- `DMP`: Output P-node mass-transfer rate [1/s].
+- `DHP`: Output P-node reaction enthalpy rate [W/m^3].
+- `DQPFSUM`: Optional weighted P-node fluid source sum [1/s], or `nothing`.
+- `DQPF`: Optional output P-node fluid source rate [1/s], or `nothing`.
 
-    - DMPSUM: DMP interpolation array
-    - DHPSUM: DHP interpolation array
-    - WTPSUM: WTP interpolation array
-    - DMP: mass transfer term at P nodes
-    - DHP: enthalpy transfer/latent heating term at P nodes
+# Keyword Arguments
+- `CRXNSUM`: Optional weighted P-node reaction heat-capacity sum [J/(m^3 K)], or `nothing`.
+- `C_rxn`: Optional output P-node reaction heat capacity [J/(m^3 K)], or `nothing`.
 
 # Returns
-
-    - nothing
+- `nothing`
 """
 function compute_thermodynamic_xfer!(
-    DMPSUM, DHPSUM, WTPSUM, DMP, DHP, DQPFSUM=nothing, DQPF=nothing
+    DMPSUM,
+    DHPSUM,
+    WTPSUM,
+    DMP,
+    DHP,
+    DQPFSUM=nothing,
+    DQPF=nothing;
+    CRXNSUM=nothing,
+    C_rxn=nothing,
 )
     Ny1, Nx1 = size(DMP)
     @inbounds begin
@@ -200,11 +274,17 @@ function compute_thermodynamic_xfer!(
                 if DQPF !== nothing && DQPFSUM !== nothing
                     DQPF[i, j] = DQPFSUM[i, j] * inv_wt
                 end
+                if C_rxn !== nothing && CRXNSUM !== nothing
+                    C_rxn[i, j] = CRXNSUM[i, j] * inv_wt
+                end
             else
                 DMP[i, j] = zero(0.0)
                 DHP[i, j] = zero(0.0)
                 if DQPF !== nothing
                     DQPF[i, j] = zero(0.0)
+                end
+                if C_rxn !== nothing
+                    C_rxn[i, j] = zero(0.0)
                 end
             end
         end
@@ -269,6 +349,70 @@ $(SIGNATURES)
 end
 
 """
+Compute non-negative linearized volumetric reaction heat capacity `C_rxn` on one rock marker.
+
+$(SIGNATURES)
+
+# Arguments
+- `tknm`: Marker temperature [K].
+- `pfnm`: Marker pore fluid pressure [Pa].
+- `XW0_cl`: Clamped step-start wet solid molar fraction [-].
+- `XW_raw`: Unclamped kinetically relaxed wet solid molar fraction [-].
+- `XW_star`: Relaxed and clamped current-iterate wet solid molar fraction [-].
+- `XW_max`: Pore-water-limited wet solid ceiling [-].
+- `n_D1`: Structural silicate molar density in reacted volume [mol/m^3].
+- `Δt`: Current timestep [s].
+- `Δtr`: Characteristic reaction time [s].
+- `titer`: Outer thermochemical iteration index (`Int`).
+- `eps_comp`: Composition boundary buffer [-].
+- `react_cfg`: Reaction configuration (`ReactionConfig`).
+
+# Returns
+- `C_rxn_m`: Non-negative volumetric reaction heat capacity [J/(m^3 K)].
+"""
+@inline function _marker_reaction_heat_capacity(
+    tknm::Float64,
+    pfnm::Float64,
+    XW0_cl::Float64,
+    XW_raw::Float64,
+    XW_star::Float64,
+    XW_max::Float64,
+    n_D1::Float64,
+    Δt::Float64,
+    Δtr::Float64,
+    titer::Int,
+    eps_comp::Float64,
+    react_cfg::ReactionConfig,
+)::Float64
+    s = min(1.0, Δt / Δtr)
+    T_eq = _dehydration_equilibrium_temperature(react_cfg.delta_H, react_cfg.delta_S, pfnm)
+    dlogK_dT = if react_cfg.equilibrium_mode === :univariant
+        arg = 4.0 * (T_eq - tknm) / react_cfg.dT_dehydration
+        abs(arg) < 500.0 ? (4.0 / react_cfg.dT_dehydration) : 0.0
+    else
+        (react_cfg.delta_H + pfnm * ΔVWD) / (RG * tknm * tknm)
+    end
+    alpha_eff = titer > 1 ? react_cfg.alpha_relaxation : 1.0
+    xw_hi = XW_raw > XW0_cl ? XW_max : (1.0 - eps_comp)
+    dXW_tan = if eps_comp < XW_raw < xw_hi
+        alpha_eff * s * XW_raw * (1.0 - XW_raw) * dlogK_dT
+    else
+        0.0
+    end
+    dXW_eff = if XW_star < XW0_cl - 1.0e-15
+        w_deh = if react_cfg.equilibrium_mode === :univariant
+            react_cfg.dT_dehydration
+        else
+            max(react_cfg.dT_dehydration, 50.0)
+        end
+        max(dXW_tan, (XW0_cl - XW_star) / (abs(tknm - T_eq) + w_deh))
+    else
+        dXW_tan
+    end
+    return max(0.0, n_D1 * react_cfg.delta_H * dXW_eff)
+end
+
+"""
 Advance fluid-silicate hydration/dehydration on one rock marker and scatter P-node sources.
 
 $(SIGNATURES)
@@ -279,6 +423,8 @@ $(SIGNATURES)
 - `weights`: 4-node bilinear interpolation weights [-].
 - `tknm`: Marker temperature interpolated from P-nodes [K].
 - `pfnm`: Relaxed marker fluid pressure [Pa].
+
+# Keyword Arguments
 - `XWˢm₀`: Step-start marker wet silicate molar fraction vector [-].
 - `XWˢm`: Current-iterate marker wet silicate molar fraction vector [-].
 - `phim`: Step-start marker pore-fluid porosity vector [-].
@@ -286,6 +432,7 @@ $(SIGNATURES)
 - `DMPSUM`: P-node volumetric mass-transfer accumulator [1/s].
 - `DHPSUM`: P-node reaction enthalpy-transfer accumulator [W/m^3].
 - `DQPFSUM`: Optional P-node Darcy fluid source accumulator [1/s], or `nothing`.
+- `CRXNSUM`: Optional P-node reaction heat-capacity accumulator [J/(m^3 K)], or `nothing`.
 - `react_cfg`: Thermochemical reaction configuration (`ReactionConfig`).
 - `Δt`: Current computational timestep [s].
 - `dt_prev`: Timestep of the previous outer iteration [s].
@@ -293,6 +440,7 @@ $(SIGNATURES)
 - `titer`: Current outer thermochemical iteration index (`Int`).
 - `backload_step1`: Whether step 1 overwrites `XWˢm₀` and `phim` in place (`Bool`).
 - `T_melt`: Pore water-ice melting threshold temperature [K].
+- `T_hyd_min`: Minimum liquid-water temperature for forward hydration [K].
 - `rho_ice_f`: Frozen pore-ice density below `T_melt` [kg/m^3].
 - `VH2O_ice`: Molar volume of frozen pore ice below `T_melt` [m^3/mol].
 
@@ -316,6 +464,7 @@ $(SIGNATURES)
     DMPSUM,
     DHPSUM,
     DQPFSUM,
+    CRXNSUM=nothing,
     react_cfg::ReactionConfig,
     Δt::Float64,
     dt_prev::Float64,
@@ -323,6 +472,7 @@ $(SIGNATURES)
     titer::Int,
     backload_step1::Bool,
     T_melt::Float64,
+    T_hyd_min::Float64,
     rho_ice_f::Float64,
     VH2O_ice::Float64,
 )::Nothing
@@ -344,12 +494,38 @@ $(SIGNATURES)
     is_hydration = XW_eq > XWˢm₀_cl
     is_dehydration = XW_eq < XWˢm₀_cl
 
-    # Frozen solid pore ice cannot hydrate silicate rock; bypass eps_comp and Picard blend.
-    frozen = is_hydration && tknm <= T_melt
+    # Frozen or partially melting pore ice cannot hydrate silicate rock.
+    frozen = is_hydration && tknm <= T_hyd_min
     rx_active = is_hydration ? react_cfg.hydration_active : react_cfg.dehydration_active
     skip_rx = !(is_hydration || is_dehydration) || !rx_active
     if frozen ||
         (skip_rx && (titer == 1 || isapprox(XWˢm[m], XWˢm₀[m]; atol=1.0e-15, rtol=0.0)))
+        if !frozen &&
+            !is_hydration &&
+            CRXNSUM !== nothing &&
+            react_cfg.dehydration_active &&
+            (eps_comp < XW_eq < 1.0 - eps_comp) &&
+            phim[m] < 1.0
+            dtr_eq = compute_Δtreaction(
+                tknm, phim[m], react_cfg.dehydration_mode; cfg=react_cfg, is_hydration=false
+            )
+            n_D0 = (1.0 - phim[m]) / (VDˢ * XDˢm₀ + VWˢ * XWˢm₀_cl)
+            c_eq = _marker_reaction_heat_capacity(
+                tknm,
+                pfnm,
+                XWˢm₀_cl,
+                XW_eq,
+                XWˢm₀_cl,
+                1.0 - eps_comp,
+                n_D0,
+                Δt,
+                dtr_eq,
+                titer,
+                eps_comp,
+                react_cfg,
+            )
+            c_eq > 0.0 && interpolate_add_to_grid!(i, j, weights, c_eq, CRXNSUM)
+        end
         XWˢm[m] = XWˢm₀[m]
         phinewm[m] = phim[m]
         return nothing
@@ -369,7 +545,7 @@ $(SIGNATURES)
     XDᵗ = 1.0 - XH₂Oᵗ
     ρˢ₀ = (MD + MH₂O * XWˢm₀_cl) / (VDˢ * XDˢm₀ + VWˢ * XWˢm₀_cl)
 
-    XWˢm₁ = if skip_rx
+    XW_raw = if skip_rx
         XWˢm₀_cl
     else
         ΔGWD_star = compute_gibbs_free_energy(
@@ -380,7 +556,7 @@ $(SIGNATURES)
     end
 
     XW_max = _max_hydration_wet_fraction(XWˢm₀_cl, XH₂Oᵗ, XDᵗ, phim[m], VH₂O, eps_comp)
-    XWˢm₁ = clamp(XWˢm₁, eps_comp, ifelse(XWˢm₁ > XWˢm₀_cl, XW_max, 1.0 - eps_comp))
+    XWˢm₁ = clamp(XW_raw, eps_comp, ifelse(XW_raw > XWˢm₀_cl, XW_max, 1.0 - eps_comp))
 
     XWˢm₁_rel = if titer > 1
         XW_p = clamp(XWˢm[m], eps_comp, 1.0 - eps_comp)
@@ -441,6 +617,24 @@ $(SIGNATURES)
         if DQPFSUM !== nothing
             interpolate_add_to_grid!(i, j, weights, ΔQmᶠ, DQPFSUM)
         end
+        if CRXNSUM !== nothing && !skip_rx
+            n_D1 = (1.0 - ϕ_new) / (VDˢ * XDˢm₁_star + VWˢ * XWˢm₁_star)
+            c_rxn_m = _marker_reaction_heat_capacity(
+                tknm,
+                pfnm,
+                XWˢm₀_cl,
+                XW_raw,
+                XWˢm₁_star,
+                XW_max,
+                n_D1,
+                Δt,
+                Δtr,
+                titer,
+                eps_comp,
+                react_cfg,
+            )
+            c_rxn_m > 0.0 && interpolate_add_to_grid!(i, j, weights, c_rxn_m, CRXNSUM)
+        end
     end
     return nothing
 end
@@ -450,37 +644,46 @@ Perform hydrothermomechanical iterations to time step thermal field at P nodes.
 
 $(SIGNATURES)
 
-# Details
+# Arguments
+- `DMP`: Mass-transfer term at P nodes [1/s].
+- `DHP`: Enthalpy-transfer / latent-heating term at P nodes [W/m^3].
+- `DMPSUM`: Weighted P-node `DMP` interpolation accumulator [1/s].
+- `DHPSUM`: Weighted P-node `DHP` interpolation accumulator [W/m^3].
+- `WTPSUM`: P-node interpolation weight accumulator [-].
+- `pf`: Fluid pressure at P nodes [Pa].
+- `tk2`: Current-iterate temperature at P nodes [K].
+- `tm`: Marker material type vector (`Int`).
+- `xm`: Marker x-coordinates [m].
+- `ym`: Marker y-coordinates [m].
+- `XWˢm₀`: Step-start marker wet silicate molar fraction vector [-].
+- `XWˢm`: Current-iterate marker wet silicate molar fraction vector [-].
+- `phim`: Step-start marker porosity vector [-].
+- `phinewm`: Updated marker porosity vector [-].
+- `pfm₀`: Relaxed marker fluid pressure vector [Pa].
+- `marknum`: Number of active markers (`Int`).
+- `Δt`: Current computational timestep [s].
+- `timestep`: Current simulation step index (`Int`).
+- `titer`: Current outer thermochemical iteration index (`Int`).
 
-    - DMP: mass transfer term at P nodes
-    - DHP: enthalpy transfer/latent heating term at P nodes
-    - DMPSUM: interpolation of DMP (mass transfer term) at P nodes
-    - DHPSUM: interpolation of DHP (enthalpy transfer term) at P nodes
-    - WTPSUM: interpolation weights at P nodes
-    - pf: fluid pressure at P nodes
-    - tk2: next temperature at P nodes
-    - tm: type of markers
-    - xm: x-coordinate of markers
-    - ym: y-coordinate of markers
-    - XWˢm₀: previous marker wet silicate (solid) fraction
-    - XWˢm: current marker wet silicate (solid) fraction
-    - phim: current marker porosity
-    - phinewm: next generation marker porosity
-    - pfm₀: previous marker fluid pressure
-    - marknum: current total number of markers
-    - Δt: current time step length
-    - dt_prev: time step of the previous iterate `XWˢm`; for `titer > 1` its log-odds
-      `ln(XD/XW)` relative to the start value are scaled by `min(Δt, t_c) / min(dt_prev, t_c)`
-      before the under-relaxation, where `t_c ≤ Δtr` is the time at which the reaction time
-      or the pore-water ceiling stops the clamped path (default `Δt`, no scaling)
-    - timestep: current time step
-    - titer: current thermochemical iteration number
-    - tmfluidphase: pore water-ice melting threshold [K]
-    - rho_ice: frozen pore-ice density below `tmfluidphase` [kg/m^3]
+# Keyword Arguments
+- `coords`: Staggered grid coordinates (`GridCoordinates`).
+- `DQPF`: Optional P-node fluid source array [1/s], or `nothing`.
+- `DQPFSUM`: Optional weighted P-node fluid source accumulator [1/s], or `nothing`.
+- `C_rxn`: Optional P-node reaction heat-capacity array [J/(m^3 K)], or `nothing`.
+- `CRXNSUM`: Optional weighted P-node reaction heat-capacity accumulator [J/(m^3 K)], or `nothing`.
+- `cfg`: Optional `ReactionConfig` or `SimulationConfig` (defaults to `ReactionConfig()` with `:univariant`).
+- `backload_step1`: Whether step 1 overwrites `XWˢm₀` and `phim` in place (`Bool`).
+- `dt_prev`: Timestep of the previous outer iteration [s] (default: `Δt`).
+- `tmfluidphase`: Pore water-ice melting onset temperature [K].
+- `rho_ice`: Frozen pore-ice density below `tmfluidphase` [kg/m^3].
+- `ice_latent_heat`: Align forward hydration threshold to `tmfluidphase + dT_ice` (`Bool`, standalone default `false`; simulation steps pass `cfg.thermodynamics.ice_latent_heat`).
+- `dT_ice`: Pore-ice melting interval width [K].
 
 # Returns
+- `nothing`
 
-    - nothing
+# Throws
+- `DomainError`: If `Δt`, `dt_prev`, `tmfluidphase`, `rho_ice`, `dT_ice`, or marker state violate bounds.
 """
 function perform_thermochemical_reaction!(
     DMP,
@@ -505,11 +708,15 @@ function perform_thermochemical_reaction!(
     coords::GridCoordinates=default_grid_coordinates(),
     DQPF=nothing,
     DQPFSUM=nothing,
+    C_rxn=nothing,
+    CRXNSUM=nothing,
     cfg=nothing,
     backload_step1::Bool=true,
     dt_prev::Real=Δt,
     tmfluidphase::Real=Erebus.tmfluidphase,
     rho_ice::Real=ρH₂Oᶠ,
+    ice_latent_heat::Bool=false,
+    dT_ice::Real=2.0,
 )
     react_cfg = if cfg === nothing
         ReactionConfig()
@@ -528,17 +735,19 @@ function perform_thermochemical_reaction!(
         throw(DomainError(tmfluidphase, "tmfluidphase must be positive and finite"))
     (isfinite(rho_ice) && rho_ice > 0.0) ||
         throw(DomainError(rho_ice, "rho_ice must be positive and finite"))
+    (isfinite(dT_ice) && dT_ice > 0.0) ||
+        throw(DomainError(dT_ice, "dT_ice must be positive and finite"))
 
     if !react_cfg.active
         DMP .= zero(0.0)
         DHP .= zero(0.0)
-        if DQPF !== nothing
-            DQPF .= zero(0.0)
-        end
+        DQPF !== nothing && (DQPF .= zero(0.0))
+        C_rxn !== nothing && (C_rxn .= zero(0.0))
         return nothing
     end
 
     reset_thermochemical_properties!(DMPSUM, DHPSUM, WTPSUM, DQPFSUM)
+    CRXNSUM !== nothing && fill!(CRXNSUM, zero(0.0))
     @unpack_coords coords xp yp dx dy jmin_p jmax_p imin_p imax_p
 
     pfcoeff_val = react_cfg.pfcoeff
@@ -547,6 +756,7 @@ function perform_thermochemical_reaction!(
     dt_f = Float64(Δt)
     dt_prev_f = Float64(dt_prev)
     T_melt = Float64(tmfluidphase)
+    T_hyd_min = hydration_temperature_threshold(T_melt, dT_ice, ice_latent_heat)
     rho_ice_f = Float64(rho_ice)
     VH2O_ice = MH₂O / rho_ice_f
 
@@ -591,6 +801,7 @@ function perform_thermochemical_reaction!(
                     DMPSUM=DMPSUM,
                     DHPSUM=DHPSUM,
                     DQPFSUM=DQPFSUM,
+                    CRXNSUM=CRXNSUM,
                     react_cfg=react_cfg,
                     Δt=dt_f,
                     dt_prev=dt_prev_f,
@@ -598,13 +809,16 @@ function perform_thermochemical_reaction!(
                     titer=Int(titer),
                     backload_step1=backload_step1,
                     T_melt=T_melt,
+                    T_hyd_min=T_hyd_min,
                     rho_ice_f=rho_ice_f,
                     VH2O_ice=VH2O_ice,
                 )
             end
         end
 
-        compute_thermodynamic_xfer!(DMPSUM, DHPSUM, WTPSUM, DMP, DHP, DQPFSUM, DQPF)
+        compute_thermodynamic_xfer!(
+            DMPSUM, DHPSUM, WTPSUM, DMP, DHP, DQPFSUM, DQPF; CRXNSUM=CRXNSUM, C_rxn=C_rxn
+        )
     end
     @info "min/max mass transfer term" extrema(DMP)
     @info "min/max enthalpy transfer term" extrema(DHP)

@@ -1069,13 +1069,16 @@ function solve_hydromechanical_iterative!(
 end
 
 """
-    MatrixFreeThermalOperator{T,M,F}
+    MatrixFreeThermalOperator{T,M,F,C}
 
 Matrix-free linear operator representing the implicit 2D heat conduction stencil
 assembled by `assemble_thermal_lse!`.
 """
 struct MatrixFreeThermalOperator{
-    T<:AbstractFloat,M<:AbstractMatrix{T},F<:Union{Nothing,AbstractMatrix{Bool}}
+    T<:AbstractFloat,
+    M<:AbstractMatrix{T},
+    F<:Union{Nothing,AbstractMatrix{Bool}},
+    C<:Union{Nothing,AbstractMatrix{T}},
 }
     Ny1::Int
     Nx1::Int
@@ -1092,6 +1095,7 @@ struct MatrixFreeThermalOperator{
     bcleft::T
     bcright::T
     fixed::F
+    C_extra::C
 end
 
 """
@@ -1115,10 +1119,12 @@ bctop, bcbottom, bcleft, bcright : Real
     Boundary stencil coefficients (1.0 for zero-gradient / Neumann).
 fixed : Union{Nothing,AbstractMatrix{Bool}}
     Interior P nodes with a fixed temperature (row `T = b`), or `nothing`.
+C_extra : Union{Nothing,AbstractMatrix{T}}
+    Optional linearized phase or reaction heat capacity at P-nodes [J/(m^3 K)], or `nothing`.
 
 Returns
 -------
-MatrixFreeThermalOperator{T,M,F}
+MatrixFreeThermalOperator{T,M,F,C}
     Matrix-free backward-Euler heat conduction operator.
 """
 function MatrixFreeThermalOperator(
@@ -1132,10 +1138,13 @@ function MatrixFreeThermalOperator(
     bcleft::Real=1.0,
     bcright::Real=1.0,
     fixed::Union{Nothing,AbstractMatrix{Bool}}=nothing,
+    C_extra::Union{Nothing,AbstractMatrix{T}}=nothing,
 ) where {T<:AbstractFloat,M<:AbstractMatrix{T}}
     (fixed === nothing || size(fixed) == (coords.Ny1, coords.Nx1)) ||
         throw(ArgumentError("fixed must have the size of the P grid"))
-    return MatrixFreeThermalOperator{T,M,typeof(fixed)}(
+    (C_extra === nothing || size(C_extra) == (coords.Ny1, coords.Nx1)) ||
+        throw(ArgumentError("C_extra must have the size of the P grid"))
+    return MatrixFreeThermalOperator{T,M,typeof(fixed),typeof(C_extra)}(
         coords.Ny1,
         coords.Nx1,
         T(coords.dx),
@@ -1151,6 +1160,7 @@ function MatrixFreeThermalOperator(
         T(bcleft),
         T(bcright),
         fixed,
+        C_extra,
     )
 end
 
@@ -1222,7 +1232,8 @@ function apply_thermal_A!(
             kx_e = op.KX[i, j] * inv_dx2
             ky_n = op.KY[i - 1, j] * inv_dy2
             ky_s = op.KY[i, j] * inv_dy2
-            diag_val = op.RHOCP[i, j] * inv_dt + kx_w + kx_e + ky_n + ky_s
+            c_ext = op.C_extra === nothing ? zero(T) : op.C_extra[i, j]
+            diag_val = (op.RHOCP[i, j] + c_ext) * inv_dt + kx_w + kx_e + ky_n + ky_s
             y_mat[i, j] =
                 diag_val * x_mat[i, j] - kx_w * x_mat[i, j - 1] - kx_e * x_mat[i, j + 1] -
                 ky_n * x_mat[i - 1, j] - ky_s * x_mat[i + 1, j]
@@ -1287,8 +1298,9 @@ function compute_operator_diagonal(
     d_mat = reshape(d, (Ny1, Nx1))
     @inbounds for j in 2:Nx_val, i in 2:Ny_val
         op.fixed !== nothing && op.fixed[i, j] && continue
+        c_ext = op.C_extra === nothing ? zero(T) : op.C_extra[i, j]
         d_mat[i, j] =
-            op.RHOCP[i, j] * inv_dt +
+            (op.RHOCP[i, j] + c_ext) * inv_dt +
             (op.KX[i, j - 1] + op.KX[i, j]) * inv_dx2 +
             (op.KY[i - 1, j] + op.KY[i, j]) * inv_dy2
     end

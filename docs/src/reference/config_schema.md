@@ -66,7 +66,8 @@ Grid resolution and domain dimensions are configured per simulation run and cons
 | `dsubgrids` | `Float64` | `0.0` | - | Subgrid stress diffusion scaling factor | $\ge 0$ |
 | `randomize_composition` | `Bool` | `true` | - | Multiply each rock marker's initial porosity and wet silicate molar fraction by a random factor in `[0.5, 1.5]` (porosity is always clamped to `[poroelasticity.phimin, poroelasticity.phimax]` and wet fraction to `[0, 1]`); set `false` for spatially uniform composition while keeping random sub-cell marker positions | `true` / `false` |
 | `max_plastic_iterations` | `Int` | `10000` | - | Maximum plastic yielding iterations | $\ge 1$ |
-| `max_dt_reductions` | `Int` | `5` | - | Maximum timestep reductions on plastic non-convergence | $\ge 1$ |
+| `max_thermochemical_iterations` | `Int` | `50` | - | Maximum outer thermochemical and phase-change passes per step attempt before snapshot restore and timestep halving (warns below `3` when `reaction.active = true` or below `2` when `ice_latent_heat = true` with pore water) | $\ge 1$ |
+| `max_dt_reductions` | `Int` | `5` | - | Maximum timestep reductions on plastic or thermochemical non-convergence | $\ge 1$ |
 | `yerrmax` | `Float64` | `100.0` | Pa | Plastic yielding tolerance: RMS of $\sigma_{\text{II}} - \sigma_{\text{yield}}$ over yielding nodes | $(0, 10^6]$ |
 | `plastic_cycle_window` | `Int` | `10` | - | Minimum passes of a periodic plastic loop state (viscosity, yield flags, Darcy resistances, velocities, pressures, Darcy fluxes, residual, time step; period 1 to 10, relative tolerance $10^{-9}$ per value, at least 3 repetitions of the period) that end the plastic loop as not converged; 0 disables; the cycle record keeps $\max(w, 30) + 11$ state copies | $0$ or $4$ to $100$ |
 | `anderson_depth` | `Int` | `5` | - | Number of previous passes in the Anderson acceleration of the plastic loop (pressures and the yield viscosity ratio); 0 gives plain Picard passes; runs as 0 when `poroelasticity.theta_frac` is below 1 | $0$ to $20$ |
@@ -133,6 +134,8 @@ Grid resolution and domain dimensions are configured per simulation run and cons
 | `tmfluidphase` | `Float64` | `273.0` | K | Water ice melting temperature | $> 0$ |
 | `Lᶠ` | `Float64` | `333.55e+3` | J/kg | Latent heat of melting for water ice | $> 0$ |
 | `rho_ice` | `Float64` | `1000.0` | $\text{kg/m}^3$ | Frozen pore-ice density below `tmfluidphase` (sets pore-ice mass, frozen-pore heat capacity, and pore-ice molar volume in hydration; default matches liquid water for mass continuity at melting) | $> 0$ |
+| `ice_latent_heat` | `Bool` | `true` | - | Enable pore-ice latent heat sink over `[tmfluidphase, tmfluidphase + dT_ice]` and require `T > tmfluidphase + dT_ice` for silicate hydration (inactive with `porosity.model = :henke2012`) | `true` / `false` |
+| `dT_ice` | `Float64` | `2.0` | K | Temperature width of pore-ice melting band above `tmfluidphase` | $> 0$; with `ice_latent_heat = true`, `tmfluidphase + dT_ice < tmsolidphase` |
 | `phim0` | `Float64` | `0.2` | - | Standard reference porosity | $\in (0, 1)$ |
 | `thermal_buoyancy` | `Bool` | `true` | - | Enable temperature-dependent fluid thermal buoyancy in Darcy flow | `true` / `false` |
 | `fluid_viscosity_mode` | `Symbol` | `:arrhenius` | - | Pore fluid viscosity calculation mode | `:arrhenius` / `:constant` |
@@ -243,6 +246,8 @@ Parameters controlling hydrothermal water-rock hydration and dehydration reactio
 | `dtreaction_dehydration` | `Float64` | `1.0e8` | s | Timescale for serpentine dehydration kinetics | $> 0$ |
 | `delta_H` | `Float64` | `40000.0` | J/mol | Enthalpy of reaction | $> 0$ |
 | `delta_S` | `Float64` | `60.0` | J/(mol K) | Entropy of reaction | $> 0$ |
+| `equilibrium_mode` | `Symbol` | `:univariant` | - | Dehydration phase-boundary law (`:univariant` logistic step centred on $T_{\text{eq}}(P_f) = (\Delta H + P_f \Delta V)/\Delta S$; `:solid_solution` ideal binary solid mixing) | `:univariant`, `:solid_solution` |
+| `dT_dehydration` | `Float64` | `10.0` | K | Scale of the `:univariant` dehydration step ($X_W^s$ falls from $0.98$ to $0.02$ between $T_{\text{eq}} - \Delta T_{\text{dehyd}}$ and $T_{\text{eq}} + \Delta T_{\text{dehyd}}$) | $> 0$ |
 | `A_I` | `Float64` | `1.0e-11` | $\text{s}^{-1}$ | Kinetic rate pre-factor | $> 0$ |
 | `b_I` | `Float64` | `2.5e-4` | $1/\text{K}$ | Temperature sensitivity coefficient | $> 0$ |
 | `c_I` | `Float64` | `543.0` | K | Equilibrium temperature parameter | $> 0$ |
@@ -255,6 +260,7 @@ Parameters controlling hydrothermal water-rock hydration and dehydration reactio
 | `alpha_relaxation` | `Float64` | `0.5` | - | Reaction rate under-relaxation factor | $\in (0, 1]$ |
 | `pfcoeff` | `Float64` | `0.5` | - | Fluid pressure relaxation coefficient | $\in [0, 1]$ |
 | `pferrmax` | `Float64` | `1.0e5` | Pa | Maximum fluid pressure iteration residual | $> 0$ |
+| `tkerrmax` | `Float64` | `1.0e-3` | K | Outer thermochemical tolerance on interior P-node temperature change and phase-enthalpy residual | $> 0$ |
 | `p_cavitation` | `Float64` | `1.0e7` | Pa | Cavitation pressure limit | $> 0$ |
 | `cfl_reaction` | `Float64` | `0.5` | - | CFL safety factor for reaction rate substepping | $\in (0, 1]$ |
 | `dphi_reaction_max` | `Float64` | `0.01` | - | Maximum porosity change per reaction substep | $> 0$ |
