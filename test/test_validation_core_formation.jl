@@ -610,6 +610,7 @@ end
             "melting_shell",
             "magma_ocean_conductivity",
             "core_formation",
+            "ice_hydration",
         ]
         @test_throws DomainError CFV.check_validation_reproducibility(bench, "")
         @test !first(CFV.check_validation_reproducibility(bench, CF_RECORD * ".missing"))

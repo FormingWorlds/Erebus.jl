@@ -13,8 +13,47 @@ using StaticArrays
 using Logging
 using Printf
 using SHA
-using Statistics
 using TOML
+
+"""
+    _mean(x) -> Float64
+
+Arithmetic mean of a non-empty real collection without requiring the `Statistics` stdlib.
+
+# Parameters
+- `x`: Non-empty iterable of real numbers [arbitrary units].
+
+# Returns
+- `Float64`: Arithmetic mean in the same units as `x`.
+
+# Raises
+- `DomainError`: If `x` is empty.
+"""
+function _mean(x)::Float64
+    isempty(x) && throw(DomainError(length(x), "Collection x must be non-empty"))
+    return Float64(sum(x)) / length(x)
+end
+
+"""
+    _median(x) -> Float64
+
+Median of a non-empty real collection without requiring the `Statistics` stdlib.
+
+# Parameters
+- `x`: Non-empty iterable of real numbers [arbitrary units].
+
+# Returns
+- `Float64`: Median value in the same units as `x`.
+
+# Raises
+- `DomainError`: If `x` is empty.
+"""
+function _median(x)::Float64
+    isempty(x) && throw(DomainError(length(x), "Collection x must be non-empty"))
+    s = sort(collect(Float64, x))
+    n = length(s)
+    return isodd(n) ? s[(n + 1) ÷ 2] : 0.5 * (s[n ÷ 2] + s[n ÷ 2 + 1])
+end
 
 if isdefined(parentmodule(@__MODULE__), :MeltingShellValidation)
     const MSV = getfield(parentmodule(@__MODULE__), :MeltingShellValidation)
@@ -107,6 +146,8 @@ const CENTRE_TFINAL_ATOL_NX65 = 6.0
 const CENTRE_TFINAL_ATOL_NX129 = 4.0
 const TC_REL_L2_LIMIT_NX65 = 0.058
 const TC_REL_L2_LIMIT_NX129 = 0.045
+const ARR_TC_REL_L2_LIMIT_NX65 = 0.035
+const ARR_TC_REL_L2_LIMIT_NX129 = 0.005
 const ICE_PLATEAU_ATOL_YR_NX65 = 18_000.0
 const ICE_PLATEAU_ATOL_YR_NX129 = 12_000.0
 const DEHYD_PLATEAU_ATOL_YR_NX65 = 60_000.0
@@ -797,7 +838,7 @@ function solve_hydrous_sphere(;
     deh_mask = [DEHYD_PLATEAU_T_LO <= x <= DEHYD_PLATEAU_T_HI for x in T_c_hist]
     ice_plateau_yr = count(ice_mask) * dt_yr
     dehyd_plateau_yr = count(deh_mask) * dt_yr
-    dehyd_tmean = any(deh_mask) ? mean(T_c_hist[deh_mask]) : NaN
+    dehyd_tmean = any(deh_mask) ? _mean(T_c_hist[deh_mask]) : NaN
     enthalpy_res = cum_scale > 0.0 ? abs(cum_stored - cum_source) / cum_scale : 0.0
 
     return (;
@@ -1151,7 +1192,7 @@ function zero_d_dehydration_plateau_check(;
     return (;
         duration_exact_yr=dt_exact_s / YEARLENGTH_S,
         duration_num_yr=length(t_plat) * dt_yr,
-        t_mean_plateau_K=mean(t_plat),
+        t_mean_plateau_K=_mean(t_plat),
         v_rel_final=v_rel,
     )
 end
@@ -1783,7 +1824,7 @@ function run_hydrous_2d(
     deh_mask = [DEHYD_PLATEAU_T_LO <= x <= DEHYD_PLATEAU_T_HI for x in tc_hist]
     ice_plateau_yr = count(ice_mask) * dt_yr
     dehyd_plateau_yr = count(deh_mask) * dt_yr
-    dehyd_tmean = any(deh_mask) ? mean(tc_hist[deh_mask]) : NaN
+    dehyd_tmean = any(deh_mask) ? _mean(tc_hist[deh_mask]) : NaN
     i_hyd_on = something(findfirst(>(th.tmfluidphase + th.dT_ice + 5.0), tc_hist), 0)
     t_hyd_onset_yr = i_hyd_on * dt_yr
 
@@ -1791,7 +1832,7 @@ function run_hydrous_2d(
         sum(abs2, tc_hist .- ref.T_c_hist) / sum(abs2, ref.T_c_hist .- T_SPACE_CASE)
     )
     core_idx = findall(<(0.5 * R_p), rc)
-    core_mean_xw = isempty(core_idx) ? xw_bin[1] : mean(xw_bin[core_idx])
+    core_mean_xw = isempty(core_idx) ? xw_bin[1] : _mean(xw_bin[core_idx])
 
     return (;
         dx,
@@ -1811,7 +1852,7 @@ function run_hydrous_2d(
         r_hyd,
         r_hyd_ref=ref.r_hyd,
         core_mean_xw,
-        t_mean_planet_K=mean(mk.tkm[rock]),
+        t_mean_planet_K=_mean(mk.tkm[rock]),
         water_inventory_drift=inv_3d.water_drift,
         silicate_inventory_drift=inv_3d.silicate_drift,
         marker_stoich_max_rel_err=inv_3d.marker_stoich_max_rel_err,
@@ -1919,7 +1960,7 @@ function erebus_active_band_checks()
             m for m in 1:length(st_j.markers) if
             mk.tm[m] < 3 && hypot(mk.xm[m] - xc, mk.ym[m] - yc) < 15_000.0
         ]
-        return (; dT_K=median(mk.tkm[core]) - T0, xw=median(mk.XWsolidm0[core]))
+        return (; dT_K=_median(mk.tkm[core]) - T0, xw=_median(mk.XWsolidm0[core]))
     end
 
     j_rich_2d = _erebus_jump(0.35)
@@ -2015,13 +2056,13 @@ function evaluate_mutant_controls(; Nx::Int=25)
             T_centre=nom.T_centre,
             T_centre_1d=ref_quick.T[1],
             core_mean_xw=nom.core_mean_xw,
-            crust_xw_step1=mean(crust_nom),
+            crust_xw_step1=_mean(crust_nom),
         ),
         m1_no_ice_latent=(;
             ice_plateau_yr=m1.ice_plateau_yr, t_hyd_onset_yr=m1.t_hyd_onset_yr
         ),
         m2_subfreezing_hydration=(;
-            crust_xw_step1=mean(crust_m2), t_step1_max_K=maximum(st_m2_1.grids.tk2)
+            crust_xw_step1=_mean(crust_m2), t_step1_max_K=maximum(st_m2_1.grids.tk2)
         ),
         m3_unscaled_al26=(; T_centre=s_m3.T[1], dehyd_plateau_yr=s_m3.dehyd_plateau_yr),
         m4_no_dehydration=(;
@@ -2190,8 +2231,10 @@ function metric_limit(id::AbstractString)
 
     (startswith(id, "centre_tfinal_") || startswith(id, "arr_centre_tfinal_")) &&
         return _lim(_pair(CENTRE_TFINAL_ATOL_NX65, CENTRE_TFINAL_ATOL_NX129))
-    (startswith(id, "tc_rel_l2_") || startswith(id, "arr_tc_rel_l2_")) &&
+    startswith(id, "tc_rel_l2_") &&
         return _lim(_pair(TC_REL_L2_LIMIT_NX65, TC_REL_L2_LIMIT_NX129), "le_atol")
+    startswith(id, "arr_tc_rel_l2_") &&
+        return _lim(_pair(ARR_TC_REL_L2_LIMIT_NX65, ARR_TC_REL_L2_LIMIT_NX129), "le_atol")
     startswith(id, "ice_plateau_yr_") &&
         return _lim(_pair(ICE_PLATEAU_ATOL_YR_NX65, ICE_PLATEAU_ATOL_YR_NX129))
     startswith(id, "dehyd_plateau_yr_") &&
@@ -2591,7 +2634,9 @@ function check_validation_reproducibility(
         errors,
         "Recorded metric IDs $ids do not match expected $(collect(EXPECTED_METRIC_IDS))",
     )
-    refs = expected_metric_references(; ref=bench.reference)
+    ref_use =
+        hasproperty(bench, :reference) ? bench.reference : hydrous_reference_solution()
+    refs = expected_metric_references(; ref=ref_use)
     for m in raw["metrics"]
         mid = String(m["id"])
         mid in EXPECTED_METRIC_IDS || continue
@@ -2737,6 +2782,8 @@ const SUITE_HASHED_CONSTANTS = (
     :T_FORM_YR_ARR,
     :CENTRE_TFINAL_ATOL_NX129,
     :TC_REL_L2_LIMIT_NX129,
+    :ARR_TC_REL_L2_LIMIT_NX65,
+    :ARR_TC_REL_L2_LIMIT_NX129,
     :ICE_PLATEAU_ATOL_YR_NX129,
     :DEHYD_PLATEAU_ATOL_YR_NX129,
     :SUITE_REFERENCE_VALUES,

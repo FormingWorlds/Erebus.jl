@@ -4,8 +4,8 @@
 
 This page checks how `Erebus.jl` melts pore ice, hydrates dry silicate into serpentine, and dehydrates serpentine back to dry rock.
 Validation here means that we run `Erebus.jl` on cases with an independent calculation or a standalone model, and check that the two agree.
-Cases 1, 2, 5, and the 2-D parts of Cases 3 and 4 execute `Erebus.jl`.
-Case 6 and the unscaled-heating control in Case 3 evaluate the standalone one-dimensional (1-D) model alone.
+Every continuous integration (CI) run executes `Erebus.jl` in Cases 1, 3, 4, and 5, plus a live `Nx = 25` water-limited run in Case 2.
+Case 2 also checks the recorded `Nx = 65` and `Nx = 129` runs, while Case 6 and one Case 3 control use 1-D alone.
 Without these checks, a run could react frozen ice below $273$ K, inflate hydrated $^{26}$Al heating by $46$ percent, or skip the $273$ K and $773$ K plateaus.
 
 ### The physics in brief
@@ -13,13 +13,13 @@ Without these checks, a run could react frozen ice below $273$ K, inflate hydrat
 Planetesimals formed beyond the snowline accrete dry olivine-rich grains mixed with solid water ice in pores ([Grimm and McSween, 1989](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport); [Wakita and Sekiya, 2011](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport)).
 Decay of short-lived $^{26}$Al (initial ratio $^{26}\text{Al}/^{27}\text{Al} = 5.0 \times 10^{-5}$) warms the frozen body from $170$ K to the ice melting point $T_{melt} = 273$ K.
 Melting pore ice absorbs latent heat $L_f = 3.3355 \times 10^5$ J/kg and holds temperature on a plateau over $[T_{melt}, T_{melt} + \Delta T_{ice}]$ ($\Delta T_{ice} = 6.0$ K here).
-Above $T_{melt} + \Delta T_{ice}$, liquid water reacts with dry silicate to form serpentine and releases $\Delta H_{WD} = 57552$ J/mol of $\text{H}_2\text{O}$ ([Wakita and Sekiya, 2011](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport); [Kimura et al., 2026](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport)).
+Above $T_{melt} + \Delta T_{ice}$, liquid water reacts exothermically with dry silicate to form serpentine ([Wakita and Sekiya, 2011](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport); [Kimura et al., 2026](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport)), calibrated here to $\Delta H_{WD} = 57552$ J/mol of $\text{H}_2\text{O}$.
 Continued $^{26}$Al decay later warms the core to the pressure-dependent serpentine breakdown boundary ([Ulmer and Trommsdorff, 1995](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport)), calibrated here to $T_{eq}(P_f) \approx 773$ K at pore pressure $P_f$ in Pa ([Wakita and Sekiya, 2011](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport)).
 Endothermic dehydration absorbs $\Delta H_{WD}$ per mole of released water and buffers the core near $773$ K before dry rock warms further.
 
 ### How the page is laid out
 
-The page presents 6 validation cases, the shared model limits, and the full continuous integration (CI) record:
+The page presents 6 validation cases, the shared model limits, and the full CI record:
 
 - Thermal plateaus and reaction shells in a $50$ km planetesimal, against a 1-D model (`Nx = 65` CI case).
 - A finer grid (`Nx = 129`) and water-limited alteration (`ice_hydration_suite` record).
@@ -147,6 +147,7 @@ CI checks `benchmarks/records/ice_hydration_suite.toml` against `suite_config_sh
 - water-limited case at `Nx = 129` ($\Delta x = 937.5$ m).
 
 Tests verify that doubling `Nx` from `65` to `129` cuts $T_c$, trajectory L2, plateau, and $r_{dry}$ errors on both cases (`0.25` versus `0.61` K and `30.6` versus `499.3` m on the water-limited case).
+CI also runs the water-limited case live at `Nx = 25`, checking $T_c$ within `10.0` K of 1-D and peak $X_W$ in $[0.48, 0.52]$.
 Because $\Delta t = 6000$ yr exceeds the [Bland and Travis (2017)](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport) timescale above $279$ K, this suite tests the water-limited stoichiometric ceiling, while Case 4 tests short-step kinetic rates directly.
 
 **How we know the right answer.**
@@ -164,7 +165,7 @@ In panel (b), the $\phi_0 = 0.20$ mantle shelf follows the horizontal dotted lin
 <!-- VALIDATION_RECORD_START: ice_hydration_suite -->
 ```
 
-**Validation record**: `benchmarks/records/ice_hydration_suite.toml` (Source commit `1fc3ad42`, config SHA-256 `e9164d83cbbb`)
+**Validation record**: `benchmarks/records/ice_hydration_suite.toml` (Source commit `1fc3ad42`, config SHA-256 `1584b8a49c0a`)
 
 | Case | Metric | Grid `Nx` | Measured | Reference | Tolerance | Units | Status |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -176,11 +177,11 @@ In panel (b), the $\phi_0 = 0.20$ mantle shelf follows the horizontal dotted lin
 | `hydrous_r50_t1.15_phi0.35` | Outer radius of the hydrated serpentine mantle (X_W > 0.25) against 1-D (Nx=129) | 129 | `4.9609e+04` | `4.9594e+04` | `atol=1.17e+03, rtol=0.00e+00` | m | **PASS** |
 | `hydrous_r50_t1.15_phi0.35` | Relative stoichiometric 3-D H2O inventory drift under constant marker mass (Nx=129) | 129 | `1.0575e-04` | `0.0000e+00` | `<= 2.50e-04` | dimensionless | **PASS** |
 | `arrhenius_r50_t1.35_phi0.20` | Median final centre temperature of the water-limited pseudo-Arrhenius kinetic case against 1-D (Nx=65) | 65 | `9.2216e+02` | `9.2155e+02` | `atol=6.00e+00, rtol=0.00e+00` | K | **PASS** |
-| `arrhenius_r50_t1.35_phi0.20` | Relative L2 error of telemetry peak temperature rise on the water-limited kinetic case (Nx=65) | 65 | `2.2913e-02` | `0.0000e+00` | `<= 5.80e-02` | dimensionless | **PASS** |
+| `arrhenius_r50_t1.35_phi0.20` | Relative L2 error of telemetry peak temperature rise on the water-limited kinetic case (Nx=65) | 65 | `2.2913e-02` | `0.0000e+00` | `<= 3.50e-02` | dimensionless | **PASS** |
 | `arrhenius_r50_t1.35_phi0.20` | Inner dehydrated core radius of the water-limited pseudo-Arrhenius kinetic case against 1-D (Nx=65) | 65 | `4.1250e+04` | `4.1749e+04` | `atol=2.34e+03, rtol=0.00e+00` | m | **PASS** |
 | `arrhenius_r50_t1.35_phi0.20` | Relative stoichiometric 3-D H2O drift on the water-limited pseudo-Arrhenius kinetic case (Nx=65) | 65 | `1.8949e-04` | `0.0000e+00` | `<= 2.50e-04` | dimensionless | **PASS** |
 | `arrhenius_r50_t1.35_phi0.20` | Median final centre temperature of the water-limited pseudo-Arrhenius kinetic case against 1-D (Nx=129) | 129 | `9.2180e+02` | `9.2155e+02` | `atol=4.00e+00, rtol=0.00e+00` | K | **PASS** |
-| `arrhenius_r50_t1.35_phi0.20` | Relative L2 error of telemetry peak temperature rise on the water-limited kinetic case (Nx=129) | 129 | `1.1533e-04` | `0.0000e+00` | `<= 4.50e-02` | dimensionless | **PASS** |
+| `arrhenius_r50_t1.35_phi0.20` | Relative L2 error of telemetry peak temperature rise on the water-limited kinetic case (Nx=129) | 129 | `1.1533e-04` | `0.0000e+00` | `<= 5.00e-03` | dimensionless | **PASS** |
 | `arrhenius_r50_t1.35_phi0.20` | Inner dehydrated core radius of the water-limited pseudo-Arrhenius kinetic case against 1-D (Nx=129) | 129 | `4.1719e+04` | `4.1749e+04` | `atol=1.17e+03, rtol=0.00e+00` | m | **PASS** |
 | `arrhenius_r50_t1.35_phi0.20` | Relative stoichiometric 3-D H2O drift on the water-limited pseudo-Arrhenius kinetic case (Nx=129) | 129 | `1.8005e-04` | `0.0000e+00` | `<= 2.50e-04` | dimensionless | **PASS** |
 
@@ -191,8 +192,8 @@ In panel (b), the $\phi_0 = 0.20$ mantle shelf follows the horizontal dotted lin
 !!! details "Test details"
     - Reference: `hydrous_reference_solution` and `arrhenius_reference_solution` in `benchmarks/validation_ice_hydration.jl`, verified against `SUITE_REFERENCE_VALUES` to `1e-12`.
     - Tolerance:
-        - centre temperature $T_c$: inside `4.0` K at `Nx = 129` (`6.0` K at `Nx = 65`);
-        - trajectory relative L2 error: at most `0.045` at `Nx = 129` (`0.058` at `Nx = 65`);
+        - centre temperature $T_c$: inside `4.0` K at `Nx = 129` (`6.0` K at `Nx = 65`, `10.0` K at live `Nx = 25`);
+        - trajectory relative L2 error: at most `0.045` on water-rich `Nx = 129`, and at most `0.035` (`Nx = 65`) and `0.005` (`Nx = 129`) on water-limited runs;
         - water-rich `Nx = 129` plateaus: inside `12000.0` yr ($273$ K) and `48000.0` yr ($773$ K);
         - front radii: inside `1.25` cells (`1171.875` m at `Nx = 129`, `2343.75` m at `Nx = 65`);
         - stoichiometric 3-D water drift: at most `2.5e-4`.
@@ -279,7 +280,7 @@ No separate figure is drawn because each check compares scalar integrals and 1-s
         - active-band `Erebus.jl` ice residual at most `2.0e-4` (and at least `0.30` if ice enthalpy is omitted);
         - short-step `mode = 2` jump at most `1.0` K at $280$ K versus at least `250.0` K at $310$ K and for `mode = 9`;
         - 0-D ice energy error and 4-shell mass and midpoint/$T_{final}$ $^{26}$Al drifts: at most `1e-12` and `1e-13` (4-shell step residual `<= 1e-5`, $T_{final} = 1028.8 \pm 2.0$ K);
-        - exothermic $\Delta T_{hyd}$: `atol = 1.5` K (0-D) and `atol = 2.5` K (2-D `Erebus.jl`) against `RV`-scaled jumps (`291.29` and `186.19` K);
+        - exothermic $\Delta T_{hyd}$: `atol = 1.5` K (0-D), `atol = 2.5` K (2-D against 0-D), and 2-D inside stoichiometric (`284.55`, `183.51` K) to `RV`-scaled (`291.29`, `186.19` K) bounds;
         - plateau durations: `rtol = 2.5e-2` on $273$ K (`39950`, `44712` yr) and `rtol = 1.5e-2` on $773$ K (`500434` yr, mean $T$ in $[771, 776]$ K), plus $T_{eq}$ shift `0.038` $\pm$ `0.002` K.
     - Test id: testset "0-D analytical plateaus, exothermic jump and parcel conservation" in `test/test_validation_ice_hydration.jl`.
     - Command: `julia --project=. -e 'using Test; include("test/test_validation_ice_hydration.jl")'`.

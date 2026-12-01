@@ -1759,3 +1759,28 @@ test_name = "test_validation_ice_hydration.jl"
 page = "validation/ice_hydration.md"
 number = "98.56"
 test_name = "test_validation_ice_hydration.jl"
+
+[[entry]]
+page = "validation/ice_hydration.md"
+number = "0.035"
+test_name = "test_validation_ice_hydration.jl"
+
+[[entry]]
+page = "validation/ice_hydration.md"
+number = "0.005"
+test_name = "test_validation_ice_hydration.jl"
+
+[[entry]]
+page = "validation/ice_hydration.md"
+number = "0.48"
+test_name = "test_validation_ice_hydration.jl"
+
+[[entry]]
+page = "validation/ice_hydration.md"
+number = "0.52"
+test_name = "test_validation_ice_hydration.jl"
+
+[[entry]]
+page = "validation/ice_hydration.md"
+number = "10.0"
+test_name = "test_validation_ice_hydration.jl"

@@ -1131,6 +1131,7 @@ end
                     melting_shell_bench=empty_bench,
                     magma_ocean_conductivity_bench=empty_bench,
                     core_formation_bench=empty_bench,
+                    ice_hydration_bench=empty_bench,
                 ),
             )
             @test no_arg.value == 1

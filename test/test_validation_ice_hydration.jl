@@ -58,8 +58,10 @@ const IH_SUITE_RECORD = normpath(
         @test isapprox(j_lim.dT_exact_K, 186.19; atol=0.02)
         @test isapprox(j_rich.dT_num_K, j_rich.dT_exact_K; atol=1.5)
         @test isapprox(j_lim.dT_num_K, j_lim.dT_exact_K; atol=1.5)
-        @test isapprox(ab.dT_rich_2d_K, j_rich.dT_exact_K; atol=2.5)
-        @test isapprox(ab.dT_lim_2d_K, j_lim.dT_exact_K; atol=2.5)
+        @test j_rich.dT_stoich_K - 2.0 <= ab.dT_rich_2d_K <= j_rich.dT_exact_K + 2.5
+        @test j_lim.dT_stoich_K - 2.0 <= ab.dT_lim_2d_K <= j_lim.dT_exact_K + 2.5
+        @test isapprox(ab.dT_rich_2d_K, j_rich.dT_num_K; atol=2.5)
+        @test isapprox(ab.dT_lim_2d_K, j_lim.dT_num_K; atol=2.5)
         @test isapprox(j_rich.xw_final, j_rich.xw_exact; rtol=1.0e-12)
         @test isapprox(j_rich.phi_final, 0.02868; atol=2.0e-5)
         @test isapprox(j_lim.xw_final, 0.50438; atol=2.0e-5)
@@ -96,6 +98,11 @@ const IH_SUITE_RECORD = normpath(
         @test first(IHV.check_reference_literals_match_config(cfg_nom))
         @test first(IHV.check_reference_literals_match_config(cfg_arr))
         @test IHV.MAX_PICARD_ITERS_1D == 200
+        @test isapprox(IHV._mean((2.0, 4.0, 6.0)), 4.0; rtol=1.0e-14)
+        @test isapprox(IHV._median((9.0, 1.0, 5.0)), 5.0; rtol=1.0e-14)
+        @test isapprox(IHV._median((9.0, 1.0, 5.0, 3.0)), 4.0; rtol=1.0e-14)
+        @test_throws DomainError IHV._mean(Float64[])
+        @test_throws DomainError IHV._median(Float64[])
 
         # Documented stoichiometric threshold, Bruggeman conductivity, tolerances, and 1-D pins
         phi_stoich = IHV.V_H2O_REF / (IHV.V_D_REF + IHV.V_H2O_REF)
@@ -116,6 +123,8 @@ const IH_SUITE_RECORD = normpath(
         @test isapprox(IHV.WATER_DRIFT_LIMIT, 2.5e-4; rtol=1.0e-14)
         @test isapprox(IHV.TC_REL_L2_LIMIT_NX65, 0.058; rtol=1.0e-14)
         @test isapprox(IHV.TC_REL_L2_LIMIT_NX129, 0.045; rtol=1.0e-14)
+        @test isapprox(IHV.ARR_TC_REL_L2_LIMIT_NX65, 0.035; rtol=1.0e-14)
+        @test isapprox(IHV.ARR_TC_REL_L2_LIMIT_NX129, 0.005; rtol=1.0e-14)
         @test isapprox(IHV.ICE_PLATEAU_ATOL_YR_NX65, 18000.0; rtol=1.0e-14)
         @test isapprox(IHV.ICE_PLATEAU_ATOL_YR_NX129, 12000.0; rtol=1.0e-14)
         @test isapprox(IHV.DEHYD_PLATEAU_ATOL_YR_NX65, 60000.0; rtol=1.0e-14)
@@ -438,6 +447,14 @@ const IH_SUITE_RECORD = normpath(
         @test isempty(errs_rep)
         @test run_ice_hydration_validation_check(IH_RECORD; bench=bench)
         @test run_validation_cli(["--check", IH_RECORD]; ice_hydration_bench=bench) == 0
+        @test [c.id for c in VALIDATION_CASES][end] == "ice_hydration"
+        empty_bench = (; runs=Dict{Int,Any}(), metrics=Dict{String,Float64}())
+        @test !first(IHV.check_validation_reproducibility(empty_bench, IH_RECORD))
+
+        # Live coarse water-limited (phi_init = 0.20, hydration_mode = 2) execution check
+        arr25 = IHV.run_arrhenius_case(; Nx=25, reference=ref_arr_1d)
+        @test isapprox(arr25.T_centre, ref_arr_1d.T[1]; atol=10.0)
+        @test 0.48 <= maximum(arr25.xw_bin) <= 0.52
 
         # Marker-level H2O/silicate stoichiometry stays bounded under local Darcy porosity updates
         run65 = bench.runs[65]
