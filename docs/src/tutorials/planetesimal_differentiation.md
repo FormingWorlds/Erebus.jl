@@ -50,7 +50,7 @@ Thermal expansion and prograde dehydration reactions generate high pore fluid pr
 ### 4. Silicate Melting and Magma Rheology ($1.0 \text{ to } 2.5\text{ Ma}$)
 
 As temperatures surpass the silicate solidus ($T > 1400\text{ K}$), partial melting of the rock matrix initiates:
-- Solid matrix viscosity decreases by orders of magnitude via the Costa et al. (2009) rheology formulation.
+- Solid matrix viscosity decreases by orders of magnitude via the [Costa et al. (2009)](../reference/bibliography.md#Silicate-Melting-and-Magma-Rheology) rheology formulation.
 - A central magma ocean develops beneath the conductive crust.
 
 ### 5. Multi-Species Volatile Degassing and Atmospheric Escape
@@ -112,7 +112,7 @@ n_steps = 5                  # total number of timesteps to run
 tkm0 = [1350.0, 1350.0, 170.0]  # planet interior preheated above Fe-FeS eutectic (1213 K)
 
 [solver]
-max_plastic_iterations = 10000         # maximum global/plastic iterations
+max_plastic_iterations = 10000         # maximum inner viscoplastic iterations
 max_dt_reductions = 5          # maximum dt reductions on non-convergence
 yerrmax = 100.0         # yielding tolerance level
 etawt = 0.0              # weight for old viscosity

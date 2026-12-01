@@ -1,31 +1,104 @@
 """
+Exception thrown when outer thermochemical iterations fail to converge within
+`max_thermochemical_iterations` after exceeding `max_dt_reductions`.
+
+$(FIELDS)
+"""
+struct ThermochemicalConvergenceError <: Exception
+    step::Int
+    tkerr::Float64
+    pferr::Float64
+    dt::Float64
+    msg::String
+end
+
+function ThermochemicalConvergenceError(
+    step::Int,
+    tkerr::Float64,
+    pferr::Float64,
+    dt::Float64;
+    msg::String="Thermochemical iterations failed to converge",
+)
+    return ThermochemicalConvergenceError(step, tkerr, pferr, dt, msg)
+end
+
+function Base.showerror(io::IO, e::ThermochemicalConvergenceError)
+    return print(
+        io,
+        "ThermochemicalConvergenceError: ",
+        e.msg,
+        " at step ",
+        e.step,
+        " (tkerr: ",
+        e.tkerr,
+        " K, pferr: ",
+        e.pferr,
+        " Pa, dt: ",
+        e.dt,
+        " s)",
+    )
+end
+
+"""
+Return linearized phase-change diagonal rate `[W/(m^3 K)]` and RHS source `[W/m^3]` at P-node `(i, j)`.
+
+$(SIGNATURES)
+
+# Arguments
+- `i`, `j`: P-grid indices (`Int`).
+- `inv_dt`: Inverse timestep `1 / dt` [1/s].
+- `C_extra`: Optional non-negative P-node phase/reaction heat capacity [J/(m^3 K)], or `nothing`.
+- `tk_iter`: Optional P-node iterate temperature where `C_extra` and `Q_ice` are linearized [K], or `nothing`.
+- `Q_ice`: Optional P-node conservative pore-ice enthalpy source [W/m^3], or `nothing`.
+
+# Returns
+- `(c_dt, rhs_add)`: LHS diagonal increment [W/(m^3 K)] and RHS increment [W/m^3].
+"""
+@inline function _extra_thermal_diag_and_rhs(
+    i::Int, j::Int, inv_dt::Float64, C_extra, tk_iter, Q_ice
+)
+    c_dt = C_extra === nothing ? 0.0 : @inbounds(C_extra[i, j]) * inv_dt
+    t_it = tk_iter === nothing ? 0.0 : @inbounds(tk_iter[i, j])
+    q_ic = Q_ice === nothing ? 0.0 : @inbounds(Q_ice[i, j])
+    return c_dt, c_dt * t_it + q_ic
+end
+
+"""
 Assemble the LHS sparse coefficient matrix and fill RHS coefficient vector
 of the energy conservation (heat) equation.
 
 $(SIGNATURES)
 
-# Details
+# Arguments
+- `tk1`: Step-start temperature at P nodes [K].
+- `RHOCP`: Sensible volumetric heat capacity at P nodes [J/(m^3 K)].
+- `KX`: Thermal conductivity at Vx nodes [W/(m K)].
+- `KY`: Thermal conductivity at Vy nodes [W/(m K)].
+- `HR`: Radioactive heating at P nodes [W/m^3].
+- `HA`: Adiabatic heating at P nodes [W/m^3].
+- `HS`: Shear heating at P nodes [W/m^3].
+- `DHP`: Mineral reaction enthalpy rate at P nodes [W/m^3].
+- `RT`: Thermal RHS coefficient vector [W/m^3].
+- `dt`: Current timestep duration [s].
 
-	- tk1: current temperature at P nodes
-	- RHOCP: volumetric heat capacity at P nodes  
-	- KX: thermal conductivity at Vx nodes
-	- KY: thermal conductivity at Vy nodes 
-	- HR: radioactive heating at P nodes
-	- HA: adiabatic heating at P nodes 
-	- HS: shear heating at P nodes
-	- Q_fluid: optional fluid advection heat at P nodes, from `compute_fluid_advection_heat!`
-    - DHP: latent heating (HL) at P nodes
-    - RT: thermal RHS coefficient vector
-    - dt: current time step length
-    - coords: grid coordinates
-    - LT: optional ExtendableSparseMatrix buffer to reuse
-    - fixed: optional Bool matrix of the P grid; an interior node marked `true` gets the
-      row `T = tk1` (fixed temperature, see `compute_fixed_surface_mask!`); the box-edge
-      rows do not change
+# Keyword Arguments
+- `coords`: Grid coordinates (`GridCoordinates`).
+- `LT`: Optional `ExtendableSparseMatrix` buffer to reuse.
+- `Q_metric`: Optional spherical metric heat source [W/m^3].
+- `Q_lat`: Optional surface sublimation cooling source [W/m^3].
+- `Q_seg`: Optional segregation heating source [W/m^3].
+- `Q_fluid`: Optional pore-fluid advection heat source [W/m^3].
+- `C_extra`: Optional linearized phase/reaction heat capacity [J/(m^3 K)].
+- `tk_iter`: Optional temperature iterate paired with `C_extra` [K].
+- `Q_ice`: Optional conservative pore-ice fusion enthalpy rate [W/m^3].
+- `workspace`: Optional `ThermalLSEWorkspace` buffer.
+- `fixed`: Optional `Bool` mask of interior P nodes held at `T = tk1`.
 
 # Returns
+- `LT`: Assembled LHS sparse coefficient matrix.
 
-    - LT: LHS sparse coefficient matrix
+# Throws
+- `ArgumentError`: If `fixed`, `C_extra`, `tk_iter`, or `Q_ice` dimensions differ from `size(tk1)`.
 """
 function assemble_thermal_lse!(
     tk1,
@@ -44,6 +117,9 @@ function assemble_thermal_lse!(
     Q_lat=nothing,
     Q_seg=nothing,
     Q_fluid=nothing,
+    C_extra=nothing,
+    tk_iter=nothing,
+    Q_ice=nothing,
     workspace=nothing,
     fixed=nothing,
 )
@@ -51,6 +127,13 @@ function assemble_thermal_lse!(
     @unpack_coords coords dx dy
     (fixed === nothing || size(fixed) == (Ny1, Nx1)) ||
         throw(ArgumentError("fixed must have the size of the P grid"))
+    (C_extra === nothing || size(C_extra) == (Ny1, Nx1)) ||
+        throw(ArgumentError("C_extra must have the size of the P grid"))
+    (C_extra === nothing || (tk_iter !== nothing && size(tk_iter) == (Ny1, Nx1))) ||
+        throw(ArgumentError("tk_iter must match the P grid when C_extra is provided"))
+    (Q_ice === nothing || size(Q_ice) == (Ny1, Nx1)) ||
+        throw(ArgumentError("Q_ice must have the size of the P grid"))
+    inv_dt = inv(Float64(dt))
 
     # fresh or reusable LHS coefficient matrix
     LT_target =
@@ -113,13 +196,21 @@ function assemble_thermal_lse!(
                 Kx₂ = KX[i, j]
                 Ky₁ = KY[i - 1, j]
                 Ky₂ = KY[i, j]
+                c_dt, rhs_phase = _extra_thermal_diag_and_rhs(
+                    i, j, inv_dt, C_extra, tk_iter, Q_ice
+                )
                 # fill system of equations: LHS
                 updateindex!(LT, +, -Kx₁*inv(dx_val^2), gk, gk-Ny1) # T₁
                 updateindex!(LT, +, -Ky₁*inv(dy_val^2), gk, gk-1) # T₂
                 updateindex!(
                     LT,
                     +,
-                    (RHOCP[i, j]/dt + (Kx₁+Kx₂)*inv(dx_val^2) + (Ky₁+Ky₂)*inv(dy_val^2)),
+                    (
+                        RHOCP[i, j]*inv_dt +
+                        c_dt +
+                        (Kx₁+Kx₂)*inv(dx_val^2) +
+                        (Ky₁+Ky₂)*inv(dy_val^2)
+                    ),
                     gk,
                     gk,
                 ) # T₃
@@ -127,7 +218,12 @@ function assemble_thermal_lse!(
                 updateindex!(LT, +, -Kx₂*inv(dx_val^2), gk, gk+Ny1) # T₅
                 # fill system of equations: RHS
                 RT[gk] = (
-                    RHOCP[i, j]/dt*tk1[i, j] + HR[i, j] + HA[i, j] + HS[i, j] + DHP[i, j]
+                    RHOCP[i, j]*inv_dt*tk1[i, j] +
+                    rhs_phase +
+                    HR[i, j] +
+                    HA[i, j] +
+                    HS[i, j] +
+                    DHP[i, j]
                 )
                 if Q_metric !== nothing
                     RT[gk] += Q_metric[i, j]
@@ -1249,47 +1345,74 @@ function perform_thermal_iterations!(
 end # function perform_thermal_iterations!
 
 """
-Decide next pass thermochemical iteration time step.
+Decide next-pass thermochemical iteration timestep under a `DTmax` ceiling.
 
 $(SIGNATURES)
 
-# Details:
+# Arguments
+- `maxDTcurrent`: Maximum P-node temperature change `|tk2 - tk1|` [K].
+- `dt`: Current timestep duration [s].
+- `titer`: Current outer thermochemical iteration index (`Int`).
+- `DTmax_val`: Maximum allowed P-node temperature change per step [K] (default: `20.0`).
 
-    - maxDTcurrent: maximum temperature difference between current and
-                    previous time step
-    - dt: current time step duration
-    - titer: current thermochemical iteration counter
+# Keyword Arguments
+- `dt_min_val`: Minimum allowed timestep floor [s] (default: `0.0`).
+- `dt_prev_cut`: Previous settled timestep that exceeded `DTmax_val` [s] (default: `NaN`).
+- `maxDT_prev_cut`: Previous settled `maxDTcurrent` at `dt_prev_cut` [K] (default: `NaN`).
 
 # Returns
-
-    - dt: adjusted next time step
+- `dt`: Adjusted timestep duration [s].
 """
 function finalize_thermochemical_iteration_pass(
-    maxDTcurrent, dt, titer, DTmax_val::Real=20.0; dt_min_val::Real=0.0
+    maxDTcurrent,
+    dt,
+    titer,
+    DTmax_val::Real=20.0;
+    dt_min_val::Real=0.0,
+    dt_prev_cut::Real=NaN,
+    maxDT_prev_cut::Real=NaN,
 )
     if maxDTcurrent > DTmax_val
-        dt = max(dt_min_val, dt * (DTmax_val * inv(maxDTcurrent)))
+        dt_prop = dt * (DTmax_val * inv(maxDTcurrent))
+        dt_cand =
+            if isfinite(dt_prev_cut) &&
+                isfinite(maxDT_prev_cut) &&
+                0.5 * dt_prev_cut < dt < dt_prev_cut &&
+                DTmax_val < maxDTcurrent < min(maxDT_prev_cut, 1.25 * DTmax_val)
+                slope = (maxDT_prev_cut - maxDTcurrent) * inv(dt_prev_cut - dt)
+                dt_sec = dt - (maxDTcurrent - 0.999 * DTmax_val) * inv(slope)
+                min(dt_prop, max(0.1 * dt, dt_sec))
+            else
+                dt_prop
+            end
+        dt = max(Float64(dt_min_val), Float64(dt_cand))
         @info "titer $titer: reducing dt due to maxDT: dt=$dt s"
     end
     return dt
 end # function finalize_thermochemical_iteration_pass
 
 """
-Assess outcome of thermochemical iteration and return thermochemical iterations
-completeness status.
+Assess convergence of an outer thermochemical iteration pass across pressure and temperature.
 
 $(SIGNATURES)
 
-# Details:
+# Arguments
+- `DMP`: Mass-transfer rate array at P nodes [1/s].
+- `pf`: Current-iterate fluid pressure array at P nodes [Pa].
+- `pf0`: Previous-iterate fluid pressure array at P nodes [Pa].
+- `titer`: Current outer thermochemical iteration index (`Int`).
 
-    - DMP: mass transfer term at P nodes
-    - pf: fluid pressure at P nodes
-    - pf0: previous time step fluid pressure at P nodes
-    - titer: current thermochemical iteration counter
+# Keyword Arguments
+- `pferrmax`: Fluid pressure fixed-point residual tolerance [Pa] (default: `1.0e5`).
+- `maxDTcurrent`: Optional maximum P-node temperature increment `|tk2 - tk1|` [K], or `nothing`.
+- `DTmax`: Optional maximum allowed temperature increment per step [K], or `nothing`.
+- `tkerr`: Maximum P-node temperature change between consecutive iterates [K] (default: `0.0`).
+- `tkerrmax`: Temperature fixed-point residual tolerance [K] (default: `1.0e-3`).
+- `thermal_nonlinear_active`: Whether pore-ice fusion or nonlinear reaction enthalpy is active (`Bool`).
+- `pferr`: Optional precomputed fluid pressure residual `max |pf - pf0|` [Pa], or `nothing`.
 
 # Returns
-
-    - dt: adjusted next time step
+- `converged`: `true` if pressure, temperature, iteration-floor, and `DTmax` criteria hold.
 """
 function compute_thermochemical_iteration_outcome(
     DMP,
@@ -1299,10 +1422,24 @@ function compute_thermochemical_iteration_outcome(
     pferrmax=1.0e5,
     maxDTcurrent::Union{Nothing,Real}=nothing,
     DTmax::Union{Nothing,Real}=nothing,
+    tkerr::Real=0.0,
+    tkerrmax::Real=1.0e-3,
+    thermal_nonlinear_active::Bool=false,
+    pferr::Union{Nothing,Real}=nothing,
 )
-    pferrcur = maximum(abs, pf - pf0)
+    pferrcur = if pferr === nothing
+        acc = 0.0
+        @inbounds for k in eachindex(pf, pf0)
+            acc = max(acc, abs(pf[k] - pf0[k]))
+        end
+        acc
+    else
+        Float64(pferr)
+    end
     DMPmax = maximum(abs, DMP)
-    @info "end thermochemical iter $titer" pferrcur DMPmax
     dt_ok = (maxDTcurrent === nothing || DTmax === nothing) ? true : (maxDTcurrent <= DTmax)
-    return pferrcur < pferrmax && (titer > 2 || DMPmax <= 0.0) && dt_ok
+    rxn_iter_ok = (titer > 2 || DMPmax <= 0.0)
+    tk_ok = !(DMPmax > 0.0 || thermal_nonlinear_active) || (titer >= 2 && tkerr < tkerrmax)
+    @info "end thermochemical iter $titer" pferrcur DMPmax tkerr
+    return pferrcur < pferrmax && rxn_iter_ok && tk_ok && dt_ok
 end # function compute_thermochemical_iteration_outcome

@@ -185,7 +185,7 @@ Because the 2-D and 1-D runs share $\Delta t = 10$ kyr, comparing them isolates 
 <!-- VALIDATION_RECORD_START: core_formation_suite -->
 ```
 
-**Validation record**: `benchmarks/records/core_formation_suite.toml` (Source commit `dbfa550b`, config SHA-256 `a48accf5b2a7`)
+**Validation record**: `benchmarks/records/core_formation_suite.toml` (Source commit `126f680b`, config SHA-256 `ed11f772607f`)
 
 | Case | Metric | Grid `Nx` | Measured | Reference | Tolerance | Units | Status |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -379,7 +379,7 @@ These simplifications apply to both `Erebus.jl` and the 1-D reference in the ben
 <!-- VALIDATION_RECORD_START: core_formation -->
 ```
 
-**Validation record**: `benchmarks/records/core_formation.toml` (Source commit `dbfa550b`, config SHA-256 `2663ed452d27`)
+**Validation record**: `benchmarks/records/core_formation.toml` (Source commit `126f680b`, config SHA-256 `81b32632c4e2`)
 
 | Case | Metric | Grid `Nx` | Measured | Reference | Tolerance | Units | Status |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -390,7 +390,7 @@ These simplifications apply to both `Erebus.jl` and the 1-D reference in the ben
 | `percolation_r20_t0.85_phi0.25` | Relative L2 error of the binned peak temperature rise where 1-D peak temperature is at least 1100 K (Nx=65) | 65 | `2.9874e-02` | `0.0000e+00` | `<= 4.00e-02` | dimensionless | **PASS** |
 | `percolation_r20_t0.85_phi0.25` | Median unsintered porous shell depth against the 1-D shell depth (Nx=65) | 65 | `7.5000e+02` | `4.0000e+02` | `atol=7.50e+02, rtol=0.00e+00` | m | **PASS** |
 | `percolation_r20_t0.85_phi0.25` | Relative end-to-start drift of the 3-D planetesimal iron volume inventory (Nx=65) | 65 | `2.8779e-06` | `0.0000e+00` | `<= 1.50e-05` | dimensionless | **PASS** |
-| `percolation_r20_t0.85_phi0.25` | Scaled energy residual of the last thermal step (Nx=65) | 65 | `7.8266e-15` | `0.0000e+00` | `<= 1.00e-09` | dimensionless | **PASS** |
+| `percolation_r20_t0.85_phi0.25` | Scaled energy residual of the last thermal step (Nx=65) | 65 | `1.0109e-14` | `0.0000e+00` | `<= 1.00e-09` | dimensionless | **PASS** |
 | `percolation_r20_t0.85_phi0.25` | Relative thermal-step latent-heat enthalpy residual of the 1-D spherical reference | 1D | `7.8361e-04` | `0.0000e+00` | `<= 1.00e-02` | dimensionless | **PASS** |
 
 ```@raw html

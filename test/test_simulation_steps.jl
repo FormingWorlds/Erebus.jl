@@ -1501,7 +1501,9 @@ end
             refractory=RefractoryConfig(; active=true, kinetics_active=true),
             redox=RedoxConfig(; active=true, pyrolysis_redox=true),
             coreformation=CoreFormationConfig(; percolation_active=true),
-            solver=SolverConfig(; p2m_mode=:tiled, max_plastic_iterations=2),
+            solver=SolverConfig(;
+                p2m_mode=:tiled, max_plastic_iterations=2, max_thermochemical_iterations=2
+            ),
             output=OutputConfig(;
                 mode=:telemetry, savematstep=100, visstep=100, save_final=false
             ),
@@ -1623,7 +1625,11 @@ end
                 percolation_active=false, settling_active=false
             ),
             redox=RedoxConfig(; active=false),
-            solver=SolverConfig(; p2m_mode=:buffered, max_plastic_iterations=2),
+            solver=SolverConfig(;
+                p2m_mode=:buffered,
+                max_plastic_iterations=2,
+                max_thermochemical_iterations=2,
+            ),
             output=OutputConfig(;
                 mode=:telemetry, savematstep=100, visstep=100, save_final=false
             ),
@@ -1797,7 +1803,9 @@ end
             ),
             redox=RedoxConfig(; active=true),
             venting=VentingConfig(; active=false),
-            solver=SolverConfig(; p2m_mode=:tiled, max_plastic_iterations=2),
+            solver=SolverConfig(;
+                p2m_mode=:tiled, max_plastic_iterations=2, max_thermochemical_iterations=2
+            ),
             output=OutputConfig(;
                 mode=:snapshots, savematstep=1, visstep=100, save_final=false
             ),

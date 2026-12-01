@@ -105,6 +105,7 @@ $(FIELDS)
 """
 Base.@kwdef struct SolverConfig
     max_plastic_iterations::Int = 10_000
+    max_thermochemical_iterations::Int = 50
     max_dt_reductions::Int = 5
     yerrmax::Float64 = 1.0e+2
     plastic_cycle_window::Int = 10
@@ -225,6 +226,8 @@ Base.@kwdef struct ThermalConfig
     tmfluidphase::Float64 = 273.0
     Lᶠ::Float64 = 333.55e3
     rho_ice::Float64 = 1000.0
+    ice_latent_heat::Bool = true
+    dT_ice::Float64 = 2.0
     phim0::Float64 = 0.2
     thermal_buoyancy::Bool = true
     fluid_viscosity_mode::Symbol = :arrhenius
@@ -235,6 +238,40 @@ Base.@kwdef struct ThermalConfig
     emissivity::Float64 = 0.9
     sigma_sb::Float64 = 5.670374419e-8
     surface_temperature::Symbol = :sticky_air
+end
+
+"""
+Return minimum liquid-water temperature [K] required for forward silicate hydration.
+
+$(SIGNATURES)
+
+# Arguments
+- `tmfluidphase`: Pore-ice melting onset temperature [K].
+- `dT_ice`: Pore-ice melting interval width [K].
+- `ice_latent_heat`: Whether pore-ice fusion enthalpy over `[tmfluidphase, tmfluidphase + dT_ice]` is active (`Bool`).
+
+# Returns
+- `T_hyd_min`: `tmfluidphase + dT_ice` when `ice_latent_heat` is `true`, else `tmfluidphase` [K].
+"""
+@inline function hydration_temperature_threshold(
+    tmfluidphase::Real, dT_ice::Real, ice_latent_heat::Bool
+)::Float64
+    return Float64(tmfluidphase) + (ice_latent_heat ? Float64(dT_ice) : 0.0)
+end
+
+"""
+Return minimum liquid-water temperature [K] for forward hydration from `ThermalConfig`.
+
+$(SIGNATURES)
+
+# Arguments
+- `th`: Thermal configuration (`ThermalConfig`).
+
+# Returns
+- `T_hyd_min`: Minimum temperature for forward silicate hydration [K].
+"""
+@inline function hydration_temperature_threshold(th::ThermalConfig)::Float64
+    return hydration_temperature_threshold(th.tmfluidphase, th.dT_ice, th.ice_latent_heat)
 end
 
 """
@@ -337,6 +374,8 @@ Base.@kwdef struct ReactionConfig
     dtreaction_dehydration::Float64 = 1.0e8
     delta_H::Float64 = 40_000.0
     delta_S::Float64 = 60.0
+    equilibrium_mode::Symbol = :univariant
+    dT_dehydration::Float64 = 10.0
     A_I::Float64 = 1.0e-11
     b_I::Float64 = 2.5e-4
     c_I::Float64 = 543.0
@@ -349,6 +388,7 @@ Base.@kwdef struct ReactionConfig
     alpha_relaxation::Float64 = 0.5
     pfcoeff::Float64 = 0.5
     pferrmax::Float64 = 1.0e5
+    tkerrmax::Float64 = 1.0e-3
     p_cavitation::Float64 = 1.0e7
     cfl_reaction::Float64 = 0.5
     dphi_reaction_max::Float64 = 0.01
@@ -1556,6 +1596,7 @@ function _validate_solver_config(
     @check_nonneg_finite cfg.dsubgridt
     @check_nonneg_finite cfg.dsubgrids
     @check_ge cfg.max_plastic_iterations 1
+    @check_ge cfg.max_thermochemical_iterations 1
     @check_ge cfg.max_dt_reductions 1
     (cfg.plastic_cycle_window == 0 || 4 <= cfg.plastic_cycle_window <= 100) || throw(
         ArgumentError(
@@ -1891,6 +1932,15 @@ function validate_config(cfg::SimulationConfig)
     )
     @check_positive cfg.thermodynamics.Lᶠ
     @check_positive_finite cfg.thermodynamics.rho_ice
+    @check_positive_finite cfg.thermodynamics.dT_ice
+    if cfg.thermodynamics.ice_latent_heat
+        t_ice_end = cfg.thermodynamics.tmfluidphase + cfg.thermodynamics.dT_ice
+        t_ice_end < cfg.thermodynamics.tmsolidphase || throw(
+            ArgumentError(
+                "tmfluidphase + dT_ice ($t_ice_end) must be < tmsolidphase ($(cfg.thermodynamics.tmsolidphase))",
+            ),
+        )
+    end
     @check_positive_finite cfg.thermodynamics.E_al
     @check_positive_finite cfg.thermodynamics.f_al
     @check_positive_finite cfg.thermodynamics.t_half_al
@@ -1962,6 +2012,21 @@ function validate_config(cfg::SimulationConfig)
     @check_positive_finite cfg.reaction.dtreaction_dehydration
     @check_positive_finite cfg.reaction.delta_H
     @check_positive_finite cfg.reaction.delta_S
+    cfg.reaction.equilibrium_mode in (:univariant, :solid_solution) || throw(
+        ArgumentError(
+            "reaction.equilibrium_mode must be :univariant or :solid_solution, got :$(cfg.reaction.equilibrium_mode)",
+        ),
+    )
+    @check_positive_finite cfg.reaction.dT_dehydration
+    @check_positive_finite cfg.reaction.tkerrmax
+    if cfg.porosity.model !== :henke2012
+        if cfg.reaction.active && cfg.solver.max_thermochemical_iterations < 3
+            @warn "solver.max_thermochemical_iterations ($(cfg.solver.max_thermochemical_iterations)) is < 3 while reaction.active=true: nonzero reaction rates require at least 3 outer passes to converge."
+        elseif cfg.thermodynamics.ice_latent_heat &&
+            cfg.solver.max_thermochemical_iterations < 2
+            @warn "solver.max_thermochemical_iterations ($(cfg.solver.max_thermochemical_iterations)) is < 2 while thermodynamics.ice_latent_heat=true: pore-ice phase changes require at least 2 outer passes to converge."
+        end
+    end
     @check_positive_finite cfg.reaction.A_I
     @check_positive_finite cfg.reaction.b_I
     @check_positive_finite cfg.reaction.c_I

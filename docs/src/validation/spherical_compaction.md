@@ -225,7 +225,7 @@ The second command needs NumPy and Matplotlib.
 <!-- VALIDATION_RECORD_START: spherical_compaction -->
 ```
 
-**Validation record**: `benchmarks/records/spherical_compaction.toml` (Source commit `dbfa550b`, config SHA-256 `f85bf8912fd0`)
+**Validation record**: `benchmarks/records/spherical_compaction.toml` (Source commit `126f680b`, config SHA-256 `7bfcf021d2da`)
 
 | Case | Metric | Grid `Nx` | Measured | Reference | Tolerance | Units | Status |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |

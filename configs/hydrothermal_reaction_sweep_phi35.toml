@@ -56,6 +56,7 @@ ratio_al = 5e-5
 ratio_fe = 1.15e-8
 tmsolidphase = 1400.0
 tmfluidphase = 273.0
+ice_latent_heat = false
 phim0 = 0.35
 thermal_buoyancy = true
 fluid_viscosity_mode = "arrhenius"
@@ -91,6 +92,7 @@ visstep = 1
 restart_from = ""
 
 [reaction]
+equilibrium_mode = "solid_solution"
 active = true
 hydration_active = true
 dehydration_active = true

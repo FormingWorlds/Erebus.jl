@@ -84,16 +84,21 @@ function _step_thermochemical_reaction!(
             coords=coords,
             DQPF=state.grids.DQPF,
             DQPFSUM=state.grids.DQPFSUM,
+            C_rxn=ws.thermal.C_rxn,
+            CRXNSUM=ws.thermal.C_rxn_sum,
             cfg=cfg.reaction,
             backload_step1=false,
             dt_prev=dt_prev,
             tmfluidphase=cfg.thermodynamics.tmfluidphase,
             rho_ice=cfg.thermodynamics.rho_ice,
+            ice_latent_heat=cfg.thermodynamics.ice_latent_heat,
+            dT_ice=cfg.thermodynamics.dT_ice,
         )
     else
         fill!(state.grids.DMP, 0.0)
         fill!(state.grids.DHP, 0.0)
         fill!(state.grids.DQPF, 0.0)
+        fill!(ws.thermal.C_rxn, 0.0)
     end
     return nothing
 end
@@ -290,16 +295,19 @@ function solve_thermomechanical_iterations!(
     ws.thermal_cache = nothing
     dt_aphimax_step_max = 0.0
     plastic_converged = true
-    thermochemical_converged = true
+    thermochemical_converged = false
     last_plastic_residual = 0.0
+    last_tkerr = 0.0
+    last_pferr = 0.0
     dt_reduced_by_maxDT = false
     dt_next = state.dt
     dt_hr = dt_step_initial
     n_flips_last = 0
     n_flips_step_total = 0
 
-    max_iters = cfg.solver.max_plastic_iterations
+    max_iters = cfg.solver.max_thermochemical_iterations
     dt_rx = state.dt
+    copyto!(state.grids.tk2, state.grids.tk1)
     for titer in 1:max_iters
         titer > 1 && _restore_step_start_redox!(state, cfg, ws)
         _step_thermochemical_reaction!(state, coords, cfg, ws, titer; dt_prev=dt_rx)
@@ -329,6 +337,8 @@ function solve_thermomechanical_iterations!(
             state, coords, cfg, ws; titer=titer, DHP_pyro=DHP_pyro
         )
         dt_next = th_res.dt_next
+        last_tkerr = th_res.tkerr
+        last_pferr = th_res.pferr
         dt_reduced_by_maxDT = dt_reduced_by_maxDT || th_res.dt_reduced_by_maxDT
 
         if th_res.thermochemical_converged
@@ -361,6 +371,8 @@ function solve_thermomechanical_iterations!(
         plastic_converged=plastic_converged,
         last_plastic_residual=last_plastic_residual,
         thermochemical_converged=thermochemical_converged,
+        last_tkerr=last_tkerr,
+        last_pferr=last_pferr,
         dt_next=dt_next,
         dt_reduced_by_maxDT=dt_reduced_by_maxDT,
         dt_aphimax_step_max=dt_aphimax_step_max,

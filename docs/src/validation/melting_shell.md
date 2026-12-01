@@ -157,7 +157,7 @@ A pass means that the first point of `Nx = 129` lies within 10 K of the 1-D line
 <!-- VALIDATION_RECORD_START: melting_shell_suite -->
 ```
 
-**Validation record**: `benchmarks/records/melting_shell_suite.toml` (Source commit `dbfa550b`, config SHA-256 `819aae132845`)
+**Validation record**: `benchmarks/records/melting_shell_suite.toml` (Source commit `126f680b`, config SHA-256 `e1bf5fa6e8a6`)
 
 | Case | Metric | Grid `Nx` | Measured | Reference | Tolerance | Units | Status |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -281,14 +281,14 @@ These limits hold in Erebus and in the 1-D model alike, so the comparison above 
 <!-- VALIDATION_RECORD_START: melting_shell -->
 ```
 
-**Validation record**: `benchmarks/records/melting_shell.toml` (Source commit `dbfa550b`, config SHA-256 `df05caade510`)
+**Validation record**: `benchmarks/records/melting_shell.toml` (Source commit `126f680b`, config SHA-256 `065ab3202fdf`)
 
 | Case | Metric | Grid `Nx` | Measured | Reference | Tolerance | Units | Status |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
 | `melting_shell_t1.15_phi0.25` | Median peak temperature of the rock markers in the centre bin against the 1-D peak temperature (Nx=65) | 65 | `1.6497e+03` | `1.6613e+03` | `atol=2.00e+01, rtol=0.00e+00` | K | **PASS** |
 | `melting_shell_t1.15_phi0.25` | Melt radius against the 1-D melt radius, limit 1.5 cells, a regression band (Nx=65) | 65 | `1.2375e+04` | `1.3130e+04` | `atol=1.12e+03, rtol=0.00e+00` | m | **PASS** |
 | `melting_shell_t1.15_phi0.25` | Relative L2 error of the binned peak temperature rise where the 1-D peak temperature is at least 1100 K (Nx=65) | 65 | `2.3695e-02` | `0.0000e+00` | `<= 4.00e-02` | dimensionless | **PASS** |
-| `melting_shell_t1.15_phi0.25` | Scaled energy residual of the last thermal step (Nx=65) | 65 | `1.4379e-14` | `0.0000e+00` | `<= 1.00e-09` | dimensionless | **PASS** |
+| `melting_shell_t1.15_phi0.25` | Scaled energy residual of the last thermal step (Nx=65) | 65 | `1.2572e-14` | `0.0000e+00` | `<= 1.00e-09` | dimensionless | **PASS** |
 | `melting_shell_t1.15_phi0.25` | Relative enthalpy residual of the 1-D reference over the run, the lag of the apparent heat capacity | 1D | `6.0901e-03` | `0.0000e+00` | `<= 1.00e-02` | dimensionless | **PASS** |
 
 ```@raw html
