@@ -1,15 +1,19 @@
 # Hydrothermal Subgrid Convection for Porous and Open Water Layers
 
-This page documents the physics equations, constitutive relations, and numerical benchmarks for subgrid hydrothermal convection in `Erebus.jl`. The model bridges the porous Rayleigh-Darcy regime ($Nu_{\mathrm{porous}} \propto Ra_m$) in planetesimal rock aquifers with boundary-layer free-fluid Rayleigh scaling ($Nu_{\mathrm{free}} \propto Ra^{1/3}$) in open water layers, melt lenses, and oceans through a cubic smoothstep porosity transition. Heat transport closes through effective thermal conductivity enhancement with cell-Péclet resolution weighting and Picard damping.
+Water that circulates through a warm porous planetesimal transports more heat than conduction alone.
+A planetary-scale grid is often too coarse to resolve this circulation, so `Erebus.jl` raises the thermal conductivity of each marker by a Nusselt number $Nu$, the ratio of total to conductive heat flux.
+The closure uses porous Rayleigh-Darcy scaling ($Nu_{\mathrm{porous}} \propto Ra_m$) in rock aquifers and free-fluid Rayleigh scaling ($Nu_{\mathrm{free}} \propto Ra^{1/3}$) in open water layers, melt lenses, and oceans, joined by a cubic smoothstep in porosity.
+A cell-Péclet weight removes the enhancement where the grid resolves the flow, and a time-step relaxation weight limits its change between steps.
+This page gives the equations, the benchmark figure, and the configuration reference.
 
 ---
 
 ## 1. Physical Motivation
 
-Early planetesimals accreted variable mixtures of water ice and anhydrous silicates. Decay of short-lived radionuclides ($^{26}\mathrm{Al}$ and $^{60}\mathrm{Fe}$) heated planetesimal interiors, melted pore ice, and drove hydrothermal fluid flow (Hubmann, 2022; Lichtenberg et al., 2019, 2021):
+Early planetesimals accreted variable mixtures of water ice and anhydrous silicates. Decay of short-lived radionuclides ($^{26}\mathrm{Al}$ and $^{60}\mathrm{Fe}$) heated planetesimal interiors, melted pore ice, and drove hydrothermal fluid flow ([Hubmann, 2022](../bibliography.md#Primary-References); [Lichtenberg et al., 2019](../bibliography.md#Primary-References); [Lichtenberg et al., 2021](../bibliography.md#Primary-References)):
 
-1. **Porous Aquifers and Regolith:** In porous planetesimal crusts ($\phi \le 0.30$), fluid percolates through rock pore networks. When buoyant thermal forces overcome viscous drag in the rock matrix, porous Rayleigh-Darcy convection develops (Horton and Rogers, 1945; Lapwood, 1948). This circulation homogenizes temperatures, buffers peak core temperatures, and accelerates serpentinization.
-2. **Muddy Slush, Melt Lenses, and Subsurface Oceans:** Extensive ice melting and fluid accumulation produce high-porosity slurry layers, water lenses, or global subsurface oceans ($\phi \ge 0.70$). In these fluid-dominated regimes, matrix drag vanishes, and heat transport transitions to boundary-layer free-fluid convection (Kraichnan, 1962; Howard, 1966).
+1. **Porous Aquifers and Regolith:** In porous planetesimal crusts ($\phi \le 0.30$), fluid percolates through rock pore networks. When buoyant thermal forces overcome viscous drag in the rock matrix, porous Rayleigh-Darcy convection develops ([Horton and Rogers, 1945](../bibliography.md#Hydrothermal-Convection-and-Fluid-Transport); [Lapwood, 1948](../bibliography.md#Hydrothermal-Convection-and-Fluid-Transport)). This circulation homogenizes temperatures, buffers peak core temperatures, and accelerates serpentinization.
+2. **Muddy Slush, Melt Lenses, and Subsurface Oceans:** Extensive ice melting and fluid accumulation produce high-porosity slurry layers, water lenses, or global subsurface oceans ($\phi \ge 0.70$). In these fluid-dominated regimes, matrix drag vanishes, and heat transport transitions to boundary-layer free-fluid convection ([Kraichnan, 1962](../bibliography.md#Hydrothermal-Convection-and-Fluid-Transport); [Howard, 1966](../bibliography.md#Hydrothermal-Convection-and-Fluid-Transport)).
 3. **Subgrid Closure Need:** On planetary-scale numerical grids where cell spacing $\Delta x$ exceeds hydrothermal boundary layer thicknesses or Darcy convection cell wavelengths, conduction-only solvers underestimate vertical heat fluxes. Adding subgrid convective heat transport through an enhanced effective thermal conductivity $k_{\mathrm{eff}}$ captures convective heat loss without prohibitive grid refinement.
 
 ---
@@ -18,7 +22,7 @@ Early planetesimals accreted variable mixtures of water ice and anhydrous silica
 
 ### Porous Rayleigh-Darcy Convection ($Ra_m$)
 
-In fluid-saturated porous rock, the dimensionless Rayleigh-Darcy number sets convective vigor (Horton and Rogers, 1945; Lapwood, 1948):
+In fluid-saturated porous rock, the dimensionless Rayleigh-Darcy number sets convective vigor ([Horton and Rogers, 1945](../bibliography.md#Hydrothermal-Convection-and-Fluid-Transport); [Lapwood, 1948](../bibliography.md#Hydrothermal-Convection-and-Fluid-Transport)):
 
 $$Ra_m = \frac{\rho_f^2 \, c_{p,f} \, g \, \alpha_f \, K \, \Delta T \, H}{\mu_f \, k_{\mathrm{cond}}}$$
 
@@ -37,7 +41,7 @@ Onset of porous convection occurs at the critical Rayleigh-Darcy number:
 
 $$Ra_{m,\mathrm{crit}} = 4\pi^2 \approx 39.4784$$
 
-For $Ra_m < Ra_{m,\mathrm{crit}}$, heat transport remains purely conductive ($Nu_{\mathrm{porous}} = 1.0$). Above threshold, the Nusselt number scales linearly (Elder, 1967; Turcotte and Schubert, 2014):
+For $Ra_m < Ra_{m,\mathrm{crit}}$, heat transport remains purely conductive ($Nu_{\mathrm{porous}} = 1.0$). Above threshold, the Nusselt number scales linearly ([Elder, 1967](../bibliography.md#Hydrothermal-Convection-and-Fluid-Transport); [Turcotte and Schubert, 2014](../bibliography.md#Hydrothermal-Convection-and-Fluid-Transport)):
 
 $$Nu_{\mathrm{porous}} = 1.0 + c_{\mathrm{porous}} \left(\frac{Ra_m}{Ra_{m,\mathrm{crit}}} - 1.0\right)$$
 
@@ -51,7 +55,7 @@ In open fluid layers and oceans ($\phi \ge \phi_{\mathrm{end}}$), viscous matrix
 
 $$Ra = \frac{\rho_f^2 \, c_{p,f} \, g \, \alpha_f \, \Delta T \, H^3}{\mu_f \, k_f}$$
 
-where $k_f$ is fluid thermal conductivity (default: $0.6\text{ W/(m K)}$). Critical onset occurs at $Ra_{\mathrm{crit}} \approx 1100.0$. In turbulent boundary-layer convection, heat transport follows Kraichnan (1962) and Howard (1966) asymptotic $1/3$ power law scaling:
+where $k_f$ is fluid thermal conductivity (default: $0.6\text{ W/(m K)}$). Critical onset occurs at $Ra_{\mathrm{crit}} \approx 1100.0$. In turbulent boundary-layer convection, heat transport follows [Kraichnan (1962)](../bibliography.md#Hydrothermal-Convection-and-Fluid-Transport) and [Howard (1966)](../bibliography.md#Hydrothermal-Convection-and-Fluid-Transport) asymptotic $1/3$ power law scaling:
 
 $$Nu_{\mathrm{free}} = \begin{cases} 1.0, & Ra \le Ra_{\mathrm{crit}} \\ \max\left(1.0, c_{\mathrm{free}} \, Ra^{1/3}\right), & Ra > Ra_{\mathrm{crit}} \end{cases}$$
 
@@ -99,13 +103,13 @@ where $R_{\mathrm{base}}$ represents the inner boundary of hydrothermal circulat
 
 ---
 
-### Cell-Péclet Resolution Weighting and Picard Damping
+### Cell-Péclet Resolution Weighting and Time-Step Relaxation
 
 When Darcy fluid filtration is resolved directly on the numerical grid, adding full subgrid convective conductivity would double-count advective heat flux. With `dynamic_peclet = true` and `resolution_weighting = true`, the solver calculates the local grid cell-Péclet number:
 
-$$Pe_{\mathrm{cell}} = \frac{v_f \, \min(\Delta x, \Delta y)}{\kappa_f}$$
+$$Pe_{\mathrm{cell}} = \frac{v_{\mathrm{Darcy}} \, \min(\Delta x, \Delta y)}{\kappa_f}$$
 
-where $v_f = \sqrt{q_{x,D}^2 + q_{y,D}^2}$ is the superficial Darcy filtration velocity, and $\kappa_f = k_{\mathrm{cond}} / (\rho_f \, c_{p,f})$ is thermal diffusivity. The resolution weighting factor:
+where $v_{\mathrm{Darcy}} = \sqrt{q_{x,D}^2 + q_{y,D}^2}$ [m/s] is the Darcy flux magnitude, and $\kappa_f = k_{\mathrm{cond}} / (\rho_f \, c_{p,f})$ [$\text{m}^2/\text{s}$]. The resolution weighting factor:
 
 $$w_{\mathrm{res}} = \mathrm{clamp}\left(\frac{Pe_{\mathrm{cell}}}{Pe_{\mathrm{crit}}}, 0.0, 1.0\right)$$
 
@@ -113,11 +117,12 @@ damps target convective conductivity smoothly toward the conductive baseline as 
 
 $$k^\dagger = (1.0 - w_{\mathrm{res}}) \, k_{\mathrm{target}} + w_{\mathrm{res}} \, k_{\mathrm{cond}}$$
 
-Picard damping stabilizes non-linear iterations:
+Time-step relaxation limits the change of the conductivity from one accepted timestep to the next.
+Each marker stores its previous enhancement ratio $k_{\mathrm{eff}} / k_{\mathrm{cond}}$ in `k_hydro_m` (starting at $k_{\mathrm{prev}} = k_{\mathrm{cond}}$ on the first active pass and resetting to conductive when pore water freezes or the marker enters the core):
 
 $$k_{\mathrm{eff}} = (1.0 - \gamma) \, k_{\mathrm{prev}} + \gamma \, k^\dagger$$
 
-where $\gamma \in (0, 1]$ is the damping factor (default: $0.5$).
+where $\gamma \in (0, 1]$ is the relaxation weight (`hydrothermal.picard_damping`, default $0.5$).
 
 ---
 
@@ -136,7 +141,7 @@ The benchmark figure below illustrates scaling behavior in all four operational 
 | Attribute | Specification |
 |:---|:---|
 | **Target Physics / Diagnostic** | Porous Rayleigh-Darcy ($Ra_m$) and free-fluid Rayleigh ($Ra$) scaling, smoothstep porosity transition, and cell-Péclet damping |
-| **Reference Standard** | Horton & Rogers (1945); Lapwood (1948); Kraichnan (1962); Howard (1966); Turcotte & Schubert (2014) |
+| **Reference Standard** | [Horton and Rogers (1945)](../bibliography.md#Hydrothermal-Convection-and-Fluid-Transport); [Lapwood (1948)](../bibliography.md#Hydrothermal-Convection-and-Fluid-Transport); [Kraichnan (1962)](../bibliography.md#Hydrothermal-Convection-and-Fluid-Transport); [Howard (1966)](../bibliography.md#Hydrothermal-Convection-and-Fluid-Transport); [Turcotte and Schubert (2014)](../bibliography.md#Hydrothermal-Convection-and-Fluid-Transport) |
 | **Figure Provenance** | Class C (Analytical / Empirical Reference Formulation) |
 | **Generating Script** | `benchmarks/generate_hydrothermal_convection_benchmarks.py` |
 | **Automated Verification Test** | `test/test_hydrothermal_convection.jl` |
@@ -146,44 +151,4 @@ The benchmark figure below illustrates scaling behavior in all four operational 
 
 ## 4. Configuration Schema
 
-Hydrothermal subgrid convection is configured via the `[hydrothermal]` table in `SimulationConfig`:
-
-| Parameter | Type | Default | Units | Description |
-|:----------|:-----|:--------|:------|:------------|
-| `active` | Bool | `false` | - | Master activation switch for subgrid hydrothermal closure |
-| `phi_start` | Float64 | `0.30` | - | Lower porosity boundary for smoothstep transition |
-| `phi_end` | Float64 | `0.70` | - | Upper porosity boundary for smoothstep transition |
-| `Ra_m_crit` | Float64 | `39.4784` | - | Critical Rayleigh-Darcy number for porous convection onset ($4\pi^2$) |
-| `Ra_crit` | Float64 | `1100.0` | - | Critical Rayleigh number for free-fluid convection onset |
-| `c_porous` | Float64 | `1.0` | - | Linear scaling prefactor for porous Nusselt number |
-| `c_free` | Float64 | `0.088` | - | Boundary-layer scaling coefficient for free-fluid Nusselt number |
-| `H_layer` | Float64 | `10000.0` | $\mathrm{m}$ | Characteristic convective layer thickness ceiling |
-| `H_layer_min` | Float64 | `100.0` | $\mathrm{m}$ | Minimum convective layer thickness floor |
-| `dynamic_gravity` | Bool | `true` | - | Couple local radial gravity to planetesimal mass and radius |
-| `dynamic_layer_depth` | Bool | `true` | - | Couple convective layer thickness to permeable shell boundary |
-| `dynamic_peclet` | Bool | `true` | - | Couple resolved Darcy filtration velocity to cell-Péclet damping |
-| `dT_min` | Float64 | `5.0` | $\mathrm{K}$ | Temperature contrast threshold for quadratic boundary regularization |
-| `k_floor` | Float64 | `1.0e-3` | $\mathrm{W/(m\,K)}$ | Minimum thermal conductivity floor |
-| `k_cutoff` | Float64 | `1.0e6` | $\mathrm{W/(m\,K)}$ | Maximum enhanced thermal conductivity ceiling |
-| `picard_damping` | Float64 | `0.5` | - | Picard iteration damping factor $\gamma \in (0, 1]$ |
-| `resolution_weighting` | Bool | `true` | - | Enable cell-Péclet grid-resolution damping |
-| `Pe_crit` | Float64 | `2.0` | - | Critical cell-Péclet number for full grid-resolution transition |
-| `T_surface_ref` | Float64 | `273.15` | $\mathrm{K}$ | Reference ambient surface temperature for convective driving scale |
-| `gravity` | Float64 | `0.5` | $\mathrm{m/s}^2$ | Reference gravitational acceleration |
-| `cp_fluid` | Float64 | `4184.0` | $\mathrm{J/(kg\,K)}$ | Fluid isobaric heat capacity |
-| `alpha_fluid` | Float64 | `2.0e-4` | $1/\mathrm{K}$ | Fluid isobaric thermal expansivity |
-| `k_fluid_ref` | Float64 | `0.6` | $\mathrm{W/(m\,K)}$ | Reference fluid thermal conductivity |
-| `rho_fluid_ref` | Float64 | `1000.0` | $\mathrm{kg/m}^3$ | Reference fluid density |
-| `mu_fluid_ref` | Float64 | `1.0e-3` | $\mathrm{Pa\,s}$ | Reference dynamic fluid viscosity |
-| `kphi_ref` | Float64 | `1.0e-13` | $\mathrm{m}^2$ | Baseline reference permeability |
-
----
-
-## 5. Literature References
-
-- **Elder, J. W. (1967)**. Steady free convection in a porous medium heated from below. *Journal of Fluid Mechanics*, 27(1), 29-48. [https://doi.org/10.1017/s0022112067000023](https://doi.org/10.1017/s0022112067000023)
-- **Horton, C. W., & Rogers, F. T. (1945)**. Convection currents in a porous medium. *Journal of Applied Physics*, 16(6), 367-370. [https://doi.org/10.1063/1.1707601](https://doi.org/10.1063/1.1707601)
-- **Howard, L. N. (1966)**. Convection at high Rayleigh number. In *Applied Mechanics* (pp. 1109-1115). Springer, Berlin, Heidelberg. [https://doi.org/10.1007/978-3-662-29364-5_147](https://doi.org/10.1007/978-3-662-29364-5_147)
-- **Kraichnan, R. H. (1962)**. Turbulent thermal convection at arbitrary Prandtl number. *The Physics of Fluids*, 5(11), 1374-1389. [https://doi.org/10.1063/1.1706533](https://doi.org/10.1063/1.1706533)
-- **Lapwood, E. R. (1948)**. Convective flow of a fluid through a porous medium. *Mathematical Proceedings of the Cambridge Philosophical Society*, 44(4), 508-521. [https://doi.org/10.1017/S030500410002452X](https://doi.org/10.1017/S030500410002452X)
-- **Turcotte, D. L., & Schubert, G. (2014)**. *Geodynamics* (3rd ed.). Cambridge University Press. [https://doi.org/10.1017/CBO9780511843877](https://doi.org/10.1017/CBO9780511843877)
+The `[hydrothermal]` keys, with types, defaults, units, and bounds, are listed in the [Configuration Schema](../config_schema.md).

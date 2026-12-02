@@ -631,7 +631,15 @@ function solve_thermal_energy!(
     # pore water (henke2012)
     if has_pore_water(state.markers)
         compute_fluid_advection_heat!(
-            g.Q_fluid_grid, g.tk1, g.qxD, g.qyD, fluid_heat_capacity(cfg); coords=coords
+            g.Q_fluid_grid,
+            g.tk1,
+            g.qxD,
+            g.qyD,
+            fluid_heat_capacity(cfg);
+            coords=coords,
+            spherical_flow=cfg.geometry.spherical_flow,
+            xcenter=state.accumulators.xcenter,
+            ycenter=state.accumulators.ycenter,
         )
     else
         fill!(g.Q_fluid_grid, 0.0)

@@ -1517,6 +1517,166 @@ function _update_marker_normative_phases!(
 end
 
 """
+Apply subgrid hydrothermal convection conductivity closure to rock marker `m`.
+
+$(SIGNATURES)
+
+# Arguments
+- `m`: Marker index (`Integer`).
+- `tm_m`: Marker material phase index (`Integer`).
+- `T_m`: Marker temperature [K].
+- `phi_m`: Marker porosity [-].
+- `k_lattice`: Conductive matrix-fluid baseline thermal conductivity [W/(m K)].
+- `ktotalm`: Marker effective thermal conductivity array, updated in place [W/(m K)].
+- `k_hydro_m`: Optional dedicated per-marker previous hydrothermal enhancement ratio `k_eff / k_cond` [-].
+- `hydrothermal_cfg`: Subgrid hydrothermal closure configuration (`HydrothermalConfig`).
+- `tmfluidphase_val`: Pore-ice melting onset temperature [K].
+- `phim0_val`: Reference Kozeny-Carman porosity [-].
+- `xm`, `ym`: Optional marker coordinate arrays [m].
+- `coords`: Staggered grid coordinates (`GridCoordinates`).
+- `rplanet_val`, `M_planet_val`, `rcore_val`: Optional planet radius [m], mass [kg], and core radius [m].
+- `qxD_val`, `qyD_val`: Optional staggered Vx and Vy Darcy flux arrays [m/s].
+- `xcenter_val`, `ycenter_val`: Optional planetesimal centre coordinates [m].
+- `use_max_with_current`: Keep `max(ktotalm[m], k_hydro)` when soft turbulence is active (`Bool`).
+
+# Returns
+- `nothing`
+
+# Throws
+- `DomainError`: If temperature, porosity, conductivity, or closure parameters violate physical bounds.
+"""
+function _apply_marker_hydrothermal!(
+    m,
+    tm_m,
+    T_m,
+    phi_m,
+    k_lattice,
+    ktotalm;
+    k_hydro_m=nothing,
+    hydrothermal_cfg::HydrothermalConfig,
+    tmfluidphase_val::Real=tmfluidphase,
+    phim0_val::Real=phim0,
+    xm=nothing,
+    ym=nothing,
+    coords::GridCoordinates=default_grid_coordinates(),
+    rplanet_val=nothing,
+    M_planet_val=nothing,
+    rcore_val=nothing,
+    qxD_val=nothing,
+    qyD_val=nothing,
+    xcenter_val=nothing,
+    ycenter_val=nothing,
+    use_max_with_current::Bool=false,
+)
+    g_hydro = nothing
+    H_eff_hydro = hydrothermal_cfg.H_layer
+    Pe_cell_hydro = 0.0
+    hydro_marker_active = true
+
+    if xm !== nothing && ym !== nothing && rplanet_val !== nothing
+        xc = xcenter_val !== nothing ? Float64(xcenter_val) : coords.xcenter
+        yc = ycenter_val !== nothing ? Float64(ycenter_val) : coords.ycenter
+        r_m = hypot(xm[m] - xc, ym[m] - yc)
+        R_pl = Float64(rplanet_val)
+
+        if hydrothermal_cfg.dynamic_gravity && R_pl > 0.0
+            g_surf = if M_planet_val !== nothing && M_planet_val > 0.0
+                G * Float64(M_planet_val) / (R_pl^2)
+            else
+                hydrothermal_cfg.gravity
+            end
+            g_hydro = compute_local_radial_gravity(r_m, R_pl, g_surf)
+        end
+
+        if hydrothermal_cfg.dynamic_layer_depth && R_pl > 0.0
+            R_base_val = rcore_val !== nothing ? Float64(rcore_val) : 0.0
+            H_eff_hydro = compute_hydrothermal_layer_thickness(
+                r_m,
+                R_pl;
+                R_base=R_base_val,
+                H_max=hydrothermal_cfg.H_layer,
+                H_min=hydrothermal_cfg.H_layer_min,
+            )
+        end
+
+        is_in_core =
+            rcore_val !== nothing && Float64(rcore_val) > 0.0 && r_m <= Float64(rcore_val)
+        hydro_marker_active = !is_in_core
+
+        if hydrothermal_cfg.dynamic_peclet &&
+            qxD_val !== nothing &&
+            qyD_val !== nothing &&
+            coords.dx > 0.0 &&
+            coords.dy > 0.0
+            dl_min = min(coords.dx, coords.dy)
+            j_c = clamp(floor(Int, xm[m] / coords.dx) + 1, 1, max(1, coords.Nx - 1))
+            i_c = clamp(floor(Int, ym[m] / coords.dy) + 1, 1, max(1, coords.Ny - 1))
+            # Cell (i_c, j_c) surrounds P-node (i_c + 1, j_c + 1); read its bounding Vx/Vy faces
+            i_x = clamp(i_c + 1, 1, size(qxD_val, 1))
+            j_x1 = clamp(j_c, 1, size(qxD_val, 2))
+            j_x2 = clamp(j_c + 1, 1, size(qxD_val, 2))
+            q_x = 0.5 * (qxD_val[i_x, j_x1] + qxD_val[i_x, j_x2])
+
+            i_y1 = clamp(i_c, 1, size(qyD_val, 1))
+            i_y2 = clamp(i_c + 1, 1, size(qyD_val, 1))
+            j_y = clamp(j_c + 1, 1, size(qyD_val, 2))
+            q_y = 0.5 * (qyD_val[i_y1, j_y] + qyD_val[i_y2, j_y])
+
+            v_darcy = hypot(q_x, q_y)
+            rho_f_val = compute_rhofluid(
+                T_m,
+                hydrothermal_cfg.rho_fluid_ref,
+                hydrothermal_cfg.alpha_fluid,
+                hydrothermal_cfg.T_surface_ref,
+            )
+            Pe_cell_hydro = compute_cell_peclet_number(
+                v_darcy, dl_min, k_lattice, rho_f_val, hydrothermal_cfg.cp_fluid
+            )
+        end
+    end
+
+    g_eff = g_hydro !== nothing ? Float64(g_hydro) : hydrothermal_cfg.gravity
+    can_convect =
+        hydro_marker_active &&
+        hydrothermal_cfg.active &&
+        tm_m < 3 &&
+        T_m > tmfluidphase_val &&
+        T_m > hydrothermal_cfg.T_surface_ref &&
+        phi_m > 0.0 &&
+        g_eff > 0.0 &&
+        k_lattice > 0.0
+    k_prev_arg =
+        if can_convect &&
+            k_hydro_m !== nothing &&
+            isfinite(k_hydro_m[m]) &&
+            k_hydro_m[m] > 0.0
+            k_hydro_m[m] * k_lattice
+        else
+            nothing
+        end
+
+    k_hydro = apply_hydrothermal_convection_closure(
+        k_lattice,
+        T_m,
+        phi_m,
+        tm_m;
+        cfg=hydrothermal_cfg,
+        tmfluidphase_val=tmfluidphase_val,
+        gravity=g_hydro,
+        H_eff=H_eff_hydro,
+        Pe_cell=Pe_cell_hydro,
+        k_prev=k_prev_arg,
+        active=hydro_marker_active,
+        phim0=phim0_val,
+    )
+    if k_hydro_m !== nothing
+        k_hydro_m[m] = can_convect ? (k_hydro / k_lattice) : 0.0
+    end
+    ktotalm[m] = use_max_with_current ? max(ktotalm[m], k_hydro) : k_hydro
+    return nothing
+end
+
+"""
 Compute properties of given marker and save them to corresponding arrays.
 
 $(SIGNATURES)
@@ -1629,6 +1789,7 @@ function compute_marker_properties!(
     Xmin_metal_matrix_m=nothing,
     hydrothermal_active::Bool=false,
     hydrothermal_cfg::Union{Nothing,HydrothermalConfig}=nothing,
+    k_hydro_m=nothing,
     magma_transport_active::Bool=false,
     magma_degassing_active::Bool=false,
     track_depletion::Bool=false,
@@ -1673,7 +1834,7 @@ function compute_marker_properties!(
             tkm[m] > tmfluidphase_val,
             compute_rhofluid(
                 tkm[m],
-                ρH₂Oᶠ,
+                rhofluidm_val[tm[m]],
                 alpha_val,
                 tmfluidphase_val;
                 thermal_buoyancy=thermal_buoyancy,
@@ -1836,100 +1997,29 @@ function compute_marker_properties!(
             )
         end
         if hydrothermal_active && hydrothermal_cfg !== nothing && hydrothermal_cfg.active
-            # Evaluate dynamic local gravity, convective layer thickness, and cell-Péclet number
-            g_hydro = nothing
-            H_eff_hydro = hydrothermal_cfg.H_layer
-            Pe_cell_hydro = 0.0
-            hydro_marker_active = true
-
-            if xm !== nothing && ym !== nothing && rplanet_val !== nothing
-                xc = if xcenter_val !== nothing
-                    Float64(xcenter_val)
-                else
-                    coords.xcenter
-                end
-                yc = if ycenter_val !== nothing
-                    Float64(ycenter_val)
-                else
-                    coords.ycenter
-                end
-                r_m = sqrt((xm[m] - xc)^2 + (ym[m] - yc)^2)
-                R_pl = Float64(rplanet_val)
-
-                if hydrothermal_cfg.dynamic_gravity && R_pl > 0.0
-                    g_surf = if M_planet_val !== nothing && M_planet_val > 0.0
-                        G * Float64(M_planet_val) / (R_pl^2)
-                    else
-                        hydrothermal_cfg.gravity
-                    end
-                    g_hydro = compute_local_radial_gravity(r_m, R_pl, g_surf)
-                end
-
-                if hydrothermal_cfg.dynamic_layer_depth && R_pl > 0.0
-                    R_base_val = rcore_val !== nothing ? Float64(rcore_val) : 0.0
-                    H_eff_hydro = compute_hydrothermal_layer_thickness(
-                        r_m,
-                        R_pl;
-                        R_base=R_base_val,
-                        H_max=hydrothermal_cfg.H_layer,
-                        H_min=hydrothermal_cfg.H_layer_min,
-                    )
-                end
-
-                # Core suppression: porous rock-water convection does not occur inside metallic core
-                is_in_core =
-                    rcore_val !== nothing &&
-                    Float64(rcore_val) > 0.0 &&
-                    r_m <= Float64(rcore_val)
-                hydro_marker_active = !is_in_core
-
-                if hydrothermal_cfg.dynamic_peclet &&
-                    qxD_val !== nothing &&
-                    qyD_val !== nothing &&
-                    coords.dx > 0.0 &&
-                    coords.dy > 0.0
-                    dl_min = min(coords.dx, coords.dy)
-                    j_c = clamp(Int(floor(xm[m] / coords.dx)) + 1, 1, coords.Nx)
-                    i_c = clamp(Int(floor(ym[m] / coords.dy)) + 1, 1, coords.Ny)
-                    # Staggered grid face averaging to basic cell center (i_c, j_c)
-                    j_1 = clamp(j_c - 1, 1, size(qxD_val, 2))
-                    j_2 = clamp(j_c, 1, size(qxD_val, 2))
-                    i_x = clamp(i_c, 1, size(qxD_val, 1))
-                    q_x = 0.5 * (qxD_val[i_x, j_1] + qxD_val[i_x, j_2])
-
-                    i_1 = clamp(i_c - 1, 1, size(qyD_val, 1))
-                    i_2 = clamp(i_c, 1, size(qyD_val, 1))
-                    j_y = clamp(j_c, 1, size(qyD_val, 2))
-                    q_y = 0.5 * (qyD_val[i_1, j_y] + qyD_val[i_2, j_y])
-
-                    v_darcy = sqrt(q_x^2 + q_y^2)
-                    rho_f_val = compute_rhofluid(
-                        tkm[m],
-                        hydrothermal_cfg.rho_fluid_ref,
-                        hydrothermal_cfg.alpha_fluid,
-                        hydrothermal_cfg.T_surface_ref,
-                    )
-                    Pe_cell_hydro = compute_cell_peclet_number(
-                        v_darcy, dl_min, k_lattice, rho_f_val, hydrothermal_cfg.cp_fluid
-                    )
-                end
-            end
-
-            k_hydro = apply_hydrothermal_convection_closure(
-                k_lattice,
+            _apply_marker_hydrothermal!(
+                m,
+                tm[m],
                 tkm[m],
                 phim[m],
-                tm[m];
-                cfg=hydrothermal_cfg,
+                k_lattice,
+                ktotalm;
+                k_hydro_m=k_hydro_m,
+                hydrothermal_cfg=hydrothermal_cfg,
                 tmfluidphase_val=tmfluidphase_val,
-                gravity=g_hydro,
-                H_eff=H_eff_hydro,
-                Pe_cell=Pe_cell_hydro,
-                k_prev=ktotalm[m],
-                active=hydro_marker_active,
-                phim0=phim0_val,
+                phim0_val=phim0_val,
+                xm=xm,
+                ym=ym,
+                coords=coords,
+                rplanet_val=rplanet_val,
+                M_planet_val=M_planet_val,
+                rcore_val=rcore_val,
+                qxD_val=qxD_val,
+                qyD_val=qyD_val,
+                xcenter_val=xcenter_val,
+                ycenter_val=ycenter_val,
+                use_max_with_current=(melting_active && soft_turbulence),
             )
-            ktotalm[m] = max(ktotalm[m], k_hydro)
         end
         _apply_marker_metal_and_porosity!(
             m,
@@ -4336,6 +4426,7 @@ function replenish_markers!(
     rng::AbstractRNG=Random.default_rng(),
     s33m=nothing,
     porosity_props=nothing,
+    hydrothermal_props=nothing,
 )
     Nym_val, Nxm_val = size(mnum)
     @unpack_coords coords xxm yym dxm dym jmin_m jmax_m imin_m imax_m Nxmc Nymc
@@ -4496,6 +4587,11 @@ function replenish_markers!(
                             push!(prop, prop[m])
                         end
                     end
+                    if hydrothermal_props !== nothing
+                        for prop in values(hydrothermal_props)
+                            push!(prop, prop[m])
+                        end
+                    end
                 end
             end
         end
@@ -4553,6 +4649,8 @@ function replenish_markers!(
     hcnspo_props = haskey(markers.groups, :hcnspo) ? markers.groups.hcnspo : nothing
     redox_props = haskey(markers.groups, :redox) ? markers.groups.redox : nothing
     porosity_props = haskey(markers.groups, :porosity) ? markers.groups.porosity : nothing
+    hydrothermal_props =
+        haskey(markers.groups, :hydrothermal) ? markers.groups.hydrothermal : nothing
 
     old_len = length(markers)
     marknum_new = replenish_markers!(
@@ -4612,6 +4710,7 @@ function replenish_markers!(
         rng=rng,
         s33m=markers.s33m,
         porosity_props=porosity_props,
+        hydrothermal_props=hydrothermal_props,
     )
 
     if marknum_new > old_len

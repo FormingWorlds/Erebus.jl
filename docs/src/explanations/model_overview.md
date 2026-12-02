@@ -96,7 +96,7 @@ The simulation loop advances physical time in 10 sequential stages:
 3. **Marker Mapping & Gravity (`interpolate_markers_to_grid!`, `solve_gravity!`, `apply_surface_radiation!`)**:
    The code interpolates marker properties to staggered grid nodes.
    It computes silicate melt fractions $F_\mathrm{m}$.
-   It solves the Poisson equation for gravitational potential $\Phi$ and gravity $\mathbf{g}$.
+   It solves for the gravitational potential $\Phi$ and gravity $\mathbf{g}$ with the mode set by `geometry.gravity_mode` (default `:enclosed_mass`).
    It applies radiative surface boundary conditions.
 
 4. **Hydration Reactions (`perform_thermochemical_reaction!`, outer iteration)**:
@@ -368,21 +368,21 @@ Erebus.jl models the planetesimal as a 2D Cartesian cross-section passing throug
 
 The computational domain represents a planar slice through a spherical body. To evaluate three-dimensional integral quantities (such as total mass, component inventories, and integrated volatile degassing) from planar marker positions, each Lagrangian marker $m$ at distance $r_m = \sqrt{(x_m - x_{\text{center}})^2 + (y_m - y_{\text{center}})^2}$ carries an effective out-of-plane spherical integration length $w_\mathrm{3D}$:
 
-\[
+$$
 w_\mathrm{3D} = 2 r_m
-\]
+$$
 
 Under the assumption of spherical symmetry, this geometric mapping reinterprets each concentric ring at radius $r_m$ as a spherical shell of radius $r_m$. Integrating over a circular disk of radius $R$ in the 2D Cartesian cross-section with differential marker area $A_m = \Delta x_m \Delta y_m$ recovers the exact volume of a sphere:
 
-\[
+$$
 V_{\text{3D}} = \int_{\text{disk}} w_\mathrm{3D} \, dA = \int_0^{2\pi} d\theta \int_0^R (2r) \, r \, dr = 4\pi \int_0^R r^2 \, dr = \frac{4}{3} \pi R^3
-\]
+$$
 
 For spherically symmetric or radially averaged distributions, mass increments and volatile transfers map between 2D planar sums and 3D spherical inventories via:
 
-\[
+$$
 \Delta M = \sum_m \rho_m A_m w_\mathrm{3D} \Delta C_m, \quad w_\mathrm{3D} = 2 r_m, \quad A_m = \Delta x_m \cdot \Delta y_m
-\]
+$$
 
 where $\rho_m$ is the marker density, $A_m$ is the marker differential area, and $\Delta C_m$ is the dimensionless mass fraction or phase change increment.
 
@@ -395,10 +395,23 @@ The out-of-plane weighting function $w_\mathrm{3D} = 2r$ exhibits three characte
 
 ### Dynamic Flow and Conservation
 
-Hydromechanical Stokes flow, Darcy filtration, and marker transport operate in the 2D Cartesian cross-section. Because 2D Cartesian divergence-free velocity fields ($\nabla \cdot \mathbf{v} = 0$) do not preserve the axisymmetric volume element $r \, dr$, planar advection does not automatically conserve the 3D-weighted inventory $\sum_m \rho_m A_m (2 r_m)$. The helper functions `marker_out_of_plane_length` and `marker_area` provide the geometric primitives to evaluate 3D spherical projections alongside 2D cross-sectional quantities.
+Hydromechanical Stokes flow, Darcy filtration, and marker transport operate in the 2-D Cartesian cross-section.
+With `geometry.spherical_flow = false`, the continuity rows use the plain 2-D Cartesian divergence, and a flow with zero 2-D divergence does not keep the 3-D inventory $\sum_m \rho_m A_m w_\mathrm{3D}$ constant.
+With `geometry.spherical_flow = true`, the momentum rows take the slice form with the out-of-plane stress, and each face flux of the following terms is multiplied by $m_F = w_F / w_P$:
+- the solid and fluid continuity rows,
+- the surface venting,
+- the compaction divergence of the melt segregation,
+- the upwind pore-fluid heat advection.
 
-Thermal conduction incorporates an optional radial geometric metric term to account for spherical divergence in conductive heat flow in the cross-section.
+Here $w_F$ is the out-of-plane length $w_\mathrm{3D} = 2r$ at the face and $w_P$ is the cell weight ([Hernlund and Tackley, 2008](../reference/bibliography.md#Spherical-Geometry-in-2-D-Models); [Fleury et al., 2024](../reference/bibliography.md#Spherical-Geometry-in-2-D-Models)); see [Spherical Momentum and the Out-of-Plane Stress](discretization_numerics.md#Spherical-Momentum-and-the-Out-of-Plane-Stress).
+The option requires `geometry.spherical_metric = true` and `solver.hydromech_solver = :direct`.
+Marker differential area $A_m$ stays constant during Lagrangian advection.
+Radial marker motion therefore still changes $A_m w_\mathrm{3D}$, also with `geometry.spherical_flow = true`.
+`marker_out_of_plane_length` and `marker_area` evaluate 3-D spherical inventories alongside 2-D cross-sectional quantities.
+
+Thermal conduction includes the radial spherical metric source term by default (`geometry.spherical_metric = true`) so radial conduction matches a 3D sphere.
 
 ### Gravitational Source Term
 
-The Poisson solver evaluates gravitational potential from the 2D density field using an effective source term $(8/3) \pi G \rho$. This source coefficient reproduces the exact radial gravitational acceleration at the surface of a uniform-density sphere of radius $R$.
+By default (`geometry.gravity_mode = :enclosed_mass`), radial self-gravity is integrated from the 3D enclosed spherical shell mass $g(r) = G M(r) / r^2$.
+When `geometry.gravity_mode = :poisson2d` is selected instead, the 2D Poisson solver evaluates gravitational potential from the cross-sectional density field with source coefficient $(8/3) \pi G \rho$, which matches the surface gravity of a uniform sphere of radius $R$.

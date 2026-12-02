@@ -92,6 +92,8 @@ function _extract_optional_marker_arrays(
     hcnspo_props = haskey(markers.groups, :hcnspo) ? markers.groups.hcnspo : nothing
     redox_props = haskey(markers.groups, :redox) ? markers.groups.redox : nothing
     porosity_props = haskey(markers.groups, :porosity) ? markers.groups.porosity : nothing
+    hydrothermal_props =
+        haskey(markers.groups, :hydrothermal) ? markers.groups.hydrothermal : nothing
 
     return (;
         Xfem,
@@ -125,6 +127,7 @@ function _extract_optional_marker_arrays(
         hcnspo_props,
         redox_props,
         porosity_props,
+        hydrothermal_props,
     )
 end
 
@@ -701,6 +704,10 @@ function _reconstruct_checkpoint_marker_arrays(
     porosity_props = get(o, :porosity_props, nothing)
     if porosity_props !== nothing
         push!(group_pairs, :porosity => porosity_props)
+    end
+    hydrothermal_props = get(o, :hydrothermal_props, nothing)
+    if hydrothermal_props !== nothing
+        push!(group_pairs, :hydrothermal => hydrothermal_props)
     end
     return MarkerArrays(core, NamedTuple(group_pairs))
 end

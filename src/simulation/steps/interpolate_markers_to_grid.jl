@@ -270,6 +270,7 @@ function interpolate_markers_to_grid!(
     has_redox = haskey(markers.groups, :redox)
     redox_props = has_redox ? markers.groups.redox : nothing
     deltaIW_m = has_redox ? markers.groups.redox.deltaIW_m : nothing
+    k_hydro_m = hydrothermal_memory(markers, cfg.hydrothermal.active)
 
     if cfg.redox.active && redox_props !== nothing
         _preupdate_marker_redox!(
@@ -459,6 +460,7 @@ function interpolate_markers_to_grid!(
                     Xmin_metal_matrix_m=Xmin_metal_matrix_m,
                     hydrothermal_active=cfg.hydrothermal.active,
                     hydrothermal_cfg=cfg.hydrothermal,
+                    k_hydro_m=k_hydro_m,
                     deltaIW_m=deltaIW_m,
                     xm=xm,
                     ym=ym,
@@ -694,6 +696,7 @@ function interpolate_markers_to_grid!(
                 Xmin_metal_matrix_m=Xmin_metal_matrix_m,
                 hydrothermal_active=cfg.hydrothermal.active,
                 hydrothermal_cfg=cfg.hydrothermal,
+                k_hydro_m=k_hydro_m,
                 deltaIW_m=deltaIW_m,
                 xm=xm,
                 ym=ym,
@@ -1272,6 +1275,7 @@ function _scatter_tiled_p2m_tile!(
 
     has_redox = haskey(markers.groups, :redox)
     deltaIW_m = has_redox ? markers.groups.redox.deltaIW_m : nothing
+    k_hydro_m = hydrothermal_memory(markers, cfg.hydrothermal.active)
     phi_dry = dry_porosity(markers)
 
     thermal_buoyancy_val = cfg.thermodynamics.thermal_buoyancy
@@ -1374,6 +1378,7 @@ function _scatter_tiled_p2m_tile!(
             Xmin_metal_matrix_m=Xmin_metal_matrix_m,
             hydrothermal_active=cfg.hydrothermal.active,
             hydrothermal_cfg=cfg.hydrothermal,
+            k_hydro_m=k_hydro_m,
             deltaIW_m=deltaIW_m,
             xm=xm,
             ym=ym,

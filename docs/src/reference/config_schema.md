@@ -27,7 +27,7 @@ Grid resolution and domain dimensions are configured per simulation run and cons
 | `ycenter` | `Float64` | `70000.0` | m | Vertical position of planetesimal center | $\in [0, \text{ysize}]$ |
 | `psurface` | `Float64` | `1.0e+3` | Pa | Surface pressure anchor for Pt and Pf along perimeter boundaries | $\ge 0$ |
 | `spherical_metric` | `Bool` | `true` | - | Enable 3D spherical geometric metric heat source term in 2D Cartesian solver | `true` / `false` |
-| `spherical_flow` | `Bool` | `false` | - | Use the spherical slice in the flow: multiply the face fluxes of the solid and fluid continuity rows by $m_F = w_F / w_P$, the out-of-plane width $w = 2r$ at the face over the cell weight (flux form of the spherical divergence). Requires `spherical_metric = true` and `hydromech_solver = :direct`; refused with `mpi.enable = true`. The momentum rows take the slice form with the 3-D deviatoric stress and the out-of-plane stress `S33`; the venting surface flux and the compaction divergence take the same face multipliers; the fluid heat advection stays 2-D (see Discretization & Numerics) | `true` / `false` |
+| `spherical_flow` | `Bool` | `false` | - | Weight the flow equations with the spherical slice $w = 2r$, the out-of-plane width at distance $r$ from the centre. Each face flux of the solid and fluid continuity rows is multiplied by $m_F = w_F / w_P$, the width at the face over the cell weight (flux form of the spherical divergence). The momentum rows take the slice form with the 3-D deviatoric stress and the out-of-plane stress `S33`. The venting surface flux, the compaction divergence, and the pore-fluid heat advection take the same face multipliers. Requires `spherical_metric = true` and `hydromech_solver = :direct`; refused with `mpi.enable = true`. See [Discretization and Numerics](../explanations/discretization_numerics.md#Spherical-Face-Weights-in-the-Continuity-Rows) | `true` / `false` |
 | `metric_regularization_cells` | `Float64` | `0.5` | grid units | Regularization radius at center $r \to 0$ in units of grid cell spacing $\Delta$ | $> 0$ |
 | `gravity_mode` | `Symbol` | `:enclosed_mass` | - | Self-gravity solver mode: `:poisson2d` (2D Cartesian Poisson) or `:enclosed_mass` (3D spherical enclosed mass) | `:poisson2d`, `:enclosed_mass` |
 | `gravity_nr_factor` | `Int` | `4` | - | Number of radial bins per grid dimension ($N_r = \text{gravity\_nr\_factor} \times N_x$) for `:enclosed_mass` solver | $\ge 1$ |
@@ -154,7 +154,7 @@ Grid resolution and domain dimensions are configured per simulation run and cons
 3-element vectors representing `[Index 1: Core, Index 2: Crust, Index 3: Sticky Air]`.
 
 > [!WARNING]
-> Material property arrays in `[materials]` are validated against compiled constants in `src/constants.jl`. Overriding `[materials]` arrays at runtime is not supported because marker property assignment uses compiled constants. Recompilation is required to modify material properties. `SimulationConfig.materials` supplies sticky-air properties to new buffer markers during domain telescoping.
+> `validate_config` rejects overrides of the 8 compiled-constant arrays (`rhosolidm`, `rhofluidm`, `etasolidm`, `etasolidmm`, `etafluidm`, `etafluidmm`, `ksolidm`, `kfluidm`), because marker property assignment uses compiled constants for those fields. The remaining `[materials]` arrays are read from `SimulationConfig` at runtime and supply sticky-air properties to new buffer markers during domain telescoping.
 
 | Parameter | Type | Default | Units | Status | Bounds | Description |
 |:---|:---|:---|:---|:---|:---|:---|
@@ -284,7 +284,7 @@ Parameters controlling silicate rock melting, latent heat buffering, and melt-we
 | `eta_melt` | `Float64` | `10.0` | Pa s | Dynamic viscosity of pure silicate melt | $> 0$ |
 | `dpdt_clapeyron` | `Float64` | `0.0` | K/Pa | Clapeyron slope for pressure-dependent solidus and liquidus | $\ge 0$ |
 | `soft_turbulence` | `Bool` | `false` | - | Enable regularized sub-grid soft turbulence thermal conductivity enhancement | `true` / `false` |
-| `turb_exponent` | `Float64` | `0.333333333333` | - | Power-law exponent for viscosity ratio ($1/3$ for Solomatov 2007, $1/2$ for boundary layer scaling) | $> 0$ |
+| `turb_exponent` | `Float64` | `0.333333333333` | - | Power-law exponent for viscosity ratio ($1/3$ for [Solomatov (2007)](bibliography.md#Silicate-Melting-and-Magma-Rheology), $1/2$ for boundary layer scaling) | $> 0$ |
 | `eta_fluid_silicate` | `Float64` | `100.0` | Pa s | Dynamic viscosity of turbulent silicate fluid magma | $> 0$ |
 | `F_turb_start` | `Float64` | `0.30` | - | Melt fraction threshold for onset of turbulent conductivity enhancement | $0 \le F_{\text{start}} < F_{\text{end}} \le 1$ |
 | `F_turb_end` | `Float64` | `0.50` | - | Melt fraction threshold for fully developed turbulent conductivity | $F_{\text{start}} < F_{\text{end}} \le 1$ |
@@ -631,7 +631,7 @@ kphi_ref = 1.0e-13
 | `dT_min` | `Float64` | `5.0` | K | Temperature contrast for quadratic boundary regularization | $> 0$ |
 | `k_floor` | `Float64` | `1.0e-3` | $\text{W/(m K)}$ | Minimum thermal conductivity floor | $> 0$ |
 | `k_cutoff` | `Float64` | `1.0e6` | $\text{W/(m K)}$ | Maximum enhanced thermal conductivity ceiling | $> \text{k\_floor}$ |
-| `picard_damping` | `Float64` | `0.5` | - | Relaxation damping factor for convective enhancement | $\in (0, 1]$ |
+| `picard_damping` | `Float64` | `0.5` | - | Relaxation weight $\gamma$ of the hydrothermal conductivity between accepted timesteps, $k_{\mathrm{eff}} = (1 - \gamma) k_{\mathrm{prev}} + \gamma k^\dagger$; each marker stores $k_{\mathrm{eff}} / k_{\mathrm{cond}}$ in `k_hydro_m` | $\in (0, 1]$ |
 | `resolution_weighting` | `Bool` | `true` | - | Enable cell-Péclet grid-resolution damping | `true` / `false` |
 | `Pe_crit` | `Float64` | `2.0` | - | Critical cell-Péclet number for resolved damping | $> 0$ |
 | `T_surface_ref` | `Float64` | `273.15` | K | Surface reference temperature for convective driving scale | $> 0$ |

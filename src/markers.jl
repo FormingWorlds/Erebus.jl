@@ -130,6 +130,15 @@ struct PorosityGroup
     dphi_sinter::Vector{Float64}
 end
 
+"""
+Marker array storing the dimensionless previous-pass hydrothermal conductivity enhancement
+ratio `k_hydro_m = k_eff / k_cond` [-] (`0.0` before the first active convecting pass or
+outside the convecting liquid-rock regime).
+"""
+struct HydrothermalGroup
+    k_hydro_m::Vector{Float64}
+end
+
 function Base.NamedTuple(
     g::T
 ) where {
@@ -142,6 +151,7 @@ function Base.NamedTuple(
         PhaseGroup,
         AccretionGroup,
         PorosityGroup,
+        HydrothermalGroup,
     },
 }
     return NamedTuple{fieldnames(T)}(Tuple(getfield(g, name) for name in fieldnames(T)))
@@ -158,6 +168,7 @@ function Base.merge(
         PhaseGroup,
         AccretionGroup,
         PorosityGroup,
+        HydrothermalGroup,
     },
 )
     return merge(a, NamedTuple(g))
@@ -173,6 +184,7 @@ function Base.keys(
         PhaseGroup,
         AccretionGroup,
         PorosityGroup,
+        HydrothermalGroup,
     },
 )
     return fieldnames(typeof(g))
@@ -188,6 +200,7 @@ function Base.values(
         PhaseGroup,
         AccretionGroup,
         PorosityGroup,
+        HydrothermalGroup,
     },
 )
     return Tuple(getfield(g, fn) for fn in fieldnames(typeof(g)))
@@ -203,6 +216,7 @@ function Base.iterate(
         PhaseGroup,
         AccretionGroup,
         PorosityGroup,
+        HydrothermalGroup,
     },
     state...,
 )
@@ -227,6 +241,30 @@ group is absent (`porosity.model = :none`).
 """
 function dry_porosity(m::MarkerArrays)
     return haskey(m.groups, :porosity) ? m.groups.porosity.phi_d : nothing
+end
+
+"""
+    hydrothermal_memory(m::MarkerArrays, active::Bool=false)
+
+Return the hydrothermal enhancement ratio vector `k_hydro_m` of `m`, or `nothing` when the
+group is absent and `active == false`.
+
+# Arguments
+- `m`: Marker container (`MarkerArrays`).
+- `active`: Whether `cfg.hydrothermal.active` is enabled (`Bool`).
+
+# Returns
+- `Union{Vector{Float64},Nothing}`: Per-marker enhancement ratio vector or `nothing`.
+
+# Throws
+- `ArgumentError`: If `active == true` and `:hydrothermal` is absent from `m.groups`.
+"""
+function hydrothermal_memory(m::MarkerArrays, active::Bool=false)
+    haskey(m.groups, :hydrothermal) && return m.groups.hydrothermal.k_hydro_m
+    active && throw(
+        ArgumentError("cfg.hydrothermal.active = true requires :hydrothermal marker group"),
+    )
+    return nothing
 end
 
 """
@@ -652,6 +690,10 @@ function init_marker_arrays(
                 zeros(marknum), ones(marknum), zeros(marknum), zeros(marknum)
             ),
         )
+    end
+
+    if cfg.hydrothermal.active
+        push!(group_pairs, :hydrothermal => HydrothermalGroup(zeros(Float64, marknum)))
     end
 
     groups = NamedTuple(group_pairs)
