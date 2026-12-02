@@ -27,6 +27,7 @@ Each case on a page has the same layout:
 | [Melting Shell](melting_shell.md) | Silicate melting with latent heat in the porous shell case: the apparent heat capacity of a marker, the centre peak temperature and the radius of the molten centre | The same 1-D model with the latent heat as an apparent heat capacity, at the same time step |
 | [Magma Ocean Conductivity](magma_ocean_conductivity.md) | The larger thermal conductivity that stands for convecting melt (`melting.soft_turbulence = true`) in the melting shell case: the buffered centre peak temperature, the flat temperature profile of the convecting core, the radius where this conductivity starts to rise, and runs with wrong exponents | The same 1-D model with regularized soft-turbulence conductivity, at the same time step |
 | [Core Formation](core_formation.md) | Metal melting and core formation in a porous planetesimal: liquid metal flows through solid rock (modified Kozeny-Carman permeability) or rains out as droplets in a magma ocean; the metal latent heat, the $^{26}$Al that moves to the mantle, the core growth time, and runs with a wrong setting | Standalone 1-D spherical finite-volume model with the same porosity, melting, conductivity and segregation laws (percolation and droplet settling), at the same time step, plus closed-form single-step fluxes |
+| [Ice, Hydration, and Dehydration](ice_hydration.md) | Pore-ice melting at $273$ K, liquid-water-dependent exothermic silicate hydration, univariant serpentine dehydration near $773$ K, $^{26}$Al anhydrous-volume scaling, and 3-D water and silicate mass balance | Standalone 1-D spherical finite-volume model with the same ice-fusion, reaction, and effective-medium conductivity laws, at the same time step, plus closed-form 0-D parcel integrals |
 
 ## How the results are stored
 
@@ -37,6 +38,6 @@ The Darcy flow, the compaction, the pressure diffusion and the momentum tests sk
 `tools/check_validation.jl` runs every case of its table on every grid and compares it with its record, and the CI job `check_validation` runs it on every pull request.
 To write a new record after an intended physics change, run the export tool for that record.
 The tool also writes the table on the page.
-It refuses to run with uncommitted changes in `src/` or `benchmarks/` (the Darcy flow, the compaction, the pressure diffusion, the momentum, the porous shell, the melting shell, the magma ocean conductivity and the core formation tools also check `tools/`).
+It refuses to run with uncommitted changes in `src/` or `benchmarks/` (the Darcy flow, the compaction, the pressure diffusion, the momentum, the porous shell, the melting shell, the magma ocean conductivity, the core formation and the ice, hydration and dehydration tools also check `tools/`).
 For a record that CI computes again on every pull request, the tool also refuses to write a value that leaves its regression band (the allowed range around the recorded value), unless you pass `--accept-physics-change`.
 Every export tool refuses a value that fails its reference tolerance.
