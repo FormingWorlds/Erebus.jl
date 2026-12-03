@@ -885,6 +885,7 @@ end
                             magma_ocean_conductivity_bench=empty_bench,
                             core_formation_bench=empty_bench,
                             ice_hydration_bench=empty_bench,
+                            hydrothermal_flow_bench=empty_bench,
                         )
                     end
                 end
@@ -905,6 +906,7 @@ end
                 "magma_ocean_conductivity",
                 "core_formation",
                 "ice_hydration",
+                "hydrothermal_flow",
             ]
 
             # Export round trip.
@@ -999,6 +1001,7 @@ end
             magma_ocean_conductivity_bench=empty_bench,
             core_formation_bench=empty_bench,
             ice_hydration_bench=empty_bench,
+            hydrothermal_flow_bench=empty_bench,
         )
         @test_throws InterruptException run_compaction_validation_check(
             record_path; bench=InterruptingBench()

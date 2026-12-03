@@ -28,6 +28,7 @@ Each case on a page has the same layout:
 | [Magma Ocean Conductivity](magma_ocean_conductivity.md) | The larger thermal conductivity that stands for convecting melt (`melting.soft_turbulence = true`) in the melting shell case: the buffered centre peak temperature, the flat temperature profile of the convecting core, the radius where this conductivity starts to rise, and runs with wrong exponents | The same 1-D model with regularized soft-turbulence conductivity, at the same time step |
 | [Core Formation](core_formation.md) | Metal melting and core formation in a porous planetesimal: liquid metal flows through solid rock (modified Kozeny-Carman permeability) or rains out as droplets in a magma ocean; the metal latent heat, the $^{26}$Al that moves to the mantle, the core growth time, and runs with a wrong setting | Standalone 1-D spherical finite-volume model with the same porosity, melting, conductivity and segregation laws (percolation and droplet settling), at the same time step, plus closed-form single-step fluxes |
 | [Ice, Hydration, and Dehydration](ice_hydration.md) | Pore-ice melting at $273$ K, liquid-water-dependent exothermic silicate hydration, univariant serpentine dehydration near $773$ K, $^{26}$Al anhydrous-volume scaling, and 3-D water and silicate mass balance | Standalone 1-D spherical finite-volume model with the same ice-fusion, reaction, and effective-medium conductivity laws, at the same time step, plus closed-form 0-D parcel integrals |
+| [Hydrothermal Convection and Spherical Cell Flow](hydrothermal_flow.md) | Buoyancy-driven Darcy pore-water convection, spherical weights on fluid continuity and heat advection, $^{26}$Al permeability sweep across $10^{-13}$ m$^2$, geometry comparison, and subgrid conductivity | Exact Bessel stability limits, standalone 2-D polar Boussinesq and $^{26}$Al solvers, and a 1-D spherical subgrid solver |
 
 ## How the results are stored
 
@@ -35,9 +36,10 @@ Each validation page has a record file in `benchmarks/records/`. The record hold
 
 `Pkg.test` runs each case again and compares it with its record.
 The Darcy flow, the compaction, the pressure diffusion and the momentum tests skip the finest grid and use its recorded values.
+The suite records of the porous shell, the melting shell, the magma ocean conductivity, the core formation, the ice and hydration, and the hydrothermal convection pages hold runs too long for CI; CI checks those records against their hashes and references without running those simulations again.
 `tools/check_validation.jl` runs every case of its table on every grid and compares it with its record, and the CI job `check_validation` runs it on every pull request.
 To write a new record after an intended physics change, run the export tool for that record.
 The tool also writes the table on the page.
-It refuses to run with uncommitted changes in `src/` or `benchmarks/` (the Darcy flow, the compaction, the pressure diffusion, the momentum, the porous shell, the melting shell, the magma ocean conductivity, the core formation and the ice, hydration and dehydration tools also check `tools/`).
+It refuses to run with uncommitted changes in `src/` or `benchmarks/` (the Darcy flow, the compaction, the pressure diffusion, the momentum, the porous shell, the melting shell, the magma ocean conductivity, the core formation, the ice, hydration and dehydration, and the hydrothermal convection tools also check `tools/`).
 For a record that CI computes again on every pull request, the tool also refuses to write a value that leaves its regression band (the allowed range around the recorded value), unless you pass `--accept-physics-change`.
 Every export tool refuses a value that fails its reference tolerance.

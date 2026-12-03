@@ -1784,3 +1784,268 @@ test_name = "test_validation_ice_hydration.jl"
 page = "validation/ice_hydration.md"
 number = "10.0"
 test_name = "test_validation_ice_hydration.jl"
+
+[[entry]]
+page = "validation/hydrothermal_flow.md"
+number = "101.91638"
+test_name = "test_validation_hydrothermal_flow.jl"
+
+[[entry]]
+page = "validation/hydrothermal_flow.md"
+number = "91.94998"
+test_name = "test_validation_hydrothermal_flow.jl"
+
+[[entry]]
+page = "validation/hydrothermal_flow.md"
+number = "99.35356"
+test_name = "test_validation_hydrothermal_flow.jl"
+
+[[entry]]
+page = "validation/hydrothermal_flow.md"
+number = "112.07200"
+test_name = "test_validation_hydrothermal_flow.jl"
+
+[[entry]]
+page = "validation/hydrothermal_flow.md"
+number = "126.73137"
+test_name = "test_validation_hydrothermal_flow.jl"
+
+[[entry]]
+page = "validation/hydrothermal_flow.md"
+number = "92.35579"
+test_name = "test_validation_hydrothermal_flow.jl"
+
+[[entry]]
+page = "validation/hydrothermal_flow.md"
+number = "95.01260"
+test_name = "test_validation_hydrothermal_flow.jl"
+
+[[entry]]
+page = "validation/hydrothermal_flow.md"
+number = "105.66351"
+test_name = "test_validation_hydrothermal_flow.jl"
+
+[[entry]]
+page = "validation/hydrothermal_flow.md"
+number = "71.85342"
+test_name = "test_validation_hydrothermal_flow.jl"
+
+[[entry]]
+page = "validation/hydrothermal_flow.md"
+number = "57.96837"
+test_name = "test_validation_hydrothermal_flow.jl"
+
+[[entry]]
+page = "validation/hydrothermal_flow.md"
+number = "61.37098"
+test_name = "test_validation_hydrothermal_flow.jl"
+
+[[entry]]
+page = "validation/hydrothermal_flow.md"
+number = "69.07906"
+test_name = "test_validation_hydrothermal_flow.jl"
+
+[[entry]]
+page = "validation/hydrothermal_flow.md"
+number = "115.04107"
+test_name = "test_validation_hydrothermal_flow.jl"
+
+[[entry]]
+page = "validation/hydrothermal_flow.md"
+number = "88.91525"
+test_name = "test_validation_hydrothermal_flow.jl"
+
+[[entry]]
+page = "validation/hydrothermal_flow.md"
+number = "93.09040"
+test_name = "test_validation_hydrothermal_flow.jl"
+
+[[entry]]
+page = "validation/hydrothermal_flow.md"
+number = "104.31453"
+test_name = "test_validation_hydrothermal_flow.jl"
+
+[[entry]]
+page = "validation/hydrothermal_flow.md"
+number = "0.00441"
+test_name = "test_validation_hydrothermal_flow.jl"
+
+[[entry]]
+page = "validation/hydrothermal_flow.md"
+number = "-0.36957"
+test_name = "test_validation_hydrothermal_flow.jl"
+
+[[entry]]
+page = "validation/hydrothermal_flow.md"
+number = "86.95255"
+test_name = "test_validation_hydrothermal_flow.jl"
+
+[[entry]]
+page = "validation/hydrothermal_flow.md"
+number = "5.0e-4"
+test_name = "test_validation_hydrothermal_flow.jl"
+
+[[entry]]
+page = "validation/hydrothermal_flow.md"
+number = "2.0e-3"
+test_name = "test_validation_hydrothermal_flow.jl"
+
+[[entry]]
+page = "validation/hydrothermal_flow.md"
+number = "1.0e-14"
+test_name = "test_validation_hydrothermal_flow.jl"
+
+[[entry]]
+page = "validation/hydrothermal_flow.md"
+number = "1.0e-9"
+test_name = "test_validation_hydrothermal_flow.jl"
+
+[[entry]]
+page = "validation/hydrothermal_flow.md"
+number = "1.0e-5"
+test_name = "test_validation_hydrothermal_flow.jl"
+
+[[entry]]
+page = "validation/hydrothermal_flow.md"
+number = "8.0"
+test_name = "test_validation_hydrothermal_flow.jl"
+
+[[entry]]
+page = "validation/hydrothermal_flow.md"
+number = "5.0"
+test_name = "test_validation_hydrothermal_flow.jl"
+
+[[entry]]
+page = "validation/hydrothermal_flow.md"
+number = "0.80"
+test_name = "test_validation_hydrothermal_flow.jl"
+
+[[entry]]
+page = "validation/hydrothermal_flow.md"
+number = "0.55"
+test_name = "test_validation_hydrothermal_flow.jl"
+
+[[entry]]
+page = "validation/hydrothermal_flow.md"
+number = "15.0"
+test_name = "test_validation_hydrothermal_flow.jl"
+
+[[entry]]
+page = "validation/hydrothermal_flow.md"
+number = "4.0"
+test_name = "test_validation_hydrothermal_flow.jl"
+
+[[entry]]
+page = "validation/hydrothermal_flow.md"
+number = "6.0"
+test_name = "test_validation_hydrothermal_flow.jl"
+
+[[entry]]
+page = "validation/hydrothermal_flow.md"
+number = "0.50"
+test_name = "test_validation_hydrothermal_flow.jl"
+
+[[entry]]
+page = "validation/hydrothermal_flow.md"
+number = "12.0"
+test_name = "test_validation_hydrothermal_flow.jl"
+
+[[entry]]
+page = "validation/hydrothermal_flow.md"
+number = "120.0"
+test_name = "test_validation_hydrothermal_flow.jl"
+
+[[entry]]
+page = "validation/hydrothermal_flow.md"
+number = "35.0"
+test_name = "test_validation_hydrothermal_flow.jl"
+
+[[entry]]
+page = "validation/hydrothermal_flow.md"
+number = "140.0"
+test_name = "test_validation_hydrothermal_flow.jl"
+
+[[entry]]
+page = "validation/hydrothermal_flow.md"
+number = "160.0"
+test_name = "test_validation_hydrothermal_flow.jl"
+
+[[entry]]
+page = "validation/hydrothermal_flow.md"
+number = "1.8"
+test_name = "test_validation_hydrothermal_flow.jl"
+
+[[entry]]
+page = "validation/hydrothermal_flow.md"
+number = "2.8"
+test_name = "test_validation_hydrothermal_flow.jl"
+
+[[entry]]
+page = "validation/hydrothermal_flow.md"
+number = "183.90"
+test_name = "test_validation_hydrothermal_flow.jl"
+
+[[entry]]
+page = "validation/hydrothermal_flow.md"
+number = "2.2077"
+test_name = "test_validation_hydrothermal_flow.jl"
+
+[[entry]]
+page = "validation/hydrothermal_flow.md"
+number = "0.03047"
+test_name = "test_validation_hydrothermal_flow.jl"
+
+[[entry]]
+page = "validation/hydrothermal_flow.md"
+number = "1.8213e-6"
+test_name = "test_validation_hydrothermal_flow.jl"
+
+[[entry]]
+page = "validation/hydrothermal_flow.md"
+number = "4.43e-13"
+test_name = "test_validation_hydrothermal_flow.jl"
+
+[[entry]]
+page = "validation/hydrothermal_flow.md"
+number = "7.08e-13"
+test_name = "test_validation_hydrothermal_flow.jl"
+
+[[entry]]
+page = "validation/hydrothermal_flow.md"
+number = "2.46e-12"
+test_name = "test_validation_hydrothermal_flow.jl"
+
+[[entry]]
+page = "validation/hydrothermal_flow.md"
+number = "2.95e-12"
+test_name = "test_validation_hydrothermal_flow.jl"
+
+[[entry]]
+page = "validation/hydrothermal_flow.md"
+number = "0.25"
+test_name = "test_validation_hydrothermal_flow.jl"
+
+[[entry]]
+page = "validation/hydrothermal_flow.md"
+number = "1.0"
+test_name = "test_validation_hydrothermal_flow.jl"
+
+[[entry]]
+page = "validation/hydrothermal_flow.md"
+number = "0.85"
+test_name = "test_validation_hydrothermal_flow.jl"
+
+[[entry]]
+page = "validation/hydrothermal_flow.md"
+number = "800.0"
+test_name = "test_validation_hydrothermal_flow.jl"
+
+[[entry]]
+page = "validation/hydrothermal_flow.md"
+number = "5000.0"
+test_name = "test_validation_hydrothermal_flow.jl"
+
+[[entry]]
+page = "validation/hydrothermal_flow.md"
+number = "75.0"
+test_name = "test_validation_hydrothermal_flow.jl"

@@ -193,6 +193,54 @@ const ICE_HYDRATION_SUITE_CONFIG_KEYS = (
     "spherical_flow",
 )
 
+const HYDROTHERMAL_FLOW_CONFIG_KEYS = (
+    "Nx",
+    "Nr_polar",
+    "Ntheta_polar",
+    "n_steps",
+    "dt_yr",
+    "Ra_subcritical",
+    "Ra_supercritical",
+    "R_planet_m",
+    "L_box_m",
+    "phi_init",
+    "porosity_model",
+    "T_surface_K",
+    "dT_conductive_K",
+    "k_rock_W_mK",
+    "k_fluid_W_mK",
+    "rhocp_rock_J_m3K",
+    "rhocp_fluid_J_m3K",
+    "alpha_fluid_1_K",
+    "mu_fluid_Pa_s",
+    "eta_solid_Pa_s",
+    "k_air_m2",
+    "surface_temperature",
+    "seed",
+    "spherical_metric",
+    "spherical_flow",
+)
+
+const HYDROTHERMAL_FLOW_SUITE_CONFIG_KEYS = (
+    "tags",
+    "Nx_grid_pair",
+    "R_planet_m",
+    "L_box_m",
+    "phi_init",
+    "sweep_permeabilities_m2",
+    "sweep_t_form_myr",
+    "sweep_t_end_myr",
+    "geom_Ra_sph",
+    "geom_seeds",
+    "geom_arms",
+    "Nr_polar",
+    "Ntheta_polar",
+    "Nr_chond_polar",
+    "Ntheta_chond_polar",
+    "porosity_model",
+    "hydrothermal_subgrid_active",
+)
+
 const REQUIRED_CONFIG_KEYS = Dict{String,NTuple{N,String} where N}(
     "spherical_conduction" => (
         "Nx_coarse",
@@ -348,6 +396,8 @@ const REQUIRED_CONFIG_KEYS = Dict{String,NTuple{N,String} where N}(
     "core_formation_suite" => CORE_FORMATION_SUITE_CONFIG_KEYS,
     "ice_hydration" => ICE_HYDRATION_CONFIG_KEYS,
     "ice_hydration_suite" => ICE_HYDRATION_SUITE_CONFIG_KEYS,
+    "hydrothermal_flow" => HYDROTHERMAL_FLOW_CONFIG_KEYS,
+    "hydrothermal_flow_suite" => HYDROTHERMAL_FLOW_SUITE_CONFIG_KEYS,
 )
 
 const REQUIRED_METRIC_KEYS = (
