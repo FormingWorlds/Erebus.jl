@@ -44,7 +44,12 @@ Fluid density incorporates volumetric thermal expansion $\alpha_f$ [$\text{K}^{-
 
 $$\rho_f(T) = \rho_{f0} \max\left(0.1, 1.0 - \alpha_f (T - T_{\text{melt}})\right) \quad (T > T_{\text{melt}})$$
 
-The temperature gradient creates buoyancy forces $(\rho_f(T) - \rho_{f0})\mathbf{g}$ that drive hydrothermal convection through permeable silicate crust. Fluid density is referenced to the melting point $T_{\text{melt}} = 273.0\text{ K}$ ($\rho_{f0} = 1000\text{ kg/m}^3$), while thermal expansion is applied to the pore fluid density $\rho_f(T)$ to drive relative Darcy percolation; solid grain density $\rho_s$ remains compositionally dependent on hydration state $X_W^s$. The code default $\alpha_f = 5\times 10^{-5}\text{ K}^{-1}$ provides an effective conservative baseline; users modeling pure liquid water can configure ambient ($2\times 10^{-4}\text{ K}^{-1}$) or hydrothermal ($5\times 10^{-4}\text{ K}^{-1}$) expansion via TOML inputs.
+Oxygen-isotope zoning in chondrites records pore-fluid transport ([Young et al., 1999](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport)), and radial temperature gradients create the buoyancy force $(\rho_f(T) - \rho_{f0})\mathbf{g}$ that drives hydrothermal convection through permeable silicate crust ([Travis and Schubert, 2005](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport)).
+The reference fluid density $\rho_{f0} = 1000\text{ kg/m}^3$ holds at the melting point $T_{\text{melt}} = 273.0\text{ K}$ (`materials.rhofluidm`, locked to the compiled water constant in configuration files while passed through `rhofluidm_val` in `compute_marker_properties!`).
+Thermal expansion acts on the pore fluid density $\rho_f(T)$ and drives the Darcy flow of the fluid relative to the solid.
+The solid grain density $\rho_s$ depends on the hydration state $X_W^s$.
+The code default $\alpha_f = 5\times 10^{-5}\text{ K}^{-1}$ gives a low-buoyancy baseline.
+For pure liquid water, set `materials.alphafluidm` to $2\times 10^{-4}\text{ K}^{-1}$ at ambient temperatures or $5\times 10^{-4}\text{ K}^{-1}$ at hydrothermal temperatures.
 
 Dynamic fluid viscosity $\eta_f(T)$ decreases with temperature following an Arrhenius relation for liquid water:
 
@@ -135,7 +140,7 @@ $$\rho_{\text{total}} c_p \frac{\partial T}{\partial t} = \nabla \cdot (k \nabla
 |:---|:---|:---|
 | $c_p$ | Specific heat capacity (with silicate melting latent heat buffer) | $\text{J}/(\text{kg}\cdot\text{K})$ |
 | $k$ | Bulk thermal conductivity | $\text{W}/(\text{m}\cdot\text{K})$ |
-| $Q_{\text{fluid}}$ | Pore fluid advection in the frame of the solid, $-(\rho c_p)_f\,\mathbf{q}_D \cdot \nabla T$, first-order upwind | $\text{W/m}^3$ |
+| $Q_{\text{fluid}}$ | Pore fluid advection in the frame of the solid, $-(\rho c_p)_f\,\mathbf{q}_D \cdot \nabla T$, first-order upwind; face-weighted with `geometry.spherical_flow = true` (below) | $\text{W/m}^3$ |
 | $Q_{\text{adiabatic}}$ | Adiabatic compression/decompression heating | $\text{W/m}^3$ |
 | $Q_{\text{shear}}$ | Viscous shear, compaction and Darcy friction dissipation | $\text{W/m}^3$ |
 | $Q_{\text{ice}}$ | Conservative pore-ice fusion enthalpy transfer rate across $[T_{\text{melt}}, T_{\text{melt}} + \Delta T_{\text{ice}}]$ | $\text{W/m}^3$ |
@@ -143,6 +148,8 @@ $$\rho_{\text{total}} c_p \frac{\partial T}{\partial t} = \nabla \cdot (k \nabla
 | $Q_{\text{radiogenic}}$ | Total radiogenic heat production rate, from the phase powers in [Radiogenic Decay Kinetics](#Radiogenic-Decay-Kinetics) | $\text{W/m}^3$ |
 | $Q_{\text{seg}}$ | Gravitational dissipation heating from metal segregation | $\text{W/m}^3$ |
 | $Q_{\text{lat}}$ | Latent cooling rate from surface volatile sublimation | $\text{W/m}^3$ |
+
+With `geometry.spherical_flow = true`, the heat rate through each inflow face of $Q_{\text{fluid}}$ is multiplied by $m_F = w_F / w_P$, where $w_F$ is the out-of-plane length $2r$ at the face and $w_P$ is the cell weight ([Spherical Face Weights in the Continuity Rows](discretization_numerics.md#Spherical-Face-Weights-in-the-Continuity-Rows)).
 
 **Where this is checked.** [Spherical Heat Conduction](../validation/thermal_conduction.md) compares the temperature and radiogenic heating terms of this system with independent solutions.
 
@@ -300,7 +307,9 @@ $$k_{\text{interface}}^{\text{eff}} = \frac{2 k_{\text{rock}} h_{\text{rad}} \De
 This formulation provides A-stability for the linearized implicit operator with a bounded, positive effective interface conductivity evaluated from the lagged surface temperature.
 
 ### Hydrothermal Subgrid Convection Closure
-Subgrid convective circulation in porous rock aquifers and open fluid layers is closed through an effective thermal conductivity enhancement:
+How does Erebus add the heat that unresolved pore-water circulation transports?
+It multiplies the conductive conductivity $k_{\mathrm{cond}}$ [$\text{W/(m K)}$] of each marker by a Nusselt number $Nu$, the ratio of total to conductive heat flux, using a porous law in rock and a free-fluid law in open water.
+The effective conductivity $k_{\mathrm{eff}}$ [$\text{W/(m K)}$] is:
 
 $$k_{\mathrm{eff}} = (1 - \gamma) k_{\mathrm{prev}} + \gamma \left[ (1 - w_{\mathrm{res}}) k_{\mathrm{target}} + w_{\mathrm{res}} k_{\mathrm{cond}} \right]$$
 
@@ -316,11 +325,19 @@ $$\log_{10}(Nu) = (1 - w_\phi) \log_{10}(Nu_{\mathrm{porous}}) + w_\phi \log_{10
 
 $$Nu_{\mathrm{porous}} = 1.0 + c_{\mathrm{porous}} \max\left(0.0, \frac{Ra_m}{Ra_{m,\mathrm{crit}}} - 1.0\right)$$
 
-$$Nu_{\mathrm{free}} = \max\left(1.0, c_{\mathrm{free}} Ra^{1/3}\right)$$
+$$Nu_{\mathrm{free}} = \begin{cases} 1.0, & Ra \le Ra_{\mathrm{crit}} \\ \max\left(1.0, c_{\mathrm{free}} Ra^{1/3}\right), & Ra > Ra_{\mathrm{crit}} \end{cases}$$
 
 $$Ra_m = \frac{\rho_f^2 c_{p,f} g \alpha_f K \Delta T H}{\mu_f k_{\mathrm{cond}}}, \quad Ra = \frac{\rho_f^2 c_{p,f} g \alpha_f \Delta T H^3}{\mu_f k_f}$$
 
-The temperature ramp weight $w_T$ regularizes convective enhancement across the near-surface thermal boundary layer $\Delta T \le \Delta T_{\mathrm{min}}$. The porosity weight $w_\phi = \xi^2(3 - 2\xi)$ with $\xi = \mathrm{clamp}((\phi - \phi_{\mathrm{start}})/(\phi_{\mathrm{end}} - \phi_{\mathrm{start}}), 0, 1)$ smoothly transitions from porous Rayleigh-Darcy scaling to free-fluid Rayleigh scaling. The relaxation factor $\gamma \in (0, 1]$ damps enhancement relative to the baseline ($k_{\mathrm{prev}} = k_{\mathrm{cond}}$) or provides under-relaxation across iterative solver cycles. The resolution weight $w_{\mathrm{res}} = \mathrm{clamp}(Pe_{\mathrm{cell}} / Pe_{\mathrm{crit}}, 0, 1)$ with $Pe_{\mathrm{cell}} = v_{\mathrm{Darcy}} \Delta x / \kappa_f$ damps subgrid enhancement when fluid flow is resolved on the grid.
+In this closure, $\rho_f$, $c_{p,f}$, $\alpha_f$, and $k_f$ come from the `[hydrothermal]` section (`rho_fluid_ref`, `cp_fluid`, `alpha_fluid`, `k_fluid_ref`), separate from the Darcy parameters above, and $\mu_f$ comes from `compute_fluid_viscosity` referenced to `mu_fluid_ref` and `T_surface_ref`; see [Configuration Schema](../reference/config_schema.md).
+The temperature ramp weight $w_T$ reduces the enhancement in the near-surface thermal boundary layer, where $\Delta T$ [K] is at most $\Delta T_{\mathrm{min}}$ [K].
+The porosity weight $w_\phi = \xi^2(3 - 2\xi)$, with $\xi = \mathrm{clamp}((\phi - \phi_{\mathrm{start}})/(\phi_{\mathrm{end}} - \phi_{\mathrm{start}}), 0, 1)$, blends the porous Rayleigh-Darcy law and the free-fluid Rayleigh law.
+The resolution weight $w_{\mathrm{res}} = \mathrm{clamp}(Pe_{\mathrm{cell}} / Pe_{\mathrm{crit}}, 0, 1)$ removes the enhancement where the staggered grid resolves the fluid flow, with $Pe_{\mathrm{cell}} = v_{\mathrm{Darcy}} \min(\Delta x, \Delta y) / \kappa_f$, Darcy flux magnitude $v_{\mathrm{Darcy}}$ [m/s], and $\kappa_f = k_{\mathrm{cond}} / (\rho_f c_{p,f})$ [$\text{m}^2/\text{s}$].
+The relaxation weight $\gamma \in (0, 1]$ (`hydrothermal.picard_damping`) limits the change of the conductivity from one accepted timestep to the next.
+Each rock marker outside the core with liquid pore water above `T_surface_ref` stores its previous enhancement ratio $k_{\mathrm{eff}} / k_{\mathrm{cond}}$ in `k_hydro_m` (rebuilding $k_{\mathrm{prev}} = k_{\mathrm{hydro,m}} k_{\mathrm{cond}}$ at the current conductive baseline).
+On the first active pass, $k_{\mathrm{prev}} = k_{\mathrm{cond}}$; when pore water freezes or the marker enters the core, `k_hydro_m` resets to zero and returns $k_{\mathrm{cond}}$ without mixing in magma-ocean soft turbulence or metallic-iron conductivity.
+
+**Where this is checked.** [Hydrothermal Subgrid Convection](../reference/benchmarks/hydrothermal_convection.md) and `test/test_hydrothermal_convection.jl`.
 
 ---
 
@@ -347,9 +364,8 @@ The irreversible dissipation of gravitational potential energy during metal desc
 
 $$Q_{\text{seg}} = \Delta\rho \, g \, J$$
 
-where $J$ is the volume flux density of metal that moves through the cell.
-
-where $\Delta\rho = \rho_{\text{metal}} - \rho_{\text{silicate}}$ is the density contrast, $g$ is local gravity, and $\phi_m$ is the molten metal fraction. This source directly enters the thermal energy equation.
+where $\Delta\rho = \rho_{\text{metal}} - \rho_{\text{silicate}}$ is the density contrast [$\text{kg/m}^3$], $g$ is local gravity [$\text{m/s}^2$], and $J$ is the volume flux density of metal that moves through the cell [$\text{m/s}$].
+This source enters the thermal energy equation directly.
 
 ### Melt Segregation Sensible Heat Transfer
 Silicate melt segregation transports sensible heat into receiver cells. When melt migrates from a donor cell at $T_{\text{donor}}$ into an adjacent receiver cell at $T_{\text{rec}}$, the receiver matrix thermally equilibrates with the incoming melt, receiving thermal energy:

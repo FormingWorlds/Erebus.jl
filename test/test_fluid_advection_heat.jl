@@ -429,3 +429,362 @@ end
     )
     @test isapprox(ws.RT .- RT_without, vec(g.Q_fluid_grid); rtol=1e-4)
 end
+
+@testset "Spherical slice face weights conserve 3-D advective heat" begin
+    coords = Erebus.GridCoordinates(25, 25; xsize=2.4e4, ysize=2.4e4)
+    xc, yc = 1.2e4, 1.2e4
+    Ny1, Nx1 = coords.Ny1, coords.Nx1
+    dx, dy = coords.dx, coords.dy
+    f = 4.184e6
+    Q_sph = zeros(Ny1, Nx1)
+    Q_2d = zeros(Ny1, Nx1)
+
+    @testset "streamfunction-derived spherical flow conserves 3-D heat to round-off" begin
+        rng = Random.MersenneTwister(19)
+        T = [
+            700.0 - 350.0 * hypot(coords.xp[j] - xc, coords.yp[i] - yc)^2 / (1.0e4)^2 +
+            25.0 * rand(rng) for i in 1:Ny1, j in 1:Nx1
+        ]
+        psi = [
+            begin
+                x = (coords.xvx[min(j, Nx1)] - xc) / 1.0e4
+                y = (coords.yvy[min(i, Ny1)] - yc) / 1.0e4
+                r2 = x^2 + y^2
+                r2 < 1.0 ? 2.0e-2 * x * y * sqrt(r2) * (1.0 - r2)^2 : 0.0
+            end for i in 1:Ny1, j in 1:Nx1
+        ]
+        qx = zeros(Ny1, Nx1)
+        qy = zeros(Ny1, Nx1)
+        for j in 2:(Nx1 - 2), i in 2:(Ny1 - 1)
+            w_face = hypot(coords.xvx[j] - xc, coords.yp[i] - yc)
+            w_face > 0.0 && (qx[i, j] = (psi[i, j] - psi[i - 1, j]) / (w_face * dy))
+        end
+        for j in 2:(Nx1 - 1), i in 2:(Ny1 - 2)
+            w_face = hypot(coords.xp[j] - xc, coords.yvy[i] - yc)
+            w_face > 0.0 && (qy[i, j] = -(psi[i, j] - psi[i, j - 1]) / (w_face * dx))
+        end
+        compute_fluid_advection_heat!(
+            Q_sph,
+            T,
+            qx,
+            qy,
+            _ -> f;
+            coords=coords,
+            spherical_flow=true,
+            xcenter=xc,
+            ycenter=yc,
+        )
+        compute_fluid_advection_heat!(
+            Q_2d, T, qx, qy, _ -> f; coords=coords, spherical_flow=false
+        )
+        sum_sph = sum_2d = scale_sph = 0.0
+        for j in 2:(Nx1 - 1), i in 2:(Ny1 - 1)
+            _, _, _, _, wP = Erebus.flow_metric_face_weights(
+                i, j, coords; xcenter=xc, ycenter=yc
+            )
+            sum_sph += wP * Q_sph[i, j] * dx * dy
+            sum_2d += wP * Q_2d[i, j] * dx * dy
+            scale_sph += wP * abs(Q_sph[i, j]) * dx * dy
+        end
+        @test any(!iszero, Q_sph)
+        @test isapprox(sum_sph / scale_sph, 0.0; atol=1.0e-13)
+        @test !isapprox(sum_2d / scale_sph, 0.0; atol=0.03)
+
+        # Localized spherical face flux F on East face of (9, 10) gives exact enthalpy jump
+        F_vol = 2.5e-2
+        w_e = hypot(coords.xvx[10] - xc, coords.yp[9] - yc)
+        qx[9, 10] += F_vol / (w_e * dy)
+        compute_fluid_advection_heat!(
+            Q_sph,
+            T,
+            qx,
+            qy,
+            _ -> f;
+            coords=coords,
+            spherical_flow=true,
+            xcenter=xc,
+            ycenter=yc,
+        )
+        sum_src = 0.0
+        for j in 2:(Nx1 - 1), i in 2:(Ny1 - 1)
+            _, _, _, _, wP = Erebus.flow_metric_face_weights(
+                i, j, coords; xcenter=xc, ycenter=yc
+            )
+            sum_src += wP * Q_sph[i, j] * dx * dy
+        end
+        @test isapprox(sum_src, f * F_vol * (T[9, 10] - T[9, 11]); rtol=1.0e-9)
+    end
+
+    @testset "manufactured quadrupole flow converges at first order globally with O(1) centre ring factor" begin
+        psi_q(x, y) =
+            (r2=x^2 + y^2; r2 >= 1.0 ? 0.0 : 2.0 * x * y * sqrt(r2) * (1.0 - r2)^2)
+        function q_exact_q(x, y)
+            r2 = x^2 + y^2
+            (r2 >= 1.0 || r2 == 0.0) && return (0.0, 0.0)
+            r = sqrt(r2)
+            dpdx =
+                2.0 * y * r * (1.0 - r2)^2 + 2.0 * x * y * (x / r) * (1.0 - r2)^2 -
+                8.0 * x^2 * y * r * (1.0 - r2)
+            dpdy =
+                2.0 * x * r * (1.0 - r2)^2 + 2.0 * x * y * (y / r) * (1.0 - r2)^2 -
+                8.0 * x * y^2 * r * (1.0 - r2)
+            return (dpdy / r, -dpdx / r)
+        end
+        T_q(x, y) =
+            500.0 - 200.0 * (x^2 + y^2) + 40.0 * (x^2 - y^2) * (1.0 - min(x^2 + y^2, 1.0))
+        function dT_q(x, y)
+            r2 = x^2 + y^2
+            r2 >= 1.0 && return (-400.0 * x, -400.0 * y)
+            return (
+                -400.0 * x + 80.0 * x * (1.0 - r2) - 80.0 * x * (x^2 - y^2),
+                -400.0 * y - 80.0 * y * (1.0 - r2) - 80.0 * y * (x^2 - y^2),
+            )
+        end
+        l2_errs = Float64[]
+        ring_vol_weights = Float64[]
+        ring_m_offsets = Float64[]
+        ring_l2_shares = Float64[]
+        for n in (33, 65, 129)
+            c_n = Erebus.GridCoordinates(n, n; xsize=2.4, ysize=2.4)
+            xc_n = yc_n = 1.2
+            h = c_n.dx
+            qx_n = zeros(c_n.Ny1, c_n.Nx1)
+            qy_n = zeros(c_n.Ny1, c_n.Nx1)
+            tk_n = [
+                T_q(c_n.xp[j] - xc_n, c_n.yp[i] - yc_n) for i in 1:c_n.Ny1, j in 1:c_n.Nx1
+            ]
+            for j in 1:(c_n.Nx1 - 1), i in 2:(c_n.Ny1 - 1)
+                x = c_n.xvx[j] - xc_n
+                w = hypot(x, c_n.yp[i] - yc_n)
+                w > 0.0 && (
+                    qx_n[i, j] =
+                        (psi_q(x, c_n.yvy[i] - yc_n) - psi_q(x, c_n.yvy[i - 1] - yc_n)) / (w * h)
+                )
+            end
+            for j in 2:(c_n.Nx1 - 1), i in 1:(c_n.Ny1 - 1)
+                y = c_n.yvy[i] - yc_n
+                w = hypot(c_n.xp[j] - xc_n, y)
+                w > 0.0 && (
+                    qy_n[i, j] =
+                        -(psi_q(c_n.xvx[j] - xc_n, y) - psi_q(c_n.xvx[j - 1] - xc_n, y)) / (w * h)
+                )
+            end
+            Q_n = zeros(c_n.Ny1, c_n.Nx1)
+            compute_fluid_advection_heat!(
+                Q_n,
+                tk_n,
+                qx_n,
+                qy_n,
+                _ -> 1.0;
+                coords=c_n,
+                spherical_flow=true,
+                xcenter=xc_n,
+                ycenter=yc_n,
+            )
+            l2 = norm_q = net_sph = abs_sph = ring_vol = ring_m_max = ring_l2 = 0.0
+            for j in 2:(c_n.Nx1 - 1), i in 2:(c_n.Ny1 - 1)
+                x, y = c_n.xp[j] - xc_n, c_n.yp[i] - yc_n
+                r = hypot(x, y)
+                mW_n, mE_n, mN_n, mS_n, wP = Erebus.flow_metric_face_weights(
+                    i, j, c_n; xcenter=xc_n, ycenter=yc_n
+                )
+                net_sph += wP * Q_n[i, j] * h^2
+                abs_sph += wP * abs(Q_n[i, j]) * h^2
+                if r < 2.0 * h
+                    ring_vol += wP * h^2
+                    ring_m_max = max(
+                        ring_m_max,
+                        abs(mW_n - 1.0),
+                        abs(mE_n - 1.0),
+                        abs(mN_n - 1.0),
+                        abs(mS_n - 1.0),
+                    )
+                end
+                r < 0.95 || continue
+                qxe, qye = q_exact_q(x, y)
+                dTx, dTy = dT_q(x, y)
+                Qex = -(qxe * dTx + qye * dTy)
+                err2 = wP * (Q_n[i, j] - Qex)^2 * h^2
+                l2 += err2
+                r < 2.0 * h && (ring_l2 += err2)
+                norm_q += wP * Qex^2 * h^2
+            end
+            @test isapprox(net_sph / abs_sph, 0.0; atol=1.0e-13)
+            push!(l2_errs, sqrt(l2 / norm_q))
+            push!(ring_vol_weights, ring_vol)
+            push!(ring_m_offsets, ring_m_max)
+            push!(ring_l2_shares, sqrt(ring_l2 / norm_q))
+        end
+        @test isapprox(log2(l2_errs[1] / l2_errs[2]), 1.0; atol=0.15)
+        @test isapprox(log2(l2_errs[2] / l2_errs[3]), 1.0; atol=0.12)
+        # Innermost ring keeps O(1) face-multiplier offset m_F - 1 (~0.5) while its 3-D volume
+        # weight vanishes at O(h^3) and its share of weighted L2 error decays rapidly
+        @test all(m_off -> isapprox(m_off, 0.50; atol=0.15), ring_m_offsets)
+        @test isapprox(log2(ring_vol_weights[1] / ring_vol_weights[2]), 3.0; atol=0.10)
+        @test isapprox(log2(ring_vol_weights[2] / ring_vol_weights[3]), 3.0; atol=0.05)
+        @test isapprox(log2(ring_l2_shares[1] / ring_l2_shares[3]), 6.0; atol=1.5)
+    end
+
+    @testset "spherical inflow rate bounds explicit step near centre and validates centre" begin
+        c_s = Erebus.GridCoordinates(10, 10; xsize=10.0, ysize=10.0)
+        xc_s = yc_s = 5.0
+        # Cell (6, 7) sits immediately east of the centre where East face weight mE > 1
+        ic, jc = 6, 7
+        T_s = fill(400.0, c_s.Ny1, c_s.Nx1)
+        T_s[ic, jc] = 280.0
+        qx_s = zeros(c_s.Ny1, c_s.Nx1)
+        qy_s = zeros(c_s.Ny1, c_s.Nx1)
+        qx_s[ic, jc] = -2.5e-5
+        RHOCP_s = fill(3.0e6, c_s.Ny1, c_s.Nx1)
+        rate_sph = fluid_advection_inflow_rate(
+            T_s,
+            qx_s,
+            qy_s,
+            RHOCP_s,
+            _ -> f;
+            coords=c_s,
+            spherical_flow=true,
+            xcenter=xc_s,
+            ycenter=yc_s,
+        )
+        rate_2d = fluid_advection_inflow_rate(
+            T_s, qx_s, qy_s, RHOCP_s, _ -> f; coords=c_s, spherical_flow=false
+        )
+        Q_s = zeros(c_s.Ny1, c_s.Nx1)
+        compute_fluid_advection_heat!(
+            Q_s,
+            T_s,
+            qx_s,
+            qy_s,
+            _ -> f;
+            coords=c_s,
+            spherical_flow=true,
+            xcenter=xc_s,
+            ycenter=yc_s,
+        )
+        _, mE_ref, _, _, _ = Erebus.flow_metric_face_weights(
+            ic, jc, c_s; xcenter=xc_s, ycenter=yc_s
+        )
+        @test isapprox(rate_sph, mE_ref * rate_2d; rtol=1.0e-12)
+        @test isapprox(
+            T_s[ic, jc] + (1.0 / rate_sph) * Q_s[ic, jc] / RHOCP_s[ic, jc],
+            400.0;
+            rtol=1.0e-12,
+        )
+        @test isapprox(
+            T_s[ic, jc] + (1.0 / rate_2d) * Q_s[ic, jc] / RHOCP_s[ic, jc],
+            280.0 + 120.0 * mE_ref;
+            rtol=1.0e-12,
+        )
+
+        @test_throws ArgumentError compute_fluid_advection_heat!(
+            Q_s,
+            T_s,
+            qx_s,
+            qy_s,
+            _ -> f;
+            coords=c_s,
+            spherical_flow=true,
+            xcenter=NaN,
+            ycenter=yc_s,
+        )
+        @test_throws ArgumentError fluid_advection_inflow_rate(
+            T_s,
+            qx_s,
+            qy_s,
+            RHOCP_s,
+            _ -> f;
+            coords=c_s,
+            spherical_flow=true,
+            xcenter=xc_s,
+            ycenter=Inf,
+        )
+    end
+
+    @testset "solve_thermal_energy! and solve_stokes_darcy! wire spherical_flow weights" begin
+        cfg_sf = SimulationConfig(;
+            grid=GridConfig(; Nx=17, Ny=17, xsize=100_000.0, ysize=100_000.0),
+            geometry=GeometryConfig(;
+                spherical_metric=true,
+                spherical_flow=true,
+                rplanet=40_000.0,
+                rcrust=40_000.0,
+                xcenter=50_000.0,
+                ycenter=50_000.0,
+            ),
+            solver=SolverConfig(; hydromech_solver=:direct),
+            reaction=ReactionConfig(; active=false),
+        )
+        st, c_sf, ws, tel, _ = init_simulation(cfg_sf; output_path=mktempdir())
+        tel !== nothing && close(tel)
+        Erebus.prepare_step_ambient!(st, c_sf, cfg_sf, ws)
+        Erebus.radiogenic_heating!(st, c_sf, cfg_sf)
+        Erebus.interpolate_markers_to_grid!(
+            st,
+            c_sf,
+            cfg_sf;
+            p2m_workspace=ws.p2m,
+            thread_buffers=ws.thread_buffers,
+            interp_arrays=ws.interp_arrays,
+        )
+        Erebus.solve_gravity!(st, c_sf, cfg_sf; F_grav=ws.F_grav, RP=ws.RP, SP=ws.SP)
+        Erebus.snapshot_step_start_inventories!(ws, st, cfg_sf)
+        Erebus.update_step_start_pressures!(st)
+        Erebus.solve_stokes_darcy!(st, c_sf, cfg_sf, ws; titer=1, dt_step_initial=st.dt)
+        g = st.grids
+        g.tk1 .= [
+            300.0 + 0.002 * (c_sf.xp[j] - 50_000.0) for i in 1:c_sf.Ny1, j in 1:c_sf.Nx1
+        ]
+        g.qxD .= -1.0e-7
+        fill!(g.qyD, 0.0)
+        Erebus.solve_thermal_energy!(st, c_sf, cfg_sf, ws; titer=1, DHP_pyro=nothing)
+        Q_expected = zeros(c_sf.Ny1, c_sf.Nx1)
+        rhocpf_fn = Erebus.fluid_heat_capacity(cfg_sf)
+        compute_fluid_advection_heat!(
+            Q_expected,
+            g.tk1,
+            g.qxD,
+            g.qyD,
+            rhocpf_fn;
+            coords=c_sf,
+            spherical_flow=true,
+            xcenter=50_000.0,
+            ycenter=50_000.0,
+        )
+        @test isapprox(g.Q_fluid_grid, Q_expected; rtol=1.0e-12)
+        Q_unweighted = zeros(c_sf.Ny1, c_sf.Nx1)
+        compute_fluid_advection_heat!(
+            Q_unweighted, g.tk1, g.qxD, g.qyD, rhocpf_fn; coords=c_sf
+        )
+        @test !isapprox(g.Q_fluid_grid, Q_unweighted; rtol=1.0e-2)
+
+        # Verify postprocess_hydromechanical_solution! wires spherical_flow into dt bound
+        ic_dt, jc_dt = 9, 10
+        fill!(ws.S, 0.0)
+        ws.S[6 * ((jc_dt - 1) * c_sf.Ny1 + ic_dt - 1) + 4] = -2.5e-4
+        fill!(g.PHIX, 1.0)
+        fill!(g.PHIY, 1.0)
+        fill!(g.RHOCP, 1.0e5)
+        fill!(g.tk1, 450.0)
+        g.tk1[ic_dt, jc_dt] = 300.0
+        fill!(g.DT0, 0.0)
+        st.dt = 1.0e12
+        Erebus.postprocess_hydromechanical_solution!(
+            st,
+            c_sf,
+            cfg_sf,
+            ws;
+            titer=1,
+            iplast=1,
+            dt_step_initial=1.0e12,
+            cur_betasolid=cfg_sf.poroelasticity.betasolid,
+            cur_betafluid=cfg_sf.poroelasticity.betafluid,
+        )
+        _, mE_dt, _, _, _ = Erebus.flow_metric_face_weights(
+            ic_dt, jc_dt, c_sf; xcenter=50_000.0, ycenter=50_000.0
+        )
+        rate_dt_2d = rhocpf_fn(450.0) * 2.5e-4 / (g.RHOCP[ic_dt, jc_dt] * c_sf.dx)
+        @test isapprox(st.dt, 1.0 / (mE_dt * rate_dt_2d); rtol=1.0e-12)
+        @test !isapprox(st.dt, 1.0 / rate_dt_2d; rtol=0.10)
+    end
+end

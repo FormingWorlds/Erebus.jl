@@ -223,6 +223,7 @@ function telescope_marker_arrays!(
     Xmin_nitride_m::Union{Nothing,AbstractVector{<:Real}}=nothing,
     Xmin_metal_matrix_m::Union{Nothing,AbstractVector{<:Real}}=nothing,
     t_accreted::Union{Nothing,AbstractVector{<:Real}}=nothing,
+    k_hydro_m::Union{Nothing,AbstractVector{<:Real}}=nothing,
     materials::Union{Nothing,MaterialConfig}=nothing,
     hcnspo_props=nothing,
     F_extract_m::Union{Nothing,AbstractVector{<:Real}}=nothing,
@@ -364,6 +365,7 @@ function telescope_marker_arrays!(
                         push_if_not_nothing!(Xmin_nitride_m)
                         push_if_not_nothing!(Xmin_metal_matrix_m)
                         push_if_not_nothing!(t_accreted)
+                        push_if_not_nothing!(k_hydro_m)
                         push_if_not_nothing!(F_extract_m)
                         push_if_not_nothing!(s33m)
                         if w3d_m !== nothing
@@ -447,6 +449,7 @@ function telescope_marker_arrays!(
     Xmin_metal_matrix_m = haskey(grps, :phase) ? grps[:phase].Xmin_metal_matrix_m : nothing
 
     t_accreted = haskey(grps, :accretion) ? grps[:accretion].t_accreted : nothing
+    k_hydro_m = haskey(grps, :hydrothermal) ? grps[:hydrothermal].k_hydro_m : nothing
 
     d_IW_amb = if cfg !== nothing && hasproperty(cfg, :volatiles)
         cfg.volatiles.fO2_delta_IW
@@ -523,6 +526,7 @@ function telescope_marker_arrays!(
         Xmin_nitride_m=Xmin_nitride_m,
         Xmin_metal_matrix_m=Xmin_metal_matrix_m,
         t_accreted=t_accreted,
+        k_hydro_m=k_hydro_m,
         hcnspo_props=hcnspo_props,
         F_extract_m=F_extract_m,
         X_graphite_m=X_graphite_m,

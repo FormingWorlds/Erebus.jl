@@ -571,7 +571,15 @@ function postprocess_hydromechanical_solution!(
     )
     # The explicit fluid heat term of the thermal step stays bounded for dt <= 1 / rate
     fluid_heat_rate = fluid_advection_inflow_rate(
-        g.tk1, g.qxD, g.qyD, g.RHOCP, fluid_heat_capacity(cfg); coords=coords
+        g.tk1,
+        g.qxD,
+        g.qyD,
+        g.RHOCP,
+        fluid_heat_capacity(cfg);
+        coords=coords,
+        spherical_flow=cfg.geometry.spherical_flow,
+        xcenter=state.accumulators.xcenter,
+        ycenter=state.accumulators.ycenter,
     )
     # Without pore water (henke2012) APHI, the pore-water heat and the Darcy velocity
     # change no marker, so none of them limits the time step

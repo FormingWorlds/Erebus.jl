@@ -941,18 +941,19 @@ using TOML
         @test ktotalm_offcenter[1] ≈ ktotalm[1] rtol = 0.05
 
         # Staggered flux face averaging verification:
-        # Non-uniform faces (2e-4, 0.0) average to 1e-4, matching uniform faces (1e-4, 1e-4)
+        # Non-uniform faces (2e-4, 0.0) around cell (i_m2, j_m2) average to 1e-4,
+        # matching uniform faces (1e-4, 1e-4)
         qxD_staggered = zeros(coords.Ny1, coords.Nx1)
         qyD_staggered = zeros(coords.Ny1, coords.Nx1)
-        j_m2 = clamp(Int(floor(50000.0 / coords.dx)) + 1, 1, coords.Nx)
-        i_m2 = clamp(Int(floor(75000.0 / coords.dy)) + 1, 1, coords.Ny)
-        qxD_staggered[i_m2, j_m2] = 2.0e-4
-        qxD_staggered[i_m2, max(1, j_m2 - 1)] = 0.0
+        j_m2 = clamp(Int(floor(50000.0 / coords.dx)) + 1, 1, coords.Nx - 1)
+        i_m2 = clamp(Int(floor(75000.0 / coords.dy)) + 1, 1, coords.Ny - 1)
+        qxD_staggered[i_m2 + 1, j_m2] = 2.0e-4
+        qxD_staggered[i_m2 + 1, j_m2 + 1] = 0.0
 
         qxD_uniform = zeros(coords.Ny1, coords.Nx1)
         qyD_uniform = zeros(coords.Ny1, coords.Nx1)
-        qxD_uniform[i_m2, j_m2] = 1.0e-4
-        qxD_uniform[i_m2, max(1, j_m2 - 1)] = 1.0e-4
+        qxD_uniform[i_m2 + 1, j_m2] = 1.0e-4
+        qxD_uniform[i_m2 + 1, j_m2 + 1] = 1.0e-4
 
         ktotalm_staggered = zeros(1)
         compute_marker_properties!(
@@ -1039,5 +1040,630 @@ using TOML
             2.0, 400.0, 0.35, 1; cfg=HydrothermalConfig(H_layer=12000.0), H_eff=12000.0
         )
         @test k_heff_nothing ≈ k_heff_explicit rtol = 1.0e-6
+    end
+
+    @testset "Dedicated HydrothermalGroup Picard Convergence, Isolation, and Staggered Peclet" begin
+        using StaticArrays
+
+        @testset "Picard relaxation converges across repeated P2M passes in all P2M modes" begin
+            for mode_pic in (:tiled, :buffered, :serial)
+                cfg_pic = SimulationConfig(;
+                    grid=GridConfig(; Nx=17, Ny=17, xsize=100_000.0, ysize=100_000.0),
+                    geometry=GeometryConfig(;
+                        rplanet=40_000.0,
+                        rcrust=40_000.0,
+                        xcenter=50_000.0,
+                        ycenter=50_000.0,
+                    ),
+                    solver=SolverConfig(; p2m_mode=mode_pic),
+                    hydrothermal=HydrothermalConfig(;
+                        active=true,
+                        dynamic_gravity=false,
+                        dynamic_layer_depth=false,
+                        dynamic_peclet=false,
+                        gravity=0.5,
+                        H_layer=10_000.0,
+                        picard_damping=0.5,
+                    ),
+                    reaction=ReactionConfig(; active=false),
+                )
+                st, coords_p, ws, tel, _ = init_simulation(cfg_pic; output_path=mktempdir())
+                tel !== nothing && close(tel)
+                @test haskey(st.markers.groups, :hydrothermal)
+                rock_idx = findfirst(==(1), st.markers.core.tm)::Int
+                st.markers.core.tkm .= 400.0
+                st.markers.core.phim .= 0.35
+
+                # Target conductivity at picard_damping = 1.0
+                cfg_target = HydrothermalConfig(;
+                    active=true,
+                    dynamic_gravity=false,
+                    dynamic_layer_depth=false,
+                    dynamic_peclet=false,
+                    gravity=0.5,
+                    H_layer=10_000.0,
+                    picard_damping=1.0,
+                )
+                k_lat = Erebus.ktotal(3.0, 50.0, 0.35)
+                k_target = apply_hydrothermal_convection_closure(
+                    k_lat,
+                    400.0,
+                    0.35,
+                    1;
+                    cfg=cfg_target,
+                    phim0=cfg_pic.thermodynamics.phim0,
+                )
+                # Pass 1 on zero-initialized k_hydro_m passes k_prev = nothing (k_prev_val = k_lat),
+                # giving 0.5 * k_lat + 0.5 * k_target, and subsequent passes decay by 0.5^n
+                @test all(iszero, st.markers.groups.hydrothermal.k_hydro_m)
+                errs = Float64[]
+                for _ in 1:10
+                    Erebus.interpolate_markers_to_grid!(
+                        st,
+                        coords_p,
+                        cfg_pic;
+                        p2m_workspace=ws.p2m,
+                        thread_buffers=ws.thread_buffers,
+                        interp_arrays=ws.interp_arrays,
+                    )
+                    push!(errs, abs(st.markers.core.ktotalm[rock_idx] - k_target))
+                end
+                @test isapprox(errs[1], 0.5 * abs(k_lat - k_target); rtol=1.0e-10)
+                @test isapprox(errs[2] / errs[1], 0.5; rtol=1.0e-10)
+                @test isapprox(errs[10], (0.5^10) * abs(k_lat - k_target); rtol=1.0e-8)
+                @test isapprox(st.markers.core.ktotalm[rock_idx], k_target; rtol=2.0e-3)
+
+                # Freezing pore water, entering the metallic core, or air markers reset k_hydro_m to 0
+                air_idx = findfirst(==(3), st.markers.core.tm)::Int
+                @test isapprox(
+                    st.markers.groups.hydrothermal.k_hydro_m[air_idx], 0.0; atol=1.0e-14
+                )
+                st.markers.core.tkm[rock_idx] = 250.0
+                Erebus.interpolate_markers_to_grid!(
+                    st,
+                    coords_p,
+                    cfg_pic;
+                    p2m_workspace=ws.p2m,
+                    thread_buffers=ws.thread_buffers,
+                    interp_arrays=ws.interp_arrays,
+                )
+                k_lat_frozen = Erebus.ktotal(3.0, 50.0, 0.35)
+                @test isapprox(
+                    st.markers.core.ktotalm[rock_idx], k_lat_frozen; rtol=1.0e-12
+                )
+                @test isapprox(
+                    st.markers.groups.hydrothermal.k_hydro_m[rock_idx], 0.0; atol=1.0e-14
+                )
+
+                # Core-interior marker (r_m <= rcore) resets k_hydro_m immediately
+                st.markers.core.tkm[rock_idx] = 400.0
+                st.markers.core.xm[rock_idx] = 50_000.0
+                st.markers.core.ym[rock_idx] = 50_000.0
+                st.markers.groups.hydrothermal.k_hydro_m[rock_idx] = 15.0
+                st.accumulators.rplanet = 40_000.0
+                st.accumulators.rcore = 20_000.0
+                st.accumulators.xcenter = 50_000.0
+                st.accumulators.ycenter = 50_000.0
+                Erebus.interpolate_markers_to_grid!(
+                    st,
+                    coords_p,
+                    cfg_pic;
+                    p2m_workspace=ws.p2m,
+                    thread_buffers=ws.thread_buffers,
+                    interp_arrays=ws.interp_arrays,
+                )
+                @test isapprox(st.markers.core.ktotalm[rock_idx], k_lat; rtol=1.0e-12)
+                @test isapprox(
+                    st.markers.groups.hydrothermal.k_hydro_m[rock_idx], 0.0; atol=1.0e-14
+                )
+
+                # Subcritical marker (Nu = 1) tracks changing k_lattice with zero lag
+                st.accumulators.rcore = 0.0
+                st.markers.core.tkm[rock_idx] = 280.0
+                st.markers.core.phim[rock_idx] = 0.02
+                st.markers.groups.hydrothermal.k_hydro_m[rock_idx] = 0.0
+                Erebus.interpolate_markers_to_grid!(
+                    st,
+                    coords_p,
+                    cfg_pic;
+                    p2m_workspace=ws.p2m,
+                    thread_buffers=ws.thread_buffers,
+                    interp_arrays=ws.interp_arrays,
+                )
+                @test isapprox(
+                    st.markers.groups.hydrothermal.k_hydro_m[rock_idx], 1.0; rtol=1.0e-12
+                )
+                st.markers.core.phim[rock_idx] = 0.005
+                k_lat_compacted = Erebus.ktotal(3.0, 50.0, 0.005)
+                Erebus.interpolate_markers_to_grid!(
+                    st,
+                    coords_p,
+                    cfg_pic;
+                    p2m_workspace=ws.p2m,
+                    thread_buffers=ws.thread_buffers,
+                    interp_arrays=ws.interp_arrays,
+                )
+                @test isapprox(
+                    st.markers.core.ktotalm[rock_idx], k_lat_compacted; rtol=1.0e-12
+                )
+            end
+        end
+
+        @testset "Hydrothermal memory stays isolated from metal blending and checkpoint / rollback" begin
+            out_dir = mktempdir()
+            cfg_iso = SimulationConfig(;
+                grid=GridConfig(; Nx=13, Ny=13, xsize=100_000.0, ysize=100_000.0),
+                geometry=GeometryConfig(;
+                    rplanet=40_000.0, rcrust=40_000.0, xcenter=50_000.0, ycenter=50_000.0
+                ),
+                coreformation=CoreFormationConfig(;
+                    percolation_active=true, k_metal=40.0, Xfe_bulk=0.20
+                ),
+                hydrothermal=HydrothermalConfig(;
+                    active=true,
+                    dynamic_gravity=false,
+                    dynamic_layer_depth=false,
+                    dynamic_peclet=false,
+                    gravity=0.5,
+                    H_layer=10_000.0,
+                    picard_damping=0.5,
+                ),
+                reaction=ReactionConfig(; active=false),
+                output=OutputConfig(; output_dir=out_dir, savematstep=1, visstep=10000),
+                time=TimeConfig(; n_steps=1, dt_initial=1000.0, dt_longest=1000.0),
+            )
+            st, coords_i, ws, tel, _ = init_simulation(cfg_iso; output_path=out_dir)
+            tel !== nothing && close(tel)
+            m_idx = findfirst(==(1), st.markers.core.tm)
+            st.markers.core.tkm .= 380.0
+            st.markers.core.phim .= 0.35
+            k_lat = Erebus.ktotal(3.0, 50.0, 0.35)
+            k_target = apply_hydrothermal_convection_closure(
+                k_lat,
+                380.0,
+                0.35,
+                1;
+                cfg=HydrothermalConfig(;
+                    active=true,
+                    dynamic_gravity=false,
+                    dynamic_layer_depth=false,
+                    dynamic_peclet=false,
+                    gravity=0.5,
+                    H_layer=10_000.0,
+                    picard_damping=1.0,
+                ),
+                phim0=cfg_iso.thermodynamics.phim0,
+            )
+            for _ in 1:40
+                Erebus.interpolate_markers_to_grid!(
+                    st,
+                    coords_i,
+                    cfg_iso;
+                    p2m_workspace=ws.p2m,
+                    thread_buffers=ws.thread_buffers,
+                    interp_arrays=ws.interp_arrays,
+                )
+            end
+            # k_hydro_m holds pure enhancement ratio k_target / k_lat (unpolluted by k_metal = 40),
+            # while ktotalm holds metal_blended_conductivity(k_target, 40.0, 0.20)
+            nu_target = k_target / k_lat
+            @test isapprox(
+                st.markers.groups.hydrothermal.k_hydro_m[m_idx], nu_target; rtol=1.0e-10
+            )
+            k_expected_blended = Erebus.metal_blended_conductivity(k_target, 40.0, 0.20)
+            @test isapprox(st.markers.core.ktotalm[m_idx], k_expected_blended; rtol=1.0e-10)
+
+            # Snapshot / restore rollback preserves k_hydro_m
+            snap = Erebus.snapshot_step_state(st, coords_i, ws)
+            Erebus.snapshot_step_state!(snap, st, coords_i, ws)
+            st.markers.groups.hydrothermal.k_hydro_m[m_idx] = 1.234
+            coords_ref = Ref(coords_i)
+            Erebus.restore_step_state!(st, coords_ref, ws, snap)
+            @test isapprox(
+                st.markers.groups.hydrothermal.k_hydro_m[m_idx], nu_target; rtol=1.0e-12
+            )
+
+            # Checkpoint roundtrip preserves k_hydro_m, missing key zero-initializes, and bad length throws
+            st.timestep = 1
+            Erebus.save_state(out_dir, st, coords_i, cfg_iso)
+            jld_path = joinpath(out_dir, "output_00001.jld2")
+            loaded, _, _ = Erebus.load_simulation_state(jld_path; cfg=cfg_iso)
+            @test haskey(loaded.markers.groups, :hydrothermal)
+            @test isapprox(
+                loaded.markers.groups.hydrothermal.k_hydro_m[m_idx], nu_target; rtol=1.0e-12
+            )
+            raw_ckpt = Erebus.load_state(jld_path)
+            delete!(raw_ckpt, "k_hydro_m")
+            restored_missing = Erebus.restore_checkpoint_markers(
+                raw_ckpt, loaded.markers.core, cfg_iso
+            )
+            @test all(iszero, restored_missing.groups.hydrothermal.k_hydro_m)
+            raw_ckpt["k_hydro_m"] = [1.0, 2.0]
+            @test_throws Erebus.CheckpointError Erebus.restore_checkpoint_markers(
+                raw_ckpt, loaded.markers.core, cfg_iso
+            )
+
+            # Restoring an active checkpoint with hydrothermal.active = false omits :hydrothermal
+            cfg_off = SimulationConfig(;
+                grid=cfg_iso.grid,
+                geometry=cfg_iso.geometry,
+                coreformation=cfg_iso.coreformation,
+                hydrothermal=HydrothermalConfig(; active=false),
+                reaction=ReactionConfig(; active=false),
+            )
+            loaded_off, _, _ = Erebus.load_simulation_state(
+                jld_path; cfg=cfg_off, force_restart_config=true
+            )
+            @test !haskey(loaded_off.markers.groups, :hydrothermal)
+
+            # Legacy kwargs checkpoint helper and _reconstruct_checkpoint_marker_arrays roundtrip
+            kw_dict = Erebus._collect_checkpoint_marker_dict(
+                nothing;
+                xm=st.markers.core.xm,
+                ym=st.markers.core.ym,
+                tm=st.markers.core.tm,
+                tkm=st.markers.core.tkm,
+                sxxm=st.markers.core.sxxm,
+                sxym=st.markers.core.sxym,
+                etavpm=st.markers.core.etavpm,
+                phim=st.markers.core.phim,
+                rhototalm=st.markers.core.rhototalm,
+                rhocptotalm=st.markers.core.rhocptotalm,
+                etatotalm=st.markers.core.etatotalm,
+                hrtotalm=st.markers.core.hrtotalm,
+                ktotalm=st.markers.core.ktotalm,
+                tkm_rhocptotalm=st.markers.core.tkm_rhocptotalm,
+                etafluidcur_inv_kphim=st.markers.core.etafluidcur_inv_kphim,
+                inv_gggtotalm=st.markers.core.inv_gggtotalm,
+                fricttotalm=st.markers.core.fricttotalm,
+                cohestotalm=st.markers.core.cohestotalm,
+                tenstotalm=st.markers.core.tenstotalm,
+                rhofluidcur=st.markers.core.rhofluidcur,
+                alphasolidcur=st.markers.core.alphasolidcur,
+                alphafluidcur=st.markers.core.alphafluidcur,
+                XWsolidm0=st.markers.core.XWsolidm0,
+                hydrothermal_props=st.markers.groups.hydrothermal,
+            )
+            @test isapprox(kw_dict[:k_hydro_m][m_idx], nu_target; rtol=1.0e-12)
+            recon_m = Erebus._reconstruct_checkpoint_marker_arrays(
+                st.markers.core,
+                (;
+                    Xfem=nothing,
+                    Xfem0=nothing,
+                    Xfe_bulk=nothing,
+                    XH2Om=nothing,
+                    XCm=nothing,
+                    XNm=nothing,
+                    XSm=nothing,
+                    Fm=nothing,
+                    F_extract_m=nothing,
+                    X_graphite_m=nothing,
+                    Xfe_H_m=nothing,
+                    Xfe_C_m=nothing,
+                    Xfe_N_m=nothing,
+                    Xfe_S_m=nothing,
+                    redox_props=nothing,
+                    hcnspo_props=nothing,
+                    Xmin_troilite_m=nothing,
+                    Xmin_schreibersite_m=nothing,
+                    Xmin_cohenite_m=nothing,
+                    Xmin_graphite_m=nothing,
+                    Xmin_nitride_m=nothing,
+                    Xmin_metal_matrix_m=nothing,
+                    t_accreted=nothing,
+                    porosity_props=nothing,
+                    hydrothermal_props=Erebus.HydrothermalGroup(
+                        fill(19.5, length(st.markers.core.xm))
+                    ),
+                ),
+                length(st.markers.core.xm),
+            )
+            @test isapprox(recon_m.groups.hydrothermal.k_hydro_m[1], 19.5; rtol=1.0e-12)
+
+            # Missing :hydrothermal group with hydrothermal.active = true throws ArgumentError in P2M
+            st_no_grp = deepcopy(loaded_off)
+            @test_throws ArgumentError Erebus.interpolate_markers_to_grid!(
+                st_no_grp,
+                coords_i,
+                cfg_iso;
+                p2m_workspace=ws.p2m,
+                thread_buffers=ws.thread_buffers,
+                interp_arrays=ws.interp_arrays,
+            )
+
+            # Full compute_marker_properties! with melting.soft_turbulence + hydrothermal keeps k_hydro_m pure
+            ktot_st = [0.0]
+            kh_st = [0.0]
+            compute_marker_properties!(
+                1,
+                [1],
+                [1750.0],
+                zeros(1),
+                zeros(1),
+                zeros(1),
+                zeros(1),
+                ktot_st,
+                zeros(1),
+                zeros(1),
+                Float64[0.0, 0.0, 0.0],
+                Float64[0.0, 0.0, 0.0],
+                [0.35],
+                [0.0],
+                9,
+                zeros(1);
+                melting_active=true,
+                soft_turbulence=true,
+                hydrothermal_active=true,
+                hydrothermal_cfg=HydrothermalConfig(;
+                    active=true,
+                    dynamic_gravity=false,
+                    dynamic_layer_depth=false,
+                    dynamic_peclet=false,
+                    gravity=0.5,
+                    H_layer=10_000.0,
+                    picard_damping=1.0,
+                ),
+                k_hydro_m=kh_st,
+                phim0_val=cfg_iso.thermodynamics.phim0,
+            )
+            k_hydro_1750 = apply_hydrothermal_convection_closure(
+                k_lat,
+                1750.0,
+                0.35,
+                1;
+                cfg=HydrothermalConfig(;
+                    active=true,
+                    dynamic_gravity=false,
+                    dynamic_layer_depth=false,
+                    dynamic_peclet=false,
+                    gravity=0.5,
+                    H_layer=10_000.0,
+                    picard_damping=1.0,
+                ),
+                phim0=cfg_iso.thermodynamics.phim0,
+            )
+            @test isapprox(kh_st[1], k_hydro_1750 / k_lat; rtol=1.0e-12)
+            @test ktot_st[1] >= k_hydro_1750
+            @test !isapprox(ktot_st[1], k_hydro_1750; rtol=1.0e-2)
+
+            # Direct _apply_marker_hydrothermal! max-selection check when k_soft < k_hydro vs k_soft > k_hydro
+            ktot_buf = [5000.0]
+            kh_buf = [0.0]
+            Erebus._apply_marker_hydrothermal!(
+                1,
+                1,
+                380.0,
+                0.35,
+                k_lat,
+                ktot_buf;
+                k_hydro_m=kh_buf,
+                hydrothermal_cfg=HydrothermalConfig(;
+                    active=true,
+                    dynamic_gravity=false,
+                    dynamic_layer_depth=false,
+                    dynamic_peclet=false,
+                    gravity=0.5,
+                    H_layer=10_000.0,
+                    picard_damping=1.0,
+                ),
+                phim0_val=cfg_iso.thermodynamics.phim0,
+                use_max_with_current=true,
+            )
+            @test isapprox(kh_buf[1], nu_target; rtol=1.0e-12)
+            @test isapprox(ktot_buf[1], 5000.0; rtol=1.0e-12)
+            ktot_buf[1] = 1.0
+            Erebus._apply_marker_hydrothermal!(
+                1,
+                1,
+                380.0,
+                0.35,
+                k_lat,
+                ktot_buf;
+                k_hydro_m=kh_buf,
+                hydrothermal_cfg=HydrothermalConfig(;
+                    active=true,
+                    dynamic_gravity=false,
+                    dynamic_layer_depth=false,
+                    dynamic_peclet=false,
+                    gravity=0.5,
+                    H_layer=10_000.0,
+                    picard_damping=1.0,
+                ),
+                phim0_val=cfg_iso.thermodynamics.phim0,
+                use_max_with_current=true,
+            )
+            @test isapprox(ktot_buf[1], k_target; rtol=1.0e-12)
+
+            # Replenish copies donor k_hydro_m != 0, accretion resets to 0, and telescoping grows array
+            st.markers.groups.hydrothermal.k_hydro_m .= 17.5
+            cell66 = findall(1:length(st.markers)) do m
+                5.0 * coords_i.dx <= st.markers.core.xm[m] < 6.0 * coords_i.dx &&
+                    5.0 * coords_i.dy <= st.markers.core.ym[m] < 6.0 * coords_i.dy
+            end
+            st.markers.core.xm[cell66] .= -1.0e6
+            Erebus.replenish!(st, coords_i, cfg_iso; mdis=ws.mdis, mnum=ws.mnum)
+            @test length(st.markers.groups.hydrothermal.k_hydro_m) == length(st.markers)
+            @test isapprox(
+                st.markers.groups.hydrothermal.k_hydro_m[end], 17.5; rtol=1.0e-12
+            )
+
+            Erebus.advance_accretion_boundary!(
+                40_000.0,
+                5_000.0,
+                st.markers;
+                xcenter=50_000.0,
+                ycenter=50_000.0,
+                T_accreted=250.0,
+                phi_accreted=0.30,
+                current_time=0.0,
+                cfg=cfg_iso,
+            )
+            accreted_idx = findall(1:length(st.markers)) do m
+                r_m = hypot(
+                    st.markers.core.xm[m] - 50_000.0, st.markers.core.ym[m] - 50_000.0
+                )
+                40_000.0 < r_m <= 45_000.0 && st.markers.core.tm[m] < 3
+            end
+            @test !isempty(accreted_idx)
+            @test length(st.markers.groups.hydrothermal.k_hydro_m) == length(st.markers)
+            @test all(
+                m -> isapprox(
+                    st.markers.groups.hydrothermal.k_hydro_m[m], 0.0; atol=1.0e-14
+                ),
+                accreted_idx,
+            )
+
+            cfg_tele = SimulationConfig(;
+                grid=GridConfig(; Nx=13, Ny=13, xsize=100_000.0, ysize=100_000.0),
+                geometry=GeometryConfig(;
+                    rplanet=40_000.0, rcrust=40_000.0, xcenter=50_000.0, ycenter=50_000.0
+                ),
+                hydrothermal=HydrothermalConfig(; active=true),
+                telescoping=TelescopingConfig(; active=true, buffer_markers_per_cell=4),
+                reaction=ReactionConfig(; active=false),
+            )
+            st_t, c_t, ws_t, tel_t, _ = init_simulation(cfg_tele; output_path=mktempdir())
+            tel_t !== nothing && close(tel_t)
+            n_old_t = length(st_t.markers)
+            st_t.markers.groups.hydrothermal.k_hydro_m .= 12.5
+            new_c = GridCoordinates(25, 25; xsize=200_000.0, ysize=200_000.0)
+            n_tele = Erebus.telescope_marker_arrays!(
+                st_t.markers; old_coords=c_t, new_coords=new_c, cfg=cfg_tele
+            )
+            @test n_tele > n_old_t
+            @test length(st_t.markers.groups.hydrothermal.k_hydro_m) == n_tele
+            @test isapprox(
+                st_t.markers.groups.hydrothermal.k_hydro_m[1], 12.5; rtol=1.0e-12
+            )
+            @test isapprox(
+                st_t.markers.groups.hydrothermal.k_hydro_m[end], 0.0; atol=1.0e-14
+            )
+        end
+
+        @testset "Staggered cell-Peclet localization across tiled, buffered, and serial P2M" begin
+            for mode_p2m in (:tiled, :buffered, :serial)
+                cfg_pe = SimulationConfig(;
+                    grid=GridConfig(; Nx=17, Ny=17, xsize=80_000.0, ysize=80_000.0),
+                    geometry=GeometryConfig(;
+                        rplanet=35_000.0,
+                        rcrust=35_000.0,
+                        xcenter=40_000.0,
+                        ycenter=40_000.0,
+                    ),
+                    solver=SolverConfig(; p2m_mode=mode_p2m),
+                    hydrothermal=HydrothermalConfig(;
+                        active=true,
+                        dynamic_gravity=false,
+                        dynamic_layer_depth=false,
+                        dynamic_peclet=true,
+                        gravity=0.5,
+                        H_layer=10_000.0,
+                        picard_damping=1.0,
+                    ),
+                    reaction=ReactionConfig(; active=false),
+                )
+                st, c_pe, ws, tel, _ = init_simulation(cfg_pe; output_path=mktempdir())
+                tel !== nothing && close(tel)
+                st.markers.core.tkm .= 400.0
+                st.markers.core.phim .= 0.35
+                fill!(st.grids.qxD, 0.0)
+                fill!(st.grids.qyD, 0.0)
+
+                # Localize strong Darcy flux strictly on the West and East Vx faces of cell (8, 8),
+                # which sit at staggered indices (i_p, j_p - 1) = (9, 8) and (i_p, j_p) = (9, 9)
+                ic, jc = 8, 8
+                st.grids.qxD[ic + 1, jc] = 2.0e-4
+                st.grids.qxD[ic + 1, jc + 1] = 2.0e-4
+
+                Erebus.interpolate_markers_to_grid!(
+                    st,
+                    c_pe,
+                    cfg_pe;
+                    p2m_workspace=ws.p2m,
+                    thread_buffers=ws.thread_buffers,
+                    interp_arrays=ws.interp_arrays,
+                )
+
+                # Markers inside cell (8, 8) are damped to k_lattice, while markers inside cell (6, 6) are undamped
+                in_88 = findall(1:length(st.markers)) do m
+                    st.markers.core.tm[m] < 3 &&
+                        clamp(
+                            floor(Int, st.markers.core.xm[m] / c_pe.dx) + 1, 1, c_pe.Nx - 1
+                        ) == jc &&
+                        clamp(
+                            floor(Int, st.markers.core.ym[m] / c_pe.dy) + 1, 1, c_pe.Ny - 1
+                        ) == ic
+                end
+                in_66 = findall(1:length(st.markers)) do m
+                    st.markers.core.tm[m] < 3 &&
+                        clamp(
+                            floor(Int, st.markers.core.xm[m] / c_pe.dx) + 1, 1, c_pe.Nx - 1
+                        ) == 6 &&
+                        clamp(
+                            floor(Int, st.markers.core.ym[m] / c_pe.dy) + 1, 1, c_pe.Ny - 1
+                        ) == 6
+                end
+                @test !isempty(in_88)
+                @test !isempty(in_66)
+                k_lat = Erebus.ktotal(3.0, 50.0, 0.35)
+                @test all(
+                    m -> isapprox(st.markers.core.ktotalm[m], k_lat; rtol=1.0e-3), in_88
+                )
+                @test all(m -> st.markers.core.ktotalm[m] > 5.0 * k_lat, in_66)
+
+                # Mirror check on North and South Vy faces of cell (8, 8) at (ic, jc+1) and (ic+1, jc+1)
+                fill!(st.grids.qxD, 0.0)
+                fill!(st.grids.qyD, 0.0)
+                st.grids.qyD[ic, jc + 1] = 2.0e-4
+                st.grids.qyD[ic + 1, jc + 1] = 2.0e-4
+                Erebus.interpolate_markers_to_grid!(
+                    st,
+                    c_pe,
+                    cfg_pe;
+                    p2m_workspace=ws.p2m,
+                    thread_buffers=ws.thread_buffers,
+                    interp_arrays=ws.interp_arrays,
+                )
+                @test all(
+                    m -> isapprox(st.markers.core.ktotalm[m], k_lat; rtol=1.0e-3), in_88
+                )
+                @test all(m -> st.markers.core.ktotalm[m] > 5.0 * k_lat, in_66)
+            end
+        end
+
+        @testset "compute_marker_properties! honors custom MaterialConfig.rhofluidm" begin
+            rho_custom = SVector{3,Float64}(1150.0, 1220.0, 1.0)
+            alpha_custom = SVector{3,Float64}(2.0e-4, 3.0e-4, 0.0)
+            rhofluidcur = zeros(2)
+            rhototalm = zeros(2)
+            for m in 1:2
+                compute_marker_properties!(
+                    m,
+                    [1, 2],
+                    [373.0, 423.0],
+                    rhototalm,
+                    zeros(2),
+                    zeros(2),
+                    zeros(2),
+                    zeros(2),
+                    zeros(2),
+                    zeros(2),
+                    Float64[0.0, 0.0, 0.0],
+                    Float64[0.0, 0.0, 0.0],
+                    [0.25, 0.30],
+                    [0.0, 0.0],
+                    9,
+                    rhofluidcur;
+                    rhofluidm_val=rho_custom,
+                    alphafluidm_val=alpha_custom,
+                    tmfluidphase_val=273.0,
+                    thermal_buoyancy=true,
+                )
+            end
+            expected_rho1 = 1150.0 * (1.0 - 2.0e-4 * (373.0 - 273.0))
+            expected_rho2 = 1220.0 * (1.0 - 3.0e-4 * (423.0 - 273.0))
+            @test isapprox(rhofluidcur[1], expected_rho1; rtol=1.0e-12)
+            @test isapprox(rhofluidcur[2], expected_rho2; rtol=1.0e-12)
+        end
     end
 end

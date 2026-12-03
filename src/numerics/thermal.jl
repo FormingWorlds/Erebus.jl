@@ -382,16 +382,91 @@ end
 end
 
 """
-    compute_fluid_advection_heat!(Q, tk, qxD, qyD, rhocpf; coords)
+Return the upwind inflow volumetric heat contribution [W/m^3] across one cell face.
+
+# Arguments
+- `q`: Inward Darcy filtration flux [m/s].
+- `T_up`: Upstream node temperature [K].
+- `T_p`: Receiver P-node temperature [K].
+- `h`: Grid spacing across the face [m].
+- `rhocpf`: Fluid volumetric heat capacity function of temperature [J/(m^3 K)].
+
+# Returns
+- `Float64`: Volumetric heat rate [W/m^3]; `0.0` when `q <= 0`.
+
+# Throws
+- `DomainError`: If `q` is `NaN` or `rhocpf(T_up)` is negative or non-finite.
+"""
+@inline function _upwind_inflow_heat(q, T_up, T_p, h, rhocpf)
+    return _upwind_face_rate(q, T_up, h, rhocpf) * (T_up - T_p)
+end
+
+"""
+Validate finite planetesimal centre coordinates for spherical fluid heat advection.
+
+# Arguments
+- `spherical_flow`: Whether spherical-slice face weights are enabled (`Bool`).
+- `xcenter`, `ycenter`: Planetesimal centre coordinates [m].
+
+# Returns
+- `(xc, yc)`: `Float64` centre coordinates [m].
+
+# Throws
+- `ArgumentError`: If `spherical_flow = true` and `(xcenter, ycenter)` is non-finite.
+"""
+@inline function _validate_fluid_advection_spherical(
+    spherical_flow::Bool, xcenter::Real, ycenter::Real
+)
+    xc = Float64(xcenter)
+    yc = Float64(ycenter)
+    if spherical_flow && !(isfinite(xc) && isfinite(yc))
+        throw(ArgumentError("spherical_flow = true needs a finite xcenter and ycenter"))
+    end
+    return xc, yc
+end
+
+"""
+Return `(mW, mE, mN, mS)` inflow face multipliers `[-]` for P-node `(i, j)`.
+
+# Arguments
+- `spherical_flow`: Whether spherical-slice face weights are enabled (`Bool`).
+- `i`, `j`: Interior P-node indices (`Int`).
+- `coords`: Staggered grid coordinates (`GridCoordinates`).
+- `xc`, `yc`: Planetesimal centre coordinates [m].
+
+# Returns
+- `NTuple{4,Float64}`: West, east, north, and south face multipliers `[-]`.
+
+# Throws
+- `DomainError`: If `spherical_flow = true` and `(xc, yc)` or grid coordinates are non-finite.
+"""
+@inline function _fluid_advection_face_weights(
+    spherical_flow::Bool, i::Int, j::Int, coords::GridCoordinates, xc::Float64, yc::Float64
+)
+    if spherical_flow
+        w = flow_metric_face_weights(i, j, coords; xcenter=xc, ycenter=yc)
+        return w[1], w[2], w[3], w[4]
+    end
+    return 1.0, 1.0, 1.0, 1.0
+end
+
+"""
+    compute_fluid_advection_heat!(
+        Q, tk, qxD, qyD, rhocpf;
+        coords=default_grid_coordinates(), spherical_flow=false, xcenter=NaN, ycenter=NaN
+    )
 
 Compute the volumetric heat rate from pore fluid advection at interior P nodes.
 
-Each face with inflow adds `rhocpf(T_up) * |q| * (T_up - T) / h`, the first-order upwind
-form of `-rhocp_f q . grad(T)` in the frame of the solid. Outflow faces add nothing. An
-explicit step with this source alone brings a node no further than its upstream nodes while
-the sum over inflow faces of `rhocpf(T_up) * |q| * dt / (RHOCP * h)` stays at or below 1. The
-form is first order and adds a numerical diffusivity of about `|q_x| dx / 2` in x and
-`|q_y| dy / 2` in y, scaled by the fluid to bulk heat capacity ratio. Ghost nodes hold zero.
+Each face with inflow adds `m_F * rhocpf(T_up) * |q| * (T_up - T) / h`, the first-order
+upwind form of `-rhocp_f q . grad(T)` in the frame of the solid, where `m_F = 1` when
+`spherical_flow = false` and `m_F = w_F / w_P` (`flow_metric_face_weights`) when
+`spherical_flow = true`. With `spherical_flow = true`, constant `rhocpf`, and zero flux on
+the outer boundary faces, the `w_P`-weighted 3-D volume sum `sum(w_P * Q * dx * dy)`
+telescopes to zero on every discrete spherical divergence-free flow. Outflow faces add
+nothing. An explicit step with this source alone brings a node no further than its upstream
+nodes while `dt * fluid_advection_inflow_rate(...)` stays at or below 1. Ghost nodes hold
+zero.
 
 # Parameters
 - `Q`: output heat rate at P nodes [W/m^3]
@@ -399,16 +474,26 @@ form is first order and adds a numerical diffusivity of about `|q_x| dx / 2` in 
 - `qxD`, `qyD`: Darcy flux at Vx and Vy nodes [m/s]
 - `rhocpf`: function of temperature that returns the fluid heat capacity [J/(m^3 K)]
 - `coords`: grid coordinates
+- `spherical_flow`: multiply inflow face rates by `m_F = w_F / w_P` (`Bool`, default `false`)
+- `xcenter`, `ycenter`: planetesimal centre coordinates [m], required finite when `spherical_flow = true`
 
 # Returns
 - `nothing`
 
 # Raises
-- `ArgumentError`: when the array sizes differ from the P grid
+- `ArgumentError`: when array sizes differ from the P grid or `spherical_flow = true` with non-finite `xcenter` or `ycenter`
 - `DomainError`: when `rhocpf` returns a negative or non-finite value on an inflow face
 """
 function compute_fluid_advection_heat!(
-    Q, tk, qxD, qyD, rhocpf; coords::GridCoordinates=default_grid_coordinates()
+    Q,
+    tk,
+    qxD,
+    qyD,
+    rhocpf;
+    coords::GridCoordinates=default_grid_coordinates(),
+    spherical_flow::Bool=false,
+    xcenter::Real=NaN,
+    ycenter::Real=NaN,
 )
     @unpack_coords coords dx dy
     grid_size = (coords.Ny1, coords.Nx1)
@@ -418,27 +503,31 @@ function compute_fluid_advection_heat!(
         size(qyD) != grid_size
         throw(ArgumentError("Q, tk, qxD and qyD must have the P grid size $grid_size"))
     end
+    xc, yc = _validate_fluid_advection_spherical(spherical_flow, xcenter, ycenter)
     fill!(Q, 0.0)
-    inflow_heat(q, T_up, T, h) = _upwind_face_rate(q, T_up, h, rhocpf) * (T_up - T)
     @inbounds for j in 2:(coords.Nx1 - 1), i in 2:(coords.Ny1 - 1)
-        T = tk[i, j]
+        mW, mE, mN, mS = _fluid_advection_face_weights(spherical_flow, i, j, coords, xc, yc)
+        T_p = tk[i, j]
         Q[i, j] =
-            inflow_heat(qxD[i, j - 1], tk[i, j - 1], T, dx_val) +
-            inflow_heat(-qxD[i, j], tk[i, j + 1], T, dx_val) +
-            inflow_heat(qyD[i - 1, j], tk[i - 1, j], T, dy_val) +
-            inflow_heat(-qyD[i, j], tk[i + 1, j], T, dy_val)
+            mW * _upwind_inflow_heat(qxD[i, j - 1], tk[i, j - 1], T_p, dx_val, rhocpf) +
+            mE * _upwind_inflow_heat(-qxD[i, j], tk[i, j + 1], T_p, dx_val, rhocpf) +
+            mN * _upwind_inflow_heat(qyD[i - 1, j], tk[i - 1, j], T_p, dy_val, rhocpf) +
+            mS * _upwind_inflow_heat(-qyD[i, j], tk[i + 1, j], T_p, dy_val, rhocpf)
     end
     return nothing
 end
 
 """
-    fluid_advection_inflow_rate(tk, qxD, qyD, RHOCP, rhocpf; coords)
+    fluid_advection_inflow_rate(
+        tk, qxD, qyD, RHOCP, rhocpf;
+        coords=default_grid_coordinates(), spherical_flow=false, xcenter=NaN, ycenter=NaN
+    )
 
 Largest inflow rate of the upwind fluid heat term over the interior P nodes [1/s].
 
-For each node the rate is the sum over inflow faces of `rhocpf(T_up) * |q| / (RHOCP * h)`,
-with the same faces and upstream temperatures as `compute_fluid_advection_heat!`. An
-explicit step with `dt * rate <= 1` keeps the node between its upstream temperatures.
+For each node the rate is the sum over inflow faces of `m_F * rhocpf(T_up) * |q| / (RHOCP * h)`,
+with the same face multipliers and upstream temperatures as `compute_fluid_advection_heat!`.
+An explicit step with `dt * rate <= 1` keeps the node between its upstream temperatures.
 
 # Parameters
 - `tk`: temperature at P nodes [K]
@@ -446,17 +535,27 @@ explicit step with `dt * rate <= 1` keeps the node between its upstream temperat
 - `RHOCP`: bulk volumetric heat capacity at P nodes [J/(m^3 K)]
 - `rhocpf`: function of temperature that returns the fluid heat capacity [J/(m^3 K)]
 - `coords`: grid coordinates
+- `spherical_flow`: multiply inflow face rates by `m_F = w_F / w_P` (`Bool`, default `false`)
+- `xcenter`, `ycenter`: planetesimal centre coordinates [m], required finite when `spherical_flow = true`
 
 # Returns
 - `Float64`: the largest rate, 0 when no face has inflow
 
 # Raises
-- `ArgumentError`: when the array sizes differ from the P grid
+- `ArgumentError`: when array sizes differ from the P grid or `spherical_flow = true` with non-finite `xcenter` or `ycenter`
 - `DomainError`: when `rhocpf` is negative or not finite on an inflow face, or `RHOCP` is
   not positive at a node with a positive inflow rate
 """
 function fluid_advection_inflow_rate(
-    tk, qxD, qyD, RHOCP, rhocpf; coords::GridCoordinates=default_grid_coordinates()
+    tk,
+    qxD,
+    qyD,
+    RHOCP,
+    rhocpf;
+    coords::GridCoordinates=default_grid_coordinates(),
+    spherical_flow::Bool=false,
+    xcenter::Real=NaN,
+    ycenter::Real=NaN,
 )
     @unpack_coords coords dx dy
     grid_size = (coords.Ny1, coords.Nx1)
@@ -466,14 +565,15 @@ function fluid_advection_inflow_rate(
         size(RHOCP) != grid_size
         throw(ArgumentError("tk, qxD, qyD and RHOCP must have the P grid size $grid_size"))
     end
-    inflow_rate(q, T_up, h) = _upwind_face_rate(q, T_up, h, rhocpf)
+    xc, yc = _validate_fluid_advection_spherical(spherical_flow, xcenter, ycenter)
     rate = 0.0
     @inbounds for j in 2:(coords.Nx1 - 1), i in 2:(coords.Ny1 - 1)
+        mW, mE, mN, mS = _fluid_advection_face_weights(spherical_flow, i, j, coords, xc, yc)
         r =
-            inflow_rate(qxD[i, j - 1], tk[i, j - 1], dx_val) +
-            inflow_rate(-qxD[i, j], tk[i, j + 1], dx_val) +
-            inflow_rate(qyD[i - 1, j], tk[i - 1, j], dy_val) +
-            inflow_rate(-qyD[i, j], tk[i + 1, j], dy_val)
+            mW * _upwind_face_rate(qxD[i, j - 1], tk[i, j - 1], dx_val, rhocpf) +
+            mE * _upwind_face_rate(-qxD[i, j], tk[i, j + 1], dx_val, rhocpf) +
+            mN * _upwind_face_rate(qyD[i - 1, j], tk[i - 1, j], dy_val, rhocpf) +
+            mS * _upwind_face_rate(-qyD[i, j], tk[i + 1, j], dy_val, rhocpf)
         r > 0.0 || continue
         RHOCP[i, j] > 0.0 || throw(
             DomainError(

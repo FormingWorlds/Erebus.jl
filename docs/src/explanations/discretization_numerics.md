@@ -75,6 +75,7 @@ Material properties, temperature, hydration state, and porosity are carried on t
    Each face with inflow adds $(\rho c_p)_f(T_\mathrm{up})\,|q_D|\,(T_\mathrm{up} - T)/h$, the first-order upwind form of $-(\rho c_p)_f\,\mathbf{q}_D \cdot \nabla T$ in the frame of the solid, where $(\rho c_p)_f$ is the volumetric heat capacity of the pore fluid.
    Taken alone, this source brings a node no lower or higher than its upstream nodes while the sum over inflow faces of $(\rho c_p)_f(T_\mathrm{up}) |q_D| \Delta t / (\rho c_p\, h)$, with the bulk $\rho c_p$ of the node, stays at or below 1. The adaptive time step enforces this sum: it limits $\Delta t$ to the inverse of the largest inflow rate over the nodes (`fluid_advection_inflow_rate`), from the Darcy fluxes that set the step.
    The form adds a numerical diffusivity of about $|q_{xD}| \Delta x / 2$ in $x$ and $|q_{yD}| \Delta y / 2$ in $y$, scaled by the ratio of fluid to bulk heat capacity.
+   With `geometry.spherical_flow = true`, each inflow face rate takes the face multiplier $m_F$ (see [Spherical Momentum and the Out-of-Plane Stress](#Spherical-Momentum-and-the-Out-of-Plane-Stress)).
 
 6. **Grid-to-Marker Pressure Interpolation and Hydrostatic Initialization**:
    At simulation initialization (`setup_simulation_markers_and_state`), interior planetesimal markers ($\mathrm{tm} < 3$) are initialized with an analytical hydrostatic pressure profile in `pfm0`:
@@ -247,15 +248,20 @@ The following parts stay on the 2-D disk with the option on:
 - Near the centre: a uniform flow across the centre leaves a residual $u_0 \cos\phi / r$ that the out-of-plane terms of a sphere would cancel.
 - The face split of the Darcy friction heating and the marker area keep the 2-D form.
 
-Two other face-flux terms take the same multipliers $m_F$ of the P cell:
+Three other face-flux terms take the same multipliers $m_F$ of the P cell:
 
 - The venting surface flux: the conductance $C_F$ of each open surface face of a rock cell becomes $m_F C_F$, as the other faces of its fluid continuity row.
   The rate $m_F C_F (P_f - P_{vent})$ is a loss per 3-D volume, so the drain limit $(\phi - \phi_{min}) / \Delta t$ and the marker porosity update use it unchanged.
 - The solid divergence of the compaction pressure in the melt segregation: $\nabla \cdot \mathbf{v}_s$ is the weighted divergence of the continuity rows.
+- The pore-fluid heat advection and its explicit time-step bound.
+  The heat rate through each inflow face, $(\rho c_p)_f (T_{\text{up}}) |q_D| / h$, is multiplied by $m_F$.
+  Here $T_{\text{up}}$ [K] is the upstream temperature, $q_D$ [m/s] is the Darcy flux through the face, and $h$ [m] is the grid spacing across the face.
+  When $(\rho c_p)_f$ is constant and the weighted divergence of the Darcy flux is zero, the term moves heat inside the 3-D body and adds no net heat; where that divergence is not zero, the term adds net heat (box below).
 
-The fluid heat advection keeps the 2-D form.
-Its upwind term is the advective form $-(\rho c_p)_f\,\mathbf{q}_D \cdot \nabla T$, which has no divergence.
-With $m_F$ on its inflow faces, a flow $q_{xD} > 0$ in $x$ gives the term $-m_W (\rho c_p)_f\, q_{xD}\, \partial_x T$, an error of $(m_W - 1)$ times the term; near the centre this error does not fall with the grid spacing.
+!!! details "Heat balance and convergence of the weighted advection"
+    For constant $(\rho c_p)_f$ and a discrete spherical divergence-free Darcy field, the 3-D volume sum $\sum_P w_P Q_{\text{fluid},P} \Delta x \Delta y$ telescopes to zero to round-off, where $Q_{\text{fluid},P}$ is the pore-fluid heat source of the P node.
+    Away from $r = 0$, $m_F = 1 + \mathcal{O}(\Delta x / r)$, so the weighted operator converges at first order in $L_2$ toward $-(\rho c_p)_f\,\mathbf{q}_D \cdot \nabla T$.
+    On the innermost ring of cells around $r = 0$, $m_F - 1 = \mathcal{O}(1)$, while the 3-D cell volume weight $w_P \Delta x \Delta y \propto \Delta x^3$ vanishes at third order (`test/test_fluid_advection_heat.jl`).
 
 The option requires `geometry.spherical_metric = true` and `solver.hydromech_solver = :direct`, and it is refused with `mpi.enable = true`.
 The config validation and the hydromechanical solve both check this.
@@ -595,7 +601,9 @@ Erebus uses a 2-D grid, a sticky-air top boundary, and 1 aqueous pore fluid phas
 - **2-D Geometry Proxy**:
   The solver computes momentum and mass conservation in 2-D Cartesian coordinates.
   The defaults bring heat conduction, inventories and gravity close to a sphere.
-  Flow is 2-D by default; `geometry.spherical_flow = true` makes the continuity rows ([Spherical Face Weights in the Continuity Rows](#Spherical-Face-Weights-in-the-Continuity-Rows)), the momentum rows, the venting surface flux and the compaction divergence ([Spherical Momentum and the Out-of-Plane Stress](#Spherical-Momentum-and-the-Out-of-Plane-Stress)) spherical.
+  Flow is 2-D by default.
+  `geometry.spherical_flow = true` gives sphere weights to the continuity rows ([Spherical Face Weights in the Continuity Rows](#Spherical-Face-Weights-in-the-Continuity-Rows)).
+  It also gives them to the momentum rows, the venting surface flux, the compaction divergence, and the pore-fluid heat advection ([Spherical Momentum and the Out-of-Plane Stress](#Spherical-Momentum-and-the-Out-of-Plane-Stress)).
   `geometry.spherical_metric = true` adds the radial conduction term of a sphere and weights metal and melt inventories by the out-of-plane length $w_{\text{3D}} = 2r$.
   `geometry.gravity_mode = :enclosed_mass` gives the radial gravity of the enclosed mass.
   Set `spherical_metric = false` and `gravity_mode = :poisson2d` for a 2-D disk, as the hydrothermal benchmark configs do.

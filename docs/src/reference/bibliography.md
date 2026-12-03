@@ -265,6 +265,10 @@ The mathematical foundations, constitutive formulations, and numerical technique
   [https://doi.org/10.1186/s40623-025-02348-w](https://doi.org/10.1186/s40623-025-02348-w)  
   *Coupled thermal evolution of icy planetesimals with anhydrous-olivine volume scaling of radiogenic heating (Eq. 22), pore-ice melting at 273 K, liquid-water-triggered serpentinization, and serpentine dehydration near 773 K.*
 
+- **Travis, B. J., & Schubert, G. (2005)**. Hydrothermal convection in carbonaceous chondrite parent bodies. *Earth and Planetary Science Letters*, 240(2), 234-250.  
+  [https://doi.org/10.1016/j.epsl.2005.09.008](https://doi.org/10.1016/j.epsl.2005.09.008)  
+  *Two-dimensional hydrothermal plume convection in internally heated carbonaceous chondrite parent bodies with temperature-dependent water viscosity and a frozen outer crust.*
+
 - **Travis, B. J., Bland, P. A., Feldman, W. C., & Sykes, M. V. (2018)**. Hydrothermal dynamics in a CM-based model of Ceres. *Meteoritics & Planetary Science*, 53(9), 2008-2032.  
   [https://doi.org/10.1111/maps.13138](https://doi.org/10.1111/maps.13138)  
   *Arrhenius serpentinization kinetics for hydrothermal planetesimal evolution.*
@@ -276,6 +280,10 @@ The mathematical foundations, constitutive formulations, and numerical technique
 - **Wakita, S., & Sekiya, M. (2011)**. Thermal evolution of icy planetesimals in the solar nebula. *Earth, Planets and Space*, 63(12), 1193-1206.  
   [https://doi.org/10.5047/eps.2011.08.012](https://doi.org/10.5047/eps.2011.08.012)  
   *Spherical heat conduction model of chondritic ice-rock planetesimals resolving the 273 K ice-melting plateau, exothermic hydration temperature rise, and 773 K serpentine dehydration plateau.*
+
+- **Young, E. D., Ash, R. D., England, P., & Rumble, D. (1999)**. Fluid Flow in Chondritic Parent Bodies: Deciphering the Compositions of Planetesimals. *Science*, 286(5443), 1331-1335.  
+  [https://doi.org/10.1126/science.286.5443.1331](https://doi.org/10.1126/science.286.5443.1331)  
+  *Oxygen-isotope and mineralogical constraints on pore-fluid circulation in carbonaceous chondrite parent bodies.*
 
 ---
 
@@ -413,7 +421,7 @@ The mathematical foundations, constitutive formulations, and numerical technique
 
 - **Henke, S., Gail, H.-P., Trieloff, M., Schwarz, W. H., & Kleine, T. (2012)**. Thermal evolution and sintering of chondritic planetesimals. *Astronomy & Astrophysics*, 537, A45.  
   [https://doi.org/10.1051/0004-6361/201117177](https://doi.org/10.1051/0004-6361/201117177)  
-  *Cold pressing law (the laboratory fit of Güttler et al. 2009), grain contact geometry (after Kakar & Chaklader 1967), contact stress, hot sintering rate (olivine creep data of Schwenn & Goetze 1978), and porous conductivity fits.*
+  *Cold pressing law (the laboratory fit of Güttler et al. (2009)), grain contact geometry (after Kakar and Chaklader (1967)), contact stress, hot sintering rate (olivine creep data of Schwenn and Goetze (1978)), and porous conductivity fits.*
 
 - **Kakar, A. K., & Chaklader, A. C. D. (1967)**. Deformation theory of hot-pressing. *Journal of Applied Physics*, 38(8), 3223-3230.  
   [https://doi.org/10.1063/1.1710093](https://doi.org/10.1063/1.1710093)  

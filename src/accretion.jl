@@ -991,6 +991,9 @@ function _init_accreted_marker!(
     if haskey(markers.groups, :accretion)
         @inbounds markers.groups.accretion.t_accreted[m] = params.current_time
     end
+    if haskey(markers.groups, :hydrothermal)
+        @inbounds markers.groups.hydrothermal.k_hydro_m[m] = 0.0
+    end
     return nothing
 end
 

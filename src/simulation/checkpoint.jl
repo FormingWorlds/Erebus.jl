@@ -230,6 +230,7 @@ function _collect_checkpoint_marker_dict(
     redox_props=nothing,
     s33m=nothing,
     porosity_props=nothing,
+    hydrothermal_props=nothing,
 )
     dict = Dict{Symbol,Any}()
     if markers !== nothing
@@ -291,7 +292,7 @@ function _collect_checkpoint_marker_dict(
                 dict[fn] = getfield(hcnspo_props, fn)
             end
         end
-        for grp in (redox_props, porosity_props)
+        for grp in (redox_props, porosity_props, hydrothermal_props)
             grp === nothing && continue
             for fn in fieldnames(typeof(grp))
                 dict[fn] = getfield(grp, fn)
@@ -480,6 +481,7 @@ function save_state(
     DS33=nothing,
     s33m=nothing,
     porosity_props=nothing,
+    hydrothermal_props=nothing,
 )
     marker_props = _collect_checkpoint_marker_dict(
         markers;
@@ -536,6 +538,7 @@ function save_state(
         redox_props=redox_props,
         s33m=s33m,
         porosity_props=porosity_props,
+        hydrothermal_props=hydrothermal_props,
     )
 
     fid = output_path * "output_" * lpad(timestep, 5, "0") * ".jld2"
@@ -978,23 +981,8 @@ function restore_checkpoint_markers(data, core::CoreGroup, effective_cfg::Simula
         push!(group_pairs, :accretion => AccretionGroup(t_acc))
     end
 
-    if effective_cfg.porosity.model === :henke2012
-        for k in fieldnames(PorosityGroup)
-            haskey(data, string(k)) || throw(
-                CheckpointError(
-                    "Checkpoint has no dry porosity array $k for porosity.model = henke2012",
-                ),
-            )
-            v = data[string(k)]
-            (v isa AbstractVector{<:Real} && length(v) == marknum) || throw(
-                CheckpointError(
-                    "Checkpoint dry porosity array $k must be a real vector of length $marknum",
-                ),
-            )
-        end
-        pvals = [data[string(k)] for k in fieldnames(PorosityGroup)]
-        push!(group_pairs, :porosity => PorosityGroup(pvals...))
-    end
+    _push_restored_porosity!(group_pairs, data, effective_cfg, marknum)
+    _push_restored_hydrothermal!(group_pairs, data, effective_cfg, marknum)
 
     markers = MarkerArrays(core, NamedTuple(group_pairs))
 
@@ -1022,6 +1010,90 @@ function restore_checkpoint_markers(data, core::CoreGroup, effective_cfg::Simula
     end
 
     return markers
+end
+
+"""
+    _push_restored_porosity!(group_pairs, data, effective_cfg, marknum)
+
+Append `:porosity` marker group to `group_pairs` during checkpoint load when `porosity.model === :henke2012`.
+
+# Arguments
+- `group_pairs`: Vector of `Symbol => Any` group pairs, updated in place.
+- `data`: Deserialized checkpoint dictionary.
+- `effective_cfg`: Effective `SimulationConfig` for the restored simulation.
+- `marknum`: Expected marker vector length (`Integer`).
+
+# Returns
+- `nothing`
+
+# Throws
+- `CheckpointError`: If a required dry porosity array is missing or has invalid type/length.
+"""
+function _push_restored_porosity!(
+    group_pairs::Vector{Pair{Symbol,Any}},
+    data::AbstractDict,
+    effective_cfg::SimulationConfig,
+    marknum::Integer,
+)
+    if effective_cfg.porosity.model === :henke2012
+        for k in fieldnames(PorosityGroup)
+            haskey(data, string(k)) || throw(
+                CheckpointError(
+                    "Checkpoint has no dry porosity array $k for porosity.model = henke2012",
+                ),
+            )
+            v = data[string(k)]
+            (v isa AbstractVector{<:Real} && length(v) == marknum) || throw(
+                CheckpointError(
+                    "Checkpoint dry porosity array $k must be a real vector of length $marknum",
+                ),
+            )
+        end
+        pvals = [data[string(k)] for k in fieldnames(PorosityGroup)]
+        push!(group_pairs, :porosity => PorosityGroup(pvals...))
+    end
+    return nothing
+end
+
+"""
+    _push_restored_hydrothermal!(group_pairs, data, effective_cfg, marknum)
+
+Append `:hydrothermal` marker group to `group_pairs` during checkpoint load when `hydrothermal.active = true`.
+
+# Arguments
+- `group_pairs`: Vector of `Symbol => Any` group pairs, updated in place.
+- `data`: Deserialized checkpoint dictionary.
+- `effective_cfg`: Effective `SimulationConfig` for the restored simulation.
+- `marknum`: Expected marker vector length (`Integer`).
+
+# Returns
+- `nothing`
+
+# Throws
+- `CheckpointError`: If `k_hydro_m` has invalid type or length.
+"""
+function _push_restored_hydrothermal!(
+    group_pairs::Vector{Pair{Symbol,Any}},
+    data::AbstractDict,
+    effective_cfg::SimulationConfig,
+    marknum::Integer,
+)
+    if effective_cfg.hydrothermal.active
+        v_kh = get(data, "k_hydro_m", nothing)
+        k_hm = if v_kh !== nothing
+            (v_kh isa AbstractVector{<:Real} && length(v_kh) == marknum) || throw(
+                CheckpointError(
+                    "Checkpoint hydrothermal array k_hydro_m must be a real vector of length $marknum",
+                ),
+            )
+            Float64.(v_kh)
+        else
+            @warn "Checkpoint lacks k_hydro_m for hydrothermal.active = true; initializing relaxation memory to 0"
+            zeros(Float64, marknum)
+        end
+        push!(group_pairs, :hydrothermal => HydrothermalGroup(k_hm))
+    end
+    return nothing
 end
 
 """
