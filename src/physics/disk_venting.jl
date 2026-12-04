@@ -439,26 +439,63 @@ function compute_species_vapor_pressure(species::Symbol, T_K::Real)::Float64
 end
 
 """
+Return triple-point solid-vapor condensation ceiling pressure [Pa] for `species`.
+
+$(SIGNATURES)
+
+# Arguments
+- `species`: Volatile species symbol (`:H2O`, `:CO2`, `:CH4`, `:CO`, `:N2`, `:H2`, `:NH3`, `:H2S`, `:SO2`, `:S2`).
+- `P0`: Water triple-point vapor pressure [Pa].
+
+# Returns
+- `Float64`: Solid-vapor condensation ceiling pressure at the species triple point [Pa].
+"""
+@inline function _species_triple_point_pressure(species::Symbol, P0::Float64)::Float64
+    species === :H2O && return P0
+    species === :CO2 && return compute_species_vapor_pressure(:CO2, 216.58)
+    species === :CH4 && return compute_species_vapor_pressure(:CH4, 90.69)
+    species === :CO && return compute_species_vapor_pressure(:CO, 68.15)
+    species === :N2 && return compute_species_vapor_pressure(:N2, 63.15)
+    species === :H2 && return compute_species_vapor_pressure(:H2, 13.8)
+    species === :NH3 && return compute_species_vapor_pressure(:NH3, 195.4)
+    species === :H2S && return compute_species_vapor_pressure(:H2S, 187.6)
+    species === :SO2 && return compute_species_vapor_pressure(:SO2, 197.7)
+    species === :S2 && return compute_species_vapor_pressure(:S2, 388.36)
+    throw(ArgumentError("Unknown volatile species: $species"))
+end
+
+"""
     compute_venting_pressure(T_surf::Real, P_amb::Real; species::Symbol=:H2O, P0::Real=611.66, T0::Real=273.16, L_sub::Real=2.83e6, Rv::Real=461.5)::Float64
 
 Compute effective boundary venting fluid pressure P_vent [Pa] at a planetesimal surface:
 
-    P_vent = max(P_amb, P_sat(T_surf))
+    P_vent = max(P_amb, min(P_sat(species, T_surf), P_triple(species)))
 
-Enforces the physical cold-trap and boiling constraints: if ambient nebular gas pressure exceeds
-saturation vapor pressure at surface temperatures, ambient gas confines pore fluid;
-if ambient pressure drops below saturation vapor pressure, boiling or flash sublimation
-sets the effective boundary venting pressure.
+Enforces the cold-trap sublimation ceiling: for condensible volatiles below their critical
+cutoff, solid condensation sets a vapor back-pressure up to `P_triple(species)` (`611.66 Pa`
+for `:H2O`). On airless or low-pressure nebular surfaces (`P_amb < P_triple`) above the
+triple point, no stable surface liquid or solid ice lid exists to confine pore fluids, so
+back-pressure remains bounded at `max(P_amb, P_triple(species))` rather than following the
+closed-vessel liquid-vapor curve (`22.064 MPa` for `:H2O`). Supercritical hyper-volatiles
+(`:H2`, `:N2`, `:CO`, `:CH4`) above their critical temperature have zero condensation
+pressure in `compute_species_vapor_pressure`, giving `P_vent = P_amb`.
 
 # Arguments
 - `T_surf`: Planetesimal surface temperature [K]
-- `P_amb`: Ambient surrounding gas pressure [Pa]
+- `P_amb`: Non-negative ambient surrounding gas pressure [Pa]
 
 # Keyword Arguments
 - `species`: Volatile species identifier (default: `:H2O`)
+- `P0`: Triple-point water vapor pressure [Pa] (default: `611.66`)
+- `T0`: Triple-point water temperature [K] (default: `273.16`)
+- `L_sub`: Latent heat of water-ice sublimation [J/kg] (default: `2.83e6`)
+- `Rv`: Specific gas constant for water vapor [J/(kg K)] (default: `461.5`)
 
 # Returns
 - `P_vent`: Effective venting boundary pressure [Pa]
+
+# Throws
+- `DomainError`: If `T_surf <= 0`, `!isfinite(T_surf)`, `P_amb < 0`, or `!isfinite(P_amb)`.
 """
 function compute_venting_pressure(
     T_surf::Real,
@@ -469,12 +506,17 @@ function compute_venting_pressure(
     L_sub::Real=2.83e6,
     Rv::Real=461.5,
 )::Float64
+    p_amb_val = Float64(P_amb)
+    (isfinite(p_amb_val) && p_amb_val >= 0.0) || throw(
+        DomainError(p_amb_val, "Ambient pressure P_amb must be non-negative and finite")
+    )
     P_sat = if species === :H2O
         compute_water_vapor_pressure(T_surf; P0=P0, T0=T0, L_sub=L_sub, Rv=Rv)
     else
         compute_species_vapor_pressure(species, T_surf)
     end
-    return max(Float64(P_amb), P_sat)
+    P_triple = _species_triple_point_pressure(species, Float64(P0))
+    return max(p_amb_val, min(P_sat, P_triple))
 end
 
 """

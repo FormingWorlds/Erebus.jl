@@ -526,7 +526,9 @@ Random.seed!(42)
             ym,
             rplanet,
         )
-        expected_H2O_step = delta_m_vent_3d + vented_vols.M_vent_H2O_3d
+        expected_H2O_step =
+            delta_m_vent_3d + vented_vols.M_vent_H2O_3d -
+            vented_vols.M_vent_S_3d * (M_H2O / M_S)
         @test rates_add[:H2O] ≈ expected_H2O_step / dt_val
         @test rates_add[:CO2] ≈ (vented_vols.M_vent_C_3d * (M_CO2 / M_C)) / dt_val
         @test rates_add[:N2] ≈ vented_vols.M_vent_N_3d / dt_val
@@ -579,8 +581,11 @@ Random.seed!(42)
             ym,
             rplanet,
         )
-        @test rates_drain[:H2O] ≈ vented_vols.M_vent_H2O_3d / dt_val
+        expected_drain_H2O =
+            vented_vols.M_vent_H2O_3d - vented_vols.M_vent_S_3d * (M_H2O / M_S)
+        @test rates_drain[:H2O] ≈ expected_drain_H2O / dt_val
         @test rates_drain[:CO2] ≈ (vented_vols.M_vent_C_3d * (M_CO2 / M_C)) / dt_val
+        @test rates_drain[:H2S] ≈ (vented_vols.M_vent_S_3d * (M_H2S / M_S)) / dt_val
 
         # 3b. Non-speciation venting with non-water pore species (:CO2)
         cfg_co2_vent = SimulationConfig(
@@ -602,8 +607,8 @@ Random.seed!(42)
             ym,
             rplanet,
         )
-        # Mineral water routes to :H2O, pore fluid routes to :CO2 (plus mineral C)
-        @test rates_co2[:H2O] ≈ vented_vols.M_vent_H2O_3d / dt_val
+        # Mineral water supplies H for H2S and routes remainder to :H2O; pore fluid routes to :CO2
+        @test rates_co2[:H2O] ≈ expected_drain_H2O / dt_val
         @test rates_co2[:CO2] ≈
             (delta_m_vent_3d + vented_vols.M_vent_C_3d * (M_CO2 / M_C)) / dt_val
 
@@ -640,7 +645,7 @@ Random.seed!(42)
         mS2 = rates_spec[:S2] * dt_val
         mSO2 = rates_spec[:SO2] * dt_val
 
-        nH_in = (2.0 * expected_H2O_step) / M_H2O
+        nH_in = (2.0 * (delta_m_vent_3d + vented_vols.M_vent_H2O_3d)) / M_H2O
         nC_in = vented_vols.M_vent_C_3d / M_C
         nN_in = vented_vols.M_vent_N_3d / M_N
         nS_in = vented_vols.M_vent_S_3d / M_S

@@ -896,6 +896,68 @@ function _advect_metal_volatile_species!(
 end
 
 """
+Advect one silicate-hosted volatile species via equal-volume counterflow opposite to realized metal fluxes.
+
+$(SIGNATURES)
+
+# Arguments
+- `m_sil_sp`: Cell silicate volatile weighted inventory (`Ny_val x Nx_val`), updated in place.
+- `flux_sil_x`: Horizontal face silicate volatile flux buffer (`Ny_val x (Nx_val - 1)`).
+- `flux_sil_y`: Vertical face silicate volatile flux buffer (`(Ny_val - 1) x Nx_val`).
+- `W_cell`: Total cell marker volume weight (`Ny_val x Nx_val`).
+- `m_fe`: Pre-substep cell metal volume weight (`Ny_val x Nx_val`).
+- `flux_x`: Realized horizontal metal face flux (`Ny_val x (Nx_val - 1)`).
+- `flux_y`: Realized vertical metal face flux (`(Ny_val - 1) x Nx_val`).
+- `Nx_val`: Number of horizontal cells.
+- `Ny_val`: Number of vertical cells.
+
+# Returns
+- `Nothing`: Updates `m_sil_sp` in place.
+"""
+function _advect_silicate_volatile_species!(
+    m_sil_sp::Matrix{Float64},
+    flux_sil_x::Matrix{Float64},
+    flux_sil_y::Matrix{Float64},
+    W_cell::Matrix{Float64},
+    m_fe::Matrix{Float64},
+    flux_x::Matrix{Float64},
+    flux_y::Matrix{Float64},
+    Nx_val::Int,
+    Ny_val::Int,
+)::Nothing
+    @inbounds for j in 1:(Nx_val - 1), i in 1:Ny_val
+        fx = flux_x[i, j]
+        if iszero(fx)
+            flux_sil_x[i, j] = 0.0
+        else
+            donor_j = fx > 0.0 ? j + 1 : j
+            m_sil_d = W_cell[i, donor_j] - m_fe[i, donor_j]
+            flux_sil_x[i, j] =
+                m_sil_d > 1.0e-30 ? (-fx) * (m_sil_sp[i, donor_j] / m_sil_d) : 0.0
+        end
+    end
+    @inbounds for j in 1:Nx_val, i in 1:(Ny_val - 1)
+        fy = flux_y[i, j]
+        if iszero(fy)
+            flux_sil_y[i, j] = 0.0
+        else
+            donor_i = fy > 0.0 ? i + 1 : i
+            m_sil_d = W_cell[donor_i, j] - m_fe[donor_i, j]
+            flux_sil_y[i, j] =
+                m_sil_d > 1.0e-30 ? (-fy) * (m_sil_sp[donor_i, j] / m_sil_d) : 0.0
+        end
+    end
+    @inbounds for j in 1:Nx_val, i in 1:Ny_val
+        F_w = (j > 1) ? flux_sil_x[i, j - 1] : 0.0
+        F_e = (j < Nx_val) ? flux_sil_x[i, j] : 0.0
+        F_n = (i > 1) ? flux_sil_y[i - 1, j] : 0.0
+        F_s = (i < Ny_val) ? flux_sil_y[i, j] : 0.0
+        m_sil_sp[i, j] = max(0.0, m_sil_sp[i, j] + (F_w - F_e + F_n - F_s))
+    end
+    return nothing
+end
+
+"""
 Execute one CFL-bounded subcycle step: limit fluxes, advect metal/volatiles, update counterflow enthalpy, and accumulate dissipation.
 
 $(SIGNATURES)
@@ -930,6 +992,14 @@ function _step_metal_fluxes_and_enthalpy!(
     flux_N_y::Matrix{Float64},
     flux_S_x::Matrix{Float64},
     flux_S_y::Matrix{Float64},
+    m_sil_H2O::Matrix{Float64},
+    m_sil_C::Matrix{Float64},
+    m_sil_N::Matrix{Float64},
+    m_sil_S::Matrix{Float64},
+    m_sil_gr::Matrix{Float64},
+    m_sil_nCgr::Matrix{Float64},
+    flux_sil_x::Matrix{Float64},
+    flux_sil_y::Matrix{Float64},
     dt_sub_cur::Float64,
     dt::Float64,
     dx_val::Float64,
@@ -943,6 +1013,7 @@ function _step_metal_fluxes_and_enthalpy!(
     dissipation_heating::Bool,
     sensible_heat_exchange::Bool,
     track_volatiles::Bool,
+    track_sil_volatiles::Bool=false,
 )::Float64
     @inbounds for j in 1:Nx_val, i in 1:Ny_val
         outflow_tot[i, j] *= dt_sub_cur
@@ -1003,6 +1074,23 @@ function _step_metal_fluxes_and_enthalpy!(
         _advect_metal_volatile_species!(
             m_fe_S, flux_S_x, flux_S_y, m_fe, flux_x, flux_y, Nx_val, Ny_val
         )
+    end
+
+    if track_sil_volatiles
+        for m_sil_sp in (m_sil_H2O, m_sil_C, m_sil_N, m_sil_S, m_sil_gr, m_sil_nCgr)
+            isempty(m_sil_sp) && continue
+            _advect_silicate_volatile_species!(
+                m_sil_sp,
+                flux_sil_x,
+                flux_sil_y,
+                W_cell,
+                m_fe,
+                flux_x,
+                flux_y,
+                Nx_val,
+                Ny_val,
+            )
+        end
     end
 
     # Reuse outflow_tot as per-cell enthalpy delta dE_cell [K*J/m^3 * weight] during exchange
@@ -1323,6 +1411,284 @@ function _redistribute_metal_markers!(
 end
 
 """
+Redistribute one counterflow-advected silicate volatile array onto markers via convex DMP interpolation.
+
+$(SIGNATURES)
+
+# Arguments
+- `C_sp`: Marker silicate volatile concentration vector, updated in place.
+- `M_init_cell`: Pre-segregation cell silicate volatile weighted sum (`Ny_val x Nx_val`).
+- `M_target_cell`: Post-advection cell silicate volatile weighted sum (`Ny_val x Nx_val`).
+- `W_cell`: Total cell marker volume weight (`Ny_val x Nx_val`).
+- `m_fe`: Post-advection cell metal volume weight (`Ny_val x Nx_val`).
+- `Xfe_new`: Post-segregation marker bulk metal fraction vector.
+- `xm`: Marker x coordinates [m].
+- `ym`: Marker y coordinates [m].
+- `tm`: Marker material type indices.
+- `marknum`: Number of active markers.
+
+# Keyword Arguments
+- `cell_cur`: Scratch cell sum buffer (`Ny_val x Nx_val`).
+- `cell_min`: Scratch cell minimum buffer (`Ny_val x Nx_val`).
+- `cell_max`: Scratch cell maximum buffer (`Ny_val x Nx_val`).
+- `W_sil_new`: Post-segregation cell silicate weight (`Ny_val x Nx_val`).
+- `xcenter`, `ycenter`, `rplanet`: Body center coordinates and radius [m].
+- `dx_val`, `dy_val`, `dr_min`: Grid cell spacings [m].
+- `Nx_val`, `Ny_val`: Physical cell counts.
+- `spherical_metric`: Whether 3-D shell weights apply.
+- `w3d_m`: Optional marker out-of-plane weights [m].
+- `phi_dry`: Optional dry porosity vector [-].
+
+# Returns
+- `Nothing`: Updates `C_sp` in place while conserving mass and global extrema.
+"""
+function _redistribute_silicate_sp_markers!(
+    C_sp::AbstractVector{Float64},
+    M_init_cell::Matrix{Float64},
+    M_target_cell::Matrix{Float64},
+    W_cell::Matrix{Float64},
+    m_fe::Matrix{Float64},
+    Xfe_new::AbstractVector{Float64},
+    xm::AbstractVector{Float64},
+    ym::AbstractVector{Float64},
+    tm::AbstractVector{<:Integer},
+    marknum::Int;
+    cell_cur::Matrix{Float64},
+    cell_min::Matrix{Float64},
+    cell_max::Matrix{Float64},
+    W_sil_new::Matrix{Float64},
+    xcenter::Float64,
+    ycenter::Float64,
+    rplanet::Float64,
+    dx_val::Float64,
+    dy_val::Float64,
+    Nx_val::Int,
+    Ny_val::Int,
+    dr_min::Float64,
+    spherical_metric::Bool,
+    w3d_m::Union{Nothing,AbstractVector{<:Real}},
+    phi_dry::Union{Nothing,AbstractVector{<:Real}}=nothing,
+)::Nothing
+    init_total = sum(M_init_cell)
+    init_total <= 0.0 && return nothing
+    fill!(cell_cur, 0.0)
+    fill!(cell_min, Inf)
+    fill!(cell_max, -Inf)
+    g_min = Inf
+    g_max = -Inf
+    W_sil_tot = 0.0
+
+    @inbounds for m in 1:marknum
+        _metal_mobile_marker(tm[m], phi_dry, m) || continue
+        rmark = distance(xm[m], ym[m], xcenter, ycenter)
+        rmark <= rplanet || continue
+        j_c = clamp(Int(floor(xm[m] / dx_val)) + 1, 1, Nx_val)
+        i_c = clamp(Int(floor(ym[m] / dy_val)) + 1, 1, Ny_val)
+        W_cell[i_c, j_c] > 0.0 || continue
+        w_m = _marker_segregation_weight(m, rmark, dr_min, spherical_metric, w3d_m)
+        w_sil_new = max(0.0, 1.0 - Xfe_new[m]) * w_m
+        if w_sil_new <= 1.0e-30
+            C_sp[m] = 0.0
+            continue
+        end
+        c_m = max(0.0, C_sp[m])
+        C_sp[m] = c_m
+        cell_cur[i_c, j_c] += c_m * w_sil_new
+        W_sil_tot += w_sil_new
+        c_m < cell_min[i_c, j_c] && (cell_min[i_c, j_c] = c_m)
+        c_m > cell_max[i_c, j_c] && (cell_max[i_c, j_c] = c_m)
+        c_m < g_min && (g_min = c_m)
+        c_m > g_max && (g_max = c_m)
+    end
+    W_sil_tot <= 1.0e-30 && return nothing
+
+    cur_total = 0.0
+    @inbounds for m in 1:marknum
+        _metal_mobile_marker(tm[m], phi_dry, m) || continue
+        rmark = distance(xm[m], ym[m], xcenter, ycenter)
+        rmark <= rplanet || continue
+        j_c = clamp(Int(floor(xm[m] / dx_val)) + 1, 1, Nx_val)
+        i_c = clamp(Int(floor(ym[m] / dy_val)) + 1, 1, Ny_val)
+        w_m = _marker_segregation_weight(m, rmark, dr_min, spherical_metric, w3d_m)
+        w_sil_new = max(0.0, 1.0 - Xfe_new[m]) * w_m
+        w_sil_c = W_sil_new[i_c, j_c]
+        if W_cell[i_c, j_c] > 0.0 && w_sil_new > 1.0e-30 && w_sil_c > 1.0e-30
+            W_sil_pde = max(0.0, W_cell[i_c, j_c] - m_fe[i_c, j_c])
+            C_new_c = if W_sil_pde > 1.0e-30
+                clamp(M_target_cell[i_c, j_c] / W_sil_pde, g_min, g_max)
+            else
+                0.0
+            end
+            C_cur_c = cell_cur[i_c, j_c] / w_sil_c
+            if C_new_c > C_cur_c
+                c_hi = max(cell_max[i_c, j_c], C_new_c)
+                theta = if c_hi > C_cur_c + 1.0e-30
+                    clamp((C_new_c - C_cur_c) / (c_hi - C_cur_c), 0.0, 1.0)
+                else
+                    0.0
+                end
+                C_sp[m] += theta * (c_hi - C_sp[m])
+            elseif C_new_c < C_cur_c
+                c_lo = min(cell_min[i_c, j_c], C_new_c)
+                theta = if C_cur_c > c_lo + 1.0e-30
+                    clamp((C_cur_c - C_new_c) / (C_cur_c - c_lo), 0.0, 1.0)
+                else
+                    0.0
+                end
+                C_sp[m] -= theta * (C_sp[m] - c_lo)
+            end
+        end
+        cur_total += C_sp[m] * w_sil_new
+    end
+
+    if cur_total > 0.0 && !isapprox(cur_total, init_total; rtol=1.0e-15, atol=0.0)
+        dm = init_total - cur_total
+        if dm > 0.0
+            ceil_g = max(g_max, init_total / W_sil_tot)
+            headroom = ceil_g * W_sil_tot - cur_total
+            theta_g = headroom > 1.0e-30 ? clamp(dm / headroom, 0.0, 1.0) : 0.0
+            @inbounds for m in 1:marknum
+                _metal_mobile_marker(tm[m], phi_dry, m) || continue
+                rmark = distance(xm[m], ym[m], xcenter, ycenter)
+                rmark <= rplanet || continue
+                w_m = _marker_segregation_weight(m, rmark, dr_min, spherical_metric, w3d_m)
+                max(0.0, 1.0 - Xfe_new[m]) * w_m > 1.0e-30 || continue
+                C_sp[m] += theta_g * (ceil_g - C_sp[m])
+            end
+        else
+            floor_g = max(0.0, min(g_min, init_total / W_sil_tot))
+            room = cur_total - floor_g * W_sil_tot
+            theta_g = room > 1.0e-30 ? clamp(-dm / room, 0.0, 1.0) : 0.0
+            @inbounds for m in 1:marknum
+                _metal_mobile_marker(tm[m], phi_dry, m) || continue
+                rmark = distance(xm[m], ym[m], xcenter, ycenter)
+                rmark <= rplanet || continue
+                w_m = _marker_segregation_weight(m, rmark, dr_min, spherical_metric, w3d_m)
+                max(0.0, 1.0 - Xfe_new[m]) * w_m > 1.0e-30 || continue
+                C_sp[m] -= theta_g * (C_sp[m] - floor_g)
+            end
+        end
+    end
+    return nothing
+end
+
+"""
+Redistribute all counterflow-advected silicate volatile and graphite arrays back to markers.
+
+$(SIGNATURES)
+
+# Arguments
+- `W_cell`: Total cell marker volume weight (`Ny_val x Nx_val`).
+- `m_fe`: Post-advection cell metal volume weight (`Ny_val x Nx_val`).
+- `Xfe_new`: Post-segregation marker bulk metal fraction vector.
+- `xm`, `ym`: Marker coordinates [m].
+- `tm`: Marker material type indices.
+- `marknum`: Number of active markers.
+
+# Keyword Arguments
+- `cell_cur`, `cell_min`, `cell_max`, `W_sil_new`: Scratch cell buffers (`Ny_val x Nx_val`).
+- `XH2Om`, `XCm`, `XNm`, `XSm`, `X_graphite_m`, `nC_graphite_m`: Optional silicate volatile marker arrays.
+- `M_sil_*_cell`, `m_sil_*`: Pre- and post-segregation cell silicate volatile weighted sums.
+- `xcenter`, `ycenter`, `rplanet`: Body geometry [m].
+- `dx_val`, `dy_val`, `dr_min`, `Nx_val`, `Ny_val`, `spherical_metric`, `w3d_m`, `phi_dry`: Grid and metric settings.
+
+# Returns
+- `Nothing`: Updates active silicate volatile marker arrays in place.
+"""
+function _redistribute_silicate_volatile_markers!(
+    W_cell::Matrix{Float64},
+    m_fe::Matrix{Float64},
+    Xfe_new::AbstractVector{Float64},
+    xm::AbstractVector{Float64},
+    ym::AbstractVector{Float64},
+    tm::AbstractVector{<:Integer},
+    marknum::Int;
+    cell_cur::Matrix{Float64},
+    cell_min::Matrix{Float64},
+    cell_max::Matrix{Float64},
+    W_sil_new::Matrix{Float64},
+    XH2Om::Union{Nothing,AbstractVector{Float64}},
+    XCm::Union{Nothing,AbstractVector{Float64}},
+    XNm::Union{Nothing,AbstractVector{Float64}},
+    XSm::Union{Nothing,AbstractVector{Float64}},
+    X_graphite_m::Union{Nothing,AbstractVector{Float64}},
+    nC_graphite_m::Union{Nothing,AbstractVector{Float64}},
+    M_sil_H2O_cell::Matrix{Float64},
+    M_sil_C_cell::Matrix{Float64},
+    M_sil_N_cell::Matrix{Float64},
+    M_sil_S_cell::Matrix{Float64},
+    M_sil_gr_cell::Matrix{Float64},
+    M_sil_nCgr_cell::Matrix{Float64},
+    m_sil_H2O::Matrix{Float64},
+    m_sil_C::Matrix{Float64},
+    m_sil_N::Matrix{Float64},
+    m_sil_S::Matrix{Float64},
+    m_sil_gr::Matrix{Float64},
+    m_sil_nCgr::Matrix{Float64},
+    xcenter::Float64,
+    ycenter::Float64,
+    rplanet::Float64,
+    dx_val::Float64,
+    dy_val::Float64,
+    Nx_val::Int,
+    Ny_val::Int,
+    dr_min::Float64,
+    spherical_metric::Bool,
+    w3d_m::Union{Nothing,AbstractVector{<:Real}},
+    phi_dry::Union{Nothing,AbstractVector{<:Real}}=nothing,
+)::Nothing
+    fill!(W_sil_new, 0.0)
+    @inbounds for m in 1:marknum
+        _metal_mobile_marker(tm[m], phi_dry, m) || continue
+        rmark = distance(xm[m], ym[m], xcenter, ycenter)
+        rmark <= rplanet || continue
+        j_c = clamp(Int(floor(xm[m] / dx_val)) + 1, 1, Nx_val)
+        i_c = clamp(Int(floor(ym[m] / dy_val)) + 1, 1, Ny_val)
+        w_m = _marker_segregation_weight(m, rmark, dr_min, spherical_metric, w3d_m)
+        W_sil_new[i_c, j_c] += max(0.0, 1.0 - Xfe_new[m]) * w_m
+    end
+
+    for (vec, m_init, m_tgt) in (
+        (XH2Om, M_sil_H2O_cell, m_sil_H2O),
+        (XCm, M_sil_C_cell, m_sil_C),
+        (XNm, M_sil_N_cell, m_sil_N),
+        (XSm, M_sil_S_cell, m_sil_S),
+        (X_graphite_m, M_sil_gr_cell, m_sil_gr),
+        (nC_graphite_m, M_sil_nCgr_cell, m_sil_nCgr),
+    )
+        vec === nothing && continue
+        _redistribute_silicate_sp_markers!(
+            vec,
+            m_init,
+            m_tgt,
+            W_cell,
+            m_fe,
+            Xfe_new,
+            xm,
+            ym,
+            tm,
+            marknum;
+            cell_cur=cell_cur,
+            cell_min=cell_min,
+            cell_max=cell_max,
+            W_sil_new=W_sil_new,
+            xcenter=xcenter,
+            ycenter=ycenter,
+            rplanet=rplanet,
+            dx_val=dx_val,
+            dy_val=dy_val,
+            Nx_val=Nx_val,
+            Ny_val=Ny_val,
+            dr_min=dr_min,
+            spherical_metric=spherical_metric,
+            w3d_m=w3d_m,
+            phi_dry=phi_dry,
+        )
+    end
+    return nothing
+end
+
+"""
 Apply iron metal segregation via sub-cycled conservative drift-flux transport.
 
 $(SIGNATURES)
@@ -1420,6 +1786,12 @@ function apply_metal_segregation!(
     Xfe_C_m::Union{Nothing,AbstractVector{Float64}}=nothing,
     Xfe_N_m::Union{Nothing,AbstractVector{Float64}}=nothing,
     Xfe_S_m::Union{Nothing,AbstractVector{Float64}}=nothing,
+    XH2Om::Union{Nothing,AbstractVector{Float64}}=nothing,
+    XCm::Union{Nothing,AbstractVector{Float64}}=nothing,
+    XNm::Union{Nothing,AbstractVector{Float64}}=nothing,
+    XSm::Union{Nothing,AbstractVector{Float64}}=nothing,
+    X_graphite_m::Union{Nothing,AbstractVector{Float64}}=nothing,
+    nC_graphite_m::Union{Nothing,AbstractVector{Float64}}=nothing,
     cfg_partition::Union{Nothing,MetalPartitionConfig}=nothing,
     sensible_heat_exchange::Bool=true,
     dissipation_heating::Bool=cfg_core.segregation_heating,
@@ -1441,6 +1813,14 @@ function apply_metal_segregation!(
         Xfe_C_m !== nothing &&
         Xfe_N_m !== nothing &&
         Xfe_S_m !== nothing
+    )
+    track_sil_volatiles = (
+        XH2Om !== nothing ||
+        XCm !== nothing ||
+        XNm !== nothing ||
+        XSm !== nothing ||
+        X_graphite_m !== nothing ||
+        nC_graphite_m !== nothing
     )
 
     @inbounds for m in 1:marknum
@@ -1470,7 +1850,8 @@ function apply_metal_segregation!(
         workspace !== nothing &&
         size(workspace.M_fe_cell) == (Ny_val, Nx_val) &&
         size(workspace.T_star_cell) == (Ny_val, Nx_val) &&
-        (!track_volatiles || size(workspace.M_fe_H_cell) == (Ny_val, Nx_val))
+        (!track_volatiles || size(workspace.M_fe_H_cell) == (Ny_val, Nx_val)) &&
+        (!track_sil_volatiles || size(workspace.M_sil_H2O_cell) == (Ny_val, Nx_val))
     )
 
     M_fe_cell = has_ws ? fill!(workspace.M_fe_cell, 0.0) : zeros(Float64, Ny_val, Nx_val)
@@ -1517,6 +1898,31 @@ function apply_metal_segregation!(
     else
         zeros(Float64, 0, 0)
     end
+
+    alloc_sil_cell(ws_mat, active::Bool) =
+        if active
+            (has_ws ? fill!(ws_mat, 0.0) : zeros(Float64, Ny_val, Nx_val))
+        else
+            zeros(Float64, 0, 0)
+        end
+    M_sil_H2O_cell = alloc_sil_cell(
+        has_ws ? workspace.M_sil_H2O_cell : zeros(Float64, 0, 0), XH2Om !== nothing
+    )
+    M_sil_C_cell = alloc_sil_cell(
+        has_ws ? workspace.M_sil_C_cell : zeros(Float64, 0, 0), XCm !== nothing
+    )
+    M_sil_N_cell = alloc_sil_cell(
+        has_ws ? workspace.M_sil_N_cell : zeros(Float64, 0, 0), XNm !== nothing
+    )
+    M_sil_S_cell = alloc_sil_cell(
+        has_ws ? workspace.M_sil_S_cell : zeros(Float64, 0, 0), XSm !== nothing
+    )
+    M_sil_gr_cell = alloc_sil_cell(
+        has_ws ? workspace.M_sil_gr_cell : zeros(Float64, 0, 0), X_graphite_m !== nothing
+    )
+    M_sil_nCgr_cell = alloc_sil_cell(
+        has_ws ? workspace.M_sil_nCgr_cell : zeros(Float64, 0, 0), nC_graphite_m !== nothing
+    )
 
     if phi_dry !== nothing
         length(phi_dry) >= marknum ||
@@ -1573,6 +1979,17 @@ function apply_metal_segregation!(
                     M_fe_C_cell[i_c, j_c] += fe_m * w_m * Xfe_C_m[m]
                     M_fe_N_cell[i_c, j_c] += fe_m * w_m * Xfe_N_m[m]
                     M_fe_S_cell[i_c, j_c] += fe_m * w_m * Xfe_S_m[m]
+                end
+                if track_sil_volatiles
+                    w_sil = max(0.0, 1.0 - fe_m) * w_m
+                    XH2Om !== nothing && (M_sil_H2O_cell[i_c, j_c] += w_sil * XH2Om[m])
+                    XCm !== nothing && (M_sil_C_cell[i_c, j_c] += w_sil * XCm[m])
+                    XNm !== nothing && (M_sil_N_cell[i_c, j_c] += w_sil * XNm[m])
+                    XSm !== nothing && (M_sil_S_cell[i_c, j_c] += w_sil * XSm[m])
+                    X_graphite_m !== nothing &&
+                        (M_sil_gr_cell[i_c, j_c] += w_sil * X_graphite_m[m])
+                    nC_graphite_m !== nothing &&
+                        (M_sil_nCgr_cell[i_c, j_c] += w_sil * nC_graphite_m[m])
                 end
             end
         end
@@ -1643,6 +2060,35 @@ function apply_metal_segregation!(
     end
     m_fe_S = if track_volatiles
         (has_ws ? copyto!(workspace.m_fe_S, M_fe_S_cell) : copy(M_fe_S_cell))
+    else
+        zeros(Float64, 0, 0)
+    end
+
+    copy_sil_cell(ws_mat, src_mat) =
+        if isempty(src_mat)
+            zeros(Float64, 0, 0)
+        else
+            (has_ws ? copyto!(ws_mat, src_mat) : copy(src_mat))
+        end
+    m_sil_H2O = copy_sil_cell(
+        has_ws ? workspace.m_sil_H2O : zeros(Float64, 0, 0), M_sil_H2O_cell
+    )
+    m_sil_C = copy_sil_cell(has_ws ? workspace.m_sil_C : zeros(Float64, 0, 0), M_sil_C_cell)
+    m_sil_N = copy_sil_cell(has_ws ? workspace.m_sil_N : zeros(Float64, 0, 0), M_sil_N_cell)
+    m_sil_S = copy_sil_cell(has_ws ? workspace.m_sil_S : zeros(Float64, 0, 0), M_sil_S_cell)
+    m_sil_gr = copy_sil_cell(
+        has_ws ? workspace.m_sil_gr : zeros(Float64, 0, 0), M_sil_gr_cell
+    )
+    m_sil_nCgr = copy_sil_cell(
+        has_ws ? workspace.m_sil_nCgr : zeros(Float64, 0, 0), M_sil_nCgr_cell
+    )
+    flux_sil_x = if track_sil_volatiles
+        has_ws ? fill!(workspace.flux_sil_x, 0.0) : zeros(Float64, Ny_val, Nx_val - 1)
+    else
+        zeros(Float64, 0, 0)
+    end
+    flux_sil_y = if track_sil_volatiles
+        has_ws ? fill!(workspace.flux_sil_y, 0.0) : zeros(Float64, Ny_val - 1, Nx_val)
     else
         zeros(Float64, 0, 0)
     end
@@ -1774,6 +2220,14 @@ function apply_metal_segregation!(
             flux_N_y=flux_N_y,
             flux_S_x=flux_S_x,
             flux_S_y=flux_S_y,
+            m_sil_H2O=m_sil_H2O,
+            m_sil_C=m_sil_C,
+            m_sil_N=m_sil_N,
+            m_sil_S=m_sil_S,
+            m_sil_gr=m_sil_gr,
+            m_sil_nCgr=m_sil_nCgr,
+            flux_sil_x=flux_sil_x,
+            flux_sil_y=flux_sil_y,
             dt_sub_cur=dt_sub_cur,
             dt=dt_val,
             dx_val=dx_val,
@@ -1787,6 +2241,7 @@ function apply_metal_segregation!(
             dissipation_heating=dissipation_heating,
             sensible_heat_exchange=sensible_heat_exchange,
             track_volatiles=track_volatiles,
+            track_sil_volatiles=track_sil_volatiles,
         )
         total_t_stepped += dt_sub_cur
         t_rem -= dt_sub_cur
@@ -1856,6 +2311,51 @@ function apply_metal_segregation!(
         w3d_m=w3d_m,
         phi_dry=phi_dry,
     )
+
+    if track_sil_volatiles
+        _redistribute_silicate_volatile_markers!(
+            W_cell,
+            m_fe,
+            Xfe_bulk,
+            xm,
+            ym,
+            tm,
+            Int(marknum);
+            cell_cur=outflow_tot,
+            cell_min=alpha_out,
+            cell_max=alpha_in,
+            W_sil_new=inflow_tot,
+            XH2Om=XH2Om,
+            XCm=XCm,
+            XNm=XNm,
+            XSm=XSm,
+            X_graphite_m=X_graphite_m,
+            nC_graphite_m=nC_graphite_m,
+            M_sil_H2O_cell=M_sil_H2O_cell,
+            M_sil_C_cell=M_sil_C_cell,
+            M_sil_N_cell=M_sil_N_cell,
+            M_sil_S_cell=M_sil_S_cell,
+            M_sil_gr_cell=M_sil_gr_cell,
+            M_sil_nCgr_cell=M_sil_nCgr_cell,
+            m_sil_H2O=m_sil_H2O,
+            m_sil_C=m_sil_C,
+            m_sil_N=m_sil_N,
+            m_sil_S=m_sil_S,
+            m_sil_gr=m_sil_gr,
+            m_sil_nCgr=m_sil_nCgr,
+            xcenter=Float64(xcenter),
+            ycenter=Float64(ycenter),
+            rplanet=Float64(rplanet),
+            dx_val=dx_val,
+            dy_val=dy_val,
+            Nx_val=Nx_val,
+            Ny_val=Ny_val,
+            dr_min=dr_min,
+            spherical_metric=spherical_metric,
+            w3d_m=w3d_m,
+            phi_dry=phi_dry,
+        )
+    end
 
     @inbounds for m in 1:marknum
         if _metal_mobile_marker(tm[m], phi_dry, m)

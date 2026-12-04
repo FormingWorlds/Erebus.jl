@@ -40,6 +40,179 @@ function compute_surface_mean_delta_iw(
 end
 
 """
+Compute surface venting gas rates, precipitated graphite mass, and redox oxygen buffer exchange.
+
+$(SIGNATURES)
+
+# Arguments
+- `cfg`: Simulation configuration.
+- `delta_m_vent_3d`: 3D-equivalent pore fluid water mass vented from surface Darcy sink [kg].
+- `vented_vols`: Drained mobile mineral volatiles NamedTuple or `nothing`.
+- `dt`: Current timestep [s].
+- `P_surf`: Surface boundary pressure [Pa].
+- `T_surf`: Surface boundary temperature [K].
+- `redox_props`: Redox properties struct or `nothing`.
+- `marknum`: Number of active markers.
+- `tm`: Marker material type array.
+- `xm`: Marker x coordinates [m].
+
+# Keyword Arguments
+- `ym`: Marker y coordinates [m].
+- `rplanet_val`: Planetesimal radius [m].
+- `xcenter_val`: Planetesimal center x coordinate [m] (default: `0.0`).
+- `ycenter_val`: Planetesimal center y coordinate [m] (default: `0.0`).
+
+# Returns
+- `NamedTuple`: `(; rates, m_graphite, dO_buffer)` with gas rates [kg/s], precipitated graphite [kg], and oxygen buffer delta [kg].
+"""
+function _compute_surface_venting_step(
+    cfg::SimulationConfig,
+    delta_m_vent_3d::Float64,
+    vented_vols,
+    dt::Float64,
+    P_surf::Float64,
+    T_surf::Float64,
+    redox_props,
+    marknum::Int,
+    tm,
+    xm;
+    ym,
+    rplanet_val::Float64,
+    xcenter_val::Float64=0.0,
+    ycenter_val::Float64=0.0,
+)
+    vent_rates = Dict{Symbol,Float64}(sp => 0.0 for sp in cfg.escape.species_list)
+    empty_step = (; rates=vent_rates, m_graphite=0.0, dO_buffer=0.0)
+    (
+        dt <= 0.0 || (
+            !cfg.venting.active && (
+                vented_vols === nothing ||
+                !cfg.retention.active ||
+                !cfg.retention.venting_drainage_active
+            )
+        )
+    ) && return empty_step
+
+    drain_on = (
+        vented_vols !== nothing &&
+        cfg.retention.active &&
+        cfg.retention.venting_drainage_active
+    )
+    m_pore_H2O = cfg.venting.active ? delta_m_vent_3d : 0.0
+    m_mineral_H2O = if drain_on
+        hasproperty(vented_vols, :M_vent_H2O_3d) ||
+            throw(ArgumentError("vented_vols must contain :M_vent_H2O_3d"))
+        vented_vols.M_vent_H2O_3d
+    else
+        0.0
+    end
+    m_H2O_step = m_pore_H2O + m_mineral_H2O
+
+    m_C_step = if drain_on
+        hasproperty(vented_vols, :M_vent_C_3d) ||
+            throw(ArgumentError("vented_vols must contain :M_vent_C_3d"))
+        vented_vols.M_vent_C_3d
+    else
+        0.0
+    end
+    m_N_step = if drain_on
+        hasproperty(vented_vols, :M_vent_N_3d) ||
+            throw(ArgumentError("vented_vols must contain :M_vent_N_3d"))
+        vented_vols.M_vent_N_3d
+    else
+        0.0
+    end
+    m_S_step = if drain_on
+        hasproperty(vented_vols, :M_vent_S_3d) ||
+            throw(ArgumentError("vented_vols must contain :M_vent_S_3d"))
+        vented_vols.M_vent_S_3d
+    else
+        0.0
+    end
+
+    (m_H2O_step + m_C_step + m_N_step + m_S_step) <= 0.0 && return empty_step
+
+    if cfg.volatiles.speciation_active
+        fO2_delta_IW_vent = compute_surface_mean_delta_iw(
+            redox_props,
+            tm,
+            xm,
+            ym,
+            marknum,
+            xcenter_val,
+            ycenter_val,
+            rplanet_val,
+            cfg.volatiles.fO2_delta_IW,
+        )
+        fO2_delta_IW_vent = clamp(fO2_delta_IW_vent, -50.0, 50.0)
+        P_surf_eval = max(P_surf, 1.0)
+        T_surf_eval = max(T_surf, 273.15)
+
+        elem_in = ElementInventory(
+            m_H2O_step * ((2.0 * M_H) / M_H2O),
+            m_C_step,
+            m_N_step,
+            m_S_step,
+            m_H2O_step * (M_O / M_H2O),
+        )
+        spec_res = speciate_vented_volatiles(
+            elem_in,
+            P_surf_eval,
+            T_surf_eval,
+            fO2_delta_IW_vent;
+            graphite_saturation=cfg.volatiles.graphite_saturation,
+        )
+        for sp in SPECIATION_SPECIES
+            vent_rates[sp] =
+                get(vent_rates, sp, 0.0) + getproperty(spec_res.species, sp) / dt
+        end
+        return (;
+            rates=vent_rates, m_graphite=spec_res.m_graphite, dO_buffer=spec_res.dO_buffer
+        )
+    else
+        vent_sp = cfg.venting.species
+        h_frac_h2o = (2.0 * M_H) / M_H2O
+        m_H_min = m_mineral_H2O * h_frac_h2o
+        m_H_pore = (vent_sp in (:H2O, :H2)) ? (m_pore_H2O * h_frac_h2o) : 0.0
+        m_H_req_S = m_S_step * ((2.0 * M_H) / M_S)
+        m_H_for_S = min(m_H_min + m_H_pore, m_H_req_S)
+        dm_H_min = min(m_H_min, m_H_for_S)
+        dm_H_pore = m_H_for_S - dm_H_min
+
+        m_min_H2O_rem = max(0.0, m_mineral_H2O - dm_H_min / h_frac_h2o)
+        m_pore_H2O_rem = if (vent_sp in (:H2O, :H2))
+            max(0.0, m_pore_H2O - dm_H_pore / h_frac_h2o)
+        else
+            m_pore_H2O
+        end
+
+        if vent_sp === :H2
+            vent_rates[:H2] = get(vent_rates, :H2, 0.0) + (m_pore_H2O_rem * h_frac_h2o) / dt
+        else
+            vent_rates[vent_sp] = get(vent_rates, vent_sp, 0.0) + m_pore_H2O_rem / dt
+        end
+        vent_rates[:H2O] = get(vent_rates, :H2O, 0.0) + m_min_H2O_rem / dt
+        vent_rates[:CO2] = get(vent_rates, :CO2, 0.0) + (m_C_step * (M_CO2 / M_C)) / dt
+        vent_rates[:N2] = get(vent_rates, :N2, 0.0) + m_N_step / dt
+
+        m_S_as_H2S = m_H_for_S * (M_S / (2.0 * M_H))
+        m_S_as_S2 = max(0.0, m_S_step - m_S_as_H2S)
+        vent_rates[:H2S] = get(vent_rates, :H2S, 0.0) + (m_S_as_H2S * (M_H2S / M_S)) / dt
+        if m_S_as_S2 > 0.0
+            vent_rates[:S2] = get(vent_rates, :S2, 0.0) + m_S_as_S2 / dt
+        end
+        m_O_water_in =
+            ((vent_sp in (:H2O, :H2) ? m_pore_H2O : 0.0) + m_mineral_H2O) * (M_O / M_H2O)
+        m_O_gas_out =
+            m_min_H2O_rem * (M_O / M_H2O) +
+            (vent_sp === :H2O ? m_pore_H2O_rem * (M_O / M_H2O) : 0.0) +
+            m_C_step * ((2.0 * M_O) / M_C)
+        dO_ns = m_O_gas_out - m_O_water_in
+        return (; rates=vent_rates, m_graphite=0.0, dO_buffer=dO_ns)
+    end
+end
+
+"""
 Compute multi-species surface volatile venting rates [kg/s].
 
 $(SIGNATURES)
@@ -79,118 +252,22 @@ function compute_surface_venting_rates(
     xcenter_val::Float64=0.0,
     ycenter_val::Float64=0.0,
 )
-    vent_rates = Dict{Symbol,Float64}(sp => 0.0 for sp in cfg.escape.species_list)
-    (
-        dt <= 0.0 || (
-            !cfg.venting.active && (
-                vented_vols === nothing ||
-                !cfg.retention.active ||
-                !cfg.retention.venting_drainage_active
-            )
-        )
-    ) && return vent_rates
-
-    drain_on = (
-        vented_vols !== nothing &&
-        cfg.retention.active &&
-        cfg.retention.venting_drainage_active
-    )
-    m_pore_H2O = cfg.venting.active ? delta_m_vent_3d : 0.0
-    m_mineral_H2O = if drain_on
-        (
-            if hasproperty(vented_vols, :M_vent_H2O_3d)
-                vented_vols.M_vent_H2O_3d
-            else
-                throw(ArgumentError("vented_vols must contain :M_vent_H2O_3d"))
-            end
-        )
-    else
-        0.0
-    end
-    m_H2O_step = m_pore_H2O + m_mineral_H2O
-
-    m_C_step = if drain_on
-        (
-            if hasproperty(vented_vols, :M_vent_C_3d)
-                vented_vols.M_vent_C_3d
-            else
-                throw(ArgumentError("vented_vols must contain :M_vent_C_3d"))
-            end
-        )
-    else
-        0.0
-    end
-    m_N_step = if drain_on
-        (
-            if hasproperty(vented_vols, :M_vent_N_3d)
-                vented_vols.M_vent_N_3d
-            else
-                throw(ArgumentError("vented_vols must contain :M_vent_N_3d"))
-            end
-        )
-    else
-        0.0
-    end
-    m_S_step = if drain_on
-        (
-            if hasproperty(vented_vols, :M_vent_S_3d)
-                vented_vols.M_vent_S_3d
-            else
-                throw(ArgumentError("vented_vols must contain :M_vent_S_3d"))
-            end
-        )
-    else
-        0.0
-    end
-
-    (m_H2O_step + m_C_step + m_N_step + m_S_step) <= 0.0 && return vent_rates
-
-    if cfg.volatiles.speciation_active
-        fO2_delta_IW_vent = compute_surface_mean_delta_iw(
-            redox_props,
-            tm,
-            xm,
-            ym,
-            marknum,
-            xcenter_val,
-            ycenter_val,
-            rplanet_val,
-            cfg.volatiles.fO2_delta_IW,
-        )
-        fO2_delta_IW_vent = clamp(fO2_delta_IW_vent, -50.0, 50.0)
-        P_surf_eval = max(P_surf, 1.0)
-        T_surf_eval = max(T_surf, 273.15)
-
-        spec_dict = speciate_vented_volatiles(
-            m_H2O_step,
-            m_C_step,
-            m_N_step,
-            m_S_step,
-            P_surf_eval,
-            T_surf_eval,
-            fO2_delta_IW_vent;
-            graphite_saturation=cfg.volatiles.graphite_saturation,
-        )
-        for (sp, m_sp) in spec_dict
-            vent_rates[sp] = get(vent_rates, sp, 0.0) + m_sp / dt
-        end
-    else
-        vent_sp = cfg.venting.species
-        if vent_sp === :H2
-            vent_rates[:H2] =
-                get(vent_rates, :H2, 0.0) + (m_pore_H2O * ((2.0 * M_H) / M_H2O)) / dt
-        else
-            vent_rates[vent_sp] = get(vent_rates, vent_sp, 0.0) + m_pore_H2O / dt
-        end
-        vent_rates[:H2O] = get(vent_rates, :H2O, 0.0) + m_mineral_H2O / dt
-        # Stoichiometric conversion: elemental C to CO2 (M_CO2 / M_C)
-        vent_rates[:CO2] = get(vent_rates, :CO2, 0.0) + (m_C_step * (M_CO2 / M_C)) / dt
-        vent_rates[:N2] = get(vent_rates, :N2, 0.0) + m_N_step / dt
-        # Stoichiometric conversion: elemental S to H2S (M_H2S / M_S)
-        vent_rates[:H2S] = get(vent_rates, :H2S, 0.0) + (m_S_step * (M_H2S / M_S)) / dt
-    end
-
-    return vent_rates
+    return _compute_surface_venting_step(
+        cfg,
+        delta_m_vent_3d,
+        vented_vols,
+        dt,
+        P_surf,
+        T_surf,
+        redox_props,
+        marknum,
+        tm,
+        xm;
+        ym=ym,
+        rplanet_val=rplanet_val,
+        xcenter_val=xcenter_val,
+        ycenter_val=ycenter_val,
+    ).rates
 end
 
 """

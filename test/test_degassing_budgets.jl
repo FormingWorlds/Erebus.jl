@@ -299,46 +299,42 @@ end
     end
 
     @testset "F19: Oxygen inventory from degassed carbon and sulfur gases" begin
-        dt = 100.0
-        M_O = Erebus.M_O
-        M_CO2 = Erebus.M_CO2
-        M_SO2 = Erebus.M_SO2
-        M_H2O = Erebus.M_H2O
-
-        rates = Dict{Symbol,Float64}(
-            :H2O => 0.0,
-            :CO => 0.0,
-            :CO2 => 10.0,  # 10 kg/s CO2
-            :SO2 => 5.0,   # 5 kg/s SO2
+        overrides_o = Dict(
+            "magma_degassing.active" => true,
+            "magma_degassing.mode" => :dynamic_flux,
+            "magma_degassing.F_melt_threshold" => 0.10,
+            "volatiles.active" => true,
+            "volatiles.fO2_delta_IW" => 1.0,
+            "atmosphere.active" => true,
         )
-        dM_3D = Dict{Symbol,Float64}(
-            :H => 0.0,
-            :C => 10.0 * (Erebus.M_C / M_CO2) * dt,
-            :N => 0.0,
-            :S => 5.0 * (Erebus.M_S / M_SO2) * dt,
-            :H2O => 0.0,
+        atm_o = AtmosphereState()
+        atm_o.P_surf = 1.0e5
+        st_o, coords_o, cfg_o = create_test_degas_state(;
+            marknum=1,
+            r_fracs=[0.95],
+            Fm_vals=[0.8],
+            tkm_vals=[1800.0],
+            XH2O_vals=[0.5],
+            XC_vals=[2000.0],
+            XN_vals=[20.0],
+            XS_vals=[1000.0],
+            atm_state=atm_o,
+            custom_overrides=overrides_o,
         )
-        degas_res = (; rates=rates, dM_3D=dM_3D)
-
-        expected_rate_O = 10.0 * (2.0 * M_O / M_CO2) + 5.0 * (2.0 * M_O / M_SO2)
-
-        rate_O =
-            get(degas_res.rates, :H2O, 0.0) * (M_O / M_H2O) +
-            get(degas_res.rates, :CO, 0.0) * (M_O / Erebus.M_CO) +
-            get(degas_res.rates, :CO2, 0.0) * ((2.0 * M_O) / M_CO2) +
-            get(degas_res.rates, :SO2, 0.0) * ((2.0 * M_O) / M_SO2)
-
-        inv = Erebus.ElementInventory(
-            degas_res.dM_3D[:H] / dt,
-            degas_res.dM_3D[:C] / dt,
-            degas_res.dM_3D[:N] / dt,
-            degas_res.dM_3D[:S] / dt,
-            rate_O,
+        vd_o = Erebus.vent_and_degas!(st_o, coords_o, cfg_o)
+        @test vd_o.degas_rates isa Erebus.ElementInventory
+        dt_o = st_o.dt
+        c_ex = sum(r.dM3 for r in st_o.transfers if r.element === :C; init=0.0)
+        s_ex = sum(r.dM3 for r in st_o.transfers if r.element === :S; init=0.0)
+        o_water = sum(
+            r.dM3 * (Erebus.M_O / (2.0 * Erebus.M_H)) for
+            r in st_o.transfers if r.element === :H;
+            init=0.0,
         )
-
-        @test isapprox(inv.O, expected_rate_O; rtol=1e-12)
-        @test isapprox(inv.C, 10.0 * (Erebus.M_C / M_CO2); rtol=1e-12)
-        @test isapprox(inv.S, 5.0 * (Erebus.M_S / M_SO2); rtol=1e-12)
+        @test isapprox(vd_o.degas_rates.C * dt_o + atm_o.m_graphite, c_ex; rtol=1.0e-11)
+        @test isapprox(vd_o.degas_rates.S * dt_o, s_ex; rtol=1.0e-11)
+        @test isapprox(vd_o.degas_rates.O * dt_o + atm_o.dO_buffer, o_water; rtol=1.0e-11)
+        @test o_water < vd_o.degas_rates.O * dt_o < o_water + 4.0 * (c_ex + s_ex)
     end
 
     @testset "F25: Guillot surface temperature albedo scaling" begin
@@ -372,9 +368,10 @@ end
         atm_eq.P_surf = 1.0e5
         atm_eq.M_atm[:H2O] = 1.0e15
 
-        # 2 markers with different melt fractions (0.4 and 0.8) and high temperatures (1800 K)
+        # 2 markers inside the r >= 0.90 * R_p degassing zone with melt fractions 0.4 and 0.8
         state, coords, cfg = create_test_degas_state(;
             marknum=2,
+            r_fracs=[0.92, 0.96],
             Fm_vals=[0.4, 0.8],
             tkm_vals=[1800.0, 1900.0],
             XH2O_vals=[2.0, 2.0],
@@ -384,6 +381,16 @@ end
             atm_state=atm_eq,
             custom_overrides=overrides,
         )
+        Am = marker_area(coords)
+        rho_sil = cfg.materials.rhosolidm[1]
+        h_init =
+            atm_eq.M_atm[:H2O] * (2.0 * Erebus.M_H / Erebus.M_H2O) + sum(
+                (state.markers.groups.volatiles.XH2Om[m] * 0.01) *
+                (2.0 * Erebus.M_H / Erebus.M_H2O) *
+                rho_sil *
+                Am *
+                state.markers.core.w3d_m[m] for m in 1:2
+            )
 
         v_res = Erebus.vent_and_degas!(state, coords, cfg)
 
@@ -392,16 +399,73 @@ end
         Fm_post = state.markers.core.Fm
 
         # F06: Retained bulk volatile concentration must scale with melt fraction Fm[m]
-        # Since marker 2 has twice the melt fraction of marker 1 (0.8 vs 0.4),
-        # its bulk volatile concentration must be exactly twice marker 1's
         @test isapprox(xh2o_post[2] / xh2o_post[1], Fm_post[2] / Fm_post[1]; rtol=1e-10)
         @test isapprox(xc_post[2] / xc_post[1], Fm_post[2] / Fm_post[1]; rtol=1e-10)
 
         # F28: Melt temperatures were 1800 K and 1900 K, while grid surface temperature was 300 K
-        # The degassing result must be finite and physically partitioned
-        @test isfinite(xh2o_post[1])
-        @test isapprox(xh2o_post[1], 0.0013641861724646887; rtol=1e-8)
+        tkm_post = state.markers.core.tkm
+        w_m1 = rho_sil * Am * state.markers.core.w3d_m[1] * Fm_post[1]
+        w_m2 = rho_sil * Am * state.markers.core.w3d_m[2] * Fm_post[2]
+        T_melt_ref = (tkm_post[1] * w_m1 + tkm_post[2] * w_m2) / (w_m1 + w_m2)
+        m_melt_tot = w_m1 + w_m2
+        m_sil_tot =
+            rho_sil * Am * (state.markers.core.w3d_m[1] + state.markers.core.w3d_m[2])
+        g_surf_ref =
+            Erebus.GRAVITATIONAL_CONSTANT * state.accumulators.M_planet_val /
+            (state.accumulators.rplanet^2)
+        ref_eq = Erebus.solve_magma_ocean_volatile_partitioning(
+            m_melt_tot,
+            1.0e15 * (2.0 * Erebus.M_H / Erebus.M_H2O) +
+            0.02 * (2.0 * Erebus.M_H / Erebus.M_H2O) * m_sil_tot,
+            200.0e-6 * m_sil_tot,
+            50.0e-6 * m_sil_tot,
+            100.0e-6 * m_sil_tot,
+            state.accumulators.rplanet,
+            g_surf_ref,
+            T_melt_ref,
+            cfg.volatiles.fO2_delta_IW;
+            nitrogen_law=cfg.magma_degassing.nitrogen_law,
+        )
+        ref_eq_cold = Erebus.solve_magma_ocean_volatile_partitioning(
+            m_melt_tot,
+            1.0e15 * (2.0 * Erebus.M_H / Erebus.M_H2O) +
+            0.02 * (2.0 * Erebus.M_H / Erebus.M_H2O) * m_sil_tot,
+            200.0e-6 * m_sil_tot,
+            50.0e-6 * m_sil_tot,
+            100.0e-6 * m_sil_tot,
+            state.accumulators.rplanet,
+            g_surf_ref,
+            300.0,
+            cfg.volatiles.fO2_delta_IW;
+            nitrogen_law=cfg.magma_degassing.nitrogen_law,
+        )
+        ref_xh2o_1 =
+            Fm_post[1] *
+            (ref_eq.M_melt_H * (Erebus.M_H2O / (2.0 * Erebus.M_H)) / m_melt_tot) *
+            100.0
+        ref_xc_1 = Fm_post[1] * (ref_eq.M_melt_C / m_melt_tot) * 1.0e6
+        ref_xc_cold = Fm_post[1] * (ref_eq_cold.M_melt_C / m_melt_tot) * 1.0e6
+        @test isapprox(xh2o_post[1], ref_xh2o_1; rtol=1.0e-8)
+        @test isapprox(xc_post[1], ref_xc_1; rtol=1.0e-8)
+        @test abs(xc_post[1] - ref_xc_cold) > 0.05 * max(xc_post[1], ref_xc_cold)
         @test v_res.degas_rates isa AbstractDict{Symbol,Float64}
+        atm_h_post = Erebus.to_element_inventory(
+            Erebus.SpeciesInventory(
+                Dict(
+                    k => get(atm_eq.M_atm, k, 0.0) + v * state.dt for
+                    (k, v) in v_res.degas_rates
+                ),
+            ),
+        ).H
+        h_post =
+            atm_h_post + sum(
+                (xh2o_post[m] * 0.01) *
+                (2.0 * Erebus.M_H / Erebus.M_H2O) *
+                rho_sil *
+                Am *
+                state.markers.core.w3d_m[m] for m in 1:2
+            )
+        @test isapprox(h_post, h_init; rtol=1e-10)
     end
 
     @testset "F18: Gas routing with inactive atmosphere and active escape" begin

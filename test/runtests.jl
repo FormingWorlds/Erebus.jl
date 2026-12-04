@@ -86,6 +86,7 @@ unit_tests = [
     "test_redox_metal.jl",
     "test_config_hygiene.jl",
     "test_mutation.jl",
+    "test_volatile_conservation_fixes.jl",
 ]
 
 integration_tests = [

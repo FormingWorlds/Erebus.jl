@@ -471,7 +471,11 @@ function setup_simulation_workspaces(
         cfg.metal_partition.active
     metal_segregation = if coreformation_active_val
         MetalSegregationWorkspace(
-            coords.Ny, coords.Nx; track_volatiles=cfg.metal_partition.active
+            coords.Ny,
+            coords.Nx;
+            track_volatiles=cfg.metal_partition.active ||
+                            _sil_volatiles_tracked(cfg) ||
+                            cfg.redox.active,
         )
     else
         nothing
@@ -502,7 +506,8 @@ function setup_simulation_workspaces(
     has_metal = coreformation_active_val || cfg.redox.active
     has_metal_part = cfg.metal_partition.active
     magma_on = cfg.magma_transport.active
-    magma_vols_on = magma_on && cfg.volatiles.active
+    vols_step_start_on =
+        (coreformation_active_val || magma_on) && _sil_volatiles_tracked(cfg)
     redox_on = cfg.redox.active
     alloc_if(cond::Bool) = cond ? zeros(Float64, marknum) : nothing
 
@@ -536,10 +541,12 @@ function setup_simulation_workspaces(
         alloc_if(has_metal_part),
         alloc_if(has_metal_part),
         alloc_if(has_metal_part),
-        alloc_if(magma_vols_on),
-        alloc_if(magma_vols_on),
-        alloc_if(magma_vols_on),
-        alloc_if(magma_vols_on),
+        alloc_if(vols_step_start_on),
+        alloc_if(vols_step_start_on),
+        alloc_if(vols_step_start_on),
+        alloc_if(vols_step_start_on),
+        alloc_if(vols_step_start_on),
+        alloc_if(redox_on),
         alloc_if(magma_on),
         alloc_if(redox_on),
         alloc_if(redox_on),

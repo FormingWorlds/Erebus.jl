@@ -941,10 +941,11 @@ using Random
             @test haskey(data2, "M_vent_H2O_total")
             @test data2["M_vent_total"] > 0.0
             @test data2["M_vent_H2O_total"] > 0.0
-            # Darcy pore water and drained mineral water contribute additively to atmospheric H2O
+            # Darcy pore water and drained mineral water conserve total hydrogen across H2O and H2S
             @test isapprox(
                 data2["atm_M_atm"][:H2O],
-                data2["M_vent_total"] + data2["M_vent_H2O_total"],
+                data2["M_vent_total"] + data2["M_vent_H2O_total"] -
+                data2["M_vent_S_total"] * (M_H2O / M_S),
                 rtol=1e-10,
             )
             # Mobile mineral volatiles enter respective atmospheric species

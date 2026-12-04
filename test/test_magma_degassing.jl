@@ -1380,7 +1380,9 @@ include("test_helpers.jl")
                 w3d =
                     2.0 * hypot(res_eq.markers.xm[m] - xc_eq, res_eq.markers.ym[m] - yc_eq)
                 m_sil_3d = rho_sil_eq * phi_sil * Am_eq * w3d
-                C_markers_3d_fin += res_eq.markers.XCm[m] * 1.0e-6 * m_sil_3d
+                C_markers_3d_fin +=
+                    (res_eq.markers.XCm[m] * 1.0e-6 + res_eq.markers.X_graphite_m[m]) *
+                    m_sil_3d
                 C_markers_3d_init += cfg_eq.volatiles.initial_carbon_ppm * 1.0e-6 * m_sil_3d
             end
         end

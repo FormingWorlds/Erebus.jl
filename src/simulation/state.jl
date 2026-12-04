@@ -349,6 +349,7 @@ mutable struct StepSnapshot{G<:NamedTuple}
         rplanet_val::Float64,
         xcenter_val::Float64,
         ycenter_val::Float64,
+        max_v_seg_prev::Float64,
     }
     YERRNOD::Vector{Float64}
     coords::GridCoordinates
@@ -373,6 +374,7 @@ function snapshot_step_state(
             rplanet_val=state.accumulators.rplanet,
             xcenter_val=state.accumulators.xcenter,
             ycenter_val=state.accumulators.ycenter,
+            max_v_seg_prev=state.accumulators.max_v_seg_prev,
         ),
         copy(ws.YERRNOD),
         coords,
@@ -416,6 +418,7 @@ function snapshot_step_state!(
         rplanet_val=acc.rplanet,
         xcenter_val=acc.xcenter,
         ycenter_val=acc.ycenter,
+        max_v_seg_prev=acc.max_v_seg_prev,
     )
     if length(snap.YERRNOD) != length(ws.YERRNOD)
         resize!(snap.YERRNOD, length(ws.YERRNOD))
@@ -466,6 +469,9 @@ function restore_step_state!(
     acc.rplanet = snapshot.scalars.rplanet_val
     acc.xcenter = snapshot.scalars.xcenter_val
     acc.ycenter = snapshot.scalars.ycenter_val
+    if hasproperty(snapshot.scalars, :max_v_seg_prev)
+        acc.max_v_seg_prev = snapshot.scalars.max_v_seg_prev
+    end
     copyto!(ws.YERRNOD, snapshot.YERRNOD)
     coords_ref[] = snapshot.coords
     return state

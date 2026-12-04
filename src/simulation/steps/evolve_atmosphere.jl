@@ -57,7 +57,7 @@ function evolve_atmosphere!(
     if cfg.atmosphere.active && atm_state !== nothing
         p_surf_val = max(atm_state.P_surf, P_amb_eff)
         T_surf_val = atm_state.T_surf_eq > 0.0 ? atm_state.T_surf_eq : T_amb
-        vent_rates = compute_surface_venting_rates(
+        vent_step = _compute_surface_venting_step(
             cfg,
             delta_m_vent_3d,
             vented_vols,
@@ -67,12 +67,15 @@ function evolve_atmosphere!(
             redox_props,
             marknum,
             tm,
-            xm,
-            ym,
-            rplanet_val,
-            xcenter_val,
-            ycenter_val,
+            xm;
+            ym=ym,
+            rplanet_val=rplanet_val,
+            xcenter_val=xcenter_val,
+            ycenter_val=ycenter_val,
         )
+        vent_rates = vent_step.rates
+        atm_state.m_graphite += vent_step.m_graphite
+        atm_state.dO_buffer -= vent_step.dO_buffer
 
         c_s_disk = compute_sound_speed(T_amb)
         rho_disk_val = if (cfg.disk.enabled && c_s_disk > 0.0)
@@ -206,7 +209,7 @@ function _evolve_atmosphere_escape_only!(
         tk1, coords, rplanet_val, xcenter_val, ycenter_val; T_default=T_amb
     )
 
-    vent_rates_esc = compute_surface_venting_rates(
+    vent_step_esc = _compute_surface_venting_step(
         cfg,
         delta_m_vent_3d,
         vented_vols,
@@ -216,12 +219,17 @@ function _evolve_atmosphere_escape_only!(
         redox_props,
         marknum,
         tm,
-        xm,
-        ym,
-        rplanet_val,
-        xcenter_val,
-        ycenter_val,
+        xm;
+        ym=ym,
+        rplanet_val=rplanet_val,
+        xcenter_val=xcenter_val,
+        ycenter_val=ycenter_val,
     )
+    vent_rates_esc = vent_step_esc.rates
+    if vent_step_esc.m_graphite > 0.0
+        M_atm_species[:C_graphite] =
+            get(M_atm_species, :C_graphite, 0.0) + vent_step_esc.m_graphite
+    end
 
     all_species = Set{Symbol}(keys(vent_rates_esc))
     if degas_rates isa AbstractDict || degas_rates isa NamedTuple
@@ -293,7 +301,7 @@ function _evolve_atmosphere_escape_only!(
             get(M_escaped_species, esc_sp_single, 0.0) + esc_res.M_escaped_step
     end
 
-    acc.M_atm_total = sum(values(M_atm_species))
+    acc.M_atm_total = sum(v for (k, v) in M_atm_species if k !== :C_graphite; init=0.0)
     acc.M_escaped_total = sum(values(M_escaped_species))
 
     return nothing

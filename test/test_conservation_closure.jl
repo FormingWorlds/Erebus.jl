@@ -112,7 +112,7 @@ using Erebus.Simulation
         for E in [:H, :C, :N, :S]
             m_atm = getproperty(res.atm.elem, E)
             m_esc = getproperty(res.atm.escaped, E)
-            tot_3d = m_atm + m_esc
+            tot_3d = m_atm + m_esc + (E === :C ? res.atm.m_graphite : 0.0)
             @test isapprox(tot_3d, elem_dM3[E]; rtol=1.0e-8, atol=1.0e-3)
         end
 
@@ -144,7 +144,8 @@ using Erebus.Simulation
 
                 H_fin +=
                     res.markers.XH2Om[m] * 0.01 * h_conv * m_sil_2d + m_pore_2d * h_conv
-                C_fin += res.markers.XCm[m] * 1.0e-6 * m_sil_2d
+                C_fin +=
+                    (res.markers.XCm[m] * 1.0e-6 + res.markers.X_graphite_m[m]) * m_sil_2d
                 N_fin += res.markers.XNm[m] * 1.0e-6 * m_sil_2d
                 S_fin += res.markers.XSm[m] * 1.0e-6 * m_sil_2d
 
@@ -254,18 +255,14 @@ using Erebus.Simulation
         )
 
         # Oxygen accounting in redox-off regime:
-        # Vented pore water converted to H2 leaves O in the rock buffer,
-        # while mineral and degassed water deliver H2O directly.
+        # Reduced gas speciation (H2, CO, CH4, H2S, S2) exchanges O with the melt/rock buffer
+        # tracked cumulatively in res.atm.dO_buffer.
         total_atm_esc_O = res.atm.elem.O + res.atm.escaped.O
         total_transfer_O = sum(
             r.dM3 * (M_O / (2.0 * M_H)) for r in res.transfers if r.element === :H
         )
-        dO_buffer = sum(
-            r.dM3 * (M_O / (2.0 * M_H)) for
-            r in res.transfers if r.channel === :pore_venting && r.element === :H
-        )
         @test isapprox(
-            total_atm_esc_O + dO_buffer, total_transfer_O; rtol=1.0e-8, atol=1.0e-3
+            total_atm_esc_O + res.atm.dO_buffer, total_transfer_O; rtol=1.0e-8, atol=1.0e-3
         )
         @test count(>(1.0e10), (total_atm_esc_O,)) >= 1
     end
@@ -332,12 +329,8 @@ using Erebus.Simulation
         total_transfer_O = sum(
             r.dM3 * (M_O / (2.0 * M_H)) for r in res.transfers if r.element === :H
         )
-        dO_buffer = sum(
-            r.dM3 * (M_O / (2.0 * M_H)) for
-            r in res.transfers if r.channel === :pore_venting && r.element === :H
-        )
         @test isapprox(
-            total_atm_esc_O + dO_buffer, total_transfer_O; rtol=1.0e-8, atol=1.0e-3
+            total_atm_esc_O + res.atm.dO_buffer, total_transfer_O; rtol=1.0e-8, atol=1.0e-3
         )
         @test count(>(1.0e10), (total_atm_esc_O,)) >= 1
     end

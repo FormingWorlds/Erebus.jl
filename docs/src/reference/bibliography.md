@@ -142,6 +142,10 @@ The mathematical foundations, constitutive formulations, and numerical technique
   [https://doi.org/10.1016/B978-0-444-53802-4.00155-X](https://doi.org/10.1016/B978-0-444-53802-4.00155-X)  
   *Updated synthesis of magma-ocean rheology, soft-turbulence convective heat flux, crystal suspension, and solidification regimes.*
 
+- **Fu, R. R., & Elkins-Tanton, L. T. (2014)**. The fate of magmas in planetesimals and the retention of primitive chondritic crusts. *Earth and Planetary Science Letters*, 390, 128-137.  
+  [https://doi.org/10.1016/j.epsl.2013.12.047](https://doi.org/10.1016/j.epsl.2013.12.047)  
+  *Buoyant magma overpressure, crustal tensile fracturing, and retention of unmelted chondritic crusts on early-formed planetesimals.*
+
 ---
 
 ## Volatile Degassing, Solubility, and Retention
@@ -165,6 +169,10 @@ The mathematical foundations, constitutive formulations, and numerical technique
 - **Li, Y., Wiedenbeck, M., Shcheka, S., & Keppler, H. (2013)**. Nitrogen solubility in upper mantle minerals. *Earth and Planetary Science Letters*, 377-378, 311-323.  
   [https://doi.org/10.1016/j.epsl.2013.10.015](https://doi.org/10.1016/j.epsl.2013.10.015)  
   *Secondary-ion mass spectrometry measurements of nitrogen solubility and retention in nominally anhydrous mantle minerals.*
+
+- **Dasgupta, R., Falksen, E., Pal, A., & Sun, C. (2022)**. The fate of nitrogen during parent body partial melting and accretion of the inner solar system bodies at reducing conditions. *Geochimica et Cosmochimica Acta*, 336, 291-307.  
+  [https://doi.org/10.1016/j.gca.2022.09.012](https://doi.org/10.1016/j.gca.2022.09.012)  
+  *Composition- and oxygen-fugacity-dependent nitrogen solubility in reduced silicate melts across physical molecular and chemical nitride dissolution regimes.*
 
 ---
 
@@ -410,6 +418,9 @@ The mathematical foundations, constitutive formulations, and numerical technique
 - **Evans, K. A. (2012)**. The redox budget of subduction zones. *Earth-Science Reviews*, 113(1-2), 11-32.  
   [https://doi.org/10.1016/j.earscirev.2012.03.003](https://doi.org/10.1016/j.earscirev.2012.03.003)  
   *Extensive electron-budget accounting framework for oxidation-reduction state tracking.*
+
+- **Buck, A. L. (1981)**. New equations for computing vapor pressure and enhancement factor. *Journal of Applied Meteorology*, 20(12), 1527-1532.  
+  *Empirical liquid-water saturation vapor-pressure equation above 273.16 K (`ew1`, Eq. 4a: $6.1121 \exp[(18.678 - T_c / 234.5) T_c / (T_c + 257.14)]\text{ hPa}$); legacy AMS angle-bracket DOI omitted to preserve Markdown URL delimiters.*
 
 ---
 

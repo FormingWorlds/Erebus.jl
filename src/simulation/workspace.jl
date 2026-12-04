@@ -37,6 +37,20 @@ mutable struct MetalSegregationWorkspace
     flux_N_y::Matrix{Float64}
     flux_S_x::Matrix{Float64}
     flux_S_y::Matrix{Float64}
+    M_sil_H2O_cell::Matrix{Float64}
+    M_sil_C_cell::Matrix{Float64}
+    M_sil_N_cell::Matrix{Float64}
+    M_sil_S_cell::Matrix{Float64}
+    M_sil_gr_cell::Matrix{Float64}
+    M_sil_nCgr_cell::Matrix{Float64}
+    m_sil_H2O::Matrix{Float64}
+    m_sil_C::Matrix{Float64}
+    m_sil_N::Matrix{Float64}
+    m_sil_S::Matrix{Float64}
+    m_sil_gr::Matrix{Float64}
+    m_sil_nCgr::Matrix{Float64}
+    flux_sil_x::Matrix{Float64}
+    flux_sil_y::Matrix{Float64}
     req_flux_x::Matrix{Float64}
     req_flux_y::Matrix{Float64}
     flux_x::Matrix{Float64}
@@ -51,52 +65,71 @@ mutable struct MetalSegregationWorkspace
     T_star_cell::Matrix{Float64}
 
     function MetalSegregationWorkspace(Ny::Integer, Nx::Integer; track_volatiles::Bool=true)
-        Ny_val = Int(Ny)
-        Nx_val = Int(Nx)
+        Ny_val, Nx_val = Int(Ny), Int(Nx)
+        zc() = zeros(Float64, Ny_val, Nx_val)
+        zx() = zeros(Float64, Ny_val, Nx_val - 1)
+        zy() = zeros(Float64, Ny_val - 1, Nx_val)
+        zv() = track_volatiles ? zc() : zeros(Float64, 0, 0)
+        zvx() = track_volatiles ? zx() : zeros(Float64, 0, 0)
+        zvy() = track_volatiles ? zy() : zeros(Float64, 0, 0)
         return new(
             Ny_val,
             Nx_val,
-            zeros(Float64, Ny_val, Nx_val),
+            zc(),
             zeros(Int, Ny_val, Nx_val),
-            zeros(Float64, Ny_val, Nx_val),
-            zeros(Float64, Ny_val, Nx_val),
-            zeros(Float64, Ny_val, Nx_val),
-            zeros(Float64, Ny_val, Nx_val),
-            zeros(Float64, Ny_val, Nx_val),
-            zeros(Float64, Ny_val, Nx_val),
-            zeros(Float64, Ny_val, Nx_val),
-            zeros(Float64, Ny_val, Nx_val),
-            zeros(Float64, Ny_val, Nx_val),
-            zeros(Float64, Ny_val, Nx_val),
-            track_volatiles ? zeros(Float64, Ny_val, Nx_val) : zeros(Float64, 0, 0),
-            track_volatiles ? zeros(Float64, Ny_val, Nx_val) : zeros(Float64, 0, 0),
-            track_volatiles ? zeros(Float64, Ny_val, Nx_val) : zeros(Float64, 0, 0),
-            track_volatiles ? zeros(Float64, Ny_val, Nx_val) : zeros(Float64, 0, 0),
-            zeros(Float64, Ny_val, Nx_val),
-            track_volatiles ? zeros(Float64, Ny_val, Nx_val) : zeros(Float64, 0, 0),
-            track_volatiles ? zeros(Float64, Ny_val, Nx_val) : zeros(Float64, 0, 0),
-            track_volatiles ? zeros(Float64, Ny_val, Nx_val) : zeros(Float64, 0, 0),
-            track_volatiles ? zeros(Float64, Ny_val, Nx_val) : zeros(Float64, 0, 0),
-            track_volatiles ? zeros(Float64, Ny_val, Nx_val - 1) : zeros(Float64, 0, 0),
-            track_volatiles ? zeros(Float64, Ny_val - 1, Nx_val) : zeros(Float64, 0, 0),
-            track_volatiles ? zeros(Float64, Ny_val, Nx_val - 1) : zeros(Float64, 0, 0),
-            track_volatiles ? zeros(Float64, Ny_val - 1, Nx_val) : zeros(Float64, 0, 0),
-            track_volatiles ? zeros(Float64, Ny_val, Nx_val - 1) : zeros(Float64, 0, 0),
-            track_volatiles ? zeros(Float64, Ny_val - 1, Nx_val) : zeros(Float64, 0, 0),
-            track_volatiles ? zeros(Float64, Ny_val, Nx_val - 1) : zeros(Float64, 0, 0),
-            track_volatiles ? zeros(Float64, Ny_val - 1, Nx_val) : zeros(Float64, 0, 0),
-            zeros(Float64, Ny_val, Nx_val - 1),
-            zeros(Float64, Ny_val - 1, Nx_val),
-            zeros(Float64, Ny_val, Nx_val - 1),
-            zeros(Float64, Ny_val - 1, Nx_val),
-            zeros(Float64, Ny_val, Nx_val),
-            zeros(Float64, Ny_val, Nx_val),
+            zc(),
+            zc(),
+            zc(),
+            zc(),
+            zc(),
+            zc(),
+            zc(),
+            zc(),
+            zc(),
+            zc(),
+            zv(),
+            zv(),
+            zv(),
+            zv(),
+            zc(),
+            zv(),
+            zv(),
+            zv(),
+            zv(),
+            zvx(),
+            zvy(),
+            zvx(),
+            zvy(),
+            zvx(),
+            zvy(),
+            zvx(),
+            zvy(),
+            zv(),
+            zv(),
+            zv(),
+            zv(),
+            zv(),
+            zv(),
+            zv(),
+            zv(),
+            zv(),
+            zv(),
+            zv(),
+            zv(),
+            zvx(),
+            zvy(),
+            zx(),
+            zy(),
+            zx(),
+            zy(),
+            zc(),
+            zc(),
             ones(Float64, Ny_val, Nx_val),
             ones(Float64, Ny_val, Nx_val),
-            zeros(Float64, Ny_val, Nx_val),
-            zeros(Float64, Ny_val, Nx_val),
-            zeros(Float64, Ny_val, Nx_val),
-            zeros(Float64, Ny_val, Nx_val),
+            zc(),
+            zc(),
+            zc(),
+            zc(),
         )
     end
 end
@@ -300,6 +333,8 @@ mutable struct SimulationWorkspaces
     XCm_step_start::Union{Nothing,Vector{Float64}}
     XNm_step_start::Union{Nothing,Vector{Float64}}
     XSm_step_start::Union{Nothing,Vector{Float64}}
+    X_graphite_m_step_start::Union{Nothing,Vector{Float64}}
+    nC_graphite_m_step_start::Union{Nothing,Vector{Float64}}
     phim_step_start::Union{Nothing,Vector{Float64}}
     nFe0_m_step_start::Union{Nothing,Vector{Float64}}
     nFe2_m_step_start::Union{Nothing,Vector{Float64}}
@@ -344,7 +379,11 @@ function reset_workspaces_for_grid!(
 
     if ws.metal_segregation !== nothing
         ws.metal_segregation = MetalSegregationWorkspace(
-            coords.Ny, coords.Nx; track_volatiles=cfg.metal_partition.active
+            coords.Ny,
+            coords.Nx;
+            track_volatiles=cfg.metal_partition.active ||
+                            _sil_volatiles_tracked(cfg) ||
+                            cfg.redox.active,
         )
     end
     if ws.magma_segregation !== nothing

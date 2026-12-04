@@ -748,6 +748,82 @@ function solve_magma_ocean_volatile_partitioning(
 end
 
 """
+Return precipitated graphite from degassed volatile speciation onto degassing markers and adjust net gas transfer records.
+
+$(SIGNATURES)
+
+# Arguments
+- `records`: Mutable vector of `TransferRecord` entries accumulated during the degassing step.
+- `dM_2D`: Step 2-D exsolved elemental mass dictionary [kg/m], updated in place.
+- `dM_3D`: Step 3-D exsolved elemental mass dictionary [kg], updated in place.
+- `m_graphite_3d`: 3-D carbon mass precipitated as solid graphite during gas speciation [kg].
+- `tot_ex_C_3D`: Total 3-D carbon mass exsolved from melt before speciation [kg].
+- `m_marker`: Reference 2-D silicate marker mass [kg/m].
+- `Xfe_bulk`: Optional marker bulk metal fraction vector [-].
+- `X_graphite_m`: Optional marker graphite mass fraction vector [kg C / kg silicate].
+- `redox_props`: Optional redox marker group storing `nC_graphite_m` [mol C / kg silicate].
+
+# Returns
+- `Float64`: Residual unreturned 3-D graphite carbon mass [kg] (`0.0` when deposited onto markers).
+"""
+function _return_precipitated_degas_graphite!(
+    records::AbstractVector,
+    dM_2D::Dict{Symbol,Float64},
+    dM_3D::Dict{Symbol,Float64},
+    m_graphite_3d::Float64,
+    tot_ex_C_3D::Float64,
+    m_marker::Float64,
+    Xfe_bulk,
+    X_graphite_m,
+    redox_props,
+)::Float64
+    (m_graphite_3d <= 0.0 || tot_ex_C_3D <= 0.0) && return 0.0
+    has_rdx_gr = (
+        redox_props !== nothing &&
+        hasproperty(redox_props, :nC_graphite_m) &&
+        redox_props.nC_graphite_m !== nothing
+    )
+    if !has_rdx_gr && X_graphite_m === nothing
+        return m_graphite_3d
+    end
+
+    f_gr = clamp(m_graphite_3d / tot_ex_C_3D, 0.0, 1.0)
+    @inbounds for idx in eachindex(records)
+        rec = records[idx]
+        if rec.channel === :degassing && rec.element === :C
+            m = rec.m
+            dm2_gr = f_gr * rec.dM2
+            dm3_gr = f_gr * rec.dM3
+            m_sil = if Xfe_bulk !== nothing
+                max(0.0, 1.0 - clamp(Float64(Xfe_bulk[m]), 0.0, 1.0)) * m_marker
+            else
+                m_marker
+            end
+            if m_sil > 0.0
+                if has_rdx_gr
+                    redox_props.nC_graphite_m[m] += (dm2_gr / m_sil) / M_C
+                else
+                    X_graphite_m[m] += dm2_gr / m_sil
+                end
+            end
+            records[idx] = TransferRecord(
+                rec.step,
+                rec.channel,
+                rec.element,
+                m,
+                rec.x,
+                rec.y,
+                max(0.0, rec.dM2 - dm2_gr),
+                max(0.0, rec.dM3 - dm3_gr),
+            )
+        end
+    end
+    dM_2D[:C] = max(0.0, dM_2D[:C] * (1.0 - f_gr))
+    dM_3D[:C] = max(0.0, tot_ex_C_3D - f_gr * tot_ex_C_3D)
+    return 0.0
+end
+
+"""
     degas_magma_ocean_markers!(
         xm, ym, tm, tkm, Fm, Fm_old, XH2Om, XCm, XNm, XSm,
         marknum, dt, P_surf, R_planet, cfg;
@@ -817,6 +893,8 @@ function degas_magma_ocean_markers!(
     retention_cfg=nothing,
     step::Int=0,
     Xfe_bulk::Union{Nothing,AbstractVector{Float64}}=nothing,
+    X_graphite_m::Union{Nothing,AbstractVector{Float64}}=nothing,
+    redox_props=nothing,
 )
     empty_rates = Dict{Symbol,Float64}(
         :H2 => 0.0,
@@ -832,7 +910,12 @@ function degas_magma_ocean_markers!(
     )
     empty_dM = Dict{Symbol,Float64}(:H => 0.0, :C => 0.0, :N => 0.0, :S => 0.0, :H2O => 0.0)
     empty_res = (;
-        rates=empty_rates, dM_2D=empty_dM, dM_3D=copy(empty_dM), records=TransferRecord[]
+        rates=empty_rates,
+        dM_2D=empty_dM,
+        dM_3D=copy(empty_dM),
+        records=TransferRecord[],
+        m_graphite=0.0,
+        dO_buffer=0.0,
     )
 
     if !cfg.active || dt <= 0.0 || marknum == 0
@@ -1034,26 +1117,47 @@ function degas_magma_ocean_markers!(
     )
 
     if (tot_ex_H2O_3D + tot_ex_C_3D + tot_ex_N_3D + tot_ex_S_3D) == 0.0
-        return (; rates=empty_rates, dM_2D=dM_2D, dM_3D=dM_3D, records=records)
+        return (;
+            rates=empty_rates,
+            dM_2D=dM_2D,
+            dM_3D=dM_3D,
+            records=records,
+            m_graphite=0.0,
+            dO_buffer=0.0,
+        )
     end
 
-    # Thermodynamic gas speciation of degassed volatile mixture
-    spec_dict = speciate_vented_volatiles(
-        tot_ex_H2O_3D,
+    # Thermodynamic gas speciation of degassed volatile mixture with graphite tracking
+    elem_ex = ElementInventory(
+        tot_ex_H_3D, tot_ex_C_3D, tot_ex_N_3D, tot_ex_S_3D, tot_ex_H2O_3D * (M_O / M_H2O)
+    )
+    spec_res = speciate_vented_volatiles(
+        elem_ex, psurf_val, T_ref, delta_IW_eff; graphite_saturation=true
+    )
+    m_gr_rem = _return_precipitated_degas_graphite!(
+        records,
+        dM_2D,
+        dM_3D,
+        spec_res.m_graphite,
         tot_ex_C_3D,
-        tot_ex_N_3D,
-        tot_ex_S_3D,
-        psurf_val,
-        T_ref,
-        delta_IW_eff;
-        graphite_saturation=true,
+        m_marker,
+        Xfe_bulk,
+        X_graphite_m,
+        redox_props,
     )
 
     rates = Dict{Symbol,Float64}()
     dt_val = Float64(dt)
-    for (sp, mass) in spec_dict
-        rates[sp] = mass / dt_val
+    for sp in SPECIATION_SPECIES
+        rates[sp] = getproperty(spec_res.species, sp) / dt_val
     end
 
-    return (; rates=rates, dM_2D=dM_2D, dM_3D=dM_3D, records=records)
+    return (;
+        rates=rates,
+        dM_2D=dM_2D,
+        dM_3D=dM_3D,
+        records=records,
+        m_graphite=m_gr_rem,
+        dO_buffer=spec_res.dO_buffer,
+    )
 end

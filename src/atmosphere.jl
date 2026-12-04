@@ -274,6 +274,7 @@ mutable struct AtmosphereState
     h_rad_eff::Float64
     M_atm::Dict{Symbol,Float64}
     M_escaped::Dict{Symbol,Float64}
+    m_graphite::Float64
 end
 
 function AtmosphereState(;
@@ -290,6 +291,7 @@ function AtmosphereState(;
     h_rad_eff::Real=0.0,
     M_atm::Union{Nothing,AbstractDict{Symbol,<:Real}}=nothing,
     M_escaped::Union{Nothing,AbstractDict{Symbol,<:Real}}=nothing,
+    m_graphite::Real=0.0,
 )
     sp = if M_atm !== nothing
         SpeciesInventory(M_atm)
@@ -329,6 +331,12 @@ function AtmosphereState(;
     else
         escaped
     end
+    m_gr = Float64(m_graphite)
+    if !isfinite(m_gr) || m_gr < 0.0
+        throw(
+            DomainError(m_gr, "Atmospheric graphite mass must be non-negative and finite")
+        )
+    end
     return AtmosphereState(
         el,
         sp,
@@ -343,6 +351,7 @@ function AtmosphereState(;
         Float64(h_rad_eff),
         atm_dict,
         esc_dict,
+        m_gr,
     )
 end
 
@@ -385,6 +394,7 @@ function Base.propertynames(atm::AtmosphereState, private::Bool=false)
         :h_rad_eff,
         :M_atm,
         :M_escaped,
+        :m_graphite,
     )
 end
 
@@ -415,6 +425,8 @@ end
         return getfield(atm, :M_atm)
     elseif sym === :M_escaped
         return getfield(atm, :M_escaped)
+    elseif sym === :m_graphite
+        return getfield(atm, :m_graphite)
     else
         return getfield(atm, sym)
     end
@@ -456,6 +468,12 @@ function Base.setproperty!(atm::AtmosphereState, sym::Symbol, val)
             esc_o = esc_el.O + get(val, :O, get(val, "O", 0.0))
             setfield!(atm, :escaped, ElementInventory(esc_h, esc_c, esc_n, esc_s, esc_o))
         end
+    elseif sym === :m_graphite
+        v = Float64(val)
+        (!isfinite(v) || v < 0.0) && throw(
+            DomainError(v, "Atmospheric graphite mass must be non-negative and finite")
+        )
+        setfield!(atm, :m_graphite, v)
     else
         setfield!(atm, sym, val)
     end
@@ -476,6 +494,7 @@ function Base.copy(atm::AtmosphereState)
         atm.h_rad_eff,
         copy(atm.M_atm),
         copy(atm.M_escaped),
+        atm.m_graphite,
     )
 end
 
@@ -492,7 +511,8 @@ function Base.:(==)(a::AtmosphereState, b::AtmosphereState)
            a.F_net_rad == b.F_net_rad &&
            a.h_rad_eff == b.h_rad_eff &&
            a.M_atm == b.M_atm &&
-           a.M_escaped == b.M_escaped
+           a.M_escaped == b.M_escaped &&
+           a.m_graphite == b.m_graphite
 end
 
 """
@@ -1588,8 +1608,11 @@ function equilibrate_atmospheric_speciation!(
     P_surf::Real;
     warn_context::String="speciation",
 )
-    if total_mass(atm_state.elem) <= 0.0
+    c_tot = atm_state.elem.C + atm_state.m_graphite
+    if (total_mass(atm_state.elem) + atm_state.m_graphite) <= 0.0
         atm_state.species = SpeciesInventory()
+        atm_state.elem = ElementInventory()
+        atm_state.m_graphite = 0.0
         atm_state.log10_fO2 = -40.0
         for sp in SPECIATION_SPECIES
             atm_state.M_atm[sp] = 0.0
@@ -1597,24 +1620,24 @@ function equilibrate_atmospheric_speciation!(
         return nothing
     end
 
-    nO_max =
-        0.5 * (atm_state.elem.H / M_H) +
-        2.0 * (atm_state.elem.C / M_C) +
-        2.0 * (atm_state.elem.S / M_S)
+    elem_in = ElementInventory(
+        atm_state.elem.H, c_tot, atm_state.elem.N, atm_state.elem.S, atm_state.elem.O
+    )
+    nO_max = 0.5 * (elem_in.H / M_H) + 2.0 * (elem_in.C / M_C) + 2.0 * (elem_in.S / M_S)
     mO_max = nO_max * M_O
-    if atm_state.elem.O > mO_max
-        surplus_O = max(0.0, atm_state.elem.O - mO_max)
+    if elem_in.O > mO_max
+        surplus_O = max(0.0, elem_in.O - mO_max)
         atm_state.dO_buffer += surplus_O
         @warn "Atmospheric oxygen surplus of $(surplus_O) kg transferred to dO_buffer during $(warn_context)" maxlog=5
-        atm_state.elem = ElementInventory(
-            atm_state.elem.H, atm_state.elem.C, atm_state.elem.N, atm_state.elem.S, mO_max
-        )
+        elem_in = ElementInventory(elem_in.H, elem_in.C, elem_in.N, elem_in.S, mO_max)
     end
-    spec_res = speciate_closed_system(atm_state.elem, T_surf, P_surf; handle_excess_O=true)
+    spec_res = speciate_closed_system(elem_in, T_surf, P_surf; handle_excess_O=true)
     if spec_res.excess_O > 0.0
         atm_state.dO_buffer += spec_res.excess_O
     end
     atm_state.species = spec_res.species
+    atm_state.m_graphite = spec_res.m_graphite
+    atm_state.elem = to_element_inventory(spec_res.species)
     atm_state.log10_fO2 = spec_res.log10_fO2
     for sp in SPECIATION_SPECIES
         atm_state.M_atm[sp] = getproperty(atm_state.species, sp)
@@ -1732,7 +1755,11 @@ function evolve_coupled_atmosphere_step!(
     # 1. Influx from interior venting and magma ocean degassing
     is_elemental = (
         vent_rates isa ElementInventory ||
-        (degas_rates !== nothing && degas_rates isa ElementInventory)
+        (degas_rates !== nothing && degas_rates isa ElementInventory) ||
+        (
+            (total_mass(atm_state.elem) > 0.0 || atm_state.m_graphite > 0.0) &&
+            sum(values(atm_state.M_atm)) == 0.0
+        )
     )
 
     if is_elemental
@@ -1989,7 +2016,7 @@ function evolve_coupled_atmosphere_step!(
     end
 
     # 5. Update surface diagnostics: P_surf, tau_LW, T_surf_eq, h_rad_eff, F_net_rad
-    M_tot = max(total_mass(atm_state.elem), sum(values(atm_state.M_atm)))
+    M_tot = is_elemental ? total_mass(atm_state.species) : sum(values(atm_state.M_atm))
     atm_state.P_surf = compute_surface_atmospheric_pressure(M_tot, M_p, R_p)
     atm_state.tau_LW = compute_atmospheric_optical_depth(
         atm_state.M_atm, R_p, cfg.opacities; kappa_default=cfg.kappa_ir_default

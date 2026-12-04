@@ -692,6 +692,7 @@ function save_state(
                     atm_M_env_bound=atm_state.M_env_bound,
                     atm_F_net_rad=atm_state.F_net_rad,
                     atm_h_rad_eff=atm_state.h_rad_eff,
+                    atm_m_graphite=atm_state.m_graphite,
                 )
             else
                 (;)
@@ -867,6 +868,7 @@ function save_state(
                 :M_env_bound,
                 :F_net_rad,
                 :h_rad_eff,
+                :m_graphite,
             )
                 f["atm_" * string(fn)] = getfield(state.atm, fn)
             end
@@ -1124,6 +1126,44 @@ function _missing_s33_array(path, name, like, cfg::SimulationConfig)
 end
 
 """
+Restore `AtmosphereState` from a checkpoint dictionary, falling back to `atm_*` flat keys when `atm_state` is absent or reconstructed.
+
+$(SIGNATURES)
+
+# Arguments
+- `data`: Deserialized checkpoint dictionary.
+
+# Returns
+- `Union{Nothing,AtmosphereState}`: Restored `AtmosphereState` or `nothing`.
+"""
+function _restore_atmosphere_state(data)
+    if haskey(data, "atm_state") && data["atm_state"] isa AtmosphereState
+        return copy(data["atm_state"])
+    elseif haskey(data, "atm_M_atm") || haskey(data, "atm_elem")
+        el = get(data, "atm_elem", ElementInventory())
+        sp = get(data, "atm_species", SpeciesInventory())
+        esc = get(data, "atm_escaped", ElementInventory())
+        return AtmosphereState(;
+            elem=el isa ElementInventory ? el : ElementInventory(),
+            species=sp isa SpeciesInventory ? sp : SpeciesInventory(),
+            escaped=esc isa ElementInventory ? esc : ElementInventory(),
+            dO_buffer=Float64(get(data, "atm_dO_buffer", 0.0)),
+            log10_fO2=Float64(get(data, "atm_log10_fO2", -40.0)),
+            P_surf=Float64(get(data, "atm_P_surf", 0.0)),
+            T_surf_eq=Float64(get(data, "atm_T_surf_eq", 0.0)),
+            tau_LW=Float64(get(data, "atm_tau_LW", 0.0)),
+            M_env_bound=Float64(get(data, "atm_M_env_bound", 0.0)),
+            F_net_rad=Float64(get(data, "atm_F_net_rad", 0.0)),
+            h_rad_eff=Float64(get(data, "atm_h_rad_eff", 0.0)),
+            M_atm=get(data, "atm_M_atm", nothing),
+            M_escaped=get(data, "atm_M_escaped", nothing),
+            m_graphite=Float64(get(data, "atm_m_graphite", 0.0)),
+        )
+    end
+    return nothing
+end
+
+"""
 Return the fixed-temperature mask of a restored state.
 
 $(SIGNATURES)
@@ -1317,11 +1357,7 @@ function load_simulation_state(
             )
         end
 
-    atm = if haskey(data, "atm_state") && data["atm_state"] isa AtmosphereState
-        copy(data["atm_state"])
-    else
-        nothing
-    end
+    atm = _restore_atmosphere_state(data)
 
     transfers = haskey(data, "transfers") ? deepcopy(data["transfers"]) : TransferRecord[]
     rng = if target_cfg !== nothing && target_cfg.solver.seed != cfg_saved.solver.seed
