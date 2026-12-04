@@ -6,10 +6,10 @@
 id = "core_formation_suite"
 title = "Core Formation Suite Validation"
 page = "validation/core_formation.md"
-src_commit = "126f680b1ff87013d7b173ebfaa29d7379dfbba7"
-timestamp_utc = "2026-11-29T22:16:27Z"
+src_commit = "3a3a6e6e37bb2c0aaa4bb6a9e7e684ef68517446"
+timestamp_utc = "2026-12-04T10:25:33Z"
 julia_version = "1.12.7"
-config_sha256 = "ed11f772607f473c607faf5fc1c8eddbeec216af44e525bce7b08d5dafccc637"
+config_sha256 = "da05bdd3d4535035ca00c8de765797d566dfc361ff75a2c07ba8fa7b9fca9ca1"
 reference_type = "1d_fv"
 reference_citation = "One-dimensional spherical finite-volume coupled reference for percolation (R_p = 20 km, Nx = 129) and magma-ocean rain-out (R_p = 50 km, Nx = 65 and 129) in benchmarks/validation_core_formation.jl"
 
@@ -38,7 +38,7 @@ id = "core_radius_nx129"
 case = "percolation_r20_t0.85_phi0.25"
 description = "Volume-equivalent 3-D core radius against the 1-D percolation reference (Nx=129)"
 nx = 129
-value = 6.3104741186412921e+03
+value = 6.3000643329259510e+03
 reference = 6.6799999999999991e+03
 atol = 4.6875000000000000e+02
 rtol = 0.0000000000000000e+00
@@ -64,7 +64,7 @@ id = "depleted_mantle_xfe_nx129"
 case = "percolation_r20_t0.85_phi0.25"
 description = "Mean binned bulk metal volume fraction in the depleted percolation shell [7.5, 9.5] km (Nx=129)"
 nx = 129
-value = 6.9881536446981654e-02
+value = 6.9885635097520590e-02
 reference = 7.4651176320204626e-02
 atol = 1.7999999999999999e-02
 rtol = 0.0000000000000000e+00
@@ -77,7 +77,7 @@ id = "centre_tmax_nx129"
 case = "percolation_r20_t0.85_phi0.25"
 description = "Median peak temperature of rock markers in the centre bin against the 1-D peak temperature (Nx=129)"
 nx = 129
-value = 1.3775762725754312e+03
+value = 1.3775720449914966e+03
 reference = 1.3904362333334034e+03
 atol = 1.8000000000000000e+01
 rtol = 0.0000000000000000e+00
@@ -90,7 +90,7 @@ id = "tmax_rel_l2_hot_nx129"
 case = "percolation_r20_t0.85_phi0.25"
 description = "Relative L2 error of the binned peak temperature rise where 1-D peak temperature is at least 1100 K (Nx=129)"
 nx = 129
-value = 1.6764595167013296e-02
+value = 1.6768301911629205e-02
 reference = 0.0000000000000000e+00
 atol = 2.1999999999999999e-02
 rtol = 0.0000000000000000e+00
@@ -103,7 +103,7 @@ id = "iron_inventory_drift_nx129"
 case = "percolation_r20_t0.85_phi0.25"
 description = "Relative end-to-start drift of the 3-D planetesimal iron volume inventory (Nx=129)"
 nx = 129
-value = 2.9251277092745553e-06
+value = 1.7637956343962592e-06
 reference = 0.0000000000000000e+00
 atol = 1.5000000000000000e-05
 rtol = 0.0000000000000000e+00
@@ -116,7 +116,7 @@ id = "rainout_core_radius_nx65"
 case = "rainout_r50_t0.35_phi0.25"
 description = "Volume-equivalent 3-D core radius of the magma-ocean rain-out case against 1-D (Nx=65)"
 nx = 65
-value = 3.0880341318923071e+04
+value = 3.0881292253054620e+04
 reference = 3.2999999999999993e+04
 atol = 3.7500000000000000e+03
 rtol = 0.0000000000000000e+00
@@ -129,7 +129,7 @@ id = "rainout_depleted_xfe_nx65"
 case = "rainout_r50_t0.35_phi0.25"
 description = "Mean binned residual metal fraction in the molten magma-ocean shell [34, 40] km (Nx=65)"
 nx = 65
-value = 1.3316325752039035e-03
+value = 1.4910703641496904e-03
 reference = 0.0000000000000000e+00
 atol = 1.0000000000000000e-02
 rtol = 0.0000000000000000e+00
@@ -142,7 +142,7 @@ id = "rainout_centre_tmax_nx65"
 case = "rainout_r50_t0.35_phi0.25"
 description = "Median centre peak temperature of the magma-ocean rain-out case against 1-D (Nx=65)"
 nx = 65
-value = 1.6237743017663256e+03
+value = 1.6236387524369586e+03
 reference = 1.6520816956911756e+03
 atol = 3.6000000000000000e+01
 rtol = 0.0000000000000000e+00
@@ -155,7 +155,7 @@ id = "rainout_iron_inventory_drift_nx65"
 case = "rainout_r50_t0.35_phi0.25"
 description = "Relative end-to-start drift of the 3-D planetesimal iron volume inventory on rain-out (Nx=65)"
 nx = 65
-value = 2.5465659130308183e-05
+value = 1.5853098751919984e-05
 reference = 0.0000000000000000e+00
 atol = 5.0000000000000002e-05
 rtol = 0.0000000000000000e+00
@@ -168,7 +168,7 @@ id = "rainout_core_radius_nx129"
 case = "rainout_r50_t0.35_phi0.25"
 description = "Volume-equivalent 3-D core radius of the magma-ocean rain-out case against 1-D (Nx=129)"
 nx = 129
-value = 3.1553508950314441e+04
+value = 3.1548801144004527e+04
 reference = 3.2999999999999993e+04
 atol = 1.8750000000000000e+03
 rtol = 0.0000000000000000e+00
@@ -181,7 +181,7 @@ id = "rainout_depleted_xfe_nx129"
 case = "rainout_r50_t0.35_phi0.25"
 description = "Mean binned residual metal fraction in the molten magma-ocean shell [34, 40] km (Nx=129)"
 nx = 129
-value = 1.0082464213501749e-04
+value = 9.9843080350475133e-05
 reference = 0.0000000000000000e+00
 atol = 5.0000000000000001e-03
 rtol = 0.0000000000000000e+00
@@ -194,7 +194,7 @@ id = "rainout_centre_tmax_nx129"
 case = "rainout_r50_t0.35_phi0.25"
 description = "Median centre peak temperature of the magma-ocean rain-out case against 1-D (Nx=129)"
 nx = 129
-value = 1.6378512185165896e+03
+value = 1.6378741044529397e+03
 reference = 1.6520825599408265e+03
 atol = 2.2000000000000000e+01
 rtol = 0.0000000000000000e+00
@@ -207,7 +207,7 @@ id = "rainout_iron_inventory_drift_nx129"
 case = "rainout_r50_t0.35_phi0.25"
 description = "Relative end-to-start drift of the 3-D planetesimal iron volume inventory on rain-out (Nx=129)"
 nx = 129
-value = 2.4622686361275292e-05
+value = 1.4941321846999958e-05
 reference = 0.0000000000000000e+00
 atol = 5.0000000000000002e-05
 rtol = 0.0000000000000000e+00

@@ -156,7 +156,7 @@ A pass means that a point lies between the lines of its grid.
 <!-- VALIDATION_RECORD_START: porous_shell_suite -->
 ```
 
-**Validation record**: `benchmarks/records/porous_shell_suite.toml` (Source commit `126f680b`, config SHA-256 `b7cc62fd9acc`)
+**Validation record**: `benchmarks/records/porous_shell_suite.toml` (Source commit `3a3a6e6e`, config SHA-256 `24d26ca4d98d`)
 
 | Case | Metric | Grid `Nx` | Measured | Reference | Tolerance | Units | Status |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -262,13 +262,13 @@ Open symbols mark runs that reached the limit of 20 Myr while part of the body w
 <!-- VALIDATION_RECORD_START: porous_shell -->
 ```
 
-**Validation record**: `benchmarks/records/porous_shell.toml` (Source commit `126f680b`, config SHA-256 `620b45286037`)
+**Validation record**: `benchmarks/records/porous_shell.toml` (Source commit `3a3a6e6e`, config SHA-256 `c88598e9d008`)
 
 | Case | Metric | Grid `Nx` | Measured | Reference | Tolerance | Units | Status |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
 | `porous_shell_t2.5_phi0.25` | Median shell depth of the rock markers against the 1-D shell depth (Nx=65) | 65 | `4.5000e+03` | `4.5900e+03` | `atol=7.50e+02, rtol=0.00e+00` | m | **PASS** |
-| `porous_shell_t2.5_phi0.25` | Relative L2 error of the binned peak temperature rise against the 1-D reference (Nx=65) | 65 | `6.8223e-03` | `0.0000e+00` | `<= 1.00e-01` | dimensionless | **PASS** |
-| `porous_shell_t2.5_phi0.25` | Scaled energy residual of the last thermal step (Nx=65) | 65 | `8.2681e-15` | `0.0000e+00` | `<= 1.00e-09` | dimensionless | **PASS** |
+| `porous_shell_t2.5_phi0.25` | Relative L2 error of the binned peak temperature rise against the 1-D reference (Nx=65) | 65 | `6.8149e-03` | `0.0000e+00` | `<= 1.00e-01` | dimensionless | **PASS** |
+| `porous_shell_t2.5_phi0.25` | Scaled energy residual of the last thermal step (Nx=65) | 65 | `1.3716e-14` | `0.0000e+00` | `<= 1.00e-09` | dimensionless | **PASS** |
 
 ```@raw html
 <!-- VALIDATION_RECORD_END: porous_shell -->

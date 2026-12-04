@@ -165,7 +165,7 @@ The mush and melt radii move closer in metres to `15187.5` m and `16031.25` m, w
 <!-- VALIDATION_RECORD_START: magma_ocean_conductivity_suite -->
 ```
 
-**Validation record**: `benchmarks/records/magma_ocean_conductivity_suite.toml` (Source commit `126f680b`, config SHA-256 `03daffd97bf9`)
+**Validation record**: `benchmarks/records/magma_ocean_conductivity_suite.toml` (Source commit `3a3a6e6e`, config SHA-256 `5da93ce28e57`)
 
 | Case | Metric | Grid `Nx` | Measured | Reference | Tolerance | Units | Status |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -173,7 +173,7 @@ The mush and melt radii move closer in metres to `15187.5` m and `16031.25` m, w
 | `magma_ocean_t0.85_phi0.25` | Inner plateau temperature drop from the centre bin to 0.5 R_p (Nx=129) | 129 | `4.2854e+00` | `0.0000e+00` | `<= 6.00e+00` | K | **PASS** |
 | `magma_ocean_t0.85_phi0.25` | Mush radius (F_max > 0.30) against the 1-D mush radius, limit 1.5 cells, a regression band (Nx=129) | 129 | `1.5188e+04` | `1.5640e+04` | `atol=5.62e+02, rtol=0.00e+00` | m | **PASS** |
 | `magma_ocean_t0.85_phi0.25` | Melt radius (F_max > 0) against the 1-D melt radius, limit 1.5 cells, a regression band (Nx=129) | 129 | `1.6031e+04` | `1.6440e+04` | `atol=5.62e+02, rtol=0.00e+00` | m | **PASS** |
-| `magma_ocean_t0.85_phi0.25` | Relative L2 error of the binned peak temperature rise where the 1-D peak temperature is at least 1100 K (Nx=129) | 129 | `1.8761e-02` | `0.0000e+00` | `<= 2.50e-02` | dimensionless | **PASS** |
+| `magma_ocean_t0.85_phi0.25` | Relative L2 error of the binned peak temperature rise where the 1-D peak temperature is at least 1100 K (Nx=129) | 129 | `1.8769e-02` | `0.0000e+00` | `<= 2.50e-02` | dimensionless | **PASS** |
 
 ```@raw html
 <!-- VALIDATION_RECORD_END: magma_ocean_conductivity_suite -->
@@ -383,16 +383,16 @@ These simplifications hold in both `Erebus.jl` and the 1-D reference, so the ben
 <!-- VALIDATION_RECORD_START: magma_ocean_conductivity -->
 ```
 
-**Validation record**: `benchmarks/records/magma_ocean_conductivity.toml` (Source commit `126f680b`, config SHA-256 `e19b9372755b`)
+**Validation record**: `benchmarks/records/magma_ocean_conductivity.toml` (Source commit `3a3a6e6e`, config SHA-256 `0e682e7c7125`)
 
 | Case | Metric | Grid `Nx` | Measured | Reference | Tolerance | Units | Status |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
 | `magma_ocean_t0.85_phi0.25` | Median peak temperature of rock markers in the centre bin against the 1-D peak temperature (Nx=65) | 65 | `1.5784e+03` | `1.5806e+03` | `atol=8.00e+00, rtol=0.00e+00` | K | **PASS** |
-| `magma_ocean_t0.85_phi0.25` | Inner plateau temperature drop from the centre bin to 0.5 R_p (Nx=65) | 65 | `4.7376e+00` | `0.0000e+00` | `<= 8.00e+00` | K | **PASS** |
+| `magma_ocean_t0.85_phi0.25` | Inner plateau temperature drop from the centre bin to 0.5 R_p (Nx=65) | 65 | `4.7365e+00` | `0.0000e+00` | `<= 8.00e+00` | K | **PASS** |
 | `magma_ocean_t0.85_phi0.25` | Mush radius (F_max > 0.30) against the 1-D mush radius, limit 1.5 cells, a regression band (Nx=65) | 65 | `1.5000e+04` | `1.5640e+04` | `atol=1.12e+03, rtol=0.00e+00` | m | **PASS** |
 | `magma_ocean_t0.85_phi0.25` | Melt radius (F_max > 0) against the 1-D melt radius, limit 1.5 cells, a regression band (Nx=65) | 65 | `1.5750e+04` | `1.6440e+04` | `atol=1.12e+03, rtol=0.00e+00` | m | **PASS** |
-| `magma_ocean_t0.85_phi0.25` | Relative L2 error of the binned peak temperature rise where the 1-D peak temperature is at least 1100 K (Nx=65) | 65 | `2.8283e-02` | `0.0000e+00` | `<= 4.00e-02` | dimensionless | **PASS** |
-| `magma_ocean_t0.85_phi0.25` | Scaled energy residual of the last thermal step (Nx=65) | 65 | `1.6046e-13` | `0.0000e+00` | `<= 1.00e-09` | dimensionless | **PASS** |
+| `magma_ocean_t0.85_phi0.25` | Relative L2 error of the binned peak temperature rise where the 1-D peak temperature is at least 1100 K (Nx=65) | 65 | `2.8285e-02` | `0.0000e+00` | `<= 4.00e-02` | dimensionless | **PASS** |
+| `magma_ocean_t0.85_phi0.25` | Scaled energy residual of the last thermal step (Nx=65) | 65 | `2.0108e-14` | `0.0000e+00` | `<= 1.00e-09` | dimensionless | **PASS** |
 | `magma_ocean_t0.85_phi0.25` | Relative enthalpy residual of the 1-D reference over the run | 1D | `2.5131e-03` | `0.0000e+00` | `<= 1.00e-02` | dimensionless | **PASS** |
 
 ```@raw html

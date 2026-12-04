@@ -179,30 +179,30 @@ In panel (a), the rain-out markers drop to $X_{fe} \approx 0$ between $r / R_p =
 **Known limit.**
 Both `Erebus.jl` and `solve_core_formation_sphere` evaluate thermal conductivity and apparent heat capacity once at the start of each $\Delta t = 10$ kyr step.
 In the $50$ km body, crossing $1600$ K within a single $10$ kyr step skips part of the silicate latent-heat window, producing a 1-D thermal-step enthalpy residual of `0.0201` (above the `0.01` percolation limit) and a higher peak temperature (`1652.08` K) than the $\Delta t = 1$ kyr 1-D limit (`1604.2` K and `31700` m, where the enthalpy residual drops to `0.0012` below `0.005`).
-Because the 2-D and 1-D runs share $\Delta t = 10$ kyr, comparing them isolates spatial grid convergence (`1623.77` K at `Nx = 65` and `1637.85` K at `Nx = 129` toward `1652.08` K), while a separate 1-D test checks the $\Delta t = 1$ kyr limit directly.
+Because the 2-D and 1-D runs share $\Delta t = 10$ kyr, comparing them isolates spatial grid convergence (`1623.64` K at `Nx = 65` and `1637.87` K at `Nx = 129` toward `1652.08` K), while a separate 1-D test checks the $\Delta t = 1$ kyr limit directly.
 
 ```@raw html
 <!-- VALIDATION_RECORD_START: core_formation_suite -->
 ```
 
-**Validation record**: `benchmarks/records/core_formation_suite.toml` (Source commit `126f680b`, config SHA-256 `ed11f772607f`)
+**Validation record**: `benchmarks/records/core_formation_suite.toml` (Source commit `3a3a6e6e`, config SHA-256 `da05bdd3d453`)
 
 | Case | Metric | Grid `Nx` | Measured | Reference | Tolerance | Units | Status |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| `percolation_r20_t0.85_phi0.25` | Volume-equivalent 3-D core radius against the 1-D percolation reference (Nx=129) | 129 | `6.3105e+03` | `6.6800e+03` | `atol=4.69e+02, rtol=0.00e+00` | m | **PASS** |
+| `percolation_r20_t0.85_phi0.25` | Volume-equivalent 3-D core radius against the 1-D percolation reference (Nx=129) | 129 | `6.3001e+03` | `6.6800e+03` | `atol=4.69e+02, rtol=0.00e+00` | m | **PASS** |
 | `percolation_r20_t0.85_phi0.25` | Time after formation to reach half of the final 1-D core radius (Nx=129) | 129 | `6.8000e+05` | `6.7000e+05` | `atol=3.00e+04, rtol=0.00e+00` | yr | **PASS** |
-| `percolation_r20_t0.85_phi0.25` | Mean binned bulk metal volume fraction in the depleted percolation shell [7.5, 9.5] km (Nx=129) | 129 | `6.9882e-02` | `7.4651e-02` | `atol=1.80e-02, rtol=0.00e+00` | dimensionless | **PASS** |
+| `percolation_r20_t0.85_phi0.25` | Mean binned bulk metal volume fraction in the depleted percolation shell [7.5, 9.5] km (Nx=129) | 129 | `6.9886e-02` | `7.4651e-02` | `atol=1.80e-02, rtol=0.00e+00` | dimensionless | **PASS** |
 | `percolation_r20_t0.85_phi0.25` | Median peak temperature of rock markers in the centre bin against the 1-D peak temperature (Nx=129) | 129 | `1.3776e+03` | `1.3904e+03` | `atol=1.80e+01, rtol=0.00e+00` | K | **PASS** |
-| `percolation_r20_t0.85_phi0.25` | Relative L2 error of the binned peak temperature rise where 1-D peak temperature is at least 1100 K (Nx=129) | 129 | `1.6765e-02` | `0.0000e+00` | `<= 2.20e-02` | dimensionless | **PASS** |
-| `percolation_r20_t0.85_phi0.25` | Relative end-to-start drift of the 3-D planetesimal iron volume inventory (Nx=129) | 129 | `2.9251e-06` | `0.0000e+00` | `<= 1.50e-05` | dimensionless | **PASS** |
-| `rainout_r50_t0.35_phi0.25` | Volume-equivalent 3-D core radius of the magma-ocean rain-out case against 1-D (Nx=65) | 65 | `3.0880e+04` | `3.3000e+04` | `atol=3.75e+03, rtol=0.00e+00` | m | **PASS** |
-| `rainout_r50_t0.35_phi0.25` | Mean binned residual metal fraction in the molten magma-ocean shell [34, 40] km (Nx=65) | 65 | `1.3316e-03` | `0.0000e+00` | `<= 1.00e-02` | dimensionless | **PASS** |
-| `rainout_r50_t0.35_phi0.25` | Median centre peak temperature of the magma-ocean rain-out case against 1-D (Nx=65) | 65 | `1.6238e+03` | `1.6521e+03` | `atol=3.60e+01, rtol=0.00e+00` | K | **PASS** |
-| `rainout_r50_t0.35_phi0.25` | Relative end-to-start drift of the 3-D planetesimal iron volume inventory on rain-out (Nx=65) | 65 | `2.5466e-05` | `0.0000e+00` | `<= 5.00e-05` | dimensionless | **PASS** |
-| `rainout_r50_t0.35_phi0.25` | Volume-equivalent 3-D core radius of the magma-ocean rain-out case against 1-D (Nx=129) | 129 | `3.1554e+04` | `3.3000e+04` | `atol=1.88e+03, rtol=0.00e+00` | m | **PASS** |
-| `rainout_r50_t0.35_phi0.25` | Mean binned residual metal fraction in the molten magma-ocean shell [34, 40] km (Nx=129) | 129 | `1.0082e-04` | `0.0000e+00` | `<= 5.00e-03` | dimensionless | **PASS** |
+| `percolation_r20_t0.85_phi0.25` | Relative L2 error of the binned peak temperature rise where 1-D peak temperature is at least 1100 K (Nx=129) | 129 | `1.6768e-02` | `0.0000e+00` | `<= 2.20e-02` | dimensionless | **PASS** |
+| `percolation_r20_t0.85_phi0.25` | Relative end-to-start drift of the 3-D planetesimal iron volume inventory (Nx=129) | 129 | `1.7638e-06` | `0.0000e+00` | `<= 1.50e-05` | dimensionless | **PASS** |
+| `rainout_r50_t0.35_phi0.25` | Volume-equivalent 3-D core radius of the magma-ocean rain-out case against 1-D (Nx=65) | 65 | `3.0881e+04` | `3.3000e+04` | `atol=3.75e+03, rtol=0.00e+00` | m | **PASS** |
+| `rainout_r50_t0.35_phi0.25` | Mean binned residual metal fraction in the molten magma-ocean shell [34, 40] km (Nx=65) | 65 | `1.4911e-03` | `0.0000e+00` | `<= 1.00e-02` | dimensionless | **PASS** |
+| `rainout_r50_t0.35_phi0.25` | Median centre peak temperature of the magma-ocean rain-out case against 1-D (Nx=65) | 65 | `1.6236e+03` | `1.6521e+03` | `atol=3.60e+01, rtol=0.00e+00` | K | **PASS** |
+| `rainout_r50_t0.35_phi0.25` | Relative end-to-start drift of the 3-D planetesimal iron volume inventory on rain-out (Nx=65) | 65 | `1.5853e-05` | `0.0000e+00` | `<= 5.00e-05` | dimensionless | **PASS** |
+| `rainout_r50_t0.35_phi0.25` | Volume-equivalent 3-D core radius of the magma-ocean rain-out case against 1-D (Nx=129) | 129 | `3.1549e+04` | `3.3000e+04` | `atol=1.88e+03, rtol=0.00e+00` | m | **PASS** |
+| `rainout_r50_t0.35_phi0.25` | Mean binned residual metal fraction in the molten magma-ocean shell [34, 40] km (Nx=129) | 129 | `9.9843e-05` | `0.0000e+00` | `<= 5.00e-03` | dimensionless | **PASS** |
 | `rainout_r50_t0.35_phi0.25` | Median centre peak temperature of the magma-ocean rain-out case against 1-D (Nx=129) | 129 | `1.6379e+03` | `1.6521e+03` | `atol=2.20e+01, rtol=0.00e+00` | K | **PASS** |
-| `rainout_r50_t0.35_phi0.25` | Relative end-to-start drift of the 3-D planetesimal iron volume inventory on rain-out (Nx=129) | 129 | `2.4623e-05` | `0.0000e+00` | `<= 5.00e-05` | dimensionless | **PASS** |
+| `rainout_r50_t0.35_phi0.25` | Relative end-to-start drift of the 3-D planetesimal iron volume inventory on rain-out (Nx=129) | 129 | `1.4941e-05` | `0.0000e+00` | `<= 5.00e-05` | dimensionless | **PASS** |
 
 ```@raw html
 <!-- VALIDATION_RECORD_END: core_formation_suite -->
@@ -379,18 +379,18 @@ These simplifications apply to both `Erebus.jl` and the 1-D reference in the ben
 <!-- VALIDATION_RECORD_START: core_formation -->
 ```
 
-**Validation record**: `benchmarks/records/core_formation.toml` (Source commit `126f680b`, config SHA-256 `81b32632c4e2`)
+**Validation record**: `benchmarks/records/core_formation.toml` (Source commit `3a3a6e6e`, config SHA-256 `f3066f8c2036`)
 
 | Case | Metric | Grid `Nx` | Measured | Reference | Tolerance | Units | Status |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| `percolation_r20_t0.85_phi0.25` | Volume-equivalent 3-D core radius against the 1-D percolation reference (Nx=65) | 65 | `5.9440e+03` | `6.6800e+03` | `atol=9.38e+02, rtol=0.00e+00` | m | **PASS** |
+| `percolation_r20_t0.85_phi0.25` | Volume-equivalent 3-D core radius against the 1-D percolation reference (Nx=65) | 65 | `5.9413e+03` | `6.6800e+03` | `atol=9.38e+02, rtol=0.00e+00` | m | **PASS** |
 | `percolation_r20_t0.85_phi0.25` | Time after formation to reach half of the final 1-D core radius (Nx=65) | 65 | `6.9000e+05` | `6.7000e+05` | `atol=4.00e+04, rtol=0.00e+00` | yr | **PASS** |
-| `percolation_r20_t0.85_phi0.25` | Mean binned bulk metal volume fraction in the depleted percolation shell [7.5, 9.5] km (Nx=65) | 65 | `6.9811e-02` | `7.4651e-02` | `atol=2.50e-02, rtol=0.00e+00` | dimensionless | **PASS** |
+| `percolation_r20_t0.85_phi0.25` | Mean binned bulk metal volume fraction in the depleted percolation shell [7.5, 9.5] km (Nx=65) | 65 | `6.9782e-02` | `7.4651e-02` | `atol=2.50e-02, rtol=0.00e+00` | dimensionless | **PASS** |
 | `percolation_r20_t0.85_phi0.25` | Median peak temperature of rock markers in the centre bin against the 1-D peak temperature (Nx=65) | 65 | `1.3659e+03` | `1.3904e+03` | `atol=3.20e+01, rtol=0.00e+00` | K | **PASS** |
-| `percolation_r20_t0.85_phi0.25` | Relative L2 error of the binned peak temperature rise where 1-D peak temperature is at least 1100 K (Nx=65) | 65 | `2.9874e-02` | `0.0000e+00` | `<= 4.00e-02` | dimensionless | **PASS** |
+| `percolation_r20_t0.85_phi0.25` | Relative L2 error of the binned peak temperature rise where 1-D peak temperature is at least 1100 K (Nx=65) | 65 | `2.9885e-02` | `0.0000e+00` | `<= 4.00e-02` | dimensionless | **PASS** |
 | `percolation_r20_t0.85_phi0.25` | Median unsintered porous shell depth against the 1-D shell depth (Nx=65) | 65 | `7.5000e+02` | `4.0000e+02` | `atol=7.50e+02, rtol=0.00e+00` | m | **PASS** |
-| `percolation_r20_t0.85_phi0.25` | Relative end-to-start drift of the 3-D planetesimal iron volume inventory (Nx=65) | 65 | `2.8779e-06` | `0.0000e+00` | `<= 1.50e-05` | dimensionless | **PASS** |
-| `percolation_r20_t0.85_phi0.25` | Scaled energy residual of the last thermal step (Nx=65) | 65 | `1.0109e-14` | `0.0000e+00` | `<= 1.00e-09` | dimensionless | **PASS** |
+| `percolation_r20_t0.85_phi0.25` | Relative end-to-start drift of the 3-D planetesimal iron volume inventory (Nx=65) | 65 | `1.7393e-06` | `0.0000e+00` | `<= 1.50e-05` | dimensionless | **PASS** |
+| `percolation_r20_t0.85_phi0.25` | Scaled energy residual of the last thermal step (Nx=65) | 65 | `1.6120e-14` | `0.0000e+00` | `<= 1.00e-09` | dimensionless | **PASS** |
 | `percolation_r20_t0.85_phi0.25` | Relative thermal-step latent-heat enthalpy residual of the 1-D spherical reference | 1D | `7.8361e-04` | `0.0000e+00` | `<= 1.00e-02` | dimensionless | **PASS** |
 
 ```@raw html

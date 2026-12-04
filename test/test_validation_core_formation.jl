@@ -550,8 +550,8 @@ end
             0.75 * abs(m["centre_tmax_nx65"] - r65.T_centre_ref)
         @test serr("rainout_core_radius_nx129") < 0.75 * serr("rainout_core_radius_nx65")
         @test serr("rainout_centre_tmax_nx129") < 0.75 * serr("rainout_centre_tmax_nx65")
-        @test isapprox(suite_vals["rainout_centre_tmax_nx65"], 1623.77; atol=0.02)
-        @test isapprox(suite_vals["rainout_centre_tmax_nx129"], 1637.85; atol=0.02)
+        @test isapprox(suite_vals["rainout_centre_tmax_nx65"], 1623.64; atol=0.02)
+        @test isapprox(suite_vals["rainout_centre_tmax_nx129"], 1637.87; atol=0.02)
         @test 0.0 <= suite_vals["rainout_depleted_xfe_nx65"] <= 0.010
         @test 0.0 <= suite_vals["rainout_depleted_xfe_nx129"] <= 0.005
         @test 0.0 <= suite_vals["rainout_iron_inventory_drift_nx65"] <= 5.0e-5

@@ -1212,12 +1212,12 @@ test_name = "test_validation_core_formation.jl"
 
 [[entry]]
 page = "validation/core_formation.md"
-number = "1623.77"
+number = "1623.64"
 test_name = "test_validation_core_formation.jl"
 
 [[entry]]
 page = "validation/core_formation.md"
-number = "1637.85"
+number = "1637.87"
 test_name = "test_validation_core_formation.jl"
 
 [[entry]]
