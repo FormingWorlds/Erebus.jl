@@ -26,6 +26,7 @@ cp_J_kgK = 1000.0
 T_surf_K = 170.0
 H_steady_W_m3 = 0.0001
 spherical_metric = true
+spherical_flow = true
 reg_cells = 0.5
 disk_enabled = true
 

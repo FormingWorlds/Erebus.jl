@@ -301,6 +301,7 @@ function write_spherical_conduction_record(
     println(io, "T_surf_K = $(repr(Float64(cfg_sum["T_surf_K"])))")
     println(io, "H_steady_W_m3 = $(repr(Float64(cfg_sum["H_steady_W_m3"])))")
     println(io, "spherical_metric = $(cfg_sum["spherical_metric"])")
+    println(io, "spherical_flow = $(cfg_sum["spherical_flow"])")
     println(io, "reg_cells = $(repr(Float64(cfg_sum["reg_cells"])))")
     println(io, "disk_enabled = $(cfg_sum["disk_enabled"])")
 

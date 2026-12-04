@@ -1178,24 +1178,20 @@ function load_simulation_state(
     end
 
     schema_ver = get(data, "schema_version", 0)
-    if schema_ver < 2
-        throw(
-            CheckpointError(
-                "Unsupported checkpoint schema version: got $schema_ver, expected >= 2"
-            ),
-        )
-    end
+    schema_ver < 2 && throw(
+        CheckpointError(
+            "Unsupported checkpoint schema version: got $schema_ver, expected >= 2"
+        ),
+    )
 
     for req in ("cfg", "timestep", "dt", "timesum", "rng", "transfers")
         haskey(data, req) ||
             throw(CheckpointError("Missing required checkpoint key: '$req'"))
     end
 
-    cfg_saved = if data["cfg"] isa SimulationConfig
-        data["cfg"]
-    else
+    data["cfg"] isa SimulationConfig ||
         throw(CheckpointError("Invalid 'cfg' payload in checkpoint archive"))
-    end
+    cfg_saved = data["cfg"]
 
     if target_cfg !== nothing
         diffs = compare_restart_configs(cfg_saved, target_cfg)
@@ -1205,14 +1201,17 @@ function load_simulation_state(
                 d -> startswith(d, "grid.") || startswith(d, "geometry."), diffs
             )
             if !isempty(grid_diffs)
+                fh = if "geometry.spherical_flow" in grid_diffs
+                    " Set geometry.spherical_flow = false if saved false."
+                else
+                    ""
+                end
                 throw(
                     CheckpointError(
-                        "Unsupported grid geometry override: " *
-                        join(grid_diffs, ", ") *
-                        ". Grid dimensions and geometry cannot be changed on restart. " *
-                        "A checkpoint saved without spherical flow weights needs " *
-                        "geometry.spherical_flow = false in its config; a 2-D disk also needs " *
-                        "geometry.spherical_metric = false and geometry.gravity_mode = \"poisson2d\".",
+                        "Unsupported grid geometry override: $(join(grid_diffs, ", ")). " *
+                        "Grid dimensions and geometry cannot be changed on restart; a 2-D disk " *
+                        "needs geometry.spherical_metric = false and geometry.gravity_mode = \"poisson2d\"." *
+                        fh,
                     ),
                 )
             end

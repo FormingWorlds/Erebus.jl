@@ -396,7 +396,6 @@ The out-of-plane weighting function $w_\mathrm{3D} = 2r$ exhibits three characte
 ### Dynamic Flow and Conservation
 
 Hydromechanical Stokes flow, Darcy filtration, and marker transport operate in the 2-D Cartesian cross-section.
-With `geometry.spherical_flow = false`, the continuity rows use the plain 2-D Cartesian divergence, and a flow with zero 2-D divergence does not keep the 3-D inventory $\sum_m \rho_m A_m w_\mathrm{3D}$ constant.
 With `geometry.spherical_flow = true` (the default when `geometry.spherical_metric = true`), the momentum rows take the slice form with the out-of-plane stress.
 Each face flux of the following terms is also multiplied by $m_F = w_F / w_P$:
 - the solid and fluid continuity rows,
@@ -404,8 +403,9 @@ Each face flux of the following terms is also multiplied by $m_F = w_F / w_P$:
 - the compaction divergence of the melt segregation,
 - the upwind pore-fluid heat advection.
 
-Here $w_F$ is the out-of-plane length $w_\mathrm{3D} = 2r$ at the face and $w_P$ is the cell weight ([Hernlund and Tackley, 2008](../reference/bibliography.md#Spherical-Geometry-in-2-D-Models); [Fleury et al., 2024](../reference/bibliography.md#Spherical-Geometry-in-2-D-Models)); see [Spherical Momentum and the Out-of-Plane Stress](discretization_numerics.md#Spherical-Momentum-and-the-Out-of-Plane-Stress).
-The option requires `geometry.spherical_metric = true` and `solver.hydromech_solver = :direct`.
+Here $w_F$ [m] is the out-of-plane length $w_\mathrm{3D} = 2r$ at the face and $w_P$ [m] is the cell weight ([Hernlund and Tackley, 2008](../reference/bibliography.md#Spherical-Geometry-in-2-D-Models); [Fleury et al., 2024](../reference/bibliography.md#Spherical-Geometry-in-2-D-Models)); see [Spherical Momentum and the Out-of-Plane Stress](discretization_numerics.md#Spherical-Momentum-and-the-Out-of-Plane-Stress).
+The option requires `geometry.spherical_metric = true`, `solver.hydromech_solver = :direct`, and `mpi.enable = false`.
+With `geometry.spherical_flow = false`, the continuity rows use the plain 2-D Cartesian divergence, and a flow with zero 2-D divergence does not keep the 3-D inventory $\sum_m \rho_m A_m w_\mathrm{3D}$ constant.
 Marker differential area $A_m$ stays constant during Lagrangian advection.
 Radial marker motion therefore still changes $A_m w_\mathrm{3D}$, also with `geometry.spherical_flow = true`.
 `marker_out_of_plane_length` and `marker_area` evaluate 3-D spherical inventories alongside 2-D cross-sectional quantities.

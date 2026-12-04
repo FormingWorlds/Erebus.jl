@@ -2550,6 +2550,7 @@ function expected_config_summary(
         "T_space_K" => cfg.disk.t_ambient,
         "seed" => cfg.solver.seed,
         "spherical_metric" => cfg.geometry.spherical_metric,
+        "spherical_flow" => cfg.geometry.spherical_flow,
     )
 end
 
@@ -2931,6 +2932,7 @@ function expected_suite_config_summary()::Dict{String,Any}
         "seed" => PSV.SEED_DEFAULT,
         "porosity_model" => "henke2012",
         "spherical_metric" => true,
+        "spherical_flow" => true,
     )
 end
 

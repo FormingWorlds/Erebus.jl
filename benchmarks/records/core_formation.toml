@@ -50,6 +50,7 @@ eta_fluid_silicate_Pa_s = 1.0e11
 T_space_K = 290.0
 seed = 42
 spherical_metric = true
+spherical_flow = true
 
 [[metrics]]
 id = "core_radius_nx65"

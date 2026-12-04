@@ -151,6 +151,9 @@ Each key in `overrides` must follow the `"section.field"` naming convention.
 When `"geometry.spherical_metric"` is overridden without an explicit
 `"geometry.spherical_flow"` entry and `cfg.geometry.spherical_flow == cfg.geometry.spherical_metric`,
 `spherical_flow` updates to match the new `spherical_metric` value.
+Because `GeometryConfig.spherical_flow` is stored as a `Bool`, pass `"geometry.spherical_flow"`
+explicitly when overriding a planar config `(false, false)` to the thermal-metric-only arm `(true, false)`
+or across chained overrides.
 """
 function override_config(
     cfg::SimulationConfig, overrides::AbstractDict{<:AbstractString,<:Any}
@@ -169,9 +172,11 @@ function override_config(
     end
     if haskey(overrides, "geometry.spherical_metric") &&
         !haskey(overrides, "geometry.spherical_flow") &&
-        cfg.geometry.spherical_flow == cfg.geometry.spherical_metric &&
-        d["geometry"]["spherical_metric"] isa Bool
-        d["geometry"]["spherical_flow"] = d["geometry"]["spherical_metric"]
+        cfg.geometry.spherical_flow == cfg.geometry.spherical_metric
+        sm_val = d["geometry"]["spherical_metric"]
+        if sm_val isa Bool || (sm_val isa Integer && sm_val in (0, 1))
+            d["geometry"]["spherical_flow"] = Bool(sm_val)
+        end
     end
 
     io = IOBuffer()

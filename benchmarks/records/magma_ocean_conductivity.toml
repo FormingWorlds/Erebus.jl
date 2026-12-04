@@ -42,6 +42,7 @@ tmax_l2_T_min_K = 1100.0
 radius_atol_cells = 1.5
 seed = 42
 spherical_metric = true
+spherical_flow = true
 
 [[metrics]]
 id = "centre_tmax_nx65"

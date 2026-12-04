@@ -32,6 +32,7 @@ eta_fluid_silicate_Pa_s = 1.0e11
 seed = 42
 porosity_model = "henke2012"
 spherical_metric = true
+spherical_flow = true
 
 [[metrics]]
 id = "core_radius_nx129"

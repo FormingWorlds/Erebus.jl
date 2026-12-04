@@ -428,6 +428,16 @@ end
         @test occursin("geometry.spherical_flow", sprint(showerror, err))
         @test occursin("geometry.spherical_flow = false", sprint(showerror, err))
     end
+    cfg_nx = override_config(cfg, Dict{String,Any}("grid.Nx" => cfg.grid.Nx + 16))
+    err_nx = try
+        Erebus.load_simulation_state(path; cfg=cfg_nx, force_restart_config=true)
+        nothing
+    catch e
+        e
+    end
+    @test err_nx isa Erebus.CheckpointError
+    @test occursin("grid.Nx", sprint(showerror, err_nx))
+    @test !occursin("geometry.spherical_flow = false", sprint(showerror, err_nx))
 end
 
 @testset "solve_stokes_darcy! passes spherical_flow to the assembly" begin

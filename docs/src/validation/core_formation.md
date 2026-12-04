@@ -123,7 +123,7 @@ This CI case asserts only the `Nx = 65` percolation values (orange diamonds) aga
 The `Nx = 129` series plot every second radial bin so the markers stay legible, and the scalar pass values appear in the record table at the end of the page.
 
 **Known limit.**
-The centre peak temperature at `Nx = 65` lies `24.6` K below the fine 1-D value (`1365.87` K versus `1390.43` K) for three reasons:
+The centre peak temperature at `Nx = 65` lies `24.6` K below the fine 1-D value (`1365.85` K versus `1390.43` K) for three reasons:
 
 - The core conducts heat at `27.05` W/(m K) at the packing limit $\phi_{pack} = 0.65$, nearly 5 times the `5.6` W/(m K) conductivity of drained mantle ($X_{fe} \approx 0.07$).
 - `Erebus.jl` takes the arithmetic mean of marker conductivities on each staggered grid face, whereas the fine 1-D reference takes the harmonic mean.

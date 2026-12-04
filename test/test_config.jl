@@ -225,15 +225,49 @@ include("test_helpers.jl")
         )
         @test cfg_override_sphere.geometry.spherical_metric
         @test cfg_override_sphere.geometry.spherical_flow
+        cfg_disk_int_toml = load_config("[geometry]\nspherical_metric = 0\n")
+        @test !cfg_disk_int_toml.geometry.spherical_metric
+        @test !cfg_disk_int_toml.geometry.spherical_flow
+        cfg_override_int = override_config(
+            default_config(), Dict("geometry.spherical_metric" => 0)
+        )
+        @test !cfg_override_int.geometry.spherical_metric
+        @test !cfg_override_int.geometry.spherical_flow
+        # Explicit decoupled base (spherical_metric = true, spherical_flow = false) stays false
+        cfg_keep_decoupled = override_config(
+            cfg_therm_toml, Dict("geometry.spherical_metric" => true, "grid.Nx" => 33)
+        )
+        @test cfg_keep_decoupled.geometry.spherical_metric
+        @test !cfg_keep_decoupled.geometry.spherical_flow
         @test_throws ArgumentError override_config(
             default_config(),
             Dict("geometry.spherical_metric" => false, "geometry.spherical_flow" => true),
         )
-        @test_throws ArgumentError override_config(
-            default_config(),
-            Dict("solver.hydromech_solver" => :iterative, "solver.experimental" => true),
-        )
-        # Ensemble grid sweep over geometry.spherical_metric propagates spherical_flow
+        err_iter = try
+            override_config(
+                default_config(),
+                Dict(
+                    "solver.hydromech_solver" => :iterative,
+                    "solver.experimental" => true,
+                ),
+            )
+            nothing
+        catch e
+            e
+        end
+        @test err_iter isa ArgumentError
+        @test occursin("requires solver.hydromech_solver = :direct", err_iter.msg)
+        @test occursin("geometry.spherical_flow = false", err_iter.msg)
+        err_mpi = try
+            override_config(default_config(), Dict("mpi.enable" => true))
+            nothing
+        catch e
+            e
+        end
+        @test err_mpi isa ArgumentError
+        @test occursin("requires mpi.enable = false", err_mpi.msg)
+        @test occursin("geometry.spherical_flow = false", err_mpi.msg)
+        # Ensemble sweeps (grid, lhs, random) over geometry.spherical_metric propagate spherical_flow
         spec_geom = EnsembleSweepSpec(
             default_config();
             sampling_method=:grid,
@@ -243,6 +277,20 @@ include("test_helpers.jl")
         @test length(sampled_geom) == 2
         @test [t[3].geometry.spherical_metric for t in sampled_geom] == [false, true]
         @test [t[3].geometry.spherical_flow for t in sampled_geom] == [false, true]
+        for method in (:lhs, :random)
+            spec_m = EnsembleSweepSpec(
+                default_config();
+                sampling_method=method,
+                num_samples=6,
+                parameters=Dict("geometry.spherical_metric" => [false, true]),
+            )
+            sampled_m = sample_parameters(spec_m)
+            @test length(sampled_m) == 6
+            @test all(
+                t[3].geometry.spherical_flow == t[3].geometry.spherical_metric for
+                t in sampled_m
+            )
+        end
 
         # Documented distributed MPI + matrix-free configuration loads and validates
         cfg_mpi_doc = load_config("""

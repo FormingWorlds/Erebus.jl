@@ -31,6 +31,8 @@ shell_dphi = 0.001
 shell_depth_rel_bound = 0.15
 tmax_rel_l2_limit = 0.1
 tmax_nx_min = 65
+spherical_metric = true
+spherical_flow = true
 
 [[metrics]]
 id = "shell_depth_s65_25_025"

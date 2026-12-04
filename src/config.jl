@@ -1716,11 +1716,17 @@ function _validate_spherical_flow(cfg::SimulationConfig)
     )
     cfg.solver.hydromech_solver == :direct || throw(
         ArgumentError(
-            "geometry.spherical_flow = true requires solver.hydromech_solver = :direct, got :$(cfg.solver.hydromech_solver)",
+            "geometry.spherical_flow = true requires solver.hydromech_solver = :direct, " *
+            "got :$(cfg.solver.hydromech_solver) " *
+            "(set geometry.spherical_flow = false for unweighted 2-D flow)",
         ),
     )
-    !cfg.mpi.enable ||
-        throw(ArgumentError("geometry.spherical_flow = true requires mpi.enable = false"))
+    !cfg.mpi.enable || throw(
+        ArgumentError(
+            "geometry.spherical_flow = true requires mpi.enable = false " *
+            "(set geometry.spherical_flow = false for unweighted 2-D flow)",
+        ),
+    )
     return nothing
 end
 
@@ -3382,10 +3388,24 @@ function load_config(source::AbstractString)::SimulationConfig
     end
     geom = if haskey(parsed, "geometry")
         parsed_geom = parsed["geometry"]
+        sm_raw = get(parsed_geom, "spherical_metric", nothing)
         def_geom =
             if !haskey(parsed_geom, "spherical_flow") &&
-                get(parsed_geom, "spherical_metric", nothing) isa Bool
-                GeometryConfig(; spherical_metric=parsed_geom["spherical_metric"])
+                (sm_raw isa Bool || (sm_raw isa Integer && sm_raw in (0, 1)))
+                sm_bool = Bool(sm_raw)
+                g0 = def.geometry
+                GeometryConfig(;
+                    rplanet=g0.rplanet,
+                    rcrust=g0.rcrust,
+                    xcenter=g0.xcenter,
+                    ycenter=g0.ycenter,
+                    psurface=g0.psurface,
+                    spherical_metric=sm_bool,
+                    spherical_flow=sm_bool,
+                    metric_regularization_cells=g0.metric_regularization_cells,
+                    gravity_mode=g0.gravity_mode,
+                    gravity_nr_factor=g0.gravity_nr_factor,
+                )
             else
                 def.geometry
             end

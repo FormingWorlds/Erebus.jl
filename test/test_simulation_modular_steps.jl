@@ -537,7 +537,7 @@ using Erebus
     end
 
     @testset "Outer iterations scale the reaction iterate after a dt cut" begin
-        # The fluid limit cuts dt in the first iteration; liquid pore water at 300 K
+        # Planar flow gives a 5.4x final-pass dt cut so p_loop/p_fresh = 3.20 separates from 1.9
         cfg = Erebus.override_config(
             default_config(),
             Dict{String,Any}(
@@ -602,7 +602,7 @@ using Erebus
             cfg=cfg.reaction,
         )
         p_fresh = maximum(abs, XW .- start.XW0)
-        # Measured 3.8: the cut of the last iteration after its reaction. An unscaled blend gives
+        # Measured 3.20: the cut of the last iteration after its reaction. An unscaled blend gives
         # about 500, a dt_prev that is not updated about 1.9
         @test 2.5 * p_fresh <= p_loop <= 6.0 * p_fresh
     end

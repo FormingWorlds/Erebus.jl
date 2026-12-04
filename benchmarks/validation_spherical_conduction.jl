@@ -369,6 +369,7 @@ function expected_config_summary(cfg::SimulationConfig)::Dict{String,Any}
         "T_surf_K" => cfg.disk.t_ambient,
         "H_steady_W_m3" => H_STEADY,
         "spherical_metric" => cfg.geometry.spherical_metric,
+        "spherical_flow" => cfg.geometry.spherical_flow,
         "reg_cells" => cfg.geometry.metric_regularization_cells,
         "disk_enabled" => cfg.disk.enabled,
     )

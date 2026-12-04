@@ -514,7 +514,7 @@ end
 
         # Coarse-arithmetic 1-D comparison and documented CI numbers
         @test abs(m["centre_tmax_nx65"] - r65.T_centre_arith_coarse_1d) <= 12.0
-        @test isapprox(m["centre_tmax_nx65"], 1365.87; atol=1.5)
+        @test isapprox(m["centre_tmax_nx65"], 1365.85; atol=1.5)
         @test isapprox(r65.T_centre_ref - m["centre_tmax_nx65"], 24.6; atol=1.5)
         @test isapprox(r65.depleted_xfe_ref, 0.0747; atol=1.0e-4)
 

@@ -212,8 +212,10 @@ The sparse system is assembled into a preallocated `ExtendableSparseMatrix` work
 ### Spherical Face Weights in the Continuity Rows
 
 How does a 2-D grid conserve mass like a sphere?
-Each flux through a cell face gets a weight $m_F$ equal to the out-of-plane width at the face divided by the width at the cell centre.
-`Erebus.jl` uses these weights by default because `geometry.spherical_flow` follows `geometry.spherical_metric`, which defaults to `true` (set `geometry.spherical_flow = false` for the unweighted 2-D divergence).
+Each flux through a cell face gets a multiplier $m_F = w_F / w_P$.
+Here $w_F$ [m] is the out-of-plane width $2r$ at the face, and $w_P$ [m] is a cell weight that stays finite at the planet centre (definition below).
+`Erebus.jl` uses these multipliers by default because `geometry.spherical_flow` takes the value of `geometry.spherical_metric`, which defaults to `true`.
+Set `geometry.spherical_flow = false` for the unweighted 2-D divergence.
 
 The solid and fluid continuity rows then use the divergence of a 2-D flow through a gap of width $w = 2r$, where $r$ [m] is the distance from the planet centre:
 
@@ -603,10 +605,10 @@ The validation case [Porous Shell](../validation/porous_shell.md) runs this opti
 Erebus uses a 2-D grid, a sticky-air top boundary, and 1 aqueous pore fluid phase. The list below specifies the physical limits and approximations:
 
 - **2-D Geometry Proxy**:
-  The solver computes momentum and mass conservation on a 2-D Cartesian cross-section.
-  The defaults weight this cross-section so that it conserves mass, heat, and momentum like a sphere (`geometry.spherical_metric = true`, `geometry.spherical_flow = true`, `geometry.gravity_mode = :enclosed_mass`).
+  The solver computes momentum and mass balance on a 2-D Cartesian cross-section.
+  The defaults add the out-of-plane spherical terms to the mass, momentum, and heat equations (`geometry.spherical_metric = true`, `geometry.spherical_flow = true`, `geometry.gravity_mode = :enclosed_mass`).
   `geometry.spherical_flow = true` applies sphere face weights to the continuity rows, momentum rows, venting surface flux, compaction divergence, and pore-fluid heat advection ([Spherical Face Weights in the Continuity Rows](#Spherical-Face-Weights-in-the-Continuity-Rows), [Spherical Momentum and the Out-of-Plane Stress](#Spherical-Momentum-and-the-Out-of-Plane-Stress)).
-  `geometry.spherical_metric = true` adds the radial conduction term of a sphere and weights metal and melt inventories by the out-of-plane length $w_{\text{3D}} = 2r$.
+  `geometry.spherical_metric = true` adds the radial conduction source term of a sphere and weights metal and melt inventories by the out-of-plane length $w_{\text{3D}} = 2r$; marker advection and the terms listed in [Spherical Momentum and the Out-of-Plane Stress](#Spherical-Momentum-and-the-Out-of-Plane-Stress) keep the 2-D form.
   `geometry.gravity_mode = :enclosed_mass` gives the radial gravity of the enclosed mass.
   Set `spherical_metric = false` (which also defaults `spherical_flow` to `false`) and `gravity_mode = :poisson2d` for a 2-D disk, as the hydrothermal benchmark configs do.
   Convection cells keep a 2-D cross-sectional topology also with `spherical_flow = true` ([Fleury et al., 2024](../reference/bibliography.md#Spherical-Geometry-in-2-D-Models)).
@@ -625,6 +627,7 @@ Erebus uses a 2-D grid, a sticky-air top boundary, and 1 aqueous pore fluid phas
 - **Linear Solvers**:
   Use the direct sparse solver (UMFPACK) for grids up to $256 \times 256$ cells. Larger grids need too much memory for the LU factorization.
   Setting `cfg.solver.experimental = true` enables only the iterative and matrix-free solvers with their preconditioners; MPI and GPU are not reachable from `simulation_loop`.
+  These solvers need `geometry.spherical_flow = false`.
 
 - **Melt Transport**:
   The code moves silicate melt in small sub-steps with a drift flux.

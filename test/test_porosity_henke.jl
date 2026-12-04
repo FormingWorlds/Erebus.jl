@@ -3069,6 +3069,7 @@ end
                 "melting.active" => true,
                 "materials.tkm0" => [1600.0, 300.0, 170.0],
                 "time.n_steps" => 2,
+                # Step 1 cuts dt via aphimax to 40046 yr; 2e5 yr ceiling lets step 2 hit dxymax = 0.25
                 "time.dt_initial" => 2.0e5,
                 "time.dt_longest" => 2.0e5,
                 "time.DTmax" => 1.0e6,

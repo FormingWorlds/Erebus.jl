@@ -319,6 +319,7 @@ function write_porous_shell_record(
     end
     println(io, "porosity_model = \"$(cfg_sum["porosity_model"])\"")
     println(io, "spherical_metric = $(cfg_sum["spherical_metric"])")
+    println(io, "spherical_flow = $(cfg_sum["spherical_flow"])")
 
     for m in specs
         status_str = metric_status(

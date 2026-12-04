@@ -39,6 +39,7 @@ const MELTING_SHELL_CONFIG_KEYS = (
     "melt_radius_atol_cells",
     "seed",
     "spherical_metric",
+    "spherical_flow",
 )
 
 const MAGMA_OCEAN_CONDUCTIVITY_CONFIG_KEYS = (
@@ -70,6 +71,7 @@ const MAGMA_OCEAN_CONDUCTIVITY_CONFIG_KEYS = (
     "radius_atol_cells",
     "seed",
     "spherical_metric",
+    "spherical_flow",
 )
 
 const CORE_FORMATION_CONFIG_KEYS = (
@@ -109,6 +111,7 @@ const CORE_FORMATION_CONFIG_KEYS = (
     "T_space_K",
     "seed",
     "spherical_metric",
+    "spherical_flow",
 )
 
 const CORE_FORMATION_SUITE_CONFIG_KEYS = (
@@ -130,6 +133,7 @@ const CORE_FORMATION_SUITE_CONFIG_KEYS = (
     "seed",
     "porosity_model",
     "spherical_metric",
+    "spherical_flow",
 )
 
 const ICE_HYDRATION_CONFIG_KEYS = (
@@ -255,6 +259,7 @@ const REQUIRED_CONFIG_KEYS = Dict{String,NTuple{N,String} where N}(
         "T_surf_K",
         "H_steady_W_m3",
         "spherical_metric",
+        "spherical_flow",
         "reg_cells",
         "disk_enabled",
     ),
@@ -368,6 +373,7 @@ const REQUIRED_CONFIG_KEYS = Dict{String,NTuple{N,String} where N}(
         "shell_depth_rel_bound",
         "seed",
         "spherical_metric",
+        "spherical_flow",
     ),
     "porous_shell_suite" => (
         "tags",
@@ -387,6 +393,8 @@ const REQUIRED_CONFIG_KEYS = Dict{String,NTuple{N,String} where N}(
         "shell_depth_rel_bound",
         "tmax_rel_l2_limit",
         "tmax_nx_min",
+        "spherical_metric",
+        "spherical_flow",
     ),
     "melting_shell" => MELTING_SHELL_CONFIG_KEYS,
     "melting_shell_suite" => MELTING_SHELL_CONFIG_KEYS,

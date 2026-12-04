@@ -33,6 +33,7 @@ shell_dphi = 0.001
 shell_depth_rel_bound = 0.15
 porosity_model = "henke2012"
 spherical_metric = true
+spherical_flow = true
 
 [[metrics]]
 id = "shell_depth_nx65"
