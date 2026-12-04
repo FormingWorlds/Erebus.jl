@@ -144,7 +144,7 @@ The benchmark figure below illustrates scaling behavior in all four operational 
 | **Reference Standard** | [Horton and Rogers (1945)](../bibliography.md#Hydrothermal-Convection-and-Fluid-Transport); [Lapwood (1948)](../bibliography.md#Hydrothermal-Convection-and-Fluid-Transport); [Kraichnan (1962)](../bibliography.md#Hydrothermal-Convection-and-Fluid-Transport); [Howard (1966)](../bibliography.md#Hydrothermal-Convection-and-Fluid-Transport); [Turcotte and Schubert (2014)](../bibliography.md#Hydrothermal-Convection-and-Fluid-Transport) |
 | **Figure Provenance** | Class C (Analytical / Empirical Reference Formulation) |
 | **Generating Script** | `benchmarks/generate_hydrothermal_convection_benchmarks.py` |
-| **Automated Verification Test** | `test/test_hydrothermal_convection.jl` |
+| **Automated Verification Test** | `test/test_hydrothermal_convection.jl` and coupled 2-D time-loop checks in [Hydrothermal Convection and Spherical Cell Flow](../../validation/hydrothermal_flow.md) |
 | **Quantitative Tolerance** | Onset critical threshold $Ra_{m,\mathrm{crit}} = 4\pi^2$ exact to $< 10^{-12}$; smoothstep $C^1$ derivative continuity exact to machine precision |
 
 ---

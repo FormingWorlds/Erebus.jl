@@ -285,6 +285,18 @@ The mathematical foundations, constitutive formulations, and numerical technique
   [https://doi.org/10.1126/science.286.5443.1331](https://doi.org/10.1126/science.286.5443.1331)  
   *Oxygen-isotope and mineralogical constraints on pore-fluid circulation in carbonaceous chondrite parent bodies.*
 
+- **Young, E. D. (2001)**. The hydrology of carbonaceous chondrite parent bodies and the evolution of planet progenitors. *Philosophical Transactions of the Royal Society of London. Series A: Mathematical, Physical and Engineering Sciences*, 359(1787), 2095-2110.  
+  [https://doi.org/10.1098/rsta.2001.0900](https://doi.org/10.1098/rsta.2001.0900)  
+  *Oxygen-isotope and hydrological constraints on pore-fluid flow regimes and aqueous alteration in carbonaceous chondrite parent bodies.*
+
+- **Young, E. D., Zhang, K. K., & Schubert, G. (2003)**. Conditions for pore water convection within carbonaceous chondrite parent bodies - implications for planetesimal size and heat production. *Earth and Planetary Science Letters*, 213(3-4), 249-259.  
+  [https://doi.org/10.1016/S0012-821X(03)00345-5](https://doi.org/10.1016/S0012-821X(03)00345-5)  
+  *Spherical porous-medium Rayleigh linear-stability criterion for internally heated self-gravitating planetesimals constraining body radius and permeability for hydrothermal convection.*
+
+- **Zhang, K., Liao, X., & Schubert, G. (2005)**. Pore water convection within carbonaceous chondrite parent bodies: Temperature-dependent viscosity and flow structure. *Physics of Fluids*, 17(8), 086602.  
+  [https://doi.org/10.1063/1.2012047](https://doi.org/10.1063/1.2012047)  
+  *Three-dimensional spherical porous-media stability and nonlinear convection under temperature-dependent water viscosity.*
+
 ---
 
 ## Planetesimal Accretion and Growth Dynamics
