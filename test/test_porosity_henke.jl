@@ -930,6 +930,7 @@ end
         # The matrix-free operator has no dry rock rows; the Krylov solver has no tested
         # convergence with them; :direct solves the assembled system
         cfg_of(solver; model=:henke2012) = Erebus.SimulationConfig(;
+            geometry=Erebus.GeometryConfig(; spherical_flow=false),
             porosity=Erebus.PorosityConfig(; model=model),
             reaction=Erebus.ReactionConfig(; active=false),
             venting=Erebus.VentingConfig(; active=false),
@@ -3068,8 +3069,8 @@ end
                 "melting.active" => true,
                 "materials.tkm0" => [1600.0, 300.0, 170.0],
                 "time.n_steps" => 2,
-                "time.dt_initial" => 1.0e5,
-                "time.dt_longest" => 1.0e5,
+                "time.dt_initial" => 2.0e5,
+                "time.dt_longest" => 2.0e5,
                 "time.DTmax" => 1.0e6,
                 "time.dxymax" => 0.25,
                 "time.dxymax_fluid" => dxf,

@@ -33,7 +33,7 @@ Base.@kwdef struct GeometryConfig
     ycenter::Float64 = 70_000.0
     psurface::Float64 = 1.0e+3
     spherical_metric::Bool = true
-    spherical_flow::Bool = false
+    spherical_flow::Bool = spherical_metric
     metric_regularization_cells::Float64 = 0.5
     gravity_mode::Symbol = :enclosed_mass
     gravity_nr_factor::Int = 4
@@ -3381,7 +3381,15 @@ function load_config(source::AbstractString)::SimulationConfig
         def.grid
     end
     geom = if haskey(parsed, "geometry")
-        _dict_to_struct(GeometryConfig, parsed["geometry"], def.geometry)
+        parsed_geom = parsed["geometry"]
+        def_geom =
+            if !haskey(parsed_geom, "spherical_flow") &&
+                get(parsed_geom, "spherical_metric", nothing) isa Bool
+                GeometryConfig(; spherical_metric=parsed_geom["spherical_metric"])
+            else
+                def.geometry
+            end
+        _dict_to_struct(GeometryConfig, parsed_geom, def_geom)
     else
         def.geometry
     end

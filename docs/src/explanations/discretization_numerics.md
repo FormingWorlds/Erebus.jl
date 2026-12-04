@@ -211,7 +211,7 @@ The sparse system is assembled into a preallocated `ExtendableSparseMatrix` work
 
 ### Spherical Face Weights in the Continuity Rows
 
-With `geometry.spherical_flow = true`, the solid and fluid continuity rows use the divergence of a 2-D flow through a gap of width $w = 2r$, where $r$ is the distance from the planet centre:
+By default (`geometry.spherical_flow = true`, matching `geometry.spherical_metric`), the solid and fluid continuity rows use the divergence of a 2-D flow through a gap of width $w = 2r$, where $r$ is the distance from the planet centre:
 
 $$\nabla_{\text{sph}} \cdot \mathbf{u} = \frac{1}{w_P} \nabla_{\text{2D}} \cdot (w \mathbf{u})$$
 
@@ -599,15 +599,14 @@ The validation case [Porous Shell](../validation/porous_shell.md) runs this opti
 Erebus uses a 2-D grid, a sticky-air top boundary, and 1 aqueous pore fluid phase. The list below specifies the physical limits and approximations:
 
 - **2-D Geometry Proxy**:
-  The solver computes momentum and mass conservation in 2-D Cartesian coordinates.
-  The defaults bring heat conduction, inventories and gravity close to a sphere.
-  Flow is 2-D by default.
+  The solver computes momentum and mass conservation on a 2-D Cartesian grid.
+  The defaults treat the 2-D section as an equatorial slice of a 3-D sphere (`geometry.spherical_metric = true`, `geometry.spherical_flow = true`, `geometry.gravity_mode = :enclosed_mass`).
   `geometry.spherical_flow = true` gives sphere weights to the continuity rows ([Spherical Face Weights in the Continuity Rows](#Spherical-Face-Weights-in-the-Continuity-Rows)).
   It also gives them to the momentum rows, the venting surface flux, the compaction divergence, and the pore-fluid heat advection ([Spherical Momentum and the Out-of-Plane Stress](#Spherical-Momentum-and-the-Out-of-Plane-Stress)).
   `geometry.spherical_metric = true` adds the radial conduction term of a sphere and weights metal and melt inventories by the out-of-plane length $w_{\text{3D}} = 2r$.
   `geometry.gravity_mode = :enclosed_mass` gives the radial gravity of the enclosed mass.
-  Set `spherical_metric = false` and `gravity_mode = :poisson2d` for a 2-D disk, as the hydrothermal benchmark configs do.
-  Flow patterns represent 2-D slab flow rather than 3-D spherical convection; convection cells keep a 2-D topology also with `spherical_flow = true` ([Fleury et al., 2024](../reference/bibliography.md#Spherical-Geometry-in-2-D-Models)).
+  Set `spherical_metric = false` (which also defaults `spherical_flow` to `false`) and `gravity_mode = :poisson2d` for a 2-D disk, as the hydrothermal benchmark configs do.
+  Flow patterns represent 2-D slice flow rather than 3-D spherical convection; convection cells keep a 2-D topology also with `spherical_flow = true` ([Fleury et al., 2024](../reference/bibliography.md#Spherical-Geometry-in-2-D-Models)).
 
 - **Gravity Field Approximations**:
   The 2-D Poisson solver computes the potential of an infinite cylinder with the source scaled to $\frac{8}{3}\pi G \rho$, which yields exact gravity for uniform spherical bodies ($r \le R$).

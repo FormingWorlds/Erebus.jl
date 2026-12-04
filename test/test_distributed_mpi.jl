@@ -64,7 +64,8 @@ end
 
         # Valid custom MPI config
         cfg_custom = SimulationConfig(;
-            mpi=MPIConfig(; enable=true, px=2, py=2, halo_width=1)
+            geometry=GeometryConfig(; spherical_flow=false),
+            mpi=MPIConfig(; enable=true, px=2, py=2, halo_width=1),
         )
         @test cfg_custom.mpi.enable
         @test cfg_custom.mpi.px == 2
@@ -80,13 +81,22 @@ end
 
         # Invalid MPI configs
         @test_throws ArgumentError validate_config(
-            SimulationConfig(; mpi=MPIConfig(; enable=true, px=-1))
+            SimulationConfig(;
+                geometry=GeometryConfig(; spherical_flow=false),
+                mpi=MPIConfig(; enable=true, px=-1),
+            ),
         )
         @test_throws ArgumentError validate_config(
-            SimulationConfig(; mpi=MPIConfig(; enable=true, py=-1))
+            SimulationConfig(;
+                geometry=GeometryConfig(; spherical_flow=false),
+                mpi=MPIConfig(; enable=true, py=-1),
+            ),
         )
         @test_throws ArgumentError validate_config(
-            SimulationConfig(; mpi=MPIConfig(; enable=true, halo_width=0))
+            SimulationConfig(;
+                geometry=GeometryConfig(; spherical_flow=false),
+                mpi=MPIConfig(; enable=true, halo_width=0),
+            ),
         )
     end
 
@@ -318,13 +328,16 @@ end
     end
 
     @testset "Simulation Loop MPI Guard" begin
-        cfg_mpi = SimulationConfig(; mpi=MPIConfig(; enable=true))
+        cfg_mpi = SimulationConfig(;
+            geometry=GeometryConfig(; spherical_flow=false), mpi=MPIConfig(; enable=true)
+        )
         @test cfg_mpi.mpi.enable
         @test_throws ErrorException simulation_loop(cfg_mpi)
         @test_throws ArgumentError init_simulation(cfg_mpi; output_path=mktempdir())
 
         cfg_exp = SimulationConfig(;
-            solver=SolverConfig(; hydromech_solver=:iterative, experimental=false)
+            geometry=GeometryConfig(; spherical_flow=false),
+            solver=SolverConfig(; hydromech_solver=:iterative, experimental=false),
         )
         @test_throws ArgumentError init_simulation(cfg_exp; output_path=mktempdir())
     end

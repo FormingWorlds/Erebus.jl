@@ -164,6 +164,12 @@ function override_config(
             throw(ArgumentError("Unknown field '$fld' in section '$sec'"))
         d[sec][fld] = v isa Symbol ? String(v) : v
     end
+    if haskey(overrides, "geometry.spherical_metric") &&
+        !haskey(overrides, "geometry.spherical_flow") &&
+        cfg.geometry.spherical_flow == cfg.geometry.spherical_metric &&
+        d["geometry"]["spherical_metric"] isa Bool
+        d["geometry"]["spherical_flow"] = d["geometry"]["spherical_metric"]
+    end
 
     io = IOBuffer()
     TOML.print(x -> x isa Symbol ? String(x) : nothing, io, d)
