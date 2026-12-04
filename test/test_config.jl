@@ -233,6 +233,44 @@ include("test_helpers.jl")
             default_config(),
             Dict("solver.hydromech_solver" => :iterative, "solver.experimental" => true),
         )
+        # Ensemble grid sweep over geometry.spherical_metric propagates spherical_flow
+        spec_geom = EnsembleSweepSpec(
+            default_config();
+            sampling_method=:grid,
+            parameters=Dict("geometry.spherical_metric" => [false, true]),
+        )
+        sampled_geom = sample_parameters(spec_geom)
+        @test length(sampled_geom) == 2
+        @test [t[3].geometry.spherical_metric for t in sampled_geom] == [false, true]
+        @test [t[3].geometry.spherical_flow for t in sampled_geom] == [false, true]
+
+        # Documented distributed MPI + matrix-free configuration loads and validates
+        cfg_mpi_doc = load_config("""
+        [grid]
+        xsize = 140000.0
+        ysize = 140000.0
+        Nx = 1024
+        Ny = 1024
+
+        [geometry]
+        spherical_flow = false
+
+        [solver]
+        experimental = true
+        hydromech_solver = "matrix_free"
+        darcy_elimination = true
+        preconditioner = "block_schur"
+        krylov_method = "fgmres"
+        krylov_rtol = 1.0e-6
+
+        [mpi]
+        enable = true
+        px = 2
+        py = 2
+        halo_width = 1
+        """)
+        @test cfg_mpi_doc.mpi.enable
+        @test !cfg_mpi_doc.geometry.spherical_flow
 
         # Invalid gravity parameters
         @reject_config geometry=GeometryConfig(gravity_mode=:unknown_mode)
@@ -806,16 +844,54 @@ include("test_helpers.jl")
         @reject_config solver=SolverConfig(preconditioner=:block_jacobi)
         @reject_config solver=SolverConfig(preconditioner=:unknown_prec)
 
-        # 2. Matrix-free cross-validation constraints
-        @reject_config geometry=GeometryConfig(spherical_flow=false) solver=SolverConfig(
-            hydromech_solver=:matrix_free, darcy_elimination=false, experimental=true
+        # 2. Matrix-free cross-validation constraints (verify specific rejection messages)
+        for (kw_extra, needle) in (
+            (
+                (;
+                    solver=SolverConfig(
+                        hydromech_solver=:matrix_free,
+                        darcy_elimination=false,
+                        experimental=true,
+                    ),
+                ),
+                "darcy_elimination",
+            ),
+            (
+                (;
+                    solver=SolverConfig(
+                        hydromech_solver=:matrix_free,
+                        darcy_elimination=true,
+                        experimental=true,
+                    ),
+                    poroelasticity=PoroelasticConfig(hydrofracture=true),
+                ),
+                "hydrofracture",
+            ),
+            (
+                (;
+                    solver=SolverConfig(
+                        hydromech_solver=:matrix_free,
+                        darcy_elimination=true,
+                        experimental=true,
+                    ),
+                    venting=VentingConfig(active=true),
+                ),
+                "venting",
+            ),
         )
-        @reject_config geometry=GeometryConfig(spherical_flow=false) solver=SolverConfig(
-            hydromech_solver=:matrix_free, darcy_elimination=true, experimental=true
-        ) poroelasticity=PoroelasticConfig(hydrofracture=true)
-        @reject_config geometry=GeometryConfig(spherical_flow=false) solver=SolverConfig(
-            hydromech_solver=:matrix_free, darcy_elimination=true, experimental=true
-        ) venting=VentingConfig(active=true)
+            err_mf = try
+                validate_config(
+                    SimulationConfig(;
+                        geometry=GeometryConfig(spherical_flow=false), kw_extra...
+                    ),
+                )
+                nothing
+            catch e
+                e
+            end
+            @test err_mf isa ArgumentError
+            @test occursin(needle, sprint(showerror, err_mf))
+        end
 
         # 3. Valid configurations pass validation
         cfg_iter = load_config("""

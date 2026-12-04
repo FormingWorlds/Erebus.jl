@@ -116,6 +116,7 @@ run_simulation(cfg; restart_from="output_hydrothermal/output_00010.jld2")
 ```
 
 When resuming, the solver reloads all grid fields and marker positions directly into memory, bypasses marker seeding, and resumes stepping forward from `timestep = loaded_step + 1`.
+Grid and `[geometry]` fields must match the saved checkpoint (`geometry.spherical_flow = false` is required when resuming a checkpoint saved without spherical flow weights).
 
 ---
 

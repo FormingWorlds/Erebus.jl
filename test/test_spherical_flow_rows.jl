@@ -426,6 +426,7 @@ end
         end
         @test err isa Erebus.CheckpointError
         @test occursin("geometry.spherical_flow", sprint(showerror, err))
+        @test occursin("geometry.spherical_flow = false", sprint(showerror, err))
     end
 end
 

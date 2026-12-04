@@ -397,7 +397,8 @@ The out-of-plane weighting function $w_\mathrm{3D} = 2r$ exhibits three characte
 
 Hydromechanical Stokes flow, Darcy filtration, and marker transport operate in the 2-D Cartesian cross-section.
 With `geometry.spherical_flow = false`, the continuity rows use the plain 2-D Cartesian divergence, and a flow with zero 2-D divergence does not keep the 3-D inventory $\sum_m \rho_m A_m w_\mathrm{3D}$ constant.
-With `geometry.spherical_flow = true` (the default when `geometry.spherical_metric = true`), the momentum rows take the slice form with the out-of-plane stress, and each face flux of the following terms is multiplied by $m_F = w_F / w_P$:
+With `geometry.spherical_flow = true` (the default when `geometry.spherical_metric = true`), the momentum rows take the slice form with the out-of-plane stress.
+Each face flux of the following terms is also multiplied by $m_F = w_F / w_P$:
 - the solid and fluid continuity rows,
 - the surface venting,
 - the compaction divergence of the melt segregation,

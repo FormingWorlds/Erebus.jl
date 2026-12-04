@@ -3086,7 +3086,7 @@ end
         end
         @test all(r -> r.st.timestep == 2, runs)
         @test isapprox(runs[1].disp, 0.25; rtol=1e-2)
-        # dxymax_fluid changes no step without pore water (20636 yr against 35554 yr)
+        # dxymax_fluid changes no step without pore water (40046 yr at step 2 in both runs)
         @test isapprox(runs[1].st.dt, runs[2].st.dt; rtol=1e-12)
     end
 

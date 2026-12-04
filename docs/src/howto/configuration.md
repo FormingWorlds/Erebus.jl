@@ -115,7 +115,9 @@ visstep      = 1
 n_steps = 50  # Advance through step 50
 ```
 
-When `restart_from` is non-empty, `run_simulation` reloads marker distributions, field arrays, and time counters directly from the JLD2 checkpoint. The simulation automatically resumes from the saved checkpoint step (`timestep + 1`).
+When `restart_from` is non-empty, `run_simulation` reloads marker distributions, field arrays, and time counters directly from the JLD2 checkpoint.
+The simulation automatically resumes from the saved checkpoint step (`timestep + 1`).
+Grid and `[geometry]` settings cannot change on restart; set `geometry.spherical_flow = false` explicitly when resuming a checkpoint saved without spherical flow weights.
 
 ---
 

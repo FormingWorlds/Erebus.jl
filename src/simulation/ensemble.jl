@@ -148,6 +148,9 @@ end
 
 Return a new `SimulationConfig` with nested field overrides applied.
 Each key in `overrides` must follow the `"section.field"` naming convention.
+When `"geometry.spherical_metric"` is overridden without an explicit
+`"geometry.spherical_flow"` entry and `cfg.geometry.spherical_flow == cfg.geometry.spherical_metric`,
+`spherical_flow` updates to match the new `spherical_metric` value.
 """
 function override_config(
     cfg::SimulationConfig, overrides::AbstractDict{<:AbstractString,<:Any}
