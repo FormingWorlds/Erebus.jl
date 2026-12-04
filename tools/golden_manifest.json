@@ -1,39 +1,39 @@
 {
     "blas_config": "LBTConfig([ILP64] libopenblas64_.dylib, [LP64] Accelerate, [ILP64] Accelerate)",
-    "commit": "7d600ab2a3506cc329948833af5587996f100fd1",
+    "commit": "3a3a6e6e37bb2c0aaa4bb6a9e7e684ef68517446",
     "files": {
         "core_formation_benchmark": {
             "config_path": "configs/core_formation_benchmark.toml",
             "filename": "core_formation_benchmark.jld2",
-            "sha256": "54ae3b8f711ba1336e1dfd37eb925f34a11711a9e8123168eb5c5cb4cae5d794",
-            "size_bytes": 5325463
+            "sha256": "77ce3acc284944fec62ff2e1698c1bde3f7b241324073c7bbf30bd15c54f5908",
+            "size_bytes": 5484798
         },
         "hydrothermal_benchmark": {
             "config_path": "configs/hydrothermal_benchmark.toml",
             "filename": "hydrothermal_benchmark.jld2",
-            "sha256": "eb4c4d492dd221af3337084bdf7c5e726ae1258346d9ae326e688bd232382e9b",
-            "size_bytes": 4397690
+            "sha256": "18ad73b1ec148728be71cf4e494151043fdfffe8ec2b263bf77e99d00b2623ae",
+            "size_bytes": 4557025
         },
         "lunar_growth_tutorial": {
             "config_path": "configs/lunar_growth_tutorial.toml",
             "filename": "lunar_growth_tutorial.jld2",
-            "sha256": "474d6e1cf4e672b97eca1daa0fe88d57a0a304d36d0a9792ae8212f13e0755ab",
-            "size_bytes": 24762524
+            "sha256": "b5d646036410417a78eb1716b114f40f140e958fec1f07b5c41580b6b083e93a",
+            "size_bytes": 25391875
         },
         "magma_ocean_cooling_turb_on_32": {
             "config_path": "configs/magma_ocean_cooling_turb_on_32.toml",
             "filename": "magma_ocean_cooling_turb_on_32.jld2",
-            "sha256": "98439c2819fd6d47d97f76d3569dfac41c4da248450c99077a7f316425881042",
-            "size_bytes": 4407074
+            "sha256": "6118529c5dfbad566ffec461134c1b1e0723c6aaf34c22602bd1bee24ff6e78b",
+            "size_bytes": 4566409
         },
         "test_quick": {
             "config_path": "configs/test_quick.toml",
             "filename": "test_quick.jld2",
-            "sha256": "ee27020e83c52ffac5ec146748e79da38e3e5efdbbe290f094db0d20c32f0b1a",
-            "size_bytes": 4407074
+            "sha256": "0507d43c3d78ce09e58dc54fbe23ecea8503a795683e567acfc4d11aa6908935",
+            "size_bytes": 4566409
         }
     },
-    "generated_at": "2026-11-07T10:16:21Z",
+    "generated_at": "2026-12-04T10:26:14Z",
     "hostname": "Tims-Mac-Studio.localdomain",
     "julia_version": "1.12.7"
 }

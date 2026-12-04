@@ -13,25 +13,29 @@ using ArgParse
     @testset "Iterative and matrix-free experimental gate validation" begin
         # :iterative without experimental = true should throw ArgumentError
         cfg_iter = SimulationConfig(
-            solver=SolverConfig(hydromech_solver=:iterative, experimental=false)
+            geometry=GeometryConfig(spherical_flow=false),
+            solver=SolverConfig(hydromech_solver=:iterative, experimental=false),
         )
         @test_throws ArgumentError validate_config(cfg_iter)
 
         # :matrix_free without experimental = true should throw ArgumentError
         cfg_mf = SimulationConfig(
+            geometry=GeometryConfig(spherical_flow=false),
             solver=SolverConfig(
                 hydromech_solver=:matrix_free, darcy_elimination=true, experimental=false
             ),
         )
         @test_throws ArgumentError validate_config(cfg_mf)
 
-        # With experimental = true, both should pass validation
+        # With experimental = true and spherical_flow = false, both should pass validation
         cfg_iter_exp = SimulationConfig(
-            solver=SolverConfig(hydromech_solver=:iterative, experimental=true)
+            geometry=GeometryConfig(spherical_flow=false),
+            solver=SolverConfig(hydromech_solver=:iterative, experimental=true),
         )
         @test validate_config(cfg_iter_exp) === nothing
 
         cfg_mf_exp = SimulationConfig(
+            geometry=GeometryConfig(spherical_flow=false),
             solver=SolverConfig(
                 hydromech_solver=:matrix_free, darcy_elimination=true, experimental=true
             ),

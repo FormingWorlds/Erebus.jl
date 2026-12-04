@@ -6,10 +6,10 @@
 id = "porous_shell_suite"
 title = "Porous Shell Suite Validation"
 page = "validation/porous_shell.md"
-src_commit = "126f680b1ff87013d7b173ebfaa29d7379dfbba7"
-timestamp_utc = "2026-11-25T17:16:06Z"
+src_commit = "3a3a6e6e37bb2c0aaa4bb6a9e7e684ef68517446"
+timestamp_utc = "2026-12-04T10:20:11Z"
 julia_version = "1.12.7"
-config_sha256 = "b7cc62fd9accffb56e890a33ee0ae282e7a965602132f8a126cda6b2648e939e"
+config_sha256 = "24d26ca4d98df9508fc70ebc79bbe73aa4e8f0ced09a959c938747162540941b"
 reference_type = "1d_fv"
 reference_citation = "One-dimensional spherical finite-volume solution of each run with the same time step and number of steps (solve_porous_sphere in benchmarks/validation_porous_shell.jl)"
 
@@ -31,6 +31,8 @@ shell_dphi = 0.001
 shell_depth_rel_bound = 0.15
 tmax_rel_l2_limit = 0.1
 tmax_nx_min = 65
+spherical_metric = true
+spherical_flow = true
 
 [[metrics]]
 id = "shell_depth_s65_25_025"

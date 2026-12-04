@@ -211,7 +211,13 @@ The sparse system is assembled into a preallocated `ExtendableSparseMatrix` work
 
 ### Spherical Face Weights in the Continuity Rows
 
-With `geometry.spherical_flow = true`, the solid and fluid continuity rows use the divergence of a 2-D flow through a gap of width $w = 2r$, where $r$ is the distance from the planet centre:
+How does a 2-D grid conserve mass like a sphere?
+Each flux through a cell face gets a multiplier $m_F = w_F / w_P$.
+Here $w_F$ [m] is the out-of-plane width $2r$ at the face, and $w_P$ [m] is a cell weight that stays finite at the planet centre (definition below).
+`Erebus.jl` uses these multipliers by default because `geometry.spherical_flow` takes the value of `geometry.spherical_metric`, which defaults to `true`.
+Set `geometry.spherical_flow = false` for the unweighted 2-D divergence.
+
+The solid and fluid continuity rows then use the divergence of a 2-D flow through a gap of width $w = 2r$, where $r$ [m] is the distance from the planet centre:
 
 $$\nabla_{\text{sph}} \cdot \mathbf{u} = \frac{1}{w_P} \nabla_{\text{2D}} \cdot (w \mathbf{u})$$
 
@@ -301,7 +307,7 @@ Following the solution of the 4-variable linear system, the Darcy velocity field
 
 At grid resolutions exceeding $1024 \times 1024$ ($> 4 \times 10^6$ nodes, $> 1.6 \times 10^7$ degrees of freedom), storing a global sparse matrix in Compressed Sparse Column (CSC) format requires gigabytes of memory, and sparse direct factorization requires tens to hundreds of gigabytes of RAM.
 
-`Erebus.jl` provides matrix-free operator evaluation (`MatrixFreeStokesDarcyOperator`, `MatrixFreeThermalOperator`) and iterative Krylov solvers (`solve_hydromechanical_iterative!`, `solve_thermal_iterative!`) when `cfg.solver.experimental = true` and `cfg.solver.hydromech_solver` is set to `:matrix_free` or `:iterative`:
+`Erebus.jl` provides matrix-free operator evaluation (`MatrixFreeStokesDarcyOperator`, `MatrixFreeThermalOperator`) and iterative Krylov solvers (`solve_hydromechanical_iterative!`, `solve_thermal_iterative!`) when `cfg.solver.experimental = true`, `cfg.geometry.spherical_flow = false`, and `cfg.solver.hydromech_solver` is set to `:matrix_free` or `:iterative`:
 
 1. **Matrix-Free Operator Evaluation**:
    The Stokes-Darcy operator action $\mathbf{y} = \mathbf{A} \mathbf{x}$ (`MatrixFreeStokesDarcyOperator`) and the backward-Euler heat conduction operator action (`MatrixFreeThermalOperator`, `apply_thermal_A!`) are evaluated directly on 2D grid property arrays without allocating sparse matrix indices or non-zero value arrays. Thread-parallel column execution yields high cache locality and eliminates memory allocation during solver iterations.
@@ -599,15 +605,13 @@ The validation case [Porous Shell](../validation/porous_shell.md) runs this opti
 Erebus uses a 2-D grid, a sticky-air top boundary, and 1 aqueous pore fluid phase. The list below specifies the physical limits and approximations:
 
 - **2-D Geometry Proxy**:
-  The solver computes momentum and mass conservation in 2-D Cartesian coordinates.
-  The defaults bring heat conduction, inventories and gravity close to a sphere.
-  Flow is 2-D by default.
-  `geometry.spherical_flow = true` gives sphere weights to the continuity rows ([Spherical Face Weights in the Continuity Rows](#Spherical-Face-Weights-in-the-Continuity-Rows)).
-  It also gives them to the momentum rows, the venting surface flux, the compaction divergence, and the pore-fluid heat advection ([Spherical Momentum and the Out-of-Plane Stress](#Spherical-Momentum-and-the-Out-of-Plane-Stress)).
-  `geometry.spherical_metric = true` adds the radial conduction term of a sphere and weights metal and melt inventories by the out-of-plane length $w_{\text{3D}} = 2r$.
+  The solver computes momentum and mass balance on a 2-D Cartesian cross-section.
+  The defaults add the out-of-plane spherical terms to the mass, momentum, and heat equations (`geometry.spherical_metric = true`, `geometry.spherical_flow = true`, `geometry.gravity_mode = :enclosed_mass`).
+  `geometry.spherical_flow = true` applies sphere face weights to the continuity rows, momentum rows, venting surface flux, compaction divergence, and pore-fluid heat advection ([Spherical Face Weights in the Continuity Rows](#Spherical-Face-Weights-in-the-Continuity-Rows), [Spherical Momentum and the Out-of-Plane Stress](#Spherical-Momentum-and-the-Out-of-Plane-Stress)).
+  `geometry.spherical_metric = true` adds the radial conduction source term of a sphere and weights metal and melt inventories by the out-of-plane length $w_{\text{3D}} = 2r$; marker advection and the terms listed in [Spherical Momentum and the Out-of-Plane Stress](#Spherical-Momentum-and-the-Out-of-Plane-Stress) keep the 2-D form.
   `geometry.gravity_mode = :enclosed_mass` gives the radial gravity of the enclosed mass.
-  Set `spherical_metric = false` and `gravity_mode = :poisson2d` for a 2-D disk, as the hydrothermal benchmark configs do.
-  Flow patterns represent 2-D slab flow rather than 3-D spherical convection; convection cells keep a 2-D topology also with `spherical_flow = true` ([Fleury et al., 2024](../reference/bibliography.md#Spherical-Geometry-in-2-D-Models)).
+  Set `spherical_metric = false` (which also defaults `spherical_flow` to `false`) and `gravity_mode = :poisson2d` for a 2-D disk, as the hydrothermal benchmark configs do.
+  Convection cells keep a 2-D cross-sectional topology also with `spherical_flow = true` ([Fleury et al., 2024](../reference/bibliography.md#Spherical-Geometry-in-2-D-Models)).
 
 - **Gravity Field Approximations**:
   The 2-D Poisson solver computes the potential of an infinite cylinder with the source scaled to $\frac{8}{3}\pi G \rho$, which yields exact gravity for uniform spherical bodies ($r \le R$).
@@ -623,6 +627,7 @@ Erebus uses a 2-D grid, a sticky-air top boundary, and 1 aqueous pore fluid phas
 - **Linear Solvers**:
   Use the direct sparse solver (UMFPACK) for grids up to $256 \times 256$ cells. Larger grids need too much memory for the LU factorization.
   Setting `cfg.solver.experimental = true` enables only the iterative and matrix-free solvers with their preconditioners; MPI and GPU are not reachable from `simulation_loop`.
+  These solvers need `geometry.spherical_flow = false`.
 
 - **Melt Transport**:
   The code moves silicate melt in small sub-steps with a drift flux.

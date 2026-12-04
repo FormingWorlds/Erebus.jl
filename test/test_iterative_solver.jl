@@ -468,6 +468,7 @@ using Test
             cfg_t = override_config(
                 cfg,
                 Dict(
+                    "geometry.spherical_flow" => false,
                     "solver.hydromech_solver" => mode_sym,
                     "solver.darcy_elimination" => true,
                     "solver.experimental" => true,

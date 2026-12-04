@@ -33,7 +33,7 @@ Base.@kwdef struct GeometryConfig
     ycenter::Float64 = 70_000.0
     psurface::Float64 = 1.0e+3
     spherical_metric::Bool = true
-    spherical_flow::Bool = false
+    spherical_flow::Bool = spherical_metric
     metric_regularization_cells::Float64 = 0.5
     gravity_mode::Symbol = :enclosed_mass
     gravity_nr_factor::Int = 4
@@ -1716,11 +1716,17 @@ function _validate_spherical_flow(cfg::SimulationConfig)
     )
     cfg.solver.hydromech_solver == :direct || throw(
         ArgumentError(
-            "geometry.spherical_flow = true requires solver.hydromech_solver = :direct, got :$(cfg.solver.hydromech_solver)",
+            "geometry.spherical_flow = true requires solver.hydromech_solver = :direct, " *
+            "got :$(cfg.solver.hydromech_solver) " *
+            "(set geometry.spherical_flow = false for unweighted 2-D flow)",
         ),
     )
-    !cfg.mpi.enable ||
-        throw(ArgumentError("geometry.spherical_flow = true requires mpi.enable = false"))
+    !cfg.mpi.enable || throw(
+        ArgumentError(
+            "geometry.spherical_flow = true requires mpi.enable = false " *
+            "(set geometry.spherical_flow = false for unweighted 2-D flow)",
+        ),
+    )
     return nothing
 end
 
@@ -3381,7 +3387,29 @@ function load_config(source::AbstractString)::SimulationConfig
         def.grid
     end
     geom = if haskey(parsed, "geometry")
-        _dict_to_struct(GeometryConfig, parsed["geometry"], def.geometry)
+        parsed_geom = parsed["geometry"]
+        sm_raw = get(parsed_geom, "spherical_metric", nothing)
+        def_geom =
+            if !haskey(parsed_geom, "spherical_flow") &&
+                (sm_raw isa Bool || (sm_raw isa Integer && sm_raw in (0, 1)))
+                sm_bool = Bool(sm_raw)
+                g0 = def.geometry
+                GeometryConfig(;
+                    rplanet=g0.rplanet,
+                    rcrust=g0.rcrust,
+                    xcenter=g0.xcenter,
+                    ycenter=g0.ycenter,
+                    psurface=g0.psurface,
+                    spherical_metric=sm_bool,
+                    spherical_flow=sm_bool,
+                    metric_regularization_cells=g0.metric_regularization_cells,
+                    gravity_mode=g0.gravity_mode,
+                    gravity_nr_factor=g0.gravity_nr_factor,
+                )
+            else
+                def.geometry
+            end
+        _dict_to_struct(GeometryConfig, parsed_geom, def_geom)
     else
         def.geometry
     end

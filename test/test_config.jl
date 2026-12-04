@@ -193,7 +193,132 @@ include("test_helpers.jl")
 
         # The defaults describe a sphere
         @test GeometryConfig().spherical_metric
+        @test GeometryConfig().spherical_flow
         @test GeometryConfig().gravity_mode === :enclosed_mass
+        @test default_config().geometry.spherical_flow
+        @test !GeometryConfig(; spherical_metric=false).spherical_flow
+        @test !GeometryConfig(; spherical_metric=true, spherical_flow=false).spherical_flow
+
+        # TOML and override_config couple spherical_flow to spherical_metric unless set explicitly
+        @test load_config("").geometry.spherical_flow
+        cfg_disk_toml = load_config("[geometry]\nspherical_metric = false\n")
+        @test !cfg_disk_toml.geometry.spherical_metric
+        @test !cfg_disk_toml.geometry.spherical_flow
+        cfg_therm_toml = load_config(
+            "[geometry]\nspherical_metric = true\nspherical_flow = false\n"
+        )
+        @test cfg_therm_toml.geometry.spherical_metric
+        @test !cfg_therm_toml.geometry.spherical_flow
+        @test_throws ArgumentError load_config(
+            "[geometry]\nspherical_metric = false\nspherical_flow = true\n"
+        )
+        cfg_shipped_disk = load_config("configs/hydrothermal_benchmark.toml")
+        @test !cfg_shipped_disk.geometry.spherical_metric
+        @test !cfg_shipped_disk.geometry.spherical_flow
+        cfg_override_disk = override_config(
+            default_config(), Dict("geometry.spherical_metric" => false)
+        )
+        @test !cfg_override_disk.geometry.spherical_metric
+        @test !cfg_override_disk.geometry.spherical_flow
+        cfg_override_sphere = override_config(
+            cfg_shipped_disk, Dict("geometry.spherical_metric" => true)
+        )
+        @test cfg_override_sphere.geometry.spherical_metric
+        @test cfg_override_sphere.geometry.spherical_flow
+        cfg_disk_int_toml = load_config("[geometry]\nspherical_metric = 0\n")
+        @test !cfg_disk_int_toml.geometry.spherical_metric
+        @test !cfg_disk_int_toml.geometry.spherical_flow
+        cfg_override_int = override_config(
+            default_config(), Dict("geometry.spherical_metric" => 0)
+        )
+        @test !cfg_override_int.geometry.spherical_metric
+        @test !cfg_override_int.geometry.spherical_flow
+        # Explicit decoupled base (spherical_metric = true, spherical_flow = false) stays false
+        cfg_keep_decoupled = override_config(
+            cfg_therm_toml, Dict("geometry.spherical_metric" => true, "grid.Nx" => 33)
+        )
+        @test cfg_keep_decoupled.geometry.spherical_metric
+        @test !cfg_keep_decoupled.geometry.spherical_flow
+        @test_throws ArgumentError override_config(
+            default_config(),
+            Dict("geometry.spherical_metric" => false, "geometry.spherical_flow" => true),
+        )
+        err_iter = try
+            override_config(
+                default_config(),
+                Dict(
+                    "solver.hydromech_solver" => :iterative,
+                    "solver.experimental" => true,
+                ),
+            )
+            nothing
+        catch e
+            e
+        end
+        @test err_iter isa ArgumentError
+        @test occursin("requires solver.hydromech_solver = :direct", err_iter.msg)
+        @test occursin("geometry.spherical_flow = false", err_iter.msg)
+        err_mpi = try
+            override_config(default_config(), Dict("mpi.enable" => true))
+            nothing
+        catch e
+            e
+        end
+        @test err_mpi isa ArgumentError
+        @test occursin("requires mpi.enable = false", err_mpi.msg)
+        @test occursin("geometry.spherical_flow = false", err_mpi.msg)
+        # Ensemble sweeps (grid, lhs, random) over geometry.spherical_metric propagate spherical_flow
+        spec_geom = EnsembleSweepSpec(
+            default_config();
+            sampling_method=:grid,
+            parameters=Dict("geometry.spherical_metric" => [false, true]),
+        )
+        sampled_geom = sample_parameters(spec_geom)
+        @test length(sampled_geom) == 2
+        @test [t[3].geometry.spherical_metric for t in sampled_geom] == [false, true]
+        @test [t[3].geometry.spherical_flow for t in sampled_geom] == [false, true]
+        for method in (:lhs, :random)
+            spec_m = EnsembleSweepSpec(
+                default_config();
+                sampling_method=method,
+                num_samples=6,
+                parameters=Dict("geometry.spherical_metric" => [false, true]),
+            )
+            sampled_m = sample_parameters(spec_m)
+            @test length(sampled_m) == 6
+            @test all(
+                t[3].geometry.spherical_flow == t[3].geometry.spherical_metric for
+                t in sampled_m
+            )
+        end
+
+        # Documented distributed MPI + matrix-free configuration loads and validates
+        cfg_mpi_doc = load_config("""
+        [grid]
+        xsize = 140000.0
+        ysize = 140000.0
+        Nx = 1024
+        Ny = 1024
+
+        [geometry]
+        spherical_flow = false
+
+        [solver]
+        experimental = true
+        hydromech_solver = "matrix_free"
+        darcy_elimination = true
+        preconditioner = "block_schur"
+        krylov_method = "fgmres"
+        krylov_rtol = 1.0e-6
+
+        [mpi]
+        enable = true
+        px = 2
+        py = 2
+        halo_width = 1
+        """)
+        @test cfg_mpi_doc.mpi.enable
+        @test !cfg_mpi_doc.geometry.spherical_flow
 
         # Invalid gravity parameters
         @reject_config geometry=GeometryConfig(gravity_mode=:unknown_mode)
@@ -767,19 +892,60 @@ include("test_helpers.jl")
         @reject_config solver=SolverConfig(preconditioner=:block_jacobi)
         @reject_config solver=SolverConfig(preconditioner=:unknown_prec)
 
-        # 2. Matrix-free cross-validation constraints
-        @reject_config solver=SolverConfig(
-            hydromech_solver=:matrix_free, darcy_elimination=false, experimental=true
+        # 2. Matrix-free cross-validation constraints (verify specific rejection messages)
+        for (kw_extra, needle) in (
+            (
+                (;
+                    solver=SolverConfig(
+                        hydromech_solver=:matrix_free,
+                        darcy_elimination=false,
+                        experimental=true,
+                    ),
+                ),
+                "darcy_elimination",
+            ),
+            (
+                (;
+                    solver=SolverConfig(
+                        hydromech_solver=:matrix_free,
+                        darcy_elimination=true,
+                        experimental=true,
+                    ),
+                    poroelasticity=PoroelasticConfig(hydrofracture=true),
+                ),
+                "hydrofracture",
+            ),
+            (
+                (;
+                    solver=SolverConfig(
+                        hydromech_solver=:matrix_free,
+                        darcy_elimination=true,
+                        experimental=true,
+                    ),
+                    venting=VentingConfig(active=true),
+                ),
+                "venting",
+            ),
         )
-        @reject_config solver=SolverConfig(
-            hydromech_solver=:matrix_free, darcy_elimination=true, experimental=true
-        ) poroelasticity=PoroelasticConfig(hydrofracture=true)
-        @reject_config solver=SolverConfig(
-            hydromech_solver=:matrix_free, darcy_elimination=true, experimental=true
-        ) venting=VentingConfig(active=true)
+            err_mf = try
+                validate_config(
+                    SimulationConfig(;
+                        geometry=GeometryConfig(spherical_flow=false), kw_extra...
+                    ),
+                )
+                nothing
+            catch e
+                e
+            end
+            @test err_mf isa ArgumentError
+            @test occursin(needle, sprint(showerror, err_mf))
+        end
 
         # 3. Valid configurations pass validation
         cfg_iter = load_config("""
+        [geometry]
+        spherical_flow = false
+
         [solver]
         experimental = true
         hydromech_solver = "iterative"
@@ -802,6 +968,9 @@ include("test_helpers.jl")
         @test cfg_iter.solver.preconditioner === :diagonal
 
         cfg_mf = load_config("""
+        [geometry]
+        spherical_flow = false
+
         [solver]
         experimental = true
         hydromech_solver = "matrix_free"
@@ -816,6 +985,9 @@ include("test_helpers.jl")
 
         # 4. TOML load and roundtrip
         toml_solver = """
+        [geometry]
+        spherical_flow = false
+
         [solver]
         experimental = true
         hydromech_solver = "iterative"
@@ -845,6 +1017,9 @@ include("test_helpers.jl")
 
         # 5. Multigrid configuration and validation
         cfg_mg = load_config("""
+        [geometry]
+        spherical_flow = false
+
         [solver]
         experimental = true
         hydromech_solver = "iterative"

@@ -31,6 +31,9 @@ ysize = 140000.0
 Nx = 1024
 Ny = 1024
 
+[geometry]
+spherical_flow = false
+
 [solver]
 experimental = true
 hydromech_solver = "matrix_free"
@@ -47,7 +50,8 @@ halo_width = 1
 ```
 
 Parameters:
-- `enable`: Activates distributed memory settings (default: `false`).
+- `geometry.spherical_flow = false`: the matrix-free solver and `mpi.enable = true` both need the unweighted 2-D flow equations; configuration validation rejects them with the default `true`.
+- `enable`: Activates distributed memory settings (default: `false`; requires `geometry.spherical_flow = false`).
 - `px`: Number of subdomain partitions in the horizontal direction. Set to `0` for automatic factorization.
 - `py`: Number of subdomain partitions in the vertical direction. Set to `0` for automatic factorization.
 - `halo_width`: Width of the ghost cell layer (default: `1`).

@@ -216,8 +216,8 @@ end
     @testset "checkpoint without S33 fields: zeros, or an error with spherical_flow" begin
         mktempdir() do dir
             for (flow, extra) in (
-                (false, Dict{String,Any}()),
-                (true, Dict{String,Any}("geometry.spherical_flow" => true)),
+                (false, Dict{String,Any}("geometry.spherical_flow" => false)),
+                (true, Dict{String,Any}()),
             )
                 cfg, state, coords, ws = _s33_state(extra)
                 path = Erebus.save_state(

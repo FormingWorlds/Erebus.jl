@@ -6,10 +6,10 @@
 id = "spherical_conduction"
 title = "Spherical Conduction and Radiogenic Heating Validation"
 page = "validation/thermal_conduction.md"
-src_commit = "126f680b1ff87013d7b173ebfaa29d7379dfbba7"
-timestamp_utc = "2026-12-01T02:48:31Z"
+src_commit = "3a3a6e6e37bb2c0aaa4bb6a9e7e684ef68517446"
+timestamp_utc = "2026-12-04T10:18:34Z"
 julia_version = "1.12.7"
-config_sha256 = "e914ad078ee532691f6c1edd74cd2c0283c2a44e5aaee3e7f0e4211ef6457730"
+config_sha256 = "a44106a91f21e95661db7f339d936580b019fd6324392015a5cf78221a393678"
 reference_type = "analytical_and_1d_fv"
 reference_citation = "Exact spherical Poisson solution and step-averaged backward-Euler Dirichlet eigenmode series cross-verified against a 1D spherical finite-volume solver"
 
@@ -26,6 +26,7 @@ cp_J_kgK = 1000.0
 T_surf_K = 170.0
 H_steady_W_m3 = 0.0001
 spherical_metric = true
+spherical_flow = true
 reg_cells = 0.5
 disk_enabled = true
 
@@ -112,7 +113,7 @@ id = "transient_center_dT_nx65"
 case = "transient"
 description = "Transient centre temperature rise dT(r_min) vs step-averaged BE reference (Nx=65)"
 nx = 65
-value = 4.9089206515083151e+02
+value = 4.9089206627082251e+02
 reference = 5.0707692944959467e+02
 atol = 2.5000000000000000e+01
 rtol = 5.0000000000000003e-02
@@ -125,7 +126,7 @@ id = "transient_profile_l2_rel_error_nx65"
 case = "transient"
 description = "Transient radial profile L2 relative error vs step-averaged BE reference (r <= R, Nx=65)"
 nx = 65
-value = 8.3365832940704043e-02
+value = 8.3365825674946561e-02
 reference = 0.0000000000000000e+00
 atol = 1.0000000000000001e-01
 rtol = 0.0000000000000000e+00
@@ -138,7 +139,7 @@ id = "transient_profile_l2_convergence_ratio_65_33"
 case = "transient"
 description = "Transient radial profile L2 convergence ratio L2(Nx=65) / L2(Nx=33)"
 nx = 65
-value = 4.2530768837118405e-01
+value = 4.2530783682701068e-01
 reference = 0.0000000000000000e+00
 atol = 5.9999999999999998e-01
 rtol = 0.0000000000000000e+00
@@ -151,7 +152,7 @@ id = "transient_max_air_shell_temperature_nx65"
 case = "transient"
 description = "Maximum sticky-air temperature in r >= R + dx (Nx=65)"
 nx = 65
-value = 1.7000000709817235e+02
+value = 1.7000000709811684e+02
 reference = 1.7000000000000000e+02
 atol = 1.0000000000000000e-02
 rtol = 0.0000000000000000e+00

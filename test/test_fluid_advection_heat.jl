@@ -383,9 +383,25 @@ end
             t, Erebus.marker_property_mode; rhocpfluidm=cfg.materials.rhocpfluidm
         );
         coords=coords,
+        spherical_flow=cfg.geometry.spherical_flow,
+        xcenter=st.accumulators.xcenter,
+        ycenter=st.accumulators.ycenter,
+    )
+    Q_planar = zeros(size(g.Q_fluid_grid))
+    compute_fluid_advection_heat!(
+        Q_planar,
+        g.tk1,
+        g.qxD,
+        g.qyD,
+        t -> Erebus.compute_rhocpfluidm(
+            t, Erebus.marker_property_mode; rhocpfluidm=cfg.materials.rhocpfluidm
+        );
+        coords=coords,
+        spherical_flow=false,
     )
     @test !all(iszero, Q)
     @test isapprox(g.Q_fluid_grid, Q; rtol=1e-12)
+    @test !isapprox(g.Q_fluid_grid, Q_planar; rtol=1e-4)
 end
 
 @testset "Thermal solve right side holds the fluid term once" begin

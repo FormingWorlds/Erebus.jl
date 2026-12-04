@@ -146,7 +146,8 @@ When you resume from a checkpoint:
 - The solver loads the `SimulationState` and `GridCoordinates` directly into memory.
 - Marker generation and seeding routines do not run; the exact pseudo-random generator state (`rng`) restores from the checkpoint.
 - Time integration resumes from `timestep = loaded_step + 1`.
-- Grid resolution (`Nx`, `Ny`) and domain geometry (`xsize`, `ysize`) must match the checkpoint, or the solver raises a `CheckpointError`.
+- Grid settings (`Nx`, `Ny`, `xsize`, `ysize`) and `[geometry]` settings must match the checkpoint, also with `--force-restart-config`, or the solver raises a `CheckpointError`.
+  `geometry.spherical_flow` takes the value of `geometry.spherical_metric` when the file does not set it; if the checkpoint has `spherical_metric = true` and `spherical_flow = false`, set `geometry.spherical_flow = false` in the restart file.
 - Configuration comparison verifies configuration compatibility:
   - Differences in `[output]` settings, time progression settings (`time.n_steps`, `time.endtime`, `time.start_step`), `solver.seed` and the plastic loop acceleration settings (`solver.anderson_depth`, `solver.plastic_stall_passes`) are permitted.
   - Differences in other physics or solver fields raise a typed `CheckpointError` unless `--force-restart-config` is provided.

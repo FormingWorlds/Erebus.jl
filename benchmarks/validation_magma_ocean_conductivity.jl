@@ -890,6 +890,7 @@ function expected_config_summary(cfg::SimulationConfig)::Dict{String,Any}
         "radius_atol_cells" => RADIUS_ATOL_CELLS,
         "seed" => cfg.solver.seed,
         "spherical_metric" => cfg.geometry.spherical_metric,
+        "spherical_flow" => cfg.geometry.spherical_flow,
     )
 end
 

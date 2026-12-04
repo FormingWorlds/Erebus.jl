@@ -1509,6 +1509,7 @@ function expected_config_summary(cfg::SimulationConfig)::Dict{String,Any}
         "shell_depth_rel_bound" => SHELL_DEPTH_REL_BOUND,
         "seed" => cfg.solver.seed,
         "spherical_metric" => cfg.geometry.spherical_metric,
+        "spherical_flow" => cfg.geometry.spherical_flow,
     )
 end
 
@@ -2087,6 +2088,8 @@ function expected_suite_config_summary()::Dict{String,Any}
         "shell_depth_rel_bound" => SHELL_DEPTH_REL_BOUND,
         "tmax_rel_l2_limit" => TMAX_REL_L2_LIMIT,
         "tmax_nx_min" => SUITE_TMAX_NX_MIN,
+        "spherical_metric" => true,
+        "spherical_flow" => true,
     )
 end
 

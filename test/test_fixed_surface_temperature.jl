@@ -846,16 +846,16 @@ end
         @test g.fixed_tk === nothing
         @test n == 4096
         ref = (
-            (g.tk2, 98515.51285663407, 339.6377430092821),
-            (g.DT, 2311.314418574831, 24.21882340227634),
-            (g.RHOCP, 5.528118079760592e12, 3.0000000000000023e10),
-            (g.KX, 68.29497476834788, 0.21078695916156773),
+            (g.tk2, 98515.517662861, 339.637743300696),
+            (g.DT, 2311.3142155939786, 24.218823559953652),
+            (g.RHOCP, 5.528120964821002e12, 3.000000000000002e10),
+            (g.KX, 68.29497476834788, 0.21078695916156776),
         )
         for (a, s_ref, m_ref) in ref
             @test isapprox(sum(a), s_ref; rtol=1e-10)
             @test isapprox(maximum(a), m_ref; rtol=1e-10)
         end
-        @test isapprox(sum(st.markers.core.tkm[1:n]), 1.2635128084666603e6; rtol=1e-10)
+        @test isapprox(sum(st.markers.core.tkm[1:n]), 1.2635127959114634e6; rtol=1e-10)
         st_explicit = mktempdir() do d
             simulation_loop(fs_config(base; surface_temperature=:sticky_air); output_path=d)
         end

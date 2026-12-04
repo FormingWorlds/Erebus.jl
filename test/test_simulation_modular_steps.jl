@@ -519,7 +519,15 @@ using Erebus
         # A large fluid heat capacity in the step (the grid RHOCP stays): the heat limit binds
         cf = 1.0e13
         rate = Erebus.Numerics.fluid_advection_inflow_rate(
-            g.tk1, g.qxD, g.qyD, g.RHOCP, _ -> cf; coords=coords0
+            g.tk1,
+            g.qxD,
+            g.qyD,
+            g.RHOCP,
+            _ -> cf;
+            coords=coords0,
+            spherical_flow=cfg0.geometry.spherical_flow,
+            xcenter=loose.accumulators.xcenter,
+            ycenter=loose.accumulators.ycenter,
         )
         @test 1.0 / rate < 0.1 * loose.dt
         heat = postprocess_with_limits(
@@ -529,9 +537,12 @@ using Erebus
     end
 
     @testset "Outer iterations scale the reaction iterate after a dt cut" begin
-        # The fluid limit cuts dt in the first iteration; liquid pore water at 300 K
+        # Planar flow gives a 5.4x final-pass dt cut so p_loop/p_fresh = 3.20 separates from 1.9
         cfg = Erebus.override_config(
-            default_config(), Dict{String,Any}("time.dxymax_fluid" => 1.0e-4)
+            default_config(),
+            Dict{String,Any}(
+                "geometry.spherical_flow" => false, "time.dxymax_fluid" => 1.0e-4
+            ),
         )
         state, coords, ws, _, _ = init_simulation(cfg)
         @test cfg.reaction.active
@@ -591,7 +602,7 @@ using Erebus
             cfg=cfg.reaction,
         )
         p_fresh = maximum(abs, XW .- start.XW0)
-        # Measured 3.8: the cut of the last iteration after its reaction. An unscaled blend gives
+        # Measured 3.20: the cut of the last iteration after its reaction. An unscaled blend gives
         # about 500, a dt_prev that is not updated about 1.9
         @test 2.5 * p_fresh <= p_loop <= 6.0 * p_fresh
     end
@@ -882,15 +893,15 @@ using Erebus
             return res, ws
         end
 
-        # The state cycles with period 2 from pass 3, so the stop comes at pass
-        # 4 + max(window, 6).
+        # The state cycles with period 2 from pass 7 under spherical_flow, so the stop comes
+        # at pass 8 + max(window, 6).
         res, ws = cycling_case(10)
         @test res.plastic_converged == false
-        @test res.n_plastic_passes == 14
+        @test res.n_plastic_passes == 18
         @test res.last_plastic_residual === ws.YERRNOD[res.n_plastic_passes]
         res14, ws14 = cycling_case(14)
         @test res14.plastic_converged == false
-        @test res14.n_plastic_passes == 18
+        @test res14.n_plastic_passes == 22
 
         res0, ws0 = cycling_case(0)
         @test res0.plastic_converged == false
@@ -1446,10 +1457,17 @@ using Erebus
         g = state.grids
         dx_val = coords_actual.dx
         dy_val = coords_actual.dy
+        xc = state.accumulators.xcenter
+        yc = state.accumulators.ycenter
         for j in 3:(coords_actual.Nx - 1), i in 3:(coords_actual.Ny - 1)
+            mW, mE, mN, mS, _ = if cfg_sd.geometry.spherical_flow
+                Erebus.flow_metric_face_weights(i, j, coords_actual; xcenter=xc, ycenter=yc)
+            else
+                (1.0, 1.0, 1.0, 1.0, 1.0)
+            end
             div_vs =
-                (g.vx[i, j] - g.vx[i, j - 1]) / dx_val +
-                (g.vy[i, j] - g.vy[i - 1, j]) / dy_val
+                (mE * g.vx[i, j] - mW * g.vx[i, j - 1]) / dx_val +
+                (mS * g.vy[i, j] - mN * g.vy[i - 1, j]) / dy_val
             rhs_cont = -g.PHI[i, j] * g.APHI[i, j] + g.DMP[i, j]
             @test isapprox(div_vs, rhs_cont; atol=1.0e-22, rtol=1.0e-10)
         end

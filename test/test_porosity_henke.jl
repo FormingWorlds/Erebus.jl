@@ -930,6 +930,7 @@ end
         # The matrix-free operator has no dry rock rows; the Krylov solver has no tested
         # convergence with them; :direct solves the assembled system
         cfg_of(solver; model=:henke2012) = Erebus.SimulationConfig(;
+            geometry=Erebus.GeometryConfig(; spherical_flow=false),
             porosity=Erebus.PorosityConfig(; model=model),
             reaction=Erebus.ReactionConfig(; active=false),
             venting=Erebus.VentingConfig(; active=false),
@@ -3068,8 +3069,9 @@ end
                 "melting.active" => true,
                 "materials.tkm0" => [1600.0, 300.0, 170.0],
                 "time.n_steps" => 2,
-                "time.dt_initial" => 1.0e5,
-                "time.dt_longest" => 1.0e5,
+                # Step 1 cuts dt via aphimax to 40046 yr; 2e5 yr ceiling lets step 2 hit dxymax = 0.25
+                "time.dt_initial" => 2.0e5,
+                "time.dt_longest" => 2.0e5,
                 "time.DTmax" => 1.0e6,
                 "time.dxymax" => 0.25,
                 "time.dxymax_fluid" => dxf,
@@ -3085,7 +3087,7 @@ end
         end
         @test all(r -> r.st.timestep == 2, runs)
         @test isapprox(runs[1].disp, 0.25; rtol=1e-2)
-        # dxymax_fluid changes no step without pore water (20636 yr against 35554 yr)
+        # dxymax_fluid changes no step without pore water (40046 yr at step 2 in both runs)
         @test isapprox(runs[1].st.dt, runs[2].st.dt; rtol=1e-12)
     end
 
