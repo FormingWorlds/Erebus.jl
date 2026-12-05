@@ -2049,3 +2049,78 @@ test_name = "test_validation_hydrothermal_flow.jl"
 page = "validation/hydrothermal_flow.md"
 number = "75.0"
 test_name = "test_validation_hydrothermal_flow.jl"
+
+[[entry]]
+page = "validation/volatile_transport.md"
+number = "1.0e-12"
+test_name = "test_validation_volatile_transport.jl"
+
+[[entry]]
+page = "validation/volatile_transport.md"
+number = "1.0e-14"
+test_name = "test_validation_volatile_transport.jl"
+
+[[entry]]
+page = "validation/volatile_transport.md"
+number = "1.0e-6"
+test_name = "test_validation_volatile_transport.jl"
+
+[[entry]]
+page = "validation/volatile_transport.md"
+number = "1.0e-11"
+test_name = "test_validation_volatile_transport.jl"
+
+[[entry]]
+page = "validation/volatile_transport.md"
+number = "200"
+test_name = "test_validation_volatile_transport.jl"
+
+[[entry]]
+page = "validation/volatile_transport.md"
+number = "160"
+test_name = "test_validation_volatile_transport.jl"
+
+[[entry]]
+page = "validation/volatile_transport.md"
+number = "0.025"
+test_name = "test_validation_volatile_transport.jl"
+
+[[entry]]
+page = "validation/volatile_transport.md"
+number = "1.0e-13"
+test_name = "test_validation_volatile_transport.jl"
+
+[[entry]]
+page = "validation/volatile_transport.md"
+number = "0.05"
+test_name = "test_validation_volatile_transport.jl"
+
+[[entry]]
+page = "validation/volatile_transport.md"
+number = "1.5"
+test_name = "test_validation_volatile_transport.jl"
+
+[[entry]]
+page = "validation/volatile_transport.md"
+number = "1.0e-5"
+test_name = "test_validation_volatile_transport.jl"
+
+[[entry]]
+page = "validation/volatile_transport.md"
+number = "15.0"
+test_name = "test_validation_volatile_transport.jl"
+
+[[entry]]
+page = "validation/volatile_transport.md"
+number = "65"
+test_name = "test_validation_volatile_transport.jl"
+
+[[entry]]
+page = "validation/volatile_transport.md"
+number = "33"
+test_name = "test_validation_volatile_transport.jl"
+
+[[entry]]
+page = "validation/volatile_transport.md"
+number = "129"
+test_name = "test_validation_volatile_transport.jl"
