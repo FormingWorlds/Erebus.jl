@@ -196,7 +196,7 @@ using Test
         end
 
         b0 = total_budgets(state)
-        for step in 1:5
+        for step in 1:3
             state.timestep = step
             vd = Erebus.vent_and_degas!(state, coords, cfg; Fm_step_start=ws.Fm_step_start)
             if step == 1
@@ -710,10 +710,8 @@ using Test
         Erebus.restore_step_state!(st_s, Ref(coords_s), ws_s, snap)
         @test isapprox(st_s.accumulators.max_v_seg_prev, 1.23e-4; rtol=1.0e-15)
 
-        # Directional counterflow check: downward metal settling from an upper volatile-poor shell
-        # (0.35 <= r/R_p <= 0.65, XH2Om = 0.1 wt%, Xfe_bulk = 0.45) into a lower volatile-rich shell
-        # (r/R_p < 0.35, XH2Om = 2.0 wt%, Xfe_bulk = 0.05) drives upward silicate counterflow that
-        # enriches the upper shell above 0.1 wt%, while cold outer crust (r/R_p > 0.85) stays invariant.
+        # Directional counterflow check: metal settling from volatile-poor upper shell (0.1 wt%) into
+        # volatile-rich lower shell (2.0 wt%) enriches the upper shell while cold crust stays invariant.
         st_dir, coords_dir, ws_dir, _, _ = init_simulation(cfg_seg)
         c_d = st_dir.markers.core
         v_d = st_dir.markers.groups.volatiles

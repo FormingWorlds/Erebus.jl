@@ -2267,7 +2267,7 @@ function _verify_closed_system_conservation(
         (:S, elem.S, el_out.S),
         (:O, elem.O, el_out.O + excess_O),
     )
-        if abs(v_out - v_in) > rtol_chk * max(1.0, v_in)
+        if abs(v_out - v_in) > rtol_chk * max(1.0e-18, v_in)
             throw(
                 ConvergenceError(
                     "speciate_closed_system failed $(sym) conservation check",

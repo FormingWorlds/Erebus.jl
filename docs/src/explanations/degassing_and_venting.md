@@ -540,7 +540,7 @@ The routine determines the atmospheric equilibrium oxygen fugacity $\log_{10} f\
 $$F(\log_{10} f\mathrm{O}_2) = \sum_{k} O_{\text{species}, k}(f\mathrm{O}_2) - M_{\text{O,elem}} = 0$$
 
 Inside each iteration, `solve_chnos_speciation` evaluates 10-species gas partial pressures subject to the French (1966) carbon-monoxide-dioxide-graphite saturation ceiling.
-When carbon exceeds gas-phase oxygen and hydrogen capacity, excess carbon precipitates into `atm_state.m_graphite` so all five volatile elements (H, C, N, O, S) are conserved to double precision ($< 10^{-12}$).
+When carbon exceeds gas-phase oxygen and hydrogen capacity, excess carbon precipitates into `atm_state.m_graphite` so all five volatile elements (H, C, N, O, S) satisfy relative mass conservation ($< 10^{-10}$ away from the trace-hydrogen graphite boundary, guarded at $\max(10^{-6}, 10\,\text{tol})$ relative).
 If $M_{\text{O,elem}}$ exceeds maximum stoichiometric oxidation capacity (`H2O`, `CO2`, `SO2`) when `handle_excess_O = false`, the solver throws a `ConvergenceError`.
 
 ---
@@ -630,7 +630,7 @@ During subsequent thermomechanical evolution, these inventories participate in m
 ## References
 
 - Attia, O., & Lichtenberg, T. (2026). Atmospheric evolution of rocky protoplanets. *Astronomy & Astrophysics*, in press.
-- Fu, R. R., & Elkins-Tanton, L. T. (2014). The fate of magmas in planetesimals and the retention of primitive chondritic crusts. *Earth and Planetary Science Letters*, 390, 128-137.
+- Fu, R. R., & Elkins-Tanton, L. T. (2014). The fate of magmas in planetesimals and the retention of primitive chondritic crusts. *Earth and Planetary Science Letters*, 390, 128-137. [https://doi.org/10.1016/j.epsl.2013.12.047](https://doi.org/10.1016/j.epsl.2013.12.047)
 - Gerya, T. (2019). *Introduction to Numerical Geodynamic Modelling* (2nd ed.). Cambridge University Press.
 - Hunten, D. M., Pepin, R. O., & Walker, J. C. (1987). Mass fractionation in hydrodynamic escape. *Icarus*, 69(3), 532-549.
 - Kurokawa, H., Shibuya, T., Sekine, Y., Ehlmann, B. L., Usui, F., Kikuchi, S., & Yoda, M. (2022). Distant formation and differentiation of outer main belt asteroids and carbonaceous chondrite parent bodies. *AGU Advances*, 3(1), e2021AV000568.

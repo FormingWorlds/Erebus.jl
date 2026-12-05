@@ -51,7 +51,7 @@ Key constitutive relations validated on this page include:
 
 - **McKenzie, D. (1984)**. The generation and compaction of partially molten rock. *Journal of Petrology*, 25(3), 713-754.
 - **Young, E. D., Ash, R. D., England, P., & Rumble, D. (1999)**. Fluid flow in carbonaceous chondrite parent bodies and the origin of magnetites. *Science*, 286(5443), 1331-1335.
-- **Fu, R. R., & Elkins-Tanton, L. T. (2014)**. The fate of magmas in planetesimals and the retention of primitive chondritic crusts. *Earth and Planetary Science Letters*, 390, 128-137.
+- **Fu, R. R., & Elkins-Tanton, L. T. (2014)**. The fate of magmas in planetesimals and the retention of primitive chondritic crusts. *Earth and Planetary Science Letters*, 390, 128-137. [https://doi.org/10.1016/j.epsl.2013.12.047](https://doi.org/10.1016/j.epsl.2013.12.047)
 - **French, B. M. (1966)**. Some geological implications of equilibrium between graphite and a C-H-O gas at high temperatures and pressures. *Reviews of Geophysics*, 4(2), 223-253.
 - **Holloway, J. R., Pan, V., & Gudmundsson, G. (1992)**. High-pressure fluid-absent melting in mantle carbonatite systems. *European Journal of Mineralogy*, 4(1), 105-114.
 - **Gaillard, F., Bouhifd, M. A., Furi, E., Malavergne, V., & Marrocchi, Y. (2022)**. The diverse paths to planetary atmospheres: A volatile perspective. *Space Science Reviews*, 218(8), 65.

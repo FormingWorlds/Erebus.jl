@@ -3365,20 +3365,20 @@ function _couple_escape_planet_geometry(
 )::EscapeConfig
     r_new_f = Float64(r_new)
     r_old_f = Float64(r_old)
-    if (r_new_f == r_old_f && r_esc_explicit === nothing) ||
+    if (isapprox(r_new_f, r_old_f; rtol=1.0e-12, atol=0.0) && r_esc_explicit === nothing) ||
         r_new_f <= 0.0 ||
         r_old_f <= 0.0
         return base_esc
     end
     R_p = if has_R && r_esc_explicit !== nothing
         Float64(r_esc_explicit)
-    elseif !has_R && base_esc.R_planet == r_old_f
+    elseif !has_R && isapprox(base_esc.R_planet, r_old_f; rtol=1.0e-12, atol=0.0)
         r_new_f
     else
         base_esc.R_planet
     end
     R_exo = if !has_R_exo
-        if base_esc.R_exobase == base_esc.R_planet
+        if isapprox(base_esc.R_exobase, base_esc.R_planet; rtol=1.0e-12, atol=0.0)
             R_p
         else
             max(R_p, base_esc.R_exobase)
