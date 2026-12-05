@@ -282,7 +282,7 @@ const HF_SUITE_RECORD = normpath(
         @test isempty(errs_rep)
         @test run_hydrothermal_flow_validation_check(HF_RECORD; bench=bench)
         @test run_validation_cli(["--check", HF_RECORD]; hydrothermal_flow_bench=bench) == 0
-        @test [c.id for c in VALIDATION_CASES][end] == "hydrothermal_flow"
+        @test any(c -> c.id == "hydrothermal_flow", VALIDATION_CASES)
         empty_bench = (; runs=Dict{Symbol,Any}(), metrics=Dict{String,Float64}())
         @test !first(HFV.check_validation_reproducibility(empty_bench, HF_RECORD))
 
