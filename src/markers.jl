@@ -491,6 +491,21 @@ function serialize_marker_arrays(m::MarkerArrays)
 end
 
 """
+Return whether silicate-hosted volatile marker arrays (`:volatiles` group) are active for `cfg`.
+
+$(SIGNATURES)
+
+# Arguments
+- `cfg`: Simulation configuration.
+
+# Returns
+- `Bool`: `true` when `volatiles.active`, `magma_degassing.active`, or `magma_transport.active` is set.
+"""
+@inline function _sil_volatiles_tracked(cfg::SimulationConfig)::Bool
+    return cfg.volatiles.active || cfg.magma_degassing.active || cfg.magma_transport.active
+end
+
+"""
     init_marker_arrays(marknum::Integer, cfg::SimulationConfig, coords::GridCoordinates; initial_time::Real=0.0, rng::AbstractRNG=Random.default_rng())
 
 Construct a `MarkerArrays` container sizing core and configured active groups to `marknum`.
@@ -577,7 +592,7 @@ function init_marker_arrays(
     end
 
     # Volatiles group
-    if cfg.volatiles.active || cfg.magma_degassing.active || cfg.magma_transport.active
+    if _sil_volatiles_tracked(cfg)
         XH2Om, XCm, XNm, XSm = if cfg.volatiles.active || cfg.magma_degassing.active
             setup_marker_volatile_properties(
                 marknum;

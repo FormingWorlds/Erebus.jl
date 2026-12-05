@@ -1143,7 +1143,7 @@ end
         atm_eq.M_atm[:H2O] = 1e16
         state_eq, coords_eq, cfg_eq = create_mock_simulation_state(;
             marknum=1,
-            r_marker=1000.0,
+            r_marker=47_500.0,
             tm_val=1,
             phi_val=0.1,
             tkm_val=1800.0,

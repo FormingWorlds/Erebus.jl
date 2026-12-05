@@ -65,6 +65,7 @@ function vent_and_degas!(
     XCm = has_vols ? markers.groups.volatiles.XCm : nothing
     XNm = has_vols ? markers.groups.volatiles.XNm : nothing
     XSm = has_vols ? markers.groups.volatiles.XSm : nothing
+    X_graphite_m = has_vols ? markers.groups.volatiles.X_graphite_m : nothing
 
     dt = state.dt
     timestep = state.timestep
@@ -163,13 +164,15 @@ function vent_and_degas!(
 
     if cfg.venting.active
         acc.M_vent_total += delta_m_vent_3d
-
-        if vented_vols !== nothing
-            acc.M_vent_H2O_total += vented_vols.M_vent_H2O_3d
-            acc.M_vent_C_total += vented_vols.M_vent_C_3d
-            acc.M_vent_N_total += vented_vols.M_vent_N_3d
-            acc.M_vent_S_total += vented_vols.M_vent_S_3d
-        end
+    end
+    if vented_vols !== nothing && (
+        cfg.venting.active ||
+        (cfg.retention.active && cfg.retention.venting_drainage_active)
+    )
+        acc.M_vent_H2O_total += vented_vols.M_vent_H2O_3d
+        acc.M_vent_C_total += vented_vols.M_vent_C_3d
+        acc.M_vent_N_total += vented_vols.M_vent_N_3d
+        acc.M_vent_S_total += vented_vols.M_vent_S_3d
     end
 
     # Surface degassing from magma ocean
@@ -194,37 +197,9 @@ function vent_and_degas!(
         v_m = marker_area(coords)
         Fm_prev = Fm_step_start !== nothing ? Fm_step_start : Fm
 
-        # Mass-weighted mean temperature over degassing-zone markers
-        sum_t_mass = 0.0
-        sum_degas_mass = 0.0
-        r_degas_sq = (cfg.magma_degassing.degas_depth_fraction * rplanet_val)^2
-        r_planet_sq = rplanet_val^2
-        f_thresh = cfg.magma_degassing.F_melt_threshold
-        rho_rock = cfg.materials.rhosolidm[1]
-
-        @inbounds for m in 1:marknum
-            if tm[m] >= 3
-                continue
-            end
-            dx = xm[m] - xcenter_val
-            dy = ym[m] - ycenter_val
-            r_sq = dx * dx + dy * dy
-            if r_sq > r_planet_sq
-                continue
-            end
-            f_m = Fm[m]
-            if (r_sq >= r_degas_sq) && (f_m >= f_thresh) && (f_m > 0.0)
-                w3d = w3d_m[m]
-                m_wt = rho_rock * v_m * w3d
-                sum_t_mass += tkm[m] * m_wt
-                sum_degas_mass += m_wt
-            end
-        end
-        T_melt_ref = if (sum_degas_mass > 0.0 && sum_t_mass > 0.0)
-            (sum_t_mass / sum_degas_mass)
-        else
-            1500.0
-        end
+        T_melt_ref = _compute_degas_zone_melt_temperature(
+            markers, cfg, xcenter_val, ycenter_val, rplanet_val, v_m, marknum
+        )
 
         if cfg.magma_degassing.mode === :dynamic_flux
             degas_res = degas_magma_ocean_markers!(
@@ -253,21 +228,16 @@ function vent_and_degas!(
                 retention_cfg=cfg.retention,
                 step=timestep,
                 Xfe_bulk=Xfe_bulk,
+                X_graphite_m=cfg.redox.active ? nothing : X_graphite_m,
+                redox_props=cfg.redox.active ? redox_props : nothing,
             )
             append!(transfer_log, degas_res.records)
             if cfg.atmosphere.active
-                rate_O =
-                    (degas_res.dM_3D[:H2O] * (M_O / M_H2O) / dt) +
-                    get(degas_res.rates, :CO, 0.0) * (M_O / M_CO) +
-                    get(degas_res.rates, :CO2, 0.0) * ((2.0 * M_O) / M_CO2) +
-                    get(degas_res.rates, :SO2, 0.0) * ((2.0 * M_O) / M_SO2)
-                ElementInventory(
-                    degas_res.dM_3D[:H] / dt,
-                    degas_res.dM_3D[:C] / dt,
-                    degas_res.dM_3D[:N] / dt,
-                    degas_res.dM_3D[:S] / dt,
-                    rate_O,
-                )
+                if atm_state !== nothing
+                    atm_state.dO_buffer -= degas_res.dO_buffer
+                    atm_state.m_graphite += degas_res.m_graphite
+                end
+                to_element_inventory(SpeciesInventory(degas_res.rates))
             else
                 degas_res.rates
             end
@@ -288,6 +258,282 @@ function vent_and_degas!(
 end
 
 """
+Compute melt-mass-weighted mean temperature [K] across degassing-zone silicate markers.
+
+$(SIGNATURES)
+
+# Arguments
+- `markers`: Simulation marker arrays.
+- `cfg`: Simulation configuration.
+- `xcenter_val`: Planetesimal center x coordinate [m].
+- `ycenter_val`: Planetesimal center y coordinate [m].
+- `rplanet_val`: Planetesimal radius [m].
+- `v_m`: 2-D marker cell area [m^2].
+- `marknum`: Number of active markers.
+
+# Returns
+- `Float64`: Melt-mass-weighted mean temperature [K], or `1500.0` when no degassing melt is present.
+"""
+function _compute_degas_zone_melt_temperature(
+    markers::MarkerArrays,
+    cfg::SimulationConfig,
+    xcenter_val::Float64,
+    ycenter_val::Float64,
+    rplanet_val::Float64,
+    v_m::Float64,
+    marknum::Int,
+)::Float64
+    xm = markers.core.xm
+    ym = markers.core.ym
+    tm = markers.core.tm
+    tkm = markers.core.tkm
+    Fm = markers.core.Fm
+    w3d_m = markers.core.w3d_m
+    Xfe_bulk = haskey(markers.groups, :metal) ? markers.groups.metal.Xfe_bulk : nothing
+    r_degas_sq = (cfg.magma_degassing.degas_depth_fraction * rplanet_val)^2
+    r_planet_sq = rplanet_val^2
+    f_thresh = cfg.magma_degassing.F_melt_threshold
+    rho_rock = cfg.materials.rhosolidm[1]
+    sum_t_mass = 0.0
+    sum_degas_mass = 0.0
+    @inbounds for m in 1:marknum
+        tm[m] < 3 || continue
+        r_sq = (xm[m] - xcenter_val)^2 + (ym[m] - ycenter_val)^2
+        (r_degas_sq <= r_sq <= r_planet_sq) || continue
+        f_m = Fm[m]
+        (f_m >= f_thresh && f_m > 0.0) || continue
+        m_wt = f_m * _marker_silicate_fraction(Xfe_bulk, m) * rho_rock * v_m * w3d_m[m]
+        sum_t_mass += tkm[m] * m_wt
+        sum_degas_mass += m_wt
+    end
+    return if (sum_degas_mass > 0.0 && sum_t_mass > 0.0)
+        (sum_t_mass / sum_degas_mass)
+    else
+        1500.0
+    end
+end
+
+"""
+Sum degassing-zone silicate melt mass, temperature, dissolved volatiles, and precipitated graphite.
+
+$(SIGNATURES)
+
+# Arguments
+- `markers`: Simulation marker arrays.
+- `cfg`: Simulation configuration.
+- `xcenter_val`, `ycenter_val`: Planetesimal center coordinates [m].
+- `r_degas_sq`: Squared inner radius of the magma-ocean degassing zone [m^2].
+- `r_planet_sq`: Squared planetesimal outer radius [m^2].
+- `v_m`: 2-D marker cell area [m^2].
+- `marknum`: Number of active markers.
+
+# Returns
+- `NamedTuple`: `(; m_melt_tot, T_melt_mean, m_H_melt, m_C_melt, m_C_gr_markers, m_N_melt, m_S_melt)`.
+"""
+function _sum_degas_equilibrium_inventories(
+    markers::MarkerArrays,
+    cfg::SimulationConfig,
+    xcenter_val::Float64,
+    ycenter_val::Float64,
+    r_degas_sq::Float64,
+    r_planet_sq::Float64,
+    v_m::Float64,
+    marknum::Int,
+)
+    xm = markers.core.xm
+    ym = markers.core.ym
+    tm = markers.core.tm
+    w3d_m = markers.core.w3d_m
+    Fm = markers.core.Fm
+    tkm = markers.core.tkm
+    vols = markers.groups.volatiles
+    XH2Om = vols.XH2Om
+    XCm = vols.XCm
+    XNm = vols.XNm
+    XSm = vols.XSm
+    X_graphite_m = vols.X_graphite_m
+    Xfe_bulk = haskey(markers.groups, :metal) ? markers.groups.metal.Xfe_bulk : nothing
+    redox_props = if (cfg.redox.active && haskey(markers.groups, :redox))
+        markers.groups.redox
+    else
+        nothing
+    end
+
+    m_melt_tot = 0.0
+    sum_t_melt = 0.0
+    m_H_melt = 0.0
+    m_C_melt = 0.0
+    m_C_gr_markers = 0.0
+    m_N_melt = 0.0
+    m_S_melt = 0.0
+    f_thresh_mo = cfg.magma_degassing.F_melt_threshold
+    rho_sil = cfg.materials.rhosolidm[1]
+
+    @inbounds for m in 1:marknum
+        tm[m] < 3 || continue
+        r_sq = (xm[m] - xcenter_val)^2 + (ym[m] - ycenter_val)^2
+        (r_degas_sq <= r_sq <= r_planet_sq) || continue
+        f_m = Fm[m]
+        (f_m >= f_thresh_mo && f_m > 0.0) || continue
+
+        phi_sil = _marker_silicate_fraction(Xfe_bulk, m)
+        m_marker_3d = rho_sil * phi_sil * v_m * w3d_m[m]
+        m_melt_m = f_m * m_marker_3d
+        m_melt_tot += m_melt_m
+        sum_t_melt += tkm[m] * m_melt_m
+        m_H_melt += (XH2Om[m] * 0.01) * ((2.0 * M_H) / M_H2O) * m_marker_3d
+        m_C_melt += (XCm[m] * 1.0e-6) * m_marker_3d
+        if redox_props !== nothing
+            m_C_gr_markers += redox_props.nC_graphite_m[m] * M_C * m_marker_3d
+        else
+            m_C_gr_markers += X_graphite_m[m] * m_marker_3d
+        end
+        m_N_melt += (XNm[m] * 1.0e-6) * m_marker_3d
+        m_S_melt += (XSm[m] * 1.0e-6) * m_marker_3d
+    end
+    T_melt_mean =
+        (m_melt_tot > 0.0 && sum_t_melt > 0.0) ? (sum_t_melt / m_melt_tot) : 1500.0
+    return (;
+        m_melt_tot, T_melt_mean, m_H_melt, m_C_melt, m_C_gr_markers, m_N_melt, m_S_melt
+    )
+end
+
+"""
+Write equilibrium dissolved volatile concentrations and precipitated graphite onto degassing-zone markers.
+
+$(SIGNATURES)
+
+# Arguments
+- `state`: Mutable simulation state container.
+- `cfg`: Simulation configuration.
+- `sol_eq`: Converged magma-ocean-atmosphere volatile equilibrium solution.
+- `m_melt_tot`: Total 3-D silicate melt mass inside the degassing zone [kg].
+- `r_degas_sq`: Squared inner radius of the degassing zone [m^2].
+- `r_planet_sq`: Squared planetesimal outer radius [m^2].
+- `v_m`: 2-D marker cell area [m^2].
+- `marknum`: Number of active markers.
+
+# Returns
+- `Nothing`: Updates marker volatile/graphite arrays, accumulators, and transfer log in place.
+"""
+function _write_equilibrium_marker_volatiles!(
+    state::SimulationState,
+    cfg::SimulationConfig,
+    sol_eq,
+    m_melt_tot::Float64,
+    r_degas_sq::Float64,
+    r_planet_sq::Float64,
+    v_m::Float64,
+    marknum::Int,
+)::Nothing
+    markers = state.markers
+    transfer_log = state.transfers
+    acc = state.accumulators
+    xm = markers.core.xm
+    ym = markers.core.ym
+    tm = markers.core.tm
+    w3d_m = markers.core.w3d_m
+    Fm = markers.core.Fm
+    vols = markers.groups.volatiles
+    XH2Om = vols.XH2Om
+    XCm = vols.XCm
+    XNm = vols.XNm
+    XSm = vols.XSm
+    X_graphite_m = vols.X_graphite_m
+    Xfe_bulk = haskey(markers.groups, :metal) ? markers.groups.metal.Xfe_bulk : nothing
+    redox_props = if (cfg.redox.active && haskey(markers.groups, :redox))
+        markers.groups.redox
+    else
+        nothing
+    end
+
+    new_XH2O_wtpct = (sol_eq.M_melt_H * (M_H2O / (2.0 * M_H)) / m_melt_tot) * 100.0
+    new_XC_ppm = (sol_eq.M_melt_C / m_melt_tot) * 1.0e6
+    new_Xgr_frac = sol_eq.M_graphite / m_melt_tot
+    new_XN_ppm = (sol_eq.M_melt_N / m_melt_tot) * 1.0e6
+    new_XS_ppm = (sol_eq.M_melt_S / m_melt_tot) * 1.0e6
+
+    f_thresh_mo = cfg.magma_degassing.F_melt_threshold
+    rho_sil = cfg.materials.rhosolidm[1]
+    xcenter_val = acc.xcenter
+    ycenter_val = acc.ycenter
+    timestep = state.timestep
+
+    @inbounds for m in 1:marknum
+        tm[m] < 3 || continue
+        r_sq = (xm[m] - xcenter_val)^2 + (ym[m] - ycenter_val)^2
+        (r_degas_sq <= r_sq <= r_planet_sq) || continue
+        f_melt_m = Fm[m]
+        (f_melt_m >= f_thresh_mo && f_melt_m > 0.0) || continue
+
+        old_XH2O = XH2Om[m]
+        old_XC = XCm[m]
+        old_Xgr =
+            redox_props !== nothing ? (redox_props.nC_graphite_m[m] * M_C) : X_graphite_m[m]
+        old_XN = XNm[m]
+        old_XS = XSm[m]
+
+        new_XH2O_bulk = new_XH2O_wtpct * f_melt_m
+        new_XC_bulk = new_XC_ppm * f_melt_m
+        new_Xgr_bulk = new_Xgr_frac * f_melt_m
+        new_XN_bulk = new_XN_ppm * f_melt_m
+        new_XS_bulk = new_XS_ppm * f_melt_m
+
+        XH2Om[m] = new_XH2O_bulk
+        XCm[m] = new_XC_bulk
+        if redox_props !== nothing
+            redox_props.nC_graphite_m[m] = new_Xgr_bulk / M_C
+        else
+            X_graphite_m[m] = new_Xgr_bulk
+        end
+        XNm[m] = new_XN_bulk
+        XSm[m] = new_XS_bulk
+
+        phi_sil = _marker_silicate_fraction(Xfe_bulk, m)
+        m_rock_2d = rho_sil * phi_sil * v_m
+        w3d = w3d_m[m]
+        if old_XH2O != new_XH2O_bulk
+            dm_h_2d = (old_XH2O - new_XH2O_bulk) * 0.01 * m_rock_2d * ((2.0 * M_H) / M_H2O)
+            push!(
+                transfer_log,
+                TransferRecord(
+                    timestep, :degassing, :H, m, xm[m], ym[m], dm_h_2d, dm_h_2d * w3d
+                ),
+            )
+        end
+        dm_c_frac = (old_XC * 1.0e-6 + old_Xgr) - (new_XC_bulk * 1.0e-6 + new_Xgr_bulk)
+        if !iszero(dm_c_frac)
+            dm_c_2d = dm_c_frac * m_rock_2d
+            push!(
+                transfer_log,
+                TransferRecord(
+                    timestep, :degassing, :C, m, xm[m], ym[m], dm_c_2d, dm_c_2d * w3d
+                ),
+            )
+        end
+        if old_XN != new_XN_bulk
+            dm_n_2d = (old_XN - new_XN_bulk) * 1.0e-6 * m_rock_2d
+            push!(
+                transfer_log,
+                TransferRecord(
+                    timestep, :degassing, :N, m, xm[m], ym[m], dm_n_2d, dm_n_2d * w3d
+                ),
+            )
+        end
+        if old_XS != new_XS_bulk
+            dm_s_2d = (old_XS - new_XS_bulk) * 1.0e-6 * m_rock_2d
+            push!(
+                transfer_log,
+                TransferRecord(
+                    timestep, :degassing, :S, m, xm[m], ym[m], dm_s_2d, dm_s_2d * w3d
+                ),
+            )
+        end
+    end
+    return nothing
+end
+
+"""
     _degas_magma_ocean_equilibrium!(
         state::SimulationState,
         coords::GridCoordinates,
@@ -299,7 +545,7 @@ end
         marknum::Int,
     )
 
-Calculate equilibrium magma ocean volatile partitioning and deplete molten markers.
+Calculate equilibrium magma ocean volatile partitioning across the degassing zone and deplete molten markers.
 """
 function _degas_magma_ocean_equilibrium!(
     state::SimulationState,
@@ -312,207 +558,62 @@ function _degas_magma_ocean_equilibrium!(
     marknum::Int,
 )
     markers = state.markers
-    grids = state.grids
     acc = state.accumulators
-    transfer_log = state.transfers
+    (haskey(markers.groups, :volatiles) && markers.core.Fm !== nothing) || return nothing
 
-    xm = markers.core.xm
-    ym = markers.core.ym
-    tm = markers.core.tm
-    w3d_m = markers.core.w3d_m
-    Fm = markers.core.Fm
-    tkm = markers.core.tkm
-
-    has_vols = haskey(markers.groups, :volatiles)
-    XH2Om = has_vols ? markers.groups.volatiles.XH2Om : nothing
-    XCm = has_vols ? markers.groups.volatiles.XCm : nothing
-    XNm = has_vols ? markers.groups.volatiles.XNm : nothing
-    XSm = has_vols ? markers.groups.volatiles.XSm : nothing
-    Xfe_bulk = haskey(markers.groups, :metal) ? markers.groups.metal.Xfe_bulk : nothing
-
-    (XH2Om === nothing || Fm === nothing) && return nothing
-
-    dt = state.dt
-    timestep = state.timestep
     rplanet_val = acc.rplanet
-    xcenter_val = acc.xcenter
-    ycenter_val = acc.ycenter
-    M_planet_val = acc.M_planet_val
-    tk1 = grids.tk1
+    r_degas_sq = (cfg.magma_degassing.degas_depth_fraction * rplanet_val)^2
+    r_planet_sq = rplanet_val^2
 
-    m_melt_tot = 0.0
-    sum_t_melt = 0.0
-    m_H_melt = 0.0
-    m_C_melt = 0.0
-    m_N_melt = 0.0
-    m_S_melt = 0.0
-    f_thresh_mo = cfg.magma_degassing.F_melt_threshold
-    for m in 1:marknum
-        if tm[m] < 3 &&
-            (((xm[m] - xcenter_val)^2 + (ym[m] - ycenter_val)^2) <= rplanet_val^2) &&
-            Fm[m] >= f_thresh_mo &&
-            Fm[m] > 0.0
-            w3d = w3d_m[m]
-            phi_sil = _marker_silicate_fraction(Xfe_bulk, m)
-            m_marker_3d = cfg.materials.rhosolidm[1] * phi_sil * v_m * w3d
-            m_melt_m = Fm[m] * m_marker_3d
-            m_melt_tot += m_melt_m
-            sum_t_melt += tkm[m] * m_melt_m
-            m_H_melt += (XH2Om[m] * 0.01) * ((2.0 * M_H) / M_H2O) * m_marker_3d
-            m_C_melt += (XCm[m] * 1.0e-6) * m_marker_3d
-            m_N_melt += (XNm[m] * 1.0e-6) * m_marker_3d
-            m_S_melt += (XSm[m] * 1.0e-6) * m_marker_3d
-        end
+    inv_mo = _sum_degas_equilibrium_inventories(
+        markers, cfg, acc.xcenter, acc.ycenter, r_degas_sq, r_planet_sq, v_m, marknum
+    )
+
+    if total_mass(atm_state.elem) > 0.0 && sum(values(atm_state.M_atm)) == 0.0
+        equilibrate_atmospheric_speciation!(
+            atm_state, inv_mo.T_melt_mean, max(atm_state.P_surf, 1.0)
+        )
     end
-    T_melt_mean =
-        (m_melt_tot > 0.0 && sum_t_melt > 0.0) ? (sum_t_melt / m_melt_tot) : 1500.0
+    el_atm_cur = to_element_inventory(SpeciesInventory(atm_state.M_atm))
 
-    # Atmospheric elemental inventories
-    m_H_atm =
-        get(atm_state.M_atm, :H2, 0.0) * 1.0 +
-        get(atm_state.M_atm, :H2O, 0.0) * ((2.0 * M_H) / M_H2O) +
-        get(atm_state.M_atm, :CH4, 0.0) * ((4.0 * M_H) / M_CH4) +
-        get(atm_state.M_atm, :NH3, 0.0) * ((3.0 * M_H) / M_NH3) +
-        get(atm_state.M_atm, :H2S, 0.0) * ((2.0 * M_H) / M_H2S)
+    m_H_tot = inv_mo.m_H_melt + el_atm_cur.H
+    m_C_tot = inv_mo.m_C_melt + inv_mo.m_C_gr_markers + el_atm_cur.C + atm_state.m_graphite
+    m_N_tot = inv_mo.m_N_melt + el_atm_cur.N
+    m_S_tot = inv_mo.m_S_melt + el_atm_cur.S
 
-    m_C_atm =
-        get(atm_state.M_atm, :CO, 0.0) * (M_C / M_CO) +
-        get(atm_state.M_atm, :CO2, 0.0) * (M_C / M_CO2) +
-        get(atm_state.M_atm, :CH4, 0.0) * (M_C / M_CH4)
-
-    m_N_atm =
-        get(atm_state.M_atm, :N2, 0.0) * 1.0 +
-        get(atm_state.M_atm, :NH3, 0.0) * (M_N / M_NH3)
-
-    m_S_atm =
-        get(atm_state.M_atm, :H2S, 0.0) * (M_S / M_H2S) +
-        get(atm_state.M_atm, :SO2, 0.0) * (M_S / M_SO2) +
-        get(atm_state.M_atm, :S2, 0.0) * 1.0
-
-    m_H_tot = m_H_melt + m_H_atm
-    m_C_tot = m_C_melt + m_C_atm
-    m_N_tot = m_N_melt + m_N_atm
-    m_S_tot = m_S_melt + m_S_atm
-
-    if m_melt_tot > 0.0 && (m_H_tot + m_C_tot + m_N_tot + m_S_tot) > 0.0
-        g_surf = GRAVITATIONAL_CONSTANT * M_planet_val / (rplanet_val^2)
+    if inv_mo.m_melt_tot > 0.0 && (m_H_tot + m_C_tot + m_N_tot + m_S_tot) > 0.0
+        g_surf = GRAVITATIONAL_CONSTANT * acc.M_planet_val / r_planet_sq
         sol_eq = solve_magma_ocean_volatile_partitioning(
-            m_melt_tot,
+            inv_mo.m_melt_tot,
             m_H_tot,
             m_C_tot,
             m_N_tot,
             m_S_tot,
             rplanet_val,
             g_surf,
-            T_melt_mean,
+            inv_mo.T_melt_mean,
             fO2_diw_mo;
             nitrogen_law=cfg.magma_degassing.nitrogen_law,
         )
 
-        # Retain dissolved volatiles and precipitated graphite in molten markers
-        new_XH2O_wtpct = (sol_eq.M_melt_H * (M_H2O / (2.0 * M_H)) / m_melt_tot) * 100.0
-        new_XC_ppm = ((sol_eq.M_melt_C + sol_eq.M_graphite) / m_melt_tot) * 1.0e6
-        new_XN_ppm = (sol_eq.M_melt_N / m_melt_tot) * 1.0e6
-        new_XS_ppm = (sol_eq.M_melt_S / m_melt_tot) * 1.0e6
+        _write_equilibrium_marker_volatiles!(
+            state, cfg, sol_eq, inv_mo.m_melt_tot, r_degas_sq, r_planet_sq, v_m, marknum
+        )
 
-        for m in 1:marknum
-            if tm[m] < 3 &&
-                (((xm[m] - xcenter_val)^2 + (ym[m] - ycenter_val)^2) <= rplanet_val^2) &&
-                Fm[m] >= f_thresh_mo &&
-                Fm[m] > 0.0
-                old_XH2O = XH2Om[m]
-                old_XC = XCm[m]
-                old_XN = XNm[m]
-                old_XS = XSm[m]
+        O_old = inv_mo.m_H_melt * (M_O / (2.0 * M_H)) + el_atm_cur.O
+        O_new =
+            sol_eq.M_melt_H * (M_O / (2.0 * M_H)) +
+            to_element_inventory(SpeciesInventory(sol_eq.M_atm_i)).O
+        atm_state.dO_buffer -= (O_new - O_old)
+        atm_state.m_graphite = 0.0
 
-                f_melt_m = Fm[m]
-                new_XH2O_bulk = new_XH2O_wtpct * f_melt_m
-                new_XC_bulk = new_XC_ppm * f_melt_m
-                new_XN_bulk = new_XN_ppm * f_melt_m
-                new_XS_bulk = new_XS_ppm * f_melt_m
-
-                XH2Om[m] = new_XH2O_bulk
-                XCm[m] = new_XC_bulk
-                XNm[m] = new_XN_bulk
-                XSm[m] = new_XS_bulk
-                phi_sil = _marker_silicate_fraction(Xfe_bulk, m)
-                m_rock_2d = cfg.materials.rhosolidm[1] * phi_sil * v_m
-                w3d = w3d_m[m]
-                if old_XH2O != new_XH2O_bulk
-                    dm_h2o_2d = (old_XH2O - new_XH2O_bulk) * 0.01 * m_rock_2d
-                    dm_h_2d = dm_h2o_2d * ((2.0 * M_H) / M_H2O)
-                    push!(
-                        transfer_log,
-                        TransferRecord(
-                            timestep,
-                            :degassing,
-                            :H,
-                            m,
-                            xm[m],
-                            ym[m],
-                            dm_h_2d,
-                            dm_h_2d * w3d,
-                        ),
-                    )
-                end
-                if old_XC != new_XC_bulk
-                    dm_c_2d = (old_XC - new_XC_bulk) * 1.0e-6 * m_rock_2d
-                    push!(
-                        transfer_log,
-                        TransferRecord(
-                            timestep,
-                            :degassing,
-                            :C,
-                            m,
-                            xm[m],
-                            ym[m],
-                            dm_c_2d,
-                            dm_c_2d * w3d,
-                        ),
-                    )
-                end
-                if old_XN != new_XN_bulk
-                    dm_n_2d = (old_XN - new_XN_bulk) * 1.0e-6 * m_rock_2d
-                    push!(
-                        transfer_log,
-                        TransferRecord(
-                            timestep,
-                            :degassing,
-                            :N,
-                            m,
-                            xm[m],
-                            ym[m],
-                            dm_n_2d,
-                            dm_n_2d * w3d,
-                        ),
-                    )
-                end
-                if old_XS != new_XS_bulk
-                    dm_s_2d = (old_XS - new_XS_bulk) * 1.0e-6 * m_rock_2d
-                    push!(
-                        transfer_log,
-                        TransferRecord(
-                            timestep,
-                            :degassing,
-                            :S,
-                            m,
-                            xm[m],
-                            ym[m],
-                            dm_s_2d,
-                            dm_s_2d * w3d,
-                        ),
-                    )
-                end
-            end
-        end
-
+        dt = state.dt
         rates = Dict{Symbol,Float64}()
         for (sp, m_atm_eq) in sol_eq.M_atm_i
             m_atm_cur = get(atm_state.M_atm, sp, 0.0)
             rates[sp] = (m_atm_eq - m_atm_cur) / dt
         end
         return rates
-    else
-        return nothing
     end
+    return nothing
 end

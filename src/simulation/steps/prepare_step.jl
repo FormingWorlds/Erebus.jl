@@ -231,13 +231,21 @@ function snapshot_step_start_inventories!(
         _sync_step_start_vec!(ws.Fm_step_start, core.Fm)
         _sync_step_start_vec!(ws.phim_step_start, core.phim)
         if haskey(state.markers.groups, :volatiles)
-            vols = state.markers.groups.volatiles
-            _sync_step_start_vec!(ws.F_extract_m_step_start, vols.F_extract_m)
-            _sync_step_start_vec!(ws.XH2Om_step_start, vols.XH2Om)
-            _sync_step_start_vec!(ws.XCm_step_start, vols.XCm)
-            _sync_step_start_vec!(ws.XNm_step_start, vols.XNm)
-            _sync_step_start_vec!(ws.XSm_step_start, vols.XSm)
+            _sync_step_start_vec!(
+                ws.F_extract_m_step_start, state.markers.groups.volatiles.F_extract_m
+            )
         end
+    end
+
+    if (coreformation_active_val || cfg.magma_transport.active) &&
+        _sil_volatiles_tracked(cfg) &&
+        haskey(state.markers.groups, :volatiles)
+        vols = state.markers.groups.volatiles
+        _sync_step_start_vec!(ws.XH2Om_step_start, vols.XH2Om)
+        _sync_step_start_vec!(ws.XCm_step_start, vols.XCm)
+        _sync_step_start_vec!(ws.XNm_step_start, vols.XNm)
+        _sync_step_start_vec!(ws.XSm_step_start, vols.XSm)
+        _sync_step_start_vec!(ws.X_graphite_m_step_start, vols.X_graphite_m)
     end
 
     if cfg.redox.active && haskey(state.markers.groups, :redox)
@@ -246,6 +254,7 @@ function snapshot_step_start_inventories!(
         _sync_step_start_vec!(ws.nFe2_m_step_start, redox.nFe2_m)
         _sync_step_start_vec!(ws.nFe3_m_step_start, redox.nFe3_m)
         _sync_step_start_vec!(ws.deltaIW_m_step_start, redox.deltaIW_m)
+        _sync_step_start_vec!(ws.nC_graphite_m_step_start, redox.nC_graphite_m)
     end
 
     return nothing

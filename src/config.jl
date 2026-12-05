@@ -3336,6 +3336,92 @@ const VALID_SECTIONS = (
 )
 
 """
+Couple `EscapeConfig` radius, exobase radius, and bulk planet mass cubically to `r_new` when unoverridden.
+
+$(SIGNATURES)
+
+# Arguments
+- `base_esc`: Existing `EscapeConfig` struct before geometry propagation.
+- `r_new`: Updated planet radius `geometry.rplanet` [m].
+- `r_old`: Previous planet radius `geometry.rplanet` [m].
+
+# Keyword Arguments
+- `has_R`: Whether `escape.R_planet` was explicitly specified.
+- `has_R_exo`: Whether `escape.R_exobase` was explicitly specified.
+- `has_M`: Whether `escape.M_planet` was explicitly specified.
+- `r_esc_explicit`: Explicit `escape.R_planet` value [m] when `has_R == true`.
+
+# Returns
+- `EscapeConfig`: Coupled escape configuration with self-consistent radius, exobase, and mass.
+"""
+function _couple_escape_planet_geometry(
+    base_esc::EscapeConfig,
+    r_new::Real,
+    r_old::Real;
+    has_R::Bool=false,
+    has_R_exo::Bool=false,
+    has_M::Bool=false,
+    r_esc_explicit::Union{Nothing,Real}=nothing,
+)::EscapeConfig
+    r_new_f = Float64(r_new)
+    r_old_f = Float64(r_old)
+    if (isapprox(r_new_f, r_old_f; rtol=1.0e-12, atol=0.0) && r_esc_explicit === nothing) ||
+        r_new_f <= 0.0 ||
+        r_old_f <= 0.0
+        return base_esc
+    end
+    R_p = if has_R && r_esc_explicit !== nothing
+        Float64(r_esc_explicit)
+    elseif !has_R && isapprox(base_esc.R_planet, r_old_f; rtol=1.0e-12, atol=0.0)
+        r_new_f
+    else
+        base_esc.R_planet
+    end
+    R_exo = if !has_R_exo
+        if isapprox(base_esc.R_exobase, base_esc.R_planet; rtol=1.0e-12, atol=0.0)
+            R_p
+        else
+            max(R_p, base_esc.R_exobase)
+        end
+    else
+        base_esc.R_exobase
+    end
+    def_esc = EscapeConfig()
+    def_M_scaled = if base_esc.R_planet > 0.0
+        def_esc.M_planet * (base_esc.R_planet / def_esc.R_planet)^3
+    else
+        def_esc.M_planet
+    end
+    M_p =
+        if !has_M &&
+            base_esc.R_planet > 0.0 &&
+            isapprox(base_esc.M_planet, def_M_scaled; rtol=1.0e-12)
+            base_esc.M_planet * (R_p / base_esc.R_planet)^3
+        else
+            base_esc.M_planet
+        end
+    return EscapeConfig(;
+        active=base_esc.active,
+        M_planet=M_p,
+        R_planet=R_p,
+        T_exobase=base_esc.T_exobase,
+        R_exobase=R_exo,
+        species=base_esc.species,
+        multi_species=base_esc.multi_species,
+        species_list=base_esc.species_list,
+        gamma=base_esc.gamma,
+        hydrodynamic=base_esc.hydrodynamic,
+        xuv_driven=base_esc.xuv_driven,
+        epsilon_xuv=base_esc.epsilon_xuv,
+        F_xuv_1au_sat=base_esc.F_xuv_1au_sat,
+        t_sat_yr=base_esc.t_sat_yr,
+        beta_xuv=base_esc.beta_xuv,
+        r_xuv_ratio=base_esc.r_xuv_ratio,
+        tidal_correction=base_esc.tidal_correction,
+    )
+end
+
+"""
 Loads, merges, and validates a `SimulationConfig` from a TOML file or string.
 
 $(SIGNATURES)
@@ -3475,55 +3561,19 @@ function load_config(source::AbstractString)::SimulationConfig
     end
     esc = if haskey(parsed, "escape")
         parsed_esc = parsed["escape"]
-        def_esc =
-            if !haskey(parsed_esc, "R_planet") && geom.rplanet != def.geometry.rplanet
-                EscapeConfig(;
-                    active=def.escape.active,
-                    M_planet=def.escape.M_planet,
-                    R_planet=geom.rplanet,
-                    T_exobase=def.escape.T_exobase,
-                    R_exobase=geom.rplanet,
-                    species=def.escape.species,
-                    multi_species=def.escape.multi_species,
-                    species_list=def.escape.species_list,
-                    gamma=def.escape.gamma,
-                    hydrodynamic=def.escape.hydrodynamic,
-                    xuv_driven=def.escape.xuv_driven,
-                    epsilon_xuv=def.escape.epsilon_xuv,
-                    F_xuv_1au_sat=def.escape.F_xuv_1au_sat,
-                    t_sat_yr=def.escape.t_sat_yr,
-                    beta_xuv=def.escape.beta_xuv,
-                    r_xuv_ratio=def.escape.r_xuv_ratio,
-                    tidal_correction=def.escape.tidal_correction,
-                )
-            else
-                def.escape
-            end
+        r_esc_raw = get(parsed_esc, "R_planet", nothing)
+        def_esc = _couple_escape_planet_geometry(
+            def.escape,
+            geom.rplanet,
+            def.geometry.rplanet;
+            has_R=haskey(parsed_esc, "R_planet"),
+            has_R_exo=haskey(parsed_esc, "R_exobase"),
+            has_M=haskey(parsed_esc, "M_planet"),
+            r_esc_explicit=(r_esc_raw isa Real ? r_esc_raw : nothing),
+        )
         _dict_to_struct(EscapeConfig, parsed_esc, def_esc)
     else
-        if geom.rplanet != def.geometry.rplanet
-            EscapeConfig(;
-                active=def.escape.active,
-                M_planet=def.escape.M_planet,
-                R_planet=geom.rplanet,
-                T_exobase=def.escape.T_exobase,
-                R_exobase=geom.rplanet,
-                species=def.escape.species,
-                multi_species=def.escape.multi_species,
-                species_list=def.escape.species_list,
-                gamma=def.escape.gamma,
-                hydrodynamic=def.escape.hydrodynamic,
-                xuv_driven=def.escape.xuv_driven,
-                epsilon_xuv=def.escape.epsilon_xuv,
-                F_xuv_1au_sat=def.escape.F_xuv_1au_sat,
-                t_sat_yr=def.escape.t_sat_yr,
-                beta_xuv=def.escape.beta_xuv,
-                r_xuv_ratio=def.escape.r_xuv_ratio,
-                tidal_correction=def.escape.tidal_correction,
-            )
-        else
-            def.escape
-        end
+        _couple_escape_planet_geometry(def.escape, geom.rplanet, def.geometry.rplanet)
     end
     coreform = if haskey(parsed, "coreformation")
         _dict_to_struct(CoreFormationConfig, parsed["coreformation"], def.coreformation)

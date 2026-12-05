@@ -17,6 +17,54 @@ end
 # Thermal energy equation assembly, solve, and convergence assessment step
 
 """
+Restore step-start metal and silicate volatile arrays before each outer thermal iteration's metal segregation pass.
+
+$(SIGNATURES)
+
+Parameters
+----------
+state : SimulationState
+    Mutable simulation state container.
+cfg : SimulationConfig
+    Simulation configuration.
+ws : SimulationWorkspaces
+    Pre-allocated solver and step-start snapshot workspaces.
+
+Returns
+-------
+Nothing
+"""
+function _restore_segregation_step_start!(
+    state::SimulationState, cfg::SimulationConfig, ws::SimulationWorkspaces
+)::Nothing
+    if haskey(state.markers.groups, :metal)
+        metal = state.markers.groups.metal
+        _sync_step_start_vec!(metal.Xfe_bulk, ws.Xfe_bulk_step_start)
+        _sync_step_start_vec!(metal.Xfem, ws.Xfem_step_start)
+        if cfg.metal_partition.active
+            _sync_step_start_vec!(metal.Xfe_H_m, ws.Xfe_H_m_step_start)
+            _sync_step_start_vec!(metal.Xfe_C_m, ws.Xfe_C_m_step_start)
+            _sync_step_start_vec!(metal.Xfe_N_m, ws.Xfe_N_m_step_start)
+            _sync_step_start_vec!(metal.Xfe_S_m, ws.Xfe_S_m_step_start)
+        end
+    end
+    if _sil_volatiles_tracked(cfg) && haskey(state.markers.groups, :volatiles)
+        vols = state.markers.groups.volatiles
+        _sync_step_start_vec!(vols.XH2Om, ws.XH2Om_step_start)
+        _sync_step_start_vec!(vols.XCm, ws.XCm_step_start)
+        _sync_step_start_vec!(vols.XNm, ws.XNm_step_start)
+        _sync_step_start_vec!(vols.XSm, ws.XSm_step_start)
+        _sync_step_start_vec!(vols.X_graphite_m, ws.X_graphite_m_step_start)
+    end
+    if cfg.redox.active && haskey(state.markers.groups, :redox)
+        _sync_step_start_vec!(
+            state.markers.groups.redox.nC_graphite_m, ws.nC_graphite_m_step_start
+        )
+    end
+    return nothing
+end
+
+"""
 Restore step-start magma segregation and volatile arrays and apply silicate melt segregation.
 
 $(SIGNATURES)
@@ -44,7 +92,8 @@ function _run_magma_segregation_step!(
     coords::GridCoordinates,
     cfg::SimulationConfig,
     ws::SimulationWorkspaces,
-    marknum::Int,
+    marknum::Int;
+    reset_volatiles::Bool=true,
 )
     g = state.grids
     core = state.markers.core
@@ -63,7 +112,7 @@ function _run_magma_segregation_step!(
     if has_vols
         vols = state.markers.groups.volatiles
         _sync_step_start_vec!(vols.F_extract_m, ws.F_extract_m_step_start)
-        if exsolve_vols
+        if exsolve_vols && reset_volatiles
             _sync_step_start_vec!(vols.XH2Om, ws.XH2Om_step_start)
             _sync_step_start_vec!(vols.XCm, ws.XCm_step_start)
             _sync_step_start_vec!(vols.XNm, ws.XNm_step_start)
@@ -525,34 +574,11 @@ function solve_thermal_energy!(
 
     if coreformation_active_val && haskey(state.markers.groups, :metal)
         metal = state.markers.groups.metal
-        if ws.Xfe_bulk_step_start !== nothing
-            if length(metal.Xfe_bulk) != length(ws.Xfe_bulk_step_start)
-                resize!(metal.Xfe_bulk, length(ws.Xfe_bulk_step_start))
-            end
-            copyto!(metal.Xfe_bulk, ws.Xfe_bulk_step_start)
-        end
-        if ws.Xfem_step_start !== nothing
-            if length(metal.Xfem) != length(ws.Xfem_step_start)
-                resize!(metal.Xfem, length(ws.Xfem_step_start))
-            end
-            copyto!(metal.Xfem, ws.Xfem_step_start)
-        end
-
-        if cfg.metal_partition.active
-            for (dst, src) in (
-                (metal.Xfe_H_m, ws.Xfe_H_m_step_start),
-                (metal.Xfe_C_m, ws.Xfe_C_m_step_start),
-                (metal.Xfe_N_m, ws.Xfe_N_m_step_start),
-                (metal.Xfe_S_m, ws.Xfe_S_m_step_start),
-            )
-                if src !== nothing && dst !== nothing
-                    if length(dst) != length(src)
-                        resize!(dst, length(src))
-                    end
-                    copyto!(dst, src)
-                end
-            end
-        end
+        _restore_segregation_step_start!(state, cfg, ws)
+        has_vols = haskey(state.markers.groups, :volatiles)
+        vols = has_vols ? state.markers.groups.volatiles : nothing
+        has_redox = cfg.redox.active && haskey(state.markers.groups, :redox)
+        nC_gr = has_redox ? state.markers.groups.redox.nC_graphite_m : nothing
 
         seg_res = apply_metal_segregation!(
             core.xm,
@@ -595,6 +621,12 @@ function solve_thermal_energy!(
             Xfe_C_m=metal.Xfe_C_m,
             Xfe_N_m=metal.Xfe_N_m,
             Xfe_S_m=metal.Xfe_S_m,
+            XH2Om=vols !== nothing ? vols.XH2Om : nothing,
+            XCm=vols !== nothing ? vols.XCm : nothing,
+            XNm=vols !== nothing ? vols.XNm : nothing,
+            XSm=vols !== nothing ? vols.XSm : nothing,
+            X_graphite_m=vols !== nothing ? vols.X_graphite_m : nothing,
+            nC_graphite_m=nC_gr,
             spherical_metric=cfg.geometry.spherical_metric,
             w3d_m=core.w3d_m,
             phi_dry=dry_porosity(state.markers),
@@ -612,7 +644,10 @@ function solve_thermal_energy!(
 
     magma_active_val = cfg.magma_transport.active
     if magma_active_val
-        _run_magma_segregation_step!(state, coords, cfg, ws, marknum)
+        metal_seg_ran = coreformation_active_val && haskey(state.markers.groups, :metal)
+        _run_magma_segregation_step!(
+            state, coords, cfg, ws, marknum; reset_volatiles=(!metal_seg_ran)
+        )
     end
 
     Q_seg_val =

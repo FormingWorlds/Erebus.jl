@@ -233,9 +233,9 @@ Each substep takes $\Delta t_{\text{sub}} = \min(t_{\text{rem}}, \Delta t_{\text
     1. Weight interior markers by $w_{3\text{D},m} = 2 r_m$ (`spherical_metric = true`) or $1$ (2D planar) to accumulate cell weight $W_{i,j}$, bulk metal $M_{\text{fe},i,j}$, and immutable solid metal $m_{\text{solid},i,j} = M_{\text{fe},i,j} - M_{\text{molten},i,j}$.
     2. Evaluate active-face rates along gravity from upwind percolation plus the Godunov settling flux.
     3. Limit donor outflows above $m_{\text{solid}} + \phi_{\text{trap}} W_{\text{donor}}$ (keeping liquid capillary floor $\phi_{\text{trap}}$ alongside solid metal) and cap receiver inflows at $\phi_{\text{pack}} W_{\text{recv}}$.
-    4. Update cell metal and volatile inventories conservatively.
-    5. Map negative cell changes onto molten markers proportionally to molten metal fraction $X_{\text{fem},m}$, and positive changes proportionally to $\phi_{\text{pack}} - X_{\text{fe,bulk},m}$.
-    6. Correct roundoff to conserve $\sum_m X_{\text{fe,bulk},m} w_{3\text{D},m}$ within $10^{-12}$.
+    4. Update cell metal and siderophile volatile inventories conservatively along realized metal fluxes, and advect silicate-hosted volatile and graphite inventories ($\text{H}_2\text{O}$, $\text{C}$, $\text{N}$, $\text{S}$, graphite) by equal-volume upward counterflow ($F_{\text{sil}} = -F_{\text{fe}}$) using donor silicate concentrations.
+    5. Map negative cell metal changes onto molten markers proportionally to molten metal fraction $X_{\text{fem},m}$, positive metal changes proportionally to $\phi_{\text{pack}} - X_{\text{fe,bulk},m}$, and updated cell silicate volatile concentrations onto silicate markers via convex discrete-maximum-principle interpolation preserving sub-cell marker contrast and global extrema.
+    6. Correct roundoff to conserve $\sum_m X_{\text{fe,bulk},m} w_{3\text{D},m}$ and total volatile element masses within $10^{-12}$.
 
 **Where this is checked.** [Core Formation validation](../validation/core_formation.md) and [Core formation benchmark](../reference/benchmarks/core_formation.md).
 

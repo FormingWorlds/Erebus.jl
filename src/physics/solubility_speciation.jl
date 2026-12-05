@@ -1234,6 +1234,196 @@ function compute_volatile_exsolution(
 end
 
 """
+Evaluate homogeneous C-H-O-N-S partial pressures and log-pH2 derivative `dH/du` at `u = ln(pH2)`.
+
+$(SIGNATURES)
+
+# Arguments
+- `u`: Natural logarithm of `H2` partial pressure in bar [-].
+- `T`: Gas temperature [K].
+- `r_H`: Equilibrium `p_H2O / p_H2` ratio [-].
+- `pC_tot`: Total atomic carbon pressure `n_C * A` when carbon is unbuffered [bar].
+- `r_CO2`: Equilibrium `p_CO2 / p_CO` ratio [-].
+- `p_CO_fixed`: Graphite-buffered `CO` partial pressure [bar].
+- `pN_tot`: Total atomic nitrogen pressure `n_N * A` [bar].
+- `pS_tot`: Total atomic sulfur pressure `n_S * A` [bar].
+- `r_SO2`: Equilibrium `p_SO2 / sqrt(p_S2)` ratio [bar^0.5].
+- `fixed_carbon`: If true, carbon monoxide is fixed at `p_CO_fixed`.
+
+# Returns
+- `NTuple{12,Float64}`: `(H_tot, dH_du, pH2, p_H2O, p_CO, p_CO2, p_CH4, p_N2, p_NH3, p_H2S, p_S2, p_SO2)` in bar.
+"""
+@inline function _eval_hns_from_log_pH2(
+    u::Float64,
+    T::Float64,
+    r_H::Float64,
+    pC_tot::Float64,
+    r_CO2::Float64,
+    p_CO_fixed::Float64,
+    pN_tot::Float64,
+    pS_tot::Float64,
+    r_SO2::Float64,
+    fixed_carbon::Bool,
+)
+    pH2 = exp(u)
+    p_H2O = r_H * pH2
+    log10_pH2 = u / log(10.0)
+    log10_rH = log10(max(r_H, 1.0e-300))
+
+    r_CH4 = 10.0^clamp(11500.0 / T - 12.0 + 2.0 * log10_pH2 - log10_rH, -300.0, 300.0)
+    if fixed_carbon
+        p_CO = p_CO_fixed
+        p_CO2 = r_CO2 * p_CO_fixed
+        p_CH4 = r_CH4 * p_CO_fixed
+        dp_CH4_du = 2.0 * p_CH4
+    elseif pC_tot > 0.0
+        denom_C = 1.0 + r_CO2 + r_CH4
+        p_CO = pC_tot / denom_C
+        p_CO2 = r_CO2 * p_CO
+        p_CH4 = pC_tot * (r_CH4 / denom_C)
+        dp_CH4_du = 2.0 * pC_tot * r_CH4 * (1.0 + r_CO2) / (denom_C * denom_C)
+    else
+        p_CO = 0.0
+        p_CO2 = 0.0
+        p_CH4 = 0.0
+        dp_CH4_du = 0.0
+    end
+
+    if pN_tot > 0.0
+        r_NH3 = 10.0^clamp(2800.0 / T - 5.80 + 1.5 * log10_pH2, -150.0, 150.0)
+        disc_N = hypot(r_NH3, sqrt(8.0 * pN_tot))
+        denom_N = r_NH3 + disc_N
+        u_N = denom_N > 0.0 ? (2.0 * pN_tot) / denom_N : 0.0
+        p_N2 = u_N * u_N
+        p_NH3 = min(pN_tot, r_NH3 * u_N)
+        dp_NH3_du = if (disc_N > 0.0 && denom_N > 0.0)
+            (1.5 * p_NH3 * (8.0 * pN_tot) / (disc_N * denom_N))
+        else
+            0.0
+        end
+    else
+        p_N2 = 0.0
+        p_NH3 = 0.0
+        dp_NH3_du = 0.0
+    end
+
+    if pS_tot > 0.0
+        r_H2S = 10.0^clamp(4800.0 / T - 2.50 + log10_pH2, -150.0, 150.0)
+        B_S = r_H2S + r_SO2
+        disc_S = hypot(B_S, sqrt(8.0 * pS_tot))
+        denom_S = B_S + disc_S
+        v_S = denom_S > 0.0 ? (2.0 * pS_tot) / denom_S : 0.0
+        p_S2 = v_S * v_S
+        p_H2S = min(pS_tot, r_H2S * v_S)
+        p_SO2 = r_SO2 * v_S
+        ds_du = disc_S > 0.0 ? (-v_S * r_H2S / disc_S) : 0.0
+        dp_H2S_du = r_H2S * (v_S + ds_du)
+    else
+        p_S2 = 0.0
+        p_H2S = 0.0
+        p_SO2 = 0.0
+        dp_H2S_du = 0.0
+    end
+
+    H_tot = 2.0 * (1.0 + r_H) * pH2 + 4.0 * p_CH4 + 3.0 * p_NH3 + 2.0 * p_H2S
+    dH_du = 2.0 * (1.0 + r_H) * pH2 + 4.0 * dp_CH4_du + 3.0 * dp_NH3_du + 2.0 * dp_H2S_du
+    return (H_tot, dH_du, pH2, p_H2O, p_CO, p_CO2, p_CH4, p_N2, p_NH3, p_H2S, p_S2, p_SO2)
+end
+
+"""
+Solve strictly monotone atomic-hydrogen balance `H_calc(exp(u)) = target_H` via safeguarded Newton-bisection.
+
+$(SIGNATURES)
+
+# Arguments
+- `target_H`: Target atomic hydrogen pressure `n_H * A` [bar].
+- `T`: Gas temperature [K].
+- `r_H`: Equilibrium `p_H2O / p_H2` ratio [-].
+- `pC_tot`: Total atomic carbon pressure [bar].
+- `r_CO2`: Equilibrium `p_CO2 / p_CO` ratio [-].
+- `p_CO_fixed`: Graphite-buffered `CO` partial pressure [bar].
+- `pN_tot`: Total atomic nitrogen pressure [bar].
+- `pS_tot`: Total atomic sulfur pressure [bar].
+- `r_SO2`: Equilibrium `p_SO2 / sqrt(p_S2)` ratio [bar^0.5].
+
+# Keyword Arguments
+- `fixed_carbon`: Whether `p_CO` is fixed at `p_CO_fixed` (default: `false`).
+- `max_iter`: Maximum safeguarded Newton-bisection iterations (default: `100`).
+- `rtol`: Relative hydrogen residual convergence tolerance (default: `1.0e-13`).
+
+# Returns
+- `NTuple{10,Float64}`: `(pH2, p_H2O, p_CO, p_CO2, p_CH4, p_N2, p_NH3, p_H2S, p_S2, p_SO2)` in bar.
+"""
+function _solve_monotone_pH2(
+    target_H::Float64,
+    T::Float64,
+    r_H::Float64,
+    pC_tot::Float64,
+    r_CO2::Float64,
+    p_CO_fixed::Float64,
+    pN_tot::Float64,
+    pS_tot::Float64,
+    r_SO2::Float64;
+    fixed_carbon::Bool=false,
+    max_iter::Int=100,
+    rtol::Float64=1.0e-13,
+)
+    if target_H <= 0.0
+        p_CO = fixed_carbon ? p_CO_fixed : (pC_tot / (1.0 + r_CO2))
+        p_CO2 = r_CO2 * p_CO
+        p_N2 = 0.5 * pN_tot
+        v_S =
+            pS_tot > 0.0 ? (2.0 * pS_tot) / (r_SO2 + hypot(r_SO2, sqrt(8.0 * pS_tot))) : 0.0
+        return (0.0, 0.0, p_CO, p_CO2, 0.0, p_N2, 0.0, 0.0, v_S * v_S, r_SO2 * v_S)
+    end
+
+    pH2_max = target_H / (2.0 * (1.0 + r_H))
+    u_lo = -690.0
+    u_hi = log(max(pH2_max, 1.0e-300)) + 1.0e-7
+
+    st_lo = _eval_hns_from_log_pH2(
+        u_lo, T, r_H, pC_tot, r_CO2, p_CO_fixed, pN_tot, pS_tot, r_SO2, fixed_carbon
+    )
+    if st_lo[1] >= target_H
+        return st_lo[3:12]
+    end
+    st_hi = _eval_hns_from_log_pH2(
+        u_hi, T, r_H, pC_tot, r_CO2, p_CO_fixed, pN_tot, pS_tot, r_SO2, fixed_carbon
+    )
+    while st_hi[1] < target_H && u_hi < 700.0
+        u_hi += 1.0
+        st_hi = _eval_hns_from_log_pH2(
+            u_hi, T, r_H, pC_tot, r_CO2, p_CO_fixed, pN_tot, pS_tot, r_SO2, fixed_carbon
+        )
+    end
+
+    u = 0.5 * (u_lo + u_hi)
+    st = st_hi
+    for _ in 1:max_iter
+        st = _eval_hns_from_log_pH2(
+            u, T, r_H, pC_tot, r_CO2, p_CO_fixed, pN_tot, pS_tot, r_SO2, fixed_carbon
+        )
+        f_u = st[1] - target_H
+        df_u = st[2]
+        if abs(f_u) <= rtol * target_H || (u_hi - u_lo) <= 1.0e-14 * max(1.0, abs(u))
+            break
+        end
+        if f_u < 0.0
+            u_lo = u
+        else
+            u_hi = u
+        end
+        if df_u > 0.0 && isfinite(df_u)
+            u_new = u - f_u / df_u
+            u = (u_lo < u_new < u_hi) ? u_new : 0.5 * (u_lo + u_hi)
+        else
+            u = 0.5 * (u_lo + u_hi)
+        end
+    end
+    return st[3:12]
+end
+
+"""
 Solve gas-phase H-N-S partial pressures when carbon is buffered at graphite saturation.
 
 $(SIGNATURES)
@@ -1262,7 +1452,7 @@ z_S : Real
 Returns
 -------
 NTuple{8,Float64}
-    Partial pressures `(p_H2, p_H2O, p_CH4, p_N2, p_NH3, p_H2S, p_S2, p_SO2)` in bar.
+    Partial pressures `(p_H2, p_H2O, p_CH4, p_N2, p_NH3, p_S2, p_H2S, p_SO2)` in bar.
 """
 function _solve_graphite_saturated_hns(
     p_tot_bar::Float64,
@@ -1283,93 +1473,31 @@ function _solve_graphite_saturated_hns(
     nH_s = Float64(z_H) / z_HNS
     nN_s = Float64(z_N) / z_HNS
     nS_s = Float64(z_S) / z_HNS
-    A_lo = dp_rem
-    A_hi = 4.0 * dp_rem
-    pH2 = 0.0
-    p_H2O = 0.0
-    p_CH4 = 0.0
-    p_N2 = 0.0
-    p_NH3 = 0.0
-    p_S2 = 0.0
-    p_H2S = 0.0
-    p_SO2 = 0.0
-    for _ in 1:60
+    r_CO2_gr = p_CO > 0.0 ? (p_CO2 / p_CO) : 0.0
+    A_lo = 0.0
+    A_hi = 6.0 * dp_rem
+    pH2, p_H2O, p_CH4, p_N2, p_NH3, p_H2S, p_S2, p_SO2 = 0.0,
+    0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+    0.0
+    for _ in 1:70
         A_HNS = 0.5 * (A_lo + A_hi)
-        if nH_s > 0.0
-            pH2_lo = 0.0
-            pH2_hi = (nH_s * A_HNS) / (2.0 * (1.0 + r_H))
-            for _ in 1:50
-                pH2 = 0.5 * (pH2_lo + pH2_hi)
-                l_pH2 = log10(max(pH2, 1.0e-30))
-                r_CH4 =
-                    10.0^clamp(
-                        11500.0 / T - 12.0 + 2.0 * l_pH2 - log10(max(r_H, 1.0e-30)),
-                        -100.0,
-                        100.0,
-                    )
-                r_NH3 = 10.0^clamp(2800.0 / T - 5.80 + 1.5 * l_pH2, -100.0, 100.0)
-                r_H2S = 10.0^clamp(4800.0 / T - 2.50 + l_pH2, -100.0, 100.0)
-                p_CH4 = r_CH4 * p_CO
-                p_NH3 = if nN_s > 0.0
-                    A_N = nN_s * A_HNS
-                    r_NH3 * (2.0 * A_N) / max(r_NH3 + sqrt(r_NH3^2 + 8.0 * A_N), 1.0e-30)
-                else
-                    0.0
-                end
-                p_H2S = if nS_s > 0.0
-                    A_S = nS_s * A_HNS
-                    B_S = r_H2S + r_SO2
-                    r_H2S * (2.0 * A_S) / max(B_S + sqrt(B_S^2 + 8.0 * A_S), 1.0e-30)
-                else
-                    0.0
-                end
-                H_tot = 2.0 * (1.0 + r_H) * pH2 + 4.0 * p_CH4 + 3.0 * p_NH3 + 2.0 * p_H2S
-                if H_tot > nH_s * A_HNS
-                    pH2_hi = pH2
-                else
-                    pH2_lo = pH2
-                end
-            end
-            pH2 = 0.5 * (pH2_lo + pH2_hi)
-        else
-            pH2 = 0.0
-        end
-        l_pH2 = pH2 > 0.0 ? log10(max(pH2, 1.0e-30)) : -100.0
-        r_CH4 = if pH2 > 0.0
-            10.0^clamp(
-                11500.0 / T - 12.0 + 2.0 * l_pH2 - log10(max(r_H, 1.0e-30)),
-                -100.0,
-                100.0,
-            )
-        else
-            0.0
-        end
-        r_NH3 = pH2 > 0.0 ? 10.0^clamp(2800.0 / T - 5.80 + 1.5 * l_pH2, -100.0, 100.0) : 0.0
-        r_H2S = pH2 > 0.0 ? 10.0^clamp(4800.0 / T - 2.50 + l_pH2, -100.0, 100.0) : 0.0
-        p_H2O = r_H * pH2
-        p_CH4 = r_CH4 * p_CO
-        if nN_s > 0.0
-            A_N = nN_s * A_HNS
-            u_N = (2.0 * A_N) / max(r_NH3 + sqrt(r_NH3^2 + 8.0 * A_N), 1.0e-30)
-            p_N2 = u_N^2
-            p_NH3 = r_NH3 * u_N
-        else
-            p_N2 = 0.0
-            p_NH3 = 0.0
-        end
-        if nS_s > 0.0
-            A_S = nS_s * A_HNS
-            B_S = r_H2S + r_SO2
-            v_S = (2.0 * A_S) / max(B_S + sqrt(B_S^2 + 8.0 * A_S), 1.0e-30)
-            p_S2 = v_S^2
-            p_H2S = r_H2S * v_S
-            p_SO2 = r_SO2 * v_S
-        else
-            p_S2 = 0.0
-            p_H2S = 0.0
-            p_SO2 = 0.0
-        end
+        pH2, p_H2O, _, _, p_CH4, p_N2, p_NH3, p_H2S, p_S2, p_SO2 = _solve_monotone_pH2(
+            nH_s * A_HNS,
+            T,
+            r_H,
+            0.0,
+            r_CO2_gr,
+            p_CO,
+            nN_s * A_HNS,
+            nS_s * A_HNS,
+            r_SO2;
+            fixed_carbon=true,
+        )
         p_calc = pH2 + p_H2O + p_CO + p_CO2 + p_CH4 + p_N2 + p_NH3 + p_H2S + p_S2 + p_SO2
+        if abs(p_calc - p_tot_bar) <= 1.0e-13 * p_tot_bar ||
+            (A_hi - A_lo) <= 1.0e-14 * max(1.0, A_HNS)
+            break
+        end
         if p_calc > p_tot_bar
             A_hi = A_HNS
         else
@@ -1488,111 +1616,51 @@ function solve_chnos_speciation(
     logK_SO2 = 18800.0 / T - 3.80
     r_SO2 = 10.0^clamp(logK_SO2 + log10_fO2, -100.0, 100.0)
 
-    # Initial guess for total atomic pressure
+    # Initial bracket and safeguarded secant-bisection for total atomic pressure A_atoms
+    A_lo = 0.5 * p_tot_bar
+    A_hi = 6.0 * p_tot_bar
     A_atoms = 2.0 * p_tot_bar
-    pH2 = nH > 0.0 ? (nH * A_atoms) / (2.0 * (1.0 + r_H)) : 0.0
+    pH2, p_H2O, p_CO, p_CO2, p_CH4, p_N2, p_NH3, p_H2S, p_S2, p_SO2 = 0.0,
+    0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+    0.0
 
-    p_CO = 0.0
-    p_CO2 = 0.0
-    p_CH4 = 0.0
-    p_N2 = 0.0
-    p_NH3 = 0.0
-    p_S2 = 0.0
-    p_H2S = 0.0
-    p_SO2 = 0.0
-    p_H2O = 0.0
-
-    # Simultaneous element conservation and Dalton law iteration
-    for dalton_iter in 1:100
-        for inner_iter in 1:40
-            log_pH2 = pH2 > 0.0 ? log10(max(pH2, 1.0e-30)) : -100.0
-            # CO + 3 H2 <=> CH4 + H2O (French 1966; Holloway 1987)
-            r_CH4 = if pH2 > 0.0
-                10.0^clamp(
-                    11500.0 / T - 12.0 + 2.0 * log_pH2 - log10(max(r_H, 1.0e-30)),
-                    -100.0,
-                    100.0,
-                )
-            else
-                0.0
-            end
-            # 0.5 N2 + 1.5 H2 <=> NH3 (Holloway 1987)
-            r_NH3 = if pH2 > 0.0
-                10.0^clamp(2800.0 / T - 5.80 + 1.5 * log_pH2, -100.0, 100.0)
-            else
-                0.0
-            end
-            # 0.5 S2 + H2 <=> H2S (Holloway 1987)
-            r_H2S = pH2 > 0.0 ? 10.0^clamp(4800.0 / T - 2.50 + log_pH2, -100.0, 100.0) : 0.0
-
-            if nC > 0.0
-                p_CO = (nC * A_atoms) / (1.0 + r_CO2 + r_CH4)
-                p_CO2 = r_CO2 * p_CO
-                p_CH4 = r_CH4 * p_CO
-            else
-                p_CO = 0.0
-                p_CO2 = 0.0
-                p_CH4 = 0.0
-            end
-
-            if nN > 0.0
-                A_N = nN * A_atoms
-                denom_N = r_NH3 + sqrt(r_NH3^2 + 8.0 * A_N)
-                u_N = (2.0 * A_N) / max(denom_N, 1.0e-30)
-                p_N2 = u_N^2
-                p_NH3 = r_NH3 * u_N
-            else
-                p_N2 = 0.0
-                p_NH3 = 0.0
-            end
-
-            if nS > 0.0
-                A_S = nS * A_atoms
-                B_S = r_H2S + r_SO2
-                denom_S = B_S + sqrt(B_S^2 + 8.0 * A_S)
-                v_S = (2.0 * A_S) / max(denom_S, 1.0e-30)
-                p_S2 = v_S^2
-                p_H2S = r_H2S * v_S
-                p_SO2 = r_SO2 * v_S
-            else
-                p_S2 = 0.0
-                p_H2S = 0.0
-                p_SO2 = 0.0
-            end
-
-            if nH > 0.0
-                H_sequestered = 4.0 * p_CH4 + 3.0 * p_NH3 + 2.0 * p_H2S
-                H_avail = max(0.0, nH * A_atoms - H_sequestered)
-                pH2_new = H_avail / (2.0 * (1.0 + r_H))
-                diff = abs(pH2_new - pH2)
-                pH2 = 0.5 * (pH2 + pH2_new)
-                if diff < 1.0e-13 * p_tot_bar
-                    break
-                end
-            else
-                pH2 = 0.0
-                break
-            end
-        end
-
-        p_H2O = r_H * pH2
+    for _ in 1:80
+        pH2, p_H2O, p_CO, p_CO2, p_CH4, p_N2, p_NH3, p_H2S, p_S2, p_SO2 = _solve_monotone_pH2(
+            nH * A_atoms,
+            T,
+            r_H,
+            nC * A_atoms,
+            r_CO2,
+            0.0,
+            nN * A_atoms,
+            nS * A_atoms,
+            r_SO2;
+            fixed_carbon=false,
+        )
         p_calc = pH2 + p_H2O + p_CO + p_CO2 + p_CH4 + p_N2 + p_NH3 + p_H2S + p_S2 + p_SO2
         err = abs(p_calc - p_tot_bar) / p_tot_bar
-        if err < 1.0e-12
+        if err < 1.0e-13 || (A_hi - A_lo) <= 1.0e-14 * A_atoms
             break
         end
-        A_atoms *= (p_tot_bar / p_calc)
+        if p_calc > p_tot_bar
+            A_hi = A_atoms
+        else
+            A_lo = A_atoms
+        end
+        A_next = p_calc > 0.0 ? A_atoms * (p_tot_bar / p_calc) : 0.5 * (A_lo + A_hi)
+        A_atoms = (A_lo < A_next < A_hi) ? A_next : 0.5 * (A_lo + A_hi)
     end
 
-    # When uncapped p_CO exceeds the graphite saturation ceiling, elemental carbon precipitates
-    # as solid graphite. Gas-phase CO and CO2 are fixed by graphite equilibrium, while remaining
-    # pressure is partitioned among H, N, and S preserving total gas-phase H:N:S ratios.
+    # When uncapped p_CO exceeds the graphite saturation ceiling and CCO ceiling fits inside p_tot,
+    # elemental carbon precipitates as solid graphite while remaining pressure partitions among H, N, S.
     if graphite_saturation && nC > 0.0
         gr = compute_graphite_saturation_fugacity(T, log10_fO2)
         f_co_max_bar = gr.f_CO_max_bar
-        if p_CO > f_co_max_bar
+        f_co2_max_bar = gr.f_CO2_max_bar
+        if (p_CO + p_CO2) > (f_co_max_bar + f_co2_max_bar) &&
+            (f_co_max_bar + f_co2_max_bar) < p_tot_bar
             p_CO = f_co_max_bar
-            p_CO2 = r_CO2 * p_CO
+            p_CO2 = f_co2_max_bar
             pH2, p_H2O, p_CH4, p_N2, p_NH3, p_S2, p_H2S, p_SO2 = _solve_graphite_saturated_hns(
                 p_tot_bar, T, p_CO, p_CO2, r_H, r_SO2, z_H, z_N, z_S
             )
@@ -1977,111 +2045,288 @@ function speciate_vented_volatiles(
 end
 
 """
+Speciate an oxygen-free (`elem.O <= 0`) closed-system inventory with graphite precipitation for excess carbon.
+
+$(SIGNATURES)
+
+# Arguments
+- `elem`: Input elemental inventory [kg].
+- `P`: Total gas pressure [Pa].
+- `T`: Gas temperature [K].
+
+# Returns
+- `NamedTuple`: `(; species, log10_fO2, excess_O, m_graphite)`.
+"""
+function _speciate_zero_oxygen_inventory(
+    elem::ElementInventory, P::Float64, T::Float64
+)::@NamedTuple{
+    species::SpeciesInventory, log10_fO2::Float64, excess_O::Float64, m_graphite::Float64
+}
+    nH_tot = elem.H / M_H
+    nC_tot = elem.C / M_C
+    nN_tot = elem.N / M_N
+    nS_tot = elem.S / M_S
+    mu_sp = SPECIES_MOLAR_MASS
+
+    if nC_tot == 0.0 && nN_tot == 0.0 && nS_tot == 0.0
+        return (
+            species=SpeciesInventory(; H2=elem.H),
+            log10_fO2=-40.0,
+            excess_O=0.0,
+            m_graphite=0.0,
+        )
+    end
+    spec = solve_chnos_speciation(
+        P,
+        T,
+        -50.0;
+        z_H=max(1.0e-12, nH_tot),
+        z_C=max(1.0e-12, nC_tot),
+        z_N=max(1.0e-12, nN_tot),
+        z_S=max(1.0e-12, nS_tot),
+        graphite_saturation=false,
+    )
+    denom_N = 2.0 * spec.p_N2_Pa + spec.p_NH3_Pa
+    f_N2 = denom_N > 0.0 ? 2.0 * spec.p_N2_Pa / denom_N : 1.0
+    f_NH3 = denom_N > 0.0 ? spec.p_NH3_Pa / denom_N : 0.0
+
+    denom_S = spec.p_H2S_Pa + 2.0 * spec.p_S2_Pa
+    f_H2S = denom_S > 0.0 ? spec.p_H2S_Pa / denom_S : 0.0
+    f_S2 = denom_S > 0.0 ? 2.0 * spec.p_S2_Pa / denom_S : 1.0
+
+    nH_req = 4.0 * nC_tot + 3.0 * (nN_tot * f_NH3) + 2.0 * (nS_tot * f_H2S)
+    m_gr = 0.0
+    if nH_tot >= nH_req
+        n_CH4 = nC_tot
+        n_NH3 = nN_tot * f_NH3
+        n_N2 = 0.5 * (nN_tot * f_N2)
+        n_H2S = nS_tot * f_H2S
+        n_S2 = 0.5 * (nS_tot * f_S2)
+        n_H2 = 0.5 * (nH_tot - nH_req)
+    else
+        n_N2 = 0.5 * nN_tot
+        n_NH3 = 0.0
+        n_S2 = 0.5 * nS_tot
+        n_H2S = 0.0
+        n_CH4 = min(nC_tot, 0.25 * nH_tot)
+        m_gr = max(0.0, (nC_tot - n_CH4) * M_C)
+        n_H2 = 0.5 * max(0.0, nH_tot - 4.0 * n_CH4)
+    end
+    sp_zero_O = SpeciesInventory(
+        n_H2 * mu_sp[:H2],
+        0.0,
+        0.0,
+        0.0,
+        n_CH4 * mu_sp[:CH4],
+        n_N2 * mu_sp[:N2],
+        n_NH3 * mu_sp[:NH3],
+        n_H2S * mu_sp[:H2S],
+        n_S2 * mu_sp[:S2],
+        0.0,
+    )
+    return (species=sp_zero_O, log10_fO2=-40.0, excess_O=0.0, m_graphite=m_gr)
+end
+
+"""
+Compute exact CCO graphite-buffer `log10(fO2)` and CO/CO2 mole fractions at `(P_bar, T)`.
+
+$(SIGNATURES)
+
+# Arguments
+- `P_bar`: Total gas pressure [bar].
+- `T`: Gas temperature [K].
+
+# Returns
+- `NamedTuple`: `(; log10_fO2, y_co, y_co2, c_O)` at unit carbon activity.
+"""
+@inline function _cco_buffer_equilibrium(P_bar::Float64, T::Float64)
+    c_co = 10.0^clamp(5785.0 / T + 4.545, -100.0, 100.0)
+    c_co2 = 10.0^clamp(20586.0 / T - 0.039, -150.0, 150.0)
+    disc = sqrt(max(0.0, c_co^2 + 4.0 * c_co2 * P_bar))
+    x_cco = (2.0 * P_bar) / max(1.0e-300, c_co + disc)
+    log10_fo2_cco = 2.0 * log10(max(1.0e-300, x_cco))
+    f_co = min(P_bar, c_co * x_cco)
+    y_co = clamp(f_co / P_bar, 0.0, 1.0)
+    y_co2 = 1.0 - y_co
+    return (log10_fO2=log10_fo2_cco, y_co=y_co, y_co2=y_co2, c_O=y_co + 2.0 * y_co2)
+end
+
+"""
+Speciate an H/N/S-free pure C-O inventory analytically with CCO graphite precipitation.
+
+$(SIGNATURES)
+
+# Arguments
+- `elem`: Input elemental inventory [kg] with zero H, N, and S.
+- `P`: Total gas pressure [Pa].
+- `T`: Gas temperature [K].
+
+# Returns
+- `NamedTuple`: `(; species, log10_fO2, excess_O, m_graphite)`.
+"""
+function _speciate_pure_co_inventory(elem::ElementInventory, P::Float64, T::Float64)
+    nC_tot = elem.C / M_C
+    nO_tot = elem.O / M_O
+    p_bar = max(P * 1.0e-5, 1.0e-12)
+    cco = _cco_buffer_equilibrium(p_bar, T)
+    if nO_tot <= nC_tot * cco.c_O
+        N_gas = cco.c_O > 0.0 ? (nO_tot / cco.c_O) : 0.0
+        n_co = N_gas * cco.y_co
+        n_co2 = N_gas * cco.y_co2
+        m_gr = max(0.0, (nC_tot - N_gas) * M_C)
+        sp = SpeciesInventory(; CO=n_co * M_CO, CO2=n_co2 * M_CO2)
+        return (species=sp, log10_fO2=cco.log10_fO2, excess_O=0.0, m_graphite=m_gr)
+    end
+    n_co2 = clamp(nO_tot - nC_tot, 0.0, nC_tot)
+    n_co = max(0.0, nC_tot - n_co2)
+    log10_fo2 = if n_co > 0.0 && n_co2 > 0.0
+        2.0 * (log10(n_co2 / n_co) - (14800.0 / T - 4.58))
+    else
+        max(20.0, compute_iron_wustite_fO2(T; delta_IW=50.0))
+    end
+    sp = SpeciesInventory(; CO=n_co * M_CO, CO2=n_co2 * M_CO2)
+    return (
+        species=sp,
+        log10_fO2=log10_fo2,
+        excess_O=max(0.0, (nO_tot - 2.0 * nC_tot) * M_O),
+        m_graphite=0.0,
+    )
+end
+
+"""
+Pin trace-(H,N,S) carbon-oxygen speciation at the CCO graphite buffer when Float64 `log10_fO2` saturates.
+
+$(SIGNATURES)
+
+# Arguments
+- `elem`: Input elemental inventory [kg].
+- `P`: Total gas pressure [Pa].
+- `T`: Gas temperature [K].
+- `sp_hns`: Diluted `(H, N, S)` species inventory evaluated at the converged lower CCO bracket.
+
+# Returns
+- `Tuple{SpeciesInventory,Float64,Float64}`: `(species, m_graphite, log10_fO2)`.
+"""
+function _pin_cco_trace_speciation(
+    elem::ElementInventory, P::Float64, T::Float64, sp_hns::SpeciesInventory
+)
+    cco = _cco_buffer_equilibrium(max(P * 1.0e-5, 1.0e-12), T)
+    nC_tot = elem.C / M_C
+    nO_tot = elem.O / M_O
+    nC_ch4 = sp_hns.CH4 / M_CH4
+    nO_hns = (sp_hns.H2O / M_H2O) + 2.0 * (sp_hns.SO2 / M_SO2)
+    nC_rem = max(0.0, nC_tot - nC_ch4)
+    nO_rem = max(0.0, nO_tot - nO_hns)
+    N_co_gas = cco.c_O > 0.0 ? min(nC_rem, nO_rem / cco.c_O) : 0.0
+    n_co = N_co_gas * cco.y_co
+    n_co2 = N_co_gas * cco.y_co2
+    m_gr = max(0.0, (nC_rem - N_co_gas) * M_C)
+    sp_out = SpeciesInventory(
+        sp_hns.H2,
+        sp_hns.H2O,
+        n_co * M_CO,
+        n_co2 * M_CO2,
+        sp_hns.CH4,
+        sp_hns.N2,
+        sp_hns.NH3,
+        sp_hns.H2S,
+        sp_hns.S2,
+        sp_hns.SO2,
+    )
+    return sp_out, m_gr, cco.log10_fO2
+end
+
+"""
+Verify elemental H, C, N, S, and O conservation on a closed-system speciation solution.
+
+$(SIGNATURES)
+
+# Arguments
+- `elem`: Target elemental inventory [kg].
+- `sp`: Speciated gas inventory [kg].
+- `m_graphite`: Precipitated graphite carbon mass [kg].
+- `excess_O`: Unbound oxygen mass above stoichiometric capacity [kg].
+- `tol`: Relative tolerance parameter.
+
+# Returns
+- `Nothing`: Throws `ConvergenceError` if any element violates conservation.
+"""
+function _verify_closed_system_conservation(
+    elem::ElementInventory,
+    sp::SpeciesInventory,
+    m_graphite::Float64,
+    excess_O::Float64,
+    tol::Float64,
+)::Nothing
+    el_out = to_element_inventory(sp)
+    rtol_chk = max(1.0e-6, 10.0 * tol)
+    for (sym, v_in, v_out) in (
+        (:H, elem.H, el_out.H),
+        (:C, elem.C, el_out.C + m_graphite),
+        (:N, elem.N, el_out.N),
+        (:S, elem.S, el_out.S),
+        (:O, elem.O, el_out.O + excess_O),
+    )
+        if abs(v_out - v_in) > rtol_chk * max(1.0e-18, v_in)
+            throw(
+                ConvergenceError(
+                    "speciate_closed_system failed $(sym) conservation check",
+                    elem,
+                    (element=sym, m_in=v_in, m_out=v_out),
+                ),
+            )
+        end
+    end
+    return nothing
+end
+
+"""
     speciate_closed_system(
         elem::ElementInventory,
         T_K::Real,
         P_Pa::Real;
         tol::Real=1e-12,
-        max_iter::Int=60,
-    )::@NamedTuple{species::SpeciesInventory, log10_fO2::Float64}
+        max_iter::Int=120,
+        handle_excess_O::Bool=false,
+    )::@NamedTuple{species::SpeciesInventory, log10_fO2::Float64, excess_O::Float64, m_graphite::Float64}
 
-Equilibrium speciation of closed-system atmospheric elemental inventory.
-Solves for atmospheric oxygen fugacity `log10_fO2` in [-40, 0] such that the
-10-species equilibrium matches the elemental inventory `elem` with exact conservation.
-Throws `ConvergenceError` if `elem.O` is outside the range that the gas species can hold.
+Equilibrium speciation of a closed-system atmospheric elemental inventory.
+Solves for oxygen fugacity `log10_fO2` such that the 10-species gas equilibrium (plus solid
+precipitated `m_graphite` when carbon exceeds oxygen/hydrogen gas capacity) conserves all
+five elements (`H, C, N, S, O`). Throws `ConvergenceError` if `elem.O` exceeds maximum
+stoichiometric oxidation capacity when `handle_excess_O = false`.
 """
 function speciate_closed_system(
     elem::ElementInventory,
     T_K::Real,
     P_Pa::Real;
     tol::Real=1e-12,
-    max_iter::Int=60,
+    max_iter::Int=120,
     handle_excess_O::Bool=false,
-)::@NamedTuple{species::SpeciesInventory, log10_fO2::Float64, excess_O::Float64}
+)::@NamedTuple{
+    species::SpeciesInventory, log10_fO2::Float64, excess_O::Float64, m_graphite::Float64
+}
     T = Float64(T_K)
-    if T <= 0.0 || !isfinite(T)
+    (T <= 0.0 || !isfinite(T)) &&
         throw(DomainError(T, "Temperature must be > 0 and finite"))
-    end
     P = Float64(P_Pa)
-    if P <= 0.0 || !isfinite(P)
-        throw(DomainError(P, "Pressure must be > 0 and finite"))
-    end
+    (P <= 0.0 || !isfinite(P)) && throw(DomainError(P, "Pressure must be > 0 and finite"))
+    tol_val = Float64(tol)
 
     if total_mass(elem) <= 0.0
-        return (species=SpeciesInventory(), log10_fO2=-40.0, excess_O=0.0)
+        return (species=SpeciesInventory(), log10_fO2=-40.0, excess_O=0.0, m_graphite=0.0)
     end
+    elem.O <= 0.0 && return _speciate_zero_oxygen_inventory(elem, P, T)
 
-    mu_H = M_H
-    mu_C = M_C
-    mu_N = M_N
-    mu_S = M_S
-    mu_O = M_O
-    nH_tot = elem.H / mu_H
-    nC_tot = elem.C / mu_C
-    nN_tot = elem.N / mu_N
-    nS_tot = elem.S / mu_S
-
+    nH_tot = elem.H / M_H
+    nC_tot = elem.C / M_C
+    nN_tot = elem.N / M_N
+    nS_tot = elem.S / M_S
     mu_sp = SPECIES_MOLAR_MASS
 
-    if elem.O <= 0.0
-        if nC_tot == 0.0 && nN_tot == 0.0 && nS_tot == 0.0
-            return (species=SpeciesInventory(; H2=elem.H), log10_fO2=-40.0, excess_O=0.0)
-        end
-        d_iw_min = -50.0
-        spec = solve_chnos_speciation(
-            P,
-            T,
-            d_iw_min;
-            z_H=max(1e-12, nH_tot),
-            z_C=max(1e-12, nC_tot),
-            z_N=max(1e-12, nN_tot),
-            z_S=max(1e-12, nS_tot),
-            graphite_saturation=false,
-        )
-        denom_N = 2.0 * spec.p_N2_Pa + spec.p_NH3_Pa
-        f_N2 = denom_N > 0 ? 2.0 * spec.p_N2_Pa / denom_N : 1.0
-        f_NH3 = denom_N > 0 ? spec.p_NH3_Pa / denom_N : 0.0
-
-        denom_S = spec.p_H2S_Pa + 2.0 * spec.p_S2_Pa
-        f_H2S = denom_S > 0 ? spec.p_H2S_Pa / denom_S : 0.0
-        f_S2 = denom_S > 0 ? 2.0 * spec.p_S2_Pa / denom_S : 1.0
-
-        nH_req = 4.0 * nC_tot + 3.0 * (nN_tot * f_NH3) + 2.0 * (nS_tot * f_H2S)
-        if nH_tot >= nH_req
-            n_CH4 = nC_tot
-            n_NH3 = nN_tot * f_NH3
-            n_N2 = 0.5 * (nN_tot * f_N2)
-            n_H2S = nS_tot * f_H2S
-            n_S2 = 0.5 * (nS_tot * f_S2)
-            nH_rem = nH_tot - nH_req
-            n_H2 = 0.5 * nH_rem
-        else
-            n_N2 = 0.5 * nN_tot
-            n_NH3 = 0.0
-            n_S2 = 0.5 * nS_tot
-            n_H2S = 0.0
-            n_CH4 = min(nC_tot, 0.25 * nH_tot)
-            nH_rem = max(0.0, nH_tot - 4.0 * n_CH4)
-            n_H2 = 0.5 * nH_rem
-        end
-        sp_zero_O = SpeciesInventory(
-            n_H2 * mu_sp[:H2],
-            0.0,
-            0.0,
-            0.0,
-            n_CH4 * mu_sp[:CH4],
-            n_N2 * mu_sp[:N2],
-            n_NH3 * mu_sp[:NH3],
-            n_H2S * mu_sp[:H2S],
-            n_S2 * mu_sp[:S2],
-            0.0,
-        )
-        return (species=sp_zero_O, log10_fO2=-40.0, excess_O=0.0)
-    end
-
     nO_max = 0.5 * nH_tot + 2.0 * nC_tot + 2.0 * nS_tot
-    mO_max = nO_max * mu_O
-    if elem.O > mO_max * (1.0 + 1e-4)
+    mO_max = nO_max * M_O
+    if elem.O > mO_max * (1.0 + 1.0e-4)
         if handle_excess_O
             excess_O = max(0.0, elem.O - mO_max)
             sp_max_ox = SpeciesInventory(
@@ -2097,7 +2342,7 @@ function speciate_closed_system(
                 nS_tot * mu_sp[:SO2],
             )
             b_high = max(20.0, compute_iron_wustite_fO2(T; delta_IW=50.0))
-            return (species=sp_max_ox, log10_fO2=b_high, excess_O=excess_O)
+            return (species=sp_max_ox, log10_fO2=b_high, excess_O=excess_O, m_graphite=0.0)
         else
             throw(
                 ConvergenceError(
@@ -2109,84 +2354,46 @@ function speciate_closed_system(
         end
     end
 
-    function eval_O(log10_fo2::Float64)
-        d_iw = clamp(log10_fo2 - (6.541 - 28164.0 / T), -50.0, 50.0)
-        spec = solve_chnos_speciation(
-            P,
-            T,
-            d_iw;
-            z_H=max(1e-12, nH_tot),
-            z_C=max(1e-12, nC_tot),
-            z_N=max(1e-12, nN_tot),
-            z_S=max(1e-12, nS_tot),
-            graphite_saturation=false,
+    if (nH_tot + nN_tot + nS_tot) <= 0.0 && nC_tot > 0.0
+        res_co = _speciate_pure_co_inventory(elem, P, T)
+        _verify_closed_system_conservation(
+            elem, res_co.species, res_co.m_graphite, res_co.excess_O, tol_val
         )
-
-        denom_C = spec.p_CO_Pa + spec.p_CO2_Pa + spec.p_CH4_Pa
-        f_CO = denom_C > 0 ? spec.p_CO_Pa / denom_C : 0.0
-        f_CO2 = denom_C > 0 ? spec.p_CO2_Pa / denom_C : 0.0
-        f_CH4 = denom_C > 0 ? spec.p_CH4_Pa / denom_C : 0.0
-        n_CO = nC_tot * f_CO
-        n_CO2 = nC_tot * f_CO2
-        n_CH4 = nC_tot * f_CH4
-
-        denom_N = 2.0 * spec.p_N2_Pa + spec.p_NH3_Pa
-        f_N2 = denom_N > 0 ? 2.0 * spec.p_N2_Pa / denom_N : 0.0
-        f_NH3 = denom_N > 0 ? spec.p_NH3_Pa / denom_N : 0.0
-        n_N2 = 0.5 * (nN_tot * f_N2)
-        n_NH3 = nN_tot * f_NH3
-
-        denom_S = spec.p_H2S_Pa + 2.0 * spec.p_S2_Pa + spec.p_SO2_Pa
-        f_H2S = denom_S > 0 ? spec.p_H2S_Pa / denom_S : 0.0
-        f_S2 = denom_S > 0 ? 2.0 * spec.p_S2_Pa / denom_S : 0.0
-        f_SO2 = denom_S > 0 ? spec.p_SO2_Pa / denom_S : 0.0
-        n_H2S = nS_tot * f_H2S
-        n_S2 = 0.5 * (nS_tot * f_S2)
-        n_SO2 = nS_tot * f_SO2
-
-        nH_used = 4.0 * n_CH4 + 3.0 * n_NH3 + 2.0 * n_H2S
-        nH_rem = max(0.0, nH_tot - nH_used)
-        denom_H = spec.p_H2_Pa + spec.p_H2O_Pa
-        f_H2 = denom_H > 0 ? spec.p_H2_Pa / denom_H : 0.0
-        f_H2O = denom_H > 0 ? spec.p_H2O_Pa / denom_H : 1.0
-        n_H2 = 0.5 * (nH_rem * f_H2)
-        n_H2O = 0.5 * (nH_rem * f_H2O)
-
-        m_O_gas = (n_H2O + n_CO + 2.0 * n_CO2 + 2.0 * n_SO2) * mu_O
-        sp = SpeciesInventory(
-            n_H2 * mu_sp[:H2],
-            n_H2O * mu_sp[:H2O],
-            n_CO * mu_sp[:CO],
-            n_CO2 * mu_sp[:CO2],
-            n_CH4 * mu_sp[:CH4],
-            n_N2 * mu_sp[:N2],
-            n_NH3 * mu_sp[:NH3],
-            n_H2S * mu_sp[:H2S],
-            n_S2 * mu_sp[:S2],
-            n_SO2 * mu_sp[:SO2],
-        )
-        return m_O_gas - elem.O, sp
+        return res_co
     end
 
-    tol_O = tol * max(1.0, elem.O)
-    a = min(-40.0, compute_iron_wustite_fO2(T; delta_IW=-30.0))
-    b = max(20.0, compute_iron_wustite_fO2(T; delta_IW=50.0))
+    iw_base = compute_iron_wustite_fO2(T; delta_IW=0.0)
+    function eval_O(log10_fo2::Float64; allow_gr::Bool=false)
+        d_iw = clamp(log10_fo2 - iw_base, -50.0, 50.0)
+        res = speciate_vented_volatiles(elem, P, T, d_iw; graphite_saturation=allow_gr)
+        return res.dO_buffer, res.species, res.m_graphite
+    end
 
-    R_low, sp_low = eval_O(a)
+    tol_O = max(tol_val, 1.0e-12) * max(1.0, elem.O)
+    a = iw_base - 48.0
+    b = max(20.0, iw_base + 50.0)
+    use_gr = nC_tot > 0.0
+
+    R_low, sp_low, gr_low = eval_O(a; allow_gr=use_gr)
     if R_low > tol_O
+        res_z = _speciate_zero_oxygen_inventory(
+            ElementInventory(elem.H, elem.C, elem.N, elem.S, 0.0), P, T
+        )
         throw(
             ConvergenceError(
                 "speciate_closed_system: target oxygen $(elem.O) is below minimum bracket capacity",
                 elem,
-                (R_low=R_low,),
+                (R_low=R_low, m_graphite=res_z.m_graphite),
             ),
         )
-    elseif abs(R_low) <= tol_O
-        return (species=sp_low, log10_fO2=max(-40.0, a), excess_O=0.0)
+    end
+    if abs(R_low) <= tol_O
+        _verify_closed_system_conservation(elem, sp_low, gr_low, 0.0, tol_val)
+        return (species=sp_low, log10_fO2=a, excess_O=0.0, m_graphite=gr_low)
     end
 
-    R_high, sp_high = eval_O(b)
-    if abs(R_high) <= tol_O || elem.O >= mO_max * (1.0 - 1e-5)
+    R_high, sp_high, gr_high = eval_O(b; allow_gr=use_gr)
+    if abs(R_high) <= tol_O || elem.O >= mO_max * (1.0 - 1.0e-5)
         sp_saturated = SpeciesInventory(
             0.0,
             0.5 * nH_tot * mu_sp[:H2O],
@@ -2199,25 +2406,34 @@ function speciate_closed_system(
             0.0,
             nS_tot * mu_sp[:SO2],
         )
-        return (species=sp_saturated, log10_fO2=b, excess_O=max(0.0, elem.O - mO_max))
+        return (
+            species=sp_saturated,
+            log10_fO2=b,
+            excess_O=max(0.0, elem.O - mO_max),
+            m_graphite=0.0,
+        )
     elseif R_high < -tol_O
         throw(
             ConvergenceError(
                 "speciate_closed_system: target oxygen $(elem.O) exceeds maximum bracket capacity at log10_fO2=$b",
                 elem,
-                (R_high=R_high, b=b),
+                (R_high=R_high, b=b, m_graphite=gr_high),
             ),
         )
     end
 
     best_sp = sp_low
+    best_gr = gr_low
     best_fo2 = a
-    for iter in 1:max_iter
+    best_R = R_low
+    for _ in 1:max_iter
         mid = 0.5 * (a + b)
-        R_mid, sp_mid = eval_O(mid)
+        R_mid, sp_mid, gr_mid = eval_O(mid; allow_gr=use_gr)
         best_sp = sp_mid
+        best_gr = gr_mid
         best_fo2 = mid
-        if abs(R_mid) <= tol_O || (b - a) <= 1e-10
+        best_R = R_mid
+        if abs(R_mid) <= tol_O || (b - a) <= 4.0 * eps(Float64) * max(1.0, abs(mid))
             break
         end
         if R_mid < 0.0
@@ -2227,5 +2443,13 @@ function speciate_closed_system(
         end
     end
 
-    return (species=best_sp, log10_fO2=best_fo2, excess_O=0.0)
+    if use_gr && abs(best_R) > tol_O
+        _, sp_lo_b, gr_lo_b = eval_O(a; allow_gr=true)
+        if gr_lo_b > 0.0
+            best_sp, best_gr, best_fo2 = _pin_cco_trace_speciation(elem, P, T, sp_lo_b)
+        end
+    end
+
+    _verify_closed_system_conservation(elem, best_sp, best_gr, 0.0, tol_val)
+    return (species=best_sp, log10_fO2=best_fo2, excess_O=0.0, m_graphite=best_gr)
 end

@@ -144,6 +144,55 @@ function load_ensemble_config(source::AbstractString)::EnsembleSweepSpec
 end
 
 """
+Propagate spherical-flow and planet-radius/mass escape couplings on unoverridden fields in `d`.
+
+$(SIGNATURES)
+
+# Arguments
+- `d`: Mutable nested configuration dictionary produced by `config_to_dict(cfg)`.
+- `cfg`: Base `SimulationConfig` before overrides.
+- `overrides`: User-supplied `"section.field" => value` overrides.
+
+# Returns
+- `Nothing`: Mutates `d` in place.
+"""
+function _apply_geometry_coupling_overrides!(
+    d::AbstractDict, cfg::SimulationConfig, overrides::AbstractDict{<:AbstractString,<:Any}
+)::Nothing
+    if haskey(overrides, "geometry.spherical_metric") &&
+        !haskey(overrides, "geometry.spherical_flow") &&
+        cfg.geometry.spherical_flow == cfg.geometry.spherical_metric
+        sm_val = d["geometry"]["spherical_metric"]
+        if sm_val isa Bool || (sm_val isa Integer && sm_val in (0, 1))
+            d["geometry"]["spherical_flow"] = Bool(sm_val)
+        end
+    end
+    if haskey(overrides, "geometry.rplanet") || haskey(overrides, "escape.R_planet")
+        r_old = cfg.geometry.rplanet
+        r_raw = d["geometry"]["rplanet"]
+        r_esc_raw = haskey(overrides, "escape.R_planet") ? d["escape"]["R_planet"] : nothing
+        if r_raw isa Real && r_raw > 0.0 && r_old > 0.0
+            esc_coupled = _couple_escape_planet_geometry(
+                cfg.escape,
+                Float64(r_raw),
+                r_old;
+                has_R=haskey(overrides, "escape.R_planet"),
+                has_R_exo=haskey(overrides, "escape.R_exobase"),
+                has_M=haskey(overrides, "escape.M_planet"),
+                r_esc_explicit=(r_esc_raw isa Real ? r_esc_raw : nothing),
+            )
+            !haskey(overrides, "escape.R_planet") &&
+                (d["escape"]["R_planet"] = esc_coupled.R_planet)
+            !haskey(overrides, "escape.R_exobase") &&
+                (d["escape"]["R_exobase"] = esc_coupled.R_exobase)
+            !haskey(overrides, "escape.M_planet") &&
+                (d["escape"]["M_planet"] = esc_coupled.M_planet)
+        end
+    end
+    return nothing
+end
+
+"""
     override_config(cfg, overrides)
 
 Return a new `SimulationConfig` with nested field overrides applied.
@@ -170,14 +219,7 @@ function override_config(
             throw(ArgumentError("Unknown field '$fld' in section '$sec'"))
         d[sec][fld] = v isa Symbol ? String(v) : v
     end
-    if haskey(overrides, "geometry.spherical_metric") &&
-        !haskey(overrides, "geometry.spherical_flow") &&
-        cfg.geometry.spherical_flow == cfg.geometry.spherical_metric
-        sm_val = d["geometry"]["spherical_metric"]
-        if sm_val isa Bool || (sm_val isa Integer && sm_val in (0, 1))
-            d["geometry"]["spherical_flow"] = Bool(sm_val)
-        end
-    end
+    _apply_geometry_coupling_overrides!(d, cfg, overrides)
 
     io = IOBuffer()
     TOML.print(x -> x isa Symbol ? String(x) : nothing, io, d)

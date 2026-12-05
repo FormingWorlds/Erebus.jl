@@ -13,7 +13,7 @@ Key constitutive relations validated on this page include:
 - **Darcy Surface Drainage Boundary ($q_{\text{vent}}$):**
   $$q_{\text{vent}} = \frac{k_{\text{vent}}}{\eta_f} \frac{P_f - P_{\text{vent}}}{\Delta y}, \quad S_{\text{darcy}} = C_{\text{face}} \max\left(0, P_f - P_{\text{vent}}\right), \quad C_{\text{face}} = \frac{k_{\text{vent}}}{\eta_f \Delta x^2} c_{\text{factor}}$$
 - **Clausius-Clapeyron Ice Cold Trap ($P_{\text{sat,ice}}$):**
-  $$P_{\text{sat,ice}}(T) = P_0 \exp\left[-\frac{L_{\text{sub}}}{R_v}\left(\frac{1}{T} - \frac{1}{T_0}\right)\right], \quad P_{\text{vent}} = \max\left(P_{\text{amb}}, P_{\text{sat,ice}}(T_{\text{surf}})\right)$$
+  $$P_{\text{sat,ice}}(T) = P_0 \exp\left[-\frac{L_{\text{sub}}}{R_v}\left(\frac{1}{T} - \frac{1}{T_0}\right)\right], \quad P_{\text{vent}} = \max\left(P_{\text{amb}}, \min\left(P_{\text{sat,ice}}(T_{\text{surf}}), P_0\right)\right)$$
 - **Disk Dispersal Sigmoid Transition ($w_{\text{disp}}$):**
   $$w_{\text{disp}}(t) = \frac{1}{1 + \exp\left[-\frac{t - t_{\text{disp}}}{\Delta t_{\text{disp}}}\right]}$$
   $$T_{\text{amb}}(t) = (1 - w_{\text{disp}}(t)) T_{\text{disk}}(t) + w_{\text{disp}}(t) T_{\text{eq}}$$
@@ -32,7 +32,7 @@ Key constitutive relations validated on this page include:
 
 - **Young, E. D., Ash, R. D., England, P., & Rumble, D. (1999)**. Fluid flow in carbonaceous chondrite parent bodies and the origin of magnetites. *Science*, 286(5443), 1331-1335.
 - **Washburn, E. W. (1924)**. The vapor pressure of ice and of water below the freezing point. *Monthly Weather Review*, 52(10), 488-490.
-- **Fu, R. R., & Elkins-Tanton, L. T. (2014)**. The early thermal evolution of planetesimals: Implications for differentiated asteroids and carbonaceous chondrite parent bodies. *Earth and Planetary Science Letters*, 390, 128-137.
+- **Fu, R. R., & Elkins-Tanton, L. T. (2014)**. The fate of magmas in planetesimals and the retention of primitive chondritic crusts. *Earth and Planetary Science Letters*, 390, 128-137. [https://doi.org/10.1016/j.epsl.2013.12.047](https://doi.org/10.1016/j.epsl.2013.12.047)
 - **Kurokawa, H., Shibuya, T., Sekine, Y., Ehlmann, B. L., Usui, F., Kikuchi, S., & Yoda, M. (2022)**. Distant formation and differentiation of outer main belt asteroids and carbonaceous chondrite parent bodies. *AGU Advances*, 3(1), e2021AV000568.
 
 ---

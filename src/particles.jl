@@ -1329,6 +1329,7 @@ function _apply_marker_metal_and_porosity!(
 
             if metal_partition_active &&
                 volatiles_active &&
+                tm_m <= 2 &&
                 F_fe > 0.0 &&
                 XH2Om !== nothing &&
                 Xfe_H_m !== nothing &&
@@ -1361,7 +1362,7 @@ function _apply_marker_metal_and_porosity!(
                     Xfe_N_m,
                     Xfe_S_m,
                     metal_partition_cfg;
-                    rho_silicate=rhosolidm0,
+                    rho_silicate=rhosolidm_val[1],
                     rho_metal=rho_metal_val,
                     equilibration_fraction=metal_partition_cfg.equilibration_rate,
                 )
@@ -1907,7 +1908,7 @@ function compute_marker_properties!(
                     nothing,
                     phim,
                     volatiles_cfg;
-                    rhosolid=rhosolidm_val[tm[m]] * phi_sil_ex,
+                    rhosolid=rhosolidm_val[1] * phi_sil_ex,
                     rhofluid=rhofluidm_val[tm[m]],
                     phimax=phimax_val,
                     retention_cfg=retention_cfg,

@@ -79,13 +79,15 @@ $$P_{\text{sat,ice}}(T) = P_0 \exp\left[-\frac{L_{\text{sub}}}{R_v}\left(\frac{1
 | $L_{\text{sub}}$ | Latent heat of ice sublimation | $2.83\times 10^6$ | $\text{J/kg}$ |
 | $R_v$ | Specific gas constant for water vapor | $461.5$ | $\text{J/(kg}\cdot\text{K)}$ |
 
-The effective boundary venting pressure $P_{\text{vent}}$ represents the higher of the ambient nebular/space pressure and the local ice sublimation pressure:
+The effective boundary venting pressure $P_{\text{vent}}$ enforces the continuous solid-vapor cold-trap sublimation ceiling anchored at each volatile species' triple-point pressure $P_{\text{triple}}$ ($P_0 = 611.66\text{ Pa}$ for water):
 
-$$P_{\text{vent}} = \max\left(P_{\text{amb}}, P_{\text{sat,ice}}(T_{\text{surf}})\right)$$
+$$P_{\text{vent}} = \max\left(P_{\text{amb}}, \min\left(P_{\text{sat}}(\text{species}, T_{\text{surf}}), P_{\text{triple}}(\text{species})\right)\right)$$
 
 - At temperatures $T_{\text{surf}} < 150\text{ K}$, $P_{\text{sat,ice}} \ll 1\text{ Pa}$; the cold trap retains ice, and $P_{\text{vent}}$ is bounded below by $P_{\text{amb}}$.
-- At temperatures $T_{\text{surf}} > 232\text{ K}$, $P_{\text{sat,ice}} > 10\text{ Pa}$; sublimating vapor establishes the local boundary pressure, driving free venting into the ambient medium.
-- At temperatures $T_{\text{surf}} \ge 273.16\text{ K}$, saturation vapor pressure over liquid water follows the Arden Buck formulation up to water critical pressure ($22.064\text{ MPa}$ at $647.1\text{ K}$).
+- At temperatures $150\text{ K} \le T_{\text{surf}} < 273.16\text{ K}$, sublimating ice sets the local vapor back-pressure up to $P_0 = 611.66\text{ Pa}$.
+- At temperatures $T_{\text{surf}} \ge 273.16\text{ K}$, `compute_water_vapor_pressure` follows the liquid-water saturation curve ([Buck, 1981](../reference/bibliography.md#Thermodynamics-Redox-Buffers-and-Gas-Speciation)) up to $22.064\text{ MPa}$ at $647.1\text{ K}$.
+  On airless or low-pressure nebular surfaces ($P_{\text{amb}} < P_{\text{triple}}$) above the triple point, no stable surface ice or liquid lid exists to confine pore fluids, so `compute_venting_pressure` holds cold-trap back-pressure at $\max(P_{\text{amb}}, P_{\text{triple}}(\text{species}))$ ($611.66\text{ Pa}$ for water when $P_{\text{amb}} \le 611.66\text{ Pa}$).
+  Supercritical hyper-volatiles ($\text{H}_2$, $\text{N}_2$, $\text{CO}$, $\text{CH}_4$) above their critical temperatures have zero condensation back-pressure ($P_{\text{vent}} = P_{\text{amb}}$).
 
 ---
 
@@ -505,8 +507,10 @@ The returned equilibrium gas species and excess graphite conserve H, C, N, and S
 
 $$\Delta O_{\text{buffer}} = \sum_{k} O_{\text{species}, k} - M_{\text{O,elem}}$$
 
-- Under reducing conditions ($\Delta\text{IW} < 0$), vented gases are dominated by reduced species ($\mathrm{H_2, CH_4, CO}$). Stripping oxygen from injected water returns oxygen to the rock buffer ($\Delta O_{\text{buffer}} < 0$).
+- Under reducing conditions ($\Delta\text{IW} < 0$), vented gases are dominated by reduced species ($\mathrm{H_2, CH_4, CO}$).
+  Stripping oxygen from injected water returns oxygen to the rock buffer ($\Delta O_{\text{buffer}} < 0$), and surface venting credits $-\Delta O_{\text{buffer}}$ to `atm_state.dO_buffer` so closed-system oxygen balance holds across rock, gas, and escaped reservoirs.
 - Under oxidizing conditions ($\Delta\text{IW} > 0$), bonded oxygen from the rock buffer shifts speciation toward oxidized species ($\mathrm{H_2O, CO_2, SO_2}$), drawing oxygen from the rock buffer ($\Delta O_{\text{buffer}} > 0$).
+- When carbon exceeds the graphite saturation ceiling ($a_{\mathrm{C}} = 1$), precipitated carbon is retained on source silicate markers in `redox.nC_graphite_m` [$\mathrm{mol\ C / kg\ silicate}$] when `redox.active = true` or in `volatiles.X_graphite_m` [$\mathrm{kg\ C / kg\ silicate}$] otherwise, rather than re-entering dissolved melt carbon `XCm`.
 
 ### 2. Mineral Buffer Oxygen Exchange
 
@@ -524,17 +528,20 @@ where $M_{\mathrm{Fe}_3\mathrm{O}_4} / M_{\mathrm{O}} = 231.533 / 15.9994$ and $
 
 ### 3. Closed-System Atmospheric Speciation
 
-Volatiles residing in the atmosphere form a closed thermodynamic reservoir. The atmospheric state stores elemental masses in `atm_state.elem` and evaluates equilibrium gas speciation through `speciate_closed_system`:
+Volatiles residing in the atmosphere form a closed thermodynamic reservoir.
+The atmospheric state stores gas-phase elemental masses in `atm_state.elem` and precipitated atmospheric graphite in `atm_state.m_graphite` (excluded from gas surface pressure $P_{\text{surf}}$), evaluating equilibrium gas speciation through `speciate_closed_system`:
 
 ```julia
-species, log10_fO2 = speciate_closed_system(elem, T_surf, P_surf)
+species, log10_fO2, excess_O, m_graphite = speciate_closed_system(elem, T_surf, P_surf)
 ```
 
-The routine determines the atmospheric equilibrium oxygen fugacity $\log_{10} f\mathrm{O}_2 \in [-40, 0]$ via a bracketed root find solving:
+The routine determines the atmospheric equilibrium oxygen fugacity $\log_{10} f\mathrm{O}_2$ via a bracketed root find solving:
 
 $$F(\log_{10} f\mathrm{O}_2) = \sum_{k} O_{\text{species}, k}(f\mathrm{O}_2) - M_{\text{O,elem}} = 0$$
 
-Inside each iteration, the non-linear CHNOS equilibrium solver `solve_chnos_speciation` calculates gas partial pressures. Because this closed-system speciation fixes total elemental oxygen $M_{\text{O,elem}}$, all five volatile elements (H, C, N, O, S) are conserved to double precision ($< 10^{-12}$). If $M_{\text{O,elem}}$ lies outside the stoichiometric capacity of the 10 gas species, the solver throws a `ConvergenceError`.
+Inside each iteration, `solve_chnos_speciation` evaluates 10-species gas partial pressures subject to the French (1966) carbon-monoxide-dioxide-graphite saturation ceiling.
+When carbon exceeds gas-phase oxygen and hydrogen capacity, excess carbon precipitates into `atm_state.m_graphite` so all five volatile elements (H, C, N, O, S) satisfy relative mass conservation ($< 10^{-10}$ away from the trace-hydrogen graphite boundary, guarded at $\max(10^{-6}, 10\,\text{tol})$ relative).
+If $M_{\text{O,elem}}$ exceeds maximum stoichiometric oxidation capacity (`H2O`, `CO2`, `SO2`) when `handle_excess_O = false`, the solver throws a `ConvergenceError`.
 
 ---
 
@@ -623,7 +630,7 @@ During subsequent thermomechanical evolution, these inventories participate in m
 ## References
 
 - Attia, O., & Lichtenberg, T. (2026). Atmospheric evolution of rocky protoplanets. *Astronomy & Astrophysics*, in press.
-- Fu, R. R., & Elkins-Tanton, L. T. (2014). The early thermal evolution of planetesimals: Implications for differentiated asteroids and carbonaceous chondrite parent bodies. *Earth and Planetary Science Letters*, 390, 128-137.
+- Fu, R. R., & Elkins-Tanton, L. T. (2014). The fate of magmas in planetesimals and the retention of primitive chondritic crusts. *Earth and Planetary Science Letters*, 390, 128-137. [https://doi.org/10.1016/j.epsl.2013.12.047](https://doi.org/10.1016/j.epsl.2013.12.047)
 - Gerya, T. (2019). *Introduction to Numerical Geodynamic Modelling* (2nd ed.). Cambridge University Press.
 - Hunten, D. M., Pepin, R. O., & Walker, J. C. (1987). Mass fractionation in hydrodynamic escape. *Icarus*, 69(3), 532-549.
 - Kurokawa, H., Shibuya, T., Sekine, Y., Ehlmann, B. L., Usui, F., Kikuchi, S., & Yoda, M. (2022). Distant formation and differentiation of outer main belt asteroids and carbonaceous chondrite parent bodies. *AGU Advances*, 3(1), e2021AV000568.
