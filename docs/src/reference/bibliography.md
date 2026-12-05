@@ -174,6 +174,61 @@ The mathematical foundations, constitutive formulations, and numerical technique
   [https://doi.org/10.1016/j.gca.2022.09.012](https://doi.org/10.1016/j.gca.2022.09.012)  
   *Composition- and oxygen-fugacity-dependent nitrogen solubility in reduced silicate melts across physical molecular and chemical nitride dissolution regimes.*
 
+- **Dixon, J. E., Stolper, E. M., & Holloway, J. R. (1995)**. An experimental study of water and carbon dioxide solubilities in mid-ocean ridge basaltic liquids. Part I: Calibration and solubility models. *Journal of Petrology*, 36(6), 1607-1631.  
+  [https://doi.org/10.1093/oxfordjournals.petrology.a037267](https://doi.org/10.1093/oxfordjournals.petrology.a037267)  
+  *Low-pressure hydroxyl water solubility and carbonate carbon dioxide solubility in basaltic silicate melts.*
+
+- **Hirschmann, M. M., Withers, A. C., Ardia, P., & Foley, N. T. (2012)**. Solubility of molecular hydrogen in silicate melts and consequences for volatile evolution of terrestrial planets. *Earth and Planetary Science Letters*, 345-348, 38-48.  
+  [https://doi.org/10.1016/j.epsl.2012.06.031](https://doi.org/10.1016/j.epsl.2012.06.031)  
+  *Experimental calibration of dissolved molecular hydrogen solubility in reduced silicate melts.*
+
+- **Ardia, P., Hirschmann, M. M., Withers, A. C., & Stanley, B. D. (2013)**. Solubility of CH4 in a synthetic basaltic melt, with applications to atmosphere-magma ocean-core partitioning of volatiles and to the evolution of the Martian atmosphere. *Geochimica et Cosmochimica Acta*, 114, 52-71.  
+  [https://doi.org/10.1016/j.gca.2013.03.028](https://doi.org/10.1016/j.gca.2013.03.028)  
+  *Experimental calibration of methane solubility in reduced haplobasaltic melts.*
+
+- **Armstrong, L. S., Hirschmann, M. M., Stanley, B. D., Falksen, E. G., & Jacobsen, S. D. (2015)**. Speciation and solubility of reduced C-O-H-N volatiles in mafic melt: Implications for volcanism, atmospheric evolution, and deep volatile cycles in the terrestrial planets. *Geochimica et Cosmochimica Acta*, 171, 283-302.  
+  [https://doi.org/10.1016/j.gca.2015.07.007](https://doi.org/10.1016/j.gca.2015.07.007)  
+  *Experimental calibration of carbon monoxide solubility in reduced mafic silicate melts.*
+
+- **Libourel, G., Marty, B., & Humbert, F. (2003)**. Nitrogen solubility in basaltic melt. Part I. Effect of oxygen fugacity. *Geochimica et Cosmochimica Acta*, 67(21), 4123-4135.  
+  [https://doi.org/10.1016/S0016-7037(03)00259-X](https://doi.org/10.1016/S0016-7037(03)00259-X)  
+  *Partitioning of dissolved nitrogen between physical Henry dissolution and reduced nitride species in basaltic melt.*
+
+- **Boulliung, J., & Wood, B. J. (2023)**. Sulfur oxidation state and solubility in silicate melts. *Contributions to Mineralogy and Petrology*, 178, 56.  
+  [https://doi.org/10.1007/s00410-023-02033-9](https://doi.org/10.1007/s00410-023-02033-9)  
+  *Sulfide and sulfate capacity calibrations across silicate melt compositions and oxygen fugacity.*
+
+- **Norris, C. A., & Wood, B. J. (2017)**. Earth's volatile contents established by melting and vaporization. *Nature*, 549(7673), 507-510.  
+  [https://doi.org/10.1038/nature23645](https://doi.org/10.1038/nature23645)  
+  *Measures chalcophile and moderately volatile element loss from molten silicate at controlled oxygen fugacity.*
+
+- **Young, E. D., Shahar, A., Nimmo, F., Schlichting, H. E., Schauble, E. A., Tang, H., & Labidi, J. (2019)**. Near-equilibrium isotope fractionation during planetesimal evaporation. *Icarus*, 323, 1-15.  
+  [https://doi.org/10.1016/j.icarus.2019.01.012](https://doi.org/10.1016/j.icarus.2019.01.012)  
+  *Models isotope shifts and gravitational vapor loss on molten planetesimals.*
+
+- **Burnham, C. W. (1979)**. The importance of volatile constituents. In H. S. Yoder (Ed.), *The Evolution of the Igneous Rocks: Fiftieth Anniversary Perspectives* (pp. 439-482). Princeton University Press.  
+  *Square-root pressure scaling of hydroxyl water solubility in low-pressure silicate melts.*
+
+- **Yoshioka, T., Nakashima, D., Nakamura, T., Shcheka, S., & Keppler, H. (2019)**. Carbon solubility in silicate melts in equilibrium with a CO-CO2 gas phase and graphite. *Geochimica et Cosmochimica Acta*, 259, 129-143.  
+  [https://doi.org/10.1016/j.gca.2019.06.007](https://doi.org/10.1016/j.gca.2019.06.007)  
+  *Measures carbon monoxide and carbon dioxide uptake in basaltic melts buffered by graphite.*
+
+- **Boulliung, J., & Wood, B. J. (2022)**. SO2 solubility and degassing behavior in silicate melts. *Geochimica et Cosmochimica Acta*, 336, 150-164.  
+  [https://doi.org/10.1016/j.gca.2022.08.032](https://doi.org/10.1016/j.gca.2022.08.032)  
+  *Calibrates sulfur dioxide uptake and outgassing in silicate melts.*
+
+- **Gaillard, F., Bouhifd, M. A., Füri, E., Malavergne, V., & Marrocchi, Y. (2021)**. The diverse planetary ingassing/outgassing paths produced over billions of years of magmatic activity. *Space Science Reviews*, 217(1), 22.  
+  [https://doi.org/10.1007/s11214-021-00802-1](https://doi.org/10.1007/s11214-021-00802-1)  
+  *Reviews redox-controlled C-H-O-N-S melt uptake and basaltic sulfide capacity.*
+
+- **O'Neill, H. S. C., & Mavrogenes, J. A. (2002)**. The sulfide capacity and the sulfur content at sulfide saturation of silicate melts at 1400 C and 1 bar. *Journal of Petrology*, 43(6), 1049-1087.  
+  [https://doi.org/10.1093/petrology/43.6.1049](https://doi.org/10.1093/petrology/43.6.1049)  
+  *Calibrates silicate melt sulfide capacity and sulfur content at sulfide saturation.*
+
+- **Smythe, D. J., Wood, B. J., & Kiseeva, E. S. (2017)**. The sulfur content of silicate melts at sulfide saturation: New experiments and a model incorporating the effects of melt composition. *American Mineralogist*, 102(4), 795-803.  
+  [https://doi.org/10.2138/am-2017-5931](https://doi.org/10.2138/am-2017-5931)  
+  *Fits sulfur content at sulfide saturation in mafic and ultramafic melts.*
+
 ---
 
 ## Metal-Silicate Volatile Partitioning and Geochemistry
@@ -384,6 +439,35 @@ The mathematical foundations, constitutive formulations, and numerical technique
   [https://doi.org/10.1086/427977](https://doi.org/10.1086/427977)  
   *Power-law decay of stellar XUV irradiance after the saturated early phase.*
 
+- **Jeans, J. H. (1925)**. *The Dynamical Theory of Gases* (4th ed.). Cambridge University Press.  
+  *Derives thermal kinetic escape flux from a planetary exobase.*
+
+- **Burgers, J. M. (1969)**. *Flow Equations for Composite Gases*. Academic Press.  
+  *Derives multi-component gas momentum balance and collisional friction terms.*
+
+- **Marrero, T. R., & Mason, E. A. (1972)**. Gaseous diffusion coefficients. *Journal of Physical and Chemical Reference Data*, 1(1), 3-118.  
+  [https://doi.org/10.1063/1.3253094](https://doi.org/10.1063/1.3253094)  
+  *Compiles binary molecular gas diffusion coefficients.*
+
+- **Hunten, D. M., Pepin, R. O., & Walker, J. C. G. (1987)**. Mass fractionation in hydrodynamic escape. *Icarus*, 69(3), 532-549.  
+  [https://doi.org/10.1016/0019-1035(87)90022-4](https://doi.org/10.1016/0019-1035(87)90022-4)  
+  *Derives crossover mass and drag formulas for binary hydrodynamic escape.*
+
+- **Zahnle, K., Kasting, J. F., & Pollack, J. B. (1990)**. Mass fractionation of noble gases in diffusion-limited hydrodynamic hydrogen escape. *Icarus*, 84(2), 502-527.  
+  [https://doi.org/10.1016/0019-1035(90)90050-j](https://doi.org/10.1016/0019-1035(90)90050-j)  
+  *Derives ternary and trace-species escape rates in diffusion-limited hydrogen outflow.*
+
+- **Zahnle, K. J., & Kasting, J. F. (2023)**. Elemental and isotopic fractionation as fossils of water escape from Venus. *Geochimica et Cosmochimica Acta*, 361, 228-244.  
+  [https://doi.org/10.1016/j.gca.2023.09.023](https://doi.org/10.1016/j.gca.2023.09.023)  
+  *Tabulates binary diffusion parameters and reduced-mass collision diameter scaling for volatile escape.*
+
+- **Gu, P.-G., & Chen, H. (2023)**. Deuterium escape on photoevaporating sub-Neptunes. *The Astrophysical Journal Letters*, 953(2), L27.  
+  [https://doi.org/10.3847/2041-8213/acee01](https://doi.org/10.3847/2041-8213/acee01)  
+  *Solves multi-species hydrodynamic escape for coupled light and heavy gases.*
+
+- **Attia, O., & Lichtenberg, T. (2026)**. Atmospheric evolution of rocky protoplanets. *Astronomy & Astrophysics*, in press.  
+  *Convex active-set multi-species hydrodynamic escape solver and binary diffusion table.*
+
 ---
 
 ## Radionuclides and Early Solar System Geochronology
@@ -421,6 +505,13 @@ The mathematical foundations, constitutive formulations, and numerical technique
 
 - **Buck, A. L. (1981)**. New equations for computing vapor pressure and enhancement factor. *Journal of Applied Meteorology*, 20(12), 1527-1532.  
   *Empirical liquid-water saturation vapor-pressure equation above 273.16 K (`ew1`, Eq. 4a: $6.1121 \exp[(18.678 - T_c / 234.5) T_c / (T_c + 257.14)]\text{ hPa}$); legacy AMS angle-bracket DOI omitted to preserve Markdown URL delimiters.*
+
+- **O'Neill, H. S. C. (1988)**. Systems Fe-O and Cu-O: Thermodynamic data for the equilibria Fe-"FeO", Fe-Fe3O4, "FeO"-Fe3O4, Fe-SiO2-Fe2SiO4, and Cu-Cu2O. *American Mineralogist*, 73(5-6), 470-486.  
+  *Experimental 1-bar electrochemical calibration of the iron-wüstite oxygen fugacity buffer.*
+
+- **Campbell, A. J., Danielson, L., Righter, K., Seagle, C. T., Wang, Y., & Prakapenka, V. B. (2009)**. High pressure effects on the iron-iron oxide and nickel-nickel oxide oxygen fugacity buffers. *Earth and Planetary Science Letters*, 286(3-4), 556-564.  
+  [https://doi.org/10.1016/j.epsl.2009.07.022](https://doi.org/10.1016/j.epsl.2009.07.022)  
+  *High-pressure and high-temperature calibration of the iron-wüstite oxygen fugacity buffer.*
 
 ---
 

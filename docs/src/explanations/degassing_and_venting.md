@@ -167,7 +167,7 @@ During planetesimal differentiation and internal melting, volatile elements part
 
 ### 1. Silicate Melt Water Solubility Law
 
-At crustal pressures ($P_f \le 100\text{ MPa}$), water dissolves primarily as hydroxyl ($\text{OH}^-$) ions in liquid silicate melt. The equilibrium saturation concentration follows the square-root law of Burnham (1979) and Dixon et al. (1995):
+At crustal pressures ($P_f \le 100\text{ MPa}$), water dissolves primarily as hydroxyl ($\text{OH}^-$) ions in liquid silicate melt. The equilibrium saturation concentration follows the square-root law of [Burnham (1979)](../reference/bibliography.md#Volatile-Degassing-Solubility-and-Retention) and [Dixon et al. (1995)](../reference/bibliography.md#Volatile-Degassing-Solubility-and-Retention):
 
 $$w_{\text{sat}}^{\text{H}_2\text{O}} = A_s \sqrt{\max(0, P_f \times 10^{-6})} \quad [\text{wt}\%]$$
 
@@ -177,8 +177,8 @@ where $A_s \approx 0.40\text{ wt}\%/\text{MPa}^{0.5}$ is a representative baseli
 
 Nitrogen exhibits a dual dissolution mechanism in silicate melts across physical molecular ($\text{N}_2$) and chemical nitride ($\text{N}^{3-}$) pathways. Two formulations are available via `nitrogen_law`:
 
-- **Dasgupta et al. (2022) (`:dasgupta2022`)**: Temperature- and composition-dependent solubility model (default for `VolatilesConfig`). Physical molecular dissolution depends on silicate melt major oxide composition ($x_{\text{SiO}_2}, x_{\text{Al}_2\text{O}_3}, x_{\text{TiO}_2}$), while chemical nitride dissolution incorporates total pressure $P_{\text{tot}}$ [$\text{GPa}$] and inverse temperature scaling ($5908 \sqrt{P_{\text{tot}}} / T$) alongside redox dependence ($1.6 \Delta\text{IW}$).
-- **Libourel et al. (2003) (`:libourel2003`)**: Reference magmatic parameterization (default for `MagmaOceanDegassingConfig` for backwards compatibility):
+- **[Dasgupta et al. (2022)](../reference/bibliography.md#Volatile-Degassing-Solubility-and-Retention) (`:dasgupta2022`)**: Temperature- and composition-dependent solubility model (default for `VolatilesConfig`). Physical molecular dissolution depends on silicate melt major oxide composition ($x_{\text{SiO}_2}, x_{\text{Al}_2\text{O}_3}, x_{\text{TiO}_2}$), while chemical nitride dissolution incorporates total pressure $P_{\text{tot}}$ [$\text{GPa}$] and inverse temperature scaling ($5908 \sqrt{P_{\text{tot}}} / T$) alongside redox dependence ($1.6 \Delta\text{IW}$).
+- **[Libourel et al. (2003)](../reference/bibliography.md#Volatile-Degassing-Solubility-and-Retention) (`:libourel2003`)**: Reference magmatic parameterization (default for `MagmaOceanDegassingConfig`):
 
 1. **Physical Molecular Dissolution ($\text{N}_2$)**: At oxidizing conditions, nitrogen dissolves as molecular dinitrogen, governed by Henry's law:
    $$w_{\text{phys}}^{\text{N}} = K_h \cdot f_{\text{N}_2} \quad [\text{ppm}]$$
@@ -197,7 +197,7 @@ When $\Delta\text{IW}$ decreases by $2$ (i.e., $f_{\text{O}_2}$ drops by two ord
 
 ### 3. Iron-Wüstite Oxygen Fugacity Buffer
 
-The 1-bar oxygen fugacity along the iron-wüstite buffer is evaluated following empirical calibrations (e.g. O'Neill 1988; Campbell et al. 2009):
+The 1-bar oxygen fugacity along the iron-wüstite buffer is evaluated following empirical calibrations ([O'Neill, 1988](../reference/bibliography.md#Thermodynamics-Redox-Buffers-and-Gas-Speciation); [Campbell et al., 2009](../reference/bibliography.md#Thermodynamics-Redox-Buffers-and-Gas-Speciation)):
 
 $$\log_{10}(f_{\text{O}_2} [\text{bar}]) = 6.541 - \frac{28164}{T} + \Delta\text{IW}$$
 
@@ -217,8 +217,8 @@ where $T_{\text{devol}} = 550.0\text{ K}$ is the characteristic devolatilization
 
 Beyond water and nitrogen, the complete volatile inventory includes carbon and sulfur species:
 
-- Carbon dissolves as neutral CO and CH₄ in reduced melts (Armstrong et al. 2015; Ardia et al. 2013; Yoshioka et al. 2019) and as carbonate in oxidized melts (Dixon et al. 1995). Carbon gas fugacities are physically limited by graphite saturation ($a_{\text{C}} = 1$) via the heterogeneous equilibria of French (1966) and Holloway et al. (1992).
-- Sulfur dissolves as sulfide (S²⁻) under reducing conditions and sulfate (SO₄²⁻) under oxidizing conditions (Boulliung & Wood 2022, 2023; Gaillard et al. 2022). Total dissolved sulfur is bounded by the Sulfur Content at Sulfide Saturation (O'Neill & Mavrogenes 2002; Smythe et al. 2017). When the sulfide saturation ceiling is enabled, dissolved sulfur is capped at this saturation limit.
+- Carbon dissolves as neutral CO and CH₄ in reduced melts ([Armstrong et al., 2015](../reference/bibliography.md#Volatile-Degassing-Solubility-and-Retention); [Ardia et al., 2013](../reference/bibliography.md#Volatile-Degassing-Solubility-and-Retention); [Yoshioka et al., 2019](../reference/bibliography.md#Volatile-Degassing-Solubility-and-Retention)) and as carbonate in oxidized melts ([Dixon et al., 1995](../reference/bibliography.md#Volatile-Degassing-Solubility-and-Retention)). Carbon gas fugacities are physically limited by graphite saturation ($a_{\text{C}} = 1$) via the heterogeneous equilibria of [French (1966)](../reference/bibliography.md#Thermodynamics-Redox-Buffers-and-Gas-Speciation) and [Holloway et al. (1992)](../reference/bibliography.md#Thermodynamics-Redox-Buffers-and-Gas-Speciation).
+- Sulfur dissolves as sulfide (S²⁻) under reducing conditions and sulfate (SO₄²⁻) under oxidizing conditions ([Boulliung and Wood, 2022](../reference/bibliography.md#Volatile-Degassing-Solubility-and-Retention); [Boulliung and Wood, 2023](../reference/bibliography.md#Volatile-Degassing-Solubility-and-Retention); [Gaillard et al., 2021](../reference/bibliography.md#Volatile-Degassing-Solubility-and-Retention)). Total dissolved sulfur is bounded by the Sulfur Content at Sulfide Saturation ([O'Neill and Mavrogenes, 2002](../reference/bibliography.md#Volatile-Degassing-Solubility-and-Retention); [Smythe et al., 2017](../reference/bibliography.md#Volatile-Degassing-Solubility-and-Retention)). When the sulfide saturation ceiling is enabled, dissolved sulfur is capped at this saturation limit.
 - Homogeneous chemical equilibrium for the ten-species system (H₂, H₂O, CO, CO₂, CH₄, N₂, NH₃, H₂S, S₂, SO₂) includes graphite saturation clipping and exact elemental quadratic partitioning for nitrogen and sulfur.
 
 The multi-species H-C-N-S solubility, speciation, and organic devolatilization routines are implemented in the physics module of `Erebus.jl` (`Erebus.Physics`). The simulation pipeline couples marker volatile exsolution to multi-species gas speciation, species-resolved atmospheric accumulation, and kinetic escape.
@@ -231,7 +231,7 @@ For benchmark comparisons across all four elemental systems, see the benchmark c
 
 ### 1. Solid Matrix Volatile Retention Floors in Nominally Anhydrous Minerals
 
-In classical melt solubility formulations (e.g., Burnham, 1979; Dixon et al., 1995), volatile solubility in silicate melt scales with pressure as $S_{\text{eq}} \propto \sqrt{P}$ or $S_{\text{eq}} \propto P$. Under decompression toward near-vacuum surface environments ($P \to 0$), these classical parameterizations predict that all dissolved volatiles exsolve into the fluid or vapor phase. However, laboratory analyses of natural mantle xenoliths, meteorites, and high-pressure experiments demonstrate that crystalline silicates retain trace volatile concentrations in crystal lattice defects within nominally anhydrous minerals (NAMs: olivine, pyroxenes) and refractory carbonaceous grains (Hirschmann et al., 2006; Peslier et al., 2017; Shcheka et al., 2006; Hirschmann, 2018; Li et al., 2013).
+In classical melt solubility formulations ([Burnham, 1979](../reference/bibliography.md#Volatile-Degassing-Solubility-and-Retention); [Dixon et al., 1995](../reference/bibliography.md#Volatile-Degassing-Solubility-and-Retention)), volatile solubility in silicate melt scales with pressure as $S_{\text{eq}} \propto \sqrt{P}$ or $S_{\text{eq}} \propto P$. Under decompression toward near-vacuum surface environments ($P \to 0$), these classical parameterizations predict that all dissolved volatiles exsolve into the fluid or vapor phase. However, laboratory analyses of natural mantle xenoliths, meteorites, and high-pressure experiments demonstrate that crystalline silicates retain trace volatile concentrations in crystal lattice defects within nominally anhydrous minerals (NAMs: olivine, pyroxenes) and refractory carbonaceous grains ([Hirschmann et al., 2006](../reference/bibliography.md#Volatile-Degassing-Solubility-and-Retention); [Peslier et al., 2017](../reference/bibliography.md#Volatile-Degassing-Solubility-and-Retention); [Shcheka et al., 2006](../reference/bibliography.md#Volatile-Degassing-Solubility-and-Retention); [Hirschmann, 2018](../reference/bibliography.md#Volatile-Degassing-Solubility-and-Retention); [Li et al., 2013](../reference/bibliography.md#Volatile-Degassing-Solubility-and-Retention)).
 
 To capture this physical behavior, `Erebus.jl` incorporates thermodynamic volatile retention floors. For each volatile species (H2O, C, N, S), a retention floor $C_{\text{ret}}$ defines the minimum volatile concentration retained in the solid matrix:
 
@@ -357,7 +357,9 @@ where $m_{\text{melt}, m} = m_{\text{sil}, m} F_m[m]$ is the silicate melt mass 
 
 ### 3. Melt-Scaled Retained Volatile Concentrations
 
-The equilibrium degassing solver determines the equilibrium volatile concentration in the melt phase, $X_i^{\text{melt}}$ [$\text{wt}\%$ or $\text{ppm}$]. When graphite saturation occurs ($M_{\text{graphite}} > 0$), precipitated graphite remains suspended in the magma ocean reservoir, so $X_{\text{C}}^{\text{melt}} = (M_{\text{melt,C}} + M_{\text{graphite}}) / M_{\text{melt,tot}} \times 10^6\text{ ppm}$. Because marker arrays store bulk silicate volatile concentrations, the updated marker concentrations scale with local melt fraction:
+The equilibrium degassing solver determines the equilibrium volatile concentration in the melt phase, $X_i^{\text{melt}}$ [$\text{wt}\%$ or $\text{ppm}$].
+When graphite saturation occurs ($M_{\text{graphite}} > 0$), dissolved carbon remains in `XCm` while precipitated solid graphite is stored separately on `X_graphite_m` (or `nC_graphite_m` when `redox.active = true`).
+Because marker arrays store bulk silicate volatile concentrations, the updated marker concentrations scale with local melt fraction:
 
 $$X_i[m] = X_i^{\text{melt}} \cdot F_m[m], \quad i \in \{\text{H}_2\text{O}, \text{C}, \text{N}, \text{S}\}$$
 
@@ -403,7 +405,7 @@ The dimensionless Jeans parameter $\lambda$ represents the ratio of gravitationa
 
 $$\lambda = \left(\frac{v_{\text{esc}}}{v_{\text{th}}}\right)^2 = \frac{G M m}{k_B T_{\text{exo}} R_{\text{exo}}}$$
 
-The classic kinetic Jeans escape flux $\Phi_{\text{Jeans}}$ [$\text{molecules}/(\text{m}^2\cdot\text{s})$] across the exobase radius $R_{\text{exo}}$ is given by Jeans (1925):
+The classic kinetic Jeans escape flux $\Phi_{\text{Jeans}}$ [$\text{molecules}/(\text{m}^2\cdot\text{s})$] across the exobase radius $R_{\text{exo}}$ is given by [Jeans (1925)](../reference/bibliography.md#Coupled-Atmospheres-Gas-Envelopes-and-Radiative-Equilibrium):
 
 $$\Phi_{\text{Jeans}} = \frac{n_{\text{exo}} v_{\text{th}}}{2 \sqrt{\pi}} (1 + \lambda) \exp(-\lambda)$$
 
@@ -539,7 +541,7 @@ The routine determines the atmospheric equilibrium oxygen fugacity $\log_{10} f\
 
 $$F(\log_{10} f\mathrm{O}_2) = \sum_{k} O_{\text{species}, k}(f\mathrm{O}_2) - M_{\text{O,elem}} = 0$$
 
-Inside each iteration, `solve_chnos_speciation` evaluates 10-species gas partial pressures subject to the French (1966) carbon-monoxide-dioxide-graphite saturation ceiling.
+Inside each iteration, `solve_chnos_speciation` evaluates 10-species gas partial pressures subject to the [French (1966)](../reference/bibliography.md#Thermodynamics-Redox-Buffers-and-Gas-Speciation) carbon-monoxide-dioxide-graphite saturation ceiling.
 When carbon exceeds gas-phase oxygen and hydrogen capacity, excess carbon precipitates into `atm_state.m_graphite` so all five volatile elements (H, C, N, O, S) satisfy relative mass conservation ($< 10^{-10}$ away from the trace-hydrogen graphite boundary, guarded at $\max(10^{-6}, 10\,\text{tol})$ relative).
 If $M_{\text{O,elem}}$ exceeds maximum stoichiometric oxidation capacity (`H2O`, `CO2`, `SO2`) when `handle_excess_O = false`, the solver throws a `ConvergenceError`.
 
@@ -547,11 +549,11 @@ If $M_{\text{O,elem}}$ exceeds maximum stoichiometric oxidation capacity (`H2O`,
 
 ## Convex Active-Set Multi-Species Atmospheric Escape Closure
 
-When planetesimals lose their atmospheres during or after disk clearing, stellar irradiation or internal heat drives hydrodynamic escape. In multi-component gas envelopes, light escaping species exert upward drag forces on heavier species through neutral collisions. Classical escape treatments (such as Zahnle & Kasting 1986) consider only binary mixtures with a dominant hydrogen carrier. `Erebus.jl` implements the general convex active-set multi-species hydrodynamic escape closure formulated by Attia & Lichtenberg (2026), resolving arbitrary $N$-component atmospheric mixtures without assuming a dominant carrier gas.
+When planetesimals lose their atmospheres during or after disk clearing, stellar irradiation or internal heat drives hydrodynamic escape. In multi-component gas envelopes, light escaping species exert upward drag forces on heavier species through neutral collisions. Classical escape treatments ([Zahnle and Kasting, 1986](../reference/bibliography.md#Coupled-Atmospheres-Gas-Envelopes-and-Radiative-Equilibrium)) consider only binary mixtures with a dominant hydrogen carrier. `Erebus.jl` implements the general convex active-set multi-species hydrodynamic escape closure formulated by [Attia and Lichtenberg (2026)](../reference/bibliography.md#Coupled-Atmospheres-Gas-Envelopes-and-Radiative-Equilibrium), resolving arbitrary $N$-component atmospheric mixtures without assuming a dominant carrier gas.
 
 ### 1. Multi-Component Momentum Balance
 
-In an $N$-component atmospheric flow subject to gravity and inter-species friction, momentum conservation for species $j$ follows the 1D Burgers-Stefan-Maxwell diffusion relations (Burgers 1969; Zahnle & Kasting 1986; Attia & Lichtenberg 2026):
+In an $N$-component atmospheric flow subject to gravity and inter-species friction, momentum conservation for species $j$ follows the 1D Burgers-Stefan-Maxwell diffusion relations ([Burgers, 1969](../reference/bibliography.md#Coupled-Atmospheres-Gas-Envelopes-and-Radiative-Equilibrium); [Zahnle and Kasting, 1986](../reference/bibliography.md#Coupled-Atmospheres-Gas-Envelopes-and-Radiative-Equilibrium); [Attia and Lichtenberg, 2026](../reference/bibliography.md#Coupled-Atmospheres-Gas-Envelopes-and-Radiative-Equilibrium)):
 
 $$-\frac{k_B T}{m_j} \frac{d \ln y_j}{d r} - g(r) - \sum_{k \ne j} \frac{k_B T}{b_{jk}} \frac{y_k}{m_j} (u_j - u_k) = 0$$
 
@@ -569,7 +571,7 @@ Total mass conservation requires that the sum of individual species mass fluxes 
 
 $$\sum_{j=1}^N m_j X_j w_j = \phi_{\text{base}}$$
 
-Because individual species escape fluxes must remain non-negative ($w_j \ge 0$), the physical flux distribution corresponds to the unique minimum of inter-species frictional dissipation subject to non-negativity constraints (Attia & Lichtenberg 2026):
+Because individual species escape fluxes must remain non-negative ($w_j \ge 0$), the physical flux distribution corresponds to the unique minimum of inter-species frictional dissipation subject to non-negativity constraints ([Attia and Lichtenberg, 2026](../reference/bibliography.md#Coupled-Atmospheres-Gas-Envelopes-and-Radiative-Equilibrium)):
 
 $$\min_{\mathbf{w} \ge 0} \frac{1}{4} \sum_{j=1}^N \sum_{k=1}^N \frac{X_j X_k}{b_{jk}} (w_j - w_k)^2 + \sum_{j=1}^N \frac{m_j g}{k_B T} X_j w_j \quad \text{subject to} \quad \sum_{j=1}^N m_j X_j w_j = \phi_{\text{base}}$$
 
@@ -596,9 +598,9 @@ $$b_{ij}(T) = b_{ij}(T_{\text{ref}}) \left(\frac{T}{T_{\text{ref}}}\right)^s$$
 with reference temperature $T_{\text{ref}} = 1000\text{ K}$ and temperature exponent $s = 0.75$.
 
 `Erebus.jl` incorporates:
-1. **91 atomic pairs** from Data S1 of Attia & Lichtenberg (2026), spanning H, He, C, N, O, Ne, Na, Mg, Si, S, Ar, Fe, Kr, and Xe.
-2. **Molecular pairs** from Zahnle & Kasting (2023) and Marrero & Mason (1972) for volatile gas mixtures ($\mathrm{H_2, H_2O, CO, CO_2, CH_4, N_2, NH_3, O_2, H_2S, SO_2, S_2}$).
-3. **Reduced-mass and diameter scaling** for untabulated species pairs following Zahnle & Kasting (2023, Eq. 10):
+1. **91 atomic pairs** from Data S1 of [Attia and Lichtenberg (2026)](../reference/bibliography.md#Coupled-Atmospheres-Gas-Envelopes-and-Radiative-Equilibrium), spanning H, He, C, N, O, Ne, Na, Mg, Si, S, Ar, Fe, Kr, and Xe.
+2. **Molecular pairs** from [Zahnle and Kasting (2023)](../reference/bibliography.md#Coupled-Atmospheres-Gas-Envelopes-and-Radiative-Equilibrium) and [Marrero and Mason (1972)](../reference/bibliography.md#Coupled-Atmospheres-Gas-Envelopes-and-Radiative-Equilibrium) for volatile gas mixtures ($\mathrm{H_2, H_2O, CO, CO_2, CH_4, N_2, NH_3, O_2, H_2S, SO_2, S_2}$).
+3. **Reduced-mass and diameter scaling** for untabulated species pairs following [Zahnle and Kasting (2023)](../reference/bibliography.md#Coupled-Atmospheres-Gas-Envelopes-and-Radiative-Equilibrium) Eq. 10:
    $$b_{ij}(1000\text{ K}) = b_{\text{anchor}} \sqrt{\frac{\mu_{\text{anchor}}}{\mu_{ij}}} \left(\frac{d_{\text{anchor}}}{d_i + d_j}\right)^2$$
    anchored to the $\mathrm{H_2}$ and $\mathrm{CO_2}$ reference pair ($b_{\text{anchor}} = 4.09\times 10^{21}\text{ m}^{-1}\text{s}^{-1}$, $d_{\mathrm{H}_2} = 289\text{ pm}$, $d_{\mathrm{CO}_2} = 330\text{ pm}$).
 
@@ -609,8 +611,8 @@ For each candidate active set $\mathcal{A}$, `Erebus.jl` solves the fixed-active
 ### 5. Classical Limits and Conservation Properties
 
 The convex active-set closure satisfies several exact analytical limits:
-- **Binary Crossover Equivalence**: In a binary mixture ($N = 2$), the solution matches the analytical crossover mass and drag equations of Hunten et al. (1987) and Zahnle & Kasting (1986).
-- **Ternary Analytic Reduction**: In a three-component mixture ($N = 3$), the solution reproduces the limiting flux relations of Zahnle et al. (1990) and matches numerical integrations of Gu & Chen (2023).
+- **Binary Crossover Equivalence**: In a binary mixture ($N = 2$), the solution matches the analytical crossover mass and drag equations of [Hunten et al. (1987)](../reference/bibliography.md#Coupled-Atmospheres-Gas-Envelopes-and-Radiative-Equilibrium) and [Zahnle and Kasting (1986)](../reference/bibliography.md#Coupled-Atmospheres-Gas-Envelopes-and-Radiative-Equilibrium).
+- **Ternary Analytic Reduction**: In a three-component mixture ($N = 3$), the solution reproduces the limiting flux relations of [Zahnle et al. (1990)](../reference/bibliography.md#Coupled-Atmospheres-Gas-Envelopes-and-Radiative-Equilibrium) and matches numerical integrations of [Gu and Chen (2023)](../reference/bibliography.md#Coupled-Atmospheres-Gas-Envelopes-and-Radiative-Equilibrium).
 - **Strict Mass Conservation**: The sum of escaping species mass fluxes identically satisfies $\sum_{j=1}^N m_j \Phi_j = \phi_{\text{base}}$ whenever $\phi_{\text{base}} > 0$.
 - **Carrier Independence**: The closure operates on any mixture composition. When hydrogen is absent or exhausted, the model continues to partition escape across the remaining volatile inventory.
 
@@ -625,20 +627,7 @@ When multi-species volatile mixtures (`volatile_mixture.active`) or refractory e
 
 During subsequent thermomechanical evolution, these inventories participate in metamorphic dehydration, hydrothermal circulation, multi-component solubility partitioning, and cold surface venting.
 
----
+**Where this is checked.** [Volatile Transport, Partitioning, Degassing, and Escape](../validation/volatile_transport.md) checks coupled core partitioning, magma-ocean degassing, serpentine venting, and crossover escape.
 
-## References
-
-- Attia, O., & Lichtenberg, T. (2026). Atmospheric evolution of rocky protoplanets. *Astronomy & Astrophysics*, in press.
-- Fu, R. R., & Elkins-Tanton, L. T. (2014). The fate of magmas in planetesimals and the retention of primitive chondritic crusts. *Earth and Planetary Science Letters*, 390, 128-137. [https://doi.org/10.1016/j.epsl.2013.12.047](https://doi.org/10.1016/j.epsl.2013.12.047)
-- Gerya, T. (2019). *Introduction to Numerical Geodynamic Modelling* (2nd ed.). Cambridge University Press.
-- Hunten, D. M., Pepin, R. O., & Walker, J. C. (1987). Mass fractionation in hydrodynamic escape. *Icarus*, 69(3), 532-549.
-- Kurokawa, H., Shibuya, T., Sekine, Y., Ehlmann, B. L., Usui, F., Kikuchi, S., & Yoda, M. (2022). Distant formation and differentiation of outer main belt asteroids and carbonaceous chondrite parent bodies. *AGU Advances*, 3(1), e2021AV000568.
-- Manga, M., & Wang, C.-Y. (2007). Pressurized oceans and eruptive mechanism for Enceladus. *Geophysical Research Letters*, 34(7), L07202.
-- Marrero, T. R., & Mason, E. A. (1972). Gaseous diffusion coefficients. *Journal of Physical and Chemical Reference Data*, 1(1), 3-118.
-- Neveu, M., Desch, S. J., & Castillo-Rogez, J. C. (2015). Core cracking and hydrothermal circulation can profoundly affect Ceres' geophysical evolution. *Journal of Geophysical Research: Planets*, 120(2), 123-154.
-- Washburn, E. W. (1924). The vapor pressure of ice and of water below the freezing point. *Monthly Weather Review*, 52(10), 488-490.
-- Young, E. D., Ash, R. D., England, P., & Rumble, D. (1999). Fluid flow in carbonaceous chondrite parent bodies and the origin of magnetites. *Science*, 286(5443), 1331-1335.
-- Zahnle, K. J., & Kasting, J. F. (1986). Mass fractionating fractionation in a hydrodynamic hydrogen flow. *Icarus*, 68(3), 462-480.
-- Zahnle, K. J., & Kasting, J. F. (2023). Chemical markers of atmospheric escape. *Icarus*, 390, 115318.
+For full citations and DOIs, see the [Bibliography and Citations](../reference/bibliography.md).
 

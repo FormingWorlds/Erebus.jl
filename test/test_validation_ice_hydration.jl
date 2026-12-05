@@ -447,7 +447,7 @@ const IH_SUITE_RECORD = normpath(
         @test isempty(errs_rep)
         @test run_ice_hydration_validation_check(IH_RECORD; bench=bench)
         @test run_validation_cli(["--check", IH_RECORD]; ice_hydration_bench=bench) == 0
-        @test [c.id for c in VALIDATION_CASES][end - 1] == "ice_hydration"
+        @test any(c -> c.id == "ice_hydration", VALIDATION_CASES)
         empty_bench = (; runs=Dict{Int,Any}(), metrics=Dict{String,Float64}())
         @test !first(IHV.check_validation_reproducibility(empty_bench, IH_RECORD))
 

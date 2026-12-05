@@ -385,6 +385,8 @@ This update runs on telemetry, snapshot, and active hydrothermal steps.
 Hydrothermal convection uses `rcore` as the inner core boundary to suppress porous water flow inside segregated metal cores ($r_m \le r_{\text{core}}$).
 Separately, `compute_core_radius` converts a compact metallic mass $M_{\text{core,metal}}$ at density $\rho_{\text{metal}}$ and $\phi_{\text{pack}}$ to an equivalent radius; the time loop does not call this helper.
 
+**Where this is checked.** [Volatile Transport, Partitioning, Degassing, and Escape](../validation/volatile_transport.md) checks coupled metal-silicate partitioning and core volatile sequestration.
+
 ---
 
 ## Normative Accessory Mineral Tracking and Meteorite Diagnostics
