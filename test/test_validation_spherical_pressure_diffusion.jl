@@ -1076,6 +1076,7 @@ end
                     core_formation_bench=empty_bench,
                     ice_hydration_bench=empty_bench,
                     hydrothermal_flow_bench=empty_bench,
+                    volatile_transport_bench=empty_bench,
                 ),
             )
             @test no_arg.value == 1

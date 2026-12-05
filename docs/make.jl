@@ -61,6 +61,7 @@ makedocs(;
             "Core Formation" => "validation/core_formation.md",
             "Ice, Hydration & Dehydration" => "validation/ice_hydration.md",
             "Hydrothermal Convection & Spherical Cell Flow" => "validation/hydrothermal_flow.md",
+            "Volatile Transport, Partitioning & Escape" => "validation/volatile_transport.md",
         ],
         "Reference" => [
             "Configuration Schema" => "reference/config_schema.md",
