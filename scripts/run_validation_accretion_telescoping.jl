@@ -90,8 +90,8 @@ function write_1d_profiles_and_curves(outdir::String)
             EMBRYO_T_AMB_K
         else
             impact_burial_temperature_1d(
-            r, EMBRYO_T_AMB_K, EMBRYO_H_IMPACT, EMBRYO_CP_J_KGK, EMBRYO_RHO_KG_M3
-        )
+                r, EMBRYO_T_AMB_K, EMBRYO_H_IMPACT, EMBRYO_CP_J_KGK, EMBRYO_RHO_KG_M3
+            )
         end for r in r_emb
     ]
     write_csv(

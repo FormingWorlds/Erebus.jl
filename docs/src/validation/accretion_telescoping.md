@@ -55,7 +55,7 @@ Expand the box below for all physical constants, boundary settings, and phase-ch
     - It grows linearly in radius (`mode = :linear_radius`) to $R_f = 45$ km from $t_{\text{start}} = 0.75$ Myr over $\Delta t_{\text{acc}} = 2.20$ Myr, then cools for `0.20` Myr (`60` steps of `40000` yr to `3.15` Myr) at `T_ambient = 70` K (`surface_temperature = :sticky_air`).
     - Accreted material uses pore-ice fraction $\phi_{\text{acc}} = 0.55$ (`W/R = 0.37`), rock density `3300` $\text{kg/m}^3$, ice/water density `1000` $\text{kg/m}^3$, bulk density `2035` $\text{kg/m}^3$, rock conductivity `2.0` W/(m K), water conductivity `0.56` W/(m K), and $^{26}\text{Al}/^{27}\text{Al} = 5.25 \times 10^{-5}$ (`porosity.model = :none`).
     - Phase transitions include `273` K pore-ice fusion (`dT_ice = 8` K, $L_f = 333.55$ kJ/kg), mode-`9` exothermic serpentinization above `281` K ($\Delta H = 57552$ J/mol, $\tau_{\text{rxn}} = 25000$ yr), and univariant antigorite dehydration near `773` K (`dT_dehydration = 15` K).
-    - The rapid dry embryo case grows from $R_0 = 150$ km to $R_f = 380$ km in `10` steps of `1000` yr (`L_init = 560` km to `1120` km, `h_impact = 0.40`, `hr_al = false`, `T_ambient = 150` K, $\rho = 3300$ $\text{kg/m}^3$, $c_p = 1000$ J/(kg K)).
+    - The rapid dry embryo case grows from $R_0 = 150$ km to $R_f = 380$ km in `10` steps of `1000` yr (`L_init = 560` km to `1120` km, `h_impact = 0.40`, $v_\infty = 0$ m/s, `hr_al = false`, `T_ambient = 150` K, $\rho = 3300$ $\text{kg/m}^3$, $c_p = 1000$ J/(kg K)).
 
 ---
 
@@ -178,7 +178,7 @@ Longer accretion durations add outer shells after $^{26}$Al decay, monotonically
 Author-supplied Stage-1 profiles from [Kimura et al., 2026](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport) Case `#051` fix the pre-segregation radial temperatures at `1.20` and `1.40` Myr and the `1.21` Myr central ice-melting onset.
 When the accretional Peclet number $R \dot{R} / \kappa \gg 1$ (for thermal diffusivity $\kappa$ in $\text{m}^2/\text{s}$) and radiogenic heating is off, buried impact heat follows the exact quadratic profile ([Sramek et al., 2012](../reference/bibliography.md#Planetesimal-Accretion-and-Growth-Dynamics)):
 
-$$T(r) = T_{\text{amb}} + \frac{h_{\text{impact}}}{c_p}\left(\frac{4}{3}\pi G \rho_{\text{bulk}} r^2 + \frac{1}{2}v_\infty^2\right), \qquad \Delta H_{\text{imp}} = \frac{16}{15}\pi^2 G \rho_{\text{bulk}}^2 h_{\text{impact}} \left(R_f^5 - R_0^5\right)$$
+$$T(r) = T_{\text{amb}} + \frac{h_{\text{impact}}}{c_p}\left(\frac{4}{3}\pi G \rho_{\text{bulk}} r^2 + \frac{1}{2}v_\infty^2\right), \qquad \Delta H_{\text{imp}} = \frac{16}{15}\pi^2 G \rho_{\text{bulk}}^2 h_{\text{impact}} \left(R_f^5 - R_0^5\right) + \frac{2}{3}\pi \rho_{\text{bulk}} h_{\text{impact}} v_\infty^2 \left(R_f^3 - R_0^3\right)$$
 
 **Why it matters.**
 Accretion duration governs whether asteroids differentiate or retain primitive cold lids, while impact-energy burial warms the outer mantles of Moon-to-Mars-sized embryos before core formation ([Merk et al., 2002](../reference/bibliography.md#Planetesimal-Accretion-and-Growth-Dynamics); [Sramek et al., 2012](../reference/bibliography.md#Planetesimal-Accretion-and-Growth-Dynamics)).
@@ -197,8 +197,8 @@ Accretion duration governs whether asteroids differentiate or retain primitive c
 ```
 
 **How to read the plot.**
-Panel (a, left) shows normalized cold-lid thickness $\Delta r_{\text{lid}} / R_f$ rising and dry-core fraction $r_{\text{dry}} / R_f$ shrinking as $\Delta t_{\text{acc}}$ increases from `0.02` to `2.50` Myr, with 2-D `Nx = 65` markers tracking the 1-D curves.
-Panel (b, middle) compares the 1-D continuum model (lines) with [Kimura et al., 2026](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport) Case `#051` points (markers) at `1.20` Myr ($R = 50$ km) and in the unmelted `80` to `100` km outer shell at `1.40` Myr.
+Panel (a, left) shows normalized cold-lid thickness $\Delta r_{\text{lid}} / R_f$ rising and dry-core fraction $r_{\text{dry}} / R_f$ shrinking as $\Delta t_{\text{acc}}$ increases from `0.02` to `2.50` Myr along the 1-D curve, with 2-D `Nx = 65` markers at `0.02`, `1.20`, and `2.20` Myr.
+Panel (b, middle) compares the 1-D continuum model (lines) with [Kimura et al., 2026](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport) Case `#051` points (markers) at `1.20` Myr ($R = 50$ km) and across the `5` outer-shell points from `80` to `100` km at `1.40` Myr (whose `3` interior cold-lid points at `89.98`, `94.99`, and `98.00` km enter the RMSE bound).
 Panel (c, right) shows 2-D `Nx = 33->65` embryo shell temperatures matching the analytical quadratic curve outside the isothermal `150` km seed.
 
 **Known limit.**
@@ -211,7 +211,7 @@ In the `10`-step embryo test, `advance_accretion_boundary!` evaluates gravitatio
     - Tolerance:
         - duration and geometry suite (`accretion_telescoping_suite.toml`): strict monotonic cold-lid growth for $\Delta t_{\text{acc}} = 0.02, 1.20, 2.20$ Myr, warmer peak $T_c$ in 2-D disk than 3-D sphere, and zone/temperature parity within `metric_limit`;
         - Kimura `#051` Stage 1: `1.20` Myr central temperature error at most `15.0` K, `1.40` Myr interior cold-lid (`89.98` to `98.00` km) RMSE at most `8.0` K (rejecting a constant `70` K profile above `15.0` K), and central `273` K onset within `0.05` Myr of `1.21` Myr;
-        - embryo impact burial: radial shell $T(r)$ relative $L_2$ error over $180 \le r \le 355$ km at most `0.035`, temperature-rise $\Delta T(r)$ relative $L_2$ error at most `0.10`, 3-D deposited enthalpy error at most `0.095` (`0.10` at coarse `Nx = 33`), and `h_impact = 0` isothermal control drift at most `1.0e-6` K.
+        - embryo impact burial: radial shell $T(r)$ relative $L_2$ error over $180 \le r \le 355$ km at most `0.035`, temperature-rise $\Delta T(r)$ relative $L_2$ error at most `0.10`, 3-D deposited enthalpy error at most `0.095`, and `h_impact = 0` isothermal control drift at most `1.0e-6` K.
     - Test id: testsets "Case 3" and "Case 4" in `test/test_validation_accretion_telescoping.jl`.
     - Command: `julia --project=. tools/check_validation.jl --check benchmarks/records/accretion_telescoping_suite.toml`.
 

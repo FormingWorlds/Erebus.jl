@@ -107,8 +107,7 @@ const AT_SUITE_RECORD = joinpath(
 
         @test abs(r180.T_centre_final - r360.T_centre_final) <
             abs(r90.T_centre_final - r360.T_centre_final)
-        @test abs(r180.cold_lid_m - r360.cold_lid_m) <=
-            abs(r90.cold_lid_m - r360.cold_lid_m) + 25.0
+        @test abs(r180.cold_lid_m - r360.cold_lid_m) < abs(r90.cold_lid_m - r360.cold_lid_m)
         @test isapprox(r_dt_half.T_centre_final, r180.T_centre_final; atol=4.5)
         @test isapprox(r_dt_half.cold_lid_m, r180.cold_lid_m; atol=600.0)
         @test 0.0 <= r360.enthalpy_residual <= ATV.ENTHALPY_RESIDUAL_1D_LIMIT
@@ -168,7 +167,7 @@ const AT_SUITE_RECORD = joinpath(
         @test imp.telescope_level == 1
         @test 0.0 <= imp.shell_profile_rel_l2 <= 0.035
         @test 0.0 <= imp.shell_dT_rel_l2 <= 0.10
-        @test 0.0 <= imp.deposited_enthalpy_rel_err <= 0.10
+        @test 0.0 <= imp.deposited_enthalpy_rel_err <= 0.095
         @test imp.T_outer_shell_K > imp.T_seed_mean_K + 20.0
         @test isapprox(imp.no_impact_max_dT_K, 0.0; atol=1.0e-6)
 
@@ -187,9 +186,7 @@ const AT_SUITE_RECORD = joinpath(
         ctrls = ATV.evaluate_accretion_controls()
         @test ctrls.protracted_cold_lid_frac > ctrls.instant_cold_lid_frac + 0.12
         @test ctrls.protracted_Tc_max_K < ctrls.instant_Tc_max_K - 25.0
-        @test 2_000.0 <=
-            abs(ctrls.safronov_R_mid_m - ctrls.linear_R_mid_m) <=
-            ATV.R_FINAL_CASE
+        @test 2_000.0 <= abs(ctrls.safronov_R_mid_m - ctrls.linear_R_mid_m) <= 20_000.0
         @test isapprox(ctrls.dry_control_XW_max, 0.0; atol=1.0e-14)
         @test 0.90 <= ctrls.hydrous_control_XW_max <= 1.0
         @test 8_000.0 <= ctrls.hydrous_control_r_dry_m <= ATV.R_FINAL_CASE
@@ -352,7 +349,7 @@ const AT_SUITE_RECORD = joinpath(
         )
             p = joinpath(assets_dir, stem)
             @test isfile(p)
-            @test 2_000 <= filesize(p) <= 10_000_000
+            @test 20_000 <= filesize(p) <= 500_000
             @test occursin(stem, scripts_readme)
         end
     end
