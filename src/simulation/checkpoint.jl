@@ -762,13 +762,15 @@ end
     save_state(output_dir::AbstractString, state::SimulationState, coords::GridCoordinates, cfg::SimulationConfig)
 
 Serialize simulation state, grid coordinates, and configuration to a JLD2 checkpoint archive.
-Emits checkpoint schema version 2.
+Emits checkpoint schema version 2, including `dt_reduced_by_maxDT` and `dt_post_step`.
 """
 function save_state(
     output_dir::AbstractString,
     state::SimulationState,
     coords::GridCoordinates,
-    cfg::SimulationConfig,
+    cfg::SimulationConfig;
+    dt_reduced_by_maxDT::Bool=false,
+    dt_post_step::Union{Nothing,Real}=nothing,
 )
     filepath = if endswith(output_dir, ".jld2")
         output_dir
@@ -803,6 +805,8 @@ function save_state(
         f["coords"] = coords
         f["timestep"] = state.timestep
         f["dt"] = state.dt
+        f["dt_reduced_by_maxDT"] = dt_reduced_by_maxDT
+        f["dt_post_step"] = dt_post_step === nothing ? state.dt : Float64(dt_post_step)
         f["timesum"] = state.timesum
         f["marknum"] = length(state.markers)
         f["phim0"] = cfg.thermodynamics.phim0
@@ -1382,4 +1386,31 @@ function load_simulation_state(
     )
 
     return (state, coords, effective_cfg)
+end
+
+"""
+Load post-step `dt_reduced_by_maxDT` flag and post-step `dt` from a checkpoint archive when restarting.
+
+$(SIGNATURES)
+
+# Arguments
+- `restart_from`: Checkpoint archive path (`""` on fresh runs).
+- `fallback_dt`: Default `state.dt` [s] when checkpoint lacks `dt_post_step`.
+
+# Returns
+- `Tuple{Bool,Float64}`: `(dt_reduced_by_maxDT, dt_post_step)`.
+"""
+function _load_restart_dt_state(
+    restart_from::AbstractString, fallback_dt::Float64
+)::Tuple{Bool,Float64}
+    isempty(restart_from) && return (false, fallback_dt)
+    return jldopen(restart_from, "r") do f
+        red = haskey(f, "dt_reduced_by_maxDT") ? Bool(f["dt_reduced_by_maxDT"]) : false
+        dt_p = if red && haskey(f, "dt_post_step")
+            Float64(f["dt_post_step"])
+        else
+            fallback_dt
+        end
+        return (red, dt_p)
+    end
 end

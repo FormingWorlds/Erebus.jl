@@ -725,5 +725,251 @@ using JLD2
         n_before = length(markers_ma)
         n_after = telescope_marker_arrays!(markers_ma; old_coords=c5, new_coords=c9)
         @test n_after == n_before + ((8 * 8) - (4 * 4)) * 16
+        @test isapprox(markers_ma.core.tkm[end], 250.0; rtol=1e-12)
+        c17 = compute_telescoped_coordinates(c9)
+        telescope_marker_arrays!(
+            markers_ma; old_coords=c9, new_coords=c17, cfg=SimulationConfig()
+        )
+        @test isapprox(
+            markers_ma.core.tkm[end], SimulationConfig().materials.tkm0[3]; rtol=1e-12
+        )
+        c33 = compute_telescoped_coordinates(c17)
+        telescope_marker_arrays!(
+            markers_ma;
+            old_coords=c17,
+            new_coords=c33,
+            cfg=SimulationConfig(),
+            T_ambient=77.0,
+        )
+        @test isapprox(markers_ma.core.tkm[end], 77.0; rtol=1e-12)
+    end
+
+    # ---------------------------------------------------------------------
+    # 11. Multi-Level Jump, Pre-Step Wall Safety, Ambient Sticky-Air Continuity, & DTmax Restart Parity
+    # ---------------------------------------------------------------------
+    @testset "Multi-Level Telescoping, Pre-Step Expansion, Sticky-Air T, and DTmax Restart" begin
+        # Crossing two telescoping thresholds in one step expands twice (level = 2, Nx = 65)
+        cfg_jump = SimulationConfig(;
+            grid=GridConfig(Nx=17, Ny=17, xsize=50_000.0, ysize=50_000.0),
+            geometry=GeometryConfig(
+                rplanet=20_000.0, rcrust=20_000.0, xcenter=25_000.0, ycenter=25_000.0
+            ),
+            time=TimeConfig(
+                dt_initial=1.0e5, dt_longest=1.0e5, start_time=0.0, endtime=1.0e6, n_steps=1
+            ),
+            solver=SolverConfig(randomize_composition=false),
+            thermodynamics=ThermalConfig(
+                hr_al=false, hr_fe=false, phim0=1.0e-4, ice_latent_heat=false
+            ),
+            materials=MaterialConfig(
+                tkm0=[200.0, 200.0, 200.0],
+                XWsolidm_init=[0.0, 0.0, NaN],
+                kphim0=[1.0e-18, 1.0e-18, 1.0e-18],
+            ),
+            poroelasticity=PoroelasticConfig(phimin=1.0e-4),
+            accretion=AccretionConfig(
+                active=true,
+                mode=:linear_radius,
+                R_initial=20_000.0,
+                R_target=38_000.0,
+                M_initial=(4.0 / 3.0) * pi * (20_000.0^3) * 3000.0,
+                M_target=(4.0 / 3.0) * pi * (38_000.0^3) * 3000.0,
+                rho_bulk=3000.0,
+                dR_dt_constant=18_000.0 / (1.0e5 * Erebus.SEC_PER_YEAR),
+                t_start_myr=0.0,
+                t_duration_myr=1.0,
+                h_impact=0.0,
+                phi_accreted=1.0e-4,
+                snowline_coupling=false,
+            ),
+            telescoping=TelescopingConfig(
+                active=true, r_threshold_fraction=0.70, max_telescope_levels=4
+            ),
+            disk=DiskConfig(enabled=true, t_ambient=200.0),
+            output=OutputConfig(mode=:telemetry),
+        )
+        mktempdir() do tmp_j
+            st_j = simulation_loop(cfg_jump; output_path=tmp_j)
+            @test st_j.accumulators.telescope_level == 2
+            @test size(st_j.grids.ETA) == (65, 65)
+            @test isapprox(st_j.accumulators.rplanet, 38_000.0; rtol=1e-12)
+        end
+
+        # Pre-step telescoping prevents wall clipping when R0 + dR exceeds half the domain width
+        cfg_wall = SimulationConfig(;
+            grid=GridConfig(Nx=17, Ny=17, xsize=45_000.0, ysize=45_000.0),
+            geometry=GeometryConfig(
+                rplanet=20_000.0, rcrust=20_000.0, xcenter=22_500.0, ycenter=22_500.0
+            ),
+            time=TimeConfig(
+                dt_initial=1.0e5, dt_longest=1.0e5, start_time=0.0, endtime=1.0e6, n_steps=1
+            ),
+            solver=SolverConfig(randomize_composition=false),
+            thermodynamics=ThermalConfig(
+                hr_al=false, hr_fe=false, phim0=1.0e-4, ice_latent_heat=false
+            ),
+            materials=MaterialConfig(
+                tkm0=[200.0, 200.0, 200.0],
+                XWsolidm_init=[0.0, 0.0, NaN],
+                kphim0=[1.0e-18, 1.0e-18, 1.0e-18],
+            ),
+            poroelasticity=PoroelasticConfig(phimin=1.0e-4),
+            accretion=AccretionConfig(
+                active=true,
+                mode=:linear_radius,
+                R_initial=20_000.0,
+                R_target=25_000.0,
+                M_initial=(4.0 / 3.0) * pi * (20_000.0^3) * 3000.0,
+                M_target=(4.0 / 3.0) * pi * (25_000.0^3) * 3000.0,
+                rho_bulk=3000.0,
+                dR_dt_constant=5_000.0 / (1.0e5 * Erebus.SEC_PER_YEAR),
+                t_start_myr=0.0,
+                t_duration_myr=1.0,
+                h_impact=0.0,
+                phi_accreted=1.0e-4,
+                snowline_coupling=false,
+            ),
+            telescoping=TelescopingConfig(
+                active=true, r_threshold_fraction=0.70, max_telescope_levels=4
+            ),
+            disk=DiskConfig(enabled=true, t_ambient=200.0),
+            output=OutputConfig(mode=:telemetry),
+        )
+        mktempdir() do tmp_w
+            st_w = simulation_loop(cfg_wall; output_path=tmp_w)
+            c = st_w.markers.core
+            A_m = ((90_000.0 / 32.0)^2) / 16.0
+            V_rock = sum(c.w3d_m[m] * A_m for m in eachindex(c.tm) if c.tm[m] < 3)
+            V_exact = (4.0 / 3.0) * pi * (25_000.0^3)
+            @test isapprox(V_rock, V_exact; rtol=0.025)
+        end
+
+        # Post-telescope sticky-air temperature holds disk t_ambient on an isothermal step
+        cfg_bg = SimulationConfig(;
+            grid=GridConfig(Nx=17, Ny=17, xsize=50_000.0, ysize=50_000.0),
+            geometry=GeometryConfig(
+                rplanet=15_000.0, rcrust=15_000.0, xcenter=25_000.0, ycenter=25_000.0
+            ),
+            time=TimeConfig(
+                dt_initial=5.0e4, dt_longest=5.0e4, start_time=0.0, endtime=1.0e6, n_steps=1
+            ),
+            solver=SolverConfig(randomize_composition=false),
+            thermodynamics=ThermalConfig(
+                hr_al=false, hr_fe=false, phim0=1.0e-4, ice_latent_heat=false
+            ),
+            materials=MaterialConfig(
+                tkm0=[70.0, 70.0, 170.0],
+                XWsolidm_init=[0.0, 0.0, NaN],
+                etasolidm=[1.0e24, 1.0e24, 1.0e20],
+                etasolidmm=[1.0e24, 1.0e24, 1.0e20],
+                cohessolidm=[1.0e15, 1.0e15, 1.0e15],
+                tenssolidm=[1.0e15, 1.0e15, 1.0e15],
+                rhosolidm=[3000.0, 3000.0, 1.0],
+                rhofluidm=[1000.0, 1000.0, 1.0],
+                kphim0=[1.0e-18, 1.0e-18, 1.0e-18],
+            ),
+            poroelasticity=PoroelasticConfig(phimin=1.0e-4),
+            accretion=AccretionConfig(
+                active=true,
+                mode=:linear_radius,
+                R_initial=15_000.0,
+                R_target=30_000.0,
+                M_initial=(4.0 / 3.0) * pi * (15_000.0^3) * 3000.0,
+                M_target=(4.0 / 3.0) * pi * (30_000.0^3) * 3000.0,
+                rho_bulk=3000.0,
+                dR_dt_constant=5_000.0 / (5.0e4 * Erebus.SEC_PER_YEAR),
+                t_start_myr=0.0,
+                t_duration_myr=1.0,
+                h_impact=0.0,
+                phi_accreted=1.0e-4,
+                snowline_coupling=false,
+            ),
+            telescoping=TelescopingConfig(
+                active=true, r_threshold_fraction=0.70, max_telescope_levels=3
+            ),
+            disk=DiskConfig(enabled=true, t_ambient=70.0),
+            output=OutputConfig(mode=:snapshots, savematstep=1),
+        )
+        mktempdir() do tmp_bg
+            st_bg = simulation_loop(cfg_bg; output_path=tmp_bg)
+            @test st_bg.accumulators.telescope_level == 1
+            @test isapprox(st_bg.grids.tk2[1, 1], 70.0; atol=1e-10)
+            @test isapprox(st_bg.markers.core.tkm[end], 70.0; atol=1e-10)
+            d1 = JLD2.load(joinpath(tmp_bg, "output_00001.jld2"))
+            @test isapprox(d1["tk2"][1, 1], 70.0; atol=1e-10)
+            @test isapprox(d1["tkm"][end], 70.0; atol=1e-10)
+        end
+
+        # Checkpoint restart after telescoping and DTmax step cut matches uninterrupted trajectory
+        cfg_rst = SimulationConfig(;
+            grid=GridConfig(Nx=17, Ny=17, xsize=50_000.0, ysize=50_000.0),
+            geometry=GeometryConfig(
+                rplanet=15_000.0, rcrust=15_000.0, xcenter=25_000.0, ycenter=25_000.0
+            ),
+            time=TimeConfig(
+                dt_initial=5.0e4,
+                dt_longest=1.0e5,
+                dtcoefup=1.5,
+                DTmax=2.0,
+                start_time=0.0,
+                endtime=2.0e6,
+                n_steps=2,
+            ),
+            solver=SolverConfig(
+                randomize_composition=false, max_thermochemical_iterations=50
+            ),
+            thermodynamics=ThermalConfig(
+                hr_al=true,
+                hr_fe=false,
+                ratio_al=5.0e-5,
+                phim0=1.0e-4,
+                ice_latent_heat=false,
+            ),
+            materials=MaterialConfig(
+                tkm0=[70.0, 70.0, 70.0],
+                XWsolidm_init=[0.0, 0.0, NaN],
+                etasolidm=[1.0e24, 1.0e24, 1.0e20],
+                etasolidmm=[1.0e24, 1.0e24, 1.0e20],
+                cohessolidm=[1.0e15, 1.0e15, 1.0e15],
+                tenssolidm=[1.0e15, 1.0e15, 1.0e15],
+                rhosolidm=[3000.0, 3000.0, 1.0],
+                rhofluidm=[1000.0, 1000.0, 1.0],
+                kphim0=[1.0e-18, 1.0e-18, 1.0e-18],
+            ),
+            poroelasticity=PoroelasticConfig(phimin=1.0e-4),
+            accretion=AccretionConfig(
+                active=true,
+                mode=:linear_radius,
+                R_initial=15_000.0,
+                R_target=18_000.0,
+                M_initial=(4.0 / 3.0) * pi * (15_000.0^3) * 3000.0,
+                M_target=(4.0 / 3.0) * pi * (18_000.0^3) * 3000.0,
+                rho_bulk=3000.0,
+                dR_dt_constant=3_000.0 / (400.0 * Erebus.SEC_PER_YEAR),
+                t_start_myr=0.0,
+                t_duration_myr=0.0004,
+                h_impact=0.0,
+                phi_accreted=1.0e-4,
+                snowline_coupling=false,
+            ),
+            telescoping=TelescopingConfig(
+                active=true, r_threshold_fraction=0.70, max_telescope_levels=3
+            ),
+            disk=DiskConfig(enabled=true, t_ambient=70.0),
+            output=OutputConfig(mode=:snapshots, savematstep=1),
+        )
+        mktempdir() do tmp_r
+            dir_full = joinpath(tmp_r, "full")
+            dir_res = joinpath(tmp_r, "res")
+            st_full = simulation_loop(cfg_rst; output_path=dir_full)
+            ckpt1 = joinpath(dir_full, "output_00001.jld2")
+            @test JLD2.load(ckpt1, "dt_reduced_by_maxDT")
+            st_res = simulation_loop(cfg_rst; output_path=dir_res, restart_from=ckpt1)
+            @test isapprox(st_res.timesum, st_full.timesum; rtol=1e-14)
+            @test isapprox(st_res.dt, st_full.dt; rtol=1e-14)
+            @test maximum(abs.(st_res.grids.tk2 .- st_full.grids.tk2)) <= 1.0e-13
+            @test maximum(abs.(st_res.markers.core.tkm .- st_full.markers.core.tkm)) <=
+                1.0e-13
+        end
     end
 end

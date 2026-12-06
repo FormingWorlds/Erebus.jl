@@ -324,7 +324,7 @@ The mathematical foundations, constitutive formulations, and numerical technique
   [https://doi.org/10.1016/0019-1035(89)90038-9](https://doi.org/10.1016/0019-1035(89)90038-9)  
   *Thermal modeling of ice melting, exothermic aqueous alteration, and hydrothermal heat transport in carbonaceous planetesimals.*
 
-- **Kimura, J., Satoh, R., Terada, K., & Sasaki, S. (2026)**. Growth and thermal evolution of icy planetesimals. *Earth, Planets and Space*, 78(1), 32.  
+- **Kimura, J., Sato, R., Terada, K., & Sasaki, S. (2026)**. Growth and thermal evolution of icy planetesimals. *Earth, Planets and Space*, 78(1), 32.  
   [https://doi.org/10.1186/s40623-025-02348-w](https://doi.org/10.1186/s40623-025-02348-w)  
   *Coupled thermal evolution of icy planetesimals with anhydrous-olivine volume scaling of radiogenic heating (Eq. 22), pore-ice melting at 273 K, liquid-water-triggered serpentinization, and serpentine dehydration near 773 K.*
 
@@ -384,12 +384,20 @@ The mathematical foundations, constitutive formulations, and numerical technique
   [https://doi.org/10.1051/0004-6361/201834174](https://doi.org/10.1051/0004-6361/201834174)  
   *Demonstrates that bodies born from streaming instability grow by mutual planetesimal collisions before reaching the pebble accretion settling regime.*
 
+- **Merk, R., Breuer, D., & Spohn, T. (2002)**. Numerical Modeling of 26Al-Induced Radioactive Melting of Asteroids Considering Accretion. *Icarus*, 159(1), 183-191.  
+  [https://doi.org/10.1006/icar.2002.6872](https://doi.org/10.1006/icar.2002.6872)  
+  *Coupled spherical heat conduction and continuous planetesimal accretion demonstrating suppression of peak interior temperatures and preservation of unmelted outer layers when accretion spans multiple 26Al half-lives.*
+
 - **Ormel, C. W., & Klahr, H. H. (2010)**. The effect of gas drag on the growth of protoplanets. Analytical expressions for the accretion of small bodies in laminar disks. *Astronomy & Astrophysics*, 520, A43.  
   [https://doi.org/10.1051/0004-6361/201014903](https://doi.org/10.1051/0004-6361/201014903)  
   *Analytical derivation of 2D and 3D pebble accretion regimes and capture cross-sections in laminar protoplanetary disks.*
 
 - **Safronov, V. S. (1972)**. *Evolution of the protoplanetary cloud and formation of the earth and the planets*. Translated from Russian, Israel Program for Scientific Translations, Jerusalem. NASA-TT-F-677.  
   *Foundational theory of planetesimal collision swarms, velocity dispersion evolution, and gravitational focusing parameterization.*
+
+- **Šrámek, O., Milelli, L., Ricard, Y., & Labrosse, S. (2012)**. Thermal evolution and differentiation of planetesimals and planetary embryos. *Icarus*, 217(1), 339-354.  
+  [https://doi.org/10.1016/j.icarus.2011.11.021](https://doi.org/10.1016/j.icarus.2011.11.021)  
+  *Two-phase compaction, radiogenic heating, and accretional impact energy burial producing inverted subsurface thermal profiles in growing planetary embryos.*
 
 - **Visser, R. G., & Ormel, C. W. (2016)**. On the growth of pebble-accreting planetesimals. *Astronomy & Astrophysics*, 586, A66.  
   [https://doi.org/10.1051/0004-6361/201527361](https://doi.org/10.1051/0004-6361/201527361)  

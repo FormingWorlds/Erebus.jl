@@ -1,6 +1,96 @@
 # Planetary accretion step: mass addition, impact heating, and boundary advance
 
 """
+    _compute_accretion_step_increments(
+        timesum, dt, rplanet_0, M_planet_0, acc_cfg, disk_cfg=DiskConfig();
+        yearlength=SEC_PER_YEAR,
+    )::Tuple{Float64,Float64}
+
+Compute mutually target-clamped planetesimal mass and radius increments `(dM_acc, dR_acc)`
+over the active overlap `[timesum, timesum + dt] ∩ [t_start, t_end]`.
+
+Parameters
+----------
+timesum : Real
+    Step-start simulation time [s].
+dt : Real
+    Step duration [s].
+rplanet_0 : Real
+    Step-start planetesimal radius [m].
+M_planet_0 : Real
+    Step-start planetesimal mass [kg].
+acc_cfg : AccretionConfig
+    Accretion configuration struct.
+disk_cfg : DiskConfig, optional
+    Disk configuration struct (default: `DiskConfig()`).
+yearlength : Real, optional
+    Seconds per model year [s] (default: `SEC_PER_YEAR`).
+
+Returns
+-------
+Tuple{Float64,Float64}
+    `(dM_acc, dR_acc)` in `[kg, m]`.
+"""
+function _compute_accretion_step_increments(
+    timesum::Real,
+    dt::Real,
+    rplanet_0::Real,
+    M_planet_0::Real,
+    acc_cfg::AccretionConfig,
+    disk_cfg::DiskConfig=DiskConfig();
+    yearlength::Real=SEC_PER_YEAR,
+)::Tuple{Float64,Float64}
+    t0 = Float64(timesum)
+    dt_val = Float64(dt)
+    R0 = Float64(rplanet_0)
+    M0 = Float64(M_planet_0)
+    yl = Float64(yearlength)
+    (isfinite(t0) && isfinite(dt_val)) ||
+        throw(DomainError((t0, dt_val), "timesum and dt must be finite"))
+    (isfinite(R0) && R0 > 0.0) ||
+        throw(DomainError(R0, "rplanet_0 must be positive and finite"))
+    (isfinite(M0) && M0 >= 0.0) ||
+        throw(DomainError(M0, "M_planet_0 must be non-negative and finite"))
+    (isfinite(yl) && yl > 0.0) ||
+        throw(DomainError(yl, "yearlength must be positive and finite"))
+    if !acc_cfg.active || dt_val <= 0.0 || M0 >= acc_cfg.M_target || R0 >= acc_cfg.R_target
+        return (0.0, 0.0)
+    end
+
+    t_start_sec = acc_cfg.t_start_myr * 1.0e6 * yl
+    t_end_sec = t_start_sec + acc_cfg.t_duration_myr * 1.0e6 * yl
+    t_lo = max(t0, t_start_sec)
+    t_hi = min(t0 + dt_val, t_end_sec)
+    dt_act = max(0.0, t_hi - t_lo)
+    dt_act <= 0.0 && return (0.0, 0.0)
+
+    rho_b = Float64(acc_cfg.rho_bulk)
+    shell_mass(dR::Float64) =
+        dR <= 0.0 ? 0.0 : (4.0 / 3.0) * pi * rho_b * (R0^3) * expm1(3.0 * log1p(dR / R0))
+    dM_raw = if acc_cfg.mode === :constant_rate
+        max(0.0, acc_cfg.dM_dt_constant) * dt_act
+    elseif acc_cfg.mode === :linear_radius
+        shell_mass(max(0.0, acc_cfg.dR_dt_constant) * dt_act)
+    elseif acc_cfg.mode === :exponential
+        tau_sec = acc_cfg.tau_growth_myr * 1.0e6 * yl
+        max(0.0, M0) * expm1(dt_act / tau_sec)
+    else
+        compute_accretion_rate(t_lo, M0, R0, acc_cfg, disk_cfg; yearlength=yl) * dt_act
+    end
+
+    dM_remain = max(0.0, acc_cfg.M_target - M0)
+    dR_remain = max(0.0, acc_cfg.R_target - R0)
+    dM_max_R = shell_mass(dR_remain)
+    dM_acc = min(dM_raw, dM_remain, dM_max_R)
+    dR_acc = if dM_acc > 0.0 && dR_remain > 0.0
+        min(compute_radius_increment(R0, dM_acc, rho_b), dR_remain)
+    else
+        0.0
+    end
+    return (dM_acc, dR_acc)
+end
+
+"""
     accrete!(state::SimulationState, coords::GridCoordinates, cfg::SimulationConfig)::Nothing
 
 Advance planetesimal accretion boundary, update marker inventory and mass accumulators.
@@ -27,24 +117,24 @@ function accrete!(
     acc = state.accumulators
     markers = state.markers
     timesum = state.timesum
-    dt = state.dt
     rplanet_val = acc.rplanet
     M_planet_val = acc.M_planet_val
 
-    dM_dt_acc = compute_accretion_rate(
-        timesum, M_planet_val, rplanet_val, cfg.accretion, cfg.disk
+    dM_acc, dR_acc = _compute_accretion_step_increments(
+        timesum,
+        state.dt,
+        rplanet_val,
+        M_planet_val,
+        cfg.accretion,
+        cfg.disk;
+        yearlength=cfg.time.yearlength,
     )
-    # Clamp mass increment so M_planet_val does not overshoot M_target
-    dM_remain = max(0.0, cfg.accretion.M_target - M_planet_val)
-    dM_acc = min(dM_dt_acc * dt, dM_remain)
 
-    if dM_acc > 0.0 && rplanet_val < cfg.accretion.R_target
-        dR_acc = compute_radius_increment(rplanet_val, dM_acc, cfg.accretion.rho_bulk)
-        # Clamp radius increment so rplanet_val does not overshoot R_target
-        dR_remain = max(0.0, cfg.accretion.R_target - rplanet_val)
-        dR_acc = min(dR_acc, dR_remain)
-
-        T_amb, P_amb, _ = compute_ambient_conditions(timesum, cfg.disk)
+    if dM_acc > 0.0 && dR_acc > 0.0
+        t_eval = max(timesum, cfg.accretion.t_start_myr * 1.0e6 * cfg.time.yearlength)
+        T_amb, P_amb, _ = compute_ambient_conditions(
+            t_eval, cfg.disk; yearlength=cfg.time.yearlength
+        )
         isfinite(T_amb) ||
             throw(DomainError(T_amb, "Ambient disk temperature must be finite, got $T_amb"))
 
@@ -96,7 +186,7 @@ function accrete!(
             phi_accreted=cfg.accretion.phi_accreted,
             XWsolid_accreted=XW_acc,
             Xfe_accreted=cfg.accretion.Xfe_bulk_accreted,
-            current_time=timesum,
+            current_time=t_eval,
             XH2O_accreted=H2O_acc,
             XC_accreted=cfg.accretion.XC_accreted_ppm,
             XN_accreted=cfg.accretion.XN_accreted_ppm,
@@ -189,18 +279,15 @@ function reconcile_accretion_timestep!(
     M_planet_0 = Float64(snapshot.scalars.M_planet_val)
     M_accreted_0 = Float64(snapshot.scalars.M_accreted_total)
 
-    dM_dt_acc = compute_accretion_rate(
-        state.timesum, M_planet_0, rplanet_0, cfg.accretion, cfg.disk
+    dM_acc, dR_acc = _compute_accretion_step_increments(
+        state.timesum,
+        state.dt,
+        rplanet_0,
+        M_planet_0,
+        cfg.accretion,
+        cfg.disk;
+        yearlength=cfg.time.yearlength,
     )
-    dM_remain = max(0.0, cfg.accretion.M_target - M_planet_0)
-    dM_acc = min(dM_dt_acc * state.dt, dM_remain)
-
-    dR_acc = if dM_acc > 0.0 && rplanet_0 < cfg.accretion.R_target
-        dR_raw = compute_radius_increment(rplanet_0, dM_acc, cfg.accretion.rho_bulk)
-        min(dR_raw, max(0.0, cfg.accretion.R_target - rplanet_0))
-    else
-        0.0
-    end
 
     rplanet_new = rplanet_0 + dR_acc
     rplanet_new_sq = rplanet_new^2

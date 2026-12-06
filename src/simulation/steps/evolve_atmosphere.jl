@@ -49,7 +49,9 @@ function evolve_atmosphere!(
 
     tk1 = grids.tk1
 
-    T_amb, _, w_disp = compute_ambient_conditions(timesum, cfg.disk)
+    T_amb, _, w_disp = compute_ambient_conditions(
+        timesum, cfg.disk; yearlength=cfg.time.yearlength
+    )
 
     M_atm_species = acc.M_atm_species
     M_escaped_species = acc.M_escaped_species
