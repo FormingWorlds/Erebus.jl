@@ -1,32 +1,22 @@
 # Domain expansion and telescoping grid/marker remapping step
 
 """
-Execute domain telescoping expansion and remap grid arrays, markers, and workspaces.
+Remap all staggered grid arrays onto expanded coordinates `coords_new` using `T_air` for background temperatures.
 
 $(SIGNATURES)
+
+# Arguments
+- `g`: Current `GridArrays` container.
+- `coords_new`: Expanded `GridCoordinates`.
+- `cfg`: `SimulationConfig`.
+- `T_air`: Active sticky-air background temperature [K].
+
+# Returns
+- `GridArrays`: Remapped staggered grid container.
 """
-function telescope_domain!(
-    state::SimulationState,
-    coords_ref::Ref{GridCoordinates},
-    cfg::SimulationConfig,
-    ws::SimulationWorkspaces,
-)::Bool
-    if !cfg.telescoping.active ||
-        !should_telescope_domain(
-        state.accumulators.rplanet,
-        coords_ref[],
-        cfg.telescoping;
-        level=state.accumulators.telescope_level,
-    )
-        return false
-    end
-
-    old_coords = coords_ref[]
-    coords_new = compute_telescoped_coordinates(old_coords)
-    @info "Triggering domain telescoping expansion" level=state.accumulators.telescope_level +
-                                                          1 rplanet=state.accumulators.rplanet old_xsize=old_coords.xsize new_xsize=coords_new.xsize
-
-    g = state.grids
+function _remap_telescoped_grids(
+    g::GridArrays, coords_new::GridCoordinates, cfg::SimulationConfig, T_air::Float64
+)::GridArrays
     dim_cell = (coords_new.Ny, coords_new.Nx)
     dim_node = (coords_new.Ny1, coords_new.Nx1)
 
@@ -121,8 +111,8 @@ function telescope_domain!(
     EXX = remap_staggered_grid_array(g.EXX, dim_node)
     SXX = remap_staggered_grid_array(g.SXX, dim_node)
     SXX0 = remap_staggered_grid_array(g.SXX0, dim_node)
-    tk1 = remap_staggered_grid_array(g.tk1, dim_node; background_val=cfg.materials.tkm0[3])
-    tk2 = remap_staggered_grid_array(g.tk2, dim_node; background_val=cfg.materials.tkm0[3])
+    tk1 = remap_staggered_grid_array(g.tk1, dim_node; background_val=T_air)
+    tk2 = remap_staggered_grid_array(g.tk2, dim_node; background_val=T_air)
     DT = remap_staggered_grid_array(g.DT, dim_node)
     DT0 = remap_staggered_grid_array(g.DT0, dim_node)
     vxp = remap_staggered_grid_array(g.vxp, dim_node)
@@ -153,7 +143,7 @@ function telescope_domain!(
     S33 = remap_staggered_grid_array(g.S33, dim_node)
     S330 = remap_staggered_grid_array(g.S330, dim_node)
     DS33 = remap_staggered_grid_array(g.DS33, dim_node)
-    tk0 = remap_staggered_grid_array(g.tk0, dim_node; background_val=cfg.materials.tkm0[3])
+    tk0 = remap_staggered_grid_array(g.tk0, dim_node; background_val=T_air)
     Q_metric =
         g.Q_metric !== nothing ? remap_staggered_grid_array(g.Q_metric, dim_node) : nothing
     DQPF = remap_staggered_grid_array(g.DQPF, dim_node)
@@ -163,7 +153,7 @@ function telescope_domain!(
     Q_seg_grid = remap_staggered_grid_array(g.Q_seg_grid, dim_node)
     Q_fluid_grid = remap_staggered_grid_array(g.Q_fluid_grid, dim_node)
 
-    state.grids = GridArrays(
+    return GridArrays(
         ETA,
         ETA0,
         GGG,
@@ -250,24 +240,55 @@ function telescope_domain!(
         Q_metric,
         g.fixed_tk === nothing ? nothing : zeros(Bool, coords_new.Ny1, coords_new.Nx1),
     )
+end
 
-    telescope_marker_arrays!(
-        state.markers;
-        old_coords=old_coords,
-        new_coords=coords_new,
-        buffer_markers_per_cell=cfg.telescoping.buffer_markers_per_cell,
-        cfg=cfg,
+"""
+Execute domain telescoping expansion and remap grid arrays, markers, and workspaces.
+
+$(SIGNATURES)
+"""
+function telescope_domain!(
+    state::SimulationState,
+    coords_ref::Ref{GridCoordinates},
+    cfg::SimulationConfig,
+    ws::SimulationWorkspaces;
+    r_projected::Real=state.accumulators.rplanet,
+)::Bool
+    cfg.telescoping.active || return false
+    r_check = max(Float64(state.accumulators.rplanet), Float64(r_projected))
+    expanded = false
+
+    while should_telescope_domain(
+        r_check, coords_ref[], cfg.telescoping; level=state.accumulators.telescope_level
     )
+        old_coords = coords_ref[]
+        coords_new = compute_telescoped_coordinates(old_coords)
+        @info "Triggering domain telescoping expansion" level=state.accumulators.telescope_level +
+                                                              1 rplanet=r_check old_xsize=old_coords.xsize new_xsize=coords_new.xsize
 
-    reset_workspaces_for_grid!(ws, coords_new, cfg, length(state.markers))
+        T_air = active_sticky_air_temperature(state, cfg)
+        state.grids = _remap_telescoped_grids(state.grids, coords_new, cfg, T_air)
 
-    coords_ref[] = coords_new
-    state.accumulators.telescope_level += 1
-    state.accumulators.xcenter = coords_new.xcenter
-    state.accumulators.ycenter = coords_new.ycenter
+        telescope_marker_arrays!(
+            state.markers;
+            old_coords=old_coords,
+            new_coords=coords_new,
+            buffer_markers_per_cell=cfg.telescoping.buffer_markers_per_cell,
+            T_ambient=T_air,
+            cfg=cfg,
+        )
 
-    @info "Telescoping complete" level=state.accumulators.telescope_level Nx=coords_new.Nx Ny=coords_new.Ny marknum=length(
-        state.markers
-    )
-    return true
+        reset_workspaces_for_grid!(ws, coords_new, cfg, length(state.markers))
+
+        coords_ref[] = coords_new
+        state.accumulators.telescope_level += 1
+        state.accumulators.xcenter = coords_new.xcenter
+        state.accumulators.ycenter = coords_new.ycenter
+        expanded = true
+
+        @info "Telescoping complete" level=state.accumulators.telescope_level Nx=coords_new.Nx Ny=coords_new.Ny marknum=length(
+            state.markers
+        )
+    end
+    return expanded
 end

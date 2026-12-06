@@ -1,6 +1,41 @@
 # Step preparation, ambient conditions, and baseline pressure updates
 
 """
+Return active sticky-air ambient temperature [K] for marker resets and domain expansion.
+
+$(SIGNATURES)
+
+# Arguments
+- `state`: Active `SimulationState`.
+- `cfg`: `SimulationConfig`.
+- `T_amb`: Precomputed disk ambient temperature [K], or `nothing` to evaluate at `state.timesum`.
+
+# Returns
+- `Float64`: Sticky-air background temperature [K].
+
+# Throws
+- `DomainError`: If disk ambient temperature is non-finite.
+"""
+function active_sticky_air_temperature(
+    state::SimulationState, cfg::SimulationConfig, T_amb::Union{Nothing,Real}=nothing
+)::Float64
+    if cfg.disk.enabled || cfg.thermodynamics.surface_radiation || cfg.atmosphere.active
+        if cfg.atmosphere.active && state.atm !== nothing && state.atm.T_surf_eq > 0.0
+            return Float64(state.atm.T_surf_eq)
+        end
+        t_val = if T_amb === nothing
+            compute_ambient_conditions(state.timesum, cfg.disk; yearlength=cfg.time.yearlength)[1]
+        else
+            Float64(T_amb)
+        end
+        isfinite(t_val) ||
+            throw(DomainError(t_val, "Ambient disk temperature must be finite, got $t_val"))
+        return t_val
+    end
+    return Float64(cfg.materials.tkm0[3])
+end
+
+"""
 Prepare ambient conditions, update sticky air markers, and reset interpolation buffers.
 
 $(SIGNATURES)
@@ -83,7 +118,9 @@ function prepare_step_ambient!(
         snapshot_radiogenic_step_start!(ws, state, cfg)
     end
 
-    T_amb, P_amb, _ = compute_ambient_conditions(state.timesum, cfg.disk)
+    T_amb, P_amb, _ = compute_ambient_conditions(
+        state.timesum, cfg.disk; yearlength=cfg.time.yearlength
+    )
     isfinite(T_amb) ||
         throw(DomainError(T_amb, "Ambient disk temperature must be finite, got $T_amb"))
 
@@ -102,12 +139,7 @@ function prepare_step_ambient!(
     state.accumulators.P_amb = P_amb_eff
 
     if cfg.disk.enabled || cfg.thermodynamics.surface_radiation || cfg.atmosphere.active
-        T_sticky_air =
-            if cfg.atmosphere.active && state.atm !== nothing && state.atm.T_surf_eq > 0.0
-                state.atm.T_surf_eq
-            else
-                T_amb
-            end
+        T_sticky_air = active_sticky_air_temperature(state, cfg, T_amb)
         core = state.markers.core
         marknum = length(state.markers)
         if Threads.nthreads() > 1
@@ -137,7 +169,9 @@ function apply_surface_radiation!(
     state::SimulationState, coords::GridCoordinates, cfg::SimulationConfig
 )
     if cfg.thermodynamics.surface_radiation
-        T_amb, _, _ = compute_ambient_conditions(state.timesum, cfg.disk)
+        T_amb, _, _ = compute_ambient_conditions(
+            state.timesum, cfg.disk; yearlength=cfg.time.yearlength
+        )
         tau_LW_val =
             (cfg.atmosphere.active && state.atm !== nothing) ? state.atm.tau_LW : 0.0
         T_amb_rad =

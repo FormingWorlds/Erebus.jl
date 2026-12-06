@@ -1825,7 +1825,7 @@ function validate_config(cfg::SimulationConfig)
     # Geometry checks
     @check_positive cfg.geometry.rplanet "Planet radius"
     @check_positive cfg.geometry.rcrust "Crust radius"
-    cfg.geometry.rcrust <= cfg.geometry.rplanet ||
+    (cfg.geometry.rcrust <= cfg.geometry.rplanet || cfg.accretion.active) ||
         throw(ArgumentError("Crust radius must be <= planet radius"))
     cfg.geometry.gravity_mode in (:poisson2d, :enclosed_mass) || throw(
         ArgumentError(
@@ -1841,15 +1841,16 @@ function validate_config(cfg::SimulationConfig)
         cfg.geometry.ycenter,
         cfg.grid.ysize - cfg.geometry.ycenter,
     )
+    r_planet_init = cfg.accretion.active ? cfg.accretion.R_initial : cfg.geometry.rplanet
     (
         cfg.geometry.xcenter > 0.0 &&
         cfg.geometry.xcenter < cfg.grid.xsize &&
         cfg.geometry.ycenter > 0.0 &&
         cfg.geometry.ycenter < cfg.grid.ysize &&
-        cfg.geometry.rplanet <= min_dist_to_boundary
+        r_planet_init <= min_dist_to_boundary
     ) || throw(
         ArgumentError(
-            "Planet of radius $(cfg.geometry.rplanet) at ($(cfg.geometry.xcenter), $(cfg.geometry.ycenter)) must fit entirely within domain [0, $(cfg.grid.xsize)] x [0, $(cfg.grid.ysize)]",
+            "Planet of radius $(r_planet_init) at ($(cfg.geometry.xcenter), $(cfg.geometry.ycenter)) must fit entirely within domain [0, $(cfg.grid.xsize)] x [0, $(cfg.grid.ysize)]",
         ),
     )
 
@@ -2320,9 +2321,9 @@ function validate_config(cfg::SimulationConfig)
     @check_positive_finite cfg.escape.M_planet
     @check_positive_finite cfg.escape.R_planet
     if cfg.escape.active
-        isapprox(cfg.escape.R_planet, cfg.geometry.rplanet; rtol=0.01) || throw(
+        isapprox(cfg.escape.R_planet, r_planet_init; rtol=0.01) || throw(
             ArgumentError(
-                "escape.R_planet ($(cfg.escape.R_planet)) must match simulated planet radius geometry.rplanet ($(cfg.geometry.rplanet)) when escape.active=true",
+                "escape.R_planet ($(cfg.escape.R_planet)) must match simulated planet radius $(r_planet_init) when escape.active=true",
             ),
         )
     end
@@ -3362,10 +3363,15 @@ function _couple_escape_planet_geometry(
     has_R_exo::Bool=false,
     has_M::Bool=false,
     r_esc_explicit::Union{Nothing,Real}=nothing,
+    m_override::Union{Nothing,Real}=nothing,
 )::EscapeConfig
     r_new_f = Float64(r_new)
     r_old_f = Float64(r_old)
-    if (isapprox(r_new_f, r_old_f; rtol=1.0e-12, atol=0.0) && r_esc_explicit === nothing) ||
+    if (
+            isapprox(r_new_f, r_old_f; rtol=1.0e-12, atol=0.0) &&
+            r_esc_explicit === nothing &&
+            (has_M || m_override === nothing)
+        ) ||
         r_new_f <= 0.0 ||
         r_old_f <= 0.0
         return base_esc
@@ -3392,14 +3398,15 @@ function _couple_escape_planet_geometry(
     else
         def_esc.M_planet
     end
-    M_p =
-        if !has_M &&
-            base_esc.R_planet > 0.0 &&
-            isapprox(base_esc.M_planet, def_M_scaled; rtol=1.0e-12)
-            base_esc.M_planet * (R_p / base_esc.R_planet)^3
-        else
-            base_esc.M_planet
-        end
+    M_p = if !has_M && m_override !== nothing
+        Float64(m_override)
+    elseif !has_M &&
+        base_esc.R_planet > 0.0 &&
+        isapprox(base_esc.M_planet, def_M_scaled; rtol=1.0e-12)
+        base_esc.M_planet * (R_p / base_esc.R_planet)^3
+    else
+        base_esc.M_planet
+    end
     return EscapeConfig(;
         active=base_esc.active,
         M_planet=M_p,
@@ -3419,6 +3426,51 @@ function _couple_escape_planet_geometry(
         r_xuv_ratio=base_esc.r_xuv_ratio,
         tidal_correction=base_esc.tidal_correction,
     )
+end
+
+"""
+Parse `[accretion]` and `[escape]` configuration sections with seed-planet geometry coupling.
+
+$(SIGNATURES)
+
+# Arguments
+- `parsed`: Parsed TOML dictionary.
+- `def`: Default `SimulationConfig`.
+- `geom`: Parsed `GeometryConfig`.
+
+# Returns
+- `Tuple{AccretionConfig,EscapeConfig}`: `(acc, esc)`.
+"""
+function _parse_accretion_and_escape_configs(
+    parsed::AbstractDict, def::SimulationConfig, geom::GeometryConfig
+)::Tuple{AccretionConfig,EscapeConfig}
+    acc = if haskey(parsed, "accretion")
+        _dict_to_struct(AccretionConfig, parsed["accretion"], def.accretion)
+    else
+        def.accretion
+    end
+    r_eff = acc.active ? acc.R_initial : geom.rplanet
+    m_acc_ovr = (acc.active && acc.M_initial > 0.0) ? acc.M_initial : nothing
+    esc = if haskey(parsed, "escape")
+        parsed_esc = parsed["escape"]
+        r_esc_raw = get(parsed_esc, "R_planet", nothing)
+        def_esc = _couple_escape_planet_geometry(
+            def.escape,
+            r_eff,
+            def.geometry.rplanet;
+            has_R=haskey(parsed_esc, "R_planet"),
+            has_R_exo=haskey(parsed_esc, "R_exobase"),
+            has_M=haskey(parsed_esc, "M_planet"),
+            r_esc_explicit=(r_esc_raw isa Real ? r_esc_raw : nothing),
+            m_override=m_acc_ovr,
+        )
+        _dict_to_struct(EscapeConfig, parsed_esc, def_esc)
+    else
+        _couple_escape_planet_geometry(
+            def.escape, r_eff, def.geometry.rplanet; m_override=m_acc_ovr
+        )
+    end
+    return (acc, esc)
 end
 
 """
@@ -3559,22 +3611,7 @@ function load_config(source::AbstractString)::SimulationConfig
     else
         def.retention
     end
-    esc = if haskey(parsed, "escape")
-        parsed_esc = parsed["escape"]
-        r_esc_raw = get(parsed_esc, "R_planet", nothing)
-        def_esc = _couple_escape_planet_geometry(
-            def.escape,
-            geom.rplanet,
-            def.geometry.rplanet;
-            has_R=haskey(parsed_esc, "R_planet"),
-            has_R_exo=haskey(parsed_esc, "R_exobase"),
-            has_M=haskey(parsed_esc, "M_planet"),
-            r_esc_explicit=(r_esc_raw isa Real ? r_esc_raw : nothing),
-        )
-        _dict_to_struct(EscapeConfig, parsed_esc, def_esc)
-    else
-        _couple_escape_planet_geometry(def.escape, geom.rplanet, def.geometry.rplanet)
-    end
+    acc, esc = _parse_accretion_and_escape_configs(parsed, def, geom)
     coreform = if haskey(parsed, "coreformation")
         _dict_to_struct(CoreFormationConfig, parsed["coreformation"], def.coreformation)
     else
@@ -3594,11 +3631,6 @@ function load_config(source::AbstractString)::SimulationConfig
         _dict_to_struct(HydrothermalConfig, parsed["hydrothermal"], def.hydrothermal)
     else
         def.hydrothermal
-    end
-    acc = if haskey(parsed, "accretion")
-        _dict_to_struct(AccretionConfig, parsed["accretion"], def.accretion)
-    else
-        def.accretion
     end
     tele = if haskey(parsed, "telescoping")
         _dict_to_struct(TelescopingConfig, parsed["telescoping"], def.telescoping)

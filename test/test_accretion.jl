@@ -1,4 +1,5 @@
 using Test
+using JLD2
 using LinearAlgebra
 using Erebus
 using Erebus.Particles
@@ -730,6 +731,588 @@ using Erebus.Config
             )
             @test isapprox(
                 state_loop.accumulators.rplanet, 10_000.0 + expected_dR; rtol=1e-12
+            )
+        end
+    end
+
+    # ---------------------------------------------------------------------
+    # 13. Target Clamping, Exact Kinematic Integration, Multi-Cut Resync, and Config Coupling
+    # ---------------------------------------------------------------------
+    @testset "R_target Mass Clamp and Exact Kinematic Window Integration" begin
+        # Final-step R_target clamp bounds dM_acc by the geometric shell mass
+        R0 = 20_000.0
+        Rf = 30_000.0
+        rho_b = 3000.0
+        M0 = (4.0 / 3.0) * pi * (R0^3) * rho_b
+        Mf_geom = (4.0 / 3.0) * pi * (Rf^3) * rho_b
+        cfg_clamp = SimulationConfig(;
+            grid=GridConfig(Nx=17, Ny=17, xsize=100_000.0, ysize=100_000.0),
+            geometry=GeometryConfig(
+                rplanet=R0, rcrust=R0, xcenter=50_000.0, ycenter=50_000.0
+            ),
+            time=TimeConfig(
+                dt_initial=1.0e5,
+                dt_longest=1.0e5,
+                dtcoefup=1.0,
+                start_time=0.0,
+                endtime=1.0e6,
+                n_steps=2,
+            ),
+            solver=SolverConfig(randomize_composition=false),
+            thermodynamics=ThermalConfig(hr_al=false, hr_fe=false, phim0=1.0e-4),
+            materials=MaterialConfig(
+                tkm0=[200.0, 200.0, 200.0],
+                XWsolidm_init=[0.0, 0.0, NaN],
+                kphim0=[1.0e-18, 1.0e-18, 1.0e-18],
+            ),
+            poroelasticity=PoroelasticConfig(phimin=1.0e-4),
+            accretion=AccretionConfig(
+                active=true,
+                mode=:constant_rate,
+                R_initial=R0,
+                R_target=Rf,
+                M_initial=M0,
+                M_target=1.0e20,
+                rho_bulk=rho_b,
+                dM_dt_constant=5.0e17 / (1.0e5 * SEC_PER_YEAR),
+                t_start_myr=0.0,
+                t_duration_myr=2.0,
+                h_impact=0.0,
+                phi_accreted=1.0e-4,
+                snowline_coupling=false,
+            ),
+            disk=DiskConfig(enabled=true, t_ambient=200.0),
+            output=OutputConfig(mode=:telemetry),
+        )
+        mktempdir() do tmp_c
+            st_c = simulation_loop(cfg_clamp; output_path=tmp_c)
+            @test isapprox(st_c.accumulators.rplanet, Rf; rtol=1e-12)
+            @test isapprox(st_c.accumulators.M_planet_val, Mf_geom; rtol=1e-12)
+            @test isapprox(st_c.accumulators.M_accreted_total, Mf_geom - M0; rtol=1e-12)
+            # 3-class discrimination against unclamped dM = dM_dt * dt overshoot (5e17 kg)
+            @test st_c.accumulators.M_accreted_total < 0.70 * 5.0e17
+        end
+
+        # Exact :linear_radius and :exponential integration across straddled windows and custom yearlength
+        R_seed = 15_000.0
+        R_end = 50_000.0
+        yl_custom = 3.0e7
+        M_seed = (4.0 / 3.0) * pi * (R_seed^3) * rho_b
+        M_end = (4.0 / 3.0) * pi * (R_end^3) * rho_b
+        dR_rate = (R_end - R_seed) / (0.40e6 * yl_custom)
+        cfg_lin = SimulationConfig(;
+            grid=GridConfig(Nx=9, Ny=9, xsize=140_000.0, ysize=140_000.0),
+            geometry=GeometryConfig(
+                rplanet=R_seed, rcrust=R_seed, xcenter=70_000.0, ycenter=70_000.0
+            ),
+            time=TimeConfig(
+                dt_initial=30_000.0,
+                dt_longest=30_000.0,
+                dtcoefup=1.0,
+                yearlength=yl_custom,
+                start_time=0.985e6,
+                endtime=1.45e6,
+                n_steps=16,
+            ),
+            solver=SolverConfig(randomize_composition=false),
+            thermodynamics=ThermalConfig(hr_al=false, hr_fe=false, phim0=1.0e-4),
+            materials=MaterialConfig(
+                tkm0=[200.0, 200.0, 200.0],
+                XWsolidm_init=[0.0, 0.0, NaN],
+                etasolidm=[1.0e25, 1.0e25, 1.0e21],
+                etasolidmm=[1.0e25, 1.0e25, 1.0e21],
+                cohessolidm=[1.0e15, 1.0e15, 1.0e15],
+                tenssolidm=[1.0e15, 1.0e15, 1.0e15],
+                rhosolidm=[3000.0, 3000.0, 1.0],
+                rhofluidm=[1000.0, 1000.0, 1.0],
+                kphim0=[1.0e-20, 1.0e-20, 1.0e-20],
+            ),
+            poroelasticity=PoroelasticConfig(phimin=1.0e-4),
+            accretion=AccretionConfig(
+                active=true,
+                mode=:linear_radius,
+                R_initial=R_seed,
+                R_target=R_end,
+                M_initial=M_seed,
+                M_target=M_end,
+                rho_bulk=rho_b,
+                dR_dt_constant=dR_rate,
+                t_start_myr=1.0,
+                t_duration_myr=0.40,
+                h_impact=0.0,
+                phi_accreted=1.0e-4,
+                snowline_coupling=false,
+            ),
+            disk=DiskConfig(enabled=true, t_ambient=200.0),
+            output=OutputConfig(mode=:telemetry),
+        )
+        mktempdir() do tmp_l
+            st_l = simulation_loop(cfg_lin; output_path=tmp_l)
+            @test isapprox(st_l.accumulators.rplanet, R_end; rtol=1e-12)
+            @test isapprox(st_l.accumulators.M_planet_val, M_end; rtol=1e-12)
+        end
+
+        # Exact :exponential step integration over straddled start/end window
+        cfg_exp = AccretionConfig(
+            active=true,
+            mode=:exponential,
+            R_initial=15_000.0,
+            R_target=100_000.0,
+            M_initial=M_seed,
+            M_target=1.0e22,
+            rho_bulk=rho_b,
+            tau_growth_myr=0.20,
+            t_start_myr=1.0,
+            t_duration_myr=0.20,
+        )
+        dM_exp, dR_exp = Erebus._compute_accretion_step_increments(
+            0.95e6 * yl_custom,
+            0.30e6 * yl_custom,
+            15_000.0,
+            M_seed,
+            cfg_exp,
+            DiskConfig();
+            yearlength=yl_custom,
+        )
+        @test isapprox(dM_exp, M_seed * expm1(1.0); rtol=1e-13)
+        @test isapprox(15_000.0 + dR_exp, 15_000.0 * cbrt(exp(1.0)); rtol=1e-13)
+
+        # Mutual M_target clamp bounds dR_acc to match clamped final mass
+        M_cap = (4.0 / 3.0) * pi * (25_000.0^3) * rho_b
+        cfg_mcap = AccretionConfig(
+            active=true,
+            mode=:linear_radius,
+            R_initial=20_000.0,
+            R_target=40_000.0,
+            M_initial=M0,
+            M_target=M_cap,
+            rho_bulk=rho_b,
+            dR_dt_constant=15_000.0 / (1.0e5 * SEC_PER_YEAR),
+            t_start_myr=0.0,
+            t_duration_myr=2.0,
+        )
+        dM_mc, dR_mc = Erebus._compute_accretion_step_increments(
+            0.0, 1.0e5 * SEC_PER_YEAR, 20_000.0, M0, cfg_mcap, DiskConfig()
+        )
+        @test isapprox(M0 + dM_mc, M_cap; rtol=1e-13)
+        @test isapprox(20_000.0 + dR_mc, 25_000.0; rtol=1e-13)
+
+        # Zero remaining radius guard and custom-yearlength exponential rates
+        dM_zr, dR_zr = Erebus._compute_accretion_step_increments(
+            0.0, 1.0e5 * SEC_PER_YEAR, 40_000.0, M0, cfg_mcap, DiskConfig()
+        )
+        @test iszero(dM_zr)
+        @test iszero(dR_zr)
+        rate_exp_yl = compute_accretion_rate(
+            1.05e6 * yl_custom,
+            M_seed,
+            15_000.0,
+            cfg_exp,
+            DiskConfig();
+            yearlength=yl_custom,
+        )
+        @test isapprox(rate_exp_yl, M_seed / (0.20e6 * yl_custom); rtol=1e-13)
+        cfg_ms_exp = AccretionConfig(
+            active=true,
+            mode=:multistage,
+            stage1_mode=:exponential,
+            stage2_mode=:exponential,
+            stage3_mode=:exponential,
+            R_initial=15_000.0,
+            R_target=100_000.0,
+            M_initial=M_seed,
+            M_target=1.0e22,
+            tau_growth_myr=0.20,
+            t_start_myr=1.0,
+            t_duration_myr=0.50,
+            M_onset=1.0e20,
+            M_iso=1.0e21,
+        )
+        rate_ms_yl = compute_multistage_accretion_rate(
+            1.05e6 * yl_custom,
+            M_seed,
+            15_000.0,
+            cfg_ms_exp,
+            DiskConfig(enabled=true, model=:monotonic, dispersal_active=true);
+            yearlength=yl_custom,
+        )
+        @test isapprox(rate_ms_yl, rate_exp_yl; rtol=1e-13)
+
+        # Custom yearlength propagates to disk dispersal, disk T, snowline, and pebble accretion
+        w_d1 = compute_disk_dispersal_weight(
+            3.0e6 * yl_custom; t_dispersal_myr=3.0, yearlength=yl_custom
+        )
+        @test isapprox(w_d1, 0.5; rtol=1e-13)
+        d_evo = DiskConfig(enabled=true, model=:monotonic, dispersal_active=true)
+        T_d_yl = compute_disk_temperature(1.0e6 * yl_custom, d_evo; yearlength=yl_custom)
+        T_d_std = compute_disk_temperature(1.0e6 * SEC_PER_YEAR, d_evo)
+        @test isapprox(T_d_yl, T_d_std; rtol=1e-13)
+        r_sn_yl = compute_snowline_radius(1.0e6 * yl_custom, d_evo; yearlength=yl_custom)
+        r_sn_std = compute_snowline_radius(1.0e6 * SEC_PER_YEAR, d_evo)
+        @test isapprox(r_sn_yl, r_sn_std; rtol=1e-12)
+        cfg_peb = AccretionConfig(
+            active=true,
+            mode=:pebble_hill,
+            R_initial=15_000.0,
+            R_target=100_000.0,
+            M_initial=M_seed,
+            M_target=1.0e22,
+            t_start_myr=0.0,
+            t_duration_myr=5.0,
+        )
+        r_peb_yl = compute_accretion_rate(
+            1.5e6 * yl_custom, M_seed, 15_000.0, cfg_peb, d_evo; yearlength=yl_custom
+        )
+        r_peb_std = compute_accretion_rate(
+            1.5e6 * SEC_PER_YEAR, M_seed, 15_000.0, cfg_peb, d_evo
+        )
+        @test isapprox(r_peb_yl, r_peb_std; rtol=1e-13)
+
+        # DomainError guards on _compute_accretion_step_increments and yearlength
+        @test_throws DomainError Erebus._compute_accretion_step_increments(
+            NaN, 100.0, 15_000.0, M_seed, cfg_exp, DiskConfig()
+        )
+        @test_throws DomainError Erebus._compute_accretion_step_increments(
+            0.0, 100.0, 0.0, M_seed, cfg_exp, DiskConfig()
+        )
+        @test_throws DomainError Erebus._compute_accretion_step_increments(
+            0.0, 100.0, 15_000.0, -1.0, cfg_exp, DiskConfig()
+        )
+        @test_throws DomainError Erebus._compute_accretion_step_increments(
+            0.0, 100.0, 15_000.0, M_seed, cfg_exp, DiskConfig(); yearlength=0.0
+        )
+        @test_throws DomainError compute_accretion_rate(
+            0.0, M_seed, 15_000.0, cfg_exp, DiskConfig(); yearlength=-1.0
+        )
+        @test_throws DomainError compute_multistage_accretion_rate(
+            0.0, M_seed, 15_000.0, cfg_ms_exp, DiskConfig(); yearlength=NaN
+        )
+        @test_throws DomainError compute_disk_temperature(0.0, d_evo; yearlength=0.0)
+        @test_throws DomainError compute_disk_dispersal_weight(0.0; yearlength=0.0)
+    end
+
+    @testset "Multi-Cut DTmax Accretion Resync and Config Coupling" begin
+        # Multi-cut DTmax active accretion matches single-pass solve at converged dt
+        make_2cut_cfg(dt_init_yr::Float64) = SimulationConfig(;
+            grid=GridConfig(Nx=17, Ny=17, xsize=100_000.0, ysize=100_000.0),
+            geometry=GeometryConfig(
+                rplanet=20_000.0, rcrust=20_000.0, xcenter=50_000.0, ycenter=50_000.0
+            ),
+            time=TimeConfig(
+                dt_initial=dt_init_yr,
+                dt_longest=2.0e5,
+                dtcoefup=1.0,
+                dxymax=1.0e-3,
+                DTmax=1.5,
+                start_time=0.0,
+                endtime=1.0e6,
+                n_steps=1,
+            ),
+            solver=SolverConfig(randomize_composition=false),
+            thermodynamics=ThermalConfig(
+                hr_al=true,
+                hr_fe=false,
+                ratio_al=5.0e-5,
+                phim0=0.40,
+                ice_latent_heat=false,
+            ),
+            materials=MaterialConfig(
+                tkm0=[150.0, 150.0, 150.0],
+                XWsolidm_init=[0.0, 0.0, NaN],
+                kphim0=[1.0e-18, 1.0e-18, 1.0e-18],
+            ),
+            poroelasticity=PoroelasticConfig(phimin=1.0e-4),
+            accretion=AccretionConfig(
+                active=true,
+                mode=:linear_radius,
+                R_initial=20_000.0,
+                R_target=40_000.0,
+                M_initial=(4.0 / 3.0) * pi * (20_000.0^3) * 2300.0,
+                M_target=(4.0 / 3.0) * pi * (40_000.0^3) * 2300.0,
+                rho_bulk=2300.0,
+                dR_dt_constant=15_000.0 / (2.0e5 * SEC_PER_YEAR),
+                t_start_myr=0.0,
+                t_duration_myr=1.0,
+                h_impact=0.8,
+                cp_rock=1000.0,
+                phi_accreted=0.40,
+                snowline_coupling=false,
+            ),
+            disk=DiskConfig(enabled=true, t_ambient=150.0),
+            output=OutputConfig(mode=:telemetry),
+        )
+        mktempdir() do tmp_2c
+            st_2c = simulation_loop(make_2cut_cfg(433.0); output_path=joinpath(tmp_2c, "a"))
+            dt_conv_yr = st_2c.timesum / SEC_PER_YEAR
+            @test dt_conv_yr < 400.0
+            st_ref = simulation_loop(
+                make_2cut_cfg(dt_conv_yr); output_path=joinpath(tmp_2c, "b")
+            )
+            @test isapprox(
+                st_2c.accumulators.rplanet, st_ref.accumulators.rplanet; rtol=1e-12
+            )
+            @test isapprox(
+                st_2c.accumulators.M_planet_val,
+                st_ref.accumulators.M_planet_val;
+                rtol=1e-12,
+            )
+            @test maximum(abs.(st_2c.grids.tk2 .- st_ref.grids.tk2)) <= 1.0e-10
+        end
+
+        # Post-accretion DTmax-cut steps skip redundant resync and match accretion.active=false
+        make_post_acc(acc_on::Bool) = SimulationConfig(;
+            grid=GridConfig(Nx=17, Ny=17, xsize=60_000.0, ysize=60_000.0),
+            geometry=GeometryConfig(
+                rplanet=20_000.0, rcrust=20_000.0, xcenter=30_000.0, ycenter=30_000.0
+            ),
+            time=TimeConfig(
+                dt_initial=5.0e4,
+                dt_longest=1.0e5,
+                dtcoefup=1.5,
+                DTmax=2.0,
+                start_time=0.50e6,
+                endtime=2.0e6,
+                n_steps=2,
+            ),
+            solver=SolverConfig(randomize_composition=false),
+            thermodynamics=ThermalConfig(
+                hr_al=true,
+                hr_fe=false,
+                ratio_al=5.0e-5,
+                phim0=1.0e-4,
+                ice_latent_heat=false,
+            ),
+            materials=MaterialConfig(
+                tkm0=[150.0, 150.0, 150.0],
+                XWsolidm_init=[0.0, 0.0, NaN],
+                etasolidm=[1.0e24, 1.0e24, 1.0e20],
+                etasolidmm=[1.0e24, 1.0e24, 1.0e20],
+                cohessolidm=[1.0e15, 1.0e15, 1.0e15],
+                tenssolidm=[1.0e15, 1.0e15, 1.0e15],
+                rhosolidm=[3000.0, 3000.0, 1.0],
+                rhofluidm=[1000.0, 1000.0, 1.0],
+                kphim0=[1.0e-18, 1.0e-18, 1.0e-18],
+            ),
+            poroelasticity=PoroelasticConfig(phimin=1.0e-4),
+            accretion=AccretionConfig(
+                active=acc_on,
+                mode=:linear_radius,
+                R_initial=20_000.0,
+                R_target=25_000.0,
+                M_initial=(4.0 / 3.0) * pi * (20_000.0^3) * 3000.0,
+                M_target=(4.0 / 3.0) * pi * (25_000.0^3) * 3000.0,
+                rho_bulk=3000.0,
+                t_start_myr=0.0,
+                t_duration_myr=0.10,
+                snowline_coupling=false,
+            ),
+            disk=DiskConfig(enabled=true, t_ambient=150.0),
+            output=OutputConfig(mode=:telemetry),
+        )
+        mktempdir() do tmp_pa
+            st_on = simulation_loop(make_post_acc(true); output_path=joinpath(tmp_pa, "on"))
+            st_off = simulation_loop(
+                make_post_acc(false); output_path=joinpath(tmp_pa, "off")
+            )
+            @test isapprox(st_on.timesum, st_off.timesum; rtol=1e-14)
+            @test maximum(abs.(st_on.grids.tk2 .- st_off.grids.tk2)) <= 1.0e-13
+        end
+
+        # Graphite step-start buffers resize on replenishment and sticky-air T branches hold
+        mktempdir() do tmp_g
+            cfg_gr = SimulationConfig(;
+                grid=GridConfig(Nx=9, Ny=9, xsize=40_000.0, ysize=40_000.0),
+                geometry=GeometryConfig(
+                    rplanet=12_000.0, rcrust=12_000.0, xcenter=20_000.0, ycenter=20_000.0
+                ),
+                coreformation=CoreFormationConfig(percolation_active=true, Xfe_bulk=0.10),
+                volatiles=VolatilesConfig(active=true),
+                redox=RedoxConfig(active=true),
+                atmosphere=AtmosphereConfig(active=true),
+                disk=DiskConfig(enabled=false, t_ambient=190.0),
+                materials=MaterialConfig(tkm0=[300.0, 300.0, 222.0]),
+            )
+            st_g, coords_g, ws_g, tel_g, _ = init_simulation(cfg_gr; output_path=tmp_g)
+            tel_g !== nothing && close(tel_g)
+            # Force replenishment by piling cell-(1,1) markers into center
+            for m in 1:16
+                st_g.markers.core.xm[m] = 20_000.0
+                st_g.markers.core.ym[m] = 20_000.0
+            end
+            cref_g = Ref(coords_g)
+            Erebus._replenish_and_telescope_step!(st_g, cref_g, cfg_gr, ws_g, false)
+            @test length(ws_g.X_graphite_m_step_start) == length(st_g.markers)
+            @test length(ws_g.nC_graphite_m_step_start) == length(st_g.markers)
+
+            st_g.atm.T_surf_eq = 345.0
+            @test isapprox(
+                Erebus.active_sticky_air_temperature(st_g, cfg_gr), 345.0; rtol=1e-12
+            )
+            @test_throws DomainError Erebus.active_sticky_air_temperature(
+                st_g, SimulationConfig(disk=DiskConfig(enabled=true)), NaN
+            )
+            cfg_nodisk = SimulationConfig(
+                disk=DiskConfig(enabled=false),
+                materials=MaterialConfig(tkm0=[300.0, 300.0, 222.0]),
+            )
+            @test isapprox(
+                Erebus.active_sticky_air_temperature(st_g, cfg_nodisk), 222.0; rtol=1e-12
+            )
+            red_empty, dt_empty = Erebus._load_restart_dt_state("", 123.0)
+            @test !red_empty
+            @test isapprox(dt_empty, 123.0; rtol=1e-12)
+            legacy_ckpt = joinpath(tmp_g, "legacy.jld2")
+            JLD2.jldsave(legacy_ckpt; timestep=1)
+            red_leg, dt_leg = Erebus._load_restart_dt_state(legacy_ckpt, 456.0)
+            @test !red_leg
+            @test isapprox(dt_leg, 456.0; rtol=1e-12)
+        end
+
+        # TOML load_config and override_config couple escape to R_initial when geometry.rplanet is omitted
+        mktempdir() do tmp_cfg
+            toml_path = joinpath(tmp_cfg, "acc_tele.toml")
+            write(
+                toml_path,
+                """
+                [grid]
+                Nx = 17
+                Ny = 17
+                xsize = 50000.0
+                ysize = 50000.0
+
+                [geometry]
+                xcenter = 25000.0
+                ycenter = 25000.0
+
+                [accretion]
+                active = true
+                mode = "linear_radius"
+                R_initial = 15000.0
+                R_target = 60000.0
+                M_initial = 4.241150082346221e16
+                M_target = 2.714336052701581e18
+                rho_bulk = 3000.0
+
+                [telescoping]
+                active = true
+                max_telescope_levels = 3
+
+                [escape]
+                active = true
+                """,
+            )
+            cfg_loaded = load_config(toml_path)
+            @test isapprox(cfg_loaded.accretion.R_initial, 15_000.0; rtol=1e-12)
+            @test isapprox(cfg_loaded.escape.R_planet, 15_000.0; rtol=1e-12)
+            @test isapprox(
+                cfg_loaded.escape.M_planet, cfg_loaded.accretion.M_initial; rtol=1e-12
+            )
+
+            cfg_ovr = override_config(
+                cfg_loaded,
+                Dict(
+                    "accretion.R_initial" => 18_000.0,
+                    "accretion.M_initial" => 7.328707342294269e16,
+                ),
+            )
+            @test isapprox(cfg_ovr.escape.R_planet, 18_000.0; rtol=1e-12)
+            @test isapprox(cfg_ovr.escape.M_planet, 7.328707342294269e16; rtol=1e-12)
+
+            # Deactivating accretion via override_config recouples escape to geometry.rplanet
+            cfg_with_geom = override_config(
+                cfg_loaded,
+                Dict("geometry.rplanet" => 20_000.0, "geometry.rcrust" => 20_000.0),
+            )
+            cfg_deact = override_config(cfg_with_geom, Dict("accretion.active" => false))
+            @test isapprox(cfg_deact.escape.R_planet, 20_000.0; rtol=1e-12)
+            @test isapprox(
+                cfg_deact.escape.M_planet,
+                EscapeConfig().M_planet * (20_000.0 / EscapeConfig().R_planet)^3;
+                rtol=1e-12,
+            )
+
+            # Explicit escape.M_planet in TOML is preserved across accretion.R_initial overrides
+            cfg_exp_m = load_config("""
+                                    [grid]
+                                    Nx = 17
+                                    Ny = 17
+                                    xsize = 50000.0
+                                    ysize = 50000.0
+
+                                    [geometry]
+                                    xcenter = 25000.0
+                                    ycenter = 25000.0
+
+                                    [accretion]
+                                    active = true
+                                    mode = "linear_radius"
+                                    R_initial = 15000.0
+                                    R_target = 22000.0
+                                    M_initial = 4.241150082346221e16
+                                    M_target = 1.3380673977890566e17
+                                    rho_bulk = 3000.0
+
+                                    [escape]
+                                    active = true
+                                    M_planet = 1.0e17
+                                    """)
+            @test isapprox(cfg_exp_m.escape.M_planet, 1.0e17; rtol=1e-12)
+            cfg_exp_m_ovr = override_config(
+                cfg_exp_m, Dict("accretion.R_initial" => 16_000.0)
+            )
+            @test isapprox(cfg_exp_m_ovr.escape.R_planet, 16_000.0; rtol=1e-12)
+            @test isapprox(cfg_exp_m_ovr.escape.M_planet, 1.0e17; rtol=1e-12)
+
+            # Validation error contracts for R_initial domain bounds, escape.R_planet mismatch, and rcrust > rplanet
+            @test_throws ArgumentError validate_config(
+                SimulationConfig(
+                    grid=GridConfig(Nx=17, Ny=17, xsize=30_000.0, ysize=30_000.0),
+                    geometry=GeometryConfig(xcenter=15_000.0, ycenter=15_000.0),
+                    accretion=AccretionConfig(
+                        active=true, R_initial=20_000.0, R_target=25_000.0
+                    ),
+                ),
+            )
+            @test_throws ArgumentError validate_config(
+                SimulationConfig(
+                    grid=GridConfig(Nx=17, Ny=17, xsize=60_000.0, ysize=60_000.0),
+                    geometry=GeometryConfig(xcenter=30_000.0, ycenter=30_000.0),
+                    accretion=AccretionConfig(
+                        active=true, R_initial=15_000.0, R_target=25_000.0
+                    ),
+                    escape=EscapeConfig(active=true, R_planet=20_000.0, R_exobase=25_000.0),
+                ),
+            )
+            @test_throws ArgumentError validate_config(
+                SimulationConfig(
+                    geometry=GeometryConfig(rplanet=20_000.0, rcrust=25_000.0),
+                    accretion=AccretionConfig(active=false),
+                ),
+            )
+
+            cfg_noesc = load_config("""
+                                    [grid]
+                                    Nx = 17
+                                    Ny = 17
+                                    xsize = 50000.0
+                                    ysize = 50000.0
+
+                                    [geometry]
+                                    xcenter = 25000.0
+                                    ycenter = 25000.0
+
+                                    [accretion]
+                                    active = true
+                                    mode = "linear_radius"
+                                    R_initial = 15000.0
+                                    R_target = 20000.0
+                                    M_initial = 4.241150082346221e16
+                                    M_target = 1.0053096491487338e17
+                                    rho_bulk = 3000.0
+                                    """)
+            @test isapprox(cfg_noesc.escape.R_planet, 15_000.0; rtol=1e-12)
+            @test isapprox(
+                cfg_noesc.escape.M_planet, cfg_noesc.accretion.M_initial; rtol=1e-12
             )
         end
     end
