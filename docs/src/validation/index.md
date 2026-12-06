@@ -30,6 +30,7 @@ Each case on a page has the same layout:
 | [Ice, Hydration, and Dehydration](ice_hydration.md) | Pore-ice melting at $273$ K, liquid-water-dependent exothermic silicate hydration, univariant serpentine dehydration near $773$ K, $^{26}$Al anhydrous-volume scaling, and 3-D water and silicate mass balance | Standalone 1-D spherical finite-volume model with the same ice-fusion, reaction, and effective-medium conductivity laws, at the same time step, plus closed-form 0-D parcel integrals |
 | [Hydrothermal Convection and Spherical Cell Flow](hydrothermal_flow.md) | Buoyancy-driven Darcy pore-water convection, spherical weights on fluid continuity and heat advection, $^{26}$Al permeability sweep across $10^{-13}$ m$^2$, geometry comparison, and subgrid conductivity | Exact Bessel stability limits, standalone 2-D polar Boussinesq and $^{26}$Al solvers, and a 1-D spherical subgrid solver |
 | [Volatile Transport, Partitioning, Degassing, and Escape](volatile_transport.md) | Multi-element ($\mathrm{H, C, N, S, O}$) Nernst metal-silicate partitioning, equal-volume silicate counterflow, C-H-O-N-S magma-ocean degassing with graphite saturation, sub-solidus serpentine dehydration and Darcy venting, and multispecies crossover escape | Standalone 1-D spherical magma-ocean and hydrous venting finite-volume models with the same partitioning, solubility, reaction, and escape laws, plus closed-form 0-D Nernst, solubility, and Jeans/crossover relations |
+| [Progressive Accretion and Domain Telescoping](accretion_telescoping.md) | Progressive planetesimal and embryo accretion, resolution-preserving domain telescoping, accretional impact-energy burial, primitive cold outer layer preservation, and post-accretion 5-element balance | Standalone 1-D growing-sphere finite-volume solver, [Kimura et al. (2026)](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport) Stage-1 profiles, and exact accretion, impact-burial, and telescoping invariants |
 
 ## How the results are stored
 
@@ -37,10 +38,11 @@ Each validation page has a record file in `benchmarks/records/`. The record hold
 
 `Pkg.test` runs each case again and compares it with its record.
 The Darcy flow, the compaction, the pressure diffusion and the momentum tests skip the finest grid and use its recorded values.
-The suite records of the porous shell, the melting shell, the magma ocean conductivity, the core formation, the ice and hydration, the hydrothermal convection, and the volatile transport pages hold runs too long for CI; CI checks those records against their hashes and references without running those simulations again.
-`tools/check_validation.jl` runs every case of its table on every grid and compares it with its record, and the CI job `check_validation` runs it on every pull request.
+The multi-case suite records hold parameter sweeps and fine grids that take too long for continuous integration (CI).
+CI checks every suite record against its configuration hash and references without running those simulations again.
+`tools/check_validation.jl` runs every non-static case on every grid in its record and compares it with that record, and the CI job `check_validation` runs it on every pull request.
 To write a new record after an intended physics change, run the export tool for that record.
 The tool also writes the table on the page.
-It refuses to run with uncommitted changes in `src/` or `benchmarks/` (the Darcy flow, the compaction, the pressure diffusion, the momentum, the porous shell, the melting shell, the magma ocean conductivity, the core formation, the ice, hydration and dehydration, the hydrothermal convection, and the volatile transport tools also check `tools/`).
+Every export tool refuses to run with uncommitted changes in `src/` or `benchmarks/`, and every export tool except spherical conduction also checks `tools/`.
 For a record that CI computes again on every pull request, the tool also refuses to write a value that leaves its regression band (the allowed range around the recorded value), unless you pass `--accept-physics-change`.
 Every export tool refuses a value that fails its reference tolerance.

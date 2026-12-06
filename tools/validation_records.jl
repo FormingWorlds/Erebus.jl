@@ -322,6 +322,63 @@ const VOLATILE_TRANSPORT_SUITE_CONFIG_KEYS = (
     "spherical_flow",
 )
 
+const ACCRETION_TELESCOPING_CONFIG_KEYS = (
+    "Nx_init",
+    "Nx_final",
+    "Nr_reference",
+    "n_steps",
+    "dt_yr",
+    "t_start_myr",
+    "t_duration_myr",
+    "R_initial_m",
+    "R_target_m",
+    "L_box_init_m",
+    "L_box_final_m",
+    "accretion_mode",
+    "telescoping_active",
+    "r_threshold_fraction",
+    "phi_accreted",
+    "rho_bulk_kg_m3",
+    "cp_rock_J_kgK",
+    "h_impact",
+    "ratio_al",
+    "T_ambient_K",
+    "T_melt_ice_K",
+    "dT_ice_K",
+    "L_ice_J_kg",
+    "delta_H_J_mol",
+    "dT_dehydration_K",
+    "porosity_model",
+    "seed",
+    "spherical_metric",
+    "spherical_flow",
+)
+
+const ACCRETION_TELESCOPING_SUITE_CONFIG_KEYS = (
+    "tags",
+    "case_specs",
+    "Nx_grid_triplet",
+    "dt_yr",
+    "dt_half_yr",
+    "R_initial_m",
+    "R_target_m",
+    "L_box_init_m",
+    "L_box_final_m",
+    "duration_sweep_myr",
+    "Nr_reference",
+    "phi_accreted",
+    "rho_bulk_kg_m3",
+    "ratio_al",
+    "T_ambient_K",
+    "embryo_R_initial_m",
+    "embryo_R_target_m",
+    "embryo_h_impact",
+    "porosity_model",
+    "seed",
+    "spherical_metric",
+    "spherical_flow",
+)
+
 const REQUIRED_CONFIG_KEYS = Dict{String,NTuple{N,String} where N}(
     "spherical_conduction" => (
         "Nx_coarse",
@@ -485,6 +542,8 @@ const REQUIRED_CONFIG_KEYS = Dict{String,NTuple{N,String} where N}(
     "hydrothermal_flow_suite" => HYDROTHERMAL_FLOW_SUITE_CONFIG_KEYS,
     "volatile_transport" => VOLATILE_TRANSPORT_CONFIG_KEYS,
     "volatile_transport_suite" => VOLATILE_TRANSPORT_SUITE_CONFIG_KEYS,
+    "accretion_telescoping" => ACCRETION_TELESCOPING_CONFIG_KEYS,
+    "accretion_telescoping_suite" => ACCRETION_TELESCOPING_SUITE_CONFIG_KEYS,
 )
 
 const REQUIRED_METRIC_KEYS = (

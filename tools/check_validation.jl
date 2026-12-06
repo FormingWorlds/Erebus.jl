@@ -53,6 +53,12 @@ const DEFAULT_VOLATILE_TRANSPORT_RECORD = joinpath(
 const DEFAULT_VOLATILE_TRANSPORT_SUITE_RECORD = joinpath(
     VALIDATION_RECORDS_DIR, "volatile_transport_suite.toml"
 )
+const DEFAULT_ACCRETION_TELESCOPING_RECORD = joinpath(
+    VALIDATION_RECORDS_DIR, "accretion_telescoping.toml"
+)
+const DEFAULT_ACCRETION_TELESCOPING_SUITE_RECORD = joinpath(
+    VALIDATION_RECORDS_DIR, "accretion_telescoping_suite.toml"
+)
 
 # Ordered table of the validation records: the no-argument run checks them in this order.
 const VALIDATION_CASES = (
@@ -152,6 +158,14 @@ const VALIDATION_CASES = (
         evaluate=:evaluate_volatile_transport_benchmark,
         bench_keyword=:volatile_transport_bench,
     ),
+    (;
+        id="accretion_telescoping",
+        module_name=:AccretionTelescopingValidation,
+        file="validation_accretion_telescoping.jl",
+        record=DEFAULT_ACCRETION_TELESCOPING_RECORD,
+        evaluate=:evaluate_accretion_telescoping_benchmark,
+        bench_keyword=:accretion_telescoping_bench,
+    ),
 )
 
 # Records of runs too long for CI: a static check verifies them without a rerun, after
@@ -204,6 +218,13 @@ const STATIC_VALIDATION_CASES = (
         module_name=:VolatileTransportValidation,
         file="validation_volatile_transport.jl",
         record=DEFAULT_VOLATILE_TRANSPORT_SUITE_RECORD,
+        check=:check_suite_record_static,
+    ),
+    (;
+        id="accretion_telescoping_suite",
+        module_name=:AccretionTelescopingValidation,
+        file="validation_accretion_telescoping.jl",
+        record=DEFAULT_ACCRETION_TELESCOPING_SUITE_RECORD,
         check=:check_suite_record_static,
     ),
 )
@@ -816,7 +837,41 @@ function run_volatile_transport_validation_check(
 end
 
 """
-    run_validation_cli(args::Vector{String}=ARGS; bench=nothing, darcy_bench=nothing, compaction_bench=nothing, diffusion_bench=nothing, momentum_bench=nothing, porous_shell_bench=nothing, melting_shell_bench=nothing, magma_ocean_conductivity_bench=nothing, core_formation_bench=nothing, ice_hydration_bench=nothing, hydrothermal_flow_bench=nothing, volatile_transport_bench=nothing) -> Int
+    run_accretion_telescoping_validation_check(record_path::String=DEFAULT_ACCRETION_TELESCOPING_RECORD; bench=nothing) -> Bool
+
+Execute the accretion-and-telescoping validation benchmark and verify schema and metric
+reproducibility against `record_path` (see `run_record_check`).
+
+Parameters
+----------
+record_path : String, optional
+    Path to the TOML validation record file.
+bench : Any, optional
+    Pre-evaluated benchmark tuple, or `nothing` to run
+    `AccretionTelescopingValidation.evaluate_accretion_telescoping_benchmark()`.
+
+Returns
+-------
+Bool
+    `true` when all validation and reproducibility checks pass.
+
+Raises
+------
+DomainError
+    If `isempty(record_path)`.
+InterruptException
+    If the run is interrupted.
+"""
+function run_accretion_telescoping_validation_check(
+    record_path::String=DEFAULT_ACCRETION_TELESCOPING_RECORD; bench=nothing
+)::Bool
+    return run_record_check(
+        validation_case("accretion_telescoping"), record_path; bench=bench
+    )
+end
+
+"""
+    run_validation_cli(args::Vector{String}=ARGS; bench=nothing, darcy_bench=nothing, compaction_bench=nothing, diffusion_bench=nothing, momentum_bench=nothing, porous_shell_bench=nothing, melting_shell_bench=nothing, magma_ocean_conductivity_bench=nothing, core_formation_bench=nothing, ice_hydration_bench=nothing, hydrothermal_flow_bench=nothing, volatile_transport_bench=nothing, accretion_telescoping_bench=nothing) -> Int
 
 Run the command-line validation check. Without a record path it checks every record of
 `VALIDATION_CASES` in order and collects garbage after each case, then runs the static
@@ -854,6 +909,8 @@ hydrothermal_flow_bench : Any, optional
     Pre-evaluated hydrothermal-flow benchmark tuple, or `nothing` to evaluate on demand.
 volatile_transport_bench : Any, optional
     Pre-evaluated volatile-transport benchmark tuple, or `nothing` to evaluate on demand.
+accretion_telescoping_bench : Any, optional
+    Pre-evaluated accretion-telescoping benchmark tuple, or `nothing` to evaluate on demand.
 
 Returns
 -------
@@ -879,6 +936,7 @@ function run_validation_cli(
     ice_hydration_bench=nothing,
     hydrothermal_flow_bench=nothing,
     volatile_transport_bench=nothing,
+    accretion_telescoping_bench=nothing,
 )::Int
     benches = (;
         bench,
@@ -893,6 +951,7 @@ function run_validation_cli(
         ice_hydration_bench,
         hydrothermal_flow_bench,
         volatile_transport_bench,
+        accretion_telescoping_bench,
     )
     record_path = nothing
     for arg in args

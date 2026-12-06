@@ -613,6 +613,7 @@ end
             "ice_hydration",
             "hydrothermal_flow",
             "volatile_transport",
+            "accretion_telescoping",
         ]
         @test_throws DomainError CFV.check_validation_reproducibility(bench, "")
         @test !first(CFV.check_validation_reproducibility(bench, CF_RECORD * ".missing"))
