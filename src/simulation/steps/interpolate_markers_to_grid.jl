@@ -1111,7 +1111,9 @@ function apply_fixed_surface_temperature!(
     )
     acc = state.accumulators
     geo = (; xcenter=acc.xcenter, ycenter=acc.ycenter, rplanet=acc.rplanet)
-    T_fixed, _, _ = compute_ambient_conditions(state.timesum, cfg.disk)
+    T_fixed, _, _ = compute_ambient_conditions(
+        state.timesum, cfg.disk; yearlength=cfg.time.yearlength
+    )
     compute_fixed_surface_mask!(fixed, coords; geo...)
     marknum = length(state.markers)
     core = state.markers.core

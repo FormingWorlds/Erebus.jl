@@ -76,7 +76,9 @@ function vent_and_degas!(
     M_planet_val = acc.M_planet_val
     P_amb_eff = acc.P_amb
 
-    T_amb, _, _ = compute_ambient_conditions(timesum, cfg.disk)
+    T_amb, _, _ = compute_ambient_conditions(
+        timesum, cfg.disk; yearlength=cfg.time.yearlength
+    )
 
     phimin_val = cfg.poroelasticity.phimin
     phimax_val = cfg.poroelasticity.phimax

@@ -167,11 +167,41 @@ function _apply_geometry_coupling_overrides!(
             d["geometry"]["spherical_flow"] = Bool(sm_val)
         end
     end
-    if haskey(overrides, "geometry.rplanet") || haskey(overrides, "escape.R_planet")
-        r_old = cfg.geometry.rplanet
-        r_raw = d["geometry"]["rplanet"]
+    acc_active = Bool(get(d["accretion"], "active", cfg.accretion.active))
+    if haskey(overrides, "geometry.rplanet") ||
+        haskey(overrides, "escape.R_planet") ||
+        haskey(overrides, "accretion.active") ||
+        (
+            acc_active && (
+                haskey(overrides, "accretion.R_initial") ||
+                haskey(overrides, "accretion.M_initial")
+            )
+        )
+        r_old = cfg.accretion.active ? cfg.accretion.R_initial : cfg.geometry.rplanet
+        r_raw = acc_active ? d["accretion"]["R_initial"] : d["geometry"]["rplanet"]
         r_esc_raw = haskey(overrides, "escape.R_planet") ? d["escape"]["R_planet"] : nothing
         if r_raw isa Real && r_raw > 0.0 && r_old > 0.0
+            def_esc = EscapeConfig()
+            def_M_scaled = if cfg.escape.R_planet > 0.0
+                def_esc.M_planet * (cfg.escape.R_planet / def_esc.R_planet)^3
+            else
+                def_esc.M_planet
+            end
+            was_coupled_M = if cfg.accretion.active
+                isapprox(cfg.escape.M_planet, cfg.accretion.M_initial; rtol=1.0e-9)
+            else
+                isapprox(cfg.escape.M_planet, def_M_scaled; rtol=1.0e-9)
+            end
+            m_acc = d["accretion"]["M_initial"]
+            m_ovr = if !was_coupled_M
+                nothing
+            elseif acc_active && m_acc isa Real && m_acc > 0.0
+                Float64(m_acc)
+            elseif !acc_active && cfg.accretion.active
+                def_esc.M_planet * (Float64(r_raw) / def_esc.R_planet)^3
+            else
+                nothing
+            end
             esc_coupled = _couple_escape_planet_geometry(
                 cfg.escape,
                 Float64(r_raw),
@@ -180,6 +210,7 @@ function _apply_geometry_coupling_overrides!(
                 has_R_exo=haskey(overrides, "escape.R_exobase"),
                 has_M=haskey(overrides, "escape.M_planet"),
                 r_esc_explicit=(r_esc_raw isa Real ? r_esc_raw : nothing),
+                m_override=m_ovr,
             )
             !haskey(overrides, "escape.R_planet") &&
                 (d["escape"]["R_planet"] = esc_coupled.R_planet)

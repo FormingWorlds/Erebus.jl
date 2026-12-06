@@ -412,6 +412,7 @@ function telescope_marker_arrays!(
     old_coords::GridCoordinates,
     new_coords::GridCoordinates,
     cfg::Union{Nothing,SimulationConfig}=nothing,
+    T_ambient::Union{Nothing,Real}=nothing,
     buffer_markers_per_cell::Integer=if cfg !== nothing
         cfg.telescoping.buffer_markers_per_cell
     else
@@ -457,14 +458,15 @@ function telescope_marker_arrays!(
         0.0
     end
 
-    T_amb =
-        if cfg !== nothing &&
-            hasproperty(cfg, :materials) &&
-            length(cfg.materials.tkm0) >= 3
-            cfg.materials.tkm0[3]
-        else
-            250.0
-        end
+    T_amb = if T_ambient !== nothing
+        Float64(T_ambient)
+    elseif cfg !== nothing &&
+        hasproperty(cfg, :materials) &&
+        length(cfg.materials.tkm0) >= 3
+        cfg.materials.tkm0[3]
+    else
+        250.0
+    end
 
     phi_amb = if cfg !== nothing && hasproperty(cfg, :poroelasticity)
         cfg.poroelasticity.phimin

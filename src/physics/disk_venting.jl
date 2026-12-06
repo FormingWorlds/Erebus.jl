@@ -15,10 +15,12 @@ Supports three operating modes in `cfg.model`:
 # Arguments
 - `t_seconds`: Simulation time [s]
 - `cfg`: Protoplanetary disk configuration struct (`DiskConfig`)
+- `yearlength`: Seconds per model year [s] (default: `SECONDS_PER_YEAR`)
 - `orbital_distance_au`: Optional orbital distance override [AU]
   (defaults to `cfg.orbital_distance_au`)
 - `stellar_mass_msun`: Optional host star mass override [M_sun]
   (defaults to `cfg.stellar_mass_msun`)
+- `yearlength`: Seconds per model year [s] (default: `SECONDS_PER_YEAR`)
 
 # Returns
 - `T_disk`: Ambient disk temperature [K]
@@ -28,13 +30,17 @@ function compute_disk_temperature(
     cfg::DiskConfig;
     orbital_distance_au::Real=cfg.orbital_distance_au,
     stellar_mass_msun::Real=cfg.stellar_mass_msun,
+    yearlength::Real=SECONDS_PER_YEAR,
 )::Float64
+    yl = Float64(yearlength)
+    (isfinite(yl) && yl > 0.0) ||
+        throw(DomainError(yl, "yearlength must be positive and finite"))
     if !cfg.enabled || cfg.model === :fixed
         return Float64(cfg.t_ambient)
     end
 
     t_sec_nonneg = max(0.0, Float64(t_seconds))
-    t_Myr = t_sec_nonneg / (1.0e6 * (365.25 * 86400.0))
+    t_Myr = t_sec_nonneg / (1.0e6 * yl)
     r_au = Float64(orbital_distance_au)
     m_star = Float64(stellar_mass_msun)
 
@@ -88,12 +94,14 @@ locating the outermost snowline under non-monotonic profiles.
 # Arguments
 - `t_seconds`: Simulation time [s]
 - `cfg`: Protoplanetary disk configuration struct (`DiskConfig`)
+- `yearlength`: Seconds per model year [s] (default: `SECONDS_PER_YEAR`)
 - `T_sub`: Volatile sublimation threshold temperature [K] (default: 170.0 K)
 - `r_min`: Minimum search radius [AU] (default: 0.05 AU)
 - `r_max`: Maximum search radius [AU] (default: 100.0 AU)
 - `tol`: Absolute convergence tolerance in orbital distance [AU] (default: 1e-4 AU)
 - `max_iter`: Maximum bisection iterations (default: 50)
 - `stellar_mass_msun`: Host star mass [M_sun] (default: `cfg.stellar_mass_msun`)
+- `yearlength`: Seconds per model year [s] (default: `SECONDS_PER_YEAR`)
 
 # Returns
 - `r_snow`: Water snowline orbital distance [AU]
@@ -107,9 +115,14 @@ function compute_snowline_radius(
     tol::Real=1e-4,
     max_iter::Int=50,
     stellar_mass_msun::Real=cfg.stellar_mass_msun,
+    yearlength::Real=SECONDS_PER_YEAR,
 )::Float64
     T_outer = compute_disk_temperature(
-        t_seconds, cfg; orbital_distance_au=r_max, stellar_mass_msun=stellar_mass_msun
+        t_seconds,
+        cfg;
+        orbital_distance_au=r_max,
+        stellar_mass_msun=stellar_mass_msun,
+        yearlength=yearlength,
     )
     if T_outer >= T_sub
         return Float64(r_max)
@@ -129,7 +142,11 @@ function compute_snowline_radius(
     for step in 1:n_coarse
         r_step = exp(log_rmax - step * dlog_r)
         T_step = compute_disk_temperature(
-            t_seconds, cfg; orbital_distance_au=r_step, stellar_mass_msun=stellar_mass_msun
+            t_seconds,
+            cfg;
+            orbital_distance_au=r_step,
+            stellar_mass_msun=stellar_mass_msun,
+            yearlength=yearlength,
         )
         if T_step >= T_sub
             r_lo = r_step
@@ -146,7 +163,11 @@ function compute_snowline_radius(
     for _ in 1:max_iter
         r_mid = 0.5 * (r_lo + r_hi)
         T_mid = compute_disk_temperature(
-            t_seconds, cfg; orbital_distance_au=r_mid, stellar_mass_msun=stellar_mass_msun
+            t_seconds,
+            cfg;
+            orbital_distance_au=r_mid,
+            stellar_mass_msun=stellar_mass_msun,
+            yearlength=yearlength,
         )
         if abs(T_mid - T_sub) < tol || (r_hi - r_lo) < tol
             return r_mid
@@ -207,18 +228,25 @@ of circumstellar gas disk cleared at time `time_seconds`:
 - `time_seconds`: Simulation time [s]
 - `t_dispersal_myr`: Epoch of disk gas dispersal [Myr] (default: 3.0 Myr)
 - `dt_dispersal_myr`: Characteristic duration of dispersal transition [Myr] (default: 0.1 Myr)
+- `yearlength`: Seconds per model year [s] (default: `SECONDS_PER_YEAR`)
 
 # Returns
 - `w_disp`: Sigmoid dispersal weight in [0, 1]
 """
 function compute_disk_dispersal_weight(
-    time_seconds::Real; t_dispersal_myr::Real=3.0, dt_dispersal_myr::Real=0.1
+    time_seconds::Real;
+    t_dispersal_myr::Real=3.0,
+    dt_dispersal_myr::Real=0.1,
+    yearlength::Real=SECONDS_PER_YEAR,
 )::Float64
     if dt_dispersal_myr <= 0.0 || !isfinite(dt_dispersal_myr)
         throw(DomainError(dt_dispersal_myr, "dt_dispersal_myr must be > 0 and finite"))
     end
+    yl = Float64(yearlength)
+    (isfinite(yl) && yl > 0.0) ||
+        throw(DomainError(yl, "yearlength must be positive and finite"))
     t_sec_nonneg = max(0.0, Float64(time_seconds))
-    t_Myr = t_sec_nonneg / (1.0e6 * (365.25 * 86400.0))
+    t_Myr = t_sec_nonneg / (1.0e6 * yl)
     t_disp = Float64(t_dispersal_myr)
     dt_disp = Float64(dt_dispersal_myr)
     arg = clamp((t_Myr - t_disp) / dt_disp, -100.0, 100.0)
@@ -271,23 +299,25 @@ conditions to solar radiative equilibrium and space vacuum upon disk gas clearin
 # Arguments
 - `time_seconds`: Simulation time [s]
 - `cfg`: Protoplanetary disk configuration struct (`DiskConfig`)
+- `yearlength`: Seconds per model year [s] (default: `SECONDS_PER_YEAR`)
 
 # Returns
 - `(T_amb, P_amb, w_disp)`: Ambient temperature [K], ambient pressure [Pa], and dispersal weight in [0, 1]
 """
 function compute_ambient_conditions(
-    time_seconds::Real, cfg::DiskConfig
+    time_seconds::Real, cfg::DiskConfig; yearlength::Real=SECONDS_PER_YEAR
 )::Tuple{Float64,Float64,Float64}
     w_disp = if cfg.dispersal_active
         compute_disk_dispersal_weight(
             time_seconds;
             t_dispersal_myr=cfg.t_dispersal_myr,
             dt_dispersal_myr=cfg.dt_dispersal_myr,
+            yearlength=yearlength,
         )
     else
         0.0
     end
-    T_disk = compute_disk_temperature(time_seconds, cfg)
+    T_disk = compute_disk_temperature(time_seconds, cfg; yearlength=yearlength)
     T_eq = if isfinite(cfg.t_eq_custom) && cfg.t_eq_custom > 0.0
         Float64(cfg.t_eq_custom)
     else

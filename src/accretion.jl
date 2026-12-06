@@ -1106,6 +1106,7 @@ $(SIGNATURES)
 - `R`: Current planetesimal radius [m]
 - `acc_cfg`: Accretion configuration struct
 - `disk_cfg`: Disk configuration struct
+- `yearlength`: Seconds per model year [s] (default: `SEC_PER_YEAR`)
 
 # Returns
 - `dM_dt`: Accretion mass rate [kg/s]
@@ -1115,11 +1116,13 @@ function compute_multistage_accretion_rate(
     M::Real,
     R::Real,
     acc_cfg::AccretionConfig,
-    disk_cfg::DiskConfig=DiskConfig(),
+    disk_cfg::DiskConfig=DiskConfig();
+    yearlength::Real=SEC_PER_YEAR,
 )::Float64
     M_val = Float64(M)
     R_val = Float64(R)
     t_sec = Float64(time_seconds)
+    yl = Float64(yearlength)
 
     if !isfinite(M_val) || M_val < 0.0
         throw(DomainError(M_val, "Planetesimal mass M must be non-negative and finite"))
@@ -1130,11 +1133,14 @@ function compute_multistage_accretion_rate(
     if !isfinite(t_sec) || t_sec < 0.0
         throw(DomainError(t_sec, "Elapsed time must be non-negative and finite"))
     end
+    if !isfinite(yl) || yl <= 0.0
+        throw(DomainError(yl, "yearlength must be positive and finite"))
+    end
 
     a_m = disk_cfg.orbital_distance_au * AU_METERS
     M_star = disk_cfg.stellar_mass_msun * M_SUN_KG
     T_disk = if disk_cfg.enabled
-        compute_disk_temperature(t_sec, disk_cfg)
+        compute_disk_temperature(t_sec, disk_cfg; yearlength=yl)
     else
         disk_cfg.t_ambient
     end
@@ -1145,6 +1151,7 @@ function compute_multistage_accretion_rate(
             t_sec;
             t_dispersal_myr=disk_cfg.t_dispersal_myr,
             dt_dispersal_myr=disk_cfg.dt_dispersal_myr,
+            yearlength=yl,
         )
     else
         0.0
@@ -1175,7 +1182,7 @@ function compute_multistage_accretion_rate(
                 0.0, 4.0 * pi * (R_val^2) * acc_cfg.rho_bulk * acc_cfg.dR_dt_constant
             )
         elseif mode === :exponential
-            tau_sec = acc_cfg.tau_growth_myr * 1.0e6 * SEC_PER_YEAR
+            tau_sec = acc_cfg.tau_growth_myr * 1.0e6 * yl
             return max(0.0, M_val / tau_sec)
         elseif mode === :safronov
             Omega_K = compute_keplerian_frequency(a_m, M_star)
@@ -1322,6 +1329,7 @@ $(SIGNATURES)
 - `R`: Current planetesimal radius [m]
 - `acc_cfg`: AccretionConfig struct
 - `disk_cfg`: DiskConfig struct
+- `yearlength`: Seconds per model year [s] (default: `SEC_PER_YEAR`)
 
 # Returns
 - `dM_dt`: Accretion mass rate [kg/s]
@@ -1331,15 +1339,19 @@ function compute_accretion_rate(
     M::Real,
     R::Real,
     acc_cfg::AccretionConfig,
-    disk_cfg::DiskConfig=DiskConfig(),
+    disk_cfg::DiskConfig=DiskConfig();
+    yearlength::Real=SEC_PER_YEAR,
 )::Float64
     if !acc_cfg.active
         return 0.0
     end
 
     t_sec = Float64(time_seconds)
-    t_start_sec = acc_cfg.t_start_myr * 1.0e6 * SEC_PER_YEAR
-    t_end_sec = t_start_sec + acc_cfg.t_duration_myr * 1.0e6 * SEC_PER_YEAR
+    yl = Float64(yearlength)
+    (isfinite(yl) && yl > 0.0) ||
+        throw(DomainError(yl, "yearlength must be positive and finite"))
+    t_start_sec = acc_cfg.t_start_myr * 1.0e6 * yl
+    t_end_sec = t_start_sec + acc_cfg.t_duration_myr * 1.0e6 * yl
 
     if t_sec < t_start_sec || t_sec >= t_end_sec
         return 0.0
@@ -1354,7 +1366,7 @@ function compute_accretion_rate(
 
     if acc_cfg.mode === :multistage
         return compute_multistage_accretion_rate(
-            time_seconds, M_val, R_val, acc_cfg, disk_cfg
+            time_seconds, M_val, R_val, acc_cfg, disk_cfg; yearlength=yl
         )
     elseif acc_cfg.mode === :constant_rate
         return max(0.0, acc_cfg.dM_dt_constant)
@@ -1362,7 +1374,7 @@ function compute_accretion_rate(
         # dM/dt = 4 pi R^2 rho_bulk dR/dt
         return max(0.0, 4.0 * pi * (R_val^2) * acc_cfg.rho_bulk * acc_cfg.dR_dt_constant)
     elseif acc_cfg.mode === :exponential
-        tau_sec = acc_cfg.tau_growth_myr * 1.0e6 * SEC_PER_YEAR
+        tau_sec = acc_cfg.tau_growth_myr * 1.0e6 * yl
         return max(0.0, M_val / tau_sec)
     elseif acc_cfg.mode === :safronov
         a_m = disk_cfg.orbital_distance_au * AU_METERS
@@ -1378,6 +1390,7 @@ function compute_accretion_rate(
                 t_sec;
                 t_dispersal_myr=disk_cfg.t_dispersal_myr,
                 dt_dispersal_myr=disk_cfg.dt_dispersal_myr,
+                yearlength=yl,
             )
         else
             0.0
@@ -1391,7 +1404,7 @@ function compute_accretion_rate(
             w_disp=w_disp,
         )
         T_disk = if disk_cfg.enabled
-            compute_disk_temperature(t_sec, disk_cfg)
+            compute_disk_temperature(t_sec, disk_cfg; yearlength=yl)
         else
             disk_cfg.t_ambient
         end

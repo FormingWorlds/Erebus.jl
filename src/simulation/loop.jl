@@ -310,6 +310,114 @@ function _throw_outer_convergence_failure(
 end
 
 """
+Compute trial step duration, pre-expand telescoping domain for projected accretion, and snapshot state.
+
+$(SIGNATURES)
+
+# Arguments
+- `snapshot`: Preallocated `StepSnapshot`.
+- `state`: Active `SimulationState`.
+- `coords_ref`: Mutable `Ref{GridCoordinates}`.
+- `cfg`: `SimulationConfig`.
+- `ws`: `SimulationWorkspaces`.
+
+# Keyword Arguments
+- `dt_reduced_by_maxDT`: Whether the previous step was capped by `DTmax`.
+- `dt_longest`: Maximum allowed step duration [s].
+
+# Returns
+- `Float64`: Trial step duration `dt_step_target` [s].
+"""
+function _prepare_trial_step_and_snapshot!(
+    snapshot::StepSnapshot,
+    state::SimulationState,
+    coords_ref::Ref{GridCoordinates},
+    cfg::SimulationConfig,
+    ws::SimulationWorkspaces;
+    dt_reduced_by_maxDT::Bool=false,
+    dt_longest::Float64=0.0,
+)::Float64
+    dt_step_target = if dt_reduced_by_maxDT
+        min(state.dt, dt_longest)
+    else
+        min(state.dt * cfg.time.dtcoefup, dt_longest)
+    end
+    if cfg.accretion.active && cfg.telescoping.active
+        _, dR_proj = _compute_accretion_step_increments(
+            state.timesum,
+            dt_step_target,
+            state.accumulators.rplanet,
+            state.accumulators.M_planet_val,
+            cfg.accretion,
+            cfg.disk;
+            yearlength=cfg.time.yearlength,
+        )
+        telescope_domain!(
+            state, coords_ref, cfg, ws; r_projected=state.accumulators.rplanet + dR_proj
+        )
+    end
+    snapshot_step_state!(snapshot, state, coords_ref[], ws)
+    return dt_step_target
+end
+
+"""
+Replenish markers across all step-start buffers and run post-step domain telescoping.
+
+$(SIGNATURES)
+
+# Arguments
+- `state`: Active `SimulationState`.
+- `coords_ref`: Mutable `Ref{GridCoordinates}`.
+- `cfg`: `SimulationConfig`.
+- `ws`: `SimulationWorkspaces`.
+- `randomized`: Whether to jitter replenished markers.
+
+# Returns
+- `Nothing`
+"""
+function _replenish_and_telescope_step!(
+    state::SimulationState,
+    coords_ref::Ref{GridCoordinates},
+    cfg::SimulationConfig,
+    ws::SimulationWorkspaces,
+    randomized::Bool,
+)::Nothing
+    replenish!(
+        state,
+        coords_ref[],
+        cfg;
+        mdis=ws.mdis,
+        mnum=ws.mnum,
+        randomized=randomized,
+        step_start_buffers=(
+            ws.Xfe_bulk_step_start,
+            ws.Xfem_step_start,
+            ws.F_extract_m_step_start,
+            ws.Fm_step_start,
+            ws.Xfe_H_m_step_start,
+            ws.Xfe_C_m_step_start,
+            ws.Xfe_N_m_step_start,
+            ws.Xfe_S_m_step_start,
+            ws.XH2Om_step_start,
+            ws.XCm_step_start,
+            ws.XNm_step_start,
+            ws.XSm_step_start,
+            ws.X_graphite_m_step_start,
+            ws.phim_step_start,
+            ws.nFe0_m_step_start,
+            ws.nFe2_m_step_start,
+            ws.nFe3_m_step_start,
+            ws.nC_graphite_m_step_start,
+            ws.deltaIW_m_step_start,
+            ws.phim_hr_step_start,
+            ws.Xfe_bulk_hr_step_start,
+        ),
+    )
+    telescope_domain!(state, coords_ref, cfg, ws)
+    return nothing
+end
+
+"""
 Main simulation loop: run calculations with timestepping.
 
 $(SIGNATURES)
@@ -328,7 +436,7 @@ $(SIGNATURES)
 
 # Timestep Retries
 - Plastic convergence failure: restores step snapshot, sets `dt = min(dt/2, dt_next)`, and restarts from Stage 1 (aborts after `cfg.solver.max_dt_reductions`).
-- Accretion timestep resync: if `cfg.accretion.active` is true and `dt` was reduced during the step, restores the snapshot and restarts once at the reduced `dt`.
+- Accretion timestep resync: when active accretion converts mass (`dM_trial_step > 0`) and `dt` shrinks during the step, restores the snapshot and re-solves at the reduced `dt` (up to 3 resync passes).
 
 # Details
 - `output_path`: Absolute path where to save simulation output files
@@ -357,11 +465,10 @@ function simulation_loop(
     )
     coords_ref = Ref(coords)
     snapshot = snapshot_step_state(state, coords_ref[], ws)
+    (dt_reduced_by_maxDT, state.dt) = _load_restart_dt_state(restart_from, state.dt)
     dt_step_target = state.dt
-    dt_reduced_by_maxDT = false
     dt_next = state.dt
     dt_longest = cfg.time.dt_longest * cfg.time.yearlength
-    last_timestep = start_step_val
 
     p = Progress(
         cfg.time.n_steps;
@@ -373,28 +480,42 @@ function simulation_loop(
 
     try
         for timestep in start_step_val:cfg.time.n_steps
-            last_timestep = timestep
             state.timestep = timestep
             @timeit state.timer "step" begin
                 timestep_begin = Dates.now()
                 num_dt_reductions = 0
-                accretion_dt_resynced = false
-                snapshot_step_state!(snapshot, state, coords_ref[], ws)
+                accretion_resync_count = 0
                 dt_aphimax_step_max = 0.0
                 n_flips_last = 0
                 n_flips_step_total = 0
 
-                # Determine initial target timestep duration for this step
-                dt_step_target = if dt_reduced_by_maxDT
-                    min(state.dt, dt_longest)
-                else
-                    min(state.dt * cfg.time.dtcoefup, dt_longest)
-                end
+                dt_step_target = _prepare_trial_step_and_snapshot!(
+                    snapshot,
+                    state,
+                    coords_ref,
+                    cfg,
+                    ws;
+                    dt_reduced_by_maxDT=dt_reduced_by_maxDT,
+                    dt_longest=dt_longest,
+                )
                 dt_reduced_by_maxDT = false
 
                 while true
                     state.dt = dt_step_target
                     dt_step_initial = state.dt
+                    dM_trial_step = if cfg.accretion.active
+                        _compute_accretion_step_increments(
+                            state.timesum,
+                            dt_step_initial,
+                            state.accumulators.rplanet,
+                            state.accumulators.M_planet_val,
+                            cfg.accretion,
+                            cfg.disk;
+                            yearlength=cfg.time.yearlength,
+                        )[1]
+                    else
+                        0.0
+                    end
 
                     # Stage 1: Ambient & Accretion
                     prepare_step_ambient!(state, coords_ref[], cfg, ws)
@@ -434,7 +555,7 @@ function simulation_loop(
                         dt_step_initial=dt_step_initial,
                     )
                     dt_next = res.dt_next
-                    dt_reduced_by_maxDT = res.dt_reduced_by_maxDT
+                    dt_reduced_by_maxDT = dt_reduced_by_maxDT || res.dt_reduced_by_maxDT
                     dt_aphimax_step_max = res.dt_aphimax_step_max
                     n_flips_last = res.n_flips_last
                     n_flips_step_total = res.n_flips_step_total
@@ -448,18 +569,19 @@ function simulation_loop(
                             )
                         end
                         restore_step_state!(state, coords_ref, ws, snapshot)
-                        accretion_dt_resynced = false
+                        accretion_resync_count = 0
+                        dt_reduced_by_maxDT = false
                         state.dt = dt_step_target = min(dt_step_target / 2.0, dt_next)
                         continue
                     end
 
-                    if cfg.accretion.active &&
-                        !accretion_dt_resynced &&
-                        state.dt < dt_step_initial * (1.0 - 1.0e-12)
-                        dt_step_target = state.dt
-                        restore_step_state!(state, coords_ref, ws, snapshot)
-                        accretion_dt_resynced = true
-                        continue
+                    if dM_trial_step > 0.0 && state.dt < dt_step_initial * (1.0 - 1.0e-6)
+                        if accretion_resync_count < 3
+                            dt_step_target = state.dt
+                            restore_step_state!(state, coords_ref, ws, snapshot)
+                            accretion_resync_count += 1
+                            continue
+                        end
                     end
 
                     break # Plastic iterations converged
@@ -484,36 +606,7 @@ function simulation_loop(
                     XWSSUM=ws.interp_arrays[32],
                     WTPSUM=ws.interp_arrays[33],
                 )
-                replenish!(
-                    state,
-                    coords_ref[],
-                    cfg;
-                    mdis=ws.mdis,
-                    mnum=ws.mnum,
-                    randomized=random_markers,
-                    step_start_buffers=(
-                        ws.Xfe_bulk_step_start,
-                        ws.Xfem_step_start,
-                        ws.F_extract_m_step_start,
-                        ws.Fm_step_start,
-                        ws.Xfe_H_m_step_start,
-                        ws.Xfe_C_m_step_start,
-                        ws.Xfe_N_m_step_start,
-                        ws.Xfe_S_m_step_start,
-                        ws.XH2Om_step_start,
-                        ws.XCm_step_start,
-                        ws.XNm_step_start,
-                        ws.XSm_step_start,
-                        ws.phim_step_start,
-                        ws.nFe0_m_step_start,
-                        ws.nFe2_m_step_start,
-                        ws.nFe3_m_step_start,
-                        ws.deltaIW_m_step_start,
-                        ws.phim_hr_step_start,
-                        ws.Xfe_bulk_hr_step_start,
-                    ),
-                )
-                telescope_domain!(state, coords_ref, cfg, ws)
+                _replenish_and_telescope_step!(state, coords_ref, cfg, ws, random_markers)
 
                 # Time progression
                 state.timesum += state.dt
@@ -529,6 +622,8 @@ function simulation_loop(
                     dt_aphimax_step_max=dt_aphimax_step_max,
                     n_flips_last=n_flips_last,
                     n_flips_step_total=n_flips_step_total,
+                    dt_reduced_by_maxDT=dt_reduced_by_maxDT,
+                    dt_next=dt_next,
                     timestep_begin=timestep_begin,
                     progress_bar=p,
                 )

@@ -211,6 +211,8 @@ function advance_step_diagnostics!(
     dt_aphimax_step_max::Float64=0.0,
     n_flips_last::Int=0,
     n_flips_step_total::Int=0,
+    dt_reduced_by_maxDT::Bool=false,
+    dt_next::Float64=state.dt,
     timestep_begin=nothing,
     progress_bar=nothing,
 )
@@ -326,7 +328,14 @@ function advance_step_diagnostics!(
                 rho_metal=cfg.coreformation.rho_metal,
             )
         end
-        save_state(output_path, state, coords, cfg)
+        save_state(
+            output_path,
+            state,
+            coords,
+            cfg;
+            dt_reduced_by_maxDT=dt_reduced_by_maxDT,
+            dt_post_step=(dt_reduced_by_maxDT ? dt_next : state.dt),
+        )
     end
 
     maxT = maximum(state.grids.tk2)
