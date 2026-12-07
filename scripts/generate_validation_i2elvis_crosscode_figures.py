@@ -9,6 +9,7 @@ zero text, line, and legend overlaps via tools/check_figure_collisions.py.
 """
 
 import sys
+import tomllib
 from pathlib import Path
 
 import matplotlib
@@ -334,6 +335,15 @@ def build_regimes_figure(run_dir: Path, res_map: dict, t: dict):
     style_legend_outside(ax_b, t, ncol=3)
 
     # Panel (c): L3 active 2-phase core area fraction vs i2elvis offline T_max proxies
+    suite_toml = REPO_ROOT / "benchmarks" / "records" / "i2elvis_crosscode_suite.toml"
+    ref_rcore = {}
+    if suite_toml.is_file():
+        suite_data = tomllib.loads(suite_toml.read_text(encoding="utf-8"))
+        for m in suite_data.get("metrics", []):
+            mid = m.get("id", "")
+            if mid.startswith("rcore_frac_erebus_"):
+                ref_rcore[m["case"]] = float(m["reference"])
+
     case_c = [
         ("l3_hot_nx101", "Hot\n50 km"),
         ("l3_large_nx101", "Large\n100 km"),
@@ -343,7 +353,9 @@ def build_regimes_figure(run_dir: Path, res_map: dict, t: dict):
     xc = np.arange(len(case_c))
     wc = 0.20
     er_core = [float(res_map[tg]["r_core_frac_erebus"]) ** 2 for tg, _ in case_c]
-    fv_core = [float(res_map[tg]["r_core_frac_1d"]) ** 2 for tg, _ in case_c]
+    fv_core = [
+        ref_rcore.get(tg, float(res_map[tg]["r_core_frac_1d"])) ** 2 for tg, _ in case_c
+    ]
     i2_perc = [float(res_map[tg]["perco_frac_i2elvis"]) for tg, _ in case_c]
     i2_m2 = [float(res_map[tg]["melt2_frac_i2elvis"]) for tg, _ in case_c]
     ax_c.bar(xc - 1.5 * wc, er_core, width=wc, color=t["blue"], label="Erebus $(R_c/R_p)^2$")
@@ -354,7 +366,7 @@ def build_regimes_figure(run_dir: Path, res_map: dict, t: dict):
     ax_c.set_xticklabels([lbl for _, lbl in case_c], fontsize=7.8)
     ax_c.set_ylabel("Normalized cross-section fraction [-]", fontsize=8.8)
     ax_c.set_ylim(0.0, 1.08)
-    ax_c.set_title("(c) L3 active core vs isotherm proxies", fontsize=9.2, pad=34)
+    ax_c.set_title("(c) L3 active core vs isotherm proxies", fontsize=9.2, pad=46)
     style_legend_outside(ax_c, t, ncol=2)
 
     style_axes(fig, (ax_a, ax_b, ax_c), t)

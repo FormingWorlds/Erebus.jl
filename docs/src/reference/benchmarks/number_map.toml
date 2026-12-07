@@ -2274,3 +2274,53 @@ test_name = "test_validation_i2elvis_crosscode.jl"
 page = "validation/i2elvis_crosscode.md"
 number = "290.0"
 test_name = "test_validation_i2elvis_crosscode.jl"
+
+[[entry]]
+page = "validation/i2elvis_crosscode.md"
+number = "20.0"
+test_name = "test_validation_i2elvis_crosscode.jl"
+
+[[entry]]
+page = "validation/i2elvis_crosscode.md"
+number = "40.0"
+test_name = "test_validation_i2elvis_crosscode.jl"
+
+[[entry]]
+page = "validation/i2elvis_crosscode.md"
+number = "50.0"
+test_name = "test_validation_i2elvis_crosscode.jl"
+
+[[entry]]
+page = "validation/i2elvis_crosscode.md"
+number = "30.0"
+test_name = "test_validation_i2elvis_crosscode.jl"
+
+[[entry]]
+page = "validation/i2elvis_crosscode.md"
+number = "0.035"
+test_name = "test_validation_i2elvis_crosscode.jl"
+
+[[entry]]
+page = "validation/i2elvis_crosscode.md"
+number = "0.06"
+test_name = "test_validation_i2elvis_crosscode.jl"
+
+[[entry]]
+page = "validation/i2elvis_crosscode.md"
+number = "0.075"
+test_name = "test_validation_i2elvis_crosscode.jl"
+
+[[entry]]
+page = "validation/i2elvis_crosscode.md"
+number = "0.08"
+test_name = "test_validation_i2elvis_crosscode.jl"
+
+[[entry]]
+page = "validation/i2elvis_crosscode.md"
+number = "45.0"
+test_name = "test_validation_i2elvis_crosscode.jl"
+
+[[entry]]
+page = "validation/i2elvis_crosscode.md"
+number = "25.0"
+test_name = "test_validation_i2elvis_crosscode.jl"

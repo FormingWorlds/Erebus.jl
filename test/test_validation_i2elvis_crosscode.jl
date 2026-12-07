@@ -19,6 +19,9 @@ end
 const IC_RECORD = normpath(
     joinpath(@__DIR__, "..", "benchmarks", "records", "i2elvis_crosscode.toml")
 )
+const IC_SUITE_RECORD = normpath(
+    joinpath(@__DIR__, "..", "benchmarks", "records", "i2elvis_crosscode_suite.toml")
+)
 
 @testset "i2elvis Cross-Code Validation" begin
     @testset "26Al input matching and preflight marker equivalence" begin
@@ -397,12 +400,32 @@ const IC_RECORD = normpath(
         @test "dshell_phi40_i2elvis_l2c_small_nx101" in ICV.suite_metric_ids()
         @test "dshell_unsint_i2elvis_l2c_small_nx101" in ICV.suite_metric_ids()
         @test isapprox(
+            ICV.metric_limit("profile_rmse_i2elvis_l0_hot_nx201").atol, 20.0; atol=1.0e-12
+        )
+        @test isapprox(
             ICV.metric_limit("profile_rmse_i2elvis_l0_large_nx101").atol, 40.0; atol=1.0e-12
         )
         @test isapprox(
             ICV.metric_limit("profile_rmse_i2elvis_l0_hot_noheatdif").atol,
             50.0;
             atol=1.0e-12,
+        )
+        @test isapprox(
+            ICV.metric_limit("dt_peak_i2elvis_l1_hot_nx101").atol, 30.0; atol=1.0e-12
+        )
+        @test isapprox(
+            ICV.metric_limit("dshell_phi40_i2elvis_l1_hot_nx201").atol, 0.035; atol=1.0e-12
+        )
+        @test isapprox(
+            ICV.metric_limit("dshell_phi40_i2elvis_l1_small_nx101").atol,
+            0.075;
+            atol=1.0e-12,
+        )
+        @test isapprox(
+            ICV.metric_limit("df_max_i2elvis_l2a_hot_nx101").atol, 0.08; atol=1.0e-12
+        )
+        @test isapprox(
+            ICV.metric_limit("dt_plat_i2elvis_l2b_hot05_nx101").atol, 45.0; atol=1.0e-12
         )
         mktempdir() do dir
             synth_dir = joinpath(dir, "suite_runs")
@@ -454,6 +477,26 @@ const IC_RECORD = normpath(
             )
             @test !ok_attr
             @test !isempty(errs_attr)
+        end
+
+        # Verify committed Habrok cross-code suite record, static CLI wiring, and SVG figure pairs.
+        @test any(c -> c.id == "i2elvis_crosscode_suite", STATIC_VALIDATION_CASES)
+        @test isfile(IC_SUITE_RECORD)
+        ok_comm, errs_comm = ICV.check_suite_record_static(IC_SUITE_RECORD)
+        @test ok_comm
+        @test isempty(errs_comm)
+        @test run_validation_cli(["--check", IC_SUITE_RECORD]) == 0
+
+        assets_dir = normpath(joinpath(@__DIR__, "..", "docs", "src", "assets"))
+        for svg_name in (
+            "validation_i2elvis_crosscode_profiles_light.svg",
+            "validation_i2elvis_crosscode_profiles_dark.svg",
+            "validation_i2elvis_crosscode_regimes_light.svg",
+            "validation_i2elvis_crosscode_regimes_dark.svg",
+        )
+            svg_path = joinpath(assets_dir, svg_name)
+            @test isfile(svg_path)
+            @test occursin("<svg", read(svg_path, String))
         end
     end
 end

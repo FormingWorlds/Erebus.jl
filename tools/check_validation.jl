@@ -241,6 +241,13 @@ const STATIC_VALIDATION_CASES = (
         record=DEFAULT_ACCRETION_TELESCOPING_SUITE_RECORD,
         check=:check_suite_record_static,
     ),
+    (;
+        id="i2elvis_crosscode_suite",
+        module_name=:I2ElvisCrossCodeValidation,
+        file="validation_i2elvis_crosscode.jl",
+        record=DEFAULT_I2ELVIS_CROSSCODE_SUITE_RECORD,
+        check=:check_suite_record_static,
+    ),
 )
 
 """
