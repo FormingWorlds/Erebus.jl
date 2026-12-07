@@ -128,21 +128,25 @@ function prepare_suite_workspace(
     slurm_txt = """
     #!/bin/bash
     #SBATCH --job-name=erebus-p3a
-    #SBATCH --array=1-$(n_cases)
+    #SBATCH --partition=regularshort
+    #SBATCH --array=1-$(n_cases)%15
     #SBATCH --cpus-per-task=4
     #SBATCH --mem=8G
-    #SBATCH --time=02:30:00
+    #SBATCH --time=03:00:00
     #SBATCH --output=$(abspath(logs_dir))/erebus-p3a-%A_%a.out
     #SBATCH --error=$(abspath(logs_dir))/erebus-p3a-%A_%a.err
 
     set -euo pipefail
+    source /etc/profile.d/modules.sh 2>/dev/null || true
+    module load intel-compilers/2023.1.0 imkl/2023.1.0 2>/dev/null || true
     export OMP_NUM_THREADS=\${SLURM_CPUS_PER_TASK:-4}
     export MKL_NUM_THREADS=\${SLURM_CPUS_PER_TASK:-4}
     export JULIA_NUM_THREADS=\${SLURM_CPUS_PER_TASK:-4}
+    JULIA_BIN="\${JULIA_BIN:-julia}"
 
     TAG=\$(sed -n "\${SLURM_ARRAY_TASK_ID}p" "$(abspath(tags_path))")
     echo "Running Part 3a cross-code case: \${TAG}"
-    julia --project="$(abspath(erebus_root))" \\
+    "\${JULIA_BIN}" --project="$(abspath(erebus_root))" \\
         "$(abspath(joinpath(erebus_root, "scripts", "run_validation_i2elvis_crosscode.jl")))" \\
         --run-case "$(abspath(work_dir))" "\${TAG}" \\
         --i2elvis-bin-dir "$(bin_default)"
@@ -271,6 +275,14 @@ function execute_paired_case(
         i2_fin.Tmax_bin,
         i2_fin.phi_bin,
     )
+    if !isempty(er_m.t_hist_yr)
+        write_csv_atomic(
+            joinpath(res_dir, "history_erebus_$(tag).csv"),
+            "t_yr,T_peak_erebus_K",
+            er_m.t_hist_yr,
+            er_m.T_peak_hist_K,
+        )
+    end
     write_csv_atomic(
         joinpath(res_dir, "history_i2elvis_$(tag).csv"),
         "t_yr,T_centre_i2elvis_K",

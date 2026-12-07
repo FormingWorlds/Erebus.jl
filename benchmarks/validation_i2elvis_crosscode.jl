@@ -1317,6 +1317,23 @@ function _bin_radial_markers(
     )
 end
 
+function _cold_pressed_profile_1d(R_p::Float64, por_init::Float64; Nr::Int=120)
+    dr = R_p / Nr
+    rf = [(i - 1) * dr for i in 1:(Nr + 1)]
+    rc = [(i - 0.5) * dr for i in 1:Nr]
+    phi = fill(min(por_init, 0.85), Nr)
+    for _ in 1:50
+        rho_eff = [RHO_SIL_REF * (1.0 - phi[i]) for i in 1:Nr]
+        P_c = _hydrostatic_pressure_1d(rf, rc, rho_eff; spherical=false, p_surf=0.0)
+        phi_next = [
+            min(por_init, Erebus.phi_cold(max(0.0, P_c[i]) * 1.0e-5), 0.85) for i in 1:Nr
+        ]
+        maximum(abs.(phi_next .- phi)) < 1.0e-12 && (phi=phi_next; break)
+        phi = phi_next
+    end
+    return rc, phi
+end
+
 """
     summarize_i2elvis_prn(snap; phi_cold_ref=nothing) -> NamedTuple
 
@@ -1332,12 +1349,10 @@ function summarize_i2elvis_prn(
     xc = 0.5 * hdr.xsize
     yc = 0.5 * hdr.ysize
     dx = hdr.xsize / (hdr.xnumx - 1)
-    phi0_est = if phi_cold_ref !== nothing
-        Float64(phi_cold_ref)
-    elseif hdr.por_init > 0.0
-        min(hdr.por_init, 0.44)
+    rc_cp, phi_cp_prof = if phi_cold_ref === nothing && hdr.por_init > 0.0
+        _cold_pressed_profile_1d(R_p, hdr.por_init)
     else
-        0.0
+        (Float64[], Float64[])
     end
 
     r_sil = Float64[]
@@ -1353,11 +1368,19 @@ function summarize_i2elvis_prn(
         r = hypot(snap.markx[m] - xc, snap.marky[m] - yc)
         t_cur = snap.markk[m]
         tm_cur = max(snap.marktmax[m], t_cur)
+        phi0_m = if phi_cold_ref !== nothing
+            Float64(phi_cold_ref)
+        elseif !isempty(rc_cp)
+            idx_cp = clamp(Int(floor(r / (R_p / length(rc_cp)))) + 1, 1, length(rc_cp))
+            phi_cp_prof[idx_cp]
+        else
+            0.0
+        end
         push!(r_sil, r)
         push!(T_sil, t_cur)
         push!(Tmax_sil, tm_cur)
         push!(phi_sil, snap.markpor[m])
-        push!(phi0_sil, max(phi0_est, snap.markpor[m]))
+        push!(phi0_sil, max(phi0_m, snap.markpor[m]))
         if tm_cur >= T_PERCO_ISOTHERM_K
             n_perco += 1
         end
@@ -1472,8 +1495,11 @@ function write_erebus_case_toml(
     spec = BASELINE_SPECS[baseline]
     R_p = Float64(something(R_p_override, spec.R_p_m))
     t_form_yr = Float64(something(t_form_override, spec.t_form_yr))
-    nst = something(n_steps, round(Int, spec.duration_yr / Float64(dt_yr)))
-    t_end_yr = t_form_yr + nst * Float64(dt_yr)
+    adaptive_suite = n_steps === nothing
+    nst_nom = something(n_steps, round(Int, spec.duration_yr / Float64(dt_yr)))
+    t_target_yr = t_form_yr + nst_nom * Float64(dt_yr)
+    t_end_yr = adaptive_suite ? (t_target_yr - 1.0) : t_target_yr
+    nst = adaptive_suite ? (4 * nst_nom) : nst_nom
     L_box = Float64(something(L_box_override, 4.0 * R_p))
 
     por_on = rung in (:L1, :L2c, :L3, :L3_active, :L3_control)
@@ -1625,9 +1651,16 @@ function write_erebus_case_toml(
     println(io, "etamin = $(repr(etamin_val))")
     println(io)
     println(io, "[output]")
-    println(io, "savematstep = 1000000")
-    println(io, "telemetrystep = 1000000")
-    println(io, "save_final = false")
+    if adaptive_suite
+        println(io, "mode = \"telemetry\"")
+        println(io, "savematstep = 1000000")
+        println(io, "telemetrystep = 5")
+        println(io, "save_final = false")
+    else
+        println(io, "savematstep = 1000000")
+        println(io, "telemetrystep = 1000000")
+        println(io, "save_final = false")
+    end
 
     mkpath(dirname(abspath(path)))
     write(path, String(take!(io)))
@@ -1920,14 +1953,62 @@ function preflight_erebus_marker_heating(cfg::SimulationConfig)::NamedTuple
     )
 end
 
+function _read_telemetry_history(telem_path::String)
+    isfile(telem_path) || return (Float64[], Float64[])
+    lines = readlines(telem_path)
+    length(lines) <= 1 && return (Float64[], Float64[])
+    hdr = split(strip(lines[1]), ",")
+    i_t = findfirst(==("time_Ma"), hdr)
+    i_tp = findfirst(==("T_peak"), hdr)
+    (i_t === nothing || i_tp === nothing) && return (Float64[], Float64[])
+    t_yr = Float64[]
+    tp_K = Float64[]
+    for ln in @view(lines[2:end])
+        s = strip(ln)
+        isempty(s) && continue
+        cols = split(s, ",")
+        length(cols) < max(i_t, i_tp) && continue
+        push!(t_yr, parse(Float64, cols[i_t]) * 1.0e6)
+        push!(tp_K, parse(Float64, cols[i_tp]))
+    end
+    return (t_yr, tp_K)
+end
+
+function _run_erebus_quiet_with_telemetry(cfg::SimulationConfig; run_loop=simulation_loop)
+    return mktempdir() do tmpdir
+        st = redirect_stdout(devnull) do
+            redirect_stderr(devnull) do
+                with_logger(NullLogger()) do
+                    return run_loop(cfg; output_path=tmpdir)
+                end
+            end
+        end
+        telem_file = joinpath(tmpdir, cfg.output.output_dir, cfg.output.telemetry_file)
+        if !isfile(telem_file)
+            telem_file = joinpath(tmpdir, cfg.output.telemetry_file)
+        end
+        t_yr, tp_K = _read_telemetry_history(telem_file)
+        return (st, t_yr, tp_K)
+    end
+end
+
 """
-    summarize_erebus_state(st, cfg::SimulationConfig) -> NamedTuple
+    summarize_erebus_state(st, cfg::SimulationConfig; require_fixed_clock=true) -> NamedTuple
 
 Extract radial temperature, porosity, melt-fraction, core-radius, sticky-air pinning, and
 energy-residual diagnostics from a completed `Erebus.jl` `SimulationState`.
 """
-function summarize_erebus_state(st, cfg::SimulationConfig)::NamedTuple
-    PSV.check_run_clock(st, cfg)
+function summarize_erebus_state(
+    st, cfg::SimulationConfig; require_fixed_clock::Bool=true
+)::NamedTuple
+    if require_fixed_clock
+        PSV.check_run_clock(st, cfg)
+    else
+        t_reached_yr = st.timesum / cfg.time.yearlength
+        t_reached_yr >= cfg.time.endtime || error(
+            "Adaptive run stopped at $t_reached_yr yr before endtime $(cfg.time.endtime) yr",
+        )
+    end
     core = st.markers.core
     xc = cfg.geometry.xcenter
     yc = cfg.geometry.ycenter
@@ -2019,18 +2100,37 @@ solver and return paired diagnostics.
 function run_erebus_crosscode_case(
     cfg::SimulationConfig; Nr_ref::Int=SUITE_NR_REFERENCE, run_loop=simulation_loop
 )::NamedTuple
-    st = _run_erebus_quiet(cfg; run_loop=run_loop)
-    s2d = summarize_erebus_state(st, cfg)
+    fixed_clock = cfg.output.mode !== :telemetry
+    st, t_hist_yr, tp_hist_K = _run_erebus_quiet_with_telemetry(cfg; run_loop=run_loop)
+    s2d_raw = summarize_erebus_state(st, cfg; require_fixed_clock=fixed_clock)
+    t_peak_best =
+        isempty(tp_hist_K) ? s2d_raw.T_peak_K : max(s2d_raw.T_peak_K, maximum(tp_hist_K))
+    f_max_best = if cfg.melting.active
+        max(
+            s2d_raw.F_max,
+            _melt_frac_0bar(
+                t_peak_best, cfg.melting.T_solidus[1], cfg.melting.T_liquidus[1]
+            ),
+        )
+    else
+        0.0
+    end
+    s2d = merge(
+        s2d_raw,
+        (; T_peak_K=t_peak_best, F_max=f_max_best, t_hist_yr, T_peak_hist_K=tp_hist_K),
+    )
     por_on = cfg.porosity.model === :henke2012
     turb_mode = (cfg.melting.active && cfg.melting.soft_turbulence) ? :erebus : :none
     core_on = cfg.coreformation.percolation_active && cfg.coreformation.settling_active
     cp_use = cfg.materials.rhocpsolidm[1] / cfg.materials.rhosolidm[1]
+    dur_actual_yr = (st.timesum / cfg.time.yearlength) - cfg.time.start_time
+    nst_1d = max(1, round(Int, dur_actual_yr / cfg.time.dt_initial))
 
     ref1d = solve_planetesimal_1d(;
         R_p=cfg.geometry.rplanet,
         t_form_yr=cfg.time.start_time,
         dt_yr=cfg.time.dt_initial,
-        n_steps=cfg.time.n_steps,
+        n_steps=nst_1d,
         Nr=Nr_ref,
         spherical=cfg.geometry.spherical_metric,
         rho_sil=cfg.materials.rhosolidm[1],
