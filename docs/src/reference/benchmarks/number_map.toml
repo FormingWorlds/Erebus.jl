@@ -2324,3 +2324,33 @@ test_name = "test_validation_i2elvis_crosscode.jl"
 page = "validation/i2elvis_crosscode.md"
 number = "25.0"
 test_name = "test_validation_i2elvis_crosscode.jl"
+
+[[entry]]
+page = "validation/i2elvis_crosscode.md"
+number = "60"
+test_name = "test_validation_i2elvis_crosscode.jl"
+
+[[entry]]
+page = "validation/i2elvis_crosscode.md"
+number = "41.25"
+test_name = "test_validation_i2elvis_crosscode.jl"
+
+[[entry]]
+page = "validation/i2elvis_crosscode.md"
+number = "29.33"
+test_name = "test_validation_i2elvis_crosscode.jl"
+
+[[entry]]
+page = "validation/i2elvis_crosscode.md"
+number = "16.37"
+test_name = "test_validation_i2elvis_crosscode.jl"
+
+[[entry]]
+page = "validation/i2elvis_crosscode.md"
+number = "0.00024"
+test_name = "test_validation_i2elvis_crosscode.jl"
+
+[[entry]]
+page = "validation/i2elvis_crosscode.md"
+number = "6.11"
+test_name = "test_validation_i2elvis_crosscode.jl"

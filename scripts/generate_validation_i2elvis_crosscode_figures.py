@@ -240,7 +240,7 @@ def build_profiles_figure(run_dir: Path, t: dict):
         label="i2elvis 2-D disk",
     )
     ax_c.set_xlabel("Time after CAIs $t$ [Myr]", fontsize=8.8)
-    ax_c.set_ylabel("Central temperature $T_c(t)$ [K]", fontsize=8.8)
+    ax_c.set_ylabel("Central / peak temperature $T(t)$ [K]", fontsize=8.8)
     ymax_c = max(
         float(np.max(c_geom["T_centre_cyl_K"])), float(np.max(h_i2["T_centre_i2elvis_K"]))
     )

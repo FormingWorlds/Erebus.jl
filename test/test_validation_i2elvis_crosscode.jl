@@ -250,9 +250,10 @@ const IC_SUITE_RECORD = normpath(
         )
         @test 0.30 <= s_l3_air.r_core_frac <= 0.42
         @test s_l3_air.r_core_frac < s_l3_dir.r_core_frac - 0.05
+        @test isapprox(s_l3_air.fe_rel_drift, 0.0; atol=1.0e-12)
     end
 
-    @testset "Clean-room binary .prn parser and i2elvis run-directory generator" begin
+    @testset "Binary .prn parser, node offsets, and i2elvis run-directory generator" begin
         mktempdir() do dir
             prn_path = joinpath(dir, "dd_5.prn")
             xnumx, ynumy, rocknum, bondnum, marknum = 41, 41, 7, 25, 240
@@ -278,6 +279,17 @@ const IC_SUITE_RECORD = normpath(
             @test isapprox(snap.header.timesum_yr, 1.5e6; rtol=1.0e-12)
             @test length(snap.markx) == marknum + 1
 
+            # Verify node-record byte offsets (ro 61..64, tk 89..92, kt 105..108, ht 109..112).
+            ic = div(xnumx + 1, 2)
+            @test isapprox(snap.ro_grid[ic, ic], 3300.0; rtol=1.0e-6)
+            @test isapprox(snap.ro_grid[1, 1], 1.0; rtol=1.0e-6)
+            @test isapprox(snap.tk_grid[ic, ic], 1700.0; rtol=1.0e-5)
+            @test isapprox(snap.tk_grid[1, 1], 290.0; rtol=1.0e-5)
+            @test isapprox(snap.kt_grid[ic, ic], 3.0; rtol=1.0e-6)
+            @test isapprox(snap.kt_grid[1, 1], 3000.0; rtol=1.0e-6)
+            @test isapprox(snap.ht_grid[ic, ic], 1.0e-7; rtol=1.0e-5)
+            @test isapprox(snap.ht_grid[1, 1], 0.0; atol=1.0e-12)
+
             diag = ICV.summarize_i2elvis_prn(snap; phi_cold_ref=0.44)
             @test isapprox(diag.T_centre_K, 1700.0; atol=40.0)
             @test 0.05 <= diag.perco_frac <= 0.95
@@ -289,7 +301,11 @@ const IC_SUITE_RECORD = normpath(
             d_unsint_exact = 1.0 - sqrt(1.0 - (700.0 - 290.0) / (1700.0 - 290.0))
             @test isapprox(diag_auto.d_shell_unsintered_frac, d_unsint_exact; atol=0.06)
 
-            # Truncated and malformed .prn files must throw ArgumentError.
+            # Truncated (including 233-byte short header) and malformed .prn files throw ArgumentError.
+            short_hdr_path = joinpath(dir, "short233.prn")
+            write(short_hdr_path, read(prn_path)[1:233])
+            @test_throws ArgumentError ICV.read_i2elvis_prn(short_hdr_path)
+
             trunc_path = joinpath(dir, "trunc.prn")
             write(trunc_path, read(prn_path)[1:(exp_bytes - 17)])
             @test_throws ArgumentError ICV.read_i2elvis_prn(trunc_path)
@@ -350,19 +366,69 @@ const IC_SUITE_RECORD = normpath(
             @test ICV.metric_passes(bench.metrics[id], refs[id], lim)
         end
 
+        # Non-saturated L1 porous lid thickness (strictly inside (0.04, 0.30) on both geometries).
+        @test 0.04 <= bench.metrics["disk_l1_shell_phi40_frac"] <= 0.30
+        @test 0.04 <= bench.metrics["sphere_l1_shell_phi40_frac"] <= 0.30
+
         # Class 1 guard: swapping 3-D sphere result against 2-D cylindrical disk reference fails.
         lim_disk = ICV.metric_limit("disk_l0_t_centre_K")
         @test !ICV.metric_passes(
             bench.metrics["sphere_l0_t_centre_K"], refs["disk_l0_t_centre_K"], lim_disk
         )
 
-        # Class 2 guard: unmatched Erebus default heating rate (+8.98%) fails matched dT/dt tolerance.
+        # Class 2 & Class 3 guards: execute real unmatched-heating and unpinned-air Erebus runs.
         lim_hr = ICV.metric_limit("matched_heating_rel_err")
-        @test !ICV.metric_passes(0.0898, 0.0, lim_hr)
-
-        # Class 3 guard: broken sticky-air reset (surface drift > 15 K) fails air-pinning tolerance.
         lim_air = ICV.metric_limit("sticky_air_temp_drift_K")
-        @test !ICV.metric_passes(22.0, 0.0, lim_air)
+        mktempdir() do cdir
+            p_unmatched = joinpath(cdir, "unmatched_ctrl.toml")
+            ICV.write_erebus_case_toml(
+                p_unmatched;
+                rung=:L0,
+                baseline=:Small,
+                Nx=25,
+                dt_yr=2000.0,
+                n_steps=2,
+                matched=false,
+                spherical=false,
+                R_p_override=ICV.CI_R_PLANET_M,
+                t_form_override=ICV.CI_T_FORM_YR,
+            )
+            cfg_unmatched = Erebus.load_config(p_unmatched)
+            pre_unmatched = ICV.preflight_erebus_marker_heating(cfg_unmatched)
+            rate_ci = ICV.i2elvis_heating_rate_K_s(
+                ICV.CI_T_FORM_YR; include_long_lived=false
+            )
+            err_unmatched = abs(pre_unmatched.rock_dTdt_K_s - rate_ci) / rate_ci
+            @test isapprox(err_unmatched, 0.0892; atol=0.015)
+            @test !ICV.metric_passes(err_unmatched, 0.0, lim_hr)
+
+            p_unpinned = joinpath(cdir, "unpinned_ctrl.toml")
+            ICV.write_erebus_case_toml(
+                p_unpinned;
+                rung=:L0,
+                baseline=:Small,
+                Nx=25,
+                dt_yr=10_000.0,
+                n_steps=15,
+                matched=true,
+                spherical=false,
+                R_p_override=ICV.CI_R_PLANET_M,
+                t_form_override=ICV.CI_T_FORM_YR,
+                L_box_override=ICV.CI_L_BOX_M,
+                surface_temperature="sticky_air",
+            )
+            txt_unpinned = replace(
+                read(p_unpinned, String),
+                "enabled = true" => "enabled = false",
+                "rhocpsolidm = [3.3e6, 3.3e6, 3.0e6]" => "rhocpsolidm = [3.3e6, 3.3e6, 1.0e3]",
+            )
+            write(p_unpinned, txt_unpinned)
+            cfg_unpinned = Erebus.load_config(p_unpinned)
+            st_unpinned = ICV._run_erebus_quiet(cfg_unpinned)
+            s_unpinned = ICV.summarize_erebus_state(st_unpinned, cfg_unpinned)
+            @test 20.0 <= s_unpinned.sticky_air_drift_K <= 800.0
+            @test !ICV.metric_passes(s_unpinned.sticky_air_drift_K, 0.0, lim_air)
+        end
 
         @test isfile(IC_RECORD)
         ok_repro, errs_repro = ICV.check_validation_reproducibility(bench, IC_RECORD)
@@ -392,11 +458,19 @@ const IC_SUITE_RECORD = normpath(
     end
 
     @testset "Static Habrok suite record validator and synthetic round-trip export" begin
+        @test_throws ArgumentError ICV.metric_nx("unknown_metric_id")
+        @test length(ICV.REQUIRED_ATTRIBUTED_DIFFERENCE_IDS) == 12
         @test "dshell_phi40_1d_l1_wet_nx101" in ICV.suite_metric_ids()
+        @test "shell_shift_i2elvis_d6_l1_wet_nx101" in ICV.suite_metric_ids()
         @test "dshell_unsint_i2elvis_l1_wet_nx101" in ICV.suite_metric_ids()
-        @test !("dt_peak_i2elvis_l1_small_nx101" in ICV.suite_metric_ids())
+        @test "t_shift_i2elvis_blanket_l1_small_nx101" in ICV.suite_metric_ids()
         @test "dt_peak_1d_l2a_hot05_nx101" in ICV.suite_metric_ids()
+        @test "t_shift_i2elvis_stokes_l2a_hot05_nx101" in ICV.suite_metric_ids()
         @test "dt_peak_1d_l2a_wet_nx101" in ICV.suite_metric_ids()
+        @test "t_shift_i2elvis_debye_l2a_wet_nx101" in ICV.suite_metric_ids()
+        @test "dt_peak_i2elvis_l2c_hot_nx101" in ICV.suite_metric_ids()
+        @test "t_shift_i2elvis_debye_l2c_wet_nx101" in ICV.suite_metric_ids()
+        @test "dt_peak_i2elvis_l2c_small_nx101" in ICV.suite_metric_ids()
         @test "dshell_phi40_i2elvis_l2c_small_nx101" in ICV.suite_metric_ids()
         @test "dshell_unsint_i2elvis_l2c_small_nx101" in ICV.suite_metric_ids()
         @test isapprox(
@@ -467,16 +541,28 @@ const IC_SUITE_RECORD = normpath(
             @test !isempty(errs_sha)
 
             raw_no_attr = TOML.parsefile(suite_rec)
-            delete!(raw_no_attr, "attributed_differences")
-            no_attr_path = joinpath(dir, "no_attr.toml")
-            open(no_attr_path, "w") do io
+            pop!(raw_no_attr["attributed_differences"])
+            no_d12_path = joinpath(dir, "no_d12.toml")
+            open(no_d12_path, "w") do io
                 TOML.print(io, raw_no_attr)
             end
             ok_attr, errs_attr = ICV.check_suite_record_static(
-                no_attr_path; check_doc_sync=false
+                no_d12_path; check_doc_sync=false
             )
             @test !ok_attr
             @test !isempty(errs_attr)
+
+            raw_bad_diff = TOML.parsefile(suite_rec)
+            raw_bad_diff["attributed_differences"][1]["difference"] += 5.0
+            bad_diff_path = joinpath(dir, "bad_diff.toml")
+            open(bad_diff_path, "w") do io
+                TOML.print(io, raw_bad_diff)
+            end
+            ok_diff, errs_diff = ICV.check_suite_record_static(
+                bad_diff_path; check_doc_sync=false
+            )
+            @test !ok_diff
+            @test !isempty(errs_diff)
         end
 
         # Verify committed Habrok cross-code suite record, static CLI wiring, and SVG figure pairs.
@@ -486,6 +572,17 @@ const IC_SUITE_RECORD = normpath(
         @test ok_comm
         @test isempty(errs_comm)
         @test run_validation_cli(["--check", IC_SUITE_RECORD]) == 0
+
+        comm_raw = TOML.parsefile(IC_SUITE_RECORD)
+        comm_vals = Dict(
+            String(m["id"]) => Float64(m["value"]) for m in comm_raw["metrics"]
+        )
+        @test length(comm_vals) == 60
+        @test isapprox(comm_vals["profile_rmse_i2elvis_l0_hot_nx65"], 41.25; atol=0.05)
+        @test isapprox(comm_vals["profile_rmse_i2elvis_l0_hot_nx101"], 29.33; atol=0.05)
+        @test isapprox(comm_vals["profile_rmse_i2elvis_l0_hot_nx201"], 16.37; atol=0.05)
+        @test isapprox(comm_vals["dshell_phi40_i2elvis_l1_hot_nx201"], 0.00024; atol=2.0e-5)
+        @test isapprox(comm_vals["dt_plat_i2elvis_l2b_hot05_nx101"], 6.11; atol=0.05)
 
         assets_dir = normpath(joinpath(@__DIR__, "..", "docs", "src", "assets"))
         for svg_name in (
@@ -497,6 +594,98 @@ const IC_SUITE_RECORD = normpath(
             svg_path = joinpath(assets_dir, svg_name)
             @test isfile(svg_path)
             @test occursin("<svg", read(svg_path, String))
+        end
+    end
+
+    @testset "Suite runner workspace, history pruning, and figure script" begin
+        runner_mod = Module(:CrossCodeRunnerTest)
+        Core.eval(runner_mod, :(include(p) = Base.include($runner_mod, p)))
+        Base.include(
+            runner_mod,
+            normpath(
+                joinpath(@__DIR__, "..", "scripts", "run_validation_i2elvis_crosscode.jl")
+            ),
+        )
+        @test Base.invokelatest(runner_mod.main, String[]) == 2
+        @test Base.invokelatest(runner_mod.main, ["--unknown"]) == 2
+        @test Base.invokelatest(runner_mod.main, ["--prepare", mktempdir(), "--bad"]) == 2
+        @test Base.invokelatest(
+            runner_mod.main, ["--run-case", mktempdir(), "l0_hot_nx101", "--bad"]
+        ) == 2
+        @test_throws ArgumentError Base.invokelatest(runner_mod.find_entry, "no_such_tag")
+
+        r_test = [0.0, 1.0, 2.0]
+        rmse_val = Base.invokelatest(
+            runner_mod.profile_rmse_pair,
+            r_test,
+            [300.0, 400.0, 500.0],
+            r_test,
+            [300.0, 403.0, 504.0],
+        )
+        @test isapprox(rmse_val, sqrt(25.0 / 3.0); rtol=1.0e-12)
+
+        mktempdir() do dir
+            wdir = joinpath(dir, "work")
+            @test Base.invokelatest(runner_mod.main, ["--prepare", wdir]) == 0
+            info = Base.invokelatest(runner_mod.prepare_suite_workspace, wdir)
+            @test info.cases_count == length(ICV.SUITE_CASES)
+            @test isfile(info.slurm_path)
+            @test occursin("erebus-i2elvis-crosscode", read(info.slurm_path, String))
+
+            curves_dir = joinpath(dir, "curves1d")
+            @test Base.invokelatest(runner_mod.main, ["--write-1d", curves_dir]) == 0
+            @test isfile(joinpath(curves_dir, "eigenvalue_cooling_summary.csv"))
+            @test isfile(joinpath(curves_dir, "curve_1d_geom_small.csv"))
+
+            i2_sub = joinpath(dir, "i2_hist")
+            mkpath(i2_sub)
+            for (k, t_yr, tc) in
+                ((0, 1.0e6, 290.0), (1, 1.1e6, 520.0), (2, 1.2e6, 740.0), (3, 1.3e6, 910.0))
+                ICV.write_synthetic_i2elvis_prn(
+                    joinpath(i2_sub, "dd_$(k).prn");
+                    xnumx=11,
+                    ynumy=11,
+                    marknum=80,
+                    timesum_yr=t_yr,
+                    T_centre_K=tc,
+                )
+            end
+            hist = Base.invokelatest(
+                runner_mod.collect_i2elvis_history, i2_sub; prune_intermediate=true
+            )
+            @test length(hist.t_hist) == 3
+            @test !isfile(joinpath(i2_sub, "dd_2.prn"))
+            @test isfile(joinpath(i2_sub, "dd_1.prn"))
+            @test isfile(joinpath(i2_sub, "dd_3.prn"))
+
+            mini_case_dir = joinpath(wdir, "cases", "l0_small_nx101")
+            mini_i2_dir = joinpath(mini_case_dir, "i2elvis")
+            for (k, t_yr, tc) in
+                ((0, 1.0e6, 290.0), (1, 1.002e6, 293.5), (2, 1.004e6, 297.0))
+                ICV.write_synthetic_i2elvis_prn(
+                    joinpath(mini_i2_dir, "dd_$(k).prn");
+                    xnumx=17,
+                    ynumy=17,
+                    marknum=96,
+                    r_planet_m=10_000.0,
+                    timesum_yr=t_yr,
+                    T_centre_K=tc,
+                )
+            end
+            ICV.write_erebus_case_toml(
+                joinpath(mini_case_dir, "erebus_matched.toml");
+                rung=:L0,
+                baseline=:Small,
+                Nx=17,
+                dt_yr=2000.0,
+                n_steps=2,
+                matched=true,
+            )
+            @test Base.invokelatest(
+                runner_mod.main, ["--run-case", wdir, "l0_small_nx101"]
+            ) == 0
+            @test isfile(joinpath(wdir, "results", "result_l0_small_nx101.csv"))
+            @test isfile(joinpath(wdir, "results", "profile_l0_small_nx101.csv"))
         end
     end
 end

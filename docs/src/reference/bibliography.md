@@ -599,4 +599,4 @@ The mathematical foundations, constitutive formulations, and numerical technique
 
 - **Wade, J., & Wood, B. J. (2005)**. Core formation and the oxidation state of the Earth. *Earth and Planetary Science Letters*, 236(1-2), 78-95.  
   [https://doi.org/10.1016/j.epsl.2005.05.017](https://doi.org/10.1016/j.epsl.2005.05.017)  
-  *Peridotite liquidus temperature scaling used in planetesimal magma-ocean melting parameterizations.*
+  *Core-mantle equilibrium in accreting rocky planets and peridotite liquidus temperature fit ($T_{\mathrm{liq}} = 1973 + 28.57\,P_{\mathrm{GPa}}$ K).*

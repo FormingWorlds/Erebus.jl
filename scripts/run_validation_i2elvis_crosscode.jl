@@ -51,6 +51,20 @@ function find_entry(tag::AbstractString)
     return SUITE_CASES[idx]
 end
 
+"""
+    prepare_suite_workspace(work_dir; i2elvis_root=nothing, erebus_root=...) -> NamedTuple
+
+Create per-case `i2elvis_planet` and `Erebus.jl` configuration directories plus a SLURM
+array submission script (`submit_habrok_crosscode.slurm`) under `work_dir`.
+
+# Arguments
+- `work_dir`: output workspace root directory.
+- `i2elvis_root`: optional directory containing `i2elvis_planet` binaries and tables.
+- `erebus_root`: `Erebus.jl` repository root path.
+
+# Returns
+- `(; cases_count, slurm_path, tags_path)`.
+"""
 function prepare_suite_workspace(
     work_dir::String;
     i2elvis_root::Union{Nothing,String}=nothing,
@@ -123,18 +137,18 @@ function prepare_suite_workspace(
     tags_path = joinpath(work_dir, "tags.txt")
     write(tags_path, join(tags, "\n") * "\n")
     bin_default = i2elvis_root === nothing ? "\${I2ELVIS_BIN_DIR}" : abspath(i2elvis_root)
-    slurm_path = joinpath(work_dir, "submit_habrok_p3a.slurm")
+    slurm_path = joinpath(work_dir, "submit_habrok_crosscode.slurm")
     n_cases = length(tags)
     slurm_txt = """
     #!/bin/bash
-    #SBATCH --job-name=erebus-p3a
+    #SBATCH --job-name=erebus-i2elvis-crosscode
     #SBATCH --partition=regularshort
     #SBATCH --array=1-$(n_cases)%8
     #SBATCH --cpus-per-task=4
     #SBATCH --mem=24G
     #SBATCH --time=03:00:00
-    #SBATCH --output=$(abspath(logs_dir))/erebus-p3a-%A_%a.out
-    #SBATCH --error=$(abspath(logs_dir))/erebus-p3a-%A_%a.err
+    #SBATCH --output=$(abspath(logs_dir))/erebus-i2elvis-crosscode-%A_%a.out
+    #SBATCH --error=$(abspath(logs_dir))/erebus-i2elvis-crosscode-%A_%a.err
 
     set -euo pipefail
     source /etc/profile.d/modules.sh 2>/dev/null || true
@@ -213,7 +227,10 @@ function profile_rmse_pair(
 end
 
 function execute_paired_case(
-    work_dir::String, tag::String; i2elvis_bin_dir::Union{Nothing,String}=nothing
+    work_dir::String,
+    tag::String;
+    i2elvis_bin_dir::Union{Nothing,String}=nothing,
+    prune_intermediate::Bool=true,
 )
     entry = find_entry(tag)
     _, rung, baseline, nx, dt_yr, phi0, heatdif = entry
@@ -242,7 +259,7 @@ function execute_paired_case(
         isfile(i2_log) && validate_i2elvis_run_log(i2_log; throw_on_error=true)
     end
 
-    i2_res = collect_i2elvis_history(i2_dir; prune_intermediate=true)
+    i2_res = collect_i2elvis_history(i2_dir; prune_intermediate=prune_intermediate)
     i2_fin = i2_res.final_diag
 
     cfg_m = Erebus.load_config(joinpath(cdir, "erebus_matched.toml"))
@@ -250,6 +267,13 @@ function execute_paired_case(
     er_run = run_erebus_crosscode_case(cfg_m; Nr_ref=SUITE_NR_REFERENCE)
     er_m = er_run.erebus
     ref1d = er_run.ref1d
+
+    er_end_yr = isempty(er_m.t_hist_yr) ? cfg_m.time.endtime : er_m.t_hist_yr[end]
+    abs(er_end_yr - i2_fin.timesum_yr) <= 26.0 * dt_yr || throw(
+        ArgumentError(
+            "Epoch mismatch on $tag: Erebus end $er_end_yr yr vs i2elvis $(i2_fin.timesum_yr) yr",
+        ),
+    )
 
     def_toml = joinpath(cdir, "erebus_default.toml")
     t_peak_def = if isfile(def_toml)

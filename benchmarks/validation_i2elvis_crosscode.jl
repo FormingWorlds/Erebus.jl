@@ -1,6 +1,6 @@
 module I2ElvisCrossCodeValidation
 
-# Clean-room cross-code verification module comparing Erebus.jl (pinned 2-D cylindrical disk
+# Cross-code verification module comparing Erebus.jl (pinned 2-D cylindrical disk
 # and 3-D spherical configurations) against standalone 1-D cylindrical and spherical
 # finite-volume reference solvers and binary .prn outputs from FormingWorlds/i2elvis_planet.
 
@@ -23,7 +23,7 @@ const update_record_doc_block! = PSV.update_record_doc_block!
 
 const RECORD_ID = "i2elvis_crosscode"
 const SUITE_RECORD_ID = "i2elvis_crosscode_suite"
-const CASE_ID = "disk_vs_sphere_r10_t1.0_phi0.75"
+const CASE_ID = "disk_vs_sphere_r5_t0.9_phi0.75"
 const I2ELVIS_REFERENCE_SHA = "e2c8487015db5bfea80ec4c178f30bf6c32541c4"
 
 # Physical and radiogenic constants matched to Erebus.jl compiled material properties and
@@ -75,20 +75,20 @@ const T_PERCO_ISOTHERM_K = 1273.15
 const F_DISAGG_THRESHOLD = 0.40
 const XFE_BULK_L3_REF = 0.20
 
-# Live CI benchmark parameters (Nx = 33, L_box = 2.4 R_p, R_p = 10 km, 45 steps of 7.5 kyr).
+# Live CI benchmark parameters (Nx = 33, L_box = 2.4 R_p, R_p = 5 km, 80 steps of 7.5 kyr).
 const CI_NX = 33
 const CI_NR_REFERENCE = 160
-const CI_N_STEPS = 45
+const CI_N_STEPS = 80
 const CI_DT_YR = 7500.0
-const CI_R_PLANET_M = 10_000.0
-const CI_L_BOX_M = 24_000.0
-const CI_T_FORM_YR = 1.0e6
+const CI_R_PLANET_M = 5_000.0
+const CI_L_BOX_M = 12_000.0
+const CI_T_FORM_YR = 0.90e6
 const CI_SEED = 20261207
 
 # Tolerances for live CI metrics and Habrok cross-code suite metrics.
 const CI_TEMP_ATOL_K = 11.0
 const CI_PROFILE_RMSE_LIMIT_K = 11.0
-const CI_SHELL_FRAC_ATOL = 0.10
+const CI_SHELL_FRAC_ATOL = 0.06
 const CI_GEOM_SHIFT_ATOL_K = 9.0
 const CI_HEATING_REL_LIMIT = 5.0e-3
 const CI_AIR_DRIFT_LIMIT_K = 2.0
@@ -111,8 +111,17 @@ const SUITE_L1_SHELL_FINE_LIMIT = 0.035
 const SUITE_L2A_DF_LIMIT = 0.08
 const SUITE_L2A_DT_LIMIT_K = 40.0
 const SUITE_L2B_DT_PLAT_LIMIT_K = 45.0
+const SUITE_L2C_SMALL_DT_LIMIT_K = 50.0
 const SUITE_L2C_1D_DT_LIMIT_K = 25.0
 const SUITE_L3_RCORE_LIMIT = 0.08
+const SUITE_DEBYE_SHIFT_REF_K = -46.0
+const SUITE_DEBYE_SHIFT_ATOL_K = 15.0
+const SUITE_STOKES_SHIFT_REF_K = 120.0
+const SUITE_STOKES_SHIFT_ATOL_K = 45.0
+const SUITE_SMALL_BLANKET_SHIFT_REF_K = -315.0
+const SUITE_SMALL_BLANKET_SHIFT_ATOL_K = 65.0
+const SUITE_D6_WET_SHELL_SHIFT_REF = 0.18
+const SUITE_D6_WET_SHELL_SHIFT_ATOL = 0.08
 
 const BASELINE_SPECS = Dict{Symbol,NamedTuple}(
     :Hot => (; R_p_m=50_000.0, t_form_yr=1.0e6, duration_yr=3.0e6),
@@ -209,12 +218,15 @@ const REQUIRED_ATTRIBUTED_DIFFERENCE_IDS = (
     "D-1_unmatched_26Al_heating_offset",
     "D-2_i2elvis_one_step_heating_lag_and_K_U_Th",
     "D-3_basic_vs_cell_centred_surface_ring",
-    "D-4_sticky_air_subgrid_temperature_relaxation",
-    "D-5_exterior_poisson2d_boundary_condition",
-    "D-6_henke_cold_pressing_cutoff_and_euler_sintering",
+    "D-4_subgrid_marker_temperature_relaxation",
+    "D-5_poisson2d_self_gravity_cold_pressing_parity",
+    "D-6_henke_cold_pressing_cutoff_and_float32_sintering",
     "D-7_densimod2_perplex_cp_and_missing_porosity_factor",
-    "D-8_soft_turbulence_ramp_and_stale_xmelt",
+    "D-8_soft_turbulence_ramp_and_mush_viscosity",
     "D-9_active_two_phase_core_formation_vs_isotherm_proxies",
+    "D-10_small_body_porous_blanket_staggering",
+    "D-11_l2a_resolved_stokes_melt_buoyancy_above_liquidus",
+    "D-12_low_temperature_perplex_debye_heat_capacity",
 )
 
 """
@@ -282,7 +294,7 @@ end
 """
     i2elvis_specific_power_W_kg(t_yr; ratio_al=RATIO_AL_CAI_REF, include_long_lived=false) -> Float64
 
-Return specific radiogenic heating power [W/kg] in `i2elvis_planet` (`markmart.c:799-825`)
+Return specific radiogenic heating power [W/kg] matching the `i2elvis_planet` decay equation
 at time `t_yr` [yr after CAIs].
 """
 function i2elvis_specific_power_W_kg(
@@ -688,8 +700,8 @@ function solve_planetesimal_1d(;
     t_hist_yr = Vector{Float64}(undef, n_steps)
     energy_res_max = 0.0
 
-    # Initial iron inventory for L3 conservation verification.
-    fe_vol_init = sum(V[i] * (1.0 - phi[i]) * xfe[i] for i in 1:Nr)
+    # Initial solid-matrix metal inventory for L3 conservation verification.
+    fe_vol_init = sum(V[i] * xfe[i] for i in 1:Nr)
 
     for step in 1:n_steps
         t_step_start_yr = Float64(t_form_yr) + (step - 1) * Float64(dt_yr)
@@ -728,9 +740,12 @@ function solve_planetesimal_1d(;
 
         if coreformation_active
             # Conservative radial 1-D percolation & settling of molten Fe-FeS toward r = 0.
-            phi_pack = 0.65
-            phi_res = 0.02
-            phi_crit = 0.05
+            cf_def = CoreFormationConfig()
+            phi_pack = cf_def.phi_pack
+            phi_res = cf_def.phi_residual
+            phi_crit = cf_def.phi_crit_perc
+            t_fe_eut = cf_def.T_eutectic
+            dt_fe_melt = max(cf_def.dT_metal, 1.0)
             for _ in 1:8
                 dt_sub = dt_s / 8.0
                 g_face = zeros(Float64, Nr + 1)
@@ -747,7 +762,7 @@ function solve_planetesimal_1d(;
                 for i in 2:Nr
                     (phi[i] < 1.0e-3 && phi[i - 1] < 1.0e-3) || continue
                     T_up = T[i]
-                    f_fe_liq = clamp((T_up - 1213.0) / 50.0, 0.0, 1.0)
+                    f_fe_liq = clamp((T_up - t_fe_eut) / dt_fe_melt, 0.0, 1.0)
                     f_fe_liq <= 0.0 && continue
                     xf_mob = max(0.0, xfe[i] * f_fe_liq - phi_res)
                     xf_mob <= 0.0 && continue
@@ -766,16 +781,14 @@ function solve_planetesimal_1d(;
                         0.0
                     end
                     v_in <= 0.0 && continue
-                    vol_avail = V[i] * (1.0 - phi[i]) * xf_mob
-                    vol_room = V[i - 1] * (1.0 - phi[i - 1]) * cap_down
+                    vol_avail = V[i] * xf_mob
+                    vol_room = V[i - 1] * cap_down
                     dvol = min(
-                        A[i] * v_in * dt_sub * (1.0 - phi[i]) * xf_mob,
-                        0.45 * vol_avail,
-                        0.85 * vol_room,
+                        A[i] * v_in * dt_sub * xf_mob, 0.45 * vol_avail, 0.85 * vol_room
                     )
                     if dvol > 0.0
-                        xfe[i] -= dvol / max(V[i] * (1.0 - phi[i]), 1.0e-12)
-                        xfe[i - 1] += dvol / max(V[i - 1] * (1.0 - phi[i - 1]), 1.0e-12)
+                        xfe[i] -= dvol / V[i]
+                        xfe[i - 1] += dvol / V[i - 1]
                     end
                 end
             end
@@ -861,9 +874,11 @@ function solve_planetesimal_1d(;
                 rhocp_s
             end
             c_mat = if coreformation_active
+                cf_c = CoreFormationConfig()
                 c_base = Erebus.metal_blended_heat_capacity(c_sil, RHOCP_METAL_REF, xfe[i])
-                if 1213.0 <= T[i] <= 1263.0
-                    c_base + xfe[i] * RHO_METAL_SOLID_REF * 2.7e5 / 50.0
+                if cf_c.T_eutectic <= T[i] <= (cf_c.T_eutectic + cf_c.dT_metal)
+                    c_base +
+                    xfe[i] * RHO_METAL_SOLID_REF * cf_c.L_metal / max(cf_c.dT_metal, 1.0)
                 else
                     c_base
                 end
@@ -948,7 +963,7 @@ function solve_planetesimal_1d(;
     else
         0.0
     end
-    fe_vol_final = sum(V[i] * (1.0 - phi[i]) * xfe[i] for i in 1:Nr)
+    fe_vol_final = sum(V[i] * xfe[i] for i in 1:Nr)
     fe_rel_drift = fe_vol_init > 0.0 ? abs(fe_vol_final - fe_vol_init) / fe_vol_init : 0.0
 
     # Volume-weighted differentiation fractions from T_max(r) matching i2elvis proxies.
@@ -1016,7 +1031,7 @@ end
 """
     write_synthetic_i2elvis_prn(path; xnumx=11, ynumy=11, rocknum=7, bondnum=25, marknum=160, r_planet_m=50_000.0, timesum_yr=1.5e6, T_centre_K=1700.0, T_surf_K=290.0, phi_lid=0.44) -> String
 
-Write a clean-room synthetic binary `.prn` file matching the exact x86_64 binary layout of
+Write a synthetic binary `.prn` file matching the x86_64 binary snapshot specification of
 `i2elvis_planet` for unit-testing `.prn` parsing and radial diagnostic extraction.
 """
 function write_synthetic_i2elvis_prn(
@@ -1057,18 +1072,26 @@ function write_synthetic_i2elvis_prn(
         gy = collect(range(0.0, ysize; length=ynumy))
         for ix in 1:xnumx, iy in 1:ynumy
             r = hypot(gx[ix] - xc, gy[iy] - yc)
-            tk = if r < r_planet_m
+            inside_node = r < r_planet_m
+            tk = if inside_node
                 (T_surf_K + (T_centre_K - T_surf_K) * (1.0 - (r / r_planet_m)^2))
             else
                 T_surf_K
             end
+            ro_node = inside_node ? Float32(RHO_SIL_REF) : Float32(RHO_AIR_REF)
+            kt_node = inside_node ? Float32(K_SIL_REF) : Float32(K_AIR_REF)
+            ht_node = inside_node ? Float32(1.0e-7) : Float32(0.0)
             write(io, Float32(0.0), Float32(0.0), Float32(0.0))
             write(io, Int64(0), Int64(0), Int64(0))
-            for _ in 1:13
+            for _ in 1:6
+                write(io, Float32(0.0))
+            end
+            write(io, ro_node)
+            for _ in 1:6
                 write(io, Float32(0.0))
             end
             write(io, Float32(tk), Int64(0))
-            write(io, Float32(1000.0), Float32(3.0), Float32(0.0))
+            write(io, Float32(1000.0), kt_node, ht_node)
         end
 
         for x in gx
@@ -1124,7 +1147,7 @@ verifying exact type-size header bytes `(4, 8, 4, 8)` and exact file byte length
 function read_i2elvis_prn(path::String)::NamedTuple
     isfile(path) || throw(ArgumentError("Binary .prn file not found: $path"))
     fbytes = filesize(path)
-    fbytes >= 232 ||
+    fbytes >= 236 ||
         throw(ArgumentError("Binary .prn file too short ($fbytes bytes): $path"))
 
     return open(path, "r") do io
@@ -1187,14 +1210,14 @@ function read_i2elvis_prn(path::String)::NamedTuple
             read!(io, node_buf)
             # Byte offsets inside 112-byte node record:
             # 3*f32 (12) + 3*i64 (24) + 6*f32 (24) = 60 -> ro at 61..64;
-            # + 6*f32 (24) = 84 -> tk at 85..88; + i64 (8) + cp f32 (4) = 100 -> kt 101..104, ht 105..108.
+            # + 6*f32 (24) = 88 -> tk at 89..92; + i64 (8) + cp f32 (4) = 104 -> kt 105..108, ht 109..112.
             ro_grid[iy, ix] = Float64(ltoh(reinterpret(Float32, @view(node_buf[61:64]))[1]))
-            tk_grid[iy, ix] = Float64(ltoh(reinterpret(Float32, @view(node_buf[85:88]))[1]))
+            tk_grid[iy, ix] = Float64(ltoh(reinterpret(Float32, @view(node_buf[89:92]))[1]))
             kt_grid[iy, ix] = Float64(
-                ltoh(reinterpret(Float32, @view(node_buf[101:104]))[1])
+                ltoh(reinterpret(Float32, @view(node_buf[105:108]))[1])
             )
             ht_grid[iy, ix] = Float64(
-                ltoh(reinterpret(Float32, @view(node_buf[105:108]))[1])
+                ltoh(reinterpret(Float32, @view(node_buf[109:112]))[1])
             )
         end
 
@@ -1557,11 +1580,7 @@ function write_erebus_case_toml(
     e_al_val = matched ? I2ELVIS_E_AL_J : ThermalConfig().E_al
     thalf_val = matched ? i2elvis_t_half_al_s() : ThermalConfig().t_half_al
     grav_mode = spherical ? "enclosed_mass" : (matched ? "poisson2d" : "enclosed_mass")
-    etamin_val = if adaptive_suite
-        ETA_NUM_I2ELVIS
-    else
-        (melt_on && matched) ? ETA_NUM_I2ELVIS : 1.0e12
-    end
+    etamin_val = ETA_NUM_I2ELVIS
     tmsol_val = matched ? T_SOLIDUS_HERZBERG_K : MeltingConfig().T_solidus[1]
 
     io = IOBuffer()
@@ -1587,7 +1606,7 @@ function write_erebus_case_toml(
     println(io, "n_steps = $nst")
     println(io, "dt_initial = $(repr(Float64(dt_yr)))")
     println(io, "dt_longest = $(repr(Float64(dt_yr)))")
-    println(io, "DTmax = $(adaptive_suite ? "1000.0" : "50.0")")
+    println(io, "DTmax = $(adaptive_suite ? "1000.0" : "250.0")")
     println(io, "dxymax = 0.05")
     println(io)
     println(io, "[disk]")
@@ -1621,9 +1640,7 @@ function write_erebus_case_toml(
     )
     println(io, "alphasolidm = [0.0, 0.0, 0.0]")
     println(io, "alphafluidm = [0.0, 0.0, 0.0]")
-    if !por_on && adaptive_suite
-        println(io, "kphim0 = [1.0e-30, 1.0e-30, 1.0e-30]")
-    end
+    println(io, "kphim0 = [1.0e-30, 1.0e-30, 1.0e-30]")
     println(io)
     println(io, "[reaction]")
     println(io, "active = false")
@@ -2192,7 +2209,7 @@ end
     make_ci_case_configs() -> NamedTuple
 
 Build the four `Nx = 33` live CI configurations (`disk_l0`, `sphere_l0`, `disk_l1`, `sphere_l1`)
-for `R_p = 10 km`, `t_form = 1.0 Myr`, `70` steps of `5000 yr`.
+for `R_p = 5 km`, `t_form = 0.90 Myr`, `80` steps of `7500 yr`.
 """
 function make_ci_case_configs()::NamedTuple
     return mktempdir() do dir
@@ -2249,6 +2266,12 @@ function expected_config_summary(cfgs=make_ci_case_configs())::Dict{String,Any}
         "L_box_m" => c.grid.xsize,
         "t_form_yr" => c.time.start_time,
         "phi_init_l1" => c.porosity.phi_init,
+        "surface_temperature" => String(c.thermodynamics.surface_temperature),
+        "gravity_mode_disk" => String(c.geometry.gravity_mode),
+        "sinter_A_Pa_n_s" => c.porosity.A,
+        "sinter_E_act_J_mol" => c.porosity.E_act,
+        "grain_radius_m" => c.porosity.grain_radius,
+        "eta_min_Pa_s" => c.solver.etamin,
         "ratio_al" => c.thermodynamics.ratio_al,
         "f_al_matched" => c.thermodynamics.f_al,
         "E_al_matched_J" => c.thermodynamics.E_al,
@@ -2282,10 +2305,20 @@ end
 Return the `[config]` dictionary for `benchmarks/records/i2elvis_crosscode_suite.toml`.
 """
 function expected_suite_summary()::Dict{String,Any}
+    b_names = ["Hot", "Wet", "Small", "Large", "Hot05"]
+    b_spec = [
+        "$(nm):$(BASELINE_SPECS[Symbol(nm)].R_p_m):$(BASELINE_SPECS[Symbol(nm)].t_form_yr):$(BASELINE_SPECS[Symbol(nm)].duration_yr)"
+        for nm in b_names
+    ]
+    c_spec = [
+        "$(e[1]):$(e[2]):$(e[3]):$(e[4]):$(e[5]):$(e[6]):$(e[7])" for e in SUITE_CASES
+    ]
     return Dict{String,Any}(
         "tags" => [e[1] for e in SUITE_CASES],
+        "cases_spec" => c_spec,
         "i2elvis_reference_sha" => I2ELVIS_REFERENCE_SHA,
-        "baselines" => ["Hot", "Wet", "Small", "Large", "Hot05"],
+        "baselines" => b_names,
+        "baselines_spec" => b_spec,
         "Nx_canonical" => SUITE_NX_CANONICAL,
         "Nx_convergence" => collect(SUITE_NX_CONVERGENCE),
         "dt_yr" => SUITE_DT_YR,
@@ -2506,10 +2539,15 @@ function suite_case_metrics(entry)::Vector{String}
             return [
                 "dt_peak_i2elvis_$(tag)",
                 "dshell_phi40_1d_$(tag)",
+                "shell_shift_i2elvis_d6_$(tag)",
                 "dshell_unsint_i2elvis_$(tag)",
             ]
         elseif tag == "l1_small_nx101"
-            return ["dshell_phi40_i2elvis_$(tag)", "dshell_unsint_i2elvis_$(tag)"]
+            return [
+                "t_shift_i2elvis_blanket_$(tag)",
+                "dshell_phi40_i2elvis_$(tag)",
+                "dshell_unsint_i2elvis_$(tag)",
+            ]
         end
         return [
             "dt_peak_i2elvis_$(tag)",
@@ -2517,17 +2555,31 @@ function suite_case_metrics(entry)::Vector{String}
             "dshell_unsint_i2elvis_$(tag)",
         ]
     elseif rung === :L2a
-        if tag in ("l2a_hot05_nx101", "l2a_wet_nx101")
-            return ["dt_peak_1d_$(tag)", "df_max_i2elvis_$(tag)"]
+        if tag == "l2a_hot05_nx101"
+            return [
+                "dt_peak_1d_$(tag)",
+                "t_shift_i2elvis_stokes_$(tag)",
+                "df_max_i2elvis_$(tag)",
+            ]
+        elseif tag == "l2a_wet_nx101"
+            return [
+                "dt_peak_1d_$(tag)", "t_shift_i2elvis_debye_$(tag)", "df_max_i2elvis_$(tag)"
+            ]
         end
         return ["dt_peak_i2elvis_$(tag)", "df_max_i2elvis_$(tag)"]
     elseif rung === :L2b
         return ["dt_plat_i2elvis_$(tag)"]
     elseif rung === :L2c
         if tag == "l2c_small_nx101"
-            return ["dshell_phi40_i2elvis_$(tag)", "dshell_unsint_i2elvis_$(tag)"]
+            return [
+                "dt_peak_i2elvis_$(tag)",
+                "dshell_phi40_i2elvis_$(tag)",
+                "dshell_unsint_i2elvis_$(tag)",
+            ]
+        elseif tag == "l2c_wet_nx101"
+            return ["dt_peak_1d_$(tag)", "t_shift_i2elvis_debye_$(tag)"]
         end
-        return ["dt_peak_1d_$(tag)"]
+        return ["dt_peak_i2elvis_$(tag)"]
     elseif rung === :L3
         return ["rcore_frac_erebus_$(tag)"]
     end
@@ -2560,7 +2612,7 @@ function metric_nx(id::AbstractString)::Int
             return nx
         end
     end
-    return SUITE_NX_CANONICAL
+    return throw(ArgumentError("Unknown i2elvis_crosscode metric id '$id'"))
 end
 
 """
@@ -2573,6 +2625,7 @@ function metric_units(id::AbstractString)::String
         endswith(id, "_K") ||
         startswith(id, "dt_peak_") ||
         startswith(id, "dt_plat_") ||
+        startswith(id, "t_shift_") ||
         startswith(id, "profile_rmse_")
     ) && return "K"
     return "dimensionless"
@@ -2633,6 +2686,9 @@ function metric_limit(id::AbstractString)::NamedTuple
         return (; atol=lim, rtol=0.0, comparison="le_atol")
     elseif startswith(id, "dt_peak_i2elvis_l2a_")
         return (; atol=SUITE_L2A_DT_LIMIT_K, rtol=0.0, comparison="le_atol")
+    elseif startswith(id, "dt_peak_i2elvis_l2c_")
+        lim = occursin("_small_", id) ? SUITE_L2C_SMALL_DT_LIMIT_K : SUITE_L2A_DT_LIMIT_K
+        return (; atol=lim, rtol=0.0, comparison="le_atol")
     elseif startswith(id, "dt_peak_1d_l2a_")
         return (; atol=SUITE_L2C_1D_DT_LIMIT_K, rtol=0.0, comparison="le_atol")
     elseif startswith(id, "df_max_i2elvis_l2a_")
@@ -2641,6 +2697,14 @@ function metric_limit(id::AbstractString)::NamedTuple
         return (; atol=SUITE_L2B_DT_PLAT_LIMIT_K, rtol=0.0, comparison="le_atol")
     elseif startswith(id, "dt_peak_1d_l2c_")
         return (; atol=SUITE_L2C_1D_DT_LIMIT_K, rtol=0.0, comparison="le_atol")
+    elseif startswith(id, "t_shift_i2elvis_debye_")
+        return (; atol=SUITE_DEBYE_SHIFT_ATOL_K, rtol=0.0, comparison="isapprox")
+    elseif startswith(id, "t_shift_i2elvis_stokes_")
+        return (; atol=SUITE_STOKES_SHIFT_ATOL_K, rtol=0.0, comparison="isapprox")
+    elseif startswith(id, "t_shift_i2elvis_blanket_")
+        return (; atol=SUITE_SMALL_BLANKET_SHIFT_ATOL_K, rtol=0.0, comparison="isapprox")
+    elseif startswith(id, "shell_shift_i2elvis_d6_")
+        return (; atol=SUITE_D6_WET_SHELL_SHIFT_ATOL, rtol=0.0, comparison="isapprox")
     elseif startswith(id, "rcore_frac_erebus_l3_")
         return (; atol=SUITE_L3_RCORE_LIMIT, rtol=0.0, comparison="isapprox")
     end
@@ -2693,6 +2757,14 @@ function expected_suite_references()::Dict{String,Float64}
                     sticky_air_dx_m=dx_2d,
                 )
                 out[mid] = s1d.r_core_frac
+            elseif startswith(mid, "t_shift_i2elvis_debye_")
+                out[mid] = SUITE_DEBYE_SHIFT_REF_K
+            elseif startswith(mid, "t_shift_i2elvis_stokes_")
+                out[mid] = SUITE_STOKES_SHIFT_REF_K
+            elseif startswith(mid, "t_shift_i2elvis_blanket_")
+                out[mid] = SUITE_SMALL_BLANKET_SHIFT_REF_K
+            elseif startswith(mid, "shell_shift_i2elvis_d6_")
+                out[mid] = SUITE_D6_WET_SHELL_SHIFT_REF
             else
                 out[mid] = 0.0
             end
@@ -2800,7 +2872,7 @@ end
     check_suite_record_static(record_path; refs=nothing, check_doc_sync=true) -> Tuple{Bool,Vector{String}}
 
 Verify `i2elvis_crosscode_suite.toml` schema, literal parity, config SHA-256, 1-D references,
-pass/fail tolerances, `[[attributed_differences]]` table (`D-1` to `D-9`), and physical
+pass/fail tolerances, `[[attributed_differences]]` table (`D-1` to `D-12`), and physical
 ordering invariants without rerunning the Habrok suite.
 """
 function check_suite_record_static(
@@ -2848,20 +2920,29 @@ function check_suite_record_static(
     end
 
     attrs = get(raw, "attributed_differences", nothing)
-    if !(attrs isa Vector) || length(attrs) < length(REQUIRED_ATTRIBUTED_DIFFERENCE_IDS)
+    if !(attrs isa Vector) || length(attrs) != length(REQUIRED_ATTRIBUTED_DIFFERENCE_IDS)
         push!(
             errs,
-            "Suite record must contain [[attributed_differences]] entries for D-1..D-9",
+            "Suite record must contain [[attributed_differences]] entries for D-1..D-12",
         )
     else
         seen_attr = Set{String}()
+        valid_cases = Set(e[1] for e in SUITE_CASES)
         for (k, a) in enumerate(attrs)
             if !(a isa AbstractDict)
                 push!(errs, "attributed_differences[$k] must be a table")
                 continue
             end
             for req in (
-                "id", "case", "mechanism", "units", "erebus_value", "i2elvis_value", "shift"
+                "id",
+                "case",
+                "mechanism",
+                "units",
+                "primary_label",
+                "primary_value",
+                "comparison_label",
+                "comparison_value",
+                "difference",
             )
                 if !haskey(a, req)
                     push!(errs, "attributed_differences[$k] missing key '$req'")
@@ -2870,10 +2951,30 @@ function check_suite_record_static(
             if haskey(a, "id") && a["id"] isa AbstractString
                 push!(seen_attr, String(a["id"]))
             end
-            for nk in ("erebus_value", "i2elvis_value", "shift")
-                if haskey(a, nk) && (!(a[nk] isa Real) || !isfinite(Float64(a[nk])))
+            if haskey(a, "case") && !(String(a["case"]) in valid_cases)
+                push!(
+                    errs,
+                    "attributed_differences[$k].case '$(a["case"])' is not in SUITE_CASES",
+                )
+            end
+            all_nums = true
+            for nk in ("primary_value", "comparison_value", "difference")
+                if !haskey(a, nk) || !(a[nk] isa Real) || !isfinite(Float64(a[nk]))
                     push!(errs, "attributed_differences[$k].$nk must be a finite number")
+                    all_nums = false
                 end
+            end
+            if all_nums &&
+                !isapprox(
+                Float64(a["primary_value"]) - Float64(a["comparison_value"]),
+                Float64(a["difference"]);
+                atol=1.0e-9,
+                rtol=1.0e-12,
+            )
+                push!(
+                    errs,
+                    "attributed_differences[$k] difference != primary_value - comparison_value",
+                )
             end
         end
         for req_id in REQUIRED_ATTRIBUTED_DIFFERENCE_IDS
@@ -2883,16 +2984,32 @@ function check_suite_record_static(
     end
 
     if isempty(errs)
-        # Physical ordering invariants on L3 core radius: Hot (1.0 Myr) > Wet (2.5 Myr = 0).
+        # Physical ordering invariants:
+        # 1. L3 core radius: Hot (1.0 Myr) > Wet (2.5 Myr = 0) + 0.15.
         val_map["rcore_frac_erebus_l3_hot_nx101"] >
         val_map["rcore_frac_erebus_l3_wet_nx101"] + 0.15 || push!(
             errs,
             "Hot L3 core radius fraction is not > 0.15 larger than unmelted Wet L3",
         )
-        # Grid convergence on L0 Hot profile RMSE against i2elvis across Nx = 65 -> 201.
-        val_map["profile_rmse_i2elvis_l0_hot_nx201"] <=
-        val_map["profile_rmse_i2elvis_l0_hot_nx65"] + 1.5 ||
-            push!(errs, "L0 Hot profile RMSE at Nx = 201 exceeds Nx = 65 by > 1.5 K")
+        # 2. Strict monotonic grid convergence on L0 Hot profile RMSE (Nx = 65 -> 101 -> 201).
+        (
+            val_map["profile_rmse_i2elvis_l0_hot_nx201"] <
+            val_map["profile_rmse_i2elvis_l0_hot_nx101"] <
+            val_map["profile_rmse_i2elvis_l0_hot_nx65"]
+        ) || push!(
+            errs,
+            "L0 Hot profile RMSE fails monotonic convergence across Nx = 65 -> 101 -> 201",
+        )
+        # 3. Step-halving convergence on L0 Hot D-2 decay lag (dt = 1000 yr < dt = 2000 yr).
+        val_map["dt_peak_i2elvis_l0_hot_dt1000"] <
+        val_map["dt_peak_i2elvis_l0_hot_nx101"] ||
+            push!(errs, "L0 Hot step-halving fails to reduce D-2 peak-temperature lag")
+        # 4. Soft-turbulence buffering on Hot05 collapses L2a Stokes offset by > 4x in L2b.
+        val_map["dt_plat_i2elvis_l2b_hot05_nx101"] <
+        0.25 * abs(val_map["t_shift_i2elvis_stokes_l2a_hot05_nx101"]) || push!(
+            errs,
+            "L2b Hot05 soft turbulence fails to reduce L2a Stokes temperature offset by > 4x",
+        )
     end
 
     return isempty(errs), errs
@@ -2962,12 +3079,26 @@ function write_synthetic_suite_dir(out_dir::String)::Nothing
         # Mesh-scaled synthetic 2-D discretization offsets within acceptance bounds.
         h_fac = 100.0 / (nx - 1)
         t_er = s_er.T_peak_K + 1.8 * h_fac
-        t_i2 = s_i2.T_peak_K + 2.4 * h_fac
+        t_i2 = if tag == "l1_small_nx101"
+            t_er - SUITE_SMALL_BLANKET_SHIFT_REF_K
+        elseif tag == "l2a_hot05_nx101"
+            t_er - SUITE_STOKES_SHIFT_REF_K
+        elseif tag in ("l2a_wet_nx101", "l2c_wet_nx101")
+            t_er - SUITE_DEBYE_SHIFT_REF_K
+        else
+            s_i2.T_peak_K + 2.4 * h_fac
+        end
         t_def = s_er.T_peak_K + 0.0898 * (s_er.T_peak_K - T_SPACE_REF)
         rmse_i2 = 3.2 * h_fac
         rmse_1d = 2.1 * h_fac
         sh40_er = por_on ? clamp(s_er.d_shell_phi40_frac + 0.004 * h_fac, 0.0, 1.0) : 0.0
-        sh40_i2 = por_on ? clamp(s_i2.d_shell_phi40_frac - 0.005 * h_fac, 0.0, 1.0) : 0.0
+        sh40_i2 = if tag == "l1_wet_nx101"
+            clamp(sh40_er - SUITE_D6_WET_SHELL_SHIFT_REF, 0.0, 1.0)
+        elseif por_on
+            clamp(s_i2.d_shell_phi40_frac - 0.005 * h_fac, 0.0, 1.0)
+        else
+            0.0
+        end
         shun_er =
             por_on ? clamp(s_er.d_shell_unsintered_frac + 0.004 * h_fac, 0.0, 1.0) : 0.0
         shun_i2 =

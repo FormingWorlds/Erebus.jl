@@ -388,6 +388,12 @@ const I2ELVIS_CROSSCODE_CONFIG_KEYS = (
     "L_box_m",
     "t_form_yr",
     "phi_init_l1",
+    "surface_temperature",
+    "gravity_mode_disk",
+    "sinter_A_Pa_n_s",
+    "sinter_E_act_J_mol",
+    "grain_radius_m",
+    "eta_min_Pa_s",
     "ratio_al",
     "f_al_matched",
     "E_al_matched_J",
@@ -404,8 +410,10 @@ const I2ELVIS_CROSSCODE_CONFIG_KEYS = (
 
 const I2ELVIS_CROSSCODE_SUITE_CONFIG_KEYS = (
     "tags",
+    "cases_spec",
     "i2elvis_reference_sha",
     "baselines",
+    "baselines_spec",
     "Nx_canonical",
     "Nx_convergence",
     "dt_yr",
