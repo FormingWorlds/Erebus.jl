@@ -98,6 +98,14 @@ const IC_RECORD = normpath(
             Erebus.validate_config(cfg_def)
             @test isapprox(cfg_def.thermodynamics.tmsolidphase, 1400.0; atol=1.0e-9)
 
+            def_l2b_toml = joinpath(dir, "erebus_l2b_def.toml")
+            ICV.write_erebus_case_toml(
+                def_l2b_toml; rung=:L2b, baseline=:Hot, matched=false
+            )
+            cfg_def_l2b = Erebus.load_config(def_l2b_toml)
+            Erebus.validate_config(cfg_def_l2b)
+            @test isapprox(cfg_def_l2b.solver.etamin, ICV.ETA_NUM_I2ELVIS; rtol=1.0e-12)
+
             suite_l0_toml = joinpath(dir, "erebus_suite_l0.toml")
             ICV.write_erebus_case_toml(suite_l0_toml; rung=:L0, baseline=:Hot, matched=true)
             cfg_s0 = Erebus.load_config(suite_l0_toml)
@@ -112,6 +120,7 @@ const IC_RECORD = normpath(
         @test_throws DomainError ICV.solve_planetesimal_1d(; Nr=4)
         @test_throws DomainError ICV.solve_planetesimal_1d(; dt_yr=-100.0)
         @test_throws DomainError ICV.solve_planetesimal_1d(; phi_init=1.0)
+        @test_throws DomainError ICV.solve_planetesimal_1d(; sticky_air_dx_m=-10.0)
         @test_throws ArgumentError ICV.solve_planetesimal_1d(; soft_turb_mode=:invalid)
 
         # Fundamental conductive cooling eigenvalue ratio: pi^2 / j_{0,1}^2 = 1.70660.
@@ -202,6 +211,42 @@ const IC_RECORD = normpath(
         )
         @test s_l2b_er.T_peak_K < s_l2a.T_peak_K - 80.0
         @test isapprox(s_l2b_er.T_peak_K, s_l2b_i2.T_peak_K; atol=25.0)
+
+        # Sticky-air boundary stencil overlap cools outer porous rim in L3 core formation.
+        s_l3_dir = ICV.solve_planetesimal_1d(;
+            R_p=50_000.0,
+            t_form_yr=1.0e6,
+            dt_yr=5000.0,
+            n_steps=600,
+            Nr=120,
+            spherical=false,
+            cp_sil=ICV.CP_SIL_L2_REF,
+            porosity_active=true,
+            phi_init=0.75,
+            melting_active=true,
+            soft_turb_mode=:erebus,
+            coreformation_active=true,
+            Xfe_init=0.20,
+            sticky_air_dx_m=0.0,
+        )
+        s_l3_air = ICV.solve_planetesimal_1d(;
+            R_p=50_000.0,
+            t_form_yr=1.0e6,
+            dt_yr=5000.0,
+            n_steps=600,
+            Nr=120,
+            spherical=false,
+            cp_sil=ICV.CP_SIL_L2_REF,
+            porosity_active=true,
+            phi_init=0.75,
+            melting_active=true,
+            soft_turb_mode=:erebus,
+            coreformation_active=true,
+            Xfe_init=0.20,
+            sticky_air_dx_m=2000.0,
+        )
+        @test 0.30 <= s_l3_air.r_core_frac <= 0.42
+        @test s_l3_air.r_core_frac < s_l3_dir.r_core_frac - 0.05
     end
 
     @testset "Clean-room binary .prn parser and i2elvis run-directory generator" begin
@@ -347,6 +392,18 @@ const IC_RECORD = normpath(
         @test "dshell_phi40_1d_l1_wet_nx101" in ICV.suite_metric_ids()
         @test "dshell_unsint_i2elvis_l1_wet_nx101" in ICV.suite_metric_ids()
         @test !("dt_peak_i2elvis_l1_small_nx101" in ICV.suite_metric_ids())
+        @test "dt_peak_1d_l2a_hot05_nx101" in ICV.suite_metric_ids()
+        @test "dt_peak_1d_l2a_wet_nx101" in ICV.suite_metric_ids()
+        @test "dshell_phi40_i2elvis_l2c_small_nx101" in ICV.suite_metric_ids()
+        @test "dshell_unsint_i2elvis_l2c_small_nx101" in ICV.suite_metric_ids()
+        @test isapprox(
+            ICV.metric_limit("profile_rmse_i2elvis_l0_large_nx101").atol, 40.0; atol=1.0e-12
+        )
+        @test isapprox(
+            ICV.metric_limit("profile_rmse_i2elvis_l0_hot_noheatdif").atol,
+            50.0;
+            atol=1.0e-12,
+        )
         mktempdir() do dir
             synth_dir = joinpath(dir, "suite_runs")
             ICV.write_synthetic_suite_dir(synth_dir)
@@ -357,7 +414,7 @@ const IC_RECORD = normpath(
                 src_commit="6f21449aa217c50758c3d8dc22e34126df875685",
             )
             @test isfile(suite_rec)
-            @test length(get(data, "attributed_differences", Any[])) >= 9
+            @test length(get(data, "attributed_differences", Any[])) >= 12
             @test ICE.run_export_cli(
                 ["--accept-physics-change", "--suite", synth_dir, suite_rec];
                 check_clean_tree=false,

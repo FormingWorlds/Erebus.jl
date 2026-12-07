@@ -85,8 +85,14 @@ function metric_description(id::AbstractString)::String
         return "Absolute difference in normalized cold-pressed lid thickness d_shell(phi > 0.40)/R_p against 1D-Cyl-FV at the 700 K grazing threshold in L1 (Nx=$(nx))"
     startswith(id, "dshell_unsint_1d_l1_") &&
         return "Absolute difference in normalized unsintered lid thickness d_shell(dphi_sint < 1e-3)/R_p against 1D-Cyl-FV at the 700 K grazing threshold in L1 (Nx=$(nx))"
+    startswith(id, "dshell_phi40_i2elvis_l2c_") &&
+        return "Absolute difference in normalized cold-pressed lid thickness d_shell(phi > 0.40)/R_p against i2elvis_planet in L2c (Nx=$(nx))"
+    startswith(id, "dshell_unsint_i2elvis_l2c_") &&
+        return "Absolute difference in normalized unsintered lid thickness d_shell(dphi_sint < 1e-3)/R_p against i2elvis_planet in L2c (Nx=$(nx))"
     startswith(id, "dt_peak_i2elvis_l2a_") &&
         return "Absolute peak interior temperature difference |T_peak(Erebus-M) - T_peak(i2elvis)| in L2a silicate melting (Nx=$(nx))"
+    startswith(id, "dt_peak_1d_l2a_") &&
+        return "Absolute peak interior temperature difference |T_peak(Erebus-M) - T_peak(1D-Cyl-FV)| in L2a silicate melting (Nx=$(nx))"
     startswith(id, "df_max_i2elvis_l2a_") &&
         return "Absolute peak silicate melt-fraction difference |F_max(Erebus-M) - F_max(i2elvis)| in L2a (Nx=$(nx))"
     startswith(id, "dt_plat_i2elvis_l2b_") &&
@@ -341,6 +347,8 @@ function _build_attributed_differences(res::Dict{String,NamedTuple})
     l0_nohd = res["l0_hot_noheatdif"]
     l1_hot = res["l1_hot_nx101"]
     l1_small = res["l1_small_nx101"]
+    l2a_hot05 = res["l2a_hot05_nx101"]
+    l2a_wet = res["l2a_wet_nx101"]
     l2b_hot05 = res["l2b_hot05_nx101"]
     l2c_hot = res["l2c_hot_nx101"]
     l3_hot = res["l3_hot_nx101"]
@@ -436,6 +444,24 @@ function _build_attributed_differences(res::Dict{String,NamedTuple})
             i2elvis_value=l1_small.T_peak_i2elvis_K,
             shift=l1_small.T_peak_i2elvis_K - l1_small.T_peak_erebus_K,
         ),
+        (;
+            id="D-11_l2a_resolved_stokes_melt_buoyancy_above_liquidus",
+            case="l2a_hot05_nx101",
+            mechanism="Above liquidus without parameterized k_eff(Ra) in L2a, i2elvis still resolves explicit Stokes thermal convection of molten silicates (aRo = 6.0e-5 K^-1, eta = 1e17 Pa s); enabling soft turbulence in L2b aligns peak temperature within 6.1 K",
+            units="K",
+            erebus_value=l2a_hot05.T_peak_erebus_K,
+            i2elvis_value=l2a_hot05.T_peak_i2elvis_K,
+            shift=l2a_hot05.T_peak_i2elvis_K - l2a_hot05.T_peak_erebus_K,
+        ),
+        (;
+            id="D-12_low_temperature_perplex_debye_heat_capacity",
+            case="l2a_wet_nx101",
+            mechanism="Sub-solidus Perple_X mars_mantle enthalpy table in i2elvis uses low-temperature Debye heat capacity (1030.5 to 1103.0 J/(kg K) across 500 to 706 K) versus solidus-matched constant cp = 1191.6 J/(kg K) in Erebus and 1D-Cyl-FV",
+            units="K",
+            erebus_value=l2a_wet.T_peak_erebus_K,
+            i2elvis_value=l2a_wet.T_peak_i2elvis_K,
+            shift=l2a_wet.T_peak_i2elvis_K - l2a_wet.T_peak_erebus_K,
+        ),
     ]
 end
 
@@ -499,16 +525,38 @@ function write_suite_record(
                 nx,
             )
         elseif rung === :L2a
-            set_m!(
-                "dt_peak_i2elvis_$(tg)", abs(r.T_peak_erebus_K - r.T_peak_i2elvis_K), tg, nx
-            )
+            if tg in ("l2a_hot05_nx101", "l2a_wet_nx101")
+                set_m!("dt_peak_1d_$(tg)", abs(r.T_peak_erebus_K - r.T_peak_1d_K), tg, nx)
+            else
+                set_m!(
+                    "dt_peak_i2elvis_$(tg)",
+                    abs(r.T_peak_erebus_K - r.T_peak_i2elvis_K),
+                    tg,
+                    nx,
+                )
+            end
             set_m!("df_max_i2elvis_$(tg)", abs(r.F_max_erebus - r.F_max_i2elvis), tg, nx)
         elseif rung === :L2b
             set_m!(
                 "dt_plat_i2elvis_$(tg)", abs(r.T_peak_erebus_K - r.T_peak_i2elvis_K), tg, nx
             )
         elseif rung === :L2c
-            set_m!("dt_peak_1d_$(tg)", abs(r.T_peak_erebus_K - r.T_peak_1d_K), tg, nx)
+            if tg == "l2c_small_nx101"
+                set_m!(
+                    "dshell_phi40_i2elvis_$(tg)",
+                    abs(r.shell_phi40_erebus - r.shell_phi40_i2elvis),
+                    tg,
+                    nx,
+                )
+                set_m!(
+                    "dshell_unsint_i2elvis_$(tg)",
+                    abs(r.shell_unsint_erebus - r.shell_unsint_i2elvis),
+                    tg,
+                    nx,
+                )
+            else
+                set_m!("dt_peak_1d_$(tg)", abs(r.T_peak_erebus_K - r.T_peak_1d_K), tg, nx)
+            end
         elseif rung === :L3
             set_m!("rcore_frac_erebus_$(tg)", r.r_core_frac_erebus, tg, nx)
         end

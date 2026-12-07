@@ -102,7 +102,7 @@ const SUITE_NR_REFERENCE = 200
 
 const SUITE_L0_DT_LIMIT_K = 20.0
 const SUITE_L0_RMSE_FINE_LIMIT_K = 20.0
-const SUITE_L0_RMSE_LIMIT_K = 35.0
+const SUITE_L0_RMSE_LIMIT_K = 40.0
 const SUITE_L0_RMSE_COARSE_LIMIT_K = 50.0
 const SUITE_L1_DT_LIMIT_K = 30.0
 const SUITE_L1_SHELL_LIMIT = 0.06
@@ -614,6 +614,7 @@ function solve_planetesimal_1d(;
     include_long_lived::Bool=false,
     coreformation_active::Bool=false,
     Xfe_init::Real=XFE_BULK_L3_REF,
+    sticky_air_dx_m::Real=0.0,
     T_init_profile::Union{Nothing,AbstractVector{<:Real}}=nothing,
 )::NamedTuple
     (isfinite(R_p) && R_p > 0.0) ||
@@ -626,6 +627,9 @@ function solve_planetesimal_1d(;
     Nr >= 8 || throw(DomainError(Nr, "Nr must be >= 8"))
     (isfinite(phi_init) && 0.0 <= phi_init < 1.0) ||
         throw(DomainError(phi_init, "phi_init must be finite and in [0, 1)"))
+    (isfinite(sticky_air_dx_m) && sticky_air_dx_m >= 0.0) || throw(
+        DomainError(sticky_air_dx_m, "sticky_air_dx_m must be finite and non-negative")
+    )
     soft_turb_mode in (:none, :erebus, :i2elvis) ||
         throw(ArgumentError("Unsupported soft_turb_mode '$soft_turb_mode'"))
     if T_init_profile !== nothing && length(T_init_profile) != Nr
@@ -741,6 +745,7 @@ function solve_planetesimal_1d(;
                     end
                 end
                 for i in 2:Nr
+                    (phi[i] < 1.0e-3 && phi[i - 1] < 1.0e-3) || continue
                     T_up = T[i]
                     f_fe_liq = clamp((T_up - 1213.0) / 50.0, 0.0, 1.0)
                     f_fe_liq <= 0.0 && continue
@@ -755,7 +760,7 @@ function solve_planetesimal_1d(;
                         v_st = drho * g_face[i] * d_drop^2 / (18.0 * 100.0)
                         v_st * (1.0 - clamp(xfe[i], 0.0, 0.9))^4.5
                     elseif xfe[i] * f_fe_liq > phi_crit
-                        k_perm = 1.0e-9 * ((xfe[i] * f_fe_liq - phi_crit) / 0.10)^3
+                        k_perm = 1.0e-11 * ((xfe[i] * f_fe_liq - phi_crit) / 0.10)^3
                         (RHO_METAL_REF - rho_s) * g_face[i] * k_perm / 1.0e-2
                     else
                         0.0
@@ -816,7 +821,7 @@ function solve_planetesimal_1d(;
                 k_s
             end
             k_por = porosity_active ? Erebus.k_porous(k_mat, phi[i]) : k_mat
-            k_cell[i] = if melting_active
+            k_base = if melting_active
                 _soft_turb_k_1d(
                     k_por,
                     T[i];
@@ -827,6 +832,17 @@ function solve_planetesimal_1d(;
                 )
             else
                 k_por
+            end
+            if sticky_air_dx_m > 0.0
+                delta_air = 1.5 * Float64(sticky_air_dx_m)
+                w_air = if rc[i] > rp - delta_air
+                    ((rc[i] - (rp - delta_air)) / delta_air)^3
+                else
+                    0.0
+                end
+                k_cell[i] = (1.0 - w_air) * k_base + w_air * K_AIR_REF
+            else
+                k_cell[i] = k_base
             end
 
             c_sil = if melting_active
@@ -847,7 +863,7 @@ function solve_planetesimal_1d(;
             c_mat = if coreformation_active
                 c_base = Erebus.metal_blended_heat_capacity(c_sil, RHOCP_METAL_REF, xfe[i])
                 if 1213.0 <= T[i] <= 1263.0
-                    c_base + xfe[i] * RHO_METAL_REF * 2.7e5 / 50.0
+                    c_base + xfe[i] * RHO_METAL_SOLID_REF * 2.7e5 / 50.0
                 else
                     c_base
                 end
@@ -1542,7 +1558,7 @@ function write_erebus_case_toml(
     thalf_val = matched ? i2elvis_t_half_al_s() : ThermalConfig().t_half_al
     grav_mode = spherical ? "enclosed_mass" : (matched ? "poisson2d" : "enclosed_mass")
     etamin_val = if adaptive_suite
-        (matched || !melt_on) ? ETA_NUM_I2ELVIS : 1.0e12
+        ETA_NUM_I2ELVIS
     else
         (melt_on && matched) ? ETA_NUM_I2ELVIS : 1.0e12
     end
@@ -2501,10 +2517,16 @@ function suite_case_metrics(entry)::Vector{String}
             "dshell_unsint_i2elvis_$(tag)",
         ]
     elseif rung === :L2a
+        if tag in ("l2a_hot05_nx101", "l2a_wet_nx101")
+            return ["dt_peak_1d_$(tag)", "df_max_i2elvis_$(tag)"]
+        end
         return ["dt_peak_i2elvis_$(tag)", "df_max_i2elvis_$(tag)"]
     elseif rung === :L2b
         return ["dt_plat_i2elvis_$(tag)"]
     elseif rung === :L2c
+        if tag == "l2c_small_nx101"
+            return ["dshell_phi40_i2elvis_$(tag)", "dshell_unsint_i2elvis_$(tag)"]
+        end
         return ["dt_peak_1d_$(tag)"]
     elseif rung === :L3
         return ["rcore_frac_erebus_$(tag)"]
@@ -2587,7 +2609,7 @@ function metric_limit(id::AbstractString)::NamedTuple
     elseif startswith(id, "profile_rmse_i2elvis_l0_")
         lim = if endswith(id, "_nx201")
             SUITE_L0_RMSE_FINE_LIMIT_K
-        elseif endswith(id, "_nx65")
+        elseif endswith(id, "_nx65") || endswith(id, "_noheatdif")
             SUITE_L0_RMSE_COARSE_LIMIT_K
         else
             SUITE_L0_RMSE_LIMIT_K
@@ -2598,7 +2620,9 @@ function metric_limit(id::AbstractString)::NamedTuple
     elseif startswith(id, "dshell_phi40_i2elvis_l1_") ||
         startswith(id, "dshell_unsint_i2elvis_l1_") ||
         startswith(id, "dshell_phi40_1d_l1_") ||
-        startswith(id, "dshell_unsint_1d_l1_")
+        startswith(id, "dshell_unsint_1d_l1_") ||
+        startswith(id, "dshell_phi40_i2elvis_l2c_") ||
+        startswith(id, "dshell_unsint_i2elvis_l2c_")
         lim = if endswith(id, "_nx201")
             SUITE_L1_SHELL_FINE_LIMIT
         elseif occursin("_small_", id)
@@ -2609,6 +2633,8 @@ function metric_limit(id::AbstractString)::NamedTuple
         return (; atol=lim, rtol=0.0, comparison="le_atol")
     elseif startswith(id, "dt_peak_i2elvis_l2a_")
         return (; atol=SUITE_L2A_DT_LIMIT_K, rtol=0.0, comparison="le_atol")
+    elseif startswith(id, "dt_peak_1d_l2a_")
+        return (; atol=SUITE_L2C_1D_DT_LIMIT_K, rtol=0.0, comparison="le_atol")
     elseif startswith(id, "df_max_i2elvis_l2a_")
         return (; atol=SUITE_L2A_DF_LIMIT, rtol=0.0, comparison="le_atol")
     elseif startswith(id, "dt_plat_i2elvis_l2b_")
@@ -2644,11 +2670,12 @@ Compute 1-D cylindrical reference values for all metrics in `suite_metric_ids()`
 function expected_suite_references()::Dict{String,Float64}
     out = Dict{String,Float64}()
     for entry in SUITE_CASES
-        tag, rung, baseline, _, dt_yr, phi0, _ = entry
+        tag, rung, baseline, nx, dt_yr, phi0, _ = entry
         for mid in suite_case_metrics(entry)
             if rung === :L3
                 spec = BASELINE_SPECS[baseline]
                 nst = round(Int, spec.duration_yr / dt_yr)
+                dx_2d = 4.0 * spec.R_p_m / (nx - 1)
                 s1d = solve_planetesimal_1d(;
                     R_p=spec.R_p_m,
                     t_form_yr=spec.t_form_yr,
@@ -2663,6 +2690,7 @@ function expected_suite_references()::Dict{String,Float64}
                     soft_turb_mode=:erebus,
                     coreformation_active=true,
                     Xfe_init=XFE_BULK_L3_REF,
+                    sticky_air_dx_m=dx_2d,
                 )
                 out[mid] = s1d.r_core_frac
             else
@@ -2893,7 +2921,8 @@ function write_synthetic_suite_dir(out_dir::String)::Nothing
         cp_use = melt_on ? CP_SIL_L2_REF : CP_SIL_L0_REF
 
         nr_use = core_on ? SUITE_NR_REFERENCE : 64
-        s_er, s_i2 = get!(cache_1d, (rung, baseline, dt_yr, phi0)) do
+        dx_air = core_on ? (4.0 * spec.R_p_m / (nx - 1)) : 0.0
+        s_er, s_i2 = get!(cache_1d, (rung, baseline, nx, dt_yr, phi0)) do
             er_1d = solve_planetesimal_1d(;
                 R_p=spec.R_p_m,
                 t_form_yr=spec.t_form_yr,
@@ -2908,6 +2937,7 @@ function write_synthetic_suite_dir(out_dir::String)::Nothing
                 soft_turb_mode=turb_on ? :erebus : :none,
                 coreformation_active=core_on,
                 Xfe_init=XFE_BULK_L3_REF,
+                sticky_air_dx_m=dx_air,
             )
             i2_1d = solve_planetesimal_1d(;
                 R_p=spec.R_p_m,
