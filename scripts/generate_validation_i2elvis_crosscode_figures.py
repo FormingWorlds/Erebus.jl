@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Plot the Part 3a cross-code validation figures comparing Erebus.jl and i2elvis_planet.
+"""Plot the 2-D cross-code validation figures comparing Erebus.jl and i2elvis_planet.
 
 Usage: python3 scripts/generate_validation_i2elvis_crosscode_figures.py <run_dir> [assets_dir] [pdf_dir]
 

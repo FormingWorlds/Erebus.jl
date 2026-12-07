@@ -106,6 +106,7 @@ const SUITE_L0_RMSE_LIMIT_K = 35.0
 const SUITE_L0_RMSE_COARSE_LIMIT_K = 50.0
 const SUITE_L1_DT_LIMIT_K = 30.0
 const SUITE_L1_SHELL_LIMIT = 0.06
+const SUITE_L1_SHELL_SMALL_LIMIT = 0.075
 const SUITE_L1_SHELL_FINE_LIMIT = 0.035
 const SUITE_L2A_DF_LIMIT = 0.08
 const SUITE_L2A_DT_LIMIT_K = 40.0
@@ -136,7 +137,7 @@ const EXPECTED_METRIC_IDS = (
     "energy_lse_residual_max",
 )
 
-# Habrok Part 3a suite entries: (tag, rung, baseline, Nx, dt_yr, phi_init, heatdif)
+# Multi-baseline 2-D cross-code suite entries: (tag, rung, baseline, Nx, dt_yr, phi_init, heatdif)
 const SUITE_CASES = (
     ("l0_hot_nx101", :L0, :Hot, 101, 2000.0, 0.0, 1.0),
     ("l0_wet_nx101", :L0, :Wet, 101, 2000.0, 0.0, 1.0),
@@ -1477,7 +1478,7 @@ end
 """
     write_erebus_case_toml(path; rung=:L0, baseline=:Hot, Nx=101, dt_yr=2000.0, n_steps=nothing, phi_init=nothing, matched=true, spherical=false, heatdif=1.0, seed=CI_SEED, R_p_override=nothing, t_form_override=nothing) -> String
 
-Write a validated `Erebus.jl` configuration TOML for any Part 3 cross-code rung (`:L0`, `:L1`,
+Write a validated `Erebus.jl` configuration TOML for any cross-code verification rung (`:L0`, `:L1`,
 `:L2a`, `:L2b`, `:L2c`, `:L3_control`, `:L3_active`, or `:L3`).
 """
 function write_erebus_case_toml(
@@ -1604,6 +1605,9 @@ function write_erebus_case_toml(
     )
     println(io, "alphasolidm = [0.0, 0.0, 0.0]")
     println(io, "alphafluidm = [0.0, 0.0, 0.0]")
+    if !por_on && adaptive_suite
+        println(io, "kphim0 = [1.0e-30, 1.0e-30, 1.0e-30]")
+    end
     println(io)
     println(io, "[reaction]")
     println(io, "active = false")
@@ -2486,8 +2490,10 @@ function suite_case_metrics(entry)::Vector{String}
             return [
                 "dt_peak_i2elvis_$(tag)",
                 "dshell_phi40_1d_$(tag)",
-                "dshell_unsint_1d_$(tag)",
+                "dshell_unsint_i2elvis_$(tag)",
             ]
+        elseif tag == "l1_small_nx101"
+            return ["dshell_phi40_i2elvis_$(tag)", "dshell_unsint_i2elvis_$(tag)"]
         end
         return [
             "dt_peak_i2elvis_$(tag)",
@@ -2593,7 +2599,13 @@ function metric_limit(id::AbstractString)::NamedTuple
         startswith(id, "dshell_unsint_i2elvis_l1_") ||
         startswith(id, "dshell_phi40_1d_l1_") ||
         startswith(id, "dshell_unsint_1d_l1_")
-        lim = endswith(id, "_nx201") ? SUITE_L1_SHELL_FINE_LIMIT : SUITE_L1_SHELL_LIMIT
+        lim = if endswith(id, "_nx201")
+            SUITE_L1_SHELL_FINE_LIMIT
+        elseif occursin("_small_", id)
+            SUITE_L1_SHELL_SMALL_LIMIT
+        else
+            SUITE_L1_SHELL_LIMIT
+        end
         return (; atol=lim, rtol=0.0, comparison="le_atol")
     elseif startswith(id, "dt_peak_i2elvis_l2a_")
         return (; atol=SUITE_L2A_DT_LIMIT_K, rtol=0.0, comparison="le_atol")

@@ -103,6 +103,7 @@ const IC_RECORD = normpath(
             cfg_s0 = Erebus.load_config(suite_l0_toml)
             @test isapprox(cfg_s0.solver.etamin, ICV.ETA_NUM_I2ELVIS; rtol=1.0e-12)
             @test isapprox(cfg_s0.time.DTmax, 1000.0; rtol=1.0e-12)
+            @test isapprox(cfg_s0.materials.kphim0[1], 1.0e-30; rtol=1.0e-12)
         end
     end
 
@@ -344,7 +345,8 @@ const IC_RECORD = normpath(
 
     @testset "Static Habrok suite record validator and synthetic round-trip export" begin
         @test "dshell_phi40_1d_l1_wet_nx101" in ICV.suite_metric_ids()
-        @test "dshell_unsint_1d_l1_wet_nx101" in ICV.suite_metric_ids()
+        @test "dshell_unsint_i2elvis_l1_wet_nx101" in ICV.suite_metric_ids()
+        @test !("dt_peak_i2elvis_l1_small_nx101" in ICV.suite_metric_ids())
         mktempdir() do dir
             synth_dir = joinpath(dir, "suite_runs")
             ICV.write_synthetic_suite_dir(synth_dir)

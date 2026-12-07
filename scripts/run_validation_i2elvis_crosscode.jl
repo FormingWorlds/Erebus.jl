@@ -1,6 +1,6 @@
 #!/usr/bin/env julia
 # Prepare, execute, and post-process paired FormingWorlds/i2elvis_planet and Erebus.jl
-# 2-D cylindrical disk cross-code validation runs (Part 3a, L0-L3).
+# 2-D cylindrical disk cross-code validation runs (rungs L0 to L3).
 #
 # Usage:
 #   julia --project=. scripts/run_validation_i2elvis_crosscode.jl --prepare <work_dir> [--i2elvis-root <dir>] [--erebus-root <dir>]
@@ -131,7 +131,7 @@ function prepare_suite_workspace(
     #SBATCH --partition=regularshort
     #SBATCH --array=1-$(n_cases)%8
     #SBATCH --cpus-per-task=4
-    #SBATCH --mem=8G
+    #SBATCH --mem=24G
     #SBATCH --time=03:00:00
     #SBATCH --output=$(abspath(logs_dir))/erebus-p3a-%A_%a.out
     #SBATCH --error=$(abspath(logs_dir))/erebus-p3a-%A_%a.err
@@ -145,7 +145,7 @@ function prepare_suite_workspace(
     JULIA_BIN="\${JULIA_BIN:-julia}"
 
     TAG=\$(sed -n "\${SLURM_ARRAY_TASK_ID}p" "$(abspath(tags_path))")
-    echo "Running Part 3a cross-code case: \${TAG}"
+    echo "Running 2-D cross-code validation case: \${TAG}"
     "\${JULIA_BIN}" --project="$(abspath(erebus_root))" \\
         "$(abspath(joinpath(erebus_root, "scripts", "run_validation_i2elvis_crosscode.jl")))" \\
         --run-case "$(abspath(work_dir))" "\${TAG}" \\
