@@ -102,6 +102,7 @@ const IC_RECORD = normpath(
             ICV.write_erebus_case_toml(suite_l0_toml; rung=:L0, baseline=:Hot, matched=true)
             cfg_s0 = Erebus.load_config(suite_l0_toml)
             @test isapprox(cfg_s0.solver.etamin, ICV.ETA_NUM_I2ELVIS; rtol=1.0e-12)
+            @test isapprox(cfg_s0.time.DTmax, 1000.0; rtol=1.0e-12)
         end
     end
 
@@ -285,6 +286,7 @@ const IC_RECORD = normpath(
             @test occursin("0-nonstab\n", init_det)
             @test !occursin("0.5-dx", init_det)
             @test occursin("0   1e+19 1e+19", init_det)
+            @test occursin("1.00E+04", mode_det)
             @test occursin("dd_700.prn", mode_det)
         end
     end

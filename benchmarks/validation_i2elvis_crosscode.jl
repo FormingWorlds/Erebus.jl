@@ -1570,7 +1570,7 @@ function write_erebus_case_toml(
     println(io, "n_steps = $nst")
     println(io, "dt_initial = $(repr(Float64(dt_yr)))")
     println(io, "dt_longest = $(repr(Float64(dt_yr)))")
-    println(io, "DTmax = 50.0")
+    println(io, "DTmax = $(adaptive_suite ? "1000.0" : "50.0")")
     println(io, "dxymax = 0.05")
     println(io)
     println(io, "[disk]")
@@ -1827,7 +1827,7 @@ function generate_i2elvis_case_dir(
     println(mio, "/SAVEFILE_TYPE_cyc0max_maxxystep_maxtkstep_maxtmstep")
     for k in 1:n_blocks
         @printf(
-            mio, "dd_%d.prn\tb\t%d\t0.05\t5.00E+01\t%.4E\n", k, cyc_per_save, Float64(dt_yr)
+            mio, "dd_%d.prn\tb\t%d\t0.05\t1.00E+04\t%.4E\n", k, cyc_per_save, Float64(dt_yr)
         )
     end
     println(mio, "~")
