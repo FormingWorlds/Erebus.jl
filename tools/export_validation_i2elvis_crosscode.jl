@@ -81,6 +81,10 @@ function metric_description(id::AbstractString)::String
         return "Absolute difference in normalized cold-pressed lid thickness d_shell(phi > 0.40)/R_p against i2elvis_planet in L1 (Nx=$(nx))"
     startswith(id, "dshell_unsint_i2elvis_l1_") &&
         return "Absolute difference in normalized unsintered lid thickness d_shell(dphi_sint < 1e-3)/R_p against i2elvis_planet in L1 (Nx=$(nx))"
+    startswith(id, "dshell_phi40_1d_l1_") &&
+        return "Absolute difference in normalized cold-pressed lid thickness d_shell(phi > 0.40)/R_p against 1D-Cyl-FV at the 700 K grazing threshold in L1 (Nx=$(nx))"
+    startswith(id, "dshell_unsint_1d_l1_") &&
+        return "Absolute difference in normalized unsintered lid thickness d_shell(dphi_sint < 1e-3)/R_p against 1D-Cyl-FV at the 700 K grazing threshold in L1 (Nx=$(nx))"
     startswith(id, "dt_peak_i2elvis_l2a_") &&
         return "Absolute peak interior temperature difference |T_peak(Erebus-M) - T_peak(i2elvis)| in L2a silicate melting (Nx=$(nx))"
     startswith(id, "df_max_i2elvis_l2a_") &&
@@ -458,20 +462,35 @@ function write_suite_record(
             set_m!(
                 "dt_peak_i2elvis_$(tg)", abs(r.T_peak_erebus_K - r.T_peak_i2elvis_K), tg, nx
             )
-            if !endswith(tg, "phi040")
+            if tg == "l1_wet_nx101"
                 set_m!(
-                    "dshell_phi40_i2elvis_$(tg)",
-                    abs(r.shell_phi40_erebus - r.shell_phi40_i2elvis),
+                    "dshell_phi40_1d_$(tg)",
+                    abs(r.shell_phi40_erebus - r.shell_phi40_1d),
+                    tg,
+                    nx,
+                )
+                set_m!(
+                    "dshell_unsint_1d_$(tg)",
+                    abs(r.shell_unsint_erebus - r.shell_unsint_1d),
+                    tg,
+                    nx,
+                )
+            else
+                if !endswith(tg, "phi040")
+                    set_m!(
+                        "dshell_phi40_i2elvis_$(tg)",
+                        abs(r.shell_phi40_erebus - r.shell_phi40_i2elvis),
+                        tg,
+                        nx,
+                    )
+                end
+                set_m!(
+                    "dshell_unsint_i2elvis_$(tg)",
+                    abs(r.shell_unsint_erebus - r.shell_unsint_i2elvis),
                     tg,
                     nx,
                 )
             end
-            set_m!(
-                "dshell_unsint_i2elvis_$(tg)",
-                abs(r.shell_unsint_erebus - r.shell_unsint_i2elvis),
-                tg,
-                nx,
-            )
         elseif rung === :L2a
             set_m!(
                 "dt_peak_i2elvis_$(tg)", abs(r.T_peak_erebus_K - r.T_peak_i2elvis_K), tg, nx

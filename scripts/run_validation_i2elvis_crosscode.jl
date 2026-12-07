@@ -129,7 +129,7 @@ function prepare_suite_workspace(
     #!/bin/bash
     #SBATCH --job-name=erebus-p3a
     #SBATCH --partition=regularshort
-    #SBATCH --array=1-$(n_cases)%15
+    #SBATCH --array=1-$(n_cases)%8
     #SBATCH --cpus-per-task=4
     #SBATCH --mem=8G
     #SBATCH --time=03:00:00
@@ -155,29 +155,43 @@ function prepare_suite_workspace(
     return (; cases_count=n_cases, slurm_path, tags_path)
 end
 
-function collect_i2elvis_history(i2_dir::String)
+function collect_i2elvis_history(i2_dir::String; prune_intermediate::Bool=false)
     prn_files = filter(f -> occursin(r"^dd_\d+\.prn$", f), readdir(i2_dir))
     isempty(prn_files) && throw(ArgumentError("No dd_<k>.prn files found in $i2_dir"))
     idx_of(f) = parse(Int, match(r"^dd_(\d+)\.prn$", f).captures[1])
     sort!(prn_files; by=idx_of)
+
+    dd1_path = joinpath(i2_dir, "dd_1.prn")
+    dd1_por = isfile(dd1_path) ? read_i2elvis_prn(dd1_path).markpor : nothing
 
     t_hist = Float64[]
     tc_hist = Float64[]
     tpeak_all = 0.0
     fmax_all = 0.0
     last_diag = nothing
+    last_fn = nothing
     for fn in prn_files
         idx_of(fn) == 0 && continue
         snap = read_i2elvis_prn(joinpath(i2_dir, fn))
-        diag = summarize_i2elvis_prn(snap)
+        diag = summarize_i2elvis_prn(snap; dd1_markpor=dd1_por)
         push!(t_hist, diag.timesum_yr)
         push!(tc_hist, diag.T_centre_K)
         tpeak_all = max(tpeak_all, diag.T_peak_K, diag.T_centre_K)
         fmax_all = max(fmax_all, diag.F_max)
         last_diag = diag
+        last_fn = fn
     end
     last_diag === nothing &&
         throw(ArgumentError("No post-initial dd_<k>.prn snapshots in $i2_dir"))
+
+    if prune_intermediate
+        for fn in prn_files
+            k = idx_of(fn)
+            if k != 0 && k != 1 && fn != last_fn
+                rm(joinpath(i2_dir, fn); force=true)
+            end
+        end
+    end
     return (; t_hist, tc_hist, tpeak_all, fmax_all, final_diag=last_diag)
 end
 
@@ -228,7 +242,7 @@ function execute_paired_case(
         isfile(i2_log) && validate_i2elvis_run_log(i2_log; throw_on_error=true)
     end
 
-    i2_res = collect_i2elvis_history(i2_dir)
+    i2_res = collect_i2elvis_history(i2_dir; prune_intermediate=true)
     i2_fin = i2_res.final_diag
 
     cfg_m = Erebus.load_config(joinpath(cdir, "erebus_matched.toml"))

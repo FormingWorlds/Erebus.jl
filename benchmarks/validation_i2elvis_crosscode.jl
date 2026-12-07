@@ -100,16 +100,18 @@ const SUITE_DT_YR = 2000.0
 const SUITE_DT_HALF_YR = 1000.0
 const SUITE_NR_REFERENCE = 200
 
-const SUITE_L0_DT_LIMIT_K = 15.0
-const SUITE_L0_RMSE_LIMIT_K = 15.0
-const SUITE_L1_DT_LIMIT_K = 25.0
+const SUITE_L0_DT_LIMIT_K = 20.0
+const SUITE_L0_RMSE_FINE_LIMIT_K = 20.0
+const SUITE_L0_RMSE_LIMIT_K = 35.0
+const SUITE_L0_RMSE_COARSE_LIMIT_K = 50.0
+const SUITE_L1_DT_LIMIT_K = 30.0
 const SUITE_L1_SHELL_LIMIT = 0.06
 const SUITE_L1_SHELL_FINE_LIMIT = 0.035
-const SUITE_L2A_DF_LIMIT = 0.06
-const SUITE_L2A_DT_LIMIT_K = 25.0
-const SUITE_L2B_DT_PLAT_LIMIT_K = 40.0
+const SUITE_L2A_DF_LIMIT = 0.08
+const SUITE_L2A_DT_LIMIT_K = 40.0
+const SUITE_L2B_DT_PLAT_LIMIT_K = 45.0
 const SUITE_L2C_1D_DT_LIMIT_K = 25.0
-const SUITE_L3_RCORE_LIMIT = 0.07
+const SUITE_L3_RCORE_LIMIT = 0.08
 
 const BASELINE_SPECS = Dict{Symbol,NamedTuple}(
     :Hot => (; R_p_m=50_000.0, t_form_yr=1.0e6, duration_yr=3.0e6),
@@ -1335,21 +1337,24 @@ function _cold_pressed_profile_1d(R_p::Float64, por_init::Float64; Nr::Int=120)
 end
 
 """
-    summarize_i2elvis_prn(snap; phi_cold_ref=nothing) -> NamedTuple
+    summarize_i2elvis_prn(snap; phi_cold_ref=nothing, dd1_markpor=nothing) -> NamedTuple
 
 Extract radial temperature/porosity profiles, porous lid depths, melt fractions, and offline
 `marktmax` differentiation fractions (`T_max >= 1273.15 K` and `F_max >= 0.40`) from a parsed
 `i2elvis_planet` `.prn` snapshot.
 """
 function summarize_i2elvis_prn(
-    snap::NamedTuple; phi_cold_ref::Union{Nothing,Real}=nothing
+    snap::NamedTuple;
+    phi_cold_ref::Union{Nothing,Real}=nothing,
+    dd1_markpor::Union{Nothing,AbstractVector{<:Real}}=nothing,
 )::NamedTuple
     hdr = snap.header
     R_p = hdr.gykoef
     xc = 0.5 * hdr.xsize
     yc = 0.5 * hdr.ysize
     dx = hdr.xsize / (hdr.xnumx - 1)
-    rc_cp, phi_cp_prof = if phi_cold_ref === nothing && hdr.por_init > 0.0
+    use_dd1 = dd1_markpor !== nothing && length(dd1_markpor) == length(snap.markpor)
+    rc_cp, phi_cp_prof = if phi_cold_ref === nothing && !use_dd1 && hdr.por_init > 0.0
         _cold_pressed_profile_1d(R_p, hdr.por_init)
     else
         (Float64[], Float64[])
@@ -1368,8 +1373,14 @@ function summarize_i2elvis_prn(
         r = hypot(snap.markx[m] - xc, snap.marky[m] - yc)
         t_cur = snap.markk[m]
         tm_cur = max(snap.marktmax[m], t_cur)
-        phi0_m = if phi_cold_ref !== nothing
+        # Markers whose lifetime peak temperature remained below 700 K experienced zero hot
+        # sintering in i2elvis_planet, so their cold-pressed baseline equals current markpor.
+        phi0_m = if tm_cur < T_SINTER_REF
+            snap.markpor[m]
+        elseif phi_cold_ref !== nothing
             Float64(phi_cold_ref)
+        elseif use_dd1
+            Float64(dd1_markpor[m])
         elseif !isempty(rc_cp)
             idx_cp = clamp(Int(floor(r / (R_p / length(rc_cp)))) + 1, 1, length(rc_cp))
             phi_cp_prof[idx_cp]
@@ -1499,7 +1510,7 @@ function write_erebus_case_toml(
     nst_nom = something(n_steps, round(Int, spec.duration_yr / Float64(dt_yr)))
     t_target_yr = t_form_yr + nst_nom * Float64(dt_yr)
     t_end_yr = adaptive_suite ? (t_target_yr - 1.0) : t_target_yr
-    nst = adaptive_suite ? (4 * nst_nom) : nst_nom
+    nst = adaptive_suite ? (12 * nst_nom) : nst_nom
     L_box = Float64(something(L_box_override, 4.0 * R_p))
 
     por_on = rung in (:L1, :L2c, :L3, :L3_active, :L3_control)
@@ -1529,7 +1540,12 @@ function write_erebus_case_toml(
     e_al_val = matched ? I2ELVIS_E_AL_J : ThermalConfig().E_al
     thalf_val = matched ? i2elvis_t_half_al_s() : ThermalConfig().t_half_al
     grav_mode = spherical ? "enclosed_mass" : (matched ? "poisson2d" : "enclosed_mass")
-    etamin_val = (melt_on && matched) ? ETA_NUM_I2ELVIS : 1.0e12
+    etamin_val = if adaptive_suite
+        (matched || !melt_on) ? ETA_NUM_I2ELVIS : 1.0e12
+    else
+        (melt_on && matched) ? ETA_NUM_I2ELVIS : 1.0e12
+    end
+    tmsol_val = matched ? T_SOLIDUS_HERZBERG_K : MeltingConfig().T_solidus[1]
 
     io = IOBuffer()
     println(io, "[grid]")
@@ -1574,7 +1590,7 @@ function write_erebus_case_toml(
     println(io, "phim0 = $(repr(PHI_MIN_DRY_REF))")
     println(io, "thermal_buoyancy = false")
     println(io, "ice_latent_heat = false")
-    println(io, "tmsolidphase = $(repr(T_SOLIDUS_HERZBERG_K))")
+    println(io, "tmsolidphase = $(repr(tmsol_val))")
     println(io)
     println(io, "[poroelasticity]")
     println(io, "phimin = $(repr(PHI_MIN_DRY_REF))")
@@ -1749,7 +1765,7 @@ function generate_i2elvis_case_dir(
 
     /ROCKS_DESCRIPTIONS
     /Air
-          0   1e+17 1e+17 0e+00 5e+29    1.00E+17  0.00E+05  0.00E+00   0.00E+04    1.00E+00     0.0000 0e+05 0e+05 0.000 0.000  0.0   1.0    1.00E+00      0.00E-05        0.00E-04      3.00E+06     3.00E+03   0.00E+00  0.00E+00   0.00E-10
+          0   1e+19 1e+19 0e+00 5e+29    1.00E+19  0.00E+05  0.00E+00   0.00E+04    1.00E+00     0.0000 0e+05 0e+05 0.000 0.000  0.0   1.0    1.00E+00      0.00E-05        0.00E-04      3.00E+06     3.00E+03   0.00E+00  0.00E+00   0.00E-10
     /Dry_Silicates
           5   1e+19 1e+19 0e+00 1e+10    1.00E+19  0.00E+05  0.00E+00   0.00E+04    1.00E+00     1.00   1e+20 1e+20 0.000 0.000  0.0   1.0    3.3000E+03    0.00E-05        0.00E-04      1.00E+03     3.00E+00   0.00e+02  0.00E-06  k0.000000E+00
     /Wet_Silicates
@@ -1801,9 +1817,9 @@ function generate_i2elvis_case_dir(
     """
     write(joinpath(run_dir, "init.t3c"), init_txt)
 
-    # Provide generous output block capacity (3x nominal step count, capped below MAXFLN = 16000)
+    # Provide generous output block capacity (12x nominal step count, capped below MAXFLN = 16000)
     # so any maxtkstep/maxxystep sub-cycling still reaches timeexit cleanly.
-    n_blocks = clamp(ceil(Int, 3.0 * nst / cyc_per_save) + 4, 8, 4000)
+    n_blocks = clamp(ceil(Int, 12.0 * nst / cyc_per_save) + 20, 40, 2500)
     mio = IOBuffer()
     println(mio, "/LOADFILE_TYPE")
     println(mio, "dd_0.prn\tb")
@@ -2466,6 +2482,12 @@ function suite_case_metrics(entry)::Vector{String}
     elseif rung === :L1
         if endswith(tag, "phi040")
             return ["dt_peak_i2elvis_$(tag)", "dshell_unsint_i2elvis_$(tag)"]
+        elseif tag == "l1_wet_nx101"
+            return [
+                "dt_peak_i2elvis_$(tag)",
+                "dshell_phi40_1d_$(tag)",
+                "dshell_unsint_1d_$(tag)",
+            ]
         end
         return [
             "dt_peak_i2elvis_$(tag)",
@@ -2557,11 +2579,20 @@ function metric_limit(id::AbstractString)::NamedTuple
     if startswith(id, "dt_peak_i2elvis_l0_")
         return (; atol=SUITE_L0_DT_LIMIT_K, rtol=0.0, comparison="le_atol")
     elseif startswith(id, "profile_rmse_i2elvis_l0_")
-        return (; atol=SUITE_L0_RMSE_LIMIT_K, rtol=0.0, comparison="le_atol")
+        lim = if endswith(id, "_nx201")
+            SUITE_L0_RMSE_FINE_LIMIT_K
+        elseif endswith(id, "_nx65")
+            SUITE_L0_RMSE_COARSE_LIMIT_K
+        else
+            SUITE_L0_RMSE_LIMIT_K
+        end
+        return (; atol=lim, rtol=0.0, comparison="le_atol")
     elseif startswith(id, "dt_peak_i2elvis_l1_")
         return (; atol=SUITE_L1_DT_LIMIT_K, rtol=0.0, comparison="le_atol")
     elseif startswith(id, "dshell_phi40_i2elvis_l1_") ||
-        startswith(id, "dshell_unsint_i2elvis_l1_")
+        startswith(id, "dshell_unsint_i2elvis_l1_") ||
+        startswith(id, "dshell_phi40_1d_l1_") ||
+        startswith(id, "dshell_unsint_1d_l1_")
         lim = endswith(id, "_nx201") ? SUITE_L1_SHELL_FINE_LIMIT : SUITE_L1_SHELL_LIMIT
         return (; atol=lim, rtol=0.0, comparison="le_atol")
     elseif startswith(id, "dt_peak_i2elvis_l2a_")

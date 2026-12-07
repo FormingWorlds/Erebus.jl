@@ -90,6 +90,18 @@ const IC_RECORD = normpath(
             )
             @test isapprox(res_l3.rock_dTdt_K_s, rate_i2_l2; rtol=2.0e-3)
             @test isapprox(res_l3.max_Xfe_drift, 0.0; atol=1.0e-14)
+
+            # Unmatched default TOML and adaptive suite TOML must validate cleanly.
+            def_toml = joinpath(dir, "erebus_l1_def.toml")
+            ICV.write_erebus_case_toml(def_toml; rung=:L1, baseline=:Hot, matched=false)
+            cfg_def = Erebus.load_config(def_toml)
+            Erebus.validate_config(cfg_def)
+            @test isapprox(cfg_def.thermodynamics.tmsolidphase, 1400.0; atol=1.0e-9)
+
+            suite_l0_toml = joinpath(dir, "erebus_suite_l0.toml")
+            ICV.write_erebus_case_toml(suite_l0_toml; rung=:L0, baseline=:Hot, matched=true)
+            cfg_s0 = Erebus.load_config(suite_l0_toml)
+            @test isapprox(cfg_s0.solver.etamin, ICV.ETA_NUM_I2ELVIS; rtol=1.0e-12)
         end
     end
 
@@ -221,6 +233,12 @@ const IC_RECORD = normpath(
             @test 0.05 <= diag.perco_frac <= 0.95
             @test 0.02 <= diag.melt2_frac <= diag.perco_frac
 
+            # Without phi_cold_ref, cold-pressed outer lid (< 700 K, phi_lid = 0.44 < por_init = 0.75)
+            # must still report positive unsintered shell thickness (zero hot sintering below 700 K).
+            diag_auto = ICV.summarize_i2elvis_prn(snap)
+            d_unsint_exact = 1.0 - sqrt(1.0 - (700.0 - 290.0) / (1700.0 - 290.0))
+            @test isapprox(diag_auto.d_shell_unsintered_frac, d_unsint_exact; atol=0.06)
+
             # Truncated and malformed .prn files must throw ArgumentError.
             trunc_path = joinpath(dir, "trunc.prn")
             write(trunc_path, read(prn_path)[1:(exp_bytes - 17)])
@@ -263,8 +281,11 @@ const IC_RECORD = normpath(
                 run_det; rung=:L0, baseline=:Hot, Nx=101, nonstab=0
             )
             init_det = read(joinpath(run_det, "init.t3c"), String)
+            mode_det = read(joinpath(run_det, "mode.t3c"), String)
             @test occursin("0-nonstab\n", init_det)
             @test !occursin("0.5-dx", init_det)
+            @test occursin("0   1e+19 1e+19", init_det)
+            @test occursin("dd_700.prn", mode_det)
         end
     end
 
@@ -320,6 +341,8 @@ const IC_RECORD = normpath(
     end
 
     @testset "Static Habrok suite record validator and synthetic round-trip export" begin
+        @test "dshell_phi40_1d_l1_wet_nx101" in ICV.suite_metric_ids()
+        @test "dshell_unsint_1d_l1_wet_nx101" in ICV.suite_metric_ids()
         mktempdir() do dir
             synth_dir = joinpath(dir, "suite_runs")
             ICV.write_synthetic_suite_dir(synth_dir)
