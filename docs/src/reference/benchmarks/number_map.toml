@@ -2354,3 +2354,13 @@ test_name = "test_validation_i2elvis_crosscode.jl"
 page = "validation/i2elvis_crosscode.md"
 number = "6.11"
 test_name = "test_validation_i2elvis_crosscode.jl"
+
+[[entry]]
+page = "validation/i2elvis_crosscode.md"
+number = "0.6548"
+test_name = "test_validation_i2elvis_crosscode.jl"
+
+[[entry]]
+page = "validation/i2elvis_crosscode.md"
+number = "-0.5346"
+test_name = "test_validation_i2elvis_crosscode.jl"

@@ -1,11 +1,6 @@
 #!/usr/bin/env julia
 # Prepare, execute, and post-process paired FormingWorlds/i2elvis_planet and Erebus.jl
-# 2-D cylindrical disk cross-code validation runs (rungs L0 to L3).
-#
-# Usage:
-#   julia --project=. scripts/run_validation_i2elvis_crosscode.jl --prepare <work_dir> [--i2elvis-root <dir>] [--erebus-root <dir>]
-#   julia --project=. scripts/run_validation_i2elvis_crosscode.jl --run-case <work_dir> <tag> [--i2elvis-bin-dir <dir>]
-#   julia --project=. scripts/run_validation_i2elvis_crosscode.jl --write-1d <results_dir>
+# 2-D cylindrical disk cross-code validation runs (pass no arguments to print CLI usage).
 
 using Erebus
 using Printf

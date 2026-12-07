@@ -123,12 +123,12 @@ const SUITE_SMALL_BLANKET_SHIFT_ATOL_K = 65.0
 const SUITE_D6_WET_SHELL_SHIFT_REF = 0.18
 const SUITE_D6_WET_SHELL_SHIFT_ATOL = 0.08
 
-const BASELINE_SPECS = Dict{Symbol,NamedTuple}(
-    :Hot => (; R_p_m=50_000.0, t_form_yr=1.0e6, duration_yr=3.0e6),
-    :Wet => (; R_p_m=50_000.0, t_form_yr=2.5e6, duration_yr=3.0e6),
-    :Small => (; R_p_m=10_000.0, t_form_yr=1.0e6, duration_yr=1.5e6),
-    :Large => (; R_p_m=100_000.0, t_form_yr=1.0e6, duration_yr=3.0e6),
-    :Hot05 => (; R_p_m=50_000.0, t_form_yr=0.5e6, duration_yr=2.0e6),
+const BASELINE_SPECS = (;
+    Hot=(; R_p_m=50_000.0, t_form_yr=1.0e6, duration_yr=3.0e6),
+    Wet=(; R_p_m=50_000.0, t_form_yr=2.5e6, duration_yr=3.0e6),
+    Small=(; R_p_m=10_000.0, t_form_yr=1.0e6, duration_yr=1.5e6),
+    Large=(; R_p_m=100_000.0, t_form_yr=1.0e6, duration_yr=3.0e6),
+    Hot05=(; R_p_m=50_000.0, t_form_yr=0.5e6, duration_yr=2.0e6),
 )
 
 const EXPECTED_METRIC_IDS = (

@@ -550,7 +550,7 @@ const IC_SUITE_RECORD = normpath(
                 no_d12_path; check_doc_sync=false
             )
             @test !ok_attr
-            @test !isempty(errs_attr)
+            @test any(e -> occursin("D-1..D-12", e), errs_attr)
 
             raw_bad_diff = TOML.parsefile(suite_rec)
             raw_bad_diff["attributed_differences"][1]["difference"] += 5.0
@@ -562,7 +562,29 @@ const IC_SUITE_RECORD = normpath(
                 bad_diff_path; check_doc_sync=false
             )
             @test !ok_diff
-            @test !isempty(errs_diff)
+            @test any(e -> occursin("difference", e), errs_diff)
+
+            raw_bad_ord = TOML.parsefile(suite_rec)
+            for m in raw_bad_ord["metrics"]
+                if m["id"] == "profile_rmse_i2elvis_l0_hot_nx101"
+                    m["value"] =
+                        0.5 * Float64(
+                            only(
+                                x["value"] for x in raw_bad_ord["metrics"] if
+                                x["id"] == "profile_rmse_i2elvis_l0_hot_nx201"
+                            ),
+                        )
+                end
+            end
+            bad_ord_path = joinpath(dir, "bad_ord.toml")
+            open(bad_ord_path, "w") do io
+                TOML.print(io, raw_bad_ord)
+            end
+            ok_ord, errs_ord = ICV.check_suite_record_static(
+                bad_ord_path; check_doc_sync=false
+            )
+            @test !ok_ord
+            @test any(e -> occursin("monotonic convergence", e), errs_ord)
         end
 
         # Verify committed Habrok cross-code suite record, static CLI wiring, and SVG figure pairs.
@@ -583,6 +605,12 @@ const IC_SUITE_RECORD = normpath(
         @test isapprox(comm_vals["profile_rmse_i2elvis_l0_hot_nx201"], 16.37; atol=0.05)
         @test isapprox(comm_vals["dshell_phi40_i2elvis_l1_hot_nx201"], 0.00024; atol=2.0e-5)
         @test isapprox(comm_vals["dt_plat_i2elvis_l2b_hot05_nx101"], 6.11; atol=0.05)
+        d9_attr = only(
+            a for
+            a in comm_raw["attributed_differences"] if startswith(String(a["id"]), "D-9_")
+        )
+        @test isapprox(Float64(d9_attr["comparison_value"]), 0.6548; atol=5.0e-4)
+        @test isapprox(Float64(d9_attr["difference"]), -0.5346; atol=5.0e-4)
 
         assets_dir = normpath(joinpath(@__DIR__, "..", "docs", "src", "assets"))
         for svg_name in (
