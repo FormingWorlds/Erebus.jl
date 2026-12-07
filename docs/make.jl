@@ -62,6 +62,7 @@ makedocs(;
             "Ice, Hydration & Dehydration" => "validation/ice_hydration.md",
             "Hydrothermal Convection & Spherical Cell Flow" => "validation/hydrothermal_flow.md",
             "Volatile Transport, Partitioning & Escape" => "validation/volatile_transport.md",
+            "Progressive Accretion & Domain Telescoping" => "validation/accretion_telescoping.md",
         ],
         "Reference" => [
             "Configuration Schema" => "reference/config_schema.md",

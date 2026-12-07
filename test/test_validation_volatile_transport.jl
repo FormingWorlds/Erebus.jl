@@ -263,8 +263,8 @@ const VT_SUITE_RECORD = DEFAULT_VOLATILE_TRANSPORT_SUITE_RECORD
         @test run_volatile_transport_validation_check(VT_RECORD; bench=bench)
         @test run_validation_cli(["--check", VT_RECORD]; volatile_transport_bench=bench) ==
             0
-        @test VALIDATION_CASES[end].id == "volatile_transport"
-        @test STATIC_VALIDATION_CASES[end].id == "volatile_transport_suite"
+        @test any(c -> c.id == "volatile_transport", VALIDATION_CASES)
+        @test any(c -> c.id == "volatile_transport_suite", STATIC_VALIDATION_CASES)
 
         empty_bench = (; runs=Dict{Symbol,Any}(), metrics=Dict{String,Float64}())
         @test !first(VTV.check_validation_reproducibility(empty_bench, VT_RECORD))

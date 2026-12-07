@@ -887,6 +887,7 @@ end
                             ice_hydration_bench=empty_bench,
                             hydrothermal_flow_bench=empty_bench,
                             volatile_transport_bench=empty_bench,
+                            accretion_telescoping_bench=empty_bench,
                         )
                     end
                 end
@@ -909,6 +910,7 @@ end
                 "ice_hydration",
                 "hydrothermal_flow",
                 "volatile_transport",
+                "accretion_telescoping",
             ]
 
             # Export round trip.
@@ -1005,6 +1007,7 @@ end
             ice_hydration_bench=empty_bench,
             hydrothermal_flow_bench=empty_bench,
             volatile_transport_bench=empty_bench,
+            accretion_telescoping_bench=empty_bench,
         )
         @test_throws InterruptException run_compaction_validation_check(
             record_path; bench=InterruptingBench()

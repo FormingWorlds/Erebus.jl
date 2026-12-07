@@ -2124,3 +2124,123 @@ test_name = "test_validation_volatile_transport.jl"
 page = "validation/volatile_transport.md"
 number = "129"
 test_name = "test_validation_volatile_transport.jl"
+
+[[entry]]
+page = "validation/accretion_telescoping.md"
+number = "33"
+test_name = "test_validation_accretion_telescoping.jl"
+
+[[entry]]
+page = "validation/accretion_telescoping.md"
+number = "65"
+test_name = "test_validation_accretion_telescoping.jl"
+
+[[entry]]
+page = "validation/accretion_telescoping.md"
+number = "360"
+test_name = "test_validation_accretion_telescoping.jl"
+
+[[entry]]
+page = "validation/accretion_telescoping.md"
+number = "1.0e-13"
+test_name = "test_validation_accretion_telescoping.jl"
+
+[[entry]]
+page = "validation/accretion_telescoping.md"
+number = "2.5e-4"
+test_name = "test_validation_accretion_telescoping.jl"
+
+[[entry]]
+page = "validation/accretion_telescoping.md"
+number = "5.0e-4"
+test_name = "test_validation_accretion_telescoping.jl"
+
+[[entry]]
+page = "validation/accretion_telescoping.md"
+number = "1.5e-3"
+test_name = "test_validation_accretion_telescoping.jl"
+
+[[entry]]
+page = "validation/accretion_telescoping.md"
+number = "1.0e-12"
+test_name = "test_validation_accretion_telescoping.jl"
+
+[[entry]]
+page = "validation/accretion_telescoping.md"
+number = "2.5e-5"
+test_name = "test_validation_accretion_telescoping.jl"
+
+[[entry]]
+page = "validation/accretion_telescoping.md"
+number = "1.0e-30"
+test_name = "test_validation_accretion_telescoping.jl"
+
+[[entry]]
+page = "validation/accretion_telescoping.md"
+number = "1.0e-14"
+test_name = "test_validation_accretion_telescoping.jl"
+
+[[entry]]
+page = "validation/accretion_telescoping.md"
+number = "1.0e-9"
+test_name = "test_validation_accretion_telescoping.jl"
+
+[[entry]]
+page = "validation/accretion_telescoping.md"
+number = "1.0e-11"
+test_name = "test_validation_accretion_telescoping.jl"
+
+[[entry]]
+page = "validation/accretion_telescoping.md"
+number = "1.0e-6"
+test_name = "test_validation_accretion_telescoping.jl"
+
+[[entry]]
+page = "validation/accretion_telescoping.md"
+number = "0.035"
+test_name = "test_validation_accretion_telescoping.jl"
+
+[[entry]]
+page = "validation/accretion_telescoping.md"
+number = "0.095"
+test_name = "test_validation_accretion_telescoping.jl"
+
+[[entry]]
+page = "validation/accretion_telescoping.md"
+number = "0.10"
+test_name = "test_validation_accretion_telescoping.jl"
+
+[[entry]]
+page = "validation/accretion_telescoping.md"
+number = "5.0e-6"
+test_name = "test_validation_accretion_telescoping.jl"
+
+[[entry]]
+page = "validation/accretion_telescoping.md"
+number = "0.90"
+test_name = "test_validation_accretion_telescoping.jl"
+
+[[entry]]
+page = "validation/accretion_telescoping.md"
+number = "0.12"
+test_name = "test_validation_accretion_telescoping.jl"
+
+[[entry]]
+page = "validation/accretion_telescoping.md"
+number = "15.0"
+test_name = "test_validation_accretion_telescoping.jl"
+
+[[entry]]
+page = "validation/accretion_telescoping.md"
+number = "8.0"
+test_name = "test_validation_accretion_telescoping.jl"
+
+[[entry]]
+page = "validation/accretion_telescoping.md"
+number = "25.0"
+test_name = "test_validation_accretion_telescoping.jl"
+
+[[entry]]
+page = "validation/accretion_telescoping.md"
+number = "0.05"
+test_name = "test_validation_accretion_telescoping.jl"
