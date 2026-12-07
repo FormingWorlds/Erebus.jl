@@ -379,6 +379,57 @@ const ACCRETION_TELESCOPING_SUITE_CONFIG_KEYS = (
     "spherical_flow",
 )
 
+const I2ELVIS_CROSSCODE_CONFIG_KEYS = (
+    "Nx",
+    "Nr_reference",
+    "n_steps",
+    "dt_yr",
+    "R_planet_m",
+    "L_box_m",
+    "t_form_yr",
+    "phi_init_l1",
+    "ratio_al",
+    "f_al_matched",
+    "E_al_matched_J",
+    "t_half_al_matched_s",
+    "rho_sil_kg_m3",
+    "cp_sil_J_kgK",
+    "k_sil_W_mK",
+    "k_air_W_mK",
+    "rhocp_air_J_m3K",
+    "T_space_K",
+    "seed",
+    "i2elvis_reference_sha",
+)
+
+const I2ELVIS_CROSSCODE_SUITE_CONFIG_KEYS = (
+    "tags",
+    "i2elvis_reference_sha",
+    "baselines",
+    "Nx_canonical",
+    "Nx_convergence",
+    "dt_yr",
+    "dt_half_yr",
+    "Nr_reference",
+    "phi_init_l1",
+    "ratio_al",
+    "f_al_matched_l0",
+    "f_al_matched_l3",
+    "E_al_matched_J",
+    "t_half_al_matched_s",
+    "rho_sil_kg_m3",
+    "cp_sil_l0_J_kgK",
+    "cp_sil_l2_J_kgK",
+    "k_sil_W_mK",
+    "T_space_K",
+    "T_solidus_K",
+    "T_liquidus_K",
+    "L_melt_J_kg",
+    "turb_exponent",
+    "eta_min_Pa_s",
+    "seed",
+)
+
 const REQUIRED_CONFIG_KEYS = Dict{String,NTuple{N,String} where N}(
     "spherical_conduction" => (
         "Nx_coarse",
@@ -544,6 +595,8 @@ const REQUIRED_CONFIG_KEYS = Dict{String,NTuple{N,String} where N}(
     "volatile_transport_suite" => VOLATILE_TRANSPORT_SUITE_CONFIG_KEYS,
     "accretion_telescoping" => ACCRETION_TELESCOPING_CONFIG_KEYS,
     "accretion_telescoping_suite" => ACCRETION_TELESCOPING_SUITE_CONFIG_KEYS,
+    "i2elvis_crosscode" => I2ELVIS_CROSSCODE_CONFIG_KEYS,
+    "i2elvis_crosscode_suite" => I2ELVIS_CROSSCODE_SUITE_CONFIG_KEYS,
 )
 
 const REQUIRED_METRIC_KEYS = (

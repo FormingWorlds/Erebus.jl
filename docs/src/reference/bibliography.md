@@ -568,3 +568,35 @@ The mathematical foundations, constitutive formulations, and numerical technique
 - **Fleury, A., Plesa, A.-C., Hüttig, C., & Breuer, D. (2024)**. Assessing the accuracy of 2-D planetary evolution models against the 3-D sphere. *Geochemistry, Geophysics, Geosystems*, 25, e2023GC011114.  
   [https://doi.org/10.1029/2023GC011114](https://doi.org/10.1029/2023GC011114)  
   *Comparison of 2-D geometries, including the spherical annulus, with 3-D spherical convection.*
+
+---
+
+## Cross-Code Marker-in-Cell and Silicate Solidus Benchmarks
+
+- **Gerya, T. V., & Yuen, D. A. (2003)**. Characteristics-based marker-in-cell method with conservative finite-differences schemes for modeling geological flows with strongly variable transport properties. *Physics of the Earth and Planetary Interiors*, 140(4), 293-318.  
+  [https://doi.org/10.1016/j.pepi.2003.09.006](https://doi.org/10.1016/j.pepi.2003.09.006)  
+  *Staggered conservative finite-difference and marker-in-cell discretizations for thermomechanical flows.*
+
+- **Gerya, T. V., & Yuen, D. A. (2007)**. Robust characteristics method for modelling multiphase visco-elasto-plastic thermo-mechanical problems. *Physics of the Earth and Planetary Interiors*, 163(1-4), 83-105.  
+  [https://doi.org/10.1016/j.pepi.2007.04.015](https://doi.org/10.1016/j.pepi.2007.04.015)  
+  *Multiphase marker-in-cell thermomechanical formulation and subgrid temperature relaxation underlying the `I2ELVIS` code family.*
+
+- **Duretz, T., May, D. A., Gerya, T. V., & Tackley, P. J. (2011)**. Discretization errors and free surface stabilization in the finite difference and marker-in-cell method for applied geodynamics: A numerical study. *Geochemistry, Geophysics, Geosystems*, 12(7), Q07004.  
+  [https://doi.org/10.1029/2011GC003567](https://doi.org/10.1029/2011GC003567)  
+  *Free-surface sticky-air stabilization term in staggered finite-difference Stokes solvers.*
+
+- **Golabek, G. J., Bourdon, B., & Gerya, T. V. (2014)**. Numerical models of the thermomechanical evolution of planetesimals: Application to the acapulcoite-lodranite parent body. *Meteoritics & Planetary Science*, 49(6), 1083-1099.  
+  [https://doi.org/10.1111/maps.12302](https://doi.org/10.1111/maps.12302)  
+  *Two-dimensional `I2ELVIS` planetesimal self-gravity and short-lived radionuclide heating benchmarks.*
+
+- **Herzberg, C., Raterron, P., & Zhang, J. (2000)**. New experimental observations on the anhydrous solidus for peridotite KLB-1. *Geochemistry, Geophysics, Geosystems*, 1(11), 2000GC000089.  
+  [https://doi.org/10.1029/2000GC000089](https://doi.org/10.1029/2000GC000089)  
+  *Low-pressure anhydrous peridotite solidus calibration used in silicate melting parameterizations.*
+
+- **Hirschmann, M. M. (2000)**. Mantle solidus: Experimental constraints and the effects of peridotite composition. *Geochemistry, Geophysics, Geosystems*, 1(10), 2000GC000070.  
+  [https://doi.org/10.1029/2000GC000070](https://doi.org/10.1029/2000GC000070)  
+  *Experimental synthesis of anhydrous peridotite solidus curves across upper-mantle pressures.*
+
+- **Wade, J., & Wood, B. J. (2005)**. Core formation and the oxidation state of the Earth. *Earth and Planetary Science Letters*, 236(1-2), 78-95.  
+  [https://doi.org/10.1016/j.epsl.2005.05.017](https://doi.org/10.1016/j.epsl.2005.05.017)  
+  *Peridotite liquidus temperature scaling used in planetesimal magma-ocean melting parameterizations.*

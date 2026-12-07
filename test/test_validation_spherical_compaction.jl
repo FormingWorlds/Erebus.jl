@@ -888,6 +888,7 @@ end
                             hydrothermal_flow_bench=empty_bench,
                             volatile_transport_bench=empty_bench,
                             accretion_telescoping_bench=empty_bench,
+                            i2elvis_crosscode_bench=empty_bench,
                         )
                     end
                 end
@@ -911,6 +912,7 @@ end
                 "hydrothermal_flow",
                 "volatile_transport",
                 "accretion_telescoping",
+                "i2elvis_crosscode",
             ]
 
             # Export round trip.
@@ -1008,6 +1010,7 @@ end
             hydrothermal_flow_bench=empty_bench,
             volatile_transport_bench=empty_bench,
             accretion_telescoping_bench=empty_bench,
+            i2elvis_crosscode_bench=empty_bench,
         )
         @test_throws InterruptException run_compaction_validation_check(
             record_path; bench=InterruptingBench()

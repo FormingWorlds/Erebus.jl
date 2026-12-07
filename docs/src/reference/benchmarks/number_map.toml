@@ -2244,3 +2244,33 @@ test_name = "test_validation_accretion_telescoping.jl"
 page = "validation/accretion_telescoping.md"
 number = "0.05"
 test_name = "test_validation_accretion_telescoping.jl"
+
+[[entry]]
+page = "validation/i2elvis_crosscode.md"
+number = "2.404825557695773"
+test_name = "test_validation_i2elvis_crosscode.jl"
+
+[[entry]]
+page = "validation/i2elvis_crosscode.md"
+number = "5.80164e-11"
+test_name = "test_validation_i2elvis_crosscode.jl"
+
+[[entry]]
+page = "validation/i2elvis_crosscode.md"
+number = "1.0898"
+test_name = "test_validation_i2elvis_crosscode.jl"
+
+[[entry]]
+page = "validation/i2elvis_crosscode.md"
+number = "5.25e-5"
+test_name = "test_validation_i2elvis_crosscode.jl"
+
+[[entry]]
+page = "validation/i2elvis_crosscode.md"
+number = "0.75"
+test_name = "test_validation_i2elvis_crosscode.jl"
+
+[[entry]]
+page = "validation/i2elvis_crosscode.md"
+number = "290.0"
+test_name = "test_validation_i2elvis_crosscode.jl"
