@@ -75,6 +75,10 @@ function metric_description(id::AbstractString)::String
         return "Radial temperature profile RMSE between 2-D/3-D Erebus.jl and matched 1-D radial FV reference at target epoch (Nx=$(nx))"
     startswith(id, "dt_target_1d_") &&
         return "Absolute peak or target-epoch interior temperature difference |T(Erebus) - T(1D-FV)| (Nx=$(nx))"
+    startswith(id, "dt_geom_shift_1d_") &&
+        return "2-D cylindrical disk minus 3-D sphere peak temperature excess on 10 km porous planetesimal against 1-D FV difference (Nx=$(nx))"
+    startswith(id, "energy_res_") &&
+        return "Normalized discrete residual of the thermal linear system on the final step (Nx=$(nx))"
     startswith(id, "shell_phi40_") &&
         return "Normalized outer porous shell thickness d_shell(phi > 0.40)/R_p against 1-D radial FV reference (Nx=$(nx))"
     startswith(id, "melt_class_") &&
@@ -445,19 +449,28 @@ function write_suite_record(
         nx = entry[8]
         r = res[tg]
         if grp === :geometry
-            set_m!("profile_rmse_1d_$(tg)", r.profile_rmse_1d_K, tg, nx)
-            dt_val = if occursin("_hot_l0_", tg)
-                abs(r.T_final_erebus_K - r.T_final_1d_K)
-            else
-                abs(r.T_peak_erebus_K - r.T_peak_1d_K)
-            end
-            set_m!("dt_target_1d_$(tg)", dt_val, tg, nx)
-            if occursin("_l2c_", tg)
+            if tg == "geom_small_l2c_sph_nx101"
+                dt_shift =
+                    res["geom_small_l2c_disk_nx101"].T_peak_erebus_K - r.T_peak_erebus_K
+                set_m!("dt_geom_shift_1d_$(tg)", dt_shift, tg, nx)
                 set_m!("shell_phi40_$(tg)", r.shell_phi40_erebus, tg, nx)
+                set_m!("energy_res_$(tg)", r.energy_res_erebus, tg, nx)
+            elseif tg == "geom_small_l2c_disk_nx101"
+                set_m!("melt_class_$(tg)", r.melt_class_erebus, tg, nx)
+                set_m!("shell_phi40_$(tg)", r.shell_phi40_erebus, tg, nx)
+                set_m!("energy_res_$(tg)", r.energy_res_erebus, tg, nx)
+            else
+                set_m!("profile_rmse_1d_$(tg)", r.profile_rmse_1d_K, tg, nx)
+                dt_val = if occursin("_hot_l0_", tg)
+                    abs(r.T_final_erebus_K - r.T_final_1d_K)
+                else
+                    abs(r.T_peak_erebus_K - r.T_peak_1d_K)
+                end
+                set_m!("dt_target_1d_$(tg)", dt_val, tg, nx)
             end
         else
             set_m!("melt_class_$(tg)", r.melt_class_erebus, tg, nx)
-            dt_val = if mid == 623
+            dt_val = if mid in (620, 623, 625, 626)
                 abs(r.T_final_erebus_K - r.T_final_1d_K)
             else
                 abs(r.T_peak_erebus_K - r.T_peak_1d_K)

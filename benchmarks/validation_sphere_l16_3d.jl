@@ -661,12 +661,15 @@ function write_sphere_l16_toml(
     soft_turbulence::Bool=false,
     heatdif::Real=1.0,
     seed::Int=CI_SEED,
-    L_box_factor::Real=L_BOX_FACTOR_REF,
-    surface_temperature::String="fixed",
+    L_box_factor::Union{Nothing,Real}=nothing,
+    surface_temperature::Union{Nothing,String}=nothing,
 )::String
-    surface_temperature in ("fixed", "sticky_air") ||
-        throw(ArgumentError("surface_temperature must be \"fixed\" or \"sticky_air\""))
     (isfinite(R_p) && R_p > 0.0) || throw(ArgumentError("R_p must be positive"))
+    large_molten = Float64(R_p) >= 140_000.0 && melting_active
+    lbox_f = Float64(something(L_box_factor, large_molten ? 3.0 : L_BOX_FACTOR_REF))
+    st_mode = something(surface_temperature, large_molten ? "sticky_air" : "fixed")
+    st_mode in ("fixed", "sticky_air") ||
+        throw(ArgumentError("surface_temperature must be \"fixed\" or \"sticky_air\""))
     Nx >= 17 || throw(ArgumentError("Nx must be >= 17"))
     (isfinite(dt_yr) && dt_yr > 0.0) || throw(ArgumentError("dt_yr must be positive"))
     (
@@ -677,7 +680,7 @@ function write_sphere_l16_toml(
     ) || throw(ArgumentError("Require 0 <= t_form_yr < t_end_yr"))
     (isfinite(phi_init) && 0.0 <= phi_init < 0.88) ||
         throw(ArgumentError("phi_init must lie in [0, 0.88)"))
-    (isfinite(L_box_factor) && L_box_factor >= 2.0) ||
+    (isfinite(lbox_f) && lbox_f >= 2.0) ||
         throw(ArgumentError("L_box_factor must be >= 2.0"))
 
     rp = Float64(R_p)
@@ -688,7 +691,7 @@ function write_sphere_l16_toml(
     t_target = adaptive_suite ? Float64(t_end_yr) : (tf + nst_nom * dt)
     t_end_cfg = adaptive_suite ? (t_target - 1.0) : t_target
     nst = adaptive_suite ? max(20, 20 * nst_nom) : nst_nom
-    l_box = Float64(L_box_factor) * rp
+    l_box = lbox_f * rp
     por_on = porosity_active && Float64(phi_init) > 0.0
 
     f_al_val = if chondritic_heating
@@ -738,7 +741,7 @@ function write_sphere_l16_toml(
     println(io, "dispersal_active = false")
     println(io)
     println(io, "[thermodynamics]")
-    println(io, "surface_temperature = \"$surface_temperature\"")
+    println(io, "surface_temperature = \"$st_mode\"")
     println(io, "hr_al = true")
     println(io, "hr_fe = false")
     println(io, "ratio_al = $(repr(Float64(ratio_al)))")
@@ -1209,11 +1212,12 @@ function suite_case_metrics(entry)::Vector{String}
     tg = entry[1]
     grp = entry[2]
     if grp === :geometry
-        ids = ["profile_rmse_1d_$(tg)", "dt_target_1d_$(tg)"]
-        if occursin("_l2c_", tg)
-            push!(ids, "shell_phi40_$(tg)")
+        if tg == "geom_small_l2c_sph_nx101"
+            return ["dt_geom_shift_1d_$(tg)", "shell_phi40_$(tg)", "energy_res_$(tg)"]
+        elseif tg == "geom_small_l2c_disk_nx101"
+            return ["melt_class_$(tg)", "shell_phi40_$(tg)", "energy_res_$(tg)"]
         end
-        return ids
+        return ["profile_rmse_1d_$(tg)", "dt_target_1d_$(tg)"]
     end
     return ["melt_class_$(tg)", "dt_target_1d_$(tg)"]
 end
@@ -1235,8 +1239,12 @@ function metric_nx(id::AbstractString)::Int
 end
 
 function metric_units(id::AbstractString)::String
-    (endswith(id, "_K") || occursin("_rmse_", id) || startswith(id, "dt_target_1d_")) &&
-        return "K"
+    (
+        endswith(id, "_K") ||
+        occursin("_rmse_", id) ||
+        startswith(id, "dt_target_1d_") ||
+        startswith(id, "dt_geom_shift_1d_")
+    ) && return "K"
     return "dimensionless"
 end
 
@@ -1267,6 +1275,9 @@ function metric_limit(id::AbstractString)::NamedTuple
         cap = occursin("_l0_", id) ? 25.0 : 35.0
         return (; atol=cap, rtol=0.0, comparison="le_atol")
     end
+    startswith(id, "dt_geom_shift_1d_") &&
+        return (; atol=25.0, rtol=0.0, comparison="isapprox")
+    startswith(id, "energy_res_") && return (; atol=1.0e-8, rtol=0.0, comparison="le_atol")
     startswith(id, "shell_phi40_") && return (; atol=0.04, rtol=0.0, comparison="isapprox")
     startswith(id, "melt_class_") && return (; atol=0.1, rtol=0.0, comparison="isapprox")
     return throw(ArgumentError("Unknown sphere_l16_3d metric id '$id'"))
@@ -1304,7 +1315,8 @@ function solve_suite_entry_1d(entry; Nr::Int=SUITE_NR_REF)::NamedTuple
     ) = entry
     nst = max(1, round(Int, dur / dt_yr))
     ratio_eff = _effective_1d_ratio_al(ral, chond, tf)
-    dx_m = por_on ? (L_BOX_FACTOR_REF * rp / max(nx - 1, 1)) : 0.0
+    lbox_f = (rp >= 140_000.0 && melt_on) ? 3.0 : L_BOX_FACTOR_REF
+    dx_m = por_on ? (lbox_f * rp / max(nx - 1, 1)) : 0.0
     s = ICV.solve_planetesimal_1d(;
         R_p=rp,
         t_form_yr=tf,
@@ -1357,17 +1369,30 @@ end
 
 function expected_suite_references()::Dict{String,Float64}
     refs = Dict{String,Float64}()
+    e_l2c_sph = only(filter(x -> x[1] == "geom_small_l2c_sph_nx101", SUITE_CASES))
+    e_l2c_dsk = only(filter(x -> x[1] == "geom_small_l2c_disk_nx101", SUITE_CASES))
+    s_l2c_sph = solve_suite_entry_1d(e_l2c_sph)
+    s_l2c_dsk = solve_suite_entry_1d(e_l2c_dsk)
     for e in SUITE_CASES
         tg = e[1]
         exp_cls = e[16]
         for id in suite_case_metrics(e)
-            if startswith(id, "profile_rmse_1d_") || startswith(id, "dt_target_1d_")
+            if startswith(id, "profile_rmse_1d_") ||
+                startswith(id, "dt_target_1d_") ||
+                startswith(id, "energy_res_")
                 refs[id] = 0.0
+            elseif startswith(id, "dt_geom_shift_1d_")
+                refs[id] = s_l2c_dsk.T_peak_K - s_l2c_sph.T_peak_K
             elseif startswith(id, "melt_class_")
                 refs[id] = exp_cls
             elseif startswith(id, "shell_phi40_")
-                s1 = solve_suite_entry_1d(e)
-                refs[id] = s1.d_shell_phi40_frac
+                if tg == "geom_small_l2c_sph_nx101"
+                    refs[id] = s_l2c_sph.d_shell_phi40_frac
+                elseif tg == "geom_small_l2c_disk_nx101"
+                    refs[id] = s_l2c_dsk.d_shell_phi40_frac
+                else
+                    refs[id] = solve_suite_entry_1d(e).d_shell_phi40_frac
+                end
             end
         end
     end
