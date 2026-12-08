@@ -1,7 +1,6 @@
 # test/test_tooling.jl
 # Self-tests for developer tooling and linter infrastructure.
 
-using Markdown
 using Test
 using TOML
 
@@ -374,13 +373,18 @@ end
         )
         md_block = render_validation_markdown_block(mock_record)
         table_lines = filter(l -> startswith(l, "|"), split(md_block, "\n"))
-        parsed_md = Markdown.parse(join(table_lines, "\n"))
-        tbl = only(filter(x -> x isa Markdown.Table, parsed_md.content))
-        @test length(tbl.rows) == 2
-        @test all(length(row) == 8 for row in tbl.rows)
-        html_out = Markdown.html(parsed_md)
-        @test occursin("|T&#40;Erebus&#41; - T&#40;1D-FV&#41;|", html_out)
-        @test occursin(">K<", html_out)
-        @test occursin("<strong>PASS</strong>", html_out)
+        @test length(table_lines) == 3
+        split_cells(line) = strip.(split(strip(line), r"(?<!\\)\|")[2:(end - 1)])
+        for line in table_lines
+            @test length(split_cells(line)) == 8
+        end
+        row_cells = split_cells(table_lines[3])
+        @test row_cells[1] == "`c1`"
+        @test row_cells[2] == "Absolute difference \\|T(Erebus) - T(1D-FV)\\| (Nx=65)"
+        @test row_cells[7] == "K"
+        @test row_cells[8] == "**PASS**"
+        # Negative guard: unescaped pipe row splits into 10 cells instead of 8.
+        unescaped_row = replace(table_lines[3], "\\|" => "|")
+        @test length(split_cells(unescaped_row)) == 10
     end
 end
