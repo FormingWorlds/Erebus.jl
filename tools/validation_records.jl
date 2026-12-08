@@ -438,6 +438,56 @@ const I2ELVIS_CROSSCODE_SUITE_CONFIG_KEYS = (
     "seed",
 )
 
+const SPHERE_L16_3D_CONFIG_KEYS = (
+    "Nx",
+    "Nr_reference",
+    "R_planet_m",
+    "L_box_m",
+    "t_form_geom_yr",
+    "dt_geom_yr",
+    "n_steps_geom",
+    "t_form_solid_yr",
+    "t_form_magma_yr",
+    "dt_l16_yr",
+    "n_steps_l16",
+    "phi_init_l16",
+    "ratio_al_matched",
+    "ratio_al_l16",
+    "rho_sil_kg_m3",
+    "cp_sil_J_kgK",
+    "k_sil_W_mK",
+    "T_space_K",
+    "T_solidus_K",
+    "T_liquidus_K",
+    "L_melt_J_kg",
+    "turb_exponent",
+    "eta_min_Pa_s",
+    "seed",
+)
+
+const SPHERE_L16_3D_SUITE_CONFIG_KEYS = (
+    "tags",
+    "cases_spec",
+    "L_box_factor",
+    "Nr_reference",
+    "ratio_al_matched",
+    "ratio_al_l16",
+    "rho_sil_kg_m3",
+    "cp_sil_J_kgK",
+    "k_sil_W_mK",
+    "T_space_K",
+    "T_solidus_K",
+    "T_liquidus_K",
+    "L_melt_J_kg",
+    "turb_exponent",
+    "F_turb_start",
+    "F_turb_end",
+    "eta_min_Pa_s",
+    "l16_fixed_box_m",
+    "l16_grid3d_nodes",
+    "seed",
+)
+
 const REQUIRED_CONFIG_KEYS = Dict{String,NTuple{N,String} where N}(
     "spherical_conduction" => (
         "Nx_coarse",
@@ -605,6 +655,8 @@ const REQUIRED_CONFIG_KEYS = Dict{String,NTuple{N,String} where N}(
     "accretion_telescoping_suite" => ACCRETION_TELESCOPING_SUITE_CONFIG_KEYS,
     "i2elvis_crosscode" => I2ELVIS_CROSSCODE_CONFIG_KEYS,
     "i2elvis_crosscode_suite" => I2ELVIS_CROSSCODE_SUITE_CONFIG_KEYS,
+    "sphere_l16_3d" => SPHERE_L16_3D_CONFIG_KEYS,
+    "sphere_l16_3d_suite" => SPHERE_L16_3D_SUITE_CONFIG_KEYS,
 )
 
 const REQUIRED_METRIC_KEYS = (

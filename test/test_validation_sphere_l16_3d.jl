@@ -1,0 +1,305 @@
+using Erebus
+using Test
+using TOML
+
+if !isdefined(@__MODULE__, :SphereL16ThreeDValidation)
+    include(joinpath(@__DIR__, "..", "benchmarks", "validation_sphere_l16_3d.jl"))
+end
+const S3V = SphereL16ThreeDValidation
+
+if !isdefined(@__MODULE__, :SphereL16ThreeDExport)
+    include(joinpath(@__DIR__, "..", "tools", "export_validation_sphere_l16_3d.jl"))
+end
+const S3E = SphereL16ThreeDExport
+
+if !isdefined(@__MODULE__, :run_sphere_l16_3d_validation_check)
+    include(joinpath(@__DIR__, "..", "tools", "check_validation.jl"))
+end
+
+const S3_RECORD = normpath(
+    joinpath(@__DIR__, "..", "benchmarks", "records", "sphere_l16_3d.toml")
+)
+const S3_SUITE_RECORD = normpath(
+    joinpath(@__DIR__, "..", "benchmarks", "records", "sphere_l16_3d_suite.toml")
+)
+
+@testset "3-D Spherical Geometry and Lichtenberg et al. (2016a) Validation" begin
+    @testset "Steady uniform-heating 2-D cylinder vs 3-D sphere parabola ratio" begin
+        @test_throws DomainError S3V.verify_steady_heating_parabola(; R_p=0.0)
+        @test_throws DomainError S3V.verify_steady_heating_parabola(; k_sil=-1.0)
+        @test_throws DomainError S3V.verify_steady_heating_parabola(; H_vol=-1.0e-7)
+        @test_throws DomainError S3V.verify_steady_heating_parabola(; Nr=4)
+
+        # Degenerate zero-heating limit gives exact isothermal ambient profile.
+        z_res = S3V.verify_steady_heating_parabola(;
+            R_p=10_000.0, k_sil=3.0, H_vol=0.0, T_surf=290.0, Nr=64
+        )
+        @test isapprox(z_res.dT_cyl_centre_K, 0.0; atol=1.0e-12)
+        @test isapprox(z_res.dT_sph_centre_K, 0.0; atol=1.0e-12)
+
+        # Closed-form steady parabolic profiles: dT_2D(0) = H R^2 / (4 k), dT_3D(0) = H R^2 / (6 k).
+        R_p = 10_000.0
+        k_sil = 3.0
+        H_vol = 1.8e-4
+        res = S3V.verify_steady_heating_parabola(;
+            R_p=R_p, k_sil=k_sil, H_vol=H_vol, T_surf=290.0, Nr=160
+        )
+        dt_cyl_exact = H_vol * R_p^2 / (4.0 * k_sil)
+        dt_sph_exact = H_vol * R_p^2 / (6.0 * k_sil)
+        @test isapprox(res.dT_cyl_centre_K, dt_cyl_exact; rtol=1.0e-3)
+        @test isapprox(res.dT_sph_centre_K, dt_sph_exact; rtol=1.0e-3)
+        @test isapprox(res.cyl_to_sph_ratio, 1.5; rtol=1.0e-3)
+        @test res.cyl_rel_l2 <= 1.0e-3
+        @test res.sph_rel_l2 <= 1.0e-3
+
+        # 3-class discrimination guards: prefactor (1.0 or 2.0), sign/ordering, and scale.
+        @test 0.45 <= abs(res.cyl_to_sph_ratio - 1.0) <= 0.55
+        @test 0.45 <= abs(res.cyl_to_sph_ratio - 2.0) <= 0.55
+        @test 900.0 <= res.dT_sph_centre_K < res.dT_cyl_centre_K <= 1600.0
+    end
+
+    @testset "Melt-fraction class thresholds, TOML writer contracts, and 5.85e-5 preflight" begin
+        @test_throws DomainError S3V.classify_melt_regime(-0.01)
+        @test_throws DomainError S3V.classify_melt_regime(1.01)
+        @test_throws DomainError S3V.classify_melt_regime(NaN)
+
+        @test isapprox(S3V.classify_melt_regime(0.0), 0.0; atol=1.0e-12)
+        @test isapprox(S3V.classify_melt_regime(1.0e-4), 0.0; atol=1.0e-12)
+        @test isapprox(S3V.classify_melt_regime(0.18), 1.0; atol=1.0e-12)
+        @test isapprox(S3V.classify_melt_regime(0.3999), 1.0; atol=1.0e-12)
+        @test isapprox(S3V.classify_melt_regime(0.40), 2.0; atol=1.0e-12)
+        @test isapprox(S3V.classify_melt_regime(1.0), 2.0; atol=1.0e-12)
+
+        mktempdir() do dir
+            bad_p = joinpath(dir, "bad.toml")
+            @test_throws ArgumentError S3V.write_sphere_l16_toml(bad_p; R_p=0.0)
+            @test_throws ArgumentError S3V.write_sphere_l16_toml(bad_p; Nx=11)
+            @test_throws ArgumentError S3V.write_sphere_l16_toml(bad_p; dt_yr=-5.0)
+            @test_throws ArgumentError S3V.write_sphere_l16_toml(bad_p; phi_init=-0.1)
+            @test_throws ArgumentError S3V.write_sphere_l16_toml(bad_p; phi_init=0.90)
+
+            p585 = joinpath(dir, "l16_585.toml")
+            S3V.write_sphere_l16_toml(
+                p585;
+                R_p=50_000.0,
+                t_form_yr=1.0e6,
+                t_end_yr=1.01e6,
+                Nx=25,
+                dt_yr=5_000.0,
+                n_steps=2,
+                spherical=true,
+                ratio_al=5.85e-5,
+                chondritic_heating=true,
+                porosity_active=true,
+                phi_init=0.30,
+                melting_active=true,
+                soft_turbulence=true,
+            )
+            cfg_585 = Erebus.load_config(p585)
+            Erebus.validate_config(cfg_585)
+            @test isapprox(cfg_585.thermodynamics.tmsolidphase, 1416.19; atol=1.0e-6)
+            @test isapprox(cfg_585.melting.T_solidus[1], 1416.19; atol=1.0e-6)
+            @test isapprox(cfg_585.materials.rhocpsolidm[1], 3.3e6; rtol=1.0e-12)
+            @test isapprox(cfg_585.grid.xsize, 2.4 * 50_000.0; rtol=1.0e-12)
+
+            # Config guard: spherical_flow = true with spherical_metric = false throws ArgumentError.
+            bad_sf_txt = replace(
+                read(p585, String), "spherical_metric = true" => "spherical_metric = false"
+            )
+            p_bad_sf = joinpath(dir, "bad_sf.toml")
+            write(p_bad_sf, bad_sf_txt)
+            @test_throws ArgumentError Erebus.load_config(p_bad_sf)
+
+            # Class 2 discrimination guard: ratio_al = 5.25e-5 vs L16a 5.85e-5 shifts marker dT/dt by -10.26%.
+            pre_585 = S3V.preflight_l16_heating(cfg_585)
+            p525 = joinpath(dir, "l16_525.toml")
+            S3V.write_sphere_l16_toml(
+                p525;
+                R_p=50_000.0,
+                t_form_yr=1.0e6,
+                t_end_yr=1.01e6,
+                Nx=25,
+                dt_yr=5_000.0,
+                n_steps=2,
+                spherical=true,
+                ratio_al=5.25e-5,
+                chondritic_heating=true,
+                porosity_active=false,
+                phi_init=0.0,
+                melting_active=false,
+                soft_turbulence=false,
+            )
+            pre_525 = S3V.preflight_l16_heating(Erebus.load_config(p525))
+            rel_shift =
+                (pre_525.rock_dTdt_K_s - pre_585.rock_dTdt_K_s) / pre_585.rock_dTdt_K_s
+            @test isapprox(pre_585.rel_err_expected, 0.0; atol=2.0e-3)
+            @test isapprox(rel_shift, -0.102564; atol=2.0e-3)
+            @test !S3V.metric_passes(
+                abs(rel_shift), 0.0, S3V.metric_limit("preflight_l16_heating_rel_err")
+            )
+        end
+    end
+
+    @testset "Live Nx = 33 3-D geometry & L16a benchmark, negative controls, and CLI check" begin
+        bench = S3V.evaluate_sphere_l16_3d_benchmark()
+        refs = S3V.expected_metric_references()
+        @test Set(keys(bench.metrics)) == Set(S3V.EXPECTED_METRIC_IDS)
+        for id in S3V.EXPECTED_METRIC_IDS
+            @test S3V.metric_passes(bench.metrics[id], refs[id], S3V.metric_limit(id))
+        end
+
+        # Physical separation & non-saturation checks on the 4 live Nx = 33 runs.
+        @test 200.0 <= bench.metrics["geom_l0_disk_minus_sphere_tfinal_K"] <= 300.0
+        @test isapprox(bench.metrics["l16_solid_fmax"], 0.0; atol=1.0e-6)
+        @test 0.08 <= bench.metrics["l16_solid_shell_phi40_frac"] <= 0.28
+        @test 0.45 <= bench.metrics["l16_magma_fmax"] <= 0.90
+        @test 1650.0 <= bench.metrics["l16_magma_tpeak_K"] <= 1850.0
+
+        # Class 1 wrong-geometry control: 2-D pinned disk evaluated against 3-D spherical 1-D profile fails.
+        @test 120.0 <= bench.diagnostics.disk_vs_3d_sphere_rmse_K <= 320.0
+        @test !S3V.metric_passes(
+            bench.diagnostics.disk_vs_3d_sphere_rmse_K,
+            0.0,
+            S3V.metric_limit("geom_l0_sphere_profile_rmse_K"),
+        )
+
+        # Class 3 executed negative control: disabling soft_turbulence overshoots T_peak by > 220 K.
+        cfgs = S3V.make_ci_case_configs()
+        cfg_no_st = Erebus.override_config(
+            cfgs.magma_turb, Dict{String,Any}("melting.soft_turbulence" => false)
+        )
+        run_no_st = S3V.run_sphere_l16_case(cfg_no_st; Nr_ref=64)
+        dt_overshoot = run_no_st.T_peak_K - bench.metrics["l16_magma_tpeak_K"]
+        @test 220.0 <= dt_overshoot <= 450.0
+        @test !S3V.metric_passes(
+            run_no_st.T_peak_K,
+            refs["l16_magma_tpeak_K"],
+            S3V.metric_limit("l16_magma_tpeak_K"),
+        )
+
+        # Reproducibility check against committed record and check_validation CLI wiring.
+        @test isfile(S3_RECORD)
+        @test run_sphere_l16_3d_validation_check(S3_RECORD; bench=bench)
+        @test run_validation_cli(["--check", S3_RECORD]; sphere_l16_3d_bench=bench) == 0
+        @test any(c -> c.id == "sphere_l16_3d", VALIDATION_CASES)
+        @test any(c -> c.id == "sphere_l16_3d_suite", STATIC_VALIDATION_CASES)
+
+        # Live exporter round-trip and dirty-tree / invalid-CLI guards.
+        mktempdir() do dir
+            out_rec = joinpath(dir, "ci_export.toml")
+            rc = S3E.run_export_cli(
+                [out_rec];
+                bench=bench,
+                src_commit=S3V.current_src_commit(),
+                check_clean_tree=false,
+                update_docs=false,
+            )
+            @test rc == 0
+            ok_rep, errs_rep = S3V.check_validation_reproducibility(bench, out_rec)
+            @test ok_rep
+            @test isempty(errs_rep)
+            @test S3E.run_export_cli(["--unknown-flag"]) == 2
+        end
+    end
+
+    @testset "20-case suite exporter, static validator negative controls, and runner CLI" begin
+        mktempdir() do dir
+            syn_dir = joinpath(dir, "syn_results")
+            S3V.write_synthetic_suite_dir(syn_dir)
+            suite_rec = joinpath(dir, "sphere_l16_3d_suite.toml")
+            rc = S3E.run_export_cli(
+                ["--suite", syn_dir, suite_rec];
+                src_commit=S3V.current_src_commit(),
+                check_clean_tree=false,
+                update_docs=false,
+            )
+            @test rc == 0
+            ok_st, errs_st = S3V.check_suite_record_static(suite_rec; check_doc_sync=false)
+            @test ok_st
+            @test isempty(errs_st)
+
+            # Negative control 1: break monotone 3-grid convergence on Small 10 km L0 sphere.
+            raw_ord = TOML.parsefile(suite_rec)
+            for m in raw_ord["metrics"]
+                if m["id"] == "profile_rmse_1d_geom_small_l0_sph_nx101"
+                    m["value"] =
+                        0.5 * Float64(
+                            only(
+                                x["value"] for x in raw_ord["metrics"] if
+                                x["id"] == "profile_rmse_1d_geom_small_l0_sph_nx161"
+                            ),
+                        )
+                end
+            end
+            p_ord = joinpath(dir, "bad_ord.toml")
+            open(p_ord, "w") do io
+                TOML.print(io, raw_ord)
+            end
+            ok_ord, errs_ord = S3V.check_suite_record_static(p_ord; check_doc_sync=false)
+            @test !ok_ord
+            @test any(e -> occursin("monotonic convergence", e), errs_ord)
+
+            # Negative control 2: break G3D-1..G3D-6 attributed-difference count and arithmetic.
+            raw_no_ad = TOML.parsefile(suite_rec)
+            pop!(raw_no_ad["attributed_differences"])
+            p_no_ad = joinpath(dir, "no_ad.toml")
+            open(p_no_ad, "w") do io
+                TOML.print(io, raw_no_ad)
+            end
+            ok_ad, errs_ad = S3V.check_suite_record_static(p_no_ad; check_doc_sync=false)
+            @test !ok_ad
+            @test any(e -> occursin("G3D-1..G3D-6", e), errs_ad)
+
+            raw_bad_diff = TOML.parsefile(suite_rec)
+            raw_bad_diff["attributed_differences"][1]["difference"] += 10.0
+            p_bad_diff = joinpath(dir, "bad_diff.toml")
+            open(p_bad_diff, "w") do io
+                TOML.print(io, raw_bad_diff)
+            end
+            ok_bd, errs_bd = S3V.check_suite_record_static(p_bad_diff; check_doc_sync=false)
+            @test !ok_bd
+            @test any(e -> occursin("difference", e), errs_bd)
+
+            # Runner CLI unit tests (--smoke mode across --prepare, --run-case, --write-1d).
+            runner_mod = Module(:SphereL16RunnerTest)
+            Core.eval(runner_mod, :(include(x) = Base.include($runner_mod, x)))
+            Base.include(
+                runner_mod,
+                joinpath(@__DIR__, "..", "scripts", "run_validation_sphere_l16_3d.jl"),
+            )
+            run_fn = Base.invokelatest(getfield, runner_mod, :run_cli)
+            @test Base.invokelatest(run_fn, String[]) == 2
+            @test Base.invokelatest(run_fn, ["--bad-flag"]) == 2
+            work_dir = joinpath(dir, "runner_work")
+            @test Base.invokelatest(run_fn, ["--prepare", work_dir, "--smoke"]) == 0
+            @test isfile(joinpath(work_dir, "submit_habrok_sphere_l16_3d.slurm"))
+            @test Base.invokelatest(
+                run_fn, ["--run-case", work_dir, "geom_small_l0_sph_nx65", "--smoke"]
+            ) == 0
+            @test isfile(joinpath(work_dir, "results", "result_geom_small_l0_sph_nx65.csv"))
+            @test Base.invokelatest(
+                run_fn, ["--write-1d", joinpath(work_dir, "results"), "--smoke"]
+            ) == 0
+            @test isfile(joinpath(work_dir, "results", "ref1d_summary.csv"))
+        end
+
+        # Verify committed Habrok 20-case suite record, CLI static check, and 4 SVG assets.
+        @test isfile(S3_SUITE_RECORD)
+        ok_comm, errs_comm = S3V.check_suite_record_static(S3_SUITE_RECORD)
+        @test ok_comm
+        @test isempty(errs_comm)
+        @test run_validation_cli(["--check", S3_SUITE_RECORD]) == 0
+
+        assets_dir = normpath(joinpath(@__DIR__, "..", "docs", "src", "assets"))
+        for svg_name in (
+            "validation_sphere_l16_3d_geometry_light.svg",
+            "validation_sphere_l16_3d_geometry_dark.svg",
+            "validation_sphere_l16_3d_regimes_light.svg",
+            "validation_sphere_l16_3d_regimes_dark.svg",
+        )
+            p_svg = joinpath(assets_dir, svg_name)
+            @test isfile(p_svg)
+            @test 4_000 <= filesize(p_svg) <= 20_000_000
+        end
+    end
+end
