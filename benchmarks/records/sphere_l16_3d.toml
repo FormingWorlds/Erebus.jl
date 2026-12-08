@@ -7,9 +7,9 @@ id = "sphere_l16_3d"
 title = "3-D Spherical vs 2-D Cylindrical Disk Geometry and L16a Melting-Regime Validation"
 page = "validation/sphere_l16_3d.md"
 src_commit = "b9cdcdb1c949dddc7b31bb991546f756daa82e56"
-timestamp_utc = "2026-12-08T09:34:01Z"
+timestamp_utc = "2026-12-08T13:46:58Z"
 julia_version = "1.12.7"
-config_sha256 = "b42505f543ac9af862a146f8ca78151b5c00022b678f1df10807a78cccca8463"
+config_sha256 = "481600abf985d5e618a1ea75c6ed89c64980e59d5bc72302ce4df15e544d716b"
 reference_type = "analytical_and_1d_spherical_fv"
 reference_citation = "Exact steady-state cylindrical and spherical parabolic temperature profiles (A/V = 2/R vs 3/R), standalone 1-D radial finite-volume reference solvers, and Lichtenberg et al. (2016a, Icarus 274, 350-365) porous-planetesimal melting thresholds"
 
@@ -26,9 +26,15 @@ t_form_magma_yr = 200000.0
 dt_l16_yr = 8000.0
 n_steps_l16 = 80
 phi_init_l16 = 0.75
+grain_radius_m = 1.0e-6
+T_sinter_K = 700.0
+sinter_A_Pa_n_s = 4.0e-5
+sinter_E_act_J_mol = 85000.0
+sinter_n = 1.5
 ratio_al_matched = 5.25e-5
 ratio_al_l16 = 5.85e-5
 rho_sil_kg_m3 = 3300.0
+rho_melt_kg_m3 = 2900.0
 cp_sil_J_kgK = 1000.0
 k_sil_W_mK = 3.0
 T_space_K = 290.0
@@ -36,6 +42,7 @@ T_solidus_K = 1416.19
 T_liquidus_K = 1973.0
 L_melt_J_kg = 400000.0
 turb_exponent = 0.5
+eta_fluid_silicate_Pa_s = 100.0
 eta_min_Pa_s = 1.0e17
 seed = 20261208
 

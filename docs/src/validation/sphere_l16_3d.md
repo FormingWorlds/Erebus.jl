@@ -246,7 +246,7 @@ Six physical, rheological, and grid-resolution effects are recorded in `[[attrib
 <!-- VALIDATION_RECORD_START: sphere_l16_3d -->
 ```
 
-**Validation record**: `benchmarks/records/sphere_l16_3d.toml` (Source commit `b9cdcdb1`, config SHA-256 `b42505f543ac`)
+**Validation record**: `benchmarks/records/sphere_l16_3d.toml` (Source commit `b9cdcdb1`, config SHA-256 `481600abf985`)
 
 | Case | Metric | Grid `Nx` | Measured | Reference | Tolerance | Units | Status |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -271,52 +271,52 @@ Six physical, rheological, and grid-resolution effects are recorded in `[[attrib
 <!-- VALIDATION_RECORD_START: sphere_l16_3d_suite -->
 ```
 
-**Validation record**: `benchmarks/records/sphere_l16_3d_suite.toml` (Source commit `b9cdcdb1`, config SHA-256 `f8fbc92bb965`)
+**Validation record**: `benchmarks/records/sphere_l16_3d_suite.toml` (Source commit `b9cdcdb1`, config SHA-256 `724995393a40`)
 
 | Case | Metric | Grid `Nx` | Measured | Reference | Tolerance | Units | Status |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
 | `geom_small_l0_sph_nx65` | Radial temperature profile RMSE between 2-D/3-D Erebus.jl and matched 1-D radial FV reference at target epoch (Nx=65) | 65 | `1.9811e+00` | `0.0000e+00` | `<= 3.50e+01` | K | **PASS** |
-| `geom_small_l0_sph_nx65` | Absolute peak or target-epoch interior temperature difference |T(Erebus) - T(1D-FV)| (Nx=65) | 65 | `2.6822e+00` | `0.0000e+00` | `<= 2.50e+01` | K | **PASS** |
+| `geom_small_l0_sph_nx65` | Absolute peak interior temperature difference |T(Erebus) - T(1D-FV)| (Nx=65) | 65 | `2.6822e+00` | `0.0000e+00` | `<= 2.50e+01` | K | **PASS** |
 | `geom_small_l0_sph_nx101` | Radial temperature profile RMSE between 2-D/3-D Erebus.jl and matched 1-D radial FV reference at target epoch (Nx=101) | 101 | `7.6981e-01` | `0.0000e+00` | `<= 2.50e+01` | K | **PASS** |
-| `geom_small_l0_sph_nx101` | Absolute peak or target-epoch interior temperature difference |T(Erebus) - T(1D-FV)| (Nx=101) | 101 | `7.7653e-01` | `0.0000e+00` | `<= 2.50e+01` | K | **PASS** |
+| `geom_small_l0_sph_nx101` | Absolute peak interior temperature difference |T(Erebus) - T(1D-FV)| (Nx=101) | 101 | `7.7653e-01` | `0.0000e+00` | `<= 2.50e+01` | K | **PASS** |
 | `geom_small_l0_sph_nx161` | Radial temperature profile RMSE between 2-D/3-D Erebus.jl and matched 1-D radial FV reference at target epoch (Nx=161) | 161 | `4.5648e-01` | `0.0000e+00` | `<= 1.80e+01` | K | **PASS** |
-| `geom_small_l0_sph_nx161` | Absolute peak or target-epoch interior temperature difference |T(Erebus) - T(1D-FV)| (Nx=161) | 161 | `1.5098e-01` | `0.0000e+00` | `<= 2.50e+01` | K | **PASS** |
+| `geom_small_l0_sph_nx161` | Absolute peak interior temperature difference |T(Erebus) - T(1D-FV)| (Nx=161) | 161 | `1.5098e-01` | `0.0000e+00` | `<= 2.50e+01` | K | **PASS** |
 | `geom_small_l0_disk_nx101` | Radial temperature profile RMSE between 2-D/3-D Erebus.jl and matched 1-D radial FV reference at target epoch (Nx=101) | 101 | `1.4992e+00` | `0.0000e+00` | `<= 2.50e+01` | K | **PASS** |
-| `geom_small_l0_disk_nx101` | Absolute peak or target-epoch interior temperature difference |T(Erebus) - T(1D-FV)| (Nx=101) | 101 | `1.7565e+00` | `0.0000e+00` | `<= 2.50e+01` | K | **PASS** |
+| `geom_small_l0_disk_nx101` | Absolute peak interior temperature difference |T(Erebus) - T(1D-FV)| (Nx=101) | 101 | `1.7565e+00` | `0.0000e+00` | `<= 2.50e+01` | K | **PASS** |
 | `geom_small_l2c_sph_nx101` | 2-D cylindrical disk minus 3-D sphere peak temperature excess on 10 km porous planetesimal against 1-D FV difference (Nx=101) | 101 | `7.0323e+01` | `8.0846e+01` | `atol=2.50e+01, rtol=0.00e+00` | K | **PASS** |
-| `geom_small_l2c_sph_nx101` | Normalized outer porous shell thickness d_shell(phi > 0.40)/R_p against 1-D radial FV reference (Nx=101) | 101 | `1.7765e-02` | `3.9830e-02` | `atol=4.00e-02, rtol=0.00e+00` | dimensionless | **PASS** |
+| `geom_small_l2c_sph_nx101` | Normalized outer porous shell thickness d_shell(phi > 0.40)/R_p against 1-D radial FV reference (Nx=101) | 101 | `1.7765e-02` | `3.9830e-02` | `atol=2.50e-02, rtol=0.00e+00` | dimensionless | **PASS** |
 | `geom_small_l2c_sph_nx101` | Normalized discrete residual of the thermal linear system on the final step (Nx=101) | 101 | `8.2415e-14` | `0.0000e+00` | `<= 1.00e-08` | dimensionless | **PASS** |
 | `geom_small_l2c_disk_nx101` | Discrete silicate melt-threshold class (0 = sub-solidus, 1 = 0 < F_max < 0.40, 2 = F_max >= 0.40) against expected benchmark class (Nx=101) | 101 | `1.0000e+00` | `1.0000e+00` | `atol=1.00e-01, rtol=0.00e+00` | dimensionless | **PASS** |
-| `geom_small_l2c_disk_nx101` | Normalized outer porous shell thickness d_shell(phi > 0.40)/R_p against 1-D radial FV reference (Nx=101) | 101 | `1.7125e-02` | `3.9822e-02` | `atol=4.00e-02, rtol=0.00e+00` | dimensionless | **PASS** |
+| `geom_small_l2c_disk_nx101` | Normalized outer porous shell thickness d_shell(phi > 0.40)/R_p against 1-D radial FV reference (Nx=101) | 101 | `1.7125e-02` | `3.9822e-02` | `atol=2.50e-02, rtol=0.00e+00` | dimensionless | **PASS** |
 | `geom_small_l2c_disk_nx101` | Normalized discrete residual of the thermal linear system on the final step (Nx=101) | 101 | `7.6142e-14` | `0.0000e+00` | `<= 1.00e-08` | dimensionless | **PASS** |
 | `geom_hot_l0_sph_nx101` | Radial temperature profile RMSE between 2-D/3-D Erebus.jl and matched 1-D radial FV reference at target epoch (Nx=101) | 101 | `6.4633e+00` | `0.0000e+00` | `<= 2.50e+01` | K | **PASS** |
-| `geom_hot_l0_sph_nx101` | Absolute peak or target-epoch interior temperature difference |T(Erebus) - T(1D-FV)| (Nx=101) | 101 | `1.6992e+01` | `0.0000e+00` | `<= 2.50e+01` | K | **PASS** |
+| `geom_hot_l0_sph_nx101` | Absolute target-epoch final interior temperature difference |T(Erebus) - T(1D-FV)| (Nx=101) | 101 | `1.6992e+01` | `0.0000e+00` | `<= 2.50e+01` | K | **PASS** |
 | `geom_hot_l0_disk_nx101` | Radial temperature profile RMSE between 2-D/3-D Erebus.jl and matched 1-D radial FV reference at target epoch (Nx=101) | 101 | `7.5073e+00` | `0.0000e+00` | `<= 2.50e+01` | K | **PASS** |
-| `geom_hot_l0_disk_nx101` | Absolute peak or target-epoch interior temperature difference |T(Erebus) - T(1D-FV)| (Nx=101) | 101 | `1.9543e+01` | `0.0000e+00` | `<= 2.50e+01` | K | **PASS** |
+| `geom_hot_l0_disk_nx101` | Absolute target-epoch final interior temperature difference |T(Erebus) - T(1D-FV)| (Nx=101) | 101 | `1.9543e+01` | `0.0000e+00` | `<= 2.50e+01` | K | **PASS** |
 | `l16_617_sph_nx101` | Discrete silicate melt-threshold class (0 = sub-solidus, 1 = 0 < F_max < 0.40, 2 = F_max >= 0.40) against expected benchmark class (Nx=101) | 101 | `2.0000e+00` | `2.0000e+00` | `atol=1.00e-01, rtol=0.00e+00` | dimensionless | **PASS** |
-| `l16_617_sph_nx101` | Absolute peak or target-epoch interior temperature difference |T(Erebus) - T(1D-FV)| (Nx=101) | 101 | `1.4694e+01` | `0.0000e+00` | `<= 3.50e+01` | K | **PASS** |
+| `l16_617_sph_nx101` | Absolute peak interior temperature difference |T(Erebus) - T(1D-FV)| (Nx=101) | 101 | `1.4694e+01` | `0.0000e+00` | `<= 3.50e+01` | K | **PASS** |
 | `l16_618_sph_nx101` | Discrete silicate melt-threshold class (0 = sub-solidus, 1 = 0 < F_max < 0.40, 2 = F_max >= 0.40) against expected benchmark class (Nx=101) | 101 | `0.0000e+00` | `0.0000e+00` | `atol=1.00e-01, rtol=0.00e+00` | dimensionless | **PASS** |
-| `l16_618_sph_nx101` | Absolute peak or target-epoch interior temperature difference |T(Erebus) - T(1D-FV)| (Nx=101) | 101 | `2.6551e-02` | `0.0000e+00` | `<= 3.50e+01` | K | **PASS** |
+| `l16_618_sph_nx101` | Absolute peak interior temperature difference |T(Erebus) - T(1D-FV)| (Nx=101) | 101 | `2.6551e-02` | `0.0000e+00` | `<= 3.50e+01` | K | **PASS** |
 | `l16_620_sph_nx101` | Discrete silicate melt-threshold class (0 = sub-solidus, 1 = 0 < F_max < 0.40, 2 = F_max >= 0.40) against expected benchmark class (Nx=101) | 101 | `2.0000e+00` | `2.0000e+00` | `atol=1.00e-01, rtol=0.00e+00` | dimensionless | **PASS** |
-| `l16_620_sph_nx101` | Absolute peak or target-epoch interior temperature difference |T(Erebus) - T(1D-FV)| (Nx=101) | 101 | `6.0080e+00` | `0.0000e+00` | `<= 3.50e+01` | K | **PASS** |
+| `l16_620_sph_nx101` | Absolute target-epoch final interior temperature difference |T(Erebus) - T(1D-FV)| (Nx=101) | 101 | `6.0080e+00` | `0.0000e+00` | `<= 3.50e+01` | K | **PASS** |
 | `l16_621_sph_nx101` | Discrete silicate melt-threshold class (0 = sub-solidus, 1 = 0 < F_max < 0.40, 2 = F_max >= 0.40) against expected benchmark class (Nx=101) | 101 | `1.0000e+00` | `1.0000e+00` | `atol=1.00e-01, rtol=0.00e+00` | dimensionless | **PASS** |
-| `l16_621_sph_nx101` | Absolute peak or target-epoch interior temperature difference |T(Erebus) - T(1D-FV)| (Nx=101) | 101 | `1.3197e-01` | `0.0000e+00` | `<= 3.50e+01` | K | **PASS** |
+| `l16_621_sph_nx101` | Absolute peak interior temperature difference |T(Erebus) - T(1D-FV)| (Nx=101) | 101 | `1.3197e-01` | `0.0000e+00` | `<= 3.50e+01` | K | **PASS** |
 | `l16_622_sph_nx101` | Discrete silicate melt-threshold class (0 = sub-solidus, 1 = 0 < F_max < 0.40, 2 = F_max >= 0.40) against expected benchmark class (Nx=101) | 101 | `1.0000e+00` | `1.0000e+00` | `atol=1.00e-01, rtol=0.00e+00` | dimensionless | **PASS** |
-| `l16_622_sph_nx101` | Absolute peak or target-epoch interior temperature difference |T(Erebus) - T(1D-FV)| (Nx=101) | 101 | `1.1424e+00` | `0.0000e+00` | `<= 3.50e+01` | K | **PASS** |
+| `l16_622_sph_nx101` | Absolute peak interior temperature difference |T(Erebus) - T(1D-FV)| (Nx=101) | 101 | `1.1424e+00` | `0.0000e+00` | `<= 3.50e+01` | K | **PASS** |
 | `l16_623_sph_nx101` | Discrete silicate melt-threshold class (0 = sub-solidus, 1 = 0 < F_max < 0.40, 2 = F_max >= 0.40) against expected benchmark class (Nx=101) | 101 | `2.0000e+00` | `2.0000e+00` | `atol=1.00e-01, rtol=0.00e+00` | dimensionless | **PASS** |
-| `l16_623_sph_nx101` | Absolute peak or target-epoch interior temperature difference |T(Erebus) - T(1D-FV)| (Nx=101) | 101 | `2.3208e+00` | `0.0000e+00` | `<= 3.50e+01` | K | **PASS** |
+| `l16_623_sph_nx101` | Absolute target-epoch final interior temperature difference |T(Erebus) - T(1D-FV)| (Nx=101) | 101 | `2.3208e+00` | `0.0000e+00` | `<= 3.50e+01` | K | **PASS** |
 | `l16_624_sph_nx101` | Discrete silicate melt-threshold class (0 = sub-solidus, 1 = 0 < F_max < 0.40, 2 = F_max >= 0.40) against expected benchmark class (Nx=101) | 101 | `1.0000e+00` | `1.0000e+00` | `atol=1.00e-01, rtol=0.00e+00` | dimensionless | **PASS** |
-| `l16_624_sph_nx101` | Absolute peak or target-epoch interior temperature difference |T(Erebus) - T(1D-FV)| (Nx=101) | 101 | `3.4585e-01` | `0.0000e+00` | `<= 3.50e+01` | K | **PASS** |
+| `l16_624_sph_nx101` | Absolute peak interior temperature difference |T(Erebus) - T(1D-FV)| (Nx=101) | 101 | `3.4585e-01` | `0.0000e+00` | `<= 3.50e+01` | K | **PASS** |
 | `l16_307_disk_nx101` | Discrete silicate melt-threshold class (0 = sub-solidus, 1 = 0 < F_max < 0.40, 2 = F_max >= 0.40) against expected benchmark class (Nx=101) | 101 | `1.0000e+00` | `1.0000e+00` | `atol=1.00e-01, rtol=0.00e+00` | dimensionless | **PASS** |
-| `l16_307_disk_nx101` | Absolute peak or target-epoch interior temperature difference |T(Erebus) - T(1D-FV)| (Nx=101) | 101 | `3.4551e-01` | `0.0000e+00` | `<= 3.50e+01` | K | **PASS** |
+| `l16_307_disk_nx101` | Absolute peak interior temperature difference |T(Erebus) - T(1D-FV)| (Nx=101) | 101 | `3.4551e-01` | `0.0000e+00` | `<= 3.50e+01` | K | **PASS** |
 | `l16_624_silnorm_sph_nx101` | Discrete silicate melt-threshold class (0 = sub-solidus, 1 = 0 < F_max < 0.40, 2 = F_max >= 0.40) against expected benchmark class (Nx=101) | 101 | `0.0000e+00` | `0.0000e+00` | `atol=1.00e-01, rtol=0.00e+00` | dimensionless | **PASS** |
-| `l16_624_silnorm_sph_nx101` | Absolute peak or target-epoch interior temperature difference |T(Erebus) - T(1D-FV)| (Nx=101) | 101 | `7.6071e-03` | `0.0000e+00` | `<= 3.50e+01` | K | **PASS** |
+| `l16_624_silnorm_sph_nx101` | Absolute peak interior temperature difference |T(Erebus) - T(1D-FV)| (Nx=101) | 101 | `7.6071e-03` | `0.0000e+00` | `<= 3.50e+01` | K | **PASS** |
 | `l16_625_sph_nx101` | Discrete silicate melt-threshold class (0 = sub-solidus, 1 = 0 < F_max < 0.40, 2 = F_max >= 0.40) against expected benchmark class (Nx=101) | 101 | `2.0000e+00` | `2.0000e+00` | `atol=1.00e-01, rtol=0.00e+00` | dimensionless | **PASS** |
-| `l16_625_sph_nx101` | Absolute peak or target-epoch interior temperature difference |T(Erebus) - T(1D-FV)| (Nx=101) | 101 | `3.4320e+00` | `0.0000e+00` | `<= 3.50e+01` | K | **PASS** |
+| `l16_625_sph_nx101` | Absolute target-epoch final interior temperature difference |T(Erebus) - T(1D-FV)| (Nx=101) | 101 | `3.4320e+00` | `0.0000e+00` | `<= 3.50e+01` | K | **PASS** |
 | `l16_626_sph_nx101` | Discrete silicate melt-threshold class (0 = sub-solidus, 1 = 0 < F_max < 0.40, 2 = F_max >= 0.40) against expected benchmark class (Nx=101) | 101 | `2.0000e+00` | `2.0000e+00` | `atol=1.00e-01, rtol=0.00e+00` | dimensionless | **PASS** |
-| `l16_626_sph_nx101` | Absolute peak or target-epoch interior temperature difference |T(Erebus) - T(1D-FV)| (Nx=101) | 101 | `4.5873e+00` | `0.0000e+00` | `<= 3.50e+01` | K | **PASS** |
+| `l16_626_sph_nx101` | Absolute target-epoch final interior temperature difference |T(Erebus) - T(1D-FV)| (Nx=101) | 101 | `4.5873e+00` | `0.0000e+00` | `<= 3.50e+01` | K | **PASS** |
 | `l16_627_sph_nx101` | Discrete silicate melt-threshold class (0 = sub-solidus, 1 = 0 < F_max < 0.40, 2 = F_max >= 0.40) against expected benchmark class (Nx=101) | 101 | `2.0000e+00` | `2.0000e+00` | `atol=1.00e-01, rtol=0.00e+00` | dimensionless | **PASS** |
-| `l16_627_sph_nx101` | Absolute peak or target-epoch interior temperature difference |T(Erebus) - T(1D-FV)| (Nx=101) | 101 | `3.1587e+00` | `0.0000e+00` | `<= 3.50e+01` | K | **PASS** |
+| `l16_627_sph_nx101` | Absolute peak interior temperature difference |T(Erebus) - T(1D-FV)| (Nx=101) | 101 | `3.1587e+00` | `0.0000e+00` | `<= 3.50e+01` | K | **PASS** |
 
 ```@raw html
 <!-- VALIDATION_RECORD_END: sphere_l16_3d_suite -->
