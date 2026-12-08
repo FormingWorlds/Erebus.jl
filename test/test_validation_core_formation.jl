@@ -614,6 +614,7 @@ end
             "hydrothermal_flow",
             "volatile_transport",
             "accretion_telescoping",
+            "i2elvis_crosscode",
         ]
         @test_throws DomainError CFV.check_validation_reproducibility(bench, "")
         @test !first(CFV.check_validation_reproducibility(bench, CF_RECORD * ".missing"))

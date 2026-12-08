@@ -110,6 +110,7 @@ integration_tests = [
     "test_validation_hydrothermal_flow.jl",
     "test_validation_volatile_transport.jl",
     "test_validation_accretion_telescoping.jl",
+    "test_validation_i2elvis_crosscode.jl",
 ]
 
 all_test_files = filter(f -> endswith(f, ".jl") && f != "runtests.jl", readdir(@__DIR__))

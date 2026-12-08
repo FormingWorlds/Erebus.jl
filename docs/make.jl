@@ -63,6 +63,7 @@ makedocs(;
             "Hydrothermal Convection & Spherical Cell Flow" => "validation/hydrothermal_flow.md",
             "Volatile Transport, Partitioning & Escape" => "validation/volatile_transport.md",
             "Progressive Accretion & Domain Telescoping" => "validation/accretion_telescoping.md",
+            "Cross-Code Verification (i2elvis_planet)" => "validation/i2elvis_crosscode.md",
         ],
         "Reference" => [
             "Configuration Schema" => "reference/config_schema.md",
