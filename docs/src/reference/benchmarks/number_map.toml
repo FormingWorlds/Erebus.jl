@@ -2507,7 +2507,17 @@ test_name = "test_validation_sphere_l16_3d.jl"
 
 [[entry]]
 page = "validation/sphere_l16_3d.md"
-number = "894.19"
+number = "894.15"
+test_name = "test_validation_sphere_l16_3d.jl"
+
+[[entry]]
+page = "validation/sphere_l16_3d.md"
+number = "513.23"
+test_name = "test_validation_sphere_l16_3d.jl"
+
+[[entry]]
+page = "validation/sphere_l16_3d.md"
+number = "265.62"
 test_name = "test_validation_sphere_l16_3d.jl"
 
 [[entry]]
@@ -2517,7 +2527,22 @@ test_name = "test_validation_sphere_l16_3d.jl"
 
 [[entry]]
 page = "validation/sphere_l16_3d.md"
-number = "-1028.89"
+number = "-1028.92"
+test_name = "test_validation_sphere_l16_3d.jl"
+
+[[entry]]
+page = "validation/sphere_l16_3d.md"
+number = "0.025"
+test_name = "test_validation_sphere_l16_3d.jl"
+
+[[entry]]
+page = "validation/sphere_l16_3d.md"
+number = "1.69e-5"
+test_name = "test_validation_sphere_l16_3d.jl"
+
+[[entry]]
+page = "validation/sphere_l16_3d.md"
+number = "2.04e-5"
 test_name = "test_validation_sphere_l16_3d.jl"
 
 [[entry]]

@@ -46,11 +46,13 @@ const S3_SUITE_RECORD = normpath(
         )
         dt_cyl_exact = H_vol * R_p^2 / (4.0 * k_sil)
         dt_sph_exact = H_vol * R_p^2 / (6.0 * k_sil)
-        @test isapprox(res.dT_cyl_centre_K, dt_cyl_exact; rtol=1.0e-3)
-        @test isapprox(res.dT_sph_centre_K, dt_sph_exact; rtol=1.0e-3)
-        @test isapprox(res.cyl_to_sph_ratio, 1.5; rtol=1.0e-3)
-        @test res.cyl_rel_l2 <= 1.0e-3
-        @test res.sph_rel_l2 <= 1.0e-3
+        @test isapprox(res.dT_cyl_centre_K, dt_cyl_exact; rtol=1.0e-4)
+        @test isapprox(res.dT_sph_centre_K, dt_sph_exact; rtol=1.0e-4)
+        @test isapprox(res.cyl_to_sph_ratio, 1.5; atol=1.0e-12)
+        @test isapprox(res.cyl_rel_l2, 1.69e-5; atol=2.0e-7)
+        @test isapprox(res.sph_rel_l2, 2.04e-5; atol=2.0e-7)
+        @test res.cyl_rel_l2 <= 1.0e-4
+        @test res.sph_rel_l2 <= 1.0e-4
 
         # 3-class discrimination guards: prefactor (1.0 or 2.0), sign/ordering, and scale.
         @test 0.45 <= abs(res.cyl_to_sph_ratio - 1.0) <= 0.55
@@ -89,9 +91,19 @@ const S3_SUITE_RECORD = normpath(
             )
             @test_throws ArgumentError S3V.write_sphere_l16_toml(bad_p; L_box_factor=1.5)
             @test_throws ArgumentError S3V.metric_limit("unknown_metric")
+            @test_throws ArgumentError S3V.metric_nx("unknown_metric")
             @test_throws ArgumentError S3E.metric_description("unknown_metric")
             @test !S3V.metric_passes(
                 NaN, 0.0, S3V.metric_limit("preflight_l16_heating_rel_err")
+            )
+            # Zero porous shell fraction must FAIL the 0.025 tolerance against ~0.0398 reference.
+            @test isapprox(
+                S3V.metric_limit("shell_phi40_geom_small_l2c_sph_nx101").atol,
+                0.025;
+                atol=1.0e-12,
+            )
+            @test !S3V.metric_passes(
+                0.0, 0.03983, S3V.metric_limit("shell_phi40_geom_small_l2c_sph_nx101")
             )
 
             # Large molten spheres (R_p >= 140 km) automatically widen L = 3.0 R_p with sticky_air.
@@ -158,6 +170,7 @@ const S3_SUITE_RECORD = normpath(
             rel_shift =
                 (pre_525.rock_dTdt_K_s - pre_585.rock_dTdt_K_s) / pre_585.rock_dTdt_K_s
             @test isapprox(pre_585.rel_err_expected, 0.0; atol=2.0e-3)
+            @test pre_585.air_hr_max <= 1.0e-20
             @test isapprox(rel_shift, -0.102564; atol=2.0e-3)
             @test !S3V.metric_passes(
                 abs(rel_shift), 0.0, S3V.metric_limit("preflight_l16_heating_rel_err")
@@ -173,10 +186,12 @@ const S3_SUITE_RECORD = normpath(
             @test S3V.metric_passes(bench.metrics[id], refs[id], S3V.metric_limit(id))
         end
 
-        # Physical separation & non-saturation checks on the 4 live Nx = 33 runs.
+        # Physical separation, central sintering, air stability, and non-saturation checks.
         @test 200.0 <= bench.metrics["geom_l0_disk_minus_sphere_tfinal_K"] <= 300.0
         @test isapprox(bench.metrics["l16_solid_fmax"], 0.0; atol=1.0e-6)
         @test 0.08 <= bench.metrics["l16_solid_shell_phi40_frac"] <= 0.28
+        @test bench.diagnostics.solid_phi_centre <= 0.05
+        @test bench.diagnostics.max_air_drift_K <= 1.0
         @test 0.45 <= bench.metrics["l16_magma_fmax"] <= 0.90
         @test 1650.0 <= bench.metrics["l16_magma_tpeak_K"] <= 1850.0
 
@@ -188,14 +203,14 @@ const S3_SUITE_RECORD = normpath(
             S3V.metric_limit("geom_l0_sphere_profile_rmse_K"),
         )
 
-        # Class 3 executed negative control: disabling soft_turbulence overshoots T_peak by > 220 K.
+        # Class 3 executed negative control: disabling soft_turbulence overshoots T_peak by > 250 K.
         cfgs = S3V.make_ci_case_configs()
         cfg_no_st = Erebus.override_config(
             cfgs.magma_turb, Dict{String,Any}("melting.soft_turbulence" => false)
         )
         run_no_st = S3V.run_sphere_l16_case(cfg_no_st; Nr_ref=64)
         dt_overshoot = run_no_st.T_peak_K - bench.metrics["l16_magma_tpeak_K"]
-        @test 220.0 <= dt_overshoot <= 450.0
+        @test 250.0 <= dt_overshoot <= 450.0
         @test !S3V.metric_passes(
             run_no_st.T_peak_K,
             refs["l16_magma_tpeak_K"],
@@ -336,6 +351,20 @@ const S3_SUITE_RECORD = normpath(
             @test !ok_g6
             @test any(e -> occursin("G3D-6", e), errs_g6)
 
+            # Negative control 4: zero porous shell fraction on 10 km L2c fails static check.
+            raw_zero_sh = TOML.parsefile(suite_rec)
+            for m in raw_zero_sh["metrics"]
+                if m["id"] == "shell_phi40_geom_small_l2c_sph_nx101"
+                    m["value"] = 0.0
+                end
+            end
+            p_zero_sh = joinpath(dir, "zero_sh.toml")
+            open(p_zero_sh, "w") do io
+                TOML.print(io, raw_zero_sh)
+            end
+            ok_zsh, _ = S3V.check_suite_record_static(p_zero_sh; check_doc_sync=false)
+            @test !ok_zsh
+
             @test S3E.run_export_cli(
                 ["--accept-physics-change", "--suite", syn_dir, suite_rec];
                 check_clean_tree=false,
@@ -366,7 +395,15 @@ const S3_SUITE_RECORD = normpath(
             @test Base.invokelatest(
                 run_fn, ["--run-case", work_dir, "geom_small_l0_sph_nx65", "--smoke"]
             ) == 0
-            @test isfile(joinpath(work_dir, "results", "result_geom_small_l0_sph_nx65.csv"))
+            smoke_csv = joinpath(work_dir, "results", "result_geom_small_l0_sph_nx65.csv")
+            @test isfile(smoke_csv)
+            # Smoke CSV records Nx = 19 and 3 steps, so copying it into syn_dir is rejected by read_suite_results.
+            cp(
+                smoke_csv,
+                joinpath(syn_dir, "result_geom_small_l0_sph_nx65.csv");
+                force=true,
+            )
+            @test_throws ArgumentError S3E.read_suite_results(syn_dir)
             @test Base.invokelatest(
                 run_fn, ["--write-1d", joinpath(work_dir, "results"), "--smoke"]
             ) == 0
@@ -391,6 +428,7 @@ const S3_SUITE_RECORD = normpath(
         )
         @test isapprox(m_by_id["dt_target_1d_l16_623_sph_nx101"], 2.32; atol=0.05)
 
+        cs_by_tag = Dict(String(c["tag"]) => c for c in suite_raw["case_summaries"])
         ad_by_id = Dict(String(a["id"]) => a for a in suite_raw["attributed_differences"])
         g1 = ad_by_id["G3D-1_small_10km_disk_over_sphere_peak_excess"]
         @test isapprox(Float64(g1["primary_value"]), 1029.90; atol=0.05)
@@ -411,24 +449,34 @@ const S3_SUITE_RECORD = normpath(
         @test isapprox(Float64(g4["primary_value"]), 1676.91; atol=0.05)
         @test isapprox(Float64(g4["comparison_value"]), 1579.0; atol=0.05)
         @test isapprox(Float64(g4["difference"]), 97.91; atol=0.05)
-        @test isapprox(Float64(g4["primary_value"]) + 2.32, 1679.23; atol=0.05)
+        @test isapprox(
+            Float64(cs_by_tag["l16_623_sph_nx101"]["T_final_1d_K"]), 1679.23; atol=0.05
+        )
 
         g5 = ad_by_id["G3D-5_model624_solidus_straddle_chondritic_vs_silicate_norm"]
         @test isapprox(Float64(g5["primary_value"]), 1440.12; atol=0.05)
         @test isapprox(Float64(g5["comparison_value"]), 1362.52; atol=0.05)
         @test isapprox(Float64(g5["difference"]), 77.60; atol=0.05)
-        @test isapprox(Float64(g5["primary_value"]) + 0.01, 1440.13; atol=0.05)
+        @test isapprox(
+            Float64(cs_by_tag["l16_307_disk_nx101"]["T_peak_erebus_K"]), 1440.13; atol=0.05
+        )
 
         g6 = ad_by_id["G3D-6_model627_subkilometer_skin_vs_l16_261cubed_cell"]
-        @test isapprox(Float64(g6["primary_value"]), 894.19; atol=0.05)
+        @test isapprox(Float64(g6["primary_value"]), 894.15; atol=0.05)
         @test isapprox(Float64(g6["comparison_value"]), 1923.08; atol=0.05)
-        @test isapprox(Float64(g6["difference"]), -1028.89; atol=0.05)
+        @test isapprox(Float64(g6["difference"]), -1028.92; atol=0.05)
 
-        # Model 617 1-D reference melt fraction sits above 0.40 disaggregation threshold (0.4954 in 3-D).
-        s617_1d = S3V.solve_suite_entry_1d(
-            only(filter(e -> e[1] == "l16_617_sph_nx101", S3V.SUITE_CASES))
+        # Direct recorded Erebus 3-D Model 617 melt fraction and Model 627 1-D radial skin refinement.
+        @test isapprox(
+            Float64(cs_by_tag["l16_617_sph_nx101"]["F_max_erebus"]), 0.4954; atol=5.0e-4
         )
-        @test isapprox(s617_1d.F_max, 0.4954; atol=0.03)
+        e627 = only(filter(e -> e[1] == "l16_627_sph_nx101", S3V.SUITE_CASES))
+        @test isapprox(
+            S3V.solve_suite_entry_1d(e627; Nr=400).d_shell_phi10_m, 513.23; atol=0.1
+        )
+        @test isapprox(
+            S3V.solve_suite_entry_1d(e627; Nr=800).d_shell_phi10_m, 265.62; atol=0.1
+        )
 
         assets_dir = normpath(joinpath(@__DIR__, "..", "docs", "src", "assets"))
         for svg_name in (

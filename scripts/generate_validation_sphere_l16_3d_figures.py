@@ -517,12 +517,11 @@ def render_and_check(fig, axes, out_svg: Path, out_pdf: Path | None = None) -> N
         If ``check_ax_collisions`` reports any text, artist, or legend overlap.
     """
     fig.canvas.draw()
-    renderer = fig.canvas.get_renderer()
     overlaps = []
     for idx, ax in enumerate(axes):
-        errs = check_ax_collisions(ax, renderer)
+        errs = check_ax_collisions(ax, ax_name=f"ax[{idx}]")
         for e in errs:
-            overlaps.append(f"ax[{idx}]: {e}")
+            overlaps.append(e)
     out_svg.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(out_svg, format="svg")
     if out_pdf is not None:

@@ -192,17 +192,17 @@ function run_single_case(work_dir::String, tag::String; smoke::Bool=false)::Stri
         end
     end
 
-    # Record canonical suite metadata columns (using entry Nx and duration even in --smoke).
+    # Record actual executed grid Nx and elapsed duration so --smoke runs cannot pass --suite export.
     row = join(
         [
             tg,
             String(grp),
             string(mid),
-            string(nx),
+            string(cfg.grid.Nx),
             @sprintf("%.16e", rp),
             @sprintf("%.16e", phi0),
             @sprintf("%.16e", tf),
-            @sprintf("%.16e", dur),
+            @sprintf("%.16e", out.dur_actual_yr),
             @sprintf("%.16e", dt_yr),
             string(sph),
             @sprintf("%.16e", ral),

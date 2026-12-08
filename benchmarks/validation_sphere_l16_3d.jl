@@ -1060,6 +1060,7 @@ function run_sphere_l16_case(cfg::SimulationConfig; Nr_ref::Int=CI_NR_REF)::Name
     end
     rmse_1d = ICV._profile_rmse_vs_1d(sum2d.r_bin, sum2d.T_bin, ref1d.r, ref1d.T)
     return (;
+        dur_actual_yr=dur_actual_yr,
         T_centre_K=sum2d.T_centre_K,
         T_peak_K=t_peak_best,
         F_max=f_max_best,
@@ -1185,9 +1186,15 @@ function expected_config_summary(cfgs=make_ci_case_configs())::Dict{String,Any}
         "dt_l16_yr" => cm.time.dt_longest,
         "n_steps_l16" => cm.time.n_steps,
         "phi_init_l16" => cm.porosity.phi_init,
+        "grain_radius_m" => cm.porosity.grain_radius,
+        "T_sinter_K" => cm.porosity.T_sinter,
+        "sinter_A_Pa_n_s" => cm.porosity.A,
+        "sinter_E_act_J_mol" => cm.porosity.E_act,
+        "sinter_n" => cm.porosity.n,
         "ratio_al_matched" => cs.thermodynamics.ratio_al,
         "ratio_al_l16" => cm.thermodynamics.ratio_al,
         "rho_sil_kg_m3" => RHO_SIL_REF,
+        "rho_melt_kg_m3" => cm.melting.rho_melt,
         "cp_sil_J_kgK" => CP_SIL_REF,
         "k_sil_W_mK" => K_SIL_REF,
         "T_space_K" => cs.disk.t_ambient,
@@ -1195,6 +1202,7 @@ function expected_config_summary(cfgs=make_ci_case_configs())::Dict{String,Any}
         "T_liquidus_K" => cm.melting.T_liquidus[1],
         "L_melt_J_kg" => cm.melting.L_melt,
         "turb_exponent" => cm.melting.turb_exponent,
+        "eta_fluid_silicate_Pa_s" => cm.melting.eta_fluid_silicate,
         "eta_min_Pa_s" => cm.solver.etamin,
         "seed" => cs.solver.seed,
     )
@@ -1375,7 +1383,7 @@ function metric_nx(id::AbstractString)::Int
     id in EXPECTED_METRIC_IDS && return CI_NX
     m = match(r"_nx(\d+)$", id)
     m !== nothing && return parse(Int, m.captures[1])
-    return 101
+    return throw(ArgumentError("Cannot parse grid Nx from metric id '$id'"))
 end
 
 """
@@ -1443,7 +1451,7 @@ function metric_limit(id::AbstractString)::NamedTuple
     startswith(id, "dt_geom_shift_1d_") &&
         return (; atol=25.0, rtol=0.0, comparison="isapprox")
     startswith(id, "energy_res_") && return (; atol=1.0e-8, rtol=0.0, comparison="le_atol")
-    startswith(id, "shell_phi40_") && return (; atol=0.04, rtol=0.0, comparison="isapprox")
+    startswith(id, "shell_phi40_") && return (; atol=0.025, rtol=0.0, comparison="isapprox")
     startswith(id, "melt_class_") && return (; atol=0.1, rtol=0.0, comparison="isapprox")
     return throw(ArgumentError("Unknown sphere_l16_3d metric id '$id'"))
 end
@@ -1633,10 +1641,17 @@ function expected_suite_summary()::Dict{String,Any}
             ) for e in SUITE_CASES
         ],
         "L_box_factor" => L_BOX_FACTOR_REF,
+        "L_box_factor_large_molten" => 3.0,
         "Nr_reference" => SUITE_NR_REF,
+        "grain_radius_m" => GRAIN_RADIUS_M_REF,
+        "T_sinter_K" => T_SINTER_REF,
+        "sinter_A_Pa_n_s" => A_SINTER_REF,
+        "sinter_E_act_J_mol" => E_ACT_SINTER_REF,
+        "sinter_n" => N_SINTER_REF,
         "ratio_al_matched" => RATIO_AL_MATCHED,
         "ratio_al_l16" => RATIO_AL_L16,
         "rho_sil_kg_m3" => RHO_SIL_REF,
+        "rho_melt_kg_m3" => RHO_MELT_REF,
         "cp_sil_J_kgK" => CP_SIL_REF,
         "k_sil_W_mK" => K_SIL_REF,
         "T_space_K" => T_SPACE_REF,
@@ -1644,6 +1659,7 @@ function expected_suite_summary()::Dict{String,Any}
         "T_liquidus_K" => T_LIQUIDUS_K,
         "L_melt_J_kg" => L_MELT_J_KG,
         "turb_exponent" => TURB_EXP_REF,
+        "eta_fluid_silicate_Pa_s" => ETA_FLUID_SIL_REF,
         "F_turb_start" => F_TURB_START_REF,
         "F_turb_end" => F_TURB_END_REF,
         "eta_min_Pa_s" => ETA_MIN_REF,
@@ -1671,7 +1687,8 @@ end
 """
     reference_literal_mismatches() -> Vector{String}
 
-Check benchmark thermodynamic constants against `ThermalConfig` and `MeltingConfig` defaults.
+Check benchmark thermodynamic constants (`T_SOLIDUS_K`, `T_LIQUIDUS_K`, `L_MELT_J_KG`, and
+`ThermalConfig.f_al`) against their reference literature values and compiled `Erebus.jl` defaults.
 
 # Returns
 - `Vector{String}`: Empty vector when synchronized, or human-readable drift messages.
@@ -1906,7 +1923,65 @@ function check_suite_record_static(
         end
     end
 
+    cs_list = get(raw, "case_summaries", nothing)
+    cs_by_tag = Dict{String,AbstractDict}()
+    if !(cs_list isa Vector) || length(cs_list) != length(SUITE_CASES)
+        push!(errs, "Suite record must contain [[case_summaries]] for all 20 SUITE_CASES")
+    else
+        for (k, cs) in enumerate(cs_list)
+            if !(cs isa AbstractDict) || !haskey(cs, "tag")
+                push!(errs, "case_summaries[$k] missing tag")
+                continue
+            end
+            for req in (
+                "T_peak_erebus_K",
+                "T_peak_1d_K",
+                "T_final_erebus_K",
+                "T_final_1d_K",
+                "F_max_erebus",
+                "F_max_1d",
+                "shell_phi40_erebus",
+                "shell_phi40_1d",
+            )
+                if !haskey(cs, req) || !(cs[req] isa Real) || !isfinite(Float64(cs[req]))
+                    push!(errs, "case_summaries[$k].$req must be a finite number")
+                end
+            end
+            cs_by_tag[String(cs["tag"])] = cs
+        end
+        for e in SUITE_CASES
+            haskey(cs_by_tag, e[1]) ||
+                push!(errs, "Missing case_summaries entry for '$(e[1])'")
+        end
+    end
+
     if isempty(errs)
+        # Verify metric values and G3D-1..G3D-6 directly against [[case_summaries]] and 1-D FV.
+        for e in SUITE_CASES
+            tg = e[1]
+            mid = e[3]
+            cs = cs_by_tag[tg]
+            dt_id = "dt_target_1d_$(tg)"
+            if haskey(val_map, dt_id)
+                exp_dt = if occursin("_hot_l0_", tg) || mid in (620, 623, 625, 626)
+                    abs(Float64(cs["T_final_erebus_K"]) - Float64(cs["T_final_1d_K"]))
+                else
+                    abs(Float64(cs["T_peak_erebus_K"]) - Float64(cs["T_peak_1d_K"]))
+                end
+                isapprox(val_map[dt_id], exp_dt; atol=1.0e-6, rtol=1.0e-12) || push!(
+                    errs, "Metric '$dt_id' does not match case_summaries temperatures"
+                )
+            end
+        end
+        # Non-zero porous-lid lower bound on 10 km L2c runs (prevents 0.0 from passing).
+        for sh_id in (
+            "shell_phi40_geom_small_l2c_sph_nx101", "shell_phi40_geom_small_l2c_disk_nx101"
+        )
+            val_map[sh_id] >= 0.01 || push!(
+                errs, "Porous lid metric '$sh_id' ($(val_map[sh_id])) must be >= 0.01"
+            )
+        end
+
         # 1. Strict monotonic 3-grid spatial convergence on 10 km L0 sphere (Nx = 65 -> 101 -> 161).
         (
             val_map["profile_rmse_1d_geom_small_l0_sph_nx161"] <
@@ -1916,24 +1991,88 @@ function check_suite_record_static(
             errs,
             "Small 10 km L0 sphere profile RMSE fails monotonic convergence across Nx = 65 -> 101 -> 161",
         )
-        # 2. 10 km L0 2-D disk peak temperature exceeds 3-D sphere by >= 100 K.
-        Float64(
-            attr_by_id["G3D-1_small_10km_disk_over_sphere_peak_excess"]["difference"]
-        ) >= 100.0 ||
-            push!(errs, "G3D-1 10 km L0 disk-over-sphere peak excess must be >= 100 K")
-        # 3. 50 km L0 2-D disk 15-Myr final temperature exceeds 3-D sphere by >= 300 K.
-        Float64(
-            attr_by_id["G3D-3_hot_50km_15myr_eigenmode_cooling_separation"]["difference"]
-        ) >= 300.0 ||
-            push!(errs, "G3D-3 50 km L0 15-Myr disk-over-sphere excess must be >= 300 K")
-        # 4. Model 624 chondritic-bulk vs pure-silicate normalization straddles T_solidus = 1416.19 K.
+        # 2. G3D-1 matches case_summaries and exceeds 100 K.
+        a1 = attr_by_id["G3D-1_small_10km_disk_over_sphere_peak_excess"]
+        (
+            isapprox(
+                Float64(a1["primary_value"]),
+                Float64(cs_by_tag["geom_small_l0_disk_nx101"]["T_peak_erebus_K"]);
+                rtol=1.0e-12,
+            ) &&
+            isapprox(
+                Float64(a1["comparison_value"]),
+                Float64(cs_by_tag["geom_small_l0_sph_nx101"]["T_peak_erebus_K"]);
+                rtol=1.0e-12,
+            ) &&
+            Float64(a1["difference"]) >= 100.0
+        ) || push!(errs, "G3D-1 fails case_summaries consistency or >= 100 K bound")
+        # 3. G3D-2 matches case_summaries and shows 3-D melt suppression.
+        a2 = attr_by_id["G3D-2_small_10km_l2c_melt_suppression_in_3d"]
+        (
+            isapprox(
+                Float64(a2["primary_value"]),
+                Float64(cs_by_tag["geom_small_l2c_disk_nx101"]["F_max_erebus"]);
+                atol=1.0e-12,
+            ) &&
+            isapprox(
+                Float64(a2["comparison_value"]),
+                Float64(cs_by_tag["geom_small_l2c_sph_nx101"]["F_max_erebus"]);
+                atol=1.0e-12,
+            ) &&
+            Float64(a2["difference"]) > 0.0
+        ) || push!(errs, "G3D-2 fails case_summaries consistency or 3-D melt suppression")
+        # 4. G3D-3 matches case_summaries and exceeds 300 K.
+        a3 = attr_by_id["G3D-3_hot_50km_15myr_eigenmode_cooling_separation"]
+        (
+            isapprox(
+                Float64(a3["primary_value"]),
+                Float64(cs_by_tag["geom_hot_l0_disk_nx101"]["T_final_erebus_K"]);
+                rtol=1.0e-12,
+            ) &&
+            isapprox(
+                Float64(a3["comparison_value"]),
+                Float64(cs_by_tag["geom_hot_l0_sph_nx101"]["T_final_erebus_K"]);
+                rtol=1.0e-12,
+            ) &&
+            Float64(a3["difference"]) >= 300.0
+        ) || push!(errs, "G3D-3 fails case_summaries consistency or >= 300 K bound")
+        # 5. G3D-4 matches Model 623 T_final against Fig. 11 1579 K within [60, 140] K.
+        a4 = attr_by_id["G3D-4_model623_9p55myr_soft_turb_vs_fig11_stokes_plumes"]
+        (
+            isapprox(
+                Float64(a4["primary_value"]),
+                Float64(cs_by_tag["l16_623_sph_nx101"]["T_final_erebus_K"]);
+                rtol=1.0e-12,
+            ) &&
+            isapprox(Float64(a4["comparison_value"]), 1579.0; atol=1.0e-9) &&
+            60.0 <= Float64(a4["difference"]) <= 140.0
+        ) || push!(errs, "G3D-4 fails Model 623 / Fig. 11 consistency or [60, 140] K bound")
+        # 6. G3D-5 matches Model 624 normalization pair and straddles T_solidus = 1416.19 K.
         a5 = attr_by_id["G3D-5_model624_solidus_straddle_chondritic_vs_silicate_norm"]
-        (Float64(a5["primary_value"]) > T_SOLIDUS_K > Float64(a5["comparison_value"])) ||
-            push!(errs, "G3D-5 Model 624 normalization pair fails to straddle T_solidus")
-        # 5. Model 627 1-D unsintered cold outer skin is sub-kilometer (< 0.5 dx_3D).
+        (
+            isapprox(
+                Float64(a5["primary_value"]),
+                Float64(cs_by_tag["l16_624_sph_nx101"]["T_peak_erebus_K"]);
+                rtol=1.0e-12,
+            ) &&
+            isapprox(
+                Float64(a5["comparison_value"]),
+                Float64(cs_by_tag["l16_624_silnorm_sph_nx101"]["T_peak_erebus_K"]);
+                rtol=1.0e-12,
+            ) &&
+            (Float64(a5["primary_value"]) > T_SOLIDUS_K > Float64(a5["comparison_value"]))
+        ) || push!(errs, "G3D-5 Model 624 normalization pair fails to straddle T_solidus")
+        # 7. G3D-6 matches recomputed 1-D continuum skin and lies in (0, 0.5 * L16_DX3D_M).
         a6 = attr_by_id["G3D-6_model627_subkilometer_skin_vs_l16_261cubed_cell"]
-        (0.0 < Float64(a6["primary_value"]) < 0.5 * L16_DX3D_M) ||
-            push!(errs, "G3D-6 Model 627 1-D outer skin must lie in (0, 0.5 * L16_DX3D_M)")
+        e627 = only(filter(e -> e[1] == "l16_627_sph_nx101", SUITE_CASES))
+        exp_skin_m = solve_suite_entry_1d(e627).d_shell_phi10_m
+        (
+            0.0 < Float64(a6["primary_value"]) < 0.5 * L16_DX3D_M &&
+            isapprox(Float64(a6["primary_value"]), exp_skin_m; rtol=1.0e-6)
+        ) || push!(
+            errs,
+            "G3D-6 Model 627 1-D outer skin must match solve_suite_entry_1d and lie in (0, 0.5 * L16_DX3D_M)",
+        )
     end
 
     return isempty(errs), errs
@@ -1978,9 +2117,9 @@ function write_synthetic_suite_dir(out_dir::String)::Nothing
         rmse = 8.0 * h_fac
         t_pk_ereb = s1.T_peak_K + 2.0 * h_fac
         t_fn_ereb = s1.T_centre_final + 1.5 * h_fac
-        f_ereb = clamp(s1.F_max, 0.0, 1.0)
+        f_ereb = tg == "geom_small_l2c_sph_nx101" ? 0.0 : clamp(s1.F_max, 0.0, 1.0)
         cls_ereb = classify_melt_regime(f_ereb)
-        sh40_ereb = clamp(s1.d_shell_phi40_frac + 0.002 * h_fac, 0.0, 1.0)
+        sh40_ereb = clamp(max(s1.d_shell_phi40_frac - 0.005 * h_fac, 0.015), 0.0, 1.0)
         row = join(
             [
                 tg,
