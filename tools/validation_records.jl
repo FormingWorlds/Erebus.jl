@@ -719,8 +719,8 @@ function render_validation_markdown_block(data::Dict{String,Any})::String
         "| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |",
     ]
     for m in data["metrics"]
-        case_str = String(m["case"])
-        desc_str = String(m["description"])
+        case_str = replace(String(m["case"]), "|" => "\\|")
+        desc_str = replace(String(m["description"]), "|" => "\\|")
         nx_str = Int(m["nx"]) > 0 ? string(Int(m["nx"])) : "1D"
         val_str = @sprintf("%.4e", Float64(m["value"]))
         ref_str = @sprintf("%.4e", Float64(m["reference"]))
@@ -730,7 +730,8 @@ function render_validation_markdown_block(data::Dict{String,Any})::String
         else
             @sprintf("atol=%.2e, rtol=%.2e", Float64(m["atol"]), Float64(m["rtol"]))
         end
-        unit_str = isempty(String(m["units"])) ? "dimensionless" : String(m["units"])
+        raw_unit = isempty(String(m["units"])) ? "dimensionless" : String(m["units"])
+        unit_str = replace(raw_unit, "|" => "\\|")
         stat_str = String(m["status"])
         push!(
             lines,

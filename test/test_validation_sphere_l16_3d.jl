@@ -41,6 +41,9 @@ const S3_SUITE_RECORD = normpath(
         R_p = 10_000.0
         k_sil = 3.0
         H_vol = 1.8e-4
+        res80 = S3V.verify_steady_heating_parabola(;
+            R_p=R_p, k_sil=k_sil, H_vol=H_vol, T_surf=290.0, Nr=80
+        )
         res = S3V.verify_steady_heating_parabola(;
             R_p=R_p, k_sil=k_sil, H_vol=H_vol, T_surf=290.0, Nr=160
         )
@@ -48,9 +51,16 @@ const S3_SUITE_RECORD = normpath(
         dt_sph_exact = H_vol * R_p^2 / (6.0 * k_sil)
         @test isapprox(res.dT_cyl_centre_K, dt_cyl_exact; rtol=1.0e-4)
         @test isapprox(res.dT_sph_centre_K, dt_sph_exact; rtol=1.0e-4)
+        @test isapprox(
+            (res.dT_cyl_centre_K - dt_cyl_exact) / dt_cyl_exact, 9.77e-6; atol=5.0e-8
+        )
+        @test isapprox(res.dT_cyl_centre_K - dt_cyl_exact, 0.0146; atol=1.0e-4)
+        @test isapprox(res.dT_sph_centre_K - dt_sph_exact, 0.0098; atol=1.0e-4)
         @test isapprox(res.cyl_to_sph_ratio, 1.5; atol=1.0e-12)
         @test isapprox(res.cyl_rel_l2, 1.69e-5; atol=2.0e-7)
         @test isapprox(res.sph_rel_l2, 2.04e-5; atol=2.0e-7)
+        @test isapprox(res80.cyl_rel_l2 / res.cyl_rel_l2, 4.0; atol=0.05)
+        @test isapprox(res80.sph_rel_l2 / res.sph_rel_l2, 4.0; atol=0.05)
         @test res.cyl_rel_l2 <= 1.0e-4
         @test res.sph_rel_l2 <= 1.0e-4
 
@@ -59,9 +69,15 @@ const S3_SUITE_RECORD = normpath(
         @test 0.45 <= abs(res.cyl_to_sph_ratio - 2.0) <= 0.55
         @test 900.0 <= res.dT_sph_centre_K < res.dT_cyl_centre_K <= 1600.0
 
-        # Fundamental cylindrical Bessel vs spherical conductive decay eigenvalue ratio pi^2 / j_01^2.
+        # Fundamental cylindrical Bessel vs spherical conductive decay eigenvalue ratio on 1-D PDE solver.
         j01 = 2.404825557695773
+        eig = S3V.ICV.verify_conductive_cooling_eigenvalues()
         @test isapprox(pi^2 / j01^2, 1.7066; atol=1.0e-4)
+        @test isapprox(eig.sph_to_cyl_rate_ratio, 1.7066; atol=5.0e-3)
+        tau_diff_100km_myr =
+            (100_000.0^2 / (pi^2 * (S3V.K_SIL_REF / S3V.RHOCP_SIL_REF))) /
+            (1.0e6 * S3V.JULIAN_YEAR_S)
+        @test 35.0 <= tau_diff_100km_myr <= 36.0
     end
 
     @testset "Melt-fraction class thresholds, TOML writer contracts, and 5.85e-5 preflight" begin
@@ -175,6 +191,12 @@ const S3_SUITE_RECORD = normpath(
             @test !S3V.metric_passes(
                 abs(rel_shift), 0.0, S3V.metric_limit("preflight_l16_heating_rel_err")
             )
+            @test S3V.uses_final_epoch_target("geom_hot_l0_sph_nx101", 0)
+            @test S3V.uses_final_epoch_target("l16_623_sph_nx101", 623)
+            @test !S3V.uses_final_epoch_target("l16_624_sph_nx101", 624)
+            ratio_cai = S3V._effective_1d_ratio_al(1.0, true, 0.0)
+            @test isapprox(ratio_cai, 1.0898; atol=5.0e-4)
+            @test isapprox((ratio_cai - 1.0) * 100.0, 8.98; atol=0.05)
         end
     end
 
@@ -190,6 +212,14 @@ const S3_SUITE_RECORD = normpath(
         @test 200.0 <= bench.metrics["geom_l0_disk_minus_sphere_tfinal_K"] <= 300.0
         @test isapprox(bench.metrics["l16_solid_fmax"], 0.0; atol=1.0e-6)
         @test 0.08 <= bench.metrics["l16_solid_shell_phi40_frac"] <= 0.28
+        @test isapprox(bench.metrics["l16_solid_shell_phi40_frac"], 0.2122; atol=5.0e-4)
+        @test isapprox(refs["l16_solid_shell_phi40_frac"], 0.2234; atol=5.0e-4)
+        @test isapprox(
+            refs["l16_solid_shell_phi40_frac"] -
+            bench.metrics["l16_solid_shell_phi40_frac"],
+            0.011;
+            atol=1.0e-3,
+        )
         @test bench.diagnostics.solid_phi_centre <= 0.05
         @test bench.diagnostics.max_air_drift_K <= 1.0
         @test 0.45 <= bench.metrics["l16_magma_fmax"] <= 0.90
@@ -323,7 +353,22 @@ const S3_SUITE_RECORD = normpath(
             end
             ok_ad, errs_ad = S3V.check_suite_record_static(p_no_ad; check_doc_sync=false)
             @test !ok_ad
-            @test any(e -> occursin("G3D-1..G3D-6", e), errs_ad)
+            @test any(e -> occursin("G3D-1", e) && occursin("G3D-6", e), errs_ad)
+
+            # Negative control 2b: tamper case_summaries F_max_erebus without updating melt_class metric.
+            raw_bad_cs = TOML.parsefile(suite_rec)
+            for cs in raw_bad_cs["case_summaries"]
+                if cs["tag"] == "l16_618_sph_nx101"
+                    cs["F_max_erebus"] = 0.65
+                end
+            end
+            p_bad_cs = joinpath(dir, "bad_cs.toml")
+            open(p_bad_cs, "w") do io
+                TOML.print(io, raw_bad_cs)
+            end
+            ok_bcs, errs_bcs = S3V.check_suite_record_static(p_bad_cs; check_doc_sync=false)
+            @test !ok_bcs
+            @test any(e -> occursin("melt_class_l16_618_sph_nx101", e), errs_bcs)
 
             raw_bad_diff = TOML.parsefile(suite_rec)
             raw_bad_diff["attributed_differences"][1]["difference"] += 10.0
@@ -439,18 +484,39 @@ const S3_SUITE_RECORD = normpath(
         @test isapprox(Float64(g2["primary_value"]), 0.0573; atol=2.0e-4)
         @test isapprox(Float64(g2["comparison_value"]), 0.0000; atol=1.0e-6)
         @test isapprox(Float64(g2["difference"]), 0.0573; atol=2.0e-4)
+        @test isapprox(
+            Float64(cs_by_tag["geom_small_l2c_disk_nx101"]["F_max_1d"]), 0.2248; atol=5.0e-4
+        )
+        @test isapprox(
+            Float64(cs_by_tag["geom_small_l2c_sph_nx101"]["F_max_1d"]), 0.0796; atol=5.0e-4
+        )
+        @test isapprox(
+            Float64(cs_by_tag["geom_small_l2c_disk_nx101"]["T_peak_1d_K"]) -
+            Float64(cs_by_tag["geom_small_l2c_sph_nx101"]["T_peak_1d_K"]),
+            80.85;
+            atol=0.05,
+        )
 
         g3 = ad_by_id["G3D-3_hot_50km_15myr_eigenmode_cooling_separation"]
         @test isapprox(Float64(g3["primary_value"]), 1533.26; atol=0.05)
         @test isapprox(Float64(g3["comparison_value"]), 1139.30; atol=0.05)
         @test isapprox(Float64(g3["difference"]), 393.96; atol=0.05)
+        @test 100.0 <= Float64(g1["difference"]) <= 200.0
+        @test 300.0 <= Float64(g3["difference"]) <= 500.0
 
         g4 = ad_by_id["G3D-4_model623_9p55myr_soft_turb_vs_fig11_stokes_plumes"]
         @test isapprox(Float64(g4["primary_value"]), 1676.91; atol=0.05)
         @test isapprox(Float64(g4["comparison_value"]), 1579.0; atol=0.05)
         @test isapprox(Float64(g4["difference"]), 97.91; atol=0.05)
+        @test 60.0 <= Float64(g4["difference"]) <= 140.0
         @test isapprox(
             Float64(cs_by_tag["l16_623_sph_nx101"]["T_final_1d_K"]), 1679.23; atol=0.05
+        )
+        @test isapprox(
+            Float64(cs_by_tag["l16_626_sph_nx101"]["T_peak_1d_K"]), 1780.0; atol=0.5
+        )
+        @test isapprox(
+            Float64(cs_by_tag["l16_623_sph_nx101"]["T_peak_1d_K"]), 2159.0; atol=0.5
         )
 
         g5 = ad_by_id["G3D-5_model624_solidus_straddle_chondritic_vs_silicate_norm"]

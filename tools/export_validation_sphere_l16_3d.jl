@@ -92,10 +92,7 @@ function metric_description(id::AbstractString)::String
     startswith(id, "profile_rmse_1d_") &&
         return "Radial temperature profile RMSE between 2-D/3-D Erebus.jl and matched 1-D radial FV reference at target epoch (Nx=$(nx))"
     if startswith(id, "dt_target_1d_")
-        use_final =
-            occursin("_hot_l0_", id) ||
-            any(m -> occursin("_$(m)_", id), (620, 623, 625, 626))
-        epoch_lbl = use_final ? "target-epoch final" : "peak"
+        epoch_lbl = S3V.uses_final_epoch_target(id) ? "target-epoch final" : "peak"
         return "Absolute $(epoch_lbl) interior temperature difference |T(Erebus) - T(1D-FV)| (Nx=$(nx))"
     end
     startswith(id, "dt_geom_shift_1d_") &&
@@ -615,7 +612,7 @@ function write_suite_record(
                 set_m!("energy_res_$(tg)", r.energy_res_erebus, tg, nx)
             else
                 set_m!("profile_rmse_1d_$(tg)", r.profile_rmse_1d_K, tg, nx)
-                dt_val = if occursin("_hot_l0_", tg)
+                dt_val = if S3V.uses_final_epoch_target(tg, mid)
                     abs(r.T_final_erebus_K - r.T_final_1d_K)
                 else
                     abs(r.T_peak_erebus_K - r.T_peak_1d_K)
@@ -624,7 +621,7 @@ function write_suite_record(
             end
         else
             set_m!("melt_class_$(tg)", r.melt_class_erebus, tg, nx)
-            dt_val = if mid in (620, 623, 625, 626)
+            dt_val = if S3V.uses_final_epoch_target(tg, mid)
                 abs(r.T_final_erebus_K - r.T_final_1d_K)
             else
                 abs(r.T_peak_erebus_K - r.T_peak_1d_K)

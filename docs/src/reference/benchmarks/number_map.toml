@@ -2549,3 +2549,98 @@ test_name = "test_validation_sphere_l16_3d.jl"
 page = "validation/sphere_l16_3d.md"
 number = "0.4954"
 test_name = "test_validation_sphere_l16_3d.jl"
+
+[[entry]]
+page = "validation/sphere_l16_3d.md"
+number = "35.0"
+test_name = "test_validation_sphere_l16_3d.jl"
+
+[[entry]]
+page = "validation/sphere_l16_3d.md"
+number = "4.0"
+test_name = "test_validation_sphere_l16_3d.jl"
+
+[[entry]]
+page = "validation/sphere_l16_3d.md"
+number = "9.77e-6"
+test_name = "test_validation_sphere_l16_3d.jl"
+
+[[entry]]
+page = "validation/sphere_l16_3d.md"
+number = "0.0146"
+test_name = "test_validation_sphere_l16_3d.jl"
+
+[[entry]]
+page = "validation/sphere_l16_3d.md"
+number = "0.0098"
+test_name = "test_validation_sphere_l16_3d.jl"
+
+[[entry]]
+page = "validation/sphere_l16_3d.md"
+number = "1.0898"
+test_name = "test_validation_sphere_l16_3d.jl"
+
+[[entry]]
+page = "validation/sphere_l16_3d.md"
+number = "8.98"
+test_name = "test_validation_sphere_l16_3d.jl"
+
+[[entry]]
+page = "validation/sphere_l16_3d.md"
+number = "0.2122"
+test_name = "test_validation_sphere_l16_3d.jl"
+
+[[entry]]
+page = "validation/sphere_l16_3d.md"
+number = "0.2234"
+test_name = "test_validation_sphere_l16_3d.jl"
+
+[[entry]]
+page = "validation/sphere_l16_3d.md"
+number = "0.011"
+test_name = "test_validation_sphere_l16_3d.jl"
+
+[[entry]]
+page = "validation/sphere_l16_3d.md"
+number = "0.2248"
+test_name = "test_validation_sphere_l16_3d.jl"
+
+[[entry]]
+page = "validation/sphere_l16_3d.md"
+number = "0.0796"
+test_name = "test_validation_sphere_l16_3d.jl"
+
+[[entry]]
+page = "validation/sphere_l16_3d.md"
+number = "80.85"
+test_name = "test_validation_sphere_l16_3d.jl"
+
+[[entry]]
+page = "validation/sphere_l16_3d.md"
+number = "1780.0"
+test_name = "test_validation_sphere_l16_3d.jl"
+
+[[entry]]
+page = "validation/sphere_l16_3d.md"
+number = "2159.0"
+test_name = "test_validation_sphere_l16_3d.jl"
+
+[[entry]]
+page = "validation/sphere_l16_3d.md"
+number = "100.0"
+test_name = "test_validation_sphere_l16_3d.jl"
+
+[[entry]]
+page = "validation/sphere_l16_3d.md"
+number = "300.0"
+test_name = "test_validation_sphere_l16_3d.jl"
+
+[[entry]]
+page = "validation/sphere_l16_3d.md"
+number = "60.0"
+test_name = "test_validation_sphere_l16_3d.jl"
+
+[[entry]]
+page = "validation/sphere_l16_3d.md"
+number = "140.0"
+test_name = "test_validation_sphere_l16_3d.jl"

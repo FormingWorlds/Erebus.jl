@@ -1,6 +1,7 @@
 # test/test_tooling.jl
 # Self-tests for developer tooling and linter infrastructure.
 
+using Markdown
 using Test
 using TOML
 
@@ -349,5 +350,37 @@ end
             @test ok5 == false
             @test any(occursin("[COORDS_GUARD_RATCHET]", e) for e in errs5)
         end
+    end
+
+    @testset "render_validation_markdown_block escapes pipe characters in descriptions" begin
+        mock_record = Dict{String,Any}(
+            "metadata" => Dict{String,Any}(
+                "id" => "mock_pipe_rec",
+                "src_commit" => repeat("a", 40),
+                "config_sha256" => repeat("b", 64),
+            ),
+            "metrics" => Any[Dict{String,Any}(
+                "case" => "c1",
+                "description" => "Absolute difference |T(Erebus) - T(1D-FV)| (Nx=65)",
+                "nx" => 65,
+                "value" => 1.25,
+                "reference" => 0.0,
+                "atol" => 5.0,
+                "rtol" => 0.0,
+                "comparison" => "le_atol",
+                "units" => "K",
+                "status" => "PASS",
+            )],
+        )
+        md_block = render_validation_markdown_block(mock_record)
+        table_lines = filter(l -> startswith(l, "|"), split(md_block, "\n"))
+        parsed_md = Markdown.parse(join(table_lines, "\n"))
+        tbl = only(filter(x -> x isa Markdown.Table, parsed_md.content))
+        @test length(tbl.rows) == 2
+        @test all(length(row) == 8 for row in tbl.rows)
+        html_out = Markdown.html(parsed_md)
+        @test occursin("|T&#40;Erebus&#41; - T&#40;1D-FV&#41;|", html_out)
+        @test occursin(">K<", html_out)
+        @test occursin("<strong>PASS</strong>", html_out)
     end
 end

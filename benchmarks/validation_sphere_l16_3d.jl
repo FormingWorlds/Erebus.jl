@@ -865,7 +865,7 @@ end
     preflight_l16_heating(cfg::SimulationConfig) -> NamedTuple
 
 Run 2 steps of `cfg` and compare live rock-marker adiabatic `26Al` heating rate `dT/dt` [K/s]
-against the closed-form step-average decay power and exterior air boundary temperature.
+against the closed-form instantaneous decay power and exterior air boundary temperature.
 
 # Parameters
 - `cfg::SimulationConfig`: Configuration to preflight.
@@ -1327,6 +1327,26 @@ function evaluate_sphere_l16_3d_benchmark()::NamedTuple
 end
 
 """
+    uses_final_epoch_target(tag, model_id=0) -> Bool
+
+Return `true` when `dt_target_1d_*` compares target-epoch final interior temperatures rather
+than peak interior temperatures (`50` km `Hot` `L0` cooling runs and early-formed magma-ocean
+`Models 620, 623, 625, 626`).
+
+# Parameters
+- `tag::AbstractString`: Suite case tag or metric identifier.
+- `model_id::Integer`: Optional integer model identifier (`0` when inferred from `tag`).
+
+# Returns
+- `Bool`: `true` for target-epoch final temperature comparison, `false` for peak comparison.
+"""
+function uses_final_epoch_target(tag::AbstractString, model_id::Integer=0)::Bool
+    return occursin("_hot_l0_", tag) ||
+           (model_id in (620, 623, 625, 626)) ||
+           any(m -> occursin("_$(m)_", tag), (620, 623, 625, 626))
+end
+
+"""
     suite_case_metrics(entry) -> Vector{String}
 
 Return the ordered metric IDs associated with a single `SUITE_CASES` tuple `entry`.
@@ -1441,7 +1461,7 @@ function metric_limit(id::AbstractString)::NamedTuple
 
     if startswith(id, "profile_rmse_1d_")
         nx = metric_nx(id)
-        cap = occursin("_l2c_", id) ? 35.0 : (nx >= 161 ? 18.0 : (nx >= 101 ? 25.0 : 35.0))
+        cap = nx >= 161 ? 18.0 : (nx >= 101 ? 25.0 : 35.0)
         return (; atol=cap, rtol=0.0, comparison="le_atol")
     end
     if startswith(id, "dt_target_1d_")
@@ -1473,7 +1493,7 @@ function metric_passes(val::Real, ref::Real, lim::NamedTuple)::Bool
     (!isfinite(val) || !isfinite(ref)) && return false
     v, r = Float64(val), Float64(ref)
     if lim.comparison == "le_atol"
-        return r == 0.0 && 0.0 <= v <= lim.atol
+        return isapprox(r, 0.0; atol=1.0e-15) && 0.0 <= v <= lim.atol
     elseif lim.comparison == "isapprox"
         return isapprox(v, r; atol=lim.atol, rtol=lim.rtol)
     end
@@ -1862,10 +1882,13 @@ function check_suite_record_static(
 
     attrs = get(raw, "attributed_differences", nothing)
     attr_by_id = Dict{String,AbstractDict}()
+    req_short_ids = join(
+        (first(split(x, "_")) for x in REQUIRED_ATTRIBUTED_DIFFERENCE_IDS), ", "
+    )
     if !(attrs isa Vector) || length(attrs) != length(REQUIRED_ATTRIBUTED_DIFFERENCE_IDS)
         push!(
             errs,
-            "Suite record must contain [[attributed_differences]] entries for G3D-1..G3D-6",
+            "Suite record must contain [[attributed_differences]] entries for ($req_short_ids)",
         )
     else
         valid_cases = Set(e[1] for e in SUITE_CASES)
@@ -1926,7 +1949,10 @@ function check_suite_record_static(
     cs_list = get(raw, "case_summaries", nothing)
     cs_by_tag = Dict{String,AbstractDict}()
     if !(cs_list isa Vector) || length(cs_list) != length(SUITE_CASES)
-        push!(errs, "Suite record must contain [[case_summaries]] for all 20 SUITE_CASES")
+        push!(
+            errs,
+            "Suite record must contain [[case_summaries]] for all $(length(SUITE_CASES)) SUITE_CASES",
+        )
     else
         for (k, cs) in enumerate(cs_list)
             if !(cs isa AbstractDict) || !haskey(cs, "tag")
@@ -1963,7 +1989,7 @@ function check_suite_record_static(
             cs = cs_by_tag[tg]
             dt_id = "dt_target_1d_$(tg)"
             if haskey(val_map, dt_id)
-                exp_dt = if occursin("_hot_l0_", tg) || mid in (620, 623, 625, 626)
+                exp_dt = if uses_final_epoch_target(tg, mid)
                     abs(Float64(cs["T_final_erebus_K"]) - Float64(cs["T_final_1d_K"]))
                 else
                     abs(Float64(cs["T_peak_erebus_K"]) - Float64(cs["T_peak_1d_K"]))
@@ -1972,6 +1998,37 @@ function check_suite_record_static(
                     errs, "Metric '$dt_id' does not match case_summaries temperatures"
                 )
             end
+            mc_id = "melt_class_$(tg)"
+            if haskey(val_map, mc_id)
+                f_cs = Float64(cs["F_max_erebus"])
+                if !(0.0 <= f_cs <= 1.0)
+                    push!(errs, "case_summaries['$tg'].F_max_erebus ($f_cs) outside [0, 1]")
+                else
+                    exp_mc = classify_melt_regime(f_cs)
+                    isapprox(val_map[mc_id], exp_mc; atol=1.0e-12) || push!(
+                        errs,
+                        "Metric '$mc_id' does not match case_summaries F_max_erebus",
+                    )
+                end
+            end
+            sh_id = "shell_phi40_$(tg)"
+            if haskey(val_map, sh_id)
+                isapprox(val_map[sh_id], Float64(cs["shell_phi40_erebus"]); atol=1.0e-12) ||
+                    push!(
+                        errs,
+                        "Metric '$sh_id' does not match case_summaries shell_phi40_erebus",
+                    )
+            end
+        end
+        sh_shift_id = "dt_geom_shift_1d_geom_small_l2c_sph_nx101"
+        if haskey(val_map, sh_shift_id)
+            exp_shift =
+                Float64(cs_by_tag["geom_small_l2c_disk_nx101"]["T_peak_erebus_K"]) -
+                Float64(cs_by_tag["geom_small_l2c_sph_nx101"]["T_peak_erebus_K"])
+            isapprox(val_map[sh_shift_id], exp_shift; atol=1.0e-6, rtol=1.0e-12) || push!(
+                errs,
+                "Metric '$sh_shift_id' does not match case_summaries T_peak_erebus_K",
+            )
         end
         # Non-zero porous-lid lower bound on 10 km L2c runs (prevents 0.0 from passing).
         for sh_id in (
