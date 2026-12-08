@@ -23,7 +23,16 @@ const RECORD_NOTE = "Validation of Erebus.jl 3-D spherical (spherical_metric = t
 """
     sphere_l16_3d_validation_module(hosts=(parentmodule(@__MODULE__), Main)) -> Module
 
-Return the `SphereL16ThreeDValidation` module from `hosts`.
+Return the loaded `SphereL16ThreeDValidation` module from `hosts`.
+
+# Parameters
+- `hosts::Tuple`: Candidate parent modules searched in order.
+
+# Returns
+- `Module`: The `SphereL16ThreeDValidation` benchmark module.
+
+# Raises
+- `ErrorException` if `SphereL16ThreeDValidation` is not defined in any module in `hosts`.
 """
 function sphere_l16_3d_validation_module(
     hosts::Tuple=(parentmodule(@__MODULE__), Main)
@@ -42,6 +51,15 @@ end
     metric_description(id) -> String
 
 Return the human-readable description of a metric id in the 3-D spherical and L16a records.
+
+# Parameters
+- `id::AbstractString`: Canonical metric identifier.
+
+# Returns
+- `String`: Human-readable metric description including grid `Nx`.
+
+# Raises
+- `ArgumentError` if `id` is not a recognized `sphere_l16_3d` metric identifier.
 """
 function metric_description(id::AbstractString)::String
     S3V = sphere_l16_3d_validation_module()
@@ -86,12 +104,44 @@ function metric_description(id::AbstractString)::String
     return throw(ArgumentError("Unknown sphere_l16_3d metric id '$id'"))
 end
 
+"""
+    _format_config_kv(key, v) -> String
+
+Serialize a `[config]` key-value entry `key => v` into canonical TOML line format.
+
+# Parameters
+- `key::String`: Configuration summary key.
+- `v`: Scalar float, integer, boolean, string, or vector value.
+
+# Returns
+- `String`: TOML line ending with `\\n`.
+"""
 function _format_config_kv(key::String, v)::String
     v isa Union{AbstractVector,AbstractString,Bool,Integer} &&
         return sprint(TOML.print, Dict(key => v))
     return "$key = $(repr(Float64(v)))\n"
 end
 
+"""
+    record_text(; kwargs...) -> String
+
+Format a complete `sphere_l16_3d` or `sphere_l16_3d_suite` validation record TOML string.
+
+# Parameters
+- `id`: Record metadata identifier.
+- `title`: Record title string.
+- `citation`: Reference citation string.
+- `comment`: Header comment line.
+- `src_commit`: 40-character lowercase `src/` commit SHA-1.
+- `config_sha256`: 64-character canonical configuration SHA-256 hex digest.
+- `summary`: Configuration summary dictionary.
+- `keys`: Ordered `[config]` key tuple.
+- `metrics`: Vector of metric named tuples.
+- `attributed_differences`: Optional vector of `[[attributed_differences]]` named tuples.
+
+# Returns
+- `String`: Serialized TOML document.
+"""
 function record_text(;
     id,
     title,
@@ -167,6 +217,24 @@ function record_text(;
     return String(take!(io))
 end
 
+"""
+    _write_validated(text, record_path, default_path; update_docs=true) -> Dict{String,Any}
+
+Validate `text` with `validate_record_dict`, write it to `record_path`, and synchronize
+`docs/src/validation/sphere_l16_3d.md` when writing to `default_path`.
+
+# Parameters
+- `text::String`: Serialized TOML record text.
+- `record_path::String`: Output `.toml` path.
+- `default_path::String`: Canonical record path triggering markdown table synchronization.
+- `update_docs::Bool`: Update `docs/src/validation/sphere_l16_3d.md` when `true`.
+
+# Returns
+- `Dict{String,Any}`: Parsed TOML dictionary.
+
+# Raises
+- `ErrorException` if `validate_record_dict` reports any schema or tolerance failure.
+"""
 function _write_validated(
     text::String, record_path::String, default_path::String; update_docs::Bool=true
 )
@@ -190,6 +258,20 @@ function _write_validated(
     return data
 end
 
+"""
+    _checked_commit(commit) -> String
+
+Verify that `commit` is a 40-character lowercase hexadecimal Git SHA-1.
+
+# Parameters
+- `commit::String`: Candidate Git commit hash.
+
+# Returns
+- `String`: Validated `commit`.
+
+# Raises
+- `DomainError` if `commit` does not match `^[0-9a-f]{40}\$`.
+"""
 function _checked_commit(commit::String)::String
     occursin(r"^[0-9a-f]{40}$", commit) || throw(
         DomainError(
@@ -202,7 +284,21 @@ end
 """
     write_sphere_l16_3d_record(record_path=DEFAULT_RECORD_PATH; src_commit=nothing, bench=nothing, accept_physics_change=false, update_docs=true) -> NamedTuple
 
-Run (or accept `bench`) and write `benchmarks/records/sphere_l16_3d.toml`.
+Run (or accept pre-evaluated `bench`) and write `benchmarks/records/sphere_l16_3d.toml`.
+
+# Parameters
+- `record_path::String`: Destination TOML file path.
+- `src_commit::Union{String,Nothing}`: Explicit 40-hex `src/` commit SHA-1, or `nothing`.
+- `bench`: Pre-computed output of `evaluate_sphere_l16_3d_benchmark()`, or `nothing`.
+- `accept_physics_change::Bool`: Allow overwriting values outside regression bands when `true`.
+- `update_docs::Bool`: Synchronize the validation markdown table when writing `DEFAULT_RECORD_PATH`.
+
+# Returns
+- `NamedTuple`: Benchmark evaluation result `bench`.
+
+# Raises
+- `DomainError` if `record_path` is empty or `src_commit` is malformed.
+- `ErrorException` if regression bands or reference tolerances fail.
 """
 function write_sphere_l16_3d_record(
     record_path::String=DEFAULT_RECORD_PATH;
@@ -251,7 +347,16 @@ end
 """
     read_suite_results(run_dir) -> Dict{String,NamedTuple}
 
-Read `result_<tag>.csv` rows for all 20 entries of `SUITE_CASES` from `run_dir`.
+Read and validate `result_<tag>.csv` rows for all 20 entries of `SUITE_CASES` from `run_dir`.
+
+# Parameters
+- `run_dir::String`: Directory holding `header.csv` and `result_<tag>.csv` files.
+
+# Returns
+- `Dict{String,NamedTuple}`: Parsed metrics keyed by suite case tag.
+
+# Raises
+- `ArgumentError` if any header, CSV file, metadata column, or thermal linear residual check fails.
 """
 function read_suite_results(run_dir::String)
     S3V = sphere_l16_3d_validation_module()
@@ -331,6 +436,18 @@ function read_suite_results(run_dir::String)
     return out
 end
 
+"""
+    _build_attributed_differences(res) -> Vector{NamedTuple}
+
+Construct the six `[[attributed_differences]]` entries (`G3D-1` to `G3D-6`) from parsed
+suite results `res`.
+
+# Parameters
+- `res::Dict{String,NamedTuple}`: Output of `read_suite_results`.
+
+# Returns
+- `Vector{NamedTuple}`: Six attributed physical and grid-resolution difference records.
+"""
 function _build_attributed_differences(res::Dict{String,NamedTuple})
     S3V = sphere_l16_3d_validation_module()
     sm_sph = res["geom_small_l0_sph_nx101"]
@@ -342,7 +459,6 @@ function _build_attributed_differences(res::Dict{String,NamedTuple})
     m623 = res["l16_623_sph_nx101"]
     m624 = res["l16_624_sph_nx101"]
     m624_sil = res["l16_624_silnorm_sph_nx101"]
-    m627 = res["l16_627_sph_nx101"]
     fig11_tmax_K = 1579.0
 
     mk(id, case, mech, units, pl, pv, cl, cv) = (;
@@ -414,7 +530,9 @@ function _build_attributed_differences(res::Dict{String,NamedTuple})
             "1-D unsintered cold outer skin on 170 km Model 627 is sub-kilometer (< 0.5 dx_3D), below the 1923.1 m cell width of the fixed 500 km 261^3 3-D grid in Lichtenberg et al. (2016a, Section 2.5)",
             "m",
             "1-D spherical unsintered outer skin d_shell(phi > 0.10) on Model 627",
-            m627.shell_phi10_1d_m,
+            S3V.solve_suite_entry_1d(
+                only(filter(e -> e[1] == "l16_627_sph_nx101", S3V.SUITE_CASES))
+            ).d_shell_phi10_m,
             "Lichtenberg et al. (2016a) fixed 500 km 261^3 3-D grid cell width dx_3D",
             S3V.L16_DX3D_M,
         ),
@@ -425,6 +543,20 @@ end
     write_suite_record(run_dir; record_path=DEFAULT_SUITE_RECORD_PATH, src_commit=nothing, update_docs=true) -> Dict{String,Any}
 
 Assemble and validate `benchmarks/records/sphere_l16_3d_suite.toml` from `run_dir`.
+
+# Parameters
+- `run_dir::String`: Directory containing `header.csv` and all 20 `result_<tag>.csv` files.
+- `record_path::String`: Destination suite record TOML file path.
+- `src_commit::Union{String,Nothing}`: Explicit 40-hex `src/` commit SHA-1, or `nothing`.
+- `update_docs::Bool`: Synchronize the markdown table in `docs/src/validation/sphere_l16_3d.md`.
+
+# Returns
+- `Dict{String,Any}`: Parsed and validated TOML record dictionary.
+
+# Raises
+- `ArgumentError` if `run_dir` is incomplete or inconsistent.
+- `DomainError` if `src_commit` is malformed.
+- `ErrorException` if any suite metric fails its acceptance limit.
 """
 function write_suite_record(
     run_dir::String;
@@ -503,9 +635,24 @@ function write_suite_record(
 end
 
 """
-    run_export_cli(args=ARGS; src_commit=nothing, bench=nothing, check_clean_tree=true, dirty_status=nothing, update_docs=true, repo_root=normpath(joinpath(@__DIR__, ".."))) -> Int
+    run_export_cli(args=ARGS; src_commit=nothing, bench=nothing, check_clean_tree=true, dirty_status=nothing, update_docs=true, repo_root=...) -> Int
 
-Command-line entry point for exporting CI and Habrok suite 3-D spherical validation records.
+Command-line entry point for exporting CI and 20-case suite 3-D spherical validation records.
+
+# Parameters
+- `args::Vector{String}`: CLI argument vector.
+- `src_commit::Union{String,Nothing}`: Optional override for 40-hex `src/` commit SHA-1.
+- `bench`: Optional pre-evaluated live CI benchmark output.
+- `check_clean_tree::Bool`: Refuse export when `src/`, `benchmarks/`, or `tools/` is dirty.
+- `dirty_status::Union{String,Nothing}`: Optional synthetic `git status` string for tests.
+- `update_docs::Bool`: Update `docs/src/validation/sphere_l16_3d.md` table block when `true`.
+- `repo_root::String`: Repository root directory checked for clean working tree status.
+
+# Returns
+- `Int`: Exit code (`0` on success, `1` on dirty tree or failed check, `2` on usage error).
+
+# Raises
+- `DomainError` if an explicit `src_commit` or `record_path` fails domain validation.
 """
 function run_export_cli(
     args::Vector{String}=ARGS;

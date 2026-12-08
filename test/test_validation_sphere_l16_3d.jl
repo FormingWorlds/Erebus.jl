@@ -56,6 +56,10 @@ const S3_SUITE_RECORD = normpath(
         @test 0.45 <= abs(res.cyl_to_sph_ratio - 1.0) <= 0.55
         @test 0.45 <= abs(res.cyl_to_sph_ratio - 2.0) <= 0.55
         @test 900.0 <= res.dT_sph_centre_K < res.dT_cyl_centre_K <= 1600.0
+
+        # Fundamental cylindrical Bessel vs spherical conductive decay eigenvalue ratio pi^2 / j_01^2.
+        j01 = 2.404825557695773
+        @test isapprox(pi^2 / j01^2, 1.7066; atol=1.0e-4)
     end
 
     @testset "Melt-fraction class thresholds, TOML writer contracts, and 5.85e-5 preflight" begin
@@ -75,8 +79,29 @@ const S3_SUITE_RECORD = normpath(
             @test_throws ArgumentError S3V.write_sphere_l16_toml(bad_p; R_p=0.0)
             @test_throws ArgumentError S3V.write_sphere_l16_toml(bad_p; Nx=11)
             @test_throws ArgumentError S3V.write_sphere_l16_toml(bad_p; dt_yr=-5.0)
+            @test_throws ArgumentError S3V.write_sphere_l16_toml(
+                bad_p; t_form_yr=2.0e6, t_end_yr=1.0e6
+            )
             @test_throws ArgumentError S3V.write_sphere_l16_toml(bad_p; phi_init=-0.1)
             @test_throws ArgumentError S3V.write_sphere_l16_toml(bad_p; phi_init=0.90)
+            @test_throws ArgumentError S3V.write_sphere_l16_toml(
+                bad_p; surface_temperature="invalid"
+            )
+            @test_throws ArgumentError S3V.write_sphere_l16_toml(bad_p; L_box_factor=1.5)
+            @test_throws ArgumentError S3V.metric_limit("unknown_metric")
+            @test_throws ArgumentError S3E.metric_description("unknown_metric")
+            @test !S3V.metric_passes(
+                NaN, 0.0, S3V.metric_limit("preflight_l16_heating_rel_err")
+            )
+
+            # Large molten spheres (R_p >= 140 km) automatically widen L = 3.0 R_p with sticky_air.
+            p140 = joinpath(dir, "l16_140.toml")
+            S3V.write_sphere_l16_toml(
+                p140; R_p=140_000.0, t_form_yr=0.5e6, t_end_yr=15.5e6, melting_active=true
+            )
+            cfg_140 = Erebus.load_config(p140)
+            @test isapprox(cfg_140.grid.xsize, 3.0 * 140_000.0; rtol=1.0e-12)
+            @test cfg_140.thermodynamics.surface_temperature === :sticky_air
 
             p585 = joinpath(dir, "l16_585.toml")
             S3V.write_sphere_l16_toml(
@@ -184,7 +209,7 @@ const S3_SUITE_RECORD = normpath(
         @test any(c -> c.id == "sphere_l16_3d", VALIDATION_CASES)
         @test any(c -> c.id == "sphere_l16_3d_suite", STATIC_VALIDATION_CASES)
 
-        # Live exporter round-trip and dirty-tree / invalid-CLI guards.
+        # Live exporter round-trip and dirty-tree / regression-band / invalid-CLI guards.
         mktempdir() do dir
             out_rec = joinpath(dir, "ci_export.toml")
             rc = S3E.run_export_cli(
@@ -198,6 +223,41 @@ const S3_SUITE_RECORD = normpath(
             ok_rep, errs_rep = S3V.check_validation_reproducibility(bench, out_rec)
             @test ok_rep
             @test isempty(errs_rep)
+            @test_throws DomainError S3V.check_validation_reproducibility(bench, "")
+            ok_miss, _ = S3V.check_validation_reproducibility(
+                bench, joinpath(dir, "missing.toml")
+            )
+            @test !ok_miss
+
+            # Regression-band refusal without --accept-physics-change, then acceptance with flag.
+            drifted_metrics = copy(bench.metrics)
+            drifted_metrics["geom_l0_sphere_tfinal_K"] += 10.0
+            drifted_bench = merge(bench, (; metrics=drifted_metrics))
+            @test S3E.run_export_cli(
+                [out_rec];
+                bench=drifted_bench,
+                src_commit=S3V.current_src_commit(),
+                check_clean_tree=false,
+                update_docs=false,
+            ) == 1
+            @test S3E.run_export_cli(
+                ["--accept-physics-change", out_rec];
+                bench=drifted_bench,
+                src_commit=S3V.current_src_commit(),
+                check_clean_tree=false,
+                update_docs=false,
+            ) == 0
+            @test S3E.run_export_cli(
+                [out_rec];
+                bench=bench,
+                src_commit=S3V.current_src_commit(),
+                check_clean_tree=true,
+                dirty_status="M src/config.jl",
+                update_docs=false,
+            ) == 1
+            @test_throws DomainError S3E.run_export_cli(
+                [out_rec]; bench=bench, src_commit="bad_sha", check_clean_tree=false
+            )
             @test S3E.run_export_cli(["--unknown-flag"]) == 2
         end
     end
@@ -260,6 +320,29 @@ const S3_SUITE_RECORD = normpath(
             @test !ok_bd
             @test any(e -> occursin("difference", e), errs_bd)
 
+            # Negative control 3: break G3D-6 sub-kilometer skin bound (>= 0.5 * L16_DX3D_M).
+            raw_bad_g6 = TOML.parsefile(suite_rec)
+            for a in raw_bad_g6["attributed_differences"]
+                if startswith(String(a["id"]), "G3D-6")
+                    a["primary_value"] = 1500.0
+                    a["difference"] = 1500.0 - Float64(a["comparison_value"])
+                end
+            end
+            p_bad_g6 = joinpath(dir, "bad_g6.toml")
+            open(p_bad_g6, "w") do io
+                TOML.print(io, raw_bad_g6)
+            end
+            ok_g6, errs_g6 = S3V.check_suite_record_static(p_bad_g6; check_doc_sync=false)
+            @test !ok_g6
+            @test any(e -> occursin("G3D-6", e), errs_g6)
+
+            @test S3E.run_export_cli(
+                ["--accept-physics-change", "--suite", syn_dir, suite_rec];
+                check_clean_tree=false,
+            ) == 2
+            @test_throws ArgumentError S3E.read_suite_results(joinpath(dir, "no_such_dir"))
+            @test_throws DomainError S3V.check_suite_record_static("")
+
             # Runner CLI unit tests (--smoke mode across --prepare, --run-case, --write-1d).
             runner_mod = Module(:SphereL16RunnerTest)
             Core.eval(runner_mod, :(include(x) = Base.include($runner_mod, x)))
@@ -269,10 +352,17 @@ const S3_SUITE_RECORD = normpath(
             )
             run_fn = Base.invokelatest(getfield, runner_mod, :run_cli)
             @test Base.invokelatest(run_fn, String[]) == 2
+            @test Base.invokelatest(run_fn, ["--smoke"]) == 2
             @test Base.invokelatest(run_fn, ["--bad-flag"]) == 2
             work_dir = joinpath(dir, "runner_work")
-            @test Base.invokelatest(run_fn, ["--prepare", work_dir, "--smoke"]) == 0
+            repo_root = normpath(joinpath(@__DIR__, ".."))
+            @test Base.invokelatest(
+                run_fn, ["--prepare", work_dir, "--erebus-root", repo_root, "--smoke"]
+            ) == 0
             @test isfile(joinpath(work_dir, "submit_habrok_sphere_l16_3d.slurm"))
+            @test Base.invokelatest(
+                run_fn, ["--run-case", work_dir, "bad_tag", "--smoke"]
+            ) == 1
             @test Base.invokelatest(
                 run_fn, ["--run-case", work_dir, "geom_small_l0_sph_nx65", "--smoke"]
             ) == 0
@@ -283,12 +373,62 @@ const S3_SUITE_RECORD = normpath(
             @test isfile(joinpath(work_dir, "results", "ref1d_summary.csv"))
         end
 
-        # Verify committed Habrok 20-case suite record, CLI static check, and 4 SVG assets.
+        # Verify committed Habrok 20-case suite record, pinned numbers, CLI check, and 4 SVGs.
         @test isfile(S3_SUITE_RECORD)
         ok_comm, errs_comm = S3V.check_suite_record_static(S3_SUITE_RECORD)
         @test ok_comm
         @test isempty(errs_comm)
         @test run_validation_cli(["--check", S3_SUITE_RECORD]) == 0
+
+        suite_raw = TOML.parsefile(S3_SUITE_RECORD)
+        m_by_id = Dict(String(m["id"]) => Float64(m["value"]) for m in suite_raw["metrics"])
+        @test isapprox(m_by_id["profile_rmse_1d_geom_small_l0_sph_nx65"], 1.98; atol=0.02)
+        @test isapprox(m_by_id["profile_rmse_1d_geom_small_l0_sph_nx101"], 0.77; atol=0.02)
+        @test isapprox(m_by_id["profile_rmse_1d_geom_small_l0_sph_nx161"], 0.46; atol=0.02)
+        @test isapprox(m_by_id["profile_rmse_1d_geom_small_l0_disk_nx101"], 1.50; atol=0.02)
+        @test isapprox(
+            m_by_id["dt_geom_shift_1d_geom_small_l2c_sph_nx101"], 70.32; atol=0.05
+        )
+        @test isapprox(m_by_id["dt_target_1d_l16_623_sph_nx101"], 2.32; atol=0.05)
+
+        ad_by_id = Dict(String(a["id"]) => a for a in suite_raw["attributed_differences"])
+        g1 = ad_by_id["G3D-1_small_10km_disk_over_sphere_peak_excess"]
+        @test isapprox(Float64(g1["primary_value"]), 1029.90; atol=0.05)
+        @test isapprox(Float64(g1["comparison_value"]), 888.69; atol=0.05)
+        @test isapprox(Float64(g1["difference"]), 141.20; atol=0.05)
+
+        g2 = ad_by_id["G3D-2_small_10km_l2c_melt_suppression_in_3d"]
+        @test isapprox(Float64(g2["primary_value"]), 0.0573; atol=2.0e-4)
+        @test isapprox(Float64(g2["comparison_value"]), 0.0000; atol=1.0e-6)
+        @test isapprox(Float64(g2["difference"]), 0.0573; atol=2.0e-4)
+
+        g3 = ad_by_id["G3D-3_hot_50km_15myr_eigenmode_cooling_separation"]
+        @test isapprox(Float64(g3["primary_value"]), 1533.26; atol=0.05)
+        @test isapprox(Float64(g3["comparison_value"]), 1139.30; atol=0.05)
+        @test isapprox(Float64(g3["difference"]), 393.96; atol=0.05)
+
+        g4 = ad_by_id["G3D-4_model623_9p55myr_soft_turb_vs_fig11_stokes_plumes"]
+        @test isapprox(Float64(g4["primary_value"]), 1676.91; atol=0.05)
+        @test isapprox(Float64(g4["comparison_value"]), 1579.0; atol=0.05)
+        @test isapprox(Float64(g4["difference"]), 97.91; atol=0.05)
+        @test isapprox(Float64(g4["primary_value"]) + 2.32, 1679.23; atol=0.05)
+
+        g5 = ad_by_id["G3D-5_model624_solidus_straddle_chondritic_vs_silicate_norm"]
+        @test isapprox(Float64(g5["primary_value"]), 1440.12; atol=0.05)
+        @test isapprox(Float64(g5["comparison_value"]), 1362.52; atol=0.05)
+        @test isapprox(Float64(g5["difference"]), 77.60; atol=0.05)
+        @test isapprox(Float64(g5["primary_value"]) + 0.01, 1440.13; atol=0.05)
+
+        g6 = ad_by_id["G3D-6_model627_subkilometer_skin_vs_l16_261cubed_cell"]
+        @test isapprox(Float64(g6["primary_value"]), 894.19; atol=0.05)
+        @test isapprox(Float64(g6["comparison_value"]), 1923.08; atol=0.05)
+        @test isapprox(Float64(g6["difference"]), -1028.89; atol=0.05)
+
+        # Model 617 1-D reference melt fraction sits above 0.40 disaggregation threshold (0.4954 in 3-D).
+        s617_1d = S3V.solve_suite_entry_1d(
+            only(filter(e -> e[1] == "l16_617_sph_nx101", S3V.SUITE_CASES))
+        )
+        @test isapprox(s617_1d.F_max, 0.4954; atol=0.03)
 
         assets_dir = normpath(joinpath(@__DIR__, "..", "docs", "src", "assets"))
         for svg_name in (

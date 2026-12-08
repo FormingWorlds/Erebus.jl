@@ -17,6 +17,20 @@ Usage:
   julia --project=. scripts/run_validation_sphere_l16_3d.jl --write-1d <results_dir> [--smoke]
 """
 
+"""
+    prepare_suite_workdir(work_dir; erebus_root=..., smoke=false) -> String
+
+Create `results/`, `runs/<tag>/erebus.toml`, `cases.txt`, and `submit_habrok_sphere_l16_3d.slurm`
+under `work_dir` for all 20 cases in `SphereL16ThreeDValidation.SUITE_CASES`.
+
+# Parameters
+- `work_dir::String`: Destination suite working directory.
+- `erebus_root::String`: `Erebus.jl` repository path referenced by the generated SLURM script.
+- `smoke::Bool`: Write fast `Nx = 19`, 3-step smoke configurations when `true`.
+
+# Returns
+- `String`: Path to the generated SLURM array script.
+"""
 function prepare_suite_workdir(
     work_dir::String;
     erebus_root::String=normpath(joinpath(@__DIR__, "..")),
@@ -105,6 +119,23 @@ function prepare_suite_workdir(
     return slurm_path
 end
 
+"""
+    run_single_case(work_dir, tag; smoke=false) -> String
+
+Execute a single prepared suite case `tag` inside `work_dir`, write `profile_<tag>.csv`,
+`history_<tag>.csv`, and atomic `result_<tag>.csv`, and return the result CSV path.
+
+# Parameters
+- `work_dir::String`: Suite working directory created by `prepare_suite_workdir`.
+- `tag::String`: Case identifier matching an entry in `SUITE_CASES`.
+- `smoke::Bool`: Use `Nr = 32` 1-D radial shells for fast smoke checks when `true`.
+
+# Returns
+- `String`: Path to `results/result_<tag>.csv`.
+
+# Raises
+- `ArgumentError` if `tag` is unknown or `runs/<tag>/erebus.toml` is missing.
+"""
 function run_single_case(work_dir::String, tag::String; smoke::Bool=false)::String
     idx = findfirst(e -> e[1] == tag, S3V.SUITE_CASES)
     idx === nothing && throw(ArgumentError("Unknown suite case tag '$tag'"))
@@ -207,6 +238,19 @@ function run_single_case(work_dir::String, tag::String; smoke::Bool=false)::Stri
     return out_csv
 end
 
+"""
+    write_1d_references(results_dir; smoke=false) -> String
+
+Evaluate `solve_suite_entry_1d` across `SUITE_CASES` and write `ref1d_summary.csv`,
+`ref1d_profile_<tag>.csv`, and `ref1d_history_<tag>.csv` in `results_dir`.
+
+# Parameters
+- `results_dir::String`: Output directory for 1-D reference CSVs.
+- `smoke::Bool`: Evaluate only the first 2 cases at `Nr = 40` when `true`.
+
+# Returns
+- `String`: Path to `ref1d_summary.csv`.
+"""
 function write_1d_references(results_dir::String; smoke::Bool=false)::String
     rdir = abspath(results_dir)
     mkpath(rdir)
@@ -263,6 +307,17 @@ function write_1d_references(results_dir::String; smoke::Bool=false)::String
     return sum_path
 end
 
+"""
+    run_cli(args=ARGS) -> Int
+
+Command-line entry point for `--prepare`, `--run-case`, and `--write-1d`.
+
+# Parameters
+- `args::Vector{String}`: Command-line argument vector.
+
+# Returns
+- `Int`: Exit code (`0` on success, `1` on runtime failure, `2` on invalid arguments).
+"""
 function run_cli(args::Vector{String}=ARGS)::Int
     isempty(args) && (println(stderr, USAGE_STR); return 2)
     smoke = "--smoke" in args

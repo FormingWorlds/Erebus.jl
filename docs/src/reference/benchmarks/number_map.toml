@@ -2364,3 +2364,163 @@ test_name = "test_validation_i2elvis_crosscode.jl"
 page = "validation/i2elvis_crosscode.md"
 number = "-0.5346"
 test_name = "test_validation_i2elvis_crosscode.jl"
+
+[[entry]]
+page = "validation/sphere_l16_3d.md"
+number = "1.5"
+test_name = "test_validation_sphere_l16_3d.jl"
+
+[[entry]]
+page = "validation/sphere_l16_3d.md"
+number = "2.404825557695773"
+test_name = "test_validation_sphere_l16_3d.jl"
+
+[[entry]]
+page = "validation/sphere_l16_3d.md"
+number = "1.7066"
+test_name = "test_validation_sphere_l16_3d.jl"
+
+[[entry]]
+page = "validation/sphere_l16_3d.md"
+number = "5.85e-5"
+test_name = "test_validation_sphere_l16_3d.jl"
+
+[[entry]]
+page = "validation/sphere_l16_3d.md"
+number = "5.25e-5"
+test_name = "test_validation_sphere_l16_3d.jl"
+
+[[entry]]
+page = "validation/sphere_l16_3d.md"
+number = "1416.19"
+test_name = "test_validation_sphere_l16_3d.jl"
+
+[[entry]]
+page = "validation/sphere_l16_3d.md"
+number = "290.0"
+test_name = "test_validation_sphere_l16_3d.jl"
+
+[[entry]]
+page = "validation/sphere_l16_3d.md"
+number = "1.98"
+test_name = "test_validation_sphere_l16_3d.jl"
+
+[[entry]]
+page = "validation/sphere_l16_3d.md"
+number = "0.77"
+test_name = "test_validation_sphere_l16_3d.jl"
+
+[[entry]]
+page = "validation/sphere_l16_3d.md"
+number = "0.46"
+test_name = "test_validation_sphere_l16_3d.jl"
+
+[[entry]]
+page = "validation/sphere_l16_3d.md"
+number = "1.50"
+test_name = "test_validation_sphere_l16_3d.jl"
+
+[[entry]]
+page = "validation/sphere_l16_3d.md"
+number = "141.20"
+test_name = "test_validation_sphere_l16_3d.jl"
+
+[[entry]]
+page = "validation/sphere_l16_3d.md"
+number = "1029.90"
+test_name = "test_validation_sphere_l16_3d.jl"
+
+[[entry]]
+page = "validation/sphere_l16_3d.md"
+number = "888.69"
+test_name = "test_validation_sphere_l16_3d.jl"
+
+[[entry]]
+page = "validation/sphere_l16_3d.md"
+number = "0.0573"
+test_name = "test_validation_sphere_l16_3d.jl"
+
+[[entry]]
+page = "validation/sphere_l16_3d.md"
+number = "70.32"
+test_name = "test_validation_sphere_l16_3d.jl"
+
+[[entry]]
+page = "validation/sphere_l16_3d.md"
+number = "393.96"
+test_name = "test_validation_sphere_l16_3d.jl"
+
+[[entry]]
+page = "validation/sphere_l16_3d.md"
+number = "1533.26"
+test_name = "test_validation_sphere_l16_3d.jl"
+
+[[entry]]
+page = "validation/sphere_l16_3d.md"
+number = "1139.30"
+test_name = "test_validation_sphere_l16_3d.jl"
+
+[[entry]]
+page = "validation/sphere_l16_3d.md"
+number = "1676.91"
+test_name = "test_validation_sphere_l16_3d.jl"
+
+[[entry]]
+page = "validation/sphere_l16_3d.md"
+number = "1679.23"
+test_name = "test_validation_sphere_l16_3d.jl"
+
+[[entry]]
+page = "validation/sphere_l16_3d.md"
+number = "1579.0"
+test_name = "test_validation_sphere_l16_3d.jl"
+
+[[entry]]
+page = "validation/sphere_l16_3d.md"
+number = "97.91"
+test_name = "test_validation_sphere_l16_3d.jl"
+
+[[entry]]
+page = "validation/sphere_l16_3d.md"
+number = "2.32"
+test_name = "test_validation_sphere_l16_3d.jl"
+
+[[entry]]
+page = "validation/sphere_l16_3d.md"
+number = "1440.12"
+test_name = "test_validation_sphere_l16_3d.jl"
+
+[[entry]]
+page = "validation/sphere_l16_3d.md"
+number = "1440.13"
+test_name = "test_validation_sphere_l16_3d.jl"
+
+[[entry]]
+page = "validation/sphere_l16_3d.md"
+number = "1362.52"
+test_name = "test_validation_sphere_l16_3d.jl"
+
+[[entry]]
+page = "validation/sphere_l16_3d.md"
+number = "77.60"
+test_name = "test_validation_sphere_l16_3d.jl"
+
+[[entry]]
+page = "validation/sphere_l16_3d.md"
+number = "894.19"
+test_name = "test_validation_sphere_l16_3d.jl"
+
+[[entry]]
+page = "validation/sphere_l16_3d.md"
+number = "1923.08"
+test_name = "test_validation_sphere_l16_3d.jl"
+
+[[entry]]
+page = "validation/sphere_l16_3d.md"
+number = "-1028.89"
+test_name = "test_validation_sphere_l16_3d.jl"
+
+[[entry]]
+page = "validation/sphere_l16_3d.md"
+number = "0.4954"
+test_name = "test_validation_sphere_l16_3d.jl"

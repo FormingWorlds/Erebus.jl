@@ -16,7 +16,7 @@ For the fourth check, CI validates the committed `20`-case cluster suite record 
 
 ## Terms on this page
 
-- Planetesimal radius $R_p$ and box width $L$, in m: outer rock radius (`10` km in the live CI case; `10` to `170` km in the `20`-case suite) and square computational box width ($L = 2.4 R_p$).
+- Planetesimal radius $R_p$ and box width $L$, in m: outer rock radius (`10` km in the live CI case; `10` to `170` km in the `20`-case suite) and square computational box width ($L = 2.4 R_p$, widened to $L = 3.0 R_p$ with sticky-air outer coupling on $R_p \ge 140$ km molten bodies).
 - Volumetric heating rate $H$, in $\text{W/m}^3$, and thermal conductivity $k$, in W/(m K): local radiogenic heat production per unit rock volume and conductive heat-flux coefficient.
 - Thermal diffusivity $\kappa = k / (\rho c_p)$, in $\text{m}^2/\text{s}$: ratio of conductivity $k$ to density $\rho$ [$\text{kg/m}^3$] times specific heat capacity $c_p$ [J/(kg K)].
 - Bessel root $j_{0,1}$, dimensionless: first positive zero of the cylindrical Bessel function $J_0$, equal to `2.404825557695773`.
@@ -56,7 +56,7 @@ Cell-centred evaluation uses the innermost midpoint $r_1 = \Delta r / 2$, introd
 !!! details "Test details"
     - Reference: exact steady cylindrical ($H R_p^2 / (4 k)$) and spherical ($H R_p^2 / (6 k)$) solutions (`verify_steady_heating_parabola` in `benchmarks/validation_sphere_l16_3d.jl`).
     - Tolerance: cylindrical and spherical profile relative $L_2$ errors below `5.0e-4`; central excess-temperature ratio inside `atol = 2.0e-3, rtol = 1.0e-3` of `1.5`.
-    - Test id: testset "Steady cylindrical vs spherical parabola and melt-class thresholds" in `test/test_validation_sphere_l16_3d.jl`.
+    - Test id: testset "Steady uniform-heating 2-D cylinder vs 3-D sphere parabola ratio" in `test/test_validation_sphere_l16_3d.jl`.
     - Command: `julia --project -e 'using Test; include("test/test_validation_sphere_l16_3d.jl")'`.
 
 ---
@@ -86,7 +86,7 @@ No figure is shown because this preflight check evaluates a single step-1 scalar
 !!! details "Test details"
     - Reference: `validate_config` geometry contract and closed-form `calculate_radioactive_heating` rate (`preflight_l16_heating` in `benchmarks/validation_sphere_l16_3d.jl`).
     - Tolerance: `ArgumentError` thrown on mixed `(false, true)` flags; step-1 rock-marker heating relative error at most `5.0e-3`; exterior air radiogenic heating at most `1.0e-20` $\text{W/m}^3$.
-    - Test id: testset "Config domain contracts, mixed-flag rejection, and step-1 5.85e-5 preflight" in `test/test_validation_sphere_l16_3d.jl`.
+    - Test id: testset "Melt-fraction class thresholds, TOML writer contracts, and 5.85e-5 preflight" in `test/test_validation_sphere_l16_3d.jl`.
     - Command: `julia --project -e 'using Test; include("test/test_validation_sphere_l16_3d.jl")'`.
 
 ---
@@ -121,7 +121,7 @@ At `Nx = 33` ($R_p / \Delta x = 13.3$ cells over the planetesimal radius), radia
 !!! details "Test details"
     - Reference: standalone 1-D spherical and cylindrical finite-volume solvers (`solve_1d_for_config` in `benchmarks/validation_sphere_l16_3d.jl`).
     - Tolerance: `L0` central temperatures inside `18.0` K and radial profile RMSE at most `18.0` K; 2-D minus 3-D central temperature excess inside `20.0` K of 1-D; `solid_porous` $T_{\text{peak}}$ inside `25.0` K, $F_{\max} \le 1.0\text{e-4}$, and porous shell fraction inside `0.05`; `magma_turb` $T_{\text{peak}}$ inside `35.0` K and $F_{\max}$ inside `0.12`.
-    - Test id: testset "Live Nx=33 CI benchmark, Class 1+3 discrimination guards, and CLI export" in `test/test_validation_sphere_l16_3d.jl`.
+    - Test id: testset "Live Nx = 33 3-D geometry & L16a benchmark, negative controls, and CLI check" in `test/test_validation_sphere_l16_3d.jl`.
     - Command: `julia --project=. tools/check_validation.jl --check benchmarks/records/sphere_l16_3d.toml`.
 
 ---
@@ -132,37 +132,37 @@ At `Nx = 33` ($R_p / \Delta x = 13.3$ cells over the planetesimal radius), radia
 This check fails if the committed `20`-case cluster record drifts from its suite configuration SHA-256 digest, fails any of its `42` metric tolerances or `6` attributed difference checks (`G3D-1` to `G3D-6`), breaks 3-grid spatial convergence on the `10` km 3-D sphere, or misclassifies any of the `10` distinct 3-D planetesimal models of [Lichtenberg et al. (2016a)](../reference/bibliography.md#Porosity-Cold-Pressing-and-Sintering).
 
 **What it tests.**
-`sphere_l16_3d_suite.toml` records `20` simulations (`42` metrics) executed on the University of Groningen `Habrok` cluster ($L = 2.4 R_p$, fixed `290.0` K boundary):
-- `8` paired 3-D sphere versus 2-D cylindrical disk geometry and mesh-refinement runs: a 3-grid `10` km dry `L0` spherical triplet (`Nx = 65, 101, 161` at $t_{\text{form}} = 1.0$ Myr over `1.5` Myr) paired with its `Nx = 101` 2-D disk (`G3D-1`), a `10` km porous `L2c` sphere versus 2-D disk pair ($\phi_{\text{init}} = 0.75$, `G3D-2`), and a `50` km dry `L0` sphere versus 2-D disk cooling pair integrated from `0` to `15` Myr (`G3D-3`);
+`sphere_l16_3d_suite.toml` records `20` simulations (`42` metrics) executed on the University of Groningen `Habrok` cluster ($L = 2.4 R_p$ with fixed `290.0` K exterior boundary, and $L = 3.0 R_p$ with `surface_temperature = "sticky_air"` on $R_p \ge 140$ km molten bodies where Rayleigh-Taylor dense-lid overturn indents the free surface):
+- `8` paired 3-D sphere versus 2-D cylindrical disk geometry and mesh-refinement runs: a 3-grid `10` km dry `L0` spherical triplet (`Nx = 65, 101, 161` at $t_{\text{form}} = 1.00$ Myr integrated for `2.0` Myr) paired with its `Nx = 101` 2-D disk (`G3D-1`), a `10` km porous `L2c` sphere versus 2-D disk pair ($\phi_{\text{init}} = 0.75$ over `2.0` Myr, `G3D-2`), and a `50` km dry `L0` sphere versus 2-D disk cooling pair integrated for `14.0` Myr (`1.0` to `15.0` Myr after CAIs, `G3D-3`);
 - `10` 3-D spherical runs at `Nx = 101` covering every distinct 3-D porous-planetesimal parameter point in `Table B.4` and `Fig. 11` of [Lichtenberg et al. (2016a)](../reference/bibliography.md#Porosity-Cold-Pressing-and-Sintering) (`Models 617, 618, 620, 621, 622, 623, 624, 625, 626, 627`; `Model 619` in `Table B.4` shares the exact `(50 km, 0.30, 1.75 Myr)` parameters of `Model 618`);
 - `2` normalization and geometry controls on `Model 624` (`110` km, $\phi_{\text{init}} = 0.25$, $t_{\text{form}} = 1.70$ Myr): its paired 2-D cylindrical disk counterpart (`Model 307` in `Table B.3`) and a pure-silicate $^{26}\text{Al}$ normalization control (`l16_624_silnorm_sph_nx101`, `G3D-5`).
 
 | Case group | Radius $R_p$ [km] | Initial porosity $\phi_{\text{init}}$ [-] | Formation time $t_{\text{form}}$ [Myr] | Physical role |
 |---|---|---|---|---|
-| `Small` `L0` & `L2c` (`6` runs) | `10` | `0.0`, `0.75` | `1.00` | 3-grid 3-D convergence (`Nx = 65, 101, 161`) and 3-D melt suppression (`G3D-1`, `G3D-2`) |
-| `Hot` `L0` cooling (`2` runs) | `50` | `0.0` | `1.00` | `15` Myr fundamental eigenmode cooling separation between 2-D disk and 3-D sphere (`G3D-3`) |
-| `Models 617, 620, 623, 625, 626, 627` (`6` runs) | `40` to `170` | `0.20` to `0.40` | `0.00` to `1.30` | Magma-ocean bodies ($F_{\max} \ge 0.40$, `Class 2`) including `Fig. 11` at `9.55` Myr (`G3D-4`) and `170` km outer skin (`G3D-6`) |
-| `Models 621, 622, 624` + `Model 307` (`4` runs) | `50`, `110` | `0.25`, `0.50` | `1.50`, `1.70` | Partial-melting transition (`Class 1`) and `110` km 3-D sphere versus 2-D disk comparison |
+| `Small` `L0` & `L2c` (`6` runs) | `10` | `0.0`, `0.75` | `1.00` | 3-grid 3-D convergence (`Nx = 65, 101, 161`, `1.98` to `0.46` K RMSE) and 3-D melt suppression (`G3D-1`, `G3D-2`) |
+| `Hot` `L0` cooling (`2` runs) | `50` | `0.0` | `1.00` | `14.0` Myr (`1.0` to `15.0` Myr after CAIs) fundamental eigenmode cooling separation (`G3D-3`) |
+| `Models 617, 620, 623, 625, 626, 627` (`6` runs) | `20` to `170` | `0.20` to `0.40` | `0.10` to `1.30` | Magma-ocean bodies ($F_{\max} \ge 0.40$, `Class 2`) including `Fig. 11` at `9.55` Myr (`G3D-4`) and `170` km outer skin (`G3D-6`) |
+| `Models 621, 622, 624` + `Model 307` (`4` runs) | `50`, `110` | `0.25`, `0.50` | `1.50`, `1.70` | Partial-melting transition (`Class 1`) and `110` km 3-D sphere (`1440.12` K) versus 2-D disk (`1440.13` K) comparison |
 | `Model 618` + `Model 624` sil-norm (`2` runs) | `50`, `110` | `0.25`, `0.30` | `1.70`, `1.75` | Sub-solidus sintering bodies ($F_{\max} = 0$, `Class 0`) and solidus normalization straddle (`G3D-5`) |
 
 **How we know the right answer.**
 Every suite run is compared against `solve_suite_entry_1d` (`Nr = 200` radial shells in matching spherical or cylindrical coordinates).
 In the `10` distinct 3-D models of [Lichtenberg et al. (2016a)](../reference/bibliography.md#Porosity-Cold-Pressing-and-Sintering), `Table B.4` classifies each body by peak interior melting and 3-D Stokes plumed overturn (`Sub-solidus`, `Static melt`, or `Plumed`).
-Because 1-D radial and soft-turbulence models parameterize vigor above the rheological disaggregation threshold $F = 0.40$ rather than resolving 3-D Rayleigh-Taylor plumes below $F = 0.40$, `melt_class` tests exact melt-fraction thresholds (`0` for $F_{\max} \le 10^{-4}$, `1` for $10^{-4} < F_{\max} < 0.40$, `2` for $F_{\max} \ge 0.40$); `Model 617` ($R_p = 40$ km, $t_{\text{form}} = 0.0$ Myr) reaches $F_{\max} > 0.40$ (`Class 2`) while its low small-body Rayleigh number leaves melt unconvected (`Static melt`) in 3-D Stokes flow ([Lichtenberg et al., 2016a](../reference/bibliography.md#Porosity-Cold-Pressing-and-Sintering), Section 4).
+Because 1-D radial and soft-turbulence models parameterize vigor above the rheological disaggregation threshold $F = 0.40$ rather than resolving 3-D Rayleigh-Taylor plumes below $F = 0.40$, `melt_class` tests exact melt-fraction thresholds (`0` for $F_{\max} \le 10^{-4}$, `1` for $10^{-4} < F_{\max} < 0.40$, `2` for $F_{\max} \ge 0.40$); `Model 617` ($R_p = 20$ km, $\phi_{\text{init}} = 0.40$, $t_{\text{form}} = 0.10$ Myr) reaches $F_{\max} = 0.4954 > 0.40$ (`Class 2`) while its low small-body Rayleigh number leaves melt unconvected (`Static melt`) in 3-D Stokes flow ([Lichtenberg et al., 2016a](../reference/bibliography.md#Porosity-Cold-Pressing-and-Sintering), Section 4).
 For `Model 623` (`110` km, $\phi_{\text{init}} = 0.25$, $t_{\text{form}} = 0.10$ Myr), `Fig. 11` of [Lichtenberg et al. (2016a)](../reference/bibliography.md#Porosity-Cold-Pressing-and-Sintering) prints a 3-D maximum temperature of `1579` K at `9.55` Myr after CAIs (`9.45` Myr after formation), providing a direct published anchor (`G3D-4`).
 
 **Why it matters.**
-Validating over `10` to `170` km radii and `0.0` to `1.75` Myr formation times confirms when 3-D spherical geometry changes melting outcomes (small bodies and multi-Myr cooling) and when radiogenic power normalization or partial-melt plume transport dominates instead (large adiabatic interiors).
+Validating over `10` to `170` km radii and `0.10` to `1.75` Myr formation times confirms when 3-D spherical geometry changes melting outcomes (small bodies and multi-Myr cooling) and when radiogenic power normalization or partial-melt plume transport dominates instead (large adiabatic interiors).
 
 ```@raw html
 <div class="validation-fig-light">
 ```
-![Radial temperature profiles at 1.5 Myr on a 10 km body in dry L0 and porous L2c comparing 2-D disk and 3-D sphere runs against 1-D finite-volume solvers, 15 Myr conductive cooling trajectories on a 50 km L0 body, and 3-grid 3-D spherical mesh convergence across Nx = 65, 101, and 161.](../assets/validation_sphere_l16_3d_geometry_light.svg)
+![Radial temperature profiles at 2.0 Myr after formation on a 10 km body in dry L0 and porous L2c comparing 2-D disk and 3-D sphere runs against 1-D finite-volume solvers, 14.0 Myr conductive cooling trajectories on a 50 km L0 body, and 3-grid 3-D spherical mesh convergence for Nx = 65, 101, and 161.](../assets/validation_sphere_l16_3d_geometry_light.svg)
 ```@raw html
 </div>
 <div class="validation-fig-dark">
 ```
-![Radial temperature profiles at 1.5 Myr on a 10 km body in dry L0 and porous L2c comparing 2-D disk and 3-D sphere runs against 1-D finite-volume solvers, 15 Myr conductive cooling trajectories on a 50 km L0 body, and 3-grid 3-D spherical mesh convergence across Nx = 65, 101, and 161.](../assets/validation_sphere_l16_3d_geometry_dark.svg)
+![Radial temperature profiles at 2.0 Myr after formation on a 10 km body in dry L0 and porous L2c comparing 2-D disk and 3-D sphere runs against 1-D finite-volume solvers, 14.0 Myr conductive cooling trajectories on a 50 km L0 body, and 3-grid 3-D spherical mesh convergence for Nx = 65, 101, and 161.](../assets/validation_sphere_l16_3d_geometry_dark.svg)
 ```@raw html
 </div>
 ```
@@ -181,22 +181,23 @@ Validating over `10` to `170` km radii and `0.0` to `1.75` Myr formation times c
 ```
 
 **How to read the plot.**
-In the first figure, Panel (a, left) plots radial temperature $T(r / R_p)$ at `1.5` Myr on `Small` (`10` km): solid and dashed `Erebus.jl` curves track open `1-D FV` markers, with 3-D spheres substantially cooler than 2-D disks in both dry `L0` (`G3D-1`) and porous `L2c` (`G3D-2`).
-Panel (b, middle) plots `0` to `15` Myr central cooling on `Hot` (`50` km, `L0`), where `1.707`-times faster 3-D spherical eigenmode decay cools the sphere roughly `400` K below the 2-D disk by `15` Myr (`G3D-3`).
-Panel (c, right) plots radial profile root-mean-square error (RMSE) against radial cell count $R_p / \Delta x$ for `Nx = 65, 101, 161` on the `10` km `L0` sphere, confirming strict monotonic convergence along the first-order reference slope.
-In the second figure, Panel (a, left) maps all `10` distinct `Table B.4` 3-D models in $(t_{\text{form}}, R_p)$ space by discrete melt-threshold class (`Class 0` circles, `Class 1` squares, `Class 2` triangles).
-Panel (b, middle) plots `Erebus.jl` 3-D peak temperature against `1-D` spherical FV along the `1:1` line from `1300` to `2200` K; `Model 624` crosses $T_{\text{sol}} = 1416.19$ K between chondritic-bulk and pure-silicate $^{26}\text{Al}$ scaling (`G3D-5`).
-Panel (c, right) tracks `Model 623` to `9.55` Myr after CAIs (`9.45` Myr after formation) against the `1579` K 3-D Stokes plume maximum from `Fig. 11` of [Lichtenberg et al. (2016a)](../reference/bibliography.md#Porosity-Cold-Pressing-and-Sintering) (`G3D-4`), alongside the two `Model 624` normalization histories over `15` Myr.
+In the first figure, Panel (a, left) plots radial temperature $T(r / R_p)$ at `2.0` Myr after formation on `Small` (`10` km): solid dry `L0` curves lie directly on open `1-D FV` markers (`0.77` K spherical and `1.50` K cylindrical RMSE), with the 3-D sphere `141.20` K cooler at peak than the 2-D disk (`G3D-1`).
+In dashed porous `L2c` ($\phi_{\text{init}} = 0.75$), Cartesian averaging over the two-cell insulating lid cools both geometries below `Nr = 200` radial shells while preserving the `70.32` K 2-D minus 3-D peak shift and complete 3-D melt suppression (`G3D-2`).
+Panel (b, middle) plots `14.0` Myr central cooling on `Hot` (`50` km, `L0`), where `1.707`-times faster 3-D spherical eigenmode decay cools the sphere `393.96` K below the 2-D disk by `15.0` Myr after CAIs (`G3D-3`).
+Panel (c, right) plots radial profile root-mean-square error (RMSE) against radial cell count $R_p / \Delta x$ for `Nx = 65, 101, 161` (`1.98`, `0.77`, and `0.46` K), confirming strict monotonic convergence along the first-order reference slope.
+In the second figure, Panel (a, left) maps all `10` distinct `Table B.4` 3-D models in $(t_{\text{form}}, R_p)$ space by discrete melt-threshold class (`Class 0` circles, `Class 1` squares, `Class 2` triangles; `Models 621` and `622` at `1.50` Myr and `50` km are offset by $\pm 0.04$ Myr for visibility).
+Panel (b, middle) plots `Erebus.jl` 3-D peak temperature against `1-D` spherical FV along the `1:1` line; sub-disaggregation models and late-formed `Model 627` sit directly on `1:1` parity, whereas early-formed large magma-ocean spheres (`Models 623, 625, 626`) show a transient 1-D static-lid peak (`1780` to `2159` K) buffered near `1700` K in `Erebus.jl` by Rayleigh-Taylor lid overturn.
+Panel (c, right) tracks `Model 623` to `9.55` Myr after CAIs (`9.45` Myr after formation), where 3-D and 1-D soft-turbulence plateaus converge within `2.32` K (`1676.91` vs `1679.23` K) above the `1579` K 3-D Stokes plume maximum from `Fig. 11` of [Lichtenberg et al. (2016a)](../reference/bibliography.md#Porosity-Cold-Pressing-and-Sintering) (`G3D-4`), alongside the two `Model 624` histories straddling $T_{\text{sol}} = 1416.19$ K (`G3D-5`).
 
 **Known limit.**
-Soft-turbulence conductivity ramps down to lattice conductivity below $F = 0.40$ ($1638.9$ K), so `Erebus.jl` does not cool partial melt below $1639$ K via explicit 3-D Boussinesq Stokes plumes (`G3D-4`); in addition, sub-kilometer unsintered outer skins on large bodies (`110` to `170` km) fall below a single grid cell on both `Nx = 101` (`2.64` to `4.08` km cell width) and the fixed `500` km `261^3` 3-D mesh (`1923.1` m cell width) of [Lichtenberg et al. (2016a)](../reference/bibliography.md#Porosity-Cold-Pressing-and-Sintering) (`G3D-6`).
+Soft-turbulence conductivity ramps down to lattice conductivity below $F = 0.40$ (`1638.9` K), so `Erebus.jl` does not cool partial melt below `1639` K via explicit 3-D Boussinesq Stokes plumes (`G3D-4`); in addition, sub-kilometer unsintered outer skins on large bodies (`110` to `170` km) fall below a single grid cell on both `Nx = 101` (`2.64` to `5.10` km cell width) and the fixed `500` km `261^3` 3-D mesh (`1923.08` m cell width) of [Lichtenberg et al. (2016a)](../reference/bibliography.md#Porosity-Cold-Pressing-and-Sintering) (`G3D-6`).
 
 !!! details "Test details"
     - Reference: standalone 1-D spherical and cylindrical finite-volume solvers (`Nr = 200` shells) and [Lichtenberg et al. (2016a)](../reference/bibliography.md#Porosity-Cold-Pressing-and-Sintering) (`Table B.4` and `Fig. 11`) in `benchmarks/validation_sphere_l16_3d.jl`.
     - Tolerance:
-        - `geometry` group (`18` metrics): radial profile RMSE at most `35.0` K (`Nx = 65` and `L2c`), `25.0` K (`Nx = 101` `L0`), and `18.0` K (`Nx = 161` `L0`) with strict monotonic convergence `Nx = 161 < 101 < 65`; target interior temperature difference at most `25.0` K (`L0`) and `35.0` K (`L2c`); `10` km `L2c` porous shell fraction $d_{\text{shell}}(\phi > 0.40)/R_p$ inside `atol = 0.04`;
-        - `l16_3d` group (`24` metrics): exact discrete `melt_class` match (`atol = 0.1`) across all `12` runs and peak/target temperature difference against 1-D spherical/cylindrical FV at most `35.0` K.
-    - Test id: testset "Static 20-case Habrok suite validator, synthetic round-trip, and runner CLI" in `test/test_validation_sphere_l16_3d.jl`.
+        - `geometry` group (`18` metrics): `L0` radial profile RMSE at most `35.0` K (`Nx = 65`), `25.0` K (`Nx = 101`), and `18.0` K (`Nx = 161`) with strict monotonic convergence `Nx = 161 < 101 < 65`; `L0` target interior temperature difference at most `25.0` K; `10` km `L2c` 2-D minus 3-D peak shift inside `atol = 25.0` K of 1-D, 2-D `L2c` `melt_class` inside `atol = 0.1`, porous shell fraction $d_{\text{shell}}(\phi > 0.40)/R_p$ inside `atol = 0.04`, and final thermal linear residual at most `1.0e-8`;
+        - `l16_3d` group (`24` metrics): exact discrete `melt_class` match (`atol = 0.1`) on all `12` runs and peak or target-epoch temperature difference against 1-D spherical or cylindrical FV at most `35.0` K.
+    - Test id: testset "20-case suite exporter, static validator negative controls, and runner CLI" in `test/test_validation_sphere_l16_3d.jl`.
     - Command: `julia --project=. tools/check_validation.jl --check benchmarks/records/sphere_l16_3d_suite.toml`.
 
 ---
@@ -207,12 +208,12 @@ Six physical, rheological, and grid-resolution effects are recorded in `[[attrib
 
 | ID | Case and regime | Mechanism and quantitative effect |
 |---|---|---|
-| `G3D-1` | `Small` `10` km dry `L0` peak temperature | Lower 2-D cylindrical surface-to-volume ratio ($2 / R_p$ vs $3 / R_p$) keeps the `10` km 2-D disk more than `100` K warmer at peak than the 3-D sphere (`geom_small_l0_disk_nx101` vs `geom_small_l0_sph_nx101`). |
-| `G3D-2` | `Small` `10` km porous `L2c` melt fraction | Faster 3-D spherical boundary heat loss through the sintered rim suppresses peak silicate melt fraction $F_{\max}$ on a `10` km porous planetesimal relative to a 2-D cylindrical disk. |
-| `G3D-3` | `Hot` `50` km dry `L0` cooling at `15` Myr | `1.7066`-times faster 3-D spherical fundamental-mode decay ($\pi^2 / j_{0,1}^2$) cools the `50` km 3-D sphere more than `300` K below the 2-D disk after `15` Myr of conductive cooling. |
-| `G3D-4` | `Model 623` (`110` km, $\phi_{\text{init}} = 0.25$, $t_{\text{form}} = 0.10$ Myr) at `9.55` Myr | Soft-turbulence $k_{\text{eff}}$ turns off below $F = 0.40$ (`1638.9` K), whereas explicit 3-D Boussinesq Stokes partial-melt plumes in `Fig. 11` of [Lichtenberg et al. (2016a)](../reference/bibliography.md#Porosity-Cold-Pressing-and-Sintering) continue cooling the interior to `1579` K by `9.55` Myr after CAIs. |
-| `G3D-5` | `Model 624` (`110` km, $\phi_{\text{init}} = 0.25$, $t_{\text{form}} = 1.70$ Myr) solidus straddle | With $\tau_{\text{diff}} \approx 42$ Myr $\gg \tau_{26\text{Al}}$, pure 2-D versus 3-D geometry (`Model 307` vs `Model 624`) shifts $T_{\text{peak}}$ by only a few kelvins, whereas chondritic-bulk versus pure-silicate $^{26}\text{Al}$ normalization straddles $T_{\text{sol}} = 1416.19$ K (`Class 1` vs `Class 0`). |
-| `G3D-6` | `Model 627` (`170` km, $\phi_{\text{init}} = 0.40$, $t_{\text{form}} = 1.30$ Myr) outer skin | The 1-D spherical unsintered cold skin $d_{\text{shell}}(\phi > 0.10) \approx 894$ m is sub-kilometer (`< 0.5` $\Delta x_{3\text{D}}$), thinner than the `1923.1` m cell width of the fixed `500` km `261^3` 3-D grid in [Lichtenberg et al. (2016a)](../reference/bibliography.md#Porosity-Cold-Pressing-and-Sintering). |
+| `G3D-1` | `Small` `10` km dry `L0` peak temperature | Lower 2-D cylindrical surface-to-volume ratio ($2 / R_p$ vs $3 / R_p$) keeps the `10` km 2-D disk `141.20` K warmer at peak (`1029.90` K vs `888.69` K) than the 3-D sphere (`geom_small_l0_disk_nx101` vs `geom_small_l0_sph_nx101`). |
+| `G3D-2` | `Small` `10` km porous `L2c` melt fraction | Faster 3-D spherical boundary heat loss through the sintered rim suppresses peak silicate melt fraction from $F_{\max} = 0.0573$ in the 2-D cylindrical disk to `0.0000` in the 3-D sphere (`+0.0573` difference). |
+| `G3D-3` | `Hot` `50` km dry `L0` cooling at `15.0` Myr | `1.7066`-times faster 3-D spherical fundamental-mode decay ($\pi^2 / j_{0,1}^2$) cools the `50` km 3-D sphere `393.96` K below the 2-D disk (`1533.26` K vs `1139.30` K) at `15.0` Myr after CAIs. |
+| `G3D-4` | `Model 623` (`110` km, $\phi_{\text{init}} = 0.25$, $t_{\text{form}} = 0.10$ Myr) at `9.55` Myr | Soft-turbulence $k_{\text{eff}}$ turns off below $F = 0.40$ (`1638.9` K), leaving `Erebus.jl` at `1676.91` K (`+97.91` K above `1579.0` K) compared with explicit 3-D Boussinesq Stokes partial-melt plumes in `Fig. 11` of [Lichtenberg et al. (2016a)](../reference/bibliography.md#Porosity-Cold-Pressing-and-Sintering). |
+| `G3D-5` | `Model 624` (`110` km, $\phi_{\text{init}} = 0.25$, $t_{\text{form}} = 1.70$ Myr) solidus straddle | With $\tau_{\text{diff}} \approx 42$ Myr $\gg \tau_{26\text{Al}}$, 2-D versus 3-D geometry (`Model 307` at `1440.13` K vs `Model 624` at `1440.12` K) shifts $T_{\text{peak}}$ by `< 0.01` K, whereas chondritic-bulk versus pure-silicate $^{26}\text{Al}$ normalization (`1362.52` K, `+77.60` K difference) straddles $T_{\text{sol}} = 1416.19$ K (`Class 1` vs `Class 0`). |
+| `G3D-6` | `Model 627` (`170` km, $\phi_{\text{init}} = 0.40$, $t_{\text{form}} = 1.30$ Myr) outer skin | The continuum 1-D spherical unsintered cold skin $d_{\text{shell}}(\phi > 0.10) = 894.19$ m is sub-kilometer (`-1028.89` m relative to `1923.08` m, `< 0.5` $\Delta x_{3\text{D}}$), thinner than one cell of the fixed `500` km `261^3` 3-D grid in [Lichtenberg et al. (2016a)](../reference/bibliography.md#Porosity-Cold-Pressing-and-Sintering). |
 
 ---
 
@@ -247,7 +248,52 @@ Six physical, rheological, and grid-resolution effects are recorded in `[[attrib
 <!-- VALIDATION_RECORD_START: sphere_l16_3d_suite -->
 ```
 
-Pending export of `benchmarks/records/sphere_l16_3d_suite.toml`.
+**Validation record**: `benchmarks/records/sphere_l16_3d_suite.toml` (Source commit `b9cdcdb1`, config SHA-256 `f8fbc92bb965`)
+
+| Case | Metric | Grid `Nx` | Measured | Reference | Tolerance | Units | Status |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| `geom_small_l0_sph_nx65` | Radial temperature profile RMSE between 2-D/3-D Erebus.jl and matched 1-D radial FV reference at target epoch (Nx=65) | 65 | `1.9811e+00` | `0.0000e+00` | `<= 3.50e+01` | K | **PASS** |
+| `geom_small_l0_sph_nx65` | Absolute peak or target-epoch interior temperature difference |T(Erebus) - T(1D-FV)| (Nx=65) | 65 | `2.6822e+00` | `0.0000e+00` | `<= 2.50e+01` | K | **PASS** |
+| `geom_small_l0_sph_nx101` | Radial temperature profile RMSE between 2-D/3-D Erebus.jl and matched 1-D radial FV reference at target epoch (Nx=101) | 101 | `7.6981e-01` | `0.0000e+00` | `<= 2.50e+01` | K | **PASS** |
+| `geom_small_l0_sph_nx101` | Absolute peak or target-epoch interior temperature difference |T(Erebus) - T(1D-FV)| (Nx=101) | 101 | `7.7653e-01` | `0.0000e+00` | `<= 2.50e+01` | K | **PASS** |
+| `geom_small_l0_sph_nx161` | Radial temperature profile RMSE between 2-D/3-D Erebus.jl and matched 1-D radial FV reference at target epoch (Nx=161) | 161 | `4.5648e-01` | `0.0000e+00` | `<= 1.80e+01` | K | **PASS** |
+| `geom_small_l0_sph_nx161` | Absolute peak or target-epoch interior temperature difference |T(Erebus) - T(1D-FV)| (Nx=161) | 161 | `1.5098e-01` | `0.0000e+00` | `<= 2.50e+01` | K | **PASS** |
+| `geom_small_l0_disk_nx101` | Radial temperature profile RMSE between 2-D/3-D Erebus.jl and matched 1-D radial FV reference at target epoch (Nx=101) | 101 | `1.4992e+00` | `0.0000e+00` | `<= 2.50e+01` | K | **PASS** |
+| `geom_small_l0_disk_nx101` | Absolute peak or target-epoch interior temperature difference |T(Erebus) - T(1D-FV)| (Nx=101) | 101 | `1.7565e+00` | `0.0000e+00` | `<= 2.50e+01` | K | **PASS** |
+| `geom_small_l2c_sph_nx101` | 2-D cylindrical disk minus 3-D sphere peak temperature excess on 10 km porous planetesimal against 1-D FV difference (Nx=101) | 101 | `7.0323e+01` | `8.0846e+01` | `atol=2.50e+01, rtol=0.00e+00` | K | **PASS** |
+| `geom_small_l2c_sph_nx101` | Normalized outer porous shell thickness d_shell(phi > 0.40)/R_p against 1-D radial FV reference (Nx=101) | 101 | `1.7765e-02` | `3.9830e-02` | `atol=4.00e-02, rtol=0.00e+00` | dimensionless | **PASS** |
+| `geom_small_l2c_sph_nx101` | Normalized discrete residual of the thermal linear system on the final step (Nx=101) | 101 | `8.2415e-14` | `0.0000e+00` | `<= 1.00e-08` | dimensionless | **PASS** |
+| `geom_small_l2c_disk_nx101` | Discrete silicate melt-threshold class (0 = sub-solidus, 1 = 0 < F_max < 0.40, 2 = F_max >= 0.40) against expected benchmark class (Nx=101) | 101 | `1.0000e+00` | `1.0000e+00` | `atol=1.00e-01, rtol=0.00e+00` | dimensionless | **PASS** |
+| `geom_small_l2c_disk_nx101` | Normalized outer porous shell thickness d_shell(phi > 0.40)/R_p against 1-D radial FV reference (Nx=101) | 101 | `1.7125e-02` | `3.9822e-02` | `atol=4.00e-02, rtol=0.00e+00` | dimensionless | **PASS** |
+| `geom_small_l2c_disk_nx101` | Normalized discrete residual of the thermal linear system on the final step (Nx=101) | 101 | `7.6142e-14` | `0.0000e+00` | `<= 1.00e-08` | dimensionless | **PASS** |
+| `geom_hot_l0_sph_nx101` | Radial temperature profile RMSE between 2-D/3-D Erebus.jl and matched 1-D radial FV reference at target epoch (Nx=101) | 101 | `6.4633e+00` | `0.0000e+00` | `<= 2.50e+01` | K | **PASS** |
+| `geom_hot_l0_sph_nx101` | Absolute peak or target-epoch interior temperature difference |T(Erebus) - T(1D-FV)| (Nx=101) | 101 | `1.6992e+01` | `0.0000e+00` | `<= 2.50e+01` | K | **PASS** |
+| `geom_hot_l0_disk_nx101` | Radial temperature profile RMSE between 2-D/3-D Erebus.jl and matched 1-D radial FV reference at target epoch (Nx=101) | 101 | `7.5073e+00` | `0.0000e+00` | `<= 2.50e+01` | K | **PASS** |
+| `geom_hot_l0_disk_nx101` | Absolute peak or target-epoch interior temperature difference |T(Erebus) - T(1D-FV)| (Nx=101) | 101 | `1.9543e+01` | `0.0000e+00` | `<= 2.50e+01` | K | **PASS** |
+| `l16_617_sph_nx101` | Discrete silicate melt-threshold class (0 = sub-solidus, 1 = 0 < F_max < 0.40, 2 = F_max >= 0.40) against expected benchmark class (Nx=101) | 101 | `2.0000e+00` | `2.0000e+00` | `atol=1.00e-01, rtol=0.00e+00` | dimensionless | **PASS** |
+| `l16_617_sph_nx101` | Absolute peak or target-epoch interior temperature difference |T(Erebus) - T(1D-FV)| (Nx=101) | 101 | `1.4694e+01` | `0.0000e+00` | `<= 3.50e+01` | K | **PASS** |
+| `l16_618_sph_nx101` | Discrete silicate melt-threshold class (0 = sub-solidus, 1 = 0 < F_max < 0.40, 2 = F_max >= 0.40) against expected benchmark class (Nx=101) | 101 | `0.0000e+00` | `0.0000e+00` | `atol=1.00e-01, rtol=0.00e+00` | dimensionless | **PASS** |
+| `l16_618_sph_nx101` | Absolute peak or target-epoch interior temperature difference |T(Erebus) - T(1D-FV)| (Nx=101) | 101 | `2.6551e-02` | `0.0000e+00` | `<= 3.50e+01` | K | **PASS** |
+| `l16_620_sph_nx101` | Discrete silicate melt-threshold class (0 = sub-solidus, 1 = 0 < F_max < 0.40, 2 = F_max >= 0.40) against expected benchmark class (Nx=101) | 101 | `2.0000e+00` | `2.0000e+00` | `atol=1.00e-01, rtol=0.00e+00` | dimensionless | **PASS** |
+| `l16_620_sph_nx101` | Absolute peak or target-epoch interior temperature difference |T(Erebus) - T(1D-FV)| (Nx=101) | 101 | `6.0080e+00` | `0.0000e+00` | `<= 3.50e+01` | K | **PASS** |
+| `l16_621_sph_nx101` | Discrete silicate melt-threshold class (0 = sub-solidus, 1 = 0 < F_max < 0.40, 2 = F_max >= 0.40) against expected benchmark class (Nx=101) | 101 | `1.0000e+00` | `1.0000e+00` | `atol=1.00e-01, rtol=0.00e+00` | dimensionless | **PASS** |
+| `l16_621_sph_nx101` | Absolute peak or target-epoch interior temperature difference |T(Erebus) - T(1D-FV)| (Nx=101) | 101 | `1.3197e-01` | `0.0000e+00` | `<= 3.50e+01` | K | **PASS** |
+| `l16_622_sph_nx101` | Discrete silicate melt-threshold class (0 = sub-solidus, 1 = 0 < F_max < 0.40, 2 = F_max >= 0.40) against expected benchmark class (Nx=101) | 101 | `1.0000e+00` | `1.0000e+00` | `atol=1.00e-01, rtol=0.00e+00` | dimensionless | **PASS** |
+| `l16_622_sph_nx101` | Absolute peak or target-epoch interior temperature difference |T(Erebus) - T(1D-FV)| (Nx=101) | 101 | `1.1424e+00` | `0.0000e+00` | `<= 3.50e+01` | K | **PASS** |
+| `l16_623_sph_nx101` | Discrete silicate melt-threshold class (0 = sub-solidus, 1 = 0 < F_max < 0.40, 2 = F_max >= 0.40) against expected benchmark class (Nx=101) | 101 | `2.0000e+00` | `2.0000e+00` | `atol=1.00e-01, rtol=0.00e+00` | dimensionless | **PASS** |
+| `l16_623_sph_nx101` | Absolute peak or target-epoch interior temperature difference |T(Erebus) - T(1D-FV)| (Nx=101) | 101 | `2.3208e+00` | `0.0000e+00` | `<= 3.50e+01` | K | **PASS** |
+| `l16_624_sph_nx101` | Discrete silicate melt-threshold class (0 = sub-solidus, 1 = 0 < F_max < 0.40, 2 = F_max >= 0.40) against expected benchmark class (Nx=101) | 101 | `1.0000e+00` | `1.0000e+00` | `atol=1.00e-01, rtol=0.00e+00` | dimensionless | **PASS** |
+| `l16_624_sph_nx101` | Absolute peak or target-epoch interior temperature difference |T(Erebus) - T(1D-FV)| (Nx=101) | 101 | `3.4585e-01` | `0.0000e+00` | `<= 3.50e+01` | K | **PASS** |
+| `l16_307_disk_nx101` | Discrete silicate melt-threshold class (0 = sub-solidus, 1 = 0 < F_max < 0.40, 2 = F_max >= 0.40) against expected benchmark class (Nx=101) | 101 | `1.0000e+00` | `1.0000e+00` | `atol=1.00e-01, rtol=0.00e+00` | dimensionless | **PASS** |
+| `l16_307_disk_nx101` | Absolute peak or target-epoch interior temperature difference |T(Erebus) - T(1D-FV)| (Nx=101) | 101 | `3.4551e-01` | `0.0000e+00` | `<= 3.50e+01` | K | **PASS** |
+| `l16_624_silnorm_sph_nx101` | Discrete silicate melt-threshold class (0 = sub-solidus, 1 = 0 < F_max < 0.40, 2 = F_max >= 0.40) against expected benchmark class (Nx=101) | 101 | `0.0000e+00` | `0.0000e+00` | `atol=1.00e-01, rtol=0.00e+00` | dimensionless | **PASS** |
+| `l16_624_silnorm_sph_nx101` | Absolute peak or target-epoch interior temperature difference |T(Erebus) - T(1D-FV)| (Nx=101) | 101 | `7.6071e-03` | `0.0000e+00` | `<= 3.50e+01` | K | **PASS** |
+| `l16_625_sph_nx101` | Discrete silicate melt-threshold class (0 = sub-solidus, 1 = 0 < F_max < 0.40, 2 = F_max >= 0.40) against expected benchmark class (Nx=101) | 101 | `2.0000e+00` | `2.0000e+00` | `atol=1.00e-01, rtol=0.00e+00` | dimensionless | **PASS** |
+| `l16_625_sph_nx101` | Absolute peak or target-epoch interior temperature difference |T(Erebus) - T(1D-FV)| (Nx=101) | 101 | `3.4320e+00` | `0.0000e+00` | `<= 3.50e+01` | K | **PASS** |
+| `l16_626_sph_nx101` | Discrete silicate melt-threshold class (0 = sub-solidus, 1 = 0 < F_max < 0.40, 2 = F_max >= 0.40) against expected benchmark class (Nx=101) | 101 | `2.0000e+00` | `2.0000e+00` | `atol=1.00e-01, rtol=0.00e+00` | dimensionless | **PASS** |
+| `l16_626_sph_nx101` | Absolute peak or target-epoch interior temperature difference |T(Erebus) - T(1D-FV)| (Nx=101) | 101 | `4.5873e+00` | `0.0000e+00` | `<= 3.50e+01` | K | **PASS** |
+| `l16_627_sph_nx101` | Discrete silicate melt-threshold class (0 = sub-solidus, 1 = 0 < F_max < 0.40, 2 = F_max >= 0.40) against expected benchmark class (Nx=101) | 101 | `2.0000e+00` | `2.0000e+00` | `atol=1.00e-01, rtol=0.00e+00` | dimensionless | **PASS** |
+| `l16_627_sph_nx101` | Absolute peak or target-epoch interior temperature difference |T(Erebus) - T(1D-FV)| (Nx=101) | 101 | `3.1587e+00` | `0.0000e+00` | `<= 3.50e+01` | K | **PASS** |
 
 ```@raw html
 <!-- VALIDATION_RECORD_END: sphere_l16_3d_suite -->

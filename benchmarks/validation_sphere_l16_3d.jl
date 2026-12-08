@@ -1,9 +1,8 @@
 module SphereL16ThreeDValidation
 
-# Validation benchmark comparing 3-D spherical (spherical_metric = true, spherical_flow = true)
-# and pinned 2-D cylindrical disk (false, false) configurations of Erebus.jl against
-# closed-form steady parabolic profiles, 1-D radial finite-volume reference solutions, and
-# the 3-D porous-planetesimal benchmark suite of Lichtenberg et al. (2016a, Icarus 274, 350-365).
+# Validation benchmark comparing 3-D spherical and pinned 2-D cylindrical disk configurations
+# of Erebus.jl against exact steady parabolas, 1-D radial finite-volume reference solvers, and
+# the 3-D planetesimal suite of Lichtenberg et al. (2016a, Icarus 274, 350-365).
 
 using Erebus
 using Logging
@@ -495,6 +494,12 @@ const REQUIRED_ATTRIBUTED_DIFFERENCE_IDS = (
     current_src_commit(repo_root=normpath(joinpath(@__DIR__, ".."))) -> String
 
 Return the 40-character lowercase SHA-1 of the most recent commit touching `src/`.
+
+# Parameters
+- `repo_root::String`: Path to the `Erebus.jl` repository root.
+
+# Returns
+- `String`: 40-character lowercase hexadecimal commit hash.
 """
 function current_src_commit(repo_root::String=normpath(joinpath(@__DIR__, "..")))::String
     return strip(read(`git -C $repo_root log -n 1 --format=%H -- src`, String))
@@ -815,6 +820,18 @@ function write_sphere_l16_toml(
     return path
 end
 
+"""
+    _expected_step1_dTdt_K_s(cfg) -> Float64
+
+Compute the closed-form instantaneous silicate adiabatic `26Al` heating rate `dT/dt` [K/s]
+at `cfg.time.start_time` accounting for CI chondritic metal-free bulk scaling.
+
+# Parameters
+- `cfg::SimulationConfig`: Simulation configuration to evaluate.
+
+# Returns
+- `Float64`: Expected rock-marker heating rate [K/s].
+"""
 function _expected_step1_dTdt_K_s(cfg::SimulationConfig)::Float64
     th = cfg.thermodynamics
     t0_s = cfg.time.start_time * cfg.time.yearlength
@@ -844,7 +861,13 @@ end
     preflight_l16_heating(cfg::SimulationConfig) -> NamedTuple
 
 Run 2 steps of `cfg` and compare live rock-marker adiabatic `26Al` heating rate `dT/dt` [K/s]
-against the closed-form step-average decay power and sticky-air boundary pinning.
+against the closed-form step-average decay power and exterior air boundary temperature.
+
+# Parameters
+- `cfg::SimulationConfig`: Configuration to preflight.
+
+# Returns
+- `NamedTuple`: `(; rock_dTdt_K_s, expected_dTdt_K_s, rel_err_expected, air_hr_max, air_T_mean_K)`.
 """
 function preflight_l16_heating(cfg::SimulationConfig)::NamedTuple
     pre_cfg =
@@ -883,6 +906,20 @@ function preflight_l16_heating(cfg::SimulationConfig)::NamedTuple
     )
 end
 
+"""
+    _effective_1d_ratio_al(ratio_al, chondritic_heating, t_form_yr) -> Float64
+
+Convert `ratio_al` into the equivalent pure-silicate 1-D `(26Al/27Al)_CAI` abundance matching
+`Erebus.jl` chondritic bulk-rock heating when `chondritic_heating = true`.
+
+# Parameters
+- `ratio_al::Float64`: Nominal `(26Al/27Al)_CAI` abundance [-].
+- `chondritic_heating::Bool`: Apply CI chondritic bulk-rock scaling when `true`.
+- `t_form_yr::Float64`: Formation time after CAIs [yr].
+
+# Returns
+- `Float64`: Effective 1-D `(26Al/27Al)_CAI` abundance [-].
+"""
 function _effective_1d_ratio_al(
     ratio_al::Float64, chondritic_heating::Bool, t_form_yr::Float64
 )::Float64
@@ -898,6 +935,14 @@ end
     solve_1d_for_config(cfg::SimulationConfig; Nr=CI_NR_REF, duration_yr=nothing) -> NamedTuple
 
 Evaluate `I2ElvisCrossCodeValidation.solve_planetesimal_1d` matched to `cfg`.
+
+# Parameters
+- `cfg::SimulationConfig`: Target `Erebus.jl` configuration.
+- `Nr::Int`: Number of radial finite-volume shells (`>= 8`).
+- `duration_yr::Union{Nothing,Real}`: Optional exact integration duration [yr].
+
+# Returns
+- `NamedTuple`: 1-D radial temperature, porosity, melt-fraction, and porous-shell metrics.
 """
 function solve_1d_for_config(
     cfg::SimulationConfig; Nr::Int=CI_NR_REF, duration_yr::Union{Nothing,Real}=nothing
@@ -940,7 +985,30 @@ function solve_1d_for_config(
         sticky_air_dx_m=dx_m,
     )
     d_phi10_m = if por_on
-        ICV._crossing_outer_thickness(s.r, s.phi, cfg.geometry.rplanet, 0.10; outer_above=true)
+        s_cont = ICV.solve_planetesimal_1d(;
+            R_p=cfg.geometry.rplanet,
+            t_form_yr=t_form_yr,
+            dt_yr=dur_yr / n_steps_1d,
+            n_steps=n_steps_1d,
+            Nr=Nr,
+            spherical=cfg.geometry.spherical_metric,
+            rho_sil=RHO_SIL_REF,
+            cp_sil=cfg.materials.rhocpsolidm[1] / RHO_SIL_REF,
+            k_sil=K_SIL_REF,
+            T_surf=cfg.disk.t_ambient,
+            ratio_al=ratio_eff,
+            porosity_active=true,
+            phi_init=cfg.porosity.phi_init,
+            melting_active=melt_on,
+            T_sol=cfg.melting.T_solidus[1],
+            T_liq=cfg.melting.T_liquidus[1],
+            L_melt=cfg.melting.L_melt,
+            soft_turb_mode=st_mode,
+            sticky_air_dx_m=0.0,
+        )
+        ICV._crossing_outer_thickness(
+            s_cont.r, s_cont.phi, cfg.geometry.rplanet, 0.10; outer_above=true
+        )
     else
         0.0
     end
@@ -959,6 +1027,14 @@ end
 
 Execute `cfg` with `Erebus.jl`, compute its paired 1-D radial reference, and return thermal,
 melting, and porous-lid diagnostics.
+
+# Parameters
+- `cfg::SimulationConfig`: Simulation configuration to run.
+- `Nr_ref::Int`: Number of radial shells in the paired 1-D reference (`>= 8`).
+
+# Returns
+- `NamedTuple`: Final and peak temperatures [K], melt fraction [-], porous shell fractions [-],
+  radial profiles, time histories, and paired `ref1d` result.
 """
 function run_sphere_l16_case(cfg::SimulationConfig; Nr_ref::Int=CI_NR_REF)::NamedTuple
     fixed_clock = cfg.output.mode !== :telemetry
@@ -1003,6 +1079,9 @@ end
     make_ci_case_configs() -> NamedTuple
 
 Construct the 4 live `Nx = 33` `SimulationConfig` objects for `evaluate_sphere_l16_3d_benchmark`.
+
+# Returns
+- `NamedTuple`: `(; geom_sphere, geom_disk, solid_porous, magma_turb)`.
 """
 function make_ci_case_configs()::NamedTuple
     return mktempdir() do dir
@@ -1079,6 +1158,12 @@ end
     expected_config_summary(cfgs=make_ci_case_configs()) -> Dict{String,Any}
 
 Return the canonical `[config]` dictionary for `sphere_l16_3d.toml`.
+
+# Parameters
+- `cfgs`: Named tuple returned by `make_ci_case_configs()`.
+
+# Returns
+- `Dict{String,Any}`: Configuration summary dictionary hashed by `canonical_config_sha256`.
 """
 function expected_config_summary(cfgs=make_ci_case_configs())::Dict{String,Any}
     cs = cfgs.geom_sphere
@@ -1115,6 +1200,12 @@ end
     canonical_config_sha256(cfgs=make_ci_case_configs()) -> String
 
 Compute the deterministic SHA-256 digest of `expected_config_summary(cfgs)`.
+
+# Parameters
+- `cfgs`: Named tuple returned by `make_ci_case_configs()`.
+
+# Returns
+- `String`: 64-character lowercase hexadecimal SHA-256 digest.
 """
 function canonical_config_sha256(cfgs=make_ci_case_configs())::String
     s = expected_config_summary(cfgs)
@@ -1127,6 +1218,12 @@ end
     compute_ci_1d_references(cfgs=make_ci_case_configs()) -> NamedTuple
 
 Compute the 1-D cylindrical and spherical reference metrics for `sphere_l16_3d.toml`.
+
+# Parameters
+- `cfgs`: Named tuple returned by `make_ci_case_configs()`.
+
+# Returns
+- `NamedTuple`: `(; ref_sph, ref_dsk, ref_sol, ref_mag)`.
 """
 function compute_ci_1d_references(cfgs=make_ci_case_configs())::NamedTuple
     ref_sph = solve_1d_for_config(cfgs.geom_sphere; Nr=CI_NR_REF)
@@ -1140,6 +1237,12 @@ end
     expected_metric_references(; ref=compute_ci_1d_references()) -> Dict{String,Float64}
 
 Return the expected reference value for every metric in `EXPECTED_METRIC_IDS`.
+
+# Parameters
+- `ref`: Output of `compute_ci_1d_references()`.
+
+# Returns
+- `Dict{String,Float64}`: Reference values keyed by metric ID.
 """
 function expected_metric_references(; ref=compute_ci_1d_references())::Dict{String,Float64}
     return Dict{String,Float64}(
@@ -1164,6 +1267,9 @@ end
 
 Run the steady-parabola verification, step-1 `5.85e-5` preflight check, and 4 live `Nx = 33`
 `Erebus.jl` runs (`geom_sphere`, `geom_disk`, `solid_porous`, and `magma_turb`).
+
+# Returns
+- `NamedTuple`: `(; metrics, reference, diagnostics, runs)`.
 """
 function evaluate_sphere_l16_3d_benchmark()::NamedTuple
     cfgs = make_ci_case_configs()
@@ -1208,6 +1314,17 @@ function evaluate_sphere_l16_3d_benchmark()::NamedTuple
     return (; metrics, reference=ref, diagnostics, runs=(; r_sph, r_dsk, r_sol, r_mag))
 end
 
+"""
+    suite_case_metrics(entry) -> Vector{String}
+
+Return the ordered metric IDs associated with a single `SUITE_CASES` tuple `entry`.
+
+# Parameters
+- `entry`: 16-element suite case specification tuple from `SUITE_CASES`.
+
+# Returns
+- `Vector{String}`: Metric IDs recorded for `entry`.
+"""
 function suite_case_metrics(entry)::Vector{String}
     tg = entry[1]
     grp = entry[2]
@@ -1222,6 +1339,14 @@ function suite_case_metrics(entry)::Vector{String}
     return ["melt_class_$(tg)", "dt_target_1d_$(tg)"]
 end
 
+"""
+    suite_metric_ids() -> Vector{String}
+
+Return all 42 ordered metric IDs across `SUITE_CASES`.
+
+# Returns
+- `Vector{String}`: Ordered suite metric identifiers.
+"""
 function suite_metric_ids()::Vector{String}
     out = String[]
     for e in SUITE_CASES
@@ -1230,6 +1355,17 @@ function suite_metric_ids()::Vector{String}
     return out
 end
 
+"""
+    metric_nx(id) -> Int
+
+Return the Cartesian grid resolution `Nx` (`0` for 1-D analytical ratio) for metric `id`.
+
+# Parameters
+- `id::AbstractString`: Metric identifier.
+
+# Returns
+- `Int`: Grid node count `Nx`.
+"""
 function metric_nx(id::AbstractString)::Int
     id == "steady_parabola_cyl_to_sph_ratio" && return 0
     id in EXPECTED_METRIC_IDS && return CI_NX
@@ -1238,6 +1374,17 @@ function metric_nx(id::AbstractString)::Int
     return 101
 end
 
+"""
+    metric_units(id) -> String
+
+Return the physical unit string (`"K"` or `"dimensionless"`) for metric `id`.
+
+# Parameters
+- `id::AbstractString`: Metric identifier.
+
+# Returns
+- `String`: Unit label for TOML and markdown tables.
+"""
 function metric_units(id::AbstractString)::String
     (
         endswith(id, "_K") ||
@@ -1248,6 +1395,20 @@ function metric_units(id::AbstractString)::String
     return "dimensionless"
 end
 
+"""
+    metric_limit(id) -> NamedTuple
+
+Return `(; atol, rtol, comparison)` acceptance bounds for metric `id`.
+
+# Parameters
+- `id::AbstractString`: Metric identifier.
+
+# Returns
+- `NamedTuple`: Tolerance specification `(; atol, rtol, comparison)`.
+
+# Raises
+- `ArgumentError` if `id` is unknown.
+"""
 function metric_limit(id::AbstractString)::NamedTuple
     id == "steady_parabola_cyl_to_sph_ratio" &&
         return (; atol=2.0e-3, rtol=1.0e-3, comparison="isapprox")
@@ -1283,6 +1444,19 @@ function metric_limit(id::AbstractString)::NamedTuple
     return throw(ArgumentError("Unknown sphere_l16_3d metric id '$id'"))
 end
 
+"""
+    metric_passes(val, ref, lim) -> Bool
+
+Evaluate whether measured `val` satisfies tolerance specification `lim` against `ref`.
+
+# Parameters
+- `val::Real`: Measured metric value.
+- `ref::Real`: Reference metric value.
+- `lim::NamedTuple`: Output of `metric_limit(id)`.
+
+# Returns
+- `Bool`: `true` when `val` is finite and within `lim`.
+"""
 function metric_passes(val::Real, ref::Real, lim::NamedTuple)::Bool
     (!isfinite(val) || !isfinite(ref)) && return false
     v, r = Float64(val), Float64(ref)
@@ -1294,6 +1468,19 @@ function metric_passes(val::Real, ref::Real, lim::NamedTuple)::Bool
     return false
 end
 
+"""
+    solve_suite_entry_1d(entry; Nr=SUITE_NR_REF) -> NamedTuple
+
+Solve the standalone 1-D spherical or cylindrical finite-volume reference for `SUITE_CASES`
+tuple `entry`, including both stencil-matched and continuum `d_shell(phi > 0.10)` [m].
+
+# Parameters
+- `entry`: 16-element suite case tuple from `SUITE_CASES`.
+- `Nr::Int`: Number of radial shells (`>= 8`).
+
+# Returns
+- `NamedTuple`: 1-D reference solution augmented with `d_shell_phi10_m` and `melt_class`.
+"""
 function solve_suite_entry_1d(entry; Nr::Int=SUITE_NR_REF)::NamedTuple
     (
         _tg,
@@ -1367,6 +1554,14 @@ function solve_suite_entry_1d(entry; Nr::Int=SUITE_NR_REF)::NamedTuple
     return merge(s, (; d_shell_phi10_m=d_phi10_m, melt_class=classify_melt_regime(s.F_max)))
 end
 
+"""
+    expected_suite_references() -> Dict{String,Float64}
+
+Compute expected reference values for all 42 metrics in `sphere_l16_3d_suite.toml`.
+
+# Returns
+- `Dict{String,Float64}`: Reference values keyed by suite metric ID.
+"""
 function expected_suite_references()::Dict{String,Float64}
     refs = Dict{String,Float64}()
     e_l2c_sph = only(filter(x -> x[1] == "geom_small_l2c_sph_nx101", SUITE_CASES))
@@ -1399,6 +1594,14 @@ function expected_suite_references()::Dict{String,Float64}
     return refs
 end
 
+"""
+    expected_suite_summary() -> Dict{String,Any}
+
+Return the canonical `[config]` dictionary for `sphere_l16_3d_suite.toml`.
+
+# Returns
+- `Dict{String,Any}`: Suite configuration summary dictionary.
+"""
 function expected_suite_summary()::Dict{String,Any}
     return Dict{String,Any}(
         "tags" => [e[1] for e in SUITE_CASES],
@@ -1446,6 +1649,14 @@ function expected_suite_summary()::Dict{String,Any}
     )
 end
 
+"""
+    suite_config_sha256() -> String
+
+Compute the deterministic SHA-256 digest of `expected_suite_summary()`.
+
+# Returns
+- `String`: 64-character lowercase hexadecimal SHA-256 digest.
+"""
 function suite_config_sha256()::String
     s = expected_suite_summary()
     keys_ord = PSV.REQUIRED_CONFIG_KEYS[SUITE_RECORD_ID]
@@ -1453,6 +1664,14 @@ function suite_config_sha256()::String
     return bytes2hex(sha256(payload))
 end
 
+"""
+    reference_literal_mismatches() -> Vector{String}
+
+Check benchmark thermodynamic constants against `ThermalConfig` and `MeltingConfig` defaults.
+
+# Returns
+- `Vector{String}`: Empty vector when synchronized, or human-readable drift messages.
+"""
 function reference_literal_mismatches()::Vector{String}
     errs = String[]
     tc = ThermalConfig()
@@ -1465,6 +1684,18 @@ function reference_literal_mismatches()::Vector{String}
     return errs
 end
 
+"""
+    check_physics_regression_bands(metrics, record_path) -> Tuple{Bool,Vector{String}}
+
+Compare `metrics` against `record_path` within `max(0.25 * atol, 1.0e-5)` regression bands.
+
+# Parameters
+- `metrics::Dict{String,Float64}`: Freshly evaluated CI metric values.
+- `record_path::String`: Path to existing `sphere_l16_3d.toml`.
+
+# Returns
+- `Tuple{Bool,Vector{String}}`: `(ok, error_messages)`.
+"""
 function check_physics_regression_bands(
     metrics::Dict{String,Float64}, record_path::String
 )::Tuple{Bool,Vector{String}}
@@ -1491,6 +1722,16 @@ end
     check_validation_reproducibility(bench, record_path) -> Tuple{Bool,Vector{String}}
 
 Verify that `bench` reproduces `record_path` within tolerances and regression bands.
+
+# Parameters
+- `bench`: Output of `evaluate_sphere_l16_3d_benchmark()`.
+- `record_path::String`: Path to `sphere_l16_3d.toml`.
+
+# Returns
+- `Tuple{Bool,Vector{String}}`: `(ok, error_messages)`.
+
+# Raises
+- `DomainError` if `record_path` is empty.
 """
 function check_validation_reproducibility(
     bench, record_path::String
@@ -1541,7 +1782,18 @@ end
 
 Verify `sphere_l16_3d_suite.toml` schema, config SHA-256, 1-D references, pass/fail tolerances,
 `[[attributed_differences]]` (`G3D-1` to `G3D-6`), and 3-grid convergence ordering without
-rerunning the 20-case Habrok suite.
+rerunning the 20-case suite.
+
+# Parameters
+- `record_path::String`: Path to `sphere_l16_3d_suite.toml`.
+- `refs::Union{Nothing,Dict{String,Float64}}`: Optional pre-computed 1-D reference dictionary.
+- `check_doc_sync::Bool`: Verify markdown table synchronization when `true`.
+
+# Returns
+- `Tuple{Bool,Vector{String}}`: `(ok, error_messages)`.
+
+# Raises
+- `DomainError` if `record_path` is empty.
 """
 function check_suite_record_static(
     record_path::String;
@@ -1674,6 +1926,10 @@ function check_suite_record_static(
         a5 = attr_by_id["G3D-5_model624_solidus_straddle_chondritic_vs_silicate_norm"]
         (Float64(a5["primary_value"]) > T_SOLIDUS_K > Float64(a5["comparison_value"])) ||
             push!(errs, "G3D-5 Model 624 normalization pair fails to straddle T_solidus")
+        # 5. Model 627 1-D unsintered cold outer skin is sub-kilometer (< 0.5 dx_3D).
+        a6 = attr_by_id["G3D-6_model627_subkilometer_skin_vs_l16_261cubed_cell"]
+        (0.0 < Float64(a6["primary_value"]) < 0.5 * L16_DX3D_M) ||
+            push!(errs, "G3D-6 Model 627 1-D outer skin must lie in (0, 0.5 * L16_DX3D_M)")
     end
 
     return isempty(errs), errs
@@ -1684,6 +1940,12 @@ end
 
 Write a self-consistent synthetic 20-case suite directory (`header.csv` and `result_<tag>.csv`)
 from 1-D cylindrical and spherical solutions for unit-test verification of suite export.
+
+# Parameters
+- `out_dir::String`: Destination directory for synthetic suite CSV files.
+
+# Returns
+- `Nothing`.
 """
 function write_synthetic_suite_dir(out_dir::String)::Nothing
     mkpath(out_dir)

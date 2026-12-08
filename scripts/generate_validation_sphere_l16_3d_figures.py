@@ -70,14 +70,36 @@ L16_3D_TAGS = (
 
 
 def load_csv(path: Path):
-    """Read a CSV file with a header into a structured numpy array."""
+    """Read a CSV file with a header into a structured NumPy array.
+
+    Parameters
+    ----------
+    path : Path
+        CSV file path with a comma-separated header line.
+
+    Returns
+    -------
+    numpy.ndarray
+        At-least-1-D structured array keyed by column names.
+    """
     return np.atleast_1d(
         np.genfromtxt(path, delimiter=",", names=True, dtype=None, encoding="utf-8")
     )
 
 
 def load_result_map(run_dir: Path) -> dict:
-    """Read all `result_<tag>.csv` rows in `run_dir` keyed by tag."""
+    """Read all ``result_<tag>.csv`` rows in ``run_dir`` keyed by suite tag.
+
+    Parameters
+    ----------
+    run_dir : Path
+        Suite output directory containing ``header.csv`` and ``result_<tag>.csv``.
+
+    Returns
+    -------
+    dict[str, dict[str, str]]
+        Mapping from suite case tag to column-value dictionary.
+    """
     hdr = [
         c.strip()
         for c in (run_dir / "header.csv").read_text(encoding="utf-8").strip().split(",")
@@ -91,7 +113,17 @@ def load_result_map(run_dir: Path) -> dict:
 
 
 def style_axes(fig, axes, t: dict) -> None:
-    """Apply theme colours `t` to `fig` and `axes`."""
+    """Apply light or dark theme colours ``t`` to ``fig`` and ``axes``.
+
+    Parameters
+    ----------
+    fig : matplotlib.figure.Figure
+        Target figure handle.
+    axes : tuple
+        Sequence of subplot axes to style.
+    t : dict[str, str]
+        Theme colour palette dictionary.
+    """
     fig.patch.set_facecolor(t["fig"])
     for ax in axes:
         ax.set_facecolor(t["ax"])
@@ -106,7 +138,17 @@ def style_axes(fig, axes, t: dict) -> None:
 
 
 def style_legend_outside(ax, t: dict, ncol: int = 2) -> None:
-    """Place legend cleanly above the subplot bounding box to avoid data collisions."""
+    """Place legend above the subplot bounding box to avoid data collisions.
+
+    Parameters
+    ----------
+    ax : matplotlib.axes.Axes
+        Target subplot axes.
+    t : dict[str, str]
+        Theme colour palette dictionary.
+    ncol : int, optional
+        Number of legend columns.
+    """
     leg = ax.legend(
         frameon=True,
         fontsize=7.0,
@@ -124,14 +166,29 @@ def style_legend_outside(ax, t: dict, ncol: int = 2) -> None:
 
 
 def build_geometry_figure(run_dir: Path, res_map: dict, t: dict):
-    """Build Figure 1: (a) 10 km radial T(r), (b) 50 km 0-15 Myr cooling, (c) 3-grid RMSE."""
+    """Build Figure 1 for 2-D disk vs 3-D sphere conduction and 3-grid convergence.
+
+    Parameters
+    ----------
+    run_dir : Path
+        Suite output directory containing radial profile and cooling history CSVs.
+    res_map : dict[str, dict[str, str]]
+        Parsed suite summary rows keyed by case tag.
+    t : dict[str, str]
+        Theme colour palette dictionary.
+
+    Returns
+    -------
+    tuple
+        ``(fig, (ax_a, ax_b, ax_c))`` figure and three panel axes.
+    """
     fig = plt.figure(figsize=(13.2, 4.9), constrained_layout=True)
     gs = GridSpec(1, 3, figure=fig, width_ratios=(1.05, 1.05, 1.0))
     ax_a = fig.add_subplot(gs[0, 0])
     ax_b = fig.add_subplot(gs[0, 1])
     ax_c = fig.add_subplot(gs[0, 2])
 
-    # Panel (a): 10 km Small radial T(r/Rp) at 1.5 Myr in L0 and porous L2c (2-D disk vs 3-D sphere)
+    # Panel (a): 10 km Small radial T(r/Rp) at 2.0 Myr in L0 and porous L2c (2-D disk vs 3-D sphere)
     rp_small = 10_000.0
     cases_a = (
         ("geom_small_l0_disk_nx101", "2-D disk L0", t["orange"], "-", "o"),
@@ -165,7 +222,7 @@ def build_geometry_figure(run_dir: Path, res_map: dict, t: dict):
     ax_a.set_xlabel("Normalized radius $r / R_p$ [-]", fontsize=8.8)
     ax_a.set_ylabel("Temperature $T$ [K]", fontsize=8.8)
     ax_a.set_xlim(0.0, 1.02)
-    ax_a.set_title("(a) 10 km radial $T(r)$ at 1.5 Myr", fontsize=9.2, pad=60)
+    ax_a.set_title("(a) 10 km radial $T(r)$ at 2.0 Myr", fontsize=9.2, pad=60)
     style_legend_outside(ax_a, t, ncol=2)
 
     # Panel (b): 50 km Hot L0 15-Myr eigenmode cooling separation (2-D disk vs 3-D sphere)
@@ -206,7 +263,7 @@ def build_geometry_figure(run_dir: Path, res_map: dict, t: dict):
     )
     ax_b.set_xlabel("Time after formation $t - t_{\\mathrm{form}}$ [Myr]", fontsize=8.8)
     ax_b.set_ylabel("Central / peak temperature $T$ [K]", fontsize=8.8)
-    ax_b.set_xlim(0.0, 15.2)
+    ax_b.set_xlim(0.0, 14.3)
     ax_b.set_title("(b) 50 km L0 conductive cooling (G3D-3)", fontsize=9.2, pad=46)
     style_legend_outside(ax_b, t, ncol=2)
 
@@ -264,7 +321,22 @@ def build_geometry_figure(run_dir: Path, res_map: dict, t: dict):
 
 
 def build_regimes_figure(run_dir: Path, res_map: dict, t: dict):
-    """Build Figure 2: (a) L16a 3-D regime map, (b) T_peak parity, (c) Model 623 cooling."""
+    """Build Figure 2 for Lichtenberg et al. (2016a) 3-D melting classes and parity.
+
+    Parameters
+    ----------
+    run_dir : Path
+        Suite output directory containing time-history CSVs.
+    res_map : dict[str, dict[str, str]]
+        Parsed suite summary rows keyed by case tag.
+    t : dict[str, str]
+        Theme colour palette dictionary.
+
+    Returns
+    -------
+    tuple
+        ``(fig, (ax_a, ax_b, ax_c))`` figure and three panel axes.
+    """
     fig = plt.figure(figsize=(13.2, 4.9), constrained_layout=True)
     gs = GridSpec(1, 3, figure=fig, width_ratios=(1.02, 1.03, 1.05))
     ax_a = fig.add_subplot(gs[0, 0])
@@ -305,7 +377,7 @@ def build_regimes_figure(run_dir: Path, res_map: dict, t: dict):
     )
     ax_a.set_ylabel("Planetesimal radius $R_p$ [km]", fontsize=8.8)
     ax_a.set_xlim(-0.15, 2.00)
-    ax_a.set_ylim(25.0, 188.0)
+    ax_a.set_ylim(10.0, 188.0)
     ax_a.set_title("(a) L16a Table B.4 3-D melting classes", fontsize=9.2, pad=46)
     style_legend_outside(ax_a, t, ncol=1)
 
@@ -426,7 +498,24 @@ def build_regimes_figure(run_dir: Path, res_map: dict, t: dict):
 
 
 def render_and_check(fig, axes, out_svg: Path, out_pdf: Path | None = None) -> None:
-    """Save `fig` to `out_svg` (and optional `out_pdf`) after checking zero overlaps."""
+    """Save ``fig`` to ``out_svg`` (and optional ``out_pdf``) after collision verification.
+
+    Parameters
+    ----------
+    fig : matplotlib.figure.Figure
+        Figure to render.
+    axes : tuple
+        Subplot axes checked via ``check_ax_collisions``.
+    out_svg : Path
+        Output SVG file path.
+    out_pdf : Path or None, optional
+        Optional output PDF file path.
+
+    Raises
+    ------
+    RuntimeError
+        If ``check_ax_collisions`` reports any text, artist, or legend overlap.
+    """
     fig.canvas.draw()
     renderer = fig.canvas.get_renderer()
     overlaps = []
@@ -447,7 +536,13 @@ def render_and_check(fig, axes, out_svg: Path, out_pdf: Path | None = None) -> N
 
 
 def main() -> int:
-    """Entry point."""
+    """Parse CLI arguments and render light and dark validation SVG figure pairs.
+
+    Returns
+    -------
+    int
+        Exit status (`0` on success, `2` on invalid command-line arguments).
+    """
     if len(sys.argv) < 2:
         print(
             "Usage: python3 scripts/generate_validation_sphere_l16_3d_figures.py <run_dir> [assets_dir] [pdf_dir]",
