@@ -36,8 +36,8 @@ For the fourth check, CI validates the committed `20`-case cluster suite record 
 This check fails if the radial finite-volume divergence operator misweights cylindrical ($A \propto r$) or spherical ($A \propto r^2$) cell-face areas and shell volumes under uniform volumetric heating.
 
 **What it tests.**
-`verify_steady_heating_parabola` solves the steady radial heat-conduction equation on `Nr = 240` radial shells in cylindrical ($d = 2$) and spherical ($d = 3$) coordinates for $R_p = 10$ km, $H = 2.0 \times 10^{-4}\ \text{W/m}^3$, $k = 3.0$ W/(m K), and $T(R_p) = 290.0$ K.
-It compares both radial profiles against closed-form parabolas and checks the ratio of cylindrical to spherical central excess temperature $\Delta T_{2\text{D}}(0) / \Delta T_{3\text{D}}(0)$.
+`verify_steady_heating_parabola` solves the steady radial heat-conduction equation on `Nr = 160` radial shells in cylindrical ($d = 2$) and spherical ($d = 3$) coordinates for $R_p = 10$ km, $H = 1.8 \times 10^{-4}\ \text{W/m}^3$, $k = 3.0$ W/(m K), and $T(R_p) = 290.0$ K.
+It compares both radial profiles against closed-form parabolas (`1500.0` K cylindrical versus `1000.0` K spherical central temperature excess) and checks the ratio $\Delta T_{2\text{D}}(0) / \Delta T_{3\text{D}}(0)$.
 
 **How we know the right answer.**
 Integrating $-r^{1-d} \frac{\mathrm{d}}{\mathrm{d}r}\left(k r^{d-1} \frac{\mathrm{d}T}{\mathrm{d}r}\right) = H$ twice with $\frac{\mathrm{d}T}{\mathrm{d}r}(0) = 0$ and $T(R_p) = T_{\text{space}}$ gives exact parabolic profiles for dimension $d \in \{2, 3\}$:
@@ -51,7 +51,7 @@ Under identical volumetric heating and conductivity, a 2-D cylindrical disk buil
 No separate figure is shown because both numerical profiles match exact quadratics to roundoff at all radial cell midpoints; the recorded ratio appears in the first metric row below.
 
 **Known limit.**
-Cell-centred evaluation uses the innermost midpoint $r_1 = \Delta r / 2$, introducing an $\mathcal{O}((\Delta r / R_p)^2) \approx 4.3 \times 10^{-6}$ shift at `Nr = 240` that cancels in the ratio $\Delta T_{2\text{D}}(r_1) / \Delta T_{3\text{D}}(r_1) = 1.5$.
+Finite-volume cell-face harmonic conductances and two-point quadratic extrapolation to $r = 0$ introduce an $\mathcal{O}((\Delta r / R_p)^2) \approx 9.8 \times 10^{-6}$ relative offset at `Nr = 160` that cancels identically in the ratio $\Delta T_{2\text{D}}(0) / \Delta T_{3\text{D}}(0) = 1.5$.
 
 !!! details "Test details"
     - Reference: exact steady cylindrical ($H R_p^2 / (4 k)$) and spherical ($H R_p^2 / (6 k)$) solutions (`verify_steady_heating_parabola` in `benchmarks/validation_sphere_l16_3d.jl`).
@@ -126,7 +126,7 @@ At `Nx = 33` ($R_p / \Delta x = 13.3$ cells over the planetesimal radius), radia
 
 ---
 
-## Multi-scale 3-D spherical convergence and Lichtenberg et al. (2016a) benchmark suite
+## Multi-scale 3-D spherical convergence and porous planetesimal suite
 
 **Why this check exists.**
 This check fails if the committed `20`-case cluster record drifts from its suite configuration SHA-256 digest, fails any of its `42` metric tolerances or `6` attributed difference checks (`G3D-1` to `G3D-6`), breaks 3-grid spatial convergence on the `10` km 3-D sphere, or misclassifies any of the `10` distinct 3-D planetesimal models of [Lichtenberg et al. (2016a)](../reference/bibliography.md#Porosity-Cold-Pressing-and-Sintering).
@@ -170,12 +170,12 @@ Validating over `10` to `170` km radii and `0.10` to `1.75` Myr formation times 
 ```@raw html
 <div class="validation-fig-light">
 ```
-![Parameter map of the 10 distinct 3-D planetesimal models from Table B.4 of Lichtenberg et al. (2016a) colored by Erebus.jl 3-D melt-threshold class, 3-D versus 1-D peak temperature parity with solidus and disaggregation thresholds, and cooling histories of Models 623 and 624 against the 1579 K Fig. 11 benchmark at 9.55 Myr.](../assets/validation_sphere_l16_3d_regimes_light.svg)
+![Table B.4 3-D planetesimal parameter map colored by Erebus.jl melt-threshold class, 3-D versus 1-D peak temperature parity with solidus and disaggregation thresholds, and cooling histories of Models 623 and 624 against the 1579 K Fig. 11 benchmark at 9.55 Myr.](../assets/validation_sphere_l16_3d_regimes_light.svg)
 ```@raw html
 </div>
 <div class="validation-fig-dark">
 ```
-![Parameter map of the 10 distinct 3-D planetesimal models from Table B.4 of Lichtenberg et al. (2016a) colored by Erebus.jl 3-D melt-threshold class, 3-D versus 1-D peak temperature parity with solidus and disaggregation thresholds, and cooling histories of Models 623 and 624 against the 1579 K Fig. 11 benchmark at 9.55 Myr.](../assets/validation_sphere_l16_3d_regimes_dark.svg)
+![Table B.4 3-D planetesimal parameter map colored by Erebus.jl melt-threshold class, 3-D versus 1-D peak temperature parity with solidus and disaggregation thresholds, and cooling histories of Models 623 and 624 against the 1579 K Fig. 11 benchmark at 9.55 Myr.](../assets/validation_sphere_l16_3d_regimes_dark.svg)
 ```@raw html
 </div>
 ```

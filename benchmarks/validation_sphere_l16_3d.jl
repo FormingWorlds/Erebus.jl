@@ -550,9 +550,9 @@ function verify_steady_heating_parabola(;
     rc = [0.5 * (rf[i] + rf[i + 1]) for i in 1:Nr]
 
     function solve_dim(dim::Int)
-        dl = zeros(Float64, Nr)
+        dl = zeros(Float64, Nr - 1)
         dd = zeros(Float64, Nr)
-        du = zeros(Float64, Nr)
+        du = zeros(Float64, Nr - 1)
         rhs = zeros(Float64, Nr)
         for i in 1:Nr
             vol = (rf[i + 1]^dim - rf[i]^dim) / dim
@@ -562,9 +562,13 @@ function verify_steady_heating_parabola(;
             else
                 ks * rf[i + 1]^(dim - 1) / (rc[i + 1] - rc[i])
             end
-            dl[i] = -g_in
+            if i > 1
+                dl[i - 1] = -g_in
+            end
             dd[i] = g_in + g_out
-            du[i] = i == Nr ? 0.0 : -g_out
+            if i < Nr
+                du[i] = -g_out
+            end
             rhs[i] = hv * vol + (i == Nr ? g_out * ts : 0.0)
         end
         T_num = zeros(Float64, Nr)
@@ -581,7 +585,7 @@ function verify_steady_heating_parabola(;
 
     T_cyl, dt_cyl, err_cyl = solve_dim(2)
     T_sph, dt_sph, err_sph = solve_dim(3)
-    ratio = dt_sph > 0.0 ? (dt_cyl / dt_sph) : 1.5
+    ratio = hv == 0.0 ? 1.5 : (dt_cyl / dt_sph)
     return (;
         r=rc,
         T_cyl,
