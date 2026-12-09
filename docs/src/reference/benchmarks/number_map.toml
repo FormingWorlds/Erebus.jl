@@ -2644,3 +2644,28 @@ test_name = "test_validation_sphere_l16_3d.jl"
 page = "validation/sphere_l16_3d.md"
 number = "140.0"
 test_name = "test_validation_sphere_l16_3d.jl"
+
+[[entry]]
+page = "reference/benchmarks/core_geochemistry.md"
+number = "2000"
+test_name = "test_core_volatile_partitioning.jl"
+
+[[entry]]
+page = "reference/benchmarks/core_geochemistry.md"
+number = "1800"
+test_name = "test_core_volatile_partitioning.jl"
+
+[[entry]]
+page = "reference/benchmarks/core_geochemistry.md"
+number = "0.31"
+test_name = "test_core_volatile_partitioning.jl"
+
+[[entry]]
+page = "explanations/core_formation.md"
+number = "1800"
+test_name = "test_core_volatile_partitioning.jl"
+
+[[entry]]
+page = "explanations/core_formation.md"
+number = "0.31"
+test_name = "test_core_volatile_partitioning.jl"

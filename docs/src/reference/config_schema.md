@@ -498,19 +498,23 @@ Parameters controlling iron core formation, porous metal percolation, Stokes dro
 
 ## `[metal_partition]`
 
-The `[metal_partition]` section controls thermodynamic volatile exchange between molten iron alloy and silicate melt, donor-cell advective volatile transport during core segregation, and dynamic liquid metal density coupling.
+The `[metal_partition]` section controls thermodynamic volatile exchange between molten iron alloy and silicate melt, dynamic alloy saturation ceilings, donor-cell advective volatile transport during core segregation, and dynamic liquid metal density coupling.
 
 ```toml
 [metal_partition]
 active = false
-model_carbon = "grewal2019"
-model_nitrogen = "grewal2019"
-model_hydrogen = "clesi2018"
+model_carbon = "li2016"
+model_nitrogen = "shi2022"
+model_hydrogen = "tagawa2021"
 model_sulfur = "boujibar2014"
 D_H_const = 0.5
 D_C_const = 500.0
 D_N_const = 20.0
 D_S_const = 200.0
+silicate_nbot = 2.2
+alloy_ni_wt = 0.05
+non_henrian_carbon = false
+dynamic_saturation_caps = true
 equilibration_rate = 1.0
 dynamic_sulfur_density = true
 D_min = 1.0e-4
@@ -526,14 +530,18 @@ phi_core_threshold = 0.40
 | Parameter | Type | Default | Units | Description | Bounds / Options |
 |:----------|:-----|:--------|:------|:------------|:-----------------|
 | `active` | `Bool` | `false` | - | Enable metal-silicate volatile partitioning and core segregation transport | `true` / `false` |
-| `model_carbon` | `Symbol` | `:grewal2019` | - | Carbon partition model parameterization | `:constant`, `:grewal2019`, `:fischer2020` |
-| `model_nitrogen` | `Symbol` | `:grewal2019` | - | Nitrogen partition model parameterization | `:constant`, `:grewal2019` |
-| `model_hydrogen` | `Symbol` | `:clesi2018` | - | Hydrogen partition model parameterization | `:constant`, `:clesi2018` |
-| `model_sulfur` | `Symbol` | `:boujibar2014` | - | Sulfur partition model parameterization | `:constant`, `:boujibar2014` |
+| `model_carbon` | `Symbol` | `:li2016` | - | Carbon partition model parameterization | `:constant`, `:li2016`, `:chi2014`, `:blanchard2022` |
+| `model_nitrogen` | `Symbol` | `:shi2022` | - | Nitrogen partition model parameterization | `:constant`, `:shi2022`, `:grewal2021`, `:grewal2019b` |
+| `model_hydrogen` | `Symbol` | `:tagawa2021` | - | Hydrogen partition model parameterization | `:constant`, `:tagawa2021`, `:malavergne2019`, `:clesi2018` |
+| `model_sulfur` | `Symbol` | `:boujibar2014` | - | Sulfur partition model parameterization | `:constant`, `:boujibar2014`, `:suer2017` |
 | `D_H_const` | `Float64` | `0.5` | - | Constant partition coefficient for hydrogen | $\ge 0$ |
 | `D_C_const` | `Float64` | `500.0` | - | Constant partition coefficient for carbon | $\ge 0$ |
 | `D_N_const` | `Float64` | `20.0` | - | Constant partition coefficient for nitrogen | $\ge 0$ |
 | `D_S_const` | `Float64` | `200.0` | - | Constant partition coefficient for sulfur | $\ge 0$ |
+| `silicate_nbot` | `Float64` | `2.2` | - | Silicate melt non-bridging oxygens per tetrahedral cation ($\text{NBO/T}$) | $\in [0, 4]$ |
+| `alloy_ni_wt` | `Float64` | `0.05` | - | Metallic alloy nickel mass fraction ($w_{\text{Ni}}$) | $\in [0, 0.60]$ |
+| `non_henrian_carbon` | `Bool` | `false` | - | Apply carbon-undersaturated non-Henrian activity factor to $D_{\text{C}}$ | `true` / `false` |
+| `dynamic_saturation_caps` | `Bool` | `true` | - | Evaluate dynamic alloy graphite and nitrogen solubility ceilings | `true` / `false` |
 | `equilibration_rate` | `Float64` | `1.0` | - | Kinetic equilibration fraction per timestep pass ($\alpha_{\text{eq}}$) | $\in [0, 1]$ |
 | `dynamic_sulfur_density` | `Bool` | `true` | - | Evaluate liquid metal density using marker sulfur mass fraction $w_S$ | `true` / `false` |
 | `D_min` | `Float64` | `1.0e-4` | - | Numerical floor on partition coefficients | $> 0$ |

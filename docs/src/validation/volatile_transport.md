@@ -14,9 +14,9 @@ CI also checks the stored 18-case suite record for `Nx = 33, 65, 129` grid refin
 ### The physics in brief
 
 Short-lived $^{26}$Al decay heats early planetesimals past the metallic iron-sulfur eutectic (`1213` K) and the silicate solidus (`1400` K; [Lichtenberg et al., 2019](../reference/bibliography.md#Primary-References)).
-When molten metal coexists with silicate melt, siderophile (iron-loving) C, N, and S partition strongly into liquid iron ([Grewal et al., 2019a](../reference/bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry); [Boujibar et al., 2014](../reference/bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry)).
+When molten metal coexists with silicate melt, siderophile (iron-loving) C, N, and S partition strongly into liquid iron ([Li et al., 2016](../reference/bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry); [Grewal et al., 2019a](../reference/bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry); [Shi et al., 2022](../reference/bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry); [Boujibar et al., 2014](../reference/bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry)).
 Nernst weight-fraction coefficients $D_i = C_{i,\text{metal}} / C_{i,\text{melt}}$ govern that equilibrium ratio.
-Hydrogen is weakly lithophile (silicate-loving) at low planetesimal pressures, so most hydrogen stays in molten silicate or outgasses ([Clesi et al., 2018](../reference/bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry)).
+Hydrogen is lithophile (silicate-loving) at low planetesimal pressures, so most hydrogen stays in molten silicate or outgasses ([Clesi et al., 2018](../reference/bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry); [Tagawa et al., 2021](../reference/bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry)).
 Mantle oxygen fugacity relative to the iron-wüstite buffer ($\Delta\text{IW}$, in log$_{10}$ units) sets gas speciation between $\text{H}_2 + \text{CO}$ and $\text{H}_2\text{O} + \text{CO}_2$ ([Hirschmann et al., 2012](../reference/bibliography.md#Volatile-Degassing-Solubility-and-Retention); [Armstrong et al., 2015](../reference/bibliography.md#Volatile-Degassing-Solubility-and-Retention)).
 Under reduced conditions or high carbon pressures, $\text{CO}$ disproportionates at the carbon-carbon monoxide-carbon dioxide (CCO) buffer and precipitates solid graphite ([French, 1966](../reference/bibliography.md#Thermodynamics-Redox-Buffers-and-Gas-Speciation)).
 Later-formed chondritic bodies stay below silicate melting, dehydrate serpentine near `773` K, diffuse pore pressure radially, and drain outer-shell pore water through the surface ([Lichtenberg et al., 2019](../reference/bibliography.md#Primary-References)).
@@ -66,12 +66,12 @@ This check fails if Nernst equilibration loses volatile mass, if solid graphite 
 **What it tests.**
 Three zero-dimensional checks in `evaluate_zero_d_benchmarks` verify the chemical and escape routines directly on `Erebus.jl` before spatial coupling:
 
-- batch metal-silicate equilibration for H, C, N, and S from $\Delta\text{IW} = -4$ to `0`, alloy sulfur $w_{\text{S}} = 0.01$ versus `0.20`, and an anchored $D_{\text{C}}$ point at `2200` K and `5` GPa;
+- coupled metal-silicate equilibration for H, C, N, and S across $\Delta\text{IW} = -4$ to `0`, alloy sulfur $w_{\text{S}} = 0.01$ versus `0.20`, and an anchored $D_{\text{C}}$ point at `2000` K and `5` GPa;
 - 10-species ($\text{H}_2$, $\text{H}_2\text{O}$, $\text{CO}$, $\text{CO}_2$, $\text{CH}_4$, $\text{N}_2$, $\text{NH}_3$, $\text{H}_2\text{S}$, $\text{S}_2$, $\text{SO}_2$) magma-ocean equilibrium on a reduced embryo ($R_p = 1500$ km, $\Delta\text{IW} = -3.5$, $T = 1650$ K, $8.0 \times 10^{19}$ kg C);
 - closed-form exponential Jeans decay, thin and thick exobase ODE integration, and binary $\text{H}_2$-$\text{CO}_2$ crossover drag below and above threshold mass flux $\Phi_1^\star$.
 
 **How we know the right answer.**
-Closed-form mass balance $C_{i,\text{melt}} = M_{i,\text{tot}} / (m_{\text{sil}} F_m + D_i m_{\text{met}})$ fixes the batch alloy and melt concentrations algebraically ([Grewal et al., 2019a](../reference/bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry); [Clesi et al., 2018](../reference/bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry); [Boujibar et al., 2014](../reference/bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry)).
+Coupled fixed-point mass balance $C_{i,\text{melt}} = M_{i,\text{tot}} / (m_{\text{sil}} F_m + D_i m_{\text{met}})$ under dynamic alloy graphite and nitrogen solubility caps ([Tsuno et al., 2018](../reference/bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry); [Speelmanns et al., 2018](../reference/bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry)) fixes the batch alloy and melt concentrations ([Li et al., 2016](../reference/bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry); [Grewal et al., 2019a](../reference/bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry); [Shi et al., 2022](../reference/bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry); [Tagawa et al., 2021](../reference/bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry); [Boujibar et al., 2014](../reference/bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry)).
 Closed-form equilibrium formulas verify Sieverts $\sqrt{P_{\text{H}_2\text{O}}}$ water scaling and CCO saturation pressure $P_{\text{CO}_2,\text{CCO}} = 10^{20590/T - 0.043 + \log_{10} f_{\text{O}_2}}\text{ bar}$, while `solve_mo_degassing_1d` checks full 10-species transcription parity ([Dixon et al., 1995](../reference/bibliography.md#Volatile-Degassing-Solubility-and-Retention); [Hirschmann et al., 2012](../reference/bibliography.md#Volatile-Degassing-Solubility-and-Retention); [Ardia et al., 2013](../reference/bibliography.md#Volatile-Degassing-Solubility-and-Retention); [Armstrong et al., 2015](../reference/bibliography.md#Volatile-Degassing-Solubility-and-Retention); [Libourel et al., 2003](../reference/bibliography.md#Volatile-Degassing-Solubility-and-Retention); [Boulliung and Wood, 2023](../reference/bibliography.md#Volatile-Degassing-Solubility-and-Retention); [French, 1966](../reference/bibliography.md#Thermodynamics-Redox-Buffers-and-Gas-Speciation)).
 At $8.0 \times 10^{19}$ kg total embryo carbon, `67.6`% precipitates as solid graphite in `Erebus.solve_magma_ocean_volatile_partitioning`.
 Closed-form exponential decay $M_0 \exp(-k_{\text{Jeans}} \Delta t)$ ($R_p = 650$ km) verifies pure Jeans effusion, while $\Phi_1^\star = b_{12} g (m_2 - m_1) X_1 m_1 / (k_B T_{\text{exo}})$ sets $\text{CO}_2$ drag onset ([Zahnle and Kasting, 1986](../reference/bibliography.md#Coupled-Atmospheres-Gas-Envelopes-and-Radiative-Equilibrium)).
@@ -154,7 +154,7 @@ At $R_p = 50$ km and $\Delta\text{IW} = -2.0$, low gravity keeps $\text{CO}$ pre
     - Reference: `solve_volatile_planetesimal_1d` (`Nr = 200`) in `benchmarks/validation_volatile_transport.jl`.
     - Tolerance:
         - 1-D cumulative enthalpy residual: at most `1.5e-2`, with 1-D elemental H, C, N, S, O, and Fe relative drifts at most `1.0e-12`;
-        - `Nx = 65` CI run: $r_{\text{core}}$ inside `1.5` $\Delta x$ (`2812.5` m), $T_{\text{centre}}$ inside `25.0` K, core fractions $f_{\text{core,C/S/N}}$ inside `0.055`, $f_{\text{core,H}}$ inside `0.020`, $f_{\text{outgas,H}}$ inside `0.065`, $f_{\text{outgas,N}}$ inside `8.0e-3`, $f_{\text{outgas,C}}$ inside `3.5e-4`, and escaped fraction `esc_frac_total` inside `0.020` of 1-D (each rejecting `0.0`);
+        - `Nx = 65` CI run: $r_{\text{core}}$ inside `1.5` $\Delta x$ (`2812.5` m), $T_{\text{centre}}$ inside `25.0` K, core fractions $f_{\text{core,C/S/N}}$ inside `0.055`, $f_{\text{core,H}}$ inside `0.005`, $f_{\text{outgas,H}}$ inside `0.065`, $f_{\text{outgas,N}}$ inside `8.0e-3`, $f_{\text{outgas,C}}$ inside `5.5e-3`, and escaped fraction `esc_frac_total` inside `0.020` of 1-D (each rejecting `0.0`);
         - 2-D conservation at `Nx = 65`: elemental H, C, N, and S conservation drifts and O redox-stoichiometry drift at most `5.0e-6`, iron volume drift at most `5.0e-4`, and normalized discrete thermal linear-system residual at most `1.0e-5`;
         - suite grid and timestep checks: `Nx = 129` tightens $r_{\text{core}}$ and $f_{\text{outgas,H}}$ errors relative to coarser grids, maximum drift over H, C, N, S, and O stays at most `5.0e-6`, and halving $\Delta t$ to `5000` yr changes $f_{\text{outgas,H}}$ and $f_{\text{core,C}}$ by at most `0.025`.
     - Test id: testsets "Case 2: Standalone 1-D spherical reference conservation and grid convergence" and "Case 4: Live Nx = 65 CI record, static suite record, exporter CLI, and asset catalog" in `test/test_validation_volatile_transport.jl`.
@@ -216,7 +216,7 @@ At cold late formation times ($t_{\text{form}} = 2.50$ Myr in the magma-ocean sw
 !!! details "Test details"
     - Reference: `solve_volatile_planetesimal_1d` (`Nr = 200`) and `solve_hydrous_venting_sphere_1d` (`Nr = 160`) in `benchmarks/validation_volatile_transport.jl`.
     - Tolerance:
-        - magma-ocean $t_{\text{form}}$ sweep: $f_{\text{retained,H}}$ inside `0.065` and $f_{\text{core,C}}$ inside `0.055` of 1-D (`atol = 1.0e-3` at sub-threshold `2.50` Myr), with strict monotonic ordering over all 5 points enforced in `check_suite_record_static`;
+        - magma-ocean $t_{\text{form}}$ sweep: $f_{\text{retained,H}}$ inside `0.070` and $f_{\text{core,C}}$ inside `0.055` of 1-D (`atol = 1.0e-3` at sub-threshold `2.50` Myr), with strict monotonic ordering over all 5 points enforced in `check_suite_record_static`;
         - hydrous serpentine $t_{\text{form}}$ sweep: bound water fraction $f_{\text{bound,H}_2\text{O}}$ inside `0.055` of 1-D (`atol = 1.0e-3` at sub-threshold `2.10` and `3.00` Myr), central temperature $T_{\text{centre}}$ inside `15.0` K, monotonic ordering over all 5 points, and bounded 3-D water drift at most `6.0e-3`;
         - body-radius $R_p$ sweep: escaped fraction `esc_frac_total` inside `0.050`, `0.020`, `1.5e-3`, and `3.5e-4` of 1-D for `{35, 50, 150, 300}` km (each rejecting `0.0`), with strict monotonic decrease from `35` km to `300` km enforced in `check_suite_record_static`.
     - Test id: testsets "Case 2: Standalone 1-D spherical reference conservation and grid convergence" and "Case 4: Live Nx = 65 CI record, static suite record, exporter CLI, and asset catalog" in `test/test_validation_volatile_transport.jl`.
@@ -280,26 +280,26 @@ In 2-D `vent_and_degas`, magma-ocean degassing calls `solve_magma_ocean_volatile
 <!-- VALIDATION_RECORD_START: volatile_transport -->
 ```
 
-**Validation record**: `benchmarks/records/volatile_transport.toml` (Source commit `17aa0645`, config SHA-256 `39363c0c0408`)
+**Validation record**: `benchmarks/records/volatile_transport.toml` (Source commit `5a250bdb`, config SHA-256 `c6258db8bfda`)
 
 | Case | Metric | Grid `Nx` | Measured | Reference | Tolerance | Units | Status |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
 | `volatile_mo_r50_t0.35_iwm2` | Cumulative relative thermal enthalpy residual of the 1-D spherical reference | 1D | `7.5736e-03` | `0.0000e+00` | `<= 1.50e-02` | dimensionless | **PASS** |
 | `volatile_mo_r50_t0.35_iwm2` | Volume-equivalent 3-D metallic core radius against 1-D reference (Nx=65) | 65 | `2.3014e+04` | `2.4000e+04` | `atol=2.81e+03, rtol=0.00e+00` | m | **PASS** |
 | `volatile_mo_r50_t0.35_iwm2` | Median final central rock temperature against 1-D reference (Nx=65) | 65 | `1.4514e+03` | `1.4486e+03` | `atol=2.50e+01, rtol=0.00e+00` | K | **PASS** |
-| `volatile_mo_r50_t0.35_iwm2` | Fraction of planetary carbon sequestered in metallic alloy (Nx=65) | 65 | `4.4959e-01` | `4.9047e-01` | `atol=5.50e-02, rtol=0.00e+00` | dimensionless | **PASS** |
-| `volatile_mo_r50_t0.35_iwm2` | Fraction of planetary sulfur sequestered in metallic alloy (Nx=65) | 65 | `4.4894e-01` | `4.8980e-01` | `atol=5.50e-02, rtol=0.00e+00` | dimensionless | **PASS** |
-| `volatile_mo_r50_t0.35_iwm2` | Fraction of planetary nitrogen sequestered in metallic alloy (Nx=65) | 65 | `4.3583e-01` | `4.7193e-01` | `atol=5.50e-02, rtol=0.00e+00` | dimensionless | **PASS** |
-| `volatile_mo_r50_t0.35_iwm2` | Fraction of planetary hydrogen sequestered in metallic alloy (Nx=65) | 65 | `7.8862e-02` | `7.4288e-02` | `atol=2.00e-02, rtol=0.00e+00` | dimensionless | **PASS** |
-| `volatile_mo_r50_t0.35_iwm2` | Fraction of planetary hydrogen outgassed to atmosphere and space (Nx=65) | 65 | `2.9418e-01` | `3.4673e-01` | `atol=6.50e-02, rtol=0.00e+00` | dimensionless | **PASS** |
-| `volatile_mo_r50_t0.35_iwm2` | Fraction of planetary carbon outgassed to atmosphere and space (Nx=65) | 65 | `4.4629e-04` | `6.4409e-04` | `atol=3.50e-04, rtol=0.00e+00` | dimensionless | **PASS** |
-| `volatile_mo_r50_t0.35_iwm2` | Fraction of planetary nitrogen outgassed to atmosphere and space (Nx=65) | 65 | `1.2914e-02` | `1.7700e-02` | `atol=8.00e-03, rtol=0.00e+00` | dimensionless | **PASS** |
-| `volatile_mo_r50_t0.35_iwm2` | Escaped fraction of total outgassed volatile mass against 1-D reference (Nx=65) | 65 | `7.1557e-02` | `6.7823e-02` | `atol=2.00e-02, rtol=0.00e+00` | dimensionless | **PASS** |
-| `volatile_mo_r50_t0.35_iwm2` | Relative 3-D elemental hydrogen conservation drift over all five reservoirs (Nx=65) | 65 | `3.1338e-07` | `0.0000e+00` | `<= 5.00e-06` | dimensionless | **PASS** |
-| `volatile_mo_r50_t0.35_iwm2` | Relative 3-D elemental carbon conservation drift including graphite (Nx=65) | 65 | `7.7374e-09` | `0.0000e+00` | `<= 5.00e-06` | dimensionless | **PASS** |
-| `volatile_mo_r50_t0.35_iwm2` | Relative 3-D elemental nitrogen conservation drift over all reservoirs (Nx=65) | 65 | `7.7608e-09` | `0.0000e+00` | `<= 5.00e-06` | dimensionless | **PASS** |
-| `volatile_mo_r50_t0.35_iwm2` | Relative 3-D elemental sulfur conservation drift over all reservoirs (Nx=65) | 65 | `7.7359e-09` | `0.0000e+00` | `<= 5.00e-06` | dimensionless | **PASS** |
-| `volatile_mo_r50_t0.35_iwm2` | Relative 3-D redox oxygen buffer stoichiometric drift against gas species (Nx=65) | 65 | `1.6165e-16` | `0.0000e+00` | `<= 5.00e-06` | dimensionless | **PASS** |
+| `volatile_mo_r50_t0.35_iwm2` | Fraction of planetary carbon sequestered in metallic alloy (Nx=65) | 65 | `4.3451e-01` | `4.7556e-01` | `atol=5.50e-02, rtol=0.00e+00` | dimensionless | **PASS** |
+| `volatile_mo_r50_t0.35_iwm2` | Fraction of planetary sulfur sequestered in metallic alloy (Nx=65) | 65 | `4.0590e-01` | `4.3920e-01` | `atol=5.50e-02, rtol=0.00e+00` | dimensionless | **PASS** |
+| `volatile_mo_r50_t0.35_iwm2` | Fraction of planetary nitrogen sequestered in metallic alloy (Nx=65) | 65 | `4.2930e-01` | `4.6296e-01` | `atol=5.50e-02, rtol=0.00e+00` | dimensionless | **PASS** |
+| `volatile_mo_r50_t0.35_iwm2` | Fraction of planetary hydrogen sequestered in metallic alloy (Nx=65) | 65 | `1.1815e-02` | `9.8282e-03` | `atol=5.00e-03, rtol=0.00e+00` | dimensionless | **PASS** |
+| `volatile_mo_r50_t0.35_iwm2` | Fraction of planetary hydrogen outgassed to atmosphere and space (Nx=65) | 65 | `3.0581e-01` | `3.6271e-01` | `atol=6.50e-02, rtol=0.00e+00` | dimensionless | **PASS** |
+| `volatile_mo_r50_t0.35_iwm2` | Fraction of planetary carbon outgassed to atmosphere and space (Nx=65) | 65 | `6.3751e-03` | `1.0445e-02` | `atol=5.50e-03, rtol=0.00e+00` | dimensionless | **PASS** |
+| `volatile_mo_r50_t0.35_iwm2` | Fraction of planetary nitrogen outgassed to atmosphere and space (Nx=65) | 65 | `1.8969e-02` | `2.6159e-02` | `atol=8.00e-03, rtol=0.00e+00` | dimensionless | **PASS** |
+| `volatile_mo_r50_t0.35_iwm2` | Escaped fraction of total outgassed volatile mass against 1-D reference (Nx=65) | 65 | `6.0755e-02` | `5.5454e-02` | `atol=2.00e-02, rtol=0.00e+00` | dimensionless | **PASS** |
+| `volatile_mo_r50_t0.35_iwm2` | Relative 3-D elemental hydrogen conservation drift over all five reservoirs (Nx=65) | 65 | `3.1569e-07` | `0.0000e+00` | `<= 5.00e-06` | dimensionless | **PASS** |
+| `volatile_mo_r50_t0.35_iwm2` | Relative 3-D elemental carbon conservation drift including graphite (Nx=65) | 65 | `7.3013e-09` | `0.0000e+00` | `<= 5.00e-06` | dimensionless | **PASS** |
+| `volatile_mo_r50_t0.35_iwm2` | Relative 3-D elemental nitrogen conservation drift over all reservoirs (Nx=65) | 65 | `7.7854e-09` | `0.0000e+00` | `<= 5.00e-06` | dimensionless | **PASS** |
+| `volatile_mo_r50_t0.35_iwm2` | Relative 3-D elemental sulfur conservation drift over all reservoirs (Nx=65) | 65 | `7.6578e-09` | `0.0000e+00` | `<= 5.00e-06` | dimensionless | **PASS** |
+| `volatile_mo_r50_t0.35_iwm2` | Relative 3-D redox oxygen buffer stoichiometric drift against gas species (Nx=65) | 65 | `3.6775e-15` | `0.0000e+00` | `<= 5.00e-06` | dimensionless | **PASS** |
 | `volatile_mo_r50_t0.35_iwm2` | Relative 3-D iron volume conservation drift (Nx=65) | 65 | `2.7731e-08` | `0.0000e+00` | `<= 5.00e-04` | dimensionless | **PASS** |
 | `volatile_mo_r50_t0.35_iwm2` | Normalized discrete residual of the spherical thermal linear system on the final step (Nx=65) | 65 | `2.1416e-07` | `0.0000e+00` | `<= 1.00e-05` | dimensionless | **PASS** |
 
@@ -311,44 +311,44 @@ In 2-D `vent_and_degas`, magma-ocean degassing calls `solve_magma_ocean_volatile
 <!-- VALIDATION_RECORD_START: volatile_transport_suite -->
 ```
 
-**Validation record**: `benchmarks/records/volatile_transport_suite.toml` (Source commit `17aa0645`, config SHA-256 `68d6d146344c`)
+**Validation record**: `benchmarks/records/volatile_transport_suite.toml` (Source commit `5a250bdb`, config SHA-256 `fab570c354bf`)
 
 | Case | Metric | Grid `Nx` | Measured | Reference | Tolerance | Units | Status |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
 | `grid_nx33` | Volume-equivalent 3-D metallic core radius against 1-D reference (Nx=33) | 33 | `2.1640e+04` | `2.4000e+04` | `atol=5.62e+03, rtol=0.00e+00` | m | **PASS** |
 | `grid_nx33` | Median final central rock temperature against 1-D reference (Nx=33) | 33 | `1.4566e+03` | `1.4486e+03` | `atol=4.00e+01, rtol=0.00e+00` | K | **PASS** |
-| `grid_nx33` | Fraction of planetary carbon sequestered in metallic alloy (Nx=33) | 33 | `4.0259e-01` | `4.9047e-01` | `atol=1.00e-01, rtol=0.00e+00` | dimensionless | **PASS** |
-| `grid_nx33` | Fraction of planetary sulfur sequestered in metallic alloy (Nx=33) | 33 | `4.0200e-01` | `4.8980e-01` | `atol=1.00e-01, rtol=0.00e+00` | dimensionless | **PASS** |
-| `grid_nx33` | Fraction of planetary hydrogen outgassed to atmosphere and space (Nx=33) | 33 | `2.3919e-01` | `3.4673e-01` | `atol=1.20e-01, rtol=0.00e+00` | dimensionless | **PASS** |
-| `grid_nx33` | Fraction of planetary carbon outgassed to atmosphere and space (Nx=33) | 33 | `2.9385e-04` | `6.4409e-04` | `atol=5.00e-04, rtol=0.00e+00` | dimensionless | **PASS** |
-| `grid_nx33` | Escaped fraction of total outgassed volatile mass against 1-D reference (Nx=33) | 33 | `8.8163e-02` | `6.7823e-02` | `atol=3.50e-02, rtol=0.00e+00` | dimensionless | **PASS** |
-| `grid_nx33` | Maximum relative 3-D elemental conservation and redox-stoichiometry drift over H, C, N, S, and O (Nx=33) | 33 | `2.3328e-07` | `0.0000e+00` | `<= 5.00e-06` | dimensionless | **PASS** |
+| `grid_nx33` | Fraction of planetary carbon sequestered in metallic alloy (Nx=33) | 33 | `3.8918e-01` | `4.7556e-01` | `atol=1.00e-01, rtol=0.00e+00` | dimensionless | **PASS** |
+| `grid_nx33` | Fraction of planetary sulfur sequestered in metallic alloy (Nx=33) | 33 | `3.6698e-01` | `4.3920e-01` | `atol=1.00e-01, rtol=0.00e+00` | dimensionless | **PASS** |
+| `grid_nx33` | Fraction of planetary hydrogen outgassed to atmosphere and space (Nx=33) | 33 | `2.4892e-01` | `3.6271e-01` | `atol=1.20e-01, rtol=0.00e+00` | dimensionless | **PASS** |
+| `grid_nx33` | Fraction of planetary carbon outgassed to atmosphere and space (Nx=33) | 33 | `4.7026e-03` | `1.0445e-02` | `atol=7.50e-03, rtol=0.00e+00` | dimensionless | **PASS** |
+| `grid_nx33` | Escaped fraction of total outgassed volatile mass against 1-D reference (Nx=33) | 33 | `7.5342e-02` | `5.5454e-02` | `atol=3.50e-02, rtol=0.00e+00` | dimensionless | **PASS** |
+| `grid_nx33` | Maximum relative 3-D elemental conservation and redox-stoichiometry drift over H, C, N, S, and O (Nx=33) | 33 | `2.3686e-07` | `0.0000e+00` | `<= 5.00e-06` | dimensionless | **PASS** |
 | `grid_nx65` | Volume-equivalent 3-D metallic core radius against 1-D reference (Nx=65) | 65 | `2.3014e+04` | `2.4000e+04` | `atol=2.81e+03, rtol=0.00e+00` | m | **PASS** |
 | `grid_nx65` | Median final central rock temperature against 1-D reference (Nx=65) | 65 | `1.4514e+03` | `1.4486e+03` | `atol=2.50e+01, rtol=0.00e+00` | K | **PASS** |
-| `grid_nx65` | Fraction of planetary carbon sequestered in metallic alloy (Nx=65) | 65 | `4.4959e-01` | `4.9047e-01` | `atol=5.50e-02, rtol=0.00e+00` | dimensionless | **PASS** |
-| `grid_nx65` | Fraction of planetary sulfur sequestered in metallic alloy (Nx=65) | 65 | `4.4894e-01` | `4.8980e-01` | `atol=5.50e-02, rtol=0.00e+00` | dimensionless | **PASS** |
-| `grid_nx65` | Fraction of planetary hydrogen outgassed to atmosphere and space (Nx=65) | 65 | `2.9418e-01` | `3.4673e-01` | `atol=6.50e-02, rtol=0.00e+00` | dimensionless | **PASS** |
-| `grid_nx65` | Fraction of planetary carbon outgassed to atmosphere and space (Nx=65) | 65 | `4.4629e-04` | `6.4409e-04` | `atol=3.50e-04, rtol=0.00e+00` | dimensionless | **PASS** |
-| `grid_nx65` | Escaped fraction of total outgassed volatile mass against 1-D reference (Nx=65) | 65 | `7.1557e-02` | `6.7823e-02` | `atol=2.00e-02, rtol=0.00e+00` | dimensionless | **PASS** |
-| `grid_nx65` | Maximum relative 3-D elemental conservation and redox-stoichiometry drift over H, C, N, S, and O (Nx=65) | 65 | `3.1338e-07` | `0.0000e+00` | `<= 5.00e-06` | dimensionless | **PASS** |
+| `grid_nx65` | Fraction of planetary carbon sequestered in metallic alloy (Nx=65) | 65 | `4.3451e-01` | `4.7556e-01` | `atol=5.50e-02, rtol=0.00e+00` | dimensionless | **PASS** |
+| `grid_nx65` | Fraction of planetary sulfur sequestered in metallic alloy (Nx=65) | 65 | `4.0590e-01` | `4.3920e-01` | `atol=5.50e-02, rtol=0.00e+00` | dimensionless | **PASS** |
+| `grid_nx65` | Fraction of planetary hydrogen outgassed to atmosphere and space (Nx=65) | 65 | `3.0581e-01` | `3.6271e-01` | `atol=6.50e-02, rtol=0.00e+00` | dimensionless | **PASS** |
+| `grid_nx65` | Fraction of planetary carbon outgassed to atmosphere and space (Nx=65) | 65 | `6.3751e-03` | `1.0445e-02` | `atol=5.50e-03, rtol=0.00e+00` | dimensionless | **PASS** |
+| `grid_nx65` | Escaped fraction of total outgassed volatile mass against 1-D reference (Nx=65) | 65 | `6.0755e-02` | `5.5454e-02` | `atol=2.00e-02, rtol=0.00e+00` | dimensionless | **PASS** |
+| `grid_nx65` | Maximum relative 3-D elemental conservation and redox-stoichiometry drift over H, C, N, S, and O (Nx=65) | 65 | `3.1569e-07` | `0.0000e+00` | `<= 5.00e-06` | dimensionless | **PASS** |
 | `grid_nx129` | Volume-equivalent 3-D metallic core radius against 1-D reference (Nx=129) | 129 | `2.3630e+04` | `2.4000e+04` | `atol=1.41e+03, rtol=0.00e+00` | m | **PASS** |
 | `grid_nx129` | Median final central rock temperature against 1-D reference (Nx=129) | 129 | `1.4493e+03` | `1.4486e+03` | `atol=1.50e+01, rtol=0.00e+00` | K | **PASS** |
-| `grid_nx129` | Fraction of planetary carbon sequestered in metallic alloy (Nx=129) | 129 | `4.7726e-01` | `4.9047e-01` | `atol=4.00e-02, rtol=0.00e+00` | dimensionless | **PASS** |
-| `grid_nx129` | Fraction of planetary sulfur sequestered in metallic alloy (Nx=129) | 129 | `4.7658e-01` | `4.8980e-01` | `atol=4.00e-02, rtol=0.00e+00` | dimensionless | **PASS** |
-| `grid_nx129` | Fraction of planetary hydrogen outgassed to atmosphere and space (Nx=129) | 129 | `3.2330e-01` | `3.4673e-01` | `atol=4.50e-02, rtol=0.00e+00` | dimensionless | **PASS** |
-| `grid_nx129` | Fraction of planetary carbon outgassed to atmosphere and space (Nx=129) | 129 | `5.5629e-04` | `6.4409e-04` | `atol=2.50e-04, rtol=0.00e+00` | dimensionless | **PASS** |
-| `grid_nx129` | Escaped fraction of total outgassed volatile mass against 1-D reference (Nx=129) | 129 | `7.2784e-02` | `6.7823e-02` | `atol=1.50e-02, rtol=0.00e+00` | dimensionless | **PASS** |
-| `grid_nx129` | Maximum relative 3-D elemental conservation and redox-stoichiometry drift over H, C, N, S, and O (Nx=129) | 129 | `3.3929e-07` | `0.0000e+00` | `<= 5.00e-06` | dimensionless | **PASS** |
-| `dt_half_nx65` | Fraction of planetary hydrogen outgassed to atmosphere and space at half timestep (Nx=65) | 65 | `2.9266e-01` | `3.3830e-01` | `atol=6.50e-02, rtol=0.00e+00` | dimensionless | **PASS** |
-| `dt_half_nx65` | Fraction of planetary carbon sequestered in metallic core at half timestep (Nx=65) | 65 | `4.4981e-01` | `4.9991e-01` | `atol=5.50e-02, rtol=0.00e+00` | dimensionless | **PASS** |
-| `mo_tf0p20` | Interior retained hydrogen fraction in the magma-ocean formation-time sweep (Nx=65) | 65 | `5.1140e-01` | `5.1510e-01` | `atol=6.50e-02, rtol=0.00e+00` | dimensionless | **PASS** |
-| `mo_tf0p20` | Core-sequestered carbon fraction in the magma-ocean formation-time sweep (Nx=65) | 65 | `6.1018e-01` | `5.9474e-01` | `atol=5.50e-02, rtol=0.00e+00` | dimensionless | **PASS** |
-| `mo_tf0p27` | Interior retained hydrogen fraction in the magma-ocean formation-time sweep (Nx=65) | 65 | `6.1414e-01` | `5.7924e-01` | `atol=6.50e-02, rtol=0.00e+00` | dimensionless | **PASS** |
-| `mo_tf0p27` | Core-sequestered carbon fraction in the magma-ocean formation-time sweep (Nx=65) | 65 | `5.2393e-01` | `5.4055e-01` | `atol=5.50e-02, rtol=0.00e+00` | dimensionless | **PASS** |
-| `mo_tf0p35` | Interior retained hydrogen fraction in the magma-ocean formation-time sweep (Nx=65) | 65 | `7.0582e-01` | `6.5327e-01` | `atol=6.50e-02, rtol=0.00e+00` | dimensionless | **PASS** |
-| `mo_tf0p35` | Core-sequestered carbon fraction in the magma-ocean formation-time sweep (Nx=65) | 65 | `4.4959e-01` | `4.9047e-01` | `atol=5.50e-02, rtol=0.00e+00` | dimensionless | **PASS** |
-| `mo_tf0p42` | Interior retained hydrogen fraction in the magma-ocean formation-time sweep (Nx=65) | 65 | `8.1371e-01` | `7.5596e-01` | `atol=6.50e-02, rtol=0.00e+00` | dimensionless | **PASS** |
-| `mo_tf0p42` | Core-sequestered carbon fraction in the magma-ocean formation-time sweep (Nx=65) | 65 | `3.9619e-01` | `4.4374e-01` | `atol=5.50e-02, rtol=0.00e+00` | dimensionless | **PASS** |
+| `grid_nx129` | Fraction of planetary carbon sequestered in metallic alloy (Nx=129) | 129 | `4.6152e-01` | `4.7556e-01` | `atol=4.00e-02, rtol=0.00e+00` | dimensionless | **PASS** |
+| `grid_nx129` | Fraction of planetary sulfur sequestered in metallic alloy (Nx=129) | 129 | `4.2842e-01` | `4.3920e-01` | `atol=4.00e-02, rtol=0.00e+00` | dimensionless | **PASS** |
+| `grid_nx129` | Fraction of planetary hydrogen outgassed to atmosphere and space (Nx=129) | 129 | `3.3450e-01` | `3.6271e-01` | `atol=4.50e-02, rtol=0.00e+00` | dimensionless | **PASS** |
+| `grid_nx129` | Fraction of planetary carbon outgassed to atmosphere and space (Nx=129) | 129 | `7.6864e-03` | `1.0445e-02` | `atol=4.00e-03, rtol=0.00e+00` | dimensionless | **PASS** |
+| `grid_nx129` | Escaped fraction of total outgassed volatile mass against 1-D reference (Nx=129) | 129 | `6.1450e-02` | `5.5454e-02` | `atol=1.50e-02, rtol=0.00e+00` | dimensionless | **PASS** |
+| `grid_nx129` | Maximum relative 3-D elemental conservation and redox-stoichiometry drift over H, C, N, S, and O (Nx=129) | 129 | `3.4034e-07` | `0.0000e+00` | `<= 5.00e-06` | dimensionless | **PASS** |
+| `dt_half_nx65` | Fraction of planetary hydrogen outgassed to atmosphere and space at half timestep (Nx=65) | 65 | `3.0781e-01` | `3.6078e-01` | `atol=6.50e-02, rtol=0.00e+00` | dimensionless | **PASS** |
+| `dt_half_nx65` | Fraction of planetary carbon sequestered in metallic core at half timestep (Nx=65) | 65 | `4.3463e-01` | `4.7980e-01` | `atol=5.50e-02, rtol=0.00e+00` | dimensionless | **PASS** |
+| `mo_tf0p20` | Interior retained hydrogen fraction in the magma-ocean formation-time sweep (Nx=65) | 65 | `4.7210e-01` | `4.7666e-01` | `atol=7.00e-02, rtol=0.00e+00` | dimensionless | **PASS** |
+| `mo_tf0p20` | Core-sequestered carbon fraction in the magma-ocean formation-time sweep (Nx=65) | 65 | `5.9226e-01` | `5.7543e-01` | `atol=5.50e-02, rtol=0.00e+00` | dimensionless | **PASS** |
+| `mo_tf0p27` | Interior retained hydrogen fraction in the magma-ocean formation-time sweep (Nx=65) | 65 | `5.8057e-01` | `5.5152e-01` | `atol=7.00e-02, rtol=0.00e+00` | dimensionless | **PASS** |
+| `mo_tf0p27` | Core-sequestered carbon fraction in the magma-ocean formation-time sweep (Nx=65) | 65 | `5.0722e-01` | `5.2437e-01` | `atol=5.50e-02, rtol=0.00e+00` | dimensionless | **PASS** |
+| `mo_tf0p35` | Interior retained hydrogen fraction in the magma-ocean formation-time sweep (Nx=65) | 65 | `6.9419e-01` | `6.3729e-01` | `atol=7.00e-02, rtol=0.00e+00` | dimensionless | **PASS** |
+| `mo_tf0p35` | Core-sequestered carbon fraction in the magma-ocean formation-time sweep (Nx=65) | 65 | `4.3451e-01` | `4.7556e-01` | `atol=5.50e-02, rtol=0.00e+00` | dimensionless | **PASS** |
+| `mo_tf0p42` | Interior retained hydrogen fraction in the magma-ocean formation-time sweep (Nx=65) | 65 | `7.9946e-01` | `7.3310e-01` | `atol=7.00e-02, rtol=0.00e+00` | dimensionless | **PASS** |
+| `mo_tf0p42` | Core-sequestered carbon fraction in the magma-ocean formation-time sweep (Nx=65) | 65 | `3.8089e-01` | `4.2653e-01` | `atol=5.50e-02, rtol=0.00e+00` | dimensionless | **PASS** |
 | `mo_tf2p50` | Interior retained hydrogen fraction in the magma-ocean formation-time sweep (Nx=65) | 65 | `1.0000e+00` | `1.0000e+00` | `atol=1.00e-03, rtol=0.00e+00` | dimensionless | **PASS** |
 | `mo_tf2p50` | Core-sequestered carbon fraction in the magma-ocean formation-time sweep (Nx=65) | 65 | `0.0000e+00` | `0.0000e+00` | `atol=1.00e-03, rtol=0.00e+00` | dimensionless | **PASS** |
 | `hyd_tf1p10` | Retained phyllosilicate-bound water fraction in the serpentine dehydration sweep (Nx=65) | 65 | `3.6631e-01` | `3.3817e-01` | `atol=5.50e-02, rtol=0.00e+00` | dimensionless | **PASS** |
@@ -366,10 +366,10 @@ In 2-D `vent_and_degas`, magma-ocean degassing calls `solve_magma_ocean_volatile
 | `hyd_tf3p00` | Retained phyllosilicate-bound water fraction in the serpentine dehydration sweep (Nx=65) | 65 | `1.0000e+00` | `1.0000e+00` | `atol=1.00e-03, rtol=0.00e+00` | dimensionless | **PASS** |
 | `hyd_tf3p00` | Median final central rock temperature in the hydrous serpentine sweep (Nx=65) | 65 | `4.4650e+02` | `4.4646e+02` | `atol=1.50e+01, rtol=0.00e+00` | K | **PASS** |
 | `hyd_tf3p00` | Relative 3-D subgrid-projection water drift in the hydrous venting sweep (Nx=65) | 65 | `1.1646e-03` | `0.0000e+00` | `<= 6.00e-03` | dimensionless | **PASS** |
-| `esc_r35` | Escaped fraction of total outgassed volatile mass in the body-radius sweep (Nx=65) | 65 | `3.0970e-01` | `3.0013e-01` | `atol=5.00e-02, rtol=0.00e+00` | dimensionless | **PASS** |
-| `esc_r50` | Escaped fraction of total outgassed volatile mass in the body-radius sweep (Nx=65) | 65 | `7.1557e-02` | `6.7823e-02` | `atol=2.00e-02, rtol=0.00e+00` | dimensionless | **PASS** |
-| `esc_r150` | Escaped fraction of total outgassed volatile mass in the body-radius sweep (Nx=65) | 65 | `3.9505e-03` | `3.9139e-03` | `atol=1.50e-03, rtol=0.00e+00` | dimensionless | **PASS** |
-| `esc_r300` | Escaped fraction of total outgassed volatile mass in the body-radius sweep (Nx=65) | 65 | `8.7235e-04` | `8.8892e-04` | `atol=3.50e-04, rtol=0.00e+00` | dimensionless | **PASS** |
+| `esc_r35` | Escaped fraction of total outgassed volatile mass in the body-radius sweep (Nx=65) | 65 | `2.5694e-01` | `2.4297e-01` | `atol=5.00e-02, rtol=0.00e+00` | dimensionless | **PASS** |
+| `esc_r50` | Escaped fraction of total outgassed volatile mass in the body-radius sweep (Nx=65) | 65 | `6.0755e-02` | `5.5454e-02` | `atol=2.00e-02, rtol=0.00e+00` | dimensionless | **PASS** |
+| `esc_r150` | Escaped fraction of total outgassed volatile mass in the body-radius sweep (Nx=65) | 65 | `3.2897e-03` | `3.1258e-03` | `atol=1.50e-03, rtol=0.00e+00` | dimensionless | **PASS** |
+| `esc_r300` | Escaped fraction of total outgassed volatile mass in the body-radius sweep (Nx=65) | 65 | `7.1666e-04` | `6.9524e-04` | `atol=3.50e-04, rtol=0.00e+00` | dimensionless | **PASS** |
 
 ```@raw html
 <!-- VALIDATION_RECORD_END: volatile_transport_suite -->

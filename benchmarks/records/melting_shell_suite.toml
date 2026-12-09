@@ -9,7 +9,7 @@ page = "validation/melting_shell.md"
 src_commit = "3a3a6e6e37bb2c0aaa4bb6a9e7e684ef68517446"
 timestamp_utc = "2026-12-04T10:21:44Z"
 julia_version = "1.12.7"
-config_sha256 = "233181aef4d5326a8b9c005eb307449ecfa0816ee237a344dd31a44c1b4acc8a"
+config_sha256 = "d655afa7af1b3455cde9df15cbdff648ed2fb3115dbe590b934654078495e124"
 reference_type = "1d_fv"
 reference_citation = "One-dimensional spherical finite-volume solution of the run with the same time step and number of steps (solve_porous_sphere in benchmarks/validation_porous_shell.jl, with latent heat)"
 

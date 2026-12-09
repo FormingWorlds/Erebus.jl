@@ -1,64 +1,87 @@
 # Metal-Silicate Volatile Partitioning and Core Geochemistry
 
-This page documents the physical formulation, thermodynamic parameterizations, and numerical validation of metal-silicate volatile partitioning during iron core formation in `Erebus.jl`. The model couples empirical partition coefficients $D_i^{\text{met/sil}}$ for H, C, N, and S with local phase equilibration, dynamic sulfur density feedback, and conservative advective transport.
+This page documents the physical formulation, calibrated thermodynamic parameterizations, and numerical validation of metal-silicate volatile partitioning during iron core formation in `Erebus.jl`.
+The model couples calibrated multicomponent partition coefficients $D_i^{\text{met/sil}}$ for H, C, N, and S with dynamic alloy solubility ceilings, coupled melt-frame phase equilibration, sulfur density feedback, and conservative advective transport.
 
 ---
 
 ## 1. Physical Motivation
 
-Volatile elements (hydrogen, carbon, nitrogen, and sulfur) play a decisive role in determining the planetary atmospheric budget, internal oxidation state, and long-term habitability of differentiated rocky worlds. During early planetesimal differentiation, metallic iron-nickel-sulfur liquids separate from coexisting silicate melts. Siderophile ("metal-loving") and chalcophile ("sulfur-loving") volatiles preferentially dissolve into the descending metallic liquid, sequestering volatile inventories into the planetesimal core.
+Volatile elements (hydrogen, carbon, nitrogen, and sulfur) control the atmospheric budget, internal oxidation state, and volatile distribution of differentiated rocky bodies.
+During early planetesimal differentiation, metallic iron-nickel-sulfur liquids separate from coexisting silicate melts.
+Siderophile and chalcophile volatiles dissolve into the descending metallic liquid and enter the planetesimal core.
 
-Magmatic iron meteorites (such as groups IIAB, IIIAB, IVA, and IVB) represent the fragmented metallic cores of differentiated planetesimals accreted in the first few million years of Solar System history. Geochemical analyses of these meteorites demonstrate distinct volatile signatures:
+Magmatic iron meteorites (groups IIAB, IIIAB, IVA, and IVB) sample the metallic cores of differentiated planetesimals formed within the first few million years of Solar System history.
+Geochemical measurements of these meteorite groups show distinct volatile signatures ([Grewal et al., 2021a](../bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry); [Shi et al., 2022](../bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry)):
 
-1. **Group IIAB**: Formed in sulfur-rich parent bodies ($w_S \approx 10 - 17\text{ wt}\%$). They exhibit relatively low carbon concentrations ($100 - 350\text{ ppmw}$) despite chondritic precursors, producing sub-chondritic $(C/N)_{\text{metal}}$ ratios.
-2. **Group IIIAB**: Formed at moderate sulfur contents ($w_S \approx 5 - 10\text{ wt}\%$), displaying intermediate carbon ($250 - 550\text{ ppmw}$) and nitrogen ($10 - 25\text{ ppmw}$) contents.
-3. **Group IVA**: Highly depleted in sulfur ($w_S \approx 1 - 2.5\text{ wt}\%$) and moderately depleted in other volatiles ($C \approx 30 - 150\text{ ppmw}$, $N \approx 2 - 8\text{ ppmw}$).
-4. **Group IVB**: Extremely refractory and volatile-poor ($w_S < 0.5\text{ wt}\%$, $C < 60\text{ ppmw}$, $N < 3\text{ ppmw}$); these concentrations indicate high-temperature condensation or early catastrophic degassing.
+1. **Group IIAB**: Formed in sulfur-rich parent bodies ($w_{\text{S}} \approx 10\text{ to }17\text{ wt}\%$), showing suppressed carbon contents ($100\text{ to }350\text{ ppmw}$) and elevated nitrogen ($15\text{ to }35\text{ ppmw}$) with sub-chondritic $(\text{C}/\text{N})_{\text{metal}}$.
+2. **Group IIIAB**: Formed at moderate sulfur contents ($w_{\text{S}} \approx 5\text{ to }10\text{ wt}\%$), retaining higher carbon ($250\text{ to }550\text{ ppmw}$) alongside $10\text{ to }26\text{ ppmw}$ nitrogen.
+3. **Group IVA**: Depleted in sulfur ($w_{\text{S}} \approx 1\text{ to }2.5\text{ wt}\%$) and moderately depleted in carbon ($30\text{ to }150\text{ ppmw}$) and nitrogen ($2\text{ to }8.5\text{ ppmw}$).
+4. **Group IVB**: Refractory and volatile-poor ($w_{\text{S}} < 0.5\text{ wt}\%$, $\text{C} < 60\text{ ppmw}$, $\text{N} < 3\text{ ppmw}$); these low abundances point to high-temperature precursor depletion or open-system degassing.
 
-A realistic geochemical model of core formation must reproduce these geochemical patterns, specifically capturing how dissolved sulfur in metallic liquid alters the chemical activity and partitioning behavior of light elements.
+Reproducing these observations requires calibrated partition laws that capture dissolved alloy sulfur and carbon interactions, silicate melt polymerization ($\text{NBO/T}$), dissolved melt water, and opposing redox slopes between carbon and reduced nitride species.
 
 ---
 
 ## 2. Theoretical Formulation
 
-The thermodynamics of metal-silicate volatile partitioning ($D_i^{\text{met/sil}}$ parameterizations for H, C, N, and S), phase equilibration, normative mineral crystallization, and conservative volatile drift-flux transport are derived in detail in [Iron Core Formation and Metal Segregation](../../explanations/core_formation.md).
+The full equations for metal-silicate volatile partitioning, normative accessory mineral crystallization, and conservative drift-flux transport appear in [Iron Core Formation and Metal Segregation](../../explanations/core_formation.md).
 
 Key constitutive relations validated on this page include:
 
 - **Nernst Partition Coefficient ($D_i^{\text{met/sil}}$):**
-  $$D_i^{\text{met/sil}} = \frac{C_i^{\text{metal}}}{C_i^{\text{silicate}}}$$
-- **Sulfur-Dependent Carbon and Nitrogen Partitioning (Grewal et al., 2019a, 2019b; Fischer et al., 2020):**
-  $$\log_{10} D_C^{\text{grewal2019}} = 1.80 + \frac{2200}{T} - 1.5 \times 10^{-8} \frac{P}{T} - 0.25 \, \Delta\text{IW} + 4.2 \ln(1 - X_S)$$
-  $$\log_{10} D_C^{\text{fischer2020}} = 1.50 + \frac{2500}{T} - 1.2 \times 10^{-8} \frac{P}{T} - 0.20 \, \Delta\text{IW}$$
-  $$\log_{10} D_N = 0.85 + \frac{1200}{T} - 0.25 \, \Delta\text{IW} + 0.60 \ln(1 - X_S)$$
-- **Hydrogen (Clesi et al., 2018) and Sulfur (Boujibar et al., 2014) Partitioning:**
-  $$\log_{10} D_H = -0.80 + \frac{300}{T} + 5.0 \times 10^{-8} \frac{P}{T} + 0.05 \, \Delta\text{IW}$$
-  $$\log_{10} D_S = 2.80 - \frac{800}{T} + 1.0 \times 10^{-10} P - 0.20 \, \Delta\text{IW}$$
 
-> [!NOTE]
-> The empirical polynomial parameterizations for metal-silicate partitioning of H, C, N, and S reference models from Grewal et al. (2019a, 2019b), Fischer et al. (2020), Clesi et al. (2018), and Boujibar et al. (2014). Note that the Fischer et al. (2020) formulation does not include an alloy sulfur dependence term. Full coefficient traceability and regression calibration against primary experimental run tables is tracked in GitHub Issue #98.
+$$D_i^{\text{met/sil}} = \frac{C_i^{\text{metal}}}{C_i^{\text{silicate}}}$$
 
-- **Phase Equilibration in the Silicate Melt Frame:**
-  Metal-silicate volatile partitioning occurs between liquid metal and molten silicate:
-  $$C_{i,\text{sil\_melt}} = \frac{C_{i,\text{sil\_bulk}}}{F_{\text{melt}}}$$
-  For an unconstrained system with total volatile mass $M_{i,\text{tot}} = m_{\text{sil}} C_{i,\text{sil\_bulk}} + m_{\text{met}} C_{i,\text{met}}$ where interacting metal mass is evaluated from bulk metal volume share $m_{\text{met}} = \phi_{\text{fe}} \rho_{\text{metal}}$ with $\phi_{\text{fe}} = X_{\text{fe,bulk}}$, the thermodynamic equilibrium concentrations satisfy:
-  $$C_{i,\text{sil\_melt}}^{\text{eq}} = \frac{M_{i,\text{tot}}}{m_{\text{sil}} F_{\text{melt,eff}} + m_{\text{met}} D_i}, \quad C_{i,\text{met}}^{\text{eq}} = D_i \cdot C_{i,\text{sil\_melt}}^{\text{eq}}, \quad C_{i,\text{sil\_bulk}}^{\text{eq}} = F_{\text{melt}} \cdot C_{i,\text{sil\_melt}}^{\text{eq}}$$
-  with numerical lower bound $F_{\text{melt,eff}} = \max(F_{\text{melt}}, 10^{-4})$ to prevent singular content spikes at incipient melting.
-- **Physical Saturation Ceilings and Four-Case Resolution:**
-  Both reservoirs possess physical saturation limits:
-  - Silicate melt ceilings ($C_{i,\text{sil\_melt\_max}}$): $1.0 \times 10^6\text{ ppmw}$ for C, N, and S; $100.0\text{ wt}\%$ for $\text{H}_2\text{O}$ ($= 100.0 \times f_H\text{ ppmw H}$).
-  - Metal alloy ceilings ($C_{i,\text{met\_max}}$): $7.0 \times 10^4\text{ ppmw}$ for C, $4.0 \times 10^4\text{ ppmw}$ for N, $3.65 \times 10^5\text{ ppmw}$ for S (Fe-FeS eutectic), and $1.0 \times 10^4\text{ ppmw}$ for H.
-  The solver resolves saturation across four mutually exclusive regimes:
-  1. *Unconstrained*: Neither ceiling binds; concentrations follow the Nernst law.
-  2. *Metal saturation only*: Metal alloy saturates at $C_{i,\text{met\_max}}$; the remainder resides in the silicate melt.
-  3. *Silicate saturation only*: Silicate melt saturates at $C_{i,\text{sil\_melt\_max}}$; excess volatile mass partitions into the metallic liquid up to $C_{i,\text{met\_max}}$.
-  4. *Dual saturation ($M_{i,\text{tot}} > M_{i,\text{sil\_max}} + M_{i,\text{met\_max}}$)*: Liquid metal saturates at $C_{i,\text{met\_max}}$, while excess volatile mass is retained within the silicate array. An atomic warning counter (`METAL_SILICATE_CAP_WARNING_COUNTER`) records the event in telemetry.
+- **Carbon Partitioning (`model_carbon`, default `:li2016`; [Li et al., 2016](../bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry); [Grewal et al., 2019a](../bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry)):**
+
+$$\log_{10} D_{\text{C,ox}} = \frac{2920}{T} + \frac{115 P}{T} - 0.66 \, \text{NBO/T} - 0.15 \, \Delta\text{IW} - 0.17 \, X_{\text{H}_2\text{O}} - 2.9 \, x_{\text{Ni}} + 2.26$$
+
+$$\log_{10} D_{\text{C,red}} = 0.19 \, \Delta\text{IW} - \Phi(X_{\text{H}_2\text{O}}) - 2.6 \, x_{\text{Si}} + 4.0, \quad \Delta_{\text{S}} = -\frac{0.0050}{\ln 10} (100 \, w_{\text{S}})^2$$
+
+$$\log_{10} D_{\text{C}} = -\frac{1}{4} \log_{10}\!\left(10^{-4 \log_{10} D_{\text{C,ox}}} + 10^{-4 \log_{10} D_{\text{C,red}}}\right) + \Delta_{\text{S}}$$
+
+  Here $P$ is pressure [GPa], $X_{\text{H}_2\text{O}}$ is molar water fraction in silicate melt, and $\Phi(X_{\text{H}_2\text{O}}) = 26.9 \, X_{\text{H}_2\text{O}}$ for $X_{\text{H}_2\text{O}} \le 0.050$ with a $C^1$-continuous logarithmic mass-action continuation above $0.050$.
+  Alternative models `:chi2014` ([Chi et al., 2014](../bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry); [Campbell et al., 2009](../bibliography.md#Thermodynamics-Redox-Buffers-and-Gas-Speciation)) and `:blanchard2022` ([Blanchard et al., 2022](../bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry)), plus optional `non_henrian_carbon` activity scaling ([Grewal et al., 2021b](../bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry)), are selectable in `[metal_partition]`.
+
+- **Nitrogen Partitioning (`model_nitrogen`, default `:shi2022`; [Shi et al., 2022](../bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry)):**
+
+$$\log_{10} D_{\text{N}} = -0.38 + \frac{3370}{T} + \frac{75 P}{T} + 0.56 \, \text{NBO/T} + 0.47 \, \Delta\text{IW} + 1.97 \log_{10}(1 - x_{\text{S}}) + 5.73 \log_{10}(1 - x_{\text{C}}) + 3.88 \log_{10}(1 - x_{\text{Ni}}) + 5.52 \log_{10}(1 - x_{\text{Si}})$$
+
+  Selectable alternatives `:grewal2021` ([Grewal et al., 2021a](../bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry)) and `:grewal2019b` ([Grewal et al., 2019b](../bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry)) evaluate $\ln D_{\text{N}}$ regressions in silicate $\text{FeO}$ content [wt%].
+
+- **Hydrogen Partitioning (`model_hydrogen`, default `:tagawa2021`; [Tagawa et al., 2021](../bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry); [Dasgupta et al., 2024](../bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry)):**
+
+$$\log_{10} D_{\text{H}} = 0.692 - \frac{4590}{T} + \frac{141 P}{T} - 0.25 \, \Delta\text{IW} + \log_{10}\!\left(\frac{M_{\text{sil}}}{M_{\text{alloy}}}\right)$$
+
+  Selectable alternatives `:malavergne2019` ([Malavergne et al., 2019](../bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry)) and `:clesi2018` ([Clesi et al., 2018](../bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry)) cover low-pressure and intermediate-pressure hydrous silicate melts.
+
+- **Sulfur Partitioning (`model_sulfur`, default `:boujibar2014`; [Boujibar et al., 2014](../bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry)):**
+
+$$\log_{10} D_{\text{S}} = \frac{405}{T} + \frac{136 P}{T} + \log_{10} X_{\text{FeO,wt}\%} - \log_{10} C_{\text{S}} + 32 l_{\text{Si}} + 181 l_{\text{Si}}^2 + 305 l_{\text{Si}}^3 + 30.2 \log_{10}(1 - w_{\text{C}}) + 1.13 \log_{10}(1 - w_{\text{Fe}}) + 10.7 \log_{10}(1 - w_{\text{Ni}}) - 3.72$$
+
+  Here $\log_{10} C_{\text{S}} = -5.498 + 3.15 \, X_{\text{FeO,mol}}$ is peridotite sulfide capacity and $l_{\text{Si}} = \log_{10}(1 - w_{\text{Si}})$, with `:suer2017` ([Suer et al., 2017](../bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry)) available up to $91\text{ GPa}$.
+
+- **Coupled Melt-Frame Phase Equilibration and Dynamic Saturation Ceilings:**
+  Metal-silicate partitioning equilibrates liquid metal against molten silicate with $C_{i,\text{sil\_melt}} = C_{i,\text{sil\_bulk}} / F_{\text{melt}}$.
+  For total volatile mass $M_{i,\text{tot}} = m_{\text{sil}} C_{i,\text{sil\_bulk}} + m_{\text{met}} C_{i,\text{met}}$ with $m_{\text{met}} = X_{\text{fe,bulk}} \rho_{\text{metal}}$, unconstrained equilibrium concentrations satisfy:
+
+$$C_{i,\text{sil\_melt}}^{\text{eq}} = \frac{M_{i,\text{tot}}}{m_{\text{sil}} F_{\text{melt,eff}} + m_{\text{met}} D_i}, \quad C_{i,\text{met}}^{\text{eq}} = D_i \, C_{i,\text{sil\_melt}}^{\text{eq}}, \quad C_{i,\text{sil\_bulk}}^{\text{eq}} = F_{\text{melt}} \, C_{i,\text{sil\_melt}}^{\text{eq}}$$
+
+  Here $F_{\text{melt,eff}} = \max(F_{\text{melt}}, 10^{-4})$ prevents division by zero at incipient melting.
+  With `dynamic_saturation_caps = true` (default), alloy graphite saturation $C_{\text{C,sat}}(T, P, w_{\text{S}}, w_{\text{Ni}}, w_{\text{Si}})$ follows [Tsuno et al. (2018)](../bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry) and alloy nitrogen solubility $C_{\text{N,sat}}(T, P, w_{\text{S}})$ follows [Speelmanns et al. (2018)](../bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry), while sulfur and hydrogen caps remain $3.65 \times 10^5\text{ ppmw}$ and $1.0 \times 10^4\text{ ppmw}$ (legacy fixed caps $7.0 \times 10^4\text{ ppmw}$ C and $4.0 \times 10^4\text{ ppmw}$ N apply when `dynamic_saturation_caps = false`).
+  The solver iterates $\text{S}$, $\text{C}$, $\text{N}$, and $\text{H}$ to mutual consistency over four saturation regimes (unconstrained, metal-saturated, silicate-saturated, and dual-saturated recorded in `METAL_SILICATE_CAP_WARNING_COUNTER`).
+
 - **Strict Mass Conservation via Mirrored Writes:**
-  Kinetic relaxation with rate $\alpha_{\text{eq}} \in [0, 1]$ updates the metal concentration by $\Delta C_{i,\text{met}} = \alpha_{\text{eq}} (C_{i,\text{met}}^{\text{eq}} - C_{i,\text{met}})$. Silicate concentration updates mirror the applied metal change:
-  $$\Delta C_{i,\text{sil\_bulk}} = -\Delta C_{i,\text{met}} \left(\frac{m_{\text{met}}}{m_{\text{sil}}}\right)$$
-  This guarantees whole-marker elemental mass invariance to machine precision ($< 10^{-12}$) across all saturation regimes.
+  Kinetic relaxation with rate $\alpha_{\text{eq}} \in [0, 1]$ updates metal concentration by $\Delta C_{i,\text{met}} = \alpha_{\text{eq}} (C_{i,\text{met}}^{\text{eq}} - C_{i,\text{met}})$ and mirrors the transfer into silicate bulk concentration:
+
+$$\Delta C_{i,\text{sil\_bulk}} = -\Delta C_{i,\text{met}} \left(\frac{m_{\text{met}}}{m_{\text{sil}}}\right)$$
+
+  This mirrored update conserves whole-marker elemental mass to machine precision ($< 10^{-12}$) in all saturation regimes.
+
 - **Dynamic Sulfur Density Feedback:**
-  $$\rho_{\text{metal}}(w_S) = 7020.0 - 5050.0 \cdot w_S \quad [\text{kg/m}^3]$$
+
+$$\rho_{\text{metal}}(w_{\text{S}}) = 7020.0 - 5050.0 \, w_{\text{S}} \quad [\text{kg m}^{-3}]$$
 
 ---
 
@@ -66,16 +89,16 @@ Key constitutive relations validated on this page include:
 
 ![Metal-Silicate Volatile Partitioning and Core Geochemistry Benchmark](../../assets/core_geochemistry_benchmark.png)
 
-*Figure 1: Class C (Analytical / Empirical Reference Formulation): Metal-silicate volatile partitioning and core geochemistry benchmark. The curves and fields evaluate empirical literature parameterizations in Python (`benchmarks/generate_core_geochemistry_benchmarks.py`). Discrete numerical solver partitioning is verified in `test/test_core_volatile_partitioning.jl`. (a) Oxygen fugacity sensitivity of partition coefficients $D_i^{\text{met/sil}}$ over the range $\Delta\text{IW} \in [-4, 0]$ at $T = 1600\text{ K}$, $P = 0.1\text{ GPa}$, and $w_S = 0.05$. (b) Suppression of carbon partition coefficient $D_C$ by dissolved sulfur in metallic liquid for $w_S \in [0, 0.31]$ compared to nitrogen $D_N$, showing a steep drop in $D_C / D_N$ from $>100$ in sulfur-free metal down to $\sim 1$ at the Fe-FeS eutectic. (c) Temperature dependence of partition coefficients from $1300\text{ K}$ to $2200\text{ K}$ at $\Delta\text{IW} = -2.0$ and $w_S = 0.10$. (d) Core carbon versus nitrogen concentrations predicted over varied oxygen fugacities compared against empirical fields for magmatic iron meteorite groups (IIAB, IIIAB, IVA, and IVB). (e) Integrated core volatile delivery timeline during runaway core formation in a $R = 50\text{ km}$ planetesimal. (f) Total planetary elemental mass allocation among segregated core, retained silicate mantle, and degassed/vented losses.*
+*Figure 1: Class C (Analytical / Empirical Reference Formulation): Metal-silicate volatile partitioning and core geochemistry benchmark generated by `benchmarks/generate_core_geochemistry_benchmarks.py` and verified against `test/test_core_volatile_partitioning.jl`. (a) Oxygen fugacity sensitivity of calibrated partition coefficients $D_i^{\text{met/sil}}$ over $\Delta\text{IW} \in [-4, 0]$ at $T = 1800\text{ K}$, $P = 0.1\text{ GPa}$, and $w_{\text{S}} = 0.05$, showing dry versus hydrous ($0.8\text{ wt}\% \text{ H}_2\text{O}$) carbon turnover and the positive redox slope of nitrogen. (b) Suppression of carbon $D_{\text{C}}$ relative to nitrogen $D_{\text{N}}$ over $w_{\text{S}} \in [0, 0.31]$ at $\Delta\text{IW} = -2$ and $1800\text{ K}$, driving $D_{\text{C}} / D_{\text{N}}$ from $8.9$ down to $0.22$ up to the Fe-FeS eutectic. (c) Temperature sensitivity from $1400\text{ K}$ to $2400\text{ K}$ at $\Delta\text{IW} = -2.0$ and $w_{\text{S}} = 0.10$, contrasting low-pressure ($0.1\text{ GPa}$) lithophile hydrogen with high-pressure ($30\text{ GPa}$) siderophile hydrogen. (d) Predicted core carbon versus nitrogen concentrations for $\Delta\text{IW} \in [-2.5, -1.2]$ in sulfur-rich ($w_{\text{S}} = 0.23$) and moderate-sulfur ($w_{\text{S}} = 0.08$) precursors compared against magmatic iron meteorite groups IIAB, IIIAB, IVA, and IVB. (e) Scaled core volatile delivery timeline during differentiation of an $R = 50\text{ km}$ planetesimal. (f) Final planetary volatile allocation among segregated metallic core, retained silicate mantle, and degassed losses.*
 
 ### Analysis of Benchmark Results
 
-1. **Redox Sensitivity (Panel a)**: Siderophile volatiles exhibit distinct sensitivities to ambient oxygen fugacity. As $\Delta\text{IW}$ increases from $-4$ (highly reducing) to $0$ (oxidizing), both $D_C$ and $D_N$ decrease systematically due to lower siderophile affinity under oxidizing conditions. Sulfur partitioning remains strongly favorable to metal throughout the range ($D_S > 100$), while hydrogen remains largely lithophile ($D_H \approx 0.2 - 0.5$).
-2. **Sulfur Suppression of Carbon (Panel b)**: Dissolved sulfur strongly suppresses carbon partitioning. In sulfur-free liquid iron, $D_C \approx 2800$, whereas at the Fe-FeS eutectic ($w_S \approx 0.31$), $D_C$ falls to $\approx 18$. In contrast, nitrogen affinity declines modestly from $D_N \approx 36$ to $\approx 14$. This differential behavior drives the $D_C / D_N$ ratio from $78$ down to $1.3$. This shift explains why sulfur-rich parent bodies (group IIAB) retain carbon in their silicate mantles while sulfur-poor bodies sequester carbon efficiently into the metallic core.
-3. **Thermal Sensitivity (Panel c)**: Carbon and nitrogen partition coefficients decrease with increasing temperature, whereas sulfur partition coefficients increase following Boujibar et al. (2014). Hydrogen exhibits weak temperature dependence.
-4. **Iron Meteorite Geochemical Matching (Panel d)**: Model equilibrium tracks over varied oxygen fugacity ($\Delta\text{IW} \in [-3.5, -1.0]$) and sulfur contents overlap directly with the measured compositions of magmatic iron meteorites. Sulfur-rich simulations ($w_S = 0.15$) naturally reproduce the low-C, moderate-N signature of IIAB irons, whereas intermediate sulfur models ($w_S = 0.07$) match the IIIAB group. Refractory groups IVA and IVB correspond to volatile-depleted starting inventories.
-5. **Core Segregation Dynamics (Panel e)**: Metal-hosted volatiles migrate into the central core concurrently with metallic iron during runaway differentiation ($t \sim 1.05 - 1.6\text{ Ma}$). Over $90\%$ of total core volatile delivery occurs within the interval of peak magma ocean settling. Core volatile inventories are integrated using canonical per-marker 3D volume weighting $V_m = A_m L(r_m) = A_m (2 r_m)$.
-6. **Planetary Budget Allocation (Panel f)**: In closed-system differentiation with core mass fraction $x_{\text{met}} \approx 0.22$, sulfur, carbon, and nitrogen are heavily sequestered into the metallic core ($>95\%$). Hydrogen is lithophile ($D_H \approx 0.19$), retaining the majority of its budget in the silicate mantle ($74\%$) or degassing into the atmosphere ($21\%$), with only $5\%$ entering the metallic core.
+1. **Redox Sensitivity and Speciation Turnover (Panel a)**: Carbon, nitrogen, sulfur, and hydrogen respond differently to oxygen fugacity. Anhydrous carbon decreases monotonically as $\Delta\text{IW}$ increases from $-4$ to $0$, whereas hydrous carbon ($0.8\text{ wt}\% \text{ H}_2\text{O}$) turns over below $\Delta\text{IW} \approx -2.5$ as reduced $\text{CH}_4$ species stabilize in the silicate melt ([Li et al., 2016](../bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry)). Nitrogen displays the opposite slope ($+0.47 \, \Delta\text{IW}$), falling from $D_{\text{N}} \approx 355$ at $\Delta\text{IW} = 0$ to $D_{\text{N}} \approx 4.6$ at $\Delta\text{IW} = -4$ as nitride ($\text{N}^{3-}$) dissolves in reduced silicate melt ([Shi et al., 2022](../bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry)). Hydrogen remains lithophile ($D_{\text{H}} \approx 0.016\text{ to }0.16$) at $0.1\text{ GPa}$.
+2. **Sulfur Suppression and C/N Inversion (Panel b)**: At $1800\text{ K}$ and $\Delta\text{IW} = -2.0$, dissolved sulfur suppresses $D_{\text{C}}$ from $399$ in sulfur-free iron down to $3.46$ at the Fe-FeS eutectic ($w_{\text{S}} = 0.31$), while $D_{\text{N}}$ declines more gently from $44.7$ to $15.5$. Consequently, $D_{\text{C}} / D_{\text{N}}$ drops from $8.9$ below unity near $w_{\text{S}} \approx 0.21$ down to $0.22$ at $w_{\text{S}} = 0.31$, explaining sub-chondritic $\text{C}/\text{N}$ in sulfur-rich planetesimal cores.
+3. **Thermal and Pressure Sensitivity (Panel c)**: Both $D_{\text{C}}$ and $D_{\text{N}}$ decrease with increasing temperature at $0.1\text{ GPa}$, whereas $D_{\text{H}}$ increases with temperature and shifts by more than two orders of magnitude from lithophile ($D_{\text{H}} \approx 0.01\text{ to }0.23$ at $0.1\text{ GPa}$) to strongly siderophile ($D_{\text{H}} \approx 10\text{ to }13$ at $30\text{ GPa}$; [Tagawa et al., 2021](../bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry)).
+4. **Iron Meteorite Geochemical Matching (Panel d)**: Coupled equilibrium tracks over $\Delta\text{IW} \in [-2.5, -1.2]$ reproduce the IIAB and IIIAB iron meteorite fields. High alloy sulfur ($w_{\text{S}} = 0.23$) suppresses core carbon into the IIAB range while preserving $15\text{ to }25\text{ ppmw}$ nitrogen, whereas moderate alloy sulfur ($w_{\text{S}} = 0.08$) shifts core carbon upward into the IIIAB field.
+5. **Core Segregation Dynamics (Panel e)**: Metal-hosted volatiles accumulate in the central core during runaway segregation ($t \approx 1.05\text{ to }1.6\text{ Ma}$), respecting the coupled [Tsuno et al. (2018)](../bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry) and [Speelmanns et al. (2018)](../bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry) alloy solubility ceilings at each step.
+6. **Planetary Budget Allocation (Panel f)**: For the differentiated $R = 50\text{ km}$ reference body ($x_{\text{met}} \approx 0.095$, $w_{\text{S,core}} \approx 0.22$), sulfur ($82\%$), carbon ($86\%$), and nitrogen ($77\%$) partition predominantly into the metallic core, whereas sulfur suppression retains $8\%$ to $15\%$ of carbon and nitrogen in the silicate mantle. Lithophile low-pressure hydrogen ($D_{\text{H}} \approx 0.033$) retains $78\%$ in the mantle and loses $22\%$ to degassing, leaving $0.3\%$ in the planetesimal core.
 
 ---
 
@@ -84,12 +107,12 @@ Key constitutive relations validated on this page include:
 | Component | Source File | Functions & Structs |
 |:---|:---|:---|
 | Configuration Schema | `src/config.jl` | `MetalPartitionConfig`, `validate_config` |
-| Partition Thermodynamics | `src/physics/metal_partitioning.jl` | `compute_metal_silicate_partition_coefficient`, `compute_metal_silicate_partition_coefficients` |
+| Partition & Saturation Thermodynamics | `src/physics/metal_partitioning.jl` | `compute_metal_silicate_partition_coefficient`, `compute_metal_silicate_partition_coefficients`, `compute_alloy_carbon_saturation_ppmw`, `compute_alloy_nitrogen_saturation_ppmw` |
 | Marker Phase Equilibration | `src/physics/metal_partitioning.jl` | `equilibrate_metal_silicate_volatiles!`, `get_metal_silicate_cap_warning_count`, `reset_metal_silicate_cap_warning_count!` |
 | Core Inventory Integration | `src/physics/metal_partitioning.jl` | `compute_core_volatile_budgets` |
 | Marker Arrays & Properties | `src/particles.jl` | `setup_marker_metal_volatile_properties`, `compute_marker_properties!`, `replenish_markers!` |
 | Advective Transport | `src/numerics/segregation.jl` | `apply_metal_segregation!` |
-| Simulation Integration | `src/simulation/loop.jl` | Caching, equilibration calls, and checkpoint persistence |
+| Simulation Integration | `src/simulation/loop.jl`, `src/simulation/checkpoint.jl` | Caching, equilibration calls, and legacy checkpoint model migration |
 
 ---
 
@@ -97,29 +120,25 @@ Key constitutive relations validated on this page include:
 
 | Attribute | Specification |
 |:---|:---|
-| **Target Physics / Diagnostic** | Siderophile volatile partitioning ($D_i^{\text{met/sil}}$ for H, C, N, S), sulfur suppression of carbon, saturation ceilings, and iron meteorite field matching |
-| **Reference Standard** | Grewal et al. (2019a, 2019b); Clesi et al. (2018); Boujibar et al. (2014); Fischer et al. (2020) |
+| **Target Physics / Diagnostic** | Calibrated siderophile volatile partitioning ($D_i^{\text{met/sil}}$ for H, C, N, S), sulfur suppression of carbon, dynamic alloy saturation ceilings, and iron meteorite field matching |
+| **Reference Standard** | [Li et al. (2016)](../bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry); [Grewal et al. (2019a)](../bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry); [Grewal et al. (2019b)](../bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry); [Grewal et al. (2021a)](../bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry); [Grewal et al. (2021b)](../bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry); [Chi et al. (2014)](../bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry); [Blanchard et al. (2022)](../bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry); [Shi et al. (2022)](../bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry); [Tagawa et al. (2021)](../bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry); [Malavergne et al. (2019)](../bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry); [Clesi et al. (2018)](../bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry); [Boujibar et al. (2014)](../bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry); [Suer et al. (2017)](../bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry); [Tsuno et al. (2018)](../bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry); [Speelmanns et al. (2018)](../bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry) |
 | **Figure Provenance** | Class C (Analytical / Empirical Reference Formulation) |
 | **Generating Script** | `benchmarks/generate_core_geochemistry_benchmarks.py` |
-| **Automated Verification Test** | `test/test_core_volatile_partitioning.jl`, `test/test_redox_metal.jl` |
-| **Quantitative Tolerance** | Partition mass balance closed to machine precision $< 10^{-12}$; $D_i$ match literature formulas $< 10^{-6}$ |
+| **Automated Verification Test** | `test/test_core_volatile_partitioning.jl`, `test/test_redox_metal.jl`, `test/test_validation_volatile_transport.jl` |
+| **Quantitative Tolerance** | Partition mass balance closed to machine precision $< 10^{-12}$; $D_i$ and alloy saturation caps match primary formulas to $< 10^{-6}$ |
 
 ---
 
 ## 6. Verification Test Suite
 
-The metal-silicate volatile partitioning engine is validated in `test/test_core_volatile_partitioning.jl`:
+The metal-silicate volatile partitioning engine is verified in `test/test_core_volatile_partitioning.jl`:
 
-- **Partitioning Thermodynamics:** Validates sensitivities to temperature, pressure, redox state, and alloy sulfur content across H, C, N, and S.
-- **Reference Condition Evaluation:** Verifies model evaluations at reference conditions ($T = 1873\text{ K}, P = 1.5\text{ GPa}, \Delta\text{IW} = -2.0, X_S = 0$) for C (Grewal et al. 2019a, Fischer et al. 2020), N (Grewal et al. 2019a), H (Clesi et al. 2018), and S (Boujibar et al. 2014).
-- **Whole-Marker Mass Conservation:** Confirms strict whole-marker mass conservation to machine precision ($< 10^{-12}$) across all four saturation regimes.
+- **Calibrated Partitioning Thermodynamics:** Checks temperature, pressure, redox, melt polymerization ($\text{NBO/T}$), melt water ($w_{\text{H}_2\text{O}}$), alloy nickel, and alloy sulfur sensitivities for all 11 calibrated models of H, C, N, and S, including reference anchor evaluations at $T = 1873\text{ K}$ and $T = 2000\text{ K}$.
+- **Dynamic Alloy Solubility Ceilings:** Verifies graphite saturation (`compute_alloy_carbon_saturation_ppmw`; [Tsuno et al., 2018](../bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry)) and alloy nitrogen solubility (`compute_alloy_nitrogen_saturation_ppmw`; [Speelmanns et al., 2018](../bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry)) against sulfur, nickel, silicon, pressure, and temperature variations.
+- **Coupled Fixed-Point Mass Conservation:** Confirms strict whole-marker elemental mass conservation to machine precision ($< 10^{-12}$) and self-consistent alloy sulfur and carbon coupling in all four saturation regimes.
 
 ---
 
 ## 7. References
 
-- Boujibar, A., Andrault, D., Bouhifd, M. A., Bolfan-Casanova, N., Devidal, J.-L., & Trcera, N. (2014). Metal-silicate partitioning of sulphur, new experimental and thermodynamic constraints on planetary accretion. *Earth and Planetary Science Letters*, 391, 42-54. [https://doi.org/10.1016/j.epsl.2014.01.021](https://doi.org/10.1016/j.epsl.2014.01.021)
-- Clesi, V., Bouhifd, M. A., Bolfan-Casanova, N., Manthilake, G., Schiavi, F., Raepsaet, C., Bureau, H., Khodja, H., & Andrault, D. (2018). Low hydrogen contents in the cores of terrestrial planets. *Science Advances*, 4(3), e1701876. [https://doi.org/10.1126/sciadv.1701876](https://doi.org/10.1126/sciadv.1701876)
-- Fischer, R. A., Cottrell, E., Hauri, E., Lee, K. K. M., & Le Voyer, M. (2020). The carbon content of Earth and its core. *Proceedings of the National Academy of Sciences*, 117(16), 8743-8749. [https://doi.org/10.1073/pnas.1919930117](https://doi.org/10.1073/pnas.1919930117)
-- Grewal, D. S., Dasgupta, R., Sun, C., Tsuno, K., & Costin, G. (2019a). Delivery of carbon, nitrogen, and sulfur to the silicate Earth by a giant impact. *Science Advances*, 5(1), eaau3669. [https://doi.org/10.1126/sciadv.aau3669](https://doi.org/10.1126/sciadv.aau3669)
-- Grewal, D. S., Dasgupta, R., Holmes, A. K., Costin, G., Li, Y., & Tsuno, K. (2019b). The fate of nitrogen during core-mantle separation on Earth. *Geochimica et Cosmochimica Acta*, 251, 87-115. [https://doi.org/10.1016/j.gca.2019.02.009](https://doi.org/10.1016/j.gca.2019.02.009)
+Full bibliographic entries and verified DOIs for all works cited on this page appear in [Bibliography and Citations](../bibliography.md).
