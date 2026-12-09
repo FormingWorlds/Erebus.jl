@@ -10,7 +10,7 @@ $(SIGNATURES)
 
 # Keyword Arguments
 - `alloy_ni_wt::Real`: Alloy nickel mass fraction [0.0, 0.60] (default: 0.05)
-- `w_Si::Real`: Alloy silicon mass fraction [0.0, 0.25] (default: 0.0)
+- `w_Si::Real`: Alloy silicon mass fraction [0.0, 0.50] (default: 0.0)
 
 # Returns
 - `C_sat_ppmw::Float64`: Graphite-saturation carbon concentration in liquid metal [ppmw].
@@ -514,6 +514,46 @@ function compute_metal_silicate_partition_coefficient(
 end
 
 """
+Evaluate a single-species partition coefficient from `cfg::MetalPartitionConfig`.
+"""
+@inline function _species_partition_from_config(
+    species::Symbol,
+    T::Real,
+    P::Real,
+    ΔIW::Real,
+    w_S::Real,
+    cfg::MetalPartitionConfig;
+    w_C::Real=0.005,
+    w_H2O_wtpct::Real=0.0,
+)::Float64
+    mod, d_const = if species === :H
+        (cfg.model_hydrogen, cfg.D_H_const)
+    elseif species === :C
+        (cfg.model_carbon, cfg.D_C_const)
+    elseif species === :N
+        (cfg.model_nitrogen, cfg.D_N_const)
+    else
+        (cfg.model_sulfur, cfg.D_S_const)
+    end
+    return compute_metal_silicate_partition_coefficient(
+        species,
+        T,
+        P,
+        ΔIW,
+        w_S;
+        model=mod,
+        D_const=d_const,
+        D_min=cfg.D_min,
+        D_max=cfg.D_max,
+        silicate_nbot=cfg.silicate_nbot,
+        alloy_ni_wt=cfg.alloy_ni_wt,
+        w_C=w_C,
+        w_H2O_wtpct=w_H2O_wtpct,
+        non_henrian_carbon=(species === :C && cfg.non_henrian_carbon),
+    )
+end
+
+"""
 Compute metal-silicate partition coefficients for H, C, N, and S in a single call.
 
 $(SIGNATURES)
@@ -541,66 +581,17 @@ function compute_metal_silicate_partition_coefficients(
     w_C::Real=0.005,
     w_H2O_wtpct::Real=0.0,
 )
-    D_H = compute_metal_silicate_partition_coefficient(
-        :H,
-        T,
-        P,
-        ΔIW,
-        w_S;
-        model=cfg.model_hydrogen,
-        D_const=cfg.D_H_const,
-        D_min=cfg.D_min,
-        D_max=cfg.D_max,
-        silicate_nbot=cfg.silicate_nbot,
-        alloy_ni_wt=cfg.alloy_ni_wt,
-        w_C=w_C,
-        w_H2O_wtpct=w_H2O_wtpct,
+    D_H = _species_partition_from_config(
+        :H, T, P, ΔIW, w_S, cfg; w_C=w_C, w_H2O_wtpct=w_H2O_wtpct
     )
-    D_C = compute_metal_silicate_partition_coefficient(
-        :C,
-        T,
-        P,
-        ΔIW,
-        w_S;
-        model=cfg.model_carbon,
-        D_const=cfg.D_C_const,
-        D_min=cfg.D_min,
-        D_max=cfg.D_max,
-        silicate_nbot=cfg.silicate_nbot,
-        alloy_ni_wt=cfg.alloy_ni_wt,
-        w_C=w_C,
-        w_H2O_wtpct=w_H2O_wtpct,
-        non_henrian_carbon=cfg.non_henrian_carbon,
+    D_C = _species_partition_from_config(
+        :C, T, P, ΔIW, w_S, cfg; w_C=w_C, w_H2O_wtpct=w_H2O_wtpct
     )
-    D_N = compute_metal_silicate_partition_coefficient(
-        :N,
-        T,
-        P,
-        ΔIW,
-        w_S;
-        model=cfg.model_nitrogen,
-        D_const=cfg.D_N_const,
-        D_min=cfg.D_min,
-        D_max=cfg.D_max,
-        silicate_nbot=cfg.silicate_nbot,
-        alloy_ni_wt=cfg.alloy_ni_wt,
-        w_C=w_C,
-        w_H2O_wtpct=w_H2O_wtpct,
+    D_N = _species_partition_from_config(
+        :N, T, P, ΔIW, w_S, cfg; w_C=w_C, w_H2O_wtpct=w_H2O_wtpct
     )
-    D_S = compute_metal_silicate_partition_coefficient(
-        :S,
-        T,
-        P,
-        ΔIW,
-        w_S;
-        model=cfg.model_sulfur,
-        D_const=cfg.D_S_const,
-        D_min=cfg.D_min,
-        D_max=cfg.D_max,
-        silicate_nbot=cfg.silicate_nbot,
-        alloy_ni_wt=cfg.alloy_ni_wt,
-        w_C=w_C,
-        w_H2O_wtpct=w_H2O_wtpct,
+    D_S = _species_partition_from_config(
+        :S, T, P, ΔIW, w_S, cfg; w_C=w_C, w_H2O_wtpct=w_H2O_wtpct
     )
     return (; D_H, D_C, D_N, D_S)
 end
@@ -773,20 +764,8 @@ function _solve_coupled_volatile_targets(
         damp = iter > 6 ? 0.65 : 1.0
 
         if has_S
-            D_S = compute_metal_silicate_partition_coefficient(
-                :S,
-                T_m,
-                P_m,
-                ΔIW_m,
-                w_S_cand;
-                model=cfg.model_sulfur,
-                D_const=cfg.D_S_const,
-                D_min=cfg.D_min,
-                D_max=cfg.D_max,
-                silicate_nbot=cfg.silicate_nbot,
-                alloy_ni_wt=cfg.alloy_ni_wt,
-                w_C=w_C_cand,
-                w_H2O_wtpct=w_H2O_cand,
+            D_S = _species_partition_from_config(
+                :S, T_m, P_m, ΔIW_m, w_S_cand, cfg; w_C=w_C_cand, w_H2O_wtpct=w_H2O_cand
             )
             _, target_S, dual_S = _solve_single_species_target(
                 c_sil_S0, c_met_S0, D_S, 1.0e6, 3.65e5, m_sil, m_met, F_melt_val
@@ -796,20 +775,8 @@ function _solve_coupled_volatile_targets(
         end
 
         if has_H
-            D_H = compute_metal_silicate_partition_coefficient(
-                :H,
-                T_m,
-                P_m,
-                ΔIW_m,
-                w_S_cand;
-                model=cfg.model_hydrogen,
-                D_const=cfg.D_H_const,
-                D_min=cfg.D_min,
-                D_max=cfg.D_max,
-                silicate_nbot=cfg.silicate_nbot,
-                alloy_ni_wt=cfg.alloy_ni_wt,
-                w_C=w_C_cand,
-                w_H2O_wtpct=w_H2O_cand,
+            D_H = _species_partition_from_config(
+                :H, T_m, P_m, ΔIW_m, w_S_cand, cfg; w_C=w_C_cand, w_H2O_wtpct=w_H2O_cand
             )
             _, target_H, dual_H = _solve_single_species_target(
                 c_sil_H0, c_met_H0, D_H, 100.0 * f_H, 1.0e4, m_sil, m_met, F_melt_val
@@ -822,25 +789,15 @@ function _solve_coupled_volatile_targets(
         end
 
         if has_C
-            D_C = compute_metal_silicate_partition_coefficient(
-                :C,
-                T_m,
-                P_m,
-                ΔIW_m,
-                w_S_cand;
-                model=cfg.model_carbon,
-                D_const=cfg.D_C_const,
-                D_min=cfg.D_min,
-                D_max=cfg.D_max,
-                silicate_nbot=cfg.silicate_nbot,
-                alloy_ni_wt=cfg.alloy_ni_wt,
-                w_C=w_C_cand,
-                w_H2O_wtpct=w_H2O_cand,
-                non_henrian_carbon=cfg.non_henrian_carbon,
+            D_C = _species_partition_from_config(
+                :C, T_m, P_m, ΔIW_m, w_S_cand, cfg; w_C=w_C_cand, w_H2O_wtpct=w_H2O_cand
             )
             c_cap = if cfg.dynamic_saturation_caps
+                comp_c = _alloy_equilibrium_composition(
+                    T_m, ΔIW_m, w_S_cand, cfg.alloy_ni_wt, w_C_cand
+                )
                 compute_alloy_carbon_saturation_ppmw(
-                    T_m, P_m, w_S_cand; alloy_ni_wt=cfg.alloy_ni_wt
+                    T_m, P_m, w_S_cand; alloy_ni_wt=cfg.alloy_ni_wt, w_Si=comp_c.w_Si
                 )
             else
                 7.0e4
@@ -853,20 +810,8 @@ function _solve_coupled_volatile_targets(
         end
 
         if has_N
-            D_N = compute_metal_silicate_partition_coefficient(
-                :N,
-                T_m,
-                P_m,
-                ΔIW_m,
-                w_S_cand;
-                model=cfg.model_nitrogen,
-                D_const=cfg.D_N_const,
-                D_min=cfg.D_min,
-                D_max=cfg.D_max,
-                silicate_nbot=cfg.silicate_nbot,
-                alloy_ni_wt=cfg.alloy_ni_wt,
-                w_C=w_C_cand,
-                w_H2O_wtpct=w_H2O_cand,
+            D_N = _species_partition_from_config(
+                :N, T_m, P_m, ΔIW_m, w_S_cand, cfg; w_C=w_C_cand, w_H2O_wtpct=w_H2O_cand
             )
             n_cap = if cfg.dynamic_saturation_caps
                 compute_alloy_nitrogen_saturation_ppmw(T_m, P_m, w_S_cand)
@@ -902,7 +847,7 @@ Partitioning operates in the silicate melt frame (`C_sil_melt = C_sil_bulk / F_m
 simultaneous coupled equilibrium targets across S, H, C, and N before applying kinetic relaxation.
 Applies silicate melt ceilings (`1.0e6` ppmw for C, N, S; `100` wt% for H2O) and dynamic alloy
 saturation ceilings (Tsuno et al., 2018 for C; Speelmanns et al., 2018 for N; `3.65e5` ppmw for S;
-`1.0e4` ppmw for H) or constant legacy caps when `cfg.dynamic_saturation_caps = false`.
+`1.0e4` ppmw for H) or fixed caps (`7.0e4` ppmw C, `4.0e4` ppmw N) when `cfg.dynamic_saturation_caps = false`.
 
 $(SIGNATURES)
 

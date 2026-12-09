@@ -1222,8 +1222,10 @@ function _upgrade_reconstructed_config(raw_cfg)
                         val = getproperty(raw_sec, fn)
                         if sec_name === :metal_partition
                             if fn === :model_carbon && val in (:grewal2019, :fischer2020)
+                                @warn "Checkpoint metal_partition.model_carbon=:$val mapped to :li2016"
                                 val = :li2016
                             elseif fn === :model_nitrogen && val === :grewal2019
+                                @warn "Checkpoint metal_partition.model_nitrogen=:grewal2019 mapped to :shi2022"
                                 val = :shi2022
                             end
                         end

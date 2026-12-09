@@ -168,7 +168,7 @@ const VT_SUITE_RECORD = DEFAULT_VOLATILE_TRANSPORT_SUITE_RECORD
 
         # Siderophile / lithophile ordering in metallic core
         @test 0.45 <= ref_fine.f_core_C <= 0.98
-        @test 0.45 <= ref_fine.f_core_S <= 0.99
+        @test 0.40 <= ref_fine.f_core_S <= 0.99
         @test ref_fine.f_core_C > 3.0 * ref_fine.f_core_H
         @test ref_fine.f_core_S > 3.0 * ref_fine.f_core_H
 

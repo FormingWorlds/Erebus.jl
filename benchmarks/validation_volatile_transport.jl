@@ -1225,10 +1225,18 @@ function equilibrate_nernst_cell_1d(
         D_C = nernst_partition_1d(
             :C, T, P, delta_IW, w_S_cand; w_C=w_C_cand, w_H2O_wtpct=w_H2O_cand
         )
+        log10_xsi0_c = log10(0.45) + 1.30 - 13500.0 / T - delta_IW
+        x_si0_c = log10_xsi0_c > -12.0 ? clamp(10.0^log10_xsi0_c, 0.0, 0.25) : 0.0
+        w_si0_c = (x_si0_c * M_SI_REF) / (x_si0_c * M_SI_REF + (1.0 - x_si0_c) * M_FE_REF)
+        budget_c = max(0.0, 0.99 - clamp(w_S_cand, 0.0, 0.99))
+        sum_oth_c = ALLOY_NI_WT_REF + w_C_cand + w_si0_c
+        sc_c = (sum_oth_c > budget_c && sum_oth_c > 0.0) ? budget_c / sum_oth_c : 1.0
+        w_si_c = w_si0_c * sc_c
         ln_c_cap =
             -33.59 - 2726.0 / T - 38.7 * P_GPa / T +
             7.51 * log(max(100.0 * (1.0 - w_S_cand), 0.1)) +
-            0.48 * log(max(100.0 * (1.0 - ALLOY_NI_WT_REF), 0.1))
+            0.48 * log(max(100.0 * (1.0 - ALLOY_NI_WT_REF), 0.1)) +
+            5.5 * log(max(1.0 - w_si_c, 0.01))
         c_cap = clamp(1.0e4 * exp(ln_c_cap), 500.0, 1.0e5)
         tC = _target_one(C_C, C_fe_C, D_C, 1.0e6, c_cap)
         met_C_eq = iter == 1 ? tC : (damp * tC + (1.0 - damp) * pC)

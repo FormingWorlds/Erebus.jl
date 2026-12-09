@@ -103,7 +103,7 @@ using JLD2
             SimulationConfig(; metal_partition=MetalPartitionConfig(; D_C_const=-5.0))
         )
 
-        # Invalid or removed models (:grewal2019 and :fischer2020 must be rejected)
+        # Unsupported partition model symbols (:grewal2019 and :fischer2020 must be rejected)
         @test_throws ArgumentError validate_config(
             SimulationConfig(;
                 metal_partition=MetalPartitionConfig(; model_carbon=:invalid_model)
@@ -502,6 +502,37 @@ using JLD2
                 dIW_ref,
                 0.04;
                 model=cfg_part.model_nitrogen,
+                silicate_nbot=1.8,
+                alloy_ni_wt=0.07,
+                w_C=0.008,
+            );
+            rtol=1.0e-12,
+        )
+        @test isapprox(
+            batch.D_H,
+            compute_metal_silicate_partition_coefficient(
+                :H,
+                T_ref,
+                P_ref,
+                dIW_ref,
+                0.04;
+                model=cfg_part.model_hydrogen,
+                silicate_nbot=1.8,
+                alloy_ni_wt=0.07,
+                w_C=0.008,
+                w_H2O_wtpct=0.6,
+            );
+            rtol=1.0e-12,
+        )
+        @test isapprox(
+            batch.D_S,
+            compute_metal_silicate_partition_coefficient(
+                :S,
+                T_ref,
+                P_ref,
+                dIW_ref,
+                0.04;
+                model=cfg_part.model_sulfur,
                 silicate_nbot=1.8,
                 alloy_ni_wt=0.07,
                 w_C=0.008,
@@ -1272,14 +1303,89 @@ using JLD2
             equilibration_fraction=1.0,
         )
         w_S_d_eq = clamp(Xfe_S_d[1] * 1.0e-6, 0.0, 0.365)
+        w_C_d_eq = clamp(Xfe_C_d[1] * 1.0e-6, 0.0, 0.20)
+        w_Si_d_eq = Erebus._alloy_equilibrium_composition(
+            2073.0, -1.5, w_S_d_eq, cfg_dyn_cap.alloy_ni_wt, w_C_d_eq
+        ).w_Si
         c_cap_expected = compute_alloy_carbon_saturation_ppmw(
-            2073.0, 6.0e9, w_S_d_eq; alloy_ni_wt=cfg_dyn_cap.alloy_ni_wt
+            2073.0, 6.0e9, w_S_d_eq; alloy_ni_wt=cfg_dyn_cap.alloy_ni_wt, w_Si=w_Si_d_eq
         )
         @test 0.20 < w_S_d_eq <= 0.365
         @test isapprox(Xfe_C_d[1], c_cap_expected; rtol=1.0e-6)
         @test Xfe_C_d[1] < 1.5e4
         @test isapprox(m_sil * XCm_d[1] + m_met * Xfe_C_d[1], M_C_d0; rtol=1.0e-12)
         @test isapprox(m_sil * XSm_d[1] + m_met * Xfe_S_d[1], M_S_d0; rtol=1.0e-12)
+
+        # Reduced-silicon suppression of dynamic alloy carbon ceiling at ΔIW = -5.5 vs -1.0
+        cfg_si_cap = MetalPartitionConfig(;
+            active=true,
+            model_carbon=:constant,
+            D_C_const=1000.0,
+            dynamic_saturation_caps=true,
+            equilibration_rate=1.0,
+        )
+        XCm_ox = [7.0e4]
+        XSm_ox = [0.0]
+        Xfe_H_ox, Xfe_C_ox, Xfe_N_ox, Xfe_S_ox = [0.0], [0.0], [0.0], [0.0]
+        equilibrate_metal_silicate_volatiles!(
+            m,
+            0.9,
+            0.5,
+            2400.0,
+            4.0e9,
+            -1.0,
+            Xfe_bulk,
+            Xfem,
+            [0.0],
+            XCm_ox,
+            nothing,
+            XSm_ox,
+            Xfe_H_ox,
+            Xfe_C_ox,
+            Xfe_N_ox,
+            Xfe_S_ox,
+            cfg_si_cap;
+            rho_silicate=rho_sil,
+            rho_metal=rho_met,
+            equilibration_fraction=1.0,
+        )
+        XCm_red = [7.0e4]
+        XSm_red = [0.0]
+        Xfe_H_red, Xfe_C_red, Xfe_N_red, Xfe_S_red = [0.0], [0.0], [0.0], [0.0]
+        M_C_red0 = m_sil * XCm_red[1]
+        equilibrate_metal_silicate_volatiles!(
+            m,
+            0.9,
+            0.5,
+            2400.0,
+            4.0e9,
+            -5.5,
+            Xfe_bulk,
+            Xfem,
+            [0.0],
+            XCm_red,
+            nothing,
+            XSm_red,
+            Xfe_H_red,
+            Xfe_C_red,
+            Xfe_N_red,
+            Xfe_S_red,
+            cfg_si_cap;
+            rho_silicate=rho_sil,
+            rho_metal=rho_met,
+            equilibration_fraction=1.0,
+        )
+        w_C_red_eq = clamp(Xfe_C_red[1] * 1.0e-6, 0.0, 0.20)
+        w_Si_red = Erebus._alloy_equilibrium_composition(
+            2400.0, -5.5, 0.0, cfg_si_cap.alloy_ni_wt, w_C_red_eq
+        ).w_Si
+        c_cap_red_expected = compute_alloy_carbon_saturation_ppmw(
+            2400.0, 4.0e9, 0.0; alloy_ni_wt=cfg_si_cap.alloy_ni_wt, w_Si=w_Si_red
+        )
+        @test w_Si_red > 0.05
+        @test isapprox(Xfe_C_red[1], c_cap_red_expected; rtol=1.0e-6)
+        @test Xfe_C_red[1] < 0.75 * Xfe_C_ox[1]
+        @test isapprox(m_sil * XCm_red[1] + m_met * Xfe_C_red[1], M_C_red0; rtol=1.0e-12)
     end
 
     @testset "Metal-Silicate Domain Validation Contracts" begin
@@ -1860,7 +1966,7 @@ using JLD2
             @test res_resume isa SimulationState
             @test isfile(ckpt2)
 
-            # Verify pre-upgrade JLD2 checkpoint upgrade path (_upgrade_reconstructed_config)
+            # Verify JLD2 checkpoint configuration reconstruction (_upgrade_reconstructed_config)
             upgraded_cfg = Erebus._upgrade_reconstructed_config(cfg)
             @test upgraded_cfg isa SimulationConfig
             @test upgraded_cfg.metal_partition.model_carbon === :li2016
@@ -1881,7 +1987,13 @@ using JLD2
                 volatiles=cfg.volatiles,
                 metal_partition=legacy_mp,
             )
-            upgraded_legacy = Erebus._upgrade_reconstructed_config(legacy_raw)
+            upgraded_legacy = @test_logs (
+                :warn,
+                "Checkpoint metal_partition.model_carbon=:grewal2019 mapped to :li2016",
+            ) (
+                :warn,
+                "Checkpoint metal_partition.model_nitrogen=:grewal2019 mapped to :shi2022",
+            ) Erebus._upgrade_reconstructed_config(legacy_raw)
             @test upgraded_legacy isa SimulationConfig
             @test upgraded_legacy.metal_partition.model_carbon === :li2016
             @test upgraded_legacy.metal_partition.model_nitrogen === :shi2022
@@ -1889,6 +2001,19 @@ using JLD2
             @test isapprox(upgraded_legacy.metal_partition.D_C_const, 420.0; atol=1.0e-12)
             @test isapprox(upgraded_legacy.metal_partition.silicate_nbot, 2.2; atol=1.0e-12)
             @test upgraded_legacy.metal_partition.dynamic_saturation_caps
+
+            fischer_raw = (;
+                grid=cfg.grid,
+                geometry=cfg.geometry,
+                time=cfg.time,
+                volatiles=cfg.volatiles,
+                metal_partition=(; active=true, model_carbon=:fischer2020),
+            )
+            upgraded_fischer = @test_logs (
+                :warn,
+                "Checkpoint metal_partition.model_carbon=:fischer2020 mapped to :li2016",
+            ) Erebus._upgrade_reconstructed_config(fischer_raw)
+            @test upgraded_fischer.metal_partition.model_carbon === :li2016
         finally
             rm(output_dir; recursive=true, force=true)
         end

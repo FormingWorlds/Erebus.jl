@@ -149,6 +149,7 @@ On the Cartesian grid, the surface $r = R_p$ and the core boundary $r = r_{\text
 These steps cause small grid offsets, which become smaller from `Nx = 33` to `Nx = 129`.
 In `metal_partitioning`, hydrogen enters metallic alloy out of silicate `XH2Om` without crediting companion oxygen to `dO_buffer`, so `closure_O_drift_nx65` checks `dO_buffer` independently against gas molecular stoichiometry.
 At $R_p = 50$ km and $\Delta\text{IW} = -2.0$, low gravity keeps $\text{CO}$ pressure below graphite saturation; the zero-dimensional and control sections test active graphite precipitation.
+For the trace outgassed-carbon and core-hydrogen reservoirs ($f_{\text{outgas,C}} \approx 0.010$ and $f_{\text{core,H}} \approx 0.010$), the `Nx = 65` tolerances (`5.5e-3` and `0.005`) equal roughly half the 1-D values, so they detect a zeroed or missing reservoir rather than a factor-of-2 shift.
 
 !!! details "Test details"
     - Reference: `solve_volatile_planetesimal_1d` (`Nr = 200`) in `benchmarks/validation_volatile_transport.jl`.

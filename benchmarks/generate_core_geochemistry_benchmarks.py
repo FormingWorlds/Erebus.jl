@@ -57,12 +57,12 @@ os.makedirs(OUTPUT_FILES_DIR, exist_ok=True)
 
 M_FE = 0.055845
 M_NI = 0.0586934
-M_S = 0.032065
+M_S = 0.03206
 M_C = 0.012011
 M_SI = 0.028085
 M_O = 0.015999
 M_FEO = M_FE + M_O
-M_H = 0.00100794
+M_H = 0.001008
 M_H2O = 2.0 * M_H + M_O
 M_SILICATE_MEAN = 0.060
 
@@ -679,7 +679,7 @@ def generate_benchmark_figure():
     m_sil_frac = 0.85 * 3000.0
     dIW_sweep = np.linspace(-2.5, -1.2, 18)
 
-    # Sulfur-rich precursor sweep (w_S from 0.25 down to 0.17 across dIW)
+    # Sulfur-rich precursor sweep (w_S = 0.23 across dIW; volatile-depleted parent body)
     dc_hi = D_carbon_li2016(1800.0, 1.0e8, dIW_sweep, 0.23)
     dn_hi = D_nitrogen_shi2022(1800.0, 1.0e8, dIW_sweep, 0.23)
     track_s_rich_c = (m_sil_frac * 95.0 * dc_hi) / (m_sil_frac + dc_hi * m_met_frac)
@@ -776,7 +776,14 @@ def generate_benchmark_figure():
             w_s_core = float(
                 np.clip((m_tot_step * w_s_bulk * ds) / (m_sil + m_fe * ds), 0.0, 0.365)
             )
-            c_cap = float(alloy_carbon_saturation_ppmw(t_local, p_cmb, w_s_core))
+            comp_step = alloy_equilibrium_composition(
+                t_local, diw_cmb, w_s_core, w_C=w_c_core
+            )
+            c_cap = float(
+                alloy_carbon_saturation_ppmw(
+                    t_local, p_cmb, w_s_core, w_Si=comp_step["w_Si"]
+                )
+            )
             dc = float(D_carbon_li2016(t_local, p_cmb, diw_cmb, w_s_core, w_C=w_c_core))
             c_met = float(
                 np.clip((m_tot_step * c_bulk * dc) / (m_sil + m_fe * dc), 0.0, c_cap)
