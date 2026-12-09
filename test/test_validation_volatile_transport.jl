@@ -119,8 +119,9 @@ const VT_SUITE_RECORD = DEFAULT_VOLATILE_TRANSPORT_SUITE_RECORD
         @test zd.nernst_mass_rel_err <= 1.0e-14
         @test 0.0 <= zd.D_C_point_rel_err <= 1.0e-12
         # Configured partition-law slopes across IW-4..IW0 and alloy S suppression of D_C vs D_N
-        @test zd.D_C_iwm4 > 5.0 * zd.D_C_iw0
-        @test zd.D_S_iwm4 > 4.0 * zd.D_S_iw0
+        @test zd.D_C_iwm15 > 1.15 * zd.D_C_iw0
+        @test zd.D_C_iwm15 > 2.0 * zd.D_C_iwm4
+        @test zd.D_S_iw0 > 2.5 * zd.D_S_iwm4
         @test (zd.D_C_lowS / zd.D_C_highS) > 3.0 * (zd.D_N_lowS / zd.D_N_highS)
 
         # Standalone 1-D C-H-O-N-S magma-ocean equilibrium + French (1966) CCO graphite vs Erebus

@@ -1192,6 +1192,54 @@ function _restored_fixed_tk(cfg::SimulationConfig, data)
 end
 
 """
+Upgrade a JLD2-reconstructed `SimulationConfig` object to the current struct layout.
+
+# Arguments
+- `raw_cfg`: Deserialized `"cfg"` entry from a JLD2 checkpoint archive.
+
+# Returns
+- `SimulationConfig` when `raw_cfg` is a valid or reconstructible configuration, or `nothing`.
+"""
+function _upgrade_reconstructed_config(raw_cfg)
+    raw_cfg isa SimulationConfig && return raw_cfg
+    props = propertynames(raw_cfg)
+    all(k -> k in props, (:grid, :geometry, :time)) || return nothing
+
+    def = SimulationConfig()
+    sec_pairs = Pair{Symbol,Any}[]
+    for sec_name in fieldnames(SimulationConfig)
+        def_sec = getfield(def, sec_name)
+        SecType = typeof(def_sec)
+        if sec_name in props
+            raw_sec = getproperty(raw_cfg, sec_name)
+            if raw_sec isa SecType
+                push!(sec_pairs, sec_name => raw_sec)
+            else
+                sec_props = propertynames(raw_sec)
+                kw_pairs = Pair{Symbol,Any}[]
+                for fn in fieldnames(SecType)
+                    if fn in sec_props
+                        val = getproperty(raw_sec, fn)
+                        if sec_name === :metal_partition
+                            if fn === :model_carbon && val in (:grewal2019, :fischer2020)
+                                val = :li2016
+                            elseif fn === :model_nitrogen && val === :grewal2019
+                                val = :shi2022
+                            end
+                        end
+                        push!(kw_pairs, fn => val)
+                    end
+                end
+                push!(sec_pairs, sec_name => SecType(; kw_pairs...))
+            end
+        else
+            push!(sec_pairs, sec_name => def_sec)
+        end
+    end
+    return SimulationConfig(; sec_pairs...)
+end
+
+"""
     load_simulation_state(path::AbstractString; force_restart_config::Bool=false, current_cfg::Union{Nothing,SimulationConfig}=nothing)
 
 Load simulation state, coordinates, and saved configuration from a schema version 2 checkpoint archive.
@@ -1233,9 +1281,9 @@ function load_simulation_state(
             throw(CheckpointError("Missing required checkpoint key: '$req'"))
     end
 
-    data["cfg"] isa SimulationConfig ||
+    cfg_saved = _upgrade_reconstructed_config(data["cfg"])
+    cfg_saved isa SimulationConfig ||
         throw(CheckpointError("Invalid 'cfg' payload in checkpoint archive"))
-    cfg_saved = data["cfg"]
 
     if target_cfg !== nothing
         diffs = compare_restart_configs(cfg_saved, target_cfg)

@@ -1,4 +1,397 @@
 """
+Compute alloy graphite-saturation carbon concentration [ppmw] in liquid Fe-Ni-S-Si metal.
+
+$(SIGNATURES)
+
+# Arguments
+- `T::Real`: Temperature [K]
+- `P::Real`: Pressure [Pa]
+- `w_S::Real`: Alloy sulfur mass fraction [0.0, 1.0]
+
+# Keyword Arguments
+- `alloy_ni_wt::Real`: Alloy nickel mass fraction [0.0, 0.60] (default: 0.05)
+- `w_Si::Real`: Alloy silicon mass fraction [0.0, 0.25] (default: 0.0)
+
+# Returns
+- `C_sat_ppmw::Float64`: Graphite-saturation carbon concentration in liquid metal [ppmw].
+
+# Raises
+- `DomainError`: If `T <= 0`, `P < 0`, `w_S` outside `[0, 1]`, `alloy_ni_wt` outside `[0, 0.60]`,
+  `w_Si` outside `[0, 0.50]`, or any input is non-finite.
+
+# Notes
+Follows Tsuno et al. (2018, Geochim. Cosmochim. Acta 238, 477-495, Eq. 3) with optional
+reduced silicon suppression from Li et al. (2016, Nat. Geosci. 9, 781-785), bounded to
+`[500.0, 1.0e5]` ppmw.
+"""
+function compute_alloy_carbon_saturation_ppmw(
+    T::Real, P::Real, w_S::Real; alloy_ni_wt::Real=0.05, w_Si::Real=0.0
+)::Float64
+    T_val = Float64(T)
+    P_val = Float64(P)
+    w_s = Float64(w_S)
+    w_ni = Float64(alloy_ni_wt)
+    w_si = Float64(w_Si)
+    (isfinite(T_val) && T_val > 0.0) ||
+        throw(DomainError(T_val, "Temperature must be positive and finite"))
+    (isfinite(P_val) && P_val >= 0.0) ||
+        throw(DomainError(P_val, "Pressure must be non-negative and finite"))
+    (isfinite(w_s) && 0.0 <= w_s <= 1.0) ||
+        throw(DomainError(w_s, "Sulfur mass fraction must be in [0, 1] and finite"))
+    (isfinite(w_ni) && 0.0 <= w_ni <= 0.60) ||
+        throw(DomainError(w_ni, "Alloy Ni mass fraction must be in [0, 0.60] and finite"))
+    (isfinite(w_si) && 0.0 <= w_si <= 0.50) ||
+        throw(DomainError(w_si, "Alloy Si mass fraction must be in [0, 0.50] and finite"))
+
+    P_GPa = P_val * 1.0e-9
+    ln_c_wtpct =
+        -33.59 - 2726.0 / T_val - 38.7 * P_GPa / T_val +
+        7.51 * log(max(100.0 * (1.0 - w_s), 0.1)) +
+        0.48 * log(max(100.0 * (1.0 - w_ni), 0.1)) +
+        5.5 * log(max(1.0 - w_si, 0.01))
+    return clamp(1.0e4 * exp(ln_c_wtpct), 500.0, 1.0e5)
+end
+
+"""
+Compute alloy nitrogen solubility ceiling [ppmw] in liquid Fe-S metal.
+
+$(SIGNATURES)
+
+# Arguments
+- `T::Real`: Temperature [K]
+- `P::Real`: Pressure [Pa]
+- `w_S::Real`: Alloy sulfur mass fraction [0.0, 1.0]
+
+# Returns
+- `N_sat_ppmw::Float64`: Nitrogen solubility ceiling in liquid metal [ppmw].
+
+# Raises
+- `DomainError`: If `T <= 0`, `P < 0`, `w_S` outside `[0, 1]`, or any input is non-finite.
+
+# Notes
+Follows Speelmanns et al. (2018, Geophys. Res. Lett. 45, 7434-7443, Eq. 7) coupled with
+high-sulfur suppression from Grewal et al. (2019a, Sci. Adv. 5, eaau3669), bounded to
+`[500.0, 2.0e5]` ppmw.
+"""
+function compute_alloy_nitrogen_saturation_ppmw(T::Real, P::Real, w_S::Real)::Float64
+    T_val = Float64(T)
+    P_val = Float64(P)
+    w_s = Float64(w_S)
+    (isfinite(T_val) && T_val > 0.0) ||
+        throw(DomainError(T_val, "Temperature must be positive and finite"))
+    (isfinite(P_val) && P_val >= 0.0) ||
+        throw(DomainError(P_val, "Pressure must be non-negative and finite"))
+    (isfinite(w_s) && 0.0 <= w_s <= 1.0) ||
+        throw(DomainError(w_s, "Sulfur mass fraction must be in [0, 1] and finite"))
+
+    P_GPa = max(P_val * 1.0e-9, 1.0e-3)
+    T_celsius = clamp(T_val - 273.15, 600.0, 5000.0)
+    c_n_wtpct =
+        (1.23 * P_GPa^0.88 + exp(1120.0 / T_celsius - 2.2)) * max(1.0 - w_s, 0.01)^1.5
+    return clamp(1.0e4 * c_n_wtpct, 500.0, 2.0e5)
+end
+
+"""
+Convert silicate melt water mass percentage [wt%] to molar fraction on an oxide basis.
+
+# Arguments
+- `w_H2O_wtpct::Float64`: Dissolved water concentration in silicate melt [wt%].
+
+# Returns
+- `X_H2O_sil::Float64`: Silicate melt water mole fraction [-].
+"""
+@inline function _silicate_water_mole_fraction(w_H2O_wtpct::Float64)::Float64
+    w_clamped = clamp(w_H2O_wtpct, 0.0, 100.0)
+    n_h2o = w_clamped / (M_H2O * 1000.0)
+    n_sil = max(100.0 - w_clamped, 1.0e-6) / (M_SILICATE_MEAN * 1000.0)
+    return n_h2o / (n_h2o + n_sil)
+end
+
+"""
+Compute closed multicomponent Fe-Ni-S-C-Si alloy fractions and equilibrium silicate FeO.
+
+# Arguments
+- `T_val::Float64`: Temperature [K]
+- `ΔIW_val::Float64`: Oxygen fugacity relative to Iron-Wustite [log10 units]
+- `w_S::Float64`: Alloy sulfur mass fraction [0, 1]
+- `w_Ni::Float64`: Alloy nickel mass fraction [0, 0.60]
+- `w_C::Float64`: Alloy carbon mass fraction [0, 0.20]
+
+# Returns
+- NamedTuple of closed mass fractions, mole fractions, mean alloy molar mass [kg/mol],
+  and equilibrium silicate `X_FeO_mol` and `X_FeO_wtpct`.
+"""
+@inline function _alloy_equilibrium_composition(
+    T_val::Float64, ΔIW_val::Float64, w_S::Float64, w_Ni::Float64, w_C::Float64
+)
+    log10_x_si0 = log10(0.45) + 1.30 - 13500.0 / T_val - ΔIW_val
+    x_si0 = log10_x_si0 > -12.0 ? clamp(10.0^log10_x_si0, 0.0, 0.25) : 0.0
+    w_si0 = (x_si0 * M_Si) / (x_si0 * M_Si + (1.0 - x_si0) * M_Fe)
+
+    w_s_eff = clamp(w_S, 0.0, 0.99)
+    budget_other = max(0.0, 0.99 - w_s_eff)
+    sum_other = w_Ni + w_C + w_si0
+    scale_other =
+        (sum_other > budget_other && sum_other > 0.0) ? budget_other / sum_other : 1.0
+    w_ni_eff = w_Ni * scale_other
+    w_c_eff = w_C * scale_other
+    w_si_eff = w_si0 * scale_other
+    w_fe_eff = max(0.01, 1.0 - w_s_eff - w_ni_eff - w_c_eff - w_si_eff)
+
+    n_fe = w_fe_eff / M_Fe
+    n_ni = w_ni_eff / M_Ni
+    n_s = w_s_eff / M_S
+    n_c = w_c_eff / M_C
+    n_si = w_si_eff / M_Si
+    n_tot = n_fe + n_ni + n_s + n_c + n_si
+
+    x_Fe = n_fe / n_tot
+    x_Ni = n_ni / n_tot
+    x_S = n_s / n_tot
+    x_C = n_c / n_tot
+    x_Si = n_si / n_tot
+    M_alloy = 1.0 / n_tot
+
+    X_FeO_mol = clamp((x_Fe / 1.5) * 10.0^(0.5 * clamp(ΔIW_val, -20.0, 10.0)), 1.0e-6, 0.45)
+    X_FeO_wtpct =
+        (100.0 * X_FeO_mol * M_FeO) /
+        (X_FeO_mol * M_FeO + (1.0 - X_FeO_mol) * M_SILICATE_MEAN)
+
+    return (;
+        w_Fe=w_fe_eff,
+        w_Ni=w_ni_eff,
+        w_S=w_s_eff,
+        w_C=w_c_eff,
+        w_Si=w_si_eff,
+        x_Fe,
+        x_Ni,
+        x_S,
+        x_C,
+        x_Si,
+        M_alloy,
+        X_FeO_mol,
+        X_FeO_wtpct,
+    )
+end
+
+"""
+Evaluate log10(D_C) for calibrated carbon metal-silicate partition models.
+
+# Arguments
+- `mod::Symbol`: Carbon model (`:li2016`, `:chi2014`, `:blanchard2022`)
+- `T_val::Float64`: Temperature [K]
+- `P_val::Float64`: Pressure [Pa]
+- `ΔIW_val::Float64`: Oxygen fugacity relative to Iron-Wustite [log10 units]
+- `nbot::Float64`: Silicate melt NBO/T [-]
+- `w_H2O::Float64`: Silicate melt water content [wt%]
+- `non_henrian::Bool`: Apply Grewal et al. (2021) C-undersaturated activity correction
+- `comp`: Closed alloy and silicate composition NamedTuple
+
+# Returns
+- `log10_D_C::Float64`: Base-10 logarithm of carbon partition coefficient [-].
+"""
+function _compute_log10_D_carbon(
+    mod::Symbol,
+    T_val::Float64,
+    P_val::Float64,
+    ΔIW_val::Float64,
+    nbot::Float64,
+    w_H2O::Float64,
+    non_henrian::Bool,
+    comp,
+)::Float64
+    P_GPa = P_val * 1.0e-9
+    delta_s = -(0.0050 / log(10.0)) * (100.0 * comp.w_S)^2
+    log10_d0 = if mod === :li2016
+        X_H2O = _silicate_water_mole_fraction(w_H2O)
+        log10_ox =
+            2920.0 / T_val + 115.0 * P_GPa / T_val - 0.66 * nbot - 0.15 * ΔIW_val -
+            0.17 * X_H2O - 2.9 * comp.x_Ni + 2.26
+        # C1 mass-action continuation above the X_H2O = 0.050 calibration bound of Eq. 4
+        h2o_red =
+            X_H2O <= 0.050 ? 26.9 * X_H2O : 26.9 * 0.050 * (1.0 + log(X_H2O / 0.050))
+        log10_red = 0.19 * ΔIW_val - h2o_red - 2.6 * comp.x_Si + 4.0
+        m = min(log10_ox, log10_red)
+        m - 0.25 * log10(10.0^(-4.0 * (log10_ox - m)) + 10.0^(-4.0 * (log10_red - m)))
+    elseif mod === :chi2014
+        log10_fo2_iw =
+            (6.54106 + 0.0012324 * P_GPa) +
+            (-28163.6 + 546.32 * P_GPa - 1.13412 * P_GPa^2 + 0.0019274 * P_GPa^3) / T_val
+        ln_fo2 = log(10.0) * (log10_fo2_iw + ΔIW_val)
+        ln_d =
+            -33511.0 / T_val + 1357.0 * P_GPa / T_val - 0.596 * ln_fo2 - 1.182 * nbot +
+            4.15 * log(max(1.0 - comp.x_Ni, 1.0e-6)) +
+            13.38
+        ln_d / log(10.0)
+    elseif mod === :blanchard2022
+        l2 = 0.30 + 3822.0 / T_val - 0.50 * ΔIW_val
+        l4 = -1.00 + 4842.0 / T_val + 31.0 * P_GPa / T_val - 1.00 * ΔIW_val
+        m = min(l2, l4)
+        log10_mol = m - log10(10.0^(-(l2 - m)) + 10.0^(-(l4 - m)))
+        log10_mol + log10(M_SILICATE_MEAN / comp.M_alloy)
+    else
+        throw(
+            ArgumentError(
+                "Unknown carbon partition model: $mod. Supported: :constant, :li2016, :chi2014, :blanchard2022",
+            ),
+        )
+    end
+
+    delta_nh = if non_henrian
+        w_c_sat =
+            1.0e-6 * compute_alloy_carbon_saturation_ppmw(
+                T_val, P_val, comp.w_S; alloy_ni_wt=comp.w_Ni, w_Si=comp.w_Si
+            )
+        0.60 * log10(clamp(max(comp.w_C, 5.0e-4) / max(w_c_sat, 5.0e-4), 0.02, 1.0))
+    else
+        0.0
+    end
+    return log10_d0 + delta_s + delta_nh
+end
+
+"""
+Evaluate log10(D_N) for calibrated nitrogen metal-silicate partition models.
+
+# Arguments
+- `mod::Symbol`: Nitrogen model (`:shi2022`, `:grewal2021`, `:grewal2019b`)
+- `T_val::Float64`: Temperature [K]
+- `P_GPa::Float64`: Pressure [GPa]
+- `ΔIW_val::Float64`: Oxygen fugacity relative to Iron-Wustite [log10 units]
+- `nbot::Float64`: Silicate melt NBO/T [-]
+- `comp`: Closed alloy and silicate composition NamedTuple
+
+# Returns
+- `log10_D_N::Float64`: Base-10 logarithm of nitrogen partition coefficient [-].
+"""
+function _compute_log10_D_nitrogen(
+    mod::Symbol, T_val::Float64, P_GPa::Float64, ΔIW_val::Float64, nbot::Float64, comp
+)::Float64
+    if mod === :shi2022
+        return -0.38 +
+               3370.0 / T_val +
+               75.0 * P_GPa / T_val +
+               0.56 * nbot +
+               0.47 * ΔIW_val +
+               1.97 * log10(max(1.0 - comp.x_S, 1.0e-6)) +
+               5.73 * log10(max(1.0 - comp.x_C, 1.0e-6)) +
+               3.88 * log10(max(1.0 - comp.x_Ni, 1.0e-6)) +
+               5.52 * log10(max(1.0 - comp.x_Si, 1.0e-6))
+    elseif mod === :grewal2021
+        ln_100_s = log(max(100.0 * (1.0 - comp.w_S), 1.0))
+        ln_100_si = log(max(100.0 * (1.0 - comp.w_Si), 1.0))
+        x_c_wtpct = min(100.0 * comp.w_C, 6.5)
+        ln_100_c = log(100.0 - x_c_wtpct)
+        ln_d =
+            7775.00 + 9325.77 / T_val + 343.55 * ln_100_s - 37.66 * ln_100_s^2 -
+            0.11 * ln_100_si^2 - 3790.92 * ln_100_c +
+            419.53 * ln_100_c^2 +
+            0.69 * nbot +
+            1.43 * log(comp.X_FeO_wtpct)
+        return ln_d / log(10.0)
+    elseif mod === :grewal2019b
+        ln_100_s = log(max(100.0 * (1.0 - comp.w_S), 1.0))
+        ln_100_si = log(max(100.0 * (1.0 - comp.w_Si), 1.0))
+        ln_d =
+            -1415.40 + 5816.24 / T_val + 166.14 * P_GPa / T_val + 343.44 * ln_100_s -
+            38.36 * ln_100_s^2 +
+            139.52 * ln_100_si +
+            0.82 * nbot +
+            1.13 * log(comp.X_FeO_wtpct)
+        return ln_d / log(10.0)
+    else
+        throw(
+            ArgumentError(
+                "Unknown nitrogen partition model: $mod. Supported: :constant, :shi2022, :grewal2021, :grewal2019b",
+            ),
+        )
+    end
+end
+
+"""
+Evaluate log10(D_H) for calibrated hydrogen metal-silicate partition models.
+
+# Arguments
+- `mod::Symbol`: Hydrogen model (`:tagawa2021`, `:malavergne2019`, `:clesi2018`)
+- `T_val::Float64`: Temperature [K]
+- `P_GPa::Float64`: Pressure [GPa]
+- `ΔIW_val::Float64`: Oxygen fugacity relative to Iron-Wustite [log10 units]
+- `w_H2O::Float64`: Silicate melt water content [wt%]
+- `comp`: Closed alloy and silicate composition NamedTuple
+
+# Returns
+- `log10_D_H::Float64`: Base-10 logarithm of hydrogen partition coefficient [-].
+"""
+function _compute_log10_D_hydrogen(
+    mod::Symbol, T_val::Float64, P_GPa::Float64, ΔIW_val::Float64, w_H2O::Float64, comp
+)::Float64
+    if mod === :tagawa2021
+        return 0.692 - 4590.0 / T_val + 141.0 * P_GPa / T_val - 0.25 * ΔIW_val +
+               log10(M_SILICATE_MEAN / comp.M_alloy)
+    elseif mod === :malavergne2019
+        return -4260.0 / T_val + 180.0 * P_GPa / T_val - 0.50 * max(ΔIW_val, -2.5)
+    elseif mod === :clesi2018
+        log10_K_H = -1815.0 / T_val + 231.0 * P_GPa / T_val + 2.64
+        log10_f_H =
+            (1865.15 / T_val) * (
+                -0.00116 * (100.0 * comp.w_Ni) +
+                0.026 * (100.0 * comp.w_Si) +
+                0.0174 * (100.0 * comp.w_S) +
+                0.065 * (100.0 * comp.w_C)
+            )
+        w_h2o_eff = max(w_H2O, 0.05)
+        X_H2O = _silicate_water_mole_fraction(w_h2o_eff)
+        X_H2_molpct = 100.0 * X_H2O / (1.0 + 10.0^(0.5 * clamp(ΔIW_val + 1.5, -20.0, 20.0)))
+        h_sil_ppm = w_h2o_eff * (2.0 * M_H / M_H2O) * 1.0e4
+        log10_h_met_ppm = log10_K_H - log10_f_H + 0.5 * log10(max(X_H2_molpct, 1.0e-16))
+        return log10_h_met_ppm - log10(h_sil_ppm)
+    else
+        throw(
+            ArgumentError(
+                "Unknown hydrogen partition model: $mod. Supported: :constant, :tagawa2021, :malavergne2019, :clesi2018",
+            ),
+        )
+    end
+end
+
+"""
+Evaluate log10(D_S) for calibrated sulfur metal-silicate partition models.
+
+# Arguments
+- `mod::Symbol`: Sulfur model (`:boujibar2014`, `:suer2017`)
+- `T_val::Float64`: Temperature [K]
+- `P_GPa::Float64`: Pressure [GPa]
+- `comp`: Closed alloy and silicate composition NamedTuple
+
+# Returns
+- `log10_D_S::Float64`: Base-10 logarithm of sulfur partition coefficient [-].
+"""
+function _compute_log10_D_sulfur(mod::Symbol, T_val::Float64, P_GPa::Float64, comp)::Float64
+    # Isothermal peridotite sulfide capacity (Haughton et al. 1974; Boujibar et al. 2014 Eq. 6)
+    log10_C_S = -5.498 + 3.15 * comp.X_FeO_mol
+    if mod === :boujibar2014
+        l_si = log10(max(1.0 - comp.w_Si, 1.0e-4))
+        return 405.0 / T_val + 136.0 * P_GPa / T_val + log10(comp.X_FeO_wtpct) - log10_C_S +
+               32.0 * l_si +
+               181.0 * l_si^2 +
+               305.0 * l_si^3 +
+               30.2 * log10(max(1.0 - comp.w_C, 1.0e-4)) +
+               1.13 * log10(max(1.0 - comp.w_Fe, 0.03)) +
+               10.7 * log10(max(1.0 - comp.w_Ni, 1.0e-4)) - 3.72
+    elseif mod === :suer2017
+        return -3.50 + 3000.0 / T_val + 33.0 * P_GPa / T_val + log10(comp.X_FeO_mol) -
+               log10_C_S +
+               32.0 * log10(max(1.0 - comp.x_Si, 1.0e-4)) +
+               14.0 * log10(max(1.0 - comp.x_C, 1.0e-4))
+    else
+        throw(
+            ArgumentError(
+                "Unknown sulfur partition model: $mod. Supported: :constant, :boujibar2014, :suer2017",
+            ),
+        )
+    end
+end
+
+"""
 Compute metal-silicate partition coefficient D_i = C_metal / C_silicate for volatile species i in {:H, :C, :N, :S}.
 
 $(SIGNATURES)
@@ -7,49 +400,32 @@ $(SIGNATURES)
 - `species::Symbol`: Volatile element (`:H`, `:C`, `:N`, `:S`)
 - `T::Real`: Temperature [K]
 - `P::Real`: Pressure [Pa]
-- `ΔIW::Real`: Oxygen fugacity relative to Iron-Wüstite buffer [log10 units]
+- `ΔIW::Real`: Oxygen fugacity relative to Iron-Wustite buffer [log10 units]
 - `w_S::Real`: Sulfur mass fraction in metallic alloy [0.0, 1.0]
 
 # Keyword Arguments
-- `model::Symbol`: Parameterization model. Supported:
-  - `:constant`: Uses fixed partition coefficient `D_const`.
-  - For `:C`: `:grewal2019`, `:fischer2020`.
-  - For `:N`: `:grewal2019`.
-  - For `:H`: `:clesi2018`.
-  - For `:S`: `:boujibar2014`.
-- `D_const::Real`: Fixed partition coefficient value (default: 1.0)
+- `model::Symbol`: Parameterization model (`:default`, `:constant`, or species-specific law):
+  - `:C`: `:li2016` (default), `:chi2014`, `:blanchard2022`
+  - `:N`: `:shi2022` (default), `:grewal2021`, `:grewal2019b`
+  - `:H`: `:tagawa2021` (default), `:malavergne2019`, `:clesi2018`
+  - `:S`: `:boujibar2014` (default), `:suer2017`
+- `D_const::Real`: Fixed partition coefficient for `model = :constant` (default: 1.0)
 - `D_min::Real`: Numerical lower floor (default: 1.0e-4)
 - `D_max::Real`: Numerical upper ceiling (default: 1.0e5)
+- `silicate_nbot::Real`: Silicate melt NBO/T polymerization index [0, 4] (default: 2.2)
+- `alloy_ni_wt::Real`: Metallic alloy Ni mass fraction [0, 0.60] (default: 0.05)
+- `w_C::Real`: Metallic alloy dissolved carbon mass fraction [0, 0.20] (default: 0.005)
+- `w_H2O_wtpct::Real`: Silicate melt dissolved water content [0, 100] wt% (default: 0.0)
+- `non_henrian_carbon::Bool`: Apply Grewal et al. (2021) C-undersaturated factor (default: false)
 
 # Returns
-- `D_val::Float64`: Metal-silicate partition coefficient [-].
+- `D_val::Float64`: Metal-silicate mass partition coefficient [-].
 
 # Raises
-- `DomainError`: If `T <= 0.0`, `P < 0.0`, `w_S < 0.0 || w_S > 1.0`, or inputs are non-finite.
+- `DomainError`: If `T <= 0.0`, `P < 0.0`, `w_S` outside `[0, 1]`, `silicate_nbot` outside `[0, 4]`,
+  `alloy_ni_wt` outside `[0, 0.60]`, `w_C` outside `[0, 0.20]`, `w_H2O_wtpct` outside `[0, 100]`,
+  or any input is non-finite.
 - `ArgumentError`: If `species` or `model` is unsupported.
-
-# Notes
-Equations and units for supported parameterizations (T in K, P in Pa, X_S alloy mole fraction):
-- `:C` (`:grewal2019`): Grewal et al. (2019a).
-  `log10(D_C) = 1.80 + 2200.0 / T - 1.5e-8 * (P / T) - 0.25 * ΔIW + 4.2 * ln(1 - X_S)`
-  Captures strong siderophile behavior and suppression by alloy sulfur.
-  Note: coefficient not traced to source for simplified redox slope (-0.25); tracked in issue #98.
-- `:C` (`:fischer2020`): Fischer et al. (2020).
-  `log10(D_C) = 1.50 + 2500.0 / T - 1.2e-8 * (P / T) - 0.20 * ΔIW`
-  High-pressure core formation parameterization.
-  Note: coefficient not traced to source for simplified redox slope (-0.20); tracked in issue #98.
-- `:N` (`:grewal2019`): Grewal et al. (2019a, 2019b).
-  `log10(D_N) = 0.85 + 1200.0 / T - 0.25 * ΔIW + 0.60 * ln(1 - X_S)`
-  Nitrogen siderophile partitioning with weaker sulfur sensitivity than carbon.
-  Note: coefficient not traced to source for simplified redox slope (-0.25); tracked in issue #98.
-- `:H` (`:clesi2018`): Clesi et al. (2018).
-  `log10(D_H) = -0.80 + 300.0 / T + 5.0e-8 * (P / T) + 0.05 * ΔIW`
-  Low-pressure planetesimal regime (moderately siderophile to slightly lithophile).
-  Note: coefficient not traced to source for linearized temperature slope; tracked in issue #98.
-- `:S` (`:boujibar2014`): Boujibar et al. (2014).
-  `log10(D_S) = 2.80 - 800.0 / T + 1.0e-10 * P - 0.20 * ΔIW`
-  Strong chalcophile partitioning into liquid metal.
-  Note: coefficient not traced to source for linear P slope in Pa and lack of alloy composition term; tracked in issue #98.
 """
 function compute_metal_silicate_partition_coefficient(
     species::Symbol,
@@ -61,6 +437,11 @@ function compute_metal_silicate_partition_coefficient(
     D_const::Real=1.0,
     D_min::Real=1.0e-4,
     D_max::Real=1.0e5,
+    silicate_nbot::Real=2.2,
+    alloy_ni_wt::Real=0.05,
+    w_C::Real=0.005,
+    w_H2O_wtpct::Real=0.0,
+    non_henrian_carbon::Bool=false,
 )::Float64
     T_val = Float64(T)
     P_val = Float64(P)
@@ -69,25 +450,30 @@ function compute_metal_silicate_partition_coefficient(
     D_c = Float64(D_const)
     d_min = Float64(D_min)
     d_max = Float64(D_max)
+    nbot_val = Float64(silicate_nbot)
+    w_ni_val = Float64(alloy_ni_wt)
+    w_c_val = Float64(w_C)
+    w_h2o_val = Float64(w_H2O_wtpct)
 
-    if T_val <= 0.0 || !isfinite(T_val)
+    (isfinite(T_val) && T_val > 0.0) ||
         throw(DomainError(T_val, "Temperature must be positive and finite"))
-    end
-    if P_val < 0.0 || !isfinite(P_val)
+    (isfinite(P_val) && P_val >= 0.0) ||
         throw(DomainError(P_val, "Pressure must be non-negative and finite"))
-    end
-    if !isfinite(ΔIW_val)
-        throw(DomainError(ΔIW_val, "Oxygen fugacity ΔIW must be finite"))
-    end
-    if !(0.0 <= w_val <= 1.0) || !isfinite(w_val)
+    isfinite(ΔIW_val) || throw(DomainError(ΔIW_val, "Oxygen fugacity ΔIW must be finite"))
+    (isfinite(w_val) && 0.0 <= w_val <= 1.0) ||
         throw(DomainError(w_val, "Sulfur mass fraction must be in [0, 1] and finite"))
-    end
-    if d_min <= 0.0 || !isfinite(d_min)
+    (isfinite(d_min) && d_min > 0.0) ||
         throw(DomainError(d_min, "D_min must be positive and finite"))
-    end
-    if d_max < d_min || !isfinite(d_max)
+    (isfinite(d_max) && d_max >= d_min) ||
         throw(DomainError(d_max, "D_max must be >= D_min and finite"))
-    end
+    (isfinite(nbot_val) && 0.0 <= nbot_val <= 4.0) ||
+        throw(DomainError(nbot_val, "silicate_nbot must be in [0, 4] and finite"))
+    (isfinite(w_ni_val) && 0.0 <= w_ni_val <= 0.60) ||
+        throw(DomainError(w_ni_val, "alloy_ni_wt must be in [0, 0.60] and finite"))
+    (isfinite(w_c_val) && 0.0 <= w_c_val <= 0.20) ||
+        throw(DomainError(w_c_val, "w_C must be in [0, 0.20] and finite"))
+    (isfinite(w_h2o_val) && 0.0 <= w_h2o_val <= 100.0) ||
+        throw(DomainError(w_h2o_val, "w_H2O_wtpct must be in [0, 100] and finite"))
 
     if species !== :H && species !== :C && species !== :N && species !== :S
         throw(
@@ -97,15 +483,9 @@ function compute_metal_silicate_partition_coefficient(
 
     mod = if model === :default
         if species === :C
-            :grewal2019
-        elseif species === :N
-            :grewal2019
-        elseif species === :H
-            :clesi2018
-        elseif species === :S
-            :boujibar2014
+            :li2016
         else
-            :constant
+            (species === :N ? :shi2022 : (species === :H ? :tagawa2021 : :boujibar2014))
         end
     else
         model
@@ -115,70 +495,22 @@ function compute_metal_silicate_partition_coefficient(
         return clamp(D_c, d_min, d_max)
     end
 
-    # Fe-S molar conversion for sulfur-alloy interaction terms
-    n_S = w_val / M_S
-    n_Fe = (1.0 - w_val) / M_Fe
-    X_S = (n_S + n_Fe) > 0.0 ? n_S / (n_S + n_Fe) : 0.0
-    # Guard against singular log(1 - X_S) when alloy approaches pure sulfur
-    ln_1_minus_XS = log(max(1.0 - min(X_S, 0.999), 1.0e-6))
+    comp = _alloy_equilibrium_composition(T_val, ΔIW_val, w_val, w_ni_val, w_c_val)
+    P_GPa = P_val * 1.0e-9
 
     log10_D = if species === :C
-        if mod === :grewal2019
-            # Grewal et al. (2019, Science Advances 5:eaau3669):
-            # Strong siderophile behavior suppressed by dissolved sulfur in metallic melt
-            1.80 + 2200.0 / T_val - 1.5e-8 * (P_val / T_val) - 0.25 * ΔIW_val +
-            4.2 * ln_1_minus_XS
-        elseif mod === :fischer2020
-            # Fischer et al. (2020, PNAS 117:8743-8749):
-            1.50 + 2500.0 / T_val - 1.2e-8 * (P_val / T_val) - 0.20 * ΔIW_val
-        else
-            throw(
-                ArgumentError(
-                    "Unknown carbon partition model: $mod. Supported: :constant, :grewal2019, :fischer2020",
-                ),
-            )
-        end
+        _compute_log10_D_carbon(
+            mod, T_val, P_val, ΔIW_val, nbot_val, w_h2o_val, non_henrian_carbon, comp
+        )
     elseif species === :N
-        if mod === :grewal2019
-            # Grewal et al. (2019, GCA 251:87-115; 2019, Sci. Adv. 5:eaau3669):
-            # Nitrogen siderophile partitioning is weakly dependent on sulfur compared to carbon
-            0.85 + 1200.0 / T_val - 0.25 * ΔIW_val + 0.60 * ln_1_minus_XS
-        else
-            throw(
-                ArgumentError(
-                    "Unknown nitrogen partition model: $mod. Supported: :constant, :grewal2019",
-                ),
-            )
-        end
+        _compute_log10_D_nitrogen(mod, T_val, P_GPa, ΔIW_val, nbot_val, comp)
     elseif species === :H
-        if mod === :clesi2018
-            # Clesi et al. (2018, Science Advances 4:e1701876):
-            # Low-pressure planetesimal regime: moderately siderophile to lithophile
-            -0.80 + 300.0 / T_val + 5.0e-8 * (P_val / T_val) + 0.05 * ΔIW_val
-        else
-            throw(
-                ArgumentError(
-                    "Unknown hydrogen partition model: $mod. Supported: :constant, :clesi2018",
-                ),
-            )
-        end
-    elseif species === :S
-        if mod === :boujibar2014
-            # Boujibar et al. (2014, EPSL 391:42-54):
-            # Strong chalcophile/siderophile partitioning of sulfur into liquid metal
-            2.80 - 800.0 / T_val + 1.0e-10 * P_val - 0.20 * ΔIW_val
-        else
-            throw(
-                ArgumentError(
-                    "Unknown sulfur partition model: $mod. Supported: :constant, :boujibar2014",
-                ),
-            )
-        end
+        _compute_log10_D_hydrogen(mod, T_val, P_GPa, ΔIW_val, w_h2o_val, comp)
     else
-        throw(ArgumentError("Unknown volatile species: $species. Supported: :H, :C, :N, :S"))
+        _compute_log10_D_sulfur(mod, T_val, P_GPa, comp)
     end
 
-    return clamp(10.0^log10_D, d_min, d_max)
+    return clamp(10.0^clamp(log10_D, -30.0, 30.0), d_min, d_max)
 end
 
 """
@@ -189,15 +521,25 @@ $(SIGNATURES)
 # Arguments
 - `T::Real`: Temperature [K]
 - `P::Real`: Pressure [Pa]
-- `ΔIW::Real`: Oxygen fugacity relative to Iron-Wüstite buffer [log10 units]
+- `ΔIW::Real`: Oxygen fugacity relative to Iron-Wustite buffer [log10 units]
 - `w_S::Real`: Sulfur mass fraction in metallic alloy [0.0, 1.0]
 - `cfg::MetalPartitionConfig`: Metal partition configuration
+
+# Keyword Arguments
+- `w_C::Real`: Alloy dissolved carbon mass fraction [0, 0.20] (default: 0.005)
+- `w_H2O_wtpct::Real`: Silicate melt dissolved water content [0, 100] wt% (default: 0.0)
 
 # Returns
 - NamedTuple `(; D_H, D_C, D_N, D_S)`: Partition coefficients [-].
 """
 function compute_metal_silicate_partition_coefficients(
-    T::Real, P::Real, ΔIW::Real, w_S::Real, cfg::MetalPartitionConfig
+    T::Real,
+    P::Real,
+    ΔIW::Real,
+    w_S::Real,
+    cfg::MetalPartitionConfig;
+    w_C::Real=0.005,
+    w_H2O_wtpct::Real=0.0,
 )
     D_H = compute_metal_silicate_partition_coefficient(
         :H,
@@ -209,6 +551,10 @@ function compute_metal_silicate_partition_coefficients(
         D_const=cfg.D_H_const,
         D_min=cfg.D_min,
         D_max=cfg.D_max,
+        silicate_nbot=cfg.silicate_nbot,
+        alloy_ni_wt=cfg.alloy_ni_wt,
+        w_C=w_C,
+        w_H2O_wtpct=w_H2O_wtpct,
     )
     D_C = compute_metal_silicate_partition_coefficient(
         :C,
@@ -220,6 +566,11 @@ function compute_metal_silicate_partition_coefficients(
         D_const=cfg.D_C_const,
         D_min=cfg.D_min,
         D_max=cfg.D_max,
+        silicate_nbot=cfg.silicate_nbot,
+        alloy_ni_wt=cfg.alloy_ni_wt,
+        w_C=w_C,
+        w_H2O_wtpct=w_H2O_wtpct,
+        non_henrian_carbon=cfg.non_henrian_carbon,
     )
     D_N = compute_metal_silicate_partition_coefficient(
         :N,
@@ -231,6 +582,10 @@ function compute_metal_silicate_partition_coefficients(
         D_const=cfg.D_N_const,
         D_min=cfg.D_min,
         D_max=cfg.D_max,
+        silicate_nbot=cfg.silicate_nbot,
+        alloy_ni_wt=cfg.alloy_ni_wt,
+        w_C=w_C,
+        w_H2O_wtpct=w_H2O_wtpct,
     )
     D_S = compute_metal_silicate_partition_coefficient(
         :S,
@@ -242,6 +597,10 @@ function compute_metal_silicate_partition_coefficients(
         D_const=cfg.D_S_const,
         D_min=cfg.D_min,
         D_max=cfg.D_max,
+        silicate_nbot=cfg.silicate_nbot,
+        alloy_ni_wt=cfg.alloy_ni_wt,
+        w_C=w_C,
+        w_H2O_wtpct=w_H2O_wtpct,
     )
     return (; D_H, D_C, D_N, D_S)
 end
@@ -273,16 +632,277 @@ function reset_metal_silicate_cap_warning_count!()::Int
 end
 
 """
+Solve equilibrium silicate-bulk and metal volatile targets under phase saturation ceilings.
+
+# Arguments
+- `c_sil_b::Float64`: Initial bulk silicate concentration [ppmw]
+- `c_met_0::Float64`: Initial metal concentration [ppmw]
+- `d_val::Float64`: Metal-silicate partition coefficient [-]
+- `c_sil_max::Float64`: Silicate melt saturation ceiling [ppmw]
+- `c_met_max::Float64`: Metal alloy saturation ceiling [ppmw]
+- `m_sil::Float64`: Silicate mass per unit marker volume [kg/m^3]
+- `m_met::Float64`: Metal mass per unit marker volume [kg/m^3]
+- `F_melt_val::Float64`: Silicate melt fraction [0, 1]
+
+# Returns
+- `(C_sil_eq, C_met_eq, dual_bind)::Tuple{Float64,Float64,Bool}`: Equilibrium targets and dual-cap flag.
+"""
+@inline function _solve_single_species_target(
+    c_sil_b::Float64,
+    c_met_0::Float64,
+    d_val::Float64,
+    c_sil_max::Float64,
+    c_met_max::Float64,
+    m_sil::Float64,
+    m_met::Float64,
+    F_melt_val::Float64,
+)::Tuple{Float64,Float64,Bool}
+    M_tot = m_sil * c_sil_b + m_met * c_met_0
+    F_melt_eff = max(F_melt_val, 1.0e-4)
+    denom = m_sil * F_melt_eff + m_met * d_val
+    if denom <= 0.0
+        return c_sil_b, c_met_0, false
+    end
+
+    C_sil_melt_eq = M_tot / denom
+    C_met_eq = d_val * C_sil_melt_eq
+    M_sil_max = m_sil * (F_melt_val * c_sil_max)
+    M_met_max = m_met * c_met_max
+    dual_bind = false
+
+    if M_tot > M_sil_max + M_met_max
+        C_met_eq = c_met_max
+        dual_bind = true
+    elseif C_met_eq > c_met_max
+        C_met_eq = c_met_max
+    elseif C_sil_melt_eq > c_sil_max
+        M_met_eq = M_tot - M_sil_max
+        C_met_eq = max(0.0, M_met_eq / m_met)
+    end
+    C_sil_eq = max(0.0, (M_tot - m_met * C_met_eq) / m_sil)
+    return C_sil_eq, C_met_eq, dual_bind
+end
+
+"""
+Apply kinetic equilibration fraction toward target metal concentration with mirrored mass update.
+
+# Arguments
+- `c_sil_b::Float64`: Initial bulk silicate concentration [ppmw]
+- `c_met_0::Float64`: Initial metal concentration [ppmw]
+- `c_met_eq::Float64`: Equilibrium metal concentration target [ppmw]
+- `alpha_eq::Float64`: Kinetic equilibration fraction [0, 1]
+- `m_sil::Float64`: Silicate mass per unit marker volume [kg/m^3]
+- `m_met::Float64`: Metal mass per unit marker volume [kg/m^3]
+
+# Returns
+- `(new_sil, new_met)::Tuple{Float64,Float64}`: Updated silicate and metal concentrations [ppmw].
+"""
+@inline function _apply_partition_step(
+    c_sil_b::Float64,
+    c_met_0::Float64,
+    c_met_eq::Float64,
+    alpha_eq::Float64,
+    m_sil::Float64,
+    m_met::Float64,
+)::Tuple{Float64,Float64}
+    dC_met = alpha_eq * (c_met_eq - c_met_0)
+    dC_sil = -dC_met * (m_met / m_sil)
+    if c_met_0 + dC_met < 0.0
+        dC_met = -c_met_0
+        dC_sil = -dC_met * (m_met / m_sil)
+    elseif c_sil_b + dC_sil < 0.0
+        dC_sil = -c_sil_b
+        dC_met = -dC_sil * (m_sil / m_met)
+    end
+    return max(0.0, c_sil_b + dC_sil), max(0.0, c_met_0 + dC_met)
+end
+
+"""
+Solve coupled S, H, C, and N equilibrium metal targets and dual-ceiling flags by damped Picard iteration.
+
+# Arguments
+- `T_m::Float64`: Temperature [K]
+- `P_m::Float64`: Pressure [Pa]
+- `ΔIW_m::Float64`: Oxygen fugacity relative to Iron-Wustite [log10 units]
+- `F_melt_val::Float64`: Silicate melt fraction [0, 1]
+- `m_sil::Float64`: Silicate mass per unit marker volume [kg/m^3]
+- `m_met::Float64`: Metal mass per unit marker volume [kg/m^3]
+- `sil0::NTuple{4,Float64}`: Initial bulk silicate `(S, H, C, N)` [ppmw]
+- `met0::NTuple{4,Float64}`: Initial metal `(S, H, C, N)` [ppmw]
+- `flags::NTuple{4,Bool}`: Active species flags `(has_S, has_H, has_C, has_N)`
+- `cfg::MetalPartitionConfig`: Metal partition configuration
+
+# Returns
+- `(targets, duals)`: Converged `(c_met_S_eq, c_met_H_eq, c_met_C_eq, c_met_N_eq)` and dual-cap flags.
+"""
+function _solve_coupled_volatile_targets(
+    T_m::Float64,
+    P_m::Float64,
+    ΔIW_m::Float64,
+    F_melt_val::Float64,
+    m_sil::Float64,
+    m_met::Float64,
+    sil0::NTuple{4,Float64},
+    met0::NTuple{4,Float64},
+    flags::NTuple{4,Bool},
+    cfg::MetalPartitionConfig,
+)
+    c_sil_S0, c_sil_H0, c_sil_C0, c_sil_N0 = sil0
+    c_met_S0, c_met_H0, c_met_C0, c_met_N0 = met0
+    has_S, has_H, has_C, has_N = flags
+    F_melt_eff = max(F_melt_val, 1.0e-4)
+    f_H = (2.0 * M_H / M_H2O) * 1.0e4
+
+    w_S_cand = clamp(c_met_S0 * 1.0e-6, 0.0, 0.365)
+    w_C_cand = clamp(c_met_C0 * 1.0e-6, 0.0, 0.20)
+    w_H2O_cand = clamp((c_sil_H0 / f_H) / F_melt_eff, 0.0, 100.0)
+
+    c_met_S_eq, c_met_H_eq, c_met_C_eq, c_met_N_eq = met0
+    dual_S, dual_H, dual_C, dual_N = false, false, false, false
+
+    all_const =
+        cfg.model_carbon === :constant &&
+        cfg.model_nitrogen === :constant &&
+        cfg.model_hydrogen === :constant &&
+        cfg.model_sulfur === :constant &&
+        !cfg.dynamic_saturation_caps
+    max_iter = all_const ? 1 : 32
+
+    for iter in 1:max_iter
+        prev_S, prev_H, prev_C, prev_N = c_met_S_eq, c_met_H_eq, c_met_C_eq, c_met_N_eq
+        damp = iter > 6 ? 0.65 : 1.0
+
+        if has_S
+            D_S = compute_metal_silicate_partition_coefficient(
+                :S,
+                T_m,
+                P_m,
+                ΔIW_m,
+                w_S_cand;
+                model=cfg.model_sulfur,
+                D_const=cfg.D_S_const,
+                D_min=cfg.D_min,
+                D_max=cfg.D_max,
+                silicate_nbot=cfg.silicate_nbot,
+                alloy_ni_wt=cfg.alloy_ni_wt,
+                w_C=w_C_cand,
+                w_H2O_wtpct=w_H2O_cand,
+            )
+            _, target_S, dual_S = _solve_single_species_target(
+                c_sil_S0, c_met_S0, D_S, 1.0e6, 3.65e5, m_sil, m_met, F_melt_val
+            )
+            c_met_S_eq = iter == 1 ? target_S : (damp * target_S + (1.0 - damp) * prev_S)
+            w_S_cand = clamp(c_met_S_eq * 1.0e-6, 0.0, 0.365)
+        end
+
+        if has_H
+            D_H = compute_metal_silicate_partition_coefficient(
+                :H,
+                T_m,
+                P_m,
+                ΔIW_m,
+                w_S_cand;
+                model=cfg.model_hydrogen,
+                D_const=cfg.D_H_const,
+                D_min=cfg.D_min,
+                D_max=cfg.D_max,
+                silicate_nbot=cfg.silicate_nbot,
+                alloy_ni_wt=cfg.alloy_ni_wt,
+                w_C=w_C_cand,
+                w_H2O_wtpct=w_H2O_cand,
+            )
+            _, target_H, dual_H = _solve_single_species_target(
+                c_sil_H0, c_met_H0, D_H, 100.0 * f_H, 1.0e4, m_sil, m_met, F_melt_val
+            )
+            c_met_H_eq = iter == 1 ? target_H : (damp * target_H + (1.0 - damp) * prev_H)
+            sil_H_damped = max(
+                0.0, (m_sil * c_sil_H0 + m_met * (c_met_H0 - c_met_H_eq)) / m_sil
+            )
+            w_H2O_cand = clamp((sil_H_damped / f_H) / F_melt_eff, 0.0, 100.0)
+        end
+
+        if has_C
+            D_C = compute_metal_silicate_partition_coefficient(
+                :C,
+                T_m,
+                P_m,
+                ΔIW_m,
+                w_S_cand;
+                model=cfg.model_carbon,
+                D_const=cfg.D_C_const,
+                D_min=cfg.D_min,
+                D_max=cfg.D_max,
+                silicate_nbot=cfg.silicate_nbot,
+                alloy_ni_wt=cfg.alloy_ni_wt,
+                w_C=w_C_cand,
+                w_H2O_wtpct=w_H2O_cand,
+                non_henrian_carbon=cfg.non_henrian_carbon,
+            )
+            c_cap = if cfg.dynamic_saturation_caps
+                compute_alloy_carbon_saturation_ppmw(
+                    T_m, P_m, w_S_cand; alloy_ni_wt=cfg.alloy_ni_wt
+                )
+            else
+                7.0e4
+            end
+            _, target_C, dual_C = _solve_single_species_target(
+                c_sil_C0, c_met_C0, D_C, 1.0e6, c_cap, m_sil, m_met, F_melt_val
+            )
+            c_met_C_eq = iter == 1 ? target_C : (damp * target_C + (1.0 - damp) * prev_C)
+            w_C_cand = clamp(c_met_C_eq * 1.0e-6, 0.0, 0.20)
+        end
+
+        if has_N
+            D_N = compute_metal_silicate_partition_coefficient(
+                :N,
+                T_m,
+                P_m,
+                ΔIW_m,
+                w_S_cand;
+                model=cfg.model_nitrogen,
+                D_const=cfg.D_N_const,
+                D_min=cfg.D_min,
+                D_max=cfg.D_max,
+                silicate_nbot=cfg.silicate_nbot,
+                alloy_ni_wt=cfg.alloy_ni_wt,
+                w_C=w_C_cand,
+                w_H2O_wtpct=w_H2O_cand,
+            )
+            n_cap = if cfg.dynamic_saturation_caps
+                compute_alloy_nitrogen_saturation_ppmw(T_m, P_m, w_S_cand)
+            else
+                4.0e4
+            end
+            _, target_N, dual_N = _solve_single_species_target(
+                c_sil_N0, c_met_N0, D_N, 1.0e6, n_cap, m_sil, m_met, F_melt_val
+            )
+            c_met_N_eq = iter == 1 ? target_N : (damp * target_N + (1.0 - damp) * prev_N)
+        end
+
+        if iter > 1
+            err_S = abs(c_met_S_eq - prev_S) / max(abs(c_met_S_eq), 1.0e-6)
+            err_H = abs(c_met_H_eq - prev_H) / max(abs(c_met_H_eq), 1.0e-6)
+            err_C = abs(c_met_C_eq - prev_C) / max(abs(c_met_C_eq), 1.0e-6)
+            err_N = abs(c_met_N_eq - prev_N) / max(abs(c_met_N_eq), 1.0e-6)
+            max(err_S, err_H, err_C, err_N) < 1.0e-11 && break
+        end
+    end
+
+    return (c_met_S_eq, c_met_H_eq, c_met_C_eq, c_met_N_eq),
+    (dual_S, dual_H, dual_C, dual_N)
+end
+
+"""
 Equilibrate volatile concentrations between molten metallic iron and silicate melt on marker m.
 
 Conserves total elemental mass of H, C, N, and S across the two interacting reservoirs:
     M_i = m_sil * C_i_sil + m_met * C_i_met = const
 
-Partitioning operates in the silicate melt frame with concentration C_sil_melt = C_sil_bulk / F_melt.
-Applies physical ceilings to silicate melt (1.0e6 ppmw for C, N, S; 100 wt% for H2O) and metal alloy
-(7.0e4 ppmw C, 4.0e4 ppmw N, 3.65e5 ppmw S, 1.0e4 ppmw H). When metal saturation binds, silicate
-updates mirror the metal change exactly. When both ceilings bind, excess volatile remains in the
-silicate array and increments telemetry warning counter.
+Partitioning operates in the silicate melt frame (`C_sil_melt = C_sil_bulk / F_melt`) and solves
+simultaneous coupled equilibrium targets across S, H, C, and N before applying kinetic relaxation.
+Applies silicate melt ceilings (`1.0e6` ppmw for C, N, S; `100` wt% for H2O) and dynamic alloy
+saturation ceilings (Tsuno et al., 2018 for C; Speelmanns et al., 2018 for N; `3.65e5` ppmw for S;
+`1.0e4` ppmw for H) or constant legacy caps when `cfg.dynamic_saturation_caps = false`.
 
 $(SIGNATURES)
 
@@ -292,17 +912,17 @@ $(SIGNATURES)
 - `F_melt::Real`: Silicate melt fraction [0, 1]
 - `T_val::Real`: Temperature [K]
 - `P_val::Real`: Pressure [Pa]
-- `ΔIW::Real`: Oxygen fugacity relative to Iron-Wüstite buffer [log10 units]
+- `ΔIW::Real`: Oxygen fugacity relative to Iron-Wustite buffer [log10 units]
 - `Xfe_bulk::AbstractVector{Float64}`: Marker bulk metal volume fraction [0, 1]
 - `Xfem::AbstractVector{Float64}`: Marker molten metal volume fraction [0, 1]
 - `XH2Om::AbstractVector{Float64}`: Marker silicate water concentration array [wt%]
 - `XCm::Union{Nothing,AbstractVector{Float64}}`: Marker silicate carbon concentration array [ppmw]
 - `XNm::Union{Nothing,AbstractVector{Float64}}`: Marker silicate nitrogen concentration array [ppmw]
 - `XSm::Union{Nothing,AbstractVector{Float64}}`: Marker silicate sulfur concentration array [ppmw]
-- `Xfe_H_m::AbstractVector{Float64}`: Marker metal hydrogen concentration array [ppmw]
-- `Xfe_C_m::AbstractVector{Float64}`: Marker metal carbon concentration array [ppmw]
-- `Xfe_N_m::AbstractVector{Float64}`: Marker metal nitrogen concentration array [ppmw]
-- `Xfe_S_m::AbstractVector{Float64}`: Marker metal sulfur concentration array [ppmw]
+- `Xfe_H_m::Union{Nothing,AbstractVector{Float64}}`: Marker metal hydrogen concentration array [ppmw]
+- `Xfe_C_m::Union{Nothing,AbstractVector{Float64}}`: Marker metal carbon concentration array [ppmw]
+- `Xfe_N_m::Union{Nothing,AbstractVector{Float64}}`: Marker metal nitrogen concentration array [ppmw]
+- `Xfe_S_m::Union{Nothing,AbstractVector{Float64}}`: Marker metal sulfur concentration array [ppmw]
 - `cfg::MetalPartitionConfig`: Partition configuration
 
 # Keyword Arguments
@@ -311,7 +931,7 @@ $(SIGNATURES)
 - `equilibration_fraction::Real`: Kinetic equilibration factor in [0, 1] (default: cfg.equilibration_rate)
 
 # Raises
-- `DomainError`: If `T_val <= 0`, `P_val < 0`, `F_fe < 0`, `F_melt < 0`, or inputs are non-finite.
+- `DomainError`: If `T_val <= 0`, `P_val < 0`, `F_fe` or `F_melt` outside `[0, 1]`, or inputs are non-finite.
 """
 function equilibrate_metal_silicate_volatiles!(
     m::Integer,
@@ -335,45 +955,31 @@ function equilibrate_metal_silicate_volatiles!(
     rho_metal::Real=7000.0,
     equilibration_fraction::Real=cfg.equilibration_rate,
 )
-    if !isfinite(T_val) || T_val <= 0.0
+    (isfinite(T_val) && T_val > 0.0) ||
         throw(DomainError(T_val, "Temperature must be positive and finite"))
-    end
-    if !isfinite(P_val) || P_val < 0.0
+    (isfinite(P_val) && P_val >= 0.0) ||
         throw(DomainError(P_val, "Pressure must be non-negative and finite"))
-    end
-    if !isfinite(ΔIW)
-        throw(DomainError(ΔIW, "Oxygen fugacity ΔIW must be finite"))
-    end
+    isfinite(ΔIW) || throw(DomainError(ΔIW, "Oxygen fugacity ΔIW must be finite"))
     F_fe_val = Float64(F_fe)
-    if !isfinite(F_fe_val) || !(0.0 <= F_fe_val <= 1.0)
+    (isfinite(F_fe_val) && 0.0 <= F_fe_val <= 1.0) ||
         throw(DomainError(F_fe_val, "Metal melt fraction must be in [0, 1] and finite"))
-    end
     F_melt_val = Float64(F_melt)
-    if !isfinite(F_melt_val) || !(0.0 <= F_melt_val <= 1.0)
-        throw(
-            DomainError(F_melt_val, "Silicate melt fraction must be in [0, 1] and finite")
-        )
-    end
+    (isfinite(F_melt_val) && 0.0 <= F_melt_val <= 1.0) || throw(
+        DomainError(F_melt_val, "Silicate melt fraction must be in [0, 1] and finite")
+    )
     alpha_raw = Float64(equilibration_fraction)
-    if !isfinite(alpha_raw) || !(0.0 <= alpha_raw <= 1.0)
+    (isfinite(alpha_raw) && 0.0 <= alpha_raw <= 1.0) ||
         throw(DomainError(alpha_raw, "Equilibration fraction must be in [0, 1] and finite"))
-    end
     rho_sil_val = Float64(rho_silicate)
-    if !isfinite(rho_sil_val) || rho_sil_val <= 0.0
-        throw(
-            DomainError(
-                rho_sil_val, "Silicate reference density must be positive and finite"
-            ),
-        )
-    end
+    (isfinite(rho_sil_val) && rho_sil_val > 0.0) || throw(
+        DomainError(rho_sil_val, "Silicate reference density must be positive and finite"),
+    )
     rho_met_val = Float64(rho_metal)
-    if !isfinite(rho_met_val) || rho_met_val <= 0.0
-        throw(
-            DomainError(
-                rho_met_val, "Liquid metal reference density must be positive and finite"
-            ),
-        )
-    end
+    (isfinite(rho_met_val) && rho_met_val > 0.0) || throw(
+        DomainError(
+            rho_met_val, "Liquid metal reference density must be positive and finite"
+        ),
+    )
 
     phi_fe = Xfe_bulk[m]
     phi_sil = max(1.0 - phi_fe, 0.0)
@@ -382,157 +988,66 @@ function equilibrate_metal_silicate_volatiles!(
     end
 
     alpha_eq = clamp(alpha_raw, 0.0, 1.0)
-    if alpha_eq <= 0.0
-        return nothing
-    end
+    alpha_eq <= 0.0 && return nothing
 
-    # Interacting phase masses per unit marker volume
     m_met = phi_fe * max(rho_met_val, 100.0)
     m_sil = phi_sil * max(rho_sil_val, 100.0)
-    if m_met <= 0.0 || m_sil <= 0.0
-        return nothing
-    end
+    (m_met <= 0.0 || m_sil <= 0.0) && return nothing
 
     T_m = Float64(T_val)
     P_m = Float64(P_val)
     ΔIW_m = Float64(ΔIW)
+    f_H = (2.0 * M_H / M_H2O) * 1.0e4
 
-    # Current metal sulfur mass fraction
-    w_S = if Xfe_S_m !== nothing
-        clamp(Float64(Xfe_S_m[m]) * 1.0e-6, 0.0, 0.365)
-    else
-        0.0
-    end
+    has_S = XSm !== nothing && Xfe_S_m !== nothing
+    has_H = Xfe_H_m !== nothing
+    has_C = XCm !== nothing && Xfe_C_m !== nothing
+    has_N = XNm !== nothing && Xfe_N_m !== nothing
 
-    function partition_single_species(
-        C_sil_bulk::Real, C_met::Real, D_val::Real, C_sil_melt_max::Real, C_met_max::Real
+    c_sil_S0 = has_S ? Float64(XSm[m]) : 0.0
+    c_met_S0 = Xfe_S_m !== nothing ? Float64(Xfe_S_m[m]) : 0.0
+    c_sil_H0 = Float64(XH2Om[m]) * f_H
+    c_met_H0 = has_H ? Float64(Xfe_H_m[m]) : 0.0
+    c_sil_C0 = has_C ? Float64(XCm[m]) : 0.0
+    c_met_C0 = Xfe_C_m !== nothing ? Float64(Xfe_C_m[m]) : 0.0
+    c_sil_N0 = has_N ? Float64(XNm[m]) : 0.0
+    c_met_N0 = Xfe_N_m !== nothing ? Float64(Xfe_N_m[m]) : 0.0
+
+    (c_met_S_eq, c_met_H_eq, c_met_C_eq, c_met_N_eq), (dual_S, dual_H, dual_C, dual_N) = _solve_coupled_volatile_targets(
+        T_m,
+        P_m,
+        ΔIW_m,
+        F_melt_val,
+        m_sil,
+        m_met,
+        (c_sil_S0, c_sil_H0, c_sil_C0, c_sil_N0),
+        (c_met_S0, c_met_H0, c_met_C0, c_met_N0),
+        (has_S, has_H, has_C, has_N),
+        cfg,
     )
-        c_sil_b = Float64(C_sil_bulk)
-        c_met_val = Float64(C_met)
-        d_val = Float64(D_val)
-        c_sil_max = Float64(C_sil_melt_max)
-        c_met_max_val = Float64(C_met_max)
 
-        M_tot = m_sil * c_sil_b + m_met * c_met_val
-        F_melt_eff = max(F_melt_val, 1.0e-4)
-        denom = m_sil * F_melt_eff + m_met * d_val
-        if denom <= 0.0
-            return c_sil_b, c_met_val
-        end
-
-        C_sil_melt_eq = M_tot / denom
-        C_met_eq = d_val * C_sil_melt_eq
-        M_sil_max = m_sil * (F_melt_val * c_sil_max)
-        M_met_max = m_met * c_met_max_val
-
-        if M_tot > M_sil_max + M_met_max
-            # Both ceilings bind; excess beyond both limits remains in silicate array
-            C_met_eq = c_met_max_val
-            Threads.atomic_add!(METAL_SILICATE_CAP_WARNING_COUNTER, 1)
-        elseif C_met_eq > c_met_max_val
-            # Metal saturation ceiling binds only
-            C_met_eq = c_met_max_val
-        elseif C_sil_melt_eq > c_sil_max
-            # Silicate melt saturation ceiling binds only; excess partitions to metal
-            M_met_eq = M_tot - m_sil * (F_melt_val * c_sil_max)
-            C_met_eq = max(0.0, M_met_eq / m_met)
-        end
-
-        dC_met = alpha_eq * (C_met_eq - c_met_val)
-        dC_sil = -dC_met * (m_met / m_sil)
-        if c_met_val + dC_met < 0.0
-            dC_met = -c_met_val
-            dC_sil = -dC_met * (m_met / m_sil)
-        elseif c_sil_b + dC_sil < 0.0
-            dC_sil = -c_sil_b
-            dC_met = -dC_sil * (m_sil / m_met)
-        end
-
-        return max(0.0, c_sil_b + dC_sil), max(0.0, c_met_val + dC_met)
+    if has_C
+        dual_C && Threads.atomic_add!(METAL_SILICATE_CAP_WARNING_COUNTER, 1)
+        XCm[m], Xfe_C_m[m] = _apply_partition_step(
+            c_sil_C0, c_met_C0, c_met_C_eq, alpha_eq, m_sil, m_met
+        )
     end
-
-    # 1. Carbon equilibration
-    if XCm !== nothing && Xfe_C_m !== nothing
-        D_C = compute_metal_silicate_partition_coefficient(
-            :C,
-            T_m,
-            P_m,
-            ΔIW_m,
-            w_S;
-            model=cfg.model_carbon,
-            D_const=cfg.D_C_const,
-            D_min=cfg.D_min,
-            D_max=cfg.D_max,
+    if has_N
+        dual_N && Threads.atomic_add!(METAL_SILICATE_CAP_WARNING_COUNTER, 1)
+        XNm[m], Xfe_N_m[m] = _apply_partition_step(
+            c_sil_N0, c_met_N0, c_met_N_eq, alpha_eq, m_sil, m_met
         )
-        C_met_C_max = 7.0e4
-        new_sil_C, new_met_C = partition_single_species(
-            XCm[m], Xfe_C_m[m], D_C, 1.0e6, C_met_C_max
-        )
-        XCm[m] = new_sil_C
-        Xfe_C_m[m] = new_met_C
     end
-
-    # 2. Nitrogen equilibration
-    if XNm !== nothing && Xfe_N_m !== nothing
-        D_N = compute_metal_silicate_partition_coefficient(
-            :N,
-            T_m,
-            P_m,
-            ΔIW_m,
-            w_S;
-            model=cfg.model_nitrogen,
-            D_const=cfg.D_N_const,
-            D_min=cfg.D_min,
-            D_max=cfg.D_max,
+    if has_S
+        dual_S && Threads.atomic_add!(METAL_SILICATE_CAP_WARNING_COUNTER, 1)
+        XSm[m], Xfe_S_m[m] = _apply_partition_step(
+            c_sil_S0, c_met_S0, c_met_S_eq, alpha_eq, m_sil, m_met
         )
-        C_met_N_max = 4.0e4
-        new_sil_N, new_met_N = partition_single_species(
-            XNm[m], Xfe_N_m[m], D_N, 1.0e6, C_met_N_max
-        )
-        XNm[m] = new_sil_N
-        Xfe_N_m[m] = new_met_N
     end
-
-    # 3. Sulfur equilibration
-    if XSm !== nothing && Xfe_S_m !== nothing
-        D_S = compute_metal_silicate_partition_coefficient(
-            :S,
-            T_m,
-            P_m,
-            ΔIW_m,
-            w_S;
-            model=cfg.model_sulfur,
-            D_const=cfg.D_S_const,
-            D_min=cfg.D_min,
-            D_max=cfg.D_max,
-        )
-        C_met_S_max = 3.65e5
-        new_sil_S, new_met_S = partition_single_species(
-            XSm[m], Xfe_S_m[m], D_S, 1.0e6, C_met_S_max
-        )
-        XSm[m] = new_sil_S
-        Xfe_S_m[m] = new_met_S
-    end
-
-    # 4. Hydrogen equilibration
-    if XH2Om !== nothing && Xfe_H_m !== nothing
-        f_H = (2.0 * M_H / M_H2O) * 1.0e4
-        D_H = compute_metal_silicate_partition_coefficient(
-            :H,
-            T_m,
-            P_m,
-            ΔIW_m,
-            w_S;
-            model=cfg.model_hydrogen,
-            D_const=cfg.D_H_const,
-            D_min=cfg.D_min,
-            D_max=cfg.D_max,
-        )
-        C_met_H_max = 1.0e4
-        C_sil_melt_H_max = 100.0 * f_H
-        C_sil_bulk_H = XH2Om[m] * f_H
-        new_sil_H, new_met_H = partition_single_species(
-            C_sil_bulk_H, Xfe_H_m[m], D_H, C_sil_melt_H_max, C_met_H_max
+    if has_H
+        dual_H && Threads.atomic_add!(METAL_SILICATE_CAP_WARNING_COUNTER, 1)
+        new_sil_H, new_met_H = _apply_partition_step(
+            c_sil_H0, c_met_H0, c_met_H_eq, alpha_eq, m_sil, m_met
         )
         XH2Om[m] = new_sil_H / f_H
         Xfe_H_m[m] = new_met_H

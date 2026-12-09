@@ -1248,14 +1248,18 @@ $(FIELDS)
 """
 Base.@kwdef struct MetalPartitionConfig
     active::Bool = false
-    model_carbon::Symbol = :grewal2019
-    model_nitrogen::Symbol = :grewal2019
-    model_hydrogen::Symbol = :clesi2018
+    model_carbon::Symbol = :li2016
+    model_nitrogen::Symbol = :shi2022
+    model_hydrogen::Symbol = :tagawa2021
     model_sulfur::Symbol = :boujibar2014
     D_H_const::Float64 = 0.5
     D_C_const::Float64 = 500.0
     D_N_const::Float64 = 20.0
     D_S_const::Float64 = 200.0
+    silicate_nbot::Float64 = 2.2
+    alloy_ni_wt::Float64 = 0.05
+    non_henrian_carbon::Bool = false
+    dynamic_saturation_caps::Bool = true
     equilibration_rate::Float64 = 1.0
     dynamic_sulfur_density::Bool = true
     D_min::Float64 = 1.0e-4
@@ -2425,59 +2429,7 @@ function validate_config(cfg::SimulationConfig)
     end
 
     # Metal partition validation
-    if cfg.metal_partition.active
-        if !cfg.volatiles.active
-            throw(
-                ArgumentError(
-                    "MetalPartitionConfig active=true requires VolatilesConfig active=true (enable [volatiles] active = true).",
-                ),
-            )
-        end
-        if !cfg.coreformation.percolation_active && !cfg.coreformation.settling_active
-            @warn "MetalPartitionConfig active=true without coreformation percolation_active or settling_active: metal volatile segregation transport will remain inactive."
-        end
-    end
-    @check_positive_finite cfg.metal_partition.D_min
-    (
-        cfg.metal_partition.D_max >= cfg.metal_partition.D_min &&
-        isfinite(cfg.metal_partition.D_max)
-    ) || throw(
-        ArgumentError(
-            "D_max must be >= D_min and finite, got $(cfg.metal_partition.D_max)"
-        ),
-    )
-    @check_unit_interval cfg.metal_partition.equilibration_rate
-    @check_unit_interval cfg.metal_partition.core_radius_fraction
-    @check_unit_interval cfg.metal_partition.phi_core_threshold
-    @check_nonneg_finite cfg.metal_partition.D_H_const
-    @check_nonneg_finite cfg.metal_partition.D_C_const
-    @check_nonneg_finite cfg.metal_partition.D_N_const
-    @check_nonneg_finite cfg.metal_partition.D_S_const
-    @check_nonneg_finite cfg.metal_partition.initial_metal_h_ppm
-    @check_nonneg_finite cfg.metal_partition.initial_metal_c_ppm
-    @check_nonneg_finite cfg.metal_partition.initial_metal_n_ppm
-    @check_nonneg_finite cfg.metal_partition.initial_metal_s_ppm
-    cfg.metal_partition.model_carbon in Set([:constant, :grewal2019, :fischer2020]) ||
-        throw(
-            ArgumentError(
-                "model_carbon must be :constant, :grewal2019, or :fischer2020, got :$(cfg.metal_partition.model_carbon)",
-            ),
-        )
-    cfg.metal_partition.model_nitrogen in Set([:constant, :grewal2019]) || throw(
-        ArgumentError(
-            "model_nitrogen must be :constant or :grewal2019, got :$(cfg.metal_partition.model_nitrogen)",
-        ),
-    )
-    cfg.metal_partition.model_hydrogen in Set([:constant, :clesi2018]) || throw(
-        ArgumentError(
-            "model_hydrogen must be :constant or :clesi2018, got :$(cfg.metal_partition.model_hydrogen)",
-        ),
-    )
-    cfg.metal_partition.model_sulfur in Set([:constant, :boujibar2014]) || throw(
-        ArgumentError(
-            "model_sulfur must be :constant or :boujibar2014, got :$(cfg.metal_partition.model_sulfur)",
-        ),
-    )
+    _validate_metal_partition_config(cfg)
 
     # Phase tracking validation
     if cfg.phase_tracking.active
@@ -3021,6 +2973,77 @@ function _validate_coreformation_config(cfg::SimulationConfig)
     (!cf.settling_active || cfg.melting.active) || throw(
         ArgumentError(
             "settling_active requires melting.active = true for silicate melt fraction"
+        ),
+    )
+    return nothing
+end
+
+"""
+Validate `[metal_partition]` configuration parameters and model choices.
+
+# Arguments
+- `cfg::SimulationConfig`: Simulation configuration.
+
+# Returns
+- `nothing`
+
+# Throws
+- `ArgumentError`: If any `[metal_partition]` parameter or model name is out of range.
+"""
+function _validate_metal_partition_config(cfg::SimulationConfig)
+    mp = cfg.metal_partition
+    if mp.active
+        if !cfg.volatiles.active
+            throw(
+                ArgumentError(
+                    "MetalPartitionConfig active=true requires VolatilesConfig active=true (enable [volatiles] active = true).",
+                ),
+            )
+        end
+        if !cfg.coreformation.percolation_active && !cfg.coreformation.settling_active
+            @warn "MetalPartitionConfig active=true without coreformation percolation_active or settling_active: metal volatile segregation transport will remain inactive."
+        end
+    end
+    @check_positive_finite mp.D_min
+    (mp.D_max >= mp.D_min && isfinite(mp.D_max)) ||
+        throw(ArgumentError("D_max must be >= D_min and finite, got $(mp.D_max)"))
+    @check_unit_interval mp.equilibration_rate
+    @check_unit_interval mp.core_radius_fraction
+    @check_unit_interval mp.phi_core_threshold
+    @check_nonneg_finite mp.D_H_const
+    @check_nonneg_finite mp.D_C_const
+    @check_nonneg_finite mp.D_N_const
+    @check_nonneg_finite mp.D_S_const
+    @check_nonneg_finite mp.initial_metal_h_ppm
+    @check_nonneg_finite mp.initial_metal_c_ppm
+    @check_nonneg_finite mp.initial_metal_n_ppm
+    @check_nonneg_finite mp.initial_metal_s_ppm
+    (isfinite(mp.silicate_nbot) && 0.0 <= mp.silicate_nbot <= 4.0) || throw(
+        ArgumentError(
+            "silicate_nbot must be finite and in [0, 4], got $(mp.silicate_nbot)"
+        ),
+    )
+    (isfinite(mp.alloy_ni_wt) && 0.0 <= mp.alloy_ni_wt <= 0.60) || throw(
+        ArgumentError("alloy_ni_wt must be finite and in [0, 0.60], got $(mp.alloy_ni_wt)"),
+    )
+    mp.model_carbon in (:constant, :li2016, :chi2014, :blanchard2022) || throw(
+        ArgumentError(
+            "model_carbon must be :constant, :li2016, :chi2014, or :blanchard2022, got :$(mp.model_carbon)",
+        ),
+    )
+    mp.model_nitrogen in (:constant, :shi2022, :grewal2021, :grewal2019b) || throw(
+        ArgumentError(
+            "model_nitrogen must be :constant, :shi2022, :grewal2021, or :grewal2019b, got :$(mp.model_nitrogen)",
+        ),
+    )
+    mp.model_hydrogen in (:constant, :tagawa2021, :malavergne2019, :clesi2018) || throw(
+        ArgumentError(
+            "model_hydrogen must be :constant, :tagawa2021, :malavergne2019, or :clesi2018, got :$(mp.model_hydrogen)",
+        ),
+    )
+    mp.model_sulfur in (:constant, :boujibar2014, :suer2017) || throw(
+        ArgumentError(
+            "model_sulfur must be :constant, :boujibar2014, or :suer2017, got :$(mp.model_sulfur)",
         ),
     )
     return nothing
