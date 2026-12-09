@@ -269,9 +269,17 @@ The mathematical foundations, constitutive formulations, and numerical technique
   [https://doi.org/10.1016/j.epsl.2021.117090](https://doi.org/10.1016/j.epsl.2021.117090)  
   *Carbon-undersaturated metal-silicate experiments demonstrating non-Henrian reduction of carbon siderophility in low-carbon metallic cores.*
 
+- **Grewal, D. S., Seales, J. D., & Dasgupta, R. (2022)**. Internal or external magma oceans in the earliest protoplanets: Perspectives from nitrogen and carbon fractionation. *Earth and Planetary Science Letters*, 598, 117847.  
+  [https://doi.org/10.1016/j.epsl.2022.117847](https://doi.org/10.1016/j.epsl.2022.117847)  
+  *Compilation of measured nitrogen and estimated parent-core carbon and sulfur contents across magmatic iron meteorite groups alongside protoplanetary differentiation models.*
+
 - **Haughton, D. R., Roeder, P. L., & Skinner, B. J. (1974)**. Solubility of sulfur in mafic magmas. *Economic Geology*, 69(4), 451-467.  
   [https://doi.org/10.2113/gsecongeo.69.4.451](https://doi.org/10.2113/gsecongeo.69.4.451)  
   *Experimental calibration of silicate melt sulfide capacity as a function of ferrous iron and major oxide composition.*
+
+- **Hirschmann, M. M., Bergin, E. A., Blake, G. A., Ciesla, F. J., & Li, J. (2021)**. Early volatile depletion on planetesimals inferred from C-S systematics of iron meteorite parent bodies. *Proceedings of the National Academy of Sciences*, 118(13), e2026779118.  
+  [https://doi.org/10.1073/pnas.2026779118](https://doi.org/10.1073/pnas.2026779118)  
+  *Reconstructed parent-core carbon and sulfur inventories of magmatic iron meteorite groups constraining early planetesimal volatile depletion.*
 
 - **Holzheid, A., Palme, H., & Chakraborty, S. (1997)**. The activities of NiO, CoO and FeO in silicate melts. *Chemical Geology*, 139(1-4), 21-38.  
   [https://doi.org/10.1016/S0009-2541(97)00030-2](https://doi.org/10.1016/S0009-2541(97)00030-2)  

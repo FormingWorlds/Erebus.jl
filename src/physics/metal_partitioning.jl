@@ -370,6 +370,7 @@ function _compute_log10_D_sulfur(mod::Symbol, T_val::Float64, P_GPa::Float64, co
     log10_C_S = -5.498 + 3.15 * comp.X_FeO_mol
     if mod === :boujibar2014
         l_si = log10(max(1.0 - comp.w_Si, 1.0e-4))
+        # Boujibar et al. (2014) Eq. 11 & Table 2; 0.03 regularizes 1 - w_Fe in pure trace-solute iron
         return 405.0 / T_val + 136.0 * P_GPa / T_val + log10(comp.X_FeO_wtpct) - log10_C_S +
                32.0 * l_si +
                181.0 * l_si^2 +
@@ -515,6 +516,21 @@ end
 
 """
 Evaluate a single-species partition coefficient from `cfg::MetalPartitionConfig`.
+
+# Arguments
+- `species::Symbol`: Volatile element (`:H`, `:C`, `:N`, `:S`)
+- `T::Real`: Temperature [K]
+- `P::Real`: Pressure [Pa]
+- `ΔIW::Real`: Oxygen fugacity relative to Iron-Wustite [log10 units]
+- `w_S::Real`: Alloy sulfur mass fraction [0, 1]
+- `cfg::MetalPartitionConfig`: Metal partition configuration
+
+# Keyword Arguments
+- `w_C::Real`: Alloy carbon mass fraction [0, 0.20] (default: 0.005)
+- `w_H2O_wtpct::Real`: Silicate melt dissolved water content [0, 100] wt% (default: 0.0)
+
+# Returns
+- `D_val::Float64`: Metal-silicate mass partition coefficient [-].
 """
 @inline function _species_partition_from_config(
     species::Symbol,
@@ -709,7 +725,48 @@ Apply kinetic equilibration fraction toward target metal concentration with mirr
 end
 
 """
-Solve coupled S, H, C, and N equilibrium metal targets and dual-ceiling flags by damped Picard iteration.
+Advance one coupled volatile iterate with bracketed secant interpolation or monotone extrapolation.
+
+# Arguments
+- `prev::Float64`: Current species iterate [ppmw]
+- `target::Float64`: Undamped equilibrium target at `prev` [ppmw]
+- `old_x::Float64`: Previous species iterate [ppmw]
+- `old_r::Float64`: Previous fixed-point residual `target_old - old_x` [ppmw]
+- `iter::Int`: Outer coupled iteration index
+- `hi::Float64`: Upper saturation bound [ppmw]
+
+# Returns
+- `(next_x, res)::Tuple{Float64,Float64}`: Next species iterate and current residual [ppmw].
+"""
+@inline function _secant_coupled_step(
+    prev::Float64, target::Float64, old_x::Float64, old_r::Float64, iter::Int, hi::Float64
+)::Tuple{Float64,Float64}
+    r = target - prev
+    iter == 1 && return clamp(target, 0.0, hi), r
+    dr = r - old_r
+    dx = prev - old_x
+    if iter >= 3 && abs(dr) > 1.0e-15 * max(abs(r), 1.0) && abs(dx) > 0.0
+        cand = prev - r * (dx / dr)
+        if old_r * r < 0.0
+            lo_b, hi_b = min(prev, old_x), max(prev, old_x)
+            if lo_b <= cand <= hi_b
+                return clamp(cand, 0.0, hi), r
+            end
+            return clamp(0.5 * (prev + old_x), 0.0, hi), r
+        else
+            lo_b = r >= 0.0 ? prev : max(0.0, prev + 30.0 * r)
+            hi_b = r >= 0.0 ? min(hi, prev + 30.0 * r) : prev
+            if lo_b <= cand <= hi_b
+                return cand, r
+            end
+        end
+    end
+    damp = (old_r * r < 0.0) ? 0.5 : (iter > 12 ? 0.65 : 1.0)
+    return clamp(prev + damp * r, 0.0, hi), r
+end
+
+"""
+Solve coupled S, H, C, and N equilibrium metal targets and dual-ceiling flags.
 
 # Arguments
 - `T_m::Float64`: Temperature [K]
@@ -723,8 +780,12 @@ Solve coupled S, H, C, and N equilibrium metal targets and dual-ceiling flags by
 - `flags::NTuple{4,Bool}`: Active species flags `(has_S, has_H, has_C, has_N)`
 - `cfg::MetalPartitionConfig`: Metal partition configuration
 
+# Keyword Arguments
+- `_max_iter::Int`: Maximum coupled iterations for `(S, H, C)` (default: 80)
+
 # Returns
-- `(targets, duals)`: Converged `(c_met_S_eq, c_met_H_eq, c_met_C_eq, c_met_N_eq)` and dual-cap flags.
+- `(targets, duals, converged)`: Converged `(c_met_S_eq, c_met_H_eq, c_met_C_eq, c_met_N_eq)`,
+  dual-cap flags, and convergence indicator `Bool`.
 """
 function _solve_coupled_volatile_targets(
     T_m::Float64,
@@ -736,13 +797,18 @@ function _solve_coupled_volatile_targets(
     sil0::NTuple{4,Float64},
     met0::NTuple{4,Float64},
     flags::NTuple{4,Bool},
-    cfg::MetalPartitionConfig,
+    cfg::MetalPartitionConfig;
+    _max_iter::Int=80,
 )
     c_sil_S0, c_sil_H0, c_sil_C0, c_sil_N0 = sil0
     c_met_S0, c_met_H0, c_met_C0, c_met_N0 = met0
     has_S, has_H, has_C, has_N = flags
     F_melt_eff = max(F_melt_val, 1.0e-4)
     f_H = (2.0 * M_H / M_H2O) * 1.0e4
+    P_GPa = P_m * 1.0e-9
+    nbot = cfg.silicate_nbot
+    w_ni = cfg.alloy_ni_wt
+    dmin, dmax = cfg.D_min, cfg.D_max
 
     w_S_cand = clamp(c_met_S0 * 1.0e-6, 0.0, 0.365)
     w_C_cand = clamp(c_met_C0 * 1.0e-6, 0.0, 0.20)
@@ -757,31 +823,55 @@ function _solve_coupled_volatile_targets(
         cfg.model_hydrogen === :constant &&
         cfg.model_sulfur === :constant &&
         !cfg.dynamic_saturation_caps
-    max_iter = all_const ? 1 : 32
+    max_iter = all_const ? 1 : max(1, _max_iter)
+    converged = all_const || !(has_S || has_H || has_C)
+
+    old_S, res_S_old = c_met_S_eq, 0.0
+    old_H, res_H_old = c_met_H_eq, 0.0
+    old_C, res_C_old = c_met_C_eq, 0.0
 
     for iter in 1:max_iter
-        prev_S, prev_H, prev_C, prev_N = c_met_S_eq, c_met_H_eq, c_met_C_eq, c_met_N_eq
-        damp = iter > 6 ? 0.65 : 1.0
+        prev_S, prev_H, prev_C = c_met_S_eq, c_met_H_eq, c_met_C_eq
+        res_S, res_H, res_C = 0.0, 0.0, 0.0
 
         if has_S
-            D_S = _species_partition_from_config(
-                :S, T_m, P_m, ΔIW_m, w_S_cand, cfg; w_C=w_C_cand, w_H2O_wtpct=w_H2O_cand
-            )
+            comp_s = _alloy_equilibrium_composition(T_m, ΔIW_m, w_S_cand, w_ni, w_C_cand)
+            D_S = if cfg.model_sulfur === :constant
+                clamp(cfg.D_S_const, dmin, dmax)
+            else
+                l_s = _compute_log10_D_sulfur(cfg.model_sulfur, T_m, P_GPa, comp_s)
+                clamp(10.0^clamp(l_s, -30.0, 30.0), dmin, dmax)
+            end
             _, target_S, dual_S = _solve_single_species_target(
                 c_sil_S0, c_met_S0, D_S, 1.0e6, 3.65e5, m_sil, m_met, F_melt_val
             )
-            c_met_S_eq = iter == 1 ? target_S : (damp * target_S + (1.0 - damp) * prev_S)
+            res_S = abs(target_S - prev_S) / max(abs(target_S), 1.0e-6)
+            c_met_S_eq, rS = _secant_coupled_step(
+                prev_S, target_S, old_S, res_S_old, iter, 3.65e5
+            )
+            old_S, res_S_old = prev_S, rS
             w_S_cand = clamp(c_met_S_eq * 1.0e-6, 0.0, 0.365)
         end
 
+        comp_hc = _alloy_equilibrium_composition(T_m, ΔIW_m, w_S_cand, w_ni, w_C_cand)
+
         if has_H
-            D_H = _species_partition_from_config(
-                :H, T_m, P_m, ΔIW_m, w_S_cand, cfg; w_C=w_C_cand, w_H2O_wtpct=w_H2O_cand
-            )
+            D_H = if cfg.model_hydrogen === :constant
+                clamp(cfg.D_H_const, dmin, dmax)
+            else
+                l_h = _compute_log10_D_hydrogen(
+                    cfg.model_hydrogen, T_m, P_GPa, ΔIW_m, w_H2O_cand, comp_hc
+                )
+                clamp(10.0^clamp(l_h, -30.0, 30.0), dmin, dmax)
+            end
             _, target_H, dual_H = _solve_single_species_target(
                 c_sil_H0, c_met_H0, D_H, 100.0 * f_H, 1.0e4, m_sil, m_met, F_melt_val
             )
-            c_met_H_eq = iter == 1 ? target_H : (damp * target_H + (1.0 - damp) * prev_H)
+            res_H = abs(target_H - prev_H) / max(abs(target_H), 1.0e-6)
+            c_met_H_eq, rH = _secant_coupled_step(
+                prev_H, target_H, old_H, res_H_old, iter, 1.0e4
+            )
+            old_H, res_H_old = prev_H, rH
             sil_H_damped = max(
                 0.0, (m_sil * c_sil_H0 + m_met * (c_met_H0 - c_met_H_eq)) / m_sil
             )
@@ -789,15 +879,24 @@ function _solve_coupled_volatile_targets(
         end
 
         if has_C
-            D_C = _species_partition_from_config(
-                :C, T_m, P_m, ΔIW_m, w_S_cand, cfg; w_C=w_C_cand, w_H2O_wtpct=w_H2O_cand
-            )
-            c_cap = if cfg.dynamic_saturation_caps
-                comp_c = _alloy_equilibrium_composition(
-                    T_m, ΔIW_m, w_S_cand, cfg.alloy_ni_wt, w_C_cand
+            D_C = if cfg.model_carbon === :constant
+                clamp(cfg.D_C_const, dmin, dmax)
+            else
+                l_c = _compute_log10_D_carbon(
+                    cfg.model_carbon,
+                    T_m,
+                    P_m,
+                    ΔIW_m,
+                    nbot,
+                    w_H2O_cand,
+                    cfg.non_henrian_carbon,
+                    comp_hc,
                 )
+                clamp(10.0^clamp(l_c, -30.0, 30.0), dmin, dmax)
+            end
+            c_cap = if cfg.dynamic_saturation_caps
                 compute_alloy_carbon_saturation_ppmw(
-                    T_m, P_m, w_S_cand; alloy_ni_wt=cfg.alloy_ni_wt, w_Si=comp_c.w_Si
+                    T_m, P_m, w_S_cand; alloy_ni_wt=w_ni, w_Si=comp_hc.w_Si
                 )
             else
                 7.0e4
@@ -805,36 +904,128 @@ function _solve_coupled_volatile_targets(
             _, target_C, dual_C = _solve_single_species_target(
                 c_sil_C0, c_met_C0, D_C, 1.0e6, c_cap, m_sil, m_met, F_melt_val
             )
-            c_met_C_eq = iter == 1 ? target_C : (damp * target_C + (1.0 - damp) * prev_C)
+            res_C = abs(target_C - prev_C) / max(abs(target_C), 1.0e-6)
+            c_met_C_eq, rC = _secant_coupled_step(
+                prev_C, target_C, old_C, res_C_old, iter, 1.0e5
+            )
+            old_C, res_C_old = prev_C, rC
             w_C_cand = clamp(c_met_C_eq * 1.0e-6, 0.0, 0.20)
-        end
-
-        if has_N
-            D_N = _species_partition_from_config(
-                :N, T_m, P_m, ΔIW_m, w_S_cand, cfg; w_C=w_C_cand, w_H2O_wtpct=w_H2O_cand
-            )
-            n_cap = if cfg.dynamic_saturation_caps
-                compute_alloy_nitrogen_saturation_ppmw(T_m, P_m, w_S_cand)
-            else
-                4.0e4
-            end
-            _, target_N, dual_N = _solve_single_species_target(
-                c_sil_N0, c_met_N0, D_N, 1.0e6, n_cap, m_sil, m_met, F_melt_val
-            )
-            c_met_N_eq = iter == 1 ? target_N : (damp * target_N + (1.0 - damp) * prev_N)
         end
 
         if iter > 1
             err_S = abs(c_met_S_eq - prev_S) / max(abs(c_met_S_eq), 1.0e-6)
             err_H = abs(c_met_H_eq - prev_H) / max(abs(c_met_H_eq), 1.0e-6)
             err_C = abs(c_met_C_eq - prev_C) / max(abs(c_met_C_eq), 1.0e-6)
-            err_N = abs(c_met_N_eq - prev_N) / max(abs(c_met_N_eq), 1.0e-6)
-            max(err_S, err_H, err_C, err_N) < 1.0e-11 && break
+            if max(err_S, err_H, err_C, res_S, res_H, res_C) < 1.0e-13
+                converged = true
+                break
+            end
         end
     end
 
+    # Evaluate dual-ceiling flags and downstream nitrogen target at final alloy state
+    comp_fin = _alloy_equilibrium_composition(T_m, ΔIW_m, w_S_cand, w_ni, w_C_cand)
+    if has_S
+        D_S_fin = if cfg.model_sulfur === :constant
+            clamp(cfg.D_S_const, dmin, dmax)
+        else
+            clamp(
+                10.0^clamp(
+                    _compute_log10_D_sulfur(cfg.model_sulfur, T_m, P_GPa, comp_fin),
+                    -30.0,
+                    30.0,
+                ),
+                dmin,
+                dmax,
+            )
+        end
+        _, _, dual_S = _solve_single_species_target(
+            c_sil_S0, c_met_S0, D_S_fin, 1.0e6, 3.65e5, m_sil, m_met, F_melt_val
+        )
+    end
+    if has_H
+        D_H_fin = if cfg.model_hydrogen === :constant
+            clamp(cfg.D_H_const, dmin, dmax)
+        else
+            clamp(
+                10.0^clamp(
+                    _compute_log10_D_hydrogen(
+                        cfg.model_hydrogen, T_m, P_GPa, ΔIW_m, w_H2O_cand, comp_fin
+                    ),
+                    -30.0,
+                    30.0,
+                ),
+                dmin,
+                dmax,
+            )
+        end
+        _, _, dual_H = _solve_single_species_target(
+            c_sil_H0, c_met_H0, D_H_fin, 100.0 * f_H, 1.0e4, m_sil, m_met, F_melt_val
+        )
+    end
+    if has_C
+        D_C_fin = if cfg.model_carbon === :constant
+            clamp(cfg.D_C_const, dmin, dmax)
+        else
+            clamp(
+                10.0^clamp(
+                    _compute_log10_D_carbon(
+                        cfg.model_carbon,
+                        T_m,
+                        P_m,
+                        ΔIW_m,
+                        nbot,
+                        w_H2O_cand,
+                        cfg.non_henrian_carbon,
+                        comp_fin,
+                    ),
+                    -30.0,
+                    30.0,
+                ),
+                dmin,
+                dmax,
+            )
+        end
+        c_cap_fin = if cfg.dynamic_saturation_caps
+            compute_alloy_carbon_saturation_ppmw(
+                T_m, P_m, w_S_cand; alloy_ni_wt=w_ni, w_Si=comp_fin.w_Si
+            )
+        else
+            7.0e4
+        end
+        _, _, dual_C = _solve_single_species_target(
+            c_sil_C0, c_met_C0, D_C_fin, 1.0e6, c_cap_fin, m_sil, m_met, F_melt_val
+        )
+    end
+    if has_N
+        D_N_fin = if cfg.model_nitrogen === :constant
+            clamp(cfg.D_N_const, dmin, dmax)
+        else
+            clamp(
+                10.0^clamp(
+                    _compute_log10_D_nitrogen(
+                        cfg.model_nitrogen, T_m, P_GPa, ΔIW_m, nbot, comp_fin
+                    ),
+                    -30.0,
+                    30.0,
+                ),
+                dmin,
+                dmax,
+            )
+        end
+        n_cap = if cfg.dynamic_saturation_caps
+            compute_alloy_nitrogen_saturation_ppmw(T_m, P_m, w_S_cand)
+        else
+            4.0e4
+        end
+        _, c_met_N_eq, dual_N = _solve_single_species_target(
+            c_sil_N0, c_met_N0, D_N_fin, 1.0e6, n_cap, m_sil, m_met, F_melt_val
+        )
+    end
+
     return (c_met_S_eq, c_met_H_eq, c_met_C_eq, c_met_N_eq),
-    (dual_S, dual_H, dual_C, dual_N)
+    (dual_S, dual_H, dual_C, dual_N),
+    converged
 end
 
 """
@@ -958,7 +1149,7 @@ function equilibrate_metal_silicate_volatiles!(
     c_sil_N0 = has_N ? Float64(XNm[m]) : 0.0
     c_met_N0 = Xfe_N_m !== nothing ? Float64(Xfe_N_m[m]) : 0.0
 
-    (c_met_S_eq, c_met_H_eq, c_met_C_eq, c_met_N_eq), (dual_S, dual_H, dual_C, dual_N) = _solve_coupled_volatile_targets(
+    (c_met_S_eq, c_met_H_eq, c_met_C_eq, c_met_N_eq), (dual_S, dual_H, dual_C, dual_N), converged = _solve_coupled_volatile_targets(
         T_m,
         P_m,
         ΔIW_m,
@@ -970,6 +1161,10 @@ function equilibrate_metal_silicate_volatiles!(
         (has_S, has_H, has_C, has_N),
         cfg,
     )
+    if !converged
+        @warn "Coupled metal-silicate volatile equilibrium did not reach 1e-13 relative tolerance within max iterations on marker $m" maxlog =
+            10
+    end
 
     if has_C
         dual_C && Threads.atomic_add!(METAL_SILICATE_CAP_WARNING_COUNTER, 1)

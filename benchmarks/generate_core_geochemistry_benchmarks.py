@@ -615,40 +615,48 @@ def generate_benchmark_figure():
     ax_c.grid(True)
     ax_c.legend(loc="lower right", fontsize=7.8, ncol=2)
 
-    # Panel (d): Magmatic iron meteorites vs. calibrated core model
+    # Panel (d): Magmatic iron meteorites (Grewal et al. 2022 Table 1) vs single-inventory core model
     ax_d = axes[1, 0]
     groups = [
         {
-            "name": "IIAB (S-rich)",
-            "C_range": (100.0, 350.0),
-            "N_range": (15.0, 35.0),
-            "color": PALETTE["gold"],
-            "alpha": 0.35,
-            "label_xy": (108.0, 26.0),
-        },
-        {
-            "name": "IIIAB",
-            "C_range": (250.0, 550.0),
-            "N_range": (10.0, 26.0),
+            "name": "IID (~7 wt% S)",
+            "C_range": (190.0, 1100.0),
+            "N_range": (24.0, 32.0),
             "color": PALETTE["amber"],
-            "alpha": 0.35,
-            "label_xy": (385.0, 11.2),
+            "alpha": 0.30,
+            "label_xy": (540.0, 26.2),
         },
         {
-            "name": "IVA",
-            "C_range": (30.0, 150.0),
-            "N_range": (2.0, 8.5),
+            "name": "IIIAB (~12 wt% S)",
+            "C_range": (64.0, 230.0),
+            "N_range": (15.0, 36.0),
+            "color": PALETTE["gold"],
+            "alpha": 0.32,
+            "label_xy": (68.0, 16.5),
+        },
+        {
+            "name": "IIAB (~17 wt% S)",
+            "C_range": (110.0, 240.0),
+            "N_range": (8.0, 17.0),
+            "color": PALETTE["crimson"],
+            "alpha": 0.26,
+            "label_xy": (168.0, 8.7),
+        },
+        {
+            "name": "IVA (~6 wt% S)",
+            "C_range": (15.0, 320.0),
+            "N_range": (1.2, 5.0),
             "color": PALETTE["slate_blue"],
-            "alpha": 0.35,
-            "label_xy": (36.0, 4.2),
+            "alpha": 0.28,
+            "label_xy": (17.5, 2.3),
         },
         {
-            "name": "IVB (refractory)",
-            "C_range": (10.0, 60.0),
-            "N_range": (0.5, 2.8),
+            "name": "IVB (~0 wt% S)",
+            "C_range": (11.0, 210.0),
+            "N_range": (0.55, 1.05),
             "color": PALETTE["purple"],
-            "alpha": 0.35,
-            "label_xy": (12.0, 1.2),
+            "alpha": 0.30,
+            "label_xy": (12.5, 0.68),
         },
     ]
 
@@ -662,65 +670,58 @@ def generate_benchmark_figure():
             facecolor=g["color"],
             edgecolor=g["color"],
             alpha=g["alpha"],
-            linewidth=1.5,
-            label=g["name"],
+            linewidth=1.4,
         )
         ax_d.add_patch(rect)
         ax_d.text(
             g["label_xy"][0],
             g["label_xy"][1],
             g["name"].split()[0],
-            fontsize=8.5,
+            fontsize=8.2,
             fontweight="bold",
             color=PALETTE["dark_gray"],
         )
 
+    # Single shared volatile-depleted parent-body bulk inventory across all redox/sulfur tracks
     m_met_frac = 0.15 * 7000.0
     m_sil_frac = 0.85 * 3000.0
-    dIW_sweep = np.linspace(-2.5, -1.2, 18)
+    m_tot_frac = m_met_frac + m_sil_frac
+    c_bulk_shared = 65.0
+    n_bulk_shared = 9.0
+    w_s_track = np.linspace(0.02, 0.35, 18)
 
-    # Sulfur-rich precursor sweep (w_S = 0.23 across dIW; volatile-depleted parent body)
-    dc_hi = D_carbon_li2016(1800.0, 1.0e8, dIW_sweep, 0.23)
-    dn_hi = D_nitrogen_shi2022(1800.0, 1.0e8, dIW_sweep, 0.23)
-    track_s_rich_c = (m_sil_frac * 95.0 * dc_hi) / (m_sil_frac + dc_hi * m_met_frac)
-    track_s_rich_n = (m_sil_frac * 11.0 * dn_hi) / (m_sil_frac + dn_hi * m_met_frac)
-
-    # Moderate-sulfur precursor sweep (w_S = 0.08 across dIW)
-    dc_mod = D_carbon_li2016(1800.0, 1.0e8, dIW_sweep, 0.08)
-    dn_mod = D_nitrogen_shi2022(1800.0, 1.0e8, dIW_sweep, 0.08)
-    track_s_mod_c = (m_sil_frac * 150.0 * dc_mod) / (m_sil_frac + dc_mod * m_met_frac)
-    track_s_mod_n = (m_sil_frac * 7.5 * dn_mod) / (m_sil_frac + dn_mod * m_met_frac)
-
-    ax_d.plot(
-        track_s_rich_c,
-        track_s_rich_n,
-        "o-",
-        color=PALETTE["crimson"],
-        markersize=3.8,
-        linewidth=2.0,
-        label=r"Model ($w_\mathrm{S} = 0.23$, $\Delta\mathrm{IW} \in [-2.5, -1.2]$)",
-    )
-    ax_d.plot(
-        track_s_mod_c,
-        track_s_mod_n,
-        "s--",
-        color=PALETTE["teal"],
-        markersize=3.8,
-        linewidth=2.0,
-        label=r"Model ($w_\mathrm{S} = 0.08$, $\Delta\mathrm{IW} \in [-2.5, -1.2]$)",
-    )
+    for diw_tr, style, col, lbl in [
+        (-1.2, "o-", PALETTE["teal"], r"$\Delta\mathrm{IW} = -1.2$ ($w_\mathrm{S}: 2 \to 35\%$)"),
+        (-2.6, "s--", PALETTE["dark_gray"], r"$\Delta\mathrm{IW} = -2.6$ ($w_\mathrm{S}: 2 \to 35\%$)"),
+        (-4.2, "^:", PALETTE["slate_blue"], r"$\Delta\mathrm{IW} = -4.2$ ($w_\mathrm{S}: 2 \to 35\%$)"),
+    ]:
+        dc_tr = D_carbon_li2016(1800.0, 1.0e8, diw_tr, w_s_track)
+        dn_tr = D_nitrogen_shi2022(1800.0, 1.0e8, diw_tr, w_s_track)
+        c_core_tr = (m_tot_frac * c_bulk_shared * dc_tr) / (m_sil_frac + m_met_frac * dc_tr)
+        n_core_tr = (m_tot_frac * n_bulk_shared * dn_tr) / (m_sil_frac + m_met_frac * dn_tr)
+        ax_d.plot(
+            c_core_tr,
+            n_core_tr,
+            style,
+            color=col,
+            markersize=3.3,
+            linewidth=1.9,
+            label=lbl,
+        )
 
     ax_d.set_xscale("log")
     ax_d.set_yscale("log")
-    ax_d.set_xlim(8.0, 900.0)
-    ax_d.set_ylim(0.35, 110.0)
+    ax_d.set_xlim(8.0, 1400.0)
+    ax_d.set_ylim(0.35, 130.0)
     ax_d.set_xlabel(r"Core Carbon Concentration $w_\mathrm{C}$ [ppmw]", fontsize=10)
     ax_d.set_ylabel(r"Core Nitrogen Concentration $w_\mathrm{N}$ [ppmw]", fontsize=10)
     ax_d.set_title(
-        "(d) Magmatic Iron Meteorites vs. Core Model", fontsize=10.5, fontweight="bold"
+        "(d) Magmatic Iron Meteorites vs. Shared-Inventory Tracks",
+        fontsize=10.2,
+        fontweight="bold",
     )
     ax_d.grid(True)
-    ax_d.legend(loc="lower right", fontsize=7.2)
+    ax_d.legend(loc="upper left", fontsize=7.2)
 
     # Panel (e): Core volatile segregation dynamics over time
     ax_e = axes[1, 1]
@@ -866,7 +867,7 @@ def generate_benchmark_figure():
 
     # Panel (f): Planetary reservoir mass partitioning budgets
     ax_f = axes[1, 2]
-    m_core_final = float(m_core_fe[-1])
+    m_core_final = max(float(m_core_fe[-1]), 1.0e-30)
     x_met = m_core_final / m_planet
     x_sil = 1.0 - x_met
     t_final = max(float(t_core_hist[-1]), 1650.0)

@@ -11,17 +11,11 @@ It also carries hydrogen (H), carbon (C), nitrogen (N), and sulfur (S) toward th
 
 ## Physical Background and Motivation
 
-Planetesimal differentiation separates metallic Fe-Ni-S liquids from silicate rock to form a central metallic core.
-In the early solar system, short-lived radionuclides ($^{26}\text{Al}$ and $^{60}\text{Fe}$) heat planetesimal interiors ([Lichtenberg et al., 2019](../reference/bibliography.md#Primary-References)).
-
-Fe-Ni-S alloy starts to melt near $T_{\text{eutectic}} \approx 1213\text{ K}$ (below the pure Fe-FeS eutectic near $1261\text{ K}$ due to Ni, P, and C), below the silicate solidus ($T_{\text{sol,sil}} \approx 1400\text{ K}$).
-Progressive silicate melting then turns the rigid rock matrix into a convective magma ocean.
-
-Dense molten metal moves through this environment in two regimes:
-1. **Porous Darcy percolation**: Liquid metal trickles downward along silicate grain boundaries and pores.
-2. **Stokes droplet settling**: Molten metal forms liquid droplets that sink through magma.
-
-`Erebus.jl` couples both regimes in one drift-flux formulation during planetesimal melting.
+Short-lived radionuclides ($^{26}\text{Al}$ and $^{60}\text{Fe}$) heat early planetesimals and separate Fe-Ni-S liquids from silicate rock into a central core ([Lichtenberg et al., 2019](../reference/bibliography.md#Primary-References)).
+Fe-Ni-S alloy melts near $T_{\text{eutectic}} \approx 1213\text{ K}$ (lowered below pure Fe-FeS at $1261\text{ K}$ by Ni, P, and C), before the silicate solidus ($T_{\text{sol,sil}} \approx 1400\text{ K}$).
+Further heating turns the rock matrix into a magma ocean, so molten metal migrates in two coupled drift-flux regimes:
+1. **Porous Darcy percolation**: Liquid metal drains along solid silicate pores.
+2. **Stokes droplet settling**: Metal droplets sink through magma.
 
 ---
 
@@ -279,20 +273,29 @@ $$\rho C_p \frac{DT}{dt} = \nabla \cdot (K \nabla T) + H_{\text{radio}} + Q_{\te
 ## Metal-Silicate Volatile Partitioning
 
 How do volatile elements split between sinking iron metal and molten silicate rock during core formation?
-Siderophile and chalcophile volatiles dissolve into liquid iron alloy according to equilibrium partition laws that depend on temperature, pressure, redox state, and alloy composition.
+Siderophile (iron-loving) and chalcophile (sulfur-loving) volatiles dissolve into the liquid iron alloy.
+Equilibrium partition laws set the split as a function of temperature, pressure, redox state, and alloy composition.
 
-The Nernst partition coefficient $D_i^{\text{met/sil}}$ [-] relates the mass concentration of element $i$ in molten metal $C_i^{\text{metal}}$ [ppmw] to its concentration in coexisting silicate melt $C_i^{\text{silicate}}$ [ppmw]:
+The Nernst partition coefficient $D_i^{\text{met/sil}}$, without units, is the ratio of the mass concentration of element $i$ in molten metal, $C_i^{\text{metal}}$, to that in coexisting silicate melt, $C_i^{\text{silicate}}$, both in parts per million by mass (ppmw):
 
 $$D_i^{\text{met/sil}} = \frac{C_i^{\text{metal}}}{C_i^{\text{silicate}}}$$
 
 ### Empirical Parameterizations
 
 Which experimental laws set $D_i^{\text{met/sil}}$ for carbon, nitrogen, hydrogen, and sulfur?
-The partition functions accept pressure in Pa and temperature $T$ in K, while the regression formulas below write $P$ in GPa alongside oxygen fugacity $\Delta\text{IW}$ [log10 units relative to Iron-Wustite] and static silicate melt polymerization $\text{NBO/T}$ [-] (non-bridging oxygens per tetrahedral cation, configuration key [`silicate_nbot`](../reference/config_schema.md#metal_partition)).
-Closed alloy mass fractions ($w_{\text{Fe}}, w_{\text{Ni}}, w_{\text{S}}, w_{\text{C}}, w_{\text{Si}}$ [-], with $w_{\text{Ni}}$ set by [`alloy_ni_wt`](../reference/config_schema.md#metal_partition)), mole fractions $x_j$ [-], silicate $\text{FeO}$ mole fraction $X_{\text{FeO,mol}}$ [-], and mass percentage $X_{\text{FeO,wt}\%}$ [wt%] follow from silicon-iron redox exchange ([Tagawa et al., 2021](../reference/bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry)) and silicate $\text{FeO}$ activity ([Holzheid et al., 1997](../reference/bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry)).
+Each element uses a laboratory-calibrated default law.
+At planetesimal pressures, carbon, nitrogen, and sulfur enter metal ($D_i > 1$), hydrogen stays in silicate ($D_{\text{H}} < 1$), and alloy sulfur suppresses $D_{\text{C}}$ far more than $D_{\text{N}}$.
+
+Inputs:
+
+- temperature $T$ [K] and pressure $P$ (functions take Pa; regression equations write GPa);
+- oxygen fugacity offset $\Delta\text{IW}$ [log$_{10}$ units relative to iron-wüstite (IW)];
+- melt polymerization $\text{NBO/T}$ [-] (non-bridging oxygens per tetrahedral cation, [`silicate_nbot`](../reference/config_schema.md#metal_partition));
+- alloy mass fractions $w_{\text{Fe}}, w_{\text{Ni}}, w_{\text{S}}, w_{\text{C}}, w_{\text{Si}}$ and mole fractions $x_j$ (such as $x_{\text{Ni}}, x_{\text{Si}}$) [-], with $w_{\text{Ni}}$ set by [`alloy_ni_wt`](../reference/config_schema.md#metal_partition);
+- silicate $\text{FeO}$ mole fraction $X_{\text{FeO,mol}}$ [-] and mass percentage $X_{\text{FeO,wt}\%}$ [wt%] from Si-Fe exchange ([Tagawa et al., 2021](../reference/bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry)) and $\text{FeO}$ activity ([Holzheid et al., 1997](../reference/bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry)).
 
 **Carbon (`model_carbon`).**
-Default `:li2016` ([Li et al., 2016](../reference/bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry); [Grewal et al., 2019a](../reference/bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry)) blends an oxidized carbonate branch $\log_{10} D_{\text{C,ox}}$ with a reduced hydrous branch $\log_{10} D_{\text{C,red}}$ and adds alloy sulfur suppression $\Delta_{\text{S}}$:
+Default `:li2016` ([Li et al., 2016](../reference/bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry); [Grewal et al., 2019a](../reference/bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry)) blends oxidized $\log_{10} D_{\text{C,ox}}$ and reduced $\log_{10} D_{\text{C,red}}$ branches with sulfur suppression $\Delta_{\text{S}}$:
 
 $$\log_{10} D_{\text{C,ox}} = \frac{2920}{T} + \frac{115 P}{T} - 0.66 \, \text{NBO/T} - 0.15 \, \Delta\text{IW} - 0.17 \, X_{\text{H}_2\text{O}} - 2.9 \, x_{\text{Ni}} + 2.26$$
 
@@ -300,14 +303,18 @@ $$\log_{10} D_{\text{C,red}} = 0.19 \, \Delta\text{IW} - \Phi(X_{\text{H}_2\text
 
 $$\log_{10} D_{\text{C}} = -\frac{1}{4} \log_{10}\!\left(10^{-4 \log_{10} D_{\text{C,ox}}} + 10^{-4 \log_{10} D_{\text{C,red}}}\right) + \Delta_{\text{S}}$$
 
-Here $X_{\text{H}_2\text{O}}$ [-] is molar melt water fraction, and $\Phi(X_{\text{H}_2\text{O}}) = 26.9 \, X_{\text{H}_2\text{O}}$ for $X_{\text{H}_2\text{O}} \le 0.050$ with a $C^1$ logarithmic continuation above $0.050$.
+The blend acts as a smooth minimum following the smaller branch, while $\Delta_{\text{S}}$ lowers $\log_{10} D_{\text{C}}$ with sulfur; $X_{\text{H}_2\text{O}}$ [-] is molar melt water fraction, with $\Phi(X_{\text{H}_2\text{O}}) = 26.9 \, X_{\text{H}_2\text{O}}$ for $X_{\text{H}_2\text{O}} \le 0.050$ and a $C^1$ logarithmic continuation above $0.050$.
 
-**Nitrogen, Hydrogen, and Sulfur (`model_nitrogen`, `model_hydrogen`, `model_sulfur`).**
-Default `:shi2022` ([Shi et al., 2022](../reference/bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry)) captures reduced silicate nitride ($\text{N}^{3-}$) stabilization; default `:tagawa2021` ([Tagawa et al., 2021](../reference/bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry); [Dasgupta et al., 2024](../reference/bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry)) converts molar to mass partitioning with $M_{\text{sil}} = 0.060\text{ kg mol}^{-1}$ and alloy molar mass $M_{\text{alloy}}$ [$\text{kg mol}^{-1}$] ($1\text{ wt}\% \text{ H}_2\text{O} \approx 1118.98\text{ ppmw H}$); default `:boujibar2014` ([Boujibar et al., 2014](../reference/bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry)) uses sulfide capacity $\log_{10} C_{\text{S}} = -5.498 + 3.15 \, X_{\text{FeO,mol}}$ ([Haughton et al., 1974](../reference/bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry)) and $l_{\text{Si}} = \log_{10}(1 - w_{\text{Si}})$.
-Full equations for these defaults and selectable options (`:chi2014`, `:blanchard2022`, `non_henrian_carbon`, `:grewal2021`, `:grewal2019b`, `:malavergne2019`, `:clesi2018`, `:suer2017`, `:constant`) appear in [Core Geochemistry](../reference/benchmarks/core_geochemistry.md).
+**Nitrogen, hydrogen, and sulfur (`model_nitrogen`, `model_hydrogen`, `model_sulfur`).**
 
-The table evaluates default anhydrous coefficients at $T = 1800\text{ K}$, $P = 0.1\text{ GPa}$, $\text{NBO/T} = 2.2$, $w_{\text{Ni}} = 0.05$, and $w_{\text{C}} = 0.005$.
-At $\Delta\text{IW} = -2$, increasing sulfur to $w_{\text{S}} = 0.31$ lowers $D_{\text{C}}$ by a factor of $115$ and $D_{\text{N}}$ by a factor of $2.9$, driving $D_{\text{C}} / D_{\text{N}}$ from $8.9$ down to $0.22$.
+- Nitrogen (`:shi2022`; [Shi et al., 2022](../reference/bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry)): nitride ($\text{N}^{3-}$) dissolves in reduced melt, so $D_{\text{N}}$ falls with $\Delta\text{IW}$.
+- Hydrogen (`:tagawa2021`; [Tagawa et al., 2021](../reference/bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry); [Dasgupta et al., 2024](../reference/bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry)): converts molar to mass partitioning via $M_{\text{sil}} = 0.060\text{ kg mol}^{-1}$ and $M_{\text{alloy}}$ [$\text{kg mol}^{-1}$] ($1\text{ wt}\% \text{ H}_2\text{O} \approx 1118.98\text{ ppmw H}$).
+- Sulfur (`:boujibar2014`; [Boujibar et al., 2014](../reference/bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry)): uses sulfide capacity $\log_{10} C_{\text{S}} = -5.498 + 3.15 \, X_{\text{FeO,mol}}$ ([Haughton et al., 1974](../reference/bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry)) and $l_{\text{Si}} = \log_{10}(1 - w_{\text{Si}})$.
+
+Equations for all defaults and options (`:chi2014`, `:blanchard2022`, `non_henrian_carbon`, `:grewal2021`, `:grewal2019b`, `:malavergne2019`, `:clesi2018`, `:suer2017`, `:constant`) appear in [Core Geochemistry](../reference/benchmarks/core_geochemistry.md).
+
+The table lists dry values at $T = 1800\text{ K}$, $P = 0.1\text{ GPa}$, $\text{NBO/T} = 2.2$, $w_{\text{Ni}} = 0.05$, and $w_{\text{C}} = 0.005$.
+At $\Delta\text{IW} = -2$, $w_{\text{S}} = 0.31$ lowers $D_{\text{C}}$ $115$-fold and $D_{\text{N}}$ $2.9$-fold, cutting $D_{\text{C}} / D_{\text{N}}$ from $8.9$ to $0.22$.
 
 | Element | $w_{\text{S}}$ | $D_i$ at $\Delta\text{IW} = 0$ | $D_i$ at $\Delta\text{IW} = -2$ |
 |:---|:---|:---|:---|
@@ -320,38 +327,46 @@ At $\Delta\text{IW} = -2$, increasing sulfur to $w_{\text{S}} = 0.31$ lowers $D_
 | S (`:boujibar2014`) | $0$ | $3.63$ | $8.98$ |
 | S (`:boujibar2014`) | $0.31$ | $52.8$ | $51.4$ |
 
-**Where this is checked.** [Core geochemistry benchmark](../reference/benchmarks/core_geochemistry.md).
+**Where this is checked.** [Zero-dimensional solubility, graphite saturation, and crossover escape](../validation/volatile_transport.md#Zero-dimensional-solubility,-graphite-saturation,-and-crossover-escape) checks the coded laws and mass balance; [Core Geochemistry](../reference/benchmarks/core_geochemistry.md) plots the laws against magmatic iron meteorites.
 
-### Dynamic Alloy Saturation Ceilings and Elemental Mass Conservation
+### Alloy Solubility Ceilings
 
-How does the solver enforce alloy solubility limits while conserving volatile mass on every marker?
-When molten metal ($F_{\text{fe}} > 0$) coexists with silicate melt ($F_m > 0$), `equilibrate_metal_silicate_volatiles!` solves a coupled fixed-point step across $\text{S}$, $\text{C}$, $\text{N}$, and $\text{H}$ so that $D_i$ and alloy saturation caps reflect self-consistent alloy sulfur, silicon, and carbon contents.
+How does the solver keep alloy volatile contents below their solubility limits?
+When molten metal ($F_{\text{fe}} > 0$) coexists with silicate melt ($F_m > 0$), `equilibrate_metal_silicate_volatiles!` solves a coupled fixed-point step so that $D_i$ and the solubility ceilings use self-consistent alloy sulfur, silicon, and carbon contents.
 
-With `dynamic_saturation_caps = true` (default), alloy graphite saturation $C_{\text{C,sat}}$ [ppmw] follows [Tsuno et al. (2018)](../reference/bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry) with silicon suppression ([Li et al., 2016](../reference/bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry)), and alloy nitrogen solubility $C_{\text{N,sat}}$ [ppmw] follows [Speelmanns et al. (2018)](../reference/bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry) with high-sulfur suppression ([Grewal et al., 2019a](../reference/bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry)):
+With `dynamic_saturation_caps = true` (default), graphite saturation $C_{\text{C,sat}}$ [ppmw] follows [Tsuno et al. (2018)](../reference/bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry) with silicon suppression ([Li et al., 2016](../reference/bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry)), and nitrogen solubility $C_{\text{N,sat}}$ [ppmw] follows [Speelmanns et al. (2018)](../reference/bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry) with sulfur suppression ([Grewal et al., 2019a](../reference/bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry)) ($1\text{ wt}\% = 10^{4}\text{ ppmw}$, $P$ written in GPa):
 
 $$\ln(C_{\text{C,sat,wt}\%}) = -33.59 - \frac{2726}{T} - \frac{38.7 P}{T} + 7.51 \ln\!\big(100(1 - w_{\text{S}})\big) + 0.48 \ln\!\big(100(1 - w_{\text{Ni}})\big) + 5.5 \ln(1 - w_{\text{Si}})$$
 
 $$C_{\text{N,sat,wt}\%} = \left(1.23 \, P^{0.88} + \exp\!\left[\frac{1120}{T - 273.15} - 2.2\right]\right)(1 - w_{\text{S}})^{1.5}$$
 
-Here $1\text{ wt}\% = 10^{4}\text{ ppmw}$, equations write $P$ in GPa ($P \ge 10^{-3}\text{ GPa}$ in $C_{\text{N,sat}}$ while functions take Pa), $T - 273.15$ is clamped to $[600, 5000]\text{ }^\circ\text{C}$, $C_{\text{C,sat}}$ is clamped to $[500, 10^{5}]\text{ ppmw}$, and $C_{\text{N,sat}}$ is clamped to $[500, 2 \times 10^{5}]\text{ ppmw}$.
-Sulfur and hydrogen alloy ceilings are $3.65 \times 10^{5}\text{ ppmw}$ and $1.0 \times 10^{4}\text{ ppmw}$; with `dynamic_saturation_caps = false`, carbon and nitrogen ceilings stay fixed at $7.0 \times 10^{4}\text{ ppmw}$ and $4.0 \times 10^{4}\text{ ppmw}$.
+Bounds on the ceilings:
 
-Total volatile mass $M_{i,\text{total}}$ on a marker sums over silicate mass share $m_{\text{sil}} = (1 - X_{\text{fe,bulk}}) \rho_{\text{sil}}$ and metal mass share $m_{\text{met}} = X_{\text{fe,bulk}} \rho_{\text{met}}$:
+- in $C_{\text{N,sat}}$, $P$ below $10^{-3}\text{ GPa}$ is floored at $10^{-3}\text{ GPa}$, and $T - 273.15$ clamps to $[600, 5000]\text{ }^\circ\text{C}$;
+- dynamic ceilings $C_{\text{C,sat}}$ and $C_{\text{N,sat}}$ clamp to $[500, 10^{5}]$ and $[500, 2 \times 10^{5}]\text{ ppmw}$;
+- sulfur and hydrogen ceilings are $3.65 \times 10^{5}$ and $1.0 \times 10^{4}\text{ ppmw}$;
+- with `dynamic_saturation_caps = false`, carbon and nitrogen ceilings are $7.0 \times 10^{4}$ and $4.0 \times 10^{4}\text{ ppmw}$.
+
+### Elemental Mass Conservation
+
+How does phase equilibration keep volatile mass on each marker constant?
+The solver moves mass between phases, so every gain in the metal equals the loss from the silicate.
+Total volatile mass $M_{i,\text{total}}$ sums over silicate mass share $m_{\text{sil}} = (1 - X_{\text{fe,bulk}}) \rho_{\text{sil}}$ and metal mass share $m_{\text{met}} = X_{\text{fe,bulk}} \rho_{\text{met}}$:
 
 $$M_{i,\text{total}} = m_{\text{sil}} C_{i,\text{sil}} + m_{\text{met}} C_{i,\text{met}}$$
 
-In the unconstrained Nernst regime, the equilibrium silicate melt concentration $C_{i,\text{sil\_melt}}^{\text{eq}}$ is:
+In the unconstrained Nernst regime, the equilibrium concentration in the silicate melt alone, $C_{i,\text{sil\_melt}}^{\text{eq}}$ (distinct from whole-silicate concentration $C_{i,\text{sil}}$), is:
 
 $$C_{i,\text{sil\_melt}}^{\text{eq}} = \frac{M_{i,\text{total}}}{m_{\text{sil}} F_{\text{melt,eff}} + D_i m_{\text{met}}}$$
 
-Here $F_{\text{melt,eff}} = \max(F_m, 10^{-4})$ prevents division by zero at incipient melting, and equilibrium phase concentrations follow $C_{i,\text{sil}}^{\text{eq}} = F_m C_{i,\text{sil\_melt}}^{\text{eq}}$ and $C_{i,\text{met}}^{\text{eq}} = D_i C_{i,\text{sil\_melt}}^{\text{eq}}$ up to the phase saturation caps.
+Here $F_{\text{melt,eff}} = \max(F_m, 10^{-4})$ prevents division by zero at incipient melting, with $C_{i,\text{sil}}^{\text{eq}} = F_m C_{i,\text{sil\_melt}}^{\text{eq}}$ and $C_{i,\text{met}}^{\text{eq}} = D_i C_{i,\text{sil\_melt}}^{\text{eq}}$ up to the phase ceilings.
 Kinetic exchange advances metal concentration with rate fraction $\alpha_{\text{eq}} \in [0, 1]$ (`equilibration_rate`) and mirrors the mass change into the silicate phase:
 
 $$\Delta C_{i,\text{met}} = \alpha_{\text{eq}} \left(C_{i,\text{met}}^{\text{eq}} - C_{i,\text{met}}\right), \quad \Delta C_{i,\text{sil}} = -\Delta C_{i,\text{met}} \left(\frac{m_{\text{met}}}{m_{\text{sil}}}\right)$$
 
 This mirrored update conserves elemental volatile mass to machine precision on every marker.
 
-**Where this is checked.** [Core geochemistry benchmark](../reference/benchmarks/core_geochemistry.md) and [Volatile Transport, Partitioning, Degassing, and Escape](../validation/volatile_transport.md).
+**Where this is checked.** [Volatile Transport, Partitioning, Degassing, and Escape](../validation/volatile_transport.md) and [Core Geochemistry](../reference/benchmarks/core_geochemistry.md).
 
 ---
 
@@ -425,16 +440,11 @@ Marker phase distributions are integrated over core, mantle, and crust domains.
 
 | Physical Component | Source File | Key Functions |
 |:---|:---|:---|
-| Parameter definition | `src/config.jl` | `CoreFormationConfig`, `MetalPartitionConfig`, `PhaseTrackingConfig` |
-| Partition coefficients and alloy saturation | `src/physics/metal_partitioning.jl` | `compute_metal_silicate_partition_coefficient`, `compute_metal_silicate_partition_coefficients`, `compute_alloy_carbon_saturation_ppmw`, `compute_alloy_nitrogen_saturation_ppmw` |
-| Volatile equilibration | `src/physics/metal_partitioning.jl` | `equilibrate_metal_silicate_volatiles!` |
-| Accessory minerals | `src/physics/normative_minerals.jl` | `compute_troilite_stoichiometry`, `compute_schreibersite_stoichiometry`, `compute_cohenite_graphite_stoichiometry`, `compute_nitride_stoichiometry`, `compute_normative_mineral_assemblage` |
-| Regional modes | `src/physics/normative_minerals.jl` | `compute_regional_mineral_modes` |
-| Core budget integration | `src/physics/metal_partitioning.jl` | `compute_core_volatile_budgets` |
-| Melt fraction, rheology, and velocity | `src/physics/core_dynamics.jl` | `compute_metal_melt_fraction`, `compute_silicate_suspension_viscosity`, `effective_metal_trap_fraction`, `metal_segregation_velocity`, `segregation_dissipation_heating`, `compute_core_radius` |
-| Marker tracking and properties | `src/particles.jl` | `compute_marker_properties!`, `setup_marker_metal_properties`, `setup_marker_metal_volatile_properties`, `setup_marker_phase_tracking_properties`, `replenish_markers!` |
-| Conservative transport | `src/numerics/segregation.jl`, `src/numerics/thermal.jl` | `apply_metal_segregation!`, `assemble_thermal_lse!` |
-| Main simulation integration | `src/simulation/loop.jl` | Timestep loop sequence and checkpoint persistence |
+| Configuration | `src/config.jl` | `CoreFormationConfig`, `MetalPartitionConfig`, `PhaseTrackingConfig` |
+| Partitioning, ceilings, and budgets | `src/physics/metal_partitioning.jl` | `compute_metal_silicate_partition_coefficient`, `compute_metal_silicate_partition_coefficients`, `compute_alloy_carbon_saturation_ppmw`, `compute_alloy_nitrogen_saturation_ppmw`, `equilibrate_metal_silicate_volatiles!`, `compute_core_volatile_budgets` |
+| Accessory minerals | `src/physics/normative_minerals.jl` | `compute_normative_mineral_assemblage`, `compute_regional_mineral_modes` |
+| Core segregation dynamics | `src/physics/core_dynamics.jl` | `compute_metal_melt_fraction`, `compute_silicate_suspension_viscosity`, `metal_segregation_velocity`, `segregation_dissipation_heating`, `compute_core_radius` |
+| Markers, advection, and loop | `src/particles.jl`, `src/numerics/segregation.jl`, `src/simulation/loop.jl` | `compute_marker_properties!`, `apply_metal_segregation!`, `simulation_loop` |
 
 For parameter defaults and bounds, see the [Configuration Schema Reference](../reference/config_schema.md#coreformation).
 For full citations and DOIs, see the [Bibliography and Citations](../reference/bibliography.md).

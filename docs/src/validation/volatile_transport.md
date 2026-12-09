@@ -14,13 +14,13 @@ CI also checks the stored 18-case suite record for `Nx = 33, 65, 129` grid refin
 ### The physics in brief
 
 Short-lived $^{26}$Al decay heats early planetesimals past the metallic iron-sulfur eutectic (`1213` K) and the silicate solidus (`1400` K; [Lichtenberg et al., 2019](../reference/bibliography.md#Primary-References)).
-When molten metal coexists with silicate melt, siderophile (iron-loving) C, N, and S partition strongly into liquid iron ([Li et al., 2016](../reference/bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry); [Grewal et al., 2019a](../reference/bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry); [Shi et al., 2022](../reference/bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry); [Boujibar et al., 2014](../reference/bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry)).
+When molten metal coexists with silicate melt, siderophile (iron-loving) C, N, and S partition into liquid iron ([Li et al., 2016](../reference/bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry); [Grewal et al., 2019a](../reference/bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry); [Shi et al., 2022](../reference/bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry); [Boujibar et al., 2014](../reference/bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry)).
 Nernst weight-fraction coefficients $D_i = C_{i,\text{metal}} / C_{i,\text{melt}}$ govern that equilibrium ratio.
 Hydrogen is lithophile (silicate-loving) at low planetesimal pressures, so most hydrogen stays in molten silicate or outgasses ([Clesi et al., 2018](../reference/bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry); [Tagawa et al., 2021](../reference/bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry)).
-Mantle oxygen fugacity relative to the iron-wüstite buffer ($\Delta\text{IW}$, in log$_{10}$ units) sets gas speciation between $\text{H}_2 + \text{CO}$ and $\text{H}_2\text{O} + \text{CO}_2$ ([Hirschmann et al., 2012](../reference/bibliography.md#Volatile-Degassing-Solubility-and-Retention); [Armstrong et al., 2015](../reference/bibliography.md#Volatile-Degassing-Solubility-and-Retention)).
-Under reduced conditions or high carbon pressures, $\text{CO}$ disproportionates at the carbon-carbon monoxide-carbon dioxide (CCO) buffer and precipitates solid graphite ([French, 1966](../reference/bibliography.md#Thermodynamics-Redox-Buffers-and-Gas-Speciation)).
+Mantle oxygen fugacity relative to the iron-wüstite buffer ($\Delta\text{IW}$, in log$_{10}$ units) sets gas speciation between $\text{H}_2 + \text{CO}$ and $\text{H}_2\text{O} + \text{CO}_2$ ([Hirschmann et al., 2012](../reference/bibliography.md#Volatile-Degassing,-Solubility,-and-Retention); [Armstrong et al., 2015](../reference/bibliography.md#Volatile-Degassing,-Solubility,-and-Retention)).
+Under reduced conditions or high carbon pressures, $\text{CO}$ disproportionates at the carbon-carbon monoxide-carbon dioxide (CCO) buffer and precipitates solid graphite ([French, 1966](../reference/bibliography.md#Thermodynamics,-Redox-Buffers,-and-Gas-Speciation)).
 Later-formed chondritic bodies stay below silicate melting, dehydrate serpentine near `773` K, diffuse pore pressure radially, and drain outer-shell pore water through the surface ([Lichtenberg et al., 2019](../reference/bibliography.md#Primary-References)).
-On small bodies ($R_p \lesssim 150$ km), hydrodynamic $\text{H}_2$ outflow drags heavier molecules to space above the crossover flux threshold ([Zahnle and Kasting, 1986](../reference/bibliography.md#Coupled-Atmospheres-Gas-Envelopes-and-Radiative-Equilibrium); [Young et al., 2019](../reference/bibliography.md#Volatile-Degassing-Solubility-and-Retention)).
+On small bodies ($R_p \lesssim 150$ km), hydrodynamic $\text{H}_2$ outflow drags heavier molecules to space above the crossover flux threshold ([Zahnle and Kasting, 1986](../reference/bibliography.md#Coupled-Atmospheres,-Gas-Envelopes,-and-Radiative-Equilibrium); [Young et al., 2019](../reference/bibliography.md#Volatile-Degassing,-Solubility,-and-Retention)).
 
 ### How the page is laid out
 
@@ -53,7 +53,7 @@ Each case gives, in order: why the check exists, what it tests, how we know the 
     - It integrates from $t_{\text{form}} = 0.35$ Myr for `55` steps of `10000` yr (`0.55` Myr duration) at ambient and exobase temperature `250` K.
     - Rock markers start with `Xfe_bulk = 0.20`, silicate density `3300` kg/m$^3$, liquid metal `5450` kg/m$^3$, solid metal `5700` kg/m$^3$, and $^{26}\text{Al}/^{27}\text{Al} = 5.85 \times 10^{-5}$.
     - Initial silicate volatiles hold `0.50` wt% $\text{H}_2\text{O}$, `1500` ppmw C, `80` ppmw N, and `2000` ppmw S at $\Delta\text{IW} = -2.0$ (`porosity.model = :none`).
-    - Solubility uses Burnham-Dixon water (`water_solubility_coeff = 0.40`), Libourel nitrogen, Boulliung-Wood sulfide, CCO graphite saturation ([French, 1966](../reference/bibliography.md#Thermodynamics-Redox-Buffers-and-Gas-Speciation)), and active crossover escape.
+    - Solubility uses Burnham-Dixon water (`water_solubility_coeff = 0.40`), Libourel nitrogen, Boulliung-Wood sulfide, CCO graphite saturation ([French, 1966](../reference/bibliography.md#Thermodynamics,-Redox-Buffers,-and-Gas-Speciation)), and active crossover escape.
     - Hydrous chondritic runs ($R_p = 50$ km, `XW_init = 0.85`, porosity `0.03`, minimum porosity `0.015`, rock permeability $2 \times 10^{-12}$ m$^2$, vent permeability $2 \times 10^{-11}$ m$^2$) evolve over `1.05` Myr.
 
 ---
@@ -72,18 +72,18 @@ Three zero-dimensional checks in `evaluate_zero_d_benchmarks` verify the chemica
 
 **How we know the right answer.**
 Coupled fixed-point mass balance $C_{i,\text{melt}} = M_{i,\text{tot}} / (m_{\text{sil}} F_m + D_i m_{\text{met}})$ under dynamic alloy graphite and nitrogen solubility caps ([Tsuno et al., 2018](../reference/bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry); [Speelmanns et al., 2018](../reference/bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry)) fixes the batch alloy and melt concentrations ([Li et al., 2016](../reference/bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry); [Grewal et al., 2019a](../reference/bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry); [Shi et al., 2022](../reference/bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry); [Tagawa et al., 2021](../reference/bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry); [Boujibar et al., 2014](../reference/bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry)).
-Closed-form equilibrium formulas verify Sieverts $\sqrt{P_{\text{H}_2\text{O}}}$ water scaling and CCO saturation pressure $P_{\text{CO}_2,\text{CCO}} = 10^{20590/T - 0.043 + \log_{10} f_{\text{O}_2}}\text{ bar}$, while `solve_mo_degassing_1d` checks full 10-species transcription parity ([Dixon et al., 1995](../reference/bibliography.md#Volatile-Degassing-Solubility-and-Retention); [Hirschmann et al., 2012](../reference/bibliography.md#Volatile-Degassing-Solubility-and-Retention); [Ardia et al., 2013](../reference/bibliography.md#Volatile-Degassing-Solubility-and-Retention); [Armstrong et al., 2015](../reference/bibliography.md#Volatile-Degassing-Solubility-and-Retention); [Libourel et al., 2003](../reference/bibliography.md#Volatile-Degassing-Solubility-and-Retention); [Boulliung and Wood, 2023](../reference/bibliography.md#Volatile-Degassing-Solubility-and-Retention); [French, 1966](../reference/bibliography.md#Thermodynamics-Redox-Buffers-and-Gas-Speciation)).
+Closed-form equilibrium formulas verify Sieverts $\sqrt{P_{\text{H}_2\text{O}}}$ water scaling and CCO saturation pressure $P_{\text{CO}_2,\text{CCO}} = 10^{20590/T - 0.043 + \log_{10} f_{\text{O}_2}}\text{ bar}$, while `solve_mo_degassing_1d` checks full 10-species transcription parity ([Dixon et al., 1995](../reference/bibliography.md#Volatile-Degassing,-Solubility,-and-Retention); [Hirschmann et al., 2012](../reference/bibliography.md#Volatile-Degassing,-Solubility,-and-Retention); [Ardia et al., 2013](../reference/bibliography.md#Volatile-Degassing,-Solubility,-and-Retention); [Armstrong et al., 2015](../reference/bibliography.md#Volatile-Degassing,-Solubility,-and-Retention); [Libourel et al., 2003](../reference/bibliography.md#Volatile-Degassing,-Solubility,-and-Retention); [Boulliung and Wood, 2023](../reference/bibliography.md#Volatile-Degassing,-Solubility,-and-Retention); [French, 1966](../reference/bibliography.md#Thermodynamics,-Redox-Buffers,-and-Gas-Speciation)).
 At $8.0 \times 10^{19}$ kg total embryo carbon, `67.6`% precipitates as solid graphite in `Erebus.solve_magma_ocean_volatile_partitioning`.
-Closed-form exponential decay $M_0 \exp(-k_{\text{Jeans}} \Delta t)$ ($R_p = 650$ km) verifies pure Jeans effusion, while $\Phi_1^\star = b_{12} g (m_2 - m_1) X_1 m_1 / (k_B T_{\text{exo}})$ sets $\text{CO}_2$ drag onset ([Zahnle and Kasting, 1986](../reference/bibliography.md#Coupled-Atmospheres-Gas-Envelopes-and-Radiative-Equilibrium)).
+Closed-form exponential decay $M_0 \exp(-k_{\text{Jeans}} \Delta t)$ ($R_p = 650$ km) verifies pure Jeans effusion, while $\Phi_1^\star = b_{12} g (m_2 - m_1) X_1 m_1 / (k_B T_{\text{exo}})$ sets $\text{CO}_2$ drag onset ([Zahnle and Kasting, 1986](../reference/bibliography.md#Coupled-Atmospheres,-Gas-Envelopes,-and-Radiative-Equilibrium)).
 
 **Why it matters.**
-Phase equilibria and crossover drag set atmospheric speciation and control whether heavy volatiles survive early hydrogen escape ([Norris and Wood, 2017](../reference/bibliography.md#Volatile-Degassing-Solubility-and-Retention); [Zahnle and Kasting, 1986](../reference/bibliography.md#Coupled-Atmospheres-Gas-Envelopes-and-Radiative-Equilibrium)).
+Phase equilibria and crossover drag set atmospheric speciation and control whether heavy volatiles survive early hydrogen escape ([Norris and Wood, 2017](../reference/bibliography.md#Volatile-Degassing,-Solubility,-and-Retention); [Zahnle and Kasting, 1986](../reference/bibliography.md#Coupled-Atmospheres,-Gas-Envelopes,-and-Radiative-Equilibrium)).
 
 **How to read the plot.**
 This case has no figure: each check compares one number with a closed-form value, and the tolerances are in the Test details box.
 
 **Known limit.**
-Both `nernst_partition_1d` and `Erebus.jl` evaluate the same smooth parametric $D_i(T, P, \Delta\text{IW}, X_{\text{S}})$ expressions, so these checks verify formula evaluation, mass balance, and configured redox slopes rather than raw experimental table points.
+Both `nernst_partition_1d` and `Erebus.jl` evaluate the same parametric laws $D_i(T, P, \Delta\text{IW}, w_{\text{S}}, \text{NBO/T}, w_{\text{Ni}}, w_{\text{C}}, w_{\text{H}_2\text{O}})$, so these checks verify formula evaluation, mass balance, and configured redox slopes rather than raw experimental table points.
 In addition, batch Nernst equilibration treats solid silicate as volatile-free ($K_d^{\text{sol/liq}} = 0$), so sub-liquidus equilibration concentrates silicate volatiles into the melt fraction $F_m$.
 
 !!! details "Test details"
@@ -123,7 +123,7 @@ In the 1-D reference, the relative drift of each element (H, C, N, S, O, and Fe)
     Fourth, outer molten shells ($F_{m,i} \ge F_{\text{thresh}}$) equilibrate with the 10-species atmosphere via `solve_mo_degassing_1d`, followed by active-set crossover escape.
 
 **Why it matters.**
-Simultaneous core segregation and surface degassing divide planetesimal carbon and sulfur between iron meteorite cores and escaping vapour ([Grewal et al., 2019a](../reference/bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry); [Norris and Wood, 2017](../reference/bibliography.md#Volatile-Degassing-Solubility-and-Retention)).
+Simultaneous core segregation and surface degassing divide planetesimal carbon and sulfur between iron meteorite cores and escaping vapour ([Grewal et al., 2019a](../reference/bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry); [Norris and Wood, 2017](../reference/bibliography.md#Volatile-Degassing,-Solubility,-and-Retention)).
 
 ```@raw html
 <div class="validation-fig-light">
@@ -149,7 +149,8 @@ On the Cartesian grid, the surface $r = R_p$ and the core boundary $r = r_{\text
 These steps cause small grid offsets, which become smaller from `Nx = 33` to `Nx = 129`.
 In `metal_partitioning`, hydrogen enters metallic alloy out of silicate `XH2Om` without crediting companion oxygen to `dO_buffer`, so `closure_O_drift_nx65` checks `dO_buffer` independently against gas molecular stoichiometry.
 At $R_p = 50$ km and $\Delta\text{IW} = -2.0$, low gravity keeps $\text{CO}$ pressure below graphite saturation; the zero-dimensional and control sections test active graphite precipitation.
-For the trace outgassed-carbon and core-hydrogen reservoirs ($f_{\text{outgas,C}} \approx 0.010$ and $f_{\text{core,H}} \approx 0.010$), the `Nx = 65` tolerances (`5.5e-3` and `0.005`) equal roughly half the 1-D values, so they detect a zeroed or missing reservoir rather than a factor-of-2 shift.
+Two reservoirs are small: in the 1-D model, $f_{\text{outgas,C}} \approx 0.010$ and $f_{\text{core,H}} \approx 0.010$.
+Their `Nx = 65` tolerances (`5.5e-3` and `0.005`) equal roughly half of these 1-D values, so the test fails when either reservoir is zero or doubled, whereas a halved value still passes.
 
 !!! details "Test details"
     - Reference: `solve_volatile_planetesimal_1d` (`Nr = 200`) in `benchmarks/validation_volatile_transport.jl`.
@@ -183,10 +184,10 @@ The hydrous solver clamps surface boundary pressure continuously via $P_{\text{v
 Early accretion ($0.20$ Myr, magma-ocean sweep; `1.10` Myr, hydrous sweep) drives extensive magma-ocean hydrogen outgassing and interior serpentine dehydration.
 Late accretion retains over `99.9`% of initial hydrogen (`2.50` Myr, magma-ocean sweep) and of phyllosilicate-bound serpentine water (`3.00` Myr, hydrous sweep); the test asserts this lower bound.
 This qualitative contrast between early volatile-depleted and late hydrous planetesimals follows [Lichtenberg et al., 2019](../reference/bibliography.md#Primary-References) and [Lichtenberg et al., 2021](../reference/bibliography.md#Primary-References).
-Increasing $R_p$ raises gravitational binding energy as $R_p^2$ and suppresses hydrodynamic blow-off from `35` km to `300` km ([Zahnle and Kasting, 1986](../reference/bibliography.md#Coupled-Atmospheres-Gas-Envelopes-and-Radiative-Equilibrium); [Young et al., 2019](../reference/bibliography.md#Volatile-Degassing-Solubility-and-Retention)).
+Increasing $R_p$ raises gravitational binding energy as $R_p^2$ and suppresses hydrodynamic blow-off from `35` km to `300` km ([Zahnle and Kasting, 1986](../reference/bibliography.md#Coupled-Atmospheres,-Gas-Envelopes,-and-Radiative-Equilibrium); [Young et al., 2019](../reference/bibliography.md#Volatile-Degassing,-Solubility,-and-Retention)).
 
 **Why it matters.**
-Accretion timing and planetesimal size set the water and carbon inventories delivered to terrestrial planets ([Lichtenberg et al., 2019](../reference/bibliography.md#Primary-References); [Young et al., 2019](../reference/bibliography.md#Volatile-Degassing-Solubility-and-Retention)).
+Accretion timing and planetesimal size set the water and carbon inventories delivered to terrestrial planets ([Lichtenberg et al., 2019](../reference/bibliography.md#Primary-References); [Young et al., 2019](../reference/bibliography.md#Volatile-Degassing,-Solubility,-and-Retention)).
 
 ```@raw html
 <div class="validation-fig-light">
@@ -210,6 +211,7 @@ A pass: retained and bound fractions rise monotonically with $t_{\text{form}}$ i
 
 **Known limit.**
 Both formation-time sweeps use instantaneous accretion at fixed radius $R_p = 50$ km (`accretion.active = false`) to isolate $^{26}$Al decay power from continuous growth.
+Near the onset of silicate melting ($t_{\text{form}} = 0.42$ Myr), a one-cell ($\Delta x \approx 2.19$ km at `Nx = 65`) step in outer solidus radius $r_{\text{melt}} \approx 0.78 R_p$ shifts unmelted shell volume by $3 (r_{\text{melt}} / R_p)^2 (\Delta x / R_p) \approx 0.080$, setting the `0.070` tolerance on $f_{\text{retained,H}}$ (the discrepancy drops to `0.014` at `Nx = 129`).
 In sub-solidus hydrous runs, both the 2-D surface clamp and the 1-D solver drain only the outer shell while interior dehydrated water stays in pores, and marker-grid porosity projection causes up to `4.5e-3` four-reservoir water drift (`<= 6.0e-3` limit).
 Because that projection drift exceeds the `~9e-4` surface-vented fraction, this sweep validates phyllosilicate dehydration ($f_{\text{bound,H}_2\text{O}}$) and central thermal buffering ($T_{\text{centre}}$) rather than trace venting flux.
 At cold late formation times ($t_{\text{form}} = 2.50$ Myr in the magma-ocean sweep and $t_{\text{form}} \ge 2.10$ Myr in the hydrous sweep), both solvers stay below reaction thresholds (`1.0` retention and `0.0` core carbon, checked with `atol = 1.0e-3`).
@@ -270,7 +272,7 @@ In 2-D `vent_and_degas`, magma-ocean degassing calls `solve_magma_ocean_volatile
 - Volatile runs therefore use `porosity.model = :none`, while dry sintering is validated separately in [Porous Shell](porous_shell.md).
 - Dynamic mantle oxygen-fugacity evolution (`redox.active = false`) is off here so 1-D and 2-D runs share a fixed $\Delta\text{IW}$ buffer, and `dO_buffer` acts as an unbounded rock oxygen reservoir (`Fe/FeO`) rather than tracking finite `FeO` depletion.
 - Multi-band radiative transfer (`atmosphere.mode = :isothermal`) and stellar XUV blow-off (`escape.xuv_driven = false`) are off to isolate solubility and crossover escape.
-- Kinetic magma bubble rise (`magma_degassing.mode = :equilibrium`) is omitted in favour of instantaneous melt-atmosphere equilibrium in the molten outer shell, where `vent_and_degas` always applies CCO graphite saturation (`graphite_saturation = true`; [French, 1966](../reference/bibliography.md#Thermodynamics-Redox-Buffers-and-Gas-Speciation)).
+- Kinetic magma bubble rise (`magma_degassing.mode = :equilibrium`) is omitted in favour of instantaneous melt-atmosphere equilibrium in the molten outer shell, where `vent_and_degas` always applies CCO graphite saturation (`graphite_saturation = true`; [French, 1966](../reference/bibliography.md#Thermodynamics,-Redox-Buffers,-and-Gas-Speciation)).
 - Sub-solidus Darcy venting (`venting.mode = :darcy_sink`) clamps compaction non-negative on surface cells, so surface drainage vents the outer skin while interior dehydrated water stays in marker pores.
 
 ---

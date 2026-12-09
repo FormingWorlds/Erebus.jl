@@ -210,6 +210,7 @@ const FCORE_H_ATOL_NX65 = 0.005
 const FOUTGAS_ATOL_NX33 = 0.12
 const FOUTGAS_ATOL_NX65 = 0.065
 const FOUTGAS_ATOL_NX129 = 0.045
+# One-cell solidus-front shell volume step 3*(r_melt/R_p)^2*(dx/R_p) ≈ 0.080 at Nx=65 (0.014 at Nx=129)
 const MO_RETAINED_H_ATOL = 0.070
 const FOUTGAS_C_ATOL_NX33 = 7.5e-3
 const FOUTGAS_C_ATOL_NX65 = 5.5e-3
@@ -1001,6 +1002,13 @@ temperature, pressure, oxygen fugacity, alloy composition, and silicate melt wat
 - `delta_IW`: Oxygen fugacity offset relative to iron-wustite [log10 units].
 - `w_S`: Alloy sulfur mass fraction in `[0, 1]` [-].
 
+# Keyword Arguments
+- `D_min`, `D_max`: Numerical partition bounds [-].
+- `silicate_nbot`: Silicate melt polymerization index NBO/T `[0, 4]` [-].
+- `alloy_ni_wt`: Alloy nickel mass fraction `[0, 0.60]` [-].
+- `w_C`: Alloy carbon mass fraction `[0, 0.20]` [-].
+- `w_H2O_wtpct`: Silicate melt dissolved water content `[0, 100]` [wt%].
+
 # Returns
 - `Float64`: Partition coefficient clamped to `[D_min, D_max]` [-].
 
@@ -1203,7 +1211,7 @@ function equilibrate_nernst_cell_1d(
     w_H2O_cand = clamp(w_H2O_wtpct / F_eff, 0.0, 100.0)
     met_S_eq, met_H_eq, met_C_eq, met_N_eq = C_fe_S, C_fe_H, C_fe_C, C_fe_N
 
-    for iter in 1:32
+    for iter in 1:64
         pS, pH, pC, pN = met_S_eq, met_H_eq, met_C_eq, met_N_eq
         damp = iter > 6 ? 0.65 : 1.0
 
@@ -1259,7 +1267,7 @@ function equilibrate_nernst_cell_1d(
             eH = abs(met_H_eq - pH) / max(abs(met_H_eq), 1.0e-6)
             eC = abs(met_C_eq - pC) / max(abs(met_C_eq), 1.0e-6)
             eN = abs(met_N_eq - pN) / max(abs(met_N_eq), 1.0e-6)
-            max(eS, eH, eC, eN) < 1.0e-11 && break
+            max(eS, eH, eC, eN) < 1.0e-14 && break
         end
     end
 
@@ -2042,7 +2050,10 @@ function evaluate_zero_d_benchmarks()
     nernst_mass_rel_err = abs((m_sil_0 * xc[1] + m_met_0 * xfec[1]) - c_before) / c_before
 
     D_C_iwm4 = Erebus.compute_metal_silicate_partition_coefficient(
-        :C, 1873.0, 3.0e9, -4.0, 0.02; silicate_nbot=1.0, w_H2O_wtpct=1.0
+        :C, 1873.0, 3.0e9, -4.0, 0.02; silicate_nbot=1.0, w_H2O_wtpct=0.3
+    )
+    D_C_iwm4_wet = Erebus.compute_metal_silicate_partition_coefficient(
+        :C, 1873.0, 3.0e9, -4.0, 0.02; silicate_nbot=1.0, w_H2O_wtpct=1.2
     )
     D_C_iwm15 = Erebus.compute_metal_silicate_partition_coefficient(
         :C, 1873.0, 3.0e9, -1.5, 0.02; silicate_nbot=1.0, w_H2O_wtpct=0.3
@@ -2188,6 +2199,7 @@ function evaluate_zero_d_benchmarks()
         nernst_mass_rel_err,
         D_C_point_rel_err,
         D_C_iwm4,
+        D_C_iwm4_wet,
         D_C_iwm15,
         D_C_iw0,
         D_S_iwm4,

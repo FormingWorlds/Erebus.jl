@@ -118,9 +118,10 @@ const VT_SUITE_RECORD = DEFAULT_VOLATILE_TRANSPORT_SUITE_RECORD
         @test zd.nernst_max_rel_err <= 1.0e-12
         @test zd.nernst_mass_rel_err <= 1.0e-14
         @test 0.0 <= zd.D_C_point_rel_err <= 1.0e-12
-        # Configured partition-law slopes across IW-4..IW0 and alloy S suppression of D_C vs D_N
+        # Configured partition-law slopes across IW-4..IW0 (equal water), water suppression, and alloy S suppression
         @test zd.D_C_iwm15 > 1.15 * zd.D_C_iw0
         @test zd.D_C_iwm15 > 2.0 * zd.D_C_iwm4
+        @test zd.D_C_iwm4 > 2.5 * zd.D_C_iwm4_wet
         @test zd.D_S_iw0 > 2.5 * zd.D_S_iwm4
         @test (zd.D_C_lowS / zd.D_C_highS) > 3.0 * (zd.D_N_lowS / zd.D_N_highS)
 
@@ -166,7 +167,7 @@ const VT_SUITE_RECORD = DEFAULT_VOLATILE_TRANSPORT_SUITE_RECORD
         @test isapprox(ref_coarse.f_core_C, ref_fine.f_core_C; atol=0.02)
         @test isapprox(ref_coarse.f_outgas_H, ref_fine.f_outgas_H; atol=0.025)
 
-        # Siderophile / lithophile ordering in metallic core
+        # Siderophile / lithophile ordering in core (at t_form=0.35 Myr, 51.2% shell melts × 85.8% Boujibar S extraction ≈ 0.439)
         @test 0.45 <= ref_fine.f_core_C <= 0.98
         @test 0.40 <= ref_fine.f_core_S <= 0.99
         @test ref_fine.f_core_C > 3.0 * ref_fine.f_core_H
