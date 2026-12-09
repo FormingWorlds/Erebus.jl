@@ -889,6 +889,7 @@ end
                             volatile_transport_bench=empty_bench,
                             accretion_telescoping_bench=empty_bench,
                             i2elvis_crosscode_bench=empty_bench,
+                            sphere_l16_3d_bench=empty_bench,
                         )
                     end
                 end
@@ -913,6 +914,7 @@ end
                 "volatile_transport",
                 "accretion_telescoping",
                 "i2elvis_crosscode",
+                "sphere_l16_3d",
             ]
 
             # Export round trip.
@@ -1011,6 +1013,7 @@ end
             volatile_transport_bench=empty_bench,
             accretion_telescoping_bench=empty_bench,
             i2elvis_crosscode_bench=empty_bench,
+            sphere_l16_3d_bench=empty_bench,
         )
         @test_throws InterruptException run_compaction_validation_check(
             record_path; bench=InterruptingBench()

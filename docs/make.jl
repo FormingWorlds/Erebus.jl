@@ -64,6 +64,7 @@ makedocs(;
             "Volatile Transport, Partitioning & Escape" => "validation/volatile_transport.md",
             "Progressive Accretion & Domain Telescoping" => "validation/accretion_telescoping.md",
             "Cross-Code Verification (i2elvis_planet)" => "validation/i2elvis_crosscode.md",
+            "3-D Spherical Geometry & Porous Melting Regimes" => "validation/sphere_l16_3d.md",
         ],
         "Reference" => [
             "Configuration Schema" => "reference/config_schema.md",

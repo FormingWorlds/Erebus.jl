@@ -350,4 +350,41 @@ end
             @test any(occursin("[COORDS_GUARD_RATCHET]", e) for e in errs5)
         end
     end
+
+    @testset "render_validation_markdown_block escapes pipe characters in descriptions" begin
+        mock_record = Dict{String,Any}(
+            "metadata" => Dict{String,Any}(
+                "id" => "mock_pipe_rec",
+                "src_commit" => repeat("a", 40),
+                "config_sha256" => repeat("b", 64),
+            ),
+            "metrics" => Any[Dict{String,Any}(
+                "case" => "c1",
+                "description" => "Absolute difference |T(Erebus) - T(1D-FV)| (Nx=65)",
+                "nx" => 65,
+                "value" => 1.25,
+                "reference" => 0.0,
+                "atol" => 5.0,
+                "rtol" => 0.0,
+                "comparison" => "le_atol",
+                "units" => "K",
+                "status" => "PASS",
+            )],
+        )
+        md_block = render_validation_markdown_block(mock_record)
+        table_lines = filter(l -> startswith(l, "|"), split(md_block, "\n"))
+        @test length(table_lines) == 3
+        split_cells(line) = strip.(split(strip(line), r"(?<!\\)\|")[2:(end - 1)])
+        for line in table_lines
+            @test length(split_cells(line)) == 8
+        end
+        row_cells = split_cells(table_lines[3])
+        @test row_cells[1] == "`c1`"
+        @test row_cells[2] == "Absolute difference \\|T(Erebus) - T(1D-FV)\\| (Nx=65)"
+        @test row_cells[7] == "K"
+        @test row_cells[8] == "**PASS**"
+        # Negative guard: unescaped pipe row splits into 10 cells instead of 8.
+        unescaped_row = replace(table_lines[3], "\\|" => "|")
+        @test length(split_cells(unescaped_row)) == 10
+    end
 end

@@ -438,6 +438,71 @@ const I2ELVIS_CROSSCODE_SUITE_CONFIG_KEYS = (
     "seed",
 )
 
+const SPHERE_L16_3D_CONFIG_KEYS = (
+    "Nx",
+    "Nr_reference",
+    "R_planet_m",
+    "L_box_m",
+    "t_form_geom_yr",
+    "dt_geom_yr",
+    "n_steps_geom",
+    "t_form_solid_yr",
+    "t_form_magma_yr",
+    "dt_l16_yr",
+    "n_steps_l16",
+    "phi_init_l16",
+    "grain_radius_m",
+    "T_sinter_K",
+    "sinter_A_Pa_n_s",
+    "sinter_E_act_J_mol",
+    "sinter_n",
+    "ratio_al_matched",
+    "ratio_al_l16",
+    "rho_sil_kg_m3",
+    "rho_melt_kg_m3",
+    "cp_sil_J_kgK",
+    "k_sil_W_mK",
+    "T_space_K",
+    "T_solidus_K",
+    "T_liquidus_K",
+    "L_melt_J_kg",
+    "turb_exponent",
+    "eta_fluid_silicate_Pa_s",
+    "eta_min_Pa_s",
+    "seed",
+)
+
+const SPHERE_L16_3D_SUITE_CONFIG_KEYS = (
+    "tags",
+    "cases_spec",
+    "L_box_factor",
+    "L_box_factor_large_molten",
+    "Nr_reference",
+    "grain_radius_m",
+    "T_sinter_K",
+    "sinter_A_Pa_n_s",
+    "sinter_E_act_J_mol",
+    "sinter_n",
+    "ratio_al_matched",
+    "ratio_al_l16",
+    "rho_sil_kg_m3",
+    "rho_melt_kg_m3",
+    "cp_sil_J_kgK",
+    "k_sil_W_mK",
+    "T_space_K",
+    "T_solidus_K",
+    "T_liquidus_K",
+    "L_melt_J_kg",
+    "turb_exponent",
+    "eta_fluid_silicate_Pa_s",
+    "F_turb_start",
+    "F_turb_end",
+    "eta_min_Pa_s",
+    "l16_fixed_box_m",
+    "l16_grid3d_nodes",
+    "seed",
+)
+
 const REQUIRED_CONFIG_KEYS = Dict{String,NTuple{N,String} where N}(
     "spherical_conduction" => (
         "Nx_coarse",
@@ -605,6 +670,8 @@ const REQUIRED_CONFIG_KEYS = Dict{String,NTuple{N,String} where N}(
     "accretion_telescoping_suite" => ACCRETION_TELESCOPING_SUITE_CONFIG_KEYS,
     "i2elvis_crosscode" => I2ELVIS_CROSSCODE_CONFIG_KEYS,
     "i2elvis_crosscode_suite" => I2ELVIS_CROSSCODE_SUITE_CONFIG_KEYS,
+    "sphere_l16_3d" => SPHERE_L16_3D_CONFIG_KEYS,
+    "sphere_l16_3d_suite" => SPHERE_L16_3D_SUITE_CONFIG_KEYS,
 )
 
 const REQUIRED_METRIC_KEYS = (
@@ -652,8 +719,8 @@ function render_validation_markdown_block(data::Dict{String,Any})::String
         "| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |",
     ]
     for m in data["metrics"]
-        case_str = String(m["case"])
-        desc_str = String(m["description"])
+        case_str = replace(String(m["case"]), "|" => "\\|")
+        desc_str = replace(String(m["description"]), "|" => "\\|")
         nx_str = Int(m["nx"]) > 0 ? string(Int(m["nx"])) : "1D"
         val_str = @sprintf("%.4e", Float64(m["value"]))
         ref_str = @sprintf("%.4e", Float64(m["reference"]))
@@ -663,7 +730,8 @@ function render_validation_markdown_block(data::Dict{String,Any})::String
         else
             @sprintf("atol=%.2e, rtol=%.2e", Float64(m["atol"]), Float64(m["rtol"]))
         end
-        unit_str = isempty(String(m["units"])) ? "dimensionless" : String(m["units"])
+        raw_unit = isempty(String(m["units"])) ? "dimensionless" : String(m["units"])
+        unit_str = replace(raw_unit, "|" => "\\|")
         stat_str = String(m["status"])
         push!(
             lines,
