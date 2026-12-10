@@ -19,8 +19,10 @@ M_H
 M_C
 M_N
 M_O
+M_Si
 M_S
 M_Fe
+M_Ni
 M_H2O
 MH₂O
 MH2O
@@ -33,6 +35,8 @@ M_H2S
 M_S2
 M_SO2
 M_FeS
+M_FeO
+M_SILICATE_MEAN
 MD
 ρDˢ
 ρWˢ

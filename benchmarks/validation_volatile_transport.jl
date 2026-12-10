@@ -48,8 +48,14 @@ const M_H_REF = 0.001008
 const M_C_REF = 0.012011
 const M_N_REF = 0.014007
 const M_O_REF = 0.015999
+const M_SI_REF = 0.028085
 const M_S_REF = 0.03206
 const M_FE_REF = 0.055845
+const M_NI_REF = 0.0586934
+const M_FEO_REF = M_FE_REF + M_O_REF
+const M_SIL_MEAN_REF = 0.060
+const SILICATE_NBOT_REF = 2.2
+const ALLOY_NI_WT_REF = 0.05
 const M_H2_REF = 2.0 * M_H_REF
 const M_H2O_REF = 2.0 * M_H_REF + M_O_REF
 const M_CO_REF = M_C_REF + M_O_REF
@@ -200,13 +206,15 @@ const HYD_CENTRE_TFINAL_ATOL = 15.0
 const FCORE_ATOL_NX33 = 0.10
 const FCORE_ATOL_NX65 = 0.055
 const FCORE_ATOL_NX129 = 0.04
-const FCORE_H_ATOL_NX65 = 0.020
+const FCORE_H_ATOL_NX65 = 0.005
 const FOUTGAS_ATOL_NX33 = 0.12
 const FOUTGAS_ATOL_NX65 = 0.065
 const FOUTGAS_ATOL_NX129 = 0.045
-const FOUTGAS_C_ATOL_NX33 = 5.0e-4
-const FOUTGAS_C_ATOL_NX65 = 3.5e-4
-const FOUTGAS_C_ATOL_NX129 = 2.5e-4
+# One-cell solidus-front shell volume step 3*(r_melt/R_p)^2*(dx/R_p) ≈ 0.080 at Nx=65 (0.014 at Nx=129)
+const MO_RETAINED_H_ATOL = 0.070
+const FOUTGAS_C_ATOL_NX33 = 7.5e-3
+const FOUTGAS_C_ATOL_NX65 = 5.5e-3
+const FOUTGAS_C_ATOL_NX129 = 4.0e-3
 const FOUTGAS_N_ATOL_NX65 = 8.0e-3
 const HYD_FBOUND_ATOL = 0.055
 const SUBTHRESHOLD_ATOL = 1.0e-3
@@ -309,6 +317,8 @@ const HASHED_CASE_CONSTANTS = (
     :F_PERC_END_REF,
     :CFL_SETTLING_REF,
     :PHI_CORE_THRESHOLD_REF,
+    :SILICATE_NBOT_REF,
+    :ALLOY_NI_WT_REF,
     :DELTA_IW_CASE,
     :INIT_WATER_WTPCT,
     :INIT_CARBON_PPM,
@@ -580,10 +590,14 @@ function make_volatile_case_config(;
         ),
         metal_partition=MetalPartitionConfig(;
             active=metal_partition_active,
-            model_carbon=:grewal2019,
-            model_nitrogen=:grewal2019,
-            model_hydrogen=:clesi2018,
+            model_carbon=:li2016,
+            model_nitrogen=:shi2022,
+            model_hydrogen=:tagawa2021,
             model_sulfur=:boujibar2014,
+            silicate_nbot=SILICATE_NBOT_REF,
+            alloy_ni_wt=ALLOY_NI_WT_REF,
+            non_henrian_carbon=false,
+            dynamic_saturation_caps=true,
             equilibration_rate=1.0,
             dynamic_sulfur_density=false,
             phi_core_threshold=PHI_CORE_THRESHOLD_REF,
@@ -877,6 +891,8 @@ function reference_literal_mismatches(
             PHI_CORE_THRESHOLD_REF,
             cfg.metal_partition.phi_core_threshold,
         ),
+        ("SILICATE_NBOT_REF", SILICATE_NBOT_REF, cfg.metal_partition.silicate_nbot),
+        ("ALLOY_NI_WT_REF", ALLOY_NI_WT_REF, cfg.metal_partition.alloy_ni_wt),
         ("DELTA_IW_CASE", DELTA_IW_CASE, cfg.volatiles.fO2_delta_IW),
         ("INIT_WATER_WTPCT", INIT_WATER_WTPCT, cfg.volatiles.initial_water_wtpct),
         ("INIT_CARBON_PPM", INIT_CARBON_PPM, cfg.volatiles.initial_carbon_ppm),
@@ -973,11 +989,11 @@ end
 # -----------------------------------------------------------------------------
 
 """
-    nernst_partition_1d(species, T, P, delta_IW, w_S; D_min=1.0e-4, D_max=1.0e5) -> Float64
+    nernst_partition_1d(species, T, P, delta_IW, w_S; D_min=1.0e-4, D_max=1.0e5, silicate_nbot=SILICATE_NBOT_REF, alloy_ni_wt=ALLOY_NI_WT_REF, w_C=0.005, w_H2O_wtpct=0.0) -> Float64
 
-Standalone evaluation of the parametric metal-silicate Nernst partition laws
-`D_i = C_metal / C_sil_melt` [-] implemented in `Erebus` across temperature, pressure,
-oxygen fugacity, and alloy sulfur content.
+Standalone evaluation of the calibrated primary-literature metal-silicate Nernst partition laws
+`D_i = C_metal / C_sil_melt` [-] (`:li2016`, `:shi2022`, `:tagawa2021`, `:boujibar2014`) across
+temperature, pressure, oxygen fugacity, alloy composition, and silicate melt water content.
 
 # Arguments
 - `species`: Volatile element (`:H`, `:C`, `:N`, `:S`).
@@ -985,6 +1001,13 @@ oxygen fugacity, and alloy sulfur content.
 - `P`: Pressure [Pa].
 - `delta_IW`: Oxygen fugacity offset relative to iron-wustite [log10 units].
 - `w_S`: Alloy sulfur mass fraction in `[0, 1]` [-].
+
+# Keyword Arguments
+- `D_min`, `D_max`: Numerical partition bounds [-].
+- `silicate_nbot`: Silicate melt polymerization index NBO/T `[0, 4]` [-].
+- `alloy_ni_wt`: Alloy nickel mass fraction `[0, 0.60]` [-].
+- `w_C`: Alloy carbon mass fraction `[0, 0.20]` [-].
+- `w_H2O_wtpct`: Silicate melt dissolved water content `[0, 100]` [wt%].
 
 # Returns
 - `Float64`: Partition coefficient clamped to `[D_min, D_max]` [-].
@@ -1001,9 +1024,16 @@ function nernst_partition_1d(
     w_S::Real;
     D_min::Real=1.0e-4,
     D_max::Real=1.0e5,
+    silicate_nbot::Real=SILICATE_NBOT_REF,
+    alloy_ni_wt::Real=ALLOY_NI_WT_REF,
+    w_C::Real=0.005,
+    w_H2O_wtpct::Real=0.0,
 )::Float64
     Tv, Pv, dIW, ws = Float64(T), Float64(P), Float64(delta_IW), Float64(w_S)
     dmin, dmax = Float64(D_min), Float64(D_max)
+    nbot, wni, wc, wh2o = Float64(silicate_nbot),
+    Float64(alloy_ni_wt), Float64(w_C),
+    Float64(w_H2O_wtpct)
     (isfinite(Tv) && Tv > 0.0) || throw(DomainError(Tv, "T must be positive and finite"))
     (isfinite(Pv) && Pv >= 0.0) ||
         throw(DomainError(Pv, "P must be non-negative and finite"))
@@ -1012,30 +1042,92 @@ function nernst_partition_1d(
         throw(DomainError(ws, "w_S must be finite and in [0, 1]"))
     (isfinite(dmin) && dmin > 0.0 && isfinite(dmax) && dmax >= dmin) ||
         throw(DomainError((dmin, dmax), "Require 0 < D_min <= D_max"))
+    (isfinite(nbot) && 0.0 <= nbot <= 4.0) ||
+        throw(DomainError(nbot, "silicate_nbot must be in [0, 4]"))
+    (isfinite(wni) && 0.0 <= wni <= 0.60) ||
+        throw(DomainError(wni, "alloy_ni_wt must be in [0, 0.60]"))
+    (isfinite(wc) && 0.0 <= wc <= 0.20) ||
+        throw(DomainError(wc, "w_C must be in [0, 0.20]"))
+    (isfinite(wh2o) && 0.0 <= wh2o <= 100.0) ||
+        throw(DomainError(wh2o, "w_H2O_wtpct must be in [0, 100]"))
 
-    n_S = ws / M_S_REF
-    n_Fe = (1.0 - ws) / M_FE_REF
-    X_S = (n_S + n_Fe) > 0.0 ? n_S / (n_S + n_Fe) : 0.0
-    ln_1m_XS = log(max(1.0 - min(X_S, 0.999), 1.0e-6))
+    species in (:H, :C, :N, :S) ||
+        throw(ArgumentError("Unsupported species $species; expected :H, :C, :N, or :S"))
+
+    log10_xsi0 = log10(0.45) + 1.30 - 13500.0 / Tv - dIW
+    x_si0 = log10_xsi0 > -12.0 ? clamp(10.0^log10_xsi0, 0.0, 0.25) : 0.0
+    w_si0 = (x_si0 * M_SI_REF) / (x_si0 * M_SI_REF + (1.0 - x_si0) * M_FE_REF)
+    w_s_eff = clamp(ws, 0.0, 0.99)
+    budget = max(0.0, 0.99 - w_s_eff)
+    sum_oth = wni + wc + w_si0
+    sc = (sum_oth > budget && sum_oth > 0.0) ? budget / sum_oth : 1.0
+    w_ni_e, w_c_e, w_si_e = wni * sc, wc * sc, w_si0 * sc
+    w_fe_e = max(0.01, 1.0 - w_s_eff - w_ni_e - w_c_e - w_si_e)
+
+    n_fe = w_fe_e / M_FE_REF
+    n_ni = w_ni_e / M_NI_REF
+    n_s = w_s_eff / M_S_REF
+    n_c = w_c_e / M_C_REF
+    n_si = w_si_e / M_SI_REF
+    n_tot = n_fe + n_ni + n_s + n_c + n_si
+    x_Fe = n_fe / n_tot
+    x_Ni = n_ni / n_tot
+    x_S = n_s / n_tot
+    x_C = n_c / n_tot
+    x_Si = n_si / n_tot
+    M_alloy = 1.0 / n_tot
+    P_GPa = Pv * 1.0e-9
+
+    X_FeO_mol = clamp((x_Fe / 1.5) * 10.0^(0.5 * clamp(dIW, -20.0, 10.0)), 1.0e-6, 0.45)
+    X_FeO_wtpct =
+        (100.0 * X_FeO_mol * M_FEO_REF) /
+        (X_FeO_mol * M_FEO_REF + (1.0 - X_FeO_mol) * M_SIL_MEAN_REF)
 
     log10_D = if species === :C
-        1.80 + 2200.0 / Tv - 1.5e-8 * (Pv / Tv) - 0.25 * dIW + 4.2 * ln_1m_XS
+        w_h2o_c = clamp(wh2o, 0.0, 100.0)
+        n_h2o = w_h2o_c / (M_H2O_REF * 1000.0)
+        n_sil = max(100.0 - w_h2o_c, 1.0e-6) / (M_SIL_MEAN_REF * 1000.0)
+        X_H2O = n_h2o / (n_h2o + n_sil)
+        log10_ox =
+            2920.0 / Tv + 115.0 * P_GPa / Tv - 0.66 * nbot - 0.15 * dIW - 0.17 * X_H2O -
+            2.9 * x_Ni + 2.26
+        h2o_red =
+            X_H2O <= 0.050 ? 26.9 * X_H2O : 26.9 * 0.050 * (1.0 + log(X_H2O / 0.050))
+        log10_red = 0.19 * dIW - h2o_red - 2.6 * x_Si + 4.0
+        m = min(log10_ox, log10_red)
+        log10_d0 =
+            m - 0.25 * log10(10.0^(-4.0 * (log10_ox - m)) + 10.0^(-4.0 * (log10_red - m)))
+        log10_d0 - (0.0050 / log(10.0)) * (100.0 * w_s_eff)^2
     elseif species === :N
-        0.85 + 1200.0 / Tv - 0.25 * dIW + 0.60 * ln_1m_XS
+        -0.38 +
+        3370.0 / Tv +
+        75.0 * P_GPa / Tv +
+        0.56 * nbot +
+        0.47 * dIW +
+        1.97 * log10(max(1.0 - x_S, 1.0e-6)) +
+        5.73 * log10(max(1.0 - x_C, 1.0e-6)) +
+        3.88 * log10(max(1.0 - x_Ni, 1.0e-6)) +
+        5.52 * log10(max(1.0 - x_Si, 1.0e-6))
     elseif species === :H
-        -0.80 + 300.0 / Tv + 5.0e-8 * (Pv / Tv) + 0.05 * dIW
-    elseif species === :S
-        2.80 - 800.0 / Tv + 1.0e-10 * Pv - 0.20 * dIW
+        0.692 - 4590.0 / Tv + 141.0 * P_GPa / Tv - 0.25 * dIW + log10(M_SIL_MEAN_REF / M_alloy)
     else
-        throw(ArgumentError("Unsupported species $species; expected :H, :C, :N, or :S"))
+        log10_cs = -5.498 + 3.15 * X_FeO_mol
+        l_si = log10(max(1.0 - w_si_e, 1.0e-4))
+        405.0 / Tv + 136.0 * P_GPa / Tv + log10(X_FeO_wtpct) - log10_cs +
+        32.0 * l_si +
+        181.0 * l_si^2 +
+        305.0 * l_si^3 +
+        30.2 * log10(max(1.0 - w_c_e, 1.0e-4)) +
+        1.13 * log10(max(1.0 - w_fe_e, 0.03)) +
+        10.7 * log10(max(1.0 - w_ni_e, 1.0e-4)) - 3.72
     end
-    return clamp(10.0^log10_D, dmin, dmax)
+    return clamp(10.0^clamp(log10_D, -30.0, 30.0), dmin, dmax)
 end
 
 """
     equilibrate_nernst_cell_1d(F_fe, F_melt, T, P, delta_IW, phi_fe, sil, met; rho_sil=RHO_SIL_REF, rho_met=RHO_METAL_LIQ) -> NamedTuple
 
-Standalone closed-form melt-frame Nernst equilibration of H, C, N, and S on one shell,
+Standalone coupled melt-frame Nernst equilibration of H, C, N, and S on one shell,
 taking `sil = (w_H2O_wtpct, C_C, C_N, C_S)` and `met = (C_fe_H, C_fe_C, C_fe_N, C_fe_S)`.
 
 # Arguments
@@ -1092,10 +1184,12 @@ function equilibrate_nernst_cell_1d(
     end
     m_met = phi_fe * rho_met
     m_sil = phi_sil * rho_sil
-    w_S = clamp(C_fe_S * 1.0e-6, 0.0, 0.365)
     F_eff = max(F_melt, 1.0e-4)
+    f_H = (2.0 * M_H_REF / M_H2O_REF) * 1.0e4
+    c_sil_H0 = w_H2O_wtpct * f_H
+    P_GPa = P * 1.0e-9
 
-    function _part_one(
+    function _target_one(
         c_sil::Float64, c_met::Float64, D::Float64, c_sil_max::Float64, c_met_max::Float64
     )
         M_tot = m_sil * c_sil + m_met * c_met
@@ -1109,22 +1203,80 @@ function equilibrate_nernst_cell_1d(
         elseif c_sil_melt_eq > c_sil_max
             c_met_eq = max(0.0, (M_tot - M_sil_max) / m_met)
         end
-        dc_met = c_met_eq - c_met
-        dc_sil = -dc_met * (m_met / m_sil)
-        return max(0.0, c_sil + dc_sil), max(0.0, c_met + dc_met)
+        return c_met_eq
     end
 
-    D_C = nernst_partition_1d(:C, T, P, delta_IW, w_S)
-    D_N = nernst_partition_1d(:N, T, P, delta_IW, w_S)
-    D_S = nernst_partition_1d(:S, T, P, delta_IW, w_S)
-    D_H = nernst_partition_1d(:H, T, P, delta_IW, w_S)
+    w_S_cand = clamp(C_fe_S * 1.0e-6, 0.0, 0.365)
+    w_C_cand = clamp(C_fe_C * 1.0e-6, 0.0, 0.20)
+    w_H2O_cand = clamp(w_H2O_wtpct / F_eff, 0.0, 100.0)
+    met_S_eq, met_H_eq, met_C_eq, met_N_eq = C_fe_S, C_fe_H, C_fe_C, C_fe_N
 
-    n_sil_C, n_met_C = _part_one(C_C, C_fe_C, D_C, 1.0e6, 7.0e4)
-    n_sil_N, n_met_N = _part_one(C_N, C_fe_N, D_N, 1.0e6, 4.0e4)
-    n_sil_S, n_met_S = _part_one(C_S, C_fe_S, D_S, 1.0e6, 3.65e5)
+    for iter in 1:64
+        pS, pH, pC, pN = met_S_eq, met_H_eq, met_C_eq, met_N_eq
+        damp = iter > 6 ? 0.65 : 1.0
 
-    f_H = (2.0 * M_H_REF / M_H2O_REF) * 1.0e4
-    n_sil_H, n_met_H = _part_one(w_H2O_wtpct * f_H, C_fe_H, D_H, 100.0 * f_H, 1.0e4)
+        D_S = nernst_partition_1d(
+            :S, T, P, delta_IW, w_S_cand; w_C=w_C_cand, w_H2O_wtpct=w_H2O_cand
+        )
+        tS = _target_one(C_S, C_fe_S, D_S, 1.0e6, 3.65e5)
+        met_S_eq = iter == 1 ? tS : (damp * tS + (1.0 - damp) * pS)
+        w_S_cand = clamp(met_S_eq * 1.0e-6, 0.0, 0.365)
+
+        D_H = nernst_partition_1d(
+            :H, T, P, delta_IW, w_S_cand; w_C=w_C_cand, w_H2O_wtpct=w_H2O_cand
+        )
+        tH = _target_one(c_sil_H0, C_fe_H, D_H, 100.0 * f_H, 1.0e4)
+        met_H_eq = iter == 1 ? tH : (damp * tH + (1.0 - damp) * pH)
+        sil_H_d = max(0.0, (m_sil * c_sil_H0 + m_met * (C_fe_H - met_H_eq)) / m_sil)
+        w_H2O_cand = clamp((sil_H_d / f_H) / F_eff, 0.0, 100.0)
+
+        D_C = nernst_partition_1d(
+            :C, T, P, delta_IW, w_S_cand; w_C=w_C_cand, w_H2O_wtpct=w_H2O_cand
+        )
+        log10_xsi0_c = log10(0.45) + 1.30 - 13500.0 / T - delta_IW
+        x_si0_c = log10_xsi0_c > -12.0 ? clamp(10.0^log10_xsi0_c, 0.0, 0.25) : 0.0
+        w_si0_c = (x_si0_c * M_SI_REF) / (x_si0_c * M_SI_REF + (1.0 - x_si0_c) * M_FE_REF)
+        budget_c = max(0.0, 0.99 - clamp(w_S_cand, 0.0, 0.99))
+        sum_oth_c = ALLOY_NI_WT_REF + w_C_cand + w_si0_c
+        sc_c = (sum_oth_c > budget_c && sum_oth_c > 0.0) ? budget_c / sum_oth_c : 1.0
+        w_si_c = w_si0_c * sc_c
+        ln_c_cap =
+            -33.59 - 2726.0 / T - 38.7 * P_GPa / T +
+            7.51 * log(max(100.0 * (1.0 - w_S_cand), 0.1)) +
+            0.48 * log(max(100.0 * (1.0 - ALLOY_NI_WT_REF), 0.1)) +
+            5.5 * log(max(1.0 - w_si_c, 0.01))
+        c_cap = clamp(1.0e4 * exp(ln_c_cap), 500.0, 1.0e5)
+        tC = _target_one(C_C, C_fe_C, D_C, 1.0e6, c_cap)
+        met_C_eq = iter == 1 ? tC : (damp * tC + (1.0 - damp) * pC)
+        w_C_cand = clamp(met_C_eq * 1.0e-6, 0.0, 0.20)
+
+        D_N = nernst_partition_1d(
+            :N, T, P, delta_IW, w_S_cand; w_C=w_C_cand, w_H2O_wtpct=w_H2O_cand
+        )
+        p_n_gpa = max(P_GPa, 1.0e-3)
+        t_cel = clamp(T - 273.15, 600.0, 5000.0)
+        n_cap_wt =
+            (1.23 * p_n_gpa^0.88 + exp(1120.0 / t_cel - 2.2)) *
+            max(1.0 - w_S_cand, 0.01)^1.5
+        n_cap = clamp(1.0e4 * n_cap_wt, 500.0, 2.0e5)
+        tN = _target_one(C_N, C_fe_N, D_N, 1.0e6, n_cap)
+        met_N_eq = iter == 1 ? tN : (damp * tN + (1.0 - damp) * pN)
+
+        if iter > 1
+            eS = abs(met_S_eq - pS) / max(abs(met_S_eq), 1.0e-6)
+            eH = abs(met_H_eq - pH) / max(abs(met_H_eq), 1.0e-6)
+            eC = abs(met_C_eq - pC) / max(abs(met_C_eq), 1.0e-6)
+            eN = abs(met_N_eq - pN) / max(abs(met_N_eq), 1.0e-6)
+            max(eS, eH, eC, eN) < 1.0e-14 && break
+        end
+    end
+
+    _step_mirrored(cs0, cm0, cmeq) =
+        (max(0.0, cs0 - (cmeq - cm0) * (m_met / m_sil)), max(0.0, cmeq))
+    n_sil_C, n_met_C = _step_mirrored(C_C, C_fe_C, met_C_eq)
+    n_sil_N, n_met_N = _step_mirrored(C_N, C_fe_N, met_N_eq)
+    n_sil_S, n_met_S = _step_mirrored(C_S, C_fe_S, met_S_eq)
+    n_sil_H, n_met_H = _step_mirrored(c_sil_H0, C_fe_H, met_H_eq)
     return (;
         w_H2O=n_sil_H / f_H,
         C_C=n_sil_C,
@@ -1898,10 +2050,16 @@ function evaluate_zero_d_benchmarks()
     nernst_mass_rel_err = abs((m_sil_0 * xc[1] + m_met_0 * xfec[1]) - c_before) / c_before
 
     D_C_iwm4 = Erebus.compute_metal_silicate_partition_coefficient(
-        :C, 1750.0, 2.0e7, -4.0, 0.02
+        :C, 1873.0, 3.0e9, -4.0, 0.02; silicate_nbot=1.0, w_H2O_wtpct=0.3
+    )
+    D_C_iwm4_wet = Erebus.compute_metal_silicate_partition_coefficient(
+        :C, 1873.0, 3.0e9, -4.0, 0.02; silicate_nbot=1.0, w_H2O_wtpct=1.2
+    )
+    D_C_iwm15 = Erebus.compute_metal_silicate_partition_coefficient(
+        :C, 1873.0, 3.0e9, -1.5, 0.02; silicate_nbot=1.0, w_H2O_wtpct=0.3
     )
     D_C_iw0 = Erebus.compute_metal_silicate_partition_coefficient(
-        :C, 1750.0, 2.0e7, 0.0, 0.02
+        :C, 1873.0, 3.0e9, 0.0, 0.02; silicate_nbot=1.0, w_H2O_wtpct=0.3
     )
     D_S_iwm4 = Erebus.compute_metal_silicate_partition_coefficient(
         :S, 1750.0, 2.0e7, -4.0, 0.02
@@ -1921,11 +2079,22 @@ function evaluate_zero_d_benchmarks()
     D_N_highS = Erebus.compute_metal_silicate_partition_coefficient(
         :N, 1750.0, 2.0e7, -2.0, 0.20
     )
-    # Anchored numerical point check at T = 2200 K, P = 5 GPa, IW-2, sulfur-free alloy (log10 D_C = 3.26590909...)
+    # Anchored numerical point check at T = 2000 K, P = 5 GPa, IW0, pure Fe alloy, NBO/T = 2.0
     D_C_pt_er = Erebus.compute_metal_silicate_partition_coefficient(
-        :C, 2200.0, 5.0e9, -2.0, 0.0
+        :C,
+        2000.0,
+        5.0e9,
+        0.0,
+        0.0;
+        silicate_nbot=2.0,
+        alloy_ni_wt=0.0,
+        w_C=0.0,
+        w_H2O_wtpct=0.0,
     )
-    D_C_pt_exact = 10.0^(1.80 + 1.0 - 0.075 / 2.2 + 0.50)
+    x_si_pt = 0.45 * 10.0^(1.30 - 13500.0 / 2000.0)
+    l_ox_pt = 2920.0 / 2000.0 + 115.0 * 5.0 / 2000.0 - 0.66 * 2.0 + 2.26
+    l_red_pt = 4.0 - 2.6 * x_si_pt
+    D_C_pt_exact = 10.0^(l_ox_pt - 0.25 * log10(1.0 + 10.0^(-4.0 * (l_red_pt - l_ox_pt))))
     D_C_point_rel_err = abs(D_C_pt_er - D_C_pt_exact) / D_C_pt_exact
 
     # 2. C-H-O-N-S magma-ocean equilibrium + French (1966) graphite saturation (lunar-embryo gravity)
@@ -2030,6 +2199,8 @@ function evaluate_zero_d_benchmarks()
         nernst_mass_rel_err,
         D_C_point_rel_err,
         D_C_iwm4,
+        D_C_iwm4_wet,
+        D_C_iwm15,
         D_C_iw0,
         D_S_iwm4,
         D_S_iw0,
@@ -3823,7 +3994,9 @@ function metric_limit(id::AbstractString)
     end
     startswith(id, "f_outgas_N_") &&
         return (; atol=FOUTGAS_N_ATOL_NX65, rtol=0.0, comparison="isapprox")
-    if startswith(id, "f_outgas_H_") || startswith(id, "mo_f_retained_H_")
+    startswith(id, "mo_f_retained_H_") &&
+        return (; atol=MO_RETAINED_H_ATOL, rtol=0.0, comparison="isapprox")
+    if startswith(id, "f_outgas_H_")
         at = if nx <= 33
             FOUTGAS_ATOL_NX33
         else
@@ -4200,38 +4373,38 @@ end
 const _PINNED_SUITE_REFS = (
     "core_radius_nx33" => 23999.99999999999,
     "centre_t_final_nx33" => 1448.6069453406703,
-    "f_core_C_nx33" => 0.49047064980355204,
-    "f_core_S_nx33" => 0.4898018323154507,
-    "f_outgas_H_nx33" => 0.3467343449077645,
-    "f_outgas_C_nx33" => 0.0006440924826859986,
-    "esc_frac_total_nx33" => 0.06782292463229357,
+    "f_core_C_nx33" => 0.47556306823799865,
+    "f_core_S_nx33" => 0.43919516094055316,
+    "f_outgas_H_nx33" => 0.36270889593209105,
+    "f_outgas_C_nx33" => 0.010444995233495626,
+    "esc_frac_total_nx33" => 0.05545447148740309,
     "closure_max_drift_nx33" => 0.0,
     "core_radius_nx65" => 23999.99999999999,
     "centre_t_final_nx65" => 1448.6069453406703,
-    "f_core_C_nx65" => 0.49047064980355204,
-    "f_core_S_nx65" => 0.4898018323154507,
-    "f_outgas_H_nx65" => 0.3467343449077645,
-    "f_outgas_C_nx65" => 0.0006440924826859986,
-    "esc_frac_total_nx65" => 0.06782292463229357,
+    "f_core_C_nx65" => 0.47556306823799865,
+    "f_core_S_nx65" => 0.43919516094055316,
+    "f_outgas_H_nx65" => 0.36270889593209105,
+    "f_outgas_C_nx65" => 0.010444995233495626,
+    "esc_frac_total_nx65" => 0.05545447148740309,
     "closure_max_drift_nx65" => 0.0,
     "core_radius_nx129" => 23999.99999999999,
     "centre_t_final_nx129" => 1448.6069453406703,
-    "f_core_C_nx129" => 0.49047064980355204,
-    "f_core_S_nx129" => 0.4898018323154507,
-    "f_outgas_H_nx129" => 0.3467343449077645,
-    "f_outgas_C_nx129" => 0.0006440924826859986,
-    "esc_frac_total_nx129" => 0.06782292463229357,
+    "f_core_C_nx129" => 0.47556306823799865,
+    "f_core_S_nx129" => 0.43919516094055316,
+    "f_outgas_H_nx129" => 0.36270889593209105,
+    "f_outgas_C_nx129" => 0.010444995233495626,
+    "esc_frac_total_nx129" => 0.05545447148740309,
     "closure_max_drift_nx129" => 0.0,
-    "f_outgas_H_dt_half_nx65" => 0.3383022487149992,
-    "f_core_C_dt_half_nx65" => 0.4999078405967099,
-    "mo_f_retained_H_tf0p20" => 0.5151020572035225,
-    "mo_f_core_C_tf0p20" => 0.5947363071827685,
-    "mo_f_retained_H_tf0p27" => 0.5792366536948323,
-    "mo_f_core_C_tf0p27" => 0.5405541025531994,
-    "mo_f_retained_H_tf0p35" => 0.6532656550922356,
-    "mo_f_core_C_tf0p35" => 0.49047064980355204,
-    "mo_f_retained_H_tf0p42" => 0.7559621535886265,
-    "mo_f_core_C_tf0p42" => 0.44374290135824723,
+    "f_outgas_H_dt_half_nx65" => 0.36077515155725837,
+    "f_core_C_dt_half_nx65" => 0.4798047443405099,
+    "mo_f_retained_H_tf0p20" => 0.4766603031008534,
+    "mo_f_core_C_tf0p20" => 0.5754327807429187,
+    "mo_f_retained_H_tf0p27" => 0.5515236527088047,
+    "mo_f_core_C_tf0p27" => 0.5243744481020336,
+    "mo_f_retained_H_tf0p35" => 0.637291104067909,
+    "mo_f_core_C_tf0p35" => 0.47556306823799865,
+    "mo_f_retained_H_tf0p42" => 0.7331038446349099,
+    "mo_f_core_C_tf0p42" => 0.426529374923441,
     "mo_f_retained_H_tf2p50" => 1.0,
     "mo_f_core_C_tf2p50" => 0.0,
     "hyd_f_bound_H2O_tf1p10" => 0.33817035773100684,
@@ -4249,10 +4422,10 @@ const _PINNED_SUITE_REFS = (
     "hyd_f_bound_H2O_tf3p00" => 1.0,
     "hyd_centre_t_final_tf3p00" => 446.4626622652913,
     "hyd_water_drift_tf3p00" => 0.0,
-    "esc_frac_total_r35" => 0.30013056398996385,
-    "esc_frac_total_r50" => 0.06782292463229357,
-    "esc_frac_total_r150" => 0.003913903404086473,
-    "esc_frac_total_r300" => 0.0008889157059123388,
+    "esc_frac_total_r35" => 0.24296902568202097,
+    "esc_frac_total_r50" => 0.05545447148740309,
+    "esc_frac_total_r150" => 0.003125844993470964,
+    "esc_frac_total_r300" => 0.000695244978683249,
 )
 
 """

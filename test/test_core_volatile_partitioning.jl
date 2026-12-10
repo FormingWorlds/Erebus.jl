@@ -9,19 +9,24 @@ using LinearAlgebra
 using StaticArrays
 using TOML
 using JLD2
+using Random
 
 @testset "Metal-Silicate Volatile Partitioning & Core Segregation Transport" begin
     @testset "MetalPartitionConfig Schema & Defaults" begin
         cfg_def = MetalPartitionConfig()
         @test !cfg_def.active
-        @test cfg_def.model_carbon === :grewal2019
-        @test cfg_def.model_nitrogen === :grewal2019
-        @test cfg_def.model_hydrogen === :clesi2018
+        @test cfg_def.model_carbon === :li2016
+        @test cfg_def.model_nitrogen === :shi2022
+        @test cfg_def.model_hydrogen === :tagawa2021
         @test cfg_def.model_sulfur === :boujibar2014
         @test isapprox(cfg_def.D_H_const, 0.5; atol=1.0e-12)
         @test isapprox(cfg_def.D_C_const, 500.0; atol=1.0e-12)
         @test isapprox(cfg_def.D_N_const, 20.0; atol=1.0e-12)
         @test isapprox(cfg_def.D_S_const, 200.0; atol=1.0e-12)
+        @test isapprox(cfg_def.silicate_nbot, 2.2; atol=1.0e-12)
+        @test isapprox(cfg_def.alloy_ni_wt, 0.05; atol=1.0e-12)
+        @test !cfg_def.non_henrian_carbon
+        @test cfg_def.dynamic_saturation_caps
         @test isapprox(cfg_def.equilibration_rate, 1.0; atol=1.0e-12)
         @test cfg_def.dynamic_sulfur_density
         @test isapprox(cfg_def.D_min, 1.0e-4; atol=1.0e-12)
@@ -99,10 +104,25 @@ using JLD2
             SimulationConfig(; metal_partition=MetalPartitionConfig(; D_C_const=-5.0))
         )
 
-        # Invalid models
+        # Unsupported partition model symbols (:grewal2019 and :fischer2020 must be rejected)
         @test_throws ArgumentError validate_config(
             SimulationConfig(;
                 metal_partition=MetalPartitionConfig(; model_carbon=:invalid_model)
+            ),
+        )
+        @test_throws ArgumentError validate_config(
+            SimulationConfig(;
+                metal_partition=MetalPartitionConfig(; model_carbon=:fischer2020)
+            ),
+        )
+        @test_throws ArgumentError validate_config(
+            SimulationConfig(;
+                metal_partition=MetalPartitionConfig(; model_carbon=:grewal2019)
+            ),
+        )
+        @test_throws ArgumentError validate_config(
+            SimulationConfig(;
+                metal_partition=MetalPartitionConfig(; model_nitrogen=:grewal2019)
             ),
         )
         @test_throws ArgumentError validate_config(
@@ -120,6 +140,36 @@ using JLD2
                 metal_partition=MetalPartitionConfig(; model_sulfur=:invalid_model)
             ),
         )
+
+        # Invalid silicate_nbot and alloy_ni_wt bounds (including NaN and boundary values)
+        @test validate_config(
+            SimulationConfig(;
+                metal_partition=MetalPartitionConfig(; silicate_nbot=0.0, alloy_ni_wt=0.0)
+            ),
+        ) === nothing
+        @test validate_config(
+            SimulationConfig(;
+                metal_partition=MetalPartitionConfig(; silicate_nbot=4.0, alloy_ni_wt=0.60)
+            ),
+        ) === nothing
+        @test_throws ArgumentError validate_config(
+            SimulationConfig(; metal_partition=MetalPartitionConfig(; silicate_nbot=-0.1))
+        )
+        @test_throws ArgumentError validate_config(
+            SimulationConfig(; metal_partition=MetalPartitionConfig(; silicate_nbot=4.5))
+        )
+        @test_throws ArgumentError validate_config(
+            SimulationConfig(; metal_partition=MetalPartitionConfig(; silicate_nbot=NaN))
+        )
+        @test_throws ArgumentError validate_config(
+            SimulationConfig(; metal_partition=MetalPartitionConfig(; alloy_ni_wt=-0.01))
+        )
+        @test_throws ArgumentError validate_config(
+            SimulationConfig(; metal_partition=MetalPartitionConfig(; alloy_ni_wt=0.65))
+        )
+        @test_throws ArgumentError validate_config(
+            SimulationConfig(; metal_partition=MetalPartitionConfig(; alloy_ni_wt=NaN))
+        )
     end
 
     @testset "MetalPartitionConfig TOML Serialization Round-Trip" begin
@@ -127,11 +177,15 @@ using JLD2
             volatiles=VolatilesConfig(; active=true),
             metal_partition=MetalPartitionConfig(;
                 active=true,
-                model_carbon=:fischer2020,
-                model_nitrogen=:grewal2019,
-                model_hydrogen=:clesi2018,
-                model_sulfur=:boujibar2014,
+                model_carbon=:blanchard2022,
+                model_nitrogen=:grewal2021,
+                model_hydrogen=:malavergne2019,
+                model_sulfur=:suer2017,
                 D_C_const=450.0,
+                silicate_nbot=2.6,
+                alloy_ni_wt=0.08,
+                non_henrian_carbon=true,
+                dynamic_saturation_caps=false,
                 equilibration_rate=0.75,
                 core_radius_fraction=0.45,
                 phi_core_threshold=0.35,
@@ -141,24 +195,31 @@ using JLD2
         save_config(buf, custom_cfg)
         toml_str = String(take!(buf))
         @test occursin("[metal_partition]", toml_str)
-        @test occursin("model_carbon = \"fischer2020\"", toml_str)
+        @test occursin("model_carbon = \"blanchard2022\"", toml_str)
+        @test occursin("non_henrian_carbon = true", toml_str)
 
         loaded_cfg = load_config(toml_str)
         @test loaded_cfg.metal_partition.active
-        @test loaded_cfg.metal_partition.model_carbon === :fischer2020
+        @test loaded_cfg.metal_partition.model_carbon === :blanchard2022
+        @test loaded_cfg.metal_partition.model_nitrogen === :grewal2021
+        @test loaded_cfg.metal_partition.model_hydrogen === :malavergne2019
+        @test loaded_cfg.metal_partition.model_sulfur === :suer2017
         @test isapprox(loaded_cfg.metal_partition.D_C_const, 450.0; atol=1.0e-12)
+        @test isapprox(loaded_cfg.metal_partition.silicate_nbot, 2.6; atol=1.0e-12)
+        @test isapprox(loaded_cfg.metal_partition.alloy_ni_wt, 0.08; atol=1.0e-12)
+        @test loaded_cfg.metal_partition.non_henrian_carbon
+        @test !loaded_cfg.metal_partition.dynamic_saturation_caps
         @test isapprox(loaded_cfg.metal_partition.equilibration_rate, 0.75; atol=1.0e-12)
         @test isapprox(loaded_cfg.metal_partition.core_radius_fraction, 0.45; atol=1.0e-12)
         @test isapprox(loaded_cfg.metal_partition.phi_core_threshold, 0.35; atol=1.0e-12)
     end
 
-    @testset "Partition Coefficient Parameterizations & Invariants" begin
-        # 1. Type stability and baseline inference
+    @testset "Partition Coefficient Parameterizations & Primary Literature Canaries" begin
         T_ref = 1800.0
-        P_ref = 5.0e7 # 0.5 kbar planetesimal core
+        P_ref = 5.0e7
         dIW_ref = -2.0
-        wS_fe = 0.0 # pure Fe metal
-        wS_eutectic = 0.31 # Fe-FeS eutectic
+        wS_fe = 0.0
+        wS_eutectic = 0.31
 
         @test @inferred(
             compute_metal_silicate_partition_coefficient(:C, T_ref, P_ref, dIW_ref, wS_fe)
@@ -173,7 +234,7 @@ using JLD2
             compute_metal_silicate_partition_coefficient(:S, T_ref, P_ref, dIW_ref, wS_fe)
         ) isa Float64
 
-        # 2. Domain guards
+        # Domain and keyword argument guards
         @test_throws DomainError compute_metal_silicate_partition_coefficient(
             :C, 0.0, P_ref, dIW_ref, wS_fe
         )
@@ -198,63 +259,212 @@ using JLD2
         @test_throws DomainError compute_metal_silicate_partition_coefficient(
             :C, T_ref, P_ref, dIW_ref, wS_fe; D_min=10.0, D_max=5.0
         )
+        @test_throws DomainError compute_metal_silicate_partition_coefficient(
+            :C, T_ref, P_ref, dIW_ref, wS_fe; silicate_nbot=-0.2
+        )
+        @test_throws DomainError compute_metal_silicate_partition_coefficient(
+            :C, T_ref, P_ref, dIW_ref, wS_fe; silicate_nbot=NaN
+        )
+        @test_throws DomainError compute_metal_silicate_partition_coefficient(
+            :C, T_ref, P_ref, dIW_ref, wS_fe; alloy_ni_wt=0.8
+        )
+        @test_throws DomainError compute_metal_silicate_partition_coefficient(
+            :C, T_ref, P_ref, dIW_ref, wS_fe; w_C=-0.01
+        )
+        @test_throws DomainError compute_metal_silicate_partition_coefficient(
+            :C, T_ref, P_ref, dIW_ref, wS_fe; w_H2O_wtpct=110.0
+        )
         @test_throws ArgumentError compute_metal_silicate_partition_coefficient(
             :UnknownSpecies, T_ref, P_ref, dIW_ref, wS_fe
         )
         @test_throws ArgumentError compute_metal_silicate_partition_coefficient(
-            :C, T_ref, P_ref, dIW_ref, wS_fe; model=:nonexistent
-        )
-
-        # 3. Carbon partition suppression by dissolved sulfur (Grewal et al. 2019b)
-        D_C_fe = compute_metal_silicate_partition_coefficient(
-            :C, T_ref, P_ref, dIW_ref, wS_fe; model=:grewal2019
-        )
-        D_C_eutectic = compute_metal_silicate_partition_coefficient(
-            :C, T_ref, P_ref, dIW_ref, wS_eutectic; model=:grewal2019
-        )
-        @test D_C_fe > 1000.0 # Strongly siderophile in pure metallic iron
-        @test D_C_eutectic < 50.0 # Strongly suppressed by sulfur at Fe-FeS eutectic
-        @test D_C_fe / D_C_eutectic > 50.0
-
-        # 4. Nitrogen partition stability relative to carbon (Grewal et al. 2019a, 2019b)
-        D_N_fe = compute_metal_silicate_partition_coefficient(
-            :N, T_ref, P_ref, dIW_ref, wS_fe; model=:grewal2019
-        )
-        D_N_eutectic = compute_metal_silicate_partition_coefficient(
-            :N, T_ref, P_ref, dIW_ref, wS_eutectic; model=:grewal2019
-        )
-        @test D_N_fe > 10.0
-        @test D_N_eutectic > 10.0
-        @test (D_N_fe / D_N_eutectic) < 5.0 # Nitrogen is much less sensitive to sulfur than carbon
-        @test (D_C_fe / D_N_fe) > 20.0 # High C/N partition in pure iron
-        @test (D_C_eutectic / D_N_eutectic) < 2.0 # C/N partition drops near unity in sulfur-rich metal
-
-        # 5. Hydrogen partitioning (Clesi et al. 2018)
-        D_H_val = compute_metal_silicate_partition_coefficient(
-            :H, T_ref, P_ref, dIW_ref, wS_fe; model=:clesi2018
-        )
-        @test 0.1 <= D_H_val <= 2.0 # Moderately siderophile to slightly lithophile
-
-        # 6. Sulfur partitioning (Boujibar et al. 2014)
-        D_S_val = compute_metal_silicate_partition_coefficient(
-            :S, T_ref, P_ref, dIW_ref, wS_fe; model=:boujibar2014
-        )
-        @test D_S_val > 50.0 # Highly chalcophile/siderophile
-
-        # 7. Fischer et al. (2020) carbon model
-        D_C_fischer = compute_metal_silicate_partition_coefficient(
             :C, T_ref, P_ref, dIW_ref, wS_fe; model=:fischer2020
         )
-        @test D_C_fischer > 500.0
-        @test isapprox(
-            compute_metal_silicate_partition_coefficient(
-                :C, T_ref, P_ref, dIW_ref, wS_eutectic; model=:fischer2020
-            ),
-            D_C_fischer;
-            atol=1.0e-12,
+        @test_throws ArgumentError compute_metal_silicate_partition_coefficient(
+            :C, T_ref, P_ref, dIW_ref, wS_fe; model=:grewal2019
+        )
+        @test_throws ArgumentError compute_metal_silicate_partition_coefficient(
+            :N, T_ref, P_ref, dIW_ref, wS_fe; model=:grewal2019
+        )
+        @test_throws ArgumentError compute_metal_silicate_partition_coefficient(
+            :H, T_ref, P_ref, dIW_ref, wS_fe; model=:invalid_model
+        )
+        @test_throws ArgumentError compute_metal_silicate_partition_coefficient(
+            :S, T_ref, P_ref, dIW_ref, wS_fe; model=:invalid_model
         )
 
-        # 8. Constant model and clamping bounds
+        # Carbon (:li2016 + Grewal et al. 2019a Eq. 4 sulfur suppression):
+        # Basalt canary (Li et al. 2016 Eqs. 3-4: 1873 K, 3 GPa, NBO/T = 1.0, fixed 0.30 wt% H2O)
+        D_C_li_ox = compute_metal_silicate_partition_coefficient(
+            :C, 1873.0, 3.0e9, 0.0, 0.0; model=:li2016, silicate_nbot=1.0, w_H2O_wtpct=0.30
+        )
+        D_C_li_crest = compute_metal_silicate_partition_coefficient(
+            :C, 1873.0, 3.0e9, -1.5, 0.0; model=:li2016, silicate_nbot=1.0, w_H2O_wtpct=0.30
+        )
+        D_C_li_red = compute_metal_silicate_partition_coefficient(
+            :C, 1873.0, 3.0e9, -4.5, 0.0; model=:li2016, silicate_nbot=1.0, w_H2O_wtpct=0.30
+        )
+        D_C_li_red_wet = compute_metal_silicate_partition_coefficient(
+            :C, 1873.0, 3.0e9, -4.5, 0.0; model=:li2016, silicate_nbot=1.0, w_H2O_wtpct=1.20
+        )
+        @test 1200.0 < D_C_li_ox < 1900.0
+        @test 1900.0 < D_C_li_crest < 2700.0
+        @test D_C_li_crest > 1.15 * D_C_li_ox
+        @test D_C_li_crest > 2.5 * D_C_li_red
+        @test D_C_li_red > 2.5 * D_C_li_red_wet
+
+        # High-water C1 mass-action continuation: strictly decreasing and siderophile at IW-2
+        D_C_w05 = compute_metal_silicate_partition_coefficient(
+            :C, 1600.0, 1.0e8, -2.0, 0.01; model=:li2016, w_H2O_wtpct=0.50
+        )
+        D_C_w20 = compute_metal_silicate_partition_coefficient(
+            :C, 1600.0, 1.0e8, -2.0, 0.01; model=:li2016, w_H2O_wtpct=2.00
+        )
+        D_C_w80 = compute_metal_silicate_partition_coefficient(
+            :C, 1600.0, 1.0e8, -2.0, 0.01; model=:li2016, w_H2O_wtpct=8.00
+        )
+        @test D_C_w05 > D_C_w20 > D_C_w80 > 1.5
+
+        # Carbon suppression by sulfur vs nitrogen stability
+        D_C_fe = compute_metal_silicate_partition_coefficient(
+            :C, T_ref, P_ref, dIW_ref, wS_fe; model=:li2016
+        )
+        D_C_eutectic = compute_metal_silicate_partition_coefficient(
+            :C, T_ref, P_ref, dIW_ref, wS_eutectic; model=:li2016
+        )
+        D_N_fe = compute_metal_silicate_partition_coefficient(
+            :N, T_ref, P_ref, dIW_ref, wS_fe; model=:shi2022
+        )
+        D_N_eutectic = compute_metal_silicate_partition_coefficient(
+            :N, T_ref, P_ref, dIW_ref, wS_eutectic; model=:shi2022
+        )
+        @test 250.0 < D_C_fe < 1200.0
+        @test 1.0 < D_C_eutectic < 20.0
+        @test D_C_fe > 50.0 * D_C_eutectic
+        @test 20.0 < D_N_fe < 120.0
+        @test (D_C_fe / D_C_eutectic) > 10.0 * (D_N_fe / D_N_eutectic)
+
+        # Carbon (:chi2014 + Campbell et al. 2009 IW buffer): Moon vs Mars Table 5 scaling
+        D_C_chi_moon = compute_metal_silicate_partition_coefficient(
+            :C, 2150.0, 3.75e9, -1.5, 0.0; model=:chi2014, silicate_nbot=2.80
+        )
+        D_C_chi_mars = compute_metal_silicate_partition_coefficient(
+            :C, 2100.0, 14.0e9, -1.5, 0.0; model=:chi2014, silicate_nbot=2.55
+        )
+        @test 400.0 < D_C_chi_moon < 1200.0
+        @test 1.0e4 < D_C_chi_mars < 4.5e4
+        @test D_C_chi_mars > 15.0 * D_C_chi_moon
+
+        # Carbon (:blanchard2022) at deep Earth magma ocean (45 GPa, 3500 K, IW-2): stays siderophile
+        D_C_bl_deep = compute_metal_silicate_partition_coefficient(
+            :C, 3500.0, 45.0e9, -2.0, 0.02; model=:blanchard2022
+        )
+        D_C_bl_ox = compute_metal_silicate_partition_coefficient(
+            :C, 3500.0, 45.0e9, 0.0, 0.02; model=:blanchard2022
+        )
+        @test 100.0 < D_C_bl_deep < 450.0
+        @test D_C_bl_deep > 8.0 * D_C_bl_ox
+
+        # Non-Henrian carbon-undersaturated factor (Grewal et al. 2021): C-poor core has lower D_C
+        D_C_sat = compute_metal_silicate_partition_coefficient(
+            :C, 1973.0, 3.0e9, -2.0, 0.0; model=:li2016, w_C=0.055, non_henrian_carbon=true
+        )
+        D_C_poor = compute_metal_silicate_partition_coefficient(
+            :C, 1973.0, 3.0e9, -2.0, 0.0; model=:li2016, w_C=0.004, non_henrian_carbon=true
+        )
+        @test D_C_sat > 3.0 * D_C_poor
+        @test 40.0 < D_C_poor < 350.0
+
+        # Nitrogen (:shi2022, :grewal2021, :grewal2019b): positive redox slope (reducing lowers D_N)
+        D_N_shi_ox = compute_metal_silicate_partition_coefficient(
+            :N, 2000.0, 3.0e9, -0.5, 0.02; model=:shi2022
+        )
+        D_N_shi_red = compute_metal_silicate_partition_coefficient(
+            :N, 2000.0, 3.0e9, -4.5, 0.02; model=:shi2022
+        )
+        @test D_N_shi_ox > 20.0 * D_N_shi_red
+        @test 0.2 < D_N_shi_red < 5.0
+
+        # Grewal et al. (2021) Table S5 canary (Dasgupta et al. 2024 Fig. 6: 2273.15 K, 5 wt% S, 2 wt% C)
+        D_N_gr21 = compute_metal_silicate_partition_coefficient(
+            :N, 2273.15, 5.0e9, -1.85, 0.05; model=:grewal2021, w_C=0.02, silicate_nbot=2.2
+        )
+        D_N_gr21_highC = compute_metal_silicate_partition_coefficient(
+            :N, 2273.15, 5.0e9, -1.85, 0.05; model=:grewal2021, w_C=0.08, silicate_nbot=2.2
+        )
+        @test isapprox(D_N_gr21, 17.2; rtol=0.25)
+        @test D_N_gr21 > 2.0 * D_N_gr21_highC
+
+        D_N_gr19b_ox = compute_metal_silicate_partition_coefficient(
+            :N, 2100.0, 4.0e9, -1.0, 0.02; model=:grewal2019b
+        )
+        D_N_gr19b_red = compute_metal_silicate_partition_coefficient(
+            :N, 2100.0, 4.0e9, -4.0, 0.02; model=:grewal2019b
+        )
+        @test D_N_gr19b_ox > 3.0 * D_N_gr19b_red
+
+        # Hydrogen (:tagawa2021, :malavergne2019, :clesi2018)
+        D_H_lowP = compute_metal_silicate_partition_coefficient(
+            :H, 1800.0, 1.0e8, -2.0, 0.02; model=:tagawa2021
+        )
+        D_H_highP = compute_metal_silicate_partition_coefficient(
+            :H, 3300.0, 40.0e9, -2.0, 0.02; model=:tagawa2021
+        )
+        @test 0.01 < D_H_lowP < 0.15
+        @test 15.0 < D_H_highP < 80.0
+
+        D_H_mal_25 = compute_metal_silicate_partition_coefficient(
+            :H, 2000.0, 5.0e9, -2.5, 0.0; model=:malavergne2019
+        )
+        D_H_mal_40 = compute_metal_silicate_partition_coefficient(
+            :H, 2000.0, 5.0e9, -4.0, 0.0; model=:malavergne2019
+        )
+        @test isapprox(D_H_mal_25, D_H_mal_40; rtol=1.0e-12)
+        @test 0.10 < D_H_mal_25 < 0.60
+
+        D_H_cl_pure = compute_metal_silicate_partition_coefficient(
+            :H, 2245.0, 5.0e9, -1.37, 0.0; model=:clesi2018, w_C=0.0, w_H2O_wtpct=0.40
+        )
+        D_H_cl_alloy = compute_metal_silicate_partition_coefficient(
+            :H, 2245.0, 5.0e9, -1.37, 0.27; model=:clesi2018, w_C=0.04, w_H2O_wtpct=0.40
+        )
+        @test D_H_cl_pure > 1.8 * D_H_cl_alloy
+        @test 0.01 < D_H_cl_alloy < 0.80
+
+        # Sulfur (:boujibar2014 and :suer2017): negative T slope, positive redox slope, S self-enhancement
+        D_S_cool = compute_metal_silicate_partition_coefficient(
+            :S, 1750.0, 2.0e9, -1.5, 0.10; model=:boujibar2014
+        )
+        D_S_hot = compute_metal_silicate_partition_coefficient(
+            :S, 2600.0, 2.0e9, -1.5, 0.10; model=:boujibar2014
+        )
+        D_S_red = compute_metal_silicate_partition_coefficient(
+            :S, 2000.0, 2.0e9, -4.5, 0.05; model=:boujibar2014
+        )
+        D_S_ox = compute_metal_silicate_partition_coefficient(
+            :S, 2000.0, 2.0e9, -1.0, 0.05; model=:boujibar2014
+        )
+        D_S_pure_fe = compute_metal_silicate_partition_coefficient(
+            :S, 2000.0, 2.0e9, -1.5, 0.0; model=:boujibar2014, alloy_ni_wt=0.0, w_C=0.0
+        )
+        D_S_srich = compute_metal_silicate_partition_coefficient(
+            :S, 2000.0, 2.0e9, -1.5, 0.25; model=:boujibar2014, alloy_ni_wt=0.0, w_C=0.0
+        )
+        @test D_S_cool > 1.15 * D_S_hot
+        @test D_S_ox > 5.0 * D_S_red
+        @test 10.0 < D_S_pure_fe < 200.0
+        @test D_S_srich > 3.0 * D_S_pure_fe
+
+        D_S_suer_deep = compute_metal_silicate_partition_coefficient(
+            :S, 3500.0, 50.0e9, -1.5, 0.05; model=:suer2017
+        )
+        D_S_suer_red = compute_metal_silicate_partition_coefficient(
+            :S, 3500.0, 50.0e9, -4.5, 0.05; model=:suer2017
+        )
+        @test 15.0 < D_S_suer_deep < 150.0
+        @test D_S_suer_deep > 5.0 * D_S_suer_red
+
+        # Constant model and clamping bounds
         D_c_test = compute_metal_silicate_partition_coefficient(
             :C, T_ref, P_ref, dIW_ref, wS_fe; model=:constant, D_const=777.0
         )
@@ -268,60 +478,287 @@ using JLD2
         )
         @test isapprox(D_c_clamp_lo, 1.0e-3; atol=1.0e-12)
 
-        # 9. Batch coefficients function
-        cfg_part = MetalPartitionConfig()
+        # Batch coefficients parity with scalar keywords
+        cfg_part = MetalPartitionConfig(;
+            silicate_nbot=1.8, alloy_ni_wt=0.07, non_henrian_carbon=true
+        )
         batch = @inferred(
             compute_metal_silicate_partition_coefficients(
-                T_ref, P_ref, dIW_ref, wS_fe, cfg_part
+                T_ref, P_ref, dIW_ref, 0.04, cfg_part; w_C=0.008, w_H2O_wtpct=0.6
             )
         )
-        @test isapprox(batch.D_C, D_C_fe; atol=1.0e-12)
-        @test isapprox(batch.D_N, D_N_fe; atol=1.0e-12)
-        @test isapprox(batch.D_H, D_H_val; atol=1.0e-12)
-        @test isapprox(batch.D_S, D_S_val; atol=1.0e-12)
-
-        # 10. Reference condition evaluation (T, P, ΔIW, X_S)
-        # Reference conditions for metal-silicate volatile partitioning models:
-        # T = 1873 K (1600 °C), P = 1.5 GPa (1.5e9 Pa), ΔIW = -2.0, w_S = 0.0 (X_S = 0.0)
-        T_exp = 1873.0
-        P_exp = 1.5e9
-        dIW_exp = -2.0
-        wS_exp = 0.0
-
-        # Carbon (Grewal et al. 2019a): log10(D_C) ≈ 3.5 ± 0.3
-        D_C_grewal_exp = compute_metal_silicate_partition_coefficient(
-            :C, T_exp, P_exp, dIW_exp, wS_exp; model=:grewal2019
+        @test isapprox(
+            batch.D_C,
+            compute_metal_silicate_partition_coefficient(
+                :C,
+                T_ref,
+                P_ref,
+                dIW_ref,
+                0.04;
+                model=cfg_part.model_carbon,
+                silicate_nbot=1.8,
+                alloy_ni_wt=0.07,
+                w_C=0.008,
+                w_H2O_wtpct=0.6,
+                non_henrian_carbon=true,
+            );
+            rtol=1.0e-12,
         )
-        @test isapprox(log10(D_C_grewal_exp), 3.46; atol=0.30)
-        @test 1000.0 <= D_C_grewal_exp <= 6000.0
-
-        # Carbon (Fischer et al. 2020): log10(D_C) ≈ 3.2 ± 0.3
-        D_C_fischer_exp = compute_metal_silicate_partition_coefficient(
-            :C, T_exp, P_exp, dIW_exp, wS_exp; model=:fischer2020
+        @test isapprox(
+            batch.D_N,
+            compute_metal_silicate_partition_coefficient(
+                :N,
+                T_ref,
+                P_ref,
+                dIW_ref,
+                0.04;
+                model=cfg_part.model_nitrogen,
+                silicate_nbot=1.8,
+                alloy_ni_wt=0.07,
+                w_C=0.008,
+            );
+            rtol=1.0e-12,
         )
-        @test isapprox(log10(D_C_fischer_exp), 3.23; atol=0.30)
-        @test 800.0 <= D_C_fischer_exp <= 4000.0
-
-        # Nitrogen (Grewal et al. 2019a): log10(D_N) ≈ 2.0 ± 0.3
-        D_N_grewal_exp = compute_metal_silicate_partition_coefficient(
-            :N, T_exp, P_exp, dIW_exp, wS_exp; model=:grewal2019
+        @test isapprox(
+            batch.D_H,
+            compute_metal_silicate_partition_coefficient(
+                :H,
+                T_ref,
+                P_ref,
+                dIW_ref,
+                0.04;
+                model=cfg_part.model_hydrogen,
+                silicate_nbot=1.8,
+                alloy_ni_wt=0.07,
+                w_C=0.008,
+                w_H2O_wtpct=0.6,
+            );
+            rtol=1.0e-12,
         )
-        @test isapprox(log10(D_N_grewal_exp), 1.99; atol=0.30)
-        @test 45.0 <= D_N_grewal_exp <= 250.0
-
-        # Hydrogen (Clesi et al. 2018): D_H ≈ 0.20 ± 0.10
-        D_H_clesi_exp = compute_metal_silicate_partition_coefficient(
-            :H, T_exp, P_exp, dIW_exp, wS_exp; model=:clesi2018
+        @test isapprox(
+            batch.D_S,
+            compute_metal_silicate_partition_coefficient(
+                :S,
+                T_ref,
+                P_ref,
+                dIW_ref,
+                0.04;
+                model=cfg_part.model_sulfur,
+                silicate_nbot=1.8,
+                alloy_ni_wt=0.07,
+                w_C=0.008,
+            );
+            rtol=1.0e-12,
         )
-        @test isapprox(D_H_clesi_exp, 0.20; atol=0.10)
-        @test 0.10 <= D_H_clesi_exp <= 0.30
 
-        # Sulfur (Boujibar et al. 2014): log10(D_S) ≈ 2.9 ± 0.3
-        D_S_boujibar_exp = compute_metal_silicate_partition_coefficient(
-            :S, T_exp, P_exp, dIW_exp, wS_exp; model=:boujibar2014
+        # Pinned rtol = 1e-3 point evaluations for all 11 partition laws and documented benchmarks
+        @test isapprox(
+            compute_metal_silicate_partition_coefficient(:C, 2000.0, 5.0e9, -0.5, 0.0),
+            312.382;
+            rtol=1.0e-3,
         )
-        @test isapprox(log10(D_S_boujibar_exp), 2.92; atol=0.30)
-        @test 400.0 <= D_S_boujibar_exp <= 1800.0
+        @test isapprox(
+            compute_metal_silicate_partition_coefficient(
+                :C, 2000.0, 5.0e9, -1.5, 0.05; w_C=0.004, non_henrian_carbon=true
+            ),
+            101.845;
+            rtol=1.0e-3,
+        )
+        @test isapprox(
+            compute_metal_silicate_partition_coefficient(
+                :C, 2000.0, 3.0e9, -1.5, 0.0; model=:chi2014
+            ),
+            1267.518;
+            rtol=1.0e-3,
+        )
+        @test isapprox(
+            compute_metal_silicate_partition_coefficient(
+                :C, 3500.0, 50.0e9, -2.0, 0.02; model=:blanchard2022
+            ),
+            208.232;
+            rtol=1.0e-3,
+        )
+        @test isapprox(
+            compute_metal_silicate_partition_coefficient(
+                :N, 2000.0, 3.0e9, -1.5, 0.0; model=:shi2022
+            ),
+            63.966;
+            rtol=1.0e-3,
+        )
+        @test isapprox(
+            compute_metal_silicate_partition_coefficient(
+                :N, 2000.0, 3.0e9, -1.5, 0.05; model=:grewal2021, w_C=0.01
+            ),
+            94.207;
+            rtol=1.0e-3,
+        )
+        @test isapprox(
+            compute_metal_silicate_partition_coefficient(
+                :N, 2000.0, 3.0e9, -1.5, 0.05; model=:grewal2019b, w_C=0.01
+            ),
+            27.644;
+            rtol=1.0e-3,
+        )
+        @test isapprox(
+            compute_metal_silicate_partition_coefficient(
+                :H, 3000.0, 35.0e9, -1.5, 0.02; model=:tagawa2021
+            ),
+            16.911;
+            rtol=1.0e-3,
+        )
+        @test isapprox(
+            compute_metal_silicate_partition_coefficient(
+                :H, 1800.0, 0.5e9, -2.0, 0.05; model=:tagawa2021
+            ),
+            0.054292;
+            rtol=1.0e-3,
+        )
+        @test isapprox(
+            compute_metal_silicate_partition_coefficient(
+                :H, 2200.0, 10.0e9, -1.5, 0.0; model=:malavergne2019
+            ),
+            0.42837;
+            rtol=1.0e-3,
+        )
+        @test isapprox(
+            compute_metal_silicate_partition_coefficient(
+                :H, 2000.0, 5.0e9, -2.0, 0.02; model=:clesi2018, w_H2O_wtpct=0.8
+            ),
+            0.25847;
+            rtol=1.0e-3,
+        )
+        @test isapprox(
+            compute_metal_silicate_partition_coefficient(
+                :S, 2000.0, 2.0e9, -1.5, 0.05; model=:boujibar2014
+            ),
+            28.953;
+            rtol=1.0e-3,
+        )
+        @test isapprox(
+            compute_metal_silicate_partition_coefficient(
+                :S, 3500.0, 50.0e9, -1.5, 0.05; model=:suer2017
+            ),
+            22.023;
+            rtol=1.0e-3,
+        )
+
+        # Documented benchmark values in core_geochemistry.md and core_formation.md
+        d_n_a0 = compute_metal_silicate_partition_coefficient(:N, 1800.0, 1.0e8, 0.0, 0.05)
+        d_n_am4 = compute_metal_silicate_partition_coefficient(
+            :N, 1800.0, 1.0e8, -4.0, 0.05
+        )
+        d_s_am2 = compute_metal_silicate_partition_coefficient(
+            :S, 1800.0, 1.0e8, -2.0, 0.05
+        )
+        d_s_am4 = compute_metal_silicate_partition_coefficient(
+            :S, 1800.0, 1.0e8, -4.0, 0.05
+        )
+        d_c_b0 = compute_metal_silicate_partition_coefficient(:C, 1800.0, 1.0e8, -2.0, 0.0)
+        d_c_b31 = compute_metal_silicate_partition_coefficient(
+            :C, 1800.0, 1.0e8, -2.0, 0.31
+        )
+        d_n_b0 = compute_metal_silicate_partition_coefficient(:N, 1800.0, 1.0e8, -2.0, 0.0)
+        d_n_b31 = compute_metal_silicate_partition_coefficient(
+            :N, 1800.0, 1.0e8, -2.0, 0.31
+        )
+        d_h_b0 = compute_metal_silicate_partition_coefficient(:H, 1800.0, 1.0e8, -2.0, 0.0)
+        d_s_b0 = compute_metal_silicate_partition_coefficient(:S, 1800.0, 1.0e8, -2.0, 0.0)
+        d_h_c_lo = compute_metal_silicate_partition_coefficient(
+            :H, 1800.0, 1.0e8, -2.0, 0.10
+        )
+        d_h_c_hi = compute_metal_silicate_partition_coefficient(
+            :H, 2400.0, 30.0e9, -2.0, 0.10
+        )
+        @test isapprox(d_n_a0, 331.9; rtol=2.0e-3)
+        @test isapprox(d_n_am4, 4.31; rtol=3.0e-3)
+        @test isapprox(d_s_am2, 17.7; rtol=3.0e-3)
+        @test isapprox(d_s_am4, 2.51; rtol=3.0e-3)
+        @test isapprox(d_c_b0, 398.8; rtol=2.0e-3)
+        @test isapprox(d_c_b0, 399.0; rtol=2.0e-3)
+        @test isapprox(d_c_b31, 3.46; rtol=2.0e-3)
+        @test isapprox(d_n_b0, 44.7; rtol=3.0e-3)
+        @test isapprox(d_n_b31, 15.5; rtol=3.0e-3)
+        @test isapprox(d_c_b0 / d_n_b0, 8.93; rtol=3.0e-3)
+        @test isapprox(d_c_b31 / d_n_b31, 0.224; rtol=3.0e-3)
+        @test isapprox(d_h_b0, 0.0487; rtol=3.0e-3)
+        @test isapprox(d_s_b0, 8.98; rtol=3.0e-3)
+        @test isapprox(d_h_c_lo, 0.0523; rtol=3.0e-3)
+        @test isapprox(d_h_c_hi, 12.9; rtol=3.0e-3)
+
+        # Panel (f) 0-D closed-system core allocation at x_met = 0.095332622528, t_step = 1526.92792105 K -> T = 1650 K
+        x_met_f = 0.095332622528
+        x_sil_f = 1.0 - x_met_f
+        t_step_f = 1526.9279210488255
+        w_s_f, w_c_f = 0.05, 0.005
+        for _ in 1:5
+            ds_f = compute_metal_silicate_partition_coefficient(
+                :S, t_step_f, 5.0e7, -2.0, w_s_f; w_C=w_c_f
+            )
+            w_s_f = clamp((0.025 * ds_f) / (x_sil_f + x_met_f * ds_f), 0.0, 0.365)
+            ws_si_f =
+                Erebus._alloy_equilibrium_composition(t_step_f, -2.0, w_s_f, 0.05, w_c_f).w_Si
+            ccap_f = compute_alloy_carbon_saturation_ppmw(
+                t_step_f, 5.0e7, w_s_f; w_Si=ws_si_f
+            )
+            dc_f = compute_metal_silicate_partition_coefficient(
+                :C, t_step_f, 5.0e7, -2.0, w_s_f; w_C=w_c_f
+            )
+            w_c_f =
+                1.0e-6 * clamp((3500.0 * dc_f) / (x_sil_f + x_met_f * dc_f), 0.0, ccap_f)
+        end
+        ds_fin = compute_metal_silicate_partition_coefficient(
+            :S, 1650.0, 5.0e7, -2.0, w_s_f; w_C=w_c_f
+        )
+        dc_fin = compute_metal_silicate_partition_coefficient(
+            :C, 1650.0, 5.0e7, -2.0, w_s_f; w_C=w_c_f
+        )
+        dn_fin = compute_metal_silicate_partition_coefficient(
+            :N, 1650.0, 5.0e7, -2.0, w_s_f; w_C=w_c_f
+        )
+        dh_fin = compute_metal_silicate_partition_coefficient(
+            :H, 1650.0, 5.0e7, -2.0, w_s_f; w_C=w_c_f
+        )
+        @test isapprox(
+            100.0 * (x_met_f * ds_fin) / (x_sil_f + x_met_f * ds_fin), 81.6; atol=0.1
+        )
+        @test isapprox(
+            100.0 * (x_met_f * dc_fin) / (x_sil_f + x_met_f * dc_fin), 85.7; atol=0.1
+        )
+        @test isapprox(
+            100.0 * (x_met_f * dn_fin) / (x_sil_f + x_met_f * dn_fin), 76.7; atol=0.1
+        )
+        @test isapprox(
+            100.0 * (x_met_f * dh_fin) / (x_sil_f + x_met_f * dh_fin), 0.3; atol=0.06
+        )
+    end
+
+    @testset "Dynamic Alloy Saturation Ceilings (Tsuno 2018 & Speelmanns 2018)" begin
+        # Tsuno et al. (2018, GCA 238, 477) Eq. 3 exact canaries at 2073 K, 6 GPa, 5 wt% Ni
+        c_sat_0 = compute_alloy_carbon_saturation_ppmw(2073.0, 6.0e9, 0.0; alloy_ni_wt=0.05)
+        c_sat_19 = compute_alloy_carbon_saturation_ppmw(
+            2073.0, 6.0e9, 0.19; alloy_ni_wt=0.05
+        )
+        c_sat_30 = compute_alloy_carbon_saturation_ppmw(
+            2073.0, 6.0e9, 0.30; alloy_ni_wt=0.05
+        )
+        @test isapprox(c_sat_0, 57_760.0; rtol=5.0e-3)
+        @test isapprox(c_sat_19, 11_870.0; rtol=5.0e-3)
+        @test isapprox(c_sat_30, 3_970.0; rtol=5.0e-3)
+
+        # Speelmanns et al. (2018, GRL 45, 7434) Eq. 7 pressure and sulfur scaling
+        n_sat_1mpa = compute_alloy_nitrogen_saturation_ppmw(1750.0, 1.0e6, 0.0)
+        n_sat_100mpa = compute_alloy_nitrogen_saturation_ppmw(1750.0, 1.0e8, 0.0)
+        n_sat_6gpa = compute_alloy_nitrogen_saturation_ppmw(2273.0, 6.0e9, 0.0)
+        n_sat_6gpa_s = compute_alloy_nitrogen_saturation_ppmw(2273.0, 6.0e9, 0.25)
+        @test 2_000.0 < n_sat_1mpa < n_sat_100mpa < 5_000.0
+        @test isapprox(n_sat_6gpa, 61_460.0; rtol=5.0e-3)
+        @test n_sat_6gpa > 1.4 * n_sat_6gpa_s
+
+        @test_throws DomainError compute_alloy_carbon_saturation_ppmw(0.0, 1.0e9, 0.0)
+        @test_throws DomainError compute_alloy_carbon_saturation_ppmw(2000.0, -1.0, 0.0)
+        @test_throws DomainError compute_alloy_carbon_saturation_ppmw(2000.0, 1.0e9, 1.2)
+        @test_throws DomainError compute_alloy_nitrogen_saturation_ppmw(NaN, 1.0e9, 0.0)
+        @test_throws DomainError compute_alloy_nitrogen_saturation_ppmw(2000.0, 1.0e9, -0.1)
     end
 
     @testset "Setup Marker Metal Volatile Properties" begin
@@ -347,9 +784,9 @@ using JLD2
         # Set up a single marker with silicate melt and molten metal
         cfg = MetalPartitionConfig(;
             active=true,
-            model_carbon=:grewal2019,
-            model_nitrogen=:grewal2019,
-            model_hydrogen=:clesi2018,
+            model_carbon=:li2016,
+            model_nitrogen=:shi2022,
+            model_hydrogen=:tagawa2021,
             model_sulfur=:boujibar2014,
             equilibration_rate=1.0,
         )
@@ -436,15 +873,22 @@ using JLD2
         @test isapprox(M_N_final, M_N_init; rtol=1.0e-12)
         @test isapprox(M_S_final, M_S_init; rtol=1.0e-12)
 
-        # Unconstrained melt-frame equilibrium: C_met_eq = D · C_sil_melt_eq
-        w_S_calc = clamp(init_fe_S_ppm * 1.0e-6, 0.0, 0.365)
+        # Unconstrained coupled melt-frame equilibrium: D_i evaluated at converged marker state
+        w_S_eq = clamp(Xfe_S_m[1] * 1.0e-6, 0.0, 0.365)
+        w_C_eq = clamp(Xfe_C_m[1] * 1.0e-6, 0.0, 0.20)
+        w_H2O_melt_eq = clamp(XH2Om[1] / F_melt, 0.0, 100.0)
         D_C_test = compute_metal_silicate_partition_coefficient(
             :C,
             T_val,
             P_val,
             fO2_val,
-            w_S_calc;
+            w_S_eq;
             model=cfg.model_carbon,
+            silicate_nbot=cfg.silicate_nbot,
+            alloy_ni_wt=cfg.alloy_ni_wt,
+            w_C=w_C_eq,
+            w_H2O_wtpct=w_H2O_melt_eq,
+            non_henrian_carbon=cfg.non_henrian_carbon,
             D_min=cfg.D_min,
             D_max=cfg.D_max,
         )
@@ -453,8 +897,11 @@ using JLD2
             T_val,
             P_val,
             fO2_val,
-            w_S_calc;
+            w_S_eq;
             model=cfg.model_nitrogen,
+            silicate_nbot=cfg.silicate_nbot,
+            alloy_ni_wt=cfg.alloy_ni_wt,
+            w_C=w_C_eq,
             D_min=cfg.D_min,
             D_max=cfg.D_max,
         )
@@ -463,8 +910,11 @@ using JLD2
             T_val,
             P_val,
             fO2_val,
-            w_S_calc;
+            w_S_eq;
             model=cfg.model_sulfur,
+            silicate_nbot=cfg.silicate_nbot,
+            alloy_ni_wt=cfg.alloy_ni_wt,
+            w_C=w_C_eq,
             D_min=cfg.D_min,
             D_max=cfg.D_max,
         )
@@ -473,21 +923,158 @@ using JLD2
             T_val,
             P_val,
             fO2_val,
-            w_S_calc;
+            w_S_eq;
             model=cfg.model_hydrogen,
+            silicate_nbot=cfg.silicate_nbot,
+            alloy_ni_wt=cfg.alloy_ni_wt,
+            w_C=w_C_eq,
+            w_H2O_wtpct=w_H2O_melt_eq,
             D_min=cfg.D_min,
             D_max=cfg.D_max,
         )
 
-        @test isapprox(Xfe_C_m[1], D_C_test * (XCm[1] / F_melt); rtol=1.0e-12)
-        @test isapprox(Xfe_N_m[1], D_N_test * (XNm[1] / F_melt); rtol=1.0e-12)
-        @test isapprox(Xfe_S_m[1], D_S_test * (XSm[1] / F_melt); rtol=1.0e-12)
-        @test isapprox(Xfe_H_m[1], D_H_test * ((XH2Om[1] * f_H) / F_melt); rtol=1.0e-12)
+        @test isapprox(Xfe_C_m[1], D_C_test * (XCm[1] / F_melt); rtol=1.0e-7)
+        @test isapprox(Xfe_N_m[1], D_N_test * (XNm[1] / F_melt); rtol=1.0e-7)
+        @test isapprox(Xfe_S_m[1], D_S_test * (XSm[1] / F_melt); rtol=1.0e-7)
+        @test isapprox(Xfe_H_m[1], D_H_test * ((XH2Om[1] * f_H) / F_melt); rtol=1.0e-7)
 
         # Direct analytical verification from M_tot / (m_sil * F_melt + m_met * D)
         C_sil_melt_C_expected = M_C_init / (m_sil * F_melt + m_met * D_C_test)
-        @test isapprox(Xfe_C_m[1], D_C_test * C_sil_melt_C_expected; rtol=1.0e-12)
-        @test isapprox(XCm[1], F_melt * C_sil_melt_C_expected; rtol=1.0e-12)
+        @test isapprox(Xfe_C_m[1], D_C_test * C_sil_melt_C_expected; rtol=1.0e-7)
+        @test isapprox(XCm[1], F_melt * C_sil_melt_C_expected; rtol=1.0e-7)
+
+        # Idempotence of coupled fixed-point solve: a second alpha=1.0 call leaves state invariant
+        snap_before_2nd = (
+            XH2Om[1], XCm[1], XNm[1], XSm[1], Xfe_H_m[1], Xfe_C_m[1], Xfe_N_m[1], Xfe_S_m[1]
+        )
+        equilibrate_metal_silicate_volatiles!(
+            m,
+            F_fe,
+            F_melt,
+            T_val,
+            P_val,
+            fO2_val,
+            Xfe_bulk,
+            Xfem,
+            XH2Om,
+            XCm,
+            XNm,
+            XSm,
+            Xfe_H_m,
+            Xfe_C_m,
+            Xfe_N_m,
+            Xfe_S_m,
+            cfg;
+            rho_silicate=rho_sil,
+            rho_metal=rho_met,
+            equilibration_fraction=1.0,
+        )
+        snap_after_2nd = (
+            XH2Om[1], XCm[1], XNm[1], XSm[1], Xfe_H_m[1], Xfe_C_m[1], Xfe_N_m[1], Xfe_S_m[1]
+        )
+        for k in 1:8
+            @test isapprox(snap_after_2nd[k], snap_before_2nd[k]; rtol=1.0e-8)
+        end
+
+        # Seeded 600-state randomized idempotence & convergence across all 3 model regimes
+        rng_idem = MersenneTwister(9801)
+        cfgs_idem = (
+            MetalPartitionConfig(; active=true),
+            MetalPartitionConfig(; active=true, non_henrian_carbon=true),
+            MetalPartitionConfig(;
+                active=true,
+                model_carbon=:chi2014,
+                model_nitrogen=:grewal2021,
+                model_hydrogen=:clesi2018,
+                model_sulfur=:suer2017,
+            ),
+        )
+        max_idem_rel = 0.0
+        for cfg_id in cfgs_idem
+            for _ in 1:200
+                T_r = 1300.0 + 1500.0 * rand(rng_idem)
+                P_r = 10.0^(6.0 + 4.0 * rand(rng_idem))
+                dIW_r = -5.5 + 5.5 * rand(rng_idem)
+                Fm_r = 0.02 + 0.98 * rand(rng_idem)
+                Ffe_r = 0.10 + 0.90 * rand(rng_idem)
+                xfe_r = [0.02 + 0.50 * rand(rng_idem)]
+                xfem_r = [xfe_r[1] * Ffe_r]
+                xh2o_r = [3.0 * rand(rng_idem)]
+                xc_r = [10.0^(1.0 + 4.0 * rand(rng_idem))]
+                xn_r = [10.0^(0.5 + 3.5 * rand(rng_idem))]
+                xs_r = [10.0^(1.5 + 4.3 * rand(rng_idem))]
+                mh_r = [100.0 * rand(rng_idem)]
+                mc_r = [5000.0 * rand(rng_idem)]
+                mn_r = [1000.0 * rand(rng_idem)]
+                ms_r = [50000.0 * rand(rng_idem)]
+                equilibrate_metal_silicate_volatiles!(
+                    1,
+                    Ffe_r,
+                    Fm_r,
+                    T_r,
+                    P_r,
+                    dIW_r,
+                    xfe_r,
+                    xfem_r,
+                    xh2o_r,
+                    xc_r,
+                    xn_r,
+                    xs_r,
+                    mh_r,
+                    mc_r,
+                    mn_r,
+                    ms_r,
+                    cfg_id;
+                    equilibration_fraction=1.0,
+                )
+                st1 = (
+                    xh2o_r[1], xc_r[1], xn_r[1], xs_r[1], mh_r[1], mc_r[1], mn_r[1], ms_r[1]
+                )
+                equilibrate_metal_silicate_volatiles!(
+                    1,
+                    Ffe_r,
+                    Fm_r,
+                    T_r,
+                    P_r,
+                    dIW_r,
+                    xfe_r,
+                    xfem_r,
+                    xh2o_r,
+                    xc_r,
+                    xn_r,
+                    xs_r,
+                    mh_r,
+                    mc_r,
+                    mn_r,
+                    ms_r,
+                    cfg_id;
+                    equilibration_fraction=1.0,
+                )
+                st2 = (
+                    xh2o_r[1], xc_r[1], xn_r[1], xs_r[1], mh_r[1], mc_r[1], mn_r[1], ms_r[1]
+                )
+                for (v1, v2) in zip(st1, st2)
+                    max_idem_rel = max(max_idem_rel, abs(v2 - v1) / max(abs(v2), 1.0e-6))
+                end
+            end
+        end
+        @test max_idem_rel <= 1.0e-8
+
+        # Verify explicit non-convergence indicator when _max_iter = 1 on a coupled state
+        _, _, conv_cap1 = Erebus._solve_coupled_volatile_targets(
+            2000.0,
+            2.0e9,
+            -2.0,
+            0.5,
+            2400.0,
+            1400.0,
+            (2.0e4, 5.0e3, 3.0e3, 100.0),
+            (0.0, 0.0, 0.0, 0.0),
+            (true, true, true, true),
+            cfg;
+            _max_iter=1,
+        )
+        @test !conv_cap1
 
         # Silicate concentrations must have dropped accordingly
         @test XCm[1] < init_C_ppm
@@ -583,7 +1170,11 @@ using JLD2
         M_C_tot = m_sil * init_C_sil + m_met * init_C_met
 
         cfg = MetalPartitionConfig(;
-            active=true, model_carbon=:constant, D_C_const=500.0, equilibration_rate=1.0
+            active=true,
+            model_carbon=:constant,
+            D_C_const=500.0,
+            dynamic_saturation_caps=false,
+            equilibration_rate=1.0,
         )
 
         Xfe_bulk = [phi_fe_bulk]
@@ -685,6 +1276,7 @@ using JLD2
             D_C_const=0.01,
             model_hydrogen=:constant,
             D_H_const=0.001,
+            dynamic_saturation_caps=false,
             equilibration_rate=1.0,
         )
 
@@ -776,6 +1368,7 @@ using JLD2
             D_S_const=1000.0,
             model_hydrogen=:constant,
             D_H_const=1000.0,
+            dynamic_saturation_caps=false,
             equilibration_rate=1.0,
         )
 
@@ -963,6 +1556,127 @@ using JLD2
         @test isapprox(XSm[1], expected_sil_S_dual; rtol=1.0e-12)
         @test isapprox(m_sil * XSm[1] + m_met * Xfe_S_m[1], M_S_dual_tot; rtol=1.0e-12)
         @test get_metal_silicate_cap_warning_count() == 4
+
+        # Dynamic coupled S -> C saturation suppression on first pass from S-free initial metal
+        cfg_dyn_cap = MetalPartitionConfig(;
+            active=true, dynamic_saturation_caps=true, equilibration_rate=1.0
+        )
+        XCm_d = [2.5e4]
+        XSm_d = [1.8e5]
+        XH2Om_d = [0.2]
+        XNm_d = [2.0e3]
+        Xfe_H_d = [0.0]
+        Xfe_C_d = [0.0]
+        Xfe_N_d = [0.0]
+        Xfe_S_d = [0.0]
+        M_C_d0 = m_sil * XCm_d[1]
+        M_S_d0 = m_sil * XSm_d[1]
+        equilibrate_metal_silicate_volatiles!(
+            m,
+            0.9,
+            0.5,
+            2073.0,
+            6.0e9,
+            -1.5,
+            Xfe_bulk,
+            Xfem,
+            XH2Om_d,
+            XCm_d,
+            XNm_d,
+            XSm_d,
+            Xfe_H_d,
+            Xfe_C_d,
+            Xfe_N_d,
+            Xfe_S_d,
+            cfg_dyn_cap;
+            rho_silicate=rho_sil,
+            rho_metal=rho_met,
+            equilibration_fraction=1.0,
+        )
+        w_S_d_eq = clamp(Xfe_S_d[1] * 1.0e-6, 0.0, 0.365)
+        w_C_d_eq = clamp(Xfe_C_d[1] * 1.0e-6, 0.0, 0.20)
+        w_Si_d_eq = Erebus._alloy_equilibrium_composition(
+            2073.0, -1.5, w_S_d_eq, cfg_dyn_cap.alloy_ni_wt, w_C_d_eq
+        ).w_Si
+        c_cap_expected = compute_alloy_carbon_saturation_ppmw(
+            2073.0, 6.0e9, w_S_d_eq; alloy_ni_wt=cfg_dyn_cap.alloy_ni_wt, w_Si=w_Si_d_eq
+        )
+        @test 0.20 < w_S_d_eq <= 0.365
+        @test isapprox(Xfe_C_d[1], c_cap_expected; rtol=1.0e-6)
+        @test Xfe_C_d[1] < 1.5e4
+        @test isapprox(m_sil * XCm_d[1] + m_met * Xfe_C_d[1], M_C_d0; rtol=1.0e-12)
+        @test isapprox(m_sil * XSm_d[1] + m_met * Xfe_S_d[1], M_S_d0; rtol=1.0e-12)
+
+        # Reduced-silicon suppression of dynamic alloy carbon ceiling at ΔIW = -5.5 vs -1.0
+        cfg_si_cap = MetalPartitionConfig(;
+            active=true,
+            model_carbon=:constant,
+            D_C_const=1000.0,
+            dynamic_saturation_caps=true,
+            equilibration_rate=1.0,
+        )
+        XCm_ox = [7.0e4]
+        XSm_ox = [0.0]
+        Xfe_H_ox, Xfe_C_ox, Xfe_N_ox, Xfe_S_ox = [0.0], [0.0], [0.0], [0.0]
+        equilibrate_metal_silicate_volatiles!(
+            m,
+            0.9,
+            0.5,
+            2400.0,
+            4.0e9,
+            -1.0,
+            Xfe_bulk,
+            Xfem,
+            [0.0],
+            XCm_ox,
+            nothing,
+            XSm_ox,
+            Xfe_H_ox,
+            Xfe_C_ox,
+            Xfe_N_ox,
+            Xfe_S_ox,
+            cfg_si_cap;
+            rho_silicate=rho_sil,
+            rho_metal=rho_met,
+            equilibration_fraction=1.0,
+        )
+        XCm_red = [7.0e4]
+        XSm_red = [0.0]
+        Xfe_H_red, Xfe_C_red, Xfe_N_red, Xfe_S_red = [0.0], [0.0], [0.0], [0.0]
+        M_C_red0 = m_sil * XCm_red[1]
+        equilibrate_metal_silicate_volatiles!(
+            m,
+            0.9,
+            0.5,
+            2400.0,
+            4.0e9,
+            -5.5,
+            Xfe_bulk,
+            Xfem,
+            [0.0],
+            XCm_red,
+            nothing,
+            XSm_red,
+            Xfe_H_red,
+            Xfe_C_red,
+            Xfe_N_red,
+            Xfe_S_red,
+            cfg_si_cap;
+            rho_silicate=rho_sil,
+            rho_metal=rho_met,
+            equilibration_fraction=1.0,
+        )
+        w_C_red_eq = clamp(Xfe_C_red[1] * 1.0e-6, 0.0, 0.20)
+        w_Si_red = Erebus._alloy_equilibrium_composition(
+            2400.0, -5.5, 0.0, cfg_si_cap.alloy_ni_wt, w_C_red_eq
+        ).w_Si
+        c_cap_red_expected = compute_alloy_carbon_saturation_ppmw(
+            2400.0, 4.0e9, 0.0; alloy_ni_wt=cfg_si_cap.alloy_ni_wt, w_Si=w_Si_red
+        )
+        @test w_Si_red > 0.05
+        @test isapprox(Xfe_C_red[1], c_cap_red_expected; rtol=1.0e-6)
+        @test Xfe_C_red[1] < 0.75 * Xfe_C_ox[1]
+        @test isapprox(m_sil * XCm_red[1] + m_met * Xfe_C_red[1], M_C_red0; rtol=1.0e-12)
     end
 
     @testset "Metal-Silicate Domain Validation Contracts" begin
@@ -1501,8 +2215,8 @@ using JLD2
                 ),
                 metal_partition=MetalPartitionConfig(;
                     active=true,
-                    model_carbon=:grewal2019,
-                    model_nitrogen=:grewal2019,
+                    model_carbon=:li2016,
+                    model_nitrogen=:shi2022,
                     initial_metal_c_ppm=10.0,
                     initial_metal_n_ppm=2.0,
                     initial_metal_s_ppm=10000.0,
@@ -1542,6 +2256,119 @@ using JLD2
             res_resume = run_simulation(cfg_resume)
             @test res_resume isa SimulationState
             @test isfile(ckpt2)
+
+            # Verify JLD2 checkpoint configuration reconstruction (_upgrade_reconstructed_config)
+            upgraded_cfg = Erebus._upgrade_reconstructed_config(cfg)
+            @test upgraded_cfg isa SimulationConfig
+            @test upgraded_cfg.metal_partition.model_carbon === :li2016
+            @test Erebus._upgrade_reconstructed_config("not_a_cfg") === nothing
+
+            legacy_mp = (;
+                active=true,
+                model_carbon=:grewal2019,
+                model_nitrogen=:grewal2019,
+                model_hydrogen=:clesi2018,
+                model_sulfur=:boujibar2014,
+                D_C_const=420.0,
+            )
+            legacy_raw = (;
+                grid=cfg.grid,
+                geometry=cfg.geometry,
+                time=cfg.time,
+                volatiles=cfg.volatiles,
+                metal_partition=legacy_mp,
+            )
+            upgraded_legacy = @test_logs (
+                :warn,
+                "Checkpoint metal_partition.model_carbon=:grewal2019 mapped to :li2016",
+            ) (
+                :warn,
+                "Checkpoint metal_partition.model_nitrogen=:grewal2019 mapped to :shi2022",
+            ) (
+                :warn,
+                "Checkpoint metal_partition.model_hydrogen=:clesi2018 now evaluates calibrated Clesi et al. (2018) equations",
+            ) (
+                :warn,
+                "Checkpoint metal_partition.model_sulfur=:boujibar2014 now evaluates calibrated Boujibar et al. (2014) equations",
+            ) Erebus._upgrade_reconstructed_config(legacy_raw)
+            @test upgraded_legacy isa SimulationConfig
+            @test upgraded_legacy.metal_partition.model_carbon === :li2016
+            @test upgraded_legacy.metal_partition.model_nitrogen === :shi2022
+            @test upgraded_legacy.metal_partition.model_hydrogen === :clesi2018
+            @test isapprox(upgraded_legacy.metal_partition.D_C_const, 420.0; atol=1.0e-12)
+            @test isapprox(upgraded_legacy.metal_partition.silicate_nbot, 2.2; atol=1.0e-12)
+            @test !upgraded_legacy.metal_partition.dynamic_saturation_caps
+
+            fischer_raw = (;
+                grid=cfg.grid,
+                geometry=cfg.geometry,
+                time=cfg.time,
+                volatiles=cfg.volatiles,
+                metal_partition=(; active=true, model_carbon=:fischer2020),
+            )
+            upgraded_fischer = @test_logs (
+                :warn,
+                "Checkpoint metal_partition.model_carbon=:fischer2020 mapped to :li2016",
+            ) Erebus._upgrade_reconstructed_config(fischer_raw)
+            @test upgraded_fischer.metal_partition.model_carbon === :li2016
+            @test !upgraded_fischer.metal_partition.dynamic_saturation_caps
+
+            # Authentic JLD2 ReconstructedMutable checkpoint deserialization and restart guard
+            ckpt_recon = joinpath(output_dir, "reconstructed_schema.jld2")
+            raw_ckpt1 = JLD2.load(ckpt1)
+            m_old = Module(:PreCalibSchemaMock)
+            Core.eval(m_old, :(struct PreCalibMP
+                active::Bool
+                model_carbon::Symbol
+                model_nitrogen::Symbol
+                model_hydrogen::Symbol
+                model_sulfur::Symbol
+                D_C_const::Float64
+            end))
+            Core.eval(m_old, :(struct PreCalibCfg
+                grid::Any
+                geometry::Any
+                time::Any
+                thermodynamics::Any
+                melting::Any
+                coreformation::Any
+                volatiles::Any
+                metal_partition::PreCalibMP
+                output::Any
+            end))
+            old_mp_inst = Base.invokelatest(
+                Base.invokelatest(getfield, m_old, :PreCalibMP),
+                true,
+                :grewal2019,
+                :grewal2019,
+                :tagawa2021,
+                :suer2017,
+                500.0,
+            )
+            old_cfg_inst = Base.invokelatest(
+                Base.invokelatest(getfield, m_old, :PreCalibCfg),
+                cfg.grid,
+                cfg.geometry,
+                cfg.time,
+                cfg.thermodynamics,
+                cfg.melting,
+                cfg.coreformation,
+                cfg.volatiles,
+                old_mp_inst,
+                cfg.output,
+            )
+            raw_ckpt1["cfg"] = old_cfg_inst
+            JLD2.save(ckpt_recon, raw_ckpt1)
+            _, _, saved_no_override = load_simulation_state(ckpt_recon)
+            @test !saved_no_override.metal_partition.dynamic_saturation_caps
+            @test_throws Erebus.CheckpointError load_simulation_state(
+                ckpt_recon; cfg=cfg_resume, force_restart_config=false
+            )
+            st_forced, _, eff_up = load_simulation_state(
+                ckpt_recon; cfg=cfg_resume, force_restart_config=true
+            )
+            @test st_forced isa SimulationState
+            @test eff_up.metal_partition.dynamic_saturation_caps
         finally
             rm(output_dir; recursive=true, force=true)
         end

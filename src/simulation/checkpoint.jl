@@ -1192,6 +1192,94 @@ function _restored_fixed_tk(cfg::SimulationConfig, data)
 end
 
 """
+Check whether a deserialized checkpoint `cfg` contains an active `metal_partition` section
+whose struct layout predates `MetalPartitionConfig`.
+
+# Arguments
+- `raw_cfg`: Deserialized `"cfg"` entry from a JLD2 checkpoint archive.
+- `target_cfg`: Optional restart `SimulationConfig`.
+
+# Returns
+- `Bool`: `true` if `raw_cfg` has a reconstructed `metal_partition` section and partitioning is active.
+"""
+function _has_reconstructed_active_metal_partition(
+    raw_cfg, target_cfg::Union{Nothing,SimulationConfig}
+)::Bool
+    raw_cfg isa SimulationConfig && return false
+    props = propertynames(raw_cfg)
+    :metal_partition in props || return false
+    raw_mp = getproperty(raw_cfg, :metal_partition)
+    raw_mp isa MetalPartitionConfig && return false
+    mp_props = propertynames(raw_mp)
+    saved_active = (:active in mp_props) ? Bool(getproperty(raw_mp, :active)) : false
+    target_active = target_cfg !== nothing && target_cfg.metal_partition.active
+    return saved_active || target_active
+end
+
+"""
+Upgrade a JLD2-reconstructed `SimulationConfig` object to the current struct layout.
+
+# Arguments
+- `raw_cfg`: Deserialized `"cfg"` entry from a JLD2 checkpoint archive.
+
+# Returns
+- `SimulationConfig` when `raw_cfg` is a valid or reconstructible configuration, or `nothing`.
+"""
+function _upgrade_reconstructed_config(raw_cfg)
+    raw_cfg isa SimulationConfig && return raw_cfg
+    props = propertynames(raw_cfg)
+    all(k -> k in props, (:grid, :geometry, :time)) || return nothing
+
+    def = SimulationConfig()
+    sec_pairs = Pair{Symbol,Any}[]
+    for sec_name in fieldnames(SimulationConfig)
+        def_sec = getfield(def, sec_name)
+        SecType = typeof(def_sec)
+        if sec_name in props
+            raw_sec = getproperty(raw_cfg, sec_name)
+            if raw_sec isa SecType
+                push!(sec_pairs, sec_name => raw_sec)
+            else
+                sec_props = propertynames(raw_sec)
+                kw_pairs = Pair{Symbol,Any}[]
+                mp_active =
+                    sec_name === :metal_partition &&
+                    (:active in sec_props) &&
+                    Bool(getproperty(raw_sec, :active))
+                for fn in fieldnames(SecType)
+                    if fn in sec_props
+                        val = getproperty(raw_sec, fn)
+                        if sec_name === :metal_partition
+                            if fn === :model_carbon && val in (:grewal2019, :fischer2020)
+                                @warn "Checkpoint metal_partition.model_carbon=:$val mapped to :li2016"
+                                val = :li2016
+                            elseif fn === :model_nitrogen && val === :grewal2019
+                                @warn "Checkpoint metal_partition.model_nitrogen=:grewal2019 mapped to :shi2022"
+                                val = :shi2022
+                            elseif mp_active && fn === :model_hydrogen && val === :clesi2018
+                                @warn "Checkpoint metal_partition.model_hydrogen=:clesi2018 now evaluates calibrated Clesi et al. (2018) equations"
+                            elseif mp_active &&
+                                fn === :model_sulfur &&
+                                val === :boujibar2014
+                                @warn "Checkpoint metal_partition.model_sulfur=:boujibar2014 now evaluates calibrated Boujibar et al. (2014) equations"
+                            end
+                        end
+                        push!(kw_pairs, fn => val)
+                    elseif sec_name === :metal_partition && fn === :dynamic_saturation_caps
+                        # Preserve fixed saturation caps when loading checkpoints saved without dynamic_saturation_caps
+                        push!(kw_pairs, :dynamic_saturation_caps => false)
+                    end
+                end
+                push!(sec_pairs, sec_name => SecType(; kw_pairs...))
+            end
+        else
+            push!(sec_pairs, sec_name => def_sec)
+        end
+    end
+    return SimulationConfig(; sec_pairs...)
+end
+
+"""
     load_simulation_state(path::AbstractString; force_restart_config::Bool=false, current_cfg::Union{Nothing,SimulationConfig}=nothing)
 
 Load simulation state, coordinates, and saved configuration from a schema version 2 checkpoint archive.
@@ -1233,12 +1321,16 @@ function load_simulation_state(
             throw(CheckpointError("Missing required checkpoint key: '$req'"))
     end
 
-    data["cfg"] isa SimulationConfig ||
+    cfg_saved = _upgrade_reconstructed_config(data["cfg"])
+    cfg_saved isa SimulationConfig ||
         throw(CheckpointError("Invalid 'cfg' payload in checkpoint archive"))
-    cfg_saved = data["cfg"]
 
     if target_cfg !== nothing
         diffs = compare_restart_configs(cfg_saved, target_cfg)
+        if _has_reconstructed_active_metal_partition(data["cfg"], target_cfg) &&
+            !("metal_partition.schema" in diffs)
+            push!(diffs, "metal_partition.schema")
+        end
         if !isempty(diffs)
             # Grid geometry and dimension mismatches cannot be overridden (unsupported regridding)
             grid_diffs = filter(

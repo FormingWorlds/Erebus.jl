@@ -2644,3 +2644,138 @@ test_name = "test_validation_sphere_l16_3d.jl"
 page = "validation/sphere_l16_3d.md"
 number = "140.0"
 test_name = "test_validation_sphere_l16_3d.jl"
+
+[[entry]]
+page = "reference/benchmarks/core_geochemistry.md"
+number = "2000"
+test_name = "test_core_volatile_partitioning.jl"
+
+[[entry]]
+page = "reference/benchmarks/core_geochemistry.md"
+number = "1800"
+test_name = "test_core_volatile_partitioning.jl"
+
+[[entry]]
+page = "reference/benchmarks/core_geochemistry.md"
+number = "0.31"
+test_name = "test_core_volatile_partitioning.jl"
+
+[[entry]]
+page = "reference/benchmarks/core_geochemistry.md"
+number = "331.9"
+test_name = "test_core_volatile_partitioning.jl"
+
+[[entry]]
+page = "reference/benchmarks/core_geochemistry.md"
+number = "4.31"
+test_name = "test_core_volatile_partitioning.jl"
+
+[[entry]]
+page = "reference/benchmarks/core_geochemistry.md"
+number = "17.7"
+test_name = "test_core_volatile_partitioning.jl"
+
+[[entry]]
+page = "reference/benchmarks/core_geochemistry.md"
+number = "2.51"
+test_name = "test_core_volatile_partitioning.jl"
+
+[[entry]]
+page = "reference/benchmarks/core_geochemistry.md"
+number = "398.8"
+test_name = "test_core_volatile_partitioning.jl"
+
+[[entry]]
+page = "reference/benchmarks/core_geochemistry.md"
+number = "3.46"
+test_name = "test_core_volatile_partitioning.jl"
+
+[[entry]]
+page = "reference/benchmarks/core_geochemistry.md"
+number = "44.7"
+test_name = "test_core_volatile_partitioning.jl"
+
+[[entry]]
+page = "reference/benchmarks/core_geochemistry.md"
+number = "15.5"
+test_name = "test_core_volatile_partitioning.jl"
+
+[[entry]]
+page = "reference/benchmarks/core_geochemistry.md"
+number = "8.93"
+test_name = "test_core_volatile_partitioning.jl"
+
+[[entry]]
+page = "reference/benchmarks/core_geochemistry.md"
+number = "0.224"
+test_name = "test_core_volatile_partitioning.jl"
+
+[[entry]]
+page = "reference/benchmarks/core_geochemistry.md"
+number = "0.0523"
+test_name = "test_core_volatile_partitioning.jl"
+
+[[entry]]
+page = "reference/benchmarks/core_geochemistry.md"
+number = "12.9"
+test_name = "test_core_volatile_partitioning.jl"
+
+[[entry]]
+page = "reference/benchmarks/core_geochemistry.md"
+number = "81.6"
+test_name = "test_core_volatile_partitioning.jl"
+
+[[entry]]
+page = "reference/benchmarks/core_geochemistry.md"
+number = "85.7"
+test_name = "test_core_volatile_partitioning.jl"
+
+[[entry]]
+page = "reference/benchmarks/core_geochemistry.md"
+number = "76.7"
+test_name = "test_core_volatile_partitioning.jl"
+
+[[entry]]
+page = "reference/benchmarks/core_geochemistry.md"
+number = "0.3"
+test_name = "test_core_volatile_partitioning.jl"
+
+[[entry]]
+page = "explanations/core_formation.md"
+number = "1800"
+test_name = "test_core_volatile_partitioning.jl"
+
+[[entry]]
+page = "explanations/core_formation.md"
+number = "0.31"
+test_name = "test_core_volatile_partitioning.jl"
+
+[[entry]]
+page = "explanations/core_formation.md"
+number = "399"
+test_name = "test_core_volatile_partitioning.jl"
+
+[[entry]]
+page = "explanations/core_formation.md"
+number = "3.46"
+test_name = "test_core_volatile_partitioning.jl"
+
+[[entry]]
+page = "explanations/core_formation.md"
+number = "44.7"
+test_name = "test_core_volatile_partitioning.jl"
+
+[[entry]]
+page = "explanations/core_formation.md"
+number = "15.5"
+test_name = "test_core_volatile_partitioning.jl"
+
+[[entry]]
+page = "explanations/core_formation.md"
+number = "0.0487"
+test_name = "test_core_volatile_partitioning.jl"
+
+[[entry]]
+page = "explanations/core_formation.md"
+number = "8.98"
+test_name = "test_core_volatile_partitioning.jl"

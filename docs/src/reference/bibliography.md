@@ -233,25 +233,85 @@ The mathematical foundations, constitutive formulations, and numerical technique
 
 ## Metal-Silicate Volatile Partitioning and Geochemistry
 
-- **Grewal, D. S., Dasgupta, R., Sun, C., Tsuno, K., & Costin, G. (2019a)**. Delivery of carbon, nitrogen, and sulfur to the silicate Earth by a giant impact. *Science Advances*, 5(1), eaau3669.  
-  [https://doi.org/10.1126/sciadv.aau3669](https://doi.org/10.1126/sciadv.aau3669)  
-  *Experimental parameterization of carbon, nitrogen, and sulfur partitioning between liquid metal and silicate melt as a function of temperature, pressure, oxygen fugacity, and alloy composition.*
-
-- **Grewal, D. S., Dasgupta, R., Holmes, A. K., Costin, G., Li, Y., & Tsuno, K. (2019b)**. The fate of nitrogen during core-mantle separation on Earth. *Geochimica et Cosmochimica Acta*, 251, 87-115.  
-  [https://doi.org/10.1016/j.gca.2019.02.009](https://doi.org/10.1016/j.gca.2019.02.009)  
-  *Experimental investigation of nitrogen solubility and metal-silicate partitioning under graphite-saturated conditions during terrestrial core-mantle separation.*
-
-- **Fischer, R. A., Cottrell, E., Hauri, E., Lee, K. K. M., & Le Voyer, M. (2020)**. The carbon content of Earth and its core. *Proceedings of the National Academy of Sciences*, 117(16), 8743-8749.  
-  [https://doi.org/10.1073/pnas.1919930117](https://doi.org/10.1073/pnas.1919930117)  
-  *High-pressure and high-temperature laser-heated diamond anvil cell measurements of carbon partitioning between metallic liquid and molten silicate.*
-
-- **Clesi, V., Bouhifd, M. A., Bolfan-Casanova, N., Manthilake, G., Schiavi, F., Raepsaet, C., Bureau, H., Khodja, H., & Andrault, D. (2018)**. Low hydrogen contents in the cores of terrestrial planets. *Science Advances*, 4(3), e1701876.  
-  [https://doi.org/10.1126/sciadv.1701876](https://doi.org/10.1126/sciadv.1701876)  
-  *Experimental determination of hydrogen partitioning between liquid iron and silicate melt at low pressures relevant to planetesimals and protoplanetary embryos.*
+- **Blanchard, I., Rubie, D. C., Jennings, E. S., Franchi, I. A., Zhao, X., Petitgirard, S., Miyajima, N., Jacobson, S. A., & Morbidelli, A. (2022)**. The metal-silicate partitioning of carbon during Earth's accretion and its distribution in the early Solar System. *Earth and Planetary Science Letters*, 580, 117374.  
+  [https://doi.org/10.1016/j.epsl.2022.117374](https://doi.org/10.1016/j.epsl.2022.117374)  
+  *Laser-heated diamond anvil cell experiments up to 71 GPa and 4100 K constraining mixed-valence divalent and tetravalent carbon partitioning between liquid iron and silicate melt.*
 
 - **Boujibar, A., Andrault, D., Bouhifd, M. A., Bolfan-Casanova, N., Devidal, J.-L., & Trcera, N. (2014)**. Metal-silicate partitioning of sulphur, new experimental and thermodynamic constraints on planetary accretion. *Earth and Planetary Science Letters*, 391, 42-54.  
   [https://doi.org/10.1016/j.epsl.2014.01.021](https://doi.org/10.1016/j.epsl.2014.01.021)  
-  *Empirical parameterization of sulfur partitioning between metallic liquid and silicate melt as a function of temperature, pressure, and oxygen fugacity.*
+  *Experimental dataset and multicomponent alloy activity model for sulfur partitioning between metallic liquid and peridotitic silicate melt across 0 to 25 GPa.*
+
+- **Chi, H., Dasgupta, R., Duncan, M. S., & Shimizu, N. (2014)**. Partitioning of carbon between Fe-rich alloy melt and silicate melt in a magma ocean - Implications for the abundance and origin of volatiles in Earth, Mars, and the Moon. *Geochimica et Cosmochimica Acta*, 139, 447-471.  
+  [https://doi.org/10.1016/j.gca.2014.04.046](https://doi.org/10.1016/j.gca.2014.04.046)  
+  *Graphite-saturated piston-cylinder and multi-anvil measurements constraining pressure, temperature, oxygen fugacity, nickel, and melt polymerization controls on carbon partitioning.*
+
+- **Clesi, V., Bouhifd, M. A., Bolfan-Casanova, N., Manthilake, G., Schiavi, F., Raepsaet, C., Bureau, H., Khodja, H., & Andrault, D. (2018)**. Low hydrogen contents in the cores of terrestrial planets. *Science Advances*, 4(3), e1701876.  
+  [https://doi.org/10.1126/sciadv.1701876](https://doi.org/10.1126/sciadv.1701876)  
+  *Multi-anvil measurements and Wagner alloy interaction formalism establishing lithophile hydrogen partitioning at low to moderate magma-ocean pressures.*
+
+- **Dasgupta, R., Pathak, D., & Maurice, M. (2024)**. A framework for the origin and deep cycles of volatiles in rocky exoplanets. *Reviews in Mineralogy and Geochemistry*, 90, 323-373.  
+  [https://doi.org/10.2138/rmg.2024.90.10](https://doi.org/10.2138/rmg.2024.90.10)  
+  *Synthesis of experimental metal-silicate and melt-atmosphere partitioning laws for hydrogen, carbon, nitrogen, and sulfur across planetesimal to super-Earth magma oceans.*
+
+- **Grewal, D. S., Dasgupta, R., Sun, C., Tsuno, K., & Costin, G. (2019a)**. Delivery of carbon, nitrogen, and sulfur to the silicate Earth by a giant impact. *Science Advances*, 5(1), eaau3669.  
+  [https://doi.org/10.1126/sciadv.aau3669](https://doi.org/10.1126/sciadv.aau3669)  
+  *Experimental parameterization of alloy sulfur suppression of carbon solubility and carbon-nitrogen-sulfur partitioning between liquid metal and silicate melt.*
+
+- **Grewal, D. S., Dasgupta, R., Holmes, A. K., Costin, G., Li, Y., & Tsuno, K. (2019b)**. The fate of nitrogen during core-mantle separation on Earth. *Geochimica et Cosmochimica Acta*, 251, 87-115.  
+  [https://doi.org/10.1016/j.gca.2019.02.009](https://doi.org/10.1016/j.gca.2019.02.009)  
+  *Graphite-saturated multi-anvil experiments quantifying redox, temperature, pressure, alloy sulfur, alloy silicon, and silicate polymerization controls on nitrogen partitioning.*
+
+- **Grewal, D. S., Dasgupta, R., Hough, T., & Farnell, A. (2021a)**. Rates of protoplanetary accretion and differentiation set nitrogen budget of rocky planets. *Nature Geoscience*, 14, 369-376.  
+  [https://doi.org/10.1038/s41561-021-00733-0](https://doi.org/10.1038/s41561-021-00733-0)  
+  *Graphite-undersaturated nitrogen partitioning parameterization linking protoplanetary core formation and magma-ocean degassing.*
+
+- **Grewal, D. S., Dasgupta, R., & Aithala, S. (2021b)**. The effect of carbon concentration on its core-mantle partitioning behavior in inner Solar System rocky bodies. *Earth and Planetary Science Letters*, 571, 117090.  
+  [https://doi.org/10.1016/j.epsl.2021.117090](https://doi.org/10.1016/j.epsl.2021.117090)  
+  *Carbon-undersaturated metal-silicate experiments demonstrating non-Henrian reduction of carbon siderophility in low-carbon metallic cores.*
+
+- **Grewal, D. S., Seales, J. D., & Dasgupta, R. (2022)**. Internal or external magma oceans in the earliest protoplanets: Perspectives from nitrogen and carbon fractionation. *Earth and Planetary Science Letters*, 598, 117847.  
+  [https://doi.org/10.1016/j.epsl.2022.117847](https://doi.org/10.1016/j.epsl.2022.117847)  
+  *Compilation of measured nitrogen and estimated parent-core carbon and sulfur contents across magmatic iron meteorite groups alongside protoplanetary differentiation models.*
+
+- **Haughton, D. R., Roeder, P. L., & Skinner, B. J. (1974)**. Solubility of sulfur in mafic magmas. *Economic Geology*, 69(4), 451-467.  
+  [https://doi.org/10.2113/gsecongeo.69.4.451](https://doi.org/10.2113/gsecongeo.69.4.451)  
+  *Experimental calibration of silicate melt sulfide capacity as a function of ferrous iron and major oxide composition.*
+
+- **Hirschmann, M. M., Bergin, E. A., Blake, G. A., Ciesla, F. J., & Li, J. (2021)**. Early volatile depletion on planetesimals inferred from C-S systematics of iron meteorite parent bodies. *Proceedings of the National Academy of Sciences*, 118(13), e2026779118.  
+  [https://doi.org/10.1073/pnas.2026779118](https://doi.org/10.1073/pnas.2026779118)  
+  *Reconstructed parent-core carbon and sulfur inventories of magmatic iron meteorite groups constraining early planetesimal volatile depletion.*
+
+- **Holzheid, A., Palme, H., & Chakraborty, S. (1997)**. The activities of NiO, CoO and FeO in silicate melts. *Chemical Geology*, 139(1-4), 21-38.  
+  [https://doi.org/10.1016/S0009-2541(97)00030-2](https://doi.org/10.1016/S0009-2541(97)00030-2)  
+  *Experimental calibration of the activity coefficient of FeO in mafic and ultramafic silicate liquids coexisting with metallic iron.*
+
+- **Li, Y., Dasgupta, R., Tsuno, K., Monteleone, B., & Shimizu, N. (2016)**. Carbon and sulfur budget of the silicate Earth explained by accretion of differentiated planetary embryos. *Nature Geoscience*, 9, 781-785.  
+  [https://doi.org/10.1038/NGEO2801](https://doi.org/10.1038/NGEO2801)  
+  *Oxidized carbonate and reduced methane/silicon-alloy carbon partitioning regressions across IW-5.3 to IW-0.6 in hydrous and dry silicate melts.*
+
+- **Malavergne, V., Bureau, H., Raepsaet, C., Gaillard, F., Poncet, M., Surblé, S., Sifré, D., Shcheka, S., Fourdrin, C., Deldicque, D., & Khodja, H. (2019)**. Experimental constraints on the fate of H and C during planetary core-mantle differentiation. Implications for the Earth. *Icarus*, 321, 473-485.  
+  [https://doi.org/10.1016/j.icarus.2018.11.027](https://doi.org/10.1016/j.icarus.2018.11.027)  
+  *Large-volume press experiments from 1 to 20 GPa constraining the low-pressure lithophile behavior and pressure-driven increase of hydrogen partitioning.*
+
+- **Shi, L., Lu, W., Kagoshima, T., Sano, Y., Gao, Z., Du, Z., Liu, Y., Fei, Y., & Li, Y. (2022)**. Nitrogen isotope evidence for Earth's heterogeneous accretion of volatiles. *Nature Communications*, 13, 4769.  
+  [https://doi.org/10.1038/s41467-022-32516-5](https://doi.org/10.1038/s41467-022-32516-5)  
+  *Multi-variable thermodynamic regression across 241 metal-silicate experiments quantifying redox, temperature, pressure, silicate polymerization, and light-element alloy controls on nitrogen partitioning.*
+
+- **Speelmanns, I. M., Schmidt, M. W., & Liebske, C. (2018)**. Nitrogen solubility in core materials. *Geophysical Research Letters*, 45(15), 7434-7443.  
+  [https://doi.org/10.1029/2018GL079130](https://doi.org/10.1029/2018GL079130)  
+  *Experimental determination of nitrogen saturation limits in metallic Fe-Ni-S liquids from crustal to upper-mantle pressures.*
+
+- **Suer, T.-A., Siebert, J., Remusat, L., Menguy, N., & Fiquet, G. (2017)**. A sulfur-poor terrestrial core inferred from metal-silicate partitioning experiments. *Earth and Planetary Science Letters*, 469, 84-97.  
+  [https://doi.org/10.1016/j.epsl.2017.04.016](https://doi.org/10.1016/j.epsl.2017.04.016)  
+  *Combined multi-anvil and diamond-anvil cell calibration of sulfur metal-silicate partitioning up to 91 GPa and 4100 K.*
+
+- **Tagawa, S., Sakamoto, N., Hirose, K., Yokoo, S., Hernlund, J., Ohishi, Y., & Yurimoto, H. (2021)**. Experimental evidence for hydrogen incorporation into Earth's core. *Nature Communications*, 12, 2588.  
+  [https://doi.org/10.1038/s41467-021-22035-0](https://doi.org/10.1038/s41467-021-22035-0)  
+  *NanoSIMS diamond-anvil cell experiments from 30 to 60 GPa combined with low-pressure data establishing the lithophile-to-siderophile pressure crossover of hydrogen.*
+
+- **Tsuno, K., Grewal, D. S., & Dasgupta, R. (2018)**. Core-mantle fractionation of carbon in Earth and Mars: The effects of sulfur. *Geochimica et Cosmochimica Acta*, 238, 477-495.  
+  [https://doi.org/10.1016/j.gca.2018.07.010](https://doi.org/10.1016/j.gca.2018.07.010)  
+  *Empirical calibration of graphite-saturated carbon solubility in Fe-Ni-S metallic liquids across 0 to 33 wt% sulfur.*
 
 ---
 

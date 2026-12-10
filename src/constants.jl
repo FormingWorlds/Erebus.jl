@@ -53,8 +53,10 @@ const M_H = 0.001008
 const M_C = 0.012011
 const M_N = 0.014007
 const M_O = 0.015999
+const M_Si = 0.028085
 const M_S = 0.03206
 const M_Fe = 0.055845
+const M_Ni = 0.0586934
 
 # Compound species molar masses [kg/mol] (exact stoichiometric sums of constituent elements)
 const M_H2O = 2.0 * M_H + M_O
@@ -69,6 +71,8 @@ const M_H2S = 2.0 * M_H + M_S
 const M_S2 = 2.0 * M_S
 const M_SO2 = M_S + 2.0 * M_O
 const M_FeS = M_Fe + M_S
+const M_FeO = M_Fe + M_O
+const M_SILICATE_MEAN = 0.060
 # scaled pressure    
 # pressure scaling coefficient (eqn 7.19-7.21 in Gerya(2019))
 # const Kcont = 2.0 * 1.0e15 * inv(dx+dy)
