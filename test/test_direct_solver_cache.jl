@@ -1109,13 +1109,7 @@ using Test
             @test Erebus._relative_lse_residual(L4_b, S_mkl, R4; dof_stride=4) < 1.0e-11
 
             ext_mkl = Base.get_extension(Erebus, :ErebusMKLJllExt)
-            dom_threads = ccall(
-                (:mkl_domain_get_max_threads, ext_mkl.MKL_jll.libmkl_rt),
-                Int32,
-                (Ptr{Int32},),
-                Ref{Int32}(Int32(4)),
-            )
-            @test dom_threads == Int32(2)
+            @test ext_mkl._get_pardiso_threads() == 2
 
             # Force live symbolic re-analysis via reanalysis_tol = 0.0 without corrupting pt
             cache3 = @test_logs (

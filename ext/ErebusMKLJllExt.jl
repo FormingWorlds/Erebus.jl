@@ -87,6 +87,19 @@ function _set_pardiso_threads!(nt::Int)::Nothing
 end
 
 """
+Query the active OpenMP thread cap for the MKL PARDISO execution domain (`MKL_DOMAIN_PARDISO = 4`).
+
+# Returns
+- `Int`: Maximum thread count configured for the PARDISO domain.
+"""
+function _get_pardiso_threads()::Int
+    dom_c = Ref{Int32}(_MKL_DOMAIN_PARDISO)
+    return Int(
+        ccall((:mkl_domain_get_max_threads, MKL_jll.libmkl_rt), Int32, (Ptr{Int32},), dom_c)
+    )
+end
+
+"""
 Single 16-argument C binding wrapper around `:pardiso_64` in `MKL_jll.libmkl_rt`.
 
 # Arguments
