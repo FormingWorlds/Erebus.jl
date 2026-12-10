@@ -283,7 +283,7 @@ In 2-D `vent_and_degas`, magma-ocean degassing calls `solve_magma_ocean_volatile
 <!-- VALIDATION_RECORD_START: volatile_transport -->
 ```
 
-**Validation record**: `benchmarks/records/volatile_transport.toml` (Source commit `5a250bdb`, config SHA-256 `c6258db8bfda`)
+**Validation record**: `benchmarks/records/volatile_transport.toml` (Source commit `5a250bdb`, config SHA-256 `d5cb3afb5096`)
 
 | Case | Metric | Grid `Nx` | Measured | Reference | Tolerance | Units | Status |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -314,7 +314,7 @@ In 2-D `vent_and_degas`, magma-ocean degassing calls `solve_magma_ocean_volatile
 <!-- VALIDATION_RECORD_START: volatile_transport_suite -->
 ```
 
-**Validation record**: `benchmarks/records/volatile_transport_suite.toml` (Source commit `5a250bdb`, config SHA-256 `fab570c354bf`)
+**Validation record**: `benchmarks/records/volatile_transport_suite.toml` (Source commit `5a250bdb`, config SHA-256 `33fc6e5ef4df`)
 
 | Case | Metric | Grid `Nx` | Measured | Reference | Tolerance | Units | Status |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |

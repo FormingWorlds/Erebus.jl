@@ -37,6 +37,7 @@ KernelAbstractions = "0.9"
 AMDGPU = "0.8, 0.9, 1, 2"
 CUDA = "5, 6"
 Metal = "1"
+MKL_jll = "2024, 2025"
 MPI = "0.20"
 julia = "1.12"
 
@@ -44,12 +45,14 @@ julia = "1.12"
 AMDGPU = "21141c5a-9bdb-4563-92ae-f87d6854732e"
 CUDA = "052768ef-5323-5732-b1bb-66c8b64840ba"
 Metal = "dde4c033-4e86-420c-a63e-0dd931031962"
+MKL_jll = "856f044c-d86e-5d09-b602-aeab76dc8ba7"
 MPI = "da04e1cc-30fd-572f-bb4f-1f8673147195"
 
 [extensions]
 ErebusAMDGPUExt = "AMDGPU"
 ErebusCUDAExt = "CUDA"
 ErebusMetalExt = "Metal"
+ErebusMKLJllExt = "MKL_jll"
 ErebusMPIExt = "MPI"
 
 [extras]

@@ -9,7 +9,7 @@ page = "validation/core_formation.md"
 src_commit = "3a3a6e6e37bb2c0aaa4bb6a9e7e684ef68517446"
 timestamp_utc = "2026-12-04T10:25:33Z"
 julia_version = "1.12.7"
-config_sha256 = "171b32f3834942200470a2fb21561f2b153fdf94bf7eb2dfca66421d21a97afd"
+config_sha256 = "10167879797296fb20216eaa15e887b0fd64f1fc1fbe6becea140ad1eb4b0c74"
 reference_type = "1d_fv"
 reference_citation = "One-dimensional spherical finite-volume coupled reference for percolation (R_p = 20 km, Nx = 129) and magma-ocean rain-out (R_p = 50 km, Nx = 65 and 129) in benchmarks/validation_core_formation.jl"
 

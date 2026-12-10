@@ -75,7 +75,10 @@ Grid resolution and domain dimensions are configured per simulation run and cons
 | `etawt` | `Float64` | `0.0` | - | Viscosity relaxation weight | $\in [0, 1)$ |
 | `dphimax` | `Float64` | `0.1` | - | Maximum porosity change ratio per step | $> 0$ |
 | `seed` | `Int` | `42` | - | Random seed for marker initialization | $\ge 0$ |
-| `use_pardiso` | `Bool` | `false` | - | Unsupported setting; must be false | `false` |
+| `use_pardiso` | `Bool` | `false` | - | Unsupported setting; keep `false` and select Intel oneMKL PARDISO via `direct_solver` | `false` |
+| `direct_solver` | `String` / `Symbol` | `"umfpack"` | - | Direct sparse linear solver for the Stokes-Darcy and thermal systems: `"umfpack"` uses SuiteSparse UMFPACK on 1 thread; `"mkl_pardiso"` uses 64-bit Intel oneMKL PARDISO and requires `MKL_jll` loaded (otherwise `init_simulation` throws an `ArgumentError`); `"auto"` selects `"mkl_pardiso"` when `MKL_jll` is loaded and available, otherwise `"umfpack"`, and logs the choice at initialization. Can change on a restart. See [High-Resolution Cluster Runs](../howto/high_resolution_cluster_runs.md) | `"umfpack"`, `"mkl_pardiso"`, `"auto"` |
+| `pardiso_nthreads` | `Int` | `0` | - | OpenMP thread count for the Intel oneMKL PARDISO domain (`0` uses `Threads.nthreads()`). Can change on a restart | $\ge 0$ |
+| `pardiso_max_refine` | `Int` | `2` | - | Maximum iterative refinement steps per Intel oneMKL PARDISO solve (`iparm[8]`). Can change on a restart | $0$ to $20$ |
 | `experimental` | `Bool` | `false` | - | Enable experimental solver modules (`iterative`, `matrix_free`; those solvers also require `geometry.spherical_flow = false`) | `true` / `false` |
 | `etaphikoef` | `Float64` | `1.0` | - | Bulk viscosity scaling factor | $> 0$ |
 | `etamin` | `Float64` | `1.0e+12` | Pa s | Lower shear viscosity cutoff | $> 0$ |
@@ -93,7 +96,7 @@ Grid resolution and domain dimensions are configured per simulation run and cons
 | `mg_post_smooth` | `Int` | `2` | - | Post-smoothing relaxation sweeps per level | $\ge 1$ |
 | `mg_smoother` | `String` / `Symbol` | `"damped_jacobi"` | - | Multigrid relaxation smoother method | `"damped_jacobi"`, `"redblack_gauss_seidel"` |
 | `mg_omega` | `Float64` | `0.67` | - | Relaxation damping parameter $\omega$ | $\in (0, 1]$ |
-| `p2m_mode` | `Symbol` | `:tiled` | - | Particle-to-mesh interpolation mode | `:tiled`, `:buffered` |
+| `p2m_mode` | `String` / `Symbol` | `"tiled"` | - | Particle-to-mesh interpolation mode | `"tiled"`, `"buffered"` |
 | `tile_size` | `Int` | `4` | - | Tile dimension for tiled particle-to-mesh interpolation | $\ge 2$ |
 
 ---

@@ -566,6 +566,34 @@ function setup_simulation_workspaces(
 end
 
 """
+Validate direct solver availability and emit `:auto` selection log during `init_simulation`.
+"""
+function _check_init_direct_solver(cfg::SimulationConfig)::Nothing
+    _validate_direct_solver_fields(cfg.solver)
+    cfg.solver.hydromech_solver === :direct || return nothing
+    if cfg.solver.direct_solver === :mkl_pardiso && !_mkl_pardiso_available()
+        throw(
+            ArgumentError(
+                "solver.direct_solver = :mkl_pardiso requires MKL_jll to be loaded and available on this platform (run `using MKL_jll` on 64-bit x86_64 Linux, or set solver.direct_solver = :auto or :umfpack)",
+            ),
+        )
+    elseif cfg.solver.direct_solver === :auto
+        resolved_ds = _resolve_direct_solver(cfg.solver)
+        nt_ds = if resolved_ds === :mkl_pardiso
+            if cfg.solver.pardiso_nthreads > 0
+                cfg.solver.pardiso_nthreads
+            else
+                Threads.nthreads()
+            end
+        else
+            1
+        end
+        @info "solver.direct_solver = :auto resolved to :$resolved_ds (threads = $nt_ds)"
+    end
+    return nothing
+end
+
+"""
 Initialize simulation state, coordinates, workspaces, and telemetry stream.
 
 $(SIGNATURES)
@@ -592,6 +620,7 @@ function init_simulation(
     end
     _validate_spherical_flow(cfg)
     _validate_porosity_config(cfg)
+    _check_init_direct_solver(cfg)
     coords, formatted_output_path = setup_simulation_grid_and_coords(
         cfg; output_path=output_path
     )

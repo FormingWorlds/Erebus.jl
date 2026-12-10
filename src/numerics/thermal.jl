@@ -64,6 +64,96 @@ $(SIGNATURES)
 end
 
 """
+Assemble all thermal energy equations owned by grid column `j` into `sink` and `RT`.
+
+$(SIGNATURES)
+
+Dirichlet `fixed` interior nodes emit explicit `0.0` coefficients on their 4 off-diagonal
+5-point stencil neighbors and `1.0` on the diagonal so the CSC sparsity pattern remains
+invariant across changes to `fixed`.
+"""
+function _assemble_thermal_column!(sink, RT, ctx, j::Int)
+    (;
+        Ny1,
+        Nx1,
+        inv_dx2,
+        inv_dy2,
+        inv_dt,
+        tk1,
+        RHOCP,
+        KX,
+        KY,
+        HR,
+        HA,
+        HS,
+        DHP,
+        Q_metric,
+        Q_lat,
+        Q_seg,
+        Q_fluid,
+        C_extra,
+        tk_iter,
+        Q_ice,
+        fixed,
+    ) = ctx
+
+    @inbounds for i in 1:Ny1
+        gk = (j - 1) * Ny1 + i
+        if i == 1 || i == Ny1 || j == 1 || j == Nx1
+            _add_lse!(sink, 1.0, gk, gk)
+            if j == 1
+                _add_lse!(sink, -1.0, gk, gk + Ny1)
+            elseif j == Nx1
+                _add_lse!(sink, -1.0, gk, gk - Ny1)
+            end
+            if i == 1 && 1 < j < Nx1
+                _add_lse!(sink, -1.0, gk, gk + 1)
+            elseif i == Ny1 && 1 < j < Nx1
+                _add_lse!(sink, -1.0, gk, gk - 1)
+            end
+        elseif fixed !== nothing && fixed[i, j]
+            _add_lse!(sink, 0.0, gk, gk - Ny1)
+            _add_lse!(sink, 0.0, gk, gk - 1)
+            _add_lse!(sink, 1.0, gk, gk)
+            _add_lse!(sink, 0.0, gk, gk + 1)
+            _add_lse!(sink, 0.0, gk, gk + Ny1)
+            RT[gk] = tk1[i, j]
+        else
+            Kx1 = KX[i, j - 1]
+            Kx2 = KX[i, j]
+            Ky1 = KY[i - 1, j]
+            Ky2 = KY[i, j]
+            c_dt, rhs_phase = _extra_thermal_diag_and_rhs(
+                i, j, inv_dt, C_extra, tk_iter, Q_ice
+            )
+            _add_lse!(sink, -Kx1 * inv_dx2, gk, gk - Ny1)
+            _add_lse!(sink, -Ky1 * inv_dy2, gk, gk - 1)
+            _add_lse!(
+                sink,
+                RHOCP[i, j] * inv_dt + c_dt + (Kx1 + Kx2) * inv_dx2 + (Ky1 + Ky2) * inv_dy2,
+                gk,
+                gk,
+            )
+            _add_lse!(sink, -Ky2 * inv_dy2, gk, gk + 1)
+            _add_lse!(sink, -Kx2 * inv_dx2, gk, gk + Ny1)
+            rhs =
+                RHOCP[i, j] * inv_dt * tk1[i, j] +
+                rhs_phase +
+                HR[i, j] +
+                HA[i, j] +
+                HS[i, j] +
+                DHP[i, j]
+            Q_metric !== nothing && (rhs += Q_metric[i, j])
+            Q_lat !== nothing && (rhs += Q_lat[i, j])
+            Q_seg !== nothing && (rhs += Q_seg[i, j])
+            Q_fluid !== nothing && (rhs += Q_fluid[i, j])
+            RT[gk] = rhs
+        end
+    end
+    return nothing
+end
+
+"""
 Assemble the LHS sparse coefficient matrix and fill RHS coefficient vector
 of the energy conservation (heat) equation.
 
@@ -135,113 +225,71 @@ function assemble_thermal_lse!(
         throw(ArgumentError("Q_ice must have the size of the P grid"))
     inv_dt = inv(Float64(dt))
 
-    # fresh or reusable LHS coefficient matrix
-    LT_target =
-        if workspace !== nothing &&
-            hasproperty(workspace, :Ny1) &&
-            hasproperty(workspace, :Nx1) &&
-            hasproperty(workspace, :LT) &&
-            workspace.Ny1 == Ny1 &&
-            workspace.Nx1 == Nx1
-            workspace.LT
-        else
-            LT
-        end
+    use_ws =
+        workspace !== nothing &&
+        hasproperty(workspace, :Ny1) &&
+        hasproperty(workspace, :Nx1) &&
+        hasproperty(workspace, :LT) &&
+        hasproperty(workspace, :is_initialized) &&
+        workspace.Ny1 == Ny1 &&
+        workspace.Nx1 == Nx1
+    if use_ws && !workspace.is_initialized && !isempty(workspace.LT.cscmatrix.nzval)
+        workspace.LT = ExtendableSparseMatrix(Ny1 * Nx1, Ny1 * Nx1)
+    end
+    use_csc_sink = use_ws && workspace.is_initialized
 
-    LT = if LT_target === nothing
+    LT = if use_ws
+        workspace.LT
+    elseif LT === nothing
         ExtendableSparseMatrix(Ny1 * Nx1, Ny1 * Nx1)
     else
-        if !isempty(LT_target.cscmatrix.nzval)
-            nonzeros(LT_target.cscmatrix) .= zero(0.0)
+        flush!(LT)
+        if !isempty(LT.cscmatrix.nzval)
+            fill!(LT.cscmatrix.nzval, 0.0)
         end
-        LT_target
+        LT
     end
-    # reset RHS coefficient vector
-    RT .= zero(0.0)
-    # compose global thermal matrix LT and coefficient vector RT
-    @inbounds begin
-        for j in 1:1:Nx1, i in 1:1:Ny1
-            # define global index in algebraic space
-            gk = (j-1)*Ny1 + i
-            # External points
-            if i==1 || i==Ny1 || j==1 || j==Nx1
-                # thermal equation external points: boundary conditions
-                # all locations: ghost unknowns T₃=0 -> 1.0⋅T[i,j]=0.0
-                updateindex!(LT, +, 1.0, gk, gk)
-                # R[gk] = 0.0 # already done with initialization
-                # left boundary: ∂T/∂x=0
-                if j == 1
-                    updateindex!(LT, +, -1.0, gk, gk+Ny1)
-                end
-                # right boundary: ∂T/∂x=0
-                if j == Nx1
-                    updateindex!(LT, +, -1.0, gk, gk-Ny1)
-                end
-                # top inner boundary: ∂T/∂y=0
-                if i==1 && 1<j<Nx1
-                    updateindex!(LT, +, -1.0, gk, gk+1)
-                end
-                # bottom inner boundary: ∂T/∂y=0
-                if i==Ny1 && 1<j<Nx1
-                    updateindex!(LT, +, -1.0, gk, gk-1)
-                end
-            elseif fixed !== nothing && fixed[i, j]
-                # fixed surface node: T = tk1 (Dirichlet)
-                updateindex!(LT, +, 1.0, gk, gk)
-                RT[gk] = tk1[i, j]
-            else
-                # internal points: 2D thermal equation (conservative formulation)
-                # extract thermal conductivities
-                Kx₁ = KX[i, j - 1]
-                Kx₂ = KX[i, j]
-                Ky₁ = KY[i - 1, j]
-                Ky₂ = KY[i, j]
-                c_dt, rhs_phase = _extra_thermal_diag_and_rhs(
-                    i, j, inv_dt, C_extra, tk_iter, Q_ice
-                )
-                # fill system of equations: LHS
-                updateindex!(LT, +, -Kx₁*inv(dx_val^2), gk, gk-Ny1) # T₁
-                updateindex!(LT, +, -Ky₁*inv(dy_val^2), gk, gk-1) # T₂
-                updateindex!(
-                    LT,
-                    +,
-                    (
-                        RHOCP[i, j]*inv_dt +
-                        c_dt +
-                        (Kx₁+Kx₂)*inv(dx_val^2) +
-                        (Ky₁+Ky₂)*inv(dy_val^2)
-                    ),
-                    gk,
-                    gk,
-                ) # T₃
-                updateindex!(LT, +, -Ky₂*inv(dy_val^2), gk, gk+1) # T₄
-                updateindex!(LT, +, -Kx₂*inv(dx_val^2), gk, gk+Ny1) # T₅
-                # fill system of equations: RHS
-                RT[gk] = (
-                    RHOCP[i, j]*inv_dt*tk1[i, j] +
-                    rhs_phase +
-                    HR[i, j] +
-                    HA[i, j] +
-                    HS[i, j] +
-                    DHP[i, j]
-                )
-                if Q_metric !== nothing
-                    RT[gk] += Q_metric[i, j]
-                end
-                if Q_lat !== nothing
-                    RT[gk] += Q_lat[i, j]
-                end
-                if Q_seg !== nothing
-                    RT[gk] += Q_seg[i, j]
-                end
-                if Q_fluid !== nothing
-                    RT[gk] += Q_fluid[i, j]
-                end
-            end
-        end
-    end # @inbounds
+    if use_csc_sink
+        fill!(LT.cscmatrix.nzval, 0.0)
+    end
+    fill!(RT, 0.0)
 
-    _finalize_assembled_lse!(LT, workspace, Ny1, Nx1)
+    ctx = (;
+        Ny1,
+        Nx1,
+        inv_dx2=inv(dx_val^2),
+        inv_dy2=inv(dy_val^2),
+        inv_dt,
+        tk1,
+        RHOCP,
+        KX,
+        KY,
+        HR,
+        HA,
+        HS,
+        DHP,
+        Q_metric,
+        Q_lat,
+        Q_seg,
+        Q_fluid,
+        C_extra,
+        tk_iter,
+        Q_ice,
+        fixed,
+    )
+
+    sink = use_csc_sink ? LT.cscmatrix : LT
+    if use_csc_sink && Threads.nthreads() > 1
+        Threads.@threads for j in 1:Nx1
+            _assemble_thermal_column!(sink, RT, ctx, j)
+        end
+    else
+        for j in 1:Nx1
+            _assemble_thermal_column!(sink, RT, ctx, j)
+        end
+    end
+
+    use_csc_sink || _finalize_assembled_lse!(LT, workspace, Ny1, Nx1)
     return LT
 end # function assemble_thermal_lse!
 
@@ -1110,7 +1158,7 @@ function apply_venting_surface_boundary!(
         S_vent_actual = theta * max(0.0, S_darcy)
 
         if L !== nothing && R !== nothing
-            updateindex!(L, +, kcont_val * C_face_eff, kpf, kpf)
+            _add_lse!(L, kcont_val * C_face_eff, kpf, kpf)
             R[kpf] += C_face_eff * P_vent
         end
 

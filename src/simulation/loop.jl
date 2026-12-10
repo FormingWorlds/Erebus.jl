@@ -638,12 +638,22 @@ function simulation_loop(
             end
         end
     finally
-        if telemetry_io !== nothing
-            close(telemetry_io)
-        end
+        _finalize_simulation_loop!(ws, telemetry_io)
     end
 
     return state
+end
+
+"""
+Release direct-solver caches and close the telemetry stream at the end of `simulation_loop`.
+"""
+function _finalize_simulation_loop!(ws::SimulationWorkspaces, telemetry_io)::Nothing
+    _release_direct_solver_cache!(ws.hydromech_cache)
+    ws.hydromech_cache = nothing
+    _release_direct_solver_cache!(ws.thermal_cache)
+    ws.thermal_cache = nothing
+    telemetry_io !== nothing && close(telemetry_io)
+    return nothing
 end
 
 """

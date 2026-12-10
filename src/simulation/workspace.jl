@@ -207,6 +207,7 @@ mutable struct HydromechanicalLSEWorkspace
     Nx1::Int
     L::ExtendableSparseMatrix{Float64,Int64}
     is_initialized::Bool
+    pattern_sig::UInt64
     dof_per_node::Int
     pr_presolve::Matrix{Float64}
     pf_presolve::Matrix{Float64}
@@ -230,6 +231,7 @@ mutable struct HydromechanicalLSEWorkspace
             Nx1_val,
             L,
             false,
+            UInt64(0),
             dof_val,
             zeros(Float64, Ny1_val, Nx1_val),
             zeros(Float64, Ny1_val, Nx1_val),
@@ -350,6 +352,63 @@ mutable struct SimulationWorkspaces
 end
 
 """
+Fallback dispatch stub extended by `ErebusMKLJllExt` on `Val(:mkl)`:
+`_mkl_pardiso_solve!(::Val{:mkl}, S, L, R, cache, nthreads, max_refine, two_level_fact; reanalysis_tol, dof_stride)`.
+"""
+_mkl_pardiso_solve!(::Val{:fallback}) = nothing
+
+"""
+Fallback dispatch stub extended by `ErebusMKLJllExt` on `Val(:mkl)` to query `MKL_jll.is_available()`.
+"""
+_mkl_pardiso_is_functional(::Val{:fallback}) = false
+
+"""
+Return whether the `ErebusMKLJllExt` weak-dependency extension is loaded and functional.
+
+$(SIGNATURES)
+
+# Returns
+- `Bool`: `true` when `MKL_jll` is loaded in the active session and `MKL_jll.is_available()`.
+"""
+function _mkl_pardiso_available()::Bool
+    ext = Base.get_extension(@__MODULE__, :ErebusMKLJllExt)
+    return ext !== nothing &&
+           hasmethod(_mkl_pardiso_is_functional, Tuple{Val{:mkl}}) &&
+           (_mkl_pardiso_is_functional(Val(:mkl))::Bool)
+end
+
+"""
+Resolve `cfg.direct_solver` (`:umfpack`, `:mkl_pardiso`, or `:auto`) to a concrete solver symbol.
+
+$(SIGNATURES)
+
+# Arguments
+- `cfg`: Solver configuration (`SolverConfig`).
+
+# Returns
+- `Symbol`: `:mkl_pardiso` or `:umfpack`.
+"""
+function _resolve_direct_solver(cfg::SolverConfig)::Symbol
+    if cfg.direct_solver === :auto
+        return _mkl_pardiso_available() ? :mkl_pardiso : :umfpack
+    end
+    return cfg.direct_solver
+end
+
+"""
+Release external native memory held by a direct sparse solver cache, if any.
+
+$(SIGNATURES)
+
+# Arguments
+- `cache`: Cached factorization object or `nothing`.
+
+# Returns
+- `nothing`
+"""
+_release_direct_solver_cache!(@nospecialize(cache)) = nothing
+
+"""
 Reset workspace arrays and solver caches when grid coordinates change.
 
 $(SIGNATURES)
@@ -361,10 +420,12 @@ function reset_workspaces_for_grid!(
     dof_per_node_val = darcy_elim_val ? 4 : 6
     ws.R, ws.S = setup_hydromechanical_lse(coords; dof_per_node=dof_per_node_val)
     ws.hydromech = HydromechanicalLSEWorkspace(coords; dof_per_node=dof_per_node_val)
+    _release_direct_solver_cache!(ws.hydromech_cache)
     ws.hydromech_cache = nothing
 
     ws.RT, ws.ST = setup_thermal_lse(coords)
     ws.thermal = ThermalLSEWorkspace(coords)
+    _release_direct_solver_cache!(ws.thermal_cache)
     ws.thermal_cache = nothing
 
     ws.RP, ws.SP = setup_gravitational_lse(coords)
