@@ -1108,8 +1108,9 @@ using Test
             @test cache2 === cache1
             @test Erebus._relative_lse_residual(L4_b, S_mkl, R4; dof_stride=4) < 1.0e-11
 
+            ext_mkl = Base.get_extension(Erebus, :ErebusMKLJllExt)
             dom_threads = ccall(
-                (:mkl_domain_get_max_threads, MKL_jll.libmkl_rt),
+                (:mkl_domain_get_max_threads, ext_mkl.MKL_jll.libmkl_rt),
                 Int32,
                 (Ptr{Int32},),
                 Ref{Int32}(Int32(4)),

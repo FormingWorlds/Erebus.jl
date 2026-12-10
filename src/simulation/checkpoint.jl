@@ -721,15 +721,6 @@ function load_state(checkpoint_path::AbstractString)
     return JLD2.load(checkpoint_path)
 end
 
-const _RESTART_SOLVER_EXEMPT_FIELDS = (
-    "seed",
-    "anderson_depth",
-    "plastic_stall_passes",
-    "direct_solver",
-    "pardiso_nthreads",
-    "pardiso_max_refine",
-)
-
 """
     compare_restart_configs(cfg_saved::SimulationConfig, cfg_current::SimulationConfig)::Vector{String}
 
@@ -752,8 +743,16 @@ function compare_restart_configs(
         s_curr = get(d_curr, sec, Dict{String,Any}())
         all_flds = sort(collect(union(keys(s_saved), keys(s_curr))))
         for fld in all_flds
-            if (sec == "time" && fld in ("n_steps", "endtime", "start_step")) ||
-                (sec == "solver" && fld in _RESTART_SOLVER_EXEMPT_FIELDS)
+            if (sec == "time" && fld in ("n_steps", "endtime", "start_step")) || (
+                sec == "solver" && fld in (
+                    "seed",
+                    "anderson_depth",
+                    "plastic_stall_passes",
+                    "direct_solver",
+                    "pardiso_nthreads",
+                    "pardiso_max_refine",
+                )
+            )
                 continue
             end
             val_saved = get(s_saved, fld, nothing)
