@@ -1,6 +1,10 @@
 using Coverage
 
-cov = process_folder()
+cov = if isdir("ext")
+    vcat(process_folder("src"), process_folder("ext"))
+else
+    process_folder("src")
+end
 covered, total = get_summary(cov)
 
 if total == 0

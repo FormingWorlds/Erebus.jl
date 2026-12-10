@@ -1224,6 +1224,51 @@ using Test
             @test isapprox(ST_mkl, ST_umf; rtol=1.0e-11)
             Erebus._release_direct_solver_cache!(cache_t)
 
+            # :auto init logging and UmfpackLU <-> MKLPardiso64Cache cache handoff
+            @test Erebus._check_init_direct_solver(
+                SimulationConfig(;
+                    solver=SolverConfig(; direct_solver=:auto, pardiso_nthreads=0)
+                ),
+            ) === nothing
+            @test Erebus._check_init_direct_solver(
+                SimulationConfig(;
+                    solver=SolverConfig(; direct_solver=:auto, pardiso_nthreads=2)
+                ),
+            ) === nothing
+            ST_u1 = zeros(length(RT_m))
+            cache_umf_t = Erebus._solve_direct_lse!(
+                ST_u1,
+                LT_m.cscmatrix,
+                RT_m,
+                nothing,
+                SolverConfig(; direct_solver=:umfpack),
+                :thermal,
+            )
+            @test cache_umf_t isa SparseArrays.UMFPACK.UmfpackLU{Float64,Int64}
+            ST_auto = zeros(length(RT_m))
+            cache_auto_t = Erebus._solve_direct_lse!(
+                ST_auto,
+                LT_m.cscmatrix,
+                RT_m,
+                cache_umf_t,
+                SolverConfig(; direct_solver=:auto, pardiso_nthreads=0),
+                :thermal,
+            )
+            @test !(cache_auto_t isa SparseArrays.UMFPACK.UmfpackLU)
+            @test isapprox(ST_auto, ST_umf; rtol=1.0e-11)
+            ST_u2 = zeros(length(RT_m))
+            cache_umf_t2 = Erebus._solve_direct_lse!(
+                ST_u2,
+                LT_m.cscmatrix,
+                RT_m,
+                cache_auto_t,
+                SolverConfig(; direct_solver=:umfpack),
+                :thermal,
+            )
+            @test cache_auto_t.released == true
+            @test cache_umf_t2 isa SparseArrays.UMFPACK.UmfpackLU{Float64,Int64}
+            @test isapprox(ST_u2, ST_umf; rtol=1.0e-12)
+
             # Multi-step cross-step MKLPardiso64Cache persistence in solve_thermomechanical_iterations!
             mktempdir() do tmpdir
                 cfg_mkl_sim = SimulationConfig(;
