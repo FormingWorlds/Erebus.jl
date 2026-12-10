@@ -118,7 +118,7 @@ where $\|\mathbf{S}_c\|_\infty$ is the peak magnitude of coupled field component
 Because the symbolic analysis persists across steps and OpenMP threads sum in parallel, PARDISO results are not bitwise identical under different thread counts or checkpoint restarts.
 
 !!! details "Solver implementation details"
-    - UMFPACK: `UmfpackLU`, `lu!` for within-step refactorization on a zero-stripped CSC copy, and `ldiv!` into pre-allocated solution buffers; standalone assemblies without a persistent workspace call `dropzeros!` directly.
+    - UMFPACK: `UmfpackLU`, `lu!` for within-step refactorization on a zero-stripped CSC copy, and `ldiv!` into pre-allocated solution buffers.
     - PARDISO: package extension `ErebusMKLJllExt` calling `:pardiso_64` on 1-based `SparseMatrixCSC{Float64,Int64}` arrays with nested-dissection ordering `iparm[2] = 3` and iterative refinement cap `iparm[8]` (`solver.pardiso_max_refine`), plus two-level factorization `iparm[24] = 1` on the thermal system.
     - Transposed CSR solve without matrix copy: PARDISO interprets its input arrays as compressed sparse row (CSR); passing 1-based CSC arrays unchanged describes $\mathbf{L}^T$ in CSR, and `iparm[12] = 2` (Julia 1-based index, MKL Fortran `iparm(12) = 2`) solves $(\mathbf{L}^T)^T \mathbf{S} = \mathbf{R}$ without building a transposed copy.
     - Caches: `ws.hydromech_cache` and `ws.thermal_cache`, released via `phase = -1` at `simulation_loop` exit, inside `reset_workspaces_for_grid!`, on solve failure, and by a garbage-collector finalizer.

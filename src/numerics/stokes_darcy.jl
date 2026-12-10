@@ -1053,8 +1053,6 @@ function _finalize_assembled_lse!(
         if hasproperty(workspace, :pattern_sig)
             workspace.pattern_sig = pattern_sig
         end
-    else
-        dropzeros!(L.cscmatrix)
     end
     return L.cscmatrix
 end

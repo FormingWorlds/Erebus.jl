@@ -67,7 +67,8 @@ using Test
             R6;
             coords=coords,
         )
-        S6 = L6 \ R6
+        # Strip zero stencil slots before UMFPACK solve, matching _solve_direct_umfpack!
+        S6 = dropzeros(L6) \ R6
 
         vx6 = zeros(Ny1, Nx1)
         vy6 = zeros(Ny1, Nx1)
@@ -104,7 +105,7 @@ using Test
             R4;
             coords=coords,
         )
-        S4 = L4 \ R4
+        S4 = dropzeros(L4) \ R4
 
         vx4 = zeros(Ny1, Nx1)
         vy4 = zeros(Ny1, Nx1)
