@@ -742,8 +742,8 @@ function solve_thermal_energy!(
             error("Iterative thermal Krylov solver failed: $(stats_t.status)")
         end
     else
-        ws.thermal_cache = _solve_direct_umfpack!(
-            ws.ST, LT.cscmatrix, ws.RT, ws.thermal_cache
+        ws.thermal_cache = _solve_direct_lse!(
+            ws.ST, LT.cscmatrix, ws.RT, ws.thermal_cache, cfg.solver, :thermal
         )
     end
     g.tk2 .= reshape(ws.ST, coords.Ny1, coords.Nx1)

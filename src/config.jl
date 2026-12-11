@@ -115,6 +115,9 @@ Base.@kwdef struct SolverConfig
     dphimax::Float64 = 0.1
     seed::Int = 42
     use_pardiso::Bool = false
+    direct_solver::Symbol = :umfpack
+    pardiso_nthreads::Int = 0
+    pardiso_max_refine::Int = 2
     etaphikoef::Float64 = 1.0
     etamin::Float64 = 1.0e+12
     etamax::Float64 = 1.0e+23
@@ -1591,6 +1594,45 @@ function _validate_time_config(cfg::TimeConfig)
 end
 
 """
+Validate direct sparse solver configuration options.
+
+# Arguments
+- `cfg`: Solver configuration (`SolverConfig`).
+
+# Returns
+- `nothing`
+
+# Throws
+- `ArgumentError`: If `use_pardiso` is `true` or `direct_solver` is not an accepted symbol.
+- `DomainError`: If `pardiso_nthreads < 0` or `pardiso_max_refine` lies outside `[0, 20]`.
+"""
+function _validate_direct_solver_fields(cfg::SolverConfig)
+    cfg.use_pardiso && throw(
+        ArgumentError(
+            "solver.use_pardiso is unsupported; keep use_pardiso = false and set solver.direct_solver = :mkl_pardiso",
+        ),
+    )
+    cfg.direct_solver in (:umfpack, :mkl_pardiso, :auto) || throw(
+        ArgumentError(
+            "solver.direct_solver must be :umfpack, :mkl_pardiso, or :auto, got :$(cfg.direct_solver)",
+        ),
+    )
+    cfg.pardiso_nthreads >= 0 || throw(
+        DomainError(
+            cfg.pardiso_nthreads,
+            "solver.pardiso_nthreads must be >= 0, got $(cfg.pardiso_nthreads)",
+        ),
+    )
+    0 <= cfg.pardiso_max_refine <= 20 || throw(
+        DomainError(
+            cfg.pardiso_max_refine,
+            "solver.pardiso_max_refine must be in 0 to 20, got $(cfg.pardiso_max_refine)",
+        ),
+    )
+    return nothing
+end
+
+"""
 Validates solver configuration parameters against convergence and stability constraints.
 """
 function _validate_solver_config(
@@ -1626,11 +1668,7 @@ function _validate_solver_config(
         ArgumentError("solver.p2m_mode must be :tiled or :buffered, got :$(cfg.p2m_mode)"),
     )
     @check_ge cfg.tile_size 2
-    cfg.use_pardiso && throw(
-        ArgumentError(
-            "solver.use_pardiso is unsupported. Use UMFPACK direct solver (use_pardiso = false)",
-        ),
-    )
+    _validate_direct_solver_fields(cfg)
     cfg.hydromech_solver in (:direct, :iterative, :matrix_free) || throw(
         ArgumentError(
             "solver.hydromech_solver must be :direct, :iterative, or :matrix_free, got :$(cfg.hydromech_solver)",

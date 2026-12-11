@@ -99,7 +99,29 @@ $$\mathbf{u} = \begin{bmatrix} v_x \\ v_y \\ P_t \\ q_{xD} \\ q_{yD} \\ P_f \end
 - **$q_{xD}, q_{yD}$ Rows**: Discretized Darcy flux relations.
 - **$P_f$ Row**: Discretized fluid continuity with matrix and fluid compressibility terms.
 
-The sparse system is assembled into a preallocated `ExtendableSparseMatrix` workspace (`HydromechanicalLSEWorkspace`), finalized via `flush!` and `dropzeros!` so the CSC sparsity pattern depends only on the current state, and solved using direct sparse LU factorization (`SparseArrays.UMFPACK.UmfpackLU`) with in-place symbolic-factorization reuse (`lu!`) across nonlinear iterations and preallocated solution buffers (`ldiv!`).
+How is the linear system solved, and what is reused from one solve to the next?
+A direct sparse solver first analyses which entries of the matrix are non-zero (the symbolic analysis) and then computes the numerical LU factors (the numeric factorization).
+Erebus keeps the workspace pattern of non-zero entries fixed, so later assemblies and solves can reuse that structure.
+
+The first workspace assembly builds a fixed compressed sparse column (CSC) pattern that keeps zero-valued stencil entries when viscosities or Dirichlet rows change.
+Later assemblies write directly into this pre-allocated CSC array in parallel over grid columns, because each column owns its own block of rows.
+
+The default solver, SuiteSparse UMFPACK (`solver.direct_solver = "umfpack"`), runs on 1 thread.
+It strips zero-valued slots on a working copy before factorization, repeats its symbolic analysis at the start of each time step, and reuses `lu!` during the nonlinear passes of that step, so a restart from a checkpoint gives bitwise identical results.
+
+With `MKL_jll` loaded on 64-bit `x86_64` Linux, `solver.direct_solver = "mkl_pardiso"` (or `"auto"`) uses multi-threaded Intel oneMKL PARDISO.
+PARDISO keeps its symbolic analysis from step to step on the fixed CSC pattern.
+It repeats the analysis when the grid resizes (domain telescoping) or when a reused factorization produces a row-scaled backward residual above $10^{-10}$, and it rejects any solve with a row-scaled backward residual above $10^{-8}$.
+For row $i$ of $\mathbf{r} = \mathbf{L}\mathbf{S} - \mathbf{R}$, the row-scaled backward residual is
+$$\eta_{\text{row}} = \max_{1 \le i \le n,\, |r_i| > 0} \frac{|r_i|}{\max\!\left(\sum_j |L_{ij}| \, \|\mathbf{S}_{\text{dof}(j)}\|_\infty + |R_i|,\; \epsilon\right)}$$
+where $\|\mathbf{S}_c\|_\infty$ is the peak magnitude of coupled field component $c$ over the grid and $\epsilon$ is `eps(Float64)`.
+Because the symbolic analysis persists across steps and OpenMP threads sum in parallel, PARDISO results are not bitwise identical under different thread counts or checkpoint restarts.
+
+!!! details "Solver implementation details"
+    - UMFPACK: `UmfpackLU`, `lu!` for within-step refactorization on a zero-stripped CSC copy, and `ldiv!` into pre-allocated solution buffers.
+    - PARDISO: package extension `ErebusMKLJllExt` calling `:pardiso_64` on 1-based `SparseMatrixCSC{Float64,Int64}` arrays with nested-dissection ordering `iparm[2] = 3` and iterative refinement cap `iparm[8]` (`solver.pardiso_max_refine`), plus two-level factorization `iparm[24] = 1` on the thermal system.
+    - Transposed CSR solve without matrix copy: PARDISO interprets its input arrays as compressed sparse row (CSR); passing 1-based CSC arrays unchanged describes $\mathbf{L}^T$ in CSR, and `iparm[12] = 2` (Julia 1-based index, MKL Fortran `iparm(12) = 2`) solves $(\mathbf{L}^T)^T \mathbf{S} = \mathbf{R}$ without building a transposed copy.
+    - Caches: `ws.hydromech_cache` and `ws.thermal_cache`, released via `phase = -1` at `simulation_loop` exit, inside `reset_workspaces_for_grid!`, on solve failure, and by a garbage-collector finalizer.
 
 ### Stencil Topologies
 
@@ -305,7 +327,7 @@ Following the solution of the 4-variable linear system, the Darcy velocity field
 
 ## Matrix-Free Operators and Preconditioned Krylov Solvers
 
-At grid resolutions exceeding $1024 \times 1024$ ($> 4 \times 10^6$ nodes, $> 1.6 \times 10^7$ degrees of freedom), storing a global sparse matrix in Compressed Sparse Column (CSC) format requires gigabytes of memory, and sparse direct factorization requires tens to hundreds of gigabytes of RAM.
+At grid resolutions exceeding $2049 \times 2049$ nodes ($> 4 \times 10^6$ nodes, $> 1.6 \times 10^7$ 4-field degrees of freedom), storing a global sparse matrix in Compressed Sparse Column (CSC) format requires gigabytes of memory, and sparse direct factorization requires tens to hundreds of gigabytes of RAM.
 
 `Erebus.jl` provides matrix-free operator evaluation (`MatrixFreeStokesDarcyOperator`, `MatrixFreeThermalOperator`) and iterative Krylov solvers (`solve_hydromechanical_iterative!`, `solve_thermal_iterative!`) when `cfg.solver.experimental = true`, `cfg.geometry.spherical_flow = false`, and `cfg.solver.hydromech_solver` is set to `:matrix_free` or `:iterative`:
 
@@ -625,7 +647,8 @@ Erebus uses a 2-D grid, a sticky-air top boundary, and 1 aqueous pore fluid phas
   The layer provides a soft top boundary for deforming solid rock, while acting as a stiff lid relative to low-viscosity silicate melt.
 
 - **Linear Solvers**:
-  Use the direct sparse solver (UMFPACK) for grids up to $256 \times 256$ cells. Larger grids need too much memory for the LU factorization.
+  The default direct solver, SuiteSparse UMFPACK (`solver.direct_solver = "umfpack"`), runs on 1 thread; above about $257 \times 257$ nodes, sparse LU factorization takes most of the wall time of each step.
+  On 64-bit `x86_64` Linux compute nodes, load `MKL_jll` and set `solver.direct_solver = "mkl_pardiso"` with `solver.darcy_elimination = true` for multi-threaded 64-bit Intel oneMKL PARDISO up to $1025 \times 1025$ nodes ([High-Resolution Cluster Runs](../howto/high_resolution_cluster_runs.md)).
   Setting `cfg.solver.experimental = true` enables only the iterative and matrix-free solvers with their preconditioners; MPI and GPU are not reachable from `simulation_loop`.
   These solvers need `geometry.spherical_flow = false`.
 

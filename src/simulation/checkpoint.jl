@@ -726,7 +726,7 @@ end
 
 Compare configuration of saved checkpoint against restart configuration.
 Differences in `[output]`, `time.{n_steps, endtime, start_step}` and
-`solver.{seed, anderson_depth, plastic_stall_passes}` are allowed.
+`solver.{seed, anderson_depth, plastic_stall_passes, direct_solver, pardiso_nthreads, pardiso_max_refine}` are allowed.
 All other differences return as `\"section.field\"` strings.
 """
 function compare_restart_configs(
@@ -744,7 +744,14 @@ function compare_restart_configs(
         all_flds = sort(collect(union(keys(s_saved), keys(s_curr))))
         for fld in all_flds
             if (sec == "time" && fld in ("n_steps", "endtime", "start_step")) || (
-                sec == "solver" && fld in ("seed", "anderson_depth", "plastic_stall_passes")
+                sec == "solver" && fld in (
+                    "seed",
+                    "anderson_depth",
+                    "plastic_stall_passes",
+                    "direct_solver",
+                    "pardiso_nthreads",
+                    "pardiso_max_refine",
+                )
             )
                 continue
             end

@@ -42,6 +42,31 @@ jobs:
           coverage: false
         env:
           EREBUS_TEST_GROUP: all
+      - name: Verify MKL_jll 64-bit PARDISO package extension
+        run: |
+          TMP_ENV=$(mktemp -d)
+          julia --project="$TMP_ENV" -e '
+            using Pkg
+            Pkg.develop(PackageSpec(path=pwd()))
+            Pkg.add(["MKL_jll", "ExtendableSparse", "Coverage", "Test"])
+          '
+          julia --project="$TMP_ENV" --code-coverage=user -t 2 -e '
+            using MKL_jll, Erebus, Test
+            @assert Erebus._mkl_pardiso_available() "ErebusMKLJllExt did not activate on Linux x86_64"
+            include("test/test_direct_solver_cache.jl")
+          '
+          julia --project="$TMP_ENV" -e '
+            using Coverage
+            fc = process_file("ext/ErebusMKLJllExt.jl")
+            cov_lines, tot_lines = get_summary(fc)
+            ratio = tot_lines > 0 ? cov_lines / tot_lines : 0.0
+            println("ErebusMKLJllExt coverage: ", round(ratio * 100; digits=2), "% (", cov_lines, "/", tot_lines, ")")
+            clean_folder("ext")
+            clean_folder("src")
+            clean_folder("test")
+            @assert ratio > 0.90 "ErebusMKLJllExt coverage $(round(ratio * 100; digits=2))% is not > 90%"
+          '
+          rm -rf "$TMP_ENV"
 
   macos-test:
     name: macOS Quick Simulation - AppleAccelerate
@@ -95,6 +120,20 @@ jobs:
           coverage: true
         env:
           EREBUS_TEST_GROUP: all
+      - name: Collect MKL_jll 64-bit PARDISO package extension coverage
+        run: |
+          TMP_ENV=$(mktemp -d)
+          julia --project="$TMP_ENV" -e '
+            using Pkg
+            Pkg.develop(PackageSpec(path=pwd()))
+            Pkg.add(["MKL_jll", "ExtendableSparse", "Test"])
+          '
+          julia --project="$TMP_ENV" --code-coverage=user -t 2 -e '
+            using MKL_jll, Erebus, Test
+            @assert Erebus._mkl_pardiso_available() "ErebusMKLJllExt did not activate on Linux x86_64"
+            include("test/test_direct_solver_cache.jl")
+          '
+          rm -rf "$TMP_ENV"
       - name: Check Coverage
         run: julia --project=tools tools/check_coverage.jl
 

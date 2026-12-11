@@ -275,6 +275,31 @@ function _update_radiogenic_heating_for_dt!(
 end
 
 """
+Reset UMFPACK factorization caches at the start of a time step to preserve bitwise restart parity.
+
+$(SIGNATURES)
+
+# Parameters
+- `ws`: Preallocated simulation workspaces.
+- `cfg`: Simulation configuration struct.
+
+# Returns
+- `Nothing`: Clears `ws.hydromech_cache` and `ws.thermal_cache` under `:umfpack`.
+"""
+function _reset_step_umfpack_caches!(
+    ws::SimulationWorkspaces, cfg::SimulationConfig
+)::Nothing
+    if cfg.solver.hydromech_solver === :direct &&
+        _resolve_direct_solver(cfg.solver) === :umfpack
+        _release_direct_solver_cache!(ws.hydromech_cache)
+        _release_direct_solver_cache!(ws.thermal_cache)
+        ws.hydromech_cache = nothing
+        ws.thermal_cache = nothing
+    end
+    return nothing
+end
+
+"""
 Coordinate thermochemical iterations, Stokes-Darcy iterations, and thermal energy updates.
 
 $(SIGNATURES)
@@ -291,8 +316,6 @@ function solve_thermomechanical_iterations!(
     DHP_pyro=nothing,
     dt_step_initial::Float64,
 )
-    ws.hydromech_cache = nothing
-    ws.thermal_cache = nothing
     dt_aphimax_step_max = 0.0
     plastic_converged = true
     thermochemical_converged = false
@@ -307,6 +330,7 @@ function solve_thermomechanical_iterations!(
 
     max_iters = cfg.solver.max_thermochemical_iterations
     dt_rx = state.dt
+    _reset_step_umfpack_caches!(ws, cfg)
     copyto!(state.grids.tk2, state.grids.tk1)
     for titer in 1:max_iters
         titer > 1 && _restore_step_start_redox!(state, cfg, ws)
@@ -368,15 +392,15 @@ function solve_thermomechanical_iterations!(
     end
 
     return (;
-        plastic_converged=plastic_converged,
-        last_plastic_residual=last_plastic_residual,
-        thermochemical_converged=thermochemical_converged,
-        last_tkerr=last_tkerr,
-        last_pferr=last_pferr,
-        dt_next=dt_next,
-        dt_reduced_by_maxDT=dt_reduced_by_maxDT,
-        dt_aphimax_step_max=dt_aphimax_step_max,
-        n_flips_last=n_flips_last,
-        n_flips_step_total=n_flips_step_total,
+        plastic_converged,
+        last_plastic_residual,
+        thermochemical_converged,
+        last_tkerr,
+        last_pferr,
+        dt_next,
+        dt_reduced_by_maxDT,
+        dt_aphimax_step_max,
+        n_flips_last,
+        n_flips_step_total,
     )
 end

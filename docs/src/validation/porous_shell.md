@@ -156,7 +156,7 @@ A pass means that a point lies between the lines of its grid.
 <!-- VALIDATION_RECORD_START: porous_shell_suite -->
 ```
 
-**Validation record**: `benchmarks/records/porous_shell_suite.toml` (Source commit `3a3a6e6e`, config SHA-256 `a1e871617b96`)
+**Validation record**: `benchmarks/records/porous_shell_suite.toml` (Source commit `3a3a6e6e`, config SHA-256 `7194448087ad`)
 
 | Case | Metric | Grid `Nx` | Measured | Reference | Tolerance | Units | Status |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -262,7 +262,7 @@ Open symbols mark runs that reached the limit of 20 Myr while part of the body w
 <!-- VALIDATION_RECORD_START: porous_shell -->
 ```
 
-**Validation record**: `benchmarks/records/porous_shell.toml` (Source commit `3a3a6e6e`, config SHA-256 `96f057d534db`)
+**Validation record**: `benchmarks/records/porous_shell.toml` (Source commit `3a3a6e6e`, config SHA-256 `994540035b61`)
 
 | Case | Metric | Grid `Nx` | Measured | Reference | Tolerance | Units | Status |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |

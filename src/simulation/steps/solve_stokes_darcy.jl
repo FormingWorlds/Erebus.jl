@@ -269,7 +269,9 @@ function assemble_and_solve_hydromechanical!(
             error("Iterative Krylov solver failed: $(stats.status)")
         end
     else
-        ws.hydromech_cache = _solve_direct_umfpack!(ws.S, L, ws.R, ws.hydromech_cache)
+        ws.hydromech_cache = _solve_direct_lse!(
+            ws.S, L, ws.R, ws.hydromech_cache, cfg.solver, :hydromech
+        )
     end
 
     return nothing
@@ -341,19 +343,177 @@ function _solve_direct_umfpack!(
     R::Vector{Float64},
     @nospecialize(cache)
 )
+    L_umf = if any(iszero, L.nzval)
+        dropzeros!(SparseMatrixCSC(L.m, L.n, copy(L.colptr), copy(L.rowval), copy(L.nzval)))
+    else
+        L
+    end
     F =
         if cache isa SparseArrays.UMFPACK.UmfpackLU{Float64,Int64} &&
-            _same_csc_pattern(cache, L)
-            lu!(cache, L; check=false)
-            issuccess(cache) ? cache : lu(L)
+            _same_csc_pattern(cache, L_umf)
+            lu!(cache, L_umf; check=false)
+            issuccess(cache) ? cache : lu(L_umf)
         else
-            lu(L)
+            lu(L_umf)
         end
     ldiv!(S, F, R)
     if !all(isfinite, S)
         error("Direct UMFPACK solver produced non-finite solution")
     end
     return F
+end
+
+"""
+Evaluate the row-scaled backward residual `max_i |r_i| / max(sum_j |L_ij| * ||S_dof(j)||_inf + |R_i|, eps(Float64))`.
+
+$(SIGNATURES)
+
+Each row `i` of `r = L * S - R` is normalized by its own row operator magnitude weighted by
+the domain-wide peak magnitude of each coupled field component (`dof_stride`), so continuity
+and momentum equations of vastly different numerical scales are checked with equal relative
+sensitivity while centerline zero-crossings and homogeneous Dirichlet rows remain well-scaled.
+Returns `Inf` if `L`, `S`, or `R` contains any non-finite (`NaN` or `Inf`) entry.
+
+# Parameters
+- `L`: sparse coefficient matrix in 1-based CSC format
+- `S`: candidate solution vector
+- `R`: right-hand-side vector
+- `work`: optional preallocated residual scratch vector of length `size(L, 1)`
+- `scale_work`: optional preallocated row-scale scratch vector of length `size(L, 1)`
+- `dof_stride`: interleaved degrees of freedom per grid node (`1`, `4`, or `6`)
+
+# Returns
+- `Float64`: maximum row-scaled backward residual (`0.0` when `L * S == R`, `Inf` on non-finite input)
+
+# Throws
+- `DimensionMismatch`: if `size(L)` does not match `(length(R), length(S))`
+- `ArgumentError`: if `dof_stride < 1`
+"""
+function _relative_lse_residual(
+    L::SparseMatrixCSC{Float64,Int64},
+    S::AbstractVector{Float64},
+    R::AbstractVector{Float64};
+    work::Union{Nothing,Vector{Float64}}=nothing,
+    scale_work::Union{Nothing,Vector{Float64}}=nothing,
+    dof_stride::Int=1,
+)::Float64
+    n = length(R)
+    (size(L, 1) == n && size(L, 2) == length(S)) || throw(
+        DimensionMismatch(
+            "L of size $(size(L)) does not match length(R)=$n, length(S)=$(length(S))"
+        ),
+    )
+    dof_stride >= 1 || throw(ArgumentError("dof_stride must be >= 1, got $dof_stride"))
+    eff_stride = mod(n, dof_stride) == 0 ? dof_stride : 1
+    s_max = zeros(Float64, eff_stride)
+    @inbounds for j in 1:length(S)
+        sj = S[j]
+        isfinite(sj) || return Inf
+        aj = abs(sj)
+        c = ((j - 1) % eff_stride) + 1
+        aj > s_max[c] && (s_max[c] = aj)
+    end
+    buf = (work !== nothing && length(work) == n) ? work : Vector{Float64}(undef, n)
+    d_buf = if scale_work !== nothing && length(scale_work) == n
+        scale_work
+    else
+        Vector{Float64}(undef, n)
+    end
+    @inbounds for i in 1:n
+        ri = R[i]
+        isfinite(ri) || return Inf
+        buf[i] = ri
+        d_buf[i] = abs(ri)
+    end
+    @inbounds for col in 1:size(L, 2)
+        sc = s_max[((col - 1) % eff_stride) + 1]
+        s_col = S[col]
+        for p in L.colptr[col]:(L.colptr[col + 1] - 1)
+            v = L.nzval[p]
+            isfinite(v) || return Inf
+            row = L.rowval[p]
+            buf[row] -= v * s_col
+            d_buf[row] += abs(v) * sc
+        end
+    end
+    worst = 0.0
+    @inbounds for i in 1:n
+        a = abs(buf[i])
+        isfinite(a) || return Inf
+        a == 0.0 && continue
+        ratio = a / max(d_buf[i], eps(Float64))
+        ratio > worst && (worst = ratio)
+    end
+    return worst
+end
+
+"""
+Dispatch direct sparse linear solve `L * S = R` to UMFPACK or 64-bit Intel oneMKL PARDISO.
+
+$(SIGNATURES)
+
+# Parameters
+- `S`: preallocated solution vector modified in-place
+- `L`: sparse coefficient matrix in 1-based CSC format
+- `R`: right-hand-side vector
+- `cache`: reusable direct-solver factorization cache or `nothing`
+- `solver_cfg`: solver configuration (`SolverConfig`)
+- `system_tag`: `:hydromech` or `:thermal`
+
+# Returns
+- Updated direct-solver cache (`UmfpackLU` or `MKLPardiso64Cache`).
+
+# Throws
+- `ArgumentError`: if `direct_solver = :mkl_pardiso` when `MKL_jll` is not loaded or unavailable.
+"""
+function _solve_direct_lse!(
+    S::Vector{Float64},
+    L::SparseMatrixCSC{Float64,Int64},
+    R::Vector{Float64},
+    @nospecialize(cache),
+    solver_cfg::SolverConfig,
+    system_tag::Symbol,
+)
+    resolved = _resolve_direct_solver(solver_cfg)
+    if resolved === :umfpack
+        if cache !== nothing && !(cache isa SparseArrays.UMFPACK.UmfpackLU{Float64,Int64})
+            _release_direct_solver_cache!(cache)
+        end
+        return _solve_direct_umfpack!(S, L, R, cache)
+    elseif resolved === :mkl_pardiso
+        _mkl_pardiso_available() || throw(
+            ArgumentError(
+                "solver.direct_solver = :mkl_pardiso requires MKL_jll to be loaded and available on this platform",
+            ),
+        )
+        if cache isa SparseArrays.UMFPACK.UmfpackLU{Float64,Int64}
+            cache = nothing
+        end
+        nt = if solver_cfg.pardiso_nthreads > 0
+            solver_cfg.pardiso_nthreads
+        else
+            Threads.nthreads()
+        end
+        two_level = system_tag === :thermal ? 1 : 0
+        dof_stride = if system_tag === :thermal
+            1
+        else
+            (solver_cfg.darcy_elimination ? 4 : 6)
+        end
+        return _mkl_pardiso_solve!(
+            Val(:mkl),
+            S,
+            L,
+            R,
+            cache,
+            nt,
+            solver_cfg.pardiso_max_refine,
+            two_level;
+            dof_stride=dof_stride,
+        )
+    else
+        throw(ArgumentError("Unsupported solver.direct_solver = :$resolved"))
+    end
 end
 
 """
