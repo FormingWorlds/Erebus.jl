@@ -197,6 +197,27 @@ function porous_shell_depth(
 end
 
 """
+Return whether `advance_step_diagnostics!` will serialize a JLD2 snapshot at `timestep`.
+
+$(SIGNATURES)
+
+# Arguments
+- `timestep`: Simulation step counter (`Int`).
+- `cfg`: Simulation configuration (`SimulationConfig`).
+
+# Returns
+- `Bool`: `true` when a JLD2 snapshot is scheduled for `timestep`.
+"""
+function _will_save_snapshot_this_step(timestep::Int, cfg::SimulationConfig)::Bool
+    if cfg.output.mode in (:snapshots, :both)
+        return cfg.output.savematstep > 0 && (timestep % cfg.output.savematstep == 0)
+    end
+    return cfg.output.mode == :telemetry &&
+           cfg.output.save_final &&
+           (timestep == cfg.time.n_steps)
+end
+
+"""
 Evaluate diagnostics, write telemetry rows, and serialize simulation checkpoints.
 
 $(SIGNATURES)
@@ -218,15 +239,7 @@ function advance_step_diagnostics!(
 )
     timestep = state.timestep
     n_steps_val = cfg.time.n_steps
-    savematstep_val = cfg.output.savematstep
-
-    should_save_snapshot = if cfg.output.mode in (:snapshots, :both)
-        savematstep_val > 0 && (timestep % savematstep_val == 0)
-    elseif cfg.output.mode == :telemetry
-        cfg.output.save_final && (timestep == n_steps_val)
-    else
-        false
-    end
+    should_save_snapshot = _will_save_snapshot_this_step(timestep, cfg)
 
     need_telemetry = (
         telemetry_io !== nothing && (

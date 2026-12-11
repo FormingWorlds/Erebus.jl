@@ -297,6 +297,67 @@ end
 ThermalLSEWorkspace(coords::GridCoordinates) = ThermalLSEWorkspace(coords.Ny1, coords.Nx1)
 
 """
+Reference state and counters for quiescent subsolidus Stokes-Darcy solve skipping.
+
+$(FIELDS)
+"""
+mutable struct StokesSkipWorkspace
+    has_ref::Bool
+    ref_timestep::Int
+    blocked_timestep::Int
+    consecutive_skips::Int
+    cooldown_steps::Int
+    had_plastic_or_fracture::Bool
+    thermal_nonlinear_prev::Bool
+    rplanet_ref::Float64
+    P_amb_ref::Float64
+    cum_disp_cells::Float64
+    tk_ref::Matrix{Float64}
+    phi_ref::Matrix{Float64}
+    eta_ref::Matrix{Float64}
+    etaphi_ref::Matrix{Float64}
+    vx_ref::Matrix{Float64}
+    vy_ref::Matrix{Float64}
+end
+
+"""
+    StokesSkipWorkspace(Ny1, Nx1)
+
+Allocate a clean `StokesSkipWorkspace` for staggered grid dimensions `(Ny1, Nx1)`.
+
+# Arguments
+- `Ny1`, `Nx1`: Staggered pressure-node grid counts (`Integer`).
+
+# Returns
+- `StokesSkipWorkspace`: Zero-initialized reference workspace (`eta_ref` sized `(Ny1 - 1, Nx1 - 1)`).
+"""
+function StokesSkipWorkspace(Ny1::Integer, Nx1::Integer)
+    ny = Int(Ny1)
+    nx = Int(Nx1)
+    ny_b = max(ny - 1, 1)
+    nx_b = max(nx - 1, 1)
+    return StokesSkipWorkspace(
+        false,
+        0,
+        0,
+        0,
+        0,
+        false,
+        false,
+        0.0,
+        0.0,
+        0.0,
+        zeros(Float64, ny, nx),
+        zeros(Float64, ny, nx),
+        zeros(Float64, ny_b, nx_b),
+        zeros(Float64, ny, nx),
+        zeros(Float64, ny, nx),
+        zeros(Float64, ny, nx),
+    )
+end
+StokesSkipWorkspace(coords::GridCoordinates) = StokesSkipWorkspace(coords.Ny1, coords.Nx1)
+
+"""
 Unified container for pre-allocated simulation linear system and marker workspaces.
 
 $(FIELDS)
@@ -349,6 +410,9 @@ mutable struct SimulationWorkspaces
     anderson::AndersonHistory
     "rock-marker sums of the fixed-surface pass (`allocate_rock_thermal_sums`), or `nothing`"
     rock_sums::Union{Nothing,NamedTuple}
+    rock_p_raw::Matrix{Bool}
+    rock_halo_p::Matrix{Bool}
+    stokes_skip::StokesSkipWorkspace
 end
 
 """
@@ -463,6 +527,9 @@ function reset_workspaces_for_grid!(
     ws.fractured_cells_prev = zeros(Bool, coords.Ny, coords.Nx)
     ws.hr_step_start_timestep = -1
     ws.rock_sums === nothing || (ws.rock_sums = allocate_rock_thermal_sums(coords))
+    ws.rock_p_raw = zeros(Bool, coords.Ny1, coords.Nx1)
+    ws.rock_halo_p = zeros(Bool, coords.Ny1, coords.Nx1)
+    ws.stokes_skip = StokesSkipWorkspace(coords)
 
     return ws
 end

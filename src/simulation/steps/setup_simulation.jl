@@ -418,6 +418,7 @@ function setup_simulation_markers_and_state(
             nothing,
             nothing,
             zero_fixed_surface_counts(),
+            0,
         )
 
         state = SimulationState(
@@ -562,6 +563,9 @@ function setup_simulation_workspaces(
         else
             nothing
         end,
+        zeros(Bool, coords.Ny1, coords.Nx1),
+        zeros(Bool, coords.Ny1, coords.Nx1),
+        StokesSkipWorkspace(coords),
     )
 end
 

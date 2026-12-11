@@ -418,6 +418,22 @@ function _replenish_and_telescope_step!(
 end
 
 """
+Return whether the step requires updating the 1-cell-dilated `rock_halo_p` P-node mask.
+
+$(SIGNATURES)
+
+# Arguments
+- `cfg`: Simulation configuration (`SimulationConfig`).
+
+# Returns
+- `Bool`: `true` when `stokes_skip_active` is enabled or `dxymax_air` exceeds `dxymax`.
+"""
+@inline function _need_rock_halo_mask(cfg::SimulationConfig)::Bool
+    return cfg.solver.stokes_skip_active ||
+           _effective_dxymax_air(cfg.time) > cfg.time.dxymax
+end
+
+"""
 Main simulation loop: run calculations with timestepping.
 
 $(SIGNATURES)
@@ -535,6 +551,8 @@ function simulation_loop(
                         thread_buffers=ws.thread_buffers,
                         interp_arrays=ws.interp_arrays,
                         rock_sums=ws.rock_sums,
+                        rock_p_raw=_need_rock_halo_mask(cfg) ? ws.rock_p_raw : nothing,
+                        rock_halo_p=_need_rock_halo_mask(cfg) ? ws.rock_halo_p : nothing,
                     )
                     solve_gravity!(
                         state, coords_ref[], cfg; F_grav=ws.F_grav, RP=ws.RP, SP=ws.SP
@@ -553,6 +571,7 @@ function simulation_loop(
                         ws;
                         DHP_pyro=DHP_pyro,
                         dt_step_initial=dt_step_initial,
+                        will_save_snapshot=_will_save_snapshot_this_step(timestep, cfg),
                     )
                     dt_next = res.dt_next
                     dt_reduced_by_maxDT = dt_reduced_by_maxDT || res.dt_reduced_by_maxDT
@@ -646,6 +665,15 @@ end
 
 """
 Release direct-solver caches and close the telemetry stream at the end of `simulation_loop`.
+
+$(SIGNATURES)
+
+# Arguments
+- `ws`: Simulation workspaces (`SimulationWorkspaces`).
+- `telemetry_io`: Open telemetry IO stream or `nothing`.
+
+# Returns
+- `nothing`
 """
 function _finalize_simulation_loop!(ws::SimulationWorkspaces, telemetry_io)::Nothing
     _release_direct_solver_cache!(ws.hydromech_cache)

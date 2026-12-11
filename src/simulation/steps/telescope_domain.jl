@@ -273,7 +273,6 @@ function telescope_domain!(
             state.markers;
             old_coords=old_coords,
             new_coords=coords_new,
-            buffer_markers_per_cell=cfg.telescoping.buffer_markers_per_cell,
             T_ambient=T_air,
             cfg=cfg,
         )

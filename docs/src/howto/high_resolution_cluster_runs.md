@@ -52,6 +52,12 @@ xsize = 120000.0
 ysize = 120000.0
 Nx = 1025
 Ny = 1025
+markers_per_cell_x = 4
+markers_per_cell_y = 4
+
+[time]
+dxymax = 0.05
+dxymax_air = 0.25
 
 [solver]
 hydromech_solver = "direct"
@@ -61,6 +67,8 @@ pardiso_nthreads = 0
 pardiso_max_refine = 2
 p2m_mode = "tiled"
 tile_size = 4
+stokes_skip_active = true
+stokes_skip_max_interval = 10
 ```
 
 Key `[solver]` settings:
@@ -69,6 +77,29 @@ Key `[solver]` settings:
 - `direct_solver = "mkl_pardiso"`: Enforces 64-bit Intel oneMKL PARDISO and refuses to start without `MKL_jll`. Set `direct_solver = "auto"` when one configuration file runs on both an `x86_64` Linux cluster and an Apple Silicon workstation; `"auto"` logs the selected solver and thread count at startup.
 - `pardiso_nthreads = 0`: Uses `Threads.nthreads()` for the MKL PARDISO OpenMP execution domain. Set a positive integer to cap PARDISO threads below Julia task threads.
 - `pardiso_max_refine = 2`: Sets the maximum iterative refinement passes per PARDISO solve (`0` to `20`). Every solve checks the row-scaled backward residual, triggers fresh symbolic analysis above $10^{-10}$, and aborts above $10^{-8}$.
+
+---
+
+## Marker Density, Sticky-Air Step Limit, and Quiescent Stokes-Darcy Skipping
+
+Three options lower the memory use, the number of steps, or the cost of a step on runs of several million years:
+
+- `grid.markers_per_cell_x` and `grid.markers_per_cell_y` (default `4` and `4`, 16 markers per cell):
+  Set both to `3` (9 markers per cell) to lower the marker count and the memory of the marker arrays by $43.75\%$ ($1 - 9/16$).
+  The work of the marker passes scales linearly with the number of active markers.
+  When `telescoping.buffer_markers_per_cell` is `16` (the default), new buffer cells of a telescoping step take the same `markers_per_cell_x` by `markers_per_cell_y` lattice; any other value sets the marker count of a buffer cell directly.
+  In empirical hydrothermal test runs with `reaction.active = true`, 2 by 2 markers per cell gave sharp jumps of the face porosity across dehydration fronts, and these jumps shortened the `dxymax_fluid` pore-fluid Courant step.
+  No automated test checks this observation.
+- `time.dxymax_air` (default `0.0`, which uses `time.dxymax`):
+  Eddies in the low-viscosity sticky air often move faster than the rock.
+  With `time.dxymax_air = 0.25`, every velocity face in or next to the rock halo keeps `time.dxymax = 0.05`.
+  Faces in pure sticky air can then move up to `0.25` grid units of solid and $\max(\text{dxymax\_fluid}, \text{dxymax\_air})$ of fluid per step.
+- `solver.stokes_skip_active` (default `false`):
+  Set it to `true` to let a step reuse the velocity, pressure, and Darcy flux fields of the last full Stokes-Darcy solve when all 10 skip preconditions hold ([Quiescent Stokes-Darcy Solve Skipping](../explanations/discretization_numerics.md#7.-Quiescent-Stokes-Darcy-Solve-Skipping)).
+  This applies late in a run, when the rock cools by conduction below its solidus.
+  At most `solver.stokes_skip_max_interval` steps (default `10`) skip in a row.
+  At the next full solve, a velocity drift in the rock halo above `solver.stokes_skip_max_vel_err_cells` (default $2 \times 10^{-3}$ grid units) blocks skipping for at least 2 steps.
+  Every JLD2 snapshot step runs a full Stokes-Darcy solve.
 
 ---
 
@@ -115,12 +146,14 @@ An `80G` SLURM memory request leaves headroom for temporary JLD2 checkpoint buff
 
 ## Checkpoint Restarts and Numerical Reproducibility
 
-The `solver.direct_solver`, `solver.pardiso_nthreads`, and `solver.pardiso_max_refine` settings can change when resuming from a JLD2 checkpoint (`output.restart_from`).
-A simulation initialized under `"umfpack"` or 16 threads can resume under `"mkl_pardiso"` or 32 threads without `force_restart_config = true`.
+The `solver.direct_solver`, `solver.pardiso_nthreads`, `solver.pardiso_max_refine`, `time.dxymax_air`, and `solver.stokes_skip_*` settings can change when resuming from a JLD2 checkpoint (`output.restart_from`).
+A simulation initialized under `"umfpack"` or 16 threads can resume under `"mkl_pardiso"`, 32 threads, or quiescent Stokes-Darcy skipping without `force_restart_config = true`.
+In contrast, `grid.markers_per_cell_x` and `grid.markers_per_cell_y` define the Lagrangian marker lattice and cannot change on a restart.
 
 Reproducibility properties differ between the two direct solvers:
 
-- `direct_solver = "umfpack"` runs on 1 thread, strips explicit zero slots before factorization, and refreshes its symbolic pivot choice at the start of each time step while reusing `lu!` during nonlinear passes in that step, preserving bitwise checkpoint-restart identity.
+- `direct_solver = "umfpack"` runs on 1 thread, strips explicit zero slots before factorization, and refreshes its symbolic pivot choice at the start of each time step while reusing `lu!` during nonlinear passes in that step, preserving bitwise checkpoint-restart identity when `solver.stokes_skip_active = false`.
+- With `solver.stokes_skip_active = true`, the in-memory reference workspace `ws.stokes_skip` is not stored in JLD2 checkpoints, so the first step after a restart always runs a fresh full Stokes-Darcy solve rather than preserving bitwise parity with an unsplit skipping run.
 - `direct_solver = "mkl_pardiso"` persists symbolic nested-dissection factors from step to step and uses parallel OpenMP reductions; it guarantees row-scaled backward residuals below $10^{-8}$ (triggering fresh symbolic analysis above $10^{-10}$) rather than bitwise floating-point identity under different thread counts or checkpoint restarts.
 
 Both `simulation_loop` exit cleanup and `reset_workspaces_for_grid!` release native MKL PARDISO factor buffers (`phase = -1`) deterministically, backed by a garbage-collector finalizer on `MKLPardiso64Cache`.

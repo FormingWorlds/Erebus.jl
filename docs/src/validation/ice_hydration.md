@@ -165,7 +165,7 @@ In panel (b), the $\phi_0 = 0.20$ mantle shelf follows the horizontal dotted lin
 <!-- VALIDATION_RECORD_START: ice_hydration_suite -->
 ```
 
-**Validation record**: `benchmarks/records/ice_hydration_suite.toml` (Source commit `1fc3ad42`, config SHA-256 `b575d38a1b16`)
+**Validation record**: `benchmarks/records/ice_hydration_suite.toml` (Source commit `1fc3ad42`, config SHA-256 `4331b29d1810`)
 
 | Case | Metric | Grid `Nx` | Measured | Reference | Tolerance | Units | Status |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -375,7 +375,7 @@ These simplifications apply to both `Erebus.jl` and `solve_hydrous_sphere` in th
 <!-- VALIDATION_RECORD_START: ice_hydration -->
 ```
 
-**Validation record**: `benchmarks/records/ice_hydration.toml` (Source commit `1fc3ad42`, config SHA-256 `c3767a270814`)
+**Validation record**: `benchmarks/records/ice_hydration.toml` (Source commit `1fc3ad42`, config SHA-256 `96d92ab12ef4`)
 
 | Case | Metric | Grid `Nx` | Measured | Reference | Tolerance | Units | Status |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |

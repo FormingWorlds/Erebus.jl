@@ -93,6 +93,7 @@ function _step_thermochemical_reaction!(
             rho_ice=cfg.thermodynamics.rho_ice,
             ice_latent_heat=cfg.thermodynamics.ice_latent_heat,
             dT_ice=cfg.thermodynamics.dT_ice,
+            p2m_workspace=(cfg.solver.p2m_mode === :tiled ? ws.p2m : nothing),
         )
     else
         fill!(state.grids.DMP, 0.0)
@@ -300,6 +301,116 @@ function _reset_step_umfpack_caches!(
 end
 
 """
+Prepare reaction and pyrolysis sources and evaluate Stokes-skip eligibility for outer iteration `titer`.
+
+$(SIGNATURES)
+
+# Parameters
+- `state`: Simulation state container (`SimulationState`).
+- `coords`: Staggered grid coordinates (`GridCoordinates`).
+- `cfg`: Simulation configuration (`SimulationConfig`).
+- `ws`: Preallocated simulation workspaces (`SimulationWorkspaces`).
+- `titer`: Outer thermomechanical iteration index (`Int`).
+- `dt_rx`: Previous outer-iteration reaction timestep [s].
+- `DHP_pyro`: Optional P-node pyrolysis heating source [W/m^3] or `nothing`.
+- `step_did_skip`: Whether the preceding outer pass skipped the Stokes-Darcy solve (`Bool`).
+- `will_save_snapshot`: Whether a JLD2 snapshot will be saved this step (`Bool`).
+
+# Returns
+- `Tuple{Float64,Bool}`: `(state.dt, want_skip)` with current step duration [s] and Stokes-skip flag.
+"""
+function _prepare_outer_thermomechanical_pass!(
+    state::SimulationState,
+    coords::GridCoordinates,
+    cfg::SimulationConfig,
+    ws::SimulationWorkspaces,
+    titer::Int;
+    dt_rx::Float64,
+    DHP_pyro=nothing,
+    step_did_skip::Bool=false,
+    will_save_snapshot::Bool=false,
+)
+    titer > 1 && _restore_step_start_redox!(state, cfg, ws)
+    _step_thermochemical_reaction!(state, coords, cfg, ws, titer; dt_prev=dt_rx)
+    if DHP_pyro !== nothing && size(DHP_pyro) == size(state.grids.DHP)
+        state.grids.DHP .+= DHP_pyro
+    end
+    want_skip = if titer == 1
+        _can_skip_stokes_darcy(state, coords, cfg, ws; will_save_snapshot=will_save_snapshot)
+    else
+        step_did_skip && _reaction_source_within_skip_tol(state, cfg)
+    end
+    return (state.dt, want_skip)
+end
+
+"""
+Finalize marker pressures and Stokes-skip state after outer thermomechanical iterations complete.
+
+$(SIGNATURES)
+
+# Parameters
+- `state`: Simulation state container (`SimulationState`).
+- `coords`: Staggered grid coordinates (`GridCoordinates`).
+- `cfg`: Simulation configuration (`SimulationConfig`).
+- `ws`: Preallocated simulation workspaces (`SimulationWorkspaces`).
+- `plastic_converged`: Whether Stokes-Darcy plastic passes converged (`Bool`).
+- `thermochemical_converged`: Whether outer thermal-reaction passes converged (`Bool`).
+- `step_did_skip`: Whether the converged step reused the reference Stokes-Darcy solve (`Bool`).
+- `max_plastic_passes`: Maximum plastic passes taken across outer iterations (`Int`).
+- `n_flips_step_total`: Total hydrofracture state flips across the step (`Int`).
+- `dt_reduced_by_maxDT`: Whether thermal `DTmax` cut the step (`Bool`).
+
+# Returns
+- `Nothing`: Updates marker pressures and `ws.stokes_skip` in place.
+"""
+function _finalize_thermomechanical_step!(
+    state::SimulationState,
+    coords::GridCoordinates,
+    cfg::SimulationConfig,
+    ws::SimulationWorkspaces;
+    plastic_converged::Bool,
+    thermochemical_converged::Bool,
+    step_did_skip::Bool,
+    max_plastic_passes::Int,
+    n_flips_step_total::Int,
+    dt_reduced_by_maxDT::Bool,
+)::Nothing
+    if plastic_converged
+        update_marker_pressures!(
+            state.markers.core.pfm0,
+            state.markers.core.xm,
+            state.markers.core.ym,
+            state.markers.core.tm,
+            _marker_pressure_grid(state),
+            state.grids.pr,
+            length(state.markers);
+            coords=coords,
+            p_cavitation=cfg.reaction.p_cavitation,
+            pfcoeff=0.0,
+        )
+    end
+    if plastic_converged && thermochemical_converged
+        had_pl_or_fr =
+            (max_plastic_passes > 1) ||
+            (n_flips_step_total > 0) ||
+            any(!iszero, state.grids.YNY) ||
+            any(ws.fractured_cells)
+        _record_stokes_skip_step_end!(
+            state,
+            coords,
+            cfg,
+            ws;
+            step_did_skip=step_did_skip,
+            had_pl_or_fr=had_pl_or_fr,
+            th_nonlinear=dt_reduced_by_maxDT,
+        )
+    else
+        ws.stokes_skip.has_ref = false
+    end
+    return nothing
+end
+
+"""
 Coordinate thermochemical iterations, Stokes-Darcy iterations, and thermal energy updates.
 
 $(SIGNATURES)
@@ -315,6 +426,7 @@ function solve_thermomechanical_iterations!(
     ws::SimulationWorkspaces;
     DHP_pyro=nothing,
     dt_step_initial::Float64,
+    will_save_snapshot::Bool=false,
 )
     dt_aphimax_step_max = 0.0
     plastic_converged = true
@@ -327,22 +439,36 @@ function solve_thermomechanical_iterations!(
     dt_hr = dt_step_initial
     n_flips_last = 0
     n_flips_step_total = 0
+    max_plastic_passes = 0
+    step_did_skip = false
 
     max_iters = cfg.solver.max_thermochemical_iterations
     dt_rx = state.dt
     _reset_step_umfpack_caches!(ws, cfg)
     copyto!(state.grids.tk2, state.grids.tk1)
     for titer in 1:max_iters
-        titer > 1 && _restore_step_start_redox!(state, cfg, ws)
-        _step_thermochemical_reaction!(state, coords, cfg, ws, titer; dt_prev=dt_rx)
-        dt_rx = state.dt
-        if DHP_pyro !== nothing && size(DHP_pyro) == size(state.grids.DHP)
-            state.grids.DHP .+= DHP_pyro
-        end
-
-        sd_res = solve_stokes_darcy!(
-            state, coords, cfg, ws; titer=titer, dt_step_initial=dt_step_initial
+        dt_rx, want_skip = _prepare_outer_thermomechanical_pass!(
+            state,
+            coords,
+            cfg,
+            ws,
+            titer;
+            dt_rx=dt_rx,
+            DHP_pyro=DHP_pyro,
+            step_did_skip=step_did_skip,
+            will_save_snapshot=will_save_snapshot,
         )
+        sd_res = solve_stokes_darcy!(
+            state,
+            coords,
+            cfg,
+            ws;
+            titer=titer,
+            dt_step_initial=dt_step_initial,
+            skip_lse_solve=want_skip,
+        )
+        step_did_skip = sd_res.did_skip_lse
+        max_plastic_passes = max(max_plastic_passes, sd_res.n_plastic_passes)
         dt_aphimax_step_max = max(dt_aphimax_step_max, sd_res.dt_aphimax_step_max)
         n_flips_last = sd_res.n_flips_last
         n_flips_step_total += sd_res.n_flips_step_total
@@ -376,20 +502,18 @@ function solve_thermomechanical_iterations!(
         end
     end
 
-    if plastic_converged
-        update_marker_pressures!(
-            state.markers.core.pfm0,
-            state.markers.core.xm,
-            state.markers.core.ym,
-            state.markers.core.tm,
-            _marker_pressure_grid(state),
-            state.grids.pr,
-            length(state.markers);
-            coords=coords,
-            p_cavitation=cfg.reaction.p_cavitation,
-            pfcoeff=0.0,
-        )
-    end
+    _finalize_thermomechanical_step!(
+        state,
+        coords,
+        cfg,
+        ws;
+        plastic_converged=plastic_converged,
+        thermochemical_converged=thermochemical_converged,
+        step_did_skip=step_did_skip,
+        max_plastic_passes=max_plastic_passes,
+        n_flips_step_total=n_flips_step_total,
+        dt_reduced_by_maxDT=dt_reduced_by_maxDT,
+    )
 
     return (;
         plastic_converged,

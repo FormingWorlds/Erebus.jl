@@ -206,6 +206,7 @@ function create_mock_simulation_state(;
         nothing,
         nothing,
         Erebus.zero_fixed_surface_counts(),
+        0,
     )
 
     state = SimulationState(

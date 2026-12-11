@@ -88,6 +88,7 @@ unit_tests = [
     "test_config_hygiene.jl",
     "test_mutation.jl",
     "test_volatile_conservation_fixes.jl",
+    "test_highres_stokes_skip.jl",
 ]
 
 integration_tests = [

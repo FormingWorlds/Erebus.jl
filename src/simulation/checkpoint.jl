@@ -725,8 +725,8 @@ end
     compare_restart_configs(cfg_saved::SimulationConfig, cfg_current::SimulationConfig)::Vector{String}
 
 Compare configuration of saved checkpoint against restart configuration.
-Differences in `[output]`, `time.{n_steps, endtime, start_step}` and
-`solver.{seed, anderson_depth, plastic_stall_passes, direct_solver, pardiso_nthreads, pardiso_max_refine}` are allowed.
+Differences in `[output]`, `time.{n_steps, endtime, start_step, dxymax_air}` and
+`solver.{seed, anderson_depth, plastic_stall_passes, direct_solver, pardiso_nthreads, pardiso_max_refine, stokes_skip_*}` are allowed.
 All other differences return as `\"section.field\"` strings.
 """
 function compare_restart_configs(
@@ -743,14 +743,18 @@ function compare_restart_configs(
         s_curr = get(d_curr, sec, Dict{String,Any}())
         all_flds = sort(collect(union(keys(s_saved), keys(s_curr))))
         for fld in all_flds
-            if (sec == "time" && fld in ("n_steps", "endtime", "start_step")) || (
-                sec == "solver" && fld in (
-                    "seed",
-                    "anderson_depth",
-                    "plastic_stall_passes",
-                    "direct_solver",
-                    "pardiso_nthreads",
-                    "pardiso_max_refine",
+            if (
+                sec == "time" && fld in ("n_steps", "endtime", "start_step", "dxymax_air")
+            ) || (
+                sec == "solver" && (
+                    fld in (
+                        "seed",
+                        "anderson_depth",
+                        "plastic_stall_passes",
+                        "direct_solver",
+                        "pardiso_nthreads",
+                        "pardiso_max_refine",
+                    ) || startswith(fld, "stokes_skip_")
                 )
             )
                 continue
@@ -841,6 +845,7 @@ function save_state(
             :M_accreted_total,
             :M_planet_val,
             :max_v_seg_prev,
+            :stokes_skips_total,
         )
             f[string(fn)] = getfield(acc, fn)
         end
@@ -1457,6 +1462,7 @@ function load_simulation_state(
                 get(data, "core_budgets", nothing),
                 get(data, "regional_mineral_modes", nothing),
                 zero_fixed_surface_counts(),
+                Int(get(data, "stokes_skips_total", 0)),
             )
         end
 

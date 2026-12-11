@@ -1270,8 +1270,8 @@ function _redistribute_metal_markers!(
         end
     end
 
-    @inbounds for m in 1:marknum
-        if _metal_mobile_marker(tm[m], phi_dry, m)
+    Threads.@threads for m in 1:marknum
+        @inbounds if _metal_mobile_marker(tm[m], phi_dry, m)
             rmark = distance(xm[m], ym[m], xcenter, ycenter)
             if rmark <= rplanet
                 j_c = clamp(Int(floor(xm[m] / dx_val)) + 1, 1, Nx_val)
@@ -1385,8 +1385,8 @@ function _redistribute_metal_markers!(
             (initial_sum_S > 0.0 && cur_sum_S > 0.0) ? (initial_sum_S / cur_sum_S) : 1.0
 
         if scale_H != 1.0 || scale_C != 1.0 || scale_N != 1.0 || scale_S != 1.0
-            @inbounds for m in 1:marknum
-                if _metal_mobile_marker(tm[m], phi_dry, m)
+            Threads.@threads for m in 1:marknum
+                @inbounds if _metal_mobile_marker(tm[m], phi_dry, m)
                     rmark = distance(xm[m], ym[m], xcenter, ycenter)
                     if rmark <= rplanet
                         if scale_H != 1.0
@@ -1502,42 +1502,55 @@ function _redistribute_silicate_sp_markers!(
     end
     W_sil_tot <= 1.0e-30 && return nothing
 
+    Threads.@threads for m in 1:marknum
+        @inbounds begin
+            if _metal_mobile_marker(tm[m], phi_dry, m)
+                rmark = distance(xm[m], ym[m], xcenter, ycenter)
+                if rmark <= rplanet
+                    j_c = clamp(Int(floor(xm[m] / dx_val)) + 1, 1, Nx_val)
+                    i_c = clamp(Int(floor(ym[m] / dy_val)) + 1, 1, Ny_val)
+                    w_m = _marker_segregation_weight(
+                        m, rmark, dr_min, spherical_metric, w3d_m
+                    )
+                    w_sil_new = max(0.0, 1.0 - Xfe_new[m]) * w_m
+                    w_sil_c = W_sil_new[i_c, j_c]
+                    if W_cell[i_c, j_c] > 0.0 && w_sil_new > 1.0e-30 && w_sil_c > 1.0e-30
+                        W_sil_pde = max(0.0, W_cell[i_c, j_c] - m_fe[i_c, j_c])
+                        C_new_c = if W_sil_pde > 1.0e-30
+                            clamp(M_target_cell[i_c, j_c] / W_sil_pde, g_min, g_max)
+                        else
+                            0.0
+                        end
+                        C_cur_c = cell_cur[i_c, j_c] / w_sil_c
+                        if C_new_c > C_cur_c
+                            c_hi = max(cell_max[i_c, j_c], C_new_c)
+                            theta = if c_hi > C_cur_c + 1.0e-30
+                                clamp((C_new_c - C_cur_c) / (c_hi - C_cur_c), 0.0, 1.0)
+                            else
+                                0.0
+                            end
+                            C_sp[m] += theta * (c_hi - C_sp[m])
+                        elseif C_new_c < C_cur_c
+                            c_lo = min(cell_min[i_c, j_c], C_new_c)
+                            theta = if C_cur_c > c_lo + 1.0e-30
+                                clamp((C_cur_c - C_new_c) / (C_cur_c - c_lo), 0.0, 1.0)
+                            else
+                                0.0
+                            end
+                            C_sp[m] -= theta * (C_sp[m] - c_lo)
+                        end
+                    end
+                end
+            end
+        end
+    end
     cur_total = 0.0
     @inbounds for m in 1:marknum
         _metal_mobile_marker(tm[m], phi_dry, m) || continue
         rmark = distance(xm[m], ym[m], xcenter, ycenter)
         rmark <= rplanet || continue
-        j_c = clamp(Int(floor(xm[m] / dx_val)) + 1, 1, Nx_val)
-        i_c = clamp(Int(floor(ym[m] / dy_val)) + 1, 1, Ny_val)
         w_m = _marker_segregation_weight(m, rmark, dr_min, spherical_metric, w3d_m)
         w_sil_new = max(0.0, 1.0 - Xfe_new[m]) * w_m
-        w_sil_c = W_sil_new[i_c, j_c]
-        if W_cell[i_c, j_c] > 0.0 && w_sil_new > 1.0e-30 && w_sil_c > 1.0e-30
-            W_sil_pde = max(0.0, W_cell[i_c, j_c] - m_fe[i_c, j_c])
-            C_new_c = if W_sil_pde > 1.0e-30
-                clamp(M_target_cell[i_c, j_c] / W_sil_pde, g_min, g_max)
-            else
-                0.0
-            end
-            C_cur_c = cell_cur[i_c, j_c] / w_sil_c
-            if C_new_c > C_cur_c
-                c_hi = max(cell_max[i_c, j_c], C_new_c)
-                theta = if c_hi > C_cur_c + 1.0e-30
-                    clamp((C_new_c - C_cur_c) / (c_hi - C_cur_c), 0.0, 1.0)
-                else
-                    0.0
-                end
-                C_sp[m] += theta * (c_hi - C_sp[m])
-            elseif C_new_c < C_cur_c
-                c_lo = min(cell_min[i_c, j_c], C_new_c)
-                theta = if C_cur_c > c_lo + 1.0e-30
-                    clamp((C_cur_c - C_new_c) / (C_cur_c - c_lo), 0.0, 1.0)
-                else
-                    0.0
-                end
-                C_sp[m] -= theta * (C_sp[m] - c_lo)
-            end
-        end
         cur_total += C_sp[m] * w_sil_new
     end
 
@@ -1547,25 +1560,35 @@ function _redistribute_silicate_sp_markers!(
             ceil_g = max(g_max, init_total / W_sil_tot)
             headroom = ceil_g * W_sil_tot - cur_total
             theta_g = headroom > 1.0e-30 ? clamp(dm / headroom, 0.0, 1.0) : 0.0
-            @inbounds for m in 1:marknum
-                _metal_mobile_marker(tm[m], phi_dry, m) || continue
-                rmark = distance(xm[m], ym[m], xcenter, ycenter)
-                rmark <= rplanet || continue
-                w_m = _marker_segregation_weight(m, rmark, dr_min, spherical_metric, w3d_m)
-                max(0.0, 1.0 - Xfe_new[m]) * w_m > 1.0e-30 || continue
-                C_sp[m] += theta_g * (ceil_g - C_sp[m])
+            Threads.@threads for m in 1:marknum
+                @inbounds if _metal_mobile_marker(tm[m], phi_dry, m)
+                    rmark = distance(xm[m], ym[m], xcenter, ycenter)
+                    if rmark <= rplanet
+                        w_m = _marker_segregation_weight(
+                            m, rmark, dr_min, spherical_metric, w3d_m
+                        )
+                        if max(0.0, 1.0 - Xfe_new[m]) * w_m > 1.0e-30
+                            C_sp[m] += theta_g * (ceil_g - C_sp[m])
+                        end
+                    end
+                end
             end
         else
             floor_g = max(0.0, min(g_min, init_total / W_sil_tot))
             room = cur_total - floor_g * W_sil_tot
             theta_g = room > 1.0e-30 ? clamp(-dm / room, 0.0, 1.0) : 0.0
-            @inbounds for m in 1:marknum
-                _metal_mobile_marker(tm[m], phi_dry, m) || continue
-                rmark = distance(xm[m], ym[m], xcenter, ycenter)
-                rmark <= rplanet || continue
-                w_m = _marker_segregation_weight(m, rmark, dr_min, spherical_metric, w3d_m)
-                max(0.0, 1.0 - Xfe_new[m]) * w_m > 1.0e-30 || continue
-                C_sp[m] -= theta_g * (C_sp[m] - floor_g)
+            Threads.@threads for m in 1:marknum
+                @inbounds if _metal_mobile_marker(tm[m], phi_dry, m)
+                    rmark = distance(xm[m], ym[m], xcenter, ycenter)
+                    if rmark <= rplanet
+                        w_m = _marker_segregation_weight(
+                            m, rmark, dr_min, spherical_metric, w3d_m
+                        )
+                        if max(0.0, 1.0 - Xfe_new[m]) * w_m > 1.0e-30
+                            C_sp[m] -= theta_g * (C_sp[m] - floor_g)
+                        end
+                    end
+                end
             end
         end
     end

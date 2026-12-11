@@ -9,7 +9,7 @@ page = "validation/spherical_darcy_flow.md"
 src_commit = "126f680b1ff87013d7b173ebfaa29d7379dfbba7"
 timestamp_utc = "2026-12-01T02:49:16Z"
 julia_version = "1.12.7"
-config_sha256 = "29237f7da667e07af6720338fde5f3a7b911e75035683283ed5ce5fdd1c199e1"
+config_sha256 = "776ad70b375d58ff2279e77a0a86486df12b478d6142fc113146d53d1eaefcfb"
 reference_type = "analytical"
 reference_citation = "Exact steady Darcy pressure of a uniform fluid source in a sphere (d = 3) and a disk (d = 2) with fixed surface pressure"
 

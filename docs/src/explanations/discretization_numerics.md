@@ -33,6 +33,8 @@ Material properties, temperature, hydration state, and porosity are carried on t
    Marker properties are projected onto adjacent staggered grid nodes using 4-point bilinear weighting:
    $$w_{ij} = \left(1 - \frac{|\Delta x|}{\Delta x_{\text{cell}}}\right) \left(1 - \frac{|\Delta y|}{\Delta y_{\text{cell}}}\right)$$
    By default (`solver.p2m_mode = :tiled`), `interpolate_markers_to_grid!` executes a two-phase 4-color tiled scatter (`bin_markers_into_tiles!` and `_scatter_tiled_p2m_tile!`). Markers are binned into coarse tiles of $T \times T$ cells (`solver.tile_size`, default $T = 4$) and processed in four independent color passes ($2 \times 2$ stride) so adjacent tiles never share staggered boundary nodes, scattering directly into the master grid arrays without thread-local grid duplication.
+   The initial marker lattice holds `grid.markers_per_cell_x` by `grid.markers_per_cell_y` markers per cell (default $4 \times 4$, minimum $2 \times 2$).
+   When `solver.p2m_mode = :tiled`, `perform_thermochemical_reaction!` uses the same 4-color tiled scatter (`ws.p2m`), which produces identical P-node reaction source grids across thread counts.
 
 2. **Marker Temperature Update**:
    Each marker takes the temperature change of the four nodes around it. A cold rock marker in a cell where flow brings in hotter rock can take this cooling step after step while the node stays warm, because the next projection warms the node and not the marker. Conduction creates no local minimum. The pore fluid term can bring a node down only toward an upstream node, while the sum in item 5 stays at or below 1. So `limit_marker_temperature_increment!` keeps each rock marker at or above $\min(T_m, T_\text{nodes}^{\text{end}})$, the lower of its own temperature and the temperatures of its nodes at the step end.
@@ -478,6 +480,17 @@ This bounds each face only; the inflow sum of that term adds up to 4 faces and c
 Both keys must be in $(0, 1]$.
 A checkpoint stores the full configuration, so a checkpoint written by a version without `dxymax_fluid` does not load.
 
+The key `time.dxymax_air` (default `0.0`, which uses `dxymax`) sets a separate displacement limit for sticky air.
+It acts only when `time.dxymax_air` is larger than `time.dxymax`.
+The limit then separates the rock body from pure sticky air with the rock halo `rock_halo_p`, a mask of P nodes.
+At the end of `interpolate_markers_to_grid!`, `update_rock_halo_mask!` builds this mask in 2 stages:
+
+1. It flags the 4 P nodes around each rock marker (`tm < 3`).
+2. It adds every P node next to a flagged node, diagonals included, so that each flagged node gets a 3 by 3 block.
+
+A velocity face that touches at least 1 P node of the halo takes the limits `dxymax` and `dxymax_fluid`.
+A velocity face outside the halo takes `dxymax_air` for the solid velocity and $\max(\texttt{dxymax\_fluid}, \texttt{dxymax\_air})$ for the fluid velocity.
+Fast eddies in sticky air far from the surface then do not shorten the time step of the rock.
 
 Rapid pore collapse or opening can destabilize Darcy fluid flow. The maximum displacement timestep limits relative porosity change per step:
 
@@ -529,6 +542,72 @@ When the total unconstrained Darcy flux across all exposed faces exceeds $S_{\te
 ### 6. Zero-Weight Grid Node Interpolation
 
 Cells with zero marker weight ($W_T \le 0$) do not receive property contributions during marker-to-grid mapping. The function `fill_zero_weight_nodes!` populates these nodes by computing the arithmetic mean of all non-empty orthogonal neighbouring nodes. If an isolated node has no non-empty neighbours, it receives the specified background property value.
+
+### 7. Quiescent Stokes-Darcy Solve Skipping
+
+When can a time step reuse the velocities and pressures of an earlier Stokes-Darcy solve?
+Late in a run, the rock can be below its solidus (the temperature where it starts to melt), unfractured, and nearly at rest.
+With `solver.stokes_skip_active = true` (default `false`), Erebus can then skip the Stokes-Darcy linear solve for a bounded number of steps.
+
+The reference solve is the most recent converged full Stokes-Darcy solve.
+Erebus saves its temperature, porosity, viscosities, velocities, planetesimal radius, and ambient pressure in `ws.stokes_skip`.
+On a skipped step, `solve_stokes_darcy!` keeps these fields of the reference solve:
+
+- the solid velocities $v_x, v_y$ [m/s];
+- the total pressure $P_t$ [Pa] and the pore-fluid pressure $P_f$ [Pa];
+- the Darcy fluxes $q_{xD}, q_{yD}$ [m/s].
+
+The step still updates the bulk viscosity, the pore-fluid velocities, the bounds of the adaptive time step, the viscoelastic stresses, and the plastic yield check.
+If `compute_adaptive_timestep` shortens the time step $\Delta t$ [s], or if a cell yields, hydrofractures, or exceeds the venting sink bound in this check, the step does not skip.
+`solve_stokes_darcy!` then restores the pre-check viscosity and time step and runs the full linear solve at once.
+
+The preconditions below act on the rock halo `ws.rock_halo_p`, the mask of P nodes defined in [item 2](#2.-Displacement-Limits,-Porosity-Change-Rate-Limiter-and-Adaptive-Timestep-Consistency).
+
+#### Preconditions
+
+A step skips the linear solve only when the rock halo holds at least 1 P node and all 10 preconditions of `_can_skip_stokes_darcy` hold:
+
+1. The step is not step 1 or 2 and does not write a JLD2 checkpoint.
+    No cooldown (item 10) is active, and fewer than `solver.stokes_skip_max_interval` (default `10`) steps in a row have skipped.
+2. The current step index is larger than that of the reference solve, and the current step has not rolled back for a retry.
+    A step retry or an accretion resync pass therefore always runs a full solve.
+3. The reference solve converged in a single plastic pass without hydrofracture state flips, and neither the reference solve nor the current grid has plastic yielding (`YNY`) or hydrofractured cells (`ws.fractured_cells`).
+    The reference Darcy resistances then stay valid for the shear heating.
+4. The planetesimal radius $R_p$ [m] and the ambient pressure $P_{\text{amb}}$ [Pa] match the reference solve.
+5. Over all P nodes, the volume sources of one step stay within `solver.stokes_skip_max_dphi_rxn` ($\varepsilon_{\text{rxn}}$, default $10^{-4}$ [-]):
+
+    $$\Delta t \max |\Delta Q_{P_f}| \le \varepsilon_{\text{rxn}}, \quad \Delta t \max |\Delta M_P| \le \varepsilon_{\text{rxn}}, \quad \Delta t \max |S_{\text{vent}}| \le \varepsilon_{\text{rxn}}$$
+
+    Here $\Delta Q_{P_f}$ [$\text{s}^{-1}$] is the pore-fluid volume source of hydration and dehydration (`DQPF`), $\Delta M_P$ [$\text{s}^{-1}$] is the solid-compaction volume source (`DMP`), and $S_{\text{vent}}$ [$\text{s}^{-1}$] is the surface-venting sink (`S_vent_grid`, checked only with venting on).
+6. Every halo P node is below `thermodynamics.tmsolidphase` [K], and no rock marker has a silicate melt fraction $F_m > 0$.
+    The segregation speed of the previous step is at most `solver.stokes_skip_max_v_seg` (default $10^{-12}\text{ m/s}$).
+7. On the halo P nodes, the viscoelastic stress change over $\Delta t$ stays within `solver.stokes_skip_max_ve_stress_Pa` ($\Delta\tau_{\max}$, default $2.5 \times 10^4\text{ Pa}$):
+
+    $$2 \, \frac{\eta_P G_P \Delta t}{G_P \Delta t + \eta_P} \, |\dot{\varepsilon}_{\text{II}}| \le \Delta\tau_{\max}$$
+
+    Here $\eta_P$ [$\text{Pa}\cdot\text{s}$] is the shear viscosity, $G_P$ [Pa] is the shear modulus, and $\dot{\varepsilon}_{\text{II}}$ [$\text{s}^{-1}$] is the second invariant of the strain rate of the reference solve, all at the P node.
+8. The solid displacement in the halo, summed over the skipped steps, and the pore-fluid displacement in the halo in one step each stay within `solver.stokes_skip_max_disp_cells` (default $5 \times 10^{-2}$ grid units).
+9. Since the reference solve, these halo values change by no more than their limits:
+    - temperature, $|T - T_{\text{ref}}|$ within `solver.stokes_skip_max_dT_K` (default $5.0\text{ K}$);
+    - porosity, $|\ln(\phi / \phi_{\text{ref}})|$ within `solver.stokes_skip_max_dlog_phi` (default $0.05$);
+    - shear and bulk viscosity, $|\ln(\eta / \eta_{\text{ref}})|$ and $|\ln(\eta_\phi / \eta_{\phi,\text{ref}})|$ within `solver.stokes_skip_max_dlog_eta` (default $0.10$).
+10. The previous step had no `DTmax` cut of the time step.
+    At the first full solve after skipped steps, Erebus measures the velocity drift in the halo:
+
+    $$\delta_{\text{vel}} = \Delta t \max_{\text{rock}} \left(\frac{|v_x - v_{x,\text{ref}}|}{\Delta x}, \; \frac{|v_y - v_{y,\text{ref}}|}{\Delta y}\right)$$
+
+    If $\delta_{\text{vel}}$ is larger than `solver.stokes_skip_max_vel_err_cells` (default $2 \times 10^{-3}$ grid units), a cooldown blocks skipping for at least 2 steps.
+
+#### Limits
+
+- While steps skip, the velocities $(v_x, v_y)$ do not follow small buoyancy changes of conductive cooling below `stokes_skip_max_dT_K` until the next full solve.
+- A run with skipped steps gives a trajectory that differs from a run that solves every step.
+  The thresholds above limit how far the inputs of the solve drift from the reference solve; they do not set a strict mathematical bound on the final state difference.
+- Every JLD2 checkpoint step runs a full Stokes-Darcy solve and records cumulative skipped steps in `state.accumulators.stokes_skips_total`.
+  Because the in-memory reference workspace `ws.stokes_skip` is not saved in checkpoints and snapshot cadence determines which steps force a full solve, restarting from a checkpoint or changing `output.savematstep` with `stokes_skip_active = true` changes which steps skip rather than preserving bitwise parity.
+
+**Where this is checked.** `test/test_highres_stokes_skip.jl` tests each of the 10 preconditions, the post-check fallback to a full solve, step-rollback preservation of the velocity-drift reference, and checkpoint persistence of `stokes_skips_total`.
+An 8-step quiescent cooling run compares temperature, pressures, velocities, and Darcy fluxes against the same run without skipping.
 
 ---
 
