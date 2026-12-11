@@ -174,6 +174,7 @@ function create_test_degas_state(;
         nothing,
         nothing,
         Erebus.zero_fixed_surface_counts(),
+        0,
     )
 
     state = SimulationState(

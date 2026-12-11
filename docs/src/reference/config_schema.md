@@ -14,6 +14,8 @@ Grid resolution and domain dimensions are configured per simulation run and cons
 | `ysize` | `Float64` | `140000.0` | m | Total vertical domain size | $> 0$ |
 | `Nx` | `Int` | `33` | - | Number of basic grid points in x | $\ge 3$ |
 | `Ny` | `Int` | `33` | - | Number of basic grid points in y | $\ge 3$ |
+| `markers_per_cell_x` | `Int` | `4` | - | Initial markers per cell in x (`GridCoordinates` `Nxmc`); when `telescoping.buffer_markers_per_cell = 16`, new telescoping buffer cells preserve the `(markers_per_cell_x, markers_per_cell_y)` sub-cell lattice. A restart cannot change it | $\ge 2$ |
+| `markers_per_cell_y` | `Int` | `4` | - | Initial markers per cell in y (`GridCoordinates` `Nymc`). A restart cannot change it | $\ge 2$ |
 
 ---
 
@@ -48,6 +50,7 @@ Grid resolution and domain dimensions are configured per simulation run and cons
 | `dtstep` | `Int` | `200` | - | Steps between increasing timestep | $\ge 1$ |
 | `dxymax` | `Float64` | `0.05` | grid units | Maximum solid (marker) displacement per timestep | $\in (0, 1]$ |
 | `dxymax_fluid` | `Float64` | `0.15` | grid units | Maximum pore fluid displacement per timestep; not used with `porosity.model = henke2012`, where the step takes `dxymax` | $\in (0, 1]$ |
+| `dxymax_air` | `Float64` | `0.0` | grid units | Maximum solid displacement per timestep on pure sticky-air faces outside the 1-cell-dilated rock halo `rock_halo_p` (`0.0` uses `dxymax`), where pore-fluid displacement is bounded by $\max(\text{dxymax\_fluid}, \text{dxymax\_air})$. Can change on a restart | `0.0` or $\in [\text{dxymax}, 0.5]$ |
 | `vpratio` | `Float64` | `0.333333333333` | - | Velocity weighting parameter | $\in [0, 1]$ |
 | `DTmax` | `Float64` | `20.0` | K | Maximum allowed temperature change per step | $> 0$ |
 | `yearlength` | `Float64` | `31557600.0` | s | Length of one Julian year ($365.25 \times 86400\text{ s}$) | $> 0$ |
@@ -98,6 +101,16 @@ Grid resolution and domain dimensions are configured per simulation run and cons
 | `mg_omega` | `Float64` | `0.67` | - | Relaxation damping parameter $\omega$ | $\in (0, 1]$ |
 | `p2m_mode` | `String` / `Symbol` | `"tiled"` | - | Particle-to-mesh interpolation mode | `"tiled"`, `"buffered"` |
 | `tile_size` | `Int` | `4` | - | Tile dimension for tiled particle-to-mesh interpolation | $\ge 2$ |
+| `stokes_skip_active` | `Bool` | `false` | - | Allow quiescent subsolidus steps to reuse the reference Stokes-Darcy velocity, pressure, and Darcy flux fields when all 10 skip preconditions hold ([Discretization and Numerics](../explanations/discretization_numerics.md#7.-Quiescent-Stokes-Darcy-Solve-Skipping)); JLD2 snapshot steps and the first step after a checkpoint restart always run a full solve. Can change on a restart | `true` / `false` |
+| `stokes_skip_max_interval` | `Int` | `10` | - | Maximum consecutive steps that skip the Stokes-Darcy solve before a mandatory full solve. Can change on a restart | $\ge 1$ |
+| `stokes_skip_max_disp_cells` | `Float64` | `5.0e-2` | grid units | Maximum cumulative solid displacement on rock-halo faces across a skip window, and maximum single-step pore-fluid displacement on rock-halo faces. Can change on a restart | $\in (0, 0.5]$ |
+| `stokes_skip_max_vel_err_cells` | `Float64` | `2.0e-3` | grid units | Periodic full-solve velocity-drift threshold $\Delta t \max_{\text{rock}} (\lvert\Delta v_x\rvert/\Delta x, \lvert\Delta v_y\rvert/\Delta y)$; exceeding it blocks skipping for at least 2 steps. Can change on a restart | $> 0$ |
+| `stokes_skip_max_ve_stress_Pa` | `Float64` | `2.5e4` | Pa | Maximum viscoelastic stress change $2 \eta_{\text{ve}} \lvert\dot{\varepsilon}_{\text{II}}\rvert$ on rock-halo P nodes during a skipped solve, with $\eta_{\text{ve}} = \eta_P G_P \Delta t / (G_P \Delta t + \eta_P)$. Can change on a restart | $> 0$ |
+| `stokes_skip_max_dT_K` | `Float64` | `5.0` | K | Maximum rock-halo P node temperature change $\lvert T - T_{\text{ref}}\rvert$ since the reference full solve. Can change on a restart | $> 0$ |
+| `stokes_skip_max_dlog_phi` | `Float64` | `0.05` | - | Maximum rock-halo P node logarithmic porosity drift $\lvert\ln(\phi / \phi_{\text{ref}})\rvert$ since the reference full solve. Can change on a restart | $> 0$ |
+| `stokes_skip_max_dlog_eta` | `Float64` | `0.10` | - | Maximum rock-halo logarithmic shear and bulk viscosity drift ($\lvert\ln(\eta / \eta_{\text{ref}})\rvert$ and $\lvert\ln(\eta_\phi / \eta_{\phi,\text{ref}})\rvert$) since the reference full solve. Can change on a restart | $> 0$ |
+| `stokes_skip_max_dphi_rxn` | `Float64` | `1.0e-4` | - | Maximum dimensionless step-integrated reaction fluid source $\Delta t \max \lvert\Delta Q_{P_f}\rvert$, solid-compaction volume source $\Delta t \max \lvert\Delta M_P\rvert$, and active surface-venting sink $\Delta t \max \lvert S_{\text{vent}}\rvert$ allowed on a skipped solve. Can change on a restart | $\ge 0$ |
+| `stokes_skip_max_v_seg` | `Float64` | `1.0e-12` | m/s | Maximum previous-step metal or silicate segregation speed allowed for Stokes-Darcy skipping. Can change on a restart | $\ge 0$ |
 
 ---
 
@@ -774,7 +787,7 @@ buffer_markers_per_cell = 16
 | `active` | `Bool` | `false` | - | Enable telescoping domain doubling | `true` / `false` |
 | `r_threshold_fraction` | `Float64` | `0.70` | - | Radius fraction of domain half-width triggering doubling | $\in (0, 1)$ |
 | `max_telescope_levels` | `Int` | `10` | - | Maximum permitted domain doubling levels | $\ge 1$ |
-| `buffer_markers_per_cell` | `Int` | `16` | - | Sticky-air markers injected per outer buffer cell | $\ge 1$ |
+| `buffer_markers_per_cell` | `Int` | `16` | - | Sticky-air markers per new outer buffer cell; the default `16` uses the `(grid.markers_per_cell_x, grid.markers_per_cell_y)` sub-cell lattice, while any other value sets the buffer-cell marker count directly | $\ge 1$ |
 
 ---
 

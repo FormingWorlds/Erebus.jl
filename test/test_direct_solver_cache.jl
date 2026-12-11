@@ -1225,16 +1225,16 @@ using Test
             Erebus._release_direct_solver_cache!(cache_t)
 
             # :auto init logging and UmfpackLU <-> MKLPardiso64Cache cache handoff
-            @test Erebus._check_init_direct_solver(
+            @test (@test_logs (:info, r"resolved to :mkl_pardiso") Erebus._check_init_direct_solver(
                 SimulationConfig(;
                     solver=SolverConfig(; direct_solver=:auto, pardiso_nthreads=0)
                 ),
-            ) === nothing
-            @test Erebus._check_init_direct_solver(
+            )) === nothing
+            @test (@test_logs (:info, r"resolved to :mkl_pardiso \(threads = 2\)") Erebus._check_init_direct_solver(
                 SimulationConfig(;
                     solver=SolverConfig(; direct_solver=:auto, pardiso_nthreads=2)
                 ),
-            ) === nothing
+            )) === nothing
             ST_u1 = zeros(length(RT_m))
             cache_umf_t = Erebus._solve_direct_lse!(
                 ST_u1,

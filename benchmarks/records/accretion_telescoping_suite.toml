@@ -9,7 +9,7 @@ page = "validation/accretion_telescoping.md"
 src_commit = "b9cdcdb1c949dddc7b31bb991546f756daa82e56"
 timestamp_utc = "2026-12-06T22:05:34Z"
 julia_version = "1.12.7"
-config_sha256 = "045d265c5f2e4ecfdb8e384603bb97337c57559e9ff90eb32cc11cb7c14a5a91"
+config_sha256 = "34f00f16e193a486bb65b86ed8b126f3ce1533fcf1a14a32b7f8d4fb2e04b931"
 reference_type = "1d_fv"
 reference_citation = "One-dimensional dynamically growing spherical and cylindrical finite-volume references, analytical Sramek et al. (2012) impact-burial profiles, and Kimura et al. (2026) Case #051 benchmarks across 0/1/2-level telescoping, Nx = 33, 65, 129 refinement, timestep halving, accretion duration/onset sweeps, Safronov growth, 2-D vs 3-D geometry, and coupled 5-element differentiation/degassing/escape in benchmarks/validation_accretion_telescoping.jl"
 

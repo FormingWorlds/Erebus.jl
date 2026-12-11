@@ -205,6 +205,7 @@ function telescope_marker_arrays!(
     T_ambient::Real=250.0,
     phi_ambient::Real=0.35,
     buffer_markers_per_cell::Integer=16,
+    sub_lattice::Union{Nothing,Tuple{Integer,Integer}}=nothing,
     Xfem::Union{Nothing,AbstractVector{<:Real}}=nothing,
     Xfem0::Union{Nothing,AbstractVector{<:Real}}=nothing,
     Xfe_bulk::Union{Nothing,AbstractVector{<:Real}}=nothing,
@@ -274,18 +275,27 @@ function telescope_marker_arrays!(
     dx = new_coords.dx
     dy = new_coords.dy
 
-    nx_sub = isqrt(buffer_markers_per_cell)
-    ny_sub = nx_sub
-    if nx_sub * ny_sub != buffer_markers_per_cell
-        for d in nx_sub:-1:1
-            if buffer_markers_per_cell % d == 0
-                nx_sub = d
-                ny_sub = buffer_markers_per_cell ÷ d
-                break
+    nx_sub, ny_sub = if sub_lattice !== nothing
+        nx_s = Int(sub_lattice[1])
+        ny_s = Int(sub_lattice[2])
+        (nx_s >= 1 && ny_s >= 1) ||
+            throw(DomainError(sub_lattice, "sub_lattice entries must be >= 1"))
+        (nx_s, ny_s)
+    else
+        nx_s = isqrt(buffer_markers_per_cell)
+        ny_s = nx_s
+        if nx_s * ny_s != buffer_markers_per_cell
+            for d in nx_s:-1:1
+                if buffer_markers_per_cell % d == 0
+                    nx_s = d
+                    ny_s = buffer_markers_per_cell ÷ d
+                    break
+                end
             end
         end
+        @assert nx_s * ny_s == buffer_markers_per_cell
+        (nx_s, ny_s)
     end
-    @assert nx_sub * ny_sub == buffer_markers_per_cell
     dx_sub = dx / nx_sub
     dy_sub = dy / ny_sub
 
@@ -418,6 +428,11 @@ function telescope_marker_arrays!(
     else
         16
     end,
+    sub_lattice::Union{Nothing,Tuple{Integer,Integer}}=if buffer_markers_per_cell == 16
+        (old_coords.Nxmc, old_coords.Nymc)
+    else
+        nothing
+    end,
 )::Int
     c = markers.core
     grps = markers.groups
@@ -474,6 +489,12 @@ function telescope_marker_arrays!(
         0.35
     end
 
+    eff_buf_mpc = if sub_lattice !== nothing
+        Int(sub_lattice[1]) * Int(sub_lattice[2])
+    else
+        Int(buffer_markers_per_cell)
+    end
+
     new_marknum = telescope_marker_arrays!(
         c.xm,
         c.ym,
@@ -506,7 +527,8 @@ function telescope_marker_arrays!(
         new_coords=new_coords,
         T_ambient=T_amb,
         phi_ambient=phi_amb,
-        buffer_markers_per_cell=buffer_markers_per_cell,
+        buffer_markers_per_cell=eff_buf_mpc,
+        sub_lattice=sub_lattice,
         materials=mats,
         w3d_m=c.w3d_m,
         s33m=c.s33m,

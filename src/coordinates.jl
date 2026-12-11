@@ -157,7 +157,7 @@ function GridCoordinates(
 end
 
 """
-    GridCoordinates(cfg::GridConfig; xcenter=nothing, ycenter=nothing, Nxmc=4, Nymc=4)
+    GridCoordinates(cfg::GridConfig; xcenter=nothing, ycenter=nothing, Nxmc=cfg.markers_per_cell_x, Nymc=cfg.markers_per_cell_y)
 
 Construct a `GridCoordinates` object from a `GridConfig`.
 """
@@ -165,8 +165,8 @@ function GridCoordinates(
     cfg::GridConfig;
     xcenter::Union{Nothing,Float64}=nothing,
     ycenter::Union{Nothing,Float64}=nothing,
-    Nxmc::Int=4,
-    Nymc::Int=4,
+    Nxmc::Int=cfg.markers_per_cell_x,
+    Nymc::Int=cfg.markers_per_cell_y,
 )
     return GridCoordinates(
         cfg.Nx,
@@ -181,11 +181,15 @@ function GridCoordinates(
 end
 
 """
-    GridCoordinates(cfg::SimulationConfig; Nxmc=4, Nymc=4)
+    GridCoordinates(cfg::SimulationConfig; Nxmc=cfg.grid.markers_per_cell_x, Nymc=cfg.grid.markers_per_cell_y)
 
 Construct a `GridCoordinates` object from a `SimulationConfig`.
 """
-function GridCoordinates(cfg::SimulationConfig; Nxmc::Int=4, Nymc::Int=4)
+function GridCoordinates(
+    cfg::SimulationConfig;
+    Nxmc::Int=cfg.grid.markers_per_cell_x,
+    Nymc::Int=cfg.grid.markers_per_cell_y,
+)
     return GridCoordinates(
         cfg.grid;
         xcenter=cfg.geometry.xcenter,

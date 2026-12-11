@@ -640,6 +640,136 @@ $(SIGNATURES)
 end
 
 """
+Evaluate and scatter thermochemical hydration/dehydration of a single marker `m` into P-node accumulators.
+
+$(SIGNATURES)
+
+# Arguments
+- `m`: Active marker index (`Int`).
+- `ctx`: NamedTuple of marker arrays, P-node accumulators, and reaction parameters.
+
+# Returns
+- `nothing`
+"""
+@inline function _scatter_react_marker!(m::Int, ctx)::Nothing
+    @inbounds begin
+        i, j, weights = fix_weights(
+            ctx.xm[m],
+            ctx.ym[m],
+            ctx.xp_val,
+            ctx.yp_val,
+            ctx.dx_val,
+            ctx.dy_val,
+            ctx.jmin_p_val,
+            ctx.jmax_p_val,
+            ctx.imin_p_val,
+            ctx.imax_p_val,
+        )
+        interpolate_add_to_grid!(i, j, weights, one(1.0), ctx.WTPSUM)
+        if ctx.tm[m] < 3
+            tknm = dot4(grid_vector(i, j, ctx.tk2), weights)
+            pfnm = if ctx.has_grid_pf
+                max(-ctx.p_cav, dot4(grid_vector(i, j, ctx.pf), weights))
+            else
+                max(-ctx.p_cav, ctx.pfm0[m])
+            end
+            if ctx.titer > 2
+                pfnm = pfnm * (1.0 - ctx.pfcoeff_val) + ctx.pfm0[m] * ctx.pfcoeff_val
+            end
+            ctx.pfm0[m] = pfnm
+            _react_single_marker!(
+                m,
+                i,
+                j,
+                weights,
+                tknm,
+                pfnm;
+                XWˢm₀=ctx.XW0,
+                XWˢm=ctx.XW,
+                phim=ctx.phim,
+                phinewm=ctx.phinewm,
+                DMPSUM=ctx.DMPSUM,
+                DHPSUM=ctx.DHPSUM,
+                DQPFSUM=ctx.DQPFSUM,
+                CRXNSUM=ctx.CRXNSUM,
+                react_cfg=ctx.react_cfg,
+                Δt=ctx.dt_f,
+                dt_prev=ctx.dt_prev_f,
+                timestep=ctx.timestep_i,
+                titer=ctx.titer_i,
+                backload_step1=ctx.backload_step1,
+                T_melt=ctx.T_melt,
+                T_hyd_min=ctx.T_hyd_min,
+                rho_ice_f=ctx.rho_ice_f,
+                VH2O_ice=ctx.VH2O_ice,
+            )
+        end
+    end
+    return nothing
+end
+
+"""
+Process all binned markers belonging to 4-color tile `t` during thermochemical reaction scatter.
+
+$(SIGNATURES)
+
+# Arguments
+- `t`: Tile index (`Int`).
+- `ws_p2m`: 4-color tiled P2M workspace (`P2MTiledWorkspace`).
+- `ctx`: NamedTuple of marker arrays, P-node accumulators, and reaction parameters.
+
+# Returns
+- `nothing`
+"""
+function _react_tiled_tile!(t::Int, ws_p2m, ctx)::Nothing
+    lo = ws_p2m.tile_offsets[t]
+    hi = ws_p2m.tile_offsets[t + 1] - 1
+    @inbounds for pos in lo:hi
+        _scatter_react_marker!(ws_p2m.tile_markers[pos], ctx)
+    end
+    return nothing
+end
+
+"""
+Execute 4-color tiled thermochemical reaction scatter and unwrap threaded worker exceptions.
+
+$(SIGNATURES)
+
+# Arguments
+- `ws_t`: Compatible 4-color tiled workspace (`P2MTiledWorkspace`).
+- `ctx`: NamedTuple of marker arrays, P-node accumulators, and reaction parameters.
+
+# Returns
+- `nothing`
+
+# Throws
+- `Exception`: Rethrows the underlying worker exception (such as `DomainError`) unwrapped from `CompositeException`.
+"""
+function _run_tiled_reaction_scatter!(ws_t, ctx)::Nothing
+    for color in 1:4
+        tiles = ws_t.tiles_by_color[color]
+        if Threads.nthreads() > 1
+            try
+                Threads.@threads for idx in eachindex(tiles)
+                    _react_tiled_tile!(tiles[idx], ws_t, ctx)
+                end
+            catch err
+                if err isa CompositeException && !isempty(err.exceptions)
+                    ex = err.exceptions[1]
+                    ex isa TaskFailedException && throw(ex.task.result)
+                end
+                rethrow()
+            end
+        else
+            for idx in eachindex(tiles)
+                _react_tiled_tile!(tiles[idx], ws_t, ctx)
+            end
+        end
+    end
+    return nothing
+end
+
+"""
 Perform hydrothermomechanical iterations to time step thermal field at P nodes.
 
 $(SIGNATURES)
@@ -678,6 +808,7 @@ $(SIGNATURES)
 - `rho_ice`: Frozen pore-ice density below `tmfluidphase` [kg/m^3].
 - `ice_latent_heat`: Align forward hydration threshold to `tmfluidphase + dT_ice` (`Bool`, standalone default `false`; simulation steps pass `cfg.thermodynamics.ice_latent_heat`).
 - `dT_ice`: Pore-ice melting interval width [K].
+- `p2m_workspace`: Optional `P2MTiledWorkspace` for 4-color tiled scatter, or `nothing`.
 
 # Returns
 - `nothing`
@@ -717,6 +848,7 @@ function perform_thermochemical_reaction!(
     rho_ice::Real=ρH₂Oᶠ,
     ice_latent_heat::Bool=false,
     dT_ice::Real=2.0,
+    p2m_workspace=nothing,
 )
     react_cfg = if cfg === nothing
         ReactionConfig()
@@ -750,76 +882,63 @@ function perform_thermochemical_reaction!(
     CRXNSUM !== nothing && fill!(CRXNSUM, zero(0.0))
     @unpack_coords coords xp yp dx dy jmin_p jmax_p imin_p imax_p
 
-    pfcoeff_val = react_cfg.pfcoeff
-    p_cav = react_cfg.p_cavitation
-    has_grid_pf = any(!iszero, pf)
-    dt_f = Float64(Δt)
-    dt_prev_f = Float64(dt_prev)
     T_melt = Float64(tmfluidphase)
-    T_hyd_min = hydration_temperature_threshold(T_melt, dT_ice, ice_latent_heat)
     rho_ice_f = Float64(rho_ice)
-    VH2O_ice = MH₂O / rho_ice_f
+    ctx = (;
+        xm,
+        ym,
+        tm,
+        pf,
+        tk2,
+        XW0=XWˢm₀,
+        XW=XWˢm,
+        phim,
+        phinewm,
+        pfm0=pfm₀,
+        WTPSUM,
+        DMPSUM,
+        DHPSUM,
+        DQPFSUM,
+        CRXNSUM,
+        xp_val,
+        yp_val,
+        dx_val,
+        dy_val,
+        jmin_p_val,
+        jmax_p_val,
+        imin_p_val,
+        imax_p_val,
+        pfcoeff_val=react_cfg.pfcoeff,
+        p_cav=react_cfg.p_cavitation,
+        has_grid_pf=any(!iszero, pf),
+        dt_f=Float64(Δt),
+        dt_prev_f=Float64(dt_prev),
+        timestep_i=Int(timestep),
+        titer_i=Int(titer),
+        titer=Int(titer),
+        backload_step1,
+        react_cfg,
+        T_melt,
+        T_hyd_min=hydration_temperature_threshold(T_melt, dT_ice, ice_latent_heat),
+        rho_ice_f,
+        VH2O_ice=MH₂O / rho_ice_f,
+    )
 
-    @inbounds begin
-        for m in 1:1:marknum
-            i, j, weights = fix_weights(
-                xm[m],
-                ym[m],
-                xp_val,
-                yp_val,
-                dx_val,
-                dy_val,
-                jmin_p_val,
-                jmax_p_val,
-                imin_p_val,
-                imax_p_val,
-            )
-            interpolate_add_to_grid!(i, j, weights, one(1.0), WTPSUM)
-            if tm[m] < 3
-                tknm = dot4(grid_vector(i, j, tk2), weights)
-                pfnm = if has_grid_pf
-                    max(-p_cav, dot4(grid_vector(i, j, pf), weights))
-                else
-                    max(-p_cav, pfm₀[m])
-                end
-                if titer > 2
-                    pfnm = pfnm * (1.0 - pfcoeff_val) + pfm₀[m] * pfcoeff_val
-                end
-                pfm₀[m] = pfnm
-
-                _react_single_marker!(
-                    m,
-                    i,
-                    j,
-                    weights,
-                    tknm,
-                    pfnm;
-                    XWˢm₀=XWˢm₀,
-                    XWˢm=XWˢm,
-                    phim=phim,
-                    phinewm=phinewm,
-                    DMPSUM=DMPSUM,
-                    DHPSUM=DHPSUM,
-                    DQPFSUM=DQPFSUM,
-                    CRXNSUM=CRXNSUM,
-                    react_cfg=react_cfg,
-                    Δt=dt_f,
-                    dt_prev=dt_prev_f,
-                    timestep=Int(timestep),
-                    titer=Int(titer),
-                    backload_step1=backload_step1,
-                    T_melt=T_melt,
-                    T_hyd_min=T_hyd_min,
-                    rho_ice_f=rho_ice_f,
-                    VH2O_ice=VH2O_ice,
-                )
-            end
-        end
-
-        compute_thermodynamic_xfer!(
-            DMPSUM, DHPSUM, WTPSUM, DMP, DHP, DQPFSUM, DQPF; CRXNSUM=CRXNSUM, C_rxn=C_rxn
+    if p2m_workspace !== nothing && marknum > 0
+        ws_t = ensure_workspace_compatible(
+            p2m_workspace, coords, Int(marknum), p2m_workspace.tile_size
         )
+        bin_markers_into_tiles!(ws_t, xm, ym, coords, Int(marknum))
+        _run_tiled_reaction_scatter!(ws_t, ctx)
+    else
+        for m in 1:1:marknum
+            _scatter_react_marker!(m, ctx)
+        end
     end
+
+    compute_thermodynamic_xfer!(
+        DMPSUM, DHPSUM, WTPSUM, DMP, DHP, DQPFSUM, DQPF; CRXNSUM=CRXNSUM, C_rxn=C_rxn
+    )
     @info "min/max mass transfer term" extrema(DMP)
     @info "min/max enthalpy transfer term" extrema(DHP)
     if DQPF !== nothing

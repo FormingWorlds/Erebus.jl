@@ -681,6 +681,54 @@ function _cell_fractured(g, i::Int, j::Int, pore_water::Bool)
 end
 
 """
+Re-solve the hydromechanical LSE after adaptive timestep shrinkage during a full Stokes-Darcy pass.
+
+$(SIGNATURES)
+
+# Arguments
+- `state`: Active simulation state (`SimulationState`).
+- `coords`: Staggered grid coordinates (`GridCoordinates`).
+- `cfg`: Simulation configuration (`SimulationConfig`).
+- `ws`: Preallocated simulation workspaces (`SimulationWorkspaces`).
+- `titer`: Outer thermomechanical iteration index (`Int`).
+- `iplast`: Plastic iteration index (`Int`).
+- `cur_betasolid`: Active solid compressibility [1/Pa].
+- `cur_betafluid`: Active pore-fluid compressibility [1/Pa].
+
+# Returns
+- `nothing`
+"""
+function _resolve_shrunk_dt_hydromechanical!(
+    state::SimulationState,
+    coords::GridCoordinates,
+    cfg::SimulationConfig,
+    ws::SimulationWorkspaces;
+    titer::Int,
+    iplast::Int,
+    cur_betasolid::Float64,
+    cur_betafluid::Float64,
+)::Nothing
+    g = state.grids
+    g.pr .= ws.hydromech.pr_presolve
+    g.pf .= ws.hydromech.pf_presolve
+    assemble_and_solve_hydromechanical!(
+        state,
+        coords,
+        cfg,
+        ws;
+        titer=titer,
+        iplast=iplast,
+        cur_betasolid=cur_betasolid,
+        cur_betafluid=cur_betafluid,
+    )
+    _unpack_hydromechanical_solution!(state, coords, cfg, ws)
+    compute_fluid_velocities!(
+        g.PHIX, g.PHIY, g.qxD, g.qyD, g.vx, g.vy, g.vxf, g.vyf; coords=coords
+    )
+    return nothing
+end
+
+"""
 Postprocess hydromechanical solution, adapt timestep, and check plastic convergence.
 
 $(SIGNATURES)
@@ -705,9 +753,10 @@ function postprocess_hydromechanical_solution!(
     dt_step_initial::Float64,
     cur_betasolid::Float64,
     cur_betafluid::Float64,
+    skip_lse_solve::Bool=false,
 )
     g = state.grids
-    _unpack_hydromechanical_solution!(state, coords, cfg, ws)
+    skip_lse_solve || _unpack_hydromechanical_solution!(state, coords, cfg, ws)
 
     aphimax = compute_Aϕ!(
         g.APHI,
@@ -771,13 +820,15 @@ function postprocess_hydromechanical_solution!(
         DQPF=g.DQPF,
         cfl_reaction=cfg.reaction.cfl_reaction,
         dphi_reaction_max=cfg.reaction.dphi_reaction_max,
+        dxymax_air_val=_effective_dxymax_air(cfg.time),
+        rock_halo_p=ws.rock_halo_p,
     )
 
     # Re-solve viscoelastic-poroelastic system when adaptive timestep shrinks state.dt
     if state.dt < dt_solve * (1.0 - 1.0e-12)
-        g.pr .= ws.hydromech.pr_presolve
-        g.pf .= ws.hydromech.pf_presolve
-        assemble_and_solve_hydromechanical!(
+        skip_lse_solve &&
+            return (; adjustment_ok=false, aphimax, n_flips_iter=0, dt_shrunk=true)
+        _resolve_shrunk_dt_hydromechanical!(
             state,
             coords,
             cfg,
@@ -786,10 +837,6 @@ function postprocess_hydromechanical_solution!(
             iplast=iplast,
             cur_betasolid=cur_betasolid,
             cur_betafluid=cur_betafluid,
-        )
-        _unpack_hydromechanical_solution!(state, coords, cfg, ws)
-        compute_fluid_velocities!(
-            g.PHIX, g.PHIY, g.qxD, g.qyD, g.vx, g.vy, g.vxf, g.vyf; coords=coords
         )
     end
 
@@ -896,7 +943,7 @@ function postprocess_hydromechanical_solution!(
         )
     end
 
-    return (; adjustment_ok, aphimax, n_flips_iter)
+    return (; adjustment_ok, aphimax, n_flips_iter, dt_shrunk=false)
 end
 
 """
@@ -1173,6 +1220,108 @@ function _plastic_pass_stop!(ws::SimulationWorkspaces, tracked, state, cfg, ipla
 end
 
 """
+Refresh marker pressures and surface venting rates after a converged Stokes-Darcy pass.
+
+$(SIGNATURES)
+
+# Arguments
+- `state`: Active simulation state (`SimulationState`).
+- `coords`: Staggered grid coordinates (`GridCoordinates`).
+- `cfg`: Simulation configuration (`SimulationConfig`).
+- `titer`: Outer thermomechanical iteration index (`Int`).
+
+# Returns
+- `nothing`
+"""
+function _finalize_converged_stokes_darcy!(
+    state::SimulationState, coords::GridCoordinates, cfg::SimulationConfig, titer::Int
+)::Nothing
+    if !cfg.reaction.active || titer == 1
+        update_marker_pressures!(
+            state.markers.core.pfm0,
+            state.markers.core.xm,
+            state.markers.core.ym,
+            state.markers.core.tm,
+            _marker_pressure_grid(state),
+            state.grids.pr,
+            length(state.markers);
+            coords=coords,
+            p_cavitation=cfg.reaction.p_cavitation,
+            pfcoeff=0.0,
+        )
+    end
+    cfg.venting.active && _refresh_venting_rate!(state, coords, cfg)
+    return nothing
+end
+
+"""
+Attempt postprocessing, CFL check, and stress/yield verification with frozen velocities and pressures.
+
+$(SIGNATURES)
+
+# Arguments
+- `state`: Active simulation state (`SimulationState`).
+- `coords`: Staggered grid coordinates (`GridCoordinates`).
+- `cfg`: Simulation configuration (`SimulationConfig`).
+- `ws`: Preallocated simulation workspaces (`SimulationWorkspaces`).
+- `titer`: Outer thermomechanical iteration index (`Int`).
+- `dt_step_initial`: Initial trial timestep duration at step entry [s].
+- `cur_betasolid`: Active solid compressibility [1/Pa].
+- `cur_betafluid`: Active pore-fluid compressibility [1/Pa].
+
+# Returns
+- `Tuple{Bool,NamedTuple}`: `(ok, res)` where `ok` is `true` when the skipped solve satisfies all post-checks.
+"""
+function _attempt_skipped_stokes_postprocess!(
+    state::SimulationState,
+    coords::GridCoordinates,
+    cfg::SimulationConfig,
+    ws::SimulationWorkspaces;
+    titer::Int,
+    dt_step_initial::Float64,
+    cur_betasolid::Float64,
+    cur_betafluid::Float64,
+)
+    g = state.grids
+    dt_before = state.dt
+    recompute_bulk_viscosity!(g.ETA, g.ETAP, g.ETAPHI, g.PHI, cfg.solver.etaphikoef)
+    if cfg.venting.active
+        _refresh_venting_rate!(state, coords, cfg)
+    else
+        fill!(g.S_vent_grid, 0.0)
+    end
+    ws.fractured_cells_prev .= ws.fractured_cells
+    res = postprocess_hydromechanical_solution!(
+        state,
+        coords,
+        cfg,
+        ws;
+        titer=titer,
+        iplast=1,
+        dt_step_initial=dt_step_initial,
+        cur_betasolid=cur_betasolid,
+        cur_betafluid=cur_betafluid,
+        skip_lse_solve=true,
+    )
+    ok =
+        !res.dt_shrunk &&
+        res.adjustment_ok &&
+        res.n_flips_iter == 0 &&
+        !any(!iszero, g.YNY) &&
+        !any(ws.fractured_cells) &&
+        (!cfg.venting.active || _reaction_source_within_skip_tol(state, cfg))
+    if !ok
+        g.ETA .= g.ETA00
+        g.YNY .= g.YNY00
+        fill!(g.YNY_inv_ETA, 0.0)
+        state.dt = dt_before
+        return (false, res)
+    end
+    _finalize_converged_stokes_darcy!(state, coords, cfg, titer)
+    return (true, res)
+end
+
+"""
 Solve Stokes-Darcy fluid-solid equations with non-linear plastic iterations.
 
 $(SIGNATURES)
@@ -1184,6 +1333,7 @@ function solve_stokes_darcy!(
     ws::SimulationWorkspaces;
     titer::Int,
     dt_step_initial::Float64,
+    skip_lse_solve::Bool=false,
 )
     g = state.grids
     g.ETA00 .= g.ETA
@@ -1195,6 +1345,30 @@ function solve_stokes_darcy!(
     end
 
     ws.hydromech.pf_prev_iter .= g.pf
+    if skip_lse_solve
+        ok, skip_res = _attempt_skipped_stokes_postprocess!(
+            state,
+            coords,
+            cfg,
+            ws;
+            titer=titer,
+            dt_step_initial=dt_step_initial,
+            cur_betasolid=cur_betasolid,
+            cur_betafluid=cur_betafluid,
+        )
+        if ok
+            return (;
+                plastic_converged=true,
+                last_plastic_residual=0.0,
+                n_plastic_passes=0,
+                dt_aphimax_step_max=state.dt * skip_res.aphimax,
+                n_flips_last=0,
+                n_flips_step_total=0,
+                did_skip_lse=true,
+            )
+        end
+    end
+
     ws.hydromech.rx_eff .= g.RX
     ws.hydromech.ry_eff .= g.RY
     ws.hydromech.rx_eff_prev .= g.RX
@@ -1261,25 +1435,11 @@ function solve_stokes_darcy!(
             dt_aphimax_step_max=dt_aphimax_step_max,
             n_flips_last=n_flips_last,
             n_flips_step_total=n_flips_step_total,
+            did_skip_lse=false,
         )
     end
 
-    if !cfg.reaction.active || titer == 1
-        update_marker_pressures!(
-            state.markers.core.pfm0,
-            state.markers.core.xm,
-            state.markers.core.ym,
-            state.markers.core.tm,
-            _marker_pressure_grid(state),
-            g.pr,
-            length(state.markers);
-            coords=coords,
-            p_cavitation=cfg.reaction.p_cavitation,
-            pfcoeff=0.0,
-        )
-    end
-
-    cfg.venting.active && _refresh_venting_rate!(state, coords, cfg)
+    _finalize_converged_stokes_darcy!(state, coords, cfg, titer)
 
     return (;
         plastic_converged=true,
@@ -1288,6 +1448,7 @@ function solve_stokes_darcy!(
         dt_aphimax_step_max=dt_aphimax_step_max,
         n_flips_last=n_flips_last,
         n_flips_step_total=n_flips_step_total,
+        did_skip_lse=false,
     )
 end
 
@@ -1335,5 +1496,334 @@ function _refresh_venting_rate!(state, coords, cfg)
         S_vent_out=g.S_vent_grid,
         spherical_flow=cfg.geometry.spherical_flow,
     )
+    return nothing
+end
+
+"""
+Snapshot current solved state into `StokesSkipWorkspace` as the reference for subsequent skip checks.
+
+$(SIGNATURES)
+
+# Arguments
+- `sk`: Stokes-skip workspace (`StokesSkipWorkspace`).
+- `state`: Active simulation state (`SimulationState`).
+
+# Returns
+- `nothing`
+
+# Throws
+- `DimensionMismatch`: If `sk` reference arrays do not match `state.grids` dimensions.
+"""
+function _snapshot_stokes_skip_reference!(
+    sk::StokesSkipWorkspace, state::SimulationState
+)::Nothing
+    g = state.grids
+    (size(sk.tk_ref) == size(g.tk1) && size(sk.eta_ref) == size(g.ETA)) || throw(
+        DimensionMismatch(
+            "StokesSkipWorkspace sizes $(size(sk.tk_ref)) / $(size(sk.eta_ref)) do not match grids $(size(g.tk1)) / $(size(g.ETA))",
+        ),
+    )
+    copyto!(sk.tk_ref, g.tk1)
+    copyto!(sk.phi_ref, g.PHI)
+    copyto!(sk.eta_ref, g.ETA)
+    copyto!(sk.etaphi_ref, g.ETAPHI)
+    copyto!(sk.vx_ref, g.vx)
+    copyto!(sk.vy_ref, g.vy)
+    sk.has_ref = true
+    sk.ref_timestep = state.timestep
+    sk.consecutive_skips = 0
+    sk.rplanet_ref = state.accumulators.rplanet
+    sk.P_amb_ref = state.accumulators.P_amb
+    sk.cum_disp_cells = 0.0
+    return nothing
+end
+
+"""
+Check whether step-integrated reaction and surface-venting volume rates fall within the Stokes-skip tolerance.
+
+$(SIGNATURES)
+
+# Arguments
+- `state`: Active simulation state (`SimulationState`).
+- `cfg`: Simulation configuration (`SimulationConfig`).
+
+# Returns
+- `Bool`: `true` when step-integrated `DQPF`, `DMP`, and active `S_vent_grid` do not exceed `stokes_skip_max_dphi_rxn`.
+"""
+function _reaction_source_within_skip_tol(
+    state::SimulationState, cfg::SimulationConfig
+)::Bool
+    tol = cfg.solver.stokes_skip_max_dphi_rxn
+    g = state.grids
+    vent_ok = !cfg.venting.active || state.dt * maximum(abs, g.S_vent_grid) <= tol
+    return vent_ok &&
+           state.dt * maximum(abs, g.DQPF) <= tol &&
+           state.dt * maximum(abs, g.DMP) <= tol
+end
+
+"""
+Return whether any active rock marker (`tm < 3`) carries positive silicate melt fraction `Fm > 0`.
+
+$(SIGNATURES)
+
+# Arguments
+- `state`: Active simulation state (`SimulationState`).
+
+# Returns
+- `Bool`: `true` when at least one rock marker has `Fm > 0`.
+"""
+function _any_active_silicate_melt(state::SimulationState)::Bool
+    Fm = state.markers.core.Fm
+    tm = state.markers.core.tm
+    marknum = length(state.markers)
+    @inbounds for m in 1:marknum
+        (tm[m] < 3 && Fm[m] > 0.0) && return true
+    end
+    return false
+end
+
+"""
+Evaluate rock-halo solid displacement, pore-fluid displacement, and velocity change from `sk.vx_ref` / `sk.vy_ref`.
+
+$(SIGNATURES)
+
+# Arguments
+- `g`: Grid arrays (`GridArrays`).
+- `sk`: Stokes-skip workspace (`StokesSkipWorkspace`).
+- `rock_halo_p`: `Ny1 x Nx1` P-node rock-halo mask (`Matrix{Bool}`).
+- `coords`: Staggered grid coordinates (`GridCoordinates`).
+- `dt`: Step duration [s].
+- `pore_water`: Whether pore water is active (`Bool`).
+
+# Returns
+- `NamedTuple`: `(; disp_solid, disp_fluid, vel_err)` in dimensionless grid units [-].
+"""
+function _rock_halo_velocity_metrics(
+    g,
+    sk::StokesSkipWorkspace,
+    rock_halo_p::Matrix{Bool},
+    coords::GridCoordinates,
+    dt::Float64,
+    pore_water::Bool,
+)
+    max_vx = 0.0
+    max_vxf = 0.0
+    max_dvx = 0.0
+    @inbounds for j in 1:coords.Nx, i in 1:coords.Ny1
+        (rock_halo_p[i, j] || rock_halo_p[i, j + 1]) || continue
+        avx = abs(g.vx[i, j])
+        avx > max_vx && (max_vx = avx)
+        dvx = abs(g.vx[i, j] - sk.vx_ref[i, j])
+        dvx > max_dvx && (max_dvx = dvx)
+        if pore_water
+            avxf = abs(g.vxf[i, j])
+            avxf > max_vxf && (max_vxf = avxf)
+        end
+    end
+    max_vy = 0.0
+    max_vyf = 0.0
+    max_dvy = 0.0
+    @inbounds for j in 1:coords.Nx1, i in 1:coords.Ny
+        (rock_halo_p[i, j] || rock_halo_p[i + 1, j]) || continue
+        avy = abs(g.vy[i, j])
+        avy > max_vy && (max_vy = avy)
+        dvy = abs(g.vy[i, j] - sk.vy_ref[i, j])
+        dvy > max_dvy && (max_dvy = dvy)
+        if pore_water
+            avyf = abs(g.vyf[i, j])
+            avyf > max_vyf && (max_vyf = avyf)
+        end
+    end
+    disp_solid = dt * max(max_vx / coords.dx, max_vy / coords.dy)
+    disp_fluid = pore_water ? (dt * max(max_vxf / coords.dx, max_vyf / coords.dy)) : 0.0
+    vel_err = dt * max(max_dvx / coords.dx, max_dvy / coords.dy)
+    return (; disp_solid, disp_fluid, vel_err)
+end
+
+"""
+Check rock-halo subsolidus temperature, viscoelastic strain-rate stress increment, and state drift from `sk`.
+
+$(SIGNATURES)
+
+# Arguments
+- `g`: Grid arrays (`GridArrays`).
+- `sk`: Stokes-skip workspace (`StokesSkipWorkspace`).
+- `rock_halo_p`: `Ny1 x Nx1` P-node rock-halo mask (`Matrix{Bool}`).
+- `coords`: Staggered grid coordinates (`GridCoordinates`).
+- `cfg`: Simulation configuration (`SimulationConfig`).
+- `dt`: Step duration [s].
+
+# Returns
+- `Bool`: `true` when all rock-halo P-nodes and enclosed basic nodes satisfy temperature, stress, porosity, and viscosity drift bounds.
+"""
+function _rock_halo_drift_within_skip_tol(
+    g,
+    sk::StokesSkipWorkspace,
+    rock_halo_p::Matrix{Bool},
+    coords::GridCoordinates,
+    cfg::SimulationConfig,
+    dt::Float64,
+)::Bool
+    sv = cfg.solver
+    T_sol = cfg.thermodynamics.tmsolidphase
+    phi_floor = max(cfg.poroelasticity.phimin, 1.0e-6)
+    @inbounds for j in 2:coords.Nx, i in 2:coords.Ny
+        rock_halo_p[i, j] || continue
+        T_cur = g.tk1[i, j]
+        T_cur < T_sol || return false
+        abs(T_cur - sk.tk_ref[i, j]) <= sv.stokes_skip_max_dT_K || return false
+        phi_cur = max(g.PHI[i, j], phi_floor)
+        phi_r = max(sk.phi_ref[i, j], phi_floor)
+        abs(log(phi_cur / phi_r)) <= sv.stokes_skip_max_dlog_phi || return false
+        ep_cur = g.ETAPHI[i, j]
+        ep_r = sk.etaphi_ref[i, j]
+        if ep_cur > 0.0 && ep_r > 0.0
+            abs(log(ep_cur / ep_r)) <= sv.stokes_skip_max_dlog_eta || return false
+        end
+        eta_p = g.ETAP[i, j]
+        G_p = g.GGGP[i, j]
+        if eta_p > 0.0 && G_p > 0.0
+            eta_ve = (eta_p * G_p * dt) / (G_p * dt + eta_p)
+            2.0 * eta_ve * abs(g.EII[i, j]) <= sv.stokes_skip_max_ve_stress_Pa ||
+                return false
+        end
+    end
+    @inbounds for j in 1:coords.Nx, i in 1:coords.Ny
+        in_h =
+            rock_halo_p[i, j] &&
+            rock_halo_p[i + 1, j] &&
+            rock_halo_p[i, j + 1] &&
+            rock_halo_p[i + 1, j + 1]
+        in_h || continue
+        eta_cur = g.ETA[i, j]
+        eta_r = sk.eta_ref[i, j]
+        if eta_cur > 0.0 && eta_r > 0.0
+            abs(log(eta_cur / eta_r)) <= sv.stokes_skip_max_dlog_eta || return false
+        end
+    end
+    return true
+end
+
+"""
+Evaluate all 10 physical and numerical preconditions for quiescent Stokes-Darcy solve skipping.
+
+$(SIGNATURES)
+
+# Arguments
+- `state`: Active simulation state (`SimulationState`).
+- `coords`: Staggered grid coordinates (`GridCoordinates`).
+- `cfg`: Simulation configuration (`SimulationConfig`).
+- `ws`: Preallocated simulation workspaces (`SimulationWorkspaces`).
+- `will_save_snapshot`: Whether a JLD2 snapshot will be written at the end of this step (`Bool`).
+
+# Returns
+- `Bool`: `true` when all 10 skip preconditions hold and `ws.rock_halo_p` is populated.
+"""
+function _can_skip_stokes_darcy(
+    state::SimulationState,
+    coords::GridCoordinates,
+    cfg::SimulationConfig,
+    ws::SimulationWorkspaces;
+    will_save_snapshot::Bool=false,
+)::Bool
+    sv = cfg.solver
+    sk = ws.stokes_skip
+    g = state.grids
+    # Guard 1: Master switch, warm-up steps, snapshot step, cooldown, and max skip interval
+    sv.stokes_skip_active || return false
+    state.timestep > 2 || return false
+    sk.has_ref || return false
+    !will_save_snapshot || return false
+    sk.cooldown_steps == 0 || return false
+    sk.consecutive_skips < sv.stokes_skip_max_interval || return false
+    (size(sk.tk_ref) == size(g.tk1) && size(sk.eta_ref) == size(g.ETA)) || return false
+    # Guard 2: Monotonic step order and no active rollback on this step
+    (state.timestep > sk.ref_timestep && state.timestep != sk.blocked_timestep) ||
+        return false
+    # Guard 3: Zero plastic yielding and zero hydrofractured cells
+    !sk.had_plastic_or_fracture || return false
+    !any(!iszero, g.YNY) || return false
+    !any(ws.fractured_cells) || return false
+    # Guard 4: Fixed planetesimal radius and ambient boundary pressure
+    isapprox(state.accumulators.rplanet, sk.rplanet_ref; rtol=0.0, atol=1.0e-9) ||
+        return false
+    p_scale = max(1.0, abs(sk.P_amb_ref))
+    abs(state.accumulators.P_amb - sk.P_amb_ref) <= 1.0e-6 * p_scale || return false
+    # Guard 5: Step-integrated reaction and venting volume rates within skip tolerance
+    _reaction_source_within_skip_tol(state, cfg) || return false
+    # Guard 6: Subsolidus state and negligible segregation velocity
+    state.accumulators.max_v_seg_prev <= sv.stokes_skip_max_v_seg || return false
+    !_any_active_silicate_melt(state) || return false
+    # Guard 10a: Previous step converged smoothly without DTmax reduction
+    !sk.thermal_nonlinear_prev || return false
+
+    # Require populated rock_halo_p mask (never skip on vacuous empty mask)
+    any(ws.rock_halo_p) || return false
+    # Guards 7 and 9: VE strain-rate incremental stress and T/PHI/ETA/ETAPHI drift on rock_halo_p
+    _rock_halo_drift_within_skip_tol(g, sk, ws.rock_halo_p, coords, cfg, state.dt) ||
+        return false
+    # Guard 8: Cumulative rock-halo solid and single-step pore-fluid displacement
+    vm = _rock_halo_velocity_metrics(
+        g, sk, ws.rock_halo_p, coords, state.dt, has_pore_water(state.markers)
+    )
+    sk.cum_disp_cells + vm.disp_solid <= sv.stokes_skip_max_disp_cells || return false
+    vm.disp_fluid <= sv.stokes_skip_max_disp_cells || return false
+    return true
+end
+
+"""
+Update `StokesSkipWorkspace` and `stokes_skips_total` at the end of a converged thermomechanical step.
+
+$(SIGNATURES)
+
+# Arguments
+- `state`: Active simulation state (`SimulationState`).
+- `coords`: Staggered grid coordinates (`GridCoordinates`).
+- `cfg`: Simulation configuration (`SimulationConfig`).
+- `ws`: Preallocated simulation workspaces (`SimulationWorkspaces`).
+- `step_did_skip`: Whether the step reused the reference Stokes-Darcy solve (`Bool`).
+- `had_pl_or_fr`: Whether plastic yielding, fracture flips, or >1 plastic pass occurred (`Bool`).
+- `th_nonlinear`: Whether thermal `DTmax` cut the step (`Bool`).
+
+# Returns
+- `nothing`
+"""
+function _record_stokes_skip_step_end!(
+    state::SimulationState,
+    coords::GridCoordinates,
+    cfg::SimulationConfig,
+    ws::SimulationWorkspaces;
+    step_did_skip::Bool,
+    had_pl_or_fr::Bool,
+    th_nonlinear::Bool,
+)::Nothing
+    sk = ws.stokes_skip
+    g = state.grids
+    pore_water = has_pore_water(state.markers)
+    if step_did_skip
+        vm = _rock_halo_velocity_metrics(
+            g, sk, ws.rock_halo_p, coords, state.dt, pore_water
+        )
+        state.accumulators.stokes_skips_total += 1
+        sk.consecutive_skips += 1
+        sk.cum_disp_cells += vm.disp_solid
+        sk.had_plastic_or_fracture = had_pl_or_fr
+        sk.thermal_nonlinear_prev = th_nonlinear
+        return nothing
+    end
+    # Guard 10b: Periodic full-solve velocity-error feedback against frozen skip reference
+    if cfg.solver.stokes_skip_active && sk.has_ref && sk.consecutive_skips > 0
+        vm = _rock_halo_velocity_metrics(
+            g, sk, ws.rock_halo_p, coords, state.dt, pore_water
+        )
+        if vm.vel_err > cfg.solver.stokes_skip_max_vel_err_cells
+            sk.cooldown_steps = max(sk.cooldown_steps, 2)
+        end
+    elseif sk.cooldown_steps > 0 && !had_pl_or_fr && !th_nonlinear
+        sk.cooldown_steps -= 1
+    end
+    _snapshot_stokes_skip_reference!(sk, state)
+    sk.had_plastic_or_fracture = had_pl_or_fr
+    sk.thermal_nonlinear_prev = th_nonlinear
     return nothing
 end

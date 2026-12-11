@@ -180,6 +180,7 @@ mutable struct SimulationAccumulators
     fixed_surface_counts::@NamedTuple{
         n_fixed::Int, n_norock::Int, n_rock_out::Int, n_norock_steps::Int
     }
+    stokes_skips_total::Int
 end
 
 """
@@ -217,6 +218,7 @@ function Base.copy(a::SimulationAccumulators)
         a.core_budgets === nothing ? nothing : deepcopy(a.core_budgets),
         a.regional_mineral_modes === nothing ? nothing : deepcopy(a.regional_mineral_modes),
         a.fixed_surface_counts,
+        a.stokes_skips_total,
     )
 end
 
@@ -350,6 +352,7 @@ mutable struct StepSnapshot{G<:NamedTuple}
         xcenter_val::Float64,
         ycenter_val::Float64,
         max_v_seg_prev::Float64,
+        stokes_skips_total::Int,
     }
     YERRNOD::Vector{Float64}
     coords::GridCoordinates
@@ -375,6 +378,7 @@ function snapshot_step_state(
             xcenter_val=state.accumulators.xcenter,
             ycenter_val=state.accumulators.ycenter,
             max_v_seg_prev=state.accumulators.max_v_seg_prev,
+            stokes_skips_total=state.accumulators.stokes_skips_total,
         ),
         copy(ws.YERRNOD),
         coords,
@@ -419,6 +423,7 @@ function snapshot_step_state!(
         xcenter_val=acc.xcenter,
         ycenter_val=acc.ycenter,
         max_v_seg_prev=acc.max_v_seg_prev,
+        stokes_skips_total=acc.stokes_skips_total,
     )
     if length(snap.YERRNOD) != length(ws.YERRNOD)
         resize!(snap.YERRNOD, length(ws.YERRNOD))
@@ -471,6 +476,13 @@ function restore_step_state!(
     acc.ycenter = snapshot.scalars.ycenter_val
     if hasproperty(snapshot.scalars, :max_v_seg_prev)
         acc.max_v_seg_prev = snapshot.scalars.max_v_seg_prev
+    end
+    if hasproperty(snapshot.scalars, :stokes_skips_total)
+        acc.stokes_skips_total = snapshot.scalars.stokes_skips_total
+    end
+    ws.stokes_skip.blocked_timestep = state.timestep
+    if ws.stokes_skip.ref_timestep >= state.timestep
+        ws.stokes_skip.has_ref = false
     end
     copyto!(ws.YERRNOD, snapshot.YERRNOD)
     coords_ref[] = snapshot.coords

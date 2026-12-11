@@ -128,6 +128,8 @@ function interpolate_markers_to_grid!(
     thread_buffers=nothing,
     interp_arrays=nothing,
     rock_sums=nothing,
+    rock_p_raw::Union{Nothing,Matrix{Bool}}=nothing,
+    rock_halo_p::Union{Nothing,Matrix{Bool}}=nothing,
 )::Nothing
     # Empty marker set contract: return immediately with no mutations
     length(state.markers) == 0 && return nothing
@@ -866,7 +868,63 @@ function interpolate_markers_to_grid!(
     apply_fixed_surface_temperature!(state, coords, cfg; rock_sums=rock_sums)
     apply_insulating_boundary_conditions!(grids.tk1)
     grids.tk2 .= grids.tk1
+    if rock_p_raw !== nothing && rock_halo_p !== nothing
+        update_rock_halo_mask!(rock_p_raw, rock_halo_p, markers, coords)
+    end
 
+    return nothing
+end
+
+"""
+Populate raw rock P-node occupancy `rock_p_raw` (`tm < 3`) and 1-cell-dilated `rock_halo_p`.
+
+$(SIGNATURES)
+
+# Arguments
+- `rock_p_raw`: `Ny1 x Nx1` boolean scratch mask overwritten with direct rock P-node touches.
+- `rock_halo_p`: `Ny1 x Nx1` boolean mask overwritten with the `3 x 3` P-cell dilation of `rock_p_raw`.
+- `markers`: `MarkerArrays` container.
+- `coords`: `GridCoordinates` discretization parameters.
+
+# Returns
+- `Nothing`
+"""
+function update_rock_halo_mask!(
+    rock_p_raw::Matrix{Bool}, rock_halo_p::Matrix{Bool}, markers, coords::GridCoordinates
+)::Nothing
+    fill!(rock_p_raw, false)
+    fill!(rock_halo_p, false)
+    core = markers.core
+    xm = core.xm
+    ym = core.ym
+    tm = core.tm
+    xp1 = coords.xp[1]
+    yp1 = coords.yp[1]
+    inv_dx = inv(coords.dx)
+    inv_dy = inv(coords.dy)
+    Ny1 = coords.Ny1
+    Nx1 = coords.Nx1
+    @inbounds for m in 1:length(markers)
+        if tm[m] < 3
+            jp = clamp(floor(Int, (xm[m] - xp1) * inv_dx) + 1, 1, Nx1 - 1)
+            ip = clamp(floor(Int, (ym[m] - yp1) * inv_dy) + 1, 1, Ny1 - 1)
+            rock_p_raw[ip, jp] = true
+            rock_p_raw[ip + 1, jp] = true
+            rock_p_raw[ip, jp + 1] = true
+            rock_p_raw[ip + 1, jp + 1] = true
+        end
+    end
+    @inbounds for j in 1:Nx1, i in 1:Ny1
+        if rock_p_raw[i, j]
+            for dj in -1:1, di in -1:1
+                ii = i + di
+                jj = j + dj
+                if 1 <= ii <= Ny1 && 1 <= jj <= Nx1
+                    rock_halo_p[ii, jj] = true
+                end
+            end
+        end
+    end
     return nothing
 end
 

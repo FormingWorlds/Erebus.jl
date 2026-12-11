@@ -19,6 +19,8 @@ Base.@kwdef struct GridConfig
     ysize::Float64 = 140_000.0
     Nx::Int = 33
     Ny::Int = 33
+    markers_per_cell_x::Int = 4
+    markers_per_cell_y::Int = 4
 end
 
 """
@@ -55,6 +57,7 @@ struct TimeConfig
     dtstep::Int
     dxymax::Float64
     dxymax_fluid::Float64
+    dxymax_air::Float64
     vpratio::Float64
     DTmax::Float64
     yearlength::Float64
@@ -72,6 +75,7 @@ function TimeConfig(;
     dtstep::Integer=200,
     dxymax::Real=0.05,
     dxymax_fluid::Real=0.15,
+    dxymax_air::Real=0.0,
     vpratio::Real=1.0 / 3.0,
     DTmax::Real=20.0,
     yearlength::Real=SECONDS_PER_YEAR,
@@ -88,6 +92,7 @@ function TimeConfig(;
         Int(dtstep),
         Float64(dxymax),
         Float64(dxymax_fluid),
+        Float64(dxymax_air),
         Float64(vpratio),
         Float64(DTmax),
         Float64(yearlength),
@@ -97,6 +102,20 @@ function TimeConfig(;
         Int(n_steps),
     )
 end
+
+"""
+Return effective sticky-air displacement CFL cap (`dxymax` when `dxymax_air == 0.0` sentinel).
+
+$(SIGNATURES)
+
+# Arguments
+- `t`: Time configuration (`TimeConfig`).
+
+# Returns
+- `Float64`: Effective sticky-air displacement cap in grid cell units.
+"""
+_effective_dxymax_air(t::TimeConfig)::Float64 =
+    iszero(t.dxymax_air) ? t.dxymax : t.dxymax_air
 
 """
 Nonlinear iterations and solver control parameters.
@@ -140,6 +159,16 @@ Base.@kwdef struct SolverConfig
     mg_smoother::Symbol = :damped_jacobi
     mg_omega::Float64 = 0.67
     experimental::Bool = false
+    stokes_skip_active::Bool = false
+    stokes_skip_max_interval::Int = 10
+    stokes_skip_max_disp_cells::Float64 = 5.0e-2
+    stokes_skip_max_vel_err_cells::Float64 = 2.0e-3
+    stokes_skip_max_ve_stress_Pa::Float64 = 2.5e4
+    stokes_skip_max_dT_K::Float64 = 5.0
+    stokes_skip_max_dlog_phi::Float64 = 0.05
+    stokes_skip_max_dlog_eta::Float64 = 0.10
+    stokes_skip_max_dphi_rxn::Float64 = 1.0e-4
+    stokes_skip_max_v_seg::Float64 = 1.0e-12
 end
 
 """
@@ -1589,6 +1618,15 @@ function _validate_time_config(cfg::TimeConfig)
             "time.dxymax_fluid must be in (0, 1] and finite, got $(cfg.dxymax_fluid)"
         ),
     )
+    (
+        isfinite(cfg.dxymax_air) &&
+        (iszero(cfg.dxymax_air) || (cfg.dxymax <= cfg.dxymax_air <= 0.5))
+    ) || throw(
+        DomainError(
+            cfg.dxymax_air,
+            "time.dxymax_air must be 0.0 (matching time.dxymax) or in [time.dxymax, 0.5], got $(cfg.dxymax_air)",
+        ),
+    )
     @check_positive_finite cfg.DTmax
     return nothing
 end
@@ -1633,6 +1671,86 @@ function _validate_direct_solver_fields(cfg::SolverConfig)
 end
 
 """
+Validate quiescent Stokes-Darcy skip parameters on `SolverConfig`.
+
+$(SIGNATURES)
+
+# Arguments
+- `cfg`: Solver configuration (`SolverConfig`).
+
+# Returns
+- `nothing`
+
+# Throws
+- `DomainError`: If any `stokes_skip_*` numeric bound is violated.
+"""
+function _validate_stokes_skip_fields(cfg::SolverConfig)
+    cfg.stokes_skip_max_interval >= 1 || throw(
+        DomainError(
+            cfg.stokes_skip_max_interval,
+            "solver.stokes_skip_max_interval must be >= 1, got $(cfg.stokes_skip_max_interval)",
+        ),
+    )
+    (
+        0.0 < cfg.stokes_skip_max_disp_cells <= 0.5 &&
+        isfinite(cfg.stokes_skip_max_disp_cells)
+    ) || throw(
+        DomainError(
+            cfg.stokes_skip_max_disp_cells,
+            "solver.stokes_skip_max_disp_cells must be in (0, 0.5] and finite, got $(cfg.stokes_skip_max_disp_cells)",
+        ),
+    )
+    for (val, nm) in (
+        (cfg.stokes_skip_max_vel_err_cells, "solver.stokes_skip_max_vel_err_cells"),
+        (cfg.stokes_skip_max_ve_stress_Pa, "solver.stokes_skip_max_ve_stress_Pa"),
+        (cfg.stokes_skip_max_dT_K, "solver.stokes_skip_max_dT_K"),
+        (cfg.stokes_skip_max_dlog_phi, "solver.stokes_skip_max_dlog_phi"),
+        (cfg.stokes_skip_max_dlog_eta, "solver.stokes_skip_max_dlog_eta"),
+    )
+        (isfinite(val) && val > 0.0) ||
+            throw(DomainError(val, "$nm must be > 0 and finite, got $val"))
+    end
+    for (val, nm) in (
+        (cfg.stokes_skip_max_dphi_rxn, "solver.stokes_skip_max_dphi_rxn"),
+        (cfg.stokes_skip_max_v_seg, "solver.stokes_skip_max_v_seg"),
+    )
+        (isfinite(val) && val >= 0.0) ||
+            throw(DomainError(val, "$nm must be >= 0 and finite, got $val"))
+    end
+    return nothing
+end
+
+"""
+Validate uniform marker-per-cell initialization counts on `GridConfig`.
+
+$(SIGNATURES)
+
+# Arguments
+- `g`: Grid configuration (`GridConfig`).
+
+# Returns
+- `nothing`
+
+# Throws
+- `DomainError`: If `markers_per_cell_x < 2` or `markers_per_cell_y < 2`.
+"""
+function _validate_grid_marker_lattice(g::GridConfig)
+    g.markers_per_cell_x >= 2 || throw(
+        DomainError(
+            g.markers_per_cell_x,
+            "grid.markers_per_cell_x must be >= 2, got $(g.markers_per_cell_x)",
+        ),
+    )
+    g.markers_per_cell_y >= 2 || throw(
+        DomainError(
+            g.markers_per_cell_y,
+            "grid.markers_per_cell_y must be >= 2, got $(g.markers_per_cell_y)",
+        ),
+    )
+    return nothing
+end
+
+"""
 Validates solver configuration parameters against convergence and stability constraints.
 """
 function _validate_solver_config(
@@ -1669,6 +1787,7 @@ function _validate_solver_config(
     )
     @check_ge cfg.tile_size 2
     _validate_direct_solver_fields(cfg)
+    _validate_stokes_skip_fields(cfg)
     cfg.hydromech_solver in (:direct, :iterative, :matrix_free) || throw(
         ArgumentError(
             "solver.hydromech_solver must be :direct, :iterative, or :matrix_free, got :$(cfg.hydromech_solver)",
@@ -1863,6 +1982,7 @@ function validate_config(cfg::SimulationConfig)
     @check_ge cfg.grid.Ny 3
     @check_positive cfg.grid.xsize "Domain xsize"
     @check_positive cfg.grid.ysize "Domain ysize"
+    _validate_grid_marker_lattice(cfg.grid)
 
     # Geometry checks
     @check_positive cfg.geometry.rplanet "Planet radius"

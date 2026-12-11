@@ -250,6 +250,7 @@ using ArgParse
             nothing,
             nothing,
             Erebus.zero_fixed_surface_counts(),
+            0,
         )
         state = SimulationState(
             grids,

@@ -268,7 +268,7 @@ During active accretion steps with simultaneous atmospheric escape, `accrete!` a
 <!-- VALIDATION_RECORD_START: accretion_telescoping -->
 ```
 
-**Validation record**: `benchmarks/records/accretion_telescoping.toml` (Source commit `b9cdcdb1`, config SHA-256 `db1e70d72d82`)
+**Validation record**: `benchmarks/records/accretion_telescoping.toml` (Source commit `b9cdcdb1`, config SHA-256 `bdad9c9d742b`)
 
 | Case | Metric | Grid `Nx` | Measured | Reference | Tolerance | Units | Status |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -295,7 +295,7 @@ During active accretion steps with simultaneous atmospheric escape, `accrete!` a
 <!-- VALIDATION_RECORD_START: accretion_telescoping_suite -->
 ```
 
-**Validation record**: `benchmarks/records/accretion_telescoping_suite.toml` (Source commit `b9cdcdb1`, config SHA-256 `045d265c5f2e`)
+**Validation record**: `benchmarks/records/accretion_telescoping_suite.toml` (Source commit `b9cdcdb1`, config SHA-256 `34f00f16e193`)
 
 | Case | Metric | Grid `Nx` | Measured | Reference | Tolerance | Units | Status |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
