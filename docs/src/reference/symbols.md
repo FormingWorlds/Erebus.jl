@@ -19,10 +19,10 @@ The table below lists the physical quantities shown in the four-epoch planetesim
 | **I** | $\phi(r)$ | Radial rock pore volume fraction | dimensionless | `PorosityConfig` (`src/config.jl`), `src/particles.jl` |
 | **I** | $L_\mathrm{box}$ | Square 2-D computational box side length ($x_\mathrm{size}$) | $\text{m}$ | `telescope_domain!` (`src/simulation/steps/telescope_domain.jl`) |
 | **II** | $Q_\mathrm{ice}$ | Conservative pore-ice fusion enthalpy rate over $[T_\mathrm{m,fluid}, T_\mathrm{m,fluid} + \Delta T_\mathrm{ice}]$ | $\text{W/m}^3$ | `solve_thermal_energy!` (`src/simulation/steps/solve_thermal_energy.jl`) |
-| **II** | $L_\mathrm{f}$ | Specific latent heat of water-ice fusion ($333.55\;\text{kJ/kg}$) | $\text{J/kg}$ | `thermodynamics.L_ice` (`src/config.jl`) |
+| **II** | $L_\mathrm{f}$ | Specific latent heat of water-ice fusion ($333.55\;\text{kJ/kg}$) | $\text{J/kg}$ | `thermodynamics.Lᶠ` (`src/config.jl`) |
 | **II** | $T_\mathrm{m,fluid}, \Delta T_\mathrm{ice}$ | Pore-ice melting onset (`tmfluidphase`) and fusion ramp width (`dT_ice`) | $\text{K}$ | `thermodynamics.tmfluidphase`, `thermodynamics.dT_ice` (`src/config.jl`) |
 | **II** | $\mathbf{q}_\mathrm{D}$ | Darcy pore-fluid volume flux vector | $\text{m/s}$ | `reconstruct_darcy_fluxes!` (`src/numerics/stokes_darcy.jl`) |
-| **II** | $P_\mathrm{eff}, \sigma_\mathrm{t}$ | Terzaghi effective pressure ($P_\mathrm{t} - P_\mathrm{f}$) and rock tensile strength (`sigma_tensile`) | $\text{Pa}$ | `poroelasticity.sigma_tensile` (`src/config.jl`), `src/physics/poroelasticity.jl` |
+| **II** | $P_\mathrm{eff}, \sigma_\mathrm{t}$ | Terzaghi effective pressure ($P_\mathrm{t} - P_\mathrm{f}$) and rock tensile strength (`tenssolidm`) | $\text{Pa}$ | `materials.tenssolidm` (`src/config.jl`), `src/physics/poroelasticity.jl` |
 | **II** | $S_\mathrm{vent}$ | Surface pore-fluid venting rate (evaluated in Stage 5, applied in Stage 8) | $\text{s}^{-1}$ | `apply_venting_surface_boundary!` (`src/numerics/thermal.jl`) |
 | **II** | $T_\mathrm{dehyd}(P_\mathrm{f})$ | Pressure-dependent serpentine dehydration equilibrium temperature | $\text{K}$ | `_dehydration_equilibrium_temperature` (`src/physics/serpentinization.jl`) |
 | **III** | $\mathbf{J}_\mathrm{Fe}$ | Molten metal segregation volume flux vector | $\text{m/s}$ | `apply_metal_segregation!` (`src/numerics/segregation.jl`) |
@@ -33,7 +33,7 @@ The table below lists the physical quantities shown in the four-epoch planetesim
 | **III** | $\Delta\mathrm{IW}$ | Oxygen fugacity $\log_{10}$ offset relative to Iron-Wüstite | $\log_{10}\text{ unit}$ | `src/redox.jl` |
 | **III** | $T(\tau_\mathrm{IR})$ | Atmospheric temperature at infrared optical depth $\tau_\mathrm{IR}$ | $\text{K}$ | `compute_guillot_surface_temperature` (`src/atmosphere.jl`) |
 | **III** | $F_\mathrm{rad}$ | Radiative surface heat flux to space or disk | $\text{W/m}^2$ | `apply_surface_radiation!` (`src/simulation/steps/prepare_step.jl`) |
-| **IV** | $R_\mathrm{core}$ | Packed metallic core radius diagnostic | $\text{m}$ | `compute_core_radius` (`src/physics/core_dynamics.jl`) |
+| **IV** | $R_\mathrm{core}$ | Segregated metallic core radius diagnostic (`state.accumulators.rcore`) | $\text{m}$ | `compute_core_volatile_budgets` (`src/physics/metal_partitioning.jl`) |
 
 ---
 
@@ -95,7 +95,7 @@ Stages 4, 5, and 6 repeat up to $n_\mathrm{iter}$ (`solver.max_thermochemical_it
 | $\phi, \eta_\phi$ | Rock pore volume fraction and bulk compaction viscosity | dimensionless, $\text{Pa}\cdot\text{s}$ | `assemble_hydromechanical_lse!` (`src/numerics/stokes_darcy.jl`) |
 | $\beta_\mathrm{d}$ | Drained porous bulk compressibility | $\text{Pa}^{-1}$ | `assemble_hydromechanical_lse!` (`src/numerics/stokes_darcy.jl`) |
 | $K_\mathrm{BW}$ | Biot-Willis poroelastic coupling coefficient ($1 - \beta_\mathrm{s}/\beta_\mathrm{d}$) | dimensionless | `compute_biot_willis_coefficient` (`src/physics/poroelasticity.jl`) |
-| $\Gamma_\mathrm{r}$ | Reaction fluid volume source rate (`DMP`) | $\text{s}^{-1}$ | `assemble_hydromechanical_lse!` (`src/numerics/stokes_darcy.jl`) |
+| $\Gamma_\mathrm{r}$ | Reaction solid and pore-fluid volume source rates (`DMP`, `DQPF`) | $\text{s}^{-1}$ | `assemble_hydromechanical_lse!` (`src/numerics/stokes_darcy.jl`) |
 | $k, \Delta x$ | Dynamic rock permeability and uniform grid spacing | $\text{m}^2$, $\text{m}$ | `reconstruct_darcy_fluxes!` (`src/numerics/stokes_darcy.jl`) |
 | $\eta_\mathrm{f}, \rho_\mathrm{f}$ | Pore-fluid dynamic viscosity and density | $\text{Pa}\cdot\text{s}$, $\text{kg/m}^3$ | `reconstruct_darcy_fluxes!` (`src/numerics/stokes_darcy.jl`) |
 
@@ -112,7 +112,7 @@ Stages 4, 5, and 6 repeat up to $n_\mathrm{iter}$ (`solver.max_thermochemical_it
 | $Q_\mathrm{seg}$ | Gravitational plus counterflow sensible segregation heat | $\text{W/m}^3$ | `apply_metal_segregation!` (`src/numerics/segregation.jl`) |
 | $X_\mathrm{Fe}, X_\mathrm{fem}$ | Bulk metal volume fraction and molten metal share | dimensionless | `apply_metal_segregation!` (`src/numerics/segregation.jl`) |
 | $\phi_\mathrm{m}, \phi_\mathrm{res}$ | Molten metal fraction ($X_\mathrm{Fe} X_\mathrm{fem}$) and residual trap threshold | dimensionless | `metal_segregation_velocity` (`src/physics/core_dynamics.jl`), `coreformation.phi_residual` |
-| $v_\mathrm{perc}, \mathbf{v}_\mathrm{seg}$ | Porous metal percolation speed and full metal segregation velocity | $\text{m/s}$ | `metal_percolation_velocity`, `metal_segregation_velocity` (`src/physics/core_dynamics.jl`) |
+| $v_\mathrm{perc}, \mathbf{v}_\mathrm{seg}$ | Porous metal percolation speed and full metal segregation velocity | $\text{m/s}$ | `_percolation_interstitial_velocity`, `metal_segregation_velocity` (`src/physics/core_dynamics.jl`) |
 | $k_\mathrm{Fe}, \eta_\mathrm{Fe}, \Delta\rho$ | Molten-metal permeability, dynamic viscosity, and metal-silicate density contrast | $\text{m}^2$, $\text{Pa}\cdot\text{s}$, $\text{kg/m}^3$ | `metal_permeability`, `metal_segregation_velocity` (`src/physics/core_dynamics.jl`) |
 
 ---
@@ -140,7 +140,7 @@ The tables below list the marker update, atmospheric coupling, advection, telesc
 | $q_{\mathrm{D,face}}$ | Outward Darcy volume flux across a venting surface face | $\text{m/s}$ | `apply_venting_surface_boundary!` (`src/numerics/thermal.jl`) |
 | $\phi_\mathrm{min}$ | Minimum residual water-filled rock porosity floor | dimensionless | `poroelasticity.phimin` (`src/config.jl`) |
 | $\Delta t$ | Active computational time step | $\text{s}$ | `state.dt` (`src/simulation/loop.jl`) |
-| $\mathrm{step}$ | Active simulation step index | dimensionless | `state.step` (`src/simulation/loop.jl`) |
+| $\mathrm{step}$ | Active simulation step index | dimensionless | `state.timestep` (`src/simulation/loop.jl`) |
 | $t_\mathrm{end}, n_\mathrm{steps}$ | Termination time (`time.endtime`) and maximum step count (`time.n_steps`) | $\text{yr}$, dimensionless | `TimeConfig` (`src/config.jl`) |
 
 ---

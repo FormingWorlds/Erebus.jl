@@ -95,7 +95,7 @@ Before Stage 1 of each time step, `_prepare_trial_step_and_snapshot!` selects th
    Updates mineral water, fluid source rate $\Gamma_\mathrm{r}$, and reaction enthalpy.
 5. **Hydro-Mechanical Stokes-Darcy (`solve_stokes_darcy!`, outer iteration)**:
    Solves coupled visco-elasto-plastic solid flow and Darcy pore-fluid flow via `solver.direct_solver` (`:umfpack` by default, or `:mkl_pardiso` and `:auto` when `MKL_jll` is loaded) or experimental Krylov solvers `:iterative` and `:matrix_free` (`solver.experimental = true`, `geometry.spherical_flow = false`).
-   When `solver.stokes_skip_active` is enabled (default `false`), quiescent steps can reuse the velocity solution after 10 guard checks (see [Discretization & Numerics](discretization_numerics.md)).
+   When `solver.stokes_skip_active` is enabled (default `false`), quiescent steps can reuse the velocity solution after 10 skip conditions (see [Nonlinear Iterations & Timesteps](nonlinear_iterations.md#Quiescent-Stokes-Darcy-Solve-Skipping)).
 6. **Thermal Energy & Segregation (`solve_thermal_energy!`, `apply_metal_segregation!`, `apply_silicate_melt_segregation!`, outer iteration)**:
    Solves implicit heat conduction, Darcy heat advection, enthalpy-conserving $273\;\text{K}$ pore-ice fusion $Q_\mathrm{ice}$, silicate apparent heat capacity, and subgrid $k_\mathrm{eff}$.
    Transports molten metal and silicate melt via conservative drift-flux segregation with dissipation heating $Q_\mathrm{seg}$.
@@ -106,7 +106,7 @@ Once the outer iteration converges, `reconcile_accretion_timestep!` aligns accre
 
 7. **Marker Stress & Subgrid Diffusion (`diffuse_and_update_markers!`)**:
    Interpolates grid stress increments onto markers.
-   Applies optional Maxwell subgrid stress relaxation (`solver.dsubgrids`, default `0`) and cold-floor-guarded subgrid rock temperature diffusion (`solver.dsubgridt`, default `1`; see [Discretization & Numerics](discretization_numerics.md)).
+   Applies optional Maxwell subgrid stress relaxation (`solver.dsubgrids`, default `0`) and cold-floor-guarded subgrid rock temperature diffusion (`solver.dsubgridt`, default `1`; see [Discretization & Numerics](discretization_numerics.md#Subgrid-Thermal-and-Viscoelastic-Stress-Relaxation)).
 8. **Surface Venting & Atmosphere (`vent_and_degas!`, `evolve_atmosphere!`)**:
    Drains vented pore fluid at rate $S_\mathrm{vent}$ (evaluated at the surface in Stage 5) and updates marker temperatures and compaction porosity (`advance_marker_thermo_porosity_venting!`).
    Equilibrates H-C-N-S-O melt degassing with the 1-D radiative atmosphere and removes hydrodynamic and Jeans escape losses.
@@ -127,7 +127,7 @@ The short answer: Stages 4, 5, and 6 repeat in an outer iteration up to $n_\math
 The outer iteration stops when all 4 conditions hold simultaneously:
 
 1. The maximum pore-fluid pressure residual falls below `reaction.pferrmax`.
-2. Either more than 2 outer iterations have run or the reaction fluid rate vanishes (`DMP == 0`).
+2. Either more than 2 outer iterations have run or the reaction solid volume-source rate vanishes (`DMP == 0`).
 3. Whenever a reaction runs (`DMP != 0`), pore ice melts or freezes, or a node crosses the hydration threshold, at least 2 outer iterations have completed and the combined thermal-enthalpy residual lies below `reaction.tkerrmax` ($10^{-3}\;\text{K}$).
 4. The maximum nodal temperature change does not exceed $\Delta T_\mathrm{max}$ (`time.DTmax`).
 

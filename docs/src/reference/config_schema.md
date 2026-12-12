@@ -101,7 +101,7 @@ Grid resolution and domain dimensions are configured per simulation run and cons
 | `mg_omega` | `Float64` | `0.67` | - | Relaxation damping parameter $\omega$ | $\in (0, 1]$ |
 | `p2m_mode` | `String` / `Symbol` | `"tiled"` | - | Particle-to-mesh interpolation mode | `"tiled"`, `"buffered"` |
 | `tile_size` | `Int` | `4` | - | Tile dimension for tiled particle-to-mesh interpolation | $\ge 2$ |
-| `stokes_skip_active` | `Bool` | `false` | - | Allow quiescent subsolidus steps to reuse the reference Stokes-Darcy velocity, pressure, and Darcy flux fields when all 10 skip preconditions hold ([Discretization and Numerics](../explanations/discretization_numerics.md#7.-Quiescent-Stokes-Darcy-Solve-Skipping)); JLD2 snapshot steps and the first step after a checkpoint restart always run a full solve. Can change on a restart | `true` / `false` |
+| `stokes_skip_active` | `Bool` | `false` | - | Allow quiescent subsolidus steps to reuse the reference Stokes-Darcy velocity, pressure, and Darcy flux fields when all 10 skip preconditions hold ([Nonlinear Iterations and Timestep Control](../explanations/nonlinear_iterations.md#Quiescent-Stokes-Darcy-Solve-Skipping)); JLD2 snapshot steps and the first step after a checkpoint restart always run a full solve. Can change on a restart | `true` / `false` |
 | `stokes_skip_max_interval` | `Int` | `10` | - | Maximum consecutive steps that skip the Stokes-Darcy solve before a mandatory full solve. Can change on a restart | $\ge 1$ |
 | `stokes_skip_max_disp_cells` | `Float64` | `5.0e-2` | grid units | Maximum cumulative solid displacement on rock-halo faces across a skip window, and maximum single-step pore-fluid displacement on rock-halo faces. Can change on a restart | $\in (0, 0.5]$ |
 | `stokes_skip_max_vel_err_cells` | `Float64` | `2.0e-3` | grid units | Periodic full-solve velocity-drift threshold $\Delta t \max_{\text{rock}} (\lvert\Delta v_x\rvert/\Delta x, \lvert\Delta v_y\rvert/\Delta y)$; exceeding it blocks skipping for at least 2 steps. Can change on a restart | $> 0$ |
@@ -283,7 +283,9 @@ Parameters controlling hydrothermal water-rock hydration and dehydration reactio
 
 ---
 
+```@raw html
 <a id="melting"></a>
+```
 ## `[melting]`
 
 Parameters controlling silicate rock melting, latent heat buffering, and melt-weakened rheology.
@@ -311,7 +313,9 @@ Parameters controlling silicate rock melting, latent heat buffering, and melt-we
 
 ---
 
+```@raw html
 <a id="magma_transport"></a>
+```
 ## `[magma_transport]`
 
 Parameters controlling two-phase silicate melt segregation, porous Darcy percolation, hindered crystal settling, conservative drift-flux transport, and depletion tracking.
@@ -468,6 +472,9 @@ Parameters controlling thermodynamic volatile retention floors in nominally anhy
 
 ---
 
+```@raw html
+<a id="coreformation"></a>
+```
 ## `[coreformation]`
 
 Parameters controlling iron core formation, porous metal percolation, Stokes droplet settling, segregation dissipation heating, and mass conservation.
@@ -512,6 +519,9 @@ Parameters controlling iron core formation, porous metal percolation, Stokes dro
 
 ---
 
+```@raw html
+<a id="metal_partition"></a>
+```
 ## `[metal_partition]`
 
 The `[metal_partition]` section controls thermodynamic volatile exchange between molten iron alloy and silicate melt, dynamic alloy saturation ceilings, donor-cell advective volatile transport during core segregation, and dynamic liquid metal density coupling.

@@ -53,7 +53,7 @@ The [quickstart tutorial](https://formingworlds.github.io/Erebus.jl/dev/tutorial
 Full documentation: **[formingworlds.github.io/Erebus.jl/dev](https://formingworlds.github.io/Erebus.jl/dev/)**
 
 - [Model Overview](https://formingworlds.github.io/Erebus.jl/dev/explanations/model_overview/): physical epochs, 10-stage execution pipeline, and 3-D spherical slice geometry
-- [Model Limits](https://formingworlds.github.io/Erebus.jl/dev/explanations/discretization_numerics/#Physical-and-Numerical-Limits): physical and numerical limits of the 2-D solver
+- [Model Limits](https://formingworlds.github.io/Erebus.jl/dev/explanations/boundary_conditions_and_limits/#Physical-and-Numerical-Model-Limits): physical and numerical limits of the 2-D solver
 - [Running Tests](https://formingworlds.github.io/Erebus.jl/dev/howto/installation/#Running-the-Test-Suite): test execution commands and validation assertions
 - [Quickstart Tutorial](https://formingworlds.github.io/Erebus.jl/dev/tutorials/quickstart/): initial simulation run and output inspection
 - [Installation Guide](https://formingworlds.github.io/Erebus.jl/dev/howto/installation/): package setup, environment flags, and multi-threading

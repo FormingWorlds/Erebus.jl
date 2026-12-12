@@ -24,7 +24,7 @@ The box "Test details" at the end of each case gives the reference, the toleranc
 - The grid nodes outside $R_p$ hold the disk temperature of 290 K (`thermodynamics.surface_temperature = :fixed`).
   The nodes inside take their heat capacity, conductivity and heat from the rock markers alone.
   The surface temperature acts at $R_p$, as in the 1-D model.
-  The [numerics page](../explanations/discretization_numerics.md) explains this option.
+  The [Boundary Conditions and Model Limits](../explanations/boundary_conditions_and_limits.md#Fixed-Planet-Radius-Cut-Cell-Thermal-Boundary) page explains this option.
 - `Nx` is the number of grid nodes on each side of the box.
   The cell size $\Delta x$ is 1500 m at `Nx = 33`, 750 m at `Nx = 65` and 375 m at `Nx = 129`.
 - The rock starts at 290 K with the initial porosity $\phi_{init}$ and is cold pressed by its own weight.

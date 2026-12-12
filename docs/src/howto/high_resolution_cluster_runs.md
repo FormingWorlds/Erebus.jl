@@ -15,7 +15,7 @@ Intel oneMKL PARDISO is a multi-threaded sparse direct solver.
 Erebus calls its 64-bit interface through an optional package extension, `ErebusMKLJllExt`, which activates when you load `MKL_jll`.
 `MKL_jll` is a weak dependency in `Project.toml`, so macOS Apple Silicon and other non-x86 machines do not download Intel MKL binaries during `Pkg.instantiate()`.
 
-The [Discretization and Numerical Methods](../explanations/discretization_numerics.md#Monolithic-Hydro-Mechanical-System-Assembly) page explains how the solver reuses its symbolic analysis between steps and checks the backward residual of each solve.
+The [Linear System Solvers](../explanations/linear_solvers.md#Monolithic-Hydro-Mechanical-System-Assembly) page explains how the solver reuses its symbolic analysis between steps and checks the backward residual of each solve.
 
 ---
 
@@ -73,7 +73,7 @@ stokes_skip_max_interval = 10
 
 Key `[solver]` settings:
 
-- `darcy_elimination = true`: Condenses the Stokes-Darcy system from 6 to 4 unknowns per cell, which lowers LU factor memory and factorization time ([Analytical Darcy Elimination](../explanations/discretization_numerics.md#Analytical-Darcy-Elimination-(4-Variable-System))).
+- `darcy_elimination = true`: Condenses the Stokes-Darcy system from 6 to 4 unknowns per cell, which lowers LU factor memory and factorization time ([Analytical Darcy Elimination](../explanations/linear_solvers.md#Analytical-Darcy-Elimination-(4-Variable-System))).
 - `direct_solver = "mkl_pardiso"`: Enforces 64-bit Intel oneMKL PARDISO and refuses to start without `MKL_jll`. Set `direct_solver = "auto"` when one configuration file runs on both an `x86_64` Linux cluster and an Apple Silicon workstation; `"auto"` logs the selected solver and thread count at startup.
 - `pardiso_nthreads = 0`: Uses `Threads.nthreads()` for the MKL PARDISO OpenMP execution domain. Set a positive integer to cap PARDISO threads below Julia task threads.
 - `pardiso_max_refine = 2`: Sets the maximum iterative refinement passes per PARDISO solve (`0` to `20`). Every solve checks the row-scaled backward residual, triggers fresh symbolic analysis above $10^{-10}$, and aborts above $10^{-8}$.
@@ -95,7 +95,7 @@ Three options lower the memory use, the number of steps, or the cost of a step o
   With `time.dxymax_air = 0.25`, every velocity face in or next to the rock halo keeps `time.dxymax = 0.05`.
   Faces in pure sticky air can then move up to `0.25` grid units of solid and $\max(\text{dxymax\_fluid}, \text{dxymax\_air})$ of fluid per step.
 - `solver.stokes_skip_active` (default `false`):
-  Set it to `true` to let a step reuse the velocity, pressure, and Darcy flux fields of the last full Stokes-Darcy solve when all 10 skip preconditions hold ([Quiescent Stokes-Darcy Solve Skipping](../explanations/discretization_numerics.md#7.-Quiescent-Stokes-Darcy-Solve-Skipping)).
+  Set it to `true` to let a step reuse the velocity, pressure, and Darcy flux fields of the last full Stokes-Darcy solve when all 10 skip preconditions hold ([Quiescent Stokes-Darcy Solve Skipping](../explanations/nonlinear_iterations.md#Quiescent-Stokes-Darcy-Solve-Skipping)).
   This applies late in a run, when the rock cools by conduction below its solidus.
   At most `solver.stokes_skip_max_interval` steps (default `10`) skip in a row.
   At the next full solve, a velocity drift in the rock halo above `solver.stokes_skip_max_vel_err_cells` (default $2 \times 10^{-3}$ grid units) blocks skipping for at least 2 steps.

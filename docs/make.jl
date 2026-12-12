@@ -41,9 +41,13 @@ makedocs(;
                 "Model Overview" => "explanations/model_overview.md",
                 "Governing Equations" => "explanations/governing_equations.md",
                 "Discretization & Numerics" => "explanations/discretization_numerics.md",
+                "Linear System Solvers" => "explanations/linear_solvers.md",
+                "Nonlinear Iterations & Timesteps" => "explanations/nonlinear_iterations.md",
+                "Boundary Conditions & Limits" => "explanations/boundary_conditions_and_limits.md",
             ],
             "Interior Mechanics & Melting" => [
                 "Porosity: Cold Pressing & Hot Sintering" => "explanations/porosity_sintering.md",
+                "Ice, Hydration & Hydrothermal Flow" => "explanations/hydration_and_hydrothermal.md",
                 "Silicate Melting & Soft Turbulence" => "explanations/rock_melting.md",
                 "Magma Ascent & Matrix Compaction" => "explanations/magma_compaction.md",
                 "Iron Core Formation & Metal Segregation" => "explanations/core_formation.md",
