@@ -1,254 +1,249 @@
 #!/usr/bin/env python3
-"""Generate architecture and planetary evolution documentation figures for Erebus.jl.
+"""Generate paired light and dark vector architecture figures for Erebus.jl.
 
-Generates two standalone SVG figures in docs/src/assets/:
-- Figure 1: erebus_execution_pipeline.svg (Execution spine and equation cards)
-- Figure 2: erebus_planetesimal_stages.svg (Three-stage planetesimal evolution cutaway)
+Produces four vector SVG assets in docs/src/assets/:
+- erebus_execution_pipeline_light.svg and erebus_execution_pipeline_dark.svg
+- erebus_planetesimal_stages_light.svg and erebus_planetesimal_stages_dark.svg
 
-Installation:
-    pip install git+https://github.com/FormingWorlds/fwl-visual-language.git
-    pip install git+https://github.com/FormingWorlds/fwl-mpl.git
-
-Usage:
-    python3 scripts/generate_architecture_figures.py
-    python3 scripts/generate_architecture_figures.py --fig 1
-    python3 scripts/generate_architecture_figures.py --fig 2
-    python3 scripts/generate_architecture_figures.py --fonttype path
-    python3 scripts/generate_architecture_figures.py --fonttype none
+Every rendered axis passes automated text-text, text-line, text-arrow,
+text-patch-border, and WCAG AA (>= 4.5:1) contrast checks in memory before any
+SVG file is written to disk.
 """
 
+from __future__ import annotations
+
 import argparse
+import io
+import sys
 from pathlib import Path
 
 import fwl_mpl
 import fwl_visual_language as fvl
 import matplotlib as mpl
+
+mpl.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
-from matplotlib import patheffects as pe
-from matplotlib.patches import Circle, FancyArrowPatch, FancyBboxPatch, Polygon, Wedge
+from matplotlib.patches import Circle, FancyArrowPatch, FancyBboxPatch, Polygon
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-ASSETS_DIR = REPO_ROOT / "docs" / "src" / "assets"
+DEFAULT_OUTDIR = REPO_ROOT / "docs" / "src" / "assets"
+sys.path.insert(0, str(REPO_ROOT / "tools"))
+from check_figure_collisions import check_ax_collisions, segment_intersects_bbox  # noqa: E402
 
 
 def hex_to_rgb(hex_str: str) -> tuple[float, float, float]:
-    """Convert hex colour string to sRGB tuple with components in [0, 1].
+    """Convert a hex colour string to an sRGB tuple in [0, 1].
 
     Parameters
     ----------
     hex_str : str
-        Hexadecimal color string (e.g., '#ffffff').
+        Six-digit hexadecimal colour string (with or without leading ``#``).
 
     Returns
     -------
     tuple of float
-        (r, g, b) color tuple.
+        Normalized ``(r, g, b)`` components in ``[0.0, 1.0]``.
     """
     h = hex_str.lstrip("#")
     return tuple(int(h[i : i + 2], 16) / 255.0 for i in (0, 2, 4))
 
 
 def rgb_to_hex(rgb: tuple[float, float, float]) -> str:
-    """Convert sRGB tuple with components in [0, 1] to hex colour string.
+    """Convert an sRGB tuple in [0, 1] to a hex colour string.
 
     Parameters
     ----------
     rgb : tuple of float
-        (r, g, b) color tuple.
+        Normalized ``(r, g, b)`` components in ``[0.0, 1.0]``.
 
     Returns
     -------
     str
-        Hexadecimal color string.
+        Lowercase ``#rrggbb`` hexadecimal colour string.
     """
-    return f"#{int(round(rgb[0] * 255)):02x}{int(round(rgb[1] * 255)):02x}{int(round(rgb[2] * 255)):02x}"
+    return (
+        f"#{int(round(rgb[0] * 255)):02x}"
+        f"{int(round(rgb[1] * 255)):02x}"
+        f"{int(round(rgb[2] * 255)):02x}"
+    )
 
 
 def mix(a: str, b: str, t: float) -> str:
-    """Return the colour a fraction t of the way from a to b in sRGB.
+    """Linearly interpolate fraction t from colour a toward colour b in sRGB.
 
     Parameters
     ----------
     a : str
-        Starting hex color.
+        Starting hex colour string.
     b : str
-        Ending hex color.
+        Target hex colour string.
     t : float
-        Interpolation weight in [0, 1].
+        Interpolation weight in ``[0.0, 1.0]``.
 
     Returns
     -------
     str
-        Interpolated hex color.
+        Interpolated ``#rrggbb`` hex colour string.
     """
-    rgb_a = hex_to_rgb(a)
-    rgb_b = hex_to_rgb(b)
-    mixed = tuple(x + (y - x) * t for x, y in zip(rgb_a, rgb_b, strict=True))
-    return rgb_to_hex(mixed)
+    ra, rb = hex_to_rgb(a), hex_to_rgb(b)
+    return rgb_to_hex(tuple(x + (y - x) * t for x, y in zip(ra, rb, strict=True)))
 
 
 def text_safe(
     color: str, ink: str, backgrounds: tuple[str, ...], min_contrast: float = 4.5
 ) -> str:
-    """Shift color toward ink until contrast ratio meets threshold on all backgrounds.
+    """Shift colour toward ink until WCAG contrast meets threshold on all backgrounds.
 
     Parameters
     ----------
     color : str
-        Initial foreground color.
+        Candidate foreground hex colour.
     ink : str
-        Target high-contrast ink color.
+        High-contrast ink fallback hex colour.
     backgrounds : tuple of str
-        Collection of background colors to test against.
+        Background hex colours against which contrast must hold simultaneously.
     min_contrast : float, optional
-        Minimum acceptable contrast ratio, by default 4.5.
+        Minimum WCAG contrast ratio, by default 4.5.
 
     Returns
     -------
     str
-        Contrast-safe hex color.
+        Contrast-verified ``#rrggbb`` hex colour string.
     """
     for step in range(101):
-        candidate = mix(color, ink, step / 100.0)
-        if all(fvl.contrast(candidate, bg) >= min_contrast for bg in backgrounds):
-            return candidate
+        cand = mix(color, ink, step / 100.0)
+        if all(fvl.contrast(cand, bg) >= min_contrast for bg in backgrounds):
+            return cand
     return ink
 
 
-def resolve_tokens(mode: str = "light") -> dict:
-    """Resolve colour tokens from fwl_visual_language without private imports.
+def get_theme(mode: str = "light", fonttype: str = "path") -> dict:
+    """Resolve light or dark Forming Worlds visual-language tokens.
 
     Parameters
     ----------
-    mode : str, optional
-        Palette mode ('light' or 'dark'), by default 'light'.
+    mode : {"light", "dark"}, optional
+        Target documentation theme mode, by default ``"light"``.
+    fonttype : {"path", "none"}, optional
+        SVG font serialization mode applied after loading ``fwl_mpl`` style sheets.
 
     Returns
     -------
     dict
-        Resolved design token dictionary.
+        Resolved background, ink, border, and semantic hue dictionary.
+
+    Raises
+    ------
+    ValueError
+        If ``mode`` or ``fonttype`` is outside its allowed set.
     """
-    r = fvl.roles("paper" if mode == "light" else "screen")
-    bg, ink = r["background"], r["text"]
-    sub = mix(bg, ink, 0.045 if mode == "light" else 0.06)
-    hover = mix(bg, ink, 0.09)
-    raw_palette = dict(fvl.palette("paper" if mode == "light" else "screen"))
+    if mode not in ("light", "dark"):
+        msg = f"Unsupported theme mode: {mode!r}"
+        raise ValueError(msg)
+    if fonttype not in ("path", "none"):
+        msg = f"Unsupported svg.fonttype: {fonttype!r}"
+        raise ValueError(msg)
+
+    fwl_mpl.use("light" if mode == "light" else "dark")
+    mpl.rcParams["svg.fonttype"] = fonttype
+    mpl.rcParams["svg.hashsalt"] = "erebus_architecture_figures_hash"
+
+    role_key = "paper" if mode == "light" else "dark"
+    r = fvl.roles(role_key)
+    bg = r["background"]
+    doc_grounds: tuple[str, ...] = (
+        ("#F3F6F9", "#FFFFFF")
+        if mode == "light"
+        else ("#010305", "#303446", "#24273a", "#1e1e2e")
+    )
+    surface = r["surface"]
+    ink = r["heading"]
+    text = r["text"]
+    muted = r["muted"]
+    line = r["line"]
+    axis = r["axis"]
+    sub = mix(bg, ink, 0.055 if mode == "light" else 0.09)
+
+    raw_palette = dict(fvl.palette(role_key))
     hues = {n: c for n, c in raw_palette.items() if n != "ink"}
-    washes = {n: mix(bg, c, 0.10) for n, c in hues.items()}
-    surfaces = (bg, sub, hover, *washes.values())
-    safe = {n: text_safe(c, ink, surfaces) for n, c in hues.items()}
-    return {
-        "bg": bg,
-        "sub": sub,
-        "ink": ink,
-        "muted": text_safe(r["muted"], ink, surfaces),
-        "line": r["line"],
-        "hover": hover,
-        "link": text_safe(r["link"], ink, surfaces),
-        "hues": hues,
-        "washes": washes,
-        "surfaces": surfaces,
-        "safe": safe,
+    washes = {
+        n: mix(bg, c, 0.095 if mode == "light" else 0.14) for n, c in hues.items()
     }
+    tints = {n: mix(bg, c, 0.21 if mode == "light" else 0.27) for n, c in hues.items()}
+    mids = {n: mix(bg, c, 0.36 if mode == "light" else 0.38) for n, c in hues.items()}
+    surfaces = (bg, *doc_grounds, surface, sub, *washes.values(), *tints.values())
 
-
-def get_palette_hues(
-    tok: dict,
-    ink_ramp: dict,
-    bg: str,
-    ink: str,
-    muted: str,
-    surface: str,
-    sub: str,
-    line: str,
-    axis: str,
-) -> dict:
-    """Return color dictionaries for named palette hues.
-
-    Parameters
-    ----------
-    tok : dict
-        Resolved tokens.
-    ink_ramp : dict
-        Ink ramp tokens.
-    bg : str
-        Background color.
-    ink : str
-        Text color.
-    muted : str
-        Muted color.
-    surface : str
-        Surface color.
-    sub : str
-        Subdued color.
-    line : str
-        Line color.
-    axis : str
-        Axis color.
-
-    Returns
-    -------
-    dict
-        Mapping of hue names to color dictionaries.
-    """
-
-    def c_hue(name: str) -> dict:
-        """Generate tone dictionary for a named palette hue."""
-        acc = tok["hues"][name]
-        return {
+    pal: dict[str, dict[str, str]] = {}
+    for n, acc in hues.items():
+        pal[n] = {
             "accent": acc,
-            "solid": text_safe(acc, ink, [bg]),
-            "text": tok["safe"][name],
-            "wash": mix(bg, acc, 0.10),
-            "tint": mix(bg, acc, 0.24),
-            "mid": mix(bg, acc, 0.46),
+            "solid": text_safe(acc, ink, (bg, *doc_grounds, surface), min_contrast=3.2),
+            "text": text_safe(acc, ink, surfaces, min_contrast=4.5),
+            "on_mid": text_safe(acc, ink, (mids[n],), min_contrast=4.5),
+            "wash": washes[n],
+            "tint": tints[n],
+            "mid": mids[n],
             "border": acc,
         }
-
-    c_ink = {
-        "accent": muted,
-        "solid": ink_ramp["600"],
-        "text": ink_ramp["700"],
+    pal["ink"] = {
+        "accent": axis,
+        "solid": text_safe(muted, ink, (bg, *doc_grounds, surface), min_contrast=4.5),
+        "text": ink,
+        "on_mid": text_safe(ink, ink, (line,), min_contrast=4.5),
         "wash": surface,
         "tint": sub,
         "mid": line,
         "border": axis,
     }
 
+    core_text = "#FFFFFF" if mode == "light" else bg
+    core_fill = text_safe(
+        pal["garnet"]["accent"],
+        ink if mode == "light" else "#FFFFFF",
+        (core_text,),
+        min_contrast=4.5,
+    )
+
     return {
-        "lagoon": c_hue("lagoon"),
-        "signal": c_hue("signal"),
-        "fern": c_hue("fern"),
-        "magma": c_hue("magma"),
-        "garnet": c_hue("garnet"),
-        "iris": c_hue("iris"),
-        "ochre": c_hue("ochre"),
-        "ink": c_ink,
+        "mode": mode,
+        "bg": bg,
+        "doc_grounds": doc_grounds,
+        "surface": surface,
+        "sub": sub,
+        "ink": ink,
+        "text": text_safe(text, ink, surfaces, min_contrast=4.5),
+        "muted": text_safe(muted, ink, (bg, *doc_grounds, surface), min_contrast=4.5),
+        "line": line,
+        "axis": axis,
+        "core_fill": core_fill,
+        "core_text": core_text,
+        "pal": pal,
     }
 
 
-def new_equal_canvas(width_in: float, height_in: float, w_units: float, h_units: float):
-    """Create a 1:1 equal-aspect canvas so geometry is strictly isotropic.
+def new_canvas(
+    width_in: float, w_units: float, h_units: float
+) -> tuple[plt.Figure, plt.Axes]:
+    """Create a 1:1 isotropic transparent canvas with y increasing downward.
 
     Parameters
     ----------
     width_in : float
         Figure width in inches.
-    height_in : float
-        Figure height in inches.
     w_units : float
-        Canvas user coordinate system width.
+        Horizontal coordinate span.
     h_units : float
-        Canvas user coordinate system height.
+        Vertical coordinate span.
 
     Returns
     -------
-    tuple
-        (fig, ax) matplotlib figure and axes.
+    tuple of (matplotlib.figure.Figure, matplotlib.axes.Axes)
+        Figure and full-bleed isotropic Axes.
     """
-    fig = plt.figure(figsize=(width_in, height_in))
-    ax = fig.add_axes([0, 0, 1, 1])
+    height_in = width_in * h_units / w_units
+    fig = plt.figure(figsize=(width_in, height_in), facecolor="none", layout="none")
+    ax = fig.add_axes([0, 0, 1, 1], facecolor="none")
     ax.set_xlim(0, w_units)
     ax.set_ylim(h_units, 0)
     ax.set_aspect("equal", adjustable="box")
@@ -257,48 +252,45 @@ def new_equal_canvas(width_in: float, height_in: float, w_units: float, h_units:
 
 
 def draw_box(
-    ax,
+    ax: plt.Axes,
     x: float,
     y: float,
     w: float,
     h: float,
     facecolor: str,
     edgecolor: str,
-    lw: float = 1.6,
-    radius: float = 10.0,
+    lw: float = 1.9,
+    radius: float = 11.0,
+    ls: str | tuple = "-",
     zorder: int = 3,
-):
+) -> FancyBboxPatch:
     """Draw a rounded rectangular box patch.
 
     Parameters
     ----------
     ax : matplotlib.axes.Axes
         Target axes.
-    x : float
-        Left coordinate.
-    y : float
-        Top coordinate.
-    w : float
-        Box width.
-    h : float
-        Box height.
-    facecolor : str
-        Fill color.
-    edgecolor : str
-        Outline stroke color.
+    x, y : float
+        Top-left corner coordinates.
+    w, h : float
+        Width and height in canvas units.
+    facecolor, edgecolor : str
+        Fill and stroke hex colours.
     lw : float, optional
-        Line width, by default 1.6.
+        Border line width in points, by default 1.9.
     radius : float, optional
-        Corner rounding radius, by default 10.0.
+        Corner rounding radius in canvas units, by default 11.0.
+    ls : str or tuple, optional
+        Matplotlib line style, by default ``"-"``.
     zorder : int, optional
-        Layer ordering, by default 3.
+        Drawing layer order, by default 3.
 
     Returns
     -------
     matplotlib.patches.FancyBboxPatch
-        The added patch.
+        Added box patch.
     """
-    p = FancyBboxPatch(
+    patch = FancyBboxPatch(
         (x, y),
         w,
         h,
@@ -306,90 +298,16 @@ def draw_box(
         facecolor=facecolor,
         edgecolor=edgecolor,
         linewidth=lw,
+        linestyle=ls,
         mutation_aspect=1.0,
         zorder=zorder,
     )
-    ax.add_patch(p)
-    return p
-
-
-def draw_pill(
-    ax,
-    cx: float,
-    cy: float,
-    w: float,
-    h: float,
-    text: str,
-    facecolor: str,
-    edgecolor: str,
-    text_color: str,
-    fontsize: float = 12.0,
-    radius: float = 8.0,
-    lw: float = 1.4,
-    zorder: int = 4,
-):
-    """Draw a pill badge with centered label text.
-
-    Parameters
-    ----------
-    ax : matplotlib.axes.Axes
-        Target axes.
-    cx : float
-        Center x coordinate.
-    cy : float
-        Center y coordinate.
-    w : float
-        Pill width.
-    h : float
-        Pill height.
-    text : str
-        Pill label string.
-    facecolor : str
-        Fill color.
-    edgecolor : str
-        Outline stroke color.
-    text_color : str
-        Text label color.
-    fontsize : float, optional
-        Font size, by default 12.0.
-    radius : float, optional
-        Corner radius, by default 8.0.
-    lw : float, optional
-        Line width, by default 1.4.
-    zorder : int, optional
-        Layer ordering, by default 4.
-
-    Returns
-    -------
-    None
-    """
-    draw_box(
-        ax,
-        cx - w / 2,
-        cy - h / 2,
-        w,
-        h,
-        facecolor=facecolor,
-        edgecolor=edgecolor,
-        lw=lw,
-        radius=radius,
-        zorder=zorder,
-    )
-    ax.text(
-        cx,
-        cy + 1,
-        text,
-        fontsize=fontsize,
-        fontweight="medium",
-        color=text_color,
-        ha="center",
-        va="center",
-        zorder=zorder + 1,
-    )
+    ax.add_patch(patch)
+    return patch
 
 
 def draw_arrow(
-    ax,
+    ax: plt.Axes,
     x1: float,
     y1: float,
     x2: float,
@@ -397,111 +315,173 @@ def draw_arrow(
     color: str,
     lw: float = 2.0,
     rad: float = 0.0,
-    scale: float = 12.0,
-    zorder: int = 5,
-):
-    """Draw a curved or straight line arrow with head.
+    scale: float = 12.5,
+    ls: str | tuple = "-",
+    zorder: int = 7,
+) -> FancyArrowPatch:
+    """Draw a straight or curved single-headed arrow patch.
 
     Parameters
     ----------
     ax : matplotlib.axes.Axes
         Target axes.
-    x1 : float
-        Start x coordinate.
-    y1 : float
-        Start y coordinate.
-    x2 : float
-        End x coordinate.
-    y2 : float
-        End y coordinate.
+    x1, y1 : float
+        Tail coordinates.
+    x2, y2 : float
+        Tip coordinates.
     color : str
-        Stroke and head color.
+        Stroke and fill hex colour.
     lw : float, optional
-        Line width, by default 2.0.
+        Shaft line width, by default 2.0.
     rad : float, optional
-        Curvature radius, by default 0.0.
+        Arc curvature radius parameter, by default 0.0.
     scale : float, optional
-        Arrowhead scale factor, by default 12.0.
+        Arrowhead scale factor, by default 12.5.
+    ls : str or tuple, optional
+        Line style, by default ``"-"``.
     zorder : int, optional
-        Layer ordering, by default 5.
+        Drawing layer order, by default 7.
 
     Returns
     -------
     matplotlib.patches.FancyArrowPatch
-        The added patch.
+        Added arrow patch.
     """
-    arrow = FancyArrowPatch(
+    arr = FancyArrowPatch(
         (x1, y1),
         (x2, y2),
-        arrowstyle=f"-|>,head_length={scale * 0.7:.1f},head_width={scale * 0.45:.1f}",
+        arrowstyle=f"-|>,head_length={scale * 0.65:.1f},head_width={scale * 0.44:.1f}",
         connectionstyle=f"arc3,rad={rad}",
         color=color,
         linewidth=lw,
+        linestyle=ls,
         zorder=zorder,
     )
-    ax.add_patch(arrow)
-    return arrow
+    ax.add_patch(arr)
+    return arr
+
+
+def draw_polyline_arrow(
+    ax: plt.Axes,
+    pts: list[tuple[float, float]],
+    color: str,
+    lw: float = 2.1,
+    ls: str | tuple = "-",
+    scale: float = 12.5,
+    zorder: int = 6,
+) -> None:
+    """Draw an orthogonal polyline ending in an arrowhead on its final segment.
+
+    Parameters
+    ----------
+    ax : matplotlib.axes.Axes
+        Target axes.
+    pts : list of tuple of float
+        Ordered ``(x, y)`` vertices along the polyline (at least 2 distinct end points).
+    color : str
+        Stroke and arrowhead hex colour.
+    lw : float, optional
+        Line width, by default 2.1.
+    ls : str or tuple, optional
+        Shaft line style, by default ``"-"``.
+    scale : float, optional
+        Arrowhead scale factor, by default 12.5.
+    zorder : int, optional
+        Drawing layer order, by default 6.
+
+    Raises
+    ------
+    ValueError
+        If ``pts`` has fewer than 2 vertices or its final segment has zero length.
+    """
+    if len(pts) < 2:
+        msg = "draw_polyline_arrow requires at least 2 vertices"
+        raise ValueError(msg)
+    x_prev, y_prev = pts[-2]
+    x_end, y_end = pts[-1]
+    dx, dy = x_end - x_prev, y_end - y_prev
+    seg_len = float(np.hypot(dx, dy))
+    if seg_len < 1e-9:
+        msg = "draw_polyline_arrow final segment must have positive length"
+        raise ValueError(msg)
+    trim = min(6.0, 0.35 * seg_len)
+    ux, uy = dx / seg_len, dy / seg_len
+    body_pts = [*pts[:-1], (x_end - ux * trim, y_end - uy * trim)]
+    xs, ys = zip(*body_pts, strict=True)
+    ax.plot(
+        xs,
+        ys,
+        color=color,
+        lw=lw,
+        ls=ls,
+        solid_capstyle="round",
+        label="polyline_rail",
+        zorder=zorder,
+    )
+    draw_arrow(
+        ax,
+        x_end - ux * max(12.0, trim * 2.0),
+        y_end - uy * max(12.0, trim * 2.0),
+        x_end,
+        y_end,
+        color=color,
+        lw=lw,
+        scale=scale,
+        ls="-",
+        zorder=zorder + 1,
+    )
 
 
 def draw_block_arrow(
-    ax,
+    ax: plt.Axes,
     x1: float,
     y1: float,
     x2: float,
     y2: float,
     facecolor: str,
     edgecolor: str,
-    width: float = 12.0,
-    head_width: float = 24.0,
-    head_len: float = 14.0,
-    lw: float = 1.6,
-    zorder: int = 6,
-):
-    """Draw a 2D polygonal block arrow for flux vectors.
+    width: float = 10.0,
+    head_width: float = 20.0,
+    head_len: float = 12.0,
+    lw: float = 1.5,
+    zorder: int = 8,
+) -> Polygon | None:
+    """Draw a 2-D polygonal block arrow.
 
     Parameters
     ----------
     ax : matplotlib.axes.Axes
         Target axes.
-    x1 : float
-        Base center x coordinate.
-    y1 : float
-        Base center y coordinate.
-    x2 : float
-        Tip x coordinate.
-    y2 : float
-        Tip y coordinate.
-    facecolor : str
-        Fill color.
-    edgecolor : str
-        Border line color.
+    x1, y1 : float
+        Tail coordinates.
+    x2, y2 : float
+        Tip coordinates.
+    facecolor, edgecolor : str
+        Fill and outline hex colours.
     width : float, optional
-        Shaft thickness, by default 12.0.
+        Shaft width in canvas units, by default 10.0.
     head_width : float, optional
-        Arrowhead base width, by default 24.0.
+        Arrowhead width in canvas units, by default 20.0.
     head_len : float, optional
-        Arrowhead longitudinal length, by default 14.0.
+        Arrowhead length in canvas units, by default 12.0.
     lw : float, optional
-        Outline stroke width, by default 1.6.
+        Outline width in points, by default 1.5.
     zorder : int, optional
-        Layer ordering, by default 6.
+        Drawing layer order, by default 8.
 
     Returns
     -------
     matplotlib.patches.Polygon or None
-        Polygon patch or None if zero length.
+        Added polygon patch, or ``None`` if arrow length is degenerate.
     """
-    dx = x2 - x1
-    dy = y2 - y1
-    length = np.hypot(dx, dy)
+    dx, dy = x2 - x1, y2 - y1
+    length = float(np.hypot(dx, dy))
     if length < 1e-6:
         return None
     ux, uy = dx / length, dy / length
     nx, ny = -uy, ux
     shaft_len = max(0.0, length - head_len)
-    hw = width / 2.0
-    hhw = head_width / 2.0
-
+    hw, hhw = width / 2.0, head_width / 2.0
     bx, by = x1 + ux * shaft_len, y1 + uy * shaft_len
     pts = [
         (x1 + nx * hw, y1 + ny * hw),
@@ -524,1691 +504,1300 @@ def draw_block_arrow(
     return poly
 
 
-def line_halo(lw: float, bg: str):
-    """Return path effects for white outline halo behind strokes.
+def p_polar(cx: float, cy: float, r: float, deg: float) -> tuple[float, float]:
+    """Convert polar coordinates to canvas coordinates (270 deg = top, 90 deg = bottom).
 
     Parameters
     ----------
-    lw : float
-        Line width of core stroke.
-    bg : str
-        Background color.
+    cx, cy : float
+        Circle centre coordinates.
+    r : float
+        Radial distance from ``(cx, cy)``.
+    deg : float
+        Angle in degrees measured clockwise from ``+x`` in downward-``y`` space.
 
     Returns
     -------
-    list
-        List of matplotlib path effect objects.
+    tuple of float
+        Cartesian ``(x, y)`` coordinates.
     """
-    return [pe.Stroke(linewidth=lw + 7, foreground=bg), pe.Normal()]
+    rad = np.deg2rad(deg)
+    return cx + r * float(np.cos(rad)), cy + r * float(np.sin(rad))
 
 
-def draw_polyline(ax, pts, color, bg, lw=2.2, ls="-", z=6, bridge=True):
-    """Draw a polyline across coordinates with optional background bridge halo.
+def check_patch_edge_collisions(ax: plt.Axes, label: str) -> list[tuple[str, str, str]]:
+    """Verify that no text bounding box touches any box, circle, polygon, or arrow outline.
 
     Parameters
     ----------
     ax : matplotlib.axes.Axes
-        Target axes.
-    pts : list of tuple
-        Sequence of (x, y) coordinates.
-    color : str
-        Stroke color.
-    bg : str
-        Background color for halo.
-    lw : float, optional
-        Line width, by default 2.2.
-    ls : str or tuple, optional
-        Line style, by default "-".
-    z : int, optional
-        Layer ordering, by default 6.
-    bridge : bool, optional
-        Whether to apply background halo effect, by default True.
+        Rendered axes to inspect.
+    label : str
+        Identifier string for diagnostic reporting.
 
     Returns
     -------
-    None
+    list of tuple
+        Detected ``(label, text_desc, patch_desc)`` collisions.
     """
-    xs, ys = zip(*pts)
-    ax.plot(
-        xs,
-        ys,
-        color=color,
-        lw=lw,
-        ls=ls,
-        solid_capstyle="butt",
-        path_effects=line_halo(lw, bg) if bridge else None,
-        zorder=z,
-    )
+    fig = ax.figure
+    fig.canvas.draw()
+    renderer = fig.canvas.get_renderer()
+    issues: list[tuple[str, str, str]] = []
+
+    for txt in ax.texts:
+        s = txt.get_text().strip()
+        if not s:
+            continue
+        bbox = txt.get_window_extent(renderer)
+        if bbox.width <= 0 or bbox.height <= 0:
+            continue
+
+        for patch in ax.patches:
+            if not patch.get_visible() or getattr(patch, "_skip_edge_check", False):
+                continue
+            if not isinstance(patch, FancyArrowPatch) and patch.get_linewidth() <= 0:
+                continue
+            path_disp = patch.get_transform().transform_path(patch.get_path())
+            polys = path_disp.to_polygons(closed_only=False)
+            hit = False
+            for poly in polys:
+                if len(poly) < 2:
+                    continue
+                for k in range(len(poly) - 1):
+                    if segment_intersects_bbox(poly[k], poly[k + 1], bbox, margin=1.0):
+                        hit = True
+                        break
+                if hit:
+                    break
+            if hit:
+                issues.append(
+                    (
+                        label,
+                        f"Text '{s[:30]}'",
+                        f"crosses {type(patch).__name__} outline",
+                    )
+                )
+                break
+    return issues
 
 
-# =============================================================================
-# Figure 1: Execution Pipeline & Equation Cards
-# =============================================================================
-
-
-def render_figure_1(out_path: Path):
-    """Render Figure 1: Erebus execution pipeline and equation cards.
+def check_text_contrast(
+    ax: plt.Axes,
+    theme: dict,
+    label: str,
+    min_contrast: float = 4.5,
+) -> list[tuple[str, str, str]]:
+    """Verify WCAG contrast (>= 4.5:1) of every text label against the fill beneath it.
 
     Parameters
     ----------
-    out_path : pathlib.Path
-        Target SVG output file path.
+    ax : matplotlib.axes.Axes
+        Rendered axes to inspect.
+    theme : dict
+        Theme dictionary returned by :func:`get_theme`.
+    label : str
+        Identifier string for diagnostic reporting.
+    min_contrast : float, optional
+        Minimum WCAG contrast ratio, by default 4.5.
 
     Returns
     -------
-    None
+    list of tuple
+        Detected contrast violations (empty when every text meets ``min_contrast``).
     """
-    fwl_mpl.use("light")
-    tok = resolve_tokens("light")
-    paper_roles = fvl.roles("paper")
-    ink_ramp = fvl.ramp("ink")
+    fig = ax.figure
+    fig.canvas.draw()
+    renderer = fig.canvas.get_renderer()
+    issues: list[tuple[str, str, str]] = []
 
-    bg = paper_roles["background"]
-    surface = paper_roles["surface"]
-    sub = ink_ramp["100"]
-    line = paper_roles["line"]
-    axis = paper_roles["axis"]
-    muted = paper_roles["muted"]
-    ink = paper_roles["heading"]
+    filled_patches = []
+    for idx, patch in enumerate(ax.patches):
+        if not patch.get_visible() or isinstance(patch, FancyArrowPatch):
+            continue
+        fc = patch.get_facecolor()
+        if len(fc) == 4 and fc[3] <= 0.01:
+            continue
+        path_disp = patch.get_transform().transform_path(patch.get_path())
+        filled_patches.append((patch.get_zorder(), idx, path_disp, rgb_to_hex(fc[:3])))
+    filled_patches.sort(key=lambda item: (item[0], item[1]))
 
-    pal = get_palette_hues(tok, ink_ramp, bg, ink, muted, surface, sub, line, axis)
-
-    w1, h1 = 1300.0, 1040.0
-    cx1 = 650.0
-    nw1, nh1 = 264.0, 40.0
-    sl1, sr1 = cx1 - nw1 / 2, cx1 + nw1 / 2
-
-    # Vertical coordinates for Figure 1 nodes
-    y1 = {
-        "acc": 140.0,
-        "heat": 202.0,
-        "p2m": 264.0,
-        "hyd": 358.0,
-        "sd": 418.0,
-        "th": 478.0,
-        "mk": 594.0,
-        "vent": 656.0,
-        "adv": 718.0,
-        "out": 816.0,
-    }
-    cont1 = (480.0, 92.0, 340.0, 856.0)
-    iter1 = (504.0, 324.0, 292.0, 238.0)
-    dia_y1, dia_hw1, dia_hh1 = 896.0, 92.0, 28.0
-    loop_x1, retry_x1, top_y1 = 494.0, 810.0, 122.0
-    fs_node1, fs_title1, fs_badge1, fs_eq1, fs_pill1 = 13.5, 13.0, 9.8, 13.0, 12.0
-
-    left_x1, right_x1, bw1, bh1 = 24.0, 856.0, 420.0, 168.0
-    le1, re1 = 462.0, 838.0
-
-    layout1 = {
-        "acc": (
-            left_x1,
-            70.0,
-            [[(sl1, y1["acc"] + nh1 / 2), (left_x1 + bw1, y1["acc"] + nh1 / 2)]],
-        ),
-        "heat": (
-            left_x1,
-            258.0,
-            [
-                [
-                    (sl1, y1["heat"] + nh1 / 2),
-                    (le1, y1["heat"] + nh1 / 2),
-                    (le1, 322.0),
-                    (left_x1 + bw1, 322.0),
-                ]
-            ],
-        ),
-        "hyd": (
-            left_x1,
-            446.0,
-            [
-                [
-                    (sl1, y1["hyd"] + nh1 / 2),
-                    (le1, y1["hyd"] + nh1 / 2),
-                    (le1, 510.0),
-                    (left_x1 + bw1, 510.0),
-                ]
-            ],
-        ),
-        "vent": (
-            left_x1,
-            634.0,
-            [[(sl1, y1["vent"] + nh1 / 2), (left_x1 + bw1, y1["vent"] + nh1 / 2)]],
-        ),
-        "p2m": (
-            right_x1,
-            70.0,
-            [
-                [
-                    (sr1, y1["p2m"] + nh1 / 2),
-                    (re1, y1["p2m"] + nh1 / 2),
-                    (re1, 200.0),
-                    (right_x1, 200.0),
-                ]
-            ],
-        ),
-        "sd": (
-            right_x1,
-            258.0,
-            [
-                [
-                    (sr1, y1["sd"] + nh1 / 2),
-                    (re1, y1["sd"] + nh1 / 2),
-                    (re1, 390.0),
-                    (right_x1, 390.0),
-                ]
-            ],
-        ),
-        "th": (
-            right_x1,
-            446.0,
-            [[(sr1, y1["th"] + nh1 / 2), (right_x1, y1["th"] + nh1 / 2)]],
-        ),
-        "mk": (
-            right_x1,
-            634.0,
-            [
-                [
-                    (sr1, y1["mk"] + nh1 / 2),
-                    (re1, y1["mk"] + nh1 / 2),
-                    (re1, 680.0),
-                    (right_x1, 680.0),
-                ],
-                [(sr1, y1["adv"] + nh1 / 2), (right_x1, y1["adv"] + nh1 / 2)],
-            ],
-        ),
-    }
-
-    cols1 = {
-        "acc": pal["lagoon"],
-        "heat": pal["ochre"],
-        "hyd": pal["fern"],
-        "vent": pal["iris"],
-        "p2m": pal["signal"],
-        "sd": pal["magma"],
-        "th": pal["garnet"],
-        "mk": pal["ink"],
-    }
-
-    fig, ax = new_equal_canvas(15.34, 15.34 * h1 / w1, w1, h1)
-
-    # Spine execution boxes
-    def node(key, label, col):
-        """Draw a spine execution box with label."""
-        y = y1[key]
-        draw_box(
-            ax,
-            sl1,
-            y,
-            nw1,
-            nh1,
-            facecolor=col["wash"],
-            edgecolor=col["accent"],
-            lw=2.0,
-            radius=10,
-            zorder=8,
+    for txt in ax.texts:
+        s = txt.get_text().strip()
+        if not s:
+            continue
+        bbox = txt.get_window_extent(renderer)
+        if bbox.width <= 0 or bbox.height <= 0:
+            continue
+        tz = txt.get_zorder()
+        sample_pts = (
+            (0.5 * (bbox.x0 + bbox.x1), 0.5 * (bbox.y0 + bbox.y1)),
+            (bbox.x0 + 2.0, bbox.y0 + 2.0),
+            (bbox.x1 - 2.0, bbox.y0 + 2.0),
+            (bbox.x0 + 2.0, bbox.y1 - 2.0),
+            (bbox.x1 - 2.0, bbox.y1 - 2.0),
         )
-        ax.text(
-            cx1,
-            y + nh1 / 2 + 1,
-            label,
-            fontsize=fs_node1,
-            fontweight="medium",
-            color=col["text"],
-            ha="center",
-            va="center",
-            zorder=9,
+        fg_hex = rgb_to_hex(mpl.colors.to_rgb(txt.get_color()))
+
+        occluded = False
+        for pz, _, path_disp, bg_hex in filled_patches:
+            if pz > tz and any(path_disp.contains_point(pt) for pt in sample_pts):
+                issues.append(
+                    (
+                        label,
+                        f"Text '{s[:30]}' (z={tz})",
+                        f"occluded by higher-zorder patch ({bg_hex}, z={pz})",
+                    )
+                )
+                occluded = True
+                break
+        if occluded:
+            continue
+
+        under_bgs: set[str] = set()
+        for pt in sample_pts:
+            pt_bgs: tuple[str, ...] = (theme["bg"], *theme["doc_grounds"])
+            for pz, _, path_disp, bg_hex in filled_patches:
+                if pz <= tz and path_disp.contains_point(pt):
+                    pt_bgs = (bg_hex,)
+            under_bgs.update(pt_bgs)
+        for bg_hex in sorted(under_bgs):
+            ratio = fvl.contrast(fg_hex, bg_hex)
+            if ratio < min_contrast - 1e-6:
+                issues.append(
+                    (
+                        label,
+                        f"Text '{s[:30]}' ({fg_hex})",
+                        f"contrast {ratio:.2f} < {min_contrast:.1f} on {bg_hex}",
+                    )
+                )
+    return issues
+
+
+def serialize_verified_svg(
+    fig: plt.Figure,
+    ax: plt.Axes,
+    out_name: str,
+    theme: dict,
+    check_collisions: bool = True,
+) -> tuple[bytes | None, list[tuple[str, str, str]]]:
+    """Validate zero overlaps and WCAG contrast, then serialize SVG bytes in memory.
+
+    Parameters
+    ----------
+    fig : matplotlib.figure.Figure
+        Figure to verify and serialize.
+    ax : matplotlib.axes.Axes
+        Axes containing all diagram primitives.
+    out_name : str
+        Destination SVG filename for diagnostic logging.
+    theme : dict
+        Theme dictionary returned by :func:`get_theme`.
+    check_collisions : bool, optional
+        Whether to run overlap and contrast checks before serializing.
+
+    Returns
+    -------
+    tuple of (bytes or None, list of tuple)
+        Serialized SVG bytes (``None`` on failure) and list of detected issues.
+    """
+    label = out_name.removesuffix(".svg")
+    cols: list[tuple[str, str, str]] = []
+    if check_collisions:
+        cols = (
+            check_ax_collisions(ax, label, include_unlabeled=True)
+            + check_patch_edge_collisions(ax, label)
+            + check_text_contrast(ax, theme, label)
+        )
+        if cols:
+            for c in cols:
+                print(f"[COLLISION] {c[0]}: {c[1]} {c[2]}", file=sys.stderr)
+            plt.close(fig)
+            return None, cols
+        print(
+            f"[PASS] {label}: 0 line, arrow & patch-border collisions, "
+            f">= 4.5:1 contrast -> {out_name}"
         )
 
-    def down(y_start, y_end):
-        """Draw a vertical arrow between spine execution boxes."""
-        draw_arrow(ax, cx1, y_start, cx1, y_end, color=ink, lw=2.0, scale=13, zorder=8)
+    buf = io.BytesIO()
+    fig.savefig(
+        buf,
+        format="svg",
+        bbox_inches=None,
+        transparent=True,
+        metadata={"Date": None},
+    )
+    plt.close(fig)
+    return buf.getvalue(), cols
 
+
+def build_execution_pipeline(
+    mode: str = "light",
+    fonttype: str = "path",
+    check_collisions: bool = True,
+) -> tuple[bytes | None, list[tuple[str, str, str]]]:
+    """Build Figure 1: Standalone 10-stage operator-split execution pipeline.
+
+    Parameters
+    ----------
+    mode : {"light", "dark"}, optional
+        Visual theme mode, by default ``"light"``.
+    fonttype : {"path", "none"}, optional
+        SVG font serialization mode, by default ``"path"``.
+    check_collisions : bool, optional
+        Enforce zero overlaps and contrast >= 4.5:1, by default ``True``.
+
+    Returns
+    -------
+    tuple of (bytes or None, list of tuple)
+        Serialized SVG bytes and detected collisions.
+    """
+    t = get_theme(mode, fonttype=fonttype)
+    pal = t["pal"]
+
+    w_u, h_u = 696.0, 968.0
+    cx = 324.0
+    nw, nh = 344.0, 40.0
+    x_left, x_right = cx - nw / 2.0, cx + nw / 2.0
+
+    fig, ax = new_canvas(7.6, w_u, h_u)
+
+    # Entry box above simulation_loop
     draw_box(
-        ax, sl1, 30.0, nw1, 42, facecolor=bg, edgecolor=ink, lw=2.0, radius=10, zorder=8
+        ax, cx - 154, 18, 308, 42, t["surface"], t["ink"], lw=2.0, radius=11, zorder=5
     )
     ax.text(
-        cx1,
-        52.0,
-        "Setup & Restart",
-        fontsize=fs_node1,
-        fontweight="medium",
-        color=ink,
+        cx,
+        39,
+        "Setup or Checkpoint Restart",
+        fontsize=12.6,
+        fontweight="semibold",
+        color=t["ink"],
         ha="center",
         va="center",
-        zorder=9,
+        zorder=6,
     )
-    down(72.0, y1["acc"])
 
-    x, y, w, h = cont1
-    draw_box(
-        ax, x, y, w, h, facecolor=surface, edgecolor=ink, lw=2.2, radius=18, zorder=1
-    )
+    # Outer simulation_loop frame
+    draw_box(ax, 20, 82, 656, 810, t["surface"], t["ink"], lw=2.2, radius=18, zorder=1)
     ax.text(
-        x + 18,
-        y + 14,
+        42,
+        101,
         "simulation_loop",
-        fontsize=11.5,
-        color=muted,
+        fontsize=11.2,
+        fontfamily="Geist Mono",
+        color=t["muted"],
         ha="left",
         va="center",
-        fontfamily="Geist Mono",
         zorder=3,
     )
 
-    node("acc", "1. Ambient & Accretion", pal["lagoon"])
-    down(y1["acc"] + nh1, y1["heat"])
-    node("heat", "2. Radiogenic Heating", pal["ochre"])
-    down(y1["heat"] + nh1, y1["p2m"])
-    node("p2m", "3. Marker Mapping & Gravity", pal["signal"])
-    down(y1["p2m"] + nh1, iter1[1])
+    # Trial time step, pre-telescoping & StepSnapshot (_prepare_trial_step_and_snapshot!)
+    y_snap, h_snap = 116.0, 38.0
+    draw_box(
+        ax,
+        x_left - 8,
+        y_snap,
+        nw + 16,
+        h_snap,
+        t["bg"],
+        t["axis"],
+        lw=1.7,
+        radius=9,
+        zorder=5,
+    )
+    ax.text(
+        cx,
+        y_snap + h_snap / 2,
+        r"Trial $\Delta t$, Pre-Telescoping & $\mathrm{StepSnapshot}$",
+        fontsize=11.4,
+        fontweight="medium",
+        color=t["text"],
+        ha="center",
+        va="center",
+        zorder=6,
+    )
+    draw_arrow(ax, cx, 60, cx, y_snap, t["ink"], lw=2.0, scale=12.0)
 
-    ix, iy, iw, ih = iter1
+    # 10 operator-split stages in exact call order of src/simulation/loop.jl
+    stages = [
+        ("1. Ambient & Accretion", pal["lagoon"], 176.0),
+        ("2. Radiogenic Heating & Pyrolysis", pal["ochre"], 238.0),
+        ("3. Marker-to-Grid, Melt & Gravity", pal["signal"], 300.0),
+        ("4. Hydration & Dehydration", pal["fern"], 396.0),
+        ("5. Hydro-Mechanical Stokes-Darcy", pal["magma"], 458.0),
+        ("6. Thermal Energy & Segregation", pal["garnet"], 520.0),
+        ("7. Marker Stress & Subgrid Diffusion", pal["ink"], 598.0),
+        ("8. Surface Venting & Atmosphere", pal["iris"], 660.0),
+        ("9. Marker Advection & Telescoping", pal["signal"], 722.0),
+        (
+            r"10. Time Advance ($t \leftarrow t + \Delta t$) & Output",
+            pal["garnet"],
+            784.0,
+        ),
+    ]
+
+    # Outer iteration container around Stages 4, 5, and 6
+    ix, iy, iw, ih = 86.0, 362.0, 444.0, 214.0
     draw_box(
         ax,
         ix,
         iy,
         iw,
         ih,
-        facecolor=pal["magma"]["wash"],
-        edgecolor=pal["magma"]["accent"],
-        lw=2.0,
+        pal["magma"]["wash"],
+        pal["magma"]["accent"],
+        lw=2.2,
         radius=14,
         zorder=2,
     )
     ax.text(
-        cx1,
-        iy + 16,
-        r"Outer iteration ($\leq n_\mathrm{iter}$)",
-        fontsize=12.5,
-        fontweight="semibold",
+        cx,
+        iy + 17,
+        r"Outer Iteration ($1 \dots n_\mathrm{iter}$, converges $T, P_\mathrm{f}$)",
+        fontsize=11.4,
+        fontweight="bold",
         color=pal["magma"]["text"],
         ha="center",
         va="center",
         zorder=4,
     )
 
-    node("hyd", "4. Hydration Reactions", pal["fern"])
-    down(y1["hyd"] + nh1, y1["sd"])
-    node("sd", "5. Hydro-Mechanical Stokes-Darcy", pal["magma"])
-    down(y1["sd"] + nh1, y1["th"])
-    node("th", "6. Thermal & Segregation", pal["garnet"])
+    draw_arrow(ax, cx, y_snap + h_snap, cx, stages[0][2], t["ink"], lw=1.9, scale=11.2)
 
-    # Inner iteration loopback: Stage 6 back to Stage 4
-    inner_loop_col = pal["fern"]["solid"]
-    draw_polyline(
+    for idx, (label, col, yy) in enumerate(stages):
+        draw_box(
+            ax,
+            x_left,
+            yy,
+            nw,
+            nh,
+            col["wash"],
+            col["accent"],
+            lw=2.0,
+            radius=10,
+            zorder=5,
+        )
+        ax.text(
+            cx,
+            yy + nh / 2,
+            label,
+            fontsize=12.1,
+            fontweight="semibold",
+            color=col["text"],
+            ha="center",
+            va="center",
+            zorder=6,
+        )
+        if idx < 9:
+            y_from = iy + ih if idx == 5 else yy + nh
+            y_to = iy if idx == 2 else stages[idx + 1][2]
+            draw_arrow(ax, cx, y_from, cx, y_to, t["ink"], lw=1.9, scale=11.2)
+
+    # Inner iteration loopback: Stage 6 -> Stage 4 inside Outer Iteration
+    y4_mid = stages[3][2] + nh / 2
+    y6_mid = stages[5][2] + nh / 2
+    draw_polyline_arrow(
         ax,
-        [
-            (cx1 - 70, y1["th"] + nh1),
-            (cx1 - 70, y1["th"] + nh1 + 10),
-            (ix + 16, y1["th"] + nh1 + 10),
-            (ix + 16, y1["hyd"] + nh1 / 2),
-            (sl1, y1["hyd"] + nh1 / 2),
-        ],
-        inner_loop_col,
-        bg,
+        [(x_left, y6_mid), (112, y6_mid), (112, y4_mid), (x_left, y4_mid)],
+        color=pal["fern"]["solid"],
         lw=2.0,
-        z=5,
-        bridge=False,
+        scale=11.0,
     )
+
+    # Right dashed rollback & retry rail (non-convergence or active-accretion dt shrinkage)
+    y1_mid = stages[0][2] + nh / 2
+    draw_polyline_arrow(
+        ax,
+        [(ix + iw, 469.0), (554.0, 469.0), (554.0, y1_mid), (x_right, y1_mid)],
+        color=pal["magma"]["accent"],
+        lw=2.1,
+        ls=(0, (6, 3)),
+        scale=11.8,
+    )
+    ax.text(
+        564.0,
+        334.0,
+        "Restore\nsnapshot &\nreduced " + r"$\Delta t$",
+        fontsize=10.5,
+        fontweight="semibold",
+        color=pal["magma"]["text"],
+        ha="left",
+        va="center",
+        zorder=6,
+    )
+
+    # Exit condition diamond below Stage 10 (uniform 22-unit vertical shaft)
+    y_dia = 865.0
+    hw_dia, hh_dia = 166.0, 19.0
     draw_arrow(
-        ax,
-        ix + 16,
-        y1["hyd"] + nh1 / 2,
-        sl1,
-        y1["hyd"] + nh1 / 2,
-        color=inner_loop_col,
-        lw=2.0,
-        scale=11,
-        zorder=8,
+        ax, cx, stages[9][2] + nh, cx, y_dia - hh_dia, t["ink"], lw=1.9, scale=11.2
     )
-    ax.text(
-        (ix + 16 + cx1 - 70) / 2,
-        544.0,
-        r"iter $< n_\mathrm{iter}$",
-        fontsize=11.0,
-        fontweight="medium",
-        color=inner_loop_col,
-        ha="center",
-        va="center",
-        path_effects=[pe.Stroke(linewidth=3.0, foreground=bg), pe.Normal()],
-        zorder=9,
-    )
-
-    down(iy + ih, y1["mk"])
-
-    node("mk", "7. Marker Stress & Diffusion", pal["ink"])
-    down(y1["mk"] + nh1, y1["vent"])
-    node("vent", "8. Fluid Venting & Atmosphere", pal["iris"])
-    down(y1["vent"] + nh1, y1["adv"])
-    node("adv", "9. Marker Advection & Doubling", pal["ink"])
-
-    # Time advance: t <- t + dt between Stage 9 and Stage 10
-    down(y1["adv"] + nh1, 770.0)
-    draw_box(
-        ax,
-        cx1 - 65,
-        770.0,
-        130,
-        26,
-        facecolor=bg,
-        edgecolor=axis,
-        lw=1.6,
-        radius=6,
-        zorder=8,
-    )
-    ax.text(
-        cx1,
-        783.0,
-        r"$t \leftarrow t + \Delta t$",
-        fontsize=12.0,
-        fontweight="medium",
-        color=ink,
-        ha="center",
-        va="center",
-        zorder=9,
-    )
-    down(796.0, y1["out"])
-
-    yout = y1["out"]
-    pts = [
-        (sl1 + 14, yout),
-        (sr1 + 6, yout),
-        (sr1 - 14, yout + nh1),
-        (sl1 - 6, yout + nh1),
+    d_pts = [
+        (cx, y_dia - hh_dia),
+        (cx + hw_dia, y_dia),
+        (cx, y_dia + hh_dia),
+        (cx - hw_dia, y_dia),
     ]
     ax.add_patch(
         Polygon(
-            pts,
-            closed=True,
-            facecolor=pal["garnet"]["wash"],
-            edgecolor=pal["garnet"]["accent"],
-            lw=2.0,
-            zorder=8,
+            d_pts, closed=True, facecolor=t["bg"], edgecolor=t["ink"], lw=1.9, zorder=5
         )
     )
     ax.text(
-        cx1,
-        yout + nh1 / 2 + 1,
-        "10. Diagnostics & Output",
-        fontsize=fs_node1,
-        fontweight="medium",
-        color=pal["garnet"]["text"],
+        cx,
+        y_dia,
+        r"$t > t_\mathrm{end}$ or $\mathrm{step} = n_\mathrm{steps}$ ?",
+        fontsize=10.8,
+        fontweight="semibold",
+        color=t["ink"],
         ha="center",
         va="center",
-        zorder=9,
-    )
-    down(yout + nh1, dia_y1 - dia_hh1)
-
-    # Exit check diamond
-    d = [
-        (cx1, dia_y1 - dia_hh1),
-        (cx1 + dia_hw1, dia_y1),
-        (cx1, dia_y1 + dia_hh1),
-        (cx1 - dia_hw1, dia_y1),
-    ]
-    ax.add_patch(Polygon(d, closed=True, facecolor=bg, edgecolor=ink, lw=2.0, zorder=8))
-    ax.text(
-        cx1,
-        dia_y1 + 1,
-        r"$t > t_\mathrm{end} \text{ or step} = n_\mathrm{steps} \text{ ?}$",
-        fontsize=11.5,
-        fontweight="medium",
-        color=ink,
-        ha="center",
-        va="center",
-        zorder=9,
+        zorder=6,
     )
 
-    # Next step loop-back: diamond -> left rail -> top -> into Ambient & Accretion
-    loop_col = ink_ramp["700"]
-    draw_polyline(
+    # Left solid next-step rail returning to Trial dt & StepSnapshot
+    y_snap_mid = y_snap + h_snap / 2
+    draw_polyline_arrow(
         ax,
         [
-            (cx1 - dia_hw1, dia_y1),
-            (loop_x1, dia_y1),
-            (loop_x1, top_y1),
-            (cx1 - 70, top_y1),
-            (cx1 - 70, y1["acc"] - 12),
+            (cx - hw_dia, y_dia),
+            (52.0, y_dia),
+            (52.0, y_snap_mid),
+            (x_left - 8, y_snap_mid),
         ],
-        loop_col,
-        bg,
+        color=pal["signal"]["solid"],
         lw=2.2,
-        z=5,
-        bridge=False,
-    )
-    draw_arrow(
-        ax,
-        cx1 - 70,
-        y1["acc"] - 14,
-        cx1 - 70,
-        y1["acc"],
-        color=loop_col,
-        lw=2.2,
-        scale=13,
-        zorder=8,
+        scale=11.8,
     )
     ax.text(
-        537,
-        dia_y1 - 15,
+        138.0,
+        y_dia - 14.0,
         "No",
-        fontsize=13.0,
-        fontweight="medium",
-        color=loop_col,
-        ha="center",
+        fontsize=11.2,
+        fontweight="semibold",
+        color=pal["signal"]["text"],
+        ha="right",
         va="center",
-        zorder=9,
+        zorder=6,
     )
 
-    # Non-convergence retry: starts at Stokes-Darcy (Stage 5) -> right rail -> top -> into Ambient & Accretion
-    rc = pal["magma"]["accent"]
-    draw_polyline(
-        ax,
-        [
-            (sr1, y1["sd"] + nh1 / 2),
-            (retry_x1, y1["sd"] + nh1 / 2),
-            (retry_x1, top_y1),
-            (cx1 + 70, top_y1),
-            (cx1 + 70, y1["acc"] - 12),
-        ],
-        rc,
-        bg,
-        lw=2.2,
-        ls=(0, (5, 3)),
-        z=5,
-        bridge=False,
-    )
+    # End of Simulation terminal node outside simulation_loop
     draw_arrow(
-        ax,
-        cx1 + 70,
-        y1["acc"] - 14,
-        cx1 + 70,
-        y1["acc"],
-        color=rc,
-        lw=2.2,
-        scale=13,
-        zorder=8,
-    )
-    # 1 label "retry" placed in free space beside the path (no line, tick, or box under text)
-    ax.text(
-        (cx1 + 70 + retry_x1) / 2,
-        top_y1 - 12,
-        "retry",
-        fontsize=11.5,
-        fontweight="medium",
-        color=pal["magma"]["text"],
-        ha="center",
-        va="center",
-        path_effects=[pe.Stroke(linewidth=2.5, foreground=bg), pe.Normal()],
-        zorder=9,
-    )
-
-    draw_arrow(
-        ax,
-        cx1,
-        dia_y1 + dia_hh1,
-        cx1,
-        960.0,
-        color=pal["fern"]["solid"],
-        lw=2.4,
-        scale=13,
-        zorder=8,
+        ax, cx, y_dia + hh_dia, cx, 918.0, pal["fern"]["solid"], lw=2.2, scale=11.5
     )
     ax.text(
-        cx1 + 24,
-        938.0,
+        cx + 16.0,
+        905.0,
         "Yes",
-        fontsize=13.0,
-        fontweight="medium",
+        fontsize=11.2,
+        fontweight="semibold",
         color=pal["fern"]["text"],
         ha="left",
         va="center",
-        path_effects=[pe.Stroke(linewidth=3.0, foreground=bg), pe.Normal()],
-        zorder=9,
+        zorder=6,
     )
     draw_box(
         ax,
-        cx1 - 92,
-        960.0,
-        184,
-        44,
-        facecolor=bg,
-        edgecolor=ink,
+        cx - 112,
+        918.0,
+        224,
+        38,
+        t["surface"],
+        t["ink"],
         lw=2.0,
-        radius=22,
-        zorder=8,
+        radius=19,
+        zorder=5,
     )
     ax.text(
-        cx1,
-        982.0,
-        "End of Run",
-        fontsize=fs_node1,
-        fontweight="medium",
-        color=ink,
+        cx,
+        937.0,
+        "End of Simulation",
+        fontsize=12.2,
+        fontweight="semibold",
+        color=t["ink"],
         ha="center",
         va="center",
-        zorder=9,
+        zorder=6,
     )
 
-    # Connectors between cards and spine
-    for key, (_, _, paths) in layout1.items():
-        for p in paths:
-            draw_polyline(ax, p, cols1[key]["accent"], bg, lw=2.2, z=6)
-
-    # Legend at bottom left
-    y0 = 840.0
-    draw_box(
-        ax, 24, y0, 420, 74, facecolor=bg, edgecolor=axis, lw=1.6, radius=12, zorder=2
-    )
-    draw_box(
-        ax, 40, y0 + 20, 78, 34, facecolor=bg, edgecolor=ink, lw=1.6, radius=8, zorder=3
-    )
-    ax.text(
-        79,
-        y0 + 38,
-        "Stage",
-        fontsize=12.0,
-        fontweight="medium",
-        color=ink,
-        ha="center",
-        va="center",
-        zorder=4,
-    )
-
-    draw_polyline(
+    return serialize_verified_svg(
+        fig,
         ax,
-        [(132, y0 + 37), (210, y0 + 37)],
-        pal["magma"]["accent"],
-        bg,
-        lw=2.2,
-        ls=(0, (5, 3)),
-        z=3,
-        bridge=False,
-    )
-    ax.text(
-        171,
-        y0 + 23,
-        "retry",
-        fontsize=11.5,
-        fontweight="medium",
-        color=pal["magma"]["text"],
-        ha="center",
-        va="center",
-        zorder=4,
+        f"erebus_execution_pipeline_{mode}.svg",
+        t,
+        check_collisions=check_collisions,
     )
 
-    ax.add_patch(
-        Polygon(
-            [(266, y0 + 17), (308, y0 + 37), (266, y0 + 57), (224, y0 + 37)],
-            closed=True,
-            facecolor=bg,
-            edgecolor=ink,
-            lw=1.6,
-            zorder=3,
-        )
-    )
-    ax.text(
-        266,
-        y0 + 38,
-        "Check",
-        fontsize=11.0,
-        fontweight="medium",
-        color=ink,
-        ha="center",
-        va="center",
-        zorder=4,
-    )
 
-    ax.add_patch(
-        Polygon(
-            [(330, y0 + 20), (386, y0 + 20), (378, y0 + 54), (322, y0 + 54)],
-            closed=True,
-            facecolor=pal["garnet"]["wash"],
-            edgecolor=pal["garnet"]["accent"],
-            lw=1.6,
-            zorder=3,
-        )
-    )
-    ax.text(
-        352,
-        y0 + 38,
-        "I/O",
-        fontsize=12.0,
-        fontweight="medium",
-        color=pal["garnet"]["text"],
-        ha="center",
-        va="center",
-        zorder=4,
-    )
+def build_planetesimal_stages(
+    mode: str = "light",
+    fonttype: str = "path",
+    check_collisions: bool = True,
+) -> tuple[bytes | None, list[tuple[str, str, str]]]:
+    """Build Figure 2: Four-epoch evolutionary timeline of circular planetesimals.
 
-    # 8 Equation Cards
-    cards1 = {
-        "acc": (
-            "1. Ambient & Accretion",
-            "accretion.jl, geometry.jl",
-            [
-                r"$w_\mathrm{3D} = 2r \quad (\text{out-of-plane weight})$",
-                r"$\int w_\mathrm{3D}\,\mathrm{d}A = \frac{4}{3}\pi R^3$",
-            ],
-            ["Pebble Accretion", "Sticky Air"],
-        ),
-        "heat": (
-            "2. Radiogenic Heating",
-            "radioactivity.jl",
-            [
-                r"$Q_i = \frac{f_i r_i E_i}{t_{1/2, i}/\ln 2} e^{-t\ln 2/t_{1/2, i}}$",
-                r"$i \in \{^{26}\mathrm{Al},\, ^{60}\mathrm{Fe}\}$",
-            ],
-            ["Radiogenic Decay", "C, N, H Pyrolysis"],
-        ),
-        "hyd": (
-            "4. Hydration Reactions",
-            "serpentinization.jl",
-            [
-                r"$\mathrm{W_{sil}} \rightleftharpoons \mathrm{D_{sil}} + \mathrm{H_2O} \quad(\Delta t_\mathrm{r}\text{ relax})$",
-                r"$\Delta G = \Delta H - T\Delta S + P_\mathrm{f}\Delta V + R_\mathrm{gas}T\ln(X_\mathrm{D}/X_\mathrm{W})$",
-            ],
-            ["Hydration", "Dehydration"],
-        ),
-        "vent": (
-            "8. Fluid Venting & Atmosphere",
-            "thermal.jl, atmosphere.jl",
-            [
-                r"$T^4(\tau_\mathrm{IR}) = \frac{3}{4}T_\mathrm{int}^4\left(\frac{2}{3}+\tau_\mathrm{IR}\right) + \frac{3}{4}T_\mathrm{eq}^4\,f_\gamma(\tau_\mathrm{IR})$",
-                r"$S_\mathrm{vent} = \min\left[\frac{q_{D,\mathrm{face}}}{\Delta x}, \frac{(\phi - \phi_\mathrm{min})^+}{\Delta t}\right]$",
-            ],
-            ["H, C, N, S Degassing", "Jeans, XUV Escape"],
-        ),
-        "p2m": (
-            "3. Marker Mapping & Gravity",
-            "melting_convection.jl, gravity.jl",
-            [
-                r"$\nabla^2\Phi = \frac{8}{3}\pi G\rho$",
-                r"$F_\mathrm{m} = (T - T_\mathrm{s})\,/\,(T_\mathrm{l} - T_\mathrm{s})$",
-            ],
-            ["Marker to Grid", r"Surface $\sigma_\mathrm{SB} T^4$"],
-        ),
-        "sd": (
-            "5. Hydro-Mechanical Stokes-Darcy",
-            "stokes_darcy.jl",
-            [
-                r"$\nabla\cdot\mathbf{v}_\mathrm{s} + \frac{P_\mathrm{t}-P_\mathrm{f}}{\eta_\phi(1-\phi)} + \frac{\beta_\mathrm{d}}{\Delta t}[\Delta P_\mathrm{t} - K_\mathrm{BW}\Delta P_\mathrm{f}] = \Gamma_\mathrm{r}$",
-                r"$\mathbf{q}_\mathrm{D} = -\frac{k}{\eta_\mathrm{f}}(\nabla P_\mathrm{f} - \rho_\mathrm{f}\mathbf{g})$",
-            ],
-            [r"Darcy $\mathbf{q}_\mathrm{D}$", "Plastic Yielding"],
-        ),
-        "th": (
-            "6. Thermal & Segregation",
-            "thermal.jl, segregation.jl",
-            [
-                r"$\rho c_{p,\mathrm{app}}\,\frac{\mathrm{D}T}{\mathrm{D}t} = \nabla\cdot(k_\mathrm{eff}\nabla T) + H_\mathrm{r} + H_\mathrm{s} + H_\mathrm{a} + H_\mathrm{seg} + H_\mathrm{L}$",
-                r"$\mathbf{J}_\mathrm{Fe} = (X_\mathrm{Fe} - \phi_\mathrm{res})^+ X_\mathrm{fem}\mathbf{v}_\mathrm{seg}, \quad v_\mathrm{perc} = \frac{k_\mathrm{Fe}(\phi_\mathrm{m}-\phi_\mathrm{res})}{\phi_\mathrm{m}^2 \eta_\mathrm{Fe}}\Delta\rho g$",
-            ],
-            ["Metal & Melt Segregation", r"Turbulent $k_\mathrm{eff}$"],
-        ),
-        "mk": (
-            "7 & 9. Markers & Doubling",
-            "diffuse_and_update_markers.jl, advect_markers.jl",
-            [
-                r"$\mathrm{d}\mathbf{x}_m/\mathrm{d}t = \mathbf{v}(\mathbf{x}_m) \quad(\text{RK4})$",
-                r"$\Delta \sigma_m = (\sigma_\mathrm{grid} - \sigma_m)[1 - e^{-d_s \Delta t/\tau_\mathrm{M}}]$",
-            ],
-            ["Subgrid Diffusion", "Domain Doubling"],
-        ),
-    }
+    Parameters
+    ----------
+    mode : {"light", "dark"}, optional
+        Visual theme mode, by default ``"light"``.
+    fonttype : {"path", "none"}, optional
+        SVG font serialization mode, by default ``"path"``.
+    check_collisions : bool, optional
+        Enforce zero overlaps and contrast >= 4.5:1, by default ``True``.
 
-    for key, (x_card, y_card, _) in layout1.items():
-        col = cols1[key]
-        title, mod, eqs, pills = cards1[key]
-        draw_box(
-            ax,
-            x_card,
-            y_card,
-            bw1,
-            bh1,
-            facecolor=col["wash"],
-            edgecolor=col["accent"],
-            lw=2.4,
-            radius=16,
-            zorder=2,
-        )
-        # Line 1: Title (left-aligned across card width)
+    Returns
+    -------
+    tuple of (bytes or None, list of tuple)
+        Serialized SVG bytes and detected collisions.
+    """
+    t = get_theme(mode, fonttype=fonttype)
+    pal = t["pal"]
+
+    w_u, h_u = 1560.0, 752.0
+    fig, ax = new_canvas(12.8, w_u, h_u)
+
+    # Top timeline header bar (y = 16 .. 62)
+    draw_box(ax, 16, 16, 1528, 46, t["surface"], t["axis"], lw=1.8, radius=13, zorder=2)
+    cxs = [201.0, 587.0, 973.0, 1359.0]
+    epoch_headers = [
+        ("I. Pebble Accretion & Compaction", pal["signal"]),
+        ("II. Ice Melting & Hydrothermal Flow", pal["fern"]),
+        ("III. Magma Ocean & Core Formation", pal["magma"]),
+        ("IV. Secular Cooling & Relict Shells", pal["garnet"]),
+    ]
+    for i, ((hdr, col), cx) in enumerate(zip(epoch_headers, cxs, strict=True)):
         ax.text(
-            x_card + 16,
-            y_card + 17,
-            title,
-            fontsize=fs_title1,
-            fontweight="semibold",
+            cx,
+            39,
+            hdr,
+            fontsize=11.5,
+            fontweight="bold",
             color=col["text"],
-            ha="left",
-            va="center",
-            zorder=4,
-        )
-        # Line 2: File badge (on its own line under the title)
-        bw = len(mod) * 6.6 + 16
-        draw_box(
-            ax,
-            x_card + 16,
-            y_card + 27,
-            bw,
-            20,
-            facecolor=bg,
-            edgecolor=col["border"],
-            lw=1.1,
-            radius=5,
-            zorder=3,
-        )
-        ax.text(
-            x_card + 16 + bw / 2,
-            y_card + 37,
-            mod,
-            fontsize=fs_badge1,
-            color=muted,
-            fontfamily="Geist Mono",
             ha="center",
             va="center",
             zorder=4,
         )
-        # Middle: Equation Box
-        draw_box(
-            ax,
-            x_card + 14,
-            y_card + 51,
-            bw1 - 28,
-            67,
-            facecolor=bg,
-            edgecolor=col["border"],
-            lw=1.5,
-            radius=10,
+        if i < 3:
+            mid = 0.5 * (cxs[i] + cxs[i + 1])
+            draw_arrow(ax, mid - 17, 39, mid + 17, 39, t["muted"], lw=2.1, scale=11.5)
+
+    cy = 282.0
+
+    # --- Epoch I: Growing Porous Ice + Rock Planetesimal ---
+    c1 = (cxs[0], cy)
+    r1_out, r1_in = 110.0, 68.0
+    ax.add_patch(
+        Circle(
+            c1, 144.0, facecolor="none", edgecolor=t["line"], lw=1.5, ls="--", zorder=1
+        )
+    )
+    ax.add_patch(
+        Circle(
+            c1,
+            r1_out,
+            facecolor=pal["signal"]["tint"],
+            edgecolor=t["ink"],
+            lw=2.1,
             zorder=3,
         )
-        for j, eq in enumerate(eqs):
-            ax.text(
-                x_card + bw1 / 2,
-                y_card + 69 + j * 28,
-                eq,
-                fontsize=fs_eq1,
-                fontweight="normal",
-                color=ink,
-                ha="center",
-                va="center",
-                zorder=4,
-            )
-        # Bottom: Pills
-        pw = (bw1 - 28 - 12) / 2
-        for i, lbl in enumerate(pills):
-            px = x_card + 14 + pw / 2 + i * (pw + 12)
-            draw_pill(
-                ax,
-                px,
-                y_card + 142,
-                pw,
-                32,
-                lbl,
-                facecolor=bg,
-                edgecolor=col["accent"],
-                text_color=col["text"],
-                fontsize=fs_pill1,
-            )
-
-    fig.savefig(out_path, format="svg", bbox_inches=None, metadata={"Date": None})
-    plt.close(fig)
-
-
-# =============================================================================
-# Figure 2: Planetesimal Evolution in Three Stages
-# =============================================================================
-
-
-def p_polar(cx: float, cy: float, r: float, th: float):
-    """Compute Cartesian point from polar coordinates.
-
-    Parameters
-    ----------
-    cx : float
-        Center x coordinate.
-    cy : float
-        Center y coordinate.
-    r : float
-        Radius from center.
-    th : float
-        Angle in degrees (270 degrees is top).
-
-    Returns
-    -------
-    tuple of float
-        (x, y) coordinates.
-    """
-    t = np.deg2rad(th)
-    return cx + r * np.cos(t), cy + r * np.sin(t)
-
-
-def tangent_rot(th: float) -> float:
-    """Compute tangent rotation angle for text along circular arcs.
-
-    Parameters
-    ----------
-    th : float
-        Angle in degrees.
-
-    Returns
-    -------
-    float
-        Readable rotation angle in degrees.
-    """
-    rot = (270.0 - th) % 180.0
-    return rot - 180.0 if rot > 90.0 else rot
-
-
-def polar_label(ax, c, r, th, s, fs, color, bg, tangent=True, **kw):
-    """Render polar label text with background stroke halo.
-
-    Parameters
-    ----------
-    ax : matplotlib.axes.Axes
-        Target axes.
-    c : tuple of float
-        Center coordinates (cx, cy).
-    r : float
-        Radius from center.
-    th : float
-        Angle in degrees.
-    s : str
-        Label string.
-    fs : float
-        Font size.
-    color : str
-        Text color.
-    bg : str or None
-        Halo background color.
-    tangent : bool, optional
-        Whether to align text along arc tangent, by default True.
-    **kw : dict
-        Additional keyword arguments for ax.text.
-
-    Returns
-    -------
-    None
-    """
-    x, y = p_polar(*c, r, th)
-    rot = tangent_rot(th) if tangent else 0.0
-    effects = (
-        [pe.Stroke(linewidth=4, foreground=bg), pe.Normal()] if bg is not None else None
     )
+    ax.add_patch(
+        Circle(
+            c1,
+            r1_in,
+            facecolor=pal["lagoon"]["wash"],
+            edgecolor=pal["signal"]["accent"],
+            lw=1.6,
+            ls="--",
+            zorder=4,
+        )
+    )
+    for ang in (215, 270, 325):
+        x1, y1 = p_polar(*c1, 154.0, ang)
+        x2, y2 = p_polar(*c1, r1_out + 5.0, ang)
+        draw_block_arrow(
+            ax,
+            x1,
+            y1,
+            x2,
+            y2,
+            pal["lagoon"]["mid"],
+            pal["lagoon"]["solid"],
+            width=9,
+            head_width=18,
+            head_len=11,
+        )
     ax.text(
-        x,
-        y,
-        s,
-        fontsize=fs,
-        fontweight="medium",
-        color=color,
+        c1[0],
+        cy - 190,
+        r"$\dot{M}_\mathrm{acc},\; T_\mathrm{amb}(t)$",
+        fontsize=11.6,
+        fontweight="semibold",
+        color=pal["lagoon"]["text"],
         ha="center",
         va="center",
-        rotation=rot,
-        rotation_mode="anchor",
-        zorder=12,
-        path_effects=effects,
-        **kw,
+    )
+    ax.text(
+        c1[0],
+        cy - 89,
+        "Porous Lid",
+        fontsize=10.0,
+        fontweight="semibold",
+        color=pal["signal"]["text"],
+        ha="center",
+        va="center",
+        zorder=6,
+    )
+    ax.text(
+        c1[0],
+        cy,
+        "Compacting\nRock + Ice",
+        fontsize=10.8,
+        fontweight="semibold",
+        color=t["ink"],
+        ha="center",
+        va="center",
+        zorder=6,
+    )
+    ax.text(
+        c1[0],
+        cy + 174,
+        r"Growing $R(t)$ & telescoping box",
+        fontsize=10.8,
+        color=t["muted"],
+        ha="center",
+        va="center",
     )
 
-
-def radial_block(ax, c, th, r1, r2, col_face, col_edge, w=14, hw=28, hl=16, z=11):
-    """Draw a radial block arrow pointing along an angle from r1 to r2.
-
-    Parameters
-    ----------
-    ax : matplotlib.axes.Axes
-        Target axes.
-    c : tuple of float
-        Center coordinates (cx, cy).
-    th : float
-        Angle in degrees.
-    r1 : float
-        Starting radius.
-    r2 : float
-        Ending radius.
-    col_face : str
-        Fill color.
-    col_edge : str
-        Outline color.
-    w : float, optional
-        Shaft width, by default 14.
-    hw : float, optional
-        Head width, by default 28.
-    hl : float, optional
-        Head length, by default 16.
-    z : int, optional
-        Layer ordering, by default 11.
-
-    Returns
-    -------
-    None
-    """
-    x1, y1 = p_polar(*c, r1, th)
-    x2, y2 = p_polar(*c, r2, th)
+    # --- Epoch II: Ice Melting, Darcy Hydrothermal Convection & Hydration/Dehydration ---
+    c2 = (cxs[1], cy)
+    r_surf, r_hyd, r_deh = 147.0, 112.0, 59.0
+    ax.add_patch(
+        Circle(
+            c2,
+            r_surf,
+            facecolor=pal["signal"]["tint"],
+            edgecolor=t["ink"],
+            lw=2.1,
+            zorder=2,
+        )
+    )
+    ax.add_patch(
+        Circle(
+            c2,
+            r_hyd,
+            facecolor=pal["fern"]["tint"],
+            edgecolor=pal["fern"]["accent"],
+            lw=1.7,
+            zorder=3,
+        )
+    )
+    ax.add_patch(
+        Circle(
+            c2,
+            r_deh,
+            facecolor=pal["ochre"]["tint"],
+            edgecolor=pal["ochre"]["accent"],
+            lw=1.7,
+            zorder=4,
+        )
+    )
+    ax.text(
+        c2[0],
+        cy + 126,
+        "273 K Ice Lid",
+        fontsize=9.6,
+        fontweight="semibold",
+        color=pal["signal"]["text"],
+        ha="center",
+        va="center",
+        zorder=6,
+    )
+    ax.text(
+        c2[0],
+        cy + 78,
+        "Serpentinization",
+        fontsize=9.6,
+        fontweight="semibold",
+        color=pal["fern"]["text"],
+        ha="center",
+        va="center",
+        zorder=6,
+    )
+    ax.text(
+        c2[0],
+        cy,
+        "Dehydration",
+        fontsize=9.8,
+        fontweight="semibold",
+        color=pal["ochre"]["text"],
+        ha="center",
+        va="center",
+        zorder=6,
+    )
+    # Radially symmetric outward buoyant Darcy plumes across all 4 quadrants
+    for ang in (32, 148, 225, 315):
+        x1, y1 = p_polar(*c2, r_deh + 6, ang)
+        x2, y2 = p_polar(*c2, r_hyd - 6, ang)
+        draw_arrow(ax, x1, y1, x2, y2, pal["fern"]["solid"], lw=2.0, scale=10.0)
+    for side in (-1.0, 1.0):
+        xc_sw = c2[0] + side * 85.0
+        draw_arrow(
+            ax,
+            xc_sw - 9.0,
+            cy + 9.0,
+            xc_sw + 9.0,
+            cy - 9.0,
+            pal["fern"]["solid"],
+            lw=1.7,
+            rad=0.75,
+            scale=8.5,
+        )
+        draw_arrow(
+            ax,
+            xc_sw + 9.0,
+            cy - 9.0,
+            xc_sw - 9.0,
+            cy + 9.0,
+            pal["fern"]["solid"],
+            lw=1.7,
+            rad=0.75,
+            scale=8.5,
+        )
+    # Cold surface pore-fluid venting arrow at top
+    x1, y1 = p_polar(*c2, r_hyd + 2, 270)
+    x2, y2 = p_polar(*c2, r_surf + 22, 270)
     draw_block_arrow(
         ax,
         x1,
         y1,
         x2,
         y2,
-        facecolor=col_face,
-        edgecolor=col_edge,
-        width=w,
-        head_width=hw,
-        head_len=hl,
-        lw=1.6,
-        zorder=z,
-    )
-
-
-def dots(ax, c, pts, face, ink, r=6.5, z=10):
-    """Draw circular marker dots at polar coordinates.
-
-    Parameters
-    ----------
-    ax : matplotlib.axes.Axes
-        Target axes.
-    c : tuple of float
-        Center coordinates (cx, cy).
-    pts : list of tuple
-        List of (radius, angle_deg) tuples.
-    face : str
-        Fill color.
-    ink : str
-        Outline stroke color.
-    r : float, optional
-        Circle radius, by default 6.5.
-    z : int, optional
-        Layer ordering, by default 10.
-
-    Returns
-    -------
-    None
-    """
-    for rr, th in pts:
-        ax.add_patch(
-            Circle(
-                p_polar(*c, rr, th), r, facecolor=face, edgecolor=ink, lw=1.5, zorder=z
-            )
-        )
-
-
-def convection(ax, c, r, th, ink, size=19, color=None, z=10):
-    """Draw convection circulation swirl arrows.
-
-    Parameters
-    ----------
-    ax : matplotlib.axes.Axes
-        Target axes.
-    c : tuple of float
-        Center coordinates (cx, cy).
-    r : float
-        Radius from center.
-    th : float
-        Angle in degrees.
-    ink : str
-        Default arrow color.
-    size : float, optional
-        Horizontal swirl radius, by default 19.
-    color : str, optional
-        Arrow color override.
-    z : int, optional
-        Layer ordering, by default 10.
-
-    Returns
-    -------
-    None
-    """
-    col = color if color is not None else ink
-    x, y = p_polar(*c, r, th)
-    draw_arrow(
-        ax,
-        x - size,
-        y + 4,
-        x + size,
-        y + 4,
-        color=col,
-        lw=2.2,
-        rad=0.9,
-        scale=13,
-        zorder=z,
-    )
-    draw_arrow(
-        ax,
-        x + size,
-        y - 4,
-        x - size,
-        y - 4,
-        color=col,
-        lw=2.2,
-        rad=0.9,
-        scale=13,
-        zorder=z,
-    )
-
-
-def group_box(ax, x, y, w, h, col, bg, title, pills, fs_title=15.0, fs_pill=13.0):
-    """Draw a process grouping box containing a title and two pills.
-
-    Parameters
-    ----------
-    ax : matplotlib.axes.Axes
-        Target axes.
-    x : float
-        Left coordinate.
-    y : float
-        Top coordinate.
-    w : float
-        Width.
-    h : float
-        Height.
-    col : dict
-        Color token dictionary.
-    bg : str
-        Background color.
-    title : str
-        Group title.
-    pills : list of str
-        List of 2 pill label strings.
-    fs_title : float, optional
-        Title font size, by default 15.0.
-    fs_pill : float, optional
-        Pill font size, by default 13.0.
-
-    Returns
-    -------
-    None
-    """
-    draw_box(
-        ax,
-        x,
-        y,
-        w,
-        h,
-        facecolor=col["wash"],
-        edgecolor=col["accent"],
-        lw=2.4,
-        radius=16,
-        zorder=3,
+        pal["fern"]["mid"],
+        pal["fern"]["solid"],
+        width=8.5,
+        head_width=17.5,
+        head_len=10.5,
     )
     ax.text(
-        x + w / 2,
-        y + 27,
-        title,
-        fontsize=fs_title,
+        c2[0],
+        cy - 190,
+        r"Darcy $\mathbf{q}_\mathrm{D}$ & venting $S_\mathrm{vent}$",
+        fontsize=11.4,
         fontweight="semibold",
-        color=col["text"],
+        color=pal["fern"]["text"],
         ha="center",
         va="center",
-        zorder=4,
     )
-    gap = 10
-    pw = (w - 24 - gap) / 2
-    for i, s in enumerate(pills):
-        draw_pill(
-            ax,
-            x + 12 + pw / 2 + i * (pw + gap),
-            y + h - 30,
-            pw,
-            36,
-            s,
-            facecolor=bg,
-            edgecolor=col["accent"],
-            text_color=col["text"],
-            fontsize=fs_pill,
-            radius=8,
+    ax.text(
+        c2[0],
+        cy + 174,
+        r"$^{26}\mathrm{Al},\,^{60}\mathrm{Fe}$ heating + C, N, H pyrolysis",
+        fontsize=10.8,
+        color=t["muted"],
+        ha="center",
+        va="center",
+    )
+
+    # --- Epoch III: Silicate Melting, Magma Ocean, Core Formation & Atmosphere ---
+    c3 = (cxs[2], cy)
+    r_atm, r_lid, r_mo, r_core = 152.0, 136.0, 114.0, 55.0
+    ax.add_patch(
+        Circle(
+            c3,
+            r_atm,
+            facecolor=pal["iris"]["tint"],
+            edgecolor=pal["iris"]["accent"],
             lw=1.6,
+            ls="--",
+            zorder=1,
         )
-
-
-def legend2(
-    ax, x, y, bg, axis, ink, text_col, surface, ink_300, garnet_acc, w=380, h=180
-):
-    """Render legend box for Figure 2.
-
-    Parameters
-    ----------
-    ax : matplotlib.axes.Axes
-        Target axes.
-    x : float
-        Left coordinate.
-    y : float
-        Top coordinate.
-    bg : str
-        Background color.
-    axis : str
-        Axis border color.
-    ink : str
-        Ink stroke color.
-    text_col : str
-        Text color.
-    surface : str
-        Surface color.
-    ink_300 : str
-        Muted ink fill color.
-    garnet_acc : str
-        Garnet accent color.
-    w : float, optional
-        Box width, by default 380.
-    h : float, optional
-        Box height, by default 180.
-
-    Returns
-    -------
-    None
-    """
-    draw_box(ax, x, y, w, h, facecolor=bg, edgecolor=axis, lw=1.6, radius=14, zorder=3)
-    rows = [y + 26, y + 58, y + 90, y + 122, y + 154]
-    for dx, dy in [(-15, 3), (0, -4), (15, 3)]:
-        ax.add_patch(
-            Circle(
-                (x + 48 + dx, rows[0] + dy),
-                6.5,
-                facecolor=bg,
-                edgecolor=ink,
-                lw=1.5,
-                zorder=4,
-            )
-        )
-    for dx, dy in [(-13, -2), (3, 4), (16, -3)]:
-        ax.add_patch(
-            Circle(
-                (x + 48 + dx, rows[1] + dy),
-                6.5,
-                facecolor=garnet_acc,
-                edgecolor=ink,
-                lw=1.4,
-                zorder=4,
-            )
-        )
-    draw_box(
-        ax,
-        x + 20,
-        rows[2] - 12,
-        56,
-        24,
-        facecolor=surface,
-        edgecolor=axis,
-        lw=1.6,
-        radius=7,
-        zorder=4,
     )
+    ax.add_patch(
+        Circle(c3, r_lid, facecolor=t["sub"], edgecolor=t["ink"], lw=2.1, zorder=2)
+    )
+    ax.add_patch(
+        Circle(
+            c3,
+            r_mo,
+            facecolor=pal["magma"]["mid"],
+            edgecolor=pal["magma"]["accent"],
+            lw=1.7,
+            zorder=3,
+        )
+    )
+    ax.add_patch(
+        Circle(
+            c3, r_core, facecolor=t["core_fill"], edgecolor=t["ink"], lw=2.1, zorder=4
+        )
+    )
+    ax.text(
+        c3[0],
+        cy,
+        "Fe-Ni-S\nCore",
+        fontsize=11.0,
+        fontweight="bold",
+        color=t["core_text"],
+        ha="center",
+        va="center",
+        zorder=6,
+    )
+    ax.text(
+        c3[0],
+        cy - 78,
+        "Magma Ocean",
+        fontsize=10.4,
+        fontweight="bold",
+        color=pal["magma"]["on_mid"],
+        ha="center",
+        va="center",
+        zorder=6,
+    )
+    # Radially symmetric inward metal segregation arrows + descending Fe-Ni-S droplets
+    drop_edge = t["ink"] if mode == "light" else t["bg"]
+    for ang in (42, 138, 212, 328):
+        x1, y1 = p_polar(*c3, r_mo - 8, ang)
+        x2, y2 = p_polar(*c3, r_core + 6, ang)
+        draw_arrow(ax, x1, y1, x2, y2, pal["garnet"]["solid"], lw=2.0, scale=10.0)
+    for rr, ang in ((82.0, 74.0), (91.0, 92.0), (80.0, 108.0)):
+        px, py = p_polar(*c3, rr, ang)
+        ax.add_patch(
+            Circle(
+                (px, py),
+                4.5,
+                facecolor=t["core_fill"],
+                edgecolor=drop_edge,
+                lw=1.3,
+                zorder=6,
+            )
+        )
+    # Exsolved volatile gas bubbles inside the upper magma ocean feeding outgassing
+    for rr, ang in ((102.0, 251.0), (102.0, 289.0)):
+        px, py = p_polar(*c3, rr, ang)
+        ax.add_patch(
+            Circle(
+                (px, py),
+                3.8,
+                facecolor=t["bg"],
+                edgecolor=pal["iris"]["solid"],
+                lw=1.4,
+                zorder=6,
+            )
+        )
+    # Turbulent magma-ocean closed circulation swirls on left/right flanks
+    for side in (-1.0, 1.0):
+        xc_sw = c3[0] + side * 85.0
+        draw_arrow(
+            ax,
+            xc_sw - 9.0,
+            cy + 9.0,
+            xc_sw + 9.0,
+            cy - 9.0,
+            pal["magma"]["solid"],
+            lw=1.7,
+            rad=0.75,
+            scale=8.5,
+        )
+        draw_arrow(
+            ax,
+            xc_sw + 9.0,
+            cy - 9.0,
+            xc_sw - 9.0,
+            cy + 9.0,
+            pal["magma"]["solid"],
+            lw=1.7,
+            rad=0.75,
+            scale=8.5,
+        )
+    # Outgassing, radiative cooling & atmospheric escape arrow at top
+    x1, y1 = p_polar(*c3, r_mo + 2, 270)
+    x2, y2 = p_polar(*c3, r_atm + 14, 270)
     draw_block_arrow(
         ax,
-        x + 20,
-        rows[3],
-        x + 78,
-        rows[3],
-        facecolor=ink_300,
-        edgecolor=ink,
-        width=12,
-        head_width=24,
-        head_len=15,
-        zorder=4,
+        x1,
+        y1,
+        x2,
+        y2,
+        pal["iris"]["mid"],
+        pal["iris"]["solid"],
+        width=8.5,
+        head_width=17.5,
+        head_len=10.5,
     )
-    # Swirl arrows for convection
-    draw_arrow(
-        ax,
-        x + 28,
-        rows[4] + 3,
-        x + 68,
-        rows[4] + 3,
-        color=ink,
-        lw=2.0,
-        rad=0.9,
-        scale=11,
-        zorder=4,
+    ax.text(
+        c3[0],
+        cy - 190,
+        r"1-D Guillot $T(\tau_\mathrm{IR})$, $F_\mathrm{rad}$ & escape",
+        fontsize=11.2,
+        fontweight="semibold",
+        color=pal["iris"]["text"],
+        ha="center",
+        va="center",
     )
-    draw_arrow(
-        ax,
-        x + 68,
-        rows[4] - 3,
-        x + 28,
-        rows[4] - 3,
-        color=ink,
-        lw=2.0,
-        rad=0.9,
-        scale=11,
-        zorder=4,
+    ax.text(
+        c3[0],
+        cy + 174,
+        r"$\mathbf{J}_\mathrm{Fe}$, partitioning $D_i$, $F_\mathrm{m}>\phi_\mathrm{crit}$",
+        fontsize=10.8,
+        color=t["muted"],
+        ha="center",
+        va="center",
     )
 
-    labels = [
-        "Volatile gas (H, C, N, S)",
-        "Fe-FeS metal alloy",
-        "Process group",
-        "Energy or mass flux",
-        "Convection circulation",
-    ]
-    for yy, s in zip(rows, labels):
-        ax.text(
-            x + 98,
-            yy + 1,
-            s,
-            fontsize=13.0,
-            color=text_col,
-            ha="left",
-            va="center",
+    # --- Epoch IV: Secular Cooling & Preserved Relict Architecture ---
+    # Core radius r = 55 and solidified mantle r = 114 match Epoch III core and magma ocean,
+    # with unmelted altered/porous outer shells preserved outside r = 114.
+    c4 = (cxs[3], cy)
+    ax.add_patch(
+        Circle(
+            c4,
+            145.0,
+            facecolor=pal["signal"]["tint"],
+            edgecolor=t["ink"],
+            lw=2.1,
+            zorder=2,
+        )
+    )
+    ax.add_patch(
+        Circle(
+            c4,
+            114.0,
+            facecolor=pal["ochre"]["wash"],
+            edgecolor=pal["ink"]["accent"],
+            lw=1.6,
             zorder=4,
         )
+    )
+    ax.add_patch(
+        Circle(c4, 55.0, facecolor=t["core_fill"], edgecolor=t["ink"], lw=2.1, zorder=5)
+    )
+    ax.text(
+        c4[0],
+        cy,
+        "Solid\nCore",
+        fontsize=10.6,
+        fontweight="bold",
+        color=t["core_text"],
+        ha="center",
+        va="center",
+        zorder=6,
+    )
+    ax.text(
+        c4[0],
+        cy - 82,
+        "Dry Mantle",
+        fontsize=9.8,
+        fontweight="semibold",
+        color=t["ink"],
+        ha="center",
+        va="center",
+        zorder=6,
+    )
+    ax.text(
+        c4[0],
+        cy - 127,
+        "Porous Lid",
+        fontsize=9.5,
+        fontweight="semibold",
+        color=pal["signal"]["text"],
+        ha="center",
+        va="center",
+        zorder=6,
+    )
+    ax.text(
+        c4[0],
+        cy + 127,
+        "Relict Crust",
+        fontsize=9.5,
+        fontweight="semibold",
+        color=pal["signal"]["text"],
+        ha="center",
+        va="center",
+        zorder=6,
+    )
+    ax.text(
+        c4[0],
+        cy - 190,
+        "Conductive Secular Cooling",
+        fontsize=11.4,
+        fontweight="semibold",
+        color=t["ink"],
+        ha="center",
+        va="center",
+    )
+    ax.text(
+        c4[0],
+        cy + 174,
+        "Chondrite / achondrite / iron parent body",
+        fontsize=10.8,
+        color=t["muted"],
+        ha="center",
+        va="center",
+    )
+
+    # Bottom 4 summary cards aligned 1-to-1 under each circle (y = 502 .. 734)
+    cards = [
+        (
+            pal["signal"],
+            "Accretion & Porosity Physics",
+            [
+                r"Pebble & impact mass growth $\dot{M}_\mathrm{acc}$",
+                r"Snowline H, C, N, S, P, O ices & rock",
+                r"Poroelastic or hot-sintered $\phi(r)$",
+                r"Constant-$\Delta x$ box doubling ($2\times L_\mathrm{box}$)",
+            ],
+        ),
+        (
+            pal["fern"],
+            "Hydrothermal & Reaction Physics",
+            [
+                r"$273\;\mathrm{K}$ pore-ice fusion enthalpy $Q_\mathrm{ice}$",
+                r"Buoyant Darcy flow $\mathbf{q}_\mathrm{D}$ & hydrofracture",
+                r"$\mathrm{W_{sil}} \rightleftharpoons \mathrm{D_{sil}} + \mathrm{H_2O}$ at $T_\mathrm{dehyd}(P_\mathrm{f})$",
+                r"Rayleigh-Darcy $k_\mathrm{eff}$ & cold venting",
+            ],
+        ),
+        (
+            pal["magma"],
+            "Melting, Core & Outgassing Physics",
+            [
+                r"Fe-Ni-S percolation & droplet rain-out",
+                r"H, C, N, S metal partitioning $D_i^{\mathrm{met/sil}}$",
+                r"Magma ocean ($F_\mathrm{m}>\phi_\mathrm{crit}$) & turbulent $k_\mathrm{eff}$",
+                r"$\Delta\mathrm{IW}$/graphite, Guillot $T(\tau_\mathrm{IR})$ & escape",
+            ],
+        ),
+        (
+            pal["garnet"],
+            "Preserved Observables & Diagnostics",
+            [
+                r"Porous or altered chondritic outer lid",
+                r"Core radius $R_\mathrm{core}$ & light elements",
+                r"Mantle $\Delta\mathrm{IW}$ & retained H, C, N, S",
+                r"Troilite, schreibersite & cohenite",
+            ],
+        ),
+    ]
+
+    cw, ch, y_card = 370.0, 232.0, 502.0
+    for cx, (col, title, bullets) in zip(cxs, cards, strict=True):
+        x0 = cx - cw / 2
+        draw_box(
+            ax,
+            x0,
+            y_card,
+            cw,
+            ch,
+            col["wash"],
+            col["accent"],
+            lw=2.1,
+            radius=14,
+            zorder=3,
+        )
+        ax.text(
+            cx,
+            y_card + 28,
+            title,
+            fontsize=11.1,
+            fontweight="bold",
+            color=col["text"],
+            ha="center",
+            va="center",
+            zorder=5,
+        )
+        ax.plot(
+            [x0 + 18, x0 + cw - 18],
+            [y_card + 47, y_card + 47],
+            color=mix(t["bg"], col["accent"], 0.35),
+            lw=1.1,
+            label="card_divider",
+            zorder=4,
+        )
+        for j, line_txt in enumerate(bullets):
+            yy = y_card + 76 + j * 41
+            dot = Circle(
+                (x0 + 16, yy),
+                3.1,
+                facecolor=col["accent"],
+                edgecolor="none",
+                zorder=5,
+            )
+            dot._skip_edge_check = True
+            ax.add_patch(dot)
+            ax.text(
+                x0 + 27,
+                yy,
+                line_txt,
+                fontsize=10.5,
+                color=t["text"],
+                ha="left",
+                va="center",
+                zorder=5,
+            )
+
+    return serialize_verified_svg(
+        fig,
+        ax,
+        f"erebus_planetesimal_stages_{mode}.svg",
+        t,
+        check_collisions=check_collisions,
+    )
 
 
-def render_figure_2(out_path: Path):
-    """Render Figure 2: Planetesimal evolution across three physical stages.
+def generate_all(
+    outdir: Path = DEFAULT_OUTDIR,
+    fig_choice: str = "all",
+    mode_choice: str = "all",
+    fonttype: str = "path",
+    check_collisions: bool = True,
+) -> int:
+    """Generate selected light and dark architecture SVG assets atomically.
 
     Parameters
     ----------
-    out_path : pathlib.Path
-        Target SVG output file path.
+    outdir : pathlib.Path, optional
+        Output directory for generated SVG files.
+    fig_choice : {"1", "2", "all"}, optional
+        Which figure(s) to render, by default ``"all"``.
+    mode_choice : {"light", "dark", "all"}, optional
+        Which theme variant(s) to render, by default ``"all"``.
+    fonttype : {"path", "none"}, optional
+        Matplotlib ``svg.fonttype`` setting, by default ``"path"``.
+    check_collisions : bool, optional
+        Run automated collision and contrast verification before writing SVGs.
 
     Returns
     -------
-    None
+    int
+        Process exit status (0 if all figures pass and write cleanly, 1 on collision).
+
+    Raises
+    ------
+    ValueError
+        If ``fig_choice``, ``mode_choice``, or ``fonttype`` is invalid.
     """
-    fwl_mpl.use("light")
-    tok = resolve_tokens("light")
-    paper_roles = fvl.roles("paper")
-    ink_ramp = fvl.ramp("ink")
+    if fig_choice not in ("1", "2", "all"):
+        msg = f"Invalid fig_choice {fig_choice!r}; expected '1', '2', or 'all'"
+        raise ValueError(msg)
+    if mode_choice not in ("light", "dark", "all"):
+        msg = f"Invalid mode_choice {mode_choice!r}; expected 'light', 'dark', or 'all'"
+        raise ValueError(msg)
+    if fonttype not in ("path", "none"):
+        msg = f"Invalid fonttype {fonttype!r}; expected 'path' or 'none'"
+        raise ValueError(msg)
 
-    bg = paper_roles["background"]
-    surface = paper_roles["surface"]
-    sub = ink_ramp["100"]
-    line = paper_roles["line"]
-    ink_300 = ink_ramp["300"]
-    axis = paper_roles["axis"]
-    muted = paper_roles["muted"]
-    text_col = paper_roles["text"]
-    ink = paper_roles["heading"]
+    modes = ("light", "dark") if mode_choice == "all" else (mode_choice,)
+    cols: list[tuple[str, str, str]] = []
+    pending_writes: list[tuple[Path, bytes]] = []
 
-    pal = get_palette_hues(tok, ink_ramp, bg, ink, muted, surface, sub, line, axis)
+    for mode in modes:
+        if fig_choice in ("1", "all"):
+            svg_bytes, c1 = build_execution_pipeline(
+                mode=mode,
+                fonttype=fonttype,
+                check_collisions=check_collisions,
+            )
+            cols += c1
+            if svg_bytes is not None:
+                pending_writes.append(
+                    (outdir / f"erebus_execution_pipeline_{mode}.svg", svg_bytes)
+                )
+        if fig_choice in ("2", "all"):
+            svg_bytes, c2 = build_planetesimal_stages(
+                mode=mode,
+                fonttype=fonttype,
+                check_collisions=check_collisions,
+            )
+            cols += c2
+            if svg_bytes is not None:
+                pending_writes.append(
+                    (outdir / f"erebus_planetesimal_stages_{mode}.svg", svg_bytes)
+                )
 
-    w2, h2 = 1400.0, 960.0
-    fig, ax = new_equal_canvas(15.4, 15.4 * h2 / w2, w2, h2)
-
-    c = (700.0, 470.0)
-    r_halo, r_out, r_mid, r_in = 262.0, 232.0, 180.0, 112.0
-    fs_layer2, fs_flux2 = 13.0, 14.5
-
-    ax.add_patch(Circle(c, r_halo, facecolor=surface, edgecolor=line, lw=1.8, zorder=1))
-
-    # Sector I: cold accretion (150..270)
-    sig = pal["signal"]
-    ax.add_patch(
-        Wedge(
-            c,
-            r_out,
-            150,
-            270,
-            width=r_out - r_mid,
-            facecolor=sig["mid"],
-            edgecolor=ink,
-            lw=1.6,
-            zorder=2,
+    if cols:
+        print(
+            f"\nDetected {len(cols)} figure issue(s); aborted before writing any SVG files.",
+            file=sys.stderr,
         )
-    )
-    ax.add_patch(
-        Wedge(
-            c, r_mid, 150, 270, facecolor=sig["wash"], edgecolor=ink, lw=1.6, zorder=2
-        )
-    )
-    polar_label(
-        ax,
-        c,
-        (r_out + r_mid) / 2,
-        222,
-        "Accreting Shell",
-        fs_layer2,
-        sig["text"],
-        sig["mid"],
-    )
-    polar_label(
-        ax,
-        c,
-        112,
-        212,
-        "Porous Ice + Rock",
-        fs_layer2,
-        sig["text"],
-        sig["wash"],
-        tangent=False,
-    )
-    lag = pal["lagoon"]
-    for th in (196, 248):
-        radial_block(ax, c, th, 318, r_out + 4, lag["mid"], lag["accent"])
-    polar_label(
-        ax,
-        c,
-        252,
-        260,
-        r"$\dot{M}_\mathrm{acc}$",
-        fs_flux2,
-        lag["text"],
-        bg,
-        tangent=False,
-    )
+        return 1
 
-    # Sector II: hydrothermal alteration (270..390)
-    fern, och = pal["fern"], pal["ochre"]
-    ax.add_patch(
-        Wedge(
-            c,
-            r_out,
-            270,
-            390,
-            width=r_out - r_mid,
-            facecolor=fern["mid"],
-            edgecolor=ink,
-            lw=1.6,
-            zorder=2,
-        )
-    )
-    ax.add_patch(
-        Wedge(
-            c,
-            r_mid,
-            270,
-            390,
-            width=r_mid - r_in,
-            facecolor=fern["tint"],
-            edgecolor=ink,
-            lw=1.6,
-            zorder=2,
-        )
-    )
-    ax.add_patch(
-        Wedge(c, r_in, 270, 390, facecolor=och["tint"], edgecolor=ink, lw=1.6, zorder=2)
-    )
-    polar_label(
-        ax, c, (r_out + r_mid) / 2, 295, "Crust", fs_layer2, fern["text"], fern["mid"]
-    )
-    polar_label(
-        ax,
-        c,
-        (r_mid + r_in) / 2,
-        312,
-        "Serpentinization",
-        fs_layer2,
-        fern["text"],
-        fern["tint"],
-    )
-    polar_label(
-        ax,
-        c,
-        60,
-        330,
-        "Dehydration",
-        fs_layer2 - 1.0,
-        och["text"],
-        och["tint"],
-        tangent=False,
-    )
-    # Darcy percolation vector confined within permeable solid crust
-    radial_block(ax, c, 342, r_in + 20, r_out - 12, fern["tint"], fern["text"])
-    polar_label(
-        ax,
-        c,
-        (r_in + 20 + r_out - 12) / 2,
-        354,
-        r"$\mathbf{q}_\mathrm{D}$",
-        fs_flux2,
-        fern["solid"],
-        bg,
-        tangent=False,
-    )
-    convection(ax, c, (r_mid + r_in) / 2, 372, ink, color=fern["text"])
-
-    # Sector III: magma ocean and core (30..150)
-    mag, gar, iris = pal["magma"], pal["garnet"], pal["iris"]
-    r_core, r_mo, r_cr = 100.0, 204.0, 232.0
-    ax.add_patch(
-        Wedge(
-            c,
-            r_halo,
-            30,
-            150,
-            width=r_halo - r_cr,
-            facecolor=iris["tint"],
-            edgecolor=ink,
-            lw=1.6,
-            zorder=2,
-        )
-    )
-    ax.add_patch(
-        Wedge(
-            c,
-            r_cr,
-            30,
-            150,
-            width=r_cr - r_mo,
-            facecolor=sub,
-            edgecolor=ink,
-            lw=1.6,
-            zorder=2,
-        )
-    )
-    ax.add_patch(
-        Wedge(
-            c,
-            r_mo,
-            30,
-            150,
-            width=r_mo - r_core,
-            facecolor=mag["mid"],
-            edgecolor=ink,
-            lw=1.6,
-            zorder=2,
-        )
-    )
-    ax.add_patch(
-        Wedge(
-            c, r_core, 30, 150, facecolor=gar["accent"], edgecolor=ink, lw=1.8, zorder=2
-        )
-    )
-    polar_label(
-        ax, c, 52, 90, "Fe-FeS Core", fs_layer2, bg, gar["accent"], tangent=False
-    )
-    polar_label(
-        ax,
-        c,
-        152,
-        90,
-        "Magma Ocean",
-        fs_layer2 + 0.5,
-        mag["text"],
-        mag["mid"],
-        tangent=False,
-    )
-    polar_label(ax, c, (r_cr + r_mo) / 2, 134, "Solid Lid", 12.5, ink, bg)
-    polar_label(ax, c, (r_halo + r_cr) / 2, 136, "Atmosphere", 12.5, iris["text"], bg)
-    convection(ax, c, 152, 126, ink, color=mag["text"])
-    dots(ax, c, [(118, 62), (132, 70), (120, 78)], gar["accent"], ink)
-    # Metal settling drift-flux vector descending toward core
-    radial_block(ax, c, 50, 150, r_core + 2, gar["tint"], gar["accent"])
-    polar_label(
-        ax,
-        c,
-        178,
-        38,
-        r"$\mathbf{J}_\mathrm{Fe}$",
-        fs_flux2 - 1,
-        gar["text"],
-        mag["mid"],
-        tangent=False,
-    )
-    dots(ax, c, [(186, 100), (182, 82)], bg, ink)
-    dots(ax, c, [(247, 84), (247, 98), (247, 112)], bg, ink, r=6.0)
-    # Surface radiative heat flux radiating into space
-    radial_block(ax, c, 62, r_cr, 282, mag["tint"], mag["text"])
-    polar_label(
-        ax, c, 304, 54, r"$F_\mathrm{rad}$", fs_flux2, mag["text"], bg, tangent=False
-    )
-
-    for th in (30, 150, 270):
-        x2, y2 = p_polar(*c, r_halo, th)
-        ax.plot([c[0], x2], [c[1], y2], color=ink, lw=2.6, zorder=8)
-
-    for x_pill, y_pill, col, s in [
-        (470, 82.0, sig, "Phase I. Cold Accretion"),
-        (930, 82.0, fern, "Phase II. Hydrothermal Alteration"),
-        (700, 782.0, mag, "Phase III. Magma Ocean & Core"),
-    ]:
-        draw_pill(
-            ax,
-            x_pill,
-            y_pill,
-            330,
-            42,
-            s,
-            facecolor=col["wash"],
-            edgecolor=col["accent"],
-            text_color=col["solid"],
-            fontsize=14.0,
-            radius=14,
-            lw=2.0,
-        )
-
-    # 8 Process group boxes with Phase tags
-    left_col, right_col, box_w, box_h = 24, 1051, 325, 112
-    group_box(
-        ax,
-        left_col,
-        145.0,
-        box_w,
-        box_h,
-        lag,
-        bg,
-        "[Phase I] Accretion & Disk",
-        ["Pebbles", r"Disk $T_\mathrm{amb}$"],
-    )
-    group_box(
-        ax,
-        left_col,
-        305.0,
-        box_w,
-        box_h,
-        sig,
-        bg,
-        "[Phase I] Porous Ice & Rock",
-        ["Accreted Ices", "Pore Sealing"],
-    )
-    group_box(
-        ax,
-        left_col,
-        465.0,
-        box_w,
-        box_h,
-        gar,
-        bg,
-        "[Phase III] Core Formation",
-        ["Segregation", r"Partition $D_i$"],
-    )
-    group_box(
-        ax,
-        left_col,
-        625.0,
-        box_w,
-        box_h,
-        iris,
-        bg,
-        "[Phase III] Volatiles & Redox",
-        ["H, C, N, S", "IW / QFM"],
-    )
-    group_box(
-        ax,
-        right_col,
-        145.0,
-        box_w,
-        box_h,
-        fern,
-        bg,
-        "[Phase II] Hydrothermal",
-        [r"Darcy $\mathbf{q}_\mathrm{D}$", "Hydrofracture"],
-    )
-    group_box(
-        ax,
-        right_col,
-        305.0,
-        box_w,
-        box_h,
-        och,
-        bg,
-        "[Phase II] Heating & Pyrolysis",
-        [r"$^{26}$Al, $^{60}$Fe", "C, N, H Pyrolysis"],
-    )
-    group_box(
-        ax,
-        right_col,
-        465.0,
-        box_w,
-        box_h,
-        mag,
-        bg,
-        "[Phase III] Magma Ocean",
-        [r"$F_\mathrm{m} > F_\mathrm{crit}$", r"Turbulent $k_\mathrm{eff}$"],
-    )
-    group_box(
-        ax,
-        right_col,
-        625.0,
-        box_w,
-        box_h,
-        iris,
-        bg,
-        "[Phase III] Atmosphere & Loss",
-        [r"Guillot $T(\tau_\mathrm{IR})$", "Jeans, XUV"],
-    )
-
-    legend2(ax, 995, 765.0, bg, axis, ink, text_col, surface, ink_300, gar["accent"])
-
-    fig.savefig(out_path, format="svg", bbox_inches=None, metadata={"Date": None})
-    plt.close(fig)
+    outdir.mkdir(parents=True, exist_ok=True)
+    for out_path, payload in pending_writes:
+        out_path.write_bytes(payload)
+    return 0
 
 
-def main():
-    """Parse command-line arguments and generate architecture figures.
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    """Parse command-line arguments for architecture figure generation.
+
+    Parameters
+    ----------
+    argv : list of str or None, optional
+        Argument vector (uses ``sys.argv[1:]`` when ``None``).
 
     Returns
     -------
-    None
+    argparse.Namespace
+        Parsed CLI options.
     """
     parser = argparse.ArgumentParser(
-        description="Generate Erebus.jl documentation architecture figures."
+        description="Generate paired light and dark vector architecture figures for Erebus.jl."
     )
     parser.add_argument(
         "--fig",
-        choices=["1", "2", "all"],
+        choices=("1", "2", "all"),
         default="all",
-        help="Figure to generate (1, 2, or all)",
+        help="Figure to generate: 1 (execution pipeline), 2 (planetesimal timeline), or all.",
+    )
+    parser.add_argument(
+        "--mode",
+        choices=("light", "dark", "all"),
+        default="all",
+        help="Theme variant to generate: light, dark, or all.",
     )
     parser.add_argument(
         "--fonttype",
-        choices=["path", "none"],
+        choices=("path", "none"),
         default="path",
-        help="SVG fonttype ('path' or 'none')",
+        help="Matplotlib svg.fonttype ('path' embeds portable glyph paths).",
     )
     parser.add_argument(
-        "--outdir", type=Path, default=ASSETS_DIR, help="Output directory"
+        "--outdir",
+        type=Path,
+        default=DEFAULT_OUTDIR,
+        help="Output directory for generated SVG files.",
     )
-    args = parser.parse_args()
+    parser.add_argument(
+        "--no-collision-check",
+        action="store_true",
+        help="Disable automated line/arrow/patch-border/contrast checks.",
+    )
+    return parser.parse_args(argv)
 
-    args.outdir.mkdir(parents=True, exist_ok=True)
-    mpl.rcParams["svg.fonttype"] = args.fonttype
-    mpl.rcParams["svg.hashsalt"] = "erebus_architecture_figures_hash"
 
-    if args.fig in ("1", "all"):
-        f1_path = args.outdir / "erebus_execution_pipeline.svg"
-        print(f"Generating Figure 1 -> {f1_path} (fonttype={args.fonttype})...")
-        render_figure_1(f1_path)
-        sz = f1_path.stat().st_size
-        print(f"Figure 1 generated: {sz} bytes ({sz / 1024:.1f} KB)")
+def main(argv: list[str] | None = None) -> int:
+    """CLI entry point for architecture figure generation.
 
-    if args.fig in ("2", "all"):
-        f2_path = args.outdir / "erebus_planetesimal_stages.svg"
-        print(f"Generating Figure 2 -> {f2_path} (fonttype={args.fonttype})...")
-        render_figure_2(f2_path)
-        sz = f2_path.stat().st_size
-        print(f"Figure 2 generated: {sz} bytes ({sz / 1024:.1f} KB)")
+    Parameters
+    ----------
+    argv : list of str or None, optional
+        Command-line arguments.
+
+    Returns
+    -------
+    int
+        Exit status code.
+    """
+    args = parse_args(argv)
+    return generate_all(
+        outdir=args.outdir,
+        fig_choice=args.fig,
+        mode_choice=args.mode,
+        fonttype=args.fonttype,
+        check_collisions=not args.no_collision_check,
+    )
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
