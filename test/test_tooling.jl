@@ -387,4 +387,155 @@ end
         unescaped_row = replace(table_lines[3], "\\|" => "|")
         @test length(split_cells(unescaped_row)) == 10
     end
+
+    @testset "Architecture figures, FWL theme, and front-door link integrity" begin
+        repo_root = normpath(joinpath(@__DIR__, ".."))
+        assets_dir = joinpath(repo_root, "docs", "src", "assets")
+        scripts_readme = read(joinpath(repo_root, "scripts", "README.md"), String)
+        readme_text =
+            scripts_readme *
+            "\n" *
+            read(joinpath(repo_root, "benchmarks", "README.md"), String)
+
+        # Retired single-mode SVGs must stay absent while all 4 paired light/dark SVGs exist
+        @test !isfile(joinpath(assets_dir, "erebus_execution_pipeline.svg"))
+        @test !isfile(joinpath(assets_dir, "erebus_planetesimal_stages.svg"))
+        for base in ("erebus_execution_pipeline", "erebus_planetesimal_stages")
+            light_path = joinpath(assets_dir, "$(base)_light.svg")
+            dark_path = joinpath(assets_dir, "$(base)_dark.svg")
+            for svg_path in (light_path, dark_path)
+                stem = basename(svg_path)
+                @test isfile(svg_path)
+                @test 20_000 <= filesize(svg_path) <= 500_000
+                svg_content = read(svg_path, String)
+                @test occursin("<svg", svg_content)
+                @test occursin("viewBox=", svg_content)
+                @test occursin("</svg>", svg_content)
+                @test occursin(stem, scripts_readme)
+            end
+            light_svg = lowercase(read(light_path, String))
+            dark_svg = lowercase(read(dark_path, String))
+            @test light_svg != dark_svg
+            @test count("#010305", light_svg) > count("#010305", dark_svg)
+            @test count("#e3e8ec", dark_svg) > count("#e3e8ec", light_svg)
+        end
+
+        # Media-asset catalog completeness across docs/src/assets/
+        media_exts = (".svg", ".png", ".pdf", ".gif", ".mp4")
+        asset_files = filter(
+            f -> any(endswith(f, ext) for ext in media_exts), readdir(assets_dir)
+        )
+        undocumented = [
+            f for f in asset_files if !occursin(
+                Regex(
+                    "(?<![A-Za-z0-9_.-])" * replace(f, "." => "\\.") * "(?![A-Za-z0-9_.-])"
+                ),
+                readme_text,
+            ) &&
+                !occursin(
+                    Regex(
+                        "`" *
+                        replace(splitext(f)[1], "." => "\\.") *
+                        "\\.[A-Za-z0-9]+`\\s*/\\s*`\\" *
+                        splitext(f)[2] *
+                        "`",
+                    ),
+                    readme_text,
+                )
+        ]
+        @test isempty(undocumented)
+
+        # FWL Documenter theme CSS, referenced webfont targets, and Symbols & Abbreviations wiring
+        make_jl = read(joinpath(repo_root, "docs", "make.jl"), String)
+        fwl_css_path = joinpath(assets_dir, "fwl.css")
+        @test isfile(fwl_css_path)
+        @test isdir(joinpath(assets_dir, "fwl-fonts"))
+        @test occursin("\"assets/fwl.css\"", make_jl)
+        @test occursin("\"reference/symbols.md\"", make_jl)
+        fwl_css_text = read(fwl_css_path, String)
+        font_urls = [
+            m.captures[1] for m in eachmatch(r"url\([\"']?([^\"')]+)[\"']?\)", fwl_css_text)
+        ]
+        @test length(font_urls) >= 10
+        for rel_font in font_urls
+            startswith(rel_font, "data:") && continue
+            @test isfile(normpath(joinpath(assets_dir, rel_font)))
+        end
+
+        # Paired light/dark SVG embedding contract on index.md and model_overview.md
+        index_txt = read(joinpath(repo_root, "docs", "src", "index.md"), String)
+        overview_txt = read(
+            joinpath(repo_root, "docs", "src", "explanations", "model_overview.md"), String
+        )
+        @test occursin("erebus_planetesimal_stages_light.svg", index_txt)
+        @test occursin("erebus_planetesimal_stages_dark.svg", index_txt)
+        @test occursin("erebus_planetesimal_stages_light.svg", overview_txt)
+        @test occursin("erebus_planetesimal_stages_dark.svg", overview_txt)
+        @test occursin("erebus_execution_pipeline_light.svg", overview_txt)
+        @test occursin("erebus_execution_pipeline_dark.svg", overview_txt)
+
+        # Documenter-compatible heading slugifier (Documenter/src/utilities/utilities.jl)
+        slugify_heading(raw_heading::AbstractString) = begin
+            h = strip(raw_heading)
+            h = replace(h, r"`([^`]*)`" => s"\1")
+            h = replace(h, r"\[([^\]]+)\]\([^)]+\)" => s"\1")
+            h = replace(h, r"\*\*([^*]+)\*\*" => s"\1")
+            h = replace(h, r"\*([^*]+)\*" => s"\1")
+            s = replace(strip(h), r"\s+" => "-")
+            s = replace(s, r"&" => "-and-")
+            s = replace(s, r"[^\p{L}\p{P}\d\-]+" => "")
+            String(strip(replace(s, r"\-\-+" => "-"), '-'))
+        end
+        doc_heading_slugs(md_text::AbstractString) = begin
+            slugs = Set{String}()
+            in_fence = false
+            for line in split(md_text, '\n')
+                if startswith(lstrip(line), "```") || startswith(lstrip(line), "~~~")
+                    in_fence = !in_fence
+                    continue
+                end
+                in_fence && continue
+                m = match(r"^#{1,6}\s+(.+?)\s*$", line)
+                m === nothing && continue
+                push!(slugs, slugify_heading(m.captures[1]))
+            end
+            slugs
+        end
+        @test "A-and-B:-(c)" in doc_heading_slugs("## A & B: (c)")
+        @test !("Hidden" in doc_heading_slugs("```md\n# Hidden\n```\n# Visible"))
+        @test !(
+            "Nonexistent-Anchor" in doc_heading_slugs("# Sample Heading\n## Sub Section")
+        )
+
+        # Every relative Markdown/SVG target, same-page or cross-page #Anchor, and `src/...jl` path exists
+        for rel_page in (
+            "docs/src/index.md",
+            "docs/src/explanations/model_overview.md",
+            "docs/src/reference/symbols.md",
+        )
+            page_path = joinpath(repo_root, rel_page)
+            @test isfile(page_path)
+            page_dir = dirname(page_path)
+            page_content = read(page_path, String)
+            page_slugs = doc_heading_slugs(page_content)
+            for m in eachmatch(r"\]\(([^)#\s]*)(?:#([^)\s]+))?\)", page_content)
+                target = m.captures[1]
+                frag = m.captures[2]
+                (isempty(target) && frag === nothing) && continue
+                startswith(target, "http") && continue
+                if isempty(target)
+                    @test frag in page_slugs
+                else
+                    resolved = normpath(joinpath(page_dir, target))
+                    @test isfile(resolved)
+                    if frag !== nothing && endswith(resolved, ".md")
+                        @test frag in doc_heading_slugs(read(resolved, String))
+                    end
+                end
+            end
+            for m in eachmatch(r"`(src/[A-Za-z0-9_./-]+\.jl)`", page_content)
+                @test isfile(joinpath(repo_root, m.captures[1]))
+            end
+        end
+    end
 end

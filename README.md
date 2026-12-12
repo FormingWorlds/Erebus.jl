@@ -52,13 +52,13 @@ The [quickstart tutorial](https://formingworlds.github.io/Erebus.jl/dev/tutorial
 
 Full documentation: **[formingworlds.github.io/Erebus.jl/dev](https://formingworlds.github.io/Erebus.jl/dev/)**
 
-- [Model Overview](https://formingworlds.github.io/Erebus.jl/dev/explanations/model_overview/): physical scope, governing equations, and execution stages
+- [Model Overview](https://formingworlds.github.io/Erebus.jl/dev/explanations/model_overview/): physical epochs, 10-stage execution pipeline, and 3-D spherical slice geometry
 - [Model Limits](https://formingworlds.github.io/Erebus.jl/dev/explanations/discretization_numerics/#Physical-and-Numerical-Limits): physical and numerical limits of the 2-D solver
 - [Running Tests](https://formingworlds.github.io/Erebus.jl/dev/howto/installation/#Running-the-Test-Suite): test execution commands and validation assertions
 - [Quickstart Tutorial](https://formingworlds.github.io/Erebus.jl/dev/tutorials/quickstart/): initial simulation run and output inspection
 - [Installation Guide](https://formingworlds.github.io/Erebus.jl/dev/howto/installation/): package setup, environment flags, and multi-threading
 - [Configuration Schema](https://formingworlds.github.io/Erebus.jl/dev/reference/config_schema/): complete parameter reference for TOML configuration files
-- [Benchmark Suite](https://formingworlds.github.io/Erebus.jl/dev/reference/benchmarks/): physical verifications against analytical and reference solutions
+- [Validation Suite](https://formingworlds.github.io/Erebus.jl/dev/validation/): continuum, coupled-physics, and cross-code checks against analytical and independent solvers
 - [Contributing Guide](https://formingworlds.github.io/Erebus.jl/dev/community/contributing/): code style, tests, and architecture checks
 
 ## Contributing and Code Style

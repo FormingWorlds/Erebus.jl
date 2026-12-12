@@ -1,38 +1,38 @@
 # Benchmark and Diagnostic Plotting Scripts
 
-This directory contains standalone plotting scripts that generate benchmark, verification, and diagnostic figures for `Erebus.jl` documentation in `docs/src/assets/`.
+This directory contains standalone plotting scripts that generate benchmark, check, and diagnostic figures for `Erebus.jl` pages in `docs/src/assets/`.
 
-## Master Regeneration Script
+## Master Plot Script
 
-To regenerate simulation benchmark figures, run:
+To rebuild benchmark figures, run:
 
 ```bash
 ./scripts/replot_all_benchmarks.sh
 ```
 
-Architecture vector figures (`erebus_execution_pipeline.svg`, `erebus_planetesimal_stages.svg`) are generated separately with `python3 scripts/generate_architecture_figures.py` (or via `benchmarks/run_all.sh`) because they require `fwl-mpl`.
+Architecture vector figures (`erebus_execution_pipeline_light.svg`, `erebus_execution_pipeline_dark.svg`, `erebus_planetesimal_stages_light.svg`, `erebus_planetesimal_stages_dark.svg`) are built separately with `python3 scripts/generate_architecture_figures.py` (or via `benchmarks/run_all.sh`) because they require `fwl-mpl` and `fwl-visual-language`.
 
 ## Figure Catalog
 
-| Documentation Asset | Script | Description |
+| Asset File | Script | Summary |
 |:---|:---|:---|
 | `hcns_solubility_benchmark.png` | `generate_hcns_solubility_benchmark.py` | 4-panel multi-volatile solubility suite for H₂O, H₂, CO, CO₂, CH₄, N₂, S, graphite saturation, and SCSS ceilings. |
-| `volatile_solubility_benchmark.png` | `generate_volatile_solubility_benchmark.py` | 4-panel diagnostic figure for water solubility, IW buffer oxygen fugacity, nitrogen dissolution, and organic devolatilization. |
-| `hydrofracture_venting_benchmark.png` | `generate_hydrofracture_venting_benchmark.py` | 4-panel benchmark for cryogenic ice sealing, phase space regime boundaries, saw-tooth overpressure cycles, and episodic mass fluxes. |
-| `cold_surface_venting_benchmark.png` | `generate_cold_venting_benchmark.py` | Multi-panel verification for cold lid hydrofracture and episodic venting dynamics. |
-| `jeans_escape_benchmark.png` | `generate_jeans_escape_benchmark.py` | 4-panel diagnostic verification for thermal Jeans parameter, effusion suppression, loss timescale, and dynamic inventory partitioning across body sizes. |
-| `terzaghi_benchmark.png` / `.svg` | `generate_terzaghi_benchmark.py` | Analytical 1D Fourier series consolidation benchmark compared with numerical Stokes-Darcy solution and pointwise relative discretization error. |
+| `volatile_solubility_benchmark.png` | `generate_volatile_solubility_benchmark.py` | 4-panel diagnostic figure for water solubility, IW buffer oxygen fugacity, nitrogen uptake, and organic breakdown. |
+| `hydrofracture_venting_benchmark.png` | `generate_hydrofracture_venting_benchmark.py` | 4-panel benchmark for cold ice sealing, phase-space regime bounds, saw-tooth overpressure cycles, and episodic mass fluxes. |
+| `cold_surface_venting_benchmark.png` | `generate_cold_venting_benchmark.py` | Multi-panel check for cold lid hydrofracture and episodic venting dynamics. |
+| `jeans_escape_benchmark.png` | `generate_jeans_escape_benchmark.py` | 4-panel diagnostic check for thermal Jeans parameter, effusion damping, loss timescale, and volatile budgets over body sizes. |
+| `terzaghi_benchmark.png` / `.svg` | `generate_terzaghi_benchmark.py` | Analytical 1D Fourier series pore-pressure benchmark compared with numerical Stokes-Darcy profiles and pointwise relative error. |
 | `poroelastic_verification.png` / `.svg` | `generate_poroelastic_benchmark.py` | Poroelastic constitutive limits for Biot-Willis coupling ($K_{\mathrm{BW}}$) and Skempton coefficient ($B$) against grain and fluid compressibility limits. |
-| `darcy_buoyancy_verification.png` / `.svg` | `generate_buoyancy_benchmark.py` | Verification of two-phase buoyancy coupling and Darcy fluid velocity scaling. |
-| `fluid_viscosity_temperature.png` / `.svg` | `generate_viscosity_benchmark.py` | Temperature-dependent dynamic water viscosity formulation and physical limits. |
-| `hydrofracture_verification.png` / `.svg` | `generate_hydrofracture_benchmark.py` | Non-linear tensile overpressure hydrofracture permeability transition and saturation ceiling. |
-| `disk_temperature_multidistance_multimass.png` | `generate_disk_temperature_plots.py` | Protoplanetary disk surface temperature evolution across radial distances and stellar host masses. |
-| `hydrothermal_circulation_benchmark.png` / `.svg` | `generate_hydrothermal_benchmark.py` | Verification of 2D coupled Stokes-Darcy hydrothermal convection cells. |
-| `hydrothermal_grid_convergence.png` | `compare_grid_convergence.py` | Numerical grid convergence comparison across mesh resolutions ($16\times 16$, $32\times 32$, $64\times 64$, $128\times 128$). |
-| `hydrothermal_porosity_sweep.png` | `compare_porosity_sweep.py` | Hydrothermal circulation regime transitions across initial matrix porosity values. |
-| `hydrothermal_reaction_32.png`, `hydrothermal_reaction_128.png`, `hydrothermal_reaction_128.gif`, `hydrothermal_reaction_128.mp4` | `export_reaction_data.jl`, `plot_reaction_benchmark.py`, `export_movie_frames.jl`, `render_movie_frames.py` | Serpentinization reaction progress (`reaction_benchmark_summary.png` from `output_hydrothermal_reaction_on_32` for `32x32` and direct `128x128` asset export) and animations. |
+| `darcy_buoyancy_verification.png` / `.svg` | `generate_buoyancy_benchmark.py` | Check of two-phase buoyancy coupling and Darcy fluid velocity scaling. |
+| `fluid_viscosity_temperature.png` / `.svg` | `generate_viscosity_benchmark.py` | Temperature-dependent dynamic water viscosity law and physical limits. |
+| `hydrofracture_verification.png` / `.svg` | `generate_hydrofracture_benchmark.py` | Non-linear tensile overpressure hydrofracture permeability jump and upper cap. |
+| `disk_temperature_multidistance_multimass.png` | `generate_disk_temperature_plots.py` | Protoplanetary disk surface temperature history over orbital radii and stellar host masses. |
+| `hydrothermal_circulation_benchmark.png` / `.svg` | `generate_hydrothermal_benchmark.py` | Check of 2D coupled Stokes-Darcy hydrothermal flow cells. |
+| `hydrothermal_grid_convergence.png` | `compare_grid_convergence.py` | Numerical grid convergence check for four mesh sizes ($16\times 16$, $32\times 32$, $64\times 64$, $128\times 128$). |
+| `hydrothermal_porosity_sweep.png` | `compare_porosity_sweep.py` | Hydrothermal flow regime changes over initial matrix porosity values. |
+| `hydrothermal_reaction_32.png`, `hydrothermal_reaction_128.png`, `hydrothermal_reaction_128.gif`, `hydrothermal_reaction_128.mp4` | `export_reaction_data.jl`, `plot_reaction_benchmark.py`, `export_movie_frames.jl`, `render_movie_frames.py` | Serpentine reaction progress (`reaction_benchmark_summary.png` from `output_hydrothermal_reaction_on_32` for `32x32` and direct `128x128` asset output) and movies. |
 | `volatile_retention_benchmark.png` | `generate_volatile_retention_benchmark.py` | Volatile retention floor in nominally anhydrous minerals and hydrothermal venting drainage. |
-| `erebus_execution_pipeline.svg` / `erebus_planetesimal_stages.svg` | `generate_architecture_figures.py` | Procedural vector execution pipeline and 3-phase evolution cutaway figures for documentation. Requires `fwl-mpl` and `fwl-visual-language`. |
+| `erebus_execution_pipeline_light.svg`, `erebus_execution_pipeline_dark.svg`, `erebus_planetesimal_stages_light.svg`, `erebus_planetesimal_stages_dark.svg` | `generate_architecture_figures.py` | Paired light and dark vector 10-stage execution pipeline and 4-epoch planetesimal timeline diagrams. Requires `fwl-mpl` and `fwl-visual-language`. |
 
 ## Validation Figure Scripts
 
@@ -75,9 +75,9 @@ python3 scripts/generate_terzaghi_benchmark.py
 python3 scripts/generate_poroelastic_benchmark.py
 ```
 
-To run `generate_architecture_figures.py`, install the Forming Worlds styling packages:
+To run `generate_architecture_figures.py`, install the Forming Worlds styling packages (tested at commits `b147dd1` and `1149c0e`):
 
 ```bash
-pip install git+https://github.com/FormingWorlds/fwl-mpl.git git+https://github.com/FormingWorlds/fwl-visual-language.git
+pip install git+https://github.com/FormingWorlds/fwl-mpl.git@b147dd1 git+https://github.com/FormingWorlds/fwl-visual-language.git@1149c0e
 python3 scripts/generate_architecture_figures.py
 ```

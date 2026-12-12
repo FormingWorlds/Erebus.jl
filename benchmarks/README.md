@@ -21,7 +21,7 @@ The benchmark suite separates numerical data output from plotting:
 
 2. **Python Plotting and Diagram Scripts**:
    - Python scripts (`generate_*_benchmarks.py`, `render_*_movie.py`) load the JSON datasets or evaluate analytical reference models.
-   - Procedural diagram scripts (such as `benchmarks/generate_reservoir_diagram.py` and `scripts/generate_architecture_figures.py`) draw light vector diagrams.
+   - Procedural diagram scripts draw vector schematics (`benchmarks/generate_reservoir_diagram.py` in light mode, and `scripts/generate_architecture_figures.py` in paired light and dark modes).
    - Plots, diagrams, and animations are saved directly to `docs/src/assets/`.
 
 ## Asset Catalog

@@ -9,3 +9,11 @@ html.theme--documenter-dark .validation-fig-dark,
 html.theme--catppuccin-frappe .validation-fig-dark,
 html.theme--catppuccin-macchiato .validation-fig-dark,
 html.theme--catppuccin-mocha .validation-fig-dark { display: block; }
+
+/* Keep tall vertical flowcharts centered at a comfortable reading width. */
+.arch-fig-narrow img {
+    max-width: 520px;
+    width: 100%;
+    margin: 0 auto;
+    display: block;
+}

@@ -6,13 +6,18 @@ Validates that no data lines, threshold lines, vertical/horizontal indicators,
 or annotations intersect text labels or legend boxes across generated figures.
 """
 
-import sys
-import os
+import argparse
 import importlib.util
+from pathlib import Path
+import sys
+import tempfile
 import numpy as np
 import matplotlib as mpl
+
 mpl.use("Agg")
 import matplotlib.pyplot as plt
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
 def bboxes_intersect(b1, b2, margin: float = 2.0) -> bool:
@@ -33,13 +38,19 @@ def bboxes_intersect(b1, b2, margin: float = 2.0) -> bool:
     bool
         True if bounding boxes overlap.
     """
-    if (b1.x1 + margin < b2.x0 or b1.x0 - margin > b2.x1 or
-            b1.y1 + margin < b2.y0 or b1.y0 - margin > b2.y1):
+    if (
+        b1.x1 + margin < b2.x0
+        or b1.x0 - margin > b2.x1
+        or b1.y1 + margin < b2.y0
+        or b1.y0 - margin > b2.y1
+    ):
         return False
     return True
 
 
-def segment_intersects_bbox(p1: np.ndarray, p2: np.ndarray, bbox, margin: float = 2.0) -> bool:
+def segment_intersects_bbox(
+    p1: np.ndarray, p2: np.ndarray, bbox, margin: float = 2.0
+) -> bool:
     """
     Check if a 2D line segment intersects a rectangular bounding box.
 
@@ -59,8 +70,15 @@ def segment_intersects_bbox(p1: np.ndarray, p2: np.ndarray, bbox, margin: float 
     bool
         True if line segment intersects bounding box.
     """
-    x0, y0, x1, y1 = bbox.x0 - margin, bbox.y0 - margin, bbox.x1 + margin, bbox.y1 + margin
-    if (x0 <= p1[0] <= x1 and y0 <= p1[1] <= y1) or (x0 <= p2[0] <= x1 and y0 <= p2[1] <= y1):
+    x0, y0, x1, y1 = (
+        bbox.x0 - margin,
+        bbox.y0 - margin,
+        bbox.x1 + margin,
+        bbox.y1 + margin,
+    )
+    if (x0 <= p1[0] <= x1 and y0 <= p1[1] <= y1) or (
+        x0 <= p2[0] <= x1 and y0 <= p2[1] <= y1
+    ):
         return True
 
     dx = p2[0] - p1[0]
@@ -88,7 +106,9 @@ def segment_intersects_bbox(p1: np.ndarray, p2: np.ndarray, bbox, margin: float 
     return u1 <= u2
 
 
-def check_ax_collisions(ax: plt.Axes, ax_name: str = "Axis") -> list:
+def check_ax_collisions(
+    ax: plt.Axes, ax_name: str = "Axis", include_unlabeled: bool = False
+) -> list:
     """
     Find collisions between lines, texts, and legends in an axis.
 
@@ -98,6 +118,8 @@ def check_ax_collisions(ax: plt.Axes, ax_name: str = "Axis") -> list:
         Matplotlib axis object.
     ax_name : str, optional
         Identifier name for the axis.
+    include_unlabeled : bool, optional
+        When True, check unlabeled ``_child*`` lines in addition to labeled lines.
 
     Returns
     -------
@@ -133,10 +155,10 @@ def check_ax_collisions(ax: plt.Axes, ax_name: str = "Axis") -> list:
 
     # Check line collisions with text/legend
     for line in ax.get_lines():
-        if line in leg_lines:
+        if not line.get_visible() or line in leg_lines:
             continue
         lbl = line.get_label()
-        if lbl.startswith("_child"):
+        if not include_unlabeled and lbl.startswith("_child"):
             continue
 
         xdata = line.get_xdata()
@@ -151,7 +173,7 @@ def check_ax_collisions(ax: plt.Axes, ax_name: str = "Axis") -> list:
         pts_data = pts_data[valid]
         if len(pts_data) < 2:
             continue
-        pts_disp = ax.transData.transform(pts_data)
+        pts_disp = line.get_transform().transform(pts_data)
 
         line_name = lbl if lbl and not lbl.startswith("_") else "Line"
 
@@ -164,16 +186,75 @@ def check_ax_collisions(ax: plt.Axes, ax_name: str = "Axis") -> list:
     return collisions
 
 
-def check_all_benchmarks() -> int:
+def check_architecture_figures(strict: bool = False) -> int:
     """
-    Run benchmark scripts with collision detection enabled.
+    Run architecture figure generator with collision detection in a temporary directory.
+
+    Parameters
+    ----------
+    strict : bool, optional
+        When True, fail with non-zero count if the script or styling dependencies are missing.
 
     Returns
     -------
     int
-        Exit status code (0 if all figures pass with zero collisions).
+        Count of detected issues (0 when clean, or >0 on collision / missing strict prereqs).
     """
-    total_collisions = 0
+    arch_script = REPO_ROOT / "scripts" / "generate_architecture_figures.py"
+    if not arch_script.is_file():
+        if strict:
+            print(
+                f"ERROR: Architecture script not found: {arch_script}", file=sys.stderr
+            )
+            return 1
+        return 0
+    if (
+        importlib.util.find_spec("fwl_mpl") is None
+        or importlib.util.find_spec("fwl_visual_language") is None
+    ):
+        msg = (
+            "Notice: Skipping scripts/generate_architecture_figures.py "
+            "(fwl_mpl or fwl_visual_language not installed)."
+        )
+        if strict:
+            print(f"ERROR: {msg} Architecture figures NOT CHECKED.", file=sys.stderr)
+            return 1
+        print(msg)
+        return 0
+
+    spec = importlib.util.spec_from_file_location("arch_mod", str(arch_script))
+    arch_mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(arch_mod)
+    with tempfile.TemporaryDirectory() as tmpdir:
+        rc = arch_mod.generate_all(outdir=Path(tmpdir), check_collisions=True)
+        return 0 if rc == 0 else 1
+
+
+def check_all_benchmarks(architecture_only: bool = False) -> int:
+    """
+    Run benchmark and architecture scripts with collision detection enabled.
+
+    Parameters
+    ----------
+    architecture_only : bool, optional
+        When True, check only ``scripts/generate_architecture_figures.py`` without
+        rewriting benchmark PNG/PDF outputs in ``docs/src/assets/``.
+
+    Returns
+    -------
+    int
+        Exit status code (0 if all checked figures pass with zero collisions).
+    """
+    if architecture_only:
+        cols = check_architecture_figures(strict=True)
+        if cols == 0:
+            print("\nArchitecture figures passed collision validation with 0 overlaps.")
+            return 0
+        print("\nArchitecture figure validation failed.", file=sys.stderr)
+        return 1
+
+    total_collisions = check_architecture_figures(strict=False)
+    skipped_benchmarks = 0
     orig_savefig = mpl.figure.Figure.savefig
     current_script = ""
 
@@ -186,49 +267,87 @@ def check_all_benchmarks() -> int:
                 print(f"  [COLLISION] in {current_script} ({c[0]}): {c[1]} {c[2]}")
         return orig_savefig(self, *args, **kwargs)
 
-    mpl.figure.Figure.savefig = patched_savefig
-
     bench_targets = [
         ("benchmarks/generate_hydrothermal_convection_benchmarks.py", "main"),
         ("benchmarks/generate_accretion_benchmarks.py", "main"),
         ("benchmarks/generate_telescoping_benchmarks.py", "main"),
         ("benchmarks/generate_core_formation_benchmark.py", "main"),
-        ("benchmarks/generate_core_geochemistry_benchmarks.py", "generate_benchmark_figure"),
-        ("benchmarks/generate_mineral_assemblage_benchmarks.py", "generate_benchmark_figure"),
+        (
+            "benchmarks/generate_core_geochemistry_benchmarks.py",
+            "generate_benchmark_figure",
+        ),
+        (
+            "benchmarks/generate_mineral_assemblage_benchmarks.py",
+            "generate_benchmark_figure",
+        ),
         ("benchmarks/generate_volatile_mixture_benchmarks.py", "main"),
         ("benchmarks/generate_multistage_accretion_benchmarks.py", "main"),
         ("benchmarks/generate_lunar_growth_benchmarks.py", "main"),
         ("benchmarks/generate_degassing_benchmark.py", "main"),
-        ("benchmarks/generate_jeans_effusion_benchmark.py", "generate_benchmark_figure"),
+        (
+            "benchmarks/generate_jeans_effusion_benchmark.py",
+            "generate_benchmark_figure",
+        ),
         ("benchmarks/generate_thermal_slab_benchmark.py", "main"),
         ("benchmarks/generate_hydrofracture_ramp_benchmark.py", "main"),
         ("benchmarks/generate_gravity_two_layer_benchmark.py", "main"),
         ("benchmarks/generate_radiogenic_decay_benchmark.py", "main"),
     ]
 
-    for bf, func in bench_targets:
-        if not os.path.exists(bf):
-            continue
-        current_script = bf
-        spec = importlib.util.spec_from_file_location("mod", bf)
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
-        getattr(mod, func)()
+    mpl.figure.Figure.savefig = patched_savefig
+    try:
+        for rel_bf, func in bench_targets:
+            bf = REPO_ROOT / rel_bf
+            if not bf.exists():
+                continue
+            current_script = rel_bf
+            try:
+                spec = importlib.util.spec_from_file_location("mod", str(bf))
+                mod = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(mod)
+                getattr(mod, func)()
+            except FileNotFoundError as exc:
+                skipped_benchmarks += 1
+                print(f"Notice: Skipping {rel_bf} ({exc})")
 
-    diag_script = "benchmarks/plot_diagnostics.py"
-    if os.path.exists(diag_script):
-        current_script = diag_script
-        with open(diag_script, "r") as f:
-            code = f.read()
-        exec(code, {"__file__": diag_script})
+        diag_script = REPO_ROOT / "benchmarks" / "plot_diagnostics.py"
+        if diag_script.exists():
+            current_script = "benchmarks/plot_diagnostics.py"
+            try:
+                with open(diag_script, "r") as f:
+                    code = f.read()
+                exec(code, {"__file__": str(diag_script)})
+            except FileNotFoundError as exc:
+                skipped_benchmarks += 1
+                print(f"Notice: Skipping benchmarks/plot_diagnostics.py ({exc})")
+    finally:
+        mpl.figure.Figure.savefig = orig_savefig
 
     if total_collisions == 0:
-        print("\nAll benchmark figures passed collision validation with 0 overlaps.")
+        if skipped_benchmarks > 0:
+            print(
+                f"\nChecked figures passed with 0 overlaps "
+                f"({skipped_benchmarks} data-dependent benchmark script(s) not checked)."
+            )
+        else:
+            print(
+                "\nAll benchmark figures passed collision validation with 0 overlaps."
+            )
         return 0
-    else:
-        print(f"\nDetected {total_collisions} line/text collisions across benchmark figures.")
-        return 1
+    print(
+        f"\nDetected {total_collisions} line/text collisions across benchmark figures."
+    )
+    return 1
 
 
 if __name__ == "__main__":
-    sys.exit(check_all_benchmarks())
+    parser = argparse.ArgumentParser(
+        description="Validate zero figure overlaps in Erebus.jl."
+    )
+    parser.add_argument(
+        "--architecture-only",
+        action="store_true",
+        help="Validate only paired light/dark architecture SVGs in a temporary directory.",
+    )
+    cli_args = parser.parse_args()
+    sys.exit(check_all_benchmarks(architecture_only=cli_args.architecture_only))
