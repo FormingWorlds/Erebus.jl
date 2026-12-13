@@ -188,13 +188,13 @@ Each surface venting step drains excess pore water from near-surface rock marker
 Total vented water sums the drained pore-fluid mass and any mobile mineral-hosted water extracted during the same step.
 
 When surface gas speciation is active, the combined elemental flux of hydrogen, carbon, nitrogen, sulfur, and oxygen re-equilibrates chemically at the surface pressure, temperature, and redox state before entering the atmosphere or escaping to space.
-Any carbon exceeding the surface graphite saturation ceiling precipitates onto outer crust markers as solid graphite, while any oxygen exchanged between the rock buffer and the escaping gas updates the ferric-to-ferrous balance of the venting shell.
+Any carbon exceeding the surface graphite saturation ceiling accumulates in the atmospheric condensed-graphite inventory, while net oxygen exchanged with the rock buffer is recorded in the atmospheric oxygen-buffer accumulator.
 
 !!! details "Marker drainage equations, 3-D spherical mass weights, and redox coupling"
     Rock markers (`tm < 3`) update porosity by $\phi_m(t+\Delta t) = \max(\phi_{\min}, \phi_m(t) - S_\mathrm{vent}(\mathbf{x}_m)\Delta t)$, while `venting.latent_cooling = true` (default) applies volumetric cooling $Q_\mathrm{lat} = -L_\mathrm{sub}\rho_f S_\mathrm{vent} \le 0$ in $\text{W/m}^3$.
     In 3-D runs, `advance_marker_thermo_porosity_venting!` weights drained pore water by $w_{\mathrm{3D},m} = 2r_m$ into `M_vent_total` (kg), whereas standalone `sink_vented_marker_porosity!` integrates 2-D marker area $A_m$ (kg/m).
 
     With `retention.venting_drainage_active = true` (`chi_vent = 1.0`), mobile volatiles and marker carbon gases (`nCO_m`, `nCO2_m`, `nCH4_m`) decay via $C_\mathrm{mob}(t+\Delta t) = C_\mathrm{mob}(t)\exp(-S_\mathrm{vent}\chi_\mathrm{vent}\Delta t)$, giving $m_{\mathrm{H_2O}} = m_\mathrm{pore} + m_\mathrm{mineral}$.
-    When `volatiles.speciation_active = true` (default `false`), `speciate_vented_volatiles` equilibrates vented $(M_\mathrm{H}, M_\mathrm{C}, M_\mathrm{N}, M_\mathrm{S}, M_\mathrm{O})$ at $(P_\mathrm{surf}, T_\mathrm{surf}, \Delta\mathrm{IW})$, writes condensed carbon to `markers.groups.redox.nC_graphite_m` (or `markers.groups.volatiles.X_graphite_m`), and passes rock-to-gas oxygen removal $\Delta O_\mathrm{buffer} > 0$ to `apply_buffer_oxygen!`.
+    When `volatiles.speciation_active = true` (default `false`), `speciate_vented_volatiles` equilibrates vented $(M_\mathrm{H}, M_\mathrm{C}, M_\mathrm{N}, M_\mathrm{S}, M_\mathrm{O})$ at $(P_\mathrm{surf}, T_\mathrm{surf}, \Delta\mathrm{IW})$, returning condensed `m_graphite` (added to `AtmosphereState.m_graphite`) and rock-to-gas oxygen removal `dO_buffer` (subtracted into `AtmosphereState.dO_buffer` in `src/simulation/steps/evolve_atmosphere.jl` without modifying marker ferric-to-ferrous arrays; standalone `apply_buffer_oxygen!` is available for direct redox-buffer coupling).
 
 **Where this is checked.** `test/test_venting_integration.jl` and [Volatile Transport, Partitioning & Escape](../validation/volatile_transport.md#Formation-time-retention-and-dehydration-sweeps,-and-body-radius-escape).

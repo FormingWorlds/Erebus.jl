@@ -110,12 +110,12 @@ A step can reuse the cached Stokes-Darcy flow solution only when all ten physica
 9. **Small thermodynamic and rheological drift:** since the reference solve, rock temperature has shifted by at most 5 K, porosity by at most 5 %, and viscosity by at most 10 %.
 10. **Verified low velocity drift:** the previous step needed no thermal `DTmax` cut, and whenever the next full solve reveals velocity drift above $2\times 10^{-3}$ cells per step, skipping pauses for a mandatory two-step cooldown.
 
-!!! details "Configuration keys and known limits (`solver.stokes_skip_active`)"
+!!! details "Configuration keys and checkpoint state (`solver.stokes_skip_active`)"
     Enable via `solver.stokes_skip_active = true` (default `false`; [High-Resolution Cluster Runs](../howto/high_resolution_cluster_runs.md)).
-    Thresholds in `_can_skip_stokes_darcy` (`ws.stokes_skip`) are `stokes_skip_max_interval = 10`, `stokes_skip_max_dphi_rxn = 1e-4`, `stokes_skip_max_v_seg = 1e-12 m/s`, `stokes_skip_max_ve_stress_Pa = 2.5e4 Pa`, `stokes_skip_max_disp_cells = 5e-2`, `stokes_skip_max_dT_K = 5.0 K`, `stokes_skip_max_dlog_phi = 0.05`, `stokes_skip_max_dlog_eta = 0.10`, and `stokes_skip_max_vel_err_cells = 2e-3`.
+    Thresholds in `_can_skip_stokes_darcy` (`ws.stokes_skip`) are `stokes_skip_max_interval = 10`, `stokes_skip_max_dphi_rxn = 1e-4`, `stokes_skip_max_v_seg = 1e-12 m/s`, `stokes_skip_max_ve_stress_Pa = 2.5e4 Pa`, `stokes_skip_max_disp_cells = 5e-2`, `stokes_skip_max_dT_K = 5.0 K`, `stokes_skip_max_dlog_phi = 0.05`, `stokes_skip_max_dlog_eta = 0.10`, and `stokes_skip_max_vel_err_cells = 2e-3` (`output.savematstep` triggers full solves; `ws.stokes_skip` resets on restart while `state.accumulators.stokes_skips_total` persists).
 
 **Known limits.**
 - Skipped steps hold small cooling buoyancy changes fixed until the next full solve and bound state drift rather than cumulative trajectory error.
-- Trajectories depend on checkpoint cadence (`output.savematstep`) because `ws.stokes_skip` resets on restart while `state.accumulators.stokes_skips_total` persists.
+- Trajectories depend on checkpoint cadence because checkpoint steps always run a full solve and restarts reset the cached reference state.
 
 **Where this is checked.** `test/test_highres_stokes_skip.jl`.

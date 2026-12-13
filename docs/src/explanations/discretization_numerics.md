@@ -89,7 +89,7 @@ Three transport and synchronization updates couple the Lagrangian markers to the
     `move_markers_rk4!` advects markers through $\mathbf{v}_s$; `compute_fluid_advection_heat!` adds $(\rho c_p)_f(T_\mathrm{up})|q_D|(T_\mathrm{up} - T)/h$ per inflow face (weighted by $m_F$ under `spherical_flow = true`), bounded by `fluid_advection_inflow_rate` so $\sum_\mathrm{inflow}(\rho c_p)_f|q_D|\Delta t/(\rho c_p h) \le 1$.
     Startup marker pressure `pfm0` follows $P_\mathrm{hydro}(r) = P_\mathrm{amb} + c_\mathrm{grav}\pi G\rho_s^2(R_p^2 - r^2)$ with $c_\mathrm{grav} = 2/3$ under `:enclosed_mass` (and `dry_hydrostatic_profile`) or $c_\mathrm{grav} = 1$ under pore-fluid `:poisson2d`, updated after every solve by `update_marker_pressures!`.
 
-**Known limit.** Under pore-fluid `:poisson2d` (whose Poisson density carries a $2/3$ factor), startup $c_\mathrm{grav} = 1$ initializes `pfm0` $1.5\times$ above hydrostatic balance until the first Stokes-Darcy solve overwrites `pfm0`.
+**Known limit.** Under pore-fluid 2-D Poisson gravity, the startup hydrostatic marker pore pressure initializes 1.5 times above the $2/3$-scaled Poisson balance until the first Stokes-Darcy solve replaces it.
 
 **Where this is checked.** `test/test_fluid_advection_heat.jl` and [Hydrothermal Convection & Spherical Cell Flow](../validation/hydrothermal_flow.md).
 
@@ -104,7 +104,7 @@ Multiplying every interior continuity-row face flux by the out-of-plane shell we
 
 $$\nabla_\mathrm{sph} \cdot \mathbf{u} = \frac{1}{w_P}\nabla_\mathrm{2D} \cdot (w\mathbf{u})$$
 
-For purely radial flow $u_r(r)$, this weighted divergence matches $\frac{1}{r^2}\partial_r(r^2 u_r)$ up to grid truncation error, and a uniform radial velocity field $(x - x_c, y - y_c)$ yields a discrete divergence of 3 to machine round-off on every cell.
+For purely radial flow $u_r(r)$, this weighted divergence matches $\frac{1}{r^2}\partial_r(r^2 u_r)$ up to grid truncation error, and the linear radial velocity field $(x - x_c, y - y_c)$ yields a discrete divergence of 3 to machine round-off on every interior cell.
 
 **Where this is checked.** [Spherical Darcy Flow](../validation/spherical_darcy_flow.md), [Spherical Compaction](../validation/spherical_compaction.md), and `test/test_spherical_flow_rows.jl`.
 

@@ -42,7 +42,8 @@ To prevent very thin cut faces ($d \ll \Delta x$) from over-cooling interior roc
 ### Operational Restrictions and Cut-Cell Convergence
 
 Because the cut-cell boundary assumes a stationary circular surface held at the disk temperature, configuration validation restricts `:fixed` mode to constant-radius runs without accretion, domain telescoping, surface venting, an overlying 1-D atmosphere, or linearized Stefan-Boltzmann surface radiation.
-On steady 3-D spherical conduction grids, cut-cell chord scaling lowers effective-radius error from $0.39$ cells without cut-cell scaling at $N_x = 65$ down to under $0.01$ cells at $N_x = 129$, achieving near-second-order spatial convergence in physical meters.
+On steady 3-D spherical conduction grids at $N_x = 65$ with the body center shifted 0.37 cells off a node, effective-radius error reaches 0.39 cells without chord scaling, more than 5 times the cut-cell error.
+With cut-cell chord scaling and a node-centered sphere, effective-radius error drops from 0.030 cells at $N_x = 33$ to 0.016 cells at $N_x = 65$ and 0.0086 cells at $N_x = 129$, converging at order 1.8 or better in physical meters.
 
 !!! details "Empty-node promotion, module guards, and measured grid-convergence errors"
     `thermodynamics.surface_temperature = :fixed` requires `disk.enabled = true` and rejects accretion, telescoping, venting, atmosphere, and `thermodynamics.surface_radiation` (`ArgumentError`).

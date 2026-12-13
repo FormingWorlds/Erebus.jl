@@ -33,7 +33,7 @@ Tightly coupled dust ($\mathrm{St} \ll \alpha_\mathrm{turb}$) stays lofted throu
 
 Gas drag and gravitational focusing govern solid growth over six orders of magnitude in body mass through four selectable growth families:
 - **Bondi aerodynamic pebble capture** governs low-mass seeds whose gravity bends headwind-swept pebble trajectories inside the Bondi gas-drag radius ([Ormel and Klahr, 2010](../reference/bibliography.md#Planetesimal-Accretion-and-Growth-Dynamics)).
-- **Hill shear pebble capture** applies once the body's Hill radius exceeds its Bondi gas-drag radius, so tidal Keplerian shear controls pebble inflow ([Lambrechts and Johansen, 2012](../reference/bibliography.md#Planetesimal-Accretion-and-Growth-Dynamics)).
+- **Hill shear pebble capture** applies once the body's Bondi radius exceeds its Hill radius, so tidal Keplerian shear controls pebble inflow ([Lambrechts and Johansen, 2012](../reference/bibliography.md#Planetesimal-Accretion-and-Growth-Dynamics)).
 - **Safronov planetesimal collisions** capture a swarm of neighboring solid bodies, boosted from pure geometric cross-section into runaway gravitational focusing when the body's surface escape speed exceeds the swarm velocity dispersion ([Safronov, 1972](../reference/bibliography.md#Planetesimal-Accretion-and-Growth-Dynamics); [Chambers, 2006](../reference/bibliography.md#Planetesimal-Accretion-and-Growth-Dynamics)).
 - **Analytical growth schedules** prescribe constant mass flux, linear radius growth, or exponential mass e-folding for controlled parameter studies.
 

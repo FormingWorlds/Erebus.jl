@@ -148,7 +148,7 @@ $$V_\mathrm{3D} = \int_\mathrm{disk} (2r)\,\mathrm{d}A = \int_0^{2\pi}\mathrm{d}
 ### Spherical Flow Divergence and Enclosed-Mass Self-Gravity
 
 Because spherical shell area grows as $r^2$, radial heat conduction includes the 3-D spherical curvature metric and momentum includes out-of-plane azimuthal hoop stress ([Hernlund and Tackley, 2008](../reference/bibliography.md#Spherical-Geometry-in-2-D-Models); [Fleury et al., 2024](../reference/bibliography.md#Spherical-Geometry-in-2-D-Models)).
-Solid and fluid continuity, surface venting, melt compaction, and pore-fluid heat advection weight cell-face fluxes by $m_F = w_F/w_P$ ([Discretization & Numerics](discretization_numerics.md#Spherical-Momentum-and-the-Out-of-Plane-Stress)).
+Solid and fluid continuity, surface venting, melt compaction, and pore-fluid heat advection weight cell-face fluxes by $m_F = w_F/w_P$ ([Discretization & Numerics](discretization_numerics.md#Spherical-Face-Weights-in-the-Continuity-Rows)).
 By default, radial self-gravity integrates the 3-D spherical mass enclosed inside radius $r$ to evaluate $g(r) = GM(<r)/r^2$ accurately across differentiated core-mantle boundaries, with an optional 2-D cross-sectional Poisson mode available for planar cylinder experiments.
 
 !!! details "Spherical-flow configuration constraints"

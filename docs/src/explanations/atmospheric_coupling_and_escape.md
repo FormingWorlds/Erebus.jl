@@ -54,14 +54,14 @@ As an outgassed atmosphere cools or loses light hydrogen to space, molecular rat
 To prevent numerical drift across chemical re-speciation steps, the 1-D atmosphere tracks five conserved elemental mass reservoirs (H, C, N, S, and stoichiometric gas O) alongside ten molecular gas species, condensed graphite, and cumulative escaped mass.
 
 At each step, a bracketed bisection solver finds the unique internal oxygen fugacity at which the oxygen bound inside $\mathrm{H_2O}$, $\mathrm{CO}$, $\mathrm{CO_2}$, and $\mathrm{SO_2}$ matches the conserved gas oxygen inventory.
-During coupled interior runs, any surplus oxygen left behind after preferential hydrogen escape transfers back to the rock redox buffer instead of stalling atmospheric convergence.
+During coupled time-stepping runs, any surplus gas oxygen left behind after preferential hydrogen escape is booked into the atmospheric oxygen-buffer accumulator instead of stalling atmospheric convergence.
 
 !!! details "`AtmosphereState` inventories, graphite constant offset, and excess-oxygen handling"
     In `src/atmosphere.jl` (`atmosphere.active = false` by default), `AtmosphereState` stores `ElementInventory`, `SpeciesInventory`, `escaped`, and `m_graphite` (excluded from $P_\mathrm{surf}$).
     Surface venting feeds `AtmosphereState` stoichiometrically (`volatiles.speciation_active = false`, mapping $\mathrm{H_2O, C, N, S}$ to $\mathrm{H_2O, CO_2, N_2, H_2S}$) or via `speciate_vented_volatiles`.
 
     Closed-system speciation (`speciate_closed_system`, 120-step bisection on $\log_{10} f_{\mathrm{O}_2}$, elemental closure `rtol = max(1e-6, 10*tol)`) uses graphite ceiling $\log_{10} K_{\mathrm{CO_2}} = 20586/T - 0.039$; `:CCO` ($20590/T - 0.043$) minus closed-system is $4/T - 0.004\;\text{dex}$ ($0\;\text{dex}$ at 1000 K, $-1.33\times 10^{-3}\;\text{dex}$ at 1500 K).
-    In `equilibrate_atmospheric_speciation!`, `handle_excess_O = true` routes oxygen exceeding full $\mathrm{H_2O/CO_2/SO_2}$ oxidation to `dO_buffer` (rock-to-gas oxygen removal when positive), whereas standalone `handle_excess_O = false` throws `ConvergenceError`.
+    In `equilibrate_atmospheric_speciation!`, `handle_excess_O = true` adds oxygen exceeding full $\mathrm{H_2O/CO_2/SO_2}$ oxidation to `AtmosphereState.dO_buffer` (positive for net gas-to-rock oxygen transfer, booked on `AtmosphereState` without altering rock marker iron arrays), whereas standalone `handle_excess_O = false` throws `ConvergenceError`.
 
 **Where this is checked.** `test/test_atmosphere.jl`, `test/test_volatile_solubility_hcns.jl`, and [Coupled Atmosphere](../reference/benchmarks/coupled_atmosphere.md).
 

@@ -16,7 +16,7 @@ Viscous resistance of the solid matrix to that volume change creates a dynamic c
 $$F_m\left(\mathbf{v}_m - \mathbf{v}_s\right) = -\frac{k_m}{\eta_m}\left(\nabla P_m - \rho_m\mathbf{g}\right), \qquad P_\mathrm{comp} = -\zeta_m\left(\nabla\cdot\mathbf{v}_s\right)$$
 
 Here $F_m$ is the silicate melt volume fraction, $\mathbf{v}_m - \mathbf{v}_s$ is the melt-to-solid filtration velocity, $k_m$ is melt permeability in $\text{m}^2$, $\eta_m$ is magma viscosity ($10\;\text{Pa}\cdot\text{s}$ by default), and $\zeta_m$ is the solid matrix bulk viscosity.
-The compaction length $\delta_c$, the distance over which the solid matrix supports pressure gradients by viscous compaction, is clamped between 100 m in stiff low-melt mush and 50 km in softer partially molten mantles.
+The compaction length $\delta_c$, the distance over which the solid matrix supports pressure gradients by viscous compaction, is clamped between 100 m and 50 km by default.
 Beneath an impermeable cold lid, positive compaction overpressure slows incoming magma and can build tensile stress toward dike eruption.
 
 !!! details "Two-phase continuity equations, bulk viscosity, and compaction-length bounds"
