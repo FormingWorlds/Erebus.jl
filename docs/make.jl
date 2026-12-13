@@ -53,7 +53,9 @@ makedocs(;
                 "Iron Core Formation & Metal Segregation" => "explanations/core_formation.md",
             ],
             "Volatiles & Atmosphere" => [
-                "Degassing & Cold Venting" => "explanations/degassing_and_venting.md",
+                "Redox, Partitioning & Mineralogy" => "explanations/redox_partitioning_mineralogy.md",
+                "Volatile Solubility & Cold Venting" => "explanations/degassing_and_venting.md",
+                "Atmospheres, Degassing & Escape" => "explanations/atmospheric_coupling_and_escape.md",
                 "Protoplanetary Disk Evolution" => "explanations/disk_temperature_evolution.md",
             ],
             "Accretion & Domain Growth" => [

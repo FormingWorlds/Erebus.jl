@@ -80,7 +80,7 @@ Between step-start state $0$ and reacted state $1$ at fixed parcel mass, bulk de
 $$\Gamma_\mathrm{mass} = \frac{\rho_0^s(1 - \phi_0)RV - \rho_1^s(1 - \phi_1)}{\Delta t}, \qquad \mathrm{DHP} = -\Gamma_\mathrm{mass}\frac{\Delta H_{WD}}{M_{\mathrm{H_2O}}}$$
 
 When $X_W^s$ is unchanged, $\mathrm{DHP} = 0$.
-The reaction fluid rate $\mathrm{DQPF} = +\Gamma_\mathrm{mass}/\rho_f^0$ always populates the `DQPF` grid (feeding the reaction $\Delta t$ limiter and Stokes-skip condition 5).
+The reaction fluid rate $\mathrm{DQPF} = +\Gamma_\mathrm{mass}/\rho_f^0$ always populates the `DQPF` grid, bounding the adaptive reaction step via $\Delta t_\mathrm{rxn} = c_\mathrm{rxn}\Delta\phi_{\max}/\max_{i,j}|\mathrm{DQPF}_{i,j}|$ (where $c_\mathrm{rxn}$ is `reaction.cfl_reaction = 0.5` and $\Delta\phi_{\max}$ is `reaction.dphi_reaction_max = 0.01`) and feeding Stokes-skip condition 5.
 With `reaction.fluid_overpressure_coupling = true` (default), solid continuity receives $\mathrm{DMP} = -\Gamma_\mathrm{mass}/\rho_1^s$ and Darcy fluid continuity receives $\mathrm{DQPF}$; when `false`, `DMP = (1 - RV)/\Delta t` and the Darcy continuity row omits `DQPF` ([Dehydration-Darcy Coupling Benchmark](../reference/benchmarks/dehydration_darcy_coupling.md)).
 Outer passes add non-negative $C_\mathrm{rxn}(T^{(k+1)} - T^{(k)})/\Delta t$ until residuals drop below `reaction.tkerrmax` ($10^{-3}\;\text{K}$).
 
@@ -119,7 +119,7 @@ $$s(x; \delta) = \begin{cases} 0, & x \le 0 \\ x^2/(2\delta), & 0 < x < \delta \
 Defaults are $\kappa_\mathrm{frac} = 10^3$ (`kappa_frac`), $\gamma = 1.0$ (`gamma_frac`), and $k_\max = 10^{-9}\;\text{m}^2$ (`k_frac_max`, with resistance floor `rx_floor_prefactor / k_frac_max` $= 10^4\;\text{Pa}\cdot\text{s/m}^2$).
 For $\delta > 0$ and $\gamma > 0.5$, $k_\phi^\mathrm{eff}$ is $C^1$-smooth at $x = 0$ (with linear asymptotic offset $-\kappa_\mathrm{frac}\delta/2$ at $\gamma = 1$), while plastic Darcy resistance relaxes via $r^{(k)} = \theta r_\mathrm{target}^{(k)} + (1 - \theta)r^{(k-1)}$ (`poroelasticity.theta_frac` $= \theta \in (0, 1]$, default $1.0$, error decaying as $(1 - \theta)^k$; $\delta = 0, \theta = 1$ recovers the unregularized threshold bitwise).
 
-At the planetary surface, outward Darcy venting (`venting.mode = :darcy_sink` by default, or `:hydrofracture_gated`) drains pore water subject to $S_\max = \max(0, \phi - \phi_\min)/\Delta t$ and combines additively with drained mineral volatiles ($m_{\mathrm{H_2O}} = m_\mathrm{pore} + m_\mathrm{mineral}$) without double-counting before equilibrium C-H-N-O-S speciation ([Degassing & Cold Venting](degassing_and_venting.md)).
+At the planetary surface, outward Darcy venting (`venting.mode = :darcy_sink` by default, or `:hydrofracture_gated`) drains pore water subject to $S_\max = \max(0, \phi - \phi_\min)/\Delta t$ and combines additively with drained mineral volatiles ($m_{\mathrm{H_2O}} = m_\mathrm{pore} + m_\mathrm{mineral}$) without double-counting before equilibrium C-H-N-O-S speciation ([Volatile Solubility & Cold Venting](degassing_and_venting.md)).
 
 **Where this is checked.** `test/test_hydrofracture_stability.jl`, `test/test_hydrofracture_venting.jl`, and `test/test_dehydration_darcy_coupling.jl`.
 

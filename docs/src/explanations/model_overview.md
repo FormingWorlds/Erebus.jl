@@ -83,7 +83,7 @@ Before Stage 1 of each time step, `_prepare_trial_step_and_snapshot!` selects th
 
 1. **Ambient & Accretion (`prepare_step_ambient!`, `accrete!`)**:
    Updates disk gas temperature $T_\mathrm{amb}(t)$ and ambient pressure.
-   Deposits accreted pebble or impactor shells onto outer sticky-air markers (the low-viscosity buffer layer surrounding the free planetary surface) and advances radius $R(t)$.
+   Deposits accreted pebble or impactor shells onto outer sticky-air markers (the low-viscosity buffer layer surrounding the free planetary surface) and advances radius $R(t)$ (see [Planetesimal Accretion Mechanics](accretion_mechanics.md)).
 2. **Radiogenic Heating & Pyrolysis (`radiogenic_heating!`, `update_pyrolysis!`)**:
    Computes step-averaged $^{26}\mathrm{Al}$ and $^{60}\mathrm{Fe}$ decay power over $[t, t + \Delta t]$.
    Snapshots step-start marker porosity and iron fractions, then evaluates refractory organic pyrolysis.
@@ -108,8 +108,8 @@ Once the outer iteration converges, `reconcile_accretion_timestep!` aligns accre
    Interpolates grid stress increments onto markers.
    Applies optional Maxwell subgrid stress relaxation (`solver.dsubgrids`, default `0`) and cold-floor-guarded subgrid rock temperature diffusion (`solver.dsubgridt`, default `1`; see [Discretization & Numerics](discretization_numerics.md#Subgrid-Thermal-and-Viscoelastic-Stress-Relaxation)).
 8. **Surface Venting & Atmosphere (`vent_and_degas!`, `evolve_atmosphere!`)**:
-   Drains vented pore fluid at rate $S_\mathrm{vent}$ (evaluated at the surface in Stage 5) and updates marker temperatures and compaction porosity (`advance_marker_thermo_porosity_venting!`).
-   Equilibrates H-C-N-S-O melt degassing with the 1-D radiative atmosphere and removes hydrodynamic and Jeans escape losses.
+   Drains vented pore fluid at rate $S_\mathrm{vent}$ (evaluated at the surface in Stage 5) and updates marker temperatures and compaction porosity (`advance_marker_thermo_porosity_venting!`; see [Volatile Solubility & Cold Venting](degassing_and_venting.md)).
+   Equilibrates H-C-N-S-O melt degassing with the 1-D radiative atmosphere and removes hydrodynamic and Jeans escape losses (see [Atmospheres, Degassing & Escape](atmospheric_coupling_and_escape.md)).
 9. **Marker Advection & Telescoping (`advect_markers!`, `replenish!`, `telescope_domain!`)**:
    Integrates marker paths with a 4th-order Runge-Kutta (RK4) scheme, updates nodal pressures, and refills depleted cells.
    Doubles the box side at constant cell size $\Delta x$ (doubling the grid interval count) when planetesimal radius $R(t)$ exceeds $R_\mathrm{tel}$ (`0.70` of box half-width; see [Telescoping Domain Dynamics](telescoping_domain.md)).

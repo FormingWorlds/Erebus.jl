@@ -211,6 +211,9 @@ Grid resolution and domain dimensions are configured per simulation run and cons
 
 ---
 
+```@raw html
+<a id="disk"></a>
+```
 ## `[disk]`
 
 Parameters controlling protoplanetary disk ambient temperature evolution, gas dispersal, and astronomical host star scalings.
@@ -246,6 +249,9 @@ Parameters controlling protoplanetary disk ambient temperature evolution, gas di
 
 ---
 
+```@raw html
+<a id="reaction"></a>
+```
 ## `[reaction]`
 
 Parameters controlling hydrothermal water-rock hydration and dehydration reactions.
@@ -356,6 +362,9 @@ Parameters controlling two-phase silicate melt segregation, porous Darcy percola
 
 ---
 
+```@raw html
+<a id="venting"></a>
+```
 ## `[venting]`
 
 Parameters controlling planetesimal surface volatile venting, ice sealing, and hydrofracture breaching.
@@ -376,6 +385,9 @@ Parameters controlling planetesimal surface volatile venting, ice sealing, and h
 
 ---
 
+```@raw html
+<a id="volatiles"></a>
+```
 ## `[volatiles]`
 
 Parameters controlling multi-species volatile solubility in silicate melt and primordial organic devolatilization.
@@ -408,6 +420,9 @@ Parameters controlling multi-species volatile solubility in silicate melt and pr
 
 ---
 
+```@raw html
+<a id="escape"></a>
+```
 ## `[escape]`
 
 Parameters controlling planetary atmospheric accumulation, kinetic Jeans escape, and surface pressure feedback.
@@ -434,6 +449,9 @@ Parameters controlling planetary atmospheric accumulation, kinetic Jeans escape,
 
 ---
 
+```@raw html
+<a id="atmosphere"></a>
+```
 ## `[atmosphere]`
 
 Parameters controlling 1D coupled proto-atmospheres, protoplanetary disk gas envelope capture and boil-off, [Guillot (2010)](bibliography.md#Coupled-Atmospheres,-Gas-Envelopes,-and-Radiative-Equilibrium) semi-grey radiative equilibrium, and [Zahnle and Kasting (1986)](bibliography.md#Coupled-Atmospheres,-Gas-Envelopes,-and-Radiative-Equilibrium) hydrodynamic crossover escape.
@@ -453,6 +471,9 @@ Parameters controlling 1D coupled proto-atmospheres, protoplanetary disk gas env
 
 ---
 
+```@raw html
+<a id="retention"></a>
+```
 ## `[retention]`
 
 Parameters controlling thermodynamic volatile retention floors in nominally anhydrous minerals (NAMs) and low-temperature surface venting drainage coupling.
@@ -581,6 +602,9 @@ phi_core_threshold = 0.40
 
 ---
 
+```@raw html
+<a id="phase_tracking"></a>
+```
 ## `[phase_tracking]`
 
 Normative accessory mineral tracking and meteorite diagnostic parameters configure sub-eutectic stoichiometric allocation of S, P, C, and N into solid accessory phases (troilite $\text{FeS}$, schreibersite $(\text{Fe,Ni})_3\text{P}$, cohenite $(\text{Fe,Ni})_3\text{C}$, graphite $\text{C}$, nitrides $\text{Fe}_4\text{N}/\text{CrN}/\text{TiN}$) and residual metallic matrix, as well as thermal dissolution across the eutectic transition ($T_{\text{eutectic}} \approx 1213\text{ K}$). Enabling `[phase_tracking] active = true` requires active core formation (`[coreformation] percolation_active = true` or `settling_active = true`, or `[metal_partition] active = true`) to provide the metallic carrier phase, and enforces that `phase_tracking.T_eutectic` matches `coreformation.T_eutectic`.
@@ -679,6 +703,9 @@ kphi_ref = 1.0e-13
 
 ---
 
+```@raw html
+<a id="accretion"></a>
+```
 ## `[accretion]`
 
 Planetesimal accretion engine parameterization models Bondi and Hill pebble accretion rates, Safronov gravitational focusing in planetesimal collision swarms, analytical growth modes, exact 3D spherical geometric mapping, impact heating thermodynamics, protoplanetary disk snowline coupling, and radiogenic onion-shell thermal structure.
@@ -780,6 +807,9 @@ transition_width = 0.10
 
 ---
 
+```@raw html
+<a id="telescoping"></a>
+```
 ## `[telescoping]`
 
 Telescoping domain configuration for dynamic spatial box doubling during planetary accretion to lunar mass ($R \sim 1,737\text{ km}$). When the planetesimal radius exceeds the threshold fraction of the domain half-width, physical dimensions and basic grid node counts double simultaneously, preserving exact cell spacing $dx = \text{const}$.
@@ -850,6 +880,9 @@ With `model = "henke2012"` the configuration check needs:
 
 ---
 
+```@raw html
+<a id="refractory"></a>
+```
 ## `[refractory]`
 
 Configuration for refractory elemental budgets (carbon, nitrogen, sulfur, phosphorus, hydrogen) and thermal organic pyrolysis kinetics.
@@ -890,6 +923,9 @@ T_dehydrate_H = 750.0
 
 ---
 
+```@raw html
+<a id="redox"></a>
+```
 ## `[redox]`
 
 Configuration for extensive redox budget accounting ([Evans, 2012](bibliography.md#Thermodynamics,-Redox-Buffers,-and-Gas-Speciation)) and dynamic local oxygen fugacity buffering.
@@ -923,6 +959,9 @@ w_graphite_threshold = 1.0e-6
 
 ---
 
+```@raw html
+<a id="volatile_mixture"></a>
+```
 ## `[volatile_mixture]`
 
 Configuration for multi-species volatile ice mixtures, multi-snowline disk condensation temperatures, and ammonia-water eutectic freezing point depression.
@@ -982,6 +1021,9 @@ P_ref = 1.0
 
 ---
 
+```@raw html
+<a id="magma_degassing"></a>
+```
 ## `[magma_degassing]`
 
 Configuration for multi-component volatile partitioning and degassing between liquid silicate melt and atmosphere across magma ocean differentiation and melt crystallization.

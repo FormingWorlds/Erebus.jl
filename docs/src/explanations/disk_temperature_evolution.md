@@ -1,139 +1,92 @@
-# Protoplanetary Disk Temperature Evolution
+# Protoplanetary Disk Evolution
 
-Planetesimal interior thermal structure, volatile retention, and hydrothermal circulation depend strongly on the thermal environment of the surrounding protoplanetary disk. The ambient nebular temperature sets the outer radiative boundary condition for planetesimal cooling and determines the background temperature of surrounding gas.
+Ambient nebular gas sets the outer radiative boundary temperature, surface back-pressure, and snowline volatile inventory of a forming planetesimal.
+Depending on birth epoch and orbital distance, circumstellar gas follows one of three thermal histories:
+- Monotonic viscous cooling after cloud infall ends.
+- A cold-to-hot-to-cold trajectory from cloud collapse through peak accretion.
+- Complete dispersal into vacuum solar radiative equilibrium.
 
-`Erebus.jl` provides two continuous, physically grounded protoplanetary disk temperature evolution models in addition to constant ambient temperature runs.
-
----
-
-## Physical Background and Regimes
-
-During star and planet formation, circumstellar disks transition through evolutionary stages:
-
-1. **Class 0 ($t \lesssim 0.05\text{ to }0.1\text{ Myr}$)**: The protostellar core is embedded in an infalling molecular cloud envelope (Shu 1977; Ulrich 1976). Envelope mass exceeds protostellar mass, and the rotationally supported disk begins to assemble.
-2. **Class I ($0.1 \lesssim t \lesssim 0.5\text{ Myr}$)**: Mass infall from the envelope feeds the circumstellar disk. Intense accretion shock dissipation and viscous shear heating produce maximum midplane temperatures, pushing volatile snowlines (such as the $\text{H}_2\text{O}$ ice sublimation front at $T \approx 170\text{ K}$) outward to multi-AU orbital separations (Drążkowska & Dullemond 2018; Lichtenberg et al. 2021).
-3. **Class II ($0.5 \lesssim t \lesssim 5\text{ to }10\text{ Myr}$)**: Infall has ceased and the envelope has dissipated. Accretion rates decay following a viscous power law ($\dot{M} \propto t^{-\gamma}$ with $\gamma \approx 1.2\text{ to }1.5$; Lynden-Bell & Pringle 1974; Hartmann et al. 1998). As viscous heating diminishes, the midplane cools and asymptotically approaches the passive stellar irradiation floor of a flared disk (Chiang & Goldreich 1997). The water snowline retreats back inward toward the central star.
+This chapter documents the disk thermal laws, snowline bisection solver, dispersal transition, and Stefan-Boltzmann radiative coupling in `src/physics/disk_venting.jl` ([Configuration Schema](../reference/config_schema.md#disk)).
 
 ---
 
-## Configuration Requirement
+## Evolutionary Stages and Configuration Modes
 
-Protoplanetary disk evolution is governed by the `[disk]` table. Note that `cfg.disk.enabled` defaults to `false` in `DiskConfig`. Unless `enabled = true` is explicitly configured in `[disk]`, `Erebus.jl` applies a constant ambient temperature (`t_ambient = 170.0 K`).
+How does the thermal environment around a growing planetesimal evolve from protostellar cloud collapse to disk clearing?
+Circumstellar disks pass through three physical regimes before photoevaporation removes the gas:
+1. **Class 0 ($t \lesssim 0.05$ to $0.1\;\text{Myr}$).** A rotationally supported disk assembles inside a cold infalling molecular-cloud envelope ([Ulrich, 1976](../reference/bibliography.md#Protoplanetary-Disks-and-Boundary-Conditions); [Shu, 1977](../reference/bibliography.md#Protoplanetary-Disks-and-Boundary-Conditions); [Visser et al., 2009](../reference/bibliography.md#Protoplanetary-Disks-and-Boundary-Conditions)).
+2. **Class I ($0.1 \lesssim t \lesssim 0.5\;\text{Myr}$).** Envelope infall and viscous shear heat the midplane to peak temperatures, pushing the water-ice sublimation front ($T_\mathrm{sub} = 170\;\text{K}$) outward ([Drążkowska and Dullemond, 2018](../reference/bibliography.md#Protoplanetary-Disks-and-Boundary-Conditions); [Lichtenberg et al., 2021](../reference/bibliography.md#Primary-References)).
+3. **Class II ($0.5 \lesssim t \lesssim 5$ to $10\;\text{Myr}$).** Mass accretion decays as a viscous power law ([Lynden-Bell and Pringle, 1974](../reference/bibliography.md#Protoplanetary-Disks-and-Boundary-Conditions); [Hartmann et al., 1998](../reference/bibliography.md#Protoplanetary-Disks-and-Boundary-Conditions)), cooling the midplane toward passive flared irradiation ([Chiang and Goldreich, 1997](../reference/bibliography.md#Protoplanetary-Disks-and-Boundary-Conditions)) as the snowline retreats inward.
 
----
+By default, `disk.enabled = false` and `disk.model = :fixed`, so `compute_disk_temperature` returns constant `disk.t_ambient = 170.0 K` (unknown `model` symbols throw `ArgumentError` when `disk.enabled = true`).
 
-## Model 1: Monotonic Viscous Clearing (`model = :monotonic`)
-
-When planetesimal formation or simulation integration begins after cloud infall has completed, viscous clearing governs the ambient temperature evolution (Chambers 2009; Johansen et al. 2015; Drążkowska & Alibert 2017):
-
-$$T_{\text{disk}}(t, r, M_\star) = \max\left(T_{\text{cloud}}, \left[ T_{\text{irr}}(r, M_\star)^4 + \max\left(0, T_{\text{peak}}(r, M_\star)^4 - T_{\text{irr}}(r, M_\star)^4\right) \left( 1 + \frac{t}{t_{\text{visc}}(M_\star)} \right)^{-\gamma} \right]^{1/4}\right)$$
-
-where $T_{\text{cloud}} = 10.0\text{ K}$ enforces a background molecular cloud temperature floor, and the $\max(0, \cdot)$ clamp prevents unphysical roots at large orbital radii where $T_{\text{irr}} > T_{\text{peak}}$.
-
-| Parameter | Description | Scaling / Definition | Units |
-|:---|:---|:---|:---|
-| $T_{\text{irr}}(r, M_\star)$ | Flared disk passive stellar irradiation temperature | $T_{\text{irr}, 1\text{AU}} (M_\star / 1.0 M_\odot)^{0.25} (r / 1.0\text{ AU})^{-3/7}$ | $\text{K}$ |
-| $T_{\text{peak}}(r, M_\star)$ | Initial viscous midplane peak temperature at $t = 0$ | $T_{\text{peak}, 1\text{AU}} (M_\star / 1.0 M_\odot)^{0.30} (r / 1.0\text{ AU})^{-0.75}$ | $\text{K}$ |
-| $t_{\text{visc}}(M_\star)$ | Characteristic viscous decay timescale | $t_{\text{visc}, 0} (M_\star / 1.0 M_\odot)^{0.30}$ ($t_{\text{visc}, 0} = 0.25\text{ Myr}$) | $\text{Myr}$ |
-| $\gamma$ | Viscous clearing power-law decay exponent | Fiducial value: $1.4$ | - |
-
-In this model, $T_{\text{disk}}$ decreases monotonically from $T_{\text{peak}}$ at $t = 0$ toward $T_{\text{irr}}$ as $t \to \infty$.
+**Where this is checked.** `test/test_geometry_radiation.jl` and [Disk Radiation](../reference/benchmarks/disk_radiation.md).
 
 ---
 
-## Model 2: Cold to Hot to Cold Evolution in Class I and II (`model = :class1_to_class2`)
+## Algebraic Midplane Temperature Formulations
 
-To simulate the full timeline of planetesimal formation and early hydrothermal evolution from disk buildup through viscous clearing, `Erebus.jl` incorporates a closed-form algebraic formulation calibrated against the multi-zone hydrodynamical and dust coagulation models of Drążkowska & Dullemond (2018), Lichtenberg et al. (2021), and Williams et al. (2026):
+### Monotonic Viscous Clearing (`model = :monotonic`)
 
-$$T_{\text{disk}}(t, r, M_\star) = \max\left(T_{\text{cloud}}, \left[ T_{\text{eff, irr}}(t, r, M_\star)^4 + \max\left(0, T_{\text{peak}}(r, M_\star)^4 - T_{\text{irr}}(r, M_\star)^4\right) f_{\text{acc}}(t, r, M_\star) \right]^{1/4}\right)$$
+For runs starting after envelope infall ends, `:monotonic` models viscous accretion decay toward passive stellar irradiation above molecular-cloud floor $T_\mathrm{cloud}$ (`disk.t_cloud = 30.0 K`; [Chambers, 2009](../reference/bibliography.md#Protoplanetary-Disks-and-Boundary-Conditions); [Johansen et al., 2015](../reference/bibliography.md#Protoplanetary-Disks-and-Boundary-Conditions); [Drążkowska and Alibert, 2017](../reference/bibliography.md#Protoplanetary-Disks-and-Boundary-Conditions)):
 
-The symbol `:class0_to_class2` is supported as an equivalent configuration alias.
+$$T_\mathrm{disk}(t, r, M_\star) = \max\!\left(T_\mathrm{cloud},\,\left[T_\mathrm{irr}(r, M_\star)^4 + \max\!\left(0,\,T_\mathrm{peak}(r, M_\star)^4 - T_\mathrm{irr}(r, M_\star)^4\right)\left(1 + \frac{t}{t_\mathrm{visc}(M_\star)}\right)^{-\gamma}\right]^{1/4}\right)$$
 
-### 1. Accretion Heating Factor
+Here $r$ is orbital distance in $\text{AU}$ (`orbital_distance_au = 2.5`), $M_\star$ is stellar mass in $M_\odot$ (`stellar_mass_msun = 1.0`), $\gamma = 1.4$ (`disk.gamma`), and $t_\mathrm{visc}(M_\star) = t_{\mathrm{visc},0}(M_\star/M_\odot)^{0.30}$ (`t_visc_0_myr = 0.25 Myr`, `p_m_visc_decay = 0.30`).
+Clamping $T_\mathrm{peak}^4 - T_\mathrm{irr}^4$ at zero avoids negative viscous excess at wide radii where flared irradiation exceeds viscous heating.
 
-The non-monotonic accretion heating factor captures early infall ramp-up and subsequent viscous decay:
+**Where this is checked.** `test/test_geometry_radiation.jl` and [Disk Radiation](../reference/benchmarks/disk_radiation.md).
 
-$$f_{\text{acc}}(t, r, M_\star) = \left( 1 + \frac{\alpha}{\gamma} \right) \frac{\left(t / t_{\text{peak}}\right)^\alpha}{1 + \frac{\alpha}{\gamma} \left(t / t_{\text{peak}}\right)^{\alpha + \gamma}}$$
+### Two-Stage Buildup and Clearing (`model = :class1_to_class2`)
 
-| Parameter | Description | Value / Limiting Form | Units |
-|:---|:---|:---|:---|
-| $\alpha$ | Accretion rise power-law exponent (envelope infall) | $2.0$ | - |
-| $\gamma$ | Viscous accretion decay power-law exponent | $1.4$ | - |
-| $t_{\text{peak}}(r, M_\star)$ | Epoch of maximum accretion heating | $t_{\text{peak}, 1\text{AU}} (M_\star / 1.0 M_\odot)^{0.40} (r / 1.0\text{ AU})^{0.25}$ | $\text{Myr}$ |
-| $f_{\text{acc}}(0)$ | Initial accretion heating factor at onset | $0.0$ | - |
-| $f_{\text{acc}}(t_{\text{peak}})$ | Maximum accretion heating factor at peak epoch | $1.0$ (yields $T_{\text{peak}}$) | - |
-| $f_{\text{acc}}(t \gg t_{\text{peak}})$ | Asymptotic late-time accretion decay factor | $\approx (1 + \gamma/\alpha) (t / t_{\text{peak}})^{-\gamma}$ | - |
+Model `:class1_to_class2` (alias `:class0_to_class2`) spans disk buildup, accretion peak, and viscous clearing in one closed-form curve.
+The function `compute_disk_temperature` combines emerging stellar irradiation $T_{\mathrm{eff,irr}}(t)$ with non-monotonic accretion factor $f_\mathrm{acc}(t)$ ([Drążkowska and Dullemond, 2018](../reference/bibliography.md#Protoplanetary-Disks-and-Boundary-Conditions); [Lichtenberg et al., 2021](../reference/bibliography.md#Primary-References); [Williams et al., 2026](../reference/bibliography.md#Protoplanetary-Disks-and-Boundary-Conditions)):
 
-### 2. Protostellar Irradiation Emergence
+$$T_\mathrm{disk}(t, r, M_\star) = \max\!\left(T_\mathrm{cloud},\,\left[T_{\mathrm{eff,irr}}(t)^4 + \max\!\left(0,\,T_\mathrm{peak}^4 - T_\mathrm{irr}^4\right)f_\mathrm{acc}(t)\right]^{1/4}\right)$$
 
-During the early embedded phase, dense envelope dust obscures stellar irradiation. As the envelope clears on a timescale $\tau_\star = 0.8\, t_{\text{peak}}$, passive stellar irradiation emerges from the molecular cloud background:
+$$f_\mathrm{acc}(t) = \left(1 + \frac{\alpha}{\gamma}\right)\frac{(t/t_\mathrm{peak})^\alpha}{1 + (\alpha/\gamma)(t/t_\mathrm{peak})^{\alpha + \gamma}}, \qquad T_{\mathrm{eff,irr}}(t)^4 = T_\mathrm{cloud}^4 + \left(T_\mathrm{irr}^4 - T_\mathrm{cloud}^4\right)g_\star(t)$$
 
-$$T_{\text{eff, irr}}(t, r, M_\star) = \left[ T_{\text{cloud}}^4 + \left(T_{\text{irr}}(r, M_\star)^4 - T_{\text{cloud}}^4\right) \left( 1 - \exp\left(-\frac{t}{\tau_\star}\right) \right) \right]^{1/4}$$
+Here $g_\star(t) = 1 - e^{-t/\tau_\star}$ is the envelope clearing weight ($\tau_\star = 0.8\,t_\mathrm{peak}$), and for $t \le 0$ both $f_\mathrm{acc} = 0$ and $T_{\mathrm{eff,irr}} = T_\mathrm{cloud} = 30.0\;\text{K}$.
+With infall rise exponent $\alpha = 2.0$ (`disk.alpha`) and decay exponent $\gamma = 1.4$, $f_\mathrm{acc}$ peaks at $f_\mathrm{acc}(t_\mathrm{peak}) = 1$ and decays as $(1 + \gamma/\alpha)(t/t_\mathrm{peak})^{-\gamma}$ at late times.
+Because $g_\star(t_\mathrm{peak}) = 1 - e^{-1.25} \approx 0.7135 < 1$, incomplete envelope clearing keeps $T_\mathrm{disk}(t_\mathrm{peak})$ slightly below $T_\mathrm{peak}$ whenever $T_\mathrm{peak} \ge T_\mathrm{irr} > T_\mathrm{cloud}$.
 
-| Parameter | Description | Value / Scaling | Units |
-|:---|:---|:---|:---|
-| $T_{\text{cloud}}$ | Molecular cloud background temperature floor | $30.0$ | $\text{K}$ |
-| $\tau_\star$ | Envelope clearing timescale for stellar irradiation | $0.8\, t_{\text{peak}}(r, M_\star)$ | $\text{Myr}$ |
-| $T_{\text{eff, irr}}(0)$ | Initial irradiation temperature before envelope clears | $T_{\text{cloud}} = 30.0$ | $\text{K}$ |
-| $T_{\text{eff, irr}}(t \gg \tau_\star)$ | Asymptotic passive stellar irradiation temperature | $T_{\text{irr}}(r, M_\star)$ | $\text{K}$ |
+**Where this is checked.** `test/test_geometry_radiation.jl` and [Disk Radiation](../reference/benchmarks/disk_radiation.md).
 
----
+### Radial Scaling Laws and Outermost Snowline Bisection
 
-## Radial and Stellar Mass Scaling Laws
+Both disk models share power-law scalings in $r$ and $M_\star$ calibrated against flared passive disks ([Chiang and Goldreich, 1997](../reference/bibliography.md#Protoplanetary-Disks-and-Boundary-Conditions)), viscous $\alpha$-disks ([Shakura and Sunyaev, 1973](../reference/bibliography.md#Protoplanetary-Disks-and-Boundary-Conditions); [Bell et al., 1997](../reference/bibliography.md#Protoplanetary-Disks-and-Boundary-Conditions)), and collapse suites ([Shu, 1977](../reference/bibliography.md#Protoplanetary-Disks-and-Boundary-Conditions); [Williams et al., 2026](../reference/bibliography.md#Protoplanetary-Disks-and-Boundary-Conditions)):
 
-Both models scale dynamically with orbital distance $r$ and central stellar mass $M_\star$:
+$$T_\mathrm{irr}(r, M_\star) = T_{\mathrm{irr,1AU}}\left(\frac{M_\star}{M_\odot}\right)^{0.25}\left(\frac{r}{1\;\text{AU}}\right)^{-3/7}, \qquad T_\mathrm{peak}(r, M_\star) = T_{\mathrm{peak,1AU}}\left(\frac{M_\star}{M_\odot}\right)^{0.30}\left(\frac{r}{1\;\text{AU}}\right)^{-0.75}$$
 
-### 1. Flared Disk Passive Irradiation Floor
-Following Chiang & Goldreich (1997) and numerical calibrations against multi-zone disk models (Williams et al. 2026), stellar irradiation in flared geometry scales with host star mass and distance $r$:
+$$t_\mathrm{peak}(r, M_\star) = t_{\mathrm{peak,1AU}}\left(\frac{M_\star}{M_\odot}\right)^{0.40}\left(\frac{r}{1\;\text{AU}}\right)^{0.25}$$
 
+Defaults are $T_{\mathrm{irr,1AU}} = 150.0\;\text{K}$ (`t_irr_1au`, `q_irr = 3/7`, `p_m_irr = 0.25`), $T_{\mathrm{peak,1AU}} = 520.0\;\text{K}$ (`t_peak_1au`, `q_visc = 0.75`, `p_m_visc = 0.30`), and $t_{\mathrm{peak,1AU}} = 0.12\;\text{Myr}$ (`t_peak_time_1au_myr`, `p_r_t = 0.25`, `p_m_t = 0.40`).
 
-$$T_{\text{irr}}(r, M_\star) = T_{\text{irr}, 1\text{AU}} \left(\frac{M_\star}{1.0\,M_\odot}\right)^{0.25} \left(\frac{r}{1.0\text{ AU}}\right)^{-3/7}$$
-
-where $T_{\text{irr}, 1\text{AU}} = 150.0\text{ K}$ and $q_{\text{irr}} = 3/7 \approx 0.4286$.
-
-### 2. Viscous Dissipation Peak Temperature
-From Shakura & Sunyaev (1973) and Bell et al. (1997), midplane viscous heating scales with accretion rate and orbital frequency:
-
-$$T_{\text{peak}}(r, M_\star) = T_{\text{peak}, 1\text{AU}} \left(\frac{M_\star}{1.0\,M_\odot}\right)^{0.30} \left(\frac{r}{1.0\text{ AU}}\right)^{-0.75}$$
-
-where $T_{\text{peak}, 1\text{AU}} = 520.0\text{ K}$ and $q_{\text{visc}} = 0.75$.
-
-### 3. Infall Peak Epoch and Collapse Duration
-Cloud collapse duration depends on envelope mass and sound speed (Shu 1977). For low-mass stars (M-dwarfs), cloud collapse occurs on shorter timescales ($t_{\text{peak}} \approx 0.05\text{ Myr}$) than for solar-mass clouds ($t_{\text{peak}} \approx 0.12\text{ Myr}$), following Williams et al. (2026):
-
-$$t_{\text{peak}}(r, M_\star) = t_{\text{peak}, 1\text{AU}} \left(\frac{M_\star}{1.0\,M_\odot}\right)^{0.40} \left(\frac{r}{1.0\text{ AU}}\right)^{0.25}$$
-
-where $t_{\text{peak}, 1\text{AU}} = 0.12\text{ Myr}$.
-
----
-
-## Verification and Diagnostic Curves
-
-The multi-distance and multi-mass dynamics are illustrated in the 4-panel diagnostic below:
+To locate the water snowline without trapping on inner turning points, `compute_snowline_radius` scans 200 log-spaced radii inward from $100\;\text{AU}$ to $0.05\;\text{AU}$ for the outermost crossing of $T_\mathrm{sub} = 170.0\;\text{K}$ (distinct from $160.0\;\text{K}$ pebble condensation `accretion.T_snowline_cond`).
+Bisection then refines the root until $|T_\mathrm{mid} - T_\mathrm{sub}| < 10^{-4}$ or $r_\mathrm{hi} - r_\mathrm{lo} < 10^{-4}\;\text{AU}$.
 
 ![Protoplanetary Disk Temperature Evolution and Snowline Dynamics](../assets/disk_temperature_multidistance_multimass.png)
 
-- **Panel (A)**: Midplane temperature evolution for a solar-mass star ($M_\star = 1.0\,M_\odot$) at orbital separations $r \in [0.5, 5.0]\text{ AU}$.
-- **Panel (B)**: Zoom into early accretion heating and subsequent cooling ($0\text{ to }0.6\text{ Myr}$). This demonstrates the cold $\to$ hot $\to$ cold trajectory.
-- **Panel (C)**: Midplane temperature at the canonical planetesimal zone ($r = 2.5\text{ AU}$) for stellar masses $M_\star \in [0.1, 0.3, 1.0, 2.0]\,M_\odot$ (Williams et al. 2026).
-- **Panel (D)**: Dynamic migration of the water snowline ($T = 170\text{ K}$). The snowline expands outward during peak accretion heating and retreats inward as viscous accretion subsides.
+*Four-panel diagnostic of `:class1_to_class2` midplane temperatures and snowline migration: (A) solar-mass curves over $r \in [0.5, 5.0]\;\text{AU}$, (B) early $0$ to $0.6\;\text{Myr}$ infall buildup and peak, (C) stellar-mass sweep $M_\star \in \{0.1, 0.3, 1.0, 2.0\}\,M_\odot$ at $2.5\;\text{AU}$, and (D) outward expansion and inward retreat of the $170\;\text{K}$ water snowline.*
+
+**Where this is checked.** `test/test_geometry_radiation.jl` and [Disk Radiation](../reference/benchmarks/disk_radiation.md).
 
 ---
 
-## References
+## Disk Dispersal, Solar Equilibrium, and Radiative Coupling
 
-- **Bell, K. R., Cassen, P. M., Klahr, H. H., & Henning, T. (1997)**. The Structure and Appearance of Protostellar Accretion Disks: Limits on Disk Flaring. *The Astrophysical Journal*, 486(1), 372-387.
-- **Chambers, J. E. (2009)**. An analytic model for the evolution of a viscous, irradiated disk. *The Astrophysical Journal*, 705(2), 1206-1214.
-- **Chiang, E. I., & Goldreich, P. (1997)**. Spectral energy distributions of T Tauri stars with passive circumstellar disks. *The Astrophysical Journal*, 490(1), 368-376.
-- **Drążkowska, J., & Alibert, Y. (2017)**. Planetesimal formation starts at the snow line. *Astronomy & Astrophysics*, 608, A92.
-- **Drążkowska, J., & Dullemond, C. P. (2018)**. Planetesimal formation during protoplanetary disk buildup. *Astronomy & Astrophysics*, 614, A62.
-- **Hartmann, L., Calvet, N., Gullbring, E., & D’Alessio, P. (1998)**. Accretion and the evolution of T Tauri disks. *The Astrophysical Journal*, 495(1), 385-400.
-- **Johansen, A., Mac Low, M. M., Lacerda, P., & Bizzarro, M. (2015)**. Growth of asteroids, planetary embryos, and Kuiper belt objects by chondrule accretion. *Science Advances*, 1(3), e1500109.
-- **Lichtenberg, T., Drążkowska, J., Schönbächler, M., Golabek, G. J., & Hands, T. O. (2021)**. Bifurcation of planetary building blocks during Solar System formation. *Science*, 371(6527), 365-370.
-- **Lynden-Bell, D., & Pringle, J. E. (1974)**. The evolution of viscous discs and the origin of the nebular variables. *Monthly Notices of the Royal Astronomical Society*, 168(3), 603-637.
-- **Shakura, N. I., & Sunyaev, R. A. (1973)**. Black holes in binary systems. Observational appearance. *Astronomy and Astrophysics*, 24, 337-355.
-- **Shu, F. H. (1977)**. Self-similar collapse of isothermal spheres and star formation. *The Astrophysical Journal*, 214, 488-497.
-- **Ulrich, R. K. (1976)**. An infall model for the T Tauri phenomenon. *The Astrophysical Journal*, 210, 377-391.
-- **Visser, R., van Dishoeck, E. F., Doty, S. D., & Dullemond, C. P. (2009)**. The chemical history of molecules in circumstellar disks. I. Ices. *Astronomy & Astrophysics*, 495(3), 881-897.
-- **Williams, J., Krijt, S., Drążkowska, J., & Lichtenberg, T. (2026)**. Planetesimal formation across the stellar mass spectrum and its influence on exoplanet-inherited volatile budgets. *Monthly Notices of the Royal Astronomical Society*, 551(3), stag1510.
+Over $1$ to $5\;\text{Myr}$, photoevaporation clears nebular gas and exposes the planetesimal to space vacuum and direct stellar radiation.
+When `disk.dispersal_active = true` (default `false`), `compute_disk_dispersal_weight` evaluates the sigmoid $w_\mathrm{disp}(t) = [1 + \exp(-(t_\mathrm{Myr} - t_\mathrm{disp})/\Delta t_\mathrm{disp})]^{-1}$ (`t_dispersal_myr = 3.0`, `dt_dispersal_myr = 0.1`, exponent clamped to $[-100, 100]$).
+The function `compute_ambient_conditions` blends nebular state $(T_\mathrm{disk}, P_{\mathrm{amb,disk}})$ into vacuum state $(T_\mathrm{eq}, P_{\mathrm{amb,space}})$:
 
+$$T_\mathrm{amb}(t) = \left(1 - w_\mathrm{disp}(t)\right)T_\mathrm{disk}(t) + w_\mathrm{disp}(t)T_\mathrm{eq}, \qquad P_\mathrm{amb}(t) = \left(1 - w_\mathrm{disp}(t)\right)P_{\mathrm{amb,disk}} + w_\mathrm{disp}(t)P_{\mathrm{amb,space}}$$
+
+Defaults are `disk.p_amb_disk = 10.0 Pa` and `disk.p_amb_space = 1.0e-4 Pa`.
+Unless overridden by finite positive `disk.t_eq_custom` (default `NaN`), fast-rotator vacuum equilibrium temperature is $T_\mathrm{eq} = [(1 - A)L_\star/(16\pi\sigma_\mathrm{SB} d^2)]^{1/4}$ with Bond albedo `disk.albedo` $= A = 0.06$ ($T_\mathrm{eq} \approx 166.8\;\text{K}$ at $2.7\;\text{AU}$ around $1\,L_\odot$; coupled Guillot atmospheres use `atmosphere.albedo = 0.20`).
+
+At rock-air grid faces of spacing $\Delta$, `compute_radiation_htc` linearizes Stefan-Boltzmann cooling $F_\mathrm{rad} = \varepsilon\sigma_\mathrm{SB}(T_\mathrm{surf}^4 - T_\mathrm{amb}^4) = h_\mathrm{rad}(T_\mathrm{surf} - T_\mathrm{amb})$ via $h_\mathrm{rad} = \varepsilon\sigma_\mathrm{SB}(T_\mathrm{surf}^2 + T_\mathrm{amb}^2)(T_\mathrm{surf} + T_\mathrm{amb})$ (`thermodynamics.emissivity` $= \varepsilon = 0.9$; non-positive temperatures return $0$, and $\varepsilon \notin [0, 1]$ throws `DomainError`).
+Interface conductivity combines half-cell rock conduction and radiative exchange in series as $k_\mathrm{interface} = 2 k_\mathrm{rock} h_\mathrm{rad}\Delta / (2 k_\mathrm{rock} + h_\mathrm{rad}\Delta) \le 2 k_\mathrm{rock}$ ([Gerya, 2019](../reference/bibliography.md#Primary-References)).
+
+**Known limit.** In `compute_ambient_conditions`, post-dispersal $T_\mathrm{eq}$ evaluates at $L_\star = 1\,L_\odot$ unless a custom stellar equilibrium temperature is supplied via `disk.t_eq_custom`.
+
+**Where this is checked.** `test/test_geometry_radiation.jl` and `test/test_venting_thermodynamics.jl`.
