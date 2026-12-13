@@ -11,6 +11,7 @@ The following scripts produce documentation figures shipped in `docs/src/assets/
 | `disk_temperature_multidistance_multimass.png` | `generate_disk_temperature_plots.py` | Protoplanetary disk surface temperature history over orbital radii and stellar host masses. |
 | `hydrothermal_circulation_benchmark.png` | `generate_hydrothermal_benchmark.py` | 4-panel check of 2-D coupled Stokes-Darcy hydrothermal temperature, flux, and pressure fields (also writes `output_files/benchmarks/hydrothermal_circulation_benchmark.svg`). |
 | `erebus_execution_pipeline_light.svg`, `erebus_execution_pipeline_dark.svg`, `erebus_planetesimal_stages_light.svg`, `erebus_planetesimal_stages_dark.svg` | `generate_architecture_figures.py` | Paired light and dark vector 10-stage execution pipeline and 4-epoch planetesimal timeline diagrams (`fwl-mpl` and `fwl-visual-language`). |
+| `logo.svg`, `logo-dark.svg`, `logo-mono.svg`, `erebus_lockup_light.svg`, `erebus_lockup_dark.svg`, `favicon.ico` | `generate_erebus_logo.py` | Light, dark, and monochrome faceted planetesimal emblems, horizontal `EREBUS` wordmark lockups (`Geist-SemiBold` SVG paths), and 16/32/48 px browser favicon. |
 
 ## Validation Figure Scripts
 
@@ -69,4 +70,13 @@ To run `generate_architecture_figures.py`, install the Forming Worlds styling pa
 ```bash
 pip install git+https://github.com/FormingWorlds/fwl-mpl.git@b147dd1 git+https://github.com/FormingWorlds/fwl-visual-language.git@1149c0e
 python3 scripts/generate_architecture_figures.py
+```
+
+## Running Logo Generation
+
+To rebuild the vector emblems, horizontal lockups, and `favicon.ico`, install `fonttools`, `brotli`, `Pillow`, and the `rsvg-convert` CLI (`librsvg`):
+
+```bash
+pip install fonttools brotli Pillow
+python3 scripts/generate_erebus_logo.py
 ```
