@@ -1,7 +1,7 @@
 # Nonlinear Iterations and Timestep Control
 
-How does `Erebus.jl` converge coupled nonlinearities inside one time step, and how does it choose $\Delta t$?
-Each step resolves nonlinearities in two nested loops: an outer loop for temperature, reactions, and pore pressure, and an inner loop for plastic yielding.
+Coupled phase reactions, temperature-dependent properties, and viscoplastic yielding make each planetesimal time step nonlinear.
+`Erebus.jl` resolves these couplings in two nested loops: an outer loop for temperature, reactions, and pore pressure, and an inner loop for plastic yielding.
 This page explains both loops, the adaptive limits on $\Delta t$, and the ten skip conditions for quiescent Stokes-Darcy steps.
 
 Linear system assembly appears in [Linear System Solvers](linear_solvers.md).
@@ -13,8 +13,7 @@ Boundary conditions appear in [Boundary Conditions & Limits](boundary_conditions
 
 ### Outer Thermochemical and Inner Plastic Loops
 
-How does `Erebus.jl` resolve state-dependent viscosities, hydrofracture resistances, and phase reactions during one time step?
-The short answer: `Erebus.jl` uses two nested loops.
+Two nested loops resolve state-dependent viscosities, hydrofracture resistances, and phase reactions inside each step.
 The outer thermochemical loop (`titer`) iterates reaction rates, Darcy pressures, and temperatures, while the inner plastic loop (`iplast`) adjusts yielded viscosities until the root-mean-square (RMS) yield residual falls below `solver.yerrmax`.
 If either loop fails to converge, the step rolls back to `StepSnapshot`.
 
@@ -33,11 +32,11 @@ On failure, `restore_step_state!` restores `StepSnapshot`, halves $\Delta t$, an
 
 ### Anderson Acceleration of the Plastic Loop
 
-Why do plain Picard passes oscillate under fluid overpressure, and how does Anderson acceleration stabilize them?
-The short answer: tensile hydrofracturing and Mohr-Coulomb yielding can flip back and forth between two viscosity states.
+Why do plain Picard passes oscillate when plastic yielding and hydrofracturing couple?
+Mohr-Coulomb yielding flips basic nodes between yielded and unyielded viscosities, while tensile hydrofracturing flips Darcy faces between fractured and unfractured resistances.
 Type-II Anderson acceleration combines the last $m$ fixed-point iterates via weighted QR least squares to converge without oscillation (Section 3 of [Walker and Ni, 2011](../reference/bibliography.md#Numerical-Methods-for-Nonlinear-Iterations); coupled porous-media application in [Both et al., 2019](../reference/bibliography.md#Numerical-Methods-for-Nonlinear-Iterations)).
 
-Anderson acceleration combines the last $m$ fixed-point iterates into an extrapolated next guess, where $m$ is the history depth `solver.anderson_depth` (default `5`).
+Here $m$ is the history depth `solver.anderson_depth` (default `5`).
 Let $G(x_k)$ denote one Stokes-Darcy solve and yield update acting on state vector $x_k = (P_t, P_f, s)$, where $s = \ln\min(1, \eta/\eta_0)$ encodes yielded basic-node viscosity relative to unyielded $\eta_0$.
 With active history $m_k = \min(k, m)$, coefficients $\gamma_j$ minimize $\|W(f_k - \Delta F\,\gamma)\|_2$ for residual $f_k = G(x_k) - x_k$ and difference matrices $(\Delta X, \Delta F)$:
 
@@ -68,8 +67,8 @@ Valid-state and stagnation safeguards enforce physical bounds on every accelerat
 
 ### Solid, Fluid, and Rock-Halo Sticky-Air Displacement Limits
 
-How does `compute_adaptive_timestep` bound marker and pore-fluid motion without letting fast sticky-air eddies stall a long planetesimal run?
-The short answer: Courant displacement caps limit solid velocity (`time.dxymax = 0.05`) and pore-fluid seepage velocity (`time.dxymax_fluid = 0.15`) inside a 1-cell-dilated rock halo, while optional `time.dxymax_air` relaxes the bound in exterior sticky air.
+Fast circulation in low-viscosity sticky air can shrink a global Courant step long after the rocky interior is nearly motionless.
+`compute_adaptive_timestep` caps solid displacement (`time.dxymax = 0.05`) and pore-fluid seepage displacement (`time.dxymax_fluid = 0.15`) inside a 1-cell-dilated rock halo, while optional `time.dxymax_air` relaxes the cap in exterior sticky air.
 
 For solid velocity $(v_x, v_y)$ and pore-fluid velocity $\mathbf{v}_f = \mathbf{q}_D/\phi + \mathbf{v}_s$, each rock-domain face enforces:
 
@@ -83,8 +82,8 @@ Velocity faces touching `rock_halo_p` enforce `dxymax` and `dxymax_fluid`, where
 
 ### Porosity-Rate, Reaction, and Segregation Limits with Re-Solve Consistency
 
-What additional physical rates constrain $\Delta t$, and why must the Stokes-Darcy matrix re-solve whenever $\Delta t$ shrinks?
-The short answer: `compute_adaptive_timestep` also caps relative porosity change, dehydration fluid production, metal segregation subcycles, and upwind fluid heat inflow inside `[dt_min, dt_longest]`, and `postprocess_hydromechanical_solution!` immediately re-solves Stokes-Darcy at the reduced $\Delta t$ so viscoelastic and poroelastic operators stay time-consistent.
+Beyond velocity Courant bounds, `compute_adaptive_timestep` caps relative porosity change, dehydration fluid production, metal segregation subcycles, and upwind fluid heat inflow inside `[1 s, dt_longest]`.
+Whenever any limiter cuts $\Delta t$, `postprocess_hydromechanical_solution!` re-assembles and re-solves the Stokes-Darcy system at the reduced $\Delta t$ so viscoelastic and poroelastic terms remain time-consistent.
 
 Four additional bounds clamp $\Delta t$ (inside `[1 s, dt_longest]`):
 1. **Compaction porosity rate.** $\Delta t \le \texttt{solver.dphimax} / \max_\mathrm{interior}|a_\phi|$ (`dphimax = 0.1`, where $a_\phi$ is relative compaction rate including $-S_\mathrm{vent}$ and excluding pressure anchor cell $(2, 2)$).
@@ -98,8 +97,8 @@ Because viscoelastic viscosity $\eta_\mathrm{eff} = \eta G\Delta t/(\eta + G\Del
 
 ### Thermal Subcycles and Apparent-Heat-Capacity Lag
 
-How do thermal subcycles bound temperature jumps per step, and what single-step lag arises across the silicate solidus?
-The short answer: thermal substeps scale down whenever nodal temperature jumps exceed `time.DTmax` (`20.0 K`), while step-start evaluation of silicate apparent heat capacity introduces a first-order $\mathcal{O}(\Delta t)$ boundary-crossing lag.
+Thermal substeps scale down whenever a nodal temperature increment exceeds `time.DTmax` (`20.0 K`).
+Evaluating silicate apparent heat capacity at step-start marker temperatures introduces a first-order $\mathcal{O}(\Delta t)$ lag when a marker crosses the solidus.
 
 If a thermal substep produces $\Delta T_\max = \max|T - T_\mathrm{old}| > \texttt{DTmax}$, the substep scales by $\texttt{DTmax}/\Delta T_\max$.
 Because silicate apparent heat capacity is evaluated from step-start marker temperatures without outer enthalpy iteration, a marker crossing the solidus or liquidus incurs an $\mathcal{O}(\Delta t)$ single-step enthalpy lag measured in [Melting Shell](../validation/melting_shell.md).
@@ -108,8 +107,7 @@ Because silicate apparent heat capacity is evaluated from step-start marker temp
 
 ### Hydrofracture Face Resistance and Corner Venting Budget
 
-How do solved hydrofracture resistances and multi-face surface corners prevent viscous-heating or pore-drainage spikes?
-The short answer: Darcy friction heating uses the exact solved hydrofracture face resistance, and surface cells with multiple exposed faces share one pore-drainage ceiling.
+Darcy friction heating evaluates the exact solved hydrofracture face resistance rather than unfractured base drag, and surface cells with multiple exposed faces share a single pore-drainage ceiling.
 
 - **Hydrofracture face resistance and Darcy dissipation.** `evaluate_hydrofracture_resistance` scales base drag $R_\mathrm{base}$ by $R_\mathrm{eff} = R_\mathrm{base}\,k_\phi(\phi_f, k_{\phi 0})/k_\phi^\mathrm{eff}$ using local face porosity $\phi_f$ and hydrofracture-enhanced permeability $k_\phi^\mathrm{eff}$ ([Ice, Hydration & Hydrothermal Flow](hydration_and_hydrothermal.md#Tensile-Hydrofracture-Regularization-and-Surface-Venting)), depositing $R_\mathrm{eff} q_D^2$ equally onto the two adjacent P nodes.
 - **Shared corner venting budget.** Surface cells with multiple exposed faces cap combined volumetric venting at $S_\max = \max(0, \phi - \phi_\min)/\Delta t$ (mass rate $S_\max\rho_f\Delta V$), scaling all exposed face fluxes symmetrically by $S_\max/\sum_f S_f$ when unconstrained drainage exceeds available pore water.
@@ -122,9 +120,9 @@ The short answer: Darcy friction heating uses the exact solved hydrofracture fac
 
 ### Reference State Reuse and Post-Check Fallback
 
-When can `Erebus.jl` skip the expensive Stokes-Darcy linear solve without corrupting mechanical or thermal evolution?
-The short answer: late in a run when a planetesimal is subsolidus, unfractured, and nearly motionless, `solver.stokes_skip_active = true` (default `false`) allows `solve_stokes_darcy!` to reuse the last converged velocity, pressure, and Darcy flux fields whenever 10 skip conditions hold.
-If post-check yield, hydrofracture, venting, or Courant bounds trip, the skip stops and a full solve runs immediately.
+Late in secular cooling, a planetesimal is often subsolidus, unfractured, and nearly motionless.
+With `solver.stokes_skip_active = true` (default `false`), `solve_stokes_darcy!` reuses the last converged velocity, pressure, and Darcy flux fields whenever 10 skip conditions hold.
+If post-check yield, hydrofracture, venting, or Courant bounds trip, the skip aborts and a full solve runs immediately.
 
 The workspace `ws.stokes_skip` stores reference temperature, porosity, shear and bulk viscosities, velocities, planetesimal radius, and ambient pressure from the most recent full Stokes-Darcy solve.
 On a candidate skip step, `solve_stokes_darcy!` retains $(v_x, v_y, P_t, P_f, q_{xD}, q_{yD})$ from the reference solve while still updating bulk viscosity, seepage velocities, adaptive $\Delta t$ bounds, viscoelastic stresses, and plastic yield checks.
@@ -134,11 +132,10 @@ If `compute_adaptive_timestep` cuts $\Delta t$, or if any cell yields, hydrofrac
 
 ### Skip Conditions 1 to 5: Cadence, Plasticity, Geometry, and Volume Sources
 
-Which step-cadence, plasticity, geometry, and reaction skip conditions must hold before a Stokes-Darcy solve can be skipped?
-The short answer: `_can_skip_stokes_darcy` requires a non-empty rock halo `ws.rock_halo_p` and rejects initial steps, snapshot steps, rollback retries, plastic or hydrofractured states, radius/pressure changes, and active reaction or venting pulses.
+Before reusing a reference state, `_can_skip_stokes_darcy` verifies a non-empty rock halo `ws.rock_halo_p` and rejects initial steps, checkpoint steps, rollback retries, plastic or hydrofractured states, radius or ambient-pressure changes, and active reaction or venting pulses.
 
 Skip conditions 1 through 5 require simultaneously:
-1. **Step index, snapshot, and interval.** The step is beyond step 2, does not write a JLD2 checkpoint, has no active velocity-drift cooldown, and has skipped fewer than `solver.stokes_skip_max_interval` (`10`) consecutive steps.
+1. **Step index, checkpoint, and interval.** The step is beyond step 2, does not write a JLD2 checkpoint, has no active velocity-drift cooldown, and has skipped fewer than `solver.stokes_skip_max_interval` (`10`) consecutive steps.
 2. **Monotone step progression.** The current step index exceeds the reference solve step and has not rolled back for a retry or accretion resynchronization pass.
 3. **Purely viscoelastic reference and current grid.** The reference solve converged in 1 plastic pass with zero hydrofracture flips, and neither the reference nor current grid has plastic yielding (`YNY`) or hydrofractured cells (`ws.fractured_cells`).
 4. **Fixed outer boundary.** Planetesimal radius $R_p$ and ambient pressure $P_\mathrm{amb}$ match the reference solve.
@@ -150,8 +147,8 @@ $$\Delta t\max|\mathrm{DQPF}| \le \varepsilon_\mathrm{rxn}, \qquad \Delta t\max|
 
 ### Skip Conditions 6 to 10 and Trajectory Drift Limits
 
-How does `Erebus.jl` bound melt, viscoelastic stress, marker drift, property drift, and cumulative velocity error over skipped steps?
-The short answer: skip conditions 6 to 10 verify zero silicate melt, small viscoelastic stress increments, bounded cumulative halo displacements, small temperature/porosity/viscosity drift from the reference solve, and a post-skip velocity-drift check that triggers a 2-step cooldown if exceeded.
+Conditions 6 to 10 bound how far the rock halo can drift from the reference solve over consecutive skipped steps.
+They limit melt, viscoelastic stress, displacement, and temperature, porosity, or viscosity drift, and they enforce a velocity-drift cooldown check at the next full solve.
 
 On the rock halo `ws.rock_halo_p`, skip conditions 6 through 10 require:
 6. **Subsolidus, immobile melt/metal.** Every halo P node lies below `thermodynamics.tmsolidphase`, no rock marker has $F_m > 0$, and previous-step segregation speed satisfies $v_\mathrm{seg} \le \texttt{solver.stokes\_skip\_max\_v\_seg}$ ($10^{-12}\;\text{m/s}$).
@@ -160,6 +157,6 @@ On the rock halo `ws.rock_halo_p`, skip conditions 6 through 10 require:
 9. **State drift since reference solve.** $|T - T_\mathrm{ref}| \le 5.0\;\text{K}$ (`stokes_skip_max_dT_K`), $|\ln(\phi/\phi_\mathrm{ref})| \le 0.05$ (`stokes_skip_max_dlog_phi`), and $|\ln(\eta/\eta_\mathrm{ref})|, |\ln(\eta_\phi/\eta_{\phi,\mathrm{ref}})| \le 0.10$ (`stokes_skip_max_dlog_eta`).
 10. **No `DTmax` cut and bounded velocity drift.** The prior step had no `DTmax` cut, and at the first full solve after skipping, halo velocity drift $\delta_\mathrm{vel} = \Delta t\max_\mathrm{rock}(|v_x - v_{x,\mathrm{ref}}|/\Delta x, |v_y - v_{y,\mathrm{ref}}|/\Delta y)$ exceeding `solver.stokes_skip_max_vel_err_cells` ($2\times 10^{-3}$ cells) enforces at least a 2-step cooldown.
 
-**Known limits.** Skipped steps freeze small conductive-cooling buoyancy changes until the next full solve, bound input drift rather than final trajectory error, and depend on snapshot cadence (`output.savematstep`) and unserialized `ws.stokes_skip` state (while persisting `state.accumulators.stokes_skips_total` in JLD2 checkpoints).
+**Known limits.** Skipped steps freeze small conductive-cooling buoyancy changes until the next full solve, bound input drift rather than final trajectory error, and depend on checkpoint cadence (`output.savematstep`) and unserialized `ws.stokes_skip` state (while persisting `state.accumulators.stokes_skips_total` in JLD2 checkpoints).
 
 **Where this is checked.** `test/test_highres_stokes_skip.jl` tests skip conditions 6 to 10, rollback cooldown persistence, and an 8-step cooling comparison.

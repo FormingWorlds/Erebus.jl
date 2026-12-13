@@ -1,6 +1,6 @@
 # Discretization and Numerical Methods
 
-How does `Erebus.jl` turn the continuum planetesimal equations into discrete algebraic operators on a computer?
+`Erebus.jl` discretizes the continuum planetesimal equations with a hybrid Eulerian-Lagrangian method.
 A fixed 2-D Eulerian grid stores pressures, velocities, and stresses at staggered positions, while Lagrangian Marker-in-Cell particles move with the rock and carry composition, porosity, and temperature.
 This page explains the staggered grid, the marker-grid transfer pipeline, and the spherical annulus face multipliers that give a 2-D slice 3-D spherical conservation.
 
@@ -11,8 +11,8 @@ Picard and Anderson loops, adaptive time-step limits, and Stokes-solve skipping 
 
 ## The Staggered Finite-Difference Grid
 
-Why does `Erebus.jl` place pressures, velocities, and shear stresses at different positions within each grid cell?
-The short answer: a fully staggered finite-difference layout couples centered pressure differences directly to face-normal velocities, eliminating spurious checkerboard pressure oscillations without artificial stabilization ([Gerya, 2019](../reference/bibliography.md#Primary-References)).
+Collocated velocity and pressure grids admit spurious checkerboard pressure oscillations.
+A fully staggered finite-difference layout places pressures in cell interiors, velocities on cell faces, and shear stresses on cell vertices, coupling centered pressure differences directly to face-normal velocities without artificial stabilization ([Gerya, 2019](../reference/bibliography.md#Primary-References)).
 
 ```text
     (i,j)---------Vy(i,j+1/2)---------(i,j+1)
@@ -36,9 +36,8 @@ Each cell of width $\Delta x$ in $\text{m}$ and height $\Delta y$ in $\text{m}$ 
 
 ### Bilinear Marker-to-Grid Projection and Tiled Scatter
 
-How are marker compositions, temperatures, and rheologies projected onto staggered grid nodes in parallel without race conditions?
-The short answer: 4-point bilinear weights project each marker onto its surrounding staggered nodes.
-A 4-color $2\times 2$-stride tiled scatter lets threads write directly into master grid arrays without thread-local copies or atomic locks.
+Four-point bilinear weights project marker compositions, temperatures, and rheologies onto surrounding staggered nodes.
+A 4-color $2\times 2$-stride tiled scatter lets threads write directly into master grid arrays without thread-local buffers or atomic locks.
 
 For a marker displaced by $(\Delta x_m, \Delta y_m)$ from a staggered node for cell spacings $(\Delta x_\mathrm{cell}, \Delta y_\mathrm{cell})$, the dimensionless bilinear weight is:
 
@@ -53,9 +52,9 @@ Empty grid nodes with zero marker weight ($W_T \le 0$) are filled via `fill_zero
 
 ### Cold-Floor-Guarded Marker Temperature Updates
 
-Why can standard grid-increment interpolation cool rock markers unphysically, and how does `Erebus.jl` prevent it?
-The short answer: near sharp rock-air or advective fronts, subtracting node start temperatures can cool a cold marker step after step until it falls below all four surrounding nodes.
-`limit_marker_temperature_increment!` stops this with two sequential local floors and transfers rejected cooling to neighbouring rock markers.
+Why can standard grid-increment interpolation cool a rock marker below every surrounding node?
+Near sharp rock-air or advective fronts, subtracting interpolated step-start node temperatures can cool an already cold marker step after step below all four surrounding nodes.
+`limit_marker_temperature_increment!` prevents this drift with two sequential local floors and transfers rejected cooling to neighbouring rock markers.
 
 Heat conduction creates no new interior minimum, and upwind pore-fluid advection cools a node no lower than its upstream neighbours while the fluid inflow Courant sum stays at or below $1$.
 When updating rock markers (`tm < 3`), `limit_marker_temperature_increment!` applies two sequential floors:
@@ -69,8 +68,7 @@ Heating carries no upper cap because internal sources can warm a marker above it
 
 ### Subgrid Thermal and Viscoelastic Stress Relaxation
 
-How does `Erebus.jl` prevent marker temperatures and stresses from drifting away from the Eulerian grid over hundreds of steps?
-The short answer: exponential subgrid relaxation damps sub-cell marker-to-grid differences over the local cell thermal diffusion timescale (`solver.dsubgridt`, default `1`) and optional Maxwell viscoelastic relaxation timescale (`solver.dsubgrids`, default `0`).
+Exponential subgrid relaxation damps sub-cell marker-to-grid discrepancies over the local cell thermal diffusion timescale (`solver.dsubgridt`, default `1`) and optional Maxwell viscoelastic relaxation timescale (`solver.dsubgrids`, default `0`).
 
 Because markers accumulate incremental grid changes $\Delta T$ from step 2 onward, sharp rock-air or conductivity contrasts would otherwise build marker-node temperature spreads of hundreds of kelvin.
 When `solver.dsubgridt > 0`, `apply_subgrid_temperature_diffusion!` relaxes each rock marker with conductivity $k_m$ and volumetric capacity $(\rho c_p)_m$ (including melting apparent capacity) toward the step-start interpolated grid temperature $T_\mathrm{grid}(x_m, y_m)$:
@@ -88,8 +86,7 @@ $$\Delta\sigma_{\mathrm{subgrid},m} = \left(\sigma_\mathrm{grid}(x_m, y_m) - \si
 
 ### RK4 Advection, Upwind Pore-Fluid Heat, and Pressure Updates
 
-How do markers move with solid flow while pore-fluid heat advection and marker pressures stay synchronized with the grid?
-The short answer: markers follow 4th-order Runge-Kutta (RK4) trajectories in the solid velocity field.
+Markers follow 4th-order Runge-Kutta (RK4) trajectories through the solid velocity field.
 Pore-fluid heat enters the Eulerian P-node solve via Courant-bounded first-order upwinding, and solved pore pressures interpolate back onto markers after every Stokes-Darcy solve (even when `reaction.active = false`).
 
 1. **Lagrangian RK4 advection (`move_markers_rk4!`).** Integrates marker positions through the solid velocity field using 4th-order Runge-Kutta steps with 2nd-order continuity-based parabolic velocity interpolation, keeping marker temperatures fixed during transport.
@@ -111,8 +108,8 @@ After every Stokes-Darcy solve, bilinear interpolation updates `pfm0` from P-nod
 
 ### Spherical Face Weights in the Continuity Rows
 
-How does a 2-D Cartesian continuity stencil conserve volume and mass like a 3-D sphere?
-The short answer: multiplying every interior cell-face flux by $m_F = w_F / w_P$, the ratio of face out-of-plane width $w_F = 2r$ to regularized cell weight $w_P$, reproduces the 3-D spherical divergence operator while preserving exact telescoping flux conservation ([Hernlund and Tackley, 2008](../reference/bibliography.md#Spherical-Geometry-in-2-D-Models)).
+Spherical shells grow in area with radius, so each face flux of a 2-D continuity stencil needs a geometric weight.
+Multiplying every interior cell-face flux by $m_F = w_F / w_P$, the ratio of face out-of-plane width $w_F = 2r$ to regularized cell weight $w_P$, reproduces the 3-D spherical divergence operator with exact telescoping flux conservation ([Hernlund and Tackley, 2008](../reference/bibliography.md#Spherical-Geometry-in-2-D-Models)).
 
 By default, `geometry.spherical_flow` inherits `geometry.spherical_metric = true` (set `geometry.spherical_flow = false` for unweighted 2-D planar divergence).
 For any flow vector $\mathbf{u}$ ($\mathbf{v}_s$ in total continuity, $\mathbf{q}_D$ in fluid continuity) through variable slice thickness $w(r) = 2r$, the weighted divergence on an interior P cell is:
@@ -127,8 +124,8 @@ Because adjacent cells share $w_F$ on their common face, $\sum_P w_P(\nabla_\mat
 
 ### Spherical Momentum and the Out-of-Plane Stress
 
-How do the 2-D momentum equations incorporate 3-D hoop stress as spherical shells expand or contract radially?
-The short answer: `geometry.spherical_flow = true` solves the spherical-annulus momentum balance using full 3-D deviatoric stresses ($\tau_{xx}, \tau_{yy}, \tau_{xy}, \tau_{33}$), tracking the out-of-plane hoop stress $S_{33} = \tau_{33}$ with its own viscoelastic history on markers and P nodes ([Hernlund and Tackley, 2008](../reference/bibliography.md#Spherical-Geometry-in-2-D-Models)).
+Radial expansion or contraction of a spherical shell stretches or compresses rock in the out-of-plane ($33$) direction as well as in the slice plane.
+The spherical-annulus momentum balance (`geometry.spherical_flow = true`) includes all four 3-D deviatoric stresses ($\tau_{xx}, \tau_{yy}, \tau_{xy}, \tau_{33}$) and tracks the out-of-plane hoop stress $S_{33} = \tau_{33}$ with its own viscoelastic history on markers and P nodes ([Hernlund and Tackley, 2008](../reference/bibliography.md#Spherical-Geometry-in-2-D-Models)).
 
 In the equatorial slice of width $w = 2r$, pressure forces from the weighted stress divergence cancel the pressure part of out-of-plane normal stress $\sigma_{33}$, leaving unweighted $-\partial_i P_t$ alongside weighted deviatoric traction and hoop resistance:
 
@@ -144,8 +141,8 @@ $$J_2 = S_{xx}^2 + S_{xy}^2 + \frac{3}{4}S_{33}^2$$
 
 ### Coupled Face-Weighted Fluxes and Configuration Constraints
 
-Which other transport operators use the spherical face multipliers $m_F$, and what configuration rules guard `geometry.spherical_flow`?
-The short answer: surface venting conductance, silicate-melt compaction divergence, and upwind pore-fluid heat advection share the same P-cell multipliers $m_F$, while configuration validation restricts `spherical_flow = true` to the direct solver with `spherical_metric = true` and `mpi.enable = false`.
+Surface venting conductance, silicate-melt compaction divergence, and upwind pore-fluid heat advection reuse the same P-cell face multipliers $m_F$.
+Configuration validation restricts `spherical_flow = true` to the direct solver with `spherical_metric = true` and `mpi.enable = false`.
 
 Three coupled operators apply $m_F = w_F/w_P$:
 - **Surface venting.** Open rock-surface face conductance $C_F$ scales to $m_F C_F$, giving 3-D volumetric drain rate $m_F C_F(P_f - P_\mathrm{vent})$ consistent with $(\phi - \phi_\min)/\Delta t$.

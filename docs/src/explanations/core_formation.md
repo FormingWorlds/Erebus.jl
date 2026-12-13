@@ -1,7 +1,7 @@
 # Iron Core Formation and Metal Segregation
 
-How does molten iron separate from silicate rock into a central core, and how does core formation reshape the thermal budget, volatile inventory, and meteorite mineralogy of a planetesimal?
-While the binary Fe-FeS eutectic sits near $1261\;\text{K}$, minor nickel, phosphorus, and carbon lower alloy melting onset to $\approx 1213\;\text{K}$ ($940\;^\circ\text{C}$), below the $1400\;\text{K}$ silicate solidus.
+Core differentiation separates dense Fe-Ni-S alloy from silicate rock and reshapes the thermal budget, volatile inventory, and meteorite mineralogy of an early-formed planetesimal.
+While the binary Fe-FeS eutectic lies near $1261\;\text{K}$, minor nickel, phosphorus, and carbon lower alloy melting onset to $\approx 1213\;\text{K}$ ($940\;^\circ\text{C}$), well below the $1400\;\text{K}$ silicate solidus.
 Liquid alloy drains first by porous Darcy percolation once connected melt passes a capillary threshold ([Neumann et al., 2012](../reference/bibliography.md#Core-Formation-and-Metal-Silicate-Segregation)), and then settles as hindered Stokes droplets once silicate melting breaks up the rock matrix ([Lichtenberg et al., 2019](../reference/bibliography.md#Primary-References)).
 Sinking metal releases gravitational energy, exchanges counterflow sensible heat and siderophile volatiles (H, C, N, S) with silicate melt, and sets the segregated core radius $R_\mathrm{core}$.
 
@@ -9,8 +9,7 @@ Sinking metal releases gravitational energy, exchanges counterflow sensible heat
 
 ## Metal Melting Thermodynamics
 
-How does `Erebus.jl` compute molten metal fraction, alloy density, and bulk marker thermal properties?
-The short answer: alloy melt fraction ramps linearly over $[T_\mathrm{eutectic}, T_\mathrm{eutectic} + \Delta T_\mathrm{metal}]$, liquid density depends on dissolved sulfur and temperature via selectable alloy equations of state, and metal latent heat enters marker heat capacity over the eutectic window.
+Alloy melt fraction ramps linearly over $[T_\mathrm{eutectic}, T_\mathrm{eutectic} + \Delta T_\mathrm{metal}]$, liquid alloy density depends on dissolved sulfur and temperature (plus marker pressure in non-constant modes), and metal fusion enthalpy augments marker heat capacity inside the eutectic window.
 
 From eutectic onset $T_\mathrm{eutectic}$ (`coreformation.T_eutectic`, default $1213.0\;\text{K}$) and width $\Delta T_\mathrm{metal}$ (`coreformation.dT_metal`, default $50.0\;\text{K}$), metal melt fraction $F_\mathrm{fe}(T)$ and mobile molten metal volume fraction $\phi_m$ on a marker with bulk metal fraction $X_\mathrm{fe,bulk}$ are:
 
@@ -20,8 +19,7 @@ $$F_\mathrm{fe}(T) = \mathrm{clamp}\!\left(\frac{T - T_\mathrm{eutectic}}{\Delta
 
 ### Liquid Metal Density Equations of State (`metal_density_mode`)
 
-How do dissolved sulfur, temperature, and pressure set liquid iron-alloy density?
-The short answer: `coreformation.metal_density_mode` selects between two laboratory Fe-FeS reference laws at $T_0 = 1500\;\text{K}$ (`:sanloup2000` default, or `:morard2014`) scaled by thermal expansion and isothermal compression, or a `:constant` density (`5450 kg/m^3`).
+Three options in `coreformation.metal_density_mode` set liquid alloy density: two laboratory Fe-FeS reference laws at $T_0 = 1500\;\text{K}$ (`:sanloup2000` default, or `:morard2014`) corrected for thermal expansion and isothermal compression, and a fixed `:constant` density (`5450 kg/m^3`).
 
 For alloy sulfur mass fraction $w_S \in [0, 0.40]$ (`coreformation.sulfur_fraction`, default $0.31$), reference liquid density $\rho_0(w_S)$ in $\text{kg/m}^3$ is ([Sanloup et al., 2000](../reference/bibliography.md#Core-Formation-and-Metal-Silicate-Segregation); [Morard et al., 2014](../reference/bibliography.md#Core-Formation-and-Metal-Silicate-Segregation)):
 - `:sanloup2000` (default): $\rho_0(w_S) = 7020.0 - 5050.0\,w_S$.
@@ -35,8 +33,9 @@ Without `:henke2012`, marker density, conductivity (parallel volume-mean upper b
 
 ### Marker Properties with the Dry Porosity Model
 
-How do the pores of `porosity.model = :henke2012` modify the silicate-metal mixture and percolation rules?
-The short answer: under `:henke2012`, $X_\mathrm{fe,bulk}$ represents the metal share of pore-free solid grains, dry porosity $\phi_d$ scales grain density, heat capacity, and radiogenic power by $(1 - \phi_d)$ while lowering conductivities via Henke's porous law, and metal moves only between sintered markers with $\phi_d < 10^{-3}$ ([Neumann et al., 2012](../reference/bibliography.md#Core-Formation-and-Metal-Silicate-Segregation); [Henke et al., 2012](../reference/bibliography.md#Porosity,-Cold-Pressing,-and-Sintering)).
+Dry pores alter both mixture properties and iron mobility under `porosity.model = :henke2012`.
+Here $X_\mathrm{fe,bulk}$ denotes the metal share of pore-free solid grains, while dry porosity $\phi_d$ scales grain density, heat capacity, and radiogenic power by $(1 - \phi_d)$ and lowers thermal conductivity via Henke's porous law.
+Molten metal migrates only between sintered markers with $\phi_d < 10^{-3}$ ([Neumann et al., 2012](../reference/bibliography.md#Core-Formation-and-Metal-Silicate-Segregation); [Henke et al., 2012](../reference/bibliography.md#Porosity,-Cold-Pressing,-and-Sintering)).
 
 Configuration validation requires `porosity.T_sinter < coreformation.T_eutectic` and `materials.tkm0[1:2] < coreformation.T_eutectic` (`ArgumentError` otherwise) so interior pores sinter closed before iron melts, holding metal immobile on unsintered outer markers with $\phi_d \ge 10^{-3}$ (`PHI_DRY_METAL_MOBILE`; see [Porosity: Cold Pressing & Hot Sintering](porosity_sintering.md)).
 **Known limit.** Because outer radius $R_p$ remains fixed while `:henke2012` pores close, total grain mass rises proportionally while conserving $\sum_m w_{\mathrm{3D},m} X_{\mathrm{fe,bulk},m}$.
@@ -49,8 +48,9 @@ Configuration validation requires `porosity.T_sinter < coreformation.T_eutectic`
 
 ### Porous Darcy Percolation in Solid Silicate
 
-How does liquid iron drain through solid silicate rock despite high interfacial surface energy?
-The short answer: high dihedral wetting angles ($\theta > 60^\circ$) trap molten iron in isolated pockets until molten metal fraction $\phi_m$ exceeds a percolation connectivity threshold $\phi_\mathrm{crit,perc} = 0.05$, above which modified Kozeny-Carman Darcy percolation drains metal inward ([Yoshino et al., 2003](../reference/bibliography.md#Core-Formation-and-Metal-Silicate-Segregation)).
+How can liquid iron drain through a solid or partly molten silicate matrix despite high interfacial surface energy?
+High dihedral wetting angles ($\theta > 60^\circ$) trap molten iron in isolated pockets until molten metal volume fraction $\phi_m$ exceeds the percolation connectivity threshold $\phi_\mathrm{crit,perc} = 0.05$.
+Above that threshold, modified Kozeny-Carman Darcy percolation drains alloy inward ([Yoshino et al., 2003](../reference/bibliography.md#Core-Formation-and-Metal-Silicate-Segregation)).
 
 Note that `[coreformation]` orders its transition bounds opposite to `[magma_transport]`: `validate_config` enforces $F_\mathrm{settle\_start} \le F_\mathrm{perc\_end}$ (`0.40 <= 0.50`, throwing `ArgumentError` otherwise), so percolation acts for $F_m < F_\mathrm{perc\_end}$ and droplet settling acts for $F_m \ge F_\mathrm{settle\_start}$ (both active on $[0.40, 0.50]$).
 For $\phi_m > \max(\phi_\mathrm{crit,perc}, \phi_\mathrm{trap})$ with density contrast $\Delta\rho = \rho_\mathrm{metal} - [(1 - F_m)\rho_\mathrm{sil,solid} + F_m\rho_\mathrm{sil,melt}]$ and liquid-metal viscosity $\eta_\mathrm{metal}$ (`1e-2 Pa s`), interstitial percolation speed $v_\mathrm{perc}$ in $\text{m/s}$ and metal permeability $k_\mathrm{metal}(\phi_m)$ in $\text{m}^2$ (`k_metal_ref = 1e-9 m^2`, `phi0 = 0.10`, $n = 3$) are:
@@ -64,9 +64,8 @@ When `settling_active = true`, `effective_metal_trap_fraction` lowers capillary 
 
 ### Stokes Droplet Settling and Smoothstep Transition
 
-How fast do iron droplets settle through a disaggregated magma ocean, and how do the two regimes join?
-The short answer: above `melting.phi_crit` (`0.40`, configured independently of `coreformation.F_settle_start`), silicate suspension viscosity follows the Roscoe crystal-suspension curve, clamped between a separate suspension floor and `solver.etamax`.
-Capillary-Weber breakup sets droplet diameter, Richardson-Zaki hindrance slows dense swarms toward packing $\phi_\mathrm{pack} = 0.65$, and a $C^1$ Hermite weight blends percolation into settling over $F_m \in [F_\mathrm{settle\_start}, F_\mathrm{perc\_end}] = [0.40, 0.50]$.
+Once silicate melt fraction $F_m$ exceeds `melting.phi_crit` (`0.40`, configured independently of `coreformation.F_settle_start`), disaggregated silicate suspension viscosity follows the Roscoe crystal-suspension curve, clamped between a dedicated suspension floor and `solver.etamax`.
+Capillary-Weber breakup sets iron droplet diameter, Richardson-Zaki hindrance slows dense droplet swarms toward packing $\phi_\mathrm{pack} = 0.65$, and a $C^1$ Hermite weight blends percolation into Stokes settling over $F_m \in [F_\mathrm{settle\_start}, F_\mathrm{perc\_end}] = [0.40, 0.50]$.
 
 Unlike the Stokes-Darcy matrix floor (`solver.etamin = 1e12 Pa s`), `compute_silicate_suspension_viscosity` evaluates $\eta_s\exp(-\alpha_\eta F_m)$ for $F_m \le \phi_\mathrm{crit}$ and Hermite-blends over $[\phi_\mathrm{crit}, \phi_\mathrm{crit} + 0.10]$ onto $\min(\eta_\mathrm{roscoe}, \eta_s e^{-\alpha_\eta\phi_\mathrm{crit}})$, clamped between $\min(0.01\;\text{Pa}\cdot\text{s}, \eta_\mathrm{melt})$ and `solver.etamax` ($10^{23}\;\text{Pa}\cdot\text{s}$) ([Roscoe, 1952](../reference/bibliography.md#Silicate-Melting-and-Magma-Rheology); [Solomatov, 2015](../reference/bibliography.md#Silicate-Melting-and-Magma-Rheology)):
 
@@ -88,8 +87,8 @@ With hindrance factor $h(\phi_m) = (1 - \phi_m/\phi_\mathrm{pack})^m$ ($m = 4.5$
 
 ### Finite-Volume Godunov Subcycling
 
-How does `apply_metal_segregation!` transport molten metal without numerical oscillations above the hindered-flux peak $\phi^* = \phi_\mathrm{pack}/(m + 1)$?
-The short answer: operator-split finite-volume subcycling evaluates donor-mobility scalar Godunov settling fluxes on active faces under a Courant-Friedrichs-Lewy (CFL) wave-speed bound, caps receiver packing at $\phi_\mathrm{pack}$, and conserves single-step 3-D spherical iron inventory $\sum_m X_{\mathrm{fe,bulk},m} w_{\mathrm{3D},m}$ to $< 10^{-12}$.
+Hindered Stokes settling flux peaks at metal fraction $\phi^* = \phi_\mathrm{pack}/(m + 1)$ and decreases at higher fractions, reversing the characteristic wave direction in metal-rich layers.
+`apply_metal_segregation!` subcycles donor-mobility scalar Godunov fluxes on active faces under a Courant-Friedrichs-Lewy (CFL) characteristic wave-speed bound, caps receiver packing at $\phi_\mathrm{pack}$, and conserves single-step 3-D spherical iron inventory $\sum_m X_{\mathrm{fe,bulk},m} w_{\mathrm{3D},m}$ to $< 10^{-12}$.
 
 In $\partial_t\phi_m + \nabla\cdot(\phi_m\mathbf{v}_\mathrm{matrix}) + \nabla\cdot(\phi_m\mathbf{v}_\mathrm{seg}) = 0$, 4th-order Runge-Kutta (RK4) marker advection handles $\mathbf{v}_\mathrm{matrix}$ while `apply_metal_segregation!` subcycles $\mathbf{v}_\mathrm{seg}$ using characteristic wave speed $v_\mathrm{char} = \max(v_\mathrm{seg}, |\partial q/\partial\phi_m|)$:
 
@@ -102,8 +101,7 @@ Subcycles weight markers by $w_{\mathrm{3D},m} = 2r_m$, retain immutable solid m
 
 ### Gravitational Dissipation and Counterflow Sensible Heat
 
-How much heat does sinking metal release, and how do descending iron and ascending silicate exchange enthalpy?
-The short answer: realized face metal flux $J_\mathrm{realized}$ dissipates gravitational potential energy as local heat ([Monteux et al., 2009](../reference/bibliography.md#Core-Formation-and-Metal-Silicate-Segregation)), while equal-volume counterflow exchanges bare sensible enthalpy on every active face without creating energy in packed cores.
+Realized face metal flux $J_\mathrm{realized}$ converts lost gravitational potential energy into local viscous heat ([Monteux et al., 2009](../reference/bibliography.md#Core-Formation-and-Metal-Silicate-Segregation)), while equal-volume silicate counterflow exchanges bare sensible enthalpy on every active face without generating spurious heat inside packed cores.
 
 Volumetric dissipation $Q_\mathrm{diss}$ and cell counterflow sensible heating $Q_{\mathrm{sens},i}$ in $\text{W/m}^3$ (from substep enthalpy exchange $\Delta E_{D\to R} = [(\rho C_p)_m T_D^* - (\rho C_p)_s T_R^*]\Delta V$ normalized by rock-weight share $w_{c,i}/w_{\mathrm{full},i}$) combine into $Q_\mathrm{seg} = Q_\mathrm{diss} + Q_\mathrm{sens}$:
 
@@ -120,9 +118,9 @@ Body-averaged dissipation warming scales as $R^2$ (rough estimate $\approx 0.01$
 
 ### Empirical Partition Laws
 
-Which experimental laws set $D_i^{\mathrm{met/sil}} = C_i^\mathrm{metal}/C_i^\mathrm{silicate}$ (parts-per-million by mass, ppmw, ratio) for carbon, nitrogen, hydrogen, and sulfur?
-The short answer: primary high-$P$-$T$ experimental regressions set each element's Nernst coefficient from temperature $T$ in $\text{K}$, pressure $P$ (functions accept $\text{Pa}$; regression formulas use $\text{GPa}$), oxygen fugacity offset $\Delta\mathrm{IW}$ relative to the Iron-Wüstite (IW) buffer, melt polymerization $\mathrm{NBO/T}$ (non-bridging oxygens per tetrahedral cation, `metal_partition.silicate_nbot`), alloy composition ($w_\mathrm{Ni}$ from `alloy_ni_wt`, $w_\mathrm{S}, w_\mathrm{C}, w_\mathrm{Si}$), and $\mathrm{FeO}$ activity ([Tagawa et al., 2021](../reference/bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry); [Holzheid et al., 1997](../reference/bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry)).
-At planetesimal pressures C, N, and S partition into metal ($D_i > 1$), whereas H stays lithophile ($D_\mathrm{H} < 1$).
+High-pressure, high-temperature laboratory regressions govern how carbon, nitrogen, hydrogen, and sulfur split between liquid metal and silicate melt ([Tagawa et al., 2021](../reference/bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry); [Holzheid et al., 1997](../reference/bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry)).
+Each regression defines the Nernst partition coefficient $D_i^{\mathrm{met/sil}} = C_i^\mathrm{metal}/C_i^\mathrm{silicate}$ (ratio of concentrations in parts per million by mass, ppmw) from temperature $T$ in $\text{K}$, pressure $P$ (functions accept $\text{Pa}$; regression formulas use $\text{GPa}$), oxygen fugacity offset $\Delta\mathrm{IW}$ from the Iron-Wüstite (IW) buffer, melt polymerization $\mathrm{NBO/T}$ (non-bridging oxygens per tetrahedral cation, `metal_partition.silicate_nbot`), alloy composition ($w_\mathrm{Ni}$ from `alloy_ni_wt`, $w_\mathrm{S}, w_\mathrm{C}, w_\mathrm{Si}$), and $\mathrm{FeO}$ activity.
+At planetesimal pressures C, N, and S partition into liquid metal ($D_i > 1$), whereas H remains lithophile ($D_\mathrm{H} < 1$).
 
 - **Carbon (`model_carbon = :li2016` default; [Li et al., 2016](../reference/bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry); [Grewal et al., 2019a](../reference/bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry)).** Blends oxidized and reduced branches ($P$ in $\text{GPa}$, melt molar water $X_{\mathrm{H_2O}}$ with $\Phi = 26.9 X_{\mathrm{H_2O}}$ for $X_{\mathrm{H_2O}} \le 0.050$ and $C^1$ log continuation above $0.050$) with sulfur suppression $\Delta_\mathrm{S} = -(0.0050/\ln 10)(100 w_\mathrm{S})^2$:
 
@@ -149,8 +147,8 @@ Dry reference values at $T = 1800\;\text{K}$, $P = 0.1\;\text{GPa}$, $\mathrm{NB
 
 ### Alloy Solubility Ceilings, Mass Conservation, and Core Budgets
 
-How do alloy saturation caps, marker equilibration, and advective core transport conserve volatile mass?
-The short answer: `equilibrate_metal_silicate_volatiles!` solves a coupled fixed-point step under dynamic carbon and nitrogen alloy ceilings, mirrors every metal uptake into silicate depletion, and integrates 3-D core budgets and `rcore` over markers with $X_\mathrm{fe,bulk} \ge \phi_\mathrm{cut}$.
+Equilibration in `equilibrate_metal_silicate_volatiles!` solves a coupled fixed-point step under dynamic carbon and nitrogen alloy saturation ceilings and mirrors every metal uptake into equal-mass silicate depletion.
+Core volatile budgets and `rcore` integrate in 3-D spherical geometry over markers with $X_\mathrm{fe,bulk} \ge \phi_\mathrm{cut}$.
 
 With `dynamic_saturation_caps = true` (default, $1\;\text{wt}\% = 10^4\;\text{ppmw}$, $P$ in $\text{GPa}$), graphite and nitrogen ceilings follow [Tsuno et al. (2018)](../reference/bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry) and [Speelmanns et al. (2018)](../reference/bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry):
 
@@ -169,8 +167,8 @@ On telemetry, snapshot, and active hydrothermal steps, `compute_core_volatile_bu
 
 ### Normative Accessory Minerals and Meteorite Classification
 
-How are cooled alloy compositions mapped onto iron-meteorite mineral assemblages and parent-body classes?
-The short answer: below $T_\mathrm{eutectic} \approx 1213\;\text{K}$ ([Chabot and Drake, 1999](../reference/bibliography.md#Normative-Accessory-Minerals-and-Meteorite-Petrology); [Goldstein et al., 2009](../reference/bibliography.md#Normative-Accessory-Minerals-and-Meteorite-Petrology)), `src/physics/metal_partitioning.jl` converts alloy S, P, C, and N stoichiometrically into troilite, schreibersite, cohenite/graphite, and nitrides, dissolving them linearly over $[T_\mathrm{eutectic}, T_\mathrm{eutectic} + \Delta T_\mathrm{transition}]$ and classifying core/crust segregation states.
+Cooling alloy compositions map stoichiometrically onto troilite, schreibersite, cohenite or graphite, and nitrides below $T_\mathrm{eutectic} \approx 1213\;\text{K}$ ([Chabot and Drake, 1999](../reference/bibliography.md#Normative-Accessory-Minerals-and-Meteorite-Petrology); [Goldstein et al., 2009](../reference/bibliography.md#Normative-Accessory-Minerals-and-Meteorite-Petrology)).
+In `src/physics/metal_partitioning.jl`, these accessory phases dissolve linearly over $[T_\mathrm{eutectic}, T_\mathrm{eutectic} + \Delta T_\mathrm{transition}]$, and regional metal modes classify core-crust segregation states.
 
 - **Stoichiometric sub-eutectic phases (`compute_normative_mineral_assemblage`).** Troilite $\mathrm{FeS}$ ($w_\mathrm{troilite} \approx 2.742\,w_S$), schreibersite $(\mathrm{Fe,Ni})_3\mathrm{P}$ at $x_\mathrm{Ni} = 0.25$ ($w_\mathrm{schreibersite} \approx 6.478\,w_P$), cohenite $(\mathrm{Fe,Ni})_3\mathrm{C}$ up to $w_{\mathrm{C},\max} \approx 0.0667$ plus excess graphite, nitrides ($\mathrm{Fe_4N}$, $\mathrm{CrN}$, $\mathrm{TiN}$), and residual Fe-Ni matrix, scaled by $F_\mathrm{solid}(T) = 1 - (T - T_\mathrm{eutectic})/\Delta T_\mathrm{transition}$ during melting.
 - **Regional affinity (`compute_regional_mineral_modes`, [Benedix et al., 1998](../reference/bibliography.md#Normative-Accessory-Minerals-and-Meteorite-Petrology); [Benedix et al., 2000](../reference/bibliography.md#Normative-Accessory-Minerals-and-Meteorite-Petrology)).** Classifies magmatic differentiated bodies ($f_\mathrm{molten,core} \ge 0.80$, $f_\mathrm{metal,core} \ge 0.40$, $f_\mathrm{solid,crust} \le 0.005$: groups IIIAB, IVA, IVB), primitive incomplete bodies ($f_\mathrm{molten,core} \le 0.60$, $f_\mathrm{solid,crust} \ge 0.01$: IAB, winonaites), and transitional states (cooling-rate and chondrite petrologic-type diagnostics live in `src/physics/meteorite_suite.jl`; full keys in [Configuration Schema](../reference/config_schema.md#coreformation)).

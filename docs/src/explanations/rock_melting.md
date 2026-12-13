@@ -1,8 +1,8 @@
 # Silicate Rock Melting and Magma Ocean Dynamics
 
-How does `Erebus.jl` model silicate partial melting, rheological disaggregation, and turbulent magma-ocean cooling when boundary layers are far thinner than a grid cell?
-Rock melts linearly between a pressure-dependent solidus and liquidus, with latent heat buffered through an apparent heat capacity.
-Melt weakens rock viscosity exponentially up to a disaggregation threshold $\phi_\mathrm{crit}$ above a Stokes solver floor, while an effective soft-turbulence conductivity carries unresolved magma-ocean heat transport.
+In early-accreted bodies larger than about $20$ to $30\;\text{km}$, intense $^{26}\mathrm{Al}$ heating can drive rock from a solid framework through a partially molten crystal mush into a convecting magma ocean.
+`Erebus.jl` models silicate melting linearly between a pressure-dependent solidus and liquidus and buffers fusion enthalpy through an apparent heat capacity.
+Matrix viscosity weakens exponentially up to a disaggregation threshold $\phi_\mathrm{crit}$ above a Stokes solver floor, while an effective soft-turbulence conductivity represents unresolved magma-ocean heat transport.
 
 Two-phase buoyant silicate melt percolation, matrix compaction, and subsolidus sill ponding appear in [Magma Ascent & Matrix Compaction](magma_compaction.md).
 
@@ -11,9 +11,8 @@ Two-phase buoyant silicate melt percolation, matrix compaction, and subsolidus s
 ## Physical Regimes of Planetesimal Melting
 
 Why does a molten planetesimal require a subgrid convective conductivity closure alongside the Stokes-Darcy flow solver?
-The short answer: in early-accreted bodies larger than about $20$ to $30\;\text{km}$ (accreting in the first $\sim 1.5\;\text{Myr}$ after CAIs), radiogenic $^{26}\mathrm{Al}$ and $^{60}\mathrm{Fe}$ heating raises interior temperatures past the silicate solidus ($\approx 1400\;\text{K}$) and disaggregation threshold ($\phi_\mathrm{crit} = 0.40$).
-Above disaggregation, magma viscosity drops to $10^{-1}$ to $10^2\;\text{Pa}\cdot\text{s}$ (at melt density $\rho_\mathrm{melt} = 2800\;\text{kg/m}^3$) and thermal boundary layers shrink to decimetres.
-Kilometre-scale staggered grids with a numerical viscosity floor cannot resolve these boundary layers directly, and without a subgrid model unresolved convection would cause unphysical super-liquidus overheating.
+Kilometre-scale staggered grids with a numerical viscosity floor cannot resolve decimetre thermal boundary layers directly, so omitting subgrid convection causes unphysical super-liquidus overheating.
+In bodies above about $20$ to $30\;\text{km}$ accreting in the first $\sim 1.5\;\text{Myr}$ after Calcium-Aluminium-rich Inclusions (CAIs), $^{26}\mathrm{Al}$ and $^{60}\mathrm{Fe}$ heating pushes temperatures past the silicate solidus ($\approx 1400\;\text{K}$) and disaggregation threshold ($\phi_\mathrm{crit} = 0.40$), dropping magma viscosity to $10^{-1}$ to $10^2\;\text{Pa}\cdot\text{s}$ (at melt density $\rho_\mathrm{melt} = 2800\;\text{kg/m}^3$).
 
 Melting planetesimals pass through three coupled mechanical and thermal regimes:
 1. **Partially molten crystal mush ($0 < F_m < \phi_\mathrm{crit}$).** Solid silicate grains stay in load-supporting contact while interstitial melt softens matrix viscosity and migrates via porous Darcy percolation ([Magma Ascent & Matrix Compaction](magma_compaction.md)).
@@ -28,8 +27,7 @@ Melting planetesimals pass through three coupled mechanical and thermal regimes:
 
 ### Pressure-Dependent Solidus, Liquidus, and Melt Fraction
 
-How do lithostatic pressure and temperature set the equilibrium silicate melt fraction $F_m$?
-The short answer: when `melting.active = true`, parallel linear Clapeyron slopes shift the solidus and liquidus upward with marker pressure while keeping the melting interval width constant, and linear interpolation clamps $F_m$ to $[0, 1]$.
+Parallel linear Clapeyron slopes shift the silicate solidus and liquidus upward with marker pressure at constant melting-interval width (`melting.active = true`), and linear temperature interpolation clamps equilibrium melt fraction $F_m$ to $[0, 1]$.
 
 From zero-pressure solidus $T_{s,0}$ (`melting.T_solidus`, default $1400.0\;\text{K}$), liquidus $T_{l,0}$ (`melting.T_liquidus`, default $1800.0\;\text{K}$), and Clapeyron slope $\mathrm{d}T/\mathrm{d}P$ (`melting.dpdt_clapeyron`, default $0.0\;\text{K/Pa}$, typical $1.2\times 10^{-7}\;\text{K/Pa}$ or $120\;\text{K/GPa}$), local phase boundaries at pressure $P$ in $\text{Pa}$ are:
 
@@ -44,8 +42,7 @@ $$F_m(T, P) = \mathrm{clamp}\!\left(\frac{T - T_s(P)}{T_l(P) - T_s(P)},\,0.0,\,1
 
 ### Apparent Heat Capacity and Boundary-Crossing Lag
 
-How does `Erebus.jl` buffer silicate fusion enthalpy $L_m$ during melting and crystallization?
-The short answer: inside the solidus-liquidus window, `rhocp_apparent_silicate` adds $\rho_s L_m / (T_l - T_s)$ to the volumetric heat capacity of each rock marker, integrating to the exact latent heat $\rho_s L_m$ in the small-step limit (Section 16.6 of [Gerya, 2019](../reference/bibliography.md#Primary-References)).
+Inside the solidus-liquidus interval, `rhocp_apparent_silicate` augments rock-marker volumetric heat capacity by $\rho_s L_m / (T_l - T_s)$, which integrates to the exact silicate fusion enthalpy $\rho_s L_m$ in the small-step limit (Section 16.6 of [Gerya, 2019](../reference/bibliography.md#Primary-References)).
 
 With solid grain density $\rho_s$ in $\text{kg/m}^3$ and silicate latent heat $L_m$ (`melting.L_melt`, default $4.0\times 10^5\;\text{J/kg}$), effective volumetric heat capacity in $\text{J/(m}^3\cdot\text{K)}$ is:
 
@@ -60,8 +57,7 @@ Integrating $(\rho c_{p,\mathrm{eff}} - \rho c_p)$ from $T_s$ to $T_l$ recovers 
 
 ## Magma Suspension Rheology
 
-How does silicate melt fraction $F_m$ weaken matrix viscosity in the Stokes-Darcy momentum solver?
-The short answer: mechanical viscosity decays exponentially with $F_m$ below the rheological disaggregation threshold $\phi_\mathrm{crit} = 0.40$, interpolates log-linearly toward liquid magma viscosity above $\phi_\mathrm{crit}$, and clamps at the solver floor `solver.etamin` to keep the Stokes matrix well-conditioned ([Costa et al., 2009](../reference/bibliography.md#Silicate-Melting-and-Magma-Rheology); [Gerya, 2019](../reference/bibliography.md#Primary-References)).
+Matrix shear viscosity decays exponentially with melt fraction $F_m$ below the rheological disaggregation threshold $\phi_\mathrm{crit} = 0.40$, transitions log-linearly toward liquid magma viscosity above $\phi_\mathrm{crit}$, and clamps at `solver.etamin` so the Stokes-Darcy matrix stays well-conditioned ([Costa et al., 2009](../reference/bibliography.md#Silicate-Melting-and-Magma-Rheology); [Gerya, 2019](../reference/bibliography.md#Primary-References)).
 
 Two physical branches join continuously ($C^0$) at $F_m = \phi_\mathrm{crit}$ (`melting.phi_crit`, default $0.40$), followed by a Stokes solver clamp:
 1. **Partially molten framework ($F_m < \phi_\mathrm{crit}$).** Exponential melt weakening from unmolten viscosity $\eta_\mathrm{solid}$ (`etasolidm` below `thermodynamics.tmsolidphase`, `etasolidmm` above) with exponent $\alpha_\eta = 28.0$ (`melting.alpha_eta`), reducing viscosity by $\exp(-11.2) \approx 1.37\times 10^{-5}$ at $F_m = 0.40$:
@@ -82,8 +78,8 @@ Mechanical marker viscosity then clamps to $\eta_\mathrm{num} = \mathrm{clamp}(\
 
 ### Boundary-Layer Scaling of Turbulent Heat Flux
 
-How does `Erebus.jl` restore the convective heat transport suppressed by the mechanical viscosity floor $\eta_\min = 10^{12}\;\text{Pa}\cdot\text{s}$?
-The short answer: when `melting.soft_turbulence = true`, each molten rock marker boosts its thermal conductivity by the power-law viscosity ratio $(\eta_\mathrm{num}/\eta_\mathrm{fluid})^\beta$ derived from soft-turbulence Rayleigh boundary-layer scaling ([Kraichnan, 1962](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport); [Solomatov and Stevenson, 1993](../reference/bibliography.md#Silicate-Melting-and-Magma-Rheology); [Siggia, 1994](../reference/bibliography.md#Silicate-Melting-and-Magma-Rheology); [Solomatov, 2007](../reference/bibliography.md#Silicate-Melting-and-Magma-Rheology)).
+The mechanical viscosity floor $\eta_\min = 10^{12}\;\text{Pa}\cdot\text{s}$ suppresses the convective heat transport that the staggered grid resolves directly.
+With `melting.soft_turbulence = true`, each molten rock marker scales its thermal conductivity by the power-law viscosity ratio $(\eta_\mathrm{num}/\eta_\mathrm{fluid})^\beta$ from soft-turbulence Rayleigh boundary-layer scaling ([Kraichnan, 1962](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport); [Solomatov and Stevenson, 1993](../reference/bibliography.md#Silicate-Melting-and-Magma-Rheology); [Siggia, 1994](../reference/bibliography.md#Silicate-Melting-and-Magma-Rheology); [Solomatov, 2007](../reference/bibliography.md#Silicate-Melting-and-Magma-Rheology)).
 
 In soft-turbulence convection, heat flux scales as $F_\mathrm{conv} \propto \mathrm{Ra}^{1/3} \propto \eta^{-1/3}$.
 Compensating the ratio between solver-clamped marker viscosity $\eta_\mathrm{num} \ge 10^{12}\;\text{Pa}\cdot\text{s}$ and mush-blended silicate liquid viscosity $\eta_\mathrm{fluid}$ (`melting.eta_fluid_silicate`, default $100.0\;\text{Pa}\cdot\text{s}$ above $F_\mathrm{end}$) defines raw turbulent conductivity $k_\mathrm{turb}$ in $\text{W/(m}\cdot\text{K)}$:
@@ -96,9 +92,9 @@ Here $k_\mathrm{cond}$ is baseline porous rock thermal conductivity (`k_porous` 
 
 ### Smoothstep, Viscosity-Matching, and Surface-Contrast Regularization
 
-Why would a sharp conductivity jump at $F_m = 0.40$ destabilize the thermal solver, and how is $k_\mathrm{eff}$ regularized?
-The short answer: a 3-order-of-magnitude step jump creates Dirac flux spikes in $\nabla\cdot(k\nabla T)$, early $\eta_\mathrm{num}$ softening could dip below $\eta_\mathrm{fluid}$, and hot melt markers reaching a cold surface would drain heat unphysically.
-`regularized_soft_turbulence_conductivity` eliminates all three via Hermite log-blending, mush viscosity matching, and a quadratic surface-temperature ramp (returning $k_\mathrm{cond}$ whenever total weight $w_\mathrm{total} = 0$).
+An abrupt three-order-of-magnitude conductivity step at $F_m = 0.40$ creates sharp flux spikes in $\nabla\cdot(k\nabla T)$.
+Unblended $\eta_\mathrm{num}$ softening can also dip below $\eta_\mathrm{fluid}$, and hot melt markers at a cold surface can drain heat too fast.
+`regularized_soft_turbulence_conductivity` prevents all three artifacts through Hermite log-blending, mush viscosity matching, and a quadratic surface-temperature ramp (returning $k_\mathrm{cond}$ whenever total weight $w_\mathrm{total} = 0$).
 
 Four coupled regularizations define marker effective conductivity $k_\mathrm{eff}$:
 1. **Hermite smoothstep over $[F_\mathrm{start}, F_\mathrm{end}]$ (`melting.F_turb_start = 0.30`, `F_turb_end = 0.50`).** With $\xi_F = \mathrm{clamp}((F_m - F_\mathrm{start})/(F_\mathrm{end} - F_\mathrm{start}), 0, 1)$, weight $w_F(\xi_F) = 3\xi_F^2 - 2\xi_F^3$ gives $C^1$ onset at $F_m = 0.30$ and monotone $C^0$ continuity through slope changes at $\phi_\mathrm{crit} = 0.40$, the $\eta_\min$ clamp ($\approx 0.498$), and $F_\mathrm{end} = 0.50$.

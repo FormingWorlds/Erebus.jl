@@ -1,8 +1,8 @@
 # Buoyant Silicate Melt Percolation and Matrix Compaction
 
-How does buoyant liquid silicate magma rise through deformable solid rock, pond or erupt beneath a cold chondritic crust, and freeze or release volatiles on the way?
-When `magma_transport.active = true` (default `false`), `Erebus.jl` evolves melt migration with an operator-split, volume-conserving drift-flux solver in 3-D spherical weights.
-Melt ascent speed blends Darcy percolation with hindered crystal settling, and optional closures add matrix-compaction overpressure (`compaction_active`), subsolidus sill ponding and eruption, volatile exsolution, and crystallization latent heat.
+Buoyant silicate melt generated in a planetesimal mantle percolates upward through deformable crystal mush, ponds or erupts beneath a cold chondritic lid, and freezes or exsolves volatiles during ascent.
+An operator-split, volume-conserving drift-flux solver (`magma_transport.active = true`, default `false`) evolves this migration in 3-D spherical weights by blending Darcy percolation with hindered crystal settling.
+Optional closures add matrix-compaction overpressure (`compaction_active`), subsolidus sill ponding (`ponding_active`), lid eruption (`eruption_active`), volatile exsolution, and crystallization latent heat.
 
 Silicate melting thermodynamics and magma-ocean soft-turbulence conductivity appear in [Silicate Melting & Soft Turbulence](rock_melting.md).
 
@@ -10,8 +10,8 @@ Silicate melting thermodynamics and magma-ocean soft-turbulence conductivity app
 
 ## Two-Phase Conservation and Darcy-McKenzie Compaction
 
-How do buoyant density contrast and viscous matrix squeezing drive silicate melt filtration?
-The short answer: buoyant melt rises under gravity $(\rho_s - \rho_m)\mathbf{g}$ while viscous matrix compaction or dilation generates dynamic compaction pressure $P_\mathrm{comp} = -\zeta_m(\nabla\cdot\mathbf{v}_s)$ whose gradient aids or opposes upward percolation ([McKenzie, 1984](../reference/bibliography.md#Silicate-Melting-and-Magma-Rheology); [Scott and Stevenson, 1986](../reference/bibliography.md#Silicate-Melting-and-Magma-Rheology)).
+Silicate melt is less dense than solid mantle rock, so gravity drives melt upward through interconnected pores.
+Viscous matrix compaction or dilation adds a dynamic compaction pressure whose gradient aids or opposes this buoyant ascent ([McKenzie, 1984](../reference/bibliography.md#Silicate-Melting-and-Magma-Rheology); [Scott and Stevenson, 1986](../reference/bibliography.md#Silicate-Melting-and-Magma-Rheology)).
 
 For silicate melt volume fraction $F_m$ (liquid velocity $\mathbf{v}_m$, solid velocity $\mathbf{v}_s$, constant phase densities $\rho_s > \rho_m$, and melting rate $\Gamma_m$ in $\text{s}^{-1}$), two-phase volume conservation satisfies:
 
@@ -37,8 +37,8 @@ Defaults are $\xi_\mathrm{bulk} = 1.0$ (`bulk_viscosity_ratio`), $\phi_{\min,\ma
 
 ### Darcy Percolation, Crystal Settling, and Smoothstep Blending
 
-How does melt segregation speed change as a crystal framework disaggregates into a magma suspension?
-The short answer: segregation transitions smoothly over $[F_\mathrm{perc\_end}, F_\mathrm{settle\_start}] = [0.35, 0.45]$ from porous McKenzie percolation below disaggregation to Richardson-Zaki hindered Stokes crystal settling above disaggregation.
+Below crystal disaggregation, interstitial melt filters slowly by porous McKenzie percolation.
+Above disaggregation, solid grains settle through liquid magma under Richardson-Zaki hindered Stokes drag, with a cubic Hermite blend joining both regimes smoothly over $[F_\mathrm{perc\_end}, F_\mathrm{settle\_start}] = [0.35, 0.45]$.
 
 Note the `[magma_transport]` threshold ordering (opposite to `[coreformation]`): `validate_config` enforces $\phi_\mathrm{residual} < F_\mathrm{perc\_end} \le \phi_\mathrm{crit} \le F_\mathrm{settle\_start} \le \phi_\mathrm{pack}$ (`0.01 < 0.35 <= 0.40 <= 0.45 <= 1.0`, throwing `ArgumentError` on violation, while `silicate_melt_segregation_velocity` throws `DomainError` unless $0 < F_\mathrm{perc\_end} \le F_\mathrm{settle\_start} \le 1$).
 1. **Porous Darcy percolation ($F_m \le F_\mathrm{perc\_end} = 0.35$).** $\mathbf{v}_\mathrm{perc} = -[k_m(F_m)/(\eta_m F_m)](\rho_s - \rho_m)\mathbf{g}$, with piecewise McKenzie permeability (`k_melt_ref = 1e-11 m^2`, `phi0 = 0.10`, `perm_exponent` $n = 3.0$):
@@ -52,8 +52,8 @@ $$k_m(F_m) = \begin{cases} 0, & F_m \le \phi_\mathrm{residual} \\ k_0\left[(F_m 
 
 ### Spherical Drift-Flux Subcycling and Depletion Tracking
 
-How does `apply_silicate_melt_segregation!` conserve 3-D spherical melt volume and prevent depleted mantle residues from remelting artificially?
-The short answer: explicit CFL subcycling transports spherical shell-weighted cell melt inventories with donor/receiver limiters, redistributes increments onto markers proportionally to $w_\mathrm{3D} = 2r_m$, and tracks cumulative extraction or enrichment in $F_\mathrm{extract}[m] \in [-1, 1]$.
+Explicit Courant-Friedrichs-Lewy (CFL) subcycling in `apply_silicate_melt_segregation!` transports spherical shell-weighted cell melt inventories under donor and receiver limiters.
+Increments map back onto markers proportionally to $w_\mathrm{3D} = 2r_m$, while cumulative extraction or enrichment in $F_\mathrm{extract}[m] \in [-1, 1]$ prevents depleted residues from remelting artificially.
 
 To avoid $10^{20}$ viscosity ill-conditioning in the monolithic Stokes-Darcy matrix, `apply_silicate_melt_segregation!` subcycles $\partial_t(\rho_m F_m) + \nabla\cdot(\rho_m F_m\mathbf{v}_\mathrm{seg}) = -\dot{M}_\mathrm{cryst}$ up to `max_subcycles = 2000` under $\Delta t_\mathrm{sub} \le \texttt{cfl\_melt}\cdot\min(\Delta x/|v_{x,\mathrm{seg}}|, \Delta y/|v_{y,\mathrm{seg}}|)$ (`cfl_melt = 0.5`).
 Markers carry $w_{\mathrm{3D},m} = 2r_m$ (`spherical_metric = true`), multidimensional flux limiters keep cells within $[\phi_\mathrm{residual}W_\mathrm{cell}, \phi_\mathrm{pack}W_\mathrm{cell}]$, and global $\sum_m F_m w_{\mathrm{3D},m}$ is conserved to $< 10^{-12}$.
@@ -67,9 +67,8 @@ With `track_depletion = true` (default), marker melt fraction updates as $F_m[m]
 
 ### Subsolidus Sill Ponding, Overpressure Release, and Volatile Exsolution
 
-What happens when ascending magma hits a cold subsolidus chondritic lid or decompresses toward the surface?
-The short answer: `ponding_active` blocks melt faces entering subsolidus cells so magma accumulates in sub-crustal sills, while `eruption_active` reopens any subsolidus face whose donor compaction pressure exceeds `magma_transport.tensile_strength` ([Fu and Elkins-Tanton, 2014](../reference/bibliography.md#Silicate-Melting-and-Magma-Rheology)).
-Decompression simultaneously exsolves oversaturated dissolved volatiles into pore fluid.
+A cold subsolidus chondritic lid blocks rising melt faces when `ponding_active = true`, collecting magma in sub-crustal sills until donor compaction overpressure exceeds `magma_transport.tensile_strength` under `eruption_active = true` ([Fu and Elkins-Tanton, 2014](../reference/bibliography.md#Silicate-Melting-and-Magma-Rheology)).
+Decompression during ascent simultaneously exsolves oversaturated dissolved volatiles into pore fluid.
 
 - **Subsolidus ponding (`magma_transport.ponding_active`, default `false`).** Zeroes the face segregation velocity ($u_f = 0$) on any cell face whose downstream receiver cell has $T_\mathrm{cell} < T_\mathrm{solidus}$.
 - **Per-face overpressure release (`magma_transport.eruption_active`, default `false`).** Requires `compaction_active = true` (`ArgumentError` otherwise).
@@ -80,9 +79,8 @@ Decompression simultaneously exsolves oversaturated dissolved volatiles into por
 
 ### Sensible Heat, Sill Crystallization Kinetics, and Hydrothermal Coupling
 
-How do ascending and ponded melts heat surrounding crust and drive contact hydrothermal circulation?
-The short answer: migrating melt deposits gravitational dissipation, pairwise donor-receiver sensible enthalpy, and energy-capped subliquidus crystallization latent heat into the thermal solve, buffering ponded sills on a freezing plateau.
-Conductive cooling from sills warms overlying wet crust, raising $k_\mathrm{eff} = Nu\cdot k_\mathrm{cond}$ and generating dehydration fluid release `DQPF` that can pressurize contact aureoles to tensile hydrofracturing.
+Migrating and ponded melts release gravitational dissipation heat, exchange optional donor-receiver sensible enthalpy, and liberate energy-capped subliquidus crystallization latent heat that buffers freezing sills.
+Conductive heat loss from those sills warms overlying wet crust, raising $k_\mathrm{eff} = Nu\cdot k_\mathrm{cond}$ and generating dehydration fluid release `DQPF` that can pressurize contact aureoles to tensile hydrofracturing.
 
 Three thermal terms couple melt migration to the P-node energy equation (where $w_c$ is the cell's spherical rock-marker weight sum, $m_\mathrm{melt}$ is weighted cell melt inventory, $\Delta m_\mathrm{net}$ is substep net melt inflow, and $T_\mathrm{cell}$ is cell temperature):
 1. **Gravitational dissipation (`segregation_heating = true`).** Accumulates $\Psi_\mathrm{seg} = (\rho_s - \rho_m)g F_m\|\mathbf{v}_\mathrm{seg}\|$ into $Q_\mathrm{seg}$.

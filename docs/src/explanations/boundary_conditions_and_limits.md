@@ -1,8 +1,7 @@
 # Boundary Conditions and Model Limits
 
-What happens at the edges of the computational box and at the planet surface, and what physical simplifications govern the 2-D model?
-The simulation domain surrounds the planetesimal with free-slip box walls, an ambient pressure perimeter, and a soft "sticky-air" buffer layer, while the rocky surface takes its temperature either from sticky-air markers or from a cut-cell circle at radius $R_p$.
-This page describes these boundary conditions and the physical and numerical limits of the 2-D equatorial-slice formulation.
+Boundary conditions at the outer domain walls and at the planetary surface close the coupled mechanical, Darcy, and thermal equations.
+This page describes the exterior box walls, the sticky-air and cut-cell surface temperature modes, and the physical and numerical limits of the 2-D equatorial-slice formulation.
 
 Staggered grid operators appear in [Discretization & Numerics](discretization_numerics.md).
 Linear and nonlinear solvers appear in [Linear System Solvers](linear_solvers.md) and [Nonlinear Iterations & Timesteps](nonlinear_iterations.md).
@@ -11,9 +10,8 @@ Linear and nonlinear solvers appear in [Linear System Solvers](linear_solvers.md
 
 ## Domain-Perimeter Mechanical, Pressure, and Sticky-Air Boundaries
 
-How are outer box walls and the free planetary surface represented inside a rectangular Cartesian grid?
-The short answer: the outer computational box applies free-slip velocity walls, constant ambient Dirichlet pressures, and zero heat flux.
-Around the planetesimal, a low-density, lower-viscosity sticky-air buffer layer fills exterior space so the rocky surface deforms freely ([Gerya, 2019](../reference/bibliography.md#Primary-References)).
+A self-gravitating spherical body is embedded inside a rectangular Cartesian grid, so the outer box walls and the free planetary surface require separate boundary treatments.
+The outer box applies free-slip velocity walls, constant ambient Dirichlet pressures, and zero heat flux, while a low-density, low-viscosity sticky-air buffer fills exterior space so the rocky surface deforms freely ([Gerya, 2019](../reference/bibliography.md#Primary-References)).
 
 Four domain-level boundary conditions enclose the $N_y \times N_x$ grid:
 - **Mechanical walls.** Free-slip zero-normal-velocity and zero-shear-traction boundaries ($v_x = 0$ on vertical edges, $v_y = 0$ on horizontal edges).
@@ -29,11 +27,11 @@ Four domain-level boundary conditions enclose the $N_y \times N_x$ grid:
 
 ### Fixed Planet-Radius Cut-Cell Thermal Boundary
 
-How does `thermodynamics.surface_temperature = :fixed` pin temperature at the exact spherical radius $R_p$ instead of smearing it across rock-air boundary cells?
-The short answer: `:fixed` pins all exterior pressure nodes ($r > R_p$) to the disk temperature, excludes sticky-air markers from interior rock-node capacities and conductivities, and scales rock-to-exterior boundary faces by a cut-cell chord factor so the Dirichlet condition acts at $r = R_p$.
+The `:fixed` surface-temperature mode replaces sticky-air boundary smearing with a cut-cell Dirichlet boundary acting at radius $r = R_p$.
+Exterior pressure nodes ($r > R_p$) fix to the disk temperature, interior rock nodes exclude sticky-air marker capacities and conductivities, and rock-to-exterior faces scale by a cut-cell chord factor.
 
 Under the default `:sticky_air` mode, boundary P nodes blend rock and sticky-air marker heat capacities and conductivities, placing the effective thermal boundary up to one cell away from $R_p$.
-Selecting `thermodynamics.surface_temperature = :fixed` modifies the implicit heat solve in three steps:
+This mode (`thermodynamics.surface_temperature = :fixed`) modifies the implicit heat solve in three steps:
 1. **Exterior Dirichlet nodes.** Every interior P node at radial distance $r > R_p$ becomes a fixed node solving $T = T_\mathrm{disk}$ (outer box-edge nodes keep zero-flux rows).
 2. **Rock-only free-node properties.** Let $W$ be total bilinear marker weight at a free P node ($r \le R_p$).
    Free nodes evaluate $\rho c_p = \sum_{r} w_m(\rho c_p)_m / W$, $T = \sum_r w_m(\rho c_p)_m T_m / \sum_r w_m(\rho c_p)_m$, and $H = \sum_r w_m H_m / W$ over rock markers alone (`tm < 3`), dividing by $W$ so adjacent air markers add zero heat capacity; faces use rock-marker mean conductivity $k$ (falling back to the free-node rock value).
@@ -48,8 +46,8 @@ The explicit spherical metric source $Q_\mathrm{metric}$ retains uncut rock face
 
 ### Empty-Node Guards, Module Restrictions, and Cut-Cell Convergence Order
 
-What configuration guards protect `:fixed`, and how fast does the cut-cell boundary converge with grid resolution?
-The short answer: `:fixed` applies to constant-radius bodies with `disk.enabled = true`, promotes empty near-surface nodes within $1.5$ cells of $R_p$ to fixed nodes (throwing `ArgumentError` deeper inside), and achieves near-second-order ($\ge 1.8$) geometric radius convergence on steady spherical conduction grids.
+The `:fixed` cut-cell boundary applies only to constant-radius bodies with `disk.enabled = true`.
+It promotes empty near-surface nodes within $1.5$ cells of $R_p$ to fixed nodes (throwing `ArgumentError` deeper inside) and achieves near-second-order ($\ge 1.8$) effective-radius convergence on steady spherical conduction grids.
 
 Operational constraints and empty-node guards:
 - Requires `disk.enabled = true` and refuses accretion, telescoping, venting, atmosphere, and `thermodynamics.surface_radiation` (`ArgumentError`), because each moves the surface or imposes its own thermal flux.
@@ -73,8 +71,7 @@ The thermal boundary follows the cut-cell face rather than the staircase of fixe
 
 ### Geometry, Gravity, and Sticky-Air Approximations
 
-Which geometric and boundary idealizations govern a 2-D `Erebus.jl` planetesimal simulation?
-The short answer: `Erebus.jl` represents a 3-D spherical body on a 2-D equatorial slice with radial shell weights, radial enclosed-mass gravity, and an artificial sticky-air top layer whose viscosity sits between solid rock and liquid magma.
+Three structural approximations govern the 2-D planetesimal domain: an equatorial slice weighted by the out-of-plane width $w_\mathrm{3D} = 2r$, radially binned enclosed-mass gravity, and a sticky-air buffer whose viscosity lies between cold rock and liquid magma.
 
 - **Two-dimensional equatorial-slice proxy.** `geometry.spherical_metric = true` and `geometry.spherical_flow = true` weight continuity, momentum, surface venting, melt compaction, upwind fluid heat, and global inventories by $w_\mathrm{3D} = 2r$, whereas Lagrangian marker areas $A_m$ remain 2-D and convective plumes retain 2-D annular planforms rather than 3-D spherical-harmonic cells ([Fleury et al., 2024](../reference/bibliography.md#Spherical-Geometry-in-2-D-Models)).
   Set `spherical_metric = false` and `gravity_mode = :poisson2d` for a planar 2-D cylinder/disk.
@@ -87,8 +84,8 @@ The short answer: `Erebus.jl` represents a 3-D spherical body on a 2-D equatoria
 
 ### Linear Solver, Multiphase Transport, and Figure Provenance Limits
 
-What operational boundaries apply to linear solvers, melt migration, single-phase pore water, and benchmark figures?
-The short answer: multi-threaded 64-bit PARDISO scales direct spherical solves to $1025\times 1025$ nodes while experimental Krylov solvers require `spherical_flow = false`, silicate melt migrates by operator-split drift-flux rather than a third momentum field, and unvented pore compaction tracks one aqueous phase.
+Direct spherical Stokes-Darcy solves scale to $1025\times 1025$ nodes via multi-threaded 64-bit PARDISO, whereas experimental Krylov solvers require `spherical_flow = false`.
+Silicate melt migrates by operator-split drift-flux rather than a third momentum velocity field, and unvented pore compaction tracks a single aqueous phase.
 
 - **Linear solver scaling.** Single-thread `UMFPACK` LU dominates wall time above $\approx 257\times 257$ nodes; loading `MKL_jll` with `solver.direct_solver = :mkl_pardiso` and `solver.darcy_elimination = true` scales spherical-flow runs (2-D equatorial slice with spherical shell weights) up to $1025\times 1025$ nodes on `x86_64` Linux ([High-Resolution Cluster Runs](../howto/high_resolution_cluster_runs.md)).
   Experimental `:iterative` and `:matrix_free` solvers require `solver.experimental = true` and `geometry.spherical_flow = false`; GPU and MPI execution paths are not active in `simulation_loop`.

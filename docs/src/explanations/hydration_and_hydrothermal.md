@@ -1,6 +1,7 @@
 # Ice Fusion, Serpentine Reactions, and Hydrothermal Convection
 
-How does water alter a warming planetesimal, and how does liquid pore water circulate through the rock?
+Accreted water ice buffers early radiogenic warming while it melts.
+Liquid pore water then hydrates anhydrous silicates into serpentine and transports heat through porous rock by Darcy flow.
 This chapter covers the hydrous interior physics of Epoch II (see [Model Overview](model_overview.md)): $273\;\text{K}$ pore-ice fusion, Darcy percolation and hydrothermal convection, reversible olivine-serpentine reactions, tensile hydrofracturing, and surface venting.
 
 Coupled conservation equations appear in [Governing Equations](governing_equations.md).
@@ -12,8 +13,8 @@ Dry cold pressing and Arrhenius sintering (`porosity.model = :henke2012`, mutual
 
 ### Conservative Pore-Ice Fusion at 273 K
 
-How does melting pore ice buffer interior temperatures near $273\;\text{K}$ while conserving thermal energy?
-The short answer: `Erebus.jl` ramps liquid water fraction linearly over a $2\;\text{K}$ window above $273.0\;\text{K}$ and evaluates the exact step-integrated enthalpy difference on pressure nodes, backed by a positive implicit slope so stepping through the full window absorbs the exact latent heat of ice fusion ([Wakita and Sekiya, 2011](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport); [Kimura et al., 2026](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport)).
+Melting pore ice buffers interior temperatures near $273\;\text{K}$ by absorbing fusion enthalpy over a narrow $2\;\text{K}$ phase-change ramp.
+`Erebus.jl` evaluates the exact step-integrated enthalpy difference on pressure nodes with a positive implicit heat-capacity slope, so stepping through the full window absorbs the exact latent heat of ice fusion ([Wakita and Sekiya, 2011](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport); [Kimura et al., 2026](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport)).
 
 When `thermodynamics.ice_latent_heat = true` (default `true`, skipped under `porosity.model = :henke2012`), pore ice melts over $[T_\mathrm{melt}, T_\mathrm{melt} + \Delta T_\mathrm{ice}]$, where $T_\mathrm{melt} = 273.0\;\text{K}$ (`thermodynamics.tmfluidphase`) and $\Delta T_\mathrm{ice} = 2.0\;\text{K}$ (`thermodynamics.dT_ice`).
 Liquid pore-water fraction $f_\mathrm{liq}(T)$ and cell-centre fusion enthalpy rate $Q_\mathrm{ice}$ in $\text{W/m}^3$ over step $\Delta t$ in $\text{s}$ are:
@@ -28,9 +29,8 @@ Each outer pass adds linearized heat capacity $C_\mathrm{ice} = \phi_\mathrm{roc
 
 ### Temperature-Dependent Pore-Water Viscosity and Thermal Buoyancy
 
-How do freezing and hydrothermal heating change pore-water mobility and buoyancy?
-The short answer: below $273.0\;\text{K}$ pore water freezes into an immobile high-viscosity ice state.
-Above $273.0\;\text{K}$, liquid-water viscosity drops exponentially via an Arrhenius law (Eqs. 2.10 and 2.11 of [Hubmann, 2022](../reference/bibliography.md#Primary-References)), and thermal expansion lowers fluid density to drive buoyant Darcy plumes ([Travis and Schubert, 2005](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport)).
+Below $273.0\;\text{K}$, pore water freezes into an immobile high-viscosity ice state.
+Above $273.0\;\text{K}$, liquid-water viscosity drops exponentially under an Arrhenius law (Eqs. 2.10 and 2.11 of [Hubmann, 2022](../reference/bibliography.md#Primary-References)), while thermal expansion lowers fluid density to drive buoyant Darcy plumes ([Travis and Schubert, 2005](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport)).
 
 In `compute_fluid_viscosity`, sticky-air markers (`tm >= 3`) return `eta_air` ($10^{-3}\;\text{Pa}\cdot\text{s}$) first.
 For rock markers (`tm < 3`), non-finite temperatures or sub-freezing temperatures ($T \le T_\mathrm{melt}$) return immobilized ice viscosity $\eta_\mathrm{ice}$ (`materials.etafluidm[tm]`, default $10^{12}\;\text{Pa}\cdot\text{s}$).
@@ -51,9 +51,8 @@ Thermal buoyancy uses $\rho_f(T) = \rho_{f0}\max(0.1, 1 - \alpha_f(T - T_\mathrm
 
 ### Phase Equilibrium, Clapeyron Slope, and Pore-Water Ceiling
 
-When does liquid pore water hydrate anhydrous olivine into serpentine, and at what temperature does serpentine break back down?
-The short answer: exothermic hydration begins once pore ice finishes melting and stops when free pore water reaches a residual porosity floor.
-Endothermic dehydration occurs along a pressure-dependent Clapeyron phase boundary $T_\mathrm{dehyd}(P_f)$ ([Grimm and McSween, 1989](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport); [Ulmer and Trommsdorff, 1995](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport)).
+Exothermic olivine hydration begins once pore ice finishes melting and halts when free pore water reaches a residual porosity floor.
+At higher temperatures, endothermic serpentine dehydration reverses the reaction along a pressure-dependent Clapeyron phase boundary $T_\mathrm{dehyd}(P_f)$ ([Grimm and McSween, 1989](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport); [Ulmer and Trommsdorff, 1995](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport)).
 
 Forward hydration of anhydrous silicate ($\mathrm{D_{sil}} + \mathrm{H_2O} \to \mathrm{W_{sil}}$) requires liquid water above $T_\mathrm{hyd,min} = T_\mathrm{melt} + \Delta T_\mathrm{ice}$ when `thermodynamics.ice_latent_heat = true` ($T_\mathrm{melt}$ when `false`).
 Available marker water limits wet silicate molar fraction $X_W^s \in [0, 1]$ ($X_D^s = 1 - X_W^s$) at the compile-time porosity floor $\phi_{\min,0} = 10^{-4}$ (`src/constants.jl`, matching default `poroelasticity.phimin`, with $\xi_\min = \phi_{\min,0}/(1 - \phi_{\min,0})$):
@@ -72,8 +71,8 @@ Equilibrium $X_{W,\mathrm{eq}}^s = 1/(1 + \exp(-\Delta G_{WD}^\circ/(R_\mathrm{g
 
 ### Kinetic Relaxation Modes and Coupled Enthalpy-Volume Rates
 
-How fast do hydration and dehydration approach chemical equilibrium, and how do they exchange heat and volume with the grid?
-The short answer: selectable kinetic timescales relax marker log-odds composition toward equilibrium during each outer pass, generating conservative solid mass transfer $\Gamma_\mathrm{mass}$, latent heat $\mathrm{DHP}$, and coupled solid/fluid continuity sources `DMP` and `DQPF`.
+During each outer thermochemical pass, marker hydration state relaxes toward chemical equilibrium over a selectable kinetic timescale.
+That reaction step yields conservative solid mass transfer $\Gamma_\mathrm{mass}$, reaction enthalpy $\mathrm{DHP}$, and coupled solid and fluid continuity sources `DMP` and `DQPF`.
 
 Settings `reaction.hydration_mode` (default `1`, Gaussian) and `reaction.dehydration_mode` (default `2`, pseudo-Arrhenius; [Bland and Travis, 2017](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport)) select relaxation time $\Delta t_r$ in $\text{s}$ alongside mode `3` (Arrhenius; [Travis et al., 2018](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport)) and mode `9` (constant `dtreaction_hydration = 1e10 s`, `dtreaction_dehydration = 1e8 s`; full parameters in [Configuration Schema](../reference/config_schema.md)).
 Between step-start state $0$ and reacted state $1$ at fixed parcel mass, bulk density ratio $RV = \rho_{\mathrm{bulk},1}/\rho_{\mathrm{bulk},0}$ sets solid mass loss rate $\Gamma_\mathrm{mass}$ in $\text{kg/(m}^3\cdot\text{s)}$ and reaction enthalpy $\mathrm{DHP}$ in $\text{W/m}^3$:
@@ -93,8 +92,7 @@ Outer passes add non-negative $C_\mathrm{rxn}(T^{(k+1)} - T^{(k)})/\Delta t$ unt
 
 ### Kozeny-Carman Permeability and Terzaghi Consolidation
 
-How do rock porosity and poroelastic storage govern pore-pressure diffusion?
-The short answer: matrix permeability increases cubically with porosity via the Kozeny-Carman law, and coupling Darcy flow to Biot poroelastic compressibility produces diffusive Terzaghi pore-pressure relaxation ([Carman, 1937](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport); [Terzaghi, 1925](../reference/bibliography.md#Primary-References); [Wang, 2000](../reference/bibliography.md#Primary-References)).
+Matrix permeability increases cubically with porosity under the Kozeny-Carman relation, and coupling Darcy percolation to Biot poroelastic storage produces diffusive Terzaghi pore-pressure consolidation ([Carman, 1937](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport); [Terzaghi, 1925](../reference/bibliography.md#Primary-References); [Wang, 2000](../reference/bibliography.md#Primary-References)).
 
 In `kphi`, rock permeability $k(\phi)$ in $\text{m}^2$ scales from reference permeability $k_{\phi 0}$ (`materials.kphim0`) at reference porosity $\phi_0 = 0.20$:
 
@@ -109,8 +107,9 @@ $$c_v = \frac{k(\phi)}{\eta_f S}, \qquad S = \frac{\beta_d K_\mathrm{BW}}{B}$$
 
 ### Tensile Hydrofracture Regularization and Surface Venting
 
-What happens when rapid dehydration or heating raises pore pressure past the tensile strength of the rock?
-The short answer: when `poroelasticity.hydrofracture = true` (default `false`) and tensile fluid overpressure satisfies $-P_\mathrm{eff} - \sigma_t > 0$, `Erebus.jl` boosts Darcy permeability up to a ceiling $k_\max$ using an optional $C^1$ quadratic onset ramp and resistance under-relaxation, routing fluid outward to surface vents.
+What happens when rapid dehydration or heating drives pore pressure past the tensile strength of the rock?
+Once tensile fluid overpressure satisfies $-P_\mathrm{eff} - \sigma_t > 0$ under `poroelasticity.hydrofracture = true` (default `false`), Darcy permeability rises up to a ceiling $k_\max$.
+An optional $C^1$ quadratic onset ramp and resistance under-relaxation stabilize fracture opening and route excess fluid outward to surface vents.
 
 At each Darcy face, basic-node tensile strength `grids.TEN` (`materials.tenssolidm`, default $6\times 10^7\;\text{Pa}$, filled with $10^7\;\text{Pa}$ on empty nodes) sets $\sigma_t$ against face Terzaghi pressure $P_\mathrm{eff} = P_t - P_f$.
 For normalized overpressure $x = (-P_\mathrm{eff} - \sigma_t)/\sigma_t$ and ramp width $\delta \in [0, 1]$ (`poroelasticity.ramp_width`, default $0.0$), `hydrofracture_overpressure_ramp` evaluates:
@@ -130,8 +129,8 @@ At the planetary surface, outward Darcy venting (`venting.mode = :darcy_sink` by
 
 ### Porous Rayleigh-Darcy and Open-Water Rayleigh Scaling
 
-How does `Erebus.jl` capture convective heat transport when hydrothermal plumes are narrower than the grid cell size $\Delta x$?
-The short answer: when `hydrothermal.active = true` (default `false`), `Erebus.jl` multiplies marker conductive conductivity $k_\mathrm{cond}$ by a Nusselt number $Nu$ that blends linear porous Rayleigh-Darcy scaling at low porosity with turbulent $Ra^{1/3}$ boundary-layer scaling in high-porosity slurries and oceans.
+The staggered grid cannot resolve hydrothermal plumes narrower than the cell spacing $\Delta x$.
+Subgrid hydrothermal convection (`hydrothermal.active = true`, default `false`) multiplies marker conductive conductivity $k_\mathrm{cond}$ by a Nusselt number $Nu$ blending linear porous Rayleigh-Darcy scaling at low porosity with turbulent $Ra^{1/3}$ boundary-layer scaling in high-porosity slurries and oceans.
 
 Using `[hydrothermal]` fluid parameters (`rho_fluid_ref = 1000 kg/m^3`, `alpha_fluid = 2e-4 K^-1`, `T_surface_ref = 273.15 K`, `cp_fluid = 4184 J/(kg K)`, and `k_fluid_ref = 0.6 W/(m K)`, distinct from `materials.kfluidm = 50`), `compute_fluid_viscosity` references $\mu_f$ to `mu_fluid_ref = 1e-3 Pa s` at `T_surface_ref = 273.15 K` (giving $0.637\;\text{mPa}\cdot\text{s}$ at $293.15\;\text{K}$).
 With $\Delta T = \max(0, T - T_{\mathrm{surface\_ref}})$ over layer thickness $H$, porous Rayleigh-Darcy number $Ra_m$ and free-fluid Rayleigh number $Ra$ are ([Horton and Rogers, 1945](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport); [Lapwood, 1948](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport); [Kraichnan, 1962](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport); [Howard, 1966](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport)):
@@ -149,9 +148,8 @@ For $\phi \in [\phi_\mathrm{start}, \phi_\mathrm{end}] = [0.30, 0.70]$, cubic sm
 
 ### Radial Gravity, Cell-Péclet Damping, and Marker Conductivity Memory
 
-How does the subgrid closure avoid singularities at $r = 0$, double-counting resolved Darcy plumes, or oscillating between time steps?
-The short answer: local radial gravity vanishes smoothly at the planetesimal centre.
-A cell-Péclet weight turns off the subgrid boost wherever the staggered grid already resolves Darcy advection, and per-marker memory `k_hydro_m` under-relaxes conductivity between steps ([Hydrothermal Convection Benchmark](../reference/benchmarks/hydrothermal_convection.md)).
+Five regularizations keep subgrid hydrothermal conductivity free of centre singularities at $r = 0$, double counting with resolved Darcy plumes, and step-to-step oscillation.
+Local radial gravity vanishes smoothly at the planetesimal centre, a cell-Péclet weight suppresses the subgrid Nusselt factor wherever the grid resolves Darcy advection, and per-marker memory `k_hydro_m` under-relaxes effective conductivity between steps ([Hydrothermal Convection Benchmark](../reference/benchmarks/hydrothermal_convection.md)).
 
 Five physical regularizations govern effective marker conductivity $k_\mathrm{eff}$:
 1. **Dynamic radial gravity (`dynamic_gravity = true`).** Scales surface gravity $g_\mathrm{surf} = G M_\mathrm{planet}/R_\mathrm{planet}^2$ (falling back to `hydrothermal.gravity = 0.5 m/s^2`) linearly inside the body, $g(r) = g_\mathrm{surf}(r/R_\mathrm{planet})$ for $r \le R_\mathrm{planet}$ and $g_\mathrm{surf}(R_\mathrm{planet}/r)^2$ for $r > R_\mathrm{planet}$, so $g(0) = 0$ and $Ra_m, Ra \to 0$ smoothly at the centre.

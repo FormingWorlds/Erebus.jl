@@ -1,8 +1,7 @@
 # Governing Equations
 
-Which partial differential equations and constitutive laws does `Erebus.jl` solve, and what does each term represent physically?
-A planetesimal consists of porous silicate rock and metallic iron hosting pore ice, liquid water, or melt.
-The code balances four coupled fields: mechanical force on the rock matrix, Darcy flow of pore fluid, thermal energy, and self-gravity.
+A warming planetesimal consists of porous silicate rock and metallic iron hosting pore ice, liquid water, or melt.
+`Erebus.jl` evolves this mixture by solving four coupled conservation and field equations: mechanical force balance on the rock matrix, Darcy percolation of pore fluid, thermal energy conservation, and self-gravity.
 
 Spatial stencils and Marker-in-Cell projections appear in [Discretization & Numerics](discretization_numerics.md), and sparse direct and Krylov linear solvers appear in [Linear System Solvers](linear_solvers.md).
 Hydrothermal closures appear in [Ice, Hydration & Hydrothermal Flow](hydration_and_hydrothermal.md), while melting, two-phase compaction, and core segregation appear in [Silicate Melting & Soft Turbulence](rock_melting.md), [Magma Ascent & Matrix Compaction](magma_compaction.md), and [Iron Core Formation & Metal Segregation](core_formation.md).
@@ -13,9 +12,8 @@ Hydrothermal closures appear in [Ice, Hydration & Hydrothermal Flow](hydration_a
 
 ### Solid Momentum and Mass Continuity
 
-How do gravity and pore pressure deform a fluid-saturated porous planetesimal?
-The short answer: rock creeps slowly so inertia is negligible (Reynolds number $\mathrm{Re} \ll 1$), and total pressure gradients plus deviatoric matrix stresses balance self-gravity.
-Solid velocity divergence follows viscous pore compaction, poroelastic compression, and mineral reaction volume change ([Gerya, 2019](../reference/bibliography.md#Primary-References)).
+Slow rock creep makes inertia negligible (Reynolds number $\mathrm{Re} \ll 1$).
+Total pressure gradients and deviatoric matrix stresses balance self-gravity, while solid velocity divergence tracks viscous pore compaction, poroelastic compression, and mineral reaction volume change ([Gerya, 2019](../reference/bibliography.md#Primary-References)).
 
 Let $\sigma'_{ij}$ in $\text{Pa}$ be the solid deviatoric stress tensor, $P_t$ in $\text{Pa}$ the total mixture pressure, $\phi$ the dimensionless rock pore fraction, $\rho_s$ and $\rho_f$ in $\text{kg/m}^3$ the solid grain and pore-fluid densities, and $g_i$ in $\text{m/s}^2$ the gravitational acceleration vector.
 With bulk mixture density $\rho_\mathrm{total} = (1 - \phi)\rho_s + \phi\rho_f$, mixture momentum balance satisfies:
@@ -34,8 +32,8 @@ The reaction solid volume-source rate $\mathrm{DMP}$ in $\text{s}^{-1}$ enters u
 
 ### Darcy Pore-Fluid Flux and Fluid Continuity
 
-How does liquid water percolate through the deforming rock matrix?
-The short answer: pore fluid filters relative to the solid matrix under Darcy's law, driven by pore-pressure gradients and thermal buoyancy, while fluid continuity balances Darcy divergence against viscous pore closure, poroelastic storage, and dehydration water release.
+Pore fluid filters relative to the deforming solid matrix under Darcy's law, driven by pore-pressure gradients and thermal buoyancy.
+Fluid mass continuity balances Darcy flux divergence against viscous pore closure, poroelastic storage, and dehydration water release.
 
 Let $\mathbf{q}_D = \phi(\mathbf{v}_f - \mathbf{v}_s)$ in $\text{m/s}$ be the Darcy discharge flux, $k_\phi$ in $\text{m}^2$ the matrix permeability (`kphi`), and $\eta_f(T)$ in $\text{Pa}\cdot\text{s}$ the dynamic fluid viscosity (`compute_fluid_viscosity`).
 Percolation relative to the solid matrix follows Darcy's law:
@@ -66,8 +64,8 @@ When `reaction.fluid_overpressure_coupling = false`, the Darcy continuity row om
 
 ### Linear Poroelastic Coefficients
 
-How do solid-grain and pore-fluid compressibilities couple mechanical confining pressure to pore pressure?
-The short answer: linear Biot poroelasticity maps grain compressibility $\beta_s$, fluid compressibility $\beta_f$, and elastic shear modulus $G$ into three bounded coefficients ($\beta_d, K_\mathrm{BW}, B$) evaluated on porosity clamped to $[\phi_\min, \phi_\max]$ ([Wang, 2000](../reference/bibliography.md#Primary-References)).
+Linear Biot poroelasticity couples confining-pressure changes to pore-pressure changes through grain compressibility $\beta_s$, fluid compressibility $\beta_f$, and elastic shear modulus $G$.
+Evaluating the Biot relations on porosity clamped to $[\phi_\min, \phi_\max]$ defines three bounded coefficients ($\beta_d, K_\mathrm{BW}, B$) ([Wang, 2000](../reference/bibliography.md#Primary-References)).
 
 With elastic pore compliance $\beta_\phi = \phi / G$ in $\text{Pa}^{-1}$ (`materials.gggsolidm`), drained skeletal compressibility $\beta_d$ in $\text{Pa}^{-1}$ under constant pore pressure is:
 
@@ -89,8 +87,8 @@ Clamping $\phi$ to $[\texttt{poroelasticity.phimin}, \texttt{poroelasticity.phim
 
 ### Terzaghi Effective Stress, Plastic Yield, and Maxwell Viscoelasticity
 
-When does porous rock deform elastically, creep viscously, shear plastically, or crack under fluid overpressure?
-The short answer: Terzaghi effective pressure $P_\mathrm{eff} = P_t - P_f$ controls both Mohr-Coulomb shear yielding and tensile hydrofracture, while a discrete Maxwell constitutive law combines elastic shear memory with viscous and plastic flow ([Terzaghi, 1925](../reference/bibliography.md#Primary-References); [Gerya, 2019](../reference/bibliography.md#Primary-References)).
+The difference between total pressure and pore-fluid pressure sets both the Mohr-Coulomb shear-yield stress and the tensile hydrofracture threshold of porous rock.
+A discrete Maxwell constitutive law combines elastic shear memory with viscous and plastic deformation ([Terzaghi, 1925](../reference/bibliography.md#Primary-References); [Gerya, 2019](../reference/bibliography.md#Primary-References)).
 
 With solid-skeleton pressure $P_s$ satisfying $P_t = (1 - \phi)P_s + \phi P_f$, Terzaghi effective pressure is $P_\mathrm{eff} = P_t - P_f = (1 - \phi)(P_s - P_f)$, and the effective stress tensor is $\sigma'^{\mathrm{eff}}_{ij} = \sigma'_{ij} - P_\mathrm{eff}\delta_{ij}$.
 Shear failure follows the Drucker-Prager / Mohr-Coulomb yield envelope for second stress invariant $\sigma_\mathrm{II}$ in $\text{Pa}$:
@@ -114,8 +112,7 @@ $$\sigma'_{ij} = 2\eta_\mathrm{eff}\dot{\varepsilon}'_{ij} + Z_\mathrm{visc}\sig
 
 ## Thermal Energy Conservation
 
-How does `Erebus.jl` evolve temperature across conduction, fluid flow, decay heating, and phase transitions?
-The short answer: an implicit finite-difference heat solver balances conductive flux divergence against upwind Darcy heat advection, short-lived radionuclide decay, mechanical dissipation, and phase-change enthalpy terms.
+Temperature evolves under an implicit finite-difference energy balance coupling conductive heat-flux divergence to upwind Darcy heat advection, short-lived radionuclide decay, mechanical dissipation, and phase-change enthalpy sources.
 
 With bulk specific heat capacity $c_p$ in $\text{J/(kg}\cdot\text{K)}$ (including silicate apparent latent heat capacity) and thermal conductivity $k$ in $\text{W/(m}\cdot\text{K)}$, energy conservation reads:
 
@@ -132,8 +129,8 @@ Each volumetric source on the right-hand side carries units of $\text{W/m}^3$:
 
 ### Radiogenic Decay Kinetics
 
-How are $^{26}\mathrm{Al}$ and $^{60}\mathrm{Fe}$ decay powers distributed between silicate rock and metallic iron?
-The short answer: specific powers referenced to bulk CI chondrite (iron mass fraction $X_\mathrm{CI} = 0.182$) place all $^{26}\mathrm{Al}$ in silicate and split $^{60}\mathrm{Fe}$ between metal and oxidized silicate iron, integrated analytically over each time step.
+`Erebus.jl` places all short-lived $^{26}\mathrm{Al}$ in silicate and splits $^{60}\mathrm{Fe}$ between metallic iron and oxidized silicate iron.
+Both budgets refer to a bulk CI chondrite with iron mass fraction $X_\mathrm{CI} = 0.182$, and both decay rates are integrated analytically over each time step.
 
 With host-element abundance $f_i$ in $\text{kg}^{-1}$, initial isotopic ratio $r_{i,0}$, decay energy $E_i$ in $\text{J}$, and mean lifetime $\tau_i = t_{1/2,i}/\ln 2$ in $\text{s}$, bulk CI specific power $Q_i(t)$ in $\text{W/kg}$ at time $t$ after Calcium-Aluminium-rich Inclusions (CAIs) is:
 
@@ -153,8 +150,8 @@ $$\overline{Q}_i(t_n, \Delta t) = Q_i(t_n)\,\frac{1 - \exp(-\Delta t/\tau_i)}{\D
 
 ### Radiogenic Power Under Silicate Hydration
 
-Why does `Erebus.jl` scale marker radiogenic heating by an anhydrous volume factor during serpentinization?
-The short answer: binding pore water into serpentine swells solid grain volume without adding $^{26}\mathrm{Al}$ or $^{60}\mathrm{Fe}$ atoms or renormalizing `Xfe_bulk`.
+Why must marker radiogenic heating scale by an anhydrous volume factor during serpentinization?
+Binding pore water into serpentine swells solid grain volume without adding $^{26}\mathrm{Al}$ or $^{60}\mathrm{Fe}$ atoms or renormalizing `Xfe_bulk`.
 Multiplying solid grain power by the anhydrous volume share keeps the decay power of each Lagrangian rock parcel invariant ([Kimura et al., 2026](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport)).
 
 In `radiogenic_heating!`, a rock marker with porosity $\phi$ (or dry porosity $\phi_d$ under `porosity.model = :henke2012`), metal volume fraction $\phi_\mathrm{fe}$ (`Xfe_bulk[m]`), wet silicate molar fraction $X_W^s$, silicate density $\rho_s$ (`materials.rhosolidm`, default $3300\;\text{kg/m}^3$), metal density $\rho_\mathrm{metal}$ (`coreformation.rho_metal`), and pore-fluid heating $H_{r,\mathrm{fluid}}$ (`0` by default) evaluates:
@@ -172,8 +169,8 @@ Three body-level limits apply:
 
 ### Pore-Ice Fusion and Mineral Reaction Enthalpy
 
-How do $273\;\text{K}$ ice melting and serpentine reactions exchange latent heat with the temperature field?
-The short answer: pore-ice melting absorbs conservative enthalpy increments across a narrow $2\;\text{K}$ temperature ramp, while reversible olivine hydration and serpentine dehydration release or consume reaction enthalpy proportional to the water-rock mass transfer rate.
+Pore-ice melting absorbs conservative enthalpy increments over a narrow $2\;\text{K}$ temperature ramp above $273\;\text{K}$.
+Reversible olivine hydration and serpentine dehydration release or consume reaction enthalpy proportional to the water-rock mass transfer rate.
 
 Across $[T_\mathrm{melt}, T_\mathrm{melt} + \Delta T_\mathrm{ice}]$ (`tmfluidphase = 273.0 K`, `dT_ice = 2.0 K`), liquid pore-water fraction is $f_\mathrm{liq}(T) = \mathrm{clamp}((T - T_\mathrm{melt})/\Delta T_\mathrm{ice}, 0, 1)$.
 When `thermodynamics.ice_latent_heat = true` (inactive under `porosity.model = :henke2012`), each pressure node with rock porosity $\phi_\mathrm{rock}^n$, ice density $\rho_\mathrm{ice}$ (`thermodynamics.rho_ice`, default $1000\;\text{kg/m}^3$), and latent heat $L_f = 3.3355\times 10^5\;\text{J/kg}$ (`thermodynamics.Lᶠ`) applies:
@@ -191,8 +188,8 @@ Full Clapeyron equilibrium curves, `:univariant` versus `:solid_solution` thermo
 
 ### Spherical Conduction Metric and Surface Radiation
 
-How does a 2-D Cartesian heat stencil reproduce 3-D spherical radial cooling and radiative heat loss to space?
-The short answer: adding the geometric radial curvature source $Q_\mathrm{metric}$ converts the 2-D Laplacian into the 3-D spherical radial heat operator, while a linearized Stefan-Boltzmann harmonic face conductivity couples rock cells implicitly to disk gas.
+A 2-D Cartesian heat stencil omits the radial spherical area-expansion term of a 3-D sphere.
+Adding the geometric curvature source $Q_\mathrm{metric}$ recovers the 3-D spherical radial heat operator, while a linearized Stefan-Boltzmann harmonic face conductivity couples surface rock cells implicitly to disk gas.
 
 In radial symmetry about $(x_c, y_c)$, 3-D spherical heat-flux divergence $\partial_r q_r + (2/r)q_r$ exceeds 2-D Cartesian divergence $\partial_r q_r + (1/r)q_r$ by $(1/r)q_r = -(k/r)\partial_r T$.
 With `geometry.spherical_metric = true`, `Erebus.jl` adds the regularized curvature source at $r_\mathrm{eff} = \sqrt{(x - x_c)^2 + (y - y_c)^2 + \epsilon_r^2}$, where $\epsilon_r = \texttt{geometry.metric\_regularization\_cells}\cdot\min(\Delta x, \Delta y)$ (default $0.5$ cells):
@@ -212,8 +209,8 @@ $$k_\mathrm{interface}^\mathrm{eff} = \frac{2 k_\mathrm{rock} h_\mathrm{rad} \De
 
 ### Core and Silicate Melt Drift-Flux Equations
 
-How do dense liquid metal and buoyant silicate melt migrate without destabilizing the Stokes-Darcy matrix?
-The short answer: operator-split finite-volume drift-flux transport moves molten metal and silicate melt relative to the deforming matrix, depositing gravitational potential energy and pairwise donor-receiver sensible heat into the thermal solve.
+Dense molten metal and buoyant silicate melt segregate relative to the deforming rock matrix through operator-split finite-volume drift-flux steps rather than extra momentum rows in the Stokes-Darcy matrix.
+Migrating phases add gravitational dissipation heat and pairwise donor-receiver sensible enthalpy to the thermal solve.
 
 For molten metal volume fraction $\phi_m$ moving at bulk matrix velocity $\mathbf{v}_\mathrm{matrix}$ and relative segregation velocity $\mathbf{v}_\mathrm{seg}$ in $\text{m/s}$, volume conservation reads:
 
@@ -230,8 +227,8 @@ When migrating melt of mass $m_\mathrm{melt,in}$ and heat capacity $c_{p,\mathrm
 
 ### Two-Dimensional Poisson Self-Gravity
 
-When is the 2-D Cartesian Poisson gravity solver exact, and why does it overpredict gravity above a dense core?
-The short answer: scaling density by $2/3$ in the 2-D Poisson equation matches the interior radial gravity of a uniform 3-D sphere, whereas cylindrical $1/r$ decay outside a dense central core overpredicts differentiated surface gravity ([Gerya, 2019](../reference/bibliography.md#Primary-References)).
+Scaling density by $2/3$ in the 2-D Cartesian Poisson equation matches the interior radial gravity of a uniform 3-D sphere.
+Outside a dense central core, the 2-D potential decays as $1/r$ instead of $1/r^2$, overpredicting surface gravity on differentiated bodies ([Gerya, 2019](../reference/bibliography.md#Primary-References)).
 
 When `geometry.gravity_mode = :poisson2d` (intended for 2-D planar disks with `geometry.spherical_metric = false`), `solve_gravity!` solves for gravitational potential $\Phi$ in $\text{m}^2/\text{s}^2$ with Newtonian constant $G$:
 
@@ -248,8 +245,8 @@ The core-excess gravity term scales $R/r_c$ times larger than in 3-D; for $r_c =
 
 ### Three-Dimensional Enclosed-Mass Self-Gravity
 
-How does the default `:enclosed_mass` solver compute 3-D spherical gravity without spurious grid circulation or rigid body drift?
-The short answer: it integrates 3-D spherical shell mass from markers into radial bins, integrates potential $\Phi(r)$ inward so discrete staggered gradients have zero curl, and subtracts any net 2-D body-force acceleration caused by non-radial mass asymmetries.
+The default `:enclosed_mass` gravity solver integrates 3-D spherical shell mass from markers into radial bins and integrates potential $\Phi(r)$ inward so discrete staggered gradients have zero curl.
+It then subtracts any net 2-D body-force acceleration from non-radial mass asymmetries.
 
 By default (`geometry.gravity_mode = :enclosed_mass`), rock markers (`tm < 3`) with area $A_m$ and spherical weight $2r_m$ accumulate into $N_r = \texttt{geometry.gravity\_nr\_factor} \times N_x$ radial bins up to radius $R$:
 

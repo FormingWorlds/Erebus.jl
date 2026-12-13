@@ -685,6 +685,91 @@ end
                 ["missing:missing.md", "anchor:ok.md#Wrong-Anchor", "self:#No-Such"]
         end
 
+        # Explanation section-lead variation guard across all docs/src/explanations/*.md pages
+        strip_non_prose_qmarks(line::AbstractString) = begin
+            t = replace(line, r"`[^`]*`" => "")
+            t = replace(t, r"\$[^$]*\$" => "")
+            t = replace(t, r"\]\([^)]*\)" => "]")
+            replace(t, r"https?://\S+" => "")
+        end
+        explanation_opener_violations(md_text::AbstractString) = begin
+            errs = String[]
+            n_short = count(
+                _ -> true,
+                eachmatch(r"(?i)\b(?:the\s+)?short\s+answer\s*[:\-]", md_text),
+            )
+            n_short > 0 && push!(errs, "short_answer:$(n_short)")
+            fence_marker = ""
+            in_lead = false
+            lead_has_question = false
+            in_admonition = false
+            n_questions = 0
+            flush_lead!() = begin
+                if in_lead && lead_has_question
+                    n_questions += 1
+                end
+                in_lead = false
+                lead_has_question = false
+            end
+            for raw_line in split(md_text, '\n')
+                s = strip(raw_line)
+                if isempty(fence_marker)
+                    if startswith(s, "```") || startswith(s, "~~~")
+                        flush_lead!()
+                        in_admonition = false
+                        fence_marker = startswith(s, "```") ? "```" : "~~~"
+                        continue
+                    end
+                else
+                    startswith(s, fence_marker) && (fence_marker = "")
+                    continue
+                end
+                if in_admonition
+                    if isempty(s) || startswith(raw_line, "    ")
+                        continue
+                    end
+                    in_admonition = false
+                end
+                if startswith(s, "!!!")
+                    flush_lead!()
+                    in_admonition = true
+                    continue
+                end
+                if startswith(s, "#")
+                    flush_lead!()
+                    in_lead = true
+                    lead_has_question = occursin('?', strip_non_prose_qmarks(s))
+                    continue
+                end
+                if isempty(s)
+                    flush_lead!()
+                    continue
+                end
+                if in_lead
+                    startswith(s, "<") && continue
+                    occursin('?', strip_non_prose_qmarks(s)) &&
+                        (lead_has_question = true)
+                end
+            end
+            flush_lead!()
+            n_questions > 1 && push!(errs, "question_openers:$(n_questions)")
+            errs
+        end
+        @test isempty(
+            explanation_opener_violations(
+                "# Page\nPlain lead with `?` and [link](https://x.org/a?b=1) and \$f(x)?\$.\n\n## Sec A\nWhy does rock melt?\nDirect summary.\n\n## Sec B\n```julia\n# Not a heading?\nWhy inside code?\n```\n~~~text\n# Tilde heading?\nWhy inside tilde?\n~~~\n!!! note \"Box?\"\n    Why inside box?\nDeclarative summary mentioning the short answer without a prefix or xshort answer: token.\n",
+            ),
+        )
+        @test explanation_opener_violations("# P\nShort answer: X.\n") == ["short_answer:1"]
+        @test explanation_opener_violations("# P\nThe short answer - X.\n") ==
+            ["short_answer:1"]
+        @test explanation_opener_violations(
+            "# P\nSentence one.\nWhy on line two?\n\n## B\n(Why in parens?)\n"
+        ) == ["question_openers:2"]
+        @test explanation_opener_violations(
+            "# Heading question?\nDeclarative.\n\n## B\n[Why in link text?](u)\n"
+        ) == ["question_openers:2"]
+
         # Every relative/deployed Markdown/SVG target, #Anchor, `src/...jl` path, and `section.field` config key resolves
         modernized_pages = (
             "docs/src/index.md",
@@ -711,6 +796,11 @@ end
                 read(joinpath(repo_root, "docs/src/reference/symbols.md"), String)
             ),
         )
+        for exp_file in sort(readdir(joinpath(repo_root, "docs", "src", "explanations")))
+            endswith(exp_file, ".md") || continue
+            exp_path = joinpath(repo_root, "docs", "src", "explanations", exp_file)
+            @test explanation_opener_violations(read(exp_path, String)) == String[]
+        end
         for rel_page in (modernized_pages..., inbound_caller_pages...)
             page_path = joinpath(repo_root, rel_page)
             @test isfile(page_path)
