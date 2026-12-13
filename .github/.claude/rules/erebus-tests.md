@@ -145,11 +145,11 @@ end
 
 Every physics module in `src/` must have a corresponding validation anchor page in `docs/src/validation/`:
 
-- `docs/src/validation/thermal_conduction.md`: Porous rock mixture models and geometric metric divergence.
-- `docs/src/validation/permeability.md`: Porosity-permeability relations and hydrofracture bounds.
-- `docs/src/validation/radionuclides.md`: Short-lived radionuclide heating and decay constants.
-- `docs/src/validation/fluid_viscosity.md`: Temperature-dependent viscosity and phase change boundaries.
-- `docs/src/validation/disk_radiation.md`: Protoplanetary disk evolution and surface radiative boundaries.
+- `docs/src/validation/thermal_conduction.md`: Spherical heat conduction and radiogenic decay heating.
+- `docs/src/validation/spherical_pressure_diffusion.md`: Porosity-permeability relations and poroelastic pressure relaxation.
+- `docs/src/validation/hydrothermal_flow.md`: Temperature-dependent fluid viscosity and coupled Rayleigh-Darcy convection.
+- `docs/src/validation/ice_hydration.md`: Pore-ice fusion, serpentine hydration, and prograde dehydration plateaus.
+- `docs/src/validation/accretion_telescoping.md`: Progressive planetesimal accretion and telescoping grid conservation.
 
 Each validation page must list:
 1. Full literature reference with verified DOI.

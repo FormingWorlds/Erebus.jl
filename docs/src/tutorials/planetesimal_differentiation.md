@@ -7,10 +7,10 @@ This tutorial walks through modeling the complete differentiation of an early pl
 ## Physical Overview
 
 We model a planetesimal with radius $R_{\text{planet}} = 50\,000\text{ m}$ ($100\text{ km}$ diameter) in a $140\,000\text{ m} \times 140\,000\text{ m}$ Cartesian domain. The initial planetesimal represents a primordial carbonaceous mixture:
-- **Silicate rock matrix**: $\sim 50\text{ vol}\%$
-- **Water ice in pore network**: $\sim 30\text{ vol}\%$ ($\phi_0 = 0.30$)
-- **Dispersed Fe-FeS metal**: $\sim 20\text{ vol}\%$ ($X_{\text{fe,bulk}} = 0.20$)
-- **Initial temperature**: $T_0 = 150\text{ K}$ (or preheated to $1350\text{ K}$ in core segregation benchmarks)
+- Silicate rock matrix makes up $\sim 50\text{ vol}\%$.
+- Water ice in the pore network makes up $\sim 30\text{ vol}\%$ ($\phi_0 = 0.30$).
+- Dispersed Fe-FeS metal makes up $\sim 20\text{ vol}\%$ ($X_{\text{fe,bulk}} = 0.20$).
+- Initial temperature is $T_0 = 150\text{ K}$ (or preheated to $1350\text{ K}$ in core segregation checks).
 
 ```text
     Initial State (t = 0 Ma)              Differentiated State (t = 3.5 Ma)
@@ -43,7 +43,7 @@ When the deep interior exceeds $T = 273.15\text{ K}$, pore ice melts to liquid w
 
 ### 3. Hydrofracture Venting and Cryovolcanism ($0.5 \text{ to } 1.5\text{ Ma}$)
 
-Thermal expansion and prograde dehydration reactions generate high pore fluid pressures ($P_f$). When the effective pressure exceeds the tensile strength of the overlying cold rock lid ($P_t - P_f \le -\sigma_t$), hydraulic fractures breach the cold lid:
+Fluid heating and prograde dehydration reactions generate high pore fluid pressures ($P_f$). When the effective pressure exceeds the tensile strength of the overlying cold rock lid ($P_t - P_f \le -\sigma_t$), hydraulic fractures breach the cold lid:
 - Overpressured fluids discharge through surface fractures.
 - Sublimation latent cooling ($L_{\text{sub}} \approx 2.83\times 10^6\text{ J/kg}$) buffers surface temperatures against runaway heating.
 
@@ -263,7 +263,8 @@ To simulate the complete 0 to 3.5 Ma sequence from a primordial cold start:
 
 - [Iron Core Formation & Metal Segregation (Explanations)](../explanations/core_formation.md)
 - [Redox, Partitioning & Mineralogy (Explanations)](../explanations/redox_partitioning_mineralogy.md)
-- [Iron Core Formation Verification (Physics Function Reference)](../reference/benchmarks/core_formation.md)
+- [Core Formation (Validation)](../validation/core_formation.md)
+- [Volatile Transport, Partitioning & Escape (Validation)](../validation/volatile_transport.md)
 - [Silicate Melting & Soft Turbulence (Explanations)](../explanations/rock_melting.md)
 - [Volatile Solubility & Cold Venting (Explanations)](../explanations/degassing_and_venting.md)
 - [Atmospheres, Degassing & Escape (Explanations)](../explanations/atmospheric_coupling_and_escape.md)

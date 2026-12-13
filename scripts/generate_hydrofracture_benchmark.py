@@ -2,7 +2,7 @@
 """
 Generate verification benchmark figure for dynamic hydrofracturing permeability enhancement in Erebus.jl.
 
-Produces docs/src/assets/hydrofracture_verification.png (300 DPI) and .svg.
+Produces output_files/benchmarks/hydrofracture_verification.png (300 DPI) and .svg.
 Displays effective permeability response across compressive, tensile, and hydrofracture regimes.
 """
 
@@ -76,7 +76,7 @@ ax2.legend(loc='lower right', fontsize=8.5, framealpha=0.9)
 
 plt.tight_layout()
 
-out_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'docs', 'src', 'assets')
+out_dir = os.environ.get("EREBUS_BENCH_OUTDIR", os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "output_files", "benchmarks"))
 os.makedirs(out_dir, exist_ok=True)
 
 png_path = os.path.join(out_dir, 'hydrofracture_verification.png')

@@ -57,8 +57,14 @@ DATA_PATH = os.path.join(
     "output_files",
     "gravity_two_layer_benchmark_data.json",
 )
-ASSETS_DIR = os.path.join(os.path.dirname(__file__), "..", "docs", "src", "assets")
-OUTPUT_FILES_DIR = os.path.join(os.path.dirname(__file__), "..", "output_files")
+ASSETS_DIR = os.environ.get(
+    "EREBUS_BENCH_OUTDIR",
+    os.path.join(os.path.dirname(__file__), "..", "docs", "src", "assets"),
+)
+OUTPUT_FILES_DIR = os.environ.get(
+    "EREBUS_BENCH_OUTDIR",
+    os.path.join(os.path.dirname(__file__), "..", "output_files"),
+)
 
 
 def generate_benchmark_figure():
@@ -214,7 +220,6 @@ def generate_benchmark_figure():
     fig.tight_layout()
 
     fig.savefig(os.path.join(ASSETS_DIR, "gravity_two_layer_benchmark.png"), dpi=200)
-    fig.savefig(os.path.join(ASSETS_DIR, "gravity_two_layer_benchmark.pdf"))
     fig.savefig(
         os.path.join(OUTPUT_FILES_DIR, "gravity_two_layer_benchmark.png"), dpi=200
     )

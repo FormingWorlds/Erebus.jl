@@ -20,6 +20,9 @@ The mathematical foundations, constitutive formulations, and numerical technique
 - **Wang, H. F. (2000)**. *Theory of Linear Poroelasticity with Applications to Geomechanics and Hydrogeology*. Princeton University Press.  
   *Mathematical formulation of drained compressibility, Biot-Willis coupling, and Skempton coefficients.*
 
+- **Carslaw, H. S., & Jaeger, J. C. (1959)**. *Conduction of Heat in Solids* (2nd ed.). Clarendon Press, Oxford.
+  *Closed-form Fourier-series and error-function solutions for transient thermal diffusion in slabs, cylinders, and spheres.*
+
 - **Lichtenberg, T., Golabek, G. J., Burn, R., Meyer, M. R., Alibert, Y., Gerya, T. V., & Mordasini, C. (2019)**. A water budget dichotomy of rocky protoplanets from 26Al-heating. *Nature Astronomy*, 3(4), 307-313.  
   [https://doi.org/10.1038/s41550-018-0688-5](https://doi.org/10.1038/s41550-018-0688-5)  
   *Radionuclide heating budgets, dehydration kinetics, and volatile evolution in early Solar System planetesimals.*
@@ -133,6 +136,10 @@ The mathematical foundations, constitutive formulations, and numerical technique
 ---
 
 ## Silicate Melting and Magma Rheology
+
+- **Jaeger, J. C. (1957)**. The temperature in the neighborhood of a cooling intrusive sheet. *American Journal of Science*, 255(4), 306-318.
+  [https://doi.org/10.2475/ajs.255.4.306](https://doi.org/10.2475/ajs.255.4.306)
+  *Analytical error-function conduction benchmark for cooling magmatic sills and contact metamorphism.*
 
 - **Costa, A., Caricchi, L., & Bagdassarov, N. (2009)**. A model for the rheology of particle-bearing suspensions and partially molten rocks. *Geochemistry, Geophysics, Geosystems*, 10(3), Q03010.  
   [https://doi.org/10.1029/2008GC002138](https://doi.org/10.1029/2008GC002138)  

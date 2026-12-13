@@ -23,7 +23,7 @@ Because cell spacing never changes, thermal boundary-layer resolution, Courant-F
     In `src/telescoping.jl` and `src/simulation/steps/telescope_domain.jl` (`telescoping.active = false` by default), `should_telescope_domain` and `telescope_domain!` trigger when $R_\mathrm{check} > f_\mathrm{thresh}(x_\mathrm{size}/2)$ (`telescoping.r_threshold_fraction = 0.70`, capped at `max_telescope_levels = 10`, where $R_\mathrm{check}$ is the larger of current radius $R$ and the projected trial-step radius), updating $x_\mathrm{size}^\mathrm{new} = 2 x_\mathrm{size}$ and $N_x^\mathrm{new} = 2(N_x - 1) + 1$ while preserving the marker sub-lattice `(Nxmc, Nymc)` in `compute_telescoped_coordinates`.
     The check runs before `StepSnapshot` during active accretion and again after marker advection at [Stage 9](model_overview.md#Stages-7-to-10:-Marker-Updates,-Venting,-Advection,-and-Output).
 
-**Where this is checked.** `test/test_telescoping.jl`, [Telescoping Domain](../reference/benchmarks/telescoping_domain.md), and [Progressive Accretion & Domain Telescoping](../validation/accretion_telescoping.md#Zero-dimensional-accretion-laws,-pebble-transitions,-and-telescoping-invariants).
+**Where this is checked.** `test/test_telescoping.jl` and [Progressive Accretion & Domain Telescoping](../validation/accretion_telescoping.md#Zero-dimensional-accretion-laws,-pebble-transitions,-and-telescoping-invariants).
 
 ---
 

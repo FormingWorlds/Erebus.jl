@@ -2,7 +2,7 @@
 """
 Generate verification benchmark figure for temperature-dependent fluid viscosity in Erebus.jl.
 
-Produces docs/src/assets/fluid_viscosity_temperature.png (300 DPI) and .svg.
+Produces output_files/benchmarks/fluid_viscosity_temperature.png (300 DPI) and .svg.
 Compares Arrhenius parametrization against experimental liquid water viscosity (IAPWS standard).
 """
 
@@ -78,7 +78,7 @@ ax2.legend(loc='upper left', fontsize=8.5, framealpha=0.9)
 
 plt.tight_layout()
 
-out_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'docs', 'src', 'assets')
+out_dir = os.environ.get("EREBUS_BENCH_OUTDIR", os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "output_files", "benchmarks"))
 os.makedirs(out_dir, exist_ok=True)
 
 png_path = os.path.join(out_dir, 'fluid_viscosity_temperature.png')

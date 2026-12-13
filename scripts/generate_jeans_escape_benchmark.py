@@ -196,7 +196,10 @@ def generate_benchmark_figure(output_path):
 
 
 if __name__ == "__main__":
-    out_png = os.path.join(
-        os.path.dirname(__file__), "..", "docs", "src", "assets", "jeans_escape_benchmark.png"
+    bench_dir = os.environ.get(
+        "EREBUS_BENCH_OUTDIR",
+        os.path.join(os.path.dirname(__file__), "..", "output_files", "benchmarks"),
     )
+    os.makedirs(bench_dir, exist_ok=True)
+    out_png = os.path.join(bench_dir, "jeans_escape_benchmark.png")
     generate_benchmark_figure(out_png)

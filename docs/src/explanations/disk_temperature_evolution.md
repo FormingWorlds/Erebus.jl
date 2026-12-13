@@ -23,7 +23,7 @@ By default, time-dependent disk evolution is turned off and the ambient boundary
 !!! details "Configuration switches (`src/physics/disk_venting.jl`)"
     By default, `disk.enabled = false` and `disk.model = :fixed`, so `compute_disk_temperature` returns constant `disk.t_ambient = 170.0 K` (unknown `disk.model` symbols throw `ArgumentError` when `disk.enabled = true`).
 
-**Where this is checked.** `test/test_geometry_radiation.jl` and [Disk Radiation](../reference/benchmarks/disk_radiation.md).
+**Where this is checked.** `test/test_geometry_radiation.jl`.
 
 ---
 
@@ -45,7 +45,7 @@ For runs starting during protostellar infall, the two-stage buildup-and-clearing
     Under `disk.model = :class1_to_class2` (alias `:class0_to_class2`), `compute_disk_temperature` evaluates $T_\mathrm{disk} = \max(T_\mathrm{cloud}, [T_{\mathrm{eff,irr}}(t)^4 + \max(0, T_\mathrm{peak}^4 - T_\mathrm{irr}^4)f_\mathrm{acc}(t)]^{1/4})$ with $f_\mathrm{acc}(t) = (1 + \alpha/\gamma)(t/t_\mathrm{peak})^\alpha / [1 + (\alpha/\gamma)(t/t_\mathrm{peak})^{\alpha+\gamma}]$ (`disk.alpha = 2.0`, $f_\mathrm{acc} = 0$ for $t \le 0$) and envelope clearing $T_{\mathrm{eff,irr}}(t)^4 = T_\mathrm{cloud}^4 + (T_\mathrm{irr}^4 - T_\mathrm{cloud}^4)(1 - e^{-t/\tau_\star})$ ($\tau_\star = 0.8\,t_\mathrm{peak}$).
     Because $1 - e^{-1.25} \approx 0.7135 < 1$, incomplete envelope clearing at $t = t_\mathrm{peak}$ keeps $T_\mathrm{disk}(t_\mathrm{peak})$ slightly below $T_\mathrm{peak}$ whenever $T_\mathrm{peak} \ge T_\mathrm{irr} > T_\mathrm{cloud}$.
 
-**Where this is checked.** `test/test_geometry_radiation.jl` and [Disk Radiation](../reference/benchmarks/disk_radiation.md).
+**Where this is checked.** `test/test_geometry_radiation.jl`.
 
 ### Radial Scaling Laws and Water Snowline Tracking
 
@@ -63,7 +63,7 @@ Because non-monotonic infall heating can temporarily create an inner temperature
     Radial and stellar-mass power laws evaluate $T_\mathrm{irr} = 150.0(M_\star/M_\odot)^{0.25}(r/\text{AU})^{-3/7}\;\text{K}$ (`t_irr_1au`, `q_irr = 3/7`, `p_m_irr = 0.25`), $T_\mathrm{peak} = 520.0(M_\star/M_\odot)^{0.30}(r/\text{AU})^{-0.75}\;\text{K}$ (`t_peak_1au`, `q_visc = 0.75`, `p_m_visc = 0.30`), and $t_\mathrm{peak} = 0.12(M_\star/M_\odot)^{0.40}(r/\text{AU})^{0.25}\;\text{Myr}$ (`t_peak_time_1au_myr`, `p_r_t = 0.25`, `p_m_t = 0.40`).
     In `compute_snowline_radius`, 200 log-spaced radii from 100 AU down to 0.05 AU bracket the outermost crossing of $T_\mathrm{sub} = 170.0\;\text{K}$ (distinct from pebble condensation `accretion.T_snowline_cond = 160.0 K`), refined by bisection to $|T_\mathrm{mid} - T_\mathrm{sub}| < 10^{-4}$ or $\Delta r < 10^{-4}\;\text{AU}$.
 
-**Where this is checked.** `test/test_geometry_radiation.jl` and [Disk Radiation](../reference/benchmarks/disk_radiation.md).
+**Where this is checked.** `test/test_geometry_radiation.jl`.
 
 ---
 

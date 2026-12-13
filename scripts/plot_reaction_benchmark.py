@@ -153,8 +153,13 @@ png_path = os.path.join(out_dir, 'reaction_benchmark_summary.png')
 plt.savefig(png_path, dpi=300)
 print(f"Generated {png_path}")
 
-# Also save to docs assets if this is the 128x128 benchmark run
+# Also save to standalone benchmark output directory for the 128x128 benchmark run
 if "128" in out_dir:
-    docs_asset = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'docs', 'src', 'assets', 'hydrothermal_reaction_128.png')
-    plt.savefig(docs_asset, dpi=300)
-    print(f"Saved benchmark summary asset to {docs_asset}")
+    bench_dir = os.environ.get(
+        "EREBUS_BENCH_OUTDIR",
+        os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "output_files", "benchmarks"),
+    )
+    os.makedirs(bench_dir, exist_ok=True)
+    bench_out = os.path.join(bench_dir, "hydrothermal_reaction_128.png")
+    plt.savefig(bench_out, dpi=300)
+    print(f"Saved benchmark summary figure to {bench_out}")

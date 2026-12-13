@@ -133,8 +133,10 @@ if __name__ == '__main__':
 
     # Encode MP4 video with ffmpeg
     repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    mp4_out = os.path.join(repo_root, "docs", "src", "assets", f"{out_name}.mp4")
-    gif_out = os.path.join(repo_root, "docs", "src", "assets", f"{out_name}.gif")
+    bench_dir = os.environ.get("EREBUS_BENCH_OUTDIR", os.path.join(repo_root, "output_files", "benchmarks"))
+    os.makedirs(bench_dir, exist_ok=True)
+    mp4_out = os.path.join(bench_dir, f"{out_name}.mp4")
+    gif_out = os.path.join(bench_dir, f"{out_name}.gif")
     env = os.environ.copy()
     env["DYLD_FALLBACK_LIBRARY_PATH"] = "/opt/homebrew/Cellar/x265/4.2/lib"
     cmd_mp4 = [

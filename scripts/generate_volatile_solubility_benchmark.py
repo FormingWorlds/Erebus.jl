@@ -107,7 +107,7 @@ def compute_organic_nitrogen_yield(T_K, T_devol=550.0, delta_T=50.0):
 def main():
     """Generate multi-panel volatile solubility benchmark figure."""
     repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    out_dir = os.path.join(repo_root, "docs", "src", "assets")
+    out_dir = os.environ.get("EREBUS_BENCH_OUTDIR", os.path.join(repo_root, "output_files", "benchmarks"))
     os.makedirs(out_dir, exist_ok=True)
     out_fig = os.path.join(out_dir, "volatile_solubility_benchmark.png")
 

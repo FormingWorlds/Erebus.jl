@@ -43,7 +43,7 @@ Planetary embryo formation links dust coagulation in protoplanetary disks to the
 
 ### 1. Early Planetesimal Accretion (Safronov Collisional Regime)
 
-Growth starts with mutual collisions among planetesimals in the protoplanetary disk. For bodies smaller than the pebble accretion onset mass ($M < M_{\text{onset}}$), aerodynamic gas drag does not decelerate drifting pebbles within the Hill or Bondi sphere. Growth proceeds via gravitational cross-section focusing (Safronov 1972):
+Growth starts with mutual collisions among planetesimals in the protoplanetary disk. For bodies smaller than the pebble accretion onset mass ($M < M_{\text{onset}}$), aerodynamic gas drag does not decelerate drifting pebbles within the Hill or Bondi sphere. Growth proceeds via gravitational cross-section focusing ([Safronov, 1972](../reference/bibliography.md#Planetesimal-Accretion-and-Growth-Dynamics)):
 
 ```math
 \dot{M}_{\text{coll}} = \pi R^2 \Sigma_{\text{pl}} \Omega_K \left(1 + \frac{2 G M}{R \sigma_v^2}\right)
@@ -53,13 +53,13 @@ where $\Sigma_{\text{pl}}$ is the planetesimal swarm surface density, $\Omega_K$
 
 ### 2. Aerodynamic Pebble Accretion Onset and Growth
 
-When the planetesimal exceeds the aerodynamic onset mass (Visser & Ormel 2016):
+When the planetesimal exceeds the aerodynamic onset mass ([Visser and Ormel, 2016](../reference/bibliography.md#Planetesimal-Accretion-and-Growth-Dynamics)):
 
 ```math
 M_{\text{onset}} \approx \frac{\eta^3 v_K^3 \text{St}}{G \Omega_K}
 ```
 
-aerodynamic gas drag dissipates pebble orbital kinetic energy during flybys. The embryo enters Stage 2 runaway pebble accretion (Ormel & Klahr 2010; Lambrechts & Johansen 2012). At small mass, pebbles settle within the aerodynamic Bondi radius $R_B = G M / v_{\text{rel}}^2$, where $v_{\text{rel}}$ is the relative velocity between pebbles and the embryo. In contrast, atmospheric gas capture (Section 3) is governed by thermal Bondi capture $R_{B,\text{gas}} = G M / c_s^2$, defined with the local sound speed $c_s$. As mass increases past $M_{\text{trans}} \approx \sqrt{1/3} v_{\text{rel}}^3 / (G \Omega_K)$, the accretion radius transitions to the Hill regime $R_H \text{St}^{1/3}$.
+aerodynamic gas drag dissipates pebble orbital kinetic energy during flybys. The embryo enters Stage 2 runaway pebble accretion ([Ormel and Klahr, 2010](../reference/bibliography.md#Planetesimal-Accretion-and-Growth-Dynamics); [Lambrechts and Johansen, 2012](../reference/bibliography.md#Planetesimal-Accretion-and-Growth-Dynamics)). At small mass, pebbles settle within the aerodynamic Bondi radius $R_B = G M / v_{\text{rel}}^2$, where $v_{\text{rel}}$ is the relative velocity between pebbles and the embryo. In contrast, atmospheric gas capture (Section 3) is governed by thermal Bondi capture $R_{B,\text{gas}} = G M / c_s^2$, defined with the local sound speed $c_s$. As mass increases past $M_{\text{trans}} \approx \sqrt{1/3} v_{\text{rel}}^3 / (G \Omega_K)$, the accretion radius transitions to the Hill regime $R_H \text{St}^{1/3}$.
 
 ### 3. Protoplanetary Disk Gas Envelope Capture
 
@@ -69,7 +69,7 @@ The deepening gravity captures ambient nebular gas, forming a bound isothermal g
 R_{\text{capt}} = \min(R_B, R_H)
 ```
 
-Advective shear and convective recycling exchange envelope gas with the background disk on orbital timescales (Ormel et al. 2015):
+Advective shear and convective recycling exchange envelope gas with the background disk on orbital timescales ([Ormel et al., 2015](../reference/bibliography.md#Coupled-Atmospheres,-Gas-Envelopes,-and-Radiative-Equilibrium)):
 
 ```math
 M_{\text{env}} = \min\left(M_{\text{iso}}, f_{\text{rec}} \frac{4\pi}{3} R_{\text{capt}}^3 \rho_{\text{disk}}\right)
@@ -96,30 +96,17 @@ At epoch $t = \tau_{\text{disp}} = 2.0\text{ Ma}$, photoevaporation and stellar 
 
 ### 6. Late Giant Impacts, Core Segregation, and Hydrodynamic Escape
 
-Following gas disk clearing, accretion transitions to mutual embryo and planetesimal collisions in a gas-free environment (Stage 3). Fe-FeS liquid drains through solid silicates via Darcy percolation ($F_{\text{silicate}} \le 0.50$) and Stokes settling in the magma ocean ($F_{\text{silicate}} \ge 0.40$), assembling a central metallic core ($R_{\text{core}} \approx 350\text{ km}$). Concurrently, EUV-driven hydrodynamic crossover escape selectively depletes light volatiles ($\text{H}_2, \text{N}_2$) while retaining heavier constituents ($\text{CO}_2, \text{H}_2\text{O}$).
+Following gas disk clearing, accretion transitions to mutual embryo and planetesimal collisions in a gas-free environment (Stage 3). Fe-FeS liquid drains through solid silicates via Darcy percolation ($F_{\text{silicate}} \le 0.50$) and Stokes settling in the magma ocean ($F_{\text{silicate}} \ge 0.40$), assembling a central metallic core ($R_{\text{core}} \approx 350\text{ km}$). Concurrently, EUV-driven hydrodynamic crossover escape selectively depletes light volatiles ($\text{H}_2, \text{N}_2$) while retaining heavier constituents ($\text{CO}_2, \text{H}_2\text{O}$; [Zahnle and Kasting, 1986](../reference/bibliography.md#Coupled-Atmospheres,-Gas-Envelopes,-and-Radiative-Equilibrium)).
 
 ---
 
-## Benchmark Evolution Figures
+## Multi-Stage Evolution Summary Figure
 
-The figure below shows the synthesized multi-stage evolutionary sequence computed for the lunar growth configuration:
+The figure below shows the multi-stage evolutionary sequence computed for the lunar growth configuration:
 
 ![Flagship Tutorial: Growth to Lunar Mass](../assets/lunar_growth_tutorial.png)
 
-*Figure 1: Class C (Analytical / Empirical Reference Formulation): Analytical multi-stage evolutionary sequence from a 50 km planetesimal seed to a 1,737 km lunar embryo. The curves evaluate analytical trajectory equations in Python (`benchmarks/generate_lunar_growth_benchmarks.py`). 2D numerical solver integration is verified by the automated test suite. Panel (a) shows analytical radius and mass trajectories across the three accretion regimes (Safronov, pebble settling, and late giant impacts), along with telescoping grid doubling events (L1 through L6). Panel (b) illustrates thermal heating, Fe-FeS core segregation reaching a 350 km core, and magma ocean melt fraction. Panel (c) displays protoplanetary disk ambient pressure decay and gas envelope boil-off during disk dispersal at 2.0 Ma. Panel (d) traces cumulative retained versus escaped volatile inventories under hydrodynamic crossover escape.*
-
----
-
-## Validation and Provenance Summary
-
-| Attribute | Specification |
-|:---|:---|
-| **Target Physics / Diagnostic** | Multi-stage accretion ($50\text{ km} \to 1{,}737\text{ km}$), telescoping domain expansion, disk envelope boil-off, and crossover hydrodynamic escape |
-| **Reference Standard** | Safronov (1972); Lambrechts & Johansen (2012); Ormel et al. (2015); Visser & Ormel (2016); Zahnle & Kasting (1986) |
-| **Figure Provenance** | Class C (Analytical / Empirical Reference Formulation) |
-| **Generating Script** | `benchmarks/generate_lunar_growth_benchmarks.py` |
-| **Automated Verification Test** | `test/test_tutorial_lunar_growth.jl` |
-| **Quantitative Tolerance** | Mass conservation across telescoping levels $< 10^{-14}$; accretion regime boundary match $< 10^{-12}$ |
+*Figure 1: Analytical multi-stage evolutionary sequence from a 50 km planetesimal seed to a 1,737 km lunar embryo (analytical trajectory curves evaluated in `benchmarks/generate_lunar_growth_benchmarks.py`; `test/test_tutorial_lunar_growth.jl` verifies the TOML configuration values to `1e-12`, stage accretion-rate dispatch against `compute_safronov_accretion_rate` to `1e-10`, and a 2-step run that telescopes once to an `Nx = 65`, 280 km grid). Panel (a) shows radius and mass trajectories across the three accretion regimes (Safronov, pebble settling, and late giant impacts), along with telescoping grid doubling events (L1 through L6). Panel (b) shows thermal heating, Fe-FeS core segregation reaching a 350 km core, and magma-ocean melt fraction. Panel (c) shows protoplanetary disk ambient pressure decay and gas envelope boil-off during disk dispersal at 2.0 Ma. Panel (d) traces cumulative retained versus escaped volatile inventories under hydrodynamic crossover escape.*
 
 ---
 
@@ -276,14 +263,11 @@ println("Buffer Oxygen Shift:  $dO_buffer kg (log10 fO2 = $log10_fO2)")
 
 ---
 
-## References
+## Related Documentation
 
-- Alexander, C. M. O'D. et al. (2012). The Provenance of Carbonaceous Chondrites. *Science*, 337(6095), 721-723. [doi:10.1126/science.1223474](https://doi.org/10.1126/science.1223474)
-- Guillot, T. (2010). On the Radiative Equilibrium of Irradiated Planetary Atmospheres. *Astronomy & Astrophysics*, 520, A27. [doi:10.1051/0004-6361/200913396](https://doi.org/10.1051/0004-6361/200913396)
-- Johansen, A. & Lambrechts, M. (2017). Forming Planets by Pebble Accretion. *Annual Review of Earth and Planetary Sciences*, 45, 359-387. [doi:10.1146/annurev-earth-063016-020226](https://doi.org/10.1146/annurev-earth-063016-020226)
-- Lambrechts, M. & Johansen, A. (2012). Rapid Growth of Gas-Giant Cores by Pebble Accretion. *Astronomy & Astrophysics*, 544, A32. [doi:10.1051/0004-6361/201219127](https://doi.org/10.1051/0004-6361/201219127)
-- Ormel, C. W. & Klahr, H. H. (2010). The Effect of Gas Drag on the Growth of Protoplanets. Analytical Expressions for the Accretion of Small Bodies in Laminar Disks. *Astronomy & Astrophysics*, 520, A43. [doi:10.1051/0004-6361/201014903](https://doi.org/10.1051/0004-6361/201014903)
-- Ormel, C. W., Shi, J.-M., & Kuiper, R. (2015). Hydrodynamics of Embedded Planets' First Atmospheres. II. Rapid Gas Exchange with the Protoplanetary Disk. *Monthly Notices of the Royal Astronomical Society*, 447(4), 3512-3525. [doi:10.1093/mnras/stu2704](https://doi.org/10.1093/mnras/stu2704)
-- Safronov, V. S. (1972). *Evolution of the Protoplanetary Cloud and Formation of the Earth and Planets*. NASA TT F-677.
-- Visser, R. G. & Ormel, C. W. (2016). On the Growth of Pebble-Accreting Planetesimals. *Astronomy & Astrophysics*, 586, A66. [doi:10.1051/0004-6361/201527361](https://doi.org/10.1051/0004-6361/201527361)
-- Zahnle, K. J. & Kasting, J. F. (1986). Mass Fractionation during Transonic Escape and Implications for Planetesimal Atmospheres. *Icarus*, 68(3), 462-480. [doi:10.1016/0019-1035(86)90051-5](https://doi.org/10.1016/0019-1035(86)90051-5)
+- [Planetesimal Accretion Mechanics](../explanations/accretion_mechanics.md)
+- [Telescoping Domain Dynamics](../explanations/telescoping_domain.md)
+- [Atmospheres, Degassing & Escape](../explanations/atmospheric_coupling_and_escape.md)
+- [Progressive Accretion & Domain Telescoping (Validation)](../validation/accretion_telescoping.md)
+- [Volatile Transport, Partitioning & Escape (Validation)](../validation/volatile_transport.md)
+- [Bibliography and Citations](../reference/bibliography.md)

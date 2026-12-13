@@ -23,7 +23,7 @@ Tightly coupled dust ($\mathrm{St} \ll \alpha_\mathrm{turb}$) stays lofted throu
     In `src/accretion.jl` (`accretion.active = false` by default; `disk.orbital_distance_au` $= a$, `disk.stellar_mass_msun` $= M_\star$), $\Omega_K = \sqrt{GM_\star/a^3}$, $v_K = \sqrt{GM_\star/a}$, isothermal sound speed $c_s = \sqrt{k_B T_\mathrm{gas}/(\mu m_p)}$ ($\gamma = 1.0$, $\mu = 2.34$), and $H_g = c_s/\Omega_K$ set pressure-support parameter $\eta = 1.5(c_s/v_K)^2$ and headwind speed $v_\mathrm{hw} = \eta v_K = 1.5 c_s^2/v_K$.
     Defaults `stokes_number = 0.05`, `alpha_turbulence = 1.0e-3`, `Sigma_peb_0 = 50.0 kg/m^2`, and `p_peb = 1.0` set $\Sigma_\mathrm{peb}(a) = f_\mathrm{disk}\,\Sigma_{\mathrm{peb},0}(a/\text{AU})^{-p_\mathrm{peb}}$ and midplane density $\rho_\mathrm{peb} = \Sigma_\mathrm{peb}/(\sqrt{2\pi}H_\mathrm{peb})$, where `disk.dispersal_active = true` scales $f_\mathrm{disk} = \max(0, 1 - w_\mathrm{disp})$ (zeroed for $w_\mathrm{disp} \ge 1 - 10^{-4}$).
 
-**Where this is checked.** `test/test_accretion.jl`, [Planetesimal Accretion](../reference/benchmarks/planetesimal_accretion.md), and [Progressive Accretion & Domain Telescoping](../validation/accretion_telescoping.md#Zero-dimensional-accretion-laws,-pebble-transitions,-and-telescoping-invariants).
+**Where this is checked.** `test/test_accretion.jl` and [Progressive Accretion & Domain Telescoping](../validation/accretion_telescoping.md#Zero-dimensional-accretion-laws,-pebble-transitions,-and-telescoping-invariants).
 
 ---
 
@@ -48,7 +48,7 @@ Three-dimensional midplane capture applies while the capture cross-section fits 
     - `:safronov`: $\dot{M}_\mathrm{saf} = \pi R^2\Sigma_\mathrm{pl}\Omega_K(1 + 2\Theta)$ with Safronov number $\Theta = GM/(R\sigma_v^2)$ (`Sigma_pl_0 = 100.0 kg/m^2`, `v_disp_kms = 0.1 km/s`).
     - Analytical schedules: `:constant_rate` ($1.5\times 10^6\;\text{kg/s}$), `:linear_radius` ($5\times 10^{-10}\;\text{m/s}$), and `:exponential` ($\dot{M} = M/\tau_\mathrm{growth}$, `tau_growth_myr = 0.5 Myr`).
 
-**Where this is checked.** `test/test_accretion.jl` and [Planetesimal Accretion](../reference/benchmarks/planetesimal_accretion.md).
+**Where this is checked.** `test/test_accretion.jl` and [Progressive Accretion & Domain Telescoping](../validation/accretion_telescoping.md#Zero-dimensional-accretion-laws,-pebble-transitions,-and-telescoping-invariants).
 
 ### Aerodynamic Onset, Pebble Isolation, and Multi-Stage Growth
 
@@ -63,7 +63,7 @@ Cubic Hermite smoothing blends the accretion rate continuously across both mass 
     Unless overridden by finite `M_onset` or `M_iso` (`NaN` by default), $M_\mathrm{onset} = f_\mathrm{onset} v_\mathrm{hw}^3\,\mathrm{St}/(G\Omega_K)$ (`f_onset = 1.0`) and $M_\mathrm{iso} = f_\mathrm{iso} M_\star(c_s/v_K)^3$ (`f_iso = 0.5`).
     Under `accretion.mode = :multistage`, `stage1_mode` (`:safronov`), `stage2_mode` (`:pebble_auto`, adding $w_\mathrm{disp}\dot{M}_3$ during disk dispersal), and `stage3_mode` (`:safronov`) blend via cubic Hermite `smoothstep` (`transition_smoothing = true`, nominal half-width `transition_width` $= w_\mathrm{nom} = 0.10 \in [0, 0.5]$) in four cases: sharp switching when off or $w_\mathrm{nom} = 0$; Stage 1-to-2 only when $M_\mathrm{iso}$ is non-positive or `NaN`; direct Stage 1-to-3 around $M_\mathrm{iso}$ when $M_\mathrm{iso} \le M_\mathrm{onset}$; and two non-overlapping windows of half-width $w_\mathrm{eff} = \min(w_\mathrm{nom}, (M_\mathrm{iso} - M_\mathrm{onset})/[2(M_\mathrm{iso} + M_\mathrm{onset})])$ when $M_\mathrm{onset} < M_\mathrm{iso}$.
 
-**Where this is checked.** `test/test_multistage_accretion.jl`, [Multistage Accretion](../reference/benchmarks/multistage_accretion.md), and [Progressive Accretion & Domain Telescoping](../validation/accretion_telescoping.md#Zero-dimensional-accretion-laws,-pebble-transitions,-and-telescoping-invariants).
+**Where this is checked.** `test/test_multistage_accretion.jl` and [Progressive Accretion & Domain Telescoping](../validation/accretion_telescoping.md#Zero-dimensional-accretion-laws,-pebble-transitions,-and-telescoping-invariants).
 
 ---
 

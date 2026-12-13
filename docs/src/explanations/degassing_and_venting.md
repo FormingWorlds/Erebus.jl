@@ -51,7 +51,7 @@ Below the freezing point, pore ice acts as a stiff solid; above it, the liquid b
     Fluid density (`compute_mixture_fluid_density`) evaluates $\rho_\mathrm{fluid} = \rho_0[1 - \alpha_\mathrm{th}(T - T_\mathrm{ref}) + \beta_P(P - P_\mathrm{ref})](1 - c_{\mathrm{NH_3}} X_{\mathrm{NH_3}})$ with $\rho_0 = 1000\;\text{kg/m}^3$, $T_\mathrm{ref} = 293.15\;\text{K}$, $P_\mathrm{ref} = 10^5\;\text{Pa}$, $\alpha_\mathrm{th} = 2\times 10^{-4}\;\text{K}^{-1}$, $\beta_P = 4\times 10^{-10}\;\text{Pa}^{-1}$, and $c_{\mathrm{NH_3}} = 0.25$.
     Viscosity (`compute_mixture_fluid_viscosity`) returns $\eta_\mathrm{ice} = 10^{12}\;\text{Pa}\cdot\text{s}$ below $T_\mathrm{freeze}$ and $\eta_0\exp[(E_\mathrm{act}/R_\mathrm{gas})(T^{-1} - T_\mathrm{ref}^{-1})]$ above it ($\eta_0 = 10^{-3}\;\text{Pa}\cdot\text{s}$, $E_\mathrm{act} = 15\;\text{kJ/mol}$, yielding $2.89\times 10^{-3}\;\text{Pa}\cdot\text{s}$ at 250 K and $X_{\mathrm{NH_3}} = 0.20$).
 
-**Where this is checked.** `test/test_volatile_mixtures.jl` and [Volatile Mixtures](../reference/benchmarks/volatile_mixtures.md).
+**Where this is checked.** `test/test_volatile_mixtures.jl`.
 
 ### Refractory Dust Delivery and Organic Matter Pyrolysis
 
@@ -77,7 +77,7 @@ For runs where heating rates compete with reaction rates, an optional first-orde
     When `refractory.kinetics_active = true` (default `false`, active above `T_pyro_min = 300.0 K`), `step_refractory_pyrolysis_kinetic` integrates $X_{k,\mathrm{rem}} = X_k\exp(-k_k\Delta t)$ with $k_k = A_k\exp(-E_{a,k}/(R_\mathrm{gas}T))$, $A_\mathrm{C} = A_\mathrm{N} = A_\mathrm{H} = 10^{14}\;\text{s}^{-1}$, $E_{a,\mathrm{C}} = E_{a,\mathrm{N}} = 200\;\text{kJ/mol}$, and $E_{a,\mathrm{H}} = 180\;\text{kJ/mol}$ (clamped to zero for $E_{a,k}/(R_\mathrm{gas}T) > 700$).
     Endothermic reaction enthalpy $\Delta H_\mathrm{pyro} = -(\Delta C\,\Delta h_\mathrm{C} + \Delta N\,\Delta h_\mathrm{N} + \Delta H\,\Delta h_\mathrm{H}) \le 0$ (`dh_pyro_* = 5.0e5 J/kg`) maps onto nodal `DHP`.
 
-**Where this is checked.** `test/test_volatile_mixtures.jl` and [Volatile Mixtures](../reference/benchmarks/volatile_mixtures.md).
+**Where this is checked.** `test/test_volatile_mixtures.jl`.
 
 ---
 
@@ -111,7 +111,7 @@ Whenever carbon monoxide and carbon dioxide partial pressures reach graphite sta
     When `volatiles.carbon_active = true` (default `false`), `compute_carbon_solubility_melt` sums $X_\mathrm{C} = X_\mathrm{CO}(M_\mathrm{C}/M_\mathrm{CO}) + X_{\mathrm{CH_4}}(M_\mathrm{C}/M_{\mathrm{CH_4}}) + X_{\mathrm{CO_2}}(M_\mathrm{C}/M_{\mathrm{CO_2}})$ in ppmw from `co_law = :armstrong2015` ($\log_{10} X_\mathrm{CO} = -0.738 + 0.876\log_{10} p_{\mathrm{CO,bar}} - 5.44\times 10^{-5} P_\mathrm{tot,bar}$) or `:yoshioka2019_morb` ($10^4(M_\mathrm{CO}/M_\mathrm{C})\cdot 10^{-5.20 + 0.80\log_{10} p_{\mathrm{CO,bar}}}$), methane `:ardia2013` ($X_{\mathrm{CH_4}} = p_{\mathrm{CH_4,GPa}}\exp(4.93 - 1.93 P_\mathrm{tot,GPa})$), and carbonate `:dixon1995` ($x_{\mathrm{CO_2}} = 3.8\times 10^{-7} p_{\mathrm{CO_2,bar}}\exp[-23.0(p_{\mathrm{CO_2,bar}} - 1)/(83.15 T)]$, $X_{\mathrm{CO_2}} = 10^4\cdot 4400 x_{\mathrm{CO_2}}/(36.6 - 44 x_{\mathrm{CO_2}})$).
     With `volatiles.graphite_saturation = true` (default), `compute_graphite_saturation_fugacity` caps $\log_{10} f_\mathrm{CO}^{\max} = 5785/T + 4.545 + 0.5\log_{10} f_{\mathrm{O}_2}$ and $\log_{10} f_{\mathrm{CO_2}}^{\max} = 20590/T - 0.043 + \log_{10} f_{\mathrm{O}_2}$.
 
-**Where this is checked.** `test/test_volatile_solubility.jl`, `test/test_volatile_solubility_hcns.jl`, and [H-C-N-S Solubility](../reference/benchmarks/hcns_solubility.md).
+**Where this is checked.** `test/test_volatile_solubility.jl`, `test/test_volatile_solubility_hcns.jl`, and [Volatile Transport, Partitioning & Escape](../validation/volatile_transport.md#Zero-dimensional-solubility,-graphite-saturation,-and-crossover-escape).
 
 ### Nitrogen, Sulfur Saturation, and Gas-Phase Speciation
 
@@ -129,9 +129,9 @@ In the coexisting gas phase, homogeneous redox equilibria link ten C-H-N-O-S mol
 
     With `volatiles.sulfur_active = true` (default `false`), `:boulliung2023` evaluates $\log_{10} C_{\mathrm{S^{2-}}} = 0.225 - \mathcal{S}_\mathrm{melt}/T$ ($\mathcal{S}_\mathrm{melt} = 8045.75, 8921.09, 7842.5\;\text{K}$ for `:basalt`, `:andesite`, `:trachybasalt`, $S_\mathrm{ppmw} = 10^4 C_{\mathrm{S^{2-}}}\sqrt{p_{\mathrm{S_2,bar}}/f_{\mathrm{O}_2}}$, optional `include_sulfate = true`), and `:gaillard2022` evaluates $\ln S_\mathrm{ppmw} = 13.8426 - 26476/T + 0.124 x_\mathrm{FeO} + 0.5\ln(p_{\mathrm{S_2,bar}}/f_{\mathrm{O}_2})$.
     With `scss_active = true` (default), `scss_law = :smythe2017` caps sulfur at $\ln\mathrm{SCSS} = 7.50 - 4500/T + 0.90\ln\max(0.1, x_\mathrm{FeO}) - 2.5\times 10^{-4} P_\mathrm{tot,bar}/T$ (`:oneill2002` omits the pressure term).
-    Gas speciation (`solve_chnos_speciation`) uses $\log_{10} K_{\mathrm{H_2O}} = 12760/T - 2.84$, $\log_{10} K_{\mathrm{CO_2}} = 14800/T - 4.58$, $\log_{10} K_{\mathrm{SO_2}} = 18800/T - 3.80$, $\log_{10} K_{\mathrm{CH_4}} = 11500/T - 12.0$, $\log_{10} K_{\mathrm{NH_3}} = 2800/T - 5.80$, and $\log_{10} K_{\mathrm{H_2S}} = 4800/T - 2.50$.
+    Gas speciation (`solve_chnos_speciation`) uses $\log_{10} K_{\mathrm{H_2O}} = 12760.0/T - 2.84$, $\log_{10} K_{\mathrm{CO_2}} = 14800/T - 4.58$, $\log_{10} K_{\mathrm{SO_2}} = 18800/T - 3.80$, $\log_{10} K_{\mathrm{CH_4}} = 11500/T - 12.0$, $\log_{10} K_{\mathrm{NH_3}} = 2800/T - 5.80$, and $\log_{10} K_{\mathrm{H_2S}} = 4800/T - 2.50$.
 
-**Where this is checked.** `test/test_volatile_solubility_hcns.jl`, [H-C-N-S Solubility](../reference/benchmarks/hcns_solubility.md), and [Volatile Transport, Partitioning & Escape](../validation/volatile_transport.md#Zero-dimensional-solubility,-graphite-saturation,-and-crossover-escape).
+**Where this is checked.** `test/test_volatile_solubility_hcns.jl` and [Volatile Transport, Partitioning & Escape](../validation/volatile_transport.md#Zero-dimensional-solubility,-graphite-saturation,-and-crossover-escape).
 
 ---
 
@@ -152,7 +152,7 @@ As temperatures rise above the solidus or melt fraction grows, crystal lattices 
     For bulk concentration $C_\mathrm{bulk} \ge C_\mathrm{ret}$ with equilibrium melt solubility $S_\mathrm{eq}$, mobile excess $C_\mathrm{mob} = C_\mathrm{bulk} - C_\mathrm{ret}$ splits into retained-plus-dissolved $C_\mathrm{sol} = C_\mathrm{ret} + \min(C_\mathrm{mob}, S_\mathrm{eq})$ and exsolved $C_\mathrm{exs} = \max(0, C_\mathrm{mob} - S_\mathrm{eq})$, whereas $C_\mathrm{bulk} < C_\mathrm{ret}$ sets $C_\mathrm{exs} = 0$.
     When `magma_degassing.active = false`, only exsolved $\mathrm{H_2O}$ feeds aqueous porosity $\phi_m$ (weighted by silicate fraction $1 - X_{\mathrm{fe,bulk},m}$ and capped at $\max(0, \phi_{\max} - \phi_m)$).
 
-**Where this is checked.** `test/test_volatile_retention.jl` and [Volatile Retention](../reference/benchmarks/volatile_retention.md).
+**Where this is checked.** `test/test_volatile_retention.jl`.
 
 ---
 
@@ -180,7 +180,7 @@ Here $P_f$ is the interior pore-fluid pressure in Pa, $C_\mathrm{face}$ is the r
     Cold-trap pressure (`compute_venting_pressure`) evaluates $P_\mathrm{vent} = \max(P_\mathrm{amb}, \min(P_\mathrm{sat}(T_\mathrm{surf}), P_\mathrm{triple}))$, returning $P_\mathrm{amb}$ for supercritical hyper-volatiles ($\mathrm{H_2, N_2, CO, CH_4}$).
     For `:H2O`, $P_\mathrm{sat}$ follows Clausius-Clapeyron ice sublimation below the triple point ($T_0 = 273.16\;\text{K}$, $P_0 = 611.66\;\text{Pa}$, $L_\mathrm{sub} = 2.83\times 10^6\;\text{J/kg}$, $R_v = 461.5\;\text{J/(kg}\cdot\text{K)}$) and [Buck (1981)](../reference/bibliography.md#Thermodynamics,-Redox-Buffers,-and-Gas-Speciation) above it.
 
-**Where this is checked.** `test/test_venting_thermodynamics.jl`, `test/test_venting_darcy_sink.jl`, `test/test_hydrofracture_venting.jl`, [Cold Surface Venting](../reference/benchmarks/cold_surface_venting.md), and [Hydrofracture Venting](../reference/benchmarks/hydrofracture_venting.md).
+**Where this is checked.** `test/test_venting_thermodynamics.jl`, `test/test_venting_darcy_sink.jl`, `test/test_hydrofracture_venting.jl`, and, for `venting.mode = :darcy_sink` drainage, [Volatile Transport, Partitioning & Escape](../validation/volatile_transport.md#Formation-time-retention-and-dehydration-sweeps,-and-body-radius-escape).
 
 ### Porosity Drainage, Sublimation Cooling, and Vented Gas Speciation
 

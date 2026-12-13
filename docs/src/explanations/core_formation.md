@@ -122,7 +122,7 @@ Full thermodynamic regressions for all default and selectable C, N, H, and S par
 !!! details "Default `:li2016` carbon regression formula"
     At dry reference state $T = 1800\;\text{K}$, $P = 0.1\;\text{GPa}$, $\mathrm{NBO/T} = 2.2$, $w_\mathrm{Ni} = 0.05$, and $w_\mathrm{C} = 0.005$ ($M_\mathrm{sil} = 0.060\;\text{kg/mol}$, $1\;\text{wt}\%\;\mathrm{H_2O} \approx 1118.98\;\text{ppmw H}$; [Dasgupta et al., 2024](../reference/bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry)), `model_carbon = :li2016` combines $\log_{10} D_\mathrm{C,ox} = 2920/T + 115 P/T - 0.66\,\mathrm{NBO/T} - 0.15\Delta\mathrm{IW} - 0.17 X_{\mathrm{H_2O}} - 2.9 x_\mathrm{Ni} + 2.26$ and $\log_{10} D_\mathrm{C,red} = 0.19\Delta\mathrm{IW} - \Phi(X_{\mathrm{H_2O}}) - 2.6 x_\mathrm{Si} + 4.0$ ($\Phi = 26.9 X_{\mathrm{H_2O}}$ up to $0.050$ with $C^1$ log continuation above) via $\log_{10} D_\mathrm{C} = -\tfrac{1}{4}\log_{10}(10^{-4\log_{10}D_\mathrm{C,ox}} + 10^{-4\log_{10}D_\mathrm{C,red}}) - (0.0050/\ln 10)(100 w_\mathrm{S})^2$.
 
-**Where this is checked.** `test/test_core_volatile_partitioning.jl`, [Volatile Transport, Partitioning & Escape](../validation/volatile_transport.md), and [Core Geochemistry](../reference/benchmarks/core_geochemistry.md).
+**Where this is checked.** `test/test_core_volatile_partitioning.jl` and [Volatile Transport, Partitioning & Escape](../validation/volatile_transport.md).
 
 ### Alloy Saturation Ceilings, Core Radius, and Meteorite Mineralogy
 
@@ -138,4 +138,4 @@ Once the core cools below 1213 K, dissolved light elements crystallize stoichiom
 
     Mass exchange $\Delta C_{i,\mathrm{sil}} = -\Delta C_{i,\mathrm{met}}(m_\mathrm{met}/m_\mathrm{sil})$ relaxes at `metal_partition.equilibration_rate`, donor fluxes advect $F_k = F_\mathrm{fe} X_{\mathrm{fe},k,\mathrm{donor}}$ (`dynamic_sulfur_density = true` updates $w_S \in [0, 0.40]$), and `compute_core_volatile_budgets` integrates 3-D volumes $V_m = A_m(2r_m)$ over $X_{\mathrm{fe,bulk},m} \ge \texttt{phi\_core\_threshold}$ (`0.40`) to update `state.accumulators.rcore` $= (3V_\mathrm{core}/4\pi)^{1/3}$.
 
-**Where this is checked.** [Volatile Transport, Partitioning & Escape](../validation/volatile_transport.md), [Core Formation Benchmark](../reference/benchmarks/core_formation.md), `test/test_core_volatile_partitioning.jl`, and `test/test_normative_accessory_minerals.jl`.
+**Where this is checked.** [Core Formation](../validation/core_formation.md), [Volatile Transport, Partitioning & Escape](../validation/volatile_transport.md), `test/test_core_volatile_partitioning.jl`, and `test/test_normative_accessory_minerals.jl`.

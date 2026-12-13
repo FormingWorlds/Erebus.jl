@@ -102,7 +102,12 @@ The volumetric heat sources and sinks on the right-hand side (all in $\text{W/m}
 - **Hydrous phase enthalpies ($Q_\mathrm{ice} + \mathrm{DHP}$):** 273 K pore-ice fusion and olivine-serpentine reaction heat.
 - **Segregation and crystallization ($Q_\mathrm{seg} + Q_\mathrm{lat}$):** metal and melt gravitational dissipation, counterflow sensible heat, surface-venting sublimation cooling, and subliquidus sill crystallization heat.
 
-**Where this is checked.** [Spherical Heat Conduction](../validation/thermal_conduction.md) and [Hydrothermal Convection & Spherical Cell Flow](../validation/hydrothermal_flow.md).
+!!! details "Porous Bruggeman mixture conductivity and 2-D insulated-slab Fourier check"
+    In wet two-phase rock (`porosity.model = :none`), `ktotal` blends solid conductivity $k_s$ and fluid conductivity $k_f$ with the symmetric Bruggeman root $k = \sqrt{k_s k_f / 2 + A^2 / 16} - A / 4$, where $A = k_s(3\phi - 2) + k_f(1 - 3\phi)$.
+    At $k_s = 3.0$, $k_f = 0.6\;\text{W/(m}\cdot\text{K)}$, and $\phi = 0.20$, this root evaluates to `2.361 W/(m K)`, below the linear volume average `2.520 W/(m K)` (`test/test_physics.jl`).
+    On a 2-D insulated Cartesian slab ([Carslaw and Jaeger, 1959](../reference/bibliography.md#Primary-References)), `test/test_thermal_slab.jl` verifies transient diffusion to $L_\infty < 10^{-3}$, $L_2 < 5\times 10^{-4}$, and energy conservation within $10^{-12}$.
+
+**Where this is checked.** [Spherical Heat Conduction](../validation/thermal_conduction.md), `test/test_physics.jl`, `test/test_thermal_slab.jl`, and [Hydrothermal Convection & Spherical Cell Flow](../validation/hydrothermal_flow.md).
 
 ### Radiogenic Decay Kinetics and Hydration Volume Scaling
 
@@ -123,7 +128,7 @@ Scaling volumetric grain heating by the anhydrous silicate volume share keeps th
     In `radiogenic_heating!`, $Q_\mathrm{radiogenic} = (1 - \phi)f_{D,\mathrm{vol}}(X_W^s)[(1 - \phi_\mathrm{fe})\rho_s(\overline{Q}_\mathrm{al,silicate} + \overline{Q}_\mathrm{fe,silicate}) + \phi_\mathrm{fe}\rho_\mathrm{metal}\overline{Q}_\mathrm{fe,metal}] + \phi H_{r,\mathrm{fluid}}$, where `anhydrous_silicate_volume_fraction` evaluates $f_{D,\mathrm{vol}}(X_W^s) = V_D^s/[(1 - X_W^s)V_D^s + X_W^s V_W^s]$ ($0.685$ at $X_W^s = 1$; set to $1$ when `reaction.active = false` or `porosity.model = :henke2012`).
     Phase concentrations use body-level `coreformation.Xfe_bulk` and `materials.rhosolidm[1]`, without re-normalizing for `accretion.Xfe_bulk_accreted` or redox iron shifts.
 
-**Where this is checked.** [Spherical Heat Conduction](../validation/thermal_conduction.md), `test/test_reaction_pathways.jl`, and [Ice, Hydration & Dehydration](../validation/ice_hydration.md).
+**Where this is checked.** [Spherical Heat Conduction](../validation/thermal_conduction.md), `test/test_constants.jl`, `test/test_reaction_pathways.jl`, and [Ice, Hydration & Dehydration](../validation/ice_hydration.md).
 
 ### Pore-Ice Fusion and Mineral Reaction Enthalpy
 

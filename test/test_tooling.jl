@@ -398,7 +398,7 @@ end
             "\n" *
             read(joinpath(repo_root, "benchmarks", "README.md"), String)
 
-        # Retired single-mode SVGs must stay absent while all 4 paired light/dark SVGs exist
+        # Unpaired single-mode architecture SVGs stay absent while all 4 paired light/dark SVGs exist
         @test !isfile(joinpath(assets_dir, "erebus_execution_pipeline.svg"))
         @test !isfile(joinpath(assets_dir, "erebus_planetesimal_stages.svg"))
         for base in ("erebus_execution_pipeline", "erebus_planetesimal_stages")
@@ -421,11 +421,12 @@ end
             @test count("#e3e8ec", dark_svg) > count("#e3e8ec", light_svg)
         end
 
-        # Media-asset catalog completeness across docs/src/assets/
+        # Media-asset catalog completeness, zero orphan assets, and generator allowlist across docs/src/assets/
         media_exts = (".svg", ".png", ".pdf", ".gif", ".mp4")
-        asset_files = filter(
-            f -> any(endswith(f, ext) for ext in media_exts), readdir(assets_dir)
+        asset_files = sort(
+            filter(f -> any(endswith(f, ext) for ext in media_exts), readdir(assets_dir))
         )
+        @test length(asset_files) == 62
         undocumented = [
             f for f in asset_files if !occursin(
                 Regex(
@@ -446,7 +447,118 @@ end
         ]
         @test isempty(undocumented)
 
-        # FWL Documenter theme CSS, referenced webfont targets, and Symbols & Abbreviations wiring
+        catalog_table_assets(md_txt::AbstractString) = begin
+            found = Set{String}()
+            for line in split(md_txt, '\n')
+                startswith(strip(line), "|") || continue
+                cols = split(line, '|')
+                length(cols) >= 3 || continue
+                asset_col = cols[2]
+                for m in eachmatch(
+                    r"`([A-Za-z0-9_.-]+\.(?:svg|png|pdf|gif|mp4))`(?:\s*/\s*`(\.(?:svg|png|pdf|gif|mp4))`)?",
+                    asset_col,
+                )
+                    primary = String(m.captures[1])
+                    push!(found, primary)
+                    if m.captures[2] !== nothing
+                        push!(found, splitext(primary)[1] * String(m.captures[2]))
+                    end
+                end
+            end
+            found
+        end
+        @test catalog_table_assets("| `foo.png` / `.svg` | `gen.py` | desc |\n") ==
+            Set(["foo.png", "foo.svg"])
+        @test !("gen.py" in catalog_table_assets("| `a.png` | `gen.py` | `note.png` |\n"))
+        cataloged_assets = union(
+            catalog_table_assets(scripts_readme),
+            catalog_table_assets(
+                read(joinpath(repo_root, "benchmarks", "README.md"), String)
+            ),
+        )
+        @test cataloged_assets == Set(asset_files)
+
+        all_docs_md = String[]
+        for (r, _, fs) in walkdir(joinpath(repo_root, "docs", "src"))
+            for f in sort(fs)
+                endswith(f, ".md") && push!(all_docs_md, joinpath(r, f))
+            end
+        end
+        combined_docs_text = join((read(p, String) for p in all_docs_md), "\n")
+        unreferenced_assets(files, corpus::AbstractString) = [
+            f for f in files if !occursin(
+                Regex("\\]\\([^)\\s]*/?" * replace(f, "." => "\\.") * "(?:[\")\\s#?])"),
+                corpus,
+            )
+        ]
+        @test unreferenced_assets(
+            ["present.svg", "prose_only.png"],
+            "![x](assets/present.svg)\nMentioning prose_only.png in text.",
+        ) == ["prose_only.png"]
+        @test isempty(unreferenced_assets(asset_files, combined_docs_text))
+        svg_assets = filter(f -> endswith(f, ".svg"), asset_files)
+        light_stems = sort([
+            replace(f, "_light.svg" => "") for f in svg_assets if endswith(f, "_light.svg")
+        ])
+        dark_stems = sort([
+            replace(f, "_dark.svg" => "") for f in svg_assets if endswith(f, "_dark.svg")
+        ])
+        @test light_stems == dark_stems
+        @test 2 * length(light_stems) == length(svg_assets)
+
+        allowed_asset_writer(script_name::AbstractString) =
+            script_name in (
+                "generate_architecture_figures.py",
+                "generate_disk_temperature_plots.py",
+                "generate_hydrothermal_benchmark.py",
+                "generate_gravity_two_layer_benchmark.py",
+                "generate_lunar_growth_benchmarks.py",
+            ) || (
+                startswith(script_name, "generate_validation_") &&
+                endswith(script_name, "_figures.py")
+            )
+        has_docs_assets_target(stxt::AbstractString) =
+            occursin("docs/src/assets", stxt) || occursin(
+                r"[\"']docs[\"']\s*[,/]\s*[\"']src[\"']\s*[,/]\s*[\"']assets[\"']", stxt
+            )
+        @test allowed_asset_writer("generate_validation_core_formation_figures.py")
+        @test !allowed_asset_writer("generate_core_geochemistry_benchmarks.py")
+        @test has_docs_assets_target("REPO_ROOT / \"docs\" / \"src\" / \"assets\"")
+        @test !has_docs_assets_target(
+            "os.path.join(repo_root, \"output_files\", \"benchmarks\")"
+        )
+        unauthorized_writers = String[]
+        for dir_rel in ("benchmarks", "scripts")
+            dir_abs = joinpath(repo_root, dir_rel)
+            for fname in sort(readdir(dir_abs))
+                endswith(fname, ".py") || continue
+                allowed_asset_writer(fname) && continue
+                stxt = read(joinpath(dir_abs, fname), String)
+                if has_docs_assets_target(stxt)
+                    push!(unauthorized_writers, "$(dir_rel)/$(fname)")
+                end
+            end
+        end
+        @test isempty(unauthorized_writers)
+
+        # Absence of reference/benchmarks directory and integrity of reference/number_map.toml
+        @test !isdir(joinpath(repo_root, "docs", "src", "reference", "benchmarks"))
+        nmap_path = joinpath(repo_root, "docs", "src", "reference", "number_map.toml")
+        @test isfile(nmap_path)
+        if isfile(nmap_path)
+            nmap_entries = get(TOML.parsefile(nmap_path), "entry", Any[])
+            @test length(nmap_entries) == 572
+            @test !any(
+                startswith(String(e["page"]), "reference/benchmarks/") for e in nmap_entries
+            )
+            nmap_triples = [
+                (String(e["page"]), string(e["number"]), String(e["test_name"])) for
+                e in nmap_entries
+            ]
+            @test length(unique(nmap_triples)) == length(nmap_triples)
+        end
+
+        # FWL Documenter theme CSS, referenced webfont targets, Symbols, and domain-split API Reference wiring
         make_jl = read(joinpath(repo_root, "docs", "make.jl"), String)
         fwl_css_path = joinpath(assets_dir, "fwl.css")
         @test isfile(fwl_css_path)
@@ -494,6 +606,106 @@ end
             endswith(exp_file, ".md") || continue
             @test "explanations/$(exp_file)" in live_make_targets
         end
+        @test !any(startswith(t, "reference/benchmarks/") for t in live_make_targets)
+        api_subpages = (
+            "reference/api_config_state.md",
+            "reference/api_simulation.md",
+            "reference/api_physics.md",
+            "reference/api_numerics.md",
+        )
+        @test "reference/api.md" in live_make_targets
+        for api_rel in api_subpages
+            @test api_rel in live_make_targets
+        end
+
+        extract_autodocs_pages(md_txt::AbstractString) = begin
+            pages = String[]
+            in_autodocs = false
+            block_buf = IOBuffer()
+            for line in split(md_txt, '\n')
+                s = strip(line)
+                if !in_autodocs && startswith(s, "```@autodocs")
+                    in_autodocs = true
+                    truncate(block_buf, 0)
+                    continue
+                elseif in_autodocs && startswith(s, "```")
+                    in_autodocs = false
+                    ex = Meta.parseall(String(take!(block_buf)))
+                    for stmt in ex.args
+                        if stmt isa Expr &&
+                            stmt.head === :(=) &&
+                            length(stmt.args) == 2 &&
+                            stmt.args[1] === :Pages &&
+                            stmt.args[2] isa Expr &&
+                            stmt.args[2].head === :vect
+                            for item in stmt.args[2].args
+                                item isa String && push!(pages, item)
+                            end
+                        end
+                    end
+                    continue
+                end
+                in_autodocs && println(block_buf, line)
+            end
+            pages
+        end
+        autodocs_partition_errors(
+            documented_files::Vector{String}, page_lists::Vector{Vector{String}}
+        ) = begin
+            errs = String[]
+            norm_lists = [[normpath(p) for p in lst] for lst in page_lists]
+            for f in sort(documented_files)
+                nf = normpath(f)
+                hits = sum(
+                    any(endswith(nf, p) for p in lst) ? 1 : 0 for lst in norm_lists;
+                    init=0,
+                )
+                if hits == 0
+                    push!(errs, "missing:$(f)")
+                elseif hits > 1
+                    push!(errs, "duplicate:$(f)")
+                end
+            end
+            errs
+        end
+        @test extract_autodocs_pages(
+            "```@autodocs\nModules = [Erebus]\nPages = [\"src/a.jl\", \"src/b.jl\"]\n```\n"
+        ) == ["src/a.jl", "src/b.jl"]
+        @test autodocs_partition_errors(
+            [
+                "src/numerics/stokes_darcy.jl",
+                "src/simulation/steps/solve_stokes_darcy.jl",
+                "src/unlisted.jl",
+            ],
+            [["stokes_darcy.jl"], ["src/simulation/steps/solve_stokes_darcy.jl"]],
+        ) == [
+            "duplicate:src/simulation/steps/solve_stokes_darcy.jl",
+            "missing:src/unlisted.jl",
+        ]
+        documented_src_files = Set{String}()
+        for (_, multidoc) in Base.Docs.meta(Erebus)
+            for (_, docstr) in multidoc.docs
+                raw_path = get(docstr.data, :path, nothing)
+                raw_path === nothing && continue
+                p_norm = normpath(string(raw_path))
+                if startswith(p_norm, repo_root)
+                    push!(documented_src_files, relpath(p_norm, repo_root))
+                end
+            end
+        end
+        @test length(documented_src_files) >= 60
+        live_api_lists = [
+            if isfile(joinpath(repo_root, "docs", "src", rel))
+                extract_autodocs_pages(
+                    read(joinpath(repo_root, "docs", "src", rel), String)
+                )
+            else
+                String[]
+            end for rel in api_subpages
+        ]
+        @test isempty(
+            autodocs_partition_errors(collect(documented_src_files), live_api_lists)
+        )
         fwl_css_text = read(fwl_css_path, String)
         font_urls = [
             m.captures[1] for m in eachmatch(r"url\([\"']?([^\"')]+)[\"']?\)", fwl_css_text)
@@ -676,7 +888,7 @@ end
         ) == ["nonexistent_epoch_fn", "metal_percolation_velocity"]
 
         # Balanced-parenthesis link checker (also resolving deployed `Erebus.jl/dev/<path>/#frag` URLs to `docs/src/<path>.md`)
-        link_re = r"\]\(([^)#\s]*)(?:#((?:[^()\s]|\([^()\s]*\))+))?\)"
+        link_re = r"\]\(([^)#?\s]*)(?:\?[^)#\s]*)?(?:#((?:[^()\s\"]|\([^()\s\"]*\))+))?(?:\s+\"[^\"]*\")?\)"
         check_page_links(page_path::AbstractString) = begin
             errs = String[]
             page_dir = dirname(page_path)
@@ -686,6 +898,7 @@ end
                 target = m.captures[1]
                 frag = m.captures[2]
                 (isempty(target) && frag === nothing) && continue
+                startswith(target, "mailto:") && continue
                 if startswith(target, "http")
                     dm = match(
                         r"^https://formingworlds\.github\.io/Erebus\.jl/(?:dev|stable)/([^#?]+?)/?$",
@@ -720,10 +933,14 @@ end
             bad_page = joinpath(tmp_docs, "caller.md")
             write(
                 bad_page,
-                "# Caller\nSee [bad file](missing.md), [bad anchor](ok.md#Wrong-Anchor), and [bad self](#No-Such).\n",
+                "# Caller\nSee [bad file](missing.md), [titled](gone.md \"Title\"), [mail](mailto:a@b.org), [q](ok.md?x=1#Real-Heading), [bad anchor](ok.md#Wrong-Anchor), and [bad self](#No-Such).\n",
             )
-            @test check_page_links(bad_page) ==
-                ["missing:missing.md", "anchor:ok.md#Wrong-Anchor", "self:#No-Such"]
+            @test check_page_links(bad_page) == [
+                "missing:missing.md",
+                "missing:gone.md",
+                "anchor:ok.md#Wrong-Anchor",
+                "self:#No-Such",
+            ]
         end
 
         # Explanation section-lead variation guard across all docs/src/explanations/*.md pages
@@ -819,36 +1036,54 @@ end
             "\n## Extra\n\nWhy again?\n",
         ) == ["question_openers:2"]
 
-        # Every relative/deployed Markdown/SVG target, #Anchor, `src/...jl` path, and `section.field` config key resolves
-        modernized_pages = (
-            "docs/src/index.md",
-            "docs/src/explanations/model_overview.md",
-            "docs/src/explanations/governing_equations.md",
-            "docs/src/explanations/discretization_numerics.md",
-            "docs/src/explanations/linear_solvers.md",
-            "docs/src/explanations/nonlinear_iterations.md",
-            "docs/src/explanations/boundary_conditions_and_limits.md",
-            "docs/src/explanations/hydration_and_hydrothermal.md",
-            "docs/src/explanations/rock_melting.md",
-            "docs/src/explanations/magma_compaction.md",
-            "docs/src/explanations/core_formation.md",
-            "docs/src/explanations/redox_partitioning_mineralogy.md",
-            "docs/src/explanations/degassing_and_venting.md",
-            "docs/src/explanations/atmospheric_coupling_and_escape.md",
-            "docs/src/explanations/disk_temperature_evolution.md",
-            "docs/src/explanations/accretion_mechanics.md",
-            "docs/src/explanations/telescoping_domain.md",
-            "docs/src/reference/symbols.md",
+        # Dedicated partition reference section check on redox_partitioning_mineralogy.md
+        missing_partition_pins(sec_txt::AbstractString) = begin
+            pin_patterns = (
+                "1873" => r"(?<!\d)1873\s*K",
+                "2000" => r"(?<!\d)2000\s*K",
+                "1800" => r"(?<!\d)1800\s*K",
+                "0.31" => r"(?<!\d)0\.31(?!\d)",
+                "331.9" => r"(?<!\d)331\.9(?!\d)",
+                "4.31" => r"(?<!\d)4\.31(?!\d)",
+                "17.7" => r"(?<!\d)17\.7(?!\d)",
+                "2.51" => r"(?<!\d)2\.51(?!\d)",
+                "398.8" => r"(?<!\d)398\.8(?!\d)",
+                "3.46" => r"(?<!\d)3\.46(?!\d)",
+                "44.7" => r"(?<!\d)44\.7(?!\d)",
+                "15.5" => r"(?<!\d)15\.5(?!\d)",
+                "0.0523" => r"(?<!\d)0\.0523(?!\d)",
+                "12.9" => r"(?<!\d)12\.9(?!\d)",
+                "81.6%" => r"(?<!\d)81\.6\s*\\?%",
+                "85.7%" => r"(?<!\d)85\.7\s*\\?%",
+                "76.7%" => r"(?<!\d)76\.7\s*\\?%",
+                "0.3%" => r"(?<!\d)0\.3\s*\\?%",
+            )
+            [lbl for (lbl, pat) in pin_patterns if !occursin(pat, sec_txt)]
+        end
+        redox_txt = read(
+            joinpath(
+                repo_root, "docs", "src", "explanations", "redox_partitioning_mineralogy.md"
+            ),
+            String,
         )
-        inbound_caller_pages = (
-            "README.md",
-            "docs/src/howto/high_resolution_cluster_runs.md",
-            "docs/src/tutorials/planetesimal_differentiation.md",
-            "docs/src/validation/spherical_darcy_flow.md",
-            "docs/src/validation/porous_shell.md",
-            "docs/src/validation/volatile_transport.md",
-            "docs/src/validation/accretion_telescoping.md",
+        @test occursin("### Pinned Partition Reference Evaluations", redox_txt)
+        if occursin("### Pinned Partition Reference Evaluations", redox_txt)
+            pin_sec = split(
+                redox_txt, "### Pinned Partition Reference Evaluations"; limit=2
+            )[2]
+            pin_sec = split(pin_sec, "\n## "; limit=2)[1]
+            @test isempty(missing_partition_pins(pin_sec))
+            @test missing_partition_pins(replace(pin_sec, r"0\.3\s*\\?%" => "removed")) ==
+                ["0.3%"]
+        end
+
+        # Full-tree Markdown link, #Anchor, `src/...jl` path, benchmark-path absence, and `section.field` config-key verification
+        rules_md = read(
+            joinpath(repo_root, ".github", ".claude", "rules", "erebus-tests.md"), String
         )
+        for m in eachmatch(r"`(docs/src/[A-Za-z0-9_./-]+\.md)`", rules_md)
+            @test isfile(joinpath(repo_root, m.captures[1]))
+        end
         @test isempty(
             invalid_symbols_table_bindings(
                 read(joinpath(repo_root, "docs/src/reference/symbols.md"), String)
@@ -859,16 +1094,25 @@ end
             exp_path = joinpath(repo_root, "docs", "src", "explanations", exp_file)
             @test explanation_opener_violations(read(exp_path, String)) == String[]
         end
-        for rel_page in (modernized_pages..., inbound_caller_pages...)
+        all_checked_pages = ["README.md"]
+        for (r, _, fs) in walkdir(joinpath(repo_root, "docs", "src"))
+            for f in sort(fs)
+                endswith(f, ".md") || continue
+                push!(all_checked_pages, relpath(joinpath(r, f), repo_root))
+            end
+        end
+        @test length(all_checked_pages) >= 50
+        for rel_page in all_checked_pages
             page_path = joinpath(repo_root, rel_page)
             @test isfile(page_path)
             isfile(page_path) || continue
-            @test isempty(check_page_links(page_path))
             page_content = read(page_path, String)
+            @test !occursin("reference/benchmarks/", page_content)
+            @test isempty(check_page_links(page_path))
             for m in eachmatch(r"`(src/[A-Za-z0-9_./-]+\.jl)`", page_content)
                 @test isfile(joinpath(repo_root, m.captures[1]))
             end
-            if rel_page in modernized_pages
+            if startswith(rel_page, "docs/src/")
                 @test isempty(valid_doc_config_tokens(page_content))
             end
         end

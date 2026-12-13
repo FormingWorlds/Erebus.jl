@@ -108,6 +108,7 @@ It depends on the heat, the conductivity and the surface, but hardly on the pres
         - the relative L2 error of $T_{max} - 290$ K: at most 0.10 at `Nx = 65`;
         - the energy residual of the last heat solve: at most $10^{-9}$ of the stored and released heat.
     - Test id: `shell_depth_nx65`, `tmax_rel_l2_nx65`, `energy_lse_residual_nx65`.
+    - Related unit check: single-step 8-marker-state replay against the `i2elvis` porosity block to relative tolerance `1e-6` (`tools/replay_i2elvis_porosity.jl`, testset `Replay of the i2elvis porosity block` in `test/test_porosity_henke.jl`).
     - Command: `julia --project=. tools/check_validation.jl --check`.
 
 ---
@@ -253,6 +254,32 @@ Open symbols mark runs that reached the limit of 20 Myr while part of the body w
 !!! details "Test details"
     - Reference: none; this part shows the 1-D model only.
     - Command: `julia --project=. scripts/run_validation_porous_shell_table.jl <out.csv> 1.4:0.25 1.5:0.25 ...` ($t_{form}$ in Myr and $\phi_{init}$ per case; 3 to 110 min per case).
+
+---
+
+## Unit checks of the dry porosity laws
+
+**Why this check exists.**
+Full-loop spherical cases compare the integrated porous shell depth and peak temperatures, which could mask small constitutive, boundary-guard, or Stokes-decoupling defects.
+The unit suite `test/test_porosity_henke.jl` tests every dry-porosity law, configuration guard, dry Stokes-Darcy matrix row, iron-core mixture rule, and checkpoint-restart path independently.
+
+**What it tests.**
+Constitutive evaluations of cold pressing, grain-contact stress, backward-Euler substepping, 3-branch porous conductivity, single-step cross-code replay against `i2elvis`, dry Stokes-Darcy water-parameter invariance, metallic-iron grain mixing, and bitwise checkpoint restarts.
+
+**How we know the right answer.**
+High-precision `BigFloat` bisection, Runge-Kutta and onset quadrature references, compiled `i2elvis` porosity replay (`tools/replay_i2elvis_porosity.jl`), analytical hydrostatic profiles, and exact matrix-row and restart invariants.
+
+**Why it matters.**
+These unit tests ensure each dry-porosity component and its coupling to melting, core segregation, and restarts remain exact across every code path.
+
+**How to read the plot.**
+No separate figure is drawn because this section catalogs discrete unit, domain-error, and bitwise-invariance assertions.
+
+!!! details "Test details"
+    - Reference: `BigFloat` grain-root bisection, Runge-Kutta integration, onset quadrature, compiled `i2elvis` single-step replay (`tools/replay_i2elvis_porosity.jl`), and dry Stokes-Darcy matrix and restart invariants.
+    - Tolerance: `1e-12` on `BigFloat` grain root, volume conservation, onset quadrature, and 10-step $\phi_0 - \phi_d$ sintering loss; `1e-10` on water-parameter (`kphim0`, `betafluid`) and forced-restart invariance; `1e-6` on `i2elvis` 8-marker-state replay, 3-step `pfm0` total-pressure tracking, and `< 1e-6 W/m^3` shear/adiabatic heating; `5 %` on step-1 Stokes center pressure; and bitwise parity on checkpoint restarts.
+    - Test id: testsets `Porosity laws of Henke et al. (2012)` (cold pressing at `0`, `0.13`, `1.3 bar`; $\phi_0$ memory and `0.85` cap; contact-stress prefactor and sign guards; 3-branch conductivity and `1e-3` floor; overflow throwing within `5 s`; `dphi_max < 1e-12` rejection), `Replay of the i2elvis porosity block`, `Configuration section [porosity]` (`phimin`, `kphim0`, hydrofracture, and direct-solver guards; `Float64` `dt` and `psurface` domain checks), `Dry porosity marker group and step` (2-D Poisson and 3-D enclosed-mass setup profiles; 4-variable, 6-variable, and spherical dry Stokes-Darcy rows with $P_f = P_t$, zero Darcy face flux, zero Anderson $P_f$ weight, `psurface`-anchored yield stress, 200 km 4-step `factor 3` step bound, 37 % 3-D and 46 % 2-D fixed-radius sintering mass rise,telemetry crust-marker porosity, and checkpoint-restart model immutability), and `Dry porosity coupling with metallic iron core formation and 60Fe decay` (grain-mixture density, heat capacity, Fe-Ni-S latent heat, porous and soft-turbulence conductivity, $^{60}\mathrm{Fe}$ heating, setup profile, radiative surface faces, and 6-step spherical sintering-percolation restart).
+    - Command: `julia --project -t 2 -e 'using Test; include("test/test_porosity_henke.jl")'` (with 2 threads to exercise threaded marker-to-grid mapping).
 
 ---
 
