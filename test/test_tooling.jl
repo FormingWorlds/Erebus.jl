@@ -421,12 +421,125 @@ end
             @test count("#e3e8ec", dark_svg) > count("#e3e8ec", light_svg)
         end
 
+        # Brand identity vector assets (emblems, lockups, and multi-size favicon)
+        brand_svgs = (
+            "logo.svg",
+            "logo-dark.svg",
+            "logo-mono.svg",
+            "erebus_lockup_light.svg",
+            "erebus_lockup_dark.svg",
+        )
+        for stem in brand_svgs
+            svg_path = joinpath(assets_dir, stem)
+            @test isfile(svg_path)
+            if isfile(svg_path)
+                @test 1_000 <= filesize(svg_path) <= 20_000
+                svg_content = read(svg_path, String)
+                @test startswith(strip(svg_content), "<svg ")
+                @test endswith(strip(svg_content), "</svg>")
+                @test occursin("viewBox=", svg_content)
+                @test occursin("<title>", svg_content)
+                @test !occursin("<image", lowercase(svg_content))
+                @test !occursin("<text", lowercase(svg_content))
+                @test occursin(stem, scripts_readme)
+            end
+        end
+        if isfile(joinpath(assets_dir, "logo.svg")) &&
+            isfile(joinpath(assets_dir, "logo-dark.svg")) &&
+            isfile(joinpath(assets_dir, "logo-mono.svg"))
+            logo_light = lowercase(read(joinpath(assets_dir, "logo.svg"), String))
+            logo_dark = lowercase(read(joinpath(assets_dir, "logo-dark.svg"), String))
+            logo_mono = lowercase(read(joinpath(assets_dir, "logo-mono.svg"), String))
+            @test logo_light != logo_dark
+            @test logo_mono != logo_light
+            @test logo_mono != logo_dark
+            @test count("<polygon ", logo_light) == 16
+            @test count("<polygon ", logo_dark) == 16
+            @test count("<polygon ", logo_mono) == 14
+            @test count("fill-rule=\"evenodd\"", logo_mono) == 1
+            @test !occursin("#ffffff", logo_mono)
+            @test occursin("fill-opacity=\"0.38\"", logo_mono)
+            for hx in (
+                "#7bd0ea",
+                "#3ea2c6",
+                "#29a86a",
+                "#1e8555",
+                "#166643",
+                "#0e3928",
+                "#de6029",
+                "#f2b130",
+            )
+                @test occursin(hx, logo_light)
+            end
+            for hx in (
+                "#a8e0f1",
+                "#60beda",
+                "#33bd78",
+                "#289767",
+                "#1e764f",
+                "#133e2d",
+                "#e56d38",
+                "#f5bc42",
+            )
+                @test occursin(hx, logo_dark)
+            end
+            @test !occursin("silhouette-backing", logo_light)
+            @test !occursin("silhouette-backing", logo_dark)
+        end
+        if isfile(joinpath(assets_dir, "erebus_lockup_light.svg")) &&
+            isfile(joinpath(assets_dir, "erebus_lockup_dark.svg"))
+            lockup_light = lowercase(
+                read(joinpath(assets_dir, "erebus_lockup_light.svg"), String)
+            )
+            lockup_dark = lowercase(
+                read(joinpath(assets_dir, "erebus_lockup_dark.svg"), String)
+            )
+            @test lockup_light != lockup_dark
+            @test count("<polygon ", lockup_light) == 16
+            @test count("<polygon ", lockup_dark) == 16
+            light_paths = [
+                m.captures[1] for m in eachmatch(r"<path d=\"([^\"]+)\"", lockup_light)
+            ]
+            dark_paths = [
+                m.captures[1] for m in eachmatch(r"<path d=\"([^\"]+)\"", lockup_dark)
+            ]
+            @test length(light_paths) == 6
+            @test length(dark_paths) == 6
+            @test all(length(d) > 30 for d in light_paths)
+            @test all(length(d) > 30 for d in dark_paths)
+            @test occursin("#111c24", lockup_light)
+            @test occursin("#f3f6f9", lockup_dark)
+        end
+        favicon_path = joinpath(assets_dir, "favicon.ico")
+        @test isfile(favicon_path)
+        if isfile(favicon_path)
+            ico_bytes = read(favicon_path)
+            @test 512 <= length(ico_bytes) <= 65_536
+            @test ico_bytes[1:4] == UInt8[0x00, 0x00, 0x01, 0x00]
+            ico_count = Int(ico_bytes[5]) + 256 * Int(ico_bytes[6])
+            @test ico_count == 3
+            ico_dims = Tuple{Int,Int}[]
+            png_magic = UInt8[0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
+            for idx in 0:(ico_count - 1)
+                base = 6 + 16 * idx
+                w = Int(ico_bytes[base + 1])
+                h = Int(ico_bytes[base + 2])
+                push!(ico_dims, (w, h))
+                frame_len = Int(reinterpret(UInt32, ico_bytes[(base + 9):(base + 12)])[1])
+                frame_off = Int(reinterpret(UInt32, ico_bytes[(base + 13):(base + 16)])[1])
+                @test frame_off + frame_len <= length(ico_bytes)
+                @test ico_bytes[(frame_off + 1):(frame_off + 8)] == png_magic
+            end
+            @test sort(ico_dims) == [(16, 16), (32, 32), (48, 48)]
+            @test occursin("favicon.ico", scripts_readme)
+        end
+
         # Media-asset catalog completeness, zero orphan assets, and generator allowlist across docs/src/assets/
         media_exts = (".svg", ".png", ".pdf", ".gif", ".mp4")
         asset_files = sort(
             filter(f -> any(endswith(f, ext) for ext in media_exts), readdir(assets_dir))
         )
-        @test length(asset_files) == 62
+        @test length(asset_files) == 67
         undocumented = [
             f for f in asset_files if !occursin(
                 Regex(
@@ -495,8 +608,10 @@ end
             ["present.svg", "prose_only.png"],
             "![x](assets/present.svg)\nMentioning prose_only.png in text.",
         ) == ["prose_only.png"]
-        @test isempty(unreferenced_assets(asset_files, combined_docs_text))
-        svg_assets = filter(f -> endswith(f, ".svg"), asset_files)
+        figure_assets = filter(f -> !(f in brand_svgs), asset_files)
+        @test length(figure_assets) == 62
+        @test isempty(unreferenced_assets(figure_assets, combined_docs_text))
+        svg_assets = filter(f -> endswith(f, ".svg"), figure_assets)
         light_stems = sort([
             replace(f, "_light.svg" => "") for f in svg_assets if endswith(f, "_light.svg")
         ])
@@ -509,6 +624,7 @@ end
         allowed_asset_writer(script_name::AbstractString) =
             script_name in (
                 "generate_architecture_figures.py",
+                "generate_erebus_logo.py",
                 "generate_disk_temperature_plots.py",
                 "generate_hydrothermal_benchmark.py",
                 "generate_gravity_two_layer_benchmark.py",
@@ -610,6 +726,28 @@ end
         @test extract_call_kw(make_jl, :HTML, :canonical) ==
             ["https://erebus-code.org/stable/"]
         @test extract_call_kw(make_jl, :deploydocs, :cname) == ["erebus-code.org"]
+        html_assets_exprs = extract_call_kw(make_jl, :HTML, :assets)
+        @test length(html_assets_exprs) == 1
+        html_asset_list = [String(a) for a in html_assets_exprs[1].args if a isa String]
+        @test length(unique(html_asset_list)) == length(html_asset_list)
+        @test "assets/favicon.ico" in html_asset_list
+        @test "assets/fwl.css" in html_asset_list
+        for asset_rel in html_asset_list
+            @test isfile(joinpath(repo_root, "docs", "src", asset_rel))
+        end
+        pic_blocks = collect(eachmatch(r"<picture>([\s\S]*?)</picture>", readme_md))
+        @test length(pic_blocks) == 1
+        if !isempty(pic_blocks)
+            pic_body = String(pic_blocks[1].captures[1])
+            @test occursin(
+                r"<source\s+media=\"\(prefers-color-scheme:\s*dark\)\"\s+srcset=\"docs/src/assets/erebus_lockup_dark\.svg\">",
+                pic_body,
+            )
+            @test occursin(
+                r"<img\s+alt=\"Erebus\.jl\"\s+src=\"docs/src/assets/erebus_lockup_light\.svg\"\s+width=\"360\">",
+                pic_body,
+            )
+        end
         @test count("https://erebus-code.org/", readme_md) >= 10
         @test !occursin(
             r"(?i)(?:formingworlds\.github\.io|proteus-framework\.org)/Erebus\.jl", make_jl

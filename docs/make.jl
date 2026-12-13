@@ -17,7 +17,7 @@ makedocs(;
         size_threshold_warn=800 * 1024,
         size_threshold=1400 * 1024,
         search_size_threshold_warn=1800 * 1024,
-        assets=["assets/fwl.css", "assets/validation_theme.css"],
+        assets=["assets/favicon.ico", "assets/fwl.css", "assets/validation_theme.css"],
     ),
     pages=[
         "Home" => "index.md",

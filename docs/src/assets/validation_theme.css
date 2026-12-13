@@ -17,3 +17,12 @@ html.theme--catppuccin-mocha .validation-fig-dark { display: block; }
     margin: 0 auto;
     display: block;
 }
+
+/* Keep the sidebar emblem square, centered, and bounded in both themes. */
+#documenter .docs-sidebar .docs-logo > img {
+    width: auto;
+    height: auto;
+    max-width: 100%;
+    max-height: 6rem;
+    margin: 0 auto;
+}

@@ -1,4 +1,9 @@
-<h1 align="center">Erebus.jl</h1>
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/src/assets/erebus_lockup_dark.svg">
+    <img alt="Erebus.jl" src="docs/src/assets/erebus_lockup_light.svg" width="360">
+  </picture>
+</h1>
 
 <p align="center">
   <a href="https://github.com/FormingWorlds/Erebus.jl/actions/workflows/CI.yml">
