@@ -44,7 +44,7 @@ The columns `phi_max` and `phi_mean` of `telemetry.csv` give the maximum and the
 
 ## Processes compatible with the dry porosity model
 
-Silicate melting, iron core formation, and $^{60}$Fe heating can run alongside `henke2012`, whereas the configuration check rejects hydrous, volatile, and domain-growth modules.
+Silicate melting, iron core formation, and $^{60}$Fe heating can run alongside `henke2012`, whereas the configuration check rejects hydrous, volatile, magma-transport, redox, hydrofracture, and domain-growth modules.
 
 These processes can run together with `henke2012`:
 
@@ -106,7 +106,7 @@ The solid velocity, the temperature and $\phi_d$ change by less than 1e-10 of th
 
 ## Cold pressing under overburden pressure
 
-Overlying rock weight packs cold dust grains closer together, lowering porosity irreversibly to a value determined by peak confining pressure alone.
+Overlying rock weight packs cold dust grains closer together, lowering unsintered porosity irreversibly with peak confining pressure (bounded by initial porosity and `phi_cap`).
 
 This process is cold pressing.
 It does not depend on temperature.
@@ -468,7 +468,7 @@ The test grids of 17 by 17 nodes have $\Delta x = 8.75$ km for $R_p = 50$ km and
 ## Measuring the unsintered porous shell depth
 
 Where does the relict unsintered porous lid end after radiogenic heating subsides?
-The porous shell terminates at the depth where peak rock temperature reached the 700 K sintering onset, and `porous_shell_depth` measures that thickness sector by sector across the rock markers.
+The porous shell terminates where hot sintering above 700 K has removed at least $10^{-3}$ of porosity from the median marker, and `porous_shell_depth` measures that thickness sector by sector across the rock markers.
 
 The porous shell is the outer layer of a planetesimal where the rock never sintered.
 Its markers keep the porosity of cold pressing, because they did not stay hot enough for long enough.

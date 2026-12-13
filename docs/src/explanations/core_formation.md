@@ -1,15 +1,14 @@
 # Iron Core Formation and Metal Segregation
 
 Core differentiation separates dense Fe-Ni-S alloy from silicate rock and reshapes the thermal budget, volatile inventory, and meteorite mineralogy of an early-formed planetesimal.
-While the binary Fe-FeS eutectic lies near $1261\;\text{K}$, minor nickel, phosphorus, and carbon lower alloy melting onset to $\approx 1213\;\text{K}$ ($940\;^\circ\text{C}$), well below the $1400\;\text{K}$ silicate solidus.
-Liquid alloy drains first by porous Darcy percolation once connected melt passes a capillary threshold ([Neumann et al., 2012](../reference/bibliography.md#Core-Formation-and-Metal-Silicate-Segregation)), and then settles as hindered Stokes droplets once silicate melting breaks up the rock matrix ([Lichtenberg et al., 2019](../reference/bibliography.md#Primary-References)).
+While the binary Fe-FeS eutectic lies near $1261\;\text{K}$, minor nickel, phosphorus, and carbon lower alloy melting onset to $\approx 1213\;\text{K}$ ($940\;^\circ\text{C}$), draining liquid alloy first by porous Darcy percolation ([Neumann et al., 2012](../reference/bibliography.md#Core-Formation-and-Metal-Silicate-Segregation)) and then as hindered Stokes droplets once silicate melting disaggregates the matrix ([Lichtenberg et al., 2019](../reference/bibliography.md#Primary-References)).
 Sinking metal releases gravitational energy, exchanges counterflow sensible heat and siderophile volatiles (H, C, N, S) with silicate melt, and sets the segregated core radius $R_\mathrm{core}$.
 
 ---
 
 ## Metal Melting Thermodynamics
 
-Alloy melt fraction ramps linearly over $[T_\mathrm{eutectic}, T_\mathrm{eutectic} + \Delta T_\mathrm{metal}]$, liquid alloy density depends on dissolved sulfur and temperature (plus marker pressure in non-constant modes), and metal fusion enthalpy augments marker heat capacity inside the eutectic window.
+Alloy melt fraction ramps linearly over $[T_\mathrm{eutectic}, T_\mathrm{eutectic} + \Delta T_\mathrm{metal}]$, liquid alloy density depends on dissolved sulfur and temperature (plus marker pressure on marker properties in non-constant modes), and metal fusion enthalpy augments marker heat capacity inside the eutectic window.
 
 From eutectic onset $T_\mathrm{eutectic}$ (`coreformation.T_eutectic`, default $1213.0\;\text{K}$) and width $\Delta T_\mathrm{metal}$ (`coreformation.dT_metal`, default $50.0\;\text{K}$), metal melt fraction $F_\mathrm{fe}(T)$ and mobile molten metal volume fraction $\phi_m$ on a marker with bulk metal fraction $X_\mathrm{fe,bulk}$ are:
 

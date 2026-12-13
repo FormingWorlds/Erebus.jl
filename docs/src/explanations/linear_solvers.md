@@ -12,7 +12,7 @@ Nonlinear Picard and Anderson loops appear in [Nonlinear Iterations & Timesteps]
 ## Monolithic Hydro-Mechanical System Assembly
 
 A fixed Compressed Sparse Column (CSC) sparsity pattern is built once per grid size and refilled with non-zero entries in parallel over grid columns.
-Direct lower-upper (LU) solvers factor $\mathbf{L}\mathbf{u} = \mathbf{R}$ (matrix $\mathbf{L}$, unknown vector $\mathbf{u}$, right-hand side $\mathbf{R}$) via single-thread SuiteSparse UMFPACK (`:umfpack`) or multi-threaded 64-bit Intel Math Kernel Library (oneMKL) PARDISO (`:mkl_pardiso`).
+Direct lower-upper (LU) solvers factor $\mathbf{L}$ to solve $\mathbf{L}\mathbf{u} = \mathbf{R}$ (matrix $\mathbf{L}$, unknown vector $\mathbf{u}$, right-hand side $\mathbf{R}$) via single-thread SuiteSparse UMFPACK (`:umfpack`) or multi-threaded 64-bit Intel Math Kernel Library (oneMKL) PARDISO (`:mkl_pardiso`).
 In TOML files solver options are strings (such as `"umfpack"`), while `SimulationConfig` stores them as Julia `Symbol`s (`:umfpack`).
 
 Each grid cell holds six scalar unknowns.

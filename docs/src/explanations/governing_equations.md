@@ -228,14 +228,14 @@ When migrating melt of mass $m_\mathrm{melt,in}$ and heat capacity $c_{p,\mathrm
 ### Two-Dimensional Poisson Self-Gravity
 
 Scaling density by $2/3$ in the 2-D Cartesian Poisson equation matches the interior radial gravity of a uniform 3-D sphere.
-Outside a dense central core, the 2-D potential decays as $1/r$ instead of $1/r^2$, overpredicting surface gravity on differentiated bodies ([Gerya, 2019](../reference/bibliography.md#Primary-References)).
+Outside a dense central core, the 2-D gravitational acceleration decays as $1/r$ instead of $1/r^2$, overpredicting surface gravity on differentiated bodies ([Gerya, 2019](../reference/bibliography.md#Primary-References)).
 
 When `geometry.gravity_mode = :poisson2d` (intended for 2-D planar disks with `geometry.spherical_metric = false`), `solve_gravity!` solves for gravitational potential $\Phi$ in $\text{m}^2/\text{s}^2$ with Newtonian constant $G$:
 
 $$\nabla^2 \Phi = 4\pi G \left(\frac{2}{3}\rho\right), \qquad g_x = -\frac{\partial \Phi}{\partial x}, \qquad g_y = -\frac{\partial \Phi}{\partial y}$$
 
 For uniform density $\rho$, radial integration gives $g(r) = \frac{4}{3}\pi G\rho r$ for $r \le R$, matching a 3-D sphere.
-Outside a dense core of radius $r_c$ and density $\rho_c$ inside a mantle of radius $R$ and density $\rho_m$, the 2-D cylindrical Green's function decays as $1/r$ instead of $1/r^2$:
+Outside a dense core of radius $r_c$ and density $\rho_c$ inside a mantle of radius $R$ and density $\rho_m$, the gradient of the 2-D cylindrical Green's function decays as $1/r$ instead of $1/r^2$:
 
 $$\frac{g_\mathrm{poisson2d}(R)}{g_\mathrm{3D}(R)} \approx \frac{\rho_m R + (\rho_c - \rho_m)r_c^2/R}{\rho_m R + (\rho_c - \rho_m)r_c^3/R^2}$$
 

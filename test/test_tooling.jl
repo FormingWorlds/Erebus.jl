@@ -688,7 +688,7 @@ end
         # Explanation section-lead variation guard across all docs/src/explanations/*.md pages
         strip_non_prose_qmarks(line::AbstractString) = begin
             t = replace(line, r"`[^`]*`" => "")
-            t = replace(t, r"\$[^$]*\$" => "")
+            t = replace(t, r"\$\$[^$]*\$\$|\$[^$]*\$" => "")
             t = replace(t, r"\]\([^)]*\)" => "]")
             replace(t, r"https?://\S+" => "")
         end
@@ -696,11 +696,12 @@ end
             errs = String[]
             n_short = count(
                 _ -> true,
-                eachmatch(r"(?i)\b(?:the\s+)?short\s+answer\s*[:\-]", md_text),
+                eachmatch(r"(?i)\b(?:the\s+)?short\s+answer\**\s*[:\-]", md_text),
             )
             n_short > 0 && push!(errs, "short_answer:$(n_short)")
             fence_marker = ""
             in_lead = false
+            lead_started = false
             lead_has_question = false
             in_admonition = false
             n_questions = 0
@@ -709,6 +710,7 @@ end
                     n_questions += 1
                 end
                 in_lead = false
+                lead_started = false
                 lead_has_question = false
             end
             for raw_line in split(md_text, '\n')
@@ -742,11 +744,12 @@ end
                     continue
                 end
                 if isempty(s)
-                    flush_lead!()
+                    lead_started && flush_lead!()
                     continue
                 end
                 if in_lead
                     startswith(s, "<") && continue
+                    lead_started = true
                     occursin('?', strip_non_prose_qmarks(s)) &&
                         (lead_has_question = true)
                 end
@@ -757,17 +760,22 @@ end
         end
         @test isempty(
             explanation_opener_violations(
-                "# Page\nPlain lead with `?` and [link](https://x.org/a?b=1) and \$f(x)?\$.\n\n## Sec A\nWhy does rock melt?\nDirect summary.\n\n## Sec B\n```julia\n# Not a heading?\nWhy inside code?\n```\n~~~text\n# Tilde heading?\nWhy inside tilde?\n~~~\n!!! note \"Box?\"\n    Why inside box?\nDeclarative summary mentioning the short answer without a prefix or xshort answer: token.\n",
+                "# Page\n\nPlain lead with `?` and [link](https://x.org/a?b=1) and \$f(x)?\$ and \$\$g(x)?\$\$.\n\n## Sec A\n\nWhy does rock melt?\nDirect summary.\n\n## Sec B\n\n```julia\n# Not a heading?\nWhy inside code?\n```\n~~~text\n# Tilde heading?\nWhy inside tilde?\n~~~\n!!! note \"Box?\"\n    Why inside box?\nDeclarative summary mentioning the short answer without a prefix or xshort answer: token.\n",
             ),
         )
-        @test explanation_opener_violations("# P\nShort answer: X.\n") == ["short_answer:1"]
-        @test explanation_opener_violations("# P\nThe short answer - X.\n") ==
+        @test explanation_opener_violations("# P\n\n**Short answer**: X.\n") ==
+            ["short_answer:1"]
+        @test explanation_opener_violations("# P\n\nThe short answer - X.\n") ==
             ["short_answer:1"]
         @test explanation_opener_violations(
-            "# P\nSentence one.\nWhy on line two?\n\n## B\n(Why in parens?)\n"
+            "# P\n\nWhy after blank line?\n\n## B\n\nSentence one.\nWhy on line two?\n\n## C\n\n(Why in parens?)\n",
+        ) == ["question_openers:3"]
+        @test explanation_opener_violations(
+            "# Heading question?\n\nDeclarative.\n\n## B\n\n[Why in link text?](u)\n"
         ) == ["question_openers:2"]
         @test explanation_opener_violations(
-            "# Heading question?\nDeclarative.\n\n## B\n[Why in link text?](u)\n"
+            read(joinpath(repo_root, "docs/src/explanations/rock_melting.md"), String) *
+            "\n## Extra\n\nWhy again?\n",
         ) == ["question_openers:2"]
 
         # Every relative/deployed Markdown/SVG target, #Anchor, `src/...jl` path, and `section.field` config key resolves

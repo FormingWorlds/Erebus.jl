@@ -78,7 +78,7 @@ Mechanical marker viscosity then clamps to $\eta_\mathrm{num} = \mathrm{clamp}(\
 
 ### Boundary-Layer Scaling of Turbulent Heat Flux
 
-The mechanical viscosity floor $\eta_\min = 10^{12}\;\text{Pa}\cdot\text{s}$ suppresses the convective heat transport that the staggered grid resolves directly.
+The mechanical viscosity floor $\eta_\min = 10^{12}\;\text{Pa}\cdot\text{s}$ suppresses convective heat transport that the kilometre-scale grid cannot resolve directly.
 With `melting.soft_turbulence = true`, each molten rock marker scales its thermal conductivity by the power-law viscosity ratio $(\eta_\mathrm{num}/\eta_\mathrm{fluid})^\beta$ from soft-turbulence Rayleigh boundary-layer scaling ([Kraichnan, 1962](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport); [Solomatov and Stevenson, 1993](../reference/bibliography.md#Silicate-Melting-and-Magma-Rheology); [Siggia, 1994](../reference/bibliography.md#Silicate-Melting-and-Magma-Rheology); [Solomatov, 2007](../reference/bibliography.md#Silicate-Melting-and-Magma-Rheology)).
 
 In soft-turbulence convection, heat flux scales as $F_\mathrm{conv} \propto \mathrm{Ra}^{1/3} \propto \eta^{-1/3}$.
