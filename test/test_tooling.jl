@@ -558,11 +558,62 @@ end
             @test length(unique(nmap_triples)) == length(nmap_triples)
         end
 
-        # FWL Documenter theme CSS, referenced webfont targets, Symbols, and domain-split API Reference wiring
+        # FWL Documenter theme CSS, custom domain wiring, referenced webfont targets, Symbols, and domain-split API Reference wiring
         make_jl = read(joinpath(repo_root, "docs", "make.jl"), String)
+        readme_md = read(joinpath(repo_root, "README.md"), String)
         fwl_css_path = joinpath(assets_dir, "fwl.css")
         @test isfile(fwl_css_path)
         @test isdir(joinpath(assets_dir, "fwl-fonts"))
+        extract_call_kw(src_jl::AbstractString, fn_name::Symbol, kw_name::Symbol) = begin
+            vals = Any[]
+            walk(node) = begin
+                node isa Expr || return nothing
+                if node.head === :call && !isempty(node.args)
+                    callee = node.args[1]
+                    matched =
+                        callee === fn_name || (
+                            callee isa Expr &&
+                            callee.head === :(.) &&
+                            length(callee.args) == 2 &&
+                            callee.args[2] == QuoteNode(fn_name)
+                        )
+                    if matched
+                        for a in node.args[2:end]
+                            if a isa Expr && a.head === :parameters
+                                for kw in a.args
+                                    if kw isa Expr && kw.head === :kw && kw.args[1] === kw_name
+                                        push!(vals, kw.args[2])
+                                    end
+                                end
+                            elseif a isa Expr && a.head === :kw && a.args[1] === kw_name
+                                push!(vals, a.args[2])
+                            end
+                        end
+                    end
+                end
+                for a in node.args
+                    walk(a)
+                end
+                nothing
+            end
+            walk(Meta.parseall(src_jl))
+            vals
+        end
+        @test isempty(
+            extract_call_kw(
+                "# deploydocs(; cname=\"erebus-code.org\")\n", :deploydocs, :cname
+            ),
+        )
+        @test isempty(
+            extract_call_kw("makedocs(; cname=\"erebus-code.org\")\n", :deploydocs, :cname)
+        )
+        @test extract_call_kw(make_jl, :HTML, :canonical) ==
+            ["https://erebus-code.org/stable/"]
+        @test extract_call_kw(make_jl, :deploydocs, :cname) == ["erebus-code.org"]
+        @test count("https://erebus-code.org/", readme_md) >= 10
+        @test !occursin(
+            r"(?i)(?:formingworlds\.github\.io|proteus-framework\.org)/Erebus\.jl", make_jl
+        )
         @test occursin("\"assets/fwl.css\"", make_jl)
         @test occursin("\"reference/symbols.md\"", make_jl)
         uncommented_nav_targets(src_jl::AbstractString) = begin
@@ -887,7 +938,7 @@ end
             "| **IV** | s | m | u | `nonexistent_epoch_fn` (`src/physics/core_dynamics.jl`) |\n| s | m | u | `metal_percolation_velocity` (`src/physics/core_dynamics.jl`) |",
         ) == ["nonexistent_epoch_fn", "metal_percolation_velocity"]
 
-        # Balanced-parenthesis link checker (also resolving deployed `Erebus.jl/dev/<path>/#frag` URLs to `docs/src/<path>.md`)
+        # Balanced-parenthesis link checker (also resolving deployed `erebus-code.org/(dev|stable)/<path>/#frag` URLs to `docs/src/<path>.md`)
         link_re = r"\]\(([^)#?\s]*)(?:\?[^)#\s]*)?(?:#((?:[^()\s\"]|\([^()\s\"]*\))+))?(?:\s+\"[^\"]*\")?\)"
         check_page_links(page_path::AbstractString) = begin
             errs = String[]
@@ -900,10 +951,7 @@ end
                 (isempty(target) && frag === nothing) && continue
                 startswith(target, "mailto:") && continue
                 if startswith(target, "http")
-                    dm = match(
-                        r"^https://formingworlds\.github\.io/Erebus\.jl/(?:dev|stable)/([^#?]+?)/?$",
-                        target,
-                    )
+                    dm = match(r"^https://erebus-code\.org/(?:dev|stable)/([^#?]+?)/?$", target)
                     dm === nothing && continue
                     rel_doc = dm.captures[1]
                     cand_md = joinpath(repo_root, "docs", "src", "$(rel_doc).md")
@@ -933,11 +981,12 @@ end
             bad_page = joinpath(tmp_docs, "caller.md")
             write(
                 bad_page,
-                "# Caller\nSee [bad file](missing.md), [titled](gone.md \"Title\"), [mail](mailto:a@b.org), [q](ok.md?x=1#Real-Heading), [bad anchor](ok.md#Wrong-Anchor), and [bad self](#No-Such).\n",
+                "# Caller\nSee [bad file](missing.md), [titled](gone.md \"Title\"), [bad site](https://erebus-code.org/stable/no_such_page/), [mail](mailto:a@b.org), [q](ok.md?x=1#Real-Heading), [bad anchor](ok.md#Wrong-Anchor), and [bad self](#No-Such).\n",
             )
             @test check_page_links(bad_page) == [
                 "missing:missing.md",
                 "missing:gone.md",
+                "missing:https://erebus-code.org/stable/no_such_page/",
                 "anchor:ok.md#Wrong-Anchor",
                 "self:#No-Such",
             ]
@@ -1108,6 +1157,10 @@ end
             isfile(page_path) || continue
             page_content = read(page_path, String)
             @test !occursin("reference/benchmarks/", page_content)
+            @test !occursin(
+                r"(?i)(?:formingworlds\.github\.io|proteus-framework\.org)/Erebus\.jl",
+                page_content,
+            )
             @test isempty(check_page_links(page_path))
             for m in eachmatch(r"`(src/[A-Za-z0-9_./-]+\.jl)`", page_content)
                 @test isfile(joinpath(repo_root, m.captures[1]))
