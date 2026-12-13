@@ -61,6 +61,9 @@ Grid resolution and domain dimensions are configured per simulation run and cons
 
 ---
 
+```@raw html
+<a id="solver"></a>
+```
 ## `[solver]`
 
 | Parameter | Type | Default | Units | Description | Bounds |
@@ -114,6 +117,9 @@ Grid resolution and domain dimensions are configured per simulation run and cons
 
 ---
 
+```@raw html
+<a id="poroelasticity"></a>
+```
 ## `[poroelasticity]`
 
 | Parameter | Type | Default | Units | Description | Bounds |
@@ -132,6 +138,9 @@ Grid resolution and domain dimensions are configured per simulation run and cons
 
 ---
 
+```@raw html
+<a id="thermodynamics"></a>
+```
 ## `[thermodynamics]`
 
 | Parameter | Type | Default | Units | Description | Bounds |

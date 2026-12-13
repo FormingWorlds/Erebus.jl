@@ -1,25 +1,26 @@
 # Boundary Conditions and Model Limits
 
-Boundary conditions at the outer domain walls and at the planetary surface close the coupled mechanical, Darcy, and thermal equations.
-This page describes the exterior box walls, the sticky-air and cut-cell surface temperature modes, and the physical and numerical limits of the 2-D equatorial-slice formulation.
+Boundary conditions at the outer box walls and at the spherical planetary surface close the coupled mechanical, Darcy, and thermal equations.
+This chapter explains the exterior Cartesian box walls, the sticky-air versus cut-cell surface thermal boundaries, and the structural approximations of the 2-D equatorial-slice formulation.
 
-Staggered grid operators appear in [Discretization & Numerics](discretization_numerics.md).
-Linear and nonlinear solvers appear in [Linear System Solvers](linear_solvers.md) and [Nonlinear Iterations & Timesteps](nonlinear_iterations.md).
+Staggered grid stencils appear in [Discretization & Numerics](discretization_numerics.md), and linear and nonlinear solvers appear in [Linear System Solvers](linear_solvers.md) and [Nonlinear Iterations & Timesteps](nonlinear_iterations.md).
 
 ---
 
 ## Domain-Perimeter Mechanical, Pressure, and Sticky-Air Boundaries
 
-A self-gravitating spherical body is embedded inside a rectangular Cartesian grid, so the outer box walls and the free planetary surface require separate boundary treatments.
-The outer box applies free-slip velocity walls, constant ambient Dirichlet pressures, and zero heat flux, while a low-density, low-viscosity sticky-air buffer fills exterior space so the rocky surface deforms freely ([Gerya, 2019](../reference/bibliography.md#Primary-References)).
+Embedding a self-gravitating spherical planetesimal inside a rectangular Cartesian grid separates the outer box walls from the deforming planetary surface ([Gerya, 2019](../reference/bibliography.md#Primary-References)).
+Four boundary treatments enclose the computational domain:
+- **Free-slip mechanical box walls** enforce zero normal velocity and zero tangential shear stress along all four outer box edges.
+- **Ambient pressure perimeter** pins both total pressure and pore-fluid pressure along the outer interior perimeter ring to the current ambient nebular or space pressure.
+- **Low-viscosity sticky-air buffer** surrounds the rocky planetesimal with a nearly massless, low-viscosity medium ($10^{16}\;\text{Pa}\cdot\text{s}$, three orders of magnitude softer than cold rock) so surface topography relaxes freely without body-fitted remeshing.
+- **Insulated outer thermal walls** impose zero heat flux on the outer box edges while the planetary surface exchanges heat either through ambient sticky-air markers or across an exact circular cut-cell boundary.
 
-Four domain-level boundary conditions enclose the $N_y \times N_x$ grid:
-- **Mechanical walls.** Free-slip zero-normal-velocity and zero-shear-traction boundaries ($v_x = 0$ on vertical edges, $v_y = 0$ on horizontal edges).
-- **Total and pore-fluid pressure perimeter.** Dirichlet boundary rows along the interior perimeter ($i \in \{2, N_y\}$, $j \in \{2, N_x\}$) pin both pressures to ambient surface pressure ($P_t = P_f = p_\mathrm{surface}$), while outer ghost rows ($i \in \{1, N_y + 1\}$, $j \in \{1, N_x + 1\}$) carry algebraic identity equations to preserve uniform staggered indexing.
-- **Sticky-air buffer (`tm >= 3`).** Fills exterior space above the planetesimal at viscosity $10^{16}\;\text{Pa}\cdot\text{s}$ (`materials.etasolidm[3]`), three orders of magnitude softer than cold rock ($10^{19}\;\text{Pa}\cdot\text{s}$) so topography relaxes freely.
-- **Box-edge thermal insulation.** Outer box faces enforce zero conductive heat flux, while planetesimal surface temperature comes either from sticky-air markers (`thermodynamics.surface_temperature = :sticky_air`, default) or from a cut-cell circle at radius $R_p$ (`:fixed`).
+!!! details "Perimeter index rings and material keys"
+    Dirichlet pressure rows act along interior perimeter indices $i \in \{2, N_y\}$ and $j \in \{2, N_x\}$ ($P_t = P_f = p_\mathrm{surface}$), while outer ghost rows ($i \in \{1, N_y + 1\}$, $j \in \{1, N_x + 1\}$) hold algebraic identity equations for uniform staggered indexing.
+    Sticky air (`tm >= 3`) uses `materials.etasolidm[3] = 1e16 Pa s` against cold rock `1e19 Pa s`, with surface thermal mode selected by `thermodynamics.surface_temperature` (`:sticky_air` default, or `:fixed`).
 
-**Where this is checked.** `test/test_numerics.jl` and [Cross-Code Verification (i2elvis_planet)](../validation/i2elvis_crosscode.md) test perimeter boundary conditions and sticky-air free-surface mechanics.
+**Where this is checked.** `test/test_numerics.jl` and [Cross-Code Verification (i2elvis_planet)](../validation/i2elvis_crosscode.md).
 
 ---
 
@@ -27,41 +28,30 @@ Four domain-level boundary conditions enclose the $N_y \times N_x$ grid:
 
 ### Fixed Planet-Radius Cut-Cell Thermal Boundary
 
-The `:fixed` surface-temperature mode replaces sticky-air boundary smearing with a cut-cell Dirichlet boundary acting at radius $r = R_p$.
-Exterior pressure nodes ($r > R_p$) fix to the disk temperature, interior rock nodes exclude sticky-air marker capacities and conductivities, and rock-to-exterior faces scale by a cut-cell chord factor.
-
-Under the default `:sticky_air` mode, boundary P nodes blend rock and sticky-air marker heat capacities and conductivities, placing the effective thermal boundary up to one cell away from $R_p$.
-This mode (`thermodynamics.surface_temperature = :fixed`) modifies the implicit heat solve in three steps:
-1. **Exterior Dirichlet nodes.** Every interior P node at radial distance $r > R_p$ becomes a fixed node solving $T = T_\mathrm{disk}$ (outer box-edge nodes keep zero-flux rows).
-2. **Rock-only free-node properties.** Let $W$ be total bilinear marker weight at a free P node ($r \le R_p$).
-   Free nodes evaluate $\rho c_p = \sum_{r} w_m(\rho c_p)_m / W$, $T = \sum_r w_m(\rho c_p)_m T_m / \sum_r w_m(\rho c_p)_m$, and $H = \sum_r w_m H_m / W$ over rock markers alone (`tm < 3`), dividing by $W$ so adjacent air markers add zero heat capacity; faces use rock-marker mean conductivity $k$ (falling back to the free-node rock value).
-3. **Cut-cell boundary face scaling.** On a face crossing $r = R_p$ at chord distance $d$ in $\text{m}$ from the free node, face conductivity scales to:
+Under the default sticky-air thermal boundary, near-surface grid cells average rock and sticky-air marker heat capacities and conductivities together, smearing the effective thermal boundary over roughly one grid cell.
+For constant-radius conductive benchmarks requiring sub-cell boundary placement, the `:fixed` cut-cell thermal mode pins the disk temperature directly along the circular surface $r = R_p$ in three steps:
+1. **Exterior Dirichlet nodes:** every cell center outside $R_p$ fixes directly to the ambient disk temperature.
+2. **Rock-only interior properties:** interior cell centers ($r \le R_p$) average heat capacity, temperature, and radiogenic heating over rock markers alone so adjacent air markers contribute zero artificial thermal inertia.
+3. **Cut-cell chord conductivity scaling:** on any grid face crossing the planetary surface at chord distance $d$ from the interior node, face thermal conductivity scales inversely with $d$ so heat conducts over the exact physical distance to $r = R_p$:
 
 $$k_\mathrm{face} = k\,\frac{\Delta x}{\max(d, 10^{-3}\Delta x)}$$
 
-The flux $k(T_\mathrm{disk} - T)/d$ acts directly at $r = R_p$, while the $10^{-3}\Delta x$ floor caps $k_\mathrm{face}$ at 1000 times rock conductivity $k$ ($y$-faces use $\Delta y$ identically).
-The explicit spherical metric source $Q_\mathrm{metric}$ retains uncut rock face conductivities (`KXu`, `KYu`) so thin cut faces never over-cool hot interiors below $T_\mathrm{disk}$ in a single backward-Euler step.
+Here $k$ is rock thermal conductivity in $\text{W/(m}\cdot\text{K)}$ and $\Delta x$ is grid spacing in m ($y$-faces use $\Delta y$ identically).
+To prevent very thin cut faces ($d \ll \Delta x$) from over-cooling interior rock in a single step, the explicit spherical curvature term retains uncut rock conductivities.
 
-**Where this is checked.** `test/test_fixed_surface_temperature.jl` and [Porous Shell](../validation/porous_shell.md).
+### Operational Restrictions and Cut-Cell Convergence
 
-### Empty-Node Guards, Module Restrictions, and Cut-Cell Convergence Order
+Because the cut-cell boundary assumes a stationary circular surface held at the disk temperature, configuration validation restricts `:fixed` mode to constant-radius runs without accretion, domain telescoping, surface venting, an overlying 1-D atmosphere, or linearized Stefan-Boltzmann surface radiation.
+On steady 3-D spherical conduction grids, cut-cell chord scaling lowers effective-radius error from $0.39$ cells without cut-cell scaling at $N_x = 65$ down to under $0.01$ cells at $N_x = 129$, achieving near-second-order spatial convergence in physical meters.
 
-The `:fixed` cut-cell boundary applies only to constant-radius bodies with `disk.enabled = true`.
-It promotes empty near-surface nodes within $1.5$ cells of $R_p$ to fixed nodes (throwing `ArgumentError` deeper inside) and achieves near-second-order ($\ge 1.8$) effective-radius convergence on steady spherical conduction grids.
+!!! details "Empty-node promotion, module guards, and measured grid-convergence errors"
+    `thermodynamics.surface_temperature = :fixed` requires `disk.enabled = true` and rejects accretion, telescoping, venting, atmosphere, and `thermodynamics.surface_radiation` (`ArgumentError`).
+    Free nodes within $1.5$ cells of $R_p$ that temporarily hold zero rock markers promote to fixed disk-temperature nodes for that step (tracked in `state.accumulators.fixed_surface_counts`), while empty nodes deeper inside throw `ArgumentError`; the $10^{-3}\Delta x$ chord floor caps $k_\mathrm{face}$ at `1000` times rock conductivity $k$ while $Q_\mathrm{metric}$ uses uncut `KXu`/`KYu`.
 
-Operational constraints and empty-node guards:
-- Requires `disk.enabled = true` and refuses accretion, telescoping, venting, atmosphere, and `thermodynamics.surface_radiation` (`ArgumentError`), because each moves the surface or imposes its own thermal flux.
-- A free node lacking rock markers within $1.5$ cells of $R_p$ becomes a fixed node for that step (logging a warning on first occurrence); an empty free node deeper inside throws `ArgumentError`, and step counts record in `state.accumulators.fixed_surface_counts`.
+    In `test/test_fixed_surface_temperature.jl`, steady spherical conduction effective-radius error $|R_\mathrm{eff} - R_p|$ drops from $0.030\,\Delta x$ ($N_x = 33$) to $0.016\,\Delta x$ ($N_x = 65$) and $0.0086\,\Delta x$ ($N_x = 129$, $< 0.05\,\Delta x$ with physical-distance convergence order $\ge 1.8$, compared against $0.39\,\Delta x$ at $N_x = 65$, centre shift $0.37$, without cut-cell scaling).
+    Cooling from $1000\;\text{K}$ keeps nodes above $T_\mathrm{disk}$ with uncut metric faces (putting cut faces into $Q_\mathrm{metric}$ drops a node to $245.4\;\text{K}$ below a $250\;\text{K}$ disk); an extreme 100-diffusion-time marker step at $N_x = 17$ from $1000\;\text{K}$ can undershoot a $290\;\text{K}$ disk, whereas a 10-diffusion-time step stays above $290\;\text{K}$ and `time.DTmax` bounds normal runs.
 
-Grid convergence and explicit-metric step limits (`test/test_fixed_surface_temperature.jl`):
-- On steady grid-only spherical conduction with uniform heating, fitted effective radius error $|R_\mathrm{eff} - R_p|$ drops from $0.030\,\Delta x$ at $N_x = 33$ to $0.016\,\Delta x$ at $N_x = 65$ and $0.0086\,\Delta x$ at $N_x = 129$.
-  Tests assert convergence order $\ge 1.8$ and $< 3.0$ (observed $1.87$ to $2.00$ for centre shifts of $0$, $0.13$, and $0.37$ cells) and error $< 0.05\,\Delta x$ at $N_x = 129$, compared with $0.39\,\Delta x$ at $N_x = 65$ (centre shift $0.37$) without cut-cell scaling.
-- Cooling from $1000\;\text{K}$ over $\Delta t \in \{1, 100\}\,\Delta x^2/\kappa$ keeps all free nodes above $T_\mathrm{disk}$ with uncut metric faces (whereas putting cut-cell faces into $Q_\mathrm{metric}$ at $N_x = 65$, centre shift $0.13$, and $\Delta t = 1\,\Delta x^2/\kappa$ drops a node to $245.4\;\text{K}$ below a $250\;\text{K}$ disk).
-- Because $Q_\mathrm{metric}$ is explicit, an extreme full-marker step of $100\,\Delta x^2/\kappa$ (where $\kappa$ is the smallest free-node thermal diffusivity) at $N_x = 17$ from $1000\;\text{K}$ can still undershoot a $290\;\text{K}$ disk, whereas $10\,\Delta x^2/\kappa$ stays above $290\;\text{K}$ and `time.DTmax` cuts large jumps in runs.
-  Near-surface rock markers between the outermost free node and $R_p$ relax toward fixed-node centres, extracting heat from the rock as boundary heat.
-
-**Known limit.** The convergence order above is measured on the grid solve alone; no test compares a full marker step against an analytic solution.
-The thermal boundary follows the cut-cell face rather than the staircase of fixed nodes, and `:fixed` is intended for bodies of constant radius and centre whose surface stays at the disk temperature.
+**Known limit.** Cut-cell convergence order is verified on the Eulerian grid heat solve; full marker-in-cell steps add sub-cell marker relaxation within the outermost cut cells.
 
 **Where this is checked.** `test/test_fixed_surface_temperature.jl` and [Porous Shell](../validation/porous_shell.md).
 
@@ -71,26 +61,17 @@ The thermal boundary follows the cut-cell face rather than the staircase of fixe
 
 ### Geometry, Gravity, and Sticky-Air Approximations
 
-Three structural approximations govern the 2-D planetesimal domain: an equatorial slice weighted by the out-of-plane width $w_\mathrm{3D} = 2r$, radially binned enclosed-mass gravity, and a sticky-air buffer whose viscosity lies between cold rock and liquid magma.
+Three structural approximations define the physical scope of the 2-D equatorial-slice model:
+- **Equatorial slice with 3-D spherical shell weights.** Out-of-plane shell thickness $w_\mathrm{3D} = 2r$ gives radial conduction, Darcy flow, compaction, venting, and global mass/volatile integrals exact 3-D spherical scaling, while convective plume planforms remain 2-D annular rolls rather than 3-D spherical-harmonic cells ([Fleury et al., 2024](../reference/bibliography.md#Spherical-Geometry-in-2-D-Models)).
+- **Radially symmetric versus 2-D cylindrical self-gravity.** Default enclosed-mass gravity captures exact $1/r^2$ radial gravity through core-mantle density jumps while omitting non-radial gravitational multipoles, whereas optional 2-D Poisson gravity captures lateral anomalies with $1/r$ cylindrical exterior decay ([Governing Equations](governing_equations.md#Two-Dimensional-Poisson-Self-Gravity)).
+- **Sticky-air viscosity window.** Sticky air ($10^{16}\;\text{Pa}\cdot\text{s}$) is three orders of magnitude softer than cold solid rock ($10^{19}\;\text{Pa}\cdot\text{s}$), allowing solid topography to relax freely. It remains stiffer than the numerical magma floor ($10^{12}\;\text{Pa}\cdot\text{s}$), acting as a viscous lid over exposed surface magma unless surface relief stays small.
 
-- **Two-dimensional equatorial-slice proxy.** `geometry.spherical_metric = true` and `geometry.spherical_flow = true` weight continuity, momentum, surface venting, melt compaction, upwind fluid heat, and global inventories by $w_\mathrm{3D} = 2r$, whereas Lagrangian marker areas $A_m$ remain 2-D and convective plumes retain 2-D annular planforms rather than 3-D spherical-harmonic cells ([Fleury et al., 2024](../reference/bibliography.md#Spherical-Geometry-in-2-D-Models)).
-  Set `spherical_metric = false` and `gravity_mode = :poisson2d` for a planar 2-D cylinder/disk.
-- **Self-gravity modes.** Default `:enclosed_mass` captures 3-D $1/r^2$ radial gravity of radially stratified cores and mantles while neglecting non-radial gravitational multipoles; `:poisson2d` captures lateral anomalies on a 2-D cylinder with $1/r$ exterior decay ([Governing Equations](governing_equations.md#Two-Dimensional-Poisson-Self-Gravity)).
-- **Sticky-air viscosity window.** Sticky air has viscosity $10^{16}\;\text{Pa}\cdot\text{s}$ (`materials.etasolidm[3]`), three orders of magnitude softer than cold rock ($10^{19}\;\text{Pa}\cdot\text{s}$) and $10^4$ times higher than the melt floor `solver.etamin` ($10^{12}\;\text{Pa}\cdot\text{s}$).
-  Solid rock deforms beneath a soft top boundary.
-  Low-viscosity silicate melt instead sees a stiff lid unless free-surface relief stays small.
+**Where this is checked.** [3-D Spherical Geometry & Porous Melting Regimes](../validation/sphere_l16_3d.md).
 
-**Where this is checked.** [3-D Spherical Geometry & Porous Melting Regimes](../validation/sphere_l16_3d.md) quantifies 2-D slice versus 3-D spherical differences.
+### Solver Scaling and Multiphase Transport Scope
 
-### Linear Solver, Multiphase Transport, and Figure Provenance Limits
-
-Direct spherical Stokes-Darcy solves scale to $1025\times 1025$ nodes via multi-threaded 64-bit PARDISO, whereas experimental Krylov solvers require `spherical_flow = false`.
-Silicate melt migrates by operator-split drift-flux rather than a third momentum velocity field, and unvented pore compaction tracks a single aqueous phase.
-
-- **Linear solver scaling.** Single-thread `UMFPACK` LU dominates wall time above $\approx 257\times 257$ nodes; loading `MKL_jll` with `solver.direct_solver = :mkl_pardiso` and `solver.darcy_elimination = true` scales spherical-flow runs (2-D equatorial slice with spherical shell weights) up to $1025\times 1025$ nodes on `x86_64` Linux ([High-Resolution Cluster Runs](../howto/high_resolution_cluster_runs.md)).
-  Experimental `:iterative` and `:matrix_free` solvers require `solver.experimental = true` and `geometry.spherical_flow = false`; GPU and MPI execution paths are not active in `simulation_loop`.
-- **Operator-split melt drift.** Silicate melt and liquid metal migrate via explicit CFL-subcycled drift-flux steps (`src/numerics/segregation.jl`) rather than carrying separate velocity unknowns in the monolithic Stokes-Darcy matrix.
-- **Single aqueous pore-fluid phase.** `Erebus.jl` tracks one pore-fluid phase; if deep porous rock compacts when surface venting is disabled, lost pore volume drains from markers without lateral fluid expulsion (`test/test_conservation_closure.jl`).
-- **Documentation figure provenance.** Each validation and reference plot records its generation class explicitly ([Benchmarks](../reference/benchmarks/index.md)).
+- **Direct versus iterative linear solver scope.** Spherical-flow runs use direct sparse factorization, scaling up to $1025\times 1025$ grids via multi-threaded 64-bit oneMKL PARDISO (on `x86_64` Linux) with 4-variable Darcy elimination ([High-Resolution Cluster Runs](../howto/high_resolution_cluster_runs.md)). Experimental Krylov and multigrid solvers require planar 2-D mode, and standalone GPU and MPI kernels are not called by the main time-stepping loop.
+- **Operator-split metal and magma drift.** Liquid iron and silicate magma migrate via explicit CFL-subcycled finite-volume drift-flux transport rather than carrying three separate momentum velocity fields in the Stokes-Darcy matrix.
+- **Single pore-fluid continuum.** The grid Darcy solver tracks one pore-fluid pressure field; if deep porous rock compacts while surface venting is disabled, lost pore volume closes locally without lateral expelled-water tracking.
 
 **Where this is checked.** `test/test_conservation_closure.jl`, `test/test_magma_transport.jl`, and `test/test_tooling.jl`.
