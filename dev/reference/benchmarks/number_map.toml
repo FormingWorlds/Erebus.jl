@@ -2779,3 +2779,103 @@ test_name = "test_core_volatile_partitioning.jl"
 page = "explanations/core_formation.md"
 number = "8.98"
 test_name = "test_core_volatile_partitioning.jl"
+
+[[entry]]
+page = "explanations/redox_partitioning_mineralogy.md"
+number = "-27489.0"
+test_name = "test_redox.jl"
+
+[[entry]]
+page = "explanations/redox_partitioning_mineralogy.md"
+number = "6.702"
+test_name = "test_redox.jl"
+
+[[entry]]
+page = "explanations/redox_partitioning_mineralogy.md"
+number = "0.643"
+test_name = "test_redox.jl"
+
+[[entry]]
+page = "explanations/redox_partitioning_mineralogy.md"
+number = "8.93"
+test_name = "test_core_volatile_partitioning.jl"
+
+[[entry]]
+page = "explanations/redox_partitioning_mineralogy.md"
+number = "0.224"
+test_name = "test_core_volatile_partitioning.jl"
+
+[[entry]]
+page = "explanations/redox_partitioning_mineralogy.md"
+number = "0.0667"
+test_name = "test_normative_accessory_minerals.jl"
+
+[[entry]]
+page = "explanations/redox_partitioning_mineralogy.md"
+number = "773.15"
+test_name = "test_meteorite_suite.jl"
+
+[[entry]]
+page = "explanations/degassing_and_venting.md"
+number = "176.0"
+test_name = "test_volatile_mixtures.jl"
+
+[[entry]]
+page = "explanations/degassing_and_venting.md"
+number = "0.33"
+test_name = "test_volatile_mixtures.jl"
+
+[[entry]]
+page = "explanations/degassing_and_venting.md"
+number = "0.89"
+test_name = "test_volatile_mixtures.jl"
+
+[[entry]]
+page = "explanations/degassing_and_venting.md"
+number = "524"
+test_name = "test_volatile_solubility_hcns.jl"
+
+[[entry]]
+page = "explanations/degassing_and_venting.md"
+number = "965"
+test_name = "test_volatile_solubility_hcns.jl"
+
+[[entry]]
+page = "explanations/degassing_and_venting.md"
+number = "683"
+test_name = "test_volatile_solubility_hcns.jl"
+
+[[entry]]
+page = "explanations/degassing_and_venting.md"
+number = "611.66"
+test_name = "test_venting_thermodynamics.jl"
+
+[[entry]]
+page = "explanations/degassing_and_venting.md"
+number = "273.16"
+test_name = "test_venting_thermodynamics.jl"
+
+[[entry]]
+page = "explanations/disk_temperature_evolution.md"
+number = "30.0"
+test_name = "test_geometry_radiation.jl"
+
+[[entry]]
+page = "explanations/disk_temperature_evolution.md"
+number = "170.0"
+test_name = "test_geometry_radiation.jl"
+
+[[entry]]
+page = "explanations/accretion_mechanics.md"
+number = "50.0"
+test_name = "test_accretion.jl"
+
+[[entry]]
+page = "explanations/telescoping_domain.md"
+number = "0.70"
+test_name = "test_telescoping.jl"
+
+[[entry]]
+page = "explanations/telescoping_domain.md"
+number = "16"
+test_name = "test_telescoping.jl"
