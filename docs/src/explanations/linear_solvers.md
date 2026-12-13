@@ -1,36 +1,27 @@
 # Linear System Solvers
 
-Each time step solves two sparse linear systems during its nonlinear passes: a coupled Stokes-Darcy system for solid velocities, Darcy fluxes, and pressures, and an implicit energy system for temperature.
-The solver choice governs host memory, run time, and whether checkpoint restarts reproduce trajectories bit for bit.
-This page explains monolithic sparse assembly, algebraic 4-variable Darcy condensation, direct LU factorization, and experimental Krylov, multigrid, GPU, and MPI operators.
+Each time step solves two sparse linear systems during its nonlinear passes: a coupled Stokes-Darcy system for solid velocities, pore-fluid fluxes, and pressures, and an implicit heat equation for temperature.
+The choice of linear solver determines memory footprint, multi-core scaling on high-resolution grids, and whether checkpoint restarts reproduce trajectories bit for bit.
 
 Staggered-grid geometry and spherical face weights appear in [Discretization & Numerics](discretization_numerics.md).
-Nonlinear Picard and Anderson loops appear in [Nonlinear Iterations & Timesteps](nonlinear_iterations.md).
+Nonlinear Picard and Anderson loops appear in [Nonlinear Iterations & Timesteps](nonlinear_iterations.md), and cluster solver tuning appears in [High-Resolution Cluster Runs](../howto/high_resolution_cluster_runs.md).
 
 ---
 
 ## Monolithic Hydro-Mechanical System Assembly
 
-A fixed Compressed Sparse Column (CSC) sparsity pattern is built once per grid size and refilled with non-zero entries in parallel over grid columns.
-Direct lower-upper (LU) solvers factor $\mathbf{L}$ to solve $\mathbf{L}\mathbf{u} = \mathbf{R}$ (matrix $\mathbf{L}$, unknown vector $\mathbf{u}$, right-hand side $\mathbf{R}$) via single-thread SuiteSparse UMFPACK (`:umfpack`) or multi-threaded 64-bit Intel Math Kernel Library (oneMKL) PARDISO (`:mkl_pardiso`).
-In TOML files solver options are strings (such as `"umfpack"`), while `SimulationConfig` stores them as Julia `Symbol`s (`:umfpack`).
+In the full 6-variable formulation, every grid cell carries six coupled unknowns: horizontal and vertical solid velocities, total pressure, horizontal and vertical Darcy fluxes, and pore-fluid pressure.
+To avoid reallocating sparse matrices on every nonlinear pass, the workspace builds a fixed Compressed Sparse Column (CSC) sparsity pattern once per grid size and refills its non-zero entries in parallel over grid columns.
 
-Each grid cell holds six scalar unknowns.
-In 6-variable form, $\mathbf{u} = [v_x, v_y, P_t, q_{xD}, q_{yD}, P_f]^T$ pairs $x/y$ mixture momentum, poroelastic total continuity, $x/y$ Darcy flux laws, and compressible fluid continuity.
-The initial workspace pass allocates a fixed CSC sparsity pattern retaining zero-valued stencil slots when viscosities or Dirichlet rows change, enabling subsequent assemblies to write directly into CSC value slots in parallel over grid columns.
+Two direct lower-upper (LU) factorization engines solve the assembled linear system $\mathbf{L}\mathbf{u} = \mathbf{R}$:
+- **SuiteSparse UMFPACK (default):** runs deterministically on a single CPU thread, reuses symbolic analysis while refactorizing numerically on inner plastic passes, and preserves exact bitwise reproducibility on checkpoint restarts.
+- **64-bit Intel oneMKL PARDISO (available on `x86_64` Linux when `MKL_jll` is loaded):** factors large grids on multiple OpenMP threads using cached nested-dissection symbolic ordering, monitoring the row-scaled backward residual to trigger fresh symbolic analysis or abort an ill-conditioned step. Parallel OpenMP reductions depend on thread count and cached symbolic state, so PARDISO runs are physically equivalent but not bitwise identical on restarts.
 
-- **SuiteSparse UMFPACK (`solver.direct_solver = :umfpack`, default).** Runs on 1 thread, strips explicit zeros on a working copy, runs fresh symbolic analysis at the start of each time step, and reuses `lu!` numeric refactorization on inner nonlinear passes, preserving bitwise parity on checkpoint restarts.
-- **64-bit Intel oneMKL PARDISO (`solver.direct_solver = :mkl_pardiso` or `:auto` with `MKL_jll` on `x86_64` Linux).** Retains symbolic nested-dissection analysis over the run, repeats symbolic analysis on domain telescoping or if the row-scaled backward residual exceeds $10^{-10}$, and stops any solve exceeding $10^{-8}$:
+!!! details "Residual monitor, zero-copy CSR transpose, and 6-variable stencil diagrams"
+    In TOML configs, `solver.direct_solver` accepts `"umfpack"`, `"mkl_pardiso"`, or `"auto"` (stored as `Symbol`s in `SimulationConfig`).
+    `ErebusMKLJllExt` passes 1-based Julia `SparseMatrixCSC{Float64,Int64}` buffers directly to `:pardiso_64` as $\mathbf{L}^T$ in Compressed Sparse Row (CSR) layout with `iparm[12] = 2` ($(\mathbf{L}^T)^T\mathbf{S} = \mathbf{R}$ without copying), `iparm[2] = 3` nested dissection, `iparm[8]` refinement cap `solver.pardiso_max_refine`, and row-scaled backward residual monitor $\eta_\mathrm{row} = \max_i |r_i| / \max(\sum_j |L_{ij}|\,\|\mathbf{S}_{\mathrm{dof}(j)}\|_\infty + |R_i|, \epsilon)$ (re-analyzing above $10^{-10}$ and aborting above $10^{-8}$).
 
-$$\eta_\mathrm{row} = \max_{1 \le i \le n,\;|r_i| > 0}\frac{|r_i|}{\max\!\left(\sum_j |L_{ij}|\,\|\mathbf{S}_{\mathrm{dof}(j)}\|_\infty + |R_i|,\;\epsilon\right)}$$
-
-Here $\mathbf{r} = \mathbf{L}\mathbf{S} - \mathbf{R}$, $\|\mathbf{S}_c\|_\infty$ is the grid maximum of field component $c$, and $\epsilon = \texttt{eps(Float64)}$.
-Symbolic persistence and parallel OpenMP thread reductions mean PARDISO trajectories are not bitwise identical for different thread counts or restarts.
-
-!!! details "Direct solver internals and staggered stencil diagrams"
-    **Zero-copy CSR transpose in `ErebusMKLJllExt`.** PARDISO reads input arrays in Compressed Sparse Row (CSR) layout; passing 1-based Julia `SparseMatrixCSC{Float64,Int64}` arrays directly to `:pardiso_64` describes $\mathbf{L}^T$ in CSR, and `iparm[12] = 2` solves $(\mathbf{L}^T)^T\mathbf{S} = \mathbf{R}$ without copying or transposing (`iparm[2] = 3` nested dissection, `iparm[8]` iterative refinement cap `solver.pardiso_max_refine`, `iparm[24] = 1` two-level thermal factorization, deterministic `phase = -1` release of `ws.hydromech_cache` and `ws.thermal_cache`).
-
-    **Staggered 6-variable stencil topologies (column stride `6*Ny1`).**
+    **Staggered 6-variable stencil topologies (column stride `6*Ny1`):**
 
     ```text
     1. Horizontal Momentum (vx stencil, row kvx):
@@ -74,8 +65,11 @@ Symbolic persistence and parallel OpenMP thread reductions mean PARDISO trajecto
                  Vy2 (kvy)                            qyD2 (kqy)
 
     5. Horizontal Darcy Flux (qxD, row kqx):   6. Vertical Darcy Flux (qyD, row kqy):
-       P1 (kpf) -------- qxD (kqx) -------- P2 (kpf+6*Ny1)
-       P1 (kpf) | qyD (kqy) | P2 (kpf+6)
+                                                          P1 (kpf)
+                                                             |
+       P1 (kpf) -------- qxD (kqx) -------- P2 (kpf+6*Ny1)   qyD (kqy)
+                                                             |
+                                                          P2 (kpf+6)
     ```
 
 **Where this is checked.** `test/test_numerics.jl`, `test/test_highres_stokes_skip.jl`, and [High-Resolution Cluster Runs](../howto/high_resolution_cluster_runs.md).
@@ -84,43 +78,41 @@ Symbolic persistence and parallel OpenMP thread reductions mean PARDISO trajecto
 
 ## Analytical Darcy Elimination (4-Variable System)
 
-Darcy drag enters strictly on the diagonal of the face Darcy flux equations, so algebra alone can eliminate the two Darcy flux unknowns before matrix assembly.
-With drag coefficients $R_x = \eta_f/k_{\phi,x}$ and $R_y = \eta_f/k_{\phi,y}$, enabling `solver.darcy_elimination = true` eliminates $q_{xD}$ and $q_{yD}$ in $\mathcal{O}(N)$ operations before sparse assembly and reconstructs both fluxes after the solve.
-
-From the face Darcy balance $R_x q_{xD} + \partial_x P_f = \rho_f g_x$ and $R_y q_{yD} + \partial_y P_f = \rho_f g_y$, discrete face discharges are:
+In the discrete face Darcy equations, hydraulic drag multiplies each Darcy flux strictly on the matrix diagonal with no cross-coupling between neighboring flux faces.
+Algebraic substitution can therefore eliminate both Darcy flux components before matrix assembly and reconstruct them directly from the solved pore-pressure field afterward:
 
 $$q_{xD,ij} = \frac{1}{R_{x,ij}}\left(\rho_{f,ij}g_{x,ij} - \frac{P_{f,i,j+1} - P_{f,ij}}{\Delta x}\right), \qquad q_{yD,ij} = \frac{1}{R_{y,ij}}\left(\rho_{f,ij}g_{y,ij} - \frac{P_{f,i+1,j} - P_{f,ij}}{\Delta y}\right)$$
 
-Substituting $q_{xD,ij}$ and $q_{yD,ij}$ directly into discrete fluid continuity $\nabla \cdot \mathbf{q}_D = (q_{xD,ij} - q_{xD,i,j-1})/\Delta x + (q_{yD,ij} - q_{yD,i-1,j})/\Delta y$ yields a 5-point elliptic Laplacian stencil on $P_f$ (weighted by spherical face multipliers $m_F$ when `geometry.spherical_flow = true`).
-The unknown vector drops to 4 fields per cell, $\mathbf{u}_4 = [v_x, v_y, P_t, P_f]^T$.
-This cuts 64-bit PARDISO LU factor memory and solve time on $1025\times 1025$ grids while `reconstruct_darcy_fluxes!` recovers $(q_{xD}, q_{yD})$ to $< 10^{-8}$ relative equivalence with the 6-variable system on unfractured solves ($< 10^{-3}$ under active nonlinear hydrofracturing).
+Here $R_x = \eta_f/k_{\phi,x}$ and $R_y = \eta_f/k_{\phi,y}$ are the face Darcy drag resistances in $\text{Pa}\cdot\text{s/m}^2$.
+Substituting these two expressions into fluid continuity collapses the Darcy rows into a standard 5-point elliptic Laplacian on pore-fluid pressure $P_f$ and shrinks the system from 6 to 4 unknowns per cell ($[v_x, v_y, P_t, P_f]^T$).
+Enabling 4-variable Darcy elimination lowers LU factor memory and solve time on fine $1025\times 1025$ grids while reproducing 6-variable pressures and reconstructed Darcy fluxes to better than $10^{-8}$ relative accuracy on unfractured solves.
 
-**Where this is checked.** `test/test_darcy_elimination.jl`, `test/test_dehydration_darcy_coupling.jl`, and `test/test_numerics.jl` verify 4-variable versus 6-variable equivalence.
+!!! details "Configuration key and spherical-weight preservation"
+    Set `solver.darcy_elimination = true` (`reconstruct_darcy_fluxes!` recovers $(q_{xD}, q_{yD})$ after the solve, maintaining $< 10^{-8}$ relative parity unfractured and $< 10^{-3}$ during active nonlinear hydrofracturing; spherical face weights $m_F$ carry through identically when `geometry.spherical_flow = true`).
+
+**Where this is checked.** `test/test_darcy_elimination.jl`, `test/test_dehydration_darcy_coupling.jl`, and `test/test_numerics.jl`.
 
 ---
 
-## Matrix-Free Operators and Preconditioned Krylov Solvers
+## Matrix-Free Operators and Experimental Accelerators
 
-### Matrix-Free Stencils, Block-Schur, and Geometric Multigrid
+### Preconditioned Krylov and Geometric Multigrid Solvers
 
-Sparse direct LU factorization eventually exceeds host memory on very fine grids.
-For planar runs (`geometry.spherical_flow = false`) with `solver.experimental = true`, setting `solver.hydromech_solver` to `:iterative` or `:matrix_free` switches to Krylov solvers (`fgmres`, `gmres`, `bicgstab`) preconditioned by Block-Schur or geometric multigrid V-cycles.
-
-- **Matrix-free operators (`MatrixFreeStokesDarcyOperator`, `MatrixFreeThermalOperator`).** Evaluate $\mathbf{y} = \mathbf{A}\mathbf{x}$ directly on 2-D property arrays in thread-parallel column sweeps without allocating CSC index or value buffers (`:matrix_free` requires `solver.darcy_elimination = true` and refuses `poroelasticity.hydrofracture` and `venting.active` with `ArgumentError`).
-- **Block-Schur and Jacobi preconditioning (`BlockSchurPreconditioner`).** Decouples velocity momentum (scaled by inverse diagonal viscosity terms) from the pressure Schur complement (scaled by a discrete Laplacian approximation).
-  Thermal solves use exact diagonal Jacobi preconditioning.
-- **Geometric multigrid (`solver.preconditioner = :multigrid`).** Builds a coarse-grid hierarchy ($\Delta x_{l+1} = 2\Delta x_l$) using harmonic coarsening (`coarsen_property_harmonic`, excluding zero/ghost nodes) for viscosities and Darcy drag, arithmetic coarsening (`coarsen_property_arithmetic`) for densities and porosities, conservative volume-weighted restriction ($R = \frac{1}{4}P^T$), staggered bilinear/piecewise-constant prolongation, and decoupled damped-Jacobi or Red-Black Gauss-Seidel smoothers on $(v_x, v_y)$ and $P_f$.
-
-**Where this is checked.** `test/test_iterative_solver.jl` and `test/test_multigrid.jl` test matrix-free operator actions, smoother decay, and Krylov convergence.
+On extreme planar grids where direct LU factors exceed host RAM, experimental iterative Krylov solvers (`fgmres`, `gmres`, `bicgstab`) can replace direct factorization when 3-D spherical flow weights are turned off:
+- **Matrix-free stencil operators** evaluate matrix-vector products directly from 2-D physical property arrays in parallel column sweeps without allocating sparse CSC matrices.
+- **Block-Schur preconditioning** approximates the coupled saddle-point inverse by separating viscous velocity momentum from the pressure Schur complement, while thermal solves use diagonal Jacobi scaling.
+- **Geometric multigrid V-cycles** build a coarse-grid hierarchy with harmonic viscosity and Darcy-drag coarsening, arithmetic density and porosity coarsening, volume-weighted restriction, and decoupled damped-Jacobi or Red-Black Gauss-Seidel smoothers.
 
 ### Experimental GPU Kernels and Distributed MPI Primitives
 
-Device-agnostic `KernelAbstractions.jl` stencils in `src/numerics/gpu_kernels.jl` implement matrix-free and multigrid actions, while package extensions transfer arrays onto `CUDA.jl`, `AMDGPU.jl`, and `Float32` `Metal.jl` devices.
-Separately, `MPI.jl` provides 2-D Cartesian subdomain halo and marker-migration primitives that `simulation_loop` does not yet use.
+Standalone device kernels and distributed-memory halo primitives exist as tested components outside the main time-stepping loop:
+- **Device-agnostic GPU kernels** implement tiled matrix-free stencil actions and multigrid V-cycle smoothers for GPU arrays.
+- **Distributed 2-D MPI primitives** provide Cartesian subdomain ghost-halo exchanges, distributed Krylov inner products, and mass-conserving rank-to-rank marker migration.
 
-- **GPU device kernels (`src/numerics/gpu_kernels.jl`, with `to_device` adapters in `ext/ErebusCUDAExt.jl`, `ErebusAMDGPUExt.jl`, `ErebusMetalExt.jl`).** Evaluate 16x16 tiled stencil actions (`mul_device!`), diagonals (`compute_operator_diagonal_device`), race-free 16-to-1 gather restriction (`restrict_4var_device!`), staggered prolongation (`prolongate_4var_device!`), and pre-allocated V-cycle smoothers (`smooth_velocity_device!`, `smooth_darcy_device!`).
-  Because Apple Silicon GPUs lack hardware `Float64`, passing `Float64` arrays to `Metal.jl` throws an `ArgumentError` requiring `Float32`.
-- **Distributed 2-D MPI primitives (`ext/ErebusMPIExt.jl`).** Implement `DistributedGridTopology2D` (`MPI.Cart_create`), non-blocking 2-pass cardinal+corner ghost exchanges (`exchange_halos!`), overlapped `DistributedStokesDarcyOperator` actions, `MPI.Allreduce` Krylov inner products (`distributed_dot`, `distributed_norm`), and mass-conserving rank-to-rank particle transfer (`migrate_markers!` via `MPI.Alltoallv!`).
-  Full time-loop orchestration is not yet active: setting `mpi.enable = true` throws `ErrorException` at the entry of `simulation_loop` and `ArgumentError` in `init_simulation`.
+!!! details "Experimental flags, restrictions, and package extensions"
+    Iterative solvers require `solver.experimental = true`, `geometry.spherical_flow = false`, and `solver.hydromech_solver = :iterative` or `:matrix_free` (`:matrix_free` also requires `solver.darcy_elimination = true` and rejects `poroelasticity.hydrofracture` and `venting.active` with `ArgumentError`; `solver.preconditioner = :multigrid` or `BlockSchurPreconditioner`).
 
-**Where this is checked.** `test/test_gpu_acceleration.jl` and `test/test_distributed_mpi.jl` verify kernel parity, halo exchanges, and marker migration conservation.
+    GPU kernels (`src/numerics/gpu_kernels.jl`, adapters in `ext/ErebusCUDAExt.jl`, `ErebusAMDGPUExt.jl`, `ErebusMetalExt.jl`) reject `Float64` on Apple Silicon `Metal.jl` with `ArgumentError`.
+    MPI primitives (`ext/ErebusMPIExt.jl`: `DistributedGridTopology2D`, `exchange_halos!`, `migrate_markers!`) are standalone; setting `mpi.enable = true` throws `ArgumentError` in `init_simulation` and `ErrorException` in `simulation_loop`.
+
+**Where this is checked.** `test/test_iterative_solver.jl`, `test/test_multigrid.jl`, `test/test_gpu_acceleration.jl`, and `test/test_distributed_mpi.jl`.

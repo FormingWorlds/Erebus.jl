@@ -262,8 +262,10 @@ To simulate the complete 0 to 3.5 Ma sequence from a primordial cold start:
 ## Related Documentation
 
 - [Iron Core Formation & Metal Segregation (Explanations)](../explanations/core_formation.md)
+- [Redox, Partitioning & Mineralogy (Explanations)](../explanations/redox_partitioning_mineralogy.md)
 - [Iron Core Formation Verification (Physics Function Reference)](../reference/benchmarks/core_formation.md)
 - [Silicate Melting & Soft Turbulence (Explanations)](../explanations/rock_melting.md)
-- [Degassing & Cold Venting (Explanations)](../explanations/degassing_and_venting.md)
+- [Volatile Solubility & Cold Venting (Explanations)](../explanations/degassing_and_venting.md)
+- [Atmospheres, Degassing & Escape (Explanations)](../explanations/atmospheric_coupling_and_escape.md)
 - [Configuration Schema Reference](../reference/config_schema.md)
 

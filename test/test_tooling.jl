@@ -453,6 +453,47 @@ end
         @test isdir(joinpath(assets_dir, "fwl-fonts"))
         @test occursin("\"assets/fwl.css\"", make_jl)
         @test occursin("\"reference/symbols.md\"", make_jl)
+        uncommented_nav_targets(src_jl::AbstractString) = begin
+            targets = Set{String}()
+            function collect_pages!(node, inside_pages::Bool)
+                node isa Expr || return nothing
+                if node.head === :kw && length(node.args) == 2 && node.args[1] === :pages
+                    collect_pages!(node.args[2], true)
+                    return nothing
+                end
+                if inside_pages &&
+                    node.head === :call &&
+                    length(node.args) == 3 &&
+                    node.args[1] === :(=>)
+                    rhs = node.args[3]
+                    if rhs isa String && endswith(rhs, ".md")
+                        push!(targets, rhs)
+                    else
+                        collect_pages!(rhs, true)
+                    end
+                    return nothing
+                end
+                for arg in node.args
+                    collect_pages!(arg, inside_pages)
+                end
+                return nothing
+            end
+            collect_pages!(Meta.parseall(src_jl), false)
+            targets
+        end
+        @test "explanations/a.md" in uncommented_nav_targets(
+            "makedocs(; pages=[\"C# Title\" => \"explanations/a.md\"])\n"
+        )
+        @test !(
+            "explanations/b.md" in uncommented_nav_targets(
+                "d = Dict(\"x\" => \"explanations/b.md\")\nmakedocs(; pages=[#= \"B\" => \"explanations/b.md\" =#])\n",
+            )
+        )
+        live_make_targets = uncommented_nav_targets(make_jl)
+        for exp_file in sort(readdir(joinpath(repo_root, "docs", "src", "explanations")))
+            endswith(exp_file, ".md") || continue
+            @test "explanations/$(exp_file)" in live_make_targets
+        end
         fwl_css_text = read(fwl_css_path, String)
         font_urls = [
             m.captures[1] for m in eachmatch(r"url\([\"']?([^\"')]+)[\"']?\)", fwl_css_text)
@@ -791,13 +832,22 @@ end
             "docs/src/explanations/rock_melting.md",
             "docs/src/explanations/magma_compaction.md",
             "docs/src/explanations/core_formation.md",
+            "docs/src/explanations/redox_partitioning_mineralogy.md",
+            "docs/src/explanations/degassing_and_venting.md",
+            "docs/src/explanations/atmospheric_coupling_and_escape.md",
+            "docs/src/explanations/disk_temperature_evolution.md",
+            "docs/src/explanations/accretion_mechanics.md",
+            "docs/src/explanations/telescoping_domain.md",
             "docs/src/reference/symbols.md",
         )
         inbound_caller_pages = (
             "README.md",
             "docs/src/howto/high_resolution_cluster_runs.md",
+            "docs/src/tutorials/planetesimal_differentiation.md",
             "docs/src/validation/spherical_darcy_flow.md",
             "docs/src/validation/porous_shell.md",
+            "docs/src/validation/volatile_transport.md",
+            "docs/src/validation/accretion_telescoping.md",
         )
         @test isempty(
             invalid_symbols_table_bindings(

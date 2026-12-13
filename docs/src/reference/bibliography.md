@@ -59,6 +59,30 @@ The mathematical foundations, constitutive formulations, and numerical technique
   [https://doi.org/10.1088/0004-637X/705/2/1206](https://doi.org/10.1088/0004-637X/705/2/1206)  
   *Semi-analytical formulation for viscous accretion disk clearing and midplane temperature evolution.*
 
+- **Bell, K. R., Cassen, P. M., Klahr, H. H., & Henning, T. (1997)**. The Structure and Appearance of Protostellar Accretion Disks: Limits on Disk Flaring. *The Astrophysical Journal*, 486(1), 372-387.  
+  [https://doi.org/10.1086/304514](https://doi.org/10.1086/304514)  
+  *Viscous dissipation heating and radial midplane temperature scaling in active protostellar accretion disks.*
+
+- **Drążkowska, J., & Alibert, Y. (2017)**. Planetesimal formation starts at the snow line. *Astronomy & Astrophysics*, 608, A92.  
+  [https://doi.org/10.1051/0004-6361/201731491](https://doi.org/10.1051/0004-6361/201731491)  
+  *Dust pile-up and planetesimal formation efficiency across a viscously cooling water snowline.*
+
+- **Hartmann, L., Calvet, N., Gullbring, E., & D'Alessio, P. (1998)**. Accretion and the Evolution of T Tauri Disks. *The Astrophysical Journal*, 495(1), 385-400.  
+  [https://doi.org/10.1086/305277](https://doi.org/10.1086/305277)  
+  *Observational and viscous-similarity power-law decay rates of Class II T Tauri disk accretion.*
+
+- **Shu, F. H. (1977)**. Self-similar collapse of isothermal spheres and star formation. *The Astrophysical Journal*, 214, 488-497.  
+  [https://doi.org/10.1086/155274](https://doi.org/10.1086/155274)  
+  *Inside-out collapse timescales of isothermal molecular cloud cores feeding embedded Class 0/I disks.*
+
+- **Ulrich, R. K. (1976)**. An infall model for the T Tauri phenomenon. *The Astrophysical Journal*, 210, 377-391.  
+  [https://doi.org/10.1086/154840](https://doi.org/10.1086/154840)  
+  *Ballistic rotating cloud-envelope infall onto a forming circumstellar disk.*
+
+- **Visser, R., van Dishoeck, E. F., Doty, S. D., & Dullemond, C. P. (2009)**. The chemical history of molecules in circumstellar disks. I. Ices. *Astronomy & Astrophysics*, 495(3), 881-897.  
+  [https://doi.org/10.1051/0004-6361/200810846](https://doi.org/10.1051/0004-6361/200810846)  
+  *Two-dimensional infall trajectories and volatile ice sublimation/recondensation across disk buildup.*
+
 ---
 
 ## Core Formation and Metal-Silicate Segregation
@@ -233,6 +257,18 @@ The mathematical foundations, constitutive formulations, and numerical technique
   [https://doi.org/10.2138/am-2017-5931](https://doi.org/10.2138/am-2017-5931)  
   *Fits sulfur content at sulfide saturation in mafic and ultramafic melts.*
 
+- **Gaillard, F., Schmidt, B. C., Mackwell, S., & McCammon, C. (2003)**. Rate of hydrogen-iron redox exchange in silicate melts and glasses. *Geochimica et Cosmochimica Acta*, 67(13), 2427-2441.  
+  [https://doi.org/10.1016/S0016-7037(02)01407-2](https://doi.org/10.1016/S0016-7037(02)01407-2)  
+  *Power-law molecular hydrogen uptake and iron-redox equilibration kinetics in silicate melts.*
+
+- **Newcombe, M. E., Brett, A., Beckett, J. R., Baker, M. B., Newman, S., Guan, Y., Eiler, J. M., & Stolper, E. M. (2017)**. Solubility of water in lunar basalt at low pH2O. *Geochimica et Cosmochimica Acta*, 200, 330-352.  
+  [https://doi.org/10.1016/j.gca.2016.12.026](https://doi.org/10.1016/j.gca.2016.12.026)  
+  *Low-pressure hydroxyl water solubility calibration in lunar basaltic melts.*
+
+- **Sossi, P. A., Tollan, P. M. E., Badro, J., & Bower, D. J. (2023)**. Solubility of water in peridotite liquids and the prevalence of steam atmospheres on rocky planets. *Earth and Planetary Science Letters*, 601, 117894.  
+  [https://doi.org/10.1016/j.epsl.2022.117894](https://doi.org/10.1016/j.epsl.2022.117894)  
+  *Experimental calibration of square-root water solubility in depolymerized peridotitic silicate liquids.*
+
 ---
 
 ## Metal-Silicate Volatile Partitioning and Geochemistry
@@ -352,6 +388,17 @@ The mathematical foundations, constitutive formulations, and numerical technique
   [https://doi.org/10.1016/S0016-7037(02)00848-7](https://doi.org/10.1016/S0016-7037(02)00848-7)  
   *Systematics and classification of the IAB complex, subgroup definitions, and evidence for partial melting and impact mixing.*
 
+- **Huss, G. R., Rubin, A. E., & Grossman, J. N. (2006)**. Thermal metamorphism in chondrites. In D. S. Lauretta & H. Y. McSween Jr. (Eds.), *Meteorites and the Early Solar System II* (pp. 567-586). University of Arizona Press.  
+  *Peak-temperature calibration of thermal metamorphism across chondrite petrologic types 3 through 6 and incipient partial melting.*
+
+- **Van Schmus, W. R., & Wood, J. A. (1967)**. A chemical-petrologic classification for the chondritic meteorites. *Geochimica et Cosmochimica Acta*, 31(5), 747-765.  
+  [https://doi.org/10.1016/S0016-7037(67)80030-9](https://doi.org/10.1016/S0016-7037(67)80030-9)  
+  *Foundational chemical and petrologic type 1 to 6 classification scheme for aqueously altered and thermally metamorphosed chondrites.*
+
+- **Yang, J., & Goldstein, J. I. (2006)**. Metallographic cooling rates of the IIIAB iron meteorites. *Geochimica et Cosmochimica Acta*, 70(12), 3197-3215.  
+  [https://doi.org/10.1016/j.gca.2006.04.007](https://doi.org/10.1016/j.gca.2006.04.007)  
+  *Nickel-in-taenite diffusion closure near 773 K and metallographic cooling-rate constraints on differentiated planetesimal cores.*
+
 ---
 
 ## Hydrothermal Convection and Fluid Transport
@@ -428,6 +475,14 @@ The mathematical foundations, constitutive formulations, and numerical technique
   [https://doi.org/10.1063/1.2012047](https://doi.org/10.1063/1.2012047)  
   *Three-dimensional spherical porous-media stability and nonlinear convection under temperature-dependent water viscosity.*
 
+- **Manga, M., & Wang, C.-Y. (2007)**. Pressurized oceans and the eruption of liquid water on Europa and Enceladus. *Geophysical Research Letters*, 34(7), L07202.  
+  [https://doi.org/10.1029/2007GL029297](https://doi.org/10.1029/2007GL029297)  
+  *Tensile overpressure failure of frozen icy shells driving episodic pressurized-fluid eruptions.*
+
+- **Neveu, M., Desch, S. J., & Castillo-Rogez, J. C. (2015)**. Core cracking and hydrothermal circulation can profoundly affect Ceres' geophysical evolution. *Journal of Geophysical Research: Planets*, 120(2), 123-154.  
+  [https://doi.org/10.1002/2014JE004714](https://doi.org/10.1002/2014JE004714)  
+  *Pore-fluid overpressure fracturing and hydrothermal permeability evolution in icy-rocky planetesimals.*
+
 ---
 
 ## Planetesimal Accretion and Growth Dynamics
@@ -495,6 +550,14 @@ The mathematical foundations, constitutive formulations, and numerical technique
   [https://doi.org/10.1073/pnas.0708205105](https://doi.org/10.1073/pnas.0708205105)  
   *Mineralogy and prebiotic delivery of meteoritic phosphorus; establishes refractory phosphide (schreibersite) retention in planetesimals.*
 
+- **Croft, S. K., Lunine, J. I., & Kargel, J. (1988)**. Equation of state of ammonia-water liquid: Derivation and planetological applications. *Icarus*, 73(2), 279-293.  
+  [https://doi.org/10.1016/0019-1035(88)90098-X](https://doi.org/10.1016/0019-1035(88)90098-X)  
+  *Thermodynamic properties, density reduction, and 176 K peritectic/eutectic liquidus depression of ammonia-water mixtures.*
+
+- **Hogenboom, D. L., Kargel, J. S., Consolmagno, G. J., Holden, T. C., Lee, L., & Buyyounouski, M. (1997)**. The Ammonia-Water System and the Chemical Differentiation of Icy Satellites. *Icarus*, 128(1), 171-180.  
+  [https://doi.org/10.1006/icar.1997.5705](https://doi.org/10.1006/icar.1997.5705)  
+  *High-pressure phase equilibria and 176 K ammonia-dihydrate eutectic melting behavior in icy planetary interiors.*
+
 ---
 
 ## Coupled Atmospheres, Gas Envelopes, and Radiative Equilibrium
@@ -543,6 +606,21 @@ The mathematical foundations, constitutive formulations, and numerical technique
 
 - **Attia, O., & Lichtenberg, T. (2026)**. Atmospheric evolution of rocky protoplanets. *Astronomy & Astrophysics*, in press.  
   *Convex active-set multi-species hydrodynamic escape solver and binary diffusion table.*
+
+- **Chamberlain, J. W., & Hunten, D. M. (1987)**. *Theory of Planetary Atmospheres: An Introduction to Their Physics and Chemistry* (2nd ed.). Academic Press.  
+  *Exobase collision cross-section definition, scale-height barometric structure, and kinetic Jeans escape formulation.*
+
+- **Chassefière, E. (1996)**. Hydrodynamic escape of hydrogen from a hot water-rich atmosphere: The case of Venus. *Journal of Geophysical Research: Planets*, 101(E11), 26039-26056.  
+  [https://doi.org/10.1029/96JE01951](https://doi.org/10.1029/96JE01951)  
+  *Analytical binary hydrodynamic escape flux partitioning in water-rich protoplanetary atmospheres.*
+
+- **Erkaev, N. V., Kulikov, Y. N., Lammer, H., Selsis, F., Langmayr, D., Jaritz, G. F., & Biernat, H. K. (2007)**. Roche lobe effects on the atmospheric loss from "Hot Jupiters". *Astronomy & Astrophysics*, 472(1), 329-334.  
+  [https://doi.org/10.1051/0004-6361:20066929](https://doi.org/10.1051/0004-6361:20066929)  
+  *Roche-lobe tidal potential reduction factor lowering the gravitational barrier for energy-limited hydrodynamic escape.*
+
+- **Watson, A. J., Donahue, T. M., & Walker, J. C. G. (1981)**. The dynamics of a rapidly escaping atmosphere: Applications to the evolution of Earth and Venus. *Icarus*, 48(2), 150-166.  
+  [https://doi.org/10.1016/0019-1035(81)90101-9](https://doi.org/10.1016/0019-1035(81)90101-9)  
+  *Energy-limited extreme-ultraviolet hydrodynamic photoevaporation mass-loss formulation.*
 
 ---
 
@@ -668,3 +746,7 @@ The mathematical foundations, constitutive formulations, and numerical technique
 - **Wade, J., & Wood, B. J. (2005)**. Core formation and the oxidation state of the Earth. *Earth and Planetary Science Letters*, 236(1-2), 78-95.  
   [https://doi.org/10.1016/j.epsl.2005.05.017](https://doi.org/10.1016/j.epsl.2005.05.017)  
   *Core-mantle metal-silicate equilibrium and mantle oxygen fugacity evolution in accreting rocky planets.*
+
+- **Crameri, F., Schmeling, H., Golabek, G. J., Duretz, T., Orendt, R., Buiter, S. J. H., May, D. A., Kaus, B. J. P., Gerya, T. V., & Tackley, P. J. (2012)**. A comparison of numerical surface topography calculations in geodynamic modelling: an evaluation of the 'sticky air' method. *Geophysical Journal International*, 189(1), 38-54.  
+  [https://doi.org/10.1111/j.1365-246X.2012.05388.x](https://doi.org/10.1111/j.1365-246X.2012.05388.x)  
+  *Benchmark evaluation of low-viscosity sticky-air layers as traction-free internal planetary surfaces.*
