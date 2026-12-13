@@ -47,7 +47,7 @@ Outside that temperature window, the linear curves cross because of differing re
     Stoichiometries are $2\,\mathrm{Fe} + \mathrm{O_2} \rightleftharpoons 2\,\mathrm{FeO}$ (`:IW`, `:IW_Frost`), $3\,\mathrm{Fe_2SiO_4} + \mathrm{O_2} \rightleftharpoons 2\,\mathrm{Fe_3O_4} + 3\,\mathrm{SiO_2}$ (`:QFM`), $2\,\mathrm{Ni} + \mathrm{O_2} \rightleftharpoons 2\,\mathrm{NiO}$ (`:NNO`), $4\,\mathrm{Fe_3O_4} + \mathrm{O_2} \rightleftharpoons 6\,\mathrm{Fe_2O_3}$ (`:MH`), $6\,\mathrm{Fe}_{1-x}\mathrm{O} + \mathrm{O_2} \rightleftharpoons 2\,\mathrm{Fe_3O_4}$ (`:WM`), and $2\,\mathrm{Fe} + \mathrm{SiO_2} + \mathrm{O_2} \rightleftharpoons \mathrm{Fe_2SiO_4}$ (`:QIF`).
     Default `:IW` matches `compute_iron_wustite_fO2` and lies 0.643 dex below `:IW_Frost` at 1400 K and 1 bar; at 1 bar, `:WM` drops below `:IW_Frost` below 843 K, `:IW` crosses below `:QIF` above 1496 K, and `:WM` crosses `:QFM` near 1803 K.
 
-**Where this is checked.** `test/test_redox.jl` and [Redox Buffers](../reference/benchmarks/redox_buffers.md).
+**Where this is checked.** `test/test_redox.jl`.
 
 ### Graphite-Gas Equilibrium and Buffer Translation
 
@@ -60,7 +60,7 @@ Utility translators convert logarithmic redox offsets directly between any pair 
     The solver evaluates the cancellation-free positive root $x = 2 P_\mathrm{bar}/(K_\mathrm{CO} + \sqrt{K_\mathrm{CO}^2 + 4 K_{\mathrm{CO_2}} P_\mathrm{bar}})$ and $\log_{10} f_{\mathrm{O}_2} = 2\log_{10} x$.
     Helpers `delta_buffer_to_log10_fo2`, `log10_fo2_to_delta_buffer`, and `convert_redox_buffer` close round-trip frame cycles ($\mathrm{IW \to QFM \to NNO \to IW}$) to $< 10^{-12}$.
 
-**Where this is checked.** `test/test_redox.jl` and [Redox Buffers](../reference/benchmarks/redox_buffers.md).
+**Where this is checked.** `test/test_redox.jl` and [Volatile Transport, Partitioning & Escape](../validation/volatile_transport.md#Zero-dimensional-solubility,-graphite-saturation,-and-crossover-escape).
 
 ---
 
@@ -138,7 +138,7 @@ At each step, a coupled fixed-point secant solver converges alloy S, H, and C si
     - **`:suer2017` (S; [Suer et al., 2017](../reference/bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry)):** $\log_{10} D_\mathrm{S} = -3.50 + 3000/T + 33 P/T + \log_{10} X_{\mathrm{FeO,mol}} - \log_{10} C_\mathrm{S} + 32\log_{10}(1 - x_\mathrm{Si}) + 14\log_{10}(1 - x_\mathrm{C})$.
     In `equilibrate_metal_silicate_volatiles!`, safeguarded secant iterations converge coupled $(\mathrm{S, H, C})$ to $< 10^{-13}$.
 
-**Where this is checked.** `test/test_core_volatile_partitioning.jl`, [Core Geochemistry](../reference/benchmarks/core_geochemistry.md), and [Volatile Transport, Partitioning & Escape](../validation/volatile_transport.md#Differentiating-planetesimal-core-partitioning-and-magma-ocean-outgassing).
+**Where this is checked.** `test/test_core_volatile_partitioning.jl` and [Volatile Transport, Partitioning & Escape](../validation/volatile_transport.md#Differentiating-planetesimal-core-partitioning-and-magma-ocean-outgassing).
 
 ### Sulfur Exclusion and Magmatic Iron Meteorite Trends
 
@@ -150,7 +150,19 @@ Measured magmatic iron meteorite groups reflect sulfur exclusion in groups IID, 
 - **Sulfur-rich cores (IIAB near 17 wt % S)** show stronger alloy volatile exclusion, lowering retained nitrogen to 8 to 17 ppmw.
 - **Volatile-depleted cores (IVA near 6 wt % S, IVB near 0 wt % S)** retain 5 ppmw nitrogen or less, pointing to early precursor degassing or open-system magma-ocean outgassing before core closure.
 
-**Where this is checked.** `test/test_core_volatile_partitioning.jl` and [Core Geochemistry](../reference/benchmarks/core_geochemistry.md).
+**Where this is checked.** `test/test_core_volatile_partitioning.jl` and [Volatile Transport, Partitioning & Escape](../validation/volatile_transport.md).
+
+### Pinned Partition Reference Evaluations
+
+Point evaluations in `test/test_core_volatile_partitioning.jl` pin all eleven partition laws (`rtol = 1.0e-3` from 1800 K to 3500 K across 0.5 to 50 GPa, including 2000 K multi-GPa evaluations, plus the 1873 K and 0.1 MPa [Li et al. (2016)](../reference/bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry) basalt carbon canary) alongside reference redox-sulfur points and closed-system core shares.
+
+!!! details "Reference evaluation points (`rtol = 2e-3` to `3e-3`) and closed-system core shares"
+    - **Redox slopes at 1800 K, 0.1 GPa, and $w_\mathrm{S} = 0.05$:** `:shi2022` nitrogen drops from $D_\mathrm{N} = 331.9$ (`rtol = 2e-3`) at $\Delta\mathrm{IW} = 0$ down to $4.31$ (`rtol = 3e-3`) at $\Delta\mathrm{IW} = -4$, while `:boujibar2014` sulfur rises from $D_\mathrm{S} = 2.51$ at $\Delta\mathrm{IW} = -4$ to $17.7$ (`rtol = 3e-3`) at $\Delta\mathrm{IW} = -2$.
+    - **Sulfur exclusion at 1800 K, 0.1 GPa, and $\Delta\mathrm{IW} = -2$:** over $w_\mathrm{S} \in [0, 0.31]$, `:li2016` carbon falls from $D_\mathrm{C} = 398.8$ to $3.46$ (`rtol = 2e-3`) and `:shi2022` nitrogen falls from $D_\mathrm{N} = 44.7$ to $15.5$ (`rtol = 3e-3`).
+    - **Pressure shift of hydrogen (`:tagawa2021` at $\Delta\mathrm{IW} = -2$, $w_\mathrm{S} = 0.10$):** $D_\mathrm{H}$ shifts from lithophile $0.0523$ at 1800 K and 0.1 GPa to siderophile $12.9$ at 2400 K and 30 GPa (`rtol = 3e-3`).
+    - **Closed-system core shares (1650 K, 50 MPa, $\Delta\mathrm{IW} = -2$, $x_\mathrm{met} = 0.0953$, $w_\mathrm{S,core} \approx 0.216$):** equilibrium partitioning places $81.6\%$ of sulfur, $85.7\%$ of carbon, and $76.7\%$ of nitrogen (`atol = 0.1`), versus $0.3\%$ of hydrogen (`atol = 0.06`), into the metallic core.
+
+**Where this is checked.** `test/test_core_volatile_partitioning.jl` and [Volatile Transport, Partitioning & Escape](../validation/volatile_transport.md).
 
 ---
 
@@ -171,13 +183,13 @@ Integrating these mineral volumes over the core, mantle, and crust classifies th
 - **Transitional partially drained residues** (melt-depleted mantle restites such as ureilite metal and IIICD; [Buchwald, 1975](../reference/bibliography.md#Normative-Accessory-Minerals-and-Meteorite-Petrology); [Goodrich et al., 2004](../reference/bibliography.md#Normative-Accessory-Minerals-and-Meteorite-Petrology)).
 
 !!! details "Stoichiometric mass factors, dissolution window, and regional thresholds"
-    With `phase_tracking.active = true` (default `false`, `T_eutectic = 1213.0 K`, `dT_transition = 50.0 K`), `compute_normative_mineral_assemblage` (`DomainError` if $\sum w_\mathrm{volatiles} > 1$) evaluates $w_\mathrm{troilite} \approx 2.7419\,w_\mathrm{S}$, $w_\mathrm{schreibersite} \approx 6.478\,w_\mathrm{P}$ (`schreibersite_ni_frac = 0.25`, `bulk_P_ppm = 1000`), nitride factor $16.948\,w_\mathrm{N}$ (`:roaldite`), $4.712\,w_\mathrm{N}$ (`:carlsbergite`), or $4.417\,w_\mathrm{N}$ (`:osbornite`), and $w_\mathrm{cohenite} \approx 14.948\,\min(w_\mathrm{C}, w_{\mathrm{C},\max})$ up to `cohenite_carbide_max = 0.0667`, scaled by $F_\mathrm{solid}(T) = \mathrm{clamp}(1 - (T - T_\mathrm{eutectic})/\Delta T_\mathrm{transition}, 0, 1)$.
+    With `phase_tracking.active = true` (default `false`, `T_eutectic = 1213.0 K`, `dT_transition = 50.0 K`), `compute_normative_mineral_assemblage` (`DomainError` if $\sum w_\mathrm{volatiles} > 1$) evaluates $w_\mathrm{troilite} \approx 2.7419\,w_\mathrm{S}$, $w_\mathrm{schreibersite} \approx 6.478\,w_\mathrm{P}$ (`schreibersite_ni_frac = 0.25`, `bulk_P_ppm = 1000`, $M_\mathrm{Ni} = 58.6934\;\text{g/mol}$), nitride factor $16.948\,w_\mathrm{N}$ (`:roaldite`), $4.712\,w_\mathrm{N}$ (`:carlsbergite`), or $4.417\,w_\mathrm{N}$ (`:osbornite`), and $w_\mathrm{cohenite} \approx 14.948\,\min(w_\mathrm{C}, w_{\mathrm{C},\max})$ up to `cohenite_carbide_max = 0.0667`, scaled by $F_\mathrm{solid}(T) = \mathrm{clamp}(1 - (T - T_\mathrm{eutectic})/\Delta T_\mathrm{transition}, 0, 1)$.
 
     Regional integration (`compute_regional_mineral_modes`, 3-D marker volume $A_m \cdot 2r_m$ over core $r/R \le 0.50$, mantle $0.50 < r/R \le 0.85$, crust $> 0.85$) classifies magmatic differentiated bodies ($f_\mathrm{molten,core} \ge 0.80$, $f_\mathrm{metal,core} \ge 0.40$, $f_\mathrm{solid,crust} \le 0.005$), primitive incomplete bodies ($f_\mathrm{molten,core} \le 0.60$, $f_\mathrm{solid,crust} \ge 0.01$), and transitional restites in between.
 
 **Known limit.** Bulk phosphorus is spatially uniform (`bulk_P_ppm`), and all solid accessory phases share one linear eutectic dissolution window.
 
-**Where this is checked.** `test/test_normative_accessory_minerals.jl` and [Mineral Assemblages](../reference/benchmarks/mineral_assemblages.md).
+**Where this is checked.** `test/test_normative_accessory_minerals.jl`.
 
 ### Metallographic Cooling Rates and Chondrite Petrologic Types
 

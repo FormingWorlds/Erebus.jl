@@ -113,20 +113,7 @@ After 15 timesteps ($t \approx 0.048\text{ Ma}$ after CAI formation), the temper
 
 ![Hydrothermal Circulation Benchmark](../assets/hydrothermal_circulation_benchmark.png)
 
-*Figure 1: Class A (2D Simulation Output): Verification of 2D hydrothermal thermal structure in a 100 km diameter planetesimal on a $32 \times 32$ cell grid ($Nx = 33, Ny = 33$) executed with `configs/hydrothermal_benchmark.toml`, exported via `scripts/export_hydrothermal_data.jl` and plotted with `scripts/generate_hydrothermal_benchmark.py`. (a) Temperature field $T(x, y)$ showing central radiogenic heating from fresh $^{26}\text{Al}$ decay reaching $T_{\text{max}} = 371.8\text{ K}$ with conductive cooling toward the surface. (b) Darcy flux magnitude $\|\mathbf{q}^D\|$ in the melted core ($T > 273\text{ K}$). (c) Pore fluid pressure field $P_f$, decreasing from $2.19\text{ MPa}$ at the center to $0\text{ MPa}$ at the outer boundary. (d) Radial profiles from center to surface, showing central lithostatic and pore fluid pressures reaching $P_t \approx P_f \approx 2.19\text{ MPa}$.*
-
----
-
-## Validation and Provenance Summary
-
-| Attribute | Specification |
-|:---|:---|
-| **Target Physics / Diagnostic** | 2D hydrothermal circulation, pore ice melting, temperature-dependent Darcy buoyancy, and Arrhenius fluid viscosity |
-| **Reference Standard** | Hubmann (2022); Lichtenberg et al. (2019); Gerya (2019) |
-| **Figure Provenance** | Class A (2D Simulation Output) |
-| **Generating Script** | Simulation run on `configs/hydrothermal_benchmark.toml`, `scripts/export_hydrothermal_data.jl`, and `scripts/generate_hydrothermal_benchmark.py` |
-| **Automated Verification Test** | `test/test_tutorial_hydrothermal.jl`, `test/test_integration.jl` |
-| **Quantitative Tolerance** | Center lithostatic pressure match $< 1\%$; effective stress non-negativity $P_{\text{eff}} \ge 0$ throughout domain |
+*Figure 1: Two-dimensional hydrothermal thermal and pressure fields in a 100 km diameter planetesimal on a $32 \times 32$ cell grid ($N_x = 33, N_y = 33$) run with `configs/hydrothermal_benchmark.toml` (`scripts/export_hydrothermal_data.jl` and `scripts/generate_hydrothermal_benchmark.py`; [Hubmann, 2022](../reference/bibliography.md#Primary-References); [Gerya, 2019](../reference/bibliography.md#Primary-References)). (a) Temperature field $T(x, y)$ showing central radiogenic heating from fresh $^{26}\text{Al}$ decay reaching $T_{\text{max}} = 371.8\text{ K}$ with conductive cooling toward the surface. (b) Darcy flux magnitude $\|\mathbf{q}^D\|$ in the melted core ($T > 273\text{ K}$). (c) Pore fluid pressure field $P_f$, decreasing from $2.19\text{ MPa}$ at the center to $0\text{ MPa}$ at the outer boundary. (d) Radial profiles from center to surface, showing central lithostatic and pore fluid pressures reaching $P_t \approx P_f \approx 2.19\text{ MPa}$.*
 
 ---
 
@@ -138,9 +125,12 @@ After 15 timesteps ($t \approx 0.048\text{ Ma}$ after CAI formation), the temper
 
 ---
 
+**Where this is checked.** `test/test_integration.jl` runs 2 steps of `configs/hydrothermal_benchmark.toml` and verifies that temperature stays finite and positive and that Darcy flux stays finite.
+
 ## Next Steps
 
 - [How to Configure Simulations](../howto/configuration.md): Set boundary conditions, material properties, and physical switches.
 - [Parameter Exploration](../howto/parameter_exploration.md): Script parameter sweeps across planetesimal properties.
 - [Outputs and Checkpoints](../howto/outputs.md): Inspect field data in JLD2 files and resume simulations.
-- [Fluid Viscosity Validation](../reference/benchmarks/fluid_viscosity.md): Review benchmarks for Arrhenius water viscosity against experimental measurements.
+- [Ice, Hydration & Hydrothermal Flow](../explanations/hydration_and_hydrothermal.md): Review Arrhenius water viscosity, serpentine hydration, and subgrid convection formulations.
+- [Hydrothermal Convection & Spherical Cell Flow](../validation/hydrothermal_flow.md): Review full-loop Rayleigh-Darcy convection validation.

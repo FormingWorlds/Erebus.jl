@@ -2,7 +2,8 @@
 """
 Generate publication-quality 2D hydrothermal circulation benchmark figure for Erebus.jl.
 
-Produces docs/src/assets/hydrothermal_circulation_benchmark.png (300 DPI) and .svg.
+Produces docs/src/assets/hydrothermal_circulation_benchmark.png (300 DPI)
+and output_files/benchmarks/hydrothermal_circulation_benchmark.svg.
 Displays 4 panels:
   (a) 2D Temperature field T(x, y) [K] with planet and crust boundaries
   (b) Darcy fluid flux vectors q^D and magnitude [m/s]
@@ -174,10 +175,18 @@ ax4.legend(lines1 + lines2, labels1 + labels2, loc='center left', fontsize=8, fr
 plt.tight_layout()
 
 # Save figure
-out_dir = os.path.join(os.path.dirname(__file__), '..', 'docs', 'src', 'assets')
+out_dir = os.environ.get(
+    "EREBUS_BENCH_OUTDIR",
+    os.path.join(os.path.dirname(__file__), "..", "docs", "src", "assets"),
+)
+svg_dir = os.environ.get(
+    "EREBUS_BENCH_OUTDIR",
+    os.path.join(os.path.dirname(__file__), "..", "output_files", "benchmarks"),
+)
 os.makedirs(out_dir, exist_ok=True)
-png_path = os.path.join(out_dir, 'hydrothermal_circulation_benchmark.png')
-svg_path = os.path.join(out_dir, 'hydrothermal_circulation_benchmark.svg')
+os.makedirs(svg_dir, exist_ok=True)
+png_path = os.path.join(out_dir, "hydrothermal_circulation_benchmark.png")
+svg_path = os.path.join(svg_dir, "hydrothermal_circulation_benchmark.svg")
 
 plt.savefig(png_path, dpi=300)
 plt.savefig(svg_path)

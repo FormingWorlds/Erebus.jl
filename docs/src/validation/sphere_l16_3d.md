@@ -4,7 +4,7 @@
 
 Does a planetesimal modelled as a 3-D sphere heat and cool differently from the same body modelled as a 2-D disk, and does `Erebus.jl` reproduce that difference?
 This page checks the three-dimensional (3-D) spherical mode of the heat, porosity, and silicate-melting solvers (`geometry.spherical_metric = true`, `geometry.spherical_flow = true`) against the pinned two-dimensional (2-D) cylindrical disk mode (`false, false`).
-Validation means running the code on cases where the answer is known from an exact formula, a standalone 1-D radial reference solver, or the 3-D planetesimal simulations of [Lichtenberg et al. (2016a)](../reference/bibliography.md#Porosity-Cold-Pressing-and-Sintering).
+Validation means running the code on cases where the answer is known from an exact formula, a standalone 1-D radial reference solver, or the 3-D planetesimal simulations of [Lichtenberg et al. (2016a)](../reference/bibliography.md#Porosity,-Cold-Pressing,-and-Sintering).
 A fault here biases interior peak temperatures, silicate melt fractions, and preserved porous outer lid thicknesses.
 
 The page covers 4 checks:
@@ -14,7 +14,7 @@ The page covers 4 checks:
 3. Four live `Nx = 33` `Erebus.jl` runs comparing 3-D spheres and 2-D disks against 1-D radial references, with two executed negative controls that must fail.
 4. A stored record of `20` cluster runs (`42` metrics, `20` per-case temperature and melt summaries, and `6` attributed differences `G3D-1` to `G3D-6`).
 
-A 2-D Cartesian cross-section represents an infinite cylinder with surface-to-volume ratio $A / V = 2 / R_p$, whereas a 3-D sphere of radius $R_p$ has $A / V = 3 / R_p$ ([Lichtenberg et al., 2016a](../reference/bibliography.md#Porosity-Cold-Pressing-and-Sintering)).
+A 2-D Cartesian cross-section represents an infinite cylinder with surface-to-volume ratio $A / V = 2 / R_p$, whereas a 3-D sphere of radius $R_p$ has $A / V = 3 / R_p$ ([Lichtenberg et al., 2016a](../reference/bibliography.md#Porosity,-Cold-Pressing,-and-Sintering)).
 Comparing two-dimensional geometries against the three-dimensional sphere therefore requires accounting for 3-D spherical geometry ([Fleury et al., 2024](../reference/bibliography.md#Spherical-Geometry-in-2-D-Models)).
 That higher 3-D surface-to-volume ratio reduces the steady central temperature excess by `3 / 2 = 1.5` and accelerates fundamental-mode conductive cooling by $\pi^2 / j_{0,1}^2 \approx 1.7066$.
 On small bodies ($R_p \lesssim 20$ km) or over multi-million-year cooling, 3-D spherical geometry lowers peak melt fractions and cools the interior hundreds of kelvins below a 2-D disk.
@@ -31,15 +31,15 @@ For the fourth check, CI validates the committed `20`-case suite record statical
 - Volumetric heating rate $H$, in $\text{W/m}^3$, and thermal conductivity $k$, in W/(m K): local radiogenic heat production per unit rock volume and conductive heat-flux coefficient.
 - Thermal diffusivity $\kappa = k / (\rho c_p)$, in $\text{m}^2/\text{s}$: conductive diffusivity for density $\rho$ [$\text{kg/m}^3$] and specific heat capacity $c_p$ [J/(kg K)].
 - Bessel root $j_{0,1}$, dimensionless: first positive zero of the cylindrical Bessel function $J_0$, equal to `2.404825557695773`.
-- Formation time $t_{\text{form}}$, in Myr: accretion time after calcium-aluminium-rich inclusions (CAIs), using $(^{26}\text{Al}/^{27}\text{Al})_{\text{CAI}} = 5.25 \times 10^{-5}$ (`5.25e-5`) in the dry geometry cases and `5.85e-5` in the [Lichtenberg et al. (2016a)](../reference/bibliography.md#Porosity-Cold-Pressing-and-Sintering) porous cases.
-- Porosity $\phi$ and initial porosity $\phi_{\text{init}}$, dimensionless: void volume fraction compressed by self-gravity ([Güttler et al., 2009](../reference/bibliography.md#Porosity-Cold-Pressing-and-Sintering)) and reduced by hot creep sintering above `700` K ([Henke et al., 2012](../reference/bibliography.md#Porosity-Cold-Pressing-and-Sintering)).
+- Formation time $t_{\text{form}}$, in Myr: accretion time after calcium-aluminium-rich inclusions (CAIs), using $(^{26}\text{Al}/^{27}\text{Al})_{\text{CAI}} = 5.25 \times 10^{-5}$ (`5.25e-5`) in the dry geometry cases and `5.85e-5` in the [Lichtenberg et al. (2016a)](../reference/bibliography.md#Porosity,-Cold-Pressing,-and-Sintering) porous cases.
+- Porosity $\phi$ and initial porosity $\phi_{\text{init}}$, dimensionless: void volume fraction compressed by self-gravity ([Güttler et al., 2009](../reference/bibliography.md#Porosity,-Cold-Pressing,-and-Sintering)) and reduced by hot creep sintering above `700` K ([Henke et al., 2012](../reference/bibliography.md#Porosity,-Cold-Pressing,-and-Sintering)).
 - Porous lid fraction $d_{\text{shell}}(\phi > 0.40) / R_p$ and unsintered skin $d_{\text{shell}}(\phi > 0.10)$, in dimensionless units or m: outer radial shell thickness where porosity remains above `0.40` or `0.10`.
-- Silicate melt fraction $F$ and peak melt fraction $F_{\max}$, dimensionless: linear batch melt fraction between the peridotite solidus $T_{\text{sol}} = 1416.19$ K ([Herzberg et al., 2000](../reference/bibliography.md#Cross-Code-Marker-in-Cell-and-Silicate-Solidus-Benchmarks)) and liquidus $T_{\text{liq}} = 1973.0$ K (`Table 1` of [Lichtenberg et al., 2016a](../reference/bibliography.md#Porosity-Cold-Pressing-and-Sintering)).
+- Silicate melt fraction $F$ and peak melt fraction $F_{\max}$, dimensionless: linear batch melt fraction between the peridotite solidus $T_{\text{sol}} = 1416.19$ K ([Herzberg et al., 2000](../reference/bibliography.md#Cross-Code-Marker-in-Cell-and-Silicate-Solidus-Benchmarks)) and liquidus $T_{\text{liq}} = 1973.0$ K (`Table 1` of [Lichtenberg et al., 2016a](../reference/bibliography.md#Porosity,-Cold-Pressing,-and-Sintering)).
 - Rheological disaggregation (`F = 0.40`) and soft turbulence (`melting.soft_turbulence`): melt fraction above which solid silicate grains lose crystal-framework contact and transition to a convecting magma suspension parameterized by an elevated effective conductivity $k_{\text{eff}}$ ([Solomatov, 2007](../reference/bibliography.md#Silicate-Melting-and-Magma-Rheology)).
 - Melt class (`0`, `1`, or `2`), dimensionless: discrete melt-fraction outcome equal to `0` for sub-solidus bodies ($F_{\max} \le 10^{-4}$), `1` for partial melting below disaggregation ($10^{-4} < F_{\max} < 0.40$), and `2` for magma-ocean melting above disaggregation ($F_{\max} \ge 0.40$).
-- Ambient temperature $T_{\text{space}}$, in K: exterior boundary temperature fixed at `290.0` K ([Lichtenberg et al., 2016a](../reference/bibliography.md#Porosity-Cold-Pressing-and-Sintering)).
+- Ambient temperature $T_{\text{space}}$, in K: exterior boundary temperature fixed at `290.0` K ([Lichtenberg et al., 2016a](../reference/bibliography.md#Porosity,-Cold-Pressing,-and-Sintering)).
 - Root-mean-square error (RMSE), in K: radial profile difference between `Erebus.jl` and the matching 1-D radial FV reference.
-- `Model 617` to `Model 627` and `Model 307`: 3-D spherical (`Table B.4`) and 2-D cylindrical (`Table B.3`) model numbers of [Lichtenberg et al. (2016a)](../reference/bibliography.md#Porosity-Cold-Pressing-and-Sintering).
+- `Model 617` to `Model 627` and `Model 307`: 3-D spherical (`Table B.4`) and 2-D cylindrical (`Table B.3`) model numbers of [Lichtenberg et al. (2016a)](../reference/bibliography.md#Porosity,-Cold-Pressing,-and-Sintering).
 - Difference identifiers `G3D-1` to `G3D-6`: attributed geometric, normalization, rheological, and grid-resolution effects recorded in `sphere_l16_3d_suite.toml`.
 
 ---
@@ -92,7 +92,7 @@ Dividing by $\rho_{\text{sil}} c_p$ gives the instantaneous adiabatic marker tem
 
 **Why it matters.**
 The $^{26}\text{Al}$ heating rate sets interior temperatures in every 3-D planetesimal run on this page.
-[Lichtenberg et al. (2016a)](../reference/bibliography.md#Porosity-Cold-Pressing-and-Sintering) adopt $(^{26}\text{Al}/^{27}\text{Al})_{\text{CAI}} = 5.85 \times 10^{-5}$ (`Table 1`).
+[Lichtenberg et al. (2016a)](../reference/bibliography.md#Porosity,-Cold-Pressing,-and-Sintering) adopt $(^{26}\text{Al}/^{27}\text{Al})_{\text{CAI}} = 5.85 \times 10^{-5}$ (`Table 1`).
 Checking the heating rate and geometry flag guard first separates 3-D transport physics from input errors.
 
 **How to read the plot.**
@@ -125,11 +125,11 @@ This check fails if 3-D spherical conduction in `simulation_loop` omits the radi
 **How we know the right answer.**
 `compute_ci_1d_references` integrates the same four cases on `Nr = 160` 1-D spherical and cylindrical finite-volume shells.
 Over `1.20` Myr (`3.4` spherical fundamental-mode cooling times on a `10` km dry body), 3-D boundary heat loss cools `geom_sphere` more than `240` K below `geom_disk`, `12` times the `20.0` K tolerance.
-In `solid_porous`, low porous conductivity ([Henke et al., 2012](../reference/bibliography.md#Porosity-Cold-Pressing-and-Sintering)) raises interior temperature above `700` K to compact central porosity while keeping $F_{\max} = 0$ and preserving a resolved outer porous shell $d_{\text{shell}}(\phi > 0.40) / R_p$.
+In `solid_porous`, low porous conductivity ([Henke et al., 2012](../reference/bibliography.md#Porosity,-Cold-Pressing,-and-Sintering)) raises interior temperature above `700` K to compact central porosity while keeping $F_{\max} = 0$ and preserving a resolved outer porous shell $d_{\text{shell}}(\phi > 0.40) / R_p$.
 In `magma_turb`, soft-turbulence conductivity ([Solomatov, 2007](../reference/bibliography.md#Silicate-Melting-and-Magma-Rheology)) buffers peak temperature near `1690` K, whereas disabling `soft_turbulence` overshoots by more than `250` K.
 
 **Why it matters.**
-Running both geometric limits and both end-member [Lichtenberg et al. (2016a)](../reference/bibliography.md#Porosity-Cold-Pressing-and-Sintering) porous regimes in CI ensures every pull request exercises 3-D spherical conduction, sintering, melting, and magma-ocean buffering together.
+Running both geometric limits and both end-member [Lichtenberg et al. (2016a)](../reference/bibliography.md#Porosity,-Cold-Pressing,-and-Sintering) porous regimes in CI ensures every pull request exercises 3-D spherical conduction, sintering, melting, and magma-ocean buffering together.
 
 **How to read the plot.**
 No separate figure is drawn for the live `Nx = 33` runs; their `12` metrics appear in the first record table at the end of this page, while the suite figures below plot the corresponding `10` km geometry comparison at `Nx = 65` to `161`.
@@ -149,12 +149,12 @@ Radial binning of markers over all azimuths resolves the $\phi = 0.40$ lid trans
 ## Multi-scale 3-D spherical convergence and porous planetesimal suite
 
 **Why this check exists.**
-This check fails if the committed `20`-case cluster record drifts from its suite configuration SHA-256 digest, fails any of its `42` metric tolerances or `6` attributed difference bounds (`G3D-1` to `G3D-6`), breaks 3-grid spatial convergence on the `10` km 3-D sphere, or changes the expected melt-threshold class (`0`, `1`, or `2`) of any of the `10` distinct 3-D planetesimal models of [Lichtenberg et al. (2016a)](../reference/bibliography.md#Porosity-Cold-Pressing-and-Sintering).
+This check fails if the committed `20`-case cluster record drifts from its suite configuration SHA-256 digest, fails any of its `42` metric tolerances or `6` attributed difference bounds (`G3D-1` to `G3D-6`), breaks 3-grid spatial convergence on the `10` km 3-D sphere, or changes the expected melt-threshold class (`0`, `1`, or `2`) of any of the `10` distinct 3-D planetesimal models of [Lichtenberg et al. (2016a)](../reference/bibliography.md#Porosity,-Cold-Pressing,-and-Sintering).
 
 **What it tests.**
 `sphere_l16_3d_suite.toml` records `20` simulations (`42` metrics) executed on the University of Groningen `Habrok` cluster ($L = 2.4 R_p$ with fixed `290.0` K exterior boundary, and $L = 3.0 R_p$ with `surface_temperature = "sticky_air"` on $R_p \ge 140$ km molten bodies where Rayleigh-Taylor dense-lid overturn indents the free surface):
 - `8` paired 3-D sphere versus 2-D cylindrical disk geometry and mesh-refinement runs: a 3-grid `10` km dry `L0` spherical triplet (`Nx = 65, 101, 161` at $t_{\text{form}} = 1.00$ Myr integrated for `2.0` Myr) paired with its `Nx = 101` 2-D disk (`G3D-1`), a `10` km porous `L2c` sphere versus 2-D disk pair ($\phi_{\text{init}} = 0.75$ over `2.0` Myr, `G3D-2`), and a `50` km dry `L0` sphere versus 2-D disk cooling pair integrated for `14.0` Myr (`1.0` to `15.0` Myr after CAIs, `G3D-3`);
-- `10` 3-D spherical runs at `Nx = 101` covering every distinct 3-D porous-planetesimal parameter point in `Table B.4` and `Fig. 11` of [Lichtenberg et al. (2016a)](../reference/bibliography.md#Porosity-Cold-Pressing-and-Sintering) (`Models 617, 618, 620, 621, 622, 623, 624, 625, 626, 627`; `Model 619` in `Table B.4` shares the exact `(50 km, 0.30, 1.75 Myr)` parameters of `Model 618`);
+- `10` 3-D spherical runs at `Nx = 101` covering every distinct 3-D porous-planetesimal parameter point in `Table B.4` and `Fig. 11` of [Lichtenberg et al. (2016a)](../reference/bibliography.md#Porosity,-Cold-Pressing,-and-Sintering) (`Models 617, 618, 620, 621, 622, 623, 624, 625, 626, 627`; `Model 619` in `Table B.4` shares the exact `(50 km, 0.30, 1.75 Myr)` parameters of `Model 618`);
 - `2` normalization and geometry controls on `Model 624` (`110` km, $\phi_{\text{init}} = 0.25$, $t_{\text{form}} = 1.70$ Myr): its paired 2-D cylindrical disk counterpart (`Model 307` in `Table B.3`) and a pure-silicate $^{26}\text{Al}$ normalization control (`l16_624_silnorm_sph_nx101`, `G3D-5`).
 
 | Case group | Radius $R_p$ [km] | Initial porosity $\phi_{\text{init}}$ [-] | Formation time $t_{\text{form}}$ [Myr] | Physical role |
@@ -167,11 +167,11 @@ This check fails if the committed `20`-case cluster record drifts from its suite
 
 **How we know the right answer.**
 Every suite run is compared against `solve_suite_entry_1d` (`Nr = 200` radial shells in matching spherical or cylindrical coordinates).
-In the `10` distinct 3-D models of [Lichtenberg et al. (2016a)](../reference/bibliography.md#Porosity-Cold-Pressing-and-Sintering), `Table B.4` classifies each body by peak interior melting and 3-D Stokes plumed overturn (`Sub-solidus`, `Static melt`, or `Plumed`).
+In the `10` distinct 3-D models of [Lichtenberg et al. (2016a)](../reference/bibliography.md#Porosity,-Cold-Pressing,-and-Sintering), `Table B.4` classifies each body by peak interior melting and 3-D Stokes plumed overturn (`Sub-solidus`, `Static melt`, or `Plumed`).
 The suite metric `melt_class` tests fixed melt-fraction thresholds (`0` for $F_{\max} \le 10^{-4}$, `1` for $10^{-4} < F_{\max} < 0.40$, `2` for $F_{\max} \ge 0.40$) rather than the visual 3-D flow classes of the paper, because 1-D radial and soft-turbulence models parameterize convective vigor above $F = 0.40$ without resolving sub-disaggregation 3-D Stokes plumes.
-For example, `Model 617` ($R_p = 20$ km, $\phi_{\text{init}} = 0.40$, $t_{\text{form}} = 0.10$ Myr) reaches $F_{\max} = 0.4954 > 0.40$ (`Class 2`) while its low small-body Rayleigh number leaves melt unconvected (`Static melt`) in 3-D Stokes flow ([Lichtenberg et al., 2016a](../reference/bibliography.md#Porosity-Cold-Pressing-and-Sintering), Section 4).
+For example, `Model 617` ($R_p = 20$ km, $\phi_{\text{init}} = 0.40$, $t_{\text{form}} = 0.10$ Myr) reaches $F_{\max} = 0.4954 > 0.40$ (`Class 2`) while its low small-body Rayleigh number leaves melt unconvected (`Static melt`) in 3-D Stokes flow ([Lichtenberg et al., 2016a](../reference/bibliography.md#Porosity,-Cold-Pressing,-and-Sintering), Section 4).
 Early-formed magma-ocean spheres (`Models 620, 623, 625, 626`) compare target-epoch final temperatures rather than peak temperatures against 1-D FV, because 1-D static-lid step heating overshoots early peak temperature (reaching `1780.0` to `2159.0` K on `110` to `140` km `Models 623, 625, 626`) whereas Rayleigh-Taylor lid overturn in `Erebus.jl` buffers peak temperature near `1700` K before both converge to the same soft-turbulence plateau.
-For `Model 623` (`110` km, $\phi_{\text{init}} = 0.25$, $t_{\text{form}} = 0.10$ Myr), `Fig. 11` of [Lichtenberg et al. (2016a)](../reference/bibliography.md#Porosity-Cold-Pressing-and-Sintering) prints a 3-D Stokes plume maximum of `1579.0` K at `9.55` Myr after CAIs (`9.45` Myr after formation); `G3D-4` records the `+97.91` K soft-turbulence offset above `1579.0` K inside a `60.0` to `140.0` K attributed band rather than an equality check.
+For `Model 623` (`110` km, $\phi_{\text{init}} = 0.25$, $t_{\text{form}} = 0.10$ Myr), `Fig. 11` of [Lichtenberg et al. (2016a)](../reference/bibliography.md#Porosity,-Cold-Pressing,-and-Sintering) prints a 3-D Stokes plume maximum of `1579.0` K at `9.55` Myr after CAIs (`9.45` Myr after formation); `G3D-4` records the `+97.91` K soft-turbulence offset above `1579.0` K inside a `60.0` to `140.0` K attributed band rather than an equality check.
 
 **Why it matters.**
 Validating over `10` to `170` km radii and `0.10` to `1.75` Myr formation times confirms when 3-D spherical geometry changes melting outcomes (small bodies and multi-Myr cooling) and when radiogenic power normalization or partial-melt plume transport dominates instead (large adiabatic interiors).
@@ -212,7 +212,7 @@ First figure (`10` km and `50` km geometry and mesh-convergence runs):
 - Panel (b, middle) plots `14.0` Myr central cooling on `Hot` (`50` km, `L0`), where `1.7066`-times faster 3-D eigenmode decay cools the sphere `393.96` K below the 2-D disk by `15.0` Myr after CAIs (`G3D-3`).
 - Panel (c, right) plots radial profile RMSE against $R_p / \Delta x$ for `Nx = 65, 101, 161` (`1.98`, `0.77`, and `0.46` K), showing strict monotonic error reduction alongside an $\mathcal{O}(\Delta x)$ visual reference line.
 
-Second figure (`10` distinct 3-D models from `Table B.4` of [Lichtenberg et al., 2016a](../reference/bibliography.md#Porosity-Cold-Pressing-and-Sintering)):
+Second figure (`10` distinct 3-D models from `Table B.4` of [Lichtenberg et al., 2016a](../reference/bibliography.md#Porosity,-Cold-Pressing,-and-Sintering)):
 
 - Panel (a, left) maps the `10` models in $(t_{\text{form}}, R_p)$ space by melt class (`Class 0` circles, `Class 1` squares, `Class 2` triangles; `Models 621` and `622` at `1.50` Myr and `50` km are offset by $\pm 0.04$ Myr for visibility).
 - Panel (b, middle) plots `Erebus.jl` 3-D peak temperature against the 1-D spherical reference along the `1:1` line; sub-disaggregation models and late-formed `Model 627` lie on `1:1` parity, whereas early-formed large magma-ocean spheres (`Models 623, 625, 626`) have a transient 1-D static-lid peak (`1780.0` to `2159.0` K) buffered near `1700` K in `Erebus.jl` by Rayleigh-Taylor lid overturn.
@@ -222,10 +222,10 @@ Second figure (`10` distinct 3-D models from `Table B.4` of [Lichtenberg et al.,
 
 - Soft-turbulence conductivity ramps down to lattice conductivity below $F = 0.40$ (`1638.9` K), so `Erebus.jl` does not cool partial melt below `1639` K via explicit 3-D Boussinesq Stokes plumes (`G3D-4`).
 - Unsintered outer skins on `110` to `170` km magma-ocean bodies are sub-kilometer (`894.15` m at `Nr = 200`, refining at roughly one radial cell width to `513.23` m at `Nr = 400` and `265.62` m at `Nr = 800` on `Model 627`).
-- Every resolution therefore bounds the continuum unsintered skin well below a single grid cell on both `Nx = 101` (`2.64` to `5.10` km) and the fixed `500` km `261^3` 3-D mesh (`1923.08` m) of [Lichtenberg et al. (2016a)](../reference/bibliography.md#Porosity-Cold-Pressing-and-Sintering) (`G3D-6`).
+- Every resolution therefore bounds the continuum unsintered skin well below a single grid cell on both `Nx = 101` (`2.64` to `5.10` km) and the fixed `500` km `261^3` 3-D mesh (`1923.08` m) of [Lichtenberg et al. (2016a)](../reference/bibliography.md#Porosity,-Cold-Pressing,-and-Sintering) (`G3D-6`).
 
 !!! details "Test details"
-    - Reference: standalone 1-D spherical and cylindrical finite-volume solvers (`Nr = 200` shells) and [Lichtenberg et al. (2016a)](../reference/bibliography.md#Porosity-Cold-Pressing-and-Sintering) (`Table B.4` and `Fig. 11`) in `benchmarks/validation_sphere_l16_3d.jl`.
+    - Reference: standalone 1-D spherical and cylindrical finite-volume solvers (`Nr = 200` shells) and [Lichtenberg et al. (2016a)](../reference/bibliography.md#Porosity,-Cold-Pressing,-and-Sintering) (`Table B.4` and `Fig. 11`) in `benchmarks/validation_sphere_l16_3d.jl`.
     - Tolerance:
         - `geometry` group (`18` metrics): `L0` radial profile RMSE at most `35.0` K (`Nx = 65`), `25.0` K (`Nx = 101`), and `18.0` K (`Nx = 161`) with strict monotonic convergence `Nx = 161 < 101 < 65`; `L0` peak (`10` km) or target-epoch final (`50` km) interior temperature difference at most `25.0` K; `10` km `L2c` 2-D minus 3-D peak shift inside `atol = 25.0` K of 1-D, 2-D `L2c` `melt_class` inside `atol = 0.1`, porous shell fraction $d_{\text{shell}}(\phi > 0.40)/R_p \ge 0.01$ and inside `atol = 0.025`, and final thermal linear residual at most `1.0e-8`;
         - `l16_3d` group (`24` metrics): exact discrete `melt_class` match (`atol = 0.1`) on all `12` runs and peak (`Models 617, 618, 621, 622, 624, 307, 627`) or target-epoch final (`Models 620, 623, 625, 626`) temperature difference against 1-D radial FV at most `35.0` K;
@@ -244,9 +244,9 @@ Six physical, rheological, and grid-resolution effects are recorded in `[[attrib
 | `G3D-1` | `Small` `10` km dry `L0` peak temperature | Lower 2-D cylindrical surface-to-volume ratio ($2 / R_p$ vs $3 / R_p$) keeps the `10` km 2-D disk `141.20` K warmer at peak (`1029.90` K vs `888.69` K) than the 3-D sphere (`>= 100.0` K bound). |
 | `G3D-2` | `Small` `10` km porous `L2c` melt fraction | Faster 3-D spherical heat loss lowers 1-D radial FV $F_{\max}$ from `0.2248` to `0.0796` (`80.85` K cooler) and, combined with `Nx = 101` Cartesian lid conduction (`70.32` K 2-D minus 3-D shift), suppresses `Erebus.jl` peak melt fraction from `0.0573` in the 2-D disk to `0.0000` in the 3-D sphere (`+0.0573` difference). |
 | `G3D-3` | `Hot` `50` km dry `L0` cooling at `15.0` Myr | `1.7066`-times faster 3-D fundamental-mode decay ($\pi^2 / j_{0,1}^2$) cools the `50` km 3-D sphere `393.96` K below the 2-D disk (`1533.26` K vs `1139.30` K) at `15.0` Myr after CAIs (`>= 300.0` K bound). |
-| `G3D-4` | `Model 623` (`110` km, $\phi_{\text{init}} = 0.25$, $t_{\text{form}} = 0.10$ Myr) at `9.55` Myr | `Erebus.jl` ends at `1676.91` K (`+97.91` K above `1579.0` K in `Fig. 11` of [Lichtenberg et al., 2016a](../reference/bibliography.md#Porosity-Cold-Pressing-and-Sintering), inside `60.0` to `140.0` K) because soft-turbulence $k_{\text{eff}}$ turns off below $F = 0.40$ (`1638.9` K) whereas `Fig. 11` resolves 3-D Boussinesq Stokes partial-melt plumes. |
+| `G3D-4` | `Model 623` (`110` km, $\phi_{\text{init}} = 0.25$, $t_{\text{form}} = 0.10$ Myr) at `9.55` Myr | `Erebus.jl` ends at `1676.91` K (`+97.91` K above `1579.0` K in `Fig. 11` of [Lichtenberg et al., 2016a](../reference/bibliography.md#Porosity,-Cold-Pressing,-and-Sintering), inside `60.0` to `140.0` K) because soft-turbulence $k_{\text{eff}}$ turns off below $F = 0.40$ (`1638.9` K) whereas `Fig. 11` resolves 3-D Boussinesq Stokes partial-melt plumes. |
 | `G3D-5` | `Model 624` (`110` km, $\phi_{\text{init}} = 0.25$, $t_{\text{form}} = 1.70$ Myr) solidus straddle | Because $\tau_{\text{diff}} \approx 42$ Myr $\gg \tau_{26\text{Al}}$, 2-D `Model 307` (`1440.13` K) and 3-D `Model 624` (`1440.12` K) differ by `< 0.01` K, whereas pure-silicate $^{26}\text{Al}$ normalization peaks at `1362.52` K (`+77.60` K shift), crossing $T_{\text{sol}} = 1416.19$ K (`Class 1` vs `Class 0`). |
-| `G3D-6` | `Model 627` (`170` km, $\phi_{\text{init}} = 0.40$, $t_{\text{form}} = 1.30$ Myr) outer skin | The 1-D spherical unsintered skin $d_{\text{shell}}(\phi > 0.10) = 894.15$ m at `Nr = 200` (refining to `513.23` m at `Nr = 400` and `265.62` m at `Nr = 800`) lies `-1028.92` m below the `1923.08` m cell width of the fixed `500` km `261^3` 3-D grid in [Lichtenberg et al. (2016a)](../reference/bibliography.md#Porosity-Cold-Pressing-and-Sintering). |
+| `G3D-6` | `Model 627` (`170` km, $\phi_{\text{init}} = 0.40$, $t_{\text{form}} = 1.30$ Myr) outer skin | The 1-D spherical unsintered skin $d_{\text{shell}}(\phi > 0.10) = 894.15$ m at `Nr = 200` (refining to `513.23` m at `Nr = 400` and `265.62` m at `Nr = 800`) lies `-1028.92` m below the `1923.08` m cell width of the fixed `500` km `261^3` 3-D grid in [Lichtenberg et al. (2016a)](../reference/bibliography.md#Porosity,-Cold-Pressing,-and-Sintering). |
 
 ---
 

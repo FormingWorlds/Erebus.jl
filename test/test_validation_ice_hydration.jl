@@ -657,7 +657,7 @@ const IH_SUITE_RECORD = normpath(
                     readme_text,
                 )
         ]
-        @test length(asset_files) >= 95
+        @test length(asset_files) >= 62
         @test isempty(undocumented)
     end
 end

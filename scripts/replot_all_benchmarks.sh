@@ -2,12 +2,12 @@
 set -euo pipefail
 
 # replot_all_benchmarks.sh
-# Master script to regenerate all documentation benchmark and verification figures for Erebus.jl.
+# Master script to regenerate standalone diagnostic benchmark figures in output_files/benchmarks/.
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
-echo "=== Regenerating All Documentation Benchmark Figures ==="
+echo "=== Regenerating Standalone Diagnostic Benchmark Figures ==="
 
 # Select Python 3 interpreter
 if command -v python3 >/dev/null 2>&1; then
@@ -61,4 +61,4 @@ echo "[9/10] Fluid viscosity benchmark..."
 echo "[10/10] Hydrofracture verification..."
 "${PYTHON}" "${SCRIPT_DIR}/generate_hydrofracture_benchmark.py"
 
-echo "=== All benchmark figures successfully regenerated in docs/src/assets/ ==="
+echo "=== All standalone benchmark figures successfully regenerated in output_files/benchmarks/ ==="

@@ -9,7 +9,7 @@ echo "=== Erebus.jl Benchmarks Suite Runner ==="
 echo "Repository root: $REPO_ROOT"
 echo "Benchmarks dir:  $SCRIPT_DIR"
 
-mkdir -p "$REPO_ROOT/output_files"
+mkdir -p "$REPO_ROOT/output_files/benchmarks"
 mkdir -p "$REPO_ROOT/docs/src/assets"
 
 echo ""

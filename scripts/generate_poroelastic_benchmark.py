@@ -2,7 +2,7 @@
 """
 Generate verification benchmark figure for poroelastic constitutive limits in Erebus.jl.
 
-Produces docs/src/assets/poroelastic_verification.png (300 DPI) and .svg.
+Produces output_files/benchmarks/poroelastic_verification.png (300 DPI) and .svg.
 Reconciled with exact formulas from src/physics.jl:
   compute_drained_compressibility(beta_phi, phi, beta_s)
   compute_biot_willis_coefficient(beta_d, beta_s)
@@ -45,7 +45,7 @@ def compute_skempton_coefficient(beta_d, phi, beta_s, beta_f):
 
 def main():
     repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    out_dir = os.path.join(repo_root, "docs", "src", "assets")
+    out_dir = os.environ.get("EREBUS_BENCH_OUTDIR", os.path.join(repo_root, "output_files", "benchmarks"))
     os.makedirs(out_dir, exist_ok=True)
     png_path = os.path.join(out_dir, "poroelastic_verification.png")
     svg_path = os.path.join(out_dir, "poroelastic_verification.svg")

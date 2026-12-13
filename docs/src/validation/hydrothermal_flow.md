@@ -233,7 +233,7 @@ While critical $m = 2$ sits $+0.44$ percent from $\ell = 2$ (`92.36` versus `91.
 ## Extra conductivity that stands for unresolved convection
 
 **Why this check exists.**
-When resolved buoyancy is off (`thermal_buoyancy = false`, `hydrothermal.active = true`), `Erebus.jl` models pore-water convection with a Nusselt-enhanced conductivity $k_{eff}$ ([Hydrothermal subgrid convection](../reference/benchmarks/hydrothermal_convection.md)).
+When resolved buoyancy is off (`thermal_buoyancy = false`, `hydrothermal.active = true`), `Erebus.jl` models pore-water convection with a Nusselt-enhanced conductivity $k_{eff}$ ([Ice, Hydration & Hydrothermal Flow](../explanations/hydration_and_hydrothermal.md#Subgrid-Hydrothermal-Convection)).
 This check fails if the per-marker enhancement ratio `k_hydro_m` resets to $k_{cond}$ each step, if relaxation weight $\gamma = 0.5$ (`picard_damping`) diverges from `1.0`, or if `dynamic_peclet = true` fails to damp $k_{eff}$ under resolved Darcy flow.
 
 **What it tests.**
@@ -316,9 +316,9 @@ Panel (b) of the third figure above contrasts the below-`1.0e-5` spherical-slice
 
 These simplifications apply to both `Erebus.jl` and the standalone polar and 1-D solvers in the cases above:
 
-- Surface volatile venting, cold-lid hydrofracture, and gas escape are off (`venting.active = false`, `hydrofracture = false`) so pore water stays sealed inside $R_p$; see [Cold surface venting](../reference/benchmarks/cold_surface_venting.md) and [Cold lid hydrofracture](../reference/benchmarks/hydrofracture_venting.md).
+- Surface volatile venting, cold-lid hydrofracture, and gas escape are off (`venting.active = false`, `hydrofracture = false`) so pore water stays sealed inside $R_p$; see [Volatile Solubility & Cold Venting](../explanations/degassing_and_venting.md#Cold-Surface-Venting-and-Cryogenic-Sealing) and unit checks in `test/test_venting_darcy_sink.jl` and `test/test_hydrofracture_venting.jl`.
 - Reversible silicate hydration, serpentine dehydration, and reaction porosity changes are off (`reaction.active = false`, `porosity.model = :none`) to isolate Darcy flow and heat transport; coupled alteration is validated in [Ice, Hydration, and Dehydration](ice_hydration.md).
-- Progressive pebble and planetesimal accretion (`accretion.active = false`) and domain telescoping are off; growth mechanics are checked in [Planetesimal accretion](../reference/benchmarks/planetesimal_accretion.md).
+- Progressive pebble and planetesimal accretion (`accretion.active = false`) and domain telescoping are off; growth mechanics are checked in [Progressive Accretion & Domain Telescoping](accretion_telescoping.md).
 - Pore water uses the single-phase Boussinesq liquid approximation, omitting two-phase boiling and supercritical vapour separation even where conductive $^{26}$Al sweep cores reach `748` K at `1.66` MPa central pressure (above the `477` K saturation boiling curve and `647` K critical temperature of pure water).
 
 ---

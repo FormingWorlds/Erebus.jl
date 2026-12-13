@@ -42,8 +42,8 @@ Here $\eta_{f0}$ is reference water viscosity at $T_0 = 293.15\;\text{K}$ ($10^{
 Under this Arrhenius law, warming pore water from 293 K to 600 K increases its hydraulic mobility about 23-fold.
 
 !!! details "Viscosity clamps, NIST accuracy bounds, and thermal fluid buoyancy"
-    In `compute_fluid_viscosity`, sticky-air markers (`tm >= 3`) return `eta_air = 1e-3 Pa s`, subfreezing rock markers (`tm < 3`, $T \le T_\mathrm{melt}$) return `materials.etafluidm[tm]` ($10^{12}\;\text{Pa}\cdot\text{s}$), `:constant` mode returns $\eta_{f0}$, and default `thermodynamics.fluid_viscosity_mode = :arrhenius` clamps within $[\eta_\min, \eta_\max] = [10^{-5}, 10^{12}]\;\text{Pa}\cdot\text{s}$.
-    Mobility $\eta_{f0}/\eta_f(T)$ reaches $5\times$ at 400 K, $23\times$ at 600 K, and $29\times$ at 647 K (tracking sub-boiling IAPWS/NIST water within 13 %, underestimating 470 to 570 K viscosity by 29 % to 43 %, and hitting the $100\times$ floor near 1165 K; [Fluid Viscosity Benchmark](../reference/benchmarks/fluid_viscosity.md)).
+    In `compute_fluid_viscosity`, sticky-air markers (`tm >= 3`) return `eta_air = 1e-3 Pa s`, subfreezing rock markers (`tm < 3`, $T \le T_\mathrm{melt}$) return `materials.etafluidm[tm]` ($10^{12}\;\text{Pa}\cdot\text{s}$), `:constant` mode returns $\eta_{f0}$, and default `thermodynamics.fluid_viscosity_mode = :arrhenius` clamps within $[\eta_\min, \eta_\max] = [10^{-5}, 10^{12}]\;\text{Pa}\cdot\text{s}$ (`test/test_physics.jl`).
+    Mobility $\eta_{f0}/\eta_f(T)$ reaches $5\times$ at 400 K, $23\times$ at 600 K, and $29\times$ at 647 K (tracking sub-boiling IAPWS/NIST water within 13 %, underestimating 470 to 570 K viscosity by 29 % to 43 %, and hitting the $100\times$ floor near 1165 K in `scripts/generate_viscosity_benchmark.py`).
     Fluid buoyancy (`compute_rhofluid`) evaluates $\rho_f(T) = \rho_{f0}\max(0.1, 1 - \alpha_f(T - T_\mathrm{melt}))$.
 
 **Where this is checked.** `test/test_physics.jl` and [Hydrothermal Convection & Spherical Cell Flow](../validation/hydrothermal_flow.md).
@@ -64,10 +64,10 @@ Here $T_\mathrm{dehyd}$ is the equilibrium dehydration temperature in K, $P_f$ i
 !!! details "Molar volume ceiling and univariant versus solid-solution equilibrium modes"
     Forward hydration ($\mathrm{D_{sil}} + \mathrm{H_2O} \to \mathrm{W_{sil}}$) requires $T > T_\mathrm{melt} + \Delta T_\mathrm{ice}$ when `ice_latent_heat = true` ($T_\mathrm{melt}$ otherwise) and caps wet silicate molar fraction $X_W^s \in [0, 1]$ at $X_{W,\max}^s = [(X_{\mathrm{H_2O}}^t/X_D^t)V_{\mathrm{H_2O}} - \xi_\min V_D^s]/[V_{\mathrm{H_2O}} + \xi_\min(V_W^s - V_D^s)]$ using floor $\phi_{\min,0} = 10^{-4}$ ($\xi_\min = \phi_{\min,0}/[1 - \phi_{\min,0}]$) and densities $\rho_D^s = 3300$, $\rho_W^s = 2600$, and $\rho_f^0 = 1000\;\text{kg/m}^3$.
 
-    Defaults `reaction.delta_H = 40 kJ/mol`, `reaction.delta_S = 60 J/(mol K)` ($T_\mathrm{dehyd}(0) \approx 667\;\text{K}$), and $\Delta V_{WD} = +1.296\times 10^{-6}\;\text{m}^3/\text{mol}$ give Clapeyron slope $+2.2\times 10^{-8}\;\text{K/Pa}$.
+    Defaults `reaction.delta_H = 40000.0 J/mol` (`40 kJ/mol` schematic wet-to-dry silicate dehydration enthalpy; [Gerya, 2019](../reference/bibliography.md#Primary-References), Chapter 16), `reaction.delta_S = 60 J/(mol K)` ($T_\mathrm{dehyd}(0) \approx 667\;\text{K}$), and $\Delta V_{WD} = +1.296\times 10^{-6}\;\text{m}^3/\text{mol}$ give Clapeyron slope $+2.2\times 10^{-8}\;\text{K/Pa}$.
     Equilibrium $X_{W,\mathrm{eq}}^s = [1 + \exp(-\Delta G_{WD}^\circ/[R_\mathrm{gas}T])]^{-1}$ uses default `reaction.equilibrium_mode = :univariant` with $\Delta G_{WD}^\circ = 4 R_\mathrm{gas}T(T_\mathrm{dehyd}(P_f) - T)/\Delta T_\mathrm{dehyd}$ (`dT_dehydration = 10.0 K`) or `:solid_solution` with $\Delta G_{WD}^\circ = \Delta H_{WD} - T\Delta S_{WD} + P_f\Delta V_{WD}$.
 
-**Where this is checked.** `test/test_reaction_pathways.jl`, [Ice, Hydration & Dehydration](../validation/ice_hydration.md), and [Hydrothermal Reactions Benchmark](../reference/benchmarks/hydrothermal_reactions.md).
+**Where this is checked.** `test/test_reaction_pathways.jl` and [Ice, Hydration & Dehydration](../validation/ice_hydration.md).
 
 ### Kinetic Relaxation Modes and Coupled Enthalpy-Volume Rates
 
@@ -82,7 +82,7 @@ Simultaneously, the released water feeds the Darcy fluid continuity equation so 
 !!! details "Kinetic mode indices, continuity source coupling, and reaction step bound"
     Settings `reaction.hydration_mode` (default `1`, Gaussian) and `reaction.dehydration_mode` (default `2`, pseudo-Arrhenius) select kinetic timescales alongside mode `3` (Arrhenius) and mode `9` (constant `1e10 s` / `1e8 s`; [Configuration Schema](../reference/config_schema.md#reaction)).
     From bulk density ratio $RV = \rho_{\mathrm{bulk},1}/\rho_{\mathrm{bulk},0}$ over step $\Delta t$, $\Gamma_\mathrm{mass} = [\rho_0^s(1 - \phi_0)RV - \rho_1^s(1 - \phi_1)]/\Delta t$ and fluid release rate $\mathrm{DQPF} = +\Gamma_\mathrm{mass}/\rho_f^0$ bound the adaptive reaction step $\Delta t_\mathrm{rxn} = c_\mathrm{rxn}\Delta\phi_{\max}/\max|\mathrm{DQPF}|$ (`cfl_reaction = 0.5`, `dphi_reaction_max = 0.01`).
-    With `reaction.fluid_overpressure_coupling = true` (default), solid continuity receives $\mathrm{DMP} = -\Gamma_\mathrm{mass}/\rho_1^s$ and Darcy continuity receives $\mathrm{DQPF}$ (when `false`, `DMP = (1 - RV)/\Delta t` and Darcy omits `DQPF`; [Dehydration-Darcy Coupling Benchmark](../reference/benchmarks/dehydration_darcy_coupling.md)), converging outer passes to `reaction.tkerrmax = 1e-3 K`.
+    With `reaction.fluid_overpressure_coupling = true` (default), solid continuity receives $\mathrm{DMP} = -\Gamma_\mathrm{mass}/\rho_1^s$ and Darcy continuity receives $\mathrm{DQPF}$ (when `false`, `DMP = (1 - RV)/\Delta t` and Darcy omits `DQPF`, with 4-variable and 6-variable dehydration pore pressures agreeing to `1.0e-8` in `test/test_dehydration_darcy_coupling.jl`), converging outer passes to `reaction.tkerrmax = 1e-3 K`.
 
 **Where this is checked.** `test/test_reaction_pathways.jl`, `test/test_stefan_benchmark.jl`, and [Ice, Hydration & Dehydration](../validation/ice_hydration.md).
 
@@ -101,9 +101,9 @@ Coupling this Darcy permeability to elastic pore and grain compressibility repro
 
 !!! details "Domain bounds and Terzaghi consolidation diffusivity"
     Function `kphi` throws `DomainError` for $\phi < 0$ or $\phi \ge 1$ (`materials.kphim0` $= k_{\phi 0}$).
-    With drained compressibility $\beta_d$, Biot-Willis coefficient $K_\mathrm{BW}$, Skempton coefficient $B$, and specific storage $S = \beta_d K_\mathrm{BW}/B$, 1-D pore-pressure relaxation satisfies $\partial_t P_f = c_v\partial_{yy} P_f$ with diffusivity $c_v = k(\phi)/(\eta_f S)$.
+    With drained compressibility $\beta_d$, Biot-Willis coefficient $K_\mathrm{BW}$, Skempton coefficient $B$, and specific storage $S = \beta_d K_\mathrm{BW}/B$, 1-D pore-pressure relaxation satisfies $\partial_t P_f = c_v\partial_{yy} P_f$ with diffusivity $c_v = k(\phi)/(\eta_f S)$ (matching the analytical Fourier series to 3.5 % pointwise error in `test/test_numerics.jl`).
 
-**Where this is checked.** `test/test_physics.jl`, `test/test_numerics.jl`, [Spherical Pressure Diffusion](../validation/spherical_pressure_diffusion.md), [Permeability Benchmark](../reference/benchmarks/permeability.md), and [Terzaghi Consolidation Benchmark](../reference/benchmarks/terzaghi_consolidation.md).
+**Where this is checked.** `test/test_physics.jl`, `test/test_numerics.jl`, and [Spherical Pressure Diffusion](../validation/spherical_pressure_diffusion.md).
 
 ### Tensile Hydrofracture Regularization and Surface Venting
 
@@ -112,7 +112,7 @@ Once tensile fluid overpressure exceeds the rock tensile strength, tensile hydro
 Smooth onset ramping and iterative resistance under-relaxation keep fracture opening numerically stable during nonlinear Picard passes ([Volatile Solubility & Cold Venting](degassing_and_venting.md)).
 
 !!! details "Quadratic onset ramp, fracture permeability ceiling, and relaxation weights"
-    With `poroelasticity.hydrofracture = true` (default `false`; basic-node `grids.TEN` from `materials.tenssolidm = 6e7 Pa`, $10^7\;\text{Pa}$ fallback), normalized tensile excess $x = (-(P_t - P_f) - \sigma_t)/\sigma_t$ and `ramp_width` $= \delta \in [0, 1]$ (default `0.0`) evaluate $s(x;\delta) = 0$ for $x \le 0$, $x^2/(2\delta)$ on $(0,\delta)$, and $x - \delta/2$ for $x \ge \delta$ (`hydrofracture_overpressure_ramp`).
+    With `poroelasticity.hydrofracture = true` (default `false`; basic-node `grids.TEN` from `materials.tenssolidm = 6e7 Pa`, $10^7\;\text{Pa}$ fallback), normalized tensile excess $x = (-(P_t - P_f) - \sigma_t)/\sigma_t$ and `ramp_width` $= \delta \in [0, 1]$ (default `0.0`, tested at $\delta = 0.05$ in `test/test_hydrofracture_stability.jl`) evaluate $s(x;\delta) = 0$ for $x \le 0$, $x^2/(2\delta)$ on $(0,\delta)$, and $x - \delta/2$ for $x \ge \delta$ (`hydrofracture_overpressure_ramp`).
     Effective permeability $k_\phi^\mathrm{eff} = \min(\max(k_\phi[1 + \kappa_\mathrm{frac} s(x;\delta)^\gamma], k_\phi), \max(k_\phi, k_\max))$ uses `kappa_frac = 1e3`, `gamma_frac = 1.0`, and `k_frac_max = 1e-9 m^2` (resistance floor `1e4 Pa s/m^2`), relaxed between plastic passes via $r^{(k)} = \theta r_\mathrm{target}^{(k)} + (1 - \theta)r^{(k-1)}$ (`poroelasticity.theta_frac = 1.0`).
 
 **Where this is checked.** `test/test_hydrofracture_stability.jl`, `test/test_hydrofracture_venting.jl`, and `test/test_dehydration_darcy_coupling.jl`.
@@ -144,6 +144,6 @@ Five safeguards prevent double counting or numerical oscillation when subgrid hy
 !!! details "Rayleigh definitions, smoothstep blend, and `[hydrothermal]` parameters"
     With `hydrothermal.active = true` (default `false`; `rho_fluid_ref = 1000 kg/m^3`, `alpha_fluid = 2e-4 K^-1`, `T_surface_ref = 273.15 K`, `cp_fluid = 4184 J/(kg K)`, `k_fluid_ref = 0.6 W/(m K)`, `mu_fluid_ref = 1e-3 Pa s`, `c_porous = 1.0`, `c_free = 0.088`), $Ra_m = \rho_f^2 c_{p,f} g\alpha_f K\Delta T H/(\mu_f k_\mathrm{cond})$ and $Ra = \rho_f^2 c_{p,f} g\alpha_f\Delta T H^3/(\mu_f k_{f,\mathrm{ref}})$ blend logarithmically via $w_\phi = \xi^2(3 - 2\xi)$ over $\phi \in [0.30, 0.70]$.
 
-    Regularizations use radial gravity $g(r) = g_\mathrm{surf}(r/R_\mathrm{planet})$ inside the body (`dynamic_gravity = true`, fallback `gravity = 0.5 m/s^2`), aquifer thickness $H_\mathrm{eff} = \mathrm{clamp}(R_\mathrm{planet} - r_\mathrm{core}, 100, 10000)\;\text{m}$ (`dynamic_layer_depth = true`), quadratic ramp $w_{T,\mathrm{hyd}} = \mathrm{clamp}(\Delta T/5.0, 0, 1)^2$ (`dT_min = 5.0 K`, conductivity bounds `[1e-3, 1e6] W/(m K)`), cell-Peclet weight $w_\mathrm{res} = \mathrm{clamp}(Pe_\mathrm{cell}/2.0, 0, 1)$ from $Pe_\mathrm{cell} = |\mathbf{q}_D|\min(\Delta x, \Delta y)\rho_f c_{p,f}/k_\mathrm{cond}$ (`Pe_crit = 2.0`), and Picard memory `k_hydro_m` (`picard_damping = 0.5`, reset to $0$ whenever subfreezing, inside the core, or in sticky air; [Hydrothermal Convection Benchmark](../reference/benchmarks/hydrothermal_convection.md)).
+    Regularizations use radial gravity $g(r) = g_\mathrm{surf}(r/R_\mathrm{planet})$ inside the body (`dynamic_gravity = true`, fallback `gravity = 0.5 m/s^2`), aquifer thickness $H_\mathrm{eff} = \mathrm{clamp}(R_\mathrm{planet} - r_\mathrm{core}, 100, 10000)\;\text{m}$ (`dynamic_layer_depth = true`), quadratic ramp $w_{T,\mathrm{hyd}} = \mathrm{clamp}(\Delta T/5.0, 0, 1)^2$ (`dT_min = 5.0 K`, conductivity bounds `[1e-3, 1e6] W/(m K)`), cell-Peclet weight $w_\mathrm{res} = \mathrm{clamp}(Pe_\mathrm{cell}/2.0, 0, 1)$ from $Pe_\mathrm{cell} = |\mathbf{q}_D|\min(\Delta x, \Delta y)\rho_f c_{p,f}/k_\mathrm{cond}$ (`Pe_crit = 2.0`), and Picard memory `k_hydro_m` (`picard_damping = 0.5`, reset to $0$ whenever subfreezing, inside the core, or in sticky air).
 
 **Where this is checked.** `test/test_hydrothermal_convection.jl` and [Hydrothermal Convection & Spherical Cell Flow](../validation/hydrothermal_flow.md).

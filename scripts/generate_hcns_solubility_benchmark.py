@@ -118,7 +118,7 @@ def compute_scss(T_K, p_total_Pa, x_FeO=10.0):
 
 def main():
     repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    out_dir = os.path.join(repo_root, "docs", "src", "assets")
+    out_dir = os.environ.get("EREBUS_BENCH_OUTDIR", os.path.join(repo_root, "output_files", "benchmarks"))
     os.makedirs(out_dir, exist_ok=True)
     out_fig = os.path.join(out_dir, "hcns_solubility_benchmark.png")
 

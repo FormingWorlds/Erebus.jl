@@ -8,6 +8,7 @@ or annotations intersect text labels or legend boxes across generated figures.
 
 import argparse
 import importlib.util
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -225,7 +226,7 @@ def check_architecture_figures(strict: bool = False) -> int:
     spec = importlib.util.spec_from_file_location("arch_mod", str(arch_script))
     arch_mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(arch_mod)
-    with tempfile.TemporaryDirectory() as tmpdir:
+    with mpl.rc_context(), tempfile.TemporaryDirectory() as tmpdir:
         rc = arch_mod.generate_all(outdir=Path(tmpdir), check_collisions=True)
         return 0 if rc == 0 else 1
 
@@ -238,7 +239,7 @@ def check_all_benchmarks(architecture_only: bool = False) -> int:
     ----------
     architecture_only : bool, optional
         When True, check only ``scripts/generate_architecture_figures.py`` without
-        rewriting benchmark PNG/PDF outputs in ``docs/src/assets/``.
+        executing the standalone benchmark figure scripts.
 
     Returns
     -------
@@ -256,7 +257,9 @@ def check_all_benchmarks(architecture_only: bool = False) -> int:
     total_collisions = check_architecture_figures(strict=False)
     skipped_benchmarks = 0
     orig_savefig = mpl.figure.Figure.savefig
+    prev_bench_outdir = os.environ.get("EREBUS_BENCH_OUTDIR")
     current_script = ""
+    active_tmpdir = ""
 
     def patched_savefig(self, *args, **kwargs):
         nonlocal total_collisions
@@ -265,7 +268,12 @@ def check_all_benchmarks(architecture_only: bool = False) -> int:
             for c in cols:
                 total_collisions += 1
                 print(f"  [COLLISION] in {current_script} ({c[0]}): {c[1]} {c[2]}")
-        return orig_savefig(self, *args, **kwargs)
+        redirected_args = list(args)
+        if redirected_args and isinstance(redirected_args[0], (str, os.PathLike)):
+            redirected_args[0] = str(
+                Path(active_tmpdir) / Path(redirected_args[0]).name
+            )
+        return orig_savefig(self, *redirected_args, **kwargs)
 
     bench_targets = [
         ("benchmarks/generate_hydrothermal_convection_benchmarks.py", "main"),
@@ -294,34 +302,41 @@ def check_all_benchmarks(architecture_only: bool = False) -> int:
         ("benchmarks/generate_radiogenic_decay_benchmark.py", "main"),
     ]
 
-    mpl.figure.Figure.savefig = patched_savefig
-    try:
-        for rel_bf, func in bench_targets:
-            bf = REPO_ROOT / rel_bf
-            if not bf.exists():
-                continue
-            current_script = rel_bf
-            try:
-                spec = importlib.util.spec_from_file_location("mod", str(bf))
-                mod = importlib.util.module_from_spec(spec)
-                spec.loader.exec_module(mod)
-                getattr(mod, func)()
-            except FileNotFoundError as exc:
-                skipped_benchmarks += 1
-                print(f"Notice: Skipping {rel_bf} ({exc})")
+    with tempfile.TemporaryDirectory() as tmpdir:
+        active_tmpdir = tmpdir
+        os.environ["EREBUS_BENCH_OUTDIR"] = tmpdir
+        mpl.figure.Figure.savefig = patched_savefig
+        try:
+            for rel_bf, func in bench_targets:
+                bf = REPO_ROOT / rel_bf
+                if not bf.exists():
+                    continue
+                current_script = rel_bf
+                try:
+                    spec = importlib.util.spec_from_file_location("mod", str(bf))
+                    mod = importlib.util.module_from_spec(spec)
+                    spec.loader.exec_module(mod)
+                    getattr(mod, func)()
+                except FileNotFoundError as exc:
+                    skipped_benchmarks += 1
+                    print(f"Notice: Skipping {rel_bf} ({exc})")
 
-        diag_script = REPO_ROOT / "benchmarks" / "plot_diagnostics.py"
-        if diag_script.exists():
-            current_script = "benchmarks/plot_diagnostics.py"
-            try:
-                with open(diag_script, "r") as f:
-                    code = f.read()
-                exec(code, {"__file__": str(diag_script)})
-            except FileNotFoundError as exc:
-                skipped_benchmarks += 1
-                print(f"Notice: Skipping benchmarks/plot_diagnostics.py ({exc})")
-    finally:
-        mpl.figure.Figure.savefig = orig_savefig
+            diag_script = REPO_ROOT / "benchmarks" / "plot_diagnostics.py"
+            if diag_script.exists():
+                current_script = "benchmarks/plot_diagnostics.py"
+                try:
+                    with open(diag_script, "r") as f:
+                        code = f.read()
+                    exec(code, {"__file__": str(diag_script)})
+                except FileNotFoundError as exc:
+                    skipped_benchmarks += 1
+                    print(f"Notice: Skipping benchmarks/plot_diagnostics.py ({exc})")
+        finally:
+            mpl.figure.Figure.savefig = orig_savefig
+            if prev_bench_outdir is None:
+                os.environ.pop("EREBUS_BENCH_OUTDIR", None)
+            else:
+                os.environ["EREBUS_BENCH_OUTDIR"] = prev_bench_outdir
 
     if total_collisions == 0:
         if skipped_benchmarks > 0:

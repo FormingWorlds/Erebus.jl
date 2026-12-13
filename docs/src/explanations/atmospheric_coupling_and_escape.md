@@ -42,7 +42,7 @@ Because dissolved volatile concentrations write back onto markers after converge
     With `magma_degassing.mode = :equilibrium` and `atmosphere.active = true`, `solve_magma_ocean_volatile_partitioning` iterates on $u = [\ln p_{\mathrm{H_2O}}, \ln p_{\mathrm{CO_2}}, \ln p_{\mathrm{N_2}}, \ln p_{\mathrm{SO_2}}]$ with $P_\mathrm{surf} = \sum_{i=1}^{10} p_i$, $M_{\mathrm{atm},i} = (4\pi R_\mathrm{planet}^2/g) p_i (\mu_i/\bar{\mu})$, $\bar{\mu} = \sum_i p_i \mu_i / P_\mathrm{surf}$, and graphite surplus $M_\mathrm{graphite} = \max(0, M_\mathrm{tot,C} - M_\mathrm{melt,C} - M_\mathrm{atm,C})$ stored on `markers.groups.redox.nC_graphite_m` (or `markers.groups.volatiles.X_graphite_m`), writing back $X_i[m] = X_i^\mathrm{melt} F_m[m]$.
     Forward-difference Newton-Raphson steps ($\|\Delta u\|_\infty \le 4.0$, up to 30 Armijo halvings) converge $|M_{\mathrm{calc},E} - M_{\mathrm{tot},E}|/(\mathrm{rtol}\,M_{\mathrm{tot},E} + \mathrm{atol}_E) \le 1$ (`rtol = 1e-10`, `atol_E = 1e-12 sum M_tot`), with a 500-step Picard fallback before `ConvergenceError`.
 
-**Where this is checked.** `test/test_magma_degassing.jl` and [Coupled Atmosphere](../reference/benchmarks/coupled_atmosphere.md).
+**Where this is checked.** `test/test_magma_degassing.jl` and [Volatile Transport, Partitioning & Escape](../validation/volatile_transport.md#Differentiating-planetesimal-core-partitioning-and-magma-ocean-outgassing).
 
 ---
 
@@ -63,7 +63,7 @@ During coupled time-stepping runs, any surplus gas oxygen left behind after pref
     Closed-system speciation (`speciate_closed_system`, 120-step bisection on $\log_{10} f_{\mathrm{O}_2}$, elemental closure `rtol = max(1e-6, 10*tol)`) uses graphite ceiling $\log_{10} K_{\mathrm{CO_2}} = 20586/T - 0.039$; `:CCO` ($20590/T - 0.043$) minus closed-system is $4/T - 0.004\;\text{dex}$ ($0\;\text{dex}$ at 1000 K, $-1.33\times 10^{-3}\;\text{dex}$ at 1500 K).
     In `equilibrate_atmospheric_speciation!`, `handle_excess_O = true` adds oxygen exceeding full $\mathrm{H_2O/CO_2/SO_2}$ oxidation to `AtmosphereState.dO_buffer` (positive for net gas-to-rock oxygen transfer, booked on `AtmosphereState` without altering rock marker iron arrays), whereas standalone `handle_excess_O = false` throws `ConvergenceError`.
 
-**Where this is checked.** `test/test_atmosphere.jl`, `test/test_volatile_solubility_hcns.jl`, and [Coupled Atmosphere](../reference/benchmarks/coupled_atmosphere.md).
+**Where this is checked.** `test/test_atmosphere.jl`, `test/test_volatile_solubility_hcns.jl`, and [Volatile Transport, Partitioning & Escape](../validation/volatile_transport.md).
 
 ### Nebular Gas Capture and Disk-Dispersal Boil-Off
 
@@ -74,7 +74,7 @@ When photoevaporation later clears the surrounding disk gas, ambient pressure su
 !!! details "Isothermal Bondi-Hill integral and boil-off relaxation equations"
     With capture radius $R_\mathrm{cap} = \min(R_B, R_H) = \min(GM/c_s^2, a(M/[3M_\star])^{1/3}) > R_\mathrm{planet}$, isothermal density $\rho(r) = \rho_\mathrm{disk}\exp[(GM/c_s^2)(r^{-1} - R_\mathrm{cap}^{-1})]$, and recycling cap `atmosphere.f_rec = 0.10`, equilibrium bound mass and boil-off rate are $M_\mathrm{env}^* = \min(\int_{R_\mathrm{planet}}^{R_\mathrm{cap}} 4\pi r^2\rho(r)\,\mathrm{d}r,\; f_\mathrm{rec}\tfrac{4\pi}{3}R_\mathrm{cap}^3\rho_\mathrm{disk})$ and $\dot{M}_\mathrm{boil} = \max(0, M_\mathrm{env} - M_\mathrm{env}^*)/\tau_\mathrm{boil}$ (`atmosphere.tau_boil = 3.15576e11 s`).
 
-**Where this is checked.** `test/test_atmosphere.jl` and [Coupled Atmosphere](../reference/benchmarks/coupled_atmosphere.md).
+**Where this is checked.** `test/test_atmosphere.jl`.
 
 ---
 
@@ -94,7 +94,7 @@ An optically thick steam blanket ($\tau_\mathrm{IR} \gg 1$) throttles outgoing r
     - `:grey`: $T_\mathrm{calc} = T_\mathrm{amb}(1 + \tfrac{3}{4}\tau_\mathrm{IR})^{1/4}$.
     - `:isothermal`: $T_\mathrm{calc} = T_\mathrm{amb}$.
 
-**Where this is checked.** `test/test_atmosphere.jl` and [Coupled Atmosphere](../reference/benchmarks/coupled_atmosphere.md).
+**Where this is checked.** `test/test_atmosphere.jl`.
 
 ---
 
@@ -116,12 +116,12 @@ Here $M_\mathrm{atm}$ is the bound atmospheric species mass in kg and $\dot{M}_\
 An exact analytical integrator advances this piecewise-linear equation across both thin and thick atmospheric regimes while feeding the retained hydrostatic surface pressure back into the venting cold trap.
 
 !!! details "Jeans rate, blow-off smoothstep, exobase column cap, and analytical ODE step"
-    In `src/physics/escape.jl` (`escape.active = false` by default, `escape.T_exobase = 200.0 K`, `escape.gamma = 1.4`), $v_\mathrm{th} = \sqrt{2 k_B T_\mathrm{exo}/m}$ and $H = k_B T_\mathrm{exo}/(mg)$ give $k_\mathrm{Jeans} = [v_\mathrm{th}/(2\sqrt{\pi}H)](1 + \lambda)e^{-\lambda}$ for $2 \le \lambda \le 100$.
+    In `src/physics/escape.jl` (`escape.active = false` by default, `escape.T_exobase = 200.0 K`, `escape.gamma = 1.4`, CODATA Boltzmann constant $k_B = 1.380649\times 10^{-23}\;\text{J/K}$), $v_\mathrm{th} = \sqrt{2 k_B T_\mathrm{exo}/m}$ and $H = k_B T_\mathrm{exo}/(mg)$ give $k_\mathrm{Jeans} = [v_\mathrm{th}/(2\sqrt{\pi}H)](1 + \lambda)e^{-\lambda}$ for $2 \le \lambda \le 100$.
     With `escape.hydrodynamic = true` (default), a $C^1$ cubic smoothstep over $\lambda \in [1, 2]$ transitions to $k_\mathrm{blowoff} = c_s/R_\mathrm{exo}$ ($c_s = \sqrt{\gamma_\mathrm{ad} k_B T_\mathrm{exo}/m}$) for $\lambda < 1$.
     Neutral cross-section $\sigma_\mathrm{coll} = 3.0\times 10^{-19}\;\text{m}^2$ sets $M_\mathrm{exo,col} = 4\pi R_\mathrm{exo}^2 m/\sigma_\mathrm{coll}$ and $P_\mathrm{amb,eff} = P_\mathrm{amb} + M_\mathrm{atm}g/(4\pi R_\mathrm{planet}^2)$.
     The integrator `evolve_atmospheric_species_inventory` closes $\Delta M_\mathrm{escaped}$ to $< 10^{-12}$ (Taylor-expanded for $k_\mathrm{escape}\Delta t < 10^{-6}$); when `atmosphere.active = false` and `escape.multi_species = true`, each species in `escape.species_list` evolves independently.
 
-**Where this is checked.** `test/test_jeans_escape.jl` and [Jeans Escape](../reference/benchmarks/jeans_escape.md).
+**Where this is checked.** `test/test_jeans_escape.jl` and [Volatile Transport, Partitioning & Escape](../validation/volatile_transport.md#Zero-dimensional-solubility,-graphite-saturation,-and-crossover-escape).
 
 ### Stellar XUV Photoevaporation and Multi-Species Collisional Drag
 
@@ -138,5 +138,6 @@ That solution identifies which heavy gases remain gravitationally bound and how 
 
     When `atmosphere.active = true` and `atmosphere.crossover_active = true` post-dispersal with $N \ge 2$ species at $\phi_\mathrm{base} = \max(\phi_\mathrm{thermal}, \phi_\mathrm{XUV})$, `solve_multispecies_escape_closure` (`src/atmosphere.jl`) minimizes $\tfrac{1}{4}\sum_{j,k} (X_j X_k/b_{jk})(w_j - w_k)^2 + \sum_j [m_j g/(k_B T_\mathrm{exo})] X_j w_j$ over drift speeds $w_j = \Phi_j/X_j \ge 0$ subject to $\sum_j m_j X_j w_j = \phi_\mathrm{base}$, verifying KKT retention $R_k = \sum_{i\in\mathcal{A}} X_i w_i/b_{ik} - (m_k g/[k_B T_\mathrm{exo}] - C) \le 0$ for all retained $k \in \mathcal{R}$.
     Binary diffusion coefficients $b_{ij}(T) = b_{ij}(1000\;\text{K})(T/1000)^{0.75}$ combine 91 atomic pairs ([Attia and Lichtenberg, 2026](../reference/bibliography.md#Coupled-Atmospheres,-Gas-Envelopes,-and-Radiative-Equilibrium)), molecular tables ([Marrero and Mason, 1972](../reference/bibliography.md#Coupled-Atmospheres,-Gas-Envelopes,-and-Radiative-Equilibrium); [Zahnle and Kasting, 2023](../reference/bibliography.md#Coupled-Atmospheres,-Gas-Envelopes,-and-Radiative-Equilibrium)), and hard-sphere scaling anchored to $\mathrm{H_2\text{-}CO_2}$ ($4.09\times 10^{21}\;\text{m}^{-1}\text{s}^{-1}$, $d_{\mathrm{H_2}} = 289\;\text{pm}$, $d_{\mathrm{CO_2}} = 330\;\text{pm}$), with fractionation ratios $\alpha_{ij} = w_i/w_j$ (`compute_escape_fractionation_factors`).
+    In `test/test_atmosphere.jl`, testset "Multispecies Escape: Three-Species Limiting Flux" checks `solve_multispecies_escape_closure` at the first drag threshold of an $\mathrm{H_2}$, $\mathrm{CO_2}$ ($44.0095\;\text{g/mol}$), and $\mathrm{N_2}$ mixture.
 
-**Where this is checked.** `test/test_xuv_escape.jl`, `test/test_atmosphere.jl`, [Coupled Atmosphere](../reference/benchmarks/coupled_atmosphere.md), and [Volatile Transport, Partitioning & Escape](../validation/volatile_transport.md#Zero-dimensional-solubility,-graphite-saturation,-and-crossover-escape).
+**Where this is checked.** `test/test_xuv_escape.jl`, `test/test_atmosphere.jl`, and [Volatile Transport, Partitioning & Escape](../validation/volatile_transport.md#Zero-dimensional-solubility,-graphite-saturation,-and-crossover-escape).

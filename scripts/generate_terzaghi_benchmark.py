@@ -2,7 +2,7 @@
 """
 Generate verification benchmark figure for 1D Terzaghi consolidation in Erebus.jl.
 
-Produces docs/src/assets/terzaghi_benchmark.png (300 DPI) and .svg.
+Produces output_files/benchmarks/terzaghi_benchmark.png (300 DPI) and .svg.
 Compares analytical Fourier series solution for two-way consolidation against
 numerical Stokes-Darcy solution from Erebus.jl.
 """
@@ -45,7 +45,7 @@ def analytical_2drain(y, Tv, H=H_col, p_init=p0, p_surf=psurface, nterms=200):
 
 def main():
     repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    out_dir = os.path.join(repo_root, "docs", "src", "assets")
+    out_dir = os.environ.get("EREBUS_BENCH_OUTDIR", os.path.join(repo_root, "output_files", "benchmarks"))
     os.makedirs(out_dir, exist_ok=True)
     png_path = os.path.join(out_dir, "terzaghi_benchmark.png")
     svg_path = os.path.join(out_dir, "terzaghi_benchmark.svg")

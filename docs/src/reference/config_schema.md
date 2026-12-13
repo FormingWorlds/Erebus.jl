@@ -840,6 +840,10 @@ buffer_markers_per_cell = 16
 
 ---
 
+```@raw html
+<a id="porosity"></a>
+```
+
 ## `[porosity]`
 
 Dry rock porosity by cold pressing and hot sintering, after [Henke et al. (2012)](bibliography.md#Porosity,-Cold-Pressing,-and-Sintering) and [Lichtenberg et al. (2016a)](bibliography.md#Porosity,-Cold-Pressing,-and-Sintering).
@@ -881,9 +885,9 @@ n = 1.5
 With `model = "henke2012"` the configuration check needs:
 
 - `materials.XWsolidm_init = [0, 0, NaN]`;
-- reaction, venting, hydrothermal, accretion, telescoping, volatiles, pyrolysis kinetics, magma transport, magma degassing, metal partitioning, redox, phase tracking, the volatile ice mixture and `poroelasticity.hydrofracture` off;
+- reaction, venting, hydrothermal, accretion, telescoping, volatiles, pyrolysis kinetics, magma transport, magma degassing, metal partitioning, redox (which couples metal to gas species), phase tracking, the volatile ice mixture and `poroelasticity.hydrofracture` (which requires pore-water pressure) off;
 - `0 < poroelasticity.phimin <= 1e-3`, and a finite Darcy resistance $\eta_f / k$ at `phimin`;
-- `solver.hydromech_solver = "direct"`;
+- `solver.hydromech_solver = "direct"` (`"matrix_free"` lacks dry-cell equations and `"iterative"` is not validated with dry cells);
 - with core formation active, `porosity.T_sinter < coreformation.T_eutectic` and `materials.tkm0[1:2] < coreformation.T_eutectic`;
 - with `thermodynamics.hr_fe` on, `coreformation.Xfe_bulk` in $[0, 1]$ and a positive finite `coreformation.rho_metal`.
 

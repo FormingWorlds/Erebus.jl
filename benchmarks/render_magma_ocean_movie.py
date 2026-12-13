@@ -52,7 +52,10 @@ mpl.rcParams.update({
 })
 
 DATA_PATH = os.path.join(os.path.dirname(__file__), "..", "output_files", "soft_turbulence_benchmark_data.json")
-ASSETS_DIR = os.path.join(os.path.dirname(__file__), "..", "docs", "src", "assets")
+ASSETS_DIR = os.environ.get(
+    "EREBUS_BENCH_OUTDIR",
+    os.path.join(os.path.dirname(__file__), "..", "output_files", "benchmarks"),
+)
 OUTPUT_FILES_DIR = os.path.join(os.path.dirname(__file__), "..", "output_files")
 FRAME_DIR = "/tmp/erebus_magma_frames"
 

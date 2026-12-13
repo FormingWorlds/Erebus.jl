@@ -24,7 +24,10 @@ PALETTE = {
     "white": "#FFFFFF",
 }
 
-ASSETS_DIR = os.path.join(os.path.dirname(__file__), "..", "docs", "src", "assets")
+ASSETS_DIR = os.environ.get(
+    "EREBUS_BENCH_OUTDIR",
+    os.path.join(os.path.dirname(__file__), "..", "output_files", "benchmarks"),
+)
 
 
 def generate_svg():

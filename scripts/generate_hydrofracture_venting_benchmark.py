@@ -28,7 +28,7 @@ def compute_hydrofracture_permeability(k0, Peff_Pa, sigma_t_Pa=1.0e7, kappa_frac
 
 def main():
     repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    out_dir = os.path.join(repo_root, "docs", "src", "assets")
+    out_dir = os.environ.get("EREBUS_BENCH_OUTDIR", os.path.join(repo_root, "output_files", "benchmarks"))
     os.makedirs(out_dir, exist_ok=True)
     out_fig = os.path.join(out_dir, "hydrofracture_venting_benchmark.png")
 

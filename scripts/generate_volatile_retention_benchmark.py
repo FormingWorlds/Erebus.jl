@@ -115,7 +115,7 @@ def simulate_venting_drainage(t_years, S_vent, chi_vent=1.0, C_bulk0=500.0, C_fl
 def main():
     """Generate the four-panel volatile retention and venting benchmark figure."""
     repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    out_dir = os.path.join(repo_root, "docs", "src", "assets")
+    out_dir = os.environ.get("EREBUS_BENCH_OUTDIR", os.path.join(repo_root, "output_files", "benchmarks"))
     os.makedirs(out_dir, exist_ok=True)
     out_fig = os.path.join(out_dir, "volatile_retention_benchmark.png")
 

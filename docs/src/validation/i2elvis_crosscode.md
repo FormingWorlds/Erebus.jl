@@ -3,10 +3,10 @@
 ## What this page checks
 
 This page checks the thermal, porous-sintering, silicate-melting, and core-formation solvers of `Erebus.jl` against external and analytical references.
-Validation here means checking numerical simulations against closed-form cooling eigenvalues, against 1-D radial reference solvers, and against paired runs of the 2-D marker-in-cell code `FormingWorlds/i2elvis_planet` (commit `e2c84870`; [Gerya and Yuen, 2007](../reference/bibliography.md#Cross-Code-Marker-in-Cell-and-Silicate-Solidus-Benchmarks); [Golabek et al., 2014](../reference/bibliography.md#Cross-Code-Marker-in-Cell-and-Silicate-Solidus-Benchmarks); [Lichtenberg et al., 2016a](../reference/bibliography.md#Porosity-Cold-Pressing-and-Sintering)).
+Validation here means checking numerical simulations against closed-form cooling eigenvalues, against 1-D radial reference solvers, and against paired runs of the 2-D marker-in-cell code `FormingWorlds/i2elvis_planet` (commit `e2c84870`; [Gerya and Yuen, 2007](../reference/bibliography.md#Cross-Code-Marker-in-Cell-and-Silicate-Solidus-Benchmarks); [Golabek et al., 2014](../reference/bibliography.md#Cross-Code-Marker-in-Cell-and-Silicate-Solidus-Benchmarks); [Lichtenberg et al., 2016a](../reference/bibliography.md#Porosity,-Cold-Pressing,-and-Sintering)).
 Without these checks, an unmatched chondritic bulk density factor, an unpinned sticky-air boundary, or a missing spherical conduction term would bias interior peak temperatures, preserved porous-lid thicknesses, and metallic core radii.
 
-Two-dimensional Cartesian planetesimal models represent an infinite cylinder with surface-to-volume ratio $A / V = 2 / R_p$, whereas a 3-D sphere of radius $R_p$ has $A / V = 3 / R_p$ ([Lichtenberg et al., 2016a](../reference/bibliography.md#Porosity-Cold-Pressing-and-Sintering); [Fleury et al., 2024](../reference/bibliography.md#Spherical-Geometry-in-2-D-Models)).
+Two-dimensional Cartesian planetesimal models represent an infinite cylinder with surface-to-volume ratio $A / V = 2 / R_p$, whereas a 3-D sphere of radius $R_p$ has $A / V = 3 / R_p$ ([Lichtenberg et al., 2016a](../reference/bibliography.md#Porosity,-Cold-Pressing,-and-Sintering); [Fleury et al., 2024](../reference/bibliography.md#Spherical-Geometry-in-2-D-Models)).
 The surface-to-volume ratio `3 / 2 = 1.5` governs early boundary heat loss, while the fundamental eigenmode ratio $\pi^2 / j_{0,1}^2 \approx 1.707$ governs late interior conductive decay; both keep a 2-D cylindrical disk warmer than a 3-D sphere of equal radius.
 Setting `geometry.spherical_metric = false`, `geometry.spherical_flow = false`, and `geometry.gravity_mode = :poisson2d` pins `Erebus.jl` to the 2-D cylindrical disk equations of `i2elvis_planet`.
 Setting `spherical_metric = true` and `spherical_flow = true` restores 3-D spherical heat and flow balances on the 2-D grid.
@@ -20,9 +20,9 @@ For the fourth check, continuous integration validates the committed `30`-case c
 - Thermal diffusivity $\kappa = k / (\rho c_p)$, in $\text{m}^2/\text{s}$: ratio of thermal conductivity $k$ [W/(m K)] to density $\rho$ [$\text{kg/m}^3$] times specific heat capacity $c_p$ [J/(kg K)].
 - Bessel root $j_{0,1}$, dimensionless: first positive zero of the Bessel function $J_0$, equal to `2.404825557695773`.
 - Formation time $t_{\text{form}}$, in Myr: accretion time after calcium-aluminium-rich inclusions (CAIs) at $(^{26}\text{Al}/^{27}\text{Al})_{\text{CAI}} = 5.25 \times 10^{-5}$ (`5.25e-5`).
-- Porosity $\phi$ and cold-pressed memory $\phi_0$, dimensionless: void volume fraction compressed by self-gravity ([Güttler et al., 2009](../reference/bibliography.md#Porosity-Cold-Pressing-and-Sintering); [Henke et al., 2012](../reference/bibliography.md#Porosity-Cold-Pressing-and-Sintering)) before hot sintering above `700` K.
+- Porosity $\phi$ and cold-pressed memory $\phi_0$, dimensionless: void volume fraction compressed by self-gravity ([Güttler et al., 2009](../reference/bibliography.md#Porosity,-Cold-Pressing,-and-Sintering); [Henke et al., 2012](../reference/bibliography.md#Porosity,-Cold-Pressing,-and-Sintering)) before hot sintering above `700` K.
 - Porous lid fraction $d_{\text{shell}}(\phi > 0.40) / R_p$, dimensionless: normalized outer shell thickness where radial porosity stays above `0.40`.
-- Ambient temperature $T_{\text{space}}$, in K: surrounding disk or space temperature pinned at `290.0` K ([Lichtenberg et al., 2016a](../reference/bibliography.md#Porosity-Cold-Pressing-and-Sintering)).
+- Ambient temperature $T_{\text{space}}$, in K: surrounding disk or space temperature pinned at `290.0` K ([Lichtenberg et al., 2016a](../reference/bibliography.md#Porosity,-Cold-Pressing,-and-Sintering)).
 - Physics rungs `L0` to `L3` and difference identifiers `D-1` to `D-12`: progressive model stages from dry conduction (`L0`) to active core formation (`L3`), and pre-identified code differences recorded in `i2elvis_crosscode_suite.toml`.
 
 ---
@@ -41,7 +41,7 @@ Separation of variables on $\partial_t T = \kappa r^{1-d} \partial_r(r^{d-1}\par
 $$\lambda_{2\text{D}} = \kappa \left(\frac{j_{0,1}}{R_p}\right)^2, \qquad \lambda_{3\text{D}} = \kappa \left(\frac{\pi}{R_p}\right)^2, \qquad \frac{\lambda_{3\text{D}}}{\lambda_{2\text{D}}} = \frac{\pi^2}{j_{0,1}^2} \approx 1.70660$$
 
 **Why it matters.**
-A 3-D spherical planetesimal cools `1.707` times faster in its slowest conductive eigenmode than a 2-D cylindrical disk of equal radius, producing lower peak temperatures and thicker preserved porous lids in 3-D ([Lichtenberg et al., 2016a](../reference/bibliography.md#Porosity-Cold-Pressing-and-Sintering)).
+A 3-D spherical planetesimal cools `1.707` times faster in its slowest conductive eigenmode than a 2-D cylindrical disk of equal radius, producing lower peak temperatures and thicker preserved porous lids in 3-D ([Lichtenberg et al., 2016a](../reference/bibliography.md#Porosity,-Cold-Pressing,-and-Sintering)).
 
 **How to read the plot.**
 No figure is shown because this check compares two scalar decay rates directly against closed-form eigenvalues; Panel (c) of the first suite figure below illustrates the resulting 2-D versus 3-D cooling separation.
@@ -63,7 +63,7 @@ Backward-Euler time stepping on the `10` km sphere ($\lambda_{3\text{D}} = 8.97 
 This check fails if chondritic bulk-density weighting creates an unattributed $^{26}\text{Al}$ heating mismatch against `i2elvis_planet`, if `disk.enabled = false` leaves sticky-air markers unpinned, or if `.prn` snapshot parsing misaligns node or marker byte offsets.
 
 **What it tests.**
-`preflight_erebus_marker_heating` runs `2` live `Erebus.jl` steps at $t_{\text{form}} = 1.0$ Myr (`290.0` K ambient) for dry metal-free rock (`L0`) and immobilized metal-bearing rock (`L3` control, `Xfe_bulk = 0.20`), checking rock-marker adiabatic heating rate `hrtotalm / rhocptotalm` against the `i2elvis_planet` decay equation (`5.80164e-11` K/s at $c_p = 1000$ J/(kg K); [Lichtenberg et al., 2016a](../reference/bibliography.md#Porosity-Cold-Pressing-and-Sintering)).
+`preflight_erebus_marker_heating` runs `2` live `Erebus.jl` steps at $t_{\text{form}} = 1.0$ Myr (`290.0` K ambient) for dry metal-free rock (`L0`) and immobilized metal-bearing rock (`L3` control, `Xfe_bulk = 0.20`), checking rock-marker adiabatic heating rate `hrtotalm / rhocptotalm` against the `i2elvis_planet` decay equation (`5.80164e-11` K/s at $c_p = 1000$ J/(kg K); [Lichtenberg et al., 2016a](../reference/bibliography.md#Porosity,-Cold-Pressing,-and-Sintering)).
 It also measures the native `Erebus.jl` heating ratio `1.0898` (`+8.98%`) before input matching and checks round-trip parsing of little-endian x86_64 `.prn` snapshots (`236`-byte minimum header, `112`-byte node records for density, temperature, conductivity, and heating, and `39`-byte marker records).
 
 **How we know the right answer.**
@@ -96,12 +96,12 @@ This check fails if `spherical_metric = false` leaves spherical heat-sink terms 
 
 **What it tests.**
 `evaluate_i2elvis_crosscode_benchmark` runs four `Nx = 33` simulations of a $R_p = 5$ km planetesimal formed at $t_{\text{form}} = 0.90$ Myr over `80` fixed steps of `7500` yr (`0.60` Myr duration, $L = 12$ km):
-- pinned 2-D cylindrical disk (`spherical_metric = false`, `spherical_flow = false`, `gravity_mode = :poisson2d`) in dry conduction (`L0`) and with cold pressing and sintering ([Henke et al., 2012](../reference/bibliography.md#Porosity-Cold-Pressing-and-Sintering)) at initial porosity `0.75` (`L1`);
+- pinned 2-D cylindrical disk (`spherical_metric = false`, `spherical_flow = false`, `gravity_mode = :poisson2d`) in dry conduction (`L0`) and with cold pressing and sintering ([Henke et al., 2012](../reference/bibliography.md#Porosity,-Cold-Pressing,-and-Sintering)) at initial porosity `0.75` (`L1`);
 - 3-D sphere (`spherical_metric = true`, `spherical_flow = true`, `gravity_mode = :enclosed_mass`) at the same `L0` and `L1` (`0.75`) settings;
 - three executed negative controls: evaluating the 3-D sphere `L0` run against the 2-D disk reference, running `preflight_erebus_marker_heating` on an unmatched `f_al` configuration, and running `Erebus.jl` with `disk.enabled = false` so unpinned sticky air heats above `290.0` K.
 
 **How we know the right answer.**
-`compute_ci_1d_references` solves `80` backward-Euler steps of `7500` yr on `Nr = 160` cylindrical (`spherical = false`) and spherical (`spherical = true`) shells with identical matched $^{26}\text{Al}$ decay, hydrostatic pressure $P(r) = \frac{2}{3}\pi G \rho^2 (R_p^2 - r^2)$, cold pressing ([Güttler et al., 2009](../reference/bibliography.md#Porosity-Cold-Pressing-and-Sintering)), and hot sintering ([Henke et al., 2012](../reference/bibliography.md#Porosity-Cold-Pressing-and-Sintering)).
+`compute_ci_1d_references` solves `80` backward-Euler steps of `7500` yr on `Nr = 160` cylindrical (`spherical = false`) and spherical (`spherical = true`) shells with identical matched $^{26}\text{Al}$ decay, hydrostatic pressure $P(r) = \frac{2}{3}\pi G \rho^2 (R_p^2 - r^2)$, cold pressing ([Güttler et al., 2009](../reference/bibliography.md#Porosity,-Cold-Pressing,-and-Sintering)), and hot sintering ([Henke et al., 2012](../reference/bibliography.md#Porosity,-Cold-Pressing,-and-Sintering)).
 For dry silicate ($\kappa \approx 9.09 \times 10^{-7}\ \text{m}^2/\text{s}$), `0.60` Myr spans `6.8` spherical fundamental-mode decay times ($R_p^2 / (\pi^2 \kappa) \approx 0.088$ Myr), leaving the 2-D disk centre `97.3` K warmer than the 3-D sphere in `L0` (`568.6` K versus `471.3` K; 1-D shift `99.3` K), nearly `9` times the `11.0` K tolerance.
 In `L1`, porous thermal blanketing raises central temperature to `1194.6` K (disk) and `1185.8` K (sphere), sintering interior porosity to `0.0` while preserving non-saturated outer porous lids of `0.0733` (disk) and `0.0887` (sphere).
 
@@ -141,7 +141,7 @@ This check fails if the committed `30`-case cross-code record drifts from the su
 | Rung | Active physics | Primary comparison target |
 |---|---|---|
 | `L0` | Dry silicate conduction ($c_p = 1000$ J/(kg K)) | `FormingWorlds/i2elvis_planet` (`8` cases) |
-| `L1` | Cold pressing and hot sintering ($\phi_{\text{init}} = 0.75$ or `0.40`; [Henke et al., 2012](../reference/bibliography.md#Porosity-Cold-Pressing-and-Sintering)) | `FormingWorlds/i2elvis_planet` (`6` cases, plus 1-D check at `700` K threshold) |
+| `L1` | Cold pressing and hot sintering ($\phi_{\text{init}} = 0.75$ or `0.40`; [Henke et al., 2012](../reference/bibliography.md#Porosity,-Cold-Pressing,-and-Sintering)) | `FormingWorlds/i2elvis_planet` (`6` cases, plus 1-D check at `700` K threshold) |
 | `L2a` | Batch silicate melting ($L_{\text{melt}} = 4.0 \times 10^5$ J/kg, $T_{\text{sol}} = 1416.19$ K, $T_{\text{liq}} = 1973.0$ K; [Herzberg et al., 2000](../reference/bibliography.md#Cross-Code-Marker-in-Cell-and-Silicate-Solidus-Benchmarks); [Hirschmann, 2000](../reference/bibliography.md#Cross-Code-Marker-in-Cell-and-Silicate-Solidus-Benchmarks); [Wade and Wood, 2005](../reference/bibliography.md#Cross-Code-Marker-in-Cell-and-Silicate-Solidus-Benchmarks)) | `FormingWorlds/i2elvis_planet` (`5` cases, with `D-11` and `D-12` shift bands) |
 | `L2b` | Soft-turbulence magma-ocean conductivity above $F = 0.40$ ([Solomatov, 2007](../reference/bibliography.md#Silicate-Melting-and-Magma-Rheology)) | `FormingWorlds/i2elvis_planet` (`3` cases) |
 | `L2c` | Coupled porous sintering, silicate melting, and soft turbulence | `FormingWorlds/i2elvis_planet` (`4` cases, with `D-12` shift band on `Wet`) |
@@ -149,7 +149,7 @@ This check fails if the committed `30`-case cross-code record drifts from the su
 
 **How we know the right answer.**
 Each `Erebus.jl` pinned 2-D disk case runs alongside an isolated `FormingWorlds/i2elvis_planet` simulation (initializer `in2mart` and solver `i2mart`) with matched material parameters and alongside `solve_planetesimal_1d` (`Nr = 200` cylindrical shells).
-In `L2b` and `L2c`, matching resolved Stokes convective flux $F_{\text{num}} \propto k_{\text{eff}}^{2/3} \eta_{\text{num}}^{-1/3}$ at numerical viscosity cutoff $\eta_{\text{num}} = 10^{17}$ Pa s to physical soft-turbulence heat flux $F_{\text{conv}} \propto k^{2/3} \eta_{\text{fluid}}^{-1/3}$ ([Solomatov, 2007](../reference/bibliography.md#Silicate-Melting-and-Magma-Rheology); [Lichtenberg et al., 2016a](../reference/bibliography.md#Porosity-Cold-Pressing-and-Sintering)) raises the viscosity ratio to $(1/3)/(2/3) = 1/2$, so both codes use $k_{\text{eff}} \propto (\eta_{\text{num}} / \eta_{\text{fluid}})^{1/2}$ (`turb_exponent = 0.5`).
+In `L2b` and `L2c`, matching resolved Stokes convective flux $F_{\text{num}} \propto k_{\text{eff}}^{2/3} \eta_{\text{num}}^{-1/3}$ at numerical viscosity cutoff $\eta_{\text{num}} = 10^{17}$ Pa s to physical soft-turbulence heat flux $F_{\text{conv}} \propto k^{2/3} \eta_{\text{fluid}}^{-1/3}$ ([Solomatov, 2007](../reference/bibliography.md#Silicate-Melting-and-Magma-Rheology); [Lichtenberg et al., 2016a](../reference/bibliography.md#Porosity,-Cold-Pressing,-and-Sintering)) raises the viscosity ratio to $(1/3)/(2/3) = 1/2$, so both codes use $k_{\text{eff}} \propto (\eta_{\text{num}} / \eta_{\text{fluid}})^{1/2}$ (`turb_exponent = 0.5`).
 Tolerance bands scale with grid cell width $\Delta x = 4 R_p / (N_x - 1)$ across the conductive boundary layer (`20` K RMSE at `Nx = 201`, `40` K at `Nx = 101`, `50` K at `Nx = 65` or `heatdif = 0`, and `1` to `2` cell widths on normalized porous-lid fractions).
 
 **Why it matters.**

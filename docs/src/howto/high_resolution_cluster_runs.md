@@ -146,7 +146,7 @@ An `80G` SLURM memory request leaves headroom for temporary JLD2 checkpoint buff
 
 ## Checkpoint Restarts and Numerical Reproducibility
 
-The `solver.direct_solver`, `solver.pardiso_nthreads`, `solver.pardiso_max_refine`, `time.dxymax_air`, and `solver.stokes_skip_*` settings can change when resuming from a JLD2 checkpoint (`output.restart_from`).
+These settings can change when resuming from a JLD2 checkpoint (`output.restart_from`): `solver.direct_solver`, `solver.pardiso_nthreads`, `solver.pardiso_max_refine`, `time.dxymax_air`, and `solver.stokes_skip_active` (together with the companion `stokes_skip` tolerance keys).
 A simulation initialized under `"umfpack"` or 16 threads can resume under `"mkl_pardiso"`, 32 threads, or quiescent Stokes-Darcy skipping without `force_restart_config = true`.
 In contrast, `grid.markers_per_cell_x` and `grid.markers_per_cell_y` define the Lagrangian marker lattice and cannot change on a restart.
 
