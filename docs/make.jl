@@ -12,7 +12,7 @@ makedocs(;
     sitename="Erebus.jl",
     format=Documenter.HTML(;
         prettyurls=get(ENV, "CI", nothing) == "true",
-        canonical="https://formingworlds.github.io/Erebus.jl/stable/",
+        canonical="https://erebus-code.org/stable/",
         edit_link="main",
         size_threshold_warn=800 * 1024,
         size_threshold=1400 * 1024,
@@ -109,6 +109,7 @@ makedocs(;
 if get(ENV, "CI", nothing) == "true"
     deploydocs(;
         repo="github.com/FormingWorlds/Erebus.jl.git",
+        cname="erebus-code.org",
         devbranch="main",
         push_preview=true,
         versions=["stable" => "dev", "dev" => "dev"],
