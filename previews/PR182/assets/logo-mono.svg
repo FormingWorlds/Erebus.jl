@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="Erebus.jl logo">
+  <title>Erebus.jl logo</title>
+  <g transform="translate(0.00,0.00) scale(1.00000)">
+    <polygon id="ice_far_left" points="168.5,53.0 185.0,134.5 134.0,172.0 53.5,165.5 100.5,95.5" fill="#111C24" fill-opacity="0.55"/>
+    <polygon id="ice_inner_left" points="253.5,31.5 291.0,38.5 264.5,89.0 267.0,124.0 232.5,184.5 196.0,132.0 176.5,48.5" fill="#111C24" fill-opacity="0.38"/>
+    <polygon id="ice_inner_right" points="343.0,51.0 409.5,95.0 364.5,131.5 355.5,166.5 308.0,204.5 307.5,156.0 321.5,133.0 316.0,91.0" fill="#111C24" fill-opacity="0.38"/>
+    <polygon id="ice_far_right" points="364.5,167.5 372.5,136.5 416.0,102.0 460.0,167.5 402.0,196.5" fill="#111C24" fill-opacity="0.55"/>
+    <polygon id="mantle_upper_left" points="227.5,194.5 196.5,211.5 144.0,175.0 191.0,141.5" fill="#111C24"/>
+    <polygon id="mantle_mid_left_outer" points="49.0,175.0 127.0,180.0 97.5,280.5 49.5,334.5 31.5,256.0" fill="#111C24" fill-opacity="0.86"/>
+    <polygon id="mantle_mid_left_inner" points="191.5,219.0 175.0,266.0 107.5,280.0 137.5,183.5" fill="#111C24"/>
+    <polygon id="mantle_lower_left_outer" points="52.5,346.5 98.0,295.0 145.0,371.0 163.0,457.5 96.5,412.5" fill="#111C24" fill-opacity="0.86"/>
+    <polygon id="mantle_lower_left_inner" points="178.0,275.0 200.5,320.5 251.5,342.0 251.5,403.5 155.0,369.0 107.0,289.5" fill="#111C24" fill-opacity="0.72"/>
+    <polygon id="mantle_bottom_keystone" points="176.0,463.5 156.5,380.5 256.0,415.0 356.5,379.0 338.0,462.5 256.0,480.5" fill="#111C24"/>
+    <polygon id="mantle_lower_right_inner" points="307.0,322.5 355.5,367.5 260.5,404.0 260.5,342.0" fill="#111C24" fill-opacity="0.72"/>
+    <polygon id="mantle_lower_right_outer" points="419.5,295.0 460.0,345.5 415.5,413.0 350.0,457.5 368.0,372.0" fill="#111C24" fill-opacity="0.86"/>
+    <polygon id="mantle_mid_right_inner" points="319.5,215.5 360.5,175.5 396.0,205.0 413.5,284.0 363.0,361.0 316.0,315.5 337.5,269.0" fill="#111C24"/>
+    <polygon id="mantle_mid_right_outer" points="406.0,206.0 462.5,176.5 480.5,253.5 463.5,334.5 423.5,284.0" fill="#111C24"/>
+    <path id="core_cutout" d="M255.0,332.0 L209.5,312.5 L187.0,265.5 L202.0,222.5 L239.5,200.0 L303.5,76.5 L294.0,212.0 L310.0,221.5 L326.0,267.5 L302.5,313.5 Z M255.0,297.5 L225.5,279.5 L220.5,245.5 L248.5,225.5 L286.5,135.0 L273.0,234.0 L293.5,265.5 L283.0,289.0 Z" fill="#111C24" fill-rule="evenodd"/>
+  </g>
+</svg>
