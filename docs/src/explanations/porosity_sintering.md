@@ -7,13 +7,13 @@ A young planetesimal forms from a loose dust powder with a high porosity.
 Two processes lower this porosity: cold pressing and hot sintering.
 The porosity in turn sets the density, the heat capacity and the thermal conductivity of the rock.
 The model runs together with silicate melting, iron core formation and $^{60}$Fe heating.
-The section *How does dry porosity combine with metallic iron?* explains how the pores and the metal share a marker.
+The section *Dry porosity combined with metallic iron* explains how the pores and the metal share a marker.
 
 ---
 
-## What does `model = "none"` mean?
+## Default `model = "none"` versus dry porosity
 
-The short answer: with `model = "none"` the dry porosity model is off, and `Erebus.jl` runs as without it.
+With `model = "none"` the dry porosity model is off, and `Erebus.jl` evolves rock porosity through the fluid-saturated poroelastic equations instead.
 
 The section `[porosity]` of the configuration file selects the model.
 The default `model = "none"` creates no extra marker arrays and draws no extra random numbers.
@@ -42,9 +42,9 @@ The columns `phi_max` and `phi_mean` of `telemetry.csv` give the maximum and the
 
 ---
 
-## Which processes can run with the dry porosity model?
+## Processes compatible with the dry porosity model
 
-The short answer: silicate melting, iron core formation and $^{60}$Fe heating can run with `henke2012`; the configuration check rejects the other processes listed below.
+Silicate melting, iron core formation, and $^{60}$Fe heating can run alongside `henke2012`, whereas the configuration check rejects hydrous, volatile, magma-transport, redox, hydrofracture, and domain-growth modules.
 
 These processes can run together with `henke2012`:
 
@@ -74,9 +74,9 @@ With `thermodynamics.hr_fe` on, the configuration check also requires `coreforma
 
 ---
 
-## How does the Stokes-Darcy solve treat rock without pore water?
+## Dry rock in the Stokes-Darcy solve
 
-The short answer: with `model = "henke2012"` the solve holds no water, so no value of the water can move the rock.
+Under `model = "henke2012"`, every cell centre is treated as dry, decoupling rock deformation from pore-water parameters.
 
 The Stokes-Darcy solve has 2 pressures at each cell centre, the total pressure $P_t$ and the fluid pressure $P_f$, both in Pa.
 With pore water, the solid continuity equation has a compaction term, and a second equation moves the water by Darcy flow.
@@ -99,14 +99,14 @@ Its largest value for the default mantle is the ice viscosity $10^{12}$ Pa s ove
 The configuration check rejects a `kphim0` that is not positive, and a `phimin` or `kphim0` so small that this resistance overflows.
 It also rejects the matrix-free solver (`solver.hydromech_solver = "matrix_free"`), whose operator has no dry cells, and the iterative solver, which no test runs with dry cells.
 
-The tests of the section *Which tests check this?* run a 200 km body for 4 steps with the rock reference permeability `kphim0` from $10^{-30}$ to $10^{-18}$ $\text{m}^2$ and `betafluid` from 0 to $10^{-5}$ $\text{Pa}^{-1}$.
+The tests of the section *Verification and unit tests* run a 200 km body for 4 steps with the rock reference permeability `kphim0` from $10^{-30}$ to $10^{-18}$ $\text{m}^2$ and `betafluid` from 0 to $10^{-5}$ $\text{Pa}^{-1}$.
 The solid velocity, the temperature and $\phi_d$ change by less than 1e-10 of their size.
 
 ---
 
-## How does pressure compact a cold powder?
+## Cold pressing under overburden pressure
 
-The short answer: the weight of the overlying rock packs the grains closer, and the porosity drops to a value set by the pressure alone.
+Overlying rock weight packs cold dust grains closer together, lowering unsintered porosity irreversibly with peak confining pressure (bounded by initial porosity and `phi_cap`).
 
 This process is cold pressing.
 It does not depend on temperature.
@@ -152,9 +152,9 @@ For such a marker, $\phi_0 - \phi_d$ exceeds the porosity lost by sintering by t
 
 ---
 
-## How does heat close the pores?
+## Hot sintering kinetics and grain geometry
 
-The short answer: above about 700 K the grains creep at their contacts, the contact faces grow, and the pores shrink.
+Above about 700 K, thermally activated creep at grain contacts widens contact faces and closes pore space.
 
 This process is hot sintering.
 `Erebus.jl` applies it at marker temperatures $T \ge T_{sinter}$, with $T_{sinter} = 700$ K (`T_sinter`), as [Lichtenberg et al. (2016a)](../reference/bibliography.md#Porosity,-Cold-Pressing,-and-Sintering) did.
@@ -216,9 +216,9 @@ The sintering rate scales as $R^{-3}$ through the creep law, so $R_0$ matters.
 
 ---
 
-## How does `Erebus.jl` step the sintering law in time?
+## Adaptive backward-Euler time integration
 
-The short answer: with a backward Euler step, split into substeps that each lower $\phi$ by at most 0.01.
+Sintering advances by backward-Euler substeps, each bounded so that porosity drops by at most 0.01 per substep.
 
 The rate is unbounded at the start of sintering, because $a = 0$ there.
 An explicit step would then remove all porosity at once.
@@ -262,9 +262,9 @@ Here $K = F(\phi_0)\, A\, (1-\phi_0)\, \left(3\sqrt{3}\,(1-\phi_0)\,P/\pi\right)
 
 ---
 
-## How does porosity change the heat flow?
+## Bulk density, heat capacity, and porous conductivity
 
-The short answer: pores lower the density, the heat capacity, the heat production and, most strongly, the thermal conductivity.
+Empty pore space lowers bulk density, volumetric heat capacity, and radiogenic power linearly, while reducing thermal conductivity exponentially.
 
 The pores of the dry rock are empty.
 For a rock marker with dry porosity $\phi_d$ and solid values $\rho_s$, $\left(\rho c_p\right)_s$ and $H_s$, the bulk values are
@@ -291,9 +291,9 @@ The radiative surface boundary uses $k_{por}$ too, at the porosity $\phi_0(P = 0
 
 ---
 
-## How does dry porosity combine with metallic iron?
+## Dry porosity combined with metallic iron
 
-The short answer: each marker first mixes silicate and metal into pore-free grains, and the dry porosity $\phi_d$ then scales the grain values.
+Each marker mixes silicate and metallic iron into pore-free solid grains first, and the dry porosity factor $1 - \phi_d$ or porous conductivity law scales the resulting mixture.
 
 Core formation is on when `coreformation.percolation_active` or `coreformation.settling_active` is true.
 Each rock marker then holds a metal volume fraction $X_{\text{fe,bulk}}$, without units.
@@ -350,9 +350,9 @@ With core formation on, the hydrostatic setup profile and the radiative surface 
 
 ---
 
-## Where does the pressure of a marker come from?
+## Hydrostatic setup and Stokes marker pressure
 
-The short answer: from a hydrostatic profile at the start, and from the total pressure of the Stokes solve after that.
+Marker confining pressure starts from a self-consistent hydrostatic profile at initialization and tracks interpolated Stokes total pressure on subsequent steps.
 
 At the start the body has no Stokes pressure yet.
 Let $r$ be the distance from the centre of the body, in m, and $R_p$ the radius of the body, in m.
@@ -391,10 +391,9 @@ With it, the effective pressure would vanish, and rock of low cohesion would yie
 
 ---
 
-## What does the model leave out?
+## Model simplifications and grid resolution limits
 
-The short answer: it leaves out some density terms, the shrinking of the body, the dry porosity in the adiabatic heating, the compaction work, a reset on melting and the sintered surface porosity.
-Its grid must also resolve the surface layer.
+The dry porosity formulation holds planetesimal radius fixed during pore closure, omits compaction heating and dry-porosity scaling in adiabatic work, and requires fine near-surface cells to resolve uncompacted regolith.
 
 The materials of `Erebus.jl` are fixed constants.
 The dense rock density is therefore 3300 $\text{kg/m}^3$ for dry rock (`XWsolidm_init = 0`), not the 3500 $\text{kg/m}^3$ of [Lichtenberg et al. (2016a)](../reference/bibliography.md#Porosity,-Cold-Pressing,-and-Sintering).
@@ -450,7 +449,7 @@ A sintered or cold pressed surface layer has a lower boundary conductivity than 
 With core formation on, the boundary also uses the grain conductivity at the initial metal fraction `coreformation.Xfe_bulk`, not the metal fraction of the surface markers.
 In internally heated runs the cold surface layer does not sinter or melt, so its metal fraction stays at the initial value.
 
-The Stokes pressure lives on the grid, with cells of width $\Delta x$, in m.
+The Stokes pressure is stored on the grid, with cells of width $\Delta x$, in m.
 Near the surface the step interpolates the pressure between nodes inside the body and nodes in the sticky air.
 The top marker layer then feels a pressure of the order of the pressure at depth $\Delta x$.
 If $\Delta x$ exceeds the depth where $P$ reaches $P_0 = 0.13$ bar, the first step cold presses this layer below the profile value.
@@ -466,9 +465,10 @@ The test grids of 17 by 17 nodes have $\Delta x = 8.75$ km for $R_p = 50$ km and
 
 ---
 
-## How deep is the porous shell?
+## Measuring the unsintered porous shell depth
 
-The short answer: the shell ends where the peak temperature of the rock reached the sintering temperature of 700 K, and `porous_shell_depth` measures its depth on the rock markers.
+Where does the relict unsintered porous lid end after radiogenic heating subsides?
+The porous shell terminates where hot sintering above 700 K has removed at least $10^{-3}$ of porosity from the median marker, and `porous_shell_depth` measures that thickness sector by sector across the rock markers.
 
 The porous shell is the outer layer of a planetesimal where the rock never sintered.
 Its markers keep the porosity of cold pressing, because they did not stay hot enough for long enough.
@@ -513,7 +513,7 @@ It keeps a shell of 4.55 km when it forms at 2.5 Myr, because it has less $^{26}
 
 ---
 
-## Which tests check this?
+## Verification and unit tests
 
 The validation case [Porous Shell](../validation/porous_shell.md) runs this model in the complete time loop.
 It compares the shell depth and the maximum temperature with an independent 1-D model.

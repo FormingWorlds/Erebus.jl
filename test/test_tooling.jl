@@ -3,6 +3,7 @@
 
 using Test
 using TOML
+using Erebus
 
 include(joinpath(@__DIR__, "..", "tools", "check_doc_numbers.jl"))
 include(joinpath(@__DIR__, "..", "tools", "check_test_quality.jl"))
@@ -473,8 +474,12 @@ end
         @test occursin("erebus_planetesimal_stages_dark.svg", overview_txt)
         @test occursin("erebus_execution_pipeline_light.svg", overview_txt)
         @test occursin("erebus_execution_pipeline_dark.svg", overview_txt)
+    end
 
-        # Documenter-compatible heading slugifier (Documenter/src/utilities/utilities.jl)
+    @testset "Documentation anchor, config-key, and symbol-binding verifiers" begin
+        repo_root = normpath(joinpath(@__DIR__, ".."))
+
+        # Documenter-compatible heading and `@raw html` `<a id="...">` anchor collector
         slugify_heading(raw_heading::AbstractString) = begin
             h = strip(raw_heading)
             h = replace(h, r"`([^`]*)`" => s"\1")
@@ -488,53 +493,333 @@ end
         end
         doc_heading_slugs(md_text::AbstractString) = begin
             slugs = Set{String}()
+            counts = Dict{String,Int}()
             in_fence = false
+            in_raw_html = false
             for line in split(md_text, '\n')
-                if startswith(lstrip(line), "```") || startswith(lstrip(line), "~~~")
-                    in_fence = !in_fence
+                stripped = lstrip(line)
+                if startswith(stripped, "```") || startswith(stripped, "~~~")
+                    if !in_fence
+                        in_fence = true
+                        in_raw_html = startswith(stripped, "```@raw html")
+                    else
+                        in_fence = false
+                        in_raw_html = false
+                    end
                     continue
                 end
-                in_fence && continue
+                if in_fence
+                    if in_raw_html
+                        for am in eachmatch(r"<a\s+id=\"([^\"]+)\"\s*>", line)
+                            push!(slugs, String(am.captures[1]))
+                        end
+                    end
+                    continue
+                end
                 m = match(r"^#{1,6}\s+(.+?)\s*$", line)
                 m === nothing && continue
-                push!(slugs, slugify_heading(m.captures[1]))
+                base = slugify_heading(m.captures[1])
+                n = get(counts, base, 0)
+                counts[base] = n + 1
+                push!(slugs, n == 0 ? base : "$(base)-$(n)")
             end
             slugs
         end
         @test "A-and-B:-(c)" in doc_heading_slugs("## A & B: (c)")
+        @test "Analytical-Darcy-Elimination-(4-Variable-System)" in
+            doc_heading_slugs("## Analytical Darcy Elimination (4-Variable System)")
+        @test "Dup-1" in doc_heading_slugs("## Dup\n## Dup")
+        @test "melting" in
+            doc_heading_slugs("```@raw html\n<a id=\"melting\"></a>\n```\n## `[melting]`")
+        @test !("bare" in doc_heading_slugs("<a id=\"bare\"></a>\n## Heading"))
         @test !("Hidden" in doc_heading_slugs("```md\n# Hidden\n```\n# Visible"))
         @test !(
             "Nonexistent-Anchor" in doc_heading_slugs("# Sample Heading\n## Sub Section")
         )
 
-        # Every relative Markdown/SVG target, same-page or cross-page #Anchor, and `src/...jl` path exists
-        for rel_page in (
-            "docs/src/index.md",
-            "docs/src/explanations/model_overview.md",
-            "docs/src/reference/symbols.md",
+        # SimulationConfig, SimulationState, and Erebus module symbol verification
+        cfg_default = Erebus.default_config()
+        cfg_fields_by_section = Dict{String,Set{String}}()
+        for sec_sym in fieldnames(typeof(cfg_default))
+            sub = getfield(cfg_default, sec_sym)
+            cfg_fields_by_section[String(sec_sym)] = Set(String.(fieldnames(typeof(sub))))
+        end
+        state_props = Set(
+            String.([
+                fieldnames(Erebus.SimulationState)...,
+                fieldnames(Erebus.SimulationAccumulators)...,
+                fieldnames(Erebus.GridArrays)...,
+            ]),
         )
-            page_path = joinpath(repo_root, rel_page)
-            @test isfile(page_path)
+        accum_props = Set(String.(fieldnames(Erebus.SimulationAccumulators)))
+        erebus_names = Set(String.(names(Erebus; all=true)))
+        valid_doc_config_tokens(md_text::AbstractString) = begin
+            bad = String[]
+            for span in eachmatch(r"`([^`\n]+)`", md_text)
+                code = span.captures[1]
+                for m in
+                    eachmatch(r"(?<![\w./])state\.accumulators\.([\p{L}\p{N}_]+)", code)
+                    fld = m.captures[1]
+                    (fld in accum_props) || push!(bad, "state.accumulators.$(fld)")
+                end
+                for m in eachmatch(
+                    r"(?<![\w./])(?:cfg\.)?([A-Za-z_]\w*)\.([\p{L}\p{N}_]+)", code
+                )
+                    sec, fld = m.captures[1], m.captures[2]
+                    if sec == "state"
+                        (fld in state_props) || push!(bad, "state.$(fld)")
+                        continue
+                    end
+                    haskey(cfg_fields_by_section, sec) || continue
+                    (fld in cfg_fields_by_section[sec]) || push!(bad, "$(sec).$(fld)")
+                end
+                for m in eachmatch(r"^\[([A-Za-z_]\w*)\]\s+([\p{L}\p{N}_]+)", strip(code))
+                    sec, fld = m.captures[1], m.captures[2]
+                    haskey(cfg_fields_by_section, sec) || continue
+                    (fld in cfg_fields_by_section[sec]) || push!(bad, "[$(sec)] $(fld)")
+                end
+            end
+            for m in eachmatch(
+                r"\\texttt\{(?:cfg\.)?([A-Za-z_]\w*)\.([A-Za-z0-9_\\]+)\}", md_text
+            )
+                sec = m.captures[1]
+                fld = replace(m.captures[2], "\\_" => "_")
+                haskey(cfg_fields_by_section, sec) || continue
+                (fld in cfg_fields_by_section[sec]) || push!(bad, "$(sec).$(fld)")
+            end
+            bad
+        end
+        invalid_symbols_table_bindings(md_text::AbstractString) = begin
+            bad = String[]
+            for line in split(md_text, '\n')
+                startswith(line, "|") || continue
+                clean_line = replace(line, r"\$[^$]*\$" => "MATH")
+                cols = strip.(split(clean_line, '|'))
+                length(cols) >= 5 || continue
+                src_col = cols[end - 1]
+                (
+                    src_col == "Source Function or Config Key" ||
+                    startswith(src_col, ":---")
+                ) && continue
+                for m in eachmatch(r"`([^`]+)`", src_col)
+                    tok = m.captures[1]
+                    (endswith(tok, ".jl") || occursin('.', tok)) && continue
+                    (tok in erebus_names) || push!(bad, tok)
+                end
+            end
+            bad
+        end
+        @test isempty(
+            valid_doc_config_tokens(
+                "`thermodynamics.Lᶠ`, `cfg.solver.direct_solver = :umfpack`, `materials.etasolidm[3]`, `state.accumulators.rcore`, \$\\texttt{solver.etaphikoef}\$, `state.timestep`, `[melting] phi_crit`",
+            ),
+        )
+        @test valid_doc_config_tokens(
+            "`poroelasticity.sigma_tensile`, `geometry.spherical_flwo = true`, `materials.etasolidmm_bad[3]`, `state.accumulators.rcoreXX`, `state.step`, \$\\texttt{geometry.reg\\_cells}\$, and `[thermodynamics] L_ice`",
+        ) == [
+            "poroelasticity.sigma_tensile",
+            "geometry.spherical_flwo",
+            "materials.etasolidmm_bad",
+            "state.accumulators.rcoreXX",
+            "state.step",
+            "[thermodynamics] L_ice",
+            "geometry.reg_cells",
+        ]
+        @test isempty(
+            invalid_symbols_table_bindings(
+                "| **I** | \\\$|x|\\\$ | m | u | `_percolation_interstitial_velocity`, `TimeConfig` (`src/config.jl`) |",
+            ),
+        )
+        @test invalid_symbols_table_bindings(
+            "| **IV** | s | m | u | `nonexistent_epoch_fn` (`src/physics/core_dynamics.jl`) |\n| s | m | u | `metal_percolation_velocity` (`src/physics/core_dynamics.jl`) |",
+        ) == ["nonexistent_epoch_fn", "metal_percolation_velocity"]
+
+        # Balanced-parenthesis link checker (also resolving deployed `Erebus.jl/dev/<path>/#frag` URLs to `docs/src/<path>.md`)
+        link_re = r"\]\(([^)#\s]*)(?:#((?:[^()\s]|\([^()\s]*\))+))?\)"
+        check_page_links(page_path::AbstractString) = begin
+            errs = String[]
             page_dir = dirname(page_path)
             page_content = read(page_path, String)
             page_slugs = doc_heading_slugs(page_content)
-            for m in eachmatch(r"\]\(([^)#\s]*)(?:#([^)\s]+))?\)", page_content)
+            for m in eachmatch(link_re, page_content)
                 target = m.captures[1]
                 frag = m.captures[2]
                 (isempty(target) && frag === nothing) && continue
-                startswith(target, "http") && continue
-                if isempty(target)
-                    @test frag in page_slugs
+                if startswith(target, "http")
+                    dm = match(
+                        r"^https://formingworlds\.github\.io/Erebus\.jl/(?:dev|stable)/([^#?]+?)/?$",
+                        target,
+                    )
+                    dm === nothing && continue
+                    rel_doc = dm.captures[1]
+                    cand_md = joinpath(repo_root, "docs", "src", "$(rel_doc).md")
+                    cand_idx = joinpath(repo_root, "docs", "src", rel_doc, "index.md")
+                    resolved = isfile(cand_md) ? cand_md : cand_idx
+                    isfile(resolved) || (push!(errs, "missing:$(target)"); continue)
+                    if frag !== nothing &&
+                        !(frag in doc_heading_slugs(read(resolved, String)))
+                        push!(errs, "anchor:$(target)#$(frag)")
+                    end
+                elseif isempty(target)
+                    (frag in page_slugs) || push!(errs, "self:#$(frag)")
                 else
                     resolved = normpath(joinpath(page_dir, target))
-                    @test isfile(resolved)
-                    if frag !== nothing && endswith(resolved, ".md")
-                        @test frag in doc_heading_slugs(read(resolved, String))
+                    isfile(resolved) || (push!(errs, "missing:$(target)"); continue)
+                    if frag !== nothing &&
+                        endswith(resolved, ".md") &&
+                        !(frag in doc_heading_slugs(read(resolved, String)))
+                        push!(errs, "anchor:$(target)#$(frag)")
                     end
                 end
             end
+            errs
+        end
+        mktempdir() do tmp_docs
+            write(joinpath(tmp_docs, "ok.md"), "# Real Heading\n")
+            bad_page = joinpath(tmp_docs, "caller.md")
+            write(
+                bad_page,
+                "# Caller\nSee [bad file](missing.md), [bad anchor](ok.md#Wrong-Anchor), and [bad self](#No-Such).\n",
+            )
+            @test check_page_links(bad_page) ==
+                ["missing:missing.md", "anchor:ok.md#Wrong-Anchor", "self:#No-Such"]
+        end
+
+        # Explanation section-lead variation guard across all docs/src/explanations/*.md pages
+        strip_non_prose_qmarks(line::AbstractString) = begin
+            t = replace(line, r"`[^`]*`" => "")
+            t = replace(t, r"\$\$[^$]*\$\$|\$[^$]*\$" => "")
+            t = replace(t, r"\]\([^)]*\)" => "]")
+            replace(t, r"https?://\S+" => "")
+        end
+        explanation_opener_violations(md_text::AbstractString) = begin
+            errs = String[]
+            n_short = count(
+                _ -> true,
+                eachmatch(r"(?i)\b(?:the\s+)?short\s+answer\**\s*[:\-]", md_text),
+            )
+            n_short > 0 && push!(errs, "short_answer:$(n_short)")
+            fence_marker = ""
+            in_lead = false
+            lead_started = false
+            lead_has_question = false
+            in_admonition = false
+            n_questions = 0
+            flush_lead!() = begin
+                if in_lead && lead_has_question
+                    n_questions += 1
+                end
+                in_lead = false
+                lead_started = false
+                lead_has_question = false
+            end
+            for raw_line in split(md_text, '\n')
+                s = strip(raw_line)
+                if isempty(fence_marker)
+                    if startswith(s, "```") || startswith(s, "~~~")
+                        flush_lead!()
+                        in_admonition = false
+                        fence_marker = startswith(s, "```") ? "```" : "~~~"
+                        continue
+                    end
+                else
+                    startswith(s, fence_marker) && (fence_marker = "")
+                    continue
+                end
+                if in_admonition
+                    if isempty(s) || startswith(raw_line, "    ")
+                        continue
+                    end
+                    in_admonition = false
+                end
+                if startswith(s, "!!!")
+                    flush_lead!()
+                    in_admonition = true
+                    continue
+                end
+                if startswith(s, "#")
+                    flush_lead!()
+                    in_lead = true
+                    lead_has_question = occursin('?', strip_non_prose_qmarks(s))
+                    continue
+                end
+                if isempty(s)
+                    lead_started && flush_lead!()
+                    continue
+                end
+                if in_lead
+                    startswith(s, "<") && continue
+                    lead_started = true
+                    occursin('?', strip_non_prose_qmarks(s)) &&
+                        (lead_has_question = true)
+                end
+            end
+            flush_lead!()
+            n_questions > 1 && push!(errs, "question_openers:$(n_questions)")
+            errs
+        end
+        @test isempty(
+            explanation_opener_violations(
+                "# Page\n\nPlain lead with `?` and [link](https://x.org/a?b=1) and \$f(x)?\$ and \$\$g(x)?\$\$.\n\n## Sec A\n\nWhy does rock melt?\nDirect summary.\n\n## Sec B\n\n```julia\n# Not a heading?\nWhy inside code?\n```\n~~~text\n# Tilde heading?\nWhy inside tilde?\n~~~\n!!! note \"Box?\"\n    Why inside box?\nDeclarative summary mentioning the short answer without a prefix or xshort answer: token.\n",
+            ),
+        )
+        @test explanation_opener_violations("# P\n\n**Short answer**: X.\n") ==
+            ["short_answer:1"]
+        @test explanation_opener_violations("# P\n\nThe short answer - X.\n") ==
+            ["short_answer:1"]
+        @test explanation_opener_violations(
+            "# P\n\nWhy after blank line?\n\n## B\n\nSentence one.\nWhy on line two?\n\n## C\n\n(Why in parens?)\n",
+        ) == ["question_openers:3"]
+        @test explanation_opener_violations(
+            "# Heading question?\n\nDeclarative.\n\n## B\n\n[Why in link text?](u)\n"
+        ) == ["question_openers:2"]
+        @test explanation_opener_violations(
+            read(joinpath(repo_root, "docs/src/explanations/rock_melting.md"), String) *
+            "\n## Extra\n\nWhy again?\n",
+        ) == ["question_openers:2"]
+
+        # Every relative/deployed Markdown/SVG target, #Anchor, `src/...jl` path, and `section.field` config key resolves
+        modernized_pages = (
+            "docs/src/index.md",
+            "docs/src/explanations/model_overview.md",
+            "docs/src/explanations/governing_equations.md",
+            "docs/src/explanations/discretization_numerics.md",
+            "docs/src/explanations/linear_solvers.md",
+            "docs/src/explanations/nonlinear_iterations.md",
+            "docs/src/explanations/boundary_conditions_and_limits.md",
+            "docs/src/explanations/hydration_and_hydrothermal.md",
+            "docs/src/explanations/rock_melting.md",
+            "docs/src/explanations/magma_compaction.md",
+            "docs/src/explanations/core_formation.md",
+            "docs/src/reference/symbols.md",
+        )
+        inbound_caller_pages = (
+            "README.md",
+            "docs/src/howto/high_resolution_cluster_runs.md",
+            "docs/src/validation/spherical_darcy_flow.md",
+            "docs/src/validation/porous_shell.md",
+        )
+        @test isempty(
+            invalid_symbols_table_bindings(
+                read(joinpath(repo_root, "docs/src/reference/symbols.md"), String)
+            ),
+        )
+        for exp_file in sort(readdir(joinpath(repo_root, "docs", "src", "explanations")))
+            endswith(exp_file, ".md") || continue
+            exp_path = joinpath(repo_root, "docs", "src", "explanations", exp_file)
+            @test explanation_opener_violations(read(exp_path, String)) == String[]
+        end
+        for rel_page in (modernized_pages..., inbound_caller_pages...)
+            page_path = joinpath(repo_root, rel_page)
+            @test isfile(page_path)
+            isfile(page_path) || continue
+            @test isempty(check_page_links(page_path))
+            page_content = read(page_path, String)
             for m in eachmatch(r"`(src/[A-Za-z0-9_./-]+\.jl)`", page_content)
                 @test isfile(joinpath(repo_root, m.captures[1]))
+            end
+            if rel_page in modernized_pages
+                @test isempty(valid_doc_config_tokens(page_content))
             end
         end
     end

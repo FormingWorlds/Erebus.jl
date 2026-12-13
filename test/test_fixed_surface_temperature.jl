@@ -329,7 +329,7 @@ end
     end
 
     @testset "S1 steady sphere: R_eff converges at second order" begin
-        # |R_eff - R_p| / dx of the numerics page at 33, 65, 129 nodes, centre on a node;
+        # |R_eff - R_p| / dx in boundary_conditions_and_limits.md at 33, 65, 129 nodes, centre on a node;
         # tolerance half a unit in the last digit given
         errs_page = ((0.030, 0.0005), (0.016, 0.0005), (0.0086, 0.00005))
         for shift in (0.0, 0.13, 0.37)
@@ -513,7 +513,7 @@ end
             "S9 grid N=65 shift=0.13 dt=1 dx^2/kappa, cut faces in the metric: $tmin_cut K"
         )
         @test tmin_cut < FS_TS - 1.0
-        # Value of the numerics page, to half a unit in its last digit
+        # Value in boundary_conditions_and_limits.md, to half a unit in its last digit
         @test isapprox(tmin_cut, 245.4; atol=0.05)
     end
 
@@ -1127,7 +1127,7 @@ end
         println("S9 solve Nx=17: min free tk2 = $tmin K, T_fixed = $T_fixed K")
         @test isapprox(g.Q_metric, Q_uncut; rtol=1e-12)
         @test maximum(abs, Q_cut .- Q_uncut) > 0.5 * maximum(abs, Q_uncut)
-        # The numerics page: above 290 K at 10 dx^2 / kappa, not at 100 dx^2 / kappa
+        # boundary_conditions_and_limits.md: above 290 K at 10 dx^2 / kappa, not at 100 dx^2 / kappa
         @test isapprox(T_fixed, 290.0; atol=1e-9)
         @test tmin >= T_fixed - 1e-9
         @test tmin < 1000.0

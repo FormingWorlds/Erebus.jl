@@ -126,6 +126,10 @@ The mathematical foundations, constitutive formulations, and numerical technique
   [https://doi.org/10.1088/0508-3443/3/8/306](https://doi.org/10.1088/0508-3443/3/8/306)  
   *Effective viscosity relation for concentrated suspensions used above the rheological critical melt fraction.*
 
+- **Scott, D. R., & Stevenson, D. J. (1986)**. Magma ascent by porous flow. *Journal of Geophysical Research: Solid Earth*, 91(B9), 9283-9296.  
+  [https://doi.org/10.1029/JB091iB09p09283](https://doi.org/10.1029/JB091iB09p09283)  
+  *Two-phase viscous matrix bulk viscosity scaling and porous compaction dynamics during buoyant melt migration.*
+
 - **Siggia, E. D. (1994)**. High Rayleigh number convection. *Annual Review of Fluid Mechanics*, 26, 137-168.  
   [https://doi.org/10.1146/annurev.fl.26.010194.001033](https://doi.org/10.1146/annurev.fl.26.010194.001033)  
   *Asymptotic Nusselt-Rayleigh scaling laws and boundary-layer dynamics in turbulent thermal convection.*
@@ -351,6 +355,10 @@ The mathematical foundations, constitutive formulations, and numerical technique
 ---
 
 ## Hydrothermal Convection and Fluid Transport
+
+- **Carman, P. C. (1937)**. Fluid flow through granular beds. *Transactions of the Institution of Chemical Engineers*, 15, 150-166 (reprinted in *Chemical Engineering Research and Design*, 75, S32-S48, 1997).  
+  [https://doi.org/10.1016/S0263-8762(97)80003-2](https://doi.org/10.1016/S0263-8762(97)80003-2)  
+  *Kozeny-Carman porosity-permeability power-law relation governing Darcy pore-fluid percolation through granular rock matrices.*
 
 - **Elder, J. W. (1967)**. Steady free convection in a porous medium heated from below. *Journal of Fluid Mechanics*, 27(1), 29-48.  
   [https://doi.org/10.1017/s0022112067000023](https://doi.org/10.1017/s0022112067000023)  

@@ -8,8 +8,8 @@ Full partial differential equations appear in [Governing Equations](governing_eq
 
 ## The Physical Scenario
 
-How does a cold pebble aggregate evolve into a hydrated chondrite parent body, a dry achondrite, or a differentiated core-mantle planetesimal?
-The short answer: radiogenic heating from short-lived $^{26}\mathrm{Al}$ and $^{60}\mathrm{Fe}$ competes against conductive cooling, porous compaction, phase-change enthalpy plateaus, hydrothermal fluid flow, and magma-ocean convection.
+Cold pebble aggregates evolve into hydrated chondrite parent bodies, dry achondrites, or differentiated core-mantle planetesimals depending on radiogenic heating and heat loss.
+Radiogenic heating from short-lived $^{26}\mathrm{Al}$ and $^{60}\mathrm{Fe}$ competes against conductive cooling, porous compaction, phase-change enthalpy plateaus, hydrothermal fluid flow, and magma-ocean convection.
 
 Planetesimals that formed within 2 to 3 Myr after Calcium-Aluminium-rich Inclusions (CAIs) incorporated short-lived $^{26}\mathrm{Al}$ (half-life $t_{1/2} \approx 0.717\;\text{Myr}$) and $^{60}\mathrm{Fe}$ ($t_{1/2} \approx 2.62\;\text{Myr}$) ([Tang and Dauphas, 2012](../reference/bibliography.md#Radionuclides-and-Early-Solar-System-Geochronology); [Lichtenberg et al., 2019](../reference/bibliography.md#Primary-References)).
 Figure 1 displays the four physical epochs resolved by `Erebus.jl`.
@@ -53,8 +53,8 @@ Figure 1 displays the four physical epochs resolved by `Erebus.jl`.
 
 ## Global Architecture & Execution Flow
 
-How do moving particles and a fixed 2-D grid advance a time step without smearing sharp compositional interfaces?
-The short answer: Lagrangian Marker-in-Cell particles (`MarkerArrays`, moving with the material) carry composition, porosity, temperature, and volatile budgets without advection diffusion, while a fixed Eulerian staggered grid (`GridArrays`, storing pressures at cell centres and velocities on cell faces) solves the momentum, Darcy pressure, gravity, and heat equations ([Gerya, 2019](../reference/bibliography.md#Primary-References)).
+On a fixed grid alone, advection smears sharp boundaries between materials by numerical diffusion.
+Lagrangian Marker-in-Cell particles (`MarkerArrays`, moving with the material) carry composition, porosity, temperature, and volatile budgets without numerical diffusion, while a fixed Eulerian staggered grid (`GridArrays`, storing pressures at cell centres and velocities on cell faces) solves the momentum, Darcy pressure, gravity, and heat equations ([Gerya, 2019](../reference/bibliography.md#Primary-References)).
 
 ```@raw html
 <div class="validation-fig-light arch-fig-narrow">
@@ -95,7 +95,7 @@ Before Stage 1 of each time step, `_prepare_trial_step_and_snapshot!` selects th
    Updates mineral water, fluid source rate $\Gamma_\mathrm{r}$, and reaction enthalpy.
 5. **Hydro-Mechanical Stokes-Darcy (`solve_stokes_darcy!`, outer iteration)**:
    Solves coupled visco-elasto-plastic solid flow and Darcy pore-fluid flow via `solver.direct_solver` (`:umfpack` by default, or `:mkl_pardiso` and `:auto` when `MKL_jll` is loaded) or experimental Krylov solvers `:iterative` and `:matrix_free` (`solver.experimental = true`, `geometry.spherical_flow = false`).
-   When `solver.stokes_skip_active` is enabled (default `false`), quiescent steps can reuse the velocity solution after 10 guard checks (see [Discretization & Numerics](discretization_numerics.md)).
+   When `solver.stokes_skip_active` is enabled (default `false`), quiescent steps can reuse the velocity solution after 10 skip conditions (see [Nonlinear Iterations & Timesteps](nonlinear_iterations.md#Quiescent-Stokes-Darcy-Solve-Skipping)).
 6. **Thermal Energy & Segregation (`solve_thermal_energy!`, `apply_metal_segregation!`, `apply_silicate_melt_segregation!`, outer iteration)**:
    Solves implicit heat conduction, Darcy heat advection, enthalpy-conserving $273\;\text{K}$ pore-ice fusion $Q_\mathrm{ice}$, silicate apparent heat capacity, and subgrid $k_\mathrm{eff}$.
    Transports molten metal and silicate melt via conservative drift-flux segregation with dissipation heating $Q_\mathrm{seg}$.
@@ -106,7 +106,7 @@ Once the outer iteration converges, `reconcile_accretion_timestep!` aligns accre
 
 7. **Marker Stress & Subgrid Diffusion (`diffuse_and_update_markers!`)**:
    Interpolates grid stress increments onto markers.
-   Applies optional Maxwell subgrid stress relaxation (`solver.dsubgrids`, default `0`) and cold-floor-guarded subgrid rock temperature diffusion (`solver.dsubgridt`, default `1`; see [Discretization & Numerics](discretization_numerics.md)).
+   Applies optional Maxwell subgrid stress relaxation (`solver.dsubgrids`, default `0`) and cold-floor-guarded subgrid rock temperature diffusion (`solver.dsubgridt`, default `1`; see [Discretization & Numerics](discretization_numerics.md#Subgrid-Thermal-and-Viscoelastic-Stress-Relaxation)).
 8. **Surface Venting & Atmosphere (`vent_and_degas!`, `evolve_atmosphere!`)**:
    Drains vented pore fluid at rate $S_\mathrm{vent}$ (evaluated at the surface in Stage 5) and updates marker temperatures and compaction porosity (`advance_marker_thermo_porosity_venting!`).
    Equilibrates H-C-N-S-O melt degassing with the 1-D radiative atmosphere and removes hydrodynamic and Jeans escape losses.
@@ -121,13 +121,13 @@ Once the outer iteration converges, `reconcile_accretion_timestep!` aligns accre
 
 ### Outer Iteration and Timestep Control
 
-How does `Erebus.jl` keep stiff phase changes, plastic yielding, and accretion synchronized during large time steps?
-The short answer: Stages 4, 5, and 6 repeat in an outer iteration up to $n_\mathrm{iter}$ (`solver.max_thermochemical_iterations`, default `50`) and roll back to `StepSnapshot` whenever convergence fails or $\Delta t$ shrinks during active accretion.
+Stiff phase transitions, plastic yielding, and accretion stay synchronized through a coupled outer loop over Stages 4 to 6 and snapshot rollback to Stage 1.
+The outer loop repeats up to $n_\mathrm{iter}$ passes (`solver.max_thermochemical_iterations`, default `50`) and restores `StepSnapshot` whenever convergence fails or $\Delta t$ shrinks during active accretion.
 
 The outer iteration stops when all 4 conditions hold simultaneously:
 
 1. The maximum pore-fluid pressure residual falls below `reaction.pferrmax`.
-2. Either more than 2 outer iterations have run or the reaction fluid rate vanishes (`DMP == 0`).
+2. Either more than 2 outer iterations have run or the reaction solid volume-source rate vanishes (`DMP == 0`).
 3. Whenever a reaction runs (`DMP != 0`), pore ice melts or freezes, or a node crosses the hydration threshold, at least 2 outer iterations have completed and the combined thermal-enthalpy residual lies below `reaction.tkerrmax` ($10^{-3}\;\text{K}$).
 4. The maximum nodal temperature change does not exceed $\Delta T_\mathrm{max}$ (`time.DTmax`).
 
@@ -170,8 +170,8 @@ The three subsections below define how `Erebus.jl` maps a 2-D equatorial slice o
 
 ### Two-Dimensional Form and Three-Dimensional Mapping
 
-How does a 2-D planar domain represent the volume and mass of a 3-D spherical planetesimal?
-The short answer: `Erebus.jl` treats the grid as an equatorial slice through $(x_\mathrm{center}, y_\mathrm{center})$ and gives each marker $m$ at radial distance $r_m$ the out-of-plane spherical weight $w_\mathrm{3D} = 2r_m$ in $\text{m}$.
+How can a 2-D planar grid represent the volume and mass of a 3-D spherical planetesimal?
+`Erebus.jl` treats the computational domain as an equatorial slice through $(x_\mathrm{center}, y_\mathrm{center})$ and assigns each marker $m$ at radial distance $r_m$ the out-of-plane spherical weight $w_\mathrm{3D} = 2r_m$ in $\text{m}$.
 
 With $r_m = \sqrt{(x_m - x_\mathrm{center})^2 + (y_m - y_\mathrm{center})^2}$ and marker area $A_m = \Delta x_m \Delta y_m$ in $\text{m}^2$, integrating $w_\mathrm{3D}$ over a disk of radius $R$ recovers the exact 3-D sphere volume:
 
@@ -182,8 +182,8 @@ This weight satisfies three geometric limits: $w_\mathrm{3D} \to 2R$ at the surf
 
 ### Dynamic Flow and Conservation
 
-How do the 2-D finite-difference stencils account for spherical shell expansion with radius?
-The short answer: when `geometry.spherical_metric = true` (default), conduction includes the radial spherical metric term and `geometry.spherical_flow` defaults to `true`, adding out-of-plane hoop stress and face multipliers $m_F = w_F / w_P$ across flow divergences.
+Spherical shells expand in surface area with radius, so 2-D Cartesian stencils undercount radial divergence unless geometrically weighted.
+When `geometry.spherical_metric = true` (default), heat conduction includes the radial spherical metric term and `geometry.spherical_flow` defaults to `true`, adding out-of-plane hoop stress and face multipliers $m_F = w_F / w_P$ on flow divergences.
 
 Here $w_F$ in $\text{m}$ is $w_\mathrm{3D} = 2r$ at the cell face and $w_P$ in $\text{m}$ is the cell-centre weight ([Hernlund and Tackley, 2008](../reference/bibliography.md#Spherical-Geometry-in-2-D-Models); [Fleury et al., 2024](../reference/bibliography.md#Spherical-Geometry-in-2-D-Models); see [Spherical Momentum and the Out-of-Plane Stress](discretization_numerics.md#Spherical-Momentum-and-the-Out-of-Plane-Stress)).
 The multiplier $m_F$ weights solid and fluid continuity rows, surface venting fluxes, silicate-melt compaction divergence, and upwind pore-fluid heat advection.
@@ -195,8 +195,8 @@ Three geometric limits apply:
 
 ### Gravitational Source Term
 
-How is radial self-gravity evaluated on the 2-D grid?
-The short answer: by default (`geometry.gravity_mode = :enclosed_mass`), `solve_gravity!` integrates the 3-D enclosed spherical shell mass to compute $g(r) = G M(r) / r^2$ in $\text{m/s}^2$.
+By default, radial self-gravity at radius $r$ comes from the 3-D spherical mass enclosed inside that radius.
+With `geometry.gravity_mode = :enclosed_mass` (default), `solve_gravity!` integrates the enclosed spherical shell mass $M(r)$ in $\text{kg}$ and evaluates $g(r) = G M(r) / r^2$ in $\text{m/s}^2$, where $G$ is the Newtonian gravitational constant.
 
 When `geometry.gravity_mode = :poisson2d` is selected instead, the 2-D Poisson solver integrates the cross-sectional density field with source factor $(8/3)\pi G \rho$, which matches the surface gravity of a uniform-density sphere of radius $R$ whereas `:enclosed_mass` remains exact for radially stratified interiors (such as a differentiated core) and exterior shells.
 
