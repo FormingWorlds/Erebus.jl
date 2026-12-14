@@ -726,6 +726,10 @@ end
         @test extract_call_kw(make_jl, :HTML, :canonical) ==
             ["https://erebus-code.org/stable/"]
         @test extract_call_kw(make_jl, :deploydocs, :cname) == ["erebus-code.org"]
+        @test extract_call_kw(
+            "deploydocs(; push_preview=true)\n", :deploydocs, :push_preview
+        ) == [true]
+        @test extract_call_kw(make_jl, :deploydocs, :push_preview) == [false]
         html_assets_exprs = extract_call_kw(make_jl, :HTML, :assets)
         @test length(html_assets_exprs) == 1
         html_asset_list = [String(a) for a in html_assets_exprs[1].args if a isa String]
