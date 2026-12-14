@@ -157,7 +157,7 @@ A pass means that a point lies between the lines of its grid.
 <!-- VALIDATION_RECORD_START: porous_shell_suite -->
 ```
 
-**Validation record**: `benchmarks/records/porous_shell_suite.toml` (Source commit `3a3a6e6e`, config SHA-256 `2c514c5a1489`)
+**Validation record**: `benchmarks/records/porous_shell_suite.toml` (Source commit `3a3a6e6e`, config SHA-256 `d7d4ecd49aa7`)
 
 | Case | Metric | Grid `Nx` | Measured | Reference | Tolerance | Units | Status |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -289,7 +289,7 @@ No separate figure is drawn because this section catalogs discrete unit, domain-
 <!-- VALIDATION_RECORD_START: porous_shell -->
 ```
 
-**Validation record**: `benchmarks/records/porous_shell.toml` (Source commit `3a3a6e6e`, config SHA-256 `f881a65af613`)
+**Validation record**: `benchmarks/records/porous_shell.toml` (Source commit `3a3a6e6e`, config SHA-256 `7c252f2245cc`)
 
 | Case | Metric | Grid `Nx` | Measured | Reference | Tolerance | Units | Status |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |

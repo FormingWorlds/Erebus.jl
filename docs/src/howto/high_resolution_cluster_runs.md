@@ -64,7 +64,7 @@ hydromech_solver = "direct"
 darcy_elimination = true
 direct_solver = "mkl_pardiso"
 pardiso_nthreads = 0
-pardiso_max_refine = 2
+pardiso_max_refine = 20
 p2m_mode = "tiled"
 tile_size = 4
 stokes_skip_active = true
@@ -76,7 +76,10 @@ Key `[solver]` settings:
 - `darcy_elimination = true`: Condenses the Stokes-Darcy system from 6 to 4 unknowns per cell, which lowers LU factor memory and factorization time ([Analytical Darcy Elimination](../explanations/linear_solvers.md#Analytical-Darcy-Elimination-(4-Variable-System))).
 - `direct_solver = "mkl_pardiso"`: Enforces 64-bit Intel oneMKL PARDISO and refuses to start without `MKL_jll`. Set `direct_solver = "auto"` when one configuration file runs on both an `x86_64` Linux cluster and an Apple Silicon workstation; `"auto"` logs the selected solver and thread count at startup.
 - `pardiso_nthreads = 0`: Uses `Threads.nthreads()` for the MKL PARDISO OpenMP execution domain. Set a positive integer to cap PARDISO threads below Julia task threads.
-- `pardiso_max_refine = 2`: Sets the maximum iterative refinement passes per PARDISO solve (`0` to `20`). Every solve checks the row-scaled backward residual, triggers fresh symbolic analysis above $10^{-10}$, and aborts above $10^{-8}$.
+- `pardiso_max_refine = 20`: Sets the maximum iterative refinement passes per PARDISO solve (`0` to `30`).
+  Each solve tries up to `2` refinement passes first and escalates to `pardiso_max_refine` on the existing LU factors when the row-scaled backward residual exceeds $10^{-10}$.
+  High-contrast poroelastic and ice-hydration systems perturb pivots during static supernodal factorization and need this headroom to reach machine backward accuracy, while well-conditioned solves pay at most `2` passes.
+  If the residual still exceeds $10^{-10}$, the solver triggers fresh symbolic analysis and aborts above $10^{-8}$.
 
 ---
 

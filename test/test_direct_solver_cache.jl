@@ -928,7 +928,7 @@ using Test
         sv_def = SolverConfig()
         @test sv_def.direct_solver === :umfpack
         @test sv_def.pardiso_nthreads == 0
-        @test sv_def.pardiso_max_refine == 2
+        @test sv_def.pardiso_max_refine == 20
 
         @test_throws ArgumentError validate_config(
             SimulationConfig(solver=SolverConfig(use_pardiso=true))
@@ -942,8 +942,11 @@ using Test
         @test_throws DomainError validate_config(
             SimulationConfig(solver=SolverConfig(pardiso_max_refine=-1))
         )
+        @test validate_config(
+            SimulationConfig(solver=SolverConfig(pardiso_max_refine=30))
+        ) === nothing
         @test_throws DomainError validate_config(
-            SimulationConfig(solver=SolverConfig(pardiso_max_refine=21))
+            SimulationConfig(solver=SolverConfig(pardiso_max_refine=31))
         )
 
         # TOML save/load roundtrip and override_config string-to-Symbol coercion
@@ -997,6 +1000,11 @@ using Test
     @testset "Conditional MKL_jll 64-bit PARDISO extension verification" begin
         @test Erebus._mkl_pardiso_is_functional(Val(:fallback)) == false
         @test Erebus._mkl_pardiso_solve!(Val(:fallback)) === nothing
+        ext_src = read(
+            normpath(joinpath(@__DIR__, "..", "ext", "ErebusMKLJllExt.jl")), String
+        )
+        @test occursin(r"(?m)^\s*iparm\[2\]\s*=\s*2\b", ext_src)
+        @test !occursin(r"(?m)^\s*iparm\[2\]\s*=\s*3\b", ext_src)
         if Erebus._mkl_pardiso_available()
             @test Erebus._resolve_direct_solver(SolverConfig(direct_solver=:auto)) ===
                 :mkl_pardiso
@@ -1060,10 +1068,7 @@ using Test
             Erebus._solve_direct_umfpack!(S_umf, L4, R4, nothing)
 
             sv_mkl4 = SolverConfig(;
-                direct_solver=:mkl_pardiso,
-                darcy_elimination=true,
-                pardiso_nthreads=2,
-                pardiso_max_refine=2,
+                direct_solver=:mkl_pardiso, darcy_elimination=true, pardiso_nthreads=2
             )
             S_mkl = zeros(length(R4))
             cache1 = Erebus._solve_direct_lse!(S_mkl, L4, R4, nothing, sv_mkl4, :hydromech)
@@ -1110,6 +1115,10 @@ using Test
 
             ext_mkl = Base.get_extension(Erebus, :ErebusMKLJllExt)
             @test ext_mkl._get_pardiso_threads() == 2
+            @test cache1.iparm[2] == 2
+            @test cache1.iparm[10] == 13
+            @test cache1.iparm[12] == 2
+            @test cache1.iparm[8] == 2
 
             # Force live symbolic re-analysis via reanalysis_tol = 0.0 without corrupting pt
             cache3 = @test_logs (
@@ -1122,13 +1131,15 @@ using Test
                     R4,
                     cache2,
                     2,
-                    2,
+                    20,
                     0;
                     reanalysis_tol=0.0,
                     dof_stride=4,
                 )
             end
             @test cache3 === cache2
+            @test cache3.iparm[2] == 2
+            @test cache3.iparm[8] == 20
             @test !cache3.released
             @test !all(iszero, cache3.pt)
             @test Erebus._relative_lse_residual(L4_b, S_mkl, R4; dof_stride=4) < 1.0e-11
@@ -1145,10 +1156,7 @@ using Test
 
             # Exercise heterogeneous 6-field Stokes-Darcy solve vs UMFPACK per field + cache4 mismatch release
             sv_mkl6 = SolverConfig(;
-                direct_solver=:mkl_pardiso,
-                darcy_elimination=false,
-                pardiso_nthreads=2,
-                pardiso_max_refine=2,
+                direct_solver=:mkl_pardiso, darcy_elimination=false, pardiso_nthreads=2
             )
             ws_hm6 = HydromechanicalLSEWorkspace(coords_m; dof_per_node=6)
             R6 = zeros(Ny1 * Nx1 * 6)
