@@ -79,7 +79,7 @@ Contributions are welcome. `Erebus.jl` enforces the [BlueStyle](https://github.c
    ```bash
    julia --project=. test/runtests.jl
    ```
-3. Open a pull request against `main`. Continuous Integration verifies the test suite (group `all`) on Julia 1.12 and 1.13 (`ubuntu-latest`), quick simulation on `macos-latest` (`macos-test`), coverage, documentation (`docs`), code style formatting (`format`), and dedicated checks for architecture ratchet (`check_architecture`), performance budget (`check_budget`), bitwise determinism (`check_determinism`), validation records (`check_validation`), and test quality standards (`test-quality`).
+3. Open a pull request against `main`. Continuous Integration verifies the sharded test suite (`test`: group `all` on Julia 1.12 and group `fast` on Julia 1.13 on `ubuntu-latest` (plus group `validation` on Julia 1.13 on pushes to `main`)), MKL_jll PARDISO extension (`mkl_extension`), merged coverage (`coverage`), quick simulation on `macos-latest` (`macos-test`), documentation (`docs`), code style formatting (`format`), and dedicated checks for architecture ratchet (`check_architecture`), performance budget (`check_budget`), bitwise determinism (`check_determinism`), sharded validation records (`check_validation`), and test quality standards (`test-quality`).
 
 ## Community and citation
 

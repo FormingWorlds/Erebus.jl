@@ -1312,4 +1312,596 @@ end
             end
         end
     end
+
+    @testset "CI parallel test sharding, LCOV merge, and validation sharding" begin
+        repo_root = normpath(joinpath(@__DIR__, ".."))
+
+        @testset "test_sharding.jl exact partition, balance, and error contracts" begin
+            sharding_path = joinpath(repo_root, "tools", "test_sharding.jl")
+            @test isfile(sharding_path)
+            sharding_mod = Module(:TestShardingSandbox)
+            Base.include(sharding_mod, sharding_path)
+
+            # Strict shard-spec parsing including newline and Int-overflow rejection
+            @test sharding_mod.parse_shard_spec("1/1") == (1, 1)
+            @test sharding_mod.parse_shard_spec("3/7") == (3, 7)
+            for bad in (
+                "",
+                "0/2",
+                "3/2",
+                "1/0",
+                "-1/2",
+                "a/2",
+                "1/b",
+                "1/2/3",
+                "1 / 2",
+                "1",
+                "1/2\n",
+                "1/99999999999999999999999",
+            )
+                @test_throws ArgumentError sharding_mod.parse_shard_spec(bad)
+            end
+
+            # Reject non-positive or non-finite default_weight and per-file weights
+            for bad_w in (0.0, -1.0, Inf, NaN)
+                @test_throws ArgumentError sharding_mod.select_test_shard(
+                    ["a.jl"], "1/1"; default_weight=bad_w
+                )
+                @test_throws ArgumentError sharding_mod.select_test_shard(
+                    ["a.jl", "b.jl"], "1/2"; weights=Dict("a.jl" => bad_w)
+                )
+            end
+
+            # Custom weights/default_weight kwargs steer heavy files into separate shards
+            custom_s1 = sharding_mod.select_test_shard(
+                ["fast1.jl", "fast2.jl", "heavy1.jl", "heavy2.jl"],
+                "1/2";
+                weights=Dict("heavy1.jl" => 10.0, "heavy2.jl" => 10.0),
+                default_weight=0.5,
+            )
+            custom_s2 = sharding_mod.select_test_shard(
+                ["fast1.jl", "fast2.jl", "heavy1.jl", "heavy2.jl"],
+                "2/2";
+                weights=Dict("heavy1.jl" => 10.0, "heavy2.jl" => 10.0),
+                default_weight=0.5,
+            )
+            @test ("heavy1.jl" in custom_s1) != ("heavy2.jl" in custom_s1)
+            @test sort(vcat(custom_s1, custom_s2)) ==
+                ["fast1.jl", "fast2.jl", "heavy1.jl", "heavy2.jl"]
+
+            # Every weighted filename in DEFAULT_TEST_WEIGHTS exists in test/
+            for fname in keys(sharding_mod.DEFAULT_TEST_WEIGHTS)
+                @test isfile(joinpath(repo_root, "test", fname))
+            end
+
+            # Fast files precede heavy files (matching runtests.jl) so omitting LPT sort fails < 1.15
+            sample_files = ["test_fast_$(i).jl" for i in 1:60]
+            append!(
+                sample_files,
+                [
+                    "test_config.jl",
+                    "test_magma_ocean_conductivity.jl",
+                    "test_validation_core_formation.jl",
+                    "test_validation_sphere_l16_3d.jl",
+                    "test_validation_ice_hydration.jl",
+                    "test_melting_shell.jl",
+                    "test_validation_hydrothermal_flow.jl",
+                    "test_validation_spherical_conduction.jl",
+                    "test_validation_porous_shell.jl",
+                    "test_validation_volatile_transport.jl",
+                    "test_validation_i2elvis_crosscode.jl",
+                    "test_validation_accretion_telescoping.jl",
+                    "test_highres_stokes_skip.jl",
+                    "test_ensemble.jl",
+                    "test_dynamic_grid.jl",
+                    "test_direct_solver_cache.jl",
+                    "test_porosity_henke.jl",
+                    "test_validation_spherical_compaction.jl",
+                    "test_validation_spherical_momentum.jl",
+                    "test_validation_spherical_pressure_diffusion.jl",
+                    "test_brand_new_unweighted.jl",
+                ],
+            )
+
+            for n_shards in (1, 2, 4, 7)
+                shards = [
+                    sharding_mod.select_test_shard(sample_files, "$(k)/$(n_shards)") for
+                    k in 1:n_shards
+                ]
+                combined = reduce(vcat, shards)
+                @test length(combined) == length(sample_files)
+                @test sort(combined) == sort(sample_files)
+                @test all(!isempty, shards)
+                # Relative order preserved within each shard
+                pos = Dict(f => i for (i, f) in enumerate(sample_files))
+                for s in shards
+                    idxs = [pos[f] for f in s]
+                    @test issorted(idxs)
+                end
+            end
+
+            # Weighted LPT balance on 7 shards stays tightly balanced
+            weights_7 = [
+                sum(
+                    get(
+                        sharding_mod.DEFAULT_TEST_WEIGHTS,
+                        f,
+                        sharding_mod.DEFAULT_FAST_TEST_WEIGHT,
+                    ) for f in sharding_mod.select_test_shard(sample_files, "$(k)/7")
+                ) for k in 1:7
+            ]
+            @test maximum(weights_7) / minimum(weights_7) < 1.15
+            @test maximum(weights_7) < 13.5
+        end
+
+        @testset "check_coverage.jl LCOV shard export, merge, and >90% floor" begin
+            cov_script = joinpath(repo_root, "tools", "check_coverage.jl")
+            @test isfile(cov_script)
+            tools_proj = joinpath(repo_root, "tools")
+
+            cov_driver = """
+            using Test
+            include($(repr(cov_script)))
+
+            mktempdir() do tmpdir
+                # Synthetic src/ and ext/ with real function definitions so amend_coverage_from_src!
+                # would emit 0-hit AST lines if unguarded when no .cov files exist.
+                mkpath(joinpath(tmpdir, "src"))
+                mkpath(joinpath(tmpdir, "ext"))
+                write(
+                    joinpath(tmpdir, "src", "m.jl"),
+                    join(
+                        [
+                            "function f1(x)",
+                            "    a = x + 1",
+                            "    b = a + 1",
+                            "    c = b + 1",
+                            "    d = c + 1",
+                            "    e = d + 1",
+                            "    f = e + 1",
+                            "    g = f + 1",
+                            "    h = g + 1",
+                            "    return h",
+                            "end",
+                            "function f2(y)",
+                            "    return y + 1",
+                            "end",
+                        ],
+                        "\\n",
+                    ) * "\\n",
+                )
+                write(
+                    joinpath(tmpdir, "ext", "e.jl"),
+                    "function g1(z)\\n    return z + 1\\nend\\n",
+                )
+
+                # Zero .cov files must fail even when .jl files contain function ASTs
+                cd(tmpdir) do
+                    @test run_coverage_cli(String[]) == 1
+                    @test run_coverage_cli([
+                        "--write-lcov", joinpath(tmpdir, "empty.info"), "--dirs", "src"
+                    ]) == 1
+                end
+
+                # Direct mode rejects 9/10 = 90.0% under strict >90% floor
+                write(
+                    joinpath(tmpdir, "src", "m.jl.1.cov"),
+                    join(
+                        [
+                            "        - function f1(x)",
+                            "        1     a = x + 1",
+                            "        1     b = a + 1",
+                            "        1     c = b + 1",
+                            "        1     d = c + 1",
+                            "        1     e = d + 1",
+                            "        1     f = e + 1",
+                            "        1     g = f + 1",
+                            "        1     h = g + 1",
+                            "        1     return h",
+                            "        - end",
+                            "        - function f2(y)",
+                            "        0     return y + 1",
+                            "        - end",
+                        ],
+                        "\\n",
+                    ) * "\\n",
+                )
+                cd(tmpdir) do
+                    @test run_coverage_cli(String[]) == 1
+                end
+
+                # Add ext/ .cov (1/1) -> 10/11 = 90.91% (> 90%), test --dirs filtering & default
+                write(
+                    joinpath(tmpdir, "ext", "e.jl.1.cov"),
+                    "        - function g1(z)\\n        3     return z + 1\\n        - end\\n",
+                )
+                lcov_default = joinpath(tmpdir, "default.info")
+                lcov_src_only = joinpath(tmpdir, "src_only.info")
+                cd(tmpdir) do
+                    @test run_coverage_cli(String[]) == 0
+                    @test run_coverage_cli(["--write-lcov", lcov_default]) == 0
+                    @test run_coverage_cli([
+                        "--write-lcov", lcov_src_only, "--dirs", "src,./src,nonexistent"
+                    ]) == 0
+                end
+                dtxt = read(lcov_default, String)
+                stxt = read(lcov_src_only, String)
+                @test occursin("SF:src/m.jl", dtxt)
+                @test occursin("SF:ext/e.jl", dtxt)
+                @test occursin("SF:src/m.jl", stxt)
+                @test !occursin("SF:ext/e.jl", stxt)
+                @test count("SF:src/m.jl", stxt) == 1
+
+                # Verify single-pass post-merge amendment matches unsharded process_folder bit-for-bit
+                # (no phantom uncovered lines from multi-line keyword/struct expressions)
+                sh_dir = joinpath(tmpdir, "sharded_amend")
+                mkpath(joinpath(sh_dir, "src"))
+                src_multi = join(
+                    [
+                        "function multi_fn(;",
+                        "    a::Int=1,",
+                        "    b::Int=2,",
+                        ")",
+                        "    return a + b",
+                        "end",
+                        "function untouched_fn(x)",
+                        "    return x * 2",
+                        "end",
+                    ],
+                    "\\n",
+                ) * "\\n"
+                write(joinpath(sh_dir, "src", "multi.jl"), src_multi)
+                cov_shard1 = join(
+                    [
+                        "        - function multi_fn(;",
+                        "        -     a::Int=1,",
+                        "        -     b::Int=2,",
+                        "        - )",
+                        "        2     return a + b",
+                        "        - end",
+                        "        - function untouched_fn(x)",
+                        "        -     return x * 2",
+                        "        - end",
+                    ],
+                    "\\n",
+                ) * "\\n"
+                cov_shard2 = join(
+                    [
+                        "        - function multi_fn(;",
+                        "        -     a::Int=1,",
+                        "        -     b::Int=2,",
+                        "        - )",
+                        "        -     return a + b",
+                        "        - end",
+                        "        - function untouched_fn(x)",
+                        "        3     return x * 2",
+                        "        - end",
+                    ],
+                    "\\n",
+                ) * "\\n"
+                sh1_info = joinpath(tmpdir, "am_sh1.info")
+                sh2_info = joinpath(tmpdir, "am_sh2.info")
+                am_merged = joinpath(tmpdir, "am_merged.info")
+                cd(sh_dir) do
+                    write(joinpath("src", "multi.jl.1.cov"), cov_shard1)
+                    @test run_coverage_cli(["--write-lcov", sh1_info, "--dirs", "src"]) == 0
+                    rm(joinpath("src", "multi.jl.1.cov"))
+                    write(joinpath("src", "multi.jl.2.cov"), cov_shard2)
+                    @test run_coverage_cli(["--write-lcov", sh2_info, "--dirs", "src"]) == 0
+                    # Unsharded baseline with both .cov files present
+                    write(joinpath("src", "multi.jl.1.cov"), cov_shard1)
+                    unsharded = collect_folder_coverage(["src"]; amend=true)
+                    u_cov, u_tot = get_summary(unsharded)
+                    @test run_coverage_cli([
+                        "--merge", am_merged, "--expected-shards", "2", sh1_info, sh2_info
+                    ]) == 0
+                    m_fc = LCOV.readfile(am_merged)
+                    m_cov, m_tot = get_summary(m_fc)
+                    @test (m_cov, m_tot) == (u_cov, u_tot)
+                    @test m_cov == 2 && m_tot == 2
+                end
+
+                # Usage errors return exit code 2 (including flag consumed as out_path)
+                @test run_coverage_cli(["--write-lcov"]) == 2
+                @test run_coverage_cli(["--write-lcov", "--dirs"]) == 2
+                @test run_coverage_cli(["--write-lcov", lcov_default, "--dirs", ""]) == 2
+                @test run_coverage_cli(["--write-lcov", lcov_default, "--bogus"]) == 2
+                @test run_coverage_cli(["--merge", lcov_default]) == 2
+                @test run_coverage_cli(["--merge", "--expected-shards", "2", lcov_default]) == 2
+                @test run_coverage_cli([
+                    "--merge", lcov_default, "--expected-shards", "0", lcov_default
+                ]) == 2
+                @test run_coverage_cli([
+                    "--merge", lcov_default, "--expected-shards", "abc", lcov_default
+                ]) == 2
+                @test run_coverage_cli([
+                    "--merge", lcov_default, "--unknown-flag", lcov_default
+                ]) == 2
+                @test run_coverage_cli(["--unknown-mode"]) == 2
+
+                # Multi-shard LCOV merge with overlapping positive DA counts & path normalization
+                s1 = joinpath(tmpdir, "lcov-shard-1.info")
+                s2 = joinpath(tmpdir, "lcov-mkl.info")
+                s_zero = joinpath(tmpdir, "lcov-zero.info")
+                s_allzero_da = joinpath(tmpdir, "lcov-allzero-da.info")
+                out_ok = joinpath(tmpdir, "merged-ok.info")
+                write(
+                    s1,
+                    join(
+                        [
+                            "SF:./src/a.jl",
+                            "DA:1,2",
+                            "DA:2,1",
+                            "DA:3,1",
+                            "DA:4,1",
+                            "DA:5,0",
+                            "DA:6,0",
+                            "DA:7,0",
+                            "DA:8,0",
+                            "DA:9,0",
+                            "LH:4",
+                            "LF:9",
+                            "end_of_record",
+                        ],
+                        "\\n",
+                    ) * "\\n",
+                )
+                write(
+                    s2,
+                    join(
+                        [
+                            "SF:src/a.jl",
+                            "DA:1,3",
+                            "DA:2,0",
+                            "DA:3,0",
+                            "DA:4,0",
+                            "DA:5,2",
+                            "DA:6,3",
+                            "DA:7,1",
+                            "DA:8,4",
+                            "DA:9,0",
+                            "LH:5",
+                            "LF:9",
+                            "end_of_record",
+                            "SF:ext/synth_mkl_ext.jl",
+                            "DA:1,1",
+                            "DA:2,1",
+                            "LH:2",
+                            "LF:2",
+                            "end_of_record",
+                        ],
+                        "\\n",
+                    ) * "\\n",
+                )
+                write(s_zero, "SF:src/empty.jl\\nLH:0\\nLF:0\\nend_of_record\\n")
+                write(
+                    s_allzero_da,
+                    "SF:src/unhit.jl\\nDA:1,0\\nDA:2,0\\nLH:0\\nLF:2\\nend_of_record\\n",
+                )
+
+                # Merge sums overlapping DA:1 (2 + 3 = 5) and normalizes ./src/a.jl == src/a.jl
+                @test run_coverage_cli([
+                    "--merge", out_ok, "--expected-shards", "2", s1, s2
+                ]) == 0
+                merged_txt = read(out_ok, String)
+                @test count("SF:src/a.jl", merged_txt) == 1
+                @test occursin("DA:1,5", merged_txt)
+                @test occursin("DA:5,2", merged_txt)
+                @test occursin("DA:8,4", merged_txt)
+                @test occursin("DA:9,0", merged_txt)
+                @test occursin("LH:8", merged_txt)
+                @test occursin("LF:9", merged_txt)
+                @test occursin("SF:ext/synth_mkl_ext.jl", merged_txt)
+                @test occursin("LH:2", merged_txt)
+
+                # Rejection paths: wrong shard count, duplicate shard, out==in overlap,
+                # empty list, missing file, zero-line shard, zero-hit shard, <=90%
+                @test run_coverage_cli([
+                    "--merge", out_ok, "--expected-shards", "3", s1, s2
+                ]) == 1
+                @test run_coverage_cli([
+                    "--merge", out_ok, "--expected-shards", "2", s1, s1
+                ]) == 1
+                @test run_coverage_cli([
+                    "--merge", s1, "--expected-shards", "2", s1, s2
+                ]) == 1
+                @test run_coverage_cli(["--merge", out_ok, "--expected-shards", "1"]) == 1
+                @test run_coverage_cli([
+                    "--merge", out_ok, joinpath(tmpdir, "absent.info")
+                ]) == 1
+                @test run_coverage_cli(["--merge", out_ok, s_zero]) == 1
+                @test run_coverage_cli(["--merge", out_ok, s_allzero_da]) == 1
+                @test run_coverage_cli([
+                    "--merge", joinpath(tmpdir, "low.info"), "--expected-shards", "1", s1
+                ]) == 1
+
+                s_eq = joinpath(tmpdir, "lcov-90.info")
+                write(
+                    s_eq,
+                    "SF:src/b.jl\\n" *
+                    join(["DA:\$(i),1" for i in 1:9], "\\n") *
+                    "\\nDA:10,0\\nLH:9\\nLF:10\\nend_of_record\\n",
+                )
+                @test run_coverage_cli([
+                    "--merge", joinpath(tmpdir, "eq.info"), "--expected-shards", "1", s_eq
+                ]) == 1
+            end
+            println("COVERAGE_DRIVER_OK")
+            """
+            cov_flag = Base.JLOptions().code_coverage
+            cov_args = cov_flag == 1 ? ["--code-coverage=user"] : String[]
+            driver_out = read(
+                `$(Base.julia_cmd()) $(cov_args) --project=$(tools_proj) -e $(cov_driver)`,
+                String,
+            )
+            @test occursin("10/11", driver_out)
+            @test occursin("COVERAGE_DRIVER_OK", driver_out)
+        end
+
+        @testset "check_validation.jl --shard=k/N CLI and partition contracts" begin
+            val_script = joinpath(repo_root, "tools", "check_validation.jl")
+            @test isfile(val_script)
+            val_mod = Module(:CheckValidationShardSandbox)
+            Base.include(val_mod, val_script)
+
+            # Invalid shard specs (including newline, overflow, duplicate, record_path) return exit code 2
+            for bad_args in (
+                ["--check", "--shard=0/2"],
+                ["--check", "--shard=3/2"],
+                ["--check", "--shard=bad"],
+                ["--check", "--shard=1/2\n"],
+                ["--check", "--shard=1/99999999999999999999999"],
+                ["--check", "--shard=1/2", "--shard=2/2"],
+                ["--check", "--shard=1/2", "benchmarks/records/porous_shell.toml"],
+            )
+                @test val_mod.run_validation_cli(bad_args) == 2
+            end
+            @test_throws ArgumentError val_mod.select_validation_shard(
+                val_mod.VALIDATION_CASES, 1, 0
+            )
+            @test_throws ArgumentError val_mod.select_validation_shard(
+                val_mod.VALIDATION_CASES, 0, 2
+            )
+            @test_throws ArgumentError val_mod.select_validation_shard(
+                val_mod.VALIDATION_CASES, 3, 2
+            )
+
+            # Exact per-shard round-robin partition of VALIDATION_CASES and STATIC_VALIDATION_CASES
+            for n_shards in (1, 2, 3)
+                for k in 1:n_shards
+                    exp_dyn = [
+                        c.id for (i, c) in enumerate(val_mod.VALIDATION_CASES) if
+                        mod1(i, n_shards) == k
+                    ]
+                    got_dyn = [
+                        c.id for c in val_mod.select_validation_shard(
+                            val_mod.VALIDATION_CASES, k, n_shards
+                        )
+                    ]
+                    @test got_dyn == exp_dyn
+
+                    exp_stat = [
+                        c.id for (i, c) in enumerate(val_mod.STATIC_VALIDATION_CASES) if
+                        mod1(i, n_shards) == k
+                    ]
+                    got_stat = [
+                        c.id for c in val_mod.select_validation_shard(
+                            val_mod.STATIC_VALIDATION_CASES, k, n_shards
+                        )
+                    ]
+                    @test got_stat == exp_stat
+                end
+            end
+
+            # Execute valid --shard=1/2 and --shard=2/2 dispatch paths via fast stubbed callbacks
+            dispatched_dyn = String[]
+            dispatched_stat = String[]
+            fail_id = Ref{String}("")
+            stub_rec =
+                (case, record_path; bench=nothing, raw=nothing) -> begin
+                    push!(dispatched_dyn, case.id)
+                    return case.id != fail_id[]
+                end
+            stub_stat = (case, record_path) -> begin
+                push!(dispatched_stat, case.id)
+                return case.id != fail_id[]
+            end
+            @test val_mod.run_validation_cli(
+                ["--check", "--shard=1/2"];
+                record_checker=stub_rec,
+                static_checker=stub_stat,
+            ) == 0
+            @test dispatched_dyn == [
+                c.id for (i, c) in enumerate(val_mod.VALIDATION_CASES) if mod1(i, 2) == 1
+            ]
+            @test dispatched_stat == [
+                c.id for
+                (i, c) in enumerate(val_mod.STATIC_VALIDATION_CASES) if mod1(i, 2) == 1
+            ]
+            empty!(dispatched_dyn)
+            empty!(dispatched_stat)
+            fail_id[] = val_mod.VALIDATION_CASES[2].id
+            @test val_mod.run_validation_cli(
+                ["--check", "--shard=2/2"];
+                record_checker=stub_rec,
+                static_checker=stub_stat,
+            ) == 1
+            @test dispatched_dyn == [
+                c.id for (i, c) in enumerate(val_mod.VALIDATION_CASES) if mod1(i, 2) == 2
+            ]
+        end
+
+        @testset "check_readme_ci.jl matches sharded CI workflow and README.md" begin
+            rc_script = joinpath(repo_root, "tools", "check_readme_ci.jl")
+            @test isfile(rc_script)
+            tools_proj = joinpath(repo_root, "tools")
+            cmd_rc = `$(Base.julia_cmd()) --project=$(tools_proj) $(rc_script) --check`
+            out_rc = read(cmd_rc, String)
+            @test occursin("passed", out_rc)
+            @test !isfile(joinpath(repo_root, ".github", "workflows", "Coverage.yml"))
+
+            # Verify live CI.yml extraction including PR vs push-only split
+            rc_mod = Module(:CheckReadmeCISandbox)
+            Base.include(rc_mod, rc_script)
+            info = rc_mod.parse_ci_workflow(
+                joinpath(repo_root, ".github", "workflows", "CI.yml")
+            )
+            @test info.versions == ["1.12", "1.13"]
+            @test info.groups == ["all", "fast", "validation"]
+            @test info.pr_matrix == [("1.12", "all"), ("1.13", "fast")]
+            @test info.push_only_matrix == [("1.13", "validation")]
+            @test "mkl_extension" in info.jobs
+            @test "coverage" in info.jobs
+
+            # Verify synthetic workflow with 8-space matrix version list, comments, quotes,
+            # push-only filter, and distinct versions in non-test jobs
+            mktempdir() do tmpdir
+                syn_ci = joinpath(tmpdir, "CI.yml")
+                write(
+                    syn_ci,
+                    """
+                    name: SyntheticCI
+                    jobs:
+                      test: # main matrix
+                        strategy:
+                          matrix:
+                            version:
+                              - '1.12'
+                            os:
+                              - ubuntu-latest
+                        steps:
+                          - run: echo ok # EREBUS_TEST_GROUP: bogus
+                            env:
+                              EREBUS_TEST_GROUP: "all"
+                      test_next:
+                        if: github.event_name == 'push'
+                        steps:
+                          - uses: julia-actions/setup-julia@v1
+                            with:
+                              version: "1.13"
+                          - run: echo ok
+                            env:
+                              EREBUS_TEST_GROUP: validation
+                      docs:
+                        steps:
+                          - uses: julia-actions/setup-julia@v1
+                            with:
+                              version: '1.11'
+                      test-quality:
+                        steps:
+                          - uses: julia-actions/setup-julia@v1
+                            with:
+                              version: '1.10'
+                            env:
+                              EREBUS_TEST_GROUP: unit
+                    """,
+                )
+                sinfo = rc_mod.parse_ci_workflow(syn_ci)
+                @test sinfo.versions == ["1.12", "1.13"]
+                @test sinfo.groups == ["all", "validation"]
+                @test sinfo.pr_matrix == [("1.12", "all")]
+                @test sinfo.push_only_matrix == [("1.13", "validation")]
+            end
+        end
+    end
 end

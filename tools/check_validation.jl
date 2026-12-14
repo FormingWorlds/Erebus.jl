@@ -975,20 +975,78 @@ function run_sphere_l16_3d_validation_check(
 end
 
 """
+    select_validation_shard(cases, shard_index::Int, shard_count::Int) -> Vector
+
+Select the deterministic round-robin subset of validation `cases` assigned to shard
+`shard_index` out of `shard_count`.
+
+Parameters
+----------
+cases : AbstractVector or Tuple
+    Ordered collection of validation case descriptors.
+shard_index : Int
+    1-based shard index (`1 <= shard_index <= shard_count`).
+shard_count : Int
+    Total number of shards (`shard_count >= 1`).
+
+Returns
+-------
+Vector
+    Subset of `cases` where `mod1(i, shard_count) == shard_index`.
+
+Raises
+------
+ArgumentError
+    If `shard_count < 1` or `shard_index` is outside `1:shard_count`.
+"""
+function select_validation_shard(cases, shard_index::Int, shard_count::Int)
+    shard_count >= 1 || throw(ArgumentError("shard_count must be >= 1, got $shard_count"))
+    1 <= shard_index <= shard_count ||
+        throw(ArgumentError("shard_index must lie in 1:$shard_count, got $shard_index"))
+    return [case for (i, case) in enumerate(cases) if mod1(i, shard_count) == shard_index]
+end
+
+"""
+    _parse_validation_shard(spec::AbstractString) -> Union{Nothing,Tuple{Int,Int}}
+
+Parse a `"k/N"` shard selector string for `run_validation_cli`.
+
+Parameters
+----------
+spec : AbstractString
+    Shard selector string of the form `"k/N"` with positive integers `1 <= k <= N`.
+
+Returns
+-------
+Union{Nothing,Tuple{Int,Int}}
+    `(k, N)` on valid input, or `nothing` when the format, range, or `Int` bounds are invalid.
+"""
+function _parse_validation_shard(spec::AbstractString)::Union{Nothing,Tuple{Int,Int}}
+    m = match(r"\A([1-9][0-9]*)/([1-9][0-9]*)\z", spec)
+    m === nothing && return nothing
+    k = tryparse(Int, m.captures[1])
+    n = tryparse(Int, m.captures[2])
+    (k === nothing || n === nothing || k > n) && return nothing
+    return (k, n)
+end
+
+"""
     run_validation_cli(args::Vector{String}=ARGS; bench=nothing, darcy_bench=nothing, compaction_bench=nothing, diffusion_bench=nothing, momentum_bench=nothing, porous_shell_bench=nothing, melting_shell_bench=nothing, magma_ocean_conductivity_bench=nothing, core_formation_bench=nothing, ice_hydration_bench=nothing, hydrothermal_flow_bench=nothing, volatile_transport_bench=nothing, accretion_telescoping_bench=nothing, i2elvis_crosscode_bench=nothing, sphere_l16_3d_bench=nothing) -> Int
 
 Run the command-line validation check. Without a record path it checks every record of
 `VALIDATION_CASES` in order and collects garbage after each case, then runs the static
-check of every record of `STATIC_VALIDATION_CASES`. With a record path it checks that
-record only, with the entry of `VALIDATION_CASES` or `STATIC_VALIDATION_CASES` whose id is
-the `metadata.id` of the record; a missing or unreadable file and an id outside both tables
-are reported as errors. An argument other than `--check` that starts with `-`, and a second
-record path, are usage errors.
+check of every record of `STATIC_VALIDATION_CASES`. When `--shard=k/N` is passed, only the
+round-robin subset for shard `k` out of `N` is checked across both tables. With a record
+path it checks that record only, with the entry of `VALIDATION_CASES` or
+`STATIC_VALIDATION_CASES` whose id is the `metadata.id` of the record; a missing or
+unreadable file and an id outside both tables are reported as errors. An argument other than
+`--check` or `--shard=k/N` that starts with `-`, combining `--shard=k/N` with a record path,
+and a second record path are usage errors.
 
 Parameters
 ----------
 args : Vector{String}, optional
-    Command-line arguments (`--check` and at most one `record_path`).
+    Command-line arguments (`--check`, optional `--shard=k/N`, or at most one `record_path`).
 bench : Any, optional
     Pre-evaluated conduction benchmark tuple, or `nothing` to evaluate on demand.
 darcy_bench : Any, optional
@@ -1047,6 +1105,8 @@ function run_validation_cli(
     accretion_telescoping_bench=nothing,
     i2elvis_crosscode_bench=nothing,
     sphere_l16_3d_bench=nothing,
+    record_checker=run_record_check,
+    static_checker=run_static_record_check,
 )::Int
     benches = (;
         bench,
@@ -1065,29 +1125,55 @@ function run_validation_cli(
         i2elvis_crosscode_bench,
         sphere_l16_3d_bench,
     )
+    usage_msg = "Usage: julia --project=. tools/check_validation.jl [--check] [--shard=k/N | record_path]"
     record_path = nothing
+    shard = nothing
     for arg in args
         arg == "--check" && continue
+        if startswith(arg, "--shard=")
+            if shard !== nothing
+                println(stderr, usage_msg)
+                return 2
+            end
+            parsed = _parse_validation_shard(arg[9:end])
+            if parsed === nothing
+                println(stderr, usage_msg)
+                return 2
+            end
+            shard = parsed
+            continue
+        end
         if startswith(arg, "-") || record_path !== nothing
-            println(
-                stderr,
-                "Usage: julia --project=. tools/check_validation.jl [--check] [record_path]",
-            )
+            println(stderr, usage_msg)
             return 2
         end
         record_path = arg
     end
+    if shard !== nothing && record_path !== nothing
+        println(stderr, usage_msg)
+        return 2
+    end
     if record_path === nothing
+        dyn_cases = if shard === nothing
+            VALIDATION_CASES
+        else
+            select_validation_shard(VALIDATION_CASES, shard[1], shard[2])
+        end
+        stat_cases = if shard === nothing
+            STATIC_VALIDATION_CASES
+        else
+            select_validation_shard(STATIC_VALIDATION_CASES, shard[1], shard[2])
+        end
         all_ok = true
-        for case in VALIDATION_CASES
-            ok = run_record_check(
+        for case in dyn_cases
+            ok = record_checker(
                 case, case.record; bench=getfield(benches, case.bench_keyword)
             )
             all_ok &= ok
             GC.gc()
         end
-        for case in STATIC_VALIDATION_CASES
-            all_ok &= run_static_record_check(case, case.record)
+        for case in stat_cases
+            all_ok &= static_checker(case, case.record)
         end
         return all_ok ? 0 : 1
     end

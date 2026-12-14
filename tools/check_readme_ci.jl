@@ -11,70 +11,209 @@ const CI_YML_PATH = joinpath(ROOT_DIR, ".github", "workflows", "CI.yml")
 const README_PATH = joinpath(ROOT_DIR, "README.md")
 const CLAIM_MAP_PATH = joinpath(@__DIR__, "readme_claim_map.toml")
 
-function parse_ci_workflow(ci_path::String)
+"""
+    _strip_yaml_comment(line::AbstractString) -> String
+
+Remove an unquoted trailing `# ...` YAML comment from `line`.
+
+# Arguments
+- `line::AbstractString`: Single raw YAML line.
+
+# Returns
+- `String`: Line content before any unquoted `#` comment, right-trimmed.
+"""
+function _strip_yaml_comment(line::AbstractString)::String
+    in_single = false
+    in_double = false
+    chars = collect(line)
+    for (i, ch) in enumerate(chars)
+        if ch == '\'' && !in_double
+            in_single = !in_single
+        elseif ch == '"' && !in_single
+            in_double = !in_double
+        elseif ch == '#' && !in_single && !in_double && (i == 1 || isspace(chars[i - 1]))
+            return rstrip(String(chars[1:(i - 1)]))
+        end
+    end
+    return rstrip(String(line))
+end
+
+"""
+    parse_ci_workflow(ci_path::AbstractString) -> NamedTuple
+
+Parse `.github/workflows/CI.yml` to extract top-level job IDs, test-job Julia versions,
+test groups, and per-event test matrix entries (`pr_matrix` and `push_only_matrix`).
+
+# Arguments
+- `ci_path::AbstractString`: Path to the GitHub Actions workflow YAML file.
+
+# Returns
+- `NamedTuple`: `(jobs, versions, groups, pr_matrix, push_only_matrix)`.
+"""
+function parse_ci_workflow(ci_path::AbstractString)
     isfile(ci_path) || error("CI workflow file not found: $ci_path")
     content = read(ci_path, String)
     lines = split(content, "\n")
 
     jobs = String[]
-    in_jobs = false
-    in_version = false
-    test_versions = String[]
-    test_groups = String[]
+    job_versions = Dict{String,Vector{String}}()
+    job_groups = Dict{String,Vector{String}}()
+    job_push_only = Dict{String,Bool}()
 
-    for (i, line) in enumerate(lines)
-        stripped = rstrip(line)
-        if startswith(stripped, "jobs:")
-            in_jobs = true
+    in_jobs = false
+    current_job = ""
+    in_version = false
+    version_indent = -1
+
+    add_unique!(vec::Vector{String}, val::AbstractString) =
+        val in vec ? vec : push!(vec, String(val))
+
+    for raw_line in lines
+        line = _strip_yaml_comment(raw_line)
+        isempty(strip(line)) && continue
+        indent = length(line) - length(lstrip(line, ' '))
+
+        if indent == 0
+            if occursin(r"^jobs:\s*$", line)
+                in_jobs = true
+            else
+                in_jobs = false
+            end
+            current_job = ""
+            in_version = false
+            version_indent = -1
             continue
         end
 
-        if in_jobs
-            # Top-level job names under jobs: are indented by 2 spaces
-            m = match(r"^  ([a-zA-Z0-9_\-]+):\s*$", stripped)
+        in_jobs || continue
+
+        # Top-level job keys under jobs: have indent 2
+        if indent == 2
+            m = match(r"^  ([a-zA-Z0-9_\-]+):\s*$", line)
             if m !== nothing
-                push!(jobs, m.captures[1])
+                current_job = String(m.captures[1])
+                push!(jobs, current_job)
+                job_versions[current_job] = String[]
+                job_groups[current_job] = String[]
+                job_push_only[current_job] = false
                 in_version = false
-            end
-
-            if occursin(r"version:\s*$", stripped)
-                in_version = true
+                version_indent = -1
                 continue
-            elseif in_version &&
-                startswith(stripped, "      ") &&
-                !startswith(stripped, "        ") &&
-                !startswith(stripped, "      -")
-                in_version = false
             end
+        end
 
-            # Check test versions under version:
+        isempty(current_job) && continue
+        is_test_job = startswith(current_job, "test") && current_job != "test-quality"
+
+        # Job-level event filter (indent 4)
+        if indent == 4 &&
+            occursin(r"^\s*if:\s*.*github\.event_name\s*==\s*['\"]push['\"]", line)
+            job_push_only[current_job] = true
+        end
+
+        # Reset version-list block when indentation returns to <= version_indent
+        if in_version && indent <= version_indent
+            in_version = false
+            version_indent = -1
+        end
+
+        # Enter block-list version: section
+        if occursin(r"^\s*version:\s*$", line)
+            in_version = true
+            version_indent = indent
+            continue
+        end
+
+        if is_test_job
             if in_version
-                m_ver = match(r"-\s*'([0-9]+\.[0-9]+)'", stripped)
-                if m_ver !== nothing && !(m_ver.captures[1] in test_versions)
-                    push!(test_versions, m_ver.captures[1])
+                m_ver = match(r"^\s*-\s*['\"]?([0-9]+\.[0-9]+)['\"]?\s*$", line)
+                if m_ver !== nothing
+                    add_unique!(job_versions[current_job], m_ver.captures[1])
                 end
             end
 
-            # Check test group
-            m_grp = match(r"EREBUS_TEST_GROUP:\s*([a-zA-Z0-9_\-]+)", stripped)
-            if m_grp !== nothing && !(m_grp.captures[1] in test_groups)
-                push!(test_groups, m_grp.captures[1])
+            # Flow-list or scalar version: '1.12' / "1.12" / 1.12 / ['1.12', '1.13']
+            m_vkey = match(r"^\s*version:\s*(.+)$", line)
+            if m_vkey !== nothing
+                rhs = strip(m_vkey.captures[1])
+                if startswith(rhs, "[") && endswith(rhs, "]")
+                    for m_fv in eachmatch(r"['\"]?([0-9]+\.[0-9]+)['\"]?", rhs)
+                        add_unique!(job_versions[current_job], m_fv.captures[1])
+                    end
+                else
+                    m_sv = match(r"^['\"]?([0-9]+\.[0-9]+)['\"]?$", rhs)
+                    if m_sv !== nothing
+                        add_unique!(job_versions[current_job], m_sv.captures[1])
+                    end
+                end
+            end
+
+            # EREBUS_TEST_GROUP (quoted or unquoted)
+            m_grp = match(
+                r"^\s*EREBUS_TEST_GROUP:\s*['\"]?([a-zA-Z0-9_\-]+)['\"]?\s*$", line
+            )
+            if m_grp !== nothing
+                add_unique!(job_groups[current_job], m_grp.captures[1])
             end
         end
     end
 
-    return (jobs=jobs, versions=test_versions, groups=test_groups)
+    test_versions = String[]
+    test_groups = String[]
+    pr_matrix = Tuple{String,String}[]
+    push_only_matrix = Tuple{String,String}[]
+
+    for j in jobs
+        (startswith(j, "test") && j != "test-quality") || continue
+        for v in job_versions[j]
+            add_unique!(test_versions, v)
+        end
+        for g in job_groups[j]
+            add_unique!(test_groups, g)
+        end
+        target = job_push_only[j] ? push_only_matrix : pr_matrix
+        for v in job_versions[j], g in job_groups[j]
+            pair = (v, g)
+            pair in target || push!(target, pair)
+        end
+    end
+
+    return (
+        jobs=jobs,
+        versions=test_versions,
+        groups=test_groups,
+        pr_matrix=pr_matrix,
+        push_only_matrix=push_only_matrix,
+    )
 end
 
-function generate_readme_ci_sentence(ci_info)
-    groups_str = join(ci_info.groups, ", ")
-    versions_str = join(ci_info.versions, " and ")
+function _format_matrix_clause(pairs::Vector{Tuple{String,String}})::String
+    parts = ["group `$(g)` on Julia $(v)" for (v, g) in pairs]
+    length(parts) == 1 && return parts[1]
+    length(parts) == 2 && return "$(parts[1]) and $(parts[2])"
+    return join(parts[1:(end - 1)], ", ") * ", and " * parts[end]
+end
 
-    return "3. Open a pull request against `main`. Continuous Integration verifies the test suite (group `$groups_str`) on Julia $versions_str (`ubuntu-latest`), quick simulation on `macos-latest` (`macos-test`), coverage, documentation (`docs`), code style formatting (`format`), and dedicated checks for architecture ratchet (`check_architecture`), performance budget (`check_budget`), bitwise determinism (`check_determinism`), validation records (`check_validation`), and test quality standards (`test-quality`)."
+function generate_readme_ci_sentence(ci_info)::String
+    pr_clause = _format_matrix_clause(ci_info.pr_matrix)
+    push_clause = if isempty(ci_info.push_only_matrix)
+        ""
+    else
+        " (plus " * _format_matrix_clause(ci_info.push_only_matrix) * " on pushes to `main`)"
+    end
+
+    return "3. Open a pull request against `main`. Continuous Integration verifies the sharded test suite (`test`: $pr_clause on `ubuntu-latest`$push_clause), MKL_jll PARDISO extension (`mkl_extension`), merged coverage (`coverage`), quick simulation on `macos-latest` (`macos-test`), documentation (`docs`), code style formatting (`format`), and dedicated checks for architecture ratchet (`check_architecture`), performance budget (`check_budget`), bitwise determinism (`check_determinism`), sharded validation records (`check_validation`), and test quality standards (`test-quality`)."
 end
 
 function check_readme_ci(; rewrite::Bool=false)
     ci_info = parse_ci_workflow(CI_YML_PATH)
+    if isempty(ci_info.versions) || isempty(ci_info.groups) || isempty(ci_info.pr_matrix)
+        println(
+            stderr,
+            "FAIL: Could not extract test Julia versions or EREBUS_TEST_GROUP from CI.yml.",
+        )
+        return false
+    end
     expected_sentence = generate_readme_ci_sentence(ci_info)
 
     readme_content = read(README_PATH, String)
@@ -119,25 +258,35 @@ function check_readme_ci(; rewrite::Bool=false)
         all_ok = false
     end
 
-    # 3. Assert required jobs are mentioned
+    # Assert required jobs exist in CI.yml and appear as backticked tokens in README.md
     required_jobs = [
-        "check_architecture", "check_budget", "check_determinism", "check_validation"
+        "test",
+        "mkl_extension",
+        "coverage",
+        "macos-test",
+        "docs",
+        "format",
+        "check_architecture",
+        "check_budget",
+        "check_determinism",
+        "check_validation",
+        "test-quality",
     ]
     for j in required_jobs
         if !(j in ci_info.jobs)
             println(stderr, "FAIL: Required job '$j' missing from CI.yml")
             all_ok = false
         end
-        if !occursin(j, current_line) && !rewrite
+        if !occursin("`$j`", current_line) && !rewrite
             println(
                 stderr,
-                "FAIL: Required job '$j' is not mentioned in README.md line $(ci_line_idx)",
+                "FAIL: Required job '`$j`' is not mentioned in README.md line $(ci_line_idx)",
             )
             all_ok = false
         end
     end
 
-    # 4. Verify claim mappings if claim map exists
+    # Verify claim mappings if claim map exists
     if isfile(CLAIM_MAP_PATH)
         claim_map = TOML.parsefile(CLAIM_MAP_PATH)
         target_doc_rel = get(claim_map, "target_doc", "")
