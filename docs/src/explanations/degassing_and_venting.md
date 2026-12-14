@@ -38,7 +38,7 @@ Water condenses first in the inner disk, ammonia and carbon dioxide condense at 
 
 Why can aqueous alteration start nearly 100 K below the pure-water freezing point in outer-disk planetesimals?
 Dissolved ammonia depresses the water-ice freezing curve down to an ammonia-dihydrate eutectic at 176.0 K near a 0.33 ammonia fraction ([Croft et al., 1988](../reference/bibliography.md#Volatile-Mixtures-and-Refractory-Elements); [Hogenboom et al., 1997](../reference/bibliography.md#Volatile-Mixtures-and-Refractory-Elements)).
-Inside rock pores, dissolved ammonia and salts lower the freezing temperature linearly with concentration until the brine reaches that eutectic floor:
+Inside rock pores, the standalone ammonia-solute helper lowers the freezing temperature linearly with concentration until the mixture reaches that eutectic floor (for the 2-D solver's curved saline-brine liquidus, see [Saline-Brine Freezing-Point Depression](hydration_and_hydrothermal.md#Saline-Brine-Freezing-Point-Depression-and-Alkaline-Pore-Fluids)):
 
 $$T_\mathrm{freeze} = \max\!\left(T_\mathrm{pure} - \lambda_{\mathrm{NH_3}} X_{\mathrm{NH_3}} - \lambda_\mathrm{solute} X_\mathrm{solute},\; T_\mathrm{eutectic}\right)$$
 
@@ -165,7 +165,7 @@ Two surface boundary regimes control how that fluid escapes:
 - **Continuous Darcy drainage** lets pore fluid seep steadily across rock-air faces whenever interior fluid pressure exceeds the surface back-pressure.
 - **Episodic hydrofracture venting** keeps the outer lid sealed until fluid overpressure exceeds the tensile strength of the rock, triggering sudden fracture release ([Manga and Wang, 2007](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport); [Fu and Elkins-Tanton, 2014](../reference/bibliography.md#Silicate-Melting-and-Magma-Rheology); [Neveu et al., 2015](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport)).
 
-When cryogenic ice sealing is active, subfreezing surface temperatures freeze rising water into pore throats and reduce boundary permeability exponentially below 273 K unless a hydrofracture breaks the lid open.
+When cryogenic ice sealing is active, subfreezing surface temperatures freeze rising water into pore throats and reduce boundary permeability exponentially below `venting.t_freeze` (273.15 K by default, or $\min(T_\mathrm{freeze}, T_\mathrm{liq})$ when `thermodynamics.brine_freezing_active = true`; see [Saline-Brine Freezing-Point Depression](hydration_and_hydrothermal.md#Saline-Brine-Freezing-Point-Depression-and-Alkaline-Pore-Fluids)) unless a hydrofracture breaks the lid open.
 At the surface, the vent pressure cannot fall below either the ambient nebular pressure or the local ice-sublimation vapor pressure.
 This cold-trap back-pressure $P_\mathrm{vent}$ opposes outward drainage and sets the volumetric venting rate $S_\mathrm{vent}$ in $\text{s}^{-1}$:
 

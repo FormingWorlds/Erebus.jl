@@ -291,7 +291,7 @@ function interpolate_markers_to_grid!(
 
     thermal_buoyancy_val = cfg.thermodynamics.thermal_buoyancy
     alphafluid_val = cfg.materials.alphafluidm
-    tmfluidphase_val = cfg.thermodynamics.tmfluidphase
+    tmfluidphase_val = effective_fluid_melting_temperature(cfg.thermodynamics)
     fluid_viscosity_mode_val = cfg.thermodynamics.fluid_viscosity_mode
     fluid_viscosity_Ea_val = cfg.thermodynamics.fluid_viscosity_Ea
     fluid_viscosity_T0_val = cfg.thermodynamics.fluid_viscosity_T0
@@ -1340,7 +1340,7 @@ function _scatter_tiled_p2m_tile!(
 
     thermal_buoyancy_val = cfg.thermodynamics.thermal_buoyancy
     alphafluid_val = cfg.materials.alphafluidm
-    tmfluidphase_val = cfg.thermodynamics.tmfluidphase
+    tmfluidphase_val = effective_fluid_melting_temperature(cfg.thermodynamics)
     fluid_viscosity_mode_val = cfg.thermodynamics.fluid_viscosity_mode
     fluid_viscosity_Ea_val = cfg.thermodynamics.fluid_viscosity_Ea
     fluid_viscosity_T0_val = cfg.thermodynamics.fluid_viscosity_T0

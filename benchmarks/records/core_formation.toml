@@ -9,7 +9,7 @@ page = "validation/core_formation.md"
 src_commit = "3a3a6e6e37bb2c0aaa4bb6a9e7e684ef68517446"
 timestamp_utc = "2026-12-04T10:25:07Z"
 julia_version = "1.12.7"
-config_sha256 = "5cab7dc76222a14b5c180886f2d0e574b6f414381b6735acc658f2b4f80b1fc9"
+config_sha256 = "8798192423c201ba5a1e0a214c69c6cac86140df6fee90c0e7465587392e0372"
 reference_type = "1d_fv"
 reference_citation = "One-dimensional spherical finite-volume coupled reference with dry porosity sintering, 26Al heating, metal eutectic latent heat, Kozeny-Carman percolation, and hindered Stokes settling (solve_core_formation_sphere in benchmarks/validation_core_formation.jl)"
 
