@@ -6,6 +6,7 @@ using MKL_jll
 using SparseArrays
 
 const _MKL_DOMAIN_PARDISO = Int32(4)
+const _INITIAL_REFINE_CAP = 2
 const _REANALYSIS_RESIDUAL_TOL = 1.0e-10
 const _MAX_ACCEPTABLE_RESIDUAL = 1.0e-8
 
@@ -51,7 +52,7 @@ function _configure_iparm64!(
 )::Nothing
     fill!(iparm, Int64(0))
     iparm[1] = 1
-    iparm[2] = 3
+    iparm[2] = 2
     iparm[8] = Int64(max_refine)
     iparm[10] = 13
     iparm[11] = 1
@@ -273,6 +274,42 @@ function _allocate_pardiso64_cache(
 end
 
 """
+Run PARDISO back-substitution (`phase = 33`) with `refine_steps` iterative refinement passes
+and return `(err33, finite_sol, rel_res)`.
+
+# Arguments
+- `c`: Live `MKLPardiso64Cache` holding numeric LU factors from `phase = 22`.
+- `L`: Square 1-based sparse coefficient matrix.
+- `R`: Right-hand-side vector.
+- `S`: Solution vector modified in place.
+- `dof_stride`: Interleaved degrees of freedom per grid node (`1`, `4`, or `6`).
+- `refine_steps`: Iterative refinement cap written to `c.iparm[8]`.
+
+# Returns
+- `Tuple{Int64,Bool,Float64}`: `(err33, finite_sol, rel_res)`.
+"""
+function _solve_phase33_and_residual!(
+    c::MKLPardiso64Cache,
+    L::SparseMatrixCSC{Float64,Int64},
+    R::Vector{Float64},
+    S::Vector{Float64},
+    dof_stride::Int,
+    refine_steps::Int,
+)::Tuple{Int64,Bool,Float64}
+    c.iparm[8] = Int64(refine_steps)
+    err33 = _call_pardiso_64!(c, Int64(33), L, R, S)
+    finite_sol = err33 == 0 && all(isfinite, S)
+    rel_res = if finite_sol
+        Erebus._relative_lse_residual(
+            L, S, R; work=c.res_buf, scale_work=c.scale_buf, dof_stride=dof_stride
+        )
+    else
+        Inf
+    end
+    return err33, finite_sol, rel_res
+end
+
+"""
 Solve `L * S = R` via 64-bit Intel oneMKL `:pardiso_64`, reusing symbolic analysis (`phase = 11`)
 when the CSC sparsity pattern matches and refreshing symbolic scaling/matching automatically if
 the row-scaled backward residual exceeds `reanalysis_tol`.
@@ -329,11 +366,12 @@ function Erebus._mkl_pardiso_solve!(
         Erebus._release_direct_solver_cache!(cache)
     end
 
+    init_refine = min(max_refine, _INITIAL_REFINE_CAP)
     c = if reuse
         c_existing = cache::MKLPardiso64Cache
         c_existing.nthreads = nthreads
         c_existing.max_refine = max_refine
-        c_existing.iparm[8] = Int64(max_refine)
+        c_existing.iparm[8] = Int64(init_refine)
         c_existing
     else
         c_fresh = _allocate_pardiso64_cache(L, nthreads, max_refine, two_level_fact)
@@ -348,14 +386,20 @@ function Erebus._mkl_pardiso_solve!(
     end
 
     err22 = _call_pardiso_64!(c, Int64(22), L, R, S)
-    err33 = err22 == 0 ? _call_pardiso_64!(c, Int64(33), L, R, S) : err22
-    finite_sol = err33 == 0 && all(isfinite, S)
-    rel_res = if finite_sol
-        Erebus._relative_lse_residual(
-            L, S, R; work=c.res_buf, scale_work=c.scale_buf, dof_stride=dof_stride
-        )
+    err33, finite_sol, rel_res = if err22 == 0
+        _solve_phase33_and_residual!(c, L, R, S, dof_stride, init_refine)
     else
-        Inf
+        (err22, false, Inf)
+    end
+
+    # Escalate iterative refinement on the existing LU factors before any symbolic refresh.
+    if err22 == 0 &&
+        err33 == 0 &&
+        max_refine > init_refine &&
+        (!finite_sol || rel_res > reanalysis_tol)
+        err33, finite_sol, rel_res = _solve_phase33_and_residual!(
+            c, L, R, S, dof_stride, max_refine
+        )
     end
 
     if reuse && (err22 != 0 || err33 != 0 || !finite_sol || rel_res > reanalysis_tol)
@@ -370,14 +414,10 @@ function Erebus._mkl_pardiso_solve!(
             error("MKL pardiso_64 symbolic re-analysis (phase 11) failed with error $err11")
         end
         err22 = _call_pardiso_64!(c, Int64(22), L, R, S)
-        err33 = err22 == 0 ? _call_pardiso_64!(c, Int64(33), L, R, S) : err22
-        finite_sol = err33 == 0 && all(isfinite, S)
-        rel_res = if finite_sol
-            Erebus._relative_lse_residual(
-                L, S, R; work=c.res_buf, scale_work=c.scale_buf, dof_stride=dof_stride
-            )
+        err33, finite_sol, rel_res = if err22 == 0
+            _solve_phase33_and_residual!(c, L, R, S, dof_stride, max_refine)
         else
-            Inf
+            (err22, false, Inf)
         end
     end
 

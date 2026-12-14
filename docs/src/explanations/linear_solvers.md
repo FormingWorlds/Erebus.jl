@@ -19,7 +19,7 @@ Two direct lower-upper (LU) factorization engines solve the assembled linear sys
 
 !!! details "Residual monitor, zero-copy CSR transpose, and 6-variable stencil diagrams"
     In TOML configs, `solver.direct_solver` accepts `"umfpack"`, `"mkl_pardiso"`, or `"auto"` (stored as `Symbol`s in `SimulationConfig`).
-    `ErebusMKLJllExt` passes 1-based Julia `SparseMatrixCSC{Float64,Int64}` buffers directly to `:pardiso_64` as $\mathbf{L}^T$ in Compressed Sparse Row (CSR) layout with `iparm[12] = 2` ($(\mathbf{L}^T)^T\mathbf{S} = \mathbf{R}$ without copying), `iparm[2] = 3` nested dissection, `iparm[8]` refinement cap `solver.pardiso_max_refine` (default `20`, range `0` to `30`), and row-scaled backward residual monitor $\eta_\mathrm{row} = \max_i |r_i| / \max(\sum_j |L_{ij}|\,\|\mathbf{S}_{\mathrm{dof}(j)}\|_\infty + |R_i|, \epsilon)$ (re-analyzing above $10^{-10}$ and aborting above $10^{-8}$).
+    `ErebusMKLJllExt` passes 1-based Julia `SparseMatrixCSC{Float64,Int64}` buffers directly to `:pardiso_64` as $\mathbf{L}^T$ in Compressed Sparse Row (CSR) layout with `iparm[12] = 2` ($(\mathbf{L}^T)^T\mathbf{S} = \mathbf{R}$ without copying), `iparm[2] = 2` METIS nested dissection, two-stage iterative refinement (`iparm[8]` tries up to `2` passes first and escalates to `solver.pardiso_max_refine`, default `20`, range `0` to `30`, on the existing LU factors when $\eta_\mathrm{row} > 10^{-10}$), and row-scaled backward residual monitor $\eta_\mathrm{row} = \max_i |r_i| / \max(\sum_j |L_{ij}|\,\|\mathbf{S}_{\mathrm{dof}(j)}\|_\infty + |R_i|, \epsilon)$ (re-analyzing above $10^{-10}$ and aborting above $10^{-8}$).
 
     **Staggered 6-variable stencil topologies (column stride `6*Ny1`):**
 
