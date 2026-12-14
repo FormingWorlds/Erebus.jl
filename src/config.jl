@@ -136,7 +136,7 @@ Base.@kwdef struct SolverConfig
     use_pardiso::Bool = false
     direct_solver::Symbol = :umfpack
     pardiso_nthreads::Int = 0
-    pardiso_max_refine::Int = 2
+    pardiso_max_refine::Int = 20
     etaphikoef::Float64 = 1.0
     etamin::Float64 = 1.0e+12
     etamax::Float64 = 1.0e+23
@@ -1642,7 +1642,7 @@ Validate direct sparse solver configuration options.
 
 # Throws
 - `ArgumentError`: If `use_pardiso` is `true` or `direct_solver` is not an accepted symbol.
-- `DomainError`: If `pardiso_nthreads < 0` or `pardiso_max_refine` lies outside `[0, 20]`.
+- `DomainError`: If `pardiso_nthreads < 0` or `pardiso_max_refine` lies outside `[0, 30]`.
 """
 function _validate_direct_solver_fields(cfg::SolverConfig)
     cfg.use_pardiso && throw(
@@ -1661,10 +1661,10 @@ function _validate_direct_solver_fields(cfg::SolverConfig)
             "solver.pardiso_nthreads must be >= 0, got $(cfg.pardiso_nthreads)",
         ),
     )
-    0 <= cfg.pardiso_max_refine <= 20 || throw(
+    0 <= cfg.pardiso_max_refine <= 30 || throw(
         DomainError(
             cfg.pardiso_max_refine,
-            "solver.pardiso_max_refine must be in 0 to 20, got $(cfg.pardiso_max_refine)",
+            "solver.pardiso_max_refine must be in 0 to 30, got $(cfg.pardiso_max_refine)",
         ),
     )
     return nothing

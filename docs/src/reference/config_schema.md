@@ -84,7 +84,7 @@ Grid resolution and domain dimensions are configured per simulation run and cons
 | `use_pardiso` | `Bool` | `false` | - | Unsupported setting; keep `false` and select Intel oneMKL PARDISO via `direct_solver` | `false` |
 | `direct_solver` | `String` / `Symbol` | `"umfpack"` | - | Direct sparse linear solver for the Stokes-Darcy and thermal systems: `"umfpack"` uses SuiteSparse UMFPACK on 1 thread; `"mkl_pardiso"` uses 64-bit Intel oneMKL PARDISO and requires `MKL_jll` loaded (otherwise `init_simulation` throws an `ArgumentError`); `"auto"` selects `"mkl_pardiso"` when `MKL_jll` is loaded and available, otherwise `"umfpack"`, and logs the choice at initialization. Can change on a restart. See [High-Resolution Cluster Runs](../howto/high_resolution_cluster_runs.md) | `"umfpack"`, `"mkl_pardiso"`, `"auto"` |
 | `pardiso_nthreads` | `Int` | `0` | - | OpenMP thread count for the Intel oneMKL PARDISO domain (`0` uses `Threads.nthreads()`). Can change on a restart | $\ge 0$ |
-| `pardiso_max_refine` | `Int` | `2` | - | Maximum iterative refinement steps per Intel oneMKL PARDISO solve (`iparm[8]`). Can change on a restart | $0$ to $20$ |
+| `pardiso_max_refine` | `Int` | `20` | - | Maximum iterative refinement steps per Intel oneMKL PARDISO solve (`iparm[8]`). Can change on a restart | $0$ to $30$ |
 | `experimental` | `Bool` | `false` | - | Enable experimental solver modules (`iterative`, `matrix_free`; those solvers also require `geometry.spherical_flow = false`) | `true` / `false` |
 | `etaphikoef` | `Float64` | `1.0` | - | Bulk viscosity scaling factor | $> 0$ |
 | `etamin` | `Float64` | `1.0e+12` | Pa s | Lower shear viscosity cutoff | $> 0$ |

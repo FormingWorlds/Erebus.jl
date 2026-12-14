@@ -928,7 +928,7 @@ using Test
         sv_def = SolverConfig()
         @test sv_def.direct_solver === :umfpack
         @test sv_def.pardiso_nthreads == 0
-        @test sv_def.pardiso_max_refine == 2
+        @test sv_def.pardiso_max_refine == 20
 
         @test_throws ArgumentError validate_config(
             SimulationConfig(solver=SolverConfig(use_pardiso=true))
@@ -942,8 +942,11 @@ using Test
         @test_throws DomainError validate_config(
             SimulationConfig(solver=SolverConfig(pardiso_max_refine=-1))
         )
+        @test validate_config(
+            SimulationConfig(solver=SolverConfig(pardiso_max_refine=30))
+        ) === nothing
         @test_throws DomainError validate_config(
-            SimulationConfig(solver=SolverConfig(pardiso_max_refine=21))
+            SimulationConfig(solver=SolverConfig(pardiso_max_refine=31))
         )
 
         # TOML save/load roundtrip and override_config string-to-Symbol coercion
@@ -1060,10 +1063,7 @@ using Test
             Erebus._solve_direct_umfpack!(S_umf, L4, R4, nothing)
 
             sv_mkl4 = SolverConfig(;
-                direct_solver=:mkl_pardiso,
-                darcy_elimination=true,
-                pardiso_nthreads=2,
-                pardiso_max_refine=2,
+                direct_solver=:mkl_pardiso, darcy_elimination=true, pardiso_nthreads=2
             )
             S_mkl = zeros(length(R4))
             cache1 = Erebus._solve_direct_lse!(S_mkl, L4, R4, nothing, sv_mkl4, :hydromech)
@@ -1145,10 +1145,7 @@ using Test
 
             # Exercise heterogeneous 6-field Stokes-Darcy solve vs UMFPACK per field + cache4 mismatch release
             sv_mkl6 = SolverConfig(;
-                direct_solver=:mkl_pardiso,
-                darcy_elimination=false,
-                pardiso_nthreads=2,
-                pardiso_max_refine=2,
+                direct_solver=:mkl_pardiso, darcy_elimination=false, pardiso_nthreads=2
             )
             ws_hm6 = HydromechanicalLSEWorkspace(coords_m; dof_per_node=6)
             R6 = zeros(Ny1 * Nx1 * 6)
