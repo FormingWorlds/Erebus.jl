@@ -1375,7 +1375,7 @@ end
                 @test isfile(joinpath(repo_root, "test", fname))
             end
 
-            # Fast files precede heavy files (matching runtests.jl) so omitting LPT sort fails < 1.15
+            # Fast files precede heavy files (matching runtests.jl) so omitting LPT sort fails < 1.05
             sample_files = ["test_fast_$(i).jl" for i in 1:60]
             append!(
                 sample_files,
@@ -1428,7 +1428,7 @@ end
                     f in sharding_mod.select_test_shard(sample_files, "$(k)/7")
                 ) for k in 1:7
             ]
-            @test maximum(weights_7) / minimum(weights_7) < 1.15
+            @test maximum(weights_7) / minimum(weights_7) < 1.05
             @test maximum(weights_7) < 13.5
         end
 
