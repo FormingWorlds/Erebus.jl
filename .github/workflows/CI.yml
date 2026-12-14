@@ -122,6 +122,7 @@ jobs:
       - name: Merge LCOV traces and enforce >90% coverage floor
         run: julia --project=tools tools/check_coverage.jl --merge lcov.info --expected-shards 8 lcov-artifacts/lcov-*.info
       - name: Upload coverage to Codecov
+        if: ${{ !cancelled() }}
         uses: codecov/codecov-action@v5
         with:
           token: ${{ secrets.CODECOV_TOKEN }}

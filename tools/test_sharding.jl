@@ -3,7 +3,7 @@
 const DEFAULT_FAST_TEST_WEIGHT = 0.20
 
 # Measured un-instrumented durations (minutes) on ubuntu-latest for slow test files.
-const DEFAULT_TEST_WEIGHTS = Dict{String,Float64}(
+const DEFAULT_TEST_WEIGHTS = (
     "test_magma_ocean_conductivity.jl" => 8.30,
     "test_validation_core_formation.jl" => 7.30,
     "test_validation_sphere_l16_3d.jl" => 5.68,
@@ -38,7 +38,8 @@ Parse a `"k/N"` shard selector into `(shard_index, shard_count)`.
 - `Tuple{Int,Int}`: `(k, N)` with `1 <= k <= N` and `N >= 1`.
 
 # Throws
-- `ArgumentError`: If `spec` does not match `"k/N"` with in-range positive `Int` values and `k <= N`.
+- `ArgumentError`: If `spec` does not match `"k/N"` with in-range positive `Int` values
+  and `k <= N`.
 """
 function parse_shard_spec(spec::AbstractString)::Tuple{Int,Int}
     m = match(r"\A([1-9][0-9]*)/([1-9][0-9]*)\z", spec)
@@ -57,7 +58,8 @@ function parse_shard_spec(spec::AbstractString)::Tuple{Int,Int}
 end
 
 """
-    select_test_shard(files, shard_spec; weights=DEFAULT_TEST_WEIGHTS, default_weight=DEFAULT_FAST_TEST_WEIGHT) -> Vector{String}
+    select_test_shard(files, shard_spec; weights=DEFAULT_TEST_WEIGHTS,
+        default_weight=DEFAULT_FAST_TEST_WEIGHT) -> Vector{String}
 
 Partition `files` into `N` balanced shards using Longest-Processing-Time-first bin packing
 and return the files assigned to shard `k` in their original relative order.
@@ -65,19 +67,22 @@ and return the files assigned to shard `k` in their original relative order.
 # Arguments
 - `files::AbstractVector{<:AbstractString}`: Ordered test file names.
 - `shard_spec::AbstractString`: Shard selector `"k/N"` (`1 <= k <= N`).
-- `weights::AbstractDict{String,Float64}`: Positive finite estimated file durations in minutes.
-- `default_weight::Float64`: Positive finite fallback duration in minutes for files absent from `weights`.
+- `weights`: Mapping (dict or tuple of `filename => weight` pairs) of positive finite
+  estimated file durations in minutes.
+- `default_weight::Float64`: Positive finite fallback duration in minutes for files absent
+  from `weights`.
 
 # Returns
 - `Vector{String}`: Files assigned to shard `k`, preserving their original order.
 
 # Throws
-- `ArgumentError`: If `shard_spec` is invalid or any resolved weight is non-finite or non-positive.
+- `ArgumentError`: If `shard_spec` is invalid or any resolved weight is non-finite or
+  non-positive.
 """
 function select_test_shard(
     files::AbstractVector{<:AbstractString},
     shard_spec::AbstractString;
-    weights::AbstractDict{String,Float64}=DEFAULT_TEST_WEIGHTS,
+    weights=DEFAULT_TEST_WEIGHTS,
     default_weight::Float64=DEFAULT_FAST_TEST_WEIGHT,
 )::Vector{String}
     k, n = parse_shard_spec(shard_spec)
@@ -85,11 +90,12 @@ function select_test_shard(
         ArgumentError("default_weight must be positive and finite, got $(default_weight)."),
     )
 
+    weight_map = weights isa AbstractDict ? weights : Dict{String,Float64}(weights)
     n_files = length(files)
     file_weights = Vector{Float64}(undef, n_files)
     for i in 1:n_files
         f = String(files[i])
-        w = get(weights, f, default_weight)
+        w = Float64(get(weight_map, f, default_weight))
         (isfinite(w) && w > 0.0) ||
             throw(ArgumentError("Weight for '$(f)' must be positive and finite, got $(w)."))
         file_weights[i] = w

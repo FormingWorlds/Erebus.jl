@@ -1370,7 +1370,8 @@ end
                 ["fast1.jl", "fast2.jl", "heavy1.jl", "heavy2.jl"]
 
             # Every weighted filename in DEFAULT_TEST_WEIGHTS exists in test/
-            for fname in keys(sharding_mod.DEFAULT_TEST_WEIGHTS)
+            default_weight_map = Dict(sharding_mod.DEFAULT_TEST_WEIGHTS)
+            for fname in keys(default_weight_map)
                 @test isfile(joinpath(repo_root, "test", fname))
             end
 
@@ -1423,11 +1424,8 @@ end
             # Weighted LPT balance on 7 shards stays tightly balanced
             weights_7 = [
                 sum(
-                    get(
-                        sharding_mod.DEFAULT_TEST_WEIGHTS,
-                        f,
-                        sharding_mod.DEFAULT_FAST_TEST_WEIGHT,
-                    ) for f in sharding_mod.select_test_shard(sample_files, "$(k)/7")
+                    get(default_weight_map, f, sharding_mod.DEFAULT_FAST_TEST_WEIGHT) for
+                    f in sharding_mod.select_test_shard(sample_files, "$(k)/7")
                 ) for k in 1:7
             ]
             @test maximum(weights_7) / minimum(weights_7) < 1.15
