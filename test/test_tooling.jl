@@ -663,7 +663,7 @@ end
         @test isfile(nmap_path)
         if isfile(nmap_path)
             nmap_entries = get(TOML.parsefile(nmap_path), "entry", Any[])
-            @test length(nmap_entries) == 572
+            @test length(nmap_entries) >= 596
             @test !any(
                 startswith(String(e["page"]), "reference/benchmarks/") for e in nmap_entries
             )

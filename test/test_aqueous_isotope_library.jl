@@ -29,8 +29,8 @@ using Test
     t_20 = compute_brine_liquidus_temperature(0.20)
     @test isapprox(t_pure - t_05, 3.05; atol=0.20)
     @test isapprox(t_pure - t_10, 6.56; atol=0.20)
-    @test isapprox(t_pure - t_15, 10.92; atol=0.25)
-    @test isapprox(t_pure - t_20, 16.46; atol=0.25)
+    @test isapprox(t_pure - t_15, 10.92; atol=0.20)
+    @test isapprox(t_pure - t_20, 16.46; atol=0.20)
     # Linear-in-w liquidus (21.6 * 0.10 / 0.2369 = 9.118 K depression) overstates 10 wt% depression by > 2.4 K
     @test 2.4 < abs((t_pure - t_10) - 9.11777) < 2.7
 

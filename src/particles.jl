@@ -4993,6 +4993,7 @@ bilinear weights, also under the spherical metric.
     - fixed: Bool mask of the P nodes with a fixed temperature, or `nothing`; `DT` does
       not change there, so the relaxation heat of those nodes is boundary heat
     - rho_ice_val: frozen pore-ice density below `tmfluidphase` [kg/m³]
+    - tmfluidphase: effective pore-fluid liquidus (melting threshold) temperature [K]
 
 # Returns
 

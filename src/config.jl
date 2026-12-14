@@ -3382,7 +3382,9 @@ Return effective surface cryogenic ice-sealing temperature [K] for venting bound
 When `cfg.thermodynamics.brine_freezing_active` is `true`, returns
 `min(cfg.venting.t_freeze, effective_fluid_melting_temperature(cfg.thermodynamics))` so
 liquid sub-zero pore brines are not sealed as frozen ice above the brine liquidus while any
-lower user-specified `venting.t_freeze` remains preserved.
+lower user-specified `venting.t_freeze` remains preserved (at `w_salt_brine = 0.0`, this
+aligns the surface seal with `tmfluidphase`, `273.0 K` by default, and stays continuous for
+`w_salt_brine >= 0`).
 
 $(SIGNATURES)
 
