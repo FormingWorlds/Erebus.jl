@@ -156,11 +156,15 @@ Grid resolution and domain dimensions are configured per simulation run and cons
 | `f_fe` | `Float64` | `1.957e+24` | atoms/kg | Abundance of 56Fe atoms per unit mass | $> 0$ |
 | `t_half_fe` | `Float64` | `8.2635e+13` | s | 60Fe half-life (2.62 Myr) | $> 0$ |
 | `tmsolidphase` | `Float64` | `1400.0` | K | Silicate rock solidus temperature | $> \text{tmfluidphase}$ |
-| `tmfluidphase` | `Float64` | `273.0` | K | Water ice melting temperature | $> 0$ |
+| `tmfluidphase` | `Float64` | `273.0` | K | Pure-water ice melting temperature (`T_melt_eff` equals `tmfluidphase` when `brine_freezing_active = false`, or the saline-brine liquidus when `true`) | $> 0$ |
+| `brine_freezing_active` | `Bool` | `false` | - | Enable saline-brine liquidus freezing-point depression across pore-ice fusion, pore-fluid ice/liquid viscosity step, Darcy dry-water resistance, silicate hydration, and surface venting ice sealing (transport properties and fusion latent heat above `T_melt_eff` keep pure-water values; see [Saline-Brine Freezing-Point Depression](../explanations/hydration_and_hydrothermal.md#Saline-Brine-Freezing-Point-Depression-and-Alkaline-Pore-Fluids)) | `true` / `false` |
+| `w_salt_brine` | `Float64` | `0.0` | - | Dissolved salt mass fraction in the aqueous `H2O + salt` pore fluid when `brine_freezing_active = true` | $\in [0, 1]$ |
+| `T_eutectic_brine` | `Float64` | `251.55` | K | Salt-brine eutectic temperature floor (nahcolite $\mathrm{NaHCO_3}$ + hydrohalite $\mathrm{NaCl\cdot 2H_2O}$ + ice at $-21.6\ ^\circ\text{C}$) | $> 0$; $\le \text{tmfluidphase}$ when `brine_freezing_active = true` |
+| `w_eutectic_brine` | `Float64` | `0.2369` | - | Eutectic dissolved salt mass fraction in `0.127 mol/kg NaHCO3 + 5.13 mol/kg NaCl` | $\in (0, 1)$ |
 | `Lᶠ` | `Float64` | `333.55e+3` | J/kg | Latent heat of melting for water ice | $> 0$ |
-| `rho_ice` | `Float64` | `1000.0` | $\text{kg/m}^3$ | Frozen pore-ice density below `tmfluidphase` (sets pore-ice mass, frozen-pore heat capacity, and pore-ice molar volume in hydration; default matches liquid water for mass continuity at melting) | $> 0$ |
-| `ice_latent_heat` | `Bool` | `true` | - | Enable pore-ice latent heat sink over `[tmfluidphase, tmfluidphase + dT_ice]` and require `T > tmfluidphase + dT_ice` for silicate hydration (inactive with `porosity.model = :henke2012`) | `true` / `false` |
-| `dT_ice` | `Float64` | `2.0` | K | Temperature width of pore-ice melting band above `tmfluidphase` | $> 0$; with `ice_latent_heat = true`, `tmfluidphase + dT_ice < tmsolidphase` |
+| `rho_ice` | `Float64` | `1000.0` | $\text{kg/m}^3$ | Frozen pore-ice density below `T_melt_eff` (sets pore-ice mass, frozen-pore heat capacity, and pore-ice molar volume in hydration; default matches liquid water for mass continuity at melting) | $> 0$ |
+| `ice_latent_heat` | `Bool` | `true` | - | Enable pore-ice latent heat sink over `[T_melt_eff, T_melt_eff + dT_ice]` (where `T_melt_eff` is `effective_fluid_melting_temperature`) and require `T > T_melt_eff + dT_ice` for silicate hydration (inactive with `porosity.model = :henke2012`) | `true` / `false` |
+| `dT_ice` | `Float64` | `2.0` | K | Temperature width of pore-ice melting band `[T_melt_eff, T_melt_eff + dT_ice]` | $> 0$; with `ice_latent_heat = true`, `tmfluidphase + dT_ice < tmsolidphase` |
 | `phim0` | `Float64` | `0.2` | - | Standard reference porosity | $\in (0, 1)$ |
 | `thermal_buoyancy` | `Bool` | `true` | - | Enable temperature-dependent fluid thermal buoyancy in Darcy flow | `true` / `false` |
 | `fluid_viscosity_mode` | `Symbol` | `:arrhenius` | - | Pore fluid viscosity calculation mode | `:arrhenius` / `:constant` |

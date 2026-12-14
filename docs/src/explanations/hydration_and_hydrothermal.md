@@ -2,12 +2,14 @@
 
 Accreted water ice buffers early radiogenic warming while it melts near 273 K.
 Liquid pore water then hydrates anhydrous olivine and pyroxene into hydrous serpentine minerals and carries heat outward through porous rock by buoyant Darcy flow.
-This chapter covers five coupled hydrous interior processes ([Model Overview](model_overview.md)):
+This chapter covers seven hydrous interior and aqueous geochemical processes ([Model Overview](model_overview.md)):
 - Conservative pore-ice melting and thermally activated liquid-water viscosity.
 - Reversible olivine-serpentine hydration and dehydration reactions.
 - Kozeny-Carman porous permeability and Terzaghi pore-pressure consolidation.
 - Tensile hydrofracture permeability opening and surface drainage.
 - Subgrid Rayleigh-Darcy and open-water hydrothermal heat transport.
+- Sub-zero saline-brine freezing-point depression and alkaline pore-fluid pH buffering.
+- Equilibrium oxygen, carbon, and magnesium stable-isotope fractionations for post-processing.
 
 Coupled conservation laws appear in [Governing Equations](governing_equations.md), and dry cold pressing and hot sintering (mutually exclusive with liquid pore water) appear in [Porosity: Cold Pressing & Hot Sintering](porosity_sintering.md).
 
@@ -33,7 +35,7 @@ At 20 % porosity, melting pore ice absorbs $6.67\times 10^7\;\text{J/m}^3$ regar
 
 ### Temperature-Dependent Pore-Water Viscosity and Thermal Buoyancy
 
-Below 273 K, frozen pore ice is assigned a high solid-like viscosity ($10^{12}\;\text{Pa}\cdot\text{s}$) that shuts off Darcy percolation.
+Below 273 K (or below the saline-brine liquidus when `thermodynamics.brine_freezing_active = true`; see [Saline-Brine Freezing-Point Depression](#Saline-Brine-Freezing-Point-Depression-and-Alkaline-Pore-Fluids)), frozen pore ice is assigned a high solid-like viscosity ($10^{12}\;\text{Pa}\cdot\text{s}$) that shuts off Darcy percolation.
 Once melted above 273 K, liquid water thins exponentially with temperature under an Arrhenius activation law ([Hubmann, 2022](../reference/bibliography.md#Primary-References)) while thermal expansion lowers water density, driving buoyant hydrothermal plumes ([Young et al., 1999](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport); [Travis and Schubert, 2005](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport)):
 
 $$\eta_f(T) = \mathrm{clamp}\!\left(\eta_{f0}\exp\!\left[\frac{E_a}{R_\mathrm{gas}}\left(\frac{1}{T} - \frac{1}{T_0}\right)\right],\,\eta_\min,\,\eta_\max\right)$$
@@ -147,3 +149,60 @@ Five safeguards prevent double counting or numerical oscillation when subgrid hy
     Regularizations use radial gravity $g(r) = g_\mathrm{surf}(r/R_\mathrm{planet})$ inside the body (`dynamic_gravity = true`, fallback `gravity = 0.5 m/s^2`), aquifer thickness $H_\mathrm{eff} = \mathrm{clamp}(R_\mathrm{planet} - r_\mathrm{core}, 100, 10000)\;\text{m}$ (`dynamic_layer_depth = true`), quadratic ramp $w_{T,\mathrm{hyd}} = \mathrm{clamp}(\Delta T/5.0, 0, 1)^2$ (`dT_min = 5.0 K`, conductivity bounds `[1e-3, 1e6] W/(m K)`), cell-Peclet weight $w_\mathrm{res} = \mathrm{clamp}(Pe_\mathrm{cell}/2.0, 0, 1)$ from $Pe_\mathrm{cell} = |\mathbf{q}_D|\min(\Delta x, \Delta y)\rho_f c_{p,f}/k_\mathrm{cond}$ (`Pe_crit = 2.0`), and Picard memory `k_hydro_m` (`picard_damping = 0.5`, reset to $0$ whenever subfreezing, inside the core, or in sticky air).
 
 **Where this is checked.** `test/test_hydrothermal_convection.jl` and [Hydrothermal Convection & Spherical Cell Flow](../validation/hydrothermal_flow.md).
+
+
+---
+
+## Saline-Brine Freezing-Point Depression and Alkaline Pore Fluids
+
+### Sub-Zero Liquidus Depression and Alkaline pH Regime
+
+Dissolved chloride and bicarbonate salts lower the freezing temperature of pore water below 273 K.
+Sub-zero liquid brines allow silicate hydration and carbonate precipitation to continue in cold outer shells ([Marion, 2001](../reference/bibliography.md#Aqueous-Geochemistry-and-Stable-Isotope-Fractionation); [Matsumoto et al., 2024](../reference/bibliography.md#Aqueous-Geochemistry-and-Stable-Isotope-Fractionation); [Bhattacharjee et al., 2026](../reference/bibliography.md#Aqueous-Geochemistry-and-Stable-Isotope-Fractionation)).
+When `thermodynamics.brine_freezing_active = true` (default `false`), the 2-D solver follows a concave liquidus curve down to the sodium-bicarbonate-chloride-ice (`NaHCO3-NaCl-H2O`) eutectic floor at 251.55 K:
+
+$$T_\mathrm{liq}(w_\mathrm{salt}) = T_\mathrm{pure} - \left(0.78\,u + 0.22\,u^2\right)\left(T_\mathrm{pure} - T_\mathrm{eut,brine}\right), \qquad u = \min\!\left(\frac{w_\mathrm{salt}/(1 - w_\mathrm{salt})}{w_\mathrm{eut}/(1 - w_\mathrm{eut})},\,1\right)$$
+
+Here $T_\mathrm{liq}$ is the brine liquidus temperature in K, $w_\mathrm{salt} \in [0, 1]$ is the dissolved salt mass fraction in the aqueous fluid, $u \in [0, 1]$ is the salt-to-water mass ratio divided by its eutectic value (0 for pure water, 1 at the eutectic), $T_\mathrm{pure}$ is the pure-ice melting temperature (`tmfluidphase`), and $T_\mathrm{eut,brine} = 251.55\;\text{K}$ at $w_\mathrm{eut} = 0.2369$ ([Marion, 2001](../reference/bibliography.md#Aqueous-Geochemistry-and-Stable-Isotope-Fractionation)).
+At $w_\mathrm{salt} = 0.10$ and `tmfluidphase = 273.0 K`, the liquidus drops to $266.41\;\text{K}$ and forward hydration starts above $268.41\;\text{K}$.
+Inside the 2-D solver, $T_\mathrm{liq}$ shifts pore-ice latent heat, liquid-water viscosity, Darcy dry-water resistance, and silicate hydration, while lowering the surface venting seal to $\min(T_\mathrm{freeze,vent}, T_\mathrm{liq})$.
+It stays decoupled from the ammonia-water helper in [Outgassing, Cryogenic Venting & Escape](degassing_and_venting.md).
+
+For post-processing outside the 2-D loop, `evaluate_ci_fluid_ph` interpolates a straight line between the mineral-buffered $W/R = 1$ values of [Zolotov (2012)](../reference/bibliography.md#Aqueous-Geochemistry-and-Stable-Isotope-Fractionation) (10.5 at 298.15 K to 8.7 at 423.15 K), returning `NaN` once hydration exhausts free liquid at $W/R \le 0.13$.
+
+!!! details "Configuration defaults, ammonia decoupling, and subgrid convection"
+    Defaults in `[thermodynamics]` ([Configuration Schema](../reference/config_schema.md#thermodynamics)) are `brine_freezing_active = false`, `w_salt_brine = 0.0`, `T_eutectic_brine = 251.55`, and `w_eutectic_brine = 0.2369` (`0.127 mol/kg NaHCO3 + 5.13 mol/kg NaCl`).
+    Enabling both `brine_freezing_active` and `volatile_mixture.active` (`X_ice_NH3 > 0`) warns that 2-D fusion uses $T_\mathrm{liq}$ while `compute_mixture_freezing_point` stays standalone (optional `T_eutectic_solute`).
+    Grid-scale Darcy flow convects above $T_\mathrm{liq}$, whereas subgrid Nusselt enhancement uses `hydrothermal.T_surface_ref` (`273.15 K`).
+    Helper `evaluate_ci_fluid_ph` throws `DomainError` outside `[298.15, 423.15] K` unless `allow_extrapolation = true` (`[240.0, 523.15] K`).
+
+**Known limit.** Between 5 and 20 wt % salt, $T_\mathrm{liq}$ matches the measured binary `NaCl-H2O` liquidus ([Hall et al., 1988](../reference/bibliography.md#Aqueous-Geochemistry-and-Stable-Isotope-Fractionation)) within `0.20` K.
+Below $T_\mathrm{liq}$, the 2-D solver treats pores as frozen and places the 2 K pure-ice fusion ramp at $T_\mathrm{liq}$ with pure-water latent heat and transport properties rather than resolving coexisting ice and brine down to $T_\mathrm{eut,brine}$.
+
+**Where this is checked.** `test/test_aqueous_isotope_library.jl`.
+
+### Equilibrium Carbonate, Silicate, and Carbon-Species Isotope Fractionations
+
+Secondary carbonates, magnetite, and serpentine record the oxygen, carbon, and magnesium isotope compositions of parent-body fluids ([Guo and Eiler, 2007](../reference/bibliography.md#Aqueous-Geochemistry-and-Stable-Isotope-Fractionation); [Kita et al., 2024](../reference/bibliography.md#Aqueous-Geochemistry-and-Stable-Isotope-Fractionation); [Yoshimura et al., 2024](../reference/bibliography.md#Aqueous-Geochemistry-and-Stable-Isotope-Fractionation); [Bhattacharjee et al., 2026](../reference/bibliography.md#Aqueous-Geochemistry-and-Stable-Isotope-Fractionation)).
+Four quantities report these compositions in permil ($\text{‰}$):
+- Heavy-to-light ratio $R$ defines $\alpha_{A\text{-}B} = R_A / R_B$, reported as $1000\ln\alpha_{A\text{-}B}$ (positive when phase $A$ prefers the heavy isotope).
+- Delta notation measures enrichment against standard $R_\mathrm{std}$ via $\delta = (R_\mathrm{sample}/R_\mathrm{std} - 1)\times 1000$.
+- Triple-oxygen exponent $\theta_{A\text{-}B} = \ln{}^{17}\alpha_{A\text{-}B}/\ln{}^{18}\alpha_{A\text{-}B}$ links $^{17}\mathrm{O}/^{16}\mathrm{O}$ and $^{18}\mathrm{O}/^{16}\mathrm{O}$ fractionation.
+- Anomaly $\Delta^{17}\mathrm{O}$ uses linear $\delta^{17}\mathrm{O} - 0.52\,\delta^{18}\mathrm{O}$ ([Clayton et al., 1991](../reference/bibliography.md#Aqueous-Geochemistry-and-Stable-Isotope-Fractionation)), logarithmic $1000[\ln(1 + \delta^{17}\mathrm{O}/1000) - \beta\ln(1 + \delta^{18}\mathrm{O}/1000)]$ ($\beta = 0.528$; [Young et al., 2016](../reference/bibliography.md#Aqueous-Geochemistry-and-Stable-Isotope-Fractionation)), or power-law $[(1 + \delta^{17}\mathrm{O}/1000)/(1 + \delta^{18}\mathrm{O}/1000)^\lambda - 1]\times 1000$ ($\lambda = 0.5164$; [Santrock et al., 1985](../reference/bibliography.md#Aqueous-Geochemistry-and-Stable-Isotope-Fractionation)).
+
+Low-order calibrations follow inverse-temperature curves:
+
+$$1000\ln\alpha_{A\text{-}B}(T) = A\frac{10^6}{T^2} + B\frac{10^3}{T} + C$$
+
+Here $T$ is temperature in K and $(A, B, C)$ are pair constants.
+Other models evaluate $10^3/T$ or $10^6/T^2$ polynomials, linear Celsius fits for dissolved inorganic carbon (DIC: $\mathrm{CO_2(aq)}$, $\mathrm{HCO_3^-}$, $\mathrm{CO_3^{2-}}$), or $1/T^2$ interpolation on density-functional theory (DFT) tables with a 5 K step.
+Routines enforce calibrated bounds by default (`allow_extrapolation = false`); `allow_extrapolation = true` extends $1/T^2$ laws to 240 K (`:horita2014` $^{13}\mathrm{C}$ to `[240, 623.15] K`, `:species_sum` DIC linearly over `[240, 350] K`), whereas `:chacko2008`, `:deines2004`, `:saccocia2009`, and `:seawater_fit` never extrapolate.
+
+!!! details "Calibrated isotope systems, sign corrections, and non-extrapolable guards"
+    - **Carbonate $^{18}\mathrm{O}/^{16}\mathrm{O}$ and $\theta$:** `carbonate_water_18O_fractionation` and `carbonate_mineral_18O_fractionation` provide `:zheng1999` (`39.10`, `31.79` permil dolomite-water at 273.15 K, 298.15 K; `:zheng1999_qtz` on `carbonate_mineral_18O_fractionation` gives `4.44` permil calcite-aragonite at 298.15 K; [Zheng, 1999](../reference/bibliography.md#Aqueous-Geochemistry-and-Stable-Isotope-Fractionation)), `:horita2014` ([Horita, 2014](../reference/bibliography.md#Aqueous-Geochemistry-and-Stable-Isotope-Fractionation)), `:bhattacharjee2025` with `carbonate_water_triple_O_theta` ([Bhattacharjee et al., 2025](../reference/bibliography.md#Aqueous-Geochemistry-and-Stable-Isotope-Fractionation)), and `:chacko2008` (`[273.15, 403.15] K` vs water, `[273.15, 1273.15] K` inter-carbonate; [Chacko and Deines, 2008](../reference/bibliography.md#Aqueous-Geochemistry-and-Stable-Isotope-Fractionation)).
+    - **Serpentine and $\mathrm{CO_2(g)}$ $^{18}\mathrm{O}/^{16}\mathrm{O}$:** `serpentine_water_18O_fractionation` provides `:wenner1971` (`12.50`, `8.47` permil at 301.15 K, 344.15 K; [Wenner and Taylor, 1971](../reference/bibliography.md#Aqueous-Geochemistry-and-Stable-Isotope-Fractionation)) and `:saccocia2009` (`[523.15, 723.15] K`; [Saccocia et al., 2009](../reference/bibliography.md#Aqueous-Geochemistry-and-Stable-Isotope-Fractionation)), plus `co2_water_18O_fractionation` and `co2_water_triple_O_theta`.
+    - **Carbon-13 and magnesium-26:** `carbonate_co2_13C_fractionation` fixes an inverted CaltechDATA column header for [Bhattacharjee et al. (2025)](../reference/bibliography.md#Aqueous-Geochemistry-and-Stable-Isotope-Fractionation) (matching Fig. 5b); `carbonate_mineral_13C_fractionation` uses [Deines (2004)](../reference/bibliography.md#Aqueous-Geochemistry-and-Stable-Isotope-Fractionation) and [Deines (2005)](../reference/bibliography.md#Aqueous-Geochemistry-and-Stable-Isotope-Fractionation) (siderite $C_1 = -2.82764$); `dic_co2_13C_fractionation` at 296.35 K gives `7.82` (`:species_sum`) and `8.09` (`:seawater_fit`) permil for `output = :epsilon` (`7.79` permil default `:ln_alpha`; [Zhang et al., 1995](../reference/bibliography.md#Aqueous-Geochemistry-and-Stable-Isotope-Fractionation)); `gas_carbon_13C_fractionation` pairs 253 K, 291 K anchors (`103.3`, `84.5`, `82.7`, `67.3` permil; [Bhattacharjee et al., 2026](../reference/bibliography.md#Aqueous-Geochemistry-and-Stable-Isotope-Fractionation)) with [Richet et al. (1977)](../reference/bibliography.md#Aqueous-Geochemistry-and-Stable-Isotope-Fractionation); `carbonate_mg_26Mg_fractionation` adds `:yoshimura2024` dolomite ([Yoshimura et al., 2024](../reference/bibliography.md#Aqueous-Geochemistry-and-Stable-Isotope-Fractionation)).
+
+**Known limit.** Model `:yoshimura2024` scales one 298.15 K anchor as $(298.15/T)^2$ (`[273.15, 423.15] K`), `:bhattacharjee2026` interpolates two anchors (`[253, 350] K`), and unscaled `:bhattacharjee2025` dolomite $^{18}\mathrm{O}$ lies 3.5 to 5.2 permil below `:horita2014`.
+
+**Where this is checked.** `test/test_aqueous_isotope_library.jl`.

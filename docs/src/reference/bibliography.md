@@ -757,3 +757,96 @@ The mathematical foundations, constitutive formulations, and numerical technique
 - **Crameri, F., Schmeling, H., Golabek, G. J., Duretz, T., Orendt, R., Buiter, S. J. H., May, D. A., Kaus, B. J. P., Gerya, T. V., & Tackley, P. J. (2012)**. A comparison of numerical surface topography calculations in geodynamic modelling: an evaluation of the 'sticky air' method. *Geophysical Journal International*, 189(1), 38-54.  
   [https://doi.org/10.1111/j.1365-246X.2012.05388.x](https://doi.org/10.1111/j.1365-246X.2012.05388.x)  
   *Benchmark evaluation of low-viscosity sticky-air layers as traction-free internal planetary surfaces.*
+
+
+---
+
+## Aqueous Geochemistry and Stable Isotope Fractionation
+
+- **Bhattacharjee, S., Patel, A., Asimow, P. D., & Eiler, J. M. (2025)**. Equilibrium carbon, magnesium and position-specific oxygen isotope fractionations in the magnesium carbonate-water-$\text{CO}_2$ system. *Geochimica et Cosmochimica Acta*, 409, 212-229.  
+  [https://doi.org/10.1016/j.gca.2025.09.026](https://doi.org/10.1016/j.gca.2025.09.026)  
+  *First-principles density-functional perturbation theory calculations of equilibrium $^{18}\text{O}/^{16}\text{O}$, triple-oxygen $\theta$, $^{13}\text{C}/^{12}\text{C}$, and $^{26}\text{Mg}/^{24}\text{Mg}$ fractionations across anhydrous, hydrous, and amorphous magnesium carbonates.*
+
+- **Bhattacharjee, S., Thakur, H., Manilal, V., Kita, N., Guan, Y., Hammett, M., Wostbrock, J. A. G., Wittmann, A., Kitajima, K., Garvie, L. A. J., & Grewal, D. S. (2026)**. CI chondrite carbonates record redox-controlled fluid evolution. *Science Advances*, 12, eaeg2831.  
+  [https://doi.org/10.1126/sciadv.aeg2831](https://doi.org/10.1126/sciadv.aeg2831)  
+  *Coupled in situ carbon-oxygen isotope and $\text{Mn}$-$\text{Fe}$ systematics of dolomite and breunnerite in CI chondrite Oued Chebeika 002, including low-temperature $\text{CO}_2$-$\text{CO}$ and $\text{CO}_2$-$\text{CH}_4$ density-functional fractionation anchors at $253$ and $291\ \text{K}$.*
+
+- **Chacko, T., & Deines, P. (2008)**. Theoretical calculation of oxygen isotope fractionation factors in carbonate systems. *Geochimica et Cosmochimica Acta*, 72(15), 3642-3660.  
+  [https://doi.org/10.1016/j.gca.2008.06.001](https://doi.org/10.1016/j.gca.2008.06.001)  
+  *Statistical-mechanical reduced partition function ratios ($^{18}\beta$) for trigonal and orthorhombic carbonate minerals and gaseous $\text{CO}_2$ above $273.15\ \text{K}$.*
+
+- **Clayton, R. N., Mayeda, T. K., Goswami, J. N., & Olsen, E. J. (1991)**. Oxygen isotope studies of ordinary chondrites. *Geochimica et Cosmochimica Acta*, 55(8), 2317-2337.  
+  [https://doi.org/10.1016/0016-7037(91)90107-G](https://doi.org/10.1016/0016-7037(91)90107-G)  
+  *Linear terrestrial mass-fractionation reference definition $\Delta^{17}\text{O} = \delta^{17}\text{O} - 0.52\,\delta^{18}\text{O}$ for meteoritic oxygen-isotope reservoirs.*
+
+- **Deines, P. (2004)**. Carbon isotope effects in carbonate systems. *Geochimica et Cosmochimica Acta*, 68(12), 2659-2679.  
+  [https://doi.org/10.1016/j.gca.2003.12.002](https://doi.org/10.1016/j.gca.2003.12.002)  
+  *Theoretical carbon-13 reduced partition function ratios across calcite-, dolomite-, and aragonite-structure carbonates from $275$ to $4000\ \text{K}$.*
+
+- **Deines, P. (2005)**. Erratum to Peter Deines (2004) "Carbon isotope effects in carbonate systems" [Geochimica et Cosmochimica Acta 68, 2659-2679]. *Geochimica et Cosmochimica Acta*, 69(21), 5143-5144.  
+  [https://doi.org/10.1016/j.gca.2005.03.047](https://doi.org/10.1016/j.gca.2005.03.047)  
+  *Corrected polynomial coefficient $C_1 = -2.82764$ for the carbon-13 reduced partition function ratio of siderite.*
+
+- **Grewal, D. S., & Zhang, Z. (2026)**. Beyond the Urey-Craig diagram: a ternary framework for iron redox evolution during aqueous alteration. *Geochimica et Cosmochimica Acta*, 432, 126-134.  
+  [https://doi.org/10.1016/j.gca.2026.08.036](https://doi.org/10.1016/j.gca.2026.08.036)  
+  *Ternary $\text{Fe}^0$-$\text{FeS}$-$\text{Fe}_{\text{ox}}$ mass-balance framework separating sulfide-locked iron from oxidizable non-sulfide iron across carbonaceous chondrite groups.*
+
+- **Guo, W., & Eiler, J. M. (2007)**. Temperatures of aqueous alteration and evidence for methane generation on the parent bodies of the CM chondrites. *Geochimica et Cosmochimica Acta*, 71(22), 5565-5575.  
+  [https://doi.org/10.1016/j.gca.2007.07.029](https://doi.org/10.1016/j.gca.2007.07.029)  
+  *Carbonate clumped-isotope thermometry ($20$ to $71\ ^\circ\text{C}$), silicate-hydration triple-oxygen mass balance, and methanogenesis Rayleigh fractionation in CM chondrites.*
+
+- **Hall, D. L., Sterner, S. M., & Bodnar, R. J. (1988)**. Freezing point depression of $\text{NaCl}$-$\text{KCl}$-$\text{H}_2\text{O}$ solutions. *Economic Geology*, 83(1), 197-202.  
+  [https://doi.org/10.2113/gsecongeo.83.1.197](https://doi.org/10.2113/gsecongeo.83.1.197)  
+  *Experimental calibration of the concave ice-liquidus freezing-point depression curve across dilute to eutectic $\text{NaCl}$-$\text{H}_2\text{O}$ salinities.*
+
+- **Horita, J. (2014)**. Oxygen and carbon isotope fractionation in the system dolomite-water-$\text{CO}_2$ to elevated temperatures. *Geochimica et Cosmochimica Acta*, 129, 111-124.  
+  [https://doi.org/10.1016/j.gca.2013.12.027](https://doi.org/10.1016/j.gca.2013.12.027)  
+  *Experimental hydrothermal calibrations of dolomite-water and calcite-water $^{18}\text{O}/^{16}\text{O}$ and $\text{CO}_2$-dolomite $^{13}\text{C}/^{12}\text{C}$ fractionation factors.*
+
+- **Kita, N. T., Kitajima, K., Nagashima, K., Kawasaki, N., Sakamoto, N., Fujiya, W., Abe, M., Okada, T., Yada, T., Nishimura, M., Yogata, K., Miyazaki, A., Nakato, A., Kumagai, K., Hatakeda, K., Miyazaki, Y., Yurimoto, H., Alexander, C. M. O'D., & Young, E. D. (2024)**. Disequilibrium oxygen isotope distribution among aqueously altered minerals in Ryugu asteroid returned samples. *Meteoritics & Planetary Science*, 59(8), 2097-2116.  
+  [https://doi.org/10.1111/maps.14163](https://doi.org/10.1111/maps.14163)  
+  *In situ SIMS triple-oxygen isotope analyses of magnetite, dolomite, and breunnerite in Ryugu returned samples A0058 and C0002.*
+
+- **Marion, G. M. (2001)**. Carbonate mineral solubility at low temperatures in the $\text{Na}$-$\text{K}$-$\text{Mg}$-$\text{Ca}$-$\text{H}$-$\text{Cl}$-$\text{SO}_4$-$\text{OH}$-$\text{HCO}_3$-$\text{CO}_3$-$\text{CO}_2$-$\text{H}_2\text{O}$ system. *Geochimica et Cosmochimica Acta*, 65(12), 1883-1896.  
+  [https://doi.org/10.1016/S0016-7037(00)00588-3](https://doi.org/10.1016/S0016-7037(00)00588-3)  
+  *Pitzer electrolyte model and experimental eutectic calibrations for sub-zero chloride-bicarbonate-carbonate brines down to $-21.6\ ^\circ\text{C}$ ($251.55\ \text{K}$).*
+
+- **Matsumoto, T., Noguchi, T., Miyake, A., Igami, Y., Haruta, M., Seto, Y., Miyahara, M., Tomioka, N., Saito, H., Hata, S., Araoka, D., Yurimoto, H., Nakamura, T., Yabuta, H., Naraoka, H., Okazaki, R., Sakamoto, K., Tachibana, S., Watanabe, S., & Tsuda, Y. (2024)**. Sodium carbonates on Ryugu as evidence of highly saline water in the outer Solar System. *Nature Astronomy*, 8(12), 1536-1543.  
+  [https://doi.org/10.1038/s41550-024-02418-1](https://doi.org/10.1038/s41550-024-02418-1)  
+  *Identification of natron and halite precipitates on asteroid Ryugu demonstrating late-stage brine concentration by cryogenic freezing or evaporation.*
+
+- **Richet, P., Bottinga, Y., & Javoy, M. (1977)**. A review of hydrogen, carbon, nitrogen, oxygen, sulphur, and chlorine stable isotope fractionation among gaseous molecules. *Annual Review of Earth and Planetary Sciences*, 5, 65-110.  
+  [https://doi.org/10.1146/annurev.ea.05.050177.000433](https://doi.org/10.1146/annurev.ea.05.050177.000433)  
+  *Spectroscopic anharmonic reduced partition function ratios for gaseous $\text{CO}_2$, $\text{CO}$, and $\text{CH}_4$ from $0$ to $1300\ ^\circ\text{C}$.*
+
+- **Saccocia, P. J., Seewald, J. S., & Shanks, W. C. (2009)**. Oxygen and hydrogen isotope fractionation in serpentine-water and talc-water systems from $250$ to $450\ ^\circ\text{C}$, $50\ \text{MPa}$. *Geochimica et Cosmochimica Acta*, 73(22), 6789-6804.  
+  [https://doi.org/10.1016/j.gca.2009.07.036](https://doi.org/10.1016/j.gca.2009.07.036)  
+  *Experimental hydrothermal calibration of serpentine-water $^{18}\text{O}/^{16}\text{O}$ fractionation across $523.15$ to $723.15\ \text{K}$.*
+
+- **Santrock, J., Studley, S. A., & Hayes, J. M. (1985)**. Isotopic analyses based on the mass spectrum of carbon dioxide. *Analytical Chemistry*, 57(7), 1444-1448.  
+  [https://doi.org/10.1021/ac00284a060](https://doi.org/10.1021/ac00284a060)  
+  *Power-law oxygen-17 mass-fractionation exponent ($\lambda = 0.5164$) used in meteoritic carbonate and water triple-oxygen reductions.*
+
+- **Wenner, D. B., & Taylor, H. P. (1971)**. Temperatures of serpentinization of ultramafic rocks based on $\text{O}^{18}/\text{O}^{16}$ fractionation between coexisting serpentine and magnetite. *Contributions to Mineralogy and Petrology*, 32(3), 165-185.  
+  [https://doi.org/10.1007/BF00643332](https://doi.org/10.1007/BF00643332)  
+  *Empirical low-temperature serpentine-water $^{18}\text{O}/^{16}\text{O}$ fractionation relationship applied to chondritic silicate hydration.*
+
+- **Yoshimura, T., Araoka, D., Naraoka, H., Takano, Y., Ogawa, N. O., Yoshikawa, M., Saiki, T., Tanaka, S., Terui, F., Nakazawa, S., Okazaki, R., Sakamoto, K., Yabuta, H., Yurimoto, H., Nakamura, T., Noguchi, T., Tachibana, S., Watanabe, S., Tsuda, Y., & Ohkouchi, N. (2024)**. Breunnerite grain and magnesium isotope chemistry reveal cation partitioning during aqueous alteration of asteroid Ryugu. *Nature Communications*, 15(1), 6809.  
+  [https://doi.org/10.1038/s41467-024-50814-y](https://doi.org/10.1038/s41467-024-50814-y)  
+  *Magnesium-isotope fractionation and cation drawdown across phyllosilicate, dolomite, and breunnerite precipitation on Ryugu.*
+
+- **Young, E. D., Kohl, I. E., Warren, P. H., Rubie, D. C., Jacobson, S. A., & Morbidelli, A. (2016)**. Oxygen isotopic evidence for vigorous mixing during the Moon-forming giant impact. *Science*, 351(6272), 493-496.  
+  [https://doi.org/10.1126/science.aad0525](https://doi.org/10.1126/science.aad0525)  
+  *High-precision logarithmic triple-oxygen reference slope ($\beta = 0.528$) for planetary silicate and fluid reservoirs.*
+
+- **Zhang, J., Quay, P. D., & Wilbur, D. O. (1995)**. Carbon isotope fractionation during gas-water exchange and dissolution of $\text{CO}_2$. *Geochimica et Cosmochimica Acta*, 59(1), 107-114.  
+  [https://doi.org/10.1016/0016-7037(95)91550-D](https://doi.org/10.1016/0016-7037(95)91550-D)  
+  *Experimental calibration of equilibrium $^{13}\text{C}/^{12}\text{C}$ enrichment factors between $\text{CO}_2(\text{g})$ and aqueous $\text{CO}_2(\text{aq})$, $\text{HCO}_3^-$, $\text{CO}_3^{2-}$, and seawater DIC.*
+
+- **Zheng, Y.-F. (1999)**. Oxygen isotope fractionation in carbonate and sulfate minerals. *Geochemical Journal*, 33(2), 109-126.  
+  [https://doi.org/10.2343/geochemj.33.109](https://doi.org/10.2343/geochemj.33.109)  
+  *Modified increment-method calculations of equilibrium $^{18}\text{O}/^{16}\text{O}$ fractionation factors across trigonal and orthorhombic carbonate minerals.*
+
+- **Zolotov, M. Yu. (2012)**. Aqueous fluid composition in CI chondritic materials: Chemical equilibrium assessments in closed systems. *Icarus*, 220(2), 713-729.  
+  [https://doi.org/10.1016/j.icarus.2012.05.036](https://doi.org/10.1016/j.icarus.2012.05.036)  
+  *Closed-system thermodynamic speciation of alkaline $\text{Na}$-$\text{Cl}$-$\text{HCO}_3$-$\text{CO}_3$ fluids and hydration dry-out limits in CI chondrite parent bodies.*

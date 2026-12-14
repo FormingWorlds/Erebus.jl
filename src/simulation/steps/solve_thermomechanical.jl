@@ -89,7 +89,7 @@ function _step_thermochemical_reaction!(
             cfg=cfg.reaction,
             backload_step1=false,
             dt_prev=dt_prev,
-            tmfluidphase=cfg.thermodynamics.tmfluidphase,
+            tmfluidphase=effective_fluid_melting_temperature(cfg.thermodynamics),
             rho_ice=cfg.thermodynamics.rho_ice,
             ice_latent_heat=cfg.thermodynamics.ice_latent_heat,
             dT_ice=cfg.thermodynamics.dT_ice,

@@ -5025,6 +5025,7 @@ function apply_subgrid_temperature_diffusion!(
     ktotalm=nothing,
     fixed=nothing,
     rho_ice_val::Real=ρH₂Oᶠ,
+    tmfluidphase::Real=tmfluidphase,
 )
     (isfinite(dsubgridt) && dsubgridt >= 0.0) ||
         throw(DomainError(dsubgridt, "dsubgridt must be finite and non-negative"))
@@ -5069,7 +5070,9 @@ function apply_subgrid_temperature_diffusion!(
         else
             total(
                 rhocpsolidm[tm[m]],
-                compute_rhocpfluidm(tkm[m], mode; rho_ice=rho_ice_val),
+                compute_rhocpfluidm(
+                    tkm[m], mode; tmfluidphase=tmfluidphase, rho_ice=rho_ice_val
+                ),
                 phim[m],
             )
         end
@@ -5078,7 +5081,11 @@ function apply_subgrid_temperature_diffusion!(
         elseif phi_dry !== nothing
             k_porous(compute_ksolidm(tkm[m], mode), phi_dry[m])
         else
-            ktotal(compute_ksolidm(tkm[m], mode), compute_kfluidm(tkm[m], mode), phim[m])
+            ktotal(
+                compute_ksolidm(tkm[m], mode),
+                compute_kfluidm(tkm[m], mode; tmfluidphase=tmfluidphase),
+                phim[m],
+            )
         end
         # time-relax δtkm difference
         δtkm *= (

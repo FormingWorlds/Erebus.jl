@@ -18,12 +18,13 @@ $(SIGNATURES)
 - `X_eutectic`: Eutectic ammonia composition fraction (default: 0.33).
 - `lambda_nh3`: Liquidus depression slope for ammonia [K] (default: derived from eutectic depression (T_freeze_pure - T_eutectic) / X_eutectic ≈ 294.39 K).
 - `lambda_solute`: Solute depression slope [K] (default: 50.0).
+- `T_eutectic_solute`: Optional salt-eutectic temperature floor [K] capping the solute depression term `lambda_solute * X_solute` at `T_freeze_pure - T_eutectic_solute` before applying ammonia depression (default: `nothing`).
 
 # Returns
 - `Float64`: Equilibrium freezing point temperature [K].
 
 # Raises
-- `DomainError`: If volatile fractions violate bounds [0, 1] or are NaN.
+- `DomainError`: If volatile fractions or salt-eutectic floor violate physical bounds or are NaN.
 """
 function compute_mixture_freezing_point(
     X_nh3::Real,
@@ -39,18 +40,137 @@ function compute_mixture_freezing_point(
         cfg.lambda_nh3_depression
     end,
     lambda_solute::Real=isnothing(cfg) ? 50.0 : cfg.lambda_solute_depression,
+    T_eutectic_solute::Union{Nothing,Real}=nothing,
 )::Float64
     (isnan(X_nh3) || !(0.0 <= X_nh3 <= 1.0)) &&
         throw(DomainError(X_nh3, "X_nh3 must be in [0, 1]"))
     (isnan(X_solute) || !(0.0 <= X_solute <= 1.0)) &&
         throw(DomainError(X_solute, "X_solute must be in [0, 1]"))
 
+    T_pure = Float64(T_freeze_pure)
+    dT_solute = Float64(lambda_solute) * Float64(X_solute)
+    if T_eutectic_solute !== nothing
+        T_eut_s = Float64(T_eutectic_solute)
+        (isfinite(T_eut_s) && 0.0 < T_eut_s <= T_pure) || throw(
+            DomainError(
+                T_eut_s, "T_eutectic_solute must be finite and in (0, T_freeze_pure]"
+            ),
+        )
+        dT_solute = min(dT_solute, T_pure - T_eut_s)
+    end
+
     floor_limit = max(Float64(T_eutectic), Float64(T_freeze_floor))
-    # Continuous liquidus depression toward the ammonia eutectic floor
-    T_depressed =
-        Float64(T_freeze_pure) - Float64(lambda_nh3) * Float64(X_nh3) -
-        Float64(lambda_solute) * Float64(X_solute)
+    T_depressed = T_pure - Float64(lambda_nh3) * Float64(X_nh3) - dT_solute
     return max(T_depressed, floor_limit)
+end
+
+"""
+Compute the saline-brine liquidus temperature [K] from dissolved salt mass fraction.
+
+Calibrated to the nahcolite-hydrohalite-ice (`NaHCO3-NaCl-H2O`) eutectic at `251.55 K`
+(`-21.6 C`) and total dissolved salt mass fraction `w_eutectic_brine = 0.2369`
+(`0.127 mol/kg NaHCO3 + 5.13 mol/kg NaCl`; Marion, 2001, Table 7; Matsumoto et al., 2024).
+Below `w_eutectic_brine`, freezing-point depression follows a concave curve
+`T_pure - (T_pure - T_eutectic_brine) * (0.78 * u + 0.22 * u^2)` in the normalized
+salt-to-water mass ratio `u = [w / (1 - w)] / [w_eut / (1 - w_eut)]` (matching measured
+binary `NaCl-H2O` freezing points of Hall, Sterner, and Bodnar, 1988 within `0.2 K` for
+`w <= 0.20`). At and above `w_eutectic_brine`, salt saturation buffers the liquidus at
+`T_eutectic_brine`.
+
+$(SIGNATURES)
+
+# Parameters
+- `w_salt`: Dissolved salt mass fraction in the aqueous `H2O + salt` pore fluid `[0, 1]`.
+
+# Keywords
+- `T_pure`: Pure-water ice melting temperature [K] (default: `273.15`).
+- `T_eutectic_brine`: Salt-brine eutectic temperature [K] (default: `251.55`).
+- `w_eutectic_brine`: Eutectic dissolved salt mass fraction `(0, 1)` (default: `0.2369`).
+
+# Returns
+- `Float64`: Brine liquidus temperature [K].
+
+# Raises
+- `DomainError`: If `w_salt` is outside `[0, 1]`, `w_eutectic_brine` is outside `(0, 1)`,
+  `T_pure <= 0`, `T_eutectic_brine` is outside `(0, T_pure]`, or any input is non-finite.
+"""
+function compute_brine_liquidus_temperature(
+    w_salt::Real;
+    T_pure::Real=273.15,
+    T_eutectic_brine::Real=251.55,
+    w_eutectic_brine::Real=0.2369,
+)::Float64
+    w = Float64(w_salt)
+    (isfinite(w) && 0.0 <= w <= 1.0) ||
+        throw(DomainError(w, "w_salt must be finite and in [0, 1]"))
+    Tp = Float64(T_pure)
+    (isfinite(Tp) && Tp > 0.0) ||
+        throw(DomainError(Tp, "T_pure must be positive and finite"))
+    Te = Float64(T_eutectic_brine)
+    (isfinite(Te) && 0.0 < Te <= Tp) ||
+        throw(DomainError(Te, "T_eutectic_brine must be finite and in (0, T_pure]"))
+    we = Float64(w_eutectic_brine)
+    (isfinite(we) && 0.0 < we < 1.0) ||
+        throw(DomainError(we, "w_eutectic_brine must be finite and in (0, 1)"))
+
+    w == 0.0 && return Tp
+    w >= we && return Te
+    u = (w / (1.0 - w)) / (we / (1.0 - we))
+    dep_frac = 0.78 * u + 0.22 * u * u
+    return Tp - dep_frac * (Tp - Te)
+end
+
+"""
+Evaluate closed-system CI chondrite pore-fluid pH as a function of temperature at the `W/R = 1` buffer reference.
+
+Standalone geochemical helper implementing the phyllosilicate-buffered alkaline
+`Na-Cl-HCO3-CO3-OH` fluid trajectory of Zolotov (2012, Figs. 3-4) equilibrated with
+CI-type serpentine-saponite-magnetite assemblages (`pH = 10.5` at `298.15 K` declining
+linearly to `8.7` at `423.15 K` at `W/R = 1.0`; insensitive to `W/R` while excess liquid
+persists). The `WR` keyword acts strictly as a hydration dry-out check: when
+`WR <= WR_min` (`0.13` by mass, where free pore liquid is exhausted by complete silicate
+hydration), the function returns `NaN`.
+
+$(SIGNATURES)
+
+# Parameters
+- `T`: Temperature [K].
+
+# Keywords
+- `WR`: Water-to-rock mass ratio used for the hydration dry-out check (default: `1.0`).
+- `WR_min`: Hydration dry-out threshold at or below which free pore liquid vanishes (default: `0.13`).
+- `allow_extrapolation`: Allow linear continuation outside `[298.15, 423.15] K` over `[240.0, 523.15] K` (default: `false`).
+
+# Returns
+- `Float64`: Equilibrium pore-fluid pH along the `W/R = 1` mineral-buffered trajectory, or `NaN` when `WR <= WR_min`.
+
+# Raises
+- `DomainError`: If `T` violates temperature bounds, `WR < 0`, `WR_min < 0`, or any input is non-finite.
+"""
+function evaluate_ci_fluid_ph(
+    T::Real; WR::Real=1.0, WR_min::Real=0.13, allow_extrapolation::Bool=false
+)::Float64
+    Tk = Float64(T)
+    wr = Float64(WR)
+    wr_floor = Float64(WR_min)
+    isfinite(Tk) || throw(DomainError(Tk, "Temperature T must be finite"))
+    (isfinite(wr) && wr >= 0.0) ||
+        throw(DomainError(wr, "Water-rock mass ratio WR must be finite and >= 0"))
+    (isfinite(wr_floor) && wr_floor >= 0.0) ||
+        throw(DomainError(wr_floor, "WR_min must be finite and >= 0"))
+
+    T_lo = allow_extrapolation ? 240.0 : 298.15
+    T_hi = allow_extrapolation ? 523.15 : 423.15
+    (T_lo <= Tk <= T_hi) || throw(
+        DomainError(
+            Tk,
+            "Temperature T=$Tk K outside CI pH range [$T_lo, $T_hi] K (allow_extrapolation=$allow_extrapolation)",
+        ),
+    )
+
+    wr <= wr_floor && return NaN
+    slope = (8.70 - 10.50) / (423.15 - 298.15)
+    return 10.50 + slope * (Tk - 298.15)
 end
 
 """

@@ -5,11 +5,12 @@ Return the function of temperature that gives the pore fluid heat capacity [J/(m
 fluid heat term, for the thermal solve and for its time step limit.
 """
 function fluid_heat_capacity(cfg::SimulationConfig)
+    tm_eff = effective_fluid_melting_temperature(cfg.thermodynamics)
     return T -> compute_rhocpfluidm(
         T,
         marker_property_mode;
         rhocpfluidm=cfg.materials.rhocpfluidm,
-        tmfluidphase=cfg.thermodynamics.tmfluidphase,
+        tmfluidphase=tm_eff,
         rho_ice=cfg.thermodynamics.rho_ice,
     )
 end
@@ -357,7 +358,7 @@ function _prepare_thermal_phase_terms!(
                 ws_th.phi_rock_p, ws_th.w_rock_sum, state, coords, fixed
             )
         end
-        T_lo = cfg.thermodynamics.tmfluidphase
+        T_lo = effective_fluid_melting_temperature(cfg.thermodynamics)
         dT_i = cfg.thermodynamics.dT_ice
         T_hi = T_lo + dT_i
         rho_L = cfg.thermodynamics.rho_ice * cfg.thermodynamics.Lᶠ
@@ -440,7 +441,7 @@ function _assess_thermal_nonlinear_state(
     rxn_dT_max = 0.0
     ice_active = false
     hyd_crossed = false
-    T_m = cfg.thermodynamics.tmfluidphase
+    T_m = effective_fluid_melting_temperature(cfg.thermodynamics)
     dT_i = cfg.thermodynamics.dT_ice
     rho_L = cfg.thermodynamics.rho_ice * cfg.thermodynamics.Lᶠ
     ice_on = pore_water && cfg.thermodynamics.ice_latent_heat

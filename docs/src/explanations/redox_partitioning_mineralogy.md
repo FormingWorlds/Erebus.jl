@@ -8,11 +8,12 @@ Early Solar System and planetary reservoirs span more than ten orders of magnitu
 - Ordinary and carbonaceous chondrites cluster from 3 log units below IW up to IW.
 - Oxidized planetary basalts reach the Quartz-Fayalite-Magnetite (QFM) buffer near 3 to 4 log units above IW.
 
-This chapter explains four coupled geochemical parts of the model:
+This chapter explains five coupled geochemical parts of the model:
 - Mineral-oxide and graphite-gas oxygen fugacity reference curves.
 - Extensive electron tracking during hydration, core segregation, organic pyrolysis, and venting.
 - Metal-silicate volatile partitioning laws and sulfur-driven fractionation in iron meteorites.
 - Sub-eutectic accessory mineral crystallization and synthetic meteorite cooling diagnostics.
+- Ternary non-sulfide iron redox diagnostics separating sulfide-bound iron from oxidizable iron.
 
 Physical metal percolation and droplet settling appear in [Iron Core Formation and Metal Segregation](core_formation.md).
 Configuration keys and default values appear in [Configuration Schema](../reference/config_schema.md#redox).
@@ -206,3 +207,22 @@ Each radial shell also receives a synthetic meteorite classification from its pe
     In `classify_petrologic_type`, unmelted shells ($F_\mathrm{melt,peak} \le 0.10$) assign `Type 1` ($T_\mathrm{peak} < 420\;\text{K}$, $X_\mathrm{water} > 0.05$), `Type 2` ($T_\mathrm{peak} < 550\;\text{K}$, $X_\mathrm{water} > 0.01$), `Type 3` ($< 873.15\;\text{K}$), `Type 4` ($[873.15, 973.15)\;\text{K}$), `Type 5` ($[973.15, 1073.15)\;\text{K}$), `Type 6` ($[1073.15, 1223.15)\;\text{K}$), and `Type 7` ($\ge 1223.15\;\text{K}$).
 
 **Where this is checked.** `test/test_meteorite_suite.jl`.
+
+
+### Ternary Non-Sulfide Iron Redox Diagnostics
+
+During low-temperature aqueous alteration in alkaline reducing fluids, sulfur stays locked in divalent iron sulfides while metallic iron oxidizes into ferrous and ferric phyllosilicates, magnetite, and carbonates ([Grewal and Zhang, 2026](../reference/bibliography.md#Aqueous-Geochemistry-and-Stable-Isotope-Fractionation)).
+A ternary partition splits total iron atoms into three pools whose molar fractions sum to unity ($f_\mathrm{Fe,metal} + f_\mathrm{Fe,sulfide} + f_\mathrm{Fe,ox} = 1$).
+Separating stable sulfide iron from the reactive non-sulfide pool ($\mathrm{Fe^0} + \mathrm{Fe_{ox}}$) removes bulk sulfur variations across chondrite groups.
+Post-processing helpers evaluate bulk iron valence $V_\mathrm{Fe,bulk} = f_\mathrm{Fe,sulfide} V_\mathrm{sulfide} + f_\mathrm{Fe,ox} V_\mathrm{Fe,ox}$, non-sulfide iron valence $V_\mathrm{Fe}^\mathrm{nS}$, and non-sulfide iron-bound oxygen $O_\mathrm{Fe,nS}$:
+
+$$V_\mathrm{Fe}^\mathrm{nS} = \frac{f_\mathrm{Fe,ox}}{f_\mathrm{Fe,metal} + f_\mathrm{Fe,ox}}\,V_\mathrm{Fe,ox}, \qquad O_\mathrm{Fe,nS} = \left(\frac{V_\mathrm{Fe}^\mathrm{nS}}{2}\right)\left(\frac{\mathrm{Fe}_\mathrm{nS}}{M_\mathrm{Fe}}\right)M_\mathrm{O}$$
+
+Here $V_\mathrm{Fe,ox} \in [2, 3]$ is the mean oxidized iron valence, $V_\mathrm{sulfide}$ is the sulfide iron valence (default 2.0), $\mathrm{Fe}_\mathrm{nS} = (f_\mathrm{Fe,metal} + f_\mathrm{Fe,ox})\,\mathrm{Fe}_\mathrm{bulk}$ is the non-sulfide iron concentration in wt %, and $M_\mathrm{Fe}$ and $M_\mathrm{O}$ are the atomic molar masses of iron and oxygen in kg/mol.
+For metal-free CI chondrites and Ryugu samples ($f_\mathrm{Fe,metal} = 0$, pyrrhotite-adjusted $f_\mathrm{Fe,sulfide} = 0.35$, sulfate-corrected $\mathrm{Fe}_\mathrm{bulk} = 20.06\;\text{wt}\%$, and input $V_\mathrm{Fe,ox} = 2.63$), the oxygen budget evaluates to $O_\mathrm{Fe,nS} = 4.91\;\text{wt}\%$, matching the $4.9 \pm 0.1\;\text{wt}\%$ value in Table 1 of [Grewal and Zhang (2026)](../reference/bibliography.md#Aqueous-Geochemistry-and-Stable-Isotope-Fractionation).
+
+!!! details "Renormalized iron-atom fractions and marker mole-pool evaluation"
+    In `src/physics/meteorite_suite.jl`, `compute_nonsulfide_iron_redox` checks that iron-atom fractions sum to unity within `1e-6`, renormalizes them before dividing by $f_\mathrm{Fe,metal} + f_\mathrm{Fe,ox} \ge 10^{-9}$, and leaves `V_Fe_nS` invariant to `V_sulfide`.
+    Helper `compute_marker_nonsulfide_iron_redox` evaluates ternary fractions and exact non-sulfide valence directly from marker mole pools `(nFe0, nFe2_ox, nFe3_ox, nFe_sulfide)` for any positive non-sulfide mole sum.
+
+**Where this is checked.** `test/test_aqueous_isotope_library.jl`.

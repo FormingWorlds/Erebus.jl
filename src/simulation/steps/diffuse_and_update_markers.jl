@@ -60,7 +60,7 @@ function diffuse_and_update_markers!(
                 phi_crit_val=cfg.melting.phi_crit,
                 eta_melt_val=cfg.melting.eta_melt,
                 tmsolidphase=cfg.thermodynamics.tmsolidphase,
-                tmfluidphase=cfg.thermodynamics.tmfluidphase,
+                tmfluidphase=effective_fluid_melting_temperature(cfg.thermodynamics),
                 etasolidm=cfg.materials.etasolidm,
                 etasolidmm=cfg.materials.etasolidmm,
                 etafluidm=cfg.materials.etafluidm,
@@ -88,7 +88,7 @@ function diffuse_and_update_markers!(
                 phi_crit_val=cfg.melting.phi_crit,
                 eta_melt_val=cfg.melting.eta_melt,
                 tmsolidphase=cfg.thermodynamics.tmsolidphase,
-                tmfluidphase=cfg.thermodynamics.tmfluidphase,
+                tmfluidphase=effective_fluid_melting_temperature(cfg.thermodynamics),
                 etasolidm=cfg.materials.etasolidm,
                 etasolidmm=cfg.materials.etasolidmm,
                 etafluidm=cfg.materials.etafluidm,
@@ -240,6 +240,7 @@ function _relax_and_limit_marker_temperatures!(
         rhocptotalm=core.rhocptotalm,
         ktotalm=core.ktotalm,
         fixed=fixed,
+        tmfluidphase=effective_fluid_melting_temperature(cfg.thermodynamics),
     )
     # The first step sets markers from the grid, without an increment.
     state.timestep > 1 || return nothing

@@ -256,6 +256,10 @@ Base.@kwdef struct ThermalConfig
     t_half_fe::Float64 = 2_620_000.0 * 31_540_000.0
     tmsolidphase::Float64 = 1400.0
     tmfluidphase::Float64 = 273.0
+    brine_freezing_active::Bool = false
+    w_salt_brine::Float64 = 0.0
+    T_eutectic_brine::Float64 = 251.55
+    w_eutectic_brine::Float64 = 0.2369
     Lᶠ::Float64 = 333.55e3
     rho_ice::Float64 = 1000.0
     ice_latent_heat::Bool = true
@@ -292,6 +296,30 @@ $(SIGNATURES)
 end
 
 """
+Return effective pore-fluid liquidus (melting threshold) temperature [K] from `ThermalConfig`.
+
+Returns `th.tmfluidphase` when `th.brine_freezing_active` is `false`, or the saline-brine
+liquidus temperature `compute_brine_liquidus_temperature` when `true`.
+
+$(SIGNATURES)
+
+# Arguments
+- `th`: Thermal configuration (`ThermalConfig`).
+
+# Returns
+- `T_melt_eff`: Effective pore-fluid liquidus temperature [K].
+"""
+@inline function effective_fluid_melting_temperature(th::ThermalConfig)::Float64
+    th.brine_freezing_active || return Float64(th.tmfluidphase)
+    return compute_brine_liquidus_temperature(
+        th.w_salt_brine;
+        T_pure=th.tmfluidphase,
+        T_eutectic_brine=th.T_eutectic_brine,
+        w_eutectic_brine=th.w_eutectic_brine,
+    )
+end
+
+"""
 Return minimum liquid-water temperature [K] for forward hydration from `ThermalConfig`.
 
 $(SIGNATURES)
@@ -303,7 +331,9 @@ $(SIGNATURES)
 - `T_hyd_min`: Minimum temperature for forward silicate hydration [K].
 """
 @inline function hydration_temperature_threshold(th::ThermalConfig)::Float64
-    return hydration_temperature_threshold(th.tmfluidphase, th.dT_ice, th.ice_latent_heat)
+    return hydration_temperature_threshold(
+        effective_fluid_melting_temperature(th), th.dT_ice, th.ice_latent_heat
+    )
 end
 
 """
@@ -2110,6 +2140,7 @@ function validate_config(cfg::SimulationConfig)
             ),
         )
     end
+    _validate_brine_config(cfg)
     @check_positive_finite cfg.thermodynamics.E_al
     @check_positive_finite cfg.thermodynamics.f_al
     @check_positive_finite cfg.thermodynamics.t_half_al
@@ -3331,11 +3362,92 @@ function _validate_porosity_config(cfg::SimulationConfig; validate_cf::Bool=true
 end
 
 """
+Return effective pore-fluid liquidus (melting threshold) temperature [K] from `SimulationConfig`.
+
+$(SIGNATURES)
+
+# Arguments
+- `cfg`: Simulation configuration (`SimulationConfig`).
+
+# Returns
+- `T_melt_eff`: Effective pore-fluid liquidus temperature [K].
+"""
+@inline function effective_fluid_melting_temperature(cfg::SimulationConfig)::Float64
+    return effective_fluid_melting_temperature(cfg.thermodynamics)
+end
+
+"""
+Return effective surface cryogenic ice-sealing temperature [K] for venting boundaries.
+
+When `cfg.thermodynamics.brine_freezing_active` is `true`, returns
+`min(cfg.venting.t_freeze, effective_fluid_melting_temperature(cfg.thermodynamics))` so
+liquid sub-zero pore brines are not sealed as frozen ice above the brine liquidus while any
+lower user-specified `venting.t_freeze` remains preserved.
+
+$(SIGNATURES)
+
+# Arguments
+- `cfg`: Simulation configuration (`SimulationConfig`).
+
+# Returns
+- `t_freeze_eff`: Effective surface venting ice-sealing temperature [K].
+"""
+@inline function effective_venting_freeze_temperature(cfg::SimulationConfig)::Float64
+    th = cfg.thermodynamics
+    tf = Float64(cfg.venting.t_freeze)
+    th.brine_freezing_active || return tf
+    return min(tf, effective_fluid_melting_temperature(th))
+end
+
+"""
+Validate saline-brine freezing-point depression parameters on `ThermalConfig`.
+
+$(SIGNATURES)
+
+# Arguments
+- `cfg`: Simulation configuration (`SimulationConfig`).
+
+# Returns
+- `Nothing`.
+
+# Throws
+- `ArgumentError`: If `w_salt_brine` is outside `[0, 1]`, `w_eutectic_brine` is outside `(0, 1)`,
+  `T_eutectic_brine <= 0`, or `T_eutectic_brine > tmfluidphase` when `brine_freezing_active` is `true`.
+"""
+function _validate_brine_config(cfg::SimulationConfig)::Nothing
+    th = cfg.thermodynamics
+    @check_unit_interval th.w_salt_brine
+    @check_positive_finite th.T_eutectic_brine
+    (isfinite(th.w_eutectic_brine) && 0.0 < th.w_eutectic_brine < 1.0) || throw(
+        ArgumentError(
+            "thermodynamics.w_eutectic_brine must be finite and in (0, 1), got $(th.w_eutectic_brine)",
+        ),
+    )
+    if th.brine_freezing_active
+        th.T_eutectic_brine <= th.tmfluidphase || throw(
+            ArgumentError(
+                "thermodynamics.T_eutectic_brine ($(th.T_eutectic_brine)) must be <= tmfluidphase ($(th.tmfluidphase)) when brine_freezing_active is true",
+            ),
+        )
+        if cfg.volatile_mixture.active && cfg.volatile_mixture.X_ice_NH3 > 0.0
+            @warn "thermodynamics.brine_freezing_active and volatile_mixture.active (X_ice_NH3 > 0) are both enabled; 2-D pore-ice melting uses the ThermalConfig saline-brine liquidus while volatile_mixture.X_ice_NH3 stays decoupled"
+        end
+        if cfg.hydrothermal.active &&
+            effective_fluid_melting_temperature(th) < cfg.hydrothermal.T_surface_ref
+            @warn "thermodynamics.brine_freezing_active lowers the pore-fluid liquidus below hydrothermal.T_surface_ref ($(cfg.hydrothermal.T_surface_ref) K); subgrid Nusselt enhancement remains referenced to hydrothermal.T_surface_ref unless lowered explicitly"
+        end
+    elseif th.w_salt_brine > 0.0
+        @warn "thermodynamics.w_salt_brine = $(th.w_salt_brine) > 0 has no effect while thermodynamics.brine_freezing_active is false"
+    end
+    return nothing
+end
+
+"""
 Largest Darcy resistance η_f / k(φ_min) [Pa s m⁻²] that the markers of mantle, crust and
 sticky air (`tm` = 1, 2, 3) can take at the water porosity φ_min
 (`poroelasticity.phimin`): `ηᶠcur_inv_kᵠ` of `materials.kphim0[t]` with the largest water
 viscosity of the material, `materials.etafluidm[t]` (ice, air) or the liquid value just
-above `thermodynamics.tmfluidphase` (`compute_fluid_viscosity` falls with T). An
+above `effective_fluid_melting_temperature(cfg)` (`compute_fluid_viscosity` falls with T). An
 underflowing k or an overflowing geometric factor gives `Inf`.
 
 # Arguments
@@ -3350,11 +3462,12 @@ underflowing k or an overflowing geometric factor gives `Inf`.
 """
 function _dry_water_resistances(cfg::SimulationConfig)
     th = cfg.thermodynamics
+    tm_eff = effective_fluid_melting_temperature(th)
     phimin = cfg.poroelasticity.phimin
     return ntuple(3) do t
         eta_f = cfg.materials.etafluidm[t]
         eta_liquid = compute_fluid_viscosity(
-            nextfloat(Float64(th.tmfluidphase)),
+            nextfloat(tm_eff),
             t;
             mode=th.fluid_viscosity_mode,
             eta0=th.fluid_viscosity_eta0,
@@ -3362,7 +3475,7 @@ function _dry_water_resistances(cfg::SimulationConfig)
             eta_air=eta_f,
             Ea=th.fluid_viscosity_Ea,
             T0=th.fluid_viscosity_T0,
-            tmfluidphase=th.tmfluidphase,
+            tmfluidphase=tm_eff,
         )
         return ηᶠcur_inv_kᵠ(
             cfg.materials.kphim0[t], phimin, max(eta_f, eta_liquid); phim0=th.phim0
