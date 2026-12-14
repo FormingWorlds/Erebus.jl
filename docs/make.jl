@@ -111,7 +111,7 @@ if get(ENV, "CI", nothing) == "true"
         repo="github.com/FormingWorlds/Erebus.jl.git",
         cname="erebus-code.org",
         devbranch="main",
-        push_preview=true,
+        push_preview=false,
         versions=["stable" => "dev", "dev" => "dev"],
     )
 end
