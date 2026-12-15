@@ -4405,14 +4405,15 @@ function closed_system_carbon_oxidation(
         d13C_co2_pooled = d_bulk
         d13C_co2_pooled_eq10 = d_bulk
     else
-        R_A = R0 * (X_A^(alpha - 1.0))
+        ln_XA = log1p(-X)
+        R_A = R0 * exp((alpha - 1.0) * ln_XA)
         R_inst = alpha * R_A
         # Exact ratio-form pooled CO2 satisfies (1 - X)*R_A + X*R_pool = R0
-        R_pool = R0 * (-expm1(alpha * log(X_A))) / X
+        R_pool = R0 * (-expm1(alpha * ln_XA)) / X
         d13C_red_rayleigh = 1000.0 * (R_A - 1.0)
         d13C_co2_inst = 1000.0 * (R_inst - 1.0)
         d13C_co2_pooled = 1000.0 * (R_pool - 1.0)
-        d13C_co2_pooled_eq10 = d_bulk - (X_A / X) * eps_co2_red * log(X_A)
+        d13C_co2_pooled_eq10 = d_bulk - (X_A / X) * eps_co2_red * ln_XA
     end
 
     alpha_carb_co2 = exp(carb_offset / 1000.0)
@@ -4799,7 +4800,7 @@ function _is_temp_outside_triple_O_calibration(
     carb_out = if carb_model === :zheng1999
         !(273.15 <= Tk <= 1473.15)
     elseif carb_model === :horita2014
-        mineral === :dolomite ? !(353.15 <= Tk <= 623.15) : !(273.15 <= Tk <= 623.15)
+        mineral === :dolomite ? !(353.15 <= Tk <= 623.15) : !(273.15 <= Tk <= 773.15)
     elseif carb_model === :bhattacharjee2025
         !(273.0 <= Tk <= 643.0)
     elseif carb_model === :chacko2008
@@ -5046,7 +5047,8 @@ function _step_2x2_advective_exchange(
     kdt = k * dt_s
     wdt = dwr / R_O
     if iszero(wdt)
-        # Closed-cell exponential relaxation conserving R_O * dw_p + dr_p; tiny wdt > 0 uses the smooth 2x2 path
+        # Closed-cell exponential relaxation conserving R_O * dw_p + dr_p;
+        # tiny wdt > 0 uses the smooth 2x2 branch below
         relax = -expm1(-kdt * (1.0 + R_O))
         dw_eq = (R_O * dw_p + dr_p - D_p) / (1.0 + R_O)
         dr_eq = dw_eq + D_p
@@ -5219,10 +5221,11 @@ $(SIGNATURES)
 - `f_ox`: Optional carbon oxidation fraction trajectory in `[0, 1]` (length `N`; default `zeros(N)`).
 - `WR_cum`: Optional monotonically non-decreasing non-negative cumulative mass water/rock ratio trajectory (length `N`; default `zeros(N)`).
 - `F_Fe_rem`: Optional remaining fluid `Fe^{2+}` fraction in `(0, 1]` (length `N`; default `ones(N)`).
-- `f_Mg_phy`: Optional phyllosilicate `Mg^{2+}` removal fraction in `[0, 1)` (length `N`; default `zeros(N)`).
+- `f_Mg_phy`: Optional phyllosilicate `Mg^{2+}` removal fraction in `[0, 1)` (length `N`; default `zeros(N)`). Drives `d26Mg_fluid` and `d26Mg_carb`; fluid cation ratios use `Mn_Fe_fluid0` and `Mg_Fe_fluid0`.
 - `oxygen_mode`: `:closed_box` (default) or `:advective`.
 - `carbon_mode`: `:ci_rayleigh` (default), `:ci_reversible`, or `:cm_methanogenesis`.
 - `carbon_pair`: `:co2_co` (default) or `:co2_ch4` for CI oxidation modes.
+- `gas_model`: Gas `13C` fractionation model for CI oxidation modes (`:bhattacharjee2026` default, `[240, 350] K`, or `:richet1977`, `[240, 873.15] K`).
 - `carbonate_mineral`: Carbonate phase (default: `:dolomite`). For phases without a direct `13C` or `26Mg` calibration (`:calcite`, `:siderite`, `:ankerite`, `:rhodochrosite`, `:aragonite`), `13C` falls back to `:dolomite` and `26Mg` falls back to `:magnesite` under `:bhattacharjee2025`.
 - `carbonate_18O_model`: Optional `:zheng1999`, `:horita2014`, `:bhattacharjee2025`, or `nothing` (auto-selects `:bhattacharjee2025` for hydrous/amorphous Mg-carbonates and `:zheng1999` otherwise).
 - `mg_model`: `:yoshimura2024` (default for `:dolomite`; dolomite only) or `:bhattacharjee2025`.
@@ -5255,6 +5258,7 @@ function run_aqueous_isotope_trajectory(
     oxygen_mode::Symbol=:closed_box,
     carbon_mode::Symbol=:ci_rayleigh,
     carbon_pair::Symbol=:co2_co,
+    gas_model::Symbol=:bhattacharjee2026,
     carbonate_mineral::Symbol=:dolomite,
     carbonate_18O_model::Union{Nothing,Symbol}=nothing,
     mg_model::Union{Nothing,Symbol}=nothing,
@@ -5486,6 +5490,7 @@ function run_aqueous_isotope_trajectory(
                 fox_vec[i],
                 Ti;
                 pair=carbon_pair,
+                gas_model=gas_model,
                 d13C_bulk=eff_d13C,
                 mineral=eff_c_mineral,
                 allow_extrapolation=allow_extrapolation,

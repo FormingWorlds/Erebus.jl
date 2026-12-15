@@ -472,8 +472,9 @@ end
 """
     _append_restore_target_only_groups!(exprs, G1, src_gnames)
 
-Append generated code expressions that resize and zero-initialize (`phi0 = 1.0`) optional
-marker groups present on target `G1` but absent from `src_gnames`.
+Append generated code expressions that resize optional marker groups present on target `G1`
+but absent from `src_gnames` and initialize them to `0.0` (or `1.0` for `PorosityGroup.phi0`).
+Generated expressions reference caller variables `target` and `source` in `restore_marker_arrays!`.
 
 # Arguments
 - `exprs::Vector{Expr}`: Target expression buffer modified in place.

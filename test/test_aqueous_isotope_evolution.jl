@@ -52,7 +52,7 @@ using JLD2
                 @test isapprox(
                     (1.0 - f_ox) * R_red + f_ox * R_pool, R_bulk; rtol=1.0e-12, atol=1.0e-13
                 )
-            elseif f_ox == 0.0
+            elseif iszero(f_ox)
                 alpha = exp(84.5 / 1000.0)
                 @test isapprox(res.d13C_red_rayleigh, -10.0; atol=1.0e-12)
                 @test isapprox(
@@ -64,6 +64,13 @@ using JLD2
                 @test isapprox(res.d13C_co2_pooled_eq10, -10.0; atol=1.0e-12)
             end
         end
+
+        # Sub-eps f_ox = 1e-17 uses log1p(-X) without catastrophic cancellation to -1000 permil
+        r_zero = closed_system_carbon_oxidation(0.0, 291.0; pair=:co2_co, d13C_bulk=0.0)
+        r_tiny = closed_system_carbon_oxidation(1.0e-17, 291.0; pair=:co2_co, d13C_bulk=0.0)
+        @test isapprox(r_tiny.d13C_co2_pooled, r_zero.d13C_co2_inst; atol=1.0e-9)
+        @test isapprox(r_tiny.d13C_co2_pooled_eq10, 84.5; atol=1.0e-9)
+        @test isapprox(r_tiny.d13C_red_rayleigh, 0.0; atol=1.0e-12)
 
         # Monotonic decrease of instantaneous and pooled Rayleigh CO2 d13C with f_ox
         r_lo = closed_system_carbon_oxidation(0.10, 291.0; pair=:co2_co, d13C_bulk=0.0)
@@ -423,6 +430,55 @@ end
         @test isapprox(st_coarse.d18O_w, 28.1; atol=1.0e-3)
         @test isapprox(to_prime(st_coarse.d18O_r), to_prime(28.1) + D18; atol=1.0e-2)
 
+        # Independent classical RK4 ODE verification of the coupled 2x2 advective-exchange matrix
+        # (non-stiff moderate wdt and kdt with asymmetric R_O = 0.7 discriminates every matrix entry)
+        R_O_rk = 0.7
+        k_rk = 6.0e-11
+        dt_rk = 1.0e10
+        dwr_rk = 0.56
+        w_rate_rk = dwr_rk / (R_O_rk * dt_rk)
+        D18_rk = serpentine_water_18O_fractionation(315.0; model=:wenner1971)
+        th_rk = 0.524
+        D17_rk = th_rk * D18_rk
+        rk4_adv = function (dw0_p, dr0_p, din_p, D_p)
+            dw, dr = dw0_p, dr0_p
+            n_rk = 400
+            h = dt_rk / n_rk
+            f_rhs(w, r) = (
+                w_rate_rk * (din_p - w) + k_rk * (r - D_p - w),
+                -R_O_rk * k_rk * (r - D_p - w),
+            )
+            for _ in 1:n_rk
+                k1w, k1r = f_rhs(dw, dr)
+                k2w, k2r = f_rhs(dw + 0.5 * h * k1w, dr + 0.5 * h * k1r)
+                k3w, k3r = f_rhs(dw + 0.5 * h * k2w, dr + 0.5 * h * k2r)
+                k4w, k4r = f_rhs(dw + h * k3w, dr + h * k3r)
+                dw += (h / 6.0) * (k1w + 2.0 * k2w + 2.0 * k3w + k4w)
+                dr += (h / 6.0) * (k1r + 2.0 * k2r + 2.0 * k3r + k4r)
+            end
+            return (1000.0 * expm1(dw / 1000.0), 1000.0 * expm1(dr / 1000.0))
+        end
+        dw18_rk, dr18_rk = rk4_adv(to_prime(12.0), to_prime(-4.2), to_prime(28.1), D18_rk)
+        dw17_rk, dr17_rk = rk4_adv(to_prime(6.5), to_prime(-7.4), to_prime(17.7), D17_rk)
+        st_rk = step_advective_water_rock_triple_O(
+            12.0,
+            6.5,
+            -4.2,
+            -7.4,
+            315.0,
+            dt_rk,
+            R_O_rk;
+            k_ex=k_rk,
+            theta_rock_water=th_rk,
+            dWR_O_flush=dwr_rk,
+            d18O_w_in=28.1,
+            d17O_w_in=17.7,
+        )
+        @test isapprox(st_rk.d18O_w, dw18_rk; atol=1.0e-9)
+        @test isapprox(st_rk.d18O_r, dr18_rk; atol=1.0e-9)
+        @test isapprox(st_rk.d17O_w, dw17_rk; atol=1.0e-9)
+        @test isapprox(st_rk.d17O_r, dr17_rk; atol=1.0e-9)
+
         @test_throws DomainError step_advective_water_rock_triple_O(
             d18w0, d17w0, d18r0, d17r0, 301.15, -1.0, R_O
         )
@@ -435,6 +491,18 @@ end
         @test_throws DomainError step_advective_water_rock_triple_O(
             d18w0, d17w0, d18r0, d17r0, 301.15, dt, R_O; dWR_O_flush=-0.1
         )
+
+        # Calcite :horita2014 at 700 K with :saccocia2009 stays strictly within calibrated bounds
+        cb_cal700 = closed_box_water_rock_triple_O(
+            0.5,
+            700.0;
+            serp_model=:saccocia2009,
+            mineral=:calcite,
+            carbonate_model=:horita2014,
+            allow_extrapolation=false,
+        )
+        @test !cb_cal700.extrapolated_T
+        @test isfinite(cb_cal700.d18O_carb)
 
         # Public docstrings stay bound to public triple-O functions rather than private helpers
         doc_cb = string(@doc closed_box_water_rock_triple_O)
@@ -531,6 +599,20 @@ end
     cat_ref = carbonate_cation_paragenesis(F_Fe[end]; Mn_Fe_fluid0=0.4, Mg_Fe_fluid0=2.5)
     @test isapprox(tr_cat.Mn_Fe_carb[end], cat_ref.Mn_Fe_carb; rtol=1.0e-12)
     @test isapprox(tr_cat.Fe_Mg_carb[end], cat_ref.Fe_Mg_carb; rtol=1.0e-12)
+
+    # High-temperature (>350 K) CI trajectory succeeds with explicit gas_model = :richet1977
+    tr_hiT = run_aqueous_isotope_trajectory(
+        [0.0, 1.0e12],
+        [360.0, 420.0];
+        f_ox=[0.2, 0.6],
+        gas_model=:richet1977,
+        allow_extrapolation=false,
+    )
+    ci_hiT = closed_system_carbon_oxidation(
+        0.6, 420.0; gas_model=:richet1977, allow_extrapolation=false
+    )
+    @test isapprox(tr_hiT.d13C_carb_pooled[2], ci_hiT.d13C_carb_pooled; rtol=1.0e-12)
+    @test !any(tr_hiT.extrapolated_T)
 
     # Validation contracts: NaN, negative WR_cum, non-monotonic, mismatched lengths, invalid modes
     @test_throws DomainError run_aqueous_isotope_trajectory([NaN], [300.0])
@@ -657,15 +739,15 @@ end
         @test isapprox(wr[3], 0.0; atol=1.0e-15)
     end
 
-    # 3b. Spatially varying non-uniform Darcy field on asymmetric cell (i_c=4, j_c=7)
-    #     Catches swapped (i, j) indices, wrong face averaging, and checks analytical rho_f independently
-    m_nonunif = init_marker_arrays(1, cfg_on, coords_c)
+    # 3b. Spatially varying non-uniform Darcy field on asymmetric cells (4, 7) and swapped (7, 4)
+    #     Tests production code directly for index orientation, face averaging, and analytical rho_f
+    m_nonunif = init_marker_arrays(2, cfg_on, coords_c)
     i_c, j_c = 4, 7
-    m_nonunif.core.xm[1] = (j_c - 0.5) * coords_c.dx
-    m_nonunif.core.ym[1] = (i_c - 0.5) * coords_c.dy
-    m_nonunif.core.tm[1] = 1
-    m_nonunif.core.tkm[1] = 320.0
-    m_nonunif.core.phim[1] = 0.2
+    m_nonunif.core.xm .= [(j_c - 0.5) * coords_c.dx, (i_c - 0.5) * coords_c.dx]
+    m_nonunif.core.ym .= [(i_c - 0.5) * coords_c.dy, (j_c - 0.5) * coords_c.dy]
+    m_nonunif.core.tm .= [1, 1]
+    m_nonunif.core.tkm .= [320.0, 320.0]
+    m_nonunif.core.phim .= [0.2, 0.2]
     qx_var = [(1.0e-9 * i + 3.0e-9 * j) for i in 1:(coords_c.Ny1), j in 1:(coords_c.Nx)]
     qy_var = [(2.0e-9 * i - 5.0e-10 * j) for i in 1:(coords_c.Ny), j in 1:(coords_c.Nx1)]
     dt_var = 2.0e9
@@ -673,6 +755,9 @@ end
     # Cell (i_c=4, j_c=7) surrounds P-node (5, 8): average Vx at (5, 7)/(5, 8) and Vy at (4, 8)/(5, 8)
     qx_expected = 0.5 * ((1.0e-9 * 5 + 3.0e-9 * 7) + (1.0e-9 * 5 + 3.0e-9 * 8))
     qy_expected = 0.5 * ((2.0e-9 * 4 - 5.0e-10 * 8) + (2.0e-9 * 5 - 5.0e-10 * 8))
+    # Swapped cell (i_c=7, j_c=4) surrounds P-node (8, 5): average Vx at (8, 4)/(8, 5) and Vy at (7, 5)/(8, 5)
+    qx_swapped = 0.5 * ((1.0e-9 * 8 + 3.0e-9 * 4) + (1.0e-9 * 8 + 3.0e-9 * 5))
+    qy_swapped = 0.5 * ((2.0e-9 * 7 - 5.0e-10 * 5) + (2.0e-9 * 8 - 5.0e-10 * 5))
     T_melt_ref = cfg_on.thermodynamics.tmfluidphase
     rho_f_analytical = if cfg_on.thermodynamics.thermal_buoyancy
         cfg_on.materials.rhofluidm[1] *
@@ -683,12 +768,15 @@ end
     expected_nonunif =
         (rho_f_analytical * hypot(qx_expected, qy_expected) * dt_var) /
         ((1.0 - 0.2) * cfg_on.materials.rhosolidm[1])
+    expected_swapped =
+        (rho_f_analytical * hypot(qx_swapped, qy_swapped) * dt_var) /
+        ((1.0 - 0.2) * cfg_on.materials.rhosolidm[1])
     @test isapprox(m_nonunif.groups.water_rock.WR_flux_m[1], expected_nonunif; rtol=1.0e-12)
-    # Swapping (i_c, j_c) produces a distinct flux magnitude, confirming index discrimination
-    qx_swapped = 0.5 * ((1.0e-9 * 8 + 3.0e-9 * 4) + (1.0e-9 * 8 + 3.0e-9 * 5))
-    qy_swapped = 0.5 * ((2.0e-9 * 7 - 5.0e-10 * 5) + (2.0e-9 * 8 - 5.0e-10 * 5))
+    @test isapprox(m_nonunif.groups.water_rock.WR_flux_m[2], expected_swapped; rtol=1.0e-12)
     @test !isapprox(
-        hypot(qx_expected, qy_expected), hypot(qx_swapped, qy_swapped); rtol=1.0e-2
+        m_nonunif.groups.water_rock.WR_flux_m[1],
+        m_nonunif.groups.water_rock.WR_flux_m[2];
+        rtol=1.0e-2,
     )
 
     # Safety guards: tm == 0, NaN coords, Inf dt, undersized qxD/qyD
@@ -850,12 +938,14 @@ end
     @test maximum(m_lc.groups.water_rock.WR_flux_m) <= last(wr_init)
 
     # Telescoping appends 0.0 for outer sticky-air markers and preserves existing rock WR_flux_m
+    wr_before_tel = copy(m_lc.groups.water_rock.WR_flux_m)
     coords_tel = GridCoordinates(15, 15; xsize=1.4e5, ysize=1.4e5)
     n_tel = telescope_marker_arrays!(
         m_lc; old_coords=coords_lc, new_coords=coords_tel, cfg=cfg_on
     )
     @test n_tel > n_after
     @test length(m_lc.groups.water_rock.WR_flux_m) == n_tel
+    @test isequal(view(m_lc.groups.water_rock.WR_flux_m, 1:n_after), wr_before_tel)
     @test all(
         v -> isapprox(v, 0.0; atol=0.0),
         view(m_lc.groups.water_rock.WR_flux_m, (n_after + 1):n_tel),
