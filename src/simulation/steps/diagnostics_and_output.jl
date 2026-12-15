@@ -384,3 +384,519 @@ function advance_step_diagnostics!(
 
     return nothing
 end
+
+"""
+    _aggregate_aqueous_markers(markers, idxs, path_length_m, T_melt_K) -> NamedTuple
+
+Compute 3-D volume-weighted aqueous geochemical summaries over the selected rock marker
+indices `idxs`.
+
+# Arguments
+- `markers::MarkerArrays`: Marker container.
+- `idxs::AbstractVector{Int}`: Rock marker indices included in the aggregate.
+- `path_length_m::Float64`: Reaction-zone path length [m] (`> 0`).
+- `T_melt_K::Float64`: Effective liquidus temperature [K] (`> 0`).
+
+# Returns
+- `NamedTuple`: `(; n_rock_markers, T_mean_K, phi_mean, liquid_fraction, XW_mean, WR_flux_mean_m, WR_mass_mean, f_ox, V_Fe_nS)`.
+"""
+function _aggregate_aqueous_markers(
+    markers::MarkerArrays,
+    idxs::AbstractVector{Int},
+    path_length_m::Float64,
+    T_melt_K::Float64,
+)
+    n_sel = length(idxs)
+    if n_sel == 0
+        return (;
+            n_rock_markers=0,
+            T_mean_K=NaN,
+            phi_mean=NaN,
+            liquid_fraction=NaN,
+            XW_mean=NaN,
+            WR_flux_mean_m=NaN,
+            WR_mass_mean=NaN,
+            f_ox=NaN,
+            V_Fe_nS=NaN,
+        )
+    end
+
+    w3d = markers.core.w3d_m
+    tkm = markers.core.tkm
+    phim = markers.core.phim
+    xw = markers.core.XWsolidm
+    wr_vec = water_rock_flux_length(markers, false)
+    has_redox = haskey(markers.groups, :redox)
+    redox = has_redox ? markers.groups.redox : nothing
+
+    w_all = 0.0
+    w_liq = 0.0
+    w_t = 0.0
+    w_phi = 0.0
+    w_xw = 0.0
+    w_wr = 0.0
+    t_sum = 0.0
+    phi_sum = 0.0
+    xw_sum = 0.0
+    wr_sum = 0.0
+    co2_sum = 0.0
+    cgas_sum = 0.0
+    fe0_sum = 0.0
+    fe2_sum = 0.0
+    fe3_sum = 0.0
+
+    @inbounds for m in idxs
+        wm_raw = w3d[m]
+        wm = (isfinite(wm_raw) && wm_raw > 0.0) ? wm_raw : 1.0
+        w_all += wm
+        Tm = tkm[m]
+        pm = phim[m]
+        xm_w = xw[m]
+        if isfinite(Tm)
+            w_t += wm
+            t_sum += wm * Tm
+        end
+        if isfinite(pm)
+            w_phi += wm
+            phi_sum += wm * pm
+        end
+        if isfinite(xm_w)
+            w_xw += wm
+            xw_sum += wm * xm_w
+        end
+        if wr_vec !== nothing
+            wrm = wr_vec[m]
+            if isfinite(wrm)
+                w_wr += wm
+                wr_sum += wm * wrm
+            end
+        end
+        if isfinite(pm) && 0.0 < pm < 1.0 && isfinite(Tm) && Tm > T_melt_K
+            w_liq += wm
+        end
+        if redox !== nothing
+            c_co2 = redox.nCO2_m[m]
+            c_co = redox.nCO_m[m]
+            c_ch4 = redox.nCH4_m[m]
+            if isfinite(c_co2) && isfinite(c_co) && isfinite(c_ch4)
+                c_tot = max(0.0, c_co2) + max(0.0, c_co) + max(0.0, c_ch4)
+                co2_sum += wm * max(0.0, c_co2)
+                cgas_sum += wm * c_tot
+            end
+            f0 = redox.nFe0_m[m]
+            f2 = redox.nFe2_m[m]
+            f3 = redox.nFe3_m[m]
+            if isfinite(f0) && isfinite(f2) && isfinite(f3)
+                fe0_sum += wm * max(0.0, f0)
+                fe2_sum += wm * max(0.0, f2)
+                fe3_sum += wm * max(0.0, f3)
+            end
+        end
+    end
+
+    T_mean_K = w_t > 0.0 ? (t_sum / w_t) : NaN
+    phi_mean = w_phi > 0.0 ? (phi_sum / w_phi) : NaN
+    XW_mean = w_xw > 0.0 ? (xw_sum / w_xw) : NaN
+    WR_flux_mean_m = (wr_vec !== nothing && w_wr > 0.0) ? (wr_sum / w_wr) : NaN
+    WR_mass_mean = isfinite(WR_flux_mean_m) ? (WR_flux_mean_m / path_length_m) : NaN
+    liquid_fraction = w_liq / w_all
+    f_ox = cgas_sum > 0.0 ? (co2_sum / cgas_sum) : NaN
+    V_Fe_nS = if (fe0_sum + fe2_sum + fe3_sum) > 0.0
+        # V_Fe_nS depends only on non-sulfide Fe pools (nFe_sulfide = 0.0)
+        compute_marker_nonsulfide_iron_redox(fe0_sum, fe2_sum, fe3_sum, 0.0).V_Fe_nS
+    else
+        NaN
+    end
+
+    return (;
+        n_rock_markers=n_sel,
+        T_mean_K,
+        phi_mean,
+        liquid_fraction,
+        XW_mean,
+        WR_flux_mean_m,
+        WR_mass_mean,
+        f_ox,
+        V_Fe_nS,
+    )
+end
+
+"""
+    summarize_marker_aqueous_state(markers, coords; r_planet_m, r_bin_frac=(0.0, 1.0), path_length_m=1.0e3, T_melt_K=273.0, xcenter=coords.xcenter, ycenter=coords.ycenter) -> NamedTuple
+
+Summarize 3-D volume-weighted aqueous, thermal, hydration, water-rock flux, and redox
+diagnostics over rock markers (`1 <= tm <= 2`) inside concentric radial shell `r_bin_frac`.
+
+Shell boundaries use `[r_lo * r_planet_m, r_hi * r_planet_m)` when `r_hi < 1.0` and include
+`r_planet_m` when `r_hi == 1.0` so adjacent shells partition `[0, r_planet_m]` without overlap.
+All shell averages and `liquid_fraction` weight markers by `markers.core.w3d_m` (falling back
+to `1.0` if a marker carries a non-positive or non-finite weight). Returns `n_rock_markers = 0`
+with `NaN` numeric summaries when the shell contains no rock markers.
+
+# Arguments
+- `markers::MarkerArrays`: Marker arrays from an Erebus snapshot or state.
+- `coords::GridCoordinates`: Grid coordinate descriptors.
+
+# Keyword Arguments
+- `r_planet_m::Real`: Active planetesimal radius [m] (`> 0`).
+- `r_bin_frac::Tuple{Real,Real}`: Normalized radial shell bounds `(r_lo, r_hi)` with `0 <= r_lo < r_hi <= 1` (default: `(0.0, 1.0)`).
+- `path_length_m::Real`: Reaction-zone path length [m] (`> 0`, default: `1.0e3`) dividing `WR_flux_m` into mass water-to-rock ratio.
+- `T_melt_K::Real`: Effective pore-fluid melting temperature [K] (`> 0`, default: `273.0`).
+- `xcenter::Real`, `ycenter::Real`: Planet centre coordinates [m] (defaults: `coords.xcenter`, `coords.ycenter`).
+
+# Returns
+- `NamedTuple`: `(; n_rock_markers, T_mean_K, phi_mean, liquid_fraction, XW_mean, WR_flux_mean_m, WR_mass_mean, f_ox, V_Fe_nS)`.
+
+# Throws
+- `DomainError`: If `r_planet_m <= 0`, `r_bin_frac` violates `0 <= r_lo < r_hi <= 1`, `path_length_m <= 0`, `T_melt_K <= 0`, or centre coordinates are non-finite.
+"""
+function summarize_marker_aqueous_state(
+    markers::MarkerArrays,
+    coords::GridCoordinates;
+    r_planet_m::Real,
+    r_bin_frac::Tuple{Real,Real}=(0.0, 1.0),
+    path_length_m::Real=1.0e3,
+    T_melt_K::Real=273.0,
+    xcenter::Real=coords.xcenter,
+    ycenter::Real=coords.ycenter,
+)
+    rp = Float64(r_planet_m)
+    r_lo = Float64(r_bin_frac[1])
+    r_hi = Float64(r_bin_frac[2])
+    path_L = Float64(path_length_m)
+    Tmelt = Float64(T_melt_K)
+    xc = Float64(xcenter)
+    yc = Float64(ycenter)
+
+    (isfinite(rp) && rp > 0.0) ||
+        throw(DomainError(rp, "r_planet_m must be finite and > 0"))
+    (isfinite(r_lo) && isfinite(r_hi) && 0.0 <= r_lo < r_hi <= 1.0) ||
+        throw(DomainError(r_bin_frac, "r_bin_frac must satisfy 0 <= r_lo < r_hi <= 1"))
+    (isfinite(path_L) && path_L > 0.0) ||
+        throw(DomainError(path_L, "path_length_m must be finite and > 0"))
+    (isfinite(Tmelt) && Tmelt > 0.0) ||
+        throw(DomainError(Tmelt, "T_melt_K must be finite and > 0"))
+    (isfinite(xc) && isfinite(yc)) ||
+        throw(DomainError((xc, yc), "xcenter and ycenter must be finite"))
+
+    idxs = _select_shell_rock_indices(markers, rp, r_lo, r_hi, xc, yc)
+    return _aggregate_aqueous_markers(markers, idxs, path_L, Tmelt)
+end
+
+"""
+    _select_shell_rock_indices(markers, rp, r_lo, r_hi, xc, yc) -> Vector{Int}
+
+Return indices of rock markers (`1 <= tm <= 2`) inside radial shell `[r_lo * rp, r_hi * rp)`
+(inclusive at `r_hi == 1.0`).
+
+# Arguments
+- `markers::MarkerArrays`: Marker container.
+- `rp::Float64`: Planet radius [m].
+- `r_lo::Float64`, `r_hi::Float64`: Normalized shell bounds in `[0, 1]`.
+- `xc::Float64`, `yc::Float64`: Planet centre coordinates [m].
+
+# Returns
+- `Vector{Int}`: Matching rock marker indices.
+"""
+function _select_shell_rock_indices(
+    markers::MarkerArrays,
+    rp::Float64,
+    r_lo::Float64,
+    r_hi::Float64,
+    xc::Float64,
+    yc::Float64,
+)::Vector{Int}
+    r_min = r_lo * rp
+    r_max = r_hi * rp
+    inclusive_outer = r_hi >= 1.0
+    xm = markers.core.xm
+    ym = markers.core.ym
+    tm = markers.core.tm
+    idxs = Int[]
+    @inbounds for m in eachindex(xm)
+        (1 <= tm[m] <= 2) || continue
+        x_m = xm[m]
+        y_m = ym[m]
+        (isfinite(x_m) && isfinite(y_m)) || continue
+        r_m = hypot(x_m - xc, y_m - yc)
+        in_shell = inclusive_outer ? (r_min <= r_m <= r_max) : (r_min <= r_m < r_max)
+        in_shell && push!(idxs, m)
+    end
+    return idxs
+end
+
+"""
+    analyze_snapshot_isotopes(states, coords, cfg; kwargs...) -> NamedTuple
+    analyze_snapshot_isotopes(snapshot_paths; cfg=nothing, force_restart_config=false, kwargs...) -> NamedTuple
+
+Extract a radial-shell or Lagrangian marker aqueous history across a sequence of 2-D
+`Erebus.jl` snapshots (`SimulationState` objects or JLD2 checkpoint file paths) and evaluate
+coupled oxygen, carbon, magnesium, and cation carbonate trajectories via
+`run_aqueous_isotope_trajectory`.
+
+When `tracking_mode = :lagrangian` (default), rock markers inside `r_bin_frac` at the first
+snapshot are tracked by index across subsequent snapshots (preserving monotone `WR_flux_m`
+for fixed parcels); when `tracking_mode = :shell`, markers are re-selected in `r_bin_frac`
+at each snapshot and any `WR_cum` decrease exceeding `wr_drop_tol` throws `DomainError`.
+Live planet radius and centre come from `state.accumulators` when positive/finite, falling
+back to `cfg.geometry.rplanet` and `coords.{xcenter,ycenter}`.
+
+# Arguments
+- `states::AbstractVector{<:SimulationState}`: Ordered sequence of simulation states (length `>= 1`).
+- `coords::GridCoordinates`: Grid coordinate descriptors.
+- `cfg::SimulationConfig`: Active simulation configuration.
+- `snapshot_paths::AbstractVector{<:AbstractString}`: Paths to JLD2 checkpoint files (auto-sorted by `(state.timestep, state.timesum)`).
+
+# Keyword Arguments
+- `r_bin_frac::Tuple{Real,Real}`: Normalized radial shell `(r_lo, r_hi)` in `[0, 1]` (default: `(0.0, 0.5)`).
+- `path_length_m::Real`: Reaction-zone path length [m] (`> 0`, default: `1.0e3`).
+- `tracking_mode::Symbol`: `:lagrangian` (default) or `:shell`.
+- `wr_drop_tol::Real`: Allowed non-negative `WR_cum` drop tolerance before throwing `DomainError` (default: `1.0e-12`).
+- `p_hyd_per_XW::Real`: Dimensionless stoichiometric ratio `n_O,silicate_tot / n_O,water_init` mapping `XW_mean - XW_ref` to closed-box reacted rock/water oxygen ratio `p_hyd` (`>= 0`, default: `1.0`).
+- `XW_ref::Union{Nothing,Real}`: Reference initial `XWsolidm` (`nothing` uses snapshot 1 `XW_mean`).
+- `oxygen_mode`, `carbon_mode`, `carbon_pair`, `gas_model`, `carbonate_mineral`,
+  `carbonate_18O_model`, `mg_model`, `d18O_w0`, `d17O_w0`, `d18O_r0`, `d17O_r0`,
+  `d13C_bulk`, `R_O_cell`, `k_ex`, `Mn_Fe_fluid0`, `Mg_Fe_fluid0`, `allow_extrapolation`:
+  Forwarded directly to `run_aqueous_isotope_trajectory`.
+
+# Returns
+- `NamedTuple`: `(; shell, trajectory)` where `shell` holds `(; times_s, T_K, phi_mean, liquid_fraction, XW_mean, p_hyd, WR_flux_m, WR_cum, f_ox, V_Fe_nS, n_rock_markers)` and `trajectory` is the `NamedTuple` returned by `run_aqueous_isotope_trajectory`.
+
+# Throws
+- `ArgumentError`: If `states`/`snapshot_paths` is empty, `tracking_mode` is invalid, `oxygen_mode = :advective` lacks `:water_rock` tracking, or CI carbon modes lack `:redox` gas pools.
+- `DomainError`: If timestamps are non-monotonic, a shell has `0` rock markers, `WR_cum` drops beyond `wr_drop_tol`, or parameters violate physical bounds.
+"""
+function analyze_snapshot_isotopes(
+    states::AbstractVector{<:SimulationState},
+    coords::GridCoordinates,
+    cfg::SimulationConfig;
+    r_bin_frac::Tuple{Real,Real}=(0.0, 0.5),
+    path_length_m::Real=1.0e3,
+    tracking_mode::Symbol=:lagrangian,
+    wr_drop_tol::Real=1.0e-12,
+    p_hyd_per_XW::Real=1.0,
+    XW_ref::Union{Nothing,Real}=nothing,
+    oxygen_mode::Symbol=:advective,
+    carbon_mode::Symbol=:none,
+    carbon_pair::Symbol=:co2_co,
+    gas_model::Symbol=:bhattacharjee2026,
+    carbonate_mineral::Symbol=:dolomite,
+    carbonate_18O_model::Union{Nothing,Symbol}=nothing,
+    mg_model::Union{Nothing,Symbol}=nothing,
+    d18O_w0::Real=28.1,
+    d17O_w0::Real=17.7,
+    d18O_r0::Real=-4.2,
+    d17O_r0::Real=-7.4,
+    d13C_bulk::Union{Nothing,Real}=nothing,
+    R_O_cell::Real=1.0,
+    k_ex::Real=1.0e-12,
+    Mn_Fe_fluid0::Real=1.0,
+    Mg_Fe_fluid0::Real=1.0,
+    allow_extrapolation::Bool=true,
+)
+    n = length(states)
+    n >= 1 || throw(ArgumentError("states must contain at least 1 snapshot"))
+    tracking_mode in (:lagrangian, :shell) || throw(
+        ArgumentError(
+            "Unknown tracking_mode :$tracking_mode; expected :lagrangian or :shell"
+        ),
+    )
+    r_lo = Float64(r_bin_frac[1])
+    r_hi = Float64(r_bin_frac[2])
+    path_L = Float64(path_length_m)
+    drop_tol = Float64(wr_drop_tol)
+    p_scale = Float64(p_hyd_per_XW)
+    (isfinite(r_lo) && isfinite(r_hi) && 0.0 <= r_lo < r_hi <= 1.0) ||
+        throw(DomainError(r_bin_frac, "r_bin_frac must satisfy 0 <= r_lo < r_hi <= 1"))
+    (isfinite(path_L) && path_L > 0.0) ||
+        throw(DomainError(path_L, "path_length_m must be finite and > 0"))
+    (isfinite(drop_tol) && drop_tol >= 0.0) ||
+        throw(DomainError(drop_tol, "wr_drop_tol must be finite and >= 0"))
+    (isfinite(p_scale) && p_scale >= 0.0) ||
+        throw(DomainError(p_scale, "p_hyd_per_XW must be finite and >= 0"))
+
+    T_melt_K = effective_fluid_melting_temperature(cfg.thermodynamics)
+    times_s = Vector{Float64}(undef, n)
+    T_K = Vector{Float64}(undef, n)
+    phi_mean = Vector{Float64}(undef, n)
+    liquid_fraction = Vector{Float64}(undef, n)
+    XW_mean = Vector{Float64}(undef, n)
+    WR_flux_m = Vector{Float64}(undef, n)
+    WR_cum = Vector{Float64}(undef, n)
+    f_ox = Vector{Float64}(undef, n)
+    V_Fe_nS = Vector{Float64}(undef, n)
+    n_rock_markers = Vector{Int}(undef, n)
+
+    lag_idxs = Int[]
+    for i in 1:n
+        st = states[i]
+        times_s[i] = Float64(st.timesum)
+        isfinite(times_s[i]) ||
+            throw(DomainError(times_s[i], "Snapshot timesum must be finite"))
+        if i > 1 && times_s[i] < times_s[i - 1]
+            throw(
+                DomainError(
+                    times_s[i], "Snapshot timesum must be monotonically non-decreasing"
+                ),
+            )
+        end
+        rp = if (isfinite(st.accumulators.rplanet) && st.accumulators.rplanet > 0.0)
+            st.accumulators.rplanet
+        else
+            cfg.geometry.rplanet
+        end
+        xc = isfinite(st.accumulators.xcenter) ? st.accumulators.xcenter : coords.xcenter
+        yc = isfinite(st.accumulators.ycenter) ? st.accumulators.ycenter : coords.ycenter
+
+        if tracking_mode === :lagrangian
+            if i == 1
+                lag_idxs = _select_shell_rock_indices(st.markers, rp, r_lo, r_hi, xc, yc)
+            end
+            n_m = length(st.markers.core.xm)
+            active_idxs = [
+                m for m in lag_idxs if m <= n_m && (1 <= st.markers.core.tm[m] <= 2)
+            ]
+            s = _aggregate_aqueous_markers(st.markers, active_idxs, path_L, T_melt_K)
+        else
+            s = summarize_marker_aqueous_state(
+                st.markers,
+                coords;
+                r_planet_m=rp,
+                r_bin_frac=r_bin_frac,
+                path_length_m=path_L,
+                T_melt_K=T_melt_K,
+                xcenter=xc,
+                ycenter=yc,
+            )
+        end
+
+        s.n_rock_markers > 0 || throw(
+            DomainError(
+                r_bin_frac,
+                "Snapshot $i contains 0 rock markers in radial shell $r_bin_frac",
+            ),
+        )
+        isfinite(s.T_mean_K) || throw(
+            DomainError(
+                s.T_mean_K,
+                "Snapshot $i has non-finite shell-mean temperature in radial shell $r_bin_frac",
+            ),
+        )
+        if (oxygen_mode === :closed_box || carbon_mode === :cm_methanogenesis) &&
+            !isfinite(s.XW_mean)
+            throw(
+                DomainError(
+                    s.XW_mean,
+                    "Snapshot $i has non-finite shell-mean XWsolidm in radial shell $r_bin_frac",
+                ),
+            )
+        end
+        if oxygen_mode === :advective && !isfinite(s.WR_mass_mean)
+            throw(
+                ArgumentError(
+                    "Snapshot $i lacks :water_rock tracking required for oxygen_mode=:advective (enable output.track_water_rock_ratio = true)",
+                ),
+            )
+        end
+        T_K[i] = s.T_mean_K
+        phi_mean[i] = s.phi_mean
+        liquid_fraction[i] = s.liquid_fraction
+        XW_mean[i] = s.XW_mean
+        WR_flux_m[i] = s.WR_flux_mean_m
+        WR_cum[i] = s.WR_mass_mean
+        f_ox[i] = s.f_ox
+        V_Fe_nS[i] = s.V_Fe_nS
+        n_rock_markers[i] = s.n_rock_markers
+
+        if i > 1 &&
+            isfinite(WR_cum[i]) &&
+            isfinite(WR_cum[i - 1]) &&
+            WR_cum[i] < WR_cum[i - 1]
+            if (WR_cum[i - 1] - WR_cum[i]) <= drop_tol
+                WR_cum[i] = WR_cum[i - 1]
+                WR_flux_m[i] = WR_flux_m[i - 1]
+            else
+                throw(
+                    DomainError(
+                        WR_cum[i],
+                        "WR_cum decreased from $(WR_cum[i - 1]) to $(WR_cum[i]) at snapshot $i (exceeds wr_drop_tol=$drop_tol)",
+                    ),
+                )
+            end
+        end
+    end
+
+    xw0 = XW_ref === nothing ? XW_mean[1] : Float64(XW_ref)
+    isfinite(xw0) || throw(DomainError(xw0, "XW_ref must be finite"))
+    p_hyd = [p_scale * max(0.0, XW_mean[i] - xw0) for i in 1:n]
+    wr_arg = all(isfinite, WR_cum) ? WR_cum : nothing
+    fox_arg = if carbon_mode in (:ci_rayleigh, :ci_reversible)
+        all(isfinite, f_ox) || throw(
+            ArgumentError(
+                "carbon_mode=:$carbon_mode requires finite redox gas carbon pools (:redox group) on all snapshots",
+            ),
+        )
+        f_ox
+    else
+        all(isfinite, f_ox) ? f_ox : nothing
+    end
+
+    trajectory = run_aqueous_isotope_trajectory(
+        times_s,
+        T_K;
+        p_hyd=p_hyd,
+        f_ox=fox_arg,
+        WR_cum=wr_arg,
+        oxygen_mode=oxygen_mode,
+        carbon_mode=carbon_mode,
+        carbon_pair=carbon_pair,
+        gas_model=gas_model,
+        carbonate_mineral=carbonate_mineral,
+        carbonate_18O_model=carbonate_18O_model,
+        mg_model=mg_model,
+        d18O_w0=d18O_w0,
+        d17O_w0=d17O_w0,
+        d18O_r0=d18O_r0,
+        d17O_r0=d17O_r0,
+        d13C_bulk=d13C_bulk,
+        R_O_cell=R_O_cell,
+        k_ex=k_ex,
+        Mn_Fe_fluid0=Mn_Fe_fluid0,
+        Mg_Fe_fluid0=Mg_Fe_fluid0,
+        allow_extrapolation=allow_extrapolation,
+    )
+
+    shell = (;
+        times_s,
+        T_K,
+        phi_mean,
+        liquid_fraction,
+        XW_mean,
+        p_hyd,
+        WR_flux_m,
+        WR_cum,
+        f_ox,
+        V_Fe_nS,
+        n_rock_markers,
+    )
+    return (; shell, trajectory)
+end
+
+function analyze_snapshot_isotopes(
+    snapshot_paths::AbstractVector{<:AbstractString};
+    cfg::Union{Nothing,SimulationConfig}=nothing,
+    force_restart_config::Bool=false,
+    kwargs...,
+)
+    isempty(snapshot_paths) &&
+        throw(ArgumentError("snapshot_paths must contain at least 1 checkpoint path"))
+    loaded = [
+        load_simulation_state(p; cfg=cfg, force_restart_config=force_restart_config) for
+        p in snapshot_paths
+    ]
+    sort!(loaded; by=entry -> (entry[1].timestep, entry[1].timesum))
+    states = [entry[1] for entry in loaded]
+    coords_ref = loaded[1][2]
+    cfg_ref = loaded[1][3]
+    return analyze_snapshot_isotopes(states, coords_ref, cfg_ref; kwargs...)
+end

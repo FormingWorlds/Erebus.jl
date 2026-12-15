@@ -24,6 +24,7 @@ const DEFAULT_TEST_WEIGHTS = (
     "test_validation_spherical_momentum.jl" => 1.15,
     "test_aqueous_isotope_evolution.jl" => 1.12,
     "test_validation_spherical_pressure_diffusion.jl" => 1.10,
+    "test_validation_aqueous_isotopes.jl" => 1.05,
     "test_config.jl" => 1.04,
 )
 

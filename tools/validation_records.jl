@@ -503,6 +503,23 @@ const SPHERE_L16_3D_SUITE_CONFIG_KEYS = (
     "seed",
 )
 
+const AQUEOUS_ISOTOPES_CONFIG_KEYS = (
+    "Nx",
+    "R_planet_m",
+    "L_box_m",
+    "T_init_rock_K",
+    "T_init_air_K",
+    "w_salt_brine",
+    "T_eutectic_brine_K",
+    "n_steps",
+    "dt_yr",
+    "path_length_m",
+    "inner_shell_frac",
+    "seed",
+    "spherical_metric",
+    "spherical_flow",
+)
+
 const REQUIRED_CONFIG_KEYS = Dict{String,NTuple{N,String} where N}(
     "spherical_conduction" => (
         "Nx_coarse",
@@ -672,6 +689,7 @@ const REQUIRED_CONFIG_KEYS = Dict{String,NTuple{N,String} where N}(
     "i2elvis_crosscode_suite" => I2ELVIS_CROSSCODE_SUITE_CONFIG_KEYS,
     "sphere_l16_3d" => SPHERE_L16_3D_CONFIG_KEYS,
     "sphere_l16_3d_suite" => SPHERE_L16_3D_SUITE_CONFIG_KEYS,
+    "aqueous_isotopes" => AQUEOUS_ISOTOPES_CONFIG_KEYS,
 )
 
 const REQUIRED_METRIC_KEYS = (

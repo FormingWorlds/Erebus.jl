@@ -890,6 +890,7 @@ end
                             accretion_telescoping_bench=empty_bench,
                             i2elvis_crosscode_bench=empty_bench,
                             sphere_l16_3d_bench=empty_bench,
+                            aqueous_isotopes_bench=empty_bench,
                         )
                     end
                 end
@@ -915,6 +916,7 @@ end
                 "accretion_telescoping",
                 "i2elvis_crosscode",
                 "sphere_l16_3d",
+                "aqueous_isotopes",
             ]
 
             # Export round trip.
@@ -1014,6 +1016,7 @@ end
             accretion_telescoping_bench=empty_bench,
             i2elvis_crosscode_bench=empty_bench,
             sphere_l16_3d_bench=empty_bench,
+            aqueous_isotopes_bench=empty_bench,
         )
         @test_throws InterruptException run_compaction_validation_check(
             record_path; bench=InterruptingBench()

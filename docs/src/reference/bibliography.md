@@ -795,6 +795,14 @@ The mathematical foundations, constitutive formulations, and numerical technique
   [https://doi.org/10.1179/174327808X286437](https://doi.org/10.1179/174327808X286437)  
   *Recommended $25\ ^\circ\text{C}$ siderite solubility product ($\log_{10} K_{\text{sp}} = -10.24$) used in low-temperature $\text{FeCO}_3$ precipitation kinetics.*
 
+- **Fujiya, W., Hoppe, P., Ushikubo, T., Fukuda, K., Lindgren, P., Lee, M. R., Koike, M., Shirai, K., & Sano, Y. (2019)**. Migration of D-type asteroids from the outer Solar System inferred from carbonate in meteorites. *Nature Astronomy*, 3(10), 910-915.  
+  [https://doi.org/10.1038/s41550-019-0801-4](https://doi.org/10.1038/s41550-019-0801-4)  
+  *Two-end-member carbon-isotope mixing model combining $^{13}\text{C}$-rich outer-Solar-System $\text{CO}_2$ ice ($+80\ \text{‰}$) and $^{13}\text{C}$-poor organics ($-30\ \text{‰}$) to explain heavy chondritic carbonates.*
+
+- **Fujiya, W., Kawasaki, N., Nagashima, K., Sakamoto, N., Bajo, K., Kita, N. T., Kitajima, K., Ushikubo, T., Fukuda, K., Takahashi, Y., Yoshimura, T., Araoka, D., Naraoka, H., Yurimoto, H., Nakamura, T., Noguchi, T., Okazaki, R., Yabuta, H., Tachibana, S., Watanabe, S., & Tsuda, Y. (2023)**. Carbonate record of temporal change in oxygen fugacity and gaseous species in asteroid Ryugu. *Nature Geoscience*, 16(8), 675-682.  
+  [https://doi.org/10.1038/s41561-023-01226-y](https://doi.org/10.1038/s41561-023-01226-y)  
+  *In situ carbon and oxygen isotope evolution of dolomite and breunnerite in Ryugu returned samples tracking aqueous redox and carbon speciation.*
+
 - **Grewal, D. S., & Zhang, Z. (2026)**. Beyond the Urey-Craig diagram: a ternary framework for iron redox evolution during aqueous alteration. *Geochimica et Cosmochimica Acta*, 432, 126-134.  
   [https://doi.org/10.1016/j.gca.2026.08.036](https://doi.org/10.1016/j.gca.2026.08.036)  
   *Ternary $\text{Fe}^0$-$\text{FeS}$-$\text{Fe}_{\text{ox}}$ mass-balance framework separating sulfide-locked iron from oxidizable non-sulfide iron across carbonaceous chondrite groups.*

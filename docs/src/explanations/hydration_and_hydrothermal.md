@@ -245,4 +245,4 @@ Sticky-air markers, frozen rock markers at or below the effective melting temper
 `WR_flux_m` uses reference solid rock density `materials.rhosolidm[tm]` rather than hydrated serpentine density.
 Closed-box hydration requires free liquid water ($p < 3.5$), and reversible carbon oxidation, Mg drawdown, and closed-box water oxygen balance use linear $\delta$-space mass-balance equations.
 
-**Where this is checked.** `test/test_aqueous_isotope_evolution.jl`.
+**Where this is checked.** `test/test_aqueous_isotope_evolution.jl`, `test/test_validation_aqueous_isotopes.jl`, and [Aqueous Geochemistry and Stable Isotopes](../validation/aqueous_isotopes.md).

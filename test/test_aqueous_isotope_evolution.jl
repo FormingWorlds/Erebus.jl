@@ -962,3 +962,362 @@ end
     @test isapprox(m_acc.groups.water_rock.WR_flux_m[1], 0.0; atol=0.0)
     @test isapprox(m_acc.groups.water_rock.WR_flux_m[2], 99.0; atol=0.0)
 end
+
+@testset "H3 Primordial CO2-Ice Dilution & 2-D Snapshot Isotope Analysis Bridge" begin
+    # 1. Exact 13C atom-fraction mixing (Fujiya et al., 2019, 2023) vs linear delta mixing
+    dil_org = co2_ice_dilution_13C(0.0, 291.0; d13C_co2_ice=80.0, d13C_organic=-30.0)
+    dil_ice = co2_ice_dilution_13C(1.0, 291.0; d13C_co2_ice=80.0, d13C_organic=-30.0)
+    dil_mid = co2_ice_dilution_13C(
+        0.5, 291.0; d13C_co2_ice=80.0, d13C_organic=-30.0, delta13C_carb_co2=10.0
+    )
+    @test isapprox(dil_org.d13C_dic_exact, -30.0; atol=1.0e-12)
+    @test isapprox(dil_ice.d13C_dic_exact, 80.0; atol=1.0e-12)
+    @test isapprox(dil_mid.d13C_dic_linear, 25.0; atol=1.0e-12)
+    # Independent analytical 13C atom-fraction check (R_VPDB = 0.0111802)
+    R_vpdb = 0.0111802
+    F_ice = (R_vpdb * 1.080) / (1.0 + R_vpdb * 1.080)
+    F_org = (R_vpdb * 0.970) / (1.0 + R_vpdb * 0.970)
+    F_mid = 0.5 * (F_ice + F_org)
+    d_mid_expected = 1000.0 * ((F_mid / (1.0 - F_mid)) / R_vpdb - 1.0)
+    @test isapprox(dil_mid.d13C_dic_exact, d_mid_expected; atol=1.0e-12)
+    @test isapprox(
+        dil_mid.d13C_dic_exact - dil_mid.d13C_dic_linear, -0.0334369; atol=1.0e-5
+    )
+    # Carbonate exact ratio-space mapping vs fully linearized delta + offset approximation
+    expected_carb_exact =
+        1000.0 * ((1.0 + d_mid_expected / 1000.0) * exp(10.0 / 1000.0) - 1.0)
+    @test isapprox(dil_mid.d13C_carb_exact, expected_carb_exact; atol=1.0e-12)
+    @test isapprox(dil_mid.d13C_carb_linear, 35.0; atol=1.0e-12)
+    @test isapprox(dil_mid.carb_co2_offset, 10.0; atol=1.0e-12)
+    # Non-dolomite mineral (:magnesite) and default offset path
+    dil_mag = co2_ice_dilution_13C(0.5, 298.15; mineral=:magnesite)
+    @test isfinite(dil_mag.d13C_carb_exact)
+    @test dil_mag.d13C_carb_exact > dil_mag.d13C_dic_exact
+    @test_throws DomainError co2_ice_dilution_13C(-0.01, 291.0)
+    @test_throws DomainError co2_ice_dilution_13C(1.01, 291.0)
+    @test_throws DomainError co2_ice_dilution_13C(NaN, 291.0)
+    @test_throws DomainError co2_ice_dilution_13C(0.5, -5.0; delta13C_carb_co2=10.0)
+    @test_throws DomainError co2_ice_dilution_13C(0.5, NaN; delta13C_carb_co2=10.0)
+    @test_throws DomainError co2_ice_dilution_13C(0.5, 250.0; allow_extrapolation=false)
+    @test_throws DomainError co2_ice_dilution_13C(0.5, 291.0; d13C_co2_ice=-1000.0)
+    @test_throws DomainError co2_ice_dilution_13C(0.5, 291.0; d13C_organic=-1000.0)
+    @test_throws DomainError co2_ice_dilution_13C(0.5, 291.0; delta13C_carb_co2=NaN)
+
+    # 2. summarize_marker_aqueous_state: disjoint shell partition & pool-weighted redox
+    coords_s = GridCoordinates(11, 11; xsize=1.0e5, ysize=1.0e5)
+    cfg_s = override_config(
+        default_config(),
+        Dict{String,Any}("output.track_water_rock_ratio" => true, "redox.active" => true),
+    )
+    m_s = init_marker_arrays(5, cfg_s, coords_s)
+    # Place 2 markers in [0, 0.5 R), 1 at exact r = 0.5 R, 1 at r = 1.0 R, 1 sticky air
+    R_p = 4.0e4
+    m_s.core.xm .= [
+        coords_s.xcenter + 0.1 * R_p,
+        coords_s.xcenter + 0.3 * R_p,
+        coords_s.xcenter + 0.5 * R_p,
+        coords_s.xcenter + 1.0 * R_p,
+        coords_s.xcenter + 0.2 * R_p,
+    ]
+    m_s.core.ym .= fill(coords_s.ycenter, 5)
+    m_s.core.tm .= [1, 2, 1, 2, 3]
+    m_s.core.w3d_m .= [1.0, 3.0, 2.0, 2.0, 1.0]
+    m_s.core.tkm .= [260.0, 280.0, 270.0, 250.0, 300.0]
+    m_s.core.phim .= [0.20, 0.30, 0.25, 0.0, 0.50]
+    m_s.core.XWsolidm .= [0.10, 0.30, 0.20, 0.05, 0.0]
+    m_s.groups.water_rock.WR_flux_m .= [2.0, 6.0, 4.0, 0.0, 99.0]
+    # Asymmetric Fe and C pools test pool-weighted (not unweighted-ratio) aggregation
+    m_s.groups.redox.nFe0_m .= [0.0, 0.0, 0.0, 0.0, 0.0]
+    m_s.groups.redox.nFe2_m .= [1.0, 1.0, 1.0, 1.0, 1.0]
+    m_s.groups.redox.nFe3_m .= [0.0, 3.0, 1.0, 0.0, 0.0]
+    m_s.groups.redox.nCO2_m .= [1.0, 9.0, 2.0, 0.0, 0.0]
+    m_s.groups.redox.nCO_m .= [3.0, 1.0, 2.0, 0.0, 0.0]
+    m_s.groups.redox.nCH4_m .= zeros(5)
+
+    inner = summarize_marker_aqueous_state(
+        m_s,
+        coords_s;
+        r_planet_m=R_p,
+        r_bin_frac=(0.0, 0.5),
+        path_length_m=2.0,
+        T_melt_K=256.5,
+    )
+    outer = summarize_marker_aqueous_state(
+        m_s,
+        coords_s;
+        r_planet_m=R_p,
+        r_bin_frac=(0.5, 1.0),
+        path_length_m=2.0,
+        T_melt_K=256.5,
+    )
+    empty_sh = summarize_marker_aqueous_state(
+        m_s, coords_s; r_planet_m=R_p, r_bin_frac=(0.6, 0.9)
+    )
+    @test inner.n_rock_markers == 2
+    @test outer.n_rock_markers == 2
+    @test empty_sh.n_rock_markers == 0
+    @test isnan(empty_sh.T_mean_K)
+    # Volume-weighted T, phi, XW distinguish w3d=[1,3] from unweighted means
+    @test isapprox(inner.T_mean_K, 275.0; atol=1.0e-12)
+    @test isapprox(inner.phi_mean, 0.275; atol=1.0e-12)
+    @test isapprox(inner.XW_mean, 0.25; atol=1.0e-12)
+    # Pool-weighted inner f_ox = (1*1 + 3*9) / (1*4 + 3*10) = 28/34 (unweighted mean would be 0.575)
+    @test isapprox(inner.f_ox, 28.0 / 34.0; atol=1.0e-12)
+    # Pool-weighted inner V_Fe_nS = (2*(1*1 + 3*1) + 3*(1*0 + 3*3)) / (1*1 + 3*4) = 35/13
+    @test isapprox(inner.V_Fe_nS, 35.0 / 13.0; atol=1.0e-12)
+    # Weighted WR_flux_mean_m = (1*2 + 3*6) / 4 = 5.0 m => WR_mass = 2.5
+    @test isapprox(inner.WR_flux_mean_m, 5.0; atol=1.0e-12)
+    @test isapprox(inner.WR_mass_mean, 2.5; atol=1.0e-12)
+    @test isapprox(inner.liquid_fraction, 1.0; atol=1.0e-12)
+    @test isapprox(outer.liquid_fraction, 0.5; atol=1.0e-12)
+    # Exact boundary T == T_melt is frozen (not liquid); w3d-weighted liquid_fraction = 3/(1+3) = 0.75
+    at_melt = summarize_marker_aqueous_state(
+        m_s, coords_s; r_planet_m=R_p, r_bin_frac=(0.0, 0.5), T_melt_K=260.0
+    )
+    @test isapprox(at_melt.liquid_fraction, 0.75; atol=1.0e-12)
+    # NaN exclusion in numerator and weight denominator plus missing optional groups
+    m_nan = init_marker_arrays(3, default_config(), coords_s)
+    m_nan.core.xm .= fill(coords_s.xcenter + 0.1 * R_p, 3)
+    m_nan.core.ym .= fill(coords_s.ycenter, 3)
+    m_nan.core.tm .= [1, 1, 1]
+    m_nan.core.w3d_m .= [0.0, 2.0, 2.0]
+    m_nan.core.tkm .= [260.0, 280.0, NaN]
+    m_nan.core.phim .= [0.2, 0.4, 0.3]
+    m_nan.core.XWsolidm .= [0.1, 0.4, NaN]
+    s_nan = summarize_marker_aqueous_state(m_nan, coords_s; r_planet_m=R_p)
+    # Marker 1 w3d=0 falls back to 1.0; marker 3 NaN is excluded from weights
+    @test isapprox(s_nan.T_mean_K, (1.0 * 260.0 + 2.0 * 280.0) / 3.0; atol=1.0e-12)
+    @test isapprox(s_nan.XW_mean, (1.0 * 0.1 + 2.0 * 0.4) / 3.0; atol=1.0e-12)
+    @test isnan(s_nan.WR_flux_mean_m)
+    @test isnan(s_nan.f_ox)
+    @test isnan(s_nan.V_Fe_nS)
+    @test_throws DomainError summarize_marker_aqueous_state(m_s, coords_s; r_planet_m=0.0)
+    @test_throws DomainError summarize_marker_aqueous_state(
+        m_s, coords_s; r_planet_m=R_p, r_bin_frac=(0.6, 0.5)
+    )
+    @test_throws DomainError summarize_marker_aqueous_state(
+        m_s, coords_s; r_planet_m=R_p, path_length_m=0.0
+    )
+    @test_throws DomainError summarize_marker_aqueous_state(
+        m_s, coords_s; r_planet_m=R_p, T_melt_K=0.0
+    )
+    @test_throws DomainError summarize_marker_aqueous_state(
+        m_s, coords_s; r_planet_m=R_p, xcenter=NaN
+    )
+
+    # 3. analyze_snapshot_isotopes: JLD2 checkpoint sequence round-trip & Lagrangian tracking
+    mktempdir() do tmpdir
+        cfg_snap = override_config(
+            load_config(joinpath(@__DIR__, "..", "configs", "test_quick.toml")),
+            Dict{String,Any}(
+                "grid.Nx" => 15,
+                "grid.Ny" => 15,
+                "grid.xsize" => 120_000.0,
+                "grid.ysize" => 120_000.0,
+                "geometry.xcenter" => 60_000.0,
+                "geometry.ycenter" => 60_000.0,
+                "geometry.rplanet" => 50_000.0,
+                "geometry.spherical_metric" => true,
+                "geometry.spherical_flow" => true,
+                "materials.tkm0" => [266.0, 266.0, 170.0],
+                "materials.XWsolidm_init" => [0.0, 0.0, NaN],
+                "thermodynamics.brine_freezing_active" => true,
+                "thermodynamics.w_salt_brine" => 0.20,
+                "thermodynamics.thermal_buoyancy" => true,
+                "reaction.active" => true,
+                "redox.active" => true,
+                "time.dt_initial" => 1.0e4,
+                "time.dt_longest" => 1.0e4,
+                "time.n_steps" => 2,
+                "solver.seed" => 42,
+                "output.output_dir" => tmpdir,
+                "output.mode" => "snapshots",
+                "output.savematstep" => 1,
+                "output.save_final" => true,
+                "output.telemetrystep" => 1,
+                "output.track_water_rock_ratio" => true,
+            ),
+        )
+        run_simulation(cfg_snap)
+        paths = sort([joinpath(tmpdir, f) for f in readdir(tmpdir) if endswith(f, ".jld2")])
+        @test length(paths) >= 3
+        # Unsorted input paths must be sorted by timestep and match the ordered in-memory call
+        res_jld = analyze_snapshot_isotopes(
+            reverse(paths);
+            r_bin_frac=(0.0, 0.6),
+            path_length_m=10.0,
+            oxygen_mode=:advective,
+            carbon_mode=:none,
+            allow_extrapolation=true,
+        )
+        loaded = [load_simulation_state(p) for p in paths]
+        states = [x[1] for x in loaded]
+        res_mem = analyze_snapshot_isotopes(
+            states,
+            loaded[1][2],
+            loaded[1][3];
+            r_bin_frac=(0.0, 0.6),
+            path_length_m=10.0,
+            oxygen_mode=:advective,
+            carbon_mode=:none,
+            allow_extrapolation=true,
+        )
+        @test length(res_jld.shell.times_s) == length(paths)
+        @test issorted(res_jld.shell.times_s)
+        @test isapprox(res_jld.shell.WR_cum[1], 0.0; atol=0.0)
+        @test res_jld.shell.WR_cum[end] > res_jld.shell.WR_cum[1]
+        @test res_jld.shell.XW_mean[end] > res_jld.shell.XW_mean[1]
+        @test isapprox(
+            res_jld.trajectory.d18O_carb[end],
+            res_mem.trajectory.d18O_carb[end];
+            rtol=1.0e-12,
+        )
+        @test isapprox(
+            res_jld.trajectory.CapDelta17O_carb[end],
+            res_mem.trajectory.CapDelta17O_carb[end];
+            rtol=1.0e-12,
+        )
+        res_shell = analyze_snapshot_isotopes(
+            states,
+            loaded[1][2],
+            loaded[1][3];
+            r_bin_frac=(0.0, 0.6),
+            path_length_m=10.0,
+            tracking_mode=:shell,
+            oxygen_mode=:advective,
+            allow_extrapolation=true,
+        )
+        @test res_shell.shell.WR_cum[end] > res_shell.shell.WR_cum[1]
+        @test isfinite(res_shell.trajectory.d18O_carb[end])
+
+        # Discriminate :lagrangian vs :shell when markers cross shell boundary and test wr_drop_tol clamp
+        st_drop = deepcopy(states)
+        st_drop[end].markers.groups.water_rock.WR_flux_m .= 0.0
+        @test_throws DomainError analyze_snapshot_isotopes(
+            st_drop,
+            loaded[1][2],
+            loaded[1][3];
+            r_bin_frac=(0.0, 0.6),
+            path_length_m=10.0,
+            tracking_mode=:shell,
+            oxygen_mode=:advective,
+            allow_extrapolation=true,
+        )
+        # Small drop within wr_drop_tol is clamped cleanly in both WR_cum and WR_flux_m
+        st_tiny = deepcopy(states[1:2])
+        st_tiny[2].markers.groups.water_rock.WR_flux_m .= max.(
+            0.0, st_tiny[1].markers.groups.water_rock.WR_flux_m .- 1.0e-14
+        )
+        res_clamp = analyze_snapshot_isotopes(
+            st_tiny,
+            loaded[1][2],
+            loaded[1][3];
+            r_bin_frac=(0.0, 0.6),
+            path_length_m=10.0,
+            wr_drop_tol=1.0e-6,
+            oxygen_mode=:advective,
+            allow_extrapolation=true,
+        )
+        @test isapprox(res_clamp.shell.WR_cum[2], res_clamp.shell.WR_cum[1]; atol=1.0e-15)
+        @test isapprox(
+            res_clamp.shell.WR_flux_m[2], res_clamp.shell.WR_flux_m[1]; atol=1.0e-15
+        )
+        # XW_ref override and p_hyd_per_XW scaling
+        res_phyd = analyze_snapshot_isotopes(
+            states,
+            loaded[1][2],
+            loaded[1][3];
+            r_bin_frac=(0.0, 0.6),
+            path_length_m=10.0,
+            p_hyd_per_XW=2.0,
+            XW_ref=0.0,
+            oxygen_mode=:closed_box,
+            allow_extrapolation=true,
+        )
+        @test isapprox(
+            res_phyd.shell.p_hyd[end], 2.0 * res_phyd.shell.XW_mean[end]; atol=1.0e-12
+        )
+        # Requesting CI carbon oxidation without gas carbon fails loudly; populated pools succeed
+        @test_throws ArgumentError analyze_snapshot_isotopes(
+            states,
+            loaded[1][2],
+            loaded[1][3];
+            r_bin_frac=(0.0, 0.6),
+            path_length_m=10.0,
+            oxygen_mode=:advective,
+            carbon_mode=:ci_rayleigh,
+            allow_extrapolation=true,
+        )
+        st_gas = deepcopy(states)
+        for (idx_s, st_i) in enumerate(st_gas)
+            f_val = 0.2 * idx_s
+            st_i.markers.groups.redox.nCO2_m .= f_val
+            st_i.markers.groups.redox.nCO_m .= 1.0 - f_val
+        end
+        res_ci_gas = analyze_snapshot_isotopes(
+            st_gas,
+            loaded[1][2],
+            loaded[1][3];
+            r_bin_frac=(0.0, 0.6),
+            path_length_m=10.0,
+            oxygen_mode=:advective,
+            carbon_mode=:ci_rayleigh,
+            allow_extrapolation=true,
+        )
+        @test isapprox(res_ci_gas.shell.f_ox[1], 0.2; atol=1.0e-12)
+        @test res_ci_gas.trajectory.d13C_carb_pooled[end] <
+            res_ci_gas.trajectory.d13C_carb_pooled[1]
+
+        # Missing :water_rock group throws ArgumentError in :advective mode
+        cfg_nowr = override_config(
+            cfg_snap,
+            Dict{String,Any}(
+                "output.track_water_rock_ratio" => false,
+                "time.n_steps" => 1,
+                "output.output_dir" => joinpath(tmpdir, "nowr"),
+            ),
+        )
+        st_nowr = run_simulation(cfg_nowr)
+        @test_throws ArgumentError analyze_snapshot_isotopes(
+            [st_nowr],
+            loaded[1][2],
+            cfg_nowr;
+            r_bin_frac=(0.0, 0.6),
+            oxygen_mode=:advective,
+            allow_extrapolation=true,
+        )
+        @test_throws DomainError analyze_snapshot_isotopes(
+            reverse(states), loaded[1][2], loaded[1][3]; r_bin_frac=(0.0, 0.6)
+        )
+        @test_throws ArgumentError analyze_snapshot_isotopes(
+            states, loaded[1][2], loaded[1][3]; tracking_mode=:invalid
+        )
+        @test_throws ArgumentError analyze_snapshot_isotopes(
+            SimulationState[], loaded[1][2], loaded[1][3]
+        )
+        @test_throws ArgumentError analyze_snapshot_isotopes(String[])
+        @test_throws DomainError analyze_snapshot_isotopes(
+            states, loaded[1][2], loaded[1][3]; r_bin_frac=(0.9999, 1.0)
+        )
+        @test_throws DomainError analyze_snapshot_isotopes(
+            states, loaded[1][2], loaded[1][3]; p_hyd_per_XW=-1.0
+        )
+        @test_throws DomainError analyze_snapshot_isotopes(
+            states, loaded[1][2], loaded[1][3]; wr_drop_tol=-1.0
+        )
+        # Non-finite shell-mean XWsolidm on a later snapshot throws a clear DomainError in :closed_box
+        st_nanxw = deepcopy(states[1:2])
+        st_nanxw[2].markers.core.XWsolidm .= NaN
+        @test_throws DomainError analyze_snapshot_isotopes(
+            st_nanxw,
+            loaded[1][2],
+            loaded[1][3];
+            r_bin_frac=(0.0, 0.6),
+            oxygen_mode=:closed_box,
+            allow_extrapolation=true,
+        )
+        @test_throws DomainError analyze_snapshot_isotopes(
+            states, loaded[1][2], loaded[1][3]; XW_ref=NaN
+        )
+    end
+end

@@ -616,6 +616,7 @@ end
             "accretion_telescoping",
             "i2elvis_crosscode",
             "sphere_l16_3d",
+            "aqueous_isotopes",
         ]
         @test_throws DomainError CFV.check_validation_reproducibility(bench, "")
         @test !first(CFV.check_validation_reproducibility(bench, CF_RECORD * ".missing"))

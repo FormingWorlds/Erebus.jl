@@ -69,6 +69,9 @@ const DEFAULT_SPHERE_L16_3D_RECORD = joinpath(VALIDATION_RECORDS_DIR, "sphere_l1
 const DEFAULT_SPHERE_L16_3D_SUITE_RECORD = joinpath(
     VALIDATION_RECORDS_DIR, "sphere_l16_3d_suite.toml"
 )
+const DEFAULT_AQUEOUS_ISOTOPES_RECORD = joinpath(
+    VALIDATION_RECORDS_DIR, "aqueous_isotopes.toml"
+)
 
 # Ordered table of the validation records: the no-argument run checks them in this order.
 const VALIDATION_CASES = (
@@ -191,6 +194,14 @@ const VALIDATION_CASES = (
         record=DEFAULT_SPHERE_L16_3D_RECORD,
         evaluate=:evaluate_sphere_l16_3d_benchmark,
         bench_keyword=:sphere_l16_3d_bench,
+    ),
+    (;
+        id="aqueous_isotopes",
+        module_name=:AqueousIsotopesValidation,
+        file="validation_aqueous_isotopes.jl",
+        record=DEFAULT_AQUEOUS_ISOTOPES_RECORD,
+        evaluate=:evaluate_aqueous_isotopes_benchmark,
+        bench_keyword=:aqueous_isotopes_bench,
     ),
 )
 
@@ -975,6 +986,38 @@ function run_sphere_l16_3d_validation_check(
 end
 
 """
+    run_aqueous_isotopes_validation_check(record_path::String=DEFAULT_AQUEOUS_ISOTOPES_RECORD; bench=nothing) -> Bool
+
+Execute the aqueous-isotopes validation benchmark and verify schema and metric
+reproducibility against `record_path` (see `run_record_check`).
+
+Parameters
+----------
+record_path : String, optional
+    Path to the TOML validation record file.
+bench : Any, optional
+    Pre-evaluated benchmark tuple, or `nothing` to run
+    `AqueousIsotopesValidation.evaluate_aqueous_isotopes_benchmark()`.
+
+Returns
+-------
+Bool
+    `true` when all validation and reproducibility checks pass.
+
+Raises
+------
+DomainError
+    If `isempty(record_path)`.
+InterruptException
+    If the run is interrupted.
+"""
+function run_aqueous_isotopes_validation_check(
+    record_path::String=DEFAULT_AQUEOUS_ISOTOPES_RECORD; bench=nothing
+)::Bool
+    return run_record_check(validation_case("aqueous_isotopes"), record_path; bench=bench)
+end
+
+"""
     select_validation_shard(cases, shard_index::Int, shard_count::Int) -> Vector
 
 Select the deterministic round-robin subset of validation `cases` assigned to shard
@@ -1031,7 +1074,7 @@ function _parse_validation_shard(spec::AbstractString)::Union{Nothing,Tuple{Int,
 end
 
 """
-    run_validation_cli(args::Vector{String}=ARGS; bench=nothing, darcy_bench=nothing, compaction_bench=nothing, diffusion_bench=nothing, momentum_bench=nothing, porous_shell_bench=nothing, melting_shell_bench=nothing, magma_ocean_conductivity_bench=nothing, core_formation_bench=nothing, ice_hydration_bench=nothing, hydrothermal_flow_bench=nothing, volatile_transport_bench=nothing, accretion_telescoping_bench=nothing, i2elvis_crosscode_bench=nothing, sphere_l16_3d_bench=nothing) -> Int
+    run_validation_cli(args::Vector{String}=ARGS; bench=nothing, darcy_bench=nothing, compaction_bench=nothing, diffusion_bench=nothing, momentum_bench=nothing, porous_shell_bench=nothing, melting_shell_bench=nothing, magma_ocean_conductivity_bench=nothing, core_formation_bench=nothing, ice_hydration_bench=nothing, hydrothermal_flow_bench=nothing, volatile_transport_bench=nothing, accretion_telescoping_bench=nothing, i2elvis_crosscode_bench=nothing, sphere_l16_3d_bench=nothing, aqueous_isotopes_bench=nothing) -> Int
 
 Run the command-line validation check. Without a record path it checks every record of
 `VALIDATION_CASES` in order and collects garbage after each case, then runs the static
@@ -1077,6 +1120,8 @@ i2elvis_crosscode_bench : Any, optional
     Pre-evaluated i2elvis cross-code benchmark tuple, or `nothing` to evaluate on demand.
 sphere_l16_3d_bench : Any, optional
     Pre-evaluated 3-D spherical geometry and L16a benchmark tuple, or `nothing` to evaluate on demand.
+aqueous_isotopes_bench : Any, optional
+    Pre-evaluated aqueous-isotopes benchmark tuple, or `nothing` to evaluate on demand.
 
 Returns
 -------
@@ -1105,6 +1150,7 @@ function run_validation_cli(
     accretion_telescoping_bench=nothing,
     i2elvis_crosscode_bench=nothing,
     sphere_l16_3d_bench=nothing,
+    aqueous_isotopes_bench=nothing,
     record_checker=run_record_check,
     static_checker=run_static_record_check,
 )::Int
@@ -1124,6 +1170,7 @@ function run_validation_cli(
         accretion_telescoping_bench,
         i2elvis_crosscode_bench,
         sphere_l16_3d_bench,
+        aqueous_isotopes_bench,
     )
     usage_msg = "Usage: julia --project=. tools/check_validation.jl [--check] [--shard=k/N | record_path]"
     record_path = nothing
