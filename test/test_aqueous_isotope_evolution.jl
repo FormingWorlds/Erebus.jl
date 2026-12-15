@@ -435,6 +435,14 @@ end
         @test_throws DomainError step_advective_water_rock_triple_O(
             d18w0, d17w0, d18r0, d17r0, 301.15, dt, R_O; dWR_O_flush=-0.1
         )
+
+        # Public docstrings stay bound to public triple-O functions rather than private helpers
+        doc_cb = string(@doc closed_box_water_rock_triple_O)
+        doc_adv = string(@doc step_advective_water_rock_triple_O)
+        @test occursin("closed_box_water_rock_triple_O", doc_cb)
+        @test !occursin("_is_temp_outside_triple_O_calibration", doc_cb)
+        @test occursin("step_advective_water_rock_triple_O", doc_adv)
+        @test !occursin("_step_2x2_advective_exchange", doc_adv)
     end
 end
 
@@ -510,6 +518,20 @@ end
     @test isapprox(tr_adv.d13C_carb_pooled[end], ci_ref_end.d13C_carb_rev; atol=1.0e-12)
     @test tr_adv.CapDelta17O_carb[end] < tr_adv.CapDelta17O_w[end]
 
+    # Explicit Mn_Fe_fluid0 and Mg_Fe_fluid0 forward directly to carbonate_cation_paragenesis
+    tr_cat = run_aqueous_isotope_trajectory(
+        times,
+        temps_ci;
+        F_Fe_rem=F_Fe,
+        f_Mg_phy=f_Mg,
+        Mn_Fe_fluid0=0.4,
+        Mg_Fe_fluid0=2.5,
+        allow_extrapolation=true,
+    )
+    cat_ref = carbonate_cation_paragenesis(F_Fe[end]; Mn_Fe_fluid0=0.4, Mg_Fe_fluid0=2.5)
+    @test isapprox(tr_cat.Mn_Fe_carb[end], cat_ref.Mn_Fe_carb; rtol=1.0e-12)
+    @test isapprox(tr_cat.Fe_Mg_carb[end], cat_ref.Fe_Mg_carb; rtol=1.0e-12)
+
     # Validation contracts: NaN, negative WR_cum, non-monotonic, mismatched lengths, invalid modes
     @test_throws DomainError run_aqueous_isotope_trajectory([NaN], [300.0])
     @test_throws DomainError run_aqueous_isotope_trajectory(
@@ -517,6 +539,18 @@ end
     )
     @test_throws DomainError run_aqueous_isotope_trajectory(
         times, temps_cm; WR_cum=[0.0, 1.0, 0.5, 1.0, 2.0, 3.0], oxygen_mode=:advective
+    )
+    @test_throws DomainError run_aqueous_isotope_trajectory(
+        times,
+        temps_cm;
+        p_hyd=[0.6, 0.8, 0.7, 0.9, 1.0, 1.1],
+        carbon_mode=:cm_methanogenesis,
+    )
+    @test_throws DomainError run_aqueous_isotope_trajectory(
+        times, temps_ci; Mn_Fe_fluid0=0.0
+    )
+    @test_throws DomainError run_aqueous_isotope_trajectory(
+        times, temps_ci; Mg_Fe_fluid0=-1.0
     )
     @test_throws DomainError run_aqueous_isotope_trajectory(
         [0.0, 10.0, 5.0], [300.0, 300.0, 300.0]
@@ -622,6 +656,40 @@ end
         @test isapprox(wr[2], 0.0; atol=1.0e-15)
         @test isapprox(wr[3], 0.0; atol=1.0e-15)
     end
+
+    # 3b. Spatially varying non-uniform Darcy field on asymmetric cell (i_c=4, j_c=7)
+    #     Catches swapped (i, j) indices, wrong face averaging, and checks analytical rho_f independently
+    m_nonunif = init_marker_arrays(1, cfg_on, coords_c)
+    i_c, j_c = 4, 7
+    m_nonunif.core.xm[1] = (j_c - 0.5) * coords_c.dx
+    m_nonunif.core.ym[1] = (i_c - 0.5) * coords_c.dy
+    m_nonunif.core.tm[1] = 1
+    m_nonunif.core.tkm[1] = 320.0
+    m_nonunif.core.phim[1] = 0.2
+    qx_var = [(1.0e-9 * i + 3.0e-9 * j) for i in 1:(coords_c.Ny1), j in 1:(coords_c.Nx)]
+    qy_var = [(2.0e-9 * i - 5.0e-10 * j) for i in 1:(coords_c.Ny), j in 1:(coords_c.Nx1)]
+    dt_var = 2.0e9
+    accumulate_marker_water_rock_flux!(m_nonunif, qx_var, qy_var, coords_c, cfg_on, dt_var)
+    # Cell (i_c=4, j_c=7) surrounds P-node (5, 8): average Vx at (5, 7)/(5, 8) and Vy at (4, 8)/(5, 8)
+    qx_expected = 0.5 * ((1.0e-9 * 5 + 3.0e-9 * 7) + (1.0e-9 * 5 + 3.0e-9 * 8))
+    qy_expected = 0.5 * ((2.0e-9 * 4 - 5.0e-10 * 8) + (2.0e-9 * 5 - 5.0e-10 * 8))
+    T_melt_ref = cfg_on.thermodynamics.tmfluidphase
+    rho_f_analytical = if cfg_on.thermodynamics.thermal_buoyancy
+        cfg_on.materials.rhofluidm[1] *
+        (1.0 - cfg_on.materials.alphafluidm[1] * (320.0 - T_melt_ref))
+    else
+        cfg_on.materials.rhofluidm[1]
+    end
+    expected_nonunif =
+        (rho_f_analytical * hypot(qx_expected, qy_expected) * dt_var) /
+        ((1.0 - 0.2) * cfg_on.materials.rhosolidm[1])
+    @test isapprox(m_nonunif.groups.water_rock.WR_flux_m[1], expected_nonunif; rtol=1.0e-12)
+    # Swapping (i_c, j_c) produces a distinct flux magnitude, confirming index discrimination
+    qx_swapped = 0.5 * ((1.0e-9 * 8 + 3.0e-9 * 4) + (1.0e-9 * 8 + 3.0e-9 * 5))
+    qy_swapped = 0.5 * ((2.0e-9 * 7 - 5.0e-10 * 5) + (2.0e-9 * 8 - 5.0e-10 * 5))
+    @test !isapprox(
+        hypot(qx_expected, qy_expected), hypot(qx_swapped, qy_swapped); rtol=1.0e-2
+    )
 
     # Safety guards: tm == 0, NaN coords, Inf dt, undersized qxD/qyD
     m_guard = init_marker_arrays(1, cfg_on, coords_c)

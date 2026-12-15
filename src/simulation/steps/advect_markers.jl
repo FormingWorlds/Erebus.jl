@@ -82,6 +82,7 @@ function accumulate_marker_water_rock_flux!(
 
     @inbounds for m in eachindex(xm)
         tm_m = tm[m]
+        # MaterialConfig uses fixed SVector{3}: tm in (1, 2) are rock phases, 3 is sticky air
         (1 <= tm_m <= 2 && tm_m <= n_mat) || continue
         phi_m = phim[m]
         T_m = tkm[m]

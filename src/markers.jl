@@ -238,6 +238,17 @@ function Base.iterate(
     return iterate(values(g), state...)
 end
 
+"""
+    Base.length(g) -> Int
+
+Return the number of vector fields stored in marker group struct `g`.
+
+# Arguments
+- `g`: Marker property group struct.
+
+# Returns
+- `Int`: Number of fields in `g`.
+"""
 function Base.length(
     g::Union{
         CoreGroup,
@@ -458,6 +469,20 @@ function Base.copy(m::MarkerArrays)
     return MarkerArrays(core_copied, groups_copied)
 end
 
+"""
+    _append_restore_target_only_groups!(exprs, G1, src_gnames)
+
+Append generated code expressions that resize and zero-initialize (`phi0 = 1.0`) optional
+marker groups present on target `G1` but absent from `src_gnames`.
+
+# Arguments
+- `exprs::Vector{Expr}`: Target expression buffer modified in place.
+- `G1::Type`: Target `NamedTuple` type for `target.groups`.
+- `src_gnames`: Tuple of optional group names present on the source container.
+
+# Returns
+- `nothing`
+"""
 function _append_restore_target_only_groups!(exprs::Vector{Expr}, G1::Type, src_gnames)
     for (k, T_tgt) in zip(fieldnames(G1), fieldtypes(G1))
         k in src_gnames && continue
