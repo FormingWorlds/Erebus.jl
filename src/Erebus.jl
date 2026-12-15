@@ -369,6 +369,9 @@ export Config,
     water_rock_mass_to_oxygen_ratio,
     step_advective_water_rock_triple_O,
     run_aqueous_isotope_trajectory,
+    co2_ice_dilution_13C,
+    summarize_marker_aqueous_state,
+    analyze_snapshot_isotopes,
     M_SUN_KG,
     AU_METERS,
     SEC_PER_YEAR,
@@ -708,6 +711,7 @@ module Physics
         water_rock_mass_to_oxygen_ratio,
         step_advective_water_rock_triple_O,
         run_aqueous_isotope_trajectory,
+        co2_ice_dilution_13C,
         AtmosphereState,
         compute_gravitational_capture_radius,
         compute_disk_envelope_mass,
@@ -955,6 +959,7 @@ module Physics
         water_rock_mass_to_oxygen_ratio,
         step_advective_water_rock_triple_O,
         run_aqueous_isotope_trajectory,
+        co2_ice_dilution_13C,
         AtmosphereState,
         compute_gravitational_capture_radius,
         compute_disk_envelope_mass,
@@ -1340,7 +1345,9 @@ module Simulation
         solve_thermomechanical_iterations!,
         diffuse_and_update_markers!,
         telescope_domain!,
-        advance_step_diagnostics!
+        advance_step_diagnostics!,
+        summarize_marker_aqueous_state,
+        analyze_snapshot_isotopes
     export s_to_Ma,
         setup_dynamic_simulation_parameters,
         save_state,
@@ -1383,7 +1390,9 @@ module Simulation
         solve_thermomechanical_iterations!,
         diffuse_and_update_markers!,
         telescope_domain!,
-        advance_step_diagnostics!
+        advance_step_diagnostics!,
+        summarize_marker_aqueous_state,
+        analyze_snapshot_isotopes
 end
 
 module Config

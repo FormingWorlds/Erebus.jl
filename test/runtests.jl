@@ -121,6 +121,7 @@ validation_tests = [
     "test_validation_accretion_telescoping.jl",
     "test_validation_i2elvis_crosscode.jl",
     "test_validation_sphere_l16_3d.jl",
+    "test_validation_aqueous_isotopes.jl",
 ]
 
 integration_tests = vcat(fast_integration_tests, validation_tests)

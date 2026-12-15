@@ -5281,9 +5281,9 @@ function run_aqueous_isotope_trajectory(
             "Unknown oxygen_mode :$oxygen_mode; expected :closed_box or :advective"
         ),
     )
-    carbon_mode in (:ci_rayleigh, :ci_reversible, :cm_methanogenesis) || throw(
+    carbon_mode in (:ci_rayleigh, :ci_reversible, :cm_methanogenesis, :none) || throw(
         ArgumentError(
-            "Unknown carbon_mode :$carbon_mode; expected :ci_rayleigh, :ci_reversible, or :cm_methanogenesis",
+            "Unknown carbon_mode :$carbon_mode; expected :ci_rayleigh, :ci_reversible, :cm_methanogenesis, or :none",
         ),
     )
     (carbon_pair === :co2_co || carbon_pair === :co2_ch4) || throw(
@@ -5468,7 +5468,12 @@ function run_aqueous_isotope_trajectory(
             )
         end
 
-        if carbon_mode === :cm_methanogenesis
+        if carbon_mode === :none
+            d13C_dic[i] = NaN
+            d13C_carb_inst[i] = NaN
+            d13C_carb_pooled[i] = NaN
+            d13C_carb_eq4[i] = NaN
+        elseif carbon_mode === :cm_methanogenesis
             cm = methanogenesis_rayleigh_13C(
                 p_vec[i];
                 d13C_dic_0=eff_d13C,
@@ -5541,5 +5546,97 @@ function run_aqueous_isotope_trajectory(
         Mn_Fe_carb,
         Fe_Mg_carb,
         extrapolated_T,
+    )
+end
+
+"""
+Evaluate two-end-member primordial `13C`-rich `CO2` ice dilution with a `13C`-poor organic
+carbon end-member (Fujiya et al., 2019, 2023) in exact `13C` atom-fraction space and map
+equilibrium carbonate `delta13C` via `carbonate_co2_13C_fractionation`.
+
+For mixing fraction `f = n_C,CO2_ice / (n_C,CO2_ice + n_C,org)` in `[0, 1]`, computes exact
+fractional `13C` abundance `F_13 = R_13 / (1 + R_13)` with `R_VPDB = 0.0111802` and
+`R_13 = R_VPDB * (1 + delta / 1000)`, mixes `F_mix = f * F_ice + (1 - f) * F_org`, and
+inverts `R_mix = F_mix / (1 - F_mix)` to `d13C_dic_exact` (representing the `CO2(g)`-equivalent
+carbon reservoir, excluding aqueous `DIC-CO2(g)` speciation). Pure dilution of pre-existing
+oxidized `CO2` ice and an organic carbon pool imposes no coupled `Fe^{3+} -> Fe^{2+}`
+reduction in fluid cation chemistry.
+
+$(SIGNATURES)
+
+# Arguments
+- `f_co2_ice`: Molar fraction of primordial `CO2` ice in total carbon `[0, 1]`.
+- `T`: Carbonate precipitation temperature [K].
+
+# Keyword Arguments
+- `d13C_co2_ice`: `delta13C` of primordial `CO2`-ice end-member [permil VPDB] (`> -1000`, default: `80.0`).
+- `d13C_organic`: `delta13C` of organic carbon end-member [permil VPDB] (`> -1000`, default: `-30.0`).
+- `mineral`: Carbonate phase passed to `carbonate_co2_13C_fractionation` (default: `:dolomite`).
+- `delta13C_carb_co2`: Optional explicit `1000 ln alpha_{carb-CO2}` [permil] override (`nothing` uses `:bhattacharjee2025`).
+- `allow_extrapolation`: Allow sub-zero continuation down to `240.0 K` (default: `true`).
+
+# Returns
+- `NamedTuple`:
+  - `d13C_dic_exact`: Exact atom-fraction mixed `CO2(g)`-equivalent `delta13C` [permil VPDB].
+  - `d13C_dic_linear`: Linear delta-space approximation `f * d13C_co2_ice + (1 - f) * d13C_organic` [permil VPDB].
+  - `d13C_carb_exact`: Exact equilibrium carbonate `delta13C` computed via multiplicative `exp(carb_co2_offset / 1000)` on `d13C_dic_exact` [permil VPDB].
+  - `d13C_carb_linear`: Linearized carbonate approximation `d13C_dic_linear + carb_co2_offset` [permil VPDB].
+  - `carb_co2_offset`: Equilibrium `1000 ln alpha_{carb-CO2}` fractionation offset [permil].
+
+# Throws
+- `DomainError`: If `f_co2_ice` is outside `[0, 1]`, any delta is `<= -1000`, `delta13C_carb_co2` is non-finite, or `T` is out of range.
+"""
+function co2_ice_dilution_13C(
+    f_co2_ice::Real,
+    T::Real;
+    d13C_co2_ice::Real=80.0,
+    d13C_organic::Real=-30.0,
+    mineral::Symbol=:dolomite,
+    delta13C_carb_co2::Union{Nothing,Real}=nothing,
+    allow_extrapolation::Bool=true,
+)
+    f = Float64(f_co2_ice)
+    T_val = Float64(T)
+    d_ice = Float64(d13C_co2_ice)
+    d_org = Float64(d13C_organic)
+    (isfinite(f) && 0.0 <= f <= 1.0) ||
+        throw(DomainError(f, "f_co2_ice must be finite and in [0, 1]"))
+    (isfinite(T_val) && T_val > 0.0) ||
+        throw(DomainError(T_val, "T must be finite and positive"))
+    (isfinite(d_ice) && d_ice > -1000.0) ||
+        throw(DomainError(d_ice, "d13C_co2_ice must be finite and > -1000 permil"))
+    (isfinite(d_org) && d_org > -1000.0) ||
+        throw(DomainError(d_org, "d13C_organic must be finite and > -1000 permil"))
+
+    carb_co2_offset = if delta13C_carb_co2 === nothing
+        carbonate_co2_13C_fractionation(
+            mineral,
+            T_val;
+            model=:bhattacharjee2025,
+            allow_extrapolation=allow_extrapolation,
+        )
+    else
+        co = Float64(delta13C_carb_co2)
+        isfinite(co) || throw(DomainError(co, "delta13C_carb_co2 must be finite"))
+        co
+    end
+
+    # Exact 13C atom-fraction mixing on VPDB scale (R_VPDB = 0.0111802)
+    r_vpdb = 0.0111802
+    r_ice = r_vpdb * (1.0 + d_ice / 1000.0)
+    r_org = r_vpdb * (1.0 + d_org / 1000.0)
+    f13_ice = r_ice / (1.0 + r_ice)
+    f13_org = r_org / (1.0 + r_org)
+    f13_mix = f * f13_ice + (1.0 - f) * f13_org
+    r_mix = f13_mix / (1.0 - f13_mix)
+    d13C_dic_exact = 1000.0 * (r_mix / r_vpdb - 1.0)
+    d13C_dic_linear = f * d_ice + (1.0 - f) * d_org
+
+    alpha_carb_co2 = exp(carb_co2_offset / 1000.0)
+    d13C_carb_exact = 1000.0 * ((1.0 + d13C_dic_exact / 1000.0) * alpha_carb_co2 - 1.0)
+    d13C_carb_linear = d13C_dic_linear + carb_co2_offset
+
+    return (;
+        d13C_dic_exact, d13C_dic_linear, d13C_carb_exact, d13C_carb_linear, carb_co2_offset
     )
 end

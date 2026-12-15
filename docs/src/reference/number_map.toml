@@ -3054,3 +3054,78 @@ test_name = "test_aqueous_isotope_evolution.jl"
 page = "explanations/hydration_and_hydrothermal.md"
 number = "22.8"
 test_name = "test_aqueous_isotope_evolution.jl"
+
+[[entry]]
+page = "validation/aqueous_isotopes.md"
+number = "47.92"
+test_name = "test_validation_aqueous_isotopes.jl"
+
+[[entry]]
+page = "validation/aqueous_isotopes.md"
+number = "5.642"
+test_name = "test_validation_aqueous_isotopes.jl"
+
+[[entry]]
+page = "validation/aqueous_isotopes.md"
+number = "26.66"
+test_name = "test_validation_aqueous_isotopes.jl"
+
+[[entry]]
+page = "validation/aqueous_isotopes.md"
+number = "6.03"
+test_name = "test_validation_aqueous_isotopes.jl"
+
+[[entry]]
+page = "validation/aqueous_isotopes.md"
+number = "-0.03344"
+test_name = "test_validation_aqueous_isotopes.jl"
+
+[[entry]]
+page = "validation/aqueous_isotopes.md"
+number = "1.0e-7"
+test_name = "test_validation_aqueous_isotopes.jl"
+
+[[entry]]
+page = "validation/aqueous_isotopes.md"
+number = "1.0e-11"
+test_name = "test_validation_aqueous_isotopes.jl"
+
+[[entry]]
+page = "validation/aqueous_isotopes.md"
+number = "-0.3862"
+test_name = "test_validation_aqueous_isotopes.jl"
+
+[[entry]]
+page = "validation/aqueous_isotopes.md"
+number = "2.63"
+test_name = "test_validation_aqueous_isotopes.jl"
+
+[[entry]]
+page = "validation/aqueous_isotopes.md"
+number = "256.47"
+test_name = "test_validation_aqueous_isotopes.jl"
+
+[[entry]]
+page = "validation/aqueous_isotopes.md"
+number = "1.0e-12"
+test_name = "test_validation_aqueous_isotopes.jl"
+
+[[entry]]
+page = "validation/aqueous_isotopes.md"
+number = "39.10"
+test_name = "test_aqueous_isotope_evolution.jl"
+
+[[entry]]
+page = "validation/aqueous_isotopes.md"
+number = "65.76"
+test_name = "test_aqueous_isotope_evolution.jl"
+
+[[entry]]
+page = "validation/aqueous_isotopes.md"
+number = "7.85"
+test_name = "test_aqueous_isotope_evolution.jl"
+
+[[entry]]
+page = "validation/aqueous_isotopes.md"
+number = "1.82"
+test_name = "test_aqueous_isotope_evolution.jl"
