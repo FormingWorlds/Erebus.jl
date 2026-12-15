@@ -48,19 +48,31 @@ Erebus enforces automated quality ratchets across code structure, test quality, 
 
 ### Test Execution Groups
 
-The test suite divides into two tiers using the `EREBUS_TEST_GROUP` environment variable:
-- `unit`: Fast unit tests, analytical verifications, and physics checks (default).
+The test suite divides into groups using the `EREBUS_TEST_GROUP` environment variable (run through `Pkg.test()` so test extras such as `MPI` are active):
+- `unit`: Fast unit tests, analytical verifications, and physics checks.
   ```bash
-  julia --project=. -e 'ENV["EREBUS_TEST_GROUP"] = "unit"; include("test/runtests.jl")'
+  EREBUS_TEST_GROUP=unit julia --project=. -e 'using Pkg; Pkg.test()'
   ```
-- `integration`: Full simulation loops, checkpoint restarts, multi-step coupled runs, and numerical reference runs.
+- `fast`: All `unit` tests plus the fast non-validation integration tests.
   ```bash
-  julia --project=. -e 'ENV["EREBUS_TEST_GROUP"] = "integration"; include("test/runtests.jl")'
+  EREBUS_TEST_GROUP=fast julia --project=. -e 'using Pkg; Pkg.test()'
   ```
-- `all`: Executes both unit and integration suites.
+- `validation`: Full validation benchmark suites.
   ```bash
-  julia --project=. -e 'ENV["EREBUS_TEST_GROUP"] = "all"; include("test/runtests.jl")'
+  EREBUS_TEST_GROUP=validation julia --project=. -e 'using Pkg; Pkg.test()'
   ```
+- `integration`: Fast integration tests and validation benchmark suites.
+  ```bash
+  EREBUS_TEST_GROUP=integration julia --project=. -e 'using Pkg; Pkg.test()'
+  ```
+- `all`: Executes every unit and integration file (default).
+  ```bash
+  EREBUS_TEST_GROUP=all julia --project=. -e 'using Pkg; Pkg.test()'
+  ```
+
+To split any test group over parallel workers, set `EREBUS_TEST_SHARD="k/N"` with `1 <= k <= N` (for example `EREBUS_TEST_SHARD="1/7"`).
+The shard selector in `tools/test_sharding.jl` assigns each test file to one balanced shard and keeps file order intact in each shard.
+Shards with index above the file count of the chosen group finish with zero assigned files.
 
 ### Static Architecture Ratchet
 

@@ -5,9 +5,9 @@ on:
   workflow_dispatch:
 jobs:
   test:
-    name: Integration Tests - Julia ${{ matrix.version }} - ${{ matrix.os }} - ${{ matrix.arch }}
+    name: Full Suite - Julia ${{ matrix.version }} (shard ${{ matrix.shard }}/4)
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -18,6 +18,7 @@ jobs:
           - ubuntu-latest
         arch:
           - x64
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
       - uses: julia-actions/setup-julia@v1
@@ -25,9 +26,15 @@ jobs:
           version: ${{ matrix.version }}
           arch: ${{ matrix.arch }}
       - uses: julia-actions/cache@v1
+        with:
+          cache-name: julia-cache-nightly-${{ matrix.version }}-${{ matrix.os }}-${{ matrix.arch }}
+          cache-registries: "true"
       - uses: julia-actions/julia-buildpkg@v1
+      - name: Instantiate tools environment
+        run: julia --project=tools -e 'using Pkg; Pkg.instantiate()'
       - uses: julia-actions/julia-runtest@v1
         with:
           coverage: false
         env:
-          EREBUS_TEST_GROUP: integration
+          EREBUS_TEST_GROUP: all
+          EREBUS_TEST_SHARD: "${{ matrix.shard }}/4"

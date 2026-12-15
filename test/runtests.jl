@@ -7,9 +7,11 @@ using StaticArrays
 using Test
 
 include("../src/constants.jl")
+include("../tools/test_sharding.jl")
 include("test_helpers.jl")
 
 test_group = get(ENV, "EREBUS_TEST_GROUP", "all")
+test_shard = strip(get(ENV, "EREBUS_TEST_SHARD", ""))
 
 unit_tests = [
     "test_config.jl",
@@ -92,7 +94,7 @@ unit_tests = [
     "test_aqueous_isotope_library.jl",
 ]
 
-integration_tests = [
+fast_integration_tests = [
     "test_venting_integration.jl",
     "test_ensemble.jl",
     "test_tutorial_lunar_growth.jl",
@@ -100,6 +102,9 @@ integration_tests = [
     "test_conservation_closure.jl",
     "test_switch_sensitivity.jl",
     "test_reference_runs.jl",
+]
+
+validation_tests = [
     "test_validation_spherical_conduction.jl",
     "test_validation_spherical_darcy_flow.jl",
     "test_validation_spherical_compaction.jl",
@@ -116,6 +121,8 @@ integration_tests = [
     "test_validation_i2elvis_crosscode.jl",
     "test_validation_sphere_l16_3d.jl",
 ]
+
+integration_tests = vcat(fast_integration_tests, validation_tests)
 
 all_test_files = filter(f -> endswith(f, ".jl") && f != "runtests.jl", readdir(@__DIR__))
 listed_tests = Set(vcat(unit_tests, integration_tests))
@@ -137,8 +144,13 @@ if test_group == "all"
     append!(files_to_run, integration_tests)
 elseif test_group == "unit"
     append!(files_to_run, unit_tests)
+elseif test_group == "fast"
+    append!(files_to_run, unit_tests)
+    append!(files_to_run, fast_integration_tests)
 elseif test_group == "integration"
     append!(files_to_run, integration_tests)
+elseif test_group == "validation"
+    append!(files_to_run, validation_tests)
 else
     error("Unknown EREBUS_TEST_GROUP: $test_group")
 end
@@ -147,8 +159,20 @@ if isempty(files_to_run)
     error("No tests found to run!")
 end
 
-@testset verbose=true "Erebus.jl" begin
-    for f in files_to_run
-        include(f)
+if !isempty(test_shard)
+    total_before = length(files_to_run)
+    files_to_run = select_test_shard(files_to_run, test_shard)
+    println(
+        "Running EREBUS_TEST_GROUP=$(test_group) shard $(test_shard): $(length(files_to_run)) of $(total_before) files",
+    )
+end
+
+if isempty(files_to_run)
+    println("No test files assigned to shard $(test_shard); exiting cleanly.")
+else
+    @testset verbose=true "Erebus.jl" begin
+        for f in files_to_run
+            include(f)
+        end
     end
 end
