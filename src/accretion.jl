@@ -991,8 +991,29 @@ function _init_accreted_marker!(
     if haskey(markers.groups, :accretion)
         @inbounds markers.groups.accretion.t_accreted[m] = params.current_time
     end
+    _reset_accreted_transport_history!(markers, m)
+    return nothing
+end
+
+"""
+    _reset_accreted_transport_history!(markers::MarkerArrays, m::Int)
+
+Zero optional hydrothermal relaxation memory and cumulative water-rock flux length on
+newly accreted marker `m`.
+
+# Arguments
+- `markers`: Marker container (`MarkerArrays`), mutated in place.
+- `m`: Index of the marker converted from sticky air to crust (`Int`).
+
+# Returns
+- `nothing`
+"""
+function _reset_accreted_transport_history!(markers::MarkerArrays, m::Int)
     if haskey(markers.groups, :hydrothermal)
         @inbounds markers.groups.hydrothermal.k_hydro_m[m] = 0.0
+    end
+    if haskey(markers.groups, :water_rock)
+        @inbounds markers.groups.water_rock.WR_flux_m[m] = 0.0
     end
     return nothing
 end

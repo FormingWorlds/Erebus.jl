@@ -775,6 +775,10 @@ The mathematical foundations, constitutive formulations, and numerical technique
   [https://doi.org/10.1016/j.gca.2008.06.001](https://doi.org/10.1016/j.gca.2008.06.001)  
   *Statistical-mechanical reduced partition function ratios ($^{18}\beta$) for trigonal and orthorhombic carbonate minerals and gaseous $\text{CO}_2$ above $273.15\ \text{K}$.*
 
+- **Clayton, R. N., & Mayeda, T. K. (1999)**. Oxygen isotope studies of carbonaceous chondrites. *Geochimica et Cosmochimica Acta*, 63(13-14), 2089-2104.  
+  [https://doi.org/10.1016/S0016-7037(99)00090-3](https://doi.org/10.1016/S0016-7037(99)00090-3)  
+  *Closed-system water-rock oxygen-isotope mass balance and silicate hydration benchmarks across CI, CM, CR, and CV carbonaceous chondrites.*
+
 - **Clayton, R. N., Mayeda, T. K., Goswami, J. N., & Olsen, E. J. (1991)**. Oxygen isotope studies of ordinary chondrites. *Geochimica et Cosmochimica Acta*, 55(8), 2317-2337.  
   [https://doi.org/10.1016/0016-7037(91)90107-G](https://doi.org/10.1016/0016-7037(91)90107-G)  
   *Linear terrestrial mass-fractionation reference definition $\Delta^{17}\text{O} = \delta^{17}\text{O} - 0.52\,\delta^{18}\text{O}$ for meteoritic oxygen-isotope reservoirs.*
@@ -786,6 +790,10 @@ The mathematical foundations, constitutive formulations, and numerical technique
 - **Deines, P. (2005)**. Erratum to Peter Deines (2004) "Carbon isotope effects in carbonate systems" [Geochimica et Cosmochimica Acta 68, 2659-2679]. *Geochimica et Cosmochimica Acta*, 69(21), 5143-5144.  
   [https://doi.org/10.1016/j.gca.2005.03.047](https://doi.org/10.1016/j.gca.2005.03.047)  
   *Corrected polynomial coefficient $C_1 = -2.82764$ for the carbon-13 reduced partition function ratio of siderite.*
+
+- **Fosbøl, P. L., Thomsen, K., & Stenby, E. H. (2010)**. Review and recommended thermodynamic properties of $\text{FeCO}_3$ corrosion film formation. *Corrosion Engineering, Science and Technology*, 45(2), 115-135.  
+  [https://doi.org/10.1179/174327808X286437](https://doi.org/10.1179/174327808X286437)  
+  *Recommended $25\ ^\circ\text{C}$ siderite solubility product ($\log_{10} K_{\text{sp}} = -10.24$) used in low-temperature $\text{FeCO}_3$ precipitation kinetics.*
 
 - **Grewal, D. S., & Zhang, Z. (2026)**. Beyond the Urey-Craig diagram: a ternary framework for iron redox evolution during aqueous alteration. *Geochimica et Cosmochimica Acta*, 432, 126-134.  
   [https://doi.org/10.1016/j.gca.2026.08.036](https://doi.org/10.1016/j.gca.2026.08.036)  
@@ -815,6 +823,10 @@ The mathematical foundations, constitutive formulations, and numerical technique
   [https://doi.org/10.1038/s41550-024-02418-1](https://doi.org/10.1038/s41550-024-02418-1)  
   *Identification of natron and halite precipitates on asteroid Ryugu demonstrating late-stage brine concentration by cryogenic freezing or evaporation.*
 
+- **Palguta, J., Schubert, G., & Travis, B. J. (2010)**. Fluid flow and chemical alteration in carbonaceous chondrite parent bodies. *Earth and Planetary Science Letters*, 296(3-4), 235-243.  
+  [https://doi.org/10.1016/j.epsl.2010.05.003](https://doi.org/10.1016/j.epsl.2010.05.003)  
+  *Advective fluid-rock oxygen-isotope exchange equations coupling Darcy pore-fluid transport with kinetic silicate-water equilibration in porous planetesimals.*
+
 - **Richet, P., Bottinga, Y., & Javoy, M. (1977)**. A review of hydrogen, carbon, nitrogen, oxygen, sulphur, and chlorine stable isotope fractionation among gaseous molecules. *Annual Review of Earth and Planetary Sciences*, 5, 65-110.  
   [https://doi.org/10.1146/annurev.ea.05.050177.000433](https://doi.org/10.1146/annurev.ea.05.050177.000433)  
   *Spectroscopic anharmonic reduced partition function ratios for gaseous $\text{CO}_2$, $\text{CO}$, and $\text{CH}_4$ from $0$ to $1300\ ^\circ\text{C}$.*
@@ -826,6 +838,10 @@ The mathematical foundations, constitutive formulations, and numerical technique
 - **Santrock, J., Studley, S. A., & Hayes, J. M. (1985)**. Isotopic analyses based on the mass spectrum of carbon dioxide. *Analytical Chemistry*, 57(7), 1444-1448.  
   [https://doi.org/10.1021/ac00284a060](https://doi.org/10.1021/ac00284a060)  
   *Power-law oxygen-17 mass-fractionation exponent ($\lambda = 0.5164$) used in meteoritic carbonate and water triple-oxygen reductions.*
+
+- **Sengupta, R., Tosca, N. J., & Robinson, S. A. (2020)**. Geochemical controls on the elemental composition of siderite: Implications for palaeo-environmental reconstructions. *Geochimica et Cosmochimica Acta*, 271, 1-15.  
+  [https://doi.org/10.1016/j.gca.2019.12.010](https://doi.org/10.1016/j.gca.2019.12.010)  
+  *Experimental siderite solubility ($\log_{10} K_{\text{sp}} = -10.24$), homogeneous nucleation threshold ($\text{SI} = 2.6$), seeded growth kinetics, and low-temperature $\text{Mg}$ exclusion below $55\ ^\circ\text{C}$.*
 
 - **Wenner, D. B., & Taylor, H. P. (1971)**. Temperatures of serpentinization of ultramafic rocks based on $\text{O}^{18}/\text{O}^{16}$ fractionation between coexisting serpentine and magnetite. *Contributions to Mineralogy and Petrology*, 32(3), 165-185.  
   [https://doi.org/10.1007/BF00643332](https://doi.org/10.1007/BF00643332)  

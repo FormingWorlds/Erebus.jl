@@ -2984,3 +2984,53 @@ test_name = "test_aqueous_isotope_library.jl"
 page = "explanations/redox_partitioning_mineralogy.md"
 number = "4.91"
 test_name = "test_aqueous_isotope_library.jl"
+
+[[entry]]
+page = "explanations/hydration_and_hydrothermal.md"
+number = "-10.24"
+test_name = "test_aqueous_isotope_evolution.jl"
+
+[[entry]]
+page = "explanations/hydration_and_hydrothermal.md"
+number = "2.6"
+test_name = "test_aqueous_isotope_evolution.jl"
+
+[[entry]]
+page = "explanations/hydration_and_hydrothermal.md"
+number = "328.15"
+test_name = "test_aqueous_isotope_evolution.jl"
+
+[[entry]]
+page = "explanations/hydration_and_hydrothermal.md"
+number = "0.66"
+test_name = "test_aqueous_isotope_evolution.jl"
+
+[[entry]]
+page = "explanations/hydration_and_hydrothermal.md"
+number = "0.910"
+test_name = "test_aqueous_isotope_evolution.jl"
+
+[[entry]]
+page = "explanations/hydration_and_hydrothermal.md"
+number = "39.10"
+test_name = "test_aqueous_isotope_evolution.jl"
+
+[[entry]]
+page = "explanations/hydration_and_hydrothermal.md"
+number = "65.76"
+test_name = "test_aqueous_isotope_evolution.jl"
+
+[[entry]]
+page = "explanations/hydration_and_hydrothermal.md"
+number = "-0.386"
+test_name = "test_aqueous_isotope_evolution.jl"
+
+[[entry]]
+page = "explanations/hydration_and_hydrothermal.md"
+number = "1.00024"
+test_name = "test_aqueous_isotope_evolution.jl"
+
+[[entry]]
+page = "explanations/hydration_and_hydrothermal.md"
+number = "3.5"
+test_name = "test_aqueous_isotope_evolution.jl"

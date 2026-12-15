@@ -2,7 +2,7 @@
 
 Accreted water ice buffers early radiogenic warming while it melts near 273 K.
 Liquid pore water then hydrates anhydrous olivine and pyroxene into hydrous serpentine minerals and carries heat outward through porous rock by buoyant Darcy flow.
-This chapter covers seven hydrous interior and aqueous geochemical processes ([Model Overview](model_overview.md)):
+This chapter covers eight hydrous interior and aqueous geochemical processes ([Model Overview](model_overview.md)):
 - Conservative pore-ice melting and thermally activated liquid-water viscosity.
 - Reversible olivine-serpentine hydration and dehydration reactions.
 - Kozeny-Carman porous permeability and Terzaghi pore-pressure consolidation.
@@ -10,6 +10,7 @@ This chapter covers seven hydrous interior and aqueous geochemical processes ([M
 - Subgrid Rayleigh-Darcy and open-water hydrothermal heat transport.
 - Sub-zero saline-brine freezing-point depression and alkaline pore-fluid pH buffering.
 - Equilibrium oxygen, carbon, and magnesium stable-isotope fractionations for post-processing.
+- Decoupled aqueous isotope forward trajectories and cumulative per-marker water-rock flux tracking.
 
 Coupled conservation laws appear in [Governing Equations](governing_equations.md), and dry cold pressing and hot sintering (mutually exclusive with liquid pore water) appear in [Porosity: Cold Pressing & Hot Sintering](porosity_sintering.md).
 
@@ -206,3 +207,42 @@ Routines enforce calibrated bounds by default (`allow_extrapolation = false`); `
 **Known limit.** Model `:yoshimura2024` scales one 298.15 K anchor as $(298.15/T)^2$ (`[273.15, 423.15] K`), `:bhattacharjee2026` interpolates two anchors (`[253, 350] K`), and unscaled `:bhattacharjee2025` dolomite $^{18}\mathrm{O}$ lies 3.5 to 5.2 permil below `:horita2014`.
 
 **Where this is checked.** `test/test_aqueous_isotope_library.jl`.
+
+### Decoupled Aqueous Isotope Evolution and Water-Rock Flux Tracking
+
+Forward geochemical post-processing maps marker temperature and fluid-flux histories onto synthetic carbonate $\delta^{13}\mathrm{C}$, $\delta^{18}\mathrm{O}$, $\Delta^{17}\mathrm{O}$, $\delta^{26}\mathrm{Mg}$, and cation-ratio trajectories.
+These routines run decoupled from the 2-D hydromechanical solver.
+Isotope tracking therefore leaves the thermal and mechanical evolution unchanged.
+Enable `output.track_water_rock_ratio = true` (default `false`) to record cumulative fluid flow per marker during a 2-D run.
+
+Before Runge-Kutta advection, each liquid porous rock marker integrates a grid-independent fluid-to-solid mass-flux length increment $\Delta L_{\mathrm{WR}}$ [m] into `WR_flux_m` [m]:
+
+$$\Delta L_{\mathrm{WR}} = \frac{\rho_f \, |\mathbf{q}_D|}{(1 - \phi)\,\rho_s}\,\Delta t$$
+
+Here $\rho_f$ [kg m$^{-3}$] is liquid pore-fluid density evaluated at marker temperature, and $|\mathbf{q}_D|$ [m s$^{-1}$] is cell-centered Darcy flux magnitude.
+Porosity is $\phi$, solid rock reference density is $\rho_s$ (`materials.rhosolidm[tm]`, [kg m$^{-3}$]), and time step duration is $\Delta t$ [s].
+Dividing `WR_flux_m` by a reaction-zone path length $L$ [m] gives the local cumulative mass water-to-rock ratio $W/R_{\mathrm{mass}}$.
+Sticky-air markers, frozen rock markers at or below the effective melting temperature, and dry `porosity.model = :henke2012` runs accumulate zero flux length.
+
+!!! details "Decoupled geochemical and isotope forward models"
+    - **Closed-system carbon oxidation and cation paragenesis:** `closed_system_carbon_oxidation` models reversible equilibrium and Rayleigh oxidation of $\mathrm{CO}$ or $\mathrm{CH}_4$ to $\mathrm{CO}_2$ ([Bhattacharjee et al., 2026](../reference/bibliography.md#Aqueous-Geochemistry-and-Stable-Isotope-Fractionation)).
+      Coupled $\mathrm{Fe}^{3+}$ reduction consumes `2` mol $\mathrm{Fe}^{3+}$ per mol $\mathrm{CO}$ or `8` mol $\mathrm{Fe}^{3+}$ per mol $\mathrm{CH}_4$.
+      `carbonate_cation_paragenesis` tracks aqueous $\mathrm{Mn}^{2+}/\mathrm{Fe}^{2+}$ and $\mathrm{Mg}^{2+}/\mathrm{Fe}^{2+}$ ratios across dolomite and breunnerite growth.
+      `siderite_precipitation_kinetics` evaluates the 25 $^\circ$C solubility product $K_{\mathrm{sp}}$ (`log10_Ksp = -10.24`; [Fosbøl et al., 2010](../reference/bibliography.md#Aqueous-Geochemistry-and-Stable-Isotope-Fractionation)) and saturation index $\mathrm{SI} = \log_{10}(\mathrm{IAP}/K_{\mathrm{sp}})$.
+      It flags homogeneous nucleation above `SI = 2.6`, seeded growth rate, and low-temperature $\mathrm{Mg}$ exclusion below `328.15 K` ([Sengupta et al., 2020](../reference/bibliography.md#Aqueous-Geochemistry-and-Stable-Isotope-Fractionation)).
+    - **Methanogenesis Rayleigh carbon-13:** `methanogenesis_rayleigh_13C` models open-system $\mathrm{CH}_4$ loss from dissolved inorganic carbon via remaining fraction $F = \exp(-K p^2 / 2)$ ([Guo and Eiler, 2007](../reference/bibliography.md#Aqueous-Geochemistry-and-Stable-Isotope-Fractionation)).
+      Here $K$ (default `0.66`) is the dimensionless methanogenesis-hydration coupling constant and $p = n_{\mathrm{O,rock,reacted}}/n_{\mathrm{O,water,init}}$ is the reacted rock-to-water oxygen ratio.
+      With default kinetic $\alpha = 0.910$, initial $\delta^{13}\mathrm{C}_{\mathrm{DIC},0} = 22.8$ permil, and $+0.9$ permil carbonate offset, Eq. 4 carbonate $\delta^{13}\mathrm{C}$ rises from `39.10` to `65.76` permil over $p = 0.72$ to $1.19$.
+    - **Phyllosilicate magnesium drawdown:** `phyllosilicate_mg_drawdown` tracks Rayleigh $\mathrm{Mg}^{2+}$ uptake into phyllosilicates with default fractionation factor $\alpha_{25} = 1.00024$ ([Yoshimura et al., 2024](../reference/bibliography.md#Aqueous-Geochemistry-and-Stable-Isotope-Fractionation)).
+      At `80%` $\mathrm{Mg}$ removal, residual fluid $\delta^{25}\mathrm{Mg}$ shifts by `-0.386` permil while conserving bulk $\delta^{25}\mathrm{Mg}$ and $\delta^{26}\mathrm{Mg}$.
+    - **Triple-oxygen water-rock exchange and trajectory driver:** `closed_box_water_rock_triple_O` uses exact `9/7` serpentine hydration stoichiometry over $0 \le p < 3.5$ ([Clayton and Mayeda, 1999](../reference/bibliography.md#Aqueous-Geochemistry-and-Stable-Isotope-Fractionation); [Guo and Eiler, 2007](../reference/bibliography.md#Aqueous-Geochemistry-and-Stable-Isotope-Fractionation); [Kita et al., 2024](../reference/bibliography.md#Aqueous-Geochemistry-and-Stable-Isotope-Fractionation)).
+      Equilibrium carbonate $(\delta^{18}\mathrm{O}, \delta^{17}\mathrm{O})$ maps in ratio space so $\Delta'^{17}\mathrm{O}_{\mathrm{carb}} - \Delta'^{17}\mathrm{O}_w = (\theta - 0.528)\,1000\ln{}^{18}\alpha$.
+      `water_rock_mass_to_oxygen_ratio` converts $W/R_{\mathrm{mass}}$ to oxygen-atom ratio $R_O$.
+      `step_advective_water_rock_triple_O` integrates stiff coupled fluid-rock oxygen exchange and fresh-inflow flushing in logarithmic $\delta'$-space via an exact $2\times 2$ matrix exponential ([Young, 2001](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport); [Palguta et al., 2010](../reference/bibliography.md#Aqueous-Geochemistry-and-Stable-Isotope-Fractionation)).
+      `run_aqueous_isotope_trajectory` combines these components along a marker trajectory for CI (Ivuna-type) carbon oxidation, CM (Mighei-type) methanogenesis, and closed-box or advective oxygen exchange.
+
+**Known limit.** Decoupled trajectories do not feed carbonate mass or latent heat back into the 2-D porosity, density, or energy equations.
+`WR_flux_m` uses reference solid rock density `materials.rhosolidm[tm]` rather than hydrated serpentine density.
+Closed-box hydration requires free liquid water ($p < 3.5$), and reversible carbon oxidation, Mg drawdown, and closed-box water oxygen balance use linear $\delta$-space mass-balance equations.
+
+**Where this is checked.** `test/test_aqueous_isotope_evolution.jl`.

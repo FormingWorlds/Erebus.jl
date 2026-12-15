@@ -94,6 +94,8 @@ function _extract_optional_marker_arrays(
     porosity_props = haskey(markers.groups, :porosity) ? markers.groups.porosity : nothing
     hydrothermal_props =
         haskey(markers.groups, :hydrothermal) ? markers.groups.hydrothermal : nothing
+    water_rock_props =
+        haskey(markers.groups, :water_rock) ? markers.groups.water_rock : nothing
 
     return (;
         Xfem,
@@ -128,6 +130,7 @@ function _extract_optional_marker_arrays(
         redox_props,
         porosity_props,
         hydrothermal_props,
+        water_rock_props,
     )
 end
 
@@ -649,8 +652,9 @@ Reconstruct marker arrays from a checkpoint tuple and core group.
 
 # Parameters
 - `core`: Core marker properties group.
-- `optional_tuple`: NamedTuple containing optional marker field arrays; the optional
-  key `porosity_props` holds a `PorosityGroup`.
+- `optional_tuple`: NamedTuple containing optional marker field arrays; optional keys
+  `porosity_props`, `hydrothermal_props`, and `water_rock_props` hold the corresponding
+  marker groups (or a `NamedTuple` with `WR_flux_m` for `water_rock_props`).
 - `marknum`: Number of markers.
 
 # Returns
@@ -748,6 +752,15 @@ function _reconstruct_checkpoint_marker_arrays(
     hydrothermal_props = get(o, :hydrothermal_props, nothing)
     if hydrothermal_props !== nothing
         push!(group_pairs, :hydrothermal => hydrothermal_props)
+    end
+    water_rock_props = get(o, :water_rock_props, nothing)
+    if water_rock_props !== nothing
+        wr_grp = if water_rock_props isa WaterRockGroup
+            water_rock_props
+        else
+            WaterRockGroup(Float64.(water_rock_props.WR_flux_m))
+        end
+        push!(group_pairs, :water_rock => wr_grp)
     end
     return MarkerArrays(core, NamedTuple(group_pairs))
 end

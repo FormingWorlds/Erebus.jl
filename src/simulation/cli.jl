@@ -40,16 +40,11 @@ Return a new `SimulationConfig` identical to `cfg` except with `output.restart_f
 Preserves all other configuration sections intact.
 """
 function rebuild_cli_restart_config(cfg::SimulationConfig, restart_path::AbstractString)
-    new_output = OutputConfig(;
-        output_dir=cfg.output.output_dir,
-        savematstep=cfg.output.savematstep,
-        visstep=cfg.output.visstep,
-        restart_from=String(restart_path),
-        mode=cfg.output.mode,
-        telemetrystep=cfg.output.telemetrystep,
-        telemetry_file=cfg.output.telemetry_file,
-        save_final=cfg.output.save_final,
-    )
+    out_fields = Pair{Symbol,Any}[
+        fn => (fn === :restart_from ? String(restart_path) : getfield(cfg.output, fn)) for
+        fn in fieldnames(OutputConfig)
+    ]
+    new_output = OutputConfig(; out_fields...)
     fields = Pair{Symbol,Any}[]
     for fn in fieldnames(SimulationConfig)
         if fn === :output
