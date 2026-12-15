@@ -139,6 +139,16 @@ struct HydrothermalGroup
     k_hydro_m::Vector{Float64}
 end
 
+"""
+Marker array storing cumulative fluid-to-solid mass-flux length `WR_flux_m` [m],
+defined as the time integral of `rho_f * |q_D| / ((1 - phi) * rho_s)` over liquid
+porous rock states (`0.0` outside active liquid pore flow). Dividing by a reaction-zone
+path length `L` [m] yields a dimensionless mass water-to-rock ratio.
+"""
+struct WaterRockGroup
+    WR_flux_m::Vector{Float64}
+end
+
 function Base.NamedTuple(
     g::T
 ) where {
@@ -152,6 +162,7 @@ function Base.NamedTuple(
         AccretionGroup,
         PorosityGroup,
         HydrothermalGroup,
+        WaterRockGroup,
     },
 }
     return NamedTuple{fieldnames(T)}(Tuple(getfield(g, name) for name in fieldnames(T)))
@@ -169,6 +180,7 @@ function Base.merge(
         AccretionGroup,
         PorosityGroup,
         HydrothermalGroup,
+        WaterRockGroup,
     },
 )
     return merge(a, NamedTuple(g))
@@ -185,6 +197,7 @@ function Base.keys(
         AccretionGroup,
         PorosityGroup,
         HydrothermalGroup,
+        WaterRockGroup,
     },
 )
     return fieldnames(typeof(g))
@@ -201,6 +214,7 @@ function Base.values(
         AccretionGroup,
         PorosityGroup,
         HydrothermalGroup,
+        WaterRockGroup,
     },
 )
     return Tuple(getfield(g, fn) for fn in fieldnames(typeof(g)))
@@ -217,10 +231,39 @@ function Base.iterate(
         AccretionGroup,
         PorosityGroup,
         HydrothermalGroup,
+        WaterRockGroup,
     },
     state...,
 )
     return iterate(values(g), state...)
+end
+
+"""
+    Base.length(g) -> Int
+
+Return the number of vector fields stored in marker group struct `g`.
+
+# Arguments
+- `g`: Marker property group struct.
+
+# Returns
+- `Int`: Number of fields in `g`.
+"""
+function Base.length(
+    g::Union{
+        CoreGroup,
+        MetalGroup,
+        VolatilesGroup,
+        RedoxGroup,
+        HcnspoGroup,
+        PhaseGroup,
+        AccretionGroup,
+        PorosityGroup,
+        HydrothermalGroup,
+        WaterRockGroup,
+    },
+)
+    return fieldcount(typeof(g))
 end
 
 """
@@ -263,6 +306,32 @@ function hydrothermal_memory(m::MarkerArrays, active::Bool=false)
     haskey(m.groups, :hydrothermal) && return m.groups.hydrothermal.k_hydro_m
     active && throw(
         ArgumentError("cfg.hydrothermal.active = true requires :hydrothermal marker group"),
+    )
+    return nothing
+end
+
+"""
+    water_rock_flux_length(m::MarkerArrays, active::Bool=false)
+
+Return the per-marker cumulative fluid-to-solid mass-flux length vector `WR_flux_m` [m],
+or `nothing` when the `:water_rock` group is absent and `active == false`.
+
+# Arguments
+- `m`: Marker container (`MarkerArrays`).
+- `active`: Whether `cfg.output.track_water_rock_ratio` is enabled (`Bool`).
+
+# Returns
+- `Union{Vector{Float64},Nothing}`: Per-marker flux-length vector [m] or `nothing`.
+
+# Throws
+- `ArgumentError`: If `active == true` and `:water_rock` is absent from `m.groups`.
+"""
+function water_rock_flux_length(m::MarkerArrays, active::Bool=false)
+    haskey(m.groups, :water_rock) && return m.groups.water_rock.WR_flux_m
+    active && throw(
+        ArgumentError(
+            "cfg.output.track_water_rock_ratio = true requires :water_rock marker group"
+        ),
     )
     return nothing
 end
@@ -401,9 +470,48 @@ function Base.copy(m::MarkerArrays)
 end
 
 """
+    _append_restore_target_only_groups!(exprs, G1, src_gnames)
+
+Append generated code expressions that resize optional marker groups present on target `G1`
+but absent from `src_gnames` and initialize them to `0.0` (or `1.0` for `PorosityGroup.phi0`).
+Generated expressions reference caller variables `target` and `source` in `restore_marker_arrays!`.
+
+# Arguments
+- `exprs::Vector{Expr}`: Target expression buffer modified in place.
+- `G1::Type`: Target `NamedTuple` type for `target.groups`.
+- `src_gnames`: Tuple of optional group names present on the source container.
+
+# Returns
+- `nothing`
+"""
+function _append_restore_target_only_groups!(exprs::Vector{Expr}, G1::Type, src_gnames)
+    for (k, T_tgt) in zip(fieldnames(G1), fieldtypes(G1))
+        k in src_gnames && continue
+        qk = QuoteNode(k)
+        for fn in fieldnames(T_tgt)
+            qfn = QuoteNode(fn)
+            fill_val = (T_tgt === PorosityGroup && fn === :phi0) ? 1.0 : 0.0
+            push!(
+                exprs,
+                quote
+                    let tgt_vec = getfield(getfield(target.groups, $qk), $qfn),
+                        n_src = length(source.core.xm)
+
+                        resize!(tgt_vec, n_src)
+                        fill!(tgt_vec, $fill_val)
+                    end
+                end,
+            )
+        end
+    end
+    return nothing
+end
+
+"""
     restore_marker_arrays!(target::MarkerArrays, source::MarkerArrays)
 
 Copy all vector contents from `source` to `target` in-place, resizing target arrays if needed.
+Target-only groups absent from `source` are resized to `length(source)` and zeroed (`phi0` set to `1.0`).
 """
 @generated function restore_marker_arrays!(
     target::MarkerArrays{G1}, source::MarkerArrays{G2}
@@ -424,7 +532,8 @@ Copy all vector contents from `source` to `target` in-place, resizing target arr
         )
     end
     tgt_gnames = fieldnames(G1)
-    for (k, T_src) in zip(fieldnames(G2), fieldtypes(G2))
+    src_gnames = fieldnames(G2)
+    for (k, T_src) in zip(src_gnames, fieldtypes(G2))
         if k in tgt_gnames
             qk = QuoteNode(k)
             for fn in fieldnames(T_src)
@@ -446,6 +555,7 @@ Copy all vector contents from `source` to `target` in-place, resizing target arr
             end
         end
     end
+    _append_restore_target_only_groups!(exprs, G1, src_gnames)
     return Expr(:block, exprs..., :(return target))
 end
 
@@ -709,6 +819,9 @@ function init_marker_arrays(
 
     if cfg.hydrothermal.active
         push!(group_pairs, :hydrothermal => HydrothermalGroup(zeros(Float64, marknum)))
+    end
+    if cfg.output.track_water_rock_ratio
+        push!(group_pairs, :water_rock => WaterRockGroup(zeros(Float64, marknum)))
     end
 
     groups = NamedTuple(group_pairs)

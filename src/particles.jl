@@ -1159,6 +1159,9 @@ function define_markers!(
     if cfg !== nothing && haskey(markers.groups, :hcnspo)
         _init_fresh_hcnspo_markers!(markers.groups.hcnspo, markers.tm, length(markers), cfg)
     end
+    if haskey(markers.groups, :water_rock)
+        fill!(markers.groups.water_rock.WR_flux_m, 0.0)
+    end
 
     return nothing
 end
@@ -1518,6 +1521,36 @@ function _update_marker_normative_phases!(
 end
 
 """
+    _cell_center_darcy_flux(qxD, qyD, i_c, j_c) -> Tuple{Float64,Float64}
+
+Evaluate the cell-centered Darcy flux `(q_x, q_y)` [m s^-1] for grid cell `(i_c, j_c)`
+surrounding P-node `(i_c + 1, j_c + 1)` by averaging its bounding staggered Vx and Vy faces.
+
+# Arguments
+- `qxD`: Staggered x-face Darcy flux array [m s^-1].
+- `qyD`: Staggered y-face Darcy flux array [m s^-1].
+- `i_c`: Row cell index (`Int`, `1 <= i_c <= Ny - 1`).
+- `j_c`: Column cell index (`Int`, `1 <= j_c <= Nx - 1`).
+
+# Returns
+- `Tuple{Float64,Float64}`: Cell-centered Darcy flux components `(q_x, q_y)` [m s^-1].
+"""
+@inline function _cell_center_darcy_flux(
+    qxD::AbstractMatrix{<:Real}, qyD::AbstractMatrix{<:Real}, i_c::Int, j_c::Int
+)
+    i_x = clamp(i_c + 1, 1, size(qxD, 1))
+    j_x1 = clamp(j_c, 1, size(qxD, 2))
+    j_x2 = clamp(j_c + 1, 1, size(qxD, 2))
+    q_x = 0.5 * (Float64(qxD[i_x, j_x1]) + Float64(qxD[i_x, j_x2]))
+
+    i_y1 = clamp(i_c, 1, size(qyD, 1))
+    i_y2 = clamp(i_c + 1, 1, size(qyD, 1))
+    j_y = clamp(j_c + 1, 1, size(qyD, 2))
+    q_y = 0.5 * (Float64(qyD[i_y1, j_y]) + Float64(qyD[i_y2, j_y]))
+    return q_x, q_y
+end
+
+"""
 Apply subgrid hydrothermal convection conductivity closure to rock marker `m`.
 
 $(SIGNATURES)
@@ -1612,17 +1645,7 @@ function _apply_marker_hydrothermal!(
             dl_min = min(coords.dx, coords.dy)
             j_c = clamp(floor(Int, xm[m] / coords.dx) + 1, 1, max(1, coords.Nx - 1))
             i_c = clamp(floor(Int, ym[m] / coords.dy) + 1, 1, max(1, coords.Ny - 1))
-            # Cell (i_c, j_c) surrounds P-node (i_c + 1, j_c + 1); read its bounding Vx/Vy faces
-            i_x = clamp(i_c + 1, 1, size(qxD_val, 1))
-            j_x1 = clamp(j_c, 1, size(qxD_val, 2))
-            j_x2 = clamp(j_c + 1, 1, size(qxD_val, 2))
-            q_x = 0.5 * (qxD_val[i_x, j_x1] + qxD_val[i_x, j_x2])
-
-            i_y1 = clamp(i_c, 1, size(qyD_val, 1))
-            i_y2 = clamp(i_c + 1, 1, size(qyD_val, 1))
-            j_y = clamp(j_c + 1, 1, size(qyD_val, 2))
-            q_y = 0.5 * (qyD_val[i_y1, j_y] + qyD_val[i_y2, j_y])
-
+            q_x, q_y = _cell_center_darcy_flux(qxD_val, qyD_val, i_c, j_c)
             v_darcy = hypot(q_x, q_y)
             rho_f_val = compute_rhofluid(
                 T_m,
@@ -4428,6 +4451,7 @@ function replenish_markers!(
     s33m=nothing,
     porosity_props=nothing,
     hydrothermal_props=nothing,
+    water_rock_props=nothing,
 )
     Nym_val, Nxm_val = size(mnum)
     @unpack_coords coords xxm yym dxm dym jmin_m jmax_m imin_m imax_m Nxmc Nymc
@@ -4513,83 +4537,39 @@ function replenish_markers!(
                     push!(alphafluidcur, alphafluidcur[m])
                     push!(tkm_rhocptotalm, tkm_rhocptotalm[m])
                     push!(etafluidcur_inv_kphim, etafluidcur_inv_kphim[m])
-                    if Xfem !== nothing
-                        push!(Xfem, Xfem[m])
+                    for opt_vec in (
+                        Xfem,
+                        Xfem0,
+                        Xfe_bulk,
+                        XH2Om,
+                        XCm,
+                        XNm,
+                        XSm,
+                        Xfe_H_m,
+                        Xfe_C_m,
+                        Xfe_N_m,
+                        Xfe_S_m,
+                        Xmin_troilite_m,
+                        Xmin_schreibersite_m,
+                        Xmin_cohenite_m,
+                        Xmin_graphite_m,
+                        Xmin_nitride_m,
+                        Xmin_metal_matrix_m,
+                        t_accreted,
+                        F_extract_m,
+                        X_graphite_m,
+                    )
+                        opt_vec !== nothing && push!(opt_vec, opt_vec[m])
                     end
-                    if Xfem0 !== nothing
-                        push!(Xfem0, Xfem0[m])
-                    end
-                    if Xfe_bulk !== nothing
-                        push!(Xfe_bulk, Xfe_bulk[m])
-                    end
-                    if XH2Om !== nothing
-                        push!(XH2Om, XH2Om[m])
-                    end
-                    if XCm !== nothing
-                        push!(XCm, XCm[m])
-                    end
-                    if XNm !== nothing
-                        push!(XNm, XNm[m])
-                    end
-                    if XSm !== nothing
-                        push!(XSm, XSm[m])
-                    end
-                    if Xfe_H_m !== nothing
-                        push!(Xfe_H_m, Xfe_H_m[m])
-                    end
-                    if Xfe_C_m !== nothing
-                        push!(Xfe_C_m, Xfe_C_m[m])
-                    end
-                    if Xfe_N_m !== nothing
-                        push!(Xfe_N_m, Xfe_N_m[m])
-                    end
-                    if Xfe_S_m !== nothing
-                        push!(Xfe_S_m, Xfe_S_m[m])
-                    end
-                    if Xmin_troilite_m !== nothing
-                        push!(Xmin_troilite_m, Xmin_troilite_m[m])
-                    end
-                    if Xmin_schreibersite_m !== nothing
-                        push!(Xmin_schreibersite_m, Xmin_schreibersite_m[m])
-                    end
-                    if Xmin_cohenite_m !== nothing
-                        push!(Xmin_cohenite_m, Xmin_cohenite_m[m])
-                    end
-                    if Xmin_graphite_m !== nothing
-                        push!(Xmin_graphite_m, Xmin_graphite_m[m])
-                    end
-                    if Xmin_nitride_m !== nothing
-                        push!(Xmin_nitride_m, Xmin_nitride_m[m])
-                    end
-                    if Xmin_metal_matrix_m !== nothing
-                        push!(Xmin_metal_matrix_m, Xmin_metal_matrix_m[m])
-                    end
-                    if t_accreted !== nothing
-                        push!(t_accreted, t_accreted[m])
-                    end
-                    if F_extract_m !== nothing
-                        push!(F_extract_m, F_extract_m[m])
-                    end
-                    if hcnspo_props !== nothing
-                        for prop in values(hcnspo_props)
-                            push!(prop, prop[m])
-                        end
-                    end
-                    if X_graphite_m !== nothing
-                        push!(X_graphite_m, X_graphite_m[m])
-                    end
-                    if redox_props !== nothing
-                        for prop in values(redox_props)
-                            push!(prop, prop[m])
-                        end
-                    end
-                    if porosity_props !== nothing
-                        for prop in values(porosity_props)
-                            push!(prop, prop[m])
-                        end
-                    end
-                    if hydrothermal_props !== nothing
-                        for prop in values(hydrothermal_props)
+                    for grp_props in (
+                        hcnspo_props,
+                        redox_props,
+                        porosity_props,
+                        hydrothermal_props,
+                        water_rock_props,
+                    )
+                        grp_props === nothing && continue
+                        for prop in values(grp_props)
                             push!(prop, prop[m])
                         end
                     end
@@ -4652,6 +4632,8 @@ function replenish_markers!(
     porosity_props = haskey(markers.groups, :porosity) ? markers.groups.porosity : nothing
     hydrothermal_props =
         haskey(markers.groups, :hydrothermal) ? markers.groups.hydrothermal : nothing
+    water_rock_props =
+        haskey(markers.groups, :water_rock) ? markers.groups.water_rock : nothing
 
     old_len = length(markers)
     marknum_new = replenish_markers!(
@@ -4712,6 +4694,7 @@ function replenish_markers!(
         s33m=markers.s33m,
         porosity_props=porosity_props,
         hydrothermal_props=hydrothermal_props,
+        water_rock_props=water_rock_props,
     )
 
     if marknum_new > old_len

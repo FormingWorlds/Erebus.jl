@@ -231,6 +231,7 @@ function _collect_checkpoint_marker_dict(
     s33m=nothing,
     porosity_props=nothing,
     hydrothermal_props=nothing,
+    water_rock_props=nothing,
 )
     dict = Dict{Symbol,Any}()
     if markers !== nothing
@@ -292,7 +293,7 @@ function _collect_checkpoint_marker_dict(
                 dict[fn] = getfield(hcnspo_props, fn)
             end
         end
-        for grp in (redox_props, porosity_props, hydrothermal_props)
+        for grp in (redox_props, porosity_props, hydrothermal_props, water_rock_props)
             grp === nothing && continue
             for fn in fieldnames(typeof(grp))
                 dict[fn] = getfield(grp, fn)
@@ -482,6 +483,7 @@ function save_state(
     s33m=nothing,
     porosity_props=nothing,
     hydrothermal_props=nothing,
+    water_rock_props=nothing,
 )
     marker_props = _collect_checkpoint_marker_dict(
         markers;
@@ -539,6 +541,7 @@ function save_state(
         s33m=s33m,
         porosity_props=porosity_props,
         hydrothermal_props=hydrothermal_props,
+        water_rock_props=water_rock_props,
     )
 
     fid = output_path * "output_" * lpad(timestep, 5, "0") * ".jld2"
@@ -725,7 +728,7 @@ end
     compare_restart_configs(cfg_saved::SimulationConfig, cfg_current::SimulationConfig)::Vector{String}
 
 Compare configuration of saved checkpoint against restart configuration.
-Differences in `[output]`, `time.{n_steps, endtime, start_step, dxymax_air}` and
+Differences in `[output]` (except `output.track_water_rock_ratio`), `time.{n_steps, endtime, start_step, dxymax_air}` and
 `solver.{seed, anderson_depth, plastic_stall_passes, direct_solver, pardiso_nthreads, pardiso_max_refine, stokes_skip_*}` are allowed.
 All other differences return as `\"section.field\"` strings.
 """
@@ -738,25 +741,27 @@ function compare_restart_configs(
 
     all_secs = sort(collect(union(keys(d_saved), keys(d_curr))))
     for sec in all_secs
-        sec == "output" && continue
         s_saved = get(d_saved, sec, Dict{String,Any}())
         s_curr = get(d_curr, sec, Dict{String,Any}())
         all_flds = sort(collect(union(keys(s_saved), keys(s_curr))))
         for fld in all_flds
-            if (
-                sec == "time" && fld in ("n_steps", "endtime", "start_step", "dxymax_air")
-            ) || (
-                sec == "solver" && (
-                    fld in (
-                        "seed",
-                        "anderson_depth",
-                        "plastic_stall_passes",
-                        "direct_solver",
-                        "pardiso_nthreads",
-                        "pardiso_max_refine",
-                    ) || startswith(fld, "stokes_skip_")
+            if (sec == "output" && fld != "track_water_rock_ratio") ||
+                (
+                    sec == "time" &&
+                    fld in ("n_steps", "endtime", "start_step", "dxymax_air")
+                ) ||
+                (
+                    sec == "solver" && (
+                        fld in (
+                            "seed",
+                            "anderson_depth",
+                            "plastic_stall_passes",
+                            "direct_solver",
+                            "pardiso_nthreads",
+                            "pardiso_max_refine",
+                        ) || startswith(fld, "stokes_skip_")
+                    )
                 )
-            )
                 continue
             end
             val_saved = get(s_saved, fld, nothing)
@@ -1001,6 +1006,7 @@ function restore_checkpoint_markers(data, core::CoreGroup, effective_cfg::Simula
 
     _push_restored_porosity!(group_pairs, data, effective_cfg, marknum)
     _push_restored_hydrothermal!(group_pairs, data, effective_cfg, marknum)
+    _push_restored_water_rock!(group_pairs, data, effective_cfg, marknum)
 
     markers = MarkerArrays(core, NamedTuple(group_pairs))
 
@@ -1110,6 +1116,52 @@ function _push_restored_hydrothermal!(
             zeros(Float64, marknum)
         end
         push!(group_pairs, :hydrothermal => HydrothermalGroup(k_hm))
+    end
+    return nothing
+end
+
+"""
+    _push_restored_water_rock!(group_pairs, data, effective_cfg, marknum)
+
+Append `:water_rock` marker group to `group_pairs` during checkpoint load when
+`output.track_water_rock_ratio = true`.
+
+# Arguments
+- `group_pairs`: Vector of `Symbol => Any` group pairs, updated in place.
+- `data`: Deserialized checkpoint dictionary.
+- `effective_cfg`: Effective `SimulationConfig` for the restored simulation.
+- `marknum`: Expected marker vector length (`Integer`).
+
+# Returns
+- `nothing`
+
+# Throws
+- `CheckpointError`: If `WR_flux_m` has invalid type or length.
+"""
+function _push_restored_water_rock!(
+    group_pairs::Vector{Pair{Symbol,Any}},
+    data::AbstractDict,
+    effective_cfg::SimulationConfig,
+    marknum::Integer,
+)
+    if effective_cfg.output.track_water_rock_ratio
+        v_wr = get(data, "WR_flux_m", nothing)
+        wr_vec = if v_wr !== nothing
+            (
+                v_wr isa AbstractVector{<:Real} &&
+                length(v_wr) == marknum &&
+                all(x -> isfinite(x) && x >= 0.0, v_wr)
+            ) || throw(
+                CheckpointError(
+                    "Checkpoint water-rock array WR_flux_m must be a finite non-negative real vector of length $marknum",
+                ),
+            )
+            Float64.(v_wr)
+        else
+            @warn "Checkpoint lacks WR_flux_m for output.track_water_rock_ratio = true; initializing WR_flux_m to 0"
+            zeros(Float64, marknum)
+        end
+        push!(group_pairs, :water_rock => WaterRockGroup(wr_vec))
     end
     return nothing
 end

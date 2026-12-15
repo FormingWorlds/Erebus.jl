@@ -381,6 +381,7 @@ Base.@kwdef struct OutputConfig
     telemetrystep::Int = 1
     telemetry_file::String = "telemetry.csv"
     save_final::Bool = true
+    track_water_rock_ratio::Bool = false
 end
 
 """
@@ -3293,6 +3294,9 @@ function _validate_porosity_config(cfg::SimulationConfig; validate_cf::Bool=true
                 "porosity.model = henke2012 requires $name = false; the dry porosity is not coupled to it",
             ),
         )
+    end
+    if cfg.output.track_water_rock_ratio
+        @warn "output.track_water_rock_ratio = true has no pore-water flux under porosity.model = :henke2012; WR_flux_m remains 0.0"
     end
     if cfg.coreformation.percolation_active || cfg.coreformation.settling_active
         validate_cf && _validate_coreformation_config(cfg)

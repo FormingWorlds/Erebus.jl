@@ -4303,3 +4303,1243 @@ function compute_marker_nonsulfide_iron_redox(
         O_Fe_nS_wtpct,
     )
 end
+
+# Aqueous carbonate paragenesis, C-oxidation, methanogenesis, Mg drawdown, and
+# closed/advective triple-oxygen water-rock exchange models.
+
+const SIDERITE_LOG10_KSP_25C = -10.24
+const SIDERITE_SI_HOMOG_NUC = 2.6
+const SIDERITE_GROWTH_K_MOL_M2_HR = 8.11e-8
+const SIDERITE_GROWTH_ORDER = 0.95
+const SIDERITE_MG_EXCLUSION_TEMP_K = 328.15
+const MG_MDF_EXPONENT_25_26 = 0.521
+const WATER_OXYGEN_MASS_FRAC = 15.9994 / 18.01528
+const DEFAULT_ROCK_OXYGEN_MASS_FRAC = 0.44
+
+"""
+Evaluate closed-system carbon-13 evolution during progressive oxidation of reduced gas
+(`CO` or `CH4`) to `CO2` coupled to `Fe^{3+} -> Fe^{2+}` reduction (Bhattacharjee et al., 2026,
+Eqs. 4 to 10).
+
+Returns both closed-system reversible equilibrium (`d13C_co2_rev`, `d13C_red_rev`, Eqs. 4 to 7)
+and irreversible Rayleigh distillation (`d13C_red_rayleigh`, `d13C_co2_inst`, exact ratio-form
+`d13C_co2_pooled`, and Eq. 10 log approximation `d13C_co2_pooled_eq10`).
+
+$(SIGNATURES)
+
+# Arguments
+- `f_ox`: Oxidized carbon fraction `n_CO2 / (n_CO2 + n_red)` in `[0, 1]`.
+- `T`: Temperature [K].
+
+# Keyword Arguments
+- `pair`: Reduced-carbon gas pair `:co2_co` (default, `2 mol Fe3+/mol CO`) or `:co2_ch4` (`8 mol Fe3+/mol CH4`).
+- `d13C_bulk`: Initial bulk carbon isotope composition `delta13C` [permil VPDB] (default: `0.0`).
+- `delta13C_carb_co2`: Optional carbonate-`CO2(g)` equilibrium offset [permil]. When `nothing`,
+  evaluated from `carbonate_co2_13C_fractionation(mineral, T; allow_extrapolation=allow_extrapolation)`.
+- `mineral`: Carbonate phase used when `delta13C_carb_co2 === nothing` (default: `:dolomite`).
+- `gas_model`: Gas fractionation model `:bhattacharjee2026` (default) or `:richet1977`.
+- `allow_extrapolation`: Allow sub-zero `1/T^2` continuation down to `240.0 K` (default: `true`).
+
+# Returns
+- `NamedTuple`: `(; eps_co2_red, fe3_reduced_per_mol_c, d13C_co2_rev, d13C_red_rev, d13C_carb_rev, d13C_red_rayleigh, d13C_co2_inst, d13C_co2_pooled, d13C_co2_pooled_eq10, d13C_carb_inst, d13C_carb_pooled, delta13C_carb_co2)`.
+
+# Throws
+- `DomainError`: If `f_ox` is outside `[0, 1]`, `d13C_bulk` is non-finite or `<= -1000.0`,
+  `delta13C_carb_co2` is non-finite, or `T` is out of range.
+- `ArgumentError`: If `pair`, `gas_model`, or `mineral` is unknown.
+"""
+function closed_system_carbon_oxidation(
+    f_ox::Real,
+    T::Real;
+    pair::Symbol=:co2_co,
+    d13C_bulk::Real=0.0,
+    delta13C_carb_co2::Union{Nothing,Real}=nothing,
+    mineral::Symbol=:dolomite,
+    gas_model::Symbol=:bhattacharjee2026,
+    allow_extrapolation::Bool=true,
+)
+    X = Float64(f_ox)
+    (isfinite(X) && 0.0 <= X <= 1.0) ||
+        throw(DomainError(X, "f_ox must be finite and in [0, 1]"))
+    d_bulk = Float64(d13C_bulk)
+    (isfinite(d_bulk) && d_bulk > -1000.0) ||
+        throw(DomainError(d_bulk, "d13C_bulk must be finite and > -1000 permil"))
+    (pair === :co2_co || pair === :co2_ch4) ||
+        throw(ArgumentError("Unknown pair :$pair; expected :co2_co or :co2_ch4"))
+
+    eps_co2_red = gas_carbon_13C_fractionation(
+        pair, T; model=gas_model, allow_extrapolation=allow_extrapolation
+    )
+    fe3_per_c = pair === :co2_co ? 2.0 : 8.0
+
+    carb_offset = if delta13C_carb_co2 === nothing
+        carbonate_co2_13C_fractionation(
+            mineral,
+            T;
+            model=:bhattacharjee2025,
+            allow_extrapolation=allow_extrapolation,
+        )
+    else
+        co = Float64(delta13C_carb_co2)
+        isfinite(co) || throw(DomainError(co, "delta13C_carb_co2 must be finite"))
+        co
+    end
+
+    # Closed-system reversible mass balance (Bhattacharjee et al., 2026, Eqs. 4-7)
+    d13C_co2_rev = d_bulk + (1.0 - X) * eps_co2_red
+    d13C_red_rev = d_bulk - X * eps_co2_red
+    d13C_carb_rev = d13C_co2_rev + carb_offset
+
+    # Closed-system irreversible Rayleigh oxidation (Eqs. 8-10 + exact ratio balance)
+    alpha = exp(eps_co2_red / 1000.0)
+    R0 = 1.0 + d_bulk / 1000.0
+    X_A = 1.0 - X
+    if iszero(X)
+        d13C_red_rayleigh = d_bulk
+        d13C_co2_inst = 1000.0 * (R0 * alpha - 1.0)
+        d13C_co2_pooled = d13C_co2_inst
+        d13C_co2_pooled_eq10 = d_bulk + eps_co2_red
+    elseif iszero(X_A)
+        d13C_red_rayleigh = alpha > 1.0 ? -1000.0 : (alpha < 1.0 ? Inf : d_bulk)
+        d13C_co2_inst = alpha > 1.0 ? -1000.0 : (alpha < 1.0 ? Inf : d_bulk)
+        d13C_co2_pooled = d_bulk
+        d13C_co2_pooled_eq10 = d_bulk
+    else
+        ln_XA = log1p(-X)
+        R_A = R0 * exp((alpha - 1.0) * ln_XA)
+        R_inst = alpha * R_A
+        # Exact ratio-form pooled CO2 satisfies (1 - X)*R_A + X*R_pool = R0
+        R_pool = R0 * (-expm1(alpha * ln_XA)) / X
+        d13C_red_rayleigh = 1000.0 * (R_A - 1.0)
+        d13C_co2_inst = 1000.0 * (R_inst - 1.0)
+        d13C_co2_pooled = 1000.0 * (R_pool - 1.0)
+        d13C_co2_pooled_eq10 = d_bulk - (X_A / X) * eps_co2_red * ln_XA
+    end
+
+    alpha_carb_co2 = exp(carb_offset / 1000.0)
+    d13C_carb_inst = 1000.0 * ((1.0 + d13C_co2_inst / 1000.0) * alpha_carb_co2 - 1.0)
+    d13C_carb_pooled = 1000.0 * ((1.0 + d13C_co2_pooled / 1000.0) * alpha_carb_co2 - 1.0)
+
+    return (;
+        eps_co2_red,
+        fe3_reduced_per_mol_c=fe3_per_c,
+        d13C_co2_rev,
+        d13C_red_rev,
+        d13C_carb_rev,
+        d13C_red_rayleigh,
+        d13C_co2_inst,
+        d13C_co2_pooled,
+        d13C_co2_pooled_eq10,
+        d13C_carb_inst,
+        d13C_carb_pooled,
+        delta13C_carb_co2=carb_offset,
+    )
+end
+
+"""
+Evaluate closed-system Rayleigh evolution of carbonate `Mn/Fe`, `Mg/Fe`, and `Fe/Mg` ratios
+during Fe-Mg-Mn carbonate precipitation (Bhattacharjee et al., 2026, Eqs. 1 to 2).
+
+$(SIGNATURES)
+
+# Arguments
+- `F_Fe_rem`: Fraction of dissolved `Fe^{2+}` remaining in the fluid in `(0, 1]`.
+
+# Keyword Arguments
+- `Mn_Fe_fluid0`: Initial fluid molar `Mn/Fe` ratio (`> 0`, default: `1.0`).
+- `Mg_Fe_fluid0`: Initial fluid molar `Mg/Fe` ratio (`> 0`, default: `1.0`).
+- `D_Mn_Fe`: Carbonate-fluid `Mn/Fe` partition coefficient (`> 0`, default: `8.2`).
+- `D_Mg_Fe`: Carbonate-fluid `Mg/Fe` partition coefficient (`> 0`, default: `0.0025`).
+
+# Returns
+- `NamedTuple`: `(; Mn_Fe_carb, Mg_Fe_carb, Fe_Mg_carb, Mn_Fe_fluid, Mg_Fe_fluid)`.
+
+# Throws
+- `DomainError`: If `F_Fe_rem` is outside `(0, 1]` or any ratio or partition coefficient is non-positive or non-finite.
+"""
+function carbonate_cation_paragenesis(
+    F_Fe_rem::Real;
+    Mn_Fe_fluid0::Real=1.0,
+    Mg_Fe_fluid0::Real=1.0,
+    D_Mn_Fe::Real=8.2,
+    D_Mg_Fe::Real=0.0025,
+)
+    F = Float64(F_Fe_rem)
+    (isfinite(F) && 0.0 < F <= 1.0) ||
+        throw(DomainError(F, "F_Fe_rem must be finite and in (0, 1]"))
+    mn0 = Float64(Mn_Fe_fluid0)
+    mg0 = Float64(Mg_Fe_fluid0)
+    dmn = Float64(D_Mn_Fe)
+    dmg = Float64(D_Mg_Fe)
+    (isfinite(mn0) && mn0 > 0.0) ||
+        throw(DomainError(mn0, "Mn_Fe_fluid0 must be finite and > 0"))
+    (isfinite(mg0) && mg0 > 0.0) ||
+        throw(DomainError(mg0, "Mg_Fe_fluid0 must be finite and > 0"))
+    (isfinite(dmn) && dmn > 0.0) ||
+        throw(DomainError(dmn, "D_Mn_Fe must be finite and > 0"))
+    (isfinite(dmg) && dmg > 0.0) ||
+        throw(DomainError(dmg, "D_Mg_Fe must be finite and > 0"))
+
+    Mn_Fe_fluid = mn0 * (F^(dmn - 1.0))
+    Mg_Fe_fluid = mg0 * (F^(dmg - 1.0))
+    Mn_Fe_carb = dmn * Mn_Fe_fluid
+    Mg_Fe_carb = dmg * Mg_Fe_fluid
+    Fe_Mg_carb = 1.0 / Mg_Fe_carb
+    return (; Mn_Fe_carb, Mg_Fe_carb, Fe_Mg_carb, Mn_Fe_fluid, Mg_Fe_fluid)
+end
+
+"""
+Evaluate siderite (`FeCO3`) saturation index, homogeneous nucleation threshold, seeded growth
+rate, and low-temperature Mg exclusion flag from Sengupta et al. (2020).
+
+Uses the `25 C` (`298.15 K`) experimental anchors `log10(K_sp) = -10.24` (Fosbøl et al., 2010),
+`SI_nuc = 2.6`, and `R = 8.11e-8 * (Omega - 1)^0.95` [mol m^-2 hr^-1], with Mg excluded from
+siderite below `55 C` (`328.15 K`). Note that `K_sp` and `R` remain fixed at their `298.15 K`
+experimental values; `T_K` selects the `< 328.15 K` Mg-exclusion regime.
+
+$(SIGNATURES)
+
+# Arguments
+- `Omega`: Siderite saturation state `IAP / K_sp` (`> 0`).
+
+# Keyword Arguments
+- `T_K`: Temperature [K] (`> 0`, default: `298.15`).
+- `log10_Ksp`: Reference `log10(K_sp)` for `FeCO3` (default: `-10.24`).
+- `SI_nuc`: Saturation index `log10(Omega)` threshold for homogeneous nucleation (default: `2.6`).
+- `k_rate_mol_m2_hr`: Empirical growth rate constant [mol m^-2 hr^-1] (default: `8.11e-8`).
+- `reaction_order`: Empirical supersaturation exponent `n` (default: `0.95`).
+
+# Returns
+- `NamedTuple`: `(; Omega, SI, log10_Ksp, K_sp, homogeneous_nucleation, R_mol_m2_hr, R_mol_m2_s, mg_excluded)`.
+
+# Throws
+- `DomainError`: If `Omega <= 0`, `T_K <= 0`, `k_rate_mol_m2_hr < 0`, `reaction_order <= 0`, or any input is non-finite.
+"""
+function siderite_precipitation_kinetics(
+    Omega::Real;
+    T_K::Real=298.15,
+    log10_Ksp::Real=SIDERITE_LOG10_KSP_25C,
+    SI_nuc::Real=SIDERITE_SI_HOMOG_NUC,
+    k_rate_mol_m2_hr::Real=SIDERITE_GROWTH_K_MOL_M2_HR,
+    reaction_order::Real=SIDERITE_GROWTH_ORDER,
+)
+    om = Float64(Omega)
+    Tk = Float64(T_K)
+    lk = Float64(log10_Ksp)
+    sn = Float64(SI_nuc)
+    kr = Float64(k_rate_mol_m2_hr)
+    ord = Float64(reaction_order)
+    (isfinite(om) && om > 0.0) || throw(DomainError(om, "Omega must be finite and > 0"))
+    (isfinite(Tk) && Tk > 0.0) || throw(DomainError(Tk, "T_K must be finite and > 0"))
+    isfinite(lk) || throw(DomainError(lk, "log10_Ksp must be finite"))
+    isfinite(sn) || throw(DomainError(sn, "SI_nuc must be finite"))
+    (isfinite(kr) && kr >= 0.0) ||
+        throw(DomainError(kr, "k_rate_mol_m2_hr must be finite and >= 0"))
+    (isfinite(ord) && ord > 0.0) ||
+        throw(DomainError(ord, "reaction_order must be finite and > 0"))
+
+    SI = log10(om)
+    K_sp = 10.0^lk
+    homogeneous_nucleation = SI > sn
+    R_mol_m2_hr = om > 1.0 ? kr * ((om - 1.0)^ord) : 0.0
+    R_mol_m2_s = R_mol_m2_hr / 3600.0
+    mg_excluded = Tk < SIDERITE_MG_EXCLUSION_TEMP_K
+    return (;
+        Omega=om,
+        SI,
+        log10_Ksp=lk,
+        K_sp,
+        homogeneous_nucleation,
+        R_mol_m2_hr,
+        R_mol_m2_s,
+        mg_excluded,
+    )
+end
+
+"""
+Evaluate open-system CM chondrite methanogenesis carbon-13 Rayleigh distillation coupled to
+serpentinization progress `p` (Guo and Eiler, 2007, Eqs. 4 to 5).
+
+Computes remaining DIC fraction `F = exp(-K * p^2 / 2)` (or accepts an explicit `F_dic_remaining`
+fraction `1 - n_CH4_produced / n_DIC_0`), returning both the exact ratio Rayleigh evolution
+(`d13C_dic_exact`) and the Guo and Eiler (2007) Eq. 4 log-delta form (`d13C_dic_eq4`,
+`d13C_carb_eq4`).
+
+$(SIGNATURES)
+
+# Arguments
+- `p_rock_water_O`: Hydration progress `p = n_O,rock_reacted / n_O,water_init >= 0`.
+
+# Keyword Arguments
+- `K`: Coupling constant between methanogenesis and hydration progress (default: `0.66`).
+- `F_dic_remaining`: Optional explicit remaining DIC fraction in `(0, 1]` overriding `exp(-K p^2 / 2)`.
+- `d13C_dic_0`: Initial dissolved inorganic carbon `delta13C` [permil VPDB] (default: `22.8`).
+- `delta13C_carb_dic`: Carbonate-DIC equilibrium offset [permil] (default: `0.9`, Guo and Eiler, 2007).
+- `mode`: `:kinetic` (default, uses `alpha_ch4_hco3`) or `:equilibrium` (evaluates
+  `exp((-eps_{CO2-CH4}(T) - eps_{DIC-CO2}(T)) / 1000)` including aqueous DIC speciation).
+- `alpha_ch4_hco3`: Kinetic `13alpha_{CH4-HCO3-}` fractionation factor (`> 0`, default: `0.910`).
+- `T_K`: Temperature [K] used when `mode === :equilibrium` (default: `301.15`).
+- `f_co2_aq`, `f_hco3`, `f_co3`: DIC molar fractions used when `mode === :equilibrium`
+  (defaults: `0.0, 1.0, 0.0`).
+- `allow_extrapolation`: Passed to gas/DIC fractionation helpers when `mode === :equilibrium` (default: `true`).
+
+# Returns
+- `NamedTuple`: `(; F_dic, alpha_ch4_dic, d13C_dic_exact, d13C_dic_eq4, d13C_carb_exact, d13C_carb_eq4)`.
+
+# Throws
+- `DomainError`: If `p_rock_water_O < 0` (or underflows `F_dic` to `0.0`), `K < 0`,
+  `F_dic_remaining` is outside `(0, 1]`, `d13C_dic_0 <= -1000.0`, `alpha_ch4_hco3 <= 0`,
+  `T_K` or DIC fractions are invalid, or any input is non-finite.
+- `ArgumentError`: If `mode` is not `:kinetic` or `:equilibrium`.
+"""
+function methanogenesis_rayleigh_13C(
+    p_rock_water_O::Real;
+    K::Real=0.66,
+    F_dic_remaining::Union{Nothing,Real}=nothing,
+    d13C_dic_0::Real=22.8,
+    delta13C_carb_dic::Real=0.9,
+    mode::Symbol=:kinetic,
+    alpha_ch4_hco3::Real=0.910,
+    T_K::Real=301.15,
+    f_co2_aq::Real=0.0,
+    f_hco3::Real=1.0,
+    f_co3::Real=0.0,
+    allow_extrapolation::Bool=true,
+)
+    p = Float64(p_rock_water_O)
+    Kv = Float64(K)
+    d0 = Float64(d13C_dic_0)
+    cd = Float64(delta13C_carb_dic)
+    Tk = Float64(T_K)
+    fc0, fc1, fc2 = Float64(f_co2_aq), Float64(f_hco3), Float64(f_co3)
+    (isfinite(p) && p >= 0.0) ||
+        throw(DomainError(p, "p_rock_water_O must be finite and >= 0"))
+    (isfinite(Kv) && Kv >= 0.0) || throw(DomainError(Kv, "K must be finite and >= 0"))
+    (isfinite(d0) && d0 > -1000.0) ||
+        throw(DomainError(d0, "d13C_dic_0 must be finite and > -1000 permil"))
+    isfinite(cd) || throw(DomainError(cd, "delta13C_carb_dic must be finite"))
+    (isfinite(Tk) && Tk > 0.0) || throw(DomainError(Tk, "T_K must be finite and > 0"))
+    (
+        isfinite(fc0) &&
+        isfinite(fc1) &&
+        isfinite(fc2) &&
+        fc0 >= 0.0 &&
+        fc1 >= 0.0 &&
+        fc2 >= 0.0 &&
+        isapprox(fc0 + fc1 + fc2, 1.0; atol=1.0e-6)
+    ) || throw(
+        DomainError((fc0, fc1, fc2), "DIC fractions must be non-negative and sum to 1")
+    )
+
+    F_dic = if F_dic_remaining === nothing
+        fv = exp(-0.5 * Kv * p * p)
+        fv > 0.0 || throw(
+            DomainError(p, "p_rock_water_O underflows remaining DIC fraction to 0")
+        )
+        fv
+    else
+        fv = Float64(F_dic_remaining)
+        (isfinite(fv) && 0.0 < fv <= 1.0) ||
+            throw(DomainError(fv, "F_dic_remaining must be finite and in (0, 1]"))
+        fv
+    end
+
+    alpha_ch4_dic = if mode === :kinetic
+        av = Float64(alpha_ch4_hco3)
+        (isfinite(av) && av > 0.0) ||
+            throw(DomainError(av, "alpha_ch4_hco3 must be finite and > 0"))
+        av
+    elseif mode === :equilibrium
+        eps_co2_ch4 = gas_carbon_13C_fractionation(
+            :co2_ch4,
+            T_K;
+            model=:bhattacharjee2026,
+            allow_extrapolation=allow_extrapolation,
+        )
+        eps_dic_co2 = dic_co2_13C_fractionation(
+            T_K,
+            f_co2_aq,
+            f_hco3,
+            f_co3;
+            mode=:species_sum,
+            output=:ln_alpha,
+            allow_extrapolation=allow_extrapolation,
+        )
+        # 1000 ln alpha_{CH4-DIC} = -1000 ln alpha_{CO2-CH4} - 1000 ln alpha_{DIC-CO2}
+        exp((-eps_co2_ch4 - eps_dic_co2) / 1000.0)
+    else
+        throw(ArgumentError("Unknown mode :$mode; expected :kinetic or :equilibrium"))
+    end
+
+    ln_F = log(F_dic)
+    R0 = 1.0 + d0 / 1000.0
+    d13C_dic_exact = 1000.0 * (R0 * (F_dic^(alpha_ch4_dic - 1.0)) - 1.0)
+    d13C_dic_eq4 = d0 + 1000.0 * (alpha_ch4_dic - 1.0) * ln_F
+    d13C_carb_exact = d13C_dic_exact + cd
+    d13C_carb_eq4 = d13C_dic_eq4 + cd
+    return (;
+        F_dic, alpha_ch4_dic, d13C_dic_exact, d13C_dic_eq4, d13C_carb_exact, d13C_carb_eq4
+    )
+end
+
+"""
+Evaluate closed-system Rayleigh magnesium isotope depletion of pore fluid during phyllosilicate
+`Mg^{2+}` sequestration and co-precipitating carbonate `delta26Mg` / `delta25Mg` (Yoshimura
+et al., 2024; Bhattacharjee et al., 2025).
+
+Preferential uptake of heavy Mg into phyllosilicates (`alpha_25Mg_phy > 1`) depletes residual
+fluid `delta25Mg` and `delta26Mg`. Evaluates cumulative phyllosilicate composition with a smooth
+series limit as `f_Mg_removed -> 0` so mass balance `(1 - f) d_fluid + f d_phy_cum = d_0` holds
+without `0/0` cancellation.
+
+$(SIGNATURES)
+
+# Arguments
+- `f_Mg_removed`: Fraction of initial dissolved `Mg^{2+}` removed into phyllosilicates in `[0, 1)`.
+- `T`: Carbonate precipitation temperature [K].
+
+# Keyword Arguments
+- `d25Mg_0`: Initial fluid `delta25Mg` [permil DSM3] (default: `0.0`).
+- `d26Mg_0`: Initial fluid `delta26Mg` [permil DSM3] (default: `0.0`).
+- `alpha_25Mg_phy`: Phyllosilicate-fluid `25Mg/24Mg` fractionation factor (`> 0`, default: `1.00024`).
+- `mineral`: Co-precipitating carbonate phase (default: `:dolomite`).
+- `model`: Carbonate-`Mg^{2+}` fractionation model (`:yoshimura2024` for `:dolomite` or `:bhattacharjee2025`, default: `:yoshimura2024`).
+- `allow_extrapolation`: Allow smooth sub-zero `1/T^2` continuation down to `240.0 K` (default: `true`).
+
+# Returns
+- `NamedTuple`: `(; f_Mg_remaining, alpha_25Mg_phy, alpha_26Mg_phy, d25Mg_fluid, d26Mg_fluid, d25Mg_phy_cum, d26Mg_phy_cum, d25Mg_carb, d26Mg_carb)`.
+
+# Throws
+- `DomainError`: If `f_Mg_removed` is outside `[0, 1)`, `alpha_25Mg_phy <= 0`, or inputs are non-finite.
+- `ArgumentError`: If `mineral` or `model` is unsupported.
+"""
+function phyllosilicate_mg_drawdown(
+    f_Mg_removed::Real,
+    T::Real;
+    d25Mg_0::Real=0.0,
+    d26Mg_0::Real=0.0,
+    alpha_25Mg_phy::Real=1.00024,
+    mineral::Symbol=:dolomite,
+    model::Symbol=:yoshimura2024,
+    allow_extrapolation::Bool=true,
+)
+    f_rem = Float64(f_Mg_removed)
+    (isfinite(f_rem) && 0.0 <= f_rem < 1.0) ||
+        throw(DomainError(f_rem, "f_Mg_removed must be finite and in [0, 1)"))
+    a25 = Float64(alpha_25Mg_phy)
+    (isfinite(a25) && a25 > 0.0) ||
+        throw(DomainError(a25, "alpha_25Mg_phy must be finite and > 0"))
+    d25_0 = Float64(d25Mg_0)
+    d26_0 = Float64(d26Mg_0)
+    (isfinite(d25_0) && d25_0 > -1000.0 && isfinite(d26_0) && d26_0 > -1000.0) || throw(
+        DomainError(
+            (d25_0, d26_0), "d25Mg_0 and d26Mg_0 must be finite and > -1000 permil"
+        ),
+    )
+
+    a26 = a25^(1.0 / MG_MDF_EXPONENT_25_26)
+    f_w = 1.0 - f_rem
+    ln_fw = log(f_w)
+    eps25 = 1000.0 * (a25 - 1.0)
+    eps26 = 1000.0 * (a26 - 1.0)
+
+    d25Mg_fluid = d25_0 + eps25 * ln_fw
+    d26Mg_fluid = d26_0 + eps26 * ln_fw
+
+    # Cumulative phyllosilicate with exact f_rem -> 0 Taylor limit (d_0 + eps)
+    if f_rem < 1.0e-8
+        d25Mg_phy_cum = d25_0 + eps25 * (1.0 - 0.5 * f_rem)
+        d26Mg_phy_cum = d26_0 + eps26 * (1.0 - 0.5 * f_rem)
+    else
+        d25Mg_phy_cum = (d25_0 - f_w * d25Mg_fluid) / f_rem
+        d26Mg_phy_cum = (d26_0 - f_w * d26Mg_fluid) / f_rem
+    end
+
+    d26_carb_aq = carbonate_mg_26Mg_fractionation(
+        mineral, T; model=model, allow_extrapolation=allow_extrapolation
+    )
+    d26Mg_carb = d26Mg_fluid + d26_carb_aq
+    d25Mg_carb = d25Mg_fluid + MG_MDF_EXPONENT_25_26 * d26_carb_aq
+    return (;
+        f_Mg_remaining=f_w,
+        alpha_25Mg_phy=a25,
+        alpha_26Mg_phy=a26,
+        d25Mg_fluid,
+        d26Mg_fluid,
+        d25Mg_phy_cum,
+        d26Mg_phy_cum,
+        d25Mg_carb,
+        d26Mg_carb,
+    )
+end
+
+"""
+Return `true` when temperature `T` [K] falls outside the calibrated range of either the
+serpentine-water or carbonate-water `18O` fractionation model.
+
+# Arguments
+- `serp_model::Symbol`: Serpentine-water `18O` model name.
+- `mineral::Symbol`: Carbonate phase name.
+- `carb_model::Symbol`: Carbonate-water `18O` model name.
+- `T::Real`: Temperature [K].
+
+# Returns
+- `Bool`: `true` if `T` requires extrapolation in either model, `false` otherwise.
+"""
+function _is_temp_outside_triple_O_calibration(
+    serp_model::Symbol, mineral::Symbol, carb_model::Symbol, T::Real
+)::Bool
+    Tk = Float64(T)
+    serp_out = if serp_model === :wenner1971
+        !(273.15 <= Tk <= 523.15)
+    elseif serp_model === :saccocia2009
+        !(523.15 <= Tk <= 723.15)
+    else
+        Tk < 273.15
+    end
+    carb_out = if carb_model === :zheng1999
+        !(273.15 <= Tk <= 1473.15)
+    elseif carb_model === :horita2014
+        mineral === :dolomite ? !(353.15 <= Tk <= 623.15) : !(273.15 <= Tk <= 773.15)
+    elseif carb_model === :bhattacharjee2025
+        !(273.0 <= Tk <= 643.0)
+    elseif carb_model === :chacko2008
+        !(273.15 <= Tk <= 403.15)
+    else
+        Tk < 273.15
+    end
+    return serp_out || carb_out
+end
+
+"""
+Select the effective carbonate-water `18O` fractionation model for `mineral`.
+
+# Arguments
+- `mineral::Symbol`: Carbonate phase name.
+- `carbonate_model::Union{Nothing,Symbol}`: Explicit model override or `nothing` for automatic selection.
+
+# Returns
+- `Symbol`: Effective carbonate-water `18O` model name.
+"""
+function _default_carbonate_18O_model(
+    mineral::Symbol, carbonate_model::Union{Nothing,Symbol}
+)::Symbol
+    if carbonate_model !== nothing
+        return carbonate_model
+    elseif mineral in (:hydromagnesite, :nesquehonite, :amc, :lansfordite)
+        return :bhattacharjee2025
+    else
+        return :zheng1999
+    end
+end
+
+"""
+Resolve the carbonate-water triple-oxygen fractionation exponent `theta_carb_w` for `mineral` at `T` [K].
+
+# Arguments
+- `mineral::Symbol`: Carbonate phase name.
+- `T::Real`: Temperature [K].
+- `theta_carb_water::Union{Nothing,Real}`: Explicit exponent override (`> 0`) or `nothing`.
+- `allow_extrapolation::Bool`: Whether sub-zero continuation down to `240.0 K` is permitted.
+
+# Returns
+- `Float64`: Carbonate-water triple-oxygen exponent `theta_carb_w`.
+
+# Throws
+- `DomainError`: If an explicit `theta_carb_water` is non-finite or `<= 0`.
+"""
+function _resolve_carbonate_triple_O_theta(
+    mineral::Symbol,
+    T::Real,
+    theta_carb_water::Union{Nothing,Real},
+    allow_extrapolation::Bool,
+)::Float64
+    if theta_carb_water !== nothing
+        tv = Float64(theta_carb_water)
+        (isfinite(tv) && tv > 0.0) ||
+            throw(DomainError(tv, "theta_carb_water must be finite and > 0"))
+        return tv
+    elseif mineral in (:magnesite, :hydromagnesite, :nesquehonite, :amc, :lansfordite)
+        return carbonate_water_triple_O_theta(
+            mineral, T; allow_extrapolation=allow_extrapolation
+        )
+    else
+        return 0.5255
+    end
+end
+
+"""
+Evaluate closed-system silicate hydration triple-oxygen water-rock mass balance (Clayton and
+Mayeda, 1999; Guo and Eiler, 2007, Eqs. 1 to 3) and co-precipitating equilibrium carbonate
+`(delta18O, delta17O, CapDelta17O)` (Kita et al., 2024).
+
+Stoichiometry `Mg2SiO4 + MgSiO3 + 2 H2O -> Mg3Si2O5(OH)4` converts `7` moles of anhydrous
+silicate oxygen and `2` moles of water oxygen into `9` moles of serpentine oxygen, yielding the
+exact `9/7` fractionation prefactor in `delta_w = (delta_w0 + (delta_r0 - (9/7) Delta_{s-w}) p) / (1 + p)`
+where `p = n_O,rock_reacted / n_O,water_init` satisfies `0 <= p < 7/2 = 3.5` (free liquid water
+exhaustion at `p = 3.5`). Maps equilibrium carbonate `(delta18O_carb, delta17O_carb)` in
+ratio/prime space via `exp(D18O_carb_w / 1000)` and `exp(theta_carb_w * D18O_carb_w / 1000)`
+so `CapDelta17O_carb - CapDelta17O_w = (theta_carb_w - 0.528) * D18O_carb_w` holds exactly.
+
+$(SIGNATURES)
+
+# Arguments
+- `p_rock_water_O`: Ratio of reacted silicate oxygen moles to initial water oxygen moles in `[0, 3.5)`.
+- `T`: Alteration and carbonate precipitation temperature [K].
+
+# Keyword Arguments
+- `d18O_w0`, `d17O_w0`: Initial water oxygen isotopes [permil VSMOW] (defaults: `28.1, 17.7`).
+- `d18O_r0`, `d17O_r0`: Initial anhydrous silicate oxygen isotopes [permil VSMOW] (defaults: `-4.2, -7.4`).
+- `theta_serp_water`: Serpentine-water `17O/18O` fractionation exponent (`> 0`, default: `0.524`; pass `6.4 / 12.5` for exact Guo and Eiler, 2007 benchmark).
+- `serp_model`: Serpentine-water `18O` model (`:wenner1971` default or `:saccocia2009`).
+- `mineral`: Co-precipitating carbonate phase (default: `:dolomite`).
+- `carbonate_model`: Optional carbonate-water `18O` model (`:zheng1999`, `:horita2014`, `:bhattacharjee2025`, or `nothing` which selects `:bhattacharjee2025` for hydrous/amorphous Mg-carbonates and `:zheng1999` otherwise).
+- `theta_carb_water`: Optional explicit carbonate-water triple-O exponent; when `nothing`, uses `carbonate_water_triple_O_theta` for `:magnesite`/`:hydromagnesite`/`:nesquehonite`/`:amc`/`:lansfordite` and `0.5255` fallback for `:dolomite`/`:calcite`/`:siderite`/`:ankerite`/`:rhodochrosite`.
+- `allow_extrapolation`: Allow sub-zero continuation down to `240.0 K` (default: `true`).
+
+# Returns
+- `NamedTuple`: `(; d18O_w, d17O_w, CapDelta17O_w, CapDelta17O_w_ge07, d18O_carb, d17O_carb, CapDelta17O_carb, D18O_serp_w, D18O_carb_w, theta_carb_w, extrapolated_T)`.
+
+# Throws
+- `DomainError`: If `p_rock_water_O` is outside `[0, 3.5)`, `theta_serp_water <= 0`, `theta_carb_water <= 0`, initial deltas are `<= -1000`, or temperature is out of range.
+"""
+function closed_box_water_rock_triple_O(
+    p_rock_water_O::Real,
+    T::Real;
+    d18O_w0::Real=28.1,
+    d17O_w0::Real=17.7,
+    d18O_r0::Real=-4.2,
+    d17O_r0::Real=-7.4,
+    theta_serp_water::Real=0.524,
+    serp_model::Symbol=:wenner1971,
+    mineral::Symbol=:dolomite,
+    carbonate_model::Union{Nothing,Symbol}=nothing,
+    theta_carb_water::Union{Nothing,Real}=nothing,
+    allow_extrapolation::Bool=true,
+)
+    p = Float64(p_rock_water_O)
+    (isfinite(p) && 0.0 <= p < 3.5) || throw(
+        DomainError(
+            p,
+            "p_rock_water_O must be finite and in [0, 3.5) (free liquid water exhausts at p = 7/2)",
+        ),
+    )
+    th_sw = Float64(theta_serp_water)
+    (isfinite(th_sw) && th_sw > 0.0) ||
+        throw(DomainError(th_sw, "theta_serp_water must be finite and > 0"))
+    dw18, dw17 = Float64(d18O_w0), Float64(d17O_w0)
+    dr18, dr17 = Float64(d18O_r0), Float64(d17O_r0)
+    all(x -> isfinite(x) && x > -1000.0, (dw18, dw17, dr18, dr17)) || throw(
+        DomainError(
+            (dw18, dw17, dr18, dr17),
+            "Initial oxygen deltas must be finite and > -1000 permil",
+        ),
+    )
+
+    eff_carb_model = _default_carbonate_18O_model(mineral, carbonate_model)
+
+    D18O_serp_w = serpentine_water_18O_fractionation(
+        T; model=serp_model, allow_extrapolation=allow_extrapolation
+    )
+    D17O_serp_w = th_sw * D18O_serp_w
+
+    d18O_w = (dw18 + (dr18 - (9.0 / 7.0) * D18O_serp_w) * p) / (1.0 + p)
+    d17O_w = (dw17 + (dr17 - (9.0 / 7.0) * D17O_serp_w) * p) / (1.0 + p)
+    CapDelta17O_w = compute_cap_delta17O(
+        d17O_w, d18O_w; convention=:logarithmic, beta=0.528
+    )
+    # Guo & Eiler (2007) Eq. 3 power-law convention (lambda = 0.5164)
+    CapDelta17O_w_ge07 = compute_cap_delta17O(
+        d17O_w, d18O_w; convention=:power, lambda=0.5164
+    )
+
+    D18O_carb_w = carbonate_water_18O_fractionation(
+        mineral, T; model=eff_carb_model, allow_extrapolation=allow_extrapolation
+    )
+    theta_cw = _resolve_carbonate_triple_O_theta(
+        mineral, T, theta_carb_water, allow_extrapolation
+    )
+    d18O_carb = 1000.0 * ((1.0 + d18O_w / 1000.0) * exp(D18O_carb_w / 1000.0) - 1.0)
+    d17O_carb =
+        1000.0 * ((1.0 + d17O_w / 1000.0) * exp(theta_cw * D18O_carb_w / 1000.0) - 1.0)
+    CapDelta17O_carb = compute_cap_delta17O(
+        d17O_carb, d18O_carb; convention=:logarithmic, beta=0.528
+    )
+
+    return (;
+        d18O_w,
+        d17O_w,
+        CapDelta17O_w,
+        CapDelta17O_w_ge07,
+        d18O_carb,
+        d17O_carb,
+        CapDelta17O_carb,
+        D18O_serp_w,
+        D18O_carb_w,
+        theta_carb_w=theta_cw,
+        extrapolated_T=_is_temp_outside_triple_O_calibration(
+            serp_model, mineral, eff_carb_model, T
+        ),
+    )
+end
+
+"""
+Convert a mass water-to-rock ratio `WR_mass = m_w / m_r` [-] into an exchangeable oxygen-atom
+water-to-rock ratio `R_O = n_O,w / n_O,r = WR_mass * (eta_O_w / eta_O_r)` [-].
+
+$(SIGNATURES)
+
+# Arguments
+- `WR_mass`: Water-to-rock mass ratio `>= 0` [-].
+
+# Keyword Arguments
+- `eta_O_w`: Oxygen mass fraction in water (default: `15.9994 / 18.01528 ≈ 0.8881`).
+- `eta_O_r`: Exchangeable oxygen mass fraction in silicate rock (default: `0.44`).
+
+# Returns
+- `Float64`: Exchangeable oxygen-atom water-to-rock ratio `R_O` [-].
+
+# Throws
+- `DomainError`: If `WR_mass < 0`, `eta_O_w` or `eta_O_r` is outside `(0, 1]`, or any argument is non-finite.
+"""
+function water_rock_mass_to_oxygen_ratio(
+    WR_mass::Real;
+    eta_O_w::Real=WATER_OXYGEN_MASS_FRAC,
+    eta_O_r::Real=DEFAULT_ROCK_OXYGEN_MASS_FRAC,
+)::Float64
+    wr = Float64(WR_mass)
+    ew = Float64(eta_O_w)
+    er = Float64(eta_O_r)
+    (isfinite(wr) && wr >= 0.0) || throw(DomainError(wr, "WR_mass must be finite and >= 0"))
+    (isfinite(ew) && 0.0 < ew <= 1.0) ||
+        throw(DomainError(ew, "eta_O_w must be finite and in (0, 1]"))
+    (isfinite(er) && 0.0 < er <= 1.0) ||
+        throw(DomainError(er, "eta_O_r must be finite and in (0, 1]"))
+    return wr * (ew / er)
+end
+
+"""
+Integrate one logarithmic-space `2x2` coupled advective-exchange step analytically via its
+closed-form matrix exponential.
+
+# Arguments
+- `dw_p`, `dr_p`: Current water and rock logarithmic deltas `1000 ln(1 + delta/1000)` [permil].
+- `d_in_p`: Inflowing fresh water logarithmic delta [permil].
+- `D_p`: Equilibrium rock-water logarithmic fractionation `1000 ln(alpha)` [permil].
+- `dt_s`: Timestep duration [s].
+- `R_O`: Pore-water to rock exchangeable oxygen ratio [-].
+- `k`: First-order oxygen exchange rate constant [s^-1].
+- `dwr`: Incremental fresh inflowing oxygen-atom water/rock ratio [-].
+
+# Returns
+- `Tuple{Float64,Float64}`: Updated `(dw_p, dr_p)` [permil].
+"""
+function _step_2x2_advective_exchange(
+    dw_p::Float64,
+    dr_p::Float64,
+    d_in_p::Float64,
+    D_p::Float64,
+    dt_s::Float64,
+    R_O::Float64,
+    k::Float64,
+    dwr::Float64,
+)::Tuple{Float64,Float64}
+    kdt = k * dt_s
+    wdt = dwr / R_O
+    if iszero(wdt)
+        # Closed-cell exponential relaxation conserving R_O * dw_p + dr_p;
+        # tiny wdt > 0 uses the smooth 2x2 branch below
+        relax = -expm1(-kdt * (1.0 + R_O))
+        dw_eq = (R_O * dw_p + dr_p - D_p) / (1.0 + R_O)
+        dr_eq = dw_eq + D_p
+        return (dw_p + (dw_eq - dw_p) * relax, dr_p + (dr_eq - dr_p) * relax)
+    elseif iszero(kdt)
+        # Pure well-mixed flushing (also covers dt_s == 0 with dwr > 0)
+        f_rep = -expm1(-wdt)
+        return (dw_p + f_rep * (d_in_p - dw_p), dr_p)
+    end
+
+    # Coupled 2x2 matrix B = [-(wdt + kdt)  kdt; R_O*kdt  -R_O*kdt] for (u, v) = (dw - d_in, dr - D - d_in)
+    mu = -0.5 * (wdt + (1.0 + R_O) * kdt)
+    dh = 0.5 * (-wdt + (R_O - 1.0) * kdt)
+    sigma = hypot(dh, sqrt(R_O) * kdt)
+    e2 = mu - sigma
+    # Cancellation-free e1 = det(B) / e2 = (wdt * R_O * kdt) / e2 <= 0
+    e1 = (wdt * R_O * kdt) / e2
+    c1 = exp(e1)
+    c2 = exp(e2)
+    alpha1 = sigma > 1.0e-12 ? (c1 - c2) / (2.0 * sigma) : exp(mu)
+    beta0 = 0.5 * (c1 + c2)
+
+    m11 = beta0 + dh * alpha1
+    m12 = kdt * alpha1
+    m21 = (R_O * kdt) * alpha1
+    m22 = beta0 - dh * alpha1
+
+    u0 = dw_p - d_in_p
+    v0 = dr_p - D_p - d_in_p
+    u1 = m11 * u0 + m12 * v0
+    v1 = m21 * u0 + m22 * v0
+    return (d_in_p + u1, d_in_p + D_p + v1)
+end
+
+"""
+Advance coupled kinetic fluid-rock triple-oxygen isotope exchange over timestep `dt` [s] with
+optional advective fresh-fluid flushing (Young, 2001; Palguta et al., 2010, Eqs. 10 and 15).
+
+Integrates the coupled constant-coefficient `2x2` advective-exchange ODE in logarithmic
+prime space `delta' = 1000 ln(1 + delta / 1000)` analytically via its exact closed-form
+matrix exponential:
+
+    d(delta'_w)/dt = w_rate * (delta'_w_in - delta'_w) + k_ex * (delta'_r - Delta' - delta'_w)
+    d(delta'_r)/dt = -R_O * k_ex * (delta'_r - Delta' - delta'_w)
+
+where `w_rate = dWR_O_flush / (R_O * dt)`. This integrator is unconditionally stable for
+arbitrary stiffness (`k_ex * dt >> 1`, `dWR_O_flush >> R_O`), matches fine substepping to
+machine precision, conserves `R_O * delta'_w + delta'_r` when `dWR_O_flush == 0`, and
+preserves `CapDelta17O` invariance exactly when `theta_rock_water == 0.528`. When `dt == 0`
+and `dWR_O_flush > 0`, applies instantaneous well-mixed flushing `f_rep = -expm1(-dWR_O_flush / R_O)`.
+
+$(SIGNATURES)
+
+# Arguments
+- `d18O_w`, `d17O_w`: Current pore-water `delta18O`, `delta17O` [permil VSMOW].
+- `d18O_r`, `d17O_r`: Current rock `delta18O`, `delta17O` [permil VSMOW].
+- `T`: Temperature [K].
+- `dt`: Timestep [s] (`>= 0`).
+- `R_O_water_rock`: Pore-water to rock exchangeable oxygen ratio `n_O,w / n_O,r > 0` [-].
+
+# Keyword Arguments
+- `k_ex`: First-order oxygen exchange rate constant [s^-1] (`>= 0`, default: `1.0e-12`).
+- `theta_rock_water`: Rock-water `17O/18O` equilibrium exponent (`> 0`, default: `0.524`).
+- `serp_model`: Rock-water `18O` fractionation model (`:wenner1971` default or `:saccocia2009`).
+- `dWR_O_flush`: Incremental fresh inflowing oxygen-atom water/rock ratio over `dt` (`>= 0`, default: `0.0`).
+- `d18O_w_in`, `d17O_w_in`: Inflowing fresh water `delta18O`, `delta17O` [permil VSMOW] (defaults: `28.1, 17.7`).
+- `allow_extrapolation`: Allow sub-zero continuation down to `240.0 K` (default: `true`).
+
+# Returns
+- `NamedTuple`: `(; d18O_w, d17O_w, CapDelta17O_w, d18O_r, d17O_r, CapDelta17O_r)`.
+
+# Throws
+- `DomainError`: If `dt < 0`, `R_O_water_rock <= 0`, `k_ex < 0`, `dWR_O_flush < 0`,
+  `theta_rock_water <= 0`, any delta is `<= -1000`, or inputs are non-finite.
+"""
+function step_advective_water_rock_triple_O(
+    d18O_w::Real,
+    d17O_w::Real,
+    d18O_r::Real,
+    d17O_r::Real,
+    T::Real,
+    dt::Real,
+    R_O_water_rock::Real;
+    k_ex::Real=1.0e-12,
+    theta_rock_water::Real=0.524,
+    serp_model::Symbol=:wenner1971,
+    dWR_O_flush::Real=0.0,
+    d18O_w_in::Real=28.1,
+    d17O_w_in::Real=17.7,
+    allow_extrapolation::Bool=true,
+)
+    dw18, dw17 = Float64(d18O_w), Float64(d17O_w)
+    dr18, dr17 = Float64(d18O_r), Float64(d17O_r)
+    dt_s = Float64(dt)
+    R_O = Float64(R_O_water_rock)
+    k = Float64(k_ex)
+    th = Float64(theta_rock_water)
+    dwr = Float64(dWR_O_flush)
+    d18_in, d17_in = Float64(d18O_w_in), Float64(d17O_w_in)
+
+    all(x -> isfinite(x) && x > -1000.0, (dw18, dw17, dr18, dr17, d18_in, d17_in)) || throw(
+        DomainError(
+            (dw18, dw17, dr18, dr17), "Oxygen deltas must be finite and > -1000 permil"
+        ),
+    )
+    (isfinite(dt_s) && dt_s >= 0.0) ||
+        throw(DomainError(dt_s, "dt must be finite and >= 0"))
+    (isfinite(R_O) && R_O > 0.0) ||
+        throw(DomainError(R_O, "R_O_water_rock must be finite and > 0"))
+    (isfinite(k) && k >= 0.0) || throw(DomainError(k, "k_ex must be finite and >= 0"))
+    (isfinite(th) && th > 0.0) ||
+        throw(DomainError(th, "theta_rock_water must be finite and > 0"))
+    (isfinite(dwr) && dwr >= 0.0) ||
+        throw(DomainError(dwr, "dWR_O_flush must be finite and >= 0"))
+
+    D18 = serpentine_water_18O_fractionation(
+        T; model=serp_model, allow_extrapolation=allow_extrapolation
+    )
+    D17 = th * D18
+
+    dw18_p, dw17_p = 1000.0 * log1p(dw18 / 1000.0), 1000.0 * log1p(dw17 / 1000.0)
+    dr18_p, dr17_p = 1000.0 * log1p(dr18 / 1000.0), 1000.0 * log1p(dr17 / 1000.0)
+    in18_p, in17_p = 1000.0 * log1p(d18_in / 1000.0), 1000.0 * log1p(d17_in / 1000.0)
+
+    dw18_p_new, dr18_p_new = _step_2x2_advective_exchange(
+        dw18_p, dr18_p, in18_p, D18, dt_s, R_O, k, dwr
+    )
+    dw17_p_new, dr17_p_new = _step_2x2_advective_exchange(
+        dw17_p, dr17_p, in17_p, D17, dt_s, R_O, k, dwr
+    )
+
+    dw18_new = 1000.0 * expm1(dw18_p_new / 1000.0)
+    dr18_new = 1000.0 * expm1(dr18_p_new / 1000.0)
+    dw17_new = 1000.0 * expm1(dw17_p_new / 1000.0)
+    dr17_new = 1000.0 * expm1(dr17_p_new / 1000.0)
+
+    CapDelta17O_w = compute_cap_delta17O(
+        dw17_new, dw18_new; convention=:logarithmic, beta=0.528
+    )
+    CapDelta17O_r = compute_cap_delta17O(
+        dr17_new, dr18_new; convention=:logarithmic, beta=0.528
+    )
+    return (;
+        d18O_w=dw18_new,
+        d17O_w=dw17_new,
+        CapDelta17O_w,
+        d18O_r=dr18_new,
+        d17O_r=dr17_new,
+        CapDelta17O_r,
+    )
+end
+
+"""
+Run the decoupled aqueous carbonate and stable isotope forward model along a
+Lagrangian marker trajectory `(times_s, T_K)`.
+
+Supports closed-box (`:closed_box`) or kinetic advective (`:advective`) triple-oxygen
+exchange and closed-system C-oxidation (`:ci_reversible`, `:ci_rayleigh`) or open-system
+methanogenesis (`:cm_methanogenesis`), together with Rayleigh carbonate cation paragenesis
+(`Mn/Fe`, `Fe/Mg`) and phyllosilicate `Mg` drawdown (`delta26Mg`).
+
+$(SIGNATURES)
+
+# Arguments
+- `times_s`: Monotonically non-decreasing finite timestamps [s] (length `N >= 1`).
+- `T_K`: Marker temperatures [K] (length `N`).
+
+# Keyword Arguments
+- `p_hyd`: Optional hydration rock/water O-ratio trajectory `p >= 0` (`< 3.5` in `:closed_box`; length `N`, default `zeros(N)`).
+- `f_ox`: Optional carbon oxidation fraction trajectory in `[0, 1]` (length `N`; default `zeros(N)`).
+- `WR_cum`: Optional monotonically non-decreasing non-negative cumulative mass water/rock ratio trajectory (length `N`; default `zeros(N)`).
+- `F_Fe_rem`: Optional remaining fluid `Fe^{2+}` fraction in `(0, 1]` (length `N`; default `ones(N)`).
+- `f_Mg_phy`: Optional phyllosilicate `Mg^{2+}` removal fraction in `[0, 1)` (length `N`; default `zeros(N)`). Drives `d26Mg_fluid` and `d26Mg_carb`; fluid cation ratios use `Mn_Fe_fluid0` and `Mg_Fe_fluid0`.
+- `oxygen_mode`: `:closed_box` (default) or `:advective`.
+- `carbon_mode`: `:ci_rayleigh` (default), `:ci_reversible`, or `:cm_methanogenesis`.
+- `carbon_pair`: `:co2_co` (default) or `:co2_ch4` for CI oxidation modes.
+- `gas_model`: Gas `13C` fractionation model for CI oxidation modes (`:bhattacharjee2026` default, `[240, 350] K`, or `:richet1977`, `[240, 873.15] K`).
+- `carbonate_mineral`: Carbonate phase (default: `:dolomite`). For phases without a direct `13C` or `26Mg` calibration (`:calcite`, `:siderite`, `:ankerite`, `:rhodochrosite`, `:aragonite`), `13C` falls back to `:dolomite` and `26Mg` falls back to `:magnesite` under `:bhattacharjee2025`.
+- `carbonate_18O_model`: Optional `:zheng1999`, `:horita2014`, `:bhattacharjee2025`, or `nothing` (auto-selects `:bhattacharjee2025` for hydrous/amorphous Mg-carbonates and `:zheng1999` otherwise).
+- `mg_model`: `:yoshimura2024` (default for `:dolomite`; dolomite only) or `:bhattacharjee2025`.
+- `d18O_w0`, `d17O_w0`, `d18O_r0`, `d17O_r0`: Initial water/rock oxygen isotopes [permil VSMOW].
+- `d13C_bulk`: Initial carbon isotope composition [permil VPDB] (`nothing` defaults to `22.8` for `:cm_methanogenesis` and `0.0` for CI oxidation modes).
+- `R_O_cell`: Local pore-water to rock oxygen ratio for `:advective` mode (`> 0`, default: `1.0`).
+- `k_ex`: First-order oxygen exchange rate constant [s^-1] for `:advective` mode (`>= 0`, default: `1.0e-12`).
+- `Mn_Fe_fluid0`: Initial fluid molar `Mn^{2+}/Fe^{2+}` ratio passed to `carbonate_cation_paragenesis` (`> 0`, default: `1.0`).
+- `Mg_Fe_fluid0`: Initial fluid molar `Mg^{2+}/Fe^{2+}` ratio passed to `carbonate_cation_paragenesis` (`> 0`, default: `1.0`).
+- `allow_extrapolation`: Allow sub-zero continuation down to `240.0 K` (default: `true`).
+
+# Returns
+- `NamedTuple`: Time-series vectors `(; d18O_w, d17O_w, CapDelta17O_w, d18O_carb, d17O_carb, CapDelta17O_carb, d13C_dic, d13C_carb_inst, d13C_carb_pooled, d13C_carb_eq4, d26Mg_fluid, d26Mg_carb, Mn_Fe_carb, Fe_Mg_carb, extrapolated_T)`.
+  In `:ci_rayleigh` and `:ci_reversible`, `d13C_dic` stores `CO2(g)` `delta13C` (excluding aqueous `DIC-CO2(g)` fractionation) and `d13C_carb_eq4` matches `d13C_carb_pooled`.
+  In `:cm_methanogenesis`, `d13C_carb_inst` is exact ratio instantaneous carbonate, `d13C_carb_eq4` is the Guo and Eiler (2007) Eq. 4 linearized curve, and `d13C_carb_pooled` is the trapezoidal cumulative mean of `d13C_carb_inst` over `p_hyd`.
+
+# Throws
+- `DimensionMismatch`: If any trajectory vector length differs from `length(times_s)`.
+- `DomainError`: If `times_s`, `WR_cum`, or `p_hyd` (in `:cm_methanogenesis` mode) is non-monotonic, or any input violates physical bounds.
+- `ArgumentError`: If `oxygen_mode`, `carbon_mode`, `carbon_pair`, or `mg_model`/`carbonate_mineral` combination is invalid.
+"""
+function run_aqueous_isotope_trajectory(
+    times_s::AbstractVector{<:Real},
+    T_K::AbstractVector{<:Real};
+    p_hyd::Union{Nothing,AbstractVector{<:Real}}=nothing,
+    f_ox::Union{Nothing,AbstractVector{<:Real}}=nothing,
+    WR_cum::Union{Nothing,AbstractVector{<:Real}}=nothing,
+    F_Fe_rem::Union{Nothing,AbstractVector{<:Real}}=nothing,
+    f_Mg_phy::Union{Nothing,AbstractVector{<:Real}}=nothing,
+    oxygen_mode::Symbol=:closed_box,
+    carbon_mode::Symbol=:ci_rayleigh,
+    carbon_pair::Symbol=:co2_co,
+    gas_model::Symbol=:bhattacharjee2026,
+    carbonate_mineral::Symbol=:dolomite,
+    carbonate_18O_model::Union{Nothing,Symbol}=nothing,
+    mg_model::Union{Nothing,Symbol}=nothing,
+    d18O_w0::Real=28.1,
+    d17O_w0::Real=17.7,
+    d18O_r0::Real=-4.2,
+    d17O_r0::Real=-7.4,
+    d13C_bulk::Union{Nothing,Real}=nothing,
+    R_O_cell::Real=1.0,
+    k_ex::Real=1.0e-12,
+    Mn_Fe_fluid0::Real=1.0,
+    Mg_Fe_fluid0::Real=1.0,
+    allow_extrapolation::Bool=true,
+)
+    n = length(times_s)
+    n >= 1 || throw(ArgumentError("times_s must contain at least 1 point"))
+    length(T_K) == n || throw(DimensionMismatch("T_K length must match times_s"))
+    oxygen_mode in (:closed_box, :advective) || throw(
+        ArgumentError(
+            "Unknown oxygen_mode :$oxygen_mode; expected :closed_box or :advective"
+        ),
+    )
+    carbon_mode in (:ci_rayleigh, :ci_reversible, :cm_methanogenesis) || throw(
+        ArgumentError(
+            "Unknown carbon_mode :$carbon_mode; expected :ci_rayleigh, :ci_reversible, or :cm_methanogenesis",
+        ),
+    )
+    (carbon_pair === :co2_co || carbon_pair === :co2_ch4) || throw(
+        ArgumentError("Unknown carbon_pair :$carbon_pair; expected :co2_co or :co2_ch4")
+    )
+
+    R_O_val = Float64(R_O_cell)
+    k_ex_val = Float64(k_ex)
+    mn_fe0 = Float64(Mn_Fe_fluid0)
+    mg_fe0 = Float64(Mg_Fe_fluid0)
+    (isfinite(R_O_val) && R_O_val > 0.0) ||
+        throw(DomainError(R_O_val, "R_O_cell must be finite and > 0"))
+    (isfinite(k_ex_val) && k_ex_val >= 0.0) ||
+        throw(DomainError(k_ex_val, "k_ex must be finite and >= 0"))
+    (isfinite(mn_fe0) && mn_fe0 > 0.0) ||
+        throw(DomainError(mn_fe0, "Mn_Fe_fluid0 must be finite and > 0"))
+    (isfinite(mg_fe0) && mg_fe0 > 0.0) ||
+        throw(DomainError(mg_fe0, "Mg_Fe_fluid0 must be finite and > 0"))
+    eff_d13C = if d13C_bulk === nothing
+        (carbon_mode === :cm_methanogenesis ? 22.8 : 0.0)
+    else
+        Float64(d13C_bulk)
+    end
+    (isfinite(eff_d13C) && eff_d13C > -1000.0) ||
+        throw(DomainError(eff_d13C, "d13C_bulk must be finite and > -1000 permil"))
+
+    t_vec = Float64.(times_s)
+    p_vec = p_hyd === nothing ? zeros(Float64, n) : Float64.(p_hyd)
+    fox_vec = f_ox === nothing ? zeros(Float64, n) : Float64.(f_ox)
+    wr_vec = WR_cum === nothing ? zeros(Float64, n) : Float64.(WR_cum)
+    fe_vec = F_Fe_rem === nothing ? ones(Float64, n) : Float64.(F_Fe_rem)
+    mg_vec = f_Mg_phy === nothing ? zeros(Float64, n) : Float64.(f_Mg_phy)
+
+    for (lbl, v) in (
+        ("p_hyd", p_vec),
+        ("f_ox", fox_vec),
+        ("WR_cum", wr_vec),
+        ("F_Fe_rem", fe_vec),
+        ("f_Mg_phy", mg_vec),
+    )
+        length(v) == n || throw(DimensionMismatch("$lbl length must match times_s"))
+    end
+    all(isfinite, t_vec) || throw(DomainError(t_vec, "times_s entries must be finite"))
+    all(x -> isfinite(x) && x >= 0.0, wr_vec) ||
+        throw(DomainError(wr_vec, "WR_cum entries must be finite and >= 0"))
+    all(x -> isfinite(x) && x >= 0.0, p_vec) ||
+        throw(DomainError(p_vec, "p_hyd entries must be finite and >= 0"))
+    all(x -> isfinite(x) && 0.0 <= x <= 1.0, fox_vec) ||
+        throw(DomainError(fox_vec, "f_ox entries must be finite and in [0, 1]"))
+    all(x -> isfinite(x) && 0.0 < x <= 1.0, fe_vec) ||
+        throw(DomainError(fe_vec, "F_Fe_rem entries must be finite and in (0, 1]"))
+    all(x -> isfinite(x) && 0.0 <= x < 1.0, mg_vec) ||
+        throw(DomainError(mg_vec, "f_Mg_phy entries must be finite and in [0, 1)"))
+    for i in 2:n
+        t_vec[i] >= t_vec[i - 1] ||
+            throw(DomainError(t_vec[i], "times_s must be monotonically non-decreasing"))
+        wr_vec[i] >= wr_vec[i - 1] ||
+            throw(DomainError(wr_vec[i], "WR_cum must be monotonically non-decreasing"))
+        if carbon_mode === :cm_methanogenesis
+            p_vec[i] >= p_vec[i - 1] || throw(
+                DomainError(
+                    p_vec[i],
+                    "p_hyd must be monotonically non-decreasing in :cm_methanogenesis mode",
+                ),
+            )
+        end
+    end
+
+    eff_18O_model = _default_carbonate_18O_model(carbonate_mineral, carbonate_18O_model)
+
+    eff_mg_model = if mg_model !== nothing
+        mg_model
+    elseif carbonate_mineral === :dolomite
+        :yoshimura2024
+    else
+        :bhattacharjee2025
+    end
+    if eff_mg_model === :yoshimura2024 && carbonate_mineral !== :dolomite
+        throw(
+            ArgumentError(
+                "mg_model = :yoshimura2024 supports only :dolomite; got :$carbonate_mineral"
+            ),
+        )
+    end
+    eff_mg_mineral = if eff_mg_model === :yoshimura2024
+        :dolomite
+    elseif carbonate_mineral in
+        (:magnesite, :hydromagnesite, :nesquehonite, :lansfordite, :amc)
+        carbonate_mineral
+    else
+        :magnesite
+    end
+    eff_c_mineral =
+        if carbonate_mineral in
+            (:dolomite, :magnesite, :hydromagnesite, :nesquehonite, :amc, :lansfordite)
+            carbonate_mineral
+        else
+            :dolomite
+        end
+
+    d18O_w = Vector{Float64}(undef, n)
+    d17O_w = Vector{Float64}(undef, n)
+    CapDelta17O_w = Vector{Float64}(undef, n)
+    d18O_carb = Vector{Float64}(undef, n)
+    d17O_carb = Vector{Float64}(undef, n)
+    CapDelta17O_carb = Vector{Float64}(undef, n)
+    d13C_dic = Vector{Float64}(undef, n)
+    d13C_carb_inst = Vector{Float64}(undef, n)
+    d13C_carb_pooled = Vector{Float64}(undef, n)
+    d13C_carb_eq4 = Vector{Float64}(undef, n)
+    d26Mg_fluid = Vector{Float64}(undef, n)
+    d26Mg_carb = Vector{Float64}(undef, n)
+    Mn_Fe_carb = Vector{Float64}(undef, n)
+    Fe_Mg_carb = Vector{Float64}(undef, n)
+    extrapolated_T = Vector{Bool}(undef, n)
+
+    dw18_cur, dw17_cur = Float64(d18O_w0), Float64(d17O_w0)
+    dr18_cur, dr17_cur = Float64(d18O_r0), Float64(d17O_r0)
+    cm_p_area = 0.0
+
+    for i in 1:n
+        Ti = Float64(T_K[i])
+        extrapolated_T[i] = _is_temp_outside_triple_O_calibration(
+            :wenner1971, carbonate_mineral, eff_18O_model, Ti
+        )
+
+        if oxygen_mode === :closed_box
+            ox = closed_box_water_rock_triple_O(
+                p_vec[i],
+                Ti;
+                d18O_w0=d18O_w0,
+                d17O_w0=d17O_w0,
+                d18O_r0=d18O_r0,
+                d17O_r0=d17O_r0,
+                mineral=carbonate_mineral,
+                carbonate_model=eff_18O_model,
+                allow_extrapolation=allow_extrapolation,
+            )
+            d18O_w[i] = ox.d18O_w
+            d17O_w[i] = ox.d17O_w
+            CapDelta17O_w[i] = ox.CapDelta17O_w
+            d18O_carb[i] = ox.d18O_carb
+            d17O_carb[i] = ox.d17O_carb
+            CapDelta17O_carb[i] = ox.CapDelta17O_carb
+        else
+            dt_i = i == 1 ? 0.0 : (t_vec[i] - t_vec[i - 1])
+            dwr_mass = i == 1 ? 0.0 : (wr_vec[i] - wr_vec[i - 1])
+            dwr_O = water_rock_mass_to_oxygen_ratio(dwr_mass)
+            st = step_advective_water_rock_triple_O(
+                dw18_cur,
+                dw17_cur,
+                dr18_cur,
+                dr17_cur,
+                Ti,
+                dt_i,
+                R_O_val;
+                k_ex=k_ex_val,
+                dWR_O_flush=dwr_O,
+                d18O_w_in=d18O_w0,
+                d17O_w_in=d17O_w0,
+                allow_extrapolation=allow_extrapolation,
+            )
+            dw18_cur, dw17_cur = st.d18O_w, st.d17O_w
+            dr18_cur, dr17_cur = st.d18O_r, st.d17O_r
+            d18O_w[i] = dw18_cur
+            d17O_w[i] = dw17_cur
+            CapDelta17O_w[i] = st.CapDelta17O_w
+            D18_cw = carbonate_water_18O_fractionation(
+                carbonate_mineral,
+                Ti;
+                model=eff_18O_model,
+                allow_extrapolation=allow_extrapolation,
+            )
+            th_cw = _resolve_carbonate_triple_O_theta(
+                carbonate_mineral, Ti, nothing, allow_extrapolation
+            )
+            d18O_carb[i] = 1000.0 * ((1.0 + dw18_cur / 1000.0) * exp(D18_cw / 1000.0) - 1.0)
+            d17O_carb[i] =
+                1000.0 * ((1.0 + dw17_cur / 1000.0) * exp(th_cw * D18_cw / 1000.0) - 1.0)
+            CapDelta17O_carb[i] = compute_cap_delta17O(
+                d17O_carb[i], d18O_carb[i]; convention=:logarithmic, beta=0.528
+            )
+        end
+
+        if carbon_mode === :cm_methanogenesis
+            cm = methanogenesis_rayleigh_13C(
+                p_vec[i];
+                d13C_dic_0=eff_d13C,
+                T_K=Ti,
+                allow_extrapolation=allow_extrapolation,
+            )
+            d13C_dic[i] = cm.d13C_dic_exact
+            d13C_carb_inst[i] = cm.d13C_carb_exact
+            d13C_carb_eq4[i] = cm.d13C_carb_eq4
+            if i == 1 || p_vec[i] <= p_vec[1]
+                d13C_carb_pooled[i] = cm.d13C_carb_exact
+            else
+                dp_i = p_vec[i] - p_vec[i - 1]
+                cm_p_area += 0.5 * (d13C_carb_inst[i - 1] + d13C_carb_inst[i]) * dp_i
+                d13C_carb_pooled[i] = cm_p_area / (p_vec[i] - p_vec[1])
+            end
+        else
+            ci = closed_system_carbon_oxidation(
+                fox_vec[i],
+                Ti;
+                pair=carbon_pair,
+                gas_model=gas_model,
+                d13C_bulk=eff_d13C,
+                mineral=eff_c_mineral,
+                allow_extrapolation=allow_extrapolation,
+            )
+            if carbon_mode === :ci_reversible
+                d13C_dic[i] = ci.d13C_co2_rev
+                d13C_carb_inst[i] = ci.d13C_carb_rev
+                d13C_carb_pooled[i] = ci.d13C_carb_rev
+                d13C_carb_eq4[i] = ci.d13C_carb_rev
+            else
+                d13C_dic[i] = ci.d13C_co2_pooled
+                d13C_carb_inst[i] = ci.d13C_carb_inst
+                d13C_carb_pooled[i] = ci.d13C_carb_pooled
+                d13C_carb_eq4[i] = ci.d13C_carb_pooled
+            end
+        end
+
+        mg = phyllosilicate_mg_drawdown(
+            mg_vec[i],
+            Ti;
+            mineral=eff_mg_mineral,
+            model=eff_mg_model,
+            allow_extrapolation=allow_extrapolation,
+        )
+        d26Mg_fluid[i] = mg.d26Mg_fluid
+        d26Mg_carb[i] = mg.d26Mg_carb
+
+        cat = carbonate_cation_paragenesis(
+            fe_vec[i]; Mn_Fe_fluid0=mn_fe0, Mg_Fe_fluid0=mg_fe0
+        )
+        Mn_Fe_carb[i] = cat.Mn_Fe_carb
+        Fe_Mg_carb[i] = cat.Fe_Mg_carb
+    end
+
+    return (;
+        d18O_w,
+        d17O_w,
+        CapDelta17O_w,
+        d18O_carb,
+        d17O_carb,
+        CapDelta17O_carb,
+        d13C_dic,
+        d13C_carb_inst,
+        d13C_carb_pooled,
+        d13C_carb_eq4,
+        d26Mg_fluid,
+        d26Mg_carb,
+        Mn_Fe_carb,
+        Fe_Mg_carb,
+        extrapolated_T,
+    )
+end

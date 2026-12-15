@@ -92,6 +92,7 @@ unit_tests = [
     "test_volatile_conservation_fixes.jl",
     "test_highres_stokes_skip.jl",
     "test_aqueous_isotope_library.jl",
+    "test_aqueous_isotope_evolution.jl",
 ]
 
 fast_integration_tests = [

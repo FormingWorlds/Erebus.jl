@@ -22,6 +22,7 @@ const DEFAULT_TEST_WEIGHTS = (
     "test_dynamic_grid.jl" => 1.54,
     "test_direct_solver_cache.jl" => 1.39,
     "test_validation_spherical_momentum.jl" => 1.15,
+    "test_aqueous_isotope_evolution.jl" => 1.12,
     "test_validation_spherical_pressure_diffusion.jl" => 1.10,
     "test_config.jl" => 1.04,
 )
