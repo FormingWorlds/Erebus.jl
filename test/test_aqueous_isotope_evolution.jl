@@ -1070,11 +1070,11 @@ end
     @test isapprox(inner.WR_mass_mean, 2.5; atol=1.0e-12)
     @test isapprox(inner.liquid_fraction, 1.0; atol=1.0e-12)
     @test isapprox(outer.liquid_fraction, 0.5; atol=1.0e-12)
-    # Exact boundary T == T_melt is frozen (not liquid)
+    # Exact boundary T == T_melt is frozen (not liquid); w3d-weighted liquid_fraction = 3/(1+3) = 0.75
     at_melt = summarize_marker_aqueous_state(
         m_s, coords_s; r_planet_m=R_p, r_bin_frac=(0.0, 0.5), T_melt_K=260.0
     )
-    @test isapprox(at_melt.liquid_fraction, 0.5; atol=1.0e-12)
+    @test isapprox(at_melt.liquid_fraction, 0.75; atol=1.0e-12)
     # NaN exclusion in numerator and weight denominator plus missing optional groups
     m_nan = init_marker_arrays(3, default_config(), coords_s)
     m_nan.core.xm .= fill(coords_s.xcenter + 0.1 * R_p, 3)
@@ -1304,6 +1304,17 @@ end
         )
         @test_throws DomainError analyze_snapshot_isotopes(
             states, loaded[1][2], loaded[1][3]; wr_drop_tol=-1.0
+        )
+        # Non-finite shell-mean XWsolidm on a later snapshot throws a clear DomainError in :closed_box
+        st_nanxw = deepcopy(states[1:2])
+        st_nanxw[2].markers.core.XWsolidm .= NaN
+        @test_throws DomainError analyze_snapshot_isotopes(
+            st_nanxw,
+            loaded[1][2],
+            loaded[1][3];
+            r_bin_frac=(0.0, 0.6),
+            oxygen_mode=:closed_box,
+            allow_extrapolation=true,
         )
         @test_throws DomainError analyze_snapshot_isotopes(
             states, loaded[1][2], loaded[1][3]; XW_ref=NaN

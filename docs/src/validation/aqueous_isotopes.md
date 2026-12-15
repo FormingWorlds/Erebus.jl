@@ -127,7 +127,7 @@ Four quantitative checks run in `evaluate_aqueous_isotopes_benchmark`:
 - Ternary iron redox (`compute_marker_nonsulfide_iron_redox`) checks CI/Ryugu non-sulfide iron valence $V_{\text{Fe}}^{\text{nS}}$ for `35` percent sulfide iron and `65` percent oxidized iron (`63` percent $\text{Fe}^{3+}$).
 
 **How we know the right answer.**
-`_rk4_coupled_2x2` in `benchmarks/validation_aqueous_isotopes.jl` integrates the coupled logarithmic-space advective equations of [Young (2001)](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport) and [Palguta et al. (2010)](../reference/bibliography.md#Aqueous-Geochemistry-and-Stable-Isotope-Fractionation) independently without calling `Erebus.jl`, agreeing with the exact matrix exponential to `3.55e-12` permil.
+`_rk4_coupled_2x2` in `benchmarks/validation_aqueous_isotopes.jl` integrates the coupled logarithmic-space advective equations of [Young (2001)](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport) and [Palguta et al. (2010)](../reference/bibliography.md#Aqueous-Geochemistry-and-Stable-Isotope-Fractionation) independently without calling `Erebus.jl`, agreeing with the exact matrix exponential well inside `1.0e-7` permil (see the recorded table below).
 In a closed cell, exact conservation requires zero drift (`<= 1e-11` permil).
 The Rayleigh law gives fluid $\delta^{25}\text{Mg} = 1000(0.20^{0.00024} - 1) = -0.3862$ permil ([Yoshimura et al., 2024](../reference/bibliography.md#Aqueous-Geochemistry-and-Stable-Isotope-Fractionation)), and the CI/Ryugu benchmark gives $V_{\text{Fe}}^{\text{nS}} = 2.63$ ([Grewal and Zhang, 2026](../reference/bibliography.md#Aqueous-Geochemistry-and-Stable-Isotope-Fractionation)).
 

@@ -5223,7 +5223,7 @@ $(SIGNATURES)
 - `F_Fe_rem`: Optional remaining fluid `Fe^{2+}` fraction in `(0, 1]` (length `N`; default `ones(N)`).
 - `f_Mg_phy`: Optional phyllosilicate `Mg^{2+}` removal fraction in `[0, 1)` (length `N`; default `zeros(N)`). Drives `d26Mg_fluid` and `d26Mg_carb`; fluid cation ratios use `Mn_Fe_fluid0` and `Mg_Fe_fluid0`.
 - `oxygen_mode`: `:closed_box` (default) or `:advective`.
-- `carbon_mode`: `:ci_rayleigh` (default), `:ci_reversible`, or `:cm_methanogenesis`.
+- `carbon_mode`: `:ci_rayleigh` (default), `:ci_reversible`, `:cm_methanogenesis`, or `:none` (skips carbon evolution and returns `NaN` for all four `d13C_*` outputs).
 - `carbon_pair`: `:co2_co` (default) or `:co2_ch4` for CI oxidation modes.
 - `gas_model`: Gas `13C` fractionation model for CI oxidation modes (`:bhattacharjee2026` default, `[240, 350] K`, or `:richet1977`, `[240, 873.15] K`).
 - `carbonate_mineral`: Carbonate phase (default: `:dolomite`). For phases without a direct `13C` or `26Mg` calibration (`:calcite`, `:siderite`, `:ankerite`, `:rhodochrosite`, `:aragonite`), `13C` falls back to `:dolomite` and `26Mg` falls back to `:magnesite` under `:bhattacharjee2025`.
@@ -5241,11 +5241,12 @@ $(SIGNATURES)
 - `NamedTuple`: Time-series vectors `(; d18O_w, d17O_w, CapDelta17O_w, d18O_carb, d17O_carb, CapDelta17O_carb, d13C_dic, d13C_carb_inst, d13C_carb_pooled, d13C_carb_eq4, d26Mg_fluid, d26Mg_carb, Mn_Fe_carb, Fe_Mg_carb, extrapolated_T)`.
   In `:ci_rayleigh` and `:ci_reversible`, `d13C_dic` stores `CO2(g)` `delta13C` (excluding aqueous `DIC-CO2(g)` fractionation) and `d13C_carb_eq4` matches `d13C_carb_pooled`.
   In `:cm_methanogenesis`, `d13C_carb_inst` is exact ratio instantaneous carbonate, `d13C_carb_eq4` is the Guo and Eiler (2007) Eq. 4 linearized curve, and `d13C_carb_pooled` is the trapezoidal cumulative mean of `d13C_carb_inst` over `p_hyd`.
+  In `:none`, all four `d13C_*` outputs are `NaN`.
 
 # Throws
 - `DimensionMismatch`: If any trajectory vector length differs from `length(times_s)`.
 - `DomainError`: If `times_s`, `WR_cum`, or `p_hyd` (in `:cm_methanogenesis` mode) is non-monotonic, or any input violates physical bounds.
-- `ArgumentError`: If `oxygen_mode`, `carbon_mode`, `carbon_pair`, or `mg_model`/`carbonate_mineral` combination is invalid.
+- `ArgumentError`: If `oxygen_mode`, `carbon_mode` (must be `:ci_rayleigh`, `:ci_reversible`, `:cm_methanogenesis`, or `:none`), `carbon_pair`, or `mg_model`/`carbonate_mineral` combination is invalid.
 """
 function run_aqueous_isotope_trajectory(
     times_s::AbstractVector{<:Real},

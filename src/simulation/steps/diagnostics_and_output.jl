@@ -429,6 +429,8 @@ function _aggregate_aqueous_markers(
     has_redox = haskey(markers.groups, :redox)
     redox = has_redox ? markers.groups.redox : nothing
 
+    w_all = 0.0
+    w_liq = 0.0
     w_t = 0.0
     w_phi = 0.0
     w_xw = 0.0
@@ -437,7 +439,6 @@ function _aggregate_aqueous_markers(
     phi_sum = 0.0
     xw_sum = 0.0
     wr_sum = 0.0
-    n_liq = 0
     co2_sum = 0.0
     cgas_sum = 0.0
     fe0_sum = 0.0
@@ -447,6 +448,7 @@ function _aggregate_aqueous_markers(
     @inbounds for m in idxs
         wm_raw = w3d[m]
         wm = (isfinite(wm_raw) && wm_raw > 0.0) ? wm_raw : 1.0
+        w_all += wm
         Tm = tkm[m]
         pm = phim[m]
         xm_w = xw[m]
@@ -470,7 +472,7 @@ function _aggregate_aqueous_markers(
             end
         end
         if isfinite(pm) && 0.0 < pm < 1.0 && isfinite(Tm) && Tm > T_melt_K
-            n_liq += 1
+            w_liq += wm
         end
         if redox !== nothing
             c_co2 = redox.nCO2_m[m]
@@ -497,7 +499,7 @@ function _aggregate_aqueous_markers(
     XW_mean = w_xw > 0.0 ? (xw_sum / w_xw) : NaN
     WR_flux_mean_m = (wr_vec !== nothing && w_wr > 0.0) ? (wr_sum / w_wr) : NaN
     WR_mass_mean = isfinite(WR_flux_mean_m) ? (WR_flux_mean_m / path_length_m) : NaN
-    liquid_fraction = Float64(n_liq) / Float64(n_sel)
+    liquid_fraction = w_liq / w_all
     f_ox = cgas_sum > 0.0 ? (co2_sum / cgas_sum) : NaN
     V_Fe_nS = if (fe0_sum + fe2_sum + fe3_sum) > 0.0
         # V_Fe_nS depends only on non-sulfide Fe pools (nFe_sulfide = 0.0)
@@ -527,8 +529,9 @@ diagnostics over rock markers (`1 <= tm <= 2`) inside concentric radial shell `r
 
 Shell boundaries use `[r_lo * r_planet_m, r_hi * r_planet_m)` when `r_hi < 1.0` and include
 `r_planet_m` when `r_hi == 1.0` so adjacent shells partition `[0, r_planet_m]` without overlap.
-Returns `n_rock_markers = 0` with `NaN` numeric summaries when the shell contains no rock
-markers.
+All shell averages and `liquid_fraction` weight markers by `markers.core.w3d_m` (falling back
+to `1.0` if a marker carries a non-positive or non-finite weight). Returns `n_rock_markers = 0`
+with `NaN` numeric summaries when the shell contains no rock markers.
 
 # Arguments
 - `markers::MarkerArrays`: Marker arrays from an Erebus snapshot or state.
@@ -576,22 +579,7 @@ function summarize_marker_aqueous_state(
     (isfinite(xc) && isfinite(yc)) ||
         throw(DomainError((xc, yc), "xcenter and ycenter must be finite"))
 
-    r_min = r_lo * rp
-    r_max = r_hi * rp
-    inclusive_outer = r_hi >= 1.0
-    xm = markers.core.xm
-    ym = markers.core.ym
-    tm = markers.core.tm
-    idxs = Int[]
-    @inbounds for m in eachindex(xm)
-        (1 <= tm[m] <= 2) || continue
-        x_m = xm[m]
-        y_m = ym[m]
-        (isfinite(x_m) && isfinite(y_m)) || continue
-        r_m = hypot(x_m - xc, y_m - yc)
-        in_shell = inclusive_outer ? (r_min <= r_m <= r_max) : (r_min <= r_m < r_max)
-        in_shell && push!(idxs, m)
-    end
+    idxs = _select_shell_rock_indices(markers, rp, r_lo, r_hi, xc, yc)
     return _aggregate_aqueous_markers(markers, idxs, path_L, Tmelt)
 end
 
@@ -794,6 +782,15 @@ function analyze_snapshot_isotopes(
                 "Snapshot $i has non-finite shell-mean temperature in radial shell $r_bin_frac",
             ),
         )
+        if (oxygen_mode === :closed_box || carbon_mode === :cm_methanogenesis) &&
+            !isfinite(s.XW_mean)
+            throw(
+                DomainError(
+                    s.XW_mean,
+                    "Snapshot $i has non-finite shell-mean XWsolidm in radial shell $r_bin_frac",
+                ),
+            )
+        end
         if oxygen_mode === :advective && !isfinite(s.WR_mass_mean)
             throw(
                 ArgumentError(

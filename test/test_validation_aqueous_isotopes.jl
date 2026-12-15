@@ -66,8 +66,12 @@ const AI_RECORD = joinpath(@__DIR__, "..", "benchmarks", "records", "aqueous_iso
         @test 5.0e-5 < m["brine_2d_hydration_xw_mean"] < 1.0e-2
         @test abs(m["ctrl_pure_water_wr_flux_m"]) <= 1.0e-12
         @test all(x -> abs(x) <= 1.0e-12, b2["radial_wr_pure"])
+        @test isapprox(b2["times_kyr"][end], 2.09; atol=0.1)
         @test 1.0e-12 < b2["brine_max_darcy_vel"] < 1.0e-7
         @test abs(b2["pure_max_darcy_vel"]) <= 1.0e-20
+        # Physical upper bound: cumulative WR_flux_m cannot exceed max(|q_D|) * dt * (rho_f / ((1 - phi_max) * rho_s))
+        t_span_s = b2["times_kyr"][end] * 3.15576e10
+        @test b2["WR_flux_m"][end] < b2["brine_max_darcy_vel"] * t_span_s * 1.0
         @test all(diff(b2["WR_cum"]) .> 0.0)
         @test b2["radial_T_brine"][1] > m["brine_2d_liquidus_K"]
         @test b2["radial_T_brine"][end] < m["brine_2d_liquidus_K"]
