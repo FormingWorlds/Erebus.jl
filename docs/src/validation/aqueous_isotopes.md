@@ -250,7 +250,7 @@ These simplifications apply to the aqueous-isotope post-processing bridge and th
 <!-- VALIDATION_RECORD_START: aqueous_isotopes -->
 ```
 
-**Validation record**: `benchmarks/records/aqueous_isotopes.toml` (Source commit `92576a79`, config SHA-256 `57fdb1bfc676`)
+**Validation record**: `benchmarks/records/aqueous_isotopes.toml` (Source commit `058e0cc4`, config SHA-256 `57fdb1bfc676`)
 
 | Case | Metric | Grid `Nx` | Measured | Reference | Tolerance | Units | Status |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
