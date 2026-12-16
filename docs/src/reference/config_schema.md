@@ -222,6 +222,7 @@ Grid resolution and domain dimensions are configured per simulation run and cons
 | `telemetry_file` | `String` | `"telemetry.csv"` | - | Filename for telemetry log output | Non-empty string |
 | `save_final` | `Bool` | `true` | - | Save final state checkpoint at simulation termination | `true` / `false` |
 | `track_water_rock_ratio` | `Bool` | `false` | - | Accumulate per-marker cumulative fluid-to-solid mass-flux length `WR_flux_m` [m] for liquid porous rock markers | `true` / `false` |
+| `transfer_log_mode` | `Symbol` | `:summary` | - | Granularity of `state.transfers` volatile transfer log: step-aggregated totals (`:summary`), per-marker records (`:full`), or disabled (`:none`) | `:summary`, `:full`, `:none` |
 
 ---
 

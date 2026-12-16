@@ -97,10 +97,14 @@ To save simulation state at regular intervals, configure the `[output]` section:
 
 ```toml
 [output]
-output_dir  = "output_run1"  # Directory for JLD2 output files
-savematstep = 10             # Save checkpoint every 10 timesteps
-visstep     = 1              # Save visualization outputs every step
+output_dir        = "output_run1"  # Directory for JLD2 output files
+savematstep       = 10             # Save checkpoint every 10 timesteps
+visstep           = 1              # Save visualization outputs every step
+transfer_log_mode = "summary"      # "summary" (default), "full", or "none"
 ```
+
+Set `transfer_log_mode = "summary"` (the default) for multi-Myr runs so `state.transfers` stores at most one aggregated `TransferRecord` per `(step, channel, element)` (with `m = 0`, `x = 0.0`, and `y = 0.0`), so growth scales with the step count rather than the marker count.
+Use `"full"` only for short diagnostic runs that inspect per-marker transfer coordinates, or `"none"` to skip transfer-log recording altogether.
 
 To resume a simulation from a saved checkpoint, specify `restart_from`:
 

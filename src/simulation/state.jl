@@ -263,7 +263,7 @@ function Base.copy(s::SimulationState)
         copy(s.grids),
         copy(s.markers),
         copy(s.accumulators),
-        deepcopy(s.transfers),
+        copy(s.transfers),
         s.atm === nothing ? nothing : copy(s.atm),
         copy(s.rng),
         copy(s.timer),

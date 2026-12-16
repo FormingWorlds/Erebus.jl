@@ -5881,9 +5881,14 @@ $(SIGNATURES)
 - `redox_props`: Optional redox volatile properties
 - `w3d_m`: Optional precomputed out-of-plane spherical integration lengths [m]
 - `aphi_active`: Apply the compaction rate APHI to rock porosity (false for henke2012)
+- `transfer_log_mode`: Transfer logging mode (`:full`, `:summary`, or `:none`; standalone default is `:full` for direct callers, while `vent_and_degas!` passes `cfg.output.transfer_log_mode`)
 
 # Returns
 - Named tuple with `delta_m_vent` [kg/m], `delta_m_vent_2d` [kg/m], `delta_m_vent_3d` [kg], `vented_vols` NamedTuple or nothing, and `records::Vector{TransferRecord}`
+
+# Throws
+- `ArgumentError`: If `transfer_log_mode` is not one of `:summary`, `:full`, `:none`.
+- `DimensionMismatch`: If `w3d_m` is provided with length smaller than `marknum`.
 """
 function advance_marker_thermo_porosity_venting!(
     xm::AbstractVector{Float64},
@@ -5914,7 +5919,9 @@ function advance_marker_thermo_porosity_venting!(
     w3d_m::Union{Nothing,AbstractVector{Float64}}=nothing,
     Xfe_bulk::Union{Nothing,AbstractVector{Float64}}=nothing,
     aphi_active::Bool=true,
+    transfer_log_mode::Symbol=:full,
 )
+    _validate_transfer_log_mode(transfer_log_mode)
     (w3d_m === nothing || length(w3d_m) >= marknum) || throw(
         DimensionMismatch(
             "length(w3d_m) must be >= marknum (got $(length(w3d_m)), expected $marknum)"
@@ -5968,7 +5975,8 @@ function advance_marker_thermo_porosity_venting!(
     th_N_3d = zeros(Float64, nthreads)
     th_S_2d = zeros(Float64, nthreads)
     th_S_3d = zeros(Float64, nthreads)
-    th_records = [TransferRecord[] for _ in 1:nthreads]
+    th_records =
+        transfer_log_mode === :full ? [TransferRecord[] for _ in 1:nthreads] : nothing
 
     @inbounds begin
         @threads :dynamic for m in 1:marknum
@@ -6022,18 +6030,17 @@ function advance_marker_thermo_porosity_venting!(
                             dm_pore_3d = dm_pore_2d * w3d
                             th_vent_2d[tid] += dm_pore_2d
                             th_vent_3d[tid] += dm_pore_3d
-                            push!(
-                                th_records[tid],
-                                TransferRecord(
-                                    timestep,
-                                    :pore_venting,
-                                    :H,
-                                    m,
-                                    xm[m],
-                                    ym[m],
-                                    dm_pore_2d * h_conv,
-                                    dm_pore_3d * h_conv,
-                                ),
+                            _record_marker_transfer!(
+                                th_records,
+                                tid,
+                                timestep,
+                                :pore_venting,
+                                :H,
+                                m,
+                                xm[m],
+                                ym[m],
+                                dm_pore_2d * h_conv,
+                                dm_pore_3d * h_conv,
                             )
                         end
 
@@ -6070,18 +6077,17 @@ function advance_marker_thermo_porosity_venting!(
                                     dm_h2o_3d = dm_h2o_2d * w3d
                                     th_H2O_2d[tid] += dm_h2o_2d
                                     th_H2O_3d[tid] += dm_h2o_3d
-                                    push!(
-                                        th_records[tid],
-                                        TransferRecord(
-                                            timestep,
-                                            :venting,
-                                            :H,
-                                            m,
-                                            xm[m],
-                                            ym[m],
-                                            dm_h2o_2d * h_conv,
-                                            dm_h2o_3d * h_conv,
-                                        ),
+                                    _record_marker_transfer!(
+                                        th_records,
+                                        tid,
+                                        timestep,
+                                        :venting,
+                                        :H,
+                                        m,
+                                        xm[m],
+                                        ym[m],
+                                        dm_h2o_2d * h_conv,
+                                        dm_h2o_3d * h_conv,
                                     )
                                 end
                             end
@@ -6100,18 +6106,17 @@ function advance_marker_thermo_porosity_venting!(
                                     dm_c_3d = dm_c_2d * w3d
                                     th_C_2d[tid] += dm_c_2d
                                     th_C_3d[tid] += dm_c_3d
-                                    push!(
-                                        th_records[tid],
-                                        TransferRecord(
-                                            timestep,
-                                            :venting,
-                                            :C,
-                                            m,
-                                            xm[m],
-                                            ym[m],
-                                            dm_c_2d,
-                                            dm_c_3d,
-                                        ),
+                                    _record_marker_transfer!(
+                                        th_records,
+                                        tid,
+                                        timestep,
+                                        :venting,
+                                        :C,
+                                        m,
+                                        xm[m],
+                                        ym[m],
+                                        dm_c_2d,
+                                        dm_c_3d,
                                     )
                                 end
                             end
@@ -6130,18 +6135,17 @@ function advance_marker_thermo_porosity_venting!(
                                     dm_n_3d = dm_n_2d * w3d
                                     th_N_2d[tid] += dm_n_2d
                                     th_N_3d[tid] += dm_n_3d
-                                    push!(
-                                        th_records[tid],
-                                        TransferRecord(
-                                            timestep,
-                                            :venting,
-                                            :N,
-                                            m,
-                                            xm[m],
-                                            ym[m],
-                                            dm_n_2d,
-                                            dm_n_3d,
-                                        ),
+                                    _record_marker_transfer!(
+                                        th_records,
+                                        tid,
+                                        timestep,
+                                        :venting,
+                                        :N,
+                                        m,
+                                        xm[m],
+                                        ym[m],
+                                        dm_n_2d,
+                                        dm_n_3d,
                                     )
                                 end
                             end
@@ -6160,18 +6164,17 @@ function advance_marker_thermo_porosity_venting!(
                                     dm_s_3d = dm_s_2d * w3d
                                     th_S_2d[tid] += dm_s_2d
                                     th_S_3d[tid] += dm_s_3d
-                                    push!(
-                                        th_records[tid],
-                                        TransferRecord(
-                                            timestep,
-                                            :venting,
-                                            :S,
-                                            m,
-                                            xm[m],
-                                            ym[m],
-                                            dm_s_2d,
-                                            dm_s_3d,
-                                        ),
+                                    _record_marker_transfer!(
+                                        th_records,
+                                        tid,
+                                        timestep,
+                                        :venting,
+                                        :S,
+                                        m,
+                                        xm[m],
+                                        ym[m],
+                                        dm_s_2d,
+                                        dm_s_3d,
                                     )
                                 end
                             end
@@ -6185,18 +6188,17 @@ function advance_marker_thermo_porosity_venting!(
                                 dm_c_rdx_3d = dm_c_rdx_2d * w3d
                                 th_C_2d[tid] += dm_c_rdx_2d
                                 th_C_3d[tid] += dm_c_rdx_3d
-                                push!(
-                                    th_records[tid],
-                                    TransferRecord(
-                                        timestep,
-                                        :venting,
-                                        :C,
-                                        m,
-                                        xm[m],
-                                        ym[m],
-                                        dm_c_rdx_2d,
-                                        dm_c_rdx_3d,
-                                    ),
+                                _record_marker_transfer!(
+                                    th_records,
+                                    tid,
+                                    timestep,
+                                    :venting,
+                                    :C,
+                                    m,
+                                    xm[m],
+                                    ym[m],
+                                    dm_c_rdx_2d,
+                                    dm_c_rdx_3d,
                                 )
                             end
                             if dn_ch4_rdx > 0.0
@@ -6204,18 +6206,17 @@ function advance_marker_thermo_porosity_venting!(
                                 dm_h2o_rdx_3d = dm_h2o_rdx_2d * w3d
                                 th_H2O_2d[tid] += dm_h2o_rdx_2d
                                 th_H2O_3d[tid] += dm_h2o_rdx_3d
-                                push!(
-                                    th_records[tid],
-                                    TransferRecord(
-                                        timestep,
-                                        :venting,
-                                        :H,
-                                        m,
-                                        xm[m],
-                                        ym[m],
-                                        dm_h2o_rdx_2d * h_conv,
-                                        dm_h2o_rdx_3d * h_conv,
-                                    ),
+                                _record_marker_transfer!(
+                                    th_records,
+                                    tid,
+                                    timestep,
+                                    :venting,
+                                    :H,
+                                    m,
+                                    xm[m],
+                                    ym[m],
+                                    dm_h2o_rdx_2d * h_conv,
+                                    dm_h2o_rdx_3d * h_conv,
                                 )
                             end
                         end
@@ -6227,39 +6228,26 @@ function advance_marker_thermo_porosity_venting!(
 
     delta_m_vent_2d = sum(th_vent_2d)
     delta_m_vent_3d = sum(th_vent_3d)
-    vented_vols = if drain_volatiles
-        m_H2O_2d = sum(th_H2O_2d)
-        m_H2O_3d = sum(th_H2O_3d)
-        m_C_2d = sum(th_C_2d)
-        m_C_3d = sum(th_C_3d)
-        m_N_2d = sum(th_N_2d)
-        m_N_3d = sum(th_N_3d)
-        m_S_2d = sum(th_S_2d)
-        m_S_3d = sum(th_S_3d)
-        m_tot_2d = m_H2O_2d + m_C_2d + m_N_2d + m_S_2d
-        m_tot_3d = m_H2O_3d + m_C_3d + m_N_3d + m_S_3d
-        (
-            M_vent_H2O=m_H2O_2d,
-            M_vent_H2O_2d=m_H2O_2d,
-            M_vent_H2O_3d=m_H2O_3d,
-            M_vent_C=m_C_2d,
-            M_vent_C_2d=m_C_2d,
-            M_vent_C_3d=m_C_3d,
-            M_vent_N=m_N_2d,
-            M_vent_N_2d=m_N_2d,
-            M_vent_N_3d=m_N_3d,
-            M_vent_S=m_S_2d,
-            M_vent_S_2d=m_S_2d,
-            M_vent_S_3d=m_S_3d,
-            M_vent_volatiles_total=m_tot_2d,
-            M_vent_volatiles_total_2d=m_tot_2d,
-            M_vent_volatiles_total_3d=m_tot_3d,
-        )
-    else
-        nothing
-    end
-
-    total_records = reduce(vcat, th_records)
+    vented_vols = _reduce_vented_volatiles(
+        drain_volatiles,
+        th_H2O_2d,
+        th_H2O_3d,
+        th_C_2d,
+        th_C_3d,
+        th_N_2d,
+        th_N_3d,
+        th_S_2d,
+        th_S_3d,
+    )
+    total_records = _finalize_venting_records(
+        transfer_log_mode,
+        th_records,
+        timestep,
+        delta_m_vent_2d,
+        delta_m_vent_3d,
+        h_conv,
+        vented_vols,
+    )
     return (
         delta_m_vent=delta_m_vent_2d,
         delta_m_vent_2d=delta_m_vent_2d,
