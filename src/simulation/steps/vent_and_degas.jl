@@ -566,22 +566,10 @@ function _write_equilibrium_marker_volatiles!(
         end
     end
     if tmode === :summary
-        (sum_h2 != 0.0 || sum_h3 != 0.0) && push!(
-            transfer_log,
-            TransferRecord(timestep, :degassing, :H, 0, 0.0, 0.0, sum_h2, sum_h3),
-        )
-        (sum_c2 != 0.0 || sum_c3 != 0.0) && push!(
-            transfer_log,
-            TransferRecord(timestep, :degassing, :C, 0, 0.0, 0.0, sum_c2, sum_c3),
-        )
-        (sum_n2 != 0.0 || sum_n3 != 0.0) && push!(
-            transfer_log,
-            TransferRecord(timestep, :degassing, :N, 0, 0.0, 0.0, sum_n2, sum_n3),
-        )
-        (sum_s2 != 0.0 || sum_s3 != 0.0) && push!(
-            transfer_log,
-            TransferRecord(timestep, :degassing, :S, 0, 0.0, 0.0, sum_s2, sum_s3),
-        )
+        _push_nonzero_summary!(transfer_log, timestep, :degassing, :H, sum_h2, sum_h3)
+        _push_nonzero_summary!(transfer_log, timestep, :degassing, :C, sum_c2, sum_c3)
+        _push_nonzero_summary!(transfer_log, timestep, :degassing, :N, sum_n2, sum_n3)
+        _push_nonzero_summary!(transfer_log, timestep, :degassing, :S, sum_s2, sum_s3)
     end
     return nothing
 end

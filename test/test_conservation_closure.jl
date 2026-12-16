@@ -748,7 +748,7 @@ using Erebus.Simulation
                 @test isempty(r_none.transfers)
 
                 # Elemental sums per (channel, element) match :full within 1e-12
-                nonzero_pairs = 0
+                active_pairs = Tuple{Symbol,Symbol}[]
                 for ch in (:pore_venting, :venting, :degassing)
                     for el in (:H, :C, :N, :S)
                         f2 = sum(
@@ -772,7 +772,7 @@ using Erebus.Simulation
                             init=0.0,
                         )
                         if !iszero(f3)
-                            nonzero_pairs += 1
+                            push!(active_pairs, (ch, el))
                             @test isapprox(s2, f2; rtol=1.0e-12)
                             @test isapprox(s3, f3; rtol=1.0e-12)
                         else
@@ -780,7 +780,10 @@ using Erebus.Simulation
                         end
                     end
                 end
-                @test nonzero_pairs >= 5
+                @test (:pore_venting, :H) in active_pairs
+                @test (:venting, :H) in active_pairs
+                @test (:degassing, :H) in active_pairs
+                @test length(active_pairs) >= 5
 
                 # Reservoir physics invariant across modes
                 for mode in (:summary, :none)

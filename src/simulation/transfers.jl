@@ -123,6 +123,37 @@ end
 end
 
 """
+    _push_nonzero_summary!(dst, timestep, channel, element, dM2, dM3)
+
+Append a step-aggregated `TransferRecord` (`m = 0`, `x = 0.0`, `y = 0.0`) to `dst`
+when either `dM2` or `dM3` is non-zero.
+
+# Arguments
+- `dst::AbstractVector`: Destination transfer log vector, mutated in place.
+- `timestep::Integer`: Simulation step index.
+- `channel::Symbol`: Transfer channel.
+- `element::Symbol`: Elemental species.
+- `dM2::Float64`: Aggregated 2-D mass transfer [kg/m].
+- `dM3::Float64`: Aggregated 3-D mass transfer [kg].
+
+# Returns
+- `Nothing`.
+"""
+@inline function _push_nonzero_summary!(
+    dst::AbstractVector,
+    timestep::Integer,
+    channel::Symbol,
+    element::Symbol,
+    dM2::Float64,
+    dM3::Float64,
+)::Nothing
+    if !iszero(dM2) || !iszero(dM3)
+        push!(dst, TransferRecord(Int(timestep), channel, element, 0, 0.0, 0.0, dM2, dM3))
+    end
+    return nothing
+end
+
+"""
     _build_venting_summary_records(timestep, delta_m_vent_2d, delta_m_vent_3d, h_conv, vented_vols) -> Vector{TransferRecord}
 
 Build up to five step-aggregated venting `TransferRecord` entries directly from
@@ -146,36 +177,32 @@ function _build_venting_summary_records(
     vented_vols,
 )::Vector{TransferRecord}
     recs = TransferRecord[]
-    step_i = Int(timestep)
-    if delta_m_vent_2d != 0.0 || delta_m_vent_3d != 0.0
-        push!(
-            recs,
-            TransferRecord(
-                step_i,
-                :pore_venting,
-                :H,
-                0,
-                0.0,
-                0.0,
-                delta_m_vent_2d * h_conv,
-                delta_m_vent_3d * h_conv,
-            ),
-        )
-    end
+    _push_nonzero_summary!(
+        recs,
+        timestep,
+        :pore_venting,
+        :H,
+        delta_m_vent_2d * h_conv,
+        delta_m_vent_3d * h_conv,
+    )
     if vented_vols !== nothing
-        h2 = vented_vols.M_vent_H2O_2d * h_conv
-        h3 = vented_vols.M_vent_H2O_3d * h_conv
-        (h2 != 0.0 || h3 != 0.0) &&
-            push!(recs, TransferRecord(step_i, :venting, :H, 0, 0.0, 0.0, h2, h3))
-        c2, c3 = vented_vols.M_vent_C_2d, vented_vols.M_vent_C_3d
-        (c2 != 0.0 || c3 != 0.0) &&
-            push!(recs, TransferRecord(step_i, :venting, :C, 0, 0.0, 0.0, c2, c3))
-        n2, n3 = vented_vols.M_vent_N_2d, vented_vols.M_vent_N_3d
-        (n2 != 0.0 || n3 != 0.0) &&
-            push!(recs, TransferRecord(step_i, :venting, :N, 0, 0.0, 0.0, n2, n3))
-        s2, s3 = vented_vols.M_vent_S_2d, vented_vols.M_vent_S_3d
-        (s2 != 0.0 || s3 != 0.0) &&
-            push!(recs, TransferRecord(step_i, :venting, :S, 0, 0.0, 0.0, s2, s3))
+        _push_nonzero_summary!(
+            recs,
+            timestep,
+            :venting,
+            :H,
+            vented_vols.M_vent_H2O_2d * h_conv,
+            vented_vols.M_vent_H2O_3d * h_conv,
+        )
+        _push_nonzero_summary!(
+            recs, timestep, :venting, :C, vented_vols.M_vent_C_2d, vented_vols.M_vent_C_3d
+        )
+        _push_nonzero_summary!(
+            recs, timestep, :venting, :N, vented_vols.M_vent_N_2d, vented_vols.M_vent_N_3d
+        )
+        _push_nonzero_summary!(
+            recs, timestep, :venting, :S, vented_vols.M_vent_S_2d, vented_vols.M_vent_S_3d
+        )
     end
     return recs
 end
@@ -317,12 +344,8 @@ function _append_transfer_records!(dst::AbstractVector, src::AbstractVector, mod
         end
     end
     for i in eachindex(order)
-        d2 = dm2_sums[i]
-        d3 = dm3_sums[i]
-        if d2 != 0.0 || d3 != 0.0
-            step_i, ch, el = order[i]
-            push!(dst, TransferRecord(step_i, ch, el, 0, 0.0, 0.0, d2, d3))
-        end
+        step_i, ch, el = order[i]
+        _push_nonzero_summary!(dst, step_i, ch, el, dm2_sums[i], dm3_sums[i])
     end
     return dst
 end
