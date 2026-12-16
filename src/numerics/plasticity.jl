@@ -417,9 +417,7 @@ function compute_nodal_adjustment!(
                 end
             end
         end
-        if ynpl > 0
-            YERRNOD[iplast] = sqrt(ddd/ynpl)
-        end
+        YERRNOD[iplast] = ynpl > 0 ? sqrt(ddd / ynpl) : 0.0
         # return plastic iteration completeness
         return ynpl == 0 || YERRNOD[iplast] < yerrmax
     end # @inbounds
@@ -805,6 +803,8 @@ mutable struct AndersonHistory
     g::Vector{Float64}
     xn::Vector{Float64}
     w::Vector{Float64}
+    beta::Vector{Float64}
+    residual_cap::Vector{Float64}
     wset::Bool
     ncol::Int
     head::Int
@@ -830,6 +830,8 @@ function AndersonHistory(depth::Integer, n::Integer)
         zeros(m),
         zeros(m),
         zeros(m),
+        ones(m),
+        fill(Inf, m),
         false,
         0,
         1,
@@ -883,14 +885,125 @@ function _clear_anderson_columns!(h::AndersonHistory)
 end
 
 """
-    anderson_mix!(xnext, x, G, h, w) -> Bool
+    _anderson_entry(v, i) -> Float64
+
+Return entry `i` of a scalar or vector Anderson damping / cap parameter as `Float64`.
+
+# Arguments
+- `v`: scalar `Real` or `AbstractVector{Float64}`
+- `i`: 1-based entry index
+
+# Returns
+- `Float64`: entry value
+"""
+@inline _anderson_entry(v::Real, ::Int) = Float64(v)
+@inline _anderson_entry(v::AbstractVector{Float64}, i::Int) = @inbounds v[i]
+
+"""
+    _validate_anderson_damping(xnext, n, beta, residual_cap) -> Bool
+
+Validate `beta` (finite, in `(0, 1]`) and `residual_cap` (non-NaN, positive) for
+[`anderson_mix!`](@ref), returning `true` when the exact undamped path applies
+(`beta === 1.0 && isinf(residual_cap)`).
+
+# Arguments
+- `xnext`: output iterate buffer (checked for aliasing against vector inputs)
+- `n`: state length
+- `beta`: scalar or length-`n` damping parameter in `(0, 1]`
+- `residual_cap`: scalar or length-`n` cap on `beta_i * fbar_i` (> 0, may be `Inf`)
+
+# Returns
+- `Bool`: `true` when the exact undamped branch applies
+
+# Throws
+- `DimensionMismatch`: vector `beta` or `residual_cap` length differs from `n`
+- `DomainError`: invalid `beta` or `residual_cap` value
+- `ArgumentError`: `xnext` shares memory with `beta` or `residual_cap`
+"""
+function _validate_anderson_damping(
+    xnext::AbstractVector{Float64},
+    n::Int,
+    beta::Union{Real,AbstractVector{Float64}},
+    residual_cap::Union{Real,AbstractVector{Float64}},
+)::Bool
+    if beta isa AbstractVector
+        length(beta) == n ||
+            throw(DimensionMismatch("beta length $(length(beta)) differs from state $n"))
+        Base.mightalias(xnext, beta) &&
+            throw(ArgumentError("xnext must not share memory with beta"))
+        all(b -> isfinite(b) && 0.0 < b <= 1.0, beta) ||
+            throw(DomainError(beta, "beta entries must be finite and in (0, 1]"))
+    else
+        bf = Float64(beta)
+        (isfinite(bf) && 0.0 < bf <= 1.0) ||
+            throw(DomainError(beta, "beta must be finite and in (0, 1]"))
+    end
+    if residual_cap isa AbstractVector
+        length(residual_cap) == n || throw(
+            DimensionMismatch(
+                "residual_cap length $(length(residual_cap)) differs from state $n"
+            ),
+        )
+        Base.mightalias(xnext, residual_cap) &&
+            throw(ArgumentError("xnext must not share memory with residual_cap"))
+        all(c -> !isnan(c) && c > 0.0, residual_cap) ||
+            throw(DomainError(residual_cap, "residual_cap entries must be > 0"))
+    else
+        cf = Float64(residual_cap)
+        (!isnan(cf) && cf > 0.0) ||
+            throw(DomainError(residual_cap, "residual_cap must be > 0"))
+    end
+    return beta isa Real &&
+           residual_cap isa Real &&
+           Float64(beta) == 1.0 &&
+           isinf(Float64(residual_cap))
+end
+
+"""
+    _anderson_damped_fallback!(xnext, x, G, beta, residual_cap) -> xnext
+
+Write the damped residual-capped Picard fallback
+`xnext[i] = x[i] + clamp(beta_i * (G[i] - x[i]), -cap_i, cap_i)`.
+
+# Arguments
+- `xnext`: output iterate, overwritten
+- `x`: current iterate
+- `G`: map value `G(x)`
+- `beta`: scalar or vector damping in `(0, 1]`
+- `residual_cap`: scalar or vector cap on `beta_i * (G[i] - x[i])`
+
+# Returns
+- `xnext`
+"""
+function _anderson_damped_fallback!(
+    xnext::AbstractVector{Float64},
+    x::AbstractVector{Float64},
+    G::AbstractVector{Float64},
+    beta::Union{Real,AbstractVector{Float64}},
+    residual_cap::Union{Real,AbstractVector{Float64}},
+)
+    @inbounds for i in eachindex(xnext, x, G)
+        bi = _anderson_entry(beta, i)
+        ci = _anderson_entry(residual_cap, i)
+        xnext[i] = x[i] + clamp(bi * (G[i] - x[i]), -ci, ci)
+    end
+    return xnext
+end
+
+"""
+    anderson_mix!(xnext, x, G, h, w; beta=1.0, residual_cap=Inf) -> Bool
 
 Type II Anderson update of a fixed-point iteration (Walker and Ni, 2011, Section 3):
-`xnext = G - (dX + dF) gamma` with `f = G - x` and `gamma` the minimiser of
-`|| w .* (f - dF gamma) ||`. The weights `w`, the column-pivoted QR solve and the drop of
-columns with a diagonal of `R` below `1e-12` of the largest are choices of this code. The update falls back to `xnext = G` without history, when
-all columns vanish, and (clearing the history) when `f`, `gamma` or `xnext` is not finite
-or `maximum(abs, gamma) >= 1e3`. A difference column that overflows clears the history.
+with `f = G - x` and `gamma` the minimiser of `|| w .* (f - dF gamma) ||`, the undamped
+default (`beta = 1`, `residual_cap = Inf`) sets `xnext = G - (dX + dF) gamma`. When
+`beta < 1` or `residual_cap < Inf` is given, the affine combination `xb = x - dX gamma`
+and extrapolated residual `fb = f - dF gamma` combine as
+`xnext[i] = xb[i] + clamp(beta_i * fb[i], -cap_i, cap_i)`. The weights `w`, the
+column-pivoted QR solve, the drop of columns with a diagonal of `R` below `1e-12` of the
+largest, and the residual-correction cap are choices of this code. The update falls back to
+`xnext = G` (or the damped Picard step when damped/capped) without history, when all
+columns vanish, and (clearing the history) when `f`, `gamma` or `xnext` is not finite or
+`maximum(abs, gamma) >= 1e3`. A difference column that overflows clears the history.
 
 # Arguments
 
@@ -899,23 +1012,27 @@ or `maximum(abs, gamma) >= 1e3`. A difference column that overflows clears the h
     - G: map value `G(x)`
     - h: [`AndersonHistory`](@ref) of this iteration, updated with `x` and `f`
     - w: non-negative weight of each entry in the least-squares problem
+    - beta: scalar or length-`n` damping parameter in `(0, 1]` (keyword, default `1.0`)
+    - residual_cap: scalar or length-`n` cap on `beta_i * fb_i` (> 0, keyword, default `Inf`)
 
 # Returns
 
-    - true when the Anderson update was applied, false for the fallback `xnext = G`
+    - true when the Anderson update was applied, false for the fallback step
 
 # Throws
 
     - DimensionMismatch: arrays of different lengths, or a history of another length
-    - DomainError: a negative or non-finite weight
-    - ArgumentError: `xnext` shares memory with `x`, `G` or `w`
+    - DomainError: invalid weight, `beta`, or `residual_cap`
+    - ArgumentError: `xnext` shares memory with `x`, `G`, `w`, `beta`, or `residual_cap`
 """
 function anderson_mix!(
     xnext::AbstractVector{Float64},
     x::AbstractVector{Float64},
     G::AbstractVector{Float64},
     h::AndersonHistory,
-    w::AbstractVector{Float64},
+    w::AbstractVector{Float64};
+    beta::Union{Real,AbstractVector{Float64}}=1.0,
+    residual_cap::Union{Real,AbstractVector{Float64}}=Inf,
 )
     n = length(x)
     length(xnext) == n && length(G) == n && length(w) == n ||
@@ -924,7 +1041,12 @@ function anderson_mix!(
         throw(DomainError(w, "weights must be finite and non-negative"))
     (Base.mightalias(xnext, x) || Base.mightalias(xnext, G) || Base.mightalias(xnext, w)) &&
         throw(ArgumentError("xnext must not share memory with x, G or w"))
-    copyto!(xnext, G)
+    undamped = _validate_anderson_damping(xnext, n, beta, residual_cap)
+    if undamped
+        copyto!(xnext, G)
+    else
+        _anderson_damped_fallback!(xnext, x, G, beta, residual_cap)
+    end
     h.depth == 0 && return false
     length(h.f) == n ||
         throw(DimensionMismatch("history length $(length(h.f)) differs from state $n"))
@@ -948,27 +1070,31 @@ function anderson_mix!(
     copyto!(h.xprev, x)
     copyto!(h.fprev, f)
     h.hasprev = true
-    return h.ncol > 0 && _anderson_apply!(xnext, G, h, w)
+    return h.ncol > 0 && _anderson_apply!(xnext, x, G, h, w, beta, residual_cap, undamped)
 end
 
 """
-    _anderson_apply!(xnext, G, h, w) -> Bool
+    _anderson_apply!(xnext, x, G, h, w, beta, residual_cap, undamped) -> Bool
 
 Solve the weighted least-squares problem of [`anderson_mix!`](@ref) on the columns of `h`
-and apply the update to `xnext`, which holds `G` on entry.
+and apply the update to `xnext`, which holds the fallback iterate on entry.
 
 # Arguments
 
-    - xnext: next iterate, holds `G` on entry
+    - xnext: next iterate, holds the fallback iterate on entry
+    - x: current iterate
     - G: map value
     - h: history with at least one column and the residual in `h.f`
     - w: least-squares weights
+    - beta: damping parameter in `(0, 1]`
+    - residual_cap: cap on the damped residual correction
+    - undamped: true for the undamped `G - (dX + dF) * gamma` path
 
 # Returns
 
-    - true when the update was applied, false for the fallback `xnext = G`
+    - true when the update was applied, false for the fallback step
 """
-function _anderson_apply!(xnext, G, h::AndersonHistory, w)
+function _anderson_apply!(xnext, x, G, h::AndersonHistory, w, beta, residual_cap, undamped)
     m = h.ncol
     A = view(h.A, :, 1:m)
     @views @. A = w * h.dF[:, 1:m]
@@ -983,11 +1109,32 @@ function _anderson_apply!(xnext, G, h::AndersonHistory, w)
         _clear_anderson_columns!(h)
         return false
     end
-    for j in 1:m
-        @views @. xnext -= gamma[j] * (h.dX[:, j] + h.dF[:, j])
+    if undamped
+        for j in 1:m
+            @views @. xnext -= gamma[j] * (h.dX[:, j] + h.dF[:, j])
+        end
+        if !all(isfinite, xnext)
+            copyto!(xnext, G)
+            _clear_anderson_columns!(h)
+            return false
+        end
+        return true
+    end
+    n = length(x)
+    @inbounds for i in 1:n
+        xb = x[i]
+        fb = h.f[i]
+        for j in 1:m
+            gj = gamma[j]
+            xb -= gj * h.dX[i, j]
+            fb -= gj * h.dF[i, j]
+        end
+        bi = _anderson_entry(beta, i)
+        ci = _anderson_entry(residual_cap, i)
+        xnext[i] = xb + clamp(bi * fb, -ci, ci)
     end
     if !all(isfinite, xnext)
-        copyto!(xnext, G)
+        _anderson_damped_fallback!(xnext, x, G, beta, residual_cap)
         _clear_anderson_columns!(h)
         return false
     end
@@ -1129,6 +1276,193 @@ function anderson_unpack_viscosity!(ETA, YNY, YNY_inv_ETA, s, ETA0, etamin, etam
         end
     end
     return ETA
+end
+
+"""
+    anderson_pack_resistance!(s, r_eff, r_base, r_floor, i_rng, j_rng) -> s
+
+Pack face Darcy resistances as `s = log(clamp(r_eff, r_floor, max(r_base, r_floor)) / r_base)`
+on active internal faces `(i in i_rng, j in j_rng)` where `r_base` is finite and positive,
+writing `0.0` elsewhere.
+
+# Arguments
+- `s`: packed log-resistance vector of length `length(r_base)`, overwritten
+- `r_eff`: effective face resistance matrix [Pa s / m^2]
+- `r_base`: baseline unfractured face resistance matrix [Pa s / m^2]
+- `r_floor`: minimum allowed hydrofractured resistance `rx_floor_prefactor / k_frac_max` [Pa s / m^2]
+- `i_rng`, `j_rng`: active internal face index ranges
+
+# Returns
+- `s`
+
+# Throws
+- `DimensionMismatch`: matrix sizes or packed length mismatch
+- `DomainError`: `r_floor` is not finite and positive
+"""
+function anderson_pack_resistance!(
+    s::AbstractVector{Float64},
+    r_eff::AbstractMatrix{Float64},
+    r_base::AbstractMatrix{Float64},
+    r_floor::Real,
+    i_rng::AbstractUnitRange{Int},
+    j_rng::AbstractUnitRange{Int},
+)
+    size(r_eff) == size(r_base) || throw(
+        DimensionMismatch("r_eff size $(size(r_eff)) differs from r_base $(size(r_base))"),
+    )
+    length(s) == length(r_base) || throw(
+        DimensionMismatch("s length $(length(s)) differs from r_base $(length(r_base))")
+    )
+    rf = Float64(r_floor)
+    (isfinite(rf) && rf > 0.0) ||
+        throw(DomainError(r_floor, "r_floor must be finite and positive"))
+    fill!(s, 0.0)
+    ny = size(r_base, 1)
+    @inbounds for j in j_rng, i in i_rng
+        r0 = r_base[i, j]
+        re = r_eff[i, j]
+        if isfinite(r0) && r0 > 0.0 && isfinite(re) && re > 0.0
+            r_hi = max(r0, rf)
+            rc = clamp(re, rf, r_hi)
+            s[(j - 1) * ny + i] = log(rc / r0)
+        end
+    end
+    return s
+end
+
+"""
+    anderson_unpack_resistance!(r_eff, s, r_base, r_floor, i_rng, j_rng) -> r_eff
+
+Inverse of [`anderson_pack_resistance!`](@ref): reconstruct `r_eff` from packed log-ratios
+`s` on active internal faces `(i in i_rng, j in j_rng)`, clamping each face to the exact
+reachable hydrofracture range `[r_floor, max(r_base, r_floor)]` and preserving `r_base` on
+all ghost, boundary, and non-positive faces.
+
+# Arguments
+- `r_eff`: effective face resistance matrix [Pa s / m^2], overwritten
+- `s`: packed log-resistance vector of length `length(r_base)`
+- `r_base`: baseline unfractured face resistance matrix [Pa s / m^2]
+- `r_floor`: minimum allowed hydrofractured resistance [Pa s / m^2]
+- `i_rng`, `j_rng`: active internal face index ranges
+
+# Returns
+- `r_eff`
+
+# Throws
+- `DimensionMismatch`: matrix sizes or packed length mismatch
+- `DomainError`: `r_floor` is not finite and positive
+"""
+function anderson_unpack_resistance!(
+    r_eff::AbstractMatrix{Float64},
+    s::AbstractVector{Float64},
+    r_base::AbstractMatrix{Float64},
+    r_floor::Real,
+    i_rng::AbstractUnitRange{Int},
+    j_rng::AbstractUnitRange{Int},
+)
+    size(r_eff) == size(r_base) || throw(
+        DimensionMismatch("r_eff size $(size(r_eff)) differs from r_base $(size(r_base))"),
+    )
+    length(s) == length(r_base) || throw(
+        DimensionMismatch("s length $(length(s)) differs from r_base $(length(r_base))")
+    )
+    rf = Float64(r_floor)
+    (isfinite(rf) && rf > 0.0) ||
+        throw(DomainError(r_floor, "r_floor must be finite and positive"))
+    copyto!(r_eff, r_base)
+    ny = size(r_base, 1)
+    @inbounds for j in j_rng, i in i_rng
+        r0 = r_base[i, j]
+        if isfinite(r0) && r0 > 0.0
+            r_hi = max(r0, rf)
+            sk = clamp(s[(j - 1) * ny + i], log(rf / r0), log(r_hi / r0))
+            r_eff[i, j] = clamp(r0 * exp(sk), rf, r_hi)
+        end
+    end
+    return r_eff
+end
+
+"""
+    active_darcy_face_ranges(Ny1, Nx1) -> NTuple{4,UnitRange{Int}}
+
+Return `(ix_rng, jx_rng, iy_rng, jy_rng)` for active internal Darcy faces on a `(Ny1, Nx1)`
+staggered pressure grid: x-faces `(2:(Ny1 - 1), 2:(Nx1 - 2))` and y-faces
+`(2:(Ny1 - 2), 2:(Nx1 - 1))`.
+
+# Arguments
+- `Ny1`, `Nx1`: staggered grid dimensions (`Ny + 1`, `Nx + 1`)
+
+# Returns
+- `NTuple{4,UnitRange{Int}}`: `(ix_rng, jx_rng, iy_rng, jy_rng)`
+"""
+@inline function active_darcy_face_ranges(Ny1::Int, Nx1::Int)
+    return (2:(Ny1 - 1), 2:(Nx1 - 2), 2:(Ny1 - 2), 2:(Nx1 - 1))
+end
+
+"""
+    hydrofracture_resistance_residual(rx_raw, ry_raw, rx_cur, ry_cur, RX, RY) -> Float64
+
+Maximum log-ratio discrepancy `max |log(r_raw / r_cur)|` between post-solve target
+hydrofracture resistances (`rx_raw`, `ry_raw`) and the effective resistances assembled into
+the Stokes-Darcy matrix (`rx_cur`, `ry_cur`), evaluated strictly over active internal Darcy
+faces ([`active_darcy_face_ranges`](@ref)) where baseline `RX` or `RY` is finite and
+positive. Returns `Inf` if any active face carries a non-finite `r_raw` or `r_cur`.
+
+# Arguments
+- `rx_raw`, `ry_raw`: target resistances evaluated from post-solve `(pr, pf)` [Pa s / m^2]
+- `rx_cur`, `ry_cur`: effective resistances used in the matrix solve [Pa s / m^2]
+- `RX`, `RY`: baseline unfractured face resistances [Pa s / m^2]
+
+# Returns
+- `Float64`: maximum `|log(r_raw / r_cur)|` across active internal Darcy faces [-]
+
+# Throws
+- `DimensionMismatch`: mismatched array dimensions
+"""
+function hydrofracture_resistance_residual(
+    rx_raw::AbstractMatrix{Float64},
+    ry_raw::AbstractMatrix{Float64},
+    rx_cur::AbstractMatrix{Float64},
+    ry_cur::AbstractMatrix{Float64},
+    RX::AbstractMatrix{Float64},
+    RY::AbstractMatrix{Float64},
+)::Float64
+    sz = size(RX)
+    (
+        size(rx_raw) == sz &&
+        size(ry_raw) == sz &&
+        size(rx_cur) == sz &&
+        size(ry_cur) == sz &&
+        size(RY) == sz
+    ) || throw(DimensionMismatch("all resistance matrices must share size $sz"))
+    Ny1, Nx1 = sz
+    ix_rng, jx_rng, iy_rng, jy_rng = active_darcy_face_ranges(Ny1, Nx1)
+    dmax = 0.0
+    @inbounds for j in jx_rng, i in ix_rng
+        r0 = RX[i, j]
+        if isfinite(r0) && r0 > 0.0
+            rc = rx_cur[i, j]
+            rr = rx_raw[i, j]
+            (isfinite(rc) && isfinite(rr)) || return Inf
+            if rc > 0.0 && rr > 0.0
+                d = abs(log(rr / rc))
+                d > dmax && (dmax = d)
+            end
+        end
+    end
+    @inbounds for j in jy_rng, i in iy_rng
+        r0 = RY[i, j]
+        if isfinite(r0) && r0 > 0.0
+            rc = ry_cur[i, j]
+            rr = ry_raw[i, j]
+            (isfinite(rc) && isfinite(rr)) || return Inf
+            if rc > 0.0 && rr > 0.0
+                d = abs(log(rr / rc))
+                d > dmax && (dmax = d)
+            end
+        end
+    end
+    return dmax
 end
 
 """

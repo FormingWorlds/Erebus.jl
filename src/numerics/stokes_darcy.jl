@@ -215,6 +215,7 @@ function _assemble_hm_6var_column!(sink, R, ctx, j::Int)
         ry_eff_prev,
         rx_eff_out,
         ry_eff_out,
+        use_precomputed_r_eff,
         DQPF,
         fluid_overpressure_coupling,
         psurface,
@@ -447,36 +448,42 @@ function _assemble_hm_6var_column!(sink, R, ctx, j::Int)
         elseif _dry_face(dry_nodes, i, j, i, j + 1)
             _add_lse!(sink, 1.0, kqx, kqx)
         else
-            rx_val = RX[i, j]
-            if hydrofracture && pr !== nothing && pf !== nothing && TEN !== nothing
-                Peff_x = 0.5 * (pr[i, j] + pr[i, j + 1] - pf[i, j] - pf[i, j + 1])
-                sigma_t_x = 0.5 * (TEN[i, j] + TEN[i - 1, j])
-                phi_x = if PHIX !== nothing
-                    PHIX[i, j]
-                elseif PHI !== nothing
-                    0.5 * (PHI[i, j] + PHI[i, j + 1])
-                else
-                    phimin_val
+            rx_val = if use_precomputed_r_eff
+                rx_eff_out[i, j]
+            else
+                rx_tmp = RX[i, j]
+                if hydrofracture && pr !== nothing && pf !== nothing && TEN !== nothing
+                    Peff_x = 0.5 * (pr[i, j] + pr[i, j + 1] - pf[i, j] - pf[i, j + 1])
+                    sigma_t_x = 0.5 * (TEN[i, j] + TEN[i - 1, j])
+                    phi_x = if PHIX !== nothing
+                        PHIX[i, j]
+                    elseif PHI !== nothing
+                        0.5 * (PHI[i, j] + PHI[i, j + 1])
+                    else
+                        phimin_val
+                    end
+                    rx_tmp = evaluate_hydrofracture_resistance(
+                        RX[i, j],
+                        Peff_x,
+                        sigma_t_x,
+                        phi_x;
+                        kphim0=kphim0,
+                        phim0_val=phim0_val,
+                        phimin_val=phimin_val,
+                        kappa_frac=kappa_frac,
+                        gamma_frac=gamma_frac,
+                        k_frac_max=k_frac_max,
+                        ramp_width=ramp_width,
+                        rx_floor_prefactor=rx_floor_prefactor,
+                    )
+                    if rx_eff_prev !== nothing && theta_frac < 1.0
+                        rx_tmp =
+                            theta_frac * rx_tmp + (1.0 - theta_frac) * rx_eff_prev[i, j]
+                    end
                 end
-                rx_val = evaluate_hydrofracture_resistance(
-                    RX[i, j],
-                    Peff_x,
-                    sigma_t_x,
-                    phi_x;
-                    kphim0=kphim0,
-                    phim0_val=phim0_val,
-                    phimin_val=phimin_val,
-                    kappa_frac=kappa_frac,
-                    gamma_frac=gamma_frac,
-                    k_frac_max=k_frac_max,
-                    ramp_width=ramp_width,
-                    rx_floor_prefactor=rx_floor_prefactor,
-                )
-                if rx_eff_prev !== nothing && theta_frac < 1.0
-                    rx_val = theta_frac * rx_val + (1.0 - theta_frac) * rx_eff_prev[i, j]
-                end
+                rx_eff_out !== nothing && (rx_eff_out[i, j] = rx_tmp)
+                rx_tmp
             end
-            rx_eff_out !== nothing && (rx_eff_out[i, j] = rx_val)
             _add_lse!(sink, rx_val, kqx, kqx)
             _add_lse!(sink, -Kcont * inv_dx, kqx, kpf)
             _add_lse!(sink, Kcont * inv_dx, kqx, kpf + 6 * Ny1)
@@ -494,36 +501,42 @@ function _assemble_hm_6var_column!(sink, R, ctx, j::Int)
         elseif _dry_face(dry_nodes, i, j, i + 1, j)
             _add_lse!(sink, 1.0, kqy, kqy)
         else
-            ry_val = RY[i, j]
-            if hydrofracture && pr !== nothing && pf !== nothing && TEN !== nothing
-                Peff_y = 0.5 * (pr[i, j] + pr[i + 1, j] - pf[i, j] - pf[i + 1, j])
-                sigma_t_y = 0.5 * (TEN[i, j] + TEN[i, j - 1])
-                phi_y = if PHIY !== nothing
-                    PHIY[i, j]
-                elseif PHI !== nothing
-                    0.5 * (PHI[i, j] + PHI[i + 1, j])
-                else
-                    phimin_val
+            ry_val = if use_precomputed_r_eff
+                ry_eff_out[i, j]
+            else
+                ry_tmp = RY[i, j]
+                if hydrofracture && pr !== nothing && pf !== nothing && TEN !== nothing
+                    Peff_y = 0.5 * (pr[i, j] + pr[i + 1, j] - pf[i, j] - pf[i + 1, j])
+                    sigma_t_y = 0.5 * (TEN[i, j] + TEN[i, j - 1])
+                    phi_y = if PHIY !== nothing
+                        PHIY[i, j]
+                    elseif PHI !== nothing
+                        0.5 * (PHI[i, j] + PHI[i + 1, j])
+                    else
+                        phimin_val
+                    end
+                    ry_tmp = evaluate_hydrofracture_resistance(
+                        RY[i, j],
+                        Peff_y,
+                        sigma_t_y,
+                        phi_y;
+                        kphim0=kphim0,
+                        phim0_val=phim0_val,
+                        phimin_val=phimin_val,
+                        kappa_frac=kappa_frac,
+                        gamma_frac=gamma_frac,
+                        k_frac_max=k_frac_max,
+                        ramp_width=ramp_width,
+                        rx_floor_prefactor=rx_floor_prefactor,
+                    )
+                    if ry_eff_prev !== nothing && theta_frac < 1.0
+                        ry_tmp =
+                            theta_frac * ry_tmp + (1.0 - theta_frac) * ry_eff_prev[i, j]
+                    end
                 end
-                ry_val = evaluate_hydrofracture_resistance(
-                    RY[i, j],
-                    Peff_y,
-                    sigma_t_y,
-                    phi_y;
-                    kphim0=kphim0,
-                    phim0_val=phim0_val,
-                    phimin_val=phimin_val,
-                    kappa_frac=kappa_frac,
-                    gamma_frac=gamma_frac,
-                    k_frac_max=k_frac_max,
-                    ramp_width=ramp_width,
-                    rx_floor_prefactor=rx_floor_prefactor,
-                )
-                if ry_eff_prev !== nothing && theta_frac < 1.0
-                    ry_val = theta_frac * ry_val + (1.0 - theta_frac) * ry_eff_prev[i, j]
-                end
+                ry_eff_out !== nothing && (ry_eff_out[i, j] = ry_tmp)
+                ry_tmp
             end
-            ry_eff_out !== nothing && (ry_eff_out[i, j] = ry_val)
             _add_lse!(sink, ry_val, kqy, kqy)
             _add_lse!(sink, -Kcont * inv_dy, kqy, kpf)
             _add_lse!(sink, Kcont * inv_dy, kqy, kpf + 6)
@@ -674,6 +687,7 @@ function assemble_hydromechanical_lse!(
     ry_eff_prev=nothing,
     rx_eff_out=nothing,
     ry_eff_out=nothing,
+    use_precomputed_r_eff::Bool=false,
     coords::GridCoordinates=default_grid_coordinates(),
     L=nothing,
     venting::Bool=false,
@@ -744,11 +758,19 @@ function assemble_hydromechanical_lse!(
         fill!(L.cscmatrix.nzval, 0.0)
     end
     fill!(R, 0.0)
-    if rx_eff_out !== nothing
-        rx_eff_out .= RX
-    end
-    if ry_eff_out !== nothing
-        ry_eff_out .= RY
+    if use_precomputed_r_eff
+        (rx_eff_out !== nothing && ry_eff_out !== nothing) || throw(
+            ArgumentError(
+                "use_precomputed_r_eff=true requires non-nothing rx_eff_out and ry_eff_out",
+            ),
+        )
+    else
+        if rx_eff_out !== nothing
+            rx_eff_out .= RX
+        end
+        if ry_eff_out !== nothing
+            ry_eff_out .= RY
+        end
     end
     vxleft_val = strainrate * coords.xsize / 2.0
     vxright_val = -strainrate * coords.xsize / 2.0
@@ -811,6 +833,7 @@ function assemble_hydromechanical_lse!(
         ry_eff_prev,
         rx_eff_out,
         ry_eff_out,
+        use_precomputed_r_eff,
         DQPF,
         fluid_overpressure_coupling,
         psurface=Float64(psurface),
@@ -1502,6 +1525,7 @@ function assemble_hydromechanical_4var_lse!(
     ry_eff_prev=nothing,
     rx_eff_out=nothing,
     ry_eff_out=nothing,
+    use_precomputed_r_eff::Bool=false,
     coords::GridCoordinates=default_grid_coordinates(),
     L=nothing,
     venting::Bool=false,
@@ -1617,11 +1641,19 @@ function assemble_hydromechanical_4var_lse!(
             end
         )
     end
-    if rx_eff_out_use !== nothing
-        rx_eff_out_use .= RX
-    end
-    if ry_eff_out_use !== nothing
-        ry_eff_out_use .= RY
+    if use_precomputed_r_eff
+        (rx_eff_out_use !== nothing && ry_eff_out_use !== nothing) || throw(
+            ArgumentError(
+                "use_precomputed_r_eff=true requires non-nothing rx_eff_out/ry_eff_out or workspace.rx_eff/ry_eff",
+            ),
+        )
+    else
+        if rx_eff_out_use !== nothing
+            rx_eff_out_use .= RX
+        end
+        if ry_eff_out_use !== nothing
+            ry_eff_out_use .= RY
+        end
     end
 
     rx_eff_calc = if rx_eff_out_use !== nothing
@@ -1639,7 +1671,11 @@ function assemble_hydromechanical_4var_lse!(
         RY
     end
 
-    if hydrofracture && pr !== nothing && pf !== nothing && TEN !== nothing
+    if !use_precomputed_r_eff &&
+        hydrofracture &&
+        pr !== nothing &&
+        pf !== nothing &&
+        TEN !== nothing
         function hf_rx_col!(j)
             @inbounds for i in 2:(Ny1 - 1)
                 Peff_x = 0.5 * (pr[i, j] + pr[i, j + 1] - pf[i, j] - pf[i, j + 1])
@@ -2162,3 +2198,93 @@ function compute_fluid_velocities!(
 
     return nothing
 end # function compute_fluid_velocities!
+
+"""
+    _fill_raw_hydrofracture_resistances!(
+        rx_out, ry_out, RX, RY, pr, pf, TEN, PHIX, PHIY;
+        kphim0, phim0_val, phimin_val, kappa_frac, gamma_frac,
+        k_frac_max, ramp_width, rx_floor_prefactor,
+    ) -> nothing
+
+Evaluate raw unrelaxed hydrofracture-enhanced Darcy resistances (`rx_out`, `ry_out`) from
+pressures `(pr, pf)` and tensile strength `TEN` over the active internal staggered Darcy
+faces (`i in 2:(Ny1 - 1), j in 2:(Nx1 - 2)` for x-faces; `i in 2:(Ny1 - 2),
+j in 2:(Nx1 - 1)` for y-faces), copying baseline `(RX, RY)` to all boundary and ghost faces.
+
+# Arguments
+- `rx_out`, `ry_out`: output resistance matrices [Pa s / m^2], overwritten
+- `RX`, `RY`: baseline unfractured face resistance matrices [Pa s / m^2]
+- `pr`, `pf`: total and pore-fluid pressures at P-nodes [Pa]
+- `TEN`: rock tensile strength at basic nodes [Pa]
+- `PHIX`, `PHIY`: face porosities [-]
+- `kphim0`, `phim0_val`: reference permeability [m^2] and reference porosity [-]
+- `phimin_val`: minimum active porosity [-]
+- `kappa_frac`, `gamma_frac`: hydrofracture permeability multiplier and exponent [-]
+- `k_frac_max`: upper permeability cap [m^2]
+- `ramp_width`: C1 overpressure regularisation width [-]
+- `rx_floor_prefactor`: viscosity prefactor for resistance floor [Pa s]
+
+# Returns
+- `nothing`
+"""
+function _fill_raw_hydrofracture_resistances!(
+    rx_out::AbstractMatrix{Float64},
+    ry_out::AbstractMatrix{Float64},
+    RX::AbstractMatrix{Float64},
+    RY::AbstractMatrix{Float64},
+    pr::AbstractMatrix{Float64},
+    pf::AbstractMatrix{Float64},
+    TEN::AbstractMatrix{Float64},
+    PHIX::AbstractMatrix{Float64},
+    PHIY::AbstractMatrix{Float64};
+    kphim0,
+    phim0_val,
+    phimin_val::Real,
+    kappa_frac::Real,
+    gamma_frac::Real,
+    k_frac_max::Real,
+    ramp_width::Real,
+    rx_floor_prefactor::Real,
+)
+    Ny1, Nx1 = size(pr)
+    ix_rng, jx_rng, iy_rng, jy_rng = active_darcy_face_ranges(Ny1, Nx1)
+    copyto!(rx_out, RX)
+    copyto!(ry_out, RY)
+    @inbounds for j in jx_rng, i in ix_rng
+        Peff_x = 0.5 * (pr[i, j] + pr[i, j + 1] - pf[i, j] - pf[i, j + 1])
+        sigma_t_x = 0.5 * (TEN[i, j] + TEN[i - 1, j])
+        rx_out[i, j] = evaluate_hydrofracture_resistance(
+            RX[i, j],
+            Peff_x,
+            sigma_t_x,
+            PHIX[i, j];
+            kphim0=kphim0,
+            phim0_val=phim0_val,
+            phimin_val=phimin_val,
+            kappa_frac=kappa_frac,
+            gamma_frac=gamma_frac,
+            k_frac_max=k_frac_max,
+            ramp_width=ramp_width,
+            rx_floor_prefactor=rx_floor_prefactor,
+        )
+    end
+    @inbounds for j in jy_rng, i in iy_rng
+        Peff_y = 0.5 * (pr[i, j] + pr[i + 1, j] - pf[i, j] - pf[i + 1, j])
+        sigma_t_y = 0.5 * (TEN[i, j] + TEN[i, j - 1])
+        ry_out[i, j] = evaluate_hydrofracture_resistance(
+            RY[i, j],
+            Peff_y,
+            sigma_t_y,
+            PHIY[i, j];
+            kphim0=kphim0,
+            phim0_val=phim0_val,
+            phimin_val=phimin_val,
+            kappa_frac=kappa_frac,
+            gamma_frac=gamma_frac,
+            k_frac_max=k_frac_max,
+            ramp_width=ramp_width,
+            rx_floor_prefactor=rx_floor_prefactor,
+        )
+    end
+    return nothing
+end

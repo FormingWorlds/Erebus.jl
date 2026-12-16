@@ -2928,4 +2928,322 @@ include("test_helpers.jl")
         Erebus.anderson_mix!(xn, [1.0e308, 1.0, 1.0], [1.0e308, 1.0, 1.0], h, wz)
         @test h.ncol == 0
     end
+
+    @testset "Damped Type II Anderson and Log-Resistance Helpers" begin
+        # Default beta=1.0, residual_cap=Inf matches undamped branch bit-for-bit across pass 1 and pass 2+.
+        h_leg = Erebus.AndersonHistory(2, 2)
+        h_def = Erebus.AndersonHistory(2, 2)
+        xn_leg = zeros(2)
+        xn_def = zeros(2)
+        w2 = ones(2)
+        @test !Erebus.anderson_mix!(xn_leg, [1.0e16, 2.0], [1.0, 3.0], h_leg, w2)
+        @test !Erebus.anderson_mix!(
+            xn_def, [1.0e16, 2.0], [1.0, 3.0], h_def, w2; beta=1.0, residual_cap=Inf
+        )
+        @test isequal(xn_leg, xn_def)
+        @test isequal(xn_def[1], 1.0)
+        # Multi-pass undamped check exercises _anderson_apply! with ncol >= 1 against exact G - (dX+dF)*gamma.
+        Erebus.reset_anderson!(h_leg)
+        Erebus.reset_anderson!(h_def)
+        x0, G0 = [0.0, 0.0], [1.0, -2.0]
+        x1, G1 = [1.0, -2.0], [1.5, -1.0]
+        x2, G2 = [1.2, -1.4], [1.3, -1.2]
+        Erebus.anderson_mix!(xn_leg, x0, G0, h_leg, w2)
+        Erebus.anderson_mix!(xn_def, x0, G0, h_def, w2; beta=1.0, residual_cap=Inf)
+        @test Erebus.anderson_mix!(xn_leg, x1, G1, h_leg, w2)
+        @test Erebus.anderson_mix!(xn_def, x1, G1, h_def, w2; beta=1.0, residual_cap=Inf)
+        @test isequal(xn_leg, xn_def)
+        dX1 = x1 - x0
+        dF1 = (G1 - x1) - (G0 - x0)
+        gamma1 = dot(dF1, G1 - x1) / dot(dF1, dF1)
+        @test isapprox(xn_def, G1 - (dX1 + dF1) * gamma1; atol=1.0e-14, rtol=0.0)
+        @test Erebus.anderson_mix!(xn_leg, x2, G2, h_leg, w2)
+        @test Erebus.anderson_mix!(xn_def, x2, G2, h_def, w2; beta=1.0, residual_cap=Inf)
+        @test isequal(xn_leg, xn_def)
+        @test h_def.ncol == 2
+
+        # Pass-1 damped fallback applies x + clamp(beta * f, -residual_cap, residual_cap).
+        h_fb = Erebus.AndersonHistory(2, 2)
+        xn_fb = zeros(2)
+        beta_v = [1.0, 0.2]
+        cap_v = [1.5, 1.5]
+        @test !Erebus.anderson_mix!(
+            xn_fb, [0.0, 0.0], [-10.0, -5.0], h_fb, w2; beta=beta_v, residual_cap=cap_v
+        )
+        @test isapprox(xn_fb, [-1.5, -1.0]; atol=1.0e-15, rtol=0.0)
+        # Pass-2 damped Anderson step matches exact analytical xb + clamp(beta * fb, -cap, cap).
+        @test Erebus.anderson_mix!(
+            xn_fb, [1.0, -1.0], [2.0, -2.0], h_fb, w2; beta=beta_v, residual_cap=cap_v
+        )
+        gamma_exact = 7.0 / 137.0
+        xb_exact = [1.0, -1.0] - gamma_exact * [1.0, -1.0]
+        fb_exact = [1.0, -1.0] - gamma_exact * [11.0, 4.0]
+        xnext_exact = xb_exact + clamp.(beta_v .* fb_exact, -cap_v, cap_v)
+        @test h_fb.ncol == 1
+        @test isapprox(xn_fb, xnext_exact; atol=1.0e-14, rtol=0.0)
+        # Pass-2 with binding residual_cap on component 1 only (both + and - sides) keeps xb exact.
+        h_cap = Erebus.AndersonHistory(2, 2)
+        xn_cap = zeros(2)
+        Erebus.anderson_mix!(
+            xn_cap,
+            [0.0, 0.0],
+            [3.0, 1.0],
+            h_cap,
+            w2;
+            beta=[1.0, 0.5],
+            residual_cap=[0.5, 5.0],
+        )
+        @test Erebus.anderson_mix!(
+            xn_cap,
+            [1.0, 0.0],
+            [5.0, 4.0],
+            h_cap,
+            w2;
+            beta=[1.0, 0.5],
+            residual_cap=[0.5, 5.0],
+        )
+        dXc = [1.0, 0.0]
+        dFc = [1.0, 3.0]
+        gc = dot(dFc, [4.0, 4.0]) / dot(dFc, dFc)
+        xbc = [1.0, 0.0] - gc * dXc
+        fbc = [4.0, 4.0] - gc * dFc
+        @test isapprox(fbc[1], 2.4; atol=1.0e-14, rtol=0.0)
+        @test isapprox(fbc[2], -0.8; atol=1.0e-14, rtol=0.0)
+        @test isapprox(xn_cap, xbc + [0.5, 0.5 * fbc[2]]; atol=1.0e-14, rtol=0.0)
+        # Negative-side binding clamp on component 1 verifies two-sided clamping in _anderson_apply!.
+        h_cap_neg = Erebus.AndersonHistory(2, 2)
+        xn_cap_neg = zeros(2)
+        Erebus.anderson_mix!(
+            xn_cap_neg,
+            [0.0, 0.0],
+            [-3.0, -1.0],
+            h_cap_neg,
+            w2;
+            beta=[1.0, 0.5],
+            residual_cap=[0.5, 5.0],
+        )
+        @test Erebus.anderson_mix!(
+            xn_cap_neg,
+            [1.0, 0.0],
+            [-3.0, -4.0],
+            h_cap_neg,
+            w2;
+            beta=[1.0, 0.5],
+            residual_cap=[0.5, 5.0],
+        )
+        fbc_neg = [-4.0, -4.0] - gc * [-1.0, -3.0]
+        @test isapprox(fbc_neg[1], -2.4; atol=1.0e-14, rtol=0.0)
+        @test isapprox(xn_cap_neg, xbc + [-0.5, 0.5 * fbc_neg[2]]; atol=1.0e-14, rtol=0.0)
+
+        # Fixed point x = G(x) stays invariant even with non-empty history.
+        h_fp = Erebus.AndersonHistory(2, 2)
+        xn_fp = zeros(2)
+        Erebus.anderson_mix!(
+            xn_fp, [0.0, 0.0], [1.0, -2.0], h_fp, w2; beta=beta_v, residual_cap=cap_v
+        )
+        Erebus.anderson_mix!(
+            xn_fp, [0.5, -0.5], [1.0, -1.0], h_fp, w2; beta=beta_v, residual_cap=cap_v
+        )
+        Erebus.anderson_mix!(
+            xn_fp, [0.25, -0.25], [0.25, -0.25], h_fp, w2; beta=beta_v, residual_cap=cap_v
+        )
+        @test isapprox(xn_fp, [0.25, -0.25]; atol=1.0e-14, rtol=0.0)
+
+        # Contraction on a stiff non-contractive coupled map (L = 15, where undamped Picard diverges).
+        A_stiff = [-14.0 1.0; 1.0 -14.0]
+        x_star = [-2.0, -3.0]
+        G_stiff(x) = x_star + A_stiff * (x - x_star)
+        h_stiff = Erebus.AndersonHistory(2, 2)
+        x_it = [0.0, 0.0]
+        xn_it = zeros(2)
+        mixed_any = false
+        for _ in 1:40
+            m_ok = Erebus.anderson_mix!(
+                xn_it, x_it, G_stiff(x_it), h_stiff, w2; beta=0.2, residual_cap=1.5
+            )
+            mixed_any |= m_ok
+            copyto!(x_it, xn_it)
+        end
+        @test mixed_any
+        @test isapprox(x_it, x_star; atol=1.0e-10, rtol=1.0e-10)
+
+        # Input domain, dimension, and aliasing contracts for beta and residual_cap.
+        h_err = Erebus.AndersonHistory(2, 2)
+        x_e, G_e, xn_e = [0.0, 0.0], [1.0, 1.0], zeros(2)
+        @test_throws DomainError Erebus.anderson_mix!(xn_e, x_e, G_e, h_err, w2; beta=0.0)
+        @test_throws DomainError Erebus.anderson_mix!(xn_e, x_e, G_e, h_err, w2; beta=1.2)
+        @test_throws DomainError Erebus.anderson_mix!(xn_e, x_e, G_e, h_err, w2; beta=NaN)
+        @test_throws DomainError Erebus.anderson_mix!(
+            xn_e, x_e, G_e, h_err, w2; residual_cap=0.0
+        )
+        @test_throws DomainError Erebus.anderson_mix!(
+            xn_e, x_e, G_e, h_err, w2; residual_cap=NaN
+        )
+        @test_throws DimensionMismatch Erebus.anderson_mix!(
+            xn_e, x_e, G_e, h_err, w2; beta=[0.2]
+        )
+        @test_throws DimensionMismatch Erebus.anderson_mix!(
+            xn_e, x_e, G_e, h_err, w2; residual_cap=[1.5]
+        )
+        @test_throws DomainError Erebus.anderson_mix!(
+            xn_e, x_e, G_e, h_err, w2; beta=[0.2, 0.0]
+        )
+        @test_throws DomainError Erebus.anderson_mix!(
+            xn_e, x_e, G_e, h_err, w2; residual_cap=[1.5, -0.1]
+        )
+        @test_throws ArgumentError Erebus.anderson_mix!(
+            beta_v, x_e, G_e, h_err, w2; beta=beta_v
+        )
+        @test_throws ArgumentError Erebus.anderson_mix!(
+            cap_v, x_e, G_e, h_err, w2; residual_cap=cap_v
+        )
+        # Non-finite damped Anderson update falls back to damped Picard and clears history.
+        h_nf = Erebus.AndersonHistory(2, 2)
+        xn_nf = zeros(2)
+        Erebus.anderson_mix!(
+            xn_nf, [0.0, 0.0], [1.0, 2.0], h_nf, w2; beta=0.2, residual_cap=1.5
+        )
+        Erebus.anderson_mix!(
+            xn_nf, [1.0, 2.0], [3.0, 5.0], h_nf, w2; beta=0.2, residual_cap=1.5
+        )
+        h_nf.dX[1, 1] = NaN
+        @test !Erebus.anderson_mix!(
+            xn_nf, [2.0, 3.0], [12.0, 4.0], h_nf, w2; beta=0.2, residual_cap=1.5
+        )
+        @test h_nf.ncol == 0
+        @test isapprox(xn_nf, [3.5, 3.2]; atol=1.0e-14, rtol=0.0)
+
+        # Log-resistance pack, unpack, clamping, and residual helpers on internal faces only.
+        Ny1, Nx1 = 5, 5
+        r_floor = 1.0e4
+        RX_base = fill(1.0e12, Ny1, Nx1)
+        @test_throws DimensionMismatch Erebus.anderson_pack_resistance!(
+            zeros(4), RX_base, RX_base, r_floor, 2:4, 2:3
+        )
+        @test_throws DimensionMismatch Erebus.anderson_pack_resistance!(
+            zeros(25), zeros(4, 4), RX_base, r_floor, 2:4, 2:3
+        )
+        @test_throws DomainError Erebus.anderson_pack_resistance!(
+            zeros(25), RX_base, RX_base, 0.0, 2:4, 2:3
+        )
+        @test_throws DimensionMismatch Erebus.anderson_unpack_resistance!(
+            zeros(4, 4), zeros(25), RX_base, r_floor, 2:4, 2:3
+        )
+        @test_throws DimensionMismatch Erebus.anderson_unpack_resistance!(
+            zeros(5, 5), zeros(4), RX_base, r_floor, 2:4, 2:3
+        )
+        @test_throws DomainError Erebus.anderson_unpack_resistance!(
+            zeros(5, 5), zeros(25), RX_base, -1.0, 2:4, 2:3
+        )
+        @test_throws DimensionMismatch Erebus.hydrofracture_resistance_residual(
+            zeros(4, 4), RX_base, RX_base, RX_base, RX_base, RX_base
+        )
+        RX_base[2, 2] = 5.0e3 # below r_floor
+        RX_base[3, 2] = 0.0 # non-positive face
+        RX_cur = copy(RX_base)
+        RX_cur[2, 2] = r_floor
+        RX_cur[2, 3] = 1.0e6 # low-porosity drop below 1e-5 * RX_base
+        RX_cur[1, 1] = 1.0e8 # ghost face must be ignored
+        s_rx = zeros(length(RX_base))
+        i_rng = 2:(Ny1 - 1)
+        j_rng = 2:(Nx1 - 2)
+        Erebus.anderson_pack_resistance!(s_rx, RX_cur, RX_base, r_floor, i_rng, j_rng)
+        @test isequal(s_rx[1], 0.0)
+        @test isapprox(s_rx[2 + (3 - 1) * Ny1], log(1.0e-6); atol=1.0e-14, rtol=0.0)
+        @test isapprox(s_rx[2 + (2 - 1) * Ny1], log(2.0); atol=1.0e-14, rtol=0.0)
+        @test isequal(s_rx[3 + (2 - 1) * Ny1], 0.0)
+
+        # Unpack enforces [r_floor, max(r0, r_floor)] and preserves ghost/non-positive faces.
+        s_test = copy(s_rx)
+        s_test[2 + (3 - 1) * Ny1] = -40.0 # below floor
+        s_test[2 + (2 - 1) * Ny1] = -5.0 # below floor when r0 < r_floor
+        s_test[3 + (3 - 1) * Ny1] = 5.0 # above r0
+        RX_out = zeros(Ny1, Nx1)
+        Erebus.anderson_unpack_resistance!(RX_out, s_test, RX_base, r_floor, i_rng, j_rng)
+        @test isapprox(RX_out[2, 3], r_floor; rtol=1.0e-14)
+        @test isapprox(RX_out[2, 2], r_floor; rtol=1.0e-14)
+        @test isapprox(RX_out[3, 3], RX_base[3, 3]; rtol=1.0e-14)
+        @test isequal(RX_out[1, 1], RX_base[1, 1])
+        @test isequal(RX_out[3, 2], 0.0)
+
+        # Resistance consistency residual checks active internal faces only.
+        RY_base = fill(1.0e10, Ny1, Nx1)
+        RY_cur = copy(RY_base)
+        RX_raw = copy(RX_cur)
+        RY_raw = copy(RY_cur)
+        RX_raw[1, 1] = 1.0e2 # ghost perturbation ignored
+        RY_raw[2, 2] = RY_cur[2, 2] * exp(-0.12)
+        dlnR = Erebus.hydrofracture_resistance_residual(
+            RX_raw, RY_raw, RX_cur, RY_cur, RX_base, RY_base
+        )
+        @test isapprox(dlnR, 0.12; atol=1.0e-14, rtol=0.0)
+        RY_raw[2, 2] = RY_cur[2, 2]
+        @test isequal(
+            Erebus.hydrofracture_resistance_residual(
+                RX_raw, RY_raw, RX_cur, RY_cur, RX_base, RY_base
+            ),
+            0.0,
+        )
+        # Non-finite raw or current resistance on any active x- or y-face returns Inf.
+        RX_nan = copy(RX_raw)
+        RX_nan[2, 3] = NaN
+        @test isinf(
+            Erebus.hydrofracture_resistance_residual(
+                RX_nan, RY_raw, RX_cur, RY_cur, RX_base, RY_base
+            ),
+        )
+        RY_nan = copy(RY_raw)
+        RY_nan[2, 2] = NaN
+        @test isinf(
+            Erebus.hydrofracture_resistance_residual(
+                RX_raw, RY_nan, RX_cur, RY_cur, RX_base, RY_base
+            ),
+        )
+        RX_cur_bad = copy(RX_cur)
+        RX_cur_bad[2, 3] = Inf
+        @test isinf(
+            Erebus.hydrofracture_resistance_residual(
+                RX_raw, RY_raw, RX_cur_bad, RY_cur, RX_base, RY_base
+            ),
+        )
+
+        # compute_nodal_adjustment! zeroes YERRNOD[iplast] when no nodes yield (ynpl == 0).
+        ETA_z = fill(1.0e19, 3, 3)
+        ETA0_z = copy(ETA_z)
+        ETA5_z = copy(ETA_z)
+        GGG_z = fill(1.0e10, 3, 3)
+        SXX_z = zeros(4, 4)
+        SXY_z = zeros(3, 3)
+        pr_z = fill(1.0e6, 4, 4)
+        pf_z = fill(1.0e5, 4, 4)
+        COH_z = fill(1.0e8, 3, 3)
+        TEN_z = fill(1.0e7, 3, 3)
+        FRI_z = fill(0.6, 3, 3)
+        YNY_z = zeros(Int, 3, 3)
+        YNY5_z = zeros(Int, 3, 3)
+        YERR_z = fill(999.0, 5)
+        DSY_z = zeros(3, 3)
+        ok_z = Erebus.compute_nodal_adjustment!(
+            ETA_z,
+            ETA0_z,
+            ETA5_z,
+            GGG_z,
+            SXX_z,
+            SXY_z,
+            pr_z,
+            pf_z,
+            COH_z,
+            TEN_z,
+            FRI_z,
+            YNY_z,
+            YNY5_z,
+            YERR_z,
+            DSY_z,
+            1.0e6,
+            2,
+        )
+        @test ok_z
+        @test isequal(YERR_z[2], 0.0)
+        @test isequal(YERR_z[1], 999.0)
+    end
 end

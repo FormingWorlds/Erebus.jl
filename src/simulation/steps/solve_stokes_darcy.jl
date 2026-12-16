@@ -25,6 +25,7 @@ function assemble_and_solve_hydromechanical!(
     iplast::Int,
     cur_betasolid::Float64,
     cur_betafluid::Float64,
+    use_precomputed_r_eff::Bool=false,
 )
     _validate_spherical_flow(cfg)
     dry_nodes = _dry_p_nodes!(ws, state)
@@ -90,6 +91,7 @@ function assemble_and_solve_hydromechanical!(
             ry_eff_prev=ws.hydromech.ry_eff_prev,
             rx_eff_out=ws.hydromech.rx_eff,
             ry_eff_out=ws.hydromech.ry_eff,
+            use_precomputed_r_eff=use_precomputed_r_eff,
             L=ws.hydromech.L,
             venting=cfg.venting.active,
             venting_mode=cfg.venting.mode,
@@ -165,6 +167,7 @@ function assemble_and_solve_hydromechanical!(
             ry_eff_prev=ws.hydromech.ry_eff_prev,
             rx_eff_out=ws.hydromech.rx_eff,
             ry_eff_out=ws.hydromech.ry_eff,
+            use_precomputed_r_eff=use_precomputed_r_eff,
             L=ws.hydromech.L,
             venting=cfg.venting.active,
             venting_mode=cfg.venting.mode,
@@ -707,6 +710,7 @@ function _resolve_shrunk_dt_hydromechanical!(
     iplast::Int,
     cur_betasolid::Float64,
     cur_betafluid::Float64,
+    use_precomputed_r_eff::Bool=false,
 )::Nothing
     g = state.grids
     g.pr .= ws.hydromech.pr_presolve
@@ -720,6 +724,7 @@ function _resolve_shrunk_dt_hydromechanical!(
         iplast=iplast,
         cur_betasolid=cur_betasolid,
         cur_betafluid=cur_betafluid,
+        use_precomputed_r_eff=use_precomputed_r_eff,
     )
     _unpack_hydromechanical_solution!(state, coords, cfg, ws)
     compute_fluid_velocities!(
@@ -754,6 +759,7 @@ function postprocess_hydromechanical_solution!(
     cur_betasolid::Float64,
     cur_betafluid::Float64,
     skip_lse_solve::Bool=false,
+    use_precomputed_r_eff::Bool=false,
 )
     g = state.grids
     skip_lse_solve || _unpack_hydromechanical_solution!(state, coords, cfg, ws)
@@ -837,6 +843,7 @@ function postprocess_hydromechanical_solution!(
             iplast=iplast,
             cur_betasolid=cur_betasolid,
             cur_betafluid=cur_betafluid,
+            use_precomputed_r_eff=use_precomputed_r_eff,
         )
     end
 
@@ -1220,6 +1227,484 @@ function _plastic_pass_stop!(ws::SimulationWorkspaces, tracked, state, cfg, ipla
 end
 
 """
+    _use_coupled_hf_anderson(cfg, pore_water) -> Bool
+
+Return `true` when the coupled log-viscosity / log-resistance damped Type-II Anderson
+plastic loop applies (`poroelasticity.hydrofracture`, active pore water, and
+`_anderson_depth(cfg) > 0`).
+
+# Arguments
+- `cfg`: simulation configuration
+- `pore_water`: `has_pore_water(state.markers)`
+
+# Returns
+- `Bool`
+"""
+function _use_coupled_hf_anderson(cfg::SimulationConfig, pore_water::Bool)::Bool
+    return cfg.poroelasticity.hydrofracture && pore_water && _anderson_depth(cfg) > 0
+end
+
+"""
+    _evaluate_raw_hf_resistances!(ws, g, cfg) -> nothing
+
+Evaluate raw unrelaxed hydrofracture resistances from `(g.pr, g.pf)` into
+`(ws.hydromech.rx_raw, ws.hydromech.ry_raw)`.
+
+# Arguments
+- `ws`: simulation workspaces
+- `g`: grid arrays
+- `cfg`: simulation configuration
+
+# Returns
+- `nothing`
+"""
+function _evaluate_raw_hf_resistances!(ws::SimulationWorkspaces, g, cfg::SimulationConfig)
+    po = cfg.poroelasticity
+    _fill_raw_hydrofracture_resistances!(
+        ws.hydromech.rx_raw,
+        ws.hydromech.ry_raw,
+        g.RX,
+        g.RY,
+        g.pr,
+        g.pf,
+        g.TEN,
+        g.PHIX,
+        g.PHIY;
+        kphim0=cfg.materials.kphim0,
+        phim0_val=cfg.thermodynamics.phim0,
+        phimin_val=po.phimin,
+        kappa_frac=po.kappa_frac,
+        gamma_frac=po.gamma_frac,
+        k_frac_max=po.k_frac_max,
+        ramp_width=po.ramp_width,
+        rx_floor_prefactor=po.rx_floor_prefactor,
+    )
+    return nothing
+end
+
+"""
+    _hf_anderson_pack!(v, g, rx_mat, ry_mat, r_floor) -> v
+
+Pack `[log(ETA/ETA0), log(rx_mat/RX), log(ry_mat/RY)]` into `v` over active internal faces.
+
+# Arguments
+- `v`: length `length(ETA) + length(RX) + length(RY)` buffer, overwritten
+- `g`: grid arrays
+- `rx_mat`, `ry_mat`: face resistance matrices to pack [Pa s / m^2]
+- `r_floor`: minimum allowed hydrofractured resistance [Pa s / m^2]
+
+# Returns
+- `v`
+"""
+function _hf_anderson_pack!(
+    v::Vector{Float64},
+    g,
+    rx_mat::AbstractMatrix{Float64},
+    ry_mat::AbstractMatrix{Float64},
+    r_floor::Float64,
+)
+    n_eta = length(g.ETA)
+    n_rx = length(g.RX)
+    Ny1, Nx1 = size(g.RX)
+    ix_rng, jx_rng, iy_rng, jy_rng = active_darcy_face_ranges(Ny1, Nx1)
+    anderson_pack_viscosity!(view(v, 1:n_eta), g.ETA, g.ETA0, g.YNY)
+    anderson_pack_resistance!(
+        view(v, (n_eta + 1):(n_eta + n_rx)), rx_mat, g.RX, r_floor, ix_rng, jx_rng
+    )
+    anderson_pack_resistance!(
+        view(v, (n_eta + n_rx + 1):length(v)), ry_mat, g.RY, r_floor, iy_rng, jy_rng
+    )
+    return v
+end
+
+"""
+    _hf_anderson_unpack_resistances!(hm, v, g, r_floor) -> nothing
+
+Unpack the log-resistance slices of `v` into `(hm.rx_eff, hm.ry_eff)` over active internal
+Darcy faces with exact physical bounds `[r_floor, max(R0, r_floor)]`.
+
+# Arguments
+- `hm`: hydromechanical workspace, `rx_eff` and `ry_eff` overwritten
+- `v`: packed log-state vector
+- `g`: grid arrays supplying `ETA`, `RX`, and `RY`
+- `r_floor`: minimum allowed hydrofractured resistance [Pa s / m^2]
+
+# Returns
+- `nothing`
+"""
+function _hf_anderson_unpack_resistances!(
+    hm::HydromechanicalLSEWorkspace, v::Vector{Float64}, g, r_floor::Float64
+)
+    n_eta = length(g.ETA)
+    n_rx = length(g.RX)
+    Ny1, Nx1 = size(g.RX)
+    ix_rng, jx_rng, iy_rng, jy_rng = active_darcy_face_ranges(Ny1, Nx1)
+    anderson_unpack_resistance!(
+        hm.rx_eff, view(v, (n_eta + 1):(n_eta + n_rx)), g.RX, r_floor, ix_rng, jx_rng
+    )
+    anderson_unpack_resistance!(
+        hm.ry_eff, view(v, (n_eta + n_rx + 1):length(v)), g.RY, r_floor, iy_rng, jy_rng
+    )
+    return nothing
+end
+
+"""
+    _hf_anderson_unpack!(g, hm, v, cfg, r_floor) -> nothing
+
+Unpack coupled log-state `v` back into `(g.ETA, g.YNY, g.YNY_inv_ETA)` and
+`(hm.rx_eff, hm.ry_eff)` with exact physical bounds.
+
+# Arguments
+- `g`: grid arrays, viscosity and yield flags overwritten
+- `hm`: hydromechanical workspace, `rx_eff` and `ry_eff` overwritten
+- `v`: packed log-state vector
+- `cfg`: simulation configuration
+- `r_floor`: minimum allowed hydrofractured resistance [Pa s / m^2]
+
+# Returns
+- `nothing`
+"""
+function _hf_anderson_unpack!(
+    g,
+    hm::HydromechanicalLSEWorkspace,
+    v::Vector{Float64},
+    cfg::SimulationConfig,
+    r_floor::Float64,
+)
+    n_eta = length(g.ETA)
+    anderson_unpack_viscosity!(
+        g.ETA,
+        g.YNY,
+        g.YNY_inv_ETA,
+        view(v, 1:n_eta),
+        g.ETA0,
+        cfg.solver.etamin,
+        cfg.solver.etamax,
+    )
+    _hf_anderson_unpack_resistances!(hm, v, g, r_floor)
+    return nothing
+end
+
+"""
+    _start_hf_anderson!(ws, state, cfg; beta_r=0.2, residual_cap=1.5) -> Float64
+
+Reset and configure `ws.anderson` for coupled log-viscosity / log-resistance damped Type-II
+Anderson acceleration, apply one damped pass-0 initialization step to `ws.hydromech.rx_eff`
+and `ry_eff` from pre-solve `(pr, pf)`, and return `r_floor`.
+
+# Arguments
+- `ws`: simulation workspaces
+- `state`: simulation state
+- `cfg`: simulation configuration
+- `beta_r`: damping factor on log-resistance residuals (default `0.2`)
+- `residual_cap`: cap on damped residual correction `beta_i * fb_i` (default `1.5`)
+
+# Returns
+- `Float64`: hydrofracture resistance floor `rx_floor_prefactor / k_frac_max` [Pa s / m^2]
+"""
+function _start_hf_anderson!(
+    ws::SimulationWorkspaces,
+    state::SimulationState,
+    cfg::SimulationConfig;
+    beta_r::Float64=0.2,
+    residual_cap::Float64=1.5,
+)::Float64
+    g = state.grids
+    hm = ws.hydromech
+    d = _anderson_depth(cfg)
+    n_eta = length(g.ETA)
+    n = n_eta + length(g.RX) + length(g.RY)
+    if ws.anderson.depth != d || length(ws.anderson.f) != n
+        ws.anderson = AndersonHistory(d, n)
+    end
+    h = ws.anderson
+    reset_anderson!(h)
+    h.dt = state.dt
+    fill!(h.w, 1.0)
+    h.wset = true
+    h.beta[1:n_eta] .= 1.0
+    h.beta[(n_eta + 1):n] .= beta_r
+    fill!(h.residual_cap, residual_cap)
+
+    r_floor = cfg.poroelasticity.rx_floor_prefactor / cfg.poroelasticity.k_frac_max
+    _evaluate_raw_hf_resistances!(ws, g, cfg)
+    _hf_anderson_pack!(h.g, g, hm.rx_raw, hm.ry_raw, r_floor)
+    anderson_pack_viscosity!(view(h.x, 1:n_eta), g.ETA, g.ETA0, g.YNY)
+    @inbounds for k in (n_eta + 1):n
+        h.x[k] = clamp(beta_r * h.g[k], -residual_cap, residual_cap)
+    end
+    _hf_anderson_unpack_resistances!(hm, h.x, g, r_floor)
+    _hf_anderson_pack!(h.x, g, hm.rx_eff, hm.ry_eff, r_floor)
+    return r_floor
+end
+
+"""
+    _hf_anderson_pass_update!(ws, cycle_fields, state, cfg, iplast, adjustment_ok, dlnR, r_floor; hf_tol=0.05) -> Bool
+
+Advance one non-converged coupled hydrofracture-plasticity pass: finalize viscosity if
+`adjustment_ok` held without resistance consistency, check cycle and unified scale-free
+stagnation stops, handle mid-pass `dt` cuts without repeating unfractured solves, and apply
+damped Type-II Anderson mixing in coupled log-state.
+
+# Arguments
+- `ws`: simulation workspaces
+- `cycle_fields`: tracked arrays from `_start_plastic_cycle!`
+- `state`: simulation state
+- `cfg`: simulation configuration
+- `iplast`: current pass index
+- `adjustment_ok`: whether yield residual fell below `yerrmax`
+- `dlnR`: post-solve maximum `|log(r_raw / r_cur)|` over active internal Darcy faces
+- `r_floor`: minimum allowed hydrofractured resistance [Pa s / m^2]
+- `hf_tol`: log-resistance convergence tolerance (default `0.05`)
+
+# Returns
+- `Bool`: `true` when the loop must stop as not converged
+"""
+function _hf_anderson_pass_update!(
+    ws::SimulationWorkspaces,
+    cycle_fields,
+    state::SimulationState,
+    cfg::SimulationConfig,
+    iplast::Int,
+    adjustment_ok::Bool,
+    dlnR::Float64,
+    r_floor::Float64;
+    hf_tol::Float64=0.05,
+)::Bool
+    g = state.grids
+    hm = ws.hydromech
+    h = ws.anderson
+    if adjustment_ok
+        state.dt = finalize_plastic_iteration_pass!(
+            g.ETA,
+            g.ETA5,
+            g.ETA00,
+            g.YNY,
+            g.YNY5,
+            g.YNY00,
+            g.YNY_inv_ETA,
+            state.dt,
+            iplast;
+            dtstep=cfg.time.dtstep,
+            dtcoefdn=cfg.time.dtcoefdn,
+        )
+    end
+    _plastic_cycle_stop!(ws, cycle_fields, state, cfg, iplast) && return true
+    if anderson_dt_changed(state.dt, h.dt)
+        reset_anderson!(h)
+        h.dt = state.dt
+        fill!(h.w, 1.0)
+        h.wset = true
+    else
+        merit = max(ws.YERRNOD[iplast] / cfg.solver.yerrmax, dlnR / hf_tol)
+        anderson_stall_record!(h, merit, state.dt, cfg.solver.plastic_stall_passes) &&
+            return true
+    end
+    _hf_anderson_pack!(h.g, g, hm.rx_raw, hm.ry_raw, r_floor)
+    anderson_mix!(h.xn, h.x, h.g, h, h.w; beta=h.beta, residual_cap=h.residual_cap)
+    _hf_anderson_unpack!(g, hm, h.xn, cfg, r_floor)
+    _hf_anderson_pack!(h.x, g, hm.rx_eff, hm.ry_eff, r_floor)
+    return false
+end
+
+"""
+    _solve_stokes_darcy_plastic_loop!(state, coords, cfg, ws, cycle_fields; titer, dt_step_initial, cur_betasolid, cur_betafluid)
+
+Run the standard plastic iteration loop (plain Picard or pressure-viscosity Anderson).
+
+# Arguments
+- `state`, `coords`, `cfg`, `ws`: simulation state, coordinates, configuration, and workspaces
+- `cycle_fields`: tracked field references for periodic limit-cycle detection
+- `titer`: outer thermochemical iteration index
+- `dt_step_initial`: timestep at step entry [s]
+- `cur_betasolid`, `cur_betafluid`: active solid and fluid compressibilities [Pa^-1]
+
+# Returns
+- `NamedTuple`: `(; plastic_converged, last_plastic_residual, n_plastic_passes, dt_aphimax_step_max, n_flips_last, n_flips_step_total)`
+"""
+function _solve_stokes_darcy_plastic_loop!(
+    state::SimulationState,
+    coords::GridCoordinates,
+    cfg::SimulationConfig,
+    ws::SimulationWorkspaces,
+    cycle_fields;
+    titer::Int,
+    dt_step_initial::Float64,
+    cur_betasolid::Float64,
+    cur_betafluid::Float64,
+)
+    dt_aphimax_step_max = 0.0
+    n_flips_last = 0
+    n_flips_step_total = 0
+    plastic_converged = false
+    n_plastic_passes = 0
+    _start_anderson!(ws, state, cfg)
+
+    for iplast in 1:cfg.solver.max_plastic_iterations
+        assemble_and_solve_hydromechanical!(
+            state,
+            coords,
+            cfg,
+            ws;
+            titer=titer,
+            iplast=iplast,
+            cur_betasolid=cur_betasolid,
+            cur_betafluid=cur_betafluid,
+        )
+        res = postprocess_hydromechanical_solution!(
+            state,
+            coords,
+            cfg,
+            ws;
+            titer=titer,
+            iplast=iplast,
+            dt_step_initial=dt_step_initial,
+            cur_betasolid=cur_betasolid,
+            cur_betafluid=cur_betafluid,
+        )
+        dt_aphimax_step_max = max(dt_aphimax_step_max, state.dt * res.aphimax)
+        n_flips_last = res.n_flips_iter
+        n_flips_step_total += res.n_flips_iter
+        n_plastic_passes = iplast
+        if res.adjustment_ok
+            plastic_converged = true
+            break
+        end
+        _plastic_pass_stop!(ws, cycle_fields, state, cfg, iplast) && break
+    end
+
+    last_res = if !plastic_converged && 1 <= n_plastic_passes <= length(ws.YERRNOD)
+        ws.YERRNOD[n_plastic_passes]
+    else
+        0.0
+    end
+    return (;
+        plastic_converged,
+        last_plastic_residual=last_res,
+        n_plastic_passes,
+        dt_aphimax_step_max,
+        n_flips_last,
+        n_flips_step_total,
+    )
+end
+
+"""
+    _solve_stokes_darcy_hf_loop!(state, coords, cfg, ws, cycle_fields; titer, dt_step_initial, cur_betasolid, cur_betafluid, hf_tol=0.05)
+
+Run the coupled hydrofracture-plasticity loop using damped Type-II Anderson acceleration in
+`[log(ETA/ETA0), log(rx_eff/RX), log(ry_eff/RY)]` with precomputed face resistances and
+joint yield (`YERRNOD < yerrmax`) and resistance (`dlnR < hf_tol`) convergence checks.
+
+# Arguments
+- `state`, `coords`, `cfg`, `ws`: simulation state, coordinates, configuration, and workspaces
+- `cycle_fields`: tracked field references for periodic limit-cycle detection
+- `titer`: outer thermochemical iteration index
+- `dt_step_initial`: timestep at step entry [s]
+- `cur_betasolid`, `cur_betafluid`: active solid and fluid compressibilities [Pa^-1]
+- `hf_tol`: log-resistance convergence tolerance (default `0.05`, must be finite and positive)
+
+# Returns
+- `NamedTuple`: `(; plastic_converged, last_plastic_residual, n_plastic_passes, dt_aphimax_step_max, n_flips_last, n_flips_step_total)`
+
+# Throws
+- `DomainError`: `hf_tol` is not finite and strictly positive
+"""
+function _solve_stokes_darcy_hf_loop!(
+    state::SimulationState,
+    coords::GridCoordinates,
+    cfg::SimulationConfig,
+    ws::SimulationWorkspaces,
+    cycle_fields;
+    titer::Int,
+    dt_step_initial::Float64,
+    cur_betasolid::Float64,
+    cur_betafluid::Float64,
+    hf_tol::Float64=0.05,
+)
+    (isfinite(hf_tol) && hf_tol > 0.0) ||
+        throw(DomainError(hf_tol, "hf_tol must be finite and strictly positive"))
+    g = state.grids
+    hm = ws.hydromech
+    dt_aphimax_step_max = 0.0
+    n_flips_last = 0
+    n_flips_step_total = 0
+    plastic_converged = false
+    n_plastic_passes = 0
+    last_dlnR = 0.0
+    r_floor = _start_hf_anderson!(ws, state, cfg)
+
+    for iplast in 1:cfg.solver.max_plastic_iterations
+        assemble_and_solve_hydromechanical!(
+            state,
+            coords,
+            cfg,
+            ws;
+            titer=titer,
+            iplast=iplast,
+            cur_betasolid=cur_betasolid,
+            cur_betafluid=cur_betafluid,
+            use_precomputed_r_eff=true,
+        )
+        res = postprocess_hydromechanical_solution!(
+            state,
+            coords,
+            cfg,
+            ws;
+            titer=titer,
+            iplast=iplast,
+            dt_step_initial=dt_step_initial,
+            cur_betasolid=cur_betasolid,
+            cur_betafluid=cur_betafluid,
+            use_precomputed_r_eff=true,
+        )
+        dt_aphimax_step_max = max(dt_aphimax_step_max, state.dt * res.aphimax)
+        n_flips_last = res.n_flips_iter
+        n_flips_step_total += res.n_flips_iter
+        n_plastic_passes = iplast
+
+        _evaluate_raw_hf_resistances!(ws, g, cfg)
+        last_dlnR = hydrofracture_resistance_residual(
+            hm.rx_raw, hm.ry_raw, hm.rx_eff, hm.ry_eff, g.RX, g.RY
+        )
+        if res.adjustment_ok && last_dlnR < hf_tol
+            plastic_converged = true
+            break
+        end
+        iplast == cfg.solver.max_plastic_iterations && break
+        _hf_anderson_pass_update!(
+            ws,
+            cycle_fields,
+            state,
+            cfg,
+            iplast,
+            res.adjustment_ok,
+            last_dlnR,
+            r_floor;
+            hf_tol=hf_tol,
+        ) && break
+    end
+
+    last_res = if !plastic_converged
+        y_last = if 1 <= n_plastic_passes <= length(ws.YERRNOD)
+            ws.YERRNOD[n_plastic_passes]
+        else
+            0.0
+        end
+        max(y_last, cfg.solver.yerrmax * (last_dlnR / hf_tol))
+    else
+        0.0
+    end
+    return (;
+        plastic_converged,
+        last_plastic_residual=last_res,
+        n_plastic_passes,
+        dt_aphimax_step_max,
+        n_flips_last,
+        n_flips_step_total,
+    )
+end
+
+"""
 Refresh marker pressures and surface venting rates after a converged Stokes-Darcy pass.
 
 $(SIGNATURES)
@@ -1334,6 +1819,7 @@ function solve_stokes_darcy!(
     titer::Int,
     dt_step_initial::Float64,
     skip_lse_solve::Bool=false,
+    hf_tol::Float64=0.05,
 )
     g = state.grids
     g.ETA00 .= g.ETA
@@ -1379,62 +1865,42 @@ function solve_stokes_darcy!(
         ws.fractured_cells_prev[i, j] = _cell_fractured(g, i, j, pore_water)
     end
 
-    dt_aphimax_step_max = 0.0
-    n_flips_last = 0
-    n_flips_step_total = 0
-    plastic_converged = false
-    max_plastic_iterations_val = cfg.solver.max_plastic_iterations
-    n_plastic_passes = 0
     cycle_fields = _start_plastic_cycle!(g, cfg, ws; pore_water=pore_water)
-    _start_anderson!(ws, state, cfg)
-
-    for iplast in 1:max_plastic_iterations_val
-        assemble_and_solve_hydromechanical!(
+    loop_res = if _use_coupled_hf_anderson(cfg, pore_water)
+        _solve_stokes_darcy_hf_loop!(
             state,
             coords,
             cfg,
-            ws;
+            ws,
+            cycle_fields;
             titer=titer,
-            iplast=iplast,
+            dt_step_initial=dt_step_initial,
             cur_betasolid=cur_betasolid,
             cur_betafluid=cur_betafluid,
+            hf_tol=hf_tol,
         )
-        res = postprocess_hydromechanical_solution!(
+    else
+        _solve_stokes_darcy_plastic_loop!(
             state,
             coords,
             cfg,
-            ws;
+            ws,
+            cycle_fields;
             titer=titer,
-            iplast=iplast,
             dt_step_initial=dt_step_initial,
             cur_betasolid=cur_betasolid,
             cur_betafluid=cur_betafluid,
         )
-        dt_aphimax_step_max = max(dt_aphimax_step_max, state.dt * res.aphimax)
-        n_flips_last = res.n_flips_iter
-        n_flips_step_total += res.n_flips_iter
-        n_plastic_passes = iplast
-
-        if res.adjustment_ok
-            plastic_converged = true
-            break
-        end
-        _plastic_pass_stop!(ws, cycle_fields, state, cfg, iplast) && break
     end
 
-    if !plastic_converged
-        last_plastic_residual = if 1 <= n_plastic_passes <= length(ws.YERRNOD)
-            ws.YERRNOD[n_plastic_passes]
-        else
-            0.0
-        end
+    if !loop_res.plastic_converged
         return (;
             plastic_converged=false,
-            last_plastic_residual=last_plastic_residual,
-            n_plastic_passes=n_plastic_passes,
-            dt_aphimax_step_max=dt_aphimax_step_max,
-            n_flips_last=n_flips_last,
-            n_flips_step_total=n_flips_step_total,
+            last_plastic_residual=loop_res.last_plastic_residual,
+            n_plastic_passes=loop_res.n_plastic_passes,
+            dt_aphimax_step_max=loop_res.dt_aphimax_step_max,
+            n_flips_last=loop_res.n_flips_last,
+            n_flips_step_total=loop_res.n_flips_step_total,
             did_skip_lse=false,
         )
     end
@@ -1444,10 +1910,10 @@ function solve_stokes_darcy!(
     return (;
         plastic_converged=true,
         last_plastic_residual=0.0,
-        n_plastic_passes=n_plastic_passes,
-        dt_aphimax_step_max=dt_aphimax_step_max,
-        n_flips_last=n_flips_last,
-        n_flips_step_total=n_flips_step_total,
+        n_plastic_passes=loop_res.n_plastic_passes,
+        dt_aphimax_step_max=loop_res.dt_aphimax_step_max,
+        n_flips_last=loop_res.n_flips_last,
+        n_flips_step_total=loop_res.n_flips_step_total,
         did_skip_lse=false,
     )
 end
