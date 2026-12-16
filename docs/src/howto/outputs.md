@@ -129,7 +129,7 @@ Single-threaded runs and multi-threaded runs guarantee bitwise reproducibility u
 - Pseudo-random generation: setting `cfg.solver.seed` initializes the generator. Identical seeds generate identical initial marker positions and property assignments. Different seeds generate different realizations.
 - Thread count invariance: particle-to-mesh interpolation (`p2m_mode = :buffered`) uses 16 fixed logical chunks. The accumulation order is invariant to `Threads.nthreads()`. Simulations run with 2 threads or 4 threads produce bitwise identical results.
 - Process isolation: when running parameter sweeps with `run_ensemble`, each ensemble member executes in an isolated worker process with an independent seed (`spec.seed + i`).
-- Checkpoint restart continuity: a run resumed from a checkpoint reproduces the continuous run bitwise across all marker arrays, grid fields, atmosphere state, transfer log, RNG state, and time accumulators.
+- Checkpoint restart continuity: a run resumed from a checkpoint reproduces the continuous run bitwise across all marker arrays, grid fields, atmosphere state, RNG state, time accumulators, and (when `output.transfer_log_mode` is unchanged) the transfer log.
 
 ### Checkpoint Contents and Schema v2
 
@@ -137,7 +137,8 @@ Binary checkpoint files (`.jld2`) use `schema_version = 2` and store the complet
 - Staggered grid fields (`GridArrays`): all 81 mesh arrays including pressure, velocities, Darcy fluxes, stresses, temperatures, and source terms.
 - Marker arrays (`MarkerArrays`): core arrays (positions, temperatures, stresses, properties) and all optional chemical/mineral groups.
 - Accumulators (`SimulationAccumulators`): volatile inventories, planetary mass and radius, and core budgets.
-- Atmospheric state (`AtmosphereState`), volatile transfer log (`TransferRecord` vector), exact `rng` generator state, and execution `timer`.
+- Atmospheric state (`AtmosphereState`), volatile transfer log (`transfers` dataset of `TransferRecord` entries, bounded per step under the default `output.transfer_log_mode = :summary`, per-marker under `:full`, or empty under `:none`), exact `rng` generator state, and execution `timer`.
+  `load_state` exposes the same vector under both `"transfers"` and the `"transfer_log"` alias in memory without duplicating it on disk.
 - Current `timestep`, time increment `dt`, and cumulative simulation time `timesum`.
 
 ### Restart Semantics and Config Differences
@@ -150,6 +151,7 @@ When you resume from a checkpoint:
   `geometry.spherical_flow` takes the value of `geometry.spherical_metric` when the file does not set it; if the checkpoint has `spherical_metric = true` and `spherical_flow = false`, set `geometry.spherical_flow = false` in the restart file.
 - Configuration comparison verifies configuration compatibility:
   - Differences in `[output]` settings, time progression settings (`time.n_steps`, `time.endtime`, `time.start_step`), `solver.seed` and the plastic loop acceleration settings (`solver.anderson_depth`, `solver.plastic_stall_passes`) are permitted.
+  - Restarting a checkpoint with `output.transfer_log_mode = :summary` compacts loaded transfer records per `(step, channel, element)`, and restarting with `:none` clears them.
   - Differences in other physics or solver fields raise a typed `CheckpointError` unless `--force-restart-config` is provided.
   - A different `porosity.model` raises a `CheckpointError` also with `--force-restart-config`, because the dry porosity marker arrays of `henke2012` cannot be added or dropped on restart.
 - The checkpoint stores the configuration as a `SimulationConfig` struct, so a checkpoint written by a version with different configuration fields (for example, one without `time.dxymax_fluid`) raises a `CheckpointError` on load.

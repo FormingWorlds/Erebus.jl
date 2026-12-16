@@ -382,6 +382,7 @@ Base.@kwdef struct OutputConfig
     telemetry_file::String = "telemetry.csv"
     save_final::Bool = true
     track_water_rock_ratio::Bool = false
+    transfer_log_mode::Symbol = :summary
 end
 
 """
@@ -2102,6 +2103,7 @@ function validate_config(cfg::SimulationConfig)
             "output.mode must be one of :snapshots, :telemetry, :both, got :$(cfg.output.mode)",
         ),
     )
+    _validate_transfer_log_mode(cfg.output.transfer_log_mode)
     !isempty(cfg.output.telemetry_file) ||
         throw(ArgumentError("output.telemetry_file cannot be empty"))
     if !isempty(cfg.output.restart_from)

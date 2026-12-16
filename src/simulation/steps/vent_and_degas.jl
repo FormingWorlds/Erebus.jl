@@ -142,6 +142,7 @@ function vent_and_degas!(
         w3d_m=w3d_m,
         Xfe_bulk=Xfe_bulk,
         aphi_active=has_pore_water(markers),
+        transfer_log_mode=cfg.output.transfer_log_mode,
     )
     append!(transfer_log, marker_results.records)
     if haskey(markers.groups, :porosity)
@@ -233,7 +234,9 @@ function vent_and_degas!(
                 X_graphite_m=cfg.redox.active ? nothing : X_graphite_m,
                 redox_props=cfg.redox.active ? redox_props : nothing,
             )
-            append!(transfer_log, degas_res.records)
+            _append_transfer_records!(
+                transfer_log, degas_res.records, cfg.output.transfer_log_mode
+            )
             if cfg.atmosphere.active
                 if atm_state !== nothing
                     atm_state.dO_buffer -= degas_res.dO_buffer
@@ -460,6 +463,15 @@ function _write_equilibrium_marker_volatiles!(
     xcenter_val = acc.xcenter
     ycenter_val = acc.ycenter
     timestep = state.timestep
+    tmode = cfg.output.transfer_log_mode
+    sum_h2 = 0.0
+    sum_h3 = 0.0
+    sum_c2 = 0.0
+    sum_c3 = 0.0
+    sum_n2 = 0.0
+    sum_n3 = 0.0
+    sum_s2 = 0.0
+    sum_s3 = 0.0
 
     @inbounds for m in 1:marknum
         tm[m] < 3 || continue
@@ -491,46 +503,73 @@ function _write_equilibrium_marker_volatiles!(
         XNm[m] = new_XN_bulk
         XSm[m] = new_XS_bulk
 
+        tmode === :none && continue
         phi_sil = _marker_silicate_fraction(Xfe_bulk, m)
         m_rock_2d = rho_sil * phi_sil * v_m
         w3d = w3d_m[m]
         if old_XH2O != new_XH2O_bulk
             dm_h_2d = (old_XH2O - new_XH2O_bulk) * 0.01 * m_rock_2d * ((2.0 * M_H) / M_H2O)
-            push!(
-                transfer_log,
-                TransferRecord(
-                    timestep, :degassing, :H, m, xm[m], ym[m], dm_h_2d, dm_h_2d * w3d
-                ),
-            )
+            if tmode === :full
+                push!(
+                    transfer_log,
+                    TransferRecord(
+                        timestep, :degassing, :H, m, xm[m], ym[m], dm_h_2d, dm_h_2d * w3d
+                    ),
+                )
+            else
+                sum_h2 += dm_h_2d
+                sum_h3 += dm_h_2d * w3d
+            end
         end
         dm_c_frac = (old_XC * 1.0e-6 + old_Xgr) - (new_XC_bulk * 1.0e-6 + new_Xgr_bulk)
         if !iszero(dm_c_frac)
             dm_c_2d = dm_c_frac * m_rock_2d
-            push!(
-                transfer_log,
-                TransferRecord(
-                    timestep, :degassing, :C, m, xm[m], ym[m], dm_c_2d, dm_c_2d * w3d
-                ),
-            )
+            if tmode === :full
+                push!(
+                    transfer_log,
+                    TransferRecord(
+                        timestep, :degassing, :C, m, xm[m], ym[m], dm_c_2d, dm_c_2d * w3d
+                    ),
+                )
+            else
+                sum_c2 += dm_c_2d
+                sum_c3 += dm_c_2d * w3d
+            end
         end
         if old_XN != new_XN_bulk
             dm_n_2d = (old_XN - new_XN_bulk) * 1.0e-6 * m_rock_2d
-            push!(
-                transfer_log,
-                TransferRecord(
-                    timestep, :degassing, :N, m, xm[m], ym[m], dm_n_2d, dm_n_2d * w3d
-                ),
-            )
+            if tmode === :full
+                push!(
+                    transfer_log,
+                    TransferRecord(
+                        timestep, :degassing, :N, m, xm[m], ym[m], dm_n_2d, dm_n_2d * w3d
+                    ),
+                )
+            else
+                sum_n2 += dm_n_2d
+                sum_n3 += dm_n_2d * w3d
+            end
         end
         if old_XS != new_XS_bulk
             dm_s_2d = (old_XS - new_XS_bulk) * 1.0e-6 * m_rock_2d
-            push!(
-                transfer_log,
-                TransferRecord(
-                    timestep, :degassing, :S, m, xm[m], ym[m], dm_s_2d, dm_s_2d * w3d
-                ),
-            )
+            if tmode === :full
+                push!(
+                    transfer_log,
+                    TransferRecord(
+                        timestep, :degassing, :S, m, xm[m], ym[m], dm_s_2d, dm_s_2d * w3d
+                    ),
+                )
+            else
+                sum_s2 += dm_s_2d
+                sum_s3 += dm_s_2d * w3d
+            end
         end
+    end
+    if tmode === :summary
+        _push_nonzero_summary!(transfer_log, timestep, :degassing, :H, sum_h2, sum_h3)
+        _push_nonzero_summary!(transfer_log, timestep, :degassing, :C, sum_c2, sum_c3)
+        _push_nonzero_summary!(transfer_log, timestep, :degassing, :N, sum_n2, sum_n3)
+        _push_nonzero_summary!(transfer_log, timestep, :degassing, :S, sum_s2, sum_s3)
     end
     return nothing
 end

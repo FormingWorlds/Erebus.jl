@@ -209,7 +209,7 @@ function setup_simulation_markers_and_state(
         grids = copy(ckpt_state.grids)
         markers = copy(ckpt_state.markers)
         accumulators = copy(ckpt_state.accumulators)
-        transfers = deepcopy(ckpt_state.transfers)
+        transfers = copy(ckpt_state.transfers)
         atm_state = ckpt_state.atm !== nothing ? copy(ckpt_state.atm) : atm_state
         rng = copy(ckpt_state.rng)
         timer = copy(ckpt_state.timer)

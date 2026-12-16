@@ -710,18 +710,25 @@ Load simulation state from a JLD2 checkpoint archive.
 
 $(SIGNATURES)
 
-# Details
-
-    - checkpoint_path: absolute or relative path to JLD2 checkpoint archive
+# Arguments
+- `checkpoint_path::AbstractString`: Path to the JLD2 checkpoint archive.
 
 # Returns
+- `Dict{String,Any}`: Deserialized archive dictionary with `"transfers"` and `"transfer_log"` aliased in memory to the same `Vector{TransferRecord}` without duplicating data on disk.
 
-    - checkpoint_data: dictionary containing saved state arrays and progression parameters
+# Throws
+- `ArgumentError`: If `checkpoint_path` does not exist.
 """
 function load_state(checkpoint_path::AbstractString)
     isfile(checkpoint_path) ||
         throw(ArgumentError("Checkpoint file does not exist: $checkpoint_path"))
-    return JLD2.load(checkpoint_path)
+    data = JLD2.load(checkpoint_path)
+    if haskey(data, "transfers") && !haskey(data, "transfer_log")
+        data["transfer_log"] = data["transfers"]
+    elseif haskey(data, "transfer_log") && !haskey(data, "transfers")
+        data["transfers"] = data["transfer_log"]
+    end
+    return data
 end
 
 """
@@ -827,8 +834,7 @@ function save_state(
         f["marknum"] = length(state.markers)
         f["phim0"] = cfg.thermodynamics.phim0
         f["rng"] = copy(state.rng)
-        f["transfers"] = deepcopy(state.transfers)
-        f["transfer_log"] = deepcopy(state.transfers)
+        f["transfers"] = state.transfers
         f["S_vent"] = state.grids.S_vent_grid
         f["accumulators"] = copy(state.accumulators)
         clean_timer = copy(state.timer)
@@ -1344,6 +1350,28 @@ function _upgrade_reconstructed_config(raw_cfg)
 end
 
 """
+    _restore_transfer_log(data::AbstractDict, mode::Symbol) -> Vector{TransferRecord}
+
+Restore checkpoint transfer records according to the effective `transfer_log_mode`.
+
+# Arguments
+- `data::AbstractDict`: Deserialized JLD2 checkpoint dictionary.
+- `mode::Symbol`: Effective `output.transfer_log_mode` (`:summary`, `:full`, or `:none`).
+
+# Returns
+- `Vector{TransferRecord}`: Restored (and compacted or cleared) transfer log vector.
+"""
+function _restore_transfer_log(data::AbstractDict, mode::Symbol)::Vector{TransferRecord}
+    raw_transfers = haskey(data, "transfers") ? data["transfers"] : TransferRecord[]
+    if mode === :none
+        return TransferRecord[]
+    elseif mode === :summary
+        return _append_transfer_records!(TransferRecord[], raw_transfers, :summary)
+    end
+    return copy(raw_transfers)
+end
+
+"""
     load_simulation_state(path::AbstractString; force_restart_config::Bool=false, current_cfg::Union{Nothing,SimulationConfig}=nothing)
 
 Load simulation state, coordinates, and saved configuration from a schema version 2 checkpoint archive.
@@ -1520,7 +1548,7 @@ function load_simulation_state(
 
     atm = _restore_atmosphere_state(data)
 
-    transfers = haskey(data, "transfers") ? deepcopy(data["transfers"]) : TransferRecord[]
+    transfers = _restore_transfer_log(data, effective_cfg.output.transfer_log_mode)
     rng = if target_cfg !== nothing && target_cfg.solver.seed != cfg_saved.solver.seed
         @info "Restart: overriding RNG with solver.seed = $(target_cfg.solver.seed)"
         Random.MersenneTwister(target_cfg.solver.seed)
