@@ -459,4 +459,600 @@ using LinearAlgebra
         @test_throws DomainError MagmaTransportConfig(; eta_solid_floor=0.0)
         @test_throws DomainError MagmaTransportConfig(; eta_solid_floor=-1.0)
     end
+
+    @testset "Precomputed Effective Resistance Assembly (6-var and 4-var)" begin
+        # Non-square grid with anisotropic gradients discriminates x/y stencils and TEN offsets.
+        coords = GridCoordinates(6, 5; xsize=1.2e5, ysize=1.0e5)
+        Ny, Nx, Ny1, Nx1 = coords.Ny, coords.Nx, coords.Ny1, coords.Nx1
+        ETA = fill(1.0e18, Ny, Nx)
+        ETAP = fill(1.0e18, Ny1, Nx1)
+        GGG = fill(1.0e10, Ny, Nx)
+        GGGP = fill(1.0e10, Ny1, Nx1)
+        SXY0 = zeros(Ny, Nx)
+        SXX0 = zeros(Ny1, Nx1)
+        RHOX = fill(3000.0, Ny1, Nx1)
+        RHOY = fill(3000.0, Ny1, Nx1)
+        RHOFX = fill(1000.0, Ny1, Nx1)
+        RHOFY = fill(1000.0, Ny1, Nx1)
+        eta_f = 1.0e-3
+        k_perm = 1.0e-12
+        RX = [eta_f / k_perm * (1.0 + 0.1 * i + 0.25 * j) for i in 1:Ny1, j in 1:Nx1]
+        RY = [eta_f / k_perm * (1.0 + 0.2 * i + 0.15 * j) for i in 1:Ny1, j in 1:Nx1]
+        ETAPHI = fill(1.0e18, Ny1, Nx1)
+        BETAPHI = fill(1.0e-10, Ny1, Nx1)
+        PHI = [0.15 + 0.01 * i + 0.015 * j for i in 1:Ny1, j in 1:Nx1]
+        PHIX = [0.14 + 0.012 * i + 0.018 * j for i in 1:Ny1, j in 1:Nx1]
+        PHIY = [0.16 + 0.017 * i + 0.011 * j for i in 1:Ny1, j in 1:Nx1]
+        gx = zeros(Ny1, Nx1)
+        gy = fill(0.05, Ny1, Nx1)
+        pr0 = fill(1.0e6, Ny1, Nx1)
+        pf0 = fill(1.0e6, Ny1, Nx1)
+        DMP = zeros(Ny1, Nx1)
+        pr = [1.0e6 + 1.5e4 * i + 2.5e4 * j for i in 1:Ny1, j in 1:Nx1]
+        pf = [1.15e6 + 3.0e4 * i + 1.0e4 * j for i in 1:Ny1, j in 1:Nx1]
+        TEN = [4.0e4 + 5.0e3 * i + 9.0e3 * j for i in 1:Ny, j in 1:Nx]
+        KX = fill(k_perm, Ny1, Nx1)
+        KY = fill(k_perm, Ny1, Nx1)
+        dt = 1.0e9
+
+        # Evaluate raw hydrofracture resistances via shared helper and check parity with assemblers.
+        rx_raw = copy(RX)
+        ry_raw = copy(RY)
+        Erebus._fill_raw_hydrofracture_resistances!(
+            rx_raw,
+            ry_raw,
+            RX,
+            RY,
+            pr,
+            pf,
+            TEN,
+            PHIX,
+            PHIY;
+            kphim0=k_perm,
+            phim0_val=0.2,
+            phimin_val=1.0e-4,
+            kappa_frac=1.0e3,
+            gamma_frac=1.0,
+            k_frac_max=1.0e-9,
+            ramp_width=0.05,
+            rx_floor_prefactor=1.0e-5,
+        )
+
+        # 6-var parity and precomputed-mode equivalence
+        R6_ref = zeros(6 * Ny1 * Nx1)
+        rx6_ref = zeros(Ny1, Nx1)
+        ry6_ref = zeros(Ny1, Nx1)
+        L6_ref = Erebus.assemble_hydromechanical_lse!(
+            ETA,
+            ETAP,
+            GGG,
+            GGGP,
+            SXY0,
+            SXX0,
+            RHOX,
+            RHOY,
+            RHOFX,
+            RHOFY,
+            RX,
+            RY,
+            ETAPHI,
+            BETAPHI,
+            PHI,
+            gx,
+            gy,
+            pr0,
+            pf0,
+            DMP,
+            dt,
+            R6_ref;
+            coords=coords,
+            hydrofracture=true,
+            pr=pr,
+            pf=pf,
+            TEN=TEN,
+            KX=KX,
+            KY=KY,
+            PHIX=PHIX,
+            PHIY=PHIY,
+            kphim0=k_perm,
+            phim0_val=0.2,
+            ramp_width=0.05,
+            theta_frac=1.0,
+            rx_eff_out=rx6_ref,
+            ry_eff_out=ry6_ref,
+        )
+        @test isapprox(rx_raw, rx6_ref; rtol=1.0e-14)
+        @test isapprox(ry_raw, ry6_ref; rtol=1.0e-14)
+
+        rx_pre = copy(rx6_ref) .* 1.3
+        ry_pre = copy(ry6_ref) .* 1.3
+        rx_pre_copy = copy(rx_pre)
+        ry_pre_copy = copy(ry_pre)
+        R6_pre = zeros(6 * Ny1 * Nx1)
+        L6_pre = Erebus.assemble_hydromechanical_lse!(
+            ETA,
+            ETAP,
+            GGG,
+            GGGP,
+            SXY0,
+            SXX0,
+            RHOX,
+            RHOY,
+            RHOFX,
+            RHOFY,
+            RX,
+            RY,
+            ETAPHI,
+            BETAPHI,
+            PHI,
+            gx,
+            gy,
+            pr0,
+            pf0,
+            DMP,
+            dt,
+            R6_pre;
+            coords=coords,
+            hydrofracture=true,
+            pr=pr,
+            pf=pf,
+            TEN=TEN,
+            KX=KX,
+            KY=KY,
+            PHIX=PHIX,
+            PHIY=PHIY,
+            kphim0=k_perm,
+            phim0_val=0.2,
+            ramp_width=0.05,
+            theta_frac=1.0,
+            rx_eff_out=rx_pre,
+            ry_eff_out=ry_pre,
+            use_precomputed_r_eff=true,
+        )
+        R6_man = zeros(6 * Ny1 * Nx1)
+        L6_man = Erebus.assemble_hydromechanical_lse!(
+            ETA,
+            ETAP,
+            GGG,
+            GGGP,
+            SXY0,
+            SXX0,
+            RHOX,
+            RHOY,
+            RHOFX,
+            RHOFY,
+            rx_pre_copy,
+            ry_pre_copy,
+            ETAPHI,
+            BETAPHI,
+            PHI,
+            gx,
+            gy,
+            pr0,
+            pf0,
+            DMP,
+            dt,
+            R6_man;
+            coords=coords,
+            hydrofracture=false,
+        )
+        @test isequal(rx_pre, rx_pre_copy)
+        @test isequal(ry_pre, ry_pre_copy)
+        @test isapprox(Matrix(L6_pre), Matrix(L6_man); rtol=1.0e-14, atol=1.0e-14)
+        @test isapprox(R6_pre, R6_man; rtol=1.0e-14, atol=1.0e-14)
+
+        # 4-var parity and precomputed-mode equivalence
+        R4_ref = zeros(4 * Ny1 * Nx1)
+        rx4_ref = zeros(Ny1, Nx1)
+        ry4_ref = zeros(Ny1, Nx1)
+        L4_ref = Erebus.assemble_hydromechanical_4var_lse!(
+            ETA,
+            ETAP,
+            GGG,
+            GGGP,
+            SXY0,
+            SXX0,
+            RHOX,
+            RHOY,
+            RHOFX,
+            RHOFY,
+            RX,
+            RY,
+            ETAPHI,
+            BETAPHI,
+            PHI,
+            gx,
+            gy,
+            pr0,
+            pf0,
+            DMP,
+            dt,
+            R4_ref;
+            coords=coords,
+            hydrofracture=true,
+            pr=pr,
+            pf=pf,
+            TEN=TEN,
+            KX=KX,
+            KY=KY,
+            PHIX=PHIX,
+            PHIY=PHIY,
+            kphim0=k_perm,
+            phim0_val=0.2,
+            ramp_width=0.05,
+            theta_frac=1.0,
+            rx_eff_out=rx4_ref,
+            ry_eff_out=ry4_ref,
+        )
+        @test isapprox(rx_raw, rx4_ref; rtol=1.0e-14)
+        @test isapprox(ry_raw, ry4_ref; rtol=1.0e-14)
+
+        R4_pre = zeros(4 * Ny1 * Nx1)
+        L4_pre = Erebus.assemble_hydromechanical_4var_lse!(
+            ETA,
+            ETAP,
+            GGG,
+            GGGP,
+            SXY0,
+            SXX0,
+            RHOX,
+            RHOY,
+            RHOFX,
+            RHOFY,
+            RX,
+            RY,
+            ETAPHI,
+            BETAPHI,
+            PHI,
+            gx,
+            gy,
+            pr0,
+            pf0,
+            DMP,
+            dt,
+            R4_pre;
+            coords=coords,
+            hydrofracture=true,
+            pr=pr,
+            pf=pf,
+            TEN=TEN,
+            KX=KX,
+            KY=KY,
+            PHIX=PHIX,
+            PHIY=PHIY,
+            kphim0=k_perm,
+            phim0_val=0.2,
+            ramp_width=0.05,
+            theta_frac=1.0,
+            rx_eff_out=rx_pre,
+            ry_eff_out=ry_pre,
+            use_precomputed_r_eff=true,
+        )
+        R4_man = zeros(4 * Ny1 * Nx1)
+        L4_man = Erebus.assemble_hydromechanical_4var_lse!(
+            ETA,
+            ETAP,
+            GGG,
+            GGGP,
+            SXY0,
+            SXX0,
+            RHOX,
+            RHOY,
+            RHOFX,
+            RHOFY,
+            rx_pre_copy,
+            ry_pre_copy,
+            ETAPHI,
+            BETAPHI,
+            PHI,
+            gx,
+            gy,
+            pr0,
+            pf0,
+            DMP,
+            dt,
+            R4_man;
+            coords=coords,
+            hydrofracture=false,
+        )
+        @test isequal(rx_pre, rx_pre_copy)
+        @test isapprox(Matrix(L4_pre), Matrix(L4_man); rtol=1.0e-14, atol=1.0e-14)
+        @test isapprox(R4_pre, R4_man; rtol=1.0e-14, atol=1.0e-14)
+
+        # Missing rx_eff_out / ry_eff_out throws ArgumentError under use_precomputed_r_eff=true.
+        @test_throws ArgumentError Erebus.assemble_hydromechanical_lse!(
+            ETA,
+            ETAP,
+            GGG,
+            GGGP,
+            SXY0,
+            SXX0,
+            RHOX,
+            RHOY,
+            RHOFX,
+            RHOFY,
+            RX,
+            RY,
+            ETAPHI,
+            BETAPHI,
+            PHI,
+            gx,
+            gy,
+            pr0,
+            pf0,
+            DMP,
+            dt,
+            R6_pre;
+            coords=coords,
+            hydrofracture=true,
+            use_precomputed_r_eff=true,
+        )
+        @test_throws ArgumentError Erebus.assemble_hydromechanical_4var_lse!(
+            ETA,
+            ETAP,
+            GGG,
+            GGGP,
+            SXY0,
+            SXX0,
+            RHOX,
+            RHOY,
+            RHOFX,
+            RHOFY,
+            RX,
+            RY,
+            ETAPHI,
+            BETAPHI,
+            PHI,
+            gx,
+            gy,
+            pr0,
+            pf0,
+            DMP,
+            dt,
+            R4_pre;
+            coords=coords,
+            hydrofracture=true,
+            use_precomputed_r_eff=true,
+        )
+
+        # 4-var workspace fallback supplies rx_eff / ry_eff without throwing.
+        ws4 = HydromechanicalLSEWorkspace(coords; dof_per_node=4)
+        ws4.rx_eff .= rx_pre_copy
+        ws4.ry_eff .= ry_pre_copy
+        R4_ws = zeros(4 * Ny1 * Nx1)
+        L4_ws = Erebus.assemble_hydromechanical_4var_lse!(
+            ETA,
+            ETAP,
+            GGG,
+            GGGP,
+            SXY0,
+            SXX0,
+            RHOX,
+            RHOY,
+            RHOFX,
+            RHOFY,
+            RX,
+            RY,
+            ETAPHI,
+            BETAPHI,
+            PHI,
+            gx,
+            gy,
+            pr0,
+            pf0,
+            DMP,
+            dt,
+            R4_ws;
+            coords=coords,
+            hydrofracture=true,
+            workspace=ws4,
+            use_precomputed_r_eff=true,
+        )
+        @test isapprox(Matrix(L4_ws), Matrix(L4_man); rtol=1.0e-14, atol=1.0e-14)
+        @test isequal(ws4.rx_eff, rx_pre_copy)
+    end
+
+    @testset "Coupled Hydrofracture-Plasticity Anderson Loop (6-var, 4-var, dt-cut, Venting)" begin
+        function run_coupled_hf_case(;
+            darcy_elim::Bool=false,
+            dt::Float64=2.0e4,
+            max_iter::Int=200,
+            venting::Bool=false,
+            cold_lid::Bool=false,
+            ramp_width::Float64=0.0,
+        )
+            cfg = override_config(
+                load_config(
+                    joinpath(@__DIR__, "..", "configs", "hydrothermal_benchmark.toml")
+                ),
+                Dict{String,Any}(
+                    "grid.Nx" => 9,
+                    "grid.Ny" => 9,
+                    "solver.darcy_elimination" => darcy_elim,
+                    "solver.max_plastic_iterations" => max_iter,
+                    "solver.anderson_depth" => 5,
+                    "poroelasticity.hydrofracture" => true,
+                    "poroelasticity.ramp_width" => ramp_width,
+                    "poroelasticity.theta_frac" => 1.0,
+                    "venting.active" => venting,
+                ),
+            )
+            state, coords, ws, _, _ = init_simulation(cfg)
+            Erebus.prepare_step_ambient!(state, coords, cfg, ws)
+            xc, yc = state.accumulators.xcenter, state.accumulators.ycenter
+            rp = state.accumulators.rplanet
+            for m in 1:length(state.markers)
+                if state.markers.core.tm[m] != 3
+                    if cold_lid
+                        r = hypot(
+                            state.markers.core.xm[m] - xc, state.markers.core.ym[m] - yc
+                        )
+                        state.markers.core.tkm[m] = r < 0.7 * rp ? 350.0 : 180.0
+                    else
+                        state.markers.core.tkm[m] = 350.0
+                    end
+                end
+            end
+            Erebus.radiogenic_heating!(state, coords, cfg)
+            Erebus.snapshot_radiogenic_step_start!(ws, state, cfg)
+            Erebus.interpolate_markers_to_grid!(
+                state,
+                coords,
+                cfg;
+                p2m_workspace=ws.p2m,
+                thread_buffers=ws.thread_buffers,
+                interp_arrays=ws.interp_arrays,
+            )
+            Erebus.solve_gravity!(state, coords, cfg; F_grav=ws.F_grav, RP=ws.RP, SP=ws.SP)
+            Erebus.apply_surface_radiation!(state, coords, cfg)
+            Erebus.snapshot_step_start_inventories!(ws, state, cfg)
+            Erebus.solve_stokes_darcy!(
+                state, coords, cfg, ws; titer=1, dt_step_initial=state.dt
+            )
+            Erebus.update_step_start_pressures!(state)
+            state.timestep = 2
+            state.dt = dt
+            g = state.grids
+            fill!(g.TEN, 5.0e4)
+            fill!(g.COH, 2.0e5)
+            g.pf0[5, 5] = g.pr0[5, 5] + 5.0e4 + 2.0e5
+            g.pf .= g.pf0
+            g.pr .= g.pr0
+            res = Erebus.solve_stokes_darcy!(
+                state, coords, cfg, ws; titer=1, dt_step_initial=state.dt
+            )
+            Erebus._evaluate_raw_hf_resistances!(ws, g, cfg)
+            dlnR = Erebus.hydrofracture_resistance_residual(
+                ws.hydromech.rx_raw,
+                ws.hydromech.ry_raw,
+                ws.hydromech.rx_eff,
+                ws.hydromech.ry_eff,
+                g.RX,
+                g.RY,
+            )
+            return res, state, ws, cfg, dlnR
+        end
+
+        # Direct dispatch checks for _use_coupled_hf_anderson across all 4 gate conditions.
+        cfg_base = load_config(
+            joinpath(@__DIR__, "..", "configs", "hydrothermal_benchmark.toml")
+        )
+        @test Erebus._use_coupled_hf_anderson(
+            override_config(
+                cfg_base,
+                Dict{String,Any}(
+                    "poroelasticity.hydrofracture" => true,
+                    "poroelasticity.theta_frac" => 1.0,
+                    "solver.anderson_depth" => 5,
+                ),
+            ),
+            true,
+        )
+        @test !Erebus._use_coupled_hf_anderson(
+            override_config(
+                cfg_base, Dict{String,Any}("poroelasticity.hydrofracture" => false)
+            ),
+            true,
+        )
+        @test !Erebus._use_coupled_hf_anderson(
+            override_config(
+                cfg_base, Dict{String,Any}("poroelasticity.hydrofracture" => true)
+            ),
+            false,
+        )
+        @test !Erebus._use_coupled_hf_anderson(
+            override_config(cfg_base, Dict{String,Any}("solver.anderson_depth" => 0)), true
+        )
+        @test !Erebus._use_coupled_hf_anderson(
+            override_config(cfg_base, Dict{String,Any}("poroelasticity.theta_frac" => 0.5)),
+            true,
+        )
+
+        # 6-var and 4-var both take the coupled HF path (beta_r = 0.2) and match within yield tolerance.
+        r6, s6, ws6, _, dlnR6 = run_coupled_hf_case(; darcy_elim=false)
+        r4, s4, ws4, _, dlnR4 = run_coupled_hf_case(; darcy_elim=true)
+        @test r6.plastic_converged
+        @test r4.plastic_converged
+        @test dlnR6 < 0.05
+        @test dlnR4 < 0.05
+        @test 1 <= ws6.anderson.ncol <= 5
+        @test 1 <= ws4.anderson.ncol <= 5
+        @test isapprox(ws6.anderson.beta[end], 0.2; atol=1.0e-15, rtol=0.0)
+        @test isapprox(ws4.anderson.beta[end], 0.2; atol=1.0e-15, rtol=0.0)
+        @test isapprox(s6.grids.pr, s4.grids.pr; rtol=1.0e-3, atol=200.0)
+        @test isapprox(s6.grids.pf, s4.grids.pf; rtol=1.0e-3, atol=200.0)
+        @test isapprox(s6.grids.vx, s4.grids.vx; rtol=2.0e-2, atol=1.0e-8)
+        @test isapprox(s6.grids.vy, s4.grids.vy; rtol=2.0e-2, atol=1.0e-8)
+
+        # Mid-pass dt reduction resets Anderson cleanly and converges without dt collapse.
+        r_dt, s_dt, _, _, dlnR_dt = run_coupled_hf_case(; dt=1.0e13, ramp_width=0.05)
+        @test r_dt.plastic_converged
+        @test 1.0e3 <= s_dt.dt < 1.0e13
+        @test dlnR_dt < 0.05
+
+        # Non-converged exit matches exact max(YERRNOD[n], yerrmax * dlnR / 0.05) with consistent state.
+        r_nc, _, ws_nc, cfg_nc, dlnR_nc = run_coupled_hf_case(; max_iter=2)
+        @test !r_nc.plastic_converged
+        @test r_nc.n_plastic_passes == 2
+        @test isapprox(
+            r_nc.last_plastic_residual,
+            max(ws_nc.YERRNOD[2], cfg_nc.solver.yerrmax * (dlnR_nc / 0.05));
+            rtol=1.0e-12,
+            atol=1.0e-9,
+        )
+
+        # Cold-lid venting with coupled hydrofracture converges cleanly and refreshes S_vent_grid.
+        r_v, s_v, _, cfg_v, dlnR_v = run_coupled_hf_case(;
+            venting=true, cold_lid=true, ramp_width=0.05
+        )
+        @test r_v.plastic_converged
+        @test dlnR_v < 0.05
+        @test all(isfinite, s_v.grids.S_vent_grid)
+        S_vent_actual = copy(s_v.grids.S_vent_grid)
+        coords_v = GridCoordinates(
+            cfg_v.grid.Nx, cfg_v.grid.Ny; xsize=cfg_v.grid.xsize, ysize=cfg_v.grid.ysize
+        )
+        Erebus._refresh_venting_rate!(s_v, coords_v, cfg_v)
+        @test isapprox(S_vent_actual, s_v.grids.S_vent_grid; rtol=1.0e-14, atol=0.0)
+        @test 1.0e-13 < maximum(S_vent_actual) < 1.0e-6
+
+        # Direct unit checks of _hf_anderson_pass_update!: finalize under adjustment_ok, dt-cut reset, dlnR stall.
+        r_floor_u = Erebus._start_hf_anderson!(ws6, s6, cfg_nc)
+        cf_u = Erebus._start_plastic_cycle!(s6.grids, cfg_nc, ws6; pore_water=true)
+        s6.grids.ETA5 .= 0.5 .* s6.grids.ETA0
+        s6.grids.YNY5 .= 1
+        ws6.YERRNOD[1] = 10.0
+        # adjustment_ok=true with large dlnR still finalizes ETA5/YNY5 and records merit dominated by dlnR.
+        @test !Erebus._hf_anderson_pass_update!(
+            ws6, cf_u, s6, cfg_nc, 1, true, 0.5, r_floor_u; hf_tol=0.05
+        )
+        @test isapprox(ws6.anderson.best, 10.0; rtol=1.0e-12)
+        # dt-cut resets history columns, best merit, and stall counter without stopping.
+        ws6.anderson.nstall = 3
+        s6.dt *= 0.5
+        @test !Erebus._hf_anderson_pass_update!(
+            ws6, cf_u, s6, cfg_nc, 2, false, 0.5, r_floor_u; hf_tol=0.05
+        )
+        @test ws6.anderson.ncol == 0
+        @test ws6.anderson.nstall == 0
+        @test isinf(ws6.anderson.best)
+        # dlnR-dominated stagnation triggers the stall stop at plastic_stall_passes.
+        cfg_stall = override_config(
+            cfg_nc,
+            Dict{String,Any}(
+                "solver.plastic_stall_passes" => 10, "solver.yerrmax" => 1.0e6
+            ),
+        )
+        ws6.YERRNOD[1:12] .= 1.0
+        stopped_pass = 0
+        for p in 1:12
+            if Erebus._hf_anderson_pass_update!(
+                ws6, cf_u, s6, cfg_stall, p, false, 0.4, r_floor_u; hf_tol=0.05
+            )
+                stopped_pass = p
+                break
+            end
+        end
+        @test stopped_pass == 11
+    end
 end

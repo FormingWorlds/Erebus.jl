@@ -215,6 +215,8 @@ mutable struct HydromechanicalLSEWorkspace
     ry_eff::Matrix{Float64}
     rx_eff_prev::Matrix{Float64}
     ry_eff_prev::Matrix{Float64}
+    rx_raw::Matrix{Float64}
+    ry_raw::Matrix{Float64}
     pf_prev_iter::Matrix{Float64}
     dry_nodes::Matrix{Bool}
 
@@ -233,6 +235,8 @@ mutable struct HydromechanicalLSEWorkspace
             false,
             UInt64(0),
             dof_val,
+            zeros(Float64, Ny1_val, Nx1_val),
+            zeros(Float64, Ny1_val, Nx1_val),
             zeros(Float64, Ny1_val, Nx1_val),
             zeros(Float64, Ny1_val, Nx1_val),
             zeros(Float64, Ny1_val, Nx1_val),

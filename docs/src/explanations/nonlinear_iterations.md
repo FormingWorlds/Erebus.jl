@@ -32,25 +32,23 @@ If the plastic loop exceeds its iteration cap, stalls, or enters a repeating lim
 Why do plain Picard iterations oscillate when brittle-plastic yielding and tensile hydrofracturing operate together?
 Drucker-Prager shear yielding switches corner nodes between intact and yielded viscosities while hydrofracturing switches Darcy faces between tight and fractured permeabilities, creating two-state cycles.
 
-Type-II Anderson acceleration damps those oscillations and cuts failed Stokes-Darcy calls by combining the last $m$ fixed-point iterates ($m = 5$ by default) through a weighted least-squares QR projection ([Walker and Ni, 2011](../reference/bibliography.md#Numerical-Methods-for-Nonlinear-Iterations); [Both et al., 2019](../reference/bibliography.md#Numerical-Methods-for-Nonlinear-Iterations)):
+Type-II Anderson acceleration suppresses those oscillations by combining the last $m$ fixed-point iterates ($m = 5$ by default) through a column-pivoted QR least-squares projection ([Walker and Ni, 2011](../reference/bibliography.md#Numerical-Methods-for-Nonlinear-Iterations); [Both et al., 2019](../reference/bibliography.md#Numerical-Methods-for-Nonlinear-Iterations)):
 
-$$x_{k+1} = G(x_k) - \sum_{j=1}^{m_k}\gamma_j\left(\Delta x_j + \Delta f_j\right)$$
+$$x_{k+1,i} = \bar{x}_{k,i} + \mathrm{clamp}\!\left(\beta_i\,\bar{f}_{k,i},\,-c,\,c\right), \qquad \bar{x}_k = x_k - \sum_{j=1}^{m_k}\gamma_j\,\Delta x_j, \qquad \bar{f}_k = f_k - \sum_{j=1}^{m_k}\gamma_j\,\Delta f_j$$
 
-Here $x_k$ stacks interior pressures and log-yielded viscosity ratios, $G(x_k)$ is one Stokes-Darcy solve and yield update, and $f_k = G(x_k) - x_k$ is the nonlinear residual.
-Automatic physical bounds clamp every accelerated viscosity iterate within valid yield limits and fall back to a plain Picard step whenever combination weights grow ill-conditioned or the adaptive time step changes mid-pass.
+Here $x_k$ is the packed nonlinear state, $G(x_k)$ is the output of one Stokes-Darcy solve and constitutive update, $f_k = G(x_k) - x_k$ is the stationary residual, $\beta_i \in (0, 1]$ is the component damping factor, and $c > 0$ caps the damped residual correction without altering the affine combination $\bar{x}_k$.
+When hydrofracturing is inactive, the loop runs undamped ($\beta = 1$, $c = \infty$) on interior pressures and log-yielded viscosity ratios $s = \ln\min(1, \eta/\eta_0)$.
+When `poroelasticity.hydrofracture = true` with active pore water and `theta_frac = 1.0`, the loop accelerates the dimensionless coupled log-state $(\ln(\eta/\eta_0), \ln(r_x/R_x), \ln(r_y/R_y))$ using precomputed face resistances in the Stokes-Darcy matrix, strong damping on log-resistances ($\beta_\eta = 1.0$, $\beta_r = 0.2$, $c = 1.5$), and a joint exit check on both yield stress and active-face log-resistance consistency ($\max|\ln(r_\mathrm{raw}/r_\mathrm{eff})| < 0.05$).
+Automatic physical bounds clamp every accelerated viscosity and face resistance within valid limits and fall back to a damped Picard step whenever combination weights grow ill-conditioned or the adaptive time step shrinks mid-pass.
 
-!!! details "State encoding, QR safeguards, stall counter, and unasserted reference pass counts"
-    With `solver.anderson_depth = 5` (`0` or `poroelasticity.theta_frac < 1` runs plain Picard), state $x_k = (P_t, P_f, s)$ encodes $s = \ln\min(1, \eta/\eta_0)$ (resetting $s \ge -10^{-12}$ to $\eta_0$ and clamping $\eta_0 e^s$ to $[\texttt{etamin}, \max(\texttt{etamin}, \min(\texttt{etamax}, \eta_0))]$), weighted by $1/\max(\mathrm{RMS}(P), 1\;\text{Pa})$ on interior pressures and solved by column-pivoted QR.
-    Weights $\max|\gamma_j| \ge 10^3$ or non-finite states fall back to $G(x_k)$ and clear history; failing to improve $\mathrm{YERRNOD}$ for `solver.plastic_stall_passes = 1000` passes halves $\Delta t$.
-    No unit test asserts the reference hydrothermal pass counts below:
+!!! details "State encoding, QR safeguards, stall counter, and surface venting refresh"
+    With `solver.anderson_depth = 5` (`0` or `poroelasticity.theta_frac < 1` runs plain Picard), the standard path packs $x_k = (P_t, P_f, s)$ with $s = \ln\min(1, \eta/\eta_0)$ (resetting $s \ge -10^{-12}$ to $\eta_0$ and clamping $\eta_0 e^s$ to $[\texttt{etamin}, \max(\texttt{etamin}, \min(\texttt{etamax}, \eta_0))]$), weighted by $1/\max(\mathrm{RMS}(P), 1\;\text{Pa})$ on interior pressures.
+    The coupled hydrofracture path packs $x_k = (\ln(\eta/\eta_0), \ln(r_x/R_x), \ln(r_y/R_y))$ over active internal Darcy faces with uniform least-squares weights, initializes pass 1 with one damped resistance step from pre-solve pressures, caps every coupled component correction (`ETA`, `rx_eff`, `ry_eff`) at $c = 1.5$, enforces exact face bounds $[r_\mathrm{floor}, \max(R_0, r_\mathrm{floor})]$ ($r_\mathrm{floor} = \texttt{rx\_floor\_prefactor}/\texttt{k\_frac\_max}$), and requires both $\mathrm{YERRNOD} < \texttt{yerrmax}$ and $\Delta\ln r < 0.05$ to exit.
+    In both paths, weights $\max|\gamma_j| \ge 10^3$ or non-finite states fall back to the Picard update (damped when $\beta < 1$ or $c < \infty$) and clear history; a mid-pass $\Delta t$ cut resets the history and stall counter, and the coupled path still applies one damped Picard update to the coupled state before the next pass.
+    Failing to lower the convergence merit ($\mathrm{YERRNOD}$ in the standard path, or $\max(\mathrm{YERRNOD}/\texttt{yerrmax}, \Delta\ln r / 0.05)$ in the coupled hydrofracture path) by a relative $10^{-12}$ over `solver.plastic_stall_passes = 1000` passes ends the loop and triggers snapshot rollback and $\Delta t$ halving.
+    When `venting.active = true`, surface venting evaluates from the previous-pass pressures inside the linear solve (outside the inner convergence residual) and refreshes from the converged pressures immediately on exit (`_refresh_venting_rate!`).
 
-    | Hydrothermal reference case | Depth `0` / `5` failed calls | Depth `0` / `5` plastic passes | Simulated time |
-    |:---|:---|:---|:---|
-    | `hydrothermal_benchmark` (400 steps) | `104` / `23` | `57,059` / `110,339` | `0.02535` / `0.02904 Myr` |
-    | `hydrothermal_reaction_on_64` (200 steps) | `44` / `31` | `85,433` / `125,186` | `1.601402` / `1.601476 Myr` |
-    | `hydrothermal_reaction_on_128` (200 steps) | stops at step 110 / `16` | `-` / `56,077` | `-` / `1.60144 Myr` |
-
-**Where this is checked.** `test/test_numerics.jl` and `test/test_simulation_modular_steps.jl`.
+**Where this is checked.** `test/test_numerics.jl`, `test/test_hydrofracture_stability.jl`, and `test/test_simulation_modular_steps.jl`.
 
 ---
 

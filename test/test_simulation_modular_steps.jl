@@ -970,11 +970,38 @@ using Erebus
         r0, _, _ = overpressure_case(0)
         @test !r0.plastic_converged
         @test 1 < r0.n_plastic_passes < 200
-        r5, s5, _ = overpressure_case(5)
+        r5, s5, ws5, cfg5 = overpressure_case(5)
         @test r5.plastic_converged
         @test r5.n_plastic_passes < 200
-        # The accepted state keeps viscosity and yield flags consistent.
+        # Anderson mixing actually fired and face resistances match the post-solve pressures.
+        @test 1 <= ws5.anderson.ncol <= 5
         g = s5.grids
+        rx_check = copy(g.RX)
+        ry_check = copy(g.RY)
+        Erebus._fill_raw_hydrofracture_resistances!(
+            rx_check,
+            ry_check,
+            g.RX,
+            g.RY,
+            g.pr,
+            g.pf,
+            g.TEN,
+            g.PHIX,
+            g.PHIY;
+            kphim0=cfg5.materials.kphim0,
+            phim0_val=cfg5.thermodynamics.phim0,
+            phimin_val=cfg5.poroelasticity.phimin,
+            kappa_frac=cfg5.poroelasticity.kappa_frac,
+            gamma_frac=cfg5.poroelasticity.gamma_frac,
+            k_frac_max=cfg5.poroelasticity.k_frac_max,
+            ramp_width=cfg5.poroelasticity.ramp_width,
+            rx_floor_prefactor=cfg5.poroelasticity.rx_floor_prefactor,
+        )
+        dlnR_op = Erebus.hydrofracture_resistance_residual(
+            rx_check, ry_check, ws5.hydromech.rx_eff, ws5.hydromech.ry_eff, g.RX, g.RY
+        )
+        @test dlnR_op < 0.05
+        # The accepted state keeps viscosity and yield flags consistent.
         @test !any(g.ETA .> g.ETA0 .* (1.0 + 1.0e-12))
         @test !any((g.ETA .< g.ETA0 .* (1.0 - 1.0e-12)) .& (g.YNY .== 0))
 
