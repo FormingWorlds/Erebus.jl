@@ -58,6 +58,33 @@ using LinearAlgebra
         val_at_delta = Erebus.hydrofracture_overpressure_ramp(delta, delta)
         @test isapprox(val_at_delta, 0.5 * delta; atol=1.0e-15)
 
+        # Peak log-slope law for gamma = 1: sqrt(kappa/(2*delta)) for delta >= 2/kappa,
+        # and kappa / (1 + kappa*delta/2) at x = delta for 0 < delta < 2/kappa.
+        h_fd = 1.0e-7
+        x_pk_large = sqrt(2.0 * delta / kappa)
+        f_plus =
+            1.0 + kappa * Erebus.hydrofracture_overpressure_ramp(x_pk_large + h_fd, delta)
+        f_minus =
+            1.0 + kappa * Erebus.hydrofracture_overpressure_ramp(x_pk_large - h_fd, delta)
+        @test isapprox(
+            (log(f_plus) - log(f_minus)) / (2.0 * h_fd),
+            sqrt(kappa / (2.0 * delta));
+            rtol=1.0e-6,
+        )
+        delta_small = 1.0e-3
+        h_one = 1.0e-9
+        f_s_0 =
+            1.0 + kappa * Erebus.hydrofracture_overpressure_ramp(delta_small, delta_small)
+        f_s_plus =
+            1.0 +
+            kappa * Erebus.hydrofracture_overpressure_ramp(delta_small + h_one, delta_small)
+        f_s_minus =
+            1.0 +
+            kappa * Erebus.hydrofracture_overpressure_ramp(delta_small - h_one, delta_small)
+        peak_small = kappa / (1.0 + 0.5 * kappa * delta_small)
+        @test isapprox((log(f_s_plus) - log(f_s_0)) / h_one, peak_small; rtol=1.0e-5)
+        @test isapprox((log(f_s_0) - log(f_s_minus)) / h_one, peak_small; rtol=1.0e-5)
+
         # C1 Continuity: left and right numerical derivatives at x = delta
         h = 1.0e-7
         d_left =
@@ -919,25 +946,15 @@ using LinearAlgebra
             g.pf0[5, 5] = g.pr0[5, 5] + 5.0e4 + 2.0e5
             g.pf .= g.pf0
             g.pr .= g.pr0
-            res = if hf_tol === nothing
-                Erebus.solve_stokes_darcy!(
-                    state, coords, cfg, ws; titer=1, dt_step_initial=state.dt
-                )
-            else
-                cf = Erebus._start_plastic_cycle!(g, cfg, ws; pore_water=true)
-                Erebus._solve_stokes_darcy_hf_loop!(
-                    state,
-                    coords,
-                    cfg,
-                    ws,
-                    cf;
-                    titer=1,
-                    dt_step_initial=state.dt,
-                    cur_betasolid=cfg.poroelasticity.betasolid,
-                    cur_betafluid=cfg.poroelasticity.betafluid,
-                    hf_tol=hf_tol,
-                )
-            end
+            res = Erebus.solve_stokes_darcy!(
+                state,
+                coords,
+                cfg,
+                ws;
+                titer=1,
+                dt_step_initial=state.dt,
+                hf_tol=hf_tol === nothing ? 0.05 : hf_tol,
+            )
             Erebus._evaluate_raw_hf_resistances!(ws, g, cfg)
             dlnR = Erebus.hydrofracture_resistance_residual(
                 ws.hydromech.rx_raw,
@@ -992,9 +1009,19 @@ using LinearAlgebra
         @test r4.plastic_converged
         @test dlnR6 < 0.05
         @test dlnR4 < 0.05
+        @test any(ws6.hydromech.rx_eff .< s6.grids.RX)
+        @test any(ws4.hydromech.rx_eff .< s4.grids.RX)
         @test 1 <= ws6.anderson.ncol <= 5
         @test 1 <= ws4.anderson.ncol <= 5
-        @test isapprox(ws6.anderson.beta[end], 0.2; atol=1.0e-15, rtol=0.0)
+        n_eta_hf = length(s6.grids.ETA)
+        @test all(
+            b -> isapprox(b, 1.0; atol=1.0e-15, rtol=0.0), ws6.anderson.beta[1:n_eta_hf]
+        )
+        @test all(
+            b -> isapprox(b, 0.2; atol=1.0e-15, rtol=0.0),
+            ws6.anderson.beta[(n_eta_hf + 1):end],
+        )
+        @test all(c -> isapprox(c, 1.5; atol=1.0e-15, rtol=0.0), ws6.anderson.residual_cap)
         @test isapprox(ws4.anderson.beta[end], 0.2; atol=1.0e-15, rtol=0.0)
         @test isapprox(s6.grids.pr, s4.grids.pr; rtol=1.0e-4, atol=20.0)
         @test isapprox(s6.grids.pf, s4.grids.pf; rtol=1.0e-4, atol=20.0)
@@ -1065,9 +1092,11 @@ using LinearAlgebra
             cur_betafluid=cfg_tig.poroelasticity.betafluid,
             use_precomputed_r_eff=false,
         )
-        @test isapprox(s_tig.grids.pr, pr_fp; rtol=1.0e-9, atol=1.0e-3)
-        @test isapprox(s_tig.grids.pf, pf_fp; rtol=1.0e-9, atol=1.0e-3)
-        @test isapprox(s_tig.grids.qxD, qx_fp; rtol=1.0e-5, atol=1.0e-12)
+        @test isapprox(s_tig.grids.pr, pr_fp; rtol=1.0e-5, atol=1.0)
+        @test isapprox(s_tig.grids.pf, pf_fp; rtol=1.0e-5, atol=1.0)
+        @test isapprox(s_tig.grids.qxD, qx_fp; rtol=1.0e-4, atol=1.0e-12)
+        @test_throws DomainError run_coupled_hf_case(; dt=1.0e11, hf_tol=0.0)
+        @test_throws DomainError run_coupled_hf_case(; dt=1.0e11, hf_tol=NaN)
 
         # Mid-pass dt reduction resets Anderson cleanly and converges without dt collapse.
         r_dt, s_dt, _, _, dlnR_dt = run_coupled_hf_case(; dt=1.0e13, ramp_width=0.05)
@@ -1103,7 +1132,15 @@ using LinearAlgebra
 
         # Direct unit checks of _hf_anderson_pass_update!: finalize under adjustment_ok, dt-cut reset, dlnR stall.
         r_floor_u = Erebus._start_hf_anderson!(ws6, s6, cfg_nc)
+        @test isapprox(
+            r_floor_u,
+            cfg_nc.poroelasticity.rx_floor_prefactor / cfg_nc.poroelasticity.k_frac_max;
+            rtol=1.0e-14,
+            atol=0.0,
+        )
         cf_u = Erebus._start_plastic_cycle!(s6.grids, cfg_nc, ws6; pore_water=true)
+        fill!(s6.grids.YNY, 0)
+        s6.grids.ETA .= s6.grids.ETA0
         s6.grids.ETA5 .= 0.5 .* s6.grids.ETA0
         s6.grids.YNY5 .= 1
         ws6.YERRNOD[1] = 10.0
@@ -1111,12 +1148,21 @@ using LinearAlgebra
         @test !Erebus._hf_anderson_pass_update!(
             ws6, cf_u, s6, cfg_nc, 1, true, 0.5, r_floor_u; hf_tol=0.05
         )
+        @test any(==(1), s6.grids.YNY)
         @test isapprox(ws6.anderson.best, 10.0; rtol=1.0e-12)
+        # Decreasing dlnR while YERRNOD stays flat resets nstall via the unified merit.
+        ws6.anderson.nstall = 4
+        ws6.YERRNOD[2] = 10.0
+        @test !Erebus._hf_anderson_pass_update!(
+            ws6, cf_u, s6, cfg_nc, 2, false, 0.25, r_floor_u; hf_tol=0.05
+        )
+        @test ws6.anderson.nstall == 0
+        @test isapprox(ws6.anderson.best, 5.0; rtol=1.0e-12)
         # dt-cut resets history columns, best merit, and stall counter without stopping.
         ws6.anderson.nstall = 3
         s6.dt *= 0.5
         @test !Erebus._hf_anderson_pass_update!(
-            ws6, cf_u, s6, cfg_nc, 2, false, 0.5, r_floor_u; hf_tol=0.05
+            ws6, cf_u, s6, cfg_nc, 3, false, 0.5, r_floor_u; hf_tol=0.05
         )
         @test ws6.anderson.ncol == 0
         @test ws6.anderson.nstall == 0

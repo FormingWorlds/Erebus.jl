@@ -2208,7 +2208,7 @@ end # function compute_fluid_velocities!
 
 Evaluate raw unrelaxed hydrofracture-enhanced Darcy resistances (`rx_out`, `ry_out`) from
 pressures `(pr, pf)` and tensile strength `TEN` over the active internal staggered Darcy
-faces (`i in 2:(Ny1 - 1), j in 2:(Nx_val - 1)` for x-faces; `i in 2:(Ny_val - 1),
+faces (`i in 2:(Ny1 - 1), j in 2:(Nx1 - 2)` for x-faces; `i in 2:(Ny1 - 2),
 j in 2:(Nx1 - 1)` for y-faces), copying baseline `(RX, RY)` to all boundary and ghost faces.
 
 # Arguments
@@ -2217,6 +2217,12 @@ j in 2:(Nx1 - 1)` for y-faces), copying baseline `(RX, RY)` to all boundary and 
 - `pr`, `pf`: total and pore-fluid pressures at P-nodes [Pa]
 - `TEN`: rock tensile strength at basic nodes [Pa]
 - `PHIX`, `PHIY`: face porosities [-]
+- `kphim0`, `phim0_val`: reference permeability [m^2] and reference porosity [-]
+- `phimin_val`: minimum active porosity [-]
+- `kappa_frac`, `gamma_frac`: hydrofracture permeability multiplier and exponent [-]
+- `k_frac_max`: upper permeability cap [m^2]
+- `ramp_width`: C1 overpressure regularisation width [-]
+- `rx_floor_prefactor`: viscosity prefactor for resistance floor [Pa s]
 
 # Returns
 - `nothing`

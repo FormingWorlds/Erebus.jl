@@ -1512,6 +1512,13 @@ end
 
 Run the standard plastic iteration loop (plain Picard or pressure-viscosity Anderson).
 
+# Arguments
+- `state`, `coords`, `cfg`, `ws`: simulation state, coordinates, configuration, and workspaces
+- `cycle_fields`: tracked field references for periodic limit-cycle detection
+- `titer`: outer thermochemical iteration index
+- `dt_step_initial`: timestep at step entry [s]
+- `cur_betasolid`, `cur_betafluid`: active solid and fluid compressibilities [Pa^-1]
+
 # Returns
 - `NamedTuple`: `(; plastic_converged, last_plastic_residual, n_plastic_passes, dt_aphimax_step_max, n_flips_last, n_flips_step_total)`
 """
@@ -1588,8 +1595,19 @@ Run the coupled hydrofracture-plasticity loop using damped Type-II Anderson acce
 `[log(ETA/ETA0), log(rx_eff/RX), log(ry_eff/RY)]` with precomputed face resistances and
 joint yield (`YERRNOD < yerrmax`) and resistance (`dlnR < hf_tol`) convergence checks.
 
+# Arguments
+- `state`, `coords`, `cfg`, `ws`: simulation state, coordinates, configuration, and workspaces
+- `cycle_fields`: tracked field references for periodic limit-cycle detection
+- `titer`: outer thermochemical iteration index
+- `dt_step_initial`: timestep at step entry [s]
+- `cur_betasolid`, `cur_betafluid`: active solid and fluid compressibilities [Pa^-1]
+- `hf_tol`: log-resistance convergence tolerance (default `0.05`, must be finite and positive)
+
 # Returns
 - `NamedTuple`: `(; plastic_converged, last_plastic_residual, n_plastic_passes, dt_aphimax_step_max, n_flips_last, n_flips_step_total)`
+
+# Throws
+- `DomainError`: `hf_tol` is not finite and strictly positive
 """
 function _solve_stokes_darcy_hf_loop!(
     state::SimulationState,
@@ -1603,6 +1621,8 @@ function _solve_stokes_darcy_hf_loop!(
     cur_betafluid::Float64,
     hf_tol::Float64=0.05,
 )
+    (isfinite(hf_tol) && hf_tol > 0.0) ||
+        throw(DomainError(hf_tol, "hf_tol must be finite and strictly positive"))
     g = state.grids
     hm = ws.hydromech
     dt_aphimax_step_max = 0.0
@@ -1799,6 +1819,7 @@ function solve_stokes_darcy!(
     titer::Int,
     dt_step_initial::Float64,
     skip_lse_solve::Bool=false,
+    hf_tol::Float64=0.05,
 )
     g = state.grids
     g.ETA00 .= g.ETA
@@ -1856,6 +1877,7 @@ function solve_stokes_darcy!(
             dt_step_initial=dt_step_initial,
             cur_betasolid=cur_betasolid,
             cur_betafluid=cur_betafluid,
+            hf_tol=hf_tol,
         )
     else
         _solve_stokes_darcy_plastic_loop!(

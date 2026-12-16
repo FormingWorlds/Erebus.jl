@@ -903,7 +903,7 @@ Return entry `i` of a scalar or vector Anderson damping / cap parameter as `Floa
     _validate_anderson_damping(xnext, n, beta, residual_cap) -> Bool
 
 Validate `beta` (finite, in `(0, 1]`) and `residual_cap` (non-NaN, positive) for
-[`anderson_mix!`](@ref), returning `true` when the exact undamped legacy path applies
+[`anderson_mix!`](@ref), returning `true` when the exact undamped path applies
 (`beta === 1.0 && isinf(residual_cap)`).
 
 # Arguments
@@ -913,7 +913,7 @@ Validate `beta` (finite, in `(0, 1]`) and `residual_cap` (non-NaN, positive) for
 - `residual_cap`: scalar or length-`n` cap on `beta_i * fbar_i` (> 0, may be `Inf`)
 
 # Returns
-- `Bool`: `true` when the legacy undamped branch applies
+- `Bool`: `true` when the exact undamped branch applies
 
 # Throws
 - `DimensionMismatch`: vector `beta` or `residual_cap` length differs from `n`
@@ -1041,8 +1041,8 @@ function anderson_mix!(
         throw(DomainError(w, "weights must be finite and non-negative"))
     (Base.mightalias(xnext, x) || Base.mightalias(xnext, G) || Base.mightalias(xnext, w)) &&
         throw(ArgumentError("xnext must not share memory with x, G or w"))
-    legacy = _validate_anderson_damping(xnext, n, beta, residual_cap)
-    if legacy
+    undamped = _validate_anderson_damping(xnext, n, beta, residual_cap)
+    if undamped
         copyto!(xnext, G)
     else
         _anderson_damped_fallback!(xnext, x, G, beta, residual_cap)
@@ -1070,11 +1070,11 @@ function anderson_mix!(
     copyto!(h.xprev, x)
     copyto!(h.fprev, f)
     h.hasprev = true
-    return h.ncol > 0 && _anderson_apply!(xnext, x, G, h, w, beta, residual_cap, legacy)
+    return h.ncol > 0 && _anderson_apply!(xnext, x, G, h, w, beta, residual_cap, undamped)
 end
 
 """
-    _anderson_apply!(xnext, x, G, h, w, beta, residual_cap, legacy) -> Bool
+    _anderson_apply!(xnext, x, G, h, w, beta, residual_cap, undamped) -> Bool
 
 Solve the weighted least-squares problem of [`anderson_mix!`](@ref) on the columns of `h`
 and apply the update to `xnext`, which holds the fallback iterate on entry.
@@ -1088,13 +1088,13 @@ and apply the update to `xnext`, which holds the fallback iterate on entry.
     - w: least-squares weights
     - beta: damping parameter in `(0, 1]`
     - residual_cap: cap on the damped residual correction
-    - legacy: true for the undamped `G - (dX + dF) * gamma` path
+    - undamped: true for the undamped `G - (dX + dF) * gamma` path
 
 # Returns
 
     - true when the update was applied, false for the fallback step
 """
-function _anderson_apply!(xnext, x, G, h::AndersonHistory, w, beta, residual_cap, legacy)
+function _anderson_apply!(xnext, x, G, h::AndersonHistory, w, beta, residual_cap, undamped)
     m = h.ncol
     A = view(h.A, :, 1:m)
     @views @. A = w * h.dF[:, 1:m]
@@ -1109,7 +1109,7 @@ function _anderson_apply!(xnext, x, G, h::AndersonHistory, w, beta, residual_cap
         _clear_anderson_columns!(h)
         return false
     end
-    if legacy
+    if undamped
         for j in 1:m
             @views @. xnext -= gamma[j] * (h.dX[:, j] + h.dF[:, j])
         end

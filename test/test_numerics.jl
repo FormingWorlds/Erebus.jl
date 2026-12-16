@@ -2930,7 +2930,7 @@ include("test_helpers.jl")
     end
 
     @testset "Damped Type II Anderson and Log-Resistance Helpers" begin
-        # Default beta=1.0, residual_cap=Inf matches legacy branch bit-for-bit across pass 1 and pass 2+.
+        # Default beta=1.0, residual_cap=Inf matches undamped branch bit-for-bit across pass 1 and pass 2+.
         h_leg = Erebus.AndersonHistory(2, 2)
         h_def = Erebus.AndersonHistory(2, 2)
         xn_leg = zeros(2)
@@ -2942,7 +2942,7 @@ include("test_helpers.jl")
         )
         @test isequal(xn_leg, xn_def)
         @test isequal(xn_def[1], 1.0)
-        # Multi-pass legacy check exercises _anderson_apply! with ncol >= 1 against exact G - (dX+dF)*gamma.
+        # Multi-pass undamped check exercises _anderson_apply! with ncol >= 1 against exact G - (dX+dF)*gamma.
         Erebus.reset_anderson!(h_leg)
         Erebus.reset_anderson!(h_def)
         x0, G0 = [0.0, 0.0], [1.0, -2.0]
@@ -2981,13 +2981,13 @@ include("test_helpers.jl")
         xnext_exact = xb_exact + clamp.(beta_v .* fb_exact, -cap_v, cap_v)
         @test h_fb.ncol == 1
         @test isapprox(xn_fb, xnext_exact; atol=1.0e-14, rtol=0.0)
-        # Pass-2 with binding residual_cap on component 1 only (not component 2) keeps xb exact.
+        # Pass-2 with binding residual_cap on component 1 only (both + and - sides) keeps xb exact.
         h_cap = Erebus.AndersonHistory(2, 2)
         xn_cap = zeros(2)
         Erebus.anderson_mix!(
             xn_cap,
             [0.0, 0.0],
-            [2.0, 1.0],
+            [3.0, 1.0],
             h_cap,
             w2;
             beta=[1.0, 0.5],
@@ -2996,23 +2996,44 @@ include("test_helpers.jl")
         @test Erebus.anderson_mix!(
             xn_cap,
             [1.0, 0.0],
-            [5.0, 2.0],
+            [5.0, 4.0],
             h_cap,
             w2;
             beta=[1.0, 0.5],
             residual_cap=[0.5, 5.0],
         )
         dXc = [1.0, 0.0]
-        dFc = [2.0, 1.0]
-        gc = dot(dFc, [4.0, 2.0]) / dot(dFc, dFc)
+        dFc = [1.0, 3.0]
+        gc = dot(dFc, [4.0, 4.0]) / dot(dFc, dFc)
         xbc = [1.0, 0.0] - gc * dXc
-        fbc = [4.0, 2.0] - gc * dFc
-        @test isapprox(
-            xn_cap,
-            xbc + clamp.([1.0, 0.5] .* fbc, [-0.5, -5.0], [0.5, 5.0]);
-            atol=1.0e-14,
-            rtol=0.0,
+        fbc = [4.0, 4.0] - gc * dFc
+        @test isapprox(fbc[1], 2.4; atol=1.0e-14, rtol=0.0)
+        @test isapprox(fbc[2], -0.8; atol=1.0e-14, rtol=0.0)
+        @test isapprox(xn_cap, xbc + [0.5, 0.5 * fbc[2]]; atol=1.0e-14, rtol=0.0)
+        # Negative-side binding clamp on component 1 verifies two-sided clamping in _anderson_apply!.
+        h_cap_neg = Erebus.AndersonHistory(2, 2)
+        xn_cap_neg = zeros(2)
+        Erebus.anderson_mix!(
+            xn_cap_neg,
+            [0.0, 0.0],
+            [-3.0, -1.0],
+            h_cap_neg,
+            w2;
+            beta=[1.0, 0.5],
+            residual_cap=[0.5, 5.0],
         )
+        @test Erebus.anderson_mix!(
+            xn_cap_neg,
+            [1.0, 0.0],
+            [-3.0, -4.0],
+            h_cap_neg,
+            w2;
+            beta=[1.0, 0.5],
+            residual_cap=[0.5, 5.0],
+        )
+        fbc_neg = [-4.0, -4.0] - gc * [-1.0, -3.0]
+        @test isapprox(fbc_neg[1], -2.4; atol=1.0e-14, rtol=0.0)
+        @test isapprox(xn_cap_neg, xbc + [-0.5, 0.5 * fbc_neg[2]]; atol=1.0e-14, rtol=0.0)
 
         # Fixed point x = G(x) stays invariant even with non-empty history.
         h_fp = Erebus.AndersonHistory(2, 2)
@@ -3163,12 +3184,26 @@ include("test_helpers.jl")
             ),
             0.0,
         )
-        # Non-finite raw resistance on an active face returns Inf rather than masking NaN.
+        # Non-finite raw or current resistance on any active x- or y-face returns Inf.
         RX_nan = copy(RX_raw)
         RX_nan[2, 3] = NaN
         @test isinf(
             Erebus.hydrofracture_resistance_residual(
                 RX_nan, RY_raw, RX_cur, RY_cur, RX_base, RY_base
+            ),
+        )
+        RY_nan = copy(RY_raw)
+        RY_nan[2, 2] = NaN
+        @test isinf(
+            Erebus.hydrofracture_resistance_residual(
+                RX_raw, RY_nan, RX_cur, RY_cur, RX_base, RY_base
+            ),
+        )
+        RX_cur_bad = copy(RX_cur)
+        RX_cur_bad[2, 3] = Inf
+        @test isinf(
+            Erebus.hydrofracture_resistance_residual(
+                RX_raw, RY_raw, RX_cur_bad, RY_cur, RX_base, RY_base
             ),
         )
 
