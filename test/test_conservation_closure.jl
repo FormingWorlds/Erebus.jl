@@ -637,6 +637,10 @@ using Erebus.Simulation
             )
             @test isempty(Erebus.compare_restart_configs(cfg_full, cfg_def))
             @test isempty(Erebus.compare_restart_configs(cfg_full, cfg_none))
+            cfg_grid_diff = Erebus.override_config(
+                cfg_def, Dict("grid.Nx" => cfg_def.grid.Nx + 2)
+            )
+            @test !isempty(Erebus.compare_restart_configs(cfg_def, cfg_grid_diff))
         end
 
         @testset "Unit helper _append_transfer_records! modes and generic dst" begin
@@ -670,6 +674,135 @@ using Erebus.Simulation
 
             @test_throws ArgumentError Erebus._append_transfer_records!(
                 TransferRecord[], recs, :bad_mode
+            )
+        end
+
+        @testset "Direct advance_marker_thermo_porosity_venting! redox and pore-only summary" begin
+            coords = Erebus.GridCoordinates(9, 9; xsize=20000.0, ysize=20000.0)
+            n_m = 4
+            cx = 0.5 * (coords.xp[4] + coords.xp[5])
+            cy = 0.5 * (coords.yp[4] + coords.yp[5])
+            xm = fill(cx, n_m)
+            ym = fill(cy, n_m)
+            tm = fill(Int64(1), n_m)
+            DT = zeros(Float64, coords.Ny, coords.Nx)
+            tk2 = fill(500.0, coords.Ny, coords.Nx)
+            APHI = zeros(Float64, coords.Ny, coords.Nx)
+            S_vent = fill(1.0e-6, coords.Ny, coords.Nx)
+            w3d = fill(1000.0, n_m)
+            ret_cfg = RetentionConfig(;
+                active=true, venting_drainage_active=true, chi_vent=1.0
+            )
+
+            @test_throws ArgumentError Erebus.advance_marker_thermo_porosity_venting!(
+                xm,
+                ym,
+                tm,
+                fill(500.0, n_m),
+                fill(0.25, n_m),
+                DT,
+                tk2,
+                APHI,
+                1.0e4,
+                1,
+                n_m;
+                coords=coords,
+                venting=true,
+                S_vent_grid=S_vent,
+                ret_cfg=ret_cfg,
+                w3d_m=w3d,
+                transfer_log_mode=:invalid_mode,
+            )
+
+            # Redox gas drainage (CO, CO2, CH4) + dissolved volatiles parity across modes
+            run_direct = function (mode::Symbol; with_ret::Bool=true)
+                tkm_c = fill(500.0, n_m)
+                phim_c = fill(0.25, n_m)
+                XH2O_c = fill(1.0, n_m)
+                XC_c = fill(400.0, n_m)
+                XN_c = fill(40.0, n_m)
+                XS_c = fill(600.0, n_m)
+                redox_p = (
+                    nCO_m=fill(0.05, n_m),
+                    nCO2_m=fill(0.04, n_m),
+                    nCH4_m=fill(0.03, n_m),
+                )
+                res = Erebus.advance_marker_thermo_porosity_venting!(
+                    xm,
+                    ym,
+                    tm,
+                    tkm_c,
+                    phim_c,
+                    DT,
+                    tk2,
+                    APHI,
+                    1.0e4,
+                    3,
+                    n_m;
+                    coords=coords,
+                    venting=true,
+                    S_vent_grid=S_vent,
+                    ret_cfg=with_ret ? ret_cfg : nothing,
+                    XH2Om=with_ret ? XH2O_c : nothing,
+                    XCm=with_ret ? XC_c : nothing,
+                    XNm=with_ret ? XN_c : nothing,
+                    XSm=with_ret ? XS_c : nothing,
+                    redox_props=with_ret ? redox_p : nothing,
+                    w3d_m=w3d,
+                    transfer_log_mode=mode,
+                )
+                return (
+                    res=res,
+                    phim=phim_c,
+                    XH2Om=XH2O_c,
+                    XCm=XC_c,
+                    nCO=redox_p.nCO_m,
+                    nCH4=redox_p.nCH4_m,
+                )
+            end
+
+            d_full = run_direct(:full)
+            d_sum = run_direct(:summary)
+            d_none = run_direct(:none)
+            @test length(d_full.res.records) >= 4 * 5
+            @test length(d_sum.res.records) == 5
+            @test all(r -> r.m == 0, d_sum.res.records)
+            @test isempty(d_none.res.records)
+            @test d_sum.nCO[1] < 0.05 && d_sum.nCH4[1] < 0.03
+            for d_other in (d_sum, d_none)
+                @test isapprox(d_other.phim, d_full.phim; rtol=1.0e-14)
+                @test isapprox(d_other.XH2Om, d_full.XH2Om; rtol=1.0e-14)
+                @test isapprox(d_other.XCm, d_full.XCm; rtol=1.0e-14)
+                @test isapprox(d_other.nCO, d_full.nCO; rtol=1.0e-14)
+                @test isapprox(d_other.nCH4, d_full.nCH4; rtol=1.0e-14)
+            end
+            for (ch, el) in (
+                (:pore_venting, :H),
+                (:venting, :H),
+                (:venting, :C),
+                (:venting, :N),
+                (:venting, :S),
+            )
+                f3 = sum(
+                    r.dM3 for
+                    r in d_full.res.records if r.channel === ch && r.element === el
+                )
+                s3 = sum(
+                    r.dM3 for r in d_sum.res.records if r.channel === ch && r.element === el
+                )
+                @test isapprox(s3, f3; rtol=1.0e-12)
+            end
+
+            # Pore-venting-only summary branch (vented_vols === nothing)
+            p_full = run_direct(:full; with_ret=false)
+            p_sum = run_direct(:summary; with_ret=false)
+            @test p_sum.res.vented_vols === nothing
+            @test length(p_sum.res.records) == 1
+            @test p_sum.res.records[1].channel === :pore_venting
+            @test isapprox(
+                p_sum.res.records[1].dM3,
+                sum(r.dM3 for r in p_full.res.records);
+                rtol=1.0e-12,
             )
         end
 
@@ -855,7 +988,8 @@ using Erebus.Simulation
                 st_full, _, _ = Erebus.load_simulation_state(
                     ckpt_full; current_cfg=cfg_restart_full
                 )
-                @test length(st_full.transfers) == length(r_full.transfers)
+                @test st_full.transfers == r_full.transfers
+                @test any(r -> r.m != 0, st_full.transfers)
 
                 # Restarting a :full checkpoint under :none clears transfers on load
                 cfg_restart_none = Erebus.override_config(
@@ -865,6 +999,55 @@ using Erebus.Simulation
                     ckpt_full; current_cfg=cfg_restart_none
                 )
                 @test isempty(st_none.transfers)
+
+                # Additional mode-switch restarts (:summary -> :summary, :summary -> :full, :none -> :summary)
+                ckpt_sum = joinpath(tmpdir, "summary", "output_00002.jld2")
+                ckpt_none = joinpath(tmpdir, "none", "output_00002.jld2")
+                st_s2s, _, _ = Erebus.load_simulation_state(
+                    ckpt_sum; current_cfg=cfg_restart_sum
+                )
+                @test st_s2s.transfers == r_sum.transfers
+                st_s2f, _, _ = Erebus.load_simulation_state(
+                    ckpt_sum; current_cfg=cfg_restart_full
+                )
+                @test st_s2f.transfers == r_sum.transfers
+                st_n2s, _, _ = Erebus.load_simulation_state(
+                    ckpt_none; current_cfg=cfg_restart_sum
+                )
+                @test isempty(st_n2s.transfers)
+
+                # Legacy checkpoint without transfer_log_mode upgrades to :summary and compacts on load
+                legacy_ckpt = joinpath(tmpdir, "legacy_no_mode.jld2")
+                raw_full = Erebus.JLD2.load(ckpt_full)
+                old_cfg = raw_full["cfg"]
+                out_keep = Tuple(
+                    fn for fn in fieldnames(OutputConfig) if fn !== :transfer_log_mode
+                )
+                legacy_output = NamedTuple{out_keep}(
+                    Tuple(getfield(old_cfg.output, fn) for fn in out_keep)
+                )
+                cfg_fnames = fieldnames(SimulationConfig)
+                legacy_cfg = NamedTuple{cfg_fnames}(
+                    Tuple(
+                        fn === :output ? legacy_output : getfield(old_cfg, fn) for
+                        fn in cfg_fnames
+                    ),
+                )
+                raw_full["cfg"] = legacy_cfg
+                Erebus.JLD2.jldopen(legacy_ckpt, "w") do f
+                    for (k, v) in raw_full
+                        f[k] = v
+                    end
+                end
+                st_leg, _, cfg_leg = Erebus.load_simulation_state(legacy_ckpt)
+                @test cfg_leg.output.transfer_log_mode === :summary
+                @test all(r -> r.m == 0, st_leg.transfers)
+                @test length(st_leg.transfers) == length(st_sum.transfers)
+                @test isapprox(
+                    sum(r.dM3 for r in st_leg.transfers),
+                    sum(r.dM3 for r in r_full.transfers);
+                    rtol=1.0e-12,
+                )
 
                 # load_state aliases the two keys for archives storing only "transfer_log"
                 alias_path = joinpath(tmpdir, "transfer_log_only.jld2")
