@@ -860,6 +860,7 @@ using LinearAlgebra
             venting::Bool=false,
             cold_lid::Bool=false,
             ramp_width::Float64=0.0,
+            hf_tol::Union{Float64,Nothing}=nothing,
         )
             cfg = override_config(
                 load_config(
@@ -918,9 +919,25 @@ using LinearAlgebra
             g.pf0[5, 5] = g.pr0[5, 5] + 5.0e4 + 2.0e5
             g.pf .= g.pf0
             g.pr .= g.pr0
-            res = Erebus.solve_stokes_darcy!(
-                state, coords, cfg, ws; titer=1, dt_step_initial=state.dt
-            )
+            res = if hf_tol === nothing
+                Erebus.solve_stokes_darcy!(
+                    state, coords, cfg, ws; titer=1, dt_step_initial=state.dt
+                )
+            else
+                cf = Erebus._start_plastic_cycle!(g, cfg, ws; pore_water=true)
+                Erebus._solve_stokes_darcy_hf_loop!(
+                    state,
+                    coords,
+                    cfg,
+                    ws,
+                    cf;
+                    titer=1,
+                    dt_step_initial=state.dt,
+                    cur_betasolid=cfg.poroelasticity.betasolid,
+                    cur_betafluid=cfg.poroelasticity.betafluid,
+                    hf_tol=hf_tol,
+                )
+            end
             Erebus._evaluate_raw_hf_resistances!(ws, g, cfg)
             dlnR = Erebus.hydrofracture_resistance_residual(
                 ws.hydromech.rx_raw,
@@ -979,10 +996,78 @@ using LinearAlgebra
         @test 1 <= ws4.anderson.ncol <= 5
         @test isapprox(ws6.anderson.beta[end], 0.2; atol=1.0e-15, rtol=0.0)
         @test isapprox(ws4.anderson.beta[end], 0.2; atol=1.0e-15, rtol=0.0)
-        @test isapprox(s6.grids.pr, s4.grids.pr; rtol=1.0e-3, atol=200.0)
-        @test isapprox(s6.grids.pf, s4.grids.pf; rtol=1.0e-3, atol=200.0)
-        @test isapprox(s6.grids.vx, s4.grids.vx; rtol=2.0e-2, atol=1.0e-8)
-        @test isapprox(s6.grids.vy, s4.grids.vy; rtol=2.0e-2, atol=1.0e-8)
+        @test isapprox(s6.grids.pr, s4.grids.pr; rtol=1.0e-4, atol=20.0)
+        @test isapprox(s6.grids.pf, s4.grids.pf; rtol=1.0e-4, atol=20.0)
+        @test isapprox(s6.grids.vx, s4.grids.vx; rtol=2.0e-3, atol=1.0e-10)
+        @test isapprox(s6.grids.vy, s4.grids.vy; rtol=2.0e-3, atol=1.0e-10)
+
+        # At hydrothermal dt, 6-var and 4-var match to solver precision with identical pass counts.
+        r6_h, s6_h, ws6_h, cfg_h, dlnR6_h = run_coupled_hf_case(;
+            darcy_elim=false, dt=1.0e11
+        )
+        r4_h, s4_h, ws4_h, _, dlnR4_h = run_coupled_hf_case(; darcy_elim=true, dt=1.0e11)
+        @test r6_h.plastic_converged && r4_h.plastic_converged
+        @test r6_h.n_plastic_passes == r4_h.n_plastic_passes
+        @test dlnR6_h < 0.05 && dlnR4_h < 0.05
+        @test isapprox(s6_h.grids.pr, s4_h.grids.pr; rtol=1.0e-9, atol=1.0e-4)
+        @test isapprox(s6_h.grids.pf, s4_h.grids.pf; rtol=1.0e-9, atol=1.0e-4)
+        @test isapprox(s6_h.grids.vx, s4_h.grids.vx; rtol=1.0e-8, atol=1.0e-12)
+        @test isapprox(s6_h.grids.vy, s4_h.grids.vy; rtol=1.0e-8, atol=1.0e-12)
+        @test isapprox(
+            ws6_h.hydromech.rx_eff, ws4_h.hydromech.rx_eff; rtol=1.0e-10, atol=0.0
+        )
+        @test isapprox(
+            ws6_h.hydromech.ry_eff, ws4_h.hydromech.ry_eff; rtol=1.0e-10, atol=0.0
+        )
+
+        # Flux and pressure accuracy at hf_tol = 0.05 versus a tight hf_tol = 1e-5 fixed point,
+        # plus fixed-point stationarity under one unaccelerated Picard pass.
+        r_tig, s_tig, ws_tig, cfg_tig, dlnR_tig = run_coupled_hf_case(;
+            darcy_elim=false, dt=1.0e11, hf_tol=1.0e-5
+        )
+        @test r_tig.plastic_converged
+        @test dlnR_tig < 1.0e-5
+        @test isapprox(s6_h.grids.pr, s_tig.grids.pr; rtol=1.0e-3, atol=10.0)
+        @test isapprox(s6_h.grids.pf, s_tig.grids.pf; rtol=1.0e-3, atol=10.0)
+        @test isapprox(s6_h.grids.qxD, s_tig.grids.qxD; rtol=2.0e-2, atol=1.0e-12)
+        @test isapprox(s6_h.grids.qyD, s_tig.grids.qyD; rtol=2.0e-2, atol=1.0e-12)
+        @test isapprox(s6_h.grids.vx, s_tig.grids.vx; rtol=5.0e-3, atol=1.0e-12)
+
+        pr_fp = copy(s_tig.grids.pr)
+        pf_fp = copy(s_tig.grids.pf)
+        qx_fp = copy(s_tig.grids.qxD)
+        c_tig = GridCoordinates(
+            cfg_tig.grid.Nx,
+            cfg_tig.grid.Ny;
+            xsize=cfg_tig.grid.xsize,
+            ysize=cfg_tig.grid.ysize,
+        )
+        Erebus.assemble_and_solve_hydromechanical!(
+            s_tig,
+            c_tig,
+            cfg_tig,
+            ws_tig;
+            titer=1,
+            iplast=1,
+            cur_betasolid=cfg_tig.poroelasticity.betasolid,
+            cur_betafluid=cfg_tig.poroelasticity.betafluid,
+            use_precomputed_r_eff=false,
+        )
+        Erebus.postprocess_hydromechanical_solution!(
+            s_tig,
+            c_tig,
+            cfg_tig,
+            ws_tig;
+            titer=1,
+            iplast=1,
+            dt_step_initial=s_tig.dt,
+            cur_betasolid=cfg_tig.poroelasticity.betasolid,
+            cur_betafluid=cfg_tig.poroelasticity.betafluid,
+            use_precomputed_r_eff=false,
+        )
+        @test isapprox(s_tig.grids.pr, pr_fp; rtol=1.0e-9, atol=1.0e-3)
+        @test isapprox(s_tig.grids.pf, pf_fp; rtol=1.0e-9, atol=1.0e-3)
+        @test isapprox(s_tig.grids.qxD, qx_fp; rtol=1.0e-5, atol=1.0e-12)
 
         # Mid-pass dt reduction resets Anderson cleanly and converges without dt collapse.
         r_dt, s_dt, _, _, dlnR_dt = run_coupled_hf_case(; dt=1.0e13, ramp_width=0.05)

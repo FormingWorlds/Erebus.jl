@@ -3209,5 +3209,6 @@ include("test_helpers.jl")
         )
         @test ok_z
         @test isequal(YERR_z[2], 0.0)
+        @test isequal(YERR_z[1], 999.0)
     end
 end

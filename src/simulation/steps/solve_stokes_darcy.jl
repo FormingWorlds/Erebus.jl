@@ -1318,6 +1318,37 @@ function _hf_anderson_pack!(
 end
 
 """
+    _hf_anderson_unpack_resistances!(hm, v, g, r_floor) -> nothing
+
+Unpack the log-resistance slices of `v` into `(hm.rx_eff, hm.ry_eff)` over active internal
+Darcy faces with exact physical bounds `[r_floor, max(R0, r_floor)]`.
+
+# Arguments
+- `hm`: hydromechanical workspace, `rx_eff` and `ry_eff` overwritten
+- `v`: packed log-state vector
+- `g`: grid arrays supplying `ETA`, `RX`, and `RY`
+- `r_floor`: minimum allowed hydrofractured resistance [Pa s / m^2]
+
+# Returns
+- `nothing`
+"""
+function _hf_anderson_unpack_resistances!(
+    hm::HydromechanicalLSEWorkspace, v::Vector{Float64}, g, r_floor::Float64
+)
+    n_eta = length(g.ETA)
+    n_rx = length(g.RX)
+    Ny1, Nx1 = size(g.RX)
+    ix_rng, jx_rng, iy_rng, jy_rng = active_darcy_face_ranges(Ny1, Nx1)
+    anderson_unpack_resistance!(
+        hm.rx_eff, view(v, (n_eta + 1):(n_eta + n_rx)), g.RX, r_floor, ix_rng, jx_rng
+    )
+    anderson_unpack_resistance!(
+        hm.ry_eff, view(v, (n_eta + n_rx + 1):length(v)), g.RY, r_floor, iy_rng, jy_rng
+    )
+    return nothing
+end
+
+"""
     _hf_anderson_unpack!(g, hm, v, cfg, r_floor) -> nothing
 
 Unpack coupled log-state `v` back into `(g.ETA, g.YNY, g.YNY_inv_ETA)` and
@@ -1341,9 +1372,6 @@ function _hf_anderson_unpack!(
     r_floor::Float64,
 )
     n_eta = length(g.ETA)
-    n_rx = length(g.RX)
-    Ny1, Nx1 = size(g.RX)
-    ix_rng, jx_rng, iy_rng, jy_rng = active_darcy_face_ranges(Ny1, Nx1)
     anderson_unpack_viscosity!(
         g.ETA,
         g.YNY,
@@ -1353,12 +1381,7 @@ function _hf_anderson_unpack!(
         cfg.solver.etamin,
         cfg.solver.etamax,
     )
-    anderson_unpack_resistance!(
-        hm.rx_eff, view(v, (n_eta + 1):(n_eta + n_rx)), g.RX, r_floor, ix_rng, jx_rng
-    )
-    anderson_unpack_resistance!(
-        hm.ry_eff, view(v, (n_eta + n_rx + 1):length(v)), g.RY, r_floor, iy_rng, jy_rng
-    )
+    _hf_anderson_unpack_resistances!(hm, v, g, r_floor)
     return nothing
 end
 
@@ -1410,15 +1433,7 @@ function _start_hf_anderson!(
     @inbounds for k in (n_eta + 1):n
         h.x[k] = clamp(beta_r * h.g[k], -residual_cap, residual_cap)
     end
-    Ny1, Nx1 = size(g.RX)
-    n_rx = length(g.RX)
-    ix_rng, jx_rng, iy_rng, jy_rng = active_darcy_face_ranges(Ny1, Nx1)
-    anderson_unpack_resistance!(
-        hm.rx_eff, view(h.x, (n_eta + 1):(n_eta + n_rx)), g.RX, r_floor, ix_rng, jx_rng
-    )
-    anderson_unpack_resistance!(
-        hm.ry_eff, view(h.x, (n_eta + n_rx + 1):n), g.RY, r_floor, iy_rng, jy_rng
-    )
+    _hf_anderson_unpack_resistances!(hm, h.x, g, r_floor)
     _hf_anderson_pack!(h.x, g, hm.rx_eff, hm.ry_eff, r_floor)
     return r_floor
 end
