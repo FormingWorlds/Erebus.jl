@@ -1111,7 +1111,7 @@ using JLD2
         @test_throws DomainError run_coupled_hf_case(; dt=1.0e11, hf_tol=0.0)
         @test_throws DomainError run_coupled_hf_case(; dt=1.0e11, hf_tol=NaN)
 
-        # Mid-pass dt reduction resets Anderson cleanly and converges without dt collapse.
+        # Mid-pass dt reduction resets adaptive relaxation cleanly and converges without dt collapse.
         r_dt, s_dt, _, _, dlnR_dt = run_coupled_hf_case(; dt=1.0e13, ramp_width=0.05)
         @test r_dt.plastic_converged
         @test 1.0e3 <= s_dt.dt < 1.0e13
@@ -1255,6 +1255,26 @@ using JLD2
             end
         end
         @test cyc_stopped == cfg_nc.solver.plastic_cycle_window + 1
+        # Isolated check: frozen physical fields with only step_cap or beta evolving must not trigger cycle stop.
+        for vary in (:step_cap, :beta)
+            Erebus.reset_adaptive_relax!(ws6.hf_relax)
+            cf_iso = Erebus._start_plastic_cycle!(
+                s6.grids, cfg_nc, ws6; pore_water=true, use_hf=true
+            )
+            iso_stopped = false
+            for p in 1:(cfg_nc.solver.plastic_cycle_window + 5)
+                if vary === :step_cap
+                    ws6.hf_relax.step_cap[1] = 1.0e-6 * 1.5^p
+                else
+                    ws6.hf_relax.beta[1] = 1.0e-3 * 1.25^p
+                end
+                if Erebus._plastic_cycle_stop!(ws6, cf_iso, s6, cfg_nc, p)
+                    iso_stopped = true
+                    break
+                end
+            end
+            @test !iso_stopped
+        end
         # dlnR-dominated stagnation triggers the stall stop at plastic_stall_passes.
         cfg_stall = override_config(
             cfg_nc,

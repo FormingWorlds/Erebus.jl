@@ -1470,6 +1470,18 @@ Pre-allocated state for per-component adaptive sign-flip trust-radius log-relaxa
 in the coupled hydrofracture-plasticity fixed-point loop.
 
 $(FIELDS)
+
+# Arguments
+- `n::Integer`: state vector length (`>= 0`)
+- `shrink::Real`: sign-flip damping multiplier in `(0, 1)` (default `0.65`)
+- `grow::Real`: same-sign damping multiplier `> 1` (default `1.25`)
+- `bisect_tol::Real`: minimum realized step magnitude for bracket bisection `> 0` (default `1e-12`)
+
+# Returns
+- `AdaptiveRelaxationState`
+
+# Throws
+- `DomainError`: invalid `n`, `shrink`, `grow`, or `bisect_tol`
 """
 mutable struct AdaptiveRelaxationState
     x::Vector{Float64}
@@ -1585,13 +1597,22 @@ end
 """
     _adaptive_relax_aliases(xnext, st, G) -> Bool
 
-Return `true` when `xnext` shares memory with `G` or any state/parameter buffer in `st`
-read or preserved by [`adaptive_relax_step!`](@ref) and [`adaptive_relax_commit!`](@ref).
+Return `true` when `xnext` shares memory with `G` or any read/preserved buffer in `st`,
+or when `G` shares memory with `st.f_prev` (mutated during the sweep).
+
+# Arguments
+- `xnext`: output iterate buffer
+- `st`: [`AdaptiveRelaxationState`](@ref)
+- `G`: fixed-point map evaluation buffer
+
+# Returns
+- `Bool`
 """
 @inline function _adaptive_relax_aliases(
     xnext::AbstractVector{Float64}, st::AdaptiveRelaxationState, G::AbstractVector{Float64}
 )::Bool
     return Base.mightalias(xnext, G) ||
+           Base.mightalias(G, st.f_prev) ||
            Base.mightalias(xnext, st.x) ||
            Base.mightalias(xnext, st.x_prev) ||
            Base.mightalias(xnext, st.f_prev) ||
@@ -1601,7 +1622,8 @@ read or preserved by [`adaptive_relax_step!`](@ref) and [`adaptive_relax_commit!
            Base.mightalias(xnext, st.beta_min) ||
            Base.mightalias(xnext, st.beta_max) ||
            Base.mightalias(xnext, st.cap) ||
-           Base.mightalias(xnext, st.step_cap)
+           Base.mightalias(xnext, st.step_cap) ||
+           Base.mightalias(xnext, st.same_count)
 end
 
 """
@@ -1697,9 +1719,20 @@ function adaptive_relax_step!(
         else
             sign(fk) * min(st.step_cap[j], st.beta[j] * min(abs(fk), st.cap[j]))
         end
+        trial_j = xj + step_j
+        if !isfinite(trial_j)
+            st.has_prev = false
+            st.pending = false
+            st.beta .= st.beta_init
+            st.step_cap .= st.cap
+            fill!(st.dx, 0.0)
+            fill!(st.same_count, 0)
+            copyto!(xnext, st.x)
+            return false
+        end
         st.f_prev[j] = fk
         st.x_prev[j] = xj
-        xnext[j] = xj + step_j
+        xnext[j] = trial_j
     end
     st.has_prev = true
     st.pending = true

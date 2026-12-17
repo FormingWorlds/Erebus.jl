@@ -3294,10 +3294,16 @@ include("test_helpers.jl")
         @test_throws ArgumentError Erebus.adaptive_relax_step!(st.x, st, zeros(3))
         @test_throws ArgumentError Erebus.adaptive_relax_step!(st.x_prev, st, zeros(3))
         @test_throws ArgumentError Erebus.adaptive_relax_step!(st.f_prev, st, zeros(3))
+        @test_throws ArgumentError Erebus.adaptive_relax_step!(
+            xn, st, view(st.f_prev, 3:-1:1)
+        )
+        @test_throws ArgumentError Erebus.adaptive_relax_step!(
+            reinterpret(Float64, st.same_count), st, zeros(3)
+        )
         @test_throws ArgumentError Erebus.adaptive_relax_step!(xn, st, xn)
         @test_throws ArgumentError Erebus.adaptive_relax_commit!(st)
 
-        # Non-finite G, non-finite st.x, and finite-input residual overflow all return false.
+        # Non-finite G, non-finite st.x, residual overflow, and trial overflow all return false.
         st.x .= (-1.0, -2.0, -3.0)
         @test !Erebus.adaptive_relax_step!(xn, st, [NaN, 0.0, 0.0])
         @test !st.pending && !st.has_prev
@@ -3308,6 +3314,13 @@ include("test_helpers.jl")
         st.x .= (-floatmax(), 0.0, 0.0)
         @test !Erebus.adaptive_relax_step!(xn, st, [floatmax(), 0.0, 0.0])
         @test !st.pending && !st.has_prev
+        st_ov = Erebus.AdaptiveRelaxationState(1)
+        st_ov.cap[1] = floatmax()
+        Erebus.reset_adaptive_relax!(st_ov)
+        st_ov.x[1] = 3.0 * 2.0^970
+        @test !Erebus.adaptive_relax_step!(st_ov.xn, st_ov, [floatmax()])
+        @test !st_ov.pending && !st_ov.has_prev
+        @test isequal(st_ov.xn[1], st_ov.x[1])
         st.x .= 0.0
         Erebus.reset_adaptive_relax!(st)
 

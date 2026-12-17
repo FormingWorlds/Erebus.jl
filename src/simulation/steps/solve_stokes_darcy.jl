@@ -954,11 +954,12 @@ function postprocess_hydromechanical_solution!(
 end
 
 """
-    _plastic_cycle_fields(g, cfg, ws; pore_water=true) -> (fields, scaled)
+    _plastic_cycle_fields(g, cfg, ws; pore_water=true, use_hf=false) -> (fields, scaled)
 
 State carried from one plastic pass to the next, for [`plastic_cycle_record!`](@ref).
 `fields` holds the arrays tested node by node: viscosity `g.ETA`, the yield flags `g.YNY`
-that the next pass reads, and the effective Darcy resistances when hydrofracture is on.
+that the next pass reads, the effective Darcy resistances when hydrofracture is on, and
+`ws.hf_relax.step_cap` and `ws.hf_relax.beta` when `use_hf = true`.
 `scaled` holds the solution unpacked on the grid, each array tested against its own
 scale: `g.vx`, `g.vy`, `g.pr`, and with pore water `g.pf`, `g.qxD`, `g.qyD`.
 
@@ -969,6 +970,7 @@ scale: `g.vx`, `g.vy`, `g.pr`, and with pore water `g.pf`, `g.qxD`, `g.qyD`.
     - ws: simulation workspaces
     - pore_water: keyword, `has_pore_water` of the markers; without pore water the
       fluid pressure and the Darcy fluxes are left out
+    - use_hf: keyword, include adaptive trust radii and damping weights for the coupled HF loop
 
 # Returns
 
@@ -1469,6 +1471,14 @@ end
     _hf_fields_finite(g, hm, dlnR) -> Bool
 
 Return `true` when active coupled hydrofracture-plasticity fields and `dlnR` are finite.
+
+# Arguments
+- `g`: grid arrays (`ETA`, `ETA5`, `ETA0`)
+- `hm`: hydromechanical workspace (`rx_eff`, `ry_eff`)
+- `dlnR`: log-resistance residual
+
+# Returns
+- `Bool`
 """
 function _hf_fields_finite(g, hm::HydromechanicalLSEWorkspace, dlnR::Float64)::Bool
     return isfinite(dlnR) &&
@@ -1480,7 +1490,7 @@ function _hf_fields_finite(g, hm::HydromechanicalLSEWorkspace, dlnR::Float64)::B
 end
 
 """
-    _hf_relax_pass_update!(ws, cycle_fields, state, cfg, iplast, adjustment_ok, dlnR, r_floor; hf_tol=0.05) -> Bool
+    _hf_relax_pass_update!(ws, cycle_fields, state, cfg, iplast, adjustment_ok, dlnR, r_floor; hf_tol=0.05, fields_finite=nothing) -> Bool
 
 Advance one non-converged coupled hydrofracture-plasticity pass: finalize viscosity if
 `adjustment_ok` held without resistance consistency, check cycle and unified scale-free
@@ -1497,6 +1507,7 @@ adaptive sign-flip trust-radius relaxation in coupled log-state.
 - `dlnR`: post-solve maximum `|log(r_raw / r_cur)|` over active internal Darcy faces
 - `r_floor`: minimum allowed hydrofractured resistance [Pa s / m^2]
 - `hf_tol`: log-resistance convergence tolerance (default `0.05`)
+- `fields_finite`: optional precomputed result of `_hf_fields_finite` (computed if `nothing`)
 
 # Returns
 - `Bool`: `true` when the loop must stop as not converged
@@ -1633,7 +1644,7 @@ function _solve_stokes_darcy_plastic_loop!(
 end
 
 """
-    _solve_stokes_darcy_hf_loop!(state, coords, cfg, ws, cycle_fields; titer, dt_step_initial, cur_betasolid, cur_betafluid, hf_tol=0.05, warm_hf=false)
+    _solve_stokes_darcy_hf_loop!(state, coords, cfg, ws; titer, dt_step_initial, cur_betasolid, cur_betafluid, hf_tol=0.05, warm_hf=false)
 
 Run the coupled hydrofracture-plasticity loop using per-component adaptive sign-flip
 trust-radius log-relaxation in `[log(ETA/ETA0), log(rx_eff/RX), log(ry_eff/RY)]` with
@@ -1642,7 +1653,6 @@ precomputed face resistances and joint yield (`YERRNOD < yerrmax`) and resistanc
 
 # Arguments
 - `state`, `coords`, `cfg`, `ws`: simulation state, coordinates, configuration, and workspaces
-- `cycle_fields`: tracked field references for periodic limit-cycle detection
 - `titer`: outer thermochemical iteration index
 - `dt_step_initial`: timestep at step entry [s]
 - `cur_betasolid`, `cur_betafluid`: active solid and fluid compressibilities [Pa^-1]
@@ -1659,8 +1669,7 @@ function _solve_stokes_darcy_hf_loop!(
     state::SimulationState,
     coords::GridCoordinates,
     cfg::SimulationConfig,
-    ws::SimulationWorkspaces,
-    cycle_fields;
+    ws::SimulationWorkspaces;
     titer::Int,
     dt_step_initial::Float64,
     cur_betasolid::Float64,
@@ -1930,14 +1939,12 @@ function solve_stokes_darcy!(
         ws.fractured_cells_prev[i, j] = _cell_fractured(g, i, j, pore_water)
     end
 
-    cycle_fields = _start_plastic_cycle!(g, cfg, ws; pore_water=pore_water)
     loop_res = if use_hf
         _solve_stokes_darcy_hf_loop!(
             state,
             coords,
             cfg,
-            ws,
-            cycle_fields;
+            ws;
             titer=titer,
             dt_step_initial=dt_step_initial,
             cur_betasolid=cur_betasolid,
@@ -1946,6 +1953,7 @@ function solve_stokes_darcy!(
             warm_hf=warm_hf,
         )
     else
+        cycle_fields = _start_plastic_cycle!(g, cfg, ws; pore_water=pore_water)
         _solve_stokes_darcy_plastic_loop!(
             state,
             coords,
