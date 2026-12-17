@@ -56,6 +56,41 @@ number = "0.05"
 test_name = "test_hydrofracture_stability.jl"
 
 [[entry]]
+page = "explanations/nonlinear_iterations.md"
+number = "0.65"
+test_name = "test_numerics.jl"
+
+[[entry]]
+page = "explanations/nonlinear_iterations.md"
+number = "1.25"
+test_name = "test_numerics.jl"
+
+[[entry]]
+page = "explanations/nonlinear_iterations.md"
+number = "0.5"
+test_name = "test_hydrofracture_stability.jl"
+
+[[entry]]
+page = "explanations/nonlinear_iterations.md"
+number = "0.3"
+test_name = "test_hydrofracture_stability.jl"
+
+[[entry]]
+page = "explanations/nonlinear_iterations.md"
+number = "0.6"
+test_name = "test_hydrofracture_stability.jl"
+
+[[entry]]
+page = "explanations/nonlinear_iterations.md"
+number = "1.5"
+test_name = "test_hydrofracture_stability.jl"
+
+[[entry]]
+page = "explanations/nonlinear_iterations.md"
+number = "0.05"
+test_name = "test_hydrofracture_stability.jl"
+
+[[entry]]
 page = "explanations/governing_equations.md"
 number = "2.520"
 test_name = "test_physics.jl"
