@@ -1466,6 +1466,299 @@ function hydrofracture_resistance_residual(
 end
 
 """
+Pre-allocated state for per-component adaptive sign-flip trust-radius log-relaxation
+in the coupled hydrofracture-plasticity fixed-point loop.
+
+$(FIELDS)
+"""
+mutable struct AdaptiveRelaxationState
+    x::Vector{Float64}
+    x_prev::Vector{Float64}
+    g::Vector{Float64}
+    xn::Vector{Float64}
+    f_prev::Vector{Float64}
+    dx::Vector{Float64}
+    beta::Vector{Float64}
+    beta_init::Vector{Float64}
+    beta_min::Vector{Float64}
+    beta_max::Vector{Float64}
+    cap::Vector{Float64}
+    step_cap::Vector{Float64}
+    same_count::Vector{Int}
+    shrink::Float64
+    grow::Float64
+    bisect_tol::Float64
+    has_prev::Bool
+    pending::Bool
+    best::Float64
+    nstall::Int
+    dt::Float64
+
+    function AdaptiveRelaxationState(
+        n::Integer; shrink::Real=0.65, grow::Real=1.25, bisect_tol::Real=1.0e-12
+    )
+        n >= 0 || throw(DomainError(n, "state length n must be non-negative"))
+        sh = Float64(shrink)
+        gr = Float64(grow)
+        bt = Float64(bisect_tol)
+        (isfinite(sh) && 0.0 < sh < 1.0) ||
+            throw(DomainError(shrink, "shrink must be finite and in (0, 1)"))
+        (isfinite(gr) && gr > 1.0) ||
+            throw(DomainError(grow, "grow must be finite and > 1"))
+        (isfinite(bt) && bt > 0.0) ||
+            throw(DomainError(bisect_tol, "bisect_tol must be finite and > 0"))
+        ni = Int(n)
+        return new(
+            zeros(Float64, ni),
+            zeros(Float64, ni),
+            zeros(Float64, ni),
+            zeros(Float64, ni),
+            zeros(Float64, ni),
+            zeros(Float64, ni),
+            ones(Float64, ni),
+            ones(Float64, ni),
+            fill(1.0e-3, ni),
+            ones(Float64, ni),
+            fill(1.5, ni),
+            fill(1.5, ni),
+            zeros(Int, ni),
+            sh,
+            gr,
+            bt,
+            false,
+            false,
+            Inf,
+            0,
+            NaN,
+        )
+    end
+end
+
+"""
+    reset_adaptive_relax!(st) -> st
+
+Validate per-component bounds (`0 < beta_min <= beta_init <= beta_max <= 1`, `cap > 0`)
+and reset damping, trust-radius caps, history flags, and stagnation tracking in `st`.
+
+# Arguments
+- `st`: [`AdaptiveRelaxationState`](@ref) to reset
+
+# Returns
+- `st`
+
+# Throws
+- `DomainError`: invalid entry in `beta_min`, `beta_init`, `beta_max`, or `cap`
+"""
+function reset_adaptive_relax!(st::AdaptiveRelaxationState)
+    @inbounds for j in eachindex(st.beta_min, st.beta_init, st.beta_max, st.cap)
+        bmin = st.beta_min[j]
+        binit = st.beta_init[j]
+        bmax = st.beta_max[j]
+        cj = st.cap[j]
+        (
+            isfinite(bmin) &&
+            isfinite(binit) &&
+            isfinite(bmax) &&
+            0.0 < bmin <= binit <= bmax <= 1.0
+        ) || throw(
+            DomainError(
+                (bmin, binit, bmax),
+                "damping bounds must be finite with 0 < beta_min <= beta_init <= beta_max <= 1",
+            ),
+        )
+        (isfinite(cj) && cj > 0.0) ||
+            throw(DomainError(cj, "cap entries must be finite and positive"))
+    end
+    st.beta .= st.beta_init
+    st.step_cap .= st.cap
+    fill!(st.dx, 0.0)
+    fill!(st.f_prev, 0.0)
+    fill!(st.same_count, 0)
+    st.has_prev = false
+    st.pending = false
+    st.best = Inf
+    st.nstall = 0
+    st.dt = NaN
+    return st
+end
+
+"""
+    adaptive_relax_step!(xnext, st, G) -> Bool
+
+Compute one per-component adaptive sign-flip trust-radius relaxation step from `st.x`
+toward `G`, writing the trial iterate into `xnext`.
+
+On a residual sign flip, component `j` shrinks `beta[j]` by `st.shrink` (floored at
+`beta_min[j]`). When the previous realized step `dx[j]` overshot the root
+(`|dx[j]| > bisect_tol` with `dx[j]` and `fk` of opposite sign), it bisects the bracket via
+`step = -0.5 * dx[j]` and tightens `step_cap[j]`; otherwise it halves `step_cap[j]` down to
+`min(cap[j], max(1e-8, 1e-4 * cap[j]))` and takes a capped damped step. Consecutive
+same-sign comparisons (`same_count >= 2`) expand `step_cap[j]` and `beta[j]` toward
+`cap[j]` and `beta_max[j]`.
+
+Callers must unpack `xnext`, apply physical clamps, re-pack into `st.x`, and call
+[`adaptive_relax_commit!`](@ref) before the next step.
+
+# Arguments
+- `xnext`: 1-based output iterate buffer, overwritten
+- `st`: [`AdaptiveRelaxationState`](@ref) holding current state `st.x` and per-component bounds
+- `G`: 1-based fixed-point map evaluation `G(st.x)`
+
+# Returns
+- `Bool`: `true` on a valid finite update, `false` when `G`, `st.x`, `G - st.x`, or the trial iterate has non-finite entries
+
+# Throws
+- `ArgumentError`: non-1-based indexing, `xnext` aliases `G` or an internal `st` buffer, or a prior step was not committed
+- `DimensionMismatch`: `xnext` or `G` length differs from `length(st.x)`
+"""
+function adaptive_relax_step!(
+    xnext::AbstractVector{Float64}, st::AdaptiveRelaxationState, G::AbstractVector{Float64}
+)::Bool
+    Base.require_one_based_indexing(xnext, G)
+    n = length(st.x)
+    length(xnext) == n && length(G) == n ||
+        throw(DimensionMismatch("xnext and G must match state length $n"))
+    if Base.mightalias(xnext, G) ||
+        Base.mightalias(xnext, st.x) ||
+        Base.mightalias(xnext, st.x_prev) ||
+        Base.mightalias(xnext, st.f_prev) ||
+        Base.mightalias(xnext, st.dx) ||
+        Base.mightalias(xnext, st.beta) ||
+        Base.mightalias(xnext, st.beta_init) ||
+        Base.mightalias(xnext, st.beta_min) ||
+        Base.mightalias(xnext, st.beta_max) ||
+        Base.mightalias(xnext, st.cap) ||
+        Base.mightalias(xnext, st.step_cap)
+        throw(ArgumentError("xnext must not share memory with G or internal st buffers"))
+    end
+    st.pending && throw(
+        ArgumentError("previous adaptive_relax_step! must be committed before stepping")
+    )
+    finite_ok = true
+    @inbounds for j in 1:n
+        xj = st.x[j]
+        gj = G[j]
+        if !(isfinite(xj) && isfinite(gj) && isfinite(gj - xj))
+            finite_ok = false
+            break
+        end
+    end
+    if !finite_ok
+        st.has_prev = false
+        st.pending = false
+        st.beta .= st.beta_init
+        st.step_cap .= st.cap
+        fill!(st.dx, 0.0)
+        fill!(st.same_count, 0)
+        copyto!(xnext, st.x)
+        return false
+    end
+    @inbounds for j in 1:n
+        xj = st.x[j]
+        fk = G[j] - xj
+        fp = st.f_prev[j]
+        opp_res = (fk > 0.0 && fp < 0.0) || (fk < 0.0 && fp > 0.0)
+        same_res = (fk > 0.0 && fp > 0.0) || (fk < 0.0 && fp < 0.0)
+        if st.has_prev && opp_res
+            st.same_count[j] = 0
+            st.beta[j] = max(st.beta_min[j], st.shrink * st.beta[j])
+            dxj = st.dx[j]
+            opp_dx = (dxj > 0.0 && fk < 0.0) || (dxj < 0.0 && fk > 0.0)
+            if abs(dxj) > st.bisect_tol && opp_dx
+                step_j = -0.5 * dxj
+                st.step_cap[j] = min(st.step_cap[j], abs(step_j))
+            else
+                cap_floor = min(st.cap[j], max(1.0e-8, 1.0e-4 * st.cap[j]))
+                st.step_cap[j] = max(cap_floor, 0.5 * st.step_cap[j])
+                step_j =
+                    sign(fk) * min(st.step_cap[j], st.beta[j] * min(abs(fk), st.cap[j]))
+            end
+        else
+            if st.has_prev && same_res
+                st.same_count[j] += 1
+                if st.same_count[j] >= 2
+                    st.step_cap[j] = min(st.cap[j], 1.5 * st.step_cap[j])
+                    st.beta[j] = min(st.beta_max[j], st.grow * st.beta[j])
+                end
+            elseif st.has_prev
+                st.same_count[j] = 0
+            end
+            step_j = sign(fk) * min(st.step_cap[j], st.beta[j] * min(abs(fk), st.cap[j]))
+        end
+        st.f_prev[j] = fk
+        st.x_prev[j] = xj
+        xnext[j] = xj + step_j
+    end
+    st.has_prev = true
+    st.pending = true
+    return true
+end
+
+"""
+    adaptive_relax_commit!(st) -> st
+
+Record the realized step `st.dx .= st.x .- st.x_prev` after external physical clamping
+and re-packing into `st.x`, clearing the pending step guard.
+
+# Arguments
+- `st`: [`AdaptiveRelaxationState`](@ref) with updated `st.x`
+
+# Returns
+- `st`
+
+# Throws
+- `ArgumentError`: called when no step from [`adaptive_relax_step!`](@ref) is pending
+"""
+function adaptive_relax_commit!(st::AdaptiveRelaxationState)
+    st.pending || throw(
+        ArgumentError(
+            "adaptive_relax_commit! called without a pending adaptive_relax_step!"
+        ),
+    )
+    @inbounds for j in eachindex(st.dx, st.x, st.x_prev)
+        st.dx[j] = st.x[j] - st.x_prev[j]
+    end
+    st.pending = false
+    return st
+end
+
+"""
+    adaptive_relax_stall_record!(st, merit, dt, npasses) -> Bool
+
+Count consecutive passes without at least `1e-12` relative reduction in the unified
+scale-free `merit`, resetting the best merit when `dt` changes ([`anderson_dt_changed`](@ref)).
+
+# Arguments
+- `st`: [`AdaptiveRelaxationState`](@ref) of this loop
+- `merit`: dimensionless loop merit (e.g. `max(Y / yerrmax, dlnR / hf_tol)`)
+- `dt`: active time step [s]
+- `npasses`: pass count without progress that stops the loop
+
+# Returns
+- `Bool`: `true` when `st.nstall >= npasses`
+
+# Throws
+- `DomainError`: `npasses < 1`
+"""
+function adaptive_relax_stall_record!(
+    st::AdaptiveRelaxationState, merit::Real, dt::Real, npasses::Integer
+)::Bool
+    npasses >= 1 || throw(DomainError(npasses, "npasses must be at least 1"))
+    if anderson_dt_changed(dt, st.dt)
+        st.best = Inf
+        st.nstall = 0
+    end
+    st.dt = dt
+    if merit < st.best * (1.0 - 1.0e-12)
+        st.best = merit
+        st.nstall = 0
+        return false
+    end
+    st.nstall += 1
+    return st.nstall >= npasses
+end
+
+"""
 Compare two arrays of identical sizes element-wise and fill a third array with the larger value if positive and zero otherwise.
 
 $(SIGNATURES)

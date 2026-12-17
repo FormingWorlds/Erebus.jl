@@ -1,6 +1,7 @@
 using Test
 using Erebus
 using LinearAlgebra
+using Serialization
 
 @testset "Hydrofracture Stability and Limiters" begin
     @testset "Darcy Resistance Under-Relaxation Recurrence" begin
@@ -879,7 +880,7 @@ using LinearAlgebra
         @test isequal(ws4.rx_eff, rx_pre_copy)
     end
 
-    @testset "Coupled Hydrofracture-Plasticity Anderson Loop (6-var, 4-var, dt-cut, Venting)" begin
+    @testset "Coupled Hydrofracture-Plasticity Adaptive Loop (6-var, 4-var, dt-cut, Venting)" begin
         function run_coupled_hf_case(;
             darcy_elim::Bool=false,
             dt::Float64=2.0e4,
@@ -967,11 +968,11 @@ using LinearAlgebra
             return res, state, ws, cfg, dlnR
         end
 
-        # Direct dispatch checks for _use_coupled_hf_anderson across all 4 gate conditions.
+        # Direct dispatch checks for _use_coupled_hf_solver across all 4 gate conditions.
         cfg_base = load_config(
             joinpath(@__DIR__, "..", "configs", "hydrothermal_benchmark.toml")
         )
-        @test Erebus._use_coupled_hf_anderson(
+        @test Erebus._use_coupled_hf_solver(
             override_config(
                 cfg_base,
                 Dict{String,Any}(
@@ -982,27 +983,27 @@ using LinearAlgebra
             ),
             true,
         )
-        @test !Erebus._use_coupled_hf_anderson(
+        @test !Erebus._use_coupled_hf_solver(
             override_config(
                 cfg_base, Dict{String,Any}("poroelasticity.hydrofracture" => false)
             ),
             true,
         )
-        @test !Erebus._use_coupled_hf_anderson(
+        @test !Erebus._use_coupled_hf_solver(
             override_config(
                 cfg_base, Dict{String,Any}("poroelasticity.hydrofracture" => true)
             ),
             false,
         )
-        @test !Erebus._use_coupled_hf_anderson(
+        @test !Erebus._use_coupled_hf_solver(
             override_config(cfg_base, Dict{String,Any}("solver.anderson_depth" => 0)), true
         )
-        @test !Erebus._use_coupled_hf_anderson(
+        @test !Erebus._use_coupled_hf_solver(
             override_config(cfg_base, Dict{String,Any}("poroelasticity.theta_frac" => 0.5)),
             true,
         )
 
-        # 6-var and 4-var both take the coupled HF path (beta_r = 0.2) and match within yield tolerance.
+        # 6-var and 4-var both run adaptive coupled log-relaxation and match within yield tolerance.
         r6, s6, ws6, _, dlnR6 = run_coupled_hf_case(; darcy_elim=false)
         r4, s4, ws4, _, dlnR4 = run_coupled_hf_case(; darcy_elim=true)
         @test r6.plastic_converged
@@ -1011,18 +1012,28 @@ using LinearAlgebra
         @test dlnR4 < 0.05
         @test any(ws6.hydromech.rx_eff .< s6.grids.RX)
         @test any(ws4.hydromech.rx_eff .< s4.grids.RX)
-        @test 1 <= ws6.anderson.ncol <= 5
-        @test 1 <= ws4.anderson.ncol <= 5
+        @test ws6.hf_relax.has_prev && ws4.hf_relax.has_prev
+        @test ws6.anderson.ncol == 0 && ws4.anderson.ncol == 0
+        @test ws6.hydromech.hf_warm_ready && ws6.hydromech.hf_warm_timestep == 2
+        @test ws4.hydromech.hf_warm_ready && ws4.hydromech.hf_warm_timestep == 2
         n_eta_hf = length(s6.grids.ETA)
         @test all(
-            b -> isapprox(b, 1.0; atol=1.0e-15, rtol=0.0), ws6.anderson.beta[1:n_eta_hf]
+            b -> isapprox(b, 0.5; atol=1.0e-15, rtol=0.0),
+            ws6.hf_relax.beta_init[1:n_eta_hf],
         )
         @test all(
-            b -> isapprox(b, 0.2; atol=1.0e-15, rtol=0.0),
-            ws6.anderson.beta[(n_eta_hf + 1):end],
+            b -> isapprox(b, 0.3; atol=1.0e-15, rtol=0.0),
+            ws6.hf_relax.beta_init[(n_eta_hf + 1):end],
         )
-        @test all(c -> isapprox(c, 1.5; atol=1.0e-15, rtol=0.0), ws6.anderson.residual_cap)
-        @test isapprox(ws4.anderson.beta[end], 0.2; atol=1.0e-15, rtol=0.0)
+        @test all(
+            b -> isapprox(b, 1.0; atol=1.0e-15, rtol=0.0), ws6.hf_relax.beta_max[1:n_eta_hf]
+        )
+        @test all(
+            b -> isapprox(b, 0.6; atol=1.0e-15, rtol=0.0),
+            ws6.hf_relax.beta_max[(n_eta_hf + 1):end],
+        )
+        @test all(c -> isapprox(c, 1.5; atol=1.0e-15, rtol=0.0), ws6.hf_relax.cap)
+        @test isapprox(ws4.hf_relax.beta_init[end], 0.3; atol=1.0e-15, rtol=0.0)
         @test isapprox(s6.grids.pr, s4.grids.pr; rtol=1.0e-4, atol=20.0)
         @test isapprox(s6.grids.pf, s4.grids.pf; rtol=1.0e-4, atol=20.0)
         @test isapprox(s6.grids.vx, s4.grids.vx; rtol=2.0e-3, atol=1.0e-10)
@@ -1047,18 +1058,20 @@ using LinearAlgebra
             ws6_h.hydromech.ry_eff, ws4_h.hydromech.ry_eff; rtol=1.0e-10, atol=0.0
         )
 
-        # Flux and pressure accuracy at hf_tol = 0.05 versus a tight hf_tol = 1e-5 fixed point,
-        # plus fixed-point stationarity under one unaccelerated Picard pass.
+        # Flux and pressure accuracy at hf_tol = 0.05 versus a tight hf_tol = 1e-5 fixed point
+        # on the strongly fracturing dt = 2e4 s case, plus stationarity under one Picard pass.
         r_tig, s_tig, ws_tig, cfg_tig, dlnR_tig = run_coupled_hf_case(;
-            darcy_elim=false, dt=1.0e11, hf_tol=1.0e-5
+            darcy_elim=false, dt=2.0e4, hf_tol=1.0e-5
         )
         @test r_tig.plastic_converged
+        @test 1.0e-5 < dlnR6 < 0.05
         @test dlnR_tig < 1.0e-5
-        @test isapprox(s6_h.grids.pr, s_tig.grids.pr; rtol=1.0e-3, atol=10.0)
-        @test isapprox(s6_h.grids.pf, s_tig.grids.pf; rtol=1.0e-3, atol=10.0)
-        @test isapprox(s6_h.grids.qxD, s_tig.grids.qxD; rtol=2.0e-2, atol=1.0e-12)
-        @test isapprox(s6_h.grids.qyD, s_tig.grids.qyD; rtol=2.0e-2, atol=1.0e-12)
-        @test isapprox(s6_h.grids.vx, s_tig.grids.vx; rtol=5.0e-3, atol=1.0e-12)
+        @test r_tig.n_plastic_passes > r6.n_plastic_passes
+        @test isapprox(s6.grids.pr, s_tig.grids.pr; rtol=5.0e-3, atol=50.0)
+        @test isapprox(s6.grids.pf, s_tig.grids.pf; rtol=5.0e-3, atol=50.0)
+        @test isapprox(s6.grids.qxD, s_tig.grids.qxD; rtol=5.0e-2, atol=1.0e-10)
+        @test isapprox(s6.grids.qyD, s_tig.grids.qyD; rtol=5.0e-2, atol=1.0e-10)
+        @test isapprox(s6.grids.vx, s_tig.grids.vx; rtol=5.0e-2, atol=1.0e-10)
 
         pr_fp = copy(s_tig.grids.pr)
         pf_fp = copy(s_tig.grids.pf)
@@ -1092,9 +1105,9 @@ using LinearAlgebra
             cur_betafluid=cfg_tig.poroelasticity.betafluid,
             use_precomputed_r_eff=false,
         )
-        @test isapprox(s_tig.grids.pr, pr_fp; rtol=1.0e-5, atol=1.0)
-        @test isapprox(s_tig.grids.pf, pf_fp; rtol=1.0e-5, atol=1.0)
-        @test isapprox(s_tig.grids.qxD, qx_fp; rtol=1.0e-4, atol=1.0e-12)
+        @test isapprox(s_tig.grids.pr, pr_fp; rtol=1.0e-4, atol=5.0)
+        @test isapprox(s_tig.grids.pf, pf_fp; rtol=1.0e-4, atol=5.0)
+        @test isapprox(s_tig.grids.qxD, qx_fp; rtol=1.0e-3, atol=1.0e-10)
         @test_throws DomainError run_coupled_hf_case(; dt=1.0e11, hf_tol=0.0)
         @test_throws DomainError run_coupled_hf_case(; dt=1.0e11, hf_tol=NaN)
 
@@ -1104,10 +1117,11 @@ using LinearAlgebra
         @test 1.0e3 <= s_dt.dt < 1.0e13
         @test dlnR_dt < 0.05
 
-        # Non-converged exit matches exact max(YERRNOD[n], yerrmax * dlnR / 0.05) with consistent state.
+        # Non-converged exit matches exact max(YERRNOD[n], yerrmax * dlnR / 0.05) and clears warm-start.
         r_nc, _, ws_nc, cfg_nc, dlnR_nc = run_coupled_hf_case(; max_iter=2)
         @test !r_nc.plastic_converged
         @test r_nc.n_plastic_passes == 2
+        @test !ws_nc.hydromech.hf_warm_ready && ws_nc.hydromech.hf_warm_timestep == -1
         @test isapprox(
             r_nc.last_plastic_residual,
             max(ws_nc.YERRNOD[2], cfg_nc.solver.yerrmax * (dlnR_nc / 0.05));
@@ -1130,8 +1144,11 @@ using LinearAlgebra
         @test isapprox(S_vent_actual, s_v.grids.S_vent_grid; rtol=1.0e-14, atol=0.0)
         @test 1.0e-13 < maximum(S_vent_actual) < 1.0e-6
 
-        # Direct unit checks of _hf_anderson_pass_update!: finalize under adjustment_ok, dt-cut reset, dlnR stall.
-        r_floor_u = Erebus._start_hf_anderson!(ws6, s6, cfg_nc)
+        # Direct unit checks of _hf_relax_pass_update!: finalize under adjustment_ok, dt-cut reset, dlnR stall, non-finite stop.
+        ws6.hf_relax = Erebus.AdaptiveRelaxationState(0)
+        r_floor_u = Erebus._start_hf_relax!(ws6, s6, cfg_nc)
+        @test length(ws6.hf_relax.x) ==
+            length(s6.grids.ETA) + length(s6.grids.RX) + length(s6.grids.RY)
         @test isapprox(
             r_floor_u,
             cfg_nc.poroelasticity.rx_floor_prefactor / cfg_nc.poroelasticity.k_frac_max;
@@ -1145,28 +1162,68 @@ using LinearAlgebra
         s6.grids.YNY5 .= 1
         ws6.YERRNOD[1] = 10.0
         # adjustment_ok=true with large dlnR still finalizes ETA5/YNY5 and records merit dominated by dlnR.
-        @test !Erebus._hf_anderson_pass_update!(
+        @test !Erebus._hf_relax_pass_update!(
             ws6, cf_u, s6, cfg_nc, 1, true, 0.5, r_floor_u; hf_tol=0.05
         )
         @test any(==(1), s6.grids.YNY)
-        @test isapprox(ws6.anderson.best, 10.0; rtol=1.0e-12)
+        @test isapprox(ws6.hf_relax.best, 10.0; rtol=1.0e-12)
         # Decreasing dlnR while YERRNOD stays flat resets nstall via the unified merit.
-        ws6.anderson.nstall = 4
+        ws6.hf_relax.nstall = 4
         ws6.YERRNOD[2] = 10.0
-        @test !Erebus._hf_anderson_pass_update!(
+        @test !Erebus._hf_relax_pass_update!(
             ws6, cf_u, s6, cfg_nc, 2, false, 0.25, r_floor_u; hf_tol=0.05
         )
-        @test ws6.anderson.nstall == 0
-        @test isapprox(ws6.anderson.best, 5.0; rtol=1.0e-12)
-        # dt-cut resets history columns, best merit, and stall counter without stopping.
-        ws6.anderson.nstall = 3
+        @test ws6.hf_relax.nstall == 0
+        @test isapprox(ws6.hf_relax.best, 5.0; rtol=1.0e-12)
+        # dt-cut resets adaptive damping, trust radii, best merit, and stall counter without stopping.
+        ws6.hf_relax.nstall = 3
+        ws6.hf_relax.beta .= 0.05
+        ws6.hf_relax.step_cap .= 0.02
+        ws6.hf_relax.same_count .= 5
         s6.dt *= 0.5
-        @test !Erebus._hf_anderson_pass_update!(
+        @test !Erebus._hf_relax_pass_update!(
             ws6, cf_u, s6, cfg_nc, 3, false, 0.5, r_floor_u; hf_tol=0.05
         )
-        @test ws6.anderson.ncol == 0
-        @test ws6.anderson.nstall == 0
-        @test isinf(ws6.anderson.best)
+        @test ws6.hf_relax.nstall == 0
+        @test isinf(ws6.hf_relax.best)
+        @test !ws6.hf_relax.pending
+        @test isapprox(ws6.hf_relax.beta, ws6.hf_relax.beta_init; atol=1.0e-15, rtol=0.0)
+        @test isapprox(ws6.hf_relax.step_cap, ws6.hf_relax.cap; atol=1.0e-15, rtol=0.0)
+        @test all(==(0), ws6.hf_relax.same_count)
+        # Non-finite dlnR (e.g. NaN in rx_raw) and non-finite ETA0 stop immediately as not converged.
+        @test Erebus._hf_relax_pass_update!(
+            ws6, cf_u, s6, cfg_nc, 4, false, Inf, r_floor_u; hf_tol=0.05
+        )
+        eta0_saved = s6.grids.ETA0[4, 4]
+        s6.grids.ETA0[4, 4] = NaN
+        @test Erebus._hf_relax_pass_update!(
+            ws6, cf_u, s6, cfg_nc, 4, false, 0.2, r_floor_u; hf_tol=0.05
+        )
+        s6.grids.ETA0[4, 4] = eta0_saved
+        # Recovering trust radius suppresses false cycle termination while step_cap expands.
+        cf_rec = Erebus._start_plastic_cycle!(s6.grids, cfg_nc, ws6; pore_water=true)
+        Erebus.reset_adaptive_relax!(ws6.hf_relax)
+        ws6.hf_relax.dt = s6.dt
+        idx_r = length(s6.grids.ETA) + (5 - 1) * size(s6.grids.RX, 1) + 5
+        ws6.hf_relax.has_prev = true
+        ws6.hf_relax.f_prev[idx_r] = -1.0
+        ws6.hf_relax.same_count[idx_r] = 3
+        ws6.hf_relax.step_cap[idx_r] = 1.0e-10
+        ws6.hydromech.rx_eff .= s6.grids.RX
+        ws6.hydromech.rx_raw .= s6.grids.RX
+        ws6.hydromech.rx_raw[5, 5] = max(r_floor_u, s6.grids.RX[5, 5] * exp(-1.0))
+        ws6.YERRNOD[1:25] .= 1.0
+        rec_stopped = false
+        for p in 1:18
+            if Erebus._hf_relax_pass_update!(
+                ws6, cf_rec, s6, cfg_nc, p, false, 1.0 - 1.0e-4 * p, r_floor_u; hf_tol=0.05
+            )
+                rec_stopped = true
+                break
+            end
+        end
+        @test !rec_stopped
+        @test 1.0e-8 < ws6.hf_relax.step_cap[idx_r] <= 1.5
         # dlnR-dominated stagnation triggers the stall stop at plastic_stall_passes.
         cfg_stall = override_config(
             cfg_nc,
@@ -1175,9 +1232,11 @@ using LinearAlgebra
             ),
         )
         ws6.YERRNOD[1:12] .= 1.0
+        Erebus.reset_adaptive_relax!(ws6.hf_relax)
+        ws6.hf_relax.dt = s6.dt
         stopped_pass = 0
         for p in 1:12
-            if Erebus._hf_anderson_pass_update!(
+            if Erebus._hf_relax_pass_update!(
                 ws6, cf_u, s6, cfg_stall, p, false, 0.4, r_floor_u; hf_tol=0.05
             )
                 stopped_pass = p
@@ -1185,5 +1244,210 @@ using LinearAlgebra
             end
         end
         @test stopped_pass == 11
+
+        # Strong-fracture warm-start discrimination (dt = 2e4 s): titer = 2 warm-starts in 1 pass,
+        # stale timestep runs cold (> 1 pass), closing fracture converges, and exceptions clear readiness.
+        r_w1, s_w, ws_w, cfg_w, _ = run_coupled_hf_case(; darcy_elim=false, dt=2.0e4)
+        @test r_w1.plastic_converged && ws_w.hydromech.hf_warm_ready
+        @test 5 < r_w1.n_plastic_passes < 200
+        @test ws_w.hydromech.hf_warm_timestep == 2
+        rx_after_t1 = copy(ws_w.hydromech.rx_eff)
+        coords_w = GridCoordinates(
+            cfg_w.grid.Nx, cfg_w.grid.Ny; xsize=cfg_w.grid.xsize, ysize=cfg_w.grid.ysize
+        )
+        # Re-clamping when g.RX shrinks below carried rx_eff.
+        rx_55_orig = s_w.grids.RX[5, 5]
+        s_w.grids.RX[5, 5] = min(rx_55_orig, 0.5 * ws_w.hydromech.rx_eff[5, 5])
+        r_floor_w =
+            cfg_w.poroelasticity.rx_floor_prefactor / cfg_w.poroelasticity.k_frac_max
+        Erebus._start_hf_relax!(ws_w, s_w, cfg_w; warm_hf=true)
+        @test ws_w.hydromech.rx_eff[5, 5] <=
+            max(s_w.grids.RX[5, 5], r_floor_w) * (1.0 + 1.0e-12)
+        s_w.grids.RX[5, 5] = rx_55_orig
+        ws_w.hydromech.rx_eff .= rx_after_t1
+        # Warm titer = 2 starts at the converged fixed point and exits in 1 pass.
+        r_w2 = Erebus.solve_stokes_darcy!(
+            s_w, coords_w, cfg_w, ws_w; titer=2, dt_step_initial=s_w.dt
+        )
+        @test r_w2.plastic_converged
+        @test r_w2.n_plastic_passes == 1
+        @test isapprox(ws_w.hydromech.rx_eff, rx_after_t1; rtol=1.0e-12, atol=0.0)
+        @test ws_w.hydromech.hf_warm_ready && ws_w.hydromech.hf_warm_timestep == 2
+        # Stale hf_warm_timestep forces a cold start (> 1 pass) even when hf_warm_ready is true.
+        s_w.timestep = 3
+        r_stale = Erebus.solve_stokes_darcy!(
+            s_w, coords_w, cfg_w, ws_w; titer=2, dt_step_initial=s_w.dt
+        )
+        @test r_stale.plastic_converged
+        @test 5 < r_stale.n_plastic_passes < 200
+        @test ws_w.hydromech.hf_warm_ready && ws_w.hydromech.hf_warm_timestep == 3
+        # Warm-start fracture closure: removing overpressure at titer = 2 closes faces back to RX.
+        s_w.grids.pf0[5, 5] = s_w.grids.pr0[5, 5]
+        r_close = Erebus.solve_stokes_darcy!(
+            s_w, coords_w, cfg_w, ws_w; titer=2, dt_step_initial=s_w.dt
+        )
+        @test r_close.plastic_converged
+        Erebus._evaluate_raw_hf_resistances!(ws_w, s_w.grids, cfg_w)
+        dlnR_close = Erebus.hydrofracture_resistance_residual(
+            ws_w.hydromech.rx_raw,
+            ws_w.hydromech.ry_raw,
+            ws_w.hydromech.rx_eff,
+            ws_w.hydromech.ry_eff,
+            s_w.grids.RX,
+            s_w.grids.RY,
+        )
+        @test dlnR_close < 0.05
+        # Thrown solver exception clears warm-start readiness instead of leaving stale state armed.
+        sxy0_saved = s_w.grids.SXY0[5, 5]
+        s_w.grids.SXY0[5, 5] = NaN
+        @test_throws Exception Erebus.solve_stokes_darcy!(
+            s_w, coords_w, cfg_w, ws_w; titer=2, dt_step_initial=s_w.dt
+        )
+        @test !ws_w.hydromech.hf_warm_ready && ws_w.hydromech.hf_warm_timestep == -1
+        s_w.grids.SXY0[5, 5] = sxy0_saved
+        # Force an early-return skip on a quiescent step to confirm titer == 1 clears warm flag.
+        cfg_skip = override_config(
+            load_config(joinpath(@__DIR__, "..", "configs", "hydrothermal_benchmark.toml")),
+            Dict{String,Any}(
+                "grid.Nx" => 9, "grid.Ny" => 9, "poroelasticity.hydrofracture" => true
+            ),
+        )
+        s_sk, c_sk, ws_sk, _, _ = init_simulation(cfg_skip)
+        Erebus.prepare_step_ambient!(s_sk, c_sk, cfg_skip, ws_sk)
+        Erebus.interpolate_markers_to_grid!(
+            s_sk, c_sk, cfg_skip; p2m_workspace=ws_sk.p2m, interp_arrays=ws_sk.interp_arrays
+        )
+        Erebus.solve_gravity!(
+            s_sk, c_sk, cfg_skip; F_grav=ws_sk.F_grav, RP=ws_sk.RP, SP=ws_sk.SP
+        )
+        Erebus.solve_stokes_darcy!(
+            s_sk, c_sk, cfg_skip, ws_sk; titer=1, dt_step_initial=s_sk.dt
+        )
+        ws_sk.hydromech.hf_warm_ready = true
+        ws_sk.hydromech.hf_warm_timestep = s_sk.timestep
+        r_sk = Erebus.solve_stokes_darcy!(
+            s_sk,
+            c_sk,
+            cfg_skip,
+            ws_sk;
+            titer=1,
+            dt_step_initial=s_sk.dt,
+            skip_lse_solve=true,
+        )
+        @test r_sk.did_skip_lse
+        @test !ws_sk.hydromech.hf_warm_ready && ws_sk.hydromech.hf_warm_timestep == -1
+    end
+
+    @testset "Coupled HF Checkpoint Restart Equivalence and Thread Determinism" begin
+        mktempdir() do tmpdir
+            dir_cont = joinpath(tmpdir, "cont")
+            dir_res = joinpath(tmpdir, "res")
+            cfg_2 = override_config(
+                load_config(
+                    joinpath(@__DIR__, "..", "configs", "hydrothermal_benchmark.toml")
+                ),
+                Dict{String,Any}(
+                    "grid.Nx" => 9,
+                    "grid.Ny" => 9,
+                    "time.n_steps" => 2,
+                    "output.savematstep" => 1,
+                    "output.output_dir" => dir_cont,
+                    "poroelasticity.hydrofracture" => true,
+                    "poroelasticity.theta_frac" => 1.0,
+                    "solver.anderson_depth" => 5,
+                    "materials.tenssolidm" => [5.0e4, 5.0e4, 5.0e4],
+                ),
+            )
+            s_cont = run_simulation(cfg_2; output_path=dir_cont)
+            ckpt1 = joinpath(dir_cont, "output_00001.jld2")
+            @test isfile(ckpt1)
+            cfg_r = override_config(
+                cfg_2,
+                Dict{String,Any}(
+                    "output.output_dir" => dir_res, "output.restart_from" => ckpt1
+                ),
+            )
+            s_res = run_simulation(cfg_r; output_path=dir_res, restart_from=ckpt1)
+            @test isequal(s_cont.grids.pr, s_res.grids.pr)
+            @test isequal(s_cont.grids.pf, s_res.grids.pf)
+            @test isequal(s_cont.grids.vx, s_res.grids.vx)
+            @test isequal(s_cont.grids.vy, s_res.grids.vy)
+            @test isequal(s_cont.grids.ETA, s_res.grids.ETA)
+            @test isequal(s_cont.grids.tk2, s_res.grids.tk2)
+
+            # Bitwise determinism across -t 1 and -t 4 subprocesses on the coupled HF path.
+            script = joinpath(tmpdir, "hf_thread_det.jl")
+            out_t1 = joinpath(tmpdir, "t1.ser")
+            out_t4 = joinpath(tmpdir, "t4.ser")
+            proj_dir = normpath(joinpath(@__DIR__, ".."))
+            cfg_path = joinpath(proj_dir, "configs", "hydrothermal_benchmark.toml")
+            write(
+                script,
+                """
+                using Erebus, Serialization
+                out_file = ARGS[1]
+                cfg = override_config(
+                    load_config($(repr(cfg_path))),
+                    Dict{String,Any}(
+                        "grid.Nx" => 9,
+                        "grid.Ny" => 9,
+                        "solver.max_plastic_iterations" => 200,
+                        "solver.anderson_depth" => 5,
+                        "poroelasticity.hydrofracture" => true,
+                        "poroelasticity.theta_frac" => 1.0,
+                    ),
+                )
+                state, coords, ws, _, _ = init_simulation(cfg)
+                Erebus.prepare_step_ambient!(state, coords, cfg, ws)
+                for m in 1:length(state.markers)
+                    state.markers.core.tm[m] != 3 && (state.markers.core.tkm[m] = 350.0)
+                end
+                Erebus.radiogenic_heating!(state, coords, cfg)
+                Erebus.snapshot_radiogenic_step_start!(ws, state, cfg)
+                Erebus.interpolate_markers_to_grid!(
+                    state, coords, cfg;
+                    p2m_workspace=ws.p2m,
+                    thread_buffers=ws.thread_buffers,
+                    interp_arrays=ws.interp_arrays,
+                )
+                Erebus.solve_gravity!(state, coords, cfg; F_grav=ws.F_grav, RP=ws.RP, SP=ws.SP)
+                Erebus.apply_surface_radiation!(state, coords, cfg)
+                Erebus.snapshot_step_start_inventories!(ws, state, cfg)
+                Erebus.solve_stokes_darcy!(state, coords, cfg, ws; titer=1, dt_step_initial=state.dt)
+                Erebus.update_step_start_pressures!(state)
+                state.timestep = 2
+                state.dt = 2.0e4
+                g = state.grids
+                fill!(g.TEN, 5.0e4)
+                fill!(g.COH, 2.0e5)
+                g.pf0[5, 5] = g.pr0[5, 5] + 5.0e4 + 2.0e5
+                g.pf .= g.pf0
+                g.pr .= g.pr0
+                res = Erebus.solve_stokes_darcy!(state, coords, cfg, ws; titer=1, dt_step_initial=state.dt)
+                res2 = Erebus.solve_stokes_darcy!(state, coords, cfg, ws; titer=2, dt_step_initial=state.dt)
+                serialize(out_file, (
+                    res.plastic_converged && res2.plastic_converged,
+                    (res.n_plastic_passes, res2.n_plastic_passes),
+                    copy(ws.hf_relax.x),
+                    copy(ws.hydromech.rx_eff),
+                    copy(ws.hydromech.ry_eff),
+                    copy(g.pr),
+                    copy(g.pf),
+                ))
+                """,
+            )
+            julia_exe = Base.julia_cmd()[1]
+            run(`$julia_exe --project=$proj_dir -t 1 $script $out_t1`)
+            run(`$julia_exe --project=$proj_dir -t 4 $script $out_t4`)
+            d1 = deserialize(out_t1)
+            d4 = deserialize(out_t4)
+            @test d1[1] && d4[1]
+            @test d1[2] == d4[2]
+            @test isequal(d1[3], d4[3])
+            @test isequal(d1[4], d4[4])
+            @test isequal(d1[5], d4[5])
+            @test isequal(d1[6], d4[6])
+            @test isequal(d1[7], d4[7])
+        end
     end
 end

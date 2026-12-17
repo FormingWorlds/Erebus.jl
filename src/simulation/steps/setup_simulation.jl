@@ -561,6 +561,7 @@ function setup_simulation_workspaces(
         -1,
         PlasticCycleTracker(),
         AndersonHistory(0, 0),
+        AdaptiveRelaxationState(0),
         if cfg.thermodynamics.surface_temperature === :fixed
             allocate_rock_thermal_sums(coords)
         else
