@@ -1583,10 +1583,32 @@ function reset_adaptive_relax!(st::AdaptiveRelaxationState)
 end
 
 """
+    _adaptive_relax_aliases(xnext, st, G) -> Bool
+
+Return `true` when `xnext` shares memory with `G` or any state/parameter buffer in `st`
+read or preserved by [`adaptive_relax_step!`](@ref) and [`adaptive_relax_commit!`](@ref).
+"""
+@inline function _adaptive_relax_aliases(
+    xnext::AbstractVector{Float64}, st::AdaptiveRelaxationState, G::AbstractVector{Float64}
+)::Bool
+    return Base.mightalias(xnext, G) ||
+           Base.mightalias(xnext, st.x) ||
+           Base.mightalias(xnext, st.x_prev) ||
+           Base.mightalias(xnext, st.f_prev) ||
+           Base.mightalias(xnext, st.dx) ||
+           Base.mightalias(xnext, st.beta) ||
+           Base.mightalias(xnext, st.beta_init) ||
+           Base.mightalias(xnext, st.beta_min) ||
+           Base.mightalias(xnext, st.beta_max) ||
+           Base.mightalias(xnext, st.cap) ||
+           Base.mightalias(xnext, st.step_cap)
+end
+
+"""
     adaptive_relax_step!(xnext, st, G) -> Bool
 
 Compute one per-component adaptive sign-flip trust-radius relaxation step from `st.x`
-toward `G`, writing the trial iterate into `xnext`.
+toward `G`, writing the trial iterate into `xnext` (callers normally pass `st.xn`).
 
 On a residual sign flip, component `j` shrinks `beta[j]` by `st.shrink` (floored at
 `beta_min[j]`). When the previous realized step `dx[j]` overshot the root
@@ -1600,15 +1622,15 @@ Callers must unpack `xnext`, apply physical clamps, re-pack into `st.x`, and cal
 [`adaptive_relax_commit!`](@ref) before the next step.
 
 # Arguments
-- `xnext`: 1-based output iterate buffer, overwritten
+- `xnext`: 1-based output iterate buffer (such as `st.xn`), overwritten
 - `st`: [`AdaptiveRelaxationState`](@ref) holding current state `st.x` and per-component bounds
-- `G`: 1-based fixed-point map evaluation `G(st.x)`
+- `G`: 1-based fixed-point map evaluation `G(st.x)` (such as `st.g`)
 
 # Returns
-- `Bool`: `true` on a valid finite update, `false` when `G`, `st.x`, `G - st.x`, or the trial iterate has non-finite entries
+- `Bool`: `true` on a valid finite update, `false` when `G`, `st.x`, or `G - st.x` has non-finite entries
 
 # Throws
-- `ArgumentError`: non-1-based indexing, `xnext` aliases `G` or an internal `st` buffer, or a prior step was not committed
+- `ArgumentError`: non-1-based indexing, `xnext` aliases `G` or a read/preserved buffer of `st` (`x`, `x_prev`, `f_prev`, `dx`, `beta*`, `cap`, `step_cap`), or a prior step was not committed
 - `DimensionMismatch`: `xnext` or `G` length differs from `length(st.x)`
 """
 function adaptive_relax_step!(
@@ -1618,19 +1640,8 @@ function adaptive_relax_step!(
     n = length(st.x)
     length(xnext) == n && length(G) == n ||
         throw(DimensionMismatch("xnext and G must match state length $n"))
-    if Base.mightalias(xnext, G) ||
-        Base.mightalias(xnext, st.x) ||
-        Base.mightalias(xnext, st.x_prev) ||
-        Base.mightalias(xnext, st.f_prev) ||
-        Base.mightalias(xnext, st.dx) ||
-        Base.mightalias(xnext, st.beta) ||
-        Base.mightalias(xnext, st.beta_init) ||
-        Base.mightalias(xnext, st.beta_min) ||
-        Base.mightalias(xnext, st.beta_max) ||
-        Base.mightalias(xnext, st.cap) ||
-        Base.mightalias(xnext, st.step_cap)
-        throw(ArgumentError("xnext must not share memory with G or internal st buffers"))
-    end
+    _adaptive_relax_aliases(xnext, st, G) &&
+        throw(ArgumentError("xnext must not share memory with G or preserved st buffers"))
     st.pending && throw(
         ArgumentError("previous adaptive_relax_step! must be committed before stepping")
     )
@@ -1659,31 +1670,32 @@ function adaptive_relax_step!(
         fp = st.f_prev[j]
         opp_res = (fk > 0.0 && fp < 0.0) || (fk < 0.0 && fp > 0.0)
         same_res = (fk > 0.0 && fp > 0.0) || (fk < 0.0 && fp < 0.0)
+        use_bisect = false
+        dxj = st.dx[j]
         if st.has_prev && opp_res
             st.same_count[j] = 0
             st.beta[j] = max(st.beta_min[j], st.shrink * st.beta[j])
-            dxj = st.dx[j]
             opp_dx = (dxj > 0.0 && fk < 0.0) || (dxj < 0.0 && fk > 0.0)
             if abs(dxj) > st.bisect_tol && opp_dx
-                step_j = -0.5 * dxj
-                st.step_cap[j] = min(st.step_cap[j], abs(step_j))
+                use_bisect = true
+                st.step_cap[j] = min(st.step_cap[j], abs(-0.5 * dxj))
             else
                 cap_floor = min(st.cap[j], max(1.0e-8, 1.0e-4 * st.cap[j]))
                 st.step_cap[j] = max(cap_floor, 0.5 * st.step_cap[j])
-                step_j =
-                    sign(fk) * min(st.step_cap[j], st.beta[j] * min(abs(fk), st.cap[j]))
             end
+        elseif st.has_prev && same_res
+            st.same_count[j] += 1
+            if st.same_count[j] >= 2
+                st.step_cap[j] = min(st.cap[j], 1.5 * st.step_cap[j])
+                st.beta[j] = min(st.beta_max[j], st.grow * st.beta[j])
+            end
+        elseif st.has_prev
+            st.same_count[j] = 0
+        end
+        step_j = if use_bisect
+            -0.5 * dxj
         else
-            if st.has_prev && same_res
-                st.same_count[j] += 1
-                if st.same_count[j] >= 2
-                    st.step_cap[j] = min(st.cap[j], 1.5 * st.step_cap[j])
-                    st.beta[j] = min(st.beta_max[j], st.grow * st.beta[j])
-                end
-            elseif st.has_prev
-                st.same_count[j] = 0
-            end
-            step_j = sign(fk) * min(st.step_cap[j], st.beta[j] * min(abs(fk), st.cap[j]))
+            sign(fk) * min(st.step_cap[j], st.beta[j] * min(abs(fk), st.cap[j]))
         end
         st.f_prev[j] = fk
         st.x_prev[j] = xj

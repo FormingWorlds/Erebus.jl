@@ -1067,11 +1067,11 @@ using Serialization
         @test 1.0e-5 < dlnR6 < 0.05
         @test dlnR_tig < 1.0e-5
         @test r_tig.n_plastic_passes > r6.n_plastic_passes
-        @test isapprox(s6.grids.pr, s_tig.grids.pr; rtol=5.0e-3, atol=50.0)
-        @test isapprox(s6.grids.pf, s_tig.grids.pf; rtol=5.0e-3, atol=50.0)
-        @test isapprox(s6.grids.qxD, s_tig.grids.qxD; rtol=5.0e-2, atol=1.0e-10)
-        @test isapprox(s6.grids.qyD, s_tig.grids.qyD; rtol=5.0e-2, atol=1.0e-10)
-        @test isapprox(s6.grids.vx, s_tig.grids.vx; rtol=5.0e-2, atol=1.0e-10)
+        @test isapprox(s6.grids.pr, s_tig.grids.pr; rtol=1.0e-3, atol=10.0)
+        @test isapprox(s6.grids.pf, s_tig.grids.pf; rtol=1.0e-3, atol=10.0)
+        @test isapprox(s6.grids.qxD, s_tig.grids.qxD; rtol=2.0e-2, atol=1.0e-12)
+        @test isapprox(s6.grids.qyD, s_tig.grids.qyD; rtol=2.0e-2, atol=1.0e-12)
+        @test isapprox(s6.grids.vx, s_tig.grids.vx; rtol=5.0e-3, atol=1.0e-12)
 
         pr_fp = copy(s_tig.grids.pr)
         pf_fp = copy(s_tig.grids.pf)
@@ -1105,9 +1105,9 @@ using Serialization
             cur_betafluid=cfg_tig.poroelasticity.betafluid,
             use_precomputed_r_eff=false,
         )
-        @test isapprox(s_tig.grids.pr, pr_fp; rtol=1.0e-4, atol=5.0)
-        @test isapprox(s_tig.grids.pf, pf_fp; rtol=1.0e-4, atol=5.0)
-        @test isapprox(s_tig.grids.qxD, qx_fp; rtol=1.0e-3, atol=1.0e-10)
+        @test isapprox(s_tig.grids.pr, pr_fp; rtol=1.0e-5, atol=1.0)
+        @test isapprox(s_tig.grids.pf, pf_fp; rtol=1.0e-5, atol=1.0)
+        @test isapprox(s_tig.grids.qxD, qx_fp; rtol=1.0e-4, atol=1.0e-12)
         @test_throws DomainError run_coupled_hf_case(; dt=1.0e11, hf_tol=0.0)
         @test_throws DomainError run_coupled_hf_case(; dt=1.0e11, hf_tol=NaN)
 
@@ -1155,7 +1155,9 @@ using Serialization
             rtol=1.0e-14,
             atol=0.0,
         )
-        cf_u = Erebus._start_plastic_cycle!(s6.grids, cfg_nc, ws6; pore_water=true)
+        cf_u = Erebus._start_plastic_cycle!(
+            s6.grids, cfg_nc, ws6; pore_water=true, use_hf=true
+        )
         fill!(s6.grids.YNY, 0)
         s6.grids.ETA .= s6.grids.ETA0
         s6.grids.ETA5 .= 0.5 .* s6.grids.ETA0
@@ -1200,10 +1202,13 @@ using Serialization
             ws6, cf_u, s6, cfg_nc, 4, false, 0.2, r_floor_u; hf_tol=0.05
         )
         s6.grids.ETA0[4, 4] = eta0_saved
-        # Recovering trust radius suppresses false cycle termination while step_cap expands.
-        cf_rec = Erebus._start_plastic_cycle!(s6.grids, cfg_nc, ws6; pore_water=true)
+        # Tracking step_cap and beta in cycle_fields avoids false cycle stops during trust-radius recovery
+        # while catching a true stationary limit cycle at plastic_cycle_window.
         Erebus.reset_adaptive_relax!(ws6.hf_relax)
         ws6.hf_relax.dt = s6.dt
+        cf_rec = Erebus._start_plastic_cycle!(
+            s6.grids, cfg_nc, ws6; pore_water=true, use_hf=true
+        )
         idx_r = length(s6.grids.ETA) + (5 - 1) * size(s6.grids.RX, 1) + 5
         ws6.hf_relax.has_prev = true
         ws6.hf_relax.f_prev[idx_r] = -1.0
@@ -1223,13 +1228,44 @@ using Serialization
             end
         end
         @test !rec_stopped
-        @test 1.0e-8 < ws6.hf_relax.step_cap[idx_r] <= 1.5
+        @test isapprox(ws6.hf_relax.step_cap[idx_r], 1.0e-10 * 1.5^18; rtol=1.0e-12)
+        # Stationary state with saturated step_cap and beta triggers the cycle stop at plastic_cycle_window.
+        Erebus.reset_adaptive_relax!(ws6.hf_relax)
+        ws6.hf_relax.dt = s6.dt
+        ws6.hydromech.rx_eff .= s6.grids.RX
+        ws6.hydromech.rx_raw .= s6.grids.RX
+        ws6.hydromech.ry_eff .= s6.grids.RY
+        ws6.hydromech.ry_raw .= s6.grids.RY
+        fill!(s6.grids.YNY, 0)
+        s6.grids.ETA .= s6.grids.ETA0
+        Erebus._hf_pack!(
+            ws6.hf_relax.x, s6.grids, ws6.hydromech.rx_eff, ws6.hydromech.ry_eff, r_floor_u
+        )
+        cf_cyc = Erebus._start_plastic_cycle!(
+            s6.grids, cfg_nc, ws6; pore_water=true, use_hf=true
+        )
+        ws6.YERRNOD[1:20] .= 1.0
+        cyc_stopped = 0
+        for p in 1:20
+            if Erebus._hf_relax_pass_update!(
+                ws6, cf_cyc, s6, cfg_nc, p, false, 0.5 - 1.0e-3 * p, r_floor_u; hf_tol=0.05
+            )
+                cyc_stopped = p
+                break
+            end
+        end
+        @test cyc_stopped == cfg_nc.solver.plastic_cycle_window + 1
         # dlnR-dominated stagnation triggers the stall stop at plastic_stall_passes.
         cfg_stall = override_config(
             cfg_nc,
             Dict{String,Any}(
-                "solver.plastic_stall_passes" => 10, "solver.yerrmax" => 1.0e6
+                "solver.plastic_stall_passes" => 10,
+                "solver.yerrmax" => 1.0e6,
+                "solver.plastic_cycle_window" => 0,
             ),
+        )
+        cf_stall = Erebus._start_plastic_cycle!(
+            s6.grids, cfg_stall, ws6; pore_water=true, use_hf=true
         )
         ws6.YERRNOD[1:12] .= 1.0
         Erebus.reset_adaptive_relax!(ws6.hf_relax)
@@ -1237,7 +1273,7 @@ using Serialization
         stopped_pass = 0
         for p in 1:12
             if Erebus._hf_relax_pass_update!(
-                ws6, cf_u, s6, cfg_stall, p, false, 0.4, r_floor_u; hf_tol=0.05
+                ws6, cf_stall, s6, cfg_stall, p, false, 0.4, r_floor_u; hf_tol=0.05
             )
                 stopped_pass = p
                 break
@@ -1249,7 +1285,7 @@ using Serialization
         # stale timestep runs cold (> 1 pass), closing fracture converges, and exceptions clear readiness.
         r_w1, s_w, ws_w, cfg_w, _ = run_coupled_hf_case(; darcy_elim=false, dt=2.0e4)
         @test r_w1.plastic_converged && ws_w.hydromech.hf_warm_ready
-        @test 5 < r_w1.n_plastic_passes < 200
+        @test r_w1.n_plastic_passes == r6.n_plastic_passes
         @test ws_w.hydromech.hf_warm_timestep == 2
         rx_after_t1 = copy(ws_w.hydromech.rx_eff)
         coords_w = GridCoordinates(
@@ -1273,13 +1309,13 @@ using Serialization
         @test r_w2.n_plastic_passes == 1
         @test isapprox(ws_w.hydromech.rx_eff, rx_after_t1; rtol=1.0e-12, atol=0.0)
         @test ws_w.hydromech.hf_warm_ready && ws_w.hydromech.hf_warm_timestep == 2
-        # Stale hf_warm_timestep forces a cold start (> 1 pass) even when hf_warm_ready is true.
+        # Stale hf_warm_timestep forces a cold start (matching cold pass count > 10) even when hf_warm_ready is true.
         s_w.timestep = 3
         r_stale = Erebus.solve_stokes_darcy!(
             s_w, coords_w, cfg_w, ws_w; titer=2, dt_step_initial=s_w.dt
         )
         @test r_stale.plastic_converged
-        @test 5 < r_stale.n_plastic_passes < 200
+        @test 10 < r_stale.n_plastic_passes <= r_w1.n_plastic_passes + 10
         @test ws_w.hydromech.hf_warm_ready && ws_w.hydromech.hf_warm_timestep == 3
         # Warm-start fracture closure: removing overpressure at titer = 2 closes faces back to RX.
         s_w.grids.pf0[5, 5] = s_w.grids.pr0[5, 5]

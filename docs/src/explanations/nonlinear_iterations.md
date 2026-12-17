@@ -38,16 +38,22 @@ $$x_{k+1} = G(x_k) - \sum_{j=1}^{m_k}\gamma_j\left(\Delta x_j + \Delta f_j\right
 
 Here $x_k$ is the packed pressure and log-yielded viscosity state $(P_t, P_f, \ln\min(1, \eta/\eta_0))$, $G(x_k)$ is the output of one Stokes-Darcy solve and constitutive update, and $\gamma$ minimizes the weighted residual norm $\|w \odot (f_k - \Delta F\,\gamma)\|_2$.
 
-When `poroelasticity.hydrofracture = true` with active pore water, `solver.anderson_depth > 0`, and `poroelasticity.theta_frac = 1.0`, tensile yielding drives the constitutive viscosity target steeply toward `etamin` as $P_\mathrm{eff} \to -\sigma_t$ under shear stress while Darcy resistances drop steeply as tensile overpressure exceeds $\sigma_t$.
-Global affine extrapolation can overshoot those steep transitions, so the coupled hydrofracture-plasticity loop runs per-component adaptive sign-flip trust-radius relaxation in dimensionless log-state $(\ln\min(1, \eta/\eta_0), \ln(r_x/R_x), \ln(r_y/R_y))$ instead of Anderson QR mixing:
+When `poroelasticity.hydrofracture = true` with active pore water, `solver.anderson_depth > 0`, and `poroelasticity.theta_frac = 1.0`, tensile yielding pushes the viscosity target steeply toward `etamin` as $P_\mathrm{eff} \to -\sigma_t$.
+At the same threshold, Darcy face resistances drop steeply as tensile overpressure exceeds $\sigma_t$.
+Global affine extrapolation can overshoot these steep transitions.
+Therefore, the coupled hydrofracture-plasticity loop runs per-component adaptive sign-flip trust-radius relaxation in dimensionless log-state $(\ln\min(1, \eta/\eta_0), \ln(r_x/R_x), \ln(r_y/R_y))$:
 
 $$x_{k+1,i} = x_{k,i} + \Delta x_{k,i}, \qquad \Delta x_{k,i} = \mathrm{sign}(f_{k,i})\min\!\left(s_i,\;\beta_i\min(|f_{k,i}|, c)\right)$$
 
 Each component $i$ adapts its own damping weight $\beta_i$ and trust-radius cap $s_i$ from consecutive residuals $f_{k,i} = G_i(x_k) - x_{k,i}$.
-When $f_{k,i}$ reverses sign, the component shrinks $\beta_i$ by factor $0.65$; if its previous realized step overshot the root ($|\Delta x_{k-1,i}| > 10^{-12}$ with $\Delta x_{k-1,i}$ opposite in sign to $f_{k,i}$), it takes the exact bracket midpoint $\Delta x_{k,i} = -\tfrac{1}{2}\Delta x_{k-1,i}$ and tightens $s_i$ to $\min(s_i, |\Delta x_{k,i}|)$, whereas a sign flip without self-overshoot halves $s_i$ (floored at $\min(c, \max(10^{-8}, 10^{-4}c))$) before applying the capped step above.
-After two consecutive matching-sign residual comparisons (starting on the third consecutive same-sign residual), the component expands $s_i$ by $1.5$ and grows $\beta_i$ by factor $1.25$ up to component ceilings.
-During outer thermochemical iterations within the same time step, the loop warm-starts $(r_x, r_y)$ from the previous converged outer pass (re-clamped to current base resistances) and resets cold at the start of every new time step or retry.
-Automatic physical bounds clamp every updated viscosity and face resistance within valid limits, and the coupled loop requires both yield stress ($\mathrm{YERRNOD} < \texttt{yerrmax}$) and active-face log-resistance consistency ($\max|\ln(r_\mathrm{raw}/r_\mathrm{eff})| < 0.05$) to exit.
+When $f_{k,i}$ reverses sign, the component multiplies $\beta_i$ by $0.65$ down to its floor $1.0\times 10^{-3}$.
+If the previous realized step overshot the root ($|\Delta x_{k-1,i}| > 10^{-12}$ with opposite sign to $f_{k,i}$), the component takes the bracket midpoint $\Delta x_{k,i} = -0.5\,\Delta x_{k-1,i}$ and tightens $s_i$ to $\min(s_i, |\Delta x_{k,i}|)$.
+If the sign flip occurred without self-overshoot, the component halves $s_i$ (floored at $\min(c, \max(10^{-8}, 10^{-4}c))$) and applies the capped step above.
+After two consecutive matching-sign residual comparisons (starting on the third same-sign residual), the component expands $s_i$ by $1.5$ and multiplies $\beta_i$ by $1.25$ up to component ceilings.
+During outer thermochemical passes within the same step, the loop warm-starts $(r_x, r_y)$ from the previous converged outer pass after re-clamping to current base resistances.
+Every new time step or rollback retry resets the resistances cold.
+Physical bounds clamp every updated viscosity and face resistance.
+Exiting requires both yield convergence ($\mathrm{YERRNOD} < \texttt{yerrmax}$) and active-face log-resistance consistency ($\max|\ln(r_\mathrm{raw}/r_\mathrm{eff})| < 0.05$).
 
 !!! details "State encoding, safeguards, stall counter, and surface venting refresh"
     With `solver.anderson_depth = 5` (`0` or `poroelasticity.theta_frac < 1` runs plain Picard), the non-hydrofracture path packs $x_k = (P_t, P_f, s)$ with $s = \ln\min(1, \eta/\eta_0)$ (resetting $s \ge -10^{-12}$ to $\eta_0$ and clamping $\eta_0 e^s$ to $[\texttt{etamin}, \max(\texttt{etamin}, \min(\texttt{etamax}, \eta_0))]$), weighted by $1/\max(\mathrm{RMS}(P), 1\;\text{Pa})$ on interior pressures.

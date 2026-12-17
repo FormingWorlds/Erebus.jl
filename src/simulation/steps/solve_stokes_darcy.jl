@@ -975,10 +975,20 @@ scale: `g.vx`, `g.vy`, `g.pr`, and with pore water `g.pf`, `g.qxD`, `g.qyD`.
     - the tuples `(fields, scaled)` of tracked arrays
 """
 function _plastic_cycle_fields(
-    g, cfg::SimulationConfig, ws::SimulationWorkspaces; pore_water::Bool=true
+    g,
+    cfg::SimulationConfig,
+    ws::SimulationWorkspaces;
+    pore_water::Bool=true,
+    use_hf::Bool=false,
 )
     hm = ws.hydromech
     scaled = pore_water ? (g.vx, g.vy, g.pr, g.pf, g.qxD, g.qyD) : (g.vx, g.vy, g.pr)
+    if use_hf && hm.rx_eff !== nothing && hm.ry_eff !== nothing
+        return (
+            (g.ETA, g.YNY, hm.rx_eff, hm.ry_eff, ws.hf_relax.step_cap, ws.hf_relax.beta),
+            scaled,
+        )
+    end
     if cfg.poroelasticity.hydrofracture && hm.rx_eff !== nothing && hm.ry_eff !== nothing
         return ((g.ETA, g.YNY, hm.rx_eff, hm.ry_eff), scaled)
     end
@@ -986,7 +996,7 @@ function _plastic_cycle_fields(
 end
 
 """
-    _start_plastic_cycle!(g, cfg, ws; pore_water=true) -> (fields, scaled)
+    _start_plastic_cycle!(g, cfg, ws; pore_water=true, use_hf=false) -> (fields, scaled)
 
 Reset `ws.plastic_cycle` before the first plastic pass and return the tracked arrays of
 [`_plastic_cycle_fields`](@ref); the ring holds no values when the cycle stop is off.
@@ -997,15 +1007,20 @@ Reset `ws.plastic_cycle` before the first plastic pass and return the tracked ar
     - cfg: simulation configuration
     - ws: simulation workspaces, holds the tracker
     - pore_water: keyword, `has_pore_water` of the markers
+    - use_hf: keyword, include adaptive trust radii and damping weights for the coupled HF loop
 
 # Returns
 
     - the tuples `(fields, scaled)` of tracked arrays
 """
 function _start_plastic_cycle!(
-    g, cfg::SimulationConfig, ws::SimulationWorkspaces; pore_water::Bool=true
+    g,
+    cfg::SimulationConfig,
+    ws::SimulationWorkspaces;
+    pore_water::Bool=true,
+    use_hf::Bool=false,
 )
-    tracked = _plastic_cycle_fields(g, cfg, ws; pore_water=pore_water)
+    tracked = _plastic_cycle_fields(g, cfg, ws; pore_water=pore_water, use_hf=use_hf)
     reset_plastic_cycle!(ws.plastic_cycle, tracked..., cfg.solver.plastic_cycle_window)
     return tracked
 end
@@ -1437,8 +1452,6 @@ function _start_hf_relax!(
     r_floor = cfg.poroelasticity.rx_floor_prefactor / cfg.poroelasticity.k_frac_max
     if warm_hf
         _hf_pack!(st.x, g, hm.rx_eff, hm.ry_eff, r_floor)
-        _hf_unpack_resistances!(hm, st.x, g, r_floor)
-        _hf_pack!(st.x, g, hm.rx_eff, hm.ry_eff, r_floor)
     else
         _evaluate_raw_hf_resistances!(ws, g, cfg)
         _hf_pack!(st.g, g, hm.rx_raw, hm.ry_raw, r_floor)
@@ -1446,10 +1459,24 @@ function _start_hf_relax!(
         @inbounds for k in (n_eta + 1):n
             st.x[k] = clamp(beta_r_init * st.g[k], -cap, cap)
         end
-        _hf_unpack_resistances!(hm, st.x, g, r_floor)
-        _hf_pack!(st.x, g, hm.rx_eff, hm.ry_eff, r_floor)
     end
+    _hf_unpack_resistances!(hm, st.x, g, r_floor)
+    _hf_pack!(st.x, g, hm.rx_eff, hm.ry_eff, r_floor)
     return r_floor
+end
+
+"""
+    _hf_fields_finite(g, hm, dlnR) -> Bool
+
+Return `true` when active coupled hydrofracture-plasticity fields and `dlnR` are finite.
+"""
+function _hf_fields_finite(g, hm::HydromechanicalLSEWorkspace, dlnR::Float64)::Bool
+    return isfinite(dlnR) &&
+           all(isfinite, g.ETA) &&
+           all(isfinite, g.ETA5) &&
+           all(isfinite, g.ETA0) &&
+           all(isfinite, hm.rx_eff) &&
+           all(isfinite, hm.ry_eff)
 end
 
 """
@@ -1484,6 +1511,7 @@ function _hf_relax_pass_update!(
     dlnR::Float64,
     r_floor::Float64;
     hf_tol::Float64=0.05,
+    fields_finite::Union{Bool,Nothing}=nothing,
 )::Bool
     g = state.grids
     hm = ws.hydromech
@@ -1503,22 +1531,9 @@ function _hf_relax_pass_update!(
             dtcoefdn=cfg.time.dtcoefdn,
         )
     end
-    if !(
-        isfinite(dlnR) &&
-        isfinite(ws.YERRNOD[iplast]) &&
-        all(isfinite, g.ETA) &&
-        all(isfinite, g.ETA5) &&
-        all(isfinite, g.ETA0)
-    )
-        return true
-    end
-    recovering_cap = any(
-        j -> st.same_count[j] >= 2 && st.step_cap[j] < st.cap[j] * (1.0 - 1.0e-12),
-        eachindex(st.step_cap, st.cap),
-    )
-    if !recovering_cap && _plastic_cycle_stop!(ws, cycle_fields, state, cfg, iplast)
-        return true
-    end
+    ok_finite = fields_finite === nothing ? _hf_fields_finite(g, hm, dlnR) : fields_finite
+    (ok_finite && isfinite(ws.YERRNOD[iplast])) || return true
+    _plastic_cycle_stop!(ws, cycle_fields, state, cfg, iplast) && return true
     if anderson_dt_changed(state.dt, st.dt)
         reset_adaptive_relax!(st)
         st.dt = state.dt
@@ -1664,6 +1679,7 @@ function _solve_stokes_darcy_hf_loop!(
     n_plastic_passes = 0
     last_dlnR = 0.0
     r_floor = _start_hf_relax!(ws, state, cfg; warm_hf=warm_hf)
+    hf_cycle_fields = _start_plastic_cycle!(g, cfg, ws; pore_water=true, use_hf=true)
 
     for iplast in 1:cfg.solver.max_plastic_iterations
         assemble_and_solve_hydromechanical!(
@@ -1698,13 +1714,7 @@ function _solve_stokes_darcy_hf_loop!(
         last_dlnR = hydrofracture_resistance_residual(
             hm.rx_raw, hm.ry_raw, hm.rx_eff, hm.ry_eff, g.RX, g.RY
         )
-        state_finite =
-            isfinite(last_dlnR) &&
-            all(isfinite, g.ETA) &&
-            all(isfinite, g.ETA5) &&
-            all(isfinite, g.ETA0) &&
-            all(isfinite, hm.rx_eff) &&
-            all(isfinite, hm.ry_eff)
+        state_finite = _hf_fields_finite(g, hm, last_dlnR)
         if res.adjustment_ok && last_dlnR < hf_tol && state_finite
             plastic_converged = true
             break
@@ -1712,7 +1722,7 @@ function _solve_stokes_darcy_hf_loop!(
         iplast == cfg.solver.max_plastic_iterations && break
         _hf_relax_pass_update!(
             ws,
-            cycle_fields,
+            hf_cycle_fields,
             state,
             cfg,
             iplast,
@@ -1720,6 +1730,7 @@ function _solve_stokes_darcy_hf_loop!(
             last_dlnR,
             r_floor;
             hf_tol=hf_tol,
+            fields_finite=state_finite,
         ) && break
     end
 
