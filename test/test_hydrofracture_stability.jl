@@ -1,7 +1,7 @@
 using Test
 using Erebus
 using LinearAlgebra
-using Serialization
+using JLD2
 
 @testset "Hydrofracture Stability and Limiters" begin
     @testset "Darcy Resistance Under-Relaxation Recurrence" begin
@@ -1413,14 +1413,14 @@ using Serialization
 
             # Bitwise determinism across -t 1 and -t 4 subprocesses on the coupled HF path.
             script = joinpath(tmpdir, "hf_thread_det.jl")
-            out_t1 = joinpath(tmpdir, "t1.ser")
-            out_t4 = joinpath(tmpdir, "t4.ser")
+            out_t1 = joinpath(tmpdir, "t1.jld2")
+            out_t4 = joinpath(tmpdir, "t4.jld2")
             proj_dir = normpath(joinpath(@__DIR__, ".."))
             cfg_path = joinpath(proj_dir, "configs", "hydrothermal_benchmark.toml")
             write(
                 script,
                 """
-                using Erebus, Serialization
+                using Erebus, JLD2
                 out_file = ARGS[1]
                 cfg = override_config(
                     load_config($(repr(cfg_path))),
@@ -1461,29 +1461,31 @@ using Serialization
                 g.pr .= g.pr0
                 res = Erebus.solve_stokes_darcy!(state, coords, cfg, ws; titer=1, dt_step_initial=state.dt)
                 res2 = Erebus.solve_stokes_darcy!(state, coords, cfg, ws; titer=2, dt_step_initial=state.dt)
-                serialize(out_file, (
-                    res.plastic_converged && res2.plastic_converged,
-                    (res.n_plastic_passes, res2.n_plastic_passes),
-                    copy(ws.hf_relax.x),
-                    copy(ws.hydromech.rx_eff),
-                    copy(ws.hydromech.ry_eff),
-                    copy(g.pr),
-                    copy(g.pf),
-                ))
+                jldsave(
+                    out_file;
+                    conv=res.plastic_converged && res2.plastic_converged,
+                    p1=res.n_plastic_passes,
+                    p2=res2.n_plastic_passes,
+                    x=copy(ws.hf_relax.x),
+                    rx=copy(ws.hydromech.rx_eff),
+                    ry=copy(ws.hydromech.ry_eff),
+                    pr=copy(g.pr),
+                    pf=copy(g.pf),
+                )
                 """,
             )
             julia_exe = Base.julia_cmd()[1]
             run(`$julia_exe --project=$proj_dir -t 1 $script $out_t1`)
             run(`$julia_exe --project=$proj_dir -t 4 $script $out_t4`)
-            d1 = deserialize(out_t1)
-            d4 = deserialize(out_t4)
-            @test d1[1] && d4[1]
-            @test d1[2] == d4[2]
-            @test isequal(d1[3], d4[3])
-            @test isequal(d1[4], d4[4])
-            @test isequal(d1[5], d4[5])
-            @test isequal(d1[6], d4[6])
-            @test isequal(d1[7], d4[7])
+            d1 = JLD2.load(out_t1)
+            d4 = JLD2.load(out_t4)
+            @test d1["conv"] && d4["conv"]
+            @test d1["p1"] == d4["p1"] && d1["p2"] == d4["p2"]
+            @test isequal(d1["x"], d4["x"])
+            @test isequal(d1["rx"], d4["rx"])
+            @test isequal(d1["ry"], d4["ry"])
+            @test isequal(d1["pr"], d4["pr"])
+            @test isequal(d1["pf"], d4["pf"])
         end
     end
 end
