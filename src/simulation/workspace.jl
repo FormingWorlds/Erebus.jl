@@ -219,6 +219,8 @@ mutable struct HydromechanicalLSEWorkspace
     ry_raw::Matrix{Float64}
     pf_prev_iter::Matrix{Float64}
     dry_nodes::Matrix{Bool}
+    hf_warm_ready::Bool
+    hf_warm_timestep::Int
 
     function HydromechanicalLSEWorkspace(
         Ny1::Integer, Nx1::Integer; dof_per_node::Integer=6
@@ -245,6 +247,8 @@ mutable struct HydromechanicalLSEWorkspace
             zeros(Float64, Ny1_val, Nx1_val),
             zeros(Float64, Ny1_val, Nx1_val),
             zeros(Bool, Ny1_val, Nx1_val),
+            false,
+            -1,
         )
     end
 end
@@ -411,7 +415,10 @@ mutable struct SimulationWorkspaces
     Xfe_bulk_hr_step_start::Union{Nothing,Vector{Float64}}
     hr_step_start_timestep::Int
     plastic_cycle::PlasticCycleTracker
+    "Anderson history for the non-hydrofracture plastic loop"
     anderson::AndersonHistory
+    "Per-component adaptive log-relaxation state for the coupled hydrofracture-plasticity loop"
+    hf_relax::AdaptiveRelaxationState
     "rock-marker sums of the fixed-surface pass (`allocate_rock_thermal_sums`), or `nothing`"
     rock_sums::Union{Nothing,NamedTuple}
     rock_p_raw::Matrix{Bool}
@@ -534,6 +541,7 @@ function reset_workspaces_for_grid!(
     ws.rock_p_raw = zeros(Bool, coords.Ny1, coords.Nx1)
     ws.rock_halo_p = zeros(Bool, coords.Ny1, coords.Nx1)
     ws.stokes_skip = StokesSkipWorkspace(coords)
+    ws.hf_relax = AdaptiveRelaxationState(0)
 
     return ws
 end

@@ -973,8 +973,9 @@ using Erebus
         r5, s5, ws5, cfg5 = overpressure_case(5)
         @test r5.plastic_converged
         @test r5.n_plastic_passes < 200
-        # Anderson mixing actually fired and face resistances match the post-solve pressures.
-        @test 1 <= ws5.anderson.ncol <= 5
+        # Adaptive coupled HF-plasticity relaxation fired and face resistances match post-solve pressures.
+        @test ws5.hf_relax.has_prev
+        @test ws5.anderson.ncol == 0
         g = s5.grids
         rx_check = copy(g.RX)
         ry_check = copy(g.RY)
