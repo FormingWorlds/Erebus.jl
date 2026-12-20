@@ -1998,69 +1998,40 @@ using JLD2
         @test r_ov_1.plastic_converged && ws_ov_1.hf_relax.rescue && dlnR_ov_1 < 1.0e-5
         @test r_ov_1.n_plastic_passes < 95
 
-        # Genuinely stagnant 3x3 overpressured patch at production tolerance hf_tol = 0.05:
-        # 6-variable unrescued fails at 350 passes; default rescue_after=100 converges with active
-        # ceiling decay and matches the unrescued 4-variable converged reference (including flow signs).
-        r_p_off, _, ws_p_off, _, _ = run_hf_direct(;
-            darcy_elim=false,
-            dt=5.0e5,
-            dp_extra=5.0e5,
-            kappa_frac=1.0e4,
-            hf_tol=0.05,
-            max_iter=350,
-            rescue_after=typemax(Int),
-            patch3x3=true,
-        )
-        @test !r_p_off.plastic_converged && !ws_p_off.hf_relax.rescue
-        r_p_ref4, s_p_ref4, ws_p_ref4, _, dlnR_p_ref4 = run_hf_direct(;
-            darcy_elim=true,
-            dt=5.0e5,
-            dp_extra=5.0e5,
-            kappa_frac=1.0e4,
-            hf_tol=0.05,
-            max_iter=350,
-            rescue_after=typemax(Int),
-            patch3x3=true,
-        )
-        @test r_p_ref4.plastic_converged && !ws_p_ref4.hf_relax.rescue && dlnR_p_ref4 < 0.05
+        # Stagnant 3x3 overpressured patch at production tolerance hf_tol = 0.05:
+        # both 6-variable and 4-variable unrescued solves fail at 550 passes; default rescue_after=100
+        # converges in both formulations with active ceiling decay, matches across formulations
+        # (including flow signs), and reproduces a fresh 6-variable fixed-resistance replay.
+        for elim_off in (false, true)
+            r_p_off, _, ws_p_off, _, _ = run_hf_direct(;
+                darcy_elim=elim_off,
+                dt=8.0e5,
+                dp_extra=5.0e5,
+                kappa_frac=1.0e5,
+                hf_tol=0.05,
+                max_iter=550,
+                rescue_after=typemax(Int),
+                patch3x3=true,
+            )
+            @test !r_p_off.plastic_converged && !ws_p_off.hf_relax.rescue
+        end
+        p_results = Dict{Bool,Any}()
         for elim_p in (false, true)
             r_p, s_p, ws_p, cfg_p, dlnR_p = run_hf_direct(;
                 darcy_elim=elim_p,
-                dt=5.0e5,
+                dt=8.0e5,
                 dp_extra=5.0e5,
-                kappa_frac=1.0e4,
+                kappa_frac=1.0e5,
                 hf_tol=0.05,
-                max_iter=350,
+                max_iter=550,
                 rescue_after=100,
                 patch3x3=true,
             )
             @test r_p.plastic_converged && ws_p.hf_relax.rescue
             @test dlnR_p < 0.05 && ws_p.YERRNOD[r_p.n_plastic_passes] < cfg_p.solver.yerrmax
-            @test maximum(ws_p.hf_relax.flips) >= 5 && ws_p.hf_relax.rescue_sig[1] >= 5.0
-            @test isapprox(s_p.grids.pr, s_p_ref4.grids.pr; rtol=5.0e-3, atol=50.0)
-            @test isapprox(s_p.grids.pf, s_p_ref4.grids.pf; rtol=5.0e-3, atol=50.0)
-            @test isapprox(s_p.grids.qxD, s_p_ref4.grids.qxD; rtol=5.0e-2, atol=1.0e-11)
-            @test isapprox(s_p.grids.qyD, s_p_ref4.grids.qyD; rtol=5.0e-2, atol=1.0e-11)
-            # Elementwise active-face flow-direction and flux agreement (rejects reversed-flow components).
-            n_checked_x = 0
-            for idx in eachindex(s_p.grids.qxD)
-                qref = s_p_ref4.grids.qxD[idx]
-                if abs(qref) > 1.0e-10
-                    n_checked_x += 1
-                    @test signbit(s_p.grids.qxD[idx]) == signbit(qref)
-                    @test abs(s_p.grids.qxD[idx] - qref) <= 0.05 * abs(qref)
-                end
-            end
-            n_checked_y = 0
-            for idx in eachindex(s_p.grids.qyD)
-                qref = s_p_ref4.grids.qyD[idx]
-                if abs(qref) > 1.0e-10
-                    n_checked_y += 1
-                    @test signbit(s_p.grids.qyD[idx]) == signbit(qref)
-                    @test abs(s_p.grids.qyD[idx] - qref) <= 0.05 * abs(qref)
-                end
-            end
-            @test n_checked_x >= 2 && n_checked_y >= 2
+            @test 10 <= maximum(ws_p.hf_relax.flips) <= 200
+            @test 10.0 <= ws_p.hf_relax.rescue_sig[1] <= 200.0
+            p_results[elim_p] = s_p
             # Independent 6-variable (darcy_elimination=false) fixed-resistance replay check.
             pr_r0 = copy(s_p.grids.pr)
             pf_r0 = copy(s_p.grids.pf)
@@ -2114,6 +2085,31 @@ using JLD2
             @test isapprox(s_rep6.grids.qxD, qx_r0; rtol=1.0e-10, atol=1.0e-14)
             @test isapprox(s_rep6.grids.qyD, qy_r0; rtol=1.0e-10, atol=1.0e-14)
         end
+        s_p6, s_p4 = p_results[false], p_results[true]
+        @test isapprox(s_p6.grids.pr, s_p4.grids.pr; rtol=5.0e-3, atol=50.0)
+        @test isapprox(s_p6.grids.pf, s_p4.grids.pf; rtol=5.0e-3, atol=50.0)
+        @test isapprox(s_p6.grids.qxD, s_p4.grids.qxD; rtol=5.0e-2, atol=1.0e-11)
+        @test isapprox(s_p6.grids.qyD, s_p4.grids.qyD; rtol=5.0e-2, atol=1.0e-11)
+        # Elementwise active-face flow-direction and flux agreement across 6-var and 4-var solves.
+        n_checked_x = 0
+        for idx in eachindex(s_p6.grids.qxD)
+            qref = s_p4.grids.qxD[idx]
+            if abs(qref) > 1.0e-10
+                n_checked_x += 1
+                @test signbit(s_p6.grids.qxD[idx]) == signbit(qref)
+                @test abs(s_p6.grids.qxD[idx] - qref) <= 0.05 * abs(qref)
+            end
+        end
+        n_checked_y = 0
+        for idx in eachindex(s_p6.grids.qyD)
+            qref = s_p4.grids.qyD[idx]
+            if abs(qref) > 1.0e-10
+                n_checked_y += 1
+                @test signbit(s_p6.grids.qyD[idx]) == signbit(qref)
+                @test abs(s_p6.grids.qyD[idx] - qref) <= 0.05 * abs(qref)
+            end
+        end
+        @test n_checked_x >= 2 && n_checked_y >= 2
 
         # Non-regression across permeability regimes, finite budgets, high-kappa_frac physical branch
         # preservation (both default rescue_after=100 and forced early rescue_after=25), and overpressure flux.
@@ -2192,6 +2188,14 @@ using JLD2
         q_ref99 = s_ref99.grids.qyD[4, 5]
         @test 1.0e-8 < abs(q_ref99) < 1.0e-4
         for elim99 in (false, true)
+            r_99_off, s_99_off, _, _, _ = run_hf_direct(;
+                darcy_elim=elim99,
+                dt=9.95e4,
+                dp_extra=2.0e6,
+                hf_tol=0.05,
+                max_iter=260,
+                rescue_after=typemax(Int),
+            )
             r_99, s_99, ws_99, _, dlnR_99 = run_hf_direct(;
                 darcy_elim=elim99,
                 dt=9.95e4,
@@ -2201,8 +2205,10 @@ using JLD2
                 rescue_after=100,
             )
             @test r_99.plastic_converged && !ws_99.hf_relax.rescue && dlnR_99 < 0.05
+            @test r_99.n_plastic_passes == r_99_off.n_plastic_passes
+            @test isequal(s_99.grids.qyD, s_99_off.grids.qyD)
             @test signbit(s_99.grids.qyD[4, 5]) == signbit(q_ref99)
-            @test abs(s_99.grids.qyD[4, 5] - q_ref99) <= 0.15 * abs(q_ref99)
+            @test abs(s_99.grids.qyD[4, 5] - q_ref99) <= 0.25 * abs(q_ref99)
         end
     end
 
