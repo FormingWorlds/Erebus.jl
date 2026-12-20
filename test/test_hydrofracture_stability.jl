@@ -1954,7 +1954,19 @@ using JLD2
             return res_d, st_d, ws_d, cfg_d, dlnR_d
         end
 
-        # Final-pass merit overflow clears relaxation and cycle history even at max_plastic_iterations.
+        # Final-pass merit overflow clears relaxation and cycle history even at max_plastic_iterations;
+        # a 5-pass control with the same hf_tol proves history was populated right before pass 6 overflows.
+        r_fmo5, _, ws_fmo5, _, _ = run_hf_direct(;
+            dt=8.0e4,
+            dp_extra=2.0e5,
+            hf_tol=2.9825344788222317e-308,
+            max_iter=5,
+            rescue_after=100,
+        )
+        @test !r_fmo5.plastic_converged && r_fmo5.n_plastic_passes == 5
+        @test ws_fmo5.hf_relax.has_prev &&
+            ws_fmo5.plastic_cycle.npass == 4 &&
+            isfinite(ws_fmo5.hf_relax.best)
         r_fmo, _, ws_fmo, _, _ = run_hf_direct(;
             dt=8.0e4,
             dp_extra=2.0e5,
@@ -1962,10 +1974,16 @@ using JLD2
             max_iter=6,
             rescue_after=100,
         )
-        @test !r_fmo.plastic_converged &&
-            !ws_fmo.hf_relax.has_prev &&
-            ws_fmo.plastic_cycle.npass == 0
+        @test !r_fmo.plastic_converged && r_fmo.n_plastic_passes == 6
+        @test !ws_fmo.hf_relax.has_prev && ws_fmo.plastic_cycle.npass == 0
         @test isinf(ws_fmo.hf_relax.best) && !ws_fmo.hf_relax.rescue
+
+        # Converged pass that cuts dt inside postprocess clears relaxation and cycle history on exit.
+        r_cdt, s_cdt, ws_cdt, _, _ = run_hf_direct(;
+            dt=1.0e13, hf_tol=100.0, yerrmax=1.0e6, max_iter=8, rescue_after=100
+        )
+        @test r_cdt.plastic_converged && s_cdt.dt < 1.0e12
+        @test isnan(ws_cdt.hf_relax.dt) && ws_cdt.plastic_cycle.npass == 0
 
         # Solver-level rescue_after error contract and override propagation (disabled vs 1 vs 25).
         @test_throws DomainError run_hf_direct(; rescue_after=0, max_iter=10)
@@ -2068,6 +2086,12 @@ using JLD2
                 cur_betafluid=cfg_rep6.poroelasticity.betafluid,
                 use_precomputed_r_eff=true,
             )
+            fill!(s_rep6.grids.pr, NaN)
+            fill!(s_rep6.grids.pf, NaN)
+            fill!(s_rep6.grids.vx, NaN)
+            fill!(s_rep6.grids.vy, NaN)
+            fill!(s_rep6.grids.qxD, NaN)
+            fill!(s_rep6.grids.qyD, NaN)
             Erebus.postprocess_hydromechanical_solution!(
                 s_rep6,
                 c_rep6,

@@ -75,7 +75,8 @@ Long same-sign half-cycles along coupled fracture faces can also re-inflate the 
 
 To preserve normal convergence, the coupled loop keeps its default update until `100` consecutive passes fail to improve the merit.
 A pass improves the merit when the relative drop below the last qualifying best value strictly exceeds $10^{-12}$ with a finite best recorded.
-Each pass checks finiteness, then cycle detection, then stall recording, and finally the relaxation step that latches rescue mode.
+Each pass checks finiteness first.
+A finite converged pass exits the loop (clearing relaxation and cycle history if the time step changed), and a finite unconverged pass with another iteration available runs cycle detection, stall recording, and the relaxation step that latches rescue mode.
 When cycle detection is enabled (`plastic_cycle_window > 0`), an uninterrupted periodic cycle of tracked period $p \in [1, 10]$ starting at pass 1 stops first if $\max(\texttt{plastic\_cycle\_window}, 3p) + p \le 101$.
 Solves with `solver.plastic_stall_passes <= 100` also stop before rescue can activate.
 Once stagnation reaches `100` passes with a finite best merit, rescue latches on until reset, a non-finite exit, or a time-step change exceeding a relative $10^{-12}$.

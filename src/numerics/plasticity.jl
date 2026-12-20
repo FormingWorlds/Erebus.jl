@@ -1187,16 +1187,31 @@ a time step cut.
 function anderson_dt_changed(dt::Real, dtref::Real)
     isequal(dt, dtref) && return false
     isfinite(dt) && isfinite(dtref) || return true
-    dt_f = Float64(dt)
-    dr_f = Float64(dtref)
-    isfinite(dt_f) && isfinite(dr_f) || return true
-    scale = max(abs(dt_f), abs(dr_f))
+    if dt isa Float64 && dtref isa Float64
+        scale = max(abs(dt), abs(dtref))
+        iszero(scale) && return false
+        diff = abs(dt - dtref)
+        if isfinite(diff)
+            return diff / scale > 1.0e-12
+        end
+        return abs(0.5 * dt - 0.5 * dtref) / (0.5 * scale) > 1.0e-12
+    end
+    a, b = promote(dt, dtref)
+    if a isa Integer
+        a_w = widen(a)
+        b_w = widen(b)
+        scale_w = max(abs(a_w), abs(b_w))
+        iszero(scale_w) && return false
+        diff_w = a_w >= b_w ? (a_w - b_w) : (b_w - a_w)
+        return diff_w * Int128(1_000_000_000_000) > scale_w
+    end
+    scale = max(abs(a), abs(b))
     iszero(scale) && return false
-    diff = abs(dt_f - dr_f)
+    diff = abs(a - b)
     if isfinite(diff)
         return diff / scale > 1.0e-12
     end
-    return abs(0.5 * dt_f - 0.5 * dr_f) / (0.5 * scale) > 1.0e-12
+    return abs(0.5 * a - 0.5 * b) / (0.5 * scale) > 1.0e-12
 end
 
 """
@@ -1229,16 +1244,15 @@ function anderson_stall_record!(h::AndersonHistory, Y::Real, dt::Real, npasses::
         h.nstall = 0
     end
     h.dt = dt
-    y_f = Float64(Y)
     improved = if isinf(h.best)
-        isfinite(y_f)
+        isfinite(Y)
     elseif h.best > 0.0
-        isfinite(y_f) && (h.best - y_f) / h.best > 1.0e-12
+        isfinite(Y) && (h.best - Y) / h.best > 1.0e-12
     else
         false
     end
     if improved
-        h.best = y_f
+        h.best = Float64(Y)
         h.nstall = 0
         return false
     end
@@ -1556,6 +1570,7 @@ mutable struct AdaptiveRelaxationState
     pending::Bool
     rescue::Bool
     rescue_sig::Vector{Float64}
+    merit_finite::Bool
     best::Float64
     nstall::Int
     dt::Float64
@@ -1618,6 +1633,7 @@ mutable struct AdaptiveRelaxationState
             false,
             false,
             zeros(Float64, 1),
+            false,
             Inf,
             0,
             NaN,
@@ -1732,6 +1748,7 @@ function _clear_adaptive_relax_history!(st::AdaptiveRelaxationState)
     st.pending = false
     st.rescue = false
     st.rescue_sig[1] = 0.0
+    st.merit_finite = false
     st.best = Inf
     st.nstall = 0
     return st
@@ -1847,8 +1864,9 @@ On a residual sign flip, component `j` shrinks `beta[j]` by `st.shrink` (floored
 same-sign comparisons (`same_count >= 2`) expand `step_cap[j]` and `beta[j]` toward
 `cap[j]` and `beta_max[j]`.
 
-When `st.rescue_after < typemax(Int)`, `isfinite(st.best)`, and `st.nstall >= st.rescue_after`,
-rescue mode latches on until reset, a non-finite fallback, or a `dt` change. In rescue mode,
+When `st.rescue_after < typemax(Int)`, `st.merit_finite` is `true`, and
+`st.nstall >= st.rescue_after`, rescue mode latches on until reset, a non-finite fallback,
+or a `dt` change. In rescue mode,
 sign flips increment `flips[j]` (zero before rescue), the first rescue reversal keeps
 ordinary bracket bisection while from the second rescue reversal onward bisection requires
 the overflow-safe heuristic slope check `|fk - f_prev| / |dx[j]| <= lambda_max`,
@@ -1905,7 +1923,7 @@ function adaptive_relax_step!(
     sig_bump = false
     if !st.rescue &&
         st.rescue_after != typemax(Int) &&
-        isfinite(st.best) &&
+        st.merit_finite &&
         st.nstall >= st.rescue_after
         st.rescue = true
         sig_bump = true
@@ -2048,7 +2066,7 @@ new merit.
 
 # Arguments
 - `st`: [`AdaptiveRelaxationState`](@ref) of this loop
-- `merit`: dimensionless loop merit (non-negative, or `NaN` which counts as non-improving without enabling rescue)
+- `merit`: dimensionless loop merit (non-negative; `NaN` or `Inf` counts as non-improving and keeps rescue disabled until a finite merit is recorded)
 - `dt`: active time step [s] (finite and strictly positive)
 - `npasses`: pass count without progress that stops the loop (`1:typemax(Int)`)
 
@@ -2083,14 +2101,15 @@ function adaptive_relax_stall_record!(
     end
     st.dt = dt_f
     if !isfinite(m_f)
-        st.best = Inf
+        st.merit_finite = false
         st.nstall < typemax(Int) && (st.nstall += 1)
         return st.nstall >= npasses
     end
+    st.merit_finite = true
     improved = if isinf(st.best)
         true
     elseif st.best > 0.0
-        (st.best - m_f) / st.best > 1.0e-12
+        (st.best - merit) / st.best > 1.0e-12
     else
         false
     end
