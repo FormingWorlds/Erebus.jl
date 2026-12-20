@@ -497,6 +497,33 @@ function reset_plastic_cycle!(
     tr::PlasticCycleTracker, fields::Tuple, scaled::Tuple, window::Integer
 )
     window >= 0 || throw(DomainError(window, "window must be >= 0"))
+    nf = length(fields)
+    ns = length(scaled)
+    same_lens = tr.window == window && length(tr.lens) == nf + ns && size(tr.scale, 1) == ns
+    if same_lens
+        k = 0
+        for f in fields
+            k += 1
+            if tr.lens[k] != length(f)
+                same_lens = false
+                break
+            end
+        end
+        if same_lens
+            for f in scaled
+                k += 1
+                if tr.lens[k] != length(f)
+                    same_lens = false
+                    break
+                end
+            end
+        end
+        if same_lens
+            fill!(tr.run, 0)
+            tr.npass = 0
+            return tr
+        end
+    end
     np = length(tr.run)
     nslot = window > 0 ? max(window, 3 * np) + np + 1 : 0
     lens = Int[length(f) for f in (fields..., scaled...)]
@@ -1160,7 +1187,13 @@ a time step cut.
 function anderson_dt_changed(dt::Real, dtref::Real)
     isequal(dt, dtref) && return false
     isfinite(dt) && isfinite(dtref) || return true
-    return abs(dt - dtref) > 1.0e-12 * max(abs(dt), abs(dtref))
+    scale = max(abs(dt), abs(dtref))
+    scale == 0.0 && return false
+    diff = abs(dt - dtref)
+    if isfinite(diff)
+        return diff / scale > 1.0e-12
+    end
+    return abs(0.5 * dt - 0.5 * dtref) / (0.5 * scale) > 1.0e-12
 end
 
 """
@@ -1186,7 +1219,8 @@ from the previous pass ([`anderson_dt_changed`](@ref)) restarts the count.
     - DomainError: `npasses < 1`
 """
 function anderson_stall_record!(h::AndersonHistory, Y::Real, dt::Real, npasses::Integer)
-    npasses >= 1 || throw(DomainError(npasses, "npasses must be at least 1"))
+    (1 <= npasses <= typemax(Int)) ||
+        throw(DomainError(npasses, "npasses must be in 1:typemax(Int)"))
     if anderson_dt_changed(dt, h.dt)
         h.best = Inf
         h.nstall = 0
@@ -1197,7 +1231,7 @@ function anderson_stall_record!(h::AndersonHistory, Y::Real, dt::Real, npasses::
         h.nstall = 0
         return false
     end
-    h.nstall += 1
+    h.nstall < typemax(Int) && (h.nstall += 1)
     return h.nstall >= npasses
 end
 
@@ -1537,8 +1571,15 @@ mutable struct AdaptiveRelaxationState
             throw(DomainError(grow, "grow must be finite and > 1"))
         (isfinite(bt) && bt > 0.0) ||
             throw(DomainError(bisect_tol, "bisect_tol must be finite and > 0"))
-        (!isnan(lm) && lm > 0.0) ||
-            throw(DomainError(lambda_max, "lambda_max must be positive and not NaN"))
+        (
+            (isfinite(lambda_max) && isfinite(lm) && lm > 0.0) ||
+            (isinf(lambda_max) && lambda_max > 0)
+        ) || throw(
+            DomainError(
+                lambda_max,
+                "lambda_max must be positive and either finite in Float64 or Inf",
+            ),
+        )
         ni = Int(n)
         return new(
             zeros(Float64, ni),
@@ -1795,10 +1836,11 @@ On a residual sign flip, component `j` shrinks `beta[j]` by `st.shrink` (floored
 same-sign comparisons (`same_count >= 2`) expand `step_cap[j]` and `beta[j]` toward
 `cap[j]` and `beta_max[j]`.
 
-When `st.rescue_after < typemax(Int)` and `st.nstall >= st.rescue_after`, rescue mode
-latches on until reset, a non-finite fallback, or a `dt` change. In rescue mode, sign flips
-increment `flips[j]` (zero before rescue), bisection requires the overflow-safe heuristic
-slope check `|fk - f_prev| / |dx[j]| <= lambda_max` while preserving tight brackets,
+When `st.rescue_after < typemax(Int)`, `isfinite(st.best)`, and `st.nstall >= st.rescue_after`,
+rescue mode latches on until reset, a non-finite fallback, or a `dt` change. In rescue mode,
+sign flips increment `flips[j]` (zero before rescue), the first rescue reversal keeps
+ordinary bracket bisection while from the second rescue reversal onward bisection requires
+the overflow-safe heuristic slope check `|fk - f_prev| / |dx[j]| <= lambda_max`,
 non-bisection flips preserve inherited sub-floor radii (`min(cap_floor, step_cap[j])`),
 growth ceilings decay as `flip_decay[j]^clamp(flips[j], 0, 45)` down to `decay_floor[j]`
 (clamped to valid bounds), and `rescue_sig[1]` increments by `1.0` at most once per pass
@@ -1850,7 +1892,10 @@ function adaptive_relax_step!(
         return false
     end
     sig_bump = false
-    if !st.rescue && st.rescue_after != typemax(Int) && st.nstall >= st.rescue_after
+    if !st.rescue &&
+        st.rescue_after != typemax(Int) &&
+        isfinite(st.best) &&
+        st.nstall >= st.rescue_after
         st.rescue = true
         sig_bump = true
     end
@@ -1867,6 +1912,7 @@ function adaptive_relax_step!(
             st.same_count[j] = 0
             st.beta[j] = max(st.beta_min[j], st.shrink * st.beta[j])
             cap_floor = _adaptive_cap_floor(st.cap[j])
+            f_new = st.flips[j]
             if in_rescue
                 f_old = st.flips[j]
                 f_new = f_old < typemax(Int) ? f_old + 1 : f_old
@@ -1897,7 +1943,7 @@ function adaptive_relax_step!(
             adx = abs(dxj)
             if adx > st.bisect_tol &&
                 opp_dx &&
-                (!in_rescue || _slope_within_limit(fk, fp, adx, st.lambda_max))
+                (!in_rescue || f_new < 2 || _slope_within_limit(fk, fp, adx, st.lambda_max))
                 use_bisect = true
                 st.step_cap[j] = min(st.step_cap[j], abs(-0.5 * dxj))
             else
@@ -1982,31 +2028,46 @@ end
 """
     adaptive_relax_stall_record!(st, merit, dt, npasses) -> Bool
 
-Count consecutive passes without strictly more than `1e-12` relative reduction in the
-unified scale-free `merit`. When `dt` changes beyond the relative `1e-12` threshold of
-[`anderson_dt_changed`](@ref), all relaxation, damping, trust-radius, flip, rescue, and
-stagnation history in `st` is cleared before recording the new merit.
+Count consecutive passes without strictly more than `1e-12` cumulative relative reduction
+below the last qualifying best `merit`. Initial registration from an unset `st.dt = NaN`
+records `dt` without clearing committed relaxation history; subsequent `dt` changes beyond
+the relative `1e-12` threshold of [`anderson_dt_changed`](@ref) clear all relaxation,
+damping, trust-radius, flip, rescue, and stagnation history in `st` before recording the
+new merit.
 
 # Arguments
 - `st`: [`AdaptiveRelaxationState`](@ref) of this loop
-- `merit`: dimensionless loop merit (e.g. `max(Y / yerrmax, dlnR / hf_tol)`)
-- `dt`: active time step [s]
-- `npasses`: pass count without progress that stops the loop
+- `merit`: dimensionless loop merit (non-negative, or `NaN` which counts as non-improving without enabling rescue)
+- `dt`: active time step [s] (finite and strictly positive)
+- `npasses`: pass count without progress that stops the loop (`1:typemax(Int)`)
 
 # Returns
 - `Bool`: `true` when `st.nstall >= npasses`
 
 # Throws
-- `DomainError`: `npasses < 1`
+- `ArgumentError`: called while a prior [`adaptive_relax_step!`](@ref) has not been committed
+- `DomainError`: `npasses` outside `1:typemax(Int)`, `dt` not finite and positive, or `merit < 0`
 """
 function adaptive_relax_stall_record!(
     st::AdaptiveRelaxationState, merit::Real, dt::Real, npasses::Integer
 )::Bool
-    npasses >= 1 || throw(DomainError(npasses, "npasses must be at least 1"))
-    if anderson_dt_changed(dt, st.dt)
+    !st.pending || throw(
+        ArgumentError(
+            "adaptive_relax_stall_record! called with a pending adaptive_relax_step!"
+        ),
+    )
+    (1 <= npasses <= typemax(Int)) ||
+        throw(DomainError(npasses, "npasses must be in 1:typemax(Int)"))
+    (isfinite(dt) && dt > 0.0) ||
+        throw(DomainError(dt, "dt must be finite and strictly positive"))
+    !(merit < 0.0) || throw(DomainError(merit, "merit must be non-negative"))
+    dt_f = Float64(dt)
+    if isnan(st.dt)
+        st.dt = dt_f
+    elseif anderson_dt_changed(dt_f, st.dt)
         _clear_adaptive_relax_history!(st)
+        st.dt = dt_f
     end
-    st.dt = dt
     if merit < st.best * (1.0 - 1.0e-12)
         st.best = merit
         st.nstall = 0

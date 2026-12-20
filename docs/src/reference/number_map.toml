@@ -92,7 +92,7 @@ test_name = "test_hydrofracture_stability.jl"
 
 [[entry]]
 page = "explanations/nonlinear_iterations.md"
-number = "25"
+number = "100"
 test_name = "test_hydrofracture_stability.jl"
 
 [[entry]]
@@ -109,6 +109,16 @@ test_name = "test_hydrofracture_stability.jl"
 page = "explanations/nonlinear_iterations.md"
 number = "0.002"
 test_name = "test_hydrofracture_stability.jl"
+
+[[entry]]
+page = "explanations/nonlinear_iterations.md"
+number = "26"
+test_name = "test_numerics.jl"
+
+[[entry]]
+page = "explanations/nonlinear_iterations.md"
+number = "30"
+test_name = "test_numerics.jl"
 
 [[entry]]
 page = "explanations/nonlinear_iterations.md"

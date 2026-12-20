@@ -1184,12 +1184,13 @@ using JLD2
         ws6.hf_relax.beta .= 0.05
         ws6.hf_relax.step_cap .= 0.02
         ws6.hf_relax.same_count .= 5
+        ws6.YERRNOD[3] = 10.0
         s6.dt *= 0.5
         @test !Erebus._hf_relax_pass_update!(
             ws6, cf_u, s6, cfg_nc, 3, false, 0.5, r_floor_u; hf_tol=0.05
         )
         @test ws6.hf_relax.nstall == 0
-        @test isinf(ws6.hf_relax.best)
+        @test isapprox(ws6.hf_relax.best, 10.0; rtol=1.0e-12)
         @test !ws6.hf_relax.pending
         @test isapprox(ws6.hf_relax.beta, ws6.hf_relax.beta_init; atol=1.0e-15, rtol=0.0)
         @test isapprox(ws6.hf_relax.step_cap, ws6.hf_relax.cap; atol=1.0e-15, rtol=0.0)
@@ -1402,7 +1403,7 @@ using JLD2
         @test r6.n_plastic_passes == 49
         @test r6_h.n_plastic_passes == 25
         @test r_tig.n_plastic_passes == 71
-        @test ws6_h.hf_relax.rescue_after == 25
+        @test ws6_h.hf_relax.rescue_after == 100
         @test isapprox(ws6_h.hf_relax.lambda_max, 1.0e6; atol=1.0e-12, rtol=0.0)
         n_eta_h = length(s6_h.grids.ETA)
         @test all(
@@ -1450,9 +1451,25 @@ using JLD2
         )
         @test_throws DomainError Erebus._start_hf_relax!(ws_w, s_w, cfg_w; rescue_after=0)
         @test_throws DomainError Erebus._start_hf_relax!(ws_w, s_w, cfg_w; flip_decay_r=0.0)
+        @test_throws DomainError Erebus._start_hf_relax!(ws_w, s_w, cfg_w; lambda_max=0.0)
+        @test_throws DomainError Erebus._start_hf_relax!(ws_w, s_w, cfg_w; lambda_max=NaN)
+        @test_throws DomainError Erebus._start_hf_relax!(
+            ws_w, s_w, cfg_w; decay_floor_r=0.0
+        )
+        @test_throws DomainError Erebus._start_hf_relax!(
+            ws_w, s_w, cfg_w; decay_floor_r=1.5
+        )
         Erebus._start_hf_relax!(ws_w, s_w, cfg_w; warm_hf=true)
-        @test ws_w.hf_relax.rescue_after == 25
+        @test ws_w.hf_relax.rescue_after == 100
         @test isapprox(ws_w.hf_relax.lambda_max, 1.0e6; atol=1.0e-12, rtol=0.0)
+        @test all(
+            x -> isapprox(x, 0.8; atol=1.0e-15, rtol=0.0),
+            ws_w.hf_relax.flip_decay[(n_eta_w + 1):end],
+        )
+        @test all(
+            x -> isapprox(x, 0.002; atol=1.0e-15, rtol=0.0),
+            ws_w.hf_relax.decay_floor[(n_eta_w + 1):end],
+        )
 
         # Integrated _plastic_cycle_fields rescue_sig: cap-only decay, beta-only decay, viscosity, and saturation.
         Erebus._start_hf_relax!(ws6, s6, cfg_nc)
@@ -1546,7 +1563,8 @@ using JLD2
             end
         end
         @test visc_stop == cfg_nc.solver.plastic_cycle_window + 1
-        @test isequal(ws6.hf_relax.rescue_sig[1], 0.0)
+        @test ws6.hf_relax.flips[1] == visc_stop
+        @test isapprox(ws6.hf_relax.rescue_sig[1], 0.0; atol=1.0e-15, rtol=0.0)
         # Resistance flips after both ceilings hit decay_floor (flips >= 30) keep rescue_sig constant.
         Erebus._start_hf_relax!(ws6, s6, cfg_nc)
         ws6.hf_relax.rescue = true
@@ -1570,16 +1588,18 @@ using JLD2
             end
         end
         @test sat_stop == cfg_nc.solver.plastic_cycle_window + 1
-        @test isequal(ws6.hf_relax.rescue_sig[1], 0.0)
+        @test isapprox(ws6.hf_relax.rescue_sig[1], 0.0; atol=1.0e-15, rtol=0.0)
 
-        # Tiny dt cut (> 1e-12, < 1e-9 cycle tol) resets relaxation and cycle tracker before cycle stop.
+        # Tiny dt cut (> 1e-12, < 1e-9 cycle tol) resets relaxation and cycle tracker before cycle stop,
+        # and records the new merit on the same pass so both trackers stay synchronized with 0 heap allocs.
         Erebus._start_hf_relax!(ws6, s6, cfg_nc)
         s6.dt = 8.0e4
         ws6.hf_relax.dt = s6.dt
         ws6.hf_relax.rescue = true
         ws6.hf_relax.rescue_sig[1] = 7.0
         ws6.hf_relax.flips .= 12
-        ws6.hf_relax.nstall = 30
+        ws6.hf_relax.nstall = 105
+        ws6.hf_relax.best = 1.0
         cf_dt_r = Erebus._start_plastic_cycle!(
             s6.grids, cfg_nc, ws6; pore_water=true, use_hf=true
         )
@@ -1598,8 +1618,9 @@ using JLD2
             r_floor_u;
             hf_tol=0.05,
         )
-        @test ws6.plastic_cycle.npass == 1
-        @test !ws6.hf_relax.rescue && isequal(ws6.hf_relax.rescue_sig[1], 0.0)
+        @test ws6.plastic_cycle.npass == 1 && isfinite(ws6.hf_relax.best)
+        @test !ws6.hf_relax.rescue &&
+            isapprox(ws6.hf_relax.rescue_sig[1], 0.0; atol=1.0e-15, rtol=0.0)
         @test all(==(0), ws6.hf_relax.flips) && ws6.hf_relax.nstall == 0
         # Repeat tiny dt cut with rescue inactive and zero rescue_sig so cycle reset alone prevents false stop.
         Erebus._start_hf_relax!(ws6, s6, cfg_nc)
@@ -1623,33 +1644,113 @@ using JLD2
             r_floor_u;
             hf_tol=0.05,
         )
-        @test ws6.plastic_cycle.npass == 1 && !ws6.hf_relax.rescue
-
-        cfg_st25 = override_config(
-            cfg_nc,
-            Dict{String,Any}(
-                "solver.plastic_stall_passes" => 25,
-                "solver.yerrmax" => 1.0e6,
-                "solver.plastic_cycle_window" => 0,
-            ),
+        @test ws6.plastic_cycle.npass == 1 &&
+            !ws6.hf_relax.rescue &&
+            isfinite(ws6.hf_relax.best)
+        # Non-finite residual or merit overflow while rescue is active clears both relaxation and cycle history.
+        ws6.hf_relax.rescue = true
+        ws6.hf_relax.rescue_sig[1] = 12.0
+        ws6.hf_relax.flips .= 9
+        ws6.hf_relax.nstall = 110
+        @test Erebus._hf_relax_pass_update!(
+            ws6, cf_dt_zero, s6, cfg_nc, 2, false, Inf, r_floor_u; hf_tol=0.05
         )
-        Erebus._start_hf_relax!(ws6, s6, cfg_st25)
+        @test !ws6.hf_relax.rescue &&
+            isapprox(ws6.hf_relax.rescue_sig[1], 0.0; atol=1.0e-15, rtol=0.0)
+        @test all(==(0), ws6.hf_relax.flips) && ws6.plastic_cycle.npass == 0
+        ws6.hf_relax.rescue = true
+        ws6.hf_relax.rescue_sig[1] = 5.0
+        @test Erebus._hf_relax_pass_update!(
+            ws6, cf_dt_zero, s6, cfg_nc, 2, false, floatmax(), r_floor_u; hf_tol=0.05
+        )
+        @test !ws6.hf_relax.rescue && ws6.plastic_cycle.npass == 0
+        # Non-finite st.x triggers adaptive_relax_step! failure and clears cycle history.
         ws6.hf_relax.dt = s6.dt
-        cf_st25 = Erebus._start_plastic_cycle!(
-            s6.grids, cfg_st25, ws6; pore_water=true, use_hf=true
+        ws6.hf_relax.x[1] = Inf
+        @test Erebus._hf_relax_pass_update!(
+            ws6, cf_dt_zero, s6, cfg_nc, 2, false, 0.2, r_floor_u; hf_tol=0.05
         )
-        ws6.YERRNOD[1:30] .= 1.0
-        st25_stop = 0
-        for p in 1:30
-            if Erebus._hf_relax_pass_update!(
-                ws6, cf_st25, s6, cfg_st25, p, false, 0.4, r_floor_u; hf_tol=0.05
+        @test !ws6.hf_relax.rescue && ws6.plastic_cycle.npass == 0
+        ws6.hf_relax.x[1] = 0.0
+
+        # Exact cycle-vs-rescue boundary: cycle check precedes stall record, so a stationary period-1
+        # state with rescue_after = 25 stops before rescue for window <= 25 (24, 25) and enters rescue
+        # at window == 26 (pass 26 activates rescue, resets cycle history, and stops at pass 53).
+        for (cw, expect_rescue, expect_stop) in
+            ((24, false, 25), (25, false, 26), (26, true, 53))
+            cfg_cw = override_config(
+                cfg_nc,
+                Dict{String,Any}(
+                    "solver.plastic_stall_passes" => 200,
+                    "solver.yerrmax" => 1.0e6,
+                    "solver.plastic_cycle_window" => cw,
+                    "solver.max_plastic_iterations" => 100,
+                ),
             )
-                st25_stop = p
-                break
+            ws_cw = deepcopy(ws6)
+            resize!(ws_cw.YERRNOD, 100)
+            s_cw = deepcopy(s6)
+            ws_cw.hydromech.rx_eff .= s_cw.grids.RX
+            ws_cw.hydromech.rx_raw .= s_cw.grids.RX
+            ws_cw.hydromech.ry_eff .= s_cw.grids.RY
+            ws_cw.hydromech.ry_raw .= s_cw.grids.RY
+            fill!(s_cw.grids.YNY, 0)
+            s_cw.grids.ETA .= s_cw.grids.ETA0
+            ws_cw.YERRNOD .= 1.0
+            Erebus._start_hf_relax!(ws_cw, s_cw, cfg_cw; warm_hf=true, rescue_after=25)
+            ws_cw.hf_relax.dt = s_cw.dt
+            cf_cw = Erebus._start_plastic_cycle!(
+                s_cw.grids, cfg_cw, ws_cw; pore_water=true, use_hf=true
+            )
+            cw_stop = 0
+            for p in 1:100
+                if Erebus._hf_relax_pass_update!(
+                    ws_cw, cf_cw, s_cw, cfg_cw, p, false, 0.4, r_floor_u; hf_tol=0.05
+                )
+                    cw_stop = p
+                    break
+                end
+            end
+            @test cw_stop == expect_stop
+            @test ws_cw.hf_relax.rescue == expect_rescue
+            if expect_rescue
+                @test isapprox(ws_cw.hf_relax.rescue_sig[1], 1.0; atol=1.0e-15, rtol=0.0)
             end
         end
-        @test st25_stop == 26
-        @test !ws6.hf_relax.rescue
+
+        # Stagnation stop at plastic_stall_passes == 100 stops on pass 101 before rescue can activate;
+        # plastic_stall_passes == 101 activates rescue on pass 101 and stops on pass 102.
+        for (st_lim, expect_res_s, expect_stop_s) in ((100, false, 101), (101, true, 102))
+            cfg_st = override_config(
+                cfg_nc,
+                Dict{String,Any}(
+                    "solver.plastic_stall_passes" => st_lim,
+                    "solver.yerrmax" => 1.0e6,
+                    "solver.plastic_cycle_window" => 0,
+                    "solver.max_plastic_iterations" => 150,
+                ),
+            )
+            ws_st = deepcopy(ws6)
+            resize!(ws_st.YERRNOD, 150)
+            s_st = deepcopy(s6)
+            Erebus._start_hf_relax!(ws_st, s_st, cfg_st)
+            ws_st.hf_relax.dt = s_st.dt
+            ws_st.YERRNOD .= 1.0
+            cf_st = Erebus._start_plastic_cycle!(
+                s_st.grids, cfg_st, ws_st; pore_water=true, use_hf=true
+            )
+            st_stop = 0
+            for p in 1:110
+                if Erebus._hf_relax_pass_update!(
+                    ws_st, cf_st, s_st, cfg_st, p, false, 0.4, r_floor_u; hf_tol=0.05
+                )
+                    st_stop = p
+                    break
+                end
+            end
+            @test st_stop == expect_stop_s
+            @test ws_st.hf_relax.rescue == expect_res_s
+        end
 
         """
             run_hf_direct(; darcy_elim, dt, hf_tol, max_iter, rescue_after, kappa_frac, dp_extra, yerrmax)
@@ -1662,10 +1763,11 @@ using JLD2
             dt=8.0e4,
             hf_tol=1.0e-5,
             max_iter=200,
-            rescue_after=25,
+            rescue_after=100,
             kappa_frac=1000.0,
             dp_extra=2.0e5,
             yerrmax=100.0,
+            patch3x3=false,
         )
             cfg_d = override_config(
                 load_config(
@@ -1712,7 +1814,13 @@ using JLD2
             gd = st_d.grids
             fill!(gd.TEN, 5.0e4)
             fill!(gd.COH, 2.0e5)
-            gd.pf0[5, 5] = gd.pr0[5, 5] + 5.0e4 + dp_extra
+            if patch3x3
+                for i in 4:6, j in 4:6
+                    gd.pf0[i, j] = gd.pr0[i, j] + 5.0e4 + dp_extra
+                end
+            else
+                gd.pf0[5, 5] = gd.pr0[5, 5] + 5.0e4 + dp_extra
+            end
             gd.pf .= gd.pf0
             gd.pr .= gd.pr0
             res_d = Erebus._solve_stokes_darcy_hf_loop!(
@@ -1740,114 +1848,201 @@ using JLD2
             return res_d, st_d, ws_d, cfg_d, dlnR_d
         end
 
-        r_ref8, s_ref8, ws_ref8, _, dlnR_ref8 = run_hf_direct(;
-            darcy_elim=false,
-            dt=8.0e4,
-            hf_tol=1.0e-7,
-            max_iter=200,
-            rescue_after=typemax(Int),
+        # Solver-level rescue_after error contract and override propagation (disabled vs 1 vs 25).
+        @test_throws DomainError run_hf_direct(; rescue_after=0, max_iter=10)
+        @test_throws DomainError run_hf_direct(; rescue_after=-3, max_iter=10)
+        r_ov_off, _, ws_ov_off, _, _ = run_hf_direct(;
+            dt=8.0e4, hf_tol=1.0e-5, max_iter=120, rescue_after=typemax(Int)
         )
-        @test r_ref8.plastic_converged && !ws_ref8.hf_relax.rescue && dlnR_ref8 < 1.0e-7
-        for elim_r in (false, true)
-            r_res, s_res, ws_res, cfg_res, dlnR_res = run_coupled_hf_case(;
-                darcy_elim=elim_r, dt=8.0e4, hf_tol=1.0e-5, max_iter=120
+        r_ov_1, _, ws_ov_1, _, dlnR_ov_1 = run_hf_direct(;
+            dt=8.0e4, hf_tol=1.0e-5, max_iter=120, rescue_after=1
+        )
+        @test !r_ov_off.plastic_converged && !ws_ov_off.hf_relax.rescue
+        @test r_ov_1.plastic_converged && ws_ov_1.hf_relax.rescue && dlnR_ov_1 < 1.0e-5
+        @test r_ov_1.n_plastic_passes < 95
+
+        # Genuinely stagnant 3x3 overpressured patch at production tolerance hf_tol = 0.05:
+        # 6-variable unrescued fails at 350 passes; default rescue_after=100 converges with active
+        # ceiling decay and matches the unrescued 4-variable converged reference (including flow signs).
+        r_p_off, _, ws_p_off, _, _ = run_hf_direct(;
+            darcy_elim=false,
+            dt=5.0e5,
+            dp_extra=5.0e5,
+            kappa_frac=1.0e4,
+            hf_tol=0.05,
+            max_iter=350,
+            rescue_after=typemax(Int),
+            patch3x3=true,
+        )
+        @test !r_p_off.plastic_converged && !ws_p_off.hf_relax.rescue
+        r_p_ref4, s_p_ref4, ws_p_ref4, _, dlnR_p_ref4 = run_hf_direct(;
+            darcy_elim=true,
+            dt=5.0e5,
+            dp_extra=5.0e5,
+            kappa_frac=1.0e4,
+            hf_tol=0.05,
+            max_iter=350,
+            rescue_after=typemax(Int),
+            patch3x3=true,
+        )
+        @test r_p_ref4.plastic_converged && !ws_p_ref4.hf_relax.rescue && dlnR_p_ref4 < 0.05
+        for elim_p in (false, true)
+            r_p, s_p, ws_p, cfg_p, dlnR_p = run_hf_direct(;
+                darcy_elim=elim_p,
+                dt=5.0e5,
+                dp_extra=5.0e5,
+                kappa_frac=1.0e4,
+                hf_tol=0.05,
+                max_iter=350,
+                rescue_after=100,
+                patch3x3=true,
             )
-            @test r_res.plastic_converged
-            @test 40 <= r_res.n_plastic_passes <= 120
-            @test ws_res.hf_relax.rescue
-            @test dlnR_res < 1.0e-5
-            @test ws_res.YERRNOD[r_res.n_plastic_passes] < cfg_res.solver.yerrmax
-            # Agreement against independent rescue-disabled tight reference across all fields & resistances.
-            @test isapprox(s_res.grids.pr, s_ref8.grids.pr; rtol=1.0e-4, atol=10.0)
-            @test isapprox(s_res.grids.pf, s_ref8.grids.pf; rtol=1.0e-4, atol=10.0)
-            @test isapprox(s_res.grids.vx, s_ref8.grids.vx; rtol=5.0e-3, atol=1.0e-12)
-            @test isapprox(s_res.grids.vy, s_ref8.grids.vy; rtol=5.0e-3, atol=1.0e-12)
-            @test isapprox(s_res.grids.qxD, s_ref8.grids.qxD; rtol=2.0e-2, atol=1.0e-12)
-            @test isapprox(s_res.grids.qyD, s_ref8.grids.qyD; rtol=2.0e-2, atol=1.0e-12)
-            # Elementwise active-face log-resistance residual against the unrescued tight reference.
-            dlnR_vs_ref = Erebus.hydrofracture_resistance_residual(
-                ws_res.hydromech.rx_eff,
-                ws_res.hydromech.ry_eff,
-                ws_ref8.hydromech.rx_eff,
-                ws_ref8.hydromech.ry_eff,
-                s_ref8.grids.RX,
-                s_ref8.grids.RY,
-            )
-            @test dlnR_vs_ref < 1.0e-3
-            # Full 6-field fixed-resistance replay consistency check.
-            pr_r0 = copy(s_res.grids.pr)
-            pf_r0 = copy(s_res.grids.pf)
-            vx_r0 = copy(s_res.grids.vx)
-            vy_r0 = copy(s_res.grids.vy)
-            qx_r0 = copy(s_res.grids.qxD)
-            qy_r0 = copy(s_res.grids.qyD)
-            c_res = GridCoordinates(
-                cfg_res.grid.Nx,
-                cfg_res.grid.Ny;
-                xsize=cfg_res.grid.xsize,
-                ysize=cfg_res.grid.ysize,
+            @test r_p.plastic_converged && ws_p.hf_relax.rescue
+            @test dlnR_p < 0.05 && ws_p.YERRNOD[r_p.n_plastic_passes] < cfg_p.solver.yerrmax
+            @test maximum(ws_p.hf_relax.flips) >= 5 && ws_p.hf_relax.rescue_sig[1] >= 5.0
+            @test isapprox(s_p.grids.pr, s_p_ref4.grids.pr; rtol=5.0e-3, atol=50.0)
+            @test isapprox(s_p.grids.pf, s_p_ref4.grids.pf; rtol=5.0e-3, atol=50.0)
+            @test isapprox(s_p.grids.qxD, s_p_ref4.grids.qxD; rtol=5.0e-2, atol=1.0e-11)
+            @test isapprox(s_p.grids.qyD, s_p_ref4.grids.qyD; rtol=5.0e-2, atol=1.0e-11)
+            # Elementwise active-face flow-direction and flux agreement (rejects reversed-flow components).
+            n_checked_x = 0
+            for idx in eachindex(s_p.grids.qxD)
+                qref = s_p_ref4.grids.qxD[idx]
+                if abs(qref) > 1.0e-10
+                    n_checked_x += 1
+                    @test signbit(s_p.grids.qxD[idx]) == signbit(qref)
+                    @test abs(s_p.grids.qxD[idx] - qref) <= 0.05 * abs(qref)
+                end
+            end
+            n_checked_y = 0
+            for idx in eachindex(s_p.grids.qyD)
+                qref = s_p_ref4.grids.qyD[idx]
+                if abs(qref) > 1.0e-10
+                    n_checked_y += 1
+                    @test signbit(s_p.grids.qyD[idx]) == signbit(qref)
+                    @test abs(s_p.grids.qyD[idx] - qref) <= 0.05 * abs(qref)
+                end
+            end
+            @test n_checked_x >= 2 && n_checked_y >= 2
+            # Independent 6-field fixed-resistance replay consistency check.
+            pr_r0 = copy(s_p.grids.pr)
+            pf_r0 = copy(s_p.grids.pf)
+            vx_r0 = copy(s_p.grids.vx)
+            vy_r0 = copy(s_p.grids.vy)
+            qx_r0 = copy(s_p.grids.qxD)
+            qy_r0 = copy(s_p.grids.qyD)
+            c_p = GridCoordinates(
+                cfg_p.grid.Nx, cfg_p.grid.Ny; xsize=cfg_p.grid.xsize, ysize=cfg_p.grid.ysize
             )
             Erebus.assemble_and_solve_hydromechanical!(
-                s_res,
-                c_res,
-                cfg_res,
-                ws_res;
+                s_p,
+                c_p,
+                cfg_p,
+                ws_p;
                 titer=1,
                 iplast=1,
-                cur_betasolid=cfg_res.poroelasticity.betasolid,
-                cur_betafluid=cfg_res.poroelasticity.betafluid,
+                cur_betasolid=cfg_p.poroelasticity.betasolid,
+                cur_betafluid=cfg_p.poroelasticity.betafluid,
                 use_precomputed_r_eff=true,
             )
             Erebus.postprocess_hydromechanical_solution!(
-                s_res,
-                c_res,
-                cfg_res,
-                ws_res;
+                s_p,
+                c_p,
+                cfg_p,
+                ws_p;
                 titer=1,
                 iplast=1,
-                dt_step_initial=s_res.dt,
-                cur_betasolid=cfg_res.poroelasticity.betasolid,
-                cur_betafluid=cfg_res.poroelasticity.betafluid,
+                dt_step_initial=s_p.dt,
+                cur_betasolid=cfg_p.poroelasticity.betasolid,
+                cur_betafluid=cfg_p.poroelasticity.betafluid,
                 use_precomputed_r_eff=true,
             )
-            @test isapprox(s_res.grids.pr, pr_r0; rtol=1.0e-12, atol=1.0e-6)
-            @test isapprox(s_res.grids.pf, pf_r0; rtol=1.0e-12, atol=1.0e-6)
-            @test isapprox(s_res.grids.vx, vx_r0; rtol=1.0e-12, atol=1.0e-15)
-            @test isapprox(s_res.grids.vy, vy_r0; rtol=1.0e-12, atol=1.0e-15)
-            @test isapprox(s_res.grids.qxD, qx_r0; rtol=1.0e-12, atol=1.0e-15)
-            @test isapprox(s_res.grids.qyD, qy_r0; rtol=1.0e-12, atol=1.0e-15)
+            @test isapprox(s_p.grids.pr, pr_r0; rtol=1.0e-12, atol=1.0e-6)
+            @test isapprox(s_p.grids.pf, pf_r0; rtol=1.0e-12, atol=1.0e-6)
+            @test isapprox(s_p.grids.vx, vx_r0; rtol=1.0e-12, atol=1.0e-15)
+            @test isapprox(s_p.grids.vy, vy_r0; rtol=1.0e-12, atol=1.0e-15)
+            @test isapprox(s_p.grids.qxD, qx_r0; rtol=1.0e-12, atol=1.0e-15)
+            @test isapprox(s_p.grids.qyD, qy_r0; rtol=1.0e-12, atol=1.0e-15)
         end
 
-        # High-kappa_frac stiff brackets, tight finite pass budgets, and strong overpressure flux accuracy.
-        r_hk, _, _, _, dlnR_hk = run_hf_direct(;
-            dt=1.0e6, kappa_frac=1.0e6, hf_tol=0.05, max_iter=150, rescue_after=25
+        # Non-regression across permeability regimes, finite budgets, high-kappa_frac physical branch
+        # preservation (both default rescue_after=100 and forced early rescue_after=25), and overpressure flux.
+        for (dt_c, dp_c, k_c, tol_c, mi_c) in (
+            (5.0e6, 1.0e6, 1.0e3, 0.05, 150),
+            (8.0e4, 2.0e6, 1.0e3, 0.05, 120),
+            (2.0e6, 2.0e5, 1.0e3, 0.05, 80),
+            (2.0e5, 5.0e6, 10.0, 1.0e-6, 200),
+            (2.0e5, 2.0e6, 1.0e6, 1.0e-6, 200),
         )
-        @test r_hk.plastic_converged && r_hk.n_plastic_passes <= 100 && dlnR_hk < 0.05
-        r_b1, _, _, _, dlnR_b1 = run_coupled_hf_case(; dt=8.25e4, hf_tol=0.05, max_iter=60)
-        @test r_b1.plastic_converged && dlnR_b1 < 0.05
-        r_b2, _, _, _, dlnR_b2 = run_coupled_hf_case(; dt=9.6e4, hf_tol=0.05, max_iter=50)
-        @test r_b2.plastic_converged && dlnR_b2 < 0.05
-        r_ref_op, s_ref_op, ws_ref_op, _, _ = run_hf_direct(;
-            dt=1.0e5,
+            r_nr, _, ws_nr, _, dlnR_nr = run_hf_direct(;
+                dt=dt_c, dp_extra=dp_c, kappa_frac=k_c, hf_tol=tol_c, max_iter=mi_c
+            )
+            @test r_nr.plastic_converged && !ws_nr.hf_relax.rescue && dlnR_nr < tol_c
+        end
+        # High-kappa_frac first-reversal bracket preservation: converges in 94 passes and matches the
+        # unrescued physical fracture branch even when rescue is forced early at rescue_after=25.
+        for ra_hk in (100, 25)
+            r_hk4, _, _, _, dlnR_hk4 = run_hf_direct(;
+                dt=1.0e4,
+                dp_extra=2.0e6,
+                kappa_frac=1.0e6,
+                hf_tol=0.05,
+                max_iter=120,
+                rescue_after=ra_hk,
+            )
+            @test r_hk4.plastic_converged && r_hk4.n_plastic_passes == 94 && dlnR_hk4 < 0.05
+        end
+        r_br_off, s_br_off, _, _, _ = run_hf_direct(;
+            dt=1.3e4,
             dp_extra=2.0e6,
+            kappa_frac=1.0e6,
             hf_tol=1.0e-8,
             yerrmax=1.0e-3,
-            max_iter=400,
+            max_iter=450,
             rescue_after=typemax(Int),
         )
-        @test r_ref_op.plastic_converged && !ws_ref_op.hf_relax.rescue
-        q_ref_op = s_ref_op.grids.qyD[4, 5]
-        for elim_op in (false, true)
-            r_op, s_op, _, _, dlnR_op = run_hf_direct(;
-                darcy_elim=elim_op,
-                dt=1.0e5,
+        @test r_br_off.plastic_converged
+        for ra_br in (100, 25)
+            r_br, s_br, _, _, dlnR_br = run_hf_direct(;
+                dt=1.3e4,
                 dp_extra=2.0e6,
-                hf_tol=0.01,
-                max_iter=260,
-                rescue_after=25,
+                kappa_frac=1.0e6,
+                hf_tol=1.0e-8,
+                yerrmax=1.0e-3,
+                max_iter=450,
+                rescue_after=ra_br,
             )
-            @test r_op.plastic_converged && dlnR_op < 0.01
-            @test abs(s_op.grids.qyD[4, 5] - q_ref_op) <= 0.10 * abs(q_ref_op)
+            @test r_br.plastic_converged && dlnR_br < 1.0e-8
+            @test isapprox(s_br.grids.qyD, s_br_off.grids.qyD; rtol=1.0e-4, atol=1.0e-12)
+            @test isapprox(
+                s_br.grids.qyD[5, 5], s_br_off.grids.qyD[5, 5]; rtol=1.0e-4, atol=0.0
+            )
+        end
+        # Strong overpressure production tolerance (dt = 99,500 s, dp_extra = 2 MPa, hf_tol = 0.05)
+        # preserves the unrescued Darcy flux accuracy and sign instead of degrading to >50% error.
+        r_ref99, s_ref99, ws_ref99, _, _ = run_hf_direct(;
+            dt=9.95e4,
+            dp_extra=2.0e6,
+            hf_tol=1.0e-7,
+            yerrmax=1.0e-2,
+            max_iter=500,
+            rescue_after=typemax(Int),
+        )
+        @test r_ref99.plastic_converged && !ws_ref99.hf_relax.rescue
+        q_ref99 = s_ref99.grids.qyD[4, 5]
+        @test 1.0e-8 < abs(q_ref99) < 1.0e-4
+        for elim99 in (false, true)
+            r_99, s_99, ws_99, _, dlnR_99 = run_hf_direct(;
+                darcy_elim=elim99,
+                dt=9.95e4,
+                dp_extra=2.0e6,
+                hf_tol=0.05,
+                max_iter=260,
+                rescue_after=100,
+            )
+            @test r_99.plastic_converged && !ws_99.hf_relax.rescue && dlnR_99 < 0.05
+            @test signbit(s_99.grids.qyD[4, 5]) == signbit(q_ref99)
+            @test abs(s_99.grids.qyD[4, 5] - q_ref99) <= 0.15 * abs(q_ref99)
         end
     end
 

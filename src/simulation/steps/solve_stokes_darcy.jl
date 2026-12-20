@@ -1418,7 +1418,7 @@ function _hf_unpack!(
 end
 
 """
-    _start_hf_relax!(ws, state, cfg; warm_hf=false, beta_eta_init=0.5, beta_r_init=0.3, beta_min=1e-3, beta_eta_max=1.0, beta_r_max=0.6, cap=1.5, rescue_after=25, lambda_max=1.0e6, flip_decay_r=0.8, decay_floor_r=0.002) -> Float64
+    _start_hf_relax!(ws, state, cfg; warm_hf=false, beta_eta_init=0.5, beta_r_init=0.3, beta_min=1e-3, beta_eta_max=1.0, beta_r_max=0.6, cap=1.5, rescue_after=100, lambda_max=1.0e6, flip_decay_r=0.8, decay_floor_r=0.002) -> Float64
 
 Configure `ws.hf_relax` for per-component adaptive sign-flip trust-radius log-relaxation
 in `[log(min(1, ETA/ETA0)) (with yield-flag sentinel), log(rx_eff/RX), log(ry_eff/RY)]`,
@@ -1434,7 +1434,7 @@ pass-0 step from pre-solve `(pr, pf)`), and return `r_floor`.
 - `beta_min`: lower relaxation weight bound
 - `beta_eta_max`, `beta_r_max`: upper viscosity and resistance relaxation weights
 - `cap`: maximum single-pass log-state residual magnitude
-- `rescue_after`: consecutive stalled passes before rescue mode activates (default `25`)
+- `rescue_after`: consecutive stalled passes before rescue mode activates (default `100`)
 - `lambda_max`: heuristic moving-target slope limit in rescue mode (default `1.0e6`)
 - `flip_decay_r`: per-flip resistance ceiling decay factor in rescue mode (default `0.8`)
 - `decay_floor_r`: minimum resistance ceiling in rescue mode (default `0.002`)
@@ -1456,7 +1456,7 @@ function _start_hf_relax!(
     beta_eta_max::Float64=1.0,
     beta_r_max::Float64=0.6,
     cap::Float64=1.5,
-    rescue_after::Int=25,
+    rescue_after::Int=100,
     lambda_max::Float64=1.0e6,
     flip_decay_r::Float64=0.8,
     decay_floor_r::Float64=0.002,
@@ -1576,23 +1576,44 @@ function _hf_relax_pass_update!(
         )
     end
     ok_finite = fields_finite === nothing ? _hf_fields_finite(g, hm, dlnR) : fields_finite
-    (ok_finite && isfinite(ws.YERRNOD[iplast])) || return true
+    if !(ok_finite && isfinite(ws.YERRNOD[iplast]))
+        reset_adaptive_relax!(st)
+        reset_plastic_cycle!(
+            ws.plastic_cycle, cycle_fields..., cfg.solver.plastic_cycle_window
+        )
+        return true
+    end
     if anderson_dt_changed(state.dt, st.dt)
         reset_adaptive_relax!(st)
         st.dt = state.dt
         reset_plastic_cycle!(
             ws.plastic_cycle, cycle_fields..., cfg.solver.plastic_cycle_window
         )
-        _plastic_cycle_stop!(ws, cycle_fields, state, cfg, iplast) && return true
-    else
-        _plastic_cycle_stop!(ws, cycle_fields, state, cfg, iplast) && return true
-        merit = max(ws.YERRNOD[iplast] / cfg.solver.yerrmax, dlnR / hf_tol)
-        adaptive_relax_stall_record!(
-            st, merit, state.dt, cfg.solver.plastic_stall_passes
-        ) && return true
     end
+    _plastic_cycle_stop!(ws, cycle_fields, state, cfg, iplast) && return true
+    merit = max(ws.YERRNOD[iplast] / cfg.solver.yerrmax, dlnR / hf_tol)
+    if !isfinite(merit)
+        reset_adaptive_relax!(st)
+        reset_plastic_cycle!(
+            ws.plastic_cycle, cycle_fields..., cfg.solver.plastic_cycle_window
+        )
+        return true
+    end
+    adaptive_relax_stall_record!(st, merit, state.dt, cfg.solver.plastic_stall_passes) &&
+        return true
     _hf_pack!(st.g, g, hm.rx_raw, hm.ry_raw, r_floor)
-    adaptive_relax_step!(st.xn, st, st.g) || return true
+    prev_sig = st.rescue_sig[1]
+    if !adaptive_relax_step!(st.xn, st, st.g)
+        reset_plastic_cycle!(
+            ws.plastic_cycle, cycle_fields..., cfg.solver.plastic_cycle_window
+        )
+        return true
+    end
+    if st.rescue_sig[1] != prev_sig
+        reset_plastic_cycle!(
+            ws.plastic_cycle, cycle_fields..., cfg.solver.plastic_cycle_window
+        )
+    end
     _hf_unpack!(g, hm, st.xn, cfg, r_floor)
     _hf_pack!(st.x, g, hm.rx_eff, hm.ry_eff, r_floor)
     adaptive_relax_commit!(st)
@@ -1681,7 +1702,7 @@ function _solve_stokes_darcy_plastic_loop!(
 end
 
 """
-    _solve_stokes_darcy_hf_loop!(state, coords, cfg, ws; titer, dt_step_initial, cur_betasolid, cur_betafluid, hf_tol=0.05, warm_hf=false, rescue_after=25)
+    _solve_stokes_darcy_hf_loop!(state, coords, cfg, ws; titer, dt_step_initial, cur_betasolid, cur_betafluid, hf_tol=0.05, warm_hf=false, rescue_after=100)
 
 Run the coupled hydrofracture-plasticity loop using per-component adaptive sign-flip
 trust-radius log-relaxation in `[log(min(1, ETA/ETA0)) (with yield-flag sentinel), log(rx_eff/RX), log(ry_eff/RY)]`
@@ -1695,7 +1716,7 @@ with precomputed face resistances and joint yield (`YERRNOD < yerrmax`) and resi
 - `cur_betasolid`, `cur_betafluid`: active solid and fluid compressibilities [Pa^-1]
 - `hf_tol`: log-resistance convergence tolerance (default `0.05`, must be finite and positive)
 - `warm_hf`: when `true`, warm-start resistances from `titer - 1` within the same timestep
-- `rescue_after`: consecutive stalled passes before rescue mode activates (default `25`, `typemax(Int)` disables rescue)
+- `rescue_after`: consecutive stalled passes before rescue mode activates (default `100`, `typemax(Int)` disables rescue)
 
 # Returns
 - `NamedTuple`: `(; plastic_converged, last_plastic_residual, n_plastic_passes, dt_aphimax_step_max, n_flips_last, n_flips_step_total)`
@@ -1714,7 +1735,7 @@ function _solve_stokes_darcy_hf_loop!(
     cur_betafluid::Float64,
     hf_tol::Float64=0.05,
     warm_hf::Bool=false,
-    rescue_after::Int=25,
+    rescue_after::Int=100,
 )
     (isfinite(hf_tol) && hf_tol > 0.0) ||
         throw(DomainError(hf_tol, "hf_tol must be finite and strictly positive"))
