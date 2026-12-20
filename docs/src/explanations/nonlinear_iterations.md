@@ -67,6 +67,33 @@ Exiting requires both yield convergence ($\mathrm{YERRNOD} < \texttt{yerrmax}$) 
 
 **Where this is checked.** `test/test_numerics.jl`, `test/test_hydrofracture_stability.jl`, and `test/test_simulation_modular_steps.jl`.
 
+### Rescue Mode for Stagnant Hydrofracture Solves
+
+During strong overpressure transients, a Darcy face can take a tiny step and reverse residual sign because a neighbour face shifted the pore pressure.
+Ordinary bracket bisection treats that reversal as a local root bracket, shrinks the trust radius to half the tiny step, and pins the face.
+Long same-sign half-cycles along coupled fracture faces can also re-inflate the damping weight and trust radius back to their ceilings before every reversal.
+
+To preserve normal convergence, the coupled hydrofracture loop keeps its default update until `25` consecutive passes fail to lower the historical best merit by strictly more than a relative $10^{-12}$.
+Stationary cycles stop before rescue activates only when the cycle detector finishes its required $\max(\texttt{plastic\_cycle\_window}, 3p)$ comparison run before pass `25`; for larger windows or longer periods, rescue activation increments the generation signal and restarts the match run.
+Solves with `solver.plastic_stall_passes <= 25` also stop before rescue can activate.
+Once the stagnation counter reaches `25`, rescue mode latches on until reset, a non-finite fallback, or a time-step change exceeding a relative $10^{-12}$.
+A mid-loop time-step change resets both the relaxation state and the cycle tracker before recording the new step.
+Any trust radius that already fell below its floor before rescue entry recovers geometrically at $1.5\times$ per same-sign growth pass without jumping upward on entry.
+
+In rescue mode, sign flips are counted per component from activation onward, and two safeguards modify flip handling and growth:
+- **Heuristic moving-target slope guard.** Midpoint bisection runs only when the local residual slope satisfies $|f_{k,i} - f_{k-1,i}| / |\Delta x_{k-1,i}| \le \lambda_\max$ with $\lambda_\max = 1.0\times 10^6$ (`1.0e6`), keeping shrinking brackets intact while rejected flips preserve any inherited sub-floor radius.
+- **Flip-decayed resistance ceiling.** For Darcy face resistances only, growth ceilings decay with rescue sign flips $n_{\mathrm{flip},i}$ as $0.8^{\min(n_{\mathrm{flip},i},\,45)}$ down to `0.002` (clamped inside each component's valid bounds), while viscosity ceilings stay fixed so plastic yielding cannot freeze.
+
+The cycle tracker also monitors a scalar rescue generation counter that increments by `1` at most once per pass on rescue activation or when an effective resistance ceiling strictly decreases.
+Viscosity flips and resistance flips after ceilings reach `0.002` leave the counter unchanged so genuine stationary cycles still stop.
+
+**Known limits.**
+- The `1.0e6` slope check is a local heuristic, not an exact separation of own-component versus neighbour-induced reversals.
+- It rejects a genuine bracket whose local slope exceeds `1.0e6`, and it can accept a neighbour-induced jump whose ratio $|f_{k,i} - f_{k-1,i}| / |\Delta x_{k-1,i}|$ falls at or below `1.0e6`.
+- Persistent open-fracture oscillations that remain unconverged past `solver.plastic_stall_passes` still fall back to snapshot rollback and time-step reduction.
+
+**Where this is checked.** `test/test_numerics.jl` and `test/test_hydrofracture_stability.jl`.
+
 ---
 
 ## Adaptive Timestep and Cell Limiters

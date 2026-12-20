@@ -1476,12 +1476,14 @@ $(FIELDS)
 - `shrink::Real`: sign-flip damping multiplier in `(0, 1)` (default `0.65`)
 - `grow::Real`: same-sign damping multiplier `> 1` (default `1.25`)
 - `bisect_tol::Real`: minimum realized step magnitude for bracket bisection `> 0` (default `1e-12`)
+- `rescue_after::Integer`: stalled pass count before rescue mode activates (`>= 1`, default `typemax(Int)` disables rescue)
+- `lambda_max::Real`: heuristic moving-target residual-slope limit in rescue mode (`> 0`, `Inf` allowed, default `Inf`)
 
 # Returns
 - `AdaptiveRelaxationState`
 
 # Throws
-- `DomainError`: invalid `n`, `shrink`, `grow`, or `bisect_tol`
+- `DomainError`: invalid `n`, `shrink`, `grow`, `bisect_tol`, `rescue_after`, or `lambda_max`
 """
 mutable struct AdaptiveRelaxationState
     x::Vector{Float64}
@@ -1497,28 +1499,46 @@ mutable struct AdaptiveRelaxationState
     cap::Vector{Float64}
     step_cap::Vector{Float64}
     same_count::Vector{Int}
+    flips::Vector{Int}
+    flip_decay::Vector{Float64}
+    decay_floor::Vector{Float64}
     shrink::Float64
     grow::Float64
     bisect_tol::Float64
+    rescue_after::Int
+    lambda_max::Float64
     has_prev::Bool
     pending::Bool
+    rescue::Bool
+    rescue_sig::Vector{Float64}
     best::Float64
     nstall::Int
     dt::Float64
 
     function AdaptiveRelaxationState(
-        n::Integer; shrink::Real=0.65, grow::Real=1.25, bisect_tol::Real=1.0e-12
+        n::Integer;
+        shrink::Real=0.65,
+        grow::Real=1.25,
+        bisect_tol::Real=1.0e-12,
+        rescue_after::Integer=typemax(Int),
+        lambda_max::Real=Inf,
     )
         n >= 0 || throw(DomainError(n, "state length n must be non-negative"))
         sh = Float64(shrink)
         gr = Float64(grow)
         bt = Float64(bisect_tol)
+        (1 <= rescue_after <= typemax(Int)) ||
+            throw(DomainError(rescue_after, "rescue_after must be in 1:typemax(Int)"))
+        ra = Int(rescue_after)
+        lm = Float64(lambda_max)
         (isfinite(sh) && 0.0 < sh < 1.0) ||
             throw(DomainError(shrink, "shrink must be finite and in (0, 1)"))
         (isfinite(gr) && gr > 1.0) ||
             throw(DomainError(grow, "grow must be finite and > 1"))
         (isfinite(bt) && bt > 0.0) ||
             throw(DomainError(bisect_tol, "bisect_tol must be finite and > 0"))
+        (!isnan(lm) && lm > 0.0) ||
+            throw(DomainError(lambda_max, "lambda_max must be positive and not NaN"))
         ni = Int(n)
         return new(
             zeros(Float64, ni),
@@ -1534,11 +1554,18 @@ mutable struct AdaptiveRelaxationState
             fill(1.5, ni),
             fill(1.5, ni),
             zeros(Int, ni),
+            zeros(Int, ni),
+            ones(Float64, ni),
+            ones(Float64, ni),
             sh,
             gr,
             bt,
+            ra,
+            lm,
             false,
             false,
+            false,
+            zeros(Float64, 1),
             Inf,
             0,
             NaN,
@@ -1547,10 +1574,123 @@ mutable struct AdaptiveRelaxationState
 end
 
 """
+    _adaptive_cap_floor(cj) -> Float64
+
+Return the minimum non-bisection trust-radius floor for component cap `cj`.
+
+# Arguments
+- `cj`: component residual cap `> 0`
+
+# Returns
+- `Float64`: `min(cj, max(1e-8, 1e-4 * cj))`
+
+# Throws
+- Nothing
+"""
+@inline function _adaptive_cap_floor(cj::Float64)::Float64
+    return min(cj, max(1.0e-8, 1.0e-4 * cj))
+end
+
+"""
+    _slope_within_limit(fk, fp, adx, lmax) -> Bool
+
+Return `true` when `|fk - fp| / adx <= lmax` without floating-point overflow on finite
+operands (`lmax == Inf` always returns `true`).
+
+# Arguments
+- `fk`, `fp`: finite current and previous residuals
+- `adx`: strictly positive realized step magnitude `|dx|`
+- `lmax`: positive residual-slope threshold (`Inf` disables the check)
+
+# Returns
+- `Bool`
+
+# Throws
+- Nothing
+"""
+@inline function _slope_within_limit(
+    fk::Float64, fp::Float64, adx::Float64, lmax::Float64
+)::Bool
+    isinf(lmax) && return true
+    df = fk - fp
+    if isfinite(df)
+        return abs(df) / adx <= lmax
+    end
+    # fk and fp are finite with opposite signs; halving avoids Inf - Inf or Inf <= Inf.
+    return (abs(0.5 * fk - 0.5 * fp) / adx) <= 0.5 * lmax
+end
+
+"""
+    _rescue_ceilings(bmin, bmax, cj, cap_floor, fdecay, dfloor, flips) -> Tuple{Float64,Float64}
+
+Compute the clamped rescue-mode growth ceilings `(ceil_beta, ceil_cap)` after `flips`
+rescue-mode sign reversals (exponent clamped to `[0, 45]`).
+
+# Arguments
+- `bmin`, `bmax`: damping weight bounds
+- `cj`, `cap_floor`: residual cap and trust-radius floor
+- `fdecay`, `dfloor`: per-flip decay base and minimum ceiling
+- `flips`: accumulated rescue-mode sign-flip count
+
+# Returns
+- `Tuple{Float64,Float64}`: `(ceil_beta, ceil_cap)`
+
+# Throws
+- Nothing
+"""
+@inline function _rescue_ceilings(
+    bmin::Float64,
+    bmax::Float64,
+    cj::Float64,
+    cap_floor::Float64,
+    fdecay::Float64,
+    dfloor::Float64,
+    flips::Int,
+)::Tuple{Float64,Float64}
+    d = fdecay^clamp(flips, 0, 45)
+    ceil_beta = clamp(max(dfloor, bmax * d), bmin, bmax)
+    ceil_cap = clamp(max(dfloor, cj * d), cap_floor, cj)
+    return (ceil_beta, ceil_cap)
+end
+
+"""
+    _clear_adaptive_relax_history!(st) -> st
+
+Clear damping, trust-radius, iterate-history, flip, rescue, and stagnation fields in `st`
+without changing `st.dt`.
+
+# Arguments
+- `st`: [`AdaptiveRelaxationState`](@ref) to clear
+
+# Returns
+- `st`
+
+# Throws
+- Nothing
+"""
+function _clear_adaptive_relax_history!(st::AdaptiveRelaxationState)
+    st.beta .= st.beta_init
+    st.step_cap .= st.cap
+    fill!(st.dx, 0.0)
+    fill!(st.x_prev, 0.0)
+    fill!(st.f_prev, 0.0)
+    fill!(st.same_count, 0)
+    fill!(st.flips, 0)
+    st.has_prev = false
+    st.pending = false
+    st.rescue = false
+    st.rescue_sig[1] = 0.0
+    st.best = Inf
+    st.nstall = 0
+    return st
+end
+
+"""
     reset_adaptive_relax!(st) -> st
 
-Validate per-component bounds (`0 < beta_min <= beta_init <= beta_max <= 1`, `cap > 0`)
-and reset damping, trust-radius caps, history flags, and stagnation tracking in `st`.
+Validate per-component bounds (`0 < beta_min <= beta_init <= beta_max <= 1`, `cap > 0`,
+`flip_decay` and `decay_floor` in `(0, 1]`, `rescue_after >= 1`, `lambda_max > 0`) and
+reset damping, trust-radius caps, flip counts, rescue flags, and stagnation tracking in `st`.
 
 # Arguments
 - `st`: [`AdaptiveRelaxationState`](@ref) to reset
@@ -1559,14 +1699,22 @@ and reset damping, trust-radius caps, history flags, and stagnation tracking in 
 - `st`
 
 # Throws
-- `DomainError`: invalid entry in `beta_min`, `beta_init`, `beta_max`, or `cap`
+- `DomainError`: invalid entry in bounds, rescue decay arrays, `rescue_after`, or `lambda_max`
 """
 function reset_adaptive_relax!(st::AdaptiveRelaxationState)
-    @inbounds for j in eachindex(st.beta_min, st.beta_init, st.beta_max, st.cap)
+    st.rescue_after >= 1 ||
+        throw(DomainError(st.rescue_after, "rescue_after must be at least 1"))
+    (!isnan(st.lambda_max) && st.lambda_max > 0.0) ||
+        throw(DomainError(st.lambda_max, "lambda_max must be positive and not NaN"))
+    @inbounds for j in eachindex(
+        st.beta_min, st.beta_init, st.beta_max, st.cap, st.flip_decay, st.decay_floor
+    )
         bmin = st.beta_min[j]
         binit = st.beta_init[j]
         bmax = st.beta_max[j]
         cj = st.cap[j]
+        fdec = st.flip_decay[j]
+        dfl = st.decay_floor[j]
         (
             isfinite(bmin) &&
             isfinite(binit) &&
@@ -1580,16 +1728,12 @@ function reset_adaptive_relax!(st::AdaptiveRelaxationState)
         )
         (isfinite(cj) && cj > 0.0) ||
             throw(DomainError(cj, "cap entries must be finite and positive"))
+        (isfinite(fdec) && 0.0 < fdec <= 1.0) ||
+            throw(DomainError(fdec, "flip_decay entries must be finite and in (0, 1]"))
+        (isfinite(dfl) && 0.0 < dfl <= 1.0) ||
+            throw(DomainError(dfl, "decay_floor entries must be finite and in (0, 1]"))
     end
-    st.beta .= st.beta_init
-    st.step_cap .= st.cap
-    fill!(st.dx, 0.0)
-    fill!(st.f_prev, 0.0)
-    fill!(st.same_count, 0)
-    st.has_prev = false
-    st.pending = false
-    st.best = Inf
-    st.nstall = 0
+    _clear_adaptive_relax_history!(st)
     st.dt = NaN
     return st
 end
@@ -1598,7 +1742,7 @@ end
     _adaptive_relax_aliases(xnext, st, G) -> Bool
 
 Return `true` when `xnext` shares memory with `G` or any read/preserved buffer in `st`,
-or when `G` shares memory with `st.f_prev` (mutated during the sweep).
+or when `G` shares memory with any buffer mutated during the sweep.
 
 # Arguments
 - `xnext`: output iterate buffer
@@ -1613,6 +1757,13 @@ or when `G` shares memory with `st.f_prev` (mutated during the sweep).
 )::Bool
     return Base.mightalias(xnext, G) ||
            Base.mightalias(G, st.f_prev) ||
+           Base.mightalias(G, st.x_prev) ||
+           Base.mightalias(G, st.dx) ||
+           Base.mightalias(G, st.beta) ||
+           Base.mightalias(G, st.step_cap) ||
+           Base.mightalias(G, st.same_count) ||
+           Base.mightalias(G, st.flips) ||
+           Base.mightalias(G, st.rescue_sig) ||
            Base.mightalias(xnext, st.x) ||
            Base.mightalias(xnext, st.x_prev) ||
            Base.mightalias(xnext, st.f_prev) ||
@@ -1623,7 +1774,11 @@ or when `G` shares memory with `st.f_prev` (mutated during the sweep).
            Base.mightalias(xnext, st.beta_max) ||
            Base.mightalias(xnext, st.cap) ||
            Base.mightalias(xnext, st.step_cap) ||
-           Base.mightalias(xnext, st.same_count)
+           Base.mightalias(xnext, st.same_count) ||
+           Base.mightalias(xnext, st.flips) ||
+           Base.mightalias(xnext, st.flip_decay) ||
+           Base.mightalias(xnext, st.decay_floor) ||
+           Base.mightalias(xnext, st.rescue_sig)
 end
 
 """
@@ -1640,6 +1795,16 @@ On a residual sign flip, component `j` shrinks `beta[j]` by `st.shrink` (floored
 same-sign comparisons (`same_count >= 2`) expand `step_cap[j]` and `beta[j]` toward
 `cap[j]` and `beta_max[j]`.
 
+When `st.rescue_after < typemax(Int)` and `st.nstall >= st.rescue_after`, rescue mode
+latches on until reset, a non-finite fallback, or a `dt` change. In rescue mode, sign flips
+increment `flips[j]` (zero before rescue), bisection requires the overflow-safe heuristic
+slope check `|fk - f_prev| / |dx[j]| <= lambda_max` while preserving tight brackets,
+non-bisection flips preserve inherited sub-floor radii (`min(cap_floor, step_cap[j])`),
+growth ceilings decay as `flip_decay[j]^clamp(flips[j], 0, 45)` down to `decay_floor[j]`
+(clamped to valid bounds), and `rescue_sig[1]` increments by `1.0` at most once per pass
+on activation or when an effective ceiling strictly decreases. Non-finite inputs or trial
+overflows clear relaxation, flip, rescue, and stagnation history and return `false`.
+
 Callers must unpack `xnext`, apply physical clamps, re-pack into `st.x`, and call
 [`adaptive_relax_commit!`](@ref) before the next step.
 
@@ -1649,10 +1814,10 @@ Callers must unpack `xnext`, apply physical clamps, re-pack into `st.x`, and cal
 - `G`: 1-based fixed-point map evaluation `G(st.x)` (such as `st.g`)
 
 # Returns
-- `Bool`: `true` on a valid finite update, `false` when `G`, `st.x`, or `G - st.x` has non-finite entries
+- `Bool`: `true` on a valid finite update, `false` when `G`, `st.x`, `G - st.x`, or the trial iterate has non-finite entries
 
 # Throws
-- `ArgumentError`: non-1-based indexing, `xnext` aliases `G` or a read/preserved buffer of `st` (`x`, `x_prev`, `f_prev`, `dx`, `beta*`, `cap`, `step_cap`), or a prior step was not committed
+- `ArgumentError`: non-1-based indexing, buffer aliasing on `xnext` or `G`, or a prior step was not committed
 - `DimensionMismatch`: `xnext` or `G` length differs from `length(st.x)`
 """
 function adaptive_relax_step!(
@@ -1662,8 +1827,11 @@ function adaptive_relax_step!(
     n = length(st.x)
     length(xnext) == n && length(G) == n ||
         throw(DimensionMismatch("xnext and G must match state length $n"))
-    _adaptive_relax_aliases(xnext, st, G) &&
-        throw(ArgumentError("xnext must not share memory with G or preserved st buffers"))
+    _adaptive_relax_aliases(xnext, st, G) && throw(
+        ArgumentError(
+            "xnext or G must not share memory with mutated or preserved st buffers"
+        ),
+    )
     st.pending && throw(
         ArgumentError("previous adaptive_relax_step! must be committed before stepping")
     )
@@ -1677,15 +1845,16 @@ function adaptive_relax_step!(
         end
     end
     if !finite_ok
-        st.has_prev = false
-        st.pending = false
-        st.beta .= st.beta_init
-        st.step_cap .= st.cap
-        fill!(st.dx, 0.0)
-        fill!(st.same_count, 0)
+        _clear_adaptive_relax_history!(st)
         copyto!(xnext, st.x)
         return false
     end
+    sig_bump = false
+    if !st.rescue && st.rescue_after != typemax(Int) && st.nstall >= st.rescue_after
+        st.rescue = true
+        sig_bump = true
+    end
+    in_rescue = st.rescue
     @inbounds for j in 1:n
         xj = st.x[j]
         fk = G[j] - xj
@@ -1697,19 +1866,66 @@ function adaptive_relax_step!(
         if st.has_prev && opp_res
             st.same_count[j] = 0
             st.beta[j] = max(st.beta_min[j], st.shrink * st.beta[j])
+            cap_floor = _adaptive_cap_floor(st.cap[j])
+            if in_rescue
+                f_old = st.flips[j]
+                f_new = f_old < typemax(Int) ? f_old + 1 : f_old
+                st.flips[j] = f_new
+                if st.flip_decay[j] < 1.0 && 0 <= f_old < 45
+                    cb_old, cc_old = _rescue_ceilings(
+                        st.beta_min[j],
+                        st.beta_max[j],
+                        st.cap[j],
+                        cap_floor,
+                        st.flip_decay[j],
+                        st.decay_floor[j],
+                        f_old,
+                    )
+                    cb_new, cc_new = _rescue_ceilings(
+                        st.beta_min[j],
+                        st.beta_max[j],
+                        st.cap[j],
+                        cap_floor,
+                        st.flip_decay[j],
+                        st.decay_floor[j],
+                        f_new,
+                    )
+                    (cb_new < cb_old || cc_new < cc_old) && (sig_bump = true)
+                end
+            end
             opp_dx = (dxj > 0.0 && fk < 0.0) || (dxj < 0.0 && fk > 0.0)
-            if abs(dxj) > st.bisect_tol && opp_dx
+            adx = abs(dxj)
+            if adx > st.bisect_tol &&
+                opp_dx &&
+                (!in_rescue || _slope_within_limit(fk, fp, adx, st.lambda_max))
                 use_bisect = true
                 st.step_cap[j] = min(st.step_cap[j], abs(-0.5 * dxj))
             else
-                cap_floor = min(st.cap[j], max(1.0e-8, 1.0e-4 * st.cap[j]))
-                st.step_cap[j] = max(cap_floor, 0.5 * st.step_cap[j])
+                flip_floor = in_rescue ? min(cap_floor, st.step_cap[j]) : cap_floor
+                st.step_cap[j] = max(flip_floor, 0.5 * st.step_cap[j])
             end
         elseif st.has_prev && same_res
-            st.same_count[j] += 1
-            if st.same_count[j] >= 2
-                st.step_cap[j] = min(st.cap[j], 1.5 * st.step_cap[j])
-                st.beta[j] = min(st.beta_max[j], st.grow * st.beta[j])
+            sc = st.same_count[j]
+            sc_new = sc < typemax(Int) ? sc + 1 : sc
+            st.same_count[j] = sc_new
+            if sc_new >= 2
+                if in_rescue
+                    cap_floor = _adaptive_cap_floor(st.cap[j])
+                    ceil_beta, ceil_cap = _rescue_ceilings(
+                        st.beta_min[j],
+                        st.beta_max[j],
+                        st.cap[j],
+                        cap_floor,
+                        st.flip_decay[j],
+                        st.decay_floor[j],
+                        st.flips[j],
+                    )
+                    st.step_cap[j] = min(ceil_cap, 1.5 * st.step_cap[j])
+                    st.beta[j] = min(ceil_beta, st.grow * st.beta[j])
+                else
+                    st.step_cap[j] = min(st.cap[j], 1.5 * st.step_cap[j])
+                    st.beta[j] = min(st.beta_max[j], st.grow * st.beta[j])
+                end
             end
         elseif st.has_prev
             st.same_count[j] = 0
@@ -1721,12 +1937,7 @@ function adaptive_relax_step!(
         end
         trial_j = xj + step_j
         if !isfinite(trial_j)
-            st.has_prev = false
-            st.pending = false
-            st.beta .= st.beta_init
-            st.step_cap .= st.cap
-            fill!(st.dx, 0.0)
-            fill!(st.same_count, 0)
+            _clear_adaptive_relax_history!(st)
             copyto!(xnext, st.x)
             return false
         end
@@ -1734,6 +1945,7 @@ function adaptive_relax_step!(
         st.x_prev[j] = xj
         xnext[j] = trial_j
     end
+    sig_bump && (st.rescue_sig[1] += 1.0)
     st.has_prev = true
     st.pending = true
     return true
@@ -1770,8 +1982,10 @@ end
 """
     adaptive_relax_stall_record!(st, merit, dt, npasses) -> Bool
 
-Count consecutive passes without at least `1e-12` relative reduction in the unified
-scale-free `merit`, resetting the best merit when `dt` changes ([`anderson_dt_changed`](@ref)).
+Count consecutive passes without strictly more than `1e-12` relative reduction in the
+unified scale-free `merit`. When `dt` changes beyond the relative `1e-12` threshold of
+[`anderson_dt_changed`](@ref), all relaxation, damping, trust-radius, flip, rescue, and
+stagnation history in `st` is cleared before recording the new merit.
 
 # Arguments
 - `st`: [`AdaptiveRelaxationState`](@ref) of this loop
@@ -1790,8 +2004,7 @@ function adaptive_relax_stall_record!(
 )::Bool
     npasses >= 1 || throw(DomainError(npasses, "npasses must be at least 1"))
     if anderson_dt_changed(dt, st.dt)
-        st.best = Inf
-        st.nstall = 0
+        _clear_adaptive_relax_history!(st)
     end
     st.dt = dt
     if merit < st.best * (1.0 - 1.0e-12)
@@ -1799,7 +2012,7 @@ function adaptive_relax_stall_record!(
         st.nstall = 0
         return false
     end
-    st.nstall += 1
+    st.nstall < typemax(Int) && (st.nstall += 1)
     return st.nstall >= npasses
 end
 
