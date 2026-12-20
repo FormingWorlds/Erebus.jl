@@ -3488,3 +3488,967 @@ include("test_helpers.jl")
         @test maximum(abs.(gc .- st_c.x)) < 1.0e-7
     end
 end
+
+@testset "Adaptive Relaxation Rescue Mode (Moving-Target Guard and Flip Ceiling)" begin
+    # Default rescue settings, domain contracts, and alias guards (including flips and 1-element rescue_sig).
+    st_def = Erebus.AdaptiveRelaxationState(3)
+    @test st_def.rescue_after == typemax(Int)
+    @test isinf(st_def.lambda_max) && st_def.lambda_max > 0.0
+    @test !st_def.rescue
+    @test all(==(0), st_def.flips)
+    @test all(x -> isapprox(x, 1.0; atol=1.0e-15, rtol=0.0), st_def.flip_decay)
+    @test all(x -> isapprox(x, 1.0; atol=1.0e-15, rtol=0.0), st_def.decay_floor)
+    @test length(st_def.rescue_sig) == 1 && isequal(st_def.rescue_sig[1], 0.0)
+
+    @test_throws DomainError Erebus.AdaptiveRelaxationState(2; rescue_after=0)
+    @test_throws DomainError Erebus.AdaptiveRelaxationState(2; rescue_after=-5)
+    @test_throws DomainError Erebus.AdaptiveRelaxationState(
+        2; rescue_after=big(typemax(Int)) + 1
+    )
+    @test_throws DomainError Erebus.AdaptiveRelaxationState(
+        2; rescue_after=big(typemin(Int)) - 1
+    )
+    @test_throws DomainError Erebus.AdaptiveRelaxationState(2; lambda_max=0.0)
+    @test_throws DomainError Erebus.AdaptiveRelaxationState(2; lambda_max=-1.0)
+    @test_throws DomainError Erebus.AdaptiveRelaxationState(2; lambda_max=NaN)
+    @test_throws DomainError Erebus.AdaptiveRelaxationState(2; lambda_max=(-Inf))
+    @test_throws DomainError Erebus.AdaptiveRelaxationState(2; lambda_max=big"1e309")
+    st_inf = Erebus.AdaptiveRelaxationState(2; rescue_after=100, lambda_max=Inf)
+    @test st_inf.rescue_after == 100 && isinf(st_inf.lambda_max)
+
+    # Disabled sentinel typemax(Int) never activates even at nstall == typemax(Int) with finite best.
+    st_dis = Erebus.AdaptiveRelaxationState(1)
+    Erebus.reset_adaptive_relax!(st_dis)
+    st_dis.best = 1.0
+    st_dis.merit_finite = true
+    st_dis.nstall = typemax(Int)
+    xn1_dis = zeros(1)
+    @test Erebus.adaptive_relax_step!(xn1_dis, st_dis, [-1.0])
+    @test !st_dis.rescue && isapprox(st_dis.rescue_sig[1], 0.0; atol=1.0e-15, rtol=0.0)
+    Erebus.adaptive_relax_commit!(st_dis)
+
+    st_bad = Erebus.AdaptiveRelaxationState(2; rescue_after=100, lambda_max=1.0e6)
+    st_bad.flip_decay[1] = 0.0
+    @test_throws DomainError Erebus.reset_adaptive_relax!(st_bad)
+    st_bad.flip_decay[1] = 1.1
+    @test_throws DomainError Erebus.reset_adaptive_relax!(st_bad)
+    st_bad.flip_decay[1] = NaN
+    @test_throws DomainError Erebus.reset_adaptive_relax!(st_bad)
+    st_bad.flip_decay[1] = 0.8
+    st_bad.decay_floor[1] = 0.0
+    @test_throws DomainError Erebus.reset_adaptive_relax!(st_bad)
+    st_bad.decay_floor[1] = 1.5
+    @test_throws DomainError Erebus.reset_adaptive_relax!(st_bad)
+    st_bad.decay_floor[1] = Inf
+    @test_throws DomainError Erebus.reset_adaptive_relax!(st_bad)
+    st_bad.decay_floor[1] = 0.002
+    st_bad.rescue_after = 0
+    @test_throws DomainError Erebus.reset_adaptive_relax!(st_bad)
+    st_bad.rescue_after = 100
+    st_bad.lambda_max = 0.0
+    @test_throws DomainError Erebus.reset_adaptive_relax!(st_bad)
+    st_bad.lambda_max = -1.0
+    @test_throws DomainError Erebus.reset_adaptive_relax!(st_bad)
+    st_bad.lambda_max = NaN
+    @test_throws DomainError Erebus.reset_adaptive_relax!(st_bad)
+    st_bad.lambda_max = 1.0e6
+    @test Erebus.reset_adaptive_relax!(st_bad) === st_bad
+
+    # Alias guards for xnext and for G against every buffer mutated during step or fallback.
+    xn3 = zeros(3)
+    @test_throws ArgumentError Erebus.adaptive_relax_step!(
+        st_def.flip_decay, st_def, zeros(3)
+    )
+    @test_throws ArgumentError Erebus.adaptive_relax_step!(
+        st_def.decay_floor, st_def, zeros(3)
+    )
+    @test_throws ArgumentError Erebus.adaptive_relax_step!(
+        reinterpret(Float64, st_def.flips), st_def, zeros(3)
+    )
+    @test_throws ArgumentError Erebus.adaptive_relax_step!(xn3, st_def, st_def.x_prev)
+    @test_throws ArgumentError Erebus.adaptive_relax_step!(xn3, st_def, st_def.dx)
+    @test_throws ArgumentError Erebus.adaptive_relax_step!(
+        xn3, st_def, view(st_def.dx, 3:-1:1)
+    )
+    @test_throws ArgumentError Erebus.adaptive_relax_step!(xn3, st_def, st_def.beta)
+    @test_throws ArgumentError Erebus.adaptive_relax_step!(xn3, st_def, st_def.step_cap)
+    @test_throws ArgumentError Erebus.adaptive_relax_step!(
+        xn3, st_def, reinterpret(Float64, st_def.same_count)
+    )
+    @test_throws ArgumentError Erebus.adaptive_relax_step!(
+        xn3, st_def, view(reinterpret(Float64, st_def.flips), 3:-1:1)
+    )
+    st_one = Erebus.AdaptiveRelaxationState(1; rescue_after=25, lambda_max=1.0e6)
+    Erebus.reset_adaptive_relax!(st_one)
+    @test_throws ArgumentError Erebus.adaptive_relax_step!(
+        st_one.rescue_sig, st_one, zeros(1)
+    )
+    @test_throws ArgumentError Erebus.adaptive_relax_step!(
+        zeros(1), st_one, st_one.rescue_sig
+    )
+
+    # Moving-target guard under resistance weights: first rescue reversal keeps bracket,
+    # second rescue reversal rejects steep moving-target bisection (flips >= 2).
+    st_mt = Erebus.AdaptiveRelaxationState(1; rescue_after=1, lambda_max=1.0e6)
+    st_mt.beta_init .= 0.3
+    st_mt.beta_min .= 1.0e-3
+    st_mt.beta_max .= 0.6
+    st_mt.cap .= 1.5
+    st_mt.flip_decay .= 0.8
+    st_mt.decay_floor .= 0.002
+    Erebus.reset_adaptive_relax!(st_mt)
+    st_mt.x[1] = -1.0e-9
+    st_mt.best = 1.0
+    st_mt.merit_finite = true
+    st_mt.nstall = 1
+    xn1 = zeros(1)
+    @test Erebus.adaptive_relax_step!(xn1, st_mt, [0.0])
+    st_mt.x .= xn1
+    Erebus.adaptive_relax_commit!(st_mt)
+    @test st_mt.rescue
+    # First rescue reversal (flips == 1) preserves bracket bisection even with steep slope.
+    st_mt_f1 = deepcopy(st_mt)
+    @test Erebus.adaptive_relax_step!(xn1, st_mt_f1, [-4.7])
+    st_mt_f1.x .= xn1
+    Erebus.adaptive_relax_commit!(st_mt_f1)
+    @test st_mt_f1.flips[1] == 1
+    @test isapprox(st_mt_f1.step_cap[1], 1.5e-10; rtol=1.0e-12, atol=0.0)
+    @test isapprox(st_mt_f1.dx[1], -1.5e-10; rtol=1.0e-12, atol=0.0)
+    # Second rescue reversal (flips == 2) triggers slope guard and rejects moving-target bisection.
+    st_mt.flips[1] = 1
+    @test Erebus.adaptive_relax_step!(xn1, st_mt, [-4.7])
+    st_mt.x .= xn1
+    Erebus.adaptive_relax_commit!(st_mt)
+    @test st_mt.flips[1] == 2
+    @test isapprox(st_mt.step_cap[1], 0.75; atol=1.0e-15, rtol=0.0)
+    @test isapprox(st_mt.dx[1], -0.2925; atol=1.0e-12, rtol=0.0)
+    # Third steep reversal (flips == 3) still enforces the slope guard (rejects f_new != 2 bug).
+    st_mt_f3 = deepcopy(st_mt)
+    st_mt_f3.x[1] = -1.0e-9
+    st_mt_f3.dx[1] = 1.0e-8
+    st_mt_f3.f_prev[1] = 1.0e-9
+    st_mt_f3.step_cap[1] = 1.5
+    st_mt_f3.beta[1] = 0.5
+    @test Erebus.adaptive_relax_step!(xn1, st_mt_f3, [-4.7])
+    st_mt_f3.x .= xn1
+    Erebus.adaptive_relax_commit!(st_mt_f3)
+    @test st_mt_f3.flips[1] == 3
+    @test isapprox(st_mt_f3.step_cap[1], 0.75; atol=1.0e-15, rtol=0.0)
+    @test isapprox(st_mt_f3.dx[1], -0.4875; rtol=1.0e-12, atol=0.0)
+    cap_floor_r = 1.5e-4
+    min_cap_mt = st_mt.step_cap[1]
+    mt_conv_pass = 0
+    for p in 2:45
+        @test Erebus.adaptive_relax_step!(xn1, st_mt, [-4.7])
+        st_mt.x .= xn1
+        Erebus.adaptive_relax_commit!(st_mt)
+        min_cap_mt = min(min_cap_mt, st_mt.step_cap[1])
+        if abs(st_mt.x[1] + 4.7) < 1.0e-6 && mt_conv_pass == 0
+            mt_conv_pass = p
+        end
+    end
+    @test min_cap_mt >= cap_floor_r
+    @test 0 < mt_conv_pass <= 45
+    @test abs(st_mt.x[1] + 4.7) < 1.0e-6
+
+    # Delayed rescue entry at nstall == 100 preserves pre-rescue updates and never inflates sub-floor radii.
+    st_del = Erebus.AdaptiveRelaxationState(1; rescue_after=100, lambda_max=1.0e6)
+    st_del.beta_init .= 0.3
+    st_del.beta_min .= 1.0e-3
+    st_del.beta_max .= 0.6
+    st_del.cap .= 1.5
+    st_del.flip_decay .= 0.8
+    st_del.decay_floor .= 0.002
+    Erebus.reset_adaptive_relax!(st_del)
+    st_del.best = 1.0
+    st_del.merit_finite = true
+    st_del.x[1] = -1.0e-9
+    @test Erebus.adaptive_relax_step!(xn1, st_del, [0.0])
+    st_del.x .= xn1
+    Erebus.adaptive_relax_commit!(st_del)
+    @test !st_del.rescue
+    # Pre-rescue flip collapses step_cap to 1.5e-10 and leaves flips == 0 (counted only in rescue).
+    @test Erebus.adaptive_relax_step!(xn1, st_del, [-4.7])
+    st_del.x .= xn1
+    Erebus.adaptive_relax_commit!(st_del)
+    @test isapprox(st_del.step_cap[1], 1.5e-10; rtol=1.0e-12, atol=0.0)
+    @test !st_del.rescue && st_del.flips[1] == 0
+    # Entry through a rejected-bisection flip (flips == 2) keeps inherited 1.5e-10 without jumping to 1.5e-4.
+    st_del_flip = deepcopy(st_del)
+    st_del_flip.nstall = 100
+    st_del_flip.flips[1] = 1
+    @test Erebus.adaptive_relax_step!(xn1, st_del_flip, [1.0])
+    @test st_del_flip.rescue && st_del_flip.flips[1] == 2
+    @test isapprox(st_del_flip.step_cap[1], 1.5e-10; rtol=1.0e-12, atol=0.0)
+    @test isapprox(st_del_flip.rescue_sig[1], 1.0; atol=1.0e-15, rtol=0.0)
+    st_del_flip.x .= xn1
+    Erebus.adaptive_relax_commit!(st_del_flip)
+    # Entry through an accepted genuine bisection with midpoint strictly below inherited 1.5e-10 tightens step_cap.
+    st_del_bis = deepcopy(st_del)
+    st_del_bis.nstall = 100
+    st_del_bis.f_prev[1] = -1.0e-5
+    st_del_bis.dx[1] = -1.0e-10
+    @test Erebus.adaptive_relax_step!(xn1, st_del_bis, [st_del_bis.x[1] + 1.0e-5])
+    @test st_del_bis.rescue
+    @test isapprox(st_del_bis.step_cap[1], 5.0e-11; rtol=1.0e-12, atol=0.0)
+    @test isapprox(xn1[1] - st_del_bis.x[1], 5.0e-11; rtol=1.0e-12, atol=0.0)
+    st_del_bis.x .= xn1
+    Erebus.adaptive_relax_commit!(st_del_bis)
+    @test isapprox(st_del_bis.dx[1], 5.0e-11; rtol=1.0e-12, atol=0.0)
+    # Entry through same-sign growth recovers geometrically (1.5^k) and converges within 85 passes.
+    st_del.nstall = 99
+    @test Erebus.adaptive_relax_step!(xn1, st_del, [-4.7])
+    st_del.x .= xn1
+    Erebus.adaptive_relax_commit!(st_del)
+    @test !st_del.rescue
+    @test isapprox(st_del.step_cap[1], 1.5e-10; rtol=1.0e-12, atol=0.0)
+    st_del.nstall = 100
+    @test Erebus.adaptive_relax_step!(xn1, st_del, [-4.7])
+    st_del.x .= xn1
+    Erebus.adaptive_relax_commit!(st_del)
+    @test st_del.rescue
+    @test isapprox(st_del.step_cap[1], 2.25e-10; rtol=1.0e-12, atol=0.0)
+    @test isapprox(st_del.rescue_sig[1], 1.0; atol=1.0e-15, rtol=0.0)
+    for _ in 1:85
+        @test Erebus.adaptive_relax_step!(xn1, st_del, [-4.7])
+        st_del.x .= xn1
+        Erebus.adaptive_relax_commit!(st_del)
+    end
+    @test st_del.step_cap[1] >= cap_floor_r
+    @test abs(st_del.x[1] + 4.7) < 1.0e-6
+
+    # Genuine overshoot, multi-component sweep, distinct finite thresholds, and overflow-safe slope guard.
+    st_ovg = Erebus.AdaptiveRelaxationState(1; rescue_after=1, lambda_max=1.0e6)
+    st_ovg.beta_init .= 0.3
+    st_ovg.beta_min .= 1.0e-3
+    st_ovg.beta_max .= 0.6
+    st_ovg.cap .= 1.5
+    Erebus.reset_adaptive_relax!(st_ovg)
+    st_ovg.best = 1.0
+    st_ovg.merit_finite = true
+    st_ovg.x[1] = 0.225
+    st_ovg.nstall = 1
+    @test Erebus.adaptive_relax_step!(xn1, st_ovg, [-499.0 * st_ovg.x[1]])
+    st_ovg.x .= xn1
+    Erebus.adaptive_relax_commit!(st_ovg)
+    @test isapprox(st_ovg.x[1], -0.225; atol=1.0e-14, rtol=0.0)
+    @test Erebus.adaptive_relax_step!(xn1, st_ovg, [-499.0 * st_ovg.x[1]])
+    st_ovg.x .= xn1
+    Erebus.adaptive_relax_commit!(st_ovg)
+    @test isapprox(st_ovg.x[1], 0.0; atol=1.0e-14, rtol=0.0)
+
+    # Multi-component sweep (n = 3) at flips >= 2: genuine bracket, moving-target reversal, and sub-floor bracket.
+    st_mc = Erebus.AdaptiveRelaxationState(3; rescue_after=1, lambda_max=1.0e6)
+    st_mc.beta_init .= 0.3
+    st_mc.beta_min .= 1.0e-3
+    st_mc.beta_max .= 0.6
+    st_mc.cap .= 1.5
+    st_mc.flip_decay .= 0.8
+    st_mc.decay_floor .= 0.002
+    Erebus.reset_adaptive_relax!(st_mc)
+    st_mc.best = 1.0
+    st_mc.merit_finite = true
+    st_mc.has_prev = true
+    st_mc.nstall = 1
+    st_mc.flips .= 1
+    st_mc.x .= (-1.0, -1.0e-9, -2.0)
+    st_mc.dx .= (0.2, 3.0e-10, 1.0e-5)
+    st_mc.f_prev .= (1.0, 1.0e-9, 1.0e-2)
+    st_mc.step_cap .= (1.5, 1.5, 1.0e-5)
+    @test Erebus.adaptive_relax_step!(xn3, st_mc, [-1.0 - 1.0, -4.7, -2.0 - 1.0e-2])
+    @test isapprox(xn3[1] - (-1.0), -0.1; atol=1.0e-15, rtol=0.0)
+    @test isapprox(st_mc.step_cap[1], 0.1; atol=1.0e-15, rtol=0.0)
+    @test isapprox(st_mc.step_cap[2], 0.75; atol=1.0e-15, rtol=0.0)
+    @test isapprox(xn3[2] - (-1.0e-9), -0.2925; atol=1.0e-12, rtol=0.0)
+    @test isapprox(xn3[3] - (-2.0), -5.0e-6; atol=1.0e-15, rtol=0.0)
+    @test isapprox(st_mc.step_cap[3], 5.0e-6; atol=1.0e-15, rtol=0.0)
+    # Single increment per pass even with activation + 3 simultaneous decaying resistance flips.
+    @test isapprox(st_mc.rescue_sig[1], 1.0; atol=1.0e-15, rtol=0.0)
+    Erebus.adaptive_relax_commit!(st_mc)
+
+    # Two distinct finite lambda_max thresholds discriminate a slope-1000 bracket on second rescue flip.
+    for (lmax, expect_bisect) in ((2000.0, true), (500.0, false))
+        st_lm = Erebus.AdaptiveRelaxationState(1; rescue_after=1, lambda_max=lmax)
+        st_lm.beta_init .= 0.3
+        st_lm.beta_min .= 1.0e-3
+        st_lm.beta_max .= 0.6
+        st_lm.cap .= 1.5
+        Erebus.reset_adaptive_relax!(st_lm)
+        st_lm.best = 1.0
+        st_lm.merit_finite = true
+        st_lm.has_prev = true
+        st_lm.nstall = 1
+        st_lm.flips[1] = 1
+        st_lm.x[1] = -2.0
+        st_lm.dx[1] = 1.0e-3
+        st_lm.f_prev[1] = 0.5
+        @test Erebus.adaptive_relax_step!(xn1, st_lm, [-2.5])
+        if expect_bisect
+            @test isapprox(xn1[1] - (-2.0), -5.0e-4; atol=1.0e-15, rtol=0.0)
+            @test isapprox(st_lm.step_cap[1], 5.0e-4; atol=1.0e-15, rtol=0.0)
+        else
+            @test isapprox(st_lm.step_cap[1], 0.75; atol=1.0e-15, rtol=0.0)
+            @test isapprox(xn1[1] - (-2.0), -0.0975; rtol=1.0e-12, atol=0.0)
+        end
+        Erebus.adaptive_relax_commit!(st_lm)
+    end
+
+    # Overflow-safe slope guard: rejected (> 1.0e6), accepted (<= 1.0e6), and exact equality on overflowing diff.
+    st_ovsl = Erebus.AdaptiveRelaxationState(1; rescue_after=1, lambda_max=1.0e6)
+    st_ovsl.beta_init .= 0.25
+    st_ovsl.beta_min .= 1.0e-3
+    st_ovsl.beta_max .= 0.6
+    st_ovsl.cap .= 8.0e302
+    Erebus.reset_adaptive_relax!(st_ovsl)
+    st_ovsl.best = 1.0
+    st_ovsl.merit_finite = true
+    st_ovsl.x[1] = -2.0e302
+    st_ovsl.nstall = 1
+    st_ovsl.flips[1] = 1
+    @test Erebus.adaptive_relax_step!(xn1, st_ovsl, [1.7e308])
+    st_ovsl.x .= xn1
+    Erebus.adaptive_relax_commit!(st_ovsl)
+    @test isapprox(st_ovsl.dx[1], 2.0e302; rtol=1.0e-12, atol=0.0)
+    @test Erebus.adaptive_relax_step!(xn1, st_ovsl, [-1.7e308])
+    @test isapprox(xn1[1] - st_ovsl.x[1], -1.3e302; rtol=1.0e-12, atol=0.0)
+    @test isapprox(st_ovsl.step_cap[1], 4.0e302; rtol=1.0e-12, atol=0.0)
+    Erebus.adaptive_relax_commit!(st_ovsl)
+    st_ovok = Erebus.AdaptiveRelaxationState(1; rescue_after=1, lambda_max=1.0e6)
+    st_ovok.beta_init .= 0.25
+    st_ovok.beta_min .= 1.0e-3
+    st_ovok.beta_max .= 0.6
+    st_ovok.cap .= 1.6e303
+    Erebus.reset_adaptive_relax!(st_ovok)
+    st_ovok.best = 1.0
+    st_ovok.merit_finite = true
+    st_ovok.x[1] = -4.0e302
+    st_ovok.nstall = 1
+    st_ovok.flips[1] = 1
+    @test Erebus.adaptive_relax_step!(xn1, st_ovok, [1.7e308])
+    st_ovok.x .= xn1
+    Erebus.adaptive_relax_commit!(st_ovok)
+    @test isapprox(st_ovok.dx[1], 4.0e302; rtol=1.0e-12, atol=0.0)
+    @test Erebus.adaptive_relax_step!(xn1, st_ovok, [-1.7e308])
+    @test isapprox(xn1[1] - st_ovok.x[1], -2.0e302; rtol=1.0e-12, atol=0.0)
+    @test isapprox(st_ovok.step_cap[1], 2.0e302; rtol=1.0e-12, atol=0.0)
+    Erebus.adaptive_relax_commit!(st_ovok)
+    # Exact overflowing-difference equality (b = 2^1023, |fk - fp| = 2^1024 -> Inf, slope == 2.0).
+    b_ov = 2.0^1023
+    for (lmax_ov, expect_bis_ov) in ((2.0, true), (prevfloat(2.0), false))
+        st_oveq = Erebus.AdaptiveRelaxationState(1; rescue_after=1, lambda_max=lmax_ov)
+        st_oveq.beta_init .= 0.25
+        st_oveq.beta_min .= 1.0e-3
+        st_oveq.beta_max .= 0.6
+        st_oveq.cap .= b_ov
+        Erebus.reset_adaptive_relax!(st_oveq)
+        st_oveq.best = 1.0
+        st_oveq.merit_finite = true
+        st_oveq.has_prev = true
+        st_oveq.nstall = 1
+        st_oveq.flips[1] = 1
+        st_oveq.x[1] = 0.0
+        st_oveq.dx[1] = b_ov
+        st_oveq.f_prev[1] = b_ov
+        @test Erebus.adaptive_relax_step!(xn1, st_oveq, [-b_ov])
+        if expect_bis_ov
+            @test isapprox(xn1[1], -0.5 * b_ov; rtol=1.0e-14, atol=0.0)
+            @test isapprox(st_oveq.step_cap[1], 0.5 * b_ov; rtol=1.0e-14, atol=0.0)
+        else
+            @test isapprox(st_oveq.step_cap[1], 0.5 * b_ov; rtol=1.0e-14, atol=0.0)
+            @test isapprox(xn1[1], -0.1625 * b_ov; rtol=1.0e-12, atol=0.0)
+        end
+        Erebus.adaptive_relax_commit!(st_oveq)
+    end
+
+    # Boundary: |f_k - f_prev| / |dx| == 1.0e6 bisects (<=), whereas 1.0e6 * (1 + 1e-6) rejects (>).
+    for (slope, expect_bisect) in ((1.0e6, true), (1.0e6 * (1.0 + 1.0e-6), false))
+        st_bd = Erebus.AdaptiveRelaxationState(1; rescue_after=1, lambda_max=1.0e6)
+        st_bd.beta_init .= 0.3
+        st_bd.beta_min .= 1.0e-3
+        st_bd.beta_max .= 0.6
+        st_bd.cap .= 1.5
+        Erebus.reset_adaptive_relax!(st_bd)
+        st_bd.best = 1.0
+        st_bd.merit_finite = true
+        st_bd.has_prev = true
+        st_bd.nstall = 1
+        st_bd.flips[1] = 1
+        st_bd.x[1] = -2.0
+        st_bd.dx[1] = 1.0e-6
+        st_bd.f_prev[1] = 0.5 * slope * 1.0e-6
+        fk_bd = -0.5 * slope * 1.0e-6
+        @test Erebus.adaptive_relax_step!(xn1, st_bd, [st_bd.x[1] + fk_bd])
+        if expect_bisect
+            @test isapprox(xn1[1] - (-2.0), -0.5e-6; atol=1.0e-15, rtol=0.0)
+            @test isapprox(st_bd.step_cap[1], 0.5e-6; atol=1.0e-15, rtol=0.0)
+        else
+            @test isapprox(st_bd.step_cap[1], 0.75; atol=1.0e-15, rtol=0.0)
+            @test isapprox(xn1[1] - (-2.0), -0.0975000975; rtol=1.0e-9, atol=0.0)
+        end
+        Erebus.adaptive_relax_commit!(st_bd)
+    end
+
+    # Documented heuristic cutoff from second rescue reversal: slope 2^21 > 1.0e6 bisects at lambda_max=Inf
+    # (and on first rescue flip) but is rejected on second rescue flip at lambda_max=1.0e6.
+    for (lmax, init_flips, hits_root) in
+        ((Inf, 1, true), (1.0e6, 0, true), (1.0e6, 1, false))
+        st_cl = Erebus.AdaptiveRelaxationState(1; rescue_after=1, lambda_max=lmax)
+        st_cl.beta_init .= 0.3
+        st_cl.beta_min .= 1.0e-3
+        st_cl.beta_max .= 0.6
+        st_cl.cap .= 1.5
+        Erebus.reset_adaptive_relax!(st_cl)
+        st_cl.best = 1.0
+        st_cl.merit_finite = true
+        st_cl.has_prev = true
+        st_cl.nstall = 1
+        st_cl.flips[1] = init_flips
+        st_cl.x[1] = -2.0 + 2.0^(-21)
+        st_cl.dx[1] = 2.0^(-20)
+        st_cl.f_prev[1] = 1.0
+        g_cl = clamp(st_cl.x[1] - 2.0^21 * (st_cl.x[1] + 2.0), -5.0, 0.0)
+        @test Erebus.adaptive_relax_step!(xn1, st_cl, [g_cl])
+        if hits_root
+            @test isapprox(xn1[1], -2.0; atol=1.0e-14, rtol=0.0)
+        else
+            @test isapprox(xn1[1] - st_cl.x[1], -0.195; rtol=1.0e-6, atol=0.0)
+        end
+        Erebus.adaptive_relax_commit!(st_cl)
+    end
+
+    # Mixed viscosity (index 1, flip_decay=1.0) and resistance (index 2, flip_decay=0.8) evolution:
+    # verifies independent viscosity flips, unchanged viscosity ceilings, monotonic resistance decay
+    # with successive 0.8 ratio, and distinct saturation at flips 26 (damping) and 30 (trust radius).
+    st_mix = Erebus.AdaptiveRelaxationState(2; rescue_after=1, lambda_max=1.0e6)
+    st_mix.beta_init .= (0.5, 0.3)
+    st_mix.beta_min .= 1.0e-3
+    st_mix.beta_max .= (1.0, 0.6)
+    st_mix.cap .= 1.5
+    st_mix.flip_decay .= (1.0, 0.8)
+    st_mix.decay_floor .= (1.0e-3, 0.002)
+    Erebus.reset_adaptive_relax!(st_mix)
+    st_mix.best = 1.0
+    st_mix.merit_finite = true
+    st_mix.nstall = 1
+    xn2_mix = zeros(2)
+    r_beta_hist = Dict{Int,Float64}()
+    r_cap_hist = Dict{Int,Float64}()
+    for blk in 1:31
+        tgt = isodd(blk) ? 100.0 : -100.0
+        for _ in 1:20
+            @test Erebus.adaptive_relax_step!(xn2_mix, st_mix, [tgt, tgt])
+            st_mix.x .= xn2_mix
+            Erebus.adaptive_relax_commit!(st_mix)
+        end
+        r_beta_hist[st_mix.flips[2]] = st_mix.beta[2]
+        r_cap_hist[st_mix.flips[2]] = st_mix.step_cap[2]
+    end
+    @test st_mix.flips[1] == 30 && st_mix.flips[2] == 30
+    @test isapprox(st_mix.beta[1], 1.0; atol=1.0e-12, rtol=0.0)
+    @test isapprox(st_mix.step_cap[1], 1.5; atol=1.0e-12, rtol=0.0)
+    # Successive ratio 0.8 and strict monotonicity before saturation (wrong-exponent guard).
+    for f in 2:25
+        @test r_beta_hist[f] < r_beta_hist[f - 1]
+        @test isapprox(r_beta_hist[f] / r_beta_hist[f - 1], 0.8; rtol=1.0e-12, atol=0.0)
+    end
+    @test 0.002 < r_beta_hist[25] < 0.003
+    @test isapprox(r_beta_hist[26], 0.002; atol=1.0e-12, rtol=0.0)
+    @test 0.002 < r_cap_hist[29] < 0.003
+    @test isapprox(r_cap_hist[30], 0.002; atol=1.0e-12, rtol=0.0)
+    @test isapprox(r_cap_hist[29] / r_cap_hist[28], 0.8; rtol=1.0e-12, atol=0.0)
+
+    # Exponent saturation at 45 flips (including generation increment at 44->45 and 0 at 45->46) and cap_floor clamp.
+    st_sat = Erebus.AdaptiveRelaxationState(1; rescue_after=1, lambda_max=1.0e6)
+    st_sat.beta_init .= 0.3
+    st_sat.beta_min .= 1.0e-9
+    st_sat.beta_max .= 0.6
+    st_sat.cap .= 1.0e-3
+    st_sat.flip_decay .= 0.8
+    st_sat.decay_floor .= 1.0e-9
+    Erebus.reset_adaptive_relax!(st_sat)
+    st_sat.best = 1.0
+    st_sat.merit_finite = true
+    st_sat.nstall = 1
+    beta_by_flip = Dict{Int,Float64}()
+    cap_by_flip_b = Dict{Int,Float64}()
+    sig_by_flip = Dict{Int,Float64}()
+    for blk in 1:47
+        tgt = isodd(blk) ? 1.0e4 : -1.0e4
+        for _ in 1:25
+            @test Erebus.adaptive_relax_step!(xn1, st_sat, [tgt])
+            st_sat.x .= xn1
+            Erebus.adaptive_relax_commit!(st_sat)
+        end
+        beta_by_flip[st_sat.flips[1]] = st_sat.beta[1]
+        cap_by_flip_b[st_sat.flips[1]] = st_sat.step_cap[1]
+        sig_by_flip[st_sat.flips[1]] = st_sat.rescue_sig[1]
+    end
+    @test isapprox(beta_by_flip[45] / beta_by_flip[44], 0.8; rtol=1.0e-12, atol=0.0)
+    @test isapprox(beta_by_flip[46] / beta_by_flip[45], 1.0; rtol=1.0e-12, atol=0.0)
+    @test beta_by_flip[45] < beta_by_flip[44] &&
+        isapprox(beta_by_flip[45], 0.6 * 0.8^45; rtol=1.0e-12, atol=0.0)
+    @test isapprox(cap_by_flip_b[45], 1.0e-7; rtol=1.0e-12, atol=0.0)
+    @test isapprox(sig_by_flip[45] - sig_by_flip[44], 1.0; atol=1.0e-15, rtol=0.0)
+    @test isapprox(sig_by_flip[46] - sig_by_flip[45], 0.0; atol=1.0e-15, rtol=0.0)
+
+    # Separate cap-exponent saturation check (cap = 1.0e-3, cap_floor = 1.0e-7, decay_floor = 1.0e-9).
+    st_csat = Erebus.AdaptiveRelaxationState(1; rescue_after=1, lambda_max=1.0e6)
+    st_csat.beta_init .= 0.3
+    st_csat.beta_min .= 1.0e-9
+    st_csat.beta_max .= 0.6
+    st_csat.cap .= 1.0e-3
+    st_csat.flip_decay .= 0.9
+    st_csat.decay_floor .= 1.0e-9
+    Erebus.reset_adaptive_relax!(st_csat)
+    st_csat.best = 1.0
+    st_csat.merit_finite = true
+    st_csat.nstall = 1
+    cap_by_flip = Dict{Int,Float64}()
+    for blk in 1:47
+        tgt = isodd(blk) ? 1.0e4 : -1.0e4
+        for _ in 1:35
+            @test Erebus.adaptive_relax_step!(xn1, st_csat, [tgt])
+            st_csat.x .= xn1
+            Erebus.adaptive_relax_commit!(st_csat)
+        end
+        cap_by_flip[st_csat.flips[1]] = st_csat.step_cap[1]
+    end
+    @test isapprox(cap_by_flip[45] / cap_by_flip[44], 0.9; rtol=1.0e-12, atol=0.0)
+    @test isapprox(cap_by_flip[46] / cap_by_flip[45], 1.0; rtol=1.0e-12, atol=0.0)
+    @test cap_by_flip[45] < cap_by_flip[44] &&
+        isapprox(cap_by_flip[45], 1.0e-3 * 0.9^45; rtol=1.0e-12, atol=0.0)
+
+    # Bound clamping across counterexample parameter combinations under rescue growth.
+    for (c_val, bmin_val, bmax_val, dfloor_val, n_blks) in (
+        (1.0e-4, 1.0e-3, 0.6, 1.0e-3, 5),
+        (1.5, 1.0e-3, 0.6, 1.0, 5),
+        (1.5, 0.01, 0.6, 0.002, 26),
+    )
+        st_bnd = Erebus.AdaptiveRelaxationState(1; rescue_after=1, lambda_max=1.0e6)
+        st_bnd.beta_init .= clamp(0.3, bmin_val, bmax_val)
+        st_bnd.beta_min .= bmin_val
+        st_bnd.beta_max .= bmax_val
+        st_bnd.cap .= c_val
+        st_bnd.flip_decay .= 0.8
+        st_bnd.decay_floor .= dfloor_val
+        Erebus.reset_adaptive_relax!(st_bnd)
+        st_bnd.best = 1.0
+        st_bnd.merit_finite = true
+        st_bnd.nstall = 1
+        for blk in 1:n_blks
+            tgt = isodd(blk) ? 1.0e3 : -1.0e3
+            for _ in 1:12
+                @test Erebus.adaptive_relax_step!(xn1, st_bnd, [tgt])
+                st_bnd.x .= xn1
+                Erebus.adaptive_relax_commit!(st_bnd)
+                @test bmin_val <= st_bnd.beta[1] <= bmax_val
+                @test st_bnd.step_cap[1] <= c_val
+            end
+        end
+    end
+
+    # Pre-rescue trace invariance, 2-component trial-overflow rollback, and active-rescue overflow cleanup.
+    t4_targets = [
+        [-2.0, -3.0, -0.5],
+        [-2.0, 1.0, -0.5],
+        [-2.0, 1.0, -0.5],
+        [-2.0, 1.0, -0.5],
+        [0.5, -2.5, -0.5],
+        [0.5, -2.5, 0.0],
+        [0.5, -2.5, 0.0],
+        [-1.0, 0.0, 0.0],
+        [-1.0, 0.0, -1.0],
+        [-1.0, 0.0, -1.0],
+        [-1.0, 0.0, -1.0],
+        [-1.0, 0.0, -1.0],
+    ]
+    t4_x_exp = [-1.0, -0.039961302908410726, -0.4856807470321655]
+    t4_beta_exp = [1.0, 0.2514266967773438, 0.48351287841796875]
+    t4_scap_exp = [0.4634857177734375, 0.30849609375000003, 0.040217041969299316]
+    t4_same_exp = [0, 4, 3]
+    for (ra, lm, fdec) in ((typemax(Int), Inf, 1.0), (25, 1.0e6, 0.8))
+        st_eq = Erebus.AdaptiveRelaxationState(
+            3; shrink=0.65, grow=1.25, bisect_tol=1.0e-12, rescue_after=ra, lambda_max=lm
+        )
+        st_eq.beta_init .= (0.5, 0.3, 0.3)
+        st_eq.beta_min .= 1.0e-3
+        st_eq.beta_max .= (1.0, 0.6, 0.6)
+        st_eq.cap .= 1.5
+        st_eq.flip_decay .= (1.0, fdec, fdec)
+        st_eq.decay_floor .= (1.0e-3, 0.002, 0.002)
+        Erebus.reset_adaptive_relax!(st_eq)
+        for g in t4_targets
+            @test Erebus.adaptive_relax_step!(xn3, st_eq, g)
+            st_eq.x .= xn3
+            Erebus.adaptive_relax_commit!(st_eq)
+        end
+        @test !st_eq.rescue && all(==(0), st_eq.flips)
+        @test isapprox(st_eq.rescue_sig[1], 0.0; atol=1.0e-15, rtol=0.0)
+        @test isapprox(st_eq.x, t4_x_exp; atol=1.0e-15, rtol=0.0)
+        @test isapprox(st_eq.beta, t4_beta_exp; atol=1.0e-15, rtol=0.0)
+        @test isapprox(st_eq.step_cap, t4_scap_exp; atol=1.0e-15, rtol=0.0)
+        @test st_eq.same_count == t4_same_exp
+    end
+
+    # 2-component later-component trial overflow restores complete xnext and clears all history including x_prev.
+    st_ov2 = Erebus.AdaptiveRelaxationState(2; rescue_after=1, lambda_max=1.0e6)
+    st_ov2.beta_init .= 1.0
+    st_ov2.beta_max .= 1.0
+    st_ov2.cap .= (1.5, floatmax())
+    st_ov2.flip_decay .= 0.8
+    st_ov2.decay_floor .= 0.002
+    Erebus.reset_adaptive_relax!(st_ov2)
+    st_ov2.dt = 12.0
+    st_ov2.best = 2.0
+    st_ov2.merit_finite = true
+    st_ov2.nstall = 26
+    xn2 = zeros(2)
+    @test Erebus.adaptive_relax_step!(xn2, st_ov2, [1.0, 3.0 * 2.0^970])
+    st_ov2.x .= xn2
+    Erebus.adaptive_relax_commit!(st_ov2)
+    @test st_ov2.rescue && isapprox(st_ov2.rescue_sig[1], 1.0; atol=1.0e-15, rtol=0.0)
+    x_snap = copy(st_ov2.x)
+    @test !Erebus.adaptive_relax_step!(xn2, st_ov2, [-1.0, floatmax()])
+    @test isequal(xn2, x_snap)
+    @test !st_ov2.pending && !st_ov2.has_prev && !st_ov2.rescue
+    @test st_ov2.nstall == 0 &&
+        isinf(st_ov2.best) &&
+        isapprox(st_ov2.dt, 12.0; atol=1.0e-15, rtol=0.0)
+    @test all(==(0), st_ov2.flips) && all(==(0), st_ov2.same_count)
+    @test isapprox(st_ov2.rescue_sig[1], 0.0; atol=1.0e-15, rtol=0.0)
+    @test all(v -> isapprox(v, 0.0; atol=1.0e-15, rtol=0.0), st_ov2.f_prev) &&
+        all(v -> isapprox(v, 0.0; atol=1.0e-15, rtol=0.0), st_ov2.x_prev)
+    @test all(v -> isapprox(v, 0.0; atol=1.0e-15, rtol=0.0), st_ov2.dx)
+    @test isapprox(st_ov2.beta, st_ov2.beta_init; atol=1.0e-15, rtol=0.0) &&
+        isapprox(st_ov2.step_cap, st_ov2.cap; atol=1.0e-15, rtol=0.0)
+    # Next valid step does NOT immediately re-arm rescue because nstall was cleared.
+    st_ov2.x .= 0.0
+    @test Erebus.adaptive_relax_step!(xn2, st_ov2, [-0.5, -0.5])
+    @test !st_ov2.rescue && isapprox(st_ov2.rescue_sig[1], 0.0; atol=1.0e-15, rtol=0.0)
+    st_ov2.x .= xn2
+    Erebus.adaptive_relax_commit!(st_ov2)
+
+    # Residual overflow after entering rescue through committed steps clears all nonzero rescue history.
+    st_rov = Erebus.AdaptiveRelaxationState(1; rescue_after=1, lambda_max=1.0e6)
+    st_rov.beta_init .= 0.3
+    st_rov.beta_max .= 0.6
+    st_rov.flip_decay .= 0.8
+    st_rov.decay_floor .= 0.002
+    Erebus.reset_adaptive_relax!(st_rov)
+    st_rov.dt = 7.5
+    st_rov.nstall = 2
+    st_rov.best = 3.0
+    st_rov.merit_finite = true
+    @test Erebus.adaptive_relax_step!(xn1, st_rov, [1.0])
+    st_rov.x .= xn1
+    Erebus.adaptive_relax_commit!(st_rov)
+    @test Erebus.adaptive_relax_step!(xn1, st_rov, [-1.0])
+    st_rov.x .= xn1
+    Erebus.adaptive_relax_commit!(st_rov)
+    @test st_rov.rescue &&
+        st_rov.flips[1] == 1 &&
+        isapprox(st_rov.rescue_sig[1], 2.0; atol=1.0e-15, rtol=0.0)
+    st_rov.x[1] = -floatmax()
+    @test !Erebus.adaptive_relax_step!(xn1, st_rov, [floatmax()])
+    @test isequal(xn1[1], -floatmax()) && isapprox(st_rov.dt, 7.5; atol=1.0e-15, rtol=0.0)
+    @test !st_rov.rescue && st_rov.nstall == 0 && isinf(st_rov.best)
+    @test st_rov.flips[1] == 0 &&
+        isapprox(st_rov.rescue_sig[1], 0.0; atol=1.0e-15, rtol=0.0)
+    @test isapprox(st_rov.beta[1], 0.3; atol=1.0e-15, rtol=0.0) &&
+        isapprox(st_rov.step_cap[1], 1.5; atol=1.0e-15, rtol=0.0)
+    @test isapprox(st_rov.dx[1], 0.0; atol=1.0e-15, rtol=0.0) &&
+        isapprox(st_rov.x_prev[1], 0.0; atol=1.0e-15, rtol=0.0)
+
+    # Stall-record contracts: pending guard, initial dt registration preserves committed history,
+    # invalid dt/merit/npasses rejection, NaN/Inf merit cannot activate rescue, strict 1e-12 threshold.
+    st_sc = Erebus.AdaptiveRelaxationState(1; rescue_after=2, lambda_max=1.0e6)
+    Erebus.reset_adaptive_relax!(st_sc)
+    @test Erebus.adaptive_relax_step!(xn1, st_sc, [1.0])
+    @test_throws ArgumentError Erebus.adaptive_relax_stall_record!(st_sc, 1.0, 10.0, 10)
+    @test st_sc.pending && st_sc.has_prev && isnan(st_sc.dt)
+    st_sc.x .= xn1
+    Erebus.adaptive_relax_commit!(st_sc)
+    @test_throws DomainError Erebus.adaptive_relax_stall_record!(st_sc, 1.0, 0.0, 10)
+    @test_throws DomainError Erebus.adaptive_relax_stall_record!(st_sc, 1.0, -5.0, 10)
+    @test_throws DomainError Erebus.adaptive_relax_stall_record!(st_sc, 1.0, NaN, 10)
+    @test_throws DomainError Erebus.adaptive_relax_stall_record!(st_sc, 1.0, Inf, 10)
+    @test_throws DomainError Erebus.adaptive_relax_stall_record!(st_sc, 1.0, big"1e309", 10)
+    @test_throws DomainError Erebus.adaptive_relax_stall_record!(
+        st_sc, 1.0, big"1e-500", 10
+    )
+    @test_throws DomainError Erebus.adaptive_relax_stall_record!(st_sc, -1.0, 10.0, 10)
+    @test_throws DomainError Erebus.adaptive_relax_stall_record!(
+        st_sc, big"1e309", 10.0, 10
+    )
+    @test_throws DomainError Erebus.adaptive_relax_stall_record!(
+        st_sc, big"1e-500", 10.0, 10
+    )
+    @test_throws DomainError Erebus.adaptive_relax_stall_record!(
+        st_sc, 1.0, 10.0, big(typemax(Int)) + 1
+    )
+    # Initial dt registration from NaN preserves committed has_prev and dx bracket history.
+    @test !Erebus.adaptive_relax_stall_record!(st_sc, 5.0, 10.0, 10)
+    @test st_sc.has_prev && isapprox(st_sc.dx[1], 1.0; atol=1.0e-15, rtol=0.0)
+    @test isapprox(st_sc.dt, 10.0; atol=1.0e-15, rtol=0.0)
+    # Non-finite merits never activate rescue, preserve prior best for stall counting, and reach npasses.
+    for bad_m in (NaN, Inf)
+        st_nf = Erebus.AdaptiveRelaxationState(1; rescue_after=1, lambda_max=1.0e6)
+        Erebus.reset_adaptive_relax!(st_nf)
+        @test !Erebus.adaptive_relax_stall_record!(st_nf, bad_m, 10.0, 10)
+        @test st_nf.nstall == 1 && isinf(st_nf.best) && !st_nf.merit_finite
+        @test Erebus.adaptive_relax_step!(xn1, st_nf, [-1.0])
+        @test !st_nf.rescue && isapprox(st_nf.rescue_sig[1], 0.0; atol=1.0e-15, rtol=0.0)
+        st_nf.x .= xn1
+        Erebus.adaptive_relax_commit!(st_nf)
+        @test !Erebus.adaptive_relax_stall_record!(st_nf, 3.0, 10.0, 10)
+        @test st_nf.merit_finite && isapprox(st_nf.best, 3.0; atol=1.0e-15, rtol=0.0)
+        @test !Erebus.adaptive_relax_stall_record!(st_nf, bad_m, 10.0, 10)
+        @test st_nf.nstall == 1 &&
+            isapprox(st_nf.best, 3.0; atol=1.0e-15, rtol=0.0) &&
+            !st_nf.merit_finite
+        @test Erebus.adaptive_relax_step!(xn1, st_nf, [1.0])
+        @test !st_nf.rescue && isapprox(st_nf.rescue_sig[1], 0.0; atol=1.0e-15, rtol=0.0)
+        Erebus.adaptive_relax_commit!(st_nf)
+    end
+    # Consecutive non-finite merits stop at npasses without activating rescue.
+    st_nf2 = Erebus.AdaptiveRelaxationState(1; rescue_after=1, lambda_max=1.0e6)
+    Erebus.reset_adaptive_relax!(st_nf2)
+    @test !Erebus.adaptive_relax_stall_record!(st_nf2, NaN, 10.0, 2)
+    @test Erebus.adaptive_relax_stall_record!(st_nf2, Inf, 10.0, 2)
+    @test st_nf2.nstall == 2 && !st_nf2.merit_finite
+    @test Erebus.adaptive_relax_step!(xn1, st_nf2, [-1.0])
+    @test !st_nf2.rescue
+    Erebus.adaptive_relax_commit!(st_nf2)
+    # Alternating non-finite and worsening merits [1.0, NaN, 2.0, Inf, 3.0] cannot reset best or evade stall.
+    st_alt = Erebus.AdaptiveRelaxationState(1; rescue_after=1, lambda_max=1.0e6)
+    Erebus.reset_adaptive_relax!(st_alt)
+    @test !Erebus.adaptive_relax_stall_record!(st_alt, 1.0, 10.0, 3)
+    @test !Erebus.adaptive_relax_stall_record!(st_alt, NaN, 10.0, 3)
+    @test st_alt.nstall == 1 && !st_alt.merit_finite
+    @test Erebus.adaptive_relax_step!(xn1, st_alt, [-1.0])
+    @test !st_alt.rescue
+    st_alt.x .= xn1
+    Erebus.adaptive_relax_commit!(st_alt)
+    @test !Erebus.adaptive_relax_stall_record!(st_alt, 2.0, 10.0, 3)
+    @test st_alt.nstall == 2 && isapprox(st_alt.best, 1.0; atol=1.0e-15, rtol=0.0)
+    @test Erebus.adaptive_relax_stall_record!(st_alt, Inf, 10.0, 3)
+    @test st_alt.nstall == 3 &&
+        isapprox(st_alt.best, 1.0; atol=1.0e-15, rtol=0.0) &&
+        !st_alt.merit_finite
+    @test Erebus.adaptive_relax_stall_record!(st_alt, 3.0, 10.0, 3)
+    @test st_alt.nstall == 4 && isapprox(st_alt.best, 1.0; atol=1.0e-15, rtol=0.0)
+    # Repeated subthreshold dt drift (6e-13 per pass) updates st.dt per pass without clearing history.
+    st_dr = Erebus.AdaptiveRelaxationState(1; rescue_after=2, lambda_max=1.0e6)
+    Erebus.reset_adaptive_relax!(st_dr)
+    dt_dr = 1.0e12
+    @test !Erebus.adaptive_relax_stall_record!(st_dr, 5.0, dt_dr, 10)
+    for k in 1:4
+        dt_dr *= (1.0 - 6.0e-13)
+        @test !Erebus.adaptive_relax_stall_record!(st_dr, 5.0, dt_dr, 10)
+        @test st_dr.nstall == k
+    end
+    # Exact 1e-12 relative merit boundary at exact power-of-ten scale (1e12), ordinary (100.0), and subnormal (4e-312).
+    st_th = Erebus.AdaptiveRelaxationState(1; rescue_after=2, lambda_max=1.0e6)
+    Erebus.reset_adaptive_relax!(st_th)
+    @test !Erebus.adaptive_relax_stall_record!(st_th, 1.0e12, 10.0, 10)
+    @test !Erebus.adaptive_relax_stall_record!(st_th, 1.0e12 - 1.0, 10.0, 10)
+    @test st_th.nstall == 1 && isapprox(st_th.best, 1.0e12; rtol=1.0e-15, atol=0.0)
+    m_imp12 = prevfloat(1.0e12 - 1.0)
+    @test !Erebus.adaptive_relax_stall_record!(st_th, m_imp12, 10.0, 10)
+    @test st_th.nstall == 0 && isapprox(st_th.best, m_imp12; rtol=1.0e-15, atol=0.0)
+    # Representable reduction > 1e-12 on 100.0 and subnormal 4e-312 both count as improvements.
+    Erebus.reset_adaptive_relax!(st_th)
+    @test !Erebus.adaptive_relax_stall_record!(st_th, 100.0, 10.0, 10)
+    @test !Erebus.adaptive_relax_stall_record!(st_th, nextfloat(99.9999999999), 10.0, 10)
+    @test st_th.nstall == 1
+    @test !Erebus.adaptive_relax_stall_record!(st_th, 99.9999999999, 10.0, 10)
+    @test st_th.nstall == 0 && isapprox(st_th.best, 99.9999999999; rtol=1.0e-15, atol=0.0)
+    Erebus.reset_adaptive_relax!(st_th)
+    @test !Erebus.adaptive_relax_stall_record!(st_th, 4.0e-312, 10.0, 10)
+    @test !Erebus.adaptive_relax_stall_record!(st_th, prevfloat(4.0e-312), 10.0, 10)
+    @test st_th.nstall == 0
+    # High-precision BigFloat merits evaluate the 1e-12 threshold before Float64 storage
+    # (discriminating both rounding-up false negatives at 1.0 and rounding-down false positives at 100.0).
+    Erebus.reset_adaptive_relax!(st_th)
+    @test !Erebus.adaptive_relax_stall_record!(st_th, 1.0, 10.0, 10)
+    @test !Erebus.adaptive_relax_stall_record!(st_th, big"0.9999999999990001", 10.0, 10)
+    @test st_th.nstall == 1
+    @test !Erebus.adaptive_relax_stall_record!(st_th, big"0.99999999999899999", 10.0, 10)
+    @test st_th.nstall == 0
+    Erebus.reset_adaptive_relax!(st_th)
+    @test !Erebus.adaptive_relax_stall_record!(st_th, 100.0, 10.0, 10)
+    @test !Erebus.adaptive_relax_stall_record!(st_th, big"99.999999999900003", 10.0, 10)
+    @test st_th.nstall == 1
+    @test !Erebus.adaptive_relax_stall_record!(st_th, big"99.9999999999", 10.0, 10)
+    @test st_th.nstall == 0
+
+    # anderson_dt_changed boundary (below, at, above 1e-12, subnormal, extreme, signed/unsigned ints, BigFloat)
+    # and anderson_stall_record! saturation, strict 1e-12 boundary, and npasses upper bound.
+    dt_base = 1.0e12
+    @test !Erebus.anderson_dt_changed(dt_base, dt_base)
+    @test !Erebus.anderson_dt_changed(dt_base * (1.0 - 5.0e-13), dt_base)
+    @test !Erebus.anderson_dt_changed(dt_base * (1.0 + 5.0e-13), dt_base)
+    @test !Erebus.anderson_dt_changed(dt_base - 1.0, dt_base)
+    @test Erebus.anderson_dt_changed(dt_base - 2.0, dt_base)
+    @test Erebus.anderson_dt_changed(dt_base + 2.0, dt_base)
+    @test Erebus.anderson_dt_changed(prevfloat(4.0e-312), 4.0e-312)
+    @test Erebus.anderson_dt_changed(floatmax(), -floatmax())
+    @test Erebus.anderson_dt_changed(floatmax(Float32), -floatmax(Float32))
+    @test !Erebus.anderson_dt_changed(UInt(10)^13 - UInt(1), UInt(10)^13)
+    @test Erebus.anderson_dt_changed(UInt(1), typemax(UInt))
+    @test Erebus.anderson_dt_changed(typemin(Int), typemax(Int))
+    @test !Erebus.anderson_dt_changed(10^17 - 100_000, 10^17)
+    @test Erebus.anderson_dt_changed(10^17 - 100_001, 10^17)
+    @test Erebus.anderson_dt_changed(10^17, 10^17 - 100_001)
+    @test !Erebus.anderson_dt_changed(UInt64(10)^17 - UInt64(100_000), UInt64(10)^17)
+    @test Erebus.anderson_dt_changed(UInt64(10)^17 - UInt64(100_001), UInt64(10)^17)
+    @test Erebus.anderson_dt_changed(UInt64(10)^17, UInt64(10)^17 - UInt64(100_001))
+    @test Erebus.anderson_dt_changed(big"1e-500", big"2e-500")
+    @test !Erebus.anderson_dt_changed(big"1e-500", big"1e-500" * (1 + big"5e-13"))
+    h_sat = Erebus.AndersonHistory(2, 2)
+    h_sat.dt = 10.0
+    h_sat.best = 1.0e12
+    @test !Erebus.anderson_stall_record!(h_sat, 1.0e12 - 1.0, 10.0, 10)
+    @test h_sat.nstall == 1
+    @test !Erebus.anderson_stall_record!(h_sat, prevfloat(1.0e12 - 1.0), 10.0, 10)
+    @test h_sat.nstall == 0
+    h_sat.best = 1.0
+    @test !Erebus.anderson_stall_record!(h_sat, big"0.9999999999990001", 10.0, 10)
+    @test h_sat.nstall == 1
+    @test !Erebus.anderson_stall_record!(h_sat, big"0.99999999999899999", 10.0, 10)
+    @test h_sat.nstall == 0
+    h_sat.best = 100.0
+    @test !Erebus.anderson_stall_record!(h_sat, big"99.999999999900003", 10.0, 10)
+    @test h_sat.nstall == 1
+    @test !Erebus.anderson_stall_record!(h_sat, big"99.9999999999", 10.0, 10)
+    @test h_sat.nstall == 0
+    h_sat.nstall = typemax(Int)
+    @test_throws DomainError Erebus.anderson_stall_record!(
+        h_sat, 2.0e12, 10.0, big(typemax(Int)) + 1
+    )
+    @test Erebus.anderson_stall_record!(h_sat, 2.0e12, 10.0, 100)
+    @test h_sat.nstall == typemax(Int)
+
+    # reset_plastic_cycle! allocates 0 bytes on reuse and updates metadata on length or partition changes.
+    tr_z = Erebus.PlasticCycleTracker()
+    f_z1 = zeros(9, 9)
+    f_z2 = zeros(1)
+    s_z1 = zeros(10, 10)
+    Erebus.reset_plastic_cycle!(tr_z, (f_z1, f_z2), (s_z1,), 20)
+    tr_z.npass = 5
+    tr_z.run[1] = 4
+    alloc_cyc = @allocated Erebus.reset_plastic_cycle!(tr_z, (f_z1, f_z2), (s_z1,), 20)
+    @test alloc_cyc == 0 && tr_z.npass == 0 && all(==(0), tr_z.run)
+    Erebus.reset_plastic_cycle!(tr_z, (zeros(5, 5), f_z2), (s_z1,), 20)
+    @test tr_z.lens[1] == 25 && tr_z.nnode == 26
+    Erebus.reset_plastic_cycle!(tr_z, (zeros(5, 5), f_z2), (zeros(6, 6),), 20)
+    @test tr_z.lens[3] == 36 && tr_z.npass == 0
+    # Equal flattened length repartitioning between fields and scaled updates nnode and scale rows.
+    Erebus.reset_plastic_cycle!(tr_z, (zeros(2), zeros(2)), (zeros(2),), 5)
+    @test tr_z.nnode == 4 && size(tr_z.scale, 1) == 1
+    Erebus.reset_plastic_cycle!(tr_z, (zeros(2),), (zeros(2), zeros(2)), 5)
+    @test tr_z.nnode == 2 && size(tr_z.scale, 1) == 2
+    @test !Erebus.plastic_cycle_record!(
+        tr_z, (zeros(2),), (zeros(2), zeros(2)), 1.0, 10.0, 5
+    )
+
+    # Activation latching, single-increment rescue_sig, integer saturation, stall dt-reset, and reuse.
+    st_lat = Erebus.AdaptiveRelaxationState(1; rescue_after=100, lambda_max=1.0e6)
+    st_lat.flip_decay .= 0.8
+    st_lat.decay_floor .= 0.002
+    Erebus.reset_adaptive_relax!(st_lat)
+    st_lat.dt = 10.0
+    for _ in 1:100
+        Erebus.adaptive_relax_stall_record!(st_lat, 5.0, 10.0, 200)
+    end
+    @test st_lat.nstall == 99 && !st_lat.rescue
+    @test Erebus.adaptive_relax_step!(xn1, st_lat, [-1.0])
+    st_lat.x .= xn1
+    Erebus.adaptive_relax_commit!(st_lat)
+    @test !st_lat.rescue && st_lat.flips[1] == 0
+    Erebus.adaptive_relax_stall_record!(st_lat, 5.0, 10.0, 200)
+    @test st_lat.nstall == 100
+    # Activation pass with simultaneous resistance flip increments rescue_sig once (0 -> 1, not 2).
+    @test Erebus.adaptive_relax_step!(xn1, st_lat, [1.0])
+    st_lat.x .= xn1
+    Erebus.adaptive_relax_commit!(st_lat)
+    @test st_lat.rescue && st_lat.flips[1] == 1
+    @test isapprox(st_lat.rescue_sig[1], 1.0; atol=1.0e-15, rtol=0.0)
+    # Merit improvement resets nstall to 0, but rescue stays latched true.
+    @test !Erebus.adaptive_relax_stall_record!(st_lat, 1.0, 10.0, 200)
+    @test st_lat.nstall == 0 && st_lat.rescue
+    @test Erebus.adaptive_relax_step!(xn1, st_lat, [-1.0])
+    st_lat.x .= xn1
+    Erebus.adaptive_relax_commit!(st_lat)
+    @test st_lat.rescue && st_lat.flips[1] == 2
+    @test isapprox(st_lat.rescue_sig[1], 2.0; atol=1.0e-15, rtol=0.0)
+    # Standalone adaptive_relax_stall_record! dt change clears rescue, flips, rescue_sig, and history.
+    @test !Erebus.adaptive_relax_stall_record!(st_lat, 2.0, 5.0, 200)
+    @test !st_lat.rescue &&
+        st_lat.flips[1] == 0 &&
+        isapprox(st_lat.rescue_sig[1], 0.0; atol=1.0e-15, rtol=0.0)
+    @test !st_lat.has_prev && !st_lat.pending && st_lat.nstall == 0
+
+    # Integer saturation prevents wrap-around on flips, same_count, and nstall at typemax(Int).
+    st_max = Erebus.AdaptiveRelaxationState(1; rescue_after=1, lambda_max=1.0e6)
+    st_max.flip_decay .= 0.8
+    st_max.decay_floor .= 0.002
+    Erebus.reset_adaptive_relax!(st_max)
+    st_max.rescue = true
+    st_max.has_prev = true
+    st_max.flips[1] = typemax(Int)
+    st_max.f_prev[1] = 1.0
+    @test Erebus.adaptive_relax_step!(xn1, st_max, [-1.0])
+    @test st_max.flips[1] == typemax(Int)
+    Erebus.adaptive_relax_commit!(st_max)
+    st_max.same_count[1] = typemax(Int)
+    @test Erebus.adaptive_relax_step!(xn1, st_max, [-10.0])
+    @test st_max.same_count[1] == typemax(Int)
+    @test st_max.beta[1] <= 0.002 + 1.0e-15
+    Erebus.adaptive_relax_commit!(st_max)
+    st_max.dt = 10.0
+    st_max.best = 1.0
+    st_max.merit_finite = true
+    st_max.nstall = typemax(Int)
+    @test Erebus.adaptive_relax_stall_record!(st_max, 2.0, 10.0, 100)
+    @test st_max.nstall == typemax(Int)
+
+    # Zero-length state handles rescue activation cleanly.
+    st_z0 = Erebus.AdaptiveRelaxationState(0; rescue_after=1, lambda_max=1.0e6)
+    Erebus.reset_adaptive_relax!(st_z0)
+    st_z0.best = 1.0
+    st_z0.merit_finite = true
+    st_z0.nstall = 1
+    @test Erebus.adaptive_relax_step!(Float64[], st_z0, Float64[])
+    @test st_z0.rescue && isapprox(st_z0.rescue_sig[1], 1.0; atol=1.0e-15, rtol=0.0)
+    Erebus.adaptive_relax_commit!(st_z0)
+    @test !st_z0.pending
+
+    # Zero heap allocation in adaptive_relax_step! (both default and rescue modes) at n = 10_000.
+    st_alloc = Erebus.AdaptiveRelaxationState(10_000; rescue_after=1, lambda_max=1.0e6)
+    st_alloc.beta_init .= 0.3
+    st_alloc.beta_max .= 0.6
+    st_alloc.flip_decay .= 0.8
+    st_alloc.decay_floor .= 0.002
+    Erebus.reset_adaptive_relax!(st_alloc)
+    st_alloc.g .= -1.0
+    Erebus.adaptive_relax_step!(st_alloc.xn, st_alloc, st_alloc.g)
+    st_alloc.x .= st_alloc.xn
+    Erebus.adaptive_relax_commit!(st_alloc)
+    st_alloc.g .= 1.0
+    alloc_def = @allocated Erebus.adaptive_relax_step!(st_alloc.xn, st_alloc, st_alloc.g)
+    st_alloc.x .= st_alloc.xn
+    Erebus.adaptive_relax_commit!(st_alloc)
+    st_alloc.best = 1.0
+    st_alloc.merit_finite = true
+    st_alloc.nstall = 1
+    st_alloc.g .= -1.0
+    Erebus.adaptive_relax_step!(st_alloc.xn, st_alloc, st_alloc.g)
+    st_alloc.x .= st_alloc.xn
+    Erebus.adaptive_relax_commit!(st_alloc)
+    st_alloc.g .= 1.0
+    alloc_res = @allocated Erebus.adaptive_relax_step!(st_alloc.xn, st_alloc, st_alloc.g)
+    Erebus.adaptive_relax_commit!(st_alloc)
+    @test alloc_def == 0
+    @test alloc_res == 0
+end

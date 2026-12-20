@@ -970,11 +970,15 @@ scale: `g.vx`, `g.vy`, `g.pr`, and with pore water `g.pf`, `g.qxD`, `g.qyD`.
     - ws: simulation workspaces
     - pore_water: keyword, `has_pore_water` of the markers; without pore water the
       fluid pressure and the Darcy fluxes are left out
-    - use_hf: keyword, include adaptive trust radii and damping weights for the coupled HF loop
+    - use_hf: keyword, include adaptive trust radii, damping weights, and rescue generation signal for the coupled HF loop
 
 # Returns
 
     - the tuples `(fields, scaled)` of tracked arrays
+
+# Throws
+
+    - Nothing
 """
 function _plastic_cycle_fields(
     g,
@@ -987,7 +991,15 @@ function _plastic_cycle_fields(
     scaled = pore_water ? (g.vx, g.vy, g.pr, g.pf, g.qxD, g.qyD) : (g.vx, g.vy, g.pr)
     if use_hf && hm.rx_eff !== nothing && hm.ry_eff !== nothing
         return (
-            (g.ETA, g.YNY, hm.rx_eff, hm.ry_eff, ws.hf_relax.step_cap, ws.hf_relax.beta),
+            (
+                g.ETA,
+                g.YNY,
+                hm.rx_eff,
+                hm.ry_eff,
+                ws.hf_relax.step_cap,
+                ws.hf_relax.beta,
+                ws.hf_relax.rescue_sig,
+            ),
             scaled,
         )
     end
@@ -1009,11 +1021,15 @@ Reset `ws.plastic_cycle` before the first plastic pass and return the tracked ar
     - cfg: simulation configuration
     - ws: simulation workspaces, holds the tracker
     - pore_water: keyword, `has_pore_water` of the markers
-    - use_hf: keyword, include adaptive trust radii and damping weights for the coupled HF loop
+    - use_hf: keyword, include adaptive trust radii, damping weights, and rescue generation signal for the coupled HF loop
 
 # Returns
 
     - the tuples `(fields, scaled)` of tracked arrays
+
+# Throws
+
+    - `DomainError`: negative `solver.plastic_cycle_window` via [`reset_plastic_cycle!`](@ref)
 """
 function _start_plastic_cycle!(
     g,
@@ -1402,12 +1418,12 @@ function _hf_unpack!(
 end
 
 """
-    _start_hf_relax!(ws, state, cfg; warm_hf=false, beta_eta_init=0.5, beta_r_init=0.3, beta_min=1e-3, beta_eta_max=1.0, beta_r_max=0.6, cap=1.5) -> Float64
+    _start_hf_relax!(ws, state, cfg; warm_hf=false, beta_eta_init=0.5, beta_r_init=0.3, beta_min=1e-3, beta_eta_max=1.0, beta_r_max=0.6, cap=1.5, rescue_after=100, lambda_max=1.0e6, flip_decay_r=0.8, decay_floor_r=0.002) -> Float64
 
 Configure `ws.hf_relax` for per-component adaptive sign-flip trust-radius log-relaxation
-in `[log(ETA/ETA0), log(rx_eff/RX), log(ry_eff/RY)]`, initialize `(rx_eff, ry_eff)` (either
-warm-clamped from `titer - 1` or via one damped pass-0 step from pre-solve `(pr, pf)`),
-and return `r_floor`.
+in `[log(min(1, ETA/ETA0)) (with yield-flag sentinel), log(rx_eff/RX), log(ry_eff/RY)]`,
+initialize `(rx_eff, ry_eff)` (either warm-clamped from `titer - 1` or via one damped
+pass-0 step from pre-solve `(pr, pf)`), and return `r_floor`.
 
 # Arguments
 - `ws`: simulation workspaces
@@ -1418,9 +1434,16 @@ and return `r_floor`.
 - `beta_min`: lower relaxation weight bound
 - `beta_eta_max`, `beta_r_max`: upper viscosity and resistance relaxation weights
 - `cap`: maximum single-pass log-state residual magnitude
+- `rescue_after`: consecutive stalled passes before rescue mode activates (default `100`)
+- `lambda_max`: heuristic moving-target slope limit in rescue mode (default `1.0e6`)
+- `flip_decay_r`: per-flip resistance ceiling decay factor in rescue mode (default `0.8`)
+- `decay_floor_r`: minimum resistance ceiling in rescue mode (default `0.002`)
 
 # Returns
 - `Float64`: hydrofracture resistance floor `rx_floor_prefactor / k_frac_max` [Pa s / m^2]
+
+# Throws
+- `DomainError`: invalid damping bounds, caps, or rescue parameters validated by [`reset_adaptive_relax!`](@ref)
 """
 function _start_hf_relax!(
     ws::SimulationWorkspaces,
@@ -1433,6 +1456,10 @@ function _start_hf_relax!(
     beta_eta_max::Float64=1.0,
     beta_r_max::Float64=0.6,
     cap::Float64=1.5,
+    rescue_after::Int=100,
+    lambda_max::Float64=1.0e6,
+    flip_decay_r::Float64=0.8,
+    decay_floor_r::Float64=0.002,
 )::Float64
     g = state.grids
     hm = ws.hydromech
@@ -1448,6 +1475,12 @@ function _start_hf_relax!(
     st.beta_max[1:n_eta] .= beta_eta_max
     st.beta_max[(n_eta + 1):n] .= beta_r_max
     fill!(st.cap, cap)
+    st.flip_decay[1:n_eta] .= 1.0
+    st.flip_decay[(n_eta + 1):n] .= flip_decay_r
+    st.decay_floor[1:n_eta] .= beta_min
+    st.decay_floor[(n_eta + 1):n] .= decay_floor_r
+    st.rescue_after = rescue_after
+    st.lambda_max = lambda_max
     reset_adaptive_relax!(st)
     st.dt = state.dt
 
@@ -1473,7 +1506,7 @@ end
 Return `true` when active coupled hydrofracture-plasticity fields and `dlnR` are finite.
 
 # Arguments
-- `g`: grid arrays (`ETA`, `ETA5`, `ETA0`)
+- `g`: grid arrays (`ETA`, `ETA5`, `ETA0`, `vx`, `vy`, `pr`, `pf`, `qxD`, `qyD`)
 - `hm`: hydromechanical workspace (`rx_eff`, `ry_eff`)
 - `dlnR`: log-resistance residual
 
@@ -1486,7 +1519,13 @@ function _hf_fields_finite(g, hm::HydromechanicalLSEWorkspace, dlnR::Float64)::B
            all(isfinite, g.ETA5) &&
            all(isfinite, g.ETA0) &&
            all(isfinite, hm.rx_eff) &&
-           all(isfinite, hm.ry_eff)
+           all(isfinite, hm.ry_eff) &&
+           all(isfinite, g.vx) &&
+           all(isfinite, g.vy) &&
+           all(isfinite, g.pr) &&
+           all(isfinite, g.pf) &&
+           all(isfinite, g.qxD) &&
+           all(isfinite, g.qyD)
 end
 
 """
@@ -1527,6 +1566,9 @@ function _hf_relax_pass_update!(
     g = state.grids
     hm = ws.hydromech
     st = ws.hf_relax
+    !st.pending || throw(
+        ArgumentError("_hf_relax_pass_update! called with a pending adaptive_relax_step!"),
+    )
     if adjustment_ok
         state.dt = finalize_plastic_iteration_pass!(
             g.ETA,
@@ -1543,19 +1585,38 @@ function _hf_relax_pass_update!(
         )
     end
     ok_finite = fields_finite === nothing ? _hf_fields_finite(g, hm, dlnR) : fields_finite
-    (ok_finite && isfinite(ws.YERRNOD[iplast])) || return true
-    _plastic_cycle_stop!(ws, cycle_fields, state, cfg, iplast) && return true
+    y_cur = ws.YERRNOD[iplast]
+    merit = max(y_cur / cfg.solver.yerrmax, dlnR / hf_tol)
+    if !(ok_finite && isfinite(y_cur) && isfinite(merit))
+        reset_adaptive_relax!(st)
+        reset_plastic_cycle!(
+            ws.plastic_cycle, cycle_fields..., cfg.solver.plastic_cycle_window
+        )
+        return true
+    end
     if anderson_dt_changed(state.dt, st.dt)
         reset_adaptive_relax!(st)
         st.dt = state.dt
-    else
-        merit = max(ws.YERRNOD[iplast] / cfg.solver.yerrmax, dlnR / hf_tol)
-        adaptive_relax_stall_record!(
-            st, merit, state.dt, cfg.solver.plastic_stall_passes
-        ) && return true
+        reset_plastic_cycle!(
+            ws.plastic_cycle, cycle_fields..., cfg.solver.plastic_cycle_window
+        )
     end
+    _plastic_cycle_stop!(ws, cycle_fields, state, cfg, iplast) && return true
+    adaptive_relax_stall_record!(st, merit, state.dt, cfg.solver.plastic_stall_passes) &&
+        return true
     _hf_pack!(st.g, g, hm.rx_raw, hm.ry_raw, r_floor)
-    adaptive_relax_step!(st.xn, st, st.g) || return true
+    prev_sig = st.rescue_sig[1]
+    if !adaptive_relax_step!(st.xn, st, st.g)
+        reset_plastic_cycle!(
+            ws.plastic_cycle, cycle_fields..., cfg.solver.plastic_cycle_window
+        )
+        return true
+    end
+    if st.rescue_sig[1] != prev_sig
+        reset_plastic_cycle!(
+            ws.plastic_cycle, cycle_fields..., cfg.solver.plastic_cycle_window
+        )
+    end
     _hf_unpack!(g, hm, st.xn, cfg, r_floor)
     _hf_pack!(st.x, g, hm.rx_eff, hm.ry_eff, r_floor)
     adaptive_relax_commit!(st)
@@ -1644,11 +1705,11 @@ function _solve_stokes_darcy_plastic_loop!(
 end
 
 """
-    _solve_stokes_darcy_hf_loop!(state, coords, cfg, ws; titer, dt_step_initial, cur_betasolid, cur_betafluid, hf_tol=0.05, warm_hf=false)
+    _solve_stokes_darcy_hf_loop!(state, coords, cfg, ws; titer, dt_step_initial, cur_betasolid, cur_betafluid, hf_tol=0.05, warm_hf=false, rescue_after=100)
 
 Run the coupled hydrofracture-plasticity loop using per-component adaptive sign-flip
-trust-radius log-relaxation in `[log(ETA/ETA0), log(rx_eff/RX), log(ry_eff/RY)]` with
-precomputed face resistances and joint yield (`YERRNOD < yerrmax`) and resistance
+trust-radius log-relaxation in `[log(min(1, ETA/ETA0)) (with yield-flag sentinel), log(rx_eff/RX), log(ry_eff/RY)]`
+with precomputed face resistances and joint yield (`YERRNOD < yerrmax`) and resistance
 (`dlnR < hf_tol`) convergence checks.
 
 # Arguments
@@ -1658,12 +1719,13 @@ precomputed face resistances and joint yield (`YERRNOD < yerrmax`) and resistanc
 - `cur_betasolid`, `cur_betafluid`: active solid and fluid compressibilities [Pa^-1]
 - `hf_tol`: log-resistance convergence tolerance (default `0.05`, must be finite and positive)
 - `warm_hf`: when `true`, warm-start resistances from `titer - 1` within the same timestep
+- `rescue_after`: consecutive stalled passes before rescue mode activates (default `100`, `typemax(Int)` disables rescue)
 
 # Returns
 - `NamedTuple`: `(; plastic_converged, last_plastic_residual, n_plastic_passes, dt_aphimax_step_max, n_flips_last, n_flips_step_total)`
 
 # Throws
-- `DomainError`: `hf_tol` is not finite and strictly positive
+- `DomainError`: `hf_tol` is not finite and strictly positive, or `rescue_after` is invalid
 """
 function _solve_stokes_darcy_hf_loop!(
     state::SimulationState,
@@ -1676,6 +1738,7 @@ function _solve_stokes_darcy_hf_loop!(
     cur_betafluid::Float64,
     hf_tol::Float64=0.05,
     warm_hf::Bool=false,
+    rescue_after::Int=100,
 )
     (isfinite(hf_tol) && hf_tol > 0.0) ||
         throw(DomainError(hf_tol, "hf_tol must be finite and strictly positive"))
@@ -1687,7 +1750,7 @@ function _solve_stokes_darcy_hf_loop!(
     plastic_converged = false
     n_plastic_passes = 0
     last_dlnR = 0.0
-    r_floor = _start_hf_relax!(ws, state, cfg; warm_hf=warm_hf)
+    r_floor = _start_hf_relax!(ws, state, cfg; warm_hf=warm_hf, rescue_after=rescue_after)
     hf_cycle_fields = _start_plastic_cycle!(g, cfg, ws; pore_water=true, use_hf=true)
 
     for iplast in 1:cfg.solver.max_plastic_iterations
@@ -1724,7 +1787,22 @@ function _solve_stokes_darcy_hf_loop!(
             hm.rx_raw, hm.ry_raw, hm.rx_eff, hm.ry_eff, g.RX, g.RY
         )
         state_finite = _hf_fields_finite(g, hm, last_dlnR)
-        if res.adjustment_ok && last_dlnR < hf_tol && state_finite
+        y_cur = ws.YERRNOD[iplast]
+        merit_cur = max(y_cur / cfg.solver.yerrmax, last_dlnR / hf_tol)
+        if !(state_finite && isfinite(y_cur) && isfinite(merit_cur))
+            reset_adaptive_relax!(ws.hf_relax)
+            reset_plastic_cycle!(
+                ws.plastic_cycle, hf_cycle_fields..., cfg.solver.plastic_cycle_window
+            )
+            break
+        end
+        if res.adjustment_ok && last_dlnR < hf_tol
+            if anderson_dt_changed(state.dt, ws.hf_relax.dt)
+                reset_adaptive_relax!(ws.hf_relax)
+                reset_plastic_cycle!(
+                    ws.plastic_cycle, hf_cycle_fields..., cfg.solver.plastic_cycle_window
+                )
+            end
             plastic_converged = true
             break
         end
