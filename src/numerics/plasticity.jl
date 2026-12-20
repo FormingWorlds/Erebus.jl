@@ -1187,13 +1187,16 @@ a time step cut.
 function anderson_dt_changed(dt::Real, dtref::Real)
     isequal(dt, dtref) && return false
     isfinite(dt) && isfinite(dtref) || return true
-    scale = max(abs(dt), abs(dtref))
-    scale == 0.0 && return false
-    diff = abs(dt - dtref)
+    dt_f = Float64(dt)
+    dr_f = Float64(dtref)
+    isfinite(dt_f) && isfinite(dr_f) || return true
+    scale = max(abs(dt_f), abs(dr_f))
+    iszero(scale) && return false
+    diff = abs(dt_f - dr_f)
     if isfinite(diff)
         return diff / scale > 1.0e-12
     end
-    return abs(0.5 * dt - 0.5 * dtref) / (0.5 * scale) > 1.0e-12
+    return abs(0.5 * dt_f - 0.5 * dr_f) / (0.5 * scale) > 1.0e-12
 end
 
 """
@@ -1226,8 +1229,16 @@ function anderson_stall_record!(h::AndersonHistory, Y::Real, dt::Real, npasses::
         h.nstall = 0
     end
     h.dt = dt
-    if Y < h.best * (1.0 - 1.0e-12)
-        h.best = Y
+    y_f = Float64(Y)
+    improved = if isinf(h.best)
+        isfinite(y_f)
+    elseif h.best > 0.0
+        isfinite(y_f) && (h.best - y_f) / h.best > 1.0e-12
+    else
+        false
+    end
+    if improved
+        h.best = y_f
         h.nstall = 0
         return false
     end
@@ -2058,18 +2069,33 @@ function adaptive_relax_stall_record!(
     )
     (1 <= npasses <= typemax(Int)) ||
         throw(DomainError(npasses, "npasses must be in 1:typemax(Int)"))
-    (isfinite(dt) && dt > 0.0) ||
-        throw(DomainError(dt, "dt must be finite and strictly positive"))
-    !(merit < 0.0) || throw(DomainError(merit, "merit must be non-negative"))
     dt_f = Float64(dt)
-    if isnan(st.dt)
-        st.dt = dt_f
-    elseif anderson_dt_changed(dt_f, st.dt)
+    (isfinite(dt_f) && dt_f > 0.0) ||
+        throw(DomainError(dt, "dt must be finite and strictly positive in Float64"))
+    !(merit < 0.0) || throw(DomainError(merit, "merit must be non-negative"))
+    m_f = Float64(merit)
+    (isfinite(merit) && !isfinite(m_f)) &&
+        throw(DomainError(merit, "finite merit overflows Float64"))
+    (merit > 0.0 && iszero(m_f)) &&
+        throw(DomainError(merit, "positive merit underflows Float64"))
+    if !isnan(st.dt) && anderson_dt_changed(dt_f, st.dt)
         _clear_adaptive_relax_history!(st)
-        st.dt = dt_f
     end
-    if merit < st.best * (1.0 - 1.0e-12)
-        st.best = merit
+    st.dt = dt_f
+    if !isfinite(m_f)
+        st.best = Inf
+        st.nstall < typemax(Int) && (st.nstall += 1)
+        return st.nstall >= npasses
+    end
+    improved = if isinf(st.best)
+        true
+    elseif st.best > 0.0
+        (st.best - m_f) / st.best > 1.0e-12
+    else
+        false
+    end
+    if improved
+        st.best = m_f
         st.nstall = 0
         return false
     end

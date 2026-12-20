@@ -1506,7 +1506,7 @@ end
 Return `true` when active coupled hydrofracture-plasticity fields and `dlnR` are finite.
 
 # Arguments
-- `g`: grid arrays (`ETA`, `ETA5`, `ETA0`)
+- `g`: grid arrays (`ETA`, `ETA5`, `ETA0`, `vx`, `vy`, `pr`, `pf`, `qxD`, `qyD`)
 - `hm`: hydromechanical workspace (`rx_eff`, `ry_eff`)
 - `dlnR`: log-resistance residual
 
@@ -1519,7 +1519,13 @@ function _hf_fields_finite(g, hm::HydromechanicalLSEWorkspace, dlnR::Float64)::B
            all(isfinite, g.ETA5) &&
            all(isfinite, g.ETA0) &&
            all(isfinite, hm.rx_eff) &&
-           all(isfinite, hm.ry_eff)
+           all(isfinite, hm.ry_eff) &&
+           all(isfinite, g.vx) &&
+           all(isfinite, g.vy) &&
+           all(isfinite, g.pr) &&
+           all(isfinite, g.pf) &&
+           all(isfinite, g.qxD) &&
+           all(isfinite, g.qyD)
 end
 
 """
@@ -1560,6 +1566,9 @@ function _hf_relax_pass_update!(
     g = state.grids
     hm = ws.hydromech
     st = ws.hf_relax
+    !st.pending || throw(
+        ArgumentError("_hf_relax_pass_update! called with a pending adaptive_relax_step!"),
+    )
     if adjustment_ok
         state.dt = finalize_plastic_iteration_pass!(
             g.ETA,
@@ -1576,7 +1585,9 @@ function _hf_relax_pass_update!(
         )
     end
     ok_finite = fields_finite === nothing ? _hf_fields_finite(g, hm, dlnR) : fields_finite
-    if !(ok_finite && isfinite(ws.YERRNOD[iplast]))
+    y_cur = ws.YERRNOD[iplast]
+    merit = max(y_cur / cfg.solver.yerrmax, dlnR / hf_tol)
+    if !(ok_finite && isfinite(y_cur) && isfinite(merit))
         reset_adaptive_relax!(st)
         reset_plastic_cycle!(
             ws.plastic_cycle, cycle_fields..., cfg.solver.plastic_cycle_window
@@ -1591,14 +1602,6 @@ function _hf_relax_pass_update!(
         )
     end
     _plastic_cycle_stop!(ws, cycle_fields, state, cfg, iplast) && return true
-    merit = max(ws.YERRNOD[iplast] / cfg.solver.yerrmax, dlnR / hf_tol)
-    if !isfinite(merit)
-        reset_adaptive_relax!(st)
-        reset_plastic_cycle!(
-            ws.plastic_cycle, cycle_fields..., cfg.solver.plastic_cycle_window
-        )
-        return true
-    end
     adaptive_relax_stall_record!(st, merit, state.dt, cfg.solver.plastic_stall_passes) &&
         return true
     _hf_pack!(st.g, g, hm.rx_raw, hm.ry_raw, r_floor)
@@ -1784,7 +1787,22 @@ function _solve_stokes_darcy_hf_loop!(
             hm.rx_raw, hm.ry_raw, hm.rx_eff, hm.ry_eff, g.RX, g.RY
         )
         state_finite = _hf_fields_finite(g, hm, last_dlnR)
-        if res.adjustment_ok && last_dlnR < hf_tol && state_finite
+        y_cur = ws.YERRNOD[iplast]
+        merit_cur = max(y_cur / cfg.solver.yerrmax, last_dlnR / hf_tol)
+        if !(state_finite && isfinite(y_cur) && isfinite(merit_cur))
+            reset_adaptive_relax!(ws.hf_relax)
+            reset_plastic_cycle!(
+                ws.plastic_cycle, hf_cycle_fields..., cfg.solver.plastic_cycle_window
+            )
+            break
+        end
+        if res.adjustment_ok && last_dlnR < hf_tol
+            if anderson_dt_changed(state.dt, ws.hf_relax.dt)
+                reset_adaptive_relax!(ws.hf_relax)
+                reset_plastic_cycle!(
+                    ws.plastic_cycle, hf_cycle_fields..., cfg.solver.plastic_cycle_window
+                )
+            end
             plastic_converged = true
             break
         end

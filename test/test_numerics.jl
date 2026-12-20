@@ -3620,6 +3620,19 @@ end
     @test st_mt.flips[1] == 2
     @test isapprox(st_mt.step_cap[1], 0.75; atol=1.0e-15, rtol=0.0)
     @test isapprox(st_mt.dx[1], -0.2925; atol=1.0e-12, rtol=0.0)
+    # Third steep reversal (flips == 3) still enforces the slope guard (rejects f_new != 2 bug).
+    st_mt_f3 = deepcopy(st_mt)
+    st_mt_f3.x[1] = -1.0e-9
+    st_mt_f3.dx[1] = 1.0e-8
+    st_mt_f3.f_prev[1] = 1.0e-9
+    st_mt_f3.step_cap[1] = 1.5
+    st_mt_f3.beta[1] = 0.5
+    @test Erebus.adaptive_relax_step!(xn1, st_mt_f3, [-4.7])
+    st_mt_f3.x .= xn1
+    Erebus.adaptive_relax_commit!(st_mt_f3)
+    @test st_mt_f3.flips[1] == 3
+    @test isapprox(st_mt_f3.step_cap[1], 0.75; atol=1.0e-15, rtol=0.0)
+    @test isapprox(st_mt_f3.dx[1], -0.4875; rtol=1.0e-12, atol=0.0)
     cap_floor_r = 1.5e-4
     min_cap_mt = st_mt.step_cap[1]
     mt_conv_pass = 0
@@ -4142,7 +4155,17 @@ end
     @test_throws DomainError Erebus.adaptive_relax_stall_record!(st_sc, 1.0, -5.0, 10)
     @test_throws DomainError Erebus.adaptive_relax_stall_record!(st_sc, 1.0, NaN, 10)
     @test_throws DomainError Erebus.adaptive_relax_stall_record!(st_sc, 1.0, Inf, 10)
+    @test_throws DomainError Erebus.adaptive_relax_stall_record!(st_sc, 1.0, big"1e309", 10)
+    @test_throws DomainError Erebus.adaptive_relax_stall_record!(
+        st_sc, 1.0, big"1e-500", 10
+    )
     @test_throws DomainError Erebus.adaptive_relax_stall_record!(st_sc, -1.0, 10.0, 10)
+    @test_throws DomainError Erebus.adaptive_relax_stall_record!(
+        st_sc, big"1e309", 10.0, 10
+    )
+    @test_throws DomainError Erebus.adaptive_relax_stall_record!(
+        st_sc, big"1e-500", 10.0, 10
+    )
     @test_throws DomainError Erebus.adaptive_relax_stall_record!(
         st_sc, 1.0, 10.0, big(typemax(Int)) + 1
     )
@@ -4150,35 +4173,56 @@ end
     @test !Erebus.adaptive_relax_stall_record!(st_sc, 5.0, 10.0, 10)
     @test st_sc.has_prev && isapprox(st_sc.dx[1], 1.0; atol=1.0e-15, rtol=0.0)
     @test isapprox(st_sc.dt, 10.0; atol=1.0e-15, rtol=0.0)
-    # Non-finite merits with best == Inf never activate rescue.
-    st_nf = Erebus.AdaptiveRelaxationState(1; rescue_after=1, lambda_max=1.0e6)
-    Erebus.reset_adaptive_relax!(st_nf)
-    @test !Erebus.adaptive_relax_stall_record!(st_nf, NaN, 10.0, 10)
-    @test !Erebus.adaptive_relax_stall_record!(st_nf, Inf, 10.0, 10)
-    @test st_nf.nstall == 2 && isinf(st_nf.best)
-    @test Erebus.adaptive_relax_step!(xn1, st_nf, [-1.0])
-    @test !st_nf.rescue && isapprox(st_nf.rescue_sig[1], 0.0; atol=1.0e-15, rtol=0.0)
-    Erebus.adaptive_relax_commit!(st_nf)
-    # Strict 1e-12 relative merit threshold at two merit scales (1.0 and 25.0).
-    for scale_m in (1.0, 25.0)
-        st_th = Erebus.AdaptiveRelaxationState(1; rescue_after=2, lambda_max=1.0e6)
-        Erebus.reset_adaptive_relax!(st_th)
-        @test !Erebus.adaptive_relax_stall_record!(st_th, scale_m, 10.0, 10)
-        @test !Erebus.adaptive_relax_stall_record!(
-            st_th, nextfloat(scale_m * (1.0 - 1.0e-12)), 10.0, 10
-        )
-        @test st_th.nstall == 1
-        @test !Erebus.adaptive_relax_stall_record!(
-            st_th, scale_m * (1.0 - 1.0e-12), 10.0, 10
-        )
-        @test st_th.nstall == 2 && isapprox(st_th.best, scale_m; atol=1.0e-15, rtol=0.0)
-        m_imp = prevfloat(scale_m * (1.0 - 1.0e-12))
-        @test !Erebus.adaptive_relax_stall_record!(st_th, m_imp, 10.0, 10)
-        @test st_th.nstall == 0 && isapprox(st_th.best, m_imp; atol=1.0e-15, rtol=0.0)
+    # Non-finite merits never activate rescue, both from initial best == Inf and after a finite best.
+    for bad_m in (NaN, Inf)
+        st_nf = Erebus.AdaptiveRelaxationState(1; rescue_after=1, lambda_max=1.0e6)
+        Erebus.reset_adaptive_relax!(st_nf)
+        @test !Erebus.adaptive_relax_stall_record!(st_nf, bad_m, 10.0, 10)
+        @test st_nf.nstall == 1 && isinf(st_nf.best)
+        @test Erebus.adaptive_relax_step!(xn1, st_nf, [-1.0])
+        @test !st_nf.rescue && isapprox(st_nf.rescue_sig[1], 0.0; atol=1.0e-15, rtol=0.0)
+        st_nf.x .= xn1
+        Erebus.adaptive_relax_commit!(st_nf)
+        @test !Erebus.adaptive_relax_stall_record!(st_nf, 3.0, 10.0, 10)
+        @test !Erebus.adaptive_relax_stall_record!(st_nf, bad_m, 10.0, 10)
+        @test st_nf.nstall == 1 && isinf(st_nf.best)
+        @test Erebus.adaptive_relax_step!(xn1, st_nf, [1.0])
+        @test !st_nf.rescue && isapprox(st_nf.rescue_sig[1], 0.0; atol=1.0e-15, rtol=0.0)
+        Erebus.adaptive_relax_commit!(st_nf)
     end
+    # Repeated subthreshold dt drift (6e-13 per pass) updates st.dt per pass without clearing history.
+    st_dr = Erebus.AdaptiveRelaxationState(1; rescue_after=2, lambda_max=1.0e6)
+    Erebus.reset_adaptive_relax!(st_dr)
+    dt_dr = 1.0e12
+    @test !Erebus.adaptive_relax_stall_record!(st_dr, 5.0, dt_dr, 10)
+    for k in 1:4
+        dt_dr *= (1.0 - 6.0e-13)
+        @test !Erebus.adaptive_relax_stall_record!(st_dr, 5.0, dt_dr, 10)
+        @test st_dr.nstall == k
+    end
+    # Exact 1e-12 relative merit boundary at exact power-of-ten scale (1e12), ordinary (100.0), and subnormal (4e-312).
+    st_th = Erebus.AdaptiveRelaxationState(1; rescue_after=2, lambda_max=1.0e6)
+    Erebus.reset_adaptive_relax!(st_th)
+    @test !Erebus.adaptive_relax_stall_record!(st_th, 1.0e12, 10.0, 10)
+    @test !Erebus.adaptive_relax_stall_record!(st_th, 1.0e12 - 1.0, 10.0, 10)
+    @test st_th.nstall == 1 && isapprox(st_th.best, 1.0e12; rtol=1.0e-15, atol=0.0)
+    m_imp12 = prevfloat(1.0e12 - 1.0)
+    @test !Erebus.adaptive_relax_stall_record!(st_th, m_imp12, 10.0, 10)
+    @test st_th.nstall == 0 && isapprox(st_th.best, m_imp12; rtol=1.0e-15, atol=0.0)
+    # Representable reduction > 1e-12 on 100.0 and subnormal 4e-312 both count as improvements.
+    Erebus.reset_adaptive_relax!(st_th)
+    @test !Erebus.adaptive_relax_stall_record!(st_th, 100.0, 10.0, 10)
+    @test !Erebus.adaptive_relax_stall_record!(st_th, nextfloat(99.9999999999), 10.0, 10)
+    @test st_th.nstall == 1
+    @test !Erebus.adaptive_relax_stall_record!(st_th, 99.9999999999, 10.0, 10)
+    @test st_th.nstall == 0 && isapprox(st_th.best, 99.9999999999; rtol=1.0e-15, atol=0.0)
+    Erebus.reset_adaptive_relax!(st_th)
+    @test !Erebus.adaptive_relax_stall_record!(st_th, 4.0e-312, 10.0, 10)
+    @test !Erebus.adaptive_relax_stall_record!(st_th, prevfloat(4.0e-312), 10.0, 10)
+    @test st_th.nstall == 0
 
-    # anderson_dt_changed boundary (below, at, above 1e-12 in both directions, plus subnormal)
-    # and anderson_stall_record! saturation + npasses upper bound.
+    # anderson_dt_changed boundary (below, at, above 1e-12, subnormal, extreme, signed/unsigned ints)
+    # and anderson_stall_record! saturation, strict 1e-12 boundary, and npasses upper bound.
     dt_base = 1.0e12
     @test !Erebus.anderson_dt_changed(dt_base, dt_base)
     @test !Erebus.anderson_dt_changed(dt_base * (1.0 - 5.0e-13), dt_base)
@@ -4188,17 +4232,24 @@ end
     @test Erebus.anderson_dt_changed(dt_base + 2.0, dt_base)
     @test Erebus.anderson_dt_changed(prevfloat(4.0e-312), 4.0e-312)
     @test Erebus.anderson_dt_changed(floatmax(), -floatmax())
+    @test !Erebus.anderson_dt_changed(UInt(10)^13 - UInt(1), UInt(10)^13)
+    @test Erebus.anderson_dt_changed(UInt(1), typemax(UInt))
+    @test Erebus.anderson_dt_changed(typemin(Int), typemax(Int))
     h_sat = Erebus.AndersonHistory(2, 2)
     h_sat.dt = 10.0
-    h_sat.best = 1.0
+    h_sat.best = 1.0e12
+    @test !Erebus.anderson_stall_record!(h_sat, 1.0e12 - 1.0, 10.0, 10)
+    @test h_sat.nstall == 1
+    @test !Erebus.anderson_stall_record!(h_sat, prevfloat(1.0e12 - 1.0), 10.0, 10)
+    @test h_sat.nstall == 0
     h_sat.nstall = typemax(Int)
     @test_throws DomainError Erebus.anderson_stall_record!(
-        h_sat, 2.0, 10.0, big(typemax(Int)) + 1
+        h_sat, 2.0e12, 10.0, big(typemax(Int)) + 1
     )
-    @test Erebus.anderson_stall_record!(h_sat, 2.0, 10.0, 100)
+    @test Erebus.anderson_stall_record!(h_sat, 2.0e12, 10.0, 100)
     @test h_sat.nstall == typemax(Int)
 
-    # reset_plastic_cycle! allocates 0 bytes when reusing unchanged tuple sizes and window.
+    # reset_plastic_cycle! allocates 0 bytes on reuse and updates metadata on length or partition changes.
     tr_z = Erebus.PlasticCycleTracker()
     f_z1 = zeros(9, 9)
     f_z2 = zeros(1)
@@ -4208,11 +4259,18 @@ end
     tr_z.run[1] = 4
     alloc_cyc = @allocated Erebus.reset_plastic_cycle!(tr_z, (f_z1, f_z2), (s_z1,), 20)
     @test alloc_cyc == 0 && tr_z.npass == 0 && all(==(0), tr_z.run)
-    # Length mismatch in fields or scaled takes the reallocation path cleanly.
     Erebus.reset_plastic_cycle!(tr_z, (zeros(5, 5), f_z2), (s_z1,), 20)
     @test tr_z.lens[1] == 25 && tr_z.nnode == 26
     Erebus.reset_plastic_cycle!(tr_z, (zeros(5, 5), f_z2), (zeros(6, 6),), 20)
     @test tr_z.lens[3] == 36 && tr_z.npass == 0
+    # Equal flattened length repartitioning between fields and scaled updates nnode and scale rows.
+    Erebus.reset_plastic_cycle!(tr_z, (zeros(2), zeros(2)), (zeros(2),), 5)
+    @test tr_z.nnode == 4 && size(tr_z.scale, 1) == 1
+    Erebus.reset_plastic_cycle!(tr_z, (zeros(2),), (zeros(2), zeros(2)), 5)
+    @test tr_z.nnode == 2 && size(tr_z.scale, 1) == 2
+    @test !Erebus.plastic_cycle_record!(
+        tr_z, (zeros(2),), (zeros(2), zeros(2)), 1.0, 10.0, 5
+    )
 
     # Activation latching, single-increment rescue_sig, integer saturation, stall dt-reset, and reuse.
     st_lat = Erebus.AdaptiveRelaxationState(1; rescue_after=100, lambda_max=1.0e6)
