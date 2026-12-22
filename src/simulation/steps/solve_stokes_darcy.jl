@@ -1870,14 +1870,15 @@ non-finite inputs, and returns `0.0` if a sublinear exponent yields a non-finite
         throw(DomainError(ramp_width, "ramp_width must be finite and >= 0"))
     k0 = _hf_kphim0_scalar(kphim0)
     pm0 = phim0_val === nothing ? 0.01 : Float64(phim0_val)
-    kphi_val = _hf_effective_matrix_permeability(phi_face, k0, pm0, phimin_val)
+    _validate_hf_permeability_params(k0, pm0, phimin_val)
     (
         isfinite(r_base) &&
         r_base > 0.0 &&
         isfinite(Peff) &&
         isfinite(sigma_t) &&
         sigma_t > 0.0 &&
-        isfinite(kphi_val) &&
+        isfinite(phi_face) &&
+        isfinite(k0) &&
         isfinite(kappa_frac) &&
         kappa_frac > 0.0 &&
         isfinite(gamma_frac) &&
@@ -1909,6 +1910,8 @@ non-finite inputs, and returns `0.0` if a sublinear exponent yields a non-finite
     factor = 1.0 + ksg
     isfinite(factor) || return 0.0
     r_floor = rx_floor_prefactor / k_frac_max
+    kphi_val = _hf_effective_matrix_permeability(phi_face, k0, pm0, phimin_val)
+    isfinite(kphi_val) || return 0.0
     if kphi_val > 0.0
         k_hi = max(kphi_val, k_frac_max)
         k_hi > kphi_val || return 0.0

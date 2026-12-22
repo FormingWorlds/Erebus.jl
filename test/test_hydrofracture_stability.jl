@@ -3820,6 +3820,31 @@ using JLD2
             r_min_closed;
             rtol=1.0e-14,
         )
+        # Non-finite porosity/permeability never silently falls back to finite zero-k0 resistance;
+        # k0=0 with tiny phim0 preserves the finite zero-permeability analytical limit.
+        @test_throws DomainError Erebus.evaluate_hydrofracture_resistance(
+            1.0e10, -2.0e5, 1.0e5, NaN
+        )
+        @test_throws DomainError Erebus.evaluate_hydrofracture_resistance(
+            1.0e10, -2.0e5, 1.0e5, Inf
+        )
+        @test isnan(
+            Erebus.evaluate_hydrofracture_resistance(1.0e10, -2.0e5, 1.0e5, 0.2; kphim0=Inf)
+        )
+        @test isapprox(
+            Erebus._hf_face_min_resistance(
+                1.0e10, 0.01, 1.0e4, 0.0, 1.0e-110, 1.0e-4, 1.0e-9
+            ),
+            1.0e4;
+            rtol=1.0e-14,
+        )
+        @test isapprox(
+            Erebus._hydrofracture_dlnr_dPeff(
+                1.0e10, -2.0e5, 1.0e5, 0.01; kphim0=0.0, phim0_val=1.0e-110
+            ),
+            1.0e3 / (1.0e5 * (1.0 + 1.0e3));
+            rtol=1.0e-12,
+        )
         # Stable log-ratio matches BigFloat for adjacent floats and extreme ratios.
         r_adj = 9.113346821323758e8
         @test isapprox(

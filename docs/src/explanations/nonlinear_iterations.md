@@ -135,8 +135,8 @@ In the 6-variable full form, $J_{\mathrm{hf}}$ differentiates the Darcy resistan
 Every trial assembly keeps surface-venting presolve pressures fixed and solves through temporary factorization caches so `ws.hydromech_cache` stays untouched.
 
 The monolithic solver tries up to three exact-physics sub-solvers in sequence:
-1. **Direct sparse Newton** solves the reduced system $F(u, \ln(r_{\mathrm{raw}}(u)/r_0)) = 0$ ($\delta z_{\mathrm{raw}} = 0$) with component-peak row equilibration and Armijo backtracking (`8` iterations maximum).
-   It accepts a trial when the equilibrated Euclidean norm satisfies Armijo decrease or the equilibrated infinity norm drops below `1.0e-8`.
+1. **Direct sparse Newton** solves the reduced system $F(u, \ln(r_{\mathrm{raw}}(u)/r_0)) = 0$ ($\delta z_{\mathrm{raw}} = 0$) with component-peak residual-norm scaling and Armijo backtracking (`8` iterations maximum).
+   It accepts a trial when the row-scaled Euclidean norm satisfies Armijo decrease or the row-scaled infinity norm drops below `1.0e-8`.
 2. **Coupled Schur-Newton** starts from the smooth pre-jump resistances $(r_x, r_y)$ and updates $(u, z)$ jointly with a `0.75` log-step trust cap (`14` iterations maximum).
    An unmodified verification solve checks the candidate; if that candidate stays finite but misses `hf_tol`, a direct Newton polish (`8` iterations maximum) follows.
 3. **Isolated resistance-only adaptive relaxation** runs an initial verification solve followed by up to `4` bursts of `40` adaptive updates (with one verification solve after each update) using an isolated rescue-mode `AdaptiveRelaxationState` on resistances alone.
