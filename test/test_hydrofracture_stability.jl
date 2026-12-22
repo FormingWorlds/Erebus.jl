@@ -1,6 +1,8 @@
 using Test
 using Erebus
 using LinearAlgebra
+using SparseArrays
+using StaticArrays
 using JLD2
 
 @testset "Hydrofracture Stability and Limiters" begin
@@ -889,6 +891,7 @@ using JLD2
             cold_lid::Bool=false,
             ramp_width::Float64=0.0,
             hf_tol::Union{Float64,Nothing}=nothing,
+            newton_after::Int=typemax(Int),
         )
             cfg = override_config(
                 load_config(
@@ -955,6 +958,7 @@ using JLD2
                 titer=1,
                 dt_step_initial=state.dt,
                 hf_tol=hf_tol === nothing ? 0.05 : hf_tol,
+                newton_after=newton_after,
             )
             Erebus._evaluate_raw_hf_resistances!(ws, g, cfg)
             dlnR = Erebus.hydrofracture_resistance_residual(
@@ -1871,6 +1875,7 @@ using JLD2
             dp_extra=2.0e5,
             yerrmax=100.0,
             patch3x3=false,
+            newton_after=typemax(Int),
         )
             tmp_out = mktempdir()
             cfg_d = override_config(
@@ -1941,6 +1946,7 @@ using JLD2
                 hf_tol=hf_tol,
                 warm_hf=false,
                 rescue_after=rescue_after,
+                newton_after=newton_after,
             )
             Erebus._evaluate_raw_hf_resistances!(ws_d, gd, cfg_d)
             dlnR_d = Erebus.hydrofracture_resistance_residual(
@@ -2325,5 +2331,1966 @@ using JLD2
             @test isequal(d1["pr"], d4["pr"])
             @test isequal(d1["pf"], d4["pf"])
         end
+    end
+
+    @testset "Monolithic Hydrofracture Derivative and Error Contracts" begin
+        r_base = 1.0e10
+        sigma_t = 5.0e4
+        phi_f = 0.01
+        kphim0_s = 1.0e-13
+        kphim0_v = SVector(1.0e-13, 1.0e-10, 1.0e-9)
+        phim0 = 0.01
+        phimin = 1.0e-4
+        kappa = 1.0e3
+        kmax = 1.0e-9
+        rpref = 1.0e-5
+
+        # Sharp ramp (ramp_width = 0.0): zero on intact/threshold, exact FD on open branch.
+        @test iszero(
+            Erebus._hydrofracture_dlnr_dPeff(
+                r_base,
+                -0.5 * sigma_t,
+                sigma_t,
+                phi_f;
+                kphim0=kphim0_s,
+                phim0_val=phim0,
+                phimin_val=phimin,
+                kappa_frac=kappa,
+                gamma_frac=1.0,
+                k_frac_max=kmax,
+                ramp_width=0.0,
+                rx_floor_prefactor=rpref,
+            ),
+        )
+        @test iszero(
+            Erebus._hydrofracture_dlnr_dPeff(
+                r_base,
+                -sigma_t,
+                sigma_t,
+                phi_f;
+                kphim0=kphim0_s,
+                phim0_val=phim0,
+                phimin_val=phimin,
+                kappa_frac=kappa,
+                gamma_frac=1.0,
+                k_frac_max=kmax,
+                ramp_width=0.0,
+                rx_floor_prefactor=rpref,
+            ),
+        )
+        peff_open = -1.25 * sigma_t
+        h_p = 1.0e-2
+        r_p = Erebus.evaluate_hydrofracture_resistance(
+            r_base,
+            peff_open + h_p,
+            sigma_t,
+            phi_f;
+            kphim0=kphim0_s,
+            phim0_val=phim0,
+            phimin_val=phimin,
+            kappa_frac=kappa,
+            gamma_frac=1.0,
+            k_frac_max=kmax,
+            ramp_width=0.0,
+            rx_floor_prefactor=rpref,
+        )
+        r_m = Erebus.evaluate_hydrofracture_resistance(
+            r_base,
+            peff_open - h_p,
+            sigma_t,
+            phi_f;
+            kphim0=kphim0_s,
+            phim0_val=phim0,
+            phimin_val=phimin,
+            kappa_frac=kappa,
+            gamma_frac=1.0,
+            k_frac_max=kmax,
+            ramp_width=0.0,
+            rx_floor_prefactor=rpref,
+        )
+        fd_open = (log(r_p) - log(r_m)) / (2.0 * h_p)
+        an_open = Erebus._hydrofracture_dlnr_dPeff(
+            r_base,
+            peff_open,
+            sigma_t,
+            phi_f;
+            kphim0=kphim0_v,
+            phim0_val=phim0,
+            phimin_val=phimin,
+            kappa_frac=kappa,
+            gamma_frac=1.0,
+            k_frac_max=kmax,
+            ramp_width=0.0,
+            rx_floor_prefactor=rpref,
+        )
+        @test 1.0e-6 < an_open < 1.0e-3
+        @test isapprox(an_open, fd_open; rtol=1.0e-7, atol=0.0)
+        @test !isapprox(-an_open, fd_open; rtol=1.0e-2, atol=0.0)
+        @test !isapprox(2.0 * an_open, fd_open; rtol=1.0e-2, atol=0.0)
+
+        # C1 ramp (quadratic segment, exact transition, linear segment) and gamma in {0.25, 1.5, 2.0}.
+        for (rw_t, gam_t, x_t) in (
+            (0.05, 1.0, 0.025),
+            (0.05, 1.0, 0.05),
+            (0.05, 1.0, 0.20),
+            (0.05, 2.0, 0.03),
+            (0.05, 1.5, 0.12),
+            (0.0, 0.25, 0.20),
+        )
+            peff_t = -sigma_t * (1.0 + x_t)
+            rp_t = Erebus.evaluate_hydrofracture_resistance(
+                r_base,
+                peff_t + h_p,
+                sigma_t,
+                phi_f;
+                kphim0=kphim0_s,
+                phim0_val=phim0,
+                phimin_val=phimin,
+                kappa_frac=kappa,
+                gamma_frac=gam_t,
+                k_frac_max=kmax,
+                ramp_width=rw_t,
+                rx_floor_prefactor=rpref,
+            )
+            rm_t = Erebus.evaluate_hydrofracture_resistance(
+                r_base,
+                peff_t - h_p,
+                sigma_t,
+                phi_f;
+                kphim0=kphim0_s,
+                phim0_val=phim0,
+                phimin_val=phimin,
+                kappa_frac=kappa,
+                gamma_frac=gam_t,
+                k_frac_max=kmax,
+                ramp_width=rw_t,
+                rx_floor_prefactor=rpref,
+            )
+            fd_t = (log(rp_t) - log(rm_t)) / (2.0 * h_p)
+            an_t = Erebus._hydrofracture_dlnr_dPeff(
+                r_base,
+                peff_t,
+                sigma_t,
+                phi_f;
+                kphim0=kphim0_s,
+                phim0_val=phim0,
+                phimin_val=phimin,
+                kappa_frac=kappa,
+                gamma_frac=gam_t,
+                k_frac_max=kmax,
+                ramp_width=rw_t,
+                rx_floor_prefactor=rpref,
+            )
+            @test isapprox(an_t, fd_t; rtol=1.0e-5, atol=0.0)
+        end
+
+        # Separate k_frac_max saturation, positive-permeability r_floor saturation, zero-kphim0 fallback,
+        # default kphim0/phim0_val with active enhancement, and invalid-input error contracts.
+        @test iszero(
+            Erebus._hydrofracture_dlnr_dPeff(
+                r_base,
+                -100.0 * sigma_t,
+                sigma_t,
+                phi_f;
+                kphim0=kphim0_s,
+                phim0_val=phim0,
+                phimin_val=phimin,
+                kappa_frac=1.0e6,
+                gamma_frac=1.0,
+                k_frac_max=kmax,
+                ramp_width=0.0,
+                rx_floor_prefactor=rpref,
+            ),
+        )
+        # Positive-permeability r_floor saturation (distinct from k_frac_max saturation).
+        @test iszero(
+            Erebus._hydrofracture_dlnr_dPeff(
+                1.0e6,
+                peff_open,
+                sigma_t,
+                phi_f;
+                kphim0=kphim0_s,
+                phim0_val=phim0,
+                phimin_val=phimin,
+                kappa_frac=kappa,
+                gamma_frac=1.0,
+                k_frac_max=kmax,
+                ramp_width=0.0,
+                rx_floor_prefactor=rpref,
+            ),
+        )
+        an_above_floor = Erebus._hydrofracture_dlnr_dPeff(
+            1.0e10,
+            peff_open,
+            sigma_t,
+            phi_f;
+            kphim0=kphim0_s,
+            phim0_val=phim0,
+            phimin_val=phimin,
+            kappa_frac=kappa,
+            gamma_frac=1.0,
+            k_frac_max=kmax,
+            ramp_width=0.0,
+            rx_floor_prefactor=rpref,
+        )
+        @test isapprox(an_above_floor, 1000.0 / (5.0e4 * (1.0 + 250.0)); rtol=1.0e-12)
+        # Zero-kphim0 fallback: unsaturated returns exact derivative; below r_floor returns zero.
+        an_k0 = Erebus._hydrofracture_dlnr_dPeff(
+            1.0e10,
+            peff_open,
+            sigma_t,
+            phi_f;
+            kphim0=0.0,
+            phim0_val=phim0,
+            phimin_val=phimin,
+            kappa_frac=kappa,
+            gamma_frac=1.0,
+            k_frac_max=kmax,
+            ramp_width=0.0,
+            rx_floor_prefactor=rpref,
+        )
+        @test isapprox(an_k0, an_above_floor; rtol=1.0e-12)
+        @test iszero(
+            Erebus._hydrofracture_dlnr_dPeff(
+                1.0e3,
+                peff_open,
+                sigma_t,
+                phi_f;
+                kphim0=0.0,
+                phim0_val=phim0,
+                phimin_val=phimin,
+                kappa_frac=kappa,
+                gamma_frac=1.0,
+                k_frac_max=kmax,
+                ramp_width=0.0,
+                rx_floor_prefactor=rpref,
+            ),
+        )
+        # Default kphim0/phim0_val with active enhancement returns exact nonzero derivative.
+        an_def = Erebus._hydrofracture_dlnr_dPeff(
+            1.0e10,
+            peff_open,
+            sigma_t,
+            phi_f;
+            kphim0=nothing,
+            phim0_val=nothing,
+            phimin_val=phimin,
+            kappa_frac=kappa,
+            gamma_frac=1.0,
+            k_frac_max=kmax,
+            ramp_width=0.0,
+            rx_floor_prefactor=rpref,
+        )
+        @test isapprox(an_def, an_above_floor; rtol=1.0e-12)
+        @test iszero(
+            Erebus._hydrofracture_dlnr_dPeff(
+                r_base,
+                peff_open,
+                sigma_t,
+                phi_f;
+                kphim0=kphim0_s,
+                phim0_val=phim0,
+                phimin_val=phimin,
+                kappa_frac=0.0,
+                gamma_frac=1.0,
+                k_frac_max=kmax,
+                ramp_width=0.0,
+                rx_floor_prefactor=rpref,
+            ),
+        )
+        # Non-finite Peff, phi_face, and kphim0 return zero; negative kphim0 and bad ramp_width throw DomainError.
+        @test iszero(
+            Erebus._hydrofracture_dlnr_dPeff(
+                r_base,
+                NaN,
+                sigma_t,
+                phi_f;
+                kphim0=kphim0_s,
+                phim0_val=phim0,
+                phimin_val=phimin,
+                kappa_frac=kappa,
+                gamma_frac=1.0,
+                k_frac_max=kmax,
+                ramp_width=0.0,
+                rx_floor_prefactor=rpref,
+            ),
+        )
+        @test iszero(
+            Erebus._hydrofracture_dlnr_dPeff(
+                r_base,
+                peff_open,
+                sigma_t,
+                NaN;
+                kphim0=kphim0_s,
+                phim0_val=phim0,
+                phimin_val=phimin,
+                kappa_frac=kappa,
+                gamma_frac=1.0,
+                k_frac_max=kmax,
+                ramp_width=0.0,
+                rx_floor_prefactor=rpref,
+            ),
+        )
+        @test iszero(
+            Erebus._hydrofracture_dlnr_dPeff(
+                r_base,
+                peff_open,
+                sigma_t,
+                -Inf;
+                kphim0=kphim0_s,
+                phim0_val=phim0,
+                phimin_val=phimin,
+                kappa_frac=kappa,
+                gamma_frac=1.0,
+                k_frac_max=kmax,
+                ramp_width=0.0,
+                rx_floor_prefactor=rpref,
+            ),
+        )
+        @test iszero(
+            Erebus._hydrofracture_dlnr_dPeff(
+                r_base,
+                peff_open,
+                sigma_t,
+                phi_f;
+                kphim0=NaN,
+                phim0_val=phim0,
+                phimin_val=phimin,
+                kappa_frac=kappa,
+                gamma_frac=1.0,
+                k_frac_max=kmax,
+                ramp_width=0.0,
+                rx_floor_prefactor=rpref,
+            ),
+        )
+        @test iszero(
+            Erebus._hydrofracture_dlnr_dPeff(
+                r_base,
+                -sigma_t,
+                sigma_t,
+                phi_f;
+                kphim0=kphim0_s,
+                phim0_val=phim0,
+                phimin_val=phimin,
+                kappa_frac=kappa,
+                gamma_frac=0.25,
+                k_frac_max=kmax,
+                ramp_width=0.0,
+                rx_floor_prefactor=rpref,
+            ),
+        )
+        @test_throws DomainError Erebus._hydrofracture_dlnr_dPeff(
+            r_base,
+            peff_open,
+            sigma_t,
+            phi_f;
+            kphim0=-1.0e-12,
+            phim0_val=phim0,
+            phimin_val=phimin,
+            kappa_frac=kappa,
+            gamma_frac=1.0,
+            k_frac_max=kmax,
+            ramp_width=0.0,
+            rx_floor_prefactor=rpref,
+        )
+        for bad_rw in (-0.01, NaN, Inf)
+            @test_throws DomainError Erebus._hydrofracture_dlnr_dPeff(
+                r_base,
+                peff_open,
+                sigma_t,
+                phi_f;
+                kphim0=kphim0_s,
+                phim0_val=phim0,
+                phimin_val=phimin,
+                kappa_frac=kappa,
+                gamma_frac=1.0,
+                k_frac_max=kmax,
+                ramp_width=bad_rw,
+                rx_floor_prefactor=rpref,
+            )
+        end
+        # Exact onset Peff arithmetic matches raw evaluator bit-for-bit (asymmetric pressures).
+        u_onset = zeros(12)
+        u_onset[3] = 1.9999999999999998e6 / Erebus.Kcont
+        u_onset[9] = 2.0000000000000005e6 / Erebus.Kcont
+        u_onset[4] = 2.0499999999999995e6 / Erebus.Kcont
+        u_onset[10] = 2.0500000000000005e6 / Erebus.Kcont
+        peff_onset = Erebus._hf_face_peff_from_u(u_onset, 0, 6, 4)
+        peff_raw =
+            0.5 * (
+                u_onset[3] * Erebus.Kcont + u_onset[9] * Erebus.Kcont -
+                u_onset[4] * Erebus.Kcont - u_onset[10] * Erebus.Kcont
+            )
+        @test isequal(peff_onset, peff_raw)
+        @test iszero(
+            Erebus._hydrofracture_dlnr_dPeff(
+                r_base,
+                -5.0e4,
+                5.0e4,
+                phi_f;
+                kphim0=kphim0_s,
+                phim0_val=phim0,
+                phimin_val=phimin,
+                kappa_frac=kappa,
+                gamma_frac=0.25,
+                k_frac_max=kmax,
+                ramp_width=0.0,
+                rx_floor_prefactor=rpref,
+            ),
+        )
+        # Just-past-onset rounding (1 + kappa*s == 1.0 in Float64) still matches BigFloat derivative.
+        peff_eps = prevfloat(-5.0e4)
+        dl_eps = Erebus._hydrofracture_dlnr_dPeff(
+            r_base,
+            peff_eps,
+            5.0e4,
+            phi_f;
+            kphim0=kphim0_s,
+            phim0_val=phim0,
+            phimin_val=phimin,
+            kappa_frac=1.0e-4,
+            gamma_frac=1.0,
+            k_frac_max=kmax,
+            ramp_width=0.0,
+            rx_floor_prefactor=rpref,
+        )
+        dl_eps_big = Float64(
+            big(1.0e-4) / (
+                big(5.0e4) *
+                (big(1.0) + big(1.0e-4) * ((-big(peff_eps) - big(5.0e4)) / big(5.0e4)))
+            ),
+        )
+        @test isapprox(dl_eps, dl_eps_big; rtol=1.0e-12)
+        # Domain validation fires before intact early return for phim0_val, phimin_val, empty kphim0.
+        for peff_chk in (1.0e5, peff_open)
+            @test_throws DomainError Erebus._hydrofracture_dlnr_dPeff(
+                r_base,
+                peff_chk,
+                sigma_t,
+                phi_f;
+                kphim0=kphim0_s,
+                phim0_val=1.0,
+                phimin_val=phimin,
+                kappa_frac=kappa,
+                gamma_frac=1.0,
+                k_frac_max=kmax,
+                ramp_width=0.0,
+                rx_floor_prefactor=rpref,
+            )
+            @test_throws DomainError Erebus._hydrofracture_dlnr_dPeff(
+                r_base,
+                peff_chk,
+                sigma_t,
+                phi_f;
+                kphim0=kphim0_s,
+                phim0_val=phim0,
+                phimin_val=NaN,
+                kappa_frac=kappa,
+                gamma_frac=1.0,
+                k_frac_max=kmax,
+                ramp_width=0.0,
+                rx_floor_prefactor=rpref,
+            )
+            @test_throws DomainError Erebus._hydrofracture_dlnr_dPeff(
+                r_base,
+                peff_chk,
+                sigma_t,
+                phi_f;
+                kphim0=Float64[],
+                phim0_val=phim0,
+                phimin_val=phimin,
+                kappa_frac=kappa,
+                gamma_frac=1.0,
+                k_frac_max=kmax,
+                ramp_width=0.0,
+                rx_floor_prefactor=rpref,
+            )
+        end
+    end
+
+    @testset "Monolithic Sparse Jacobian and Coupled Schur RHS Accuracy" begin
+        """
+            build_jacobian_fixture(; darcy_elim=true, spherical=false, venting=false, Nx=11, Ny=11, ramp_width=0.05)
+
+        Build an isolated hydromechanical fixture with smooth interior overpressures spanning
+        open and intact Darcy faces for verifying exact sparse Jacobian and Schur RHS assembly
+        against finite differences of `F(u, z) = L(e^z) u - R(e^z)` (coupled Stokes-Darcy).
+
+        # Arguments
+        - `darcy_elim`: `true` for 4-variable condensed system, `false` for 6-variable full system
+        - `spherical`: enable spherical flow geometry metrics
+        - `venting`: enable surface venting coupling
+        - `Nx`, `Ny`: staggered grid dimensions
+        - `ramp_width`: C1 hydrofracture onset ramp half-width [-]
+
+        # Returns
+        - Tuple `(st, cd, cfg, ws, cb_s, cb_f)` in an isolated temporary output directory
+        """
+        function build_jacobian_fixture(;
+            darcy_elim::Bool=true,
+            spherical::Bool=false,
+            venting::Bool=false,
+            Nx::Int=11,
+            Ny::Int=11,
+            ramp_width::Float64=0.05,
+        )
+            tmpdir = mktempdir()
+            overrides = Dict{String,Any}(
+                "grid.Nx" => Nx,
+                "grid.Ny" => Ny,
+                "solver.darcy_elimination" => darcy_elim,
+                "solver.direct_solver" => "umfpack",
+                "poroelasticity.hydrofracture" => true,
+                "poroelasticity.kappa_frac" => 500.0,
+                "poroelasticity.gamma_frac" => 1.5,
+                "poroelasticity.ramp_width" => ramp_width,
+                "poroelasticity.theta_frac" => 1.0,
+                "geometry.spherical_metric" => spherical,
+                "geometry.spherical_flow" => spherical,
+                "venting.active" => venting,
+                "output.output_dir" => tmpdir,
+                "output.savematstep" => 99999,
+            )
+            cfg = override_config(
+                load_config(
+                    joinpath(@__DIR__, "..", "configs", "hydrothermal_benchmark.toml")
+                ),
+                overrides,
+            )
+            st, cd, ws, _, _ = init_simulation(cfg; output_path=tmpdir)
+            Erebus.prepare_step_ambient!(st, cd, cfg, ws)
+            if spherical
+                st.accumulators.xcenter = 0.43 * cd.xsize
+                st.accumulators.ycenter = 0.57 * cd.ysize
+            end
+            for m in 1:length(st.markers)
+                st.markers.core.tm[m] != 3 && (st.markers.core.tkm[m] = 350.0)
+            end
+            Erebus.radiogenic_heating!(st, cd, cfg)
+            Erebus.snapshot_radiogenic_step_start!(ws, st, cfg)
+            Erebus.interpolate_markers_to_grid!(
+                st,
+                cd,
+                cfg;
+                p2m_workspace=ws.p2m,
+                thread_buffers=ws.thread_buffers,
+                interp_arrays=ws.interp_arrays,
+            )
+            Erebus.solve_gravity!(st, cd, cfg; F_grav=ws.F_grav, RP=ws.RP, SP=ws.SP)
+            Erebus.apply_surface_radiation!(st, cd, cfg)
+            Erebus.snapshot_step_start_inventories!(ws, st, cfg)
+            Erebus.solve_stokes_darcy!(st, cd, cfg, ws; titer=1, dt_step_initial=st.dt)
+            Erebus.update_step_start_pressures!(st)
+            st.timestep = 2
+            st.dt = 5.0e4
+            g = st.grids
+            for j in axes(g.TEN, 2), i in axes(g.TEN, 1)
+                g.TEN[i, j] = 4.0e4 + 5.0e3 * sin(0.7 * i + 0.4 * j)
+            end
+            fill!(g.COH, 2.0e5)
+            # Create smooth interior overpressures spanning active and intact faces.
+            for j in 3:(cd.Nx - 1), i in 3:(cd.Ny - 1)
+                g.pr[i, j] = 1.0e6 + 1.0e4 * i - 5.0e3 * j
+                if 4 <= i <= 7 && 4 <= j <= 7
+                    g.pf[i, j] = g.pr[i, j] + 1.8 * g.TEN[i, j] + 1.0e4 * cos(0.5 * i)
+                else
+                    g.pf[i, j] = g.pr[i, j] - 1.5e5
+                end
+            end
+            g.pr0 .= g.pr
+            g.pf0 .= g.pf
+            ws.hydromech.pr_presolve .= g.pr
+            ws.hydromech.pf_presolve .= g.pf
+            Erebus._evaluate_raw_hf_resistances!(ws, g, cfg)
+            copyto!(ws.hydromech.rx_eff, ws.hydromech.rx_raw)
+            copyto!(ws.hydromech.ry_eff, ws.hydromech.ry_raw)
+            cb_s = cfg.poroelasticity.betasolid
+            cb_f = cfg.poroelasticity.betafluid
+            L0 = Erebus._assemble_hm_for_hf_newton!(st, cd, cfg, ws, cb_s, cb_f, nothing)
+            ws.hydromech_cache = Erebus._solve_direct_lse!(
+                ws.S, L0, ws.R, ws.hydromech_cache, cfg.solver, :hydromech
+            )
+            Erebus._unpack_hydromechanical_solution!(st, cd, cfg, ws)
+            # Re-impose smooth overpressure patch directly in u so active faces sit far from x=0.
+            dof = ws.hydromech.dof_per_node
+            pf_off = dof == 4 ? 4 : 6
+            for j in 3:(cd.Nx - 1), i in 3:(cd.Ny - 1)
+                k = ((j - 1) * cd.Ny1 + (i - 1)) * dof
+                if 4 <= i <= 7 && 4 <= j <= 7
+                    ws.S[k + pf_off] =
+                        ws.S[k + 3] +
+                        (1.6 * g.TEN[i, j] + 8.0e3 * sin(0.6 * i + j)) / Erebus.Kcont
+                end
+            end
+            if dof == 4
+                Erebus.process_hydromechanical_4var_solution!(
+                    ws.S, g.vx, g.vy, g.pr, g.pf; coords=cd
+                )
+            else
+                Erebus.process_hydromechanical_solution!(
+                    ws.S, g.vx, g.vy, g.pr, g.qxD, g.qyD, g.pf; coords=cd
+                )
+            end
+            ws.hydromech.pr_presolve .= g.pr
+            ws.hydromech.pf_presolve .= g.pf
+            return st, cd, cfg, ws, cb_s, cb_f
+        end
+
+        """
+            check_reduced_and_schur_fd!(st, cd, cfg, ws, cb_s, cb_f; dry_nodes=nothing, tol_j=1e-6, tol_rhs=1e-6)
+
+        Verify the assembled hydrofracture Jacobian `L + J_hf` across all rows (including expected
+        zero rows and separate x/y directional checks) and the coupled Schur RHS `-F_z * dz_raw`
+        against independent central finite differences. Mutates workspace assembly buffers.
+
+        # Arguments
+        - `st`, `cd`, `cfg`, `ws`: simulation state, coordinates, config, and workspaces
+        - `cb_s`, `cb_f`: solid and fluid compressibilities [1/Pa]
+        - `dry_nodes`: optional dry-node mask
+        - `tol_j`, `tol_rhs`: relative error tolerances for Jacobian and Schur RHS checks
+
+        # Returns
+        - `SparseMatrixCSC{Float64,Int64}`: assembled `J_hf`
+        """
+        function check_reduced_and_schur_fd!(
+            st, cd, cfg, ws, cb_s, cb_f; dry_nodes=nothing, tol_j=1.0e-6, tol_rhs=1.0e-6
+        )
+            g = st.grids
+            hm = ws.hydromech
+            dof = hm.dof_per_node
+            u = copy(ws.S)
+            n_u = length(u)
+            if dof == 4
+                Erebus.process_hydromechanical_4var_solution!(
+                    u, g.vx, g.vy, g.pr, g.pf; coords=cd
+                )
+            else
+                Erebus.process_hydromechanical_solution!(
+                    u, g.vx, g.vy, g.pr, g.qxD, g.qyD, g.pf; coords=cd
+                )
+            end
+            Erebus._evaluate_raw_hf_resistances!(ws, g, cfg)
+            copyto!(hm.rx_eff, hm.rx_raw)
+            copyto!(hm.ry_eff, hm.ry_raw)
+            L0 = copy(
+                Erebus._assemble_hm_for_hf_newton!(st, cd, cfg, ws, cb_s, cb_f, dry_nodes)
+            )
+            R0 = copy(ws.R)
+            r0 = L0 * u .- R0
+            row_s = Erebus._hf_newton_row_scales(L0, u, R0; dof_stride=dof)
+            rhs_buf = zeros(n_u)
+            dz_x = zeros(size(g.RX))
+            dz_y = zeros(size(g.RY))
+            dl_x = zeros(size(g.RX))
+            dl_y = zeros(size(g.RY))
+            J_hf = Erebus._assemble_hf_jacobian_and_rhs!(
+                rhs_buf,
+                dz_x,
+                dz_y,
+                dl_x,
+                dl_y,
+                u,
+                r0,
+                st,
+                cd,
+                cfg,
+                ws;
+                dry_nodes=dry_nodes,
+                include_dz_rhs=false,
+            )
+
+            # Dimensionally scaled pressure perturbation v (in S-units).
+            v = zeros(n_u)
+            pf_off = dof == 4 ? 4 : 6
+            for k in 0:dof:(n_u - dof)
+                v[k + 3] = (1.0e3 * sin(0.37 * (k + 1))) / Erebus.Kcont
+                v[k + pf_off] = (1.0e3 * cos(0.53 * (k + 1))) / Erebus.Kcont
+            end
+            h_fd = 1.0e-4
+
+            function eval_H!(u_vec)
+                if dof == 4
+                    Erebus.process_hydromechanical_4var_solution!(
+                        u_vec, g.vx, g.vy, g.pr, g.pf; coords=cd
+                    )
+                else
+                    Erebus.process_hydromechanical_solution!(
+                        u_vec, g.vx, g.vy, g.pr, g.qxD, g.qyD, g.pf; coords=cd
+                    )
+                end
+                Erebus._evaluate_raw_hf_resistances!(ws, g, cfg)
+                copyto!(hm.rx_eff, hm.rx_raw)
+                copyto!(hm.ry_eff, hm.ry_raw)
+                Lt = Erebus._assemble_hm_for_hf_newton!(
+                    st, cd, cfg, ws, cb_s, cb_f, dry_nodes
+                )
+                return Lt * u_vec .- ws.R
+            end
+
+            Hp = eval_H!(u .+ h_fd .* v)
+            Hm = eval_H!(u .- h_fd .* v)
+            jv_fd = (Hp .- Hm) ./ (2.0 * h_fd)
+            jv_an = (L0 + J_hf) * v
+            jv_noJ = L0 * v
+            # Compare ALL rows (including expected zeros) using independent FD coupling rows.
+            fd_diff = abs.(jv_fd .- jv_noJ) ./ row_s
+            fd_coupled = findall(x -> x > 1.0e-12, fd_diff)
+            @test length(fd_coupled) >= 4
+            err_all = norm((jv_an .- jv_fd) ./ row_s) / max(norm(jv_fd ./ row_s), 1.0e-30)
+            err_an =
+                norm((jv_an[fd_coupled] .- jv_fd[fd_coupled]) ./ row_s[fd_coupled]) /
+                max(norm(jv_fd[fd_coupled] ./ row_s[fd_coupled]), 1.0e-30)
+            err_noJ =
+                norm((jv_noJ[fd_coupled] .- jv_fd[fd_coupled]) ./ row_s[fd_coupled]) /
+                max(norm(jv_fd[fd_coupled] ./ row_s[fd_coupled]), 1.0e-30)
+            @test err_all < tol_j
+            @test err_an < tol_j
+            @test err_an < 1.0e-4 * err_noJ
+            @test 1.0e-3 < err_noJ < 1.0e6
+            if dof == 6
+                qx_rows = [r for r in fd_coupled if mod(r - 1, 6) == 3]
+                qy_rows = [r for r in fd_coupled if mod(r - 1, 6) == 4]
+                @test length(qx_rows) >= 2 && length(qy_rows) >= 2
+                @test any(r -> !iszero(norm(Vector(J_hf[r, :]))), qx_rows)
+                @test any(r -> !iszero(norm(Vector(J_hf[r, :]))), qy_rows)
+            else
+                @test any(x -> x > 0.0, dl_x) && any(x -> x > 0.0, dl_y)
+            end
+
+            # Schur RHS FD test at deliberately inconsistent (u, z) using independent dz_ref.
+            if dof == 4
+                Erebus.process_hydromechanical_4var_solution!(
+                    u, g.vx, g.vy, g.pr, g.pf; coords=cd
+                )
+            else
+                Erebus.process_hydromechanical_solution!(
+                    u, g.vx, g.vy, g.pr, g.qxD, g.qyD, g.pf; coords=cd
+                )
+            end
+            Erebus._evaluate_raw_hf_resistances!(ws, g, cfg)
+            r_floor = cfg.poroelasticity.rx_floor_prefactor / cfg.poroelasticity.k_frac_max
+            rx_raw_ref = copy(hm.rx_raw)
+            ry_raw_ref = copy(hm.ry_raw)
+            rx_base = copy(rx_raw_ref)
+            ry_base = copy(ry_raw_ref)
+            ix, jx, iy, jy = Erebus.active_darcy_face_ranges(cd.Ny1, cd.Nx1)
+            dz_ref_x = zeros(size(g.RX))
+            dz_ref_y = zeros(size(g.RY))
+            for j in jx, i in ix
+                Erebus._dry_face(dry_nodes, i, j, i, j + 1) && continue
+                rx_base[i, j] = clamp(
+                    rx_base[i, j] * exp(0.25 * sin(0.4 * i + 0.3 * j)),
+                    r_floor,
+                    max(g.RX[i, j], r_floor),
+                )
+                dz_ref_x[i, j] = log(rx_raw_ref[i, j] / rx_base[i, j])
+            end
+            for j in jy, i in iy
+                Erebus._dry_face(dry_nodes, i, j, i + 1, j) && continue
+                ry_base[i, j] = clamp(
+                    ry_base[i, j] * exp(0.25 * cos(0.3 * i + 0.5 * j)),
+                    r_floor,
+                    max(g.RY[i, j], r_floor),
+                )
+                dz_ref_y[i, j] = log(ry_raw_ref[i, j] / ry_base[i, j])
+            end
+            copyto!(hm.rx_eff, rx_base)
+            copyto!(hm.ry_eff, ry_base)
+            Lz = copy(
+                Erebus._assemble_hm_for_hf_newton!(st, cd, cfg, ws, cb_s, cb_f, dry_nodes)
+            )
+            Rz = copy(ws.R)
+            r_Fz = Lz * u .- Rz
+            Erebus._assemble_hf_jacobian_and_rhs!(
+                rhs_buf,
+                dz_x,
+                dz_y,
+                dl_x,
+                dl_y,
+                u,
+                r_Fz,
+                st,
+                cd,
+                cfg,
+                ws;
+                dry_nodes=dry_nodes,
+                include_dz_rhs=true,
+            )
+            @test isapprox(dz_x, dz_ref_x; rtol=1.0e-12, atol=1.0e-12)
+            @test isapprox(dz_y, dz_ref_y; rtol=1.0e-12, atol=1.0e-12)
+            corr_an = rhs_buf .+ r_Fz
+            hz = 1.0e-5
+            @. hm.rx_eff = rx_base * exp(hz * dz_ref_x)
+            @. hm.ry_eff = ry_base * exp(hz * dz_ref_y)
+            Lpz = Erebus._assemble_hm_for_hf_newton!(st, cd, cfg, ws, cb_s, cb_f, dry_nodes)
+            Fpz = Lpz * u .- ws.R
+            @. hm.rx_eff = rx_base * exp(-hz * dz_ref_x)
+            @. hm.ry_eff = ry_base * exp(-hz * dz_ref_y)
+            Lmz = Erebus._assemble_hm_for_hf_newton!(st, cd, cfg, ws, cb_s, cb_f, dry_nodes)
+            Fmz = Lmz * u .- ws.R
+            corr_fd = -(Fpz .- Fmz) ./ (2.0 * hz)
+            nz_rhs = findall(i -> abs(corr_fd[i]) / row_s[i] > 1.0e-12, 1:n_u)
+            @test length(nz_rhs) >= 4
+            err_rhs_all =
+                norm((corr_an .- corr_fd) ./ row_s) / max(norm(corr_fd ./ row_s), 1.0e-30)
+            err_rhs =
+                norm((corr_an[nz_rhs] .- corr_fd[nz_rhs]) ./ row_s[nz_rhs]) /
+                max(norm(corr_fd[nz_rhs] ./ row_s[nz_rhs]), 1.0e-30)
+            err_rhs_flip =
+                norm((-corr_an[nz_rhs] .- corr_fd[nz_rhs]) ./ row_s[nz_rhs]) /
+                max(norm(corr_fd[nz_rhs] ./ row_s[nz_rhs]), 1.0e-30)
+            @test err_rhs_all < tol_rhs
+            @test err_rhs < tol_rhs
+            @test err_rhs < 1.0e-4 * err_rhs_flip
+            return J_hf
+        end
+
+        for (elim_t, sph_t, nx_t, ny_t) in (
+            (true, false, 11, 11),
+            (true, true, 13, 11),
+            (false, false, 11, 11),
+            (false, true, 13, 11),
+        )
+            st, cd, cfg, ws, cb_s, cb_f = build_jacobian_fixture(;
+                darcy_elim=elim_t, spherical=sph_t, Nx=nx_t, Ny=ny_t
+            )
+            check_reduced_and_schur_fd!(st, cd, cfg, ws, cb_s, cb_f)
+        end
+
+        # Mixed dry_nodes mask: dry faces give zero Jacobian, zero dz/dl, zero 4-var/6-var flux,
+        # and dry-face resistance perturbations do not affect candidate verification.
+        for elim_d in (true, false)
+            st, cd, cfg, ws, cb_s, cb_f = build_jacobian_fixture(;
+                darcy_elim=elim_d, spherical=false
+            )
+            dry_mask = falses(cd.Ny1, cd.Nx1)
+            dry_mask[5, 5] = true
+            J_dry = check_reduced_and_schur_fd!(
+                st, cd, cfg, ws, cb_s, cb_f; dry_nodes=dry_mask
+            )
+            dof_d = ws.hydromech.dof_per_node
+            k55 = ((5 - 1) * cd.Ny1 + (5 - 1)) * dof_d
+            if dof_d == 4
+                @test iszero(norm(Vector(J_dry[k55 + 4, :])))
+            else
+                @test iszero(norm(Vector(J_dry[k55 + 4, :])))
+                @test iszero(norm(Vector(J_dry[k55 + 5, :])))
+            end
+            # Candidate verification with mixed dry_nodes zeros dry-interface fluxes and ignores dry resistance.
+            ix_d, jx_d, iy_d, jy_d = Erebus.active_darcy_face_ranges(cd.Ny1, cd.Nx1)
+            ctx_d = (;
+                state=st,
+                coords=cd,
+                cfg=cfg,
+                ws=ws,
+                cb_s=cb_s,
+                cb_f=cb_f,
+                dry_nodes=dry_mask,
+                r_floor=cfg.poroelasticity.rx_floor_prefactor /
+                        cfg.poroelasticity.k_frac_max,
+                hf_tol=0.05,
+                ix=ix_d,
+                jx=jx_d,
+                iy=iy_d,
+                jy=jy_d,
+                temp_caches=nothing,
+            )
+            vref_d = Ref{Any}(nothing)
+            rx_d = copy(st.grids.RX)
+            ry_d = copy(st.grids.RY)
+            rx_d[5, 4] = 1.0e-50
+            ry_d[5, 5] = 1.0e-50
+            try
+                _, d_dry1 = Erebus._hf_newton_verify_candidate!(ctx_d, rx_d, ry_d, vref_d)
+                @test iszero(st.grids.qxD[5, 4]) && iszero(st.grids.qxD[5, 5])
+                @test iszero(st.grids.qyD[4, 5]) && iszero(st.grids.qyD[5, 5])
+                @test isfinite(d_dry1)
+                @test Erebus._hf_fields_finite(
+                    st.grids, ws.hydromech, 0.0; dry_nodes=ctx_d.dry_nodes
+                )
+                # Non-finite resistance on a masked dry face is rejected to protect Darcy heating.
+                ry_d[5, 5] = NaN
+                ok_dry_nan, _ = Erebus._hf_newton_verify_candidate!(
+                    ctx_d, rx_d, ry_d, vref_d
+                )
+                @test !ok_dry_nan
+                rx_d[5, 4] = st.grids.RX[5, 4]
+                ry_d[5, 5] = st.grids.RY[5, 5]
+                _, d_dry2 = Erebus._hf_newton_verify_candidate!(ctx_d, rx_d, ry_d, vref_d)
+                @test isapprox(d_dry1, d_dry2; rtol=1.0e-12, atol=1.0e-12)
+                # Mixed dry mask Schur-Newton reduces a measurable wet-face mismatch.
+                rx_dm_in = copy(st.grids.RX)
+                ry_dm_in = copy(st.grids.RY)
+                d_dm_before = Erebus._hf_newton_dlnR(
+                    ws.hydromech.rx_raw, ws.hydromech.ry_raw, rx_dm_in, ry_dm_in, ctx_d
+                )
+                @test 0.1 < d_dm_before < 50.0
+                u_dm = copy(ws.S)
+                bufs_dm = (;
+                    r=zeros(length(u_dm)),
+                    r_t=zeros(length(u_dm)),
+                    u_t=zeros(length(u_dm)),
+                    rhs=zeros(length(u_dm)),
+                    du=zeros(length(u_dm)),
+                    rx_t=copy(rx_dm_in),
+                    ry_t=copy(ry_dm_in),
+                    dz_raw_x=zeros(size(rx_dm_in)),
+                    dz_raw_y=zeros(size(ry_dm_in)),
+                    dl_x=zeros(size(rx_dm_in)),
+                    dl_y=zeros(size(ry_dm_in)),
+                    dz_step_x=zeros(size(rx_dm_in)),
+                    dz_step_y=zeros(size(ry_dm_in)),
+                )
+                nref_d = Ref{Any}(nothing)
+                try
+                    rx_sd, ry_sd = Erebus._hf_newton_schur!(
+                        u_dm, rx_dm_in, ry_dm_in, ctx_d, bufs_dm, nref_d; max_it=8
+                    )
+                    _, d_dm_after = Erebus._hf_newton_verify_candidate!(
+                        ctx_d, rx_sd, ry_sd, vref_d
+                    )
+                    @test Erebus._hf_resistances_valid(rx_sd, ry_sd, ctx_d)
+                    @test all(isfinite, u_dm)
+                    @test d_dm_after < d_dm_before
+                finally
+                    nref_d[] !== nothing && Erebus._release_direct_solver_cache!(nref_d[])
+                end
+            finally
+                vref_d[] !== nothing && Erebus._release_direct_solver_cache!(vref_d[])
+            end
+        end
+
+        # Frozen venting invariance for both 4-var and 6-var formulations.
+        for elim_v in (true, false)
+            st_v, cd_v, cfg_v, ws_v, cb_sv, cb_fv = build_jacobian_fixture(;
+                darcy_elim=elim_v, spherical=false, venting=true
+            )
+            fill!(st_v.grids.PHI, 0.25)
+            st_v.grids.pf .= st_v.grids.pr .+ 2.0e5
+            ws_v.hydromech.pr_presolve .= st_v.grids.pr
+            ws_v.hydromech.pf_presolve .= st_v.grids.pf
+            elim_v && check_reduced_and_schur_fd!(
+                st_v, cd_v, cfg_v, ws_v, cb_sv, cb_fv; tol_j=1.0e-5
+            )
+            sv_presolve = copy(st_v.grids.S_vent_grid)
+            if !elim_v
+                Erebus._assemble_hm_for_hf_newton!(
+                    st_v, cd_v, cfg_v, ws_v, cb_sv, cb_fv, nothing
+                )
+                sv_presolve = copy(st_v.grids.S_vent_grid)
+            end
+            @test any(s -> s > 0.0, sv_presolve)
+            L_v1 = copy(
+                Erebus._assemble_hm_for_hf_newton!(
+                    st_v, cd_v, cfg_v, ws_v, cb_sv, cb_fv, nothing
+                ),
+            )
+            R_v1 = copy(ws_v.R)
+            st_v.grids.pr .= 0.0
+            st_v.grids.pf .= 0.0
+            L_v2 = copy(
+                Erebus._assemble_hm_for_hf_newton!(
+                    st_v, cd_v, cfg_v, ws_v, cb_sv, cb_fv, nothing
+                ),
+            )
+            @test isequal(st_v.grids.S_vent_grid, sv_presolve)
+            @test isequal(L_v2.nzval, L_v1.nzval) && isequal(ws_v.R, R_v1)
+            ws_v.hydromech.pf_presolve .= 0.0
+            Erebus._assemble_hm_for_hf_newton!(
+                st_v, cd_v, cfg_v, ws_v, cb_sv, cb_fv, nothing
+            )
+            @test !isequal(st_v.grids.S_vent_grid, sv_presolve)
+        end
+    end
+
+    @testset "Monolithic Three-Stage Newton Convergence, Rollback, and Loop Contracts" begin
+        """
+            build_stiff_newton_state(; darcy_elim=true, yerrmax=100.0, max_plastic_iterations=200, venting=false, k_frac_max=1e-9)
+
+        Construct an isolated hydrofracture-dominated timestep-2 state with open interior faces
+        and finite overpressure forcing for monolithic Newton solver and loop contract tests.
+
+        # Arguments
+        - `darcy_elim`: `true` for 4-variable condensed system, `false` for 6-variable full system
+        - `yerrmax`: RMS yield-stress convergence threshold [Pa]
+        - `max_plastic_iterations`: plastic iteration cap
+        - `venting`: enable surface venting
+        - `k_frac_max`: maximum hydrofractured permeability ceiling [m^2]
+
+        # Returns
+        - Tuple `(st, cd, cfg, ws, cb_s, cb_f)` in an isolated temporary output directory
+        """
+        function build_stiff_newton_state(;
+            darcy_elim::Bool=true,
+            yerrmax::Float64=100.0,
+            max_plastic_iterations::Int=200,
+            venting::Bool=false,
+            k_frac_max::Float64=1.0e-9,
+            kappa_frac::Float64=1000.0,
+        )
+            tmpdir = mktempdir()
+            cfg = override_config(
+                load_config(
+                    joinpath(@__DIR__, "..", "configs", "hydrothermal_benchmark.toml")
+                ),
+                Dict{String,Any}(
+                    "grid.Nx" => 9,
+                    "grid.Ny" => 9,
+                    "solver.darcy_elimination" => darcy_elim,
+                    "solver.max_plastic_iterations" => max_plastic_iterations,
+                    "solver.anderson_depth" => 5,
+                    "solver.yerrmax" => yerrmax,
+                    "poroelasticity.hydrofracture" => true,
+                    "poroelasticity.theta_frac" => 1.0,
+                    "poroelasticity.kappa_frac" => kappa_frac,
+                    "poroelasticity.k_frac_max" => k_frac_max,
+                    "venting.active" => venting,
+                    "output.output_dir" => tmpdir,
+                    "output.savematstep" => 99999,
+                ),
+            )
+            st, cd, ws, _, _ = init_simulation(cfg; output_path=tmpdir)
+            Erebus.prepare_step_ambient!(st, cd, cfg, ws)
+            for m in 1:length(st.markers)
+                st.markers.core.tm[m] != 3 && (st.markers.core.tkm[m] = 350.0)
+            end
+            Erebus.radiogenic_heating!(st, cd, cfg)
+            Erebus.snapshot_radiogenic_step_start!(ws, st, cfg)
+            Erebus.interpolate_markers_to_grid!(
+                st,
+                cd,
+                cfg;
+                p2m_workspace=ws.p2m,
+                thread_buffers=ws.thread_buffers,
+                interp_arrays=ws.interp_arrays,
+            )
+            Erebus.solve_gravity!(st, cd, cfg; F_grav=ws.F_grav, RP=ws.RP, SP=ws.SP)
+            Erebus.apply_surface_radiation!(st, cd, cfg)
+            Erebus.snapshot_step_start_inventories!(ws, st, cfg)
+            Erebus.solve_stokes_darcy!(st, cd, cfg, ws; titer=1, dt_step_initial=st.dt)
+            Erebus.update_step_start_pressures!(st)
+            st.timestep = 2
+            st.dt = 8.0e4
+            g = st.grids
+            fill!(g.TEN, 5.0e4)
+            fill!(g.COH, 2.0e5)
+            for i in 4:6, j in 4:6
+                g.pf0[i, j] = g.pr0[i, j] + 5.0e4 + 4.0e5
+            end
+            g.pf .= g.pf0
+            g.pr .= g.pr0
+            copyto!(ws.hydromech.rx_eff, g.RX)
+            copyto!(ws.hydromech.ry_eff, g.RY)
+            cb_s = cfg.poroelasticity.betasolid
+            cb_f = cfg.poroelasticity.betafluid
+            Erebus.assemble_and_solve_hydromechanical!(
+                st,
+                cd,
+                cfg,
+                ws;
+                titer=1,
+                iplast=1,
+                cur_betasolid=cb_s,
+                cur_betafluid=cb_f,
+                use_precomputed_r_eff=true,
+            )
+            Erebus._unpack_hydromechanical_solution!(st, cd, cfg, ws)
+            Erebus._evaluate_raw_hf_resistances!(ws, g, cfg)
+            return st, cd, cfg, ws, cb_s, cb_f
+        end
+
+        """
+            assert_verified_newton_solution!(st, cd, cfg, ws, cbs, cbf, hf_tol)
+
+        Independently verify a converged monolithic Newton state: resistance residual `< hf_tol`,
+        row-scaled LSE residual `< 1.0e-8`, constitutive floor/ceiling resistance bounds, nonzero
+        Darcy fluxes in both coordinate directions, positive Darcy dissipation on x and y faces,
+        and Darcy momentum balance `r_eff * qD == rho_f * g - grad P_f`.
+
+        # Arguments
+        - `st`, `cd`, `cfg`, `ws`: simulation state, coordinates, config, and workspaces
+        - `cbs`, `cbf`: solid and fluid compressibilities [1/Pa]
+        - `hf_tol`: log-resistance convergence tolerance [-]
+
+        # Returns
+        - `nothing`
+        """
+        function assert_verified_newton_solution!(st, cd, cfg, ws, cbs, cbf, hf_tol)
+            g = st.grids
+            hm = ws.hydromech
+            Erebus._evaluate_raw_hf_resistances!(ws, g, cfg)
+            d_fin = Erebus.hydrofracture_resistance_residual(
+                hm.rx_raw, hm.ry_raw, hm.rx_eff, hm.ry_eff, g.RX, g.RY
+            )
+            @test d_fin < hf_tol
+            L_v = Erebus._assemble_hm_for_hf_newton!(st, cd, cfg, ws, cbs, cbf, nothing)
+            lse_res = Erebus._relative_lse_residual(
+                L_v, ws.S, ws.R; dof_stride=hm.dof_per_node
+            )
+            @test lse_res < 1.0e-8
+            r_floor = cfg.poroelasticity.rx_floor_prefactor / cfg.poroelasticity.k_frac_max
+            ix, jx, iy, jy = Erebus.active_darcy_face_ranges(cd.Ny1, cd.Nx1)
+            ctx_chk = (;
+                state=st,
+                coords=cd,
+                cfg=cfg,
+                ws=ws,
+                cb_s=cbs,
+                cb_f=cbf,
+                dry_nodes=nothing,
+                r_floor=r_floor,
+                hf_tol=hf_tol,
+                ix=ix,
+                jx=jx,
+                iy=iy,
+                jy=jy,
+                temp_caches=nothing,
+            )
+            @test Erebus._hf_resistances_valid(hm.rx_eff, hm.ry_eff, ctx_chk)
+            min_diss_x = Inf
+            min_diss_y = Inf
+            max_qx = 0.0
+            max_qy = 0.0
+            max_darcy_err = 0.0
+            for j in jx, i in ix
+                fx = g.RHOFX[i, j] * g.gx[i, j] - (g.pf[i, j + 1] - g.pf[i, j]) / cd.dx
+                qx = g.qxD[i, j]
+                min_diss_x = min(min_diss_x, qx * fx)
+                max_qx = max(max_qx, abs(qx))
+                max_darcy_err = max(
+                    max_darcy_err, abs(hm.rx_eff[i, j] * qx - fx) / max(abs(fx), 1.0)
+                )
+            end
+            for j in jy, i in iy
+                fy = g.RHOFY[i, j] * g.gy[i, j] - (g.pf[i + 1, j] - g.pf[i, j]) / cd.dy
+                qy = g.qyD[i, j]
+                min_diss_y = min(min_diss_y, qy * fy)
+                max_qy = max(max_qy, abs(qy))
+                max_darcy_err = max(
+                    max_darcy_err, abs(hm.ry_eff[i, j] * qy - fy) / max(abs(fy), 1.0)
+                )
+            end
+            @test min_diss_x >= -1.0e-18 && min_diss_y >= -1.0e-18
+            @test 1.0e-15 < max_qx < 1.0e3 && 1.0e-15 < max_qy < 1.0e3
+            @test max_darcy_err < 1.0e-6
+            return nothing
+        end
+
+        for elim_c in (true, false)
+            # Direct-only (:s1), pure Schur-only (:s2 with polish disabled), pure adaptive (:s3).
+            st1, cd1, cfg1, ws1, cbs1, cbf1 = build_stiff_newton_state(; darcy_elim=elim_c)
+            d_init = Erebus.hydrofracture_resistance_residual(
+                ws1.hydromech.rx_raw,
+                ws1.hydromech.ry_raw,
+                ws1.hydromech.rx_eff,
+                ws1.hydromech.ry_eff,
+                st1.grids.RX,
+                st1.grids.RY,
+            )
+            @test 0.5 < d_init < 50.0
+            hm_cache_before = ws1.hydromech_cache
+            ok1, stg1 = Erebus._solve_monolithic_hf_newton!(
+                st1, cd1, cfg1, ws1, cbs1, cbf1; hf_tol=1.0e-5, allow_heavy=false
+            )
+            @test ok1 && stg1 === :s1
+            @test ws1.hydromech_cache === hm_cache_before
+            assert_verified_newton_solution!(st1, cd1, cfg1, ws1, cbs1, cbf1, 1.0e-5)
+
+            # Pure Schur-only (direct polish and adaptive disabled) converges strictly via Schur.
+            st2, cd2, cfg2, ws2, cbs2, cbf2 = build_stiff_newton_state(;
+                darcy_elim=elim_c, kappa_frac=2.0
+            )
+            d_init2 = Erebus.hydrofracture_resistance_residual(
+                ws2.hydromech.rx_raw,
+                ws2.hydromech.ry_raw,
+                ws2.hydromech.rx_eff,
+                ws2.hydromech.ry_eff,
+                st2.grids.RX,
+                st2.grids.RY,
+            )
+            @test 0.5 < d_init2 < 20.0
+            ok2, stg2 = Erebus._solve_monolithic_hf_newton!(
+                st2,
+                cd2,
+                cfg2,
+                ws2,
+                cbs2,
+                cbf2;
+                hf_tol=0.05,
+                allow_heavy=true,
+                max_direct_iters=0,
+                max_direct_polish=0,
+                adaptive_bursts=0,
+            )
+            @test ok2 && stg2 === :s2
+            assert_verified_newton_solution!(st2, cd2, cfg2, ws2, cbs2, cbf2, 0.05)
+
+            # Pure adaptive-only (direct and Schur polish disabled) + end-of-burst verification.
+            st3, cd3, cfg3, ws3, cbs3, cbf3 = build_stiff_newton_state(; darcy_elim=elim_c)
+            hf_relax_before = copy(ws3.hf_relax.beta)
+            ok3, stg3 = Erebus._solve_monolithic_hf_newton!(
+                st3,
+                cd3,
+                cfg3,
+                ws3,
+                cbs3,
+                cbf3;
+                hf_tol=0.05,
+                allow_heavy=true,
+                max_direct_iters=0,
+                max_schur_iters=0,
+                max_direct_polish=0,
+                max_schur_polish=0,
+            )
+            @test ok3 && stg3 === :s3
+            @test isequal(ws3.hf_relax.beta, hf_relax_before)
+            assert_verified_newton_solution!(st3, cd3, cfg3, ws3, cbs3, cbf3, 0.05)
+
+            # Adaptive burst >= 2 Schur polish and exhausted-burst failure coverage.
+            st3p, cd3p, cfg3p, ws3p, cbs3p, cbf3p = build_stiff_newton_state(;
+                darcy_elim=elim_c, kappa_frac=5.0
+            )
+            ok3p, stg3p = Erebus._solve_monolithic_hf_newton!(
+                st3p,
+                cd3p,
+                cfg3p,
+                ws3p,
+                cbs3p,
+                cbf3p;
+                hf_tol=1.0e-5,
+                allow_heavy=true,
+                max_direct_iters=0,
+                max_schur_iters=0,
+                adaptive_bursts=2,
+                adaptive_burst_len=3,
+                max_direct_polish=0,
+                max_schur_polish=10,
+            )
+            @test ok3p && stg3p === :s3
+            assert_verified_newton_solution!(st3p, cd3p, cfg3p, ws3p, cbs3p, cbf3p, 1.0e-5)
+
+            st3f, cd3f, cfg3f, ws3f, cbs3f, cbf3f = build_stiff_newton_state(;
+                darcy_elim=elim_c
+            )
+            ok3f, stg3f = Erebus._solve_monolithic_hf_newton!(
+                st3f,
+                cd3f,
+                cfg3f,
+                ws3f,
+                cbs3f,
+                cbf3f;
+                hf_tol=0.0,
+                allow_heavy=true,
+                max_direct_iters=0,
+                max_schur_iters=0,
+                adaptive_bursts=2,
+                adaptive_burst_len=1,
+                max_direct_polish=1,
+                max_schur_polish=1,
+            )
+            @test !ok3f && stg3f === :fail
+
+            # Atomic rollback with active venting and cold uninitialized matrix workspace.
+            str, cdr, cfgr, wsr, cbsr, cbfr = build_stiff_newton_state(;
+                darcy_elim=elim_c, venting=true
+            )
+            fill!(str.grids.PHI, 0.25)
+            wsr.hydromech.pr_presolve .= str.grids.pr
+            wsr.hydromech.pf_presolve .= str.grids.pr .+ 2.0e5
+            Erebus._assemble_hm_for_hf_newton!(str, cdr, cfgr, wsr, cbsr, cbfr, nothing)
+            @test any(s -> s > 0.0, str.grids.S_vent_grid)
+            # Seed a distinct initial venting sink and reset matrix workspace to uninitialized.
+            str.grids.S_vent_grid .*= 2.0
+            n_dof_r = length(wsr.S)
+            wsr.hydromech.L = Erebus.ExtendableSparseMatrix(n_dof_r, n_dof_r)
+            wsr.hydromech.is_initialized = false
+            wsr.hydromech.pattern_sig = UInt64(0)
+            S_b = copy(wsr.S)
+            R_b = copy(wsr.R)
+            rxe_b = copy(wsr.hydromech.rx_eff)
+            rye_b = copy(wsr.hydromech.ry_eff)
+            rxr_b = copy(wsr.hydromech.rx_raw)
+            ryr_b = copy(wsr.hydromech.ry_raw)
+            vx_b = copy(str.grids.vx)
+            vy_b = copy(str.grids.vy)
+            pr_b = copy(str.grids.pr)
+            pf_b = copy(str.grids.pf)
+            qx_b = copy(str.grids.qxD)
+            qy_b = copy(str.grids.qyD)
+            sv_b = copy(str.grids.S_vent_grid)
+            cache_b = wsr.hydromech_cache
+            ok_rb, stg_rb = Erebus._solve_monolithic_hf_newton!(
+                str,
+                cdr,
+                cfgr,
+                wsr,
+                cbsr,
+                cbfr;
+                hf_tol=0.0,
+                allow_heavy=false,
+                max_direct_iters=1,
+            )
+            @test !ok_rb && stg_rb === :fail
+            @test wsr.hydromech.is_initialized == false
+            @test isempty(wsr.hydromech.L.cscmatrix.nzval)
+            @test wsr.hydromech.pattern_sig == UInt64(0)
+            @test isequal(wsr.S, S_b) && isequal(wsr.R, R_b)
+            @test isequal(wsr.hydromech.rx_eff, rxe_b) &&
+                isequal(wsr.hydromech.ry_eff, rye_b)
+            @test isequal(wsr.hydromech.rx_raw, rxr_b) &&
+                isequal(wsr.hydromech.ry_raw, ryr_b)
+            @test isequal(str.grids.vx, vx_b) && isequal(str.grids.vy, vy_b)
+            @test isequal(str.grids.pr, pr_b) && isequal(str.grids.pf, pf_b)
+            @test isequal(str.grids.qxD, qx_b) && isequal(str.grids.qyD, qy_b)
+            @test isequal(str.grids.S_vent_grid, sv_b)
+            @test wsr.hydromech_cache === cache_b
+        end
+
+        # Constitutive permeability ceiling in Schur: accepted resistances never fall below r_min.
+        st_c, cd_c, cfg_c, ws_c, cbs_c, cbf_c = build_stiff_newton_state(;
+            darcy_elim=true, k_frac_max=2.0e-12
+        )
+        fill!(st_c.grids.RX, 1.0e9)
+        fill!(st_c.grids.RY, 1.0e9)
+        copyto!(ws_c.hydromech.rx_eff, st_c.grids.RX)
+        copyto!(ws_c.hydromech.ry_eff, st_c.grids.RY)
+        ok_c, stg_c = Erebus._solve_monolithic_hf_newton!(
+            st_c,
+            cd_c,
+            cfg_c,
+            ws_c,
+            cbs_c,
+            cbf_c;
+            hf_tol=0.05,
+            allow_heavy=true,
+            max_direct_iters=0,
+            max_direct_polish=0,
+            adaptive_bursts=0,
+        )
+        @test ok_c && stg_c === :s2
+        assert_verified_newton_solution!(st_c, cd_c, cfg_c, ws_c, cbs_c, cbf_c, 0.05)
+
+        # Tight-tolerance pure Schur does not exit early at dz_inf < 1e-3 when hf_tol = 1e-8.
+        st_tt, cd_tt, cfg_tt, ws_tt, cbs_tt, cbf_tt = build_stiff_newton_state(;
+            darcy_elim=true, kappa_frac=1.0e-4
+        )
+        ok_tt, stg_tt = Erebus._solve_monolithic_hf_newton!(
+            st_tt,
+            cd_tt,
+            cfg_tt,
+            ws_tt,
+            cbs_tt,
+            cbf_tt;
+            hf_tol=1.0e-8,
+            allow_heavy=true,
+            max_direct_iters=0,
+            max_direct_polish=0,
+            adaptive_bursts=0,
+        )
+        @test ok_tt && stg_tt === :s2
+        assert_verified_newton_solution!(
+            st_tt, cd_tt, cfg_tt, ws_tt, cbs_tt, cbf_tt, 1.0e-8
+        )
+
+        # Row equilibration floor, overflow/underflow norms, log-difference stability, and DimensionMismatch.
+        L_tiny = sparse([1], [1], [1.0], 1, 1)
+        rs_tiny = Erebus._hf_newton_row_scales(L_tiny, [1.0e-18], [0.0])
+        @test isequal(rs_tiny[1], eps(Float64))
+        rn_tiny, rinf_tiny = Erebus._hf_newton_norms([1.0e-18], rs_tiny)
+        @test isapprox(rinf_tiny, 1.0e-18 / eps(Float64); rtol=1.0e-12)
+        @test 1.0e-4 < rn_tiny < 1.0e-1
+        rn_big, rinf_big = Erebus._hf_newton_norms([1.0e200, 1.0e200], [1.0, 1.0])
+        @test isapprox(rn_big, sqrt(2.0) * 1.0e200; rtol=1.0e-12)
+        @test isapprox(rinf_big, 1.0e200; rtol=1.0e-12)
+        rn_sub, rinf_sub = Erebus._hf_newton_norms([1.0e-200, 1.0e-200], [1.0, 1.0])
+        @test isapprox(rn_sub, sqrt(2.0) * 1.0e-200; rtol=1.0e-12)
+        @test isapprox(rinf_sub, 1.0e-200; rtol=1.0e-12)
+        @test_throws DimensionMismatch Erebus._hf_newton_row_scales(
+            L_tiny, [1.0, 2.0], [1.0]
+        )
+        @test_throws DimensionMismatch Erebus._hf_newton_norms([1.0, 2.0], [1.0])
+        rs_inf = Erebus._hf_newton_row_scales(L_tiny, [1.0], [Inf])
+        @test isinf(rs_inf[1])
+        rn_inf, rinf_inf = Erebus._hf_newton_norms([1.0], rs_inf)
+        @test isinf(rn_inf) && isinf(rinf_inf)
+        rn_nan_s, rinf_nan_s = Erebus._hf_newton_norms([1.0], [NaN])
+        @test isinf(rn_nan_s) && isinf(rinf_nan_s)
+        L_huge = sparse(1:4, 1:4, fill(1.0e308, 4), 4, 4)
+        @test isinf(
+            Erebus._relative_lse_residual(L_huge, ones(4), fill(9.0e307, 4); dof_stride=4)
+        )
+
+        # Recoverable solver errors vs arbitrary ErrorException, interrupts, and programming errors.
+        @test Erebus._is_recoverable_hf_newton_error(SingularException(1))
+        @test Erebus._is_recoverable_hf_newton_error(
+            ErrorException("Direct UMFPACK solver produced non-finite solution")
+        )
+        @test Erebus._is_recoverable_hf_newton_error(
+            ErrorException("Direct MKL PARDISO solver failed (phase22=-4)")
+        )
+        @test Erebus._is_recoverable_hf_newton_error(
+            ErrorException("MKL pardiso_64 symbolic factorization (phase 11) failed")
+        )
+        @test !Erebus._is_recoverable_hf_newton_error(
+            ErrorException("Direct UMFPACK solver internal invariant failed")
+        )
+        @test !Erebus._is_recoverable_hf_newton_error(ErrorException("broken invariant"))
+        @test !Erebus._is_recoverable_hf_newton_error(InterruptException())
+        @test !Erebus._is_recoverable_hf_newton_error(BoundsError())
+        @test !Erebus._is_recoverable_hf_newton_error(MethodError(+, ()))
+
+        # Resistance validation rejects negative/zero baseline, sub-floor, sub-ceiling, above-base, NaN.
+        st_e, cd_e, cfg_e, ws_e, cbs_e, cbf_e = build_stiff_newton_state(;
+            darcy_elim=true, k_frac_max=2.0e-12
+        )
+        fill!(st_e.grids.RX, 1.0e9)
+        fill!(st_e.grids.RY, 1.0e9)
+        ix_b, jx_b, iy_b, jy_b = Erebus.active_darcy_face_ranges(cd_e.Ny1, cd_e.Nx1)
+        rf_b = cfg_e.poroelasticity.rx_floor_prefactor / cfg_e.poroelasticity.k_frac_max
+        ctx_b = (;
+            state=st_e,
+            coords=cd_e,
+            cfg=cfg_e,
+            ws=ws_e,
+            cb_s=cbs_e,
+            cb_f=cbf_e,
+            dry_nodes=nothing,
+            r_floor=rf_b,
+            hf_tol=0.05,
+            ix=ix_b,
+            jx=jx_b,
+            iy=iy_b,
+            jy=jy_b,
+            temp_caches=nothing,
+        )
+        k0_b = Erebus._hf_kphim0_scalar(cfg_e.materials.kphim0)
+        r_min_55 = Erebus._hf_face_min_resistance(
+            st_e.grids.RX[5, 5],
+            st_e.grids.PHIX[5, 5],
+            rf_b,
+            k0_b,
+            Float64(cfg_e.thermodynamics.phim0),
+            Float64(cfg_e.poroelasticity.phimin),
+            Float64(cfg_e.poroelasticity.k_frac_max),
+        )
+        @test rf_b < r_min_55 < st_e.grids.RX[5, 5]
+        rx_bad = copy(st_e.grids.RX)
+        ry_bad = copy(st_e.grids.RY)
+        @test Erebus._hf_resistances_valid(rx_bad, ry_bad, ctx_b)
+        # Intermediate resistance strictly between r_floor and r_min is rejected and clamped cleanly.
+        rx_bad[5, 5] = 0.5 * (rf_b + r_min_55)
+        @test !Erebus._hf_resistances_valid(rx_bad, ry_bad, ctx_b)
+        Erebus._clamp_hf_face_resistances!(rx_bad, ry_bad, ctx_b)
+        @test isapprox(rx_bad[5, 5], r_min_55; rtol=1.0e-12)
+        @test Erebus._hf_resistances_valid(rx_bad, ry_bad, ctx_b)
+        # Non-finite or non-positive entries are not fabricated into r_min by clamping.
+        rx_bad[5, 5] = -1.0
+        Erebus._clamp_hf_face_resistances!(rx_bad, ry_bad, ctx_b)
+        @test !Erebus._hf_resistances_valid(rx_bad, ry_bad, ctx_b)
+        rx_bad[5, 5] = 0.0
+        @test !Erebus._hf_resistances_valid(rx_bad, ry_bad, ctx_b)
+        rx_bad[5, 5] = 0.5 * rf_b
+        @test !Erebus._hf_resistances_valid(rx_bad, ry_bad, ctx_b)
+        rx_bad[5, 5] = 1.01 * max(st_e.grids.RX[5, 5], rf_b)
+        @test !Erebus._hf_resistances_valid(rx_bad, ry_bad, ctx_b)
+        rx_bad[5, 5] = NaN
+        @test !Erebus._hf_resistances_valid(rx_bad, ry_bad, ctx_b)
+        rx_bad[5, 5] = st_e.grids.RX[5, 5]
+        ry_bad[5, 5] = -1.0
+        @test !Erebus._hf_resistances_valid(rx_bad, ry_bad, ctx_b)
+        ry_bad[5, 5] = st_e.grids.RY[5, 5]
+        # Log-difference handles extreme resistance ratios without quotient overflow.
+        rx_ext_raw = copy(st_e.grids.RX)
+        rx_ext_cur = copy(st_e.grids.RX)
+        rx_ext_raw[5, 5] = 1.0e200
+        rx_ext_cur[5, 5] = 1.0e-200
+        d_ext = Erebus._hf_newton_dlnR(rx_ext_raw, ry_bad, rx_ext_cur, ry_bad, ctx_b)
+        @test isapprox(d_ext, log(1.0e200) - log(1.0e-200); rtol=1.0e-12)
+        rx_orig_55 = st_e.grids.RX[5, 5]
+        st_e.grids.RX[5, 5] = -1.0e9
+        @test !Erebus._hf_resistances_valid(rx_bad, ry_bad, ctx_b)
+        @test isinf(Erebus._hf_newton_dlnR(rx_bad, ry_bad, rx_bad, ry_bad, ctx_b))
+        st_e.grids.RX[5, 5] = rx_orig_55
+        # Closed-form constitutive lower bound at phi_face = phim0 (kphi == k0): r_min = r_base * (k0 / k_frac_max).
+        r_min_closed = 1.0e9 * (1.0e-13 / 2.0e-12)
+        @test isapprox(
+            Erebus._hf_face_min_resistance(
+                1.0e9, 0.05, 5.0e6, 1.0e-13, 0.05, 1.0e-4, 2.0e-12
+            ),
+            r_min_closed;
+            rtol=1.0e-14,
+        )
+        # Stable log-ratio matches BigFloat for adjacent floats and extreme ratios.
+        r_adj = 9.113346821323758e8
+        @test isapprox(
+            Erebus._stable_log_ratio(prevfloat(r_adj), r_adj),
+            Float64(log(big(prevfloat(r_adj)) / big(r_adj)));
+            rtol=1.0e-12,
+        )
+        @test isapprox(
+            Erebus._stable_log_ratio(1.0e200, 1.0e-200),
+            log(1.0e200) - log(1.0e-200);
+            rtol=1.0e-14,
+        )
+        # DimensionMismatch guard on mismatched resistance matrices.
+        @test_throws DimensionMismatch Erebus._hf_resistances_valid(
+            zeros(2, 2), ry_bad, ctx_b
+        )
+        @test_throws DimensionMismatch Erebus._clamp_hf_face_resistances!(
+            zeros(2, 2), ry_bad, ctx_b
+        )
+        @test_throws DimensionMismatch Erebus._hf_newton_dlnR(
+            zeros(2, 2), ry_bad, rx_bad, ry_bad, ctx_b
+        )
+        # Warm-start _start_hf_relax! projects finite positive sub-ceiling resistance up to r_min
+        # and refuses to repair invalid (0.0 / NaN) warm-start resistances.
+        ws_e.hydromech.rx_eff .= st_e.grids.RX
+        ws_e.hydromech.ry_eff .= st_e.grids.RY
+        ws_e.hydromech.rx_eff[5, 5] = 0.5 * (rf_b + r_min_55)
+        Erebus._start_hf_relax!(ws_e, st_e, cfg_e; warm_hf=true)
+        @test isapprox(ws_e.hydromech.rx_eff[5, 5], r_min_55; rtol=1.0e-12)
+        ws_e.hydromech.rx_eff[5, 5] = NaN
+        Erebus._start_hf_relax!(ws_e, st_e, cfg_e; warm_hf=true)
+        @test isnan(ws_e.hydromech.rx_eff[5, 5])
+        # Verify candidate rejects non-finite pf_presolve relative to a passing finite control.
+        st_pf, cd_pf, cfg_pf, ws_pf, cbs_pf, cbf_pf = build_stiff_newton_state(;
+            darcy_elim=true
+        )
+        ok_pf0, _ = Erebus._solve_monolithic_hf_newton!(
+            st_pf, cd_pf, cfg_pf, ws_pf, cbs_pf, cbf_pf; hf_tol=0.05, allow_heavy=false
+        )
+        @test ok_pf0
+        ix_p, jx_p, iy_p, jy_p = Erebus.active_darcy_face_ranges(cd_pf.Ny1, cd_pf.Nx1)
+        ctx_pf = (;
+            state=st_pf,
+            coords=cd_pf,
+            cfg=cfg_pf,
+            ws=ws_pf,
+            cb_s=cbs_pf,
+            cb_f=cbf_pf,
+            dry_nodes=nothing,
+            r_floor=cfg_pf.poroelasticity.rx_floor_prefactor /
+                    cfg_pf.poroelasticity.k_frac_max,
+            hf_tol=0.05,
+            ix=ix_p,
+            jx=jx_p,
+            iy=iy_p,
+            jy=jy_p,
+            temp_caches=nothing,
+        )
+        vref_nf = Ref{Any}(nothing)
+        try
+            ok_pf_ok, d_pf_ok = Erebus._hf_newton_verify_candidate!(
+                ctx_pf, copy(ws_pf.hydromech.rx_eff), copy(ws_pf.hydromech.ry_eff), vref_nf
+            )
+            @test ok_pf_ok && d_pf_ok < 0.05
+            pf_ps_bak = copy(ws_pf.hydromech.pf_presolve)
+            ws_pf.hydromech.pf_presolve[5, 5] = NaN
+            ok_pf_nf, d_pf_nf = Erebus._hf_newton_verify_candidate!(
+                ctx_pf, copy(ws_pf.hydromech.rx_eff), copy(ws_pf.hydromech.ry_eff), vref_nf
+            )
+            @test !ok_pf_nf && isapprox(d_pf_nf, d_pf_ok; rtol=1.0e-12, atol=1.0e-12)
+            copyto!(ws_pf.hydromech.pf_presolve, pf_ps_bak)
+        finally
+            vref_nf[] !== nothing && Erebus._release_direct_solver_cache!(vref_nf[])
+        end
+        sv_bak = copy(st_e.grids.S_vent_grid)
+        st_e.grids.S_vent_grid[5, 5] = NaN
+        @test !Erebus._hf_fields_finite(st_e.grids, ws_e.hydromech, 0.0)
+        copyto!(st_e.grids.S_vent_grid, sv_bak)
+        # Rollback preserves pending ExtendableSparseMatrix xmatrix entries, uninitialized CSC, and dry_nodes.
+        ws_e.hydromech.is_initialized = false
+        L_pop_bak = copy(ws_e.hydromech.L.cscmatrix)
+        @test !isempty(L_pop_bak.nzval)
+        ws_e.hydromech.L[1, 2] = 123.0
+        @test isapprox(ws_e.hydromech.L.xmatrix[1, 2], 123.0; rtol=0.0, atol=0.0)
+        ws_e.hydromech.dry_nodes .= false
+        ws_e.hydromech.dry_nodes[3, 3] = true
+        snap_pop = Erebus._snapshot_hf_newton(st_e, ws_e)
+        ws_e.hydromech.L = Erebus.ExtendableSparseMatrix(
+            size(L_pop_bak, 1), size(L_pop_bak, 2)
+        )
+        ws_e.hydromech.L[2, 3] = 999.0
+        ws_e.hydromech.dry_nodes .= false
+        Erebus._restore_hf_newton!(st_e, ws_e, snap_pop)
+        @test ws_e.hydromech.is_initialized == false
+        @test isapprox(ws_e.hydromech.L[1, 2], 123.0; rtol=0.0, atol=0.0)
+        @test iszero(ws_e.hydromech.L[2, 3])
+        @test isequal(ws_e.hydromech.L.cscmatrix.nzval, L_pop_bak.nzval)
+        @test ws_e.hydromech.dry_nodes[3, 3] == true
+
+        # Outer loop rejects invalid active baseline RX=0.0 and non-finite TEN cleanly.
+        st_zr, cd_zr, cfg_zr, ws_zr, cbs_zr, cbf_zr = build_stiff_newton_state(;
+            darcy_elim=true, yerrmax=1.0e6, max_plastic_iterations=5
+        )
+        ws_zr.hydromech.rx_eff .= st_zr.grids.RX
+        ws_zr.hydromech.ry_eff .= st_zr.grids.RY
+        st_zr.grids.RX[5, 5] = 0.0
+        r_zr = Erebus._solve_stokes_darcy_hf_loop!(
+            st_zr,
+            cd_zr,
+            cfg_zr,
+            ws_zr;
+            titer=1,
+            dt_step_initial=st_zr.dt,
+            cur_betasolid=cbs_zr,
+            cur_betafluid=cbf_zr,
+            hf_tol=0.05,
+            warm_hf=true,
+        )
+        @test !r_zr.plastic_converged && isinf(r_zr.last_plastic_residual)
+        st_ten, cd_ten, cfg_ten, ws_ten, cbs_ten, cbf_ten = build_stiff_newton_state(;
+            darcy_elim=true, yerrmax=1.0e6, max_plastic_iterations=5
+        )
+        st_ten.grids.TEN[5, 5] = NaN
+        r_ten = Erebus._solve_stokes_darcy_hf_loop!(
+            st_ten,
+            cd_ten,
+            cfg_ten,
+            ws_ten;
+            titer=1,
+            dt_step_initial=st_ten.dt,
+            cur_betasolid=cbs_ten,
+            cur_betafluid=cbf_ten,
+            hf_tol=0.05,
+        )
+        @test !r_ten.plastic_converged && isinf(r_ten.last_plastic_residual)
+
+        # Public solve_stokes_darcy! exercises default Newton acceleration vs disabled control.
+        st_pub, cd_pub, cfg_pub, ws_pub, _, _ = build_stiff_newton_state(;
+            darcy_elim=true, yerrmax=1.0e6, max_plastic_iterations=60
+        )
+        r_pub_on = Erebus.solve_stokes_darcy!(
+            st_pub,
+            cd_pub,
+            cfg_pub,
+            ws_pub;
+            titer=1,
+            dt_step_initial=st_pub.dt,
+            hf_tol=1.0e-6,
+        )
+        st_pub2, cd_pub2, cfg_pub2, ws_pub2, _, _ = build_stiff_newton_state(;
+            darcy_elim=true, yerrmax=1.0e6, max_plastic_iterations=60
+        )
+        r_pub_off = Erebus.solve_stokes_darcy!(
+            st_pub2,
+            cd_pub2,
+            cfg_pub2,
+            ws_pub2;
+            titer=1,
+            dt_step_initial=st_pub2.dt,
+            hf_tol=1.0e-6,
+            newton_after=typemax(Int),
+        )
+        @test r_pub_on.plastic_converged && r_pub_on.n_plastic_passes == 21
+        @test !r_pub_off.plastic_converged && r_pub_off.n_plastic_passes == 60
+
+        # End-of-burst adaptive exact update count: 1 burst of 23 updates vs 22-update control.
+        st_ab, cd_ab, cfg_ab, ws_ab, cbs_ab, cbf_ab = build_stiff_newton_state(;
+            darcy_elim=true
+        )
+        ok_ab_hi, stg_ab_hi = Erebus._solve_monolithic_hf_newton!(
+            st_ab,
+            cd_ab,
+            cfg_ab,
+            ws_ab,
+            cbs_ab,
+            cbf_ab;
+            hf_tol=0.05,
+            allow_heavy=true,
+            max_direct_iters=0,
+            max_schur_iters=0,
+            adaptive_bursts=1,
+            adaptive_burst_len=23,
+            max_direct_polish=0,
+            max_schur_polish=0,
+        )
+        st_ab0, cd_ab0, cfg_ab0, ws_ab0, cbs_ab0, cbf_ab0 = build_stiff_newton_state(;
+            darcy_elim=true
+        )
+        ok_ab_lo, stg_ab_lo = Erebus._solve_monolithic_hf_newton!(
+            st_ab0,
+            cd_ab0,
+            cfg_ab0,
+            ws_ab0,
+            cbs_ab0,
+            cbf_ab0;
+            hf_tol=0.05,
+            allow_heavy=true,
+            max_direct_iters=0,
+            max_schur_iters=0,
+            adaptive_bursts=1,
+            adaptive_burst_len=22,
+            max_direct_polish=0,
+            max_schur_polish=0,
+        )
+        @test ok_ab_hi && stg_ab_hi === :s3
+        @test !ok_ab_lo && stg_ab_lo === :fail
+
+        # Invalid newton_after throws DomainError.
+        @test_throws DomainError Erebus._solve_stokes_darcy_hf_loop!(
+            st_e,
+            cd_e,
+            cfg_e,
+            ws_e;
+            titer=1,
+            dt_step_initial=st_e.dt,
+            cur_betasolid=cbs_e,
+            cur_betafluid=cbf_e,
+            newton_after=0,
+        )
+        @test_throws DomainError Erebus._solve_stokes_darcy_hf_loop!(
+            st_e,
+            cd_e,
+            cfg_e,
+            ws_e;
+            titer=1,
+            dt_step_initial=st_e.dt,
+            cur_betasolid=cbs_e,
+            cur_betafluid=cbf_e,
+            newton_after=-5,
+        )
+
+        # Default newton_after=20 fires on pass 20 and closes on pass 21, beating disabled control.
+        st_n, cd_n, cfg_n, ws_n, cbs_n, cbf_n = build_stiff_newton_state(;
+            darcy_elim=true, yerrmax=1.0e6, max_plastic_iterations=60
+        )
+        attempts_def = Tuple{Int,Bool,Symbol}[]
+        hook_synced_ok = Ref(false)
+        r_newt = Erebus._solve_stokes_darcy_hf_loop!(
+            st_n,
+            cd_n,
+            cfg_n,
+            ws_n;
+            titer=1,
+            dt_step_initial=st_n.dt,
+            cur_betasolid=cbs_n,
+            cur_betafluid=cbf_n,
+            hf_tol=1.0e-6,
+            warm_hf=false,
+            rescue_after=100,
+            newton_hook=(ip, ok, stg) -> begin
+                push!(attempts_def, (ip, ok, stg))
+                hook_synced_ok[] =
+                    !ws_n.hf_relax.has_prev && ws_n.plastic_cycle.npass == 0
+            end,
+        )
+        @test r_newt.plastic_converged
+        @test length(attempts_def) == 1
+        @test attempts_def[1][1] == 20 && attempts_def[1][2] == true
+        @test hook_synced_ok[]
+        @test r_newt.n_plastic_passes == 21
+        st_off, cd_off, cfg_off, ws_off, cbs_off, cbf_off = build_stiff_newton_state(;
+            darcy_elim=true, yerrmax=1.0e6, max_plastic_iterations=60
+        )
+        r_off = Erebus._solve_stokes_darcy_hf_loop!(
+            st_off,
+            cd_off,
+            cfg_off,
+            ws_off;
+            titer=1,
+            dt_step_initial=st_off.dt,
+            cur_betasolid=cbs_off,
+            cur_betafluid=cbf_off,
+            hf_tol=1.0e-6,
+            warm_hf=false,
+            rescue_after=100,
+            newton_after=typemax(Int),
+        )
+        @test !r_off.plastic_converged && r_off.n_plastic_passes == 60
+
+        # Exponential retry backoff schedule (3 -> +6 -> +12) on repeated failed attempts.
+        st_bo, cd_bo, cfg_bo, ws_bo, cbs_bo, cbf_bo = build_stiff_newton_state(;
+            darcy_elim=true, yerrmax=1.0e6, max_plastic_iterations=25, kappa_frac=50.0
+        )
+        attempts_bo = Tuple{Int,Bool,Symbol}[]
+        Erebus._solve_stokes_darcy_hf_loop!(
+            st_bo,
+            cd_bo,
+            cfg_bo,
+            ws_bo;
+            titer=1,
+            dt_step_initial=st_bo.dt,
+            cur_betasolid=cbs_bo,
+            cur_betafluid=cbf_bo,
+            hf_tol=1.0e-18,
+            warm_hf=false,
+            rescue_after=100,
+            newton_after=3,
+            newton_hook=(ip, ok, stg) -> push!(attempts_bo, (ip, ok, stg)),
+        )
+        @test [a[1] for a in attempts_bo] == [3, 9, 21]
+        @test all(a -> a[2] == false && a[3] === :fail, attempts_bo)
+
+        # Enabled Newton across mid-loop dt cut resets schedule (pass 1 cut shifts 20 -> 21).
+        st_dt, cd_dt, cfg_dt, ws_dt, cbs_dt, cbf_dt = build_stiff_newton_state(;
+            darcy_elim=true, yerrmax=1.0e6, max_plastic_iterations=40
+        )
+        st_dt.dt = 1.0e12
+        attempts_dt = Tuple{Int,Bool,Symbol}[]
+        r_dt = Erebus._solve_stokes_darcy_hf_loop!(
+            st_dt,
+            cd_dt,
+            cfg_dt,
+            ws_dt;
+            titer=1,
+            dt_step_initial=st_dt.dt,
+            cur_betasolid=cbs_dt,
+            cur_betafluid=cbf_dt,
+            hf_tol=1.0e-6,
+            warm_hf=false,
+            rescue_after=100,
+            newton_after=20,
+            newton_hook=(ip, ok, stg) -> push!(attempts_dt, (ip, ok, stg)),
+        )
+        @test r_dt.plastic_converged
+        @test st_dt.dt < 1.0e12
+        @test length(attempts_dt) == 1 &&
+            attempts_dt[1][1] == 21 &&
+            attempts_dt[1][2] == true
+        @test r_dt.n_plastic_passes == 22
+
+        # Timestep cut on the final pass still resets ws.hf_relax.dt before exiting.
+        st_f1, cd_f1, cfg_f1, ws_f1, cbs_f1, cbf_f1 = build_stiff_newton_state(;
+            darcy_elim=true, yerrmax=1.0e6, max_plastic_iterations=1
+        )
+        st_f1.dt = 1.0e12
+        r_f1 = Erebus._solve_stokes_darcy_hf_loop!(
+            st_f1,
+            cd_f1,
+            cfg_f1,
+            ws_f1;
+            titer=1,
+            dt_step_initial=st_f1.dt,
+            cur_betasolid=cbs_f1,
+            cur_betafluid=cbf_f1,
+            hf_tol=1.0e-6,
+            warm_hf=false,
+            rescue_after=100,
+            newton_after=1,
+        )
+        @test !r_f1.plastic_converged
+        @test st_f1.dt < 1.0e12
+        @test isapprox(ws_f1.hf_relax.dt, st_f1.dt; rtol=0.0, atol=0.0)
+
+        # Iterative solver with settled plasticity and unresolved hydrofracture never invokes Newton.
+        tmpdir_it = mktempdir()
+        cfg_it = override_config(
+            load_config(joinpath(@__DIR__, "..", "configs", "hydrothermal_benchmark.toml")),
+            Dict{String,Any}(
+                "grid.Nx" => 7,
+                "grid.Ny" => 7,
+                "solver.experimental" => true,
+                "solver.hydromech_solver" => "iterative",
+                "solver.krylov_maxiter" => 1000,
+                "solver.krylov_rtol" => 1.0e-6,
+                "solver.darcy_elimination" => true,
+                "solver.anderson_depth" => 5,
+                "solver.yerrmax" => 1.0e6,
+                "solver.max_plastic_iterations" => 4,
+                "geometry.spherical_metric" => false,
+                "geometry.spherical_flow" => false,
+                "poroelasticity.hydrofracture" => true,
+                "poroelasticity.theta_frac" => 1.0,
+                "poroelasticity.kappa_frac" => 1000.0,
+                "output.output_dir" => tmpdir_it,
+                "output.savematstep" => 99999,
+            ),
+        )
+        st_i, cd_i, ws_i, _, _ = init_simulation(cfg_it; output_path=tmpdir_it)
+        Erebus.prepare_step_ambient!(st_i, cd_i, cfg_it, ws_i)
+        Erebus.radiogenic_heating!(st_i, cd_i, cfg_it)
+        Erebus.snapshot_radiogenic_step_start!(ws_i, st_i, cfg_it)
+        Erebus.interpolate_markers_to_grid!(
+            st_i,
+            cd_i,
+            cfg_it;
+            p2m_workspace=ws_i.p2m,
+            thread_buffers=ws_i.thread_buffers,
+            interp_arrays=ws_i.interp_arrays,
+        )
+        Erebus.solve_gravity!(
+            st_i, cd_i, cfg_it; F_grav=ws_i.F_grav, RP=ws_i.RP, SP=ws_i.SP
+        )
+        Erebus.apply_surface_radiation!(st_i, cd_i, cfg_it)
+        Erebus.snapshot_step_start_inventories!(ws_i, st_i, cfg_it)
+        fill!(st_i.grids.ETA, 1.0e19)
+        fill!(st_i.grids.ETA0, 1.0e19)
+        fill!(st_i.grids.ETAP, 1.0e19)
+        fill!(st_i.grids.ETAPHI, 1.0e19)
+        fill!(st_i.grids.TEN, 5.0e4)
+        for i in 3:5, j in 3:5
+            st_i.grids.pf0[i, j] = st_i.grids.pr0[i, j] + 5.0e4 + 4.0e5
+        end
+        st_i.grids.pf .= st_i.grids.pf0
+        st_i.grids.pr .= st_i.grids.pr0
+        st_i.timestep = 2
+        st_i.dt = 1.0e5
+        attempts_it = Tuple{Int,Bool,Symbol}[]
+        res_it = Erebus._solve_stokes_darcy_hf_loop!(
+            st_i,
+            cd_i,
+            cfg_it,
+            ws_i;
+            titer=1,
+            dt_step_initial=st_i.dt,
+            cur_betasolid=cfg_it.poroelasticity.betasolid,
+            cur_betafluid=cfg_it.poroelasticity.betafluid,
+            hf_tol=1.0e-6,
+            newton_after=1,
+            newton_hook=(ip, ok, stg) -> push!(attempts_it, (ip, ok, stg)),
+        )
+        @test 2 <= res_it.n_plastic_passes <= 4
+        @test isempty(attempts_it)
+        @test all(isfinite, st_i.grids.pf)
+
+        # Overflow-safe scheduling and backoff capping.
+        @test Erebus._safe_newton_next_ip(20, typemax(Int)) == typemax(Int)
+        @test Erebus._safe_newton_next_ip(10, 25) == 35
+        @test Erebus._double_newton_backoff(20) == 40
+        @test Erebus._double_newton_backoff(200) == 250
+
+        # Complete sync contract: syncs x/x_prev, zeroes dx/f_prev/same_count, resets cycle,
+        # preserves beta/step_cap/flips/rescue/nstall/best/merit_finite, rejects pending step.
+        ws_n.hf_relax.x .= -99.0
+        ws_n.hf_relax.x_prev .= -88.0
+        ws_n.hf_relax.dx .= 1.25
+        ws_n.hf_relax.f_prev .= -0.75
+        ws_n.hf_relax.same_count .= 4
+        ws_n.hf_relax.flips .= 3
+        ws_n.hf_relax.has_prev = true
+        ws_n.hf_relax.nstall = 17
+        ws_n.hf_relax.best = 2.5
+        ws_n.hf_relax.merit_finite = true
+        ws_n.hf_relax.rescue = true
+        beta_keep = copy(ws_n.hf_relax.beta)
+        cap_keep = copy(ws_n.hf_relax.step_cap)
+        flips_keep = copy(ws_n.hf_relax.flips)
+        cyc_f = Erebus._start_plastic_cycle!(
+            st_n.grids, cfg_n, ws_n; pore_water=true, use_hf=true
+        )
+        Erebus.plastic_cycle_record!(ws_n.plastic_cycle, cyc_f..., st_n.dt, 1, 1)
+        @test ws_n.plastic_cycle.npass == 1
+        Erebus._sync_hf_relax_after_newton!(ws_n, cyc_f, st_n, cfg_n, rf_b)
+        x_expected = similar(ws_n.hf_relax.x)
+        Erebus._hf_pack!(
+            x_expected, st_n.grids, ws_n.hydromech.rx_eff, ws_n.hydromech.ry_eff, rf_b
+        )
+        @test isequal(ws_n.hf_relax.x, x_expected)
+        @test isequal(ws_n.hf_relax.x_prev, x_expected)
+        @test iszero(ws_n.hf_relax.dx) && iszero(ws_n.hf_relax.f_prev)
+        @test !ws_n.hf_relax.has_prev && iszero(ws_n.hf_relax.same_count)
+        @test ws_n.plastic_cycle.npass == 0
+        @test ws_n.hf_relax.nstall == 17 &&
+            isapprox(ws_n.hf_relax.best, 2.5; rtol=0.0, atol=0.0)
+        @test ws_n.hf_relax.merit_finite && ws_n.hf_relax.rescue
+        @test isequal(ws_n.hf_relax.beta, beta_keep)
+        @test isequal(ws_n.hf_relax.step_cap, cap_keep)
+        @test isequal(ws_n.hf_relax.flips, flips_keep)
+        ws_n.hf_relax.pending = true
+        @test_throws ArgumentError Erebus._sync_hf_relax_after_newton!(
+            ws_n, cyc_f, st_n, cfg_n, rf_b
+        )
+        ws_n.hf_relax.pending = false
     end
 end

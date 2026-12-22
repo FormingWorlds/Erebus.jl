@@ -1343,6 +1343,114 @@ using Test
                 @test ws_m.thermal_cache === nothing
                 @test hm_step_caches[1].released == true
                 @test th_step_caches[1].released == true
+
+                # Monolithic hydrofracture Newton under MKL PARDISO preserves ws.hydromech_cache
+                # and leaves no unreleased temporary cache handle.
+                cfg_mkl_hf = override_config(
+                    load_config(
+                        joinpath(@__DIR__, "..", "configs", "hydrothermal_benchmark.toml")
+                    ),
+                    Dict{String,Any}(
+                        "grid.Nx" => 9,
+                        "grid.Ny" => 9,
+                        "solver.direct_solver" => "mkl_pardiso",
+                        "solver.darcy_elimination" => true,
+                        "solver.anderson_depth" => 5,
+                        "poroelasticity.hydrofracture" => true,
+                        "poroelasticity.theta_frac" => 1.0,
+                        "output.output_dir" => tmpdir,
+                    ),
+                )
+                st_h, cd_h, ws_h, _, _ = init_simulation(cfg_mkl_hf; output_path=tmpdir)
+                Erebus.prepare_step_ambient!(st_h, cd_h, cfg_mkl_hf, ws_h)
+                for m in 1:length(st_h.markers)
+                    st_h.markers.core.tm[m] != 3 && (st_h.markers.core.tkm[m] = 350.0)
+                end
+                Erebus.radiogenic_heating!(st_h, cd_h, cfg_mkl_hf)
+                Erebus.snapshot_radiogenic_step_start!(ws_h, st_h, cfg_mkl_hf)
+                Erebus.interpolate_markers_to_grid!(
+                    st_h,
+                    cd_h,
+                    cfg_mkl_hf;
+                    p2m_workspace=ws_h.p2m,
+                    thread_buffers=ws_h.thread_buffers,
+                    interp_arrays=ws_h.interp_arrays,
+                )
+                Erebus.solve_gravity!(
+                    st_h, cd_h, cfg_mkl_hf; F_grav=ws_h.F_grav, RP=ws_h.RP, SP=ws_h.SP
+                )
+                Erebus.apply_surface_radiation!(st_h, cd_h, cfg_mkl_hf)
+                Erebus.snapshot_step_start_inventories!(ws_h, st_h, cfg_mkl_hf)
+                Erebus.solve_stokes_darcy!(
+                    st_h, cd_h, cfg_mkl_hf, ws_h; titer=1, dt_step_initial=st_h.dt
+                )
+                Erebus.update_step_start_pressures!(st_h)
+                st_h.timestep = 2
+                st_h.dt = 8.0e4
+                fill!(st_h.grids.TEN, 5.0e4)
+                fill!(st_h.grids.COH, 2.0e5)
+                for i in 4:6, j in 4:6
+                    st_h.grids.pf0[i, j] = st_h.grids.pr0[i, j] + 5.0e4 + 4.0e5
+                end
+                st_h.grids.pf .= st_h.grids.pf0
+                st_h.grids.pr .= st_h.grids.pr0
+                copyto!(ws_h.hydromech.rx_eff, st_h.grids.RX)
+                copyto!(ws_h.hydromech.ry_eff, st_h.grids.RY)
+                Erebus.assemble_and_solve_hydromechanical!(
+                    st_h,
+                    cd_h,
+                    cfg_mkl_hf,
+                    ws_h;
+                    titer=1,
+                    iplast=1,
+                    cur_betasolid=cfg_mkl_hf.poroelasticity.betasolid,
+                    cur_betafluid=cfg_mkl_hf.poroelasticity.betafluid,
+                    use_precomputed_r_eff=true,
+                )
+                Erebus._unpack_hydromechanical_solution!(st_h, cd_h, cfg_mkl_hf, ws_h)
+                Erebus._evaluate_raw_hf_resistances!(ws_h, st_h.grids, cfg_mkl_hf)
+                hm_c0 = ws_h.hydromech_cache
+                snap_mkl = Erebus._snapshot_hf_newton(st_h, ws_h)
+                temp_mkl = Any[]
+                ok_mkl, stg_mkl = Erebus._solve_monolithic_hf_newton!(
+                    st_h,
+                    cd_h,
+                    cfg_mkl_hf,
+                    ws_h,
+                    cfg_mkl_hf.poroelasticity.betasolid,
+                    cfg_mkl_hf.poroelasticity.betafluid;
+                    hf_tol=0.05,
+                    allow_heavy=true,
+                    temp_caches=temp_mkl,
+                )
+                @test ok_mkl && stg_mkl in (:s1, :s2, :s3)
+                @test length(unique(temp_mkl)) >= 2
+                @test all(c -> c.released == true, unique(temp_mkl))
+                @test ws_h.hydromech_cache === hm_c0
+                @test hm_c0.released == false
+                # Restore unconverged state so forced failure allocates both Jacobian and verification caches.
+                Erebus._restore_hf_newton!(st_h, ws_h, snap_mkl)
+                temp_mkl_fail = Any[]
+                ok_mkl_f, stg_mkl_f = Erebus._solve_monolithic_hf_newton!(
+                    st_h,
+                    cd_h,
+                    cfg_mkl_hf,
+                    ws_h,
+                    cfg_mkl_hf.poroelasticity.betasolid,
+                    cfg_mkl_hf.poroelasticity.betafluid;
+                    hf_tol=0.0,
+                    allow_heavy=false,
+                    max_direct_iters=2,
+                    temp_caches=temp_mkl_fail,
+                )
+                @test !ok_mkl_f && stg_mkl_f === :fail
+                @test length(unique(temp_mkl_fail)) >= 2
+                @test all(c -> c.released == true, unique(temp_mkl_fail))
+                @test ws_h.hydromech_cache === hm_c0
+                @test hm_c0.released == false
+                Erebus._finalize_simulation_loop!(ws_h, nothing)
+                @test ws_h.hydromech_cache === nothing
+                @test hm_c0.released == true
             end
 
             # Domain and error contracts on _mkl_pardiso_solve!

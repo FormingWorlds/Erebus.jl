@@ -407,7 +407,7 @@ function _relative_lse_residual(
         ),
     )
     dof_stride >= 1 || throw(ArgumentError("dof_stride must be >= 1, got $dof_stride"))
-    eff_stride = mod(n, dof_stride) == 0 ? dof_stride : 1
+    eff_stride = mod(length(S), dof_stride) == 0 ? dof_stride : 1
     s_max = zeros(Float64, eff_stride)
     @inbounds for j in 1:length(S)
         sj = S[j]
@@ -442,9 +442,10 @@ function _relative_lse_residual(
     worst = 0.0
     @inbounds for i in 1:n
         a = abs(buf[i])
-        isfinite(a) || return Inf
+        di = d_buf[i]
+        (isfinite(a) && isfinite(di)) || return Inf
         a == 0.0 && continue
-        ratio = a / max(d_buf[i], eps(Float64))
+        ratio = a / max(di, eps(Float64))
         ratio > worst && (worst = ratio)
     end
     return worst
@@ -529,6 +530,7 @@ $(SIGNATURES)
 - `coords`: Staggered grid coordinates.
 - `cfg`: Simulation configuration.
 - `ws`: Simulation workspaces.
+- `dry_nodes`: Optional P-node dry-material mask (`missing` auto-detects from `has_pore_water`).
 
 # Returns
 - `nothing`
@@ -537,9 +539,15 @@ function _unpack_hydromechanical_solution!(
     state::SimulationState,
     coords::GridCoordinates,
     cfg::SimulationConfig,
-    ws::SimulationWorkspaces,
+    ws::SimulationWorkspaces;
+    dry_nodes=missing,
 )
     g = state.grids
+    dry_use = if dry_nodes === missing
+        has_pore_water(state.markers) ? nothing : ws.hydromech.dry_nodes
+    else
+        dry_nodes
+    end
     if cfg.solver.darcy_elimination
         process_hydromechanical_4var_solution!(ws.S, g.vx, g.vy, g.pr, g.pf; coords=coords)
         reconstruct_darcy_fluxes!(
@@ -571,12 +579,23 @@ function _unpack_hydromechanical_solution!(
             rx_floor_prefactor=cfg.poroelasticity.rx_floor_prefactor,
             rx_eff=ws.hydromech.rx_eff,
             ry_eff=ws.hydromech.ry_eff,
-            dry_nodes=has_pore_water(state.markers) ? nothing : ws.hydromech.dry_nodes,
+            dry_nodes=dry_use,
         )
     else
         process_hydromechanical_solution!(
             ws.S, g.vx, g.vy, g.pr, g.qxD, g.qyD, g.pf; coords=coords
         )
+        if dry_use !== nothing
+            ix_rng, jx_rng, iy_rng, jy_rng = active_darcy_face_ranges(
+                coords.Ny1, coords.Nx1
+            )
+            @inbounds for j in jx_rng, i in ix_rng
+                _dry_face(dry_use, i, j, i, j + 1) && (g.qxD[i, j] = 0.0)
+            end
+            @inbounds for j in jy_rng, i in iy_rng
+                _dry_face(dry_use, i, j, i + 1, j) && (g.qyD[i, j] = 0.0)
+            end
+        end
     end
     return nothing
 end
@@ -1485,7 +1504,24 @@ function _start_hf_relax!(
     st.dt = state.dt
 
     r_floor = cfg.poroelasticity.rx_floor_prefactor / cfg.poroelasticity.k_frac_max
+    dry_nodes = has_pore_water(state.markers) ? nothing : hm.dry_nodes
     if warm_hf
+        Ny1, Nx1 = size(g.RX)
+        ix_rng, jx_rng, iy_rng, jy_rng = active_darcy_face_ranges(Ny1, Nx1)
+        warm_pos = true
+        @inbounds for j in jx_rng, i in ix_rng
+            _dry_face(dry_nodes, i, j, i, j + 1) && continue
+            rv = hm.rx_eff[i, j]
+            (isfinite(rv) && rv > 0.0) || (warm_pos=false; break)
+        end
+        if warm_pos
+            @inbounds for j in jy_rng, i in iy_rng
+                _dry_face(dry_nodes, i, j, i + 1, j) && continue
+                rv = hm.ry_eff[i, j]
+                (isfinite(rv) && rv > 0.0) || (warm_pos=false; break)
+            end
+        end
+        warm_pos || return r_floor
         _hf_pack!(st.x, g, hm.rx_eff, hm.ry_eff, r_floor)
     else
         _evaluate_raw_hf_resistances!(ws, g, cfg)
@@ -1496,36 +1532,53 @@ function _start_hf_relax!(
         end
     end
     _hf_unpack_resistances!(hm, st.x, g, r_floor)
+    _clamp_hf_resistances_cfg!(hm.rx_eff, hm.ry_eff, g, cfg, r_floor; dry_nodes=dry_nodes)
     _hf_pack!(st.x, g, hm.rx_eff, hm.ry_eff, r_floor)
     return r_floor
 end
 
 """
-    _hf_fields_finite(g, hm, dlnR) -> Bool
+    _hf_fields_finite(g, hm, dlnR; dry_nodes=nothing) -> Bool
 
-Return `true` when active coupled hydrofracture-plasticity fields and `dlnR` are finite.
+Return `true` when active coupled hydrofracture-plasticity fields, tensile strengths,
+surface venting rates, active Darcy face resistances (including masked faces read by
+Darcy dissipation), and `dlnR` are finite.
 
 # Arguments
-- `g`: grid arrays (`ETA`, `ETA5`, `ETA0`, `vx`, `vy`, `pr`, `pf`, `qxD`, `qyD`)
+- `g`: grid arrays (`ETA`, `ETA5`, `ETA0`, `TEN`, `vx`, `vy`, `pr`, `pf`, `qxD`, `qyD`, `S_vent_grid`, `RX`, `RY`)
 - `hm`: hydromechanical workspace (`rx_eff`, `ry_eff`)
 - `dlnR`: log-resistance residual
+- `dry_nodes`: optional P-node dry-material mask (kept for interface uniformity; active face finiteness is required on all faces)
 
 # Returns
 - `Bool`
 """
-function _hf_fields_finite(g, hm::HydromechanicalLSEWorkspace, dlnR::Float64)::Bool
-    return isfinite(dlnR) &&
-           all(isfinite, g.ETA) &&
-           all(isfinite, g.ETA5) &&
-           all(isfinite, g.ETA0) &&
-           all(isfinite, hm.rx_eff) &&
-           all(isfinite, hm.ry_eff) &&
-           all(isfinite, g.vx) &&
-           all(isfinite, g.vy) &&
-           all(isfinite, g.pr) &&
-           all(isfinite, g.pf) &&
-           all(isfinite, g.qxD) &&
-           all(isfinite, g.qyD)
+function _hf_fields_finite(
+    g, hm::HydromechanicalLSEWorkspace, dlnR::Float64; dry_nodes=nothing
+)::Bool
+    base_ok =
+        isfinite(dlnR) &&
+        all(isfinite, g.ETA) &&
+        all(isfinite, g.ETA5) &&
+        all(isfinite, g.ETA0) &&
+        all(isfinite, g.TEN) &&
+        all(isfinite, g.vx) &&
+        all(isfinite, g.vy) &&
+        all(isfinite, g.pr) &&
+        all(isfinite, g.pf) &&
+        all(isfinite, g.qxD) &&
+        all(isfinite, g.qyD) &&
+        all(isfinite, g.S_vent_grid)
+    base_ok || return false
+    Ny1, Nx1 = size(g.RX)
+    ix_rng, jx_rng, iy_rng, jy_rng = active_darcy_face_ranges(Ny1, Nx1)
+    @inbounds for j in jx_rng, i in ix_rng
+        isfinite(hm.rx_eff[i, j]) || return false
+    end
+    @inbounds for j in jy_rng, i in iy_rng
+        isfinite(hm.ry_eff[i, j]) || return false
+    end
+    return true
 end
 
 """
@@ -1618,6 +1671,8 @@ function _hf_relax_pass_update!(
         )
     end
     _hf_unpack!(g, hm, st.xn, cfg, r_floor)
+    dry_nodes = has_pore_water(state.markers) ? nothing : hm.dry_nodes
+    _clamp_hf_resistances_cfg!(hm.rx_eff, hm.ry_eff, g, cfg, r_floor; dry_nodes=dry_nodes)
     _hf_pack!(st.x, g, hm.rx_eff, hm.ry_eff, r_floor)
     adaptive_relax_commit!(st)
     return false
@@ -1636,7 +1691,7 @@ Run the standard plastic iteration loop (plain Picard or pressure-viscosity Ande
 - `cur_betasolid`, `cur_betafluid`: active solid and fluid compressibilities [Pa^-1]
 
 # Returns
-- `NamedTuple`: `(; plastic_converged, last_plastic_residual, n_plastic_passes, dt_aphimax_step_max, n_flips_last, n_flips_step_total)`
+- `NamedTuple`: `(; plastic_converged, last_plastic_residual, n_plastic_passes, dt_aphimax_step_max, n_flips_last, n_flips_step_total, did_skip_lse)` where `did_skip_lse` is `true` (with `n_plastic_passes == 0`) when quiescent flow-solve skipping succeeds
 """
 function _solve_stokes_darcy_plastic_loop!(
     state::SimulationState,
@@ -1705,12 +1760,2148 @@ function _solve_stokes_darcy_plastic_loop!(
 end
 
 """
-    _solve_stokes_darcy_hf_loop!(state, coords, cfg, ws; titer, dt_step_initial, cur_betasolid, cur_betafluid, hf_tol=0.05, warm_hf=false, rescue_after=100)
+    _hf_kphim0_scalar(kphim0) -> Float64
+
+Normalize the reference matrix permeability configuration (`nothing`, scalar, or vector)
+to a single `Float64` scalar [m^2] matching `evaluate_hydrofracture_resistance`.
+
+# Arguments
+- `kphim0`: reference matrix permeability (`nothing`, scalar, or vector) [m^2]
+
+# Returns
+- `Float64`: scalar reference matrix permeability [m^2]
+
+# Throws
+- `DomainError`: if `kphim0` is an empty vector
+"""
+@inline function _hf_kphim0_scalar(kphim0)::Float64
+    if kphim0 === nothing
+        return 1.0e-13
+    elseif kphim0 isa AbstractVector
+        isempty(kphim0) && throw(DomainError(kphim0, "kphim0 vector must be non-empty"))
+        return Float64(kphim0[1])
+    else
+        return Float64(kphim0)
+    end
+end
+
+"""
+    _hf_face_min_resistance(r_base, phi_face, r_floor, k0, pm0, phimin_val, k_frac_max) -> Float64
+
+Compute the exact constitutive minimum Darcy resistance [Pa s / m^2] reachable on a face
+under both the global resistance floor `r_floor` and the permeability ceiling `k_frac_max`.
+
+# Arguments
+- `r_base`: baseline matrix Darcy resistance [Pa s / m^2]
+- `phi_face`: face porosity [-]
+- `r_floor`: global minimum hydrofractured resistance [Pa s / m^2]
+- `k0`: scalar reference matrix permeability [m^2]
+- `pm0`: reference porosity for Kozeny-Carman permeability [-]
+- `phimin_val`: minimum porosity clamp [-]
+- `k_frac_max`: maximum hydrofractured permeability [m^2]
+
+# Returns
+- `Float64`: face-specific lower resistance bound [Pa s / m^2]
+
+# Throws
+- `DomainError`: if `k0 < 0`, `phimin_val` is outside `[0, 1)`, or `pm0` is outside `(0, 1)`
+"""
+@inline function _hf_face_min_resistance(
+    r_base::Float64,
+    phi_face::Float64,
+    r_floor::Float64,
+    k0::Float64,
+    pm0::Float64,
+    phimin_val::Float64,
+    k_frac_max::Float64,
+)::Float64
+    k0 < 0.0 && throw(DomainError(k0, "Reference permeability must be non-negative"))
+    (isfinite(phimin_val) && 0.0 <= phimin_val < 1.0) ||
+        throw(DomainError(phimin_val, "phimin_val must be finite and in [0, 1)"))
+    (0.0 < pm0 < 1.0) || throw(DomainError(pm0, "phim0 must be in (0, 1)"))
+    (isfinite(phi_face) && isfinite(k0) && isfinite(k_frac_max)) || return Inf
+    phi_lo = min(phimin_val, 1.0 - 1.0e-6)
+    phi_eff = clamp(phi_face, phi_lo, 1.0 - 1.0e-6)
+    kphi_val = k0 > 0.0 ? max(0.0, kphi(k0, phi_eff; phim0=pm0)) : 0.0
+    if kphi_val > 0.0
+        k_hi = max(kphi_val, k_frac_max)
+        return max(r_base * (kphi_val / k_hi), r_floor)
+    end
+    return r_floor
+end
+
+"""
+    _hf_face_peff_from_u(u, k1, k2, pf_off) -> Float64
+
+Compute face Terzaghi effective pressure `0.5 * (pr1 + pr2 - pf1 - pf2)` [Pa] from the
+scaled solution vector `u`, converting each pressure component by `Kcont` before subtraction
+so branch classification matches `_fill_raw_hydrofracture_resistances!` bit-for-bit.
+
+# Arguments
+- `u`: hydromechanical solution vector
+- `k1`, `k2`: 0-based node block offsets for the two cells adjoining the face
+- `pf_off`: local offset of fluid pressure within each node block (`4` or `6`)
+
+# Returns
+- `Float64`: face effective pressure `Peff = Pr - Pf` [Pa]
+"""
+@inline function _hf_face_peff_from_u(
+    u::Vector{Float64}, k1::Int, k2::Int, pf_off::Int
+)::Float64
+    pr1 = u[k1 + 3] * Kcont
+    pr2 = u[k2 + 3] * Kcont
+    pf1 = u[k1 + pf_off] * Kcont
+    pf2 = u[k2 + pf_off] * Kcont
+    return 0.5 * (pr1 + pr2 - pf1 - pf2)
+end
+
+"""
+    _hydrofracture_dlnr_dPeff(r_base, Peff, sigma_t, phi_face; ...) -> Float64
+
+Exact analytical derivative `d(ln r_raw) / d(Peff)` [1/Pa] of `evaluate_hydrofracture_resistance`
+on open unsaturated Darcy faces. Clamps finite `phi_face` to `[phimin_val, 1 - 1e-6]` to match
+`evaluate_hydrofracture_resistance`, returns `0.0` on intact (`x <= 0`), saturated (`k_frac_max`
+or `r_floor`), non-positive `r_base`/`sigma_t`/`kappa_frac`/`gamma_frac`/`k_frac_max`, or
+non-finite inputs, and returns `0.0` if a sublinear exponent yields a non-finite onset value.
+
+# Arguments
+- `r_base`: baseline matrix Darcy resistance [Pa s / m^2]
+- `Peff`: Terzaghi effective pressure `Pr - Pf` [Pa] (negative in tension)
+- `sigma_t`: tensile strength [Pa]
+- `phi_face`: face porosity [-]
+- `kphim0`: reference matrix permeability (`nothing`, scalar, or vector) [m^2]
+- `phim0_val`: reference porosity for Kozeny-Carman permeability (`nothing` defaults to `0.01`) [-]
+- `phimin_val`: minimum porosity clamp (default `1.0e-4`) [-]
+- `kappa_frac`: hydrofracture permeability enhancement factor (default `1.0e3`) [-]
+- `gamma_frac`: hydrofracture power-law exponent (default `1.0`) [-]
+- `k_frac_max`: maximum hydrofractured permeability ceiling (default `1.0e-9`) [m^2]
+- `ramp_width`: C1 onset ramp half-width in normalized overpressure (default `0.0`) [-]
+- `rx_floor_prefactor`: minimum resistance floor prefactor `r_floor * k_frac_max` (default `1.0e-5`) [Pa s]
+
+# Returns
+- `Float64`: `d(ln r_raw) / d(Peff) >= 0` [1/Pa]
+
+# Throws
+- `DomainError`: if `ramp_width` is negative or non-finite, `kphim0` is empty or `< 0`, `phimin_val` is outside `[0, 1)`, or `phim0_val` is outside `(0, 1)`
+"""
+@inline function _hydrofracture_dlnr_dPeff(
+    r_base::Float64,
+    Peff::Float64,
+    sigma_t::Float64,
+    phi_face::Float64;
+    kphim0=nothing,
+    phim0_val=nothing,
+    phimin_val::Float64=1.0e-4,
+    kappa_frac::Float64=1.0e3,
+    gamma_frac::Float64=1.0,
+    k_frac_max::Float64=1.0e-9,
+    ramp_width::Float64=0.0,
+    rx_floor_prefactor::Float64=1.0e-5,
+)::Float64
+    (isfinite(ramp_width) && ramp_width >= 0.0) ||
+        throw(DomainError(ramp_width, "ramp_width must be finite and >= 0"))
+    (isfinite(phimin_val) && 0.0 <= phimin_val < 1.0) ||
+        throw(DomainError(phimin_val, "phimin_val must be finite and in [0, 1)"))
+    k0 = _hf_kphim0_scalar(kphim0)
+    k0 < 0.0 && throw(DomainError(k0, "Reference permeability must be non-negative"))
+    pm0 = phim0_val === nothing ? 0.01 : Float64(phim0_val)
+    (0.0 < pm0 < 1.0) || throw(DomainError(pm0, "phim0_val must be in (0, 1)"))
+    (
+        isfinite(r_base) &&
+        r_base > 0.0 &&
+        isfinite(Peff) &&
+        isfinite(sigma_t) &&
+        sigma_t > 0.0 &&
+        isfinite(phi_face) &&
+        isfinite(k0) &&
+        isfinite(pm0) &&
+        isfinite(kappa_frac) &&
+        kappa_frac > 0.0 &&
+        isfinite(gamma_frac) &&
+        gamma_frac > 0.0 &&
+        isfinite(k_frac_max) &&
+        k_frac_max > 0.0 &&
+        isfinite(rx_floor_prefactor) &&
+        rx_floor_prefactor >= 0.0
+    ) || return 0.0
+    x = (-Peff - sigma_t) / sigma_t
+    x > 0.0 || return 0.0
+    if ramp_width == 0.0 || x >= ramp_width
+        s = x - 0.5 * ramp_width
+        ds_dx = 1.0
+    else
+        s = (x * x) / (2.0 * ramp_width)
+        ds_dx = x / ramp_width
+    end
+    (isfinite(s) && s > 0.0) || return 0.0
+    sg = if gamma_frac == 1.0
+        s
+    elseif gamma_frac == 2.0
+        s * s
+    else
+        s^gamma_frac
+    end
+    ksg = kappa_frac * sg
+    (isfinite(ksg) && ksg > 0.0) || return 0.0
+    factor = 1.0 + ksg
+    isfinite(factor) || return 0.0
+    r_floor = rx_floor_prefactor / k_frac_max
+    phi_lo = min(phimin_val, 1.0 - 1.0e-6)
+    phi_eff = clamp(Float64(phi_face), phi_lo, 1.0 - 1.0e-6)
+    kphi_val = k0 > 0.0 ? max(0.0, kphi(k0, phi_eff; phim0=pm0)) : 0.0
+    if kphi_val > 0.0
+        k_hi = max(kphi_val, k_frac_max)
+        k_hi > kphi_val || return 0.0
+        k_enh = kphi_val * factor
+        k_enh >= k_hi && return 0.0
+        (r_base * (kphi_val / k_enh) <= r_floor) && return 0.0
+    else
+        (r_base / factor <= r_floor) && return 0.0
+    end
+    dsg_ds = if gamma_frac == 1.0
+        1.0
+    elseif gamma_frac == 2.0
+        2.0 * s
+    else
+        gamma_frac * s^(gamma_frac - 1.0)
+    end
+    dl = (kappa_frac * dsg_ds * ds_dx) / (sigma_t * factor)
+    return isfinite(dl) ? dl : 0.0
+end
+
+"""
+    _hf_newton_row_scales(L, u, R; dof_stride=1) -> Vector{Float64}
+
+Compute per-row equilibration scales `max(|R_i| + sum_j |L_ij| * ||u_dof(j)||_inf, eps(Float64))`
+using domain-wide peak magnitudes per interleaved DOF component (`dof_stride`), matching
+`_relative_lse_residual` so zero-crossings and homogeneous boundary rows stay well-scaled.
+Entries whose accumulated scale is non-finite are set to `Inf` so `_hf_newton_norms` rejects
+the state.
+
+# Arguments
+- `L`: sparse system matrix (`SparseMatrixCSC{Float64,Int64}`)
+- `u`: current solution vector (`AbstractVector{Float64}`)
+- `R`: right-hand-side vector (`AbstractVector{Float64}`)
+- `dof_stride`: interleaved degrees of freedom per grid node (`1`, `4`, or `6`; default `1`)
+
+# Returns
+- `Vector{Float64}`: per-row positive scale factors (or `Inf` on non-finite row scales)
+
+# Throws
+- `DimensionMismatch`: if `size(L, 1) != length(R)` or `size(L, 2) != length(u)`
+"""
+function _hf_newton_row_scales(
+    L::SparseMatrixCSC{Float64,Int64},
+    u::AbstractVector{Float64},
+    R::AbstractVector{Float64};
+    dof_stride::Int=1,
+)::Vector{Float64}
+    n = length(R)
+    (size(L, 1) == n && size(L, 2) == length(u)) || throw(
+        DimensionMismatch(
+            "L size $(size(L)) does not match u length $(length(u)) and R length $n"
+        ),
+    )
+    eff_stride = (dof_stride >= 1 && mod(length(u), dof_stride) == 0) ? dof_stride : 1
+    u_max = zeros(Float64, eff_stride)
+    @inbounds for col in 1:length(u)
+        au = abs(u[col])
+        c = ((col - 1) % eff_stride) + 1
+        (!isfinite(au) || au > u_max[c]) && (u_max[c] = au)
+    end
+    row_s = Vector{Float64}(undef, n)
+    @inbounds for i in 1:n
+        row_s[i] = abs(R[i])
+    end
+    @inbounds for col in 1:size(L, 2)
+        sc = u_max[((col - 1) % eff_stride) + 1]
+        for p in L.colptr[col]:(L.colptr[col + 1] - 1)
+            row_s[L.rowval[p]] += abs(L.nzval[p]) * sc
+        end
+    end
+    @inbounds for i in 1:n
+        s = row_s[i]
+        row_s[i] = isfinite(s) ? max(s, eps(Float64)) : Inf
+    end
+    return row_s
+end
+
+"""
+    _hf_newton_norms(r, row_s) -> Tuple{Float64,Float64}
+
+Compute equilibrated Euclidean and infinity norms `(||r ./ row_s||_2, ||r ./ row_s||_inf)`,
+scaled by `rinf` to prevent squaring overflow and underflow for normal-range ratios.
+
+# Arguments
+- `r`: residual vector
+- `row_s`: per-row strictly positive finite scale vector
+
+# Returns
+- `Tuple{Float64,Float64}`: `(rn_l2, rn_inf)`, or `(Inf, Inf)` if any residual entry is non-finite or any scale is non-finite or non-positive
+
+# Throws
+- `DimensionMismatch`: if `length(r) != length(row_s)`
+"""
+function _hf_newton_norms(
+    r::AbstractVector{Float64}, row_s::AbstractVector{Float64}
+)::Tuple{Float64,Float64}
+    length(r) == length(row_s) || throw(
+        DimensionMismatch(
+            "r length $(length(r)) does not match row_s length $(length(row_s))"
+        ),
+    )
+    rinf = 0.0
+    @inbounds for i in eachindex(r, row_s)
+        ri = r[i]
+        si = row_s[i]
+        (isfinite(ri) && isfinite(si) && si > 0.0) || return (Inf, Inf)
+        v = abs(ri) / si
+        isfinite(v) || return (Inf, Inf)
+        v > rinf && (rinf = v)
+    end
+    rinf == 0.0 && return (0.0, 0.0)
+    s2 = 0.0
+    @inbounds for i in eachindex(r, row_s)
+        w = (abs(r[i]) / row_s[i]) / rinf
+        s2 += w * w
+    end
+    return (rinf * sqrt(s2), rinf)
+end
+
+"""
+    _hf_resistances_valid_cfg(rx_m, ry_m, g, cfg, r_floor; dry_nodes=nothing) -> Bool
+
+Return `true` when every active non-dry internal Darcy face has a finite strictly positive
+baseline resistance `RX`/`RY` and a candidate resistance within its inclusive constitutive
+bounds `[r_min, max(R0, r_min)]`, where `r_min` enforces both `r_floor` and `k_frac_max`.
+
+# Arguments
+- `rx_m`, `ry_m`: candidate resistance matrices to validate [Pa s / m^2]
+- `g`: grid arrays supplying `RX`, `RY`, `PHIX`, `PHIY`
+- `cfg`: simulation configuration
+- `r_floor`: global minimum hydrofractured resistance [Pa s / m^2]
+- `dry_nodes`: optional P-node dry-material mask
+
+# Returns
+- `Bool`
+
+# Throws
+- `DimensionMismatch`: if `rx_m`, `ry_m`, `g.RY`, `g.PHIX`, `g.PHIY`, or `dry_nodes` do not match `size(g.RX)`
+"""
+function _hf_resistances_valid_cfg(
+    rx_m::AbstractMatrix{Float64},
+    ry_m::AbstractMatrix{Float64},
+    g,
+    cfg::SimulationConfig,
+    r_floor::Float64;
+    dry_nodes=nothing,
+)::Bool
+    sz = size(g.RX)
+    (
+        size(rx_m) == sz &&
+        size(ry_m) == sz &&
+        size(g.RY) == sz &&
+        size(g.PHIX) == sz &&
+        size(g.PHIY) == sz &&
+        (dry_nodes === nothing || size(dry_nodes) == sz)
+    ) || throw(
+        DimensionMismatch(
+            "resistance, porosity, and dry mask matrices must match size $sz"
+        ),
+    )
+    po = cfg.poroelasticity
+    k0 = _hf_kphim0_scalar(cfg.materials.kphim0)
+    pm0 = Float64(cfg.thermodynamics.phim0)
+    phimin_val = Float64(po.phimin)
+    k_frac_max = Float64(po.k_frac_max)
+    Ny1, Nx1 = sz
+    ix, jx, iy, jy = active_darcy_face_ranges(Ny1, Nx1)
+    @inbounds for j in jx, i in ix
+        if _dry_face(dry_nodes, i, j, i, j + 1)
+            isfinite(rx_m[i, j]) || return false
+            continue
+        end
+        r0 = g.RX[i, j]
+        (isfinite(r0) && r0 > 0.0) || return false
+        rv = rx_m[i, j]
+        r_min = _hf_face_min_resistance(
+            r0, g.PHIX[i, j], r_floor, k0, pm0, phimin_val, k_frac_max
+        )
+        hi = max(r0, r_min)
+        (isfinite(r_min) && isfinite(rv) && rv > 0.0 && rv >= r_min && rv <= hi) ||
+            return false
+    end
+    @inbounds for j in jy, i in iy
+        if _dry_face(dry_nodes, i, j, i + 1, j)
+            isfinite(ry_m[i, j]) || return false
+            continue
+        end
+        r0 = g.RY[i, j]
+        (isfinite(r0) && r0 > 0.0) || return false
+        rv = ry_m[i, j]
+        r_min = _hf_face_min_resistance(
+            r0, g.PHIY[i, j], r_floor, k0, pm0, phimin_val, k_frac_max
+        )
+        hi = max(r0, r_min)
+        (isfinite(r_min) && isfinite(rv) && rv > 0.0 && rv >= r_min && rv <= hi) ||
+            return false
+    end
+    return true
+end
+
+"""
+    _hf_resistances_valid(rx_m, ry_m, ctx) -> Bool
+
+Return `true` when every active non-dry internal Darcy face has a finite strictly positive
+baseline resistance `RX`/`RY` and a candidate resistance within its inclusive constitutive
+bounds `[r_min, max(R0, r_min)]`, where `r_min` enforces both `r_floor` and `k_frac_max`.
+
+# Arguments
+- `rx_m`, `ry_m`: candidate resistance matrices to validate [Pa s / m^2]
+- `ctx`: monolithic Newton context named tuple
+
+# Returns
+- `Bool`
+"""
+function _hf_resistances_valid(
+    rx_m::AbstractMatrix{Float64}, ry_m::AbstractMatrix{Float64}, ctx
+)::Bool
+    return _hf_resistances_valid_cfg(
+        rx_m, ry_m, ctx.state.grids, ctx.cfg, ctx.r_floor; dry_nodes=ctx.dry_nodes
+    )
+end
+
+"""
+    _clamp_hf_resistances_cfg!(rx_m, ry_m, g, cfg, r_floor; dry_nodes=nothing) -> Nothing
+
+Clamp finite positive active non-dry internal Darcy face resistances into their inclusive
+constitutive bounds `[r_min, max(R0, r_min)]`, enforcing both `r_floor` and `k_frac_max`.
+Non-finite or non-positive entries are left untouched so downstream validation rejects them.
+
+# Arguments
+- `rx_m`, `ry_m`: face resistance matrices updated in-place [Pa s / m^2]
+- `g`: grid arrays supplying `RX`, `RY`, `PHIX`, `PHIY`
+- `cfg`: simulation configuration
+- `r_floor`: global minimum hydrofractured resistance [Pa s / m^2]
+- `dry_nodes`: optional P-node dry-material mask
+
+# Returns
+- `nothing`
+
+# Throws
+- `DimensionMismatch`: if `rx_m`, `ry_m`, `g.RY`, `g.PHIX`, `g.PHIY`, or `dry_nodes` do not match `size(g.RX)`
+"""
+function _clamp_hf_resistances_cfg!(
+    rx_m::AbstractMatrix{Float64},
+    ry_m::AbstractMatrix{Float64},
+    g,
+    cfg::SimulationConfig,
+    r_floor::Float64;
+    dry_nodes=nothing,
+)::Nothing
+    sz = size(g.RX)
+    (
+        size(rx_m) == sz &&
+        size(ry_m) == sz &&
+        size(g.RY) == sz &&
+        size(g.PHIX) == sz &&
+        size(g.PHIY) == sz &&
+        (dry_nodes === nothing || size(dry_nodes) == sz)
+    ) || throw(
+        DimensionMismatch(
+            "resistance, porosity, and dry mask matrices must match size $sz"
+        ),
+    )
+    po = cfg.poroelasticity
+    k0 = _hf_kphim0_scalar(cfg.materials.kphim0)
+    pm0 = Float64(cfg.thermodynamics.phim0)
+    phimin_val = Float64(po.phimin)
+    k_frac_max = Float64(po.k_frac_max)
+    Ny1, Nx1 = sz
+    ix, jx, iy, jy = active_darcy_face_ranges(Ny1, Nx1)
+    @inbounds for j in jx, i in ix
+        _dry_face(dry_nodes, i, j, i, j + 1) && continue
+        r0 = g.RX[i, j]
+        (isfinite(r0) && r0 > 0.0) || continue
+        rv = rx_m[i, j]
+        (isfinite(rv) && rv > 0.0) || continue
+        r_min = _hf_face_min_resistance(
+            r0, g.PHIX[i, j], r_floor, k0, pm0, phimin_val, k_frac_max
+        )
+        isfinite(r_min) && (rx_m[i, j] = clamp(rv, r_min, max(r0, r_min)))
+    end
+    @inbounds for j in jy, i in iy
+        _dry_face(dry_nodes, i, j, i + 1, j) && continue
+        r0 = g.RY[i, j]
+        (isfinite(r0) && r0 > 0.0) || continue
+        rv = ry_m[i, j]
+        (isfinite(rv) && rv > 0.0) || continue
+        r_min = _hf_face_min_resistance(
+            r0, g.PHIY[i, j], r_floor, k0, pm0, phimin_val, k_frac_max
+        )
+        isfinite(r_min) && (ry_m[i, j] = clamp(rv, r_min, max(r0, r_min)))
+    end
+    return nothing
+end
+
+"""
+    _clamp_hf_face_resistances!(rx_m, ry_m, ctx) -> Nothing
+
+Clamp finite positive active non-dry internal Darcy face resistances into their inclusive
+constitutive bounds `[r_min, max(R0, r_min)]`, enforcing both `r_floor` and `k_frac_max`.
+
+# Arguments
+- `rx_m`, `ry_m`: face resistance matrices updated in-place [Pa s / m^2]
+- `ctx`: monolithic Newton context named tuple
+
+# Returns
+- `nothing`
+"""
+function _clamp_hf_face_resistances!(
+    rx_m::AbstractMatrix{Float64}, ry_m::AbstractMatrix{Float64}, ctx
+)::Nothing
+    return _clamp_hf_resistances_cfg!(
+        rx_m, ry_m, ctx.state.grids, ctx.cfg, ctx.r_floor; dry_nodes=ctx.dry_nodes
+    )
+end
+
+"""
+    _hf_newton_dlnR(rx_raw, ry_raw, rx_cur, ry_cur, ctx) -> Float64
+
+Compute `max |log(r_raw) - log(r_cur)|` over active non-dry internal Darcy faces, returning
+`Inf` if any active non-dry face has non-finite or non-positive baseline, candidate, or
+raw resistance.
+
+# Arguments
+- `rx_raw`, `ry_raw`: raw constitutive face resistances [Pa s / m^2]
+- `rx_cur`, `ry_cur`: effective candidate face resistances [Pa s / m^2]
+- `ctx`: monolithic Newton context named tuple
+
+# Returns
+- `Float64`: maximum active non-dry log-resistance mismatch (or `Inf` on invalid values)
+
+# Throws
+- `DimensionMismatch`: if resistance or dry mask matrices do not match `size(ctx.state.grids.RX)`
+"""
+function _hf_newton_dlnR(
+    rx_raw::AbstractMatrix{Float64},
+    ry_raw::AbstractMatrix{Float64},
+    rx_cur::AbstractMatrix{Float64},
+    ry_cur::AbstractMatrix{Float64},
+    ctx,
+)::Float64
+    g = ctx.state.grids
+    dry_nodes = ctx.dry_nodes
+    sz = size(g.RX)
+    (
+        size(rx_raw) == sz &&
+        size(ry_raw) == sz &&
+        size(rx_cur) == sz &&
+        size(ry_cur) == sz &&
+        size(g.RY) == sz &&
+        (dry_nodes === nothing || size(dry_nodes) == sz)
+    ) || throw(DimensionMismatch("resistance and dry mask matrices must match size $sz"))
+    dmax = 0.0
+    @inbounds for j in ctx.jx, i in ctx.ix
+        _dry_face(dry_nodes, i, j, i, j + 1) && continue
+        r0 = g.RX[i, j]
+        rc = rx_cur[i, j]
+        rr = rx_raw[i, j]
+        (
+            isfinite(r0) && r0 > 0.0 && isfinite(rc) && rc > 0.0 && isfinite(rr) && rr > 0.0
+        ) || return Inf
+        d = abs(_stable_log_ratio(rr, rc))
+        d > dmax && (dmax = d)
+    end
+    @inbounds for j in ctx.jy, i in ctx.iy
+        _dry_face(dry_nodes, i, j, i + 1, j) && continue
+        r0 = g.RY[i, j]
+        rc = ry_cur[i, j]
+        rr = ry_raw[i, j]
+        (
+            isfinite(r0) && r0 > 0.0 && isfinite(rc) && rc > 0.0 && isfinite(rr) && rr > 0.0
+        ) || return Inf
+        d = abs(_stable_log_ratio(rr, rc))
+        d > dmax && (dmax = d)
+    end
+    return dmax
+end
+
+"""
+    _assemble_hm_for_hf_newton!(state, coords, cfg, ws, cur_betasolid, cur_betafluid, dry_nodes) -> SparseMatrixCSC{Float64,Int64}
+
+Assemble the hydromechanical linear system using precomputed `(hm.rx_eff, hm.ry_eff)` and
+frozen presolve pressures `(hm.pr_presolve, hm.pf_presolve)` for surface venting consistency.
+
+# Arguments
+- `state`, `coords`, `cfg`, `ws`: simulation state, coordinates, config, and workspaces
+- `cur_betasolid`, `cur_betafluid`: active solid and fluid compressibilities [1/Pa]
+- `dry_nodes`: optional P-node dry-material mask
+
+# Returns
+- `SparseMatrixCSC{Float64,Int64}`: assembled system matrix `L`
+"""
+function _assemble_hm_for_hf_newton!(
+    state::SimulationState,
+    coords::GridCoordinates,
+    cfg::SimulationConfig,
+    ws::SimulationWorkspaces,
+    cur_betasolid::Float64,
+    cur_betafluid::Float64,
+    dry_nodes,
+)::SparseMatrixCSC{Float64,Int64}
+    g = state.grids
+    hm = ws.hydromech
+    po = cfg.poroelasticity
+    if hm.dof_per_node == 4
+        return assemble_hydromechanical_4var_lse!(
+            g.ETA,
+            g.ETAP,
+            g.GGG,
+            g.GGGP,
+            g.SXY0,
+            g.SXX0,
+            g.RHOX,
+            g.RHOY,
+            g.RHOFX,
+            g.RHOFY,
+            g.RX,
+            g.RY,
+            g.ETAPHI,
+            g.BETAPHI,
+            g.PHI,
+            g.gx,
+            g.gy,
+            g.pr0,
+            g.pf0,
+            g.DMP,
+            state.dt,
+            ws.R;
+            coords=coords,
+            betasolid=cur_betasolid,
+            betafluid=cur_betafluid,
+            phimin=po.phimin,
+            phimax=po.phimax,
+            hydrofracture=po.hydrofracture,
+            pr=hm.pr_presolve,
+            pf=hm.pf_presolve,
+            TEN=g.TEN,
+            KX=g.KX,
+            KY=g.KY,
+            PHIX=g.PHIX,
+            PHIY=g.PHIY,
+            kphim0=cfg.materials.kphim0,
+            phim0_val=cfg.thermodynamics.phim0,
+            kappa_frac=po.kappa_frac,
+            gamma_frac=po.gamma_frac,
+            k_frac_max=po.k_frac_max,
+            ramp_width=po.ramp_width,
+            theta_frac=po.theta_frac,
+            rx_floor_prefactor=po.rx_floor_prefactor,
+            rx_eff_prev=hm.rx_eff_prev,
+            ry_eff_prev=hm.ry_eff_prev,
+            rx_eff_out=hm.rx_eff,
+            ry_eff_out=hm.ry_eff,
+            use_precomputed_r_eff=true,
+            L=hm.L,
+            venting=cfg.venting.active,
+            venting_mode=cfg.venting.mode,
+            k_vent=cfg.venting.k_vent,
+            conductance_factor=cfg.venting.conductance_factor,
+            ice_sealing=cfg.venting.ice_sealing,
+            t_freeze=effective_venting_freeze_temperature(cfg),
+            dt_seal=cfg.venting.dt_seal,
+            k_seal_min_ratio=cfg.venting.k_seal_min_ratio,
+            rplanet=state.accumulators.rplanet,
+            xcenter=state.accumulators.xcenter,
+            ycenter=state.accumulators.ycenter,
+            spherical_flow=cfg.geometry.spherical_flow,
+            S330=cfg.geometry.spherical_flow ? g.S330 : nothing,
+            P_amb=state.accumulators.P_amb,
+            venting_species=cfg.venting.species,
+            tk=g.tk1,
+            eta_fluid_surf=cfg.materials.etafluidmm[2],
+            L_sub=cfg.venting.L_sublimation,
+            S_vent_out=g.S_vent_grid,
+            DQPF=g.DQPF,
+            fluid_overpressure_coupling=cfg.reaction.fluid_overpressure_coupling,
+            psurface=cfg.geometry.psurface,
+            workspace=hm,
+            dry_nodes=dry_nodes,
+        )
+    else
+        return assemble_hydromechanical_lse!(
+            g.ETA,
+            g.ETAP,
+            g.GGG,
+            g.GGGP,
+            g.SXY0,
+            g.SXX0,
+            g.RHOX,
+            g.RHOY,
+            g.RHOFX,
+            g.RHOFY,
+            g.RX,
+            g.RY,
+            g.ETAPHI,
+            g.BETAPHI,
+            g.PHI,
+            g.gx,
+            g.gy,
+            g.pr0,
+            g.pf0,
+            g.DMP,
+            state.dt,
+            ws.R;
+            coords=coords,
+            betasolid=cur_betasolid,
+            betafluid=cur_betafluid,
+            phimin=po.phimin,
+            phimax=po.phimax,
+            hydrofracture=po.hydrofracture,
+            pr=hm.pr_presolve,
+            pf=hm.pf_presolve,
+            TEN=g.TEN,
+            KX=g.KX,
+            KY=g.KY,
+            PHIX=g.PHIX,
+            PHIY=g.PHIY,
+            kphim0=cfg.materials.kphim0,
+            phim0_val=cfg.thermodynamics.phim0,
+            kappa_frac=po.kappa_frac,
+            gamma_frac=po.gamma_frac,
+            k_frac_max=po.k_frac_max,
+            ramp_width=po.ramp_width,
+            theta_frac=po.theta_frac,
+            rx_floor_prefactor=po.rx_floor_prefactor,
+            rx_eff_prev=hm.rx_eff_prev,
+            ry_eff_prev=hm.ry_eff_prev,
+            rx_eff_out=hm.rx_eff,
+            ry_eff_out=hm.ry_eff,
+            use_precomputed_r_eff=true,
+            L=hm.L,
+            venting=cfg.venting.active,
+            venting_mode=cfg.venting.mode,
+            k_vent=cfg.venting.k_vent,
+            conductance_factor=cfg.venting.conductance_factor,
+            ice_sealing=cfg.venting.ice_sealing,
+            t_freeze=effective_venting_freeze_temperature(cfg),
+            dt_seal=cfg.venting.dt_seal,
+            k_seal_min_ratio=cfg.venting.k_seal_min_ratio,
+            rplanet=state.accumulators.rplanet,
+            xcenter=state.accumulators.xcenter,
+            ycenter=state.accumulators.ycenter,
+            spherical_flow=cfg.geometry.spherical_flow,
+            S330=cfg.geometry.spherical_flow ? g.S330 : nothing,
+            P_amb=state.accumulators.P_amb,
+            venting_species=cfg.venting.species,
+            tk=g.tk1,
+            eta_fluid_surf=cfg.materials.etafluidmm[2],
+            L_sub=cfg.venting.L_sublimation,
+            S_vent_out=g.S_vent_grid,
+            DQPF=g.DQPF,
+            fluid_overpressure_coupling=cfg.reaction.fluid_overpressure_coupling,
+            psurface=cfg.geometry.psurface,
+            workspace=hm,
+            dry_nodes=dry_nodes,
+        )
+    end
+end
+
+"""
+    _assemble_hf_jacobian_4var!(rhs_out, dz_raw_x, dz_raw_y, dl_x, dl_y, u, state, coords, cfg, ws; dry_nodes=nothing, include_dz_rhs=false) -> SparseMatrixCSC{Float64,Int64}
+
+Assemble the exact sparse hydrofracture Jacobian `J_hf = -F_z * G_u` and optional Schur RHS
+correction `-F_z * dz_raw` for the condensed 4-variable formulation (`darcy_elimination=true`).
+
+# Arguments
+- `rhs_out`: RHS vector initialized to `-r_F`, incremented in-place when `include_dz_rhs=true`
+- `dz_raw_x`, `dz_raw_y`: face log-resistance mismatch buffers `ln(r_raw / r_cur)`, overwritten
+- `dl_x`, `dl_y`: face log-resistance derivative buffers `d(ln r_raw)/d(Peff)`, overwritten
+- `u`: current 4-variable solution vector
+- `state`, `coords`, `cfg`, `ws`: simulation state, coordinates, configuration, and workspaces
+- `dry_nodes`: optional P-node dry-material mask
+- `include_dz_rhs`: when `true`, add `-F_z * dz_raw` into `rhs_out` independently of `dl`
+
+# Returns
+- `SparseMatrixCSC{Float64,Int64}`: sparse Jacobian contribution `J_hf`
+"""
+function _assemble_hf_jacobian_4var!(
+    rhs_out::Vector{Float64},
+    dz_raw_x::Matrix{Float64},
+    dz_raw_y::Matrix{Float64},
+    dl_x::Matrix{Float64},
+    dl_y::Matrix{Float64},
+    u::Vector{Float64},
+    state::SimulationState,
+    coords::GridCoordinates,
+    cfg::SimulationConfig,
+    ws::SimulationWorkspaces;
+    dry_nodes=nothing,
+    include_dz_rhs::Bool=false,
+)::SparseMatrixCSC{Float64,Int64}
+    g = state.grids
+    hm = ws.hydromech
+    po = cfg.poroelasticity
+    Nx1, Ny1 = coords.Nx1, coords.Ny1
+    Nx_val, Ny_val = coords.Nx, coords.Ny
+    inv_dx, inv_dy = 1.0 / coords.dx, 1.0 / coords.dy
+    spherical_flow = cfg.geometry.spherical_flow
+    xc_val = Float64(state.accumulators.xcenter)
+    yc_val = Float64(state.accumulators.ycenter)
+    n_u = length(u)
+    I_idx = Int[]
+    J_idx = Int[]
+    V_val = Float64[]
+    sizehint!(I_idx, 1024)
+    sizehint!(J_idx, 1024)
+    sizehint!(V_val, 1024)
+    @inline is_int_pf(i::Int, j::Int) =
+        (2 < i < Ny_val) && (2 < j < Nx_val) && !_dry_node(dry_nodes, i, j)
+    @inline function push_face!(row::Int, coeff::Float64, k1::Int, k2::Int)
+        c = 0.5 * Kcont * coeff
+        push!(I_idx, row)
+        push!(J_idx, k1 + 3)
+        push!(V_val, c)
+        push!(I_idx, row)
+        push!(J_idx, k2 + 3)
+        push!(V_val, c)
+        push!(I_idx, row)
+        push!(J_idx, k1 + 4)
+        push!(V_val, -c)
+        push!(I_idx, row)
+        push!(J_idx, k2 + 4)
+        push!(V_val, -c)
+        return nothing
+    end
+    ix_rng, jx_rng, iy_rng, jy_rng = active_darcy_face_ranges(Ny1, Nx1)
+    @inbounds for j in jx_rng, i in ix_rng
+        _dry_face(dry_nodes, i, j, i, j + 1) && continue
+        k_L = ((j - 1) * Ny1 + (i - 1)) * 4
+        k_R = (j * Ny1 + (i - 1)) * 4
+        Peff = _hf_face_peff_from_u(u, k_L, k_R, 4)
+        st = 0.5 * (g.TEN[i, j] + g.TEN[i - 1, j])
+        r_raw = evaluate_hydrofracture_resistance(
+            g.RX[i, j],
+            Peff,
+            st,
+            g.PHIX[i, j];
+            kphim0=cfg.materials.kphim0,
+            phim0_val=cfg.thermodynamics.phim0,
+            phimin_val=po.phimin,
+            kappa_frac=po.kappa_frac,
+            gamma_frac=po.gamma_frac,
+            k_frac_max=po.k_frac_max,
+            ramp_width=po.ramp_width,
+            rx_floor_prefactor=po.rx_floor_prefactor,
+        )
+        dl = _hydrofracture_dlnr_dPeff(
+            g.RX[i, j],
+            Peff,
+            st,
+            g.PHIX[i, j];
+            kphim0=cfg.materials.kphim0,
+            phim0_val=cfg.thermodynamics.phim0,
+            phimin_val=po.phimin,
+            kappa_frac=po.kappa_frac,
+            gamma_frac=po.gamma_frac,
+            k_frac_max=po.k_frac_max,
+            ramp_width=po.ramp_width,
+            rx_floor_prefactor=po.rx_floor_prefactor,
+        )
+        r_cur = hm.rx_eff[i, j]
+        dz = if (isfinite(r_raw) && r_raw > 0.0 && isfinite(r_cur) && r_cur > 0.0)
+            _stable_log_ratio(r_raw, r_cur)
+        else
+            0.0
+        end
+        dz_raw_x[i, j] = dz
+        dl_x[i, j] = dl
+        need_rhs = include_dz_rhs && dz != 0.0
+        (dl == 0.0 && !need_rhs) && continue
+        qx =
+            (g.RHOFX[i, j] * g.gx[i, j] - Kcont * inv_dx * (u[k_R + 4] - u[k_L + 4])) /
+            r_cur
+        if is_int_pf(i, j)
+            _, mE, _, _ = _continuity_face_weights(
+                i, j, coords, spherical_flow, xc_val, yc_val
+            )
+            need_rhs && (rhs_out[k_L + 4] += mE * inv_dx * qx * dz)
+            dl != 0.0 && push_face!(k_L + 4, -mE * inv_dx * qx * dl, k_L, k_R)
+        end
+        if is_int_pf(i, j + 1)
+            mW, _, _, _ = _continuity_face_weights(
+                i, j + 1, coords, spherical_flow, xc_val, yc_val
+            )
+            need_rhs && (rhs_out[k_R + 4] -= mW * inv_dx * qx * dz)
+            dl != 0.0 && push_face!(k_R + 4, +mW * inv_dx * qx * dl, k_L, k_R)
+        end
+    end
+    @inbounds for j in jy_rng, i in iy_rng
+        _dry_face(dry_nodes, i, j, i + 1, j) && continue
+        k_T = ((j - 1) * Ny1 + (i - 1)) * 4
+        k_B = ((j - 1) * Ny1 + i) * 4
+        Peff = _hf_face_peff_from_u(u, k_T, k_B, 4)
+        st = 0.5 * (g.TEN[i, j] + g.TEN[i, j - 1])
+        r_raw = evaluate_hydrofracture_resistance(
+            g.RY[i, j],
+            Peff,
+            st,
+            g.PHIY[i, j];
+            kphim0=cfg.materials.kphim0,
+            phim0_val=cfg.thermodynamics.phim0,
+            phimin_val=po.phimin,
+            kappa_frac=po.kappa_frac,
+            gamma_frac=po.gamma_frac,
+            k_frac_max=po.k_frac_max,
+            ramp_width=po.ramp_width,
+            rx_floor_prefactor=po.rx_floor_prefactor,
+        )
+        dl = _hydrofracture_dlnr_dPeff(
+            g.RY[i, j],
+            Peff,
+            st,
+            g.PHIY[i, j];
+            kphim0=cfg.materials.kphim0,
+            phim0_val=cfg.thermodynamics.phim0,
+            phimin_val=po.phimin,
+            kappa_frac=po.kappa_frac,
+            gamma_frac=po.gamma_frac,
+            k_frac_max=po.k_frac_max,
+            ramp_width=po.ramp_width,
+            rx_floor_prefactor=po.rx_floor_prefactor,
+        )
+        r_cur = hm.ry_eff[i, j]
+        dz = if (isfinite(r_raw) && r_raw > 0.0 && isfinite(r_cur) && r_cur > 0.0)
+            _stable_log_ratio(r_raw, r_cur)
+        else
+            0.0
+        end
+        dz_raw_y[i, j] = dz
+        dl_y[i, j] = dl
+        need_rhs = include_dz_rhs && dz != 0.0
+        (dl == 0.0 && !need_rhs) && continue
+        qy =
+            (g.RHOFY[i, j] * g.gy[i, j] - Kcont * inv_dy * (u[k_B + 4] - u[k_T + 4])) /
+            r_cur
+        if is_int_pf(i, j)
+            _, _, _, mS = _continuity_face_weights(
+                i, j, coords, spherical_flow, xc_val, yc_val
+            )
+            need_rhs && (rhs_out[k_T + 4] += mS * inv_dy * qy * dz)
+            dl != 0.0 && push_face!(k_T + 4, -mS * inv_dy * qy * dl, k_T, k_B)
+        end
+        if is_int_pf(i + 1, j)
+            _, _, mN, _ = _continuity_face_weights(
+                i + 1, j, coords, spherical_flow, xc_val, yc_val
+            )
+            need_rhs && (rhs_out[k_B + 4] -= mN * inv_dy * qy * dz)
+            dl != 0.0 && push_face!(k_B + 4, +mN * inv_dy * qy * dl, k_T, k_B)
+        end
+    end
+    return sparse(I_idx, J_idx, V_val, n_u, n_u)
+end
+
+"""
+    _assemble_hf_jacobian_6var!(rhs_out, dz_raw_x, dz_raw_y, dl_x, dl_y, u, state, coords, cfg, ws; dry_nodes=nothing, include_dz_rhs=false) -> SparseMatrixCSC{Float64,Int64}
+
+Assemble the exact sparse hydrofracture Jacobian `J_hf = -F_z * G_u` and optional Schur RHS
+correction `-F_z * dz_raw` for the full 6-variable formulation (`darcy_elimination=false`).
+
+# Arguments
+- `rhs_out`: RHS vector initialized to `-r_F`, incremented in-place when `include_dz_rhs=true`
+- `dz_raw_x`, `dz_raw_y`: face log-resistance mismatch buffers `ln(r_raw / r_cur)`, overwritten
+- `dl_x`, `dl_y`: face log-resistance derivative buffers `d(ln r_raw)/d(Peff)`, overwritten
+- `u`: current 6-variable solution vector
+- `state`, `coords`, `cfg`, `ws`: simulation state, coordinates, configuration, and workspaces
+- `dry_nodes`: optional P-node dry-material mask
+- `include_dz_rhs`: when `true`, add `-F_z * dz_raw` into `rhs_out` independently of `dl`
+
+# Returns
+- `SparseMatrixCSC{Float64,Int64}`: sparse Jacobian contribution `J_hf`
+"""
+function _assemble_hf_jacobian_6var!(
+    rhs_out::Vector{Float64},
+    dz_raw_x::Matrix{Float64},
+    dz_raw_y::Matrix{Float64},
+    dl_x::Matrix{Float64},
+    dl_y::Matrix{Float64},
+    u::Vector{Float64},
+    state::SimulationState,
+    coords::GridCoordinates,
+    cfg::SimulationConfig,
+    ws::SimulationWorkspaces;
+    dry_nodes=nothing,
+    include_dz_rhs::Bool=false,
+)::SparseMatrixCSC{Float64,Int64}
+    g = state.grids
+    hm = ws.hydromech
+    po = cfg.poroelasticity
+    Nx1, Ny1 = coords.Nx1, coords.Ny1
+    n_u = length(u)
+    I_idx = Int[]
+    J_idx = Int[]
+    V_val = Float64[]
+    sizehint!(I_idx, 1024)
+    sizehint!(J_idx, 1024)
+    sizehint!(V_val, 1024)
+    @inline function push_face6!(row::Int, coeff::Float64, k1::Int, k2::Int)
+        c = 0.5 * Kcont * coeff
+        push!(I_idx, row)
+        push!(J_idx, k1 + 3)
+        push!(V_val, c)
+        push!(I_idx, row)
+        push!(J_idx, k2 + 3)
+        push!(V_val, c)
+        push!(I_idx, row)
+        push!(J_idx, k1 + 6)
+        push!(V_val, -c)
+        push!(I_idx, row)
+        push!(J_idx, k2 + 6)
+        push!(V_val, -c)
+        return nothing
+    end
+    ix_rng, jx_rng, iy_rng, jy_rng = active_darcy_face_ranges(Ny1, Nx1)
+    @inbounds for j in jx_rng, i in ix_rng
+        _dry_face(dry_nodes, i, j, i, j + 1) && continue
+        k_L = ((j - 1) * Ny1 + (i - 1)) * 6
+        k_R = (j * Ny1 + (i - 1)) * 6
+        Peff = _hf_face_peff_from_u(u, k_L, k_R, 6)
+        st = 0.5 * (g.TEN[i, j] + g.TEN[i - 1, j])
+        r_raw = evaluate_hydrofracture_resistance(
+            g.RX[i, j],
+            Peff,
+            st,
+            g.PHIX[i, j];
+            kphim0=cfg.materials.kphim0,
+            phim0_val=cfg.thermodynamics.phim0,
+            phimin_val=po.phimin,
+            kappa_frac=po.kappa_frac,
+            gamma_frac=po.gamma_frac,
+            k_frac_max=po.k_frac_max,
+            ramp_width=po.ramp_width,
+            rx_floor_prefactor=po.rx_floor_prefactor,
+        )
+        dl = _hydrofracture_dlnr_dPeff(
+            g.RX[i, j],
+            Peff,
+            st,
+            g.PHIX[i, j];
+            kphim0=cfg.materials.kphim0,
+            phim0_val=cfg.thermodynamics.phim0,
+            phimin_val=po.phimin,
+            kappa_frac=po.kappa_frac,
+            gamma_frac=po.gamma_frac,
+            k_frac_max=po.k_frac_max,
+            ramp_width=po.ramp_width,
+            rx_floor_prefactor=po.rx_floor_prefactor,
+        )
+        r_cur = hm.rx_eff[i, j]
+        dz = if (isfinite(r_raw) && r_raw > 0.0 && isfinite(r_cur) && r_cur > 0.0)
+            _stable_log_ratio(r_raw, r_cur)
+        else
+            0.0
+        end
+        dz_raw_x[i, j] = dz
+        dl_x[i, j] = dl
+        need_rhs = include_dz_rhs && dz != 0.0
+        (dl == 0.0 && !need_rhs) && continue
+        kqx = k_L + 4
+        rqx = r_cur * u[kqx]
+        need_rhs && (rhs_out[kqx] -= rqx * dz)
+        dl != 0.0 && push_face6!(kqx, rqx * dl, k_L, k_R)
+    end
+    @inbounds for j in jy_rng, i in iy_rng
+        _dry_face(dry_nodes, i, j, i + 1, j) && continue
+        k_T = ((j - 1) * Ny1 + (i - 1)) * 6
+        k_B = ((j - 1) * Ny1 + i) * 6
+        Peff = _hf_face_peff_from_u(u, k_T, k_B, 6)
+        st = 0.5 * (g.TEN[i, j] + g.TEN[i, j - 1])
+        r_raw = evaluate_hydrofracture_resistance(
+            g.RY[i, j],
+            Peff,
+            st,
+            g.PHIY[i, j];
+            kphim0=cfg.materials.kphim0,
+            phim0_val=cfg.thermodynamics.phim0,
+            phimin_val=po.phimin,
+            kappa_frac=po.kappa_frac,
+            gamma_frac=po.gamma_frac,
+            k_frac_max=po.k_frac_max,
+            ramp_width=po.ramp_width,
+            rx_floor_prefactor=po.rx_floor_prefactor,
+        )
+        dl = _hydrofracture_dlnr_dPeff(
+            g.RY[i, j],
+            Peff,
+            st,
+            g.PHIY[i, j];
+            kphim0=cfg.materials.kphim0,
+            phim0_val=cfg.thermodynamics.phim0,
+            phimin_val=po.phimin,
+            kappa_frac=po.kappa_frac,
+            gamma_frac=po.gamma_frac,
+            k_frac_max=po.k_frac_max,
+            ramp_width=po.ramp_width,
+            rx_floor_prefactor=po.rx_floor_prefactor,
+        )
+        r_cur = hm.ry_eff[i, j]
+        dz = if (isfinite(r_raw) && r_raw > 0.0 && isfinite(r_cur) && r_cur > 0.0)
+            _stable_log_ratio(r_raw, r_cur)
+        else
+            0.0
+        end
+        dz_raw_y[i, j] = dz
+        dl_y[i, j] = dl
+        need_rhs = include_dz_rhs && dz != 0.0
+        (dl == 0.0 && !need_rhs) && continue
+        kqy = k_T + 5
+        rqy = r_cur * u[kqy]
+        need_rhs && (rhs_out[kqy] -= rqy * dz)
+        dl != 0.0 && push_face6!(kqy, rqy * dl, k_T, k_B)
+    end
+    return sparse(I_idx, J_idx, V_val, n_u, n_u)
+end
+
+"""
+    _assemble_hf_jacobian_and_rhs!(rhs_out, dz_raw_x, dz_raw_y, dl_x, dl_y, u, r_F, state, coords, cfg, ws; dry_nodes=nothing, include_dz_rhs=false) -> SparseMatrixCSC{Float64,Int64}
+
+Initialize `rhs_out .= -r_F`, zero face buffers, and dispatch exact sparse hydrofracture
+Jacobian and optional coupled Schur RHS assembly for 4-variable or 6-variable systems.
+
+# Arguments
+- `rhs_out`: RHS output vector (length `length(u)`)
+- `dz_raw_x`, `dz_raw_y`, `dl_x`, `dl_y`: preallocated face buffers
+- `u`: current solution vector
+- `r_F`: current PDE residual `L(e^z) * u - R(e^z)`
+- `state`, `coords`, `cfg`, `ws`: simulation state, coordinates, configuration, and workspaces
+- `dry_nodes`: optional P-node dry-material mask
+- `include_dz_rhs`: when `true`, add `-F_z * dz_raw` to `rhs_out`
+
+# Returns
+- `SparseMatrixCSC{Float64,Int64}`: sparse Jacobian contribution `J_hf`
+"""
+function _assemble_hf_jacobian_and_rhs!(
+    rhs_out::Vector{Float64},
+    dz_raw_x::Matrix{Float64},
+    dz_raw_y::Matrix{Float64},
+    dl_x::Matrix{Float64},
+    dl_y::Matrix{Float64},
+    u::Vector{Float64},
+    r_F::Vector{Float64},
+    state::SimulationState,
+    coords::GridCoordinates,
+    cfg::SimulationConfig,
+    ws::SimulationWorkspaces;
+    dry_nodes=nothing,
+    include_dz_rhs::Bool=false,
+)::SparseMatrixCSC{Float64,Int64}
+    @. rhs_out = -r_F
+    fill!(dz_raw_x, 0.0)
+    fill!(dz_raw_y, 0.0)
+    fill!(dl_x, 0.0)
+    fill!(dl_y, 0.0)
+    if ws.hydromech.dof_per_node == 4
+        return _assemble_hf_jacobian_4var!(
+            rhs_out,
+            dz_raw_x,
+            dz_raw_y,
+            dl_x,
+            dl_y,
+            u,
+            state,
+            coords,
+            cfg,
+            ws;
+            dry_nodes=dry_nodes,
+            include_dz_rhs=include_dz_rhs,
+        )
+    else
+        return _assemble_hf_jacobian_6var!(
+            rhs_out,
+            dz_raw_x,
+            dz_raw_y,
+            dl_x,
+            dl_y,
+            u,
+            state,
+            coords,
+            cfg,
+            ws;
+            dry_nodes=dry_nodes,
+            include_dz_rhs=include_dz_rhs,
+        )
+    end
+end
+
+"""
+    _hf_newton_unpack_u!(u, state, coords, ws) -> Nothing
+
+Unpack solution vector `u` into grid `(vx, vy, pr, pf)` (and `(qxD, qyD)` in 6-variable mode)
+without modifying `hm.pr_presolve` or `hm.pf_presolve`.
+
+# Arguments
+- `u`: hydromechanical solution vector
+- `state`, `coords`, `ws`: simulation state, coordinates, and workspaces
+
+# Returns
+- `nothing`
+"""
+function _hf_newton_unpack_u!(
+    u::Vector{Float64},
+    state::SimulationState,
+    coords::GridCoordinates,
+    ws::SimulationWorkspaces,
+)::Nothing
+    g = state.grids
+    if ws.hydromech.dof_per_node == 4
+        process_hydromechanical_4var_solution!(u, g.vx, g.vy, g.pr, g.pf; coords=coords)
+    else
+        process_hydromechanical_solution!(
+            u, g.vx, g.vy, g.pr, g.qxD, g.qyD, g.pf; coords=coords
+        )
+    end
+    return nothing
+end
+
+"""
+    _hf_newton_eval_reduced!(r_out, u, ctx) -> Union{Nothing,SparseMatrixCSC{Float64,Int64}}
+
+Evaluate reduced residual `H(u) = L(r_raw(u)) * u - R(r_raw(u))`, returning `nothing` if `u`
+or the evaluated raw resistances are non-finite or invalid.
+
+# Arguments
+- `r_out`: output residual vector
+- `u`: trial solution vector
+- `ctx`: immutable context named tuple
+
+# Returns
+- `SparseMatrixCSC{Float64,Int64}` or `nothing` on invalid trial state
+"""
+function _hf_newton_eval_reduced!(r_out::Vector{Float64}, u::Vector{Float64}, ctx)
+    all(isfinite, u) || return nothing
+    g = ctx.state.grids
+    hm = ctx.ws.hydromech
+    _hf_newton_unpack_u!(u, ctx.state, ctx.coords, ctx.ws)
+    _evaluate_raw_hf_resistances!(ctx.ws, g, ctx.cfg)
+    _hf_resistances_valid(hm.rx_raw, hm.ry_raw, ctx) || return nothing
+    copyto!(hm.rx_eff, hm.rx_raw)
+    copyto!(hm.ry_eff, hm.ry_raw)
+    L = _assemble_hm_for_hf_newton!(
+        ctx.state, ctx.coords, ctx.cfg, ctx.ws, ctx.cb_s, ctx.cb_f, ctx.dry_nodes
+    )
+    mul!(r_out, L, u)
+    r_out .-= ctx.ws.R
+    return all(isfinite, r_out) ? L : nothing
+end
+
+"""
+    _hf_newton_verify_candidate!(ctx, rx_cand, ry_cand, vcache_ref) -> Tuple{Bool,Float64}
+
+Verify candidate `(rx_cand, ry_cand)` against unmodified Erebus assembly: solve `L * S = R`
+using the isolated verification cache `vcache_ref`, check finiteness, row-scaled linear
+residual `< 1e-8`, valid positive constitutively bounded resistances on all active non-dry
+faces, and active non-dry `_hf_newton_dlnR < hf_tol`.
+
+# Arguments
+- `ctx`: immutable context named tuple
+- `rx_cand`, `ry_cand`: candidate face resistances [Pa s / m^2]
+- `vcache_ref`: `Ref{Any}` owning the isolated verification factorization cache
+
+# Returns
+- `Tuple{Bool,Float64}`: `(accepted, dlnR)` (with `ws.S` holding the verified solution when accepted)
+"""
+function _hf_newton_verify_candidate!(
+    ctx, rx_cand::Matrix{Float64}, ry_cand::Matrix{Float64}, vcache_ref::Base.RefValue{Any}
+)::Tuple{Bool,Float64}
+    g = ctx.state.grids
+    hm = ctx.ws.hydromech
+    _hf_resistances_valid(rx_cand, ry_cand, ctx) || return (false, Inf)
+    copyto!(hm.rx_eff, rx_cand)
+    copyto!(hm.ry_eff, ry_cand)
+    L_chk = _assemble_hm_for_hf_newton!(
+        ctx.state, ctx.coords, ctx.cfg, ctx.ws, ctx.cb_s, ctx.cb_f, ctx.dry_nodes
+    )
+    vcache_ref[] = _solve_direct_lse!(
+        ctx.ws.S, L_chk, ctx.ws.R, vcache_ref[], ctx.cfg.solver, :hydromech
+    )
+    ctx.temp_caches !== nothing && push!(ctx.temp_caches, vcache_ref[])
+    all(isfinite, ctx.ws.S) || return (false, Inf)
+    lse_res = _relative_lse_residual(L_chk, ctx.ws.S, ctx.ws.R; dof_stride=hm.dof_per_node)
+    (isfinite(lse_res) && lse_res < 1.0e-8) || return (false, Inf)
+    _unpack_hydromechanical_solution!(
+        ctx.state, ctx.coords, ctx.cfg, ctx.ws; dry_nodes=ctx.dry_nodes
+    )
+    _evaluate_raw_hf_resistances!(ctx.ws, g, ctx.cfg)
+    _hf_resistances_valid(hm.rx_raw, hm.ry_raw, ctx) || return (false, Inf)
+    dlnR = _hf_newton_dlnR(hm.rx_raw, hm.ry_raw, rx_cand, ry_cand, ctx)
+    presolve_ok = all(isfinite, hm.pr_presolve) && all(isfinite, hm.pf_presolve)
+    ok =
+        isfinite(dlnR) &&
+        dlnR < ctx.hf_tol &&
+        presolve_ok &&
+        _hf_fields_finite(g, hm, dlnR; dry_nodes=ctx.dry_nodes)
+    return (ok, isfinite(dlnR) ? dlnR : Inf)
+end
+
+"""
+    _hf_newton_direct!(u_v, ctx, bufs, ncache_ref; max_it=8, tol_inf=1e-8) -> Bool
+
+Run direct exact monolithic sparse Newton on `H(u) = L(r_raw(u)) * u - R(r_raw(u)) = 0`
+with per-row equilibration and Armijo backtracking on the equilibrated Euclidean norm
+(also accepting a trial whose equilibrated infinity norm drops below `tol_inf`).
+
+# Arguments
+- `u_v`: solution vector updated in-place
+- `ctx`: immutable context named tuple
+- `bufs`: preallocated scratch buffers named tuple
+- `ncache_ref`: `Ref{Any}` owning the isolated Jacobian factorization cache
+- `max_it`: maximum Newton iterations
+- `tol_inf`: equilibrated infinity-norm target
+
+# Returns
+- `Bool`: `true` if equilibrated infinity norm dropped below `tol_inf`
+"""
+function _hf_newton_direct!(
+    u_v::Vector{Float64},
+    ctx,
+    bufs,
+    ncache_ref::Base.RefValue{Any};
+    max_it::Int=8,
+    tol_inf::Float64=1.0e-8,
+)::Bool
+    max_it <= 0 && return false
+    L = _hf_newton_eval_reduced!(bufs.r, u_v, ctx)
+    L === nothing && return false
+    row_s = _hf_newton_row_scales(
+        L, u_v, ctx.ws.R; dof_stride=ctx.ws.hydromech.dof_per_node
+    )
+    rn, rinf = _hf_newton_norms(bufs.r, row_s)
+    isfinite(rn) || return false
+    for _ in 1:max_it
+        rinf < tol_inf && return true
+        J_hf = _assemble_hf_jacobian_and_rhs!(
+            bufs.rhs,
+            bufs.dz_raw_x,
+            bufs.dz_raw_y,
+            bufs.dl_x,
+            bufs.dl_y,
+            u_v,
+            bufs.r,
+            ctx.state,
+            ctx.coords,
+            ctx.cfg,
+            ctx.ws;
+            dry_nodes=ctx.dry_nodes,
+            include_dz_rhs=false,
+        )
+        J = L + J_hf
+        all(isfinite, J.nzval) || return false
+        ncache_ref[] = _solve_direct_lse!(
+            bufs.du, J, bufs.rhs, ncache_ref[], ctx.cfg.solver, :hydromech
+        )
+        ctx.temp_caches !== nothing && push!(ctx.temp_caches, ncache_ref[])
+        all(isfinite, bufs.du) || return false
+        acc = false
+        alpha = 1.0
+        for _ in 1:8
+            @. bufs.u_t = u_v + alpha * bufs.du
+            Lt = _hf_newton_eval_reduced!(bufs.r_t, bufs.u_t, ctx)
+            if Lt !== nothing
+                rnt, rinft = _hf_newton_norms(bufs.r_t, row_s)
+                if isfinite(rnt) && (rnt < rn * (1.0 - 1.0e-4 * alpha) || rinft < tol_inf)
+                    copyto!(u_v, bufs.u_t)
+                    copyto!(bufs.r, bufs.r_t)
+                    L = Lt
+                    rn = rnt
+                    rinf = rinft
+                    acc = true
+                    break
+                end
+            end
+            alpha *= 0.5
+        end
+        !acc && return rinf < tol_inf
+    end
+    return rinf < tol_inf
+end
+
+"""
+    _hf_newton_schur!(u_v, rx_in, ry_in, ctx, bufs, ncache_ref; max_it=14) -> Tuple{Matrix{Float64},Matrix{Float64}}
+
+Run coupled `(u, ln r)` Schur-Newton with trust-capped log-resistance steps, constitutive
+permeability-ceiling clamping, and Armijo backtracking on the combined `(F, G)` merit.
+
+# Arguments
+- `u_v`: solution vector updated in-place
+- `rx_in`, `ry_in`: starting smooth face resistances [Pa s / m^2]
+- `ctx`: immutable context named tuple
+- `bufs`: preallocated scratch buffers named tuple
+- `ncache_ref`: `Ref{Any}` owning the isolated Jacobian factorization cache
+- `max_it`: maximum Schur-Newton iterations
+
+# Returns
+- `Tuple{Matrix{Float64},Matrix{Float64}}`: final `(rx_eff, ry_eff)` candidate
+"""
+function _hf_newton_schur!(
+    u_v::Vector{Float64},
+    rx_in::Matrix{Float64},
+    ry_in::Matrix{Float64},
+    ctx,
+    bufs,
+    ncache_ref::Base.RefValue{Any};
+    max_it::Int=14,
+)::Tuple{Matrix{Float64},Matrix{Float64}}
+    g = ctx.state.grids
+    hm = ctx.ws.hydromech
+    po = ctx.cfg.poroelasticity
+    k0 = _hf_kphim0_scalar(ctx.cfg.materials.kphim0)
+    pm0 = Float64(ctx.cfg.thermodynamics.phim0)
+    phimin_val = Float64(po.phimin)
+    k_frac_max = Float64(po.k_frac_max)
+    dry_nodes = ctx.dry_nodes
+    max_it <= 0 && return (copy(rx_in), copy(ry_in))
+    copyto!(hm.rx_eff, rx_in)
+    copyto!(hm.ry_eff, ry_in)
+    L2 = _assemble_hm_for_hf_newton!(
+        ctx.state, ctx.coords, ctx.cfg, ctx.ws, ctx.cb_s, ctx.cb_f, dry_nodes
+    )
+    mul!(bufs.r, L2, u_v)
+    bufs.r .-= ctx.ws.R
+    row_s = _hf_newton_row_scales(L2, u_v, ctx.ws.R; dof_stride=hm.dof_per_node)
+    dof = hm.dof_per_node
+    pf_off = dof == 4 ? 4 : 6
+    Ny1 = ctx.coords.Ny1
+    w_z = 0.002
+    rx_sv = similar(rx_in)
+    ry_sv = similar(ry_in)
+    for _ in 1:max_it
+        J_hf = _assemble_hf_jacobian_and_rhs!(
+            bufs.rhs,
+            bufs.dz_raw_x,
+            bufs.dz_raw_y,
+            bufs.dl_x,
+            bufs.dl_y,
+            u_v,
+            bufs.r,
+            ctx.state,
+            ctx.coords,
+            ctx.cfg,
+            ctx.ws;
+            dry_nodes=dry_nodes,
+            include_dz_rhs=true,
+        )
+        rn_F, rinf_F = _hf_newton_norms(bufs.r, row_s)
+        isfinite(rn_F) || break
+        dz_l2 = sqrt(sum(abs2, bufs.dz_raw_x) + sum(abs2, bufs.dz_raw_y))
+        dz_inf = max(maximum(abs, bufs.dz_raw_x), maximum(abs, bufs.dz_raw_y))
+        (rinf_F < 1.0e-8 && dz_inf < min(ctx.hf_tol, 1.0e-3)) && break
+        J = L2 + J_hf
+        all(isfinite, J.nzval) || break
+        ncache_ref[] = _solve_direct_lse!(
+            bufs.du, J, bufs.rhs, ncache_ref[], ctx.cfg.solver, :hydromech
+        )
+        ctx.temp_caches !== nothing && push!(ctx.temp_caches, ncache_ref[])
+        all(isfinite, bufs.du) || break
+        fill!(bufs.dz_step_x, 0.0)
+        fill!(bufs.dz_step_y, 0.0)
+        @inbounds for j in ctx.jx, i in ctx.ix
+            _dry_face(dry_nodes, i, j, i, j + 1) && continue
+            k_L = ((j - 1) * Ny1 + (i - 1)) * dof
+            k_R = (j * Ny1 + (i - 1)) * dof
+            dPeff = _hf_face_peff_from_u(bufs.du, k_L, k_R, pf_off)
+            bufs.dz_step_x[i, j] = bufs.dz_raw_x[i, j] + bufs.dl_x[i, j] * dPeff
+        end
+        @inbounds for j in ctx.jy, i in ctx.iy
+            _dry_face(dry_nodes, i, j, i + 1, j) && continue
+            k_T = ((j - 1) * Ny1 + (i - 1)) * dof
+            k_B = ((j - 1) * Ny1 + i) * dof
+            dPeff = _hf_face_peff_from_u(bufs.du, k_T, k_B, pf_off)
+            bufs.dz_step_y[i, j] = bufs.dz_raw_y[i, j] + bufs.dl_y[i, j] * dPeff
+        end
+        max_dz = max(maximum(abs, bufs.dz_step_x), maximum(abs, bufs.dz_step_y))
+        isfinite(max_dz) || break
+        alpha = max_dz > 0.75 ? (0.75 / max_dz) : 1.0
+        merit = sqrt(rn_F * rn_F + (w_z * dz_l2)^2)
+        copyto!(rx_sv, hm.rx_eff)
+        copyto!(ry_sv, hm.ry_eff)
+        acc = false
+        for _ in 1:8
+            @. bufs.u_t = u_v + alpha * bufs.du
+            if all(isfinite, bufs.u_t)
+                copyto!(bufs.rx_t, rx_sv)
+                copyto!(bufs.ry_t, ry_sv)
+                bounds_ok = true
+                @inbounds for j in ctx.jx, i in ctx.ix
+                    _dry_face(dry_nodes, i, j, i, j + 1) && continue
+                    r0 = g.RX[i, j]
+                    if !(isfinite(r0) && r0 > 0.0)
+                        bounds_ok = false
+                        break
+                    end
+                    r_min = _hf_face_min_resistance(
+                        r0, g.PHIX[i, j], ctx.r_floor, k0, pm0, phimin_val, k_frac_max
+                    )
+                    bufs.rx_t[i, j] = clamp(
+                        rx_sv[i, j] * exp(alpha * bufs.dz_step_x[i, j]),
+                        r_min,
+                        max(r0, r_min),
+                    )
+                end
+                if bounds_ok
+                    @inbounds for j in ctx.jy, i in ctx.iy
+                        _dry_face(dry_nodes, i, j, i + 1, j) && continue
+                        r0 = g.RY[i, j]
+                        if !(isfinite(r0) && r0 > 0.0)
+                            bounds_ok = false
+                            break
+                        end
+                        r_min = _hf_face_min_resistance(
+                            r0, g.PHIY[i, j], ctx.r_floor, k0, pm0, phimin_val, k_frac_max
+                        )
+                        bufs.ry_t[i, j] = clamp(
+                            ry_sv[i, j] * exp(alpha * bufs.dz_step_y[i, j]),
+                            r_min,
+                            max(r0, r_min),
+                        )
+                    end
+                end
+                if bounds_ok
+                    copyto!(hm.rx_eff, bufs.rx_t)
+                    copyto!(hm.ry_eff, bufs.ry_t)
+                    Lt = _assemble_hm_for_hf_newton!(
+                        ctx.state,
+                        ctx.coords,
+                        ctx.cfg,
+                        ctx.ws,
+                        ctx.cb_s,
+                        ctx.cb_f,
+                        dry_nodes,
+                    )
+                    mul!(bufs.r_t, Lt, bufs.u_t)
+                    bufs.r_t .-= ctx.ws.R
+                    rn_Ft, _ = _hf_newton_norms(bufs.r_t, row_s)
+                    _hf_newton_unpack_u!(bufs.u_t, ctx.state, ctx.coords, ctx.ws)
+                    _evaluate_raw_hf_resistances!(ctx.ws, g, ctx.cfg)
+                    if isfinite(rn_Ft) && _hf_resistances_valid(hm.rx_raw, hm.ry_raw, ctx)
+                        dz_t2 = 0.0
+                        @inbounds for j in ctx.jx, i in ctx.ix
+                            _dry_face(dry_nodes, i, j, i, j + 1) && continue
+                            d = _stable_log_ratio(hm.rx_raw[i, j], bufs.rx_t[i, j])
+                            dz_t2 += d * d
+                        end
+                        @inbounds for j in ctx.jy, i in ctx.iy
+                            _dry_face(dry_nodes, i, j, i + 1, j) && continue
+                            d = _stable_log_ratio(hm.ry_raw[i, j], bufs.ry_t[i, j])
+                            dz_t2 += d * d
+                        end
+                        mt = sqrt(rn_Ft * rn_Ft + (w_z * sqrt(dz_t2))^2)
+                        if isfinite(mt) && mt < merit * (1.0 - 1.0e-4 * alpha)
+                            copyto!(u_v, bufs.u_t)
+                            copyto!(bufs.r, bufs.r_t)
+                            L2 = Lt
+                            acc = true
+                            break
+                        end
+                    end
+                end
+            end
+            alpha *= 0.5
+        end
+        if !acc
+            copyto!(hm.rx_eff, rx_sv)
+            copyto!(hm.ry_eff, ry_sv)
+            break
+        end
+    end
+    return (copy(hm.rx_eff), copy(hm.ry_eff))
+end
+
+"""
+    _hf_newton_adaptive_r!(rx_start, ry_start, ctx, bufs, ncache_ref, vcache_ref; n_bursts=4, burst_len=40, max_direct_polish=8, max_schur_polish=10) -> Tuple{Bool,Matrix{Float64},Matrix{Float64}}
+
+Run isolated per-component adaptive sign-flip relaxation on `(rx_eff, ry_eff)` only
+(with frozen `ETA` and an isolated `AdaptiveRelaxationState` in immediate rescue mode).
+Returns immediately whenever an intra-burst or end-of-burst verification succeeds; otherwise
+runs direct Newton polish after each burst and adds short Schur-Newton polish from the second
+burst onward.
+
+# Arguments
+- `rx_start`, `ry_start`: starting resistances [Pa s / m^2]
+- `ctx`, `bufs`: context and scratch named tuples
+- `ncache_ref`, `vcache_ref`: isolated Jacobian and verification factorization cache refs
+- `n_bursts`, `burst_len`: number and length of cached adaptive bursts
+- `max_direct_polish`, `max_schur_polish`: iteration budgets for post-burst polish
+
+# Returns
+- `Tuple{Bool,Matrix{Float64},Matrix{Float64}}`: `(ok, rx_win, ry_win)` with verified `ws.S` on success
+"""
+function _hf_newton_adaptive_r!(
+    rx_start::Matrix{Float64},
+    ry_start::Matrix{Float64},
+    ctx,
+    bufs,
+    ncache_ref::Base.RefValue{Any},
+    vcache_ref::Base.RefValue{Any};
+    n_bursts::Int=4,
+    burst_len::Int=40,
+    max_direct_polish::Int=8,
+    max_schur_polish::Int=10,
+)::Tuple{Bool,Matrix{Float64},Matrix{Float64}}
+    g = ctx.state.grids
+    hm = ctx.ws.hydromech
+    n_rx = length(g.RX)
+    n_ry = length(g.RY)
+    st_loc = AdaptiveRelaxationState(n_rx + n_ry)
+    fill!(st_loc.beta_init, 0.25)
+    fill!(st_loc.beta_min, 1.0e-3)
+    fill!(st_loc.beta_max, 0.5)
+    fill!(st_loc.cap, 1.5)
+    fill!(st_loc.flip_decay, 0.8)
+    fill!(st_loc.decay_floor, 0.002)
+    st_loc.rescue_after = 1
+    st_loc.lambda_max = 1.0e6
+    reset_adaptive_relax!(st_loc)
+    st_loc.rescue = true
+    st_loc.dt = ctx.state.dt
+
+    rx_cur = copy(rx_start)
+    ry_cur = copy(ry_start)
+    _clamp_hf_face_resistances!(rx_cur, ry_cur, ctx)
+    anderson_pack_resistance!(
+        view(st_loc.x, 1:n_rx), rx_cur, g.RX, ctx.r_floor, ctx.ix, ctx.jx
+    )
+    anderson_pack_resistance!(
+        view(st_loc.x, (n_rx + 1):(n_rx + n_ry)), ry_cur, g.RY, ctx.r_floor, ctx.iy, ctx.jy
+    )
+    ok_v, d_v = _hf_newton_verify_candidate!(ctx, rx_cur, ry_cur, vcache_ref)
+    ok_v && return (true, rx_cur, ry_cur)
+    isfinite(d_v) || return (false, rx_cur, ry_cur)
+    rx_raw_cur = copy(hm.rx_raw)
+    ry_raw_cur = copy(hm.ry_raw)
+    S_burst = copy(ctx.ws.S)
+    u_pol = similar(ctx.ws.S)
+    for burst in 1:n_bursts
+        for _ in 1:burst_len
+            anderson_pack_resistance!(
+                view(st_loc.g, 1:n_rx), rx_raw_cur, g.RX, ctx.r_floor, ctx.ix, ctx.jx
+            )
+            anderson_pack_resistance!(
+                view(st_loc.g, (n_rx + 1):(n_rx + n_ry)),
+                ry_raw_cur,
+                g.RY,
+                ctx.r_floor,
+                ctx.iy,
+                ctx.jy,
+            )
+            adaptive_relax_step!(st_loc.xn, st_loc, st_loc.g) ||
+                return (false, rx_cur, ry_cur)
+            anderson_unpack_resistance!(
+                rx_cur, view(st_loc.xn, 1:n_rx), g.RX, ctx.r_floor, ctx.ix, ctx.jx
+            )
+            anderson_unpack_resistance!(
+                ry_cur,
+                view(st_loc.xn, (n_rx + 1):(n_rx + n_ry)),
+                g.RY,
+                ctx.r_floor,
+                ctx.iy,
+                ctx.jy,
+            )
+            _clamp_hf_face_resistances!(rx_cur, ry_cur, ctx)
+            anderson_pack_resistance!(
+                view(st_loc.x, 1:n_rx), rx_cur, g.RX, ctx.r_floor, ctx.ix, ctx.jx
+            )
+            anderson_pack_resistance!(
+                view(st_loc.x, (n_rx + 1):(n_rx + n_ry)),
+                ry_cur,
+                g.RY,
+                ctx.r_floor,
+                ctx.iy,
+                ctx.jy,
+            )
+            adaptive_relax_commit!(st_loc)
+            ok_v, d_v = _hf_newton_verify_candidate!(ctx, rx_cur, ry_cur, vcache_ref)
+            ok_v && return (true, rx_cur, ry_cur)
+            isfinite(d_v) || return (false, rx_cur, ry_cur)
+            copyto!(rx_raw_cur, hm.rx_raw)
+            copyto!(ry_raw_cur, hm.ry_raw)
+            copyto!(S_burst, ctx.ws.S)
+        end
+        # Attempt direct Newton polish from the verified end-of-burst solution.
+        copyto!(u_pol, S_burst)
+        if max_direct_polish > 0
+            try
+                _hf_newton_direct!(u_pol, ctx, bufs, ncache_ref; max_it=max_direct_polish)
+                if _hf_newton_eval_reduced!(bufs.r, u_pol, ctx) !== nothing
+                    rx_p = copy(hm.rx_eff)
+                    ry_p = copy(hm.ry_eff)
+                    ok_p, _ = _hf_newton_verify_candidate!(ctx, rx_p, ry_p, vcache_ref)
+                    ok_p && return (true, rx_p, ry_p)
+                end
+            catch e
+                _is_recoverable_hf_newton_error(e) || rethrow()
+                copyto!(hm.rx_eff, rx_cur)
+                copyto!(hm.ry_eff, ry_cur)
+            end
+        end
+        # From burst 2 onward, restore S_burst so failed direct polish cannot corrupt Schur.
+        if burst >= 2 && max_schur_polish > 0
+            copyto!(u_pol, S_burst)
+            try
+                rx_s, ry_s = _hf_newton_schur!(
+                    u_pol, rx_cur, ry_cur, ctx, bufs, ncache_ref; max_it=max_schur_polish
+                )
+                ok_s, _ = _hf_newton_verify_candidate!(ctx, rx_s, ry_s, vcache_ref)
+                ok_s && return (true, rx_s, ry_s)
+            catch e
+                _is_recoverable_hf_newton_error(e) || rethrow()
+                copyto!(hm.rx_eff, rx_cur)
+                copyto!(hm.ry_eff, ry_cur)
+            end
+        end
+    end
+    return (false, rx_cur, ry_cur)
+end
+
+"""
+    _snapshot_hf_newton(state, ws) -> NamedTuple
+
+Capture a complete snapshot of hydromechanical solution, grid, resistance, venting,
+dry-node mask, and sparse-matrix workspace buffers (including sparsity structure and
+initialization metadata) for atomic rollback.
+
+# Arguments
+- `state`: simulation state
+- `ws`: simulation workspaces
+
+# Returns
+- `NamedTuple`: saved buffer copies and matrix initialization metadata
+"""
+function _snapshot_hf_newton(state::SimulationState, ws::SimulationWorkspaces)
+    g = state.grids
+    hm = ws.hydromech
+    return (;
+        S=copy(ws.S),
+        R=copy(ws.R),
+        L_csc=copy(hm.L.cscmatrix),
+        L_x=hm.L.xmatrix === nothing ? nothing : deepcopy(hm.L.xmatrix),
+        L_is_init=hm.is_initialized,
+        L_sig=hm.pattern_sig,
+        dry_nodes=copy(hm.dry_nodes),
+        rxe=copy(hm.rx_eff),
+        rye=copy(hm.ry_eff),
+        rxr=copy(hm.rx_raw),
+        ryr=copy(hm.ry_raw),
+        vx=copy(g.vx),
+        vy=copy(g.vy),
+        pr=copy(g.pr),
+        pf=copy(g.pf),
+        qx=copy(g.qxD),
+        qy=copy(g.qyD),
+        sv=copy(g.S_vent_grid),
+    )
+end
+
+"""
+    _restore_hf_newton!(state, ws, snap) -> Nothing
+
+Restore all hydromechanical buffers, dry-node mask, and sparse-matrix workspace metadata
+(including pending `ExtendableSparseMatrix` extension entries) captured by
+`_snapshot_hf_newton`.
+
+# Arguments
+- `state`: simulation state
+- `ws`: simulation workspaces
+- `snap`: snapshot named tuple from `_snapshot_hf_newton`
+
+# Returns
+- `nothing`
+"""
+function _restore_hf_newton!(
+    state::SimulationState, ws::SimulationWorkspaces, snap
+)::Nothing
+    g = state.grids
+    hm = ws.hydromech
+    copyto!(ws.S, snap.S)
+    copyto!(ws.R, snap.R)
+    csc_cur = hm.L.cscmatrix
+    csc_bak = snap.L_csc
+    same_pat =
+        snap.L_x === nothing &&
+        hm.L.xmatrix === nothing &&
+        size(csc_cur) == size(csc_bak) &&
+        length(csc_cur.nzval) == length(csc_bak.nzval) &&
+        csc_cur.colptr == csc_bak.colptr &&
+        csc_cur.rowval == csc_bak.rowval
+    if same_pat
+        copyto!(csc_cur.nzval, csc_bak.nzval)
+    else
+        hm.L = ExtendableSparseMatrix(size(csc_bak, 1), size(csc_bak, 2))
+        hm.L.cscmatrix = copy(csc_bak)
+        if snap.L_x !== nothing
+            hm.L.xmatrix = deepcopy(snap.L_x)
+        end
+    end
+    hm.is_initialized = snap.L_is_init
+    hm.pattern_sig = snap.L_sig
+    copyto!(hm.dry_nodes, snap.dry_nodes)
+    copyto!(hm.rx_eff, snap.rxe)
+    copyto!(hm.ry_eff, snap.rye)
+    copyto!(hm.rx_raw, snap.rxr)
+    copyto!(hm.ry_raw, snap.ryr)
+    copyto!(g.vx, snap.vx)
+    copyto!(g.vy, snap.vy)
+    copyto!(g.pr, snap.pr)
+    copyto!(g.pf, snap.pf)
+    copyto!(g.qxD, snap.qx)
+    copyto!(g.qyD, snap.qy)
+    copyto!(g.S_vent_grid, snap.sv)
+    return nothing
+end
+
+"""
+    _is_recoverable_hf_newton_error(e) -> Bool
+
+Return `true` only for recognized numerical direct-solver exceptions (linear algebra pivot
+errors or exact numerical failure messages from UMFPACK / MKL PARDISO) that allow fallback
+to a later monolithic Newton stage or to outer adaptive relaxation, rethrowing interrupts
+and unexpected programming errors.
+
+# Arguments
+- `e`: caught exception instance
+
+# Returns
+- `Bool`
+"""
+@inline function _is_recoverable_hf_newton_error(e)::Bool
+    if (
+        e isa SingularException ||
+        e isa PosDefException ||
+        e isa ZeroPivotException ||
+        e isa LAPACKException
+    )
+        return true
+    elseif e isa ErrorException
+        msg = e.msg
+        return (
+            msg == "Direct UMFPACK solver produced non-finite solution" ||
+            startswith(msg, "Direct MKL PARDISO solver received non-finite ") ||
+            startswith(msg, "Direct MKL PARDISO solver failed (") ||
+            startswith(msg, "MKL pardiso_64 symbolic ")
+        )
+    end
+    return false
+end
+
+"""
+    _solve_monolithic_hf_newton!(state, coords, cfg, ws, cur_betasolid, cur_betafluid; ...) -> Tuple{Bool,Symbol}
+
+Solve the fixed-viscosity coupled Stokes-Darcy-hydrofracture fixed point via three
+exact-physics sub-solvers: direct sparse Newton, coupled `(u, ln r)` Schur-Newton with
+optional direct polish, and isolated resistance-only adaptive relaxation with optional
+polish. Restores all mutated buffers, dry-node mask, and sparse-matrix initialization
+metadata atomically on failure or exception and releases all temporary direct-solver caches
+independently in `finally` without masking any primary exception.
+
+# Arguments
+- `state`, `coords`, `cfg`, `ws`: simulation state, coordinates, configuration, and workspaces
+- `cur_betasolid`, `cur_betafluid`: active solid and fluid compressibilities [1/Pa]
+- `hf_tol`: log-resistance convergence tolerance (default `0.05`)
+- `allow_heavy`: enable Schur-Newton and adaptive fallback when direct Newton does not converge (default `true`)
+- `max_direct_iters`: direct Newton iteration budget (default `8`)
+- `max_schur_iters`: coupled Schur-Newton iteration budget (default `14`)
+- `adaptive_bursts`: isolated adaptive burst count (default `4`)
+- `adaptive_burst_len`: updates per isolated adaptive burst (default `40`)
+- `max_direct_polish`: direct Newton polish iteration budget after Schur or adaptive bursts (default `8`)
+- `max_schur_polish`: Schur-Newton polish iteration budget from adaptive burst 2 onward (default `10`)
+- `temp_caches`: optional vector collecting temporary direct-solver cache handles for diagnostics
+
+# Returns
+- `Tuple{Bool,Symbol}`: `(converged, stage)` where `stage in (:s1, :s2, :s3, :fail)`
+"""
+function _solve_monolithic_hf_newton!(
+    state::SimulationState,
+    coords::GridCoordinates,
+    cfg::SimulationConfig,
+    ws::SimulationWorkspaces,
+    cur_betasolid::Float64,
+    cur_betafluid::Float64;
+    hf_tol::Float64=0.05,
+    allow_heavy::Bool=true,
+    max_direct_iters::Int=8,
+    max_schur_iters::Int=14,
+    adaptive_bursts::Int=4,
+    adaptive_burst_len::Int=40,
+    max_direct_polish::Int=8,
+    max_schur_polish::Int=10,
+    temp_caches::Union{Nothing,Vector{Any}}=nothing,
+)::Tuple{Bool,Symbol}
+    hm = ws.hydromech
+    po = cfg.poroelasticity
+    snap = _snapshot_hf_newton(state, ws)
+    r_floor = po.rx_floor_prefactor / po.k_frac_max
+    ix, jx, iy, jy = active_darcy_face_ranges(coords.Ny1, coords.Nx1)
+    ncache_ref = Ref{Any}(nothing)
+    vcache_ref = Ref{Any}(nothing)
+    stage_won = :fail
+    rx_win = snap.rxe
+    ry_win = snap.rye
+    committed = false
+    had_primary_exc = false
+
+    try
+        dry_nodes = _dry_p_nodes!(ws, state)
+        n_u = length(snap.S)
+        ctx = (;
+            state,
+            coords,
+            cfg,
+            ws,
+            cb_s=cur_betasolid,
+            cb_f=cur_betafluid,
+            dry_nodes,
+            r_floor,
+            hf_tol,
+            ix,
+            jx,
+            iy,
+            jy,
+            temp_caches,
+        )
+        bufs = (;
+            r=zeros(n_u),
+            r_t=zeros(n_u),
+            u_t=zeros(n_u),
+            rhs=zeros(n_u),
+            du=zeros(n_u),
+            rx_t=copy(snap.rxe),
+            ry_t=copy(snap.rye),
+            dz_raw_x=zeros(size(snap.rxe)),
+            dz_raw_y=zeros(size(snap.rye)),
+            dl_x=zeros(size(snap.rxe)),
+            dl_y=zeros(size(snap.rye)),
+            dz_step_x=zeros(size(snap.rxe)),
+            dz_step_y=zeros(size(snap.rye)),
+        )
+        try
+            # Direct exact monolithic sparse Newton.
+            if max_direct_iters > 0
+                try
+                    u1 = copy(snap.S)
+                    _hf_newton_direct!(u1, ctx, bufs, ncache_ref; max_it=max_direct_iters)
+                    if _hf_newton_eval_reduced!(bufs.r, u1, ctx) !== nothing
+                        rx1 = copy(hm.rx_eff)
+                        ry1 = copy(hm.ry_eff)
+                        ok1, _ = _hf_newton_verify_candidate!(ctx, rx1, ry1, vcache_ref)
+                        if ok1
+                            stage_won = :s1
+                            rx_win = rx1
+                            ry_win = ry1
+                        end
+                    end
+                catch e
+                    _is_recoverable_hf_newton_error(e) || rethrow()
+                    _restore_hf_newton!(state, ws, snap)
+                end
+            end
+
+            if stage_won === :fail && allow_heavy
+                best_rx = copy(snap.rxe)
+                best_ry = copy(snap.rye)
+                best_d = _hf_newton_dlnR(snap.rxr, snap.ryr, snap.rxe, snap.rye, ctx)
+
+                # Coupled (u, ln r) Schur-Newton + exact u projection + optional direct polish.
+                if max_schur_iters > 0
+                    try
+                        u2 = copy(snap.S)
+                        rx2, ry2 = _hf_newton_schur!(
+                            u2,
+                            snap.rxe,
+                            snap.rye,
+                            ctx,
+                            bufs,
+                            ncache_ref;
+                            max_it=max_schur_iters,
+                        )
+                        ok2, d2 = _hf_newton_verify_candidate!(ctx, rx2, ry2, vcache_ref)
+                        if isfinite(d2) && d2 < best_d
+                            best_d = d2
+                            copyto!(best_rx, rx2)
+                            copyto!(best_ry, ry2)
+                        end
+                        if ok2
+                            stage_won = :s2
+                            rx_win = rx2
+                            ry_win = ry2
+                        elseif isfinite(d2) && max_direct_polish > 0
+                            u2p = copy(ws.S)
+                            _hf_newton_direct!(
+                                u2p, ctx, bufs, ncache_ref; max_it=max_direct_polish
+                            )
+                            if _hf_newton_eval_reduced!(bufs.r, u2p, ctx) !== nothing
+                                rx2p = copy(hm.rx_eff)
+                                ry2p = copy(hm.ry_eff)
+                                ok2p, _ = _hf_newton_verify_candidate!(
+                                    ctx, rx2p, ry2p, vcache_ref
+                                )
+                                if ok2p
+                                    stage_won = :s2
+                                    rx_win = rx2p
+                                    ry_win = ry2p
+                                end
+                            end
+                        end
+                    catch e
+                        _is_recoverable_hf_newton_error(e) || rethrow()
+                        _restore_hf_newton!(state, ws, snap)
+                    end
+                end
+
+                # Isolated adaptive R-only relaxation + optional direct/Schur polish.
+                if stage_won === :fail && adaptive_bursts > 0
+                    try
+                        ok3, rx3, ry3 = _hf_newton_adaptive_r!(
+                            best_rx,
+                            best_ry,
+                            ctx,
+                            bufs,
+                            ncache_ref,
+                            vcache_ref;
+                            n_bursts=adaptive_bursts,
+                            burst_len=adaptive_burst_len,
+                            max_direct_polish=max_direct_polish,
+                            max_schur_polish=max_schur_polish,
+                        )
+                        if ok3
+                            stage_won = :s3
+                            rx_win = rx3
+                            ry_win = ry3
+                        end
+                    catch e
+                        _is_recoverable_hf_newton_error(e) || rethrow()
+                        _restore_hf_newton!(state, ws, snap)
+                    end
+                end
+            end
+        catch
+            had_primary_exc = true
+            rethrow()
+        finally
+            cleanup_exc = nothing
+            try
+                ncache_ref[] !== nothing && _release_direct_solver_cache!(ncache_ref[])
+            catch e
+                (!had_primary_exc && cleanup_exc === nothing) && (cleanup_exc = e)
+            end
+            try
+                vcache_ref[] !== nothing && _release_direct_solver_cache!(vcache_ref[])
+            catch e
+                (!had_primary_exc && cleanup_exc === nothing) && (cleanup_exc = e)
+            end
+            !had_primary_exc && cleanup_exc !== nothing && throw(cleanup_exc)
+        end
+
+        if stage_won !== :fail
+            copyto!(hm.rx_eff, rx_win)
+            copyto!(hm.ry_eff, ry_win)
+            committed = true
+            return (true, stage_won)
+        end
+    finally
+        if !committed
+            _restore_hf_newton!(state, ws, snap)
+        end
+    end
+    return (false, :fail)
+end
+
+"""
+    _safe_newton_next_ip(iplast, delta) -> Int
+
+Compute overflow-safe `iplast + delta`, saturating at `typemax(Int)`.
+
+# Arguments
+- `iplast`: current iteration index
+- `delta`: positive backoff or threshold interval
+
+# Returns
+- `Int`: saturated next eligible pass index
+"""
+@inline function _safe_newton_next_ip(iplast::Int, delta::Int)::Int
+    return iplast > typemax(Int) - delta ? typemax(Int) : iplast + delta
+end
+
+"""
+    _double_newton_backoff(backoff) -> Int
+
+Double the Newton retry backoff capped at `250` passes without integer overflow.
+
+# Arguments
+- `backoff`: current positive backoff interval
+
+# Returns
+- `Int`: updated backoff in `[1, 250]`
+"""
+@inline function _double_newton_backoff(backoff::Int)::Int
+    return backoff >= 125 ? 250 : 2 * backoff
+end
+
+"""
+    _sync_hf_relax_after_newton!(ws, hf_cycle_fields, state, cfg, r_floor) -> Nothing
+
+Synchronize `ws.hf_relax` and reset `ws.plastic_cycle` after a successful frozen-`ETA`
+monolithic Newton jump. Updates `x` and `x_prev`, clears residual step history (`dx`,
+`f_prev`, `same_count`, `has_prev`), and preserves damping weights, trust radii, flip
+counts, rescue latch, and stall tracking (`nstall`, `best`, `merit_finite`) so repeated
+non-closing Newton jumps never disarm rescue activation or `plastic_stall_passes`.
+
+# Arguments
+- `ws`: simulation workspaces
+- `hf_cycle_fields`: tracked cycle-detector field tuple
+- `state`, `cfg`: simulation state and configuration
+- `r_floor`: minimum allowed hydrofractured resistance [Pa s / m^2]
+
+# Returns
+- `nothing`
+
+# Throws
+- `ArgumentError`: if `ws.hf_relax` has an uncommitted pending `adaptive_relax_step!`
+"""
+function _sync_hf_relax_after_newton!(
+    ws::SimulationWorkspaces,
+    hf_cycle_fields,
+    state::SimulationState,
+    cfg::SimulationConfig,
+    r_floor::Float64,
+)::Nothing
+    st = ws.hf_relax
+    !st.pending || throw(
+        ArgumentError(
+            "_sync_hf_relax_after_newton! called with pending adaptive_relax_step!"
+        ),
+    )
+    _hf_pack!(st.x, state.grids, ws.hydromech.rx_eff, ws.hydromech.ry_eff, r_floor)
+    copyto!(st.x_prev, st.x)
+    fill!(st.dx, 0.0)
+    fill!(st.f_prev, 0.0)
+    fill!(st.same_count, 0)
+    st.has_prev = false
+    reset_plastic_cycle!(
+        ws.plastic_cycle, hf_cycle_fields..., cfg.solver.plastic_cycle_window
+    )
+    return nothing
+end
+
+"""
+    _solve_stokes_darcy_hf_loop!(state, coords, cfg, ws; titer, dt_step_initial, cur_betasolid, cur_betafluid, hf_tol=0.05, warm_hf=false, rescue_after=100, newton_after=20, newton_hook=nothing)
 
 Run the coupled hydrofracture-plasticity loop using per-component adaptive sign-flip
 trust-radius log-relaxation in `[log(min(1, ETA/ETA0)) (with yield-flag sentinel), log(rx_eff/RX), log(ry_eff/RY)]`
-with precomputed face resistances and joint yield (`YERRNOD < yerrmax`) and resistance
-(`dlnR < hf_tol`) convergence checks.
+with precomputed face resistances, joint yield (`YERRNOD < yerrmax`) and resistance
+(`dlnR < hf_tol`) convergence checks, and direct-solver monolithic sparse Newton acceleration
+starting at pass `newton_after` (default `20`, disabled by `typemax(Int)`) whenever the
+current pass satisfies `res.adjustment_ok`, `dlnR >= hf_tol`, and at least one ordinary
+confirmation pass remains.
 
 # Arguments
 - `state`, `coords`, `cfg`, `ws`: simulation state, coordinates, configuration, and workspaces
@@ -1720,12 +3911,14 @@ with precomputed face resistances and joint yield (`YERRNOD < yerrmax`) and resi
 - `hf_tol`: log-resistance convergence tolerance (default `0.05`, must be finite and positive)
 - `warm_hf`: when `true`, warm-start resistances from `titer - 1` within the same timestep
 - `rescue_after`: consecutive stalled passes before rescue mode activates (default `100`, `typemax(Int)` disables rescue)
+- `newton_after`: first pass index eligible for monolithic Newton attempts (default `20`, `typemax(Int)` disables Newton)
+- `newton_hook`: optional diagnostic callback `(iplast, ok, stage) -> nothing` invoked after each Newton attempt
 
 # Returns
-- `NamedTuple`: `(; plastic_converged, last_plastic_residual, n_plastic_passes, dt_aphimax_step_max, n_flips_last, n_flips_step_total)`
+- `NamedTuple`: `(; plastic_converged, last_plastic_residual, n_plastic_passes, dt_aphimax_step_max, n_flips_last, n_flips_step_total, did_skip_lse)` where `did_skip_lse` is `true` (with `n_plastic_passes == 0`) when quiescent flow-solve skipping succeeds
 
 # Throws
-- `DomainError`: `hf_tol` is not finite and strictly positive, or `rescue_after` is invalid
+- `DomainError`: `hf_tol` is not finite and strictly positive, `rescue_after` is invalid, or `newton_after < 1`
 """
 function _solve_stokes_darcy_hf_loop!(
     state::SimulationState,
@@ -1739,9 +3932,12 @@ function _solve_stokes_darcy_hf_loop!(
     hf_tol::Float64=0.05,
     warm_hf::Bool=false,
     rescue_after::Int=100,
+    newton_after::Int=20,
+    newton_hook::Union{Nothing,Function}=nothing,
 )
     (isfinite(hf_tol) && hf_tol > 0.0) ||
         throw(DomainError(hf_tol, "hf_tol must be finite and strictly positive"))
+    newton_after >= 1 || throw(DomainError(newton_after, "newton_after must be >= 1"))
     g = state.grids
     hm = ws.hydromech
     dt_aphimax_step_max = 0.0
@@ -1752,6 +3948,34 @@ function _solve_stokes_darcy_hf_loop!(
     last_dlnR = 0.0
     r_floor = _start_hf_relax!(ws, state, cfg; warm_hf=warm_hf, rescue_after=rescue_after)
     hf_cycle_fields = _start_plastic_cycle!(g, cfg, ws; pore_water=true, use_hf=true)
+    dry_nodes_init = has_pore_water(state.markers) ? nothing : hm.dry_nodes
+    init_ok =
+        all(isfinite, g.pr) &&
+        all(isfinite, g.pf) &&
+        all(isfinite, g.TEN) &&
+        _hf_resistances_valid_cfg(
+            hm.rx_eff, hm.ry_eff, g, cfg, r_floor; dry_nodes=dry_nodes_init
+        )
+    if !init_ok
+        reset_adaptive_relax!(ws.hf_relax)
+        reset_plastic_cycle!(
+            ws.plastic_cycle, hf_cycle_fields..., cfg.solver.plastic_cycle_window
+        )
+        return (;
+            plastic_converged=false,
+            last_plastic_residual=Inf,
+            n_plastic_passes=0,
+            dt_aphimax_step_max,
+            n_flips_last,
+            n_flips_step_total,
+        )
+    end
+    invalid_state = false
+    newton_enabled = cfg.solver.hydromech_solver == :direct && newton_after != typemax(Int)
+    newton_backoff = newton_enabled ? min(newton_after, 250) : 250
+    newton_next_ip = newton_enabled ? newton_after : typemax(Int)
+    newton_pending_close = false
+    newton_eta_bounced = false
 
     for iplast in 1:cfg.solver.max_plastic_iterations
         assemble_and_solve_hydromechanical!(
@@ -1783,13 +4007,25 @@ function _solve_stokes_darcy_hf_loop!(
         n_plastic_passes = iplast
 
         _evaluate_raw_hf_resistances!(ws, g, cfg)
+        dry_nodes = has_pore_water(state.markers) ? nothing : hm.dry_nodes
         last_dlnR = hydrofracture_resistance_residual(
             hm.rx_raw, hm.ry_raw, hm.rx_eff, hm.ry_eff, g.RX, g.RY
         )
-        state_finite = _hf_fields_finite(g, hm, last_dlnR)
+        res_valid =
+            _hf_resistances_valid_cfg(
+                hm.rx_eff, hm.ry_eff, g, cfg, r_floor; dry_nodes=dry_nodes
+            ) && _hf_resistances_valid_cfg(
+                hm.rx_raw, hm.ry_raw, g, cfg, r_floor; dry_nodes=dry_nodes
+            )
+        presolve_finite = all(isfinite, hm.pr_presolve) && all(isfinite, hm.pf_presolve)
+        state_finite =
+            _hf_fields_finite(g, hm, last_dlnR; dry_nodes=dry_nodes) &&
+            presolve_finite &&
+            res_valid
         y_cur = ws.YERRNOD[iplast]
         merit_cur = max(y_cur / cfg.solver.yerrmax, last_dlnR / hf_tol)
         if !(state_finite && isfinite(y_cur) && isfinite(merit_cur))
+            invalid_state = true
             reset_adaptive_relax!(ws.hf_relax)
             reset_plastic_cycle!(
                 ws.plastic_cycle, hf_cycle_fields..., cfg.solver.plastic_cycle_window
@@ -1806,7 +4042,53 @@ function _solve_stokes_darcy_hf_loop!(
             plastic_converged = true
             break
         end
+        if anderson_dt_changed(state.dt, ws.hf_relax.dt)
+            reset_adaptive_relax!(ws.hf_relax)
+            ws.hf_relax.dt = state.dt
+            reset_plastic_cycle!(
+                ws.plastic_cycle, hf_cycle_fields..., cfg.solver.plastic_cycle_window
+            )
+            newton_pending_close = false
+            newton_eta_bounced = false
+            if newton_enabled
+                newton_backoff = min(newton_after, 250)
+                newton_next_ip = _safe_newton_next_ip(iplast, newton_after)
+            end
+        elseif newton_pending_close
+            newton_pending_close = false
+            !res.adjustment_ok && (newton_eta_bounced = true)
+            if newton_enabled
+                newton_backoff = _double_newton_backoff(newton_backoff)
+                newton_next_ip = _safe_newton_next_ip(iplast, newton_backoff)
+            end
+        end
         iplast == cfg.solver.max_plastic_iterations && break
+        if newton_enabled &&
+            !(ws.hf_relax.rescue && newton_eta_bounced) &&
+            res.adjustment_ok &&
+            last_dlnR >= hf_tol &&
+            iplast >= newton_next_ip
+            ok_n, stg_n = _solve_monolithic_hf_newton!(
+                state,
+                coords,
+                cfg,
+                ws,
+                cur_betasolid,
+                cur_betafluid;
+                hf_tol=hf_tol,
+                allow_heavy=true,
+            )
+            if ok_n
+                _sync_hf_relax_after_newton!(ws, hf_cycle_fields, state, cfg, r_floor)
+                newton_pending_close = true
+                newton_hook !== nothing && newton_hook(iplast, ok_n, stg_n)
+                continue
+            else
+                newton_backoff = _double_newton_backoff(newton_backoff)
+                newton_next_ip = _safe_newton_next_ip(iplast, newton_backoff)
+                newton_hook !== nothing && newton_hook(iplast, ok_n, stg_n)
+            end
+        end
         _hf_relax_pass_update!(
             ws,
             hf_cycle_fields,
@@ -1821,7 +4103,9 @@ function _solve_stokes_darcy_hf_loop!(
         ) && break
     end
 
-    last_res = if !plastic_converged
+    last_res = if invalid_state
+        Inf
+    elseif !plastic_converged
         y_last = if 1 <= n_plastic_passes <= length(ws.YERRNOD)
             ws.YERRNOD[n_plastic_passes]
         else
@@ -1947,6 +4231,20 @@ end
 Solve Stokes-Darcy fluid-solid equations with non-linear plastic iterations.
 
 $(SIGNATURES)
+
+# Arguments
+- `state`, `coords`, `cfg`, `ws`: simulation state, staggered grid coordinates, configuration, and workspaces
+- `titer`: outer thermochemical iteration index
+- `dt_step_initial`: trial timestep duration at step entry [s]
+- `skip_lse_solve`: when `true`, attempt quiescent flow-solve skipping before running the full loop
+- `hf_tol`: hydrofracture log-resistance convergence tolerance (default `0.05`)
+- `newton_after`: first pass index eligible for direct-solver monolithic hydrofracture Newton attempts (default `20`, `typemax(Int)` disables Newton)
+
+# Returns
+- `NamedTuple`: `(; plastic_converged, last_plastic_residual, n_plastic_passes, dt_aphimax_step_max, n_flips_last, n_flips_step_total, did_skip_lse)` where `did_skip_lse` is `true` (with `n_plastic_passes == 0`) when quiescent flow-solve skipping succeeds
+
+# Throws
+- `DomainError`: invalid `hf_tol` or `newton_after` in the coupled hydrofracture loop
 """
 function solve_stokes_darcy!(
     state::SimulationState,
@@ -1957,6 +4255,7 @@ function solve_stokes_darcy!(
     dt_step_initial::Float64,
     skip_lse_solve::Bool=false,
     hf_tol::Float64=0.05,
+    newton_after::Int=20,
 )
     g = state.grids
     hm = ws.hydromech
@@ -2029,6 +4328,7 @@ function solve_stokes_darcy!(
             cur_betafluid=cur_betafluid,
             hf_tol=hf_tol,
             warm_hf=warm_hf,
+            newton_after=newton_after,
         )
     else
         cycle_fields = _start_plastic_cycle!(g, cfg, ws; pore_water=pore_water)

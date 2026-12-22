@@ -59,7 +59,7 @@ Exiting requires both yield convergence ($\mathrm{YERRNOD} < \texttt{yerrmax}$) 
     With `solver.anderson_depth = 5` (`0` or `poroelasticity.theta_frac < 1` runs plain Picard), the non-hydrofracture path packs $x_k = (P_t, P_f, s)$ with $s = \ln\min(1, \eta/\eta_0)$ (resetting $s \ge -10^{-12}$ to $\eta_0$ and clamping $\eta_0 e^s$ to $[\texttt{etamin}, \max(\texttt{etamin}, \min(\texttt{etamax}, \eta_0))]$), weighted by $1/\max(\mathrm{RMS}(P), 1\;\text{Pa})$ on interior pressures.
     In that path, weights $\max|\gamma_j| \ge 10^3$ or non-finite states fall back to the Picard iterate and clear history.
     The coupled hydrofracture path packs $x_k = (\ln\min(1, \eta/\eta_0), \ln(r_x/R_x), \ln(r_y/R_y))$ over active internal Darcy faces with initial damping $\beta_{\eta,0} = 0.5$ (ceiling $1.0$), $\beta_{r,0} = 0.3$ (ceiling $0.6$), floor $\beta_\min = 10^{-3}$, and per-pass residual cap $c = 1.5$.
-    On a cold start (`titer = 1`), pass 1 applies one damped resistance step from pre-solve pressures; on `titer > 1` within the same step, carried $(r_x, r_y)$ are re-clamped to $[r_\mathrm{floor}, \max(R_0, r_\mathrm{floor})]$ ($r_\mathrm{floor} = \texttt{rx\_floor\_prefactor}/\texttt{k\_frac\_max}$) without a pass-0 jump.
+    On a cold start (`titer = 1`), pass 1 applies one damped resistance step from pre-solve pressures; on `titer > 1` within the same step, carried $(r_x, r_y)$ are re-clamped to $[r_{\min}, \max(R_0, r_{\min})]$ without a pass-0 jump, where $r_{\min} = \max(R_0\,k_\phi / \max(k_\phi, \texttt{k\_frac\_max}), r_\mathrm{floor})$ and $r_\mathrm{floor} = \texttt{rx\_floor\_prefactor}/\texttt{k\_frac\_max}$ (unpacking in log-state applies $r_\mathrm{floor}$ before the face-specific permeability ceiling projection).
     At exit, the $\Delta\ln r < 0.05$ check bounds the residual relative mismatch between assembled Darcy face resistances and post-solve constitutive values to at most about 5 % ($e^{0.05} - 1 \approx 5.1\;\%$) on active internal faces.
     A non-finite coupled state stops the loop immediately as not converged; a mid-pass $\Delta t$ cut resets relaxation history, trust radii, and the stall counter before continuing at the smaller $\Delta t$.
     Failing to lower the convergence merit ($\mathrm{YERRNOD}$ in the Anderson path, or $\max(\mathrm{YERRNOD}/\texttt{yerrmax}, \Delta\ln r / \texttt{hf\_tol})$ with default $\texttt{hf\_tol} = 0.05$ in the coupled hydrofracture path; plain Picard with `solver.anderson_depth = 0` skips Anderson stagnation tracking) by strictly more than a relative $10^{-12}$ below the last qualifying best value over `solver.plastic_stall_passes = 1000` consecutive passes ends the loop and triggers snapshot rollback and $\Delta t$ halving.
@@ -76,7 +76,8 @@ Long same-sign half-cycles along coupled fracture faces can also re-inflate the 
 To preserve normal convergence, the coupled loop keeps its default update until `100` consecutive passes fail to improve the merit.
 A pass improves the merit when the relative drop below the last qualifying best value strictly exceeds $10^{-12}$ with a finite best recorded.
 Each pass checks finiteness first.
-A finite converged pass exits the loop (clearing relaxation and cycle history if the time step changed), and a finite unconverged pass with another iteration available runs cycle detection, stall recording, and the relaxation step that latches rescue mode.
+A finite converged pass exits the loop (clearing relaxation and cycle history if the time step changed).
+A finite unconverged pass with another iteration available runs cycle detection, stall recording, and the relaxation step that latches rescue mode, except when an accepted monolithic Newton jump synchronizes the state and advances directly to the next pass while preserving stall counters.
 When cycle detection is enabled (`plastic_cycle_window > 0`), an uninterrupted periodic cycle of tracked period $p \in [1, 10]$ starting at pass 1 stops first if $\max(\texttt{plastic\_cycle\_window}, 3p) + p \le 101$.
 Solves with `solver.plastic_stall_passes <= 100` also stop before rescue can activate.
 Once stagnation reaches `100` passes with a finite best merit, rescue latches on until reset, a non-finite exit, or a time-step change exceeding a relative $10^{-12}$.
@@ -106,6 +107,63 @@ Viscosity flips and resistance flips after both ceilings reach `0.002` leave the
 - Persistent open-fracture oscillations that fail to improve the merit for `solver.plastic_stall_passes` consecutive passes fall back to snapshot rollback and time-step reduction (or stop once the reduction budget runs out).
 
 **Where this is checked.** `test/test_numerics.jl` and `test/test_hydrofracture_stability.jl`.
+
+### Monolithic Sparse Newton Acceleration for Hydrofracturing
+
+Along connected vertical hydrofracture chimneys, opening one Darcy face transfers pore-fluid overpressure into neighbouring faces.
+This pressure coupling creates unstable fixed-point modes where decoupled log-resistance updates stall after plastic yielding settles.
+When `solver.hydromech_solver = :direct` (`:umfpack` or `:mkl_pardiso`), the coupled hydrofracture loop accelerates those fixed-viscosity solves with an exact monolithic sparse Newton solver.
+Eligibility begins at pass `20` (default `newton_after = 20`, disabled by `typemax(Int)` in direct calls to `solve_stokes_darcy!`).
+On each eligible pass, the loop requires three conditions: the yield-stress check passes (`YERRNOD < solver.yerrmax` [Pa] over the union of previously and currently yielding nodes, or that union is empty), $\Delta\ln r \ge \texttt{hf\_tol}$, and another ordinary pass remains.
+
+Holding the current rock viscosity fixed, the solver targets the hydromechanical state vector $u$ and active face log-resistances $z = \ln(r / r_0)$:
+
+$$F(u, z) = L(e^z)\,u - R(e^z) = 0, \qquad G(u, z) = z - \ln\!\left(r_{\mathrm{raw}}(u) / r_0\right) = 0$$
+
+The vector $u$ packs solid velocities ($v_x, v_y$ [m/s]), scaled pressures ($P_t / \texttt{Kcont}, P_f / \texttt{Kcont}$ [-]), and Darcy fluxes ($q_{xD}, q_{yD}$ [m/s]) in the 6-variable form.
+Here `Kcont` [Pa] is the continuity pressure scaling factor, $P_t$ [Pa] is total pressure, and $P_f$ [Pa] is pore-fluid pressure.
+The operator $L(e^z)$ and right-hand side $R(e^z)$ represent the discrete Stokes-Darcy system at effective resistances $r = r_0 e^z$ [Pa s / m²].
+Here $r_0$ [Pa s / m²] is the baseline matrix resistance and $r_{\mathrm{raw}}(u)$ [Pa s / m²] is the constitutive resistance evaluated from $u$.
+Let $\delta z_{\mathrm{raw}} = \ln(r_{\mathrm{raw}}(u) / r)$ denote the dimensionless log-resistance mismatch, let $F_z = \partial F / \partial z$, and let $G_u = -\partial(\ln r_{\mathrm{raw}}) / \partial u$.
+Eliminating the linearized resistance increment $\Delta z = \delta z_{\mathrm{raw}} - G_u\,\Delta u$ yields one sparse linear system for the state update $\Delta u$:
+
+$$\left(L(e^z) + J_{\mathrm{hf}}(u, z)\right)\Delta u = -F(u, z) - F_z\,\delta z_{\mathrm{raw}}, \qquad J_{\mathrm{hf}} = -F_z\,G_u$$
+
+Each active open unsaturated face contributes to $G_u$ through the analytical derivative $\partial(\ln r_{\mathrm{raw}})/\partial P_{\mathrm{eff}}$ [Pa⁻¹], where $P_{\mathrm{eff}} = P_t - P_f$ [Pa] is the Terzaghi effective pressure.
+In the 4-variable condensed form, $J_{\mathrm{hf}}$ differentiates the Darcy flux divergence inside fluid continuity rows using Cartesian or spherical continuity face weights.
+In the 6-variable full form, $J_{\mathrm{hf}}$ differentiates the Darcy resistance term $r q_D$ directly inside each horizontal and vertical Darcy momentum row.
+Every trial assembly keeps surface-venting presolve pressures fixed and solves through temporary factorization caches so `ws.hydromech_cache` stays untouched.
+
+The monolithic solver tries up to three exact-physics sub-solvers in sequence:
+1. **Direct sparse Newton** solves the reduced system $F(u, \ln(r_{\mathrm{raw}}(u)/r_0)) = 0$ ($\delta z_{\mathrm{raw}} = 0$) with component-peak row equilibration and Armijo backtracking (`8` iterations maximum).
+   It accepts a trial when the equilibrated Euclidean norm satisfies Armijo decrease or the equilibrated infinity norm drops below `1.0e-8`.
+2. **Coupled Schur-Newton** starts from the smooth pre-jump resistances $(r_x, r_y)$ and updates $(u, z)$ jointly with a `0.75` log-step trust cap (`14` iterations maximum).
+   An unmodified verification solve checks the candidate; if that candidate stays finite but misses `hf_tol`, a direct Newton polish (`8` iterations maximum) follows.
+3. **Isolated resistance-only adaptive relaxation** runs an initial verification solve followed by up to `4` bursts of `40` adaptive updates (with one verification solve after each update) using an isolated rescue-mode `AdaptiveRelaxationState` on resistances alone.
+   It returns immediately when any verification passes; otherwise a direct Newton polish (`8` iterations maximum) runs after each burst, and a Schur-Newton polish (`10` iterations maximum) also runs from burst `2` onward.
+
+An unmodified $L(e^z)\,u = R(e^z)$ verification solve checks every candidate before acceptance.
+Acceptance requires finite fields and venting rates, strictly positive resistances in the inclusive constitutive floor-to-ceiling interval on all active non-dry faces, a row-scaled linear residual below `1.0e-8`, and $\Delta\ln r < \texttt{hf\_tol}$.
+On failure or any exception, the solver releases both temporary caches independently and restores all grid, resistance, dry-mask, matrix, initialization-metadata, and right-hand-side buffers atomically.
+Recognized direct-solver numerical failures fall back cleanly to later sub-solvers or outer adaptive relaxation.
+Interrupts and unexpected programming errors rethrow after rollback and cache cleanup without masking the primary exception.
+After an accepted Newton jump, the loop keeps existing damping weights, trust radii, flip counts, rescue latch, and stall counters.
+It clears step-history buffers and cycle tracking, then tests joint convergence on the next ordinary pass.
+If a post-Newton pass does not close the loop or a Newton attempt fails, the retry interval doubles up to `250` passes while ordinary adaptive relaxation continues.
+If a post-Newton pass fails because `YERRNOD` rises back above `solver.yerrmax` and rescue mode activates independently, frozen-viscosity Newton pauses until a time-step cut resets the loop.
+A mid-loop time-step cut resets adaptive history, cycle tracking, and the Newton schedule before any Newton eligibility check.
+
+**Known limits.**
+- Production TOML configurations always use the default `newton_after = 20`; disabling Newton requires passing `newton_after = typemax(Int)` directly in Julia.
+- The monolithic solver runs only for direct linear solves (`:umfpack` and `:mkl_pardiso`).
+  Eligible coupled iterative hydrofracture runs (`anderson_depth > 0` and `theta_frac == 1.0`) skip Newton and use adaptive relaxation alone, while other iterative settings fall back to plain Picard.
+  Configuration validation rejects matrix-free hydrofracturing.
+- Surface venting stays frozen at presolve pressures inside each Newton attempt and refreshes on the next ordinary assembly and on successful convergence.
+- On open unsaturated faces with positive enhancement (`kappa_frac > 0`), sublinear fracture exponents ($\gamma_{\mathrm{frac}} < 1$ at `ramp_width = 0.0`, or $\gamma_{\mathrm{frac}} < 0.5$ at `ramp_width > 0.0`) have a singular analytical derivative as $x = (-P_{\mathrm{eff}} - \sigma_t)/\sigma_t \to 0^+$, where $\sigma_t$ [Pa] is the tensile strength and $\gamma_{\mathrm{frac}}$ [-] is the fracture exponent.
+  Near onset the finite derivative can grow very large (with non-finite values falling back to zero), so convergence relies on backtracking and trust-capped Schur-Newton.
+- When rock viscosity and fracture resistance oscillate together so every frozen-viscosity jump re-triggers yielding, Newton backs off exponentially and yields to joint adaptive rescue once stagnation triggers rescue mode.
+
+**Where this is checked.** `test/test_hydrofracture_stability.jl` and `test/test_direct_solver_cache.jl`.
 
 ---
 

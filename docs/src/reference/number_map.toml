@@ -126,6 +126,21 @@ number = "45"
 test_name = "test_numerics.jl"
 
 [[entry]]
+page = "explanations/nonlinear_iterations.md"
+number = "20"
+test_name = "test_hydrofracture_stability.jl"
+
+[[entry]]
+page = "explanations/nonlinear_iterations.md"
+number = "250"
+test_name = "test_hydrofracture_stability.jl"
+
+[[entry]]
+page = "explanations/nonlinear_iterations.md"
+number = "1.0e-8"
+test_name = "test_hydrofracture_stability.jl"
+
+[[entry]]
 page = "explanations/governing_equations.md"
 number = "2.520"
 test_name = "test_physics.jl"
