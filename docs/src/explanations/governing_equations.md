@@ -193,7 +193,7 @@ Differentiating this nodal potential on staggered cell faces guarantees exact ze
 *Figure 1: Radial acceleration $g(r)$ (panel a) and core-excess gravity anomaly (panel b, comparing 3-D $1/r^2$ enclosed-mass decay against 2-D $1/r$ Poisson decay) for a differentiated body ($R = 50\;\text{km}$, $r_c = 25\;\text{km}$, $\rho_c = 7000\;\text{kg/m}^3$, $\rho_m = 3000\;\text{kg/m}^3$).*
 
 !!! details "Radial binning, inner-bin regularization, and body-frame acceleration removal"
-    Under `geometry.gravity_mode = :enclosed_mass` (default), rock markers (`tm < 3`) accumulate $M_\mathrm{3D}(<r) = \sum \rho_m A_m(2r_m)$ into $N_r = \texttt{geometry.gravity\_nr\_factor}\times N_x$ radial bins, ramping linearly $g(r) = g(r_1)r/r_1$ inside $r_1 = R/N_r$ so $g(0) = 0$ and integrating $\Phi(r) = -GM_\mathrm{total}/r_\max - \int_r^{r_\max} g(r')\,\mathrm{d}r'$.
+    Under `geometry.gravity_mode = :enclosed_mass` (default), rock markers (`tm < 3`) accumulate $M_{\mathrm{3D}}(<r) = \sum \rho_m A_m(2r_m)$ into $N_r = \texttt{geometry.gravity\_nr\_factor}\times N_x$ radial bins, ramping linearly $g(r) = g(r_1)r/r_1$ inside $r_1 = R/N_r$ so $g(0) = 0$ and integrating $\Phi(r) = -GM_{\mathrm{total}}/r_{\max} - \int_r^{r_{\max}} g(r')\,\mathrm{d}r'$.
     `remove_net_body_acceleration!` subtracts mass-weighted net accelerations $(a_x, a_y)$ from $(g_x, g_y)$ (adding $a_x(x - x_c) + a_y(y - y_c)$ to $\Phi$) so unweighted 2-D momentum forces sum to zero.
 
 **Where this is checked.** `test/test_gravity_differentiated.jl`, [Core Formation](../validation/core_formation.md), and [3-D Spherical Geometry & Porous Melting Regimes](../validation/sphere_l16_3d.md).

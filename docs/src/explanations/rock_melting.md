@@ -63,7 +63,7 @@ To keep the monolithic Stokes-Darcy linear system well-conditioned against $10^{
 
 !!! details "Disaggregated branch equation and solver viscosity bounds"
     Below $\phi_\mathrm{crit} = 0.40$ (`melting.phi_crit`), $\alpha_\eta = 28.0$ (`melting.alpha_eta`) reduces $\eta_\mathrm{solid}$ (`etasolidm` or `etasolidmm`) by $e^{-11.2} \approx 1.37\times 10^{-5}$.
-    For $F_m \ge \phi_\mathrm{crit}$, $\log_{10}\eta(F_m) = \log_{10}\eta(\phi_\mathrm{crit}) - [(F_m - \phi_\mathrm{crit})/(1 - \phi_\mathrm{crit})][\log_{10}\eta(\phi_\mathrm{crit}) - \log_{10}\eta_\mathrm{melt}]$ (`melting.eta_melt = 10.0 Pa s`), after which mechanical viscosity clamps to $\eta_\mathrm{num} = \mathrm{clamp}(\eta(F_m), \eta_\min, \eta_\max)$ (`solver.etamin = 1e12 Pa s`, `solver.etamax = 1e23 Pa s`).
+    For $F_m \ge \phi_{\mathrm{crit}}$, $\log_{10}\eta(F_m) = \log_{10}\eta(\phi_{\mathrm{crit}}) - [(F_m - \phi_{\mathrm{crit}})/(1 - \phi_{\mathrm{crit}})][\log_{10}\eta(\phi_{\mathrm{crit}}) - \log_{10}\eta_{\mathrm{melt}}]$ (`melting.eta_melt = 10.0 Pa s`), after which mechanical viscosity clamps to $\eta_{\mathrm{num}} = \mathrm{clamp}(\eta(F_m), \eta_{\min}, \eta_{\max})$ (`solver.etamin = 1e12 Pa s`, `solver.etamax = 1e23 Pa s`).
 
 **Where this is checked.** `test/test_melting.jl` and [Cross-Code Verification (i2elvis_planet)](../validation/i2elvis_crosscode.md).
 
