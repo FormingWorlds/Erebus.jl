@@ -3821,7 +3821,7 @@ using JLD2
             rtol=1.0e-14,
         )
         # Non-finite porosity/permeability never silently falls back to finite zero-k0 resistance;
-        # k0=0 with tiny phim0 preserves the finite zero-permeability analytical limit.
+        # zero k0 or zero effective porosity preserves the finite analytical limit.
         @test_throws DomainError Erebus.evaluate_hydrofracture_resistance(
             1.0e10, -2.0e5, 1.0e5, NaN
         )
@@ -3831,16 +3831,81 @@ using JLD2
         @test isnan(
             Erebus.evaluate_hydrofracture_resistance(1.0e10, -2.0e5, 1.0e5, 0.2; kphim0=Inf)
         )
+        @test isnan(
+            Erebus.evaluate_hydrofracture_resistance(1.0e10, -2.0e5, 1.0e5, 0.2; kphim0=NaN)
+        )
+        @test isnan(
+            Erebus.evaluate_hydrofracture_resistance(
+                1.0e10, -2.0e5, 1.0e5, 0.2; kphim0=[NaN, 1.0e-13]
+            ),
+        )
+        @test_throws DomainError Erebus.evaluate_hydrofracture_resistance(
+            1.0e10, -2.0e5, 1.0e5, 0.2; kphim0=NaN, ramp_width=-1.0
+        )
+        @test_throws DomainError Erebus.evaluate_hydrofracture_resistance(
+            1.0e10, -2.0e5, 1.0e5, 0.2; kphim0=Inf, ramp_width=-1.0
+        )
+        @test_throws DomainError Erebus.evaluate_hydrofracture_resistance(
+            1.0e10, -2.0e5, 1.0e5, 0.2; kphim0=0.0, phim0_val=0.0
+        )
+        @test_throws DomainError Erebus._hydrofracture_dlnr_dPeff(
+            1.0e10, 0.0, 1.0e5, 0.2; kphim0=-1.0e-13
+        )
+        for bad_phi in (NaN, Inf, -Inf)
+            @test isnan(
+                Erebus._hf_effective_matrix_permeability(bad_phi, 0.0, 0.01, 1.0e-4)
+            )
+            @test isinf(
+                Erebus._hf_face_min_resistance(
+                    1.0e10, bad_phi, 100.0, 0.0, 0.01, 1.0e-4, 1.0e-9
+                ),
+            )
+        end
+        @test iszero(Erebus._hf_effective_matrix_permeability(0.01, 0.0, 1.0e-110, 1.0e-4))
         @test isapprox(
             Erebus._hf_face_min_resistance(
-                1.0e10, 0.01, 1.0e4, 0.0, 1.0e-110, 1.0e-4, 1.0e-9
+                1.0e10, 0.01, 100.0, 0.0, 1.0e-110, 1.0e-4, 1.0e-9
             ),
-            1.0e4;
+            100.0;
             rtol=1.0e-14,
         )
         @test isapprox(
             Erebus._hydrofracture_dlnr_dPeff(
                 1.0e10, -2.0e5, 1.0e5, 0.01; kphim0=0.0, phim0_val=1.0e-110
+            ),
+            1.0e3 / (1.0e5 * (1.0 + 1.0e3));
+            rtol=1.0e-12,
+        )
+        @test iszero(Erebus._hf_effective_matrix_permeability(0.0, 1.0e-13, 1.0e-310, 0.0))
+        @test isapprox(
+            Erebus.evaluate_hydrofracture_resistance(
+                1.0e10,
+                -2.0e5,
+                1.0e5,
+                0.0;
+                kphim0=1.0e-13,
+                phim0_val=1.0e-310,
+                phimin_val=0.0,
+            ),
+            1.0e10 / (1.0 + 1.0e3);
+            rtol=1.0e-14,
+        )
+        @test isapprox(
+            Erebus._hf_face_min_resistance(
+                1.0e10, 0.0, 100.0, 1.0e-13, 1.0e-310, 0.0, 1.0e-9
+            ),
+            100.0;
+            rtol=1.0e-14,
+        )
+        @test isapprox(
+            Erebus._hydrofracture_dlnr_dPeff(
+                1.0e10,
+                -2.0e5,
+                1.0e5,
+                0.0;
+                kphim0=1.0e-13,
+                phim0_val=1.0e-310,
+                phimin_val=0.0,
             ),
             1.0e3 / (1.0e5 * (1.0 + 1.0e3));
             rtol=1.0e-12,
@@ -3980,6 +4045,33 @@ using JLD2
             hf_tol=0.05,
         )
         @test !r_ten.plastic_converged && isinf(r_ten.last_plastic_residual)
+        # Non-finite active face porosity returns clean nonconvergence on both cold and warm starts.
+        for warm_flag in (false, true),
+            phi_field in (:PHIX, :PHIY),
+            bad_phi in (NaN, Inf, -Inf)
+
+            st_bp, cd_bp, cfg_bp, ws_bp, cbs_bp, cbf_bp = build_stiff_newton_state(;
+                darcy_elim=true, yerrmax=1.0e6, max_plastic_iterations=5
+            )
+            ws_bp.hydromech.rx_eff .= st_bp.grids.RX
+            ws_bp.hydromech.ry_eff .= st_bp.grids.RY
+            getfield(st_bp.grids, phi_field)[5, 5] = bad_phi
+            r_bp = Erebus._solve_stokes_darcy_hf_loop!(
+                st_bp,
+                cd_bp,
+                cfg_bp,
+                ws_bp;
+                titer=1,
+                dt_step_initial=st_bp.dt,
+                cur_betasolid=cbs_bp,
+                cur_betafluid=cbf_bp,
+                hf_tol=0.05,
+                warm_hf=warm_flag,
+            )
+            @test !r_bp.plastic_converged &&
+                isinf(r_bp.last_plastic_residual) &&
+                r_bp.n_plastic_passes == 0
+        end
 
         # Public solve_stokes_darcy! exercises default Newton acceleration vs disabled control.
         st_pub, cd_pub, cfg_pub, ws_pub, _, _ = build_stiff_newton_state(;

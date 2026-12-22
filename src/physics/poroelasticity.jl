@@ -444,6 +444,7 @@ matrix permeability `max(0, kphi(k0, phi_eff; phim0=pm0))` [m^2] shared by
     iszero(k0) && return 0.0
     phi_lo = min(phimin_val, 1.0 - 1.0e-6)
     phi_eff = clamp(phi_face, phi_lo, 1.0 - 1.0e-6)
+    iszero(phi_eff) && return 0.0
     return max(0.0, kphi(k0, phi_eff; phim0=pm0))
 end
 
@@ -482,6 +483,9 @@ function evaluate_hydrofracture_resistance(
 )
     phi_f = Float64(phi_face)
     isfinite(phi_f) || throw(DomainError(phi_face, "Face porosity must be finite"))
+    rw = Float64(ramp_width)
+    (isfinite(rw) && rw >= 0.0) ||
+        throw(DomainError(ramp_width, "ramp_width must be finite and >= 0"))
     kphim0_ref = _hf_kphim0_scalar(kphim0)
     phim0_eff = phim0_val !== nothing ? Float64(phim0_val) : 0.01
     kphi_val = _hf_effective_matrix_permeability(

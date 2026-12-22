@@ -1505,9 +1505,9 @@ function _start_hf_relax!(
 
     r_floor = cfg.poroelasticity.rx_floor_prefactor / cfg.poroelasticity.k_frac_max
     dry_nodes = has_pore_water(state.markers) ? nothing : hm.dry_nodes
+    Ny1, Nx1 = size(g.RX)
+    ix_rng, jx_rng, iy_rng, jy_rng = active_darcy_face_ranges(Ny1, Nx1)
     if warm_hf
-        Ny1, Nx1 = size(g.RX)
-        ix_rng, jx_rng, iy_rng, jy_rng = active_darcy_face_ranges(Ny1, Nx1)
         warm_pos = true
         @inbounds for j in jx_rng, i in ix_rng
             _dry_face(dry_nodes, i, j, i, j + 1) && continue
@@ -1524,6 +1524,10 @@ function _start_hf_relax!(
         warm_pos || return r_floor
         _hf_pack!(st.x, g, hm.rx_eff, hm.ry_eff, r_floor)
     else
+        (
+            all(isfinite, @view g.PHIX[ix_rng, jx_rng]) &&
+            all(isfinite, @view g.PHIY[iy_rng, jy_rng])
+        ) || return r_floor
         _evaluate_raw_hf_resistances!(ws, g, cfg)
         _hf_pack!(st.g, g, hm.rx_raw, hm.ry_raw, r_floor)
         anderson_pack_viscosity!(view(st.x, 1:n_eta), g.ETA, g.ETA0, g.YNY)
@@ -3011,8 +3015,8 @@ end
     _hf_newton_direct!(u_v, ctx, bufs, ncache_ref; max_it=8, tol_inf=1e-8) -> Bool
 
 Run direct exact monolithic sparse Newton on `H(u) = L(r_raw(u)) * u - R(r_raw(u)) = 0`
-with per-row equilibration and Armijo backtracking on the equilibrated Euclidean norm
-(also accepting a trial whose equilibrated infinity norm drops below `tol_inf`).
+with fixed component-peak residual-norm scaling and Armijo backtracking on the row-scaled
+Euclidean norm (also accepting a trial whose row-scaled infinity norm drops below `tol_inf`).
 
 # Arguments
 - `u_v`: solution vector updated in-place
@@ -3020,10 +3024,10 @@ with per-row equilibration and Armijo backtracking on the equilibrated Euclidean
 - `bufs`: preallocated scratch buffers named tuple
 - `ncache_ref`: `Ref{Any}` owning the isolated Jacobian factorization cache
 - `max_it`: maximum Newton iterations
-- `tol_inf`: equilibrated infinity-norm target
+- `tol_inf`: row-scaled infinity-norm target
 
 # Returns
-- `Bool`: `true` if equilibrated infinity norm dropped below `tol_inf`
+- `Bool`: `true` if row-scaled infinity norm dropped below `tol_inf`
 """
 function _hf_newton_direct!(
     u_v::Vector{Float64},
@@ -4013,10 +4017,13 @@ function _solve_stokes_darcy_hf_loop!(
     r_floor = _start_hf_relax!(ws, state, cfg; warm_hf=warm_hf, rescue_after=rescue_after)
     hf_cycle_fields = _start_plastic_cycle!(g, cfg, ws; pore_water=true, use_hf=true)
     dry_nodes_init = has_pore_water(state.markers) ? nothing : hm.dry_nodes
+    ix_init, jx_init, iy_init, jy_init = active_darcy_face_ranges(size(g.RX)...)
     init_ok =
         all(isfinite, g.pr) &&
         all(isfinite, g.pf) &&
         all(isfinite, g.TEN) &&
+        all(isfinite, @view g.PHIX[ix_init, jx_init]) &&
+        all(isfinite, @view g.PHIY[iy_init, jy_init]) &&
         _hf_resistances_valid_cfg(
             hm.rx_eff, hm.ry_eff, g, cfg, r_floor; dry_nodes=dry_nodes_init
         )
