@@ -364,6 +364,91 @@ function compute_hydrofracture_permeability(
 end
 
 """
+    _hf_kphim0_scalar(kphim0) -> Float64
+
+Normalize the reference matrix permeability configuration (`nothing`, scalar, or vector)
+to a single `Float64` scalar [m^2].
+
+# Arguments
+- `kphim0`: reference matrix permeability (`nothing`, scalar, or vector) [m^2]
+
+# Returns
+- `Float64`: scalar reference matrix permeability [m^2]
+
+# Throws
+- `DomainError`: if `kphim0` is an empty vector
+"""
+@inline function _hf_kphim0_scalar(kphim0)::Float64
+    if kphim0 === nothing
+        return 1.0e-13
+    elseif kphim0 isa AbstractVector
+        isempty(kphim0) && throw(DomainError(kphim0, "kphim0 vector must be non-empty"))
+        return Float64(kphim0[1])
+    else
+        return Float64(kphim0)
+    end
+end
+
+"""
+    _validate_hf_permeability_params(k0, pm0, phimin_val) -> Nothing
+
+Validate hydrofracture permeability domain parameters shared by resistance, minimum-bound,
+and analytical derivative helpers.
+
+# Arguments
+- `k0`: scalar reference matrix permeability [m^2]
+- `pm0`: reference porosity for Kozeny-Carman permeability [-]
+- `phimin_val`: minimum porosity clamp [-]
+
+# Returns
+- `nothing`
+
+# Throws
+- `DomainError`: if `k0 < 0`, `phimin_val` is outside `[0, 1)`, or `pm0` is outside `(0, 1)`
+"""
+@inline function _validate_hf_permeability_params(
+    k0::Float64, pm0::Float64, phimin_val::Float64
+)::Nothing
+    k0 < 0.0 && throw(DomainError(k0, "Reference permeability must be non-negative"))
+    (isfinite(phimin_val) && 0.0 <= phimin_val < 1.0) ||
+        throw(DomainError(phimin_val, "phimin_val must be finite and in [0, 1)"))
+    (0.0 < pm0 < 1.0) || throw(DomainError(pm0, "phim0 must be in (0, 1)"))
+    return nothing
+end
+
+"""
+    _hf_effective_matrix_permeability(phi_face, k0, pm0, phimin_val) -> Float64
+
+Validate hydrofracture permeability parameters and evaluate the clamped Kozeny-Carman
+matrix permeability `max(0, kphi(k0, phi_eff; phim0=pm0))` [m^2] shared by
+`evaluate_hydrofracture_resistance`, `_hf_face_min_resistance`, and
+`_hydrofracture_dlnr_dPeff`.
+
+# Arguments
+- `phi_face`: face porosity [-]
+- `k0`: scalar reference matrix permeability [m^2]
+- `pm0`: reference porosity for Kozeny-Carman permeability [-]
+- `phimin_val`: minimum porosity clamp [-]
+
+# Returns
+- `Float64`: non-negative matrix permeability [m^2], or `NaN` if `phi_face` or `k0` is non-finite
+
+# Throws
+- `DomainError`: if `k0 < 0`, `phimin_val` is outside `[0, 1)`, or `pm0` is outside `(0, 1)`
+"""
+@inline function _hf_effective_matrix_permeability(
+    phi_face::Float64, k0::Float64, pm0::Float64, phimin_val::Float64
+)::Float64
+    _validate_hf_permeability_params(k0, pm0, phimin_val)
+    (isfinite(phi_face) && isfinite(k0)) || return NaN
+    iszero(k0) && return 0.0
+    phi_lo = min(phimin_val, 1.0 - 1.0e-6)
+    phi_eff = clamp(phi_face, phi_lo, 1.0 - 1.0e-6)
+    iszero(phi_eff) && return 0.0
+    return max(0.0, kphi(k0, phi_eff; phim0=pm0))
+end
+
+"""
     evaluate_hydrofracture_resistance(
         r_base::Real,
         Peff::Real,
@@ -396,14 +481,17 @@ function evaluate_hydrofracture_resistance(
     ramp_width::Real=0.0,
     rx_floor_prefactor::Real=1.0e-5,
 )
-    phi_eff = clamp(Float64(phi_face), Float64(phimin_val), 1.0 - 1.0e-6)
-    kphim0_ref = if kphim0 !== nothing
-        kphim0 isa AbstractVector ? Float64(kphim0[1]) : Float64(kphim0)
-    else
-        1.0e-13
-    end
+    phi_f = Float64(phi_face)
+    isfinite(phi_f) || throw(DomainError(phi_face, "Face porosity must be finite"))
+    rw = Float64(ramp_width)
+    (isfinite(rw) && rw >= 0.0) ||
+        throw(DomainError(ramp_width, "ramp_width must be finite and >= 0"))
+    kphim0_ref = _hf_kphim0_scalar(kphim0)
     phim0_eff = phim0_val !== nothing ? Float64(phim0_val) : 0.01
-    kphi_val = max(0.0, kphi(kphim0_ref, phi_eff; phim0=phim0_eff))
+    kphi_val = _hf_effective_matrix_permeability(
+        phi_f, kphim0_ref, phim0_eff, Float64(phimin_val)
+    )
+    isfinite(kphi_val) || return NaN
     r_floor = rx_floor_prefactor / k_frac_max
     if kphi_val > 0.0
         keff = compute_hydrofracture_permeability(

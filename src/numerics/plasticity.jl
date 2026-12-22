@@ -1459,6 +1459,24 @@ staggered pressure grid: x-faces `(2:(Ny1 - 1), 2:(Nx1 - 2))` and y-faces
 end
 
 """
+    _stable_log_ratio(a, b) -> Float64
+
+Compute `log(a / b)` for finite strictly positive `a` and `b` using `log1p((a - b) / b)`
+when `0.5 < a / b < 2.0` to preserve nearby relative differences and `log(a) - log(b)`
+otherwise to avoid quotient overflow or underflow.
+
+# Arguments
+- `a`, `b`: finite strictly positive scalars
+
+# Returns
+- `Float64`: `log(a / b)`
+"""
+@inline function _stable_log_ratio(a::Float64, b::Float64)::Float64
+    r = a / b
+    return (0.5 < r < 2.0) ? log1p((a - b) / b) : (log(a) - log(b))
+end
+
+"""
     hydrofracture_resistance_residual(rx_raw, ry_raw, rx_cur, ry_cur, RX, RY) -> Float64
 
 Maximum log-ratio discrepancy `max |log(r_raw / r_cur)|` between post-solve target
@@ -1504,7 +1522,7 @@ function hydrofracture_resistance_residual(
             rr = rx_raw[i, j]
             (isfinite(rc) && isfinite(rr)) || return Inf
             if rc > 0.0 && rr > 0.0
-                d = abs(log(rr / rc))
+                d = abs(_stable_log_ratio(rr, rc))
                 d > dmax && (dmax = d)
             end
         end
@@ -1516,7 +1534,7 @@ function hydrofracture_resistance_residual(
             rr = ry_raw[i, j]
             (isfinite(rc) && isfinite(rr)) || return Inf
             if rc > 0.0 && rr > 0.0
-                d = abs(log(rr / rc))
+                d = abs(_stable_log_ratio(rr, rc))
                 d > dmax && (dmax = d)
             end
         end
