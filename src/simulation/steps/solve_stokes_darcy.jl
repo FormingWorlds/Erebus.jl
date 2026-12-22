@@ -1760,32 +1760,6 @@ function _solve_stokes_darcy_plastic_loop!(
 end
 
 """
-    _hf_kphim0_scalar(kphim0) -> Float64
-
-Normalize the reference matrix permeability configuration (`nothing`, scalar, or vector)
-to a single `Float64` scalar [m^2] matching `evaluate_hydrofracture_resistance`.
-
-# Arguments
-- `kphim0`: reference matrix permeability (`nothing`, scalar, or vector) [m^2]
-
-# Returns
-- `Float64`: scalar reference matrix permeability [m^2]
-
-# Throws
-- `DomainError`: if `kphim0` is an empty vector
-"""
-@inline function _hf_kphim0_scalar(kphim0)::Float64
-    if kphim0 === nothing
-        return 1.0e-13
-    elseif kphim0 isa AbstractVector
-        isempty(kphim0) && throw(DomainError(kphim0, "kphim0 vector must be non-empty"))
-        return Float64(kphim0[1])
-    else
-        return Float64(kphim0)
-    end
-end
-
-"""
     _hf_face_min_resistance(r_base, phi_face, r_floor, k0, pm0, phimin_val, k_frac_max) -> Float64
 
 Compute the exact constitutive minimum Darcy resistance [Pa s / m^2] reachable on a face
@@ -1815,14 +1789,8 @@ under both the global resistance floor `r_floor` and the permeability ceiling `k
     phimin_val::Float64,
     k_frac_max::Float64,
 )::Float64
-    k0 < 0.0 && throw(DomainError(k0, "Reference permeability must be non-negative"))
-    (isfinite(phimin_val) && 0.0 <= phimin_val < 1.0) ||
-        throw(DomainError(phimin_val, "phimin_val must be finite and in [0, 1)"))
-    (0.0 < pm0 < 1.0) || throw(DomainError(pm0, "phim0 must be in (0, 1)"))
-    (isfinite(phi_face) && isfinite(k0) && isfinite(k_frac_max)) || return Inf
-    phi_lo = min(phimin_val, 1.0 - 1.0e-6)
-    phi_eff = clamp(phi_face, phi_lo, 1.0 - 1.0e-6)
-    kphi_val = k0 > 0.0 ? max(0.0, kphi(k0, phi_eff; phim0=pm0)) : 0.0
+    kphi_val = _hf_effective_matrix_permeability(phi_face, k0, pm0, phimin_val)
+    (isfinite(kphi_val) && isfinite(k_frac_max)) || return Inf
     if kphi_val > 0.0
         k_hi = max(kphi_val, k_frac_max)
         return max(r_base * (kphi_val / k_hi), r_floor)
@@ -1900,21 +1868,16 @@ non-finite inputs, and returns `0.0` if a sublinear exponent yields a non-finite
 )::Float64
     (isfinite(ramp_width) && ramp_width >= 0.0) ||
         throw(DomainError(ramp_width, "ramp_width must be finite and >= 0"))
-    (isfinite(phimin_val) && 0.0 <= phimin_val < 1.0) ||
-        throw(DomainError(phimin_val, "phimin_val must be finite and in [0, 1)"))
     k0 = _hf_kphim0_scalar(kphim0)
-    k0 < 0.0 && throw(DomainError(k0, "Reference permeability must be non-negative"))
     pm0 = phim0_val === nothing ? 0.01 : Float64(phim0_val)
-    (0.0 < pm0 < 1.0) || throw(DomainError(pm0, "phim0_val must be in (0, 1)"))
+    kphi_val = _hf_effective_matrix_permeability(phi_face, k0, pm0, phimin_val)
     (
         isfinite(r_base) &&
         r_base > 0.0 &&
         isfinite(Peff) &&
         isfinite(sigma_t) &&
         sigma_t > 0.0 &&
-        isfinite(phi_face) &&
-        isfinite(k0) &&
-        isfinite(pm0) &&
+        isfinite(kphi_val) &&
         isfinite(kappa_frac) &&
         kappa_frac > 0.0 &&
         isfinite(gamma_frac) &&
@@ -1926,7 +1889,7 @@ non-finite inputs, and returns `0.0` if a sublinear exponent yields a non-finite
     ) || return 0.0
     x = (-Peff - sigma_t) / sigma_t
     x > 0.0 || return 0.0
-    if ramp_width == 0.0 || x >= ramp_width
+    if iszero(ramp_width) || x >= ramp_width
         s = x - 0.5 * ramp_width
         ds_dx = 1.0
     else
@@ -1946,9 +1909,6 @@ non-finite inputs, and returns `0.0` if a sublinear exponent yields a non-finite
     factor = 1.0 + ksg
     isfinite(factor) || return 0.0
     r_floor = rx_floor_prefactor / k_frac_max
-    phi_lo = min(phimin_val, 1.0 - 1.0e-6)
-    phi_eff = clamp(Float64(phi_face), phi_lo, 1.0 - 1.0e-6)
-    kphi_val = k0 > 0.0 ? max(0.0, kphi(k0, phi_eff; phim0=pm0)) : 0.0
     if kphi_val > 0.0
         k_hi = max(kphi_val, k_frac_max)
         k_hi > kphi_val || return 0.0
@@ -2059,7 +2019,7 @@ function _hf_newton_norms(
         isfinite(v) || return (Inf, Inf)
         v > rinf && (rinf = v)
     end
-    rinf == 0.0 && return (0.0, 0.0)
+    iszero(rinf) && return (0.0, 0.0)
     s2 = 0.0
     @inbounds for i in eachindex(r, row_s)
         w = (abs(r[i]) / row_s[i]) / rinf
@@ -2617,8 +2577,8 @@ function _assemble_hf_jacobian_4var!(
         end
         dz_raw_x[i, j] = dz
         dl_x[i, j] = dl
-        need_rhs = include_dz_rhs && dz != 0.0
-        (dl == 0.0 && !need_rhs) && continue
+        need_rhs = include_dz_rhs && !iszero(dz)
+        (iszero(dl) && !need_rhs) && continue
         qx =
             (g.RHOFX[i, j] * g.gx[i, j] - Kcont * inv_dx * (u[k_R + 4] - u[k_L + 4])) /
             r_cur
@@ -2627,14 +2587,14 @@ function _assemble_hf_jacobian_4var!(
                 i, j, coords, spherical_flow, xc_val, yc_val
             )
             need_rhs && (rhs_out[k_L + 4] += mE * inv_dx * qx * dz)
-            dl != 0.0 && push_face!(k_L + 4, -mE * inv_dx * qx * dl, k_L, k_R)
+            !iszero(dl) && push_face!(k_L + 4, -mE * inv_dx * qx * dl, k_L, k_R)
         end
         if is_int_pf(i, j + 1)
             mW, _, _, _ = _continuity_face_weights(
                 i, j + 1, coords, spherical_flow, xc_val, yc_val
             )
             need_rhs && (rhs_out[k_R + 4] -= mW * inv_dx * qx * dz)
-            dl != 0.0 && push_face!(k_R + 4, +mW * inv_dx * qx * dl, k_L, k_R)
+            !iszero(dl) && push_face!(k_R + 4, +mW * inv_dx * qx * dl, k_L, k_R)
         end
     end
     @inbounds for j in jy_rng, i in iy_rng
@@ -2679,8 +2639,8 @@ function _assemble_hf_jacobian_4var!(
         end
         dz_raw_y[i, j] = dz
         dl_y[i, j] = dl
-        need_rhs = include_dz_rhs && dz != 0.0
-        (dl == 0.0 && !need_rhs) && continue
+        need_rhs = include_dz_rhs && !iszero(dz)
+        (iszero(dl) && !need_rhs) && continue
         qy =
             (g.RHOFY[i, j] * g.gy[i, j] - Kcont * inv_dy * (u[k_B + 4] - u[k_T + 4])) /
             r_cur
@@ -2689,14 +2649,14 @@ function _assemble_hf_jacobian_4var!(
                 i, j, coords, spherical_flow, xc_val, yc_val
             )
             need_rhs && (rhs_out[k_T + 4] += mS * inv_dy * qy * dz)
-            dl != 0.0 && push_face!(k_T + 4, -mS * inv_dy * qy * dl, k_T, k_B)
+            !iszero(dl) && push_face!(k_T + 4, -mS * inv_dy * qy * dl, k_T, k_B)
         end
         if is_int_pf(i + 1, j)
             _, _, mN, _ = _continuity_face_weights(
                 i + 1, j, coords, spherical_flow, xc_val, yc_val
             )
             need_rhs && (rhs_out[k_B + 4] -= mN * inv_dy * qy * dz)
-            dl != 0.0 && push_face!(k_B + 4, +mN * inv_dy * qy * dl, k_T, k_B)
+            !iszero(dl) && push_face!(k_B + 4, +mN * inv_dy * qy * dl, k_T, k_B)
         end
     end
     return sparse(I_idx, J_idx, V_val, n_u, n_u)
@@ -2804,12 +2764,12 @@ function _assemble_hf_jacobian_6var!(
         end
         dz_raw_x[i, j] = dz
         dl_x[i, j] = dl
-        need_rhs = include_dz_rhs && dz != 0.0
-        (dl == 0.0 && !need_rhs) && continue
+        need_rhs = include_dz_rhs && !iszero(dz)
+        (iszero(dl) && !need_rhs) && continue
         kqx = k_L + 4
         rqx = r_cur * u[kqx]
         need_rhs && (rhs_out[kqx] -= rqx * dz)
-        dl != 0.0 && push_face6!(kqx, rqx * dl, k_L, k_R)
+        !iszero(dl) && push_face6!(kqx, rqx * dl, k_L, k_R)
     end
     @inbounds for j in jy_rng, i in iy_rng
         _dry_face(dry_nodes, i, j, i + 1, j) && continue
@@ -2853,12 +2813,12 @@ function _assemble_hf_jacobian_6var!(
         end
         dz_raw_y[i, j] = dz
         dl_y[i, j] = dl
-        need_rhs = include_dz_rhs && dz != 0.0
-        (dl == 0.0 && !need_rhs) && continue
+        need_rhs = include_dz_rhs && !iszero(dz)
+        (iszero(dl) && !need_rhs) && continue
         kqy = k_T + 5
         rqy = r_cur * u[kqy]
         need_rhs && (rhs_out[kqy] -= rqy * dz)
-        dl != 0.0 && push_face6!(kqy, rqy * dl, k_T, k_B)
+        !iszero(dl) && push_face6!(kqy, rqy * dl, k_T, k_B)
     end
     return sparse(I_idx, J_idx, V_val, n_u, n_u)
 end
@@ -3594,6 +3554,149 @@ and unexpected programming errors.
 end
 
 """
+    _hf_newton_try_direct!(snap, ctx, bufs, ncache_ref, vcache_ref, max_direct_iters) -> Tuple{Bool,Matrix{Float64},Matrix{Float64}}
+
+Run the direct exact monolithic sparse Newton stage with recoverable-error rollback.
+
+# Arguments
+- `snap`, `ctx`, `bufs`: state snapshot, context, and preallocated scratch buffers
+- `ncache_ref`, `vcache_ref`: isolated Jacobian and verification direct-solver cache refs
+- `max_direct_iters`: maximum direct Newton iterations
+
+# Returns
+- `Tuple{Bool,Matrix{Float64},Matrix{Float64}}`: `(accepted, rx_win, ry_win)`
+"""
+function _hf_newton_try_direct!(
+    snap,
+    ctx,
+    bufs,
+    ncache_ref::Base.RefValue{Any},
+    vcache_ref::Base.RefValue{Any},
+    max_direct_iters::Int,
+)::Tuple{Bool,Matrix{Float64},Matrix{Float64}}
+    hm = ctx.ws.hydromech
+    try
+        u1 = copy(snap.S)
+        _hf_newton_direct!(u1, ctx, bufs, ncache_ref; max_it=max_direct_iters)
+        if _hf_newton_eval_reduced!(bufs.r, u1, ctx) !== nothing
+            rx1 = copy(hm.rx_eff)
+            ry1 = copy(hm.ry_eff)
+            ok1, _ = _hf_newton_verify_candidate!(ctx, rx1, ry1, vcache_ref)
+            ok1 && return (true, rx1, ry1)
+        end
+    catch e
+        _is_recoverable_hf_newton_error(e) || rethrow()
+        _restore_hf_newton!(ctx.state, ctx.ws, snap)
+    end
+    return (false, snap.rxe, snap.rye)
+end
+
+"""
+    _hf_newton_try_schur!(snap, ctx, bufs, ncache_ref, vcache_ref, best_rx, best_ry, best_d, max_schur_iters, max_direct_polish) -> Tuple{Bool,Matrix{Float64},Matrix{Float64}}
+
+Run the coupled `(u, ln r)` Schur-Newton stage with optional direct Newton polish and
+recoverable-error rollback, updating `(best_rx, best_ry)` if verification lowers `best_d`.
+
+# Arguments
+- `snap`, `ctx`, `bufs`: state snapshot, context, and preallocated scratch buffers
+- `ncache_ref`, `vcache_ref`: isolated Jacobian and verification direct-solver cache refs
+- `best_rx`, `best_ry`: best-seen resistance buffers updated in-place for adaptive seeding
+- `best_d`: best-seen resistance residual
+- `max_schur_iters`, `max_direct_polish`: Schur and direct polish iteration caps
+
+# Returns
+- `Tuple{Bool,Matrix{Float64},Matrix{Float64}}`: `(accepted, rx_win, ry_win)`
+"""
+function _hf_newton_try_schur!(
+    snap,
+    ctx,
+    bufs,
+    ncache_ref::Base.RefValue{Any},
+    vcache_ref::Base.RefValue{Any},
+    best_rx::Matrix{Float64},
+    best_ry::Matrix{Float64},
+    best_d::Float64,
+    max_schur_iters::Int,
+    max_direct_polish::Int,
+)::Tuple{Bool,Matrix{Float64},Matrix{Float64}}
+    hm = ctx.ws.hydromech
+    try
+        u2 = copy(snap.S)
+        rx2, ry2 = _hf_newton_schur!(
+            u2, snap.rxe, snap.rye, ctx, bufs, ncache_ref; max_it=max_schur_iters
+        )
+        ok2, d2 = _hf_newton_verify_candidate!(ctx, rx2, ry2, vcache_ref)
+        if isfinite(d2) && d2 < best_d
+            copyto!(best_rx, rx2)
+            copyto!(best_ry, ry2)
+        end
+        ok2 && return (true, rx2, ry2)
+        if isfinite(d2) && max_direct_polish > 0
+            u2p = copy(ctx.ws.S)
+            _hf_newton_direct!(u2p, ctx, bufs, ncache_ref; max_it=max_direct_polish)
+            if _hf_newton_eval_reduced!(bufs.r, u2p, ctx) !== nothing
+                rx2p = copy(hm.rx_eff)
+                ry2p = copy(hm.ry_eff)
+                ok2p, _ = _hf_newton_verify_candidate!(ctx, rx2p, ry2p, vcache_ref)
+                ok2p && return (true, rx2p, ry2p)
+            end
+        end
+    catch e
+        _is_recoverable_hf_newton_error(e) || rethrow()
+        _restore_hf_newton!(ctx.state, ctx.ws, snap)
+    end
+    return (false, snap.rxe, snap.rye)
+end
+
+"""
+    _hf_newton_try_adaptive!(snap, ctx, bufs, ncache_ref, vcache_ref, best_rx, best_ry; n_bursts, burst_len, max_direct_polish, max_schur_polish) -> Tuple{Bool,Matrix{Float64},Matrix{Float64}}
+
+Run the isolated adaptive resistance-only stage with recoverable-error rollback.
+
+# Arguments
+- `snap`, `ctx`, `bufs`: state snapshot, context, and preallocated scratch buffers
+- `ncache_ref`, `vcache_ref`: isolated Jacobian and verification direct-solver cache refs
+- `best_rx`, `best_ry`: starting resistances [Pa s / m^2]
+- `n_bursts`, `burst_len`, `max_direct_polish`, `max_schur_polish`: adaptive and polish caps
+
+# Returns
+- `Tuple{Bool,Matrix{Float64},Matrix{Float64}}`: `(accepted, rx_win, ry_win)`
+"""
+function _hf_newton_try_adaptive!(
+    snap,
+    ctx,
+    bufs,
+    ncache_ref::Base.RefValue{Any},
+    vcache_ref::Base.RefValue{Any},
+    best_rx::Matrix{Float64},
+    best_ry::Matrix{Float64};
+    n_bursts::Int,
+    burst_len::Int,
+    max_direct_polish::Int,
+    max_schur_polish::Int,
+)::Tuple{Bool,Matrix{Float64},Matrix{Float64}}
+    try
+        ok3, rx3, ry3 = _hf_newton_adaptive_r!(
+            best_rx,
+            best_ry,
+            ctx,
+            bufs,
+            ncache_ref,
+            vcache_ref;
+            n_bursts=n_bursts,
+            burst_len=burst_len,
+            max_direct_polish=max_direct_polish,
+            max_schur_polish=max_schur_polish,
+        )
+        ok3 && return (true, rx3, ry3)
+    catch e
+        _is_recoverable_hf_newton_error(e) || rethrow()
+        _restore_hf_newton!(ctx.state, ctx.ws, snap)
+    end
+    return (false, snap.rxe, snap.rye)
+end
+
+"""
     _solve_monolithic_hf_newton!(state, coords, cfg, ws, cur_betasolid, cur_betafluid; ...) -> Tuple{Bool,Symbol}
 
 Solve the fixed-viscosity coupled Stokes-Darcy-hydrofracture fixed point via three
@@ -3684,24 +3787,14 @@ function _solve_monolithic_hf_newton!(
             dz_step_y=zeros(size(snap.rye)),
         )
         try
-            # Direct exact monolithic sparse Newton.
             if max_direct_iters > 0
-                try
-                    u1 = copy(snap.S)
-                    _hf_newton_direct!(u1, ctx, bufs, ncache_ref; max_it=max_direct_iters)
-                    if _hf_newton_eval_reduced!(bufs.r, u1, ctx) !== nothing
-                        rx1 = copy(hm.rx_eff)
-                        ry1 = copy(hm.ry_eff)
-                        ok1, _ = _hf_newton_verify_candidate!(ctx, rx1, ry1, vcache_ref)
-                        if ok1
-                            stage_won = :s1
-                            rx_win = rx1
-                            ry_win = ry1
-                        end
-                    end
-                catch e
-                    _is_recoverable_hf_newton_error(e) || rethrow()
-                    _restore_hf_newton!(state, ws, snap)
+                ok1, rx1, ry1 = _hf_newton_try_direct!(
+                    snap, ctx, bufs, ncache_ref, vcache_ref, max_direct_iters
+                )
+                if ok1
+                    stage_won = :s1
+                    rx_win = rx1
+                    ry_win = ry1
                 end
             end
 
@@ -3710,76 +3803,44 @@ function _solve_monolithic_hf_newton!(
                 best_ry = copy(snap.rye)
                 best_d = _hf_newton_dlnR(snap.rxr, snap.ryr, snap.rxe, snap.rye, ctx)
 
-                # Coupled (u, ln r) Schur-Newton + exact u projection + optional direct polish.
                 if max_schur_iters > 0
-                    try
-                        u2 = copy(snap.S)
-                        rx2, ry2 = _hf_newton_schur!(
-                            u2,
-                            snap.rxe,
-                            snap.rye,
-                            ctx,
-                            bufs,
-                            ncache_ref;
-                            max_it=max_schur_iters,
-                        )
-                        ok2, d2 = _hf_newton_verify_candidate!(ctx, rx2, ry2, vcache_ref)
-                        if isfinite(d2) && d2 < best_d
-                            best_d = d2
-                            copyto!(best_rx, rx2)
-                            copyto!(best_ry, ry2)
-                        end
-                        if ok2
-                            stage_won = :s2
-                            rx_win = rx2
-                            ry_win = ry2
-                        elseif isfinite(d2) && max_direct_polish > 0
-                            u2p = copy(ws.S)
-                            _hf_newton_direct!(
-                                u2p, ctx, bufs, ncache_ref; max_it=max_direct_polish
-                            )
-                            if _hf_newton_eval_reduced!(bufs.r, u2p, ctx) !== nothing
-                                rx2p = copy(hm.rx_eff)
-                                ry2p = copy(hm.ry_eff)
-                                ok2p, _ = _hf_newton_verify_candidate!(
-                                    ctx, rx2p, ry2p, vcache_ref
-                                )
-                                if ok2p
-                                    stage_won = :s2
-                                    rx_win = rx2p
-                                    ry_win = ry2p
-                                end
-                            end
-                        end
-                    catch e
-                        _is_recoverable_hf_newton_error(e) || rethrow()
-                        _restore_hf_newton!(state, ws, snap)
+                    ok2, rx2, ry2 = _hf_newton_try_schur!(
+                        snap,
+                        ctx,
+                        bufs,
+                        ncache_ref,
+                        vcache_ref,
+                        best_rx,
+                        best_ry,
+                        best_d,
+                        max_schur_iters,
+                        max_direct_polish,
+                    )
+                    if ok2
+                        stage_won = :s2
+                        rx_win = rx2
+                        ry_win = ry2
                     end
                 end
 
-                # Isolated adaptive R-only relaxation + optional direct/Schur polish.
                 if stage_won === :fail && adaptive_bursts > 0
-                    try
-                        ok3, rx3, ry3 = _hf_newton_adaptive_r!(
-                            best_rx,
-                            best_ry,
-                            ctx,
-                            bufs,
-                            ncache_ref,
-                            vcache_ref;
-                            n_bursts=adaptive_bursts,
-                            burst_len=adaptive_burst_len,
-                            max_direct_polish=max_direct_polish,
-                            max_schur_polish=max_schur_polish,
-                        )
-                        if ok3
-                            stage_won = :s3
-                            rx_win = rx3
-                            ry_win = ry3
-                        end
-                    catch e
-                        _is_recoverable_hf_newton_error(e) || rethrow()
-                        _restore_hf_newton!(state, ws, snap)
+                    ok3, rx3, ry3 = _hf_newton_try_adaptive!(
+                        snap,
+                        ctx,
+                        bufs,
+                        ncache_ref,
+                        vcache_ref,
+                        best_rx,
+                        best_ry;
+                        n_bursts=adaptive_bursts,
+                        burst_len=adaptive_burst_len,
+                        max_direct_polish=max_direct_polish,
+                        max_schur_polish=max_schur_polish,
+                    )
+                    if ok3
+                        stage_won = :s3
+                        rx_win = rx3
+                        ry_win = ry3
                     end
                 end
             end
