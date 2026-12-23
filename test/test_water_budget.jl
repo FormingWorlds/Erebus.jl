@@ -20,6 +20,59 @@ end
 const WB_DEHYDRATION = (; X0=0.9, phi0=0.05, T0=760.0)
 const WB_VENT = (; reaction=false, venting=true, dt_yr=3000.0)
 
+"""
+Water per mole of silicate of 1 rock marker before and after 1 reaction step.
+
+The marker starts with the hydrated fraction `X0` and the porosity `phi0` at the temperature `T`.
+"""
+function wb_react_marker(X0, phi0, T; dt=1.0e11)
+    co = GridCoordinates(GridConfig(; Nx=5, Ny=5, xsize=1.0e4, ysize=1.0e4))
+    grid() = zeros(co.Ny1, co.Nx1)
+    X, phi = [X0], [phi0]
+    Erebus.perform_thermochemical_reaction!(
+        grid(),
+        grid(),
+        grid(),
+        grid(),
+        grid(),
+        grid(),
+        fill(T, co.Ny1, co.Nx1),
+        [1],
+        [5.0e3],
+        [5.0e3],
+        [X0],
+        X,
+        [phi0],
+        phi,
+        [0.0],
+        1,
+        dt,
+        2,
+        1;
+        coords=co,
+        cfg=ReactionConfig(;
+            hydration_mode=9,
+            dehydration_mode=9,
+            dtreaction_hydration=1.0e11,
+            dtreaction_dehydration=1.0e11,
+        ),
+    )
+    return (; X=X[1], w0=WBV.water_ratio(X0, phi0), w1=WBV.water_ratio(X[1], phi[1]))
+end
+
+@testset "The reaction of a marker keeps its water" begin
+    @testset "$name" for (name, X0, phi0, T) in (
+        ("dry rock takes up water", 0.0, 0.2, 400.0),
+        ("fully hydrated rock frees water", 1.0, 0.1, 800.0),
+        ("half hydrated rock takes up water", 0.5, 0.2, 400.0),
+        ("half hydrated rock frees water", 0.5, 0.1, 800.0),
+    )
+        r = wb_react_marker(X0, phi0, T)
+        @test 0.05 < abs(r.X - X0) < 1.0
+        @test isapprox(r.w1, r.w0; rtol=1.0e-13)
+    end
+end
+
 @testset "Water budget of a rock body" begin
     @testset "Closed cells: $name" for (name, kwargs, dX_min) in (
         ("hydration", (;), 0.02),

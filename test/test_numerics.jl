@@ -773,6 +773,32 @@ include("test_helpers.jl")
         expected_interior = abs(APHI[3, 3])
         @test isapprox(aphimax_spike, expected_interior; rtol=1e-12)
         @test abs(APHI[2, 2]) > 10.0 * aphimax_spike
+
+        # 6. Closed cell: the pores expand by the volume of the water that the reaction frees,
+        # which is already in the porosity, so no water leaves the cell
+        DQPF = fill(2.0e-13, Ny1, Nx1)
+        pr_closed = pf_eq .- DQPF .* ETAPHI .* (1.0 .- PHI)
+        aphimax_closed = Erebus.compute_Aϕ!(
+            APHI, ETAPHI, BETAPHI, PHI, pr_closed, pf_eq, pr_closed, pf_eq, dt; DQPF=DQPF
+        )
+        @test isapprox(aphimax_closed, 0.0; atol=1.0e-24)
+        @test all(isapprox.(APHI[2:Ny, 2:Nx], 0.0; atol=1.0e-24))
+        # A vent that takes a part of this water leaves the rest as flow to the other cells
+        S_vent = fill(5.0e-14, Ny1, Nx1)
+        Erebus.compute_Aϕ!(
+            APHI,
+            ETAPHI,
+            BETAPHI,
+            PHI,
+            pr_eq,
+            pf_eq,
+            pr_eq,
+            pf_eq,
+            dt;
+            S_vent=S_vent,
+            DQPF=DQPF,
+        )
+        @test all(isapprox.(APHI[2:Ny, 2:Nx], 1.5e-13 / 0.15; rtol=1.0e-12))
     end
 
     @testset "compute_fluid_velocities!(): two-phase relative velocity and Galilean invariance" begin
