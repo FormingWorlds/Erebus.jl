@@ -17,20 +17,16 @@ function s_to_Ma(s::Real; yearlength::Real=SECONDS_PER_YEAR)
 end
 
 """
-    init_telemetry(output_dir, filename="telemetry.csv")
+    _telemetry_header() -> String
 
-Initialize telemetry CSV file with header row and return an open writable IO stream.
+Header line of the telemetry file. New columns go to the end, so a file of an older run
+keeps its column order.
+
+# Returns
+- `String`: comma-separated column names
 """
-function init_telemetry(
-    output_dir::AbstractString, filename::AbstractString="telemetry.csv"; append::Bool=false
-)
-    mkpath(output_dir)
-    filepath = joinpath(output_dir, filename)
-    if append && isfile(filepath)
-        return open(filepath, "a")
-    end
-    io = open(filepath, "w")
-    header = join(
+function _telemetry_header()
+    return join(
         [
             "step",
             "time_Ma",
@@ -50,9 +46,59 @@ function init_telemetry(
             "dt_aphimax_max",
             "n_flips_last",
             "n_flips_total",
+            "n_joint_solves",
+            "n_joint_unstable",
+            "n_joint_partly_open",
+            "n_joint_tipping",
+            "joint_growth_max",
         ],
         ",",
     )
+end
+
+"""
+    _extend_telemetry_columns!(filepath, header) -> Bool
+
+Give a telemetry file whose header is the first part of `header` the missing columns, with
+empty values in the rows that it holds. Any other file stays as it is.
+
+# Arguments
+- `filepath`: existing telemetry file
+- `header`: header line of the rows that will follow
+
+# Returns
+- `Bool`: `true` if the file was rewritten
+"""
+function _extend_telemetry_columns!(filepath::AbstractString, header::String)::Bool
+    lines = readlines(filepath)
+    (isempty(lines) || !startswith(header, lines[1] * ",")) && return false
+    padding = ","^(count(==(','), header) - count(==(','), lines[1]))
+    partial = filepath * ".tmp"
+    open(partial, "w") do io
+        println(io, header)
+        return foreach(line -> println(io, line, padding), @view lines[2:end])
+    end
+    mv(partial, filepath; force=true)
+    return true
+end
+
+"""
+    init_telemetry(output_dir, filename="telemetry.csv"; append=false)
+
+Initialize telemetry CSV file with header row and return an open writable IO stream. With
+`append=true` the rows of an existing file stay, and columns that it lacks are added.
+"""
+function init_telemetry(
+    output_dir::AbstractString, filename::AbstractString="telemetry.csv"; append::Bool=false
+)
+    mkpath(output_dir)
+    filepath = joinpath(output_dir, filename)
+    header = _telemetry_header()
+    if append && isfile(filepath)
+        _extend_telemetry_columns!(filepath, header)
+        return open(filepath, "a")
+    end
+    io = open(filepath, "w")
     println(io, header)
     flush(io)
     return io
@@ -61,9 +107,11 @@ end
 """
     stream_telemetry_row!(io, step, time_Ma, dt_yr, rplanet, rcore, T_peak, T_mean,
                           phi_max, phi_mean, M_outgassed, M_vent_H2O, M_atm, M_escaped,
-                          F_melt_max, F_melt_mean, dt_aphimax_max)
+                          F_melt_max, F_melt_mean, dt_aphimax_max, n_flips_last,
+                          n_flips_total; joint)
 
-Stream a single row of scalar diagnostic telemetry to the given IO stream.
+Stream a single row of scalar diagnostic telemetry to the given IO stream. `joint` is the
+summary of the joint solves since the last row ([`_joint_solve_summary`](@ref)).
 """
 function stream_telemetry_row!(
     io::IO,
@@ -84,7 +132,8 @@ function stream_telemetry_row!(
     F_melt_mean::Real,
     dt_aphimax_max::Real=0.0,
     n_flips_last::Integer=0,
-    n_flips_total::Integer=0,
+    n_flips_total::Integer=0;
+    joint::NamedTuple=_joint_solve_summary(JointSolveRecord[]),
 )
     println(
         io,
@@ -124,6 +173,8 @@ function stream_telemetry_row!(
             n_flips_last,
             ",",
             n_flips_total,
+            ",",
+            join(values(joint), ","),
         ),
     )
     flush(io)

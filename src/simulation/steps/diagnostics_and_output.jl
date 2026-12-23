@@ -314,8 +314,10 @@ function advance_step_diagnostics!(
             Fm !== nothing ? (sum(Fm) / length(Fm)) : 0.0,
             dt_aphimax_step_max,
             n_flips_last,
-            n_flips_step_total,
+            n_flips_step_total;
+            joint=_joint_solve_summary(ws.joint.records),
         )
+        empty!(ws.joint.records)
     end
 
     if should_save_snapshot

@@ -109,7 +109,8 @@ A node either yields with its stress on the strength, does not yield and stays b
 strength, or sits at a viscosity limit. Each iteration solves 1 linear system for `u` and
 for `s` of the nodes that can move ([`_joint_free_nodes!`](@ref)).
 
-`prob` supplies `residual(r, u, s) -> Bool` (flow residual, `false` for an invalid state),
+`prob` supplies `residual(r, u, s) -> Bool` (flow residual, `false` for an invalid state;
+it can update unknowns in `u` that follow from the others),
 `excess(c, u, s)` (stress minus strength [Pa]), `jacobian(u, s, free)` (flow rows, then the
 excess rows of the free nodes), `row_scales(u, s)`, `solve(x, J, b)`, `refresh(u, s)`
 (update frozen coefficients at a solution, `true` if there are any), and the limits `s_min`
@@ -616,8 +617,9 @@ end
     _joint_grid_problem(ctx) -> NamedTuple
 
 Problem of [`_joint_newton!`](@ref) on the grid. The face resistances follow from the
-pressures in `u`, so only the flow and the viscosity are unknown. Each function writes its
-state to the grid, and the last call wins.
+pressures in `u`, so only the flow and the viscosity are unknown. With 6 unknowns per node
+`residual` also sets the Darcy fluxes in `u` to Darcy's law, so the iterates are the same as
+with 4 unknowns. Each function writes its state to the grid, and the last call wins.
 
 # Arguments
 - `ctx`: context from [`_joint_context`](@ref)
@@ -647,7 +649,16 @@ function _joint_grid_problem(ctx)
         L = _hf_newton_eval_reduced!(r, u, ctx)
         L === nothing && return false
         matrix[] = L
-        return true
+        nv == 6 || return true
+        x_faces = (ctx.ix, ctx.jx, 4, hm.rx_eff)
+        y_faces = (ctx.iy, ctx.jy, 5, hm.ry_eff)
+        for (i_rng, j_rng, var, R) in (x_faces, y_faces), j in j_rng, i in i_rng
+            row = ((j - 1) * size(R, 1) + i - 1) * nv + var
+            u[row] -= r[row] / R[i, j]
+        end
+        mul!(r, L, u)
+        r .-= ws.R
+        return all(isfinite, r)
     end
     function excess(c, u, s)
         viscosity!(s)
@@ -889,8 +900,8 @@ end
     _joint_solve_from!(ctx, x0; full_steps, max_it) -> NamedTuple
 
 Run the joint Newton from the log state `x0` of an ordinary pass. The first flow is the
-linear solution for the viscosities and resistances of `x0`. A closed solution is left on
-the grid, with its resistances in `rx_eff` and `ry_eff`.
+linear solution for the viscosities and resistances of `x0`. The last iterate is left on the
+grid, with its resistances in `rx_eff` and `ry_eff`.
 
 # Arguments
 - `ctx`: context from [`_joint_context`](@ref)
@@ -898,7 +909,8 @@ the grid, with its resistances in `rx_eff` and `ry_eff`.
 - `full_steps`, `max_it`: options of [`_joint_newton!`](@ref)
 
 # Returns
-- result of `_joint_newton!`
+- result of `_joint_newton!` and `is_valid`, `false` if the last iterate has non-finite
+  values or a resistance out of bounds
 """
 function _joint_solve_from!(ctx, x0::Vector{Float64}; full_steps::Bool, max_it::Int)
     (; state, coords, cfg, ws) = ctx
@@ -916,11 +928,9 @@ function _joint_solve_from!(ctx, x0::Vector{Float64}; full_steps::Bool, max_it::
     res = _joint_newton!(
         u, s, prob; full_steps=full_steps, max_it=max_it, yield_limit=cfg.solver.yerrmax
     )
-    if res.closed
-        prob.residual(similar(u), u, s)
-        _joint_stress_state!(ctx, u)
-    end
-    return res
+    is_valid = prob.residual(similar(u), u, s)
+    is_valid && _joint_stress_state!(ctx, u)
+    return (; res..., is_valid)
 end
 
 """
@@ -928,13 +938,14 @@ end
 
 Joint solve for a state that the ordinary passes do not close. The Newton starts from up to
 3 stored passes ([`_joint_starts`](@ref)), first with the descent rule and then with full
-steps. The first solution that an ordinary pass confirms is accepted: yield residual and
+steps. An ordinary pass judges the end of every try, also of one that did not reach the
+limits of the Newton. The first state that it confirms is accepted: yield residual and
 resistance change within the limits of the loop, and no log viscosity changes by more than
 1e-3. The accepted state is that of the confirming pass.
 
-If the confirming pass lowers the time step and does not close at the new one, its state is
-kept for further ordinary passes, provided that at least 1 pass is left. Without a solution
-the state is the same as before the call.
+If the confirming pass of a closed solution lowers the time step and does not close at the
+new one, its state is kept for further ordinary passes, provided that at least 1 pass is
+left. Without a solution the state is the same as before the call.
 
 # Arguments
 - `state`, `coords`, `cfg`, `ws`: simulation state, coordinates, configuration, workspaces
@@ -979,10 +990,12 @@ function _solve_joint_yield_fracture!(
         for full_steps in (false, true), (name, x0) in _joint_starts(ws.joint)
             _joint_restore!(state, ws, snapshot)
             n_starts += 1
+            closed = false
             try
                 res = _joint_solve_from!(ctx, x0; full_steps=full_steps, max_it=max_it)
                 n_iterations += res.iterations
-                res.closed || continue
+                res.is_valid || continue
+                closed = res.closed
                 pass = _evaluate_coupled_hf_pass!(
                     state,
                     coords,
@@ -1005,7 +1018,7 @@ function _solve_joint_yield_fracture!(
             if pass.adjustment_ok && pass.dlnR < hf_tol
                 steady = maximum(k -> abs(log(g.ETA5[k] / g.ETA[k])), eachindex(g.ETA))
                 (smaller_dt || steady < 1.0e-3) && (status = :accepted)
-            elseif smaller_dt && iplast < cfg.solver.max_plastic_iterations
+            elseif closed && smaller_dt && iplast < cfg.solver.max_plastic_iterations
                 status = :smaller_dt
             end
             status === :failed && continue
@@ -1034,4 +1047,29 @@ function _solve_joint_yield_fracture!(
         rec.dt / cfg.time.yearlength rec.passes rec.start rec.full_steps rec.starts rec.iterations rec.yield_residual rec.dlnR rec.growth rec.index rec.n_yield rec.n_open rec.n_partly_open rec.n_tipping wall_s =
         rec.wall
     return (; status, pass=status === :failed ? nothing : pass)
+end
+
+"""
+    _joint_solve_summary(records) -> NamedTuple
+
+Joint solves of 1 telemetry row. The counts of faces and the growth rate are the largest
+values of the accepted solves, 0 without an accepted solve.
+
+# Arguments
+- `records`: vector of `JointSolveRecord`
+
+# Returns
+- `(; n_solves, n_unstable, n_partly_open, n_tipping, growth)`: number of joint solves, of
+  accepted solutions that ordinary passes would leave (growth above 1), of faces less than
+  1 % above their strength, of faces that open further by themselves, and the largest growth
+"""
+function _joint_solve_summary(records::Vector{JointSolveRecord})
+    accepted = filter(r -> r.status === :accepted, records)
+    return (;
+        n_solves=length(records),
+        n_unstable=count(r -> r.growth > 1.0, accepted),
+        n_partly_open=maximum(r -> r.n_partly_open, accepted; init=0),
+        n_tipping=maximum(r -> r.n_tipping, accepted; init=0),
+        growth=isempty(accepted) ? 0.0 : maximum(r -> r.growth, accepted),
+    )
 end
