@@ -1,6 +1,7 @@
 using Test
 using Erebus
 using LinearAlgebra
+using Random
 using SparseArrays
 
 @testset "Joint Newton for Flow, Yield Viscosity and Fracture Resistance" begin
@@ -67,7 +68,9 @@ using SparseArrays
         @test isapprox(roots[2], 0.14423794; atol=1.0e-8)
         @test isapprox(roots[3], 0.00174195; atol=1.0e-8)
 
-        for (r_start, r_exact) in zip((0.9, 0.16, 0.002), roots),
+        # The face opens above u[2] = 0.4, so only a start with r < 0.15 is on its open side
+        @test flow(0.148)[2] > 0.4 > flow(0.152)[2]
+        for (r_start, r_exact) in zip((0.9, 0.148, 0.002), roots),
             full_steps in (false, true)
 
             u = flow(r_start)
@@ -129,7 +132,12 @@ using SparseArrays
         cases = (
             (; label="elastic", p=(; base..., strength=2.8e5), eta=1.0e21, ok=true),
             (; label="yielding", p=(; base..., strength=1.0e5), eta=5.0e19, ok=true),
-            (; label="lower limit", p=(; base..., strength=1.0e-3), eta=1.0e12, ok=true),
+            (;
+                label="lower limit",
+                p=(; base..., gdt=1.0e16, strength=10.0),
+                eta=1.0e12,
+                ok=true,
+            ),
             (;
                 label="upper limit",
                 p=(; base..., eta0=1.0e24, strength=2.9975e5),
@@ -247,6 +255,128 @@ using SparseArrays
         g.pr .= g.pr0
         g.DQPF[7, 7] = source
         return state, coords, cfg, ws
+    end
+
+    """
+        rough_column(; darcy_elim, spherical) -> (state, coords, cfg, ws, ctx, u, s, free)
+
+    Column state with uneven material fields, a flow vector away from the solution, open
+    faces, and yielding nodes `free` next to them, also at the edge of the grid.
+    """
+    function rough_column(; darcy_elim::Bool, spherical::Bool)
+        state, coords, cfg, ws = threshold_column(;
+            darcy_elim=darcy_elim,
+            overpressure=4.0e5,
+            overrides=Dict{String,Any}(
+                "geometry.spherical_metric" => spherical,
+                "geometry.spherical_flow" => spherical,
+            ),
+        )
+        rng = Random.Xoshiro(7)
+        g = state.grids
+        for field in (g.GGG, g.GGGP, g.ETA0)
+            field .*= exp.(0.4 .* randn(rng, size(field)))
+        end
+        for field in (g.SXX0, g.SXY0, g.S330)
+            field .= 2.0e4 .* randn(rng, size(field))
+        end
+        g.FRI .= 0.3
+        g.COH[5, 5] = 3.0e4
+        g.TEN[7, 6] = g.TEN[8, 7] = 5.0e4
+        g.PHI .= 2.0e-3
+        po = cfg.poroelasticity
+        ctx = Erebus._joint_context(
+            state,
+            coords,
+            cfg,
+            ws,
+            po.rx_floor_prefactor / po.k_frac_max,
+            0.05,
+            po.betasolid,
+            po.betafluid,
+        )
+        nodes = LinearIndices(g.ETA)
+        free = [nodes[c...] for c in ((1, 4), (5, 5), (6, 7), (7, 7), (7, 8), (8, 1))]
+        s = zeros(length(g.ETA))
+        s[sort!(free)] .= (-0.7, -2.0, -4.0, -6.0, -1.0, -3.0)
+        g.ETA .= g.ETA0 .* exp.(reshape(s, size(g.ETA)))
+        g.YNY .= g.ETA .< g.ETA0
+        Erebus.recompute_bulk_viscosity!(
+            g.ETA, g.ETAP, g.ETAPHI, g.PHI, cfg.solver.etaphikoef
+        )
+        L = Erebus._assemble_hm_for_hf_newton!(
+            state, coords, cfg, ws, ctx.cb_s, ctx.cb_f, nothing
+        )
+        u = L \ ws.R
+        nv = ws.hydromech.dof_per_node
+        for var in 1:nv
+            part = @view u[var:nv:end]
+            part .+= 1.0e-4 * maximum(abs, part) .* randn(rng, length(part))
+        end
+        return state, coords, cfg, ws, ctx, u, s, free
+    end
+
+    @testset "Derivatives of the joint problem ($(d) unknowns, $(slice) slice)" for (
+            darcy_elim, d
+        ) in (
+            (true, 4), (false, 6)
+        ),
+        (spherical, slice) in ((false, "planar"), (true, "spherical"))
+
+        state, coords, cfg, ws, ctx, u, s, free = rough_column(;
+            darcy_elim=darcy_elim, spherical=spherical
+        )
+        prob = Erebus._joint_grid_problem(ctx)
+        n = length(u)
+        r, c = zeros(n), zeros(length(s))
+        function residuals(u, s)
+            @assert prob.residual(r, u, s)
+            prob.excess(c, u, s)
+            return vcat(r, c[free])
+        end
+        residuals(u, s)
+        faces = Erebus._joint_fracture_blocks(ctx, u, d)
+        @test faces.n_open >= 2
+        J = prob.jacobian(u, s, free)
+        @test size(J) == (n + length(free), n + length(free))
+
+        # Rows of 1 kind have 1 scale: momentum, continuity, Darcy and excess stress
+        kinds = [collect(v:d:n) for v in 1:d]
+        push!(kinds, collect((n + 1):(n + length(free))))
+        peak = [maximum(abs, @view u[v:d:n]) for v in 1:d]
+        rng = Random.Xoshiro(11)
+        function matches(column, step)
+            for rows in kinds
+                scale = maximum(abs, @view column[rows])
+                @test isapprox(
+                    step[rows],
+                    column[rows];
+                    atol=2.0e-5 * scale + 1.0e-300,
+                    norm=x -> maximum(abs, x),
+                )
+            end
+        end
+        for q in eachindex(free)
+            h = 1.0e-4
+            up, down = copy(s), copy(s)
+            up[free[q]] += h
+            down[free[q]] -= h
+            matches(J[:, n + q], (residuals(u, up) .- residuals(u, down)) ./ 2h)
+        end
+        for _ in 1:4
+            step = [1.0e-6 * peak[mod1(k, d)] * randn(rng) for k in 1:n]
+            slope = J[:, 1:n] * step
+            matches(slope, (residuals(u .+ step, s) .- residuals(u .- step, s)) ./ 2)
+        end
+
+        # The fracture blocks reproduce the Jacobian of the resistance Newton
+        residuals(u, s)
+        z() = zeros(size(state.grids.RX))
+        J_hf = Erebus._assemble_hf_jacobian_and_rhs!(
+            zeros(n), z(), z(), z(), z(), u, r, state, coords, cfg, ws
+        )
+        @test norm(J_hf) > 0.0
+        @test isapprox(faces.flow * faces.law, J_hf; rtol=1.0e-12)
     end
 
     @testset "Column with yielding nodes and a threshold face closes ($(d) unknowns)" for (
