@@ -638,6 +638,9 @@ using .YieldFractureSolveValidation:
         out = Erebus._solve_joint_yield_fracture!(state, coords, cfg, ws; options...)
         @test out.status === :failed && only(ws.joint.records).starts == 6
         ctx = Erebus._joint_context(state, coords, cfg, ws, options.r_floor, 0.05, 0.0, 0.0)
+        start = last(first(Erebus._joint_starts(ws.joint)))
+        res = Erebus._joint_solve_from!(ctx, start; full_steps=false, max_it=1)
+        @test !res.is_valid && isinf(res.yield_residual) && isfinite(res.flow_residual)
         A = copy(ws.hydromech.L.cscmatrix)
         A.nzval .= 0.0
         x = Erebus._joint_grid_problem(ctx).solve(zeros(size(A, 1)), A, ones(size(A, 1)))
@@ -963,7 +966,7 @@ using .YieldFractureSolveValidation:
     )
         # A node without strength ends at the lowest viscosity, which no small change moves
         stalled = stalled_column(;
-            darcy_elim=darcy_elim, no_strength=floor_node ? [(4, 4)] : Tuple{Int,Int}[]
+            darcy_elim=darcy_elim, no_strength=floor_node ? [(5, 7)] : Tuple{Int,Int}[]
         )
         state, coords, cfg, ws, options = stalled
         out = Erebus._solve_joint_yield_fracture!(state, coords, cfg, ws; options...)
@@ -989,7 +992,10 @@ using .YieldFractureSolveValidation:
             @test isapprox(g.ETA5[k], cfg.solver.etamin; rtol=1.0e-12)
             old = g.ETA5[k]
             g.ETA5[k] = nextfloat(cfg.solver.etamin)
-            @test isapprox(Erebus._joint_pass_growth(ctx).growth, found.growth)
+            # As an unknown next to the other yielding nodes it would change the growth by 1e-5
+            @test isapprox(
+                Erebus._joint_pass_growth(ctx).growth, found.growth; rtol=1.0e-12
+            )
             g.ETA5[k] = old
         end
         hm = ws.hydromech
