@@ -1293,6 +1293,28 @@ function anderson_pack_viscosity!(s::AbstractVector{Float64}, ETA, ETA0, YNY)
 end
 
 """
+    _joint_viscosity(s, eta0, etamin, etamax) -> Float64
+
+Viscosity of a basic node with the log state `s = ln(eta / eta0)`. A node with
+`s >= -1e-12` does not yield and has `eta0`; a yielding node has
+`clamp(eta0 exp(s), etamin, max(etamin, min(etamax, eta0)))`.
+
+# Arguments
+
+    - s: log viscosity ratio (-)
+    - eta0: viscosity without yielding (Pa s)
+    - etamin, etamax: viscosity limits of a yielding node (Pa s)
+
+# Returns
+
+    - viscosity (Pa s)
+"""
+@inline function _joint_viscosity(s, eta0, etamin, etamax)
+    s < -1.0e-12 || return eta0
+    return clamp(eta0 * exp(s), etamin, max(etamin, min(etamax, eta0)))
+end
+
+"""
     anderson_unpack_viscosity!(ETA, YNY, YNY_inv_ETA, s, ETA0, etamin, etamax) -> ETA
 
 Inverse of [`anderson_pack_viscosity!`](@ref) with the yield rule of the plastic loop: a node
@@ -1324,7 +1346,7 @@ function anderson_unpack_viscosity!(ETA, YNY, YNY_inv_ETA, s, ETA0, etamin, etam
         throw(DimensionMismatch("viscosity arrays must have the length of s"))
     @inbounds for k in 1:n
         if s[k] < -1.0e-12
-            e = clamp(ETA0[k] * exp(s[k]), etamin, max(etamin, min(etamax, ETA0[k])))
+            e = _joint_viscosity(s[k], ETA0[k], etamin, etamax)
             ETA[k] = e
             YNY[k] = true
             YNY_inv_ETA[k] = 1.0 / e

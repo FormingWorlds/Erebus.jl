@@ -1106,6 +1106,7 @@
         "simulation/steps/diffuse_and_update_markers.jl",
         "simulation/steps/evolve_atmosphere.jl",
         "simulation/steps/interpolate_markers_to_grid.jl",
+        "simulation/steps/joint_yield_fracture.jl",
         "simulation/steps/prepare_step.jl",
         "simulation/steps/pyrolysis.jl",
         "simulation/steps/radiogenic_heating.jl",

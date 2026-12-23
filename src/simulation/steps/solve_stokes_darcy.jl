@@ -3961,7 +3961,86 @@ function _sync_hf_relax_after_newton!(
 end
 
 """
-    _solve_stokes_darcy_hf_loop!(state, coords, cfg, ws; titer, dt_step_initial, cur_betasolid, cur_betafluid, hf_tol=0.05, warm_hf=false, rescue_after=100, newton_after=20, newton_hook=nothing)
+    _evaluate_coupled_hf_pass!(state, coords, cfg, ws; titer, iplast, dt_step_initial, cur_betasolid, cur_betafluid, r_floor, hf_tol) -> NamedTuple
+
+Run 1 pass of the coupled loop for the viscosities and face resistances in the workspace:
+linear solve, postprocessing with the time step limits, new viscosities and new raw
+resistances.
+
+# Arguments
+- `state`, `coords`, `cfg`, `ws`: simulation state, coordinates, configuration, and workspaces
+- `titer`, `iplast`: outer thermochemical iteration and pass index
+- `dt_step_initial`: timestep at step entry [s]
+- `cur_betasolid`, `cur_betafluid`: active solid and fluid compressibilities [Pa^-1]
+- `r_floor`: minimum allowed hydrofractured resistance [Pa s / m^2]
+- `hf_tol`: log-resistance convergence tolerance
+
+# Returns
+- `NamedTuple`: `(; adjustment_ok, aphimax, n_flips_iter, dlnR, merit, valid)` with the
+  largest log-resistance change `dlnR`, the larger of the 2 residuals relative to its limit
+  `merit`, and `valid = false` for non-finite fields or resistances out of bounds
+"""
+function _evaluate_coupled_hf_pass!(
+    state::SimulationState,
+    coords::GridCoordinates,
+    cfg::SimulationConfig,
+    ws::SimulationWorkspaces;
+    titer::Int,
+    iplast::Int,
+    dt_step_initial::Float64,
+    cur_betasolid::Float64,
+    cur_betafluid::Float64,
+    r_floor::Float64,
+    hf_tol::Float64,
+)
+    g = state.grids
+    hm = ws.hydromech
+    assemble_and_solve_hydromechanical!(
+        state,
+        coords,
+        cfg,
+        ws;
+        titer=titer,
+        iplast=iplast,
+        cur_betasolid=cur_betasolid,
+        cur_betafluid=cur_betafluid,
+        use_precomputed_r_eff=true,
+    )
+    res = postprocess_hydromechanical_solution!(
+        state,
+        coords,
+        cfg,
+        ws;
+        titer=titer,
+        iplast=iplast,
+        dt_step_initial=dt_step_initial,
+        cur_betasolid=cur_betasolid,
+        cur_betafluid=cur_betafluid,
+        use_precomputed_r_eff=true,
+    )
+    _evaluate_raw_hf_resistances!(ws, g, cfg)
+    dry_nodes = has_pore_water(state.markers) ? nothing : hm.dry_nodes
+    dlnR = hydrofracture_resistance_residual(
+        hm.rx_raw, hm.ry_raw, hm.rx_eff, hm.ry_eff, g.RX, g.RY
+    )
+    merit = max(ws.YERRNOD[iplast] / cfg.solver.yerrmax, dlnR / hf_tol)
+    valid =
+        _hf_resistances_valid_cfg(
+            hm.rx_eff, hm.ry_eff, g, cfg, r_floor; dry_nodes=dry_nodes
+        ) &&
+        _hf_resistances_valid_cfg(
+            hm.rx_raw, hm.ry_raw, g, cfg, r_floor; dry_nodes=dry_nodes
+        ) &&
+        _hf_fields_finite(g, hm, dlnR; dry_nodes=dry_nodes) &&
+        all(isfinite, hm.pr_presolve) &&
+        all(isfinite, hm.pf_presolve) &&
+        isfinite(ws.YERRNOD[iplast]) &&
+        isfinite(merit)
+    return (; res.adjustment_ok, res.aphimax, res.n_flips_iter, dlnR, merit, valid)
+end
+
+"""
+    _solve_stokes_darcy_hf_loop!(state, coords, cfg, ws; titer, dt_step_initial, cur_betasolid, cur_betafluid, hf_tol=0.05, warm_hf=false, rescue_after=100, newton_after=20, newton_hook=nothing, joint_newton=true)
 
 Run the coupled hydrofracture-plasticity loop using per-component adaptive sign-flip
 trust-radius log-relaxation in `[log(min(1, ETA/ETA0)) (with yield-flag sentinel), log(rx_eff/RX), log(ry_eff/RY)]`
@@ -3970,6 +4049,10 @@ with precomputed face resistances, joint yield (`YERRNOD < yerrmax`) and resista
 starting at pass `newton_after` (default `20`, disabled by `typemax(Int)`) whenever the
 current pass satisfies `res.adjustment_ok`, `dlnR >= hf_tol`, and at least one ordinary
 confirmation pass remains.
+
+When the passes cycle, stall or reach `solver.max_plastic_iterations`, the direct solver
+closes the state with [`_solve_joint_yield_fracture!`](@ref), which solves for the flow, the
+yield viscosities and the face resistances at once.
 
 # Arguments
 - `state`, `coords`, `cfg`, `ws`: simulation state, coordinates, configuration, and workspaces
@@ -3981,6 +4064,7 @@ confirmation pass remains.
 - `rescue_after`: consecutive stalled passes before rescue mode activates (default `100`, `typemax(Int)` disables rescue)
 - `newton_after`: first pass index eligible for monolithic Newton attempts (default `20`, `typemax(Int)` disables Newton)
 - `newton_hook`: optional diagnostic callback `(iplast, ok, stage) -> nothing` invoked after each Newton attempt
+- `joint_newton`: solve for viscosities and resistances at once when the passes do not close (default `true`)
 
 # Returns
 - `NamedTuple`: `(; plastic_converged, last_plastic_residual, n_plastic_passes, dt_aphimax_step_max, n_flips_last, n_flips_step_total, did_skip_lse)` where `did_skip_lse` is `true` (with `n_plastic_passes == 0`) when quiescent flow-solve skipping succeeds
@@ -4002,6 +4086,7 @@ function _solve_stokes_darcy_hf_loop!(
     rescue_after::Int=100,
     newton_after::Int=20,
     newton_hook::Union{Nothing,Function}=nothing,
+    joint_newton::Bool=true,
 )
     (isfinite(hf_tol) && hf_tol > 0.0) ||
         throw(DomainError(hf_tol, "hf_tol must be finite and strictly positive"))
@@ -4047,20 +4132,14 @@ function _solve_stokes_darcy_hf_loop!(
     newton_next_ip = newton_enabled ? newton_after : typemax(Int)
     newton_pending_close = false
     newton_eta_bounced = false
+    joint_enabled =
+        joint_newton &&
+        cfg.solver.hydromech_solver == :direct &&
+        has_pore_water(state.markers)
+    _reset_joint_passes!(ws.joint, state.dt)
 
     for iplast in 1:cfg.solver.max_plastic_iterations
-        assemble_and_solve_hydromechanical!(
-            state,
-            coords,
-            cfg,
-            ws;
-            titer=titer,
-            iplast=iplast,
-            cur_betasolid=cur_betasolid,
-            cur_betafluid=cur_betafluid,
-            use_precomputed_r_eff=true,
-        )
-        res = postprocess_hydromechanical_solution!(
+        res = _evaluate_coupled_hf_pass!(
             state,
             coords,
             cfg,
@@ -4070,32 +4149,15 @@ function _solve_stokes_darcy_hf_loop!(
             dt_step_initial=dt_step_initial,
             cur_betasolid=cur_betasolid,
             cur_betafluid=cur_betafluid,
-            use_precomputed_r_eff=true,
+            r_floor=r_floor,
+            hf_tol=hf_tol,
         )
         dt_aphimax_step_max = max(dt_aphimax_step_max, state.dt * res.aphimax)
         n_flips_last = res.n_flips_iter
         n_flips_step_total += res.n_flips_iter
         n_plastic_passes = iplast
-
-        _evaluate_raw_hf_resistances!(ws, g, cfg)
-        dry_nodes = has_pore_water(state.markers) ? nothing : hm.dry_nodes
-        last_dlnR = hydrofracture_resistance_residual(
-            hm.rx_raw, hm.ry_raw, hm.rx_eff, hm.ry_eff, g.RX, g.RY
-        )
-        res_valid =
-            _hf_resistances_valid_cfg(
-                hm.rx_eff, hm.ry_eff, g, cfg, r_floor; dry_nodes=dry_nodes
-            ) && _hf_resistances_valid_cfg(
-                hm.rx_raw, hm.ry_raw, g, cfg, r_floor; dry_nodes=dry_nodes
-            )
-        presolve_finite = all(isfinite, hm.pr_presolve) && all(isfinite, hm.pf_presolve)
-        state_finite =
-            _hf_fields_finite(g, hm, last_dlnR; dry_nodes=dry_nodes) &&
-            presolve_finite &&
-            res_valid
-        y_cur = ws.YERRNOD[iplast]
-        merit_cur = max(y_cur / cfg.solver.yerrmax, last_dlnR / hf_tol)
-        if !(state_finite && isfinite(y_cur) && isfinite(merit_cur))
+        last_dlnR = res.dlnR
+        if !res.valid
             invalid_state = true
             reset_adaptive_relax!(ws.hf_relax)
             reset_plastic_cycle!(
@@ -4133,8 +4195,10 @@ function _solve_stokes_darcy_hf_loop!(
                 newton_next_ip = _safe_newton_next_ip(iplast, newton_backoff)
             end
         end
-        iplast == cfg.solver.max_plastic_iterations && break
-        if newton_enabled &&
+        joint_enabled && _record_joint_pass!(ws.joint, ws.hf_relax.x, res.merit, state.dt)
+        passes_left = iplast < cfg.solver.max_plastic_iterations
+        if passes_left &&
+            newton_enabled &&
             !(ws.hf_relax.rescue && newton_eta_bounced) &&
             res.adjustment_ok &&
             last_dlnR >= hf_tol &&
@@ -4160,18 +4224,54 @@ function _solve_stokes_darcy_hf_loop!(
                 newton_hook !== nothing && newton_hook(iplast, ok_n, stg_n)
             end
         end
-        _hf_relax_pass_update!(
-            ws,
-            hf_cycle_fields,
+        passes_left &&
+            !_hf_relax_pass_update!(
+                ws,
+                hf_cycle_fields,
+                state,
+                cfg,
+                iplast,
+                res.adjustment_ok,
+                last_dlnR,
+                r_floor;
+                hf_tol=hf_tol,
+                fields_finite=true,
+            ) &&
+            continue
+        # The passes cycle, stall or are used up: solve for all unknowns at once
+        joint_enabled || break
+        joint = _solve_joint_yield_fracture!(
             state,
+            coords,
             cfg,
-            iplast,
-            res.adjustment_ok,
-            last_dlnR,
-            r_floor;
+            ws;
+            titer=titer,
+            iplast=iplast,
+            dt_step_initial=dt_step_initial,
+            cur_betasolid=cur_betasolid,
+            cur_betafluid=cur_betafluid,
+            r_floor=r_floor,
             hf_tol=hf_tol,
-            fields_finite=state_finite,
-        ) && break
+        )
+        joint.status === :failed && break
+        dt_aphimax_step_max = max(dt_aphimax_step_max, state.dt * joint.pass.aphimax)
+        n_flips_last = joint.pass.n_flips_iter
+        n_flips_step_total += joint.pass.n_flips_iter
+        last_dlnR = joint.pass.dlnR
+        reset_adaptive_relax!(ws.hf_relax)
+        ws.hf_relax.dt = state.dt
+        _sync_hf_relax_after_newton!(ws, hf_cycle_fields, state, cfg, r_floor)
+        if joint.status === :accepted
+            plastic_converged = true
+            break
+        end
+        # Ordinary passes go on from the joint solution at the smaller time step
+        newton_pending_close = false
+        newton_eta_bounced = false
+        if newton_enabled
+            newton_backoff = min(newton_after, 250)
+            newton_next_ip = _safe_newton_next_ip(iplast, newton_after)
+        end
     end
 
     last_res = if invalid_state
@@ -4310,6 +4410,7 @@ $(SIGNATURES)
 - `skip_lse_solve`: when `true`, attempt quiescent flow-solve skipping before running the full loop
 - `hf_tol`: hydrofracture log-resistance convergence tolerance (default `0.05`)
 - `newton_after`: first pass index eligible for direct-solver monolithic hydrofracture Newton attempts (default `20`, `typemax(Int)` disables Newton)
+- `joint_newton`: close a coupled solve whose passes cycle, stall or run out with 1 joint solve for flow, yield viscosity and fracture resistance (default `true`, direct solver only)
 
 # Returns
 - `NamedTuple`: `(; plastic_converged, last_plastic_residual, n_plastic_passes, dt_aphimax_step_max, n_flips_last, n_flips_step_total, did_skip_lse)` where `did_skip_lse` is `true` (with `n_plastic_passes == 0`) when quiescent flow-solve skipping succeeds
@@ -4327,6 +4428,7 @@ function solve_stokes_darcy!(
     skip_lse_solve::Bool=false,
     hf_tol::Float64=0.05,
     newton_after::Int=20,
+    joint_newton::Bool=true,
 )
     g = state.grids
     hm = ws.hydromech
@@ -4400,6 +4502,7 @@ function solve_stokes_darcy!(
             hf_tol=hf_tol,
             warm_hf=warm_hf,
             newton_after=newton_after,
+            joint_newton=joint_newton,
         )
     else
         cycle_fields = _start_plastic_cycle!(g, cfg, ws; pore_water=pore_water)
