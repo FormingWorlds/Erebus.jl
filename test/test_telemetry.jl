@@ -35,7 +35,7 @@ using JLD2
             @test length(lines) == 2
 
             header_cols = split(lines[1], ",")
-            @test length(header_cols) == 24
+            @test length(header_cols) == 26
             @test header_cols[1] == "step"
             @test header_cols[2] == "time_Ma"
             @test header_cols[10] == "M_outgassed_total"
@@ -43,13 +43,15 @@ using JLD2
             @test header_cols[16] == "dt_aphimax_max"
             @test header_cols[17] == "n_flips_last"
             @test header_cols[18] == "n_flips_total"
-            @test header_cols[19:24] == [
+            @test header_cols[19:26] == [
                 "n_joint_solves",
                 "n_joint_failed",
                 "n_joint_unstable",
                 "n_joint_partly_open",
                 "n_joint_tipping",
                 "joint_growth_max",
+                "n_joint_failed_starts",
+                "joint_starts",
             ]
 
             row_cols = split(lines[2], ",")
@@ -59,9 +61,10 @@ using JLD2
             @test isapprox(parse(Float64, row_cols[10]), 1.5e15; rtol=1e-6)
             @test parse(Int, row_cols[17]) == 0
             @test parse(Int, row_cols[18]) == 0
-            @test length(row_cols) == 24
+            @test length(row_cols) == 26
             @test parse.(Int, row_cols[19:23]) == zeros(Int, 5)
             @test isapprox(parse(Float64, row_cols[24]), 0.0; atol=1.0e-15)
+            @test row_cols[25:26] == ["0", "none"]
 
             # Test append=true on existing file
             io_append = init_telemetry(tmpdir, "test_telemetry.csv"; append=true)
@@ -109,9 +112,9 @@ using JLD2
             close(io)
             lines = readlines(path)
             @test lines[1] == header
-            @test all(l -> count(==(','), l) == 23, lines)
+            @test all(l -> count(==(','), l) == 25, lines)
             # Values of the old rows stay, and the new columns are empty there
-            @test lines[2:4] == rows .* ","^6
+            @test lines[2:4] == rows .* ","^8
             @test length(lines) == 5 && startswith(lines[5], "4,")
             @test read(other, String) == "other data"
             @test length(readdir(tmpdir)) == 2

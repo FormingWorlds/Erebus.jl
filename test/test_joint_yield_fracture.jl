@@ -606,7 +606,8 @@ using .YieldFractureSolveValidation:
             @test out.status === :failed && out.pass === nothing
             @test isempty(changed(before, after)) && ws.hydromech_cache === cache
             record = only(ws.joint.records)
-            @test record.status === :failed && record.starts == 6
+            # 3 stored passes and 8 of the whole history, each with 2 forms of the step
+            @test record.status === :failed && record.starts == 22
             @test (record.iterations == 0) == (case.max_it == 0)
 
             # The next ordinary pass gives the same fields as in a run without the call
@@ -654,7 +655,7 @@ using .YieldFractureSolveValidation:
         state, coords, cfg, ws, options = stalled_column()
         state.grids.COH[2, 2] = NaN
         out = Erebus._solve_joint_yield_fracture!(state, coords, cfg, ws; options...)
-        @test out.status === :failed && only(ws.joint.records).starts == 6
+        @test out.status === :failed && only(ws.joint.records).starts == 22
         ctx = Erebus._joint_context(state, coords, cfg, ws, options.r_floor, 0.05, 0.0, 0.0)
         start = last(first(Erebus._joint_starts(ws.joint)))
         res = Erebus._joint_solve_from!(ctx, start; full_steps=false, max_it=1)
@@ -1170,6 +1171,78 @@ using .YieldFractureSolveValidation:
         @test isequal(starts(), [:best => 10.0, :last => 11.0])
     end
 
+    @testset "A spread pass closes what the three starts do not" begin
+        state, coords, cfg, ws, options = stalled_column()
+        out = Erebus._solve_joint_yield_fracture!(state, coords, cfg, ws; options...)
+        @test out.status === :accepted
+        g, hm = state.grids, ws.hydromech
+        solution = zeros(length(g.ETA) + 2length(g.RX))
+        Erebus._hf_pack!(solution, g, hm.rx_eff, hm.ry_eff, options.r_floor)
+        eta = copy(g.ETA)
+        # No flow follows from the passes, except from 2 old ones
+        function store_history!()
+            Erebus._reset_joint_passes!(ws.joint, state.dt)
+            for k in 1:100
+                x = k in (24, 56) ? copy(solution) : fill(NaN, length(solution))
+                k in (24, 56) || (x[1] = k)
+                merit = k == 90 ? 1.0 : 2.0
+                Erebus._record_joint_pass!(ws.joint, x, merit, state.dt)
+            end
+        end
+        store_history!()
+        before = fields(state, ws)
+        off = override_config(cfg, Dict("solver.joint_spread_starts" => 0))
+        out = Erebus._solve_joint_yield_fracture!(state, coords, off, ws; options...)
+        record = last(ws.joint.records)
+        @test out.status === :failed && record.starts == 6 && record.start === :none
+        @test isempty(changed(before, fields(state, ws)))
+        # Passes 96, 80 and 72 fail in both forms of the step before pass 56 is tried
+        out = @test_logs (:info, r"joint") match_mode = :any begin
+            Erebus._solve_joint_yield_fracture!(state, coords, cfg, ws; options...)
+        end
+        record = last(ws.joint.records)
+        @test out.status === :accepted && record.start === :spread_56
+        @test !record.full_steps && record.starts == 13
+        @test isapprox(g.ETA, eta; rtol=1.0e-5)
+        found = Erebus._joint_solve_summary(ws.joint.records[(end - 1):end])
+        @test found.n_failed_starts == 18 && found.starts == "spread_56"
+    end
+
+    @testset "Passes spread over the history" begin
+        store = Erebus.JointSolveWorkspace()
+        put!(k; dt=1.0, n=8) =
+            Erebus._record_joint_pass!(store, [Float64(k)], 1.0 + k, dt; n_spread=n)
+        unsound = Any[]
+        for k in 1:2000
+            put!(k)
+            held = first.(store.spread)
+            picked = [Int(only(x)) for (name, x) in Erebus._joint_spread_starts(store, 8)]
+            listed = [Int(only(x)) for (name, x) in Erebus._joint_starts(store)]
+            sound =
+                min(k, 8) <= length(held) <= 16 &&
+                all(only(x) == n for (n, x) in store.spread) &&
+                issorted(picked; rev=true) &&
+                allunique(picked) &&
+                isempty(intersect(picked, listed))
+            if k > 200
+                # A pass that is among the first 3 starts is not listed again
+                gaps = diff(sort!([0; picked; listed; k]))
+                sound = sound && 6 <= length(picked) <= 8 && maximum(gaps) <= k / 4
+            end
+            sound || push!(unsound, (k, held, picked))
+        end
+        @test isempty(unsound)
+        @test length(store.spread) == 15 && first(store.spread[1]) == 128
+        @test isempty(Erebus._joint_spread_starts(store, 0))
+        @test first(first(Erebus._joint_spread_starts(store, 8))) === :spread_1920
+        # A change of the time step empties the store, without spread starts it stays empty
+        put!(1; dt=0.5)
+        @test only(store.spread) == (1 => [1.0])
+        store = Erebus.JointSolveWorkspace()
+        foreach(k -> put!(k; n=0), 1:20)
+        @test isempty(store.spread) && store.count == 20
+    end
+
     @testset "Data of the validation figures" begin
         host = Module(:YieldFractureFigureData)
         Core.eval(host, :(include(path) = Base.include($host, path)))
@@ -1221,6 +1294,8 @@ using .YieldFractureSolveValidation:
             [1, 0, record.growth > 1.0, record.n_partly_open, record.n_tipping],
         )
         @test isapprox(parse(Float64, rows[1][24]), record.growth; rtol=1.0e-12)
+        @test parse(Int, rows[1][25]) == record.starts - 1
+        @test rows[1][26] == string(record.start) && rows[2][26] == "none"
         # Each solve is counted in 1 row
         @test isempty(ws.joint.records) && parse(Int, rows[2][19]) == 0
         # Without a telemetry file the records are dropped at the end of a step
@@ -1235,31 +1310,37 @@ using .YieldFractureSolveValidation:
     end
 
     @testset "Summary of several joint solves" begin
-        record(status, growth, n_partly_open, n_tipping) = Erebus.JointSolveRecord(;
-            timestep=1,
-            titer=1,
-            dt=1.0,
-            passes=1,
-            status,
-            starts=1,
-            iterations=1,
-            wall=0.0,
-            growth,
-            n_partly_open,
-            n_tipping,
-        )
+        record(status, growth, n_partly_open, n_tipping; start=:none, starts=1) =
+            Erebus.JointSolveRecord(;
+                timestep=1,
+                titer=1,
+                dt=1.0,
+                passes=1,
+                status,
+                starts,
+                iterations=1,
+                wall=0.0,
+                growth,
+                n_partly_open,
+                n_tipping,
+                start,
+            )
         records = [
-            record(:accepted, 22.0, 3, 1),
-            record(:failed, NaN, 0, 0),
-            record(:accepted, 0.5, 5, 0),
-            record(:smaller_dt, NaN, 0, 0),
-            record(:accepted, 1.5, 0, 4),
+            record(:accepted, 22.0, 3, 1; start=:best),
+            record(:failed, NaN, 0, 0; starts=22),
+            record(:accepted, 0.5, 5, 0; start=:spread_128, starts=9),
+            record(:smaller_dt, NaN, 0, 0; start=:oldest, starts=3),
+            record(:accepted, 1.5, 0, 4; start=:best, starts=4),
             record(:failed, NaN, 0, 0),
             record(:failed, NaN, 0, 0),
         ]
         found = Erebus._joint_solve_summary(records)
         @test (found.n_solves, found.n_failed, found.n_unstable) == (7, 3, 2)
         @test (found.n_partly_open, found.n_tipping) == (5, 4)
+        # A failed solve has no start that won: 0 + 22 + 8 + 2 + 3 + 1 + 1
+        @test found.n_failed_starts == 37
+        @test found.starts == "best+spread_128+oldest"
+        @test Erebus._joint_solve_summary(records[2:2]).starts == "none"
         @test isapprox(found.growth, 22.0; rtol=1.0e-12)
         @test isapprox(Erebus._joint_solve_summary(records[2:2]).growth, 0.0; atol=1.0e-15)
         # Values follow the names of the header, not their order in the summary
@@ -1269,7 +1350,8 @@ using .YieldFractureSolveValidation:
             Erebus.stream_telemetry_row!(io, 1, zeros(14)...; joint=shuffled)
             close(io)
             names, values = split.(readlines(joinpath(dir, "telemetry.csv")), ",")
-            row = Dict(names .=> parse.(Float64, values))
+            @test names[end] == "joint_starts" && values[end] == found.starts
+            row = Dict(names[1:(end - 1)] .=> parse.(Float64, values[1:(end - 1)]))
             for (name, value) in (
                 "n_joint_solves" => 7.0,
                 "n_joint_failed" => 3.0,
@@ -1277,6 +1359,7 @@ using .YieldFractureSolveValidation:
                 "n_joint_partly_open" => 5.0,
                 "n_joint_tipping" => 4.0,
                 "joint_growth_max" => 22.0,
+                "n_joint_failed_starts" => 37.0,
             )
                 @test isapprox(row[name], value; rtol=1.0e-12)
             end
