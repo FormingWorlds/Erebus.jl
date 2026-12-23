@@ -66,9 +66,15 @@ function _restore_segregation_step_start!(
 end
 
 """
-Whether the gas that exsolves from the silicate melt goes to the pores of the markers.
+Whether the melt segregation lets the gas that leaves the silicate melt into the pores.
 
 $(SIGNATURES)
+
+# Arguments
+- `cfg`: simulation configuration
+
+# Returns
+- `Bool`: `true` with magma transport, exsolution and volatiles, and without magma degassing
 """
 function _melt_gas_enters_pores(cfg::SimulationConfig)::Bool
     return cfg.magma_transport.active &&

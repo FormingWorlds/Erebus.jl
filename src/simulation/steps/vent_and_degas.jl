@@ -293,8 +293,8 @@ Stop the run if the water of the rock changed without a source.
 $(SIGNATURES)
 
 # Arguments
-- `change`: change that no source and no exit explains [kg]
-- `total`: water of the rock and water that the step moved [kg]
+- `change`: change that no source and no exit explains [kg], or [kg/m] with planar flow
+- `total`: water of the rock and water that the step moved, in the same unit
 - `place`: part of the step, named in the message
 
 # Throws
@@ -303,13 +303,13 @@ $(SIGNATURES)
 function _check_water_change(change::Float64, total::Float64, place::String)::Nothing
     abs(change) <= 1.0e-10 * total && return nothing
     return error(
-        "water budget: $place changed the water of the rock by $change kg of $total kg " *
-        "without a source or an exit",
+        "water budget: $place changed the water of the rock by the fraction " *
+        "$(change / total) without a source or an exit",
     )
 end
 
 """
-Add the change of the water of the rock since `before` [kg] to the new water of this step.
+Add the change of the water of the rock since `before` to the new water of this step.
 
 $(SIGNATURES)
 
@@ -317,14 +317,24 @@ Each process that brings water calls it after it changed the markers.
 
 # Arguments
 - `acc`: simulation accumulators, updated in place
-- `core`: core marker arrays with the porosity and composition before the reaction
-- `before`: water of the rock before the process [kg]
+- `core`: core marker arrays with the composition before the reaction
+- `before`: water of the rock before the process [kg], or [kg/m] with planar flow
+- `phi`: porosity of the markers after the process and before the reaction [-]
+
+# Returns
+- `nothing`
+
+# Throws
+- `DomainError`: if a porosity is outside [0, 1)
 """
 function _count_new_water!(
-    acc::SimulationAccumulators, core::CoreGroup, before::Float64
+    acc::SimulationAccumulators,
+    core::CoreGroup,
+    before::Float64,
+    phi::AbstractVector{Float64}=core.phim,
 )::Nothing
     wb = acc.water_budget
-    change = rock_water_mass(core, core.XWsolidm0, core.phim) - before
+    change = rock_water_mass(core, core.XWsolidm0, phi) - before
     acc.water_budget = (; wb..., new=wb.new + change)
     return nothing
 end
@@ -335,23 +345,31 @@ Mass of the water that the porosity limits add to a reaction step (negative if t
 $(SIGNATURES)
 
 The water of a marker before the step and its new composition give the pore volume that the
-reaction leaves. Where it lies outside the limits, the difference to the limit counts.
+reaction leaves. Where it lies outside the limits `phimin` and `phimax` of the reaction, the
+difference to the limit counts. A marker that did not react has no such difference.
 
 # Arguments
 - `core`: core marker arrays with the composition before and after the reaction
 - `phi0`: porosity of the markers before the reaction [-]
+- `phi1`: porosity of the markers after the reaction [-]
 
 # Returns
 - `Float64`: water mass [kg], or per metre of depth [kg/m] with planar flow
+
+# Throws
+- `DomainError`: if a porosity is outside [0, 1)
 """
-function _reaction_cutoff(core::CoreGroup, phi0::AbstractVector{Float64})::Float64
+function _reaction_cutoff(
+    core::CoreGroup, phi0::AbstractVector{Float64}, phi1::AbstractVector{Float64}
+)::Float64
     volume = 0.0
     @inbounds for m in eachindex(core.tm)
         core.tm[m] < 3 || continue
         n, X0, X1 = core.n_rock_m[m], core.XWsolidm0[m], core.XWsolidm[m]
+        X1 == X0 && phi1[m] == phi0[m] && continue
         V_free = marker_pore_volume(n, X0, phi0[m]) + n * (X0 - X1) * VH₂Oᶠ
-        V_least = marker_pore_volume(n, X1, min(phimin, phi0[m]))
-        V_most = marker_pore_volume(n, X1, max(phimax, phi0[m]))
+        V_least = marker_pore_volume(n, X1, phimin)
+        V_most = marker_pore_volume(n, X1, phimax)
         volume += clamp(V_free, V_least, V_most) - V_free
     end
     return volume * MH₂O / VH₂Oᶠ
@@ -394,10 +412,11 @@ function _count_reaction_water!(
         wb = (; wb..., start=before - wb.new, now=before - wb.new)
     end
     _check_water_change(before - wb.now - wb.new, before, "a step without a water source")
-    cutoff = _reaction_cutoff(core, phi0)
+    cutoff = _reaction_cutoff(core, phi0, phi1)
     reacted = rock_water_mass(core, core.XWsolidm, phi1)
     _check_water_change(reacted - before - cutoff, before, "the reaction")
     now = rock_water_mass(core, core.XWsolidm, core.phinewm)
+    _check_water_change(min(0.0, now - reacted), before, "gas from melt")
     acc.water_budget = (;
         wb...,
         now=now,

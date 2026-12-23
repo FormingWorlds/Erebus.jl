@@ -606,7 +606,9 @@ function simulation_loop(
                     break # Plastic iterations converged
                 end
 
-                reconcile_accretion_timestep!(state, snapshot, cfg)
+                reconcile_accretion_timestep!(
+                    state, snapshot, cfg; phi_before_melt=ws.phim_step_start
+                )
 
                 # Stage 7: Marker Stress & Diffusion
                 diffuse_and_update_markers!(state, coords_ref[], cfg, ws)

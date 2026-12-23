@@ -261,7 +261,8 @@ end
 
 """
     reconcile_accretion_timestep!(
-        state::SimulationState, snapshot::StepSnapshot, cfg::SimulationConfig
+        state::SimulationState, snapshot::StepSnapshot, cfg::SimulationConfig;
+        phi_before_melt=nothing
     )::Nothing
 
 Synchronize step-end planetesimal mass, radius, and converted shell markers with the
@@ -276,13 +277,19 @@ snapshot : StepSnapshot
     Step-start state snapshot recorded prior to accretion.
 cfg : SimulationConfig
     Simulation configuration.
+phi_before_melt : Union{Nothing,Vector{Float64}}
+    Porosity of the markers before gas from melt entered the pores [-]. It is read where a step
+    without a reaction lets this gas in, so that the water budget takes back rock only.
 
 Returns
 -------
 Nothing
 """
 function reconcile_accretion_timestep!(
-    state::SimulationState, snapshot::StepSnapshot, cfg::SimulationConfig
+    state::SimulationState,
+    snapshot::StepSnapshot,
+    cfg::SimulationConfig;
+    phi_before_melt::Union{Nothing,Vector{Float64}}=nothing,
 )::Nothing
     (!cfg.accretion.active || length(state.markers) == 0) && return nothing
 
@@ -308,7 +315,10 @@ function reconcile_accretion_timestep!(
     n_check = min(length(state.markers), length(snapshot.markers))
     core = state.markers.core
     snap_core = snapshot.markers.core
-    water = rock_water_mass(core, core.XWsolidm0, core.phim)
+    # Without a reaction, gas from melt is already in core.phim; it is not a part of this supply
+    melt_gas = _melt_gas_enters_pores(cfg) && !cfg.reaction.active
+    phi = melt_gas && phi_before_melt !== nothing ? phi_before_melt : core.phim
+    water = rock_water_mass(core, core.XWsolidm0, phi)
     for m in 1:n_check
         if @inbounds(snap_core.tm[m]) == 3 && @inbounds(core.tm[m]) == 2
             dx_m = @inbounds(core.xm[m]) - xc
@@ -318,7 +328,7 @@ function reconcile_accretion_timestep!(
             end
         end
     end
-    _count_new_water!(state.accumulators, core, water)
+    _count_new_water!(state.accumulators, core, water, phi)
 
     state.accumulators.rplanet = rplanet_new
     state.accumulators.M_planet_val = M_planet_0 + dM_acc
