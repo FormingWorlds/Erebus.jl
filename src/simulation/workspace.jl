@@ -386,9 +386,9 @@ Base.@kwdef struct JointSolveRecord
     start::Symbol = :none
     "whether the Newton took full steps"
     full_steps::Bool = false
-    "number of Newton starts"
+    "number of tries of the Newton"
     starts::Int
-    "Newton iterations of all starts"
+    "Newton iterations of all tries"
     iterations::Int
     "yield residual of the confirming pass [Pa]"
     yield_residual::Float64 = NaN
@@ -404,7 +404,7 @@ Base.@kwdef struct JointSolveRecord
     n_yield::Int = 0
     "open faces"
     n_open::Int = 0
-    "open faces with an overpressure less than 1 % above their strength"
+    "open faces with an overpressure at most 1 % above their strength"
     n_partly_open::Int = 0
     "open faces with an own feedback above 1"
     n_tipping::Int = 0

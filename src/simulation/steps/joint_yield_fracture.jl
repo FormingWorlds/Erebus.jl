@@ -561,7 +561,7 @@ change of `ln(r)` from the resistance law with the pressures.
 # Returns
 - `(; flow, law, n_open, n_partly_open)`: matrices of size (unknowns, faces) and (faces,
   unknowns), the number of faces above their tensile strength, and the number of those with
-  an overpressure less than 1 % above it
+  an overpressure at most 1 % above it
 """
 function _joint_fracture_blocks(ctx, u::Vector{Float64}, nv::Int)
     (; coords, cfg) = ctx
@@ -745,7 +745,7 @@ derivative is exact at a solution; a confirmed state is one within the limits of
 # Returns
 - `(; growth, index, n_yield, n_open, n_partly_open, n_tipping)`: largest real part of the
   eigenvalues (0 without unknowns), sign of `det(I - J)`, numbers of yielding nodes, of open
-  faces and of faces less than 1 % above their strength, and the number of faces that open
+  faces and of faces at most 1 % above their strength, and the number of faces that open
   further by themselves (diagonal value of `J` above 1). If the eigenvalues cannot be
   computed, `growth` is `NaN` and `index` and `n_tipping` are 0
 """
@@ -898,7 +898,8 @@ end
     _joint_spread_starts(store, n) -> Vector{Pair{Symbol,Vector{Float64}}}
 
 Further starts of the joint solve: up to `n` passes spread evenly over all passes since the
-last reset, from new to old. A pass that [`_joint_starts`](@ref) lists is left out.
+last reset, from new to old. A pass with the same state as a newer one or as a start of
+[`_joint_starts`](@ref) is left out.
 
 # Arguments
 - `store`: `JointSolveWorkspace`
@@ -908,8 +909,13 @@ last reset, from new to old. A pass that [`_joint_starts`](@ref) lists is left o
 - names `:spread_k` for pass number `k`, and log states of the starts
 """
 function _joint_spread_starts(store::JointSolveWorkspace, n::Int)
-    listed = last.(_joint_starts(store))
-    held = filter(p -> !any(x -> isequal(x, last(p)), listed), store.spread)
+    seen = last.(_joint_starts(store))
+    held = eltype(store.spread)[]
+    for p in reverse(store.spread)
+        any(x -> isequal(x, last(p)), seen) && continue
+        pushfirst!(held, p)
+        push!(seen, last(p))
+    end
     m = length(held)
     picked = m <= n ? held : [held[cld(i * m, n)] for i in 1:n]
     return [Symbol(:spread_, k) => x for (k, x) in reverse(picked)]
@@ -1038,8 +1044,9 @@ end
 
 Joint solve for a state that the ordinary passes do not close. The Newton starts from stored
 passes: the best, the last and the oldest recent one, and if all fail, from up to
-`solver.joint_spread_starts` passes of the whole history ([`_joint_tries`](@ref)). An ordinary pass judges the end of every try, also of one that did not reach the
-limits of the Newton. This confirming pass has the index `iplast + 1` and its own entry in
+`solver.joint_spread_starts` passes of the whole history ([`_joint_tries`](@ref)). An
+ordinary pass judges the end of each try that has a valid flow, also of one that did not
+reach the limits of the Newton. This confirming pass has the index `iplast + 1` and its own entry in
 `ws.YERRNOD`. The first state that it confirms is accepted: yield residual and resistance
 change within the limits of the loop, and no log viscosity changes by 1e-3 or more. The
 confirming pass runs without the weight `etawt` of the old viscosity. The accepted state is
@@ -1058,7 +1065,7 @@ state is the same as before the call, with the factorization of the direct solve
 - `cur_betasolid`, `cur_betafluid`: compressibilities of solid and fluid [1/Pa]
 - `r_floor`: lowest resistance of a fractured face [Pa s / m^2]
 - `hf_tol`: limit of the log-resistance change of 1 pass
-- `max_it`: largest number of Newton iterations per start
+- `max_it`: largest number of Newton iterations per try
 
 # Returns
 - `(; status, pass)`: `status` is `:accepted`, `:smaller_dt` or `:failed`; `pass` is the
@@ -1215,10 +1222,10 @@ solve has a known one.
 # Returns
 - `(; n_solves, n_failed, n_unstable, n_partly_open, n_tipping, growth, n_failed_starts, starts)`: number of joint
   solves, of those without a solution, of accepted solutions that ordinary passes would
-  leave (growth above 1), of faces less than 1 % above their strength, of faces that open
+  leave (growth above 1), of faces at most 1 % above their strength, of faces that open
   further by themselves, the largest growth, the number of tries without a result in all
-  solves, and the names of the starts that led to a result, joined with `+` (`"none"`
-  without one)
+  solves, and the names of the starts that led to a result, also to a shorter time step,
+  each once in the order of the first use and joined with `+` (`"none"` without one)
 """
 function _joint_solve_summary(records::Vector{JointSolveRecord})
     accepted = filter(r -> r.status === :accepted, records)

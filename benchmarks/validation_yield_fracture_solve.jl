@@ -77,10 +77,14 @@ units of the intact face: the closed face, then the roots of
 - `h`: inlet overpressure divided by twice the tensile strength
 - `kappa`: enhancement of the permeability per relative overpressure
 
+The conditions and the roots are computed in extended precision, so rounding does not decide
+next to a limit.
+
 # Throws
 - `ArgumentError`: the column does not have 3 solutions
 """
 function threshold_face_roots(r_drain, h; kappa)
+    r_drain, h, kappa = big(r_drain), big(h), big(kappa)
     a = 1 + kappa * (h - 1)
     b = (a + kappa * h) * r_drain - 1
     disc = b^2 + 4 * a * r_drain
@@ -95,7 +99,7 @@ function threshold_face_roots(r_drain, h; kappa)
     end
     is_closed && all(r -> 0 < r < 1, roots) ||
         throw(ArgumentError("no 3 solutions for r_drain = $r_drain, h = $h"))
-    return (1.0, roots...)
+    return Float64.((1, roots...))
 end
 
 """

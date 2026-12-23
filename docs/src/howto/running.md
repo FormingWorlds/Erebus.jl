@@ -47,8 +47,12 @@ julia --project=. launch.jl configs/default.toml --show_timer
 ### Forcing Restart Configuration Overrides
 
 When you resume execution from a checkpoint with `--restart`, Erebus compares the current configuration against the configuration saved in the checkpoint.
-Differences in `[output]` settings and time progression settings (`time.n_steps`, `time.endtime`, `time.start_step`) are allowed.
-Differences in `solver.seed` and the plastic loop settings (`solver.anderson_depth`, `solver.plastic_stall_passes`, `solver.joint_spread_starts`) are allowed too.
+These differences are allowed:
+- all `[output]` settings except `output.track_water_rock_ratio`;
+- the time settings `time.n_steps`, `time.endtime`, `time.start_step` and `time.dxymax_air`;
+- `solver.seed` and the plastic loop settings `solver.anderson_depth`, `solver.plastic_stall_passes` and `solver.joint_spread_starts`;
+- the linear solver settings `solver.direct_solver`, `solver.pardiso_nthreads` and `solver.pardiso_max_refine`, and all `solver.stokes_skip_*` settings.
+
 Fundamental discretization properties (grid resolution `[grid]` and domain geometry `[geometry]`) are invariant across restarts and cannot be overridden.
 The porosity model (`porosity.model`) cannot be overridden either, because a restart cannot add or drop the dry porosity marker arrays.
 Other parameter differences raise a `CheckpointError` unless `--force-restart-config` is provided to allow the override:

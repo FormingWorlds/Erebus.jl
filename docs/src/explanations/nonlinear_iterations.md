@@ -186,7 +186,7 @@ A common damping factor for all updates cannot change that.
 
 A fractured face shows the cause.
 The face opens when the overpressure exceeds the tensile strength.
-Its resistance then drops steeply: with the default `poroelasticity.kappa_frac = 1000`, an overpressure 1 % above the strength divides it by 11, unless the largest fracture permeability limits the drop.
+Its resistance then drops steeply: with the default `poroelasticity.kappa_frac = 1000` and the default linear law, an overpressure 1 % above the strength divides it by 11, unless the largest fracture permeability or the lowest resistance limits the drop.
 The lower resistance changes the pressures on both sides of the face.
 The face follows the mean overpressure of the two sides, which can react in two ways:
 - The fluid leaves the overpressured side faster, the mean overpressure falls and the face closes again.
@@ -228,19 +228,21 @@ Each try takes at most 25 iterations.
 
 The recent passes can all lie in a region from which the Newton iteration does not reach a solution, while an older pass leads to one.
 If the three starts fail in both ways, the solve therefore tries passes from the whole history of the loop.
-It takes up to `solver.joint_spread_starts` passes (8 by default), spread evenly, and goes from the newest to the oldest.
+It takes up to `solver.joint_spread_starts` passes (8 by default), spread about evenly, and goes from the newest to the oldest.
+It leaves out a pass with the same state as a start before it.
 Each of them gets one try with the decrease rule and one with full steps.
 A value of 0 switches these further starts off.
 A solve that one of the first three starts closes is the same with and without them.
 
 The store for these passes has a fixed size, however long the loop runs.
 It holds every $d$-th pass, with $d = 1$ at the start.
-When it holds twice as many passes as there are further starts, it drops every second one and doubles $d$.
+It can hold twice as many passes as there are further starts.
+When it is full and the next pass comes, it drops every second one and doubles $d$.
 With the default this is at most 16 passes: about 100 MB on a grid of 513 by 513 nodes, next to about 500 MB for the last 80 passes.
 All passes of a loop with 1700 passes would need about 11 GB.
 
 **When a result counts.**
-After each try, one ordinary pass judges the result with 3 limits:
+After each try with a valid flow, one ordinary pass judges the result with 3 limits:
 - the yield residual `YERRNOD` is below `solver.yerrmax`;
 - the resistance change $\Delta\ln r$ is below $\texttt{hf\_tol}$;
 - no viscosity changes by $10^{-3}$ or more in $\ln \eta$.
@@ -257,15 +259,15 @@ The pass that accepts a result comes on top of this number, so a time step can r
 
 **What the log reports.**
 Each joint solve writes one log line, and `telemetry.csv` counts the joint solves ([Output Inspection](../howto/outputs.md#Joint-Solves-in-the-Telemetry-File)).
-The line gives the start that closed, the number of tries that failed before it, the iterations, the residual and the stability of the accepted solution.
-A start from the whole history has the name `spread_n`, where `n` is the number of the pass.
+The line gives the start that closed, the number of tries that failed before it, the iterations of all tries, the residual and the stability of the accepted solution.
+A start from the whole history has the name `spread_n`, where `n` is the number of the pass since the start of the loop or the last change of the time step.
 The stability is the largest real part of the eigenvalues of the pass matrix described above.
 A value above 1 means that ordinary passes with a common damping factor would leave this solution.
 It is not the factor by which every error grows.
 
 !!! details "Residual limits, step limits, and the pass matrix"
     The scaled flow residual of a row is the residual divided by $\sum_j |L_{ij}|\,u_{\max,j} + |R_i|$, where $u_{\max,j}$ is the largest absolute value of the same component of the flow, for example of the vertical velocity.
-    The excess stress in the next two rules is that of the nodes whose viscosity can still reduce it, so a node at a viscosity limit does not count.
+    The excess stress in the next two rules is that of the nodes whose viscosity can still reduce it, so a node at a viscosity limit does not count if it would have to go beyond this limit.
     A try ends when the largest scaled flow residual is below $10^{-8}$ and the largest excess stress is below $10^{-2}$ Pa.
     It also ends when that flow residual is below $10^{-8}$ and the root of the sum of the squared excess stresses is below 1 Pa, if no iteration is left or no smaller residual can be reached.
     The scales and the venting coefficients of the end state decide.

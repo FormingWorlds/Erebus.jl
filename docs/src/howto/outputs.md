@@ -45,7 +45,7 @@ The last 8 columns describe the joint solves of the flow, the yield viscosity an
 | `n_joint_tipping` | Faces for which a pass enlarges a small change of their own $\ln r$ and keeps its sign: largest number in one accepted solution |
 | `joint_growth_max` | Growth: largest real part of the eigenvalues of the pass matrix, maximum over the accepted solutions |
 | `n_joint_failed_starts` | Number of tries of the Newton iteration without a result, summed over all joint solves |
-| `joint_starts` | Names of the starts that led to a result, joined with `+`: `best`, `last`, `oldest` or `spread_n` for pass number `n`; `none` without one |
+| `joint_starts` | Names of the starts that led to a solution or to a shorter time step, each name once, in the order of their first use and joined with `+`: `best`, `last`, `oldest` or `spread_n` for pass number `n`; `none` without one |
 
 If the ordinary passes close every solve since the row before, `joint_starts` is `none` and the other 7 columns are 0.
 A joint solve that hands a shorter time step back to the ordinary passes counts neither as accepted nor as failed.
@@ -179,9 +179,9 @@ When you resume from a checkpoint:
 - Grid settings (`Nx`, `Ny`, `xsize`, `ysize`) and `[geometry]` settings must match the checkpoint, also with `--force-restart-config`, or the solver raises a `CheckpointError`.
   `geometry.spherical_flow` takes the value of `geometry.spherical_metric` when the file does not set it; if the checkpoint has `spherical_metric = true` and `spherical_flow = false`, set `geometry.spherical_flow = false` in the restart file.
 - Configuration comparison verifies configuration compatibility:
-  - Differences in `[output]` settings, time progression settings (`time.n_steps`, `time.endtime`, `time.start_step`), `solver.seed` and the plastic loop settings (`solver.anderson_depth`, `solver.plastic_stall_passes`, `solver.joint_spread_starts`) are permitted.
+  - Some differences in the output, time and solver settings are permitted; [Running Simulations](running.md#Forcing-Restart-Configuration-Overrides) lists them.
   - Restarting a checkpoint with `output.transfer_log_mode = :summary` compacts loaded transfer records per `(step, channel, element)`, and restarting with `:none` clears them.
   - Differences in other physics or solver fields raise a typed `CheckpointError` unless `--force-restart-config` is provided.
   - A different `porosity.model` raises a `CheckpointError` also with `--force-restart-config`, because the dry porosity marker arrays of `henke2012` cannot be added or dropped on restart.
-- The checkpoint stores the configuration as a `SimulationConfig` struct, so a checkpoint written by a version with different configuration fields (for example, one without `time.dxymax_fluid`) raises a `CheckpointError` on load.
+- The checkpoint stores the configuration as a `SimulationConfig` struct. A field that the checkpoint lacks, because an older version wrote it, gets its default value before the comparison (`metal_partition.dynamic_saturation_caps` gets `false`).
 
