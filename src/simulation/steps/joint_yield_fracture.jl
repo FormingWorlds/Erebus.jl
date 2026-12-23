@@ -120,8 +120,8 @@ for `s` of the nodes that can move ([`_joint_free_nodes!`](@ref)).
 it can update unknowns in `u` that follow from the others),
 `excess(c, u, s)` (stress minus strength [Pa]), `jacobian(u, s, free)` (flow rows, then the
 excess rows of the free nodes), `row_scales(u, s)`, `solve(x, J, b)` (non-finite `x` for a
-singular matrix), `refresh(u, s)` (update frozen coefficients at a solution, `true` if there
-are any), and the limits `s_min` and `s_max`.
+singular matrix), `refresh(u, s)` (update frozen coefficients at the state of the last call
+of `residual`, `true` if there are any), and the limits `s_min` and `s_max`.
 
 The iteration ends when no scaled flow residual is above 1e-8 and no free node misses its
 strength by more than 0.01 Pa. If it runs out of iterations or finds no better state, a
@@ -168,17 +168,18 @@ function _joint_newton!(
     stuck = closed = false
     while true
         at_end = stuck || it >= max_it
-        if tight(now) || at_end && loose(now)
+        if tight(now) || at_end
+            may_go_on = tight(now) || loose(now)
+            # `refresh` reads the state that the last call of `residual` left
+            prob.residual(r, u, s) || break
             has_moved = prob.refresh(u, s)
             prob.residual(r, u, s) || break
             scales = prob.row_scales(u, s)
             prob.excess(c, u, s)
             now = _joint_merit!(free, r, scales, c, s, prob)
             closed = tight(now) || loose(now) && (at_end || !has_moved)
-            closed && break
+            (closed || !may_go_on) && break
             empty!(front)
-        elseif stuck
-            break
         end
         it < max_it || break
         it += 1
@@ -978,12 +979,13 @@ Joint solve for a state that the ordinary passes do not close. The Newton starts
 steps. An ordinary pass judges the end of every try, also of one that did not reach the
 limits of the Newton. This confirming pass has the index `iplast + 1` and its own entry in
 `ws.YERRNOD`. The first state that it confirms is accepted: yield residual and resistance
-change within the limits of the loop, and no log viscosity changes by more than 1e-3. The
-accepted state is that of the confirming pass.
+change within the limits of the loop, and each log viscosity within 1e-3 of the value that
+the pass computes before it weights it with the old one (`etawt`). The accepted state is
+that of the confirming pass.
 
 If the confirming pass of a closed solution lowers the time step and misses a limit at the
-new one, its state is kept for further ordinary passes, provided that at least 1 pass is
-left. Without a solution the state is the same as before the call, with the factorization
+new one, further ordinary passes start from its state and its new viscosity, provided that
+at least 1 pass is left. They continue with the index `iplast + 1`. Without a solution the state is the same as before the call, with the factorization
 of the direct solver.
 
 # Arguments
@@ -1060,11 +1062,16 @@ function _solve_joint_yield_fracture!(
             end
             pass.valid || continue
             smaller_dt = anderson_dt_changed(state.dt, snapshot.dt)
+            # The change without the weight `etawt` of the old viscosity
             dlnETA = maximum(k -> abs(log(g.ETA5[k] / eta_used[k])), eachindex(g.ETA5))
+            dlnETA /= 1.0 - cfg.solver.etawt
             if pass.adjustment_ok && pass.dlnR < hf_tol && dlnETA < 1.0e-3
                 status = :accepted
             elseif closed && smaller_dt && iplast < cfg.solver.max_plastic_iterations
                 status = :smaller_dt
+                # A pass within its yield limit keeps the old viscosity on the grid
+                copyto!(g.ETA, g.ETA5)
+                copyto!(g.YNY, g.YNY5)
             end
             status === :failed && continue
             record = (;

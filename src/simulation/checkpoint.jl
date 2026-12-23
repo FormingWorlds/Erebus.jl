@@ -74,7 +74,7 @@ function _extend_telemetry_columns!(filepath::AbstractString, header::String)::B
     old = readline(filepath)
     startswith(header, old * ",") || return false
     padding = ","^(count(==(','), header) - count(==(','), old))
-    partial = tempname(dirname(abspath(filepath)); cleanup=false)
+    partial = tempname(dirname(abspath(filepath)))
     open(partial, "w") do io
         println(io, header)
         for line in Iterators.drop(eachline(filepath), 1)
