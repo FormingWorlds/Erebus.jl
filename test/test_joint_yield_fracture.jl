@@ -94,7 +94,7 @@ using SparseArrays
         for _ in 1:2
             r = r_face(flow(r))
         end
-        @test abs(log(r / roots[2])) > 1.0e-2
+        @test isapprox(abs(log(r / roots[2])), 22.057^2 * 1.0e-4; rtol=0.2)
         @test isapprox(gain(roots[2]), 22.057; atol=1.0e-3)
     end
 
@@ -491,12 +491,8 @@ using SparseArrays
     """
     function fields(state, ws)
         out = Dict{String,Any}("dt" => state.dt, "YERRNOD" => copy(ws.YERRNOD))
-        for (label, owner) in (
-                ("grid", state.grids),
-                ("work", ws.hydromech),
-                ("relax", ws.hf_relax),
-                ("cycle", ws.plastic_cycle),
-            ),
+        for (label, owner) in
+            (("grid", state.grids), ("work", ws.hydromech), ("relax", ws.hf_relax)),
             name in fieldnames(typeof(owner))
 
             value = getfield(owner, name)
@@ -507,6 +503,12 @@ using SparseArrays
             end
         end
         out["matrix"] = copy(ws.hydromech.L.cscmatrix)
+        # Slots of the cycle tracker that no pass has filled hold no defined values
+        cycle = ws.plastic_cycle
+        filled = 1:min(cycle.npass, length(cycle.Y))
+        out["cycle"] = deepcopy((
+            cycle.npass, cycle.run, cycle.Y[filled], cycle.dt[filled], cycle.ring[filled]
+        ))
         out["solution"] = copy(ws.S)
         out["right side"] = copy(ws.R)
         out["fractured cells"] = (copy(ws.fractured_cells), copy(ws.fractured_cells_prev))
@@ -709,8 +711,10 @@ using SparseArrays
             )
         end
         rows = [split(line, ",") for line in eachline(seekstart(io))]
-        @test parse.(Int, rows[1][19:22]) ==
-            [1, record.growth > 1.0, record.n_partly_open, record.n_tipping]
+        @test isequal(
+            parse.(Int, rows[1][19:22]),
+            [1, record.growth > 1.0, record.n_partly_open, record.n_tipping],
+        )
         @test isapprox(parse(Float64, rows[1][23]), record.growth; rtol=1.0e-12)
         # Each solve is counted in 1 row
         @test isempty(ws.joint.records) && parse(Int, rows[2][19]) == 0
