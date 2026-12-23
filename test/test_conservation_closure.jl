@@ -687,7 +687,9 @@ using Erebus.Simulation
             tm = fill(Int64(1), n_m)
             DT = zeros(Float64, coords.Ny, coords.Nx)
             tk2 = fill(500.0, coords.Ny, coords.Nx)
-            APHI = zeros(Float64, coords.Ny, coords.Nx)
+            pore_loss = (;
+                flow=zeros(coords.Ny1, coords.Nx1), vent=fill(0.04, coords.Ny1, coords.Nx1)
+            )
             S_vent = fill(1.0e-6, coords.Ny, coords.Nx)
             w3d = fill(1000.0, n_m)
             ret_cfg = RetentionConfig(;
@@ -702,7 +704,6 @@ using Erebus.Simulation
                 fill(0.25, n_m),
                 DT,
                 tk2,
-                APHI,
                 1.0e4,
                 1,
                 n_m;
@@ -735,7 +736,6 @@ using Erebus.Simulation
                     phim_c,
                     DT,
                     tk2,
-                    APHI,
                     1.0e4,
                     3,
                     n_m;
@@ -749,6 +749,9 @@ using Erebus.Simulation
                     XSm=with_ret ? XS_c : nothing,
                     redox_props=with_ret ? redox_p : nothing,
                     w3d_m=w3d,
+                    pore_loss=pore_loss,
+                    n_rock_m=fill(1.0e9, n_m),
+                    XWsolidm=zeros(n_m),
                     transfer_log_mode=mode,
                 )
                 return (

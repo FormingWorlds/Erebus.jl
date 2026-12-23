@@ -251,6 +251,7 @@ using ArgParse
             nothing,
             Erebus.zero_fixed_surface_counts(),
             0,
+            Erebus.zero_water_budget(),
         )
         state = SimulationState(
             grids,

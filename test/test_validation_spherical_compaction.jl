@@ -463,18 +463,16 @@ end
         @test r3.pt_spread > 3 * r4.pt_spread
     end
 
-    @testset "a long time step reaches the vent drain cap and breaks the closure (spherical_flow = $sf)" for (
-        sf, factor
-    ) in (
-        (true, 114.2), (false, 108.9)
+    @testset "the vent rate stays the rate of the solve at the drain cap (spherical_flow = $sf)" for sf in
+                                                                                                     (
+        false, true
     )
         long = SCV.run_case(33; spherical_flow=sf, dt_yr=1.0e-2)
         @test long.converged
-        @test !isapprox(long.vent_closure, 0.0; atol=1.0e-3)
-        @test runs[(33, sf)].vent_closure < 1.0e-8
-        # The matrix holds the cap from the pressure before the solve; S_vent_grid is
-        # recomputed from the solved pressure without it, so it exceeds the compaction rate.
-        @test isapprox(long.vent_flux / long.comp_flux, factor; rtol=0.01)
+        # The cap lowers the vent conductance, so the vent cells keep a larger overpressure.
+        @test long.pf_vent_dev > 50 * runs[(33, sf)].pf_vent_dev
+        @test long.vent_closure < 1.0e-8
+        @test isapprox(long.vent_flux, long.comp_flux; rtol=1.0e-8)
     end
 
     @testset "6-variable path equals the 4-variable path (spherical_flow = $sf)" for sf in (

@@ -56,7 +56,7 @@ Rock next to air passes no pore water (air permeability 1e-30 m^2), so the vents
 - `spherical`: Spherical face weights of the flow, else planar flow.
 
 # Returns
-- `SimulationConfig`: Configuration that saves each step.
+- `SimulationConfig`: Configuration that saves an output and a telemetry row at each step.
 """
 function small_body_config(;
     X0=0.0,
@@ -117,7 +117,7 @@ function small_body_config(;
         time=TimeConfig(;
             start_time=0.5e6, dt_initial=dt_yr, dt_longest=dt_yr, n_steps=n_steps
         ),
-        output=OutputConfig(; savematstep=1, save_final=false),
+        output=OutputConfig(; savematstep=1, save_final=false, mode=:both),
     )
 end
 

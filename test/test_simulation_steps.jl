@@ -122,6 +122,7 @@ function create_mock_simulation_state(;
             Float64[],
             Float64[],
             Float64[],
+            Float64[],
         )
     else
         xm_val = coords.xcenter + r_marker
@@ -156,6 +157,7 @@ function create_mock_simulation_state(;
             [1000.0],
             [3e-5],
             [2e-4],
+            [1.0e12],
         )
     end
     grps = Dict{Symbol,Any}()
@@ -207,6 +209,7 @@ function create_mock_simulation_state(;
         nothing,
         Erebus.zero_fixed_surface_counts(),
         0,
+        Erebus.zero_water_budget(),
     )
 
     state = SimulationState(

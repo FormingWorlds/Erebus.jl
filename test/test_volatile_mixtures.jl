@@ -1054,7 +1054,6 @@ using Erebus.Particles
         props_b.nCH4_m[1] = ch4_before
         DT_grid = zeros(Float64, coords_v.Ny1, coords_v.Nx1)
         tk2_grid = fill(850.0, coords_v.Ny1, coords_v.Nx1)
-        APHI_grid = zeros(Float64, coords_v.Ny1, coords_v.Nx1)
         res_adv = advance_marker_thermo_porosity_venting!(
             [500.0],
             [500.0],
@@ -1063,7 +1062,6 @@ using Erebus.Particles
             [0.05],
             DT_grid,
             tk2_grid,
-            APHI_grid,
             1.0e4,
             1,
             1;

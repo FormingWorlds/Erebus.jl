@@ -1,5 +1,8 @@
 using Test
 using Erebus
+using JLD2
+using Logging
+using Random
 
 isdefined(@__MODULE__, :WaterBudgetValidation) ||
     include(joinpath(@__DIR__, "..", "benchmarks", "validation_water_budget.jl"))
@@ -121,5 +124,245 @@ end
         @test r.rows[end].X_mean < 0.1 * r.rows[1].X_mean
         @test 0.05 < r.vented < 1.0
         @test r.err < 5.0e-3
+    end
+end
+
+# State of a small body after the setup, with its coordinates and workspaces
+function wb_state(; kwargs...)
+    cfg = WBV.small_body_config(; kwargs...)
+    return mktempdir() do dir
+        with_logger(NullLogger()) do
+            state, coords, ws, io, _ = Erebus.init_simulation(
+                cfg; output_path=dir, restart_from="", force_restart_config=false
+            )
+            io === nothing || close(io)
+            return (; state, coords, ws, cfg)
+        end
+    end
+end
+
+# Pore volume of all rock markers [m^3, or m^2 with planar flow]
+function wb_pore_volume(core)
+    return sum(
+        Erebus.marker_pore_volume(core.n_rock_m[m], core.XWsolidm[m], core.phim[m]) for
+        m in eachindex(core.tm) if core.tm[m] < 3;
+        init=0.0,
+    )
+end
+
+# Move the pore water of all markers for the fluxes and the vent rate of the grid
+function wb_move_pore_water!(s, dt; phimin=1.0e-4, phimax=0.9999)
+    core, g, cfg = s.state.markers.core, s.state.grids, s.cfg
+    loss = Erebus.pore_water_loss(
+        core,
+        g.qxD,
+        g.qyD,
+        g.S_vent_grid,
+        dt;
+        coords=s.coords,
+        spherical_flow=cfg.geometry.spherical_flow,
+        xcenter=cfg.geometry.xcenter,
+        ycenter=cfg.geometry.ycenter,
+    )
+    res = advance_marker_thermo_porosity_venting!(
+        core.xm,
+        core.ym,
+        core.tm,
+        core.tkm,
+        core.phim,
+        g.DT,
+        g.tk2,
+        dt,
+        2,
+        length(core.tm);
+        coords=s.coords,
+        phimin=phimin,
+        phimax=phimax,
+        w3d_m=core.w3d_m,
+        n_rock_m=core.n_rock_m,
+        XWsolidm=core.XWsolidm,
+        pore_loss=loss,
+        spherical_flow=cfg.geometry.spherical_flow,
+        transfer_log_mode=:none,
+    )
+    return (; loss, res)
+end
+
+@testset "Rock amount of the markers" begin
+    @testset "$name" for (name, spherical, body) in (
+        ("sphere", true, 4.0 / 3.0 * pi * 7.0e3^3), ("disc", false, pi * 7.0e3^2)
+    )
+        core = wb_state(; X0=0.3, phi0=0.2, spherical=spherical).state.markers.core
+        rock = core.tm .< 3
+        bulk = core.n_rock_m .* WBV.solid_volume.(core.XWsolidm) ./ (1.0 .- core.phim)
+        @test isapprox(sum(bulk[rock]), body; rtol=0.02)
+        @test all(iszero, core.n_rock_m[.!rock])
+        # The markers of a disc have equal volumes, those of a sphere grow with the radius
+        ring = spherical ? core.w3d_m[rock] : ones(count(rock))
+        @test all(isapprox.(bulk[rock] ./ ring, bulk[rock][1] / ring[1]; rtol=1.0e-12))
+    end
+
+    @testset "A marker that is added takes half of the rock of its source" begin
+        s = wb_state(; X0=0.3)
+        core = s.state.markers.core
+        n0, w0 = sum(core.n_rock_m), Erebus.rock_water_mass(core, core.XWsolidm, core.phim)
+        gone = findall(m -> core.tm[m] < 3 && core.xm[m] < 8.0e3, eachindex(core.tm))
+        n_gone = sum(core.n_rock_m[gone])
+        # Leave a hole that the markers of the rim must fill
+        core.xm[gone] .= 15.0e3
+        n_old = length(core.tm)
+        n_new = Erebus.replenish!(s.state, s.coords, s.cfg)
+        @test n_new > n_old && 0.0 < n_gone < n0
+        @test length(core.n_rock_m) == n_new
+        @test isapprox(sum(core.n_rock_m), n0; rtol=1.0e-13)
+        @test isapprox(
+            Erebus.rock_water_mass(core, core.XWsolidm, core.phim), w0; rtol=1.0e-13
+        )
+    end
+end
+
+@testset "Pore water that flows between the markers" begin
+    # Random fluxes over a body of random porosity, composition and amount of rock
+    function random_state(rng; spherical=true)
+        s = wb_state(; spherical=spherical)
+        core, g = s.state.markers.core, s.state.grids
+        for m in eachindex(core.tm)
+            core.xm[m] += 200.0 * (rand(rng) - 0.5)
+            core.tm[m] < 3 || continue
+            core.phim[m] = 0.05 + 0.3 * rand(rng)
+            core.XWsolidm[m] = rand(rng)
+            core.n_rock_m[m] *= 0.5 + rand(rng)
+        end
+        g.qxD .= 1.0e-9 .* (rand(rng, size(g.qxD)...) .- 0.5)
+        g.qyD .= 1.0e-9 .* (rand(rng, size(g.qyD)...) .- 0.5)
+        g.S_vent_grid .= 2.0e-14 .* rand(rng, size(g.S_vent_grid)...)
+        return s
+    end
+
+    @testset "sum of the water, $name" for (name, spherical, dt, cut) in (
+        ("spherical flow", true, 1.0e10, false),
+        ("planar flow", false, 1.0e10, false),
+        ("more outflow than the pores hold", true, 4.0e12, true),
+    )
+        s = random_state(MersenneTwister(7); spherical=spherical)
+        core = s.state.markers.core
+        phi0, n0, V0 = copy(core.phim), copy(core.n_rock_m), wb_pore_volume(core)
+        (; loss, res) = wb_move_pore_water!(s, dt)
+        V1 = wb_pore_volume(core)
+        @test 1.0e-3 < maximum(abs, core.phim .- phi0) < 1.0
+        @test isapprox(V1 + loss.vented + loss.to_air - res.V_cutoff, V0; rtol=1.0e-12)
+        @test xor(abs(res.V_cutoff) <= 1.0e-3 * V0, cut)
+        @test isapprox(core.n_rock_m, n0; rtol=1.0e-15)
+        @test all(1.0e-4 .<= core.phim[core.tm .< 3] .<= 0.9999)
+        @test 0.0 < loss.vented < V0
+    end
+
+    @testset "equal markers follow the exact step" begin
+        s = wb_state(; spherical=false, phi0=0.2)
+        core, g = s.state.markers.core, s.state.grids
+        co = s.coords
+        # Markers on the regular lattice, so that each node holds 1 cell volume of them
+        for m in eachindex(core.tm)
+            j, i = fldmod1(m, (co.Ny - 1) * co.Nymc)
+            core.xm[m] = (j - 0.5) * co.dxm
+            core.ym[m] = (i - 0.5) * co.dym
+        end
+        core.tm .= 1
+        core.phim .= 0.2
+        fill!(core.n_rock_m, 0.0)
+        Erebus.fill_rock_amounts!(
+            core, co; spherical_flow=false, xcenter=co.xcenter, ycenter=co.ycenter
+        )
+        # Flow away from the centre with div q = 2c, and a vent rate in all cells
+        c, S, dt = 1.0e-13, 1.0e-13, 1.0e11
+        for j in 1:co.Nx1, i in 1:co.Ny1
+            g.qxD[i, j] = c * (co.xvx[min(j, end)] - co.xcenter)
+            g.qyD[i, j] = c * (co.yvy[min(i, end)] - co.ycenter)
+        end
+        fill!(g.S_vent_grid, S)
+        wb_move_pore_water!(s, dt)
+        loss = (2.0 * c + S) * dt
+        inside = findall(
+            m ->
+                abs(core.xm[m] - co.xcenter) < 6.0e3 &&
+                abs(core.ym[m] - co.ycenter) < 6.0e3,
+            eachindex(core.tm),
+        )
+        exact = (0.2 - loss) / (1.0 - loss)
+        @test length(inside) > 100
+        @test all(isapprox.(core.phim[inside], exact; rtol=1.0e-12))
+        # An exponential step with the same rate gives another porosity
+        @test !isapprox(exact, 0.2 / (0.8 * exp(loss / 0.2) + 0.2); rtol=1.0e-3)
+    end
+end
+
+@testset "Water budget of a run" begin
+    @testset "telemetry columns" begin
+        mktempdir() do dir
+            cfg = WBV.small_body_config(;
+                WB_DEHYDRATION..., venting=true, k_rock=1.0e-13, n_steps=4
+            )
+            state = with_logger(NullLogger()) do
+                redirect_stderr(devnull) do
+                    return simulation_loop(cfg; output_path=dir)
+                end
+            end
+            lines = split.(readlines(joinpath(dir, "telemetry.csv")), ",")
+            last_row = Dict(zip(lines[1], lines[end]))
+            value(name) = parse(Float64, last_row[name])
+            rows = WBV.water_budget_of_outputs(dir)
+            @test length(lines) == 5
+            @test isapprox(value("M_vent_H2O_pore"), rows[end].vented; rtol=1.0e-12)
+            @test rows[end].vented > 1.0e-3 * rows[1].water
+            @test isapprox(
+                value("water_budget_error"), WBV.water_budget_error(rows)[end]; atol=1.0e-12
+            )
+            @test abs(value("M_H2O_cutoff")) < 1.0e-10 * rows[1].water
+            @test abs(value("M_H2O_to_air")) < 1.0e-10 * rows[1].water
+            @test isapprox(value("M_vent_H2O_dissolved"), 0.0; atol=1.0e-12)
+            wb = state.accumulators.water_budget
+            @test isapprox(wb.start, rows[1].water; rtol=1.0e-12)
+            @test isapprox(wb.now, rows[end].water; rtol=1.0e-12)
+        end
+    end
+
+    @testset "a run stops when water appears without a source" begin
+        s = wb_state(; phi0=0.2)
+        core = s.state.markers.core
+        Erebus.vent_and_degas!(s.state, s.coords, s.cfg)
+        @test isapprox(core.phim[core.tm .< 3], fill(0.2, count(<(3), core.tm)); rtol=1e-12)
+        Erebus.vent_and_degas!(s.state, s.coords, s.cfg)
+        core.phim .*= 1.0 + 1.0e-8
+        @test_throws ErrorException Erebus.vent_and_degas!(s.state, s.coords, s.cfg)
+    end
+end
+
+@testset "Restart from a file without rock amounts" begin
+    file = joinpath(@__DIR__, "data", "restart_without_rock_amounts.jld2")
+    cfg = WBV.small_body_config(;
+        Nx=5, k_rock=1.0e-13, venting=true, X0=0.3, phi0=0.15, dt_yr=3000.0, n_steps=5
+    )
+    data = JLD2.load(file)
+    @test !haskey(data, "n_rock_m") && data["timestep"] == 3
+    mktempdir() do dir
+        with_logger(NullLogger()) do
+            state, coords, _ = Erebus.load_simulation_state(file; current_cfg=cfg)
+            core = state.markers.core
+            rock = core.tm .< 3
+            volume = data["dxm"] * data["dym"] .* data["w3d_m"]
+            n_rock = (1.0 .- data["phim"]) ./ WBV.solid_volume.(data["XWsolidm"]) .* volume
+            @test isapprox(core.n_rock_m[rock], n_rock[rock]; rtol=1.0e-12)
+            @test all(iszero, core.n_rock_m[.!rock])
+            redirect_stderr(devnull) do
+                return simulation_loop(cfg; output_path=dir, restart_from=file)
+            end
+        end
+        rows = WBV.water_budget_of_outputs(dir)
+        @test [r.step for r in rows] == [4, 5]
+        # The water of both steps together, with the water that the file holds as the start
+        wb = JLD2.load(joinpath(dir, "output_00005.jld2"), "accumulators").water_budget
+        @test isapprox(rows[end].water, wb.now; rtol=1.0e-12)
+        @test isapprox(wb.now + wb.vented, wb.start; rtol=1.0e-10)
+        @test 1.0e-3 < rows[end].X_mean - rows[1].X_mean < 1.0
     end
 end

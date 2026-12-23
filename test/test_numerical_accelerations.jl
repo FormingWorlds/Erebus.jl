@@ -6,8 +6,6 @@ using Erebus
 using Erebus.Numerics: assemble_hydromechanical_lse!, assemble_thermal_lse!
 using Erebus.Particles:
     update_marker_temperature!,
-    update_marker_porosity!,
-    sink_vented_marker_porosity!,
     drain_vented_marker_volatiles!,
     advance_marker_thermo_porosity_venting!
 
@@ -392,7 +390,13 @@ using Erebus.Particles:
 
         DT = fill(5.0, coords.Ny1, coords.Nx1)
         tk2 = fill(750.0, coords.Ny1, coords.Nx1)
-        APHI = fill(-1.0e-12, coords.Ny1, coords.Nx1)
+        # Share of the pore water that leaves with the flow, and that the vents take
+        pore_loss = (;
+            flow=fill(-0.02, coords.Ny1, coords.Nx1), vent=zeros(coords.Ny1, coords.Nx1)
+        )
+        pore_loss.vent[1:3, :] .= 0.05
+        n_rock = 1.0e9 .* (1.0 .+ rand(rng, marknum))
+        XWsolid = rand(rng, marknum)
         S_vent_grid = zeros(coords.Ny1, coords.Nx1)
         # Active venting in surface region
         S_vent_grid[1:3, :] .= 1.0e-10
@@ -413,30 +417,26 @@ using Erebus.Particles:
         Fm1 = copy(Fm_base)
 
         update_marker_temperature!(xm1, ym1, tkm1, DT, tk2, 2, marknum; coords=coords)
-        update_marker_porosity!(
-            xm1,
-            ym1,
-            tm1,
-            phim1,
-            APHI,
-            dt,
-            marknum;
-            phimin=1.0e-4,
-            phimax=1.0,
-            coords=coords,
-        )
-        m_vent_ref = sink_vented_marker_porosity!(
-            xm1,
-            ym1,
-            tm1,
-            phim1,
-            S_vent_grid,
-            dt,
-            marknum;
-            coords=coords,
-            phimin=1.0e-4,
-            rhofluidcur=1000.0,
-        )
+        # Rock keeps its amount, so the pore volume per volume of solid changes by the share
+        gather(A, m) = begin
+            x, y = coords.xp, coords.yp
+            j, i = searchsortedlast(x, xm1[m]), searchsortedlast(y, ym1[m])
+            wx, wy = (xm1[m] - x[j]) / coords.dx, (ym1[m] - y[i]) / coords.dy
+            return (1 - wy) * ((1 - wx) * A[i, j] + wx * A[i, j + 1]) +
+                   wy * ((1 - wx) * A[i + 1, j] + wx * A[i + 1, j + 1])
+        end
+        rock = findall(<(3), tm1)
+        ratio0 = phim_base ./ (1.0 .- phim_base)
+        for m in rock
+            ratio =
+                ratio0[m] * (1.0 - gather(pore_loss.flow, m) - gather(pore_loss.vent, m))
+            phim1[m] = ratio / (1.0 + ratio)
+        end
+        V_solid(m) = Erebus.marker_pore_volume(n_rock[m], XWsolid[m], 0.5)
+        ring(m) = 2.0 * hypot(xm1[m] - coords.xcenter, ym1[m] - coords.ycenter)
+        m_vent_ref =
+            1000.0 *
+            sum(V_solid(m) * ratio0[m] * gather(pore_loss.vent, m) / ring(m) for m in rock)
         vols_ref = drain_vented_marker_volatiles!(
             xm1,
             ym1,
@@ -476,7 +476,6 @@ using Erebus.Particles:
             phim2,
             DT,
             tk2,
-            APHI,
             dt,
             2,
             marknum;
@@ -493,11 +492,15 @@ using Erebus.Particles:
             XSm=XSm2,
             rhosolid=3000.0,
             Fm=Fm2,
+            pore_loss=pore_loss,
+            n_rock_m=n_rock,
+            XWsolidm=XWsolid,
         )
 
         @test tkm1 ≈ tkm2
         @test phim1 ≈ phim2
-        @test fused_res.delta_m_vent ≈ m_vent_ref
+        @test m_vent_ref > 0.0 && fused_res.delta_m_vent ≈ m_vent_ref
+        @test isapprox(fused_res.V_cutoff, 0.0; atol=1.0e-12 * sum(V_solid, rock))
         @test fused_res.vented_vols.M_vent_H2O ≈ vols_ref.M_vent_H2O
         @test fused_res.vented_vols.M_vent_C ≈ vols_ref.M_vent_C
         @test fused_res.vented_vols.M_vent_N ≈ vols_ref.M_vent_N
@@ -508,31 +511,6 @@ using Erebus.Particles:
         @test XSm1 ≈ XSm2
 
         # Venting without volatiles (venting=true, XH2Om=nothing)
-        phim_novol1 = copy(phim_base)
-        update_marker_porosity!(
-            xm1,
-            ym1,
-            tm1,
-            phim_novol1,
-            APHI,
-            dt,
-            marknum;
-            phimin=1.0e-4,
-            phimax=1.0,
-            coords=coords,
-        )
-        m_vent_novol_ref = sink_vented_marker_porosity!(
-            xm1,
-            ym1,
-            tm1,
-            phim_novol1,
-            S_vent_grid,
-            dt,
-            marknum;
-            coords=coords,
-            phimin=1.0e-4,
-            rhofluidcur=1000.0,
-        )
         phim_novol2 = copy(phim_base)
         tkm_novol2 = copy(tkm_base)
         fused_novol_res = advance_marker_thermo_porosity_venting!(
@@ -543,7 +521,6 @@ using Erebus.Particles:
             phim_novol2,
             DT,
             tk2,
-            APHI,
             dt,
             2,
             marknum;
@@ -555,10 +532,33 @@ using Erebus.Particles:
             rhofluidcur=1000.0,
             ret_cfg=ret_cfg,
             XH2Om=nothing,
+            pore_loss=pore_loss,
+            n_rock_m=n_rock,
+            XWsolidm=XWsolid,
         )
-        @test phim_novol1 ≈ phim_novol2
-        @test fused_novol_res.delta_m_vent ≈ m_vent_novol_ref
+        @test phim1 ≈ phim_novol2
+        @test fused_novol_res.delta_m_vent ≈ m_vent_ref
         @test fused_novol_res.vented_vols === nothing
+
+        # Without a loss the porosity stays, and a loss needs the amounts of rock
+        phim_kept = copy(phim_base)
+        call(; kwargs...) = advance_marker_thermo_porosity_venting!(
+            xm2,
+            ym2,
+            tm2,
+            copy(tkm_base),
+            phim_kept,
+            DT,
+            tk2,
+            dt,
+            2,
+            marknum;
+            coords,
+            kwargs...,
+        )
+        call()
+        @test phim_kept ≈ phim_base
+        @test_throws ArgumentError call(; pore_loss=pore_loss)
 
         # Initial timestep 1 check
         tkm_init1 = copy(tkm_base)
@@ -572,7 +572,6 @@ using Erebus.Particles:
             phim2,
             DT,
             tk2,
-            APHI,
             dt,
             1,
             marknum;
@@ -590,7 +589,6 @@ using Erebus.Particles:
             Float64[],
             DT,
             tk2,
-            APHI,
             dt,
             1,
             0;
