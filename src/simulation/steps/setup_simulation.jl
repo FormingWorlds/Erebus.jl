@@ -502,7 +502,8 @@ function setup_simulation_workspaces(
 
     interp_arrays = setup_interpolated_properties(coords)
     mdis, mnum = setup_marker_geometry_helpers(coords)
-    YERRNOD = zeros(Float64, cfg.solver.max_plastic_iterations)
+    # 1 entry per plastic pass and 1 for the confirming pass of a joint solve
+    YERRNOD = zeros(Float64, cfg.solver.max_plastic_iterations + 1)
     fractured_cells = zeros(Bool, coords.Ny, coords.Nx)
     fractured_cells_prev = zeros(Bool, coords.Ny, coords.Nx)
 

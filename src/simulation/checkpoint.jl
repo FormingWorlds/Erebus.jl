@@ -47,6 +47,7 @@ function _telemetry_header()
             "n_flips_last",
             "n_flips_total",
             "n_joint_solves",
+            "n_joint_failed",
             "n_joint_unstable",
             "n_joint_partly_open",
             "n_joint_tipping",
@@ -70,13 +71,15 @@ empty values in the rows that it holds. Any other file stays as it is.
 - `Bool`: `true` if the file was rewritten
 """
 function _extend_telemetry_columns!(filepath::AbstractString, header::String)::Bool
-    lines = readlines(filepath)
-    (isempty(lines) || !startswith(header, lines[1] * ",")) && return false
-    padding = ","^(count(==(','), header) - count(==(','), lines[1]))
-    partial = filepath * ".tmp"
+    old = readline(filepath)
+    startswith(header, old * ",") || return false
+    padding = ","^(count(==(','), header) - count(==(','), old))
+    partial = tempname(dirname(abspath(filepath)); cleanup=false)
     open(partial, "w") do io
         println(io, header)
-        return foreach(line -> println(io, line, padding), @view lines[2:end])
+        for line in Iterators.drop(eachline(filepath), 1)
+            println(io, line, padding)
+        end
     end
     mv(partial, filepath; force=true)
     return true
@@ -94,7 +97,7 @@ function init_telemetry(
     mkpath(output_dir)
     filepath = joinpath(output_dir, filename)
     header = _telemetry_header()
-    if append && isfile(filepath)
+    if append && isfile(filepath) && filesize(filepath) > 0
         _extend_telemetry_columns!(filepath, header)
         return open(filepath, "a")
     end
@@ -174,7 +177,17 @@ function stream_telemetry_row!(
             ",",
             n_flips_total,
             ",",
-            join(values(joint), ","),
+            joint.n_solves,
+            ",",
+            joint.n_failed,
+            ",",
+            joint.n_unstable,
+            ",",
+            joint.n_partly_open,
+            ",",
+            joint.n_tipping,
+            ",",
+            joint.growth,
         ),
     )
     flush(io)

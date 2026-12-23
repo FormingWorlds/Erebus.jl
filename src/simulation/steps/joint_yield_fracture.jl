@@ -58,7 +58,8 @@ end
     _joint_merit!(free, r, scales, c, s, prob) -> NamedTuple
 
 Size of the 2 residuals of the joint problem: the row-scaled flow residual and the excess
-stress of the free nodes, which are collected in `free`.
+stress of the free nodes, which are collected in `free`. The excess is infinite if any node
+has a stress or a strength without a finite value.
 
 # Arguments
 - `free`: node indices, overwritten by [`_joint_free_nodes!`](@ref)
@@ -73,30 +74,36 @@ stress of the free nodes, which are collected in `free`.
 function _joint_merit!(free::Vector{Int}, r, scales, c, s, prob)
     _joint_free_nodes!(free, c, s, prob.s_min, prob.s_max)
     flow, flow_max = _hf_newton_norms(r, scales)
+    all(isfinite, c) || return (; flow, flow_max, excess=Inf, excess_max=Inf)
     excess = sqrt(sum(k -> c[k]^2, free; init=0.0))
     excess_max = maximum(k -> abs(c[k]), free; init=0.0)
     return (; flow, flow_max, excess, excess_max)
 end
 
 """
-    _joint_step_accepted(trial, front, alpha, full_steps) -> Bool
+    _joint_step_accepted(trial, front, alpha, full_steps, limits) -> Bool
 
 Step rule of the joint Newton. With `full_steps` every finite trial passes. Otherwise the
 trial must lower the flow residual or the excess stress below each earlier iterate, so a
-step can trade one residual for the other but never returns to a state it has left.
+step can trade one residual for the other but never returns to a state it has left, and
+both residuals must stay below `limits`.
 
 # Arguments
 - `trial`: residual sizes of the trial from [`_joint_merit!`](@ref)
 - `front`: `(flow, excess)` of the earlier iterates
 - `alpha`: step length in `(0, 1]`
 - `full_steps`: accept without a decrease
+- `limits`: largest `(flow, excess)` of a trial
 
 # Returns
 - `Bool`
 """
-function _joint_step_accepted(trial, front, alpha::Float64, full_steps::Bool)::Bool
+function _joint_step_accepted(
+    trial, front, alpha::Float64, full_steps::Bool, limits::Tuple{Float64,Float64}
+)::Bool
     isfinite(trial.flow) && isfinite(trial.excess) || return false
     full_steps && return true
+    trial.flow <= limits[1] && trial.excess <= limits[2] || return false
     f = 1.0 - 1.0e-3 * alpha
     return all(p -> trial.flow < f * p[1] || trial.excess < f * p[2], front)
 end
@@ -112,15 +119,21 @@ for `s` of the nodes that can move ([`_joint_free_nodes!`](@ref)).
 `prob` supplies `residual(r, u, s) -> Bool` (flow residual, `false` for an invalid state;
 it can update unknowns in `u` that follow from the others),
 `excess(c, u, s)` (stress minus strength [Pa]), `jacobian(u, s, free)` (flow rows, then the
-excess rows of the free nodes), `row_scales(u, s)`, `solve(x, J, b)`, `refresh(u, s)`
-(update frozen coefficients at a solution, `true` if there are any), and the limits `s_min`
-and `s_max`.
+excess rows of the free nodes), `row_scales(u, s)`, `solve(x, J, b)` (non-finite `x` for a
+singular matrix), `refresh(u, s)` (update frozen coefficients at a solution, `true` if there
+are any), and the limits `s_min` and `s_max`.
+
+The iteration ends when no scaled flow residual is above 1e-8 and no free node misses its
+strength by more than 0.01 Pa. If it runs out of iterations or finds no better state, a
+Euclidean excess below 1 Pa is enough. The row scales and the frozen coefficients of the end
+state decide in both cases; the iteration goes on if it misses the limits with them.
 
 # Arguments
 - `u`, `s`: start values, overwritten with the last iterate
 - `prob`: joint problem
-- `full_steps`: take every finite step, at most 1 in `s`, instead of the descent rule of
-  [`_joint_step_accepted`](@ref) with at most 3
+- `full_steps`: take every finite step instead of the descent rule of
+  [`_joint_step_accepted`](@ref). A step is shortened to a change of `s` of at most 1 with
+  full steps and 3 with the descent rule, before the limits of `s` are applied
 - `max_it`: largest number of iterations
 - `yield_limit`: limit of the mean yield residual [Pa]
 
@@ -147,16 +160,25 @@ function _joint_newton!(
     scales = prob.row_scales(u, s)
     prob.excess(c, u, s)
     now = _joint_merit!(free, r, scales, c, s, prob)
+    # A step can trade one residual for the other, but only up to these values
+    limits = (1.0e3 * max(now.flow, 1.0), 1.0e3 * max(now.excess, yield_limit))
     tight(m) = m.flow_max < 1.0e-8 && m.excess_max < 1.0e-2
+    loose(m) = m.flow_max < 1.0e-8 && m.excess < 1.0
     it = 0
+    stuck = closed = false
     while true
-        if tight(now)
-            prob.refresh(u, s) || break
+        at_end = stuck || it >= max_it
+        if tight(now) || at_end && loose(now)
+            has_moved = prob.refresh(u, s)
             prob.residual(r, u, s) || break
+            scales = prob.row_scales(u, s)
             prob.excess(c, u, s)
             now = _joint_merit!(free, r, scales, c, s, prob)
-            tight(now) && break
+            closed = tight(now) || loose(now) && (at_end || !has_moved)
+            closed && break
             empty!(front)
+        elseif stuck
+            break
         end
         it < max_it || break
         it += 1
@@ -164,11 +186,11 @@ function _joint_newton!(
         J = prob.jacobian(u, s, free)
         x = zeros(n + length(free))
         prob.solve(x, J, vcat(-r, -c[free]))
-        all(isfinite, x) || break
+        stuck = true
+        all(isfinite, x) || continue
         cap = full_steps ? 1.0 : 3.0
         ds_max = maximum(abs, @view(x[(n + 1):end]); init=0.0)
         alpha = ds_max > cap ? cap / ds_max : 1.0
-        moved = false
         for _ in 1:15
             @views @. u_t = u + alpha * x[1:n]
             copyto!(s_t, s)
@@ -184,25 +206,23 @@ function _joint_newton!(
                 prob.excess(c_t, u_t, s_t)
                 free_t = Int[]
                 trial = _joint_merit!(free_t, r_t, scales, c_t, s_t, prob)
-                if _joint_step_accepted(trial, front, alpha, full_steps)
+                if _joint_step_accepted(trial, front, alpha, full_steps, limits)
                     copyto!(u, u_t)
                     copyto!(s, s_t)
                     copyto!(r, r_t)
                     copyto!(c, c_t)
-                    free, now, moved = free_t, trial, true
+                    free, now, stuck = free_t, trial, false
                     break
                 end
             end
             alpha /= 2
         end
-        moved || break
     end
-    # A step that no longer improves the state is accepted within looser limits
-    converged = now.flow_max < 1.0e-8 && now.excess < 1.0
     yielding = findall(k -> s[k] < 0.0 || c[k] > 0.0, eachindex(s))
     rms = isempty(yielding) ? 0.0 : sqrt(sum(abs2, c[yielding]) / length(yielding))
+    all(isfinite, c) || (rms = Inf)
     return (;
-        closed=converged && rms < yield_limit,
+        closed=closed && rms < yield_limit,
         iterations=it,
         yield_residual=rms,
         flow_residual=now.flow_max,
@@ -680,7 +700,10 @@ function _joint_grid_problem(ctx)
         return [J_uu _joint_viscosity_columns(ctx, free, nv); J_cu J_cs]
     end
     row_scales(u, s) = _hf_newton_row_scales(matrix[], u, ws.R; dof_stride=nv)
-    solve(x, J, b) = ldiv!(x, lu(J), b)
+    function solve(x, J, b)
+        factor = lu(J; check=false)
+        return issuccess(factor) ? ldiv!(x, factor, b) : fill!(x, NaN)
+    end
     # The venting terms use the pressures at the start of a pass
     function refresh(u, s)
         cfg.venting.active || return false
@@ -701,61 +724,75 @@ function _joint_grid_problem(ctx)
 end
 
 """
-    _joint_pass_growth(ctx) -> NamedTuple
+    _joint_pass_growth(ctx; block=32) -> NamedTuple
 
-Stability of a converged pass under ordinary passes. One pass maps `ln(eta)` of the
-yielding nodes and `ln(r)` of the open faces to new values. An error grows from pass to
-pass when an eigenvalue of the derivative of this map has a real part above 1.
+Stability of a converged pass under ordinary passes. One pass without relaxation maps
+`ln(eta)` of the yielding nodes and `ln(r)` of the open faces to new values, with the
+derivative `J`. When an eigenvalue of `J` has a real part above 1, passes with any common
+relaxation factor leave the solution.
 
 Reads the solution, the stresses and the matrix that the pass left on the grid and in the
 workspaces. Values at a limit (viscosity limits, largest fracture permeability) do not
-respond to a small change and are left out.
+respond to a small change and are left out. The venting coefficients are held fixed. The
+derivative is exact at a solution; a confirmed state is one within the limits of the loop.
 
 # Arguments
 - `ctx`: context from [`_joint_context`](@ref)
+- `block`: number of columns of `J` that are solved together, limits the memory
 
 # Returns
 - `(; growth, index, n_yield, n_open, n_partly_open, n_tipping)`: largest real part of the
-  eigenvalues (0 without unknowns), sign of `det(I - J)`, numbers of yielding nodes, open
-  faces and faces less than 1 % above their strength, and the number of faces that open
-  further by themselves (own feedback above 1)
+  eigenvalues (0 without unknowns), sign of `det(I - J)`, numbers of yielding nodes, of open
+  faces and of faces less than 1 % above their strength, and the number of faces that open
+  further by themselves (diagonal value of `J` above 1). If the eigenvalues cannot be
+  computed, `growth` is `NaN` and `index` and `n_tipping` are 0
 """
-function _joint_pass_growth(ctx)
+function _joint_pass_growth(ctx; block::Int=32)
     (; state, cfg, ws) = ctx
     g = state.grids
     hm = ws.hydromech
     nv = hm.dof_per_node
     etamin, etamax = cfg.solver.etamin, cfg.solver.etamax
-    n_yield = count(!iszero, g.YNY)
+    n_yield = count(!iszero, g.YNY5)
+    # Rounding of exp(log(eta)) must not free a node that sits at a viscosity limit
+    margin = 1.0e-9
     nodes = [
-        k for k in eachindex(g.ETA) if
-        !iszero(g.YNY[k]) && etamin < g.ETA[k] < min(etamax, g.ETA0[k])
+        k for k in eachindex(g.ETA5) if !iszero(g.YNY5[k]) &&
+            etamin * (1 + margin) < g.ETA5[k] < min(etamax, g.ETA0[k]) * (1 - margin)
     ]
     faces = _joint_fracture_blocks(ctx, ws.S, nv)
     m = length(nodes)
     nq = m + size(faces.law, 1)
     counts = (; n_yield, faces.n_open, faces.n_partly_open)
     nq == 0 && return (; growth=0.0, index=1, counts..., n_tipping=0)
+    unknown = (; growth=NaN, index=0, counts..., n_tipping=0)
     C_u, C_s = _joint_excess_rows(ctx, nodes, nv)
-    # A yielding node corrects ln(eta) by its excess stress times `gain`
+    # A yielding node corrects ln(eta) by its excess stress times `gain`; the part `etawt`
+    # of the old value stays
     gain = map(nodes) do k
         i, j = Tuple(CartesianIndices(g.ETA)[k])
         gdt = g.GGG[k] * state.dt
-        return (gdt + g.ETA[k]) / (gdt * max(_joint_yield_stress(g, i, j)[1], eps()))
+        slope = (gdt + g.ETA[k]) / (gdt * max(_joint_yield_stress(g, i, j)[1], eps()))
+        return (1.0 - cfg.solver.etawt) * slope
     end
     forcing = [_joint_viscosity_columns(ctx, nodes, nv) faces.flow]
     response = [Diagonal(-gain) * C_u; faces.law]
     J = zeros(nq, nq)
-    factor = lu(hm.L.cscmatrix)
-    # Blocks of columns keep the dense solutions small
-    for cols in Iterators.partition(1:nq, 32)
-        J[:, cols] = -(response * (factor \ Matrix(forcing[:, cols])))
+    try
+        factor = lu(hm.L.cscmatrix)
+        for cols in Iterators.partition(1:nq, block)
+            J[:, cols] = -(response * (factor \ Matrix(forcing[:, cols])))
+        end
+        J[1:m, 1:m] .+= I(m) .- gain .* Matrix(C_s)
+        all(isfinite, J) || return unknown
+        growth = maximum(real, eigvals(J))
+        index = Int(sign(logabsdet(I - J)[2]))
+        n_tipping = count(q -> J[q, q] > 1.0, (m + 1):nq)
+        return (; growth, index, counts..., n_tipping)
+    catch e
+        _is_recoverable_hf_newton_error(e) || rethrow()
+        return unknown
     end
-    J[1:m, 1:m] .+= I(m) .- gain .* Matrix(C_s)
-    growth = maximum(real, eigvals(J))
-    index = Int(sign(logabsdet(I - J)[2]))
-    n_tipping = count(q -> J[q, q] > 1.0, (m + 1):nq)
-    return (; growth, index, counts..., n_tipping)
 end
 
 """
@@ -841,14 +878,14 @@ end
 """
     _joint_snapshot(state, ws, iplast) -> NamedTuple
 
-Copy everything that a joint solve or an ordinary pass can change: all grid arrays, the
+Copy everything that a joint solve or its confirming pass can change: all grid arrays, the
 hydromechanical workspace with its matrix, the fractured cells, the residual of pass
 `iplast` and the time step.
 
 # Arguments
 - `state`: simulation state
 - `ws`: simulation workspaces
-- `iplast`: index of the last ordinary pass
+- `iplast`: index of the confirming pass
 
 # Returns
 - `NamedTuple` for [`_joint_restore!`](@ref)
@@ -910,7 +947,7 @@ grid, with its resistances in `rx_eff` and `ry_eff`.
 
 # Returns
 - result of `_joint_newton!` and `is_valid`, `false` if the last iterate has non-finite
-  values or a resistance out of bounds
+  fields, stresses or strengths, or a resistance out of bounds
 """
 function _joint_solve_from!(ctx, x0::Vector{Float64}; full_steps::Bool, max_it::Int)
     (; state, coords, cfg, ws) = ctx
@@ -928,7 +965,7 @@ function _joint_solve_from!(ctx, x0::Vector{Float64}; full_steps::Bool, max_it::
     res = _joint_newton!(
         u, s, prob; full_steps=full_steps, max_it=max_it, yield_limit=cfg.solver.yerrmax
     )
-    is_valid = prob.residual(similar(u), u, s)
+    is_valid = prob.residual(similar(u), u, s) && isfinite(res.yield_residual)
     is_valid && _joint_stress_state!(ctx, u)
     return (; res..., is_valid)
 end
@@ -939,13 +976,15 @@ end
 Joint solve for a state that the ordinary passes do not close. The Newton starts from up to
 3 stored passes ([`_joint_starts`](@ref)), first with the descent rule and then with full
 steps. An ordinary pass judges the end of every try, also of one that did not reach the
-limits of the Newton. The first state that it confirms is accepted: yield residual and
-resistance change within the limits of the loop, and no log viscosity changes by more than
-1e-3. The accepted state is that of the confirming pass.
+limits of the Newton. This confirming pass has the index `iplast + 1` and its own entry in
+`ws.YERRNOD`. The first state that it confirms is accepted: yield residual and resistance
+change within the limits of the loop, and no log viscosity changes by more than 1e-3. The
+accepted state is that of the confirming pass.
 
-If the confirming pass of a closed solution lowers the time step and does not close at the
+If the confirming pass of a closed solution lowers the time step and misses a limit at the
 new one, its state is kept for further ordinary passes, provided that at least 1 pass is
-left. Without a solution the state is the same as before the call.
+left. Without a solution the state is the same as before the call, with the factorization
+of the direct solver.
 
 # Arguments
 - `state`, `coords`, `cfg`, `ws`: simulation state, coordinates, configuration, workspaces
@@ -981,7 +1020,12 @@ function _solve_joint_yield_fracture!(
     ctx = _joint_context(
         state, coords, cfg, ws, r_floor, hf_tol, cur_betasolid, cur_betafluid
     )
-    snapshot = _joint_snapshot(state, ws, iplast)
+    iconfirm = iplast + 1
+    snapshot = _joint_snapshot(state, ws, iconfirm)
+    # The confirming passes factorize on their own, a failed solve gets the old factors back
+    cache = ws.hydromech_cache
+    ws.hydromech_cache = nothing
+    eta_used = similar(g.ETA)
     n_starts = n_iterations = 0
     status = :failed
     record = (;)
@@ -996,13 +1040,14 @@ function _solve_joint_yield_fracture!(
                 n_iterations += res.iterations
                 res.is_valid || continue
                 closed = res.closed
+                copyto!(eta_used, g.ETA)
                 pass = _evaluate_coupled_hf_pass!(
                     state,
                     coords,
                     cfg,
                     ws;
                     titer=titer,
-                    iplast=iplast,
+                    iplast=iconfirm,
                     dt_step_initial=dt_step_initial,
                     cur_betasolid=cur_betasolid,
                     cur_betafluid=cur_betafluid,
@@ -1015,21 +1060,31 @@ function _solve_joint_yield_fracture!(
             end
             pass.valid || continue
             smaller_dt = anderson_dt_changed(state.dt, snapshot.dt)
-            dlnETA = maximum(k -> abs(log(g.ETA5[k] / g.ETA[k])), eachindex(g.ETA))
-            if pass.adjustment_ok && pass.dlnR < hf_tol
-                (smaller_dt || dlnETA < 1.0e-3) && (status = :accepted)
+            dlnETA = maximum(k -> abs(log(g.ETA5[k] / eta_used[k])), eachindex(g.ETA5))
+            if pass.adjustment_ok && pass.dlnR < hf_tol && dlnETA < 1.0e-3
+                status = :accepted
             elseif closed && smaller_dt && iplast < cfg.solver.max_plastic_iterations
                 status = :smaller_dt
             end
             status === :failed && continue
             record = (;
-                start=name, full_steps, yield_residual=ws.YERRNOD[iplast], pass.dlnR, dlnETA
+                start=name,
+                full_steps,
+                yield_residual=ws.YERRNOD[iconfirm],
+                pass.dlnR,
+                dlnETA,
             )
             break
         end
         status === :accepted && (record = (; record..., _joint_pass_growth(ctx)...))
     finally
-        status === :failed && _joint_restore!(state, ws, snapshot)
+        if status === :failed
+            _joint_restore!(state, ws, snapshot)
+            _release_direct_solver_cache!(ws.hydromech_cache)
+            ws.hydromech_cache = cache
+        else
+            _release_direct_solver_cache!(cache)
+        end
     end
     rec = JointSolveRecord(;
         timestep=state.timestep,
@@ -1052,24 +1107,28 @@ end
 """
     _joint_solve_summary(records) -> NamedTuple
 
-Joint solves of 1 telemetry row. The counts of faces and the growth rate are the largest
-values of the accepted solves, 0 without an accepted solve.
+Joint solves of 1 telemetry row. The counts of faces and the growth are the largest values
+of the accepted solves, 0 without an accepted solve. The growth is `NaN` if no accepted
+solve has a known one.
 
 # Arguments
 - `records`: vector of `JointSolveRecord`
 
 # Returns
-- `(; n_solves, n_unstable, n_partly_open, n_tipping, growth)`: number of joint solves, of
-  accepted solutions that ordinary passes would leave (growth above 1), of faces less than
-  1 % above their strength, of faces that open further by themselves, and the largest growth
+- `(; n_solves, n_failed, n_unstable, n_partly_open, n_tipping, growth)`: number of joint
+  solves, of those without a solution, of accepted solutions that ordinary passes would
+  leave (growth above 1), of faces less than 1 % above their strength, of faces that open
+  further by themselves, and the largest growth
 """
 function _joint_solve_summary(records::Vector{JointSolveRecord})
     accepted = filter(r -> r.status === :accepted, records)
+    known = filter(!isnan, [r.growth for r in accepted])
     return (;
         n_solves=length(records),
+        n_failed=count(r -> r.status === :failed, records),
         n_unstable=count(r -> r.growth > 1.0, accepted),
         n_partly_open=maximum(r -> r.n_partly_open, accepted; init=0),
         n_tipping=maximum(r -> r.n_tipping, accepted; init=0),
-        growth=isempty(accepted) ? 0.0 : maximum(r -> r.growth, accepted),
+        growth=isempty(known) ? (isempty(accepted) ? 0.0 : NaN) : maximum(known),
     )
 end

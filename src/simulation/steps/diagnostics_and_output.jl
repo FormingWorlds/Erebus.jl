@@ -317,8 +317,8 @@ function advance_step_diagnostics!(
             n_flips_step_total;
             joint=_joint_solve_summary(ws.joint.records),
         )
-        empty!(ws.joint.records)
     end
+    (need_telemetry || telemetry_io === nothing) && empty!(ws.joint.records)
 
     if should_save_snapshot
         if cfg.phase_tracking.active &&

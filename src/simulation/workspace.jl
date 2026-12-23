@@ -616,7 +616,10 @@ function reset_workspaces_for_grid!(
     ws.rock_halo_p = zeros(Bool, coords.Ny1, coords.Nx1)
     ws.stokes_skip = StokesSkipWorkspace(coords)
     ws.hf_relax = AdaptiveRelaxationState(0)
+    # The stored passes belong to the old grid, the records wait for the next telemetry row
+    joint_records = ws.joint.records
     ws.joint = JointSolveWorkspace()
+    append!(ws.joint.records, joint_records)
 
     return ws
 end
