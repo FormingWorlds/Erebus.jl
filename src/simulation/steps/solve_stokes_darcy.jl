@@ -753,6 +753,28 @@ function _resolve_shrunk_dt_hydromechanical!(
 end
 
 """
+    _update_pore_loss_rate!(state, coords, cfg) -> Float64
+
+Set `state.grids.APHI` [1/s] from the solved fluxes with [`compute_Aϕ!`](@ref) and return its
+largest absolute value.
+"""
+function _update_pore_loss_rate!(state, coords, cfg)::Float64
+    g = state.grids
+    return compute_Aϕ!(
+        g.APHI,
+        g.PHI,
+        g.qxD,
+        g.qyD;
+        coords=coords,
+        spherical_flow=cfg.geometry.spherical_flow,
+        xcenter=state.accumulators.xcenter,
+        ycenter=state.accumulators.ycenter,
+        S_vent=g.S_vent_grid,
+        DQPF=cfg.reaction.fluid_overpressure_coupling ? g.DQPF : nothing,
+    )
+end
+
+"""
 Postprocess hydromechanical solution, adapt timestep, and check plastic convergence.
 
 $(SIGNATURES)
@@ -787,18 +809,7 @@ function postprocess_hydromechanical_solution!(
     g = state.grids
     skip_lse_solve || _unpack_hydromechanical_solution!(state, coords, cfg, ws)
 
-    aphimax = compute_Aϕ!(
-        g.APHI,
-        g.PHI,
-        g.qxD,
-        g.qyD;
-        coords=coords,
-        spherical_flow=cfg.geometry.spherical_flow,
-        xcenter=state.accumulators.xcenter,
-        ycenter=state.accumulators.ycenter,
-        S_vent=g.S_vent_grid,
-        DQPF=cfg.reaction.fluid_overpressure_coupling ? g.DQPF : nothing,
-    )
+    aphimax = _update_pore_loss_rate!(state, coords, cfg)
 
     compute_fluid_velocities!(
         g.PHIX, g.PHIY, g.qxD, g.qyD, g.vx, g.vy, g.vxf, g.vyf; coords=coords
@@ -913,18 +924,7 @@ function postprocess_hydromechanical_solution!(
         ycenter=state.accumulators.ycenter,
     )
 
-    aphimax = compute_Aϕ!(
-        g.APHI,
-        g.PHI,
-        g.qxD,
-        g.qyD;
-        coords=coords,
-        spherical_flow=cfg.geometry.spherical_flow,
-        xcenter=state.accumulators.xcenter,
-        ycenter=state.accumulators.ycenter,
-        S_vent=g.S_vent_grid,
-        DQPF=cfg.reaction.fluid_overpressure_coupling ? g.DQPF : nothing,
-    )
+    aphimax = _update_pore_loss_rate!(state, coords, cfg)
     symmetrize_p_node_observables!(g.SXX, g.APHI, g.PHI, g.pr, g.pf, g.ps)
     pore_water || (aphimax = 0.0)
 
