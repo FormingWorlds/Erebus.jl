@@ -3645,6 +3645,7 @@ function run_hydrous_venting_case_2d(
         f_water_retained=f_ret,
         f_water_retained_ref=ref_1d.f_water_retained,
         M_vent_esc=w1.out,
+        M_rock_loss=w0.retained - w1.retained,
         water_drift,
         energy_lse_residual=energy_res,
         ref_1d,

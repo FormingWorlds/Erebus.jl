@@ -742,9 +742,9 @@ include("test_helpers.jl")
 
         @testset "only the net loss of pore volume counts" begin
             S_vent = zeros(Ny1, Nx1)
-            S_vent[5, 6] = 1.0e-20
-            # Loss of the vent cell (5, 6) and of the closed cell (6, 6)
-            function loss(sgn; DQPF=nothing)
+            # Loss of the vent cell (5, 6) and of the closed cell (6, 6) for the vent rate S
+            function loss(sgn; S=0.5 * c, DQPF=nothing)
+                S_vent[5, 6] = S
                 Erebus.compute_Aϕ!(
                     APHI,
                     PHI,
@@ -760,11 +760,33 @@ include("test_helpers.jl")
                 return [APHI[5, 6] * PHI[5, 6], APHI[6, 6] * PHI[6, 6]]
             end
             @test isapprox(loss(1.0), [2.0, 2.0] .* c; rtol=1.0e-10)
-            # The vent takes the inflow of its cell
-            @test isapprox(loss(-1.0), [0.0, -2.0] .* c; rtol=1.0e-10)
+            # The vent takes the inflow of its cell up to its own rate
+            @test isapprox(loss(-1.0; S=1.0e-20), [-2.0, -2.0] .* c; rtol=1.0e-7)
+            @test isapprox(loss(-1.0), [-1.5, -2.0] .* c; rtol=1.0e-10)
+            @test isapprox(loss(-1.0; S=5.0 * c), [0.0, -2.0] .* c; rtol=1.0e-10)
             # Water that the reaction frees and the flow carries away changes no porosity
             freed = fill(2.0 * c, Ny1, Nx1)
             @test isapprox(loss(1.0; DQPF=freed), [0.0, 0.0]; atol=1.0e-10 * c)
+        end
+
+        @testset "a node without pores sets no limit" begin
+            PHI[7, 8] = 0.0
+            zero_flux = zeros(Ny1, Nx1)
+            for (qxD, qyD) in ((zero_flux, zero_flux), (qx(1.0), qy(1.0)))
+                aphimax = Erebus.compute_Aϕ!(
+                    APHI,
+                    PHI,
+                    qxD,
+                    qyD;
+                    coords=co,
+                    spherical_flow=false,
+                    xcenter=co.xcenter,
+                    ycenter=co.ycenter,
+                    S_vent=zeros(Ny1, Nx1),
+                )
+                @test iszero(APHI[7, 8])
+                @test aphimax <= 2.0 * c / phi_least * (1.0 + 1.0e-10)
+            end
         end
     end
 

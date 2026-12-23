@@ -193,6 +193,8 @@ const VT_SUITE_RECORD = DEFAULT_VOLATILE_TRANSPORT_SUITE_RECORD
             hyd_2d.T_centre, hyd_2d.T_centre_ref; atol=VTV.HYD_CENTRE_TFINAL_ATOL
         )
         @test 0.90 <= hyd_2d.f_water_retained <= 1.0001
+        # The atmosphere holds the water that left the markers
+        @test isapprox(hyd_2d.M_vent_esc, hyd_2d.M_rock_loss; rtol=1.0e-3)
         # The vents take the water that viscous compaction squeezes out of the drained body:
         # phi / (eta (1 - phi)) (P_t - P_f), with hydrostatic P_f and mean(R^2 - r^2) = 2/5 R^2
         phi, X, R = VTV.HYD_PHI_INIT, VTV.HYD_XW_INIT, VTV.R_PLANET_CASE

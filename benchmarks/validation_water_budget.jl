@@ -194,15 +194,22 @@ function long_body_config(;
 end
 
 """
-    water_budget_of_outputs(dir) -> Vector{NamedTuple}
+    water_budget_of_outputs(dir; spherical=true, r_inner=2.0e3) -> Vector{NamedTuple}
 
 Water of the rock markers in each saved output of `dir`, in the order of the steps.
 
 A marker keeps its amount of silicate. It comes from the output (`n_rock_m`) where the output
 holds it, else from the first output; a marker that joins later then counts with 0.
 
+# Arguments
+- `dir`: Directory of the outputs.
+- `spherical`: `true` for a run with spherical flow. With planar flow all masses and amounts are
+  per metre of depth.
+- `r_inner`: Radius of the inner part of the body [m].
+
 # Returns
 - One tuple per output: `step`, `time_yr`, `water` (bound and pore water of the rock [kg]),
+  `ratio_inner` (moles of this water per mole of silicate within `r_inner` of the centre [-]),
   `vented` (pore water that the vents removed since the start [kg]), `rock` (silicate [mol]),
   `X_mean` (mean molar fraction of hydrated silicate [-]), `T_max` [K], and `phi_min` and
   `phi_max` [-].
@@ -210,28 +217,35 @@ holds it, else from the first output; a marker that joins later then counts with
 # Raises
 - `ArgumentError`: If `dir` holds no output.
 """
-function water_budget_of_outputs(dir::AbstractString)
+function water_budget_of_outputs(
+    dir::AbstractString; spherical::Bool=true, r_inner::Real=2.0e3
+)
     files = filter(f -> occursin(r"output_\d+\.jld2$", f), readdir(dir; join=true))
     isempty(files) && throw(ArgumentError("no output_*.jld2 file in $dir"))
     n_start = Float64[]
     return map(files) do file
         s = load(file)
         rock = findall(<(3), s["tm"])
-        X, phi = s["XWsolidm"], s["phim"]
+        X, phi, ring = s["XWsolidm"], s["phim"], s["w3d_m"]
         if isempty(n_start)
             area = s["dxm"] * s["dym"]
             n_start = map(eachindex(X)) do m
                 s["tm"][m] < 3 || return 0.0
-                return (1.0 - phi[m]) / solid_volume(X[m]) * area * s["w3d_m"][m]
+                volume = area * (spherical ? ring[m] : 1.0)
+                return (1.0 - phi[m]) / solid_volume(X[m]) * volume
             end
         end
         n = haskey(s, "n_rock_m") ? s["n_rock_m"] : n_start
         moles(m) = m <= length(n) ? n[m] : 0.0
+        water(m) = M_WATER * moles(m) * water_ratio(X[m], phi[m])
+        # The ring length is twice the distance to the centre
+        inner = filter(m -> ring[m] < 2.0 * r_inner, rock)
         return (;
             step=s["timestep"],
             time_yr=s["timesum"] / YEAR_S,
-            water=M_WATER * sum(moles(m) * water_ratio(X[m], phi[m]) for m in rock),
-            vented=s["M_vent_total"],
+            water=sum(water, rock),
+            ratio_inner=sum(water, inner) / sum(moles, inner) / M_WATER,
+            vented=spherical ? s["M_vent_total"] : s["accumulators"].water_budget.vented,
             rock=sum(moles, rock),
             X_mean=sum(moles(m) * X[m] for m in rock) / sum(moles, rock),
             T_max=maximum(s["tkm"][rock]),
@@ -254,8 +268,26 @@ function run_water_budget(cfg::SimulationConfig)
                 return simulation_loop(cfg; output_path=dir)
             end
         end
-        return water_budget_of_outputs(dir)
+        return water_budget_of_outputs(dir; spherical=cfg.geometry.spherical_flow)
     end
+end
+
+"""
+    telemetry_budget_error(dir) -> Float64
+
+Largest absolute `water_budget_error` [-] of all steps in the telemetry file of `dir`.
+
+# Raises
+- `ArgumentError`: If the file holds no step, or if a step is missing.
+"""
+function telemetry_budget_error(dir::AbstractString)
+    lines = split.(readlines(joinpath(dir, "telemetry.csv")), ",")
+    column = findfirst(==("water_budget_error"), lines[1])
+    rows = lines[2:end]
+    steps = unique(parse(Int, r[1]) for r in rows)
+    !isempty(steps) && steps == first(steps):last(steps) ||
+        throw(ArgumentError("the telemetry of $dir misses steps"))
+    return maximum(abs(parse(Float64, r[column])) for r in rows)
 end
 
 """

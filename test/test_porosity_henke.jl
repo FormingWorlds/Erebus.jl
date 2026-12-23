@@ -1777,7 +1777,7 @@ end
         @test all(0.0 .<= mk.phi_d[rock] .<= mk.phi0[rock])
     end
 
-    @testset "Step in vent_and_degas!: total pressure grids.pr, APHI skipped" begin
+    @testset "Step in vent_and_degas!: total pressure grids.pr, no pore water flow" begin
         cfg = _hk_cfg()
         st, coords, _ = _hk_state(cfg)
         mk = st.markers
@@ -1786,8 +1786,12 @@ end
         st.timestep = 2
         st.dt = 1.0e6
         fill!(st.grids.DT, 0.0)
-        # A dilatant compaction rate (APHI < 0) would raise phim by 1 % in this step
-        fill!(st.grids.APHI, -1.0e-8)
+        # Flow towards the centre, which would raise the porosity of pores with water
+        q(x, xc) = -1.0e-11 * (x - xc)
+        for j in 1:(coords.Nx1), i in 1:(coords.Ny1)
+            st.grids.qxD[i, j] = q(coords.xvx[min(j, end)], coords.xcenter)
+            st.grids.qyD[i, j] = q(coords.yvy[min(i, end)], coords.ycenter)
+        end
         P_pa = 2.0e5
         fill!(st.grids.pr, cfg.geometry.psurface + P_pa)
         fill!(st.grids.pf, 0.0)
@@ -1808,8 +1812,19 @@ end
         phi0_2bar = Erebus.porosity_phi0(2.0, 0.75)
         @test all(isapprox.(mk.phi0[rock], min.(phi0_before[rock], phi0_2bar); rtol=1e-14))
         @test any(mk.phi0[rock] .< phi0_2bar - 1.0e-3)
-        # Water porosity stays at phimin: the compaction rate APHI is not applied
-        @test all(isapprox.(mk.phim[rock], cfg.poroelasticity.phimin; rtol=1e-14))
+        # Water porosity stays at phimin: the flow is not applied to dry pores
+        phimin = cfg.poroelasticity.phimin
+        @test all(isapprox.(mk.phim[rock], phimin; rtol=1e-14))
+        # The same flow fills the pores of the same body where they hold water
+        cfg_wet = _hk_cfg("porosity.model" => :none)
+        wet, coords_wet, _ = _hk_state(cfg_wet)
+        wet.timestep, wet.dt = 2, 1.0e6
+        fill!(wet.grids.DT, 0.0)
+        copyto!(wet.grids.qxD, st.grids.qxD)
+        copyto!(wet.grids.qyD, st.grids.qyD)
+        phi_wet = copy(wet.markers.phinewm)
+        Erebus.vent_and_degas!(wet, coords_wet, cfg_wet)
+        @test all((wet.markers.phim .- phi_wet)[wet.markers.tm .< 3] .> 1.0e-6)
         @test all(iszero, mk.phi_d[air])
         # A second step adds its sintering to dphi_sinter (no cold pressing at fixed P)
         d1 = copy(mk.dphi_sinter)

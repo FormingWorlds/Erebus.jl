@@ -470,7 +470,8 @@ end
         long = SCV.run_case(33; spherical_flow=sf, dt_yr=1.0e-2)
         @test long.converged
         # The cap lowers the vent conductance, so the vent cells keep a larger overpressure.
-        @test long.pf_vent_dev > 50 * runs[(33, sf)].pf_vent_dev
+        # A closed vent gives Inf, so a finite value means that all vents stay open.
+        @test 50.0 < long.pf_vent_dev / runs[(33, sf)].pf_vent_dev < 200.0
         @test long.vent_closure < 1.0e-8
         @test isapprox(long.vent_flux, long.comp_flux; rtol=1.0e-8)
     end

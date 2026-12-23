@@ -116,6 +116,15 @@ using JLD2
             @test length(lines) == 5 && startswith(lines[5], "4,")
             @test length(readdir(tmpdir)) == 1
 
+            # Rows of a later version below a shorter header have more columns than it
+            fewer = join(split(short, ",")[1:16], ",")
+            mixed = [join(1:16, ","), rows[2], rows[3] * ",7.0"]
+            write(path, join([fewer; mixed], "\n") * "\n")
+            close(init_telemetry(tmpdir; append=true))
+            lines = readlines(path)
+            @test lines[1] == header && length(lines) == 4
+            @test lines[2:4] == mixed .* [","^6, ","^4, ","^3]
+
             # A file with another header keeps its content
             write(path, "step,my_column\n1,2\n")
             close(init_telemetry(tmpdir; append=true))

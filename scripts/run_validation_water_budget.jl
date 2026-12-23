@@ -1,7 +1,7 @@
 #!/usr/bin/env julia
 # Run one long case of the water budget and report the water sum of its outputs.
 # Usage: julia -t 4 --project=. scripts/run_validation_water_budget.jl <Nx> <tensile strength [Pa]> <out_dir> [coupling=true] [n_steps]
-# The run counts up to its last output, also when the solver stops it before the end time.
+# The run counts up to its last output, also when the plastic iteration stops it before the end.
 
 using MKL_jll
 using Erebus
@@ -18,8 +18,12 @@ const WBV = WaterBudgetValidation
 Run the case of the command line and print one line per output.
 
 # Returns
-- `Bool`: `true` when the water sum of each output is within 0.5 % of the start, and the body
-  passed 650 K with more than 10 % of the rock hydrated.
+- `Bool`: `true` when the water sum of each output and of each telemetry row is within 0.5 % of
+  the start, and the body passed 650 K with more than 10 % of the rock hydrated.
+
+# Raises
+- `ErrorException`: If the output directory already holds files.
+- Every exception of the run except `PlasticConvergenceError`.
 """
 function main(args)::Bool
     length(args) in 3:5 || error("usage: <Nx> <tensile> <out_dir> [coupling] [n_steps]")
@@ -32,7 +36,7 @@ function main(args)::Bool
         n_steps=length(args) < 5 ? 50_000 : parse(Int, args[5]),
     )
     BLAS.set_num_threads(1)
-    mkpath(out_dir)
+    isempty(readdir(mkpath(out_dir))) || error("$out_dir already holds files")
     stop = "end time or step limit"
     t_run = @elapsed try
         with_logger(ConsoleLogger(stdout, Logging.Error)) do
@@ -41,7 +45,7 @@ function main(args)::Bool
             end
         end
     catch err
-        err isa InterruptException && rethrow()
+        err isa PlasticConvergenceError || rethrow()
         stop = first(sprint(showerror, err), 300)
     end
     rows = WBV.water_budget_of_outputs(out_dir)
@@ -60,11 +64,12 @@ function main(args)::Bool
         )
     end
     T_max, X_max = maximum(r -> r.T_max, rows), maximum(r -> r.X_mean, rows)
-    ok = maximum(abs, errors) <= 5.0e-3 && T_max >= 650.0 && X_max >= 0.1
+    largest = max(maximum(abs, errors), WBV.telemetry_budget_error(out_dir))
+    ok = largest <= 5.0e-3 && T_max >= 650.0 && X_max >= 0.1
     @printf(
         "%s largest error %.5f, T_max %.1f K, wall %.0f s, stop: %s\n",
         ok ? "PASS" : "FAIL",
-        maximum(abs, errors),
+        largest,
         T_max,
         t_run,
         stop
