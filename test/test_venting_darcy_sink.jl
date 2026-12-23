@@ -280,6 +280,47 @@ using StaticArrays
         end
     end
 
+    @testset "A vent that would take water in is closed by a second pass" begin
+        cfg = SimulationConfig(;
+            grid=GridConfig(; Nx=9, Ny=9, xsize=2.0e4, ysize=2.0e4),
+            geometry=GeometryConfig(;
+                rplanet=7.0e3, rcrust=7.0e3, xcenter=1.0e4, ycenter=1.0e4
+            ),
+            venting=VentingConfig(; active=true, ice_sealing=false),
+        )
+        state, coords, ws, _, _ = mktempdir() do dir
+            return Erebus.init_simulation(cfg; output_path=dir)
+        end
+        state.timestep = 1
+        Erebus.prepare_step_ambient!(state, coords, cfg, ws)
+        Erebus.interpolate_markers_to_grid!(
+            state,
+            coords,
+            cfg;
+            p2m_workspace=ws.p2m,
+            thread_buffers=ws.thread_buffers,
+            interp_arrays=ws.interp_arrays,
+        )
+        Erebus.solve_gravity!(state, coords, cfg; F_grav=ws.F_grav, RP=ws.RP, SP=ws.SP)
+        g = state.grids
+        # Without a reaction the vents stay open; rock that takes up water draws the pressure down
+        for (uptake, passes) in ((0.0, 1), (1.0e-12, 2))
+            state.timestep = 2
+            state.dt = 1.0e11
+            fill!(g.pf, 1.0e5)
+            fill!(g.pr, 1.0e5)
+            g.DQPF .= -uptake .* (g.PHI .> 0.01)
+            Erebus.update_step_start_pressures!(state)
+            res = Erebus.solve_stokes_darcy!(
+                state, coords, cfg, ws; titer=1, dt_step_initial=state.dt
+            )
+            @test res.plastic_converged && res.n_plastic_passes == passes
+            @test xor(count(>(0.0), g.S_vent_grid) > 3, passes == 2)
+            @test Erebus._set_solved_venting_rate!(state, coords, cfg, ws.hydromech) <=
+                1.0e-6
+        end
+    end
+
     @testset "Sublimation Latent Cooling Heat Sink Verification" begin
         # Q_lat = -L_sub * rho_f * S_vent [W/m³]
         L_sub = 2.83e6      # [J/kg]
