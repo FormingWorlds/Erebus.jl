@@ -122,7 +122,7 @@ def column_figure(data, t):
     a.semilogy(passes["pass"], passes["yield_residual"], color=t["passes"], lw=1.2,
                label="Ordinary passes")
     b.semilogy(newton["iterations"], [max(y, 1.0e-12) for y in newton["yield_residual"]],
-               color=t["c1"], marker="o", ms=5, lw=1.6, label="Joint solve from the best pass")
+               color=t["c1"], marker="o", ms=5, lw=1.6, label="Joint solve")
     for ax in (a, b):
         ax.axhline(100.0, color=t["ref"], lw=1.6, ls="--", label="Limit of the loop, 100 Pa")
         ax.set_ylabel("Yield residual (Pa)")

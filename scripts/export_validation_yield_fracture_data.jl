@@ -92,7 +92,7 @@ end
     export_column(dir)
 
 State that the ordinary passes do not close: yield residual [Pa] of each pass, and of the
-joint Newton from the best pass after each iteration.
+joint Newton after each iteration, from the first of its starts that converges.
 """
 function export_column(dir)
     state, coords, cfg, ws = threshold_column()
@@ -109,14 +109,20 @@ function export_column(dir)
     ctx = Erebus._joint_context(
         state, coords, cfg, ws, r_floor, 0.05, po.betasolid, po.betafluid
     )
-    start = last(first(Erebus._joint_starts(ws.joint)))
     snapshot = Erebus._joint_snapshot(state, ws, n)
-    rows = map(0:12) do max_it
+    function newton(x0, max_it)
+        out = Erebus._joint_solve_from!(ctx, x0; full_steps=false, max_it=max_it)
         Erebus._joint_restore!(state, ws, snapshot)
-        out = Erebus._joint_solve_from!(ctx, start; full_steps=false, max_it=max_it)
+        return out
+    end
+    # Rounding decides which passes are stored, and not every one leads to a solution
+    starts = last.(Erebus._joint_starts(ws.joint))
+    k = findfirst(x0 -> newton(x0, 25).closed, starts)
+    isnothing(k) && error("the joint solve does not close this state")
+    rows = map(0:newton(starts[k], 25).iterations) do max_it
+        out = newton(starts[k], max_it)
         return (max_it, out.iterations, out.yield_residual, out.flow_residual)
     end
-    Erebus._joint_restore!(state, ws, snapshot)
     header = "max_it,iterations,yield_residual,flow_residual"
     return write_rows(joinpath(dir, "column_newton.csv"), header, rows)
 end

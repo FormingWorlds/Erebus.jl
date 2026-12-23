@@ -86,7 +86,7 @@ function threshold_face_roots(r_drain, h; kappa)
     disc = b^2 + 4 * a * r_drain
     # The closed face must stay below its strength; at the strength it is the end of the
     # branch of open faces, which has a root there
-    is_closed = h * (1 + r_drain / (1 + r_drain)) < 1 - 1.0e-9
+    is_closed = h * (1 + 2 * r_drain) < 1 + r_drain
     roots = if a < 0 && b > 0 && disc > 0
         q = -0.5 * (b + sqrt(disc))
         (q / a, -r_drain / q)
