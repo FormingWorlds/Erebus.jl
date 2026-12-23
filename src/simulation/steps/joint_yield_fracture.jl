@@ -1015,15 +1015,15 @@ function _solve_joint_yield_fracture!(
             end
             pass.valid || continue
             smaller_dt = anderson_dt_changed(state.dt, snapshot.dt)
+            dlnETA = maximum(k -> abs(log(g.ETA5[k] / g.ETA[k])), eachindex(g.ETA))
             if pass.adjustment_ok && pass.dlnR < hf_tol
-                steady = maximum(k -> abs(log(g.ETA5[k] / g.ETA[k])), eachindex(g.ETA))
-                (smaller_dt || steady < 1.0e-3) && (status = :accepted)
+                (smaller_dt || dlnETA < 1.0e-3) && (status = :accepted)
             elseif closed && smaller_dt && iplast < cfg.solver.max_plastic_iterations
                 status = :smaller_dt
             end
             status === :failed && continue
             record = (;
-                start=name, full_steps, yield_residual=ws.YERRNOD[iplast], pass.dlnR
+                start=name, full_steps, yield_residual=ws.YERRNOD[iplast], pass.dlnR, dlnETA
             )
             break
         end
@@ -1044,7 +1044,7 @@ function _solve_joint_yield_fracture!(
     )
     push!(ws.joint.records, rec)
     @info "joint yield-fracture solve" rec.status rec.timestep rec.titer dt_yr =
-        rec.dt / cfg.time.yearlength rec.passes rec.start rec.full_steps rec.starts rec.iterations rec.yield_residual rec.dlnR rec.growth rec.index rec.n_yield rec.n_open rec.n_partly_open rec.n_tipping wall_s =
+        rec.dt / cfg.time.yearlength rec.passes rec.start rec.full_steps rec.starts rec.iterations rec.yield_residual rec.dlnR rec.dlnETA rec.growth rec.index rec.n_yield rec.n_open rec.n_partly_open rec.n_tipping wall_s =
         rec.wall
     return (; status, pass=status === :failed ? nothing : pass)
 end

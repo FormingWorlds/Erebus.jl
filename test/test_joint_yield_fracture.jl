@@ -2,55 +2,12 @@ using Test
 using Erebus
 using LinearAlgebra
 using Random
-using SparseArrays
+
+include(joinpath(@__DIR__, "..", "benchmarks", "validation_yield_fracture_solve.jl"))
+using .YieldFractureSolveValidation:
+    single_node_problem, threshold_column, threshold_face_problem, threshold_face_roots
 
 @testset "Joint Newton for Flow, Yield Viscosity and Fracture Resistance" begin
-    """
-        threshold_face_problem(r_drain, p_in, T; kappa) -> NamedTuple
-
-    Column of 2 cells with 1 fracture face. The inlet cell is held at the overpressure
-    `p_in`, the second cell drains through the resistance `r_drain` (in units of the intact
-    face), and the face follows the resistance law of the code at the mean overpressure.
-    No node yields, so the state is the pair of cell overpressures in units of `T`.
-    """
-    function threshold_face_problem(r_drain, p_in, T; kappa)
-        law = (;
-            kphim0=1.0e-20,
-            kappa_frac=kappa,
-            gamma_frac=1.0,
-            k_frac_max=1.0e10,
-            rx_floor_prefactor=0.0,
-        )
-        peff(u) = -0.5 * (u[1] + u[2]) * T
-        r_face(u) = Erebus.evaluate_hydrofracture_resistance(1.0, peff(u), T, 0.1; law...)
-        slope(u) = Erebus._hydrofracture_dlnr_dPeff(1.0, peff(u), T, 0.1; law...)
-        function residual(r, u, s)
-            r[1] = u[1] - p_in / T
-            r[2] = (u[1] - u[2]) / r_face(u) - u[2] / r_drain
-            return all(isfinite, r)
-        end
-        function jacobian(u, s, active)
-            rf = r_face(u)
-            # d(ln r)/du of either cell: the mean carries 1/2 and Peff falls with u
-            dl = -0.5 * T * slope(u)
-            q = (u[1] - u[2]) / rf
-            return sparse([1.0 0.0; (1 / rf-q * dl) (-1 / rf - 1 / r_drain-q * dl)])
-        end
-        prob = (;
-            residual,
-            excess=(c, u, s) -> c,
-            jacobian,
-            row_scales=(u, s) -> [p_in / T, 1.0 / r_drain],
-            solve=(x, J, b) -> copyto!(x, J \ b),
-            refresh=(u, s) -> false,
-            s_min=Float64[],
-            s_max=Float64[],
-        )
-        # Pressures for a frozen face resistance r, and the plain pass r -> r_face
-        flow(r) = [p_in / T, (p_in / T) * r_drain / (r + r_drain)]
-        return prob, flow, r_face
-    end
-
     @testset "Threshold face with three flow solutions" begin
         T = 5.0e4
         r_drain = 0.05
@@ -58,15 +15,16 @@ using SparseArrays
         prob, flow, r_face = threshold_face_problem(r_drain, 1.6 * T, T; kappa=kappa)
 
         # 1/r = 1 + kappa ((p1 + p2)/2T - 1) with p2 from the drain gives a quadratic in r
-        a, b, c = (1 - 0.2 * kappa),
-        ((1 - 0.2 * kappa) * r_drain + 0.8 * kappa * r_drain - 1),
-        -r_drain
-        @test isapprox(a, -199.0; rtol=1.0e-14)
-        @test isapprox(b, 29.05; rtol=1.0e-13)
-        q = -0.5 * (b + sign(b) * sqrt(b^2 - 4 * a * c))
-        roots = (1.0, q / a, c / q)
+        roots = threshold_face_roots(r_drain, 0.8; kappa=kappa)
+        @test isapprox(roots[1], 1.0; rtol=1.0e-15)
         @test isapprox(roots[2], 0.14423794; atol=1.0e-8)
         @test isapprox(roots[3], 0.00174195; atol=1.0e-8)
+        for r in roots[2:3]
+            @test isapprox(199.0 * r^2 + 0.05, 29.05 * r; rtol=1.0e-12)
+        end
+        # A wide drain keeps the face closed, a high inlet pressure keeps it open
+        @test_throws ArgumentError threshold_face_roots(0.001, 0.8; kappa=kappa)
+        @test_throws ArgumentError threshold_face_roots(r_drain, 1.2; kappa=kappa)
 
         # The face opens above u[2] = 0.4, so only a start with r < 0.15 is on its open side
         @test isapprox(flow(0.15)[2], 0.4; rtol=1.0e-12)
@@ -96,34 +54,6 @@ using SparseArrays
         end
         @test isapprox(abs(log(r / roots[2])), 22.057^2 * 1.0e-4; rtol=0.2)
         @test isapprox(gain(roots[2]), 22.057; atol=1.0e-3)
-    end
-
-    """
-        single_node_problem(; gdt, eta0, stress_el, strength, etamin, etamax) -> NamedTuple
-
-    One basic node with a given strain rate. `stress_el` is the stress that the node would
-    reach without viscous relaxation, `2 eps G dt + s0` [Pa]; the viscosity relaxes it to
-    `stress_el eta / (G dt + eta)`. The flow has 1 unknown with the known value 1.
-    """
-    function single_node_problem(; gdt, eta0, stress_el, strength, etamin, etamax)
-        eta(s) = Erebus._joint_viscosity(s, eta0, etamin, etamax)
-        stress(u, s) = u * stress_el * eta(s) / (gdt + eta(s))
-        lo, hi = Erebus._joint_viscosity_bounds(eta0, etamin, etamax)
-        prob = (;
-            residual=(r, u, s) -> (r[1]=u[1] - 1.0; true),
-            excess=(c, u, s) -> (c[1]=stress(u[1], s[1]) - strength; c),
-            jacobian=function (u, s, active)
-                isempty(active) && return sparse([1.0;;])
-                t = stress(u[1], s[1])
-                return sparse([1.0 0.0; t/u[1] t*gdt/(gdt+eta(s[1]))])
-            end,
-            row_scales=(u, s) -> [1.0],
-            solve=(x, J, b) -> copyto!(x, J \ b),
-            refresh=(u, s) -> false,
-            s_min=[lo],
-            s_max=[hi],
-        )
-        return prob, eta, stress
     end
 
     @testset "Viscosity of one node with a given strain rate" begin
@@ -172,90 +102,6 @@ using SparseArrays
         @test !res.closed
         @test isapprox(res.yield_residual, stress(1.0, s[1]); rtol=1.0e-10)
         @test isapprox(res.yield_residual, 3.0e5 / 1.01; rtol=1.0e-6)
-    end
-
-    """
-        threshold_column(; darcy_elim, dt, overpressure, source) -> (state, coords, cfg, ws)
-
-    9 x 9 state at time step 2 with uniform rock. Cell (7, 7) starts with an overpressure and
-    gets fluid from a constant source; only the 3 basic nodes next to it are weak.
-    """
-    function threshold_column(;
-        darcy_elim::Bool=true,
-        dt::Float64=3.0e8,
-        overpressure::Float64=2.5e5,
-        source::Float64=7.0e-14,
-        overrides=Dict{String,Any}(),
-    )
-        out = mktempdir()
-        settings = Dict{String,Any}(
-            "grid.Nx" => 9,
-            "grid.Ny" => 9,
-            "solver.darcy_elimination" => darcy_elim,
-            "solver.anderson_depth" => 5,
-            "poroelasticity.hydrofracture" => true,
-            "poroelasticity.theta_frac" => 1.0,
-            "output.output_dir" => out,
-            "output.savematstep" => 99999,
-        )
-        cfg = override_config(
-            load_config(joinpath(@__DIR__, "..", "configs", "hydrothermal_benchmark.toml")),
-            merge(settings, overrides),
-        )
-        state, coords, ws, _, _ = init_simulation(cfg; output_path=out)
-        Erebus.prepare_step_ambient!(state, coords, cfg, ws)
-        core = state.markers.core
-        for m in 1:length(state.markers)
-            core.tm[m] != 3 && (core.tkm[m] = 350.0)
-        end
-        Erebus.radiogenic_heating!(state, coords, cfg)
-        Erebus.snapshot_radiogenic_step_start!(ws, state, cfg)
-        Erebus.interpolate_markers_to_grid!(
-            state,
-            coords,
-            cfg;
-            p2m_workspace=ws.p2m,
-            thread_buffers=ws.thread_buffers,
-            interp_arrays=ws.interp_arrays,
-        )
-        Erebus.solve_gravity!(state, coords, cfg; F_grav=ws.F_grav, RP=ws.RP, SP=ws.SP)
-        Erebus.apply_surface_radiation!(state, coords, cfg)
-        Erebus.snapshot_step_start_inventories!(ws, state, cfg)
-        Erebus.solve_stokes_darcy!(
-            state, coords, cfg, ws; titer=1, dt_step_initial=state.dt
-        )
-        Erebus.update_step_start_pressures!(state)
-
-        state.timestep = 2
-        state.dt = dt
-        g = state.grids
-        for (field, value) in (
-            (g.TEN, 1.0e9),
-            (g.COH, 1.0e9),
-            (g.RX, 6.0e11),
-            (g.RY, 6.0e11),
-            (g.ETA0, 1.0e20),
-            (g.ETA, 1.0e20),
-            (g.ETA00, 1.0e20),
-            (g.GGG, 6.0e9),
-            (g.GGGP, 6.0e9),
-            (g.PHI, 1.0e-3),
-            (g.PHIX, 1.0e-3),
-            (g.PHIY, 1.0e-3),
-            (g.SXX0, 0.0),
-            (g.SXY0, 0.0),
-        )
-            fill!(field, value)
-        end
-        g.TEN[7, 8] = 5.0e4
-        g.TEN[7, 7] = 4.5e4
-        g.TEN[6, 7] = 9.0e4
-        g.pf0 .= g.pr0
-        g.pf0[7, 7] += overpressure
-        g.pf .= g.pf0
-        g.pr .= g.pr0
-        g.DQPF[7, 7] = source
-        return state, coords, cfg, ws
     end
 
     """
@@ -451,6 +297,11 @@ using SparseArrays
             )
         end
         four, six = solutions
+        for r in (four.record, six.record)
+            @test isapprox(r.yield_residual, 0.0; atol=0.01)
+            @test isapprox(r.dlnR, 0.0; atol=1.0e-4)
+            @test isapprox(r.dlnETA, 0.0; atol=1.0e-4)
+        end
         @test isapprox(
             log.(four.ETA), log.(six.ETA); atol=1.0e-5, norm=x -> maximum(abs, x)
         )
@@ -695,6 +546,38 @@ using SparseArrays
         put!(10, 7.0; dt=0.5)
         put!(11, 7.5; dt=0.5)
         @test isequal(starts(), [:best => 10.0, :last => 11.0])
+    end
+
+    @testset "Data of the validation figures" begin
+        host = Module(:YieldFractureFigureData)
+        Core.eval(host, :(include(path) = Base.include($host, path)))
+        script = joinpath(
+            @__DIR__, "..", "scripts", "export_validation_yield_fracture_data.jl"
+        )
+        Base.include(host, script)
+        mktempdir() do dir
+            for name in (:export_face, :export_node, :export_column)
+                Base.invokelatest(getfield(host, name), dir)
+            end
+            rows(file) = split.(readlines(joinpath(dir, file))[2:end], ",")
+            series(file, name) = [parse(Float64, r[3]) for r in rows(file) if r[1] == name]
+            for name in ("newton_closed", "newton_partly", "newton_open")
+                @test isapprox(series("face_paths.csv", name)[end], 0.0; atol=1.0e-8)
+            end
+            for name in ("yielding", "lower", "upper")
+                @test isapprox(series("node_paths.csv", name)[end], 0.0; atol=1.0e-8)
+            end
+            passes = series("face_paths.csv", "passes_partly")
+            @test isapprox(passes[3] / passes[2], 22.057; rtol=1.0e-2)
+            @test isapprox(
+                passes[end],
+                -log(threshold_face_roots(0.05, 0.8; kappa=1000.0)[2]);
+                rtol=1.0e-12,
+            )
+            residuals = [parse(Float64, r[3]) for r in rows("column_newton.csv")]
+            @test isapprox(residuals[end], 0.0; atol=1.0)
+            @test residuals[1] > 100.0 && length(rows("column_passes.csv")) > 1000
+        end
     end
 
     @testset "Joint solves in the telemetry row" begin

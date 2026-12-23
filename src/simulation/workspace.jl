@@ -393,6 +393,8 @@ Base.@kwdef struct JointSolveRecord
     yield_residual::Float64 = NaN
     "largest change of a log resistance in the confirming pass"
     dlnR::Float64 = NaN
+    "largest change of a log viscosity in the confirming pass"
+    dlnETA::Float64 = NaN
     "largest real part of the pass eigenvalues, above 1 for an unstable solution"
     growth::Float64 = NaN
     "sign of `det(I - J)` of the pass"
