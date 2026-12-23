@@ -319,12 +319,21 @@ end
 
     @testset "a run stops when water appears without a source" begin
         s = wb_state(; phi0=0.2)
-        core = s.state.markers.core
+        core, acc = s.state.markers.core, s.state.accumulators
         Erebus.vent_and_degas!(s.state, s.coords, s.cfg)
         @test isapprox(core.phim[core.tm .< 3], fill(0.2, count(<(3), core.tm)); rtol=1e-12)
-        Erebus.vent_and_degas!(s.state, s.coords, s.cfg)
-        core.phim .*= 1.0 + 1.0e-8
-        @test_throws ErrorException Erebus.vent_and_degas!(s.state, s.coords, s.cfg)
+        phi = copy(core.phinewm)
+        # Before the step, in the reaction, and in the pore flow
+        core.phim .= core.phinewm .= phi .* (1.0 + 1.0e-8)
+        @test_throws "a step without a water source" Erebus.vent_and_degas!(
+            s.state, s.coords, s.cfg
+        )
+        core.phim .= phi
+        @test_throws "the reaction" Erebus.vent_and_degas!(s.state, s.coords, s.cfg)
+        core.phinewm .= phi
+        Erebus._count_reaction_water!(acc, core, s.cfg)
+        loss = (; vented=1.0e-8 * wb_pore_volume(core), to_air=0.0)
+        @test_throws "the pore flow" Erebus._count_moved_water!(acc, core, loss, 0.0)
     end
 end
 
