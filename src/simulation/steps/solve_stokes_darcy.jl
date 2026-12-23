@@ -798,6 +798,7 @@ function postprocess_hydromechanical_solution!(
         phimin=cfg.poroelasticity.phimin,
         phimax=cfg.poroelasticity.phimax,
         S_vent=cfg.venting.active ? g.S_vent_grid : nothing,
+        DQPF=cfg.reaction.fluid_overpressure_coupling ? g.DQPF : nothing,
     )
 
     compute_fluid_velocities!(
@@ -922,6 +923,7 @@ function postprocess_hydromechanical_solution!(
         phimin=cfg.poroelasticity.phimin,
         phimax=cfg.poroelasticity.phimax,
         S_vent=cfg.venting.active ? g.S_vent_grid : nothing,
+        DQPF=cfg.reaction.fluid_overpressure_coupling ? g.DQPF : nothing,
     )
     symmetrize_p_node_observables!(g.SXX, g.APHI, g.PHI, g.pr, g.pf, g.ps)
     pore_water || (aphimax = 0.0)

@@ -483,8 +483,9 @@ $(SIGNATURES)
     end
     eps_comp = 1.0e-4
     alpha_rel = react_cfg.alpha_relaxation
-    XWˢm₀_cl = clamp(XWˢm₀[m], eps_comp, 1.0 - eps_comp)
-    XDˢm₀ = 1.0 - XWˢm₀_cl
+    # The mass balance starts from the true composition, the logarithms from the clamped one
+    XW₀ = XWˢm₀[m]
+    XWˢm₀_cl = clamp(XW₀, eps_comp, 1.0 - eps_comp)
 
     VH₂O = ifelse(tknm > T_melt, VH₂Oᶠ, VH2O_ice)
     ρᶠ₀ = ifelse(tknm > T_melt, ρH₂Oᶠ, rho_ice_f)
@@ -509,7 +510,7 @@ $(SIGNATURES)
             dtr_eq = compute_Δtreaction(
                 tknm, phim[m], react_cfg.dehydration_mode; cfg=react_cfg, is_hydration=false
             )
-            n_D0 = (1.0 - phim[m]) / (VDˢ * XDˢm₀ + VWˢ * XWˢm₀_cl)
+            n_D0 = (1.0 - phim[m]) / (VDˢ * (1.0 - XW₀) + VWˢ * XW₀)
             c_eq = _marker_reaction_heat_capacity(
                 tknm,
                 pfnm,
@@ -537,19 +538,18 @@ $(SIGNATURES)
         compute_Δtreaction(tknm, phim[m], mode; cfg=react_cfg, is_hydration=is_hydration)
     end
 
-    Xᶠ₀ =
-        phim[m] * (XWˢm₀_cl * VWˢ + XDˢm₀ * VDˢ) /
-        ((1.0 - phim[m]) * VH₂O + phim[m] * (XWˢm₀_cl * VWˢ + XDˢm₀ * VDˢ))
+    Vˢ₀ = XW₀ * VWˢ + (1.0 - XW₀) * VDˢ
+    Xᶠ₀ = phim[m] * Vˢ₀ / ((1.0 - phim[m]) * VH₂O + phim[m] * Vˢ₀)
     Xˢ₀ = 1.0 - Xᶠ₀
-    XH₂Oᵗ = (XWˢm₀_cl * Xˢ₀ + Xᶠ₀) / (1.0 + XWˢm₀_cl * Xˢ₀)
+    XH₂Oᵗ = (XW₀ * Xˢ₀ + Xᶠ₀) / (1.0 + XW₀ * Xˢ₀)
     XDᵗ = 1.0 - XH₂Oᵗ
-    ρˢ₀ = (MD + MH₂O * XWˢm₀_cl) / (VDˢ * XDˢm₀ + VWˢ * XWˢm₀_cl)
+    ρˢ₀ = (MD + MH₂O * XW₀) / Vˢ₀
 
     XW_raw = if skip_rx
         XWˢm₀_cl
     else
         ΔGWD_star = compute_gibbs_free_energy(
-            tknm, pfnm, XDˢm₀, XWˢm₀_cl, Δt, Δtr; cfg=react_cfg
+            tknm, pfnm, 1.0 - XWˢm₀_cl, XWˢm₀_cl, Δt, Δtr; cfg=react_cfg
         )
         KWD_star = compute_reaction_constant(tknm, pfnm, ΔGWD_star; cfg=react_cfg)
         inv(KWD_star + 1.0)

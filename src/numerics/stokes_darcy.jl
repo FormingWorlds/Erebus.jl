@@ -2064,9 +2064,12 @@ function recompute_bulk_viscosity!(ETA, ETAP, ETAPHI, PHI, etaphikoef)
 end
 
 """
-Compute porosity coefficient Aϕ = Dln[(1-ϕ)/ϕ]/Dt
+Compute porosity coefficient Aϕ = Dln[(1-ϕ)/ϕ]/Dt of the pore water that leaves a cell
 
 $(SIGNATURES)
+
+The volume that a reaction frees is in the marker porosity already, so the rate is the
+compaction rate plus `DQPF`, less the part that the vents take.
 
 # Details
 
@@ -2080,6 +2083,9 @@ $(SIGNATURES)
     - pr0: previous step total pressure at P nodes
     - pf0: previous step fluid pressure at P nodes
     - dt: time step
+    - S_vent: keyword, rate of the surface vents at P nodes [1/s], or `nothing`
+    - DQPF: keyword, water that the reaction frees at P nodes [1/s] where the pressure
+      equation holds it, or `nothing`
 
 ## Out
 
@@ -2104,6 +2110,7 @@ function compute_Aϕ!(
     phimin=phimin,
     phimax=phimax,
     S_vent::Union{AbstractMatrix{Float64},Nothing}=nothing,
+    DQPF::Union{AbstractMatrix{Float64},Nothing}=nothing,
 )
     # APHI .= 0.0
     Ny1, Nx1 = size(APHI)
@@ -2120,6 +2127,7 @@ function compute_Aϕ!(
                 (pr[i, j] - pf[i, j]) / (ETAPHI[i, j] * (1.0 - PHI[i, j])) +
                 betadrained * ((pr[i, j] - pr0[i, j]) - kbw * (pf[i, j] - pf0[i, j])) / dt
             )
+            DQPF === nothing || (compaction += DQPF[i, j])
             if S_vent !== nothing
                 s_v = S_vent[i, j]
                 if s_v > 0.0
