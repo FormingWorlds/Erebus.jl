@@ -98,6 +98,17 @@ include("test_helpers.jl")
             @test validate_config(cfg_s) === nothing
             @test isempty(Erebus.compare_restart_configs(SimulationConfig(), cfg_s))
         end
+        # A checkpoint without the field gets the default
+        def = SimulationConfig()
+        old_solver = NamedTuple([
+            f => getfield(def.solver, f) for
+            f in fieldnames(SolverConfig) if f !== :joint_spread_starts
+        ])
+        old = NamedTuple([
+            f => (f === :solver ? old_solver : getfield(def, f)) for
+            f in fieldnames(SimulationConfig)
+        ])
+        @test Erebus._upgrade_reconstructed_config(old).solver.joint_spread_starts == 8
 
         # Missing file error check
         @test_throws SystemError load_config("nonexistent_path_to_config.toml")

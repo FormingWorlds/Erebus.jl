@@ -31,6 +31,15 @@ using .YieldFractureSolveValidation:
         @test isapprox(0.75 * (1 + 0.5 / 1.5), 1.0; rtol=1.0e-15)
         @test_throws ArgumentError threshold_face_roots(0.5, 0.75; kappa=6.1)
         # Just below the strength the partly open face is a separate solution next to it
+        # Rounding does not decide: 3 solutions 2e-16 inside a limit, none 2e-16 outside
+        inside = threshold_face_roots(0.4, 0.7777777777777777; kappa=6.300001)
+        @test isapprox(inside[2], 0.999999995273537; rtol=1.0e-13)
+        @test_throws ArgumentError threshold_face_roots(
+            0.209, 0.8526093088857546; kappa=1000.0
+        )
+        @test_throws ArgumentError threshold_face_roots(
+            0.5, 0.749999999999; kappa=6.000019595716367
+        )
         near = threshold_face_roots(0.5, 0.75 - 3.0e-10; kappa=6.1)
         @test isapprox(near[2], 1 - 1.464004e-7; rtol=1.0e-12)
         @test isapprox(near[3], 20 / 21 + 1.36109e-7; rtol=1.0e-11)
@@ -232,6 +241,21 @@ using .YieldFractureSolveValidation:
             )
             res = Erebus._joint_newton!([1.0], [0.0], near)
             @test res.closed == closed && res.iterations == 1
+        end
+        # An update that moves a state away from these limits lets the iteration go on, a
+        # state that did not meet them ends it
+        for (excess, iterations) in ((0.5, 2), (2.0, 1))
+            source = Ref(0.0)
+            moved = (;
+                singular...,
+                residual=(r, u, s) -> (r[1]=source[]; true),
+                excess=(c, u, s) -> fill!(c, excess),
+                refresh=(u, s) -> (source[]=1.0; true),
+                s_min=[-1.0],
+                s_max=[0.0],
+            )
+            res = Erebus._joint_newton!([1.0], [-0.5], moved; max_it=5)
+            @test !res.closed && res.iterations == iterations
         end
 
         # Row scales far below those of the solution do not hide it: the residual 1.5e-8 of
@@ -598,6 +622,7 @@ using .YieldFractureSolveValidation:
             options = (; options..., hf_tol=case.hf_tol)
             case.last && (options = (; options..., iplast=1200))
             before = fields(state, ws)
+            n_tries = length(Erebus._joint_tries(ws.joint, 8))
             cache = ws.hydromech_cache
             out = Erebus._solve_joint_yield_fracture!(
                 state, coords, cfg, ws; options..., max_it=case.max_it
@@ -606,8 +631,9 @@ using .YieldFractureSolveValidation:
             @test out.status === :failed && out.pass === nothing
             @test isempty(changed(before, after)) && ws.hydromech_cache === cache
             record = only(ws.joint.records)
-            # 3 stored passes and 8 of the whole history, each with 2 forms of the step
-            @test record.status === :failed && record.starts == 22
+            # At most 3 recent passes and 8 of the whole history, each with 2 forms of the step
+            @test record.status === :failed && record.starts == n_tries
+            @test 6 < n_tries <= 22
             @test (record.iterations == 0) == (case.max_it == 0)
 
             # The next ordinary pass gives the same fields as in a run without the call
@@ -655,7 +681,7 @@ using .YieldFractureSolveValidation:
         state, coords, cfg, ws, options = stalled_column()
         state.grids.COH[2, 2] = NaN
         out = Erebus._solve_joint_yield_fracture!(state, coords, cfg, ws; options...)
-        @test out.status === :failed && only(ws.joint.records).starts == 22
+        @test out.status === :failed && only(ws.joint.records).status === :failed
         ctx = Erebus._joint_context(state, coords, cfg, ws, options.r_floor, 0.05, 0.0, 0.0)
         start = last(first(Erebus._joint_starts(ws.joint)))
         res = Erebus._joint_solve_from!(ctx, start; full_steps=false, max_it=1)
@@ -805,6 +831,20 @@ using .YieldFractureSolveValidation:
         start = zeros(length(g.ETA) + 2length(g.RX))
         Erebus._hf_pack!(start, g, hm.rx_eff, hm.ry_eff, options.r_floor)
         start[findall(!iszero, vec(g.YNY5))] .+= 2.0e-7
+        ctx = Erebus._joint_context(
+            state,
+            coords,
+            cfg,
+            ws,
+            options.r_floor,
+            0.05,
+            options.cur_betasolid,
+            options.cur_betafluid,
+        )
+        snapshot = Erebus._joint_snapshot(state, ws, options.iplast + 1)
+        raw = Erebus._joint_solve_from!(ctx, start; full_steps=false, max_it=0)
+        Erebus._joint_restore!(state, ws, snapshot)
+        @test raw.is_valid && !raw.closed && raw.flow_residual > 1.0e-8
         Erebus._reset_joint_passes!(ws.joint, state.dt)
         Erebus._record_joint_pass!(ws.joint, start, 1.0, state.dt)
         out = Erebus._solve_joint_yield_fracture!(
@@ -1196,33 +1236,73 @@ using .YieldFractureSolveValidation:
         solution = zeros(length(g.ETA) + 2length(g.RX))
         Erebus._hf_pack!(solution, g, hm.rx_eff, hm.ry_eff, options.r_floor)
         eta = copy(g.ETA)
-        # No flow follows from the passes, except from 2 old ones
-        function store_history!()
-            Erebus._reset_joint_passes!(ws.joint, state.dt)
-            for k in 1:100
-                x = k in (24, 64) ? copy(solution) : fill(NaN, length(solution))
-                k in (24, 64) || (x[1] = k)
-                merit = k == 90 ? 1.0 : 2.0
-                Erebus._record_joint_pass!(ws.joint, x, merit, state.dt)
-            end
+        # Only pass 16 leads to a flow, and it is older than the last 80 passes
+        Erebus._reset_joint_passes!(ws.joint, state.dt)
+        for k in 1:100
+            x = k == 16 ? copy(solution) : fill(NaN, length(solution))
+            k == 16 || (x[1] = k)
+            merit = k == 90 ? 1.0 : 2.0
+            Erebus._record_joint_pass!(ws.joint, x, merit, state.dt)
         end
-        store_history!()
+        @test !any(x -> isequal(x, solution), ws.joint.passes)
         before = fields(state, ws)
         off = override_config(cfg, Dict("solver.joint_spread_starts" => 0))
         out = Erebus._solve_joint_yield_fracture!(state, coords, off, ws; options...)
         record = last(ws.joint.records)
         @test out.status === :failed && record.starts == 6 && record.start === :none
         @test isempty(changed(before, fields(state, ws)))
-        # Passes 96, 88 and 72 fail in both forms of the step before pass 64 is tried
-        out = @test_logs (:info, r"joint") match_mode = :any begin
-            Erebus._solve_joint_yield_fracture!(state, coords, cfg, ws; options...)
+        # Passes 96, 88, 72, 64, 48, 40 and 24 fail first, each in both forms of the step
+        logs, out = Test.collect_test_logs() do
+            return Erebus._solve_joint_yield_fracture!(state, coords, cfg, ws; options...)
         end
         record = last(ws.joint.records)
-        @test out.status === :accepted && record.start === :spread_64
-        @test !record.full_steps && record.starts == 13
+        @test out.status === :accepted && record.start === :spread_16
+        @test !record.full_steps && record.starts == 21
+        line = only(l for l in logs if l.message == "joint yield-fracture solve").kwargs
+        @test line[:failed_starts] == 20
+        @test line[Symbol("rec.start")] === :spread_16
         @test isapprox(g.ETA, eta; rtol=1.0e-5)
         found = Erebus._joint_solve_summary(ws.joint.records[(end - 1):end])
-        @test found.n_failed_starts == 18 && found.starts == "spread_64"
+        @test found.n_failed_starts == 26 && found.starts == "spread_16"
+    end
+
+    @testset "A solve that a recent pass closes is the same without spread starts" begin
+        runs = map((0, 8)) do n
+            state, coords, cfg, ws = threshold_column(;
+                dt=3.0e8,
+                overpressure=3.0e5,
+                source=0.0,
+                overrides=Dict{String,Any}(
+                    "solver.plastic_stall_passes" => 10, "solver.joint_spread_starts" => n
+                ),
+            )
+            res = Erebus.solve_stokes_darcy!(
+                state, coords, cfg, ws; titer=1, dt_step_initial=state.dt
+            )
+            (; res, record=only(ws.joint.records), data=fields(state, ws))
+        end
+        a, b = runs
+        @test a.record.status === :accepted && a.record.starts > 1
+        @test isequal(a.res, b.res) && isempty(changed(a.data, b.data))
+        names = filter(!=(:wall), fieldnames(Erebus.JointSolveRecord))
+        @test all(f -> isequal(getfield(a.record, f), getfield(b.record, f)), names)
+    end
+
+    @testset "Order of the tries" begin
+        store = Erebus.JointSolveWorkspace()
+        put!(k, x, merit) =
+            Erebus._record_joint_pass!(store, [Float64(x)], merit, 1.0; n_spread=2)
+        foreach(k -> put!(k, k, k == 3 ? 1.0 : 2.0), 1:8)
+        tries = Erebus._joint_tries(store, 2)
+        three = [:best, :last, :oldest]
+        @test [t.name for t in tries] == [three; three; [:spread_6, :spread_6, :spread_4, :spread_4]]
+        @test [t.full_steps for t in tries] == Bool[0, 0, 0, 1, 1, 1, 0, 1, 0, 1]
+        # Passes that repeat with period 4: pass 1 is the oldest, 2 the best, 4 the last,
+        # so 3 is the only further state, and it is tried once
+        store = Erebus.JointSolveWorkspace()
+        foreach(k -> put!(k, mod1(k, 4), mod1(k, 4) == 2 ? 1.0 : 2.0), 1:4)
+        store.spread = [k => [Float64(mod1(k, 4))] for k in 1:16]
+        @test isequal(Erebus._joint_spread_starts(store, 8), [:spread_15 => [3.0]])
     end
 
     @testset "Passes spread over the history" begin
@@ -1241,7 +1321,7 @@ using .YieldFractureSolveValidation:
             listed = [Int(only(x)) for (name, x) in Erebus._joint_starts(store)]
             sound =
                 min(k, 8) <= length(held) <= 16 &&
-                all(only(x) == n for (n, x) in store.spread) &&
+                all(isequal(only(x), Float64(n)) for (n, x) in store.spread) &&
                 issorted(picked; rev=true) &&
                 allunique(picked) &&
                 isempty(intersect(picked, listed))
