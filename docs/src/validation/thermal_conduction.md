@@ -265,7 +265,7 @@ The second command needs NumPy and Matplotlib.
 <!-- VALIDATION_RECORD_START: spherical_conduction -->
 ```
 
-**Validation record**: `benchmarks/records/spherical_conduction.toml` (Source commit `3a3a6e6e`, config SHA-256 `65d1bc930e39`)
+**Validation record**: `benchmarks/records/spherical_conduction.toml` (Source commit `3a3a6e6e`, config SHA-256 `8d54586c59e4`)
 
 | Case | Metric | Grid `Nx` | Measured | Reference | Tolerance | Units | Status |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |

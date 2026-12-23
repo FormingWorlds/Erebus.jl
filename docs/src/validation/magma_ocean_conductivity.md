@@ -165,7 +165,7 @@ The mush and melt radii move closer in metres to `15187.5` m and `16031.25` m, w
 <!-- VALIDATION_RECORD_START: magma_ocean_conductivity_suite -->
 ```
 
-**Validation record**: `benchmarks/records/magma_ocean_conductivity_suite.toml` (Source commit `3a3a6e6e`, config SHA-256 `9b785ea212ed`)
+**Validation record**: `benchmarks/records/magma_ocean_conductivity_suite.toml` (Source commit `3a3a6e6e`, config SHA-256 `833695ba40fb`)
 
 | Case | Metric | Grid `Nx` | Measured | Reference | Tolerance | Units | Status |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -383,7 +383,7 @@ These simplifications hold in both `Erebus.jl` and the 1-D reference, so the ben
 <!-- VALIDATION_RECORD_START: magma_ocean_conductivity -->
 ```
 
-**Validation record**: `benchmarks/records/magma_ocean_conductivity.toml` (Source commit `3a3a6e6e`, config SHA-256 `2fa8b9fa94ac`)
+**Validation record**: `benchmarks/records/magma_ocean_conductivity.toml` (Source commit `3a3a6e6e`, config SHA-256 `db2f06a26514`)
 
 | Case | Metric | Grid `Nx` | Measured | Reference | Tolerance | Units | Status |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
