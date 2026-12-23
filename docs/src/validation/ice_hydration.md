@@ -298,12 +298,12 @@ Pointwise parity against `Erebus.jl` and domain-error contracts are checked for:
 - `ktotal_bruggeman_1d` against `Erebus.ktotal` (`2.6200` W/(m K) at $\phi = 0.35$, between harmonic `2.5532` and arithmetic `2.65` W/(m K));
 - `radiogenic_heating_1d` against `Erebus.radiogenic_heating!` at $X_W \in \{0.0, 0.50, 0.9999\}$, plus the `1.45977` unscaled-to-scaled ratio;
 - `reaction_timescale_1d` against `Erebus.compute_Δtreaction` for `mode = 2` at $T \in \{280, 320, 370\}$ K;
-- `dehydration_equilibrium_T_1d`, `max_wet_fraction_1d`, and `reaction_step_cell_1d` against `Erebus._dehydration_equilibrium_temperature`, `Erebus.compute_gibbs_free_energy`, and `Erebus.perform_thermochemical_reaction!` (both for $X_{W,0} \in \{10^{-4}, 0.05, 0.95\}$ and at $X_{W,0} = 0.0$);
+- `dehydration_equilibrium_T_1d`, `max_wet_fraction_1d`, and `reaction_step_cell_1d` against `Erebus._dehydration_equilibrium_temperature`, `Erebus.compute_gibbs_free_energy`, and `Erebus.perform_thermochemical_reaction!` (for $X_{W,0} \in \{0, 10^{-4}, 0.05, 0.95\}$);
 - `check_reference_literals_match_config` rejecting perturbed $L_f$, $\rho_{ice}$, $\Delta H_{WD}$, $\Delta T_{ice}$, $\Delta T_{dehyd}$, or $\Delta t_r$.
 
 **How we know the right answer.**
 Conductivity, $^{26}$Al decay, and kinetic laws are coded from published formulas, while `reaction_step_cell_1d` ports `Erebus.jl`'s discrete marker kernel.
-For $X_{W,0} \in [10^{-4}, 1 - 10^{-4}]$ the two match to `1e-12`, whereas at $X_{W,0} = 0$ `Erebus.jl` clamps step-start composition to `1e-4` and shifts $X_{W,1}$ by `1.2e-4` at $\phi_0 = 0.20$.
+For each start composition, dry rock ($X_{W,0} = 0$) included, the two match to `1e-12`.
 
 **Why it matters.**
 Verifying exact constitutive parity ensures that 2-D versus 1-D residuals measure only spatial discretisation, spherical geometry, and Stokes-Darcy coupling.
@@ -313,7 +313,7 @@ No separate figure is drawn because this case checks pointwise function parity a
 
 !!! details "Test details"
     - Reference: `Erebus.ktotal`, `Erebus.radiogenic_heating!`, `Erebus.compute_Δtreaction`, `Erebus.compute_gibbs_free_energy`, `Erebus.perform_thermochemical_reaction!`, and `check_reference_literals_match_config`.
-    - Tolerance: `rtol = 1e-12` to `1e-14` on interior constitutive parity, `atol = 2.0e-4` at $X_{W,0} = 0$, and `DomainError` or `ArgumentError` on invalid inputs.
+    - Tolerance: `rtol = 1e-12` to `1e-14` on constitutive parity, and `DomainError` or `ArgumentError` on invalid inputs.
     - Test id: testset "1-D reference constitutive laws, literal guards and domain contracts" in `test/test_validation_ice_hydration.jl`.
     - Command: `julia --project=. -e 'using Test; include("test/test_validation_ice_hydration.jl")'`.
 

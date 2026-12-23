@@ -93,6 +93,8 @@ Stages 4, 5, and 6 repeat up to $n_\mathrm{iter}$ (`solver.max_thermochemical_it
 | $P_\mathrm{t}, P_\mathrm{f}$ | Total pressure and pore-fluid pressure | $\text{Pa}$ | `assemble_hydromechanical_lse!` (`src/numerics/stokes_darcy.jl`) |
 | $\Delta P_\mathrm{t}, \Delta P_\mathrm{f}$ | Step increments of total and pore-fluid pressure | $\text{Pa}$ | `assemble_hydromechanical_lse!` (`src/numerics/stokes_darcy.jl`) |
 | $\phi, \eta_\phi$ | Rock pore volume fraction and bulk compaction viscosity | dimensionless, $\text{Pa}\cdot\text{s}$ | `assemble_hydromechanical_lse!` (`src/numerics/stokes_darcy.jl`) |
+| $n_m, N_m$ | Silicate and water amounts of a rock marker (`n_rock_m`; per metre of depth with planar flow) | $\text{mol}$ | `fill_rock_amounts!`, `rock_water_mass` (`src/particles.jl`) |
+| $V_{p,m}, f_m$ | Pore volume of a marker and the share of it that flow and vents remove in a step | $\text{m}^3$, dimensionless | `marker_pore_volume`, `pore_water_loss` (`src/particles.jl`) |
 | $\beta_\mathrm{d}$ | Drained porous bulk compressibility | $\text{Pa}^{-1}$ | `assemble_hydromechanical_lse!` (`src/numerics/stokes_darcy.jl`) |
 | $K_\mathrm{BW}$ | Biot-Willis poroelastic coupling coefficient ($1 - \beta_\mathrm{s}/\beta_\mathrm{d}$) | dimensionless | `compute_biot_willis_coefficient` (`src/physics/poroelasticity.jl`) |
 | $\Gamma_\mathrm{r}$ | Reaction solid and pore-fluid volume source rates (`DMP`, `DQPF`) | $\text{s}^{-1}$ | `assemble_hydromechanical_lse!` (`src/numerics/stokes_darcy.jl`) |

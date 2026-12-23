@@ -81,6 +81,7 @@ $$\mathrm{DHP} = -\Gamma_\mathrm{mass}\frac{\Delta H_{WD}}{M_{\mathrm{H_2O}}}$$
 
 Here $\Gamma_\mathrm{mass}$ is the net solid mass-loss rate into released pore water in $\text{kg/(m}^3\cdot\text{s)}$ (negative during exothermic hydration, positive during endothermic dehydration), $M_{\mathrm{H_2O}}$ is the molar mass of water, and $\mathrm{DHP}$ is the volumetric thermal source in $\text{W/m}^3$.
 Simultaneously, the released water feeds the Darcy fluid continuity equation so rapid serpentine breakdown generates pore-fluid overpressures.
+Each marker puts the released water into its own pores in the reaction step, and the flow then moves this pore water ([Pore Water of the Rock Markers](governing_equations.md#Pore-Water-of-the-Rock-Markers-and-the-Water-Budget)).
 
 !!! details "Kinetic mode indices, continuity source coupling, and reaction step bound"
     Settings `reaction.hydration_mode` (default `1`, Gaussian) and `reaction.dehydration_mode` (default `2`, pseudo-Arrhenius) select kinetic timescales alongside mode `3` (Arrhenius) and mode `9` (constant `1e10 s` / `1e8 s`; [Configuration Schema](../reference/config_schema.md#reaction)).

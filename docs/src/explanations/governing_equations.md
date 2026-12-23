@@ -51,6 +51,70 @@ Here $B$ is the dimensionless Skempton pore-pressure coefficient and $\mathrm{DQ
 
 **Where this is checked.** [Spherical Darcy Flow](../validation/spherical_darcy_flow.md) and `test/test_dehydration_darcy_coupling.jl`.
 
+### Pore Water of the Rock Markers and the Water Budget
+
+Reactions move water between the minerals and the pores of the rock, and flow and vents carry the pore water away.
+Each rock marker follows this water with a fixed amount of rock, so no step can create or lose water without a count.
+
+**What a marker stores.**
+A marker $m$ stands for $n_m$ moles of silicate, dry and hydrated together.
+The code sets $n_m$ once, from the volume and the porosity of the marker when its rock joins the body.
+The marker also stores its porosity $\phi_m$ and the molar fraction $X_{W,m}$ of hydrated silicate, which holds 1 mole of water per mole of silicate.
+The amount of water $N_m$ of the marker, in mol, is the bound water plus the pore water:
+
+$$N_m = n_m X_{W,m} + \frac{V_{p,m}}{V_f}, \qquad V_{p,m} = n_m V_s(X_{W,m})\,\frac{\phi_m}{1 - \phi_m}$$
+
+Here $V_{p,m}$ is the pore volume in $\text{m}^3$, $V_s$ the molar volume of the solid and $V_f$ the molar volume of water, both in $\text{m}^3/\text{mol}$.
+
+**The reaction.**
+A reaction changes $X_{W,m}$ and $\phi_m$ together, so that $N_m$ stays the same.
+
+**The flow and the vents.**
+The solved Darcy fluxes carry the volume $(\nabla\cdot\mathbf{q}_D) V \Delta t$ out of a grid cell of volume $V$ in a time step $\Delta t$.
+The vents take the volume $S_\mathrm{vent} V \Delta t$ from it, with the [vent rate](degassing_and_venting.md#Boundary-Pressure-Drainage,-Ice-Sealing,-and-Cold-Trap-Back-Pressure) $S_\mathrm{vent}$ in $\text{s}^{-1}$.
+The markers around the pressure node of the cell share this loss in proportion to their pore volume.
+A marker that loses the share $f_m$ of its pore water keeps its rock, so its new porosity is
+
+$$\phi_m' = \frac{\phi_m (1 - f_m)}{1 - \phi_m f_m}$$
+
+This step is exact for any length of $\Delta t$.
+In a cell of equal markers it becomes $\phi' = (\phi - s)/(1 - s)$, with the lost volume per cell volume $s = (\nabla\cdot\mathbf{q}_D + S_\mathrm{vent})\Delta t$.
+A cell that gains water has a negative $f_m$.
+
+**The budget.**
+The run adds up the water of all rock markers in every step and compares it with the water that came in or went out.
+Accreted rock, gas from melt and the breakdown of organic matter bring new water, and the vents remove water.
+Two small numerical losses have their own count:
+
+- water that flows from a node with rock to a node without rock, because air markers hold no water;
+- water that the porosity limits `phimin` and `phimax` add or remove.
+
+If a step changes the water by more than $10^{-10}$ of the total without such a count, the run stops with an error.
+The telemetry file reports the budget; [Output Inspection](../howto/outputs.md#Water-Budget-in-the-Telemetry-File) lists the columns.
+
+**Known limits.**
+
+- The budget counts all pore water with the density of $1000\;\text{kg/m}^3$, also as ice and as hot water.
+- The solid velocity moves the markers, but the volume $n_m V_s / (1 - \phi_m)$ of a marker is not compared with the space that it has on the grid.
+- The budget covers the bound water and the pore water of the rock, not the water that is dissolved in minerals or melt (`XH2Om`).
+
+!!! details "Rock amount, shared loss, and marker replenishment (`n_rock_m`, `pore_water_loss`)"
+    `fill_rock_amounts!` sets `n_rock_m` $= (1 - \phi_m) A_m L_m / V_s(X_{W,m})$ with the marker area $A_m$ and the length $L_m$.
+    With `geometry.spherical_flow = true` this length is the ring length $2 r_m$ at the distance $r_m$ from the centre, and `n_rock_m` is in mol.
+    With planar flow it is 1 m of depth, and `n_rock_m` is in mol/m.
+    The molar volume of the solid is $V_s = (1 - X_W) V_D^s + X_W V_W^s$ with the molar volumes $V_D^s$ of dry and $V_W^s$ of hydrated silicate.
+
+    `pore_water_loss` gives the pore volume of the markers to the 4 pressure nodes around them with the bilinear weights of the marker interpolation.
+    The lost share of a node is its lost volume divided by this pore volume, and $f_m$ is the sum of the shares of the 4 nodes with the same weights.
+    The sum of the losses over the markers therefore equals the sum over the nodes to rounding.
+    The divergence uses the face fluxes and the face weights of the solved continuity row.
+
+    A marker that fills a gap takes half of the rock of its nearest marker (`replenish_markers!`).
+    A checkpoint without `n_rock_m` gets the amounts from the porosity and the position of its markers when it is loaded.
+    With `reaction.fluid_overpressure_coupling = false` the reaction still changes the pore water of the markers, but the pressure equation does not contain this volume.
+
+**Where this is checked.** [Ice, Hydration & Dehydration](../validation/ice_hydration.md#Water-budget-of-a-heated-rock-body) and `test/test_water_budget.jl`.
+
 ---
 
 ## Poroelasticity, Effective Stress, and Viscoelasticity

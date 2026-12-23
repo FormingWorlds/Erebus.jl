@@ -119,6 +119,28 @@ When resuming, the solver reloads all grid fields and marker positions directly 
 
 ---
 
+## Water Budget in the Telemetry File
+
+`telemetry.csv` has one row of diagnostics for every `output.telemetrystep` time steps.
+Five of its columns describe the water of the rock; [Governing Equations](../explanations/governing_equations.md#Pore-Water-of-the-Rock-Markers-and-the-Water-Budget) explains the budget.
+All masses are sums since the start of the run, in kg.
+With planar flow (`geometry.spherical_flow = false`) the last 2 columns are in kg per metre of depth.
+
+| Column | Meaning |
+|---|---|
+| `M_vent_H2O_pore` | Pore water that the vents removed |
+| `M_vent_H2O_dissolved` | Water of minerals and melt (`XH2Om`) that the vents removed; `retention.venting_drainage_active` controls it |
+| `water_budget_error` | Bound water, pore water and vented pore water, minus the water at the start and the supply, divided by the start and the supply |
+| `M_H2O_cutoff` | Pore water that the porosity limits added; negative for removed water |
+| `M_H2O_to_air` | Pore water that flowed from grid nodes with rock to nodes without rock |
+
+The error contains the last 2 columns, so it shows the complete numerical loss or gain of water.
+An error of $10^{-3}$ means that the run gained 0.1 % of its water.
+A run that restarts from a checkpoint without a water budget starts the budget at the restart.
+A run that restarts into an older telemetry file adds the missing columns, leaves them empty in the old rows, and renames the old column `M_vent_H2O` to `M_vent_H2O_dissolved`.
+
+---
+
 ## Reproducibility and Restart
 
 Erebus provides a determinism contract for simulation reproducibility and restart operations.
