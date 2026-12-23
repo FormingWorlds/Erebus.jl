@@ -778,17 +778,23 @@ using .YieldFractureSolveValidation:
 
     @testset "A confirming pass can accept an unfinished Newton" begin
         state, coords, cfg, ws, options = stalled_column()
-        full = Erebus._solve_joint_yield_fracture!(state, coords, cfg, ws; options...)
-        @test full.status === :accepted
-        needed = only(ws.joint.records).iterations
-        state, coords, cfg, ws, options = stalled_column()
-        # 1 iteration less leaves the Newton at 10 Pa, within the limits of the loop
+        out = Erebus._solve_joint_yield_fracture!(state, coords, cfg, ws; options...)
+        @test out.status === :accepted
+        # With viscosities 2e-7 beside those of the solution, the flow residual is 20 times
+        # the limit of the Newton, and all 3 values of the pass are within those of the loop
+        g, hm = state.grids, ws.hydromech
+        start = zeros(length(g.ETA) + 2length(g.RX))
+        Erebus._hf_pack!(start, g, hm.rx_eff, hm.ry_eff, options.r_floor)
+        start[findall(!iszero, vec(g.YNY5))] .+= 2.0e-7
+        Erebus._reset_joint_passes!(ws.joint, state.dt)
+        Erebus._record_joint_pass!(ws.joint, start, 1.0, state.dt)
         out = Erebus._solve_joint_yield_fracture!(
-            state, coords, cfg, ws; options..., max_it=needed - 1
+            state, coords, cfg, ws; options..., max_it=0
         )
-        record = only(ws.joint.records)
-        @test out.status === :accepted && record.iterations == needed - 1
-        @test 0.01 < record.yield_residual < 100.0
+        record = last(ws.joint.records)
+        @test out.status === :accepted && record.iterations == 0
+        @test isapprox(record.yield_residual, 0.133; rtol=0.05)
+        @test isapprox(record.dlnETA, 4.9e-4; rtol=0.05)
     end
 
     @testset "A smaller time step from the confirming pass" begin
@@ -966,7 +972,7 @@ using .YieldFractureSolveValidation:
     )
         # A node without strength ends at the lowest viscosity, which no small change moves
         stalled = stalled_column(;
-            darcy_elim=darcy_elim, no_strength=floor_node ? [(5, 7)] : Tuple{Int,Int}[]
+            darcy_elim=darcy_elim, no_strength=floor_node ? [(4, 4)] : Tuple{Int,Int}[]
         )
         state, coords, cfg, ws, options = stalled
         out = Erebus._solve_joint_yield_fracture!(state, coords, cfg, ws; options...)
@@ -992,7 +998,7 @@ using .YieldFractureSolveValidation:
             @test isapprox(g.ETA5[k], cfg.solver.etamin; rtol=1.0e-12)
             old = g.ETA5[k]
             g.ETA5[k] = nextfloat(cfg.solver.etamin)
-            # As an unknown next to the other yielding nodes it would change the growth by 1e-5
+            # As an unknown it would change the growth by more than rounding
             @test isapprox(
                 Erebus._joint_pass_growth(ctx).growth, found.growth; rtol=1.0e-12
             )
