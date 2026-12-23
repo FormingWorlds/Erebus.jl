@@ -114,6 +114,8 @@ pass allocates its own arrays.
 - `state.grids.PHI`
 - `state.grids.BETAPHI`
 - `state.markers.core` (constitutive properties: rhototalm, etatotalm, hrtotalm, ktotalm, etc.)
+- With `volatiles.active` and without `magma_degassing.active`: the porosity of markers with
+  melt, their volatiles, and `state.accumulators.water_budget`
 - Under `thermodynamics.surface_temperature = :fixed`:
   - `state.grids.fixed_tk`
   - `state.accumulators.fixed_surface_counts`
@@ -273,6 +275,10 @@ function interpolate_markers_to_grid!(
     redox_props = has_redox ? markers.groups.redox : nothing
     deltaIW_m = has_redox ? markers.groups.redox.deltaIW_m : nothing
     k_hydro_m = hydrothermal_memory(markers, cfg.hydrothermal.active)
+
+    # Gas from the melt of a marker goes to its pores
+    melt_gas = cfg.volatiles.active && !cfg.magma_degassing.active
+    water = melt_gas ? rock_water_mass(core, XWsolidm0, phim) : 0.0
 
     if cfg.redox.active && redox_props !== nothing
         _preupdate_marker_redox!(
@@ -784,8 +790,9 @@ function interpolate_markers_to_grid!(
         end
     end
 
-    if cfg.volatiles.active && !cfg.magma_degassing.active
+    if melt_gas
         copyto!(core.phinewm, core.phim)
+        _count_new_water!(acc, core, water)
     end
 
     # Normalize basic node properties

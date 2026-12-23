@@ -126,8 +126,8 @@ end
 end
 
 # State of a small body after the setup, with its coordinates and workspaces
-function wb_state(; kwargs...)
-    cfg = WBV.small_body_config(; kwargs...)
+wb_state(; kwargs...) = wb_state(WBV.small_body_config(; kwargs...))
+function wb_state(cfg::SimulationConfig)
     return mktempdir() do dir
         with_logger(NullLogger()) do
             state, coords, ws, io, _ = Erebus.init_simulation(
@@ -519,6 +519,35 @@ end
         @test isapprox(wb.supplied, gas; rtol=1.0e-9)
         @test isapprox(wb.now, start + gas; rtol=1.0e-12)
         @test iszero(wb.cutoff)
+    end
+
+    @testset "gas from hot rock is a supply, reaction $reaction" for reaction in
+                                                                     (true, false)
+        base = WBV.small_body_config(; phi0=0.2, reaction=reaction)
+        s = wb_state(
+            wb_with(
+                base;
+                volatiles=VolatilesConfig(; active=true, initial_water_wtpct=2.0),
+                melting=MeltingConfig(; active=true),
+            ),
+        )
+        core, acc = s.state.markers.core, s.state.accumulators
+        Erebus.vent_and_degas!(s.state, s.coords, s.cfg)
+        start = acc.water_budget.now
+        rock = findall(<(3), core.tm)
+        core.tkm[rock[1:50]] .= 1700.0
+        Erebus.interpolate_markers_to_grid!(s.state, s.coords, s.cfg)
+        @test all(core.phim[rock[1:50]] .> 0.201)
+        @test isapprox(core.phim[rock[51:end]], fill(0.2, length(rock) - 50); rtol=1.0e-12)
+        gas =
+            WBV.M_WATER * sum(rock[1:50]) do m
+                return core.n_rock_m[m] *
+                       (WBV.water_ratio(0.0, core.phim[m]) - WBV.water_ratio(0.0, 0.2))
+            end
+        Erebus.vent_and_degas!(s.state, s.coords, s.cfg)
+        wb = acc.water_budget
+        @test isapprox(wb.supplied, gas; rtol=1.0e-9)
+        @test isapprox(wb.now + wb.vented + wb.to_air, start + gas; rtol=1.0e-12)
     end
 
     @testset "accreted rock brings its own water" begin
