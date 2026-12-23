@@ -35,6 +35,7 @@ Every light and dark vector figure on the validation pages in `docs/src/validati
 | `validation_i2elvis_crosscode_profiles_light.svg`, `validation_i2elvis_crosscode_profiles_dark.svg`, `validation_i2elvis_crosscode_regimes_light.svg`, `validation_i2elvis_crosscode_regimes_dark.svg` | `run_validation_i2elvis_crosscode.jl` | `generate_validation_i2elvis_crosscode_figures.py` | `validation/i2elvis_crosscode.md` |
 | `validation_sphere_l16_3d_geometry_light.svg`, `validation_sphere_l16_3d_geometry_dark.svg`, `validation_sphere_l16_3d_regimes_light.svg`, `validation_sphere_l16_3d_regimes_dark.svg` | `run_validation_sphere_l16_3d.jl` | `generate_validation_sphere_l16_3d_figures.py` | `validation/sphere_l16_3d.md` |
 | `validation_aqueous_isotopes_hypotheses_light.svg`, `validation_aqueous_isotopes_hypotheses_dark.svg`, `validation_aqueous_isotopes_2d_light.svg`, `validation_aqueous_isotopes_2d_dark.svg` | `../tools/export_validation_aqueous_isotopes.jl` | `generate_validation_aqueous_isotopes_figures.py` | `validation/aqueous_isotopes.md` |
+| `validation_yield_fracture_face_light.svg`, `validation_yield_fracture_face_dark.svg`, `validation_yield_fracture_node_light.svg`, `validation_yield_fracture_node_dark.svg`, `validation_yield_fracture_column_light.svg`, `validation_yield_fracture_column_dark.svg` | `export_validation_yield_fracture_data.jl` | `generate_validation_yield_fracture_figures.py` | `validation/yield_fracture_solve.md` |
 
 To regenerate a validation figure pair from a run directory `<run_dir>`:
 

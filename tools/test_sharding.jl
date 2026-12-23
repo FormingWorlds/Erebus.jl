@@ -12,6 +12,7 @@ const DEFAULT_TEST_WEIGHTS = (
     "test_validation_hydrothermal_flow.jl" => 3.56,
     "test_validation_spherical_conduction.jl" => 3.25,
     "test_validation_porous_shell.jl" => 3.21,
+    "test_joint_yield_fracture.jl" => 3.00,
     "test_validation_volatile_transport.jl" => 2.87,
     "test_highres_stokes_skip.jl" => 2.82,
     "test_validation_i2elvis_crosscode.jl" => 2.39,
