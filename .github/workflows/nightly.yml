@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
 jobs:
   test:
-    name: Full Suite - Julia ${{ matrix.version }} (shard ${{ matrix.shard }}/4)
+    name: Full Suite - Julia ${{ matrix.version }} (shard ${{ matrix.shard }}/5)
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     strategy:
@@ -18,7 +18,7 @@ jobs:
           - ubuntu-latest
         arch:
           - x64
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5]
     steps:
       - uses: actions/checkout@v4
       - uses: julia-actions/setup-julia@v1
@@ -37,4 +37,4 @@ jobs:
           coverage: false
         env:
           EREBUS_TEST_GROUP: all
-          EREBUS_TEST_SHARD: "${{ matrix.shard }}/4"
+          EREBUS_TEST_SHARD: "${{ matrix.shard }}/5"
