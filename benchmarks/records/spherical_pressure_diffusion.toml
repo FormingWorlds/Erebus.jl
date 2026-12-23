@@ -9,7 +9,7 @@ page = "validation/spherical_pressure_diffusion.md"
 src_commit = "126f680b1ff87013d7b173ebfaa29d7379dfbba7"
 timestamp_utc = "2026-12-01T02:50:27Z"
 julia_version = "1.12.7"
-config_sha256 = "3ce1ffe1eb783130e0e9bb63cc975b49fdf51d41568649f2f688b0406dc2d32e"
+config_sha256 = "f4a889e47078aa5e5201d8ed8940c4779d99915af70308e773b6ac8ee4ea521d"
 reference_type = "analytical"
 reference_citation = "Backward-Euler Fourier series (sphere, d = 3) and Fourier-Bessel series (disk, d = 2) of pore pressure diffusion with a fixed surface pressure, rigid-matrix storage coefficient S = phi bf + (1 - phi) bphi bs / (bphi + bs)"
 
