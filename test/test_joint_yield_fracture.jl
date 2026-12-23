@@ -128,6 +128,52 @@ using .YieldFractureSolveValidation:
         @test !res.closed && isinf(res.yield_residual)
     end
 
+    @testset "Yield limit holds for the root mean square, not for each node" begin
+        # 4 interior nodes at a stress of 1 MPa: n_yield of them yield, 1 is `excess` above
+        # its strength and the others are exactly at it
+        function adjust(excess, n_yield; yerrmax=100.0)
+            n, stress = 4, 1.0e6
+            field(x, m=n) = fill(x, m, m)
+            nodes = CartesianIndices((2:3, 2:3))[1:n_yield]
+            COH = field(10 * stress)
+            COH[nodes] .= stress
+            COH[nodes[1]] -= excess
+            YNY, YERRNOD, DSY = field(false), zeros(1), field(0.0)
+            YNY[nodes] .= true
+            closed = Erebus.compute_nodal_adjustment!(
+                field(1.0e19),
+                field(1.0e19),
+                field(0.0),
+                field(1.0e10),
+                field(0.0, n + 1),
+                field(stress),
+                field(0.0, n + 1),
+                field(0.0, n + 1),
+                COH,
+                field(1.0e9),
+                field(0.0),
+                YNY,
+                field(false),
+                YERRNOD,
+                DSY,
+                1.0e7,
+                1;
+                yerrmax=yerrmax,
+            )
+            return closed, YERRNOD[1], maximum(DSY)
+        end
+        closed, rms, peak = adjust(150.0, 4)
+        @test closed
+        @test isapprox(peak, 150.0; rtol=1.0e-9)
+        @test isapprox(rms, 150.0 / sqrt(4); rtol=1.0e-9)
+        # The same excess fails with 1 yielding node, or when the mean is above the limit
+        closed, rms, peak = adjust(150.0, 1)
+        @test !closed
+        @test isapprox(rms, 150.0; rtol=1.0e-9)
+        @test !adjust(210.0, 4)[1]
+        @test !adjust(150.0, 4; yerrmax=74.0)[1]
+    end
+
     @testset "Nodes that can still reduce their excess stress" begin
         # (excess stress [Pa], s, node is free) for a viscosity range -5 <= s <= -1
         cases = (

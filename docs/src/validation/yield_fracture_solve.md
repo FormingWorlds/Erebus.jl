@@ -55,6 +55,10 @@ Its roots are the open face, $\rho \approx 0.001741956914$, and the partly open 
 The closed face, $\rho = 1$, is the third solution, because its mean overpressure stays below $T$.
 A pass multiplies a very small error in $\ln r$ by the slope of the resistance after the pass against the resistance before it.
 This slope is 22.057 at the partly open face, so the passes leave that solution.
+The diagnostics of a run count both properties of a face ([Output Inspection](../howto/outputs.md#Joint-Solves-in-the-Telemetry-File)).
+A face is partly open when its overpressure is above the tensile strength by at most 1 %.
+A face is tipping when a pass enlarges a small change of its own $\ln r$ and keeps its sign, so when this slope is above 1.
+The middle solution here is both: its overpressure is 0.6 % above the strength, and its slope is 22.057.
 
 **Why it matters.**
 A planetesimal that heats up can have many faces close to the tensile strength.
@@ -107,7 +111,10 @@ The last node has no strength, and even the lowest viscosity leaves a stress of 
 The first four must reach the exact viscosity to a relative $10^{-8}$ from 3 different starts.
 The solve must reject the last one.
 A node that ends at the lower limit can keep a stress above its yield stress.
-The solve accepts it only if this excess is below the yield tolerance of 100 Pa; here it is 20 Pa.
+The solve accepts it only if the yield residual is below the yield tolerance `solver.yerrmax`, 100 Pa by default.
+This residual is the root mean square of the difference between stress and yield stress over all yielding nodes.
+Here there is only one node, so the residual is its own excess, 20 Pa.
+With many yielding nodes, one of them can exceed 100 Pa although the state is accepted, because the limit holds for the root mean square and not for each node.
 
 **How we know the right answer.**
 With the shear modulus $G$, in Pa, and the time step $\Delta t$, in s, a node with the viscosity $\eta$, in Pa s, carries the stress
@@ -149,7 +156,7 @@ The node that does not yield needs no iteration and is not drawn.
 !!! details "Test details"
     - Reference: the closed form above, with the limits of the code.
     - Tolerance: relative $10^{-8}$ on the viscosity.
-    - Test: `Viscosity of one node with a given strain rate` in `test/test_joint_yield_fracture.jl`.
+    - Tests: `Viscosity of one node with a given strain rate` and `Yield limit holds for the root mean square, not for each node` in `test/test_joint_yield_fracture.jl`.
     - Command: `julia --project -e 'using Test; include("test/test_joint_yield_fracture.jl")'`.
 
 ## A state that the ordinary passes do not close
@@ -169,6 +176,9 @@ One has 4 unknowns per node: 2 rock velocities, the total pressure and the pore 
 The other has 2 Darcy fluxes in addition.
 
 **How we know the right answer.**
+The solve accepts a state when one ordinary pass confirms it: the yield residual and the resistance change are within the limits of the loop, and no viscosity changes by $10^{-3}$ or more in $\ln \eta$.
+This also holds for a state whose Newton iteration ended before the flow residual reached its own limit of $10^{-8}$.
+The test asks for more than these limits.
 The accepted flow must obey the yield law and the fracture law at the same time.
 The test computes both laws from the solved pressures and stresses, without the functions of the solver.
 Each yielding node must carry its yield stress within 1 Pa, and each face must have the resistance of the fracture law to a relative $10^{-4}$.
