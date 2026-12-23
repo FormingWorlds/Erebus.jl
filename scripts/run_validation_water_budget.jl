@@ -1,0 +1,75 @@
+#!/usr/bin/env julia
+# Run one long case of the water budget and report the water sum of its outputs.
+# Usage: julia -t 4 --project=. scripts/run_validation_water_budget.jl <Nx> <tensile strength [Pa]> <out_dir> [coupling=true] [n_steps]
+# The run counts up to its last output, also when the solver stops it before the end time.
+
+using MKL_jll
+using Erebus
+using LinearAlgebra
+using Logging
+using Printf
+
+include(joinpath(@__DIR__, "..", "benchmarks", "validation_water_budget.jl"))
+const WBV = WaterBudgetValidation
+
+"""
+    main(args) -> Bool
+
+Run the case of the command line and print one line per output.
+
+# Returns
+- `Bool`: `true` when the water sum of each output is within 0.5 % of the start, and the body
+  passed 650 K with more than 10 % of the rock hydrated.
+"""
+function main(args)::Bool
+    length(args) in 3:5 || error("usage: <Nx> <tensile> <out_dir> [coupling] [n_steps]")
+    out_dir = args[3]
+    cfg = WBV.long_body_config(;
+        Nx=parse(Int, args[1]),
+        tensile=parse(Float64, args[2]),
+        out_dir=out_dir,
+        coupling=length(args) < 4 || parse(Bool, args[4]),
+        n_steps=length(args) < 5 ? 50_000 : parse(Int, args[5]),
+    )
+    BLAS.set_num_threads(1)
+    mkpath(out_dir)
+    stop = "end time or step limit"
+    t_run = @elapsed try
+        with_logger(ConsoleLogger(stdout, Logging.Error)) do
+            redirect_stderr(devnull) do
+                simulation_loop(cfg; output_path=out_dir)
+            end
+        end
+    catch err
+        err isa InterruptException && rethrow()
+        stop = first(sprint(showerror, err), 300)
+    end
+    rows = WBV.water_budget_of_outputs(out_dir)
+    errors = WBV.water_budget_error(rows)
+    for (r, e) in zip(rows, errors)
+        @printf(
+            "step %5d  t=%.4f Myr  T_max=%7.2f K  X=%.4f  vented=%.5f  error=%+.5f  phi=%.5f..%.4f\n",
+            r.step,
+            r.time_yr / 1.0e6,
+            r.T_max,
+            r.X_mean,
+            r.vented / rows[1].water,
+            e,
+            r.phi_min,
+            r.phi_max
+        )
+    end
+    T_max, X_max = maximum(r -> r.T_max, rows), maximum(r -> r.X_mean, rows)
+    ok = maximum(abs, errors) <= 5.0e-3 && T_max >= 650.0 && X_max >= 0.1
+    @printf(
+        "%s largest error %.5f, T_max %.1f K, wall %.0f s, stop: %s\n",
+        ok ? "PASS" : "FAIL",
+        maximum(abs, errors),
+        T_max,
+        t_run,
+        stop
+    )
+    return ok
+end
+
+abspath(PROGRAM_FILE) == @__FILE__() && exit(main(ARGS) ? 0 : 1)

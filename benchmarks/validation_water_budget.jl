@@ -1,0 +1,247 @@
+"""
+    WaterBudgetValidation
+
+Runs that sum the water of the rock (bound in hydrated silicate and free in the pores) and the
+water that the surface vents remove, from the saved outputs of the simulation loop.
+"""
+module WaterBudgetValidation
+
+using Erebus
+using JLD2
+using Logging
+using StaticArrays
+
+# Molar masses [kg/mol] and densities [kg/m^3] of dry silicate, hydrated silicate and water
+const M_DRY = 0.120
+const M_WATER = 2.0 * 0.001008 + 0.015999
+const V_DRY = M_DRY / 3300.0
+const V_HYDRATED = (M_DRY + M_WATER) / 2600.0
+const V_WATER = M_WATER / 1000.0
+const YEAR_S = 3.15576e7
+
+"""
+    solid_volume(X) -> Float64
+
+Molar volume of the solid [m^3 per mol silicate] at the molar fraction `X` [-] of hydrated silicate.
+"""
+solid_volume(X) = (1.0 - X) * V_DRY + X * V_HYDRATED
+
+"""
+    water_ratio(X, phi) -> Float64
+
+Moles of bound and pore water per mole of silicate, at the molar fraction `X` [-] of hydrated
+silicate and the porosity `phi` [-].
+"""
+water_ratio(X, phi) = X + phi / (1.0 - phi) * solid_volume(X) / V_WATER
+
+"""
+    small_body_config(; kwargs...) -> SimulationConfig
+
+Configuration of a rock body of 7 km radius in sticky air, without yielding or metal.
+
+Rock next to air passes no pore water (air permeability 1e-30 m^2), so the vents are the only exit.
+
+# Arguments
+- `X0`: Start molar fraction of hydrated silicate [-].
+- `phi0`: Start porosity [-].
+- `T0`: Start temperature [K].
+- `k_rock`: Rock permeability at the reference porosity [m^2]; 1e-30 closes every cell.
+- `venting`, `reaction`, `heating`: Switches for the surface vents, the reaction and 26Al heating.
+- `beta_solid`, `beta_fluid`: Compressibilities of solid and water [1/Pa].
+- `ratio_al`: Start 26Al/27Al ratio [-].
+- `t_react`: Reaction time in both directions [s].
+- `dt_yr`: Longest time step [yr].
+- `n_steps`: Number of steps.
+- `Nx`: Number of basic nodes per side.
+- `spherical`: Spherical face weights of the flow, else planar flow.
+
+# Returns
+- `SimulationConfig`: Configuration that saves each step.
+"""
+function small_body_config(;
+    X0=0.0,
+    phi0=0.2,
+    T0=300.0,
+    k_rock=1.0e-30,
+    venting=false,
+    reaction=true,
+    heating=false,
+    beta_solid=2.5e-11,
+    beta_fluid=4.0e-10,
+    ratio_al=5.0e-5,
+    t_react=1.0e11,
+    dt_yr=1000.0,
+    n_steps=5,
+    Nx=11,
+    spherical=true,
+)
+    side = 20_000.0
+    eta = SVector(1.0e17, 1.0e17, 1.0e16)
+    strength = SVector(1.0e12, 1.0e12, 1.0e12)
+    return SimulationConfig(;
+        grid=GridConfig(; Nx=Nx, Ny=Nx, xsize=side, ysize=side),
+        geometry=GeometryConfig(;
+            spherical_metric=spherical,
+            spherical_flow=spherical,
+            rplanet=7_000.0,
+            rcrust=7_000.0,
+            xcenter=side / 2,
+            ycenter=side / 2,
+        ),
+        solver=SolverConfig(; randomize_composition=false, seed=42),
+        thermodynamics=ThermalConfig(;
+            hr_al=heating,
+            hr_fe=false,
+            ratio_al=ratio_al,
+            phim0=phi0,
+            thermal_buoyancy=false,
+        ),
+        poroelasticity=PoroelasticConfig(; betasolid=beta_solid, betafluid=beta_fluid),
+        materials=MaterialConfig(;
+            tkm0=SVector(T0, T0, T0),
+            XWsolidm_init=SVector(X0, X0, 0.0),
+            kphim0=SVector(k_rock, k_rock, 1.0e-30),
+            etasolidm=eta,
+            etasolidmm=eta,
+            cohessolidm=strength,
+            tenssolidm=strength,
+        ),
+        reaction=ReactionConfig(;
+            active=reaction,
+            hydration_mode=9,
+            dehydration_mode=9,
+            dtreaction_hydration=t_react,
+            dtreaction_dehydration=t_react,
+        ),
+        venting=VentingConfig(; active=venting, ice_sealing=false),
+        time=TimeConfig(;
+            start_time=0.5e6, dt_initial=dt_yr, dt_longest=dt_yr, n_steps=n_steps
+        ),
+        output=OutputConfig(; savematstep=1, save_final=false),
+    )
+end
+
+"""
+    long_body_config(; Nx=65, tensile=5.0e4, coupling=true, n_steps=50_000, out_dir="output")
+        -> SimulationConfig
+
+Configuration of a dry rock body of 50 km radius with 20 % ice-filled pores, heated by 26Al and
+60Fe from 1.5 Myr on: the ice melts, the rock takes up the water and frees it again near 667 K.
+
+# Arguments
+- `Nx`: Number of basic nodes per side.
+- `tensile`: Tensile strength of the rock [Pa].
+- `coupling`: Water of the reaction in the pressure equation (`fluid_overpressure_coupling`).
+- `n_steps`: Largest number of steps.
+- `out_dir`: Directory of the outputs (each 25 steps) and of the telemetry (each step).
+
+# Returns
+- `SimulationConfig`: The run configuration.
+"""
+function long_body_config(;
+    Nx=65, tensile=5.0e4, coupling=true, n_steps=50_000, out_dir="output"
+)
+    return SimulationConfig(;
+        grid=GridConfig(; Nx=Nx, Ny=Nx),
+        time=TimeConfig(;
+            start_time=1.5e6,
+            endtime=8.0e6,
+            dt_initial=3168.80878,
+            dt_longest=25_000.0,
+            dxymax_air=0.25,
+            n_steps=n_steps,
+        ),
+        solver=SolverConfig(;
+            max_thermochemical_iterations=200,
+            direct_solver=:mkl_pardiso,
+            pardiso_nthreads=1,
+            darcy_elimination=true,
+            stokes_skip_active=true,
+        ),
+        thermodynamics=ThermalConfig(; hr_fe=true),
+        poroelasticity=PoroelasticConfig(; hydrofracture=true),
+        materials=MaterialConfig(;
+            tenssolidm=SVector(tensile, tensile, 1.0e8),
+            XWsolidm_init=SVector(0.0, 0.0, 0.0),
+        ),
+        reaction=ReactionConfig(; fluid_overpressure_coupling=coupling),
+        venting=VentingConfig(; active=true, ice_sealing=true),
+        output=OutputConfig(;
+            output_dir=out_dir, savematstep=25, mode=:both, track_water_rock_ratio=true
+        ),
+    )
+end
+
+"""
+    water_budget_of_outputs(dir) -> Vector{NamedTuple}
+
+Water of the rock markers in each saved output of `dir`, in the order of the steps.
+
+A marker keeps its amount of silicate. It comes from the output (`n_rock_m`) where the output
+holds it, else from the first output; a marker that joins later then counts with 0.
+
+# Returns
+- One tuple per output: `step`, `time_yr`, `water` (bound and pore water of the rock [kg]),
+  `vented` (pore water that the vents removed since the start [kg]), `rock` (silicate [mol]),
+  `X_mean` (mean molar fraction of hydrated silicate [-]), `T_max` [K], and `phi_min` and
+  `phi_max` [-].
+
+# Raises
+- `ArgumentError`: If `dir` holds no output.
+"""
+function water_budget_of_outputs(dir::AbstractString)
+    files = filter(f -> occursin(r"output_\d+\.jld2$", f), readdir(dir; join=true))
+    isempty(files) && throw(ArgumentError("no output_*.jld2 file in $dir"))
+    n_start = Float64[]
+    return map(files) do file
+        s = load(file)
+        rock = findall(<(3), s["tm"])
+        X, phi = s["XWsolidm"], s["phim"]
+        if isempty(n_start)
+            area = s["dxm"] * s["dym"]
+            n_start = map(eachindex(X)) do m
+                s["tm"][m] < 3 || return 0.0
+                return (1.0 - phi[m]) / solid_volume(X[m]) * area * s["w3d_m"][m]
+            end
+        end
+        n = haskey(s, "n_rock_m") ? s["n_rock_m"] : n_start
+        moles(m) = m <= length(n) ? n[m] : 0.0
+        return (;
+            step=s["timestep"],
+            time_yr=s["timesum"] / YEAR_S,
+            water=M_WATER * sum(moles(m) * water_ratio(X[m], phi[m]) for m in rock),
+            vented=s["M_vent_total"],
+            rock=sum(moles, rock),
+            X_mean=sum(moles(m) * X[m] for m in rock) / sum(moles, rock),
+            T_max=maximum(s["tkm"][rock]),
+            phi_min=minimum(phi[rock]),
+            phi_max=maximum(phi[rock]),
+        )
+    end
+end
+
+"""
+    run_water_budget(cfg) -> Vector{NamedTuple}
+
+Run `cfg` with the simulation loop in a temporary directory and return
+[`water_budget_of_outputs`](@ref) of its outputs.
+"""
+function run_water_budget(cfg::SimulationConfig)
+    return mktempdir() do dir
+        with_logger(NullLogger()) do
+            redirect_stderr(devnull) do
+                return simulation_loop(cfg; output_path=dir)
+            end
+        end
+        return water_budget_of_outputs(dir)
+    end
+end
+
+"""
+    water_budget_error(rows) -> Vector{Float64}
+
+Relative error of rock water plus vented water against the start water, for each output [-].
+"""
+water_budget_error(rows) = [(r.water + r.vented) / rows[1].water - 1.0 for r in rows]
+
+end # module
