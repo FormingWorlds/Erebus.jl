@@ -766,6 +766,10 @@ its fluid displacement limit takes the solid velocities `vx`, `vy` instead of `v
 `aphimax` (telemetry `dt_aphimax_max`) is 0. The plastic yield
 check takes the pore pressure `geometry.psurface` instead of `pf`, and no cell is
 fractured (`_cell_fractured`).
+
+The vent rate `S_vent_grid` becomes the sink of the solved row (`_set_solved_venting_rate!`).
+Among the first 5 passes, a pass that had to cut this rate by more than 1e-6 of a cell volume
+asks for another one.
 """
 function postprocess_hydromechanical_solution!(
     state::SimulationState,
@@ -785,20 +789,13 @@ function postprocess_hydromechanical_solution!(
 
     aphimax = compute_Aϕ!(
         g.APHI,
-        g.ETAPHI,
-        g.BETAPHI,
         g.PHI,
-        g.pr,
-        g.pf,
-        g.pr0,
-        g.pf0,
-        state.dt;
+        g.qxD,
+        g.qyD;
         coords=coords,
-        betasolid=cur_betasolid,
-        phimin=cfg.poroelasticity.phimin,
-        phimax=cfg.poroelasticity.phimax,
-        S_vent=cfg.venting.active ? g.S_vent_grid : nothing,
-        DQPF=cfg.reaction.fluid_overpressure_coupling ? g.DQPF : nothing,
+        spherical_flow=cfg.geometry.spherical_flow,
+        xcenter=state.accumulators.xcenter,
+        ycenter=state.accumulators.ycenter,
     )
 
     compute_fluid_velocities!(
@@ -867,6 +864,12 @@ function postprocess_hydromechanical_solution!(
         )
     end
 
+    vent_cut = if cfg.venting.active && !skip_lse_solve
+        _set_solved_venting_rate!(state, coords, cfg, ws.hydromech)
+    else
+        0.0
+    end
+
     n_flips_iter = 0
     for j in 1:coords.Nx, i in 1:coords.Ny
         is_breached = _cell_fractured(g, i, j, pore_water)
@@ -910,20 +913,13 @@ function postprocess_hydromechanical_solution!(
 
     aphimax = compute_Aϕ!(
         g.APHI,
-        g.ETAPHI,
-        g.BETAPHI,
         g.PHI,
-        g.pr,
-        g.pf,
-        g.pr0,
-        g.pf0,
-        state.dt;
+        g.qxD,
+        g.qyD;
         coords=coords,
-        betasolid=cur_betasolid,
-        phimin=cfg.poroelasticity.phimin,
-        phimax=cfg.poroelasticity.phimax,
-        S_vent=cfg.venting.active ? g.S_vent_grid : nothing,
-        DQPF=cfg.reaction.fluid_overpressure_coupling ? g.DQPF : nothing,
+        spherical_flow=cfg.geometry.spherical_flow,
+        xcenter=state.accumulators.xcenter,
+        ycenter=state.accumulators.ycenter,
     )
     symmetrize_p_node_observables!(g.SXX, g.APHI, g.PHI, g.pr, g.pf, g.ps)
     pore_water || (aphimax = 0.0)
@@ -954,6 +950,10 @@ function postprocess_hydromechanical_solution!(
         yerrmax=cfg.solver.yerrmax,
         max_plastic_iterations=cfg.solver.max_plastic_iterations,
     )
+    # The next pass closes a vent whose rate had to be cut, for at most 5 passes
+    if vent_cut > 1.0e-6 && iplast < min(5, cfg.solver.max_plastic_iterations)
+        adjustment_ok = false
+    end
 
     if !adjustment_ok
         state.dt = finalize_plastic_iteration_pass!(
@@ -4229,7 +4229,6 @@ function _finalize_converged_stokes_darcy!(
             pfcoeff=0.0,
         )
     end
-    cfg.venting.active && _refresh_venting_rate!(state, coords, cfg)
     return nothing
 end
 
@@ -4448,15 +4447,18 @@ function solve_stokes_darcy!(
 end
 
 """
-    _refresh_venting_rate!(state, coords, cfg)
+    _refresh_venting_rate!(state, coords, cfg; pr=state.grids.pr, pf=state.grids.pf, pf_solved=nothing)
 
-Recompute the venting loss rate `state.grids.S_vent_grid` [1/s] from the solved pressures,
-with the face multipliers of `geometry.spherical_flow` as in the assembly.
+Recompute the venting loss rate `state.grids.S_vent_grid` [1/s] from the pressures `pr` and
+`pf` [Pa], with the face multipliers of `geometry.spherical_flow` as in the assembly. With
+`pf_solved` it is the sink of the row that was assembled with `pr` and `pf`.
 
 # Returns
 - `nothing`
 """
-function _refresh_venting_rate!(state, coords, cfg)
+function _refresh_venting_rate!(
+    state, coords, cfg; pr=state.grids.pr, pf=state.grids.pf, pf_solved=nothing
+)
     g = state.grids
     apply_venting_surface_boundary!(
         nothing,
@@ -4480,8 +4482,8 @@ function _refresh_venting_rate!(state, coords, cfg)
         gamma_frac=cfg.poroelasticity.gamma_frac,
         k_frac_max=cfg.poroelasticity.k_frac_max,
         ramp_width=cfg.poroelasticity.ramp_width,
-        pr=g.pr,
-        pf=g.pf,
+        pr=pr,
+        pf=pf,
         TEN=g.TEN,
         PHI=g.PHI,
         phimin=cfg.poroelasticity.phimin,
@@ -4490,8 +4492,40 @@ function _refresh_venting_rate!(state, coords, cfg)
         L_sub=cfg.venting.L_sublimation,
         S_vent_out=g.S_vent_grid,
         spherical_flow=cfg.geometry.spherical_flow,
+        pf_solved=pf_solved,
     )
     return nothing
+end
+
+"""
+    _set_solved_venting_rate!(state, coords, cfg, hm) -> Float64
+
+Set `state.grids.S_vent_grid` [1/s] to the vent sink of the solved continuity row, so that the
+row, the markers and the vent counter use 1 value. A vent takes no water in and takes at most
+the pore water above `poroelasticity.phimin`: a rate outside of these limits is cut.
+
+# Arguments
+- `state`: simulation state with the solved pressures
+- `coords`: grid coordinates
+- `cfg`: simulation configuration
+- `hm`: hydromechanical workspace with the pressures of the assembly
+
+# Returns
+- `Float64`: largest cut of a cell in this step, as a fraction of the cell volume [-]
+"""
+function _set_solved_venting_rate!(state, coords, cfg, hm)::Float64
+    g = state.grids
+    _refresh_venting_rate!(
+        state, coords, cfg; pr=hm.pr_presolve, pf=hm.pf_presolve, pf_solved=g.pf
+    )
+    cut = 0.0
+    @inbounds for k in eachindex(g.S_vent_grid)
+        S = g.S_vent_grid[k]
+        S_most = max(0.0, g.PHI[k] - cfg.poroelasticity.phimin) / state.dt
+        g.S_vent_grid[k] = clamp(S, 0.0, S_most)
+        cut = max(cut, abs(S - g.S_vent_grid[k]) * state.dt)
+    end
+    return cut
 end
 
 """

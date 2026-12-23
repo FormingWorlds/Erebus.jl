@@ -155,6 +155,9 @@ A checkpoint stores the counts with the accumulators, so they cover the steps si
 start of the run, across restarts. `load_simulation_state` sets them to 0 when the
 `accumulators` entry of the checkpoint is missing or does not load as
 `SimulationAccumulators`; they then cover the steps since that restart.
+
+`water_budget` holds the water sums of the rock ([`zero_water_budget`](@ref)); they cover the
+same steps as `fixed_surface_counts`.
 """
 mutable struct SimulationAccumulators
     M_vent_total::Float64
@@ -181,6 +184,29 @@ mutable struct SimulationAccumulators
         n_fixed::Int, n_norock::Int, n_rock_out::Int, n_norock_steps::Int
     }
     stokes_skips_total::Int
+    water_budget::@NamedTuple{
+        start::Float64,
+        now::Float64,
+        supplied::Float64,
+        vented::Float64,
+        to_air::Float64,
+        cutoff::Float64,
+    }
+end
+
+"""
+Return the water sums of a run before its first step.
+
+$(SIGNATURES)
+
+# Returns
+- `NamedTuple` of masses [kg], or [kg/m] with planar flow: bound and pore water of the rock at
+  the `start` and `now` (`NaN` before the first step), and since the start the water `supplied`
+  by accreted rock and by gas from melt or organics, `vented` from the pores, passed `to_air`
+  between grid nodes, and added by the porosity limits (`cutoff`)
+"""
+function zero_water_budget()
+    return (; start=NaN, now=NaN, supplied=0.0, vented=0.0, to_air=0.0, cutoff=0.0)
 end
 
 """
@@ -219,6 +245,7 @@ function Base.copy(a::SimulationAccumulators)
         a.regional_mineral_modes === nothing ? nothing : deepcopy(a.regional_mineral_modes),
         a.fixed_surface_counts,
         a.stokes_skips_total,
+        a.water_budget,
     )
 end
 

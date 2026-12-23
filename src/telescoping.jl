@@ -165,6 +165,7 @@ end
         k_hydro_m=nothing,
         WR_flux_m=nothing,
         s33m=nothing,
+        n_rock_m=nothing,
     )::Int
 
 Translates existing markers by the domain offset `(shift_x, shift_y)` to preserve
@@ -237,6 +238,7 @@ function telescope_marker_arrays!(
     deltaIW_ambient::Real=0.0,
     cfg::Union{Nothing,SimulationConfig}=nothing,
     s33m::Union{Nothing,AbstractVector{<:Real}}=nothing,
+    n_rock_m::Union{Nothing,AbstractVector{<:Real}}=nothing,
 )::Int
     if iseven(old_coords.Nx) || iseven(old_coords.Ny)
         throw(
@@ -382,6 +384,7 @@ function telescope_marker_arrays!(
                         push_if_not_nothing!(WR_flux_m)
                         push_if_not_nothing!(F_extract_m)
                         push_if_not_nothing!(s33m)
+                        push_if_not_nothing!(n_rock_m)
                         if w3d_m !== nothing
                             push!(
                                 w3d_m,
@@ -537,6 +540,7 @@ function telescope_marker_arrays!(
         materials=mats,
         w3d_m=c.w3d_m,
         s33m=c.s33m,
+        n_rock_m=c.n_rock_m,
         Xfem=Xfem,
         Xfem0=Xfem0,
         Xfe_bulk=Xfe_bulk,

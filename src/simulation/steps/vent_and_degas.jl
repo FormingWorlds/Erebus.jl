@@ -12,6 +12,7 @@ Advance marker thermal state, porosity compaction, hydrofracture venting, and ma
 - `state.markers.core.tkm`
 - `state.markers.core.tm`
 - `state.markers.core.w3d_m`
+- `state.accumulators.water_budget`
 - `state.markers.volatiles` (if active)
 - `state.markers.metal` (if active)
 - `state.accumulators.M_vent_total`
@@ -87,10 +88,12 @@ function vent_and_degas!(
     DT = grids.DT
     tk1 = grids.tk1
     tk2 = grids.tk2
-    APHI = grids.APHI
     S_vent_grid = grids.S_vent_grid
 
-    # Advance thermal state and porosity compaction
+    pore_water = has_pore_water(markers)
+    pore_water && _count_reaction_water!(acc, markers.core, cfg)
+
+    # Advance thermal state and pore water
     XWsolidm0 .= XWsolidm
     phim .= phinewm
     if (
@@ -113,6 +116,21 @@ function vent_and_degas!(
         w3d_m = markers.core.w3d_m
     end
 
+    pore_loss = if pore_water
+        pore_water_loss(
+            markers.core,
+            grids.qxD,
+            grids.qyD,
+            S_vent_grid,
+            dt;
+            coords=coords,
+            spherical_flow=cfg.geometry.spherical_flow,
+            xcenter=xcenter_val,
+            ycenter=ycenter_val,
+        )
+    else
+        nothing
+    end
     marker_results = advance_marker_thermo_porosity_venting!(
         xm,
         ym,
@@ -121,7 +139,6 @@ function vent_and_degas!(
         phim,
         DT,
         tk2,
-        APHI,
         dt,
         timestep,
         marknum;
@@ -141,10 +158,14 @@ function vent_and_degas!(
         redox_props=redox_props,
         w3d_m=w3d_m,
         Xfe_bulk=Xfe_bulk,
-        aphi_active=has_pore_water(markers),
+        pore_loss=pore_loss,
+        n_rock_m=markers.core.n_rock_m,
+        XWsolidm=XWsolidm,
+        spherical_flow=cfg.geometry.spherical_flow,
         transfer_log_mode=cfg.output.transfer_log_mode,
     )
     append!(transfer_log, marker_results.records)
+    pore_water && _count_moved_water!(acc, markers.core, pore_loss, marker_results.V_cutoff)
     if haskey(markers.groups, :porosity)
         pg = markers.groups.porosity
         ncap = advance_marker_dry_porosity!(
@@ -260,6 +281,122 @@ function vent_and_degas!(
     return (;
         delta_m_vent_3d=delta_m_vent_3d, vented_vols=vented_vols, degas_rates=degas_rates
     )
+end
+
+"""
+Stop the run if the water of the rock changed by `change` [kg] without a source.
+
+$(SIGNATURES)
+
+# Throws
+- `ErrorException`: if `abs(change)` exceeds 1e-10 of `total`, the water of the rock [kg]
+"""
+function _check_water_change(change::Float64, total::Float64, place::String)::Nothing
+    abs(change) <= 1.0e-10 * total && return nothing
+    return error(
+        "water budget: $place changed the water of the rock by $change kg of $total kg " *
+        "without a source or an exit",
+    )
+end
+
+"""
+Count the water that came into the rock since the last step, and check that the reaction kept it.
+
+$(SIGNATURES)
+
+`acc.water_budget` ([`zero_water_budget`](@ref)) counts new water as `supplied`. Only accretion,
+gas release from melt and pyrolysis bring new water. The reaction moves water between the solid
+and the pores of a marker; it changes the sum only where the new porosity is at its limit, and
+this change goes to `cutoff`.
+
+# Arguments
+- `acc`: simulation accumulators, updated in place
+- `core`: core marker arrays with the porosity and composition before and after the reaction
+- `cfg`: simulation configuration
+
+# Throws
+- `ErrorException`: if water appeared or disappeared in another way
+"""
+function _count_reaction_water!(
+    acc::SimulationAccumulators, core::CoreGroup, cfg::SimulationConfig
+)::Nothing
+    wb = acc.water_budget
+    before = rock_water_mass(core, core.XWsolidm0, core.phim)
+    if isnan(wb.now)
+        wb = (; wb..., start=before, now=before)
+    end
+    new_water = before - wb.now
+    has_source =
+        cfg.accretion.active ||
+        (cfg.magma_transport.active && cfg.magma_transport.exsolution_active) ||
+        (cfg.refractory.active && cfg.refractory.kinetics_active)
+    has_source || _check_water_change(new_water, before, "a step without a water source")
+
+    cutoff = 0.0
+    @inbounds for m in eachindex(core.tm)
+        (core.tm[m] < 3 && !(phimin < core.phinewm[m] < phimax)) || continue
+        n, X0, X1 = core.n_rock_m[m], core.XWsolidm0[m], core.XWsolidm[m]
+        V0 = marker_pore_volume(n, X0, core.phim[m])
+        V1 = marker_pore_volume(n, X1, core.phinewm[m])
+        cutoff += MH₂O * (n * (X1 - X0) + (V1 - V0) / VH₂Oᶠ)
+    end
+    after = rock_water_mass(core, core.XWsolidm, core.phinewm)
+    _check_water_change(after - before - cutoff, before, "the reaction")
+    acc.water_budget = (;
+        wb..., now=after, supplied=wb.supplied + new_water, cutoff=wb.cutoff + cutoff
+    )
+    return nothing
+end
+
+"""
+Count the pore water that the vents took, that passed to air and that the porosity limits added.
+
+$(SIGNATURES)
+
+# Arguments
+- `acc`: simulation accumulators, updated in place
+- `core`: core marker arrays after the pore water moved
+- `loss`: result of [`pore_water_loss`](@ref)
+- `V_cutoff`: pore volume that the porosity limits added [m^3], or [m^2] with planar flow
+
+# Throws
+- `ErrorException`: if the water of the rock changed by another amount
+"""
+function _count_moved_water!(
+    acc::SimulationAccumulators, core::CoreGroup, loss::NamedTuple, V_cutoff::Float64
+)::Nothing
+    wb = acc.water_budget
+    rho = MH₂O / VH₂Oᶠ
+    vented, to_air, cutoff = rho * loss.vented, rho * loss.to_air, rho * V_cutoff
+    now = rock_water_mass(core, core.XWsolidm, core.phim)
+    _check_water_change(now - wb.now + vented + to_air - cutoff, wb.now, "the pore flow")
+    acc.water_budget = (;
+        wb...,
+        now=now,
+        vented=wb.vented + vented,
+        to_air=wb.to_air + to_air,
+        cutoff=wb.cutoff + cutoff,
+    )
+    return nothing
+end
+
+"""
+Relative error of the water of a run: water now and vented, less the start and the supply.
+
+$(SIGNATURES)
+
+It holds the water that passed to air and the water that the porosity limits added.
+
+# Arguments
+- `wb`: water sums ([`zero_water_budget`](@ref))
+
+# Returns
+- `Float64`: error relative to the water at the start and the supply [-], 0 before the first step
+"""
+function water_budget_error(wb::NamedTuple)::Float64
+    given = wb.start + wb.supplied
+    given > 0.0 || return 0.0
+    return (wb.now + wb.vented - given) / given
 end
 
 """

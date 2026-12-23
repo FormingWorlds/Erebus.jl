@@ -863,7 +863,7 @@ end
         kappa_frac=1.0e3, gamma_frac=1.0, k_frac_max=1.0e-9, ramp_width=0.0,
         pr=nothing, pf=nothing, TEN=nothing, PHI=nothing, phimin=1.0e-4, dt=1.0e10,
         eta_fluid_surf=1.0e-3, L_sub=2.83e6, Kcont=1.0e20, S_vent_out=nothing,
-        spherical_flow=false
+        spherical_flow=false, pf_solved=nothing
     )
 
 Apply permeable venting sink boundary condition at rock-air interface faces (`r = rplanet`).
@@ -881,6 +881,11 @@ Only outward venting is permitted (`pf > P_vent`), and venting is fluid-limited 
 With `spherical_flow = true` the conductance of each face is multiplied by the face multiplier
 `mF` of the rock cell (`flow_metric_face_weights`), as the other faces of its continuity row;
 it throws an `ArgumentError` for a non-finite `xcenter` or `ycenter`.
+
+`pf` decides which faces are open and sets their conductance `C`. The rate `S_vent_out` also
+takes it, `C (pf - P_vent)`, unless `pf_solved` is given: then `S_vent_out` is
+`C (pf_solved - P_vent)`, the sink of a continuity row that was assembled with `pf` and solved
+to `pf_solved`. It is negative where `pf_solved` fell below `P_vent`.
 """
 function apply_venting_surface_boundary!(
     L,
@@ -916,6 +921,7 @@ function apply_venting_surface_boundary!(
     S_vent_out::Union{AbstractMatrix{Float64},Nothing}=nothing,
     dof_stride::Int=6,
     spherical_flow::Bool=false,
+    pf_solved::Union{AbstractMatrix{Float64},Nothing}=nothing,
 )
     spherical_flow &&
         !(isfinite(xcenter) && isfinite(ycenter)) &&
@@ -1155,7 +1161,11 @@ function apply_venting_surface_boundary!(
             end
         end
         C_face_eff = theta * C_face
-        S_vent_actual = theta * max(0.0, S_darcy)
+        S_vent_actual = if pf_solved === nothing
+            theta * max(0.0, S_darcy)
+        else
+            C_face_eff * (pf_solved[i_rock, j_rock] - P_vent)
+        end
 
         if L !== nothing && R !== nothing
             _add_lse!(L, kcont_val * C_face_eff, kpf, kpf)

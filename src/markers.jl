@@ -2,6 +2,10 @@
 
 """
 Foundational marker arrays present in all planetesimal simulations.
+
+`n_rock_m` is the amount of rock that a marker stands for: moles of silicate, or moles per
+metre of depth without `geometry.spherical_flow`. It stays constant; air has 0
+([`fill_rock_amounts!`](@ref)).
 """
 struct CoreGroup
     xm::Vector{Float64}
@@ -33,6 +37,7 @@ struct CoreGroup
     rhofluidcur::Vector{Float64}
     alphasolidcur::Vector{Float64}
     alphafluidcur::Vector{Float64}
+    n_rock_m::Vector{Float64}
 end
 
 """
@@ -669,6 +674,7 @@ function init_marker_arrays(
         rhofluidcur,
         alphasolidcur,
         alphafluidcur,
+        zeros(marknum),
     )
 
     group_pairs = Pair{Symbol,Any}[]

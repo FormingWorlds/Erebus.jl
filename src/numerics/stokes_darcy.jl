@@ -2064,85 +2064,61 @@ function recompute_bulk_viscosity!(ETA, ETAP, ETAPHI, PHI, etaphikoef)
 end
 
 """
-Compute porosity coefficient Aϕ = Dln[(1-ϕ)/ϕ]/Dt of the pore water that leaves a cell
+    _darcy_divergence(qxD, qyD, i, j, coords, spherical_flow, xc, yc) -> Float64
+
+Divergence of the Darcy flux at P node `(i, j)` [1/s], with the face weights of the
+continuity rows.
+
+# Arguments
+- `qxD`, `qyD`: Darcy flux on the vx and vy faces [m/s].
+- `i`, `j`: P-node indices, inside the domain boundary.
+- `coords`: grid coordinates.
+- `spherical_flow`: `geometry.spherical_flow`.
+- `xc`, `yc`: centre of the body [m].
+"""
+@inline function _darcy_divergence(qxD, qyD, i, j, coords, spherical_flow::Bool, xc, yc)
+    mW, mE, mN, mS = _continuity_face_weights(i, j, coords, spherical_flow, xc, yc)
+    return (mE * qxD[i, j] - mW * qxD[i, j - 1]) / coords.dx +
+           (mS * qyD[i, j] - mN * qyD[i - 1, j]) / coords.dy
+end
+
+"""
+Compute porosity coefficient Aϕ = Dln[(1-ϕ)/ϕ]/Dt of the pore water that flows out of a cell
 
 $(SIGNATURES)
 
-The volume that a reaction frees is in the marker porosity already, so the rate is the
-compaction rate plus `DQPF`, less the part that the vents take.
+The rock of a cell keeps its volume, so Aϕ is the divergence of the Darcy flux per porosity.
+The time step limit uses it; the vents have their own limit and are not in it.
 
-# Details
-
-## In
-
-    - ETAPHI: bulk viscosity at P Nodes
-    - BETAPHI: bulk compressibility at P nodes
-    - PHI: porosity at P Nodes
-    - pr: total pressure at P nodes
-    - pf: fluid pressure at P nodes
-    - pr0: previous step total pressure at P nodes
-    - pf0: previous step fluid pressure at P nodes
-    - dt: time step
-    - S_vent: keyword, rate of the surface vents at P nodes [1/s], or `nothing`
-    - DQPF: keyword, water that the reaction frees at P nodes [1/s] where the pressure
-      equation holds it, or `nothing`
-
-## Out
-
-    - APHI: porosity coefficient at P nodes
+# Arguments
+- `APHI`: porosity coefficient at P nodes [1/s], updated in place
+- `PHI`: porosity at P nodes [-]
+- `qxD`, `qyD`: Darcy flux on the vx and vy faces [m/s]
+- `coords`: grid coordinates
+- `spherical_flow`: `geometry.spherical_flow`
+- `xcenter`, `ycenter`: centre of the body [m]
 
 # Returns
-
-    - aphimax: maximum absolute porosity coefficient
+- `Float64`: largest absolute porosity coefficient [1/s], without the pressure anchor cell (2, 2)
 """
 function compute_Aϕ!(
     APHI,
-    ETAPHI,
-    BETAPHI,
     PHI,
-    pr,
-    pf,
-    pr0,
-    pf0,
-    dt;
-    coords::GridCoordinates=default_grid_coordinates(),
-    betasolid=betasolid,
-    phimin=phimin,
-    phimax=phimax,
-    S_vent::Union{AbstractMatrix{Float64},Nothing}=nothing,
-    DQPF::Union{AbstractMatrix{Float64},Nothing}=nothing,
+    qxD,
+    qyD;
+    coords::GridCoordinates,
+    spherical_flow::Bool,
+    xcenter::Real,
+    ycenter::Real,
 )
-    # APHI .= 0.0
-    Ny1, Nx1 = size(APHI)
-    Nx = Nx1 - 1
-    Ny = Ny1 - 1
-    @inbounds begin
-        aphimax = 0.0
-        for j in 2:Nx, i in 2:Ny
-            betadrained = compute_drained_compressibility(
-                BETAPHI[i, j], PHI[i, j], betasolid; phimin=phimin, phimax=phimax
-            )
-            kbw = compute_biot_willis_coefficient(betadrained, betasolid)
-            compaction = (
-                (pr[i, j] - pf[i, j]) / (ETAPHI[i, j] * (1.0 - PHI[i, j])) +
-                betadrained * ((pr[i, j] - pr0[i, j]) - kbw * (pf[i, j] - pf0[i, j])) / dt
-            )
-            DQPF === nothing || (compaction += DQPF[i, j])
-            if S_vent !== nothing
-                s_v = S_vent[i, j]
-                if s_v > 0.0
-                    # Subtract venting sink to avoid double drainage with explicit marker sink.
-                    compaction = max(0.0, compaction - s_v)
-                end
-            end
-            APHI[i, j] = compaction / PHI[i, j]
-            # Exclude the pressure anchor cell at (2, 2) from aphimax.
-            if !(i == 2 && j == 2)
-                aphimax = max(aphimax, abs(APHI[i, j]))
-            end
-        end
-        return aphimax
-    end # @inbounds
+    aphimax = 0.0
+    @inbounds for j in 2:coords.Nx, i in 2:coords.Ny
+        APHI[i, j] =
+            _darcy_divergence(qxD, qyD, i, j, coords, spherical_flow, xcenter, ycenter) /
+            PHI[i, j]
+        i == 2 && j == 2 || (aphimax = max(aphimax, abs(APHI[i, j])))
+    end
+    return aphimax
 end # function compute_Aϕ!
 
 """

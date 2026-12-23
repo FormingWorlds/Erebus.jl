@@ -103,6 +103,7 @@ Advance planetesimal accretion boundary, update marker inventory and mass accumu
 - `state.markers.core.tkm`
 - `state.markers.core.phim`
 - `state.markers.core.XWsolidm`
+- `state.markers.core.n_rock_m`
 """
 function accrete!(
     state::SimulationState, coords::GridCoordinates, cfg::SimulationConfig
@@ -193,6 +194,13 @@ function accrete!(
             XS_accreted=cfg.accretion.XS_accreted_ppm,
             cfg=cfg,
             disk_state=cond_state_acc,
+        )
+        fill_rock_amounts!(
+            markers.core,
+            coords;
+            spherical_flow=cfg.geometry.spherical_flow,
+            xcenter=acc.xcenter,
+            ycenter=acc.ycenter,
         )
 
         acc.rplanet += dR_acc
