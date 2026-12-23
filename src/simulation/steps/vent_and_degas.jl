@@ -289,7 +289,8 @@ Stop the run if the water of the rock changed by `change` [kg] without a source.
 $(SIGNATURES)
 
 # Throws
-- `ErrorException`: if `abs(change)` exceeds 1e-10 of `total`, the water of the rock [kg]
+- `ErrorException`: if `abs(change)` exceeds 1e-10 of `total`, the sum of the water of the rock
+  and of the water that the step moved [kg]
 """
 function _check_water_change(change::Float64, total::Float64, place::String)::Nothing
     abs(change) <= 1.0e-10 * total && return nothing
@@ -305,9 +306,10 @@ Count the water that came into the rock since the last step, and check that the 
 $(SIGNATURES)
 
 `acc.water_budget` ([`zero_water_budget`](@ref)) counts new water as `supplied`. Only accretion,
-gas release from melt and pyrolysis bring new water. The reaction moves water between the solid
-and the pores of a marker; it changes the sum only where the new porosity is at its limit, and
-this change goes to `cutoff`.
+gas from melt and pyrolysis bring new water. The reaction moves water between the solid and the
+pores of a marker; it changes the sum only where the new porosity is at its limit, and this
+change goes to `cutoff`. Gas from melt can enter the new porosity after the reaction, and is
+then counted here too.
 
 # Arguments
 - `acc`: simulation accumulators, updated in place
@@ -326,9 +328,10 @@ function _count_reaction_water!(
         wb = (; wb..., start=before, now=before)
     end
     new_water = before - wb.now
+    melt_gas = cfg.volatiles.active && !cfg.magma_degassing.active
     has_source =
+        melt_gas ||
         cfg.accretion.active ||
-        (cfg.magma_transport.active && cfg.magma_transport.exsolution_active) ||
         (cfg.refractory.active && cfg.refractory.kinetics_active)
     has_source || _check_water_change(new_water, before, "a step without a water source")
 
@@ -341,7 +344,12 @@ function _count_reaction_water!(
         cutoff += MH₂O * (n * (X1 - X0) + (V1 - V0) / VH₂Oᶠ)
     end
     after = rock_water_mass(core, core.XWsolidm, core.phinewm)
-    _check_water_change(after - before - cutoff, before, "the reaction")
+    reacted = after - before - cutoff
+    if melt_gas
+        new_water += reacted
+    else
+        _check_water_change(reacted, before, "the reaction")
+    end
     acc.water_budget = (;
         wb..., now=after, supplied=wb.supplied + new_water, cutoff=wb.cutoff + cutoff
     )
@@ -369,7 +377,9 @@ function _count_moved_water!(
     rho = MH₂O / VH₂Oᶠ
     vented, to_air, cutoff = rho * loss.vented, rho * loss.to_air, rho * V_cutoff
     now = rock_water_mass(core, core.XWsolidm, core.phim)
-    _check_water_change(now - wb.now + vented + to_air - cutoff, wb.now, "the pore flow")
+    moved = abs(vented) + abs(to_air) + abs(cutoff)
+    change = now - wb.now + vented + to_air - cutoff
+    _check_water_change(change, wb.now + moved, "the pore flow")
     acc.water_budget = (;
         wb...,
         now=now,

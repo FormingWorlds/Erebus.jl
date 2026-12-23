@@ -796,6 +796,8 @@ function postprocess_hydromechanical_solution!(
         spherical_flow=cfg.geometry.spherical_flow,
         xcenter=state.accumulators.xcenter,
         ycenter=state.accumulators.ycenter,
+        S_vent=g.S_vent_grid,
+        DQPF=cfg.reaction.fluid_overpressure_coupling ? g.DQPF : nothing,
     )
 
     compute_fluid_velocities!(
@@ -920,6 +922,8 @@ function postprocess_hydromechanical_solution!(
         spherical_flow=cfg.geometry.spherical_flow,
         xcenter=state.accumulators.xcenter,
         ycenter=state.accumulators.ycenter,
+        S_vent=g.S_vent_grid,
+        DQPF=cfg.reaction.fluid_overpressure_coupling ? g.DQPF : nothing,
     )
     symmetrize_p_node_observables!(g.SXX, g.APHI, g.PHI, g.pr, g.pf, g.ps)
     pore_water || (aphimax = 0.0)

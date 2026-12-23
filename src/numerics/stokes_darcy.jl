@@ -2083,12 +2083,14 @@ continuity rows.
 end
 
 """
-Compute porosity coefficient Aϕ = Dln[(1-ϕ)/ϕ]/Dt of the pore water that flows out of a cell
+Compute porosity coefficient Aϕ = Dln[(1-ϕ)/ϕ]/Dt, the net loss of pore volume of a cell
 
 $(SIGNATURES)
 
-The rock of a cell keeps its volume, so Aϕ is the divergence of the Darcy flux per porosity.
-The time step limit uses it; the vents have their own limit and are not in it.
+The rock of a cell keeps its volume, so Aϕ is the divergence of the Darcy flux less the water
+`DQPF` that the reaction frees in the same step, per porosity. The time step limit uses it.
+The vents have their own limit and are not in it: in a cell with an open vent only a net
+outflow counts, because the vent takes the water that flows in.
 
 # Arguments
 - `APHI`: porosity coefficient at P nodes [1/s], updated in place
@@ -2097,6 +2099,9 @@ The time step limit uses it; the vents have their own limit and are not in it.
 - `coords`: grid coordinates
 - `spherical_flow`: `geometry.spherical_flow`
 - `xcenter`, `ycenter`: centre of the body [m]
+- `S_vent`: rate of the vents at P nodes [1/s]
+- `DQPF`: water that the reaction frees at P nodes [1/s] where the continuity row holds it, or
+  `nothing`
 
 # Returns
 - `Float64`: largest absolute porosity coefficient [1/s], without the pressure anchor cell (2, 2)
@@ -2110,12 +2115,14 @@ function compute_Aϕ!(
     spherical_flow::Bool,
     xcenter::Real,
     ycenter::Real,
+    S_vent::AbstractMatrix{Float64},
+    DQPF::Union{AbstractMatrix{Float64},Nothing}=nothing,
 )
     aphimax = 0.0
     @inbounds for j in 2:coords.Nx, i in 2:coords.Ny
-        APHI[i, j] =
-            _darcy_divergence(qxD, qyD, i, j, coords, spherical_flow, xcenter, ycenter) /
-            PHI[i, j]
+        loss = _darcy_divergence(qxD, qyD, i, j, coords, spherical_flow, xcenter, ycenter)
+        DQPF === nothing || (loss -= DQPF[i, j])
+        APHI[i, j] = ifelse(S_vent[i, j] > 0.0, max(0.0, loss), loss) / PHI[i, j]
         i == 2 && j == 2 || (aphimax = max(aphimax, abs(APHI[i, j])))
     end
     return aphimax
