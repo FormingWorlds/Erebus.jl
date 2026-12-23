@@ -58,9 +58,9 @@ using JLD2
             @test isapprox(parse(Float64, row_cols[10]), 1.5e15; rtol=1e-6)
             @test parse(Int, row_cols[17]) == 0
             @test parse(Int, row_cols[18]) == 0
-            @test length(row_cols) == 23
-            @test parse.(Int, row_cols[19:22]) == zeros(Int, 4)
-            @test isapprox(parse(Float64, row_cols[23]), 0.0; atol=1.0e-15)
+            @test length(row_cols) == 24
+            @test parse.(Int, row_cols[19:23]) == zeros(Int, 5)
+            @test isapprox(parse(Float64, row_cols[24]), 0.0; atol=1.0e-15)
 
             # Test append=true on existing file
             io_append = init_telemetry(tmpdir, "test_telemetry.csv"; append=true)
@@ -94,18 +94,31 @@ using JLD2
             path = joinpath(tmpdir, "telemetry.csv")
             close(init_telemetry(tmpdir))
             header = readline(path)
-            short = join(split(header, ",")[1:18], ",")
-            row = join(1:18, ",")
-            write(path, short * "\n" * row * "\n")
+            short =
+                "step,time_Ma,dt_yr,rplanet,rcore,T_peak,T_mean,phi_max,phi_mean," *
+                "M_outgassed_total,M_vent_H2O,M_atm,M_escaped,F_melt_max,F_melt_mean," *
+                "dt_aphimax_max,n_flips_last,n_flips_total"
+            rows = [join(k:(k + 17), ",") for k in 1:3]
+            write(path, join([short; rows], "\n") * "\n")
+            # A file of another program with a name close to the telemetry file
+            other = path * ".tmp"
+            write(other, "other data")
             io = init_telemetry(tmpdir; append=true)
-            stream_telemetry_row!(io, 2, zeros(14)...)
+            stream_telemetry_row!(io, 4, zeros(14)...)
             close(io)
             lines = readlines(path)
             @test lines[1] == header
-            @test all(l -> count(==(','), l) == 22, lines)
+            @test all(l -> count(==(','), l) == 23, lines)
             # Values of the old rows stay, and the new columns are empty there
-            @test lines[2] == row * ","^5
-            @test length(lines) == 3
+            @test lines[2:4] == rows .* ","^6
+            @test length(lines) == 5 && startswith(lines[5], "4,")
+            @test read(other, String) == "other data"
+            @test length(readdir(tmpdir)) == 2
+
+            # A file without content gets the header
+            write(path, "")
+            close(init_telemetry(tmpdir; append=true))
+            @test readlines(path) == [header]
 
             # A file with another header keeps its content
             write(path, "step,my_column\n1,2\n")
