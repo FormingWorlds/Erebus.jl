@@ -539,7 +539,7 @@ end
         asset_files = sort(
             filter(f -> any(endswith(f, ext) for ext in media_exts), readdir(assets_dir))
         )
-        @test length(asset_files) == 71
+        @test length(asset_files) == 73
         undocumented = [
             f for f in asset_files if !occursin(
                 Regex(
@@ -609,7 +609,7 @@ end
             "![x](assets/present.svg)\nMentioning prose_only.png in text.",
         ) == ["prose_only.png"]
         figure_assets = filter(f -> !(f in brand_svgs), asset_files)
-        @test length(figure_assets) == 66
+        @test length(figure_assets) == 68
         @test isempty(unreferenced_assets(figure_assets, combined_docs_text))
         svg_assets = filter(f -> endswith(f, ".svg"), figure_assets)
         light_stems = sort([
