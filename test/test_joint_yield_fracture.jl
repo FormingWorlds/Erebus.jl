@@ -69,7 +69,8 @@ using SparseArrays
         @test isapprox(roots[3], 0.00174195; atol=1.0e-8)
 
         # The face opens above u[2] = 0.4, so only a start with r < 0.15 is on its open side
-        @test flow(0.148)[2] > 0.4 > flow(0.152)[2]
+        @test isapprox(flow(0.15)[2], 0.4; rtol=1.0e-12)
+        @test isapprox(flow(0.148)[2], 0.4 + 4.04e-3; atol=1.0e-5)
         for (r_start, r_exact) in zip((0.9, 0.148, 0.002), roots),
             full_steps in (false, true)
 
@@ -336,7 +337,7 @@ using SparseArrays
         end
         residuals(u, s)
         faces = Erebus._joint_fracture_blocks(ctx, u, d)
-        @test faces.n_open >= 2
+        @test faces.n_open in 2:6 && size(faces.law, 1) == faces.n_open
         J = prob.jacobian(u, s, free)
         @test size(J) == (n + length(free), n + length(free))
 
@@ -345,15 +346,13 @@ using SparseArrays
         push!(kinds, collect((n + 1):(n + length(free))))
         peak = [maximum(abs, @view u[v:d:n]) for v in 1:d]
         rng = Random.Xoshiro(11)
-        function matches(column, step)
-            for rows in kinds
-                scale = maximum(abs, @view column[rows])
-                @test isapprox(
-                    step[rows],
-                    column[rows];
-                    atol=2.0e-5 * scale + 1.0e-300,
-                    norm=x -> maximum(abs, x),
-                )
+        # Rounding of a residual is about 1e-13 of its row scale, amplified by 1 / 2h
+        rounding = [1.0e-12 * maximum(@view prob.row_scales(u, s)[v:d:n]) for v in 1:d]
+        push!(rounding, 1.0e-12 * maximum(state.grids.SII))
+        function matches(slope, difference, h)
+            for (rows, noise) in zip(kinds, rounding)
+                atol = 2.0e-5 * maximum(abs, @view slope[rows]) + noise / h
+                @test maximum(abs, difference[rows] .- slope[rows]) < atol
             end
         end
         for q in eachindex(free)
@@ -361,12 +360,18 @@ using SparseArrays
             up, down = copy(s), copy(s)
             up[free[q]] += h
             down[free[q]] -= h
-            matches(J[:, n + q], (residuals(u, up) .- residuals(u, down)) ./ 2h)
+            matches(J[:, n + q], (residuals(u, up) .- residuals(u, down)) ./ 2h, h)
         end
         for _ in 1:4
             step = [1.0e-6 * peak[mod1(k, d)] * randn(rng) for k in 1:n]
+            if d == 6
+                # The fluxes follow the pressures: their rows of J * step must vanish
+                fluxes = [k for k in 1:n if mod1(k, 6) in (4, 5)]
+                step[fluxes] .= 0.0
+                step[fluxes] .= -(J[fluxes, fluxes] \ (J[fluxes, 1:n] * step))
+            end
             slope = J[:, 1:n] * step
-            matches(slope, (residuals(u .+ step, s) .- residuals(u .- step, s)) ./ 2)
+            matches(slope, (residuals(u .+ step, s) .- residuals(u .- step, s)) ./ 2, 1.0)
         end
 
         # The fracture blocks reproduce the Jacobian of the resistance Newton
@@ -375,8 +380,8 @@ using SparseArrays
         J_hf = Erebus._assemble_hf_jacobian_and_rhs!(
             zeros(n), z(), z(), z(), z(), u, r, state, coords, cfg, ws
         )
-        @test norm(J_hf) > 0.0
         @test isapprox(faces.flow * faces.law, J_hf; rtol=1.0e-12)
+        @test !isapprox(faces.flow * faces.law, 0.99 .* J_hf; rtol=1.0e-3)
     end
 
     @testset "Column with yielding nodes and a threshold face closes ($(d) unknowns)" for (
@@ -430,5 +435,284 @@ using SparseArrays
             end
         end
         @test n_open == 2
+    end
+
+    @testset "Both forms of the flow equations reach the same solution" begin
+        solutions = map((true, false)) do darcy_elim
+            state, coords, cfg, ws = threshold_column(; darcy_elim=darcy_elim)
+            res = Erebus.solve_stokes_darcy!(
+                state, coords, cfg, ws; titer=1, dt_step_initial=state.dt
+            )
+            @test res.plastic_converged && only(ws.joint.records).status === :accepted
+            (;
+                ETA=copy(state.grids.ETA),
+                rx=copy(ws.hydromech.rx_eff),
+                record=only(ws.joint.records),
+            )
+        end
+        four, six = solutions
+        @test isapprox(
+            log.(four.ETA), log.(six.ETA); atol=1.0e-5, norm=x -> maximum(abs, x)
+        )
+        @test isapprox(log.(four.rx), log.(six.rx); atol=1.0e-5, norm=x -> maximum(abs, x))
+        @test isapprox(four.record.growth, six.record.growth; rtol=1.0e-4)
+    end
+
+    """
+        stalled_column(; kwargs...) -> (state, coords, cfg, ws, options)
+
+    Column state after the ordinary passes have given up, with the stored passes, and the
+    options of the call of the joint solve that follows them.
+    """
+    function stalled_column(; kwargs...)
+        state, coords, cfg, ws = threshold_column(; kwargs...)
+        dt = state.dt
+        res = Erebus.solve_stokes_darcy!(
+            state, coords, cfg, ws; titer=1, dt_step_initial=dt, joint_newton=false
+        )
+        @test !res.plastic_converged && isempty(ws.joint.records)
+        po = cfg.poroelasticity
+        options = (;
+            titer=1,
+            iplast=res.n_plastic_passes,
+            dt_step_initial=dt,
+            cur_betasolid=po.betasolid,
+            cur_betafluid=po.betafluid,
+            r_floor=po.rx_floor_prefactor / po.k_frac_max,
+            hf_tol=0.05,
+        )
+        return state, coords, cfg, ws, options
+    end
+
+    """
+        fields(state, ws) -> Dict{String,Any}
+
+    Copies of all arrays that a pass or a joint solve can change, and of the time step.
+    """
+    function fields(state, ws)
+        out = Dict{String,Any}("dt" => state.dt, "YERRNOD" => copy(ws.YERRNOD))
+        for (label, owner) in (
+                ("grid", state.grids),
+                ("work", ws.hydromech),
+                ("relax", ws.hf_relax),
+                ("cycle", ws.plastic_cycle),
+            ),
+            name in fieldnames(typeof(owner))
+
+            value = getfield(owner, name)
+            if value isa Array
+                out["$label.$name"] = deepcopy(value)
+            elseif value isa Union{Real,Symbol}
+                out["$label.$name"] = value
+            end
+        end
+        out["matrix"] = copy(ws.hydromech.L.cscmatrix)
+        out["solution"] = copy(ws.S)
+        out["right side"] = copy(ws.R)
+        out["fractured cells"] = (copy(ws.fractured_cells), copy(ws.fractured_cells_prev))
+        return out
+    end
+
+    """
+        changed(a, b) -> Vector{String}
+
+    Names of the entries of `fields` that differ in at least 1 bit.
+    """
+    function changed(a, b)
+        return sort!([k for k in keys(a) if !isequal(a[k], b[k])])
+    end
+
+    @testset "A failed joint solve leaves the state as it was" begin
+        # An unreachable limit rejects every confirming pass, max_it stops the Newton earlier
+        cases = (
+            (; label="no iteration", max_it=0, hf_tol=1.0e-300, limit=0.15, last=false),
+            (; label="2 iterations", max_it=2, hf_tol=1.0e-300, limit=0.15, last=false),
+            (; label="rejected", max_it=25, hf_tol=1.0e-300, limit=0.15, last=false),
+            (; label="rejected, dt cut", max_it=25, hf_tol=0.05, limit=1.0e-3, last=true),
+        )
+        for case in cases, darcy_elim in (true, false)
+            state, coords, cfg, ws, options = stalled_column(;
+                darcy_elim=darcy_elim,
+                overrides=Dict{String,Any}("solver.max_plastic_iterations" => 1200),
+            )
+            cfg = override_config(cfg, Dict("time.dxymax_fluid" => case.limit))
+            options = (; options..., hf_tol=case.hf_tol)
+            case.last && (options = (; options..., iplast=1200))
+            before = fields(state, ws)
+            out = Erebus._solve_joint_yield_fracture!(
+                state, coords, cfg, ws; options..., max_it=case.max_it
+            )
+            after = fields(state, ws)
+            @test out.status === :failed && out.pass === nothing
+            @test isempty(changed(before, after))
+            record = only(ws.joint.records)
+            @test record.status === :failed && record.starts == 6
+            @test (record.iterations == 0) == (case.max_it == 0)
+
+            # The next ordinary pass gives the same fields as in a run without the call
+            other = stalled_column(;
+                darcy_elim=darcy_elim,
+                overrides=Dict{String,Any}("solver.max_plastic_iterations" => 1200),
+            )
+            for (s, w) in ((state, ws), (other[1], other[4]))
+                Erebus._evaluate_coupled_hf_pass!(s, coords, other[3], w; other[5]...)
+            end
+            @test isempty(changed(fields(state, ws), fields(other[1], other[4])))
+        end
+    end
+
+    @testset "A node that cannot release its stress is rejected" begin
+        # The viscosity limit keeps the stress of the weak nodes above their strength
+        overrides = Dict{String,Any}("solver.etamin" => 5.0e19)
+        runs = map((true, false)) do joint_newton
+            state, coords, cfg, ws = threshold_column(; overrides=overrides)
+            res = Erebus.solve_stokes_darcy!(
+                state,
+                coords,
+                cfg,
+                ws;
+                titer=1,
+                dt_step_initial=state.dt,
+                joint_newton=joint_newton,
+            )
+            (; res, ws, fields=fields(state, ws))
+        end
+        @test !runs[1].res.plastic_converged && !runs[2].res.plastic_converged
+        @test only(runs[1].ws.joint.records).status === :failed
+        @test runs[1].res === runs[2].res
+        @test isempty(changed(runs[1].fields, runs[2].fields))
+    end
+
+    @testset "A solve that the passes close does not change ($(label))" for (
+        label, overpressure, source, dt_ratio
+    ) in (
+        ("134 passes", 1.5e5, 1.5e-13, 1.0), ("time step cut", 2.0e5, 3.0e-13, 0.8622)
+    )
+        runs = map((true, false)) do joint_newton
+            state, coords, cfg, ws = threshold_column(;
+                overpressure=overpressure, source=source
+            )
+            dt = state.dt
+            res = Erebus.solve_stokes_darcy!(
+                state,
+                coords,
+                cfg,
+                ws;
+                titer=1,
+                dt_step_initial=dt,
+                joint_newton=joint_newton,
+            )
+            (; res, ws, dt_ratio=state.dt / dt, fields=fields(state, ws))
+        end
+        @test runs[1].res.plastic_converged && isempty(runs[1].ws.joint.records)
+        @test isapprox(runs[1].dt_ratio, dt_ratio; atol=1.0e-3)
+        @test runs[1].res === runs[2].res
+        @test isempty(changed(runs[1].fields, runs[2].fields))
+    end
+
+    @testset "The joint solve closes a state at the pass limit" begin
+        state, coords, cfg, ws = threshold_column(;
+            overrides=Dict{String,Any}("solver.max_plastic_iterations" => 300)
+        )
+        res = Erebus.solve_stokes_darcy!(
+            state, coords, cfg, ws; titer=1, dt_step_initial=state.dt
+        )
+        record = only(ws.joint.records)
+        @test res.plastic_converged && res.n_plastic_passes == 300
+        @test record.status === :accepted && record.passes == 300
+        @test record.n_yield == 2 && record.n_open == 2
+        @test isapprox(ws.YERRNOD[300], record.yield_residual; rtol=1.0e-12)
+    end
+
+    @testset "A smaller time step from the confirming pass" begin
+        state, coords, cfg, ws, options = stalled_column()
+        dt = state.dt
+        # The flow of the solution moves the fluid by 0.0136 cells, 1.4 times this limit
+        cfg = override_config(cfg, Dict("time.dxymax_fluid" => 0.0096))
+        out = Erebus._solve_joint_yield_fracture!(state, coords, cfg, ws; options...)
+        record = only(ws.joint.records)
+        @test out.status === :smaller_dt && record.status === :smaller_dt
+        @test isapprox(state.dt / dt, 0.0096 / 0.01356; rtol=0.02)
+        @test isapprox(record.dt, state.dt; rtol=1.0e-14)
+        @test out.pass.merit > 1.0 && out.pass.valid
+    end
+
+    @testset "Growth of an error from pass to pass" begin
+        state, coords, cfg, ws, options = stalled_column()
+        out = Erebus._solve_joint_yield_fracture!(state, coords, cfg, ws; options...)
+        @test out.status === :accepted
+        g = state.grids
+        hm = ws.hydromech
+        nodes = findall(!iszero, g.YNY)
+        faces = [
+            (R, raw, k) for
+            (R, raw, R0) in ((hm.rx_eff, hm.rx_raw, g.RX), (hm.ry_eff, hm.ry_raw, g.RY)) for
+            k in findall(raw .< 0.999 .* R0)
+        ]
+        m = length(nodes)
+        n = m + length(faces)
+        @test (m, n) == (2, 4)
+        # 1 pass as a map of the log viscosities and log resistances, by central differences
+        x0 = vcat(log.(g.ETA[nodes]), [log(raw[k]) for (_, raw, k) in faces])
+        ETA, YNY = copy(g.ETA), copy(g.YNY)
+        function pass(x)
+            copyto!(g.ETA, ETA)
+            copyto!(g.YNY, YNY)
+            g.ETA[nodes] .= exp.(x[1:m])
+            for (q, (R, _, k)) in enumerate(faces)
+                R[k] = exp(x[m + q])
+            end
+            Erebus._evaluate_coupled_hf_pass!(state, coords, cfg, ws; options...)
+            return vcat(log.(g.ETA5[nodes]), [log(raw[k]) for (_, raw, k) in faces])
+        end
+        h = 1.0e-6
+        unit(q) = [k == q ? h : 0.0 for k in 1:n]
+        J = hcat(((pass(x0 .+ unit(q)) .- pass(x0 .- unit(q))) ./ 2h for q in 1:n)...)
+        record = only(ws.joint.records)
+        @test isapprox(record.growth, maximum(real, eigvals(J)); rtol=1.0e-4)
+        @test record.index == sign(det(I - J))
+        @test record.n_tipping == count(q -> J[q, q] > 1.0, (m + 1):n)
+    end
+
+    @testset "Order of the starts" begin
+        store = Erebus.JointSolveWorkspace()
+        @test isempty(Erebus._joint_starts(store))
+        put!(k, merit; dt=1.0) =
+            Erebus._record_joint_pass!(store, [Float64(k)], merit, dt; n_keep=5)
+        starts() = [name => only(x) for (name, x) in Erebus._joint_starts(store)]
+        put!(1, 9.0)
+        @test isequal(starts(), [:best => 1.0])
+        put!(2, 8.0)
+        put!(3, 8.5)
+        @test isequal(starts(), [:best => 2.0, :last => 3.0, :oldest => 1.0])
+        # Only the last 5 passes stay, the best one stays for longer
+        foreach(k -> put!(k, 10.0 + k), 4:9)
+        @test isequal(starts(), [:best => 2.0, :last => 9.0, :oldest => 5.0])
+        @test length(store.passes) == 5
+        # A change of the time step empties the store
+        put!(10, 7.0; dt=0.5)
+        put!(11, 7.5; dt=0.5)
+        @test isequal(starts(), [:best => 10.0, :last => 11.0])
+    end
+
+    @testset "Joint solves in the telemetry row" begin
+        state, coords, cfg, ws = threshold_column()
+        Erebus.solve_stokes_darcy!(
+            state, coords, cfg, ws; titer=1, dt_step_initial=state.dt
+        )
+        record = only(ws.joint.records)
+        io = IOBuffer()
+        cfg = override_config(cfg, Dict("output.mode" => "telemetry"))
+        for _ in 1:2
+            Erebus.advance_step_diagnostics!(
+                state, coords, cfg, ws; output_path=mktempdir(), telemetry_io=io
+            )
+        end
+        rows = [split(line, ",") for line in eachline(seekstart(io))]
+        @test parse.(Int, rows[1][19:22]) ==
+            [1, record.growth > 1.0, record.n_partly_open, record.n_tipping]
+        @test isapprox(parse(Float64, rows[1][23]), record.growth; rtol=1.0e-12)
+        # Each solve is counted in 1 row
+        @test isempty(ws.joint.records) && parse(Int, rows[2][19]) == 0
     end
 end

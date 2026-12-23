@@ -35,7 +35,7 @@ using JLD2
             @test length(lines) == 2
 
             header_cols = split(lines[1], ",")
-            @test length(header_cols) == 18
+            @test length(header_cols) == 23
             @test header_cols[1] == "step"
             @test header_cols[2] == "time_Ma"
             @test header_cols[10] == "M_outgassed_total"
@@ -43,6 +43,13 @@ using JLD2
             @test header_cols[16] == "dt_aphimax_max"
             @test header_cols[17] == "n_flips_last"
             @test header_cols[18] == "n_flips_total"
+            @test header_cols[19:23] == [
+                "n_joint_solves",
+                "n_joint_unstable",
+                "n_joint_partly_open",
+                "n_joint_tipping",
+                "joint_growth_max",
+            ]
 
             row_cols = split(lines[2], ",")
             @test parse(Int, row_cols[1]) == 1
@@ -51,6 +58,9 @@ using JLD2
             @test isapprox(parse(Float64, row_cols[10]), 1.5e15; rtol=1e-6)
             @test parse(Int, row_cols[17]) == 0
             @test parse(Int, row_cols[18]) == 0
+            @test length(row_cols) == 23
+            @test parse.(Int, row_cols[19:22]) == zeros(Int, 4)
+            @test isapprox(parse(Float64, row_cols[23]), 0.0; atol=1.0e-15)
 
             # Test append=true on existing file
             io_append = init_telemetry(tmpdir, "test_telemetry.csv"; append=true)
@@ -76,6 +86,31 @@ using JLD2
             lines_app = readlines(csv_path)
             @test length(lines_app) == 3  # Header + 2 data rows (no duplicate header)
             @test split(lines_app[3], ",")[1] == "2"
+        end
+    end
+
+    @testset "Restart into the telemetry file of a run with fewer columns" begin
+        mktempdir() do tmpdir
+            path = joinpath(tmpdir, "telemetry.csv")
+            close(init_telemetry(tmpdir))
+            header = readline(path)
+            short = join(split(header, ",")[1:18], ",")
+            row = join(1:18, ",")
+            write(path, short * "\n" * row * "\n")
+            io = init_telemetry(tmpdir; append=true)
+            stream_telemetry_row!(io, 2, zeros(14)...)
+            close(io)
+            lines = readlines(path)
+            @test lines[1] == header
+            @test all(l -> count(==(','), l) == 22, lines)
+            # Values of the old rows stay, and the new columns are empty there
+            @test lines[2] == row * ","^5
+            @test length(lines) == 3
+
+            # A file with another header keeps its content
+            write(path, "step,my_column\n1,2\n")
+            close(init_telemetry(tmpdir; append=true))
+            @test read(path, String) == "step,my_column\n1,2\n"
         end
     end
 
