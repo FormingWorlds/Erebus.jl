@@ -40,6 +40,8 @@ using .YieldFractureSolveValidation:
         @test_throws ArgumentError threshold_face_roots(
             0.5, 0.749999999999; kappa=6.000019595716367
         )
+        # A partly open face that rounds to the closed one is not a third solution
+        @test_throws ArgumentError threshold_face_roots(0.3, 0.8125; kappa=1000.0)
         near = threshold_face_roots(0.5, 0.75 - 3.0e-10; kappa=6.1)
         @test isapprox(near[2], 1 - 1.464004e-7; rtol=1.0e-12)
         @test isapprox(near[3], 20 / 21 + 1.36109e-7; rtol=1.0e-11)
@@ -1303,6 +1305,16 @@ using .YieldFractureSolveValidation:
         foreach(k -> put!(k, mod1(k, 4), mod1(k, 4) == 2 ? 1.0 : 2.0), 1:4)
         store.spread = [k => [Float64(mod1(k, 4))] for k in 1:16]
         @test isequal(Erebus._joint_spread_starts(store, 8), [:spread_15 => [3.0]])
+        # Equal passes in the old half: the one other old pass stays among the starts
+        store = Erebus.JointSolveWorkspace()
+        state_of(k) = k <= 128 && k % 16 == 0 && k != 32 ? k + 128 : k
+        for k in 1:257
+            merit = k == 245 ? 1.0 : 2.0
+            Erebus._record_joint_pass!(store, [Float64(state_of(k))], merit, 1.0)
+        end
+        numbers = [Int(only(x)) for (name, x) in Erebus._joint_spread_starts(store, 8)]
+        @test length(numbers) == 8 && issorted(numbers; rev=true) && allunique(numbers)
+        @test first(numbers) == 256 && last(numbers) == 32
     end
 
     @testset "Passes spread over the history" begin

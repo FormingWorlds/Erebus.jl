@@ -98,8 +98,8 @@ include("test_helpers.jl")
             @test validate_config(cfg_s) === nothing
             @test isempty(Erebus.compare_restart_configs(SimulationConfig(), cfg_s))
         end
-        # A checkpoint without the field gets the default
-        def = SimulationConfig()
+        # A checkpoint without the field gets the default and keeps its other values
+        def = SimulationConfig(; solver=SolverConfig(; anderson_depth=7))
         old_solver = NamedTuple([
             f => getfield(def.solver, f) for
             f in fieldnames(SolverConfig) if f !== :joint_spread_starts
@@ -108,7 +108,8 @@ include("test_helpers.jl")
             f => (f === :solver ? old_solver : getfield(def, f)) for
             f in fieldnames(SimulationConfig)
         ])
-        @test Erebus._upgrade_reconstructed_config(old).solver.joint_spread_starts == 8
+        upgraded = Erebus._upgrade_reconstructed_config(old).solver
+        @test upgraded.joint_spread_starts == 8 && upgraded.anderson_depth == 7
 
         # Missing file error check
         @test_throws SystemError load_config("nonexistent_path_to_config.toml")
@@ -1123,7 +1124,7 @@ include("test_helpers.jl")
         cmd = `$(Base.julia_cmd()) --project=$(normpath(joinpath(@__DIR__, "..", "tools"))) $(joinpath(@__DIR__, "..", "tools", "check_config_schema.jl")) --check`
         out = read(cmd, String)
         @test occursin("Schema verification passed", out)
-        @test occursin("535 configuration fields", out)
+        @test occursin("536 configuration fields", out)
     end
 
     @testset "Materials config overrides constants in marker initialization" begin
