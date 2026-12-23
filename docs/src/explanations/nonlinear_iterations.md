@@ -275,6 +275,8 @@ It is not the factor by which every error grows.
   Different start passes can lead to different solutions, and the accepted one can be unstable.
 - A yielding node whose viscosity without yielding is above `solver.etamax` cannot return to that viscosity inside the joint solve; `solver.etamax` is its highest value.
   The ordinary pass rejects the result if the stress there is too far below the yield stress for the yield limit.
+- The three starts do not reach every solution.
+  A solve can fail although a solution exists, and the step is then repeated with a shorter time step.
 - The solve removes failures of the iteration only.
   A state without a solution still fails, for example if nodes at `solver.etamin` keep a stress so far above their yield stress that `YERRNOD` stays above `solver.yerrmax`.
 
