@@ -71,6 +71,7 @@ makedocs(;
                 "Spherical Compaction" => "validation/spherical_compaction.md",
                 "Spherical Pressure Diffusion" => "validation/spherical_pressure_diffusion.md",
                 "Spherical Momentum" => "validation/spherical_momentum.md",
+                "Yielding and Fracture Solve" => "validation/yield_fracture_solve.md",
             ],
             "Coupled Planetesimal Physics" => [
                 "Porous Shell" => "validation/porous_shell.md",

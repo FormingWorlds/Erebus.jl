@@ -26,6 +26,7 @@ Pages = [
     "src/simulation/steps/solve_gravity.jl",
     "src/simulation/steps/solve_thermomechanical.jl",
     "src/simulation/steps/solve_stokes_darcy.jl",
+    "src/simulation/steps/joint_yield_fracture.jl",
     "src/simulation/steps/solve_thermal_energy.jl",
     "src/simulation/steps/diffuse_and_update_markers.jl",
     "src/simulation/steps/vent_and_degas.jl",

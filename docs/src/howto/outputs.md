@@ -30,6 +30,26 @@ Each checkpoint file stores:
 
 ---
 
+## Joint Solves in the Telemetry File
+
+`telemetry.csv` holds one row of diagnostics per time step (`telemetrystep`).
+The last 5 columns count the joint solves of the flow, the yield viscosity and the fracture resistance since the row before.
+[Nonlinear Iterations](../explanations/nonlinear_iterations.md#Joint-Solution-of-Flow,-Yield-Viscosity,-and-Fracture-Resistance) explains when such a solve runs.
+
+| Column | Meaning |
+|---|---|
+| `n_joint_solves` | Joint solves, also those that failed |
+| `n_joint_unstable` | Accepted solutions that the ordinary passes would leave (`joint_growth_max` above 1) |
+| `n_joint_partly_open` | Largest number of faces with an overpressure of 0 to 1 % above the tensile strength |
+| `n_joint_tipping` | Largest number of faces whose own feedback from resistance to overpressure is above 1 |
+| `joint_growth_max` | Largest growth factor of an error from pass to pass over the accepted solutions; 0 without one |
+
+All 5 columns are 0 in a step in which the ordinary passes close every solve.
+A row counts the solves of repeated attempts of a step as well.
+A run that restarts into an older telemetry file adds the missing columns and leaves them empty in the old rows.
+
+---
+
 ## Loading Checkpoints in Julia
 
 To read and inspect variables from a saved checkpoint:

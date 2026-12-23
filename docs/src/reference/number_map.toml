@@ -3219,3 +3219,18 @@ test_name = "test_aqueous_isotope_evolution.jl"
 page = "validation/aqueous_isotopes.md"
 number = "2.09"
 test_name = "test_validation_aqueous_isotopes.jl"
+
+[[entry]]
+page = "validation/yield_fracture_solve.md"
+number = "22.057"
+test_name = "test_joint_yield_fracture.jl"
+
+[[entry]]
+page = "validation/yield_fracture_solve.md"
+number = "0.14423794"
+test_name = "test_joint_yield_fracture.jl"
+
+[[entry]]
+page = "validation/yield_fracture_solve.md"
+number = "0.00174195"
+test_name = "test_joint_yield_fracture.jl"
