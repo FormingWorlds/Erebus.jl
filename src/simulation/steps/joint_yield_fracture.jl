@@ -899,7 +899,8 @@ end
 
 Further starts of the joint solve: up to `n` passes spread evenly over all passes since the
 last reset, from new to old. A pass with the same state as a newer one or as a start of
-[`_joint_starts`](@ref) is left out.
+[`_joint_starts`](@ref) is left out, and the nearest pass that is still free takes its
+place.
 
 # Arguments
 - `store`: `JointSolveWorkspace`
@@ -910,15 +911,23 @@ last reset, from new to old. A pass with the same state as a newer one or as a s
 """
 function _joint_spread_starts(store::JointSolveWorkspace, n::Int)
     seen = last.(_joint_starts(store))
-    held = eltype(store.spread)[]
-    for p in reverse(store.spread)
-        any(x -> isequal(x, last(p)), seen) && continue
-        pushfirst!(held, p)
-        push!(seen, last(p))
+    free = Int[]
+    for i in reverse(eachindex(store.spread))
+        x = last(store.spread[i])
+        any(y -> isequal(x, y), seen) && continue
+        push!(free, i)
+        push!(seen, x)
     end
-    m = length(held)
-    picked = m <= n ? held : [held[cld(i * m, n)] for i in 1:n]
-    return [Symbol(:spread_, k) => x for (k, x) in reverse(picked)]
+    picked = free
+    if length(free) > n
+        # Places spread over all held passes, each filled with the nearest free pass
+        picked = map(n:-1:1) do i
+            place = cld(i * length(store.spread), n)
+            return popat!(free, argmin(abs.(free .- place)))
+        end
+        sort!(picked; rev=true)
+    end
+    return [Symbol(:spread_, k) => x for (k, x) in store.spread[picked]]
 end
 
 """

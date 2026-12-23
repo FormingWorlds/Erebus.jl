@@ -229,7 +229,7 @@ Each try takes at most 25 iterations.
 The recent passes can all lie in a region from which the Newton iteration does not reach a solution, while an older pass leads to one.
 If the three starts fail in both ways, the solve therefore tries passes from the whole history of the loop.
 It takes up to `solver.joint_spread_starts` passes (8 by default), spread about evenly, and goes from the newest to the oldest.
-It leaves out a pass with the same state as a start before it.
+It leaves out a pass with the same state as a start before it and takes the nearest other pass in its place.
 Each of them gets one try with the decrease rule and one with full steps.
 A value of 0 switches these further starts off.
 A solve that one of the first three starts closes is the same with and without them.
@@ -237,7 +237,7 @@ A solve that one of the first three starts closes is the same with and without t
 The store for these passes has a fixed size, however long the loop runs.
 It holds every $d$-th pass, with $d = 1$ at the start.
 It can hold twice as many passes as there are further starts.
-When it is full and the next pass comes, it drops every second one and doubles $d$.
+When it is full and the next $d$-th pass comes, it drops every second one and doubles $d$.
 With the default this is at most 16 passes: about 100 MB on a grid of 513 by 513 nodes, next to about 500 MB for the last 80 passes.
 All passes of a loop with 1700 passes would need about 11 GB.
 

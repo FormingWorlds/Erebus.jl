@@ -183,5 +183,5 @@ When you resume from a checkpoint:
   - Restarting a checkpoint with `output.transfer_log_mode = :summary` compacts loaded transfer records per `(step, channel, element)`, and restarting with `:none` clears them.
   - Differences in other physics or solver fields raise a typed `CheckpointError` unless `--force-restart-config` is provided.
   - A different `porosity.model` raises a `CheckpointError` also with `--force-restart-config`, because the dry porosity marker arrays of `henke2012` cannot be added or dropped on restart.
-- The checkpoint stores the configuration as a `SimulationConfig` struct. A field that the checkpoint lacks, because an older version wrote it, gets its default value before the comparison (`metal_partition.dynamic_saturation_caps` gets `false`).
+- The checkpoint stores the configuration as a `SimulationConfig` struct. A field that the checkpoint lacks, because an older version wrote it, gets its default value before the comparison (only `metal_partition.dynamic_saturation_caps` gets `false`, when the checkpoint has a `metal_partition` section without it).
 

@@ -81,7 +81,7 @@ The conditions and the roots are computed in extended precision, so rounding doe
 next to a limit.
 
 # Throws
-- `ArgumentError`: the column does not have 3 solutions
+- `ArgumentError`: the column does not have 3 solutions that differ as `Float64`
 """
 function threshold_face_roots(r_drain, h; kappa)
     r_drain, h, kappa = big(r_drain), big(h), big(kappa)
@@ -97,9 +97,11 @@ function threshold_face_roots(r_drain, h; kappa)
     else
         (NaN, NaN)
     end
-    is_closed && all(r -> 0 < r < 1, roots) ||
+    # The rounded roots must differ too, or a test would count one solution twice
+    all_roots = Float64.((1, roots...))
+    is_closed && all_roots[1] > all_roots[2] > all_roots[3] > 0 ||
         throw(ArgumentError("no 3 solutions for r_drain = $r_drain, h = $h"))
-    return Float64.((1, roots...))
+    return all_roots
 end
 
 """
