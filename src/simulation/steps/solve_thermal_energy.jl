@@ -66,6 +66,18 @@ function _restore_segregation_step_start!(
 end
 
 """
+Whether the gas that exsolves from the silicate melt goes to the pores of the markers.
+
+$(SIGNATURES)
+"""
+function _melt_gas_enters_pores(cfg::SimulationConfig)::Bool
+    return cfg.magma_transport.active &&
+           cfg.magma_transport.exsolution_active &&
+           cfg.volatiles.active &&
+           !cfg.magma_degassing.active
+end
+
+"""
 Restore step-start magma segregation and volatile arrays and apply silicate melt segregation.
 
 $(SIGNATURES)
@@ -100,13 +112,12 @@ function _run_magma_segregation_step!(
     core = state.markers.core
     _sync_step_start_vec!(core.Fm, ws.Fm_step_start)
 
-    exsolve_vols =
-        cfg.magma_transport.exsolution_active &&
-        cfg.volatiles.active &&
-        !cfg.magma_degassing.active
-
-    (exsolve_vols && !cfg.reaction.active) &&
+    exsolve_vols = _melt_gas_enters_pores(cfg)
+    if exsolve_vols && cfg.reaction.active
+        _sync_step_start_vec!(ws.phim_step_start, core.phinewm)
+    elseif exsolve_vols
         _sync_step_start_vec!(core.phim, ws.phim_step_start)
+    end
 
     has_vols = haskey(state.markers.groups, :volatiles)
     F_extract_m = nothing

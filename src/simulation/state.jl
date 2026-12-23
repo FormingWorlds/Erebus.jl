@@ -191,6 +191,7 @@ mutable struct SimulationAccumulators
         vented::Float64,
         to_air::Float64,
         cutoff::Float64,
+        new::Float64,
     }
 end
 
@@ -203,10 +204,11 @@ $(SIGNATURES)
 - `NamedTuple` of masses [kg], or [kg/m] with planar flow: bound and pore water of the rock at
   the `start` and `now` (`NaN` before the first step), and since the start the water `supplied`
   by accreted rock and by gas from melt or organics, `vented` from the pores, passed `to_air`
-  between grid nodes, and added by the porosity limits (`cutoff`)
+  (net flow from grid nodes with pore water to nodes without), and added by the porosity
+  limits (`cutoff`). `new` is the supply of the present step before it is counted
 """
 function zero_water_budget()
-    return (; start=NaN, now=NaN, supplied=0.0, vented=0.0, to_air=0.0, cutoff=0.0)
+    return (; start=NaN, now=NaN, supplied=0.0, vented=0.0, to_air=0.0, cutoff=0.0, new=0.0)
 end
 
 """
@@ -501,6 +503,7 @@ function restore_step_state!(
     acc.rplanet = snapshot.scalars.rplanet_val
     acc.xcenter = snapshot.scalars.xcenter_val
     acc.ycenter = snapshot.scalars.ycenter_val
+    acc.water_budget = (; acc.water_budget..., new=0.0)
     if hasproperty(snapshot.scalars, :max_v_seg_prev)
         acc.max_v_seg_prev = snapshot.scalars.max_v_seg_prev
     end

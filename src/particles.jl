@@ -5467,12 +5467,16 @@ $(SIGNATURES)
 # Arguments
 - `n_rock`: amount of rock of the marker [mol of silicate], or per metre of depth [mol/m]
 - `XWsolid`: molar fraction of hydrated silicate [-]
-- `phi`: porosity [-], below 1
+- `phi`: porosity [-]
 
 # Returns
 - `Float64`: pore volume [m^3], or per metre of depth [m^2]
+
+# Throws
+- `DomainError`: if `phi` is not in [0, 1)
 """
 @inline function marker_pore_volume(n_rock::Float64, XWsolid::Float64, phi::Float64)
+    0.0 <= phi < 1.0 || throw(DomainError(phi, "The porosity must be in [0, 1)"))
     return n_rock * (VDˢ * (1.0 - XWsolid) + VWˢ * XWsolid) * phi / (1.0 - phi)
 end
 
@@ -5907,7 +5911,8 @@ and keeps its rock, so its porosity goes from `phi` to `phi (1 - f) / (1 - phi f
 - Named tuple with `delta_m_vent` [kg/m], `delta_m_vent_2d` [kg/m], `delta_m_vent_3d` [kg], `vented_vols` NamedTuple or nothing, `records::Vector{TransferRecord}`, and `V_cutoff`: pore volume that the limits `phimin` and `phimax` added [m^3], or [m^2] with planar flow
 
 # Throws
-- `ArgumentError`: If `transfer_log_mode` is not one of `:summary`, `:full`, `:none`.
+- `ArgumentError`: If `transfer_log_mode` is not one of `:summary`, `:full`, `:none`, or if
+  `pore_loss` comes without `n_rock_m` or `XWsolidm`.
 - `DimensionMismatch`: If `w3d_m` is provided with length smaller than `marknum`.
 """
 function advance_marker_thermo_porosity_venting!(
@@ -6043,9 +6048,10 @@ function advance_marker_thermo_porosity_venting!(
                     V_pore = marker_pore_volume(n_rock_m[m], XWsolidm[m], phi)
                     phi_new = kept > 0.0 ? phi * kept / (1.0 - phi + phi * kept) : 0.0
                     phim[m] = clamp(phi_new, phimin_val, phimax_val)
-                    th_cutoff[tid] +=
-                        marker_pore_volume(n_rock_m[m], XWsolidm[m], phim[m]) -
-                        V_pore * kept
+                    if !(phimin_val <= phi_new <= phimax_val)
+                        V_limit = marker_pore_volume(n_rock_m[m], XWsolidm[m], phim[m])
+                        th_cutoff[tid] += V_limit - V_pore * kept
+                    end
                     if f_vent > 0.0
                         dm_own = rhofluid_val * V_pore * f_vent
                         dm_pore_2d = if !spherical_flow

@@ -59,7 +59,7 @@ end
     _extend_telemetry_columns!(filepath, header) -> Bool
 
 Give a telemetry file whose header is the first part of `header` the missing columns, with
-empty values in the rows that it holds. The name `M_vent_H2O` in an old header stands for
+empty values at the end of each row that is shorter. The name `M_vent_H2O` in an old header stands for
 `M_vent_H2O_dissolved`. Any other file stays as it is.
 
 # Arguments
@@ -72,12 +72,12 @@ empty values in the rows that it holds. The name `M_vent_H2O` in an old header s
 function _extend_telemetry_columns!(filepath::AbstractString, header::String)::Bool
     old = replace(readline(filepath), ",M_vent_H2O," => ",M_vent_H2O_dissolved,")
     startswith(header, old * ",") || return false
-    padding = ","^(count(==(','), header) - count(==(','), old))
+    n_commas = count(==(','), header)
     partial = tempname(dirname(abspath(filepath)))
     open(partial, "w") do io
         println(io, header)
         for line in Iterators.drop(eachline(filepath), 1)
-            println(io, line, padding)
+            println(io, line, ","^max(0, n_commas - count(==(','), line)))
         end
     end
     mv(partial, filepath; force=true)

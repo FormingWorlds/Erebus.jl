@@ -1,9 +1,12 @@
 # Hydrofracture venting, volatile drainage, and magma ocean degassing step
 
 """
-    vent_and_degas!(state::SimulationState, coords::GridCoordinates, cfg::SimulationConfig; Fm_step_start=nothing)
+    vent_and_degas!(state::SimulationState, coords::GridCoordinates, cfg::SimulationConfig; Fm_step_start=nothing, phi_before_melt=nothing)
 
-Advance marker thermal state, porosity compaction, hydrofracture venting, and magma ocean volatile degassing.
+Advance marker thermal state, pore water flow, hydrofracture venting, and magma ocean volatile degassing.
+
+`Fm_step_start` is the melt fraction of the markers at the start of the step [-], and
+`phi_before_melt` their porosity before gas from melt entered the pores [-].
 
 # Mutates:
 - `state.markers.groups.porosity` (if `porosity.model = :henke2012`)
@@ -31,6 +34,7 @@ function vent_and_degas!(
     coords::GridCoordinates,
     cfg::SimulationConfig;
     Fm_step_start=nothing,
+    phi_before_melt::Union{Nothing,Vector{Float64}}=nothing,
 )
     marknum = length(state.markers)
     if marknum == 0
@@ -91,7 +95,7 @@ function vent_and_degas!(
     S_vent_grid = grids.S_vent_grid
 
     pore_water = has_pore_water(markers)
-    pore_water && _count_reaction_water!(acc, markers.core, cfg)
+    pore_water && _count_reaction_water!(acc, markers.core, cfg, phi_before_melt)
 
     # Advance thermal state and pore water
     XWsolidm0 .= XWsolidm
@@ -284,13 +288,17 @@ function vent_and_degas!(
 end
 
 """
-Stop the run if the water of the rock changed by `change` [kg] without a source.
+Stop the run if the water of the rock changed without a source.
 
 $(SIGNATURES)
 
+# Arguments
+- `change`: change that no source and no exit explains [kg]
+- `total`: water of the rock and water that the step moved [kg]
+- `place`: part of the step, named in the message
+
 # Throws
-- `ErrorException`: if `abs(change)` exceeds 1e-10 of `total`, the sum of the water of the rock
-  and of the water that the step moved [kg]
+- `ErrorException`: if `abs(change)` exceeds 1e-10 of `total`
 """
 function _check_water_change(change::Float64, total::Float64, place::String)::Nothing
     abs(change) <= 1.0e-10 * total && return nothing
@@ -301,57 +309,101 @@ function _check_water_change(change::Float64, total::Float64, place::String)::No
 end
 
 """
+Add the change of the water of the rock since `before` [kg] to the new water of this step.
+
+$(SIGNATURES)
+
+Each process that brings water calls it after it changed the markers.
+
+# Arguments
+- `acc`: simulation accumulators, updated in place
+- `core`: core marker arrays with the porosity and composition before the reaction
+- `before`: water of the rock before the process [kg]
+"""
+function _count_new_water!(
+    acc::SimulationAccumulators, core::CoreGroup, before::Float64
+)::Nothing
+    wb = acc.water_budget
+    change = rock_water_mass(core, core.XWsolidm0, core.phim) - before
+    acc.water_budget = (; wb..., new=wb.new + change)
+    return nothing
+end
+
+"""
+Mass of the water that the porosity limits add to a reaction step (negative if they take it).
+
+$(SIGNATURES)
+
+The water of a marker before the step and its new composition give the pore volume that the
+reaction leaves. Where it lies outside the limits, the difference to the limit counts.
+
+# Arguments
+- `core`: core marker arrays with the composition before and after the reaction
+- `phi0`: porosity of the markers before the reaction [-]
+
+# Returns
+- `Float64`: water mass [kg], or per metre of depth [kg/m] with planar flow
+"""
+function _reaction_cutoff(core::CoreGroup, phi0::AbstractVector{Float64})::Float64
+    volume = 0.0
+    @inbounds for m in eachindex(core.tm)
+        core.tm[m] < 3 || continue
+        n, X0, X1 = core.n_rock_m[m], core.XWsolidm0[m], core.XWsolidm[m]
+        V_free = marker_pore_volume(n, X0, phi0[m]) + n * (X0 - X1) * VH₂Oᶠ
+        V_least = marker_pore_volume(n, X1, min(phimin, phi0[m]))
+        V_most = marker_pore_volume(n, X1, max(phimax, phi0[m]))
+        volume += clamp(V_free, V_least, V_most) - V_free
+    end
+    return volume * MH₂O / VH₂Oᶠ
+end
+
+"""
 Count the water that came into the rock since the last step, and check that the reaction kept it.
 
 $(SIGNATURES)
 
 `acc.water_budget` ([`zero_water_budget`](@ref)) counts new water as `supplied`. Only accretion,
-gas from melt and pyrolysis bring new water. The reaction moves water between the solid and the
-pores of a marker; it changes the sum only where the new porosity is at its limit, and this
-change goes to `cutoff`. Gas from melt can enter the new porosity after the reaction, and is
-then counted here too.
+gas from melt and pyrolysis bring new water, and each one reports the change that it made. The
+reaction moves water between the solid and the pores of a marker; it changes the sum only where
+a porosity limit acts, and this change goes to `cutoff`.
 
 # Arguments
 - `acc`: simulation accumulators, updated in place
 - `core`: core marker arrays with the porosity and composition before and after the reaction
 - `cfg`: simulation configuration
+- `phi_before_melt`: porosity of the markers before gas from melt entered the pores [-]; it is
+  read where the melt gives off gas, and `nothing` then stands for a step without this gas
 
 # Throws
 - `ErrorException`: if water appeared or disappeared in another way
 """
 function _count_reaction_water!(
-    acc::SimulationAccumulators, core::CoreGroup, cfg::SimulationConfig
+    acc::SimulationAccumulators,
+    core::CoreGroup,
+    cfg::SimulationConfig,
+    phi_before_melt::Union{Nothing,Vector{Float64}}=nothing,
 )::Nothing
-    wb = acc.water_budget
-    before = rock_water_mass(core, core.XWsolidm0, core.phim)
-    if isnan(wb.now)
-        wb = (; wb..., start=before, now=before)
-    end
-    new_water = before - wb.now
-    melt_gas = cfg.volatiles.active && !cfg.magma_degassing.active
-    has_source =
-        melt_gas ||
-        cfg.accretion.active ||
-        (cfg.refractory.active && cfg.refractory.kinetics_active)
-    has_source || _check_water_change(new_water, before, "a step without a water source")
+    melt_gas = _melt_gas_enters_pores(cfg) && phi_before_melt !== nothing
+    phi1 = melt_gas ? phi_before_melt : core.phinewm
+    # Without a reaction the gas is already in both porosity arrays
+    phi0 = melt_gas && !cfg.reaction.active ? phi_before_melt : core.phim
 
-    cutoff = 0.0
-    @inbounds for m in eachindex(core.tm)
-        (core.tm[m] < 3 && !(phimin < core.phinewm[m] < phimax)) || continue
-        n, X0, X1 = core.n_rock_m[m], core.XWsolidm0[m], core.XWsolidm[m]
-        V0 = marker_pore_volume(n, X0, core.phim[m])
-        V1 = marker_pore_volume(n, X1, core.phinewm[m])
-        cutoff += MH₂O * (n * (X1 - X0) + (V1 - V0) / VH₂Oᶠ)
+    before = rock_water_mass(core, core.XWsolidm0, phi0)
+    wb = acc.water_budget
+    if isnan(wb.now)
+        wb = (; wb..., start=before - wb.new, now=before - wb.new)
     end
-    after = rock_water_mass(core, core.XWsolidm, core.phinewm)
-    reacted = after - before - cutoff
-    if melt_gas
-        new_water += reacted
-    else
-        _check_water_change(reacted, before, "the reaction")
-    end
+    _check_water_change(before - wb.now - wb.new, before, "a step without a water source")
+    cutoff = _reaction_cutoff(core, phi0)
+    reacted = rock_water_mass(core, core.XWsolidm, phi1)
+    _check_water_change(reacted - before - cutoff, before, "the reaction")
+    now = rock_water_mass(core, core.XWsolidm, core.phinewm)
     acc.water_budget = (;
-        wb..., now=after, supplied=wb.supplied + new_water, cutoff=wb.cutoff + cutoff
+        wb...,
+        now=now,
+        supplied=wb.supplied + wb.new + now - reacted,
+        cutoff=wb.cutoff + cutoff,
+        new=0.0,
     )
     return nothing
 end

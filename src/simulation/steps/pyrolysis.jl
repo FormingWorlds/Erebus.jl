@@ -18,6 +18,7 @@ function update_pyrolysis!(
     vols = get(state.markers.groups, :volatiles, nothing)
     dhp_p = zeros(Float64, coords.Ny1, coords.Nx1)
     phim_target = cfg.reaction.active ? core.phinewm : core.phim
+    water = rock_water_mass(core, core.XWsolidm0, core.phim)
     update_marker_pyrolysis!(
         core.tkm,
         state.dt,
@@ -44,6 +45,7 @@ function update_pyrolysis!(
         X_graphite_m=(vols !== nothing ? vols.X_graphite_m : nothing),
     )
     copyto!(cfg.reaction.active ? core.phim : core.phinewm, phim_target)
+    _count_new_water!(state.accumulators, core, water)
     state.grids.DHP .+= dhp_p
     return dhp_p
 end

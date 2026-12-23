@@ -2083,14 +2083,14 @@ continuity rows.
 end
 
 """
-Compute porosity coefficient Aϕ = Dln[(1-ϕ)/ϕ]/Dt, the net loss of pore volume of a cell
+Compute the porosity coefficient Aϕ, the net loss rate of the pore water of a cell per porosity
 
 $(SIGNATURES)
 
 The rock of a cell keeps its volume, so Aϕ is the divergence of the Darcy flux less the water
 `DQPF` that the reaction frees in the same step, per porosity. The time step limit uses it.
-The vents have their own limit and are not in it: in a cell with an open vent only a net
-outflow counts, because the vent takes the water that flows in.
+The vents have their own limit, so their rate `S_vent` only offsets water that flows into the
+cell. A node without pores gets 0.
 
 # Arguments
 - `APHI`: porosity coefficient at P nodes [1/s], updated in place
@@ -2122,7 +2122,8 @@ function compute_Aϕ!(
     @inbounds for j in 2:coords.Nx, i in 2:coords.Ny
         loss = _darcy_divergence(qxD, qyD, i, j, coords, spherical_flow, xcenter, ycenter)
         DQPF === nothing || (loss -= DQPF[i, j])
-        APHI[i, j] = ifelse(S_vent[i, j] > 0.0, max(0.0, loss), loss) / PHI[i, j]
+        loss = max(loss, min(0.0, loss + S_vent[i, j]))
+        APHI[i, j] = PHI[i, j] > 0.0 ? loss / PHI[i, j] : 0.0
         i == 2 && j == 2 || (aphimax = max(aphimax, abs(APHI[i, j])))
     end
     return aphimax

@@ -4,8 +4,8 @@
 Foundational marker arrays present in all planetesimal simulations.
 
 `n_rock_m` is the amount of rock that a marker stands for: moles of silicate, or moles per
-metre of depth without `geometry.spherical_flow`. It stays constant; air has 0
-([`fill_rock_amounts!`](@ref)).
+metre of depth without `geometry.spherical_flow`; air has 0 ([`fill_rock_amounts!`](@ref)).
+It changes only where [`replenish_markers!`](@ref) gives half of it to a new marker.
 """
 struct CoreGroup
     xm::Vector{Float64}
@@ -346,7 +346,7 @@ end
 
 Return `false` when the dry porosity group exists (`porosity.model = :henke2012`), else
 `true`. With the group the pores hold no fluid: the water porosity of rock stays at
-`poroelasticity.phimin`, so the compaction rate `APHI`, its time step limit and the heat
+`poroelasticity.phimin`, so the loss rate `APHI`, its time step limit and the heat
 that pore water carries act on nothing.
 
 # Arguments

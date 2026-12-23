@@ -104,6 +104,7 @@ Advance planetesimal accretion boundary, update marker inventory and mass accumu
 - `state.markers.core.phim`
 - `state.markers.core.XWsolidm`
 - `state.markers.core.n_rock_m`
+- `state.accumulators.water_budget`
 """
 function accrete!(
     state::SimulationState, coords::GridCoordinates, cfg::SimulationConfig
@@ -177,6 +178,7 @@ function accrete!(
             nothing
         end
 
+        water = rock_water_mass(markers.core, markers.core.XWsolidm0, markers.core.phim)
         advance_accretion_boundary!(
             rplanet_val,
             dR_acc,
@@ -202,6 +204,7 @@ function accrete!(
             xcenter=acc.xcenter,
             ycenter=acc.ycenter,
         )
+        _count_new_water!(acc, markers.core, water)
 
         acc.rplanet += dR_acc
         acc.M_planet_val += dM_acc
@@ -305,6 +308,7 @@ function reconcile_accretion_timestep!(
     n_check = min(length(state.markers), length(snapshot.markers))
     core = state.markers.core
     snap_core = snapshot.markers.core
+    water = rock_water_mass(core, core.XWsolidm0, core.phim)
     for m in 1:n_check
         if @inbounds(snap_core.tm[m]) == 3 && @inbounds(core.tm[m]) == 2
             dx_m = @inbounds(core.xm[m]) - xc
@@ -314,6 +318,7 @@ function reconcile_accretion_timestep!(
             end
         end
     end
+    _count_new_water!(state.accumulators, core, water)
 
     state.accumulators.rplanet = rplanet_new
     state.accumulators.M_planet_val = M_planet_0 + dM_acc

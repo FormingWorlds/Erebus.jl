@@ -755,8 +755,15 @@ end
 """
     _update_pore_loss_rate!(state, coords, cfg) -> Float64
 
-Set `state.grids.APHI` [1/s] from the solved fluxes with [`compute_Aϕ!`](@ref) and return its
-largest absolute value.
+Set `state.grids.APHI` [1/s] from the solved fluxes with [`compute_Aϕ!`](@ref).
+
+# Arguments
+- `state`: simulation state with the solved Darcy fluxes and the vent rate
+- `coords`: grid coordinates
+- `cfg`: simulation configuration
+
+# Returns
+- `Float64`: largest absolute value of `APHI` [1/s]
 """
 function _update_pore_loss_rate!(state, coords, cfg)::Float64
     g = state.grids
@@ -781,7 +788,7 @@ $(SIGNATURES)
 
 Without pore water (`has_pore_water` false, `porosity.model = :henke2012`) the solve holds
 no water (`assemble_and_solve_hydromechanical!`): `pf = pr` and the Darcy fluxes are 0.
-The compaction rate `APHI` is still computed on the grid, but it moves no marker. The
+The loss rate `APHI` of the pore water is still computed on the grid, but it moves no marker. The
 time step then has no `aphimax` and no fluid heat limit,
 its fluid displacement limit takes the solid velocities `vx`, `vy` instead of `vxf`,
 `vyf` and the solid limit `time.dxymax` instead of `time.dxymax_fluid`, and the returned
@@ -791,7 +798,8 @@ fractured (`_cell_fractured`).
 
 The vent rate `S_vent_grid` becomes the sink of the solved row (`_set_solved_venting_rate!`).
 Among the first 5 passes, a pass that had to cut this rate by more than 1e-6 of a cell volume
-asks for another one.
+asks for another one. A cut that is left after them stays in the step: the markers and the vent
+counter take the cut rate, so the water sum closes, but the pressures belong to the uncut rate.
 """
 function postprocess_hydromechanical_solution!(
     state::SimulationState,

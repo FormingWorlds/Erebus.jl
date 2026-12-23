@@ -613,7 +613,11 @@ function simulation_loop(
 
                 # Stage 8: Fluid Venting & Atmosphere
                 vent_res = vent_and_degas!(
-                    state, coords_ref[], cfg; Fm_step_start=ws.Fm_step_start
+                    state,
+                    coords_ref[],
+                    cfg;
+                    Fm_step_start=ws.Fm_step_start,
+                    phi_before_melt=ws.phim_step_start,
                 )
                 evolve_atmosphere!(state, coords_ref[], cfg; vent_degas_result=vent_res)
 
