@@ -778,6 +778,8 @@ end
         ic_dt, jc_dt = 9, 10
         fill!(ws.S, 0.0)
         ws.S[6 * ((jc_dt - 1) * c_sf.Ny1 + ic_dt - 1) + 4] = -2.5e-4
+        # Large pores, so that the flow of the pore water does not limit the time step
+        fill!(g.PHI, 1.0e3)
         fill!(g.PHIX, 1.0)
         fill!(g.PHIY, 1.0)
         fill!(g.RHOCP, 1.0e5)

@@ -733,10 +733,38 @@ include("test_helpers.jl")
                 spherical_flow=spherical,
                 xcenter=co.xcenter,
                 ycenter=co.ycenter,
+                S_vent=zeros(Ny1, Nx1),
             )
             @test all(isapprox.(APHI[inner] .* PHI[inner], sgn * n_dim * c; rtol=1.0e-10))
             @test isapprox(aphimax, n_dim * c / phi_least; rtol=1.0e-10)
             @test abs(APHI[2, 2]) > 10.0 * aphimax
+        end
+
+        @testset "only the net loss of pore volume counts" begin
+            S_vent = zeros(Ny1, Nx1)
+            S_vent[5, 6] = 1.0e-20
+            # Loss of the vent cell (5, 6) and of the closed cell (6, 6)
+            function loss(sgn; DQPF=nothing)
+                Erebus.compute_Aϕ!(
+                    APHI,
+                    PHI,
+                    qx(sgn),
+                    qy(sgn);
+                    coords=co,
+                    spherical_flow=false,
+                    xcenter=co.xcenter,
+                    ycenter=co.ycenter,
+                    S_vent=S_vent,
+                    DQPF=DQPF,
+                )
+                return [APHI[5, 6] * PHI[5, 6], APHI[6, 6] * PHI[6, 6]]
+            end
+            @test isapprox(loss(1.0), [2.0, 2.0] .* c; rtol=1.0e-10)
+            # The vent takes the inflow of its cell
+            @test isapprox(loss(-1.0), [0.0, -2.0] .* c; rtol=1.0e-10)
+            # Water that the reaction frees and the flow carries away changes no porosity
+            freed = fill(2.0 * c, Ny1, Nx1)
+            @test isapprox(loss(1.0; DQPF=freed), [0.0, 0.0]; atol=1.0e-10 * c)
         end
     end
 

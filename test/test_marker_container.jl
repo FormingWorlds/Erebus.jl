@@ -6,7 +6,7 @@ make_test_coordinates(Nx=33, Ny=33) = default_grid_coordinates()
 
 @testset "Marker Container Architecture" begin
     @testset "Authoritative Field Set Equality" begin
-        # 69 authoritative field names per PR 3c specification
+        # The fields of all marker groups
         expected_fields = Set([
             :F_extract_m,
             :Fm,
@@ -75,6 +75,7 @@ make_test_coordinates(Nx=33, Ny=33) = default_grid_coordinates()
             :tkm,
             :tkm_rhocptotalm,
             :tm,
+            :n_rock_m,
             :w3d_m,
             :xm,
             :ym,
@@ -100,7 +101,7 @@ make_test_coordinates(Nx=33, Ny=33) = default_grid_coordinates()
 
         container_fields = Set(all_marker_array_names(markers))
         @test container_fields == expected_fields
-        @test length(container_fields) == 70
+        @test length(container_fields) == 71
     end
 
     @testset "Deep Copy Isolation" begin

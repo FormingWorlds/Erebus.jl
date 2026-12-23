@@ -1047,11 +1047,16 @@ end
         state_one, coords, cfg_one = create_mock_simulation_state(;
             marknum=1, r_marker=1000.0, tm_val=1, phi_val=0.1, tkm_val=500.0
         )
-        state_one.markers.core.phinewm[1] = 0.15
+        # A reaction that binds 0.02 mol of the pore water per mole of silicate
+        pores = Erebus.marker_pore_volume(1.0, 0.03, 0.1) - 0.02 * Erebus.VH₂Oᶠ
+        phi_new = pores / (pores + Erebus.marker_pore_volume(1.0, 0.05, 0.5))
+        state_one.markers.core.XWsolidm0[1] = 0.03
         state_one.markers.core.XWsolidm[1] = 0.05
+        state_one.markers.core.phinewm[1] = phi_new
         state_one_copy = copy(state_one)
         res_one = vent_and_degas!(state_one, coords, cfg_one)
-        @test isapprox(state_one.markers.core.phim[1], 0.15; rtol=1e-12)
+        @test 0.09 < phi_new < 0.1
+        @test isapprox(state_one.markers.core.phim[1], phi_new; rtol=1e-12)
         @test isapprox(state_one.markers.core.XWsolidm0[1], 0.05; rtol=1e-12)
         @test isequal(state_one.grids.RHO, state_one_copy.grids.RHO)
         @test isequal(state_one.accumulators.rplanet, state_one_copy.accumulators.rplanet)
