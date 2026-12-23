@@ -5523,6 +5523,9 @@ Mass of the bound water and the pore water of all rock markers.
 
 $(SIGNATURES)
 
+The sum is compensated. A plain sum drifts with the number of markers, and the change of the
+water in 1 step is compared with 1e-10 of this sum.
+
 # Arguments
 - `core`: core marker arrays
 - `XWsolidm`: molar fraction of hydrated silicate of the markers [-]
@@ -5534,11 +5537,16 @@ $(SIGNATURES)
 function rock_water_mass(
     core::CoreGroup, XWsolidm::AbstractVector{Float64}, phim::AbstractVector{Float64}
 )
-    moles = 0.0
+    moles = rest = 0.0
     @inbounds for m in eachindex(core.tm)
         core.tm[m] < 3 || continue
         n = core.n_rock_m[m]
-        moles += n * XWsolidm[m] + marker_pore_volume(n, XWsolidm[m], phim[m]) / VH₂Oᶠ
+        water = n * XWsolidm[m] + marker_pore_volume(n, XWsolidm[m], phim[m]) / VH₂Oᶠ
+        # Kahan sum: `rest` is the rounding error of the last addition
+        water -= rest
+        total = moles + water
+        rest = (total - moles) - water
+        moles = total
     end
     return moles * MH₂O
 end

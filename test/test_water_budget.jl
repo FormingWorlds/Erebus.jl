@@ -219,7 +219,9 @@ end
     # A plain sum of equal terms drifts with the number of markers, 1e-10 at 6 million of them
     @testset "the water of equal markers adds up without a rounding error, X = $X" for (
         X, phi
-    ) in ((0.3, 0.2), (0.85, 0.03))
+    ) in (
+        (0.3, 0.2), (0.85, 0.03)
+    )
         core = wb_state(; spherical=false).state.markers.core
         core.n_rock_m .= 0.7
         core.XWsolidm .= X
