@@ -173,7 +173,7 @@ This check fails if $^{26}$Al timing fails to separate early volatile-depleted b
 Eighteen stored case entries (`16` distinct 2-D simulations, with `grid_nx65` shared at $t_{\text{form}} = 0.35$ Myr and $R_p = 50$ km) in `benchmarks/records/volatile_transport_suite.toml` span three parameter sweeps:
 
 - magma-ocean sweep over $t_{\text{form}} \in \{0.20, 0.27, 0.35, 0.42, 2.50\}$ Myr ($R_p = 50$ km), tracking retained hydrogen $f_{\text{retained,H}}$ and core carbon $f_{\text{core,C}}$;
-- hydrous chondrite sweep over $t_{\text{form}} \in \{1.10, 1.35, 1.65, 2.10, 3.00\}$ Myr ($R_p = 50$ km), tracking phyllosilicate-bound serpentine water fraction $f_{\text{bound,H}_2\text{O}} = M_{\text{bound}} / M_{\text{bound},0}$, final central temperature $T_{\text{centre}}$, and subgrid-projection water drift;
+- hydrous chondrite sweep over $t_{\text{form}} \in \{1.10, 1.35, 1.65, 2.10, 3.00\}$ Myr ($R_p = 50$ km), tracking phyllosilicate-bound serpentine water fraction $f_{\text{bound,H}_2\text{O}} = M_{\text{bound}} / M_{\text{bound},0}$, final central temperature $T_{\text{centre}}$, and the drift of the 3-D water sum (bound, pore, atmosphere, space);
 - body-radius sweep over $R_p \in \{35, 50, 150, 300\}$ km at $t_{\text{form}} = 0.35$ Myr, tracking escaped fraction `esc_frac_total`.
 
 **How we know the right answer.**
@@ -212,8 +212,9 @@ A pass: retained and bound fractions rise monotonically with $t_{\text{form}}$ i
 **Known limit.**
 Both formation-time sweeps use instantaneous accretion at fixed radius $R_p = 50$ km (`accretion.active = false`) to isolate $^{26}$Al decay power from continuous growth.
 Near the onset of silicate melting ($t_{\text{form}} = 0.42$ Myr), a one-cell ($\Delta x \approx 2.19$ km at `Nx = 65`) step in outer solidus radius $r_{\text{melt}} \approx 0.78 R_p$ shifts unmelted shell volume by $3 (r_{\text{melt}} / R_p)^2 (\Delta x / R_p) \approx 0.080$, setting the `0.070` tolerance on $f_{\text{retained,H}}$ (the discrepancy drops to `0.014` at `Nx = 129`).
-In sub-solidus hydrous runs, both the 2-D surface clamp and the 1-D solver drain only the outer shell while interior dehydrated water stays in pores, and marker-grid porosity projection causes up to `4.5e-3` four-reservoir water drift (`<= 6.0e-3` limit).
-Because that projection drift exceeds the `~9e-4` surface-vented fraction, this sweep validates phyllosilicate dehydration ($f_{\text{bound,H}_2\text{O}}$) and central thermal buffering ($T_{\text{centre}}$) rather than trace venting flux.
+In sub-solidus hydrous runs, the 2-D vents and the 1-D surface clamp drain only the outer shell, while the water from dehydration in the interior stays in the pores.
+This shell is 1 grid cell or 1 radial shell thick, so the vented mass depends on the resolution.
+The sweep therefore validates phyllosilicate dehydration ($f_{\text{bound,H}_2\text{O}}$) and central thermal buffering ($T_{\text{centre}}$), not the vented mass.
 At cold late formation times ($t_{\text{form}} = 2.50$ Myr in the magma-ocean sweep and $t_{\text{form}} \ge 2.10$ Myr in the hydrous sweep), both solvers stay below reaction thresholds (`1.0` retention and `0.0` core carbon, checked with `atol = 1.0e-3`).
 
 !!! details "Test details"
@@ -273,7 +274,7 @@ In 2-D `vent_and_degas`, magma-ocean degassing calls `solve_magma_ocean_volatile
 - Dynamic mantle oxygen-fugacity evolution (`redox.active = false`) is off here so 1-D and 2-D runs share a fixed $\Delta\text{IW}$ buffer, and `dO_buffer` acts as an unbounded rock oxygen reservoir (`Fe/FeO`) rather than tracking finite `FeO` depletion.
 - Multi-band radiative transfer (`atmosphere.mode = :isothermal`) and stellar XUV blow-off (`escape.xuv_driven = false`) are off to isolate solubility and crossover escape.
 - Kinetic magma bubble rise (`magma_degassing.mode = :equilibrium`) is omitted in favour of instantaneous melt-atmosphere equilibrium in the molten outer shell, where `vent_and_degas` always applies CCO graphite saturation (`graphite_saturation = true`; [French, 1966](../reference/bibliography.md#Thermodynamics,-Redox-Buffers,-and-Gas-Speciation)).
-- Sub-solidus Darcy venting (`venting.mode = :darcy_sink`) clamps compaction non-negative on surface cells, so surface drainage vents the outer skin while interior dehydrated water stays in marker pores.
+- Sub-solidus Darcy venting (`venting.mode = :darcy_sink`) takes at most the pore water of a surface cell in 1 step, so the vents drain the outer skin while water from dehydration in the interior stays in the pores of the markers.
 
 ---
 

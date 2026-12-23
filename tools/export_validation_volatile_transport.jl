@@ -104,7 +104,7 @@ function metric_description(id::AbstractString)::String
     startswith(id, "hyd_f_bound_H2O_") &&
         return "Retained phyllosilicate-bound water fraction in the serpentine dehydration sweep (Nx=$(nx))"
     startswith(id, "hyd_water_drift_") &&
-        return "Relative 3-D subgrid-projection water drift in the hydrous venting sweep (Nx=$(nx))"
+        return "Relative drift of the 3-D water sum in the hydrous venting sweep (Nx=$(nx))"
     startswith(id, "esc_frac_total_nx") &&
         return "Escaped fraction of total outgassed volatile mass against 1-D reference (Nx=$(nx))"
     startswith(id, "esc_frac_total_") &&

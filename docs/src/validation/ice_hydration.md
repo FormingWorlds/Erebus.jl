@@ -116,7 +116,7 @@ A pass means the orange diamonds step down at the solid blue fronts within `1.25
 
 **Known limit.**
 The `0.25` km unmelted crust (`49.59` to `49.85` km) is thinner than one `1875` m cell at `Nx = 65`, though fixed outer P-nodes keep near-surface markers frozen ($X_W = 0$).
-Stoichiometric 3-D water inventory drifts by $1.1 \times 10^{-4}$ to $1.9 \times 10^{-4}$ in the recorded runs (`<= 2.5e-4`), consistent with the $10^{-4}$ composition clamp checked in Case 5.
+Stoichiometric 3-D water inventory drifts by $2.6 \times 10^{-6}$ to $5.1 \times 10^{-6}$ in the recorded runs (`<= 2.5e-4`).
 Because step $210$ has already finished interior ice melting, active-band ice enthalpy balance is checked in Case 4.
 
 !!! details "Test details"
