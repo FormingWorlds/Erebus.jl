@@ -35,7 +35,7 @@ using JLD2
             @test length(lines) == 2
 
             header_cols = split(lines[1], ",")
-            @test length(header_cols) == 23
+            @test length(header_cols) == 24
             @test header_cols[1] == "step"
             @test header_cols[2] == "time_Ma"
             @test header_cols[10] == "M_outgassed_total"
@@ -43,8 +43,9 @@ using JLD2
             @test header_cols[16] == "dt_aphimax_max"
             @test header_cols[17] == "n_flips_last"
             @test header_cols[18] == "n_flips_total"
-            @test header_cols[19:23] == [
+            @test header_cols[19:24] == [
                 "n_joint_solves",
+                "n_joint_failed",
                 "n_joint_unstable",
                 "n_joint_partly_open",
                 "n_joint_tipping",
