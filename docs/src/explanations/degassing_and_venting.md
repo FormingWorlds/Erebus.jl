@@ -167,17 +167,21 @@ Two surface boundary regimes control how that fluid escapes:
 
 When cryogenic ice sealing is active, subfreezing surface temperatures freeze rising water into pore throats and reduce boundary permeability exponentially below `venting.t_freeze` (273.15 K by default, or $\min(T_\mathrm{freeze}, T_\mathrm{liq})$ when `thermodynamics.brine_freezing_active = true`; see [Saline-Brine Freezing-Point Depression](hydration_and_hydrothermal.md#Saline-Brine-Freezing-Point-Depression-and-Alkaline-Pore-Fluids)) unless a hydrofracture breaks the lid open.
 At the surface, the vent pressure cannot fall below either the ambient nebular pressure or the local ice-sublimation vapor pressure.
-This cold-trap back-pressure $P_\mathrm{vent}$ opposes outward drainage and sets the volumetric venting rate $S_\mathrm{vent}$ in $\text{s}^{-1}$:
+This cold-trap back-pressure $P_\mathrm{vent}$ opposes outward drainage.
+The venting rate $S_\mathrm{vent}$ of a grid cell, in $\text{s}^{-1}$, is the volume of water that leaves per cell volume and time.
+It is the sum over the open rock-air faces of the cell, and it stays between 0 and the pore water that the cell holds above the minimum porosity:
 
-$$S_\mathrm{vent} = \theta\max\!\left(0,\,C_\mathrm{face}(P_f - P_\mathrm{vent})\right)$$
+$$S_\mathrm{vent} = \min\!\left(\max\!\left(0,\,\sum_\mathrm{faces}\theta\, C_\mathrm{face}(P_f - P_\mathrm{vent})\right),\,\frac{\max(0,\,\phi - \phi_{\min})}{\Delta t}\right)$$
 
-Here $P_f$ is the interior pore-fluid pressure in Pa, $C_\mathrm{face}$ is the rock-air face hydraulic conductance in $\text{Pa}^{-1}\text{s}^{-1}$, and $\theta \in [0, 1]$ is a single-step drainage limiter that prevents a cell from venting more pore water than it currently holds above minimum porosity.
+Here $P_f$ is the pore-fluid pressure of the cell in Pa, $C_\mathrm{face}$ is the hydraulic conductance of a face in $\text{Pa}^{-1}\text{s}^{-1}$, $\phi$ is the porosity of the cell at the start of the step, and $\phi_{\min}$ is `poroelasticity.phimin`.
+The factor $\theta \in [0, 1]$ applies the same upper limit when the solver assembles the pressure equation, with the pressure of the pass before.
 The pressure equation, the markers and the counter of the vented water use the same rate, with the solved pressure $P_f$.
 A rate below 0 or above the pore water of the cell is cut to this range, and the solver then repeats the pass; the details below give the limits of this repetition.
 
 !!! details "Ice-sealing permeability, Clausius-Clapeyron cold trap, and conductance formulas"
     In `src/physics/disk_venting.jl` and `src/numerics/thermal.jl` (`venting.active = false` by default; `venting.mode = :darcy_sink` or `:hydrofracture_gated`, where hydrofracture opens when Terzaghi pressure $P_t - P_f < -\sigma_t$), `venting.ice_sealing = true` reduces boundary permeability $k_v$ (`1e-11 m^2`) below $T_\mathrm{freeze} = 273.15\;\text{K}$ (`dt_seal = 10.0 K`, floor ratio $r_{\min} = 10^{-6}$) to $k_\mathrm{eff}(T) = k_v[(1 - r_{\min})\exp(-(T_\mathrm{freeze} - T)/\Delta T_\mathrm{seal}) + r_{\min}]$.
     Face conductance is $C_\mathrm{face} = (k_\mathrm{face}/(\eta_f \Delta^2))\,c_\mathrm{factor}\,m_F$ (`venting.conductance_factor = 1.0`, spherical area weight $m_F$), limited by $\theta = \min(1, \max(0, \phi - \phi_{\min})/(\Delta t\,S_{\mathrm{darcy,tot}}))$.
+    Here $\Delta$ is the grid spacing in m, and $S_{\mathrm{darcy,tot}}$ in $\text{s}^{-1}$ is the sum of $C_\mathrm{face}(P_f - P_\mathrm{vent})$ over the open faces of the cell, with the pressure of the pass before.
 
     Cold-trap pressure (`compute_venting_pressure`) evaluates $P_\mathrm{vent} = \max(P_\mathrm{amb}, \min(P_\mathrm{sat}(T_\mathrm{surf}), P_\mathrm{triple}))$, returning $P_\mathrm{amb}$ for supercritical hyper-volatiles ($\mathrm{H_2, N_2, CO, CH_4}$).
     For `:H2O`, $P_\mathrm{sat}$ follows Clausius-Clapeyron ice sublimation below the triple point ($T_0 = 273.16\;\text{K}$, $P_0 = 611.66\;\text{Pa}$, $L_\mathrm{sub} = 2.83\times 10^6\;\text{J/kg}$, $R_v = 461.5\;\text{J/(kg}\cdot\text{K)}$) and [Buck (1981)](../reference/bibliography.md#Thermodynamics,-Redox-Buffers,-and-Gas-Speciation) above it.
@@ -196,7 +200,7 @@ Any carbon exceeding the surface graphite saturation ceiling accumulates in the 
     Rock markers (`tm < 3`) lose the vented water together with the water of the Darcy flow in one step per amount of rock ([Governing Equations](governing_equations.md#Pore-Water-of-the-Rock-Markers-and-the-Water-Budget)).
     The rate $S_\mathrm{vent}$ takes $C_\mathrm{face}$ and $\theta$ from the last assembly of the pressure equation and $P_f$ from its solution, with the limits $0 \le S_\mathrm{vent} \Delta t \le \max(0, \phi - \phi_{\min})$ (`_set_solved_venting_rate!`).
     Here $\phi$ is the porosity of the cell, $\phi_{\min}$ the limit `poroelasticity.phimin`, and $\rho_f$ the density of the pore water in $\text{kg/m}^3$.
-    If a limit cuts more than $10^{-6}$ of a cell volume in one of the first 5 passes of the plastic loop, the loop makes another pass.
+    If a limit cuts more than $10^{-6}$ of a cell volume in one of the passes 1 to 4 of the plastic loop, the loop makes another pass.
     A cut that is left after pass 5, or after `solver.max_plastic_iterations` passes if this is smaller, stays in the step.
     The markers and the counter then take the cut rate, so the water budget still closes, while the solved pressures belong to the rate before the cut.
     `M_vent_total` counts the vented pore water in kg, over the ring length $2 r_m$ of a marker at the distance $r_m$ from the centre; `venting.latent_cooling = true` (default) applies volumetric cooling $Q_\mathrm{lat} = -L_\mathrm{sub}\rho_f S_\mathrm{vent} \le 0$ in $\text{W/m}^3$.

@@ -797,7 +797,7 @@ check takes the pore pressure `geometry.psurface` instead of `pf`, and no cell i
 fractured (`_cell_fractured`).
 
 The vent rate `S_vent_grid` becomes the sink of the solved row (`_set_solved_venting_rate!`).
-Among the first 5 passes, a pass that had to cut this rate by more than 1e-6 of a cell volume
+Among the passes 1 to 4, a pass that had to cut this rate by more than 1e-6 of a cell volume
 asks for another one. A cut that is left after them stays in the step: the markers and the vent
 counter take the cut rate, so the water sum closes, but the pressures belong to the uncut rate.
 """

@@ -59,7 +59,8 @@ Each rock marker follows this water with a fixed amount of rock, so no step can 
 **What a marker stores.**
 A marker $m$ stands for $n_m$ moles of silicate, dry and hydrated together.
 The code sets $n_m$ once, from the volume and the porosity of the marker when its rock joins the body.
-The marker also stores its porosity $\phi_m$ and the molar fraction $X_{W,m}$ of hydrated silicate, which holds 1 mole of water per mole of silicate.
+The marker also stores its porosity $\phi_m$ and the molar fraction $X_{W,m}$ of hydrated silicate, both as numbers between 0 and 1.
+Hydrated silicate holds 1 mole of water per mole of silicate.
 The amount of water $N_m$ of the marker, in mol, is the bound water plus the pore water.
 With planar flow all amounts and volumes of this section are per metre of depth:
 
@@ -69,6 +70,7 @@ Here $V_{p,m}$ is the pore volume in $\text{m}^3$, $V_s$ the molar volume of the
 
 **The reaction.**
 A reaction changes $X_{W,m}$ and $\phi_m$ together, so that $N_m$ stays the same.
+Only where the new porosity would leave the range from $10^{-4}$ to $1 - 10^{-4}$, the code takes the limit and counts the difference.
 
 **The flow and the vents.**
 The solved Darcy fluxes carry the volume $(\nabla\cdot\mathbf{q}_D) V \Delta t$ out of a grid cell in a time step.
@@ -82,11 +84,11 @@ The new porosity is
 $$\phi_m' = \frac{\phi_m (1 - f_m)}{1 - \phi_m f_m}$$
 
 For fixed fluxes and a fixed volume of the solid, this step has no error that depends on $\Delta t$.
-It holds as long as some pore water is left, $f_m < 1$, and as long as $\phi_m'$ lies between the porosity limits `phimin` and `phimax`.
+It holds as long as some pore water is left, $f_m < 1$, and as long as $\phi_m'$ lies between the limits `poroelasticity.phimin` and `poroelasticity.phimax`.
 Outside of this range the porosity takes the value of the limit.
 
-If the markers of a cell are equal and fill it exactly, the step becomes $\phi' = (\phi - s)/(1 - s)$.
-Here $s = (\nabla\cdot\mathbf{q}_D + S_\mathrm{vent})\Delta t$ is the lost volume per cell volume.
+The step has a simple form where all cells around a marker lose the same volume $s = (\nabla\cdot\mathbf{q}_D + S_\mathrm{vent})\Delta t$ per cell volume, and where equal markers of porosity $\phi$ fill these cells exactly.
+Each marker then loses the share $f_m = s/\phi$, and its new porosity is $\phi' = (\phi - s)/(1 - s)$.
 
 **The budget.**
 The run adds up the water of all rock markers in every step and compares it with the water that came in or went out.
@@ -95,13 +97,15 @@ The vents remove water.
 Two small numerical changes have their own count:
 
 - the net flow from nodes with pore water of rock to nodes without it, because air markers hold no water;
-- the water that the porosity limits `phimin` and `phimax` add or remove.
+- the water that the porosity limits of the reaction and of the flow add or remove.
 
-If a step changes the water by more than $10^{-10}$ of the total in another way, the run stops with an error.
+The code checks 3 parts of a step: the time before the reaction, the reaction with the gas from melt, and the flow with the vents.
+If 1 part changes the water by more than $10^{-10}$ of the total in another way, the run stops with an error.
 The telemetry file reports the budget; [Output Inspection](../howto/outputs.md#Water-Budget-in-the-Telemetry-File) lists the columns.
 
 **Known limits.**
 
+- The first step sets the water at the start, so the check before the reaction begins with the second step.
 - The budget takes the supply that a source reports. It does not check that the melt or the organic matter lost the same amount.
 - A vent opens or closes with the pressures of the last pass of the solver, so a vent can open 1 pass or 1 step late.
 - The budget counts all pore water with the density of $1000\;\text{kg/m}^3$, also as ice and as hot water.
@@ -116,6 +120,7 @@ The telemetry file reports the budget; [Output Inspection](../howto/outputs.md#W
 
     `pore_water_loss` gives the pore volume of the markers to the 4 pressure nodes around them with the bilinear weights of the marker interpolation.
     The lost share of a node is its lost volume divided by this pore volume, and $f_m$ is the sum of the shares of the 4 nodes with the same weights.
+    A node without pore volume has the share 0: its vent takes nothing, and the flow that leaves or enters it counts as flow to air.
     The sum of the losses over the markers therefore equals the sum over the nodes to rounding.
     The divergence uses the face fluxes and the face weights of the solved continuity row.
 

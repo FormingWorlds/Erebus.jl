@@ -16,7 +16,8 @@ Melting pore ice absorbs latent heat $L_f = 3.3355 \times 10^5$ J/kg and holds t
 Above $T_{melt} + \Delta T_{ice}$, liquid water reacts exothermically with dry silicate to form serpentine ([Wakita and Sekiya, 2011](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport); [Kimura et al., 2026](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport)), calibrated here to $\Delta H_{WD} = 57552$ J/mol of $\text{H}_2\text{O}$.
 Continued $^{26}$Al decay later warms the core to the pressure-dependent serpentine breakdown boundary ([Ulmer and Trommsdorff, 1995](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport)), calibrated here to $T_{eq}(P_f) \approx 773$ K at pore pressure $P_f$ in Pa ([Wakita and Sekiya, 2011](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport)).
 Endothermic dehydration absorbs $\Delta H_{WD}$ per mole of released water and buffers the core near $773$ K before dry rock warms further.
-The case of the heated rock body with vents takes the default reaction values of the code instead, which give $T_{eq}(0) = 40000/60 \approx 667$ K.
+The case of the heated rock body with vents takes the default reaction values of the code instead, which give $T_{eq}(0) = (40000\;\text{J/mol})/(60\;\text{J/(mol K)}) \approx 667$ K without pore pressure.
+At this temperature half of the rock is hydrated in equilibrium; the breakdown starts some K below it and ends some K above it.
 
 ### How the page is laid out
 
@@ -325,11 +326,11 @@ No separate figure is drawn because this case checks pointwise function parity a
 
 **Why this check exists.**
 This check fails if the code counts the water of a reaction 2 times, or not at all.
-It also fails if the vent counter differs from the water that leaves the pores.
+It also fails if the vent counter differs from the water that leaves the pores by more than $0.5$ percent of the water at the start.
 
 **What it tests.**
 A rock body of $7$ km radius starts at $655$ K, with almost all of its rock hydrated ($X_W = 0.95$) and with nearly closed pores ($\phi = 0.01$).
-Strong $^{26}$Al heating takes the body past $667$ K, where serpentine breaks down without pore pressure.
+Strong $^{26}$Al heating takes the body past $667$ K, the middle of the temperature range in which serpentine breaks down without pore pressure.
 The freed water fills the pores, flows through the rock and leaves through the vents at the surface.
 After each step we sum the bound water, the pore water and the vented water.
 
@@ -388,7 +389,7 @@ A sum over the whole body also cannot show where the water is, so this case does
 !!! details "Test details"
     - Reference: the water at the start, from `water_budget_of_outputs` in `benchmarks/validation_water_budget.jl`.
     - Tolerance: `5.0e-3` for the heated body, and `1.0e-10` for the 13 short runs.
-    - The heated body must also free at least $90$ percent of its bound water, and vent between $5$ and $100$ percent of the water at the start.
+    - The heated body must also complete all $150$ steps, free more than $90$ percent of its bound water, and vent between $5$ and $100$ percent of the water at the start.
     - Test id: testset "Water budget of a rock body" in `test/test_water_budget.jl`.
     - Command: `julia --project=. -e 'using Test; include("test/test_water_budget.jl")'`.
 

@@ -121,10 +121,12 @@ When resuming, the solver reloads all grid fields and marker positions directly 
 
 ## Water Budget in the Telemetry File
 
-With `output.mode = "telemetry"` or `"both"` the run writes `telemetry.csv`, with one row of diagnostics for every `output.telemetrystep` time steps and one for the last step.
+With `output.mode = "telemetry"` or `"both"` the run writes `telemetry.csv`, with one row of diagnostics for every `output.telemetrystep` time steps and one for step `time.n_steps`.
+A run that reaches `time.endtime` first has no extra row for its last step.
 Five of its columns describe the water of the rock; [Governing Equations](../explanations/governing_equations.md#Pore-Water-of-the-Rock-Markers-and-the-Water-Budget) explains the budget.
 All masses are sums since the start of the run, in kg.
 With planar flow (`geometry.spherical_flow = false`) the last 2 columns are in kg per metre of depth.
+The first column then still counts over the ring length of the markers, so it cannot be compared with the last 2 columns; the error uses its own count per metre of depth.
 
 | Column | Meaning |
 |---|---|
