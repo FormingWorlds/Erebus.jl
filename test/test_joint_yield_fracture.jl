@@ -1183,8 +1183,8 @@ using .YieldFractureSolveValidation:
         function store_history!()
             Erebus._reset_joint_passes!(ws.joint, state.dt)
             for k in 1:100
-                x = k in (24, 56) ? copy(solution) : fill(NaN, length(solution))
-                k in (24, 56) || (x[1] = k)
+                x = k in (24, 64) ? copy(solution) : fill(NaN, length(solution))
+                k in (24, 64) || (x[1] = k)
                 merit = k == 90 ? 1.0 : 2.0
                 Erebus._record_joint_pass!(ws.joint, x, merit, state.dt)
             end
@@ -1196,16 +1196,16 @@ using .YieldFractureSolveValidation:
         record = last(ws.joint.records)
         @test out.status === :failed && record.starts == 6 && record.start === :none
         @test isempty(changed(before, fields(state, ws)))
-        # Passes 96, 80 and 72 fail in both forms of the step before pass 56 is tried
+        # Passes 96, 88 and 72 fail in both forms of the step before pass 64 is tried
         out = @test_logs (:info, r"joint") match_mode = :any begin
             Erebus._solve_joint_yield_fracture!(state, coords, cfg, ws; options...)
         end
         record = last(ws.joint.records)
-        @test out.status === :accepted && record.start === :spread_56
+        @test out.status === :accepted && record.start === :spread_64
         @test !record.full_steps && record.starts == 13
         @test isapprox(g.ETA, eta; rtol=1.0e-5)
         found = Erebus._joint_solve_summary(ws.joint.records[(end - 1):end])
-        @test found.n_failed_starts == 18 && found.starts == "spread_56"
+        @test found.n_failed_starts == 18 && found.starts == "spread_64"
     end
 
     @testset "Passes spread over the history" begin
@@ -1234,10 +1234,11 @@ using .YieldFractureSolveValidation:
         @test isempty(unsound)
         @test length(store.spread) == 15 && first(store.spread[1]) == 128
         @test isempty(Erebus._joint_spread_starts(store, 0))
+        @test [k for (k, x) in Erebus._joint_spread_starts(store, 1)] == [:spread_1920]
         @test first(first(Erebus._joint_spread_starts(store, 8))) === :spread_1920
         # A change of the time step empties the store, without spread starts it stays empty
         put!(1; dt=0.5)
-        @test only(store.spread) == (1 => [1.0])
+        @test isequal(only(store.spread), 1 => [1.0])
         store = Erebus.JointSolveWorkspace()
         foreach(k -> put!(k; n=0), 1:20)
         @test isempty(store.spread) && store.count == 20

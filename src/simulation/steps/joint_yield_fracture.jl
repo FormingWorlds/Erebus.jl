@@ -812,14 +812,19 @@ Forget the stored passes, at the start of a coupled loop or after a change of th
 function _reset_joint_passes!(store::JointSolveWorkspace, dt::Float64)::Nothing
     store.count = 0
     store.best_merit = Inf
+    empty!(store.spread)
+    store.spread_stride = 1
     store.dt = dt
     return nothing
 end
 
 """
-    _record_joint_pass!(store, x, merit, dt; n_keep=80) -> Nothing
+    _record_joint_pass!(store, x, merit, dt; n_keep=80, n_spread=8) -> Nothing
 
-Store the log state `x` of an ordinary pass as a possible start of the joint solve.
+Store the log state `x` of an ordinary pass as a possible start of the joint solve. Besides
+the recent passes the store holds every d-th pass of the whole history. When `2n_spread`
+passes are held and a further one comes, every second one is dropped and d doubles. So the
+store has a fixed size, and holds at least `n_spread` passes as soon as there are so many.
 
 # Arguments
 - `store`: `JointSolveWorkspace`
@@ -827,6 +832,7 @@ Store the log state `x` of an ordinary pass as a possible start of the joint sol
 - `merit`: residual of the pass relative to the convergence limits
 - `dt`: time step of the pass [s]; another value than before clears the store
 - `n_keep`: number of recent passes to keep
+- `n_spread`: smallest number of passes to hold from a long history, 0 to hold none
 
 # Returns
 - `nothing`
@@ -837,6 +843,7 @@ function _record_joint_pass!(
     merit::Float64,
     dt::Float64;
     n_keep::Int=80,
+    n_spread::Int=8,
 )::Nothing
     anderson_dt_changed(dt, store.dt) && _reset_joint_passes!(store, dt)
     slot = mod1(store.count + 1, n_keep)
@@ -846,6 +853,16 @@ function _record_joint_pass!(
     if merit < store.best_merit
         store.best_merit = merit
         copy!(store.best, x)
+    end
+    if n_spread > 0 && store.count % store.spread_stride == 0
+        if length(store.spread) == 2n_spread
+            store.spread_stride *= 2
+            filter!(p -> first(p) % store.spread_stride == 0, store.spread)
+        end
+        # The pass that comes after a full store has an odd multiple of the old distance
+        if store.count % store.spread_stride == 0
+            push!(store.spread, store.count => copy(x))
+        end
     end
     return nothing
 end
@@ -875,6 +892,50 @@ function _joint_starts(store::JointSolveWorkspace)
         any(p -> isequal(last(p), x), starts) || push!(starts, name => x)
     end
     return starts
+end
+
+"""
+    _joint_spread_starts(store, n) -> Vector{Pair{Symbol,Vector{Float64}}}
+
+Further starts of the joint solve: up to `n` passes spread evenly over all passes since the
+last reset, from new to old. A pass that [`_joint_starts`](@ref) lists is left out.
+
+# Arguments
+- `store`: `JointSolveWorkspace`
+- `n`: largest number of starts
+
+# Returns
+- names `:spread_k` for pass number `k`, and log states of the starts
+"""
+function _joint_spread_starts(store::JointSolveWorkspace, n::Int)
+    listed = last.(_joint_starts(store))
+    held = filter(p -> !any(x -> isequal(x, last(p)), listed), store.spread)
+    m = length(held)
+    picked = m <= n ? held : [held[cld(i * m, n)] for i in 1:n]
+    return [Symbol(:spread_, k) => x for (k, x) in reverse(picked)]
+end
+
+"""
+    _joint_tries(store, n_spread) -> Vector
+
+Tries of the joint solve in their order: the 3 starts of [`_joint_starts`](@ref) with the
+descent rule, the same starts with full steps, and then each start of
+[`_joint_spread_starts`](@ref) with the descent rule and with full steps.
+
+# Arguments
+- `store`: `JointSolveWorkspace`
+- `n_spread`: largest number of starts from the whole history
+
+# Returns
+- vector of `(; name, x0, full_steps)`
+"""
+function _joint_tries(store::JointSolveWorkspace, n_spread::Int)
+    starts = _joint_starts(store)
+    spread = _joint_spread_starts(store, n_spread)
+    return [
+        [(; name, x0, full_steps) for full_steps in (false, true) for (name, x0) in starts]
+        [(; name, x0, full_steps) for (name, x0) in spread for full_steps in (false, true)]
+    ]
 end
 
 """
@@ -975,9 +1036,9 @@ end
 """
     _solve_joint_yield_fracture!(state, coords, cfg, ws; titer, iplast, dt_step_initial, cur_betasolid, cur_betafluid, r_floor, hf_tol, max_it=25) -> NamedTuple
 
-Joint solve for a state that the ordinary passes do not close. The Newton starts from up to
-3 stored passes ([`_joint_starts`](@ref)), first with the descent rule and then with full
-steps. An ordinary pass judges the end of every try, also of one that did not reach the
+Joint solve for a state that the ordinary passes do not close. The Newton starts from stored
+passes: the best, the last and the oldest recent one, and if all fail, from up to
+`solver.joint_spread_starts` passes of the whole history ([`_joint_tries`](@ref)). An ordinary pass judges the end of every try, also of one that did not reach the
 limits of the Newton. This confirming pass has the index `iplast + 1` and its own entry in
 `ws.YERRNOD`. The first state that it confirms is accepted: yield residual and resistance
 change within the limits of the loop, and no log viscosity changes by 1e-3 or more. The
@@ -1039,7 +1100,8 @@ function _solve_joint_yield_fracture!(
     record = (;)
     pass = nothing
     try
-        for full_steps in (false, true), (name, x0) in _joint_starts(ws.joint)
+        for (; name, x0, full_steps) in
+            _joint_tries(ws.joint, cfg.solver.joint_spread_starts)
             _joint_restore!(state, ws, snapshot)
             n_starts += 1
             closed = false
@@ -1118,11 +1180,26 @@ function _solve_joint_yield_fracture!(
         record...,
     )
     push!(ws.joint.records, rec)
+    failed_starts = _joint_failed_starts(rec)
     @info "joint yield-fracture solve" rec.status rec.timestep rec.titer dt_yr =
-        rec.dt / cfg.time.yearlength rec.passes rec.start rec.full_steps rec.starts rec.iterations rec.yield_residual rec.dlnR rec.dlnETA rec.growth rec.index rec.n_yield rec.n_open rec.n_partly_open rec.n_tipping wall_s =
+        rec.dt / cfg.time.yearlength rec.passes rec.start rec.full_steps failed_starts rec.iterations rec.yield_residual rec.dlnR rec.dlnETA rec.growth rec.index rec.n_yield rec.n_open rec.n_partly_open rec.n_tipping wall_s =
         rec.wall
     return (; status, pass=status === :failed ? nothing : pass)
 end
+
+"""
+    _joint_failed_starts(record) -> Int
+
+Number of tries of a joint solve that led to no result.
+
+# Arguments
+- `record`: `JointSolveRecord`
+
+# Returns
+- all tries of a failed solve, all but the last one of another solve
+"""
+_joint_failed_starts(record::JointSolveRecord)::Int =
+    record.starts - (record.status === :failed ? 0 : 1)
 
 """
     _joint_solve_summary(records) -> NamedTuple
@@ -1135,14 +1212,17 @@ solve has a known one.
 - `records`: vector of `JointSolveRecord`
 
 # Returns
-- `(; n_solves, n_failed, n_unstable, n_partly_open, n_tipping, growth)`: number of joint
+- `(; n_solves, n_failed, n_unstable, n_partly_open, n_tipping, growth, n_failed_starts, starts)`: number of joint
   solves, of those without a solution, of accepted solutions that ordinary passes would
   leave (growth above 1), of faces less than 1 % above their strength, of faces that open
-  further by themselves, and the largest growth
+  further by themselves, the largest growth, the number of tries without a result in all
+  solves, and the names of the starts that led to a result, joined with `+` (`"none"`
+  without one)
 """
 function _joint_solve_summary(records::Vector{JointSolveRecord})
     accepted = filter(r -> r.status === :accepted, records)
     known = filter(!isnan, [r.growth for r in accepted])
+    starts = unique(r.start for r in records if r.status !== :failed)
     return (;
         n_solves=length(records),
         n_failed=count(r -> r.status === :failed, records),
@@ -1150,5 +1230,7 @@ function _joint_solve_summary(records::Vector{JointSolveRecord})
         n_partly_open=maximum(r -> r.n_partly_open, accepted; init=0),
         n_tipping=maximum(r -> r.n_tipping, accepted; init=0),
         growth=isempty(known) ? (isempty(accepted) ? 0.0 : NaN) : maximum(known),
+        n_failed_starts=sum(_joint_failed_starts, records; init=0),
+        starts=isempty(starts) ? "none" : join(starts, "+"),
     )
 end

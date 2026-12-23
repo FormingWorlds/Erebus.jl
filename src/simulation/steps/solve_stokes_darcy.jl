@@ -4194,7 +4194,13 @@ function _solve_stokes_darcy_hf_loop!(
                 newton_next_ip = _safe_newton_next_ip(iplast, newton_backoff)
             end
         end
-        joint_possible && _record_joint_pass!(ws.joint, ws.hf_relax.x, res.merit, state.dt)
+        joint_possible && _record_joint_pass!(
+            ws.joint,
+            ws.hf_relax.x,
+            res.merit,
+            state.dt;
+            n_spread=cfg.solver.joint_spread_starts,
+        )
         passes_left = iplast < cfg.solver.max_plastic_iterations
         if passes_left &&
             newton_enabled &&

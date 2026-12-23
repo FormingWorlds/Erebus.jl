@@ -381,7 +381,8 @@ Base.@kwdef struct JointSolveRecord
     passes::Int
     "`:accepted`, `:smaller_dt` or `:failed`"
     status::Symbol
-    "stored pass that the Newton started from: `:best`, `:last` or `:oldest`"
+    "stored pass that the Newton started from: `:best`, `:last`, `:oldest` or, for pass
+    number n of the history, `:spread_n`"
     start::Symbol = :none
     "whether the Newton took full steps"
     full_steps::Bool = false
@@ -412,8 +413,8 @@ Base.@kwdef struct JointSolveRecord
 end
 
 """
-Recent passes of the coupled loop, which are the starts of the joint solve, and the
-records of the joint solves since the last telemetry row.
+Passes of the coupled loop, which are the starts of the joint solve, and the records of the
+joint solves since the last telemetry row.
 
 $(FIELDS)
 """
@@ -426,6 +427,10 @@ mutable struct JointSolveWorkspace
     best::Vector{Float64}
     "residual of `best` relative to the convergence limits"
     best_merit::Float64
+    "numbers and log states of passes spread evenly over all passes since the last reset"
+    spread::Vector{Pair{Int,Vector{Float64}}}
+    "distance between the numbers of the passes in `spread`"
+    spread_stride::Int
     "time step of the stored passes [s]"
     dt::Float64
     "joint solves since the last telemetry row"
@@ -433,7 +438,14 @@ mutable struct JointSolveWorkspace
 end
 function JointSolveWorkspace()
     return JointSolveWorkspace(
-        Vector{Float64}[], 0, Float64[], Inf, NaN, JointSolveRecord[]
+        Vector{Float64}[],
+        0,
+        Float64[],
+        Inf,
+        Pair{Int,Vector{Float64}}[],
+        1,
+        NaN,
+        JointSolveRecord[],
     )
 end
 

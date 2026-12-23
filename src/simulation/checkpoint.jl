@@ -52,6 +52,8 @@ function _telemetry_header()
             "n_joint_partly_open",
             "n_joint_tipping",
             "joint_growth_max",
+            "n_joint_failed_starts",
+            "joint_starts",
         ],
         ",",
     )
@@ -188,6 +190,10 @@ function stream_telemetry_row!(
             joint.n_tipping,
             ",",
             joint.growth,
+            ",",
+            joint.n_failed_starts,
+            ",",
+            joint.starts,
         ),
     )
     flush(io)
@@ -800,7 +806,7 @@ end
 
 Compare configuration of saved checkpoint against restart configuration.
 Differences in `[output]` (except `output.track_water_rock_ratio`), `time.{n_steps, endtime, start_step, dxymax_air}` and
-`solver.{seed, anderson_depth, plastic_stall_passes, direct_solver, pardiso_nthreads, pardiso_max_refine, stokes_skip_*}` are allowed.
+`solver.{seed, anderson_depth, plastic_stall_passes, joint_spread_starts, direct_solver, pardiso_nthreads, pardiso_max_refine, stokes_skip_*}` are allowed.
 All other differences return as `\"section.field\"` strings.
 """
 function compare_restart_configs(
@@ -827,6 +833,7 @@ function compare_restart_configs(
                             "seed",
                             "anderson_depth",
                             "plastic_stall_passes",
+                            "joint_spread_starts",
                             "direct_solver",
                             "pardiso_nthreads",
                             "pardiso_max_refine",
