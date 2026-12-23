@@ -42,13 +42,16 @@ The last 6 columns describe the joint solves of the flow, the yield viscosity an
 | `n_joint_failed` | Number of joint solves without a solution |
 | `n_joint_unstable` | Number of accepted solutions with a growth above 1, which the ordinary passes would leave |
 | `n_joint_partly_open` | Faces with an overpressure up to 1 % above the tensile strength: largest number in one accepted solution |
-| `n_joint_tipping` | Faces for which a pass enlarges a small change of their own $\ln r$: largest number in one accepted solution |
+| `n_joint_tipping` | Faces for which a pass enlarges a small change of their own $\ln r$ and keeps its sign: largest number in one accepted solution |
 | `joint_growth_max` | Growth: largest real part of the eigenvalues of the pass matrix, maximum over the accepted solutions |
 
 All 6 columns are 0 if the ordinary passes close every solve since the row before.
-The face counts include all faces of the grid, also those in the sticky air.
+A joint solve that hands a shorter time step back to the ordinary passes counts neither as accepted nor as failed.
+The face counts include all faces between two cells inside the grid, also those in the sticky air.
 A row counts the solves of repeated attempts of a step as well.
-`joint_growth_max` is `NaN` if the eigenvalues could not be computed for any accepted solution.
+`joint_growth_max` is 0 without an accepted solution, and `NaN` if the eigenvalues could not be computed for any accepted solution.
+A solution without eigenvalues is missing in `n_joint_unstable` and `n_joint_tipping`; its log line shows `growth = NaN`.
+A run that ends at `time.endtime` between two rows has the joint solves of its last steps only in the log.
 A run that restarts between two rows starts the counts at 0.
 A run that restarts into an older telemetry file adds the missing columns and leaves them empty in the old rows.
 

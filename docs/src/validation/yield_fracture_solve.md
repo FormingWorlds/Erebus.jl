@@ -25,7 +25,7 @@ The Terzaghi effective pressure is $P_\mathrm{eff} = P_t - P_f$, in Pa, with the
 
 **Why this check exists.**
 The resistance of a fractured face drops steeply when the overpressure passes the tensile strength.
-A wrong derivative of this law would send the solve away from the solution, or to a state that satisfies neither the flow equation nor the fracture law.
+A wrong form of this law in the solve would lead to a resistance that satisfies neither the flow equation nor the fracture law.
 A solve that only follows the ordinary passes could never reach the partly open solution.
 
 **What it tests.**
@@ -58,7 +58,7 @@ This slope is 22.057 at the partly open face, so the passes leave that solution.
 
 **Why it matters.**
 A planetesimal that heats up can have many faces close to the tensile strength.
-When a step has only a partly open solution, plain passes move away from it, with any fixed damping.
+When the only solution of a step is a partly open face with such a steep slope, plain passes move away from it, with any fixed damping.
 
 ```@raw html
 <div class="validation-fig-light">
@@ -173,8 +173,9 @@ The accepted flow must obey the yield law and the fracture law at the same time.
 The test computes both laws from the solved pressures and stresses, without the functions of the solver.
 Each yielding node must carry its yield stress within 1 Pa, and each face must have the resistance of the fracture law to a relative $10^{-4}$.
 The two forms solve different matrices for the same equations, so they must agree.
-The test also changes each accepted viscosity and resistance a little and runs a pass.
-The changes after the pass give the matrix of the pass, and its largest eigenvalue must agree with the growth that the solve reports.
+The test also changes the viscosity of each yielding node and the resistance of each open face a little and runs a pass.
+The changes after the pass give the matrix of the pass.
+The largest real part of its eigenvalues must agree with the growth that the solve reports.
 
 **Why it matters.**
 A step that fails is repeated with at most half the time step, up to `solver.max_dt_reductions` times, and then the run stops.
@@ -197,7 +198,7 @@ Both panels show the yield residual, the root mean square of the excess stress o
 The dashed line is the limit of the plastic loop.
 In panel (a) the residual of the ordinary passes falls below the limit several times.
 These passes do not count, because the resistances still change by more than their limit from pass to pass.
-Panel (b) shows the joint solve from the pass with the smallest residual.
+Panel (b) shows the joint solve from the pass with the smallest residual; each point is a solve that stops after this number of iterations.
 Its residual rises between iterations 2 and 9, while the solve lowers the residual of the flow equations.
 It then falls to 0.0025 Pa at iteration 12.
 
