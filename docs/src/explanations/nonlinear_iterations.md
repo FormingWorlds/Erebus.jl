@@ -219,12 +219,25 @@ A flow with values that are not finite does not start it either.
 
 **Where it starts.**
 A Newton iteration needs a good start.
-The solve tries three passes in this order: the pass with the smallest residual, the last pass, and the oldest of the last 80 passes.
+The solve first tries three passes in this order: the pass with the smallest residual, the last pass, and the oldest of the last 80 passes.
 A pass that has two of these roles is tried once, and a change of the time step starts a new list of passes.
 The residual of a pass is the larger one of its yield residual and its resistance change, each divided by its limit.
 For each start the solve accepts a step only when the step lowers the flow residual or the excess stress below that of each earlier iteration.
 If all three fail, it tries them again with full steps, which need no decrease.
 Each try takes at most 25 iterations.
+
+The recent passes can all lie in a region from which the Newton iteration does not reach a solution, while an older pass leads to one.
+If the three starts fail in both ways, the solve therefore tries passes from the whole history of the loop.
+It takes up to `solver.joint_spread_starts` passes (8 by default), spread evenly, and goes from the newest to the oldest.
+Each of them gets one try with the decrease rule and one with full steps.
+A value of 0 switches these further starts off.
+A solve that one of the first three starts closes is the same with and without them.
+
+The store for these passes has a fixed size, however long the loop runs.
+It holds every $d$-th pass, with $d = 1$ at the start.
+When it holds twice as many passes as there are further starts, it drops every second one and doubles $d$.
+With the default this is at most 16 passes: about 100 MB on a grid of 513 by 513 nodes, next to about 500 MB for the last 80 passes.
+All passes of a loop with 1700 passes would need about 11 GB.
 
 **When a result counts.**
 After each try, one ordinary pass judges the result with 3 limits:
@@ -244,7 +257,8 @@ The pass that accepts a result comes on top of this number, so a time step can r
 
 **What the log reports.**
 Each joint solve writes one log line, and `telemetry.csv` counts the joint solves ([Output Inspection](../howto/outputs.md#Joint-Solves-in-the-Telemetry-File)).
-The line gives the start that closed, the iterations, the residual and the stability of the accepted solution.
+The line gives the start that closed, the number of tries that failed before it, the iterations, the residual and the stability of the accepted solution.
+A start from the whole history has the name `spread_n`, where `n` is the number of the pass.
 The stability is the largest real part of the eigenvalues of the pass matrix described above.
 A value above 1 means that ordinary passes with a common damping factor would leave this solution.
 It is not the factor by which every error grows.
@@ -275,8 +289,9 @@ It is not the factor by which every error grows.
   Different start passes can lead to different solutions, and the accepted one can be unstable.
 - A yielding node whose viscosity without yielding is above `solver.etamax` cannot return to that viscosity inside the joint solve; `solver.etamax` is its highest value.
   The ordinary pass rejects the result if the stress there is too far below the yield stress for the yield limit.
-- The three starts do not reach every solution.
+- The starts do not reach every solution.
   A solve can fail although a solution exists, and the step is then repeated with a shorter time step.
+- A solve that fails with all starts costs up to 22 tries of 25 iterations each with the default number of further starts.
 - The solve removes failures of the iteration only.
   A state without a solution still fails, for example if nodes at `solver.etamin` keep a stress so far above their yield stress that `YERRNOD` stays above `solver.yerrmax`.
 

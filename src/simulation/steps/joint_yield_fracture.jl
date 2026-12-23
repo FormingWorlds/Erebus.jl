@@ -1198,8 +1198,9 @@ Number of tries of a joint solve that led to no result.
 # Returns
 - all tries of a failed solve, all but the last one of another solve
 """
-_joint_failed_starts(record::JointSolveRecord)::Int =
-    record.starts - (record.status === :failed ? 0 : 1)
+function _joint_failed_starts(record::JointSolveRecord)::Int
+    return record.starts - (record.status === :failed ? 0 : 1)
+end
 
 """
     _joint_solve_summary(records) -> NamedTuple

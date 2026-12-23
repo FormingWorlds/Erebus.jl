@@ -1147,7 +1147,24 @@ using .YieldFractureSolveValidation:
             )
             @test res.n_plastic_passes == 3 && !res.plastic_converged
             @test ws.joint.count == kept && length(ws.joint.passes) == kept
+            @test length(ws.joint.spread) == kept
         end
+    end
+
+    @testset "The configuration sets the size of the store (further starts: $(n))" for n in
+                                                                                       (
+        0, 2
+    )
+        state, coords, cfg, ws = threshold_column(;
+            overrides=Dict{String,Any}(
+                "solver.max_plastic_iterations" => 11, "solver.joint_spread_starts" => n
+            ),
+        )
+        res = Erebus.solve_stokes_darcy!(
+            state, coords, cfg, ws; titer=1, dt_step_initial=state.dt, joint_newton=false
+        )
+        @test res.n_plastic_passes == 11 && ws.joint.count == 11
+        @test first.(ws.joint.spread) == (n == 0 ? Int[] : [4, 8])
     end
 
     @testset "Order of the starts" begin
@@ -1210,8 +1227,12 @@ using .YieldFractureSolveValidation:
 
     @testset "Passes spread over the history" begin
         store = Erebus.JointSolveWorkspace()
-        put!(k; dt=1.0, n=8) =
-            Erebus._record_joint_pass!(store, [Float64(k)], 1.0 + k, dt; n_spread=n)
+        # The loop passes the same array each time, so the store needs copies
+        x = [0.0]
+        function put!(k; dt=1.0, n=8)
+            x[1] = k
+            Erebus._record_joint_pass!(store, x, 1.0 + k, dt; n_spread=n)
+        end
         unsound = Any[]
         for k in 1:2000
             put!(k)
