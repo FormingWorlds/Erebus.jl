@@ -30,6 +30,10 @@ using .YieldFractureSolveValidation:
         # A closed face at its strength is the end of the branch of open faces, not a third root
         @test isapprox(0.75 * (1 + 0.5 / 1.5), 1.0; rtol=1.0e-15)
         @test_throws ArgumentError threshold_face_roots(0.5, 0.75; kappa=6.1)
+        # Just below the strength the partly open face is a separate solution next to it
+        near = threshold_face_roots(0.5, 0.75 - 3.0e-10; kappa=6.1)
+        @test isapprox(near[2], 1 - 1.464004e-7; rtol=1.0e-12)
+        @test isapprox(near[3], 20 / 21 + 1.36109e-7; rtol=1.0e-11)
 
         # The face opens above u[2] = 0.4, so only a start with r < 0.15 is on its open side
         @test isapprox(flow(0.15)[2], 0.4; rtol=1.0e-12)
@@ -247,7 +251,7 @@ using .YieldFractureSolveValidation:
         # The venting terms are read from the pressures of the last evaluation. Every step
         # away from u = 0 raises the excess, so the last evaluation is a rejected step.
         last_u = Ref(NaN)
-        source = Ref(0.0)
+        source = Ref(5.0e-9)
         prob = (;
             residual=(r, u, s) -> (last_u[]=u[1]; r[1]=source[]; true),
             excess=(c, u, s) -> fill!(c, 0.5 + abs(u[1])),
@@ -263,6 +267,26 @@ using .YieldFractureSolveValidation:
         @test res.closed && isapprox(u[1], 0.0; atol=1.0e-15)
         @test isapprox(source[], 0.0; atol=1.0e-15)
         @test isapprox(res.flow_residual, 0.0; atol=1.0e-15)
+        # An update that leaves no valid flow gives no solution and no old residual
+        valid = Ref(true)
+        broken = (;
+            prob...,
+            residual=(r, u, s) -> (r[1]=0.0; valid[]),
+            excess=(c, u, s) -> fill!(c, 0.0),
+            refresh=(u, s) -> (valid[]=false; true),
+        )
+        res = Erebus._joint_newton!([0.0], [-1.0], broken)
+        @test !res.closed && isinf(res.flow_residual) && isinf(res.yield_residual)
+        # Without coefficients to update, the end state needs 1 evaluation, not 2
+        calls = Ref(0)
+        fixed = (;
+            prob...,
+            residual=(r, u, s) -> (calls[]+=1; r[1]=0.0; true),
+            excess=(c, u, s) -> fill!(c, 0.0),
+            refresh=(u, s) -> false,
+        )
+        res = Erebus._joint_newton!([0.0], [-1.0], fixed)
+        @test res.closed && calls[] == 2
     end
 
     """
@@ -816,8 +840,11 @@ using .YieldFractureSolveValidation:
         return state, coords, cfg, ws, k, options
     end
 
-    @testset "A cut time step passes the new viscosity on" begin
+    @testset "A cut time step passes the new viscosity on (weight $(etawt))" for etawt in (
+        0.0, 0.99999
+    )
         state, coords, cfg, ws, k, options = stressed_node(; factor=1.0)
+        cfg = override_config(cfg, Dict("solver.etawt" => etawt))
         g = state.grids
         dt = state.dt
         # Fast metal droplets allow 0.4 of the time step
@@ -831,15 +858,21 @@ using .YieldFractureSolveValidation:
         @test out.pass.adjustment_ok && isapprox(out.pass.dlnR, 0.0; atol=0.05)
         @test isapprox(record.yield_residual, 4.2; atol=0.1)
         @test isapprox(record.dlnETA, 0.78; atol=0.01)
-        # The next pass starts with the new viscosity, not with the rejected one
-        @test isapprox(g.ETA[k], g.ETA5[k]; rtol=1.0e-12) && g.YNY[k] == g.YNY5[k] == 1
+        # The next pass starts with the full new viscosity, not with the rejected one
+        sxx = sum(g.SXX[i, j] for i in 4:5, j in 4:5) / 4
+        gdt = g.GGG[k] * state.dt
+        old = g.ETA[k] * exp(record.dlnETA)
+        elastic = hypot(g.SXY[k], sxx) * (gdt + old) / old
+        @test isapprox(g.ETA[k], gdt * 75.0 / (elastic - 75.0); rtol=1.0e-6)
+        @test isapprox(g.YNY_inv_ETA, g.YNY ./ g.ETA; rtol=1.0e-12)
+        @test count(!iszero, g.YNY) == g.YNY[k] == 1
         Erebus._evaluate_coupled_hf_pass!(state, coords, cfg, ws; options...)
         @test isapprox(ws.YERRNOD[2], 0.0; atol=0.5 * record.yield_residual)
     end
 
     @testset "The weight of the old viscosity does not hide a wrong one" begin
         # Without an iteration of the Newton the node keeps 10 times its viscosity
-        for etawt in (0.0, 0.5, 0.99999)
+        for etawt in (0.0, 0.5, prevfloat(1.0))
             state, coords, cfg, ws, _, options = stressed_node(; factor=10.0)
             cfg = override_config(cfg, Dict("solver.etawt" => etawt))
             solve(max_it) = Erebus._solve_joint_yield_fracture!(
