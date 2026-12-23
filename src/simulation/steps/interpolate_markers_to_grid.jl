@@ -271,15 +271,11 @@ function interpolate_markers_to_grid!(
     Xmin_nitride_m = has_phase ? markers.groups.phase.Xmin_nitride_m : nothing
     Xmin_metal_matrix_m = has_phase ? markers.groups.phase.Xmin_metal_matrix_m : nothing
 
-    has_redox = haskey(markers.groups, :redox)
-    redox_props = has_redox ? markers.groups.redox : nothing
-    deltaIW_m = has_redox ? markers.groups.redox.deltaIW_m : nothing
+    redox_props = get(markers.groups, :redox, nothing)
+    deltaIW_m = redox_props === nothing ? nothing : redox_props.deltaIW_m
     k_hydro_m = hydrothermal_memory(markers, cfg.hydrothermal.active)
 
-    # Gas from the melt of a marker goes to its pores
-    melt_gas = cfg.volatiles.active && !cfg.magma_degassing.active
-    water = melt_gas ? rock_water_mass(core, XWsolidm0, phim) : 0.0
-
+    water = cfg.volatiles.active ? rock_water_mass(core, XWsolidm0, phim) : 0.0
     if cfg.redox.active && redox_props !== nothing
         _preupdate_marker_redox!(
             redox_props,
@@ -306,13 +302,12 @@ function interpolate_markers_to_grid!(
         cfg.coreformation.percolation_active || cfg.coreformation.settling_active
 
     phi_dry = dry_porosity(markers)
-    use_tiled_p2m = cfg.solver.p2m_mode === :tiled
     use_threading =
         cfg.solver.p2m_mode === :buffered &&
         Threads.nthreads() > 1 &&
         thread_buffers !== nothing
 
-    if use_tiled_p2m
+    if cfg.solver.p2m_mode === :tiled
         ws_p2m = if p2m_workspace !== nothing
             ensure_workspace_compatible(p2m_workspace, coords, marknum, cfg.solver.tile_size)
         else
@@ -790,7 +785,8 @@ function interpolate_markers_to_grid!(
         end
     end
 
-    if melt_gas
+    # Gas from the melt of a marker went to its pores
+    if cfg.volatiles.active && !cfg.magma_degassing.active
         copyto!(core.phinewm, core.phim)
         _count_new_water!(acc, core, water)
     end
