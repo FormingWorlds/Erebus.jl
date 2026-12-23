@@ -216,6 +216,26 @@ end
         @test all(isapprox.(bulk[rock] ./ ring, bulk[rock][1] / ring[1]; rtol=1.0e-12))
     end
 
+    # A plain sum of equal terms drifts with the number of markers, 1e-10 at 6 million of them
+    @testset "the water of equal markers adds up without a rounding error, X = $X" for (
+        X, phi
+    ) in ((0.3, 0.2), (0.85, 0.03))
+        core = wb_state(; spherical=false).state.markers.core
+        core.n_rock_m .= 0.7
+        core.XWsolidm .= X
+        core.phim .= phi
+        water() = Erebus.rock_water_mass(core, core.XWsolidm, core.phim)
+        core.tm .= 3
+        core.tm[1] = 1
+        single = water()
+        V_pore = Erebus.marker_pore_volume(0.7, X, phi)
+        moles = 0.7 * X + V_pore / Erebus.VH₂Oᶠ
+        @test isapprox(single, moles * Erebus.MH₂O; rtol=1.0e-15)
+        core.tm .= 1
+        @test length(core.tm) >= 1000
+        @test isapprox(water(), length(core.tm) * single; rtol=1.0e-15)
+    end
+
     @testset "A marker that is added takes half of the rock of its source" begin
         s = wb_state(; X0=0.3)
         core = s.state.markers.core
