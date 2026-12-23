@@ -892,6 +892,7 @@ using JLD2
             ramp_width::Float64=0.0,
             hf_tol::Union{Float64,Nothing}=nothing,
             newton_after::Int=typemax(Int),
+            joint_newton::Bool=true,
         )
             cfg = override_config(
                 load_config(
@@ -959,6 +960,7 @@ using JLD2
                 dt_step_initial=state.dt,
                 hf_tol=hf_tol === nothing ? 0.05 : hf_tol,
                 newton_after=newton_after,
+                joint_newton=joint_newton,
             )
             Erebus._evaluate_raw_hf_resistances!(ws, g, cfg)
             dlnR = Erebus.hydrofracture_resistance_residual(
@@ -1124,7 +1126,9 @@ using JLD2
         @test dlnR_dt < 0.05
 
         # Non-converged exit matches exact max(YERRNOD[n], yerrmax * dlnR / 0.05) and clears warm-start.
-        r_nc, _, ws_nc, cfg_nc, dlnR_nc = run_coupled_hf_case(; max_iter=2)
+        r_nc, _, ws_nc, cfg_nc, dlnR_nc = run_coupled_hf_case(;
+            max_iter=2, joint_newton=false
+        )
         @test !r_nc.plastic_converged
         @test r_nc.n_plastic_passes == 2
         @test !ws_nc.hydromech.hf_warm_ready && ws_nc.hydromech.hf_warm_timestep == -1
@@ -1855,7 +1859,8 @@ using JLD2
         """
             run_hf_direct(; darcy_elim, dt, hf_tol, max_iter, rescue_after, kappa_frac, dp_extra, yerrmax, patch3x3)
 
-        Run a single-step 9x9 coupled hydrofracture-plasticity solve with explicit loop parameters
+        Run a single-step 9x9 coupled hydrofracture-plasticity solve that uses the ordinary passes
+        only (no joint solve), with explicit loop parameters
         (`dt` [s], `dp_extra` [Pa], `yerrmax` [Pa], `patch3x3` 3x3 overpressure core vs single cell,
         with output redirected to an isolated temporary directory).
 
@@ -1947,6 +1952,7 @@ using JLD2
                 warm_hf=false,
                 rescue_after=rescue_after,
                 newton_after=newton_after,
+                joint_newton=false,
             )
             Erebus._evaluate_raw_hf_resistances!(ws_d, gd, cfg_d)
             dlnR_d = Erebus.hydrofracture_resistance_residual(
@@ -4098,6 +4104,7 @@ using JLD2
             dt_step_initial=st_pub2.dt,
             hf_tol=1.0e-6,
             newton_after=typemax(Int),
+            joint_newton=false,
         )
         @test r_pub_on.plastic_converged && r_pub_on.n_plastic_passes == 21
         @test !r_pub_off.plastic_converged && r_pub_off.n_plastic_passes == 60
@@ -4213,6 +4220,7 @@ using JLD2
             warm_hf=false,
             rescue_after=100,
             newton_after=typemax(Int),
+            joint_newton=false,
         )
         @test !r_off.plastic_converged && r_off.n_plastic_passes == 60
 
@@ -4285,6 +4293,7 @@ using JLD2
             warm_hf=false,
             rescue_after=100,
             newton_after=1,
+            joint_newton=false,
         )
         @test !r_f1.plastic_converged
         @test st_f1.dt < 1.0e12
