@@ -632,6 +632,24 @@ using .YieldFractureSolveValidation:
         @test isempty(ws.joint.records)
     end
 
+    @testset "A start without a flow is skipped" begin
+        state, coords, cfg, ws, options = stalled_column()
+        out = Erebus._solve_joint_yield_fracture!(state, coords, cfg, ws; options...)
+        @test out.status === :accepted
+        g, hm = state.grids, ws.hydromech
+        solution = zeros(length(g.ETA) + 2length(g.RX))
+        Erebus._hf_pack!(solution, g, hm.rx_eff, hm.ry_eff, options.r_floor)
+        # The matrix of the first start has no factorization, the second start is the solution
+        Erebus._reset_joint_passes!(ws.joint, state.dt)
+        Erebus._record_joint_pass!(ws.joint, fill(NaN, length(solution)), 1.0, state.dt)
+        Erebus._record_joint_pass!(ws.joint, solution, 2.0, state.dt)
+        eta = copy(g.ETA)
+        out = Erebus._solve_joint_yield_fracture!(state, coords, cfg, ws; options...)
+        record = last(ws.joint.records)
+        @test out.status === :accepted && record.start === :last && record.starts == 2
+        @test isapprox(g.ETA, eta; rtol=1.0e-5)
+    end
+
     @testset "A state without a value for a strength or a matrix is no solution" begin
         state, coords, cfg, ws, options = stalled_column()
         state.grids.COH[2, 2] = NaN
