@@ -8,7 +8,7 @@ The code uses it in a time step where the ordinary passes of the plastic loop re
 [Nonlinear Iterations](../explanations/nonlinear_iterations.md#Joint-Solution-of-Flow,-Yield-Viscosity,-and-Fracture-Resistance) explains the method.
 Validation here means that we run the solve on a problem with a known solution and check that it finds this solution.
 A wrong joint solve could accept a flow that breaks the yield law or the fracture law.
-It could also stop a run that has a valid next step.
+A solve that misses an existing solution could stop a run that has a valid next step.
 
 The page has 3 cases:
 
@@ -25,7 +25,7 @@ The Terzaghi effective pressure is $P_\mathrm{eff} = P_t - P_f$, in Pa, with the
 
 **Why this check exists.**
 The resistance of a fractured face drops steeply when the overpressure passes the tensile strength.
-A wrong derivative of this law would send the solve away from the solution or to a point that is none.
+A wrong derivative of this law would send the solve away from the solution, or to a state that satisfies neither the flow equation nor the fracture law.
 A solve that only follows the ordinary passes could never reach the partly open solution.
 
 **What it tests.**
@@ -51,13 +51,13 @@ Both equations together give a quadratic equation for $\rho = r / r_0$:
 
 $$-199\,\rho^2 + 29.05\,\rho - 0.05 = 0$$
 
-Its roots are the open face, $\rho = 0.00174195$, and the partly open face, $\rho = 0.14423794$.
+Its roots are the open face, $\rho \approx 0.001741956914$, and the partly open face, $\rho \approx 0.1442379426$.
 The closed face, $\rho = 1$, is the third solution, because its mean overpressure stays below $T$.
-A pass multiplies a small error in $\ln r$ by the slope of the resistance after the pass against the resistance before it.
+A pass multiplies a very small error in $\ln r$ by the slope of the resistance after the pass against the resistance before it.
 This slope is 22.057 at the partly open face, so the passes leave that solution.
 
 **Why it matters.**
-A planetesimal that heats up has many faces close to the tensile strength.
+A planetesimal that heats up can have many faces close to the tensile strength.
 When a step has only a partly open solution, plain passes move away from it, with any fixed damping.
 
 ```@raw html
@@ -81,7 +81,8 @@ Panel (b) shows the distance from the exact solution, $|\ln(r / r_\mathrm{exact}
 The 3 joint solves reach the exact values within 3 iterations.
 An error of 0 is drawn at the bottom of the panel.
 The dashed line with triangles starts $10^{-6}$ away from the partly open face.
-Each ordinary pass multiplies this distance by about 22, until the face is closed.
+The first ordinary passes multiply this distance by about 22.
+The factor changes when the distance is no longer small, and the passes end at the closed face.
 
 **Known limit.**
 The case has one face and no yielding node.
@@ -105,6 +106,8 @@ The case covers a node that does not yield, a yielding node, a node at each visc
 The last node has no strength, and even the lowest viscosity leaves a stress of nearly 0.3 MPa.
 The first four must reach the exact viscosity to a relative $10^{-8}$ from 3 different starts.
 The solve must reject the last one.
+A node that ends at the lower limit can keep a stress above its yield stress.
+The solve accepts it only if this excess is below the yield tolerance of 100 Pa; here it is 20 Pa.
 
 **How we know the right answer.**
 With the shear modulus $G$, in Pa, and the time step $\Delta t$, in s, a node with the viscosity $\eta$, in Pa s, carries the stress
@@ -112,11 +115,12 @@ With the shear modulus $G$, in Pa, and the time step $\Delta t$, in s, a node wi
 $$\sigma = \sigma_e \, \frac{\eta}{G \Delta t + \eta}, \qquad \sigma_e = 2 \dot{\varepsilon} G \Delta t + \sigma_0$$
 
 where $\sigma_e$ is the stress without viscous relaxation.
-The viscosity that brings this stress to the yield stress $\sigma_\mathrm{yield}$ is
+If $\sigma_e$ is above the yield stress $\sigma_\mathrm{yield}$, the viscosity that brings the stress to the yield stress is
 
 $$\eta = G \Delta t \, \frac{\sigma_\mathrm{yield}}{\sigma_e - \sigma_\mathrm{yield}}$$
 
 It cannot leave the range from `solver.etamin` to `solver.etamax`, and it cannot exceed the viscosity without yielding.
+At a limit the stress therefore differs from the yield stress.
 
 **Why it matters.**
 The viscosity of a yielding node can fall by several orders of magnitude in one time step.
@@ -138,8 +142,8 @@ It sets how fast the rock deforms around an overpressured region.
 **How to read the plot.**
 The plot shows the relative error of the viscosity against the iteration, for a start at the viscosity without yielding.
 A line that ends below the dashed line passes.
-The node at the lower limit needs 13 iterations, because its viscosity must fall by 9 orders of magnitude.
-One step changes $\ln \eta$ by at most 3.
+The viscosity of the node at the lower limit must fall by 9 orders of magnitude.
+One step changes $\ln \eta$ by at most 3, so this node needs at least 7 iterations; it takes 13.
 The node that does not yield needs no iteration and is not drawn.
 
 !!! details "Test details"
@@ -152,24 +156,28 @@ The node that does not yield needs no iteration and is not drawn.
 
 **Why this check exists.**
 The first two cases test the iteration without the flow equations of the code.
-This case tests the complete call: the derivatives on the staggered grid, the choice of the start and the check by an ordinary pass.
+This case tests the complete call: the derivatives on the grid of the code, the choice of the start and the check by an ordinary pass.
 
 **What it tests.**
 The state has 9 by 9 nodes and uniform rock.
 One cell starts with an overpressure of 0.25 MPa and gets fluid from a source.
-Only the 3 nodes next to this cell are weak, with tensile strengths from 45 to 90 kPa.
+Only 3 nodes in the area of this cell are weak, with tensile strengths from 45 to 90 kPa.
 Without the joint solve the loop gives up after about 1100 passes.
-With it the same call must converge, in the form with 4 and in the form with 6 unknowns per node.
+With it the same call must converge.
+The test runs both forms of the flow equations.
+One has 4 unknowns per node: 2 rock velocities, the total pressure and the pore fluid pressure.
+The other has 2 Darcy fluxes in addition.
 
 **How we know the right answer.**
 The accepted flow must obey the yield law and the fracture law at the same time.
 The test computes both laws from the solved pressures and stresses, without the functions of the solver.
 Each yielding node must carry its yield stress within 1 Pa, and each face must have the resistance of the fracture law to a relative $10^{-4}$.
 The two forms solve different matrices for the same equations, so they must agree.
-The test also changes each accepted viscosity and resistance a little, runs a pass and compares the result with the growth factor that the solve reports.
+The test also changes each accepted viscosity and resistance a little and runs a pass.
+The changes after the pass give the matrix of the pass, and its largest eigenvalue must agree with the growth that the solve reports.
 
 **Why it matters.**
-A step that fails is repeated at half the time step, up to `solver.max_dt_reductions` times, and then the run stops.
+A step that fails is repeated with at most half the time step, up to `solver.max_dt_reductions` times, and then the run stops.
 
 ```@raw html
 <div class="validation-fig-light">
@@ -188,7 +196,7 @@ A step that fails is repeated at half the time step, up to `solver.max_dt_reduct
 Both panels show the yield residual, the root mean square of the excess stress over the yielding nodes.
 The dashed line is the limit of the plastic loop.
 In panel (a) the residual of the ordinary passes falls below the limit several times.
-These passes do not count, because the resistances still change too much from pass to pass.
+These passes do not count, because the resistances still change by more than their limit from pass to pass.
 Panel (b) shows the joint solve from the pass with the smallest residual.
 Its residual rises between iterations 2 and 9, while the solve lowers the residual of the flow equations.
 It then falls to 0.0025 Pa at iteration 12.
@@ -198,7 +206,7 @@ The case shows that the solve finds a solution, not that this solution is the on
 
 !!! details "Test details"
     - Reference: the yield law and the fracture law at the solved state, and the agreement of the 2 forms of the equations.
-    - Tolerance: 1 Pa on the stress of a yielding node, relative $10^{-4}$ on the resistance, $10^{-5}$ on $\ln \eta$ and $\ln r$ between the 2 forms, relative $10^{-4}$ on the growth factor.
+    - Tolerance: 1 Pa on the stress of a yielding node, relative $10^{-4}$ on the resistance, $10^{-5}$ on $\ln \eta$ and $\ln r$ between the 2 forms, relative $10^{-4}$ on the growth.
     - Tests: `Column with yielding nodes and a threshold face closes`, `Both forms of the flow equations reach the same solution` and `Growth of an error from pass to pass` in `test/test_joint_yield_fracture.jl`.
     - Command: `julia --project -e 'using Test; include("test/test_joint_yield_fracture.jl")'`.
     - Figures: `scripts/export_validation_yield_fracture_data.jl` writes the data and `scripts/generate_validation_yield_fracture_figures.py` draws them.

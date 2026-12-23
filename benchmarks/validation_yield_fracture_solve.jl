@@ -84,10 +84,17 @@ function threshold_face_roots(r_drain, h; kappa)
     a = 1 + kappa * (h - 1)
     b = (a + kappa * h) * r_drain - 1
     disc = b^2 + 4 * a * r_drain
-    a < 0 && b > 0 && disc > 0 ||
+    # The closed face must stay at or below its strength, the open ones above it
+    is_closed = h * (1 + r_drain / (1 + r_drain)) <= 1
+    roots = if a < 0 && b > 0 && disc > 0
+        q = -0.5 * (b + sqrt(disc))
+        (q / a, -r_drain / q)
+    else
+        (NaN, NaN)
+    end
+    is_closed && all(r -> 0 < r < 1, roots) ||
         throw(ArgumentError("no 3 solutions for r_drain = $r_drain, h = $h"))
-    q = -0.5 * (b + sqrt(disc))
-    return (1.0, q / a, -r_drain / q)
+    return (1.0, roots...)
 end
 
 """

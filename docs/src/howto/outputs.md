@@ -32,20 +32,24 @@ Each checkpoint file stores:
 
 ## Joint Solves in the Telemetry File
 
-`telemetry.csv` holds one row of diagnostics per time step (`telemetrystep`).
-The last 5 columns count the joint solves of the flow, the yield viscosity and the fracture resistance since the row before.
+`telemetry.csv` gets one row of diagnostics every `output.telemetrystep` time steps and one at the last step.
+The last 6 columns describe the joint solves of the flow, the yield viscosity and the fracture resistance since the row before.
 [Nonlinear Iterations](../explanations/nonlinear_iterations.md#Joint-Solution-of-Flow,-Yield-Viscosity,-and-Fracture-Resistance) explains when such a solve runs.
 
 | Column | Meaning |
 |---|---|
-| `n_joint_solves` | Joint solves, also those that failed |
-| `n_joint_unstable` | Accepted solutions that the ordinary passes would leave (`joint_growth_max` above 1) |
-| `n_joint_partly_open` | Largest number of faces with an overpressure of 0 to 1 % above the tensile strength |
-| `n_joint_tipping` | Largest number of faces whose own feedback from resistance to overpressure is above 1 |
-| `joint_growth_max` | Largest growth factor of an error from pass to pass over the accepted solutions; 0 without one |
+| `n_joint_solves` | Number of joint solves, also those that failed |
+| `n_joint_failed` | Number of joint solves without a solution |
+| `n_joint_unstable` | Number of accepted solutions with a growth above 1, which the ordinary passes would leave |
+| `n_joint_partly_open` | Faces with an overpressure up to 1 % above the tensile strength: largest number in one accepted solution |
+| `n_joint_tipping` | Faces for which a pass enlarges a small change of their own $\ln r$: largest number in one accepted solution |
+| `joint_growth_max` | Growth: largest real part of the eigenvalues of the pass matrix, maximum over the accepted solutions |
 
-All 5 columns are 0 in a step in which the ordinary passes close every solve.
+All 6 columns are 0 if the ordinary passes close every solve since the row before.
+The face counts include all faces of the grid, also those in the sticky air.
 A row counts the solves of repeated attempts of a step as well.
+`joint_growth_max` is `NaN` if the eigenvalues could not be computed for any accepted solution.
+A run that restarts between two rows starts the counts at 0.
 A run that restarts into an older telemetry file adds the missing columns and leaves them empty in the old rows.
 
 ---

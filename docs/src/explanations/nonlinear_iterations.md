@@ -65,7 +65,8 @@ Exiting requires both yield convergence ($\mathrm{YERRNOD} < \texttt{yerrmax}$) 
     On a cold start (`titer = 1`), pass 1 applies one damped resistance step from pre-solve pressures; on `titer > 1` within the same step, carried $(r_x, r_y)$ are re-clamped to $[r_{\min}, \max(R_0, r_{\min})]$ without a pass-0 jump, where $r_{\min} = \max(R_0\,k_{\phi} / \max(k_{\phi}, \texttt{k\_frac\_max}), r_{\mathrm{floor}})$ and $r_{\mathrm{floor}} = \texttt{rx\_floor\_prefactor}/\texttt{k\_frac\_max}$ (unpacking in log-state applies $r_{\mathrm{floor}}$ before the face-specific permeability ceiling projection).
     At exit, the $\Delta\ln r < 0.05$ check bounds the residual relative mismatch between assembled Darcy face resistances and post-solve constitutive values to at most about 5 % ($e^{0.05} - 1 \approx 5.1\;\%$) on active internal faces.
     A non-finite coupled state stops the loop immediately as not converged; a mid-pass $\Delta t$ cut resets relaxation history, trust radii, and the stall counter before continuing at the smaller $\Delta t$.
-    Failing to lower the convergence merit ($\mathrm{YERRNOD}$ in the Anderson path, or $\max(\mathrm{YERRNOD}/\texttt{yerrmax}, \Delta\ln r / \texttt{hf\_tol})$ with default $\texttt{hf\_tol} = 0.05$ in the coupled hydrofracture path; plain Picard with `solver.anderson_depth = 0` skips Anderson stagnation tracking) by strictly more than a relative $10^{-12}$ below the last qualifying best value over `solver.plastic_stall_passes = 1000` consecutive passes ends the loop and triggers snapshot rollback and $\Delta t$ halving.
+    Failing to lower the convergence merit ($\mathrm{YERRNOD}$ in the Anderson path, or $\max(\mathrm{YERRNOD}/\texttt{yerrmax}, \Delta\ln r / \texttt{hf\_tol})$ with default $\texttt{hf\_tol} = 0.05$ in the coupled hydrofracture path; plain Picard with `solver.anderson_depth = 0` skips Anderson stagnation tracking) by strictly more than a relative $10^{-12}$ below the last qualifying best value over `solver.plastic_stall_passes = 1000` consecutive passes ends the passes.
+    With hydrofracturing and the direct solver the [joint solution](#Joint-Solution-of-Flow,-Yield-Viscosity,-and-Fracture-Resistance) runs next; without a solution from it the snapshot is restored and the step is repeated with at most half of $\Delta t$.
     When `venting.active = true`, surface venting evaluates from the previous-pass pressures inside the linear solve (outside the inner convergence residual) and refreshes from the converged pressures immediately on exit (`_refresh_venting_rate!`).
 
 **Where this is checked.** `test/test_numerics.jl`, `test/test_hydrofracture_stability.jl`, and `test/test_simulation_modular_steps.jl`.
@@ -174,20 +175,24 @@ A mid-loop time-step cut resets adaptive history, cycle tracking, and the Newton
 
 Some states make the ordinary passes repeat or stall although the equations have a solution.
 The joint solve is the last attempt in such a state, before the time step is repeated at half its length.
-It searches the flow, the viscosity of the yielding rock and the resistance of the fractured faces at the same time.
+It solves for the flow, the viscosity of the yielding rock and the resistance of the fractured faces at the same time.
 
 **Why the ordinary passes can fail.**
 An ordinary pass computes the flow at fixed viscosity and resistance, and then a new viscosity and resistance from that flow.
 A solution is a state that a pass leaves unchanged.
-Near a solution, the error of one pass is the error of the pass before, multiplied by a matrix.
-When this matrix has an eigenvalue with a real part above 1, each pass moves away from the solution.
-A fixed damping of the updates cannot change that.
+Close to a solution, a pass without damping changes a small error by a fixed matrix, the derivative of the pass.
+When this matrix has an eigenvalue with a real part above 1, the passes move away from the solution.
+A common damping factor for all updates cannot change that.
 
 A fractured face shows the cause.
-When the face opens, its resistance drops by up to the factor `1 + poroelasticity.kappa_frac`.
-The fluid then drains, the overpressure falls and the face closes again.
-The same flow problem can therefore have several solutions: a closed face, a partly open face and an open face.
-The partly open solution is the one that the passes leave.
+The face opens when the overpressure exceeds the tensile strength.
+Its resistance then drops steeply: with `poroelasticity.kappa_frac = 1000`, an overpressure 1 % above the strength divides it by 11.
+The lower resistance changes the pressures on both sides of the face, in one of two ways:
+- The fluid leaves the overpressured side faster, the overpressure falls and the face closes again.
+  The passes then swing between an open and a closed face.
+- The fluid raises the pressure on the far side, the mean overpressure of the face rises and the face opens further.
+  The same flow problem can then have several solutions: a closed face, a partly open face and an open face.
+  A small error grows from pass to pass at the partly open face.
 
 **What the joint solve computes.**
 The unknowns are the flow vector $u$ and, at each yielding node $i$, the logarithm $s_i = \ln(\eta_i / \eta_{0,i})$.
@@ -200,7 +205,7 @@ $$F(u, s) = L(s, r(u))\,u - R(s, r(u)) = 0, \qquad E_i(u, s) = \sigma_{\mathrm{I
 Here $L$ is the matrix and $R$ the right-hand side of the Stokes-Darcy system.
 The Darcy resistance $r(u)$, in Pa s / m², is that of the flow $u$.
 The stress $\sigma_{\mathrm{II},i}$ and the yield stress $\sigma_{\mathrm{yield},i}$, both in Pa, also belong to that flow.
-A Newton iteration solves both equations with one sparse matrix, which holds the exact derivatives of the two laws:
+A Newton iteration solves both equations with one sparse matrix, which holds the derivatives of the two laws on their present branch (face open or closed, node yielding or not):
 
 $$\begin{pmatrix} \partial F / \partial u & \partial F / \partial s \\ \partial E / \partial u & \partial E / \partial s \end{pmatrix} \begin{pmatrix} \Delta u \\ \Delta s \end{pmatrix} = - \begin{pmatrix} F \\ E \end{pmatrix}$$
 
@@ -208,43 +213,58 @@ Nodes enter the set of yielding nodes when their stress exceeds the yield stress
 
 **When it runs.**
 The loop calls the joint solve only where it would otherwise give up: when the passes repeat a cycle, when they stall, or when they reach `solver.max_plastic_iterations`.
-A solve that the ordinary passes close never calls it and keeps its result bit for bit.
+A solve that the ordinary passes close never calls it.
 A flow with values that are not finite does not start it either.
 
 **Where it starts.**
 A Newton iteration needs a good start.
 The solve tries three passes in this order: the pass with the smallest residual, the last pass, and the oldest of the last 80 passes.
-For each start it accepts a step only when the step lowers the flow residual or the excess stress below that of each earlier iteration.
-If all three fail, it tries them again with full steps.
+The residual of a pass is the larger one of its yield residual and its resistance change, each divided by its limit.
+For each start the solve accepts a step only when the step lowers the flow residual or the excess stress below that of each earlier iteration.
+If all three fail, it tries them again with full steps, which need no decrease.
 Each try takes at most 25 iterations.
 
 **When a result counts.**
-After each try, one ordinary pass judges the result with the limits of the loop: `YERRNOD < solver.yerrmax` and $\Delta\ln r < \texttt{hf\_tol}$.
-At an unchanged time step it must also leave every viscosity unchanged to $10^{-3}$ in $\ln \eta$.
+After each try, one ordinary pass judges the result with 3 limits:
+- the yield residual `YERRNOD` is below `solver.yerrmax`;
+- the resistance change $\Delta\ln r$ is below $\texttt{hf\_tol}$;
+- no viscosity changes by more than $10^{-3}$ in $\ln \eta$.
+
+The third limit finds a node that has a wrong viscosity but a stress close to its yield stress.
 If the pass rejects the result, all fields and the time step return to their values before the try.
-If all tries fail, the step is repeated at half the time step, as without the joint solve.
-If the judging pass shortens the time step and does not meet the limits, the ordinary passes go on at the shorter step.
+If all tries fail, the step is repeated with at most half the time step.
+
+The judging pass can shorten the time step, because it applies the [time-step limits](#Adaptive-Timestep-and-Cell-Limiters) to the new flow.
+If it misses a limit after that, the ordinary passes go on from this state at the shorter step.
+This needs a converged Newton iteration and at least one pass left before `solver.max_plastic_iterations`.
 
 **What the log reports.**
-Each joint solve writes one log line, and `telemetry.csv` counts the joint solves of each step ([Output Inspection](../howto/outputs.md#Joint-Solves-in-the-Telemetry-File)).
+Each joint solve writes one log line, and `telemetry.csv` counts the joint solves ([Output Inspection](../howto/outputs.md#Joint-Solves-in-the-Telemetry-File)).
 The line gives the start that closed, the iterations, the residual and the stability of the accepted solution.
 The stability is the largest real part of the eigenvalues of the pass matrix described above.
-A value above 1 means that the ordinary passes would leave this solution.
+A value above 1 means that ordinary passes with a common damping factor would leave this solution.
+It is not the factor by which every error grows.
 
 !!! details "Residual limits, step limits, and the pass matrix"
-    An iteration ends when the largest row-scaled flow residual is below $10^{-8}$ and the largest excess stress is below $10^{-2}$ Pa.
-    It also ends when that flow residual is below $10^{-8}$ and the root of the sum of the squared excess stresses is below 1 Pa, if no smaller residual can be reached.
-    A step changes each $s_i$ by at most 3, or by at most 1 in the tries with full steps.
+    The scaled flow residual of a row is the residual divided by $\sum_j |L_{ij}|\,u_{\max,j} + |R_i|$, where $u_{\max,j}$ is the largest value of the same kind of unknown (velocity or pressure).
+    A try ends when the largest scaled flow residual is below $10^{-8}$ and the largest excess stress is below $10^{-2}$ Pa.
+    It also ends when that flow residual is below $10^{-8}$ and the root of the sum of the squared excess stresses is below 1 Pa, if no iteration is left or no smaller residual can be reached.
+    The scales and the venting coefficients of the end state decide; if the state misses the limits with them, the iteration goes on.
+    A step is shortened until it changes each $s_i$ by at most 3, or by at most 1 in the tries with full steps; then the viscosity limits apply.
     If a step is not accepted, the solve halves it, up to 15 lengths in total.
+    A step that must lower a residual cannot raise the other one above 1000 times its start value (or 1000 times its limit: 1 for the flow, `solver.yerrmax` for the stress).
     At a limit of the viscosity (`solver.etamin`, `solver.etamax`) the derivative is the one that points into the allowed range.
     A node at `solver.etamin` with a stress above its yield stress counts as an excess, as in the ordinary loop.
-    The pass matrix acts on $\ln \eta$ of the yielding nodes and $\ln r$ of the open faces.
+    The pass matrix acts on $\ln \eta$ of the yielding nodes and $\ln r$ of the open faces, at fixed venting coefficients.
+    Nodes at a viscosity limit and faces at the largest fracture permeability do not respond to a small change and are left out.
     It needs one factorisation of the flow matrix and one solution of a linear system for each of these nodes and faces.
 
 **Known limits.**
 - The joint solve needs pore water, `poroelasticity.hydrofracture = true`, `solver.anderson_depth > 0`, `poroelasticity.theta_frac = 1.0` and a direct linear solver.
 - When the equations have several solutions, the solve returns the first one that it reaches.
   Different start passes can lead to different solutions, and the accepted one can be unstable.
+- A yielding node whose viscosity without yielding is above `solver.etamax` stays at `solver.etamax` inside the joint solve.
+  If its stress is below its yield stress there, the ordinary pass rejects the result.
 - The solve removes failures of the iteration only.
   A state without a solution still fails, for example a node whose stress stays above its yield stress at `solver.etamin`.
 
