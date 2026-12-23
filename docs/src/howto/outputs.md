@@ -121,7 +121,7 @@ When resuming, the solver reloads all grid fields and marker positions directly 
 
 ## Water Budget in the Telemetry File
 
-`telemetry.csv` has one row of diagnostics for every `output.telemetrystep` time steps.
+With `output.mode = "telemetry"` or `"both"` the run writes `telemetry.csv`, with one row of diagnostics for every `output.telemetrystep` time steps and one for the last step.
 Five of its columns describe the water of the rock; [Governing Equations](../explanations/governing_equations.md#Pore-Water-of-the-Rock-Markers-and-the-Water-Budget) explains the budget.
 All masses are sums since the start of the run, in kg.
 With planar flow (`geometry.spherical_flow = false`) the last 2 columns are in kg per metre of depth.
@@ -132,7 +132,7 @@ With planar flow (`geometry.spherical_flow = false`) the last 2 columns are in k
 | `M_vent_H2O_dissolved` | Water of minerals and melt (`XH2Om`) that the vents removed; `retention.venting_drainage_active` controls it |
 | `water_budget_error` | Bound water, pore water and vented pore water, minus the water at the start and the supply, divided by the start and the supply |
 | `M_H2O_cutoff` | Pore water that the porosity limits added; negative for removed water |
-| `M_H2O_to_air` | Pore water that flowed from grid nodes with rock to nodes without rock |
+| `M_H2O_to_air` | Net pore water that flowed from grid nodes with pore water of rock to nodes without it; negative for a net inflow |
 
 The error contains the last 2 columns, so it shows the complete numerical loss or gain of water.
 An error of $10^{-3}$ means that the run gained 0.1 % of its water.

@@ -173,6 +173,7 @@ $$S_\mathrm{vent} = \theta\max\!\left(0,\,C_\mathrm{face}(P_f - P_\mathrm{vent})
 
 Here $P_f$ is the interior pore-fluid pressure in Pa, $C_\mathrm{face}$ is the rock-air face hydraulic conductance in $\text{Pa}^{-1}\text{s}^{-1}$, and $\theta \in [0, 1]$ is a single-step drainage limiter that prevents a cell from venting more pore water than it currently holds above minimum porosity.
 The pressure equation, the markers and the counter of the vented water use the same rate, with the solved pressure $P_f$.
+A rate below 0 or above the pore water of the cell is cut to this range, and the solver then repeats the pass; the details below give the limits of this repetition.
 
 !!! details "Ice-sealing permeability, Clausius-Clapeyron cold trap, and conductance formulas"
     In `src/physics/disk_venting.jl` and `src/numerics/thermal.jl` (`venting.active = false` by default; `venting.mode = :darcy_sink` or `:hydrofracture_gated`, where hydrofracture opens when Terzaghi pressure $P_t - P_f < -\sigma_t$), `venting.ice_sealing = true` reduces boundary permeability $k_v$ (`1e-11 m^2`) below $T_\mathrm{freeze} = 273.15\;\text{K}$ (`dt_seal = 10.0 K`, floor ratio $r_{\min} = 10^{-6}$) to $k_\mathrm{eff}(T) = k_v[(1 - r_{\min})\exp(-(T_\mathrm{freeze} - T)/\Delta T_\mathrm{seal}) + r_{\min}]$.
@@ -194,8 +195,11 @@ Any carbon exceeding the surface graphite saturation ceiling accumulates in the 
 !!! details "Marker drainage equations, 3-D spherical mass weights, and redox coupling"
     Rock markers (`tm < 3`) lose the vented water together with the water of the Darcy flow in one step per amount of rock ([Governing Equations](governing_equations.md#Pore-Water-of-the-Rock-Markers-and-the-Water-Budget)).
     The rate $S_\mathrm{vent}$ takes $C_\mathrm{face}$ and $\theta$ from the last assembly of the pressure equation and $P_f$ from its solution, with the limits $0 \le S_\mathrm{vent} \Delta t \le \max(0, \phi - \phi_{\min})$ (`_set_solved_venting_rate!`).
+    Here $\phi$ is the porosity of the cell, $\phi_{\min}$ the limit `poroelasticity.phimin`, and $\rho_f$ the density of the pore water in $\text{kg/m}^3$.
     If a limit cuts more than $10^{-6}$ of a cell volume in one of the first 5 passes of the plastic loop, the loop makes another pass.
-    `M_vent_total` counts the vented pore water in kg, over the ring length $2 r_m$ of each marker; `venting.latent_cooling = true` (default) applies volumetric cooling $Q_\mathrm{lat} = -L_\mathrm{sub}\rho_f S_\mathrm{vent} \le 0$ in $\text{W/m}^3$.
+    A cut that is left after pass 5, or after `solver.max_plastic_iterations` passes if this is smaller, stays in the step.
+    The markers and the counter then take the cut rate, so the water budget still closes, while the solved pressures belong to the rate before the cut.
+    `M_vent_total` counts the vented pore water in kg, over the ring length $2 r_m$ of a marker at the distance $r_m$ from the centre; `venting.latent_cooling = true` (default) applies volumetric cooling $Q_\mathrm{lat} = -L_\mathrm{sub}\rho_f S_\mathrm{vent} \le 0$ in $\text{W/m}^3$.
 
     With `retention.venting_drainage_active = true` (`chi_vent = 1.0`), mobile volatiles and marker carbon gases (`nCO_m`, `nCO2_m`, `nCH4_m`) decay via $C_\mathrm{mob}(t+\Delta t) = C_\mathrm{mob}(t)\exp(-S_\mathrm{vent}\chi_\mathrm{vent}\Delta t)$, giving $m_{\mathrm{H_2O}} = m_\mathrm{pore} + m_\mathrm{mineral}$.
     When `volatiles.speciation_active = true` (default `false`), `speciate_vented_volatiles` equilibrates vented $(M_\mathrm{H}, M_\mathrm{C}, M_\mathrm{N}, M_\mathrm{S}, M_\mathrm{O})$ at $(P_\mathrm{surf}, T_\mathrm{surf}, \Delta\mathrm{IW})$, returning condensed `m_graphite` (added to `AtmosphereState.m_graphite`) and rock-to-gas oxygen removal `dO_buffer` (subtracted into `AtmosphereState.dO_buffer` in `src/simulation/steps/evolve_atmosphere.jl` without modifying marker ferric-to-ferrous arrays; standalone `apply_buffer_oxygen!` is available for direct redox-buffer coupling).

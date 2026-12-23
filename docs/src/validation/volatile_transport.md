@@ -212,8 +212,9 @@ A pass: retained and bound fractions rise monotonically with $t_{\text{form}}$ i
 **Known limit.**
 Both formation-time sweeps use instantaneous accretion at fixed radius $R_p = 50$ km (`accretion.active = false`) to isolate $^{26}$Al decay power from continuous growth.
 Near the onset of silicate melting ($t_{\text{form}} = 0.42$ Myr), a one-cell ($\Delta x \approx 2.19$ km at `Nx = 65`) step in outer solidus radius $r_{\text{melt}} \approx 0.78 R_p$ shifts unmelted shell volume by $3 (r_{\text{melt}} / R_p)^2 (\Delta x / R_p) \approx 0.080$, setting the `0.070` tolerance on $f_{\text{retained,H}}$ (the discrepancy drops to `0.014` at `Nx = 129`).
-In sub-solidus hydrous runs, the 2-D vents and the 1-D surface clamp drain only the outer shell, while the water from dehydration in the interior stays in the pores.
-This shell is 1 grid cell or 1 radial shell thick, so the vented mass depends on the resolution.
+In sub-solidus hydrous runs, the 1-D reference drains only its outermost radial shell, and it does not move water from the interior to this shell.
+The 2-D vents act on the surface cells, and the Darcy flow brings water from the interior to them.
+Both drained layers are 1 cell thick, so the vented mass depends on the resolution, and the 1-D and 2-D values differ.
 The sweep therefore validates phyllosilicate dehydration ($f_{\text{bound,H}_2\text{O}}$) and central thermal buffering ($T_{\text{centre}}$), not the vented mass.
 At cold late formation times ($t_{\text{form}} = 2.50$ Myr in the magma-ocean sweep and $t_{\text{form}} \ge 2.10$ Myr in the hydrous sweep), both solvers stay below reaction thresholds (`1.0` retention and `0.0` core carbon, checked with `atol = 1.0e-3`).
 
@@ -274,7 +275,7 @@ In 2-D `vent_and_degas`, magma-ocean degassing calls `solve_magma_ocean_volatile
 - Dynamic mantle oxygen-fugacity evolution (`redox.active = false`) is off here so 1-D and 2-D runs share a fixed $\Delta\text{IW}$ buffer, and `dO_buffer` acts as an unbounded rock oxygen reservoir (`Fe/FeO`) rather than tracking finite `FeO` depletion.
 - Multi-band radiative transfer (`atmosphere.mode = :isothermal`) and stellar XUV blow-off (`escape.xuv_driven = false`) are off to isolate solubility and crossover escape.
 - Kinetic magma bubble rise (`magma_degassing.mode = :equilibrium`) is omitted in favour of instantaneous melt-atmosphere equilibrium in the molten outer shell, where `vent_and_degas` always applies CCO graphite saturation (`graphite_saturation = true`; [French, 1966](../reference/bibliography.md#Thermodynamics,-Redox-Buffers,-and-Gas-Speciation)).
-- Sub-solidus Darcy venting (`venting.mode = :darcy_sink`) takes at most the pore water of a surface cell in 1 step, so the vents drain the outer skin while water from dehydration in the interior stays in the pores of the markers.
+- Sub-solidus Darcy venting (`venting.mode = :darcy_sink`) takes at most the pore water of a surface cell in 1 step, so the grid and the time step limit how fast the interior can lose its water.
 
 ---
 

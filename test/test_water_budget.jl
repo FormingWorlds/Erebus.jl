@@ -368,7 +368,7 @@ end
             @test all(isapprox.(core.phim[inside], limit; rtol=1.0e-12))
             V_free = V0 - loss.to_air
             @test isapprox(res.V_cutoff, wb_pore_volume(core) - V_free; rtol=1.0e-9)
-            @test sign(res.V_cutoff) * sign(c) > 0.5
+            @test isapprox(sign(res.V_cutoff), sign(c); atol=1.0e-12)
         end
     end
 

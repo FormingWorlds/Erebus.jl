@@ -3209,3 +3209,18 @@ test_name = "test_aqueous_isotope_evolution.jl"
 page = "validation/aqueous_isotopes.md"
 number = "2.09"
 test_name = "test_validation_aqueous_isotopes.jl"
+
+[[entry]]
+page = "validation/ice_hydration.md"
+number = "667"
+test_name = "test_water_budget.jl"
+
+[[entry]]
+page = "validation/ice_hydration.md"
+number = "5.0e-3"
+test_name = "test_water_budget.jl"
+
+[[entry]]
+page = "validation/ice_hydration.md"
+number = "1.0e-10"
+test_name = "test_water_budget.jl"

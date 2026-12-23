@@ -192,7 +192,7 @@ Each condition is a test assertion, so a change of the set-up that breaks one fa
       The vent removes at most the fluid that a cell holds in one time step, $(\phi - \phi_\mathrm{min}) / \Delta t$ per unit volume and time, with the lower porosity bound $\phi_\mathrm{min}$.
       The assembly of the fluid row checks this cap with the fluid pressure before the solve, $P_\mathrm{amb} + P_{e,R}$, and scales the vent conductance of a capped cell down.
       The vent rate `S_vent_grid` takes this scaled conductance and the solved fluid pressure, so it is the rate of the solved fluid row.
-      With a time step of $10^{-2}$ yr the cap acts on every vent cell, and the overpressure of the vent cells is more than 50 times larger than without the cap.
+      With a time step of $10^{-2}$ yr the cap acts on every vent cell, and the largest difference between the fluid pressure of a vent cell and $P_\mathrm{vent}$ is more than 50 times larger than without the cap.
       The vented volume rate then still equals the compaction volume rate within a relative $10^{-8}$.
 
 ## What this case does not test
