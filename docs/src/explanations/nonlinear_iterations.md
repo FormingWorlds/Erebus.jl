@@ -186,7 +186,7 @@ A common damping factor for all updates cannot change that.
 
 A fractured face shows the cause.
 The face opens when the overpressure exceeds the tensile strength.
-Its resistance then drops steeply: with the default values of the fracture law, an overpressure 1 % above the strength divides it by 11.
+Its resistance then drops steeply: with the default `poroelasticity.kappa_frac = 1000`, an overpressure 1 % above the strength divides it by 11, unless the largest fracture permeability limits the drop.
 The lower resistance changes the pressures on both sides of the face.
 The face follows the mean overpressure of the two sides, which can react in two ways:
 - The fluid leaves the overpressured side faster, the mean overpressure falls and the face closes again.
@@ -230,11 +230,12 @@ Each try takes at most 25 iterations.
 After each try, one ordinary pass judges the result with 3 limits:
 - the yield residual `YERRNOD` is below `solver.yerrmax`;
 - the resistance change $\Delta\ln r$ is below $\texttt{hf\_tol}$;
-- the new value of $\ln \eta$ differs by less than $10^{-3}$ at every node, before the weight `solver.etawt` of the old viscosity.
+- no viscosity changes by $10^{-3}$ or more in $\ln \eta$.
 
 The third limit finds a node that has a wrong viscosity but a stress close to its yield stress.
+This pass does not use the weight `solver.etawt` of the old viscosity, because the weight would hide such an error.
 If the pass rejects the result, all fields and the time step return to their values before the try.
-If all tries fail, the step is repeated with at most half of the time step with which it was tried.
+If all tries fail, the step is repeated with at most half of the time step with which it was tried, up to `solver.max_dt_reductions` times.
 
 The judging pass can shorten the time step, because it applies the [time-step limits](#Adaptive-Timestep-and-Cell-Limiters) to the new flow.
 If it misses a limit after that, the ordinary passes go on from this state at the shorter step, with the new viscosity.
@@ -250,9 +251,12 @@ It is not the factor by which every error grows.
 
 !!! details "Residual limits, step limits, and the pass matrix"
     The scaled flow residual of a row is the residual divided by $\sum_j |L_{ij}|\,u_{\max,j} + |R_i|$, where $u_{\max,j}$ is the largest absolute value of the same component of the flow, for example of the vertical velocity.
+    The excess stress in the next two rules is that of the nodes whose viscosity can still reduce it, so a node at a viscosity limit does not count.
     A try ends when the largest scaled flow residual is below $10^{-8}$ and the largest excess stress is below $10^{-2}$ Pa.
     It also ends when that flow residual is below $10^{-8}$ and the root of the sum of the squared excess stresses is below 1 Pa, if no iteration is left or no smaller residual can be reached.
-    The scales and the venting coefficients of the end state decide; if the state misses the limits with them, the iteration goes on as long as iterations are left.
+    The scales and the venting coefficients of the end state decide.
+    If a state that met the limits misses them after this update, the iteration goes on as long as iterations are left.
+    The iteration has converged if the yield residual of all yielding nodes, also of those at a limit, is then below `solver.yerrmax`.
     A step is shortened until it changes each $s_i$ by at most 3, or by at most 1 in the tries with full steps; then the viscosity limits apply.
     If a step is not accepted, the solve halves it, up to 15 lengths in total.
     A step that must lower a residual cannot raise the other one above 1000 times its start value (or 1000 times its limit: 1 for the flow, `solver.yerrmax` for the stress).
@@ -262,7 +266,8 @@ It is not the factor by which every error grows.
     Nodes at a viscosity limit and faces at the largest fracture permeability do not respond to a small change and are left out.
     It needs one factorisation of the flow matrix and one solution of a linear system for each of these nodes and faces.
     The value `index` in the log line is the sign of $\det(I - J)$, where $J$ is the pass matrix and $I$ the unit matrix.
-    It is $-1$ when an odd number of real eigenvalues is above 1, and 0 when the eigenvalues could not be computed.
+    It is $-1$ when an odd number of real eigenvalues is above 1, and otherwise $1$.
+    It is 0 when $I - J$ is singular or when the eigenvalues could not be computed.
 
 **Known limits.**
 - The joint solve needs pore water, `poroelasticity.hydrofracture = true`, `solver.anderson_depth > 0`, `poroelasticity.theta_frac = 1.0` and a direct linear solver.

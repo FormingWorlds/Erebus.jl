@@ -50,7 +50,7 @@ A joint solve that hands a shorter time step back to the ordinary passes counts 
 The face counts include all faces between two cells inside the grid, also those in the sticky air.
 A row counts the solves of repeated attempts of a step as well.
 `joint_growth_max` is 0 without an accepted solution, and `NaN` if the eigenvalues could not be computed for any accepted solution.
-A solution without eigenvalues is missing in `n_joint_unstable` and `n_joint_tipping`; its log line shows `growth = NaN`.
+A solution whose eigenvalues could not be computed is missing in `n_joint_unstable` and `n_joint_tipping`; its log line shows `growth = NaN`.
 A run that ends at `time.endtime` between two rows has the joint solves of its last steps only in the log.
 A run that restarts between two rows starts the counts at 0.
 A run that restarts into an older telemetry file adds the missing columns and leaves them empty in the old rows.

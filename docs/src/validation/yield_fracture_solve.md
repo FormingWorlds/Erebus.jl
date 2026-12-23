@@ -25,7 +25,7 @@ The Terzaghi effective pressure is $P_\mathrm{eff} = P_t - P_f$, in Pa, with the
 
 **Why this check exists.**
 The resistance of a fractured face drops steeply when the overpressure passes the tensile strength.
-A wrong form of this law in the solve would lead to a resistance that satisfies neither the flow equation nor the fracture law.
+A wrong form of this law in the solve would lead to a wrong resistance and to wrong pressures.
 A solve that only follows the ordinary passes could never reach the partly open solution.
 
 **What it tests.**
@@ -58,7 +58,7 @@ This slope is 22.057 at the partly open face, so the passes leave that solution.
 
 **Why it matters.**
 A planetesimal that heats up can have many faces close to the tensile strength.
-When the only solution of a step is a partly open face with such a steep slope, plain passes move away from it, with any fixed damping.
+Plain passes move away from a partly open face with such a steep slope, with any fixed damping.
 
 ```@raw html
 <div class="validation-fig-light">
@@ -198,7 +198,9 @@ Both panels show the yield residual, the root mean square of the excess stress o
 The dashed line is the limit of the plastic loop.
 In panel (a) the residual of the ordinary passes falls below the limit several times.
 These passes do not count, because the resistances still change by more than their limit from pass to pass.
-Panel (b) shows the joint solve from the pass with the smallest residual; each point is a solve that stops after this number of iterations.
+Panel (b) shows the joint solve from the first of its starts that converges, here the pass with the smallest residual.
+Each point is a solve that stops after this number of iterations.
+On another computer rounding can change the stored passes, and with them the start and the number of iterations.
 Its residual rises between iterations 2 and 9, while the solve lowers the residual of the flow equations.
 It then falls to 0.0025 Pa at iteration 12.
 
