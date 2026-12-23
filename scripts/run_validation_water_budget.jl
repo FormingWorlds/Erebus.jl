@@ -1,7 +1,5 @@
 #!/usr/bin/env julia
-# Run one long case of the water budget and report the water sum of its outputs.
-# Usage: julia -t 4 --project=. scripts/run_validation_water_budget.jl <Nx> <tensile strength [Pa]> <out_dir> [coupling=true] [n_steps]
-# The run counts up to its last output, also when the plastic iteration stops it before the end.
+# Usage: julia -t 4 --project=. scripts/run_validation_water_budget.jl <Nx> <tensile [Pa]> <out_dir> [coupling=true] [n_steps]
 
 using MKL_jll
 using Erebus
@@ -15,7 +13,13 @@ const WBV = WaterBudgetValidation
 """
     main(args) -> Bool
 
-Run the case of the command line and print one line per output.
+Run one long case of the water budget and print the water sum of each output.
+
+The run counts up to its last step, also when the plastic iteration stops it before the end.
+
+# Arguments
+- `args`: Number of nodes per side, tensile strength of the rock [Pa], directory of the outputs,
+  and optionally the coupling of the reaction water to the pore pressure and the number of steps.
 
 # Returns
 - `Bool`: `true` when the water sum of each output and of each telemetry row is within 0.5 % of
@@ -64,7 +68,11 @@ function main(args)::Bool
         )
     end
     T_max, X_max = maximum(r -> r.T_max, rows), maximum(r -> r.X_mean, rows)
-    largest = max(maximum(abs, errors), WBV.telemetry_budget_error(out_dir))
+    # The telemetry goes on after the last output
+    last_step = countlines(joinpath(out_dir, "telemetry.csv")) - 1
+    last_step >= rows[end].step ||
+        error("the telemetry of $out_dir ends before the outputs")
+    largest = max(maximum(abs, errors), WBV.telemetry_budget_error(out_dir, last_step))
     ok = largest <= 5.0e-3 && T_max >= 650.0 && X_max >= 0.1
     @printf(
         "%s largest error %.5f, T_max %.1f K, wall %.0f s, stop: %s\n",

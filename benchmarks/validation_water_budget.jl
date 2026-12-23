@@ -273,20 +273,26 @@ function run_water_budget(cfg::SimulationConfig)
 end
 
 """
-    telemetry_budget_error(dir) -> Float64
+    telemetry_budget_error(dir, last_step) -> Float64
 
-Largest absolute `water_budget_error` [-] of all steps in the telemetry file of `dir`.
+Largest absolute `water_budget_error` [-] in the telemetry file of a run.
+
+# Arguments
+- `dir`: Directory of the file `telemetry.csv`.
+- `last_step`: Number of the last step of the run, which started at step 1.
+
+# Returns
+- `Float64`: Largest absolute error of all steps [-].
 
 # Raises
-- `ArgumentError`: If the file holds no step, or if a step is missing.
+- `ArgumentError`: If the rows are not the steps 1 to `last_step`, each of them 1 time.
 """
-function telemetry_budget_error(dir::AbstractString)
+function telemetry_budget_error(dir::AbstractString, last_step::Integer)
     lines = split.(readlines(joinpath(dir, "telemetry.csv")), ",")
     column = findfirst(==("water_budget_error"), lines[1])
     rows = lines[2:end]
-    steps = unique(parse(Int, r[1]) for r in rows)
-    !isempty(steps) && steps == first(steps):last(steps) ||
-        throw(ArgumentError("the telemetry of $dir misses steps"))
+    last_step >= 1 && [parse(Int, r[1]) for r in rows] == 1:last_step ||
+        throw(ArgumentError("the telemetry of $dir does not hold steps 1 to $last_step"))
     return maximum(abs(parse(Float64, r[column])) for r in rows)
 end
 

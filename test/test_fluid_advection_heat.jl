@@ -804,6 +804,6 @@ end
         rate_dt_2d = rhocpf_fn(450.0) * 2.5e-4 / (g.RHOCP[ic_dt, jc_dt] * c_sf.dx)
         @test isapprox(st.dt, 1.0 / (mE_dt * rate_dt_2d); rtol=1.0e-12)
         @test !isapprox(st.dt, 1.0 / rate_dt_2d; rtol=0.10)
-        @test st.dt * maximum(abs, g.APHI) < 0.9 * cfg_sf.solver.dphimax
+        @test 0.0 < st.dt * maximum(abs, g.APHI) < 0.9 * cfg_sf.solver.dphimax
     end
 end

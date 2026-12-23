@@ -112,12 +112,14 @@ end
         # The inner body, out of reach of the vent cells, exchanges water only where the cells connect
         closed = wb_summary(; kwargs...)
         @test closed.err < 1.0e-10
+        @test closed.vented >= vented_min
         @test abs(closed.inner) < 1.0e-10
         @test 1.0e-4 < abs(r.inner) < 0.5
     end
 
     @testset "The freed bound water of a heated body is found again" begin
         r = wb_summary(WBV.heated_body_config())
+        @test [row.step for row in r.rows] == 0:150
         @test r.rows[1].T_max < 667.0 < r.rows[end].T_max
         @test r.rows[end].X_mean < 0.1 * r.rows[1].X_mean
         @test 0.05 < r.vented < 1.0
@@ -198,6 +200,7 @@ end
         @test_throws DomainError Erebus.marker_pore_volume(1.0e3, 0.5, phi)
         volume = Erebus.marker_pore_volume(1.0e3, 0.5, 0.2)
         @test isapprox(volume, 0.25 * 1.0e3 * WBV.solid_volume(0.5); rtol=1.0e-12)
+        @test iszero(Erebus.marker_pore_volume(1.0e3, 0.5, 0.0))
     end
 
     @testset "$name" for (name, spherical, body) in (
@@ -235,7 +238,7 @@ end
         # All markers of a disc start with the same amount of rock
         s = wb_state(; X0=0.3, spherical=false)
         core = s.state.markers.core
-        n0 = core.n_rock_m[findfirst(<(3), core.tm)]
+        n0, n_total = core.n_rock_m[findfirst(<(3), core.tm)], sum(core.n_rock_m)
         core.xm[findall(m -> core.tm[m] < 3 && core.xm[m] < 8.0e3, eachindex(core.tm))] .=
             15.0e3
         n_old = length(core.tm)
@@ -243,6 +246,7 @@ end
         halvings = [log2(n0 / core.n_rock_m[m]) for m in 1:n_new if core.tm[m] < 3]
         added = [log2(n0 / core.n_rock_m[m]) for m in (n_old + 1):n_new if core.tm[m] < 3]
         @test all(isapprox.(halvings, round.(halvings); atol=1.0e-9))
+        @test isapprox(sum(core.n_rock_m), n_total; rtol=1.0e-13)
         @test length(added) > 10 && minimum(added) > 0.5
         @test 1.5 < maximum(added) < 20.0
     end
@@ -291,20 +295,23 @@ end
         node = zeros(s.coords.Ny1, s.coords.Nx1)
         loss = (; flow=node, vent=node, vented=0.0, to_air=0.0)
         phi = copy(core.phim)
-        @test_throws ArgumentError advance_marker_thermo_porosity_venting!(
-            core.xm,
-            core.ym,
-            core.tm,
-            core.tkm,
-            core.phim,
-            g.DT,
-            g.tk2,
-            1.0e10,
-            2,
-            length(core.tm);
-            coords=s.coords,
-            pore_loss=loss,
-        )
+        for given in ((;), (; n_rock_m=core.n_rock_m), (; XWsolidm=core.XWsolidm))
+            @test_throws ArgumentError advance_marker_thermo_porosity_venting!(
+                core.xm,
+                core.ym,
+                core.tm,
+                core.tkm,
+                core.phim,
+                g.DT,
+                g.tk2,
+                1.0e10,
+                2,
+                length(core.tm);
+                coords=s.coords,
+                pore_loss=loss,
+                given...,
+            )
+        end
         @test isapprox(core.phim, phi; rtol=1.0e-15)
     end
 
@@ -342,6 +349,13 @@ end
         dV = volumes() .- V0
         V_face, V_vent = q * s.state.dt * co.dy, S * s.state.dt * co.dx * co.dy
         @test isapprox(sum(dV), -V_vent; rtol=1.0e-9)
+        # Only the markers around these 3 nodes change
+        near(m, i, j) =
+            abs(core.xm[m] - co.xp[j]) < co.dx && abs(core.ym[m] - co.yp[i]) < co.dy
+        away = filter(eachindex(dV)) do m
+            return !(near(m, 6, 6) || near(m, 6, 7) || near(m, 4, 5))
+        end
+        @test length(away) > 100 && maximum(abs, dV[away]) < 1.0e-12 * V_vent
         # The centre of the water moves by 1 cell in x for the water of the face
         shift_x = sum(dV .* (core.xm .- co.xp[5])) - V_face * co.dx
         shift_y = sum(dV .* (core.ym .- co.yp[4]))
@@ -394,6 +408,16 @@ end
         exact = (0.2 - loss) / (1.0 - loss)
         @test length(inside) > 100
         @test all(isapprox.(core.phim[inside], exact; rtol=1.0e-12))
+        # A limit just below this porosity does not act, a limit just above it does
+        for (factor, acts) in ((0.999, false), (1.001, true))
+            s = lattice_state()
+            copyto!(s.state.grids.qxD, g.qxD)
+            copyto!(s.state.grids.qyD, g.qyD)
+            fill!(s.state.grids.S_vent_grid, S)
+            wb_move_pore_water!(s, dt; phimin=factor * exact)
+            phi = s.state.markers.core.phim[inside]
+            @test all(isapprox.(phi, acts ? factor * exact : exact; rtol=1.0e-12))
+        end
         # An exponential step with the same rate gives another porosity
         @test !isapprox(exact, 0.2 / (0.8 * exp(loss / 0.2) + 0.2); rtol=1.0e-3)
     end
@@ -416,7 +440,7 @@ end
             rows = WBV.water_budget_of_outputs(dir)
             @test length(lines) == 5
             @test isapprox(
-                WBV.telemetry_budget_error(dir),
+                WBV.telemetry_budget_error(dir, 4),
                 maximum(abs, WBV.water_budget_error(rows));
                 atol=1.0e-12,
             )
@@ -461,7 +485,7 @@ end
             @test isapprox(core.phim[rock], fill(0.2, count(rock)); rtol=1.0e-12)
             phi = copy(core.phinewm)
             # A porosity change dphi/phi = d changes the pore water of this rock by 1.25 d
-            for d in (1.6e-10, -1.6e-10)
+            for d in (0.88e-10, -0.88e-10)
                 # Before the step, in the reaction, and in the pore flow
                 core.phim .= core.phinewm .= phi .* (1.0 + d)
                 @test_throws "a step without a water source" Erebus.vent_and_degas!(
@@ -475,8 +499,8 @@ end
                     acc, core, loss, 0.0
                 )
             end
-            # Half of the limit of 1e-10 passes
-            core.phim .= core.phinewm .= phi .* (1.0 + 4.0e-11)
+            # A change of 0.9 of the limit of 1e-10 passes
+            core.phim .= core.phinewm .= phi .* (1.0 + 7.2e-11)
             Erebus.vent_and_degas!(s.state, s.coords, cfg)
             @test abs(Erebus.water_budget_error(acc.water_budget)) < 1.0e-10
         end
@@ -491,6 +515,60 @@ end
             @test_throws "the reaction" Erebus.vent_and_degas!(s.state, s.coords, s.cfg)
             @test iszero(s.state.accumulators.water_budget.cutoff)
         end
+    end
+
+    @testset "the reaction counts the water that a porosity limit adds or takes" begin
+        s = wb_state(; X0=0.7, phi0=0.2)
+        cfg = wb_with(s.cfg; poroelasticity=PoroelasticConfig(; phimin=1.0e-6))
+        core, acc = s.state.markers.core, s.state.accumulators
+        lo, hi, still = findall(<(3), core.tm)[1:3]
+        core.phim[[lo, still]] .= 5.0e-5
+        core.phim[hi] = 0.99988
+        core.phinewm .= core.phim
+        start = Erebus.rock_water_mass(core, core.XWsolidm0, core.phim)
+        # The freed water of the first marker leaves it below phimin, that of the second one
+        # brings it above phimax, and the third one does not react
+        core.XWsolidm[lo], core.phinewm[lo] = 0.7 - 1.0e-6, Erebus.phimin
+        core.XWsolidm[hi], core.phinewm[hi] = 0.1, Erebus.phimax
+        change(m) =
+            WBV.M_WATER *
+            core.n_rock_m[m] *
+            (
+                WBV.water_ratio(core.XWsolidm[m], core.phinewm[m]) -
+                WBV.water_ratio(0.7, core.phim[m])
+            )
+        added, taken = change(lo), change(hi)
+        Erebus.vent_and_degas!(s.state, s.coords, cfg)
+        wb = acc.water_budget
+        @test added > 1.0e-9 * start && taken < -1.0e-7 * start
+        @test isapprox(wb.cutoff, added + taken; rtol=1.0e-6)
+        @test isapprox(wb.now, start + added + taken; rtol=1.0e-12)
+        @test isapprox(core.phim[still], 5.0e-5; rtol=1.0e-12) && iszero(wb.supplied)
+    end
+
+    @testset "gas from melt only enters the pores, reaction $reaction" for reaction in
+                                                                           (true, false)
+        s = wb_state(; phi0=0.2, reaction=reaction)
+        cfg = wb_with(
+            s.cfg;
+            volatiles=VolatilesConfig(; active=true),
+            magma_transport=MagmaTransportConfig(; active=true, exsolution_active=true),
+        )
+        core = s.state.markers.core
+        phi = copy(core.phim)
+        # A step in which the gas changes the porosity by the relative amount d
+        function step_with_gas(d)
+            core.phim .= core.phinewm .= phi
+            core.phinewm .*= 1.0 + d
+            reaction || (core.phim .= core.phinewm)
+            Erebus.vent_and_degas!(s.state, s.coords, cfg; phi_before_melt=phi)
+            return s.state.accumulators.water_budget
+        end
+        @test iszero(step_with_gas(0.0).supplied)
+        @test_throws "gas from melt" step_with_gas(-0.88e-10)
+        # Water that enters before the gas is not a supply either
+        phi .*= 1.0 + 0.88e-10
+        @test_throws "a step without a water source" step_with_gas(0.0)
     end
 
     @testset "gas from melt is a supply, reaction $reaction" for reaction in (true, false)
@@ -550,6 +628,29 @@ end
         @test isapprox(wb.now + wb.vented + wb.to_air, start + gas; rtol=1.0e-12)
     end
 
+    @testset "gas from organic matter is a supply, reaction $reaction" for reaction in
+                                                                           (true, false)
+        s = wb_state(
+            wb_with(
+                WBV.small_body_config(; phi0=0.2, reaction=reaction);
+                refractory=RefractoryConfig(; active=true, kinetics_active=true),
+            ),
+        )
+        core, acc = s.state.markers.core, s.state.accumulators
+        Erebus.vent_and_degas!(s.state, s.coords, s.cfg)
+        start = acc.water_budget.now
+        hot = findall(<(3), core.tm)[1:50]
+        core.tkm[hot] .= 900.0
+        s.state.dt = 1.0e10
+        Erebus.update_pyrolysis!(s.state, s.coords, s.cfg)
+        ratio(m) = WBV.water_ratio(0.0, core.phim[m]) - WBV.water_ratio(0.0, 0.2)
+        gas = WBV.M_WATER * sum(m -> core.n_rock_m[m] * ratio(m), hot)
+        Erebus.vent_and_degas!(s.state, s.coords, s.cfg)
+        @test gas > 1.0e-6 * start
+        @test isapprox(acc.water_budget.supplied, gas; rtol=1.0e-9)
+        @test isapprox(acc.water_budget.now, start + gas; rtol=1.0e-12)
+    end
+
     @testset "accreted rock brings its own water" begin
         s = wb_state(; phi0=0.2)
         cfg = wb_with(
@@ -581,12 +682,72 @@ end
         Erebus.reconcile_accretion_timestep!(s.state, snapshot, cfg)
         added = findall(air .& (core.tm .< 3))
         @test 0 < length(added) < n_full
-        brought =
-            WBV.M_WATER * sum(core.n_rock_m[m] * WBV.water_ratio(0.4, 0.3) for m in added)
+        # Rock of a marker at its place: marker area, length of its ring, porosity 0.3
+        area = s.coords.dxm * s.coords.dym
+        xc, yc = cfg.geometry.xcenter, cfg.geometry.ycenter
+        rock(m) =
+            0.7 * area * 2.0 * hypot(core.xm[m] - xc, core.ym[m] - yc) /
+            WBV.solid_volume(0.4)
+        @test isapprox(core.n_rock_m[added], rock.(added); rtol=1.0e-9)
+        @test all(iszero, core.n_rock_m[core.tm .== 3])
+        brought = WBV.M_WATER * WBV.water_ratio(0.4, 0.3) * sum(rock, added)
         @test isapprox(water(), start + brought; rtol=1.0e-13)
         Erebus.vent_and_degas!(s.state, s.coords, cfg)
         @test isapprox(acc.water_budget.supplied, brought; rtol=1.0e-9)
         @test abs(Erebus.water_budget_error(acc.water_budget)) < 1.0e-12
+    end
+end
+
+@testset "A shorter accretion step gives back rock, not gas from melt" begin
+    s = wb_state(; phi0=0.2, reaction=false)
+    cfg = wb_with(
+        s.cfg;
+        accretion=AccretionConfig(;
+            active=true, mode=:linear_radius, dR_dt_constant=2.0e-8, phi_accreted=0.3
+        ),
+        volatiles=VolatilesConfig(; active=true),
+        magma_transport=MagmaTransportConfig(; active=true, exsolution_active=true),
+    )
+    core, acc = s.state.markers.core, s.state.accumulators
+    Erebus.vent_and_degas!(s.state, s.coords, cfg)
+    air = core.tm .== 3
+    water() = Erebus.rock_water_mass(core, core.XWsolidm, core.phim)
+    start = water()
+    snapshot = Erebus.snapshot_step_state(s.state, s.coords, s.ws)
+    s.state.dt = 5.0e10
+    Erebus.accrete!(s.state, s.coords, cfg)
+    n_full = count(core.tm[air] .< 3)
+    # Without a reaction the gas is in both porosity arrays before the step gives rock back
+    phi = copy(core.phim)
+    core.phim[air .& (core.tm .< 3)] .+= 0.01
+    core.phinewm .= core.phim
+    s.state.dt = 2.0e10
+    Erebus.reconcile_accretion_timestep!(s.state, snapshot, cfg; phi_before_melt=phi)
+    @test 0 < count(core.tm[air] .< 3) < n_full
+    now = water()
+    Erebus.vent_and_degas!(s.state, s.coords, cfg; phi_before_melt=phi)
+    @test isapprox(acc.water_budget.supplied, now - start; rtol=1.0e-9)
+    @test isapprox(acc.water_budget.now, now; rtol=1.0e-12)
+end
+
+@testset "The largest budget error of a telemetry file" begin
+    mktempdir() do dir
+        write_rows(rows) = open(joinpath(dir, "telemetry.csv"), "w") do io
+            println(io, "timestep,dt_yr,water_budget_error")
+            return foreach(((n, e),) -> println(io, "$n,1.0,$e"), rows)
+        end
+        write_rows([(1, 1.0e-4), (2, -3.0e-3), (3, 2.0e-3)])
+        @test isapprox(WBV.telemetry_budget_error(dir, 3), 3.0e-3; rtol=1.0e-12)
+        for rows in (
+            [(2, 0.0), (3, 0.0)],
+            [(1, 0.0), (3, 0.0)],
+            [(1, 0.0), (2, 0.0)],
+            [(1, 0.0), (2, 0.0), (2, 0.0), (3, 0.0)],
+            [],
+        )
+            write_rows(rows)
+            @test_throws ArgumentError WBV.telemetry_budget_error(dir, 3)
+        end
     end
 end
 
@@ -617,6 +778,24 @@ end
         @test isapprox(rows[end].water, wb.now; rtol=1.0e-12)
         @test isapprox(wb.now + wb.vented, wb.start; rtol=1.0e-10)
         @test 1.0e-3 < rows[end].X_mean - rows[1].X_mean < 1.0
+    end
+end
+
+@testset "A saved state holds each term of the water budget" begin
+    s = wb_state(; X0=0.3)
+    names = keys(Erebus.zero_water_budget())
+    budget = NamedTuple{names}(ntuple(k -> 10.0 + k, length(names)))
+    s.state.accumulators.water_budget = budget
+    s.state.markers.core.n_rock_m .*= 0.75
+    mktempdir() do dir
+        file = joinpath(dir, "output_00000.jld2")
+        Erebus.save_state(file, s.state, s.coords, s.cfg)
+        state, _ = Erebus.load_simulation_state(file; current_cfg=s.cfg)
+        saved = state.accumulators.water_budget
+        @test keys(saved) == names && length(names) == 7
+        @test isapprox(collect(values(saved)), collect(values(budget)); rtol=1.0e-15)
+        n = state.markers.core.n_rock_m
+        @test isapprox(n, s.state.markers.core.n_rock_m; rtol=1.0e-15)
     end
 end
 
