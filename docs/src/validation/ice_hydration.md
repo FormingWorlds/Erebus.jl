@@ -4,8 +4,8 @@
 
 This page checks how `Erebus.jl` melts pore ice, hydrates dry silicate into serpentine, and dehydrates serpentine back to dry rock.
 Validation here means that we run `Erebus.jl` on cases with an independent calculation or a standalone model, and check that the two agree.
-Every continuous integration (CI) run executes `Erebus.jl` in Cases 1, 3, 4, and 5, plus a live `Nx = 25` water-limited run in Case 2.
-Case 2 also checks the recorded `Nx = 65` and `Nx = 129` runs, while Case 6 and one Case 3 control use 1-D alone.
+Every continuous integration (CI) run executes `Erebus.jl` in Cases 1, 3, 4, 5, and 6, plus a live `Nx = 25` water-limited run in Case 2.
+Case 2 also checks the recorded `Nx = 65` and `Nx = 129` runs, while Case 7 and one Case 3 control use 1-D alone.
 Without these checks, a run could react frozen ice below $273$ K, inflate hydrated $^{26}$Al heating by $46$ percent, or skip the $273$ K and $773$ K plateaus.
 
 ### The physics in brief
@@ -19,13 +19,14 @@ Endothermic dehydration absorbs $\Delta H_{WD}$ per mole of released water and b
 
 ### How the page is laid out
 
-The page presents 6 validation cases, the shared model limits, and the full CI record:
+The page presents 7 validation cases, the shared model limits, and the full CI record:
 
 - Thermal plateaus and reaction shells in a $50$ km planetesimal, against a 1-D model (`Nx = 65` CI case).
 - A finer grid (`Nx = 129`) and water-limited alteration (`ice_hydration_suite` record).
 - Runs with one wrong setting.
 - Parcel and short-step checks: $273$ K plateau, reaction kinetics, hydration jump, $773$ K plateau, and cycle balance.
 - Constitutive parity and literal guards of the 1-D model.
+- The water budget of a heated rock body with vents.
 - The 1-D model over planetesimal radius and formation time (4-by-4 table).
 - What the model leaves out.
 - All recorded values.
@@ -319,6 +320,65 @@ No separate figure is drawn because this case checks pointwise function parity a
 
 ---
 
+## Water budget of a heated rock body
+
+**Why this check exists.**
+This check fails if the code counts the water of a reaction 2 times, or not at all.
+It also fails if the vent counter differs from the water that leaves the pores, or if water moves between markers without a count.
+
+**What it tests.**
+A rock body of $7$ km radius starts at $655$ K, with almost all of its rock hydrated ($X_W = 0.95$) and with nearly closed pores ($\phi = 0.01$).
+Strong $^{26}$Al heating takes the body past $667$ K, where serpentine breaks down without pore pressure.
+The freed water fills the pores, flows through the rock and leaves through the vents at the surface.
+After each step we sum the bound water, the pore water and the vented water.
+
+The case also has 9 short runs with closed and with connected cells: hydration, dehydration, an incompressible body, planar flow and vents.
+
+**How we know the right answer.**
+Water is conserved.
+No water enters the body, so the sum of the 3 parts must stay at its value at the start, and this law needs no model solution.
+The check reads each saved output and counts the water from the amount of rock, $X_W$ and $\phi$ of each marker.
+It does not use the water budget that the run writes to its telemetry file.
+
+**Why it matters.**
+The pore water sets how much water a planetesimal loses to space, and how much heat the flow carries.
+A run that makes or loses water at each reaction step gives a wrong water content for the whole body.
+
+```@raw html
+<div class="validation-fig-light">
+```
+![Bound, pore and vented water of the heated rock body against time, and the error of their sum for each step.](../assets/validation_water_budget_light.svg)
+```@raw html
+</div>
+<div class="validation-fig-dark">
+```
+![Bound, pore and vented water of the heated rock body against time, and the error of their sum for each step.](../assets/validation_water_budget_dark.svg)
+```@raw html
+</div>
+```
+
+**How to read the plot.**
+Panel (a) shows the water in percent of the water at the start, against the time in kyr.
+The blue line is bound water, the dashed green line is pore water, and the orange line is vented water.
+The black line is their sum.
+It must stay flat.
+Panel (b) shows the error of the sum at each step, relative to the start, on a logarithmic axis where a dot at the lowest level stands for $0$.
+A pass means that all dots lie below the dashed orange line at $0.5$ percent.
+The dots lie near $10^{-15}$, which is the rounding error of the computer.
+
+**Known limit.**
+The check counts pore water at $1000$ kg/m$^3$, as the code does, so it cannot test the density of the water.
+It does not test how fast the water leaves: the porosity of a vent cell limits the water that can leave in 1 step.
+
+!!! details "Test details"
+    - Reference: the water at the start, from `water_budget_of_outputs` in `benchmarks/validation_water_budget.jl`.
+    - Tolerance: `5.0e-3` for the heated body, and `1.0e-10` for the 9 short runs.
+    - The heated body must also free at least $90$ percent of its bound water, and vent between $5$ and $100$ percent of the water at the start.
+    - Test id: testset "Water budget of a rock body" in `test/test_water_budget.jl`.
+    - Command: `julia --project=. -e 'using Test; include("test/test_water_budget.jl")'`.
+
+---
+
 ## The 1-D model over planetesimal radius and formation time
 
 **Why this check exists.**
@@ -359,7 +419,7 @@ At $t_{form} \le 1.15$ Myr, bodies of $R_p \ge 30$ km dehydrate inner cores of `
 
 ## What the model leaves out
 
-These simplifications apply to both `Erebus.jl` and `solve_hydrous_sphere` in the cases above:
+These simplifications apply to both `Erebus.jl` and `solve_hydrous_sphere` in the cases against the 1-D model:
 
 - Buoyancy-driven hydrothermal convection (`thermal_buoyancy = false`, `hydrothermal.active = false`) and overpressure fluid expulsion (`fluid_overpressure_coupling = false`, $k_{\phi,0} = 10^{-18}$ m$^2$) are off; see [Hydrothermal Convection & Spherical Cell Flow](hydrothermal_flow.md) and [Ice, Hydration & Hydrothermal Flow](../explanations/hydration_and_hydrothermal.md).
 - Cold surface venting and lid hydrofracture (`venting.active = false`, `hydrofracture = false`) are off so total water stays inside the body; see [Volatile Solubility & Cold Venting](../explanations/degassing_and_venting.md#Cold-Surface-Venting-and-Cryogenic-Sealing) and unit checks in `test/test_venting_darcy_sink.jl` and `test/test_hydrofracture_venting.jl`.

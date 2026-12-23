@@ -122,6 +122,27 @@ function small_body_config(;
 end
 
 """
+    heated_body_config() -> SimulationConfig
+
+The body of [`small_body_config`](@ref) made of hydrated rock at 655 K, with vents and strong 26Al
+heating: it passes the breakdown temperature of 667 K and frees nearly all of its bound water.
+"""
+function heated_body_config()
+    return small_body_config(;
+        X0=0.95,
+        phi0=0.01,
+        T0=655.0,
+        k_rock=1.0e-12,
+        venting=true,
+        heating=true,
+        ratio_al=2.0e-4,
+        t_react=1.0e12,
+        n_steps=150,
+        Nx=9,
+    )
+end
+
+"""
     long_body_config(; Nx=65, tensile=5.0e4, coupling=true, n_steps=50_000, out_dir="output")
         -> SimulationConfig
 

@@ -10,8 +10,8 @@ isdefined(@__MODULE__, :WaterBudgetValidation) ||
 const WBV = WaterBudgetValidation
 
 # Largest error of the water sum over all steps and the change of the hydrated fraction
-function wb_summary(; kwargs...)
-    rows = WBV.run_water_budget(WBV.small_body_config(; kwargs...))
+function wb_summary(cfg::SimulationConfig)
+    rows = WBV.run_water_budget(cfg)
     return (;
         rows,
         err=maximum(abs, WBV.water_budget_error(rows)),
@@ -19,6 +19,8 @@ function wb_summary(; kwargs...)
         vented=rows[end].vented / rows[1].water,
     )
 end
+
+wb_summary(; kwargs...) = wb_summary(WBV.small_body_config(; kwargs...))
 
 const WB_DEHYDRATION = (; X0=0.9, phi0=0.05, T0=760.0)
 const WB_VENT = (; reaction=false, venting=true, dt_yr=3000.0)
@@ -108,18 +110,7 @@ end
     end
 
     @testset "The freed bound water of a heated body is found again" begin
-        r = wb_summary(;
-            X0=0.95,
-            phi0=0.01,
-            T0=655.0,
-            k_rock=1.0e-12,
-            venting=true,
-            heating=true,
-            ratio_al=2.0e-4,
-            t_react=1.0e12,
-            n_steps=150,
-            Nx=9,
-        )
+        r = wb_summary(WBV.heated_body_config())
         @test r.rows[1].T_max < 667.0 < r.rows[end].T_max
         @test r.rows[end].X_mean < 0.1 * r.rows[1].X_mean
         @test 0.05 < r.vented < 1.0
