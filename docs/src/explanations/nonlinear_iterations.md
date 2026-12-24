@@ -249,6 +249,12 @@ After each try with a valid flow, one ordinary pass judges the result with 3 lim
 
 The third limit finds a node that has a wrong viscosity but a stress close to its yield stress.
 This pass does not use the weight `solver.etawt` of the old viscosity, because the weight would hide such an error.
+
+With active vents (`venting.active = true`) a result must meet 2 more conditions.
+The judging pass takes the outflow of the vents from the pressures before the pass.
+If a vent opens or closes in this pass, the new pressures do not belong to the outflow.
+The Newton iteration must therefore have converged, and the same vents must be open before and after the pass.
+
 If the pass rejects the result, all fields and the time step return to their values before the try.
 If all tries fail, the step is repeated with at most half of the time step with which it was tried, up to `solver.max_dt_reductions` times.
 
@@ -281,9 +287,10 @@ It is not the factor by which every error grows.
     The pass matrix acts on $\ln \eta$ of the yielding nodes and $\ln r$ of the open faces, at fixed venting coefficients.
     Nodes at a viscosity limit and faces at the largest fracture permeability do not respond to a small change and are left out.
     It needs one factorisation of the flow matrix and one solution of a linear system for each of these nodes and faces.
+    The time for its eigenvalues grows with the third power of their number, so they are not computed for more than 2000 nodes and faces.
     The value `index` in the log line is the sign of $\det(I - J)$, where $J$ is the pass matrix and $I$ the unit matrix.
     It is $-1$ when an odd number of real eigenvalues is above 1, and otherwise $1$.
-    It is 0 when $I - J$ is singular or when the eigenvalues could not be computed.
+    It is 0 when $I - J$ is singular or when the eigenvalues were not computed.
 
 **Known limits.**
 - The joint solve needs pore water, `poroelasticity.hydrofracture = true`, `solver.anderson_depth > 0`, `poroelasticity.theta_frac = 1.0` and a direct linear solver.
@@ -294,6 +301,7 @@ It is not the factor by which every error grows.
   The ordinary pass rejects the result if the stress there is too far below the yield stress for the yield limit.
 - The starts do not reach every solution.
   A solve can fail although a solution exists, and the step is then repeated with a shorter time step.
+- No coupled run with active vents has tested the joint solve yet, only tests on a small grid.
 - A solve that fails with all starts costs up to 22 tries of 25 iterations each with the default number of further starts.
 - The solve removes failures of the iteration only.
   A state without a solution still fails, for example if nodes at `solver.etamin` keep a stress so far above their yield stress that `YERRNOD` stays above `solver.yerrmax`.
@@ -310,7 +318,7 @@ It is not the factor by which every error grows.
 
     How the choice between these 9 solutions changes the later temperature was not measured.
     Two other checks are the nearest ones:
-    - Four runs start from 4 solutions of another time step. Up to 910 K their mean temperatures differ from the reference run by at most 0.139 K ([Yielding and Fracture Solve](../validation/yield_fracture_solve.md)).
+    - Four runs start from 4 solutions of another time step. Up to 910 K their mean temperatures differ from each other by at most 0.036 K, and from the reference run, which takes longer time steps, by at most 0.139 K ([Yielding and Fracture Solve](../validation/yield_fracture_solve.md)).
     - One time step of 601 yr was repeated 5 times with a relative noise of $10^{-12}$ on the marker temperatures. The peak temperatures agree within $10^{-6}$ K, and the largest pore pressures agree within 5 parts in $10^5$.
 
 !!! note "Published results for viscoplastic flow"
@@ -321,8 +329,8 @@ It is not the factor by which every error grows.
     Without it the solution is not necessarily unique ([Rudi et al., 2020](../reference/bibliography.md#Numerical-Methods-for-Nonlinear-Iterations)).
     These models have no fractured faces, so they do not explain the 9 solutions above.
 
-**Where this is checked.** [Yielding and Fracture Solve](../validation/yield_fracture_solve.md) compares the solve with exact solutions.
-`test/test_joint_yield_fracture.jl` checks the derivatives, the rollback and the pass matrix.
+**Where this is checked.** [Yielding and Fracture Solve](../validation/yield_fracture_solve.md) compares the solve with exact solutions, and with the yield law and the fracture law on a small grid.
+`test/test_joint_yield_fracture.jl` checks the derivatives, the rollback, the vents and the pass matrix.
 
 ---
 

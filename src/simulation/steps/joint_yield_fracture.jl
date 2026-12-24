@@ -136,7 +136,8 @@ iteration goes on; an iteration that finds no better state far from the limits e
   [`_joint_step_accepted`](@ref). A step is shortened to a change of `s` of at most 1 with
   full steps and 3 with the descent rule, before the limits of `s` are applied
 - `max_it`: largest number of iterations
-- `yield_limit`: limit of the mean yield residual [Pa]
+- `yield_limit`: limit of the yield residual, the root mean square of the excess stress of
+  the yielding nodes [Pa]
 
 # Returns
 - `(; closed, iterations, yield_residual, flow_residual)`: `closed` needs a converged
@@ -726,7 +727,7 @@ function _joint_grid_problem(ctx)
 end
 
 """
-    _joint_pass_growth(ctx; block=32) -> NamedTuple
+    _joint_pass_growth(ctx; block=32, max_unknowns=2000) -> NamedTuple
 
 Stability of a converged pass under ordinary passes. One pass without relaxation maps
 `ln(eta)` of the yielding nodes and `ln(r)` of the open faces to new values, with the
@@ -741,15 +742,17 @@ derivative is exact at a solution; a confirmed state is one within the limits of
 # Arguments
 - `ctx`: context from [`_joint_context`](@ref)
 - `block`: number of columns of `J` that are solved together, limits the memory
+- `max_unknowns`: largest number of rows of `J`. The time grows with its third power, so
+  the eigenvalues of a larger matrix are not computed
 
 # Returns
 - `(; growth, index, n_yield, n_open, n_partly_open, n_tipping)`: largest real part of the
   eigenvalues (0 without unknowns), sign of `det(I - J)`, numbers of yielding nodes, of open
   faces and of faces at most 1 % above their strength, and the number of faces that open
-  further by themselves (diagonal value of `J` above 1). If the eigenvalues cannot be
+  further by themselves (diagonal value of `J` above 1). If the eigenvalues are not
   computed, `growth` is `NaN` and `index` and `n_tipping` are 0
 """
-function _joint_pass_growth(ctx; block::Int=32)
+function _joint_pass_growth(ctx; block::Int=32, max_unknowns::Int=2000)
     (; state, cfg, ws) = ctx
     g = state.grids
     hm = ws.hydromech
@@ -768,6 +771,7 @@ function _joint_pass_growth(ctx; block::Int=32)
     counts = (; n_yield, faces.n_open, faces.n_partly_open)
     nq == 0 && return (; growth=0.0, index=1, counts..., n_tipping=0)
     unknown = (; growth=NaN, index=0, counts..., n_tipping=0)
+    nq > max_unknowns && return unknown
     C_u, C_s = _joint_excess_rows(ctx, nodes, nv)
     # A yielding node corrects ln(eta) by its excess stress times `gain`; the part `etawt`
     # of the old value stays
@@ -1049,6 +1053,30 @@ function _joint_solve_from!(ctx, x0::Vector{Float64}; full_steps::Bool, max_it::
 end
 
 """
+    _vents_at_rest(state, coords, cfg) -> Bool
+
+Check that the last pass opened or closed no vent: the cells that lose fluid at its solved
+pressures are those that lose fluid at the pressures of its venting terms.
+
+# Arguments
+- `state`, `coords`, `cfg`: simulation state after an ordinary pass, coordinates,
+  configuration with active venting
+
+# Returns
+- `Bool`; the venting rate on the grid stays that of the pass
+"""
+function _vents_at_rest(
+    state::SimulationState, coords::GridCoordinates, cfg::SimulationConfig
+)::Bool
+    rate = state.grids.S_vent_grid
+    used = copy(rate)
+    _refresh_venting_rate!(state, coords, cfg)
+    at_rest = iszero.(rate) == iszero.(used)
+    copyto!(rate, used)
+    return at_rest
+end
+
+"""
     _solve_joint_yield_fracture!(state, coords, cfg, ws; titer, iplast, dt_step_initial, cur_betasolid, cur_betafluid, r_floor, hf_tol, max_it=25) -> NamedTuple
 
 Joint solve for a state that the ordinary passes do not close. The Newton starts from stored
@@ -1057,8 +1085,10 @@ passes: the best, the last and the oldest recent one, and if all fail, from up t
 ordinary pass judges the end of each try that has a valid flow, also of one that did not
 reach the limits of the Newton. This confirming pass has the index `iplast + 1` and its own entry in
 `ws.YERRNOD`. The first state that it confirms is accepted: yield residual and resistance
-change within the limits of the loop, and no log viscosity changes by 1e-3 or more. The
-confirming pass runs without the weight `etawt` of the old viscosity. The accepted state is
+change within the limits of the loop, and no log viscosity changes by 1e-3 or more. With
+active venting it also needs a closed Newton iteration and vents that stay open or closed in
+the confirming pass ([`_vents_at_rest`](@ref)), because the pass takes its venting terms from
+the pressures before it. The confirming pass runs without the weight `etawt` of the old viscosity. The accepted state is
 that of the confirming pass.
 
 If the confirming pass of a closed solution lowers the time step and misses a limit at the
@@ -1147,7 +1177,10 @@ function _solve_joint_yield_fracture!(
             pass.valid || continue
             smaller_dt = anderson_dt_changed(state.dt, snapshot.dt)
             dlnETA = maximum(k -> abs(log(g.ETA5[k] / eta_used[k])), eachindex(g.ETA5))
-            if pass.adjustment_ok && pass.dlnR < hf_tol && dlnETA < 1.0e-3
+            if pass.adjustment_ok &&
+                pass.dlnR < hf_tol &&
+                dlnETA < 1.0e-3 &&
+                (!cfg.venting.active || closed && _vents_at_rest(state, coords, cfg))
                 status = :accepted
             elseif closed && smaller_dt && iplast < cfg.solver.max_plastic_iterations
                 status = :smaller_dt
@@ -1230,8 +1263,8 @@ solve has a known one.
 
 # Returns
 - `(; n_solves, n_failed, n_unstable, n_partly_open, n_tipping, growth, n_failed_starts, starts)`: number of joint
-  solves, of those without a solution, of accepted solutions that ordinary passes would
-  leave (growth above 1), of faces at most 1 % above their strength, of faces that open
+  solves, of those without a solution, of accepted solutions that ordinary passes with a
+  common damping factor would leave (growth above 1), of faces at most 1 % above their strength, of faces that open
   further by themselves, the largest growth, the number of tries without a result in all
   solves, and the names of the starts that led to a result, also to a shorter time step,
   each once in the order of the first use and joined with `+` (`"none"` without one)

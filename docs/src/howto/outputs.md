@@ -32,7 +32,7 @@ Each checkpoint file stores:
 
 ## Joint Solves in the Telemetry File
 
-`telemetry.csv` gets one row of diagnostics every `output.telemetrystep` time steps and one at the last step.
+`telemetry.csv` gets one row of diagnostics every `output.telemetrystep` time steps and one at step `time.n_steps`.
 The last 8 columns describe the joint solves of the flow, the yield viscosity and the fracture resistance since the row before.
 [Nonlinear Iterations](../explanations/nonlinear_iterations.md#Joint-Solution-of-Flow,-Yield-Viscosity,-and-Fracture-Resistance) explains when such a solve runs.
 
@@ -40,7 +40,7 @@ The last 8 columns describe the joint solves of the flow, the yield viscosity an
 |---|---|
 | `n_joint_solves` | Number of joint solves, also those that failed |
 | `n_joint_failed` | Number of joint solves without a solution |
-| `n_joint_unstable` | Number of accepted solutions with a growth above 1, which the ordinary passes would leave |
+| `n_joint_unstable` | Number of accepted solutions with a growth above 1, which the ordinary passes with a common damping factor would leave |
 | `n_joint_partly_open` | Faces with an overpressure up to 1 % above the tensile strength: largest number in one accepted solution |
 | `n_joint_tipping` | Faces for which a pass enlarges a small change of their own $\ln r$ and keeps its sign: largest number in one accepted solution |
 | `joint_growth_max` | Growth: largest real part of the eigenvalues of the pass matrix, maximum over the accepted solutions |
@@ -51,8 +51,9 @@ If the ordinary passes close every solve since the row before, `joint_starts` is
 A joint solve that hands a shorter time step back to the ordinary passes counts neither as accepted nor as failed.
 The face counts include all faces between two cells inside the grid, also those in the sticky air.
 A row counts the solves of repeated attempts of a step as well.
-`joint_growth_max` is 0 without an accepted solution, and `NaN` if the eigenvalues could not be computed for any accepted solution.
-A solution whose eigenvalues could not be computed is missing in `n_joint_unstable` and `n_joint_tipping`; its log line shows `growth = NaN`.
+The eigenvalues are not computed for a solution with more than 2000 yielding nodes and open faces.
+`joint_growth_max` is 0 without an accepted solution, and `NaN` if the eigenvalues were not computed for any accepted solution.
+A solution without computed eigenvalues is missing in `n_joint_unstable` and `n_joint_tipping`; its log line shows `growth = NaN`.
 A run that ends at `time.endtime` between two rows has the joint solves of its last steps only in the log.
 A run that restarts between two rows starts the counts at 0.
 A run that restarts into an older telemetry file adds the missing columns and leaves them empty in the old rows.
