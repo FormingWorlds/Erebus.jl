@@ -124,10 +124,8 @@ validation_tests = [
     "test_validation_aqueous_isotopes.jl",
 ]
 
-integration_tests = vcat(fast_integration_tests, validation_tests)
-
 all_test_files = filter(f -> endswith(f, ".jl") && f != "runtests.jl", readdir(@__DIR__))
-listed_tests = Set(vcat(unit_tests, integration_tests))
+listed_tests = Set(vcat(unit_tests, fast_integration_tests, validation_tests))
 for f in all_test_files
     if f ∉ listed_tests &&
         f != "test_helpers.jl" &&
@@ -140,22 +138,9 @@ for f in all_test_files
     end
 end
 
-files_to_run = String[]
-if test_group == "all"
-    append!(files_to_run, unit_tests)
-    append!(files_to_run, integration_tests)
-elseif test_group == "unit"
-    append!(files_to_run, unit_tests)
-elseif test_group == "fast"
-    append!(files_to_run, unit_tests)
-    append!(files_to_run, fast_integration_tests)
-elseif test_group == "integration"
-    append!(files_to_run, integration_tests)
-elseif test_group == "validation"
-    append!(files_to_run, validation_tests)
-else
-    error("Unknown EREBUS_TEST_GROUP: $test_group")
-end
+files_to_run = select_test_group(
+    test_group, unit_tests, fast_integration_tests, validation_tests
+)
 
 if isempty(files_to_run)
     error("No tests found to run!")
