@@ -280,6 +280,8 @@ cfg : SimulationConfig
 phi_before_melt : Union{Nothing,Vector{Float64}}
     Porosity of the markers before gas from melt entered the pores [-]. It is read where a step
     without a reaction lets this gas in, so that the water budget takes back rock only.
+    `nothing` stands for a step without this gas. If it is left out in a step with this gas,
+    the water check of `vent_and_degas!` can stop the run.
 
 Returns
 -------
