@@ -65,6 +65,14 @@ Standalone constitutive and sweep scripts write diagnostic figures to `output_fi
 | `compare_porosity_sweep.py` | `hydrothermal_porosity_sweep.png` | Hydrothermal flow regime changes over initial matrix porosity values. |
 | `plot_reaction_benchmark.py`, `render_movie_frames.py` | `hydrothermal_reaction_128.png`, `<out_name>.mp4`, `<out_name>.gif` | Serpentine reaction summary plots (`export_reaction_data.jl`) and hydrothermal reaction movies (`export_movie_frames.jl`). |
 
+## Comparing Two Runs
+
+`compare_time_steps.jl` compares 2 runs from their `telemetry.csv` files over their common time, for example a run and its repeat with half the time step. Both files need a row for each time step (`output.telemetrystep = 1`). It prints the mean time steps, the largest differences in temperature and porosity, and the difference in mean temperature per time and per step length:
+
+```bash
+julia scripts/compare_time_steps.jl <long step>/telemetry.csv <short step>/telemetry.csv [end time in Ma]
+```
+
 ## Running Architecture Figures
 
 To run `generate_architecture_figures.py`, install the Forming Worlds styling packages (tested at commits `b147dd1` and `1149c0e`):

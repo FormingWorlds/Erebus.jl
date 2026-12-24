@@ -1,0 +1,327 @@
+# Runs of a planetesimal that heats up, on the page validation/yield_fracture_solve.md.
+#
+# The numbers come from the telemetry.csv of each run (one row for each time step).
+# scripts/compare_time_steps.jl computes the [[comparison]] entries from 2 of these files.
+# The start states and the telemetry files are not part of the repository.
+# The SHA-256 of each start state identifies it.
+
+[metadata]
+id = "yield_fracture_runs"
+title = "Runs with the joint solve from 893 K to 910 K and their control runs"
+page = "validation/yield_fracture_solve.md"
+script = "scripts/compare_time_steps.jl"
+commit_joint = "af0650d40085379daee0940f79c6df1f797a0f70"
+commit_control = "c363da5505863b422ecf52d39b59c2edd6a288d6"
+julia_version = "1.12.5"
+
+# Settings that differ from the defaults of the code. The output settings are left out.
+[config]
+"grid.Nx" = 65
+"grid.Ny" = 65
+"materials.XWsolidm_init" = [0.0, 0.0, 0.0]
+"materials.tenssolidm" = [5.0e4, 5.0e4, 1.0e8]
+"poroelasticity.hydrofracture" = true
+"reaction.equilibrium_mode" = "solid_solution"
+"solver.darcy_elimination" = true
+"solver.direct_solver" = "mkl_pardiso"
+"solver.pardiso_nthreads" = 1
+"solver.stokes_skip_active" = true
+"thermodynamics.hr_fe" = true
+"time.dt_initial" = 3168.80878
+"time.dt_longest" = 25000.0
+"time.dxymax_air" = 0.25
+"time.endtime" = 3.0e7
+"time.n_steps" = 100000
+"time.start_time" = 1.5e6
+
+# Checkpoints after this number of steps of a run with the same configuration
+[start_states]
+step_270 = "b218027674dc6f424610dfeda850e57c4780e6bcde38bedab68f63ce58c6341f"
+step_345 = "a3534455a44106d81b3808f9f749884ae3a43cf3b353b9fa41736d802fe873d9"
+step_347 = "5e8de910420615819618301c6b676560ba79600b5ee55a6507b17578c447e099"
+
+# Limits that were set before the runs
+[limits]
+failed_joint_solves = 0
+dT_peak_K = 0.005
+solutions_dT_mean_K = 0.15
+solutions_dphi_mean = 3.0e-5
+rate_ratio = 1.5
+
+# The control runs (control_*) have no joint solve. The first step of the solution_* runs is
+# 300.3 yr long and starts from 1 of 4 known solutions. The run no_spread_starts has
+# solver.joint_spread_starts = 0. A failed joint solve counts also in a repeated attempt.
+
+[[run]]
+id = "joint_full"
+start_state = "step_345"
+time_step = "chosen by the code"
+steps = 19
+failed_joint_solves = 0
+end_time_Ma = 2.773853
+end_T_peak_K = 910.939
+end_T_mean_K = 420.1809
+
+[[run]]
+id = "joint_half"
+start_state = "step_345"
+time_step = "at most half of that of joint_full"
+steps = 38
+failed_joint_solves = 2
+end_time_Ma = 2.770723
+end_T_peak_K = 909.976
+end_T_mean_K = 419.7232
+
+[[run]]
+id = "joint_quarter"
+start_state = "step_345"
+time_step = "at most half of that of joint_half"
+steps = 75
+failed_joint_solves = 2
+end_time_Ma = 2.771542
+end_T_peak_K = 910.228
+end_T_mean_K = 419.6046
+
+[[run]]
+id = "no_spread_starts"
+start_state = "step_345"
+time_step = "chosen by the code"
+steps = 19
+failed_joint_solves = 0
+end_time_Ma = 2.773853
+end_T_peak_K = 910.939
+end_T_mean_K = 420.1809
+
+[[run]]
+id = "solution_1"
+start_state = "step_347"
+time_step = "chosen by the code"
+steps = 25
+failed_joint_solves = 0
+end_time_Ma = 2.772904
+end_T_peak_K = 910.648
+end_T_mean_K = 420.0785
+
+[[run]]
+id = "solution_2"
+start_state = "step_347"
+time_step = "chosen by the code"
+steps = 25
+failed_joint_solves = 0
+end_time_Ma = 2.773573
+end_T_peak_K = 910.854
+end_T_mean_K = 420.1253
+
+[[run]]
+id = "solution_3"
+start_state = "step_347"
+time_step = "chosen by the code"
+steps = 25
+failed_joint_solves = 0
+end_time_Ma = 2.771137
+end_T_peak_K = 910.103
+end_T_mean_K = 419.9829
+
+[[run]]
+id = "solution_4"
+start_state = "step_347"
+time_step = "chosen by the code"
+steps = 26
+failed_joint_solves = 2
+end_time_Ma = 2.773910
+end_T_peak_K = 910.957
+end_T_mean_K = 420.1033
+
+[[run]]
+id = "control_full"
+start_state = "step_270"
+time_step = "chosen by the code"
+steps = 84
+failed_joint_solves = 0
+end_time_Ma = 2.716683
+end_T_peak_K = 892.922
+end_T_mean_K = 417.2818
+
+[[run]]
+id = "control_half"
+start_state = "step_270"
+time_step = "at most half of that of control_full"
+steps = 336
+failed_joint_solves = 0
+end_time_Ma = 2.714586
+end_T_peak_K = 892.243
+end_T_mean_K = 416.7556
+
+[[run]]
+id = "joint_early_full"
+start_state = "step_270"
+time_step = "chosen by the code"
+steps = 85
+failed_joint_solves = 0
+end_time_Ma = 2.717537
+end_T_peak_K = 893.199
+end_T_mean_K = 417.3604
+
+[[run]]
+id = "joint_early_half"
+start_state = "step_270"
+time_step = "at most half of that of joint_early_full"
+steps = 171
+failed_joint_solves = 2
+end_time_Ma = 2.715354
+end_T_peak_K = 892.493
+end_T_mean_K = 416.9215
+
+# Differences run - ref over the common time. A mean step counts each step with the time
+# that it covers. The differences are the largest ones in the common time.
+[[comparison]]
+ref = "joint_full"
+run = "joint_half"
+duration_kyr = 57.99
+step_ref_yr = 3321.4
+step_run_yr = 1613.3
+dT_mean_K = -0.3020
+dT_peak_K = 0.00101
+dphi_mean = -1.24e-05
+
+[[comparison]]
+ref = "joint_half"
+run = "joint_quarter"
+duration_kyr = 57.99
+step_ref_yr = 1613.3
+step_run_yr = 818.1
+dT_mean_K = -0.1557
+dT_peak_K = -0.00060
+dphi_mean = -6.93e-06
+
+[[comparison]]
+ref = "control_full"
+run = "control_half"
+duration_kyr = 155.28
+step_ref_yr = 2052.5
+step_run_yr = 935.3
+dT_mean_K = -0.4270
+dT_peak_K = 0.00109
+dphi_mean = -1.73e-05
+
+[[comparison]]
+ref = "control_full"
+run = "control_half"
+t_end_Ma = 2.704029
+duration_kyr = 144.72
+step_ref_yr = 1987.7
+step_run_yr = 992.0
+dT_mean_K = -0.2774
+dT_peak_K = 0.00109
+dphi_mean = -1.73e-05
+
+[[comparison]]
+ref = "joint_early_full"
+run = "joint_early_half"
+t_end_Ma = 2.704029
+duration_kyr = 144.72
+step_ref_yr = 1941.9
+step_run_yr = 968.3
+dT_mean_K = -0.2701
+dT_peak_K = 0.00109
+dphi_mean = -1.55e-05
+
+[[comparison]]
+ref = "joint_full"
+run = "solution_1"
+duration_kyr = 54.92
+step_ref_yr = 3348.6
+step_run_yr = 2944.3
+dT_mean_K = -0.1386
+dT_peak_K = 0.00067
+dphi_mean = -8.92e-06
+
+[[comparison]]
+ref = "joint_full"
+run = "solution_2"
+duration_kyr = 55.58
+step_ref_yr = 3355.3
+step_run_yr = 2981.7
+dT_mean_K = -0.1319
+dT_peak_K = 0.00070
+dphi_mean = -8.94e-06
+
+[[comparison]]
+ref = "joint_full"
+run = "solution_3"
+duration_kyr = 53.15
+step_ref_yr = 3330.0
+step_run_yr = 2826.7
+dT_mean_K = -0.1383
+dT_peak_K = 0.00081
+dphi_mean = -8.92e-06
+
+[[comparison]]
+ref = "joint_full"
+run = "solution_4"
+duration_kyr = 55.86
+step_ref_yr = 3358.1
+step_run_yr = 2852.1
+dT_mean_K = -0.1386
+dT_peak_K = 0.00067
+dphi_mean = -8.92e-06
+
+[[comparison]]
+ref = "solution_1"
+run = "solution_2"
+duration_kyr = 54.92
+step_ref_yr = 2944.3
+step_run_yr = 2969.6
+dT_mean_K = -0.0239
+dT_peak_K = 0.00046
+dphi_mean = -2.98e-06
+
+[[comparison]]
+ref = "solution_1"
+run = "solution_3"
+duration_kyr = 53.15
+step_ref_yr = 2939.3
+step_run_yr = 2826.7
+dT_mean_K = -0.0275
+dT_peak_K = 0.00069
+dphi_mean = -4.35e-06
+
+[[comparison]]
+ref = "solution_1"
+run = "solution_4"
+duration_kyr = 54.92
+step_ref_yr = 2944.3
+step_run_yr = 2842.6
+dT_mean_K = -0.0363
+dT_peak_K = 0.00052
+dphi_mean = -6.14e-06
+
+[[comparison]]
+ref = "solution_2"
+run = "solution_3"
+duration_kyr = 53.15
+step_ref_yr = 2936.1
+step_run_yr = 2826.7
+dT_mean_K = -0.0364
+dT_peak_K = 0.00059
+dphi_mean = -6.34e-06
+
+[[comparison]]
+ref = "solution_2"
+run = "solution_4"
+duration_kyr = 55.58
+step_ref_yr = 2981.7
+step_run_yr = 2849.3
+dT_mean_K = -0.0324
+dT_peak_K = 0.00062
+dphi_mean = -4.00e-06
+
+[[comparison]]
+ref = "solution_3"
+run = "solution_4"
+duration_kyr = 53.15
+step_ref_yr = 2826.7
+step_run_yr = 2824.1
+dT_mean_K = 0.0346
+dT_peak_K = 0.00065
+dphi_mean = -9.48e-06

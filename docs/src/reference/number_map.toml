@@ -3234,3 +3234,48 @@ test_name = "test_joint_yield_fracture.jl"
 page = "validation/yield_fracture_solve.md"
 number = "0.001741956914"
 test_name = "test_joint_yield_fracture.jl"
+
+[[entry]]
+page = "validation/yield_fracture_solve.md"
+number = "1.89"
+test_name = "test_time_step_comparison.jl"
+
+[[entry]]
+page = "validation/yield_fracture_solve.md"
+number = "1.24"
+test_name = "test_time_step_comparison.jl"
+
+[[entry]]
+page = "validation/yield_fracture_solve.md"
+number = "2.72"
+test_name = "test_time_step_comparison.jl"
+
+[[entry]]
+page = "validation/yield_fracture_solve.md"
+number = "1.58"
+test_name = "test_time_step_comparison.jl"
+
+[[entry]]
+page = "validation/yield_fracture_solve.md"
+number = "0.139"
+test_name = "test_time_step_comparison.jl"
+
+[[entry]]
+page = "validation/yield_fracture_solve.md"
+number = "0.036"
+test_name = "test_time_step_comparison.jl"
+
+[[entry]]
+page = "validation/yield_fracture_solve.md"
+number = "0.52"
+test_name = "test_time_step_comparison.jl"
+
+[[entry]]
+page = "validation/yield_fracture_solve.md"
+number = "0.47"
+test_name = "test_time_step_comparison.jl"
+
+[[entry]]
+page = "validation/yield_fracture_solve.md"
+number = "0.59"
+test_name = "test_time_step_comparison.jl"

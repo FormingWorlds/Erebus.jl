@@ -54,6 +54,7 @@ unit_tests = [
     "test_hydrofracture_venting.jl",
     "test_hydrofracture_stability.jl",
     "test_joint_yield_fracture.jl",
+    "test_time_step_comparison.jl",
     "test_volatile_solubility.jl",
     "test_volatile_solubility_hcns.jl",
     "test_volatile_retention.jl",

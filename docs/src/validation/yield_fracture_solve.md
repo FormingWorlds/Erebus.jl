@@ -255,7 +255,9 @@ The case shows that the solve finds a solution, not that this solution is the on
 
     Both runs with failed solves go on to 910 K, and their peak temperatures stay within the limit.
     The limits were set before the runs.
-    Three later runs, described below, show that the effect falls about in proportion to the time step.
+    Three further runs without a limit measure the effect of the time step, and 2 of them also have a step with 2 failed joint solves.
+    Thus 4 of the 9 different runs with the joint solve repeat 1 time step with a smaller one.
+    The effect of the time step is consistent with an error of first order in time.
 
 **Why this check exists.**
 The other cases test one time step.
@@ -271,6 +273,7 @@ All 7 runs with the joint solve continue from there to 910 K.
 - A second run uses at most half of this step.
 - One time step of about 300 yr has 4 known solutions.
   Four runs start from these solutions, one each, and then go on freely.
+  The reference run takes a step of 1699 yr at this time, so these runs also differ from it in their time steps.
 - A control run without the further starts (`solver.joint_spread_starts = 0`) is the same as the reference run bit for bit.
   The reference run therefore does not test these starts.
 - Two control runs without the joint solve cover the phase before, from 838 K to 892 K, with the full and with half the time step.
@@ -288,13 +291,19 @@ The runs are compared with each other at the same time, against limits that were
 | Effect of half the time step on the mean temperature per time, relative to the control runs | 1.5 | 1.89 | no |
 
 The 2 rows for the 4 solutions form one limit.
+The 4 runs from these solutions are all colder than the reference run, by 0.132 to 0.139 K.
+Compared with each other they differ by at most 0.036 K.
+Their mean time step is 11 to 15 % shorter than that of the reference run, which also lowers the mean temperature.
+So the choice of the solution alone moves the mean temperature by up to 0.036 K here.
 
 The last row compares 0.302 K in 57.99 kyr with 0.427 K in 155.28 kyr.
-The 2 pairs of runs differ in their time steps: 3313 and 1613 yr with the joint solve, 2052 and 935 yr in the control runs (means weighted with time).
+The 2 pairs of runs differ in their mean time steps: 3321 and 1613 yr with the joint solve, 2053 and 935 yr in the control runs.
+In a mean step on this page each step counts with the time that it covers, and the last step ends at the common end of the pair.
 For the same difference in step length the ratio is 1.24.
 Both ratios include the end of the control run with half the step, where it cuts its steps strongly.
-Without this part, thus up to 889 K, the ratios are 2.72 per time and 1.58 for the same difference in step length.
-The pairs also cover different temperatures, so the ratio does not isolate the effect of the joint solve.
+Without this part the control pair ends at a peak temperature of 889 K, and the joint pair still covers 893 K to 910 K.
+The ratios are then 2.72 per time and 1.58 for the same difference in step length.
+The pairs cover different temperatures, so no ratio isolates the effect of the joint solve.
 
 **How the result depends on the time step.**
 Three further runs measure this dependence. They have no limit.
@@ -308,37 +317,43 @@ The third run uses at most a quarter of the time step of the reference run, from
 | Joint solve, full and half step | 893 to 910 K | 58.0 kyr | 3321 and 1613 yr | 0.302 K | 0.00521 K/kyr | 0.00305 K/kyr² |
 | Joint solve, half and quarter step | 893 to 910 K | 58.0 kyr | 1613 and 818 yr | 0.156 K | 0.00269 K/kyr | 0.00338 K/kyr² |
 
-The mean steps are weighted with time.
 In the last column the value per time is divided by the difference of the 2 mean steps.
 The first 2 rows end at 889 K, because above it the control run with half the step cuts its steps to a mean of 66 yr.
 In every pair the run with the shorter step has the lower mean temperature, and the peak temperatures differ by at most 0.0011 K.
 
 - **The dependence is consistent with an error of first order in time.**
   From 893 K to 910 K the first halving of the step changes the mean temperature by 0.302 K and the second by 0.156 K, which is 0.52 of it.
-  An error in proportion to the step gives 0.5.
-  No exact solution is known here, so the error itself is not measured.
+  An error in proportion to the mean step gives $(1613 - 818) / (3321 - 1613) = 0.47$ for these runs.
+  The gap between 0.52 and 0.47 is 0.015 K, less than the 0.036 K by which the choice of the solution moves the mean temperature.
+  Three step lengths and this scatter do not measure the order itself.
 - **In the same phase the step has nearly the same effect with and without the joint solve.**
   Up to 889 K the ratio of the pair with the joint solve to the control pair is 0.97 per time and 1.00 per time and step length.
   The joint solve acts in only 1 of the 85 steps of the run with the full step, so this only shows that the 2 kinds of run agree where it hardly acts.
 - **From 893 K to 910 K the effect per step length is 1.58 times that of the control pair.**
   No run without the joint solve exists there, so the comparison cannot tell whether the phase or the solve causes the larger effect.
 
-Failed solves also occur in the new runs.
+Failed solves also occur in 2 of these 3 runs.
 In the run with half the step up to 892 K, and in the run with a quarter of the step, 2 joint solves fail in 1 time step.
 Both runs repeat this step with a smaller one and go on, to 892 K and to 910 K.
 
 **Why it matters.**
 Half the time step lowers the mean temperature by 0.30 K while the reference run heats up by 2.9 K, which is about 10 % of the heating.
-A run for a publication therefore needs a repeat with half the time step, and the difference in mean temperature must be given with the result.
+This difference is only about half of the error that remains in the reference run.
+With an error in proportion to the mean step, a step of 0 would lower the mean temperature by $0.302 \times 3321 / (3321 - 1613) = 0.59$ K, about 20 % of the heating.
+This value is an extrapolation and not a measurement.
+A run for a publication therefore needs a repeat with half the time step.
+The difference in mean temperature and the extrapolated error, about twice as large, must be given with the result.
 
 This case has no figure, because the table holds all compared values.
 
 **Known limit.**
 The runs come from one body on one grid.
+They have no venting to the surface (`venting.active = false`), and no coupled run with active vents has tested the joint solve yet.
 No control run without the joint solve exists between 893 K and 910 K, because such a run stops at 893 K.
 
 !!! details "Test details"
     - Reference: the run with the time step that the code chooses, with linear interpolation in time between its steps.
     - Limits: the table above.
-    - Test: none in the test suite, because each run takes from 1.5 to 7 hours on one core.
-    - Command: `run_simulation` from a stored state, with a stop at the given peak temperature. The configuration and the stored states are not part of the repository.
+    - Test: none of these runs is in the test suite, because each takes from 1.5 to 7 hours on one core. The test `Record of the runs with different time steps` in `test/test_time_step_comparison.jl` computes the ratios of this section from the record.
+    - Record: `benchmarks/records/runs/yield_fracture_runs.toml` holds the configuration, the measured values of each run and each pair, and the SHA-256 of the start states. The start states and the telemetry files are not part of the repository.
+    - Command for a pair: `julia scripts/compare_time_steps.jl <long step>.csv <short step>.csv [end time in Ma]` with the 2 `telemetry.csv` files.
