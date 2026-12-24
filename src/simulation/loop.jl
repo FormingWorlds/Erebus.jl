@@ -571,7 +571,12 @@ function simulation_loop(
                         ws;
                         DHP_pyro=DHP_pyro,
                         dt_step_initial=dt_step_initial,
-                        will_save_snapshot=_will_save_snapshot_this_step(timestep, cfg),
+                        will_save_snapshot=_will_save_snapshot_this_step(
+                            timestep,
+                            cfg;
+                            t_start=state.timesum,
+                            t_end=state.timesum + dt_step_initial,
+                        ),
                     )
                     dt_next = res.dt_next
                     dt_reduced_by_maxDT = dt_reduced_by_maxDT || res.dt_reduced_by_maxDT

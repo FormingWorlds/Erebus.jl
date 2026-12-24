@@ -1015,6 +1015,9 @@ function _reset_accreted_transport_history!(markers::MarkerArrays, m::Int)
     if haskey(markers.groups, :water_rock)
         @inbounds markers.groups.water_rock.WR_flux_m[m] = 0.0
     end
+    if haskey(markers.groups, :hydration_history)
+        foreach(v -> v[m] = 0.0, values(markers.groups.hydration_history))
+    end
     return nothing
 end
 

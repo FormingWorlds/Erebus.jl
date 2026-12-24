@@ -1198,6 +1198,9 @@ function define_markers!(
     if haskey(markers.groups, :water_rock)
         fill!(markers.groups.water_rock.WR_flux_m, 0.0)
     end
+    if haskey(markers.groups, :hydration_history)
+        foreach(v -> fill!(v, 0.0), values(markers.groups.hydration_history))
+    end
 
     return nothing
 end
@@ -4493,6 +4496,7 @@ function replenish_markers!(
     porosity_props=nothing,
     hydrothermal_props=nothing,
     water_rock_props=nothing,
+    hydration_props=nothing,
     n_rock_m=nothing,
 )
     Nym_val, Nxm_val = size(mnum)
@@ -4613,6 +4617,7 @@ function replenish_markers!(
                         porosity_props,
                         hydrothermal_props,
                         water_rock_props,
+                        hydration_props,
                     )
                         grp_props === nothing && continue
                         for prop in values(grp_props)
@@ -4680,6 +4685,7 @@ function replenish_markers!(
         haskey(markers.groups, :hydrothermal) ? markers.groups.hydrothermal : nothing
     water_rock_props =
         haskey(markers.groups, :water_rock) ? markers.groups.water_rock : nothing
+    hydration_props = get(markers.groups, :hydration_history, nothing)
 
     old_len = length(markers)
     marknum_new = replenish_markers!(
@@ -4742,6 +4748,7 @@ function replenish_markers!(
         porosity_props=porosity_props,
         hydrothermal_props=hydrothermal_props,
         water_rock_props=water_rock_props,
+        hydration_props=hydration_props,
     )
 
     if marknum_new > old_len

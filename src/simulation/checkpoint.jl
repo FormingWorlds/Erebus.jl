@@ -293,6 +293,7 @@ function _collect_checkpoint_marker_dict(
     porosity_props=nothing,
     hydrothermal_props=nothing,
     water_rock_props=nothing,
+    hydration_props=nothing,
 )
     dict = Dict{Symbol,Any}()
     if markers !== nothing
@@ -354,7 +355,13 @@ function _collect_checkpoint_marker_dict(
                 dict[fn] = getfield(hcnspo_props, fn)
             end
         end
-        for grp in (redox_props, porosity_props, hydrothermal_props, water_rock_props)
+        for grp in (
+            redox_props,
+            porosity_props,
+            hydrothermal_props,
+            water_rock_props,
+            hydration_props,
+        )
             grp === nothing && continue
             for fn in fieldnames(typeof(grp))
                 dict[fn] = getfield(grp, fn)
@@ -545,6 +552,7 @@ function save_state(
     porosity_props=nothing,
     hydrothermal_props=nothing,
     water_rock_props=nothing,
+    hydration_props=nothing,
 )
     marker_props = _collect_checkpoint_marker_dict(
         markers;
@@ -603,6 +611,7 @@ function save_state(
         porosity_props=porosity_props,
         hydrothermal_props=hydrothermal_props,
         water_rock_props=water_rock_props,
+        hydration_props=hydration_props,
     )
 
     fid = output_path * "output_" * lpad(timestep, 5, "0") * ".jld2"
@@ -796,7 +805,8 @@ end
     compare_restart_configs(cfg_saved::SimulationConfig, cfg_current::SimulationConfig)::Vector{String}
 
 Compare configuration of saved checkpoint against restart configuration.
-Differences in `[output]` (except `output.track_water_rock_ratio`), `time.{n_steps, endtime, start_step, dxymax_air}` and
+Differences in `[output]` (except `output.track_water_rock_ratio` and
+`output.track_hydration_temperature`), `time.{n_steps, endtime, start_step, dxymax_air}` and
 `solver.{seed, anderson_depth, plastic_stall_passes, direct_solver, pardiso_nthreads, pardiso_max_refine, stokes_skip_*}` are allowed.
 All other differences return as `\"section.field\"` strings.
 """
@@ -813,7 +823,10 @@ function compare_restart_configs(
         s_curr = get(d_curr, sec, Dict{String,Any}())
         all_flds = sort(collect(union(keys(s_saved), keys(s_curr))))
         for fld in all_flds
-            if (sec == "output" && fld != "track_water_rock_ratio") ||
+            if (
+                    sec == "output" &&
+                    !(fld in ("track_water_rock_ratio", "track_hydration_temperature"))
+                ) ||
                 (
                     sec == "time" &&
                     fld in ("n_steps", "endtime", "start_step", "dxymax_air")
@@ -1074,6 +1087,7 @@ function restore_checkpoint_markers(data, core::CoreGroup, effective_cfg::Simula
     _push_restored_porosity!(group_pairs, data, effective_cfg, marknum)
     _push_restored_hydrothermal!(group_pairs, data, effective_cfg, marknum)
     _push_restored_water_rock!(group_pairs, data, effective_cfg, marknum)
+    _push_restored_hydration_history!(group_pairs, data, effective_cfg, marknum)
 
     markers = MarkerArrays(core, NamedTuple(group_pairs))
 
@@ -1230,6 +1244,47 @@ function _push_restored_water_rock!(
         end
         push!(group_pairs, :water_rock => WaterRockGroup(wr_vec))
     end
+    return nothing
+end
+
+"""
+Append the `:hydration_history` marker group when `output.track_hydration_temperature` is on.
+
+$(SIGNATURES)
+
+# Arguments
+- `group_pairs`: vector of `Symbol => Any` group pairs, updated in place
+- `data`: checkpoint dictionary; a file without these arrays starts the history at 0
+- `effective_cfg`: configuration of the restored simulation
+- `marknum`: number of markers
+
+# Returns
+- `nothing`
+
+# Throws
+- `CheckpointError`: if an array has another length, or a negative or non-finite value
+"""
+function _push_restored_hydration_history!(
+    group_pairs::Vector{Pair{Symbol,Any}},
+    data::AbstractDict,
+    effective_cfg::SimulationConfig,
+    marknum::Integer,
+)
+    effective_cfg.output.track_hydration_temperature || return nothing
+    haskey(data, "X_formed_m") ||
+        @warn "Checkpoint lacks the hydration history; it starts at 0 with this restart"
+    arrays = map(fieldnames(HydrationHistoryGroup)) do fn
+        v = get(data, string(fn), nothing)
+        v === nothing && return zeros(Float64, marknum)
+        ok = v isa AbstractVector{<:Real} && length(v) == marknum
+        ok && all(x -> isfinite(x) && x >= 0.0, v) || throw(
+            CheckpointError(
+                "Checkpoint array $fn must be a finite non-negative vector of length $marknum",
+            ),
+        )
+        return Float64.(v)
+    end
+    push!(group_pairs, :hydration_history => HydrationHistoryGroup(arrays...))
     return nothing
 end
 

@@ -154,6 +154,20 @@ struct WaterRockGroup
     WR_flux_m::Vector{Float64}
 end
 
+"""
+Marker arrays for the temperature history of the rock: highest temperature `T_peak_m` [K],
+hydrated fraction `X_formed_m` [-] formed since the start (dehydration does not lower it),
+its sum weighted with the temperature `XT_formed_m` [K], and the part `X_formed_cold_m` [-]
+that formed below 323.15 K. `XT_formed_m / X_formed_m` is the mean temperature at which the
+bound water of the marker formed.
+"""
+struct HydrationHistoryGroup
+    T_peak_m::Vector{Float64}
+    X_formed_m::Vector{Float64}
+    XT_formed_m::Vector{Float64}
+    X_formed_cold_m::Vector{Float64}
+end
+
 function Base.NamedTuple(
     g::T
 ) where {
@@ -168,6 +182,7 @@ function Base.NamedTuple(
         PorosityGroup,
         HydrothermalGroup,
         WaterRockGroup,
+        HydrationHistoryGroup,
     },
 }
     return NamedTuple{fieldnames(T)}(Tuple(getfield(g, name) for name in fieldnames(T)))
@@ -186,6 +201,7 @@ function Base.merge(
         PorosityGroup,
         HydrothermalGroup,
         WaterRockGroup,
+        HydrationHistoryGroup,
     },
 )
     return merge(a, NamedTuple(g))
@@ -203,6 +219,7 @@ function Base.keys(
         PorosityGroup,
         HydrothermalGroup,
         WaterRockGroup,
+        HydrationHistoryGroup,
     },
 )
     return fieldnames(typeof(g))
@@ -220,6 +237,7 @@ function Base.values(
         PorosityGroup,
         HydrothermalGroup,
         WaterRockGroup,
+        HydrationHistoryGroup,
     },
 )
     return Tuple(getfield(g, fn) for fn in fieldnames(typeof(g)))
@@ -237,6 +255,7 @@ function Base.iterate(
         PorosityGroup,
         HydrothermalGroup,
         WaterRockGroup,
+        HydrationHistoryGroup,
     },
     state...,
 )
@@ -266,6 +285,7 @@ function Base.length(
         PorosityGroup,
         HydrothermalGroup,
         WaterRockGroup,
+        HydrationHistoryGroup,
     },
 )
     return fieldcount(typeof(g))
@@ -828,6 +848,10 @@ function init_marker_arrays(
     end
     if cfg.output.track_water_rock_ratio
         push!(group_pairs, :water_rock => WaterRockGroup(zeros(Float64, marknum)))
+    end
+    if cfg.output.track_hydration_temperature
+        history = HydrationHistoryGroup(ntuple(_ -> zeros(Float64, marknum), 4)...)
+        push!(group_pairs, :hydration_history => history)
     end
 
     groups = NamedTuple(group_pairs)

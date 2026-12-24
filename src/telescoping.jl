@@ -568,6 +568,10 @@ function telescope_marker_arrays!(
         deltaIW_ambient=d_IW_amb,
         cfg=cfg,
     )
+    # The new markers are air, which has no hydration history
+    for v in get(grps, :hydration_history, ())
+        append!(v, zeros(new_marknum - length(v)))
+    end
     assert_marker_arrays_invariants(markers, new_marknum)
     return new_marknum
 end

@@ -100,6 +100,7 @@ function vent_and_degas!(
     pore_water && _count_reaction_water!(acc, markers.core, cfg, phi_before_melt)
 
     # Advance thermal state and pore water
+    record_hydration_history!(markers)
     XWsolidm0 .= XWsolidm
     phim .= phinewm
     if (
