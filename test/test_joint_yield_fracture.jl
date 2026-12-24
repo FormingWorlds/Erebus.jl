@@ -754,6 +754,60 @@ using .YieldFractureSolveValidation:
         @test isapprox(g.ETA, eta; rtol=1.0e-5)
     end
 
+    @testset "A try starts from the state before the solve, not from that of the try before" begin
+        state, coords, cfg, ws, options = stalled_column()
+        out = Erebus._solve_joint_yield_fracture!(state, coords, cfg, ws; options...)
+        @test out.status === :accepted
+        g, hm = state.grids, ws.hydromech
+        solution = zeros(length(g.ETA) + 2length(g.RX))
+        Erebus._hf_pack!(solution, g, hm.rx_eff, hm.ry_eff, options.r_floor)
+        # The solution moves the fluid by 0.0136 cells. With 3 times the resistance of the
+        # open faces the first try exceeds the limit of 0.02 cells and cuts the time step
+        wrong = copy(solution)
+        faces = (length(g.ETA) + 1):length(solution)
+        open_faces = filter(k -> solution[k] < -1.0e-6, faces)
+        @test length(open_faces) == 2
+        wrong[open_faces] .+= log(3.0)
+        cfg = override_config(cfg, Dict("time.dxymax_fluid" => 0.02))
+        dt = state.dt
+        snapshot = Erebus._joint_snapshot(state, ws, options.iplast + 1)
+        after = map(((solution,), (wrong,), (wrong, solution))) do starts
+            Erebus._joint_restore!(state, ws, snapshot)
+            Erebus._reset_joint_passes!(ws.joint, dt)
+            for (k, x) in enumerate(starts)
+                Erebus._record_joint_pass!(ws.joint, x, Float64(k), dt)
+            end
+            ctx = Erebus._joint_context(
+                state,
+                coords,
+                cfg,
+                ws,
+                options.r_floor,
+                0.05,
+                options.cur_betasolid,
+                options.cur_betafluid,
+            )
+            Erebus._joint_solve_from!(ctx, first(starts); full_steps=false, max_it=0)
+            Erebus._evaluate_coupled_hf_pass!(
+                state, coords, cfg, ws; options..., iplast=options.iplast + 1
+            )
+            cut = state.dt / dt
+            Erebus._joint_restore!(state, ws, snapshot)
+            out = Erebus._solve_joint_yield_fracture!(
+                state, coords, cfg, ws; options..., max_it=0
+            )
+            (; out.status, cut, record=last(ws.joint.records), fields=fields(state, ws))
+        end
+        direct, failed, second = after
+        @test direct.status === :accepted && isapprox(direct.cut, 1.0; rtol=1.0e-12)
+        @test failed.status === :failed && failed.cut < 0.99
+        @test second.status === :accepted && second.record.start === :last
+        @test second.record.starts == 2
+        # Also the time step is that of the solve that starts from the solution at once
+        @test isempty(changed(direct.fields, second.fields))
+        @test isapprox(second.fields["dt"], dt; rtol=1.0e-12)
+    end
+
     @testset "A state without a value for a strength or a matrix is no solution" begin
         state, coords, cfg, ws, options = stalled_column()
         state.grids.COH[2, 2] = NaN
@@ -1264,6 +1318,32 @@ using .YieldFractureSolveValidation:
         @test isequal(Erebus._joint_solve_summary([record(NaN)]).growth, NaN)
     end
 
+    @testset "The growth of a large problem is not computed" begin
+        # A grid of 49 x 49 nodes that all yield has 2401 unknowns, more than the limit of 2000
+        state, coords, cfg, ws = threshold_column(;
+            overrides=Dict{String,Any}("grid.Nx" => 49, "grid.Ny" => 49)
+        )
+        g = state.grids
+        g.YNY5 .= 1
+        g.ETA5 .= 0.1 .* g.ETA0
+        ctx = Erebus._joint_context(state, coords, cfg, ws, 0.0, 0.05, 0.0, 0.0)
+        found = Erebus._joint_pass_growth(ctx)
+        @test isnan(found.growth) && (found.index, found.n_tipping) == (0, 0)
+        @test found.n_yield == 2401
+        # The dense matrix alone would take 46 MB
+        @test @allocated(Erebus._joint_pass_growth(ctx)) < 5.0e6
+
+        # At the limit the growth is known, 1 unknown above it is not
+        state, coords, cfg, ws, options = stalled_column()
+        Erebus._solve_joint_yield_fracture!(state, coords, cfg, ws; options...)
+        record = only(ws.joint.records)
+        ctx = Erebus._joint_context(state, coords, cfg, ws, options.r_floor, 0.05, 0.0, 0.0)
+        n = record.n_yield + record.n_open
+        at_limit = Erebus._joint_pass_growth(ctx; max_unknowns=n)
+        @test n == 4 && at_limit.growth > 1.0
+        @test isnan(Erebus._joint_pass_growth(ctx; max_unknowns=n - 1).growth)
+    end
+
     @testset "Faces close to their strength" begin
         state, coords, cfg, ws = threshold_column()
         g = state.grids
@@ -1305,6 +1385,104 @@ using .YieldFractureSolveValidation:
         end
     end
 
+    """
+        vented_cell(source; k_vent=1.0e-11, k_frac_max=1.0e-9) -> (state, coords, cfg, ws, cell, options)
+
+    Column at rest at 1000 Pa, without gravity and overpressure. The surface cell `cell` has a
+    tensile strength of 50 kPa and a fluid source [1/s], and it can vent. An open vent has the
+    permeability `k_vent` [m^2], which rises with the overpressure up to `k_frac_max`. The
+    only stored pass is the elastic state with closed faces.
+    """
+    function vented_cell(source::Float64; k_vent=1.0e-11, k_frac_max=1.0e-9)
+        state, coords, cfg, ws = threshold_column(; overpressure=0.0, source=0.0)
+        cfg = override_config(
+            cfg,
+            Dict(
+                "venting.active" => true,
+                "venting.mode" => "hydrofracture_gated",
+                "venting.k_vent" => k_vent,
+                "poroelasticity.k_frac_max" => k_frac_max,
+            ),
+        )
+        g, hm = state.grids, ws.hydromech
+        foreach(f -> fill!(f, 0.0), (g.gx, g.gy, g.DMP, g.DQPF, g.DT0))
+        foreach(f -> fill!(f, 1.0e3), (g.pr, g.pf, g.pr0, g.pf0))
+        cell = CartesianIndex(5, 8)
+        g.TEN[cell] = 5.0e4
+        g.DQPF[cell] = source
+        hm.rx_eff .= g.RX
+        hm.ry_eff .= g.RY
+        po = cfg.poroelasticity
+        options = (;
+            titer=1,
+            iplast=2,
+            dt_step_initial=state.dt,
+            cur_betasolid=po.betasolid,
+            cur_betafluid=po.betafluid,
+            r_floor=po.rx_floor_prefactor / po.k_frac_max,
+            hf_tol=0.05,
+        )
+        start = zeros(length(g.ETA) + 2length(g.RX))
+        Erebus._hf_pack!(start, g, hm.rx_eff, hm.ry_eff, options.r_floor)
+        Erebus._reset_joint_passes!(ws.joint, state.dt)
+        Erebus._record_joint_pass!(ws.joint, start, 1.0, state.dt)
+        return state, coords, cfg, ws, cell, options
+    end
+
+    @testset "Vents of an accepted solution stay as they are ($(label))" for (
+        label, source, permeability, status, over
+    ) in (
+        # The overpressure with a closed vent is 14 kPa here and 142 kPa in the other cases
+        ("closed", 1.0e-15, (;), :accepted, 14.2e3),
+        # An open vent takes it down to 0.1 kPa, so it is above the strength when the vent is
+        # closed and below when it is open
+        ("no state of rest", 1.0e-14, (;), :failed, NaN),
+        # A narrow vent leaves 63 kPa and stays open
+        ("open", 1.0e-14, (; k_vent=1.0e-12, k_frac_max=1.0e-12), :accepted, 63.2e3),
+    )
+        state, coords, cfg, ws, cell, options = vented_cell(source; permeability...)
+        g = state.grids
+        before = fields(state, ws)
+        out = Erebus._solve_joint_yield_fracture!(state, coords, cfg, ws; options...)
+        @test out.status === status
+        if status === :accepted
+            @test isapprox(g.pf[cell] - g.pr[cell], over; rtol=0.01)
+            # The strength decides whether the vent is open, and the rate fits the pressures
+            is_open = over > 5.0e4
+            @test !iszero(g.S_vent_grid[cell]) == is_open
+            rate = copy(g.S_vent_grid)
+            Erebus._refresh_venting_rate!(state, coords, cfg)
+            @test isapprox(g.S_vent_grid, rate; rtol=1.0e-5)
+        else
+            @test isempty(changed(before, fields(state, ws)))
+            passes = map(1:3) do _
+                Erebus._evaluate_coupled_hf_pass!(state, coords, cfg, ws; options...)
+                g.pf[cell] - g.pr[cell]
+            end
+            @test isapprox(passes, [142.2e3, 113.5, 142.2e3]; rtol=0.01)
+        end
+    end
+
+    @testset "A vent that opens or closes in the last pass is found" begin
+        state, coords, cfg, ws, cell, _ = vented_cell(0.0)
+        g = state.grids
+        for (over_pass, over_now, at_rest) in (
+            (0.0, 4.9e4, true),
+            (0.0, 5.1e4, false),
+            (5.1e4, 4.9e4, false),
+            (6.0e4, 5.1e4, true),
+        )
+            g.pf[cell] = 1.0e3 + over_pass
+            Erebus._refresh_venting_rate!(state, coords, cfg)
+            rate = copy(g.S_vent_grid)
+            was_open = over_pass > 5.0e4
+            @test !iszero(rate[cell]) == was_open
+            g.pf[cell] = 1.0e3 + over_now
+            @test Erebus._vents_at_rest(state, coords, cfg) == at_rest
+            @test isequal(g.S_vent_grid, rate)
+        end
+    end
+
     @testset "Which passes are stored" begin
         # The iterative solver has no joint solve, so its passes are not kept
         for (solver, kept) in (("direct", 3), ("iterative", 0))
@@ -1328,6 +1506,23 @@ using .YieldFractureSolveValidation:
             @test ws.joint.count == kept && length(ws.joint.passes) == kept
             @test length(ws.joint.spread) == kept
         end
+    end
+
+    @testset "Each loop starts with an empty store" begin
+        state, coords, cfg, ws = threshold_column(;
+            overrides=Dict{String,Any}("solver.max_plastic_iterations" => 3)
+        )
+        counts = map(1:2) do titer
+            dt = state.dt
+            res = Erebus.solve_stokes_darcy!(
+                state, coords, cfg, ws; titer, dt_step_initial=dt, joint_newton=false
+            )
+            # A smaller time step would also empty the store
+            @test res.n_plastic_passes == 3 && isapprox(state.dt, dt; rtol=1.0e-14)
+            (ws.joint.count, first.(ws.joint.spread))
+        end
+        @test counts[1] == (3, [1, 2, 3])
+        @test counts[2] == (3, [1, 2, 3])
     end
 
     @testset "The configuration sets the size of the store (further starts: $(n))" for n in
