@@ -281,7 +281,7 @@ using StaticArrays
     end
 
     # A small body with vents, up to the pressure solve
-    function vent_body(; poroelasticity=PoroelasticConfig())
+    function vent_body(; poroelasticity=PoroelasticConfig(), materials=MaterialConfig())
         cfg = SimulationConfig(;
             grid=GridConfig(; Nx=9, Ny=9, xsize=2.0e4, ysize=2.0e4),
             geometry=GeometryConfig(;
@@ -289,6 +289,7 @@ using StaticArrays
             ),
             venting=VentingConfig(; active=true, ice_sealing=false),
             poroelasticity=poroelasticity,
+            materials=materials,
         )
         state, coords, ws, _, _ = mktempdir() do dir
             return Erebus.init_simulation(cfg; output_path=dir)
@@ -308,8 +309,11 @@ using StaticArrays
     end
 
     @testset "A step whose vent rate is still cut does not converge" begin
+        # Rock that does not yield, so only the vents can ask for another pass
+        strong = SVector{3,Float64}(1.0e20, 1.0e20, 1.0e20)
         (; state, coords, ws, cfg) = vent_body(;
-            poroelasticity=PoroelasticConfig(; phimin=0.015)
+            poroelasticity=PoroelasticConfig(; phimin=0.015),
+            materials=MaterialConfig(; cohessolidm=strong, tenssolidm=strong),
         )
         g = state.grids
         rock = g.PHI .> 0.01

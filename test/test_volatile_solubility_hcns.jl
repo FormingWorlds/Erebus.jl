@@ -870,8 +870,8 @@ using JLD2
         XC_cap = [1000.0]
         XN_cap = [100.0]
         XS_cap = [1500.0]
-        phi_cap = [0.98]
-        phimax_test = 0.99
+        phi_cap = [0.10]
+        phimax_test = 0.15
         dw_cap = update_single_marker_volatile_exsolution!(
             1,
             0.8,
@@ -887,7 +887,7 @@ using JLD2
             rhofluid=1000.0,
             phimax=phimax_test,
         )
-        room = 0.99 / 0.01 - 0.98 / 0.02
+        room = 0.15 / 0.85 - 0.10 / 0.90
         @test isapprox(dw_cap, room * (1000.0 / 3000.0); rtol=1e-12)
         @test isapprox(phi_cap[1], phimax_test; rtol=1e-12)
         # When already at phimax, dphi_avail == 0 and zero additional mass exsolves
@@ -912,7 +912,7 @@ using JLD2
 
         # Water-only exsolution at phimax limit conserves exact water mass
         XH2O_w = [5.0]
-        phi_w = [0.98]
+        phi_w = [0.10]
         dw_w = update_single_marker_volatile_exsolution!(
             1,
             0.8,
@@ -926,9 +926,9 @@ using JLD2
             VolatilesConfig(active=true, carbon_active=false, sulfur_active=false);
             rhosolid=3000.0,
             rhofluid=1000.0,
-            phimax=0.99,
+            phimax=phimax_test,
         )
-        @test isapprox(phi_w[1], 0.99; rtol=1e-12)
+        @test isapprox(phi_w[1], phimax_test; rtol=1e-12)
         @test isapprox((5.0 - XH2O_w[1]) * 0.01 * 3000.0, room * 1000.0; rtol=1e-12)
         @test isapprox(dw_w * 3000.0, room * 1000.0; rtol=1e-12)
 

@@ -356,13 +356,13 @@ function interpolate_markers_to_grid!(
             if Threads.nthreads() > 1
                 Threads.@threads :dynamic for t in tiles
                     _scatter_tiled_p2m_tile!(
-                        t, ws_p2m, state, coords, cfg, interp_tup, hr_rates
+                        t, ws_p2m, state, coords, cfg, interp_tup, hr_rates; gas_m
                     )
                 end
             else
                 for t in tiles
                     _scatter_tiled_p2m_tile!(
-                        t, ws_p2m, state, coords, cfg, interp_tup, hr_rates
+                        t, ws_p2m, state, coords, cfg, interp_tup, hr_rates; gas_m
                     )
                 end
             end
@@ -1224,6 +1224,7 @@ $(SIGNATURES)
 - `cfg`: `SimulationConfig`
 - `interp_arrays`: 34-tuple of master grid accumulation arrays
 - `hr_rates`: tuple of precomputed radiogenic heating rates [W/kg]
+- `gas_m`: output, gas volume per volume of the solid of each marker [-], or `nothing`
 
 # Returns
 - `Nothing`
@@ -1235,7 +1236,8 @@ function _scatter_tiled_p2m_tile!(
     coords::GridCoordinates,
     cfg::SimulationConfig,
     interp_arrays::NTuple{34,Matrix{Float64}},
-    hr_rates::HR,
+    hr_rates::HR;
+    gas_m::Union{Nothing,Vector{Float64}}=nothing,
 )::Nothing where {G,HR<:Tuple}
     lo = @inbounds ws.tile_offsets[t]
     hi = @inbounds ws.tile_offsets[t + 1] - 1

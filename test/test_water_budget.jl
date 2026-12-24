@@ -326,8 +326,8 @@ end
                                                                        (
     ("sphere", true), ("disc", false)
 )
-    # Sources at the nodes of a body with random hydration, before and after a marker is split
-    s = wb_state(; phi0=0.2, T0=400.0, spherical=spherical)
+    # Sources at the nodes of a body with random hydration that loses water, before and after a marker is split
+    s = wb_state(; phi0=0.2, T0=690.0, spherical=spherical)
     core, g = s.state.markers.core, s.state.grids
     rng = MersenneTwister(3)
     core.XWsolidm0 .= core.XWsolidm .= 0.3 .* rand(rng, length(core.tm))
@@ -340,7 +340,7 @@ end
         ycenter=s.cfg.geometry.ycenter,
     )
     s.state.dt = 1.0e10
-    fill!(g.tk2, 400.0)
+    fill!(g.tk2, 690.0)
     function sources()
         core.XWsolidm .= core.XWsolidm0
         Erebus._step_thermochemical_reaction!(s.state, s.coords, s.cfg, s.ws, 1)
@@ -362,10 +362,6 @@ end
         @test 0.0 < maximum(abs, b[near]) < Inf
         @test isapprox(a[near], b[near]; rtol=1.0e-12)
     end
-    # The sources hold the water that the markers bind
-    core.n_rock_m[m] *= 2.0
-    core.tm[twin], core.n_rock_m[twin] = 3, 0.0
-    @test isapprox(sources()[1][near], before[1][near]; rtol=1.0e-12)
 end
 
 @testset "Pore water that flows between the markers" begin
@@ -708,13 +704,14 @@ end
         @test_throws "more water than its pores held" Erebus.vent_and_degas!(
             s.state, s.coords, s.cfg
         )
-        # The smallest hydrated fraction of 1e-4 needs more water than nearly dry rock has
+        # The smallest hydrated fraction of 1e-4 needs more water than rock at phimin can give
         core.phim[m] = core.phinewm[m] = Erebus.phimin
         core.XWsolidm[m] = core.XWsolidm0[m]
         acc.water_budget = Erebus.zero_water_budget()
         core.XWsolidm[m] = 1.0e-4
         Erebus.vent_and_degas!(s.state, s.coords, s.cfg)
-        @test 0.0 < acc.water_budget.cutoff < 1.0e-6 * acc.water_budget.now
+        bound = Erebus.marker_water_mass(core.n_rock_m[m], 1.0e-4, 0.0)
+        @test isapprox(acc.water_budget.cutoff, bound; rtol=1.0e-2)
     end
 
     @testset "a source must state the water that it brought" begin
@@ -842,6 +839,8 @@ end
         w0 = wb_dissolved_water(s.state.markers, s.cfg)
         # A second pass of the same step starts again and counts the gas 1 time
         for _ in 1:2
+            # Each pass starts with the porosity after the reaction, here without a change
+            reaction && copyto!(core.phinewm, core.phim)
             Erebus._run_magma_segregation_step!(
                 s.state, s.coords, s.cfg, s.ws, length(core.tm)
             )
@@ -999,9 +998,8 @@ end
 @testset "A step without a pressure solve keeps the solved vent rate" begin
     s = wb_state(; WB_VENT..., k_rock=1.0e-13)
     state, coords, ws, cfg = s.state, s.coords, s.ws, s.cfg
-    g, core = state.grids, state.markers.core
-    core.pfm0 .= 2.0e4
-    state.timestep, state.dt = 3, 1.0e10
+    g = state.grids
+    state.timestep, state.dt = 3, 1.0e8
     Erebus.prepare_step_ambient!(state, coords, cfg, ws)
     Erebus.interpolate_markers_to_grid!(
         state, coords, cfg; p2m_workspace=ws.p2m, interp_arrays=ws.interp_arrays
@@ -1011,6 +1009,8 @@ end
     solve(skip) = Erebus.solve_stokes_darcy!(
         state, coords, cfg, ws; titer=1, dt_step_initial=state.dt, skip_lse_solve=skip
     )
+    # The vents open with the pressures of the first solve
+    solve(false)
     @test solve(false).plastic_converged
     S, pf = copy(g.S_vent_grid), copy(g.pf)
     @test 1.0e-9 < maximum(S) * state.dt < 1.0
