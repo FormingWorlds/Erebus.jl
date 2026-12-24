@@ -95,8 +95,9 @@ using Erebus
         Ny1_c = Ny_c + 1
         Nx1_c = Nx_c + 1
 
-        u_f = randn(Ny1 * Nx1 * 4)
-        v_c = randn(Ny1_c * Nx1_c * 4)
+        rng = MersenneTwister(42)
+        u_f = randn(rng, Ny1 * Nx1 * 4)
+        v_c = randn(rng, Ny1_c * Nx1_c * 4)
 
         Ru_cpu = zeros(Ny1_c * Nx1_c * 4)
         Ru_dev = zeros(Ny1_c * Nx1_c * 4)
@@ -113,7 +114,8 @@ using Erebus
         # Adjointness of device kernels
         dot_c = dot(Ru_dev, v_c)
         dot_f = 0.25 * dot(u_f, Pv_dev)
-        @test isapprox(dot_c, dot_f; rtol=1e-12, atol=1e-14)
+        # The sums can lie close to 0, so the limit scales with their upper bound
+        @test isapprox(dot_c, dot_f; rtol=0, atol=1e-14 * norm(Ru_dev) * norm(v_c))
     end
 
     @testset "Relaxation Smoother Kernels" begin
