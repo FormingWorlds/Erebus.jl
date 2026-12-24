@@ -1337,10 +1337,19 @@ using .YieldFractureSolveValidation:
         state, coords, cfg, ws, options = stalled_column()
         Erebus._solve_joint_yield_fracture!(state, coords, cfg, ws; options...)
         record = only(ws.joint.records)
-        ctx = Erebus._joint_context(state, coords, cfg, ws, options.r_floor, 0.05, 0.0, 0.0)
+        ctx = Erebus._joint_context(
+            state,
+            coords,
+            cfg,
+            ws,
+            options.r_floor,
+            0.05,
+            options.cur_betasolid,
+            options.cur_betafluid,
+        )
         n = record.n_yield + record.n_open
         at_limit = Erebus._joint_pass_growth(ctx; max_unknowns=n)
-        @test n == 4 && at_limit.growth > 1.0
+        @test n == 4 && isapprox(at_limit.growth, record.growth; rtol=1.0e-12)
         @test isnan(Erebus._joint_pass_growth(ctx; max_unknowns=n - 1).growth)
     end
 
@@ -1386,22 +1395,22 @@ using .YieldFractureSolveValidation:
     end
 
     """
-        vented_cell(source; k_vent=1.0e-11, k_frac_max=1.0e-9) -> (state, coords, cfg, ws, cell, options)
+        vented_cell(source; conductance_factor=1.0) -> (state, coords, cfg, ws, cell, options)
 
     Column at rest at 1000 Pa, without gravity and overpressure. The surface cell `cell` has a
     tensile strength of 50 kPa and a fluid source [1/s], and it can vent. An open vent has the
-    permeability `k_vent` [m^2], which rises with the overpressure up to `k_frac_max`. The
-    only stored pass is the elastic state with closed faces.
+    largest fracture permeability, times `conductance_factor`. The only stored pass is the
+    elastic state with closed faces.
     """
-    function vented_cell(source::Float64; k_vent=1.0e-11, k_frac_max=1.0e-9)
+    function vented_cell(source::Float64; conductance_factor=1.0)
         state, coords, cfg, ws = threshold_column(; overpressure=0.0, source=0.0)
         cfg = override_config(
             cfg,
             Dict(
                 "venting.active" => true,
                 "venting.mode" => "hydrofracture_gated",
-                "venting.k_vent" => k_vent,
-                "poroelasticity.k_frac_max" => k_frac_max,
+                "venting.k_vent" => cfg.poroelasticity.k_frac_max,
+                "venting.conductance_factor" => conductance_factor,
             ),
         )
         g, hm = state.grids, ws.hydromech
@@ -1430,26 +1439,27 @@ using .YieldFractureSolveValidation:
     end
 
     @testset "Vents of an accepted solution stay as they are ($(label))" for (
-        label, source, permeability, status, over
+        label, source, factor, status, open
     ) in (
-        # The overpressure with a closed vent is 14 kPa here and 142 kPa in the other cases
-        ("closed", 1.0e-15, (;), :accepted, 14.2e3),
-        # An open vent takes it down to 0.1 kPa, so it is above the strength when the vent is
-        # closed and below when it is open
-        ("no state of rest", 1.0e-14, (;), :failed, NaN),
-        # A narrow vent leaves 63 kPa and stays open
-        ("open", 1.0e-14, (; k_vent=1.0e-12, k_frac_max=1.0e-12), :accepted, 63.2e3),
+        ("closed", 1.0e-15, 1.0, :accepted, false),
+        # The open vent takes the overpressure below the strength, and the vent closes again
+        ("no state of rest", 1.0e-14, 1.0, :failed, false),
+        # A narrow vent leaves the overpressure above the strength
+        ("open", 1.0e-14, 1.0e-5, :accepted, true),
     )
-        state, coords, cfg, ws, cell, options = vented_cell(source; permeability...)
+        state, coords, cfg, ws, cell, options = vented_cell(
+            source; conductance_factor=factor
+        )
         g = state.grids
         before = fields(state, ws)
         out = Erebus._solve_joint_yield_fracture!(state, coords, cfg, ws; options...)
         @test out.status === status
         if status === :accepted
-            @test isapprox(g.pf[cell] - g.pr[cell], over; rtol=0.01)
-            # The strength decides whether the vent is open, and the rate fits the pressures
-            is_open = over > 5.0e4
-            @test !iszero(g.S_vent_grid[cell]) == is_open
+            # The source that no vent takes away raises the overpressure by 1.42e19 Pa s
+            over = g.pf[cell] - g.pr[cell]
+            @test isapprox(over, 1.4218e19 * (source - g.S_vent_grid[cell]); rtol=1.0e-3)
+            is_above = over > 5.0e4
+            @test is_above == open && !iszero(g.S_vent_grid[cell]) == open
             rate = copy(g.S_vent_grid)
             Erebus._refresh_venting_rate!(state, coords, cfg)
             @test isapprox(g.S_vent_grid, rate; rtol=1.0e-5)
@@ -1461,6 +1471,26 @@ using .YieldFractureSolveValidation:
             end
             @test isapprox(passes, [142.2e3, 113.5, 142.2e3]; rtol=0.01)
         end
+    end
+
+    @testset "A vent that stays open needs a finished Newton" begin
+        # Without an iteration the vent opens after the flow of the try. It stays open in the
+        # confirming pass, but its outflow is that of the higher pressure before
+        state, coords, cfg, ws, cell, options = vented_cell(
+            1.0e-14; conductance_factor=1.0e-5
+        )
+        g = state.grids
+        out = Erebus._solve_joint_yield_fracture!(
+            state, coords, cfg, ws; options..., max_it=0
+        )
+        @test out.status === :failed && only(ws.joint.records).iterations == 0
+        for _ in 1:2
+            Erebus._evaluate_coupled_hf_pass!(state, coords, cfg, ws; options...)
+        end
+        used = g.S_vent_grid[cell]
+        @test Erebus._vents_at_rest(state, coords, cfg)
+        Erebus._refresh_venting_rate!(state, coords, cfg)
+        @test used > 1.5 * g.S_vent_grid[cell] > 1.0e-15
     end
 
     @testset "A vent that opens or closes in the last pass is found" begin
