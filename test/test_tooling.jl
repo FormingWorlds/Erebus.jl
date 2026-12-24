@@ -1432,6 +1432,107 @@ end
             @test maximum(weights_7) < 13.5
         end
 
+        @testset "Sharded workflow jobs run every test file exactly once" begin
+            sharding_mod = Module(:WorkflowShardSandbox)
+            Base.include(sharding_mod, joinpath(repo_root, "tools", "test_sharding.jl"))
+
+            # The assignments of runtests.jl, evaluated once per group with its own code
+            lists = Module(:RuntestsLists)
+            Base.include(lists, joinpath(repo_root, "tools", "test_sharding.jl"))
+            list_names = (:unit_tests, :fast_integration_tests, :validation_tests)
+            runtests = Meta.parseall(read(joinpath(@__DIR__, "runtests.jl"), String)).args
+            assigned(name) =
+                only(filter(ex -> Meta.isexpr(ex, :(=)) && ex.args[1] === name, runtests))
+            unit, fast, validation = [
+                Core.eval(lists, assigned(name))::Vector{String} for name in list_names
+            ]
+            function group_files(group)
+                Core.eval(lists, :(test_group = $group))
+                return Core.eval(lists, assigned(:files_to_run))::Vector{String}
+            end
+            on_disk = filter(readdir(@__DIR__)) do f
+                startswith(f, "test_") && endswith(f, ".jl") && f != "test_helpers.jl"
+            end
+            @test sort(group_files("all")) == sort(on_disk)
+            @test group_files("all") == vcat(unit, fast, validation)
+            @test group_files("unit") == unit
+            @test group_files("fast") == vcat(unit, fast)
+            @test group_files("integration") == vcat(fast, validation)
+            @test group_files("validation") == validation
+            @test_throws ArgumentError group_files("nightly")
+
+            # Per sharded job: number of shards, group, shards of the matrix, shards in the name
+            function sharded_jobs(text)
+                # A setting in a comment has no effect
+                text = join(
+                    filter(l -> !startswith(lstrip(l), "#"), split(text, "\n")), "\n"
+                )
+                jobs = @NamedTuple{n::Int, group::String, matrix::Vector{Int}, named::Bool}[]
+                for block in split(text, r"\n(?=  [\w-]+:\n)")
+                    spec = match(
+                        r"EREBUS_TEST_SHARD: \"\$\{\{ matrix\.shard \}\}/(\d+)\"", block
+                    )
+                    spec === nothing && continue
+                    n = parse(Int, spec[1])
+                    matrix = match(r"shard: \[([\d, ]+)\]", block)
+                    group = match(r"EREBUS_TEST_GROUP: (\w+)", block)
+                    push!(
+                        jobs,
+                        (;
+                            n,
+                            group=String(group[1]),
+                            matrix=parse.(Int, split(matrix[1], ",")),
+                            named=occursin("(shard \${{ matrix.shard }}/$(n))", block),
+                        ),
+                    )
+                end
+                return jobs
+            end
+            workflow(name) = read(joinpath(repo_root, ".github", "workflows", name), String)
+            nightly = workflow("nightly.yml")
+            for (text, expected) in (
+                (workflow("CI.yml"), [(7, "all"), (2, "fast"), (4, "validation")]),
+                (nightly, [(6, "all")]),
+            )
+                jobs = sharded_jobs(text)
+                @test [(job.n, job.group) for job in jobs] == expected
+                for job in jobs
+                    @test job.matrix == 1:(job.n)
+                    @test job.named
+                    files = group_files(job.group)
+                    run = reduce(
+                        vcat,
+                        [
+                            sharding_mod.select_test_shard(files, "$(k)/$(job.n)") for
+                            k in 1:(job.n)
+                        ],
+                    )
+                    @test sort(run) == sort(files)
+                    @test allunique(run)
+                end
+            end
+            # Without its setting each part would run the full suite, a second job repeats it
+            no_setting = replace(nightly, "EREBUS_TEST_SHARD:" => "# EREBUS_TEST_SHARD:")
+            @test no_setting != nightly
+            @test isempty(sharded_jobs(no_setting))
+            job_text = nightly[(findfirst("\n  test:\n", nightly)[1] + 1):end]
+            second_job =
+                rstrip(nightly) * "\n" * replace(job_text, "  test:" => "  extra-job:")
+            @test [(job.n, job.group) for job in sharded_jobs(second_job)] == [(6, "all"), (6, "all")]
+
+            # The longest nightly part leaves at least 15 of its 45 minutes for the steps
+            # outside the tests (4 to 8 on ubuntu-latest) and for a slow runner
+            weight_map = Dict(sharding_mod.DEFAULT_TEST_WEIGHTS)
+            minutes = [
+                sum(
+                    get(weight_map, f, sharding_mod.DEFAULT_FAST_TEST_WEIGHT) for
+                    f in sharding_mod.select_test_shard(group_files("all"), "$(k)/6")
+                ) for k in 1:6
+            ]
+            @test maximum(minutes) < 30.0
+            @test maximum(minutes) / minimum(minutes) < 1.05
+        end
+
         @testset "check_coverage.jl LCOV shard export, merge, and >90% floor" begin
             cov_script = joinpath(repo_root, "tools", "check_coverage.jl")
             @test isfile(cov_script)
