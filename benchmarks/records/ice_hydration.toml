@@ -9,7 +9,7 @@ page = "validation/ice_hydration.md"
 src_commit = "2b06eaa74b487f93905c5d7a6471202cfba019a1"
 timestamp_utc = "2026-12-24T15:26:36Z"
 julia_version = "1.12.7"
-config_sha256 = "15d6a74c848cba2495a4789eec1e24dfda6e57db3fad6822038fa39f9b27920b"
+config_sha256 = "856019a6b7ba800c18289468cb699cf8e7e7e22020c381e84ef18dfb1598cd5a"
 reference_type = "1d_fv"
 reference_citation = "One-dimensional spherical finite-volume hydrous planetesimal solver with 273 K pore-ice fusion enthalpy, liquid-water-triggered exothermic serpentinization, and 773 K univariant dehydration (solve_hydrous_sphere in benchmarks/validation_ice_hydration.jl; Wakita & Sekiya 2011; Kimura et al. 2026)"
 
