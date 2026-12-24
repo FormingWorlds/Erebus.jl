@@ -255,7 +255,7 @@ The case shows that the solve finds a solution, not that this solution is the on
 
     Both runs with failed solves go on to 910 K, and their peak temperatures stay within the limit.
     The limits were set before the runs.
-    Three later runs, described below, show that the error falls in proportion to the time step.
+    Three later runs, described below, show that the effect falls about in proportion to the time step.
 
 **Why this check exists.**
 The other cases test one time step.
@@ -292,10 +292,12 @@ The 2 rows for the 4 solutions form one limit.
 The last row compares 0.302 K in 57.99 kyr with 0.427 K in 155.28 kyr.
 The 2 pairs of runs differ in their time steps: 3313 and 1613 yr with the joint solve, 2052 and 935 yr in the control runs (means weighted with time).
 For the same difference in step length the ratio is 1.24.
+Both ratios include the end of the control run with half the step, where it cuts its steps strongly.
+Without this part, thus up to 889 K, the ratios are 2.72 per time and 1.58 for the same difference in step length.
 The pairs also cover different temperatures, so the ratio does not isolate the effect of the joint solve.
 
-**How the error depends on the time step.**
-Three further runs measure this error. They have no limit.
+**How the result depends on the time step.**
+Three further runs measure this dependence. They have no limit.
 Two runs with the joint solve repeat the 2 control runs from 838 K to 892 K.
 The third run uses at most a quarter of the time step of the reference run, from 893 K to 910 K.
 
@@ -311,14 +313,15 @@ In the last column the value per time is divided by the difference of the 2 mean
 The first 2 rows end at 889 K, because above it the control run with half the step cuts its steps to a mean of 66 yr.
 In every pair the run with the shorter step has the lower mean temperature, and the peak temperatures differ by at most 0.0011 K.
 
-- **The error is of first order in time.**
+- **The dependence is consistent with an error of first order in time.**
   From 893 K to 910 K the first halving of the step changes the mean temperature by 0.302 K and the second by 0.156 K, which is 0.52 of it.
   An error in proportion to the step gives 0.5.
-- **In the same phase both codes have the same error.**
+  No exact solution is known here, so the error itself is not measured.
+- **In the same phase the step has nearly the same effect with and without the joint solve.**
   Up to 889 K the ratio of the pair with the joint solve to the control pair is 0.97 per time and 1.00 per time and step length.
-  The joint solve acts in only 1 of the 85 steps of the run with the full step, so this shows that the codes agree where it hardly acts.
-- **From 893 K to 910 K the error per step length is 1.58 times that of the control pair.**
-  No run without the joint solve exists there, so the comparison cannot tell whether the phase or the solve causes the larger error.
+  The joint solve acts in only 1 of the 85 steps of the run with the full step, so this only shows that the 2 kinds of run agree where it hardly acts.
+- **From 893 K to 910 K the effect per step length is 1.58 times that of the control pair.**
+  No run without the joint solve exists there, so the comparison cannot tell whether the phase or the solve causes the larger effect.
 
 Failed solves also occur in the new runs.
 In the run with half the step up to 892 K, and in the run with a quarter of the step, 2 joint solves fail in 1 time step.
