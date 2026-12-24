@@ -662,6 +662,7 @@ using JLD2
                     F_turb_end=0.50,
                     T_surface_ref=300.0,
                 ),
+                thermodynamics=ThermalConfig(; surface_temperature=:insulated),
                 solver=SolverConfig(; yerrmax=1.0e6),
                 output=OutputConfig(; output_dir="output_soft_turb_test", savematstep=2),
             )

@@ -191,6 +191,7 @@ function make_spherical_conduction_config(;
             phim0=PHIM0,
             thermal_buoyancy=false,
             surface_radiation=false,
+            surface_temperature=disk_enabled ? :sticky_air : :insulated,
         ),
         materials=MaterialConfig(;
             ksolidm=SVector{3,Float64}([k_rock, k_rock, k_air]),

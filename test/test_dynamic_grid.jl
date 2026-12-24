@@ -123,6 +123,7 @@ using Test
                 time=TimeConfig(
                     n_steps=2, start_step=1, dt_initial=1.0e10, dt_longest=1.0e11
                 ),
+                thermodynamics=ThermalConfig(surface_temperature=:insulated),
                 output=OutputConfig(savematstep=1, output_dir=tmpdir),
             )
             Erebus.simulation_loop(cfg17; output_path=tmpdir)
@@ -138,6 +139,7 @@ using Test
             cfg33 = SimulationConfig(
                 grid=GridConfig(Nx=33, Ny=33, xsize=140_000.0, ysize=140_000.0),
                 time=TimeConfig(n_steps=3, start_step=1),
+                thermodynamics=ThermalConfig(surface_temperature=:insulated),
                 output=OutputConfig(savematstep=1, output_dir=tmpdir),
             )
             @test_throws CheckpointError Erebus.simulation_loop(
@@ -157,6 +159,7 @@ using Test
                     psurface=1.0e3,
                 ),
                 time=TimeConfig(n_steps=3, start_step=1),
+                thermodynamics=ThermalConfig(surface_temperature=:insulated),
                 output=OutputConfig(savematstep=1, output_dir=tmpdir),
             )
             @test_throws CheckpointError Erebus.simulation_loop(

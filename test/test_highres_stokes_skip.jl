@@ -657,7 +657,10 @@ using Test
                     n_steps=8,
                 ),
                 thermodynamics=ThermalConfig(;
-                    hr_al=true, ratio_al=5.0e-5, tmsolidphase=1400.0
+                    hr_al=true,
+                    ratio_al=5.0e-5,
+                    tmsolidphase=1400.0,
+                    surface_temperature=:insulated,
                 ),
                 materials=MaterialConfig(; tkm0=SVector(210.0, 210.0, 170.0)),
                 reaction=ReactionConfig(;

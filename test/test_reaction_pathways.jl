@@ -2169,7 +2169,11 @@ _mean(x) = sum(x) / length(x)
                 XWsolidm_init=Erebus.SVector(0.0, 0.0, NaN),
             ),
             thermodynamics=ThermalConfig(;
-                hr_al=true, phim0=0.30, ice_latent_heat=true, dT_ice=2.0
+                hr_al=true,
+                phim0=0.30,
+                ice_latent_heat=true,
+                dT_ice=2.0,
+                surface_temperature=:insulated,
             ),
             reaction=ReactionConfig(;
                 active=true,

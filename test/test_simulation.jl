@@ -66,7 +66,8 @@ using JLD2
 
         # Config with nonexistent checkpoint restart
         bad_restart_cfg = SimulationConfig(
-            output=OutputConfig(restart_from="nonexistent_checkpoint.jld2")
+            thermodynamics=ThermalConfig(surface_temperature=:insulated),
+            output=OutputConfig(restart_from="nonexistent_checkpoint.jld2"),
         )
         @test_throws CheckpointError run_simulation(bad_restart_cfg)
 
@@ -208,6 +209,7 @@ using JLD2
             cfg_run = SimulationConfig(
                 grid=cfg.grid,
                 time=cfg.time,
+                thermodynamics=cfg.thermodynamics,
                 poroelasticity=cfg.poroelasticity,
                 output=OutputConfig(
                     output_dir=tmpdir, mode=:both, savematstep=2, telemetrystep=1

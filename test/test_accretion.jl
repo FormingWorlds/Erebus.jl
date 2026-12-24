@@ -704,6 +704,7 @@ using Erebus.Config
                     start_step=1,
                     n_steps=1,
                 ),
+                thermodynamics=ThermalConfig(; surface_temperature=:insulated),
                 solver=SolverConfig(max_plastic_iterations=2),
                 output=OutputConfig(output_dir=tmp_dir2, savematstep=0, visstep=0),
                 accretion=AccretionConfig(

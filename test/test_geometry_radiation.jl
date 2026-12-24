@@ -826,12 +826,15 @@ import Erebus.Numerics: assemble_thermal_lse!, perform_thermal_iterations!
         try
             cfg_a = SimulationConfig(
                 time=TimeConfig(n_steps=2),
+                thermodynamics=ThermalConfig(surface_temperature=:insulated),
                 output=OutputConfig(output_dir=output_dir_a, savematstep=1),
             )
             cfg_b = SimulationConfig(
                 time=TimeConfig(n_steps=2),
                 geometry=GeometryConfig(spherical_metric=true, gravity_mode=:enclosed_mass),
-                thermodynamics=ThermalConfig(surface_radiation=false),
+                thermodynamics=ThermalConfig(
+                    surface_radiation=false, surface_temperature=:insulated
+                ),
                 disk=DiskConfig(enabled=false),
                 output=OutputConfig(output_dir=output_dir_b, savematstep=1),
             )

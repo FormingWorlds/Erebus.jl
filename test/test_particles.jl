@@ -554,7 +554,7 @@ include("test_helpers.jl")
             solver=SolverConfig(;
                 hydromech_solver=:direct, randomize_composition=true, seed=42
             ),
-            thermodynamics=ThermalConfig(; phim0=0.80),
+            thermodynamics=ThermalConfig(; phim0=0.80, surface_temperature=:insulated),
             materials=MaterialConfig(;
                 tkm0=SVector{3,Float64}([300.0, 300.0, 300.0]),
                 XWsolidm_init=SVector{3,Float64}([0.85, 0.85, NaN]),

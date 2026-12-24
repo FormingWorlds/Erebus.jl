@@ -246,6 +246,7 @@ make_test_coordinates(Nx=33, Ny=33) = default_grid_coordinates()
                 "coreformation.percolation_active" => true,
                 "volatiles.active" => true,
                 "redox.active" => true,
+                "thermodynamics.surface_temperature" => :insulated,
                 "accretion.active" => true,
             ),
         )

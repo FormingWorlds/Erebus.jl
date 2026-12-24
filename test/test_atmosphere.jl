@@ -748,7 +748,9 @@ using Random
                 ),
                 solver=cfg.solver,
                 poroelasticity=cfg.poroelasticity,
-                thermodynamics=cfg.thermodynamics,
+                thermodynamics=Erebus.override_config(
+                    cfg, Dict("thermodynamics.surface_temperature" => "sticky_air")
+                ).thermodynamics,
                 reaction=cfg.reaction,
                 materials=cfg.materials,
                 output=OutputConfig(output_dir=output_dir, savematstep=2),

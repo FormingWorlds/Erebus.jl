@@ -1095,7 +1095,11 @@ using Test
                 kphim0=SVector{3,Float64}([1.0e-30, 1.0e-30, 1.0e-30]),
             ),
             thermodynamics=ThermalConfig(;
-                hr_al=true, ice_latent_heat=true, dT_ice=2.0, phim0=0.35
+                hr_al=true,
+                ice_latent_heat=true,
+                dT_ice=2.0,
+                phim0=0.35,
+                surface_temperature=:insulated,
             ),
             reaction=ReactionConfig(; active=false),
             solver=SolverConfig(;
@@ -1142,7 +1146,11 @@ using Test
             ),
             materials=MaterialConfig(; tkm0=SVector{3,Float64}([272.5, 272.5, 170.0])),
             thermodynamics=ThermalConfig(;
-                hr_al=true, ice_latent_heat=true, dT_ice=2.0, phim0=0.35
+                hr_al=true,
+                ice_latent_heat=true,
+                dT_ice=2.0,
+                phim0=0.35,
+                surface_temperature=:insulated,
             ),
             reaction=ReactionConfig(; active=false),
             solver=SolverConfig(;

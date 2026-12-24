@@ -420,6 +420,7 @@ const IC_SUITE_RECORD = normpath(
             txt_unpinned = replace(
                 read(p_unpinned, String),
                 "enabled = true" => "enabled = false",
+                "surface_temperature = \"sticky_air\"" => "surface_temperature = \"insulated\"",
                 "rhocpsolidm = [3.3e6, 3.3e6, 3.0e6]" => "rhocpsolidm = [3.3e6, 3.3e6, 1.0e3]",
             )
             write(p_unpinned, txt_unpinned)

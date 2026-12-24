@@ -2592,7 +2592,9 @@ using Logging
                 cfg_fe_only = SimulationConfig(;
                     grid=GridConfig(; Nx=8, Ny=8, xsize=70000.0, ysize=70000.0),
                     time=TimeConfig(; n_steps=2, dt_initial=1.0e8),
-                    thermodynamics=ThermalConfig(; hr_al=false, hr_fe=true),
+                    thermodynamics=ThermalConfig(;
+                        hr_al=false, hr_fe=true, surface_temperature=:insulated
+                    ),
                     coreformation=CoreFormationConfig(;
                         percolation_active=false, settling_active=false
                     ),
@@ -4458,6 +4460,7 @@ using Logging
                     coreformation=CoreFormationConfig(;
                         percolation_active=false, settling_active=false
                     ),
+                    thermodynamics=cfg_b.thermodynamics,
                     redox=RedoxConfig(; active=true),
                     materials=cfg_b.materials,
                     output=OutputConfig(; output_dir=out2, savematstep=1),

@@ -1782,6 +1782,7 @@ end
                 phim0=0.20,
                 thermal_buoyancy=false,
                 surface_radiation=false,
+                surface_temperature=:insulated,
             ),
             disk=DiskConfig(; enabled=false, model=:fixed, t_ambient=T0_acc),
             accretion=AccretionConfig(;
