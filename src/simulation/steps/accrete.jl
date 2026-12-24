@@ -285,8 +285,8 @@ snapshot : StepSnapshot
 cfg : SimulationConfig
     Simulation configuration.
 phi_before_melt : Union{Nothing,Vector{Float64}}
-    Porosity of the markers before gas from melt entered the pores [-]. It is read where a step
-    without a reaction lets this gas in, so that the water budget takes back rock only.
+    Porosity of the markers before gas from melt entered the pores [-]. The water budget takes
+    back the rock with this porosity, and the melt gas of this rock apart.
     `nothing` stands for a step without this gas. If it is left out in a step with this gas,
     the water check of `vent_and_degas!` can stop the run.
 
@@ -325,16 +325,22 @@ function reconcile_accretion_timestep!(
     core = state.markers.core
     snap_core = snapshot.markers.core
     # Without a reaction, gas from melt is already in core.phim; it is not a part of this supply
-    melt_gas = _melt_gas_enters_pores(cfg) && !cfg.reaction.active
-    phi = melt_gas && phi_before_melt !== nothing ? phi_before_melt : core.phim
+    melt_gas = _melt_gas_enters_pores(cfg) && phi_before_melt !== nothing
+    phi = melt_gas && !cfg.reaction.active ? phi_before_melt : core.phim
     water = rock_water_mass(core, core.XWsolidm0, phi)
-    returned = 0.0
+    returned = returned_gas = 0.0
     for m in 1:n_check
         if @inbounds(snap_core.tm[m]) == 3 && @inbounds(core.tm[m]) == 2
             dx_m = @inbounds(core.xm[m]) - xc
             dy_m = @inbounds(core.ym[m]) - yc
             if dx_m^2 + dy_m^2 > rplanet_new_sq
-                returned += marker_water_mass(core.n_rock_m[m], core.XWsolidm0[m], phi[m])
+                n, X = core.n_rock_m[m], core.XWsolidm[m]
+                returned += marker_water_mass(n, core.XWsolidm0[m], phi[m])
+                if melt_gas
+                    returned_gas +=
+                        marker_water_mass(n, X, core.phinewm[m]) -
+                        marker_water_mass(n, X, phi_before_melt[m])
+                end
                 _restore_single_marker!(state.markers, snapshot.markers, m)
             end
         end
@@ -342,6 +348,8 @@ function reconcile_accretion_timestep!(
     _count_new_water!(
         state.accumulators, core, water, -returned, "the return of accreted rock", phi
     )
+    wb = state.accumulators.water_budget
+    state.accumulators.water_budget = (; wb..., melt_gas=wb.melt_gas - returned_gas)
 
     state.accumulators.rplanet = rplanet_new
     state.accumulators.M_planet_val = M_planet_0 + dM_acc

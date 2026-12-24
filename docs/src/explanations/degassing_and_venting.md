@@ -207,7 +207,8 @@ Any carbon exceeding the surface graphite saturation ceiling accumulates in the 
     Here $\rho_f$ is the density of the pore water in $\text{kg/m}^3$.
     The code takes $w_\mathrm{max}$ from the markers after the reaction of the step, and the markers share the vented water in proportion to their pore volume above $\phi_{\min}$.
     If a limit cuts more than $10^{-6}$ of a cell volume, the solved pressures belong to another rate than the one that the markers lose, so the plastic loop makes another pass.
-    A step that still has such a cut after 20 passes, or after `solver.max_plastic_iterations` passes if this is smaller, does not converge.
+    Passes in which the rock still yields do not count here.
+    A step that still has such a cut after 20 passes for the vents, or at the end of all `solver.max_plastic_iterations` passes, does not converge.
     The run then repeats the step with a shorter time step.
     `M_vent_total` counts the vented pore water in kg, over the ring length $2 r_m$ of a marker at the distance $r_m$ from the centre; `venting.latent_cooling = true` (default) applies volumetric cooling $Q_\mathrm{lat} = -L_\mathrm{sub}\rho_f S_\mathrm{vent} \le 0$ in $\text{W/m}^3$.
 

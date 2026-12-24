@@ -1732,7 +1732,7 @@ function _solve_stokes_darcy_plastic_loop!(
     n_flips_last = 0
     n_flips_step_total = 0
     plastic_converged = false
-    n_plastic_passes = 0
+    n_plastic_passes = n_vent_passes = 0
     _start_anderson!(ws, state, cfg)
 
     for iplast in 1:cfg.solver.max_plastic_iterations
@@ -1765,7 +1765,8 @@ function _solve_stokes_darcy_plastic_loop!(
             plastic_converged = true
             break
         end
-        res.vent_open && iplast >= VENT_PASSES && break
+        n_vent_passes, vent_stop = _count_vent_pass(n_vent_passes, res.vent_open)
+        vent_stop && break
         _plastic_pass_stop!(ws, cycle_fields, state, cfg, iplast) && break
     end
 
@@ -4035,7 +4036,7 @@ function _solve_stokes_darcy_hf_loop!(
     n_flips_last = 0
     n_flips_step_total = 0
     plastic_converged = false
-    n_plastic_passes = 0
+    n_plastic_passes = n_vent_passes = 0
     last_dlnR = 0.0
     r_floor = _start_hf_relax!(ws, state, cfg; warm_hf=warm_hf, rescue_after=rescue_after)
     hf_cycle_fields = _start_plastic_cycle!(g, cfg, ws; pore_water=true, use_hf=true)
@@ -4136,7 +4137,8 @@ function _solve_stokes_darcy_hf_loop!(
             plastic_converged = true
             break
         end
-        res.vent_open && iplast >= VENT_PASSES && break
+        n_vent_passes, vent_stop = _count_vent_pass(n_vent_passes, res.vent_open)
+        vent_stop && break
         if anderson_dt_changed(state.dt, ws.hf_relax.dt)
             reset_adaptive_relax!(ws.hf_relax)
             ws.hf_relax.dt = state.dt
@@ -4539,8 +4541,26 @@ end
 "Largest cut of a solved vent rate in a converged step, as a fraction of the cell volume [-]"
 const VENT_CUT_LIMIT = 1.0e-6
 
-"Passes after which a step whose vent rate is still cut starts again with a shorter time step"
+"Passes for the vents alone after which a step starts again with a shorter time step"
 const VENT_PASSES = 20
+
+"""
+    _count_vent_pass(n::Int, vent_open::Bool) -> Tuple{Int,Bool}
+
+Count the passes of the plastic loop that only a cut vent rate asked for.
+Passes in which the rock still yields do not count.
+
+# Arguments
+- `n`: number of these passes before this pass
+- `vent_open`: `true` if the plastic yielding has converged and a vent rate is still cut
+
+# Returns
+- `Tuple{Int,Bool}`: the new number, and `true` where it reaches `VENT_PASSES`
+"""
+function _count_vent_pass(n::Int, vent_open::Bool)::Tuple{Int,Bool}
+    n += vent_open
+    return n, vent_open && n >= VENT_PASSES
+end
 
 """
     _set_solved_venting_rate!(state, coords, cfg, hm) -> Float64

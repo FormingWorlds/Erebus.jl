@@ -28,6 +28,7 @@ function update_pyrolysis!(
         cfg.refractory;
         tm=core.tm,
         rhosolidm=cfg.materials.rhosolidm,
+        phimax=cfg.poroelasticity.phimax,
         xm=core.xm,
         ym=core.ym,
         coords=coords,
