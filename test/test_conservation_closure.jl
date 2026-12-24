@@ -429,18 +429,23 @@ using Erebus.Simulation
             copyto!(st_id.markers.core.phinewm, st_id.markers.core.phim)
             Erebus.snapshot_step_start_inventories!(ws_id, st_id, cfg)
             rho_fl = cfg.materials.rhofluidm[2]
-            h2o_2d_before = 0.0
-            for m in 1:length(st_id.markers)
-                if st_id.markers.core.tm[m] < 3
+            # The volume of the solid of a marker stays the same, and the pores add to it
+            phi_start = copy(st_id.markers.core.phinewm)
+            function h2o_2d(st)
+                total = 0.0
+                for m in 1:length(st.markers)
+                    st.markers.core.tm[m] < 3 || continue
+                    V_solid = (1.0 - phi_start[m]) * Am
                     phi_sil = Erebus._marker_silicate_fraction(
-                        st_id.markers.groups.metal.Xfe_bulk, m
+                        st.markers.groups.metal.Xfe_bulk, m
                     )
-                    m_sil_2d = phi_sil * rho_sil * Am
-                    h2o_2d_before +=
-                        st_id.markers.groups.volatiles.XH2Om[m] * 0.01 * m_sil_2d +
-                        st_id.markers.core.phinewm[m] * rho_fl * Am
+                    phi = st.markers.core.phinewm[m]
+                    bound = st.markers.groups.volatiles.XH2Om[m] * 0.01 * phi_sil * rho_sil
+                    total += (bound + rho_fl * phi / (1.0 - phi)) * V_solid
                 end
+                return total
             end
+            h2o_2d_before = h2o_2d(st_id)
             for iter in 1:2
                 if rxn_active
                     copyto!(st_id.markers.core.phinewm, st_id.markers.core.phim)
@@ -449,18 +454,7 @@ using Erebus.Simulation
                     st_id, coords_id, cfg, ws_id, length(st_id.markers)
                 )
             end
-            h2o_2d_after = 0.0
-            for m in 1:length(st_id.markers)
-                if st_id.markers.core.tm[m] < 3
-                    phi_sil = Erebus._marker_silicate_fraction(
-                        st_id.markers.groups.metal.Xfe_bulk, m
-                    )
-                    m_sil_2d = phi_sil * rho_sil * Am
-                    h2o_2d_after +=
-                        st_id.markers.groups.volatiles.XH2Om[m] * 0.01 * m_sil_2d +
-                        st_id.markers.core.phinewm[m] * rho_fl * Am
-                end
-            end
+            h2o_2d_after = h2o_2d(st_id)
             @test isapprox(h2o_2d_after, h2o_2d_before; rtol=1.0e-12)
         end
     end

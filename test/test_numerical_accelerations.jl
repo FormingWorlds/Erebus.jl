@@ -390,7 +390,8 @@ using Erebus.Particles:
 
         DT = fill(5.0, coords.Ny1, coords.Nx1)
         tk2 = fill(750.0, coords.Ny1, coords.Nx1)
-        # Share of the pore water that leaves with the flow, and that the vents take
+        # Share of the pore water that leaves with the flow, and share of the water above
+        # the smallest porosity that the vents take
         pore_loss = (;
             flow=fill(-0.02, coords.Ny1, coords.Nx1), vent=zeros(coords.Ny1, coords.Nx1)
         )
@@ -427,16 +428,15 @@ using Erebus.Particles:
         end
         rock = findall(<(3), tm1)
         ratio0 = phim_base ./ (1.0 .- phim_base)
+        ratio_least = 1.0e-4 / (1.0 - 1.0e-4)
+        vent_ratio(m) = gather(pore_loss.vent, m) * (ratio0[m] - ratio_least)
         for m in rock
-            ratio =
-                ratio0[m] * (1.0 - gather(pore_loss.flow, m) - gather(pore_loss.vent, m))
+            ratio = ratio0[m] * (1.0 - gather(pore_loss.flow, m)) - vent_ratio(m)
             phim1[m] = ratio / (1.0 + ratio)
         end
         V_solid(m) = Erebus.marker_pore_volume(n_rock[m], XWsolid[m], 0.5)
         ring(m) = 2.0 * hypot(xm1[m] - coords.xcenter, ym1[m] - coords.ycenter)
-        m_vent_ref =
-            1000.0 *
-            sum(V_solid(m) * ratio0[m] * gather(pore_loss.vent, m) / ring(m) for m in rock)
+        m_vent_ref = 1000.0 * sum(V_solid(m) * vent_ratio(m) / ring(m) for m in rock)
         vols_ref = drain_vented_marker_volatiles!(
             xm1,
             ym1,

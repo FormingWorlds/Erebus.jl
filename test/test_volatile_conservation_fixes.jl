@@ -561,7 +561,9 @@ using Test
         rho_sil = cfg_mp.materials.rhosolidm[1]
         rho_met = cfg_mp.coreformation.rho_metal
         rho_fl = cfg_mp.materials.rhofluidm[2]
+        phi_start = copy(st_mp.markers.core.phim)
 
+        # The volume of the solid of a marker stays the same, and the pores add to it
         function part_totals(st)
             H_t, C_t, N_t, S_t = 0.0, 0.0, 0.0, 0.0
             vg = st.markers.groups.volatiles
@@ -572,10 +574,11 @@ using Test
                     (st.markers.core.xm[m] - st.accumulators.xcenter)^2 +
                     (st.markers.core.ym[m] - st.accumulators.ycenter)^2
                 r2 <= st.accumulators.rplanet^2 || continue
-                w = Am * st.markers.core.w3d_m[m]
+                w = (1.0 - phi_start[m]) * Am * st.markers.core.w3d_m[m]
                 ms = rho_sil * (1.0 - mg.Xfe_bulk[m]) * w
                 mm = rho_met * mg.Xfe_bulk[m] * w
-                mpore = rho_fl * st.markers.core.phim[m] * w
+                phi = st.markers.core.phim[m]
+                mpore = rho_fl * phi / (1.0 - phi) * w
                 H_t +=
                     (vg.XH2Om[m] * 0.01 + mpore / max(ms, 1.0e-30)) *
                     (2.0 * Erebus.M_H / Erebus.M_H2O) *
