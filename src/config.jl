@@ -1930,7 +1930,8 @@ $(SIGNATURES)
 
 `:fixed` holds the P nodes outside `geometry.rplanet` at the disk temperature, so it needs
 the disk on and a planet radius and centre that do not change; options that set their own
-surface temperature are refused.
+surface temperature are refused. `:insulated` is a closed box, so every option that removes
+heat at the surface is refused.
 
 # Arguments
 - `cfg`: simulation configuration
@@ -1939,35 +1940,99 @@ surface temperature are refused.
 - `nothing`
 
 # Throws
-- `ArgumentError`: if the value is not `:sticky_air` or `:fixed`, or if `:fixed` is set
-  without `disk.enabled` or together with `accretion`, `telescoping`, `venting`,
-  `atmosphere` or `thermodynamics.surface_radiation`
+- `ArgumentError`: if the value is not `:sticky_air`, `:fixed` or `:insulated`; if `:fixed`
+  is set without `disk.enabled` or together with `accretion`, `telescoping`, `venting`,
+  `atmosphere` or `thermodynamics.surface_radiation`; if `:insulated` is set together with
+  `disk.enabled`, `atmosphere.active` or `thermodynamics.surface_radiation`
 """
 function _validate_surface_temperature(cfg)
     mode = cfg.thermodynamics.surface_temperature
-    mode in (:sticky_air, :fixed) || throw(
+    mode in (:sticky_air, :fixed, :insulated) || throw(
         ArgumentError(
-            "thermodynamics.surface_temperature must be :sticky_air or :fixed, got :$mode",
+            "thermodynamics.surface_temperature must be :sticky_air, :fixed or " *
+            ":insulated, got :$mode",
         ),
     )
-    mode === :fixed || return nothing
-    cfg.disk.enabled || throw(
-        ArgumentError("thermodynamics.surface_temperature = :fixed needs disk.enabled")
-    )
-    for (name, on) in (
-        ("accretion.active", cfg.accretion.active),
-        ("telescoping.active", cfg.telescoping.active),
-        ("venting.active", cfg.venting.active),
-        ("atmosphere.active", cfg.atmosphere.active),
-        ("thermodynamics.surface_radiation", cfg.thermodynamics.surface_radiation),
-    )
+    mode === :sticky_air && return nothing
+    if mode === :fixed && !cfg.disk.enabled
+        throw(
+            ArgumentError("thermodynamics.surface_temperature = :fixed needs disk.enabled")
+        )
+    end
+    refused = if mode === :fixed
+        (
+            ("accretion.active", cfg.accretion.active),
+            ("telescoping.active", cfg.telescoping.active),
+            ("venting.active", cfg.venting.active),
+            ("atmosphere.active", cfg.atmosphere.active),
+            ("thermodynamics.surface_radiation", cfg.thermodynamics.surface_radiation),
+        )
+    else
+        _surface_heat_loss_switches(cfg)
+    end
+    for (name, on) in refused
         on && throw(
             ArgumentError(
-                "thermodynamics.surface_temperature = :fixed cannot be used with $name"
+                "thermodynamics.surface_temperature = :$mode cannot be used with $name"
             ),
         )
     end
     return nothing
+end
+
+"""
+Return the names and values of the 3 switches that let the planetesimal lose heat.
+
+$(SIGNATURES)
+
+# Arguments
+- `cfg`: simulation configuration
+
+# Returns
+- tuple of `(name, on)` pairs for `disk.enabled`, `atmosphere.active` and
+  `thermodynamics.surface_radiation`
+"""
+function _surface_heat_loss_switches(cfg)
+    return (
+        ("disk.enabled", cfg.disk.enabled),
+        ("atmosphere.active", cfg.atmosphere.active),
+        ("thermodynamics.surface_radiation", cfg.thermodynamics.surface_radiation),
+    )
+end
+
+"""
+Refuse a run that has no way to lose heat, unless its configuration asks for a closed box.
+
+$(SIGNATURES)
+
+The walls of the box are insulated, and the air markers keep their temperature only when the
+disk, the atmosphere or the surface radiation sets it. With all 3 switches off the decay heat
+stays in the box. `simulation_loop` calls this check before a new run and before a restart;
+`validate_config` does not, so that such a file can still be read.
+
+# Arguments
+- `cfg`: simulation configuration
+
+# Returns
+- `nothing`
+
+# Throws
+- `ArgumentError`: if the 3 switches are off and `thermodynamics.surface_temperature` is not
+  `:insulated`, or if `:insulated` is set together with a switch
+"""
+function check_surface_heat_loss(cfg)
+    _validate_surface_temperature(cfg)
+    cfg.thermodynamics.surface_temperature === :insulated && return nothing
+    switches = _surface_heat_loss_switches(cfg)
+    any(last, switches) && return nothing
+    return throw(
+        ArgumentError(
+            "This run cannot lose heat: " *
+            join(first.(switches), ", ", " and ") *
+            " are all off. Switch one of them on, or set " *
+            "thermodynamics.surface_temperature = \"insulated\" for a closed box.",
+        ),
+    )
 end
 
 """

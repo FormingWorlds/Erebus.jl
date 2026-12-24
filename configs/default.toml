@@ -78,6 +78,11 @@ tenssolidm = [6.0e+07, 6.0e+07, 6.0e+07]
 kphim0 = [1.0e-13, 1.0e-13, 1.0e-17]
 tkm0 = [170.0, 170.0, 170.0]
 
+[disk]
+enabled = true           # the disk temperature cools the surface
+model = "fixed"          # constant ambient temperature
+t_ambient = 170.0        # ambient temperature [K]
+
 [output]
 output_dir = "output"
 savematstep = 10         # checkpoint storage periodicity

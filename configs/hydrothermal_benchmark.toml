@@ -54,6 +54,7 @@ gamma_frac = 1.0         # power-law exponent for normalized overpressure [-]
 k_frac_max = 1.0e-9      # strict upper permeability ceiling [m²]
 
 [thermodynamics]
+surface_temperature = "insulated"  # closed box: no heat loss
 hr_al = true             # 26Al decay heating active in solid phase
 hr_fe = false            # 60Fe decay heating active in metallic phase
 ratio_al = 5.0e-5        # initial 26Al/27Al isotope ratio
