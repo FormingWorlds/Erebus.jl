@@ -94,7 +94,7 @@ Each marker then loses the share $f_m = s/\phi$, and its new porosity is $\phi' 
 The run adds up the water of all rock markers in every step and compares it with the water that came in or went out.
 Accreted rock, gas from hot rock or melt and the breakdown of organic matter bring new water.
 Each source reports the water that it added at the place where the code adds it.
-The code compares this report with the change of the water in the markers, so a source that puts another amount into the pores stops the run.
+The code compares this report with the change of the water in the markers, so a source that puts another amount into the pores stops the run (limit `1e-10` of the water in the body).
 The vents remove water.
 Two small numerical changes have their own count:
 
@@ -114,7 +114,8 @@ The telemetry file reports the budget; [Output Inspection](../howto/outputs.md#W
 - The solid velocity moves the markers, but the volume $n_m V_s / (1 - \phi_m)$ of a marker is not compared with the space that it has on the grid.
 - The budget covers the bound water and the pore water of the rock, not the water that is dissolved in minerals or melt (`XH2Om`).
 - The amount $n_m$ counts the whole solid volume as silicate, also the volume of metallic iron.
-- Rock joins the body marker by marker. While the body grows, a step in which no marker turns to rock brings no water.
+- Rock joins the body marker by marker.
+  Accretion brings water only in the steps in which a marker turns to rock.
 
 !!! details "Rock amount, shared loss, and marker replenishment (`n_rock_m`, `pore_water_loss`)"
     `fill_rock_amounts!` sets `n_rock_m` $= (1 - \phi_m) A_m L_m / V_s(X_{W,m})$ with the marker area $A_m$ in $\text{m}^2$ and the length $L_m$ in m.

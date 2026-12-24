@@ -152,7 +152,8 @@ As temperatures rise above the solidus or melt fraction grows, crystal lattices 
     For bulk concentration $C_\mathrm{bulk} \ge C_\mathrm{ret}$ with equilibrium melt solubility $S_\mathrm{eq}$, mobile excess $C_\mathrm{mob} = C_\mathrm{bulk} - C_\mathrm{ret}$ splits into retained-plus-dissolved $C_\mathrm{sol} = C_\mathrm{ret} + \min(C_\mathrm{mob}, S_\mathrm{eq})$ and exsolved $C_\mathrm{exs} = \max(0, C_\mathrm{mob} - S_\mathrm{eq})$, whereas $C_\mathrm{bulk} < C_\mathrm{ret}$ sets $C_\mathrm{exs} = 0$.
     When `magma_degassing.active = false`, only exsolved $\mathrm{H_2O}$ feeds aqueous porosity $\phi_m$ (weighted by silicate fraction $1 - X_{\mathrm{fe,bulk},m}$).
     The gas adds the volume $v_g$ per volume of the solid of the marker, and the solid keeps its volume.
-    The new porosity follows from $\phi_m'/(1 - \phi_m') = \phi_m/(1 - \phi_m) + v_g$ and stays at or below $\phi_{\max}$ (`poroelasticity.phimax`).
+    The new porosity follows from $\phi_m'/(1 - \phi_m') = \phi_m/(1 - \phi_m) + v_g$.
+    The pores take gas only up to the largest porosity $\phi_{\max}$ (`poroelasticity.phimax`), and the rest stays in the melt.
 
 **Where this is checked.** `test/test_volatile_retention.jl`.
 
@@ -177,7 +178,7 @@ $$S_\mathrm{vent} = \min\!\left(\max\!\left(0,\,\sum_\mathrm{faces}\theta\, C_\m
 
 Here $P_f$ is the pore-fluid pressure of the cell in Pa, $C_\mathrm{face}$ is the hydraulic conductance of a face in $\text{Pa}^{-1}\text{s}^{-1}$, and $w_\mathrm{max}$ is the largest volume of water per cell volume that the vents can take in the step $\Delta t$.
 It is the smaller of 2 values: $\max(0, \phi - \phi_{\min})$ with the porosity $\phi$ of the cell, and the pore volume above $\phi_{\min}$ that the rock markers around the node hold, divided by the cell volume.
-The second value is the smaller one in a surface cell that contains little rock.
+The second value can be the smaller one in a surface cell that contains little rock.
 The limit $\phi_{\min}$ is `poroelasticity.phimin`.
 The factor $\theta \in [0, 1]$ applies the same upper limit when the solver assembles the pressure equation, with the pressure of the pass before.
 The pressure equation, the markers and the counter of the vented water use the same rate, with the solved pressure $P_f$.
@@ -208,7 +209,7 @@ Any carbon exceeding the surface graphite saturation ceiling accumulates in the 
     The code takes $w_\mathrm{max}$ from the markers after the reaction of the step, and the markers share the vented water in proportion to their pore volume above $\phi_{\min}$.
     If a limit cuts more than $10^{-6}$ of a cell volume, the solved pressures belong to another rate than the one that the markers lose, so the plastic loop makes another pass.
     Passes in which the rock still yields do not count here.
-    A step that still has such a cut after 20 passes for the vents, or at the end of all `solver.max_plastic_iterations` passes, does not converge.
+    A step that still has a cut above this value after 20 passes for the vents, or at the end of all `solver.max_plastic_iterations` passes, does not converge.
     The run then repeats the step with a shorter time step.
     `M_vent_total` counts the vented pore water in kg, over the ring length $2 r_m$ of a marker at the distance $r_m$ from the centre; `venting.latent_cooling = true` (default) applies volumetric cooling $Q_\mathrm{lat} = -L_\mathrm{sub}\rho_f S_\mathrm{vent} \le 0$ in $\text{W/m}^3$.
 
