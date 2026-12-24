@@ -129,49 +129,78 @@ using .YieldFractureSolveValidation:
     end
 
     @testset "Yield limit holds for the root mean square, not for each node" begin
-        # 4 interior nodes at a stress of 1 MPa: n_yield of them yield, 1 is `excess` above
-        # its strength and the others are exactly at it
-        function adjust(excess, n_yield; yerrmax=100.0)
-            n, stress = 4, 1.0e6
-            field(x, m=n) = fill(x, m, m)
-            nodes = CartesianIndices((2:3, 2:3))[1:n_yield]
+        """
+            field(x, m=4) -> Matrix
+
+        `m` by `m` matrix with the value `x` at each node.
+        """
+        field(x, m=4) = fill(x, m, m)
+
+        """
+            adjust(excess; yielded=trues(4), yerrmax=100.0) -> NamedTuple
+
+        One pass over the 4 interior nodes of a 4 x 4 grid at a stress of 1 MPa. The elastic
+        stress is 100 Pa higher, so a node stops yielding when its excess is below -100 Pa.
+
+        # Arguments
+        - `excess`: stress minus yield stress of the first nodes [Pa]; the others are strong
+        - `yielded`: nodes that yielded in the pass before
+        - `yerrmax`: limit of the yield residual [Pa]
+
+        # Returns
+        - `(; closed, rms, peak, n_now)`: decision, yield residual and largest absolute
+          difference [Pa], and number of nodes that yield after the pass
+        """
+        function adjust(excess; yielded=trues(4), yerrmax=100.0)
+            stress = 1.0e6
+            nodes = CartesianIndices((2:3, 2:3))[eachindex(excess)]
             COH = field(10 * stress)
-            COH[nodes] .= stress
-            COH[nodes[1]] -= excess
-            YNY, YERRNOD, DSY = field(false), zeros(1), field(0.0)
-            YNY[nodes] .= true
+            COH[nodes] .= stress .- excess
+            YNY, YNY5, YERRNOD, DSY = field(false), field(false), zeros(1), field(0.0)
+            YNY[nodes] .= yielded[eachindex(excess)]
             closed = Erebus.compute_nodal_adjustment!(
                 field(1.0e19),
-                field(1.0e19),
+                field(1.0e21),
                 field(0.0),
                 field(1.0e10),
-                field(0.0, n + 1),
+                field(0.0, 5),
                 field(stress),
-                field(0.0, n + 1),
-                field(0.0, n + 1),
+                field(0.0, 5),
+                field(0.0, 5),
                 COH,
                 field(1.0e9),
                 field(0.0),
                 YNY,
-                field(false),
+                YNY5,
                 YERRNOD,
                 DSY,
-                1.0e7,
+                1.0e5,
                 1;
                 yerrmax=yerrmax,
             )
-            return closed, YERRNOD[1], maximum(DSY)
+            return (; closed, rms=YERRNOD[1], peak=maximum(abs, DSY), n_now=count(YNY5))
         end
-        closed, rms, peak = adjust(150.0, 4)
-        @test closed
-        @test isapprox(peak, 150.0; rtol=1.0e-9)
-        @test isapprox(rms, 150.0 / sqrt(4); rtol=1.0e-9)
-        # The same excess fails with 1 yielding node, or when the mean is above the limit
-        closed, rms, peak = adjust(150.0, 1)
-        @test !closed
-        @test isapprox(rms, 150.0; rtol=1.0e-9)
-        @test !adjust(210.0, 4)[1]
-        @test !adjust(150.0, 4; yerrmax=74.0)[1]
+
+        # Root mean squares by hand; a residual of exactly 100 Pa is refused
+        for (excess, rms, closed, n_now) in (
+            ([150.0, 0.0, 0.0, 0.0], 75.0, true, 4),
+            ([150.0], 150.0, false, 1),
+            ([210.0, 0.0, 0.0, 0.0], 105.0, false, 4),
+            ([120.0, 60.0, -60.0, -80.0], sqrt(7000.0), true, 4),
+            ([110.0, 110.0, 110.0, 110.0], 110.0, false, 4),
+            ([150.0, 0.0, 0.0, -150.0], sqrt(11250.0), false, 3),
+            ([200.0, 0.0, 0.0, 0.0], 100.0, false, 4),
+            ([199.9, 0.0, 0.0, 0.0], 99.95, true, 4),
+        )
+            pass = adjust(excess)
+            @test isapprox(pass.rms, rms; rtol=1.0e-12)
+            @test isapprox(pass.peak, maximum(abs, excess); rtol=1.0e-12)
+            @test pass.closed == closed && pass.n_now == n_now
+        end
+        # A node that starts to yield counts like the nodes of the pass before
+        starts = adjust([150.0, 0.0, 0.0, 150.0]; yielded=[true, true, true, false])
+        @test isapprox(starts.rms, sqrt(11250.0); rtol=1.0e-12) && !starts.closed
+        @test !adjust([150.0, 0.0, 0.0, 0.0]; yerrmax=74.0).closed
     end
 
     @testset "Nodes that can still reduce their excess stress" begin
@@ -814,6 +843,68 @@ using .YieldFractureSolveValidation:
         @test only(runs[1].ws.joint.records).status === :failed
         @test runs[1].res === runs[2].res
         @test isempty(changed(runs[1].fields, runs[2].fields))
+    end
+
+    @testset "A node above the yield limit is accepted with 3 others at the lowest viscosity" begin
+        # 4 weak nodes stay at the viscosity limit, so the flow does not depend on their
+        # strengths and each strength sets its excess stress
+        state, coords, cfg, ws = threshold_column(;
+            overrides=Dict{String,Any}("solver.etamin" => 1.0e19)
+        )
+        g = state.grids
+        nodes = CartesianIndices((6:7, 6:7))
+        fill!(g.TEN, 1.0e9)
+        g.COH[nodes] .= 0.0
+        g.FRI[nodes] .= 0.0
+        po = cfg.poroelasticity
+        options = (;
+            titer=1,
+            iplast=5,
+            dt_step_initial=state.dt,
+            cur_betasolid=po.betasolid,
+            cur_betafluid=po.betafluid,
+            r_floor=po.rx_floor_prefactor / po.k_frac_max,
+            hf_tol=0.05,
+        )
+        start = zeros(length(g.ETA) + 2length(g.RX))
+        Erebus._hf_pack!(start, g, g.RX, g.RY, options.r_floor)
+        start[LinearIndices(g.ETA)[nodes]] .= log(1.0e19 / 1.0e20)
+        ctx = Erebus._joint_context(
+            state,
+            coords,
+            cfg,
+            ws,
+            options.r_floor,
+            options.hf_tol,
+            options.cur_betasolid,
+            options.cur_betafluid,
+        )
+        snapshot = Erebus._joint_snapshot(state, ws, options.iplast + 1)
+        flow = Erebus._joint_solve_from!(ctx, start; full_steps=false, max_it=0)
+        stress = [Erebus._basic_node_sii(k[1], k[2], g.SXX, g.SXY, nothing) for k in nodes]
+        Erebus._joint_restore!(state, ws, snapshot)
+        @test flow.is_valid && all(>(1.0e4), stress)
+        for (excess, status) in (
+            ([150.0 20.0; 20.0 20.0], :accepted),
+            ([90.0 90.0; 90.0 90.0], :accepted),
+            ([210.0 20.0; 20.0 20.0], :failed),
+        )
+            g.COH[nodes] .= stress .- excess
+            Erebus._reset_joint_passes!(ws.joint, state.dt)
+            Erebus._record_joint_pass!(ws.joint, start, 1.0, state.dt)
+            out = Erebus._solve_joint_yield_fracture!(state, coords, cfg, ws; options...)
+            record = last(ws.joint.records)
+            @test out.status === status && record.iterations == 0
+            if status === :accepted
+                rms = sqrt(sum(abs2, excess) / 4)
+                @test isapprox(record.yield_residual, rms; rtol=1.0e-9)
+                @test isapprox(maximum(g.DSY), maximum(excess); rtol=1.0e-9)
+                @test record.n_yield == 4 && record.dlnR < 0.05 && record.dlnETA < 1.0e-3
+            else
+                @test isnan(record.yield_residual) && record.n_yield == 0
+            end
+            Erebus._joint_restore!(state, ws, snapshot)
+        end
     end
 
     @testset "A solve that the passes close does not change ($(label))" for (
