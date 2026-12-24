@@ -878,6 +878,29 @@ end
         @test isapprox(acc.water_budget.now, start + gas; rtol=1.0e-12)
     end
 
+    @testset "gas from organic matter stops at the largest porosity" begin
+        s = wb_state(
+            wb_with(
+                WBV.small_body_config(; phi0=0.2, reaction=false);
+                refractory=RefractoryConfig(; active=true, kinetics_active=true),
+                poroelasticity=PoroelasticConfig(; phimax=0.15),
+            ),
+        )
+        core, acc = s.state.markers.core, s.state.accumulators
+        hot = findall(<(3), core.tm)[1:50]
+        nearly_full, above = hot[1:25], hot[26:50]
+        core.phim[nearly_full] .= 0.1499
+        core.phim[above] .= 0.2
+        core.tkm[hot] .= 900.0
+        s.state.dt = 1.0e10
+        Erebus.update_pyrolysis!(s.state, s.coords, s.cfg)
+        @test all(m -> isapprox(core.phim[m], 0.15; rtol=1.0e-12), nearly_full)
+        @test all(m -> isapprox(core.phim[m], 0.2; rtol=1.0e-12), above)
+        ratio = WBV.water_ratio(0.0, 0.15) - WBV.water_ratio(0.0, 0.1499)
+        gas = WBV.M_WATER * ratio * sum(core.n_rock_m[nearly_full])
+        @test isapprox(acc.water_budget.new, gas; rtol=1.0e-9)
+    end
+
     @testset "accreted rock brings its own water" begin
         s = wb_state(; phi0=0.2)
         cfg = wb_with(
@@ -972,12 +995,16 @@ end
     gas_m[air .& (core.tm .< 3)] .= 0.01
     core.phim .= Erebus.porosity_with_gas.(core.phim, gas_m)
     core.phinewm .= core.phim
+    # The melt reports the gas of all markers, also of those that turn to air again
+    gas = Erebus.gas_water_mass(core, core.XWsolidm, gas_m)
+    acc.water_budget = (; acc.water_budget..., melt_gas=gas)
     s.state.dt = 2.0e10
     Erebus.reconcile_accretion_timestep!(s.state, snapshot, cfg; phi_before_melt=phi)
     @test 0 < count(core.tm[air] .< 3) < n_full
     now = water()
-    gas = Erebus.gas_water_mass(core, core.XWsolidm, gas_m)
-    acc.water_budget = (; acc.water_budget..., melt_gas=gas)
+    gas_kept = Erebus.gas_water_mass(core, core.XWsolidm, gas_m)
+    @test 0.0 < gas_kept < gas
+    @test isapprox(acc.water_budget.melt_gas, gas_kept; rtol=1.0e-9)
     Erebus.vent_and_degas!(s.state, s.coords, cfg; phi_before_melt=phi)
     @test isapprox(acc.water_budget.supplied, now - start; rtol=1.0e-9)
     @test isapprox(acc.water_budget.now, now; rtol=1.0e-12)

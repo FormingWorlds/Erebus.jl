@@ -340,6 +340,19 @@ using StaticArrays
         end
     end
 
+    @testset "Only the passes that the vents need count to their limit" begin
+        # Passes in which the rock still yields, then passes in which only a vent is cut
+        for n_yield in (0, 30)
+            n, stop, passes = 0, false, 0
+            while !stop && passes < 100
+                passes += 1
+                n, stop = Erebus._count_vent_pass(n, passes > n_yield)
+            end
+            @test passes == n_yield + 20
+            @test n == 20
+        end
+    end
+
     @testset "A vent that would take water in is closed by a second pass" begin
         (; state, coords, ws, cfg) = vent_body()
         g = state.grids
