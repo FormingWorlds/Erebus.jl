@@ -212,10 +212,24 @@ A pass: retained and bound fractions rise monotonically with $t_{\text{form}}$ i
 **Known limit.**
 Both formation-time sweeps use instantaneous accretion at fixed radius $R_p = 50$ km (`accretion.active = false`) to isolate $^{26}$Al decay power from continuous growth.
 Near the onset of silicate melting ($t_{\text{form}} = 0.42$ Myr), a one-cell ($\Delta x \approx 2.19$ km at `Nx = 65`) step in outer solidus radius $r_{\text{melt}} \approx 0.78 R_p$ shifts unmelted shell volume by $3 (r_{\text{melt}} / R_p)^2 (\Delta x / R_p) \approx 0.080$, setting the `0.070` tolerance on $f_{\text{retained,H}}$ (the discrepancy drops to `0.014` at `Nx = 129`).
-In sub-solidus hydrous runs, the 1-D reference drains only its outermost radial shell, and it does not move water from the interior to this shell.
-The 2-D vents act on the surface cells, and the Darcy flow brings water from the interior to them.
-Both drained layers are 1 cell thick, so the vented mass depends on the resolution, and the 1-D and 2-D values differ.
-The sweep therefore validates phyllosilicate dehydration ($f_{\text{bound,H}_2\text{O}}$) and central thermal buffering ($T_{\text{centre}}$), not the vented mass.
+In sub-solidus hydrous runs the vented mass is not validated, because the 2-D value does not converge with the grid.
+A body that forms at `1.20` Myr and runs for `60` kyr vents these masses:
+
+| Nodes per side | Vented mass [kg] | Part from the release of stored water [kg] |
+|:---:|:---:|:---:|
+| `17` | `2.7e12` | `4.2e10` |
+| `25` | `2.0e13` | `1.8e13` |
+| `33` | `1.1e15` | `1.1e15` |
+
+The cause is the water that a pressure $P_f$ stores in the pores, $\rho_f \phi \beta_f P_f$ per volume of the body, with the fluid compressibility $\beta_f$ in $\text{Pa}^{-1}$.
+The first time step leaves the compressibilities out, so in this step the pressure can rise without any extra water.
+The later steps release this stored water again, and the vents take it from the pores.
+How far the pressure rises in the first step depends on the few surface cells that are connected to the interior, and their vents open on some grids and stay closed on others.
+The case uses $\beta_f = 5\times 10^{-7}\;\text{Pa}^{-1}$, about 1000 times the value of water, so a small change of the pressure moves much water.
+The 1-D reference has a start pressure of its own, $10^4$ Pa, and it vents `7.9e13` kg in its first step when this pressure falls.
+The flow between its shells changes their pressure, but not their pore water.
+The sweep therefore validates phyllosilicate dehydration ($f_{\text{bound,H}_2\text{O}}$) and central thermal buffering ($T_{\text{centre}}$).
+For the vented mass the test only checks that it equals the water that the rock lost, within `0.1`% on 2 grids.
 In the runs behind the stored values of the hydrous sweep, the pore water of the interior does not follow the flow.
 In the present code the released water leaves the centre, and a drier centre gets hotter, while the 1-D reference keeps this water in place.
 The case $t_{\text{form}} = 1.10$ Myr then ends at `946.2` K, `20.7` K above the reference and outside the limit of `15.0` K; the other 4 cases stay within `1.5` K.
@@ -315,6 +329,11 @@ In 2-D `vent_and_degas`, magma-ocean degassing calls `solve_magma_ocean_volatile
 ```@raw html
 <!-- VALIDATION_RECORD_END: volatile_transport -->
 ```
+
+!!! warning "1 stored value differs from the present code"
+    The final central temperature of the case `hyd_tf1p10` is `925.85` K in the record, with the status PASS.
+    The present code gives `946.2` K, which is outside the limit of `15.0` K around the reference.
+    The known limit of the formation-time sweeps on this page explains the difference.
 
 ```@raw html
 <!-- VALIDATION_RECORD_START: volatile_transport_suite -->

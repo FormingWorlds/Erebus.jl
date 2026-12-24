@@ -70,13 +70,13 @@ Here $V_{p,m}$ is the pore volume in $\text{m}^3$, $V_s$ the molar volume of the
 
 **The reaction.**
 A reaction changes $X_{W,m}$ and $\phi_m$ together, so that $N_m$ stays the same.
-Only where the new porosity would leave the range from $10^{-4}$ to $1 - 10^{-4}$, the code takes the limit and counts the difference.
+Only where the new porosity would leave the range from `poroelasticity.phimin` to `poroelasticity.phimax`, the code takes the limit and counts the difference.
 
 **The flow and the vents.**
 The solved Darcy fluxes carry the volume $(\nabla\cdot\mathbf{q}_D) V \Delta t$ out of a grid cell in a time step.
 Here $V$ is the cell volume in $\text{m}^3$ and $\Delta t$ the time step in s.
 The vents take the volume $S_\mathrm{vent} V \Delta t$ from it, with the [vent rate](degassing_and_venting.md#Boundary-Pressure-Drainage,-Ice-Sealing,-and-Cold-Trap-Back-Pressure) $S_\mathrm{vent}$ in $\text{s}^{-1}$.
-The markers around the pressure node of the cell share this loss in proportion to their pore volume.
+The markers around the pressure node of the cell share the loss by the flow in proportion to their pore volume, and the loss by the vents in proportion to their pore volume above `poroelasticity.phimin`.
 A marker that loses the share $f_m$ of its pore water keeps its rock.
 The share is a number without a unit, and it is negative for a marker that gains water.
 The new porosity is
@@ -92,7 +92,9 @@ Each marker then loses the share $f_m = s/\phi$, and its new porosity is $\phi' 
 
 **The budget.**
 The run adds up the water of all rock markers in every step and compares it with the water that came in or went out.
-Accreted rock, gas from melt and the breakdown of organic matter bring new water, and each of them reports how much it added.
+Accreted rock, gas from hot rock or melt and the breakdown of organic matter bring new water.
+Each source reports the water that it added at the place where the code adds it.
+The code compares this report with the change of the water in the markers, so a source that puts another amount into the pores stops the run.
 The vents remove water.
 Two small numerical changes have their own count:
 
@@ -106,11 +108,13 @@ The telemetry file reports the budget; [Output Inspection](../howto/outputs.md#W
 **Known limits.**
 
 - The first step sets the water at the start, so the check before the reaction begins with the second step.
-- The budget takes the supply that a source reports. It does not check that the melt or the organic matter lost the same amount.
+- The budget does not check that the melt or the organic matter lost the amount that a source reports.
 - A vent opens or closes with the pressures of the last pass of the solver, so a vent can open 1 pass or 1 step late.
 - The budget counts all pore water with the density of $1000\;\text{kg/m}^3$, also as ice and as hot water.
 - The solid velocity moves the markers, but the volume $n_m V_s / (1 - \phi_m)$ of a marker is not compared with the space that it has on the grid.
 - The budget covers the bound water and the pore water of the rock, not the water that is dissolved in minerals or melt (`XH2Om`).
+- The amount $n_m$ counts the whole solid volume as silicate, also the volume of metallic iron.
+- Rock joins the body marker by marker. While the body grows, a step in which no marker turns to rock brings no water.
 
 !!! details "Rock amount, shared loss, and marker replenishment (`n_rock_m`, `pore_water_loss`)"
     `fill_rock_amounts!` sets `n_rock_m` $= (1 - \phi_m) A_m L_m / V_s(X_{W,m})$ with the marker area $A_m$ in $\text{m}^2$ and the length $L_m$ in m.

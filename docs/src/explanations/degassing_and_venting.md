@@ -150,7 +150,9 @@ As temperatures rise above the solidus or melt fraction grows, crystal lattices 
     - `:constant_floor`: $C_\mathrm{ret} = C_\mathrm{floor}$.
 
     For bulk concentration $C_\mathrm{bulk} \ge C_\mathrm{ret}$ with equilibrium melt solubility $S_\mathrm{eq}$, mobile excess $C_\mathrm{mob} = C_\mathrm{bulk} - C_\mathrm{ret}$ splits into retained-plus-dissolved $C_\mathrm{sol} = C_\mathrm{ret} + \min(C_\mathrm{mob}, S_\mathrm{eq})$ and exsolved $C_\mathrm{exs} = \max(0, C_\mathrm{mob} - S_\mathrm{eq})$, whereas $C_\mathrm{bulk} < C_\mathrm{ret}$ sets $C_\mathrm{exs} = 0$.
-    When `magma_degassing.active = false`, only exsolved $\mathrm{H_2O}$ feeds aqueous porosity $\phi_m$ (weighted by silicate fraction $1 - X_{\mathrm{fe,bulk},m}$ and capped at $\max(0, \phi_{\max} - \phi_m)$).
+    When `magma_degassing.active = false`, only exsolved $\mathrm{H_2O}$ feeds aqueous porosity $\phi_m$ (weighted by silicate fraction $1 - X_{\mathrm{fe,bulk},m}$).
+    The gas adds the volume $v_g$ per volume of the solid of the marker, and the solid keeps its volume.
+    The new porosity follows from $\phi_m'/(1 - \phi_m') = \phi_m/(1 - \phi_m) + v_g$ and stays at or below $\phi_{\max}$ (`poroelasticity.phimax`).
 
 **Where this is checked.** `test/test_volatile_retention.jl`.
 
@@ -169,18 +171,21 @@ When cryogenic ice sealing is active, subfreezing surface temperatures freeze ri
 At the surface, the vent pressure cannot fall below either the ambient nebular pressure or the local ice-sublimation vapor pressure.
 This cold-trap back-pressure $P_\mathrm{vent}$ opposes outward drainage.
 The venting rate $S_\mathrm{vent}$ of a grid cell, in $\text{s}^{-1}$, is the volume of water that leaves per cell volume and time.
-It is the sum over the open rock-air faces of the cell, and it stays between 0 and the pore water that the cell holds above the minimum porosity:
+It is the sum over the open rock-air faces of the cell, and it stays between 0 and the pore water that the rock in the cell holds above the minimum porosity:
 
-$$S_\mathrm{vent} = \min\!\left(\max\!\left(0,\,\sum_\mathrm{faces}\theta\, C_\mathrm{face}(P_f - P_\mathrm{vent})\right),\,\frac{\max(0,\,\phi - \phi_{\min})}{\Delta t}\right)$$
+$$S_\mathrm{vent} = \min\!\left(\max\!\left(0,\,\sum_\mathrm{faces}\theta\, C_\mathrm{face}(P_f - P_\mathrm{vent})\right),\,\frac{w_\mathrm{max}}{\Delta t}\right)$$
 
-Here $P_f$ is the pore-fluid pressure of the cell in Pa, $C_\mathrm{face}$ is the hydraulic conductance of a face in $\text{Pa}^{-1}\text{s}^{-1}$, $\phi$ is the porosity of the cell at the start of the step, and $\phi_{\min}$ is `poroelasticity.phimin`.
+Here $P_f$ is the pore-fluid pressure of the cell in Pa, $C_\mathrm{face}$ is the hydraulic conductance of a face in $\text{Pa}^{-1}\text{s}^{-1}$, and $w_\mathrm{max}$ is the largest volume of water per cell volume that the vents can take in the step $\Delta t$.
+It is the smaller of 2 values: $\max(0, \phi - \phi_{\min})$ with the porosity $\phi$ of the cell, and the pore volume above $\phi_{\min}$ that the rock markers around the node hold, divided by the cell volume.
+The second value is the smaller one in a surface cell that contains little rock.
+The limit $\phi_{\min}$ is `poroelasticity.phimin`.
 The factor $\theta \in [0, 1]$ applies the same upper limit when the solver assembles the pressure equation, with the pressure of the pass before.
 The pressure equation, the markers and the counter of the vented water use the same rate, with the solved pressure $P_f$.
 A rate below 0 or above the pore water of the cell is cut to this range, and the solver then repeats the pass; the details below give the limits of this repetition.
 
 !!! details "Ice-sealing permeability, Clausius-Clapeyron cold trap, and conductance formulas"
     In `src/physics/disk_venting.jl` and `src/numerics/thermal.jl` (`venting.active = false` by default; `venting.mode = :darcy_sink` or `:hydrofracture_gated`, where hydrofracture opens when Terzaghi pressure $P_t - P_f < -\sigma_t$), `venting.ice_sealing = true` reduces boundary permeability $k_v$ (`1e-11 m^2`) below $T_\mathrm{freeze} = 273.15\;\text{K}$ (`dt_seal = 10.0 K`, floor ratio $r_{\min} = 10^{-6}$) to $k_\mathrm{eff}(T) = k_v[(1 - r_{\min})\exp(-(T_\mathrm{freeze} - T)/\Delta T_\mathrm{seal}) + r_{\min}]$.
-    Face conductance is $C_\mathrm{face} = (k_\mathrm{face}/(\eta_f \Delta^2))\,c_\mathrm{factor}\,m_F$ (`venting.conductance_factor = 1.0`, spherical area weight $m_F$), limited by $\theta = \min(1, \max(0, \phi - \phi_{\min})/(\Delta t\,S_{\mathrm{darcy,tot}}))$.
+    Face conductance is $C_\mathrm{face} = (k_\mathrm{face}/(\eta_f \Delta^2))\,c_\mathrm{factor}\,m_F$ (`venting.conductance_factor = 1.0`, spherical area weight $m_F$), limited by $\theta = \min(1, w_\mathrm{max}/(\Delta t\,S_{\mathrm{darcy,tot}}))$.
     Here $\Delta$ is the grid spacing in m, and $S_{\mathrm{darcy,tot}}$ in $\text{s}^{-1}$ is the sum of $C_\mathrm{face}(P_f - P_\mathrm{vent})$ over the open faces of the cell, with the pressure of the pass before.
 
     Cold-trap pressure (`compute_venting_pressure`) evaluates $P_\mathrm{vent} = \max(P_\mathrm{amb}, \min(P_\mathrm{sat}(T_\mathrm{surf}), P_\mathrm{triple}))$, returning $P_\mathrm{amb}$ for supercritical hyper-volatiles ($\mathrm{H_2, N_2, CO, CH_4}$).
@@ -198,11 +203,12 @@ Any carbon exceeding the surface graphite saturation ceiling accumulates in the 
 
 !!! details "Marker drainage equations, 3-D spherical mass weights, and redox coupling"
     Rock markers (`tm < 3`) lose the vented water together with the water of the Darcy flow in one step per amount of rock ([Governing Equations](governing_equations.md#Pore-Water-of-the-Rock-Markers-and-the-Water-Budget)).
-    The rate $S_\mathrm{vent}$ takes $C_\mathrm{face}$ and $\theta$ from the last assembly of the pressure equation and $P_f$ from its solution, with the limits $0 \le S_\mathrm{vent} \Delta t \le \max(0, \phi - \phi_{\min})$ (`_set_solved_venting_rate!`).
-    Here $\phi$ is the porosity of the cell, $\phi_{\min}$ the limit `poroelasticity.phimin`, and $\rho_f$ the density of the pore water in $\text{kg/m}^3$.
-    If a limit cuts more than $10^{-6}$ of a cell volume in one of the passes 1 to 4 of the plastic loop, the loop makes another pass.
-    A cut that is left after pass 5, or after `solver.max_plastic_iterations` passes if this is smaller, stays in the step.
-    The markers and the counter then take the cut rate, so the water budget still closes, while the solved pressures belong to the rate before the cut.
+    The rate $S_\mathrm{vent}$ takes $C_\mathrm{face}$ and $\theta$ from the last assembly of the pressure equation and $P_f$ from its solution, with the limits $0 \le S_\mathrm{vent} \Delta t \le w_\mathrm{max}$ (`_set_solved_venting_rate!`).
+    Here $\rho_f$ is the density of the pore water in $\text{kg/m}^3$.
+    The code takes $w_\mathrm{max}$ from the markers after the reaction of the step, and the markers share the vented water in proportion to their pore volume above $\phi_{\min}$.
+    If a limit cuts more than $10^{-6}$ of a cell volume, the solved pressures belong to another rate than the one that the markers lose, so the plastic loop makes another pass.
+    A step that still has such a cut after 20 passes, or after `solver.max_plastic_iterations` passes if this is smaller, does not converge.
+    The run then repeats the step with a shorter time step.
     `M_vent_total` counts the vented pore water in kg, over the ring length $2 r_m$ of a marker at the distance $r_m$ from the centre; `venting.latent_cooling = true` (default) applies volumetric cooling $Q_\mathrm{lat} = -L_\mathrm{sub}\rho_f S_\mathrm{vent} \le 0$ in $\text{W/m}^3$.
 
     With `retention.venting_drainage_active = true` (`chi_vent = 1.0`), mobile volatiles and marker carbon gases (`nCO_m`, `nCO2_m`, `nCH4_m`) decay via $C_\mathrm{mob}(t+\Delta t) = C_\mathrm{mob}(t)\exp(-S_\mathrm{vent}\chi_\mathrm{vent}\Delta t)$, giving $m_{\mathrm{H_2O}} = m_\mathrm{pore} + m_\mathrm{mineral}$.
