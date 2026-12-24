@@ -280,13 +280,15 @@ using StaticArrays
         end
     end
 
-    @testset "A vent that would take water in is closed by a second pass" begin
+    # A small body with vents, up to the pressure solve
+    function vent_body(; poroelasticity=PoroelasticConfig())
         cfg = SimulationConfig(;
             grid=GridConfig(; Nx=9, Ny=9, xsize=2.0e4, ysize=2.0e4),
             geometry=GeometryConfig(;
                 rplanet=7.0e3, rcrust=7.0e3, xcenter=1.0e4, ycenter=1.0e4
             ),
             venting=VentingConfig(; active=true, ice_sealing=false),
+            poroelasticity=poroelasticity,
         )
         state, coords, ws, _, _ = mktempdir() do dir
             return Erebus.init_simulation(cfg; output_path=dir)
@@ -302,6 +304,40 @@ using StaticArrays
             interp_arrays=ws.interp_arrays,
         )
         Erebus.solve_gravity!(state, coords, cfg; F_grav=ws.F_grav, RP=ws.RP, SP=ws.SP)
+        return (; state, coords, ws, cfg)
+    end
+
+    @testset "A step whose vent rate is still cut does not converge" begin
+        (; state, coords, ws, cfg) = vent_body(;
+            poroelasticity=PoroelasticConfig(; phimin=0.015)
+        )
+        g = state.grids
+        rock = g.PHI .> 0.01
+        g.PHI[rock] .= 0.03
+        state.markers.core.phim .= state.markers.core.phinewm .= 0.03
+        function solve(source, dt)
+            state.timestep, state.dt = 2, dt
+            fill!(g.pf, 1.0e3)
+            fill!(g.pr, 1.0e3)
+            g.DQPF .= source .* rock
+            Erebus.update_step_start_pressures!(state)
+            res = Erebus.solve_stokes_darcy!(
+                state, coords, cfg, ws; titer=1, dt_step_initial=state.dt
+            )
+            cut = Erebus._set_solved_venting_rate!(state, coords, cfg, ws.hydromech)
+            return res, cut
+        end
+        # Sources of 0.8 % to 20 % of the cell volume, more than the pores of a vent cell hold
+        for source in (8.0e-14, 1.0e-12, 2.0e-12), dt in (1.0e11, 1.0e10)
+            res, cut = solve(source, dt)
+            @test res.plastic_converged ? cut <= 1.0e-6 : cut > 1.0e-6
+            @test res.n_plastic_passes <= 20
+            @test all(isfinite, g.pf)
+        end
+    end
+
+    @testset "A vent that would take water in is closed by a second pass" begin
+        (; state, coords, ws, cfg) = vent_body()
         g = state.grids
         # Without a reaction the vents stay open; rock that takes up water draws the pressure down
         for (uptake, passes) in ((0.0, 1), (1.0e-12, 2))

@@ -718,6 +718,8 @@ include("test_helpers.jl")
         qy(sgn) = [sgn * c * (co.yvy[min(i, end)] - co.ycenter) for i in 1:Ny1, j in 1:Nx1]
         inner = CartesianIndices((2:Ny, 2:Nx))
         phi_least = minimum(PHI[k] for k in inner if k != CartesianIndex(2, 2))
+        geometry = (; coords=co, xcenter=co.xcenter, ycenter=co.ycenter)
+        no_vents = (; geometry..., S_vent=zeros(Ny1, Nx1))
 
         # Flow q = c r has div q = 3c in a sphere and 2c in a plane
         @testset "$name, sign $sgn" for (name, spherical, n_dim) in
@@ -725,15 +727,7 @@ include("test_helpers.jl")
             sgn in (1.0, -1.0)
 
             aphimax = Erebus.compute_Aϕ!(
-                APHI,
-                PHI,
-                qx(sgn),
-                qy(sgn);
-                coords=co,
-                spherical_flow=spherical,
-                xcenter=co.xcenter,
-                ycenter=co.ycenter,
-                S_vent=zeros(Ny1, Nx1),
+                APHI, PHI, qx(sgn), qy(sgn); no_vents..., spherical_flow=spherical
             )
             @test all(isapprox.(APHI[inner] .* PHI[inner], sgn * n_dim * c; rtol=1.0e-10))
             @test isapprox(aphimax, n_dim * c / phi_least; rtol=1.0e-10)
@@ -750,12 +744,10 @@ include("test_helpers.jl")
                     PHI,
                     qx(sgn),
                     qy(sgn);
-                    coords=co,
+                    geometry...,
                     spherical_flow=false,
-                    xcenter=co.xcenter,
-                    ycenter=co.ycenter,
-                    S_vent=S_vent,
-                    DQPF=DQPF,
+                    S_vent,
+                    DQPF,
                 )
                 return [APHI[5, 6] * PHI[5, 6], APHI[6, 6] * PHI[6, 6]]
             end
@@ -774,15 +766,7 @@ include("test_helpers.jl")
             zero_flux = zeros(Ny1, Nx1)
             for (qxD, qyD) in ((zero_flux, zero_flux), (qx(1.0), qy(1.0)))
                 aphimax = Erebus.compute_Aϕ!(
-                    APHI,
-                    PHI,
-                    qxD,
-                    qyD;
-                    coords=co,
-                    spherical_flow=false,
-                    xcenter=co.xcenter,
-                    ycenter=co.ycenter,
-                    S_vent=zeros(Ny1, Nx1),
+                    APHI, PHI, qxD, qyD; no_vents..., spherical_flow=false
                 )
                 @test iszero(APHI[7, 8])
                 @test aphimax <= 2.0 * c / phi_least * (1.0 + 1.0e-10)
