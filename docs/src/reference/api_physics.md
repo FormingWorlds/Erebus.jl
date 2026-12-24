@@ -18,6 +18,7 @@ Pages = [
     "src/physics/radioactivity.jl",
     "src/physics/dissipation.jl",
     "src/physics/hydrothermal.jl",
+    "src/physics/boiling.jl",
     "src/physics/serpentinization.jl",
     "src/physics/melting_convection.jl",
     "src/physics/core_dynamics.jl",

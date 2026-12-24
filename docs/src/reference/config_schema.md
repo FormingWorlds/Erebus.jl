@@ -282,6 +282,7 @@ Parameters controlling hydrothermal water-rock hydration and dehydration reactio
 | `dtreaction_hydration` | `Float64` | `1.0e10` | s | Timescale for serpentine hydration kinetics | $> 0$ |
 | `dtreaction_dehydration` | `Float64` | `1.0e8` | s | Timescale for serpentine dehydration kinetics | $> 0$ |
 | `delta_H` | `Float64` | `40000.0` | J/mol | Enthalpy of reaction | $> 0$ |
+| `delta_H_liquid` | `Float64` | `NaN` | J/mol | Heat of the reaction per mol of water when the water is liquid; `delta_H` is then the heat with steam. `NaN` means not given. `[boiling]` needs it, and a run stops at its start when it is given | `NaN` or $> 0$; below `delta_H` when `boiling.mode` is not `off` |
 | `delta_S` | `Float64` | `60.0` | J/(mol K) | Entropy of reaction | $> 0$ |
 | `equilibrium_mode` | `Symbol` | `:univariant` | - | Dehydration phase-boundary law (`:univariant` logistic step centred on $T_{\text{eq}}(P_f) = (\Delta H + P_f \Delta V)/\Delta S$; `:solid_solution` ideal binary solid mixing) | `:univariant`, `:solid_solution` |
 | `dT_dehydration` | `Float64` | `10.0` | K | Scale of the `:univariant` dehydration step ($X_W^s$ falls from $0.98$ to $0.02$ between $T_{\text{eq}} - \Delta T_{\text{dehyd}}$ and $T_{\text{eq}} + \Delta T_{\text{dehyd}}$) | $> 0$ |
@@ -301,6 +302,36 @@ Parameters controlling hydrothermal water-rock hydration and dehydration reactio
 | `p_cavitation` | `Float64` | `1.0e7` | Pa | Cavitation pressure limit | $> 0$ |
 | `cfl_reaction` | `Float64` | `0.5` | - | CFL safety factor for reaction rate substepping | $\in (0, 1]$ |
 | `dphi_reaction_max` | `Float64` | `0.01` | - | Maximum porosity change per reaction substep | $> 0$ |
+
+---
+
+```@raw html
+<a id="boiling"></a>
+```
+## `[boiling]`
+
+Pressure that sets the boiling point of pore water ([Boiling Point and Heat of Boiling](../explanations/hydration_and_hydrothermal.md#Boiling-Point-and-Heat-of-Boiling)).
+The heat and flow solve does not boil water: the section is read and checked, and a run with a mode other than `off` stops at its start with an error.
+
+```toml
+[reaction]
+delta_H = 75.0e3
+delta_H_liquid = 40.0e3
+
+[boiling]
+mode = "fixed_pressure"
+pressure = 1.0e3
+```
+
+| Parameter | Type | Default | Units | Description | Bounds / Options |
+|:----------|:-----|:--------|:------|:------------|:-----------------|
+| `mode` | `Symbol` | `:off` | - | `off`: pore water stays liquid at every temperature. `rock_pressure`: it boils at the weight of the rock above it plus `geometry.psurface`. `fixed_pressure`: it boils at `pressure` in the whole body, as in rock with open pores | `off`, `rock_pressure`, `fixed_pressure` |
+| `pressure` | `Float64` | `1.0e3` | Pa | Pressure of the steam in the mode `fixed_pressure`. Below 700 Pa water boils before its ice is gone | $700 \le p < 2.2064 \times 10^7$ |
+
+With a mode other than `off` the file must also give:
+
+- `reaction.delta_H_liquid`, positive and below `reaction.delta_H`; it has no default;
+- `geometry.psurface` inside the bounds of `pressure`, in the mode `rock_pressure`.
 
 ---
 

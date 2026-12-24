@@ -482,6 +482,14 @@ The mathematical foundations, constitutive formulations, and numerical technique
   [https://doi.org/10.1063/1.2012047](https://doi.org/10.1063/1.2012047)  
   *Three-dimensional spherical porous-media stability and nonlinear convection under temperature-dependent water viscosity.*
 
+- **Wagner, W., & Pruss, A. (1993)**. International equations for the saturation properties of ordinary water substance. Revised according to the International Temperature Scale of 1990. *Journal of Physical and Chemical Reference Data*, 22(3), 783-787.  
+  [https://doi.org/10.1063/1.555926](https://doi.org/10.1063/1.555926)  
+  *Vapour pressure and the densities of liquid water and steam at the boiling point, issued by the International Association for the Properties of Water and Steam as the release IAPWS SR1-86(1992).*
+
+- **Wagner, W., Cooper, J. R., Dittmann, A., Kijima, J., Kretzschmar, H.-J., Kruse, A., Mareš, R., Oguchi, K., Sato, H., Stöcker, I., Šifner, O., Takaishi, Y., Tanishita, I., Trübenbach, J., & Willkommen, T. (2000)**. The IAPWS Industrial Formulation 1997 for the thermodynamic properties of water and steam. *Journal of Engineering for Gas Turbines and Power*, 122(1), 150-184.  
+  [https://doi.org/10.1115/1.483186](https://doi.org/10.1115/1.483186)  
+  *Second formulation of the boiling curve of water (release IAPWS R7-97), used to check the first.*
+
 - **Manga, M., & Wang, C.-Y. (2007)**. Pressurized oceans and the eruption of liquid water on Europa and Enceladus. *Geophysical Research Letters*, 34(7), L07202.  
   [https://doi.org/10.1029/2007GL029297](https://doi.org/10.1029/2007GL029297)  
   *Tensile overpressure failure of frozen icy shells driving episodic pressurized-fluid eruptions.*

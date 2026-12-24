@@ -3,8 +3,8 @@
 ## What this page checks
 
 A porous planetesimal heated from inside loses heat by conduction at low permeability and by circulating pore water at high permeability.
-This page checks 3 things: that `Erebus.jl` starts convection at the right permeability, that its 2-D slice moves heat as a sphere would, and that convection cools the core by the right amount.
-We compare `Erebus.jl` with exact stability formulas, with separate 2-D polar solvers, and with a separate 1-D spherical solver.
+This page checks 4 things: that `Erebus.jl` starts convection at the right permeability, that its 2-D slice moves heat as a sphere would, that convection cools the core by the right amount, and that its functions for boiling water give the right temperature and heat.
+We compare `Erebus.jl` with exact stability formulas, with separate 2-D polar solvers, with a separate 1-D spherical solver, and with published steam tables.
 Every continuous integration (CI) run executes the `Nx = 65` cases, the 1-D subgrid checks, and 5 wrong-setting controls.
 CI also checks the stored suite record for the `Nx = 129` runs, the $^{26}$Al chondritic sweep, and the 3-way geometry comparison.
 Without these checks, planar advection could invent heat inside a sphere, unsealed sticky air (the box region outside the body) could leak water, or a 2-D circular disk could convect too early.
@@ -24,7 +24,7 @@ Above onset, rising plumes and cold downwellings flatten the interior temperatur
 
 ### How the page is laid out
 
-The page has 5 validation cases, followed by what the model leaves out and all recorded values.
+The page has 6 validation cases, followed by what the model leaves out and all recorded values.
 Each case gives, in order: why the check exists, what it tests, how we know the right answer, why it matters, a figure with a note on how to read it, any known limit, and a collapsed box with the test details:
 
 - Conduction below onset and hydrothermal cooling above onset (`Nx = 65` CI run).
@@ -32,6 +32,7 @@ Each case gives, in order: why the check exists, what it tests, how we know the 
 - Onset threshold and the 3 ways to model a sphere in 2-D.
 - Extra conductivity that stands for unresolved convection.
 - Runs with one wrong setting.
+- Boiling point and heat of boiling of water.
 
 ## Terms on this page
 
@@ -309,6 +310,50 @@ Panel (b) of the third figure above contrasts the below-`1.0e-5` spherical-slice
     - Tolerance: buoyancy-off $q_{rms}$ drop above `1e4` and $\Delta T_{core}$ in `[35.0, 140.0]` K; unweighted advection residual in `[0.03, 0.50]` and above `20` times nominal; unsealed surface leak above `1e4` times nominal; single-call relaxation ratio `0.5` (`rtol = 1e-10`); and $\mathrm{Ra}_{sph} = 72$ disk $\Delta T_{core}$ in `[80.0, 160.0]` K with $q_{rms}$ ratio above `1.8`.
     - Test id: testset "5 defective-operator and configuration discrimination controls" in `test/test_validation_hydrothermal_flow.jl`.
     - Command: `julia --project=. -e 'using Test; include("test/test_validation_hydrothermal_flow.jl")'`.
+
+---
+
+## Boiling point and heat of boiling of water
+
+**Why this check exists.**
+A wrong coefficient, exponent or unit in the steam equations would let pore water boil at the wrong temperature or take the wrong heat.
+
+**What it tests.**
+`boiling_temperature(p)` and `heat_of_boiling(T)`, with the vapour pressure, its slope and the 2 densities from which they follow.
+The test compares each function with printed table values, inverts the curve at 4001 pressures, and checks that input without liquid and steam is refused.
+Each printed digit must agree.
+
+**How we know the right answer.**
+The equations of [Wagner and Pruss (1993)](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport) are an international standard, and its release prints 3 check values for each function (IAPWS SR1-86(1992), Table 1).
+A second formulation with other equations gives the same curve ([Wagner et al., 2000](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport); release IAPWS R7-97(2012), Tables 35 and 36).
+
+**Why it matters.**
+In a hot planetesimal the boiling point sets the temperature at which steam forms, and the heat of boiling sets how much decay heat the steam takes away.
+
+```@raw html
+<div class="validation-fig-light">
+```
+![Boiling temperature of water against pressure and heat of boiling against temperature, with the values of the steam tables on both curves.](../assets/validation_boiling_light.svg)
+```@raw html
+</div>
+<div class="validation-fig-dark">
+```
+![Boiling temperature of water against pressure and heat of boiling against temperature, with the values of the steam tables on both curves.](../assets/validation_boiling_dark.svg)
+```@raw html
+</div>
+```
+
+**How to read the plot.**
+Panel (a) shows the boiling temperature in K against the pressure in MPa, from the triple point to the critical point.
+Panel (b) shows the heat of boiling in MJ/kg against the boiling temperature.
+The blue lines are the functions of `Erebus.jl`, and the open circles are the table values that the test asserts.
+A pass means that each circle lies on its line; the tolerances are too small to see.
+
+!!! details "Test details"
+    - Reference: IAPWS SR1-86(1992), Table 1 (equations 1 to 3, 6 and 7), and IAPWS R7-97(2012), Tables 35 and 36.
+    - Tolerance: half a unit of the last printed digit for Table 1; `2e-4` relative in pressure for Tables 35 and 36, because the 2 formulations differ by up to `1.2e-4`; `1e-12` relative in pressure for the inversion.
+    - Test id: testset "Boiling of pore water" in `test/test_boiling.jl`.
+    - Command: `julia --project=. -e 'using Test; include("test/test_boiling.jl")'`.
 
 ---
 
