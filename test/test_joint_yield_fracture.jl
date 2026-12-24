@@ -1513,6 +1513,33 @@ using .YieldFractureSolveValidation:
         end
     end
 
+    @testset "Which confirming passes are accepted" begin
+        state, coords, cfg, ws, cell, _ = vented_cell(0.0)
+        off = override_config(cfg, Dict("venting.active" => false))
+        g = state.grids
+        good = (; adjustment_ok=true, dlnR=0.01)
+        accepted(pass, dlnETA, closed, c) =
+            Erebus._joint_pass_accepted(pass, dlnETA, closed, state, coords, c, 0.05)
+        # The vent of the pass was open, and at the new pressure it stays open or closes
+        for (over_now, stays) in ((5.1e4, true), (4.9e4, false))
+            g.pf[cell] = 1.0e3 + 6.0e4
+            Erebus._refresh_venting_rate!(state, coords, cfg)
+            g.pf[cell] = 1.0e3 + over_now
+            @test accepted(good, 1.0e-4, true, cfg) === stays
+            # An unfinished Newton is accepted only without vents
+            @test !accepted(good, 1.0e-4, false, cfg)
+            @test accepted(good, 1.0e-4, false, off)
+        end
+        # Each of the 3 limits rejects on its own
+        for (pass, dlnETA) in (
+            ((; good..., adjustment_ok=false), 1.0e-4),
+            ((; good..., dlnR=0.05), 1.0e-4),
+            (good, 1.0e-3),
+        )
+            @test !accepted(pass, dlnETA, true, off)
+        end
+    end
+
     @testset "Which passes are stored" begin
         # The iterative solver has no joint solve, so its passes are not kept
         for (solver, kept) in (("direct", 3), ("iterative", 0))
