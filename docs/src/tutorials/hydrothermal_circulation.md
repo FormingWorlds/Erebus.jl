@@ -66,6 +66,7 @@ start_time = 0.0          # Initial time [yr]
 n_steps    = 15           # Total steps to compute
 
 [thermodynamics]
+surface_temperature = "insulated"  # Closed box: no heat loss
 thermal_buoyancy     = true
 fluid_viscosity_mode = "arrhenius"
 fluid_viscosity_Ea   = 15000.0

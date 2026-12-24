@@ -18,13 +18,38 @@ Four boundary treatments enclose the computational domain:
 
 !!! details "Perimeter index rings and material keys"
     Dirichlet pressure rows act along interior perimeter indices $i \in \{2, N_y\}$ and $j \in \{2, N_x\}$ ($P_t = P_f = p_\mathrm{surface}$), while outer ghost rows ($i \in \{1, N_y + 1\}$, $j \in \{1, N_x + 1\}$) hold algebraic identity equations for uniform staggered indexing.
-    Sticky air (`tm >= 3`) uses `materials.etasolidm[3] = 1e16 Pa s` against cold rock `1e19 Pa s`, with surface thermal mode selected by `thermodynamics.surface_temperature` (`:sticky_air` default, or `:fixed`).
+    Sticky air (`tm >= 3`) uses `materials.etasolidm[3] = 1e16 Pa s` against cold rock `1e19 Pa s`, with surface thermal mode selected by `thermodynamics.surface_temperature` (`:sticky_air` default, `:fixed`, or `:insulated`).
 
 **Where this is checked.** `test/test_numerics.jl` and [Cross-Code Verification (i2elvis_planet)](../validation/i2elvis_crosscode.md).
 
 ---
 
 ## Thermal Boundary at the Planet Surface
+
+### Heat loss and the insulated box
+
+A planetesimal cools only when something takes heat from its surface.
+The walls of the box are insulated, so this heat must leave through the air markers around the body.
+Three switches make the air a heat sink:
+- `disk.enabled`: the air has the temperature of the disk.
+- `atmosphere.active`: a 1-D atmosphere sets the temperature of the air.
+- `thermodynamics.surface_radiation`: the surface radiates to the ambient temperature.
+
+With all three switches off the air has only its initial temperature.
+It then warms up with the rock, and the box keeps all the decay heat of $^{26}\mathrm{Al}$ and $^{60}\mathrm{Fe}$.
+The body then never cools, and its temperature is wrong by more the longer the run is.
+
+Erebus therefore stops such a run before its first step, and also before the first step of a restart.
+The error message names the three switches.
+A benchmark can ask for the closed box with `thermodynamics.surface_temperature = "insulated"`.
+This value together with one of the three switches is an error, because the box is then not closed.
+
+!!! details "Where the check runs"
+    `check_surface_heat_loss(cfg)` runs at the start of `simulation_loop`, before the output folder is made.
+    `load_config` and `validate_config` accept a file without heat loss, so that such a file can still be read and changed.
+    `default_config()` has no heat loss, so a run needs at least 1 change of it.
+
+**Where this is checked.** `test/test_insulated_box.jl` compares the heat of a closed box with the decay heat of its markers, and lets a hot body cool to the disk temperature.
 
 ### Fixed Planet-Radius Cut-Cell Thermal Boundary
 

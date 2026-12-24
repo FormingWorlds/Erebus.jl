@@ -39,7 +39,19 @@ hr_al            = true   # Enable 26Al radiogenic decay heating
 hr_fe            = false  # Disable 60Fe decay heating
 ratio_al         = 5.0e-5 # Initial 26Al/27Al isotope ratio
 thermal_buoyancy = true   # Enable Darcy thermal buoyancy
+surface_temperature = "insulated"  # Closed box: no heat loss
 ```
+
+The benchmark is a closed box: it keeps all its decay heat.
+A run of a real body needs a way to lose heat, for example the disk temperature:
+
+```toml
+[disk]
+enabled   = true     # The disk temperature cools the surface
+t_ambient = 170.0    # Disk temperature [K]
+```
+
+Erebus stops before the first step when a run cannot lose heat and does not say `"insulated"`; [Heat loss and the insulated box](../explanations/boundary_conditions_and_limits.md#Heat-loss-and-the-insulated-box) explains why.
 
 Load and execute the configuration in Julia:
 
