@@ -472,7 +472,7 @@ const IH_SUITE_RECORD = normpath(
         @test isapprox(smap["ice_plateau_yr_nx129"], 42000.0; atol=1.0e-9)
         @test isapprox(smap["dehyd_plateau_yr_nx129"], 552000.0; atol=1.0e-9)
         @test isapprox(smap["arr_tc_rel_l2_nx65"], 0.0229; atol=2.0e-4)
-        @test isapprox(smap["arr_tc_rel_l2_nx129"], 1.15e-4; atol=1.0e-5)
+        @test isapprox(smap["arr_tc_rel_l2_nx129"], 1.61e-4; atol=1.0e-5)
         @test abs(smap["centre_tfinal_nx129"] - sref["centre_tfinal_nx129"]) <
             abs(bench.metrics["centre_tfinal_nx65"] - bench.reference.T[1])
         @test smap["tc_rel_l2_nx129"] < bench.metrics["tc_rel_l2_nx65"]

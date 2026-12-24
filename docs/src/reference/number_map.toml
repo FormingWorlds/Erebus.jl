@@ -1577,7 +1577,7 @@ test_name = "test_validation_ice_hydration.jl"
 
 [[entry]]
 page = "validation/ice_hydration.md"
-number = "1.15e-4"
+number = "1.61e-4"
 test_name = "test_validation_ice_hydration.jl"
 
 [[entry]]
