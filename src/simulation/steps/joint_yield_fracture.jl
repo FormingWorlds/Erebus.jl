@@ -1077,6 +1077,38 @@ function _vents_at_rest(
 end
 
 """
+    _joint_pass_accepted(pass, dlnETA, closed, state, coords, cfg, hf_tol) -> Bool
+
+Rule that accepts the state after the confirming pass of a try. A closed Newton already fits
+its vents, so with active venting a vent changes in this pass only when its overpressure is
+almost equal to the tensile strength.
+
+# Arguments
+- `pass`: result of the confirming pass, with `adjustment_ok` (yield residual within
+  `solver.yerrmax`) and `dlnR` (largest change of a log resistance)
+- `dlnETA`: largest change of a log viscosity in the pass
+- `closed`: `true` if the Newton of the try reached its limits
+- `state`, `coords`, `cfg`: simulation state after the pass, coordinates, configuration
+- `hf_tol`: limit of `dlnR`
+
+# Returns
+- `Bool`: all changes are within their limits, and with active venting the Newton is closed
+  and no vent opened or closed ([`_vents_at_rest`](@ref))
+"""
+function _joint_pass_accepted(
+    pass,
+    dlnETA::Float64,
+    closed::Bool,
+    state::SimulationState,
+    coords::GridCoordinates,
+    cfg::SimulationConfig,
+    hf_tol::Float64,
+)::Bool
+    pass.adjustment_ok && pass.dlnR < hf_tol && dlnETA < 1.0e-3 || return false
+    return !cfg.venting.active || closed && _vents_at_rest(state, coords, cfg)
+end
+
+"""
     _solve_joint_yield_fracture!(state, coords, cfg, ws; titer, iplast, dt_step_initial, cur_betasolid, cur_betafluid, r_floor, hf_tol, max_it=25) -> NamedTuple
 
 Joint solve for a state that the ordinary passes do not close. The Newton starts from stored
@@ -1177,10 +1209,7 @@ function _solve_joint_yield_fracture!(
             pass.valid || continue
             smaller_dt = anderson_dt_changed(state.dt, snapshot.dt)
             dlnETA = maximum(k -> abs(log(g.ETA5[k] / eta_used[k])), eachindex(g.ETA5))
-            if pass.adjustment_ok &&
-                pass.dlnR < hf_tol &&
-                dlnETA < 1.0e-3 &&
-                (!cfg.venting.active || closed && _vents_at_rest(state, coords, cfg))
+            if _joint_pass_accepted(pass, dlnETA, closed, state, coords, cfg, hf_tol)
                 status = :accepted
             elseif closed && smaller_dt && iplast < cfg.solver.max_plastic_iterations
                 status = :smaller_dt
