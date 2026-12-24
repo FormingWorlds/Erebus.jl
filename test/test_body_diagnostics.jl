@@ -1,0 +1,315 @@
+using Erebus
+using Test
+
+isdefined(@__MODULE__, :WaterBudgetValidation) ||
+    include(joinpath(@__DIR__, "..", "benchmarks", "validation_water_budget.jl"))
+
+bd_quiet(f) = Base.CoreLogging.with_logger(f, Base.CoreLogging.NullLogger())
+
+# The configuration or section `old` with other fields
+function bd_with(old::T; fields...) where {T}
+    names = fieldnames(T)
+    return T(; merge(NamedTuple{names}(getfield.(Ref(old), names)), NamedTuple(fields))...)
+end
+
+# Small body of the water budget cases with other fields in some sections
+function bd_config(; sections=(;), kwargs...)
+    cfg = WaterBudgetValidation.small_body_config(; kwargs...)
+    new = map(keys(sections), values(sections)) do name, fields
+        return name => bd_with(getfield(cfg, name); fields...)
+    end
+    return bd_with(cfg; new...)
+end
+
+const BD_ON = (; body_diagnostics=true, track_hydration_temperature=true, profile_shells=5)
+
+bd_run(cfg, dir; kw...) = bd_quiet(() -> simulation_loop(cfg; output_path=dir, kw...))
+
+# State of a body before its first step
+function bd_state(cfg)
+    return mktempdir() do dir
+        state, coords, = bd_quiet(() -> Erebus.init_simulation(cfg; output_path=dir))
+        return (; state, coords, cfg)
+    end
+end
+
+# Columns of a table by name
+function bd_table(path)
+    lines = split.(readlines(path), ",")
+    return Dict(
+        Symbol(name) => parse.(Float64, getindex.(lines[2:end], k)) for
+        (k, name) in enumerate(lines[1])
+    )
+end
+
+@testset "Boiling temperature of water" begin
+    # Check values of the IAPWS-IF97 release for the saturation temperature
+    for (P, T) in ((0.1e6, 372.755919), (1.0e6, 453.035632), (10.0e6, 584.149488))
+        @test isapprox(water_boiling_temperature(P), T; atol=1.0e-6)
+    end
+    @test isapprox(water_boiling_temperature(-5.0), 273.15; atol=0.01)
+    @test isapprox(water_boiling_temperature(22.064e6), 647.096; atol=1.0e-3)
+    @test isapprox(water_boiling_temperature(1.0e9), 647.096; atol=1.0e-3)
+    @test issorted(water_boiling_temperature.(range(1.0e3, 2.2e7; length=200)))
+    @test_throws DomainError water_boiling_temperature(NaN)
+end
+
+@testset "Heat and water flow through a sphere, $name" for (name, spherical) in (
+    ("sphere", true), ("disc", false)
+)
+    s = bd_state(bd_config(; Nx=81, spherical=spherical))
+    g, co = s.state.grids, s.coords
+    c = 1.0e4
+    k, B = 3.0, 2.0e5
+    # Steady conduction around a source: B/r in a sphere, -B log(r) in a disc
+    T(r) = spherical ? 300.0 + B / r : 300.0 - B * log(r / 7.0e3) / 7.0e3
+    exact = spherical ? 4.0 * pi * k * B : 2.0 * pi * k * B / 7.0e3
+    g.tk2 .= [T(max(hypot(x - c, y - c), 100.0)) for y in co.yp, x in co.xp]
+    g.KX .= k
+    g.KY .= k
+    g.qxD .= 0.0
+    g.qyD .= 0.0
+    flow(r) = sphere_heat_flow(g, co, s.cfg, r, c, c)
+    @testset "conduction at r = $r" for r in (7.0e3, 3.5e3)
+        @test isapprox(flow(r).cond, exact; rtol=0.01)
+        @test isapprox(flow(r).flow, 0.0; atol=1.0e-9 * exact)
+    end
+
+    # Water that leaves the body at 1 temperature carries no heat against that temperature
+    q(r) = 1.0e-9 * (7.0e3 / r)^(spherical ? 2 : 1)
+    rq(x, y) = max(hypot(x - c, y - c), 100.0)
+    g.qxD .= [q(rq(x, y)) * (x - c) / rq(x, y) for y in co.yvx, x in co.xvx]
+    g.qyD .= [q(rq(x, y)) * (y - c) / rq(x, y) for y in co.yvy, x in co.xvy]
+    g.tk2 .= 350.0
+    area = spherical ? 4.0 * pi * 7.0e3^2 : 2.0 * pi * 7.0e3
+    kg_s = 1.0e-9 * area * s.cfg.materials.rhofluidm[1]
+    heat = kg_s / s.cfg.materials.rhofluidm[1] * Erebus.fluid_heat_capacity(s.cfg)(350.0)
+    @test isapprox(flow(7.0e3).water, kg_s; rtol=0.01)
+    @test isapprox(flow(3.5e3).water, kg_s; rtol=0.01)
+    @test isapprox(flow(7.0e3).flow, 0.0; atol=1.0e-6 * heat)
+    @test isapprox(flow(7.0e3).cond, 0.0; atol=1.0e-9 * exact)
+
+    # A uniform flow along a temperature gradient of 1 K per radius, integrated over the angle
+    g.qxD .= 0.0
+    g.qyD .= 1.0e-9
+    g.tk2 .= [350.0 + (y - c) / 7.0e3 for y in co.yp, x in co.xp]
+    ring = spherical ? 2.0 * 7.0e3 : 1.0
+    up = 1.0e-9 * pi * 7.0e3 * ring * Erebus.fluid_heat_capacity(s.cfg)(350.0)
+    @test isapprox(flow(7.0e3).flow, up; rtol=0.03)
+    @test isapprox(flow(7.0e3).water, 0.0; atol=0.01 * kg_s)
+    @test_throws DomainError flow(0.0)
+    inside = [hypot(x - c, y - c) <= 7.0e3 for y in co.yp, x in co.xp]
+    volume = spherical ? 4.0 / 3.0 * pi * 7.0e3^3 : pi * 7.0e3^2
+    @test isapprox(
+        Erebus._grid_volume_sum(2.0 .* inside, co, s.cfg, c, c), 2.0 * volume; rtol=0.01
+    )
+end
+
+@testset "Hydration history of the markers" begin
+    cfg = bd_config(; sections=(; output=(; track_hydration_temperature=true)))
+    m = Erebus.init_marker_arrays(3, cfg, GridCoordinates(cfg.grid))
+    core, h = m.core, m.groups.hydration_history
+    core.tm .= [1, 2, 3]
+    for (T, X) in ((300.0, 0.2), (400.0, 0.5), (700.0, 0.1), (350.0, 0.1))
+        core.tkm .= T
+        core.XWsolidm0 .= core.XWsolidm
+        core.XWsolidm .= X
+        T == 300.0 && (core.XWsolidm0 .= 0.0)
+        @test Erebus.record_hydration_history!(m) === nothing
+    end
+    # 0.2 at 300 K and 0.3 at 400 K; the loss at 700 K does not count
+    for k in 1:2
+        @test isapprox(h.T_peak_m[k], 700.0; rtol=1.0e-12)
+        @test isapprox(h.X_formed_m[k], 0.5; rtol=1.0e-12)
+        @test isapprox(h.XT_formed_m[k] / h.X_formed_m[k], 360.0; rtol=1.0e-12)
+        @test isapprox(h.X_formed_cold_m[k], 0.2; rtol=1.0e-12)
+    end
+    @test all(v -> iszero(v[3]), values(h))
+    without = Erebus.init_marker_arrays(3, bd_config(), GridCoordinates(cfg.grid))
+    @test Erebus.record_hydration_history!(without) === nothing
+    @test !haskey(without.groups, :hydration_history)
+end
+
+@testset "The hydration history follows the markers" begin
+    cfg = bd_config(; sections=(; output=(; track_hydration_temperature=true)))
+    co = GridCoordinates(cfg.grid)
+    m = Erebus.init_marker_arrays(20, cfg, co)
+    m.core.xm .= range(4.0e3, 1.6e4; length=20)
+    m.core.ym .= m.core.xm
+    m.core.tm .= 1
+    m.groups.hydration_history.T_peak_m .= range(301.0, 320.0; length=20)
+    mdis, mnum = Erebus.setup_marker_geometry_helpers(co)
+    n = Erebus.replenish_markers!(m, mdis, mnum; coords=co, cfg=cfg)
+    T_peak = m.groups.hydration_history.T_peak_m
+    @test n > 20 && all(v -> length(v) == n, values(m.groups.hydration_history))
+    @test all(t -> 301.0 - 1.0e-9 <= t <= 320.0 + 1.0e-9, T_peak)
+
+    wide = GridCoordinates(15, 15; xsize=2.8e4, ysize=2.8e4)
+    n_wide = Erebus.telescope_marker_arrays!(m; old_coords=co, new_coords=wide, cfg=cfg)
+    @test n_wide > n && all(v -> length(v) == n_wide, values(m.groups.hydration_history))
+    @test all(iszero, @view m.groups.hydration_history.T_peak_m[(n + 1):n_wide])
+    Erebus._reset_accreted_transport_history!(m, 1)
+    @test all(v -> iszero(v[1]), values(m.groups.hydration_history))
+end
+
+@testset "Times of the snapshots" begin
+    out(; kw...) = bd_config(;
+        n_steps=100, sections=(; output=(; savematstep=50, mode=:snapshots, kw...))
+    )
+    year = out().time.yearlength
+    saved(cfg, dt) = [
+        k for k in 1:100 if Erebus._will_save_snapshot_this_step(
+            k, cfg; t_start=(k - 1) * dt * year, t_end=k * dt * year
+        )
+    ]
+    periodic = saved(out(), 10.0)
+    @test periodic == [50, 100]
+    # 1 snapshot at the first state at or after each time, and the last state
+    listed = saved(out(; snapshot_times=[70.0, 205.0, 208.0]), 10.0)
+    @test listed == [7, 21, 50, 100]
+    # A time that is a sum of rounded steps is not missed and not taken twice
+    steps = cumsum(fill(0.1 * year, 100))
+    cfg = out(; snapshot_times=[0.7, 6.3], savematstep=1000)
+    hits = [
+        k for k in 1:100 if Erebus._will_save_snapshot_this_step(
+            k, cfg; t_start=k == 1 ? 0.0 : steps[k - 1], t_end=steps[k]
+        )
+    ]
+    @test hits == [7, 63, 100]
+    early = bd_with(cfg; time=bd_with(cfg.time; endtime=5.0))
+    @test Erebus._will_save_snapshot_this_step(9, early; t_start=4.9year, t_end=5.1year)
+    @test !Erebus._will_save_snapshot_this_step(9, early; t_start=4.8year, t_end=4.9year)
+    @test !Erebus._will_save_snapshot_this_step(7, cfg)
+
+    @test_throws DomainError validate_config(out(; snapshot_times=[0.0]))
+    @test_throws DomainError validate_config(out(; snapshot_times=[1.0, Inf]))
+    @test_throws ArgumentError validate_config(out(; snapshot_times=[1.0], mode=:telemetry))
+    @test_throws ArgumentError validate_config(out(; profile_shells=0))
+    mktempdir() do dir
+        path = joinpath(dir, "c.toml")
+        times = OutputConfig(; snapshot_times=[0.7, 6.3])
+        save_config(path, SimulationConfig(; output=times))
+        @test load_config(path).output.snapshot_times ≈ [0.7, 6.3] rtol = 1.0e-15
+        write(path, "[output]\nsnapshot_times = [1000, 2.5e6]\n")
+        @test load_config(path).output.snapshot_times ≈ [1.0e3, 2.5e6] rtol = 1.0e-15
+    end
+end
+
+@testset "Tables of a run that hydrates" begin
+    body = (; X0=0.0, phi0=0.2, T0=300.0, n_steps=3, heating=true)
+    on = bd_config(; body..., sections=(; output=BD_ON))
+    mktempdir() do dir
+        write(joinpath(dir, "body.csv"), "of an earlier run\n")
+        a = bd_run(on, dir)
+        b = mktempdir(d -> bd_run(bd_config(; body...), d))
+        # The tables read the run and do not change it
+        @test isequal(a.markers.core.tkm, b.markers.core.tkm)
+        @test isequal(a.markers.core.XWsolidm, b.markers.core.XWsolidm)
+        @test isequal(a.grids.qxD, b.grids.qxD)
+
+        t = bd_table(joinpath(dir, "body.csv"))
+        p = bd_table(joinpath(dir, "profile.csv"))
+        core = a.markers.core
+        water = Erebus.rock_water_mass(core, core.XWsolidm, core.phim)
+        @test t[:step] ≈ 1:3 && length(p[:step]) == 3 * 5
+        @test t[:M_bound_water_kg][3] + t[:M_pore_water_kg][3] ≈ water rtol = 1.0e-7
+        @test all(<(0.0), diff(t[:M_pore_water_kg])) &&
+            all(>(0.0), diff(t[:M_bound_water_kg]))
+        # All water is liquid at 300 K
+        @test t[:M_liquid_water_kg] ≈ t[:M_pore_water_kg] rtol = 1.0e-7
+        @test all(0.0 .<= t[:M_boiling_water_kg] .<= t[:M_pore_water_kg])
+        @test all(<(1.0e-9), abs.(t[:water_budget_error]))
+        volume = 4.0 / 3.0 * pi * 7.0e3^3
+        th = on.thermodynamics
+        rate = th.f_al * th.ratio_al * th.E_al * log(2.0) / th.t_half_al
+        decay = 0.8 * volume * rate * on.materials.rhosolidm[1]
+        age = 0.5^(0.5e6 * on.time.yearlength / th.t_half_al)
+        # The 11 x 11 grid spreads the heat of the rim outward, where a ring is longer
+        @test t[:decay_heat_W][1] ≈ decay * age rtol = 0.15
+        # The rock takes up water from its start at 0, so all bound water formed in the run
+        X = t[:M_bound_water_kg][3] / Erebus.MH₂O / (t[:M_rock_kg][3] / Erebus.MD)
+        h = a.markers.groups.hydration_history
+        rock = core.tm .< 3
+        @test sum(core.n_rock_m[rock] .* h.X_formed_m[rock]) / sum(core.n_rock_m[rock]) ≈ X rtol =
+            1.0e-6
+        @test all(T -> 299.0 < T < 400.0, t[:T_formed_mean_K])
+        @test all(==(1.0), t[:formed_cold] .>= 0.0)
+        # The last shell of the profile ends at the surface, and the shells hold the mean
+        last_rows = 11:15
+        @test p[:r_m][last_rows] ≈ (1:5) .* 1.4e3 rtol = 1.0e-7
+        @test minimum(p[:X_bound][last_rows]) <= X <= maximum(p[:X_bound][last_rows])
+        @test maximum(p[:T_max_K][last_rows]) ≈ t[:T_max_rock_K][3] rtol = 1.0e-7
+
+        # A restart keeps the history of the markers and adds rows to the tables
+        half = joinpath(dir, "output_00002.jld2")
+        c = bd_run(on, dir; restart_from=half)
+        @test isequal(c.markers.groups.hydration_history.XT_formed_m, h.XT_formed_m)
+        @test bd_table(joinpath(dir, "body.csv"))[:step] ≈ [1, 2, 3, 3]
+    end
+end
+
+@testset "Hydration history from a checkpoint" begin
+    cfg = bd_config(; sections=(; output=(; track_hydration_temperature=true)))
+    names = string.(fieldnames(HydrationHistoryGroup))
+    data = Dict{String,Any}(n => [1.0, 2.0] for n in names)
+    restored(d, c=cfg) = begin
+        pairs = Pair{Symbol,Any}[]
+        bd_quiet(() -> Erebus._push_restored_hydration_history!(pairs, d, c, 2))
+        pairs
+    end
+    @test isapprox(last(only(restored(data))).X_formed_m, [1.0, 2.0]; rtol=1.0e-15)
+    # A file without the arrays starts the history at 0; without the option there is no group
+    empty_file = Dict{String,Any}()
+    @test all(v -> all(iszero, v), values(last(only(restored(empty_file)))))
+    @test isempty(restored(data, bd_config()))
+    for bad in ([-1.0, 1.0], [1.0], [NaN, 1.0], "text")
+        @test_throws CheckpointError restored(merge(data, Dict("XT_formed_m" => bad)))
+    end
+    off = bd_config()
+    @test Erebus.compare_restart_configs(off, cfg) == ["output.track_hydration_temperature"]
+end
+
+@testset "Pore water above its boiling temperature" begin
+    s = bd_state(bd_config(; T0=500.0, reaction=false))
+    co, g = s.coords, s.state.grids
+    # 500 K is the boiling temperature at 2.64 MPa: the outer half boils at 1 MPa
+    r = [hypot(x - 1.0e4, y - 1.0e4) for y in co.yp, x in co.xp]
+    g.pf .= ifelse.(r .< 3.5e3, 5.0e6, 1.0e6)
+    row = body_diagnostics(s.state, co, s.cfg)
+    @test 0.80 < row.M_boiling_water_kg / row.M_pore_water_kg < 0.95
+    p = radial_profile(s.state, co, s.cfg; n=7)
+    @test isapprox(p[1].boiling, 0.0; atol=1.0e-12) &&
+        isapprox(p[7].boiling, 1.0; rtol=1.0e-12)
+    @test all(x -> isapprox(x.liquid, 1.0; rtol=1.0e-12), p)
+    @test isnan(row.T_formed_mean_K) && isnan(row.H_rock_kg) && isnan(row.H_core_kg)
+    s.state.markers.core.tkm .= 200.0
+    frozen = body_diagnostics(s.state, co, s.cfg)
+    @test iszero(frozen.M_liquid_water_kg) && iszero(frozen.M_boiling_water_kg)
+    @test isapprox(frozen.M_pore_water_kg, row.M_pore_water_kg; rtol=1.0e-12)
+    @test_throws ArgumentError radial_profile(s.state, co, s.cfg; n=0)
+end
+
+@testset "H, C, N and S per reservoir" begin
+    s = bd_state(bd_config(; reaction=false, sections=(; volatiles=(; active=true))))
+    vols = s.state.markers.groups.volatiles
+    vols.XH2Om .= 1.0
+    vols.XCm .= 2000.0
+    vols.X_graphite_m .= 0.001
+    vols.XNm .= 100.0
+    vols.XSm .= 0.0
+    acc = s.state.accumulators
+    acc.M_atm_species = Dict(:H2O => 18.0, :CO => 28.0)
+    acc.M_escaped_species = Dict(:N2 => 5.0)
+    acc.M_vent_H2O_total = 36.0
+    row = body_diagnostics(s.state, s.coords, s.cfg)
+    mass = 4.0 / 3.0 * pi * 7.0e3^3 * s.cfg.materials.rhosolidm[1]
+    # 1 wt% of water holds 0.1119 wt% of hydrogen
+    @test isapprox(row.H_rock_kg, 1.119e-3 * mass; rtol=0.02)
+    @test isapprox(row.C_rock_kg, 3.0e-3 * mass; rtol=0.02)
+    @test isapprox(row.N_rock_kg, 1.0e-4 * mass; rtol=0.02)
+    @test iszero(row.S_rock_kg)
+    @test isapprox(row.H_gas_kg, 2.014; rtol=0.01) &&
+        isapprox(row.C_gas_kg, 12.01; rtol=0.01)
+    @test isapprox(row.N_space_kg, 5.0; rtol=1.0e-9)
+    @test isapprox(row.H_vented_kg, 4.03; rtol=0.01)
+end

@@ -94,6 +94,7 @@ unit_tests = [
     "test_aqueous_isotope_library.jl",
     "test_aqueous_isotope_evolution.jl",
     "test_water_budget.jl",
+    "test_body_diagnostics.jl",
 ]
 
 fast_integration_tests = [
