@@ -216,6 +216,10 @@ In sub-solidus hydrous runs, the 1-D reference drains only its outermost radial 
 The 2-D vents act on the surface cells, and the Darcy flow brings water from the interior to them.
 Both drained layers are 1 cell thick, so the vented mass depends on the resolution, and the 1-D and 2-D values differ.
 The sweep therefore validates phyllosilicate dehydration ($f_{\text{bound,H}_2\text{O}}$) and central thermal buffering ($T_{\text{centre}}$), not the vented mass.
+The stored values of the hydrous sweep come from source commit `5a250bdb`, in which the pore water of the interior does not follow the flow.
+In the present code the released water leaves the centre, and a drier centre gets hotter, while the 1-D reference keeps this water in place.
+The case $t_{\text{form}} = 1.10$ Myr then ends at `946.2` K, `20.7` K above the reference and outside the limit of `15.0` K; the other 4 cases stay within `1.5` K.
+The water sum of the 5 cases then drifts by at most `1.3e-5`.
 At cold late formation times ($t_{\text{form}} = 2.50$ Myr in the magma-ocean sweep and $t_{\text{form}} \ge 2.10$ Myr in the hydrous sweep), both solvers stay below reaction thresholds (`1.0` retention and `0.0` core carbon, checked with `atol = 1.0e-3`).
 
 !!! details "Test details"
