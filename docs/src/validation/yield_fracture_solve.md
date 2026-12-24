@@ -10,11 +10,12 @@ Validation here means that we run the solve on a problem with a known solution a
 A wrong joint solve could accept a flow that breaks the yield law or the fracture law.
 A solve that misses an existing solution could stop a run that has a valid next step.
 
-The page has 3 cases:
+The page has 4 cases:
 
 - a fractured face with 3 flow solutions, which all have a closed form;
 - a yielding node with a given strain rate, with and without a limit on its viscosity;
-- a small planetesimal state that the ordinary passes do not close.
+- a small planetesimal state that the ordinary passes do not close;
+- a planetesimal that heats up from 893 K to 910 K, which misses 2 of its 4 limits.
 
 Three terms are used on the whole page.
 A pass computes the flow at a fixed viscosity and resistance, and then a new viscosity and resistance from that flow.
@@ -57,7 +58,10 @@ A pass multiplies a very small error in $\ln r$ by the slope of the resistance a
 This slope is 22.057 at the partly open face, so the passes leave that solution.
 The diagnostics of a run count both properties of a face ([Output Inspection](../howto/outputs.md#Joint-Solves-in-the-Telemetry-File)).
 A face is partly open when its overpressure is above the tensile strength by at most 1 %.
-A face is tipping when a pass enlarges a small change of its own $\ln r$ and keeps its sign, so when this slope is above 1.
+This includes a face that has reached the largest permeability `poroelasticity.k_frac_max`.
+A face is tipping when a pass enlarges a small change of its own $\ln r$ and keeps its sign.
+This is the case when this slope is above 1, with everything else held fixed.
+A face at the largest permeability is never tipping, because its resistance no longer responds to the pressure.
 The middle solution here is both: its overpressure is 0.6 % above the strength, and its slope is 22.057.
 
 **Why it matters.**
@@ -112,9 +116,21 @@ The first four must reach the exact viscosity to a relative $10^{-8}$ from 3 dif
 The solve must reject the last one.
 A node that ends at the lower limit can keep a stress above its yield stress.
 The solve accepts it only if the yield residual is below the yield tolerance `solver.yerrmax`, 100 Pa by default.
-This residual is the root mean square of the difference between stress and yield stress over all yielding nodes.
+This residual is the root mean square of the difference between stress and yield stress over a set of nodes.
 Here there is only one node, so the residual is its own excess, 20 Pa.
-With many yielding nodes, one of them can exceed 100 Pa although the state is accepted, because the limit holds for the root mean square and not for each node.
+
+The code uses 2 sets of nodes, and a node at a viscosity limit stays in both:
+
+- The ordinary pass that confirms a state takes each node that yielded in the pass before or yields now.
+  A node that has just stopped yielding still counts, and a stress below the yield stress counts like one above it.
+- The joint iteration takes each node whose viscosity is below its value without yielding, or whose stress is above its yield stress.
+
+The limit holds for the root mean square and not for each node, so one node of many can exceed it.
+Two more tests check this.
+The first one gives 4 nodes of a small grid known differences between stress and yield stress and runs one pass.
+The second one holds 4 nodes at the lowest viscosity and runs the joint solve with its confirming pass.
+There the excesses 150, 20, 20 and 20 Pa have a root mean square of 77 Pa, and the solve must accept the state.
+With 210 Pa in place of 150 Pa the root mean square is 106 Pa, and the solve must reject it.
 
 **How we know the right answer.**
 With the shear modulus $G$, in Pa, and the time step $\Delta t$, in s, a node with the viscosity $\eta$, in Pa s, carries the stress
@@ -128,6 +144,9 @@ $$\eta = G \Delta t \, \frac{\sigma_\mathrm{yield}}{\sigma_e - \sigma_\mathrm{yi
 
 It cannot leave the range from `solver.etamin` to `solver.etamax`, and it cannot exceed the viscosity without yielding.
 At a limit the stress therefore differs from the yield stress.
+
+In the tests with 4 nodes the viscosities are given, so the stress does not depend on the strength.
+The strength of each node then sets its excess, and the root mean square follows by hand.
 
 **Why it matters.**
 The viscosity of a yielding node can fall by several orders of magnitude in one time step.
@@ -154,9 +173,9 @@ One step changes $\ln \eta$ by at most 3, so this node needs at least 7 iteratio
 The node that does not yield needs no iteration and is not drawn.
 
 !!! details "Test details"
-    - Reference: the closed form above, with the limits of the code.
-    - Tolerance: relative $10^{-8}$ on the viscosity.
-    - Tests: `Viscosity of one node with a given strain rate` and `Yield limit holds for the root mean square, not for each node` in `test/test_joint_yield_fracture.jl`.
+    - Reference for 1 node: the closed form above, with the limits of the code. Tolerance: relative $10^{-8}$ on the viscosity.
+    - Reference for 4 nodes: the root mean square of the given differences. Tolerance: relative $10^{-12}$ on the residual of one pass, and $10^{-9}$ on that of the joint solve. A residual of exactly 100 Pa is refused.
+    - Tests: `Viscosity of one node with a given strain rate`, `Yield limit holds for the root mean square, not for each node` and `A node above the yield limit is accepted with 3 others at the lowest viscosity` in `test/test_joint_yield_fracture.jl`.
     - Command: `julia --project -e 'using Test; include("test/test_joint_yield_fracture.jl")'`.
 
 ## A state that the ordinary passes do not close
@@ -176,8 +195,12 @@ One has 4 unknowns per node: 2 rock velocities, the total pressure and the pore 
 The other has 2 Darcy fluxes in addition.
 
 **How we know the right answer.**
-The solve accepts a state when one ordinary pass confirms it: the yield residual and the resistance change are within the limits of the loop, and no viscosity changes by $10^{-3}$ or more in $\ln \eta$.
-This also holds for a state whose Newton iteration ended before the flow residual reached its own limit of $10^{-8}$.
+The solve accepts a state when one ordinary pass confirms it.
+In this pass the yield residual must be below 100 Pa, and no resistance may change by 0.05 or more in $\ln r$.
+No viscosity may change by 0.001 or more in $\ln \eta$.
+The iteration before it aims at a scaled flow residual below $10^{-8}$, which is the error of each flow equation divided by the size of its terms.
+A state above this last limit is still accepted if the pass confirms it.
+If the pass shortens the time step and then misses a limit, the state is not accepted, and the ordinary passes can go on from it.
 The test asks for more than these limits.
 The accepted flow must obey the yield law and the fracture law at the same time.
 The test computes both laws from the solved pressures and stresses, without the functions of the solver.
@@ -223,3 +246,71 @@ The case shows that the solve finds a solution, not that this solution is the on
     - Tests: `Column with yielding nodes and a threshold face closes`, `Both forms of the flow equations reach the same solution` and `Growth of an error from pass to pass` in `test/test_joint_yield_fracture.jl`.
     - Command: `julia --project -e 'using Test; include("test/test_joint_yield_fracture.jl")'`.
     - Figures: `scripts/export_validation_yield_fracture_data.jl` writes the data and `scripts/generate_validation_yield_fracture_figures.py` draws them.
+
+## A planetesimal that heats up from 893 K to 910 K
+
+!!! warning "2 of the 4 limits are not met"
+    - **Failed solves.** The limit is 0 in each run. In 2 of the 6 tested runs 2 joint solves fail, and 1 time step is repeated with a smaller step.
+    - **Effect of the time step.** Half the time step changes the mean temperature 1.89 times as fast as in the control runs. The limit is 1.5.
+
+    Both runs with failed solves go on to 910 K, and their peak temperatures stay within the limit.
+    The limits were set before the runs.
+
+**Why this check exists.**
+The other cases test one time step.
+Only a run over many steps shows whether the joint solve carries a planetesimal through a phase in which many faces are close to their strength.
+It also shows how much the result depends on the time step and on the solution that the solve happens to choose.
+
+**What it tests.**
+The body has a radius of 50 km on a grid of 65 by 65 nodes and heats up by radioactive decay.
+With ordinary passes alone this configuration stops at a peak temperature of about 893 K.
+All 7 runs with the joint solve continue from there to 910 K.
+
+- The reference run uses the time step that the code chooses.
+- A second run uses at most half of this step.
+- One time step of about 300 yr has 4 known solutions.
+  Four runs start from these solutions, one each, and then go on freely.
+- A control run without the further starts (`solver.joint_spread_starts = 0`) is the same as the reference run bit for bit.
+  The reference run therefore does not test these starts.
+- Two control runs without the joint solve cover the phase before, from 838 K to 892 K, with the full and with half the time step.
+
+**How we know the right answer.**
+There is no exact solution for this case.
+The runs are compared with each other at the same time, against limits that were set before the runs.
+
+| Quantity | Limit | Measured | Met |
+|---|---|---|---|
+| Failed joint solves in each run | 0 | 0 in 4 runs; 2 in the run with half the step and 2 in the run from solution 4 | no |
+| Difference of the peak temperature from the reference run | 0.005 K | at most 0.0010 K | yes |
+| Difference from the reference run for the 4 solutions: mean temperature | 0.15 K | at most 0.139 K | yes |
+| Difference from the reference run for the 4 solutions: mean porosity | $3 \times 10^{-5}$ | at most $8.9 \times 10^{-6}$ | yes |
+| Effect of half the time step on the mean temperature per time, relative to the control runs | 1.5 | 1.89 | no |
+
+The 2 rows for the 4 solutions form one limit.
+
+The last row compares 0.302 K in 57.99 kyr with 0.427 K in 155.28 kyr.
+The 2 pairs of runs differ in their time steps: 3313 and 1613 yr with the joint solve, 2052 and 935 yr in the control runs (means weighted with time).
+For the same difference in step length the ratio is 1.24.
+The pairs also cover different temperatures, so the ratio does not isolate the effect of the joint solve.
+
+**Why it matters.**
+Half the time step lowers the mean temperature by 0.30 K while the reference run heats up by 2.9 K, which is about 10 % of the heating.
+A run for a publication therefore needs a repeat with half the time step, and the difference in mean temperature must be given with the result.
+
+This case has no figure, because the table holds all compared values.
+
+**Known limit.**
+The runs come from one body on one grid.
+No control run without the joint solve exists between 893 K and 910 K, because such a run stops at 893 K.
+
+!!! note "Open: 3 further runs"
+    The results of 3 further runs belong here.
+    Two runs with the joint solve repeat the 2 control runs from 838 K to 892 K, so that both pairs cover the same phase.
+    A third run uses at most a quarter of the time step from 893 K to 910 K and shows how the error falls with the step.
+    These runs have no limit.
+
+!!! details "Test details"
+    - Reference: the run with the time step that the code chooses, with linear interpolation in time between its steps.
+    - Limits: the table above.
+    - Test: none in the test suite, because each run takes from 1.5 to 7 hours on one core.
+    - Command: `run_simulation` from a stored state, with a stop at the given peak temperature. The configuration and the stored states are not part of the repository.
