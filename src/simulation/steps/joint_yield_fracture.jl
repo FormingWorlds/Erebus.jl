@@ -1083,13 +1083,13 @@ Joint solve for a state that the ordinary passes do not close. The Newton starts
 passes: the best, the last and the oldest recent one, and if all fail, from up to
 `solver.joint_spread_starts` passes of the whole history ([`_joint_tries`](@ref)). An
 ordinary pass judges the end of each try that has a valid flow, also of one that did not
-reach the limits of the Newton. This confirming pass has the index `iplast + 1` and its own entry in
-`ws.YERRNOD`. The first state that it confirms is accepted: yield residual and resistance
-change within the limits of the loop, and no log viscosity changes by 1e-3 or more. With
-active venting it also needs a closed Newton iteration and vents that stay open or closed in
-the confirming pass ([`_vents_at_rest`](@ref)), because the pass takes its venting terms from
-the pressures before it. The confirming pass runs without the weight `etawt` of the old viscosity. The accepted state is
-that of the confirming pass.
+reach the limits of the Newton. This confirming pass has the index `iplast + 1` and its own
+entry in `ws.YERRNOD`, and runs without the weight `etawt` of the old viscosity. The first
+state that it confirms is accepted: yield residual and resistance change within the limits
+of the loop, and no log viscosity changes by 1e-3 or more. With active venting it also needs
+a closed Newton iteration and vents that stay open or closed in the confirming pass
+([`_vents_at_rest`](@ref)), because the pass takes its venting terms from the pressures
+before it. The accepted state is that of the confirming pass.
 
 If the confirming pass of a closed solution lowers the time step and misses a limit at the
 new one, further ordinary passes start from its state and its new viscosity, provided that
@@ -1262,12 +1262,13 @@ solve has a known one.
 - `records`: vector of `JointSolveRecord`
 
 # Returns
-- `(; n_solves, n_failed, n_unstable, n_partly_open, n_tipping, growth, n_failed_starts, starts)`: number of joint
-  solves, of those without a solution, of accepted solutions that ordinary passes with a
-  common damping factor would leave (growth above 1), of faces at most 1 % above their strength, of faces that open
-  further by themselves, the largest growth, the number of tries without a result in all
-  solves, and the names of the starts that led to a result, also to a shorter time step,
-  each once in the order of the first use and joined with `+` (`"none"` without one)
+- `(; n_solves, n_failed, n_unstable, n_partly_open, n_tipping, growth, n_failed_starts, starts)`:
+  number of joint solves, of those without a solution, of accepted solutions that ordinary
+  passes with a common damping factor would leave (growth above 1), of faces at most 1 %
+  above their strength, of faces that open further by themselves, the largest growth, the
+  number of tries without a result in all solves, and the names of the starts that led to a
+  result, also to a shorter time step, each once in the order of the first use and joined
+  with `+` (`"none"` without one)
 """
 function _joint_solve_summary(records::Vector{JointSolveRecord})
     accepted = filter(r -> r.status === :accepted, records)
