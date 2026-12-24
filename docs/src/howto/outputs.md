@@ -143,6 +143,56 @@ A run that restarts into an older telemetry file adds the missing columns, leave
 
 ---
 
+## Body Sums and Radial Profiles
+
+Two small tables follow the body through time, so a long run needs few snapshots.
+Set `output.body_diagnostics = true` to write them:
+
+```toml
+[output]
+body_diagnostics = true             # body.csv and profile.csv
+profile_shells = 20                 # radial shells in profile.csv
+track_hydration_temperature = true  # temperature at which bound water forms
+snapshot_times = [2.0e6, 5.0e6]     # extra snapshots at these times [yr]
+```
+
+Both files get rows every `output.telemetrystep` steps and at step `time.n_steps`.
+`NaN` marks a quantity that the run does not follow, for example the carbon in the metal without the metal module.
+A new run in the same folder replaces the files.
+A restart adds its rows at the end, so steps after the checkpoint can appear twice; use the later row.
+
+`body.csv` has one row per step.
+The last part of each name gives the unit.
+With planar flow (`geometry.spherical_flow = false`), masses, heats and flows are per metre of depth.
+
+| Columns | Meaning |
+|---|---|
+| `step`, `time_yr`, `dt_yr`, `rplanet_m` | Step, time, length of the step and radius of the body |
+| `T_mean_rock_K`, `T_max_rock_K`, `phi` | Mean and highest temperature of the rock, and porosity of the body |
+| `M_rock_kg`, `M_bound_water_kg`, `M_pore_water_kg`, `M_liquid_water_kg` | Dry silicate, water in minerals, water or ice in the pores, and its liquid part |
+| `M_boiling_water_kg` | Pore water that is hotter than the boiling temperature at its pore pressure |
+| `M_vented_water_kg`, `water_budget_error` | Pore water that the vents removed, and the error of the water budget |
+| `decay_heat_W`, `reaction_heat_W` | Radioactive heat and heat of hydration that the temperature equation receives; dehydration gives a negative value |
+| `conduction_surface_W`, `flow_heat_surface_W`, `water_flow_surface_kg_s` | Conducted heat, heat carried by pore water, and pore water that leave through the surface |
+| `conduction_half_radius_W`, `flow_heat_half_radius_W`, `water_flow_half_radius_kg_s` | The same three flows through a sphere of half the radius |
+| `water_rock_length_m` | Mean water to rock length of the markers, with `track_water_rock_ratio` |
+| `T_peak_mean_K`, `T_formed_mean_K`, `formed_cold` | Mean of the highest temperatures of the markers, mean temperature at which bound water formed, and the share that formed below 323.15 K, with `track_hydration_temperature` |
+| `H_rock_kg` to `S_vented_kg` | Mass of H, C, N and S in the rock, the metal, the core, the gas and in space, and the mass that the vents removed |
+
+The model has no steam: water above its boiling temperature keeps the properties of liquid water.
+`M_boiling_water_kg` shows how much water this limit affects.
+The pore pressure counts here, and it falls when hydration removes water from closed pores.
+So water can count as boiling at a low temperature.
+
+The metal columns count all metal of the body, and the core columns count the part of it that is in the core.
+Do not add them.
+`H_rock_kg` counts the hydrogen dissolved in the rock and its melt, without bound water and pore water, which have columns of their own.
+
+`profile.csv` has one row per shell and step, from the centre outward.
+Its columns are the outer radius `r_m`, the mean and highest temperature, the porosity `phi`, the hydrated fraction `X_bound`, the liquid and the boiling share of the pore water, and the volume fraction of metal.
+
+---
+
 ## Reproducibility and Restart
 
 Erebus provides a determinism contract for simulation reproducibility and restart operations.
