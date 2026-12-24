@@ -179,6 +179,7 @@ function accrete!(
         end
 
         water = rock_water_mass(markers.core, markers.core.XWsolidm0, markers.core.phim)
+        air = findall(>=(3), markers.core.tm)
         advance_accretion_boundary!(
             rplanet_val,
             dR_acc,
@@ -203,8 +204,14 @@ function accrete!(
             spherical_flow=cfg.geometry.spherical_flow,
             xcenter=acc.xcenter,
             ycenter=acc.ycenter,
+            markers=air,
         )
-        _count_new_water!(acc, markers.core, water)
+        brought = marker_water_mass(
+            sum(@view markers.core.n_rock_m[air]),
+            Float64(XW_acc),
+            cfg.accretion.phi_accreted,
+        )
+        _count_new_water!(acc, markers.core, water, brought, "accretion")
 
         acc.rplanet += dR_acc
         acc.M_planet_val += dM_acc
@@ -321,16 +328,20 @@ function reconcile_accretion_timestep!(
     melt_gas = _melt_gas_enters_pores(cfg) && !cfg.reaction.active
     phi = melt_gas && phi_before_melt !== nothing ? phi_before_melt : core.phim
     water = rock_water_mass(core, core.XWsolidm0, phi)
+    returned = 0.0
     for m in 1:n_check
         if @inbounds(snap_core.tm[m]) == 3 && @inbounds(core.tm[m]) == 2
             dx_m = @inbounds(core.xm[m]) - xc
             dy_m = @inbounds(core.ym[m]) - yc
             if dx_m^2 + dy_m^2 > rplanet_new_sq
+                returned += marker_water_mass(core.n_rock_m[m], core.XWsolidm0[m], phi[m])
                 _restore_single_marker!(state.markers, snapshot.markers, m)
             end
         end
     end
-    _count_new_water!(state.accumulators, core, water, phi)
+    _count_new_water!(
+        state.accumulators, core, water, -returned, "the return of accreted rock", phi
+    )
 
     state.accumulators.rplanet = rplanet_new
     state.accumulators.M_planet_val = M_planet_0 + dM_acc

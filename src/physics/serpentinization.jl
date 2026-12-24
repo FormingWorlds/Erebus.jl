@@ -329,9 +329,10 @@ $(SIGNATURES)
 - `phi_m`: Initial marker porosity [-].
 - `VH2O`: Molar volume of pore water or ice [m^3/mol].
 - `eps_comp`: Composition boundary buffer [-].
+- `phi_min`: Smallest porosity of the pore flow [-].
 
 # Returns
-- `XW_max`: Maximum wet solid molar fraction leaving residual porosity `phimin` [-].
+- `XW_max`: Maximum wet solid molar fraction leaving residual porosity `phi_min` [-].
 """
 @inline function _max_hydration_wet_fraction(
     XW0_cl::Float64,
@@ -339,11 +340,12 @@ $(SIGNATURES)
     XDt::Float64,
     phi_m::Float64,
     VH2O::Float64,
-    eps_comp::Float64,
+    eps_comp::Float64;
+    phi_min::Float64=phimin,
 )
-    phi_m <= phimin && return XW0_cl
+    phi_m <= phi_min && return XW0_cl
     r0_wd = XH2Ot / XDt
-    xi_min = phimin / (1.0 - phimin)
+    xi_min = phi_min / (1.0 - phi_min)
     XW_lim = (r0_wd * VH2O - xi_min * VDˢ) / (VH2O + xi_min * (VWˢ - VDˢ))
     return clamp(XW_lim, XW0_cl, 1.0 - eps_comp)
 end
@@ -443,6 +445,7 @@ $(SIGNATURES)
 - `T_hyd_min`: Minimum liquid-water temperature for forward hydration [K].
 - `rho_ice_f`: Frozen pore-ice density below `T_melt` [kg/m^3].
 - `VH2O_ice`: Molar volume of frozen pore ice below `T_melt` [m^3/mol].
+- `phi_min`, `phi_max`: Porosity limits of the pore flow [-].
 
 # Returns
 - `nothing`
@@ -475,6 +478,8 @@ $(SIGNATURES)
     T_hyd_min::Float64,
     rho_ice_f::Float64,
     VH2O_ice::Float64,
+    phi_min::Float64,
+    phi_max::Float64,
 )::Nothing
     if !(0.0 <= XWˢm₀[m] <= 1.0)
         throw(
@@ -555,7 +560,9 @@ $(SIGNATURES)
         inv(KWD_star + 1.0)
     end
 
-    XW_max = _max_hydration_wet_fraction(XWˢm₀_cl, XH₂Oᵗ, XDᵗ, phim[m], VH₂O, eps_comp)
+    XW_max = _max_hydration_wet_fraction(
+        XWˢm₀_cl, XH₂Oᵗ, XDᵗ, phim[m], VH₂O, eps_comp; phi_min=phi_min
+    )
     XWˢm₁ = clamp(XW_raw, eps_comp, ifelse(XW_raw > XWˢm₀_cl, XW_max, 1.0 - eps_comp))
 
     XWˢm₁_rel = if titer > 1
@@ -595,7 +602,7 @@ $(SIGNATURES)
             return nothing
         end
         ϕ₁ = Xᶠ₁ * VH₂O / (Xᶠ₁ * VH₂O + Xˢ₁ * (XWˢm₁_star * VWˢ + XDˢm₁_star * VDˢ))
-        ϕ_new = clamp(ϕ₁, phimin, phimax)
+        ϕ_new = clamp(ϕ₁, phi_min, phi_max)
         ρˢ₁ = (MD + MH₂O * XWˢm₁_star) / (VDˢ * XDˢm₁_star + VWˢ * XWˢm₁_star)
         RV = (ρˢ₁ * (1.0 - ϕ_new) + ρᶠ₀ * ϕ_new) / (ρˢ₀ * (1.0 - phim[m]) + ρᶠ₀ * phim[m])
         Γmass = (ρˢ₀ * RV * (1.0 - phim[m]) - ρˢ₁ * (1.0 - ϕ_new)) / Δt
@@ -640,6 +647,32 @@ $(SIGNATURES)
 end
 
 """
+Volume of a rock marker relative to that of a marker at the start of a run.
+
+$(SIGNATURES)
+
+It weights the sources of the marker at the P nodes. A marker that gave half of its rock to a
+new marker counts half, so the sum over both stays the same.
+
+# Arguments
+- `m`: rock marker index
+- `ctx`: NamedTuple with `n_rock_m` (amount of rock [mol], or per metre of depth [mol/m]), the
+  start composition `XW0`, the start porosity `phim`, the marker area `area` [m^2] and the ring
+  lengths `w3d_m` [m], or `nothing` for a depth of 1 m
+
+# Returns
+- `Float64`: relative volume [-], 1 without `n_rock_m` or for a ring without length
+"""
+@inline function _marker_volume_share(m::Int, ctx)::Float64
+    ctx.n_rock_m === nothing && return 1.0
+    depth = ctx.w3d_m === nothing ? 1.0 : ctx.w3d_m[m]
+    depth > 0.0 || return 1.0
+    X = ctx.XW0[m]
+    solid = ctx.n_rock_m[m] * (VDˢ * (1.0 - X) + VWˢ * X)
+    return solid / ((1.0 - ctx.phim[m]) * ctx.area * depth)
+end
+
+"""
 Evaluate and scatter thermochemical hydration/dehydration of a single marker `m` into P-node accumulators.
 
 $(SIGNATURES)
@@ -665,7 +698,8 @@ $(SIGNATURES)
             ctx.imin_p_val,
             ctx.imax_p_val,
         )
-        interpolate_add_to_grid!(i, j, weights, one(1.0), ctx.WTPSUM)
+        share = ctx.tm[m] < 3 ? _marker_volume_share(m, ctx) : 1.0
+        interpolate_add_to_grid!(i, j, weights, share, ctx.WTPSUM)
         if ctx.tm[m] < 3
             tknm = dot4(grid_vector(i, j, ctx.tk2), weights)
             pfnm = if ctx.has_grid_pf
@@ -681,7 +715,7 @@ $(SIGNATURES)
                 m,
                 i,
                 j,
-                weights,
+                share * weights,
                 tknm,
                 pfnm;
                 XWˢm₀=ctx.XW0,
@@ -702,6 +736,8 @@ $(SIGNATURES)
                 T_hyd_min=ctx.T_hyd_min,
                 rho_ice_f=ctx.rho_ice_f,
                 VH2O_ice=ctx.VH2O_ice,
+                phi_min=ctx.phi_min,
+                phi_max=ctx.phi_max,
             )
         end
     end
@@ -808,13 +844,16 @@ $(SIGNATURES)
 - `rho_ice`: Frozen pore-ice density below `tmfluidphase` [kg/m^3].
 - `ice_latent_heat`: Align forward hydration threshold to `tmfluidphase + dT_ice` (`Bool`, standalone default `false`; simulation steps pass `cfg.thermodynamics.ice_latent_heat`).
 - `dT_ice`: Pore-ice melting interval width [K].
+- `phimin`, `phimax`: Porosity limits of the pore flow [-] (simulation steps pass those of `cfg.poroelasticity`).
+- `n_rock_m`: Optional amount of rock of the markers [mol, or mol/m]; the sources of a marker then count with its volume.
+- `w3d_m`: Optional ring lengths of the markers [m] with spherical flow, or `nothing` for a depth of 1 m.
 - `p2m_workspace`: Optional `P2MTiledWorkspace` for 4-color tiled scatter, or `nothing`.
 
 # Returns
 - `nothing`
 
 # Throws
-- `DomainError`: If `Δt`, `dt_prev`, `tmfluidphase`, `rho_ice`, `dT_ice`, or marker state violate bounds.
+- `DomainError`: If `Δt`, `dt_prev`, `tmfluidphase`, `rho_ice`, `dT_ice`, the porosity limits, or marker state violate bounds.
 """
 function perform_thermochemical_reaction!(
     DMP,
@@ -848,6 +887,10 @@ function perform_thermochemical_reaction!(
     rho_ice::Real=ρH₂Oᶠ,
     ice_latent_heat::Bool=false,
     dT_ice::Real=2.0,
+    phimin::Real=Erebus.phimin,
+    phimax::Real=Erebus.phimax,
+    n_rock_m=nothing,
+    w3d_m=nothing,
     p2m_workspace=nothing,
 )
     react_cfg = if cfg === nothing
@@ -869,6 +912,9 @@ function perform_thermochemical_reaction!(
         throw(DomainError(rho_ice, "rho_ice must be positive and finite"))
     (isfinite(dT_ice) && dT_ice > 0.0) ||
         throw(DomainError(dT_ice, "dT_ice must be positive and finite"))
+    0.0 <= phimin < phimax < 1.0 || throw(
+        DomainError((phimin, phimax), "The porosity limits need 0 <= phimin < phimax < 1"),
+    )
 
     if !react_cfg.active
         DMP .= zero(0.0)
@@ -922,6 +968,11 @@ function perform_thermochemical_reaction!(
         T_hyd_min=hydration_temperature_threshold(T_melt, dT_ice, ice_latent_heat),
         rho_ice_f,
         VH2O_ice=MH₂O / rho_ice_f,
+        phi_min=Float64(phimin),
+        phi_max=Float64(phimax),
+        n_rock_m,
+        w3d_m,
+        area=marker_area(coords),
     )
 
     if p2m_workspace !== nothing && marknum > 0

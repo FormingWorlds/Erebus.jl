@@ -299,8 +299,12 @@ end
 """
     water_budget_error(rows) -> Vector{Float64}
 
-Relative error of rock water plus vented water against the start water, for each output [-].
+Relative error of rock water plus vented water against their sum in the first output, for each
+output [-]. The outputs of a restarted run begin with water that has vented before.
 """
-water_budget_error(rows) = [(r.water + r.vented) / rows[1].water - 1.0 for r in rows]
+function water_budget_error(rows)
+    total = rows[1].water + rows[1].vented
+    return [(r.water + r.vented) / total - 1.0 for r in rows]
+end
 
 end # module

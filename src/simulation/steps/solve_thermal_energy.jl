@@ -143,6 +143,7 @@ function _run_magma_segregation_step!(
     Xfe_bulk_seg =
         haskey(state.markers.groups, :metal) ? state.markers.groups.metal.Xfe_bulk : nothing
 
+    gas_m = exsolve_vols ? zeros(length(core.tm)) : nothing
     apply_silicate_melt_segregation!(
         core.xm,
         core.ym,
@@ -191,7 +192,13 @@ function _run_magma_segregation_step!(
         w3d_m=core.w3d_m,
         workspace=ws.magma_segregation,
         spherical_flow=cfg.geometry.spherical_flow,
+        gas_m=gas_m,
     )
+    if exsolve_vols
+        acc = state.accumulators
+        gas = gas_water_mass(core, core.XWsolidm, gas_m)
+        acc.water_budget = (; acc.water_budget..., melt_gas=gas)
+    end
 
     if exsolve_vols && !cfg.reaction.active
         copyto!(core.phinewm, core.phim)

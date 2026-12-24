@@ -275,7 +275,7 @@ function interpolate_markers_to_grid!(
     deltaIW_m = redox_props === nothing ? nothing : redox_props.deltaIW_m
     k_hydro_m = hydrothermal_memory(markers, cfg.hydrothermal.active)
 
-    water = cfg.volatiles.active ? rock_water_mass(core, XWsolidm0, phim) : 0.0
+    water, gas_m = _start_gas_count(core, cfg)
     if cfg.redox.active && redox_props !== nothing
         _preupdate_marker_redox!(
             redox_props,
@@ -465,6 +465,7 @@ function interpolate_markers_to_grid!(
                     hydrothermal_cfg=cfg.hydrothermal,
                     k_hydro_m=k_hydro_m,
                     deltaIW_m=deltaIW_m,
+                    gas_m=gas_m,
                     xm=xm,
                     ym=ym,
                     coords=coords,
@@ -701,6 +702,7 @@ function interpolate_markers_to_grid!(
                 hydrothermal_cfg=cfg.hydrothermal,
                 k_hydro_m=k_hydro_m,
                 deltaIW_m=deltaIW_m,
+                gas_m=gas_m,
                 xm=xm,
                 ym=ym,
                 coords=coords,
@@ -786,10 +788,7 @@ function interpolate_markers_to_grid!(
     end
 
     # Gas from the melt of a marker went to its pores
-    if cfg.volatiles.active && !cfg.magma_degassing.active
-        copyto!(core.phinewm, core.phim)
-        _count_new_water!(acc, core, water)
-    end
+    _count_hot_rock_gas!(acc, core, cfg, water, gas_m)
 
     # Normalize basic node properties
     compute_basic_node_properties!(
@@ -1443,6 +1442,7 @@ function _scatter_tiled_p2m_tile!(
             hydrothermal_cfg=cfg.hydrothermal,
             k_hydro_m=k_hydro_m,
             deltaIW_m=deltaIW_m,
+            gas_m=gas_m,
             xm=xm,
             ym=ym,
             coords=coords,

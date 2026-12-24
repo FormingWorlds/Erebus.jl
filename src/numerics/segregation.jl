@@ -2433,6 +2433,8 @@ phim : AbstractVector{Float64}
     Marker pore fluid volume fractions.
 cfg_volatiles : VolatilesConfig
     Volatile solubility configuration.
+gas_m : Union{Nothing,AbstractVector{Float64}}
+    Output: gas volume per volume of the solid of each marker [-].
 
 Returns
 -------
@@ -2465,6 +2467,7 @@ function exsolve_magma_volatiles!(
     phimax::Real=0.9999,
     g_surf::Real=1.0,
     Xfe_bulk::Union{Nothing,AbstractVector{Float64}}=nothing,
+    gas_m::Union{Nothing,AbstractVector{Float64}}=nothing,
 )
     total_exsolved_vol = 0.0
     @inbounds for m in 1:marknum
@@ -2480,7 +2483,7 @@ function exsolve_magma_volatiles!(
                 rho_silicate * g_surf * max(rplanet - rmark, 0.0)
             end
             T_marker = tkm[m]
-            phi_sil_ex = _marker_silicate_fraction(Xfe_bulk, m)
+            rho_sil_ex = Float64(rho_silicate) * _marker_silicate_fraction(Xfe_bulk, m)
             dw = update_single_marker_volatile_exsolution!(
                 m,
                 Fm[m],
@@ -2492,10 +2495,12 @@ function exsolve_magma_volatiles!(
                 XSm,
                 phim,
                 cfg_volatiles;
-                rhosolid=Float64(rho_silicate) * phi_sil_ex,
+                rhosolid=rho_sil_ex,
                 rhofluid=Float64(rho_fluid),
                 phimax=Float64(phimax),
             )
+            gas_m === nothing ||
+                (gas_m[m] = dw * rho_sil_ex / max(Float64(rho_fluid), 100.0))
             total_exsolved_vol += dw
         end
     end
@@ -2663,6 +2668,7 @@ function apply_silicate_melt_segregation!(
     w3d_m::Union{Nothing,AbstractVector{<:Real}}=nothing,
     workspace=nothing,
     spherical_flow::Bool=false,
+    gas_m::Union{Nothing,AbstractVector{Float64}}=nothing,
 )
     spherical_flow &&
         div_v !== nothing &&
@@ -2925,6 +2931,7 @@ function apply_silicate_melt_segregation!(
             phimax=phimax,
             g_surf=g_surf,
             Xfe_bulk=Xfe_bulk,
+            gas_m=gas_m,
         )
     end
 

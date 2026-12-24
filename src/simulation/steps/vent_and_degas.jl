@@ -94,6 +94,8 @@ function vent_and_degas!(
     tk2 = grids.tk2
     S_vent_grid = grids.S_vent_grid
 
+    # Without venting no rate in the grid array may take water from the markers
+    cfg.venting.active || fill!(S_vent_grid, 0.0)
     pore_water = has_pore_water(markers)
     pore_water && _count_reaction_water!(acc, markers.core, cfg, phi_before_melt)
 
@@ -128,6 +130,7 @@ function vent_and_degas!(
             S_vent_grid,
             dt;
             coords=coords,
+            phimin=phimin_val,
             spherical_flow=cfg.geometry.spherical_flow,
             xcenter=xcenter_val,
             ycenter=ycenter_val,
@@ -309,16 +312,19 @@ function _check_water_change(change::Float64, total::Float64, place::String)::No
 end
 
 """
-Add the change of the water of the rock since `before` to the new water of this step.
+Add the water that a process brought to the new water of this step.
 
 $(SIGNATURES)
 
-Each process that brings water calls it after it changed the markers.
+Each process that brings water calls it after it changed the markers. The process states the
+water `brought` from its own amounts, and the water of the markers must have changed by it.
 
 # Arguments
 - `acc`: simulation accumulators, updated in place
 - `core`: core marker arrays with the composition before the reaction
 - `before`: water of the rock before the process [kg], or [kg/m] with planar flow
+- `brought`: water that the process brought, in the same unit (negative if it took water back)
+- `place`: the process, named in the error message
 - `phi`: porosity of the markers after the process and before the reaction [-]
 
 # Returns
@@ -326,17 +332,62 @@ Each process that brings water calls it after it changed the markers.
 
 # Throws
 - `DomainError`: if a porosity is outside [0, 1)
+- `ErrorException`: if the water of the markers changed by another amount
 """
 function _count_new_water!(
     acc::SimulationAccumulators,
     core::CoreGroup,
     before::Float64,
+    brought::Float64,
+    place::String,
     phi::AbstractVector{Float64}=core.phim,
 )::Nothing
     wb = acc.water_budget
-    change = rock_water_mass(core, core.XWsolidm0, phi) - before
-    acc.water_budget = (; wb..., new=wb.new + change)
+    now = rock_water_mass(core, core.XWsolidm0, phi)
+    _check_water_change(now - before - brought, max(before, now), place)
+    acc.water_budget = (; wb..., new=wb.new + brought)
     return nothing
+end
+
+"""
+Water of the rock and an empty record of the gas that its markers take up.
+
+$(SIGNATURES)
+
+# Arguments
+- `core`: core marker arrays
+- `cfg`: simulation configuration
+
+# Returns
+- `Tuple`: water mass [kg] and gas volume per volume of the solid of each marker [-], or
+  `(0.0, nothing)` without volatiles
+"""
+function _start_gas_count(core::CoreGroup, cfg::SimulationConfig)
+    cfg.volatiles.active || return (0.0, nothing)
+    return (rock_water_mass(core, core.XWsolidm0, core.phim), zeros(length(core.tm)))
+end
+
+"""
+Add the gas that hot rock gave to its pores to the new water of this step.
+
+$(SIGNATURES)
+
+# Arguments
+- `acc`: simulation accumulators, updated in place
+- `core`: core marker arrays; `phinewm` takes the porosity with the gas
+- `cfg`: simulation configuration
+- `before`, `gas_m`: result of `_start_gas_count` with the gas that each marker took up
+
+# Returns
+- `nothing`
+"""
+function _count_hot_rock_gas!(
+    acc::SimulationAccumulators, core::CoreGroup, cfg::SimulationConfig, before, gas_m
+)::Nothing
+    (gas_m === nothing || cfg.magma_degassing.active) && return nothing
+    copyto!(core.phinewm, core.phim)
+    gas = gas_water_mass(core, core.XWsolidm0, gas_m)
+    return _count_new_water!(acc, core, before, gas, "gas from hot rock")
 end
 
 """
@@ -345,22 +396,28 @@ Mass of the water that the porosity limits add to a reaction step (negative if t
 $(SIGNATURES)
 
 The water of a marker before the step and its new composition give the pore volume that the
-reaction leaves. Where it lies outside the limits `phimin` and `phimax` of the reaction, the
-difference to the limit counts. A marker that did not react has no such difference.
+reaction leaves. Where it lies outside the porosity limits, the difference to the limit counts.
+A marker that did not react has no such difference. The reaction can bind more water than the
+pores held only by its smallest hydrated fraction of 1e-4.
 
 # Arguments
 - `core`: core marker arrays with the composition before and after the reaction
 - `phi0`: porosity of the markers before the reaction [-]
 - `phi1`: porosity of the markers after the reaction [-]
+- `limits`: configuration with the porosity limits `phimin` and `phimax`
 
 # Returns
 - `Float64`: water mass [kg], or per metre of depth [kg/m] with planar flow
 
 # Throws
 - `DomainError`: if a porosity is outside [0, 1)
+- `ErrorException`: if the reaction bound water that the pores did not hold
 """
 function _reaction_cutoff(
-    core::CoreGroup, phi0::AbstractVector{Float64}, phi1::AbstractVector{Float64}
+    core::CoreGroup,
+    phi0::AbstractVector{Float64},
+    phi1::AbstractVector{Float64},
+    limits::PoroelasticConfig,
 )::Float64
     volume = 0.0
     @inbounds for m in eachindex(core.tm)
@@ -368,8 +425,11 @@ function _reaction_cutoff(
         n, X0, X1 = core.n_rock_m[m], core.XWsolidm0[m], core.XWsolidm[m]
         X1 == X0 && phi1[m] == phi0[m] && continue
         V_free = marker_pore_volume(n, X0, phi0[m]) + n * (X0 - X1) * VH₂Oᶠ
-        V_least = marker_pore_volume(n, X1, phimin)
-        V_most = marker_pore_volume(n, X1, phimax)
+        V_free < -1.001e-4 * n * VH₂Oᶠ && error(
+            "water budget: the reaction of marker $m bound more water than its pores held",
+        )
+        V_least = marker_pore_volume(n, X1, limits.phimin)
+        V_most = marker_pore_volume(n, X1, limits.phimax)
         volume += clamp(V_free, V_least, V_most) - V_free
     end
     return volume * MH₂O / VH₂Oᶠ
@@ -381,7 +441,7 @@ Count the water that came into the rock since the last step, and check that the 
 $(SIGNATURES)
 
 `acc.water_budget` ([`zero_water_budget`](@ref)) counts new water as `supplied`. Only accretion,
-gas from melt and pyrolysis bring new water, and each one reports the change that it made. The
+gas from melt and pyrolysis bring new water, and each one reports the water that it brought. The
 reaction moves water between the solid and the pores of a marker; it changes the sum only where
 a porosity limit acts, and this change goes to `cutoff`.
 
@@ -412,17 +472,21 @@ function _count_reaction_water!(
         wb = (; wb..., start=before - wb.new, now=before - wb.new)
     end
     _check_water_change(before - wb.now - wb.new, before, "a step without a water source")
-    cutoff = _reaction_cutoff(core, phi0, phi1)
+    cutoff = _reaction_cutoff(core, phi0, phi1, cfg.poroelasticity)
     reacted = rock_water_mass(core, core.XWsolidm, phi1)
     _check_water_change(reacted - before - cutoff, before, "the reaction")
-    now = rock_water_mass(core, core.XWsolidm, core.phinewm)
-    _check_water_change(min(0.0, now - reacted), before, "gas from melt")
+    now, gas = reacted, 0.0
+    if melt_gas
+        now, gas = rock_water_mass(core, core.XWsolidm, core.phinewm), wb.melt_gas
+        _check_water_change(now - reacted - gas, max(before, now), "gas from melt")
+    end
     acc.water_budget = (;
         wb...,
         now=now,
-        supplied=wb.supplied + wb.new + now - reacted,
+        supplied=wb.supplied + wb.new + gas,
         cutoff=wb.cutoff + cutoff,
         new=0.0,
+        melt_gas=0.0,
     )
     return nothing
 end
