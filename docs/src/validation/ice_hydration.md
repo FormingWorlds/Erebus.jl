@@ -149,7 +149,7 @@ CI checks `benchmarks/records/ice_hydration_suite.toml` against `suite_config_sh
 - water-limited case (`arrhenius_r50_t1.35_phi0.20`) at `Nx = 65` ($\Delta x = 1875$ m);
 - water-limited case at `Nx = 129` ($\Delta x = 937.5$ m).
 
-Tests verify that doubling `Nx` from `65` to `129` cuts $T_c$, trajectory L2, plateau, and $r_{dry}$ errors on both cases (`0.31` versus `0.66` K and `30.6` versus `499.3` m on the water-limited case).
+Tests verify that doubling `Nx` from `65` to `129` cuts $T_c$, trajectory L2, and $r_{dry}$ errors on both cases (`0.31` versus `0.66` K and `30.6` versus `499.3` m on the water-limited case), and the plateau errors on the water-rich case.
 CI also runs the water-limited case live at `Nx = 25`, checking $T_c$ within `10.0` K of 1-D and peak $X_W$ in $[0.48, 0.52]$.
 Because $\Delta t = 6000$ yr exceeds the [Bland and Travis (2017)](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport) timescale above $279$ K, this suite tests the water-limited stoichiometric ceiling, while Case 4 tests short-step kinetic rates directly.
 
@@ -232,7 +232,7 @@ On the $12$ km body, 3-D spherical `Erebus.jl` (`802.5` K) matches the 1-D spher
 Each control isolates one mechanism needed to model thermal and volatile evolution in icy planetesimals ([Wakita and Sekiya, 2011](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport); [Kimura et al., 2026](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport)).
 
 **How to read the plot.**
-The red dash-dot curve in panel (a) shows `dehydration_active = false` at `Nx = 65`, passing $773$ K without a plateau to `1203.4` K.
+The red dash-dot curve in panel (a) shows `dehydration_active = false` at `Nx = 65`, passing $773$ K without a plateau to `1203.5` K.
 The test checks the same setting at `Nx = 25` (`1204.0` K), and the other five controls compare scalar shifts without a separate curve.
 
 !!! details "Test details"
