@@ -232,8 +232,8 @@ The sweep therefore validates phyllosilicate dehydration ($f_{\text{bound,H}_2\t
 For the vented mass the test only checks that it equals the water that the rock lost, within `0.1`% on 2 grids.
 In the runs behind the stored values of the hydrous sweep, the pore water of the interior does not follow the flow.
 In the present code the released water leaves the centre, and a drier centre gets hotter, while the 1-D reference keeps this water in place.
-The case $t_{\text{form}} = 1.10$ Myr then ends at `946.2` K, `20.7` K above the reference and outside the limit of `15.0` K; the other 4 cases stay within `1.5` K.
-The water sum of the 5 cases then drifts by at most `1.3e-5`.
+The case $t_{\text{form}} = 1.10$ Myr then ends at `944.1` K, `18.7` K above the reference and outside the limit of `15.0` K; the other 4 cases stay within `1.9` K.
+The water sum of the 5 cases then drifts by at most `4.9e-15`, which is the rounding error.
 At cold late formation times ($t_{\text{form}} = 2.50$ Myr in the magma-ocean sweep and $t_{\text{form}} \ge 2.10$ Myr in the hydrous sweep), both solvers stay below reaction thresholds (`1.0` retention and `0.0` core carbon, checked with `atol = 1.0e-3`).
 
 !!! details "Test details"
@@ -332,7 +332,7 @@ In 2-D `vent_and_degas`, magma-ocean degassing calls `solve_magma_ocean_volatile
 
 !!! warning "1 stored value differs from the present code"
     The final central temperature of the case `hyd_tf1p10` is `925.85` K in the record, with the status PASS.
-    The present code gives `946.2` K, which is outside the limit of `15.0` K around the reference.
+    The present code gives `944.1` K, which is outside the limit of `15.0` K around the reference.
     The known limit of the formation-time sweeps on this page explains the difference.
 
 ```@raw html
