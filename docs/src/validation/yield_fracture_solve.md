@@ -255,6 +255,7 @@ The case shows that the solve finds a solution, not that this solution is the on
 
     Both runs with failed solves go on to 910 K, and their peak temperatures stay within the limit.
     The limits were set before the runs.
+    Three later runs, described below, show that the error falls in proportion to the time step.
 
 **Why this check exists.**
 The other cases test one time step.
@@ -293,6 +294,36 @@ The 2 pairs of runs differ in their time steps: 3313 and 1613 yr with the joint 
 For the same difference in step length the ratio is 1.24.
 The pairs also cover different temperatures, so the ratio does not isolate the effect of the joint solve.
 
+**How the error depends on the time step.**
+Three further runs measure this error. They have no limit.
+Two runs with the joint solve repeat the 2 control runs from 838 K to 892 K.
+The third run uses at most a quarter of the time step of the reference run, from 893 K to 910 K.
+
+| Pair of runs, long and short step | Peak temperature | Common time | Mean time steps | Difference of the mean temperature | Per time | Per time and step length |
+|---|---|---|---|---|---|---|
+| Control, full and half step | 838 to 889 K | 144.7 kyr | 1988 and 992 yr | 0.277 K | 0.00192 K/kyr | 0.00193 K/kyr² |
+| Joint solve, full and half step | 838 to 889 K | 144.7 kyr | 1942 and 968 yr | 0.270 K | 0.00187 K/kyr | 0.00192 K/kyr² |
+| Joint solve, full and half step | 893 to 910 K | 58.0 kyr | 3321 and 1613 yr | 0.302 K | 0.00521 K/kyr | 0.00305 K/kyr² |
+| Joint solve, half and quarter step | 893 to 910 K | 58.0 kyr | 1613 and 818 yr | 0.156 K | 0.00269 K/kyr | 0.00338 K/kyr² |
+
+The mean steps are weighted with time.
+In the last column the value per time is divided by the difference of the 2 mean steps.
+The first 2 rows end at 889 K, because above it the control run with half the step cuts its steps to a mean of 66 yr.
+In every pair the run with the shorter step has the lower mean temperature, and the peak temperatures differ by at most 0.0011 K.
+
+- **The error is of first order in time.**
+  From 893 K to 910 K the first halving of the step changes the mean temperature by 0.302 K and the second by 0.156 K, which is 0.52 of it.
+  An error in proportion to the step gives 0.5.
+- **In the same phase both codes have the same error.**
+  Up to 889 K the ratio of the pair with the joint solve to the control pair is 0.97 per time and 1.00 per time and step length.
+  The joint solve acts in only 1 of the 85 steps of the run with the full step, so this shows that the codes agree where it hardly acts.
+- **From 893 K to 910 K the error per step length is 1.58 times that of the control pair.**
+  No run without the joint solve exists there, so the comparison cannot tell whether the phase or the solve causes the larger error.
+
+Failed solves also occur in the new runs.
+In the run with half the step up to 892 K, and in the run with a quarter of the step, 2 joint solves fail in 1 time step.
+Both runs repeat this step with a smaller one and go on, to 892 K and to 910 K.
+
 **Why it matters.**
 Half the time step lowers the mean temperature by 0.30 K while the reference run heats up by 2.9 K, which is about 10 % of the heating.
 A run for a publication therefore needs a repeat with half the time step, and the difference in mean temperature must be given with the result.
@@ -302,12 +333,6 @@ This case has no figure, because the table holds all compared values.
 **Known limit.**
 The runs come from one body on one grid.
 No control run without the joint solve exists between 893 K and 910 K, because such a run stops at 893 K.
-
-!!! note "Open: 3 further runs"
-    The results of 3 further runs belong here.
-    Two runs with the joint solve repeat the 2 control runs from 838 K to 892 K, so that both pairs cover the same phase.
-    A third run uses at most a quarter of the time step from 893 K to 910 K and shows how the error falls with the step.
-    These runs have no limit.
 
 !!! details "Test details"
     - Reference: the run with the time step that the code chooses, with linear interpolation in time between its steps.

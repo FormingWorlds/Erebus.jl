@@ -686,6 +686,14 @@ The mathematical foundations, constitutive formulations, and numerical technique
   [https://doi.org/10.1016/j.camwa.2018.07.033](https://doi.org/10.1016/j.camwa.2018.07.033)  
   *Anderson acceleration of coupled flow and mechanics iterations, including non-contractive fixed-point maps.*
 
+- **Spiegelman, M., May, D. A., & Wilson, C. R. (2016)**. On the solvability of incompressible Stokes with viscoplastic rheologies in geodynamics. *Geochemistry, Geophysics, Geosystems*, 17(6), 2213-2238.  
+  [https://doi.org/10.1002/2015GC006228](https://doi.org/10.1002/2015GC006228)  
+  *Stalled Picard iterations and failed Newton iterations for pressure-dependent yielding, and the uniqueness of a viscoplastic layer in simple shear (Appendix C).*
+
+- **Rudi, J., Shih, Y.-H., & Stadler, G. (2020)**. Advanced Newton methods for geodynamical models of Stokes flow with viscoplastic rheologies. *Geochemistry, Geophysics, Geosystems*, 21(9), e2020GC009059.  
+  [https://doi.org/10.1029/2020GC009059](https://doi.org/10.1029/2020GC009059)  
+  *Uniqueness of solutions with and without a viscous part of the yield law, from the minimum of an energy functional.*
+
 ---
 
 ## Porosity, Cold Pressing, and Sintering

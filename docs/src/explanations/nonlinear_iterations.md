@@ -289,6 +289,7 @@ It is not the factor by which every error grows.
 - The joint solve needs pore water, `poroelasticity.hydrofracture = true`, `solver.anderson_depth > 0`, `poroelasticity.theta_frac = 1.0` and a direct linear solver.
 - When the equations have several solutions, the solve returns the first one that it reaches.
   Different start passes can lead to different solutions, and the accepted one can be unstable.
+  The first note below gives the size of the differences in 1 time step.
 - A yielding node whose viscosity without yielding is above `solver.etamax` cannot return to that viscosity inside the joint solve; `solver.etamax` is its highest value.
   The ordinary pass rejects the result if the stress there is too far below the yield stress for the yield limit.
 - The starts do not reach every solution.
@@ -296,6 +297,27 @@ It is not the factor by which every error grows.
 - A solve that fails with all starts costs up to 22 tries of 25 iterations each with the default number of further starts.
 - The solve removes failures of the iteration only.
   A state without a solution still fails, for example if nodes at `solver.etamin` keep a stress so far above their yield stress that `YERRNOD` stays above `solver.yerrmax`.
+
+!!! note "Several solutions in one failed time step"
+    A body with a radius of 50 km on 65 by 65 nodes had a peak temperature of 906 K when a joint solve failed with all its 22 tries.
+    The time step was 3914 yr.
+    A separate test then made 192 further tries, from 96 stored passes and with up to 100 iterations each.
+    The ordinary pass accepted 10 of the end states, and these are 9 different solutions.
+    Between 2 of these solutions the logarithm of the viscosity differs by more than 0.1 at 1 to 9 of the 4225 nodes.
+    The largest difference at a single node is a factor of 1.4 to 51 in viscosity, depending on the pair.
+    The run itself used none of them: it repeated the step with a smaller one.
+
+    How the choice between these 9 solutions changes the later temperature was not measured.
+    Two other checks are the nearest ones:
+    - Four runs start from 4 solutions of another time step. Up to 910 K their mean temperatures differ from the reference run by at most 0.139 K ([Yielding and Fracture Solve](../validation/yield_fracture_solve.md)).
+    - One time step of 601 yr was repeated 5 times with a relative noise of $10^{-12}$ on the marker temperatures. The peak temperatures are the same, and the largest pore pressures agree within 5 parts in $10^5$.
+
+!!! note "Published results for viscoplastic flow"
+    Failed iterations and solutions that are not unique are known from models of viscoplastic Stokes flow without pore fluid.
+    With a yield stress that depends on the dynamic pressure, Newton iterations often fail, because the matrix of derivatives becomes singular ([Spiegelman et al., 2016](../reference/bibliography.md#Numerical-Methods-for-Nonlinear-Iterations)).
+    The same work shows that a purely plastic layer in simple shear with a constant yield stress has infinitely many solutions, and that a viscous part in the law makes the solution unique.
+    For a yield stress that does not depend on the dynamic pressure, a lower limit on the viscosity makes the solution unique; without it the solution is not necessarily unique ([Rudi et al., 2020](../reference/bibliography.md#Numerical-Methods-for-Nonlinear-Iterations)).
+    These models have no fractured faces, so they do not explain the 9 solutions above.
 
 **Where this is checked.** [Yielding and Fracture Solve](../validation/yield_fracture_solve.md) compares the solve with exact solutions.
 `test/test_joint_yield_fracture.jl` checks the derivatives, the rollback and the pass matrix.
