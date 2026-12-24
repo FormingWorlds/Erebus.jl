@@ -1080,6 +1080,7 @@
         "numerics/stokes_darcy.jl",
         "numerics/thermal.jl",
         "numerics/timestep.jl",
+        "physics/boiling.jl",
         "physics/core_dynamics.jl",
         "physics/disk_venting.jl",
         "physics/dissipation.jl",

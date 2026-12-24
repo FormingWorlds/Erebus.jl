@@ -73,6 +73,14 @@ const M_SO2 = M_S + 2.0 * M_O
 const M_FeS = M_Fe + M_S
 const M_FeO = M_Fe + M_O
 const M_SILICATE_MEAN = 0.060
+# water at the triple point and at the critical point (IAPWS SR1-86(1992), section 2 and Table 1)
+const T_TRIPLE_WATER = 273.16  # [K]
+const P_TRIPLE_WATER = 611.657  # [Pa]
+const T_CRITICAL_WATER = 647.096  # [K]
+const P_CRITICAL_WATER = 22.064e6  # [Pa]
+const RHO_CRITICAL_WATER = 322.0  # [kg/m³]
+# lowest steam pressure for which water boils (at 275 K) only after its ice is gone [Pa]
+const P_BOILING_MIN = 700.0
 # scaled pressure    
 # pressure scaling coefficient (eqn 7.19-7.21 in Gerya(2019))
 # const Kcont = 2.0 * 1.0e15 * inv(dx+dy)

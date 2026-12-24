@@ -426,6 +426,9 @@ end
 """
 Silicate hydration and dehydration thermochemical reaction parameters.
 
+`delta_H_liquid` is the heat of the reaction per mol of water when the water is liquid
+[J/mol]; `NaN` means that the file does not give it. `[boiling]` needs it.
+
 $(FIELDS)
 """
 Base.@kwdef struct ReactionConfig
@@ -437,6 +440,7 @@ Base.@kwdef struct ReactionConfig
     dtreaction_hydration::Float64 = 1.0e10
     dtreaction_dehydration::Float64 = 1.0e8
     delta_H::Float64 = 40_000.0
+    delta_H_liquid::Float64 = NaN
     delta_S::Float64 = 60.0
     equilibrium_mode::Symbol = :univariant
     dT_dehydration::Float64 = 10.0
@@ -1489,6 +1493,21 @@ Base.@kwdef struct PorosityConfig
 end
 
 """
+Boiling of pore water: the pressure that sets the boiling point.
+
+- `:off`: pore water stays liquid at every temperature.
+- `:rock_pressure`: water boils at the weight of the rock above it plus the surface pressure.
+- `:fixed_pressure`: water boils at `pressure` [Pa] in the whole body, as in rock with open
+  pores.
+
+$(FIELDS)
+"""
+Base.@kwdef struct BoilingConfig
+    mode::Symbol = :off
+    pressure::Float64 = 1.0e3
+end
+
+"""
 Top-level simulation configuration struct containing all parameter groups.
 
 $(FIELDS)
@@ -1501,6 +1520,7 @@ Base.@kwdef struct SimulationConfig
     poroelasticity::PoroelasticConfig = PoroelasticConfig()
     thermodynamics::ThermalConfig = ThermalConfig()
     reaction::ReactionConfig = ReactionConfig()
+    boiling::BoilingConfig = BoilingConfig()
     materials::MaterialConfig = MaterialConfig()
     output::OutputConfig = OutputConfig()
     disk::DiskConfig = DiskConfig()
@@ -3032,7 +3052,56 @@ function validate_config(cfg::SimulationConfig)
     )
     _validate_spherical_flow(cfg)
     _validate_porosity_config(cfg; validate_cf=false)
+    _validate_boiling_config(cfg)
 
+    return nothing
+end
+
+"""
+Validate the `[boiling]` section and the heat of the reaction with liquid water.
+
+# Arguments
+- `cfg`: simulation configuration.
+
+# Returns
+- `nothing`
+
+# Throws
+- `ArgumentError`: unknown `boiling.mode`; `boiling.pressure` outside `[P_BOILING_MIN,
+  P_CRITICAL_WATER)`; `reaction.delta_H_liquid` given but not positive and finite. With
+  boiling on also: `reaction.delta_H_liquid` left out or not below `reaction.delta_H`, or
+  `geometry.psurface` outside the range of `boiling.pressure` in the mode `:rock_pressure`.
+"""
+function _validate_boiling_config(cfg::SimulationConfig)
+    b = cfg.boiling
+    b.mode in (:off, :rock_pressure, :fixed_pressure) || throw(
+        ArgumentError(
+            "boiling.mode must be :off, :rock_pressure or :fixed_pressure, got :$(b.mode)",
+        ),
+    )
+    check_steam_pressure(p, name) =
+        P_BOILING_MIN <= p < P_CRITICAL_WATER || throw(
+            ArgumentError(
+                "$name must be at least $P_BOILING_MIN Pa and below $P_CRITICAL_WATER Pa, got $p",
+            ),
+        )
+    check_steam_pressure(b.pressure, "boiling.pressure")
+    dH_liquid = cfg.reaction.delta_H_liquid
+    isnan(dH_liquid) || @check_positive_finite dH_liquid "reaction.delta_H_liquid"
+    b.mode === :off && return nothing
+
+    isnan(dH_liquid) && throw(
+        ArgumentError(
+            "boiling.mode = :$(b.mode) needs reaction.delta_H_liquid, the heat of the reaction with liquid water [J/mol]; it has no default",
+        ),
+    )
+    dH_liquid < cfg.reaction.delta_H || throw(
+        ArgumentError(
+            "with boiling on, reaction.delta_H is the heat of the reaction with steam and must be larger than reaction.delta_H_liquid ($dH_liquid J/mol), got $(cfg.reaction.delta_H)",
+        ),
+    )
+    b.mode === :rock_pressure &&
+        check_steam_pressure(cfg.geometry.psurface, "geometry.psurface")
     return nothing
 end
 
@@ -3560,7 +3629,13 @@ function _dict_to_struct(::Type{T}, d::Dict{String,Any}, defaults::T) where {T}
         ftype = fieldtype(T, fname)
         if haskey(d, sname)
             val = d[sname]
-            if ftype <: SVector
+            if val isa Bool && ftype <: Real && ftype !== Bool
+                throw(
+                    ArgumentError(
+                        "Field '$sname' in [$(nameof(T))] needs a number, got $val"
+                    ),
+                )
+            elseif ftype <: SVector
                 expected_len = length(ftype)
                 if !(val isa AbstractVector) || length(val) != expected_len
                     throw(
@@ -3614,6 +3689,7 @@ const VALID_SECTIONS = (
     "poroelasticity",
     "thermodynamics",
     "reaction",
+    "boiling",
     "materials",
     "output",
     "disk",
@@ -3878,6 +3954,11 @@ function load_config(source::AbstractString)::SimulationConfig
     else
         def.reaction
     end
+    boil = if haskey(parsed, "boiling")
+        _dict_to_struct(BoilingConfig, parsed["boiling"], def.boiling)
+    else
+        def.boiling
+    end
     mat = if haskey(parsed, "materials")
         _dict_to_struct(MaterialConfig, parsed["materials"], def.materials)
     else
@@ -3990,6 +4071,7 @@ function load_config(source::AbstractString)::SimulationConfig
         poroelasticity=poro,
         thermodynamics=therm,
         reaction=react,
+        boiling=boil,
         materials=mat,
         output=out,
         disk=dsk,
@@ -4054,6 +4136,7 @@ function config_to_dict(cfg::SimulationConfig)::Dict{String,Any}
         "poroelasticity" => _struct_to_dict(cfg.poroelasticity),
         "thermodynamics" => _struct_to_dict(cfg.thermodynamics),
         "reaction" => _struct_to_dict(cfg.reaction),
+        "boiling" => _struct_to_dict(cfg.boiling),
         "materials" => _struct_to_dict(cfg.materials),
         "output" => _struct_to_dict(cfg.output),
         "disk" => _struct_to_dict(cfg.disk),

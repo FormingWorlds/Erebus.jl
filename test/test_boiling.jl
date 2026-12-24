@@ -83,21 +83,21 @@ end
             @test isapprox(Erebus.boiling_temperature(p), T; rtol=0, atol=dT)
         end
         # Wrong laws: boiling at 373 K at each pressure, and a constant heat of boiling
-        @test abs(Erebus.boiling_temperature(1.0e6) - 373.1243) > 79.0
+        @test !isapprox(Erebus.boiling_temperature(1.0e6), 373.1243; atol=79.0)
         constant_heat(T) = 101325.0 * exp(2.2567e6 / 461.52 * (1 / 373.1243 - 1 / T))
-        @test abs(constant_heat(600.0) / 0.123443146e8 - 1) > 0.05
+        @test !isapprox(constant_heat(600.0), 0.123443146e8; rtol=0.05)
     end
 
     @testset "Boiling temperature inverts the vapour pressure" begin
         p_triple, p_crit = 611.657, 22.064e6
-        ends = [p_triple * (1 + 1e-9), 700.0, 1.0e3, prevfloat(p_crit), p_crit * (1 - 1e-9)]
+        ends = [611.6571, 700.0, 1.0e3, prevfloat(p_crit), p_crit * (1 - 1e-9)]
         p = sort!(
-            vcat(ends, exp.(range(log(p_triple), log(p_crit * (1 - 1e-6)); length=4001)))
+            vcat(ends, exp.(range(log(611.6571), log(p_crit * (1 - 1e-6)); length=4001)))
         )
         T = Erebus.boiling_temperature.(p)
         @test all(diff(T) .>= 0.0)
         @test all(273.16 .<= T .<= 647.096)
-        @test maximum(abs.(Erebus.water_vapour_pressure.(T) ./ p .- 1)) < 1e-10
+        @test maximum(abs.(Erebus.water_vapour_pressure.(T) ./ p .- 1)) < 1e-12
         @test isapprox(Erebus.boiling_temperature(101325), 373.1243; rtol=0, atol=5e-5)
         @test isapprox(Erebus.boiling_temperature(p_triple), 273.16; rtol=0, atol=1e-6)
     end
@@ -109,8 +109,14 @@ end
         T = range(273.16, 647.096; length=2001)
         L = Erebus.heat_of_boiling.(T)
         @test all(diff(L) .< 0.0)
-        @test 2.3e6 < Erebus.heat_of_boiling(354.47) < 2.31e6
         @test iszero(L[end])
+    end
+
+    @testset "Boiling point and heat quoted in the documentation" begin
+        for (p, T_b, L) in ((1.0e3, 280.0, 2.48e6), (1.7e6, 477.0, 1.92e6))
+            @test isapprox(Erebus.boiling_temperature(p), T_b; rtol=0, atol=0.5)
+            @test isapprox(Erebus.heat_of_boiling(T_b), L; rtol=0, atol=0.005e6)
+        end
     end
 
     @testset "Slope is the derivative of the vapour pressure" begin
@@ -123,7 +129,7 @@ end
                 ) / (2h)
             slope = Erebus.water_vapour_pressure_slope(T)
             @test isapprox(slope, central; rtol=1e-7)
-            @test abs(slope * T / Erebus.water_vapour_pressure(T) - 1) > 1.0
+            @test !isapprox(slope, Erebus.water_vapour_pressure(T) / T; rtol=0.5)
         end
     end
 
@@ -208,7 +214,7 @@ end
         rng = Xoshiro(20261225)
         p = 10.0 .^ (12 .* rand(rng, 200) .- 2)
         loads = [refusal(boiling_toml(; pressure=string(x))) === nothing for x in p]
-        @test loads == [700.0 <= x < 22.064e6 for x in p]
+        @test isequal(loads, [700.0 <= x < 22.064e6 for x in p])
         @test 20 < count(loads) < 180
     end
 

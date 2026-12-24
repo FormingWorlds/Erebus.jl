@@ -602,6 +602,20 @@ function _check_init_direct_solver(cfg::SimulationConfig)::Nothing
 end
 
 """
+Stop a run that asks for boiling of pore water, which the heat and flow solve does not have.
+
+Throws an `ArgumentError` when `boiling.mode` is not `:off` or `reaction.delta_H_liquid` is given.
+"""
+function _check_boiling_available(cfg::SimulationConfig)::Nothing
+    cfg.boiling.mode === :off && isnan(cfg.reaction.delta_H_liquid) && return nothing
+    return throw(
+        ArgumentError(
+            "the heat and flow solve does not boil pore water: a run needs boiling.mode = \"off\" and no reaction.delta_H_liquid",
+        ),
+    )
+end
+
+"""
 Initialize simulation state, coordinates, workspaces, and telemetry stream.
 
 $(SIGNATURES)
@@ -628,6 +642,7 @@ function init_simulation(
     end
     _validate_spherical_flow(cfg)
     _validate_porosity_config(cfg)
+    _check_boiling_available(cfg)
     _check_init_direct_solver(cfg)
     coords, formatted_output_path = setup_simulation_grid_and_coords(
         cfg; output_path=output_path
