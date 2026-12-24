@@ -451,7 +451,7 @@ These simplifications apply to both `Erebus.jl` and `solve_hydrous_sphere` in th
 <!-- VALIDATION_RECORD_START: ice_hydration -->
 ```
 
-**Validation record**: `benchmarks/records/ice_hydration.toml` (Source commit `dba9c805`, config SHA-256 `15d6a74c848c`)
+**Validation record**: `benchmarks/records/ice_hydration.toml` (Source commit `2b06eaa7`, config SHA-256 `15d6a74c848c`)
 
 | Case | Metric | Grid `Nx` | Measured | Reference | Tolerance | Units | Status |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -461,8 +461,8 @@ These simplifications apply to both `Erebus.jl` and `solve_hydrous_sphere` in th
 | `hydrous_r50_t1.15_phi0.35` | Duration spent on the 773 K univariant serpentine dehydration plateau against 1-D (Nx=65) | 65 | `5.1000e+05` | `5.5800e+05` | `atol=6.00e+04, rtol=0.00e+00` | yr | **PASS** |
 | `hydrous_r50_t1.15_phi0.35` | Radius of the inner dehydrated core (T > 760 K, X_W < 0.25) against 1-D (Nx=65) | 65 | `4.1250e+04` | `4.1812e+04` | `atol=2.34e+03, rtol=0.00e+00` | m | **PASS** |
 | `hydrous_r50_t1.15_phi0.35` | Outer radius of the hydrated serpentine mantle (X_W > 0.25) against 1-D (Nx=65) | 65 | `4.9375e+04` | `4.9594e+04` | `atol=2.34e+03, rtol=0.00e+00` | m | **PASS** |
-| `hydrous_r50_t1.15_phi0.35` | Relative stoichiometric 3-D H2O inventory drift under constant marker mass (Nx=65) | 65 | `2.6073e-06` | `0.0000e+00` | `<= 2.50e-04` | dimensionless | **PASS** |
-| `hydrous_r50_t1.15_phi0.35` | Scaled discrete temperature-plus-ice-enthalpy residual of the final thermal step (Nx=65) | 65 | `1.8464e-04` | `0.0000e+00` | `<= 1.00e-03` | dimensionless | **PASS** |
+| `hydrous_r50_t1.15_phi0.35` | Relative stoichiometric 3-D H2O inventory drift under constant marker mass (Nx=65) | 65 | `2.6063e-06` | `0.0000e+00` | `<= 2.50e-04` | dimensionless | **PASS** |
+| `hydrous_r50_t1.15_phi0.35` | Scaled discrete temperature-plus-ice-enthalpy residual of the final thermal step (Nx=65) | 65 | `1.8476e-04` | `0.0000e+00` | `<= 1.00e-03` | dimensionless | **PASS** |
 | `hydrous_r50_t1.15_phi0.35` | Relative cumulative temperature-plus-ice-enthalpy residual of the 1-D spherical reference | 1D | `1.8264e-06` | `0.0000e+00` | `<= 2.00e-03` | dimensionless | **PASS** |
 
 ```@raw html
