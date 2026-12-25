@@ -4064,13 +4064,7 @@ function _evaluate_coupled_hf_pass!(
         isfinite(ws.YERRNOD[iplast]) &&
         isfinite(merit)
     return (;
-        res.adjustment_ok,
-        res.aphimax,
-        res.n_flips_iter,
-        res.vent_open,
-        dlnR,
-        merit,
-        valid,
+        res.adjustment_ok, res.aphimax, res.n_flips_iter, res.vent_open, dlnR, merit, valid
     )
 end
 
