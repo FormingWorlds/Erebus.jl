@@ -282,10 +282,13 @@ _mean(x) = sum(x) / length(x)
         V_rock0 = V_solid(XWsolidm0[1]) / (1.0 - phim[1])
         V_rock1 = V_solid(XWsolidm[1]) / (1.0 - phinewm[1])
         dV_solid = V_solid(XWsolidm[1]) - V_solid(XWsolidm0[1])
-        @test isapprox(maximum(DMP), dV_solid / V_rock1 / dt; rtol=1e-11)
+        # The volumes are exact to a few rounding errors of 1 rock volume
+        @test isapprox(maximum(DMP), dV_solid / V_rock1 / dt; atol=8.0 * eps() / dt)
         @test isapprox(min_dqpf, gamma_mass_ref / 1000.0; rtol=1e-12)
         @test isapprox(
-            maximum(DMP) + min_dqpf, (V_rock1 - V_rock0) / V_rock1 / dt; rtol=1e-10
+            maximum(DMP) + min_dqpf,
+            (V_rock1 - V_rock0) / V_rock1 / dt;
+            atol=8.0 * eps() / dt,
         )
 
         delta_m_mineral_water = sum(
@@ -438,10 +441,13 @@ _mean(x) = sum(x) / length(x)
         V_rock0 = V_solid(XWsolidm0[1]) / (1.0 - phim[1])
         V_rock1 = V_solid(XWsolidm[1]) / (1.0 - phinewm[1])
         dV_solid = V_solid(XWsolidm[1]) - V_solid(XWsolidm0[1])
-        @test isapprox(minimum(DMP), dV_solid / V_rock1 / dt; rtol=1e-11)
+        # The volumes are exact to a few rounding errors of 1 rock volume
+        @test isapprox(minimum(DMP), dV_solid / V_rock1 / dt; atol=8.0 * eps() / dt)
         @test isapprox(max_dqpf, gamma_mass_deh / 1000.0; rtol=1e-12)
         @test isapprox(
-            minimum(DMP) + max_dqpf, (V_rock1 - V_rock0) / V_rock1 / dt; rtol=1e-10
+            minimum(DMP) + max_dqpf,
+            (V_rock1 - V_rock0) / V_rock1 / dt;
+            atol=8.0 * eps() / dt,
         )
         delta_m_mineral_water = sum(
             begin
