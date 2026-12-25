@@ -1218,7 +1218,8 @@ using TOML
             st.markers.core.tkm .= 380.0
             st.markers.core.phim .= 0.35
             # The rock conducts with its metal first; the water then multiplies this value
-            k_lat = Erebus.ktotal(Erebus.ktotal(3.0, 40.0, 0.20), 50.0, 0.35)
+            share = Erebus.present_metal_share(0.20, st.markers.core.XWsolidm[m_idx])
+            k_lat = Erebus.ktotal(Erebus.ktotal(3.0, 40.0, share), 50.0, 0.35)
             k_target = apply_hydrothermal_convection_closure(
                 k_lat,
                 380.0,
@@ -1405,8 +1406,10 @@ using TOML
                 k_hydro_m=kh_st,
                 phim0_val=cfg_iso.thermodynamics.phim0,
             )
+            # This call holds no metal
+            k_bare = Erebus.ktotal(3.0, 50.0, 0.35)
             k_hydro_1750 = apply_hydrothermal_convection_closure(
-                k_lat,
+                k_bare,
                 1750.0,
                 0.35,
                 1;
@@ -1421,7 +1424,7 @@ using TOML
                 ),
                 phim0=cfg_iso.thermodynamics.phim0,
             )
-            @test isapprox(kh_st[1], k_hydro_1750 / k_lat; rtol=1.0e-12)
+            @test isapprox(kh_st[1], k_hydro_1750 / k_bare; rtol=1.0e-12)
             @test ktot_st[1] >= k_hydro_1750
             @test !isapprox(ktot_st[1], k_hydro_1750; rtol=1.0e-2)
 

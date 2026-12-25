@@ -190,24 +190,31 @@ end
     @test isapprox(two, one; rtol=1.0e-10)
 end
 
-@testset "A file of rock without metal does not start a run with metal" begin
+@testset "A forced restart can add metal to a file of rock without metal" begin
     mktempdir() do dir
-        cfg = RMV.small_body_config(; X0=0.3, phi0=0.2)
-        s = RMV.body_state(cfg)
-        path = Erebus.save_state(joinpath(dir, "bare.jld2"), s.state, s.coords, cfg)
-        with_metal = RMV.metal_body_config(; x=0.2, X0=0.3, phi0=0.2)
-        load(current) = Erebus.load_simulation_state(
-            path; current_cfg=current, force_restart_config=true
-        )
-        @test_throws Erebus.CheckpointError load(with_metal)
-        message = try
-            load(with_metal)
-        catch err
-            sprint(showerror, err)
+        bare = RMV.small_body_config(; X0=0.3, phi0=0.2)
+        s = RMV.body_state(bare)
+        path = Erebus.save_state(joinpath(dir, "bare.jld2"), s.state, s.coords, bare)
+        function load(x)
+            cfg = RMV.metal_body_config(; x, X0=0.3, phi0=0.2)
+            return Erebus.load_simulation_state(
+                path; current_cfg=cfg, force_restart_config=true
+            )
         end
-        @test occursin("metal", message)
-        state, _, _ = load(RMV.metal_body_config(; x=0.0, X0=0.3, phi0=0.2))
-        @test all(iszero, state.markers.groups.metal.Xfe_bulk)
+        state, coords, _ = load(0.2)
+        core, before = state.markers.core, s.state.markers.core
+        rock = findall(m -> core.tm[m] < 3 && core.w3d_m[m] > 0.0, eachindex(core.tm))
+        # The marker holds the parts of rock with 20 % of metal in its old volume
+        p = RMV.parts(0.2, 0.3, 0.2)
+        rocks = Erebus.marker_area(coords) .* core.w3d_m[rock] ./ p.total
+        @test isapprox(core.n_rock_m[rock], p.n .* rocks; rtol=1.0e-9)
+        @test isapprox(core.v_metal_m[rock], p.metal .* rocks; rtol=1.0e-9)
+        @test isapprox(core.phim[rock], before.phim[rock]; rtol=1.0e-14)
+        @test isnan(state.accumulators.water_budget.now)
+        # A metal share of 0 leaves the amounts of the file
+        state, _, _ = load(0.0)
+        @test isequal(state.markers.core.n_rock_m, before.n_rock_m)
+        @test all(iszero, state.markers.core.v_metal_m)
     end
 end
 

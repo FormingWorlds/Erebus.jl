@@ -1006,7 +1006,6 @@ function restore_checkpoint_markers(data, core::CoreGroup, effective_cfg::Simula
             if v !== nothing
                 push!(metal_vals, v)
             elseif k === :Xfe_bulk
-                _reject_new_metal(core, effective_cfg)
                 bulk_init = zeros(Float64, marknum)
                 for m in 1:marknum
                     if core.tm[m] < 3
@@ -1298,30 +1297,37 @@ function _restore_core_markers(path, data, cfg::SimulationConfig)
 end
 
 """
-Stop a restart that would add metal to the rock of a file without metal.
+Give rock without metal the metal share of a forced restart that switches metal on.
 
-The file holds the amount of silicate of rock without metal, so a metal share from the
-configuration would not agree with it.
+$(SIGNATURES)
+
+Each marker keeps the volume of its solid, its porosity and its hydrated fraction. The metal takes
+the place of a part of the silicate with its bound water, so the water sums start again.
 
 # Arguments
-- `core`: core marker arrays of the file
-- `cfg`: effective `SimulationConfig`
+- `core`: core marker arrays of the file; `n_rock_m` and `v_metal_m` change in place
+- `accumulators`: sums of the run; `water_budget` changes in place
+- `Xfe_bulk`: new volume of metal over the volume of metal and dry silicate [-]
 
 # Returns
 - `nothing`
 
 # Throws
-- `CheckpointError`: if the file holds rock and `coreformation.Xfe_bulk` is above 0
+- `DomainError`: if a metal share is not in [0, 1]
 """
-function _reject_new_metal(core::CoreGroup, cfg::SimulationConfig)::Nothing
-    x = cfg.coreformation.Xfe_bulk
-    (iszero(x) || !any(<(3), core.tm)) && return nothing
-    return throw(
-        CheckpointError(
-            "The checkpoint holds rock without metal, but the configuration gives the rock " *
-            "a metal share (coreformation.Xfe_bulk = $x). Start a new run, or set the share to 0",
-        ),
-    )
+function _add_metal_to_rock!(
+    core::CoreGroup, accumulators::SimulationAccumulators, Xfe_bulk::AbstractVector{Float64}
+)::Nothing
+    @inbounds for m in eachindex(core.tm)
+        core.tm[m] < 3 || continue
+        a_metal = metal_molar_volume(Xfe_bulk[m])
+        X = core.XWsolidm[m]
+        solid = solid_rock_volume(core.n_rock_m[m], X, core.v_metal_m[m])
+        n = solid / solid_rock_volume(1.0, X, a_metal)
+        core.n_rock_m[m], core.v_metal_m[m] = n, n * a_metal
+    end
+    accumulators.water_budget = zero_water_budget()
+    return nothing
 end
 
 """
@@ -1697,6 +1703,10 @@ function load_simulation_state(
         xcenter=accumulators.xcenter,
         ycenter=accumulators.ycenter,
     )
+    x_metal = marker_metal_share(markers)
+    if x_metal !== nothing && !haskey(data, "Xfe_bulk") && any(>(0.0), x_metal)
+        _add_metal_to_rock!(core, accumulators, x_metal)
+    end
 
     atm = _restore_atmosphere_state(data)
 

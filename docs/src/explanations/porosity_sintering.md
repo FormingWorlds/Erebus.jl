@@ -199,7 +199,7 @@ Metal stays in place while the dry porosity $\phi_d$ is $10^{-3}$ or more ([Neum
 !!! details "Files of runs with metal"
     A checkpoint holds the volume of metal of each marker (`v_metal_m`).
     A file without this field loads only if its rock has no metal; else the load stops with a `CheckpointError`, because the amount of metal is not known.
-    A file of rock without metal does not start a run with metal, because its rock holds only silicate.
+    A forced restart that switches metal on for a file without metal gives each marker the share `Xfe_bulk` at the same volume of solid, and the water sums start again.
 
 **Known limit.** `coreformation.k_metal` is a constant.
 For the metal of H chondrites at 300 K, [Henke et al. (2016)](../reference/bibliography.md#Porosity,-Cold-Pressing,-and-Sintering) use $29.4\;\text{W/(m}\cdot\text{K)}$ in place of $40$, which gives $6$ percent less for the solid.

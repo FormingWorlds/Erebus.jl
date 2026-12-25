@@ -1669,8 +1669,8 @@ _mean(x) = sum(x) / length(x)
             RV = parcel_density(cfg_hyd, xw1, phi1) / parcel_density(cfg_hyd, xw0, phi0)
             # Parcel power per initial reference volume V0 = V1 * RV must be conserved
             @test isapprox(hr1 / RV, hr0; rtol=1e-13)
-            # Independent wrong-formula oracle (reaction.active = false omits f_D: +45.96% inflation)
-            cfg_no_fD = SimulationConfig(;
+            # Rock with metal holds its hydrated silicate also when no reaction runs
+            cfg_still = SimulationConfig(;
                 grid=cfg_hyd.grid,
                 geometry=cfg_hyd.geometry,
                 solver=cfg_hyd.solver,
@@ -1679,11 +1679,17 @@ _mean(x) = sum(x) / length(x)
                 reaction=ReactionConfig(; active=false),
                 output=cfg_hyd.output,
             )
-            hr_vec_save = copy(core.hrtotalm)
-            Erebus.radiogenic_heating!(st, crd, cfg_no_fD)
-            hr1_unscaled = core.hrtotalm[m_rock]
-            core.hrtotalm .= hr_vec_save
-            @test 1.45 < (hr1_unscaled / RV) / hr0 < 1.47
+            Erebus.radiogenic_heating!(st, crd, cfg_still)
+            hr1_still = core.hrtotalm[m_rock]
+            @test isapprox(hr1_still, hr1; rtol=1e-13)
+            # Heat of dry silicate in the same volume: the solid grows by this factor when it hydrates
+            core.XWsolidm0 .= 0.0
+            Erebus.radiogenic_heating!(st, crd, cfg_hyd)
+            x = cfg_hyd.coreformation.Xfe_bulk
+            growth = x + (1.0 - x) * (1.0 + xw1 * (Erebus.VWˢ / Erebus.VDˢ - 1.0))
+            @test isapprox(core.hrtotalm[m_rock] / hr1, growth; rtol=1e-12)
+            @test 1.36 < growth < 1.38
+            core.XWsolidm0 .= core.XWsolidm
 
             # Pre-eutectic hydration with coreformation active also conserves 60Fe parcel power
             cfg_met = SimulationConfig(;
