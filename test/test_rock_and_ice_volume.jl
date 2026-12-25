@@ -341,6 +341,7 @@ end
     ("the next cell replaces half of it with liquid water", 0.5, 276.0, 1, 0.0),
     ("the flow takes water to the next cell", -0.5, 274.0, 1, 0.0),
     ("half of it replaced from rock that melts in this step", 0.5, 272.8, 2, 0.5),
+    ("more ice flows in than the vent takes", 3.0, 170.0, 2, 0.0),
 )
     s = RIV.vent_state(x -> 274.0)
     (; state, coords, cfg, ws) = s
@@ -351,7 +352,9 @@ end
     y(k) = coords.yp[k[1]] - geo.ycenter
     # 1 open vent on the right side, and a flow that brings `share` of its water from `cells` away
     k = argmax(k -> (x(k) > abs(y(k))) * g.S_vent_grid[k], CartesianIndices(g.S_vent_grid))
-    core.tkm[rock[core.xm[rock] .< coords.xp[k[2]]]] .= T_from
+    # From the next cell, the markers between the 2 cells hold both temperatures
+    edge = coords.xp[k[2]] - (2 - cells) * coords.dx / 2
+    core.tkm[rock[core.xm[rock] .< edge]] .= T_from
     Erebus._set_vent_water!(hm, state, coords, cfg)
     Erebus._set_solved_venting_rate!(state, coords, cfg, hm)
     S = g.S_vent_grid[k]
@@ -375,6 +378,8 @@ end
         xcenter=geo.xcenter,
         ycenter=geo.ycenter,
     )
+    # The cell stands for a ring around the centre
+    @test isapprox(cell, 2.0 * hypot(x(k), y(k)) * coords.dx * coords.dy; rtol=0.02)
     vented0 = state.accumulators.M_vent_total
     Erebus.vent_and_degas!(
         state, coords, cfg; liquid_m=hm.liquid_m, phi_before_melt=nothing
@@ -388,7 +393,9 @@ end
         @test isapprox(core.tkm[rock], T0; rtol=1.0e-12)
     else
         # The body loses the heat of fusion of the vented water and no other heat
-        gain = sum(riv_heat_gain(core, m, T, V) for (m, T, V) in zip(rock, T0, V0))
+        # Ice above the vented water stays ice, so there the pores at the end count
+        pores = share > 2.0 ? [riv_pores(core, m) for m in rock] : V0
+        gain = sum(riv_heat_gain(core, m, T, V) for (m, T, V) in zip(rock, T0, pores))
         @test isapprox(gain, -vented; rtol=1.0e-9)
         far = abs.(core.xm[rock] .- coords.xp[k[2]]) .> coords.dx
         @test isapprox(core.tkm[rock][far], T0[far]; rtol=1.0e-12)
@@ -447,7 +454,7 @@ end
     flux(1.0, 0.0, 0.0, 0.0)
     stays = loss()
     @test isapprox(stays.inflow[i, j], -stays.flow[i, j]; rtol=1.0e-12)
-    @test 1.0e-3 < stays.inflow[i, j] < 1.0e-2
+    @test isapprox(stays.inflow[i, j], 1.0e-3 / RIV.DRAIN_POROSITY; rtol=0.1)
     # Water that a cell passes on is a part of its inflow, but the cell does not gain it
     flux(1.0, -1.0, 0.0, 0.0)
     passes = loss()
@@ -455,6 +462,52 @@ end
     @test isapprox(passes.flow[i, j], 0.0; atol=1.0e-15)
     flux(0.0, 0.0, 0.0, 0.0)
     @test iszero(arrives())
+    # Ice flows into a cell from the west, and less liquid water into its east neighbour
+    core.tkm[rock] .= ifelse.(west, 170.0, 300.0)
+    flux(3.0, 0.0, 0.0, 0.0)
+    g.qyD[i - 1, j + 1] = 1.0
+    inflow = loss().inflow
+    # The marker between the 2 cells takes the mean, weighted with the inflow
+    m = argmin(
+        m -> hypot(core.xm[m] - coords.xvx[j], core.ym[m] - coords.yp[i]),
+        findall(<(3), core.tm),
+    )
+    a = (core.xm[m] - coords.xp[j]) / coords.dx
+    ice_part, all_parts = (1.0 - a) * inflow[i, j],
+    sum((1.0 - a, a) .* inflow[i, j:(j + 1)])
+    @test 0.3 < ice_part / all_parts < 0.95
+    volume, phi = riv_pores(core, m) / core.phim[m], core.phim[m]
+    water = map((vented_own_m=0.0, vented_flow_m=1.0e-3)) do share
+        return [Float64(n == m) * share * volume for n in eachindex(core.tm)]
+    end
+    ice = Erebus.pore_ice_melting(state.markers, cfg)
+    Erebus._melt_vented_ice!(state, water, inflow, coords, cfg, ice; T_disk=170.0)
+    capacity = (1.0 - phi) * RIV.C_SOLID + phi * RIV.C_WATER
+    cooling = 1.0e-3 * RIV.ICE_HEAT / capacity * ice_part / all_parts
+    @test isapprox(300.0 - core.tkm[m], cooling; rtol=1.0e-9)
+end
+
+@testset "The inflow of a cell is the inward part of its Darcy flow" begin
+    grid = Erebus.GridConfig(; xsize=20.0e3, ysize=20.0e3, Nx=21, Ny=11)
+    coords = Erebus.GridCoordinates(grid; xcenter=1.0e4, ycenter=1.0e4)
+    @test isapprox(coords.dy, 2.0 * coords.dx; rtol=1.0e-12)
+    qx = [sin(3.0 * i + 5.0 * j) for i in 1:(coords.Ny1), j in 1:(coords.Nx1)]
+    qy = [cos(7.0 * i + 2.0 * j) for i in 1:(coords.Ny1), j in 1:(coords.Nx1)]
+    for spherical in (false, true), (i, j) in ((2, 2), (4, 7), (8, 15))
+        inflows(qx, qy) =
+            Erebus._face_inflows(qx, qy, i, j, coords, spherical, 1.0e4, 1.0e4)
+        divq = Erebus._darcy_divergence(qx, qy, i, j, coords, spherical, 1.0e4, 1.0e4)
+        net = sum(inflows(qx, qy)) - sum(inflows(-qx, -qy))
+        @test isapprox(net, -divq; rtol=1.0e-11)
+        # Water flows in through all 4 faces, in a sphere in proportion to their radius
+        qx[i, j - 1], qx[i, j], qy[i - 1, j], qy[i, j] = 1.0, -2.0, 3.0, -4.0
+        X, Y = coords.xp[j] - 1.0e4, coords.yp[i] - 1.0e4
+        radius = hypot.((X - 500.0, X + 500.0, X, X), (Y, Y, Y - 1000.0, Y + 1000.0))
+        faces = inflows(qx, qy) ./ (spherical ? radius : (1.0, 1.0, 1.0, 1.0))
+        exact = (1.0e-3, 2.0e-3, 1.5e-3, 2.0e-3)
+        @test all(isapprox.(faces ./ faces[1], exact ./ exact[1]; rtol=1.0e-11))
+        @test isapprox(inflows(qx, qy)[1], 1.0e-3; rtol=spherical ? 0.3 : 1.0e-12)
+    end
 end
 
 @testset "The heat of fusion counts the metal of the rock" begin
@@ -470,8 +523,8 @@ end
         vented_flow_m=zeros(marknum),
     )
     dry = zero(state.grids.tk2)
-    melt(water, Xfe) = Erebus._melt_vented_ice!(
-        state, water, dry, coords, cfg, ice; T_disk=170.0, Xfe_bulk=Xfe
+    melt(water, Xfe; inflow=dry) = Erebus._melt_vented_ice!(
+        state, water, inflow, coords, cfg, ice; T_disk=170.0, Xfe_bulk=Xfe
     )
     function cooled(Xfe)
         core.tkm[m] = 260.0
@@ -483,7 +536,12 @@ end
     @test isapprox(cooled(nothing), 0.05 * RIV.ICE_HEAT / plain; rtol=1.0e-9)
     @test isapprox(cooled(fill(metal, marknum)), 0.05 * RIV.ICE_HEAT / blend; rtol=1.0e-9)
     @test_throws DimensionMismatch melt((vented_own_m=[0.0], vented_flow_m=[0.0]), nothing)
+    @test_throws DimensionMismatch melt((; water(0.0)..., vented_flow_m=[0.0]), nothing)
     @test_throws DimensionMismatch melt(water(0.0), [metal])
+    # Water of the flow needs an inflow at the marker
+    swapped = (vented_own_m=zeros(marknum), vented_flow_m=water(0.05 * volume).vented_own_m)
+    @test_throws DomainError melt(swapped, nothing)
+    @test_throws DimensionMismatch melt(water(0.0), nothing; inflow=zeros(1, 1))
 end
 
 @testset "The first step sets the rock temperatures from the ice before the vents" begin
@@ -619,7 +677,7 @@ end
 @testset "A step without a pressure solve needs vents with the same share of liquid water" begin
     s = RIV.vent_state(x -> 273.0)
     (; state, coords, cfg, ws) = s
-    core, g, hm = state.markers.core, state.grids, ws.hydromech
+    core, g, hm, geo = state.markers.core, state.grids, ws.hydromech, cfg.geometry
     foreach(a -> fill!(a, 0.0), (g.DMP, g.DQPF))
     rock = findall(<(3), core.tm)
     r = hypot.(core.xm .- cfg.geometry.xcenter, core.ym .- cfg.geometry.ycenter)
@@ -660,6 +718,20 @@ end
     @test !holds()
     solve(300.0)
     @test holds()
+    # A cell at the surface counts in spite of the rounding of its radius, deeper cells do not
+    k = argmax(g.S_vent_grid)
+    r_k = hypot(coords.xp[k[2]] - geo.xcenter, coords.yp[k[1]] - geo.ycenter)
+    hm.vent_liquid[k] = 0.0
+    for (R, stays) in (
+        (prevfloat(r_k), false),
+        (nextfloat(r_k + coords.dx), false),
+        (r_k + 1.01 * coords.dx, true),
+    )
+        state.accumulators.rplanet = R
+        @test holds() == stays
+    end
+    state.accumulators.rplanet = geo.rplanet
+    solve(300.0)
     hm.vent_liquid_solved .= Erebus.HydromechanicalLSEWorkspace(coords).vent_liquid_solved
     @test !holds()
 end
