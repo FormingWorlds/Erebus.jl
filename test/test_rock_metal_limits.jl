@@ -1,5 +1,6 @@
 using Test
 using Erebus
+using Logging: NullLogger, with_logger
 
 isdefined(@__MODULE__, :RockWithMetalValidation) ||
     include(joinpath(@__DIR__, "..", "benchmarks", "validation_rock_with_metal.jl"))
@@ -329,4 +330,23 @@ end
     @test sum(after[beside]) > 0.02 * sum(bound)
     # No metal comes or goes far from the metal, so no water comes with it
     @test sum(after[far]) < 1.0e-9 * sum(bound)
+end
+
+@testset "The water in the saved outputs of rock with metal stays the same" begin
+    # The silicate binds water from pores that lie between silicate and metal
+    WBV = RMV.RockAndIceVolumeValidation.WaterBudgetValidation
+    X0, phi0 = 0.1, 0.2
+    cfg = RMV.metal_body_config(;
+        X0, phi0, venting=true, k_rock=1.0e-13, dt_yr=3000.0, n_steps=3
+    )
+    rows = with_logger(NullLogger()) do
+        redirect_stderr(() -> WBV.run_water_budget(cfg), devnull)
+    end
+    @test length(rows) == 4
+    # Pores counted without the metal would give an error of about 0.1 times this change
+    @test abs(rows[end].X_mean - rows[1].X_mean) > 0.01
+    @test maximum(abs, WBV.water_budget_error(rows)) < 1.0e-9
+    pores = rows[1].water / RMV.M_WATER - X0 * rows[1].rock
+    p = RMV.parts(0.2, X0, phi0)
+    @test isapprox(pores / rows[1].rock, p.pores / RMV.V_WATER / p.n; rtol=1.0e-12)
 end
