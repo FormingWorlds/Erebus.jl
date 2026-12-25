@@ -347,26 +347,26 @@ function _give_ice_heat_to_markers!(
     T_latent(m) = ice.heat * core.phim[m] / core.rhocptotalm[m]
     enthalpy(m, T) = T + T_latent(m) * melted(T)
     capacity(m) = core.rhocptotalm[m] * (w3d === nothing ? 1.0 : w3d[m])
-    function increment(A, m)
+    function increment(m)
         i, j, w = p_node_weights(core, m, coords)
-        return dot4(grid_vector(i, j, A), w)
+        return dot4(grid_vector(i, j, g.DT), w)
     end
     rock = findall(<(3), @view core.tm[1:marknum])
     isempty(rock) && return 0.0
 
-    dmelted = melted.(g.tk2) .- melted.(g.tk1)
     h = zeros(marknum)
     h_floor = zeros(marknum)
     # `sum` adds an array in pairs, so its rounding error does not grow with the marker number
     heat() = sum(m -> capacity(m) * h[m], rock)
     @inbounds for m in rock
-        f_start = melted(tkm_start[m])
-        f = f_start + increment(dmelted, m)
-        h[m] = core.tkm[m] + increment(g.DT, m) + T_latent(m) * f
-        i, j, _ = p_node_weights(core, m, coords)
-        h_floor[m] = enthalpy(m, min(tkm_start[m], minimum(grid_vector(i, j, g.tk2))))
+        i, j, w = p_node_weights(core, m, coords)
+        T1 = grid_vector(i, j, g.tk1)
+        T2 = grid_vector(i, j, g.tk2)
+        df = dot4(melted.(T2) .- melted.(T1), w)
+        h[m] = core.tkm[m] + increment(m) + T_latent(m) * (melted(tkm_start[m]) + df)
+        h_floor[m] = enthalpy(m, min(tkm_start[m], minimum(T2)))
         # Rock whose ice did not change keeps the cooling limit of its increment
-        abs(f - f_start) < 1.0e-12 && (h_floor[m] = min(h_floor[m], h[m]))
+        abs(df) < 1.0e-12 && (h_floor[m] = min(h_floor[m], h[m]))
     end
     heat_before = heat()
     scratch = ntuple(_ -> zero(g.tk1), 3)
@@ -388,7 +388,7 @@ function _give_ice_heat_to_markers!(
         fixed=fixed,
     ).heat_lost
     @inbounds for m in rock
-        dT = increment(g.DT, m)
+        dT = increment(m)
         T = compute_ice_enthalpy_temperature(h[m], T_latent(m); ice.range...)
         # Rock without a change of its ice keeps its temperature to the last bit
         abs(T - core.tkm[m] - dT) > 1.0e-12 && (core.tkm[m] = T - dT)

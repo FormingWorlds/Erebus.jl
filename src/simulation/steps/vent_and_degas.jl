@@ -316,12 +316,12 @@ function _set_first_ice_temperatures!(
     ice = pore_ice_melting(state.markers, cfg)
     ice === nothing && return nothing
     core = state.markers.core
-    melted = compute_ice_liquid_fraction.(state.grids.tk2; ice.range...)
+    melted(T) = compute_ice_liquid_fraction(T; ice.range...)
     for m in 1:length(state.markers)
         core.tm[m] < 3 || continue
         i, j, w = p_node_weights(core, m, coords)
         T_latent = ice.heat * core.phim[m] / core.rhocptotalm[m]
-        h = core.tkm[m] + T_latent * dot4(grid_vector(i, j, melted), w)
+        h = core.tkm[m] + T_latent * dot4(melted.(grid_vector(i, j, state.grids.tk2)), w)
         core.tkm[m] = compute_ice_enthalpy_temperature(h, T_latent; ice.range...)
     end
     return nothing
