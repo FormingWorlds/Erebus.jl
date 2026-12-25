@@ -192,8 +192,8 @@ end
 """
 Relax rock marker temperatures toward the grid (subgrid diffusion) and limit the cooling of
 the grid increment. The cold floor of a marker is the lower of its temperature before the
-relaxation and the start temperatures `tk1` of its nodes. Rock with pore ice then takes its
-share of the heat of fusion of the solve ([`_give_ice_heat_to_markers!`](@ref)).
+relaxation and the start temperatures `tk1` of its nodes. Rock with pore ice takes the
+increment of the solve with its heat of fusion ([`_give_ice_heat_to_markers!`](@ref)).
 
 $(SIGNATURES)
 
@@ -209,9 +209,9 @@ $(SIGNATURES)
 
 # Returns
 
-    - named tuple: `heat_lost` and `ice_heat_lost`, the cooling that the limits of the
-      increment and of the heat of fusion could not hand on. The rock markers hold this heat
-      in addition to the heat of the solve [J/m^3, times `w3d` under the spherical metric]
+    - named tuple: `heat_lost`, the cooling that the limits could not hand on. The rock
+      markers hold this heat in addition to the heat of the solve [J/m^3, times `w3d` under
+      the spherical metric]
 
 # Throws
 
@@ -259,8 +259,34 @@ function _relax_and_limit_marker_temperatures!(
         tmfluidphase=effective_fluid_melting_temperature(cfg.thermodynamics),
     )
     # The first step sets markers from the grid, without an increment.
-    state.timestep > 1 || return (; heat_lost=0.0, ice_heat_lost=0.0)
+    state.timestep > 1 || return (; heat_lost=0.0)
     w3d = cfg.geometry.spherical_metric ? core.w3d_m : nothing
+    if ice !== nothing
+        heat_lost = 0.0
+        if subgrid_on
+            heat_lost += limit_marker_temperature_increment!(
+                core.xm,
+                core.ym,
+                core.tm,
+                core.tkm,
+                core.rhocptotalm,
+                g.DT .- g.DT0,
+                g.tk2,
+                TKSUM,
+                RHOCPSUM,
+                marknum;
+                coords=coords,
+                tkm_floor=tkm_pre,
+                tk_floor=g.tk1,
+                w3d=w3d,
+                fixed=fixed,
+            ).heat_lost
+        end
+        heat_lost += _give_ice_heat_to_markers!(
+            state, coords, ice, tkm_pre; w3d=w3d, fixed=fixed
+        )
+        return (; heat_lost)
+    end
     limit = if subgrid_on
         limit_relaxed_marker_temperatures!(
             core.xm,
@@ -297,26 +323,22 @@ function _relax_and_limit_marker_temperatures!(
             fixed=fixed,
         )
     end
-    ice_heat_lost = if ice === nothing
-        0.0
-    else
-        _give_ice_heat_to_markers!(state, coords, ice, tkm_pre; w3d=w3d, fixed=fixed)
-    end
-    return (; heat_lost=limit.heat_lost, ice_heat_lost)
+    return (; heat_lost=limit.heat_lost)
 end
 
 """
-Give the rock markers the heat of fusion that the thermal solve moved at their nodes.
+Give the rock markers the heat of the thermal solve, with the heat of fusion of their ice.
 
 $(SIGNATURES)
 
 # Arguments
 
-    - state: simulation state after the relaxation and the cooling limit; `tkm` changes, so that
-      the grid increment `DT`, which the marker update adds, leads to the final temperature
+    - state: simulation state after the relaxation, with the solve increment in `DT0`; `tkm`
+      changes, so that the grid increment `DT`, which the marker update adds, leads to the final
+      temperature
     - coords: grid coordinates
     - ice: result of `pore_ice_melting`
-    - tkm_start: marker temperatures at the start of the step [K]
+    - tkm_start: marker temperatures before the relaxation, which hold the melted fraction [K]
     - w3d: marker out-of-plane length under the spherical metric [m], or `nothing`
     - fixed: Bool mask of the P nodes with a fixed temperature, or `nothing`
 
@@ -332,15 +354,16 @@ $(SIGNATURES)
 
 # Notes
 
-The solve changes the melted fraction `f` of each node. A marker takes the interpolated change
-in the same way as it takes the change of the temperature. Its temperature then follows from its
-enthalpy `T + T_latent f` (`compute_ice_enthalpy_temperature`), so its temperature and
-its ice always agree. A marker that is already melted keeps its share of the heat of fusion as
-sensible heat, and a frozen marker gives its share as sensible heat.
+The solve changes the temperature and the melted fraction `f` of each node. A marker takes both
+changes with the same weights. Its temperature then follows from its enthalpy `T + T_latent f`
+(`compute_ice_enthalpy_temperature`), so its temperature and its ice always agree. A marker that
+is already melted keeps its share of the heat of fusion as sensible heat, and a frozen marker
+gives its share as sensible heat.
 
-The enthalpy is linear in the heat, so `limit_marker_temperature_increment!` acts on it. A marker
-stops at the lower of its start temperature and its coldest node if its own ice or the ice of its
-nodes changes. The other rock markers of these nodes give the heat.
+The enthalpy is linear in the heat, so `limit_marker_temperature_increment!` acts on it as on the
+temperature of rock without ice. The solve does not cool a marker below the enthalpy of its
+coldest node, or below its own enthalpy where that is lower. The other rock markers of these nodes
+give the heat.
 """
 function _give_ice_heat_to_markers!(
     state::SimulationState,
@@ -356,8 +379,6 @@ function _give_ice_heat_to_markers!(
     melted(T) = compute_ice_liquid_fraction(T; ice.range...)
     T_latent(m) = ice.heat * core.phim[m] / core.rhocptotalm[m]
     enthalpy(m, T) = T + T_latent(m) * melted(T)
-    melted_by_enthalpy(m, h) =
-        clamp((h - ice.range.tmfluidphase) / (ice.range.dT_ice + T_latent(m)), 0.0, 1.0)
     capacity(m) = core.rhocptotalm[m] * (w3d === nothing ? 1.0 : w3d[m])
     rock = findall(<(3), @view core.tm[1:marknum])
     isempty(rock) && return 0.0
@@ -371,17 +392,13 @@ function _give_ice_heat_to_markers!(
         T1 = grid_vector(i, j, g.tk1)
         T2 = grid_vector(i, j, g.tk2)
         df = dot4(melted.(T2) .- melted.(T1), w)
-        f = melted(tkm_start[m])
         dT = dot4(grid_vector(i, j, g.DT), w)
-        h[m] = core.tkm[m] + dT + T_latent(m) * (f + df)
-        h_floor[m] = enthalpy(m, min(tkm_start[m], minimum(T2)))
-        # Rock whose ice does not change keeps the cooling limit of its increment
-        df_rock = melted_by_enthalpy(m, h[m]) - f
-        max(abs(df), abs(df_rock)) < 1.0e-12 && (h_floor[m] = min(h_floor[m], h[m]))
+        dT_solve = dot4(grid_vector(i, j, g.DT0), w)
+        h_relaxed = core.tkm[m] + (dT - dT_solve) + T_latent(m) * melted(tkm_start[m])
+        h[m] = h_relaxed + dT_solve + T_latent(m) * df
+        h_floor[m] = min(h_relaxed, enthalpy(m, minimum(T2)))
     end
     heat_before = heat()
-    # Before the limit, cold rock with much freezing ice can have a negative enthalpy
-    total = sum(m -> capacity(m) * abs(h[m]), rock)
     heat_lost = 0.0
     if any(m -> h[m] < h_floor[m], rock)
         scratch = ntuple(_ -> zero(g.tk1), 3)
@@ -406,7 +423,7 @@ function _give_ice_heat_to_markers!(
     @inbounds for m in rock
         i, j, w = p_node_weights(core, m, coords)
         dT = dot4(grid_vector(i, j, g.DT), w)
-        # Rock without a change of its ice keeps its temperature to the last bit
+        # Rock that already has this enthalpy keeps its temperature to the last bit
         if abs(enthalpy(m, core.tkm[m] + dT) - h[m]) > 1.0e-12
             T = compute_ice_enthalpy_temperature(h[m], T_latent(m); ice.range...)
             core.tkm[m] = T - dT
@@ -414,7 +431,7 @@ function _give_ice_heat_to_markers!(
         h[m] = enthalpy(m, core.tkm[m] + dT)
     end
     heat_after = heat()
-    _check_ice_heat_change(heat_after - heat_before - heat_lost, max(total, heat_after))
+    _check_ice_heat_change(heat_after - heat_before - heat_lost, heat_after)
     return heat_lost
 end
 
@@ -428,7 +445,7 @@ $(SIGNATURES)
 
     - change: heat of the rock markers after both minus their heat before and the cooling that
       the limit left in them [J/m^3]
-    - total: heat of the rock markers in the same unit
+    - total: heat of the rock markers after both in the same unit
 
 # Returns
 

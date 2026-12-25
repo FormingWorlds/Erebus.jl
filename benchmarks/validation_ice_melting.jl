@@ -301,8 +301,8 @@ each marker with `spherical = true`:
 - `exchanged`: The same sum with the absolute value of the heat of each node.
 - `decay`: Radioactive heat of the markers in this step.
 - `limited`: Cooling that the limits of the marker temperatures left in the markers.
-- `below_floor`: Largest distance [K] of a marker whose ice changed below the lower of its start
-  temperature and its coldest node.
+- `below_floor`: Largest distance [K] of a marker below the lowest of its start temperature and the
+  temperatures of its nodes before and after the step.
 - `above_nodes`: Largest distance [K] of a marker above its hottest node.
 
 # Raises
@@ -362,24 +362,22 @@ function take_step!(box)
         df = melted_fraction(core.tkm[m]) - melted_fraction(T0[m])
         return c[m] * (core.tkm[m] - T0[m]) + ice_heat * phi[m] * df
     end
-    changed = filter(rock) do m
-        return abs(melted_fraction(core.tkm[m]) - melted_fraction(T0[m])) > 1.0e-9
-    end
-    function around(m)
+    function around(T, m)
         i, j, _ = marker_nodes(core, coords, m)
-        return @view g.tk2[i:(i + 1), j:(j + 1)]
+        return @view T[i:(i + 1), j:(j + 1)]
     end
-    below_floor = maximum(changed; init=0.0) do m
-        return min(T0[m], minimum(around(m))) - core.tkm[m]
+    below_floor = maximum(rock) do m
+        return min(T0[m], minimum(around(g.tk1, m)), minimum(around(g.tk2, m))) -
+               core.tkm[m]
     end
     return (;
         gained,
         given=sum(node_heat),
         exchanged=sum(abs, node_heat),
         decay,
-        limited=update.heat_lost + update.ice_heat_lost,
+        limited=update.heat_lost,
         below_floor,
-        above_nodes=maximum(m -> core.tkm[m] - maximum(around(m)), rock),
+        above_nodes=maximum(m -> core.tkm[m] - maximum(around(g.tk2, m)), rock),
     )
 end
 

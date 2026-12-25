@@ -298,14 +298,14 @@ The enthalpy counts as a temperature, `h = T + T_latent f(T)`, where `f` is the 
 - `Float64`: Temperature [K].
 
 # Throws
-- `DomainError`: If `h` or `T_latent` is negative or not finite, or if `tmfluidphase` or `dT_ice`
-  is not positive and finite.
+- `DomainError`: If `h`, `tmfluidphase` or `dT_ice` is not positive and finite, or if `T_latent`
+  is negative or not finite.
 """
 @inline function compute_ice_enthalpy_temperature(
     h::Real, T_latent::Real; tmfluidphase::Real, dT_ice::Real
 )::Float64
-    (isfinite(h) && h >= 0.0) ||
-        throw(DomainError(h, "Enthalpy h must be non-negative and finite"))
+    (isfinite(h) && h > 0.0) ||
+        throw(DomainError(h, "Enthalpy h must be positive and finite"))
     (isfinite(T_latent) && T_latent >= 0.0) ||
         throw(DomainError(T_latent, "T_latent must be non-negative and finite"))
     (isfinite(tmfluidphase) && tmfluidphase > 0.0) || throw(
