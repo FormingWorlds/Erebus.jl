@@ -183,12 +183,17 @@ The masses of H, C, N and S always count the whole sphere.
 | `conduction_half_radius_W`, `flow_heat_half_radius_W`, `water_flow_half_radius_kg_s` | The same three flows through a sphere of half the radius |
 | `water_rock_length_m` | Mean water to rock length of the markers, with `track_water_rock_ratio` |
 | `T_peak_mean_K`, `T_formed_mean_K`, `formed_cold` | Mean of the highest temperatures of the markers, mean temperature at which bound water formed, and the share that formed below 323.15 K, with `track_hydration_temperature` |
-| `H_rock_kg` to `S_vented_kg` | Mass of H, C, N and S in the rock, the metal, the core, the gas and in space, and the mass that the vents removed from the rock. `C_gas_kg` includes the graphite that the gas left on the surface |
+| `H_rock_kg` to `S_vented_kg` | Mass of H, C, N and S in the rock, the metal, the core, the gas and in space, and the mass that the vents removed from the rock. `C_rock_kg` includes graphite, and with `redox.active` CO, CO2 and CH4. `C_gas_kg` includes the graphite that the gas left on the surface. The vented masses need `venting.active`, `retention.active` and `retention.venting_drainage_active` |
 
 The model has no steam: water above its boiling temperature keeps the properties of liquid water.
 `M_boiling_water_kg` shows how much water this limit affects.
 The pore pressure counts here, and it falls when hydration removes water from closed pores.
 So water can count as boiling at a low temperature.
+
+A checkpoint keeps the temperature history of the hydration.
+A restart that switches on `track_hydration_temperature` needs `--force-restart-config` and starts the history at the restart, with a warning.
+`T_peak_mean_K`, `T_formed_mean_K` and `formed_cold` then count only the time after it.
+With the option on, a checkpoint with only a part of the history arrays raises a `CheckpointError`.
 
 `T_formed_mean_K` and `formed_cold` count the bound water that formed during the run, also the part that dehydration released later.
 They do not count the bound water at the start.
