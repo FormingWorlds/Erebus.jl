@@ -283,6 +283,42 @@ end
     @test most < 0.12 * ice0
 end
 
+@testset "Rock that froze after the pressure solve still gives the solved water" begin
+    s = RIV.vent_state(x -> 300.0)
+    (; state, coords, cfg, ws) = s
+    core, S, geo = state.markers.core, state.grids.S_vent_grid, cfg.geometry
+    # A first step without a loss sets the heat capacity of the markers and the rate
+    RIV.vent_step!(s, 1.0e-6)
+    state.dt = 0.02 / maximum(S)
+    Erebus._set_vent_water!(ws.hydromech, state, coords, cfg)
+    Erebus._set_solved_venting_rate!(state, coords, cfg, ws.hydromech)
+    rock = findall(<(3), core.tm)
+    core.tkm[rock] .= 260.0
+    volume(m) = Erebus.marker_pore_volume(core.n_rock_m[m], core.XWsolidm[m], core.phim[m])
+    V0 = volume.(rock)
+    Erebus.vent_and_degas!(state, coords, cfg; liquid_m=ws.hydromech.liquid_m)
+    lost = V0 .- volume.(rock)
+    solved = sum(CartesianIndices((2:coords.Ny, 2:coords.Nx))) do k
+        size = Erebus._flow_cell_volume(
+            k[1],
+            k[2],
+            coords;
+            spherical_flow=geo.spherical_flow,
+            xcenter=geo.xcenter,
+            ycenter=geo.ycenter,
+        )
+        return S[k] * size * state.dt
+    end
+    @test solved > 1.0e-3 * sum(V0)
+    @test isapprox(sum(lost), solved; rtol=1.0e-9)
+    # The thermal solve froze this water with the rest, so the rock pays its heat of fusion
+    heat = map(rock) do m
+        bulk = core.n_rock_m[m] * RIV.rock_volume(core.XWsolidm[m], core.phim[m])
+        return core.rhocptotalm[m] * bulk * (260.0 - core.tkm[m]) / RIV.ICE_HEAT
+    end
+    @test isapprox(heat, lost; rtol=1.0e-6)
+end
+
 @testset "A sharp melting point leaves no heat of fusion to the vents" begin
     s = RIV.vent_state(x -> 274.0; ice_latent_heat=false)
     core = s.state.markers.core
