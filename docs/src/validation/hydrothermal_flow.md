@@ -152,6 +152,7 @@ Every diamond (`Nx = 65`) and open circle (`Nx = 129`) is checked in the suite r
 
 **Known limit.**
 At $k_0 = 10^{-12}$ m$^2$, the 2-D core is warmer than the polar core by `15.5` K at `Nx = 65` and by `6.2` K at `Nx = 129`, inside `atol = 25.0` K (`q_rms` inside `rtol = 0.20`).
+The polar value is not converged either: it falls from `647.7` to `640.8` K on a `(96, 192)` grid and to `638.8` K with half the time step.
 The plumes at this permeability are unsteady, so the result depends on the random start: `5` seeds at `Nx = 65` give $T_{core}$ from `663` to `670` K.
 In the same `5` seeds, $q_{rms}$ at $10^{-12}$ m$^2$ is `1.42` to `1.76` times the value at $3 \times 10^{-13}$ m$^2$, and the test asks for more than `1.2` times.
 Below $10^{-12}$ m$^2$, recorded $q_{rms}$ metrics enforce upper bounds (`le_atol`) paired with step-up ratios (`> 12.0`, `> 8.0`, and `> 1.2`) in the test file, and the `48`-shell lid diagnostic resolves crust thickness in `833` m steps (`0` m if the outer shell thaws).
