@@ -298,15 +298,19 @@ The enthalpy counts as a temperature, `h = T + T_latent f(T)`, where `f` is the 
 - `Float64`: Temperature [K].
 
 # Throws
-- `DomainError`: If `h` is not finite, `T_latent` is negative or not finite, or `dT_ice` is not
-  positive and finite.
+- `DomainError`: If `h` or `T_latent` is negative or not finite, or if `tmfluidphase` or `dT_ice`
+  is not positive and finite.
 """
 @inline function compute_ice_enthalpy_temperature(
     h::Real, T_latent::Real; tmfluidphase::Real, dT_ice::Real
 )::Float64
-    isfinite(h) || throw(DomainError(h, "Enthalpy h must be finite"))
+    (isfinite(h) && h >= 0.0) ||
+        throw(DomainError(h, "Enthalpy h must be non-negative and finite"))
     (isfinite(T_latent) && T_latent >= 0.0) ||
         throw(DomainError(T_latent, "T_latent must be non-negative and finite"))
+    (isfinite(tmfluidphase) && tmfluidphase > 0.0) || throw(
+        DomainError(tmfluidphase, "Melting onset tmfluidphase must be positive and finite"),
+    )
     (isfinite(dT_ice) && dT_ice > 0.0) ||
         throw(DomainError(dT_ice, "Melting interval dT_ice must be positive and finite"))
     h <= tmfluidphase && return h
@@ -327,6 +331,9 @@ $(SIGNATURES)
 - `nothing` without pore water or with `thermodynamics.ice_latent_heat = false`, else a named
   tuple: `range` with the keywords `tmfluidphase` and `dT_ice` [K] of the melting range, and
   `heat`, the heat of fusion per volume of pore ice [J/m^3].
+
+# Raises
+- `DomainError`: If the brine settings of `cfg` are outside their range.
 """
 function pore_ice_melting(markers, cfg::SimulationConfig)
     th = cfg.thermodynamics
