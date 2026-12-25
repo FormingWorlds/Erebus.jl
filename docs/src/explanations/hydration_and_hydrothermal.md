@@ -54,8 +54,7 @@ Under this Arrhenius law, warming pore water from 293 K to 600 K increases its h
 
 ### Boiling Point and Heat of Boiling
 
-At which temperature does pore water turn into steam, and how much heat does that take?
-Both depend on the pressure on the steam.
+The pressure on the steam sets the temperature at which pore water boils and the heat that this takes.
 At 1 kPa, the pressure in open pores near the surface, water boils at 280 K and takes 2.48 MJ/kg.
 At 1.7 MPa, the hydrostatic pressure in the centre of an icy body of 50 km radius, it boils at 477 K and takes 1.92 MJ/kg.
 At and above the critical pressure of 22.064 MPa liquid and steam are the same fluid, so nothing boils.
