@@ -676,8 +676,7 @@ using Test
                 hypot(st.markers.core.xm[m] - xc, st.markers.core.ym[m] - yc) <= rp ||
                     continue
                 # Volume of the dry solid
-                w =
-                    st.markers.core.n_rock_m[m] * Erebus.VDˢ + st.markers.core.v_metal_m[m]
+                w = st.markers.core.n_rock_m[m] * Erebus.VDˢ + st.markers.core.v_metal_m[m]
                 ms = rho_sil * (1.0 - mt.Xfe_bulk[m]) * w
                 mm = rho_met * mt.Xfe_bulk[m] * w
                 H_t +=
