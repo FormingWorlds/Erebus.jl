@@ -587,7 +587,7 @@ It also fails if a surface vent takes ice out of the rock, or if the ice that me
 Panel (a) of the figure shows hot hydrated rock that frees its water.
 The pores of this rock are closed, so all water stays, and nothing but the reaction can move the rock.
 We add up how much the solved velocity of the solid opens the inner cells of the body in each step.
-The outer rock dries at another rate than the centre, so we compare each inner cell with the freed water of its own rock.
+The outer rock dries at another rate than the centre, so we take the mean of the growth and of the freed water over the inner cells.
 Panel (b) shows rock with $20$ percent of pore water that starts between $271.5$ K and $276.5$ K.
 Strong vents take water from the surface cells in $600$ small steps, until the rock there holds no liquid water.
 Then we read how much of the pore water is still in the rock, as ice.
@@ -619,10 +619,10 @@ The balance of heat and water has an exact solution, which `ice_left` evaluates.
     The temperature is $T = T_m + (1 - u)\,\Delta T_{ice}$ with $T_m = 273$ K and $\Delta T_{ice} = 2$ K.
     When the ice melts, the rock gives the heat of fusion:
 
-    $$\rho_f L_f\,\mathrm{d}i = (C_s + C_f\,p)\,\mathrm{d}T$$
+    $$\rho_\mathrm{ice} L_f\,\mathrm{d}i = (C_s + C_f\,p)\,\mathrm{d}T$$
 
-    Here $\rho_f L_f = 3.3355 \times 10^8$ J/m$^3$ is the heat of fusion per volume of ice, and $C_s$ and $C_f$ in J/(m$^3$ K) are the heat capacities of the solid and of the pore water.
-    With $a = \Delta T_{ice} C_f/(\rho_f L_f)$ and $b = \Delta T_{ice} C_s/(\rho_f L_f)$ this becomes $\mathrm{d}i/\mathrm{d}u = -b - a\,i/u$.
+    Here $\rho_\mathrm{ice} L_f = 3.3355 \times 10^8$ J/m$^3$ is the heat of fusion per volume of pore ice with $\rho_\mathrm{ice} = 1000$ kg/m$^3$, and $C_s$ and $C_f$ in J/(m$^3$ K) are the heat capacities of the solid and of the pore water.
+    With $a = \Delta T_{ice} C_f/(\rho_\mathrm{ice} L_f)$ and $b = \Delta T_{ice} C_s/(\rho_\mathrm{ice} L_f)$ this becomes $\mathrm{d}i/\mathrm{d}u = -b - a\,i/u$.
     From the start values $u_0$ and $p_0$ to $u = 1$ the solution is
 
     $$i_{end} = u_0^{a}\left(u_0 p_0 + \frac{b\,u_0}{1 + a}\right) - \frac{b}{1 + a}$$
@@ -672,10 +672,12 @@ The loss of ice as vapour is not in the code; [Ice Stays in the Rock](../explana
     - Tolerance of the ice: `1.0e-3` of the exact value at $273.5$, $274$ and $274.5$ K, and `1.0e-3` K for the temperature at the end.
     - The same file compares the sources of the 2 continuity rows with the volumes of the minerals for $4$ reactions, to `1.0e-11`.
     - It also compares the space that the solved velocity opens with the growth of the markers, to `1.0e-6` with planar flow and `5.0e-3` in a sphere, for each cell.
-    - The heat of the rock, the water and the ice of each marker must balance to `1.0e-9` of the heat of fusion of its pore water, also where the flow replaces a part of the vented water.
+    - The heat of the rock, the water and the ice of each marker must balance to `1.0e-9` of the heat of fusion of its pore water.
+    - The whole body must lose the heat of fusion of its vented water and no other heat, to `1.0e-9`, for 7 cases of flow into and out of the vent cell.
+      This balance needs a marker above the lowest temperature that [Ice Stays in the Rock](../explanations/degassing_and_venting.md#Ice-Stays-in-the-Rock) gives.
     - The solved pressure row of a half melted body must lose the rate of the vents, to `1.0e-6`, for both assemblies.
     - A body at $170$ K must lose no water in $5$ steps, and frozen rock beside melted rock must keep all its pore water.
-    - Test file: `test/test_rock_and_ice_volume.jl`.
+    - Test ids: testsets "Rock that dries in closed pores grows by 7 % of the freed water" for panel (a), "The vents leave the exact amount of ice" for panel (b) and "Heat of the vented water" in `test/test_rock_and_ice_volume.jl`.
     - Command: `julia --project=. -e 'using Test; include("test/test_rock_and_ice_volume.jl")'`.
 
 ---

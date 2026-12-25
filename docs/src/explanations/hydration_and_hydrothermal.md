@@ -99,7 +99,8 @@ The heat that the limit of the enthalpy left in the markers is $H_\mathrm{limit}
     - Step 1 weights the markers as the other means of a cell centre, also in a sphere.
     - In a sphere, the cooling limit in step 2 counts each marker with the weight $w_m = 2 r_m$, as the check of the heat does.
 
-**Known limit.** Water that flows, enters the rock or leaves it takes no heat of fusion along.
+**Known limit.** Water that flows or enters the rock takes no heat of fusion along.
+Only the water that a surface vent takes does ([Ice Stays in the Rock](degassing_and_venting.md#Ice-Stays-in-the-Rock)).
 The hydration reaction uses the temperature of the grid, so a marker can take up water while its own ice still melts.
 The [relaxation of the markers](discretization_numerics.md#Subgrid-Thermal-and-Viscoelastic-Stress-Relaxation) toward the grid counts them without $2r$, so it conserves the heat of a plane section only.
 
@@ -158,7 +159,7 @@ Each marker puts the released water into its own pores in the reaction step, and
     Settings `reaction.hydration_mode` (default `1`, Gaussian) and `reaction.dehydration_mode` (default `2`, pseudo-Arrhenius) select kinetic timescales alongside mode `3` (Arrhenius) and mode `9` (constant `1e10 s` / `1e8 s`; [Configuration Schema](../reference/config_schema.md#reaction)).
     The rate laws need a hydrated fraction from $10^{-4}$ to $1 - 10^{-4}$, so a dry marker jumps to $10^{-4}$ in the first step of its reaction; this happens 1 time per marker and warms the rock by 0.03 K.
     From bulk density ratio $RV = \rho_{\mathrm{bulk},1}/\rho_{\mathrm{bulk},0}$ over step $\Delta t$, $\Gamma_\mathrm{mass} = [\rho_0^s(1 - \phi_0)RV - \rho_1^s(1 - \phi_1)]/\Delta t$ and fluid release rate $\mathrm{DQPF} = +\Gamma_\mathrm{mass}/\rho_f^0$ bound the adaptive reaction step $\Delta t_\mathrm{rxn} = c_\mathrm{rxn}\Delta\phi_{\max}/\max|\mathrm{DQPF}|$ (`cfl_reaction = 0.5`, `dphi_reaction_max = 0.01`).
-    With $V_{s,0}$ and $V_{s,1}$ as the volumes of the solid per mole of silicate before and after the reaction, the volume change of the minerals is $(1 - \phi_1)(1 - V_{s,0}/V_{s,1})/\Delta t$.
+    With $V_{s,0}$ and $V_{s,1}$ as the volumes of the solid in $\text{m}^3$ per mole of silicate before and after the reaction, the volume change of the minerals is $(1 - \phi_1)(1 - V_{s,0}/V_{s,1})/\Delta t$.
     With `reaction.fluid_overpressure_coupling = true` (default), solid continuity receives this change as $\mathrm{DMP}$, and Darcy continuity receives $\mathrm{DQPF}$ (when `false`, `DMP = (1 - RV)/\Delta t` and Darcy omits `DQPF`, with 4-variable and 6-variable dehydration pore pressures agreeing to `1.0e-8` in `test/test_dehydration_darcy_coupling.jl`), converging outer passes to `reaction.tkerrmax = 1e-3 K`.
 
 **Where this is checked.** `test/test_reaction_pathways.jl`, `test/test_stefan_benchmark.jl`, and [Ice, Hydration & Dehydration](../validation/ice_hydration.md).

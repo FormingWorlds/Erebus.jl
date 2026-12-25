@@ -178,7 +178,7 @@ It is the sum over the open rock-air faces of the cell, and it stays between 0 a
 $$S_\mathrm{vent} = \min\!\left(\max\!\left(0,\,\sum_\mathrm{faces}\theta\, C_\mathrm{face}(P_f - P_\mathrm{vent})\right),\,\frac{w_\mathrm{max}}{\Delta t}\right)$$
 
 Here $P_f$ is the pore-fluid pressure of the cell in Pa, $C_\mathrm{face}$ is the hydraulic conductance of a face in $\text{Pa}^{-1}\text{s}^{-1}$, and $w_\mathrm{max}$ is the largest volume of water per cell volume that the vents can take in the step $\Delta t$.
-It is the smaller of 2 values: $\max(0, \phi - \phi_{\min})$ with the porosity $\phi$ of the cell at the start of the step, before the reaction, and the liquid pore volume above $\phi_{\min}$ that the rock markers around the node hold after the reaction, divided by the cell volume.
+It is the smaller of 2 values: $\max(0, \phi - \phi_{\min})$ with the porosity $\phi$ of the cell at the start of the step, before the reaction, and the pore volume $V_\mathrm{drain}$ that a vent can take from the rock markers around the node after the reaction, divided by the cell volume ([Ice Stays in the Rock](#Ice-Stays-in-the-Rock)).
 The second value can be the smaller one in a surface cell that contains little rock or much ice.
 A cell that starts the step at $\phi_{\min}$ therefore cannot vent the water that its rock releases in the same step; this water can leave in the next step.
 The limit $\phi_{\min}$ is `poroelasticity.phimin`.
@@ -204,7 +204,7 @@ A frozen shell therefore keeps its water, and rock that holds both ice and water
 Each rock marker has a temperature, and this temperature sets the melted fraction $f$ of its pore water, a number from 0 to 1 ([Conservative Pore-Ice Fusion](hydration_and_hydrothermal.md#Conservative-Pore-Ice-Fusion-at-273-K)).
 A vent can take this volume from a marker:
 
-$$V_\mathrm{drain} = \min\left(V_p - V_{p,\min},\; f\,V_p\right)$$
+$$V_\mathrm{drain} = \max\left(0,\; \min\left(V_p - V_{p,\min},\; f\,V_p\right)\right)$$
 
 Here $V_p$ is the pore volume of the marker in $\text{m}^3$, and $V_{p,\min}$ is its pore volume at the smallest porosity $\phi_{\min}$.
 A vent cannot take more than the marker holds as liquid, and it cannot empty the pores below $\phi_{\min}$.
@@ -214,13 +214,17 @@ This also holds for a cell that a hydrofracture has opened.
 
 **The heat of the ice that stays.**
 Ice and water of one marker have the same temperature, and this temperature fixes their ratio.
-When a vent takes the volume $\Delta V$ of water, the rest holds too much ice for its temperature.
+When a vent takes liquid water, the rest holds too much ice for its temperature.
 A part of this ice melts, takes its heat of fusion from the rock, and the rock cools:
 
-$$\Delta H = \rho_f L_f (1 - f)\,\Delta V$$
+$$\Delta H = \rho_\mathrm{ice} L_f \left[(1 - f)\,\Delta V_\mathrm{own} + (1 - g)\,\Delta V_\mathrm{flow}\right]$$
 
-Here $\Delta H$ is the heat in J that the rock gives, $\rho_f = 1000\;\text{kg/m}^3$ is the density of the pore water, and $L_f = 333.55\;\text{kJ/kg}$ is the heat of fusion.
-Water that the Darcy flow brings back in the same step does not count in $\Delta V$, so a steady flow of liquid water through a cell does not cool it.
+Here $\Delta H$ is the heat in J that the rock gives, and $L_f = 333.55\;\text{kJ/kg}$ is the heat of fusion.
+The density of the pore ice $\rho_\mathrm{ice}$ is `thermodynamics.rho_ice`, $1000\;\text{kg/m}^3$ by default.
+The vented water has 2 parts, both in $\text{m}^3$.
+The pores of the rock lose the part $\Delta V_\mathrm{own}$, and the Darcy flow brings the part $\Delta V_\mathrm{flow}$ back in the same step.
+The flow moves the pore water of a cell as it is, liquid and ice, so $g$ is the melted fraction in the cells that the water comes from.
+A steady flow of liquid water ($g = 1$) through a cell that holds ice therefore does not cool this cell.
 If a vent takes water for a long time, the rock cools to the start of the melting range, and the rest of its pore water stays as ice.
 Rock that starts near the end of the melting range can melt its last ice before this.
 With `thermodynamics.ice_latent_heat = false` the ice melts at one temperature, so $f$ is 0 or 1 and no heat is needed.
@@ -232,7 +236,9 @@ A dry layer grows at the surface, and the vapour must pass through it.
 
 $$z = \sqrt{2 D t\,\rho_\mathrm{vap}/\rho_\mathrm{ice}}$$
 
-Here $D$ is the diffusivity of the vapour in the pores in $\text{m}^2/\text{s}$, $\rho_\mathrm{vap}$ is the density of the vapour over ice in $\text{kg/m}^3$, and $\rho_\mathrm{ice} = 927\;\text{kg/m}^3$ is the density of ice at these temperatures.
+Here $\rho_\mathrm{vap}$ is the density of the vapour over ice in $\text{kg/m}^3$, and $\rho_\mathrm{ice} = 927\;\text{kg/m}^3$ is the density of ice at these temperatures.
+The diffusivity $D$ of the vapour in the pores in $\text{m}^2/\text{s}$ is $D = \bar{v}\,\zeta/3$, with the pore size $\zeta$ in m and the mean thermal speed $\bar{v}$ of the molecules in m/s.
+The porosity does not appear, because it reduces the flow of the vapour and the amount of ice by the same factor.
 The table uses the vapour pressure of [Murphy and Koop (2005)](../reference/bibliography.md#Thermodynamics,-Redox-Buffers,-and-Gas-Speciation), Eq. 7, a vacuum outside and a time of 1 Myr.
 The last column is the share of the ice of a body with a radius of 50 km.
 
@@ -255,14 +261,16 @@ None of the 4 papers below describes a limit by the water that a cell holds at t
 | [Young (2001)](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport) | the melting rate of the ice in the rock; the pores are open to the vacuum, and water that arrives in the cold shell freezes | p. 2097 |
 | [Fu et al. (2017)](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport) | Darcy flow that compaction drives; a frozen or wet outer zone vents where the fluid pressure exceeds the weight of the rock and its tensile strength | Eq. 6.1, p. 117; p. 129 |
 | [Peng and Valencia (2026)](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport) | the production of the gas; a valve holds the gas at a fixed pressure, and all gas above it leaves | Eqs. 27, 31 to 33, pp. 5 and 6 |
-| [Lichtenberg et al. (2019)](../reference/bibliography.md#Primary-References) | no flow law; rock that reaches 1223 K has lost its water | Eq. 3, p. 5 |
+| [Lichtenberg et al. (2019)](../reference/bibliography.md#Primary-References) | no flow law; rock that reaches 1223 K has lost its water | Eq. 3, Methods |
 
 **Known limits.**
 
 - The melted fraction does not tell whether the liquid pores connect to the surface.
-- Flow inside partly melted rock moves ice and water in the same share as their volumes, and it carries no heat of fusion.
+- Flow inside partly melted rock moves ice and water in the same share as their volumes.
+  Outside of the vented water it carries no heat of fusion, so warm water that flows into frozen rock freezes there without heating it.
 - The code takes the heat $\Delta H$ after the thermal solve of the step, so the largest temperature change per step does not include it.
-  A marker that freezes in the step in which its vent empties it cools to the temperature of the surroundings at most, and the rest of $\Delta H$ is lost from the heat balance.
+- A marker does not cool below the lowest of 3 temperatures: its own before the vents take water, the temperature of the disk around the body, and the start of the melting range.
+  A marker that freezes in the step in which its vent empties it can reach this limit, and the rest of $\Delta H$ is then lost from the heat balance.
 - With `retention.venting_drainage_active`, a vent also takes the dissolved volatiles out of the minerals of a frozen marker beside a melted one.
 - The latent cooling of the vents (`venting.latent_cooling`) uses the heat of sublimation, although the vents take liquid water.
   The heat of sublimation is the sum of the heat of fusion and the heat of evaporation, so this cooling is about 13 % too strong.
@@ -271,7 +279,8 @@ None of the 4 papers below describes a limit by the water that a cell holds at t
     `pore_liquid_fractions!` evaluates $f$ for each marker from its temperature at the start of the step.
     `drainable_pore_volume` gives $V_\mathrm{drain}$, and `pore_liquid_share!` gives $f_\mathrm{cell}$, the mean of $f$ over the rock markers around a pressure node, weighted with their pore volumes.
     The vents share their loss over the markers in proportion to $V_\mathrm{drain}$, so a frozen marker loses nothing beside a melted one.
-    `_melt_vented_ice!` takes the heat $\Delta H$ after the marker update, with the temperature of the marker at the end of the step and the heat capacity of the rock and the water that stay.
+    `_inflow_melted_fraction` gives $g$, the mean of $f_\mathrm{cell}$ over the cells upstream, weighted with their fluxes into the cell.
+    `_melt_vented_ice!` takes the heat $\Delta H$ after the marker update, with the temperature of the marker at the end of the step and the heat capacity of the rock, its metal and the water that stay.
     A step without a pressure solve (`solver.stokes_skip_active`) keeps the last vent rate only while $f_\mathrm{cell}$ of the surface cells stays close to its value in the last solve.
     The rule is the same for every `venting.species`, because the pores hold water in the budget.
 
@@ -279,7 +288,7 @@ None of the 4 papers below describes a limit by the water that a cell holds at t
 
 ### Porosity Drainage, Sublimation Cooling, and Vented Gas Speciation
 
-Each surface venting step drains excess pore water from near-surface rock markers, cools the venting shell by latent heat of ice sublimation, and sweeps out mobile dissolved volatiles and pyrolysis gases together without double-counting water mass.
+Each surface venting step drains liquid pore water from near-surface rock markers, cools the venting shell by latent heat of ice sublimation, and sweeps out mobile dissolved volatiles and pyrolysis gases together without double-counting water mass.
 Total vented water sums the drained pore-fluid mass and any mobile mineral-hosted water extracted during the same step.
 
 When surface gas speciation is active, the combined elemental flux of hydrogen, carbon, nitrogen, sulfur, and oxygen re-equilibrates chemically at the surface pressure, temperature, and redox state before entering the atmosphere or escaping to space.
@@ -289,7 +298,7 @@ Any carbon exceeding the surface graphite saturation ceiling accumulates in the 
     Rock markers (`tm < 3`) lose the vented water together with the water of the Darcy flow in one step per amount of rock ([Governing Equations](governing_equations.md#Pore-Water-of-the-Rock-Markers-and-the-Water-Budget)).
     The rate $S_\mathrm{vent}$ takes $C_\mathrm{face}$ and $\theta$ from the last assembly of the pressure equation and $P_f$ from its solution, with the limits $0 \le S_\mathrm{vent} \Delta t \le w_\mathrm{max}$ (`_set_solved_venting_rate!`).
     Here $\rho_f$ is the density of the pore water in $\text{kg/m}^3$.
-    The code takes the pore volume of the markers after the reaction of the step and the porosity $\phi$ of the cell before it, and the markers share the vented water in proportion to their liquid pore volume above $\phi_{\min}$.
+    The code takes the pore volume of the markers after the reaction of the step and the porosity $\phi$ of the cell before it, and the markers share the vented water in proportion to the volume $V_\mathrm{drain}$ that a vent can take from each of them.
     If a limit cuts more than $10^{-6}$ of a cell volume, the solved pressures belong to another rate than the one that the markers lose, so the plastic loop makes another pass.
     Passes in which the rock still yields do not count here.
     A step that still has a cut above this value after 20 passes for the vents, or at the end of all `solver.max_plastic_iterations` passes, does not converge.

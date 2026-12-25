@@ -31,8 +31,9 @@ The minerals lose 93 % of the volume that the freed water takes, so the rock wit
     Without chemical reactions or compressibility, solid kinematics satisfy $\nabla\cdot\mathbf{v}_s = -\mathrm{D}\ln(1 - \phi)/\mathrm{D}t$.
     In the discrete Stokes-Darcy matrix, $\eta_\phi = \texttt{solver.etaphikoef}\cdot\eta/\phi$, and $\mathrm{DMP}$ depends on `reaction.fluid_overpressure_coupling`.
     With `true` it is the volume change of the minerals, $\mathrm{DMP} = (1 - \phi_1)(1 - V_{s,0}/V_{s,1})/\Delta t$.
-    Here $V_{s,0}$ and $V_{s,1}$ are the volumes of the solid per mole of silicate before and after the reaction, and $\phi_1$ is the porosity after it.
-    In this case $\mathrm{DMP} = -0.928\,\mathrm{DQPF}$ for every reaction, because both follow from the same moles of water.
+    Here $V_{s,0}$ and $V_{s,1}$ are the volumes of the solid in $\text{m}^3$ per mole of silicate before and after the reaction, and $\phi_1$ is the porosity after it.
+    In this case $\mathrm{DMP} = -0.928\,\mathrm{DQPF}$ for hydration and for dehydration, because both follow from the same moles of water.
+    This number needs pore water of $1000\;\text{kg/m}^3$ and a porosity that no limit cuts.
     With `false` it is the change of the whole rock with its pores, $(1 - RV)/\Delta t$, with the ratio $RV$ of the bulk density after the reaction to the bulk density before it.
 
 **Where this is checked.** [Spherical Compaction](../validation/spherical_compaction.md) and [Spherical Momentum](../validation/spherical_momentum.md).
@@ -53,7 +54,7 @@ Here $B$ is the dimensionless Skempton pore-pressure coefficient, $\mathrm{DQPF}
 
 !!! details "Thermal fluid expansion and dehydration overpressure options"
     Above $T_\mathrm{melt} = 273.0\;\text{K}$ (`thermodynamics.tmfluidphase`), `compute_rhofluid` lowers water density from $\rho_{f0} = 1000\;\text{kg/m}^3$ (`materials.rhofluidm`) via $\rho_f(T) = \rho_{f0}\max(0.1, 1 - \alpha_f(T - T_\mathrm{melt}))$ (`materials.alphafluidm = 5e-5 K^-1` baseline; $2\times 10^{-4}$ to $5\times 10^{-4}\;\text{K}^{-1}$ for hydrothermal runs).
-    Reaction source $\mathrm{DQPF} = +\Gamma_\mathrm{mass}/\rho_f^0$ ($\rho_f^0 = 1000\;\text{kg/m}^3$) enters the Darcy continuity row when `reaction.fluid_overpressure_coupling = true` (default, so that both rows together hold the change of the rock with its pores, $\mathrm{DMP} + \mathrm{DQPF} = (1 - RV)/\Delta t$) and is omitted from the row when `false` while still bounding reaction $\Delta t$ and Stokes-skip checks.
+    Reaction source $\mathrm{DQPF} = +\Gamma_\mathrm{mass}/\rho_f^0$ (mass $\Gamma_\mathrm{mass}$ that the solid loses to the pore water in $\text{kg/(m}^3\cdot\text{s)}$, $\rho_f^0 = 1000\;\text{kg/m}^3$) enters the Darcy continuity row when `reaction.fluid_overpressure_coupling = true` (default, so that both rows together hold the change of the rock with its pores, $\mathrm{DMP} + \mathrm{DQPF} = (1 - RV)/\Delta t$) and is omitted from the row when `false` while still bounding reaction $\Delta t$ and Stokes-skip checks.
 
 **Where this is checked.** [Spherical Darcy Flow](../validation/spherical_darcy_flow.md) and `test/test_dehydration_darcy_coupling.jl`.
 
@@ -82,7 +83,8 @@ Only where the new porosity would leave the range from `poroelasticity.phimin` t
 The solved Darcy fluxes carry the volume $(\nabla\cdot\mathbf{q}_D) V \Delta t$ out of a grid cell in a time step.
 Here $V$ is the cell volume in $\text{m}^3$ and $\Delta t$ the time step in s.
 The vents take the volume $S_\mathrm{vent} V \Delta t$ from it, with the [vent rate](degassing_and_venting.md#Boundary-Pressure-Drainage,-Ice-Sealing,-and-Cold-Trap-Back-Pressure) $S_\mathrm{vent}$ in $\text{s}^{-1}$.
-The markers around the pressure node of the cell share the loss by the flow in proportion to their pore volume, and the loss by the vents in proportion to the liquid part of their pore volume above `poroelasticity.phimin`.
+The markers around the pressure node of the cell share the loss by the flow in proportion to their pore volume, and the loss by the vents in proportion to the volume that a vent can take from each of them.
+This volume is the liquid pore water, down to the smallest porosity `poroelasticity.phimin`.
 Ice stays in the rock when a vent takes water ([Ice Stays in the Rock](degassing_and_venting.md#Ice-Stays-in-the-Rock)).
 A marker that loses the share $f_m$ of its pore water keeps its rock.
 The share is a number without a unit, and it is negative for a marker that gains water.

@@ -111,7 +111,7 @@ Grid resolution and domain dimensions are configured per simulation run and cons
 | `stokes_skip_max_ve_stress_Pa` | `Float64` | `2.5e4` | Pa | Maximum viscoelastic stress change $2 \eta_{\text{ve}} \lvert\dot{\varepsilon}_{\text{II}}\rvert$ on rock-halo P nodes during a skipped solve, with $\eta_{\text{ve}} = \eta_P G_P \Delta t / (G_P \Delta t + \eta_P)$. Can change on a restart | $> 0$ |
 | `stokes_skip_max_dT_K` | `Float64` | `5.0` | K | Maximum rock-halo P node temperature change $\lvert T - T_{\text{ref}}\rvert$ since the reference full solve. Can change on a restart | $> 0$ |
 | `stokes_skip_max_dlog_phi` | `Float64` | `0.05` | - | Maximum rock-halo P node logarithmic porosity drift $\lvert\ln(\phi / \phi_{\text{ref}})\rvert$ since the reference full solve. Can change on a restart | $> 0$ |
-| `stokes_skip_max_dlog_eta` | `Float64` | `0.10` | - | Maximum rock-halo logarithmic shear and bulk viscosity drift ($\lvert\ln(\eta / \eta_{\text{ref}})\rvert$ and $\lvert\ln(\eta_\phi / \eta_{\phi,\text{ref}})\rvert$) since the reference full solve. Can change on a restart | $> 0$ |
+| `stokes_skip_max_dlog_eta` | `Float64` | `0.10` | - | Maximum rock-halo logarithmic shear and bulk viscosity drift ($\lvert\ln(\eta / \eta_{\text{ref}})\rvert$ and $\lvert\ln(\eta_\phi / \eta_{\phi,\text{ref}})\rvert$) since the reference full solve; with active vents also the drift $\lvert\ln(f / f_{\text{ref}})\rvert$ of the melted fraction of the pore water in the surface cells. Can change on a restart | $> 0$ |
 | `stokes_skip_max_dphi_rxn` | `Float64` | `1.0e-4` | - | Maximum dimensionless step-integrated reaction fluid source $\Delta t \max \lvert\Delta Q_{P_f}\rvert$, solid-compaction volume source $\Delta t \max \lvert\Delta M_P\rvert$, and active surface-venting sink $\Delta t \max \lvert S_{\text{vent}}\rvert$ allowed on a skipped solve. Can change on a restart | $\ge 0$ |
 | `stokes_skip_max_v_seg` | `Float64` | `1.0e-12` | m/s | Maximum previous-step metal or silicate segregation speed allowed for Stokes-Darcy skipping. Can change on a restart | $\ge 0$ |
 
@@ -276,7 +276,7 @@ Parameters controlling hydrothermal water-rock hydration and dehydration reactio
 | `active` | `Bool` | `true` | - | Enable two-way hydrothermal reaction coupling | `true` / `false` |
 | `hydration_active` | `Bool` | `true` | - | Enable serpentine hydration reaction pathway | `true` / `false` |
 | `dehydration_active` | `Bool` | `true` | - | Enable serpentine dehydration reaction pathway | `true` / `false` |
-| `fluid_overpressure_coupling` | `Bool` | `true` | - | Enable dehydration fluid source term coupling in Stokes-Darcy fluid continuity | `true` / `false` |
+| `fluid_overpressure_coupling` | `Bool` | `true` | - | Give the water that the reaction frees to the fluid continuity row and the volume change of the minerals to the solid row; with `false` the solid row takes the volume change of the rock with its pores, and the fluid row takes no source | `true` / `false` |
 | `hydration_mode` | `Int` | `1` | - | Hydration kinetics formulation mode | `1, 2, 3, 9` |
 | `dehydration_mode` | `Int` | `2` | - | Dehydration kinetics formulation mode | `1, 2, 3, 9` |
 | `dtreaction_hydration` | `Float64` | `1.0e10` | s | Timescale for serpentine hydration kinetics | $> 0$ |

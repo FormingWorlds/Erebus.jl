@@ -232,8 +232,10 @@ The sweep therefore validates phyllosilicate dehydration ($f_{\text{bound,H}_2\t
 For the vented mass the test only checks that it equals the water that the rock lost, within `0.1`% on 2 grids.
 In the runs behind the stored values of the hydrous sweep, the pore water of the interior does not follow the flow.
 In the present code the released water leaves the centre, and a drier centre gets hotter, while the 1-D reference keeps this water in place.
-The case $t_{\text{form}} = 1.10$ Myr then ends at `944.1` K, `18.7` K above the reference and outside the limit of `15.0` K; the other 4 cases stay within `1.9` K.
-The water sum of the 5 cases then drifts by at most `4.9e-15`, which is the rounding error.
+The case $t_{\text{form}} = 1.10$ Myr then ends at `938.8` K, `13.4` K above the reference and inside the limit of `15.0` K; the other 4 cases stay within `1.6` K.
+The water sum of the 5 cases then drifts by at most `1.3e-14`, which is the rounding error.
+The surroundings of this sweep are at `250` K, so the rock at the surface freezes and closes the vents of its cells.
+The 1-D reference has no ice and vents at every surface temperature, so the 2 solvers lose their water at different times.
 At cold late formation times ($t_{\text{form}} = 2.50$ Myr in the magma-ocean sweep and $t_{\text{form}} \ge 2.10$ Myr in the hydrous sweep), both solvers stay below reaction thresholds (`1.0` retention and `0.0` core carbon, checked with `atol = 1.0e-3`).
 
 !!! details "Test details"
@@ -293,7 +295,7 @@ In 2-D `vent_and_degas`, magma-ocean degassing calls `solve_magma_ocean_volatile
 - Dynamic mantle oxygen-fugacity evolution (`redox.active = false`) is off here so 1-D and 2-D runs share a fixed $\Delta\text{IW}$ buffer, and `dO_buffer` acts as an unbounded rock oxygen reservoir (`Fe/FeO`) rather than tracking finite `FeO` depletion.
 - Multi-band radiative transfer (`atmosphere.mode = :isothermal`) and stellar XUV blow-off (`escape.xuv_driven = false`) are off to isolate solubility and crossover escape.
 - Kinetic magma bubble rise (`magma_degassing.mode = :equilibrium`) is omitted in favour of instantaneous melt-atmosphere equilibrium in the molten outer shell, where `vent_and_degas` always applies CCO graphite saturation (`graphite_saturation = true`; [French, 1966](../reference/bibliography.md#Thermodynamics,-Redox-Buffers,-and-Gas-Speciation)).
-- Sub-solidus Darcy venting (`venting.mode = :darcy_sink`) takes at most the pore water of a surface cell in 1 step, so the grid and the time step limit how fast the interior can lose its water.
+- Sub-solidus Darcy venting (`venting.mode = :darcy_sink`) takes at most the liquid pore water of a surface cell above the smallest porosity in 1 step, so the grid and the time step limit how fast the interior can lose its water.
 
 ---
 
@@ -330,9 +332,9 @@ In 2-D `vent_and_degas`, magma-ocean degassing calls `solve_magma_ocean_volatile
 <!-- VALIDATION_RECORD_END: volatile_transport -->
 ```
 
-!!! warning "1 stored value differs from the present code"
-    The final central temperature of the case `hyd_tf1p10` is `925.85` K in the record, with the status PASS.
-    The present code gives `944.1` K, which is outside the limit of `15.0` K around the reference.
+!!! warning "The stored values of the hydrous sweep differ from the present code"
+    The final central temperature of the case `hyd_tf1p10` is `925.85` K in the record.
+    The present code gives `938.8` K, which is still inside the limit of `15.0` K around the reference.
     The known limit of the formation-time sweeps on this page explains the difference.
 
 ```@raw html
