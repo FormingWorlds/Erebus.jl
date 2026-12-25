@@ -813,7 +813,8 @@ using Erebus.Physics
             @test haskey(data_c, "M_atm_total")
             @test haskey(data_c, "M_escaped_total")
             @test haskey(data_c, "M_vent_total")
-            @test !isapprox(data_c["M_vent_total"], 0.0; atol=1.0)
+            # More than 1 kg, and less than 1 % of the mass of the body
+            @test 1.0 < data_c["M_vent_total"] < 1.309e16
             @test data_c["M_atm_total"] >= 0.0
             @test data_c["M_escaped_total"] >= 0.0
             # Exact mass balance: 3D vented mass equals retained atmospheric mass plus escaped mass
