@@ -1,16 +1,11 @@
 #!/usr/bin/env julia
 # Compare rock with a metal share of 0 between 2 source trees of Erebus, bit for bit.
-#
-# Usage, 1 call per source tree and then the comparison:
 #   julia --project=<tree> scripts/compare_rock_without_metal.jl run <tree> <file.jls>
 #   julia scripts/compare_rock_without_metal.jl compare <old.jls> <new.jls> [table.csv]
-#
-# A body with 33 nodes per side, a reaction, heat of 26Al and 60Fe and a metal share of 0 makes 20
-# steps, once with 2.7 and once with 3 W/(m K) in the silicate. The file holds each array of the
-# markers and of the grid after the last step.
 
 using Serialization
 
+# Conductivities of the silicate in W/(m K); 1 run of the body for each.
 const K_SILICATE = (2.7, 3.0)
 const N_STEPS = 20
 

@@ -130,7 +130,9 @@ function hydration(dir)
         "hydrated_pct,bound,bound_wrong,porosity_pct,porosity_wrong_pct",
         exact,
     )
-    points = map((0.05, 0.1, 0.2, 0.35, 0.5, 0.7, 1.0, 1.5, 2.5, 5.0, 20.0)) do steps
+    points = map((
+        0.05, 0.055, 0.06, 0.065, 0.07, 0.075, 0.08, 0.085, 0.09, 0.1, 1.0
+    )) do steps
         r = RWM.react_parcel(x, 0.0, phi0, 400.0; dt=steps * 1.0e11)
         # The water that left the pores, per volume of the parcel at the end
         V1 = 1.0 / ((1.0 - r.phi) / RWM.parts(x, r.X, 0.0).solid)

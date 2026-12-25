@@ -67,9 +67,9 @@ end
         pores_first(phi) =
             rule(:bruggeman)(Erebus.ktotal(silicate, k_pores, phi), k[6], share[6])
         @test off(source) < 0.02
-        @test off(at_once) > 0.03
-        # The order shows only where the rock holds enough metal
-        class === :H && @test off(pores_first) > 0.03
+        # Distance of the other 2 orders; the metal of an L chondrite is too little for the last
+        @test isapprox(off(at_once), (H=0.0633, L=0.0366)[class]; atol=1.0e-4)
+        @test isapprox(off(pores_first), (H=0.0337, L=0.0165)[class]; atol=1.0e-4)
     end
     @testset "rock without pores, $class" for class in (:H, :L)
         f = RMV.volume_shares(RMV.YOMOGIDA_WEIGHT[class], RMV.YOMOGIDA_DENSITY[class])
