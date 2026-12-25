@@ -3073,6 +3073,28 @@ function _validate_porosity_fields(p::PorosityConfig)
 end
 
 """
+Validate the metal properties that every rock with metal needs, whether the metal moves or not.
+
+# Arguments
+- `cf`: core formation section of the configuration.
+
+# Returns
+- `nothing`
+
+# Throws
+- `ArgumentError`: if `Xfe_bulk` is not in [0, 1], or a density, the conductivity or the heat
+  capacity of the metal is not positive and finite.
+"""
+function _validate_metal_of_rock(cf::CoreFormationConfig)
+    @check_unit_interval cf.Xfe_bulk "coreformation.Xfe_bulk"
+    @check_positive_finite cf.rho_metal "coreformation.rho_metal"
+    @check_positive_finite cf.rho_metal_solid "coreformation.rho_metal_solid"
+    @check_positive_finite cf.k_metal "coreformation.k_metal"
+    @check_positive_finite cf.rhocp_metal "coreformation.rhocp_metal"
+    return nothing
+end
+
+"""
 Validate the `[coreformation]` section and its cross-section preconditions.
 
 # Arguments
@@ -3082,12 +3104,14 @@ Validate the `[coreformation]` section and its cross-section preconditions.
 - `nothing`
 
 # Throws
-- `ArgumentError`: if an active `[coreformation]` field is outside its physical domain,
+- `ArgumentError`: if a metal property of rock with metal ([`has_metal`](@ref)) or an active
+  `[coreformation]` field is outside its physical domain,
   `T_eutectic >= melting.T_solidus[1]` with percolation active, or `melting.active = false`
   with settling active.
 """
 function _validate_coreformation_config(cfg::SimulationConfig)
     cf = cfg.coreformation
+    has_metal(cfg) && _validate_metal_of_rock(cf)
     if cf.percolation_active || cf.settling_active
         (0.0 <= cf.sulfur_fraction <= 0.40 && isfinite(cf.sulfur_fraction)) || throw(
             ArgumentError(

@@ -215,3 +215,65 @@ end
     @test isapprox(b.silicate, a.silicate; rtol=1.0e-12)
     @test isapprox(b.bound + b.pores / RMV.V_WATER, a.pores / RMV.V_WATER; rtol=1.0e-10)
 end
+
+@testset "Metal at the surface and in the start pressure of a body" begin
+    cfg = RMV.metal_body_config(; X0=0.0, phi0=0.2)
+    s = RMV.body_state(cfg)
+    core, geo = s.state.markers.core, cfg.geometry
+    p = RMV.parts(0.2, 0.0, 0.2)
+    rho = p.mass / p.total
+    rock = findall(<(3), core.tm)
+    depth_sq = [
+        geo.rplanet^2 - (core.xm[m] - geo.xcenter)^2 - (core.ym[m] - geo.ycenter)^2 for
+        m in rock
+    ]
+    P(m) = core.pfm0[m]
+    slope = Erebus.G_GRAV * pi * rho^2
+    load = maximum(P.(rock)) - minimum(P.(rock))
+    share = load / (slope * (maximum(depth_sq) - minimum(depth_sq)))
+    # The gravity of the enclosed mass of a sphere is 2/3 of this slope
+    @test isapprox(share, 2.0 / 3.0; rtol=1.0e-9)
+    @test minimum(depth_sq) >= -1.0e-6 * geo.rplanet^2
+
+    coords = s.coords
+    K = 7.0
+    faces(; kw...) = begin
+        KX, KY = fill(K, coords.Ny1, coords.Nx1), fill(K, coords.Ny1, coords.Nx1)
+        Erebus.apply_radiative_surface_boundary!(
+            KX,
+            KY,
+            fill(300.0, coords.Ny1, coords.Nx1),
+            coords,
+            geo.rplanet,
+            geo.xcenter,
+            geo.ycenter,
+            170.0;
+            kw...,
+        )
+        return KX
+    end
+    m = Erebus.present_metal_share(0.2, 0.5)
+    k_silicate = Erebus.compute_ksolidm(300.0, 1)
+    k_solid = RMV.bruggeman((k_silicate, RMV.K_METAL), (1.0 - m, m))
+    with_metal = faces(; phi_fe=m, k_metal=RMV.K_METAL)
+    by_hand = faces(; k_rock=k_solid)
+    changed = findall(!isapprox(K), by_hand)
+    @test length(changed) > 4
+    @test isapprox(with_metal[changed], by_hand[changed]; rtol=1.0e-12)
+end
+
+@testset "Rock with metal needs valid metal properties, $field" for (field, value) in (
+    (:Xfe_bulk, 1.2), (:k_metal, 0.0), (:rhocp_metal, -1.0), (:rho_metal_solid, NaN)
+)
+    cfg = SimulationConfig(; thermodynamics=ThermalConfig(; hr_fe=true))
+    bad = RMV.with_fields(
+        cfg; coreformation=RMV.with_fields(cfg.coreformation; (field => value,)...)
+    )
+    @test Erebus.validate_config(cfg) === nothing
+    @test_throws ArgumentError Erebus.validate_config(bad)
+    # Without metal in the rock the field is not used
+    off = RMV.with_fields(
+        bad; thermodynamics=RMV.with_fields(bad.thermodynamics; hr_fe=false)
+    )
+    @test Erebus.validate_config(off) === nothing
+end
