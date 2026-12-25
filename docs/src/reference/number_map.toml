@@ -3259,3 +3259,48 @@ test_name = "test_boiling.jl"
 page = "validation/hydrothermal_flow.md"
 number = "1.5e-4"
 test_name = "test_boiling.jl"
+
+[[entry]]
+page = "validation/hydrothermal_flow.md"
+number = "5e-5"
+test_name = "test_boiling.jl"
+
+[[entry]]
+page = "validation/hydrothermal_flow.md"
+number = "6e-4"
+test_name = "test_boiling.jl"
+
+[[entry]]
+page = "validation/hydrothermal_flow.md"
+number = "2e-4"
+test_name = "test_boiling.jl"
+
+[[entry]]
+page = "validation/hydrothermal_flow.md"
+number = "1e-13"
+test_name = "test_boiling.jl"
+
+[[entry]]
+page = "validation/hydrothermal_flow.md"
+number = "1e-3"
+test_name = "test_boiling.jl"
+
+[[entry]]
+page = "explanations/pore_water_boiling.md"
+number = "611.657"
+test_name = "test_boiling.jl"
+
+[[entry]]
+page = "explanations/pore_water_boiling.md"
+number = "273.16"
+test_name = "test_boiling.jl"
+
+[[entry]]
+page = "explanations/pore_water_boiling.md"
+number = "647.096"
+test_name = "test_boiling.jl"
+
+[[entry]]
+page = "tutorials/hydrothermal_circulation.md"
+number = "490"
+test_name = "test_boiling.jl"

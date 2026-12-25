@@ -327,16 +327,16 @@ A wrong coefficient, exponent or unit in the steam equations would give a wrong 
 **What it tests.**
 The boiling temperature $T_b$ in K is the temperature at which water boils under a pressure $p$ in Pa.
 The heat of boiling $L$ in J/kg is the heat that turns 1 kg of liquid water into steam.
-`boiling_temperature(p)` and `heat_of_boiling(T)` return them ([Boiling of Pore Water](../explanations/pore_water_boiling.md)).
+`Erebus.boiling_temperature(p)` and `Erebus.heat_of_boiling(T)` return them ([Boiling of Pore Water](../explanations/pore_water_boiling.md)).
 Both rest on the vapour pressure: the pressure of steam in balance with liquid water at the temperature $T$.
 The test asserts that:
 
-- the vapour pressure, its slope, the 2 densities and $L$ match each printed digit of 3 table values of the same equations;
+- the vapour pressure, its slope and the 2 densities match each printed digit of a table of the same equations at 3 temperatures, and $L$ matches the difference between the 2 enthalpies in this table;
 - the same quantities, without the slope, match a second formulation at 275, 450 and 625 K;
 - the vapour pressure and $T_b$ match a third formulation at 6 points;
 - the function for $T_b$ inverts the vapour pressure at 4006 pressures between the triple point and the critical point;
 - just below the critical point $L$ falls to 0 as the cube root of the distance in temperature;
-- input for which liquid water and steam cannot exist side by side is refused.
+- a temperature outside 273.16 to 647.096 K, a pressure below the triple point and input that is not finite are refused, and at or above the critical pressure $T_b$ is infinite.
 
 **How we know the right answer.**
 The equations of [Wagner and Pruss (1993)](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport) are a standard of the International Association for the Properties of Water and Steam (IAPWS).
@@ -362,7 +362,8 @@ In a hot planetesimal the boiling temperature sets where steam forms, and the he
 **How to read the plot.**
 Panel (a) shows $T_b$ in K against the pressure in MPa, on a logarithmic axis from the triple point to the critical point.
 Panel (b) shows $L$ in MJ/kg against $T_b$.
-The blue lines are the functions of `Erebus.jl`, and the open marks are table values that the test asserts.
+The blue lines are the functions of `Erebus.jl`, and the open marks are values from the release that the legend names.
+The test also checks quantities that the figure does not show.
 A pass means that each mark lies on its line; the tolerances are too small to see.
 
 **Known limit.**
@@ -371,7 +372,7 @@ The equations hold for pure water, not for brine.
 
 !!! details "Test details"
     - Reference: IAPWS SR1-86(1992), Table 1 (equations 1 to 3, 6 and 7); IAPWS R6-95(2018), Table 8; IAPWS R7-97(2012), Tables 35 and 36.
-    - Tolerance: half a unit of the last printed digit for SR1-86. Relative to R6-95: `5e-5` for the vapour pressure; `1.5e-4` for the densities and $L$ at 275 and 450 K, and `6e-4` at 625 K. Relative to R7-97: `2e-4` in pressure. The inversion: `1e-13` relative in pressure. The critical point: `1e-3` relative to the leading term.
+    - Tolerance: at most half a unit of the last printed digit for SR1-86; for $L$ the sum of this value for both enthalpies. Relative to R6-95: `5e-5` for the vapour pressure; `1.5e-4` for the densities and $L$ at 275 and 450 K, and `6e-4` at 625 K. Relative to R7-97: `2e-4` in pressure, and for $T_b$ the change of temperature that belongs to it. The inversion: `1e-13` relative in pressure. The critical point: `1e-3` relative to the leading term.
     - Test id: testset "Boiling of pore water" in `test/test_boiling.jl`.
     - Command: `julia --project=. -e 'using Test; include("test/test_boiling.jl")'`.
 
@@ -384,7 +385,7 @@ These simplifications apply to both `Erebus.jl` and the standalone polar and 1-D
 - Surface volatile venting, cold-lid hydrofracture, and gas escape are off (`venting.active = false`, `hydrofracture = false`) so pore water stays sealed inside $R_p$; see [Volatile Solubility & Cold Venting](../explanations/degassing_and_venting.md#Cold-Surface-Venting-and-Cryogenic-Sealing) and unit checks in `test/test_venting_darcy_sink.jl` and `test/test_hydrofracture_venting.jl`.
 - Reversible silicate hydration, serpentine dehydration, and reaction porosity changes are off (`reaction.active = false`, `porosity.model = :none`) to isolate Darcy flow and heat transport; coupled alteration is validated in [Ice, Hydration, and Dehydration](ice_hydration.md).
 - Progressive pebble and planetesimal accretion (`accretion.active = false`) and domain telescoping are off; growth mechanics are checked in [Progressive Accretion & Domain Telescoping](accretion_telescoping.md).
-- Pore water uses the single-phase Boussinesq liquid approximation, omitting two-phase boiling and supercritical vapour separation even where conductive $^{26}$Al sweep cores reach `748` K at `1.66` MPa central pressure (above the `476` K at which pure water boils there and its `647` K critical temperature).
+- Pore water uses the single-phase Boussinesq liquid approximation, which omits boiling and the separation of steam. The cores of conductive $^{26}$Al sweep runs reach `748` K at `1.66` MPa central pressure, where pure water boils at `476` K; see [Boiling of Pore Water](../explanations/pore_water_boiling.md).
 
 ---
 

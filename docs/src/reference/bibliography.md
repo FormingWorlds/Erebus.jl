@@ -482,7 +482,7 @@ The mathematical foundations, constitutive formulations, and numerical technique
   [https://doi.org/10.1063/1.2012047](https://doi.org/10.1063/1.2012047)  
   *Three-dimensional spherical porous-media stability and nonlinear convection under temperature-dependent water viscosity.*
 
-- **Wagner, W., & Pruss, A. (1993)**. International equations for the saturation properties of ordinary water substance. Revised according to the International Temperature Scale of 1990. *Journal of Physical and Chemical Reference Data*, 22(3), 783-787.  
+- **Wagner, W., & Pruss, A. (1993)**. International equations for the saturation properties of ordinary water substance. Revised according to the International Temperature Scale of 1990. Addendum to J. Phys. Chem. Ref. Data 16, 893 (1987). *Journal of Physical and Chemical Reference Data*, 22(3), 783-787.  
   [https://doi.org/10.1063/1.555926](https://doi.org/10.1063/1.555926)  
   *Vapour pressure and the densities of liquid water and steam at the boiling point.*
 
@@ -498,7 +498,7 @@ The mathematical foundations, constitutive formulations, and numerical technique
   [https://iapws.org/technical-guidance/release/IF97-Rev](https://iapws.org/technical-guidance/release/IF97-Rev)  
   *Vapour pressure and boiling temperature of water in the industrial formulation (Tables 35 and 36).*
 
-- **Wagner, W., Cooper, J. R., Dittmann, A., Kijima, J., Kretzschmar, H.-J., Kruse, A., Mareš, R., Oguchi, K., Sato, H., Stöcker, I., Šifner, O., Takaishi, Y., Tanishita, I., Trübenbach, J., & Willkommen, T. (2000)**. The IAPWS Industrial Formulation 1997 for the thermodynamic properties of water and steam. *Journal of Engineering for Gas Turbines and Power*, 122(1), 150-184.  
+- **Wagner, W., Cooper, J. R., Dittmann, A., Kijima, J., Kretzschmar, H.-J., Kruse, A., Mareš, R., Oguchi, K., Sato, H., Stöcker, I., Šifner, O., Takaishi, Y., Tanishita, I., Trübenbach, J., & Willkommen, Th. (2000)**. The IAPWS Industrial Formulation 1997 for the thermodynamic properties of water and steam. *Journal of Engineering for Gas Turbines and Power*, 122(1), 150-184.  
   [https://doi.org/10.1115/1.483186](https://doi.org/10.1115/1.483186)  
   *The industrial formulation, a second set of equations for the boiling curve of water.*
 

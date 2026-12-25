@@ -123,6 +123,21 @@ After 15 timesteps ($t \approx 0.048\text{ Ma}$ after CAI formation), the temper
 2. **Darcy Mobility**: Liquid water viscosity drops from $10^{12}\text{ Pa}\cdot\text{s}$ to $1.2 \times 10^{-3}\text{ Pa}\cdot\text{s}$. In radially symmetric heating, fluid remains in hydrostatic equilibrium. Non-radial perturbations or heterogeneities are required to break symmetry and initiate macroscopic convective cells.
 3. **Pore Pressure Equilibrium**: Lithostatic confining pressure reaches $2.19\text{ MPa}$ at the center. Pore fluid pressure equilibrates with the solid matrix ($P_f \approx P_t$), maintaining non-negative effective stress ($P_{\text{eff}} \ge 0$).
 
+### Boiling Temperature of the Pore Water
+
+The run keeps melted pore water liquid at every temperature.
+2 functions tell where real water would boil:
+
+```julia
+T_centre = Erebus.boiling_temperature(2.19e6)  # 490 K at the pressure of the centre
+T_open = Erebus.boiling_temperature(1.0e3)     # 280 K at the surface pressure
+L_open = Erebus.heat_of_boiling(T_open)        # 2.48e6 J/kg
+```
+
+The centre reaches 371.8 K, so water under the full pressure of the centre stays liquid.
+In pores that are open to the surface, the same water would boil from 280 K on.
+[Boiling of Pore Water](../explanations/pore_water_boiling.md) explains the difference.
+
 ---
 
 **Where this is checked.** `test/test_integration.jl` runs 2 steps of `configs/hydrothermal_benchmark.toml` and verifies that temperature stays finite and positive and that Darcy flux stays finite.
