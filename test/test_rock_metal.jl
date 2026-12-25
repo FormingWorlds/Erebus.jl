@@ -120,6 +120,13 @@ end
     end
 end
 
+@testset "Rock with 20 % of metal in numbers" begin
+    rho(X) = RMV.marker_properties(0.2, X, 1.0e-6, 400.0).rho
+    @test isapprox(rho(0.0), 3780.0; rtol=1.0e-5)
+    @test isapprox(rho(1.0), 3053.28; rtol=1.0e-5)
+    @test isapprox(metal_blended_conductivity(3.0, 40.0, 0.2), 5.34; atol=5.0e-3)
+end
+
 @testset "Dry pores take silicate and metal in the same share" begin
     x, phi = 0.2, 0.3
     options = (; phi_dry=[phi], hrsolid=[1.0, 1.0, 0.0], hrmetalm=[3.0, 3.0, 0.0])

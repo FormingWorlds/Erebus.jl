@@ -1102,12 +1102,12 @@ test_name = "test_porosity_henke.jl"
 
 [[entry]]
 page = "explanations/porosity_sintering.md"
-number = "10.4"
-test_name = "test_porosity_henke.jl"
+number = "5.34"
+test_name = "test_rock_metal.jl"
 
 [[entry]]
 page = "explanations/porosity_sintering.md"
-number = "0.15689"
+number = "0.0805"
 test_name = "test_porosity_henke.jl"
 
 [[entry]]
@@ -3294,3 +3294,18 @@ test_name = "test_rock_and_ice_volume.jl"
 page = "validation/ice_hydration.md"
 number = "5.0e-3"
 test_name = "test_rock_and_ice_volume.jl"
+
+[[entry]]
+page = "validation/rock_with_metal.md"
+number = "3780"
+test_name = "test_rock_metal.jl"
+
+[[entry]]
+page = "validation/rock_with_metal.md"
+number = "3053.28"
+test_name = "test_rock_metal.jl"
+
+[[entry]]
+page = "validation/rock_with_metal.md"
+number = "396.33"
+test_name = "test_rock_metal.jl"
