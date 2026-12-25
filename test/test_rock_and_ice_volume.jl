@@ -3,32 +3,10 @@ using Erebus
 using ExtendableSparse
 using Logging
 
-isdefined(@__MODULE__, :WaterBudgetValidation) ||
-    include(joinpath(@__DIR__, "..", "benchmarks", "validation_water_budget.jl"))
+isdefined(@__MODULE__, :RockAndIceVolumeValidation) ||
+    include(joinpath(@__DIR__, "..", "benchmarks", "validation_rock_and_ice_volume.jl"))
 
-const RIV = WaterBudgetValidation
-
-const RIV_LATENT = 1000.0 * 333.55e3  # J/m^3, heat of fusion per volume of pore ice
-
-# The configuration or section `cfg` with other fields
-function riv_with(cfg::T; fields...) where {T}
-    names = fieldnames(T)
-    old = NamedTuple{names}(getfield.(Ref(cfg), names))
-    return T(; merge(old, NamedTuple(fields))...)
-end
-
-# State of a body after the setup, with its coordinates and workspaces
-function riv_state(cfg::SimulationConfig)
-    return mktempdir() do dir
-        with_logger(NullLogger()) do
-            state, coords, ws, io, _ = Erebus.init_simulation(
-                cfg; output_path=dir, restart_from="", force_restart_config=false
-            )
-            io === nothing || close(io)
-            return (; state, coords, ws, cfg)
-        end
-    end
-end
+const RIV = RockAndIceVolumeValidation
 
 """
 Volume sources of the solid row and the fluid row [1/s] from 1 rock marker in 1 reaction step.
@@ -77,9 +55,6 @@ function riv_sources(X0, phi0, T; dt=1.0e11, coupling=true, limits...)
     return (; solid=solid[k] * dt, water=water[k] * dt, X=X[1], phi=phi[1])
 end
 
-# Volume of rock with its pores per mole of silicate [m^3/mol]
-riv_volume(X, phi) = RIV.solid_volume(X) / (1.0 - phi)
-
 @testset "The solid row holds the volume of the minerals" begin
     @testset "$name" for (name, X0, phi0, T) in (
         ("dry rock takes up water", 0.0, 0.2, 400.0),
@@ -88,14 +63,16 @@ riv_volume(X, phi) = RIV.solid_volume(X) / (1.0 - phi)
         ("half hydrated rock frees water", 0.5, 0.1, 800.0),
     )
         r = riv_sources(X0, phi0, T)
-        V1 = riv_volume(r.X, r.phi)
+        V1 = RIV.rock_volume(r.X, r.phi)
         @test 0.05 < abs(r.X - X0) < 1.0
         @test isapprox(
             r.solid * V1, RIV.solid_volume(r.X) - RIV.solid_volume(X0); rtol=1.0e-11
         )
         @test isapprox(r.water * V1, (X0 - r.X) * RIV.V_WATER; rtol=1.0e-11)
         # Both rows together hold the change of the rock with its pores
-        @test isapprox((r.solid + r.water) * V1, V1 - riv_volume(X0, phi0); rtol=1.0e-10)
+        @test isapprox(
+            (r.solid + r.water) * V1, V1 - RIV.rock_volume(X0, phi0); rtol=1.0e-10
+        )
         # The solid gives up 93 % of the volume that the freed water takes
         @test isapprox(r.solid / r.water, -0.928; atol=1.0e-3)
         # Without the water in the pressure equation the solid row holds the whole change
@@ -107,42 +84,11 @@ riv_volume(X, phi) = RIV.solid_volume(X) / (1.0 - phi)
         r = riv_sources(1.0, 0.1, 800.0; phimax=0.15)
         @test isapprox(r.phi, 0.15; rtol=1.0e-13)
         @test isapprox(
-            r.solid * riv_volume(r.X, r.phi),
+            r.solid * RIV.rock_volume(r.X, r.phi),
             RIV.solid_volume(r.X) - RIV.solid_volume(1.0);
             rtol=1.0e-11,
         )
     end
-end
-
-# 1 step of the solve and the marker update, without a move of the markers
-function riv_step!(s, dt)
-    (; state, coords, ws, cfg) = s
-    state.timestep += 1
-    state.dt = dt
-    with_logger(NullLogger()) do
-        Erebus.prepare_step_ambient!(state, coords, cfg, ws)
-        Erebus.radiogenic_heating!(state, coords, cfg)
-        Erebus.snapshot_radiogenic_step_start!(ws, state, cfg)
-        Erebus.interpolate_markers_to_grid!(
-            state,
-            coords,
-            cfg;
-            p2m_workspace=ws.p2m,
-            thread_buffers=ws.thread_buffers,
-            interp_arrays=ws.interp_arrays,
-            rock_sums=ws.rock_sums,
-        )
-        Erebus.solve_gravity!(state, coords, cfg; F_grav=ws.F_grav, RP=ws.RP, SP=ws.SP)
-        Erebus.snapshot_step_start_inventories!(ws, state, cfg)
-        Erebus.update_step_start_pressures!(state)
-        Erebus.solve_thermomechanical_iterations!(
-            state, coords, cfg, ws; dt_step_initial=dt
-        )
-        Erebus.diffuse_and_update_markers!(state, coords, cfg, ws)
-        return Erebus.vent_and_degas!(state, coords, cfg; Fm_step_start=ws.Fm_step_start)
-    end
-    state.timesum += state.dt
-    return nothing
 end
 
 # Closed pores and an incompressible rock: all water stays, and only the reaction moves the rock
@@ -153,29 +99,25 @@ end
     ("dehydration, planar flow", 0.9, 0.05, 760.0, false),
     ("dehydration, spherical flow", 0.9, 0.05, 760.0, true),
 )
-    s = riv_state(
+    s = RIV.body_state(
         RIV.small_body_config(; X0, phi0, T0, spherical, beta_solid=0.0, beta_fluid=0.0)
     )
-    (; state, coords, cfg) = s
-    core, g, geo = state.markers.core, state.grids, cfg.geometry
-    volumes() = core.n_rock_m .* riv_volume.(core.XWsolidm, core.phim)
-    V0, X_start = volumes(), copy(core.XWsolidm)
-    riv_step!(s, 1000.0 * RIV.YEAR_S)
-    V1 = volumes()
-    gain, size1 = zeros(coords.Ny1, coords.Nx1), zeros(coords.Ny1, coords.Nx1)
-    Erebus._add_rock_volume_to_nodes!(gain, core, m -> V1[m] - V0[m], coords)
-    Erebus._add_rock_volume_to_nodes!(size1, core, m -> V1[m], coords)
-    inside = filter(CartesianIndices(gain)) do k
-        r = hypot(coords.xp[k[2]] - geo.xcenter, coords.yp[k[1]] - geo.ycenter)
-        return r < geo.rplanet - 0.9 * hypot(coords.dx, coords.dy)
-    end
-    opened = map(inside) do k
-        return state.dt * Erebus._darcy_divergence(
-            g.vx, g.vy, k[1], k[2], coords, spherical, geo.xcenter, geo.ycenter
-        )
-    end
-    @test length(inside) >= 4 && maximum(abs, core.XWsolidm .- X_start) > 2.0e-4
-    @test isapprox(opened, (gain ./ size1)[inside]; rtol=spherical ? 2.0e-3 : 1.0e-6)
+    core = s.state.markers.core
+    V0, X_start = RIV.marker_volumes(core), copy(core.XWsolidm)
+    RIV.body_step!(s, 1000.0 * RIV.YEAR_S)
+    r = RIV.opened_and_grown(s, V0)
+    @test length(r.opened) >= 4 && maximum(abs, core.XWsolidm .- X_start) > 2.0e-4
+    @test isapprox(r.opened, r.grown; rtol=spherical ? 2.0e-3 : 1.0e-6)
+end
+
+@testset "Rock that dries in closed pores grows by 7 % of the freed water" begin
+    X0, phi0 = 1.0, 0.05
+    r = RIV.drying_rock(; X0, phi0)
+    exact = RIV.closed_rock_growth.(r.X, X0, phi0)
+    @test r.X[1] > 0.95 && r.X[end] < 0.05
+    @test all(isapprox.(r.growth, exact; rtol=5.0e-3))
+    freed = (X0 - r.X[end]) * RIV.V_WATER / RIV.rock_volume(X0, phi0)
+    @test isapprox(r.growth[end] / freed, 0.0719; atol=1.0e-4)
 end
 
 @testset "The pore volume that a vent can drain" begin
@@ -210,7 +152,11 @@ end
     ),
 )
     base = RIV.small_body_config()
-    s = riv_state(riv_with(base; thermodynamics=riv_with(base.thermodynamics; thermal...)))
+    s = RIV.body_state(
+        RIV.with_fields(
+            base; thermodynamics=RIV.with_fields(base.thermodynamics; thermal...)
+        ),
+    )
     core = s.state.markers.core
     core.tm[1:6] .= 1
     core.tkm[1:6] .= [170.0, 273.0, 273.5, 274.0, 275.0, 300.0]
@@ -226,15 +172,17 @@ const RIV_VENT = (; reaction=false, venting=true, dt_yr=3000.0, k_rock=1.0e-13)
 )
     function vented(T0)
         base = RIV.small_body_config(; RIV_VENT..., T0=T0)
-        cfg = riv_with(base; thermodynamics=riv_with(base.thermodynamics; thermal...))
-        rows = RIV.run_water_budget(cfg)
+        cfg = RIV.with_fields(
+            base; thermodynamics=RIV.with_fields(base.thermodynamics; thermal...)
+        )
+        rows = RIV.WaterBudgetValidation.run_water_budget(cfg)
         return rows[end].vented / rows[1].water, rows[end].water / rows[1].water
     end
     out, left = vented(170.0)
     @test iszero(out)
     @test isapprox(left, 1.0; rtol=1.0e-12)
     # The same body above the melting range vents
-    @test vented(300.0)[1] > 0.02
+    @test 0.02 < vented(300.0)[1] < 1.0
 end
 
 @testset "The conductance of a vent follows the liquid fraction, $name" for (name, crack) in
@@ -282,45 +230,14 @@ end
     end
 end
 
-# A body whose vents pull with a strong pressure, for a step of the vents alone
-function riv_vent_state(T; thermal...)
-    base = RIV.small_body_config(; RIV_VENT..., T0=300.0)
-    s = riv_state(riv_with(base; thermodynamics=riv_with(base.thermodynamics; thermal...)))
-    (; state, coords, cfg, ws) = s
-    Erebus.interpolate_markers_to_grid!(state, coords, cfg)
-    core, g = state.markers.core, state.grids
-    for m in eachindex(core.tm)
-        core.tm[m] < 3 && (core.tkm[m] = T(core.xm[m] - cfg.geometry.xcenter))
-    end
-    core.phinewm .= core.phim
-    state.timestep, state.dt = 2, 1.0e13
-    ws.hydromech.pf_presolve .= g.pf .= 1.0e8
-    ws.hydromech.pr_presolve .= g.pr .= 1.0e8
-    fill!(g.qxD, 0.0)
-    fill!(g.qyD, 0.0)
-    fill!(g.DT, 0.0)
-    return s
-end
-
-# The vents take all that they can in 1 step
-function riv_vent!(s)
-    (; state, coords, cfg, ws) = s
-    state.markers.core.phinewm .= state.markers.core.phim
-    Erebus._set_vent_water!(ws.hydromech, state, coords, cfg)
-    Erebus._set_solved_venting_rate!(state, coords, cfg, ws.hydromech)
-    return Erebus.vent_and_degas!(
-        state, coords, cfg; liquid_m=ws.hydromech.liquid_m, phi_before_melt=nothing
-    )
-end
-
 riv_melted(T) = clamp((T - 273.0) / 2.0, 0.0, 1.0)
 
 @testset "Frozen rock beside melted rock keeps its water" begin
-    s = riv_vent_state(x -> x < 0.0 ? 170.0 : 300.0)
+    s = RIV.vent_state(x -> x < 0.0 ? 170.0 : 300.0)
     core = s.state.markers.core
     volumes() = Erebus.marker_pore_volume.(core.n_rock_m, core.XWsolidm, core.phim)
     V0, T0 = volumes(), copy(core.tkm)
-    riv_vent!(s)
+    RIV.vent_step!(s, 1.0e13)
     lost = V0 .- volumes()
     frozen = findall((core.tm .< 3) .& (T0 .< 273.0))
     warm = findall((core.tm .< 3) .& (T0 .> 275.0))
@@ -334,7 +251,7 @@ riv_melted(T) = clamp((T - 273.0) / 2.0, 0.0, 1.0)
 end
 
 @testset "Half melted rock gives its liquid water and keeps the heat balance" begin
-    s = riv_vent_state(x -> 274.0)
+    s = RIV.vent_state(x -> 274.0)
     core = s.state.markers.core
     rock = findall(<(3), core.tm)
     volume(m) = Erebus.marker_pore_volume(core.n_rock_m[m], core.XWsolidm[m], core.phim[m])
@@ -343,41 +260,69 @@ end
     @test isapprox(ice0, 0.5 * V0; rtol=1.0e-12)
     steps = map(1:40) do _
         T0, V, frozen = copy(core.tkm), sum(volume, rock), ice()
-        riv_vent!(s)
+        RIV.vent_step!(s, 1.0e13)
         # The heat that the rock gave up over the heat of fusion is the ice that melted
         cooled = sum(rock) do m
-            bulk = core.n_rock_m[m] * riv_volume(core.XWsolidm[m], core.phim[m])
+            bulk = core.n_rock_m[m] * RIV.rock_volume(core.XWsolidm[m], core.phim[m])
             return core.rhocptotalm[m] * bulk * (T0[m] - core.tkm[m])
         end
-        return (; lost=V - sum(volume, rock), melt=frozen - ice(), heat=cooled / RIV_LATENT)
+        return (;
+            lost=V - sum(volume, rock), melt=frozen - ice(), heat=cooled / RIV.ICE_HEAT
+        )
     end
     @test steps[1].lost > 0.05 * V0
     @test all(isapprox(r.melt, r.heat; atol=1.0e-9 * V0) for r in steps)
     # The rock can cool by 1 K at most, down to 273 K, and melts no more ice than this heat can
     @test minimum(core.tkm[rock]) >= 273.0 - 1.0e-9
     most = sum(rock) do m
-        return core.rhocptotalm[m] * core.n_rock_m[m] * riv_volume(core.XWsolidm[m], 0.2) /
-               RIV_LATENT
+        return core.rhocptotalm[m] *
+               core.n_rock_m[m] *
+               RIV.rock_volume(core.XWsolidm[m], 0.2) / RIV.ICE_HEAT
     end
     @test 0.0 <= ice0 - ice() <= most
     @test most < 0.12 * ice0
 end
 
 @testset "A sharp melting point leaves no heat of fusion to the vents" begin
-    s = riv_vent_state(x -> 274.0; ice_latent_heat=false)
+    s = RIV.vent_state(x -> 274.0; ice_latent_heat=false)
     core = s.state.markers.core
-    T0, V0 = copy(core.tkm), RIV.M_WATER / RIV.V_WATER * sum(core.phim[core.tm .< 3])
-    riv_vent!(s)
+    T0, V0 = copy(core.tkm), sum(core.phim[core.tm .< 3])
+    RIV.vent_step!(s, 1.0e13)
     @test isapprox(core.tkm, T0; rtol=1.0e-14)
-    @test RIV.M_WATER / RIV.V_WATER * sum(core.phim[core.tm .< 3]) < 0.95 * V0
+    @test sum(core.phim[core.tm .< 3]) < 0.95 * V0
 end
 
 @testset "A body that thaws while it vents keeps the sum of its water" begin
     base = RIV.small_body_config(;
         RIV_VENT..., T0=272.0, heating=true, ratio_al=2.0e-4, n_steps=12
     )
-    rows = RIV.run_water_budget(riv_with(base; venting=VentingConfig(; active=true)))
+    rows = RIV.WaterBudgetValidation.run_water_budget(
+        RIV.with_fields(base; venting=VentingConfig(; active=true))
+    )
     @test rows[1].T_max < 273.0 && rows[end].T_max > 273.5
-    @test maximum(abs, RIV.water_budget_error(rows)) < 1.0e-10
+    @test maximum(abs, RIV.WaterBudgetValidation.water_budget_error(rows)) < 1.0e-10
     @test 1.0e-4 < rows[end].vented / rows[1].water < 1.0
+end
+
+@testset "The vents leave the exact amount of ice, start at $T0 K" for T0 in
+                                                                       (273.5, 274.0, 274.5)
+    r = RIV.drained_rock(T0)
+    @test isapprox(r.left, RIV.ice_left(T0); rtol=0.01)
+    @test isapprox(r.T, 273.0; atol=1.0e-3)
+    # The melted fraction at the start does not give the ice at the end
+    @test RIV.ice_left(T0) < 0.99 * (1.0 - riv_melted(T0))
+end
+
+@testset "The depth of the dry layer over ice" begin
+    @test isapprox(RIV.dry_layer(170.0, 1.0e-2), 30.74; atol=0.05)
+    @test isapprox(RIV.dry_layer(200.0, 1.0e-2), 440.4; atol=0.5)
+    # The depth grows with the root of the pore size and of the time
+    @test isapprox(
+        RIV.dry_layer(200.0, 1.0e-4), 0.1 * RIV.dry_layer(200.0, 1.0e-2); rtol=1.0e-12
+    )
+    @test isapprox(
+        RIV.dry_layer(200.0, 1.0e-2; time=4.0e6 * RIV.YEAR_S),
+        2.0 * RIV.dry_layer(200.0, 1.0e-2);
+        rtol=1.0e-12,
+    )
 end
