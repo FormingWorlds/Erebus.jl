@@ -167,7 +167,7 @@ ws : SimulationWorkspaces
 Returns
 -------
 Nothing
-    Updates `state.markers.core.hrtotalm` and `state.grids.HR` in place using pre-pyrolysis step-start `phim` and `Xfe_bulk`.
+    Updates `state.markers.core.hrtotalm` and `state.grids.HR` in place using pre-pyrolysis step-start `phim`, `Xfe_bulk` and `XWsolidm0`.
 """
 function _update_radiogenic_heating_for_dt!(
     state::SimulationState,
@@ -197,7 +197,14 @@ function _update_radiogenic_heating_for_dt!(
     try
         _swap_step_start_vec!(Xfe_bulk, ws.Xfe_bulk_hr_step_start)
         try
-            radiogenic_heating!(state, coords, cfg)
+            # Metal that formed left the bound water to less silicate
+            X0 = Xfe_bulk === nothing ? nothing : ws.XWsolidm0_hr_step_start
+            _swap_step_start_vec!(core.XWsolidm0, X0)
+            try
+                radiogenic_heating!(state, coords, cfg)
+            finally
+                _swap_step_start_vec!(core.XWsolidm0, X0)
+            end
         finally
             _swap_step_start_vec!(Xfe_bulk, ws.Xfe_bulk_hr_step_start)
         end

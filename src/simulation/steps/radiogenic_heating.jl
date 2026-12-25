@@ -141,7 +141,7 @@ function radiogenic_heating!(
 end
 
 """
-Snapshot pre-pyrolysis marker porosity and bulk iron fraction for mid-step radiogenic heating refresh.
+Snapshot pre-pyrolysis marker porosity, bulk iron fraction and hydrated fraction for mid-step radiogenic heating refresh.
 
 $(SIGNATURES)
 
@@ -157,7 +157,8 @@ cfg : SimulationConfig
 Returns
 -------
 Nothing
-    Copies `state.markers.core.phim` into `ws.phim_hr_step_start` and `Xfe_bulk` into `ws.Xfe_bulk_hr_step_start`.
+    Copies `state.markers.core.phim` into `ws.phim_hr_step_start` and, with metal,
+    `Xfe_bulk` into `ws.Xfe_bulk_hr_step_start` and `XWsolidm0` into `ws.XWsolidm0_hr_step_start`.
 """
 function snapshot_radiogenic_step_start!(
     ws::SimulationWorkspaces, state::SimulationState, cfg::SimulationConfig
@@ -168,6 +169,7 @@ function snapshot_radiogenic_step_start!(
         _sync_step_start_vec!(
             ws.Xfe_bulk_hr_step_start, state.markers.groups.metal.Xfe_bulk
         )
+        _sync_step_start_vec!(ws.XWsolidm0_hr_step_start, state.markers.core.XWsolidm0)
     end
     ws.hr_step_start_timestep = state.timestep
     return nothing

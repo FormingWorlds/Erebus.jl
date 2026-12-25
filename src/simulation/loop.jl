@@ -411,6 +411,7 @@ function _replenish_and_telescope_step!(
             ws.deltaIW_m_step_start,
             ws.phim_hr_step_start,
             ws.Xfe_bulk_hr_step_start,
+            ws.XWsolidm0_hr_step_start,
         ),
     )
     telescope_domain!(state, coords_ref, cfg, ws)

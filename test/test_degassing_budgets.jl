@@ -133,6 +133,7 @@ function create_test_degas_state(;
         fill(3e-5, marknum),
         fill(2e-4, marknum),
         fill(1.0e12, marknum),
+        zeros(Float64, marknum),
     )
 
     xh2o_vec = [XH2O_vals[min(i, length(XH2O_vals))] for i in 1:marknum]
