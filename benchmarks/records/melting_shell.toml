@@ -9,7 +9,7 @@ page = "validation/melting_shell.md"
 src_commit = "3a3a6e6e37bb2c0aaa4bb6a9e7e684ef68517446"
 timestamp_utc = "2026-12-04T10:21:43Z"
 julia_version = "1.12.7"
-config_sha256 = "d0af5831e619e8f998dd9b30effb6566bbfd14c3dcabb7a6bfe76dcbbc151907"
+config_sha256 = "1afd6ffd5246f9ac81a1024c5e7fab6a9dc09438b15c36e08bedab38165f937b"
 reference_type = "1d_fv"
 reference_citation = "One-dimensional spherical finite-volume solution with the same time step: the porous shell reference with silicate latent heat as an apparent heat capacity at the temperature of the step start (solve_porous_sphere in benchmarks/validation_porous_shell.jl)"
 

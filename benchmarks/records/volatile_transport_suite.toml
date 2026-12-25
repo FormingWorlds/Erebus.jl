@@ -9,7 +9,7 @@ page = "validation/volatile_transport.md"
 src_commit = "5a250bdbc4887b3e9a6f51f8d56c72cec0b21c92"
 timestamp_utc = "2026-12-09T17:15:20Z"
 julia_version = "1.12.7"
-config_sha256 = "bdc11faa5dc9543ac2d27ba21af6c054a1b0e9d9c4a1ec251702ce27e7983170"
+config_sha256 = "288de874d44c0dcdeb39e4a07e6ecd3b606189cff941ca1ac3f0a5710fb92c81"
 reference_type = "1d_fv"
 reference_citation = "One-dimensional spherical finite-volume magma-ocean and hydrous serpentine venting references across grid refinement (Nx = 33, 65, 129), timestep halving, dual formation-time sweeps, and body-radius escape sweeps in benchmarks/validation_volatile_transport.jl"
 

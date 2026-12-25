@@ -9,7 +9,7 @@ page = "validation/spherical_compaction.md"
 src_commit = "126f680b1ff87013d7b173ebfaa29d7379dfbba7"
 timestamp_utc = "2026-12-01T02:49:47Z"
 julia_version = "1.12.7"
-config_sha256 = "77a2c9358c7e04a4cd7a314d04b96915ce7c3450740f01e7cb506fa6cfef0ec0"
+config_sha256 = "278b718707d9ed574299f3f46d7b4f4ac9ce2d0a00153a792c6ed11264e7d215"
 reference_type = "analytical"
 reference_citation = "Exact compaction-length profile of the effective pressure in a sphere (d = 3) and a disk (d = 2) with fixed surface effective pressure, in the limit eta / zeta -> 0"
 
