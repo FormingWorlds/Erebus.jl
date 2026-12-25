@@ -552,7 +552,7 @@ A pass means that the points at $20$ steps lie below the orange line at $0.15$ o
 The blue dot at $40$ steps must lie lower than the blue dot at $20$ steps.
 The test also uses the run with $10$ steps at rest for the order in time.
 The points at $5$ and $80$ steps, and the other green squares, show the trend only.
-At $80$ steps the front of Erebus is $31$ m behind the exact front, which is $0.05$ of a cell.
+At $80$ steps the front of Erebus is $25$ m behind the exact front, which is $0.04$ of a cell.
 
 **Known limit.**
 The front has uniform rock and no water flow, so this case does not test the heat that water carries.
