@@ -828,8 +828,8 @@ function solve_planetesimal_1d(;
 
         for i in 1:Nr
             solid_frac = d7_unattenuated_rho ? 1.0 : (1.0 - phi[i])
-            k_mat = if coreformation_active && xfe[i] > 0.0
-                Erebus.metal_blended_conductivity(k_s, K_METAL_REF, xfe[i])
+            k_mat = if coreformation_active
+                PSV.k_mixture_ref(k_s, K_METAL_REF, xfe[i])
             else
                 k_s
             end

@@ -2501,8 +2501,8 @@ function solve_volatile_planetesimal_1d(;
                 hr_fe=false,
                 Xfe_ref=Xfe_init,
             )
-            ks = PSV.k_soft_turb_ref(K_ROCK_REF, T[i]; soft_turb=st_cfg)
-            k_eff[i] = (1.0 - Xfe_pre[i]) * ks + Xfe_pre[i] * K_METAL_COND
+            k_grain = PSV.k_mixture_ref(K_ROCK_REF, K_METAL_COND, Xfe_pre[i])
+            k_eff[i] = PSV.k_soft_turb_ref(k_grain, T[i]; soft_turb=st_cfg)
             C_eff[i] = CFV.rhocp_eff_1d(
                 T[i],
                 PHI_PORE_MIN,

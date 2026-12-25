@@ -1237,17 +1237,17 @@ test_name = "test_validation_core_formation.jl"
 
 [[entry]]
 page = "validation/core_formation.md"
-number = "10.4"
+number = "5.34"
 test_name = "test_validation_core_formation.jl"
 
 [[entry]]
 page = "validation/core_formation.md"
-number = "27.05"
+number = "21.82"
 test_name = "test_validation_core_formation.jl"
 
 [[entry]]
 page = "validation/core_formation.md"
-number = "5.6"
+number = "3.59"
 test_name = "test_validation_core_formation.jl"
 
 [[entry]]

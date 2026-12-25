@@ -1189,7 +1189,7 @@ using TOML
             end
         end
 
-        @testset "Hydrothermal memory stays isolated from metal blending and checkpoint / rollback" begin
+        @testset "Hydrothermal memory holds the ratio to the conductivity of rock with metal and survives checkpoint / rollback" begin
             out_dir = mktempdir()
             cfg_iso = SimulationConfig(;
                 grid=GridConfig(; Nx=13, Ny=13, xsize=100_000.0, ysize=100_000.0),
@@ -1217,7 +1217,8 @@ using TOML
             m_idx = findfirst(==(1), st.markers.core.tm)
             st.markers.core.tkm .= 380.0
             st.markers.core.phim .= 0.35
-            k_lat = Erebus.ktotal(3.0, 50.0, 0.35)
+            # The rock conducts with its metal first; the water then multiplies this value
+            k_lat = Erebus.ktotal(Erebus.ktotal(3.0, 40.0, 0.20), 50.0, 0.35)
             k_target = apply_hydrothermal_convection_closure(
                 k_lat,
                 380.0,
@@ -1244,14 +1245,12 @@ using TOML
                     interp_arrays=ws.interp_arrays,
                 )
             end
-            # k_hydro_m holds pure enhancement ratio k_target / k_lat (unpolluted by k_metal = 40),
-            # while ktotalm holds metal_blended_conductivity(k_target, 40.0, 0.20)
+            # k_hydro_m holds the ratio k_target / k_lat, ktotalm the conductivity itself
             nu_target = k_target / k_lat
             @test isapprox(
                 st.markers.groups.hydrothermal.k_hydro_m[m_idx], nu_target; rtol=1.0e-10
             )
-            k_expected_blended = Erebus.metal_blended_conductivity(k_target, 40.0, 0.20)
-            @test isapprox(st.markers.core.ktotalm[m_idx], k_expected_blended; rtol=1.0e-10)
+            @test isapprox(st.markers.core.ktotalm[m_idx], k_target; rtol=1.0e-10)
 
             # Snapshot / restore rollback preserves k_hydro_m
             snap = Erebus.snapshot_step_state(st, coords_i, ws)

@@ -56,6 +56,22 @@ function k_porous_ref(k::Float64, phi::Float64)
 end
 
 """
+Conductivity [W/(m K)] of a random mixture of a part with `k1` and a part with `k2` with the volume
+share `f2` (Bruggeman): root of `sum(f_i (k_i - k) / (k_i + 2 k)) = 0` by bisection.
+"""
+function k_mixture_ref(k1::Float64, k2::Float64, f2::Float64)
+    f2 <= 0.0 && return k1
+    f2 >= 1.0 && return k2
+    lo, hi = minmax(k1, k2)
+    while true
+        k = 0.5 * (lo + hi)
+        lo < k < hi || return k
+        excess = (1.0 - f2) * (k1 - k) / (k1 + 2.0 * k) + f2 * (k2 - k) / (k2 + 2.0 * k)
+        excess > 0.0 ? (lo = k) : (hi = k)
+    end
+end
+
+"""
 Grain radius `R` and contact radius `a` [m] for sintering from `phi0` to `phi`: the root
 in [R0, 2 R0 X^(1/3)] of R^3 - 3 R0 X^(1/3) R^2 + R0^3 (X + 1) = 0, X = (1 - phi0) /
 (1 - phi), with X at least 1/3 + 1e-12 (the contact-overlap limit). In y = R / R0 the

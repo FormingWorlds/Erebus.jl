@@ -1170,16 +1170,13 @@ function solve_core_formation_sphere(;
         hr_tot = zeros(Nr)
         q_al_bulk = PSV.q_al_step(t_abs, dt, PSV.RATIO_AL_L16)
         for i in 1:Nr
-            k_lat = PSV.k_porous_ref(PSV.K_SOL, phi_d[i])
-            ks = PSV.k_soft_turb_ref(k_lat, T[i]; soft_turb=st_nt)
-            k_eff[i] = if (core_on && Xfe_pre[i] > 0.0)
-                (
-                    (1.0 - Xfe_pre[i]) * ks +
-                    Xfe_pre[i] * PSV.k_porous_ref(K_METAL_COND, phi_d[i])
-                )
+            k_grain = if core_on
+                PSV.k_mixture_ref(PSV.K_SOL, K_METAL_COND, Xfe_pre[i])
             else
-                ks
+                PSV.K_SOL
             end
+            k_lat = PSV.k_porous_ref(k_grain, phi_d[i])
+            k_eff[i] = PSV.k_soft_turb_ref(k_lat, T[i]; soft_turb=st_nt)
             hr_tot[i] = if has_xfe
                 radiogenic_heating_1d(t_abs, dt, phi_d[i], Xfe_pre[i]; Xfe_ref=Xfe_init)
             else

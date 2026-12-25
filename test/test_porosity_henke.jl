@@ -3685,11 +3685,14 @@ end
             rhocp_metal_val=4.0e6,
             phi_dry=[0.50],
         )
-        # Direct checks on registered compact grain density (3780) and conductivity (10.4)
+        # Direct checks on registered compact grain density (3780) and conductivity (5.3387)
         @test isapprox(
             Erebus.metal_blended_density(3300.0, 5700.0, 0.20), 3780.0; rtol=1e-12
         )
-        @test isapprox(Erebus.metal_blended_conductivity(3.0, 40.0, 0.20), 10.4; rtol=1e-12)
+        k_grain = 5.3386971231913165
+        @test isapprox(
+            Erebus.metal_blended_conductivity(3.0, 40.0, 0.20), k_grain; rtol=1e-12
+        )
         @test isapprox(rho[1], 1890.0; rtol=1e-12)
         err_rho_unscaled = abs(rho[1] - 2460.0)
         thr_rho = 500.0
@@ -3697,10 +3700,10 @@ end
         @test 1500.0 < rho[1] < 2100.0
         @test isapprox(rhocp[1], 1.72e6; rtol=1e-12)
         @test !isapprox(rhocp[1], 2.12e6; rtol=0.05)
-        k_expected_por = Erebus.k_porous(10.4, 0.50)
+        k_expected_por = Erebus.k_porous(k_grain, 0.50)
         @test isapprox(k[1], k_expected_por; rtol=1e-12)
-        @test isapprox(k[1], 0.15689065678005; rtol=1e-11)
-        @test 0.10 < k[1] < 0.50
+        @test isapprox(k[1], 0.0805376632699278; rtol=1e-11)
+        @test 0.05 < k[1] < 0.50
         @test iszero(xfem[1])
         @test isapprox(hr[1], 1.2e-6; rtol=1e-12)
 
@@ -3716,7 +3719,7 @@ end
         )
         k_sil_m1 = Erebus.compute_ksolidm(300.0, 1)
         @test isapprox(
-            k_m1[1], Erebus.k_porous(0.8 * k_sil_m1 + 0.2 * 40.0, 0.50); rtol=1e-12
+            k_m1[1], Erebus.k_porous(Erebus.ktotal(k_sil_m1, 40.0, 0.2), 0.50); rtol=1e-12
         )
         _, _, _, _, k_flr, _, _ = _props(
             [2],
@@ -3762,12 +3765,7 @@ end
             # Hand-pinned grain values at F_fe = 0.50: rho_met = 5575, rho_grain = 3755, rhocp_met_app = 34.78e6
             @test isapprox(rho_e[1], scale_fac * 3755.0; rtol=1e-12)
             @test isapprox(rhocp_e[1], scale_fac * 9.596e6; rtol=1e-12)
-            @test isapprox(
-                k_e[1],
-                0.8 * Erebus.k_porous(3.0, phi_d_val) +
-                0.2 * Erebus.k_porous(40.0, phi_d_val);
-                rtol=1e-12,
-            )
+            @test isapprox(k_e[1], Erebus.k_porous(k_grain, phi_d_val); rtol=1e-12)
             @test isapprox(hr_e[1], scale_fac * 1.6e-6; rtol=1e-12)
             # Boundary at PHI_DRY_METAL_MOBILE (1e-3): >= 1e-3 keeps Xfem = 0; < 1e-3 gets 0.10
             @test isapprox(xfem_e[1], xfem_exp; atol=1e-14)

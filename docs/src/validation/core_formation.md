@@ -125,7 +125,7 @@ The `Nx = 129` series plot every second radial bin so the markers stay legible, 
 **Known limit.**
 The centre peak temperature at `Nx = 65` lies `24.6` K below the fine 1-D value (`1365.85` K versus `1390.43` K) for three reasons:
 
-- The core conducts heat at `27.05` W/(m K) at the packing limit $\phi_{pack} = 0.65$, nearly 5 times the `5.6` W/(m K) conductivity of drained mantle ($X_{fe} \approx 0.07$).
+- The core conducts heat at `21.82` W/(m K) at the packing limit $\phi_{pack} = 0.65$, about 6 times the `3.59` W/(m K) conductivity of drained mantle ($X_{fe} \approx 0.07$).
 - `Erebus.jl` takes the arithmetic mean of marker conductivities on each staggered grid face, whereas the fine 1-D reference takes the harmonic mean.
 - At `Nx = 65` the coarse arithmetic face at the core edge lets heat leave the core slightly faster.
 
@@ -232,7 +232,7 @@ Four coupled 2-D control comparisons run in the test suite:
 
 **How we know the right answer.**
 Lowering $k_{ref}$ by 10 slows Darcy drainage, delaying $t_{50}$ by `8.0e4` to `2.5e5` yr (more than twice the `4.0e4` yr tolerance) and leaving a smaller core at $1.20$ Myr.
-Turning off percolation at fixed $X_{fe,0} = 0.20$ keeps $^{26}$Al in the centre and leaves the centre conductivity at `10.4` instead of `27.05` W/(m K), raising the 120-step peak centre temperature by `20.0` to `45.0` K.
+Turning off percolation at fixed $X_{fe,0} = 0.20$ keeps $^{26}$Al in the centre and leaves the centre conductivity at `5.34` instead of `21.82` W/(m K), raising the 120-step peak centre temperature by `20.0` to `45.0` K.
 Setting $L_{metal} = 0$ during metal melting raises the 60-step centre temperature by `22.0` to `42.0` K ($\Delta T \approx X_{fe}\rho_{m,sol}L_{metal} / (\rho C_p) \approx 89.5$ K over the full melting window of the metal, with solid metal density $\rho_{m,sol} = 5700$ kg/m$^3$; radial conduction reduces the actual rise).
 Turning off `settling_active` blocks droplet rain-out above $F_{perc\_end} = 0.50$ and leaves `0.025` to `0.16` extra $X_{fe}$ in the molten shell.
 
