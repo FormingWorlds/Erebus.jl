@@ -3068,10 +3068,11 @@ Validate the `[boiling]` section and the heat of the reaction with liquid water.
 - `nothing`
 
 # Throws
-- `ArgumentError`: unknown `boiling.mode`; `boiling.pressure` outside `[P_BOILING_MIN,
-  P_CRITICAL_WATER)`; `reaction.delta_H_liquid` given but not positive and finite. With
-  boiling on also: `reaction.delta_H_liquid` left out or not below `reaction.delta_H`, or
-  `geometry.psurface` outside the range of `boiling.pressure` in the mode `:rock_pressure`.
+- `ArgumentError`: unknown `boiling.mode`; `reaction.delta_H_liquid` given but not positive
+  and finite. With boiling on also: `reaction.delta_H_liquid` left out or not below
+  `reaction.delta_H`; the lowest pressure of the mode (`boiling.pressure` or
+  `geometry.psurface`) at or above the critical pressure, or so low that water boils before
+  its ice is gone.
 """
 function _validate_boiling_config(cfg::SimulationConfig)
     b = cfg.boiling
@@ -3080,13 +3081,6 @@ function _validate_boiling_config(cfg::SimulationConfig)
             "boiling.mode must be :off, :rock_pressure or :fixed_pressure, got :$(b.mode)",
         ),
     )
-    check_steam_pressure(p, name) =
-        P_BOILING_MIN <= p < P_CRITICAL_WATER || throw(
-            ArgumentError(
-                "$name must be at least $P_BOILING_MIN Pa and below $P_CRITICAL_WATER Pa, got $p",
-            ),
-        )
-    check_steam_pressure(b.pressure, "boiling.pressure")
     dH_liquid = cfg.reaction.delta_H_liquid
     isnan(dH_liquid) || @check_positive_finite dH_liquid "reaction.delta_H_liquid"
     b.mode === :off && return nothing
@@ -3097,8 +3091,19 @@ function _validate_boiling_config(cfg::SimulationConfig)
             "boiling.mode = :$(b.mode) needs reaction.delta_H_liquid (heat of the reaction with liquid water, J/mol; no default) below reaction.delta_H (heat with steam), got $dH_liquid and $(cfg.reaction.delta_H)",
         ),
     )
-    b.mode === :rock_pressure &&
-        check_steam_pressure(cfg.geometry.psurface, "geometry.psurface")
+    name, p = if b.mode === :fixed_pressure
+        "boiling.pressure", b.pressure
+    else
+        "geometry.psurface", cfg.geometry.psurface
+    end
+    T_ice_gone = hydration_temperature_threshold(cfg.thermodynamics)
+    if !(P_TRIPLE_WATER <= p < P_CRITICAL_WATER) || boiling_temperature(p) < T_ice_gone
+        throw(
+            ArgumentError(
+                "$name = $p Pa does not fit boiling water: it must be below the critical pressure ($P_CRITICAL_WATER Pa), and water must boil at or above $T_ice_gone K, where its ice is gone",
+            ),
+        )
+    end
     return nothing
 end
 

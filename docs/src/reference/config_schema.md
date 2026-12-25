@@ -326,12 +326,14 @@ pressure = 1.0e3
 | Parameter | Type | Default | Units | Description | Bounds / Options |
 |:----------|:-----|:--------|:------|:------------|:-----------------|
 | `mode` | `Symbol` | `:off` | - | `off`: pore water stays liquid at every temperature. `rock_pressure`: it boils at `geometry.psurface` plus the hydrostatic pressure of the body with its rock, metal, ice and water. `fixed_pressure`: it boils at `pressure` in the whole body, as in rock with open pores | `off`, `rock_pressure`, `fixed_pressure` |
-| `pressure` | `Float64` | `1.0e3` | Pa | Pressure of the steam in the mode `fixed_pressure`. Below 700 Pa water boils before its ice is gone | $700 \le p < 2.2064 \times 10^7$ |
+| `pressure` | `Float64` | `1.0e3` | Pa | Pressure of the steam in the mode `fixed_pressure`; the other modes do not use it | Below $2.2064 \times 10^7$, and water boils only after its ice is gone (from 698.4 Pa for ice that is gone at 275 K, the default) |
 
 With a mode other than `off` the file must also give:
 
 - `reaction.delta_H_liquid`, positive and below `reaction.delta_H`; it has no default;
 - `geometry.psurface` inside the bounds of `pressure`, in the mode `rock_pressure`.
+
+With `thermodynamics.ice_latent_heat` on, ice is gone at `tmfluidphase + dT_ice`. With `dT_ice = 7.5` this is 280.5 K, and water at 1 kPa (280.1 K) would boil too early.
 
 ---
 

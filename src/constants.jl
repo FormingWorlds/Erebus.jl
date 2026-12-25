@@ -79,8 +79,6 @@ const P_TRIPLE_WATER = 611.657  # [Pa]
 const T_CRITICAL_WATER = 647.096  # [K]
 const P_CRITICAL_WATER = 22.064e6  # [Pa]
 const RHO_CRITICAL_WATER = 322.0  # [kg/m³]
-# lowest steam pressure for which water boils (at 275 K) only after its ice is gone [Pa]
-const P_BOILING_MIN = 700.0
 # scaled pressure    
 # pressure scaling coefficient (eqn 7.19-7.21 in Gerya(2019))
 # const Kcont = 2.0 * 1.0e15 * inv(dx+dy)
