@@ -267,8 +267,9 @@ Heat and pore water that flow outward through the sphere of radius `r` around th
 $(SIGNATURES)
 
 The sums run over the grid faces between a P node inside `r` and one outside. With
-`geometry.spherical_metric` a face stands for a ring of length `2r`, so the sums are those of
-the sphere; without it they are per metre of depth. The flowing water carries
+`geometry.spherical_metric` a face stands for a ring of length `2r`, so the heat is that of
+the sphere; without it the heat is per metre of depth. `geometry.spherical_flow` sets the same
+for the water, as it does for the water of the markers. The flowing water carries
 `rhocp_f(T) (T - T_mean)`, with the mean temperature of the sphere as reference, so a net flow
 of water at 1 temperature carries no heat.
 
@@ -306,12 +307,13 @@ function sphere_heat_flow(
             inside == (dist(i2, j2) <= r) && continue
             x = 0.5 * (xp_val[j] + xp_val[j2]) - xcenter
             y = 0.5 * (yp_val[i] + yp_val[i2]) - ycenter
-            A = spherical ? 2.0 * hypot(x, y) * len : len
+            ring = 2.0 * hypot(x, y) * len
+            A = spherical ? ring : len
             out = inside ? A : -A
             T1, T2 = g.tk2[i, j], g.tk2[i2, j2]
             T = 0.5 * (T1 + T2)
             cond -= out * K * (T2 - T1) / h
-            volume += out * q
+            volume += sign(out) * q * (cfg.geometry.spherical_flow ? ring : len)
             area += A
             area_T += A * T
             carried += out * q * rhocp_f(T)
@@ -607,8 +609,9 @@ $(SIGNATURES)
 - `NamedTuple`: step and time, temperature and porosity of the rock, bound, pore, liquid and
   vented water with the error of the water budget, decay and reaction heat, heat and water flow
   through the spheres at the radius and at half the radius ([`sphere_heat_flow`](@ref)), the
-  hydration history, and H, C, N and S per reservoir. The names carry the units; masses, heats
-  and flows are per metre of depth with planar flow. `NaN` marks what the run does not follow
+  hydration history, and H, C, N and S per reservoir. The names carry the units. With planar
+  flow the masses of rock and water and the water flows are per metre of depth; with a planar
+  heat equation the heats are. `NaN` marks what the run does not follow
 """
 function body_diagnostics(
     state::SimulationState, coords::GridCoordinates, cfg::SimulationConfig

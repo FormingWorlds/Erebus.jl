@@ -163,7 +163,9 @@ A restart adds its rows at the end, so steps after the checkpoint can appear twi
 
 `body.csv` has one row per step.
 The last part of each name gives the unit.
-With planar flow (`geometry.spherical_flow = false`), masses, heats and flows are per metre of depth.
+With planar flow (`geometry.spherical_flow = false`), the masses of rock and water and the water flows are per metre of depth.
+With a planar heat equation (`geometry.spherical_metric = false`), the heats are per metre of depth.
+The masses of H, C, N, S and vented water always count the whole sphere.
 
 | Columns | Meaning |
 |---|---|
