@@ -320,8 +320,11 @@ function _set_first_ice_temperatures!(
     for m in 1:length(state.markers)
         core.tm[m] < 3 || continue
         i, j, w = p_node_weights(core, m, coords)
+        f = dot4(melted.(grid_vector(i, j, state.grids.tk2)), w)
+        # Rock whose ice agrees with the nodes keeps its temperature to the last bit
+        abs(f - melted(core.tkm[m])) < 1.0e-12 && continue
         T_latent = ice.heat * core.phim[m] / core.rhocptotalm[m]
-        h = core.tkm[m] + T_latent * dot4(melted.(grid_vector(i, j, state.grids.tk2)), w)
+        h = core.tkm[m] + T_latent * f
         core.tkm[m] = compute_ice_enthalpy_temperature(h, T_latent; ice.range...)
     end
     return nothing
