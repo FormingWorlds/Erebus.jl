@@ -4510,7 +4510,7 @@ function _set_vent_water!(hm::HydromechanicalLSEWorkspace, state, coords, cfg)::
         ycenter=acc.ycenter,
         liquid_m=hm.liquid_m,
     )
-    pore_liquid_share!(hm.vent_liquid, core, hm.liquid_m, coords)
+    pore_water_share!(hm.vent_liquid, core, hm.liquid_m, coords)
     return nothing
 end
 
@@ -4677,7 +4677,7 @@ function _solved_vent_rate_holds(
         g.S_vent_grid[k] * state.dt <= most || return false
         # Only cells within 1 spacing of the surface can have a face to the air
         r = hypot(coords.xp[k[2]] - acc.xcenter, coords.yp[k[1]] - acc.ycenter)
-        acc.rplanet - 1.001 * spacing < r <= acc.rplanet || return true
+        -1.001 * spacing < r - acc.rplanet < 0.001 * spacing || return true
         now, solved = hm.vent_liquid[k], hm.vent_liquid_solved[k]
         min(now, solved) > 0.0 || return max(now, solved) <= 0.0
         return abs(log(now / solved)) <= tol

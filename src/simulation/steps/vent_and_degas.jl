@@ -179,7 +179,14 @@ function vent_and_degas!(
     timestep == 1 && _set_first_ice_temperatures!(state, coords, cfg)
     ice = vents_water ? pore_ice_melting(markers, cfg) : nothing
     ice === nothing || _melt_vented_ice!(
-        markers.core, marker_results, cfg, ice, T_amb, counts_metal ? Xfe_bulk : nothing
+        state,
+        marker_results,
+        pore_loss.inflow,
+        coords,
+        cfg,
+        ice;
+        T_disk=T_amb,
+        Xfe_bulk=counts_metal ? Xfe_bulk : nothing,
     )
     append!(transfer_log, marker_results.records)
     pore_water && _count_moved_water!(acc, markers.core, pore_loss, marker_results.V_cutoff)
@@ -301,6 +308,44 @@ function vent_and_degas!(
 end
 
 """
+Share of ice in the water that the Darcy flow brings into the cell of each P node.
+
+$(SIGNATURES)
+
+The flow moves the pore water of a cell as it is, liquid and ice. The share is the mean over the
+cells upstream, weighted with the fluxes through their faces.
+
+# Arguments
+- `state`: simulation state after the marker update; `phinewm` holds the porosity before the flow
+- `frozen_m`: share of ice in the pore water of each marker [-]
+- `coords`: grid coordinates
+- `spherical_flow`: whether the flow is that of a sphere (else planar)
+
+# Returns
+- `Matrix{Float64}`: share of ice at the P nodes [-], 0 without inflow
+"""
+function _inflow_ice_share(
+    state::SimulationState,
+    frozen_m::Vector{Float64},
+    coords::GridCoordinates,
+    spherical_flow::Bool,
+)::Matrix{Float64}
+    acc, qxD, qyD = state.accumulators, state.grids.qxD, state.grids.qyD
+    frozen, share = zero(state.grids.tk2), zero(state.grids.tk2)
+    pore_water_share!(frozen, state.markers.core, frozen_m, coords)
+    @inbounds for j in 2:coords.Nx, i in 2:coords.Ny
+        faces = _face_inflows(
+            qxD, qyD, i, j, coords, spherical_flow, acc.xcenter, acc.ycenter
+        )
+        inflow = sum(faces)
+        inflow > 0.0 || continue
+        upstream = (frozen[i, j - 1], frozen[i, j + 1], frozen[i - 1, j], frozen[i + 1, j])
+        share[i, j] = sum(faces .* upstream) / inflow
+    end
+    return share
+end
+
+"""
 Take the heat of fusion of the water that the vents took from the rock that still holds ice.
 
 $(SIGNATURES)
@@ -316,11 +361,15 @@ water that left as liquid, and the limit of the temperature change per step does
 No marker cools below the temperature of the disk; heat that would cool it further is not taken.
 
 # Arguments
-- `core`: core marker arrays after the vents took their water; `tkm` changes
+- `state`: simulation state after the vents took their water; `tkm` of the markers changes
 - `water`: result of [`advance_marker_thermo_porosity_venting!`](@ref) with the volumes
-  `vented_net_m` and `vented_ice_m` of each marker [m^3], or [m^2] with planar flow
+  `vented_own_m` and `vented_flow_m` of each marker [m^3], or [m^2] with planar flow
+- `inflow`: water that flows into each cell, as a share of its pore volume [-]
+- `coords`: grid coordinates
 - `cfg`: simulation configuration
 - `ice`: result of [`pore_ice_melting`](@ref)
+
+# Keywords
 - `T_disk`: temperature of the disk around the body [K]
 - `Xfe_bulk`: metal in the volume of each marker [-], or `nothing` for rock without metal
 
@@ -329,26 +378,35 @@ No marker cools below the temperature of the disk; heat that would cool it furth
 
 # Throws
 - `DimensionMismatch`: if `water` or `Xfe_bulk` does not have 1 value per marker
-- `DomainError`: if the temperature of a marker that gave water is not positive and finite
+- `DomainError`: if the temperature of a rock marker is not positive and finite
 """
 function _melt_vented_ice!(
-    core::CoreGroup,
+    state::SimulationState,
     water::NamedTuple,
+    inflow::Matrix{Float64},
+    coords::GridCoordinates,
     cfg::SimulationConfig,
-    ice::NamedTuple,
+    ice::NamedTuple;
     T_disk::Float64,
-    Xfe_bulk::Union{Nothing,Vector{Float64}},
+    Xfe_bulk::Union{Nothing,Vector{Float64}}=nothing,
 )::Nothing
-    own, inflow = water.vented_net_m, water.vented_ice_m
-    all(v -> v === nothing || length(v) == length(core.tm), (own, inflow, Xfe_bulk)) ||
+    core, own, replaced = state.markers.core, water.vented_own_m, water.vented_flow_m
+    all(v -> v === nothing || length(v) == length(core.tm), (own, replaced, Xfe_bulk)) ||
         throw(DimensionMismatch("the vented water and the metal need 1 value per marker"))
     fluid_capacity = fluid_heat_capacity(cfg)
     T_least = min(T_disk, ice.range.tmfluidphase)
+    frozen_m = 1.0 .- pore_liquid_fractions!(Float64[], state.markers, cfg)
+    ice_share = _inflow_ice_share(state, frozen_m, coords, cfg.geometry.spherical_flow)
+    inflow_ice = inflow .* ice_share
     @inbounds for m in eachindex(own)
-        own[m] > 0.0 || inflow[m] > 0.0 || continue
+        own[m] > 0.0 || replaced[m] > 0.0 || continue
         T, X, phi = core.tkm[m], core.XWsolidm[m], core.phim[m]
-        f = compute_ice_liquid_fraction(T; ice.range...)
-        V_ice = (1.0 - f) * own[m] + inflow[m]
+        V_ice = frozen_m[m] * own[m]
+        if replaced[m] > 0.0
+            i, j, weights = p_node_weights(core, m, coords)
+            share(nodes) = dot4(grid_vector(i, j, nodes), weights)
+            V_ice += replaced[m] * share(inflow_ice) / share(inflow)
+        end
         V_ice > 0.0 || continue
         volume = core.n_rock_m[m] * (VDˢ * (1.0 - X) + VWˢ * X) / (1.0 - phi)
         # Heat capacity of the rock and the water that stay
@@ -362,7 +420,9 @@ function _melt_vented_ice!(
         T_latent = ice.heat * phi / capacity
         T_melt = ice.heat * V_ice / (volume * capacity)
         core.tkm[m] = compute_ice_enthalpy_temperature(
-            max(T + T_latent * f - T_melt, min(T, T_least)), T_latent; ice.range...
+            max(T + T_latent * (1.0 - frozen_m[m]) - T_melt, min(T, T_least)),
+            T_latent;
+            ice.range...,
         )
     end
     return nothing
