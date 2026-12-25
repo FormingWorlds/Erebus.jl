@@ -1,13 +1,13 @@
 # Boiling of Pore Water
 
 At which temperature does pore water boil, and how much heat does this take?
-`Erebus.jl` has functions for both values, but no run uses them: above its melting point, pore water stays liquid at every temperature.
+`Erebus.jl` has functions for both values, but no run boils water: above its melting point, pore water stays liquid at every temperature.
 
 Both values depend on the pressure $p$ of the steam.
 In open pores, at the default surface pressure of 1 kPa, water boils at 280 K and takes 2.48 MJ/kg.
 In a body with a radius of 50 km and a density of 2200 kg/m$^3$ everywhere, the pressure in the centre is 1.7 MPa.
 Steam at this pressure forms at 477 K and takes 1.92 MJ/kg.
-The tutorial [2D Hydrothermal Circulation](../tutorials/hydrothermal_circulation.md#Boiling-Temperature-of-the-Pore-Water) calls the functions for a run.
+The tutorial [2D Hydrothermal Circulation](../tutorials/hydrothermal_circulation.md#Boiling-Temperature-of-the-Pore-Water) compares the temperatures of a run with boiling temperatures.
 
 ---
 

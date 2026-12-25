@@ -331,12 +331,14 @@ The heat of boiling $L$ in J/kg is the heat that turns 1 kg of liquid water into
 Both rest on the vapour pressure: the pressure of steam in balance with liquid water at the temperature $T$.
 The test asserts that:
 
-- the vapour pressure, its slope and the 2 densities match each printed digit of a table of the same equations at 3 temperatures, and $L$ matches the difference between the 2 enthalpies in this table;
+- the vapour pressure, its slope and the densities of water and steam match each printed digit of a table of the same equations at 3 temperatures;
+- the heat $L$ matches the enthalpy of steam minus the enthalpy of water in this table;
 - the same quantities, without the slope, match a second formulation at 275, 450 and 625 K;
 - the vapour pressure and $T_b$ match a third formulation at 6 points;
 - the function for $T_b$ inverts the vapour pressure at 4006 pressures between the triple point and the critical point;
 - just below the critical point $L$ falls to 0 as the cube root of the distance in temperature;
-- a temperature outside 273.16 to 647.096 K, a pressure below the triple point and input that is not finite are refused, and at or above the critical pressure $T_b$ is infinite.
+- input that is not finite, a temperature outside 273.16 to 647.096 K and a pressure below the triple point are refused;
+- the temperature $T_b$ is infinite for a finite pressure at or above the critical pressure.
 
 **How we know the right answer.**
 The equations of [Wagner and Pruss (1993)](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport) are a standard of the International Association for the Properties of Water and Steam (IAPWS).
@@ -362,8 +364,8 @@ In a hot planetesimal the boiling temperature sets where steam forms, and the he
 **How to read the plot.**
 Panel (a) shows $T_b$ in K against the pressure in MPa, on a logarithmic axis from the triple point to the critical point.
 Panel (b) shows $L$ in MJ/kg against $T_b$.
-The blue lines are the functions of `Erebus.jl`, and the open marks are values from the release that the legend names.
-The test also checks quantities that the figure does not show.
+The blue lines are the functions of `Erebus.jl`, and the open marks are table values that the test asserts, from the releases in the legend.
+The test also checks the vapour pressure, its slope and the densities, which the figure does not show.
 A pass means that each mark lies on its line; the tolerances are too small to see.
 
 **Known limit.**
@@ -372,7 +374,7 @@ The equations hold for pure water, not for brine.
 
 !!! details "Test details"
     - Reference: IAPWS SR1-86(1992), Table 1 (equations 1 to 3, 6 and 7); IAPWS R6-95(2018), Table 8; IAPWS R7-97(2012), Tables 35 and 36.
-    - Tolerance: at most half a unit of the last printed digit for SR1-86; for $L$ the sum of this value for both enthalpies. Relative to R6-95: `5e-5` for the vapour pressure; `1.5e-4` for the densities and $L$ at 275 and 450 K, and `6e-4` at 625 K. Relative to R7-97: `2e-4` in pressure, and for $T_b$ the change of temperature that belongs to it. The inversion: `1e-13` relative in pressure. The critical point: `1e-3` relative to the leading term.
+    - Tolerance: at most half a unit of the last printed digit for SR1-86; for $L$ the sum of this value for both enthalpies, and `1e-6` J/kg at the critical point, where $L = 0$. Relative to R6-95: `5e-5` for the vapour pressure; `1.5e-4` for the densities and $L$ at 275 and 450 K, and `6e-4` at 625 K. Relative to R7-97: `2e-4` in pressure, and for $T_b$ this pressure divided by the slope of the vapour pressure. The inversion: `1e-13` relative in pressure. The critical point: `1e-3` relative to the leading term.
     - Test id: testset "Boiling of pore water" in `test/test_boiling.jl`.
     - Command: `julia --project=. -e 'using Test; include("test/test_boiling.jl")'`.
 

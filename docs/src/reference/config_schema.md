@@ -328,7 +328,7 @@ pressure = 1.0e3
 | Parameter | Type | Default | Units | Description | Bounds / Options |
 |:----------|:-----|:--------|:------|:------------|:-----------------|
 | `mode` | `Symbol` | `:off` | - | `off`: no boiling. `rock_pressure`: the boiling pressure is `geometry.psurface` plus the hydrostatic pressure of the body with its rock, metal, ice and water; the check takes `geometry.psurface` as its lowest value. `fixed_pressure`: the boiling pressure is `pressure` in the whole body, as in rock with open pores | `off`, `rock_pressure`, `fixed_pressure` |
-| `pressure` | `Float64` | `1.0e3` | Pa | Boiling pressure in the mode `fixed_pressure`; the other modes neither use nor check it | At least about 698.44 with the default ice settings, and below $2.2064 \times 10^7$ |
+| `pressure` | `Float64` | `1.0e3` | Pa | Boiling pressure in the mode `fixed_pressure`; the other modes neither use nor check it | At least the vapour pressure where the pore ice is gone (about 698.44 with the default ice settings), and below $2.2064 \times 10^7$ |
 
 With a mode other than `off`:
 
@@ -340,8 +340,9 @@ The lower bound of the pressure is the vapour pressure where the pore ice is gon
 
 - with the defaults, ice is gone at 275 K, and the bound is 698.44 Pa;
 - with `thermodynamics.dT_ice = 7.5` it is gone at 280.5 K, and 1 kPa is refused, because water boils there at 280.1 K;
-- with `thermodynamics.ice_latent_heat = false` it is gone at the melting temperature, without the interval `dT_ice`; brine lowers the melting temperature;
-- where ice is gone below 273.16 K, the bound is the pressure of the triple point, 611.657 Pa.
+- with `thermodynamics.ice_latent_heat = false` it is gone at the melting temperature, without the interval `dT_ice`;
+- brine lowers the melting temperature, and with it the bound;
+- where ice is gone at 273.16 K or below, the bound is the pressure of the triple point, 611.657 Pa.
 
 The steam pressures are those of pure water, also with `thermodynamics.brine_freezing_active = true`.
 
@@ -1142,7 +1143,9 @@ halo_width = 1
 ### File and String Input
 
 The function `load_config` accepts either a filepath to a TOML configuration file or a raw string containing TOML content.
-A `true` or `false` where a number belongs, also inside a list, stops the load with an `ArgumentError`, as does a single value where a list belongs:
+A `true` or `false` where a number belongs, also inside a list, stops the load with an `ArgumentError`.
+A single value where a list belongs stops it too.
+These 2 calls load a file and a string:
 
 ```julia
 # Load from file path

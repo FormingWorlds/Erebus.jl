@@ -152,8 +152,8 @@ refusal(toml::String) = refusal(() -> load_config(toml))
     end
 
     @testset "Boiling point and heat quoted in the documentation" begin
-        # Centre of a sphere with R = 50 km and the density 2200 kg/m^3 everywhere
-        p_centre = 1.0e3 + 2π / 3 * 6.6743e-11 * (2200.0 * 50.0e3)^2
+        # Integral of ρ g(r) with g = 4π G ρ r / 3 for ρ = 2200 kg/m^3 and R = 50 km, and 1 kPa
+        p_centre = 1.0e3 + 2π / 3 * Erebus.G * (2200.0 * 50.0e3)^2
         @test isapprox(p_centre, 1.7e6; rtol=0, atol=0.05e6)
         for (p, T_b, L) in
             ((1.0e3, 280.0, 2.48e6), (p_centre, 477.0, 1.92e6), (2.19e6, 490.0, 1.87e6))
@@ -243,8 +243,10 @@ end
             msg = refusal("[reaction]\ndelta_H_liquid = $bad")
             @test occursin("delta_H_liquid", msg)
         end
-        for good in ("40.0e3", "1.0", "40000", "nan")
-            @test isempty(refusal("[reaction]\ndelta_H_liquid = $good"))
+        for (good, value) in
+            (("40.0e3", 40.0e3), ("1.0", 1.0), ("40000", 40.0e3), ("nan", NaN))
+            cfg = load_config("[reaction]\ndelta_H_liquid = $good")
+            @test isequal(cfg.reaction.delta_H_liquid, value)
         end
     end
 
@@ -291,13 +293,16 @@ end
         # A melting interval of 7.5 K ends at 280.5 K; water at 1 kPa boils at 280.1 K
         @test occursin("280.5", refusal(toml("1.0e3"; keys="dT_ice = 7.5")))
         @test accepted(1.1e3; keys="dT_ice = 7.5")
-        # Ice that is gone below 273.16 K: the pressure of the triple point is the limit
-        for keys in
-            ("ice_latent_heat = false", "brine_freezing_active = true\nw_salt_brine = 0.2")
+        # Ice that is gone at 273.16 K or below: the pressure of the triple point is the limit
+        for keys in (
+            "ice_latent_heat = false",
+            "ice_latent_heat = false\ntmfluidphase = 273.16",
+            "brine_freezing_active = true\nw_salt_brine = 0.2",
+        )
             @test accepted(611.657; keys)
             @test !accepted(prevfloat(611.657); keys)
         end
-        # Without latent heat, or with a weak brine, ice can still last above 273.16 K
+        # Ice is gone at 280 K and at 274.946 K: SR1-86, Eq. 1 to 0.01 Pa
         for (keys, p_low) in (
             ("ice_latent_heat = false\ntmfluidphase = 280.0", 991.76),
             ("brine_freezing_active = true\nw_salt_brine = 0.001", 695.74),
@@ -332,44 +337,44 @@ end
     @testset "Field $key of [$section] needs $needs and keeps its value" for (
         section, key, needs, wrong, good, value
     ) in (
-        ("boiling", "pressure", "a number", ("true", "[1.0e3]"), "\"2.5e3\"", 2.5e3),
-        ("reaction", "delta_H", "a number", ("true", "{}"), "41000", 41.0e3),
-        ("time", "n_steps", "a number", ("true", "\"7\""), "7", 7),
-        ("geometry", "rplanet", "a number", ("false",), "60.0e3", 60.0e3),
+        (:boiling, :pressure, "a number", ("true", "[1.0e3]"), "\"2.5e3\"", 2.5e3),
+        (:reaction, :delta_H, "a number", ("true", "{}"), "41000", 41.0e3),
+        (:time, :n_steps, "a number", ("true", "\"7\""), "7", 7),
+        (:geometry, :rplanet, "a number", ("false",), "60.0e3", 60.0e3),
         (
-            "materials",
-            "XWsolidm_init",
+            :materials,
+            :XWsolidm_init,
             "a number",
             ("[0.1, 0.1, true]", "[\"0.1\", 0.1, nan]"),
             "[0, 0.25, nan]",
             [0.0, 0.25, NaN],
         ),
         (
-            "materials",
-            "XWsolidm_init",
+            :materials,
+            :XWsolidm_init,
             "a list",
             ("0.1", "{ a = 1 }"),
             "[1, 1, nan]",
             [1.0, 1.0, NaN],
         ),
         (
-            "atmosphere",
-            "opacities",
+            :atmosphere,
+            :opacities,
             "a number",
-            ("{ H2O = true }", "{ H2O = \"1\" }"),
-            "{ H2O = 0.5 }",
-            Dict(:H2O => 0.5),
+            ("{ H2O = true, CO2 = 0.5 }", "{ H2O = 0.5, CO2 = true }", "{ H2O = \"1\" }"),
+            "{ H2O = 0.5, CO2 = 2 }",
+            Dict(:H2O => 0.5, :CO2 => 2.0),
         ),
-        ("atmosphere", "opacities", "a table", ("1", "[]", "[1.0]"), "{}", Dict()),
-        ("escape", "species_list", "a text", ("[\"H2O\", true]",), "[\"H2O\"]", [:H2O]),
-        ("escape", "species_list", "a list", ("\"H2O\"", "{ H = \"H2O\" }"), "[]", []),
+        (:atmosphere, :opacities, "a table", ("1", "[]", "[1.0]"), "{}", Dict()),
+        (:escape, :species_list, "a text", ("[\"H2O\", true]",), "[\"H2O\"]", [:H2O]),
+        (:escape, :species_list, "a list", ("\"H2O\"", "{ H = \"H2O\" }"), "[]", []),
     )
         for bad in wrong
             msg = refusal("[$section]\n$key = $bad")
             @test occursin("'$key' in", msg) && occursin("needs $needs", msg)
         end
         cfg = load_config("[$section]\n$key = $good")
-        @test isequal(getfield(getfield(cfg, Symbol(section)), Symbol(key)), value)
+        @test isequal(getfield(getfield(cfg, section), key), value)
     end
 
     @testset "A true or false fills its own field, and a list needs its length" begin
@@ -383,8 +388,11 @@ end
 
     @testset "The setup of a run refuses boiling before it writes output" begin
         @test Erebus._check_boiling_available(default_config()) === nothing
-        # A configuration built in Julia does not pass the checks of a file
-        built = SimulationConfig(; boiling=BoilingConfig(; mode=:fixed_pressure))
+        # Configurations built in Julia, without delta_H_liquid, which stops a run on its own
+        built = [
+            SimulationConfig(; boiling=BoilingConfig(; mode)) for
+            mode in (:fixed_pressure, :rock_pressure)
+        ]
         mktempdir() do dir
             tomls = (
                 boiling_toml(),
@@ -393,7 +401,7 @@ end
             )
             out = joinpath(dir, "run")
             stopped(f) = occursin("does not boil pore water", refusal(f))
-            for cfg in (built, load_config.(tomls)...)
+            for cfg in (built..., load_config.(tomls)...)
                 @test stopped(() -> init_simulation(cfg; output_path=out))
                 @test !ispath(out)
             end

@@ -126,17 +126,17 @@ After 15 timesteps ($t \approx 0.048\text{ Ma}$ after CAI formation), the temper
 ### Boiling Temperature of the Pore Water
 
 The run keeps melted pore water liquid at every temperature.
-2 functions tell where real water would boil:
+To see where real water would boil, compare the temperatures of Figure 1 with the boiling temperatures at 2 pressures:
 
 ```julia
-T_centre = Erebus.boiling_temperature(2.19e6)  # 490 K at the pressure of the centre
-T_open = Erebus.boiling_temperature(1.0e3)     # 280 K at the surface pressure
+T_centre = Erebus.boiling_temperature(2.19e6)  # 490 K at 2.19 MPa
+T_open = Erebus.boiling_temperature(1.0e3)     # 280 K at 1 kPa
 L_open = Erebus.heat_of_boiling(T_open)        # 2.48e6 J/kg
 ```
 
-The centre reaches 371.8 K, so water under the full pressure of the centre stays liquid.
-In pores that are open to the surface, the same water would boil from 280 K on.
-[Boiling of Pore Water](../explanations/pore_water_boiling.md) explains the difference.
+The 371.8 K in Figure 1 are below the boiling temperature at the central pressure of 2.19 MPa.
+In pores that are open to the surface (1 kPa), the same water would boil from 280 K on.
+[Boiling of Pore Water](../explanations/pore_water_boiling.md) explains why the pressure matters.
 
 ---
 

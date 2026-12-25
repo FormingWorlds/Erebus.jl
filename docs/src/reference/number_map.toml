@@ -3304,3 +3304,28 @@ test_name = "test_boiling.jl"
 page = "tutorials/hydrothermal_circulation.md"
 number = "490"
 test_name = "test_boiling.jl"
+
+[[entry]]
+page = "tutorials/hydrothermal_circulation.md"
+number = "280"
+test_name = "test_boiling.jl"
+
+[[entry]]
+page = "tutorials/hydrothermal_circulation.md"
+number = "2.48"
+test_name = "test_boiling.jl"
+
+[[entry]]
+page = "reference/config_schema.md"
+number = "611.657"
+test_name = "test_boiling.jl"
+
+[[entry]]
+page = "explanations/pore_water_boiling.md"
+number = "1.7"
+test_name = "test_boiling.jl"
+
+[[entry]]
+page = "validation/hydrothermal_flow.md"
+number = "1e-6"
+test_name = "test_boiling.jl"
