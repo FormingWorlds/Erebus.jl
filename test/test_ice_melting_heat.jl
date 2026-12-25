@@ -76,6 +76,7 @@ const IMV = IceMeltingValidation
     @testset "A melting front follows the exact solution" begin
         runs = Dict(n => IMV.melting_front(; steps=n) for n in (20, 40))
         for (n, r) in runs
+            @test all(<(3), r.rock_types)
             @test isapprox(r.conductivity, IMV.BOX_CONDUCTIVITY; rtol=1.0e-5)
             @test isapprox(r.heat_capacity, IMV.BOX_HEAT_CAPACITY; rtol=1.0e-12)
             @test abs(r.position - r.exact) < 0.15 * 625.0
@@ -92,6 +93,16 @@ const IMV = IceMeltingValidation
         # Rock that moves 4 cells across the front carries its heat with it
         moving = IMV.melting_front(; steps=20, shift=2.5e3)
         @test abs(moving.position - moving.exact) < 0.15 * 625.0
+    end
+
+    @testset "The boxes refuse a run without a result" begin
+        @test_throws ArgumentError IMV._bisect(x -> x + 1.0, 0.0, 1.0)
+        @test isapprox(IMV._bisect(x -> x - 0.25, 0.0, 1.0), 0.25; atol=1.0e-14)
+        @test_throws ArgumentError IMV.closed_box(; dt_yr=1.0e4, Nx=9)
+        @test_throws ArgumentError IMV.melting_front(; steps=0)
+        @test_throws ArgumentError IMV.melting_front(; steps=1, shift=-1.0)
+        # The front of this small box lies outside it from the start
+        @test_throws ErrorException IMV.melting_front(; steps=1, Nx=9, side=4.0e3)
     end
 
     @testset "Frozen rock beside hot rock keeps its heat, sphere $s" for s in (false, true)

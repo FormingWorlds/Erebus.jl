@@ -70,14 +70,19 @@ end
 Root of `f` by bisection.
 
 # Arguments
-- `f`: Continuous function that changes its sign 1 time in `[a, b]`; the code does not check this.
+- `f`: Continuous function that changes its sign 1 time in `[a, b]`.
 - `a`, `b`: Lower and upper end of the interval.
 
 # Returns
 - `Float64`: Root of `f`.
+
+# Raises
+- `ArgumentError`: If `f` has the same sign at both ends.
 """
 function _bisect(f, a::Float64, b::Float64)::Float64
     rising = f(b) > 0.0
+    (f(a) > 0.0) == rising &&
+        throw(ArgumentError("the function has the same sign at $a and $b"))
     for _ in 1:200
         c = (a + b) / 2
         (f(c) > 0.0) == rising ? (b = c) : (a = c)
@@ -296,7 +301,8 @@ Advance a box by 1 time step of its configuration and balance the heat of the ro
 # Returns
 All heats are sums over the rock markers per marker volume [J/m^3], times the length `2r` [m] of
 each marker with `spherical = true`:
-- `gained`: Heat of the markers after the step minus before it, sensible and of fusion.
+- `gained`: Heat of the markers after the step minus before it, sensible and of fusion. The balance
+  uses `ICE_HEAT` and the melting range of this file, not other values of a configuration.
 - `given`: Heat that the thermal solve gave to the nodes, shared by the weights of the markers.
 - `exchanged`: The same sum with the absolute value of the heat of each node.
 - `decay`: Radioactive heat of the markers in this step.
@@ -392,7 +398,7 @@ air no heat leaves the box.
 # Arguments
 - `dt_yr`: Time step [yr].
 - `Nx`: Number of basic nodes per side.
-- `time_yr`: Model time [yr].
+- `time_yr`: Model time [yr], a whole number of time steps.
 - `noise`: Largest relative change of the porosity of a marker.
 - `air`: Whether air surrounds the rock, in a box of 140 km instead of 60 km.
 - `temperature`: Start temperature [K] as a function `(x, y) -> T`, or `nothing` for the default.
@@ -402,11 +408,13 @@ air no heat leaves the box.
 - `rows`: Results of [`take_step!`](@ref).
 - `balance`: Largest `|gained - given| / exchanged` of all steps [-].
 - `closure`: The same without the heat that the limits left in the markers [-].
-- `surplus`: Heat gained in the whole run over the radioactive heat, minus 1 [-].
+- `surplus`: Heat gained in the whole run over the radioactive heat, minus 1 [-]; it has a meaning
+  with heating only.
 - `T_mean`: Mean temperature of the rock markers at the end [K].
 - `box`: State at the end.
 
 # Raises
+- `ArgumentError`: If `time_yr` is not a whole number of time steps.
 - `ErrorException`: If a solve does not converge with the given time step.
 """
 function closed_box(;
@@ -418,6 +426,9 @@ function closed_box(;
     temperature=nothing,
     options...,
 )
+    steps = round(Int, time_yr / dt_yr)
+    steps >= 1 && isapprox(steps * dt_yr, time_yr; rtol=1.0e-12) ||
+        throw(ArgumentError("time_yr must be a whole number of time steps"))
     side = air ? 140.0e3 : 60.0e3
     middle = side / 2
     front(x, y) = 276.0 - 40.0 * ((x - middle)^2 + (y - middle)^2) / 50.0e3^2
@@ -425,7 +436,7 @@ function closed_box(;
     box = start_box(
         cfg; temperature=temperature === nothing ? front : temperature, noise=noise
     )
-    rows = [take_step!(box) for _ in 1:round(Int, time_yr / dt_yr)]
+    rows = [take_step!(box) for _ in 1:steps]
     core = box.state.markers.core
     rock = findall(<(3), core.tm)
     return (;
@@ -446,24 +457,30 @@ Run the melting front of [`front_solution`](@ref) from 0.1 to 0.6 Myr.
 # Arguments
 - `steps`: Number of equal time steps.
 - `Nx`: Number of basic nodes per side.
-- `shift`: Distance [m] that the rock moves across the front during the run. Rock that leaves the
-  box comes back on the warm side.
+- `shift`: Distance [m] that the rock moves across the front during the run, at most 1 box side.
+  Rock that leaves the box comes back on the warm side.
 - `side`: Side of the box [m]. The exact solution holds for rock without ends.
 
 # Returns
 - `position`, `exact`: Distance [m] of the 274 K point from the middle of the moving rock.
 - `x`, `T`, `T_exact`: Node positions [m] and temperatures [K] of the middle row at the end.
+- `rock_types`: Material types in the box; 3 is air.
 - `conductivity`, `heat_capacity`: Values of the solve in the middle of the box [W/(m K)] and
   [J/(m^3 K)].
 
 # Raises
-- `ErrorException`: If a solve does not converge with the given time step.
+- `ArgumentError`: If `steps` is below 1 or `shift` lies outside `[0, side]`.
+- `ErrorException`: If a solve does not converge with the given time step, or if the front has
+  left the box.
 """
 function melting_front(;
     steps::Integer, Nx::Integer=65, shift::Real=0.0, side::Real=FRONT_SIDE
 )
+    steps >= 1 || throw(ArgumentError("the run needs at least 1 time step"))
+    0.0 <= shift <= side || throw(ArgumentError("shift must lie between 0 and side"))
     dt_yr = (FRONT_END - FRONT_START) / steps / YEAR_S
-    cfg = box_config(; side, Nx, dt_yr, heating=false)
+    # With this radius the corners of the box hold rock too
+    cfg = box_config(; side, Nx, dt_yr, heating=false, radius=side)
     exact = front_solution()
     box = start_box(cfg; temperature=(x, y) -> exact.T(x - side / 2, FRONT_START))
     core = box.state.markers.core
@@ -477,10 +494,11 @@ function melting_front(;
         end
         take_step!(box)
     end
-    row = Nx ÷ 2
+    row = Nx ÷ 2 + 1
     x = box.coords.xp[2:Nx] .- side / 2 .- shift
     T = box.state.grids.tk2[row, 2:Nx]
     j = findfirst(j -> T[j] > T_MELT + T_RANGE / 2 >= T[j + 1], 1:(length(T) - 1))
+    j === nothing && error("the box holds no 274 K point at the end")
     position = x[j] + (T[j] - T_MELT - T_RANGE / 2) / (T[j] - T[j + 1]) * (x[j + 1] - x[j])
     return (;
         position,
@@ -488,6 +506,7 @@ function melting_front(;
         x,
         T,
         T_exact=exact.T.(x, FRONT_END),
+        rock_types=unique(core.tm),
         conductivity=box.state.grids.KX[row, row],
         heat_capacity=box.state.grids.RHOCP[row, row],
     )

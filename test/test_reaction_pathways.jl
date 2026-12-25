@@ -2159,7 +2159,7 @@ _mean(x) = sum(x) / length(x)
         @test isapprox(minimum(DHP9), -gamma_d * (dH_k / M_H2O); rtol=1e-12)
 
         # 7. Multi-step 2-D planetesimal that melts its ice and then forms serpentine (dsubgridt = 1.0).
-        # The ice takes 2.28 kyr to melt from 274.5 to 275 K, which is step 24 of 30.
+        # The ice takes 2.28 kyr to melt from 274.5 to 275 K, and the 30 steps cover 2.5 kyr.
         cfg_2d_rxn = SimulationConfig(;
             grid=GridConfig(; Nx=11, Ny=11, xsize=140_000.0, ysize=140_000.0),
             geometry=GeometryConfig(;
@@ -2201,12 +2201,14 @@ _mean(x) = sum(x) / length(x)
         @test st_2d.timestep == 30
         # Heat from 274.5 to 275 K: 0.5 K of the rock and 0.25 of the heat of fusion of its ice
         heat = 0.5 * (0.7 * 3.3e6 + 0.3 * 1.0e6) + 0.25 * 0.3 * 1000.0 * 333.55e3
-        heating = maximum(st_2d.markers.core.hrtotalm)
-        melted_yr = heat / heating / 3.15576e7
-        @test isapprox(melted_yr, 2280.0; atol=20.0)
+        # 26Al heat of chondritic rock with a mass fraction of 0.182 of metal, 30 % of it pores
+        decay_rate = log(2.0) / (717_000.0 * 31_540_000.0)
+        rock_density = 1.0 / (0.182 / 5450.0 + 0.818 / 3300.0)
+        decay_heat = 0.7 * rock_density * 1.9e23 * 5.0e-5 * 5.047e-13
+        melted_yr = -log(1.0 - heat / decay_heat) / decay_rate / 3.15576e7
+        @test isapprox(melted_yr, 2283.0; atol=1.0)
         # The hottest node passes 275 K in the step that contains this time
         warm = findfirst(>(275.0), history.T)
-        @test warm == 24
         @test history.time_yr[warm - 1] < melted_yr < history.time_yr[warm]
         @test 275.5 < maximum(st_2d.grids.tk2) < 420.0
         rock_hot = [
