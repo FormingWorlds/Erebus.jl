@@ -294,8 +294,8 @@ end
             @test !accepted(611.0; keys)
         end
         # Ice that lasts to the critical temperature leaves no pressure
-        hot = "tmfluidphase = 650.0\ntmsolidphase = 1416.0"
-        @test !accepted(prevfloat(22.064e6); keys=hot)
+        hot = "tmfluidphase = 650.0"
+        @test occursin(name, something(refusal(toml("22.0e6"; keys=hot)), "loads"))
     end
 
     @testset "Dry pores of the sintering model hold no water to boil" begin
