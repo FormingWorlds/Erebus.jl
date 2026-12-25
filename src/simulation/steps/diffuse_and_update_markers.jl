@@ -352,11 +352,13 @@ function _give_ice_heat_to_markers!(
         return dot4(grid_vector(i, j, A), w)
     end
     rock = findall(<(3), @view core.tm[1:marknum])
+    isempty(rock) && return 0.0
 
     dmelted = melted.(g.tk2) .- melted.(g.tk1)
     h = zeros(marknum)
     h_floor = zeros(marknum)
-    heat_before = 0.0
+    # `sum` adds an array in pairs, so its rounding error does not grow with the marker number
+    heat() = sum(m -> capacity(m) * h[m], rock)
     @inbounds for m in rock
         f_start = melted(tkm_start[m])
         f = f_start + increment(dmelted, m)
@@ -365,8 +367,8 @@ function _give_ice_heat_to_markers!(
         h_floor[m] = enthalpy(m, min(tkm_start[m], minimum(grid_vector(i, j, g.tk2))))
         # Rock whose ice did not change keeps the cooling limit of its increment
         abs(f - f_start) < 1.0e-12 && (h_floor[m] = min(h_floor[m], h[m]))
-        heat_before += capacity(m) * h[m]
     end
+    heat_before = heat()
     scratch = ntuple(_ -> zero(g.tk1), 3)
     heat_lost = limit_marker_temperature_increment!(
         core.xm,
@@ -385,15 +387,14 @@ function _give_ice_heat_to_markers!(
         tk_floor=fill(Inf, size(g.tk1)),
         fixed=fixed,
     ).heat_lost
-    heat_after = 0.0
     @inbounds for m in rock
         dT = increment(g.DT, m)
         T = compute_ice_enthalpy_temperature(h[m], T_latent(m); ice.range...)
         # Rock without a change of its ice keeps its temperature to the last bit
         abs(T - core.tkm[m] - dT) > 1.0e-12 && (core.tkm[m] = T - dT)
-        heat_after += capacity(m) * enthalpy(m, core.tkm[m] + dT)
+        h[m] = enthalpy(m, core.tkm[m] + dT)
     end
-    _check_ice_heat_change(heat_after - heat_before - heat_lost, heat_before)
+    _check_ice_heat_change(heat() - heat_before - heat_lost, heat_before)
     return heat_lost
 end
 
