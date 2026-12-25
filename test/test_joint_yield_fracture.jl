@@ -1485,7 +1485,8 @@ using .YieldFractureSolveValidation:
         )
         @test out.status === :accepted && only(ws.joint.records).iterations == 0
         over = g.pf[cell] - g.pr[cell]
-        @test over > 5.0e4
+        # The strength is 50 kPa, so the vent is open
+        @test isapprox(over, 7.0971e4; rtol=1.0e-3)
         @test isapprox(over, 1.4218e19 * (1.0e-14 - g.S_vent_grid[cell]); rtol=1.0e-3)
     end
 
