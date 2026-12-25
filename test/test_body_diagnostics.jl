@@ -135,6 +135,12 @@ end
     through = 1.0e-9 * 1000.0 * pi * 1.0e4^2
     all_walls = sphere_heat_flow(g, co, s.cfg, 1.0e4, 1.0e4, 1.0e4).water
     @test isapprox(all_walls, 0.0; atol=1.0e-9 * through)
+    # Outward flow only through the west and the east wall
+    g.qxD[:, 2:(end - 2)] .= 0.0
+    g.qyD .= 0.0
+    g.qxD[:, 1] .= -1.0e-9
+    both = sphere_heat_flow(g, co, s.cfg, 1.0e4, 1.0e4, 1.0e4).water
+    @test both > 1.0e-3 * through
 end
 
 @testset "The water flow has the geometry of the water masses" begin
@@ -397,6 +403,12 @@ end
     mush = body_diagnostics(s.state, co, s.cfg)
     @test isapprox(mush.M_liquid_water_kg, 0.25 * mush.M_pore_water_kg; rtol=1.0e-9)
     @test isapprox(mush.M_boiling_water_kg, mush.M_liquid_water_kg; rtol=1.0e-9)
+    # Without the heat of melting the pores hold liquid water from the melting temperature on
+    sharp = bd_with(
+        s.cfg; thermodynamics=bd_with(s.cfg.thermodynamics; ice_latent_heat=false)
+    )
+    liquid = body_diagnostics(s.state, co, sharp)
+    @test isapprox(liquid.M_liquid_water_kg, liquid.M_pore_water_kg; rtol=1.0e-9)
     s.state.markers.core.tkm .= 200.0
     frozen = body_diagnostics(s.state, co, s.cfg)
     @test iszero(frozen.M_liquid_water_kg) && iszero(frozen.M_boiling_water_kg)
@@ -426,6 +438,20 @@ end
     @test iszero(row.M_pore_water_kg)
     profile = radial_profile(s.state, s.coords, s.cfg; n=3)
     @test all(x -> 0.2 < x.phi < 0.5, profile)
+    # Compact hot metal-bearing rock inside, porous cold rock without metal outside. A marker
+    # keeps its volume, and its solid part is 1 - phi_d of it
+    core = s.state.markers.core
+    c = s.state.accumulators.xcenter
+    inside = hypot.(core.xm .- c, core.ym .- c) .< 5.0e3
+    s.state.markers.groups.porosity.phi_d .= ifelse.(inside, 0.0, 0.5)
+    core.tkm .= ifelse.(inside, 1000.0, 300.0)
+    two = body_diagnostics(s.state, s.coords, s.cfg)
+    v_in, v_all = 4.0 / 3.0 * pi .* (5.0e3, 7.0e3) .^ 3
+    solid = v_in + 0.5 * (v_all - v_in)
+    @test isapprox(two.phi, 1.0 - solid / v_all; rtol=0.01)
+    @test isapprox(two.M_rock_kg, solid * Erebus.MD / Erebus.VDˢ; rtol=0.01)
+    T_mean = (1000.0 * v_in + 300.0 * 0.5 * (v_all - v_in)) / solid
+    @test isapprox(two.T_mean_rock_K, T_mean; rtol=0.01)
 end
 
 @testset "A table keeps the digits of the time" begin
@@ -442,7 +468,11 @@ end
 
 @testset "H, C, N and S per reservoir" begin
     s = bd_state(
-        bd_config(; reaction=false, venting=true, sections=(; volatiles=(; active=true)))
+        bd_config(;
+            reaction=false,
+            venting=true,
+            sections=(; volatiles=(; active=true), retention=(; active=true)),
+        ),
     )
     vols = s.state.markers.groups.volatiles
     vols.XH2Om .= 1.0
@@ -466,6 +496,15 @@ end
         isapprox(row.C_gas_kg, 15.01; rtol=0.001)
     @test isapprox(row.N_space_kg, 5.0; rtol=1.0e-9)
     @test isapprox(row.H_vented_kg, 4.03; rtol=0.01)
+    # The vents take these elements from the rock only with all 3 switches
+    for (section, field) in
+        ((:venting, :active), (:retention, :active), (:retention, :venting_drainage_active))
+        part = bd_with(getfield(s.cfg, section); (field => false,)...)
+        without = bd_with(s.cfg; (section => part,)...)
+        @test isnan(body_diagnostics(s.state, s.coords, without).H_vented_kg)
+    end
+    delete!(acc.M_atm_species, :C_graphite)
+    @test isapprox(body_diagnostics(s.state, s.coords, s.cfg).C_gas_kg, 12.01; rtol=0.001)
 
     # With an atmosphere the gas and its graphite are those of the atmosphere
     a = bd_state(
@@ -491,6 +530,17 @@ end
     @test isapprox(
         body_diagnostics(x.state, x.coords, x.cfg).C_rock_kg, 1.0e-3 * mass; rtol=0.02
     )
+    # The reactions of the redox module move carbon from graphite to CO, CO2 and CH4
+    rdx, dry = x.state.markers.groups.redox, body_diagnostics(x.state, x.coords, x.cfg)
+    for gas in (rdx.nCO_m, rdx.nCO2_m, rdx.nCH4_m)
+        gas .= 0.00025 / Erebus.M_C
+    end
+    rdx.nC_graphite_m .= 0.00025 / Erebus.M_C
+    moved = body_diagnostics(x.state, x.coords, x.cfg)
+    @test isapprox(moved.C_rock_kg, dry.C_rock_kg; rtol=1.0e-9)
+    # Each mole of CH4 holds 4 moles of H
+    H_CH4 = 0.00025 * 4 * Erebus.M_H / Erebus.M_C * mass
+    @test isapprox(moved.H_rock_kg - dry.H_rock_kg, H_CH4; rtol=0.02)
 end
 
 @testset "Metal and core of a body with 20 vol% metal" begin
