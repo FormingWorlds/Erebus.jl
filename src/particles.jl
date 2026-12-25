@@ -6210,6 +6210,47 @@ $(SIGNATURES)
 end
 
 """
+Porosity of a marker after the flow and the vents took their water in 1 step.
+
+$(SIGNATURES)
+
+# Arguments
+- `n_rock`: amount of rock of the marker [mol of silicate], or per metre of depth [mol/m]
+- `XWsolid`: molar fraction of hydrated silicate [-]
+- `phi`: porosity before the loss [-]
+- `flow`: share of the pore volume that the flow takes [-], negative for a gain
+- `vent`: share of the pore volume that a vent can drain, which the vents take [-]
+- `liquid`: melted fraction of the pore water [-]
+- `phimin`, `phimax`: limits of the porosity [-]
+
+# Returns
+- `NTuple{3,Float64}`: porosity [-], pore volume that the vents took, and pore volume that the
+  limits added [m^3], or per metre of depth [m^2]
+
+# Throws
+- `DomainError`: if a porosity is not in [0, 1) or `liquid` is not in [0, 1]
+"""
+@inline function _drained_porosity(
+    n_rock::Float64,
+    XWsolid::Float64,
+    phi::Float64,
+    flow::Float64,
+    vent::Float64,
+    liquid::Float64;
+    phimin::Float64,
+    phimax::Float64,
+)
+    V_pore = marker_pore_volume(n_rock, XWsolid, phi)
+    V_vent = vent * drainable_pore_volume(n_rock, XWsolid, phi, phimin, liquid)
+    kept = 1.0 - flow
+    V_vent > 0.0 && (kept -= V_vent / V_pore)
+    phi_new = kept > 0.0 ? phi * kept / (1.0 - phi + phi * kept) : 0.0
+    phi_end = clamp(phi_new, phimin, phimax)
+    phimin <= phi_new <= phimax && return phi_end, V_vent, 0.0
+    return phi_end, V_vent, marker_pore_volume(n_rock, XWsolid, phi_end) - V_pore * kept
+end
+
+"""
 Advance marker temperature, pore water, and volatile drainage at the vents in one pass.
 
 $(SIGNATURES)
@@ -6390,26 +6431,18 @@ function advance_marker_thermo_porosity_venting!(
                 tid = Threads.threadid()
 
                 if pore_loss !== nothing
-                    phi = phim[m]
-                    V_pore = marker_pore_volume(n_rock_m[m], XWsolidm[m], phi)
-                    V_vent =
-                        dot4(grid_vector(i, j, pore_loss.vent), weights) *
-                        drainable_pore_volume(
-                            n_rock_m[m],
-                            XWsolidm[m],
-                            phi,
-                            phimin_val,
-                            liquid_m === nothing ? 1.0 : liquid_m[m],
-                        )
+                    phim[m], V_vent, V_cutoff = _drained_porosity(
+                        n_rock_m[m],
+                        XWsolidm[m],
+                        phim[m],
+                        dot4(grid_vector(i, j, pore_loss.flow), weights),
+                        dot4(grid_vector(i, j, pore_loss.vent), weights),
+                        liquid_m === nothing ? 1.0 : liquid_m[m];
+                        phimin=phimin_val,
+                        phimax=phimax_val,
+                    )
                     vented_m[m] = V_vent
-                    kept = 1.0 - dot4(grid_vector(i, j, pore_loss.flow), weights)
-                    V_vent > 0.0 && (kept -= V_vent / V_pore)
-                    phi_new = kept > 0.0 ? phi * kept / (1.0 - phi + phi * kept) : 0.0
-                    phim[m] = clamp(phi_new, phimin_val, phimax_val)
-                    if !(phimin_val <= phi_new <= phimax_val)
-                        V_limit = marker_pore_volume(n_rock_m[m], XWsolidm[m], phim[m])
-                        th_cutoff[tid] += V_limit - V_pore * kept
-                    end
+                    th_cutoff[tid] += V_cutoff
                     if V_vent > 0.0
                         dm_own = rhofluid_val * V_vent
                         dm_pore_2d = if !spherical_flow
