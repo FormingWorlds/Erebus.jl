@@ -98,6 +98,7 @@ const IMV = IceMeltingValidation
     @testset "The boxes refuse a run without a result" begin
         @test_throws ArgumentError IMV._bisect(x -> x + 1.0, 0.0, 1.0)
         @test_throws ArgumentError IMV._bisect(x -> iszero(x) ? NaN : 1.0, 0.0, 1.0)
+        @test_throws ArgumentError IMV._bisect(x -> iszero(x) ? x : NaN, 0.0, 1.0)
         @test isapprox(IMV._bisect(x -> x - 0.25, 0.0, 1.0), 0.25; atol=1.0e-14)
         # A root at an end of the interval
         @test isapprox(IMV._bisect(identity, -1.0, 0.0), 0.0; atol=1.0e-14)
@@ -219,8 +220,9 @@ const IMV = IceMeltingValidation
     # Warming of rock with 20 % pores by the heat of its ice [K]
     latent = 0.2 * IMV.ICE_HEAT / IMV.BOX_HEAT_CAPACITY
 
-    # Final temperatures and `heat_lost` of a marker update in 1 cell. All markers sit in its middle,
-    # between the nodes (2, 2) and (3, 3); `kept` is the part of the heat left by the relaxation.
+    # Final temperatures of the 2 kinds of markers in 1 cell, and the refused cooling of 1 pair [K].
+    # All markers sit in the middle, between the nodes (2, 2) and (3, 3); `kept`, above 0 and below 1,
+    # is the part of the difference to the nodes that the relaxation leaves.
     function one_cell(T0, T1, T2; kept=nothing, lengths=nothing, fixed_node=false)
         dt_yr = kept === nothing ? 1.0e3 : 3.0e4
         cfg = IMV.box_config(;
@@ -280,11 +282,11 @@ const IMV = IceMeltingValidation
         @test isapprox(T, 155.0 .+ [105.0, -105.0] .* 0.00127; atol=1.0e-9)
         @test isapprox(lost, 2.0 * 10.75; rtol=1.0e-12)
 
-        # Cold rock keeps its temperature when the step would cool it below 0 K
-        for relaxation in (nothing, m -> 1.0)
-            T, lost = one_cell(m -> 100.0, 400.0, 275.0; kept=relaxation)
+        # Cold rock keeps its temperature when the step would cool it to 0 K or below
+        for relaxation in (nothing, m -> 0.5), T_end in (275.0, 300.0)
+            T, lost = one_cell(m -> 100.0, 400.0, T_end; kept=relaxation)
             @test isapprox(T, [100.0, 100.0]; atol=1.0e-9)
-            @test isapprox(lost, 2.0 * 125.0; rtol=1.0e-12)
+            @test isapprox(lost, 2.0 * (400.0 - T_end); rtol=1.0e-12)
         end
     end
 
@@ -305,6 +307,10 @@ const IMV = IceMeltingValidation
         T, lost = one_cell(start, 250.0, 250.0; kept, fixed_node=true)
         @test isapprox(T, [150.0, 214.6875]; atol=1.0e-9)
         @test isapprox(lost, 8.75 / 4; rtol=1.0e-9)
+        # Nodes that then cool by 20 K stay warmer than both markers, so both refuse this as well
+        T, lost = one_cell(start, 250.0, 230.0; kept, fixed_node=true)
+        @test isapprox(T, [150.0, 214.6875]; atol=1.0e-9)
+        @test isapprox(lost, 8.75 / 4 + 2.0 * 20.0; rtol=1.0e-9)
         # The same holds for the solve: the colder marker refuses 20 K
         T, lost = one_cell(m -> isodd(m) ? 150.0 : 270.0, 250.0, 230.0; fixed_node=true)
         @test isapprox(T, [150.0, 235.0]; atol=1.0e-9)
