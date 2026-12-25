@@ -1534,8 +1534,8 @@ using .YieldFractureSolveValidation:
             ((6.0e4, 6.0e4), (6.0e4, 6.0e4), true),
             ((6.0e4, 6.0e4), (6.0e4, 5.5e4), false),
             # A change of 1e-3 is the limit
-            ((6.0e4, 6.0e4), (6.0e4, 6.003e4), true),
-            ((6.0e4, 6.0e4), (6.0e4, 6.02e4), false),
+            ((6.0e4, 6.0e4), (6.0e4, 6.0054e4), true),
+            ((6.0e4, 6.0e4), (6.0e4, 6.0066e4), false),
         )
             g.pf[cell], g.pf[other] = 1.0e3 .+ pass
             Erebus._refresh_venting_rate!(state, coords, cfg)
@@ -1546,13 +1546,28 @@ using .YieldFractureSolveValidation:
             @test at_rest() == rests
             @test isequal(g.S_vent_grid, rate)
         end
-        # A vent with 1e-7 of the largest outflow does not count, one with 1e-4 of it does
+        # A change of 1e-6 of the largest outflow is the limit for a small vent
         g.pf[cell] = g.pf[other] = 6.1e4
         Erebus._refresh_venting_rate!(state, coords, cfg)
         rate = g.S_vent_grid[other]
         g.pf[other] = 1.0e3
-        for (share, rests) in ((1.0e-7, true), (1.0e-4, false))
+        for (share, rests) in ((9.0e-7, true), (1.1e-6, false), (Inf, false), (NaN, false))
             g.S_vent_grid[other] = share * rate
+            @test at_rest() == rests
+        end
+        # The same limit holds for an open vent with 5e-6 of the largest outflow
+        P_vent = Erebus.compute_venting_pressure(
+            g.tk1[other],
+            state.accumulators.P_amb;
+            species=cfg.venting.species,
+            L_sub=cfg.venting.L_sublimation,
+        )
+        g.TEN[other], g.pr[other], g.pf[other] = 0.0, 0.0, P_vent + 0.3
+        Erebus._refresh_venting_rate!(state, coords, cfg)
+        small = g.S_vent_grid[other]
+        @test isapprox(small / rate, 0.3 / (6.1e4 - P_vent); rtol=1.0e-6)
+        for (change, rests) in ((9.0e-7, true), (1.1e-6, false))
+            g.S_vent_grid[other] = small + change * rate
             @test at_rest() == rests
         end
         # The pore water that a cell can give limits both rates
@@ -1564,20 +1579,28 @@ using .YieldFractureSolveValidation:
     end
 
     @testset "Which confirming passes are accepted" begin
-        state, coords, cfg, ws, cell, _ = vented_cell(0.0)
+        state, coords, cfg, ws, cell, _ = vented_cell(0.0; conductance_factor=1.0e-5)
         off = override_config(cfg, Dict("venting.active" => false))
         g = state.grids
         good = (; adjustment_ok=true, dlnR=0.01)
         accepted(pass, dlnETA, c) =
             Erebus._joint_pass_accepted(pass, dlnETA, state, coords, c, ws.hydromech, 0.05)
         # The vent of the pass was open, and at the new pressure it stays as it is or closes
-        for (over_now, stays) in ((6.0e4, true), (4.9e4, false))
+        for (over_now, stays) in ((6.0e4, true), (5.5e4, false), (4.9e4, false))
             g.pf[cell] = 1.0e3 + 6.0e4
             Erebus._refresh_venting_rate!(state, coords, cfg)
             g.pf[cell] = 1.0e3 + over_now
             @test accepted(good, 1.0e-4, cfg) === stays
             @test accepted(good, 1.0e-4, off)
         end
+        # The pore water that a cell can give limits the outflow at both pressures
+        g.pf[cell] = 1.0e3 + 5.5e4
+        ws.hydromech.vent_pores .= 1.0e-9
+        Erebus._refresh_venting_rate!(state, coords, cfg; ws.hydromech.vent_pores)
+        g.pf[cell] = 1.0e3 + 6.0e4
+        @test accepted(good, 1.0e-4, cfg)
+        fill!(ws.hydromech.vent_pores, Inf)
+        @test !accepted(good, 1.0e-4, cfg)
         # Each of the 3 limits rejects on its own
         for (pass, dlnETA) in (
             ((; good..., adjustment_ok=false), 1.0e-4),

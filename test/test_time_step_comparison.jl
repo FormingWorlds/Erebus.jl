@@ -132,6 +132,7 @@ include(joinpath(@__DIR__, "..", "scripts", "compare_time_steps.jl"))
             (per_step(early) / per_step(control_cut), "1.00"),
             (second_to_first, "0.52"),
             (first_order, "0.47"),
+            (abs(joint["dT_mean_K"]) * first_order, "0.141"),
             (abs(joint["dT_mean_K"]) * steps[1] / (steps[1] - steps[2]), "0.59"),
         )
             @test isapprox(value, parse(Float64, text); atol=5.0e-3)
@@ -167,6 +168,12 @@ include(joinpath(@__DIR__, "..", "scripts", "compare_time_steps.jl"))
         @test length(with_joint) == 9
         @test count(id -> failed[id] > limits["failed_joint_solves"], with_joint) == 4
         @test rate(joint) / rate(control) > limits["rate_ratio"]
+        gap = abs(quarter["dT_mean_K"]) - abs(joint["dT_mean_K"]) * first_order
+        @test isapprox(gap, 0.015; atol=5.0e-4) && occursin("0.015 K larger", page)
+        near = pair("solution_3", "solution_4")
+        @test isapprox(abs(near["dT_mean_K"]), 0.035; atol=5.0e-4)
+        @test isapprox([near["step_ref_yr"], near["step_run_yr"]], [2827, 2824]; atol=1.0)
+        @test occursin("2827 and 2824 yr, and still differ by 0.035 K", page)
         start = [pair("joint_full", "solution_$k") for k in 1:4]
         among = [pair("solution_$a", "solution_$b") for a in 1:3 for b in (a + 1):4]
         spread(cs, key) = maximum(abs(c[key]) for c in cs)
