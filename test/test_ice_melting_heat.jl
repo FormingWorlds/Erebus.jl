@@ -174,6 +174,20 @@ const IMV = IceMeltingValidation
         _, _, lost = after(nothing)
         @test maximum(abs, core.tkm .- T0) < 1.0e-12
         @test abs(lost) < 1.0e-12 * sum(share)
+
+        # Rock that freezes between frozen nodes stops at its coldest node as well
+        start = ifelse.(T0 .< 260.0, 273.1, T0)
+        g.tk1 .= 260.0
+        g.tk2 .= 272.0
+        g.DT .= 6.0
+        core.tkm .= ifelse.(T0 .< 260.0, 261.0, T0)
+        before = @. core.tkm + latent * IMV.melted_fraction(start)
+        lost = Erebus._give_ice_heat_to_markers!(state, coords, ice, start; w3d=length_3d)
+        T = core.tkm .+ 6.0
+        @test all(m -> isapprox(T[m], 272.0; atol=1.0e-9), frozen)
+        gained = @. T + latent * IMV.melted_fraction(T) - before
+        @test isapprox(sum(C .* gained), 6.0 * sum(C) + lost; rtol=1.0e-12)
+        @test 0.0 <= lost < 1.0e-6 * sum(C)
     end
 
     @testset "The first step gives the rock the temperature and the ice of its nodes" begin
@@ -273,9 +287,13 @@ end
     @test_throws DomainError temperature(NaN, 5.0)
     @test_throws DomainError temperature(280.0, -1.0)
     @test_throws DomainError temperature(280.0, Inf)
-    @test_throws DomainError Erebus.compute_ice_enthalpy_temperature(
-        280.0, 5.0; tmfluidphase=273.0, dT_ice=0.0
-    )
+    @test_throws DomainError temperature(-1.0, 5.0)
+    for (melting_point, width) in
+        ((273.0, 0.0), (273.0, Inf), (NaN, 2.0), (0.0, 2.0), (Inf, 2.0))
+        @test_throws DomainError Erebus.compute_ice_enthalpy_temperature(
+            280.0, 5.0; tmfluidphase=melting_point, dT_ice=width
+        )
+    end
 end
 
 @testset "Rock without pore ice skips the balance of its ice" begin
