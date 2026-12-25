@@ -6,11 +6,18 @@ isdefined(@__MODULE__, :RockWithMetalValidation) ||
 
 isdefined(@__MODULE__, :RMV) || const RMV = RockWithMetalValidation
 
-"""Take the metal out of every third rock marker and give each marker its amounts again."""
+"""
+Give the rock markers porosities from 0.01 to 0.3 and hydrated fractions of 0 or 0.5, take the
+metal out of every third one, and give each marker its amounts again.
+"""
 function rm_mix_markers!(s)
     core, metal = s.state.markers.core, s.state.markers.groups.metal
     rock = findall(<(3), core.tm)
     metal.Xfe_bulk[rock[1:3:end]] .= 0.0
+    core.phim[rock] .= 0.01 .+ 0.29 .* mod.(7 .* rock, 11) ./ 10
+    core.phinewm .= core.phim
+    core.XWsolidm[rock] .= 0.5 .* isodd.(rock)
+    core.XWsolidm0 .= core.XWsolidm
     core.n_rock_m[rock] .= 0.0
     geo = s.cfg.geometry
     Erebus.fill_rock_amounts!(
@@ -201,4 +208,95 @@ end
         bottom += w[k]
     end
     @test isapprox(pores[i, j], top / bottom; rtol=1.0e-9)
+end
+
+@testset "Volatiles and core count the silicate and the metal of the markers" begin
+    s = RMV.body_state(RMV.metal_body_config(; X0=0.0, phi0=0.2, T0=1300.0))
+    (; state, coords, cfg) = s
+    rm_mix_markers!(s)
+    core, metal = state.markers.core, state.markers.groups.metal
+    geo, marknum = cfg.geometry, length(core.tm)
+    rock = findall(<(3), core.tm)
+    share = Erebus.dry_solid_shares(state.markers, coords; spherical_flow=true)
+    volume = Erebus.marker_area(coords) .* core.w3d_m
+    dry = core.n_rock_m .* RMV.V_DRY .+ core.v_metal_m
+    off_centre = filter(m -> core.w3d_m[m] > 0.0, rock)
+    @test isapprox(share[off_centre], (dry ./ volume)[off_centre]; rtol=1.0e-12)
+    @test all(iszero, share[core.tm .>= 3])
+
+    ppm = [core.tm[m] < 3 ? 100.0 * (1 + mod(m, 5)) : 0.0 for m in 1:marknum]
+    budget = Erebus.compute_core_volatile_budgets(
+        core.xm,
+        core.ym,
+        core.tm,
+        metal.Xfe_bulk,
+        ppm,
+        ppm,
+        ppm,
+        ppm,
+        marknum;
+        coords=coords,
+        w3d_m=core.w3d_m,
+        xcenter=geo.xcenter,
+        ycenter=geo.ycenter,
+        rplanet=2.0 * geo.rplanet,
+        rho_metal=5700.0,
+        solid_share_m=share,
+    )
+    @test isapprox(budget.M_total_metal, 5700.0 * sum(core.v_metal_m); rtol=1.0e-12)
+    @test isapprox(budget.M_total_S_met, 5.7e-3 * sum(core.v_metal_m .* ppm); rtol=1.0e-12)
+
+    melt(value) = [core.tm[m] < 3 ? value : 0.0 for m in 1:marknum]
+    XH2O, XC, XN, XS = melt(2.0), 20.0 .* ppm, melt(100.0), melt(500.0)
+    before = copy(XC)
+    degassed = Erebus.degas_magma_ocean_markers!(
+        core.xm,
+        core.ym,
+        core.tm,
+        core.tkm,
+        melt(1.0),
+        melt(1.0),
+        XH2O,
+        XC,
+        XN,
+        XS,
+        marknum,
+        1.0e10,
+        1.0e3,
+        geo.rplanet,
+        Erebus.MagmaOceanDegassingConfig(; active=true);
+        xcenter=geo.xcenter,
+        ycenter=geo.ycenter,
+        w3d_m=core.w3d_m,
+        rho_solid=3300.0,
+        marker_volume=Erebus.marker_area(coords),
+        Xfe_bulk=metal.Xfe_bulk,
+        solid_share_m=share,
+    )
+    silicate = 3300.0 .* core.n_rock_m .* RMV.V_DRY
+    carbon = sum(silicate .* (before .- XC)) * 1.0e-6
+    @test carbon > 0.1 * sum(silicate .* before) * 1.0e-6
+    @test isapprox(degassed.dM_3D[:C], carbon; rtol=1.0e-9)
+
+    # Without metal in the rock the budgets keep the marker volume
+    metal.Xfe_bulk .= 0.0
+    core.v_metal_m .= 0.0
+    @test Erebus.dry_solid_shares(state.markers, coords; spherical_flow=true) === nothing
+end
+
+@testset "Dissolved carbon keeps its mass while metal moves" begin
+    cfg = RMV.metal_body_config(; flow=true, reaction=false, phi0=0.2, T0=1300.0)
+    cfg = RMV.with_fields(cfg; volatiles=Erebus.VolatilesConfig(; active=true))
+    s = RMV.body_state(cfg)
+    rm_mix_markers!(s)
+    core, vols = s.state.markers.core, s.state.markers.groups.volatiles
+    rock = findall(<(3), core.tm)
+    vols.XCm[rock] .= 100.0 .* (1 .+ mod.(rock, 5))
+    carbon() = sum(core.n_rock_m .* vols.XCm)
+    C0, v0 = carbon(), copy(core.v_metal_m)
+    for _ in 1:2
+        RMV.body_step!(s, 1000.0 * RMV.YEAR_S)
+    end
+    @test sum(abs, core.v_metal_m .- v0) > 0.2 * sum(v0)
+    @test isapprox(carbon(), C0; rtol=1.0e-10)
 end
