@@ -173,7 +173,7 @@ This check fails if $^{26}$Al timing fails to separate early volatile-depleted b
 Eighteen stored case entries (`16` distinct 2-D simulations, with `grid_nx65` shared at $t_{\text{form}} = 0.35$ Myr and $R_p = 50$ km) in `benchmarks/records/volatile_transport_suite.toml` span three parameter sweeps:
 
 - magma-ocean sweep over $t_{\text{form}} \in \{0.20, 0.27, 0.35, 0.42, 2.50\}$ Myr ($R_p = 50$ km), tracking retained hydrogen $f_{\text{retained,H}}$ and core carbon $f_{\text{core,C}}$;
-- hydrous chondrite sweep over $t_{\text{form}} \in \{1.10, 1.35, 1.65, 2.10, 3.00\}$ Myr ($R_p = 50$ km), tracking phyllosilicate-bound serpentine water fraction $f_{\text{bound,H}_2\text{O}} = M_{\text{bound}} / M_{\text{bound},0}$, final central temperature $T_{\text{centre}}$, and subgrid-projection water drift;
+- hydrous chondrite sweep over $t_{\text{form}} \in \{1.10, 1.35, 1.65, 2.10, 3.00\}$ Myr ($R_p = 50$ km), tracking phyllosilicate-bound serpentine water fraction $f_{\text{bound,H}_2\text{O}} = M_{\text{bound}} / M_{\text{bound},0}$, final central temperature $T_{\text{centre}}$, and the drift of the 3-D water sum (bound, pore, atmosphere, space);
 - body-radius sweep over $R_p \in \{35, 50, 150, 300\}$ km at $t_{\text{form}} = 0.35$ Myr, tracking escaped fraction `esc_frac_total`.
 
 **How we know the right answer.**
@@ -212,8 +212,28 @@ A pass: retained and bound fractions rise monotonically with $t_{\text{form}}$ i
 **Known limit.**
 Both formation-time sweeps use instantaneous accretion at fixed radius $R_p = 50$ km (`accretion.active = false`) to isolate $^{26}$Al decay power from continuous growth.
 Near the onset of silicate melting ($t_{\text{form}} = 0.42$ Myr), a one-cell ($\Delta x \approx 2.19$ km at `Nx = 65`) step in outer solidus radius $r_{\text{melt}} \approx 0.78 R_p$ shifts unmelted shell volume by $3 (r_{\text{melt}} / R_p)^2 (\Delta x / R_p) \approx 0.080$, setting the `0.070` tolerance on $f_{\text{retained,H}}$ (the discrepancy drops to `0.014` at `Nx = 129`).
-In sub-solidus hydrous runs, both the 2-D surface clamp and the 1-D solver drain only the outer shell while interior dehydrated water stays in pores, and marker-grid porosity projection causes up to `4.5e-3` four-reservoir water drift (`<= 6.0e-3` limit).
-Because that projection drift exceeds the `~9e-4` surface-vented fraction, this sweep validates phyllosilicate dehydration ($f_{\text{bound,H}_2\text{O}}$) and central thermal buffering ($T_{\text{centre}}$) rather than trace venting flux.
+In sub-solidus hydrous runs the vented mass is not validated, because the 2-D value does not converge with the grid.
+A body that forms at `1.20` Myr and runs for `60` kyr vents these masses:
+
+| Nodes per side | Vented mass [kg] | Part from the release of stored water [kg] |
+|:---:|:---:|:---:|
+| `17` | `2.7e12` | `4.2e10` |
+| `25` | `2.0e13` | `1.8e13` |
+| `33` | `1.1e15` | `1.1e15` |
+
+The cause is the water that a pressure $P_f$ stores in the pores, $\rho_f \phi \beta_f P_f$ per volume of the body, with the fluid compressibility $\beta_f$ in $\text{Pa}^{-1}$.
+The first time step leaves the compressibilities out, so in this step the pressure can rise without any extra water.
+The later steps release this stored water again, and the vents take it from the pores.
+How far the pressure rises in the first step depends on the few surface cells that are connected to the interior, and their vents open on some grids and stay closed on others.
+The case uses $\beta_f = 5\times 10^{-7}\;\text{Pa}^{-1}$, about 1000 times the value of water, so a small change of the pressure moves much water.
+The 1-D reference has a start pressure of its own, $10^4$ Pa, and it vents `7.9e13` kg in its first step when this pressure falls.
+The flow between its shells changes their pressure, but not their pore water.
+The sweep therefore validates phyllosilicate dehydration ($f_{\text{bound,H}_2\text{O}}$) and central thermal buffering ($T_{\text{centre}}$).
+For the vented mass the test only checks that it equals the water that the rock lost, within `0.1`% on 2 grids.
+In the runs behind the stored values of the hydrous sweep, the pore water of the interior does not follow the flow.
+In the present code the released water leaves the centre, and a drier centre gets hotter, while the 1-D reference keeps this water in place.
+The case $t_{\text{form}} = 1.10$ Myr then ends at `944.1` K, `18.7` K above the reference and outside the limit of `15.0` K; the other 4 cases stay within `1.9` K.
+The water sum of the 5 cases then drifts by at most `4.9e-15`, which is the rounding error.
 At cold late formation times ($t_{\text{form}} = 2.50$ Myr in the magma-ocean sweep and $t_{\text{form}} \ge 2.10$ Myr in the hydrous sweep), both solvers stay below reaction thresholds (`1.0` retention and `0.0` core carbon, checked with `atol = 1.0e-3`).
 
 !!! details "Test details"
@@ -273,7 +293,7 @@ In 2-D `vent_and_degas`, magma-ocean degassing calls `solve_magma_ocean_volatile
 - Dynamic mantle oxygen-fugacity evolution (`redox.active = false`) is off here so 1-D and 2-D runs share a fixed $\Delta\text{IW}$ buffer, and `dO_buffer` acts as an unbounded rock oxygen reservoir (`Fe/FeO`) rather than tracking finite `FeO` depletion.
 - Multi-band radiative transfer (`atmosphere.mode = :isothermal`) and stellar XUV blow-off (`escape.xuv_driven = false`) are off to isolate solubility and crossover escape.
 - Kinetic magma bubble rise (`magma_degassing.mode = :equilibrium`) is omitted in favour of instantaneous melt-atmosphere equilibrium in the molten outer shell, where `vent_and_degas` always applies CCO graphite saturation (`graphite_saturation = true`; [French, 1966](../reference/bibliography.md#Thermodynamics,-Redox-Buffers,-and-Gas-Speciation)).
-- Sub-solidus Darcy venting (`venting.mode = :darcy_sink`) clamps compaction non-negative on surface cells, so surface drainage vents the outer skin while interior dehydrated water stays in marker pores.
+- Sub-solidus Darcy venting (`venting.mode = :darcy_sink`) takes at most the pore water of a surface cell in 1 step, so the grid and the time step limit how fast the interior can lose its water.
 
 ---
 
@@ -309,6 +329,11 @@ In 2-D `vent_and_degas`, magma-ocean degassing calls `solve_magma_ocean_volatile
 ```@raw html
 <!-- VALIDATION_RECORD_END: volatile_transport -->
 ```
+
+!!! warning "1 stored value differs from the present code"
+    The final central temperature of the case `hyd_tf1p10` is `925.85` K in the record, with the status PASS.
+    The present code gives `944.1` K, which is outside the limit of `15.0` K around the reference.
+    The known limit of the formation-time sweeps on this page explains the difference.
 
 ```@raw html
 <!-- VALIDATION_RECORD_START: volatile_transport_suite -->

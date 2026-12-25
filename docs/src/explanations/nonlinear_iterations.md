@@ -188,7 +188,8 @@ Because Maxwell viscoelasticity and Biot poroelastic storage depend explicitly o
 !!! details "Courant inequalities, rock-halo dilation, and hydrofracture/venting cell budgets"
     In `compute_adaptive_timestep` ($\Delta t \in [1\;\text{s}, \Delta t_{\mathrm{longest}}]$), rock-halo faces (`ws.rock_halo_p`, dilated by 1 cell including diagonals via `update_rock_halo_mask!`) enforce $\Delta t\max|v_s| \le \texttt{time.dxymax}\,\Delta x$ (`0.05`) and $\Delta t\max|v_f| \le \texttt{time.dxymax\_fluid}\,\Delta x$ (`0.15`), while exterior air faces allow `time.dxymax_air` (up to `0.5` when $> \texttt{dxymax}$).
     Additional caps enforce $\Delta t \le \texttt{solver.dphimax}/\max|a_{\phi}|$ (`0.1`), $\Delta t \le \texttt{cfl\_reaction}\cdot\texttt{dphi\_reaction\_max}/\max|\mathrm{DQPF}|$ ($0.5\times 0.01$), $\Delta t \le \texttt{cfl\_settling}\cdot\min(\Delta x,\Delta y)/\max v_{\mathrm{seg}}\times\texttt{max\_subcycles}$, and $\Delta t \le 1/\max(\texttt{fluid\_advection\_inflow\_rate})$, triggering `postprocess_hydromechanical_solution!` re-solve whenever $\Delta t < \Delta t_{\mathrm{solve}}$.
-    Darcy frictional heating uses hydrofracture-scaled resistance $R_{\mathrm{eff}} q_D^2$, and multi-face corner surface cells share a single pore-drainage ceiling $S_{\max} = \max(0, \phi - \phi_{\min})/\Delta t$.
+    Darcy frictional heating uses hydrofracture-scaled resistance $R_{\mathrm{eff}} q_D^2$, and all open faces of a surface cell share 1 limit $S_{\max} = w_\mathrm{max}/\Delta t$ for the vented water ([Boundary Pressure Drainage](degassing_and_venting.md#Boundary-Pressure-Drainage,-Ice-Sealing,-and-Cold-Trap-Back-Pressure)).
+    If this limit still cuts more than $10^{-6}$ of a cell volume after 20 passes for the vents alone, the step does not converge, and the run repeats it with a shorter time step.
 
 **Where this is checked.** `test/test_highres_stokes_skip.jl`, `test/test_numerics.jl`, `test/test_dehydration_darcy_coupling.jl`, and `test/test_venting_darcy_sink.jl`.
 
@@ -206,7 +207,7 @@ Because silicate fusion apparent heat capacity evaluates from step-start marker 
 ### Reference-State Reuse and Automatic Full-Solve Fallback
 
 During late million-year secular cooling, a solidified planetesimal is often subsolidus, unfractured, non-reacting, and nearly motionless, yet factoring the Stokes-Darcy matrix still dominates wall-clock cost on $1025\times 1025$ grids.
-When quiescent Stokes-Darcy skipping is enabled, eligible cooling steps reuse the velocity, pressure, and Darcy flux fields from the most recent full solve while still advancing viscoelastic stresses, adaptive Courant checks, and implicit thermal cooling.
+When quiescent Stokes-Darcy skipping is enabled, eligible cooling steps reuse the velocity, pressure, Darcy flux, and vent rate fields from the most recent full solve while still advancing viscoelastic stresses, adaptive Courant checks, and implicit thermal cooling.
 If any post-check detects plastic yielding, hydrofracture opening, surface venting over-drainage, or a time-step cut, the skip aborts immediately, restores pre-check state, and executes a full matrix solve.
 
 ### Ten Safety Conditions for Skipping a Flow Solve

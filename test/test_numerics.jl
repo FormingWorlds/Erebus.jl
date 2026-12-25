@@ -707,72 +707,71 @@ include("test_helpers.jl")
         @test all(isapprox.(pf_out, 1.0e6; rtol=1e-12))
     end
 
-    @testset "compute_Aϕ!(): compaction rate equilibrium and sign invariants" begin
-        dt = dt_longest
+    @testset "compute_Aϕ!(): rate at which the pore water leaves a cell" begin
+        co = default_grid_coordinates()
+        PHI = [0.1 + 0.1 * sin(i + 2.0 * j)^2 for i in 1:Ny1, j in 1:Nx1]
+        # The pressure anchor cell has nearly no pores, so its rate is the largest one
+        PHI[2, 2] = 1.0e-3
         APHI = zeros(Ny1, Nx1)
-        ETAPHI = fill(1.0e16, Ny1, Nx1)
-        BETAPHI = fill(1.0e-10, Ny1, Nx1)
-        PHI = fill(0.15, Ny1, Nx1)
+        c = 2.0e-13
+        qx(sgn) = [sgn * c * (co.xvx[min(j, end)] - co.xcenter) for i in 1:Ny1, j in 1:Nx1]
+        qy(sgn) = [sgn * c * (co.yvy[min(i, end)] - co.ycenter) for i in 1:Ny1, j in 1:Nx1]
+        inner = CartesianIndices((2:Ny, 2:Nx))
+        phi_least = minimum(PHI[k] for k in inner if k != CartesianIndex(2, 2))
+        geometry = (; coords=co, xcenter=co.xcenter, ycenter=co.ycenter)
+        no_vents = (; geometry..., S_vent=zeros(Ny1, Nx1))
 
-        # 1. Compaction Equilibrium: when pr == pf and steady state, Aphi = 0
-        pr_eq = fill(5.0e6, Ny1, Nx1)
-        pf_eq = fill(5.0e6, Ny1, Nx1)
-        aphimax = Erebus.compute_Aϕ!(
-            APHI, ETAPHI, BETAPHI, PHI, pr_eq, pf_eq, pr_eq, pf_eq, dt
-        )
-        @test isapprox(aphimax, 0.0; atol=1e-12)
-        @test all(isapprox.(APHI[2:Ny, 2:Nx], 0.0; atol=1e-12))
+        # Flow q = c r has div q = 3c in a sphere and 2c in a plane
+        @testset "$name, sign $sgn" for (name, spherical, n_dim) in
+                                        (("sphere", true, 3), ("plane", false, 2)),
+            sgn in (1.0, -1.0)
 
-        # 2. Overpressure: pr > pf drives positive compaction rate Aphi > 0 with exact incompressible formula
-        pr_high = fill(10.0e6, Ny1, Nx1)
-        pf_low = fill(2.0e6, Ny1, Nx1)
-        aphimax = Erebus.compute_Aϕ!(
-            APHI, ETAPHI, BETAPHI, PHI, pr_high, pf_low, pr_high, pf_low, dt
-        )
-        expected_aphi = (10.0e6 - 2.0e6) / (ETAPHI[2, 2] * (1.0 - PHI[2, 2]) * PHI[2, 2])
-        @test isapprox(aphimax, expected_aphi; rtol=1e-12)
-        @test all(isapprox.(APHI[2:Ny, 2:Nx], expected_aphi; rtol=1e-12))
-
-        # 3. Underpressure: pr < pf drives dilation rate Aphi < 0
-        aphimax = Erebus.compute_Aϕ!(
-            APHI, ETAPHI, BETAPHI, PHI, pf_low, pr_high, pf_low, pr_high, dt
-        )
-        @test all(APHI[2:Ny, 2:Nx] .< 0.0)
-
-        # 4. Poroelastic compaction benchmark with nonzero betasolid
-        betasolid = 2.5e-11
-        pr_t = fill(10.0e6, Ny1, Nx1)
-        pf_t = fill(2.0e6, Ny1, Nx1)
-        pr0_t = fill(9.0e6, Ny1, Nx1)
-        pf0_t = fill(1.5e6, Ny1, Nx1)
-        aphimax_poro = Erebus.compute_Aϕ!(
-            APHI, ETAPHI, BETAPHI, PHI, pr_t, pf_t, pr0_t, pf0_t, dt; betasolid=betasolid
-        )
-        for j in 2:Nx, i in 2:Ny
-            bd = (BETAPHI[i, j] + betasolid) / (1.0 - PHI[i, j])
-            kbw = 1.0 - betasolid / bd
-            comp =
-                (pr_t[i, j] - pf_t[i, j]) / (ETAPHI[i, j] * (1.0 - PHI[i, j])) +
-                bd * ((pr_t[i, j] - pr0_t[i, j]) - kbw * (pf_t[i, j] - pf0_t[i, j])) / dt
-            @test isapprox(APHI[i, j], comp / PHI[i, j]; rtol=1e-12)
+            aphimax = Erebus.compute_Aϕ!(
+                APHI, PHI, qx(sgn), qy(sgn); no_vents..., spherical_flow=spherical
+            )
+            @test all(isapprox.(APHI[inner] .* PHI[inner], sgn * n_dim * c; rtol=1.0e-10))
+            @test isapprox(aphimax, n_dim * c / phi_least; rtol=1.0e-10)
+            @test abs(APHI[2, 2]) > 10.0 * aphimax
         end
-        @test aphimax_poro != aphimax
 
-        # 5. Anchor cell exclusion: spike at anchor cell (2, 2) is excluded from returned aphimax (N7)
-        pr_spike = fill(5.0e6, Ny1, Nx1)
-        pf_spike = fill(5.0e6, Ny1, Nx1)
-        # Induce a large compaction rate specifically at anchor cell (2, 2)
-        pr_spike[2, 2] = 50.0e6
-        pf_spike[2, 2] = 1.0e6
-        # And a modest, known rate at cell (3, 3)
-        pr_spike[3, 3] = 6.0e6
-        pf_spike[3, 3] = 5.0e6
-        aphimax_spike = Erebus.compute_Aϕ!(
-            APHI, ETAPHI, BETAPHI, PHI, pr_spike, pf_spike, pr_spike, pf_spike, dt
-        )
-        expected_interior = abs(APHI[3, 3])
-        @test isapprox(aphimax_spike, expected_interior; rtol=1e-12)
-        @test abs(APHI[2, 2]) > 10.0 * aphimax_spike
+        @testset "only the net loss of pore volume counts" begin
+            S_vent = zeros(Ny1, Nx1)
+            # Loss of the vent cell (5, 6) and of the closed cell (6, 6) for the vent rate S
+            function loss(sgn; S=0.5 * c, DQPF=nothing)
+                S_vent[5, 6] = S
+                Erebus.compute_Aϕ!(
+                    APHI,
+                    PHI,
+                    qx(sgn),
+                    qy(sgn);
+                    geometry...,
+                    spherical_flow=false,
+                    S_vent,
+                    DQPF,
+                )
+                return [APHI[5, 6] * PHI[5, 6], APHI[6, 6] * PHI[6, 6]]
+            end
+            @test isapprox(loss(1.0), [2.0, 2.0] .* c; rtol=1.0e-10)
+            # The vent takes the inflow of its cell up to its own rate
+            @test isapprox(loss(-1.0; S=1.0e-20), [-2.0, -2.0] .* c; rtol=1.0e-7)
+            @test isapprox(loss(-1.0), [-1.5, -2.0] .* c; rtol=1.0e-10)
+            @test isapprox(loss(-1.0; S=5.0 * c), [0.0, -2.0] .* c; rtol=1.0e-10)
+            # Water that the reaction frees and the flow carries away changes no porosity
+            freed = fill(2.0 * c, Ny1, Nx1)
+            @test isapprox(loss(1.0; DQPF=freed), [0.0, 0.0]; atol=1.0e-10 * c)
+        end
+
+        @testset "a node without pores sets no limit" begin
+            PHI[7, 8] = 0.0
+            zero_flux = zeros(Ny1, Nx1)
+            for (qxD, qyD) in ((zero_flux, zero_flux), (qx(1.0), qy(1.0)))
+                aphimax = Erebus.compute_Aϕ!(
+                    APHI, PHI, qxD, qyD; no_vents..., spherical_flow=false
+                )
+                @test iszero(APHI[7, 8])
+                @test aphimax <= 2.0 * c / phi_least * (1.0 + 1.0e-10)
+            end
+        end
     end
 
     @testset "compute_fluid_velocities!(): two-phase relative velocity and Galilean invariance" begin

@@ -728,7 +728,7 @@ end
                 xcenter=50_000.0,
                 ycenter=50_000.0,
             ),
-            solver=SolverConfig(; hydromech_solver=:direct),
+            solver=SolverConfig(; hydromech_solver=:direct, dphimax=0.5),
             reaction=ReactionConfig(; active=false),
         )
         st, c_sf, ws, tel, _ = init_simulation(cfg_sf; output_path=mktempdir())
@@ -778,6 +778,8 @@ end
         ic_dt, jc_dt = 9, 10
         fill!(ws.S, 0.0)
         ws.S[6 * ((jc_dt - 1) * c_sf.Ny1 + ic_dt - 1) + 4] = -2.5e-4
+        # Large pores, so that the heat of the flow limits the time step before the pore loss
+        fill!(g.PHI, 0.8)
         fill!(g.PHIX, 1.0)
         fill!(g.PHIY, 1.0)
         fill!(g.RHOCP, 1.0e5)
@@ -802,5 +804,6 @@ end
         rate_dt_2d = rhocpf_fn(450.0) * 2.5e-4 / (g.RHOCP[ic_dt, jc_dt] * c_sf.dx)
         @test isapprox(st.dt, 1.0 / (mE_dt * rate_dt_2d); rtol=1.0e-12)
         @test !isapprox(st.dt, 1.0 / rate_dt_2d; rtol=0.10)
+        @test 0.0 < st.dt * maximum(abs, g.APHI) < 0.9 * cfg_sf.solver.dphimax
     end
 end

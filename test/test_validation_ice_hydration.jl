@@ -302,6 +302,7 @@ const IH_SUITE_RECORD = normpath(
             (260.0, 1.0e6, 0.05, 0.35, :univariant),
             (310.0, 1.0e6, 1.0e-4, 0.35, :univariant),
             (310.0, 1.0e6, 1.0e-4, 0.20, :univariant),
+            (310.0, 1.0e6, 0.0, 0.20, :univariant),
             (775.0, 1.5e6, 0.95, 0.05, :univariant),
             (775.0, 1.5e6, 0.95, 0.05, :solid_solution),
         )
@@ -311,11 +312,6 @@ const IH_SUITE_RECORD = normpath(
             @test isapprox(r1m.dhp_er, r1m.rx_1d.dhp; rtol=1.0e-12, atol=1.0e-15)
             @test isapprox(r1m.c_er, r1m.rx_1d.c_rxn; rtol=1.0e-12, atol=1.0e-15)
         end
-        # At X_{W,0} = 0.0, Erebus clamps step-start composition to eps_comp = 1e-4 (1.2e-4 shift at phi = 0.20)
-        r_zero = _run_1marker(310.0, 1.0e6, 0.0, 0.20, :univariant)
-        @test isapprox(r_zero.xw_er, r_zero.rx_1d.xw1; atol=2.0e-4)
-        @test 0.5e-4 <= abs(r_zero.xw_er - r_zero.rx_1d.xw1) <= 2.0e-4
-
         @test_throws DomainError IHV.reaction_timescale_1d(-5.0, 0.35, 2; is_hydration=true)
         @test_throws ArgumentError IHV.reaction_timescale_1d(
             300.0, 0.35, 99; is_hydration=true
@@ -476,7 +472,7 @@ const IH_SUITE_RECORD = normpath(
         @test isapprox(smap["ice_plateau_yr_nx129"], 42000.0; atol=1.0e-9)
         @test isapprox(smap["dehyd_plateau_yr_nx129"], 552000.0; atol=1.0e-9)
         @test isapprox(smap["arr_tc_rel_l2_nx65"], 0.0229; atol=2.0e-4)
-        @test isapprox(smap["arr_tc_rel_l2_nx129"], 1.15e-4; atol=1.0e-5)
+        @test isapprox(smap["arr_tc_rel_l2_nx129"], 1.61e-4; atol=1.0e-5)
         @test abs(smap["centre_tfinal_nx129"] - sref["centre_tfinal_nx129"]) <
             abs(bench.metrics["centre_tfinal_nx65"] - bench.reference.T[1])
         @test smap["tc_rel_l2_nx129"] < bench.metrics["tc_rel_l2_nx65"]

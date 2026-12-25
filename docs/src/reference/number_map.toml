@@ -156,16 +156,6 @@ number = "1.257057"
 test_name = "test_validation_spherical_compaction.jl"
 
 [[entry]]
-page = "validation/spherical_compaction.md"
-number = "114.2"
-test_name = "test_validation_spherical_compaction.jl"
-
-[[entry]]
-page = "validation/spherical_compaction.md"
-number = "108.9"
-test_name = "test_validation_spherical_compaction.jl"
-
-[[entry]]
 page = "validation/spherical_pressure_diffusion.md"
 number = "0.70710"
 test_name = "test_validation_spherical_pressure_diffusion.jl"
@@ -1587,7 +1577,7 @@ test_name = "test_validation_ice_hydration.jl"
 
 [[entry]]
 page = "validation/ice_hydration.md"
-number = "1.15e-4"
+number = "1.61e-4"
 test_name = "test_validation_ice_hydration.jl"
 
 [[entry]]
@@ -3219,3 +3209,18 @@ test_name = "test_aqueous_isotope_evolution.jl"
 page = "validation/aqueous_isotopes.md"
 number = "2.09"
 test_name = "test_validation_aqueous_isotopes.jl"
+
+[[entry]]
+page = "validation/ice_hydration.md"
+number = "667"
+test_name = "test_water_budget.jl"
+
+[[entry]]
+page = "validation/ice_hydration.md"
+number = "5.0e-3"
+test_name = "test_water_budget.jl"
+
+[[entry]]
+page = "validation/ice_hydration.md"
+number = "1.0e-10"
+test_name = "test_water_budget.jl"

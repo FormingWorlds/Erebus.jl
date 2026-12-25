@@ -314,7 +314,9 @@ function advance_step_diagnostics!(
             Fm !== nothing ? (sum(Fm) / length(Fm)) : 0.0,
             dt_aphimax_step_max,
             n_flips_last,
-            n_flips_step_total,
+            n_flips_step_total;
+            M_vent_pore=state.accumulators.M_vent_total,
+            water_budget=state.accumulators.water_budget,
         )
     end
 
