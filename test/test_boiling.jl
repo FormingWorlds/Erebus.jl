@@ -249,7 +249,7 @@ end
                 "[reaction]\ndelta_H_liquid = 40.0e3",
             )
                 out = joinpath(dir, "run")
-                @test_throws ArgumentError init_simulation(
+                @test_throws "does not boil pore water" init_simulation(
                     load_config(toml); output_path=out
                 )
                 @test !ispath(out)
