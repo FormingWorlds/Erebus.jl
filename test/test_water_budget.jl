@@ -116,6 +116,19 @@ end
     end
 end
 
+@testset "The reaction of a step keeps the smallest porosity of the configuration" begin
+    base = WBV.small_body_config()
+    s = wb_state(wb_with(base; poroelasticity=wb_with(base.poroelasticity; phimin=0.05)))
+    core = s.state.markers.core
+    rock = core.tm .< 3
+    s.state.timestep, s.state.dt = 2, 1.0e12
+    fill!(s.state.grids.tk2, 400.0)
+    Erebus._step_thermochemical_reaction!(s.state, s.coords, s.cfg, s.ws, 1)
+    @test isapprox(core.phinewm[rock], fill(0.05, count(rock)); rtol=1.0e-10)
+    cutoff = Erebus._reaction_cutoff(core, core.phim, core.phinewm, s.cfg.poroelasticity)
+    @test abs(cutoff) < 1.0e-10 * Erebus.rock_water_mass(core, core.XWsolidm, core.phinewm)
+end
+
 @testset "Water budget of a rock body" begin
     @testset "Closed cells: $name" for (name, kwargs, dX_min) in (
         ("hydration", (;), 0.02),
@@ -1041,6 +1054,8 @@ end
     @test solve(false).plastic_converged
     S, pf = copy(g.S_vent_grid), copy(g.pf)
     @test 1.0e-9 < maximum(S) * state.dt < 1.0
+    # With this outside pressure a rate that is computed again would be smaller
+    state.accumulators.P_amb = 1.0e4
     @test solve(true).did_skip_lse
     @test isapprox(g.S_vent_grid, S; rtol=1.0e-14)
     @test isapprox(g.pf, pf; rtol=1.0e-14)

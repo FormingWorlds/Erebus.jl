@@ -308,18 +308,19 @@ using StaticArrays
         return (; state, coords, ws, cfg)
     end
 
-    @testset "A step whose vent rate is still cut does not converge" begin
-        # Rock that does not yield, so only the vents can ask for another pass
-        strong = SVector{3,Float64}(1.0e20, 1.0e20, 1.0e20)
-        (; state, coords, ws, cfg) = vent_body(;
-            poroelasticity=PoroelasticConfig(; phimin=0.015),
-            materials=MaterialConfig(; cohessolidm=strong, tenssolidm=strong),
-        )
-        g = state.grids
-        rock = g.PHI .> 0.01
-        g.PHI[rock] .= 0.03
-        state.markers.core.phim .= state.markers.core.phinewm .= 0.03
-        function solve(source, dt)
+    @testset "A vent cell with little pore water is really limited" begin
+        phimin, left = 0.015, 0.001
+        # The reaction leaves pores of `left` above `phimin`, less than the flow brings
+        function solve(source, dt; hydrofracture, material=MaterialConfig())
+            (; state, coords, ws, cfg) = vent_body(;
+                poroelasticity=PoroelasticConfig(; phimin, hydrofracture),
+                materials=material,
+            )
+            g, core = state.grids, state.markers.core
+            rock = g.PHI .> 0.01
+            g.PHI[rock] .= 0.03
+            core.phim .= 0.03
+            core.phinewm .= phimin + left
             state.timestep, state.dt = 2, dt
             fill!(g.pf, 1.0e3)
             fill!(g.pr, 1.0e3)
@@ -328,15 +329,27 @@ using StaticArrays
             res = Erebus.solve_stokes_darcy!(
                 state, coords, cfg, ws; titer=1, dt_step_initial=state.dt
             )
+            vented = maximum(g.S_vent_grid) * state.dt
             cut = Erebus._set_solved_venting_rate!(state, coords, cfg, ws.hydromech)
-            return res, cut
+            return (; res..., vented, cut)
         end
-        # Sources of 0.8 % to 20 % of the cell volume, more than the pores of a vent cell hold
-        for source in (8.0e-14, 1.0e-12, 2.0e-12), dt in (1.0e11, 1.0e10)
-            res, cut = solve(source, dt)
-            @test res.plastic_converged ? cut <= 1.0e-6 : cut > 1.0e-6
-            @test res.n_plastic_passes <= 20
-            @test all(isfinite, g.pf)
+        strong = SVector{3,Float64}(1.0e20, 1.0e20, 1.0e20)
+        no_yielding = MaterialConfig(; cohessolidm=strong, tenssolidm=strong)
+        # `true` for the joint solve with the fractures
+        cases = ((false, 1.0e-12, 1.0e11), (true, 1.0e-13, 1.0e10))
+        @testset "Failure after 20 passes, $(c[1])" for c in cases
+            hydrofracture, source, dt = c
+            r = solve(source, dt; hydrofracture, material=no_yielding)
+            @test r.cut > 1.0e-5
+            @test !r.plastic_converged && r.n_plastic_passes == 20
+            @test 0.5 * left < r.vented < left
+        end
+        # The rock yields in many passes before only the vents are left
+        @testset "Yielding comes on top, $hydrofracture" for hydrofracture in (false, true)
+            r = solve(1.0e-12, 1.0e11; hydrofracture)
+            @test r.n_plastic_passes > 20
+            @test !r.plastic_converged || r.cut <= 1.0e-6
+            @test 0.5 * left < r.vented < left
         end
     end
 
