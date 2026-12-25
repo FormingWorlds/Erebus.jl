@@ -244,6 +244,10 @@ The mathematical foundations, constitutive formulations, and numerical technique
 - **Burnham, C. W. (1979)**. The importance of volatile constituents. In H. S. Yoder (Ed.), *The Evolution of the Igneous Rocks: Fiftieth Anniversary Perspectives* (pp. 439-482). Princeton University Press.  
   *Square-root pressure scaling of hydroxyl water solubility in low-pressure silicate melts.*
 
+- **Stanley, B. D., Hirschmann, M. M., & Withers, A. C. (2014)**. Solubility of COH volatiles in graphite-saturated martian basalts. *Geochimica et Cosmochimica Acta*, 129, 54-76.  
+  [https://doi.org/10.1016/j.gca.2013.12.013](https://doi.org/10.1016/j.gca.2013.12.013)  
+  *Measures dissolved carbon in reduced basaltic glasses at 1 to 3 GPa.*
+
 - **Yoshioka, T., Nakashima, D., Nakamura, T., Shcheka, S., & Keppler, H. (2019)**. Carbon solubility in silicate melts in equilibrium with a CO-CO2 gas phase and graphite. *Geochimica et Cosmochimica Acta*, 259, 129-143.  
   [https://doi.org/10.1016/j.gca.2019.06.007](https://doi.org/10.1016/j.gca.2019.06.007)  
   *Measures carbon monoxide and carbon dioxide uptake in basaltic melts buffered by graphite.*

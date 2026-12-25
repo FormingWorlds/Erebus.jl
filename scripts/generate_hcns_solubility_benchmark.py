@@ -48,10 +48,10 @@ def compute_co_solubility_melt(p_CO_Pa, p_total_Pa, law="armstrong2015"):
     p_tot_bar = p_tot * 1.0e-5
     if law == "armstrong2015":
         log_c = -0.738 + 0.876 * np.log10(np.maximum(p_co_bar, 1e-30)) - 5.44e-5 * p_tot_bar
-        return 10.0 ** log_c * (28.0101 / 12.011)
+        return 10.0 ** log_c * (28.010 / 12.011)
     elif law == "yoshioka2019_morb":
         co_wtp = 10.0 ** (-5.20 + 0.80 * np.log10(np.maximum(p_co_bar, 1e-30)))
-        return co_wtp * 1.0e4 * (28.0101 / 12.011)
+        return co_wtp * 1.0e4 * (28.010 / 12.011)
     else:
         raise ValueError(f"Unknown CO law: {law}")
 

@@ -98,12 +98,13 @@ Carbon is orders of magnitude less soluble in silicate melt than water and split
 - **Methane** contributes under strongly reducing conditions at high pressure ([Ardia et al., 2013](../reference/bibliography.md#Volatile-Degassing,-Solubility,-and-Retention)).
 - **Carbonate ions** dominate in oxidized melts equilibrated with carbon dioxide ([Dixon et al., 1995](../reference/bibliography.md#Volatile-Degassing,-Solubility,-and-Retention)).
 
-The default law for dissolved carbon monoxide is a fit to basaltic glasses made at 1 to 3 GPa ([Armstrong et al., 2015](../reference/bibliography.md#Volatile-Degassing,-Solubility,-and-Retention)).
+The default law for dissolved carbon monoxide ([Armstrong et al., 2015](../reference/bibliography.md#Volatile-Degassing,-Solubility,-and-Retention)) is a fit to basaltic glasses made at 1 to 3 GPa, those of its authors at 1.2 GPa and those of [Stanley et al. (2014)](../reference/bibliography.md#Volatile-Degassing,-Solubility,-and-Retention).
 Both laws for carbon monoxide give the mass of dissolved carbon, and Erebus converts it to the mass of dissolved carbon monoxide.
 
 **Known limit.** The 2 laws for dissolved carbon monoxide disagree at low pressure.
-In a gas of pure carbon monoxide at 500 to 5000 bar, the law of [Yoshioka et al. (2019)](../reference/bibliography.md#Volatile-Degassing,-Solubility,-and-Retention) gives 3.0 to 4.4 times less carbon than the default law.
+In a gas of pure carbon monoxide at 500 to 5000 bar, the law of [Yoshioka et al. (2019)](../reference/bibliography.md#Volatile-Degassing,-Solubility,-and-Retention) gives 3.0 to 4.4 times less carbon than the default law, if the fugacity equals the pressure as in Erebus.
 3 of their basaltic glasses, made at 2100 to 3100 bar, hold 2.3 to 3.8 times less reduced carbon than the default law gives.
+At 20000 bar the difference has the other sign: 2 of their glasses hold 1.2 and 2.5 times more than the default law gives.
 A planetesimal has a much lower pressure than any of these experiments, so both laws are extrapolations there.
 
 Whenever carbon monoxide and carbon dioxide partial pressures reach graphite stability, excess carbon precipitates as solid graphite rather than building higher gas pressures ([French, 1966](../reference/bibliography.md#Thermodynamics,-Redox-Buffers,-and-Gas-Speciation); [Holloway et al., 1992](../reference/bibliography.md#Thermodynamics,-Redox-Buffers,-and-Gas-Speciation)).
