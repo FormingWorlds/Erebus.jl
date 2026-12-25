@@ -58,7 +58,7 @@ Here $B$ is the dimensionless Skempton pore-pressure coefficient, $\mathrm{DQPF}
     The reaction source is $\mathrm{DQPF} = \Gamma_\mathrm{mass}/\rho_f^0$ with $\rho_f^0 = 1000\;\text{kg/m}^3$.
     Here $\Gamma_\mathrm{mass}$ in $\text{kg/(m}^3\cdot\text{s)}$ is the mass of water that the minerals free per volume of rock and time; it is negative when the rock takes up water.
     With `reaction.fluid_overpressure_coupling = true` (default) this source is in the Darcy continuity row.
-    The solid row and the fluid row then hold the change of the rock with its pores together, $\mathrm{DMP} + \mathrm{DQPF} = (1 - RV)/\Delta t$.
+    If no limit of the porosity acts, the solid row and the fluid row then hold the change of the rock with its pores together, $\mathrm{DMP} + \mathrm{DQPF} = (1 - RV)/\Delta t$.
     With `false` the solid row holds this change alone.
     In both cases $\mathrm{DQPF}$ limits the time step and decides if a solve can be skipped.
 

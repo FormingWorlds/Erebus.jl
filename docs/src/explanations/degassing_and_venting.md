@@ -224,12 +224,14 @@ $$\Delta H = \rho_\mathrm{ice} L_f \left[(1 - f_1)\,\Delta V_\mathrm{own} + (1 -
 Here $\Delta H$ is the heat in J that the rock gives (in J/m with planar flow), and $L_f = 333.55\;\text{kJ/kg}$ is the heat of fusion.
 The melted fraction $f_1$ belongs to the temperature of the marker after the thermal solve of the step.
 The density of the pore ice $\rho_\mathrm{ice}$ is `thermodynamics.rho_ice`, $1000\;\text{kg/m}^3$ by default.
+
 The vented water has 2 parts, in the unit of $V_p$.
-The Darcy flow brings the part $\Delta V_\mathrm{flow}$ into the cell in the same step, and the pores of the rock lose the part $\Delta V_\mathrm{own}$.
+The Darcy flow brings the part $\Delta V_\mathrm{flow}$ to the marker in the same step, and $\Delta V_\mathrm{own}$ is the rest.
 The flow moves the pore water of a cell as it is, liquid and ice, so $g$ is the melted fraction of the water that flows in, a mean over the cells that it comes from.
-The vents take the water that flows in first, and the pores give the rest.
+The vents take the water that flows in first, and then the water that the pores held before.
 Water that flows on into the next cell needs no heat, because it takes its ice with it.
-A steady flow of liquid water ($g = 1$) through a cell that holds ice therefore does not cool this cell.
+Liquid water ($g = 1$) that replaces all vented water of a marker therefore does not cool this marker, although it holds ice.
+
 If a vent takes water for a long time, the rock cools to the start of the melting range, and the rest of its pore water stays as ice.
 Rock that starts near the end of the melting range can melt its last ice before this.
 With `thermodynamics.ice_latent_heat = false` the ice melts at one temperature, so $f$ is 0 or 1 and no heat is needed.

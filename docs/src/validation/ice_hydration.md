@@ -674,7 +674,8 @@ The loss of ice as vapour is not in the code; [Ice Stays in the Rock](../explana
     - The same file compares the sources of the 2 continuity rows with the volumes of the minerals for $4$ reactions, to `1.0e-11`.
     - It also compares the space that the solved velocity opens with the growth of the markers, to `1.0e-6` with planar flow and `5.0e-3` in a sphere, for each cell.
     - The heat of the rock, the water and the ice of each marker must balance to `1.0e-9` of the heat of fusion of its pore water.
-    - The whole body must lose the heat of fusion of its vented water and no other heat, to `1.0e-9`, for 11 cases of flow into and out of the vent cell.
+    - The whole body must lose the heat of fusion of its vented water and no other heat, to `1.0e-9`, for 11 cases, without flow and with flow into and out of the vent cell.
+      If more ice flows in than the vent takes, the rock must melt the ice of the vented water and no more.
       This balance needs a marker above the lowest temperature that [Ice Stays in the Rock](../explanations/degassing_and_venting.md#Ice-Stays-in-the-Rock) gives.
     - The solved pressure row of a half melted body must lose the rate of the vents, to `1.0e-6`, for both assemblies.
     - A body at $170$ K must lose no water in $5$ steps, and frozen rock beside melted rock must keep all its pore water.
