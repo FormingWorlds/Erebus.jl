@@ -131,7 +131,9 @@ end
     )
         @test isapprox(drain(f), V; atol=1.0e-13)
         # The larger of the ice and the pores at the smallest porosity stays
-        @test isapprox(1.0 - drain(f; phimin=0.1), max(1.0 - f, least(0.1)); rtol=1.0e-12)
+        for phimin in (0.1, 0.15)
+            @test isapprox(1.0 - drain(f; phimin), max(1.0 - f, least(phimin)); rtol=1e-12)
+        end
     end
     @testset "rock at or below the smallest porosity gives nothing" begin
         @test iszero(Erebus.drainable_pore_volume(n, X, 1.0e-3, 1.0e-3, 1.0))
@@ -247,20 +249,26 @@ end
 riv_melted(T) = clamp((T - 273.0) / 2.0, 0.0, 1.0)
 
 """
-Error of the heat balance of rock marker `m`, over the heat of fusion of its pore water at the start.
-
-The marker started with the temperature `T0` [K] and the pore volume `V0` [m^3]. The water that it
-lost left at the temperature `T0`: the part `mixed` with its ice, and the rest as liquid.
+Heat that rock marker `m` gained since the temperature `T0` [K] and the pore volume `V0` [m^3], as
+the volume of ice [m^3] that this heat can melt. The rock and the water that stay give their
+sensible heat, and liquid water carries its heat of fusion.
 """
-function riv_heat_error(core, m, T0, V0; mixed=0.0)
+function riv_heat_gain(core, m, T0, V0)
     solid = core.n_rock_m[m] * RIV.solid_volume(core.XWsolidm[m])
     V, T = riv_pores(core, m), core.tkm[m]
     sensible = (solid * RIV.C_SOLID + V * RIV.C_WATER) * (T - T0) / RIV.ICE_HEAT
-    lost = (V0 - V) * (1.0 - mixed * (1.0 - riv_melted(T0)))
-    return (sensible + riv_melted(T) * V - riv_melted(T0) * V0 + lost) / V0
+    return sensible + riv_melted(T) * V - riv_melted(T0) * V0
+end
+
+"""
+Error of the heat balance of a marker that lost only liquid water, over its pore volume `V0`.
+"""
+function riv_heat_error(core, m, T0, V0)
+    return (riv_heat_gain(core, m, T0, V0) + V0 - riv_pores(core, m)) / V0
 end
 function riv_pores(core, m)
-    return Erebus.marker_pore_volume(core.n_rock_m[m], core.XWsolidm[m], core.phim[m])
+    phi = core.phim[m]
+    return core.n_rock_m[m] * RIV.solid_volume(core.XWsolidm[m]) * phi / (1.0 - phi)
 end
 
 @testset "Frozen rock beside melted rock keeps its water" begin
@@ -309,7 +317,7 @@ end
         return (; lost, error)
     end
     # The first step takes all liquid water of a marker, half of its pore water
-    @test isapprox(steps[1].lost, 0.5; atol=0.01)
+    @test 0.49 < steps[1].lost <= 0.5 * (1.0 + 1.0e-12)
     @test all(r.error < 1.0e-9 for r in steps)
     # The rock can cool by 1 K at most, down to 273 K, and melts no more ice than this heat can
     @test minimum(core.tkm[rock]) >= 273.0 - 1.0e-9
@@ -319,22 +327,29 @@ end
     @test most < 0.12 * ice0
 end
 
-# A flow out of a cell takes water and ice together, so it needs no heat
-@testset "Only vented water that the flow does not replace cools a cell, $name" for (
-    name, share
-) in (
-    ("all of it replaced", 1.0),
-    ("half of it replaced", 0.5),
-    ("the flow takes water too", -0.5),
+# The flow moves the pore water of a cell as it is, liquid and ice, so the flow alone needs no heat
+@testset "Heat of the vented water, $name" for (name, share, T_from) in (
+    ("no flow", 0.0, 274.0),
+    ("half of it replaced by the same mix", 0.5, 274.0),
+    ("all of it replaced by the same mix", 1.0, 274.0),
+    ("more flows in than the vent takes", 1.5, 274.0),
+    ("the flow takes water too", -0.5, 274.0),
+    ("half of it replaced by liquid water", 0.5, 276.0),
+    ("half of it replaced from frozen rock", 0.5, 170.0),
+    ("all of it replaced by liquid water", 1.0, 276.0),
 )
     s = RIV.vent_state(x -> 274.0)
     (; state, coords, cfg, ws) = s
-    core, g, geo = state.markers.core, state.grids, cfg.geometry
+    core, g, geo, hm = state.markers.core, state.grids, cfg.geometry, ws.hydromech
+    rock = findall(<(3), core.tm)
     RIV.vent_step!(s, 1.0e-6)
     x(k) = coords.xp[k[2]] - geo.xcenter
     y(k) = coords.yp[k[1]] - geo.ycenter
     # 1 open vent on the right side, and a flow that brings `share` of its water from 2 cells away
     k = argmax(k -> (x(k) > abs(y(k))) * g.S_vent_grid[k], CartesianIndices(g.S_vent_grid))
+    core.tkm[rock[core.xm[rock] .< coords.xp[k[2]]]] .= T_from
+    Erebus._set_vent_water!(hm, state, coords, cfg)
+    Erebus._set_solved_venting_rate!(state, coords, cfg, hm)
     S = g.S_vent_grid[k]
     fill!(g.S_vent_grid, 0.0)
     g.S_vent_grid[k] = S
@@ -346,21 +361,71 @@ end
         inflow = j == k[2] ? share * S * coords.dx : 0.0
         g.qxD[k[1], j - 1] = (mE * g.qxD[k[1], j] + inflow) / mW
     end
-    near = findall(eachindex(core.tm)) do m
-        return core.tm[m] < 3 &&
-               abs(core.xm[m] - coords.xp[k[2]]) < 0.9 * coords.dx &&
-               abs(core.ym[m] - coords.yp[k[1]]) < 0.9 * coords.dy
-    end
-    V0 = [riv_pores(core, m) for m in eachindex(core.tm)]
-    T0 = copy(core.tkm)
+    V0, T0 = [riv_pores(core, m) for m in rock], core.tkm[rock]
+    vented0 = state.accumulators.M_vent_total
     Erebus.vent_and_degas!(
-        state, coords, cfg; liquid_m=ws.hydromech.liquid_m, phi_before_melt=nothing
+        state, coords, cfg; liquid_m=hm.liquid_m, phi_before_melt=nothing
     )
-    lost = maximum(1.0 - riv_pores(core, m) / V0[m] for m in near)
-    @test length(near) > 4 && (lost > 0.01) === (share < 1.0)
-    mixed = share < 0.0 ? -share / (1.0 - share) : 0.0
-    @test all(abs(riv_heat_error(core, m, T0[m], V0[m]; mixed)) < 1.0e-9 for m in near)
-    share < 1.0 || @test isapprox(core.tkm[near], T0[near]; rtol=1.0e-12)
+    vented = (state.accumulators.M_vent_total - vented0) / 1000.0
+    lost = V0 .- [riv_pores(core, m) for m in rock]
+    @test vented > 1.0e-3 * sum(V0) && isapprox(sum(lost), vented; rtol=1.0e-9)
+    if T_from > 275.0 && share >= 1.0
+        # Liquid water that replaces all vented water keeps the temperature of the vent cell
+        @test isapprox(core.tkm[rock], T0; rtol=1.0e-12)
+    else
+        # The body loses the heat of fusion of the vented water and no other heat
+        gain = sum(riv_heat_gain(core, m, T, V) for (m, T, V) in zip(rock, T0, V0))
+        @test isapprox(gain, -vented; rtol=1.0e-9)
+        far = abs.(core.xm[rock] .- coords.xp[k[2]]) .> coords.dx
+        @test isapprox(core.tkm[rock][far], T0[far]; rtol=1.0e-12)
+        @test maximum(T0 .- core.tkm[rock]) > 1.0e-3
+    end
+end
+
+@testset "The heat of fusion counts the metal of the rock" begin
+    s = RIV.vent_state(x -> 274.0)
+    (; state, coords, cfg, ws) = s
+    core = state.markers.core
+    RIV.vent_step!(s, 1.0e-6)
+    ice, m = Erebus.pore_ice_melting(state.markers, cfg), findfirst(<(3), core.tm)
+    marknum, phi, metal = length(core.tm), core.phim[m], 0.2
+    volume = riv_pores(core, m) / phi
+    water(V) =
+        (vented_net_m=zeros(marknum), vented_ice_m=[Float64(k == m) * V for k in 1:marknum])
+    function cooled(Xfe)
+        core.tkm[m] = 260.0
+        Erebus._melt_vented_ice!(core, water(0.05 * volume), cfg, ice, 170.0, Xfe)
+        return 260.0 - core.tkm[m]
+    end
+    plain = (1.0 - phi) * RIV.C_SOLID + phi * RIV.C_WATER
+    blend = (1.0 - metal) * plain + metal * cfg.coreformation.rhocp_metal
+    @test isapprox(cooled(nothing), 0.05 * RIV.ICE_HEAT / plain; rtol=1.0e-9)
+    @test isapprox(cooled(fill(metal, marknum)), 0.05 * RIV.ICE_HEAT / blend; rtol=1.0e-9)
+    @test_throws DimensionMismatch Erebus._melt_vented_ice!(
+        core, (vented_net_m=[0.0], vented_ice_m=[0.0]), cfg, ice, 170.0, nothing
+    )
+end
+
+@testset "The first step sets the rock temperatures from the ice before the vents" begin
+    s = RIV.vent_state(x -> 274.0)
+    (; state, coords, cfg) = s
+    core, g = state.markers.core, state.grids
+    RIV.vent_step!(s, 1.0e-6)
+    rock = findall(<(3), core.tm)
+    # Nodes with different melted fractions, so that the ice of the nodes sets the markers
+    for k in CartesianIndices(g.tk2)
+        g.tk2[k] = iseven(k[1] + k[2]) ? 272.0 : 276.0
+    end
+    function first_temperatures(phi)
+        core.phim[rock] .= phi
+        core.tkm[rock] .= 274.0
+        Erebus._set_first_ice_temperatures!(state, coords, cfg)
+        return core.tkm[rock]
+    end
+    core.phinewm[rock] .= 0.2
+    full, drained = first_temperatures(0.2), first_temperatures(0.05)
+    @test maximum(abs, full .- 274.0) > 0.1
+    @test isapprox(drained, full; rtol=1.0e-13)
 end
 
 @testset "Rock that froze after the pressure solve still gives the solved water" begin
@@ -394,7 +459,7 @@ end
     @test all(abs(riv_heat_error(core, m, 260.0, V)) < 1.0e-9 for (m, V) in zip(rock, V0))
 end
 
-@testset "Rock that freezes while its vent empties it cools to its surroundings at most" begin
+@testset "Rock that freezes while its vent empties it cools to the temperature of the disk at most" begin
     s = RIV.vent_state(x -> 300.0)
     (; state, coords, cfg, ws) = s
     core = state.markers.core
@@ -449,6 +514,19 @@ end
     @test all(isapprox.(ws.hydromech.vent_liquid[open], 0.5; rtol=1.0e-9))
     # Rock and water leave a cell of constant volume only through its vent
     @test all(isapprox.(gone, -S[open]; rtol=1.0e-6))
+    # The matrix that the Newton iteration builds for the same pressures
+    hm = ws.hydromech
+    hm.rx_eff .= g.RX
+    hm.ry_eff .= g.RY
+    function newton_rate(f)
+        fill!(hm.vent_liquid, f)
+        Erebus._assemble_hm_for_hf_newton!(state, coords, cfg, ws, 0.0, 0.0, nothing)
+        return copy(g.S_vent_grid)
+    end
+    liquid = newton_rate(1.0)
+    @test isapprox(newton_rate(0.5)[open], 0.5 .* liquid[open]; rtol=1.0e-12)
+    @test iszero(maximum(abs, newton_rate(0.0)))
+    @test length(findall(>(0.0), liquid[open])) == length(open)
 end
 
 @testset "A step without a pressure solve needs vents with the same share of liquid water" begin
@@ -482,7 +560,11 @@ end
     solve(274.0)
     warm(274.05, rock)
     @test maximum(g.S_vent_grid) > 0.0 && holds()
-    warm(274.3, rock)
+    # log(0.555 / 0.5) = 0.104
+    warm(274.11, rock)
+    @test !holds()
+    solve(274.11)
+    warm(274.0, rock)
     @test !holds()
 end
 
