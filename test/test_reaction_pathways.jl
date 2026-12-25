@@ -2158,14 +2158,15 @@ _mean(x) = sum(x) / length(x)
         gamma_d = (rho_s0_d * 0.90 * RV_d - rho_s1_d * (1.0 - phi_deh)) / 1.0e8
         @test isapprox(minimum(DHP9), -gamma_d * (dH_k / M_H2O); rtol=1e-12)
 
-        # 7. Multi-step 2-D planetesimal crossing 273 K into univariant serpentinization (dsubgridt = 1.0)
+        # 7. Multi-step 2-D planetesimal that melts its ice and then forms serpentine (dsubgridt = 1.0).
+        # The ice takes 2.28 kyr to melt from 274.5 to 275 K, which is step 24 of 30.
         cfg_2d_rxn = SimulationConfig(;
             grid=GridConfig(; Nx=11, Ny=11, xsize=140_000.0, ysize=140_000.0),
             geometry=GeometryConfig(;
                 rplanet=50_000.0, rcrust=50_000.0, xcenter=70_000.0, ycenter=70_000.0
             ),
             time=TimeConfig(;
-                n_steps=6,
+                n_steps=30,
                 start_time=0.0,
                 dt_initial=15_000.0,
                 dt_longest=30_000.0,
@@ -2186,14 +2187,25 @@ _mean(x) = sum(x) / length(x)
                 dtreaction_hydration=1.0e11,
             ),
             solver=SolverConfig(; dsubgridt=1.0, randomize_composition=false, seed=42),
-            output=OutputConfig(; savematstep=100, save_final=false),
+            output=OutputConfig(; mode=:both, savematstep=100, save_final=false),
         )
-        st_2d = mktempdir() do d2
-            Base.CoreLogging.with_logger(Base.CoreLogging.NullLogger()) do
+        st_2d, history = mktempdir() do d2
+            state = Base.CoreLogging.with_logger(Base.CoreLogging.NullLogger()) do
                 Erebus.simulation_loop(cfg_2d_rxn; output_path=d2)
             end
+            lines = split.(readlines(joinpath(d2, "telemetry.csv")), ",")
+            column(name) =
+                parse.(Float64, getindex.(lines[2:end], findfirst(==(name), lines[1])))
+            return state, (; time_yr=1.0e6 .* column("time_Ma"), T=column("T_peak"))
         end
-        @test st_2d.timestep == 6
+        @test st_2d.timestep == 30
+        # Heat from 274.5 to 275 K: 0.5 K of the rock and 0.25 of the heat of fusion of its ice
+        heat = 0.5 * (0.7 * 3.3e6 + 0.3 * 1.0e6) + 0.25 * 0.3 * 1000.0 * 333.55e3
+        heating = maximum(st_2d.markers.core.hrtotalm)
+        melted_yr = heat / heating / 3.15576e7
+        @test isapprox(melted_yr, 2280.0; atol=20.0)
+        first_warm = history.time_yr[findfirst(>(275.0), history.T)]
+        @test isapprox(first_warm, melted_yr; rtol=0.1)
         @test 275.5 < maximum(st_2d.grids.tk2) < 420.0
         rock_hot = [
             m for m in 1:length(st_2d.markers) if

@@ -16,9 +16,13 @@ const IMV = IceMeltingValidation
         r = IMV.closed_box(; dt_yr, noise)
         @test length(r.rows) * dt_yr ≈ 64.0e3
         # The markers gain in each step what the solve gave to their nodes
-        @test r.balance < 1.0e-3
+        @test r.closure < 1.0e-10
         # No heat leaves a box without air, so the rock keeps all radioactive heat
         @test abs(r.surplus) < 0.01
+        # No marker is far above its nodes, also with uneven pores
+        @test r.above_nodes < 25.0
+        # The cooling of melting or freezing rock stops at its coldest node or its own start
+        @test maximum(row.below_floor for row in r.rows) < 1.0e-9
     end
 
     @testset "The temperature of a closed box does not depend on the time step" begin
@@ -31,7 +35,7 @@ const IMV = IceMeltingValidation
         r = IMV.closed_box(;
             dt_yr=4.0e3, time_yr=48.0e3, noise=0.5, temperature=(x, y) -> 272.5
         )
-        @test r.balance < 1.0e-3
+        @test r.closure < 1.0e-10
         @test abs(r.surplus) < 0.01
         # The heat supply alone gives the temperature of the end
         supplied = sum(row.decay for row in r.rows) / length(r.box.state.markers)
@@ -71,8 +75,122 @@ const IMV = IceMeltingValidation
         # A smaller step gives a smaller error
         @test abs(runs[40].position - runs[40].exact) <
             abs(runs[20].position - runs[20].exact)
+        # The error falls about in proportion to the step: 3 step sizes give the order
+        moved = (
+            IMV.melting_front(; steps=10).position, runs[20].position, runs[40].position
+        )
+        @test moved[2] - moved[1] > 2.0^0.7 * (moved[3] - moved[2])
         # Rock that moves 4 cells across the front carries its heat with it
         moving = IMV.melting_front(; steps=20, shift=2.5e3)
         @test abs(moving.position - moving.exact) < 0.15 * 625.0
     end
+
+    @testset "Frozen rock beside hot rock keeps the heat and the cooling floor" begin
+        # Each marker starts at 255 or 290 K, so most nodes have a wrong ice content at first
+        mixed(x, y) = isodd(floor(Int, x / 700.0) + floor(Int, y / 700.0)) ? 290.0 : 255.0
+        r = IMV.closed_box(; dt_yr=4.0e3, time_yr=20.0e3, temperature=mixed)
+        @test r.closure < 1.0e-10
+        @test maximum(row.below_floor for row in r.rows) < 1.0e-9
+        @test abs(r.surplus) < 0.05
+    end
+
+    @testset "Rock that stays frozen moves its heat as rock without ice" begin
+        cold(x, y) = 200.0 + 30.0 * sin(x / 9.0e3) * cos(y / 7.0e3)
+        T = map((true, false)) do ice
+            r = IMV.closed_box(;
+                dt_yr=4.0e3, time_yr=12.0e3, noise=0.5, temperature=cold, ice
+            )
+            return r.box.state.markers.core.tkm
+        end
+        @test maximum(T[1]) < IMV.T_MELT
+        @test isequal(T[1], T[2])
+    end
+
+    @testset "A fixed surface keeps its temperature beside melting rock" begin
+        warm(x, y) = 274.0
+        r = IMV.closed_box(;
+            dt_yr=4.0e3,
+            time_yr=12.0e3,
+            air=true,
+            temperature=warm,
+            surface_temperature=:fixed,
+        )
+        g = r.box.state.grids
+        @test any(g.fixed_tk)
+        @test all(T -> isapprox(T, 170.0; atol=1.0e-12), g.tk1[g.fixed_tk])
+        @test all(T -> isapprox(T, 170.0; atol=1.0e-12), g.tk2[g.fixed_tk])
+    end
+
+    @testset "A run that stops while its ice melts goes on with the same numbers" begin
+        cfg = IMV.box_config(; side=140.0e3, Nx=17, dt_yr=4.0e3)
+        simulate(dir, restart_from) = with_logger(NullLogger()) do
+            Erebus.simulation_loop(
+                Erebus.override_config(
+                    cfg,
+                    Dict(
+                        "time.n_steps" => 5,
+                        "output.savematstep" => 1,
+                        "output.output_dir" => dir,
+                        "output.restart_from" => restart_from,
+                    ),
+                ),
+            )
+        end
+        mktempdir() do dir
+            straight = simulate(joinpath(dir, "a"), "")
+            resumed = simulate(joinpath(dir, "b"), joinpath(dir, "a", "output_00003.jld2"))
+            T = straight.markers.core.tkm
+            @test any(x -> IMV.T_MELT < x < IMV.T_MELT + IMV.T_RANGE, T)
+            @test isequal(T, resumed.markers.core.tkm)
+            @test isequal(straight.grids.tk2, resumed.grids.tk2)
+        end
+    end
+end
+
+@testset "Temperature of rock with pore ice from its enthalpy" begin
+    range = (; tmfluidphase=273.0, dT_ice=2.0)
+    temperature(h, L) = Erebus.compute_ice_enthalpy_temperature(h, L; range...)
+    # The enthalpy of a temperature gives the same temperature back
+    for L in (0.0, 5.0, 23.5), T in (150.0, 272.9, 273.0, 273.7, 275.0, 300.0)
+        h = T + L * Erebus.compute_ice_liquid_fraction(T; range...)
+        @test isapprox(temperature(h, L), T; rtol=1.0e-14)
+    end
+    # Inside the melting range the ice takes 23.5 of 25.5 parts of the heat
+    @test isapprox(temperature(274.0, 23.5) - 273.0, 2.0 / 25.5; rtol=1.0e-12)
+    # More heat never cools the rock, and melted rock is colder by the heat of fusion
+    T = [temperature(h, 23.5) for h in 260.0:0.1:320.0]
+    @test all(>(0.0), diff(T))
+    @test isapprox(T[end], 320.0 - 23.5; rtol=1.0e-14)
+    @test_throws DomainError temperature(NaN, 5.0)
+    @test_throws DomainError temperature(280.0, -1.0)
+    @test_throws DomainError temperature(280.0, Inf)
+    @test_throws DomainError Erebus.compute_ice_enthalpy_temperature(
+        280.0, 5.0; tmfluidphase=273.0, dT_ice=0.0
+    )
+end
+
+@testset "Rock without pore ice skips the balance of its ice" begin
+    cfg = IMV.box_config(; side=60.0e3, Nx=9, dt_yr=1.0e3)
+    box = IMV.start_box(cfg; temperature=(x, y) -> 274.0)
+    ice = Erebus.pore_ice_melting(box.state.markers, cfg)
+    @test isapprox(ice.heat, IMV.ICE_HEAT; rtol=1.0e-14)
+    @test isapprox(ice.range.dT_ice, IMV.T_RANGE; rtol=1.0e-14)
+    without = IMV.box_config(; side=60.0e3, Nx=9, dt_yr=1.0e3, ice=false)
+    @test Erebus.pore_ice_melting(box.state.markers, without) === nothing
+    dry = Erebus.SimulationConfig(;
+        grid=without.grid,
+        porosity=Erebus.PorosityConfig(; model=:henke2012),
+        reaction=without.reaction,
+        materials=without.materials,
+    )
+    @test Erebus.pore_ice_melting(
+        IMV.start_box(dry; temperature=(x, y) -> 274.0).state.markers, dry
+    ) === nothing
+end
+
+@testset "A change of the heat of the rock without a source stops the run" begin
+    @test Erebus._check_ice_heat_change(0.9e-10, 1.0) === nothing
+    @test_throws ErrorException Erebus._check_ice_heat_change(1.1e-10, 1.0)
+    @test_throws ErrorException Erebus._check_ice_heat_change(-1.1e-10, 1.0)
+    @test_throws ErrorException Erebus._check_ice_heat_change(NaN, 1.0)
 end

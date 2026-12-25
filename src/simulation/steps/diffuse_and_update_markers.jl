@@ -318,7 +318,7 @@ $(SIGNATURES)
 # Throws
 
     - `DomainError`: if a marker temperature is not positive and finite
-    - `ErrorException`: if the heat of the markers changed by another amount
+    - `ErrorException`: if the heat of the markers changed without a source
 
 # Notes
 
@@ -393,10 +393,33 @@ function _give_ice_heat_to_markers!(
         abs(T - core.tkm[m] - dT) > 1.0e-12 && (core.tkm[m] = T - dT)
         heat_after += capacity(m) * enthalpy(m, core.tkm[m] + dT)
     end
-    rest = heat_after - heat_before - heat_lost
-    abs(rest) <= 1.0e-10 * heat_before || error(
-        "ice melting: the heat of the rock markers changed by the fraction " *
-        "$(rest / heat_before) without a source",
-    )
+    _check_ice_heat_change(heat_after - heat_before - heat_lost, heat_before)
     return heat_lost
+end
+
+"""
+Stop the run if the heat of rock with melting pore ice changed without a source.
+
+$(SIGNATURES)
+
+# Arguments
+
+    - change: heat of the rock markers after a step of the code minus the heat before it and
+      the heat that the step brought [J/m^3]
+    - total: heat of the rock markers in the same unit
+
+# Returns
+
+    - nothing
+
+# Throws
+
+    - `ErrorException`: if `abs(change)` exceeds 1e-10 of `total`, or is not a number
+"""
+function _check_ice_heat_change(change::Float64, total::Float64)::Nothing
+    abs(change) <= 1.0e-10 * total && return nothing
+    return error(
+        "ice melting: the heat of the rock markers changed by the fraction " *
+        "$(change / total) without a source",
+    )
 end
