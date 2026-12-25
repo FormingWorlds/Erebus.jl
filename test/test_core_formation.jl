@@ -4460,7 +4460,7 @@ using Logging
                     coreformation=CoreFormationConfig(;
                         percolation_active=false, settling_active=false
                     ),
-                    thermodynamics=cfg_b.thermodynamics,
+                    thermodynamics=ThermalConfig(; surface_temperature=:insulated),
                     redox=RedoxConfig(; active=true),
                     materials=cfg_b.materials,
                     output=OutputConfig(; output_dir=out2, savematstep=1),
