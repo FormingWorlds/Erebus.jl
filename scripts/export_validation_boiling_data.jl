@@ -1,7 +1,6 @@
-# Write the boiling curve and the heat of boiling of water as CSV files.
-#
-# Usage: julia --project=. scripts/export_validation_boiling_data.jl <out_dir>
-# Next step: python3 scripts/generate_validation_boiling_figures.py <out_dir> [assets_dir]
+# Write the boiling curve and the heat of boiling of water as CSV files. Usage:
+#   julia --project=. scripts/export_validation_boiling_data.jl <out_dir>
+#   python3 scripts/generate_validation_boiling_figures.py <out_dir> [assets_dir]
 
 using Erebus: boiling_temperature, heat_of_boiling
 

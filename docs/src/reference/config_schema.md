@@ -325,7 +325,7 @@ pressure = 1.0e3
 
 | Parameter | Type | Default | Units | Description | Bounds / Options |
 |:----------|:-----|:--------|:------|:------------|:-----------------|
-| `mode` | `Symbol` | `:off` | - | `off`: pore water stays liquid at every temperature. `rock_pressure`: it boils at the weight of the rock above it plus `geometry.psurface`. `fixed_pressure`: it boils at `pressure` in the whole body, as in rock with open pores | `off`, `rock_pressure`, `fixed_pressure` |
+| `mode` | `Symbol` | `:off` | - | `off`: pore water stays liquid at every temperature. `rock_pressure`: it boils at `geometry.psurface` plus the hydrostatic pressure of the body with its rock, metal, ice and water. `fixed_pressure`: it boils at `pressure` in the whole body, as in rock with open pores | `off`, `rock_pressure`, `fixed_pressure` |
 | `pressure` | `Float64` | `1.0e3` | Pa | Pressure of the steam in the mode `fixed_pressure`. Below 700 Pa water boils before its ice is gone | $700 \le p < 2.2064 \times 10^7$ |
 
 With a mode other than `off` the file must also give:

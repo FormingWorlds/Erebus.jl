@@ -1496,7 +1496,8 @@ end
 Boiling of pore water: the pressure that sets the boiling point.
 
 - `:off`: pore water stays liquid at every temperature.
-- `:rock_pressure`: water boils at the weight of the rock above it plus the surface pressure.
+- `:rock_pressure`: water boils at the surface pressure plus the hydrostatic pressure of the
+  body with its rock, metal, ice and water.
 - `:fixed_pressure`: water boils at `pressure` [Pa] in the whole body, as in rock with open
   pores.
 
