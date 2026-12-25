@@ -1018,7 +1018,7 @@ function update_marker_pyrolysis!(
         end
 
         if apply_dhp && res.dH_pyro_J_per_kg < 0.0
-            q_pyro = rho_s * (res.dH_pyro_J_per_kg / dt_val)
+            q_pyro = rho_s * (res.dH_pyro_J_per_kg / dt_val) * (1.0 - phi_fe_old)
             i, j, weights = fix_weights(
                 xm[m],
                 ym[m],
