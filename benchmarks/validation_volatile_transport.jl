@@ -1471,7 +1471,9 @@ function solve_mo_degassing_1d(
         M_melt_H = Mm * (w_H2O * (2.0 * M_H_REF / M_H2O_REF) + w_H2)
 
         co_ppm = if p_CO > 0.0
-            10.0^(-0.738 + 0.876 * log10(p_CO * 1.0e-5) - 5.44e-5 * (P_surf * 1.0e-5))
+            c_ppm =
+                10.0^(-0.738 + 0.876 * log10(p_CO * 1.0e-5) - 5.44e-5 * (P_surf * 1.0e-5))
+            c_ppm * (M_CO_REF / M_C_REF)
         else
             0.0
         end
