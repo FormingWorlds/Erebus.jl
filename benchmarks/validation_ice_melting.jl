@@ -120,7 +120,7 @@ function front_solution()
 end
 
 """
-    box_config(; side, Nx, dt_yr, heating, radius, surface_temperature, ice) -> SimulationConfig
+    box_config(; side, Nx, dt_yr, options...) -> SimulationConfig
 
 Square box of porous rock without fluid flow, reaction and yielding.
 
@@ -130,7 +130,11 @@ Square box of porous rock without fluid flow, reaction and yielding.
 - `dt_yr`: Time step [yr].
 - `heating`: Whether 26Al heats the rock.
 - `radius`: Radius of the rock body [m]; the box holds no air when its corners lie inside.
+- `crust_from`: Distance from the middle [m] at which the markers of the crust begin.
+- `spherical`: Whether heat flows as in a sphere, so that a marker counts with its length `2r`.
 - `surface_temperature`: `:sticky_air` or `:fixed`.
+- `T_surface`: Temperature of the fixed surface [K].
+- `relaxation`: Whether the markers relax toward the temperature of the grid.
 - `ice`: Whether the pore ice takes up heat of fusion.
 """
 function box_config(;
@@ -139,7 +143,11 @@ function box_config(;
     dt_yr::Real,
     heating::Bool=true,
     radius::Real=50.0e3,
+    crust_from::Real=radius,
+    spherical::Bool=false,
     surface_temperature::Symbol=:sticky_air,
+    T_surface::Real=170.0,
+    relaxation::Bool=true,
     ice::Bool=true,
 )
     zero3 = SVector(0.0, 0.0, 0.0)
@@ -147,10 +155,10 @@ function box_config(;
         grid=GridConfig(; Nx=Nx, Ny=Nx, xsize=side, ysize=side),
         geometry=GeometryConfig(;
             rplanet=radius,
-            rcrust=radius,
+            rcrust=crust_from,
             xcenter=side / 2,
             ycenter=side / 2,
-            spherical_metric=false,
+            spherical_metric=spherical,
             spherical_flow=false,
         ),
         time=TimeConfig(;
@@ -173,13 +181,19 @@ function box_config(;
             surface_temperature=surface_temperature,
         ),
         reaction=ReactionConfig(; active=false),
-        solver=SolverConfig(; randomize_composition=false, seed=42, direct_solver=:umfpack),
+        disk=DiskConfig(; t_ambient=T_surface),
+        solver=SolverConfig(;
+            randomize_composition=false,
+            seed=42,
+            direct_solver=:umfpack,
+            dsubgridt=relaxation ? 1.0 : 0.0,
+        ),
         output=OutputConfig(; savematstep=99_999, save_final=false),
     )
 end
 
 """
-    start_box(cfg; temperature, noise=0.0) -> NamedTuple
+    start_box(cfg; temperature, noise=0.0, steps_done=1) -> NamedTuple
 
 Markers, grid and workspaces of a box, with a given start temperature of the rock.
 
@@ -187,8 +201,12 @@ Markers, grid and workspaces of a box, with a given start temperature of the roc
 - `cfg`: Configuration from [`box_config`](@ref).
 - `temperature`: Function `(x, y) -> T` [K] of the marker position [m].
 - `noise`: Largest relative change of the porosity of a marker, from a fixed random sequence.
+- `steps_done`: Number of the last step. With `0` the next step is the first step of a run, in
+  which the rock takes its temperature from the nodes.
 """
-function start_box(cfg::SimulationConfig; temperature, noise::Real=0.0)
+function start_box(
+    cfg::SimulationConfig; temperature, noise::Real=0.0, steps_done::Integer=1
+)
     state, coords, ws = mktempdir() do dir
         st, co, work, telemetry, _ = with_logger(NullLogger()) do
             return Erebus.init_simulation(cfg; output_path=dir)
@@ -204,8 +222,7 @@ function start_box(cfg::SimulationConfig; temperature, noise::Real=0.0)
         phi = BOX_POROSITY * (1.0 + noise * (2.0 * rand(rng) - 1.0))
         core.phim[m] = core.phinewm[m] = phi
     end
-    # Step 1 of a run sets the markers from the nodes; a box starts after it
-    state.timestep = 1
+    state.timestep = steps_done
     return (; cfg, state, coords, ws)
 end
 
@@ -235,7 +252,8 @@ end
 Advance a box by 1 time step of its configuration and balance the heat of the rock markers.
 
 # Returns
-All heats are sums over the rock markers per marker volume [J/m^3]:
+All heats are sums over the rock markers per marker volume [J/m^3], times the length `2r` [m] of
+each marker with `spherical = true`:
 - `gained`: Heat of the markers after the step minus before it, sensible and of fusion.
 - `given`: Heat that the thermal solve gave to the nodes, shared by the weights of the markers.
 - `exchanged`: The same sum with the absolute value of the heat of each node.
@@ -281,7 +299,9 @@ function take_step!(box)
         error("the solve did not converge with the step of $(dt / YEAR_S) yr")
 
     rock = findall(<(3), core.tm)
-    T0, c, phi = copy(core.tkm), copy(core.rhocptotalm), copy(core.phim)
+    # Weight of a marker: 1, or its length in the sphere
+    weight = cfg.geometry.spherical_metric ? copy(core.w3d_m) : ones(length(core.tm))
+    T0, c, phi = copy(core.tkm), weight .* core.rhocptotalm, weight .* core.phim
     C, P = zero(g.tk1), zero(g.tk1)
     for m in rock
         i, j, w = marker_nodes(core, coords, m)
@@ -290,7 +310,7 @@ function take_step!(box)
     end
     node_heat = @. C * (g.tk2 - g.tk1) +
         ICE_HEAT * P * (melted_fraction(g.tk2) - melted_fraction(g.tk1))
-    decay = sum(m -> core.hrtotalm[m], rock) * dt
+    decay = sum(m -> weight[m] * core.hrtotalm[m], rock) * dt
 
     update = Erebus.diffuse_and_update_markers!(state, coords, cfg, ws)
     Erebus.vent_and_degas!(state, coords, cfg; Fm_step_start=ws.Fm_step_start)

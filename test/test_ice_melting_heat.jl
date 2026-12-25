@@ -85,13 +85,48 @@ const IMV = IceMeltingValidation
         @test abs(moving.position - moving.exact) < 0.15 * 625.0
     end
 
-    @testset "Frozen rock beside hot rock keeps the heat and the cooling floor" begin
+    @testset "Frozen rock beside hot rock keeps its heat, sphere $s" for s in (false, true)
         # Each marker starts at 255 or 290 K, so most nodes have a wrong ice content at first
         mixed(x, y) = isodd(floor(Int, x / 700.0) + floor(Int, y / 700.0)) ? 290.0 : 255.0
-        r = IMV.closed_box(; dt_yr=4.0e3, time_yr=20.0e3, temperature=mixed)
+        # The relaxation of the markers counts them without their length 2r
+        r = IMV.closed_box(;
+            dt_yr=4.0e3,
+            time_yr=20.0e3,
+            temperature=mixed,
+            crust_from=20.0e3,
+            spherical=s,
+            relaxation=(!s),
+        )
+        @test Set(r.box.state.markers.core.tm) == Set((1, 2))
         @test r.closure < 1.0e-10
         @test maximum(row.below_floor for row in r.rows) < 1.0e-9
         @test abs(r.surplus) < 0.05
+    end
+
+    @testset "The first step gives the rock the temperature and the ice of its nodes" begin
+        warm(x, y) = 290.0 - 10.0 * ((x - 70.0e3)^2 + (y - 70.0e3)^2) / 50.0e3^2
+        cfg = IMV.box_config(; side=140.0e3, Nx=33, dt_yr=4.0e3, crust_from=20.0e3)
+        box = IMV.start_box(cfg; temperature=warm, noise=0.5, steps_done=0)
+        IMV.take_step!(box)
+        core = box.state.markers.core
+        at_marker(m, A) = begin
+            i, j, w = IMV.marker_nodes(core, box.coords, m)
+            sum(w .* (A[i, j], A[i + 1, j], A[i, j + 1], A[i + 1, j + 1]))
+        end
+        T2 = box.state.grids.tk2
+        T_nodes = [at_marker(m, T2) for m in eachindex(core.tm)]
+        ice_nodes = [at_marker(m, IMV.melted_fraction.(T2)) for m in eachindex(core.tm)]
+        rock = findall(<(3), core.tm)
+        latent = IMV.ICE_HEAT .* core.phim ./ core.rhocptotalm
+        excess = @. core.tkm - T_nodes +
+            latent * (IMV.melted_fraction(core.tkm) - ice_nodes)
+        @test maximum(abs, excess[rock]) < 1.0e-9
+        # The temperature of the nodes alone is wrong by more than 1 K beside the front
+        @test 1.0 < maximum(abs, (core.tkm - T_nodes)[rock]) < 30.0
+        # The air holds no ice, so it takes the temperature of its nodes
+        air = findall(==(3), core.tm)
+        @test 1.0e-6 < maximum(ice_nodes[air]) <= 1.0
+        @test isapprox(core.tkm[air], T_nodes[air]; rtol=1.0e-12)
     end
 
     @testset "Rock that stays frozen moves its heat as rock without ice" begin
@@ -106,19 +141,20 @@ const IMV = IceMeltingValidation
         @test isequal(T[1], T[2])
     end
 
-    @testset "A fixed surface keeps its temperature beside melting rock" begin
-        warm(x, y) = 274.0
+    @testset "A fixed surface stays at $T_fix K beside warm rock" for T_fix in
+                                                                      (170.0, 274.0)
         r = IMV.closed_box(;
             dt_yr=4.0e3,
             time_yr=12.0e3,
             air=true,
-            temperature=warm,
+            temperature=(x, y) -> 290.0,
             surface_temperature=:fixed,
+            T_surface=T_fix,
         )
         g = r.box.state.grids
         @test any(g.fixed_tk)
-        @test all(T -> isapprox(T, 170.0; atol=1.0e-12), g.tk1[g.fixed_tk])
-        @test all(T -> isapprox(T, 170.0; atol=1.0e-12), g.tk2[g.fixed_tk])
+        @test all(T -> isapprox(T, T_fix; atol=1.0e-12), g.tk1[g.fixed_tk])
+        @test all(T -> isapprox(T, T_fix; atol=1.0e-12), g.tk2[g.fixed_tk])
     end
 
     @testset "A run that stops while its ice melts goes on with the same numbers" begin
