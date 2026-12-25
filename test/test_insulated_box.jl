@@ -7,6 +7,7 @@ using Test
 function ib_config(;
     surface_temperature=:sticky_air,
     surface_radiation=false,
+    emissivity=0.9,
     hr_al=false,
     T_rock=400.0,
     T_air=170.0,
@@ -48,6 +49,7 @@ function ib_config(;
             ice_latent_heat=false,
             thermal_buoyancy=false,
             surface_radiation=surface_radiation,
+            emissivity=emissivity,
             surface_temperature=surface_temperature,
         ),
         poroelasticity=PoroelasticConfig(; hydrofracture=false),
@@ -95,20 +97,69 @@ const IB_SWITCHES = (
         @test occursin("insulated", ib_message(() -> run_simulation(ib_config())))
     end
 
+    @testset "A refused configuration file leaves the output folder as it is" begin
+        mktempdir() do d
+            out = joinpath(d, "run")
+            toml = joinpath(d, "run.toml")
+            write(toml, "[output]\noutput_dir = \"$(escape_string(out))\"\n")
+            for start in (run_simulation, simulation_loop)
+                @test occursin("insulated", ib_message(() -> start(toml)))
+                @test !ispath(out)
+            end
+            # The log of an earlier run stays as it is
+            mkpath(out)
+            log = joinpath(out, "Erebus_run.log")
+            write(log, "earlier run")
+            @test occursin("insulated", ib_message(() -> run_simulation(toml)))
+            @test read(log, String) == "earlier run"
+            @test readdir(out) == ["Erebus_run.log"]
+        end
+    end
+
+    @testset "The file value \"insulated\" is read, an unknown one is refused" begin
+        mktempdir() do d
+            toml = joinpath(d, "box.toml")
+            write(toml, "[thermodynamics]\nsurface_temperature = \"insulated\"\n")
+            cfg = load_config(toml)
+            @test cfg.thermodynamics.surface_temperature === :insulated
+            @test Erebus.check_surface_heat_loss(cfg) === nothing
+        end
+        unknown = ib_config(; surface_temperature=:bogus)
+        @test occursin("bogus", ib_message(() -> Erebus.check_surface_heat_loss(unknown)))
+        @test occursin("bogus", ib_message(() -> Erebus.init_simulation(unknown)))
+    end
+
+    @testset "A surface that radiates with emissivity 0 lets no heat out" begin
+        for disk in (false, true)
+            cfg = ib_config(;
+                surface_radiation=true, disk=DiskConfig(; enabled=disk), emissivity=0.0
+            )
+            msg = ib_message(() -> Erebus.check_surface_heat_loss(cfg))
+            @test occursin("emissivity", msg)
+        end
+        # Without surface radiation the emissivity has no effect
+        cfg = ib_config(; disk=DiskConfig(; enabled=true), emissivity=0.0)
+        @test Erebus.check_surface_heat_loss(cfg) === nothing
+    end
+
     @testset "A restart without heat loss stops too" begin
         closed = ib_config(; surface_temperature=:insulated, savematstep=1)
         mktempdir() do d
             ib_quiet(() -> simulation_loop(closed; output_path=d))
             ckpt = last(sort(filter(endswith(".jld2"), readdir(d; join=true))))
-            msg = ib_message() do
-                simulation_loop(
-                    ib_config(; n_steps=2);
-                    output_path=d,
-                    restart_from=ckpt,
-                    force_restart_config=true,
-                )
+            for force in (false, true)
+                out = joinpath(d, "restart")
+                msg = ib_message() do
+                    simulation_loop(
+                        ib_config(; n_steps=2);
+                        output_path=out,
+                        restart_from=ckpt,
+                        force_restart_config=force,
+                    )
+                end
+                @test occursin("cannot lose heat", msg)
+                @test !ispath(out)
             end
-            @test occursin("insulated", msg)
             next = ib_config(; surface_temperature=:insulated, n_steps=2)
             st = ib_quiet() do
                 simulation_loop(next; output_path=d, restart_from=ckpt)
@@ -147,10 +198,9 @@ const IB_SWITCHES = (
         @test Erebus.check_surface_heat_loss(closed) === nothing
     end
 
-    @testset "The insulated box keeps the decay heat, the disk removes it" begin
+    @testset "The insulated box keeps the decay heat, each switch removes it" begin
         body = (; hr_al=true, T_rock=170.0, n_steps=10)
         box = ib_config(; surface_temperature=:insulated, body...)
-        open = ib_config(; disk=DiskConfig(; enabled=true), body...)
         st = ib_run(box)
         # 26Al heat of the rock between the start and the end [J/m], from its activity
         th = box.thermodynamics
@@ -173,7 +223,13 @@ const IB_SWITCHES = (
         rhocp(t) = (1.0 - th.phim0) * m.rhocpsolidm[t] + th.phim0 * m.rhocpfluidm[t]
         gain(s) = sum(cell * rhocp(s.tm[k]) * (s.tkm[k] - 170.0) for k in eachindex(s.tm))
         @test isapprox(gain(st.markers.core), decay; rtol=1.5e-2)
-        @test gain(ib_run(open).markers.core) < 0.9 * decay
+        for kw in (
+            (; disk=DiskConfig(; enabled=true)),
+            (; surface_radiation=true),
+            (; atmosphere=AtmosphereConfig(; active=true)),
+        )
+            @test gain(ib_run(ib_config(; kw..., body...)).markers.core) < 0.9 * decay
+        end
     end
 
     @testset "With the disk a hot body cools to the disk temperature" begin
