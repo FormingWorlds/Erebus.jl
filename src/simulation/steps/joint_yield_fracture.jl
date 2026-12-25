@@ -1078,9 +1078,11 @@ function _vents_at_rest(
     used = copy(rate)
     _refresh_venting_rate!(state, coords, cfg; vent_pores=hm.vent_pores)
     least = 1.0e-6 * max(maximum(rate), maximum(used))
-    at_rest = all(zip(rate, used)) do (now, pass)
-        return abs(now - pass) <= max(1.0e-3 * max(now, pass), least)
-    end
+    # An infinite outflow would accept any difference
+    at_rest =
+        isfinite(least) && all(zip(rate, used)) do (now, pass)
+            return abs(now - pass) <= max(1.0e-3 * max(now, pass), least)
+        end
     copyto!(rate, used)
     return at_rest
 end
