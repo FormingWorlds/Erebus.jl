@@ -6,8 +6,8 @@
 id = "accretion_telescoping"
 title = "Progressive Accretion, Domain Telescoping, Impact Burial, and Cold Outer Layer Validation"
 page = "validation/accretion_telescoping.md"
-src_commit = "b9cdcdb1c949dddc7b31bb991546f756daa82e56"
-timestamp_utc = "2026-12-06T22:05:24Z"
+src_commit = "16ffcb133a85b277e91c473550647b579dd7a7b8"
+timestamp_utc = "2026-12-25T08:50:21Z"
 julia_version = "1.12.7"
 config_sha256 = "f8c16d0e88d0ae0da82aaab43b09ee4816d360f0e39c0e3d3ddb91e5577035dc"
 reference_type = "1d_fv"
@@ -88,7 +88,7 @@ id = "cold_lid_thickness_nx65"
 case = "accreting_icy_r15to45_t0.75to2.95_phi0.55"
 description = "Unmelted primitive cold outer layer thickness R_final - r_hyd against 1-D reference (Nx=65)"
 nx = 65
-value = 9.7894025726444088e+03
+value = 1.0224845812435517e+04
 reference = 6.8750100655550486e+03
 atol = 3.4031250000000000e+03
 rtol = 0.0000000000000000e+00
@@ -101,7 +101,7 @@ id = "hyd_front_radius_nx65"
 case = "accreting_icy_r15to45_t0.75to2.95_phi0.55"
 description = "Outer hydrated serpentine front radius r_hyd against 1-D reference (Nx=65)"
 nx = 65
-value = 3.5210597427355526e+04
+value = 3.4775154187564418e+04
 reference = 3.8124989934444886e+04
 atol = 3.4031250000000000e+03
 rtol = 0.0000000000000000e+00
@@ -114,7 +114,7 @@ id = "dry_core_radius_nx65"
 case = "accreting_icy_r15to45_t0.75to2.95_phi0.55"
 description = "Inner dehydrated olivine core radius r_dry against 1-D reference (Nx=65)"
 nx = 65
-value = 1.4400579713812986e+04
+value = 1.4350350663549585e+04
 reference = 1.6356933843952207e+04
 atol = 3.4031250000000000e+03
 rtol = 0.0000000000000000e+00
@@ -127,7 +127,7 @@ id = "centre_t_final_nx65"
 case = "accreting_icy_r15to45_t0.75to2.95_phi0.55"
 description = "Final central rock temperature against 1-D reference (Nx=65)"
 nx = 65
-value = 9.3572696016998600e+02
+value = 9.3555358895863969e+02
 reference = 9.5776595557568157e+02
 atol = 2.8000000000000000e+01
 rtol = 0.0000000000000000e+00
@@ -140,7 +140,7 @@ id = "centre_t_max_nx65"
 case = "accreting_icy_r15to45_t0.75to2.95_phi0.55"
 description = "Peak central rock temperature against 1-D reference (Nx=65)"
 nx = 65
-value = 9.3703988154732065e+02
+value = 9.3681535297224320e+02
 reference = 9.5776595557568157e+02
 atol = 2.8000000000000000e+01
 rtol = 0.0000000000000000e+00
@@ -153,7 +153,7 @@ id = "tc_rel_l2_nx65"
 case = "accreting_icy_r15to45_t0.75to2.95_phi0.55"
 description = "Relative L2 error of central temperature history T_c(t) against 1-D reference (Nx=65)"
 nx = 65
-value = 1.1992739090935359e-02
+value = 1.2116062846179316e-02
 reference = 0.0000000000000000e+00
 atol = 3.7999999999999999e-02
 rtol = 0.0000000000000000e+00
@@ -166,7 +166,7 @@ id = "accretion_mass_rel_err_nx65"
 case = "accreting_icy_r15to45_t0.75to2.95_phi0.55"
 description = "Relative difference between 3-D accreted marker mass and M_accreted_total over the accretion window (Nx=65)"
 nx = 65
-value = 7.6903524833314728e-04
+value = 2.9788495778668703e-04
 reference = 0.0000000000000000e+00
 atol = 3.5000000000000003e-02
 rtol = 0.0000000000000000e+00
@@ -179,7 +179,7 @@ id = "accretion_enthalpy_residual_nx65"
 case = "accreting_icy_r15to45_t0.75to2.95_phi0.55"
 description = "Relative thermal and ice-fusion stored enthalpy difference against 1-D growing-sphere reference (Nx=65)"
 nx = 65
-value = 5.2490324868938010e-02
+value = 5.8911165376982752e-02
 reference = 0.0000000000000000e+00
 atol = 7.4999999999999997e-02
 rtol = 0.0000000000000000e+00
@@ -192,7 +192,7 @@ id = "post_acc_silicate_drift_nx65"
 case = "accreting_icy_r15to45_t0.75to2.95_phi0.55"
 description = "Post-accretion relative 3-D dry-silicate inventory drift (Nx=65)"
 nx = 65
-value = 2.0800515898806151e-06
+value = 1.0482428819386257e-12
 reference = 0.0000000000000000e+00
 atol = 5.0000000000000002e-05
 rtol = 0.0000000000000000e+00
@@ -205,7 +205,7 @@ id = "post_acc_water_drift_nx65"
 case = "accreting_icy_r15to45_t0.75to2.95_phi0.55"
 description = "Post-accretion relative 3-D total water inventory drift across pore fluid and phyllosilicates (Nx=65)"
 nx = 65
-value = 5.6168111446568257e-06
+value = 2.8198461765998252e-12
 reference = 0.0000000000000000e+00
 atol = 6.0000000000000002e-05
 rtol = 0.0000000000000000e+00
@@ -218,7 +218,7 @@ id = "energy_lse_residual_nx65"
 case = "accreting_icy_r15to45_t0.75to2.95_phi0.55"
 description = "Normalized discrete residual of the spherical thermal and ice-enthalpy linear system on the final step (Nx=65)"
 nx = 65
-value = 3.1095170674521997e-03
+value = 3.2346607435968125e-03
 reference = 0.0000000000000000e+00
 atol = 5.0000000000000001e-03
 rtol = 0.0000000000000000e+00

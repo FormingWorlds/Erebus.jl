@@ -6,10 +6,10 @@
 id = "ice_hydration"
 title = "Ice, Hydration, and Dehydration Validation"
 page = "validation/ice_hydration.md"
-src_commit = "2b06eaa74b487f93905c5d7a6471202cfba019a1"
-timestamp_utc = "2026-12-24T15:26:36Z"
+src_commit = "16ffcb133a85b277e91c473550647b579dd7a7b8"
+timestamp_utc = "2026-12-25T08:36:27Z"
 julia_version = "1.12.7"
-config_sha256 = "15d6a74c848cba2495a4789eec1e24dfda6e57db3fad6822038fa39f9b27920b"
+config_sha256 = "b8d80df42e432d17a785c656ff6b30138a517e0c64b2b926b094a171d247e1fd"
 reference_type = "1d_fv"
 reference_citation = "One-dimensional spherical finite-volume hydrous planetesimal solver with 273 K pore-ice fusion enthalpy, liquid-water-triggered exothermic serpentinization, and 773 K univariant dehydration (solve_hydrous_sphere in benchmarks/validation_ice_hydration.jl; Wakita & Sekiya 2011; Kimura et al. 2026)"
 
@@ -53,7 +53,7 @@ id = "centre_tfinal_nx65"
 case = "hydrous_r50_t1.15_phi0.35"
 description = "Median final temperature of rock markers in the centre bin against the 1-D reference (Nx=65)"
 nx = 65
-value = 8.7562447411779453e+02
+value = 8.7460417794273644e+02
 reference = 8.7445633896983679e+02
 atol = 6.0000000000000000e+00
 rtol = 0.0000000000000000e+00
@@ -66,9 +66,9 @@ id = "tc_rel_l2_nx65"
 case = "hydrous_r50_t1.15_phi0.35"
 description = "Relative L2 error of the telemetry peak temperature rise above 170 K over all steps (Nx=65)"
 nx = 65
-value = 5.1183632096575851e-02
+value = 1.9325618656687101e-03
 reference = 0.0000000000000000e+00
-atol = 5.8000000000000003e-02
+atol = 1.0000000000000000e-02
 rtol = 0.0000000000000000e+00
 comparison = "le_atol"
 units = "dimensionless"
@@ -79,9 +79,9 @@ id = "ice_plateau_yr_nx65"
 case = "hydrous_r50_t1.15_phi0.35"
 description = "Duration spent on the 273 K pore-ice fusion plateau against the 1-D reference (Nx=65)"
 nx = 65
-value = 3.6000000000000000e+04
+value = 4.8000000000000000e+04
 reference = 4.8000000000000000e+04
-atol = 1.8000000000000000e+04
+atol = 6.0000000000000000e+03
 rtol = 0.0000000000000000e+00
 comparison = "isapprox"
 units = "yr"
@@ -92,7 +92,7 @@ id = "dehyd_plateau_yr_nx65"
 case = "hydrous_r50_t1.15_phi0.35"
 description = "Duration spent on the 773 K univariant serpentine dehydration plateau against 1-D (Nx=65)"
 nx = 65
-value = 5.1000000000000000e+05
+value = 5.1600000000000000e+05
 reference = 5.5800000000000000e+05
 atol = 6.0000000000000000e+04
 rtol = 0.0000000000000000e+00
@@ -131,7 +131,7 @@ id = "water_inventory_drift_nx65"
 case = "hydrous_r50_t1.15_phi0.35"
 description = "Relative stoichiometric 3-D H2O inventory drift under constant marker mass (Nx=65)"
 nx = 65
-value = 2.6062890460259063e-06
+value = 2.5612354635436327e-06
 reference = 0.0000000000000000e+00
 atol = 2.5000000000000001e-04
 rtol = 0.0000000000000000e+00
@@ -144,7 +144,7 @@ id = "energy_lse_residual_nx65"
 case = "hydrous_r50_t1.15_phi0.35"
 description = "Scaled discrete temperature-plus-ice-enthalpy residual of the final thermal step (Nx=65)"
 nx = 65
-value = 1.8476155867105332e-04
+value = 2.1452506982493085e-04
 reference = 0.0000000000000000e+00
 atol = 1.0000000000000000e-03
 rtol = 0.0000000000000000e+00

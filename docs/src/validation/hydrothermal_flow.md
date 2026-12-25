@@ -329,7 +329,7 @@ These simplifications apply to both `Erebus.jl` and the standalone polar and 1-D
 <!-- VALIDATION_RECORD_START: hydrothermal_flow -->
 ```
 
-**Validation record**: `benchmarks/records/hydrothermal_flow.toml` (Source commit `a6256fc4`, config SHA-256 `390cb0b6e4cb`)
+**Validation record**: `benchmarks/records/hydrothermal_flow.toml` (Source commit `16ffcb13`, config SHA-256 `390cb0b6e4cb`)
 
 | Case | Metric | Grid `Nx` | Measured | Reference | Tolerance | Units | Status |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -343,8 +343,8 @@ These simplifications apply to both `Erebus.jl` and the standalone polar and 1-D
 | `rayleigh_darcy_r40_phi0.25` | 3-D spherical root-mean-square Darcy velocity of the supercritical Ra = 250 case against the 2-D polar solver (Nx=65) | 65 | `1.5367e-10` | `1.5999e-10` | `atol=0.00e+00, rtol=1.20e-01` | m/s | **PASS** |
 | `rayleigh_darcy_r40_phi0.25` | Normalized 3-D spherical fluid heat-advection power residual of the supercritical Ra = 250 case (Nx=65) | 65 | `4.1196e-07` | `0.0000e+00` | `<= 1.00e-05` | dimensionless | **PASS** |
 | `rayleigh_darcy_r40_phi0.25` | Mean Darcy speed across the sealed outer surface r = R_p at Ra = 250 (Nx=65) | 65 | `5.2956e-19` | `0.0000e+00` | `<= 1.00e-14` | m/s | **PASS** |
-| `rayleigh_darcy_r40_phi0.25` | Relative 3-D spherical pore-water mass drift on rock markers under suppressed compaction over 6.0 Myr at Ra = 250 (Nx=65) | 65 | `3.3572e-07` | `0.0000e+00` | `<= 1.00e-05` | dimensionless | **PASS** |
-| `rayleigh_darcy_r40_phi0.25` | Scaled discrete thermal linear-system residual of the final step at Ra = 250 (Nx=65) | 65 | `2.7683e-21` | `0.0000e+00` | `<= 1.00e-09` | dimensionless | **PASS** |
+| `rayleigh_darcy_r40_phi0.25` | Relative 3-D spherical pore-water mass drift on rock markers under suppressed compaction over 6.0 Myr at Ra = 250 (Nx=65) | 65 | `3.3555e-07` | `0.0000e+00` | `<= 1.00e-05` | dimensionless | **PASS** |
+| `rayleigh_darcy_r40_phi0.25` | Scaled discrete thermal linear-system residual of the final step at Ra = 250 (Nx=65) | 65 | `2.4185e-21` | `0.0000e+00` | `<= 1.00e-09` | dimensionless | **PASS** |
 
 ```@raw html
 <!-- VALIDATION_RECORD_END: hydrothermal_flow -->

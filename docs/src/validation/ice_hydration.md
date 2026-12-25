@@ -176,25 +176,25 @@ In panel (b), the $\phi_0 = 0.20$ mantle shelf follows the horizontal dotted lin
 <!-- VALIDATION_RECORD_START: ice_hydration_suite -->
 ```
 
-**Validation record**: `benchmarks/records/ice_hydration_suite.toml` (Source commit `9f6adcd2`, config SHA-256 `2815445cb778`)
+**Validation record**: `benchmarks/records/ice_hydration_suite.toml` (Source commit `16ffcb13`, config SHA-256 `a1742ac1fd7e`)
 
 | Case | Metric | Grid `Nx` | Measured | Reference | Tolerance | Units | Status |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| `hydrous_r50_t1.15_phi0.35` | Median final temperature of rock markers in the centre bin against the 1-D reference (Nx=129) | 129 | `8.7511e+02` | `8.7446e+02` | `atol=4.00e+00, rtol=0.00e+00` | K | **PASS** |
-| `hydrous_r50_t1.15_phi0.35` | Relative L2 error of the telemetry peak temperature rise above 170 K over all steps (Nx=129) | 129 | `3.5758e-02` | `0.0000e+00` | `<= 4.50e-02` | dimensionless | **PASS** |
-| `hydrous_r50_t1.15_phi0.35` | Duration spent on the 273 K pore-ice fusion plateau against the 1-D reference (Nx=129) | 129 | `4.2000e+04` | `4.8000e+04` | `atol=1.20e+04, rtol=0.00e+00` | yr | **PASS** |
-| `hydrous_r50_t1.15_phi0.35` | Duration spent on the 773 K univariant serpentine dehydration plateau against 1-D (Nx=129) | 129 | `5.5200e+05` | `5.5800e+05` | `atol=4.80e+04, rtol=0.00e+00` | yr | **PASS** |
+| `hydrous_r50_t1.15_phi0.35` | Median final temperature of rock markers in the centre bin against the 1-D reference (Nx=129) | 129 | `8.7460e+02` | `8.7446e+02` | `atol=4.00e+00, rtol=0.00e+00` | K | **PASS** |
+| `hydrous_r50_t1.15_phi0.35` | Relative L2 error of the telemetry peak temperature rise above 170 K over all steps (Nx=129) | 129 | `7.3669e-05` | `0.0000e+00` | `<= 1.00e-02` | dimensionless | **PASS** |
+| `hydrous_r50_t1.15_phi0.35` | Duration spent on the 273 K pore-ice fusion plateau against the 1-D reference (Nx=129) | 129 | `4.8000e+04` | `4.8000e+04` | `atol=6.00e+03, rtol=0.00e+00` | yr | **PASS** |
+| `hydrous_r50_t1.15_phi0.35` | Duration spent on the 773 K univariant serpentine dehydration plateau against 1-D (Nx=129) | 129 | `5.5800e+05` | `5.5800e+05` | `atol=4.80e+04, rtol=0.00e+00` | yr | **PASS** |
 | `hydrous_r50_t1.15_phi0.35` | Radius of the inner dehydrated core (T > 760 K, X_W < 0.25) against 1-D (Nx=129) | 129 | `4.1719e+04` | `4.1812e+04` | `atol=1.17e+03, rtol=0.00e+00` | m | **PASS** |
 | `hydrous_r50_t1.15_phi0.35` | Outer radius of the hydrated serpentine mantle (X_W > 0.25) against 1-D (Nx=129) | 129 | `4.9609e+04` | `4.9594e+04` | `atol=1.17e+03, rtol=0.00e+00` | m | **PASS** |
-| `hydrous_r50_t1.15_phi0.35` | Relative stoichiometric 3-D H2O inventory drift under constant marker mass (Nx=129) | 129 | `2.9381e-06` | `0.0000e+00` | `<= 2.50e-04` | dimensionless | **PASS** |
-| `arrhenius_r50_t1.35_phi0.20` | Median final centre temperature of the water-limited pseudo-Arrhenius kinetic case against 1-D (Nx=65) | 65 | `9.2222e+02` | `9.2155e+02` | `atol=6.00e+00, rtol=0.00e+00` | K | **PASS** |
-| `arrhenius_r50_t1.35_phi0.20` | Relative L2 error of telemetry peak temperature rise on the water-limited kinetic case (Nx=65) | 65 | `2.2914e-02` | `0.0000e+00` | `<= 3.50e-02` | dimensionless | **PASS** |
+| `hydrous_r50_t1.15_phi0.35` | Relative stoichiometric 3-D H2O inventory drift under constant marker mass (Nx=129) | 129 | `2.9151e-06` | `0.0000e+00` | `<= 2.50e-04` | dimensionless | **PASS** |
+| `arrhenius_r50_t1.35_phi0.20` | Median final centre temperature of the water-limited pseudo-Arrhenius kinetic case against 1-D (Nx=65) | 65 | `9.2186e+02` | `9.2155e+02` | `atol=6.00e+00, rtol=0.00e+00` | K | **PASS** |
+| `arrhenius_r50_t1.35_phi0.20` | Relative L2 error of telemetry peak temperature rise on the water-limited kinetic case (Nx=65) | 65 | `1.7848e-04` | `0.0000e+00` | `<= 1.00e-02` | dimensionless | **PASS** |
 | `arrhenius_r50_t1.35_phi0.20` | Inner dehydrated core radius of the water-limited pseudo-Arrhenius kinetic case against 1-D (Nx=65) | 65 | `4.1250e+04` | `4.1749e+04` | `atol=2.34e+03, rtol=0.00e+00` | m | **PASS** |
-| `arrhenius_r50_t1.35_phi0.20` | Relative stoichiometric 3-D H2O drift on the water-limited pseudo-Arrhenius kinetic case (Nx=65) | 65 | `4.2769e-06` | `0.0000e+00` | `<= 2.50e-04` | dimensionless | **PASS** |
+| `arrhenius_r50_t1.35_phi0.20` | Relative stoichiometric 3-D H2O drift on the water-limited pseudo-Arrhenius kinetic case (Nx=65) | 65 | `4.1697e-06` | `0.0000e+00` | `<= 2.50e-04` | dimensionless | **PASS** |
 | `arrhenius_r50_t1.35_phi0.20` | Median final centre temperature of the water-limited pseudo-Arrhenius kinetic case against 1-D (Nx=129) | 129 | `9.2186e+02` | `9.2155e+02` | `atol=4.00e+00, rtol=0.00e+00` | K | **PASS** |
-| `arrhenius_r50_t1.35_phi0.20` | Relative L2 error of telemetry peak temperature rise on the water-limited kinetic case (Nx=129) | 129 | `1.6095e-04` | `0.0000e+00` | `<= 5.00e-03` | dimensionless | **PASS** |
+| `arrhenius_r50_t1.35_phi0.20` | Relative L2 error of telemetry peak temperature rise on the water-limited kinetic case (Nx=129) | 129 | `1.6076e-04` | `0.0000e+00` | `<= 1.00e-02` | dimensionless | **PASS** |
 | `arrhenius_r50_t1.35_phi0.20` | Inner dehydrated core radius of the water-limited pseudo-Arrhenius kinetic case against 1-D (Nx=129) | 129 | `4.1719e+04` | `4.1749e+04` | `atol=1.17e+03, rtol=0.00e+00` | m | **PASS** |
-| `arrhenius_r50_t1.35_phi0.20` | Relative stoichiometric 3-D H2O drift on the water-limited pseudo-Arrhenius kinetic case (Nx=129) | 129 | `5.1265e-06` | `0.0000e+00` | `<= 2.50e-04` | dimensionless | **PASS** |
+| `arrhenius_r50_t1.35_phi0.20` | Relative stoichiometric 3-D H2O drift on the water-limited pseudo-Arrhenius kinetic case (Nx=129) | 129 | `5.1068e-06` | `0.0000e+00` | `<= 2.50e-04` | dimensionless | **PASS** |
 
 ```@raw html
 <!-- VALIDATION_RECORD_END: ice_hydration_suite -->
@@ -593,18 +593,18 @@ These simplifications apply to both `Erebus.jl` and `solve_hydrous_sphere` in th
 <!-- VALIDATION_RECORD_START: ice_hydration -->
 ```
 
-**Validation record**: `benchmarks/records/ice_hydration.toml` (Source commit `2b06eaa7`, config SHA-256 `15d6a74c848c`)
+**Validation record**: `benchmarks/records/ice_hydration.toml` (Source commit `16ffcb13`, config SHA-256 `b8d80df42e43`)
 
 | Case | Metric | Grid `Nx` | Measured | Reference | Tolerance | Units | Status |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| `hydrous_r50_t1.15_phi0.35` | Median final temperature of rock markers in the centre bin against the 1-D reference (Nx=65) | 65 | `8.7562e+02` | `8.7446e+02` | `atol=6.00e+00, rtol=0.00e+00` | K | **PASS** |
-| `hydrous_r50_t1.15_phi0.35` | Relative L2 error of the telemetry peak temperature rise above 170 K over all steps (Nx=65) | 65 | `5.1184e-02` | `0.0000e+00` | `<= 5.80e-02` | dimensionless | **PASS** |
-| `hydrous_r50_t1.15_phi0.35` | Duration spent on the 273 K pore-ice fusion plateau against the 1-D reference (Nx=65) | 65 | `3.6000e+04` | `4.8000e+04` | `atol=1.80e+04, rtol=0.00e+00` | yr | **PASS** |
-| `hydrous_r50_t1.15_phi0.35` | Duration spent on the 773 K univariant serpentine dehydration plateau against 1-D (Nx=65) | 65 | `5.1000e+05` | `5.5800e+05` | `atol=6.00e+04, rtol=0.00e+00` | yr | **PASS** |
+| `hydrous_r50_t1.15_phi0.35` | Median final temperature of rock markers in the centre bin against the 1-D reference (Nx=65) | 65 | `8.7460e+02` | `8.7446e+02` | `atol=6.00e+00, rtol=0.00e+00` | K | **PASS** |
+| `hydrous_r50_t1.15_phi0.35` | Relative L2 error of the telemetry peak temperature rise above 170 K over all steps (Nx=65) | 65 | `1.9326e-03` | `0.0000e+00` | `<= 1.00e-02` | dimensionless | **PASS** |
+| `hydrous_r50_t1.15_phi0.35` | Duration spent on the 273 K pore-ice fusion plateau against the 1-D reference (Nx=65) | 65 | `4.8000e+04` | `4.8000e+04` | `atol=6.00e+03, rtol=0.00e+00` | yr | **PASS** |
+| `hydrous_r50_t1.15_phi0.35` | Duration spent on the 773 K univariant serpentine dehydration plateau against 1-D (Nx=65) | 65 | `5.1600e+05` | `5.5800e+05` | `atol=6.00e+04, rtol=0.00e+00` | yr | **PASS** |
 | `hydrous_r50_t1.15_phi0.35` | Radius of the inner dehydrated core (T > 760 K, X_W < 0.25) against 1-D (Nx=65) | 65 | `4.1250e+04` | `4.1812e+04` | `atol=2.34e+03, rtol=0.00e+00` | m | **PASS** |
 | `hydrous_r50_t1.15_phi0.35` | Outer radius of the hydrated serpentine mantle (X_W > 0.25) against 1-D (Nx=65) | 65 | `4.9375e+04` | `4.9594e+04` | `atol=2.34e+03, rtol=0.00e+00` | m | **PASS** |
-| `hydrous_r50_t1.15_phi0.35` | Relative stoichiometric 3-D H2O inventory drift under constant marker mass (Nx=65) | 65 | `2.6063e-06` | `0.0000e+00` | `<= 2.50e-04` | dimensionless | **PASS** |
-| `hydrous_r50_t1.15_phi0.35` | Scaled discrete temperature-plus-ice-enthalpy residual of the final thermal step (Nx=65) | 65 | `1.8476e-04` | `0.0000e+00` | `<= 1.00e-03` | dimensionless | **PASS** |
+| `hydrous_r50_t1.15_phi0.35` | Relative stoichiometric 3-D H2O inventory drift under constant marker mass (Nx=65) | 65 | `2.5612e-06` | `0.0000e+00` | `<= 2.50e-04` | dimensionless | **PASS** |
+| `hydrous_r50_t1.15_phi0.35` | Scaled discrete temperature-plus-ice-enthalpy residual of the final thermal step (Nx=65) | 65 | `2.1453e-04` | `0.0000e+00` | `<= 1.00e-03` | dimensionless | **PASS** |
 | `hydrous_r50_t1.15_phi0.35` | Relative cumulative temperature-plus-ice-enthalpy residual of the 1-D spherical reference | 1D | `1.8264e-06` | `0.0000e+00` | `<= 2.00e-03` | dimensionless | **PASS** |
 
 ```@raw html

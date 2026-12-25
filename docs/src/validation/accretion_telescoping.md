@@ -148,8 +148,9 @@ Panel (a, bottom left) plots wet silicate fraction $X_W$, showing that `0`-level
 Panel (b, right) plots central temperature $T_c(t)$ from `0.75` to `3.15` Myr, resolving the `273` K fusion plateau, exothermic jump, and `773` K dehydration plateau through accretion completion at `2.95` Myr.
 
 **Known limit.**
-`Erebus.jl` enforces the outer boundary temperature through high-heat-capacity sticky-air markers (`surface_temperature = :sticky_air`), which creates a first-order radial boundary layer of about `1.4` grid cells ($\Delta x$).
-Across the refinement triplet, the 2-D cold-lid offset relative to the `6875` m 1-D reference shrinks nearly linearly with $\Delta x$: `5479` m at `Nx = 33`, `2914` m at `Nx = 65`, and `1495` m at `Nx = 129`.
+`Erebus.jl` enforces the outer boundary temperature through high-heat-capacity sticky-air markers (`surface_temperature = :sticky_air`), which creates a first-order radial boundary layer of `1.3` to `1.6` grid cells ($\Delta x$).
+Across the refinement triplet, the 2-D cold lid is thicker than the `6875` m of the 1-D reference by `5981` m at `Nx = 33`, `3350` m at `Nx = 65`, and `1354` m at `Nx = 129`.
+The offset falls by a factor of `1.8` and then `2.5` when $\Delta x$ is halved.
 
 !!! details "Test details"
     - Reference: standalone 1-D growing-sphere finite-volume solver (`solve_accreting_planetesimal_1d`, `Nr = 360`) in `benchmarks/validation_accretion_telescoping.jl`.
@@ -268,24 +269,24 @@ During active accretion steps with simultaneous atmospheric escape, `accrete!` a
 <!-- VALIDATION_RECORD_START: accretion_telescoping -->
 ```
 
-**Validation record**: `benchmarks/records/accretion_telescoping.toml` (Source commit `b9cdcdb1`, config SHA-256 `f8c16d0e88d0`)
+**Validation record**: `benchmarks/records/accretion_telescoping.toml` (Source commit `16ffcb13`, config SHA-256 `f8c16d0e88d0`)
 
 | Case | Metric | Grid `Nx` | Measured | Reference | Tolerance | Units | Status |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
 | `accreting_icy_r15to45_t0.75to2.95_phi0.55` | Cumulative relative thermal and ice-fusion enthalpy residual of the 1-D growing-sphere reference | 360 | `6.7374e-05` | `0.0000e+00` | `<= 2.50e-03` | - | **PASS** |
 | `accreting_icy_r15to45_t0.75to2.95_phi0.55` | Final accreted planetesimal radius against target radius (Nx=65) | 65 | `4.5000e+04` | `4.5000e+04` | `atol=1.00e-05, rtol=0.00e+00` | m | **PASS** |
 | `accreting_icy_r15to45_t0.75to2.95_phi0.55` | Relative error of final accreted planetesimal mass against exact 3-D spherical mass (Nx=65) | 65 | `1.6479e-15` | `0.0000e+00` | `<= 1.00e-12` | - | **PASS** |
-| `accreting_icy_r15to45_t0.75to2.95_phi0.55` | Unmelted primitive cold outer layer thickness R_final - r_hyd against 1-D reference (Nx=65) | 65 | `9.7894e+03` | `6.8750e+03` | `atol=3.40e+03, rtol=0.00e+00` | m | **PASS** |
-| `accreting_icy_r15to45_t0.75to2.95_phi0.55` | Outer hydrated serpentine front radius r_hyd against 1-D reference (Nx=65) | 65 | `3.5211e+04` | `3.8125e+04` | `atol=3.40e+03, rtol=0.00e+00` | m | **PASS** |
-| `accreting_icy_r15to45_t0.75to2.95_phi0.55` | Inner dehydrated olivine core radius r_dry against 1-D reference (Nx=65) | 65 | `1.4401e+04` | `1.6357e+04` | `atol=3.40e+03, rtol=0.00e+00` | m | **PASS** |
-| `accreting_icy_r15to45_t0.75to2.95_phi0.55` | Final central rock temperature against 1-D reference (Nx=65) | 65 | `9.3573e+02` | `9.5777e+02` | `atol=2.80e+01, rtol=0.00e+00` | K | **PASS** |
-| `accreting_icy_r15to45_t0.75to2.95_phi0.55` | Peak central rock temperature against 1-D reference (Nx=65) | 65 | `9.3704e+02` | `9.5777e+02` | `atol=2.80e+01, rtol=0.00e+00` | K | **PASS** |
-| `accreting_icy_r15to45_t0.75to2.95_phi0.55` | Relative L2 error of central temperature history T_c(t) against 1-D reference (Nx=65) | 65 | `1.1993e-02` | `0.0000e+00` | `<= 3.80e-02` | - | **PASS** |
-| `accreting_icy_r15to45_t0.75to2.95_phi0.55` | Relative difference between 3-D accreted marker mass and M_accreted_total over the accretion window (Nx=65) | 65 | `7.6904e-04` | `0.0000e+00` | `<= 3.50e-02` | - | **PASS** |
-| `accreting_icy_r15to45_t0.75to2.95_phi0.55` | Relative thermal and ice-fusion stored enthalpy difference against 1-D growing-sphere reference (Nx=65) | 65 | `5.2490e-02` | `0.0000e+00` | `<= 7.50e-02` | - | **PASS** |
-| `accreting_icy_r15to45_t0.75to2.95_phi0.55` | Post-accretion relative 3-D dry-silicate inventory drift (Nx=65) | 65 | `2.0801e-06` | `0.0000e+00` | `<= 5.00e-05` | - | **PASS** |
-| `accreting_icy_r15to45_t0.75to2.95_phi0.55` | Post-accretion relative 3-D total water inventory drift across pore fluid and phyllosilicates (Nx=65) | 65 | `5.6168e-06` | `0.0000e+00` | `<= 6.00e-05` | - | **PASS** |
-| `accreting_icy_r15to45_t0.75to2.95_phi0.55` | Normalized discrete residual of the spherical thermal and ice-enthalpy linear system on the final step (Nx=65) | 65 | `3.1095e-03` | `0.0000e+00` | `<= 5.00e-03` | - | **PASS** |
+| `accreting_icy_r15to45_t0.75to2.95_phi0.55` | Unmelted primitive cold outer layer thickness R_final - r_hyd against 1-D reference (Nx=65) | 65 | `1.0225e+04` | `6.8750e+03` | `atol=3.40e+03, rtol=0.00e+00` | m | **PASS** |
+| `accreting_icy_r15to45_t0.75to2.95_phi0.55` | Outer hydrated serpentine front radius r_hyd against 1-D reference (Nx=65) | 65 | `3.4775e+04` | `3.8125e+04` | `atol=3.40e+03, rtol=0.00e+00` | m | **PASS** |
+| `accreting_icy_r15to45_t0.75to2.95_phi0.55` | Inner dehydrated olivine core radius r_dry against 1-D reference (Nx=65) | 65 | `1.4350e+04` | `1.6357e+04` | `atol=3.40e+03, rtol=0.00e+00` | m | **PASS** |
+| `accreting_icy_r15to45_t0.75to2.95_phi0.55` | Final central rock temperature against 1-D reference (Nx=65) | 65 | `9.3555e+02` | `9.5777e+02` | `atol=2.80e+01, rtol=0.00e+00` | K | **PASS** |
+| `accreting_icy_r15to45_t0.75to2.95_phi0.55` | Peak central rock temperature against 1-D reference (Nx=65) | 65 | `9.3682e+02` | `9.5777e+02` | `atol=2.80e+01, rtol=0.00e+00` | K | **PASS** |
+| `accreting_icy_r15to45_t0.75to2.95_phi0.55` | Relative L2 error of central temperature history T_c(t) against 1-D reference (Nx=65) | 65 | `1.2116e-02` | `0.0000e+00` | `<= 3.80e-02` | - | **PASS** |
+| `accreting_icy_r15to45_t0.75to2.95_phi0.55` | Relative difference between 3-D accreted marker mass and M_accreted_total over the accretion window (Nx=65) | 65 | `2.9788e-04` | `0.0000e+00` | `<= 3.50e-02` | - | **PASS** |
+| `accreting_icy_r15to45_t0.75to2.95_phi0.55` | Relative thermal and ice-fusion stored enthalpy difference against 1-D growing-sphere reference (Nx=65) | 65 | `5.8911e-02` | `0.0000e+00` | `<= 7.50e-02` | - | **PASS** |
+| `accreting_icy_r15to45_t0.75to2.95_phi0.55` | Post-accretion relative 3-D dry-silicate inventory drift (Nx=65) | 65 | `1.0482e-12` | `0.0000e+00` | `<= 5.00e-05` | - | **PASS** |
+| `accreting_icy_r15to45_t0.75to2.95_phi0.55` | Post-accretion relative 3-D total water inventory drift across pore fluid and phyllosilicates (Nx=65) | 65 | `2.8198e-12` | `0.0000e+00` | `<= 6.00e-05` | - | **PASS** |
+| `accreting_icy_r15to45_t0.75to2.95_phi0.55` | Normalized discrete residual of the spherical thermal and ice-enthalpy linear system on the final step (Nx=65) | 65 | `3.2347e-03` | `0.0000e+00` | `<= 5.00e-03` | - | **PASS** |
 
 ```@raw html
 <!-- VALIDATION_RECORD_END: accretion_telescoping -->
@@ -295,51 +296,51 @@ During active accretion steps with simultaneous atmospheric escape, `accrete!` a
 <!-- VALIDATION_RECORD_START: accretion_telescoping_suite -->
 ```
 
-**Validation record**: `benchmarks/records/accretion_telescoping_suite.toml` (Source commit `b9cdcdb1`, config SHA-256 `f06fd6fe8fd1`)
+**Validation record**: `benchmarks/records/accretion_telescoping_suite.toml` (Source commit `16ffcb13`, config SHA-256 `f06fd6fe8fd1`)
 
 | Case | Metric | Grid `Nx` | Measured | Reference | Tolerance | Units | Status |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| `grid_nx33` | Unmelted primitive cold outer layer thickness R_final - r_hyd against 1-D reference (Nx=33) | 33 | `1.2354e+04` | `6.8750e+03` | `atol=6.81e+03, rtol=0.00e+00` | m | **PASS** |
-| `grid_nx33` | Inner dehydrated olivine core radius r_dry against 1-D reference (Nx=33) | 33 | `1.2147e+04` | `1.6357e+04` | `atol=6.81e+03, rtol=0.00e+00` | m | **PASS** |
-| `grid_nx33` | Final central rock temperature against 1-D reference (Nx=33) | 33 | `8.8771e+02` | `9.5777e+02` | `atol=8.00e+01, rtol=0.00e+00` | K | **PASS** |
-| `grid_nx33` | Relative L2 error of central temperature history T_c(t) against 1-D reference (Nx=33) | 33 | `4.8655e-02` | `0.0000e+00` | `<= 6.50e-02` | - | **PASS** |
-| `grid_nx33` | Maximum post-accretion relative 3-D silicate and water conservation drift (Nx=33) | 33 | `2.9579e-06` | `0.0000e+00` | `<= 6.00e-05` | - | **PASS** |
-| `grid_nx65` | Unmelted primitive cold outer layer thickness R_final - r_hyd against 1-D reference (Nx=65) | 65 | `9.7894e+03` | `6.8750e+03` | `atol=3.40e+03, rtol=0.00e+00` | m | **PASS** |
-| `grid_nx65` | Inner dehydrated olivine core radius r_dry against 1-D reference (Nx=65) | 65 | `1.4401e+04` | `1.6357e+04` | `atol=3.40e+03, rtol=0.00e+00` | m | **PASS** |
-| `grid_nx65` | Final central rock temperature against 1-D reference (Nx=65) | 65 | `9.3573e+02` | `9.5777e+02` | `atol=2.80e+01, rtol=0.00e+00` | K | **PASS** |
-| `grid_nx65` | Relative L2 error of central temperature history T_c(t) against 1-D reference (Nx=65) | 65 | `1.1993e-02` | `0.0000e+00` | `<= 3.80e-02` | - | **PASS** |
-| `grid_nx65` | Maximum post-accretion relative 3-D silicate and water conservation drift (Nx=65) | 65 | `5.6168e-06` | `0.0000e+00` | `<= 6.00e-05` | - | **PASS** |
-| `grid_nx129` | Unmelted primitive cold outer layer thickness R_final - r_hyd against 1-D reference (Nx=129) | 129 | `8.3700e+03` | `6.8750e+03` | `atol=1.70e+03, rtol=0.00e+00` | m | **PASS** |
-| `grid_nx129` | Inner dehydrated olivine core radius r_dry against 1-D reference (Nx=129) | 129 | `1.5384e+04` | `1.6357e+04` | `atol=1.70e+03, rtol=0.00e+00` | m | **PASS** |
-| `grid_nx129` | Final central rock temperature against 1-D reference (Nx=129) | 129 | `9.4882e+02` | `9.5777e+02` | `atol=1.40e+01, rtol=0.00e+00` | K | **PASS** |
-| `grid_nx129` | Relative L2 error of central temperature history T_c(t) against 1-D reference (Nx=129) | 129 | `3.6963e-03` | `0.0000e+00` | `<= 2.00e-02` | - | **PASS** |
-| `grid_nx129` | Maximum post-accretion relative 3-D silicate and water conservation drift (Nx=129) | 129 | `3.3315e-06` | `0.0000e+00` | `<= 6.00e-05` | - | **PASS** |
-| `tel0_nx65` | Unmelted cold outer layer thickness in the domain-telescoping level invariance check (Nx=65) | 65 | `9.9302e+03` | `6.8750e+03` | `atol=3.40e+03, rtol=0.00e+00` | m | **PASS** |
-| `tel0_nx65` | Final central rock temperature in the domain-telescoping level invariance check (Nx=65) | 65 | `9.3538e+02` | `9.5777e+02` | `atol=2.80e+01, rtol=0.00e+00` | K | **PASS** |
-| `tel1_nx65` | Unmelted cold outer layer thickness in the domain-telescoping level invariance check (Nx=65) | 65 | `9.7894e+03` | `6.8750e+03` | `atol=3.40e+03, rtol=0.00e+00` | m | **PASS** |
-| `tel1_nx65` | Final central rock temperature in the domain-telescoping level invariance check (Nx=65) | 65 | `9.3573e+02` | `9.5777e+02` | `atol=2.80e+01, rtol=0.00e+00` | K | **PASS** |
-| `tel2_nx65` | Unmelted cold outer layer thickness in the domain-telescoping level invariance check (Nx=65) | 65 | `9.7554e+03` | `6.8750e+03` | `atol=3.40e+03, rtol=0.00e+00` | m | **PASS** |
-| `tel2_nx65` | Final central rock temperature in the domain-telescoping level invariance check (Nx=65) | 65 | `9.3582e+02` | `9.5777e+02` | `atol=2.80e+01, rtol=0.00e+00` | K | **PASS** |
-| `dt_half_nx65` | Unmelted primitive cold outer layer thickness at half timestep (Nx=65) | 65 | `9.6628e+03` | `7.0000e+03` | `atol=3.40e+03, rtol=0.00e+00` | m | **PASS** |
-| `dt_half_nx65` | Final central rock temperature at half timestep (Nx=65) | 65 | `9.3639e+02` | `9.5785e+02` | `atol=2.80e+01, rtol=0.00e+00` | K | **PASS** |
-| `dur_0p02` | Normalized unmelted cold outer layer fraction (R_final - r_hyd) / R_final in the accretion-timing sweep (Nx=65) | 65 | `5.0761e-02` | `1.9445e-02` | `atol=7.56e-02, rtol=0.00e+00` | - | **PASS** |
-| `dur_0p02` | Peak central rock temperature in the accretion-timing sweep (Nx=65) | 65 | `9.7523e+02` | `9.7468e+02` | `atol=2.80e+01, rtol=0.00e+00` | K | **PASS** |
-| `dur_1p20` | Normalized unmelted cold outer layer fraction (R_final - r_hyd) / R_final in the accretion-timing sweep (Nx=65) | 65 | `8.8332e-02` | `5.0000e-02` | `atol=7.56e-02, rtol=0.00e+00` | - | **PASS** |
-| `dur_1p20` | Peak central rock temperature in the accretion-timing sweep (Nx=65) | 65 | `9.5328e+02` | `9.6520e+02` | `atol=2.80e+01, rtol=0.00e+00` | K | **PASS** |
-| `dur_2p20` | Normalized unmelted cold outer layer fraction (R_final - r_hyd) / R_final in the accretion-timing sweep (Nx=65) | 65 | `2.1754e-01` | `1.5278e-01` | `atol=7.56e-02, rtol=0.00e+00` | - | **PASS** |
-| `dur_2p20` | Peak central rock temperature in the accretion-timing sweep (Nx=65) | 65 | `9.3704e+02` | `9.5777e+02` | `atol=2.80e+01, rtol=0.00e+00` | K | **PASS** |
-| `onset_2p00` | Normalized unmelted cold outer layer fraction (R_final - r_hyd) / R_final in the accretion-timing sweep (Nx=65) | 65 | `6.6997e-01` | `6.2074e-01` | `atol=7.56e-02, rtol=0.00e+00` | - | **PASS** |
-| `onset_2p00` | Peak central rock temperature in the accretion-timing sweep (Nx=65) | 65 | `2.8008e+02` | `2.8005e+02` | `atol=2.80e+01, rtol=0.00e+00` | K | **PASS** |
-| `kimura_051` | Unmelted cold outer layer thickness in the Case #051-anchored icy run (Nx=65) | 65 | `4.3128e+03` | `2.5000e+03` | `atol=3.87e+03, rtol=0.00e+00` | m | **PASS** |
-| `kimura_051` | Peak central rock temperature in the Case #051-anchored icy run (Nx=65) | 65 | `8.1477e+02` | `8.2238e+02` | `atol=2.80e+01, rtol=0.00e+00` | K | **PASS** |
-| `law_safronov` | Unmelted cold outer layer thickness under Safronov gravitational-focusing growth (Nx=65) | 65 | `4.4108e+03` | `2.8750e+03` | `atol=3.40e+03, rtol=0.00e+00` | m | **PASS** |
-| `law_safronov` | Peak central rock temperature under Safronov gravitational-focusing growth (Nx=65) | 65 | `9.4443e+02` | `9.6136e+02` | `atol=2.80e+01, rtol=0.00e+00` | K | **PASS** |
-| `geom_disk2d` | Peak central rock temperature in the 2-D pinned cylindrical disk comparison (Nx=65) | 65 | `9.5465e+02` | `9.6761e+02` | `atol=2.80e+01, rtol=0.00e+00` | K | **PASS** |
-| `geom_disk2d` | Unmelted cold outer layer thickness in the 2-D pinned cylindrical disk comparison (Nx=65) | 65 | `9.3356e+03` | `7.0000e+03` | `atol=3.40e+03, rtol=0.00e+00` | m | **PASS** |
+| `grid_nx33` | Unmelted primitive cold outer layer thickness R_final - r_hyd against 1-D reference (Nx=33) | 33 | `1.2856e+04` | `6.8750e+03` | `atol=6.81e+03, rtol=0.00e+00` | m | **PASS** |
+| `grid_nx33` | Inner dehydrated olivine core radius r_dry against 1-D reference (Nx=33) | 33 | `1.2005e+04` | `1.6357e+04` | `atol=6.81e+03, rtol=0.00e+00` | m | **PASS** |
+| `grid_nx33` | Final central rock temperature against 1-D reference (Nx=33) | 33 | `8.8379e+02` | `9.5777e+02` | `atol=8.00e+01, rtol=0.00e+00` | K | **PASS** |
+| `grid_nx33` | Relative L2 error of central temperature history T_c(t) against 1-D reference (Nx=33) | 33 | `5.2105e-02` | `0.0000e+00` | `<= 6.50e-02` | - | **PASS** |
+| `grid_nx33` | Maximum post-accretion relative 3-D silicate and water conservation drift (Nx=33) | 33 | `2.1710e-12` | `0.0000e+00` | `<= 6.00e-05` | - | **PASS** |
+| `grid_nx65` | Unmelted primitive cold outer layer thickness R_final - r_hyd against 1-D reference (Nx=65) | 65 | `1.0225e+04` | `6.8750e+03` | `atol=3.40e+03, rtol=0.00e+00` | m | **PASS** |
+| `grid_nx65` | Inner dehydrated olivine core radius r_dry against 1-D reference (Nx=65) | 65 | `1.4350e+04` | `1.6357e+04` | `atol=3.40e+03, rtol=0.00e+00` | m | **PASS** |
+| `grid_nx65` | Final central rock temperature against 1-D reference (Nx=65) | 65 | `9.3555e+02` | `9.5777e+02` | `atol=2.80e+01, rtol=0.00e+00` | K | **PASS** |
+| `grid_nx65` | Relative L2 error of central temperature history T_c(t) against 1-D reference (Nx=65) | 65 | `1.2116e-02` | `0.0000e+00` | `<= 3.80e-02` | - | **PASS** |
+| `grid_nx65` | Maximum post-accretion relative 3-D silicate and water conservation drift (Nx=65) | 65 | `2.8198e-12` | `0.0000e+00` | `<= 6.00e-05` | - | **PASS** |
+| `grid_nx129` | Unmelted primitive cold outer layer thickness R_final - r_hyd against 1-D reference (Nx=129) | 129 | `8.2290e+03` | `6.8750e+03` | `atol=1.70e+03, rtol=0.00e+00` | m | **PASS** |
+| `grid_nx129` | Inner dehydrated olivine core radius r_dry against 1-D reference (Nx=129) | 129 | `1.5489e+04` | `1.6357e+04` | `atol=1.70e+03, rtol=0.00e+00` | m | **PASS** |
+| `grid_nx129` | Final central rock temperature against 1-D reference (Nx=129) | 129 | `9.4913e+02` | `9.5777e+02` | `atol=1.40e+01, rtol=0.00e+00` | K | **PASS** |
+| `grid_nx129` | Relative L2 error of central temperature history T_c(t) against 1-D reference (Nx=129) | 129 | `3.5911e-03` | `0.0000e+00` | `<= 2.00e-02` | - | **PASS** |
+| `grid_nx129` | Maximum post-accretion relative 3-D silicate and water conservation drift (Nx=129) | 129 | `2.0265e-11` | `0.0000e+00` | `<= 6.00e-05` | - | **PASS** |
+| `tel0_nx65` | Unmelted cold outer layer thickness in the domain-telescoping level invariance check (Nx=65) | 65 | `1.0095e+04` | `6.8750e+03` | `atol=3.40e+03, rtol=0.00e+00` | m | **PASS** |
+| `tel0_nx65` | Final central rock temperature in the domain-telescoping level invariance check (Nx=65) | 65 | `9.3534e+02` | `9.5777e+02` | `atol=2.80e+01, rtol=0.00e+00` | K | **PASS** |
+| `tel1_nx65` | Unmelted cold outer layer thickness in the domain-telescoping level invariance check (Nx=65) | 65 | `1.0225e+04` | `6.8750e+03` | `atol=3.40e+03, rtol=0.00e+00` | m | **PASS** |
+| `tel1_nx65` | Final central rock temperature in the domain-telescoping level invariance check (Nx=65) | 65 | `9.3555e+02` | `9.5777e+02` | `atol=2.80e+01, rtol=0.00e+00` | K | **PASS** |
+| `tel2_nx65` | Unmelted cold outer layer thickness in the domain-telescoping level invariance check (Nx=65) | 65 | `1.0252e+04` | `6.8750e+03` | `atol=3.40e+03, rtol=0.00e+00` | m | **PASS** |
+| `tel2_nx65` | Final central rock temperature in the domain-telescoping level invariance check (Nx=65) | 65 | `9.3569e+02` | `9.5777e+02` | `atol=2.80e+01, rtol=0.00e+00` | K | **PASS** |
+| `dt_half_nx65` | Unmelted primitive cold outer layer thickness at half timestep (Nx=65) | 65 | `1.0238e+04` | `7.0000e+03` | `atol=3.40e+03, rtol=0.00e+00` | m | **PASS** |
+| `dt_half_nx65` | Final central rock temperature at half timestep (Nx=65) | 65 | `9.3431e+02` | `9.5785e+02` | `atol=2.80e+01, rtol=0.00e+00` | K | **PASS** |
+| `dur_0p02` | Normalized unmelted cold outer layer fraction (R_final - r_hyd) / R_final in the accretion-timing sweep (Nx=65) | 65 | `5.0821e-02` | `1.9445e-02` | `atol=7.56e-02, rtol=0.00e+00` | - | **PASS** |
+| `dur_0p02` | Peak central rock temperature in the accretion-timing sweep (Nx=65) | 65 | `9.7474e+02` | `9.7468e+02` | `atol=2.80e+01, rtol=0.00e+00` | K | **PASS** |
+| `dur_1p20` | Normalized unmelted cold outer layer fraction (R_final - r_hyd) / R_final in the accretion-timing sweep (Nx=65) | 65 | `8.8313e-02` | `5.0000e-02` | `atol=7.56e-02, rtol=0.00e+00` | - | **PASS** |
+| `dur_1p20` | Peak central rock temperature in the accretion-timing sweep (Nx=65) | 65 | `9.5332e+02` | `9.6520e+02` | `atol=2.80e+01, rtol=0.00e+00` | K | **PASS** |
+| `dur_2p20` | Normalized unmelted cold outer layer fraction (R_final - r_hyd) / R_final in the accretion-timing sweep (Nx=65) | 65 | `2.2722e-01` | `1.5278e-01` | `atol=7.56e-02, rtol=0.00e+00` | - | **PASS** |
+| `dur_2p20` | Peak central rock temperature in the accretion-timing sweep (Nx=65) | 65 | `9.3682e+02` | `9.5777e+02` | `atol=2.80e+01, rtol=0.00e+00` | K | **PASS** |
+| `onset_2p00` | Normalized unmelted cold outer layer fraction (R_final - r_hyd) / R_final in the accretion-timing sweep (Nx=65) | 65 | `6.7570e-01` | `6.2074e-01` | `atol=7.56e-02, rtol=0.00e+00` | - | **PASS** |
+| `onset_2p00` | Peak central rock temperature in the accretion-timing sweep (Nx=65) | 65 | `2.7989e+02` | `2.8005e+02` | `atol=2.80e+01, rtol=0.00e+00` | K | **PASS** |
+| `kimura_051` | Unmelted cold outer layer thickness in the Case #051-anchored icy run (Nx=65) | 65 | `4.3611e+03` | `2.5000e+03` | `atol=3.87e+03, rtol=0.00e+00` | m | **PASS** |
+| `kimura_051` | Peak central rock temperature in the Case #051-anchored icy run (Nx=65) | 65 | `8.1436e+02` | `8.2238e+02` | `atol=2.80e+01, rtol=0.00e+00` | K | **PASS** |
+| `law_safronov` | Unmelted cold outer layer thickness under Safronov gravitational-focusing growth (Nx=65) | 65 | `4.4384e+03` | `2.8750e+03` | `atol=3.40e+03, rtol=0.00e+00` | m | **PASS** |
+| `law_safronov` | Peak central rock temperature under Safronov gravitational-focusing growth (Nx=65) | 65 | `9.4466e+02` | `9.6136e+02` | `atol=2.80e+01, rtol=0.00e+00` | K | **PASS** |
+| `geom_disk2d` | Peak central rock temperature in the 2-D pinned cylindrical disk comparison (Nx=65) | 65 | `9.5463e+02` | `9.6761e+02` | `atol=2.80e+01, rtol=0.00e+00` | K | **PASS** |
+| `geom_disk2d` | Unmelted cold outer layer thickness in the 2-D pinned cylindrical disk comparison (Nx=65) | 65 | `9.4957e+03` | `7.0000e+03` | `atol=3.40e+03, rtol=0.00e+00` | m | **PASS** |
 | `embryo_impact_nx65` | Relative L2 error of buried radial shell temperatures against analytical quadratic impact-burial profile (Nx=65) | 65 | `1.2534e-02` | `0.0000e+00` | `<= 3.50e-02` | - | **PASS** |
 | `embryo_impact_nx65` | Relative difference between 3-D deposited marker enthalpy and exact integrated impact work (Nx=65) | 65 | `8.1533e-02` | `0.0000e+00` | `<= 9.50e-02` | - | **PASS** |
 | `coupled_vol_nx65` | Volume-equivalent 3-D metallic core radius in the differentiating accreting planetesimal (Nx=65) | 65 | `1.7772e+04` | `1.9125e+04` | `atol=4.50e+03, rtol=0.00e+00` | m | **PASS** |
-| `coupled_vol_nx65` | Maximum post-accretion 3-D elemental conservation drift across Fe, H, C, N, and S (Nx=65) | 65 | `1.9477e-07` | `0.0000e+00` | `<= 5.00e-06` | - | **PASS** |
+| `coupled_vol_nx65` | Maximum post-accretion 3-D elemental conservation drift across Fe, H, C, N, and S (Nx=65) | 65 | `1.9845e-07` | `0.0000e+00` | `<= 5.00e-06` | - | **PASS** |
 
 ```@raw html
 <!-- VALIDATION_RECORD_END: accretion_telescoping_suite -->
