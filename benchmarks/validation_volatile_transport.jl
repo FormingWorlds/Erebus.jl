@@ -3317,12 +3317,15 @@ function extract_3d_volatile_inventories(
 
     @inbounds for m in 1:length(mk)
         core.tm[m] < 3 || continue
-        w = Am * core.w3d_m[m]
+        w_pores = Am * core.w3d_m[m]
+        # Volume of silicate and metal; the pores hold neither
+        w = core.n_rock_m[m] * Erebus.VDˢ + core.v_metal_m[m]
+        cfg.geometry.spherical_flow || (w *= core.w3d_m[m])
         xf = mg.Xfe_bulk[m]
         fe_vol += xf * w
         ms = rho_sil * (1.0 - xf) * w
         mm = rho_met * xf * w
-        mpore = rho_fl * core.phim[m] * w
+        mpore = rho_fl * core.phim[m] * w_pores
         m_h2o_sil = (vg.XH2Om[m] * 0.01) * ms
         sil_H += m_h2o_sil * (2.0 * M_H_REF / M_H2O_REF)
         sil_O += m_h2o_sil * (M_O_REF / M_H2O_REF)

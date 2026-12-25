@@ -431,7 +431,8 @@ end
     sphere_config(Nx; flow=false) -> SimulationConfig
 
 The body of [`heated_sphere`](@ref) on a grid with `Nx` nodes per side, with constant conductivity
-of silicate and water, and without reaction, fusion of ice or flow of water.
+of silicate and water, and without reaction, fusion of ice or flow of water. The nodes outside the
+body keep the surface temperature.
 """
 function sphere_config(Nx; flow=false)
     cfg = metal_body_config(;
@@ -446,14 +447,17 @@ function sphere_config(Nx; flow=false)
             cfg.geometry; rplanet=SPHERE.R, rcrust=SPHERE.R, xcenter=center, ycenter=center
         ),
         thermodynamics=with_fields(
-            cfg.thermodynamics; ice_latent_heat=false, surface_radiation=false
+            cfg.thermodynamics;
+            ice_latent_heat=false,
+            surface_radiation=false,
+            surface_temperature=:fixed,
         ),
         materials=with_fields(
             cfg.materials;
             ksolidm=three(K_SILICATE, K_SILICATE),
             kfluidm=three(SPHERE.k_water, SPHERE.k_water),
-            rhocpsolidm=three(CP_SILICATE, 3.0e10),
-            rhocpfluidm=three(SPHERE.C_water, 3.0e10),
+            rhocpsolidm=three(CP_SILICATE, 3.0e6),
+            rhocpfluidm=three(SPHERE.C_water, 3.0e6),
             etasolidm=three(1.0e25, 1.0e22),
             etasolidmm=three(1.0e25, 1.0e22),
         ),
@@ -515,9 +519,9 @@ function on_radii(sphere, r)
 end
 
 """
-    melting_metal(; dt_yr, steps) -> NamedTuple
+    melting_metal(; dt_yr=200.0, steps=120, T0=1190.0) -> NamedTuple
 
-Heat a body at a constant rate through the melting range of its metal, without conduction or flow.
+Heat a body through the melting range of its metal, without conduction or flow.
 
 # Arguments
 - `dt_yr`: Time step [yr].
@@ -528,9 +532,9 @@ Heat a body at a constant rate through the melting range of its metal, without c
 - `NamedTuple`: temperature `T` [K] of a marker near the centre and the heat `Q` that the decay
   gave to 1 m^3 of rock with its pores [J/m^3], both from the start on.
 """
-function melting_metal(; dt_yr=250.0, steps=120, T0=1190.0)
+function melting_metal(; dt_yr=200.0, steps=120, T0=1190.0)
     cfg = metal_body_config(;
-        x=0.2, flow=true, phi0=0.2, T0, reaction=false, heating=true, dt_yr
+        x=0.2, flow=true, phi0=0.2, T0, reaction=false, heating=true, dt_yr, ratio_al=2.0e-4
     )
     nothing_conducts = typeof(cfg.materials.ksolidm)((1.0e-9, 1.0e-9, 1.0e-9))
     cfg = with_fields(
@@ -569,13 +573,29 @@ function heat_of_rock(T; x=0.2, phi=0.2, T0=1190.0, latent=2.7e5)
 end
 
 """
+    heat_of_step_edges(T; x=0.2, phi=0.2, latent=2.7e5) -> Vector{Float64}
+
+Heat [J/m^3] by which the temperatures `T` [K] of a run leave the curve of [`heat_of_rock`](@ref).
+
+A step takes the heat capacity at its start. The step that reaches 1213 K therefore leaves out the
+fusion between 1213 K and its end, and the step that passes 1263 K counts fusion up to its end.
+"""
+function heat_of_step_edges(T; x=0.2, phi=0.2, latent=2.7e5)
+    past(limit) = begin
+        k = findfirst(>(limit), T)
+        [k !== nothing && n >= k ? T[k] - limit : 0.0 for n in eachindex(T)]
+    end
+    return (1.0 - phi) * x * RHO_METAL * latent / 50.0 .* (past(1213.0) .- past(1263.0))
+end
+
+"""
     falling_metal(; phi=(0.0, 0.3), steps=40, Nx=65) -> NamedTuple
 
 Molten metal falls through a body with porosities between the 2 values of `phi`.
 
 # Arguments
 - `phi`: Lowest and highest porosity [-].
-- `steps`: Number of steps of 10^10 s.
+- `steps`: Number of steps of 5 x 10^9 s.
 - `Nx`: Nodes per side.
 
 # Returns
@@ -605,7 +625,7 @@ function falling_metal(; phi=(0.0, 0.3), steps=40, Nx=65)
     depth = Erebus.dry_solid_depths(
         core, coords; spherical_metric=true, spherical_flow=true
     )
-    drho, g = cfg.coreformation.rho_metal - 3300.0, 0.01
+    drho, g, dt = cfg.coreformation.rho_metal - 3300.0, 0.01, 5.0e9
     energy() = sum(
         drho * g * r[m]^2 / (2.0 * geo.rplanet) * dry[m] * metal.Xfe_bulk[m] for m in rock
     )
@@ -621,7 +641,7 @@ function falling_metal(; phi=(0.0, 0.3), steps=40, Nx=65)
             metal.Xfe_bulk,
             metal.Xfem,
             length(core.tm),
-            1.0e10,
+            dt,
             cfg.coreformation;
             coords,
             geo.xcenter,
@@ -637,7 +657,7 @@ function falling_metal(; phi=(0.0, 0.3), steps=40, Nx=65)
         node = [
             2.0 * hypot(x - geo.xcenter, y - geo.ycenter) for y in coords.yp, x in coords.xp
         ]
-        heat += sum(Q .* node) * coords.dx * coords.dy * 1.0e10
+        heat += sum(Q .* node) * coords.dx * coords.dy * dt
     end
     V1 = dry .* metal.Xfe_bulk
     radii = range(0.0, geo.rplanet; length=57)

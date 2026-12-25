@@ -1360,13 +1360,7 @@ include("test_helpers.jl")
             ),
         )
         res_eq = simulation_loop(cfg_eq)
-        coords_eq = GridCoordinates(
-            cfg_eq.grid.Nx, cfg_eq.grid.Ny; xsize=cfg_eq.grid.xsize, ysize=cfg_eq.grid.ysize
-        )
-        Am_eq = marker_area(coords_eq)
         rho_sil_eq = cfg_eq.materials.rhosolidm[1]
-        xc_eq = cfg_eq.geometry.xcenter
-        yc_eq = cfg_eq.geometry.ycenter
         dm_degas_c = sum(
             r.dM3 for r in res_eq.transfers if r.channel == :degassing && r.element == :C;
             init=0.0,
@@ -1376,10 +1370,7 @@ include("test_helpers.jl")
         C_markers_3d_init = 0.0
         for m in 1:length(res_eq.markers.tm)
             if res_eq.markers.tm[m] < 3
-                phi_sil = 1.0 - clamp(Float64(res_eq.markers.Xfe_bulk[m]), 0.0, 1.0)
-                w3d =
-                    2.0 * hypot(res_eq.markers.xm[m] - xc_eq, res_eq.markers.ym[m] - yc_eq)
-                m_sil_3d = rho_sil_eq * phi_sil * Am_eq * w3d
+                m_sil_3d = rho_sil_eq * res_eq.markers.n_rock_m[m] * Erebus.VDˢ
                 C_markers_3d_fin +=
                     (res_eq.markers.XCm[m] * 1.0e-6 + res_eq.markers.X_graphite_m[m]) *
                     m_sil_3d

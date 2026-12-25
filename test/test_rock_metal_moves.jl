@@ -68,10 +68,14 @@ end
 end
 
 @testset "The falling metal sets its potential energy free as heat" begin
-    f = RMV.falling_metal()
-    @test f.moved > 0.1
-    @test isapprox(f.after[end], f.before[end]; rtol=1.0e-10)
-    @test isapprox(f.heat, f.fall; rtol=0.01)
+    coarse, fine = RMV.falling_metal(; Nx=65), RMV.falling_metal(; Nx=129)
+    for f in (coarse, fine)
+        # More than half of the metal moves
+        @test isapprox(f.moved, 0.55; atol=0.05)
+        @test isapprox(f.after[end], f.before[end]; rtol=1.0e-10)
+    end
+    @test isapprox(fine.heat, fine.fall; rtol=0.01)
+    @test abs(fine.heat / fine.fall - 1.0) < 0.7 * abs(coarse.heat / coarse.fall - 1.0)
 end
 
 @testset "Metal in a ring moves with planar water flow" begin

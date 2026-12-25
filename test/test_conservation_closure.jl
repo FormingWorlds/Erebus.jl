@@ -13,6 +13,12 @@ using Erebus.Particles
 using Erebus.Physics
 using Erebus.Simulation
 
+# Volume of the dry solid of marker `m` per metre of depth [m^2]: the silicate and the metal
+function dry_solid_2d(core, m, cfg)
+    depth = cfg.geometry.spherical_flow ? core.w3d_m[m] : 1.0
+    return (core.n_rock_m[m] * Erebus.VDˢ + core.v_metal_m[m]) / depth
+end
+
 @testset "Conservation Closure Integration" begin
     @testset "Redox Off Base Integration" begin
         cfg_base = load_config(
@@ -139,8 +145,9 @@ using Erebus.Simulation
             if tm[m] < 3
                 phi_fe = Xfe_bulk !== nothing ? clamp(Float64(Xfe_bulk[m]), 0.0, 1.0) : 0.0
                 phi_sil = max(0.0, 1.0 - phi_fe)
-                m_sil_2d = phi_sil * rho_sil * Am
-                m_met_2d = phi_fe * rho_met * Am
+                dry = dry_solid_2d(res.markers, m, cfg)
+                m_sil_2d = phi_sil * rho_sil * dry
+                m_met_2d = phi_fe * rho_met * dry
                 m_pore_2d = res.markers.phim[m] * rho_fluid * Am
 
                 H_fin +=
@@ -203,6 +210,8 @@ using Erebus.Simulation
             rng=rng_i,
         )
 
+        # Dry volume of the solid over its volume with bound water
+        dry_of_solid(x, X) = 1.0 / (x + (1.0 - x) * (1.0 + X * (Erebus.VWˢ / Erebus.VDˢ - 1.0)))
         H_init = 0.0
         C_init = 0.0
         N_init = 0.0
@@ -211,8 +220,9 @@ using Erebus.Simulation
             if tm_i[m] < 3
                 phi_fe = clamp(Float64(Xfe_bulk_i[m]), 0.0, 1.0)
                 phi_sil = max(0.0, 1.0 - phi_fe)
-                m_sil_2d = phi_sil * rho_sil * Am
-                m_met_2d = phi_fe * rho_met * Am
+                dry = (1.0 - phim_i[m]) * Am * dry_of_solid(phi_fe, XWsolidm_i[m])
+                m_sil_2d = phi_sil * rho_sil * dry
+                m_met_2d = phi_fe * rho_met * dry
                 m_pore_2d_init = phim_i[m] * rho_fluid * Am
 
                 H_init +=
@@ -515,7 +525,6 @@ using Erebus.Simulation
         (st_p, coords_p, ws_p, tel_p, _) = Erebus.init_simulation(cfg)
         tel_p !== nothing && close(tel_p)
 
-        Am = marker_area(coords_p)
         rho_sil = cfg.materials.rhosolidm[1]
         h_conv = (2.0 * M_H) / M_H2O
         core = st_p.markers.core
@@ -532,7 +541,7 @@ using Erebus.Simulation
         for m in 1:length(st_p.markers)
             if core.tm[m] < 3
                 phi_sil = Erebus._marker_silicate_fraction(Xfe_bulk, m)
-                m_sil_2d = phi_sil * rho_sil * Am
+                m_sil_2d = phi_sil * rho_sil * dry_solid_2d(core, m, cfg)
                 c_init +=
                     (
                         hcnspo.X_refr_C_m[m] +
@@ -570,7 +579,7 @@ using Erebus.Simulation
         for m in 1:length(st_p.markers)
             if core.tm[m] < 3
                 phi_sil = Erebus._marker_silicate_fraction(Xfe_bulk, m)
-                m_sil_2d = phi_sil * rho_sil * Am
+                m_sil_2d = phi_sil * rho_sil * dry_solid_2d(core, m, cfg)
                 c_fin +=
                     (
                         hcnspo.X_refr_C_m[m] +

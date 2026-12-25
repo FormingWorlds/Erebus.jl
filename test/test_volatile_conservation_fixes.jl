@@ -665,7 +665,6 @@ using Test
         st_s.grids.ETAPHI .= 1.0e20
         Erebus.snapshot_step_start_inventories!(ws_s, st_s, cfg_seg)
 
-        Am = marker_area(coords_s)
         rho_sil = cfg_seg.materials.rhosolidm[1]
         rho_met = cfg_seg.coreformation.rho_metal
         function seg_totals(st)
@@ -676,7 +675,9 @@ using Test
                 st.markers.core.tm[m] < 3 || continue
                 hypot(st.markers.core.xm[m] - xc, st.markers.core.ym[m] - yc) <= rp ||
                     continue
-                w = Am * st.markers.core.w3d_m[m]
+                # Volume of the dry solid
+                w =
+                    st.markers.core.n_rock_m[m] * Erebus.VDˢ + st.markers.core.v_metal_m[m]
                 ms = rho_sil * (1.0 - mt.Xfe_bulk[m]) * w
                 mm = rho_met * mt.Xfe_bulk[m] * w
                 H_t +=

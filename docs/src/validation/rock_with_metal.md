@@ -321,10 +321,15 @@ The orange band is the melting range of the metal, where the line is flat.
 The dots must follow the solid line.
 The dashed line counts the metal as a share of the rock with its pores, which takes $1.25$ times the heat of fusion.
 
+**Known limit.**
+Each time step takes the heat capacity at its start.
+The step that reaches $1213$ K therefore misses the fusion of the metal in the last part of this step, and the step that passes $1263$ K counts some heat of fusion too much.
+Both errors shrink with the time step.
+
 !!! details "Test details"
     - Reference: `parts`, `decay_heat` and `heat_of_rock` in `benchmarks/validation_rock_with_metal.jl`.
     - Tolerance of the decay heat: `1.0e-12` for each isotope at hydrated fractions of 0, 0.5 and 1.
-    - Tolerance of the temperature against the heat: `1.0e-6` of the heat.
+    - Tolerance of the temperature against the heat: `1.0e-6` of the heat, after the 2 steps across the limits of the melting range are counted with the heat capacity at their start (`heat_of_step_edges`).
     - Test ids: testsets "Decay heat of 1 parcel", "The metal takes its heat of fusion once" and "Heated rock whose metal melts" in `test/test_rock_metal.jl`.
     - Command: `julia --project=. -e 'using Test; include("test/test_rock_metal.jl")'`.
 
@@ -338,7 +343,7 @@ This check fails if one of the shares above is right for a single marker but wro
 **What it tests.**
 A sphere of $50$ km radius forms $1.5$ million years after CAIs at $170$ K.
 Its rock has $20$ percent of metal and $20$ percent of pores.
-The decay heat warms it for $2$ million years, while its surface stays at $170$ K.
+The decay heat warms it for $2$ million years, while its surface stays at $170$ K (`thermodynamics.surface_temperature = "fixed"`).
 The metal does not flow, and nothing reacts or melts.
 
 | Parameter | Value |
@@ -419,14 +424,14 @@ The core grows from this metal, and its water stays in the mantle.
 Panel (a) shows the share of the metal of the body inside each distance from the centre.
 Both lines must end at $100$ percent, and the line for the end must lie above the line for the start.
 Panel (b) shows the heat of the fall over the lost potential energy against the number of nodes per side.
-The dots must lie in the grey band.
+The dots must come closer to $1$ on each finer grid, and the dot at $129$ nodes must lie in the grey band.
 
 **Known limit.**
 The density difference in this case is constant.
 The code takes the density of liquid metal in the rock from its pressure, but in the fall it does not.
 
 !!! details "Test details"
-    - Tolerance: `1.0e-10` for metal, silicate and water, and 1 % for the heat of the fall.
+    - Tolerance: `1.0e-10` for metal, silicate and water, and 1 % for the heat of the fall at 129 nodes; the error at 129 nodes must be less than 0.7 of the error at 65 nodes.
     - Each marker keeps the volume of its dry solid to `1.0e-12`: metal and silicate change places in equal dry volumes.
     - The balance is checked for a sphere, a sphere with a reaction, a disk, and a ring with planar water flow.
     - Metal that forms in place from silicate keeps the dry volume and the water of its marker.
