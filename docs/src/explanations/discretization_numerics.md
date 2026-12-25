@@ -60,6 +60,8 @@ Rock whose pore ice melts or freezes has a third stage, which [moves the heat of
 
 !!! details "Two-stage floor definitions and 4-pass redistribution"
     In `limit_marker_temperature_increment!`, rock markers (`tm < 3`) enforce $T_\mathrm{floor,start} = \min(T_m^\mathrm{start}, T_\mathrm{nodes}^\mathrm{start})$ during subgrid relaxation and $T_\mathrm{floor,end} = \min(T_m^\mathrm{mid}, T_\mathrm{nodes}^\mathrm{end})$ during grid-increment interpolation, transferring rejected cooling in up to 4 passes weighted by marker heat capacity (and $2r_m$ when `geometry.spherical_metric = true`); sticky-air markers (`tm >= 3`) reset to ambient temperature each step.
+    The third stage uses the same function on the enthalpy of the rock with its pore ice.
+    Its floor is the enthalpy at $\min(T_m^\mathrm{start}, T_\mathrm{nodes}^\mathrm{end})$.
 
 **Where this is checked.** [Porous Shell](../validation/porous_shell.md) and `test/test_energy_balance.jl`.
 

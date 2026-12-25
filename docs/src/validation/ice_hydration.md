@@ -126,8 +126,8 @@ Because step $210$ has already finished interior ice melting, active-band ice en
     - Reference: `hydrous_reference_solution` and `run_hydrous_case` in `benchmarks/validation_ice_hydration.jl`.
     - Tolerance:
         - final centre temperature $T_c$: inside `6.0` K of 1-D;
-        - peak trajectory relative L2 error: at most `0.058`;
-        - ice-fusion $273$ K plateau duration: inside `18000.0` yr of 1-D;
+        - peak trajectory relative L2 error: at most `0.01` (a hydration jump that comes $1$ step too early gives `0.0363`);
+        - ice-fusion $273$ K plateau duration: inside $1$ time step (`6000.0` yr) of 1-D;
         - dehydration $773$ K plateau duration: inside `60000.0` yr of 1-D;
         - reaction radii $r_{dry}$ and $r_{hyd}$: inside `1.25` cells (`2343.75` m) of 1-D;
         - stoichiometric 3-D water drift at most `2.5e-4`;
@@ -146,11 +146,14 @@ This suite record checks grid convergence at `Nx = 129` and water-limited ($\phi
 **What it tests.**
 CI checks `benchmarks/records/ice_hydration_suite.toml` against `suite_config_sha256` (covering all `SimulationConfig` sections), tolerances, and pinned 1-D references recomputed in the test suite:
 
-- water-rich case (`hydrous_r50_t1.15_phi0.35`) at `Nx = 129` ($\Delta x = 937.5$ m), including `ice_plateau_yr_nx129` (`42000` yr) and `dehyd_plateau_yr_nx129` (`552000` yr);
+- water-rich case (`hydrous_r50_t1.15_phi0.35`) at `Nx = 129` ($\Delta x = 937.5$ m), including `ice_plateau_yr_nx129` and `dehyd_plateau_yr_nx129`;
 - water-limited case (`arrhenius_r50_t1.35_phi0.20`) at `Nx = 65` ($\Delta x = 1875$ m);
 - water-limited case at `Nx = 129` ($\Delta x = 937.5$ m).
 
-Tests verify that doubling `Nx` from `65` to `129` cuts $T_c$, trajectory L2, and $r_{dry}$ errors on both cases (`0.31` versus `0.66` K and `30.6` versus `499.3` m on the water-limited case), and the plateau errors on the water-rich case.
+Tests verify that $T_c$ stays within `0.5` K of 1-D in all 3 recorded runs, and that all runs start hydration at the same time step as 1-D.
+Tests also verify that doubling `Nx` from `65` to `129` cuts the error of $r_{dry}$ by more than half on both cases.
+The water-limited error of $r_{dry}$ falls from $499$ m to $31$ m.
+At `Nx = 129`, both plateaus of the water-rich case have the length of the 1-D plateaus.
 CI also runs the water-limited case live at `Nx = 25`, checking $T_c$ within `10.0` K of 1-D and peak $X_W$ in $[0.48, 0.52]$.
 Because $\Delta t = 6000$ yr exceeds the [Bland and Travis (2017)](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport) timescale above $279$ K, this suite tests the water-limited stoichiometric ceiling, while Case 4 tests short-step kinetic rates directly.
 
@@ -162,7 +165,8 @@ At $\phi_0 = 0.20$, hydration stops at $X_{W,max} = 0.5044$, giving a $+186$ K j
 Initial ice-to-rock ratio sets whether alteration exhausts pore water early or converts all dry silicate into serpentine ([Grimm and McSween, 1989](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport); [Bland and Travis, 2017](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport)).
 
 **How to read the plot.**
-In panel (a) above, `Nx = 65` crosses $279$ K one step before 1-D (`0.0229` relative L2 error), whereas `Nx = 129` crosses on the same step (`1.61e-4` relative L2 error, maximum difference `0.32` K).
+In panel (a) above, `Nx = 65` and `Nx = 129` cross $279$ K at the same time step as 1-D.
+Their relative L2 errors stay below `1.0e-3`.
 In panel (b), the $\phi_0 = 0.20$ mantle shelf follows the horizontal dotted line at $X_W = 0.5044$.
 
 ```@raw html
@@ -197,8 +201,8 @@ In panel (b), the $\phi_0 = 0.20$ mantle shelf follows the horizontal dotted lin
     - Reference: `hydrous_reference_solution` and `arrhenius_reference_solution` in `benchmarks/validation_ice_hydration.jl`, verified against `SUITE_REFERENCE_VALUES` to `1e-12`.
     - Tolerance:
         - centre temperature $T_c$: inside `4.0` K at `Nx = 129` (`6.0` K at `Nx = 65`, `10.0` K at live `Nx = 25`);
-        - trajectory relative L2 error: at most `0.045` on water-rich `Nx = 129`, and at most `0.035` (`Nx = 65`) and `0.005` (`Nx = 129`) on water-limited runs;
-        - water-rich `Nx = 129` plateaus: inside `12000.0` yr ($273$ K) and `48000.0` yr ($773$ K);
+        - trajectory relative L2 error: at most `0.01` on all runs (a hydration jump that comes $1$ step too early gives `0.0234` in the water-limited case);
+        - water-rich `Nx = 129` plateaus: inside `6000.0` yr ($273$ K) and `48000.0` yr ($773$ K);
         - front radii: inside `1.25` cells (`1171.875` m at `Nx = 129`, `2343.75` m at `Nx = 65`);
         - stoichiometric 3-D water drift: at most `2.5e-4`.
     - Test id: testset "Live Nx = 65 CI record, static suite record, exporter CLI and asset catalog" in `test/test_validation_ice_hydration.jl`.
@@ -212,7 +216,7 @@ In panel (b), the $\phi_0 = 0.20$ mantle shelf follows the horizontal dotted lin
 Nominal tolerances are useful only if turning off any one physical coupling or the 3-D spherical metric causes a large failure.
 
 **What it tests.**
-Six control comparisons run in `evaluate_mutant_controls` and `planar_vs_spherical_hydrous_check` against a coarse `Nx = 25` nominal baseline (`30000` yr ice plateau, `252000` yr dehydration plateau, `876.1` K final $T_c$):
+Six control comparisons run in `evaluate_mutant_controls` and `planar_vs_spherical_hydrous_check` against a coarse `Nx = 25` nominal baseline:
 
 - turning off pore-ice latent heat (`ice_latent_heat = false`);
 - lowering the liquid-water threshold below $170$ K (`T_melt_ice = 150.0`, `ice_latent_heat = false`) on step $1$;
@@ -222,29 +226,36 @@ Six control comparisons run in `evaluate_mutant_controls` and `planar_vs_spheric
 - turning off 3-D spherical geometry (`spherical_metric = false`, `spherical_flow = false`) on a $12$ km body formed at $0.90$ Myr.
 
 **How we know the right answer.**
+The 1-D model with the same setting gives the expected values of the baseline, of the runs without ice heat and without dehydration, and of the $12$ km sphere.
+The baseline reproduces the 1-D ice plateau (`48000` yr) within $1$ time step and the 1-D final $T_c$ (`874.46` K) within `2.0` K.
+Its $773$ K plateau is less than half as long as in 1-D, because cells of $5$ km do not resolve the reaction front.
+At `Nx = 129` this plateau has its 1-D length.
 Setting `ice_latent_heat = false` lowers $T_{hyd,min}$ to $273.0$ K so hydration jumps over $[272.8, 279.3]$ K in $1$ step (`0.0` yr plateau).
+Hydration then starts `48000.0` yr earlier in 1-D, and `Erebus.jl` follows within $1$ time step.
 Lowering the threshold to $150$ K hydrates the frozen $170$ K crust to $X_W \approx 1.0$ on step $1$ and jumps peak temperature to `467.1` K.
 Without $f_{D,vol}$, a hydrated parcel gets `1.45977` times its true $^{26}$Al power ($+46$ percent), cutting the 1-D $773$ K plateau from `558000` to `390000` yr (`168000` yr shorter) and raising 1-D $T_c$ by `107.5` K to `981.95` K.
-Disabling dehydration cuts the `Nx = 25` $773$ K plateau to `24000` yr, keeps $r_{dry} = 0.0$ m, and heats the centre to `1204.0` K.
-Ideal `:solid_solution` widens the $10$-to-$90$ percent equilibrium span from `11.0` K to `404` K (`621` to `1024` K), leaving core $X_W = 0.182$ and a `60000` yr plateau.
-On the $12$ km body, 3-D spherical `Erebus.jl` (`802.5` K) matches the 1-D spherical reference (`794.0` K) within `12.0` K, whereas a 2-D cylinder ($2 / R_p$ cooling) reaches `878.2` K (`75.7` K hotter).
+Without dehydration, the 1-D plateau at $773$ K lasts only `18000.0` yr and the centre reaches `1202.4` K.
+`Erebus.jl` follows within $1$ time step and `2.0` K, and it keeps $r_{dry} = 0.0$ m.
+Ideal `:solid_solution` widens the $10$-to-$90$ percent equilibrium span from `11.0` K to `404` K (`621` to `1024` K), leaving core $X_W = 0.184$ and a `60000` yr plateau.
+On the $12$ km body, 3-D spherical `Erebus.jl` (`802.3` K) matches the 1-D spherical reference (`794.0` K) within `12.0` K, whereas a 2-D cylinder ($2 / R_p$ cooling) reaches `877.5` K (`75.2` K hotter).
 
 **Why it matters.**
 Each control isolates one mechanism needed to model thermal and volatile evolution in icy planetesimals ([Wakita and Sekiya, 2011](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport); [Kimura et al., 2026](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport)).
 
 **How to read the plot.**
-The red dash-dot curve in panel (a) shows `dehydration_active = false` at `Nx = 65`, passing $773$ K without a plateau to `1203.5` K.
-The test checks the same setting at `Nx = 25` (`1204.0` K), and the other five controls compare scalar shifts without a separate curve.
+The red dash-dot curve in panel (a) shows `dehydration_active = false` at `Nx = 65`, passing $773$ K without a plateau to `1202.4` K.
+The test checks the same setting at `Nx = 25`.
+The other five controls compare single values without a curve of their own.
 
 !!! details "Test details"
     - Reference: `evaluate_mutant_controls` and `planar_vs_spherical_hydrous_check` in `benchmarks/validation_ice_hydration.jl`.
     - Tolerance:
-        - missing ice latent heat: $273$ K plateau `0.0` yr and onset shift at least `24000.0` yr;
+        - missing ice latent heat: $273$ K plateau `0.0` yr and hydration onset inside $1$ time step of 1-D, with and without ice;
         - sub-freezing step $1$: crust $X_W \ge 0.95$ and peak temperature `467.1` K (`atol = 2.0` K);
         - unscaled $^{26}$Al: 1-D $T_c$ shift at least `95.0` K and plateau shift at least `120000.0` yr;
-        - disabled dehydration: $T_c$ shift at least `200.0` K and $r_{dry} = 0.0$ m;
-        - ideal `:solid_solution`: equilibrium width `404` K versus `11.0` K and core $X_W \ge 0.15$ (`0.182`);
-        - cylinder versus sphere: 2-D sphere inside `12.0` K of 1-D (`794.0` K) and cylinder at least `40.0` K hotter (`75.7` K).
+        - disabled dehydration: $T_c$ shift at least `200.0` K, $T_c$ inside `2.0` K and $773$ K plateau inside $1$ time step of 1-D, and $r_{dry} = 0.0$ m;
+        - ideal `:solid_solution`: equilibrium width `404` K versus `11.0` K and core $X_W \ge 0.15$ (`0.184`);
+        - cylinder versus sphere: 2-D sphere inside `12.0` K of 1-D (`794.0` K) and cylinder at least `40.0` K hotter (`75.2` K).
     - Test id: testset "5 mutant discrimination guards and 3-D vs 2-D geometry" in `test/test_validation_ice_hydration.jl`.
     - Command: `julia --project=. -e 'using Test; include("test/test_validation_ice_hydration.jl")'`.
 
@@ -266,8 +277,8 @@ Five checks run in `erebus_active_band_checks` and `zero_d_*`:
 - running a 4-shell 1-D sphere warmed by an $850$ K surface from $170$ K through full hydration ($X_W \ge 0.999$) to dry rock (`1028.8` K).
 
 **How we know the right answer.**
-Active-band `Erebus.jl` ice melting gives residual `8.66e-5` (`<= 2.0e-4`), jumping to `0.4955` (`>= 0.30`) if ice enthalpy is omitted.
-Over one `200` yr step at $280$ K, `hydration_mode = 2` stays kinetically suppressed ($X_W = 2.24 \times 10^{-4}$, $\Delta T = 0.04$ K), whereas warming to $310$ K or switching to `mode = 9` drives full conversion ($\Delta T = 291.25$ K).
+Active-band `Erebus.jl` ice melting gives residual `1.31e-4` (`<= 2.0e-4`), jumping to `0.52` (`>= 0.30`) if ice enthalpy is omitted.
+Over one `200` yr step at $280$ K, `hydration_mode = 2` stays kinetically suppressed ($X_W = 2.24 \times 10^{-4}$, $\Delta T = 0.06$ K), whereas warming to $310$ K or switching to `mode = 9` drives full conversion ($\Delta T = 291.25$ K).
 At $\phi_0 = 0.35$, melting absorbs `1.167425e8` J/m$^3$, giving exact durations of `39950` yr ($2.0$ K) and `44712` yr ($6.0$ K) with cumulative energy error below $10^{-12}$.
 Step-start-volume stoichiometry gives jumps of `284.55` K ($\phi_0 = 0.35$, $\phi_1 = 0.02868$, $RV = 1.02371$) and `183.51` K ($\phi_0 = 0.20$, $X_W = 0.50438$); `Erebus.jl` defines reaction rate per post-reaction volume $V_1 = V_0 / RV$, multiplying those jumps by $RV$ to `291.29` K and `186.19` K.
 At $P_f = 2.2$ MPa, $\Delta V_{WD}$ shifts $T_{eq}$ by `+0.038` K above `773.0` K, the $[766, 780]$ K integral gives `500434` yr (`506000` yr numerical), and 4-shell mass and midpoint $^{26}$Al drifts stay below $10^{-13}$.
@@ -442,19 +453,20 @@ It also fails if a melting front moves at the wrong speed.
 
 **What it tests.**
 A square box of $40$ km holds rock with $20$ percent of pore ice.
-The left half starts warm and the right half starts cold, so the warm rock melts the ice of the cold rock.
+At time $0$ the left half is warm and the right half is cold, so the warm rock melts the ice of the cold rock.
 Heat moves by conduction only: no water flows, and no $^{26}$Al decays.
-Erebus runs the front from $0.1$ to $0.6$ Myr with different numbers of time steps.
-The same run also exists with rock that moves $2.5$ km across the front.
+Erebus takes the exact temperature at $0.1$ Myr as its start.
+It runs the front to $0.6$ Myr with different numbers of time steps.
+A second set of runs moves the rock by $2.5$ km across the front.
 
-A second set of runs balances the heat in a rock box of $60$ km that $^{26}$Al heats while its ice melts.
+A third set of runs balances the heat in a rock box of $60$ km that $^{26}$Al heats while its ice melts.
 No heat leaves this box, because it holds no air.
 
 These cases have their own parameters:
 
 | Parameter | Value |
 | :--- | :--- |
-| Start temperature of the warm half and of the cold half | $330$ K, $265$ K |
+| Temperature of the warm half and of the cold half at time $0$ | $330$ K, $265$ K |
 | Nodes per side of the front, cell size | $65$, $625$ m |
 | Porosity, melting range of the ice | $0.2$, $273$ to $275$ K |
 | Conductivity and heat capacity of the rock with its pores | $5.57$ W/(m K), $2.84 \times 10^6$ J/(m$^3$ K) |
@@ -463,15 +475,37 @@ These cases have their own parameters:
 
 **How we know the right answer.**
 The front has an exact solution.
-The temperature depends on $s = x / \sqrt{t}$ alone, where $x$ is the distance from the middle of the box in m and $t$ is the time in s.
+Let $x$ be the distance from the middle of the box in m, and $t$ the time in s.
+The temperature then depends on $s = x / \sqrt{t}$ in m s$^{-1/2}$ alone.
 Inside the melting range, the heat of fusion $6.67 \times 10^7$ J/m$^3$ spreads over $2$ K and adds to the heat capacity.
 So there are 3 zones with constant values, and an error function solves the heat equation in each of them.
 The heat flux must be the same on both sides of each zone limit, and this gives the positions of the 2 limits.
 The point at $274$ K moves from $2166$ m to $5306$ m.
+The exact solution holds for rock without ends, while the box ends at $20$ km from its middle.
+This difference moves the front by less than $1$ m.
+With $40$ steps, a box of $80$ km puts it $0.94$ m from its place in the box of $40$ km.
 
 The closed box needs no solution, because heat is conserved.
-In each step the rock markers must gain the heat that the solve gave to the grid.
-In the whole run they must keep all heat of the $^{26}$Al decay.
+In each step the markers must gain the heat that the solve gave to the grid.
+The test adds the cooling that the temperature limits left in the markers, which the code counts.
+In the whole run the markers must gain the heat of the $^{26}$Al decay to $1$ percent.
+
+!!! details "The exact solution of the front"
+    The front separates 3 zones at the limits $s_1 < s_2$: melted rock, melting rock and frozen rock.
+    With the error function $\mathrm{erf}$, the temperature in the zones is
+
+    $$T = T_w - (T_w - T_h) \frac{1 + \mathrm{erf}(s/a)}{1 + \mathrm{erf}(s_1/a)}, \qquad s < s_1$$
+
+    $$T = T_h - (T_h - T_m) \frac{\mathrm{erf}(s/b) - \mathrm{erf}(s_1/b)}{\mathrm{erf}(s_2/b) - \mathrm{erf}(s_1/b)}, \qquad s_1 < s < s_2$$
+
+    $$T = T_c + (T_m - T_c) \frac{1 - \mathrm{erf}(s/a)}{1 - \mathrm{erf}(s_2/a)}, \qquad s > s_2$$
+
+    Here $T_w = 330$ K and $T_c = 265$ K are the temperatures of the 2 halves at time $0$.
+    The melting range goes from $T_m = 273$ K to $T_h = 275$ K.
+    The scales are $a = 2\sqrt{k/C}$ and $b = 2\sqrt{k/(C + \phi \rho_{ice} L_f/(T_h - T_m))}$ in m s$^{-1/2}$.
+    The conductivity $k$ and the heat capacity $C$ of the rock with its pores are in the table.
+    The conductivity is the same in all zones, so $\mathrm{d}T/\mathrm{d}s$ must be the same on both sides of $s_1$ and of $s_2$.
+    These 2 conditions give $s_1$ and $s_2$, which `front_solution` finds by bisection.
 
 **Why it matters.**
 Melting ice holds the temperature of a young planetesimal near $273$ K for tens of kyr.
@@ -480,12 +514,12 @@ A code that loses heat of fusion at each step melts the ice too early, and this 
 ```@raw html
 <div class="validation-fig-light">
 ```
-![Temperature across the melting front at 0.1 and 0.6 Myr from the exact solution and from Erebus, and the distance of the front to the exact front against the number of time steps.](../assets/validation_ice_melting_light.svg)
+![Temperature across the melting front from the exact solution and from Erebus, and the error of the front against the number of time steps.](../assets/validation_ice_melting_light.svg)
 ```@raw html
 </div>
 <div class="validation-fig-dark">
 ```
-![Temperature across the melting front at 0.1 and 0.6 Myr from the exact solution and from Erebus, and the distance of the front to the exact front against the number of time steps.](../assets/validation_ice_melting_dark.svg)
+![Temperature across the melting front from the exact solution and from Erebus, and the error of the front against the number of time steps.](../assets/validation_ice_melting_dark.svg)
 ```@raw html
 </div>
 ```
@@ -495,21 +529,27 @@ Panel (a) shows the temperature in K against the distance from the middle of the
 The dashed line is the exact solution at the start, and the solid line is the exact solution at the end.
 The dots are the cells of Erebus at the end, from the run with $80$ steps.
 The orange band is the melting range.
-A pass means that the dots lie on the solid line.
+The dots must lie on the solid line.
 At the left edge the dots lie up to $1$ K below it, because the box ends there and the exact solution does not.
 Panel (b) shows the distance between the front of Erebus and the exact front in m, against the number of time steps, on 2 logarithmic axes.
 The blue dots are rock at rest, and the green squares are rock that moves across the front.
-A pass means that the points at $20$ and $40$ steps lie below the orange line at $0.15$ of a cell, and that the error falls with more steps.
+A pass means that the points at $20$ steps lie below the orange line at $0.15$ of a cell.
+The blue dot at $40$ steps must lie lower than the blue dot at $20$ steps.
+The other points show the trend, and the test does not check them.
 At $80$ steps the front of Erebus is $31$ m behind the exact front, which is $0.05$ of a cell.
 
 **Known limit.**
 The front has uniform rock and no water flow, so this case does not test the heat that water carries.
 The error at many steps does not go to $0$, because the grid has a finite cell size.
+The heat balance in the sphere runs without the relaxation of the markers toward the grid, which counts them [without their length $2r$](../explanations/hydration_and_hydrothermal.md#Heat-of-Fusion-Between-the-Markers-and-the-Grid).
 
 !!! details "Test details"
     - Reference: `front_solution` in `benchmarks/validation_ice_melting.jl`. It does not call `Erebus`.
-    - Tolerance of the front: `0.15` of a cell, and an order in time above `0.7` from the runs with $10$, $20$ and $40$ steps.
-    - Tolerance of the closed box: `1.0e-10` of the exchanged heat in each step, `0.01` of the decay heat in the whole run, and `0.05` K between the mean temperatures of the 3 time steps.
+    - Tolerance of the front: `0.15` of a cell at $20$ and $40$ steps, with moving rock at $20$ steps.
+    - Order in time of the front: above `0.7`, from the positions with $10$, $20$ and $40$ steps.
+    - Tolerance of the closed box in each step: `1.0e-10` of the exchanged heat.
+    - Tolerance of the closed box in the whole run: `0.01` of the decay heat, and `0.05` K between the mean temperatures of the 3 time steps.
+    - The box of $80$ km is `melting_front(; steps=40, Nx=129, side=80.0e3)`; the test does not run it.
     - The same file tests uneven pores, frozen beside hot rock, rock that stays frozen, a fixed surface temperature, and a run that stops and goes on.
     - Test id: testset "Rock keeps the heat of its melting ice" in `test/test_ice_melting_heat.jl`.
     - Command: `julia --project=. -e 'using Test; include("test/test_ice_melting_heat.jl")'`.
