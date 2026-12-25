@@ -861,8 +861,8 @@ $(SIGNATURES)
 
 # Arguments
 - `PHI`: porosity at the P nodes [-]
-- `vent_pores`: pore volume above `phimin` that the rock in the cell holds, per cell volume [-],
-  or `nothing`
+- `vent_pores`: liquid pore volume above `phimin` that the rock in the cell holds, per cell
+  volume [-], or `nothing`
 - `phimin`: smallest porosity [-]
 - `i`, `j`: P node
 
@@ -883,7 +883,7 @@ end
         kappa_frac=1.0e3, gamma_frac=1.0, k_frac_max=1.0e-9, ramp_width=0.0,
         pr=nothing, pf=nothing, TEN=nothing, PHI=nothing, phimin=1.0e-4, dt=1.0e10,
         eta_fluid_surf=1.0e-3, L_sub=2.83e6, Kcont=1.0e20, S_vent_out=nothing,
-        spherical_flow=false, pf_solved=nothing
+        spherical_flow=false, pf_solved=nothing, vent_pores=nothing, vent_liquid=nothing
     )
 
 Apply permeable venting sink boundary condition at rock-air interface faces (`r = rplanet`).
@@ -899,7 +899,9 @@ When overpressure breaches the lid (`Peff <= -sigma_t` and `hydrofracture === tr
 `mode === :hydrofracture_gated`), enhanced hydrofracture permeability opens.
 Only outward venting is permitted (`pf > P_vent`), and venting is fluid-limited: a cell gives at
 most the pore volume above `phimin` in a step, and at most `vent_pores` where it is given, the
-part of the cell volume [-] that the pores of its rock hold above `phimin`.
+part of the cell volume [-] that the pores of its rock hold above `phimin` as liquid water.
+Only liquid water flows out: the conductance of each face, also of a breached one, is multiplied
+by `vent_liquid`, the melted fraction of the pore water of the cell [-], where it is given.
 With `spherical_flow = true` the conductance of each face is multiplied by the face multiplier
 `mF` of the rock cell (`flow_metric_face_weights`), as the other faces of its continuity row;
 it throws an `ArgumentError` for a non-finite `xcenter` or `ycenter`.
@@ -945,6 +947,7 @@ function apply_venting_surface_boundary!(
     spherical_flow::Bool=false,
     pf_solved::Union{AbstractMatrix{Float64},Nothing}=nothing,
     vent_pores::Union{AbstractMatrix{Float64},Nothing}=nothing,
+    vent_liquid::Union{AbstractMatrix{Float64},Nothing}=nothing,
 )
     spherical_flow &&
         !(isfinite(xcenter) && isfinite(ycenter)) &&
@@ -1055,6 +1058,7 @@ function apply_venting_surface_boundary!(
                     )
 
                     C_face = (k_face / (eta_f * dx^2)) * c_factor
+                    vent_liquid === nothing || (C_face *= vent_liquid[i_rock, j_rock])
                     C_face *= _venting_face_weight(
                         spherical_flow,
                         i_rock,
@@ -1154,6 +1158,7 @@ function apply_venting_surface_boundary!(
                     )
 
                     C_face = (k_face / (eta_f * dy^2)) * c_factor
+                    vent_liquid === nothing || (C_face *= vent_liquid[i_rock, j_rock])
                     C_face *= _venting_face_weight(
                         spherical_flow,
                         i_rock,

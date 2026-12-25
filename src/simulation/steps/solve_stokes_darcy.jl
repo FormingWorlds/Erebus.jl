@@ -113,6 +113,7 @@ function assemble_and_solve_hydromechanical!(
             L_sub=cfg.venting.L_sublimation,
             S_vent_out=state.grids.S_vent_grid,
             vent_pores=ws.hydromech.vent_pores,
+            vent_liquid=ws.hydromech.vent_liquid,
             DQPF=state.grids.DQPF,
             fluid_overpressure_coupling=cfg.reaction.fluid_overpressure_coupling,
             psurface=cfg.geometry.psurface,
@@ -190,6 +191,7 @@ function assemble_and_solve_hydromechanical!(
             L_sub=cfg.venting.L_sublimation,
             S_vent_out=state.grids.S_vent_grid,
             vent_pores=ws.hydromech.vent_pores,
+            vent_liquid=ws.hydromech.vent_liquid,
             DQPF=state.grids.DQPF,
             fluid_overpressure_coupling=cfg.reaction.fluid_overpressure_coupling,
             psurface=cfg.geometry.psurface,
@@ -2415,6 +2417,7 @@ function _assemble_hm_for_hf_newton!(
             L_sub=cfg.venting.L_sublimation,
             S_vent_out=g.S_vent_grid,
             vent_pores=hm.vent_pores,
+            vent_liquid=hm.vent_liquid,
             DQPF=g.DQPF,
             fluid_overpressure_coupling=cfg.reaction.fluid_overpressure_coupling,
             psurface=cfg.geometry.psurface,
@@ -2492,6 +2495,7 @@ function _assemble_hm_for_hf_newton!(
             L_sub=cfg.venting.L_sublimation,
             S_vent_out=g.S_vent_grid,
             vent_pores=hm.vent_pores,
+            vent_liquid=hm.vent_liquid,
             DQPF=g.DQPF,
             fluid_overpressure_coupling=cfg.reaction.fluid_overpressure_coupling,
             psurface=cfg.geometry.psurface,
@@ -4366,17 +4370,9 @@ function solve_stokes_darcy!(
         g.BETAPHI .= 0.0
     end
 
-    if cfg.venting.active && has_pore_water(state.markers)
-        drainable_pore_fraction!(
-            hm.vent_pores,
-            state.markers.core;
-            coords=coords,
-            phimin=cfg.poroelasticity.phimin,
-            spherical_flow=cfg.geometry.spherical_flow,
-            xcenter=state.accumulators.xcenter,
-            ycenter=state.accumulators.ycenter,
-        )
-    end
+    cfg.venting.active &&
+        has_pore_water(state.markers) &&
+        _set_vent_water!(hm, state, coords, cfg)
 
     hm.pf_prev_iter .= g.pf
     if skip_lse_solve
@@ -4482,12 +4478,50 @@ function solve_stokes_darcy!(
 end
 
 """
-    _refresh_venting_rate!(state, coords, cfg; pr=state.grids.pr, pf=state.grids.pf, pf_solved=nothing, vent_pores=nothing)
+Set the liquid water that the vents of this step can take, from the markers.
+
+$(SIGNATURES)
+
+The marker temperatures stay the same until the marker update, so all passes of a step and the
+marker update use the same melted fraction.
+
+# Arguments
+- `hm`: hydromechanical workspace; `liquid_m`, `vent_pores` and `vent_liquid` change
+- `state`: simulation state after the reaction
+- `coords`: grid coordinates
+- `cfg`: simulation configuration
+
+# Returns
+- `nothing`
+
+# Throws
+- `DomainError`: if the temperature of a rock marker is not positive and finite
+"""
+function _set_vent_water!(hm::HydromechanicalLSEWorkspace, state, coords, cfg)::Nothing
+    core, acc = state.markers.core, state.accumulators
+    pore_liquid_fractions!(hm.liquid_m, state.markers, cfg)
+    drainable_pore_fraction!(
+        hm.vent_pores,
+        core;
+        coords=coords,
+        phimin=cfg.poroelasticity.phimin,
+        spherical_flow=cfg.geometry.spherical_flow,
+        xcenter=acc.xcenter,
+        ycenter=acc.ycenter,
+        liquid_m=hm.liquid_m,
+    )
+    pore_liquid_share!(hm.vent_liquid, core, hm.liquid_m, coords)
+    return nothing
+end
+
+"""
+    _refresh_venting_rate!(state, coords, cfg; pr=state.grids.pr, pf=state.grids.pf, pf_solved=nothing, vent_pores=nothing, vent_liquid=nothing)
 
 Recompute the venting loss rate `state.grids.S_vent_grid` [1/s] from the pressures `pr` and
 `pf` [Pa], with the face multipliers of `geometry.spherical_flow` as in the assembly. With
 `pf_solved` it is the sink of the row that was assembled with `pr` and `pf`. `vent_pores` is
-the pore volume that the rock of a cell can give, per cell volume [-].
+the liquid pore volume that the rock of a cell can give, per cell volume [-], and `vent_liquid`
+the melted fraction of its pore water [-].
 
 # Returns
 - `nothing`
@@ -4500,6 +4534,7 @@ function _refresh_venting_rate!(
     pf=state.grids.pf,
     pf_solved=nothing,
     vent_pores=nothing,
+    vent_liquid=nothing,
 )
     g = state.grids
     apply_venting_surface_boundary!(
@@ -4534,6 +4569,7 @@ function _refresh_venting_rate!(
         L_sub=cfg.venting.L_sublimation,
         S_vent_out=g.S_vent_grid,
         vent_pores=vent_pores,
+        vent_liquid=vent_liquid,
         spherical_flow=cfg.geometry.spherical_flow,
         pf_solved=pf_solved,
     )
@@ -4592,6 +4628,7 @@ function _set_solved_venting_rate!(state, coords, cfg, hm)::Float64
         pf=hm.pf_presolve,
         pf_solved=g.pf,
         vent_pores=hm.vent_pores,
+        vent_liquid=hm.vent_liquid,
     )
     phimin = cfg.poroelasticity.phimin
     cut = 0.0

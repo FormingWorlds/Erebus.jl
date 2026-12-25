@@ -620,6 +620,7 @@ function simulation_loop(
                     cfg;
                     Fm_step_start=ws.Fm_step_start,
                     phi_before_melt=ws.phim_step_start,
+                    liquid_m=cfg.venting.active ? ws.hydromech.liquid_m : nothing,
                 )
                 evolve_atmosphere!(state, coords_ref[], cfg; vent_degas_result=vent_res)
 

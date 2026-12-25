@@ -603,10 +603,16 @@ $(SIGNATURES)
         end
         ϕ₁ = Xᶠ₁ * VH₂O / (Xᶠ₁ * VH₂O + Xˢ₁ * (XWˢm₁_star * VWˢ + XDˢm₁_star * VDˢ))
         ϕ_new = clamp(ϕ₁, phi_min, phi_max)
-        ρˢ₁ = (MD + MH₂O * XWˢm₁_star) / (VDˢ * XDˢm₁_star + VWˢ * XWˢm₁_star)
+        Vˢ₁ = VDˢ * XDˢm₁_star + VWˢ * XWˢm₁_star
+        ρˢ₁ = (MD + MH₂O * XWˢm₁_star) / Vˢ₁
         RV = (ρˢ₁ * (1.0 - ϕ_new) + ρᶠ₀ * ϕ_new) / (ρˢ₀ * (1.0 - phim[m]) + ρᶠ₀ * phim[m])
         Γmass = (ρˢ₀ * RV * (1.0 - phim[m]) - ρˢ₁ * (1.0 - ϕ_new)) / Δt
-        ΔMm = react_cfg.fluid_overpressure_coupling ? (-Γmass / ρˢ₁) : ((1.0 - RV) / Δt)
+        # The silicate of the marker stays, so its minerals change their volume by Vˢ₁ / Vˢ₀
+        ΔMm = if react_cfg.fluid_overpressure_coupling
+            (1.0 - ϕ_new) * (1.0 - Vˢ₀ / Vˢ₁) / Δt
+        else
+            (1.0 - RV) / Δt
+        end
         dh_rxn = react_cfg.delta_H / MH₂O
         ΔHm = ifelse(unchanged_xw, zero(0.0), -Γmass * dh_rxn)
         ΔQmᶠ = Γmass / ρᶠ₀

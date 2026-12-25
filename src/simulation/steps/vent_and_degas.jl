@@ -1,12 +1,14 @@
 # Hydrofracture venting, volatile drainage, and magma ocean degassing step
 
 """
-    vent_and_degas!(state::SimulationState, coords::GridCoordinates, cfg::SimulationConfig; Fm_step_start=nothing, phi_before_melt=nothing)
+    vent_and_degas!(state::SimulationState, coords::GridCoordinates, cfg::SimulationConfig; Fm_step_start=nothing, phi_before_melt=nothing, liquid_m=nothing)
 
 Advance marker thermal state, pore water flow, hydrofracture venting, and magma ocean volatile degassing.
 
 `Fm_step_start` is the melt fraction of the markers at the start of the step [-], and
-`phi_before_melt` their porosity before gas from melt entered the pores [-].
+`phi_before_melt` their porosity before gas from melt entered the pores [-]. `liquid_m` is the
+melted fraction of their pore water that the vent rate of the step belongs to [-]; without it the
+present temperature of the markers gives it.
 
 # Mutates:
 - `state.markers.groups.porosity` (if `porosity.model = :henke2012`)
@@ -35,6 +37,7 @@ function vent_and_degas!(
     cfg::SimulationConfig;
     Fm_step_start=nothing,
     phi_before_melt::Union{Nothing,Vector{Float64}}=nothing,
+    liquid_m::Union{Nothing,Vector{Float64}}=nothing,
 )
     marknum = length(state.markers)
     if marknum == 0
@@ -122,6 +125,10 @@ function vent_and_degas!(
         w3d_m = markers.core.w3d_m
     end
 
+    vents_water = pore_water && cfg.venting.active
+    if vents_water && liquid_m === nothing
+        liquid_m = pore_liquid_fractions!(Float64[], markers, cfg)
+    end
     pore_loss = if pore_water
         pore_water_loss(
             markers.core,
@@ -134,6 +141,7 @@ function vent_and_degas!(
             spherical_flow=cfg.geometry.spherical_flow,
             xcenter=xcenter_val,
             ycenter=ycenter_val,
+            liquid_m=vents_water ? liquid_m : nothing,
         )
     else
         nothing
@@ -172,6 +180,8 @@ function vent_and_degas!(
         transfer_log_mode=cfg.output.transfer_log_mode,
     )
     timestep == 1 && _set_first_ice_temperatures!(state, coords, cfg)
+    ice = vents_water ? pore_ice_melting(markers, cfg) : nothing
+    ice === nothing || _melt_vented_ice!(markers.core, marker_results.vented_m, ice)
     append!(transfer_log, marker_results.records)
     pore_water && _count_moved_water!(acc, markers.core, pore_loss, marker_results.V_cutoff)
     if haskey(markers.groups, :porosity)
@@ -289,6 +299,46 @@ function vent_and_degas!(
     return (;
         delta_m_vent_3d=delta_m_vent_3d, vented_vols=vented_vols, degas_rates=degas_rates
     )
+end
+
+"""
+Take the heat of fusion of the water that the vents took from the rock that still holds ice.
+
+$(SIGNATURES)
+
+The temperature of a marker sets the melted fraction `f` of its pore water. At a constant
+temperature the volume `dV` that leaves the pores would take the ice `(1 - f) dV` with it. A
+vent takes liquid water only, so this ice stays: the marker gives the heat of fusion of
+`(1 - f) dV`, cools, and its water and ice again agree with its temperature.
+
+# Arguments
+- `core`: core marker arrays after the vents took their water; `tkm` changes
+- `vented_m`: pore volume that each marker gave to the vents [m^3], or [m^2] with planar flow
+- `ice`: result of [`pore_ice_melting`](@ref)
+
+# Returns
+- `nothing`
+
+# Throws
+- `DomainError`: if the heat of fusion cools a marker to 0 K or below
+"""
+function _melt_vented_ice!(
+    core::CoreGroup, vented_m::Vector{Float64}, ice::NamedTuple
+)::Nothing
+    @inbounds for m in eachindex(vented_m)
+        vented_m[m] > 0.0 || continue
+        T, X, phi = core.tkm[m], core.XWsolidm[m], core.phim[m]
+        f = compute_ice_liquid_fraction(T; ice.range...)
+        f < 1.0 || continue
+        volume = core.n_rock_m[m] * (VDˢ * (1.0 - X) + VWˢ * X) / (1.0 - phi)
+        # Heat of fusion per volume of the marker over its heat capacity [K]
+        T_latent = ice.heat * phi / core.rhocptotalm[m]
+        T_melt = ice.heat * (1.0 - f) * vented_m[m] / (volume * core.rhocptotalm[m])
+        core.tkm[m] = compute_ice_enthalpy_temperature(
+            T + T_latent * f - T_melt, T_latent; ice.range...
+        )
+    end
+    return nothing
 end
 
 """
