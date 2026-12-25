@@ -391,6 +391,7 @@ function setup_simulation_markers_and_state(
             spherical_flow=cfg.geometry.spherical_flow,
             xcenter=xcenter_val,
             ycenter=ycenter_val,
+            Xfe_bulk=marker_metal_share(markers),
         )
 
         M_atm_species =

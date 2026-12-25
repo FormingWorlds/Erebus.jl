@@ -96,6 +96,9 @@ function _step_thermochemical_reaction!(
             phimin=cfg.poroelasticity.phimin,
             phimax=cfg.poroelasticity.phimax,
             n_rock_m=core.n_rock_m,
+            v_metal_m=core.v_metal_m,
+            Xfe_bulk=marker_metal_share(state.markers),
+            rho_metal=cfg.coreformation.rho_metal_solid,
             w3d_m=cfg.geometry.spherical_flow ? core.w3d_m : nothing,
             p2m_workspace=(cfg.solver.p2m_mode === :tiled ? ws.p2m : nothing),
         )

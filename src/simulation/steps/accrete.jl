@@ -103,7 +103,7 @@ Advance planetesimal accretion boundary, update marker inventory and mass accumu
 - `state.markers.core.tkm`
 - `state.markers.core.phim`
 - `state.markers.core.XWsolidm`
-- `state.markers.core.n_rock_m`
+- `state.markers.core.n_rock_m`, `v_metal_m`
 - `state.accumulators.water_budget`
 """
 function accrete!(
@@ -205,11 +205,13 @@ function accrete!(
             xcenter=acc.xcenter,
             ycenter=acc.ycenter,
             markers=air,
+            Xfe_bulk=marker_metal_share(markers),
         )
         brought = marker_water_mass(
             sum(@view markers.core.n_rock_m[air]),
             Float64(XW_acc),
             cfg.accretion.phi_accreted,
+            sum(@view markers.core.v_metal_m[air]),
         )
         _count_new_water!(acc, markers.core, water, brought, "accretion")
 
@@ -335,11 +337,12 @@ function reconcile_accretion_timestep!(
             dy_m = @inbounds(core.ym[m]) - yc
             if dx_m^2 + dy_m^2 > rplanet_new_sq
                 n, X = core.n_rock_m[m], core.XWsolidm[m]
-                returned += marker_water_mass(n, core.XWsolidm0[m], phi[m])
+                v_metal = core.v_metal_m[m]
+                returned += marker_water_mass(n, core.XWsolidm0[m], phi[m], v_metal)
                 if melt_gas
                     returned_gas +=
-                        marker_water_mass(n, X, core.phinewm[m]) -
-                        marker_water_mass(n, X, phi_before_melt[m])
+                        marker_water_mass(n, X, core.phinewm[m], v_metal) -
+                        marker_water_mass(n, X, phi_before_melt[m], v_metal)
                 end
                 _restore_single_marker!(state.markers, snapshot.markers, m)
             end

@@ -22,7 +22,7 @@ $(SIGNATURES)
 - `nothing`
 
 # Throws
-- `DomainError`: If `has_dry == true` and an active `Xfe_bulk[m]` is non-finite or outside `[0, 1]`.
+- `DomainError`: If the `Xfe_bulk[m]` of a rock marker is non-finite or outside `[0, 1]`.
 """
 function _populate_marker_radiogenic_heating!(
     hrtotalm::AbstractVector{Float64},
@@ -42,25 +42,19 @@ function _populate_marker_radiogenic_heating!(
     @inbounds for m in eachindex(tm)
         t_m = tm[m]
         if t_m < 3
-            if Xfe_bulk !== nothing
-                if has_dry
-                    (isfinite(Xfe_bulk[m]) && 0.0 <= Xfe_bulk[m] <= 1.0) || throw(
-                        DomainError(
-                            Xfe_bulk[m],
-                            "Marker bulk metal fraction Xfe_bulk must be finite and in [0, 1]",
-                        ),
-                    )
-                end
-                phi_fe = clamp(Xfe_bulk[m], 0.0, 1.0)
-            else
-                phi_fe = chondritic_phi_fe(rhosolidm[t_m], rho_metal)
-            end
             f_D = if reaction_active && !has_dry
                 anhydrous_silicate_volume_fraction(clamp(XWsolidm0[m], 0.0, 1.0))
             else
                 1.0
             end
-            hr_solid_rock = ((1.0 - phi_fe) * hrsolidm[t_m] + phi_fe * hrmetalm[t_m]) * f_D
+            hr_solid_rock = if Xfe_bulk !== nothing
+                # Water grows the silicate and dilutes its 26Al, and not the 60Fe of the metal
+                share = present_metal_share(Xfe_bulk[m], XWsolidm0[m])
+                (1.0 - share) * (hrsolidm[t_m] * f_D) + share * hrmetalm[t_m]
+            else
+                phi_fe = chondritic_phi_fe(rhosolidm[t_m], rho_metal)
+                ((1.0 - phi_fe) * hrsolidm[t_m] + phi_fe * hrmetalm[t_m]) * f_D
+            end
             hrtotalm[m] = if has_dry
                 (1.0 - phi_dry[m]) * hr_solid_rock
             else

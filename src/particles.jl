@@ -1256,30 +1256,30 @@ Float64
 end
 
 """
-Blend metallic iron-sulfide properties and dry porosity on a rock marker.
+Properties of the solid of a rock marker, which holds silicate and metal.
 
-Call only after `ktotalm[m]` already holds the silicate conductivity (including porous
-attenuation and any soft-turbulence or hydrothermal enhancement), because the dry-porosity
-branch reads `ktotalm[m]` and blends `k_porous(k_metal_val, phi_dry[m])` into it. Under
-`phi_dry !== nothing`, markers with dry porosity `phi_dry[m] >= PHI_DRY_METAL_MOBILE` keep
+$(SIGNATURES)
+
+The metal takes the share `present_metal_share(x, X)` of the solid. Density and heat capacity of
+the parts add up, and the conductivity follows from [`metal_blended_conductivity`](@ref). The
+metal holds its heat of fusion as extra heat capacity across its melting range. Rock without
+metal gives back `silicate` to the last bit.
+
+Under `phi_dry !== nothing`, markers with dry porosity `phi_dry[m] >= PHI_DRY_METAL_MOBILE` keep
 `Xfem[m] = 0.0` so segregation acts only below that porosity limit (Neumann et al. 2012, Sect. 2.2).
 
 # Arguments
 - `m`: Marker index (`Integer`).
 - `tm_m`: Rock material index (`1` or `2`, `Integer`).
 - `T_m`: Marker temperature [K].
+- `X_m`: Molar fraction of hydrated silicate [-].
 - `F_melt`: Silicate melt fraction [-].
-- `rhosolidm0`: Unmelted silicate density [kg/m^3].
-- `rhosolid_eff`: Effective silicate density [kg/m^3].
-- `rhocpsolid_eff`: Effective silicate volumetric heat capacity [J/(m^3 K)].
-- `compute_hr`: Whether to evaluate `hrtotalm[m]` directly.
+- `silicate`: Density `rho` [kg/m^3], volumetric heat capacity `rhocp` [J/(m^3 K)] and thermal
+  conductivity `k` [W/(m K)] of the silicate, and the metal share `share` = 0 (`NamedTuple`).
 
 # Keyword Arguments
-- `rhototalm`, `rhocptotalm`, `ktotalm`, `hrtotalm`: Marker bulk density [kg/m^3], heat
-  capacity [J/(m^3 K)], thermal conductivity [W/(m K)], and radiogenic heating [W/m^3].
-- `hrsolidm`, `hrfluidm`, `hrmetalm`: Phase radiogenic heating vectors [W/m^3].
-- `phim`, `phi_dry`, `pm`: Pore fluid fraction [-], optional dry porosity [-], and pressure [Pa].
-- `Xfe_bulk`, `Xfem`: Optional bulk and mobile molten metal volume fractions [-].
+- `phi_dry`, `pm`: Optional dry porosity [-] and pressure [Pa].
+- `Xfe_bulk`, `Xfem`: Optional share of the metal, and of its molten part, in the dry solid [-].
 - `coreformation_active`, `metal_partition_cfg`, `volatiles_active`, `volatiles_cfg`,
   `deltaIW_m`, `XH2Om`, `XCm`, `XNm`, `XSm`, `Xfe_H_m`, `Xfe_C_m`, `Xfe_N_m`, `Xfe_S_m`:
   Core-formation and volatile-partitioning switches and marker volatile inventories.
@@ -1289,33 +1289,23 @@ branch reads `ktotalm[m]` and blends `k_porous(k_metal_val, phi_dry[m])` into it
   [J/kg], conductivity [W/(m K)], and volumetric heat capacity [J/(m^3 K)].
 
 # Mutates
-- `rhototalm[m]`, `rhocptotalm[m]`, `ktotalm[m]`, and (when present/active) `hrtotalm[m]`,
-  `Xfem[m]`, and volatile partitioning arrays at index `m`.
+- `Xfem[m]`, 0 without core formation and metal partitioning, and the volatile partitioning
+  arrays with metal partitioning.
 
 # Returns
-- `nothing`
+- `NamedTuple`: `rho`, `rhocp`, `k` of the solid and the `share` of the metal in it [-]
 
 # Throws
-- `DomainError`: If `phi_dry !== nothing` and an active `Xfe_bulk[m]` is outside `[0, 1]`
-  or non-finite, or if blending helper arguments violate physical bounds.
+- `DomainError`: If `Xfe_bulk[m]` is outside `[0, 1]` or non-finite, or if blending helper
+  arguments violate physical bounds.
 """
-function _apply_marker_metal_and_porosity!(
+function _marker_solid_with_metal!(
     m::Integer,
     tm_m::Integer,
     T_m::Real,
+    X_m::Real,
     F_melt::Real,
-    rhosolidm0::Real,
-    rhosolid_eff::Real,
-    rhocpsolid_eff::Real,
-    compute_hr::Bool;
-    rhototalm,
-    rhocptotalm,
-    ktotalm,
-    hrtotalm,
-    hrsolidm,
-    hrfluidm,
-    hrmetalm,
-    phim,
+    silicate::NamedTuple;
     phi_dry,
     pm,
     Xfe_bulk,
@@ -1343,150 +1333,87 @@ function _apply_marker_metal_and_porosity!(
     k_metal_val::Real,
     rhocp_metal_val::Real,
     rhosolidm_val,
-    f_D::Real=1.0,
 )
+    Xfem === nothing || (Xfem[m] = 0.0)
+    Xfe_bulk === nothing && return silicate
+    share = present_metal_share(Xfe_bulk[m], X_m)
+    iszero(share) && return silicate
     metal_partition_active = metal_partition_cfg !== nothing && metal_partition_cfg.active
-    if phi_dry !== nothing &&
-        Xfe_bulk !== nothing &&
-        (coreformation_active || metal_partition_active || hrmetalm !== nothing)
-        (0.0 <= Xfe_bulk[m] <= 1.0) || throw(
-            DomainError(
-                Xfe_bulk[m],
-                "Marker bulk metal fraction Xfe_bulk must be finite and in [0, 1]",
-            ),
+    F_fe = compute_metal_melt_fraction(
+        T_m; T_eutectic=T_eutectic_val, dT_metal=dT_metal_val
+    )
+    if Xfem !== nothing &&
+        (coreformation_active || metal_partition_active) &&
+        _metal_mobile_marker(tm_m, phi_dry, m)
+        Xfem[m] = Xfe_bulk[m] * F_fe
+    end
+
+    if metal_partition_active &&
+        volatiles_active &&
+        tm_m <= 2 &&
+        F_fe > 0.0 &&
+        XH2Om !== nothing &&
+        Xfe_H_m !== nothing &&
+        Xfe_C_m !== nothing &&
+        Xfe_N_m !== nothing &&
+        Xfe_S_m !== nothing
+        P_val_equil = pm === nothing ? 0.0 : max(0.0, pm[m])
+        fO2_val = if deltaIW_m !== nothing
+            deltaIW_m[m]
+        elseif volatiles_cfg !== nothing
+            volatiles_cfg.fO2_delta_IW
+        else
+            -1.0
+        end
+        equilibrate_metal_silicate_volatiles!(
+            m,
+            F_fe,
+            F_melt,
+            T_m,
+            P_val_equil,
+            fO2_val,
+            Xfe_bulk,
+            Xfem !== nothing ? Xfem : zeros(Float64, length(Xfe_bulk)),
+            XH2Om,
+            XCm,
+            XNm,
+            XSm,
+            Xfe_H_m,
+            Xfe_C_m,
+            Xfe_N_m,
+            Xfe_S_m,
+            metal_partition_cfg;
+            rho_silicate=rhosolidm_val[1],
+            rho_metal=rho_metal_val,
+            equilibration_fraction=metal_partition_cfg.equilibration_rate,
         )
     end
-    if (coreformation_active || metal_partition_active) && Xfe_bulk !== nothing
-        phi_fe = Xfe_bulk[m]
-        if phi_fe > 0.0
-            F_fe = compute_metal_melt_fraction(
-                T_m; T_eutectic=T_eutectic_val, dT_metal=dT_metal_val
-            )
-            if Xfem !== nothing
-                Xfem[m] = _metal_mobile_marker(tm_m, phi_dry, m) ? phi_fe * F_fe : 0.0
-            end
 
+    rho_liq = if metal_density_mode_val !== :constant
+        P_val = pm === nothing ? 0.0 : max(0.0, pm[m])
+        w_S_eff =
             if metal_partition_active &&
-                volatiles_active &&
-                tm_m <= 2 &&
-                F_fe > 0.0 &&
-                XH2Om !== nothing &&
-                Xfe_H_m !== nothing &&
-                Xfe_C_m !== nothing &&
-                Xfe_N_m !== nothing &&
+                metal_partition_cfg.dynamic_sulfur_density &&
                 Xfe_S_m !== nothing
-                P_val_equil = pm === nothing ? 0.0 : max(0.0, pm[m])
-                fO2_val = if deltaIW_m !== nothing
-                    deltaIW_m[m]
-                elseif volatiles_cfg !== nothing
-                    volatiles_cfg.fO2_delta_IW
-                else
-                    -1.0
-                end
-                equilibrate_metal_silicate_volatiles!(
-                    m,
-                    F_fe,
-                    F_melt,
-                    T_m,
-                    P_val_equil,
-                    fO2_val,
-                    Xfe_bulk,
-                    Xfem !== nothing ? Xfem : zeros(Float64, length(Xfe_bulk)),
-                    XH2Om,
-                    XCm,
-                    XNm,
-                    XSm,
-                    Xfe_H_m,
-                    Xfe_C_m,
-                    Xfe_N_m,
-                    Xfe_S_m,
-                    metal_partition_cfg;
-                    rho_silicate=rhosolidm_val[1],
-                    rho_metal=rho_metal_val,
-                    equilibration_fraction=metal_partition_cfg.equilibration_rate,
-                )
-            end
-
-            rho_liq = if metal_density_mode_val !== :constant
-                P_val = pm === nothing ? 0.0 : max(0.0, pm[m])
-                w_S_eff =
-                    if metal_partition_active &&
-                        metal_partition_cfg.dynamic_sulfur_density &&
-                        Xfe_S_m !== nothing
-                        clamp(Xfe_S_m[m] * 1.0e-6, 0.0, 0.40)
-                    else
-                        sulfur_fraction_val
-                    end
-                compute_liquid_metal_density(
-                    w_S_eff; T=T_m, P=P_val, law=metal_density_mode_val
-                )
+                clamp(Xfe_S_m[m] * 1.0e-6, 0.0, 0.40)
             else
-                rho_metal_val
+                sulfur_fraction_val
             end
-            rho_metal_local = (1.0 - F_fe) * rho_metal_solid_val + F_fe * rho_liq
-            rhocp_eff_metal = rhocp_metal_val
-            if L_metal_val > 0.0 &&
-                T_m >= T_eutectic_val &&
-                T_m <= T_eutectic_val + dT_metal_val
-                rhocp_eff_metal += rho_metal_solid_val * L_metal_val / dT_metal_val
-            end
-            hr_metal_term = hrmetalm !== nothing ? hrmetalm[tm_m] : 0.0
-            if phi_dry === nothing
-                rhototalm[m] = metal_blended_density(rhototalm[m], rho_metal_local, phi_fe)
-                ktotalm[m] = metal_blended_conductivity(ktotalm[m], k_metal_val, phi_fe)
-                rhocptotalm[m] = metal_blended_heat_capacity(
-                    rhocptotalm[m], rhocp_eff_metal, phi_fe
-                )
-                if compute_hr
-                    hrtotalm[m] =
-                        (1.0 - phi_fe) * hrtotalm[m] + phi_fe * hr_metal_term * f_D
-                end
-            else
-                solid_frac = 1.0 - phi_dry[m]
-                rhototalm[m] =
-                    solid_frac *
-                    metal_blended_density(rhosolid_eff, rho_metal_local, phi_fe)
-                rhocptotalm[m] =
-                    solid_frac *
-                    metal_blended_heat_capacity(rhocpsolid_eff, rhocp_eff_metal, phi_fe)
-                ktotalm[m] = metal_blended_conductivity(
-                    ktotalm[m], k_porous(k_metal_val, phi_dry[m]), phi_fe
-                )
-                if compute_hr
-                    hr_grain = (1.0 - phi_fe) * hrsolidm[tm_m] + phi_fe * hr_metal_term
-                    hrtotalm[m] = solid_frac * hr_grain
-                end
-            end
-        else
-            Xfem !== nothing && (Xfem[m] = 0.0)
-        end
-    elseif !coreformation_active && hrmetalm !== nothing
-        if Xfe_bulk !== nothing
-            phi_fe = Xfe_bulk[m]
-            if compute_hr && phi_fe > 0.0
-                if phi_dry === nothing
-                    hrtotalm[m] =
-                        (1.0 - phi_fe) * hrtotalm[m] + phi_fe * hrmetalm[tm_m] * f_D
-                else
-                    hr_rock = (1.0 - phi_fe) * hrsolidm[tm_m] + phi_fe * hrmetalm[tm_m]
-                    hrtotalm[m] = (1.0 - phi_dry[m]) * hr_rock
-                end
-            end
-        elseif compute_hr
-            rho_sol = tm_m <= 2 ? rhosolidm_val[tm_m] : 0.0
-            phi_fe = chondritic_phi_fe(rho_sol, rho_metal_val)
-            hr_rock = ((1.0 - phi_fe) * hrsolidm[tm_m] + phi_fe * hrmetalm[tm_m]) * f_D
-            hrtotalm[m] = if phi_dry !== nothing
-                (1.0 - phi_dry[m]) * hr_rock
-            else
-                (1.0 - phim[m]) * hr_rock + phim[m] * hrfluidm[tm_m]
-            end
-        end
-        Xfem !== nothing && (Xfem[m] = 0.0)
-    elseif Xfem !== nothing
-        Xfem[m] = 0.0
+        compute_liquid_metal_density(w_S_eff; T=T_m, P=P_val, law=metal_density_mode_val)
+    else
+        rho_metal_val
     end
-    return nothing
+    rho_metal_local = (1.0 - F_fe) * rho_metal_solid_val + F_fe * rho_liq
+    rhocp_eff_metal = rhocp_metal_val
+    if L_metal_val > 0.0 && T_eutectic_val <= T_m <= T_eutectic_val + dT_metal_val
+        rhocp_eff_metal += rho_metal_solid_val * L_metal_val / dT_metal_val
+    end
+    return (;
+        rho=metal_blended_density(silicate.rho, rho_metal_local, share),
+        rhocp=metal_blended_heat_capacity(silicate.rhocp, rhocp_eff_metal, share),
+        k=metal_blended_conductivity(silicate.k, k_metal_val, share),
+        share,
+    )
 end
 
 """
@@ -1982,9 +1909,46 @@ function compute_marker_properties!(
             Fm[m] = 0.0
         end
 
-        rhototalm[m] = total(rhosolid_eff, rhofluidm0, phim[m])
+        k_silicate = compute_ksolidm(tkm[m], mode; ksolidm=ksolidm_val)
+        silicate = (; rho=rhosolid_eff, rhocp=rhocpsolid_eff, k=k_silicate, share=0.0)
+        solid = _marker_solid_with_metal!(
+            m,
+            tm[m],
+            tkm[m],
+            XWˢm₀[m],
+            F_melt,
+            silicate;
+            phi_dry=phi_dry,
+            pm=pm,
+            Xfe_bulk=Xfe_bulk,
+            Xfem=Xfem,
+            coreformation_active=coreformation_active,
+            metal_partition_cfg=metal_partition_cfg,
+            volatiles_active=volatiles_active,
+            volatiles_cfg=volatiles_cfg,
+            deltaIW_m=deltaIW_m,
+            XH2Om=XH2Om,
+            XCm=XCm,
+            XNm=XNm,
+            XSm=XSm,
+            Xfe_H_m=Xfe_H_m,
+            Xfe_C_m=Xfe_C_m,
+            Xfe_N_m=Xfe_N_m,
+            Xfe_S_m=Xfe_S_m,
+            sulfur_fraction_val=sulfur_fraction_val,
+            metal_density_mode_val=metal_density_mode_val,
+            T_eutectic_val=T_eutectic_val,
+            dT_metal_val=dT_metal_val,
+            rho_metal_val=rho_metal_val,
+            rho_metal_solid_val=rho_metal_solid_val,
+            L_metal_val=L_metal_val,
+            k_metal_val=k_metal_val,
+            rhocp_metal_val=rhocp_metal_val,
+            rhosolidm_val=rhosolidm_val,
+        )
+        rhototalm[m] = total(solid.rho, rhofluidm0, phim[m])
         rhocptotalm[m] = total(
-            rhocpsolid_eff,
+            solid.rhocp,
             compute_rhocpfluidm(
                 tkm[m],
                 mode;
@@ -2011,11 +1975,26 @@ function compute_marker_properties!(
         else
             1.0
         end
-        compute_hr && (hrtotalm[m] = total(hrsolidm[tm[m]] * f_D, hrfluidm[tm[m]], phim[m]))
-        k_solid = compute_ksolidm(tkm[m], mode; ksolidm=ksolidm_val)
+        if compute_hr
+            hr_silicate = hrsolidm[tm[m]] * f_D
+            hr_solid = if hrmetalm === nothing
+                (1.0 - solid.share) * hr_silicate
+            elseif Xfe_bulk === nothing && !coreformation_active
+                # Chondritic share of iron for rock without a metal array
+                phi_fe = chondritic_phi_fe(rhosolidm_val[tm[m]], rho_metal_val)
+                ((1.0 - phi_fe) * hrsolidm[tm[m]] + phi_fe * hrmetalm[tm[m]]) * f_D
+            else
+                (1.0 - solid.share) * hr_silicate + solid.share * hrmetalm[tm[m]]
+            end
+            hrtotalm[m] = if phi_dry === nothing
+                total(hr_solid, hrfluidm[tm[m]], phim[m])
+            else
+                hr_solid * (1.0 - phi_dry[m])
+            end
+        end
         k_lattice = if phi_dry === nothing
             ktotal(
-                k_solid,
+                solid.k,
                 compute_kfluidm(
                     tkm[m], mode; kfluidm=kfluidm_val, tmfluidphase=tmfluidphase_val
                 ),
@@ -2023,13 +2002,12 @@ function compute_marker_properties!(
             )
         else
             # Dry porous rock (Henke et al. 2012): no pore-fluid term
-            k_porous(k_solid, phi_dry[m])
+            k_porous(solid.k, phi_dry[m])
         end
         ktotalm[m] = k_lattice
         if phi_dry !== nothing
-            rhototalm[m] = rhosolid_eff * (1.0 - phi_dry[m])
-            rhocptotalm[m] = rhocpsolid_eff * (1.0 - phi_dry[m])
-            compute_hr && (hrtotalm[m] = hrsolidm[tm[m]] * (1.0 - phi_dry[m]))
+            rhototalm[m] = solid.rho * (1.0 - phi_dry[m])
+            rhocptotalm[m] = solid.rhocp * (1.0 - phi_dry[m])
         end
         if melting_active && soft_turbulence
             eta_fluid = if F_melt <= F_turb_start_val
@@ -2085,52 +2063,6 @@ function compute_marker_properties!(
                 use_max_with_current=(melting_active && soft_turbulence),
             )
         end
-        _apply_marker_metal_and_porosity!(
-            m,
-            tm[m],
-            tkm[m],
-            F_melt,
-            rhosolidm0,
-            rhosolid_eff,
-            rhocpsolid_eff,
-            compute_hr;
-            rhototalm=rhototalm,
-            rhocptotalm=rhocptotalm,
-            ktotalm=ktotalm,
-            hrtotalm=hrtotalm,
-            hrsolidm=hrsolidm,
-            hrfluidm=hrfluidm,
-            hrmetalm=hrmetalm,
-            phim=phim,
-            phi_dry=phi_dry,
-            pm=pm,
-            Xfe_bulk=Xfe_bulk,
-            Xfem=Xfem,
-            coreformation_active=coreformation_active,
-            metal_partition_cfg=metal_partition_cfg,
-            volatiles_active=volatiles_active,
-            volatiles_cfg=volatiles_cfg,
-            deltaIW_m=deltaIW_m,
-            XH2Om=XH2Om,
-            XCm=XCm,
-            XNm=XNm,
-            XSm=XSm,
-            Xfe_H_m=Xfe_H_m,
-            Xfe_C_m=Xfe_C_m,
-            Xfe_N_m=Xfe_N_m,
-            Xfe_S_m=Xfe_S_m,
-            sulfur_fraction_val=sulfur_fraction_val,
-            metal_density_mode_val=metal_density_mode_val,
-            T_eutectic_val=T_eutectic_val,
-            dT_metal_val=dT_metal_val,
-            rho_metal_val=rho_metal_val,
-            rho_metal_solid_val=rho_metal_solid_val,
-            L_metal_val=L_metal_val,
-            k_metal_val=k_metal_val,
-            rhocp_metal_val=rhocp_metal_val,
-            rhosolidm_val=rhosolidm_val,
-            f_D=f_D,
-        )
         if phase_tracking_cfg !== nothing &&
             phase_tracking_cfg.active &&
             Xmin_troilite_m !== nothing
@@ -4459,7 +4391,7 @@ $(SIGNATURES)
 	- mdis: minimum distance of marker launch anchor points to nearest marker 
 	- mnum: number of marker nearest to marker launch anchor positions
     - s33m: keyword, marker out-of-plane deviatoric stress τ33 [Pa], copied from the source marker when given (default `nothing`)
-    - n_rock_m: keyword, amount of rock of the markers, shared in equal parts between the source marker and the new one when given (default `nothing`)
+    - n_rock_m, v_metal_m: keywords, amount of rock and volume of metal of the markers, shared in equal parts between the source marker and the new one when given (default `nothing`)
 
 # Returns
 
@@ -4525,6 +4457,7 @@ function replenish_markers!(
     hydrothermal_props=nothing,
     water_rock_props=nothing,
     n_rock_m=nothing,
+    v_metal_m=nothing,
 )
     Nym_val, Nxm_val = size(mnum)
     @unpack_coords coords xxm yym dxm dym jmin_m jmax_m imin_m imax_m Nxmc Nymc
@@ -4588,9 +4521,10 @@ function replenish_markers!(
                     if s33m !== nothing
                         push!(s33m, s33m[m])
                     end
-                    if n_rock_m !== nothing
-                        n_rock_m[m] /= 2
-                        push!(n_rock_m, n_rock_m[m])
+                    for amount in (n_rock_m, v_metal_m)
+                        amount === nothing && continue
+                        amount[m] /= 2
+                        push!(amount, amount[m])
                     end
                     push!(etavpm, etavpm[m])
                     push!(phinewm, phinewm[m])
@@ -4755,6 +4689,7 @@ function replenish_markers!(
         Xfe_H_m=Xfe_H_m,
         Xfe_C_m=Xfe_C_m,
         n_rock_m=markers.n_rock_m,
+        v_metal_m=markers.v_metal_m,
         Xfe_N_m=Xfe_N_m,
         Xfe_S_m=Xfe_S_m,
         Xmin_troilite_m=Xmin_troilite_m,
@@ -5539,6 +5474,7 @@ $(SIGNATURES)
 - `n_rock`: amount of rock of the marker [mol of silicate], or per metre of depth [mol/m]
 - `XWsolid`: molar fraction of hydrated silicate [-]
 - `phi`: porosity [-]
+- `v_metal`: volume of the metal of the marker [m^3], or per metre of depth [m^2]
 
 # Returns
 - `Float64`: pore volume [m^3], or per metre of depth [m^2]
@@ -5546,9 +5482,11 @@ $(SIGNATURES)
 # Throws
 - `DomainError`: if `phi` is not in [0, 1)
 """
-@inline function marker_pore_volume(n_rock::Float64, XWsolid::Float64, phi::Float64)
+@inline function marker_pore_volume(
+    n_rock::Float64, XWsolid::Float64, phi::Float64, v_metal::Float64=0.0
+)
     0.0 <= phi < 1.0 || throw(DomainError(phi, "The porosity must be in [0, 1)"))
-    return n_rock * (VDˢ * (1.0 - XWsolid) + VWˢ * XWsolid) * phi / (1.0 - phi)
+    return solid_rock_volume(n_rock, XWsolid, v_metal) * phi / (1.0 - phi)
 end
 
 """
@@ -5558,17 +5496,23 @@ $(SIGNATURES)
 
 The volume is the marker area times the ring length `2r` with spherical flow, or times 1 m of
 depth with planar flow. A marker that has an amount keeps it. A marker at the centre of a sphere
-gets 0, because its ring has no length.
+gets 0, because its ring has no length. The solid is silicate and metal, and the metal share
+sets the metal volume of the same markers.
 
 # Arguments
-- `core`: core marker arrays; `n_rock_m` is updated in place
+- `core`: core marker arrays; `n_rock_m` and `v_metal_m` are updated in place
 - `coords`: grid coordinates
 - `spherical_flow`: `geometry.spherical_flow`
 - `xcenter`, `ycenter`: centre of the body [m]
 - `markers`: indices of the markers to fill, all markers by default
+- `Xfe_bulk`: volume of metal over the volume of metal and dry silicate of the markers [-], or
+  `nothing` for rock without metal
 
 # Returns
 - `nothing`
+
+# Throws
+- `DomainError`: if the metal share of a marker is not in [0, 1]
 """
 function fill_rock_amounts!(
     core::CoreGroup,
@@ -5577,6 +5521,7 @@ function fill_rock_amounts!(
     xcenter::Real,
     ycenter::Real,
     markers=eachindex(core.tm),
+    Xfe_bulk::Union{Nothing,AbstractVector{Float64}}=nothing,
 )
     area = marker_area(coords)
     @inbounds for m in markers
@@ -5586,8 +5531,10 @@ function fill_rock_amounts!(
         else
             1.0
         end
-        X = core.XWsolidm[m]
-        core.n_rock_m[m] = (1.0 - core.phim[m]) * area * depth / (VDˢ * (1.0 - X) + VWˢ * X)
+        a_metal = Xfe_bulk === nothing ? 0.0 : metal_molar_volume(Xfe_bulk[m])
+        n = (1.0 - core.phim[m]) * area * depth
+        n /= solid_rock_volume(1.0, core.XWsolidm[m], a_metal)
+        core.n_rock_m[m], core.v_metal_m[m] = n, n * a_metal
     end
     return nothing
 end
@@ -5601,6 +5548,7 @@ $(SIGNATURES)
 - `n_rock`: amount of rock [mol of silicate], or per metre of depth [mol/m]
 - `XWsolid`: molar fraction of hydrated silicate [-]
 - `phi`: porosity [-]
+- `v_metal`: volume of the metal in the rock [m^3], or per metre of depth [m^2]
 
 # Returns
 - `Float64`: water mass [kg], or per metre of depth [kg/m]
@@ -5608,8 +5556,10 @@ $(SIGNATURES)
 # Throws
 - `DomainError`: if `phi` is not in [0, 1)
 """
-function marker_water_mass(n_rock::Float64, XWsolid::Float64, phi::Float64)::Float64
-    pores = marker_pore_volume(n_rock, XWsolid, phi) / VH₂Oᶠ
+function marker_water_mass(
+    n_rock::Float64, XWsolid::Float64, phi::Float64, v_metal::Float64=0.0
+)::Float64
+    pores = marker_pore_volume(n_rock, XWsolid, phi, v_metal) / VH₂Oᶠ
     return (n_rock * XWsolid + pores) * MH₂O
 end
 
@@ -5636,7 +5586,8 @@ function rock_water_mass(
     @inbounds for m in eachindex(core.tm)
         core.tm[m] < 3 || continue
         n = core.n_rock_m[m]
-        water = n * XWsolidm[m] + marker_pore_volume(n, XWsolidm[m], phim[m]) / VH₂Oᶠ
+        pores = marker_pore_volume(n, XWsolidm[m], phim[m], core.v_metal_m[m])
+        water = n * XWsolidm[m] + pores / VH₂Oᶠ
         # Kahan sum: `rest` is the rounding error of the last addition
         water -= rest
         total = moles + water
@@ -5668,8 +5619,8 @@ function gas_water_mass(
     volume = 0.0
     @inbounds for m in eachindex(core.tm)
         core.tm[m] < 3 && !iszero(gas_m[m]) || continue
-        X = XWsolidm[m]
-        volume += core.n_rock_m[m] * (VDˢ * (1.0 - X) + VWˢ * X) * gas_m[m]
+        solid = solid_rock_volume(core.n_rock_m[m], XWsolidm[m], core.v_metal_m[m])
+        volume += solid * gas_m[m]
     end
     return volume * MH₂O / VH₂Oᶠ
 end
@@ -5687,6 +5638,7 @@ The ice stays in the pores and counts for the smallest porosity.
 - `phi`: porosity [-]
 - `phimin`: smallest porosity [-]
 - `liquid`: melted fraction of the pore water [-], 1 by default
+- `v_metal`: volume of the metal of the marker [m^3], or per metre of depth [m^2]
 
 # Returns
 - `Float64`: pore volume [m^3], or per metre of depth [m^2]
@@ -5695,12 +5647,17 @@ The ice stays in the pores and counts for the smallest porosity.
 - `DomainError`: if a porosity is not in [0, 1) or `liquid` is not in [0, 1]
 """
 @inline function drainable_pore_volume(
-    n_rock::Float64, XWsolid::Float64, phi::Float64, phimin::Float64, liquid::Float64=1.0
+    n_rock::Float64,
+    XWsolid::Float64,
+    phi::Float64,
+    phimin::Float64,
+    liquid::Float64=1.0,
+    v_metal::Float64=0.0,
 )
     0.0 <= liquid <= 1.0 ||
         throw(DomainError(liquid, "The melted fraction must be in [0, 1]"))
-    V_pore = marker_pore_volume(n_rock, XWsolid, phi)
-    V_least = marker_pore_volume(n_rock, XWsolid, phimin)
+    V_pore = marker_pore_volume(n_rock, XWsolid, phi, v_metal)
+    V_least = marker_pore_volume(n_rock, XWsolid, phimin, v_metal)
     return clamp(V_pore - V_least, 0.0, liquid * V_pore)
 end
 
@@ -5784,6 +5741,7 @@ function drainable_pore_fraction!(
         core.phinewm[m],
         phimin,
         liquid_m === nothing ? 1.0 : liquid_m[m],
+        core.v_metal_m[m],
     )
     fill!(vent_pores, 0.0)
     _add_rock_volume_to_nodes!(vent_pores, core, volume, coords)
@@ -5817,7 +5775,9 @@ function pore_water_share!(
     share_m::Vector{Float64},
     coords::GridCoordinates,
 )
-    volume(m) = marker_pore_volume(core.n_rock_m[m], core.XWsolidm[m], core.phinewm[m])
+    volume(m) = marker_pore_volume(
+        core.n_rock_m[m], core.XWsolidm[m], core.phinewm[m], core.v_metal_m[m]
+    )
     pores = zero(share)
     fill!(share, 0.0)
     _add_rock_volume_to_nodes!(pores, core, volume, coords)
@@ -5945,16 +5905,16 @@ function pore_water_loss(
     liquid_m === nothing ||
         length(liquid_m) == length(core.tm) ||
         throw(DimensionMismatch("liquid_m needs 1 value per marker"))
-    n, X, phi = core.n_rock_m, core.XWsolidm, core.phim
+    n, X, phi, metal = core.n_rock_m, core.XWsolidm, core.phim, core.v_metal_m
     liquid(m) = liquid_m === nothing ? 1.0 : liquid_m[m]
     pore, open = zeros(coords.Ny1, coords.Nx1), zeros(coords.Ny1, coords.Nx1)
     _add_rock_volume_to_nodes!(
-        pore, core, m -> marker_pore_volume(n[m], X[m], phi[m]), coords
+        pore, core, m -> marker_pore_volume(n[m], X[m], phi[m], metal[m]), coords
     )
     _add_rock_volume_to_nodes!(
         open,
         core,
-        m -> drainable_pore_volume(n[m], X[m], phi[m], phimin, liquid(m)),
+        m -> drainable_pore_volume(n[m], X[m], phi[m], phimin, liquid(m), metal[m]),
         coords,
     )
     flow, inflow, vent = zero(pore), zero(pore), zero(pore)
@@ -6264,6 +6224,7 @@ $(SIGNATURES)
 - `vent`: share of the pore volume that a vent can drain, which the vents take [-]
 - `liquid`: melted fraction of the pore water [-]
 - `phimin`, `phimax`: limits of the porosity [-]
+- `v_metal`: volume of the metal of the marker [m^3], or per metre of depth [m^2]
 
 # Returns
 - `NTuple{3,Float64}`: porosity [-], pore volume that the vents took and pore volume that the
@@ -6281,15 +6242,16 @@ $(SIGNATURES)
     liquid::Float64;
     phimin::Float64,
     phimax::Float64,
+    v_metal::Float64=0.0,
 )
-    V_pore = marker_pore_volume(n_rock, XWsolid, phi)
-    V_vent = vent * drainable_pore_volume(n_rock, XWsolid, phi, phimin, liquid)
+    V_pore = marker_pore_volume(n_rock, XWsolid, phi, v_metal)
+    V_vent = vent * drainable_pore_volume(n_rock, XWsolid, phi, phimin, liquid, v_metal)
     kept = 1.0 - flow
     V_vent > 0.0 && (kept -= V_vent / V_pore)
     phi_new = kept > 0.0 ? phi * kept / (1.0 - phi + phi * kept) : 0.0
     phi_end = clamp(phi_new, phimin, phimax)
     phimin <= phi_new <= phimax && return phi_end, V_vent, 0.0
-    V_cutoff = marker_pore_volume(n_rock, XWsolid, phi_end) - V_pore * kept
+    V_cutoff = marker_pore_volume(n_rock, XWsolid, phi_end, v_metal) - V_pore * kept
     return phi_end, V_vent, V_cutoff
 end
 
@@ -6334,6 +6296,7 @@ The vents take the water that flows in first, and then the water of the pores.
   without `inflow` the vents take the water of the pores alone
 - `stencil`: row, column and weights of the 4 P nodes around the marker
 - `phimin`, `phimax`: limits of the porosity [-]
+- `v_metal`: volume of the metal of the marker [m^3], or per metre of depth [m^2]
 
 # Returns
 - `NTuple{2,Float64}`: pore volume that the vents took and pore volume that the limits added [m^3],
@@ -6352,15 +6315,24 @@ The vents take the water that flows in first, and then the water of the pores.
     stencil::Tuple;
     phimin::Float64,
     phimax::Float64,
+    v_metal::Float64=0.0,
 )
     i, j, weights = stencil
     share(nodes) = dot4(grid_vector(i, j, nodes), weights)
     liquid_m = get(loss, :liquid_m, nothing)
     liquid = liquid_m === nothing ? 1.0 : liquid_m[m]
     inflow = haskey(loss, :inflow) ? share(loss.inflow) : 0.0
-    V_inflow = inflow * marker_pore_volume(n_rock, XWsolid, phim[m])
+    V_inflow = inflow * marker_pore_volume(n_rock, XWsolid, phim[m], v_metal)
     phim[m], V_vent, V_cutoff = _drained_porosity(
-        n_rock, XWsolid, phim[m], share(loss.flow), share(loss.vent), liquid; phimin, phimax
+        n_rock,
+        XWsolid,
+        phim[m],
+        share(loss.flow),
+        share(loss.vent),
+        liquid;
+        phimin,
+        phimax,
+        v_metal,
     )
     V_flow = min(V_vent, V_inflow)
     water.vented_own_m[m], water.vented_flow_m[m] = V_vent - V_flow, V_flow
@@ -6405,6 +6377,7 @@ and keeps its rock, so its porosity goes from `phi` to `phi (1 - f) / (1 - phi f
 - `w3d_m`: Optional precomputed out-of-plane spherical integration lengths [m]
 - `pore_loss`: Result of `pore_water_loss` for this step, or `nothing` to leave the porosity as it is
 - `n_rock_m`: Marker amount of rock (required with `pore_loss`)
+- `v_metal_m`: Marker volume of metal [m³, or m² per metre of depth], or `nothing` without metal
 - `XWsolidm`: Marker molar fraction of hydrated silicate [-] (required with `pore_loss`)
 - `spherical_flow`: Whether `n_rock_m` is an amount per ring (else per metre of depth)
 - `transfer_log_mode`: Transfer logging mode (`:full`, `:summary`, or `:none`; standalone default is `:full` for direct callers, while `vent_and_degas!` passes `cfg.output.transfer_log_mode`)
@@ -6446,6 +6419,7 @@ function advance_marker_thermo_porosity_venting!(
     Xfe_bulk::Union{Nothing,AbstractVector{Float64}}=nothing,
     pore_loss::Union{Nothing,NamedTuple}=nothing,
     n_rock_m::Union{Nothing,AbstractVector{Float64}}=nothing,
+    v_metal_m::Union{Nothing,AbstractVector{Float64}}=nothing,
     XWsolidm::Union{Nothing,AbstractVector{Float64}}=nothing,
     spherical_flow::Bool=true,
     transfer_log_mode::Symbol=:full,
@@ -6556,6 +6530,7 @@ function advance_marker_thermo_porosity_venting!(
                         (i, j, weights);
                         phimin=phimin_val,
                         phimax=phimax_val,
+                        v_metal=v_metal_m === nothing ? 0.0 : v_metal_m[m],
                     )
                     th_cutoff[tid] += V_cutoff
                     if V_vent > 0.0

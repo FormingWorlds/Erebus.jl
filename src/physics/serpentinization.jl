@@ -330,6 +330,7 @@ $(SIGNATURES)
 - `VH2O`: Molar volume of pore water or ice [m^3/mol].
 - `eps_comp`: Composition boundary buffer [-].
 - `phi_min`: Smallest porosity of the pore flow [-].
+- `a_metal`: Volume of the metal that comes with 1 mole of silicate [m^3/mol].
 
 # Returns
 - `XW_max`: Maximum wet solid molar fraction leaving residual porosity `phi_min` [-].
@@ -342,11 +343,12 @@ $(SIGNATURES)
     VH2O::Float64,
     eps_comp::Float64;
     phi_min::Float64=phimin,
+    a_metal::Float64=0.0,
 )
     phi_m <= phi_min && return XW0_cl
     r0_wd = XH2Ot / XDt
     xi_min = phi_min / (1.0 - phi_min)
-    XW_lim = (r0_wd * VH2O - xi_min * VDˢ) / (VH2O + xi_min * (VWˢ - VDˢ))
+    XW_lim = (r0_wd * VH2O - xi_min * (VDˢ + a_metal)) / (VH2O + xi_min * (VWˢ - VDˢ))
     return clamp(XW_lim, XW0_cl, 1.0 - eps_comp)
 end
 
@@ -446,6 +448,8 @@ $(SIGNATURES)
 - `rho_ice_f`: Frozen pore-ice density below `T_melt` [kg/m^3].
 - `VH2O_ice`: Molar volume of frozen pore ice below `T_melt` [m^3/mol].
 - `phi_min`, `phi_max`: Porosity limits of the pore flow [-].
+- `a_metal`: Volume of the metal that comes with 1 mole of silicate [m^3/mol]; it does not react.
+- `rho_metal`: Density of the metal [kg/m^3].
 
 # Returns
 - `nothing`
@@ -480,7 +484,11 @@ $(SIGNATURES)
     VH2O_ice::Float64,
     phi_min::Float64,
     phi_max::Float64,
+    a_metal::Float64=0.0,
+    rho_metal::Float64=0.0,
 )::Nothing
+    # Volumes of dry and hydrated silicate and mass of the solid per mole of silicate, with metal
+    V_dry, V_wet, M_metal = VDˢ + a_metal, VWˢ + a_metal, a_metal * rho_metal
     if !(0.0 <= XWˢm₀[m] <= 1.0)
         throw(
             DomainError(XWˢm₀[m], "Marker wet solid fraction must be in [0, 1] and non-NaN")
@@ -515,7 +523,7 @@ $(SIGNATURES)
             dtr_eq = compute_Δtreaction(
                 tknm, phim[m], react_cfg.dehydration_mode; cfg=react_cfg, is_hydration=false
             )
-            n_D0 = (1.0 - phim[m]) / (VDˢ * (1.0 - XW₀) + VWˢ * XW₀)
+            n_D0 = (1.0 - phim[m]) / (V_dry * (1.0 - XW₀) + V_wet * XW₀)
             c_eq = _marker_reaction_heat_capacity(
                 tknm,
                 pfnm,
@@ -543,12 +551,12 @@ $(SIGNATURES)
         compute_Δtreaction(tknm, phim[m], mode; cfg=react_cfg, is_hydration=is_hydration)
     end
 
-    Vˢ₀ = XW₀ * VWˢ + (1.0 - XW₀) * VDˢ
+    Vˢ₀ = XW₀ * V_wet + (1.0 - XW₀) * V_dry
     Xᶠ₀ = phim[m] * Vˢ₀ / ((1.0 - phim[m]) * VH₂O + phim[m] * Vˢ₀)
     Xˢ₀ = 1.0 - Xᶠ₀
     XH₂Oᵗ = (XW₀ * Xˢ₀ + Xᶠ₀) / (1.0 + XW₀ * Xˢ₀)
     XDᵗ = 1.0 - XH₂Oᵗ
-    ρˢ₀ = (MD + MH₂O * XW₀) / Vˢ₀
+    ρˢ₀ = (MD + MH₂O * XW₀ + M_metal) / Vˢ₀
 
     XW_raw = if skip_rx
         XWˢm₀_cl
@@ -561,7 +569,7 @@ $(SIGNATURES)
     end
 
     XW_max = _max_hydration_wet_fraction(
-        XWˢm₀_cl, XH₂Oᵗ, XDᵗ, phim[m], VH₂O, eps_comp; phi_min=phi_min
+        XWˢm₀_cl, XH₂Oᵗ, XDᵗ, phim[m], VH₂O, eps_comp; phi_min=phi_min, a_metal=a_metal
     )
     XWˢm₁ = clamp(XW_raw, eps_comp, ifelse(XW_raw > XWˢm₀_cl, XW_max, 1.0 - eps_comp))
 
@@ -601,10 +609,10 @@ $(SIGNATURES)
             phinewm[m] = phim[m]
             return nothing
         end
-        ϕ₁ = Xᶠ₁ * VH₂O / (Xᶠ₁ * VH₂O + Xˢ₁ * (XWˢm₁_star * VWˢ + XDˢm₁_star * VDˢ))
+        ϕ₁ = Xᶠ₁ * VH₂O / (Xᶠ₁ * VH₂O + Xˢ₁ * (XWˢm₁_star * V_wet + XDˢm₁_star * V_dry))
         ϕ_new = clamp(ϕ₁, phi_min, phi_max)
-        Vˢ₁ = VDˢ * XDˢm₁_star + VWˢ * XWˢm₁_star
-        ρˢ₁ = (MD + MH₂O * XWˢm₁_star) / Vˢ₁
+        Vˢ₁ = V_dry * XDˢm₁_star + V_wet * XWˢm₁_star
+        ρˢ₁ = (MD + MH₂O * XWˢm₁_star + M_metal) / Vˢ₁
         RV = (ρˢ₁ * (1.0 - ϕ_new) + ρᶠ₀ * ϕ_new) / (ρˢ₀ * (1.0 - phim[m]) + ρᶠ₀ * phim[m])
         Γmass = (ρˢ₀ * RV * (1.0 - phim[m]) - ρˢ₁ * (1.0 - ϕ_new)) / Δt
         # The silicate of the marker stays, so its minerals change their volume by Vˢ₁ / Vˢ₀
@@ -631,7 +639,7 @@ $(SIGNATURES)
             interpolate_add_to_grid!(i, j, weights, ΔQmᶠ, DQPFSUM)
         end
         if CRXNSUM !== nothing && !skip_rx
-            n_D1 = (1.0 - ϕ_new) / (VDˢ * XDˢm₁_star + VWˢ * XWˢm₁_star)
+            n_D1 = (1.0 - ϕ_new) / Vˢ₁
             c_rxn_m = _marker_reaction_heat_capacity(
                 tknm,
                 pfnm,
@@ -662,7 +670,8 @@ new marker counts half, so the sum over both stays the same.
 
 # Arguments
 - `m`: rock marker index
-- `ctx`: NamedTuple with `n_rock_m` (amount of rock [mol], or per metre of depth [mol/m]), the
+- `ctx`: NamedTuple with `n_rock_m` (amount of rock [mol], or per metre of depth [mol/m]),
+  `v_metal_m` (volume of metal [m^3], or [m^2]; `nothing` without metal), the
   start composition `XW0`, the start porosity `phim`, the marker area `area` [m^2] and the ring
   lengths `w3d_m` [m], or `nothing` for a depth of 1 m
 
@@ -673,8 +682,8 @@ new marker counts half, so the sum over both stays the same.
     ctx.n_rock_m === nothing && return 1.0
     depth = ctx.w3d_m === nothing ? 1.0 : ctx.w3d_m[m]
     depth > 0.0 || return 1.0
-    X = ctx.XW0[m]
-    solid = ctx.n_rock_m[m] * (VDˢ * (1.0 - X) + VWˢ * X)
+    v_metal = ctx.v_metal_m === nothing ? 0.0 : ctx.v_metal_m[m]
+    solid = solid_rock_volume(ctx.n_rock_m[m], ctx.XW0[m], v_metal)
     return solid / ((1.0 - ctx.phim[m]) * ctx.area * depth)
 end
 
@@ -744,6 +753,12 @@ $(SIGNATURES)
                 VH2O_ice=ctx.VH2O_ice,
                 phi_min=ctx.phi_min,
                 phi_max=ctx.phi_max,
+                a_metal=if ctx.Xfe_bulk === nothing
+                    0.0
+                else
+                    metal_molar_volume(ctx.Xfe_bulk[m])
+                end,
+                rho_metal=ctx.rho_metal,
             )
         end
     end
@@ -852,6 +867,9 @@ $(SIGNATURES)
 - `dT_ice`: Pore-ice melting interval width [K].
 - `phimin`, `phimax`: Porosity limits of the pore flow [-] (simulation steps pass those of `cfg.poroelasticity`).
 - `n_rock_m`: Optional amount of rock of the markers [mol, or mol/m]; the sources of a marker then count with its volume.
+- `v_metal_m`: Optional volume of metal of the markers [m^3, or m^2], needed with `n_rock_m` and metal.
+- `Xfe_bulk`: Optional metal share of the dry solid of the markers [-]; the metal does not react.
+- `rho_metal`: Density of the solid metal [kg/m^3].
 - `w3d_m`: Optional ring lengths of the markers [m] with spherical flow, or `nothing` for a depth of 1 m.
 - `p2m_workspace`: Optional `P2MTiledWorkspace` for 4-color tiled scatter, or `nothing`.
 
@@ -896,6 +914,9 @@ function perform_thermochemical_reaction!(
     phimin::Real=Erebus.phimin,
     phimax::Real=Erebus.phimax,
     n_rock_m=nothing,
+    v_metal_m=nothing,
+    Xfe_bulk=nothing,
+    rho_metal::Real=5700.0,
     w3d_m=nothing,
     p2m_workspace=nothing,
 )
@@ -977,6 +998,9 @@ function perform_thermochemical_reaction!(
         phi_min=Float64(phimin),
         phi_max=Float64(phimax),
         n_rock_m,
+        v_metal_m,
+        Xfe_bulk,
+        rho_metal=Float64(rho_metal),
         w3d_m,
         area=marker_area(coords),
     )

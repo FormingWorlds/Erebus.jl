@@ -138,7 +138,7 @@ end
     phi0 = pores / (1.0 + pores)
     r = RMV.react_parcel(0.2, 0.0, phi0, 400.0; dt=1.0e14)
     bound = dry.n * r.X * RMV.M_WATER
-    @test r.X > 0.999
+    @test isapprox(r.X, 1.0; atol=1.0e-3)
     @test isapprox(bound / r.X, 396.33; atol=0.01)
     V1 = RMV.parts(0.2, r.X, 0.0).solid + pores - dry.n * r.X * RMV.V_WATER
     @test isapprox(-r.water * V1 * 1000.0, bound; rtol=1.0e-10)
@@ -183,7 +183,8 @@ end
         heat = sum(C, (T[1:(end - 1)] .+ T[2:end]) ./ 2) * step(T) - cold * (T[end] - T[1])
         p = RMV.parts(x, 0.0, phi)
         @test isapprox(heat * p.total, x * RMV.RHO_METAL * L; rtol=2.0e-5)
-        @test cold > 0.0 && heat > 1.0e7
+        # The heat stands in the solid without pores, where 1 m^3 holds 0.2 m^3 of metal
+        phi < 0.1 && @test isapprox(heat, 0.2 * 5700.0 * 2.7e5; rtol=1.0e-4)
     end
 end
 

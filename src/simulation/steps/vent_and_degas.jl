@@ -172,6 +172,7 @@ function vent_and_degas!(
         Xfe_bulk=Xfe_bulk,
         pore_loss=pore_loss,
         n_rock_m=markers.core.n_rock_m,
+        v_metal_m=markers.core.v_metal_m,
         XWsolidm=XWsolidm,
         spherical_flow=cfg.geometry.spherical_flow,
         transfer_log_mode=cfg.output.transfer_log_mode,
@@ -186,7 +187,7 @@ function vent_and_degas!(
         cfg,
         ice;
         T_disk=T_amb,
-        Xfe_bulk=counts_metal ? Xfe_bulk : nothing,
+        Xfe_bulk=Xfe_bulk,
     )
     append!(transfer_log, marker_results.records)
     pore_water && _count_moved_water!(acc, markers.core, pore_loss, marker_results.V_cutoff)
@@ -371,7 +372,7 @@ No marker cools below the temperature of the disk; heat that would cool it furth
 
 # Keywords
 - `T_disk`: temperature of the disk around the body [K]
-- `Xfe_bulk`: metal in the volume of each marker [-], or `nothing` for rock without metal
+- `Xfe_bulk`: metal share of the dry solid of each marker [-], or `nothing` for rock without metal
 
 # Returns
 - `nothing`
@@ -412,14 +413,17 @@ function _melt_vented_ice!(
             V_ice += replaced[m] * share(inflow_ice) / share(inflow)
         end
         V_ice <= 0.0 && continue
-        volume = core.n_rock_m[m] * (VDˢ * (1.0 - X) + VWˢ * X) / (1.0 - phi)
+        volume = solid_rock_volume(core.n_rock_m[m], X, core.v_metal_m[m]) / (1.0 - phi)
         # Heat capacity of the rock and the water that stay
-        capacity = total(cfg.materials.rhocpsolidm[core.tm[m]], fluid_capacity(T), phi)
+        rhocp_solid = cfg.materials.rhocpsolidm[core.tm[m]]
         if Xfe_bulk !== nothing
-            capacity = metal_blended_heat_capacity(
-                capacity, cfg.coreformation.rhocp_metal, Xfe_bulk[m]
+            rhocp_solid = metal_blended_heat_capacity(
+                rhocp_solid,
+                cfg.coreformation.rhocp_metal,
+                present_metal_share(Xfe_bulk[m], X),
             )
         end
+        capacity = total(rhocp_solid, fluid_capacity(T), phi)
         # Heat of fusion per volume of the marker over its heat capacity [K]
         T_latent = ice.heat * phi / capacity
         T_melt = ice.heat * V_ice / (volume * capacity)
@@ -605,13 +609,14 @@ function _reaction_cutoff(
     @inbounds for m in eachindex(core.tm)
         core.tm[m] < 3 || continue
         n, X0, X1 = core.n_rock_m[m], core.XWsolidm0[m], core.XWsolidm[m]
+        v_metal = core.v_metal_m[m]
         X1 == X0 && phi1[m] == phi0[m] && continue
-        V_free = marker_pore_volume(n, X0, phi0[m]) + n * (X0 - X1) * VH₂Oᶠ
+        V_free = marker_pore_volume(n, X0, phi0[m], v_metal) + n * (X0 - X1) * VH₂Oᶠ
         V_free < -1.001e-4 * n * VH₂Oᶠ && error(
             "water budget: the reaction of marker $m bound more water than its pores held",
         )
-        V_least = marker_pore_volume(n, X1, limits.phimin)
-        V_most = marker_pore_volume(n, X1, limits.phimax)
+        V_least = marker_pore_volume(n, X1, limits.phimin, v_metal)
+        V_most = marker_pore_volume(n, X1, limits.phimax, v_metal)
         volume += clamp(V_free, V_least, V_most) - V_free
     end
     return volume * MH₂O / VH₂Oᶠ
