@@ -5540,6 +5540,117 @@ function fill_rock_amounts!(
 end
 
 """
+Volume of the dry solid of each rock marker over the area of a marker.
+
+$(SIGNATURES)
+
+It weights the metal that moves: silicate and metal fill the solid, and the pores hold neither.
+With `spherical_metric` it counts the ring of the marker, also where the water flows in the plane.
+
+# Arguments
+- `core`: core marker arrays
+- `coords`: grid coordinates
+- `spherical_metric`, `spherical_flow`: options of the geometry section
+
+# Returns
+- `Vector{Float64}`: depth [m], or a share of 1 m of depth with a planar metric; 0 for air
+"""
+function dry_solid_depths(
+    core::CoreGroup, coords::GridCoordinates; spherical_metric::Bool, spherical_flow::Bool
+)::Vector{Float64}
+    area = marker_area(coords)
+    ring = spherical_metric && !spherical_flow
+    return map(eachindex(core.tm)) do m
+        core.tm[m] < 3 || return 0.0
+        solid = core.n_rock_m[m] * VDˢ + core.v_metal_m[m]
+        return solid / area * (ring ? core.w3d_m[m] : 1.0)
+    end
+end
+
+"""
+Whether a marker must trade silicate for metal, or bound water with other markers.
+
+$(SIGNATURES)
+
+# Arguments
+- `core`: core marker arrays
+- `m`: marker index
+- `x`: new volume of metal over the volume of metal and dry silicate [-]
+- `XWsolidm_new`: new hydrated fraction of the markers [-], or `nothing`
+
+# Returns
+- `Bool`: `false` for air, and for rock whose amounts agree with `x` up to rounding
+"""
+@inline function _trades_rock(core::CoreGroup, m::Int, x::Float64, XWsolidm_new)::Bool
+    core.tm[m] < 3 || return false
+    dry = core.n_rock_m[m] * VDˢ + core.v_metal_m[m]
+    abs(min(x, METAL_SHARE_MAX) * dry - core.v_metal_m[m]) > 1.0e-14 * dry && return true
+    return XWsolidm_new !== nothing && !isequal(XWsolidm_new[m], core.XWsolidm[m])
+end
+
+"""
+Give the markers the amounts of silicate and metal that belong to their new metal share.
+
+$(SIGNATURES)
+
+Metal takes the place of the same volume of dry silicate, so the volume of the dry solid stays.
+The pore water and the bound water stay too. Where the metal formed in the marker, the silicate
+that stays binds the water of the silicate that left, up to its limit, and the rest goes to the
+pores. Where metal and silicate moved between markers, the bound water moved with the silicate
+and `XWsolidm_new` holds it.
+
+# Arguments
+- `core`: core marker arrays; `n_rock_m`, `v_metal_m`, `XWsolidm`, `XWsolidm0`, `phim` and
+  `phinewm` change in place. Metal that moved starts from the rock after the reaction (`XWsolidm`,
+  `phinewm`), metal that formed from the rock at the start of the step (`XWsolidm0`, `phim`)
+- `Xfe_bulk`: new volume of metal over the volume of metal and dry silicate [-]
+- `XWsolidm_new`: hydrated fraction after metal and silicate moved between markers [-], or
+  `nothing` where the metal formed in place
+
+# Returns
+- `nothing`
+
+# Throws
+- `DomainError`: if a metal share is not in [0, 1] or a porosity is not in [0, 1)
+"""
+function trade_silicate_for_metal!(
+    core::CoreGroup,
+    Xfe_bulk::AbstractVector{Float64},
+    XWsolidm_new::Union{Nothing,AbstractVector{Float64}}=nothing,
+)::Nothing
+    moved = XWsolidm_new !== nothing
+    @inbounds for m in eachindex(core.tm)
+        x = Xfe_bulk[m]
+        core.tm[m] >= 3 ||
+            0.0 <= x <= 1.0 ||
+            throw(DomainError(x, "The metal share must be in [0, 1]"))
+        _trades_rock(core, m, x, XWsolidm_new) || continue
+        n, v = core.n_rock_m[m], core.v_metal_m[m]
+        dry = n * VDˢ + v
+        v_new = min(x, METAL_SHARE_MAX) * dry
+        n_new = (dry - v_new) / VDˢ
+        X, phi = if moved
+            (core.XWsolidm[m], core.phinewm[m])
+        else
+            (core.XWsolidm0[m], core.phim[m])
+        end
+        pores = marker_pore_volume(n, X, phi, v)
+        if moved
+            X_new = XWsolidm_new[m]
+        else
+            bound = X * n / n_new
+            X_new = min(bound, 1.0)
+            pores += (bound - X_new) * n_new * VH₂Oᶠ
+        end
+        phi_new = pores / (pores + solid_rock_volume(n_new, X_new, v_new))
+        core.n_rock_m[m], core.v_metal_m[m] = n_new, v_new
+        core.XWsolidm0[m] = core.XWsolidm[m] = X_new
+        core.phim[m] = core.phinewm[m] = phi_new
+    end
+    return nothing
+end
+
+"""
 Mass of the bound water and the pore water of an amount of rock.
 
 $(SIGNATURES)
@@ -5575,15 +5686,19 @@ water in 1 step is compared with 1e-10 of this sum.
 - `core`: core marker arrays
 - `XWsolidm`: molar fraction of hydrated silicate of the markers [-]
 - `phim`: porosity of the markers [-]
+- `markers`: indices of the markers of the sum, all markers by default
 
 # Returns
 - `Float64`: water mass [kg], or per metre of depth [kg/m] with planar flow
 """
 function rock_water_mass(
-    core::CoreGroup, XWsolidm::AbstractVector{Float64}, phim::AbstractVector{Float64}
+    core::CoreGroup,
+    XWsolidm::AbstractVector{Float64},
+    phim::AbstractVector{Float64};
+    markers=eachindex(core.tm),
 )
     moles = rest = 0.0
-    @inbounds for m in eachindex(core.tm)
+    @inbounds for m in markers
         core.tm[m] < 3 || continue
         n = core.n_rock_m[m]
         pores = marker_pore_volume(n, XWsolidm[m], phim[m], core.v_metal_m[m])

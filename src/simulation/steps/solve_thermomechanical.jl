@@ -337,7 +337,12 @@ function _prepare_outer_thermomechanical_pass!(
     step_did_skip::Bool=false,
     will_save_snapshot::Bool=false,
 )
-    titer > 1 && _restore_step_start_redox!(state, cfg, ws)
+    if titer > 1
+        _restore_step_start_redox!(state, cfg, ws)
+        _restore_rock_before_exchange!(state, cfg, ws)
+    else
+        ws.rock_before.taken = false
+    end
     _step_thermochemical_reaction!(state, coords, cfg, ws, titer; dt_prev=dt_rx)
     if DHP_pyro !== nothing && size(DHP_pyro) == size(state.grids.DHP)
         state.grids.DHP .+= DHP_pyro

@@ -591,6 +591,7 @@ pores held only by its smallest hydrated fraction of 1e-4.
 - `phi0`: porosity of the markers before the reaction [-]
 - `phi1`: porosity of the markers after the reaction [-]
 - `limits`: configuration with the porosity limits `phimin` and `phimax`
+- `markers`: indices of the markers of the sum, all markers by default
 
 # Returns
 - `Float64`: water mass [kg], or per metre of depth [kg/m] with planar flow
@@ -603,10 +604,11 @@ function _reaction_cutoff(
     core::CoreGroup,
     phi0::AbstractVector{Float64},
     phi1::AbstractVector{Float64},
-    limits::PoroelasticConfig,
+    limits::PoroelasticConfig;
+    markers=eachindex(core.tm),
 )::Float64
     volume = 0.0
-    @inbounds for m in eachindex(core.tm)
+    @inbounds for m in markers
         core.tm[m] < 3 || continue
         n, X0, X1 = core.n_rock_m[m], core.XWsolidm0[m], core.XWsolidm[m]
         v_metal = core.v_metal_m[m]
@@ -620,6 +622,44 @@ function _reaction_cutoff(
         volume += clamp(V_free, V_least, V_most) - V_free
     end
     return volume * MH₂O / VH₂Oᶠ
+end
+
+"""
+Count the reaction of the rock that then trades silicate for metal, and check its water.
+
+$(SIGNATURES)
+
+The trade gives this rock new amounts, from which the reaction of the step cannot be read any
+more. The water sum `now` therefore takes the change of the reaction before the trade.
+
+# Arguments
+- `acc`: simulation accumulators, updated in place
+- `core`: core marker arrays after the reaction and before the trade
+- `cfg`: simulation configuration
+- `traded`: indices of the rock markers that trade
+
+# Returns
+- `nothing`
+
+# Throws
+- `ErrorException`: if the reaction changed the water of the rock
+"""
+function _count_reaction_before_trade!(
+    acc::SimulationAccumulators, core::CoreGroup, cfg::SimulationConfig, traded::Vector{Int}
+)::Nothing
+    wb = acc.water_budget
+    total = rock_water_mass(core, core.XWsolidm0, core.phim)
+    if isnan(wb.now)
+        wb = (; wb..., start=total - wb.new, now=total - wb.new)
+    end
+    change =
+        rock_water_mass(core, core.XWsolidm, core.phinewm; markers=traded) -
+        rock_water_mass(core, core.XWsolidm0, core.phim; markers=traded)
+    limits = cfg.poroelasticity
+    cutoff = _reaction_cutoff(core, core.phim, core.phinewm, limits; markers=traded)
+    _check_water_change(change - cutoff, total, "the reaction")
+    acc.water_budget = (; wb..., now=wb.now + change, cutoff=wb.cutoff + cutoff)
+    return nothing
 end
 
 """

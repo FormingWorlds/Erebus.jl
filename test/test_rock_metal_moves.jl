@@ -38,7 +38,8 @@ end
     a = RMV.amounts(s)
     dry = core.n_rock_m .* RMV.V_DRY .+ core.v_metal_m
     v0, X0 = copy(core.v_metal_m), copy(core.XWsolidm)
-    for _ in 1:2
+    # The heat of the reaction shortens the steps
+    for _ in 1:(reaction ? 5 : 2)
         RMV.body_step!(s, 1000.0 * RMV.YEAR_S)
     end
     b = RMV.amounts(s)

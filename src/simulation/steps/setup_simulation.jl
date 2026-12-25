@@ -585,6 +585,7 @@ function setup_simulation_workspaces(
         zeros(Bool, coords.Ny1, coords.Nx1),
         zeros(Bool, coords.Ny1, coords.Nx1),
         StokesSkipWorkspace(coords),
+        RockBeforeExchange(),
     )
 end
 

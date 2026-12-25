@@ -63,6 +63,9 @@ mutable struct MetalSegregationWorkspace
     v_stokes0_cell::Matrix{Float64}
     v_char_cell::Matrix{Float64}
     T_star_cell::Matrix{Float64}
+    W_geo_cell::Matrix{Float64}
+    M_sil_XW_cell::Matrix{Float64}
+    m_sil_XW::Matrix{Float64}
 
     function MetalSegregationWorkspace(Ny::Integer, Nx::Integer; track_volatiles::Bool=true)
         Ny_val, Nx_val = Int(Ny), Int(Nx)
@@ -116,8 +119,8 @@ mutable struct MetalSegregationWorkspace
             zv(),
             zv(),
             zv(),
-            zvx(),
-            zvy(),
+            zx(),
+            zy(),
             zx(),
             zy(),
             zx(),
@@ -126,6 +129,9 @@ mutable struct MetalSegregationWorkspace
             zc(),
             ones(Float64, Ny_val, Nx_val),
             ones(Float64, Ny_val, Nx_val),
+            zc(),
+            zc(),
+            zc(),
             zc(),
             zc(),
             zc(),
@@ -378,6 +384,30 @@ end
 StokesSkipWorkspace(coords::GridCoordinates) = StokesSkipWorkspace(coords.Ny1, coords.Nx1)
 
 """
+Rock of the markers before metal and silicate trade places, for the next outer iteration.
+
+$(FIELDS)
+"""
+mutable struct RockBeforeExchange
+    "amount of silicate [mol] or [mol/m]"
+    n_rock_m::Vector{Float64}
+    "volume of the metal [m^3] or [m^2]"
+    v_metal_m::Vector{Float64}
+    "hydrated fraction of the silicate after the reaction [-]"
+    XWsolidm::Vector{Float64}
+    "hydrated fraction of the silicate at the start of the step [-]"
+    XWsolidm0::Vector{Float64}
+    "porosity at the start of the step [-]"
+    phim::Vector{Float64}
+    "water sums of the rock ([`zero_water_budget`](@ref))"
+    water_budget::NamedTuple
+    "whether the arrays belong to the present step"
+    taken::Bool
+end
+
+RockBeforeExchange() = RockBeforeExchange((Float64[] for _ in 1:5)..., (;), false)
+
+"""
 Unified container for pre-allocated simulation linear system and marker workspaces.
 
 $(FIELDS)
@@ -436,6 +466,8 @@ mutable struct SimulationWorkspaces
     rock_p_raw::Matrix{Bool}
     rock_halo_p::Matrix{Bool}
     stokes_skip::StokesSkipWorkspace
+    "rock of the markers before the metal moves"
+    rock_before::RockBeforeExchange
 end
 
 """

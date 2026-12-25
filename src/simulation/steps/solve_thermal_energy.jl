@@ -66,6 +66,105 @@ function _restore_segregation_step_start!(
 end
 
 """
+Keep the rock of the markers for the next outer iteration, before metal moves in this one.
+
+$(SIGNATURES)
+
+# Arguments
+- `state`: simulation state after the reaction of this iteration
+- `ws`: simulation workspaces; `rock_before` takes the arrays
+
+# Returns
+- `nothing`
+"""
+function _keep_rock_before_exchange!(
+    state::SimulationState, ws::SimulationWorkspaces
+)::Nothing
+    rock, core = ws.rock_before, state.markers.core
+    for name in (:n_rock_m, :v_metal_m, :XWsolidm, :XWsolidm0, :phim)
+        _sync_step_start_vec!(getfield(rock, name), getfield(core, name))
+    end
+    rock.water_budget = state.accumulators.water_budget
+    rock.taken = true
+    return nothing
+end
+
+"""
+Give the markers back the rock from before the metal moved in the last outer iteration.
+
+$(SIGNATURES)
+
+Each iteration moves the metal from the start of the step again. `XWsolidm` gets the result of
+the last reaction, from which the next one continues.
+
+# Arguments
+- `state`: simulation state, changed in place
+- `cfg`: simulation configuration
+- `ws`: simulation workspaces with `rock_before`
+
+# Returns
+- `nothing`
+"""
+function _restore_rock_before_exchange!(
+    state::SimulationState, cfg::SimulationConfig, ws::SimulationWorkspaces
+)::Nothing
+    rock, core = ws.rock_before, state.markers.core
+    rock.taken || return nothing
+    for name in (:n_rock_m, :v_metal_m, :XWsolidm, :XWsolidm0, :phim)
+        copyto!(getfield(core, name), getfield(rock, name))
+    end
+    copyto!(core.phinewm, rock.phim)
+    _sync_step_start_vec!(state.markers.groups.metal.Xfe_bulk, ws.Xfe_bulk_step_start)
+    cfg.reaction.active || _sync_step_start_vec!(ws.phim_step_start, rock.phim)
+    state.accumulators.water_budget = rock.water_budget
+    return nothing
+end
+
+"""
+Give the markers that metal left or reached their new amounts, and count their water.
+
+$(SIGNATURES)
+
+Planar water flow counts the water of a marker per metre of depth, but with a spherical metric
+the metal moves between rings of different length. The sum per metre then changes, and the change
+counts as new water of the step.
+
+# Arguments
+- `state`: simulation state after the metal moved
+- `cfg`: simulation configuration
+- `ws`: simulation workspaces
+- `XWsolidm_new`: hydrated fraction of the silicate after it moved [-]
+
+# Returns
+- `nothing`
+
+# Throws
+- `ErrorException`: if the reaction of these markers did not keep their water
+"""
+function _trade_moved_metal!(
+    state::SimulationState,
+    cfg::SimulationConfig,
+    ws::SimulationWorkspaces,
+    XWsolidm_new::Vector{Float64},
+)::Nothing
+    core, acc = state.markers.core, state.accumulators
+    Xfe_bulk = state.markers.groups.metal.Xfe_bulk
+    traded = filter(
+        m -> _trades_rock(core, m, Xfe_bulk[m], XWsolidm_new), eachindex(core.tm)
+    )
+    _count_reaction_before_trade!(acc, core, cfg, traded)
+    water() = rock_water_mass(core, core.XWsolidm, core.phinewm; markers=traded)
+    before = water()
+    trade_silicate_for_metal!(core, Xfe_bulk, XWsolidm_new)
+    if cfg.geometry.spherical_metric && !cfg.geometry.spherical_flow
+        wb = acc.water_budget
+        acc.water_budget = (; wb..., new=wb.new + water() - before)
+    end
+    cfg.reaction.active || _sync_step_start_vec!(ws.phim_step_start, core.phim)
+    return nothing
+end
+
+"""
 Whether the melt segregation lets the gas that leaves the silicate melt into the pores.
 
 $(SIGNATURES)
@@ -604,6 +703,9 @@ function solve_thermal_energy!(
         vols = has_vols ? state.markers.groups.volatiles : nothing
         has_redox = cfg.redox.active && haskey(state.markers.groups, :redox)
         nC_gr = has_redox ? state.markers.groups.redox.nC_graphite_m : nothing
+        _keep_rock_before_exchange!(state, ws)
+        XWsolidm_new = copy(core.XWsolidm)
+        geo = cfg.geometry
 
         seg_res = apply_metal_segregation!(
             core.xm,
@@ -655,8 +757,13 @@ function solve_thermal_energy!(
             spherical_metric=cfg.geometry.spherical_metric,
             w3d_m=core.w3d_m,
             phi_dry=dry_porosity(state.markers),
+            solid_depth_m=dry_solid_depths(
+                core, coords; geo.spherical_metric, geo.spherical_flow
+            ),
+            XWsolidm=XWsolidm_new,
             workspace=ws.metal_segregation,
         )
+        seg_res.n_subcycles > 0 && _trade_moved_metal!(state, cfg, ws, XWsolidm_new)
         state.accumulators.max_v_seg_prev = seg_res.max_v_char
     end
 

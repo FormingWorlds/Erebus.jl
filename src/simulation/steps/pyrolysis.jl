@@ -48,6 +48,7 @@ function update_pyrolysis!(
     copyto!(cfg.reaction.active ? core.phim : core.phinewm, phim_target)
     gas = gas_water_mass(core, core.XWsolidm0, gas_m)
     _count_new_water!(state.accumulators, core, water, gas, "gas from organic matter")
+    metal === nothing || trade_silicate_for_metal!(core, metal.Xfe_bulk)
     state.grids.DHP .+= dhp_p
     return dhp_p
 end
