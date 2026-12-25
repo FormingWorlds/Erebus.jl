@@ -226,7 +226,7 @@ const IMV = IceMeltingValidation
         T, lost = one_cell(
             _ -> 270.0, nodes([300.0 273.0; 300.0 273.0]), nodes([280.0 275.0; 280.0 275.0])
         )
-        @test latent / 2 > 9.0
+        @test isapprox(latent, 23.5; atol=0.05)
         @test all(T -> isapprox(T, 270.0 - 9.0 + latent / 2; atol=1.0e-9), T)
         @test abs(lost) < 1.0e-9
 
@@ -504,7 +504,7 @@ end
     @test max(coords.dx / coords.dy, coords.dy / coords.dx) > 3.0
     (; xp, yp) = coords
     inside = filter(m -> xp[1] < xm[m] < xp[end] && yp[1] < ym[m] < yp[end], eachindex(xm))
-    @test length(inside) > 100
+    @test length(inside) > length(xm) / 2
     # The 4 nodes surround the marker, and their weights give back its position
     @test all(inside) do m
         i, j, w = Erebus.p_node_weights(core, m, coords)
