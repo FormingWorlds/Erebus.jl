@@ -230,7 +230,7 @@ def plot_shares(load, t: dict):
     ax.set_xlabel("Porosity (%)")
     ax.set_ylabel("Density with water in the pores (kg/m³)")
     ax.set_title("(c) Density of dry silicate and metal")
-    return fig, ["upper left", "upper left", "upper right"]
+    return fig, ["upper left", "upper left", "lower left"]
 
 
 def plot_hydration(load, t: dict):
