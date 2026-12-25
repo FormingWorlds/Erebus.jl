@@ -66,9 +66,7 @@ def panel(ax, t, x, y, points, label, xlabel, ylabel, title):
     ax.set_axisbelow(True)
     for spine in ax.spines.values():
         spine.set_color(t["fg"])
-    legend = ax.legend(facecolor=t["ax"], edgecolor=t["grid"], fontsize=9)
-    for text in legend.get_texts():
-        text.set_color(t["fg"])
+    ax.legend(facecolor=t["ax"], edgecolor=t["grid"], fontsize=9, labelcolor=t["fg"])
 
 
 def figure(data_dir, t):

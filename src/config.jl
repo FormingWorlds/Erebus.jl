@@ -3069,10 +3069,10 @@ Validate the `[boiling]` section and the heat of the reaction with liquid water.
 
 # Throws
 - `ArgumentError`: unknown `boiling.mode`; `reaction.delta_H_liquid` given but not positive
-  and finite. With boiling on also: `reaction.delta_H_liquid` left out or not below
-  `reaction.delta_H`; the lowest pressure of the mode (`boiling.pressure` or
-  `geometry.psurface`) at or above the critical pressure, or so low that water boils before
-  its ice is gone.
+  and finite. With boiling on also: `porosity.model = :henke2012` (dry pores);
+  `reaction.delta_H_liquid` left out or not below `reaction.delta_H`; the lowest pressure of
+  the mode (`boiling.pressure` or `geometry.psurface`) at or above the critical pressure, or
+  so low that water boils before its ice is gone.
 """
 function _validate_boiling_config(cfg::SimulationConfig)
     b = cfg.boiling
@@ -3085,6 +3085,11 @@ function _validate_boiling_config(cfg::SimulationConfig)
     isnan(dH_liquid) || @check_positive_finite dH_liquid "reaction.delta_H_liquid"
     b.mode === :off && return nothing
 
+    cfg.porosity.model === :henke2012 && throw(
+        ArgumentError(
+            "porosity.model = henke2012 requires boiling.mode = \"off\"; its pores hold no water",
+        ),
+    )
     # A key that the file leaves out is NaN and fails here too
     dH_liquid < cfg.reaction.delta_H || throw(
         ArgumentError(
@@ -3097,13 +3102,12 @@ function _validate_boiling_config(cfg::SimulationConfig)
         "geometry.psurface", cfg.geometry.psurface
     end
     T_ice_gone = hydration_temperature_threshold(cfg.thermodynamics)
-    if !(P_TRIPLE_WATER <= p < P_CRITICAL_WATER) || boiling_temperature(p) < T_ice_gone
-        throw(
-            ArgumentError(
-                "$name = $p Pa does not fit boiling water: it must be below the critical pressure ($P_CRITICAL_WATER Pa), and water must boil at or above $T_ice_gone K, where its ice is gone",
-            ),
-        )
-    end
+    p_min = water_vapour_pressure(clamp(T_ice_gone, T_TRIPLE_WATER, T_CRITICAL_WATER))
+    p_min <= p < P_CRITICAL_WATER || throw(
+        ArgumentError(
+            "$name = $p Pa does not fit boiling water: it must be below the critical pressure ($P_CRITICAL_WATER Pa) and at least $p_min Pa, because liquid water needs the triple point pressure and its ice is gone at $T_ice_gone K",
+        ),
+    )
     return nothing
 end
 
@@ -3599,6 +3603,35 @@ end
 end
 
 """
+What a TOML value lacks to fill a field: a number for a number (a single `Float64` also takes
+the text of one, as "1.0e3"), a text for a `Symbol`. In a list or a table each entry counts.
+
+# Arguments
+- `val`: value from the file.
+- `ftype`: type of the field.
+
+# Returns
+- `"a number"` or `"a text"` when `val` or one of its entries is something else, else `nothing`.
+"""
+function _missing_toml_type(val, ftype::Type)::Union{Nothing,String}
+    in_container = ftype <: Union{AbstractArray,AbstractDict}
+    wanted = in_container ? valtype(ftype) : ftype
+    entries = if in_container && val isa Union{AbstractArray,AbstractDict}
+        values(val)
+    else
+        (val,)
+    end
+    if wanted === Symbol
+        return all(x -> x isa Union{AbstractString,Symbol}, entries) ? nothing : "a text"
+    elseif wanted <: Real && wanted !== Bool
+        is_number(x) = x isa Real && !(x isa Bool)
+        is_number(x::AbstractString) = ftype <: AbstractFloat
+        return all(is_number, entries) ? nothing : "a number"
+    end
+    return nothing
+end
+
+"""
 Helper function to convert TOML-parsed dictionary into a typed struct with defaults.
 """
 function _dict_to_struct(::Type{T}, d::Dict{String,Any}, defaults::T) where {T}
@@ -3631,13 +3664,11 @@ function _dict_to_struct(::Type{T}, d::Dict{String,Any}, defaults::T) where {T}
         ftype = fieldtype(T, fname)
         if haskey(d, sname)
             val = d[sname]
-            if val isa Bool && ftype <: Real && ftype !== Bool
-                throw(
-                    ArgumentError(
-                        "Field '$sname' in [$(nameof(T))] needs a number, got $val"
-                    ),
-                )
-            elseif ftype <: SVector
+            need = _missing_toml_type(val, ftype)
+            need === nothing || throw(
+                ArgumentError("Field '$sname' in [$(nameof(T))] needs $need, got $val")
+            )
+            if ftype <: SVector
                 expected_len = length(ftype)
                 if !(val isa AbstractVector) || length(val) != expected_len
                     throw(

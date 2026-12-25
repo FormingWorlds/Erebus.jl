@@ -100,6 +100,7 @@ function run_simulation(
         cfg = rebuild_cli_restart_config(cfg, cli_restart)
     end
 
+    _check_boiling_available(cfg)  # before the log of an earlier run is emptied
     actual_output = isempty(cli_output) ? cfg.output.output_dir : cli_output
     actual_output = endswith(actual_output, "/") ? actual_output : actual_output * "/"
     mkpath(actual_output)

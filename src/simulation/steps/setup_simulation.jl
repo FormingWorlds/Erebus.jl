@@ -604,7 +604,14 @@ end
 """
 Stop a run that asks for boiling of pore water, which the heat and flow solve does not have.
 
-Throws an `ArgumentError` when `boiling.mode` is not `:off` or `reaction.delta_H_liquid` is given.
+# Arguments
+- `cfg`: simulation configuration.
+
+# Returns
+- `nothing`
+
+# Throws
+- `ArgumentError`: `boiling.mode` is not `:off`, or `reaction.delta_H_liquid` is given.
 """
 function _check_boiling_available(cfg::SimulationConfig)::Nothing
     cfg.boiling.mode === :off && isnan(cfg.reaction.delta_H_liquid) && return nothing

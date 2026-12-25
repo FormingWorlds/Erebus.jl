@@ -5,7 +5,16 @@
 Reduced distance `1 - T / T_c` from the critical temperature [-], for a temperature `T` [K] at
 which liquid water and vapour can be in equilibrium (SR1-86, Eq. 10).
 
-Throws a `DomainError` outside `[T_TRIPLE_WATER, T_CRITICAL_WATER]`.
+$(SIGNATURES)
+
+# Arguments
+- `T`: temperature [K].
+
+# Returns
+- `τ`: reduced distance [-], from 0.578 at the triple point to 0 at the critical point.
+
+# Throws
+- `DomainError`: `T` outside `[T_TRIPLE_WATER, T_CRITICAL_WATER]`, or not finite.
 """
 @inline function _saturated_water_tau(T::Real)::Float64
     T_TRIPLE_WATER <= T <= T_CRITICAL_WATER || throw(
@@ -14,13 +23,16 @@ Throws a `DomainError` outside `[T_TRIPLE_WATER, T_CRITICAL_WATER]`.
             "liquid water and vapour are in equilibrium only from $T_TRIPLE_WATER to $T_CRITICAL_WATER K",
         ),
     )
-    return 1.0 - T / T_CRITICAL_WATER
+    return (T_CRITICAL_WATER - T) / T_CRITICAL_WATER  # exact difference near T_c
 end
 
 """
 Vapour pressure of water [Pa] (SR1-86, Eq. 1).
 
 $(SIGNATURES)
+
+[`compute_water_vapor_pressure`](@ref) is the law for ice and water at the surface: it also covers
+ice, but above 273.16 K it falls below this one (by 5 % at 478 K and 31 % at 647 K).
 
 # Arguments
 - `T`: temperature [K], from the triple point (273.16 K) to the critical point (647.096 K).
@@ -138,6 +150,7 @@ pressure (22.064 MPa), where liquid and steam are the same fluid and nothing boi
 $(SIGNATURES)
 
 4 Newton steps in `ln p` invert [`water_vapour_pressure`](@ref) to a relative error in `p` below 1e-13.
+That law gives 611.65707 Pa at 273.16 K, so a pressure between `P_TRIPLE_WATER` and this value gives 273.16 K.
 
 # Arguments
 - `p`: pressure of the steam [Pa], finite and at least the triple point pressure (611.657 Pa).
