@@ -7,8 +7,9 @@ Advance marker thermal state, pore water flow, hydrofracture venting, and magma 
 
 `Fm_step_start` is the melt fraction of the markers at the start of the step [-], and
 `phi_before_melt` their porosity before gas from melt entered the pores [-]. `liquid_m` is the
-melted fraction of their pore water that the vent rate of the step belongs to [-]; without it the
-present temperature of the markers gives it.
+melted fraction of their pore water that the vent rate of the step belongs to [-]. Without it the
+present temperature of the markers gives it, so a caller that has run `diffuse_and_update_markers!`
+must pass it.
 
 # Mutates:
 - `state.markers.groups.porosity` (if `porosity.model = :henke2012`)
@@ -181,7 +182,8 @@ function vent_and_degas!(
     )
     timestep == 1 && _set_first_ice_temperatures!(state, coords, cfg)
     ice = vents_water ? pore_ice_melting(markers, cfg) : nothing
-    ice === nothing || _melt_vented_ice!(markers.core, marker_results.vented_m, ice)
+    ice === nothing ||
+        _melt_vented_ice!(markers.core, marker_results.vented_net_m, cfg, ice, T_amb)
     append!(transfer_log, marker_results.records)
     pore_water && _count_moved_water!(acc, markers.core, pore_loss, marker_results.V_cutoff)
     if haskey(markers.groups, :porosity)
@@ -309,33 +311,49 @@ $(SIGNATURES)
 The temperature of a marker sets the melted fraction `f` of its pore water. At a constant
 temperature the volume `dV` that leaves the pores would take the ice `(1 - f) dV` with it. A
 vent takes liquid water only, so this ice stays: the marker gives the heat of fusion of
-`(1 - f) dV`, cools, and its water and ice again agree with its temperature.
+`(1 - f) dV`, cools, and its water and ice again agree with its temperature. Water that the flow
+replaces in the same step takes no ice, so it does not count.
+
+This follows the thermal solve. A marker that froze in the same step gives back the heat of the
+water that left as liquid, and the limit of the temperature change per step does not include this.
+Rock that freezes cannot get colder than its surroundings, so a marker cools to `T_amb` at most.
 
 # Arguments
 - `core`: core marker arrays after the vents took their water; `tkm` changes
-- `vented_m`: pore volume that each marker gave to the vents [m^3], or [m^2] with planar flow
+- `vented_net_m`: pore volume that each marker gave to the vents and that the flow did not replace
+  [m^3], or [m^2] with planar flow
+- `cfg`: simulation configuration
 - `ice`: result of [`pore_ice_melting`](@ref)
+- `T_amb`: temperature of the surroundings [K]
 
 # Returns
 - `nothing`
 
 # Throws
-- `DomainError`: if the heat of fusion cools a marker to 0 K or below
+- `DomainError`: if the temperature of a marker that gave water is not positive and finite
 """
 function _melt_vented_ice!(
-    core::CoreGroup, vented_m::Vector{Float64}, ice::NamedTuple
+    core::CoreGroup,
+    vented_net_m::Vector{Float64},
+    cfg::SimulationConfig,
+    ice::NamedTuple,
+    T_amb::Float64,
 )::Nothing
-    @inbounds for m in eachindex(vented_m)
-        vented_m[m] > 0.0 || continue
+    fluid_capacity = fluid_heat_capacity(cfg)
+    T_least = min(T_amb, ice.range.tmfluidphase)
+    @inbounds for m in eachindex(vented_net_m)
+        vented_net_m[m] > 0.0 || continue
         T, X, phi = core.tkm[m], core.XWsolidm[m], core.phim[m]
         f = compute_ice_liquid_fraction(T; ice.range...)
         f < 1.0 || continue
         volume = core.n_rock_m[m] * (VDˢ * (1.0 - X) + VWˢ * X) / (1.0 - phi)
+        # Heat capacity of the rock and the water that stay
+        capacity = total(cfg.materials.rhocpsolidm[core.tm[m]], fluid_capacity(T), phi)
         # Heat of fusion per volume of the marker over its heat capacity [K]
-        T_latent = ice.heat * phi / core.rhocptotalm[m]
-        T_melt = ice.heat * (1.0 - f) * vented_m[m] / (volume * core.rhocptotalm[m])
+        T_latent = ice.heat * phi / capacity
+        T_melt = ice.heat * (1.0 - f) * vented_net_m[m] / (volume * capacity)
         core.tkm[m] = compute_ice_enthalpy_temperature(
-            T + T_latent * f - T_melt, T_latent; ice.range...
+            max(T + T_latent * f - T_melt, min(T, T_least)), T_latent; ice.range...
         )
     end
     return nothing

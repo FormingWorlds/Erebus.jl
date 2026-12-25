@@ -142,6 +142,9 @@ Solve 1 step and update the markers of the state `s`; the markers keep their pla
 # Arguments
 - `s`: Result of [`body_state`](@ref).
 - `dt`: Longest time step [s].
+
+# Raises
+- `ErrorException`: If the step does not converge.
 """
 function body_step!(s, dt)::Nothing
     (; state, coords, ws, cfg) = s
@@ -163,11 +166,19 @@ function body_step!(s, dt)::Nothing
         Erebus.solve_gravity!(state, coords, cfg; F_grav=ws.F_grav, RP=ws.RP, SP=ws.SP)
         Erebus.snapshot_step_start_inventories!(ws, state, cfg)
         Erebus.update_step_start_pressures!(state)
-        Erebus.solve_thermomechanical_iterations!(
+        solved = Erebus.solve_thermomechanical_iterations!(
             state, coords, cfg, ws; dt_step_initial=dt
         )
+        solved.plastic_converged && solved.thermochemical_converged ||
+            error("the step at $(state.timesum) s did not converge")
         Erebus.diffuse_and_update_markers!(state, coords, cfg, ws)
-        return Erebus.vent_and_degas!(state, coords, cfg; Fm_step_start=ws.Fm_step_start)
+        return Erebus.vent_and_degas!(
+            state,
+            coords,
+            cfg;
+            Fm_step_start=ws.Fm_step_start,
+            liquid_m=cfg.venting.active ? ws.hydromech.liquid_m : nothing,
+        )
     end
     state.timesum += state.dt
     return nothing
@@ -295,10 +306,6 @@ function vent_step!(s, dt)::Nothing
     core, hm = state.markers.core, ws.hydromech
     state.dt = dt
     core.phinewm .= core.phim
-    for m in eachindex(core.tm)
-        core.tm[m] < 3 || continue
-        core.rhocptotalm[m] = (1.0 - core.phim[m]) * C_SOLID + core.phim[m] * C_WATER
-    end
     Erebus._set_vent_water!(hm, state, coords, cfg)
     Erebus._set_solved_venting_rate!(state, coords, cfg, hm)
     Erebus.vent_and_degas!(

@@ -215,6 +215,8 @@ mutable struct HydromechanicalLSEWorkspace
     vent_pores::Matrix{Float64}
     "Melted fraction of the pore water of the rock around each P node [-]"
     vent_liquid::Matrix{Float64}
+    "Value of `vent_liquid` in the last pressure solve [-]"
+    vent_liquid_solved::Matrix{Float64}
     "Melted fraction of the pore water of each marker at the start of the step [-]"
     liquid_m::Vector{Float64}
     rx_eff::Matrix{Float64}
@@ -246,6 +248,7 @@ mutable struct HydromechanicalLSEWorkspace
             zeros(Float64, Ny1_val, Nx1_val),
             zeros(Float64, Ny1_val, Nx1_val),
             fill(Inf, Ny1_val, Nx1_val),
+            ones(Float64, Ny1_val, Nx1_val),
             ones(Float64, Ny1_val, Nx1_val),
             Float64[],
             zeros(Float64, Ny1_val, Nx1_val),

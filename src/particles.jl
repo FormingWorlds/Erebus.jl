@@ -5732,6 +5732,9 @@ function pore_liquid_fractions!(
     resize!(liquid, length(core.tm))
     @inbounds for m in eachindex(liquid)
         T = core.tkm[m]
+        core.tm[m] >= 3 ||
+            (isfinite(T) && T > 0.0) ||
+            throw(DomainError(T, "The temperature of a rock marker must be positive"))
         liquid[m] = if core.tm[m] >= 3
             1.0
         elseif ice === nothing
@@ -5919,6 +5922,9 @@ A node without pore volume of rock loses nothing.
   `vent` (lost share of the pore volume that a vent can drain [-]), the sums `vented` (to the
   vents) and `to_air` (from nodes with rock to nodes without rock) [m^3], or [m^2] with planar
   flow, and `liquid_m`
+
+# Throws
+- `DimensionMismatch`: if `liquid_m` does not have 1 value per marker
 """
 function pore_water_loss(
     core::CoreGroup,
@@ -5933,6 +5939,9 @@ function pore_water_loss(
     ycenter::Real,
     liquid_m::Union{Nothing,Vector{Float64}}=nothing,
 )
+    liquid_m === nothing ||
+        length(liquid_m) == length(core.tm) ||
+        throw(DimensionMismatch("liquid_m needs 1 value per marker"))
     n, X, phi = core.n_rock_m, core.XWsolidm, core.phim
     liquid(m) = liquid_m === nothing ? 1.0 : liquid_m[m]
     pore, open = zeros(coords.Ny1, coords.Nx1), zeros(coords.Ny1, coords.Nx1)
@@ -6224,8 +6233,9 @@ $(SIGNATURES)
 - `phimin`, `phimax`: limits of the porosity [-]
 
 # Returns
-- `NTuple{3,Float64}`: porosity [-], pore volume that the vents took, and pore volume that the
-  limits added [m^3], or per metre of depth [m^2]
+- `NTuple{4,Float64}`: porosity [-], pore volume that the vents took, pore volume that the limits
+  added, and the part of the vented volume that the flow did not replace [m^3], or per metre of
+  depth [m^2]
 
 # Throws
 - `DomainError`: if a porosity is not in [0, 1) or `liquid` is not in [0, 1]
@@ -6246,8 +6256,10 @@ $(SIGNATURES)
     V_vent > 0.0 && (kept -= V_vent / V_pore)
     phi_new = kept > 0.0 ? phi * kept / (1.0 - phi + phi * kept) : 0.0
     phi_end = clamp(phi_new, phimin, phimax)
-    phimin <= phi_new <= phimax && return phi_end, V_vent, 0.0
-    return phi_end, V_vent, marker_pore_volume(n_rock, XWsolid, phi_end) - V_pore * kept
+    V_net = clamp(V_pore * (1.0 - kept), 0.0, V_vent)
+    phimin <= phi_new <= phimax && return phi_end, V_vent, 0.0, V_net
+    V_cutoff = marker_pore_volume(n_rock, XWsolid, phi_end) - V_pore * kept
+    return phi_end, V_vent, V_cutoff, V_net
 end
 
 """
@@ -6293,7 +6305,7 @@ and keeps its rock, so its porosity goes from `phi` to `phi (1 - f) / (1 - phi f
 - `transfer_log_mode`: Transfer logging mode (`:full`, `:summary`, or `:none`; standalone default is `:full` for direct callers, while `vent_and_degas!` passes `cfg.output.transfer_log_mode`)
 
 # Returns
-- Named tuple with `delta_m_vent` [kg/m], `delta_m_vent_2d` [kg/m], `delta_m_vent_3d` [kg], `vented_vols` NamedTuple or nothing, `records::Vector{TransferRecord}`, `V_cutoff`: pore volume that the limits `phimin` and `phimax` added [m^3], or [m^2] with planar flow, and `vented_m`: pore volume that each marker gave to the vents in the same unit
+- Named tuple with `delta_m_vent` [kg/m], `delta_m_vent_2d` [kg/m], `delta_m_vent_3d` [kg], `vented_vols` NamedTuple or nothing, `records::Vector{TransferRecord}`, `V_cutoff`: pore volume that the limits `phimin` and `phimax` added [m^3], or [m^2] with planar flow, and `vented_net_m`: pore volume that each marker gave to the vents and that the flow did not replace, in the same unit
 
 # Throws
 - `ArgumentError`: If `transfer_log_mode` is not one of `:summary`, `:full`, `:none`, or if
@@ -6347,7 +6359,7 @@ function advance_marker_thermo_porosity_venting!(
         vented_vols=nothing,
         records=TransferRecord[],
         V_cutoff=0.0,
-        vented_m=Float64[],
+        vented_net_m=Float64[],
     )
 
     xp_val = coords.xp
@@ -6382,7 +6394,7 @@ function advance_marker_thermo_porosity_venting!(
     chi = drain_volatiles ? ret_cfg.chi_vent : 0.0
     # The vents take the liquid part of the pore water, all of it without a melted fraction
     liquid_m = pore_loss === nothing ? nothing : get(pore_loss, :liquid_m, nothing)
-    vented_m = zeros(Float64, marknum)
+    vented_net_m = zeros(Float64, marknum)
 
     nthreads = max(Threads.nthreads(), Threads.maxthreadid())
     th_cutoff = zeros(Float64, nthreads)
@@ -6431,7 +6443,7 @@ function advance_marker_thermo_porosity_venting!(
                 tid = Threads.threadid()
 
                 if pore_loss !== nothing
-                    phim[m], V_vent, V_cutoff = _drained_porosity(
+                    phim[m], V_vent, V_cutoff, vented_net_m[m] = _drained_porosity(
                         n_rock_m[m],
                         XWsolidm[m],
                         phim[m],
@@ -6441,7 +6453,6 @@ function advance_marker_thermo_porosity_venting!(
                         phimin=phimin_val,
                         phimax=phimax_val,
                     )
-                    vented_m[m] = V_vent
                     th_cutoff[tid] += V_cutoff
                     if V_vent > 0.0
                         dm_own = rhofluid_val * V_vent
@@ -6681,7 +6692,7 @@ function advance_marker_thermo_porosity_venting!(
         vented_vols=vented_vols,
         records=total_records,
         V_cutoff=sum(th_cutoff),
-        vented_m=vented_m,
+        vented_net_m=vented_net_m,
     )
 end
 

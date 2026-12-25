@@ -4314,7 +4314,7 @@ function _attempt_skipped_stokes_postprocess!(
         res.n_flips_iter == 0 &&
         !any(!iszero, g.YNY) &&
         !any(ws.fractured_cells) &&
-        (!cfg.venting.active || _solved_vent_rate_holds(state, cfg, ws.hydromech))
+        (!cfg.venting.active || _solved_vent_rate_holds(state, coords, cfg, ws.hydromech))
     if !ok
         g.ETA .= g.ETA00
         g.YNY .= g.YNY00
@@ -4613,7 +4613,7 @@ these limits is cut.
 - `state`: simulation state with the solved pressures
 - `coords`: grid coordinates
 - `cfg`: simulation configuration
-- `hm`: hydromechanical workspace with the pressures of the assembly
+- `hm`: hydromechanical workspace with the pressures of the assembly; `vent_liquid_solved` changes
 
 # Returns
 - `Float64`: largest cut of a cell in this step, as a fraction of the cell volume [-]
@@ -4630,6 +4630,7 @@ function _set_solved_venting_rate!(state, coords, cfg, hm)::Float64
         vent_pores=hm.vent_pores,
         vent_liquid=hm.vent_liquid,
     )
+    hm.vent_liquid_solved .= hm.vent_liquid
     phimin = cfg.poroelasticity.phimin
     cut = 0.0
     @inbounds for j in axes(g.S_vent_grid, 2), i in axes(g.S_vent_grid, 1)
@@ -4646,23 +4647,39 @@ Whether a step without a new pressure solve can keep the solved vent rate.
 
 $(SIGNATURES)
 
+The conductance of a vent follows the melted fraction of the pore water of its cell, so a surface
+cell that freezes or thaws needs a new solve. The limit of this change is the one of the flow
+resistance, `solver.stokes_skip_max_dlog_eta`.
+
 # Arguments
 - `state`: simulation state with the vent rate of the last solve
+- `coords`: grid coordinates
 - `cfg`: simulation configuration
-- `hm`: hydromechanical workspace with the pore volume that each cell can give
+- `hm`: hydromechanical workspace with the pore volume that each cell can give, and the melted
+  fraction of the pore water now and in the last solve
 
 # Returns
-- `Bool`: `true` if the sources are within the skip tolerance and no vent takes more than the
-  pore water above `poroelasticity.phimin` in the present time step
+- `Bool`: `true` if the sources are within the skip tolerance, no vent takes more than the
+  pore water above `poroelasticity.phimin` in the present time step, and the melted fraction of
+  each surface cell is close to the one of the last solve
 """
 function _solved_vent_rate_holds(
-    state::SimulationState, cfg::SimulationConfig, hm::HydromechanicalLSEWorkspace
+    state::SimulationState,
+    coords::GridCoordinates,
+    cfg::SimulationConfig,
+    hm::HydromechanicalLSEWorkspace,
 )::Bool
     _reaction_source_within_skip_tol(state, cfg) || return false
-    g, phimin = state.grids, cfg.poroelasticity.phimin
+    g, acc, phimin = state.grids, state.accumulators, cfg.poroelasticity.phimin
+    tol, spacing = cfg.solver.stokes_skip_max_dlog_eta, max(coords.dx, coords.dy)
     return all(CartesianIndices(g.S_vent_grid)) do k
         most = _vent_pore_limit(g.PHI, hm.vent_pores, phimin, k[1], k[2])
-        return g.S_vent_grid[k] * state.dt <= most
+        g.S_vent_grid[k] * state.dt <= most || return false
+        # Only cells within 1 spacing of the surface can have a face to the air
+        r = hypot(coords.xp[k[2]] - acc.xcenter, coords.yp[k[1]] - acc.ycenter)
+        acc.rplanet - spacing < r <= acc.rplanet || return true
+        now, solved = hm.vent_liquid[k], hm.vent_liquid_solved[k]
+        return abs(now - solved) <= tol * max(now, solved)
     end
 end
 
