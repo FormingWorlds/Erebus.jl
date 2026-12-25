@@ -241,7 +241,7 @@ end
         @test load_config("[reaction]\nactive = false").reaction.active === false
     end
 
-    @testset "A run with boiling stops before it writes a file" begin
+    @testset "The setup of a run refuses boiling before it writes output" begin
         mktempdir() do dir
             for toml in (
                 boiling_toml(),
