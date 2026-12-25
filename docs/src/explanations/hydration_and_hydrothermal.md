@@ -34,6 +34,52 @@ At 20 % porosity, melting pore ice absorbs $6.67\times 10^7\;\text{J/m}^3$ regar
 
 **Where this is checked.** `test/test_energy_balance.jl` and [Ice, Hydration & Dehydration](../validation/ice_hydration.md).
 
+### Heat of Fusion Between the Markers and the Grid
+
+Rock markers carry the temperature from one time step to the next, while the grid solves the heat equation.
+The heat of fusion must survive both trips: from the markers to the grid, and back.
+
+A marker stores its temperature only, and its melted fraction follows from this temperature.
+This is not enough at a cell that contains frozen and melted rock.
+The melted fraction at the mean temperature of the cell differs from the mean melted fraction of its markers.
+A transfer of the temperature alone therefore melts or freezes ice without heat, and it does so at each step.
+
+The code moves the enthalpy instead, which is the sensible heat plus the heat of fusion.
+Divided by the heat capacity of the rock, the enthalpy is a temperature:
+
+$$h = T + \Theta f_\mathrm{liq}(T), \qquad \Theta = \frac{\phi \rho_\mathrm{ice} L_f}{\rho c_p}$$
+
+Here $h$ is the enthalpy in K, $\Theta$ is the temperature change in K that the heat of fusion of all pore ice gives to the rock, $\phi$ is the pore volume fraction, and $\rho c_p$ is the volumetric heat capacity of the rock with its pores in $\text{J/(m}^3\text{ K)}$.
+At 20 % porosity and the default heat capacities, $\Theta$ is 23.5 K.
+
+Each $h$ belongs to exactly 1 temperature:
+
+$$T(h) = \begin{cases} h & h \le T_\mathrm{melt} \\ T_\mathrm{melt} + (h - T_\mathrm{melt}) \dfrac{\Delta T_\mathrm{ice}}{\Delta T_\mathrm{ice} + \Theta} & T_\mathrm{melt} < h < T_\mathrm{melt} + \Delta T_\mathrm{ice} + \Theta \\ h - \Theta & h \ge T_\mathrm{melt} + \Delta T_\mathrm{ice} + \Theta \end{cases}$$
+
+A time step uses this formula at 2 places:
+
+1. **From the markers to the grid.** Each cell centre gets the temperature that belongs to the mean enthalpy of its rock markers.
+2. **From the grid to the markers.** Each marker takes the interpolated change of the temperature and of the melted fraction. Its new temperature follows from its new enthalpy.
+
+A marker near the front can receive heat of fusion although its own ice is already melted.
+The formula then turns this heat into sensible heat, so nothing is lost.
+
+A marker whose ice changed cannot cool below its temperature at the start of the step or below its coldest cell centre, whichever is lower.
+The other rock markers of the same cells give the heat that this limit costs.
+The run stops with an error if the heat of all rock markers changes by more than $10^{-10}$ of its value without a source.
+
+!!! details "Functions, first step and fixed surface"
+    - `balance_ice_enthalpy_of_nodes!` does step 1 at the end of `interpolate_markers_to_grid!`, and `_give_ice_heat_to_markers!` does step 2 at the end of `diffuse_and_update_markers!`. Both use `compute_ice_enthalpy_temperature` for $T(h)$.
+    - Cell centres with a fixed temperature (`thermodynamics.surface_temperature = :fixed`) keep it.
+    - In the first step of a run the markers take the temperature and the melted fraction of the grid, not their change.
+    - Runs with `thermodynamics.ice_latent_heat = false` or `porosity.model = :henke2012` skip both steps.
+    - The heat balance counts each marker with its heat capacity, and with its out-of-plane length $2r$ under `geometry.spherical_metric = true`.
+
+**Known limit.** Water that flows, enters the rock or leaves it takes no heat of fusion along.
+The hydration reaction uses the temperature of the grid, so a marker can take up water while its own ice still melts.
+
+**Where this is checked.** `test/test_ice_melting_heat.jl` and [Ice, Hydration & Dehydration](../validation/ice_hydration.md#Melting-front-and-heat-balance-of-rock-with-pore-ice).
+
 ### Temperature-Dependent Pore-Water Viscosity and Thermal Buoyancy
 
 Below 273 K (or below the saline-brine liquidus when `thermodynamics.brine_freezing_active = true`; see [Saline-Brine Freezing-Point Depression](#Saline-Brine-Freezing-Point-Depression-and-Alkaline-Pore-Fluids)), frozen pore ice is assigned a high solid-like viscosity ($10^{12}\;\text{Pa}\cdot\text{s}$) that shuts off Darcy percolation.

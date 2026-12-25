@@ -4,7 +4,7 @@
 
 This page checks how `Erebus.jl` melts pore ice, hydrates dry silicate into serpentine, and dehydrates serpentine back to dry rock.
 Validation here means that we run `Erebus.jl` on cases with an independent calculation or a standalone model, and check that the two agree.
-Every continuous integration (CI) run executes `Erebus.jl` in Cases 1, 3, 4, 5, and 6, plus a live `Nx = 25` water-limited run in Case 2.
+Every continuous integration (CI) run executes `Erebus.jl` in Cases 1, 3, 4, 5, 6, and 8, plus a live `Nx = 25` water-limited run in Case 2.
 Case 2 also checks the recorded `Nx = 65` and `Nx = 129` runs, while Case 7 and one Case 3 control use 1-D alone.
 Without these checks, a run could react frozen ice below $273$ K, inflate hydrated $^{26}$Al heating by $46$ percent, or skip the $273$ K and $773$ K plateaus.
 
@@ -21,7 +21,7 @@ At this temperature half of the rock is hydrated in equilibrium; the breakdown s
 
 ### How the page is laid out
 
-The page presents 7 validation cases, the shared model limits, and the full CI record:
+The page presents 8 validation cases, the shared model limits, and the full CI record:
 
 - Thermal plateaus and reaction shells in a $50$ km planetesimal, against a 1-D model (`Nx = 65` CI case).
 - A finer grid (`Nx = 129`) and water-limited alteration (`ice_hydration_suite` record).
@@ -30,6 +30,7 @@ The page presents 7 validation cases, the shared model limits, and the full CI r
 - Constitutive parity and literal guards of the 1-D model.
 - The water budget of a heated rock body with vents.
 - The 1-D model over planetesimal radius and formation time (4-by-4 table).
+- A melting front, and the heat balance of rock with pore ice.
 - What the model leaves out.
 - All recorded values.
 
@@ -430,6 +431,88 @@ At $t_{form} \le 1.15$ Myr, bodies of $R_p \ge 30$ km dehydrate inner cores of `
     - Tolerance: `atol = 0.05` km on all $16$ pinned $r_{dry}$ values and `r_hyd` endpoints (`9.66`, `98.56` km), `atol = 0.2` K on all $16$ pinned $T_{c,max}$ values, strict monotonicity with $t_{form}$, and enthalpy residual at most `2.0e-3`.
     - Test id: testset "1-D regime sweep across planetesimal radius and formation time" in `test/test_validation_ice_hydration.jl`.
     - Command: `julia --project=. -e 'using Test; include("test/test_validation_ice_hydration.jl")'`.
+
+---
+
+## Melting front and heat balance of rock with pore ice
+
+**Why this check exists.**
+This check fails if the code loses or creates heat of fusion when it moves the temperature between the markers and the grid.
+It also fails if a melting front moves at the wrong speed.
+
+**What it tests.**
+A square box of $40$ km holds rock with $20$ percent of pore ice.
+The left half starts warm and the right half starts cold, so the warm rock melts the ice of the cold rock.
+Heat moves by conduction only: no water flows, and no $^{26}$Al decays.
+Erebus runs the front from $0.1$ to $0.6$ Myr with different numbers of time steps.
+The same run also exists with rock that moves $2.5$ km across the front.
+
+A second set of runs balances the heat in a rock box of $60$ km that $^{26}$Al heats while its ice melts.
+No heat leaves this box, because it holds no air.
+
+These cases have their own parameters:
+
+| Parameter | Value |
+| :--- | :--- |
+| Start temperature of the warm half and of the cold half | $330$ K, $265$ K |
+| Nodes per side of the front, cell size | $65$, $625$ m |
+| Porosity, melting range of the ice | $0.2$, $273$ to $275$ K |
+| Conductivity and heat capacity of the rock with its pores | $5.57$ W/(m K), $2.84 \times 10^6$ J/(m$^3$ K) |
+| Heat of fusion of the pore ice | $6.67 \times 10^7$ J/m$^3$ of rock |
+| Closed box: nodes per side, model time, time steps | $33$, $64$ kyr, $1$, $4$ and $16$ kyr |
+
+**How we know the right answer.**
+The front has an exact solution.
+The temperature depends on $s = x / \sqrt{t}$ alone, where $x$ is the distance from the middle of the box in m and $t$ is the time in s.
+Inside the melting range, the heat of fusion $6.67 \times 10^7$ J/m$^3$ spreads over $2$ K and adds to the heat capacity.
+So there are 3 zones with constant values, and an error function solves the heat equation in each of them.
+The heat flux must be the same on both sides of each zone limit, and this gives the positions of the 2 limits.
+The point at $274$ K moves from $2166$ m to $5306$ m.
+
+The closed box needs no solution, because heat is conserved.
+In each step the rock markers must gain the heat that the solve gave to the grid.
+In the whole run they must keep all heat of the $^{26}$Al decay.
+
+**Why it matters.**
+Melting ice holds the temperature of a young planetesimal near $273$ K for tens of kyr.
+A code that loses heat of fusion at each step melts the ice too early, and this error grows with the number of steps.
+
+```@raw html
+<div class="validation-fig-light">
+```
+![Temperature across the melting front at 0.1 and 0.6 Myr from the exact solution and from Erebus, and the distance of the front to the exact front against the number of time steps.](../assets/validation_ice_melting_light.svg)
+```@raw html
+</div>
+<div class="validation-fig-dark">
+```
+![Temperature across the melting front at 0.1 and 0.6 Myr from the exact solution and from Erebus, and the distance of the front to the exact front against the number of time steps.](../assets/validation_ice_melting_dark.svg)
+```@raw html
+</div>
+```
+
+**How to read the plot.**
+Panel (a) shows the temperature in K against the distance from the middle of the box in km.
+The dashed line is the exact solution at the start, and the solid line is the exact solution at the end.
+The dots are the cells of Erebus at the end, from the run with $80$ steps.
+The orange band is the melting range.
+A pass means that the dots lie on the solid line.
+At the left edge the dots lie up to $1$ K below it, because the box ends there and the exact solution does not.
+Panel (b) shows the distance between the front of Erebus and the exact front in m, against the number of time steps, on 2 logarithmic axes.
+The blue dots are rock at rest, and the green squares are rock that moves across the front.
+A pass means that the points at $20$ and $40$ steps lie below the orange line at $0.15$ of a cell, and that the error falls with more steps.
+At $80$ steps the front of Erebus is $31$ m behind the exact front, which is $0.05$ of a cell.
+
+**Known limit.**
+The front has uniform rock and no water flow, so this case does not test the heat that water carries.
+The error at many steps does not go to $0$, because the grid has a finite cell size.
+
+!!! details "Test details"
+    - Reference: `front_solution` in `benchmarks/validation_ice_melting.jl`. It does not call `Erebus`.
+    - Tolerance of the front: `0.15` of a cell, and an order in time above `0.7` from the runs with $10$, $20$ and $40$ steps.
+    - Tolerance of the closed box: `1.0e-10` of the exchanged heat in each step, `0.01` of the decay heat in the whole run, and `0.05` K between the mean temperatures of the 3 time steps.
+    - The same file tests uneven pores, frozen beside hot rock, rock that stays frozen, a fixed surface temperature, and a run that stops and goes on.
+    - Test id: testset "Rock keeps the heat of its melting ice" in `test/test_ice_melting_heat.jl`.
+    - Command: `julia --project=. -e 'using Test; include("test/test_ice_melting_heat.jl")'`.
 
 ---
 

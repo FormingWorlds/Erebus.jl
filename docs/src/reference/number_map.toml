@@ -3224,3 +3224,18 @@ test_name = "test_water_budget.jl"
 page = "validation/ice_hydration.md"
 number = "1.0e-10"
 test_name = "test_water_budget.jl"
+
+[[entry]]
+page = "validation/ice_hydration.md"
+number = "0.15"
+test_name = "test_ice_melting_heat.jl"
+
+[[entry]]
+page = "validation/ice_hydration.md"
+number = "0.7"
+test_name = "test_ice_melting_heat.jl"
+
+[[entry]]
+page = "validation/ice_hydration.md"
+number = "0.05"
+test_name = "test_ice_melting_heat.jl"
