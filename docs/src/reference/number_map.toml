@@ -3177,7 +3177,7 @@ test_name = "test_aqueous_isotope_evolution.jl"
 
 [[entry]]
 page = "validation/aqueous_isotopes.md"
-number = "2.09"
+number = "1.51"
 test_name = "test_validation_aqueous_isotopes.jl"
 
 [[entry]]
