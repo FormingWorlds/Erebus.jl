@@ -254,6 +254,7 @@ function advance_step_diagnostics!(
         cfg.metal_partition.active
     if (core_diag_active && state.markers.Xfe_bulk !== nothing) &&
         (need_telemetry || should_save_snapshot || cfg.hydrothermal.active)
+        solid_share_m = dry_solid_shares(state.markers, coords; cfg.geometry.spherical_flow)
         core_budgets = compute_core_volatile_budgets(
             state.markers.xm,
             state.markers.ym,
@@ -265,6 +266,7 @@ function advance_step_diagnostics!(
             state.markers.Xfe_S_m,
             length(state.markers);
             coords=coords,
+            solid_share_m=solid_share_m,
             w3d_m=state.markers.w3d_m,
             xcenter=state.accumulators.xcenter,
             ycenter=state.accumulators.ycenter,
@@ -335,6 +337,9 @@ function advance_step_diagnostics!(
                 state.markers.Xfe_N_m,
                 length(state.markers);
                 coords=coords,
+                solid_share_m=dry_solid_shares(
+                    state.markers, coords; cfg.geometry.spherical_flow
+                ),
                 w3d_m=state.markers.w3d_m,
                 cfg=cfg.phase_tracking,
                 xcenter=state.accumulators.xcenter,

@@ -1,6 +1,5 @@
 # Physics module components
 include("physics/materials_metric.jl")
-include("physics/rock_metal.jl")
 include("physics/radioactivity.jl")
 include("physics/serpentinization.jl")
 include("physics/poroelasticity.jl")

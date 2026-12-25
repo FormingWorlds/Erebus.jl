@@ -8,12 +8,11 @@ $(SIGNATURES)
 function update_pyrolysis!(
     state::SimulationState, coords::GridCoordinates, cfg::SimulationConfig
 )::Union{Nothing,Matrix{Float64}}
-    groups = state.markers.groups
+    (; core, groups) = state.markers
     hcnspo_props = get(groups, :hcnspo, nothing)
     if !cfg.refractory.active || !cfg.refractory.kinetics_active || hcnspo_props === nothing
         return nothing
     end
-    core = state.markers.core
     metal, redox_props, vols = get.(Ref(groups), (:metal, :redox, :volatiles), nothing)
     dhp_p = zeros(Float64, coords.Ny1, coords.Nx1)
     phim_target = cfg.reaction.active ? core.phinewm : core.phim

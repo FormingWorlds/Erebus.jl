@@ -969,7 +969,6 @@ function _step_metal_fluxes_and_enthalpy!(
     m_fe::Matrix{Float64},
     m_solid_cell::Matrix{Float64},
     W_cell::Matrix{Float64},
-    W_geo_cell::Matrix{Float64},
     T_star_cell::Matrix{Float64},
     phi_trap_cell::Matrix{Float64},
     flux_x::Matrix{Float64},
@@ -979,6 +978,7 @@ function _step_metal_fluxes_and_enthalpy!(
     alpha_out::Matrix{Float64},
     alpha_in::Matrix{Float64},
     req_flux_x::Matrix{Float64};
+    W_geo_cell::Matrix{Float64},
     req_flux_y::Matrix{Float64},
     drho_cell::Matrix{Float64},
     g_acc_cell::Matrix{Float64},
@@ -1186,7 +1186,6 @@ function _deposit_metal_sensible_heat!(
     T_star_cell::Matrix{Float64},
     T_cell::Matrix{Float64},
     W_cell::Matrix{Float64},
-    W_geo_cell::Matrix{Float64},
     M_fe_cell::Matrix{Float64},
     M_rock_markers::Matrix{Int},
     Nx_val::Int,
@@ -1195,6 +1194,7 @@ function _deposit_metal_sensible_heat!(
     dy_val::Float64,
     dt::Float64,
     markers_full_cell::Float64;
+    W_geo_cell::Matrix{Float64},
     rhocp_s::Float64,
     rhocp_m::Float64,
 )::Float64
@@ -2260,7 +2260,6 @@ function apply_metal_segregation!(
             m_fe,
             m_solid_cell,
             W_cell,
-            W_geo_cell,
             T_star_cell,
             phi_trap_cell,
             flux_x,
@@ -2270,6 +2269,7 @@ function apply_metal_segregation!(
             alpha_out,
             alpha_in,
             req_flux_x;
+            W_geo_cell=W_geo_cell,
             req_flux_y=req_flux_y,
             drho_cell=drho_cell,
             g_acc_cell=g_acc_cell,
@@ -2330,7 +2330,6 @@ function apply_metal_segregation!(
             T_star_cell,
             T_cell,
             W_cell,
-            W_geo_cell,
             M_fe_cell,
             M_rock_markers,
             Nx_val,
@@ -2339,6 +2338,7 @@ function apply_metal_segregation!(
             dy_val,
             dt_val,
             markers_full_cell;
+            W_geo_cell=W_geo_cell,
             rhocp_s=rhocp_s,
             rhocp_m=rhocp_m,
         )

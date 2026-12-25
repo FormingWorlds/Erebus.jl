@@ -1222,6 +1222,8 @@ $(SIGNATURES)
 - `core_radius_fraction::Real`: Optional radial fraction threshold (default: 0.5)
 - `phi_core_threshold::Real`: Metal volume fraction threshold for core membership [0, 1] (default: 0.40)
 - `V_marker::Union{Nothing,Real}`: Explicit marker cross-sectional area [m²]
+- `solid_share_m`: Share of the dry solid in the marker volumes ([`dry_solid_shares`](@ref)), or
+  `nothing` for whole marker volumes.
 
 # Returns
 - NamedTuple containing:
@@ -1261,6 +1263,7 @@ function compute_core_volatile_budgets(
     core_radius_fraction::Real=0.5,
     phi_core_threshold::Real=0.40,
     V_marker::Union{Nothing,Real}=nothing,
+    solid_share_m::Union{Nothing,Vector{Float64}}=nothing,
 )
     marknum >= 0 || throw(ArgumentError("marknum must be non-negative, got $marknum"))
     length(xm) >= marknum || throw(DimensionMismatch("length(xm) must be >= marknum"))
@@ -1322,7 +1325,8 @@ function compute_core_volatile_budgets(
                     else
                         marker_out_of_plane_length(xm[m], ym[m], xc, yc)
                     end
-                    dM_fe = fe_frac * rho_m * (v_area * w3d)
+                    dM_fe =
+                        fe_frac * rho_m * (v_area * w3d) * _solid_share(solid_share_m, m)
                     dH = Xfe_H_m !== nothing ? dM_fe * (Xfe_H_m[m] * 1.0e-6) : 0.0
                     dC = Xfe_C_m !== nothing ? dM_fe * (Xfe_C_m[m] * 1.0e-6) : 0.0
                     dN = Xfe_N_m !== nothing ? dM_fe * (Xfe_N_m[m] * 1.0e-6) : 0.0
@@ -1722,6 +1726,8 @@ Keyword Arguments
 - `xcenter, ycenter`: Planet center coordinates [m].
 - `rho_metal`: Metal density [kg/m³].
 - `V_marker`: Explicit marker cross-sectional area [m²].
+- `solid_share_m`: Share of the dry solid in the marker volumes ([`dry_solid_shares`](@ref)), or
+  `nothing` for whole marker volumes.
 
 Returns
 -------
@@ -1745,6 +1751,7 @@ function compute_regional_mineral_modes(
     ycenter::Real=coords isa GridCoordinates ? coords.ycenter : 70000.0,
     rho_metal::Real=7800.0,
     V_marker=nothing,
+    solid_share_m::Union{Nothing,Vector{Float64}}=nothing,
 )
     M_total_metal = 0.0
     M_total_troilite = 0.0
@@ -1833,7 +1840,8 @@ function compute_regional_mineral_modes(
                     else
                         marker_out_of_plane_length(xm[m], ym[m], xc, yc)
                     end
-                    dM_fe = fe_frac * rho_m * (v_area * w3d)
+                    dM_fe =
+                        fe_frac * rho_m * (v_area * w3d) * _solid_share(solid_share_m, m)
                     w_S = Xfe_S_m !== nothing ? Xfe_S_m[m] * 1.0e-6 : 0.0
                     w_C = Xfe_C_m !== nothing ? Xfe_C_m[m] * 1.0e-6 : 0.0
                     w_N = Xfe_N_m !== nothing ? Xfe_N_m[m] * 1.0e-6 : 0.0

@@ -762,6 +762,8 @@ $(SIGNATURES)
 - `Xfe_bulk`: Optional marker bulk metal fraction vector [-].
 - `X_graphite_m`: Optional marker graphite mass fraction vector [kg C / kg silicate].
 - `redox_props`: Optional redox marker group storing `nC_graphite_m` [mol C / kg silicate].
+- `solid_share_m`: Share of the dry solid in the marker volumes ([`dry_solid_shares`](@ref)), or
+  `nothing` for whole marker volumes.
 
 # Returns
 - `Float64`: Residual unreturned 3-D graphite carbon mass [kg] (`0.0` when deposited onto markers).
@@ -776,6 +778,7 @@ function _return_precipitated_degas_graphite!(
     Xfe_bulk,
     X_graphite_m,
     redox_props,
+    solid_share_m=nothing,
 )::Float64
     (m_graphite_3d <= 0.0 || tot_ex_C_3D <= 0.0) && return 0.0
     has_rdx_gr = (
@@ -795,7 +798,8 @@ function _return_precipitated_degas_graphite!(
             dm2_gr = f_gr * rec.dM2
             dm3_gr = f_gr * rec.dM3
             m_sil = if Xfe_bulk !== nothing
-                max(0.0, 1.0 - clamp(Float64(Xfe_bulk[m]), 0.0, 1.0)) * m_marker
+                max(0.0, 1.0 - clamp(Float64(Xfe_bulk[m]), 0.0, 1.0)) *
+                (m_marker * _solid_share(solid_share_m, m))
             else
                 m_marker
             end
@@ -863,6 +867,8 @@ species-resolved degassing rates [kg/s].
 - `delta_IW`: Oxygen fugacity offset relative to IW (default: 0.0).
 - `retention_cfg`: Volatile retention configuration (optional).
 - `step`: Simulation step index for TransferRecord provenance (default: 0).
+- `solid_share_m`: Share of the dry solid in the marker volumes ([`dry_solid_shares`](@ref)), or
+  `nothing` for whole marker volumes.
 
 # Returns
 - `NamedTuple`: `(; rates, dM_2D, dM_3D, records)` containing species rates [kg/s], 2D planar masses [kg/m], 3D spherical masses [kg], and transfer audit records.
@@ -895,6 +901,7 @@ function degas_magma_ocean_markers!(
     Xfe_bulk::Union{Nothing,AbstractVector{Float64}}=nothing,
     X_graphite_m::Union{Nothing,AbstractVector{Float64}}=nothing,
     redox_props=nothing,
+    solid_share_m::Union{Nothing,Vector{Float64}}=nothing,
 )
     empty_rates = Dict{Symbol,Float64}(
         :H2 => 0.0,
@@ -1050,7 +1057,8 @@ function degas_magma_ocean_markers!(
 
         w3d = w3d_m !== nothing ? w3d_m[m] : (2.0 * sqrt(r_sq))
         m_sil = if Xfe_bulk !== nothing
-            max(0.0, 1.0 - clamp(Float64(Xfe_bulk[m]), 0.0, 1.0)) * m_marker
+            max(0.0, 1.0 - clamp(Float64(Xfe_bulk[m]), 0.0, 1.0)) *
+            (m_marker * _solid_share(solid_share_m, m))
         else
             m_marker
         end
@@ -1144,6 +1152,7 @@ function degas_magma_ocean_markers!(
         Xfe_bulk,
         X_graphite_m,
         redox_props,
+        solid_share_m,
     )
 
     rates = Dict{Symbol,Float64}()

@@ -1007,7 +1007,8 @@ function update_marker_pyrolysis!(
         tot_dH_pyro += res.dH_pyro_J_per_kg
 
         if XH2Om === nothing
-            dw_gas = (d_c_gas + d_n_gas + d_h_gas) * scale
+            # The organics are a share of the silicate, the gas a share of the whole solid
+            dw_gas = (d_c_gas + d_n_gas + d_h_gas) * scale * (1.0 - phi_fe_old)
             if dw_gas > 0.0
                 gas = min(dw_gas * (rho_s / rho_f), gas_capacity(phim[m], phi_max_val))
                 # Pores above the limit take no gas and keep their water

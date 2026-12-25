@@ -122,6 +122,8 @@ function vent_and_degas!(
         w3d_m = markers.core.w3d_m
     end
 
+    solid_share_m = dry_solid_shares(markers, coords; cfg.geometry.spherical_flow)
+
     vents_water = pore_water && cfg.venting.active
     if vents_water && liquid_m === nothing
         liquid_m = pore_liquid_fractions!(Float64[], markers, cfg)
@@ -170,6 +172,7 @@ function vent_and_degas!(
         redox_props=redox_props,
         w3d_m=w3d_m,
         Xfe_bulk=Xfe_bulk,
+        solid_share_m=solid_share_m,
         pore_loss=pore_loss,
         n_rock_m=markers.core.n_rock_m,
         v_metal_m=markers.core.v_metal_m,
@@ -247,7 +250,14 @@ function vent_and_degas!(
         Fm_prev = Fm_step_start !== nothing ? Fm_step_start : Fm
 
         T_melt_ref = _compute_degas_zone_melt_temperature(
-            markers, cfg, xcenter_val, ycenter_val, rplanet_val, v_m, marknum
+            markers,
+            cfg,
+            xcenter_val,
+            ycenter_val,
+            rplanet_val,
+            v_m,
+            marknum;
+            solid_share_m=solid_share_m,
         )
 
         if cfg.magma_degassing.mode === :dynamic_flux
@@ -277,6 +287,7 @@ function vent_and_degas!(
                 retention_cfg=cfg.retention,
                 step=timestep,
                 Xfe_bulk=Xfe_bulk,
+                solid_share_m=solid_share_m,
                 X_graphite_m=cfg.redox.active ? nothing : X_graphite_m,
                 redox_props=cfg.redox.active ? redox_props : nothing,
             )
@@ -294,7 +305,15 @@ function vent_and_degas!(
             end
         elseif cfg.atmosphere.active && atm_state !== nothing
             _degas_magma_ocean_equilibrium!(
-                state, coords, cfg, atm_state, fO2_diw_mo, T_amb, v_m, marknum
+                state,
+                coords,
+                cfg,
+                atm_state,
+                fO2_diw_mo,
+                T_amb,
+                v_m,
+                marknum;
+                solid_share_m=solid_share_m,
             )
         else
             nothing
@@ -784,6 +803,8 @@ $(SIGNATURES)
 - `rplanet_val`: Planetesimal radius [m].
 - `v_m`: 2-D marker cell area [m^2].
 - `marknum`: Number of active markers.
+- `solid_share_m`: Share of the dry solid in the marker volumes ([`dry_solid_shares`](@ref)), or
+  `nothing` for whole marker volumes.
 
 # Returns
 - `Float64`: Melt-mass-weighted mean temperature [K], or `1500.0` when no degassing melt is present.
@@ -795,7 +816,8 @@ function _compute_degas_zone_melt_temperature(
     ycenter_val::Float64,
     rplanet_val::Float64,
     v_m::Float64,
-    marknum::Int,
+    marknum::Int;
+    solid_share_m::Union{Nothing,Vector{Float64}}=nothing,
 )::Float64
     xm = markers.core.xm
     ym = markers.core.ym
@@ -817,6 +839,7 @@ function _compute_degas_zone_melt_temperature(
         f_m = Fm[m]
         (f_m >= f_thresh && f_m > 0.0) || continue
         m_wt = f_m * _marker_silicate_fraction(Xfe_bulk, m) * rho_rock * v_m * w3d_m[m]
+        m_wt *= _solid_share(solid_share_m, m)
         sum_t_mass += tkm[m] * m_wt
         sum_degas_mass += m_wt
     end
@@ -840,6 +863,8 @@ $(SIGNATURES)
 - `r_planet_sq`: Squared planetesimal outer radius [m^2].
 - `v_m`: 2-D marker cell area [m^2].
 - `marknum`: Number of active markers.
+- `solid_share_m`: Share of the dry solid in the marker volumes ([`dry_solid_shares`](@ref)), or
+  `nothing` for whole marker volumes.
 
 # Returns
 - `NamedTuple`: `(; m_melt_tot, T_melt_mean, m_H_melt, m_C_melt, m_C_gr_markers, m_N_melt, m_S_melt)`.
@@ -852,7 +877,8 @@ function _sum_degas_equilibrium_inventories(
     r_degas_sq::Float64,
     r_planet_sq::Float64,
     v_m::Float64,
-    marknum::Int,
+    marknum::Int;
+    solid_share_m::Union{Nothing,Vector{Float64}}=nothing,
 )
     xm = markers.core.xm
     ym = markers.core.ym
@@ -891,7 +917,7 @@ function _sum_degas_equilibrium_inventories(
         (f_m >= f_thresh_mo && f_m > 0.0) || continue
 
         phi_sil = _marker_silicate_fraction(Xfe_bulk, m)
-        m_marker_3d = rho_sil * phi_sil * v_m * w3d_m[m]
+        m_marker_3d = rho_sil * phi_sil * v_m * w3d_m[m] * _solid_share(solid_share_m, m)
         m_melt_m = f_m * m_marker_3d
         m_melt_tot += m_melt_m
         sum_t_melt += tkm[m] * m_melt_m
@@ -926,6 +952,8 @@ $(SIGNATURES)
 - `r_planet_sq`: Squared planetesimal outer radius [m^2].
 - `v_m`: 2-D marker cell area [m^2].
 - `marknum`: Number of active markers.
+- `solid_share_m`: Share of the dry solid in the marker volumes ([`dry_solid_shares`](@ref)), or
+  `nothing` for whole marker volumes.
 
 # Returns
 - `Nothing`: Updates marker volatile/graphite arrays, accumulators, and transfer log in place.
@@ -938,7 +966,8 @@ function _write_equilibrium_marker_volatiles!(
     r_degas_sq::Float64,
     r_planet_sq::Float64,
     v_m::Float64,
-    marknum::Int,
+    marknum::Int;
+    solid_share_m::Union{Nothing,Vector{Float64}}=nothing,
 )::Nothing
     markers = state.markers
     transfer_log = state.transfers
@@ -1014,7 +1043,7 @@ function _write_equilibrium_marker_volatiles!(
 
         tmode === :none && continue
         phi_sil = _marker_silicate_fraction(Xfe_bulk, m)
-        m_rock_2d = rho_sil * phi_sil * v_m
+        m_rock_2d = rho_sil * phi_sil * v_m * _solid_share(solid_share_m, m)
         w3d = w3d_m[m]
         if old_XH2O != new_XH2O_bulk
             dm_h_2d = (old_XH2O - new_XH2O_bulk) * 0.01 * m_rock_2d * ((2.0 * M_H) / M_H2O)
@@ -1092,7 +1121,8 @@ end
         fO2_diw_mo::Float64,
         T_amb::Float64,
         v_m::Float64,
-        marknum::Int,
+        marknum::Int;
+        solid_share_m=nothing,
     )
 
 Calculate equilibrium magma ocean volatile partitioning across the degassing zone and deplete molten markers.
@@ -1105,7 +1135,8 @@ function _degas_magma_ocean_equilibrium!(
     fO2_diw_mo::Float64,
     T_amb::Float64,
     v_m::Float64,
-    marknum::Int,
+    marknum::Int;
+    solid_share_m::Union{Nothing,Vector{Float64}}=nothing,
 )
     markers = state.markers
     acc = state.accumulators
@@ -1116,7 +1147,15 @@ function _degas_magma_ocean_equilibrium!(
     r_planet_sq = rplanet_val^2
 
     inv_mo = _sum_degas_equilibrium_inventories(
-        markers, cfg, acc.xcenter, acc.ycenter, r_degas_sq, r_planet_sq, v_m, marknum
+        markers,
+        cfg,
+        acc.xcenter,
+        acc.ycenter,
+        r_degas_sq,
+        r_planet_sq,
+        v_m,
+        marknum;
+        solid_share_m=solid_share_m,
     )
 
     if total_mass(atm_state.elem) > 0.0 && sum(values(atm_state.M_atm)) == 0.0
@@ -1147,7 +1186,15 @@ function _degas_magma_ocean_equilibrium!(
         )
 
         _write_equilibrium_marker_volatiles!(
-            state, cfg, sol_eq, inv_mo.m_melt_tot, r_degas_sq, r_planet_sq, v_m, marknum
+            state,
+            cfg,
+            sol_eq,
+            inv_mo.m_melt_tot,
+            r_degas_sq,
+            r_planet_sq,
+            v_m,
+            marknum;
+            solid_share_m=solid_share_m,
         )
 
         O_old = inv_mo.m_H_melt * (M_O / (2.0 * M_H)) + el_atm_cur.O

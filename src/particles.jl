@@ -5568,6 +5568,53 @@ function dry_solid_depths(
 end
 
 """
+Share of the dry solid in the volume of each marker, for the masses of silicate and metal.
+
+$(SIGNATURES)
+
+The share times the marker volume is the volume of silicate before hydration and metal that the
+marker holds. It stays right when metal moves between markers of different porosity.
+
+# Arguments
+- `markers`: marker arrays
+- `coords`: grid coordinates
+- `spherical_flow`: option of the geometry section, which sets the depth of the amounts
+
+# Returns
+- `Vector{Float64}`: share of each marker [-], 0 for air; or `nothing` for rock without metal,
+  where the budgets take the whole marker volume
+"""
+function dry_solid_shares(
+    markers::MarkerArrays, coords::GridCoordinates; spherical_flow::Bool
+)::Union{Nothing,Vector{Float64}}
+    core = markers.core
+    haskey(markers.groups, :metal) && any(>(0.0), core.v_metal_m) || return nothing
+    area = marker_area(coords)
+    return map(eachindex(core.tm)) do m
+        core.tm[m] < 3 || return 0.0
+        depth = spherical_flow ? core.w3d_m[m] : 1.0
+        depth > 0.0 || return 0.0
+        return (core.n_rock_m[m] * VDˢ + core.v_metal_m[m]) / (area * depth)
+    end
+end
+
+"""
+Volume of the marker that holds dry solid, per volume of the marker.
+
+$(SIGNATURES)
+
+# Arguments
+- `solid_share_m`: result of [`dry_solid_shares`](@ref)
+- `m`: marker index
+
+# Returns
+- `Float64`: share [-], 1 with `nothing`
+"""
+@inline function _solid_share(solid_share_m, m::Int)::Float64
+    return solid_share_m === nothing ? 1.0 : solid_share_m[m]
+end
+
+"""
 Whether a marker must trade silicate for metal, or bound water with other markers.
 
 $(SIGNATURES)
@@ -6496,6 +6543,8 @@ and keeps its rock, so its porosity goes from `phi` to `phi (1 - f) / (1 - phi f
 - `XWsolidm`: Marker molar fraction of hydrated silicate [-] (required with `pore_loss`)
 - `spherical_flow`: Whether `n_rock_m` is an amount per ring (else per metre of depth)
 - `transfer_log_mode`: Transfer logging mode (`:full`, `:summary`, or `:none`; standalone default is `:full` for direct callers, while `vent_and_degas!` passes `cfg.output.transfer_log_mode`)
+- `solid_share_m`: Share of the dry solid in the marker volumes ([`dry_solid_shares`](@ref)), or
+  `nothing` for whole marker volumes.
 
 # Returns
 - Named tuple with `delta_m_vent` [kg/m], `delta_m_vent_2d` [kg/m], `delta_m_vent_3d` [kg], `vented_vols` NamedTuple or nothing, `records::Vector{TransferRecord}`, `V_cutoff`: pore volume that the limits `phimin` and `phimax` added [m^3], or [m^2] with planar flow, `vented_flow_m`: vented water of each marker that the flow brought in the same step, and `vented_own_m`: the rest of its vented water, both in the same unit
@@ -6538,6 +6587,7 @@ function advance_marker_thermo_porosity_venting!(
     XWsolidm::Union{Nothing,AbstractVector{Float64}}=nothing,
     spherical_flow::Bool=true,
     transfer_log_mode::Symbol=:full,
+    solid_share_m::Union{Nothing,Vector{Float64}}=nothing,
 )
     _validate_transfer_log_mode(transfer_log_mode)
     (w3d_m === nothing || length(w3d_m) >= marknum) || throw(
@@ -6688,7 +6738,7 @@ function advance_marker_thermo_porosity_venting!(
                         end
                         M_marker_rock = if Xfe_bulk !== nothing
                             max(0.0, 1.0 - clamp(Float64(Xfe_bulk[m]), 0.0, 1.0)) *
-                            (rho_m * V_marker)
+                            (rho_m * V_marker * _solid_share(solid_share_m, m))
                         else
                             rho_m * V_marker * (1.0 - clamp(phim[m], 0.0, 1.0))
                         end
