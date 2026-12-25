@@ -1,0 +1,389 @@
+"""
+    IceMeltingValidation
+
+Rock boxes in which pore ice melts, without fluid flow: the heat balance of the rock markers, and
+a melting front with an exact solution. The exact solution does not call `Erebus`.
+"""
+module IceMeltingValidation
+
+using Erebus
+using Logging
+using Random
+using StaticArrays
+
+const YEAR_S = 3.15576e7
+const T_MELT = 273.0            # K, start of the melting range
+const T_RANGE = 2.0             # K, width of the melting range
+const ICE_HEAT = 1000.0 * 333.55e3  # J/m^3, heat of fusion per volume of pore ice
+const BOX_POROSITY = 0.2
+# Rock with 20 % of pores: volumetric heat capacity [J/(m^3 K)] and Bruggeman conductivity
+# [W/(m K)] of solid (3.3e6, 3.0) and water (1.0e6, 50.0)
+const BOX_HEAT_CAPACITY = 0.8 * 3.3e6 + 0.2 * 1.0e6
+const BOX_CONDUCTIVITY = 5.568534551
+
+# Melting front: warm half and cold half [K], start and end time [s], box side [m]
+const FRONT_WARM = 330.0
+const FRONT_COLD = 265.0
+const FRONT_START = 0.1e6 * YEAR_S
+const FRONT_END = 0.6e6 * YEAR_S
+const FRONT_SIDE = 40.0e3
+
+"""
+    melted_fraction(T) -> Float64
+
+Melted fraction of the pore ice [-] at the temperature `T` [K].
+"""
+melted_fraction(T) = clamp((T - T_MELT) / T_RANGE, 0.0, 1.0)
+
+"""
+    error_function(x) -> Float64
+
+Error function from its series `2/sqrt(pi) exp(-x^2) sum 2^n x^(2n+1) / (2n+1)!!`.
+"""
+function error_function(x::Real)::Float64
+    abs(x) > 6.0 && return sign(x)
+    term = total = Float64(x)
+    n = 0
+    while abs(term) > 1.0e-17 * abs(total)
+        n += 1
+        term *= 2.0 * x^2 / (2n + 1)
+        total += term
+    end
+    return 2.0 / sqrt(pi) * exp(-x^2) * total
+end
+
+# Root of `f` in [a, b], where `f` changes its sign
+function _bisect(f, a::Float64, b::Float64)::Float64
+    rising = f(b) > 0.0
+    for _ in 1:200
+        c = (a + b) / 2
+        (f(c) > 0.0) == rising ? (b = c) : (a = c)
+    end
+    return (a + b) / 2
+end
+
+"""
+    front_solution() -> NamedTuple
+
+Exact temperature of rock with pore ice whose left half starts warm and whose right half starts
+cold, for conduction in 1 direction without a heat source.
+
+The solution depends on `s = x / sqrt(t)` alone. The heat of fusion adds `ICE_HEAT * phi / T_RANGE`
+to the heat capacity inside the melting range, so there are 3 zones with constant values, and an
+error function solves each of them. The 2 zone limits follow from equal heat flux on both sides.
+
+# Returns
+- `T(x, t)`: Temperature [K] at the distance `x` [m] from the middle, at the time `t` [s].
+- `position(t)`: Distance [m] at which `T = 274` K, the middle of the melting range.
+"""
+function front_solution()
+    outer = 2.0 * sqrt(BOX_CONDUCTIVITY / BOX_HEAT_CAPACITY)
+    melting =
+        2.0 *
+        sqrt(BOX_CONDUCTIVITY / (BOX_HEAT_CAPACITY + ICE_HEAT * BOX_POROSITY / T_RANGE))
+    E = error_function
+    # Slope of the error function in the variable s
+    slope(s, a) = 2.0 / sqrt(pi) / a * exp(-(s / a)^2)
+    T_high = T_MELT + T_RANGE
+    span(s1, s2) = E(s2 / melting) - E(s1 / melting)
+    # The flux at the warm limit s1 gives the cold limit s2
+    warm_flux(s1) = (FRONT_WARM - T_high) * slope(s1, outer) / (1.0 + E(s1 / outer))
+    cold_limit(s1) = _bisect(
+        s2 -> T_RANGE * slope(s1, melting) / span(s1, s2) - warm_flux(s1),
+        s1 + 1.0e-9 * outer,
+        s1 + 10.0 * outer,
+    )
+    function cold_mismatch(s1)
+        s2 = cold_limit(s1)
+        cold = (T_MELT - FRONT_COLD) * slope(s2, outer) / (1.0 - E(s2 / outer))
+        return T_RANGE * slope(s2, melting) / span(s1, s2) - cold
+    end
+    # Above this s1 no cold limit gives the flux of the warm zone
+    s1_max = _bisect(
+        s1 -> T_RANGE * slope(s1, melting) / (1.0 - E(s1 / melting)) - warm_flux(s1),
+        0.0,
+        5.0 * melting,
+    )
+    s1 = _bisect(cold_mismatch, 0.0, s1_max * (1.0 - 1.0e-6))
+    s2 = cold_limit(s1)
+    function temperature(x, t)
+        s = x / sqrt(t)
+        s < s1 && return FRONT_WARM -
+               (FRONT_WARM - T_high) * (1.0 + E(s / outer)) / (1.0 + E(s1 / outer))
+        s < s2 &&
+            return T_high - T_RANGE * (E(s / melting) - E(s1 / melting)) / span(s1, s2)
+        return FRONT_COLD +
+               (T_MELT - FRONT_COLD) * (1.0 - E(s / outer)) / (1.0 - E(s2 / outer))
+    end
+    s_mid = _bisect(s -> temperature(s, 1.0) - (T_MELT + T_RANGE / 2), s1, s2)
+    return (; T=temperature, position=t -> s_mid * sqrt(t), s1, s2)
+end
+
+"""
+    box_config(; side, Nx, dt_yr, heating=true, radius=50.0e3, surface_temperature=:sticky_air) -> SimulationConfig
+
+Square box of porous rock without fluid flow, reaction and yielding.
+
+# Arguments
+- `side`: Side of the box [m].
+- `Nx`: Number of basic nodes per side.
+- `dt_yr`: Time step [yr].
+- `heating`: Whether 26Al heats the rock.
+- `radius`: Radius of the rock body [m]; the box holds no air when its corners lie inside.
+- `surface_temperature`: `:sticky_air` or `:fixed`.
+"""
+function box_config(;
+    side::Real,
+    Nx::Integer,
+    dt_yr::Real,
+    heating::Bool=true,
+    radius::Real=50.0e3,
+    surface_temperature::Symbol=:sticky_air,
+)
+    zero3 = SVector(0.0, 0.0, 0.0)
+    return SimulationConfig(;
+        grid=GridConfig(; Nx=Nx, Ny=Nx, xsize=side, ysize=side),
+        geometry=GeometryConfig(;
+            rplanet=radius,
+            rcrust=radius,
+            xcenter=side / 2,
+            ycenter=side / 2,
+            spherical_metric=false,
+            spherical_flow=false,
+        ),
+        time=TimeConfig(;
+            start_time=1.8e6, dt_initial=dt_yr, dt_longest=dt_yr, dtcoefup=1.0, DTmax=1.0e3
+        ),
+        materials=MaterialConfig(;
+            alphasolidm=zero3,
+            alphafluidm=zero3,
+            kphim0=SVector(1.0e-30, 1.0e-30, 1.0e-30),
+            tkm0=SVector(268.0, 268.0, 170.0),
+            XWsolidm_init=zero3,
+        ),
+        thermodynamics=ThermalConfig(;
+            hr_al=heating,
+            hr_fe=false,
+            phim0=BOX_POROSITY,
+            dT_ice=T_RANGE,
+            thermal_buoyancy=false,
+            surface_temperature=surface_temperature,
+        ),
+        reaction=ReactionConfig(; active=false),
+        solver=SolverConfig(; randomize_composition=false, seed=42, direct_solver=:umfpack),
+        output=OutputConfig(; savematstep=99_999, save_final=false),
+    )
+end
+
+"""
+    start_box(cfg; temperature, noise=0.0) -> NamedTuple
+
+Markers, grid and workspaces of a box, with a given start temperature of the rock.
+
+# Arguments
+- `cfg`: Configuration from [`box_config`](@ref).
+- `temperature`: Function `(x, y) -> T` [K] of the marker position [m].
+- `noise`: Largest relative change of the porosity of a marker, from a fixed random sequence.
+"""
+function start_box(cfg::SimulationConfig; temperature, noise::Real=0.0)
+    state, coords, ws = mktempdir() do dir
+        st, co, work, telemetry, _ = with_logger(NullLogger()) do
+            return Erebus.init_simulation(cfg; output_path=dir)
+        end
+        telemetry === nothing || close(telemetry)
+        return st, co, work
+    end
+    core = state.markers.core
+    rng = MersenneTwister(7)
+    for m in eachindex(core.tm)
+        core.tm[m] < 3 || continue
+        core.tkm[m] = temperature(core.xm[m], core.ym[m])
+        phi = BOX_POROSITY * (1.0 + noise * (2.0 * rand(rng) - 1.0))
+        core.phim[m] = core.phinewm[m] = phi
+    end
+    # Step 1 of a run sets the markers from the nodes; a box starts after it
+    state.timestep = 1
+    return (; cfg, state, coords, ws)
+end
+
+"""
+    marker_nodes(core, coords, m) -> Tuple
+
+First P node `(i, j)` and the 4 bilinear weights of the marker `m`.
+"""
+function marker_nodes(core, co, m)
+    return Erebus.fix_weights(
+        core.xm[m],
+        core.ym[m],
+        co.xp,
+        co.yp,
+        co.dx,
+        co.dy,
+        co.jmin_p,
+        co.jmax_p,
+        co.imin_p,
+        co.imax_p,
+    )
+end
+
+"""
+    take_step!(box) -> NamedTuple
+
+Advance a box by 1 time step of its configuration and balance the heat of the rock markers.
+
+# Returns
+All heats are sums over the rock markers per marker volume [J/m^3]:
+- `gained`: Heat of the markers after the step minus before it, sensible and of fusion.
+- `given`: Heat that the thermal solve gave to the nodes, shared by the weights of the markers.
+- `exchanged`: The same sum with the absolute value of the heat of each node.
+- `decay`: Radioactive heat of the markers in this step.
+- `update`: Return value of `diffuse_and_update_markers!`.
+
+# Raises
+- `ErrorException`: If the solve does not converge with the given time step.
+"""
+function take_step!(box)
+    (; cfg, state, coords, ws) = box
+    core = state.markers.core
+    g = state.grids
+    dt = cfg.time.dt_initial * YEAR_S
+    state.timestep += 1
+    state.dt = dt
+    Erebus.prepare_step_ambient!(state, coords, cfg, ws)
+    Erebus.radiogenic_heating!(state, coords, cfg)
+    Erebus.snapshot_radiogenic_step_start!(ws, state, cfg)
+    Erebus.interpolate_markers_to_grid!(
+        state,
+        coords,
+        cfg;
+        p2m_workspace=ws.p2m,
+        thread_buffers=ws.thread_buffers,
+        interp_arrays=ws.interp_arrays,
+        rock_sums=ws.rock_sums,
+    )
+    # Without gravity nothing moves
+    g.gx .= 0.0
+    g.gy .= 0.0
+    Erebus.snapshot_step_start_inventories!(ws, state, cfg)
+    Erebus.update_step_start_pressures!(state)
+    solve = with_logger(NullLogger()) do
+        return Erebus.solve_thermomechanical_iterations!(
+            state, coords, cfg, ws; dt_step_initial=dt
+        )
+    end
+    solve.thermochemical_converged && isapprox(state.dt, dt; rtol=1.0e-9) ||
+        error("the solve did not converge with the step of $(dt / YEAR_S) yr")
+
+    rock = findall(<(3), core.tm)
+    T0, c, phi = copy(core.tkm), copy(core.rhocptotalm), copy(core.phim)
+    C, P = zero(g.tk1), zero(g.tk1)
+    for m in rock
+        i, j, w = marker_nodes(core, coords, m)
+        Erebus.interpolate_add_to_grid!(i, j, w, c[m], C)
+        Erebus.interpolate_add_to_grid!(i, j, w, phi[m], P)
+    end
+    node_heat = @. C * (g.tk2 - g.tk1) +
+        ICE_HEAT * P * (melted_fraction(g.tk2) - melted_fraction(g.tk1))
+    decay = sum(m -> core.hrtotalm[m], rock) * dt
+
+    update = Erebus.diffuse_and_update_markers!(state, coords, cfg, ws)
+    Erebus.vent_and_degas!(state, coords, cfg; Fm_step_start=ws.Fm_step_start)
+    state.timesum += dt
+    gained = sum(rock) do m
+        df = melted_fraction(core.tkm[m]) - melted_fraction(T0[m])
+        return c[m] * (core.tkm[m] - T0[m]) + ICE_HEAT * phi[m] * df
+    end
+    return (; gained, given=sum(node_heat), exchanged=sum(abs, node_heat), decay, update)
+end
+
+"""
+    closed_box(; dt_yr, Nx=33, time_yr=64.0e3, noise=0.0, temperature=..., air=false) -> NamedTuple
+
+Run a rock box that 26Al heats while its ice melts, and balance its heat at each step.
+
+The default start has a melting front: 276 K in the middle, and colder rock outside. Without
+air no heat leaves the box.
+
+# Returns
+- `rows`: Results of [`take_step!`](@ref).
+- `balance`: Largest `|gained - given| / exchanged` of all steps [-].
+- `surplus`: Heat gained in the whole run over the radioactive heat, minus 1 [-].
+- `T_mean`: Mean temperature of the rock markers at the end [K].
+- `box`: State at the end.
+"""
+function closed_box(;
+    dt_yr::Real,
+    Nx::Integer=33,
+    time_yr::Real=64.0e3,
+    noise::Real=0.0,
+    air::Bool=false,
+    temperature=nothing,
+    heating::Bool=true,
+)
+    side = air ? 140.0e3 : 60.0e3
+    middle = side / 2
+    front(x, y) = 276.0 - 40.0 * ((x - middle)^2 + (y - middle)^2) / 50.0e3^2
+    cfg = box_config(; side, Nx, dt_yr, heating)
+    box = start_box(
+        cfg; temperature=temperature === nothing ? front : temperature, noise=noise
+    )
+    rows = [take_step!(box) for _ in 1:round(Int, time_yr / dt_yr)]
+    core = box.state.markers.core
+    rock = findall(<(3), core.tm)
+    return (;
+        rows,
+        balance=maximum(abs(r.gained - r.given) / r.exchanged for r in rows),
+        surplus=sum(r -> r.gained, rows) / sum(r -> r.decay, rows) - 1.0,
+        T_mean=sum(core.tkm[rock]) / length(rock),
+        box,
+    )
+end
+
+"""
+    melting_front(; steps, Nx=65, shift=0.0) -> NamedTuple
+
+Run the melting front of [`front_solution`](@ref) from 0.1 to 0.6 Myr.
+
+# Arguments
+- `steps`: Number of equal time steps.
+- `Nx`: Number of basic nodes per side.
+- `shift`: Distance [m] that the rock moves across the front during the run. Rock that leaves the
+  box comes back on the warm side.
+
+# Returns
+- `position`, `exact`: Distance [m] of the 274 K point from the middle of the moving rock.
+- `x`, `T`, `T_exact`: Node positions [m] and temperatures [K] of the middle row at the end.
+"""
+function melting_front(; steps::Integer, Nx::Integer=65, shift::Real=0.0)
+    dt_yr = (FRONT_END - FRONT_START) / steps / YEAR_S
+    cfg = box_config(; side=FRONT_SIDE, Nx, dt_yr, heating=false)
+    exact = front_solution()
+    box = start_box(cfg; temperature=(x, y) -> exact.T(x - FRONT_SIDE / 2, FRONT_START))
+    core = box.state.markers.core
+    for _ in 1:steps
+        for m in eachindex(core.xm)
+            core.xm[m] += shift / steps
+            if core.xm[m] > FRONT_SIDE
+                core.xm[m] -= FRONT_SIDE
+                core.tkm[m] = FRONT_WARM
+            end
+        end
+        take_step!(box)
+    end
+    row = Nx ÷ 2
+    x = box.coords.xp[2:Nx] .- FRONT_SIDE / 2 .- shift
+    T = box.state.grids.tk2[row, 2:Nx]
+    j = findfirst(j -> T[j] > T_MELT + T_RANGE / 2 >= T[j + 1], 1:(length(T) - 1))
+    position = x[j] + (T[j] - T_MELT - T_RANGE / 2) / (T[j] - T[j + 1]) * (x[j + 1] - x[j])
+    return (;
+        position,
+        exact=exact.position(FRONT_END),
+        x,
+        T,
+        T_exact=exact.T.(x, FRONT_END),
+        conductivity=box.state.grids.KX[row, row],
+        heat_capacity=box.state.grids.RHOCP[row, row],
+    )
+end
+
+end # module

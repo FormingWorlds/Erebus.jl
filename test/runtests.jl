@@ -31,6 +31,7 @@ unit_tests = [
     "test_subgrid_temperature.jl",
     "test_fixed_surface_temperature.jl",
     "test_fluid_advection_heat.jl",
+    "test_ice_melting_heat.jl",
     "test_numerics.jl",
     "test_simulation.jl",
     "test_workspace.jl",
