@@ -1262,7 +1262,8 @@ $(SIGNATURES)
 - `nothing`
 
 # Throws
-- `CheckpointError`: if an array has another length, or a negative or non-finite value
+- `CheckpointError`: if only a part of the arrays is there, or if an array has another length,
+  or a negative or non-finite value
 """
 function _push_restored_hydration_history!(
     group_pairs::Vector{Pair{Symbol,Any}},
@@ -1271,11 +1272,15 @@ function _push_restored_hydration_history!(
     marknum::Integer,
 )
     effective_cfg.output.track_hydration_temperature || return nothing
-    haskey(data, "X_formed_m") ||
+    names = fieldnames(HydrationHistoryGroup)
+    if !any(fn -> haskey(data, string(fn)), names)
         @warn "Checkpoint lacks the hydration history; it starts at 0 with this restart"
-    arrays = map(fieldnames(HydrationHistoryGroup)) do fn
+        zero_arrays = map(_ -> zeros(Float64, marknum), names)
+        push!(group_pairs, :hydration_history => HydrationHistoryGroup(zero_arrays...))
+        return nothing
+    end
+    arrays = map(names) do fn
         v = get(data, string(fn), nothing)
-        v === nothing && return zeros(Float64, marknum)
         ok = v isa AbstractVector{<:Real} && length(v) == marknum
         ok && all(x -> isfinite(x) && x >= 0.0, v) || throw(
             CheckpointError(

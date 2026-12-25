@@ -639,7 +639,7 @@ function simulation_loop(
                 _replenish_and_telescope_step!(state, coords_ref, cfg, ws, random_markers)
 
                 # Time progression
-                state.timesum += state.dt
+                t_start, state.timesum = state.timesum, state.timesum + state.dt
 
                 # Stage 10: Diagnostics & Output
                 advance_step_diagnostics!(
@@ -656,6 +656,7 @@ function simulation_loop(
                     dt_next=dt_next,
                     timestep_begin=timestep_begin,
                     progress_bar=p,
+                    t_start=t_start,
                 )
 
                 if dt_reduced_by_maxDT

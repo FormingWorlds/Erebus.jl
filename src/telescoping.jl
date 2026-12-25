@@ -570,7 +570,7 @@ function telescope_marker_arrays!(
     )
     # The new markers are air, which has no hydration history
     for v in get(grps, :hydration_history, ())
-        append!(v, zeros(new_marknum - length(v)))
+        _resize_zero_init!(v, new_marknum)
     end
     assert_marker_arrays_invariants(markers, new_marknum)
     return new_marknum

@@ -271,7 +271,8 @@ The sums run over the grid faces between a P node inside `r` and one outside. Wi
 the sphere; without it the heat is per metre of depth. `geometry.spherical_flow` sets the same
 for the water, as it does for the water of the markers. The flowing water carries
 `rhocp_f(T) (T - T_mean)`, with the mean temperature of the sphere as reference, so a net flow
-of water at 1 temperature carries no heat.
+of water at 1 temperature carries no heat. The mass of the water has the density of the pore
+water of the markers.
 
 # Arguments
 - `g`: grid arrays with the temperature `tk2`, the conductivities `KX`, `KY` and the Darcy
@@ -297,13 +298,15 @@ function sphere_heat_flow(
     spherical = cfg.geometry.spherical_metric
     cond = volume = area = area_T = carried = carried_T = 0.0
     dist(i, j) = hypot(xp_val[j] - xcenter, yp_val[i] - ycenter)
-    @inbounds for j in 2:(coords.Nx1 - 1), i in 2:(coords.Ny1 - 1)
+    @inbounds for j in 1:(coords.Nx1 - 1), i in 1:(coords.Ny1 - 1)
         inside = dist(i, j) <= r
         for (di, dj, K, q, h, len) in (
             (0, 1, g.KX[i, j], g.qxD[i, j], dx_val, dy_val),
             (1, 0, g.KY[i, j], g.qyD[i, j], dy_val, dx_val),
         )
             i2, j2 = i + di, j + dj
+            # Faces between 2 ghost nodes are outside the box
+            (di == 0 ? i : j) == 1 && continue
             inside == (dist(i2, j2) <= r) && continue
             x = 0.5 * (xp_val[j] + xp_val[j2]) - xcenter
             y = 0.5 * (yp_val[i] + yp_val[i2]) - ycenter
@@ -321,7 +324,7 @@ function sphere_heat_flow(
         end
     end
     flow = area > 0.0 ? carried_T - carried * area_T / area : 0.0
-    return (; cond, flow, water=volume * cfg.materials.rhofluidm[1])
+    return (; cond, flow, water=volume * MH₂O / VH₂Oᶠ)
 end
 
 """
@@ -330,7 +333,8 @@ Record the highest temperature of the rock markers and the bound water that form
 $(SIGNATURES)
 
 It reads the change of the hydrated fraction since the start of the step, so it is called once
-per accepted step, before the start value is renewed. It does nothing without
+per accepted step, after the markers have their new temperature and before the start value is
+renewed. It does nothing without
 `output.track_hydration_temperature`.
 
 # Arguments
@@ -375,8 +379,9 @@ $(SIGNATURES)
 - `NamedTuple` of vectors of length `n`: moles of rock `rock`, bound water `bound`, pore water
   `pore`, `liquid` pore water and pore water above its boiling temperature `boiling`
   [mol], rock volume `solid` and total volume `total` [m^3], the sums `solid_T` [m^3 K] and
-  `metal` [m^3] over the volumes, and the highest temperature `T_max` [K] (`-Inf` in an empty
-  shell); per metre of depth with planar flow
+  `metal` [m^3] over the volumes (`NaN` without the metal group), and the highest temperature
+  `T_max` [K] (`-Inf` in an empty shell); per metre of depth with planar flow. Without pore
+  water `total` includes the empty pores of the dry porosity
 """
 function _rock_shell_sums(
     state::SimulationState, coords::GridCoordinates, cfg::SimulationConfig, n::Int
@@ -386,6 +391,7 @@ function _rock_shell_sums(
     metal_m =
         haskey(state.markers.groups, :metal) ? state.markers.groups.metal.Xfe_bulk : nothing
     wet = has_pore_water(state.markers)
+    phi_d = dry_porosity(state.markers)
     T_ice = effective_fluid_melting_temperature(cfg.thermodynamics)
     shell() = zeros(Float64, n)
     s = (;
@@ -397,7 +403,7 @@ function _rock_shell_sums(
         solid=shell(),
         total=shell(),
         solid_T=shell(),
-        metal=shell(),
+        metal=fill(metal_m === nothing ? NaN : 0.0, n),
         T_max=fill(-Inf, n),
     )
     @inbounds for m in eachindex(core.tm)
@@ -412,16 +418,18 @@ function _rock_shell_sums(
         s.bound[k] += rock * X
         s.solid[k] += V_solid
         s.solid_T[k] += V_solid * T
-        s.total[k] += V_solid + V_pore
-        metal_m === nothing || (s.metal[k] += metal_m[m] * (V_solid + V_pore))
+        V_total = phi_d === nothing ? V_solid + V_pore : V_solid / (1.0 - phi_d[m])
+        s.total[k] += V_total
+        metal_m === nothing || (s.metal[k] += metal_m[m] * V_total)
         s.T_max[k] = max(s.T_max[k], T)
         water = V_pore / VH₂Oᶠ
         s.pore[k] += water
         T > T_ice || continue
-        s.liquid[k] +=
+        liquid =
             water * compute_ice_liquid_fraction(
                 T; tmfluidphase=T_ice, dT_ice=cfg.thermodynamics.dT_ice
             )
+        s.liquid[k] += liquid
         i, j, w = fix_weights(
             x,
             y,
@@ -435,7 +443,7 @@ function _rock_shell_sums(
             imax_p_val,
         )
         P = dot4(grid_vector(i, j, state.grids.pf), w)
-        T > water_boiling_temperature(P) && (s.boiling[k] += water)
+        T > water_boiling_temperature(P) && (s.boiling[k] += liquid)
     end
     return s
 end
@@ -461,6 +469,7 @@ $(SIGNATURES)
   [m], mean and highest temperature `T_mean_K`, `T_max_K`, porosity `phi`, hydrated fraction
   `X_bound`, and the shares of the pore water that is liquid (`liquid`) and above its boiling
   temperature (`boiling`), and the volume fraction of metal `metal`; `NaN` in an empty shell
+  and where the run has no such quantity
 
 # Throws
 - `ArgumentError`: if `n < 1`
@@ -532,7 +541,8 @@ Mass of H, C, N and S in the rock, the metal, the core, the gas and in space.
 $(SIGNATURES)
 
 The metal is the whole metal of the body, and the core is its part in markers with at least
-`metal_partition.phi_core_threshold` metal, so the core is not added to the metal.
+`metal_partition.phi_core_threshold` metal, so the core is not added to the metal. The carbon
+of the gas includes the graphite that the gas left on the surface.
 
 # Arguments
 - `state`: simulation state
@@ -560,19 +570,40 @@ function _element_reservoirs(
     else
         (; H=cb.M_core_H, C=cb.M_core_C, N=cb.M_core_N, S=cb.M_core_S)
     end
-    species(d) = d === nothing ? none : to_element_inventory(SpeciesInventory(d))
+    vents =
+        haskey(state.markers.groups, :volatiles) && (
+            cfg.venting.active ||
+            (cfg.retention.active && cfg.retention.venting_drainage_active)
+        )
+    atm = state.atm
+    # An atmosphere keeps its own gas and graphite; without one the escape model has both
+    in_gas, in_space, graphite = if atm === nothing
+        d = acc.M_atm_species
+        d, acc.M_escaped_species, d === nothing ? 0.0 : get(d, :C_graphite, 0.0)
+    else
+        atm.M_atm, atm.M_escaped, atm.m_graphite
+    end
+    function species(d, C_solid=0.0)
+        d === nothing && return none
+        gas = to_element_inventory(SpeciesInventory(d))
+        return (; H=gas.H, C=gas.C + C_solid, N=gas.N, S=gas.S)
+    end
     reservoirs = (;
         rock=_rock_volatile_masses(state.markers, coords, cfg),
         metal,
         core,
-        gas=species(acc.M_atm_species),
-        space=species(acc.M_escaped_species),
-        vented=(;
-            H=acc.M_vent_H2O_total * W_H_H2O,
-            C=acc.M_vent_C_total,
-            N=acc.M_vent_N_total,
-            S=acc.M_vent_S_total,
-        ),
+        gas=species(in_gas, graphite),
+        space=species(in_space),
+        vented=if vents
+            (;
+                H=acc.M_vent_H2O_total * W_H_H2O,
+                C=acc.M_vent_C_total,
+                N=acc.M_vent_N_total,
+                S=acc.M_vent_S_total,
+            )
+        else
+            none
+        end,
     )
     names = Tuple(Symbol(e, "_", r, "_kg") for r in keys(reservoirs) for e in elements)
     return NamedTuple{names}(
@@ -629,14 +660,14 @@ function body_diagnostics(
         dt_yr=state.dt / year,
         rplanet_m=acc.rplanet,
         T_mean_rock_K=_share(s.solid_T, s.solid),
-        T_max_rock_K=s.T_max,
+        T_max_rock_K=isfinite(s.T_max) ? s.T_max : NaN,
         phi=_share(s.total - s.solid, s.total),
         M_rock_kg=s.rock * MD,
         M_bound_water_kg=s.bound * MH₂O,
         M_pore_water_kg=s.pore * MH₂O,
         M_liquid_water_kg=s.liquid * MH₂O,
         M_boiling_water_kg=s.boiling * MH₂O,
-        M_vented_water_kg=acc.M_vent_total,
+        M_vented_water_kg=acc.water_budget.vented,
         water_budget_error=water_budget_error(acc.water_budget),
         decay_heat_W=_grid_volume_sum(g.HR, coords, cfg, centre...),
         reaction_heat_W=_grid_volume_sum(g.DHP, coords, cfg, centre...),
@@ -671,7 +702,8 @@ function _grid_volume_sum(
     return dx_val * dy_val * sum(I -> A[I] * depth(I[1], I[2]), inner)
 end
 
-# Append rows of equal keys to a CSV file; a new file gets the keys as its header.
+# Append rows of equal keys to a CSV file; a new file gets the keys as its header. 12 digits
+# keep steps of 1e-5 yr apart at 1 Myr.
 function _append_csv_rows(path::AbstractString, rows)
     new = !isfile(path) || filesize(path) == 0
     open(path, "a") do io
@@ -679,7 +711,9 @@ function _append_csv_rows(path::AbstractString, rows)
         for row in rows
             println(
                 io,
-                join((v isa Integer ? v : round(v; sigdigits=8) for v in values(row)), ","),
+                join(
+                    (v isa Integer ? v : round(v; sigdigits=12) for v in values(row)), ","
+                ),
             )
         end
     end
@@ -729,6 +763,9 @@ end
 Evaluate diagnostics, write telemetry rows, and serialize simulation checkpoints.
 
 $(SIGNATURES)
+
+`t_start` is the time at the start of the step [s]. It is the time at the end of the step
+before, without a rounding error, so no snapshot time is missed or taken twice.
 """
 function advance_step_diagnostics!(
     state::SimulationState,
@@ -744,11 +781,12 @@ function advance_step_diagnostics!(
     dt_next::Float64=state.dt,
     timestep_begin=nothing,
     progress_bar=nothing,
+    t_start::Float64=state.timesum - state.dt,
 )
     timestep = state.timestep
     n_steps_val = cfg.time.n_steps
     should_save_snapshot = _will_save_snapshot_this_step(
-        timestep, cfg; t_start=state.timesum - state.dt, t_end=state.timesum
+        timestep, cfg; t_start=t_start, t_end=state.timesum
     )
 
     on_schedule =
