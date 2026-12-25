@@ -997,15 +997,18 @@ _mean(x) = sum(x) / length(x)
                 rho1 = rho_s1 * (1.0 - phi_mean) + rho_f0 * phi_mean
                 RV = rho1 / rho0
                 gamma_mass = (rho_s0 * (1.0 - phi0) * RV - rho_s1 * (1.0 - phi_mean)) / dt
-                @test isapprox(maximum(DMP), -gamma_mass / rho_s1; rtol=1e-12)
+                # The silicate stays in the solid, so only its volume per mole changes
+                @test isapprox(
+                    maximum(DMP), (1.0 - phi_mean) * (1.0 - vs0 / vs1) / dt; rtol=1e-11
+                )
                 @test isapprox(minimum(DQPF), gamma_mass / rho_f0; rtol=1e-12)
                 @test isapprox(
                     maximum(DHP), -gamma_mass * (cfg_fast.delta_H / M_H2O); rtol=1e-12
                 )
                 @test isapprox(
                     maximum(DMP) + minimum(DQPF),
-                    gamma_mass * (1.0 / rho_f0 - 1.0 / rho_s1);
-                    rtol=1e-12,
+                    (1.0 - RV) / dt;  # change of the bulk volume at constant mass
+                    rtol=1e-10,
                 )
                 dm_solid_h2o =
                     (1.0 - phi_mean) * (1.0 / RV) * (xw_mean * M_H2O) / vs1 -

@@ -44,6 +44,7 @@ const DEFAULT_TEST_WEIGHTS = (
     "test_iterative_solver.jl" => 0.9,
     "test_core_volatile_partitioning.jl" => 0.7,
     "test_energy_balance.jl" => 0.7,
+    "test_rock_and_ice_volume.jl" => 0.7,  # estimate from a local run
     "test_telescoping.jl" => 0.7,
     "test_atmosphere.jl" => 0.6,
     "test_magma_transport.jl" => 0.6,
