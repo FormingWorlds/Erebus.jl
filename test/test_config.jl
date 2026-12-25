@@ -1086,6 +1086,7 @@ include("test_helpers.jl")
         @reject_config thermodynamics=ThermalConfig(; dT_ice=0.0)
         @reject_config thermodynamics=ThermalConfig(; dT_ice=-2.0)
         @reject_config thermodynamics=ThermalConfig(; dT_ice=NaN)
+        @reject_config thermodynamics=ThermalConfig(; dT_ice=0.9e-3)
         @reject_config thermodynamics=ThermalConfig(;
             ice_latent_heat=true, tmfluidphase=273.0, dT_ice=1200.0, tmsolidphase=1400.0
         )
