@@ -799,9 +799,11 @@ check takes the pore pressure `geometry.psurface` instead of `pf`, and no cell i
 fractured (`_cell_fractured`).
 
 The vent rate `S_vent_grid` becomes the sink of the solved row (`_set_solved_venting_rate!`).
-Among the passes 1 to 4, a pass that had to cut this rate by more than 1e-6 of a cell volume
-asks for another one. A cut that is left after them stays in the step: the markers and the vent
-counter take the cut rate, so the water sum closes, but the pressures belong to the uncut rate.
+A pass that had to cut this rate by more than `VENT_CUT_LIMIT` (1e-6 of a cell volume) does not
+converge, because the solved pressures belong to the uncut rate. The loops of
+`solve_stokes_darcy!` stop after `VENT_PASSES` (20) passes in which the rock no longer yields and
+a rate is still cut (`vent_open`). The solve has then not converged, and the simulation loop
+starts the step again with at most half of the time step.
 """
 function postprocess_hydromechanical_solution!(
     state::SimulationState,
@@ -4541,14 +4543,15 @@ end
 "Largest cut of a solved vent rate in a converged step, as a fraction of the cell volume [-]"
 const VENT_CUT_LIMIT = 1.0e-6
 
-"Passes for the vents alone after which a step starts again with a shorter time step"
+"Passes with a cut vent rate, in rock that no longer yields, after which a step starts again"
 const VENT_PASSES = 20
 
 """
     _count_vent_pass(n::Int, vent_open::Bool) -> Tuple{Int,Bool}
 
-Count the passes of the plastic loop that only a cut vent rate asked for.
-Passes in which the rock still yields do not count.
+Count the passes in which the plastic yielding has converged and a vent rate is still cut.
+Passes in which the rock still yields do not count. In the joint solve with the fractures a
+counted pass can also have fracture resistances that have not converged.
 
 # Arguments
 - `n`: number of these passes before this pass

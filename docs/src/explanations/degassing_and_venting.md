@@ -177,8 +177,9 @@ It is the sum over the open rock-air faces of the cell, and it stays between 0 a
 $$S_\mathrm{vent} = \min\!\left(\max\!\left(0,\,\sum_\mathrm{faces}\theta\, C_\mathrm{face}(P_f - P_\mathrm{vent})\right),\,\frac{w_\mathrm{max}}{\Delta t}\right)$$
 
 Here $P_f$ is the pore-fluid pressure of the cell in Pa, $C_\mathrm{face}$ is the hydraulic conductance of a face in $\text{Pa}^{-1}\text{s}^{-1}$, and $w_\mathrm{max}$ is the largest volume of water per cell volume that the vents can take in the step $\Delta t$.
-It is the smaller of 2 values: $\max(0, \phi - \phi_{\min})$ with the porosity $\phi$ of the cell, and the pore volume above $\phi_{\min}$ that the rock markers around the node hold, divided by the cell volume.
+It is the smaller of 2 values: $\max(0, \phi - \phi_{\min})$ with the porosity $\phi$ of the cell at the start of the step, before the reaction, and the pore volume above $\phi_{\min}$ that the rock markers around the node hold after the reaction, divided by the cell volume.
 The second value can be the smaller one in a surface cell that contains little rock.
+A cell that starts the step at $\phi_{\min}$ therefore cannot vent the water that its rock releases in the same step; this water can leave in the next step.
 The limit $\phi_{\min}$ is `poroelasticity.phimin`.
 The factor $\theta \in [0, 1]$ applies the same upper limit when the solver assembles the pressure equation, with the pressure of the pass before.
 The pressure equation, the markers and the counter of the vented water use the same rate, with the solved pressure $P_f$.
@@ -206,7 +207,7 @@ Any carbon exceeding the surface graphite saturation ceiling accumulates in the 
     Rock markers (`tm < 3`) lose the vented water together with the water of the Darcy flow in one step per amount of rock ([Governing Equations](governing_equations.md#Pore-Water-of-the-Rock-Markers-and-the-Water-Budget)).
     The rate $S_\mathrm{vent}$ takes $C_\mathrm{face}$ and $\theta$ from the last assembly of the pressure equation and $P_f$ from its solution, with the limits $0 \le S_\mathrm{vent} \Delta t \le w_\mathrm{max}$ (`_set_solved_venting_rate!`).
     Here $\rho_f$ is the density of the pore water in $\text{kg/m}^3$.
-    The code takes $w_\mathrm{max}$ from the markers after the reaction of the step, and the markers share the vented water in proportion to their pore volume above $\phi_{\min}$.
+    The code takes the pore volume of the markers after the reaction of the step and the porosity $\phi$ of the cell before it, and the markers share the vented water in proportion to their pore volume above $\phi_{\min}$.
     If a limit cuts more than $10^{-6}$ of a cell volume, the solved pressures belong to another rate than the one that the markers lose, so the plastic loop makes another pass.
     Passes in which the rock still yields do not count here.
     A step that still has a cut above this value after 20 passes for the vents, or at the end of all `solver.max_plastic_iterations` passes, does not converge.
