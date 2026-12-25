@@ -145,6 +145,7 @@ function riv_step!(s, dt)
     return nothing
 end
 
+# Closed pores and an incompressible rock: all water stays, and only the reaction moves the rock
 @testset "The rock moves as much as its markers grow or shrink, $name" for (
     name, X0, phi0, T0, spherical
 ) in (
@@ -153,46 +154,28 @@ end
     ("dehydration, spherical flow", 0.9, 0.05, 760.0, true),
 )
     s = riv_state(
-        RIV.small_body_config(;
-            X0=X0,
-            phi0=phi0,
-            T0=T0,
-            spherical=spherical,
-            k_rock=1.0e-13,
-            beta_solid=0.0,
-            beta_fluid=0.0,
-        ),
+        RIV.small_body_config(; X0, phi0, T0, spherical, beta_solid=0.0, beta_fluid=0.0)
     )
     (; state, coords, cfg) = s
     core, g, geo = state.markers.core, state.grids, cfg.geometry
     volumes() = core.n_rock_m .* riv_volume.(core.XWsolidm, core.phim)
-    # Step 1 of a run sets the start composition
-    riv_step!(s, 200.0 * RIV.YEAR_S)
     V0, X_start = volumes(), copy(core.XWsolidm)
-    riv_step!(s, 200.0 * RIV.YEAR_S)
-    grown = zeros(coords.Ny1, coords.Nx1)
-    gain = volumes() .- V0
-    Erebus._add_rock_volume_to_nodes!(grown, core, m -> gain[m], coords)
-    inside = filter(CartesianIndices((3:(coords.Ny - 1), 3:(coords.Nx - 1)))) do k
+    riv_step!(s, 1000.0 * RIV.YEAR_S)
+    V1 = volumes()
+    gain, size1 = zeros(coords.Ny1, coords.Nx1), zeros(coords.Ny1, coords.Nx1)
+    Erebus._add_rock_volume_to_nodes!(gain, core, m -> V1[m] - V0[m], coords)
+    Erebus._add_rock_volume_to_nodes!(size1, core, m -> V1[m], coords)
+    inside = filter(CartesianIndices(gain)) do k
         r = hypot(coords.xp[k[2]] - geo.xcenter, coords.yp[k[1]] - geo.ycenter)
-        return r < geo.rplanet - 1.5 * hypot(coords.dx, coords.dy)
+        return r < geo.rplanet - 0.9 * hypot(coords.dx, coords.dy)
     end
-    @test length(inside) >= 4 && maximum(abs, core.XWsolidm .- X_start) > 1.0e-3
-    moved = map(inside) do k
-        div = Erebus._darcy_divergence(
+    opened = map(inside) do k
+        return state.dt * Erebus._darcy_divergence(
             g.vx, g.vy, k[1], k[2], coords, spherical, geo.xcenter, geo.ycenter
         )
-        V = Erebus._flow_cell_volume(
-            k[1],
-            k[2],
-            coords;
-            spherical_flow=spherical,
-            xcenter=geo.xcenter,
-            ycenter=geo.ycenter,
-        )
-        return div * V * state.dt
     end
-    @test isapprox(moved, grown[inside]; rtol=0.02)
+    @test length(inside) >= 4 && maximum(abs, core.XWsolidm .- X_start) > 2.0e-4
+    @test isapprox(opened, (gain ./ size1)[inside]; rtol=spherical ? 2.0e-3 : 1.0e-6)
 end
 
 @testset "The pore volume that a vent can drain" begin
