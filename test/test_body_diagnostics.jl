@@ -182,15 +182,17 @@ end
     # 1 snapshot at the first state at or after each time, and the last state
     listed = saved(out(; snapshot_times=[70.0, 205.0, 208.0]), 10.0)
     @test listed == [7, 21, 50, 100]
-    # A time that is a sum of rounded steps is not missed and not taken twice
+    # A time that is a sum of rounded steps is not missed and not taken twice; the sum of
+    # 83 steps falls short of 8.3 years by its rounding error
     steps = cumsum(fill(0.1 * year, 100))
-    cfg = out(; snapshot_times=[0.7, 6.3], savematstep=1000)
+    cfg = out(; snapshot_times=[0.7, 6.3, 8.3], savematstep=1000)
     hits = [
         k for k in 1:100 if Erebus._will_save_snapshot_this_step(
             k, cfg; t_start=k == 1 ? 0.0 : steps[k - 1], t_end=steps[k]
         )
     ]
-    @test hits == [7, 63, 100]
+    @test steps[83] < 8.3 * year
+    @test hits == [7, 63, 83, 100]
     early = bd_with(cfg; time=bd_with(cfg.time; endtime=5.0))
     @test Erebus._will_save_snapshot_this_step(9, early; t_start=4.9year, t_end=5.1year)
     @test !Erebus._will_save_snapshot_this_step(9, early; t_start=4.8year, t_end=4.9year)
