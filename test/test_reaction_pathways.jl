@@ -1633,6 +1633,15 @@ _mean(x) = sum(x) / length(x)
             ),
             output=OutputConfig(; savematstep=0, save_final=false),
         )
+        # Mass of the rock with its water over its volume, for the porosity phi: the solid has
+        # 1 mol of silicate and its metal, which takes no water
+        function parcel_density(cfg, X, phi)
+            x = cfg.coreformation.Xfe_bulk
+            metal = Erebus.VDˢ * x / (1.0 - x)
+            mass = Erebus.MD + M_H2O * X + cfg.coreformation.rho_metal_solid * metal
+            solid = mass / (Erebus.VDˢ * (1.0 - X) + Erebus.VWˢ * X + metal)
+            return solid * (1.0 - phi) + 1000.0 * phi
+        end
         mktempdir() do outdir
             st, crd, ws, tio, _ = Erebus.init_simulation(cfg_hyd; output_path=outdir)
             tio !== nothing && close(tio)
@@ -1653,17 +1662,11 @@ _mean(x) = sum(x) / length(x)
             phi1 = core.phim[m_rock]
             xw1 = core.XWsolidm0[m_rock]
             @test 0.99 < xw1 <= 1.0
-            @test 1.0e-4 <= phi1 < 0.05
+            @test 1.0e-4 <= phi1 < 0.3 * phi0
 
             Erebus.radiogenic_heating!(st, crd, cfg_hyd)
             hr1 = core.hrtotalm[m_rock]
-            rho_s0 =
-                (Erebus.MD + M_H2O * xw0) / (Erebus.VDˢ * (1.0 - xw0) + Erebus.VWˢ * xw0)
-            rho_s1 =
-                (Erebus.MD + M_H2O * xw1) / (Erebus.VDˢ * (1.0 - xw1) + Erebus.VWˢ * xw1)
-            RV =
-                (rho_s1 * (1.0 - phi1) + 1000.0 * phi1) /
-                (rho_s0 * (1.0 - phi0) + 1000.0 * phi0)
+            RV = parcel_density(cfg_hyd, xw1, phi1) / parcel_density(cfg_hyd, xw0, phi0)
             # Parcel power per initial reference volume V0 = V1 * RV must be conserved
             @test isapprox(hr1 / RV, hr0; rtol=1e-13)
             # Independent wrong-formula oracle (reaction.active = false omits f_D: +45.96% inflation)
@@ -1723,43 +1726,43 @@ _mean(x) = sum(x) / length(x)
             xw1_fe = st_m.markers.core.XWsolidm0[m_fe]
             Erebus.radiogenic_heating!(st_m, crd_m, cfg_met)
             hr1_fe = st_m.markers.core.hrtotalm[m_fe]
-            rho_s0_fe =
-                (Erebus.MD + M_H2O * xw0_fe) /
-                (Erebus.VDˢ * (1.0 - xw0_fe) + Erebus.VWˢ * xw0_fe)
-            rho_s1_fe =
-                (Erebus.MD + M_H2O * xw1_fe) /
-                (Erebus.VDˢ * (1.0 - xw1_fe) + Erebus.VWˢ * xw1_fe)
             RV_fe =
-                (rho_s1_fe * (1.0 - phi1_fe) + 1000.0 * phi1_fe) /
-                (rho_s0_fe * (1.0 - phi0_fe) + 1000.0 * phi0_fe)
+                parcel_density(cfg_met, xw1_fe, phi1_fe) /
+                parcel_density(cfg_met, xw0_fe, phi0_fe)
             @test isapprox(hr1_fe / RV_fe, hr0_fe; rtol=1e-13)
             @test 1.0e-9 < hr0_fe < 1.0e-5
 
-            # When reaction.active == false, XWsolidm_init does not alter radiogenic heating
-            cfg_off = SimulationConfig(;
-                grid=cfg_hyd.grid,
-                geometry=cfg_hyd.geometry,
-                solver=cfg_hyd.solver,
-                thermodynamics=cfg_hyd.thermodynamics,
-                materials=MaterialConfig(;
-                    tkm0=Erebus.SVector(350.0, 350.0, 170.0),
-                    XWsolidm_init=Erebus.SVector(0.5, 0.5, NaN),
-                ),
-                reaction=ReactionConfig(; active=false),
-                output=cfg_hyd.output,
-            )
-            st_off, crd_off, _, tio_off, _ = Erebus.init_simulation(
-                cfg_off; output_path=outdir
-            )
-            tio_off !== nothing && close(tio_off)
-            st_off.dt = 1.0e6
-            Erebus.radiogenic_heating!(st_off, crd_off, cfg_off)
-            m_off = findfirst(m -> st_off.markers.core.tm[m] == 1, 1:length(st_off.markers))
-            @test isapprox(
-                st_off.markers.core.hrtotalm[m_off],
-                hr0 / Erebus.anhydrous_silicate_volume_fraction(xw0);
-                rtol=1e-13,
-            )
+            # When reaction.active == false, XWsolidm_init does not alter the heat of 26Al
+            hr_off = map((1.0e-4, 0.5)) do X
+                cfg_off = SimulationConfig(;
+                    grid=cfg_hyd.grid,
+                    geometry=cfg_hyd.geometry,
+                    solver=cfg_hyd.solver,
+                    thermodynamics=ThermalConfig(;
+                        hr_al=true,
+                        hr_fe=false,
+                        phim0=0.35,
+                        rho_ice=1000.0,
+                        thermal_buoyancy=false,
+                    ),
+                    materials=MaterialConfig(;
+                        tkm0=Erebus.SVector(350.0, 350.0, 170.0),
+                        XWsolidm_init=Erebus.SVector(X, X, NaN),
+                    ),
+                    reaction=ReactionConfig(; active=false),
+                    output=cfg_hyd.output,
+                )
+                st_off, crd_off, _, tio_off, _ = Erebus.init_simulation(
+                    cfg_off; output_path=outdir
+                )
+                tio_off !== nothing && close(tio_off)
+                st_off.dt = 1.0e6
+                Erebus.radiogenic_heating!(st_off, crd_off, cfg_off)
+                core_off = st_off.markers.core
+                return core_off.hrtotalm[findfirst(==(1), core_off.tm)]
+            end
+            @test 1.0e-5 < hr_off[1] < 1.0e-1
+            @test isapprox(hr_off[2], hr_off[1]; rtol=1e-13)
         end
     end
 

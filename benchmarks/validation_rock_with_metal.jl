@@ -199,7 +199,7 @@ function marker_properties(
 end
 
 """
-    react_parcel(x, X0, phi0, T; dt=1.0e13, coupling=true) -> NamedTuple
+    react_parcel(x, X0, phi0, T; dt=1.0e13, coupling=true, phimax=0.9999) -> NamedTuple
 
 One reaction step of 1 rock marker with metal in the middle of a grid cell.
 
@@ -209,12 +209,13 @@ One reaction step of 1 rock marker with metal in the middle of a grid cell.
 - `T`: Temperature [K].
 - `dt`: Time step [s].
 - `coupling`: Whether the water source stands in the pressure equation of the fluid.
+- `phimax`: Largest porosity [-].
 
 # Returns
 - `NamedTuple`: `X` and `phi` at the end [-], and the integrals over the step per volume of the
   marker at the end: `water` that left the silicate [-], `solid` growth [-] and `heat` [J/m^3].
 """
-function react_parcel(x, X0, phi0, T; dt=1.0e13, coupling=true)
+function react_parcel(x, X0, phi0, T; dt=1.0e13, coupling=true, phimax=0.9999)
     co = GridCoordinates(GridConfig(; Nx=5, Ny=5, xsize=1.0e4, ysize=1.0e4))
     grid() = zeros(co.Ny1, co.Nx1)
     solid, heat, water, X, phi = grid(), grid(), grid(), [X0], [phi0]
@@ -250,7 +251,7 @@ function react_parcel(x, X0, phi0, T; dt=1.0e13, coupling=true)
                 fluid_overpressure_coupling=coupling,
             ),
             phimin=1.0e-4,
-            phimax=0.9999,
+            phimax,
             Xfe_bulk=[x],
             rho_metal=RHO_METAL,
         )

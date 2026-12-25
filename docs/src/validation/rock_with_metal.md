@@ -229,6 +229,8 @@ The dashed line shows $20$ percent of metal in the rock with its pores, which is
     - Reference: `parts` in `benchmarks/validation_rock_with_metal.jl`, which does not call `Erebus`.
     - Tolerance: `1.0e-14` for each share and `1.0e-12` for the density and the heat capacity.
     - The test checks each share alone, because a wrong rule can also give shares with the sum 1.
+    - The same shares must appear in the vents, the accretion, the gas of organic matter, the magma ocean, the core budget and the start pressure.
+      `test/test_rock_metal_budgets.jl` compares the water, carbon and metal of these parts with sums over the markers.
     - Test ids: testsets "Shares of silicate, metal and pores", "Rock with metal" and "Markers hold the amount of metal of their share" in `test/test_rock_metal.jl`.
     - Command: `julia --project=. -e 'using Test; include("test/test_rock_metal.jl")'`.
 
@@ -317,7 +319,7 @@ The decay heat sets how hot a body gets, and the heat of fusion delays the forma
 Panels (a) and (b) show the heat per volume over that of dry rock against the hydrated share.
 The dots of Erebus must lie on the solid lines.
 Panel (c) shows the temperature against the heat that the rock got.
-The orange band is the melting range of the metal, where the line is flat.
+The orange band is the melting range of the metal, where the temperature rises more slowly.
 The dots must follow the solid line.
 The dashed line counts the metal as a share of the rock with its pores, which takes $1.25$ times the heat of fusion.
 

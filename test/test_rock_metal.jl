@@ -370,7 +370,11 @@ end
 end
 
 @testset "Rock with metal needs valid metal properties, $field" for (field, value) in (
-    (:Xfe_bulk, 1.2), (:k_metal, 0.0), (:rhocp_metal, -1.0), (:rho_metal_solid, NaN)
+    (:Xfe_bulk, 1.2),
+    (:k_metal, 0.0),
+    (:rhocp_metal, -1.0),
+    (:rho_metal_solid, NaN),
+    (:rho_metal, -1.0),
 )
     cfg = SimulationConfig(; thermodynamics=ThermalConfig(; hr_fe=true))
     bad = RMV.with_fields(
