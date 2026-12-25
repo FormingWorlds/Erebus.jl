@@ -31,11 +31,19 @@ const SR1_86_TABLE_1 = (
     ),
 )
 
+# IAPWS R6-95(2018), Table 8, another formulation: T [K], p [Pa], density of liquid and vapour
+# [kg/m^3], heat of boiling [J/kg], and the largest relative difference allowed
+const R6_95_TABLE_8 = (
+    (275.0, 698.451167, 999.887406, 0.00550664919, 2504.28995e3 - 7.75972202e3, 1.5e-4),
+    (450.0, 0.932203564e6, 890.341250, 4.81200360, 2774.41078e3 - 749.161585e3, 1.5e-4),
+    (625.0, 16.9082693e6, 567.090385, 118.290280, 2550.71625e3 - 1686.26976e3, 6e-4),
+)
+
 boiling_toml(; mode="fixed_pressure", pressure="1.0e3", liquid="40.0e3", extra="") = """
 $extra
 [reaction]
 delta_H = 75.0e3
-$(liquid === nothing ? "" : "delta_H_liquid = $liquid")
+delta_H_liquid = $liquid
 [boiling]
 mode = "$mode"
 pressure = $pressure
@@ -72,6 +80,28 @@ end
         @test isapprox(Erebus.heat_of_boiling(T), row.heat[1]; rtol=0, atol=row.heat[2])
     end
 
+    @testset "Saturated water, IAPWS R6-95(2018) Table 8, T = $T K" for (
+            T, p, ρ_l, ρ_v, L, rtol
+        ) in R6_95_TABLE_8
+
+        @test isapprox(Erebus.water_vapour_pressure(T), p; rtol=5e-5)
+        @test isapprox(Erebus.saturated_liquid_density(T), ρ_l; rtol)
+        @test isapprox(Erebus.saturated_vapour_density(T), ρ_v; rtol)
+        @test isapprox(Erebus.heat_of_boiling(T), L; rtol)
+        # Wrong law: steam as an ideal gas without the volume of the liquid
+        L_ideal = 461.52 * T^2 * Erebus.water_vapour_pressure_slope(T) / p
+        T > 300.0 && @test !isapprox(L_ideal, L; rtol=0.05)
+    end
+
+    @testset "Heat of boiling just below the critical point" begin
+        # Leading terms of SR1-86, Eqs. 1 to 3 for τ = 1 - T / T_c towards 0
+        for T in (prevfloat(647.096), 647.096 .- (1e-12, 1e-10, 1e-8, 1e-6)...)
+            τ = (647.096 - T) / 647.096
+            L = 7.85951783 * 22.064e6 / 322.0 * (1.99274064 + 2.03150240) * cbrt(τ)
+            @test isapprox(Erebus.heat_of_boiling(T), L; rtol=1e-3)
+        end
+    end
+
     @testset "Vapour pressure and boiling point, IAPWS-IF97 Tables 35 and 36" begin
         # The 2 formulations differ by up to 1.2e-4 in pressure
         for (T, p) in
@@ -85,7 +115,9 @@ end
         # Wrong laws: boiling at 373 K at each pressure, and a constant heat of boiling
         @test !isapprox(Erebus.boiling_temperature(1.0e6), 373.1243; atol=79.0)
         constant_heat(T) = 101325.0 * exp(2.2567e6 / 461.52 * (1 / 373.1243 - 1 / T))
-        @test !isapprox(constant_heat(600.0), 0.123443146e8; rtol=0.05)
+        @test !isapprox(
+            Erebus.water_vapour_pressure(600.0), constant_heat(600.0); rtol=0.05
+        )
     end
 
     @testset "Boiling temperature inverts the vapour pressure" begin
@@ -99,7 +131,10 @@ end
         @test all(273.16 .<= T .<= 647.096)
         @test maximum(abs.(Erebus.water_vapour_pressure.(T) ./ p .- 1)) < 1e-13
         @test isapprox(Erebus.boiling_temperature(101325), 373.1243; rtol=0, atol=5e-5)
-        @test isapprox(Erebus.boiling_temperature(p_triple), 273.16; rtol=0, atol=1e-6)
+        # Eq. 1 gives 611.65707 Pa at 273.16 K; lower pressures boil at 273.16 K too
+        for p in (p_triple, 611.65705)
+            @test isapprox(Erebus.boiling_temperature(p), 273.16; rtol=0, atol=1e-12)
+        end
     end
 
     @testset "No boiling at or above the critical pressure" begin
@@ -115,7 +150,8 @@ end
     @testset "Boiling point and heat quoted in the documentation" begin
         for (p, T_b, L) in ((1.0e3, 280.0, 2.48e6), (1.7e6, 477.0, 1.92e6))
             @test isapprox(Erebus.boiling_temperature(p), T_b; rtol=0, atol=0.5)
-            @test isapprox(Erebus.heat_of_boiling(T_b), L; rtol=0, atol=0.005e6)
+            heat = Erebus.heat_of_boiling(Erebus.boiling_temperature(p))
+            @test isapprox(heat, L; rtol=0, atol=0.005e6)
         end
     end
 
@@ -197,75 +233,127 @@ end
                 "boiling.mode", something(refusal(boiling_toml(; mode=bad)), "loads")
             )
         end
-        for bad in ("1", "true", "1.0e3", "[\"off\"]")
-            @test_throws Exception load_config("[boiling]\nmode = $bad")
+        for bad in ("1", "true", "1.0e3", "[\"off\"]", "{}")
+            msg = refusal("[boiling]\nmode = $bad")
+            @test occursin(
+                "'mode' in [BoilingConfig] needs a text", something(msg, "loads")
+            )
         end
         @test occursin("p_steam", something(refusal("[boiling]\np_steam = 1.0"), "loads"))
     end
 
-    @testset "Steam pressure: accepted when water boils after its ice is gone" begin
-        # Ice is gone at 275 K, where the vapour pressure is 698.4 Pa
-        for bad in
-            ("0.0", "-1.0e3", "698.0", "22.064e6", "1.0e9", "inf", "nan", "true", "\"x\"")
-            msg = refusal(boiling_toml(; pressure=bad))
-            @test occursin("pressure", something(msg, "loads"))
+    @testset "Lowest pressure in the mode $mode: water boils after its ice is gone" for (
+        mode, name
+    ) in (
+        ("fixed_pressure", "boiling.pressure"), ("rock_pressure", "geometry.psurface")
+    )
+        # The pressure that the mode does not use is 1 bar and never decides
+        function toml(p; keys="")
+            fixed, surface = mode == "fixed_pressure" ? (p, "1.0e5") : ("1.0e5", p)
+            extra = "[geometry]\npsurface = $surface\n[thermodynamics]\n$keys"
+            return boiling_toml(; mode, pressure=fixed, extra)
         end
-        for good in ("699.0", "1000", "22.0639e6")
-            @test refusal(boiling_toml(; pressure=good)) === nothing
-        end
+        accepted(p; keys="") = refusal(toml(repr(p); keys)) === nothing
+
+        # Default: ice is gone at 275 K
+        p_min = Erebus.water_vapour_pressure(275.0)
+        @test isapprox(p_min, 698.44; rtol=0, atol=0.005)
+        @test accepted(p_min)
+        @test !accepted(prevfloat(p_min))
+        @test accepted(prevfloat(22.064e6))
+        @test !accepted(22.064e6)
         rng = Xoshiro(20261225)
         p = 10.0 .^ (12 .* rand(rng, 200) .- 2)
-        loads = [refusal(boiling_toml(; pressure=string(x))) === nothing for x in p]
-        @test isequal(loads, [698.44 <= x < 22.064e6 for x in p])
-        @test 20 < count(loads) < 180
+        @test isequal(accepted.(p), [p_min <= x < 22.064e6 for x in p])
+        @test 20 < count(accepted.(p)) < 180
+        for bad in ("0.0", "-1.0e3", "inf", "nan", "true", "\"x\"", "[]")
+            @test occursin(split(name, ".")[2], something(refusal(toml(bad)), "loads"))
+        end
+        @test occursin(name, something(refusal(toml("600.0")), "loads"))
         # A melting interval of 7.5 K ends at 280.5 K; water at 1 kPa boils at 280.1 K
-        ice(p, keys) = refusal(boiling_toml(; pressure=p, extra="[thermodynamics]\n$keys"))
-        @test occursin("280.5", something(ice("1.0e3", "dT_ice = 7.5"), "loads"))
-        @test ice("1.1e3", "dT_ice = 7.5") === nothing
-        @test ice("612.0", "ice_latent_heat = false") === nothing
-        # Without boiling the pressure is not used
+        @test occursin(
+            "280.5", something(refusal(toml("1.0e3"; keys="dT_ice = 7.5")), "loads")
+        )
+        @test accepted(1.1e3; keys="dT_ice = 7.5")
+        # Ice that is gone below 273.16 K: the pressure of the triple point is the limit
+        for keys in
+            ("ice_latent_heat = false", "brine_freezing_active = true\nw_salt_brine = 0.2")
+            @test accepted(612.0; keys)
+            @test !accepted(611.0; keys)
+        end
+        # Ice that lasts to the critical temperature leaves no pressure
+        hot = "tmfluidphase = 650.0\ntmsolidphase = 1416.0"
+        @test !accepted(prevfloat(22.064e6); keys=hot)
+    end
+
+    @testset "Without boiling its pressure is not used" begin
         @test refusal("[boiling]\npressure = 1.0") === nothing
     end
 
-    @testset "Rock pressure needs a surface pressure with liquid water" begin
-        surface(p) = boiling_toml(; mode="rock_pressure", extra="[geometry]\npsurface = $p")
-        for bad in ("0.0", "698.0", "3.0e7")
-            @test occursin("psurface", something(refusal(surface(bad)), "loads"))
-        end
-        for good in ("699.0", "1.0e3", "1.0e5")
-            @test refusal(surface(good)) === nothing
+    @testset "Dry pores of the sintering model hold no water to boil" begin
+        dry(mode) = """
+        [porosity]
+        model = "henke2012"
+        [reaction]
+        active = false
+        delta_H = 75.0e3
+        delta_H_liquid = 40.0e3
+        [materials]
+        XWsolidm_init = [0.0, 0.0, nan]
+        [boiling]
+        mode = "$mode"
+        """
+        @test refusal(dry("off")) === nothing
+        for mode in ("fixed_pressure", "rock_pressure")
+            @test occursin("henke2012", something(refusal(dry(mode)), "loads"))
         end
     end
 
     @testset "A true or false is not a number in any section" begin
-        for toml in (
-            "[boiling]\npressure = true",
-            "[reaction]\ndelta_H = true",
-            "[grid]\nNx = true",
-            "[geometry]\nrplanet = false",
+        for (section, key, bad, good) in (
+            ("boiling", "pressure", "true", "1.0"),
+            ("reaction", "delta_H", "true", "1.0"),
+            ("time", "n_steps", "true", "1"),
+            ("geometry", "rplanet", "false", "50.0e3"),
+            ("materials", "rhosolidm", "[3300.0, 3300.0, true]", "[3300.0, 3300.0, 1.0]"),
+            ("materials", "rhosolidm", "true", "[3300, 3300, 1]"),
+            ("atmosphere", "opacities", "{ H2O = true }", "{ H2O = 1.0 }"),
         )
-            field = match(r"(\w+) = (true|false)", toml)[1]
-            @test occursin(field, something(refusal(toml), "loads"))
+            msg = something(refusal("[$section]\n$key = $bad"), "loads")
+            @test occursin("'$key' in", msg) && occursin("needs a number", msg)
+            @test refusal("[$section]\n$key = $good") === nothing
         end
         @test load_config("[reaction]\nactive = false").reaction.active === false
+        @test load_config("[escape]\nspecies_list = [\"H2O\"]").escape.species_list ==
+            [:H2O]
     end
 
     @testset "The setup of a run refuses boiling before it writes output" begin
         @test Erebus._check_boiling_available(default_config()) === nothing
         # A configuration built in Julia does not pass the checks of a file
         built = SimulationConfig(; boiling=BoilingConfig(; mode=:fixed_pressure))
-        @test_throws "does not boil pore water" Erebus._check_boiling_available(built)
         mktempdir() do dir
-            for toml in (
+            tomls = (
                 boiling_toml(),
                 boiling_toml(; mode="rock_pressure"),
                 "[reaction]\ndelta_H_liquid = 40.0e3",
             )
-                out = joinpath(dir, "run")
+            out = joinpath(dir, "run")
+            for cfg in (built, load_config.(tomls)...)
                 @test_throws "does not boil pore water" init_simulation(
-                    load_config(toml); output_path=out
+                    cfg; output_path=out
                 )
                 @test !ispath(out)
+            end
+            # A refused run keeps the log of an earlier run in the same folder
+            mkpath(out)
+            log = joinpath(out, "Erebus_run.log")
+            write(log, "earlier run")
+            for (k, toml) in enumerate(tomls)
+                file = joinpath(dir, "boiling_$k.toml")
+                write(file, "[output]\noutput_dir = $(repr(out))\n" * toml)
+                @test_throws "does not boil pore water" run_simulation(file)
+                @test read(log, String) == "earlier run"
             end
         end
     end
