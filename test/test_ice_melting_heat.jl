@@ -377,6 +377,30 @@ end
     ) === nothing
 end
 
+@testset "Step 1 keeps the temperature of melted or frozen rock to the last bit" begin
+    cfg = IMV.box_config(; side=60.0e3, Nx=9, dt_yr=1.0e3, radius=10.0e3)
+    (; state, coords) = IMV.start_box(cfg; temperature=(x, y) -> 1.0, steps_done=0)
+    core = state.markers.core
+    rock = findall(<(3), core.tm)
+    # The rule needs no heat capacity where no ice changes
+    for (T_nodes, capacity) in ((500.0, 2.84e6), (200.0, 2.84e6), (500.0, 0.0))
+        state.grids.tk2 .= T_nodes
+        core.rhocptotalm .= capacity
+        core.tkm[rock] .= [T_nodes + sin(m) for m in rock]
+        before = copy(core.tkm)
+        Erebus._set_first_ice_temperatures!(state, coords, cfg)
+        @test isequal(core.tkm, before)
+    end
+    # Half of the ice is melted at the nodes, so frozen rock takes its heat of fusion
+    state.grids.tk2 .= 274.0
+    core.rhocptotalm .= IMV.BOX_HEAT_CAPACITY
+    core.tkm[rock] .= 272.0
+    Erebus._set_first_ice_temperatures!(state, coords, cfg)
+    latent = IMV.ICE_HEAT * IMV.BOX_POROSITY / IMV.BOX_HEAT_CAPACITY
+    T = 273.0 + (0.5 * latent - 1.0) * IMV.T_RANGE / (IMV.T_RANGE + latent)
+    @test all(m -> isapprox(core.tkm[m], T; rtol=1.0e-12), rock)
+end
+
 @testset "A change of the heat of the rock without a source stops the run" begin
     for total in (1.0, 1.0e14)
         @test Erebus._check_ice_heat_change(0.9e-10 * total, total) === nothing
