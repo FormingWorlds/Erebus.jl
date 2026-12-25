@@ -121,12 +121,18 @@ const IH_SUITE_RECORD = normpath(
         @test isapprox(ref_arr_1d.dehyd_plateau_yr, 354000.0; atol=1.0e-9)
         @test isapprox(maximum(ref_arr_1d.xw), 0.5044; atol=1.0e-4)
         @test isapprox(IHV.WATER_DRIFT_LIMIT, 2.5e-4; rtol=1.0e-14)
-        @test isapprox(IHV.TC_REL_L2_LIMIT_NX65, 0.058; rtol=1.0e-14)
-        @test isapprox(IHV.TC_REL_L2_LIMIT_NX129, 0.045; rtol=1.0e-14)
-        @test isapprox(IHV.ARR_TC_REL_L2_LIMIT_NX65, 0.035; rtol=1.0e-14)
-        @test isapprox(IHV.ARR_TC_REL_L2_LIMIT_NX129, 0.005; rtol=1.0e-14)
-        @test isapprox(IHV.ICE_PLATEAU_ATOL_YR_NX65, 18000.0; rtol=1.0e-14)
-        @test isapprox(IHV.ICE_PLATEAU_ATOL_YR_NX129, 12000.0; rtol=1.0e-14)
+        @test isapprox(IHV.TC_REL_L2_LIMIT, 0.01; rtol=1.0e-14)
+        @test isapprox(IHV.ICE_PLATEAU_ATOL_YR, 6000.0; rtol=1.0e-14)
+        # A reaction jump that comes 1 step too early fails the limit of the trajectory
+        for (ref, early_error) in ((ref_nom_1d, 0.0363), (ref_arr_1d, 0.0234))
+            T = ref.T_c_hist
+            jump = argmax(diff(T))
+            early = copy(T)
+            early[jump] = T[jump + 1]
+            l2 = sqrt(sum(abs2, early .- T) / sum(abs2, T .- IHV.T_SPACE_CASE))
+            @test isapprox(l2, early_error; atol=1.0e-4)
+            @test l2 > 2.0 * IHV.TC_REL_L2_LIMIT
+        end
         @test isapprox(IHV.DEHYD_PLATEAU_ATOL_YR_NX65, 60000.0; rtol=1.0e-14)
         @test isapprox(IHV.DEHYD_PLATEAU_ATOL_YR_NX129, 48000.0; rtol=1.0e-14)
 
@@ -366,14 +372,19 @@ const IH_SUITE_RECORD = normpath(
 
     @testset "5 mutant discrimination guards and 3-D vs 2-D geometry" begin
         muts = IHV.evaluate_mutant_controls(; Nx=25)
-        @test isapprox(muts.nominal.T_centre, 876.1; atol=2.0)
+        # The same controls in 1-D give the expected values within 1 time step (6000 yr)
+        one_d(; kw...) = IHV.solve_hydrous_sphere(; Nr=200, kw...)
+        onset(run) = findfirst(>(284.0), run.T_c_hist) * IHV.DT_YR_CASE
+        ref_melt, ref_no_ice = one_d(), one_d(; ice_latent_heat=false)
+        ref_no_deh = one_d(; dehydration_active=false)
+        @test isapprox(muts.nominal.T_centre, ref_nom_1d.T[1]; atol=2.0)
 
         # M1: Disabling pore-ice fusion latent heat eliminates the 273 K thermal arrest
-        @test isapprox(muts.nominal.ice_plateau_yr, 30000.0; atol=6000.0)
+        @test isapprox(muts.nominal.ice_plateau_yr, 48000.0; atol=6000.0)
         @test isapprox(muts.m1_no_ice_latent.ice_plateau_yr, 0.0; atol=1.0e-9)
-        @test 24000.0 <=
-            muts.nominal.t_hyd_onset_yr - muts.m1_no_ice_latent.t_hyd_onset_yr <=
-            66000.0
+        @test isapprox(onset(ref_melt) - onset(ref_no_ice), 48000.0; atol=1.0e-9)
+        @test isapprox(muts.nominal.t_hyd_onset_yr, onset(ref_melt); atol=6000.0)
+        @test isapprox(muts.m1_no_ice_latent.t_hyd_onset_yr, onset(ref_no_ice); atol=6000.0)
 
         # M2: Removing the liquid-water hydration threshold hydrates the frozen 170 K crust on step 1
         @test 0.0 <= muts.nominal.crust_xw_step1 <= 1.0e-3
@@ -397,9 +408,14 @@ const IH_SUITE_RECORD = normpath(
         )
 
         # M4: Disabling serpentine dehydration eliminates the 773 K plateau and dry core
-        @test isapprox(muts.nominal.dehyd_plateau_yr, 252000.0; atol=6000.0)
-        @test isapprox(muts.m4_no_dehydration.dehyd_plateau_yr, 24000.0; atol=6000.0)
-        @test isapprox(muts.m4_no_dehydration.T_centre, 1204.0; atol=2.0)
+        # The plateau is shorter than in 1-D, because 5 km cells do not resolve the reaction front
+        @test isapprox(ref_no_deh.dehyd_plateau_yr, 18000.0; atol=1.0e-9)
+        @test isapprox(ref_no_deh.T[1], 1202.4; atol=0.05)
+        @test 200000.0 <=
+            muts.nominal.dehyd_plateau_yr - muts.m4_no_dehydration.dehyd_plateau_yr <=
+            ref_melt.dehyd_plateau_yr - ref_no_deh.dehyd_plateau_yr
+        @test isapprox(muts.m4_no_dehydration.dehyd_plateau_yr, 18000.0; atol=6000.0)
+        @test isapprox(muts.m4_no_dehydration.T_centre, 1202.4; atol=2.0)
         @test 200.0 <= muts.m4_no_dehydration.T_centre - muts.nominal.T_centre <= 550.0
         @test isapprox(muts.m4_no_dehydration.r_dry, 0.0; atol=1.0e-9)
 
@@ -423,17 +439,17 @@ const IH_SUITE_RECORD = normpath(
         @test isapprox(w_s.width, 404.0; atol=1.0)
         @test 0.0 <= muts.nominal.core_mean_xw <= 5.0e-3
         @test 0.15 <= muts.m5_solid_solution.core_mean_xw <= 0.65
-        @test isapprox(muts.m5_solid_solution.core_mean_xw, 0.182; atol=0.01)
+        @test isapprox(muts.m5_solid_solution.core_mean_xw, 0.184; atol=0.005)
         @test isapprox(muts.m5_solid_solution.dehyd_plateau_yr, 60000.0; atol=6000.0)
 
-        # 3-D sphere (3/R_p) matches 1-D spherical reference (794.0 K), whereas 2-D cylinder stays 75.7 K hotter
+        # 3-D sphere (3/R_p) matches 1-D spherical reference (794.0 K), whereas 2-D cylinder stays 75.2 K hotter
         geom = IHV.planar_vs_spherical_hydrous_check(; Nx=25)
         @test isapprox(geom.T_centre_1d_K, 794.0; atol=0.5)
-        @test isapprox(geom.T_centre_spherical_K, 802.5; atol=1.0)
+        @test isapprox(geom.T_centre_spherical_K, 802.3; atol=1.0)
         @test isapprox(geom.T_centre_spherical_K, geom.T_centre_1d_K; atol=12.0)
-        @test isapprox(geom.T_centre_planar_K, 878.2; atol=1.0)
+        @test isapprox(geom.T_centre_planar_K, 877.5; atol=1.0)
         @test 40.0 <= geom.T_centre_planar_K - geom.T_centre_spherical_K <= 120.0
-        @test isapprox(geom.T_centre_planar_K - geom.T_centre_spherical_K, 75.7; atol=1.0)
+        @test isapprox(geom.T_centre_planar_K - geom.T_centre_spherical_K, 75.2; atol=1.0)
     end
 
     @testset "Live Nx = 65 CI record, static suite record, exporter CLI and asset catalog" begin
@@ -469,24 +485,29 @@ const IH_SUITE_RECORD = normpath(
         for id in IHV.suite_metric_ids()
             @test isapprox(IHV.suite_reference_value(id), sref[id]; rtol=1.0e-12, atol=0.0)
         end
-        @test isapprox(smap["ice_plateau_yr_nx129"], 42000.0; atol=1.0e-9)
-        @test isapprox(smap["dehyd_plateau_yr_nx129"], 552000.0; atol=1.0e-9)
-        @test isapprox(smap["arr_tc_rel_l2_nx65"], 0.0229; atol=2.0e-4)
-        @test isapprox(smap["arr_tc_rel_l2_nx129"], 1.61e-4; atol=1.0e-5)
-        @test abs(smap["centre_tfinal_nx129"] - sref["centre_tfinal_nx129"]) <
-            abs(bench.metrics["centre_tfinal_nx65"] - bench.reference.T[1])
-        @test smap["tc_rel_l2_nx129"] < bench.metrics["tc_rel_l2_nx65"]
-        @test abs(smap["ice_plateau_yr_nx129"] - sref["ice_plateau_yr_nx129"]) <
-            abs(bench.metrics["ice_plateau_yr_nx65"] - bench.reference.ice_plateau_yr)
-        @test abs(smap["dehyd_plateau_yr_nx129"] - sref["dehyd_plateau_yr_nx129"]) <
-            abs(bench.metrics["dehyd_plateau_yr_nx65"] - bench.reference.dehyd_plateau_yr)
-        @test abs(smap["dry_core_radius_nx129"] - sref["dry_core_radius_nx129"]) <
-            abs(bench.metrics["dry_core_radius_nx65"] - bench.reference.r_dry)
-        @test smap["arr_tc_rel_l2_nx129"] < smap["arr_tc_rel_l2_nx65"]
-        @test abs(smap["arr_centre_tfinal_nx129"] - sref["arr_centre_tfinal_nx129"]) <
-            abs(smap["arr_centre_tfinal_nx65"] - sref["arr_centre_tfinal_nx65"])
-        @test abs(smap["arr_dry_core_radius_nx129"] - sref["arr_dry_core_radius_nx129"]) <
-            abs(smap["arr_dry_core_radius_nx65"] - sref["arr_dry_core_radius_nx65"])
+        # All runs jump at the time step of the 1-D reaction, and the centre stays within 0.5 K
+        for id in ("tc_rel_l2_nx129", "arr_tc_rel_l2_nx65", "arr_tc_rel_l2_nx129")
+            @test 0.0 <= smap[id] < 1.0e-3
+        end
+        for id in
+            ("centre_tfinal_nx129", "arr_centre_tfinal_nx65", "arr_centre_tfinal_nx129")
+            @test isapprox(smap[id], sref[id]; atol=0.5)
+        end
+        # The finer grid gives the 1-D plateaus to the time step and moves the fronts closer to 1-D
+        @test isapprox(smap["ice_plateau_yr_nx129"], 48000.0; atol=1.0e-9)
+        @test isapprox(smap["dehyd_plateau_yr_nx129"], 558000.0; atol=1.0e-9)
+        distance(id, values, reference) = abs(values[id] - reference)
+        coarse = bench.metrics
+        @test smap["tc_rel_l2_nx129"] < coarse["tc_rel_l2_nx65"]
+        @test distance("dehyd_plateau_yr_nx129", smap, sref["dehyd_plateau_yr_nx129"]) <
+            distance("dehyd_plateau_yr_nx65", coarse, bench.reference.dehyd_plateau_yr)
+        @test distance("dry_core_radius_nx129", smap, sref["dry_core_radius_nx129"]) <
+            0.5 * distance("dry_core_radius_nx65", coarse, bench.reference.r_dry)
+        @test distance(
+            "arr_dry_core_radius_nx129", smap, sref["arr_dry_core_radius_nx129"]
+        ) <
+            0.5 *
+              distance("arr_dry_core_radius_nx65", smap, sref["arr_dry_core_radius_nx65"])
 
         # Negative / tampered-record rejection tests and exporter CLI refusal paths
         mktempdir() do dir
