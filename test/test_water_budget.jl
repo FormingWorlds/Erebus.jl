@@ -1062,9 +1062,9 @@ end
     # A vent that would take more than the pores hold needs a new solve
     k = argmax(S)
     g.PHI[k] = cfg.poroelasticity.phimin + 0.5 * S[k] * state.dt
-    @test !Erebus._solved_vent_rate_holds(state, cfg, ws.hydromech)
+    @test !Erebus._solved_vent_rate_holds(state, coords, cfg, ws.hydromech)
     g.PHI[k] = cfg.poroelasticity.phimin + 2.0 * S[k] * state.dt
-    @test Erebus._solved_vent_rate_holds(state, cfg, ws.hydromech)
+    @test Erebus._solved_vent_rate_holds(state, coords, cfg, ws.hydromech)
 end
 
 @testset "The largest budget error of a telemetry file" begin
