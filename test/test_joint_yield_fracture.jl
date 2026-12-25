@@ -1473,9 +1473,9 @@ using .YieldFractureSolveValidation:
         end
     end
 
-    @testset "A vent that stays open needs a finished Newton" begin
-        # Without an iteration the vent opens after the flow of the try. It stays open in the
-        # confirming pass, but its outflow is that of the higher pressure before
+    @testset "An unfinished Newton counts when the outflow fits its pressures" begin
+        # Without an iteration the vent opens after the flow of the try. The confirming pass
+        # solves for the outflow of the open vent, so its overpressure is the exact one
         state, coords, cfg, ws, cell, options = vented_cell(
             1.0e-14; conductance_factor=1.0e-5
         )
@@ -1483,34 +1483,83 @@ using .YieldFractureSolveValidation:
         out = Erebus._solve_joint_yield_fracture!(
             state, coords, cfg, ws; options..., max_it=0
         )
-        @test out.status === :failed && only(ws.joint.records).iterations == 0
-        for _ in 1:2
-            Erebus._evaluate_coupled_hf_pass!(state, coords, cfg, ws; options...)
-        end
-        used = g.S_vent_grid[cell]
-        @test Erebus._vents_at_rest(state, coords, cfg)
-        Erebus._refresh_venting_rate!(state, coords, cfg)
-        @test used > 1.5 * g.S_vent_grid[cell] > 1.0e-15
+        @test out.status === :accepted && only(ws.joint.records).iterations == 0
+        over = g.pf[cell] - g.pr[cell]
+        @test over > 5.0e4
+        @test isapprox(over, 1.4218e19 * (1.0e-14 - g.S_vent_grid[cell]); rtol=1.0e-3)
     end
 
-    @testset "A vent that opens or closes in the last pass is found" begin
-        state, coords, cfg, ws, cell, _ = vented_cell(0.0)
-        g = state.grids
-        for (over_pass, over_now, at_rest) in (
-            (0.0, 4.9e4, true),
-            (0.0, 5.1e4, false),
-            (5.1e4, 4.9e4, false),
-            (6.0e4, 5.1e4, true),
+    @testset "A vent whose fracture closes in the last pass rejects the state" begin
+        # The open vent keeps the overpressure at 69 kPa. The confirming pass cuts the step to
+        # 1 %, and 2 kPa are left: the fracture closes, but the flow of the pass still had the
+        # permeability of the open one, which is 100 times that of the rock
+        state, coords, cfg, ws, cell, options = vented_cell(
+            1.0e-14; conductance_factor=1.0e-5
         )
-            g.pf[cell] = 1.0e3 + over_pass
+        cfg = override_config(
+            cfg,
+            Dict(
+                "venting.mode" => "darcy_sink",
+                "venting.k_vent" => 1.0e-11,
+                "solver.dphimax" => 1.0e-5,
+            ),
+        )
+        g, dt = state.grids, state.dt
+        out = Erebus._solve_joint_yield_fracture!(state, coords, cfg, ws; options...)
+        @test state.dt < 0.02 * dt
+        @test 100.0 < g.pf[cell] - g.pr[cell] < 5.0e3
+        @test out.status === :smaller_dt
+        used = g.S_vent_grid[cell]
+        Erebus._refresh_venting_rate!(state, coords, cfg)
+        @test isapprox(used, 100.0 * g.S_vent_grid[cell]; rtol=1.0e-6)
+        # The next pass takes the permeability of the closed fracture
+        Erebus._evaluate_coupled_hf_pass!(state, coords, cfg, ws; options...)
+        @test Erebus._vents_at_rest(state, coords, cfg, ws.hydromech)
+    end
+
+    @testset "The outflow of each vent is compared with its pressures" begin
+        state, coords, cfg, ws, cell, _ = vented_cell(0.0; conductance_factor=1.0e-5)
+        g, hm = state.grids, ws.hydromech
+        other = CartesianIndex(cell[1], coords.Nx1 + 1 - cell[2])
+        g.TEN[other] = 5.0e4
+        at_rest() = Erebus._vents_at_rest(state, coords, cfg, hm)
+        # Overpressure of the 2 cells in the pass and after it. The strength is 50 kPa
+        for (pass, now, rests) in (
+            ((0.0, 0.0), (4.9e4, 0.0), true),
+            ((0.0, 0.0), (5.1e4, 0.0), false),
+            ((5.1e4, 0.0), (4.9e4, 0.0), false),
+            # As many vents are open as before, but not the same ones
+            ((6.0e4, 0.0), (0.0, 6.0e4), false),
+            ((6.0e4, 6.0e4), (6.0e4, 6.0e4), true),
+            ((6.0e4, 6.0e4), (6.0e4, 5.5e4), false),
+            # A change of 1e-3 is the limit
+            ((6.0e4, 6.0e4), (6.0e4, 6.003e4), true),
+            ((6.0e4, 6.0e4), (6.0e4, 6.02e4), false),
+        )
+            g.pf[cell], g.pf[other] = 1.0e3 .+ pass
             Erebus._refresh_venting_rate!(state, coords, cfg)
             rate = copy(g.S_vent_grid)
-            was_open = over_pass > 5.0e4
-            @test !iszero(rate[cell]) == was_open
-            g.pf[cell] = 1.0e3 + over_now
-            @test Erebus._vents_at_rest(state, coords, cfg) == at_rest
+            vents = map(>(0.0), (rate[cell], rate[other]))
+            @test isequal(vents, map(>(5.0e4), pass))
+            g.pf[cell], g.pf[other] = 1.0e3 .+ now
+            @test at_rest() == rests
             @test isequal(g.S_vent_grid, rate)
         end
+        # A vent with 1e-7 of the largest outflow does not count, one with 1e-4 of it does
+        g.pf[cell] = g.pf[other] = 6.1e4
+        Erebus._refresh_venting_rate!(state, coords, cfg)
+        rate = g.S_vent_grid[other]
+        g.pf[other] = 1.0e3
+        for (share, rests) in ((1.0e-7, true), (1.0e-4, false))
+            g.S_vent_grid[other] = share * rate
+            @test at_rest() == rests
+        end
+        # The pore water that a cell can give limits both rates
+        g.pf[cell] = 6.1e4
+        hm.vent_pores .= 1.0e-9
+        Erebus._refresh_venting_rate!(state, coords, cfg; vent_pores=hm.vent_pores)
+        @test isapprox(g.S_vent_grid[cell] * state.dt, 1.0e-9; rtol=1.0e-6)
+        @test at_rest()
     end
 
     @testset "Which confirming passes are accepted" begin
@@ -1518,17 +1567,15 @@ using .YieldFractureSolveValidation:
         off = override_config(cfg, Dict("venting.active" => false))
         g = state.grids
         good = (; adjustment_ok=true, dlnR=0.01)
-        accepted(pass, dlnETA, closed, c) =
-            Erebus._joint_pass_accepted(pass, dlnETA, closed, state, coords, c, 0.05)
-        # The vent of the pass was open, and at the new pressure it stays open or closes
-        for (over_now, stays) in ((5.1e4, true), (4.9e4, false))
+        accepted(pass, dlnETA, c) =
+            Erebus._joint_pass_accepted(pass, dlnETA, state, coords, c, ws.hydromech, 0.05)
+        # The vent of the pass was open, and at the new pressure it stays as it is or closes
+        for (over_now, stays) in ((6.0e4, true), (4.9e4, false))
             g.pf[cell] = 1.0e3 + 6.0e4
             Erebus._refresh_venting_rate!(state, coords, cfg)
             g.pf[cell] = 1.0e3 + over_now
-            @test accepted(good, 1.0e-4, true, cfg) === stays
-            # An unfinished Newton is accepted only without vents
-            @test !accepted(good, 1.0e-4, false, cfg)
-            @test accepted(good, 1.0e-4, false, off)
+            @test accepted(good, 1.0e-4, cfg) === stays
+            @test accepted(good, 1.0e-4, off)
         end
         # Each of the 3 limits rejects on its own
         for (pass, dlnETA) in (
@@ -1536,7 +1583,7 @@ using .YieldFractureSolveValidation:
             ((; good..., dlnR=0.05), 1.0e-4),
             (good, 1.0e-3),
         )
-            @test !accepted(pass, dlnETA, true, off)
+            @test !accepted(pass, dlnETA, off)
         end
     end
 
