@@ -81,7 +81,7 @@ const R_PLANET_PERC = 20_000.0
 const L_BOX_PERC = 48_000.0
 const T_FORM_YR_PERC = 0.85e6
 const N_STEPS_PERC = 120
-const DEPLETED_BAND_PERC_M = (7_500.0, 9_500.0)
+const DEPLETED_BAND_PERC_M = (10_500.0, 12_500.0)
 
 const R_PLANET_RAINOUT = 50_000.0
 const L_BOX_RAINOUT = 120_000.0
@@ -1507,17 +1507,17 @@ const REGIME_RADII_M = (10_000.0, 20_000.0, 50_000.0, 100_000.0)
 const REGIME_TFORM_YR = (0.35e6, 0.85e6, 1.15e6, 2.00e6)
 
 const REGIME_TABLE_RC_FRAC = @SMatrix [
-    0.105 0.0 0.0 0.0;
-    0.485 0.340 0.0 0.0;
-    0.670 0.530 0.475 0.0;
-    0.675 0.655 0.545 0.0
+    0.395 0.0 0.0 0.0;
+    0.555 0.455 0.330 0.0;
+    0.670 0.560 0.520 0.0;
+    0.675 0.670 0.565 0.0
 ]
 
 const REGIME_TABLE_TC_MAX = @SMatrix [
-    1254.64 1051.82 957.07 744.36;
-    1585.60 1391.70 1230.96 848.27;
-    1646.12 1592.18 1386.54 872.23;
-    1787.93 1496.81 1305.78 872.24
+    1448.89 1219.94 1077.60 825.61;
+    1590.99 1540.52 1355.00 868.83;
+    1666.67 1589.16 1355.45 872.24;
+    1780.83 1503.65 1303.13 872.24
 ]
 
 """
@@ -2773,14 +2773,14 @@ const SUITE_METRIC_SPECS = (
 )
 
 const SUITE_REFERENCE_VALUES = (
-    ("core_radius_nx129", 6679.999999999999),
-    ("core_t50_yr_nx129", 670000.0),
-    ("depleted_mantle_xfe_nx129", 0.07465117632020463),
-    ("centre_tmax_nx129", 1390.4362333334034),
-    ("rainout_core_radius_nx65", 32999.99999999999),
-    ("rainout_centre_tmax_nx65", 1652.0816956911756),
-    ("rainout_core_radius_nx129", 32999.99999999999),
-    ("rainout_centre_tmax_nx129", 1652.0825599408265),
+    ("core_radius_nx129", 8920.0),
+    ("core_t50_yr_nx129", 640000.0),
+    ("depleted_mantle_xfe_nx129", 0.07670319906023682),
+    ("centre_tmax_nx129", 1509.7346550496345),
+    ("rainout_core_radius_nx65", 33799.99999999999),
+    ("rainout_centre_tmax_nx65", 1666.7803066191348),
+    ("rainout_core_radius_nx129", 33799.99999999999),
+    ("rainout_centre_tmax_nx129", 1666.780346696818),
 )
 
 const SUITE_HASHED_CONSTANTS = (
