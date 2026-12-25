@@ -1555,14 +1555,15 @@ using .YieldFractureSolveValidation:
             g.S_vent_grid[other] = share * rate
             @test at_rest() == rests
         end
-        # The same limit holds for an open vent with 5e-6 of the largest outflow
+        # The same limit holds for an open vent with 5e-6 of the largest outflow. A strength of
+        # 0 would keep it closed
         P_vent = Erebus.compute_venting_pressure(
             g.tk1[other],
             state.accumulators.P_amb;
             species=cfg.venting.species,
             L_sub=cfg.venting.L_sublimation,
         )
-        g.TEN[other], g.pr[other], g.pf[other] = 0.0, 0.0, P_vent + 0.3
+        g.TEN[other], g.pr[other], g.pf[other] = 1.0, 0.0, P_vent + 0.3
         Erebus._refresh_venting_rate!(state, coords, cfg)
         small = g.S_vent_grid[other]
         @test isapprox(small / rate, 0.3 / (6.1e4 - P_vent); rtol=1.0e-6)
