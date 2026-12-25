@@ -2210,6 +2210,7 @@ _mean(x) = sum(x) / length(x)
         # The hottest node passes 275 K in the step that contains this time
         warm = findfirst(>(275.0), history.T)
         @test history.time_yr[warm - 1] < melted_yr < history.time_yr[warm]
+        @test history.time_yr[warm] - history.time_yr[warm - 1] < 50.0
         @test 275.5 < maximum(st_2d.grids.tk2) < 420.0
         rock_hot = [
             m for m in 1:length(st_2d.markers) if
