@@ -2007,8 +2007,10 @@ $(SIGNATURES)
 
 The walls of the box are insulated, and the air markers keep their temperature only when the
 disk, the atmosphere or the surface radiation sets it. With all 3 switches off the decay heat
-stays in the box. `simulation_loop` calls this check before a new run and before a restart;
-`validate_config` does not, so that such a file can still be read.
+stays in the box, apart from the latent heat of vented fluid. A surface that radiates with
+emissivity 0 lets no heat through, also when another switch is on. `run_simulation` and
+`simulation_loop` call this check before a new run and before a restart; `validate_config`
+does not, so that such a file can still be read.
 
 # Arguments
 - `cfg`: simulation configuration
@@ -2018,11 +2020,21 @@ stays in the box. `simulation_loop` calls this check before a new run and before
 
 # Throws
 - `ArgumentError`: if the 3 switches are off and `thermodynamics.surface_temperature` is not
-  `:insulated`, or if `:insulated` is set together with a switch
+  `:insulated`, if `:insulated` is set together with a switch, or if
+  `thermodynamics.surface_radiation` is on with `thermodynamics.emissivity = 0`
 """
 function check_surface_heat_loss(cfg)
     _validate_surface_temperature(cfg)
     cfg.thermodynamics.surface_temperature === :insulated && return nothing
+    th = cfg.thermodynamics
+    th.surface_radiation &&
+        th.emissivity <= 0.0 &&
+        throw(
+            ArgumentError(
+                "This run cannot lose heat: thermodynamics.surface_radiation needs " *
+                "thermodynamics.emissivity > 0, got $(th.emissivity).",
+            ),
+        )
     switches = _surface_heat_loss_switches(cfg)
     any(last, switches) && return nothing
     return throw(
