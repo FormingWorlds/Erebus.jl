@@ -1840,15 +1840,21 @@ using .YieldFractureSolveValidation:
             )
         end
         rows = [split(line, ",") for line in eachline(seekstart(io))]
+        names = split(Erebus._telemetry_header(), ",")
+        value(row, name) = row[only(findall(==(name), names))]
+        counts = ["solves", "failed", "unstable", "partly_open", "tipping"]
+        @test all(row -> length(row) == length(names), rows)
         @test isequal(
-            parse.(Int, rows[1][19:23]),
+            [parse(Int, value(rows[1], "n_joint_" * name)) for name in counts],
             [1, 0, record.growth > 1.0, record.n_partly_open, record.n_tipping],
         )
-        @test isapprox(parse(Float64, rows[1][24]), record.growth; rtol=1.0e-12)
-        @test parse(Int, rows[1][25]) == record.starts - 1
-        @test rows[1][26] == string(record.start) && rows[2][26] == "none"
+        growth = parse(Float64, value(rows[1], "joint_growth_max"))
+        @test isapprox(growth, record.growth; rtol=1.0e-12)
+        @test parse(Int, value(rows[1], "n_joint_failed_starts")) == record.starts - 1
+        @test value(rows[1], "joint_starts") == string(record.start)
+        @test value(rows[2], "joint_starts") == "none"
         # Each solve is counted in 1 row
-        @test isempty(ws.joint.records) && parse(Int, rows[2][19]) == 0
+        @test isempty(ws.joint.records) && parse(Int, value(rows[2], "n_joint_solves")) == 0
         # Without a telemetry file the records are dropped at the end of a step
         push!(ws.joint.records, record)
         Erebus.advance_step_diagnostics!(state, coords, cfg, ws; output_path=mktempdir())
