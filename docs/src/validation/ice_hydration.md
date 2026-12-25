@@ -152,11 +152,13 @@ CI checks `benchmarks/records/ice_hydration_suite.toml` against `suite_config_sh
 
 Tests verify that $T_c$ stays within `0.5` K of 1-D in all 3 recorded runs.
 In these runs the temperature jump of the hydration comes in the same time step as in 1-D.
-Tests also verify that doubling `Nx` from `65` to `129` cuts the error of $r_{dry}$ by more than half on both cases.
+Tests also verify that twice as many cells per side (`Nx = 129` instead of `65`) cut the error of $r_{dry}$ at least to half in both cases.
 The water-limited error of $r_{dry}$ falls from $499$ m to $31$ m.
 At `Nx = 129`, both plateaus of the water-rich case have the length of the 1-D plateaus.
 CI also runs the water-limited case live at `Nx = 25`, checking $T_c$ within `10.0` K of 1-D and peak $X_W$ in $[0.48, 0.52]$.
-Because $\Delta t = 6000$ yr exceeds the [Bland and Travis (2017)](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport) timescale above $279$ K, this suite tests the water-limited stoichiometric ceiling, while Case 4 tests short-step kinetic rates directly.
+The timescale of [Bland and Travis (2017)](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport) is $96$ kyr at $279$ K and falls below $\Delta t = 6000$ yr above $319$ K.
+The heat of the reaction carries a cell past $319$ K within one time step, so this suite tests the water-limited stoichiometric ceiling.
+Case 4 tests the reaction rate itself with short steps.
 
 **How we know the right answer.**
 Each run is compared against `solve_hydrous_sphere` at `Nr = 800` and $\Delta t = 6000$ yr.
@@ -257,12 +259,13 @@ The other five controls compare single values without a curve of their own.
 !!! details "Test details"
     - Reference: `evaluate_mutant_controls` and `planar_vs_spherical_hydrous_check` in `benchmarks/validation_ice_hydration.jl`.
     - Tolerance:
-        - missing ice latent heat: $273$ K plateau `0.0` yr and hydration onset inside $1$ time step of 1-D, with and without ice;
+        - hydration onset (first step with a peak above $284$ K): inside $1$ time step of 1-D, with and without ice;
+        - missing ice latent heat: $273$ K plateau `0.0` yr, against `48000.0` yr inside $1$ time step with ice;
         - sub-freezing step $1$: crust $X_W \ge 0.95$ and peak temperature inside `2.0` K of 1-D (`467.1` K);
-        - unscaled $^{26}$Al: 1-D $T_c$ shift at least `95.0` K and plateau shift at least `120000.0` yr;
-        - disabled dehydration: $T_c$ shift at least `200.0` K, and $r_{dry} = 0.0$ m;
+        - unscaled $^{26}$Al: 1-D $T_c$ shift inside `0.5` K of `107.5` K and plateau shift inside $1$ time step of `168000` yr (in any case at least `95.0` K and `120000.0` yr);
+        - disabled dehydration: $T_c$ shift from `200.0` to `550.0` K, $773$ K plateau at least `200000.0` yr shorter, and $r_{dry} = 0.0$ m;
         - disabled dehydration against 1-D: $T_c$ inside `2.0` K and $773$ K plateau inside $1$ time step;
-        - ideal `:solid_solution`: equilibrium width `404` K versus `11.0` K;
+        - ideal `:solid_solution`: equilibrium width inside `1.0` K of `404` K, versus `11.0` K inside `0.05` K;
         - ideal `:solid_solution` against 1-D: core $X_W$ inside `0.005` and plateau inside $1$ time step;
         - cylinder versus sphere: 2-D sphere inside `12.0` K of 1-D (`794.0` K) and cylinder `40.0` to `120.0` K hotter.
     - Test id: testset "5 mutant discrimination guards and 3-D vs 2-D geometry" in `test/test_validation_ice_hydration.jl`.
@@ -485,14 +488,15 @@ These cases have their own parameters:
 **How we know the right answer.**
 The front has an exact solution.
 Let $x$ be the distance from the middle of the box in m, and $t$ the time in s.
+When the rock moves, $x$ counts from the middle of the moving rock.
 The temperature then depends on $s = x / \sqrt{t}$ in m s$^{-1/2}$ alone.
 Inside the melting range, the heat of fusion $6.67 \times 10^7$ J/m$^3$ spreads over $2$ K and adds to the heat capacity.
 So there are 3 zones with constant values, and an error function solves the heat equation in each of them.
 The heat flux must be the same on both sides of each zone limit, and this gives the positions of the 2 limits.
 The point at $274$ K moves from $2166$ m to $5306$ m.
 The exact solution holds for rock without ends, while the box ends at $20$ km from its middle.
-This difference moves the front by less than $1$ m.
-With $40$ steps, a box of $80$ km puts it $0.94$ m from its place in the box of $40$ km.
+A box of $80$ km has its ends twice as far away.
+With $40$ steps it puts the front $3.7$ m from its place in the box of $40$ km, which is $0.006$ of a cell.
 
 The closed box needs no solution, because heat is conserved.
 In each step the markers must gain the heat that the solve gave to the grid.
@@ -500,14 +504,14 @@ The test adds the cooling that the temperature limits left in the markers.
 In the whole run the markers must gain the heat of the $^{26}$Al decay to $1$ percent.
 
 !!! details "The exact solution of the front"
-    The front separates 3 zones at the limits $s_1 < s_2$ in m s$^{-1/2}$: melted rock, melting rock and frozen rock.
+    The front separates 3 zones at the limits $s_1 < s_2$ in m s$^{-1/2}$: rock with melted, melting and frozen pore ice.
     With the error function $\mathrm{erf}$, the temperature in the zones is
 
     $$T = T_\mathrm{warm} - (T_\mathrm{warm} - T_h) \frac{1 + \mathrm{erf}(s/a)}{1 + \mathrm{erf}(s_1/a)}, \qquad s < s_1$$
 
-    $$T = T_h - (T_h - T_m) \frac{\mathrm{erf}(s/b) - \mathrm{erf}(s_1/b)}{\mathrm{erf}(s_2/b) - \mathrm{erf}(s_1/b)}, \qquad s_1 < s < s_2$$
+    $$T = T_h - (T_h - T_m) \frac{\mathrm{erf}(s/b) - \mathrm{erf}(s_1/b)}{\mathrm{erf}(s_2/b) - \mathrm{erf}(s_1/b)}, \qquad s_1 \le s < s_2$$
 
-    $$T = T_\mathrm{cold} + (T_m - T_\mathrm{cold}) \frac{1 - \mathrm{erf}(s/a)}{1 - \mathrm{erf}(s_2/a)}, \qquad s > s_2$$
+    $$T = T_\mathrm{cold} + (T_m - T_\mathrm{cold}) \frac{1 - \mathrm{erf}(s/a)}{1 - \mathrm{erf}(s_2/a)}, \qquad s \ge s_2$$
 
     Here $T_\mathrm{warm} = 330$ K and $T_\mathrm{cold} = 265$ K are the temperatures of the 2 halves at time $0$.
     The melting range goes from $T_m = 273$ K to $T_h = 275$ K.
@@ -563,7 +567,8 @@ The heat balance in the sphere runs without the relaxation of the markers toward
     - Tolerance of the closed box in the whole run: `0.01` of the decay heat.
     - Tolerance of the 3 time steps: `0.05` K between the highest and the lowest mean temperature.
     - The box of $80$ km is `melting_front(; steps=40, Nx=129, side=80.0e3)`; the test does not run it.
-    - The same file tests uneven pores, frozen beside hot rock, rock that stays frozen, and a cell that cools on one side and melts on the other.
+    - The same file tests uneven pores, frozen beside hot rock and rock that stays frozen.
+    - One more case is a cell that cools on one side and melts on the other.
     - It also tests a fixed surface temperature, and a run that stops and goes on.
     - Test id: testset "Rock keeps the heat of its melting ice" in `test/test_ice_melting_heat.jl`.
     - Command: `julia --project=. -e 'using Test; include("test/test_ice_melting_heat.jl")'`.

@@ -3224,3 +3224,28 @@ test_name = "test_ice_melting_heat.jl"
 page = "explanations/hydration_and_hydrothermal.md"
 number = "23.5"
 test_name = "test_ice_melting_heat.jl"
+
+[[entry]]
+page = "validation/ice_hydration.md"
+number = "12.0"
+test_name = "test_validation_ice_hydration.jl"
+
+[[entry]]
+page = "validation/ice_hydration.md"
+number = "200.0"
+test_name = "test_validation_ice_hydration.jl"
+
+[[entry]]
+page = "validation/ice_hydration.md"
+number = "550.0"
+test_name = "test_validation_ice_hydration.jl"
+
+[[entry]]
+page = "validation/ice_hydration.md"
+number = "200000.0"
+test_name = "test_validation_ice_hydration.jl"
+
+[[entry]]
+page = "validation/ice_hydration.md"
+number = "0.95"
+test_name = "test_validation_ice_hydration.jl"

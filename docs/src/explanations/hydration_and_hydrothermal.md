@@ -80,10 +80,14 @@ The function that updates the markers returns this amount, but a run does not wr
 
 The run stops with an error if the limit or the way back to temperatures changes the heat of the rock without a source:
 
-$$\left|H_\mathrm{after} - H_\mathrm{before} - H_\mathrm{limit}\right| > 10^{-10} H_\mathrm{after}, \qquad H = \sum_m (\rho c_p)_m h_m$$
+$$\left|H_\mathrm{after} - H_\mathrm{before} - H_\mathrm{limit}\right| > 10^{-10} H_\mathrm{after}, \qquad H = \sum_m w_m (\rho c_p)_m h_m$$
 
-Here $H$ is the heat of all rock markers $m$ in $\text{J/m}^3$, before the limit and after the way back.
-The heat that the limit left in the markers is $H_\mathrm{limit}$.
+Here $H$ is the heat of all rock markers $m$, and $w_m$ is the weight of a marker.
+In a plane section $w_m = 1$, and $H$ is in $\text{J/m}^3$.
+With `geometry.spherical_metric = true` the weight is $w_m = 2 r_m$, twice the distance $r_m$ of the marker from the centre of the body in m, and $H$ is in $\text{J/m}^2$.
+The value $H_\mathrm{before}$ holds the full change of the thermal solve, before the cooling limit acts on the enthalpy.
+The value $H_\mathrm{after}$ belongs to the temperatures at the end of the step.
+The heat that the limit of the enthalpy left in the markers is $H_\mathrm{limit}$.
 
 !!! details "Functions, first step and fixed surface"
     - `balance_ice_enthalpy_of_nodes!` does step 1 at the end of `interpolate_markers_to_grid!`.
@@ -93,7 +97,7 @@ The heat that the limit left in the markers is $H_\mathrm{limit}$.
     - In the first step of a run the markers take the temperature and the melted fraction of the grid, not their change.
     - Runs with `thermodynamics.ice_latent_heat = false` or `porosity.model = :henke2012` skip both steps.
     - Step 1 weights the markers as the other means of a cell centre, also in a sphere.
-    - Under `geometry.spherical_metric = true`, the cooling limit and the check of the heat in step 2 count each marker with its out-of-plane length $2r$. This is twice its distance $r$ from the centre of the body in m.
+    - In a sphere, the cooling limit in step 2 counts each marker with the weight $w_m = 2 r_m$, as the check of the heat does.
 
 **Known limit.** Water that flows, enters the rock or leaves it takes no heat of fusion along.
 The hydration reaction uses the temperature of the grid, so a marker can take up water while its own ice still melts.
