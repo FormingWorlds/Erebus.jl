@@ -3091,14 +3091,10 @@ function _validate_boiling_config(cfg::SimulationConfig)
     isnan(dH_liquid) || @check_positive_finite dH_liquid "reaction.delta_H_liquid"
     b.mode === :off && return nothing
 
-    isnan(dH_liquid) && throw(
-        ArgumentError(
-            "boiling.mode = :$(b.mode) needs reaction.delta_H_liquid, the heat of the reaction with liquid water [J/mol]; it has no default",
-        ),
-    )
+    # A key that the file leaves out is NaN and fails here too
     dH_liquid < cfg.reaction.delta_H || throw(
         ArgumentError(
-            "with boiling on, reaction.delta_H is the heat of the reaction with steam and must be larger than reaction.delta_H_liquid ($dH_liquid J/mol), got $(cfg.reaction.delta_H)",
+            "boiling.mode = :$(b.mode) needs reaction.delta_H_liquid (heat of the reaction with liquid water, J/mol; no default) below reaction.delta_H (heat with steam), got $dH_liquid and $(cfg.reaction.delta_H)",
         ),
     )
     b.mode === :rock_pressure &&
