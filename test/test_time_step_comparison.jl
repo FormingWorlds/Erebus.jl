@@ -41,6 +41,21 @@ include(joinpath(@__DIR__, "..", "scripts", "compare_time_steps.jl"))
         @test isapprox(first_half.dT_peak_K, 0.0; atol=1.0e-9)
     end
 
+    @testset "The difference with the largest size, with its sign" begin
+        ref = first_order_run(fill(1000, 5))
+        run = (;
+            ref...,
+            T_mean=ref.T_mean .+ [0.01, -0.3, 0.2, 0.1, 0.05],
+            T_peak=ref.T_peak .+ [0.0, 0.1, 0.4, -0.2, 0.1],
+            phi_mean=ref.phi_mean .+ [0.0, 1.0e-5, 0.0, -3.0e-5, 2.0e-5],
+        )
+        pair = compare_runs(ref, run)
+        @test isapprox(pair.dT_mean_K, -0.3; rtol=1.0e-9)
+        @test isapprox(pair.dT_peak_K, 0.4; rtol=1.0e-9)
+        @test isapprox(pair.dphi_mean, -3.0e-5; rtol=1.0e-9)
+        @test isapprox(pair.rate, 0.3 / 5.0; rtol=1.0e-9)
+    end
+
     @testset "A step counts with the time that it covers" begin
         # 3 steps of 1 kyr and 1 of 5 kyr: (3 * 1 + 5 * 5) / 8 kyr, not the plain mean of 2 kyr
         run = first_order_run([1000, 1000, 1000, 5000])
@@ -122,6 +137,11 @@ include(joinpath(@__DIR__, "..", "scripts", "compare_time_steps.jl"))
             @test isapprox(value, parse(Float64, text); atol=5.0e-3)
             @test occursin(text, page)
         end
+        # Steps of the control run with half the step after the end of the cut comparison
+        covered = [c["duration_kyr"] for c in (control, control_cut)]
+        steps_run = [c["step_run_yr"] for c in (control, control_cut)]
+        late = (covered[1] * steps_run[1] - covered[2] * steps_run[2]) / -(covered...)
+        @test isapprox(late, 158.0; atol=3.0) && occursin("a mean of 158 yr", page)
         rows = (control_cut, early, joint, quarter)
         for (c, texts) in zip(
             rows,
