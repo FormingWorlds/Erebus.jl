@@ -2,9 +2,8 @@
 
 Accreted water ice buffers early radiogenic warming while it melts near 273 K.
 Liquid pore water then hydrates anhydrous olivine and pyroxene into hydrous serpentine minerals and carries heat outward through porous rock by buoyant Darcy flow.
-This chapter covers nine hydrous interior and aqueous geochemical processes ([Model Overview](model_overview.md)):
+This chapter covers eight hydrous interior and aqueous geochemical processes ([Model Overview](model_overview.md)):
 - Conservative pore-ice melting and thermally activated liquid-water viscosity.
-- The boiling point and the heat of boiling of pore water.
 - Reversible olivine-serpentine hydration and dehydration reactions.
 - Kozeny-Carman porous permeability and Terzaghi pore-pressure consolidation.
 - Tensile hydrofracture permeability opening and surface drainage.
@@ -13,7 +12,7 @@ This chapter covers nine hydrous interior and aqueous geochemical processes ([Mo
 - Equilibrium oxygen, carbon, and magnesium stable-isotope fractionations for post-processing.
 - Decoupled aqueous isotope forward trajectories and cumulative per-marker water-rock flux tracking.
 
-Coupled conservation laws appear in [Governing Equations](governing_equations.md), and dry cold pressing and hot sintering (mutually exclusive with liquid pore water) appear in [Porosity: Cold Pressing & Hot Sintering](porosity_sintering.md).
+Coupled conservation laws appear in [Governing Equations](governing_equations.md), the boiling temperature of water in [Boiling of Pore Water](pore_water_boiling.md), and dry cold pressing and hot sintering (mutually exclusive with liquid pore water) appear in [Porosity: Cold Pressing & Hot Sintering](porosity_sintering.md).
 
 ---
 
@@ -51,33 +50,6 @@ Under this Arrhenius law, warming pore water from 293 K to 600 K increases its h
     Fluid buoyancy (`compute_rhofluid`) evaluates $\rho_f(T) = \rho_{f0}\max(0.1, 1 - \alpha_f(T - T_\mathrm{melt}))$.
 
 **Where this is checked.** `test/test_physics.jl` and [Hydrothermal Convection & Spherical Cell Flow](../validation/hydrothermal_flow.md).
-
-### Boiling Point and Heat of Boiling
-
-The pressure on the steam sets the temperature at which pore water boils and the heat that this takes.
-At 1 kPa, the pressure in open pores near the surface, water boils at 280 K and takes 2.48 MJ/kg.
-At 1.7 MPa, the hydrostatic pressure in the centre of an icy body of 50 km radius, it boils at 477 K and takes 1.92 MJ/kg.
-At and above the critical pressure of 22.064 MPa liquid and steam are the same fluid, so nothing boils.
-
-`boiling_temperature(p)` gives the boiling temperature $T_b$ in K for the pressure $p$ in Pa.
-It inverts the vapour pressure curve $p_s(T)$ of [Wagner and Pruss (1993)](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport).
-`heat_of_boiling(T)` gives the heat $L$ in J/kg from the slope of the same curve, the law of Clausius and Clapeyron:
-
-$$L(T) = T \frac{\mathrm{d}p_s}{\mathrm{d}T} \left(\frac{1}{\rho_\mathrm{steam}} - \frac{1}{\rho_\mathrm{liquid}}\right)$$
-
-Here $\rho_\mathrm{steam}$ and $\rho_\mathrm{liquid}$ are the densities of steam and liquid water at the boiling point in kg/m$^3$, from the same paper.
-The heat falls with temperature and reaches 0 at the critical point (647.096 K), where the 2 densities are equal.
-
-The functions refuse input for which liquid water and steam cannot exist side by side:
-
-- a pressure below that of the triple point (611.657 Pa) or a value that is not finite gives a `DomainError`;
-- a temperature outside 273.16 to 647.096 K gives a `DomainError`;
-- a pressure at or above 22.064 MPa is allowed and gives $T_b = \infty$.
-
-The heat and flow solve keeps pore water liquid at every temperature.
-The section [`[boiling]`](../reference/config_schema.md#boiling) of a configuration file is read and checked, but a run stops at its start when this section turns boiling on.
-
-**Where this is checked.** `test/test_boiling.jl` and [Boiling point and heat of boiling of water](../validation/hydrothermal_flow.md#Boiling-point-and-heat-of-boiling-of-water).
 
 ---
 

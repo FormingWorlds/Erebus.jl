@@ -484,11 +484,23 @@ The mathematical foundations, constitutive formulations, and numerical technique
 
 - **Wagner, W., & Pruss, A. (1993)**. International equations for the saturation properties of ordinary water substance. Revised according to the International Temperature Scale of 1990. *Journal of Physical and Chemical Reference Data*, 22(3), 783-787.  
   [https://doi.org/10.1063/1.555926](https://doi.org/10.1063/1.555926)  
-  *Vapour pressure and the densities of liquid water and steam at the boiling point, issued by the International Association for the Properties of Water and Steam as the release IAPWS SR1-86(1992).*
+  *Vapour pressure and the densities of liquid water and steam at the boiling point.*
+
+- **IAPWS (1992)**. *Revised Supplementary Release on Saturation Properties of Ordinary Water Substance*. International Association for the Properties of Water and Steam, IAPWS SR1-86(1992).  
+  [https://iapws.org/technical-guidance/release/Supp-sat](https://iapws.org/technical-guidance/release/Supp-sat)  
+  *The equations of Wagner and Pruss (1993) with check values (Table 1).*
+
+- **IAPWS (2018)**. *Revised Release on the IAPWS Formulation 1995 for the Thermodynamic Properties of Ordinary Water Substance for General and Scientific Use*. International Association for the Properties of Water and Steam, IAPWS R6-95(2018).  
+  [https://iapws.org/technical-guidance/release/IAPWS-95](https://iapws.org/technical-guidance/release/IAPWS-95)  
+  *Pressure, densities and enthalpies of boiling water at 275, 450 and 625 K (Table 8).*
+
+- **IAPWS (2012)**. *Revised Release on the IAPWS Industrial Formulation 1997 for the Thermodynamic Properties of Water and Steam*. International Association for the Properties of Water and Steam, IAPWS R7-97(2012).  
+  [https://iapws.org/technical-guidance/release/IF97-Rev](https://iapws.org/technical-guidance/release/IF97-Rev)  
+  *Vapour pressure and boiling temperature of water in the industrial formulation (Tables 35 and 36).*
 
 - **Wagner, W., Cooper, J. R., Dittmann, A., Kijima, J., Kretzschmar, H.-J., Kruse, A., Mareš, R., Oguchi, K., Sato, H., Stöcker, I., Šifner, O., Takaishi, Y., Tanishita, I., Trübenbach, J., & Willkommen, T. (2000)**. The IAPWS Industrial Formulation 1997 for the thermodynamic properties of water and steam. *Journal of Engineering for Gas Turbines and Power*, 122(1), 150-184.  
   [https://doi.org/10.1115/1.483186](https://doi.org/10.1115/1.483186)  
-  *Second formulation of the boiling curve of water (release IAPWS R7-97), used to check the first.*
+  *The industrial formulation, a second set of equations for the boiling curve of water.*
 
 - **Manga, M., & Wang, C.-Y. (2007)**. Pressurized oceans and the eruption of liquid water on Europa and Enceladus. *Geophysical Research Letters*, 34(7), L07202.  
   [https://doi.org/10.1029/2007GL029297](https://doi.org/10.1029/2007GL029297)  

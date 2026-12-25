@@ -281,8 +281,8 @@ Parameters controlling hydrothermal water-rock hydration and dehydration reactio
 | `dehydration_mode` | `Int` | `2` | - | Dehydration kinetics formulation mode | `1, 2, 3, 9` |
 | `dtreaction_hydration` | `Float64` | `1.0e10` | s | Timescale for serpentine hydration kinetics | $> 0$ |
 | `dtreaction_dehydration` | `Float64` | `1.0e8` | s | Timescale for serpentine dehydration kinetics | $> 0$ |
-| `delta_H` | `Float64` | `40000.0` | J/mol | Enthalpy of reaction | $> 0$ |
-| `delta_H_liquid` | `Float64` | `NaN` | J/mol | Heat of the reaction per mol of water when the water is liquid; `delta_H` is then the heat with steam. `NaN` means not given. `[boiling]` needs it, and a run stops at its start when it is given | `NaN` or $> 0$; below `delta_H` when `boiling.mode` is not `off` |
+| `delta_H` | `Float64` | `40000.0` | J/mol | Heat of the reaction per mol of water. It also sets the dehydration temperature, `delta_H / delta_S` at zero pressure (667 K by default), so change both together. Where `delta_H_liquid` is given, `delta_H` stands for the heat with steam | $> 0$ |
+| `delta_H_liquid` | `Float64` | `NaN` | J/mol | Heat of the same reaction per mol of water when the water is liquid; `NaN` means not given. `[boiling]` with a mode other than `off` needs it. A run stops at its start when it is given | `NaN`, or finite and $> 0$; below `delta_H` when `boiling.mode` is not `off` |
 | `delta_S` | `Float64` | `60.0` | J/(mol K) | Entropy of reaction | $> 0$ |
 | `equilibrium_mode` | `Symbol` | `:univariant` | - | Dehydration phase-boundary law (`:univariant` logistic step centred on $T_{\text{eq}}(P_f) = (\Delta H + P_f \Delta V)/\Delta S$; `:solid_solution` ideal binary solid mixing) | `:univariant`, `:solid_solution` |
 | `dT_dehydration` | `Float64` | `10.0` | K | Scale of the `:univariant` dehydration step ($X_W^s$ falls from $0.98$ to $0.02$ between $T_{\text{eq}} - \Delta T_{\text{dehyd}}$ and $T_{\text{eq}} + \Delta T_{\text{dehyd}}$) | $> 0$ |
@@ -310,13 +310,15 @@ Parameters controlling hydrothermal water-rock hydration and dehydration reactio
 ```
 ## `[boiling]`
 
-Pressure that sets the boiling point of pore water ([Boiling Point and Heat of Boiling](../explanations/hydration_and_hydrothermal.md#Boiling-Point-and-Heat-of-Boiling)).
-The heat and flow solve does not boil water: the section is read and checked, and a run with a mode other than `off` stops at its start with an error.
+This section names the pressure that sets the boiling temperature of pore water ([Boiling of Pore Water](../explanations/pore_water_boiling.md)).
+No run boils water: `load_config` checks the section, and a run stops at its start with an error when `mode` is not `off` or `reaction.delta_H_liquid` is given.
+The following file loads, but a run from it stops:
 
 ```toml
 [reaction]
-delta_H = 75.0e3
-delta_H_liquid = 40.0e3
+delta_H = 75.0e3         # heat with steam
+delta_S = 112.5          # keeps delta_H / delta_S at 667 K
+delta_H_liquid = 40.0e3  # heat with liquid water
 
 [boiling]
 mode = "fixed_pressure"
@@ -325,15 +327,22 @@ pressure = 1.0e3
 
 | Parameter | Type | Default | Units | Description | Bounds / Options |
 |:----------|:-----|:--------|:------|:------------|:-----------------|
-| `mode` | `Symbol` | `:off` | - | `off`: pore water stays liquid at every temperature. `rock_pressure`: it boils at `geometry.psurface` plus the hydrostatic pressure of the body with its rock, metal, ice and water. `fixed_pressure`: it boils at `pressure` in the whole body, as in rock with open pores | `off`, `rock_pressure`, `fixed_pressure` |
-| `pressure` | `Float64` | `1.0e3` | Pa | Pressure of the steam in the mode `fixed_pressure`; the other modes do not use it | Below $2.2064 \times 10^7$, and water boils only after its ice is gone (from 698.4 Pa for ice that is gone at 275 K, the default) |
+| `mode` | `Symbol` | `:off` | - | `off`: no boiling. `rock_pressure`: the boiling pressure is `geometry.psurface` plus the hydrostatic pressure of the body with its rock, metal, ice and water; the check takes `geometry.psurface` as its lowest value. `fixed_pressure`: the boiling pressure is `pressure` in the whole body, as in rock with open pores | `off`, `rock_pressure`, `fixed_pressure` |
+| `pressure` | `Float64` | `1.0e3` | Pa | Boiling pressure in the mode `fixed_pressure`; the other modes neither use nor check it | At least 698.44 with the default ice settings, and below $2.2064 \times 10^7$ |
 
-With a mode other than `off` the file must also give:
+With a mode other than `off`:
 
-- `reaction.delta_H_liquid`, positive and below `reaction.delta_H`; it has no default;
-- `geometry.psurface` inside the bounds of `pressure`, in the mode `rock_pressure`.
+- the file must give `reaction.delta_H_liquid`, positive and below `reaction.delta_H`; it has no default;
+- `geometry.psurface` (default 1.0e3 Pa) must lie inside the bounds of `pressure`, in the mode `rock_pressure`;
+- `porosity.model` must not be `henke2012`, whose pores hold no water.
 
-With `thermodynamics.ice_latent_heat` on, ice is gone at `tmfluidphase + dT_ice`. With `dT_ice = 7.5` this is 280.5 K, and water at 1 kPa (280.1 K) would boil too early.
+The lower bound of the pressure is the vapour pressure where the pore ice is gone, so that water never boils before its ice has melted:
+
+- with the defaults, ice is gone at 275 K, and the bound is 698.44 Pa;
+- with `thermodynamics.dT_ice = 7.5` it is gone at 280.5 K, and 1 kPa is refused, because water boils there at 280.1 K;
+- with `thermodynamics.ice_latent_heat = false`, or with brine whose ice melts below 273.16 K, the bound is the pressure of the triple point, 611.66 Pa.
+
+The steam pressures are those of pure water, also with `thermodynamics.brine_freezing_active = true`.
 
 ---
 
@@ -1131,7 +1140,8 @@ halo_width = 1
 
 ### File and String Input
 
-The function `load_config` accepts either a filepath to a TOML configuration file or a raw string containing TOML content:
+The function `load_config` accepts either a filepath to a TOML configuration file or a raw string containing TOML content.
+A `true` or `false` where a number belongs, also inside a list, stops the load with an `ArgumentError`:
 
 ```julia
 # Load from file path

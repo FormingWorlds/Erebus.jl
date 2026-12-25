@@ -99,6 +99,9 @@ end
             τ = (647.096 - T) / 647.096
             L = 7.85951783 * 22.064e6 / 322.0 * (1.99274064 + 2.03150240) * cbrt(τ)
             @test isapprox(Erebus.heat_of_boiling(T), L; rtol=1e-3)
+            @test Erebus.saturated_vapour_density(T) <
+                322.0 <
+                Erebus.saturated_liquid_density(T)
         end
     end
 
@@ -193,6 +196,7 @@ end
         @test cfg.boiling.mode === :off
         @test isnan(cfg.reaction.delta_H_liquid)
         @test load_config("[boiling]\nmode = \"off\"").boiling === cfg.boiling
+        @test isapprox(load_config("[boiling]\npressure = 1.0").boiling.pressure, 1.0)
         on = load_config(boiling_toml(; pressure="5.0e4"))
         @test on.boiling.mode === :fixed_pressure
         @test isapprox(on.boiling.pressure, 5.0e4)
@@ -202,6 +206,14 @@ end
             @test back.boiling === c.boiling
             @test isequal(Erebus.config_to_dict(back), Erebus.config_to_dict(c))
         end
+    end
+
+    @testset "Heats of the documented file keep the dehydration temperature" begin
+        example = "delta_H = 75.0e3\ndelta_S = 112.5\ndelta_H_liquid = 40.0e3"
+        dehydration(r) = r.delta_H / r.delta_S
+        @test isapprox(dehydration(default_config().reaction), 667.0; rtol=0, atol=0.5)
+        documented = load_config("[reaction]\n$example").reaction
+        @test isapprox(dehydration(documented), 667.0; rtol=0, atol=0.5)
     end
 
     @testset "Boiling needs the heat of the reaction with liquid water" begin
@@ -286,10 +298,6 @@ end
         @test !accepted(prevfloat(22.064e6); keys=hot)
     end
 
-    @testset "Without boiling its pressure is not used" begin
-        @test refusal("[boiling]\npressure = 1.0") === nothing
-    end
-
     @testset "Dry pores of the sintering model hold no water to boil" begin
         dry(mode) = """
         [porosity]
@@ -311,12 +319,12 @@ end
 
     @testset "A true or false is not a number in any section" begin
         for (section, key, bad, good) in (
-            ("boiling", "pressure", "true", "1.0"),
+            ("boiling", "pressure", "true", "\"1.0e3\""),
             ("reaction", "delta_H", "true", "1.0"),
             ("time", "n_steps", "true", "1"),
             ("geometry", "rplanet", "false", "50.0e3"),
             ("materials", "rhosolidm", "[3300.0, 3300.0, true]", "[3300.0, 3300.0, 1.0]"),
-            ("materials", "rhosolidm", "true", "[3300, 3300, 1]"),
+            ("materials", "rhosolidm", "[\"3300\", 3300, 1]", "[3300, 3300, 1]"),
             ("atmosphere", "opacities", "{ H2O = true }", "{ H2O = 1.0 }"),
         )
             msg = something(refusal("[$section]\n$key = $bad"), "loads")

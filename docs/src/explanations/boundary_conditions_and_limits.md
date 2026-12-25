@@ -73,6 +73,6 @@ Three structural approximations define the physical scope of the 2-D equatorial-
 
 - **Direct versus iterative linear solver scope.** Spherical-flow runs use direct sparse factorization, scaling up to $1025\times 1025$ grids via multi-threaded 64-bit oneMKL PARDISO (on `x86_64` Linux) with 4-variable Darcy elimination ([High-Resolution Cluster Runs](../howto/high_resolution_cluster_runs.md)). Experimental Krylov and multigrid solvers require planar 2-D mode, and standalone GPU and MPI kernels are not called by the main time-stepping loop.
 - **Operator-split metal and magma drift.** Liquid iron and silicate magma migrate via explicit CFL-subcycled finite-volume drift-flux transport rather than carrying three separate momentum velocity fields in the Stokes-Darcy matrix.
-- **Single pore-fluid continuum.** The grid Darcy solver tracks one pore-fluid pressure field; if deep porous rock compacts while surface venting is disabled, lost pore volume closes locally without lateral expelled-water tracking.
+- **Single pore-fluid continuum.** The grid Darcy solver tracks one pore-fluid pressure field; if deep porous rock compacts while surface venting is disabled, lost pore volume closes locally without lateral expelled-water tracking. The pore water is always liquid above its melting point; it never boils ([Boiling of Pore Water](pore_water_boiling.md)).
 
 **Where this is checked.** `test/test_conservation_closure.jl`, `test/test_magma_transport.jl`, and `test/test_tooling.jl`.

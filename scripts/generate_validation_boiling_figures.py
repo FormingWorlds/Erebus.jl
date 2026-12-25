@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Plot the boiling point and the heat of boiling of water in a light and a dark version.
 
-Panel (a) compares the boiling temperature with IAPWS-IF97 (Table 36) and panel (b) the heat
-of boiling with IAPWS SR1-86(1992) (Table 1, enthalpy of steam minus enthalpy of liquid).
+Panel (a) compares the boiling temperature with IAPWS R7-97(2012), Table 36. Panel (b) compares
+the heat of boiling (enthalpy of steam minus enthalpy of liquid) with IAPWS SR1-86(1992),
+Table 1, and IAPWS R6-95(2018), Table 8.
 
 Usage: python3 scripts/generate_validation_boiling_figures.py <data_dir> [assets_dir]
 
@@ -36,27 +37,24 @@ THEMES = {
         "ref": "#FF8C42",
     },
 }
-# Pressure [Pa] and saturation temperature [K], IAPWS-IF97, Table 36
-IF97_TABLE_36 = np.array(
+# Pressure [Pa] and boiling temperature [K], IAPWS R7-97(2012), Table 36
+R7_97_TABLE_36 = np.array(
     [(0.1e6, 372.755919), (1.0e6, 453.035632), (10.0e6, 584.149488)]
 )
 # Temperature [K] and h'' - h' [J/kg], IAPWS SR1-86(1992), Table 1
-SR1_86_TABLE_1 = np.array([(273.16, 2.5005e6), (373.1243, 2.25665e6), (647.096, 0.0)])
+SR1_86_TABLE_1 = np.array([(373.1243, 2.25665e6), (647.096, 0.0)])
+# The same quantities, IAPWS R6-95(2018), Table 8
+R6_95_TABLE_8 = np.array(
+    [(275.0, 2.49653023e6), (450.0, 2.02524920e6), (625.0, 0.86444649e6)]
+)
 
 
-def panel(ax, t, x, y, points, label, xlabel, ylabel, title):
-    """Draw 1 curve and its reference points with the colours of theme `t`."""
+def panel(ax, t, x, y, references, xlabel, ylabel, title):
+    """Draw 1 curve and its table values (label, marker, x, y) with the colours of theme `t`."""
     ax.plot(x, y, color=t["curve"], lw=2.2, label="Erebus.jl")
-    ax.plot(
-        *points,
-        ls="none",
-        marker="o",
-        ms=8,
-        mfc="none",
-        mew=2,
-        color=t["ref"],
-        label=label,
-    )
+    style = {"ls": "none", "ms": 8, "mfc": "none", "mew": 2, "color": t["ref"]}
+    for label, marker, x_ref, y_ref in references:
+        ax.plot(x_ref, y_ref, marker=marker, label=label, **style)
     ax.set_xlabel(xlabel, color=t["fg"])
     ax.set_ylabel(ylabel, color=t["fg"])
     ax.set_title(title, color=t["fg"], fontsize=11)
@@ -81,8 +79,7 @@ def figure(data_dir, t):
         t,
         curve["p_Pa"] / 1e6,
         curve["T_K"],
-        (IF97_TABLE_36[:, 0] / 1e6, IF97_TABLE_36[:, 1]),
-        "IAPWS-IF97, Table 36",
+        [("IAPWS R7-97", "o", R7_97_TABLE_36[:, 0] / 1e6, R7_97_TABLE_36[:, 1])],
         "Pressure (MPa)",
         "Boiling temperature (K)",
         "(a) Boiling point",
@@ -94,8 +91,10 @@ def figure(data_dir, t):
         t,
         heat["T_K"],
         heat["L_J_per_kg"] / 1e6,
-        (SR1_86_TABLE_1[:, 0], SR1_86_TABLE_1[:, 1] / 1e6),
-        "IAPWS SR1-86, Table 1",
+        [
+            ("IAPWS SR1-86", "o", SR1_86_TABLE_1[:, 0], SR1_86_TABLE_1[:, 1] / 1e6),
+            ("IAPWS R6-95", "s", R6_95_TABLE_8[:, 0], R6_95_TABLE_8[:, 1] / 1e6),
+        ],
         "Boiling temperature (K)",
         "Heat of boiling (MJ/kg)",
         "(b) Heat of boiling",

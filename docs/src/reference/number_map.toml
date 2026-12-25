@@ -3219,3 +3219,43 @@ test_name = "test_aqueous_isotope_evolution.jl"
 page = "validation/aqueous_isotopes.md"
 number = "2.09"
 test_name = "test_validation_aqueous_isotopes.jl"
+
+[[entry]]
+page = "explanations/pore_water_boiling.md"
+number = "280"
+test_name = "test_boiling.jl"
+
+[[entry]]
+page = "explanations/pore_water_boiling.md"
+number = "2.48"
+test_name = "test_boiling.jl"
+
+[[entry]]
+page = "explanations/pore_water_boiling.md"
+number = "477"
+test_name = "test_boiling.jl"
+
+[[entry]]
+page = "explanations/pore_water_boiling.md"
+number = "1.92"
+test_name = "test_boiling.jl"
+
+[[entry]]
+page = "reference/config_schema.md"
+number = "698.44"
+test_name = "test_boiling.jl"
+
+[[entry]]
+page = "reference/config_schema.md"
+number = "280.5"
+test_name = "test_boiling.jl"
+
+[[entry]]
+page = "reference/config_schema.md"
+number = "112.5"
+test_name = "test_boiling.jl"
+
+[[entry]]
+page = "validation/hydrothermal_flow.md"
+number = "1.5e-4"
+test_name = "test_boiling.jl"

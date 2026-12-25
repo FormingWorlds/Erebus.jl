@@ -1,6 +1,6 @@
 # Physics & Chemistry API
 
-Constitutive laws, thermochemical equilibria, volatile solubility and partitioning models, redox accounting, surface venting, 1-D atmosphere and escape routines, and accretion growth laws in `Erebus.jl`.
+Constitutive laws, thermochemical equilibria, the boiling point and heat of boiling of water, volatile solubility and partitioning models, redox accounting, surface venting, 1-D atmosphere and escape routines, and accretion growth laws in `Erebus.jl`.
 
 ```@index
 Pages = ["api_physics.md"]
