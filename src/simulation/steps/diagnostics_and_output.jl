@@ -414,22 +414,31 @@ function _rock_shell_sums(
         rock, X = core.n_rock_m[m], core.XWsolidm[m]
         V_solid = rock * (VDˢ * (1.0 - X) + VWˢ * X)
         V_pore = wet ? marker_pore_volume(rock, X, core.phim[m]) : 0.0
+        V_total = V_solid + V_pore
+        if phi_d !== nothing
+            # The marker keeps its volume, and the amount of rock was set with `phim`
+            V_total = V_solid / (1.0 - core.phim[m])
+            solid_share = (1.0 - phi_d[m]) / (1.0 - core.phim[m])
+            rock *= solid_share
+            V_solid *= solid_share
+        end
         s.rock[k] += rock
         s.bound[k] += rock * X
         s.solid[k] += V_solid
         s.solid_T[k] += V_solid * T
-        V_total = phi_d === nothing ? V_solid + V_pore : V_solid / (1.0 - phi_d[m])
         s.total[k] += V_total
         metal_m === nothing || (s.metal[k] += metal_m[m] * V_total)
         s.T_max[k] = max(s.T_max[k], T)
         water = V_pore / VH₂Oᶠ
         s.pore[k] += water
         T > T_ice || continue
-        liquid =
-            water * compute_ice_liquid_fraction(
+        # Without the latent heat of ice the pores hold liquid from T_ice on
+        cfg.thermodynamics.ice_latent_heat && (
+            water *= compute_ice_liquid_fraction(
                 T; tmfluidphase=T_ice, dT_ice=cfg.thermodynamics.dT_ice
             )
-        s.liquid[k] += liquid
+        )
+        s.liquid[k] += water
         i, j, w = fix_weights(
             x,
             y,
@@ -443,7 +452,7 @@ function _rock_shell_sums(
             imax_p_val,
         )
         P = dot4(grid_vector(i, j, state.grids.pf), w)
-        T > water_boiling_temperature(P) && (s.boiling[k] += liquid)
+        T > water_boiling_temperature(P) && (s.boiling[k] += water)
     end
     return s
 end
@@ -504,7 +513,8 @@ Mass of H, C, N and S in the silicate rock, from the volatile group of the marke
 $(SIGNATURES)
 
 It counts the same mass of silicate per marker as the degassing of the melt. Carbon includes
-graphite. Bound water and pore water are not part of H; `body.csv` has columns for them.
+graphite, and with the redox module CO, CO2 and CH4; H includes the H of CH4. Bound water and
+pore water are not part of H; `body.csv` has columns for them.
 
 # Arguments
 - `markers`: marker arrays
@@ -526,9 +536,15 @@ function _rock_volatile_masses(
     @inbounds for m in eachindex(core.tm)
         core.tm[m] < 3 || continue
         mass = area * core.w3d_m[m] * _marker_silicate_fraction(metal, m)
-        graphite = redox === nothing ? vols.X_graphite_m[m] : redox.nC_graphite_m[m] * M_C
+        X_C = vols.X_graphite_m[m]
         H += mass * vols.XH2Om[m] * 0.01 * W_H_H2O
-        C += mass * (vols.XCm[m] * 1.0e-6 + graphite)
+        if redox !== nothing
+            n_CH4 = redox.nCH4_m[m]
+            n_C = redox.nC_graphite_m[m] + redox.nCO_m[m] + redox.nCO2_m[m] + n_CH4
+            X_C = n_C * M_C
+            H += mass * 4.0 * n_CH4 * M_H
+        end
+        C += mass * (vols.XCm[m] * 1.0e-6 + X_C)
         N += mass * vols.XNm[m] * 1.0e-6
         S += mass * vols.XSm[m] * 1.0e-6
     end
@@ -570,11 +586,12 @@ function _element_reservoirs(
     else
         (; H=cb.M_core_H, C=cb.M_core_C, N=cb.M_core_N, S=cb.M_core_S)
     end
+    ret = cfg.retention
     vents =
-        haskey(state.markers.groups, :volatiles) && (
-            cfg.venting.active ||
-            (cfg.retention.active && cfg.retention.venting_drainage_active)
-        )
+        cfg.venting.active &&
+        ret.active &&
+        ret.venting_drainage_active &&
+        any(name -> haskey(state.markers.groups, name), (:volatiles, :redox))
     atm = state.atm
     # An atmosphere keeps its own gas and graphite; without one the escape model has both
     in_gas, in_space, graphite = if atm === nothing
