@@ -2136,10 +2136,10 @@ function validate_config(cfg::SimulationConfig)
     @check_positive_finite cfg.thermodynamics.rho_ice
     @check_positive_finite cfg.thermodynamics.dT_ice
     if cfg.thermodynamics.ice_latent_heat
-        # Below 1 mK the rounding of a temperature moves more heat of fusion than a step may lose
-        cfg.thermodynamics.dT_ice >= 1.0e-3 || throw(
+        # In a smaller range the rounding of a temperature moves too much heat of fusion
+        cfg.thermodynamics.dT_ice >= 1.0e-2 || throw(
             ArgumentError(
-                "dT_ice ($(cfg.thermodynamics.dT_ice)) must be at least 1e-3 K with ice_latent_heat = true",
+                "dT_ice ($(cfg.thermodynamics.dT_ice)) must be at least 1e-2 K with ice_latent_heat = true",
             ),
         )
         t_ice_end = cfg.thermodynamics.tmfluidphase + cfg.thermodynamics.dT_ice

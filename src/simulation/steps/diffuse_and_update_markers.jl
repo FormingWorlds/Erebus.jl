@@ -423,8 +423,10 @@ function _give_ice_heat_to_markers!(
     @inbounds for m in rock
         i, j, w = p_node_weights(core, m, coords)
         dT = dot4(grid_vector(i, j, g.DT), w)
-        # Rock that already has this enthalpy keeps its temperature to the last bit
-        if abs(enthalpy(m, core.tkm[m] + dT) - h[m]) > 1.0e-12
+        # Rock that already has this enthalpy keeps its temperature to the last bit. Without the
+        # cooling limit the step could cool cold rock below 0 K
+        T = core.tkm[m] + dT
+        if !(T > 0.0 && abs(enthalpy(m, T) - h[m]) <= 1.0e-12)
             T = compute_ice_enthalpy_temperature(h[m], T_latent(m); ice.range...)
             core.tkm[m] = T - dT
         end

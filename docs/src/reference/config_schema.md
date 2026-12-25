@@ -164,7 +164,7 @@ Grid resolution and domain dimensions are configured per simulation run and cons
 | `Lᶠ` | `Float64` | `333.55e+3` | J/kg | Latent heat of melting for water ice | $> 0$ |
 | `rho_ice` | `Float64` | `1000.0` | $\text{kg/m}^3$ | Frozen pore-ice density below `T_melt_eff` (sets pore-ice mass, frozen-pore heat capacity, and pore-ice molar volume in hydration; default matches liquid water for mass continuity at melting) | $> 0$ |
 | `ice_latent_heat` | `Bool` | `true` | - | Enable pore-ice latent heat sink over `[T_melt_eff, T_melt_eff + dT_ice]` (where `T_melt_eff` is `effective_fluid_melting_temperature`) and require `T > T_melt_eff + dT_ice` for silicate hydration; freezing gives the same heat back, and the [markers and the grid exchange it](../explanations/hydration_and_hydrothermal.md#Heat-of-Fusion-Between-the-Markers-and-the-Grid) with the temperature (inactive with `porosity.model = :henke2012`) | `true` / `false` |
-| `dT_ice` | `Float64` | `2.0` | K | Temperature width of pore-ice melting band `[T_melt_eff, T_melt_eff + dT_ice]` | $> 0$; with `ice_latent_heat = true`, $\ge 10^{-3}$ and `tmfluidphase + dT_ice < tmsolidphase` |
+| `dT_ice` | `Float64` | `2.0` | K | Temperature width of pore-ice melting band `[T_melt_eff, T_melt_eff + dT_ice]` | $> 0$; with `ice_latent_heat = true`, $\ge 10^{-2}$ and `tmfluidphase + dT_ice < tmsolidphase` |
 | `phim0` | `Float64` | `0.2` | - | Standard reference porosity | $\in (0, 1)$ |
 | `thermal_buoyancy` | `Bool` | `true` | - | Enable temperature-dependent fluid thermal buoyancy in Darcy flow | `true` / `false` |
 | `fluid_viscosity_mode` | `Symbol` | `:arrhenius` | - | Pore fluid viscosity calculation mode | `:arrhenius` / `:constant` |

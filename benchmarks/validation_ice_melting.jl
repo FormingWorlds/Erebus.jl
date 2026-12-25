@@ -70,19 +70,22 @@ end
 Root of `f` by bisection.
 
 # Arguments
-- `f`: Continuous function that changes its sign 1 time in `[a, b]`.
+- `f`: Continuous function with 1 root in `[a, b]` and different signs on its 2 sides.
 - `a`, `b`: Lower and upper end of the interval.
 
 # Returns
 - `Float64`: Root of `f`.
 
 # Raises
-- `ArgumentError`: If `f` has the same sign at both ends.
+- `ArgumentError`: If `f` has the same sign at both ends, or no number as its value there.
 """
 function _bisect(f, a::Float64, b::Float64)::Float64
-    rising = f(b) > 0.0
-    (f(a) > 0.0) == rising &&
-        throw(ArgumentError("the function has the same sign at $a and $b"))
+    fa, fb = f(a), f(b)
+    iszero(fa) && return a
+    iszero(fb) && return b
+    fa * fb < 0.0 ||
+        throw(ArgumentError("the function has no change of sign from $a to $b"))
+    rising = fb > 0.0
     for _ in 1:200
         c = (a + b) / 2
         (f(c) > 0.0) == rising ? (b = c) : (a = c)
@@ -233,16 +236,21 @@ Markers, grid and workspaces of a box, with a given start temperature of the roc
 # Arguments
 - `cfg`: Configuration from [`box_config`](@ref).
 - `temperature`: Function `(x, y) -> T` [K] of the marker position [m].
-- `noise`: Largest relative change of the porosity of a marker, from a fixed random sequence.
+- `noise`: Largest relative change of the porosity of a marker, from 0 to 1, from a fixed random
+  sequence.
 - `steps_done`: Number of the last step. With `0` the next step is the first step of a run, in
   which the rock takes its temperature from the nodes.
 
 # Returns
 - `cfg`, `state`, `coords`, `ws`: Configuration, state, grid coordinates and workspaces.
+
+# Raises
+- `ArgumentError`: If `noise` lies outside `[0, 1]`.
 """
 function start_box(
     cfg::SimulationConfig; temperature, noise::Real=0.0, steps_done::Integer=1
 )
+    0.0 <= noise <= 1.0 || throw(ArgumentError("noise must lie between 0 and 1"))
     state, coords, ws = mktempdir() do dir
         st, co, work, telemetry, _ = with_logger(NullLogger()) do
             return Erebus.init_simulation(cfg; output_path=dir)
@@ -308,8 +316,8 @@ each marker with `spherical = true`:
 - `decay`: Radioactive heat of the markers in this step.
 - `limited`: Cooling that the limits of the marker temperatures left in the markers.
 - `below_floor`: Largest distance [K] of a marker below the lowest of its start temperature and the
-  temperatures of its nodes before and after the step.
-- `above_nodes`: Largest distance [K] of a marker above its hottest node.
+  temperatures of its nodes before and after the step, or 0 without such a marker.
+- `above_nodes`: Largest distance [K] of a marker above its hottest node, or 0 without such a marker.
 
 # Raises
 - `ErrorException`: If the solve does not converge with the given time step.
@@ -372,7 +380,7 @@ function take_step!(box)
         i, j, _ = marker_nodes(core, coords, m)
         return @view T[i:(i + 1), j:(j + 1)]
     end
-    below_floor = maximum(rock) do m
+    below_floor = maximum(rock; init=0.0) do m
         return min(T0[m], minimum(around(g.tk1, m)), minimum(around(g.tk2, m))) -
                core.tkm[m]
     end
@@ -383,7 +391,7 @@ function take_step!(box)
         decay,
         limited=update.heat_lost,
         below_floor,
-        above_nodes=maximum(m -> core.tkm[m] - maximum(around(g.tk2, m)), rock),
+        above_nodes=maximum(m -> core.tkm[m] - maximum(around(g.tk2, m)), rock; init=0.0),
     )
 end
 
@@ -414,7 +422,7 @@ air no heat leaves the box.
 - `box`: State at the end.
 
 # Raises
-- `ArgumentError`: If `time_yr` is not a whole number of time steps.
+- `ArgumentError`: If `dt_yr` is not positive or `time_yr` is not a whole number of time steps.
 - `ErrorException`: If a solve does not converge with the given time step.
 """
 function closed_box(;
@@ -426,6 +434,8 @@ function closed_box(;
     temperature=nothing,
     options...,
 )
+    dt_yr > 0.0 && isfinite(time_yr / dt_yr) ||
+        throw(ArgumentError("dt_yr must be positive and time_yr finite"))
     steps = round(Int, time_yr / dt_yr)
     steps >= 1 && isapprox(steps * dt_yr, time_yr; rtol=1.0e-12) ||
         throw(ArgumentError("time_yr must be a whole number of time steps"))
@@ -463,7 +473,9 @@ Run the melting front of [`front_solution`](@ref) from 0.1 to 0.6 Myr.
 
 # Returns
 - `position`, `exact`: Distance [m] of the 274 K point from the middle of the moving rock.
-- `x`, `T`, `T_exact`: Node positions [m] and temperatures [K] of the middle row at the end.
+- `x`: Distance [m] of the nodes from the middle of the moving rock at the end. With `shift = 0`
+  this is the middle of the box.
+- `T`, `T_exact`: Temperatures [K] of these nodes, in the row of nodes next to the middle.
 - `rock_types`: Material types in the box; 3 is air.
 - `conductivity`, `heat_capacity`: Values of the solve in the middle of the box [W/(m K)] and
   [J/(m^3 K)].
