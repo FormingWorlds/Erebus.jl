@@ -884,6 +884,9 @@ using Random
         try
             quick_toml = joinpath(@__DIR__, "..", "configs", "test_quick.toml")
             cfg = load_config(quick_toml)
+            thermo_open = Erebus.override_config(
+                cfg, Dict("thermodynamics.surface_temperature" => "sticky_air")
+            ).thermodynamics
 
             cfg_vent = SimulationConfig(
                 grid=cfg.grid,
