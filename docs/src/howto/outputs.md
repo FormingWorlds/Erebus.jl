@@ -153,10 +153,14 @@ Set `output.body_diagnostics = true` to write them:
 body_diagnostics = true             # body.csv and profile.csv
 profile_shells = 20                 # radial shells in profile.csv
 track_hydration_temperature = true  # temperature at which bound water forms
-snapshot_times = [2.0e6, 5.0e6]     # extra snapshots at these times [yr]
+snapshot_times = [3.0e6, 5.0e6]     # extra snapshots at these times [yr]
 ```
 
-Both files get rows every `output.telemetrystep` steps and at step `time.n_steps`.
+The snapshot times count from the formation of CAIs, as `time.start_time` does, and not from the start of the run.
+A time before `time.start_time` (2.25 Myr by default) gives no snapshot.
+
+Both files get rows every `output.telemetrystep` steps and at step `time.n_steps`, in every `output.mode`.
+A run that ends at `time.endtime` before step `time.n_steps` writes no extra last row.
 `NaN` marks a quantity that the run does not follow, for example the carbon in the metal without the metal module.
 A new run in the same folder replaces the files.
 A restart adds its rows at the end, so steps after the checkpoint can appear twice; use the later row.
@@ -165,33 +169,39 @@ A restart adds its rows at the end, so steps after the checkpoint can appear twi
 The last part of each name gives the unit.
 With planar flow (`geometry.spherical_flow = false`), the masses of rock and water and the water flows are per metre of depth.
 With a planar heat equation (`geometry.spherical_metric = false`), the heats are per metre of depth.
-The masses of H, C, N, S and vented water always count the whole sphere.
+The masses of H, C, N and S always count the whole sphere.
 
 | Columns | Meaning |
 |---|---|
 | `step`, `time_yr`, `dt_yr`, `rplanet_m` | Step, time, length of the step and radius of the body |
-| `T_mean_rock_K`, `T_max_rock_K`, `phi` | Mean and highest temperature of the rock, and porosity of the body |
+| `T_mean_rock_K`, `T_max_rock_K`, `phi` | Mean and highest temperature of the rock, and porosity of the body (the dry porosity with `porosity.model = "henke2012"`) |
 | `M_rock_kg`, `M_bound_water_kg`, `M_pore_water_kg`, `M_liquid_water_kg` | Dry silicate, water in minerals, water or ice in the pores, and its liquid part |
-| `M_boiling_water_kg` | Pore water that is hotter than the boiling temperature at its pore pressure |
+| `M_boiling_water_kg` | Liquid pore water that is hotter than the boiling temperature at its pore pressure |
 | `M_vented_water_kg`, `water_budget_error` | Pore water that the vents removed, and the error of the water budget |
-| `decay_heat_W`, `reaction_heat_W` | Radioactive heat and heat of hydration that the temperature equation receives; dehydration gives a negative value |
+| `decay_heat_W`, `reaction_heat_W` | Radioactive heat, and heat of hydration and of the breakdown of organic matter that the temperature equation receives; dehydration gives a negative value |
 | `conduction_surface_W`, `flow_heat_surface_W`, `water_flow_surface_kg_s` | Conducted heat, heat carried by pore water, and pore water that leave through the surface |
 | `conduction_half_radius_W`, `flow_heat_half_radius_W`, `water_flow_half_radius_kg_s` | The same three flows through a sphere of half the radius |
 | `water_rock_length_m` | Mean water to rock length of the markers, with `track_water_rock_ratio` |
 | `T_peak_mean_K`, `T_formed_mean_K`, `formed_cold` | Mean of the highest temperatures of the markers, mean temperature at which bound water formed, and the share that formed below 323.15 K, with `track_hydration_temperature` |
-| `H_rock_kg` to `S_vented_kg` | Mass of H, C, N and S in the rock, the metal, the core, the gas and in space, and the mass that the vents removed |
+| `H_rock_kg` to `S_vented_kg` | Mass of H, C, N and S in the rock, the metal, the core, the gas and in space, and the mass that the vents removed from the rock. `C_gas_kg` includes the graphite that the gas left on the surface |
 
 The model has no steam: water above its boiling temperature keeps the properties of liquid water.
 `M_boiling_water_kg` shows how much water this limit affects.
 The pore pressure counts here, and it falls when hydration removes water from closed pores.
 So water can count as boiling at a low temperature.
 
+`T_formed_mean_K` and `formed_cold` count the bound water that formed during the run, also the part that dehydration released later.
+They do not count the bound water at the start.
+
 The metal columns count all metal of the body, and the core columns count the part of it that is in the core.
 Do not add them.
 `H_rock_kg` counts the hydrogen dissolved in the rock and its melt, without bound water and pore water, which have columns of their own.
+The vented elements are already part of the gas and of space when `atmosphere.active` or `escape.active` is on, so do not add them.
+`H_vented_kg` counts only hydrogen that was dissolved in the rock, but `H_gas_kg` and `H_space_kg` also hold that of the vented pore water.
 
 `profile.csv` has one row per shell and step, from the centre outward.
-Its columns are the outer radius `r_m`, the mean and highest temperature, the porosity `phi`, the hydrated fraction `X_bound`, the liquid and the boiling share of the pore water, and the volume fraction of metal.
+Its columns are `step`, `time_yr`, the outer radius `r_m`, the mean and highest temperature `T_mean_K` and `T_max_K`, the porosity `phi`, the hydrated fraction `X_bound`, the share of the pore water that is `liquid` and the share that is `boiling`, and the volume fraction of `metal`.
+Rock outside the planet radius counts in the last shell.
 
 ---
 
@@ -226,7 +236,7 @@ When you resume from a checkpoint:
 - Grid settings (`Nx`, `Ny`, `xsize`, `ysize`) and `[geometry]` settings must match the checkpoint, also with `--force-restart-config`, or the solver raises a `CheckpointError`.
   `geometry.spherical_flow` takes the value of `geometry.spherical_metric` when the file does not set it; if the checkpoint has `spherical_metric = true` and `spherical_flow = false`, set `geometry.spherical_flow = false` in the restart file.
 - Configuration comparison verifies configuration compatibility:
-  - Differences in `[output]` settings, time progression settings (`time.n_steps`, `time.endtime`, `time.start_step`), `solver.seed` and the plastic loop acceleration settings (`solver.anderson_depth`, `solver.plastic_stall_passes`) are permitted.
+  - Differences in `[output]` settings (except `track_hydration_temperature` and `track_water_rock_ratio`), time progression settings (`time.n_steps`, `time.endtime`, `time.start_step`), `solver.seed` and the plastic loop acceleration settings (`solver.anderson_depth`, `solver.plastic_stall_passes`) are permitted.
   - Restarting a checkpoint with `output.transfer_log_mode = :summary` compacts loaded transfer records per `(step, channel, element)`, and restarting with `:none` clears them.
   - Differences in other physics or solver fields raise a typed `CheckpointError` unless `--force-restart-config` is provided.
   - A different `porosity.model` raises a `CheckpointError` also with `--force-restart-config`, because the dry porosity marker arrays of `henke2012` cannot be added or dropped on restart.
