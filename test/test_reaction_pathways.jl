@@ -2204,8 +2204,10 @@ _mean(x) = sum(x) / length(x)
         heating = maximum(st_2d.markers.core.hrtotalm)
         melted_yr = heat / heating / 3.15576e7
         @test isapprox(melted_yr, 2280.0; atol=20.0)
-        first_warm = history.time_yr[findfirst(>(275.0), history.T)]
-        @test isapprox(first_warm, melted_yr; rtol=0.1)
+        # The hottest node passes 275 K in the step that contains this time
+        warm = findfirst(>(275.0), history.T)
+        @test warm == 24
+        @test history.time_yr[warm - 1] < melted_yr < history.time_yr[warm]
         @test 275.5 < maximum(st_2d.grids.tk2) < 420.0
         rock_hot = [
             m for m in 1:length(st_2d.markers) if
