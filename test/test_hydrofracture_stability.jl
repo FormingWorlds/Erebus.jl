@@ -919,7 +919,8 @@ using JLD2
                         r = hypot(
                             state.markers.core.xm[m] - xc, state.markers.core.ym[m] - yc
                         )
-                        state.markers.core.tkm[m] = r < 0.7 * rp ? 350.0 : 180.0
+                        # The lid holds liquid water, the only water that a vent takes
+                        state.markers.core.tkm[m] = r < 0.7 * rp ? 350.0 : 280.0
                     else
                         state.markers.core.tkm[m] = 350.0
                     end

@@ -64,7 +64,11 @@ using Test
         output_dir = mktempdir()
         try
             quick_toml = joinpath(@__DIR__, "..", "configs", "test_quick.toml")
-            cfg = load_config(quick_toml)
+            # A vent takes liquid water only
+            cfg = override_config(
+                load_config(quick_toml),
+                Dict{String,Any}("materials.tkm0" => [300.0, 300.0, 170.0]),
+            )
             # 2 steps with venting active, latent cooling enabled, darcy sink mode
             cfg_on = SimulationConfig(
                 grid=cfg.grid,

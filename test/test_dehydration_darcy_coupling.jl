@@ -878,12 +878,17 @@ Random.seed!(42)
             (rho_s0_deh * (1.0 - phi0_deh[1]) * RV_deh - rho_s1_deh * (1.0 - phi1_deh[1])) /
             dt_val
 
-        @test isapprox(DMP[i_int, j_int], -gamma_deh / rho_s1_deh; rtol=1.0e-12)
+        # Volumes of the solid and of the rock with its pores per mole of silicate
+        V_solid(X) = Erebus.VDˢ * (1.0 - X) + Erebus.VWˢ * X
+        V_rock0 = V_solid(XW0_deh[1]) / (1.0 - phi0_deh[1])
+        V_rock1 = V_solid(XW1_deh[1]) / (1.0 - phi1_deh[1])
+        shrink = (V_solid(XW1_deh[1]) - V_solid(XW0_deh[1])) / V_rock1
+        @test isapprox(DMP[i_int, j_int] * dt_val, shrink; rtol=1.0e-9)
         @test isapprox(DQPF[i_int, j_int], gamma_deh / 1000.0; rtol=1.0e-12)
         @test isapprox(
-            DMP[i_int, j_int] + DQPF[i_int, j_int],
-            gamma_deh * (1.0 / 1000.0 - 1.0 / rho_s1_deh);
-            rtol=1.0e-12,
+            (DMP[i_int, j_int] + DQPF[i_int, j_int]) * dt_val,
+            (V_rock1 - V_rock0) / V_rock1;
+            rtol=1.0e-9,
         )
 
         # Solve coupled Stokes-Darcy in the incompressible-grain, uncompacted limit

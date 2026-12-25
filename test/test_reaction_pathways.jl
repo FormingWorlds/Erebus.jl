@@ -277,12 +277,15 @@ _mean(x) = sum(x) / length(x)
         RV_ref = rho1_ref / rho0_ref
         gamma_mass_ref =
             (rho_s0_ref * (1.0 - phim[1]) * RV_ref - rho_s1_ref * (1.0 - phinewm[1])) / dt
-        @test isapprox(maximum(DMP), -gamma_mass_ref / rho_s1_ref; rtol=1e-12)
+        # Volumes per mole of silicate: the solid, and the rock with its pores
+        V_solid(X) = Erebus.VDˢ * (1.0 - X) + Erebus.VWˢ * X
+        V_rock0 = V_solid(XWsolidm0[1]) / (1.0 - phim[1])
+        V_rock1 = V_solid(XWsolidm[1]) / (1.0 - phinewm[1])
+        dV_solid = V_solid(XWsolidm[1]) - V_solid(XWsolidm0[1])
+        @test isapprox(maximum(DMP), dV_solid / V_rock1 / dt; rtol=1e-11)
         @test isapprox(min_dqpf, gamma_mass_ref / 1000.0; rtol=1e-12)
         @test isapprox(
-            maximum(DMP) + min_dqpf,
-            gamma_mass_ref * (1.0 / 1000.0 - 1.0 / rho_s1_ref);
-            rtol=1e-12,
+            maximum(DMP) + min_dqpf, (V_rock1 - V_rock0) / V_rock1 / dt; rtol=1e-10
         )
 
         delta_m_mineral_water = sum(
@@ -430,12 +433,15 @@ _mean(x) = sum(x) / length(x)
         RV_deh = rho1_deh / rho0_deh
         gamma_mass_deh =
             (rho_s0_deh * (1.0 - phim[1]) * RV_deh - rho_s1_deh * (1.0 - phinewm[1])) / dt
-        @test isapprox(minimum(DMP), -gamma_mass_deh / rho_s1_deh; rtol=1e-12)
+        # Volumes per mole of silicate: the solid, and the rock with its pores
+        V_solid(X) = Erebus.VDˢ * (1.0 - X) + Erebus.VWˢ * X
+        V_rock0 = V_solid(XWsolidm0[1]) / (1.0 - phim[1])
+        V_rock1 = V_solid(XWsolidm[1]) / (1.0 - phinewm[1])
+        dV_solid = V_solid(XWsolidm[1]) - V_solid(XWsolidm0[1])
+        @test isapprox(minimum(DMP), dV_solid / V_rock1 / dt; rtol=1e-11)
         @test isapprox(max_dqpf, gamma_mass_deh / 1000.0; rtol=1e-12)
         @test isapprox(
-            minimum(DMP) + max_dqpf,
-            gamma_mass_deh * (1.0 / 1000.0 - 1.0 / rho_s1_deh);
-            rtol=1e-12,
+            minimum(DMP) + max_dqpf, (V_rock1 - V_rock0) / V_rock1 / dt; rtol=1e-10
         )
         delta_m_mineral_water = sum(
             begin

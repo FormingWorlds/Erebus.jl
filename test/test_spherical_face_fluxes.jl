@@ -239,6 +239,8 @@ end
                 "geometry.spherical_metric" => true,
                 "geometry.spherical_flow" => true,
                 "venting.active" => true,
+                # Warm surroundings keep the vent pressure of a surface cell constant in a step
+                "materials.tkm0" => [300.0, 300.0, 300.0],
                 "time.n_steps" => 2,
                 "output.savematstep" => 2,
             ),
