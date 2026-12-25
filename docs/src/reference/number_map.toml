@@ -3249,3 +3249,48 @@ test_name = "test_validation_ice_hydration.jl"
 page = "validation/ice_hydration.md"
 number = "0.95"
 test_name = "test_validation_ice_hydration.jl"
+
+[[entry]]
+page = "explanations/governing_equations.md"
+number = "0.928"
+test_name = "test_rock_and_ice_volume.jl"
+
+[[entry]]
+page = "explanations/degassing_and_venting.md"
+number = "440"
+test_name = "test_rock_and_ice_volume.jl"
+
+[[entry]]
+page = "validation/ice_hydration.md"
+number = "1.0e-11"
+test_name = "test_rock_and_ice_volume.jl"
+
+[[entry]]
+page = "validation/ice_hydration.md"
+number = "1.0e-9"
+test_name = "test_rock_and_ice_volume.jl"
+
+[[entry]]
+page = "validation/ice_hydration.md"
+number = "1.0e-3"
+test_name = "test_rock_and_ice_volume.jl"
+
+[[entry]]
+page = "validation/ice_hydration.md"
+number = "273.5"
+test_name = "test_rock_and_ice_volume.jl"
+
+[[entry]]
+page = "validation/ice_hydration.md"
+number = "274.5"
+test_name = "test_rock_and_ice_volume.jl"
+
+[[entry]]
+page = "validation/ice_hydration.md"
+number = "1.0e-6"
+test_name = "test_rock_and_ice_volume.jl"
+
+[[entry]]
+page = "validation/ice_hydration.md"
+number = "5.0e-3"
+test_name = "test_rock_and_ice_volume.jl"

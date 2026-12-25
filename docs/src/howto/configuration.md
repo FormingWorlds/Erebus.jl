@@ -59,7 +59,7 @@ To model volatile drainage across a cold planetesimal lid and couple it to kinet
 ```toml
 [venting]
 active      = true      # Enable surface boundary venting
-mode        = "robin"   # Conductance-based boundary drainage ("robin" or "hydrofracture_gated")
+mode        = "darcy_sink"  # Outflow by Darcy flow through the surface ("darcy_sink" or "hydrofracture_gated")
 k_vent      = 1.0e-11   # Surface boundary permeability [m^2]
 ice_sealing = true      # Cryogenic conductance reduction below freezing
 t_freeze    = 273.15    # Freezing temperature [K]
@@ -72,6 +72,8 @@ T_exobase = 200.0  # Exobase temperature [K]
 ```
 
 When `ice_sealing = true`, cryogenic pore ice reduces surface boundary conductance below $273.15\text{ K}$, choking fluid expulsion across cold exterior faces.
+A vent takes liquid pore water only.
+Rock that is frozen at the surface keeps its ice, also without this option ([Ice Stays in the Rock](../explanations/degassing_and_venting.md#Ice-Stays-in-the-Rock)).
 
 ---
 

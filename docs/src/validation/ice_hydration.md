@@ -4,7 +4,7 @@
 
 This page checks how `Erebus.jl` melts pore ice, hydrates dry silicate into serpentine, and dehydrates serpentine back to dry rock.
 Validation here means that we run `Erebus.jl` on cases with an independent calculation or a standalone model, and check that the two agree.
-Every continuous integration (CI) run executes `Erebus.jl` in Cases 1, 3, 4, 5, 6, and 8, plus a live `Nx = 25` water-limited run in Case 2.
+Every continuous integration (CI) run executes `Erebus.jl` in Cases 1, 3, 4, 5, 6, 8, and 9, plus a live `Nx = 25` water-limited run in Case 2.
 Case 2 also checks the recorded `Nx = 65` and `Nx = 129` runs, while Case 7 and one Case 3 control use 1-D alone.
 Without these checks, a run could react frozen ice below $273$ K, inflate hydrated $^{26}$Al heating by $46$ percent, or skip the $273$ K and $773$ K plateaus.
 
@@ -21,7 +21,7 @@ At this temperature half of the rock is hydrated in equilibrium; the breakdown s
 
 ### How the page is laid out
 
-The page presents 8 validation cases, the shared model limits, and the full CI record:
+The page presents 9 validation cases, the shared model limits, and the full CI record:
 
 - Thermal plateaus and reaction shells in a $50$ km planetesimal, against a 1-D model (`Nx = 65` CI case).
 - A finer grid (`Nx = 129`) and water-limited alteration (`ice_hydration_suite` record).
@@ -31,6 +31,7 @@ The page presents 8 validation cases, the shared model limits, and the full CI r
 - The water budget of a heated rock body with vents.
 - The 1-D model over planetesimal radius and formation time (4-by-4 table).
 - A melting front, and the heat balance of rock with pore ice.
+- Drying rock in closed pores, and ice that the vents leave.
 - What the model leaves out.
 - All recorded values.
 
@@ -573,6 +574,109 @@ The heat balance in the sphere runs without the relaxation of the markers toward
     - It also tests a fixed surface temperature, and a run that stops and goes on.
     - Test id: testset "Rock keeps the heat of its melting ice" in `test/test_ice_melting_heat.jl`.
     - Command: `julia --project=. -e 'using Test; include("test/test_ice_melting_heat.jl")'`.
+
+---
+
+## Drying rock in closed pores, and ice that the vents leave
+
+**Why this check exists.**
+This check fails if the pressure equation gives drying rock another volume than its minerals and its pores have.
+It also fails if a surface vent takes ice out of the rock, or if the ice that melts beside a vent takes no heat.
+
+**What it tests.**
+Panel (a) of the figure shows hot hydrated rock that frees its water.
+The pores of this rock are closed, so all water stays, and nothing but the reaction can move the rock.
+We add up how much the solved velocity of the solid opens the inner cells of the body in each step.
+The outer rock dries at another rate than the centre, so we compare each inner cell with the freed water of its own rock.
+Panel (b) shows rock with $20$ percent of pore water that starts between $271.5$ K and $276.5$ K.
+Strong vents take water from the surface cells in $600$ small steps, until the rock there holds no liquid water.
+Then we read how much of the pore water is still in the rock, as ice.
+No heat flows between the markers here, so each marker pays for its own ice.
+
+These cases have their own parameters:
+
+| Parameter | Value |
+| :--- | :--- |
+| Body radius, box side, nodes per side | $7$ km, $20$ km, $11$ |
+| Drying rock: start temperature, $X_W$, $\phi$ | $1050$ K, $1$, $0.05$ |
+| Drying rock: permeability, compressibility | $10^{-30}$ m$^2$, $0$ |
+| Rock with ice: $\phi$, melting range | $0.2$, $273$ to $275$ K |
+| Rock with ice: largest volume of water per step | $2$ percent of a cell |
+| Heat capacity of the solid and of the pore water | $3.3 \times 10^6$, $1.0 \times 10^6$ J/(m$^3$ K) |
+
+**How we know the right answer.**
+The volume of drying rock follows from the volumes of its parts.
+$1$ mole of hydrated silicate takes $5.31 \times 10^{-5}$ m$^3$, and it becomes $3.64 \times 10^{-5}$ m$^3$ of dry silicate and $1.80 \times 10^{-5}$ m$^3$ of water.
+The rock with its pores therefore grows by $0.13 \times 10^{-5}$ m$^3$, which is $7$ percent of the volume of the freed water.
+
+The ice that stays in drained rock follows from the heat of the rock.
+When the vent takes some water, a part of the ice melts, and the rock cools by the heat of fusion.
+This goes on until the rock is at $273$ K, where all pore water is ice, or until no ice is left.
+The balance of heat and water has an exact solution, which `ice_left` evaluates.
+
+!!! details "The exact solution for the ice in drained rock"
+    Let $u$ be the frozen fraction of the pore water, $p$ the pore volume and $i = u p$ the ice volume, both per volume of solid.
+    The temperature is $T = T_m + (1 - u)\,\Delta T_{ice}$ with $T_m = 273$ K and $\Delta T_{ice} = 2$ K.
+    When the ice melts, the rock gives the heat of fusion:
+
+    $$\rho_f L_f\,\mathrm{d}i = (C_s + C_f\,p)\,\mathrm{d}T$$
+
+    Here $\rho_f L_f = 3.3355 \times 10^8$ J/m$^3$ is the heat of fusion per volume of ice, and $C_s$ and $C_f$ in J/(m$^3$ K) are the heat capacities of the solid and of the pore water.
+    With $a = \Delta T_{ice} C_f/(\rho_f L_f)$ and $b = \Delta T_{ice} C_s/(\rho_f L_f)$ this becomes $\mathrm{d}i/\mathrm{d}u = -b - a\,i/u$.
+    From the start values $u_0$ and $p_0$ to $u = 1$ the solution is
+
+    $$i_{end} = u_0^{a}\left(u_0 p_0 + \frac{b\,u_0}{1 + a}\right) - \frac{b}{1 + a}$$
+
+    The share of the pore water that stays is $i_{end}/p_0$, or $0$ where this value is negative.
+
+**Why it matters.**
+A planetesimal of $50$ km that forms early dries over most of its volume.
+Rock that keeps too much space holds too few minerals per cell, and its pores then get water that no mineral has freed.
+Ice in the cold shell is the largest store of water that a body can keep.
+A vent that takes this ice loses water at a rate that depends on the cell size and not on physics.
+
+```@raw html
+<div class="validation-fig-light">
+```
+![Growth of drying rock with its pores against the freed water, and the share of the pore water that stays as ice after vents drained the rock, against the start temperature.](../assets/validation_rock_and_ice_volume_light.svg)
+```@raw html
+</div>
+<div class="validation-fig-dark">
+```
+![Growth of drying rock with its pores against the freed water, and the share of the pore water that stays as ice after vents drained the rock, against the start temperature.](../assets/validation_rock_and_ice_volume_dark.svg)
+```@raw html
+</div>
+```
+
+**How to read the plot.**
+Panel (a) shows the growth of the rock with its pores in percent, against the share of the bound water that the rock freed.
+The solid line is the exact growth, and the dots are Erebus.
+The dots must lie on the solid line.
+The dashed line shows the growth for a solid that keeps its density and loses only the mass of the water.
+A code with this wrong rule would follow the dashed line, far above the solid line.
+Panel (b) shows the share of the pore water in percent, against the temperature at the start in K.
+The dashed line is the ice at the start, and the solid line is the ice after the vents.
+The dots are Erebus, and they must lie on the solid line.
+The orange band is the melting range.
+Below $273$ K the vents take nothing, so the dots lie at $100$ percent.
+Above $274.85$ K the last ice melts before the rock reaches $273$ K, and only the water of the smallest porosity stays, $0.04$ percent.
+
+**Known limit.**
+Closed pores and vents without flow are simple cases on purpose: they do not test water that flows through drying rock.
+The vents know how much of the pore water is liquid, but not whether the liquid pores connect to the surface.
+The loss of ice as vapour is not in the code; [Ice Stays in the Rock](../explanations/degassing_and_venting.md#Ice-Stays-in-the-Rock) gives its size.
+
+!!! details "Test details"
+    - Reference: `closed_rock_growth` and `ice_left` in `benchmarks/validation_rock_and_ice_volume.jl`, which do not call `Erebus`.
+    - Tolerance of the growth: `5.0e-3` of the exact value after every step.
+    - Tolerance of the ice: `1.0e-3` of the exact value at $273.5$, $274$ and $274.5$ K, and `1.0e-3` K for the temperature at the end.
+    - The same file compares the sources of the 2 continuity rows with the volumes of the minerals for $4$ reactions, to `1.0e-11`.
+    - It also compares the space that the solved velocity opens with the growth of the markers, to `1.0e-6` with planar flow and `5.0e-3` in a sphere, for each cell.
+    - The heat of the rock, the water and the ice of each marker must balance to `1.0e-9` of the heat of fusion of its pore water, also where the flow replaces a part of the vented water.
+    - The solved pressure row of a half melted body must lose the rate of the vents, to `1.0e-6`, for both assemblies.
+    - A body at $170$ K must lose no water in $5$ steps, and frozen rock beside melted rock must keep all its pore water.
+    - Test file: `test/test_rock_and_ice_volume.jl`.
+    - Command: `julia --project=. -e 'using Test; include("test/test_rock_and_ice_volume.jl")'`.
 
 ---
 

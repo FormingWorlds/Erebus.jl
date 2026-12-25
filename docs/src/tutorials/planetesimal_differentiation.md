@@ -45,6 +45,7 @@ When the deep interior exceeds $T = 273.15\text{ K}$, pore ice melts to liquid w
 
 Fluid heating and prograde dehydration reactions generate high pore fluid pressures ($P_f$). When the effective pressure exceeds the tensile strength of the overlying cold rock lid ($P_t - P_f \le -\sigma_t$), hydraulic fractures breach the cold lid:
 - Overpressured fluids discharge through surface fractures.
+- The surface vents take liquid water only, so water stays in the body where the outermost rock is frozen ([Ice Stays in the Rock](../explanations/degassing_and_venting.md#Ice-Stays-in-the-Rock)).
 - Sublimation latent cooling ($L_{\text{sub}} \approx 2.83\times 10^6\text{ J/kg}$) buffers surface temperatures against runaway heating.
 
 ### 4. Silicate Melting and Magma Rheology ($1.0 \text{ to } 2.5\text{ Ma}$)

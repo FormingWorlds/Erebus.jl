@@ -386,7 +386,7 @@ Parameters controlling planetesimal surface volatile venting, ice sealing, and h
 
 | Parameter | Type | Default | Units | Description | Bounds |
 |:---|:---|:---|:---|:---|:---|
-| `active` | `Bool` | `false` | - | Enable surface volatile venting sink | `true` / `false` |
+| `active` | `Bool` | `false` | - | Enable surface volatile venting sink, which takes liquid pore water only ([Ice Stays in the Rock](../explanations/degassing_and_venting.md#Ice-Stays-in-the-Rock)) | `true` / `false` |
 | `mode` | `Symbol` | `:darcy_sink` | - | Venting activation mode | `:darcy_sink` / `:hydrofracture_gated` |
 | `k_vent` | `Float64` | `1.0e-11` | $\text{m}^2$ | Surface venting boundary permeability | $> 0$ |
 | `conductance_factor` | `Float64` | `1.0` | - | Dimensionless boundary conductance multiplier | $> 0$ |
