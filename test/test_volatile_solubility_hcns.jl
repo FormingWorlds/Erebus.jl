@@ -283,6 +283,18 @@ using JLD2
         ppm_C(law) = compute_co_solubility_melt(1.0e8, 0.0; law=law) * (12.011 / 28.010)
         @test isapprox(ppm_C(:armstrong2015), 78.0; atol=1.0)
         @test isapprox(ppm_C(:yoshioka2019_morb), 16.0; atol=0.5)
+
+        # Eq. 10 and Fig. 7 of Armstrong et al.: at the same CO the dissolved carbon falls with
+        # the total pressure, by 10^(5.44e-5 P [bar]), and grows with the CO to the power 0.876
+        co(p_CO, p; law=:armstrong2015) = compute_co_solubility_melt(p_CO, p; law=law)
+        for (p, factor) in ((1.0e8, 1.1335), (5.0e8, 1.8707), (3.0e9, 42.855))
+            @test isapprox(co(1.0e8, 0.0) / co(1.0e8, p), factor; rtol=1.0e-3)
+        end
+        @test isapprox(co(1.0e9, 1.0e9) / co(1.0e7, 1.0e9), 56.494; rtol=1.0e-3)
+        # The law of Yoshioka et al. (their Eq. 6) has the power 0.80 and no pressure term
+        morb(p_CO, p) = co(p_CO, p; law=:yoshioka2019_morb)
+        @test isapprox(morb(1.0e9, 0.0) / morb(1.0e7, 0.0), 39.811; rtol=1.0e-3)
+        @test isapprox(morb(1.0e8, 3.0e9), morb(1.0e8, 0.0); rtol=1.0e-12)
     end
 
     @testset "Graphite Saturation Ceiling (French 1966 / Holloway 1992)" begin
