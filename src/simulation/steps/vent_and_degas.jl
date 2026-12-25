@@ -377,8 +377,10 @@ No marker cools below the temperature of the disk; heat that would cool it furth
 - `nothing`
 
 # Throws
-- `DimensionMismatch`: if `water` or `Xfe_bulk` does not have 1 value per marker
-- `DomainError`: if the temperature of a rock marker is not positive and finite
+- `DimensionMismatch`: if `water` or `Xfe_bulk` does not have 1 value per marker, or `inflow` 1
+  value per P node
+- `DomainError`: if the temperature of a rock marker is not positive and finite, or if a marker
+  gives water of the flow without an inflow
 """
 function _melt_vented_ice!(
     state::SimulationState,
@@ -393,6 +395,8 @@ function _melt_vented_ice!(
     core, own, replaced = state.markers.core, water.vented_own_m, water.vented_flow_m
     all(v -> v === nothing || length(v) == length(core.tm), (own, replaced, Xfe_bulk)) ||
         throw(DimensionMismatch("the vented water and the metal need 1 value per marker"))
+    size(inflow) == size(state.grids.tk2) ||
+        throw(DimensionMismatch("the inflow needs 1 value per P node"))
     fluid_capacity = fluid_heat_capacity(cfg)
     T_least = min(T_disk, ice.range.tmfluidphase)
     frozen_m = 1.0 .- pore_liquid_fractions!(Float64[], state.markers, cfg)
@@ -407,7 +411,7 @@ function _melt_vented_ice!(
             share(nodes) = dot4(grid_vector(i, j, nodes), weights)
             V_ice += replaced[m] * share(inflow_ice) / share(inflow)
         end
-        V_ice > 0.0 || continue
+        V_ice <= 0.0 && continue
         volume = core.n_rock_m[m] * (VDˢ * (1.0 - X) + VWˢ * X) / (1.0 - phi)
         # Heat capacity of the rock and the water that stay
         capacity = total(cfg.materials.rhocpsolidm[core.tm[m]], fluid_capacity(T), phi)
