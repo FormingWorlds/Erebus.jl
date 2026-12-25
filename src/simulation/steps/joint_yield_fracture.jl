@@ -1053,59 +1053,66 @@ function _joint_solve_from!(ctx, x0::Vector{Float64}; full_steps::Bool, max_it::
 end
 
 """
-    _vents_at_rest(state, coords, cfg) -> Bool
+    _vents_at_rest(state, coords, cfg, hm) -> Bool
 
-Check that the last pass opened or closed no vent: the cells that lose fluid at its solved
-pressures are those that lose fluid at the pressures of its venting terms.
+Check that the outflow of the last pass fits its solved pressures. A pass takes the
+permeability of a vent from the pressures before it. A vent that opens, closes or changes its
+fracture in the pass would lose another amount at the new pressures.
 
 # Arguments
 - `state`, `coords`, `cfg`: simulation state after an ordinary pass, coordinates,
   configuration with active venting
+- `hm`: hydromechanical workspace with the pore volume that each cell can give
 
 # Returns
-- `Bool`; the venting rate on the grid stays that of the pass
+- `Bool`: `true` if no vent changes its outflow by more than 1e-3 of it. Differences below
+  1e-6 of the largest outflow do not count. The venting rate on the grid stays that of the pass
 """
 function _vents_at_rest(
-    state::SimulationState, coords::GridCoordinates, cfg::SimulationConfig
+    state::SimulationState,
+    coords::GridCoordinates,
+    cfg::SimulationConfig,
+    hm::HydromechanicalLSEWorkspace,
 )::Bool
     rate = state.grids.S_vent_grid
     used = copy(rate)
-    _refresh_venting_rate!(state, coords, cfg)
-    at_rest = iszero.(rate) == iszero.(used)
+    _refresh_venting_rate!(state, coords, cfg; vent_pores=hm.vent_pores)
+    least = 1.0e-6 * max(maximum(rate), maximum(used))
+    at_rest = all(zip(rate, used)) do (now, pass)
+        return abs(now - pass) <= max(1.0e-3 * max(now, pass), least)
+    end
     copyto!(rate, used)
     return at_rest
 end
 
 """
-    _joint_pass_accepted(pass, dlnETA, closed, state, coords, cfg, hf_tol) -> Bool
+    _joint_pass_accepted(pass, dlnETA, state, coords, cfg, hm, hf_tol) -> Bool
 
-Rule that accepts the state after the confirming pass of a try. A closed Newton already fits
-its vents, so with active venting a vent changes in this pass only when its overpressure is
-almost equal to the tensile strength.
+Rule that accepts the state after the confirming pass of a try.
 
 # Arguments
 - `pass`: result of the confirming pass, with `adjustment_ok` (yield residual within
-  `solver.yerrmax`) and `dlnR` (largest change of a log resistance)
+  `solver.yerrmax`, no cut vent rate) and `dlnR` (largest change of a log resistance)
 - `dlnETA`: largest change of a log viscosity in the pass
-- `closed`: `true` if the Newton of the try reached its limits
 - `state`, `coords`, `cfg`: simulation state after the pass, coordinates, configuration
+- `hm`: hydromechanical workspace of the pass
 - `hf_tol`: limit of `dlnR`
 
 # Returns
-- `Bool`: all changes are within their limits, and with active venting the Newton is closed
-  and no vent opened or closed ([`_vents_at_rest`](@ref))
+- `Bool`: all changes are within their limits, and with active venting the outflow fits the
+  solved pressures ([`_vents_at_rest`](@ref))
 """
 function _joint_pass_accepted(
     pass,
     dlnETA::Float64,
-    closed::Bool,
     state::SimulationState,
     coords::GridCoordinates,
     cfg::SimulationConfig,
+    hm::HydromechanicalLSEWorkspace,
     hf_tol::Float64,
 )::Bool
     pass.adjustment_ok && pass.dlnR < hf_tol && dlnETA < 1.0e-3 || return false
-    return !cfg.venting.active || closed && _vents_at_rest(state, coords, cfg)
+    return !cfg.venting.active || _vents_at_rest(state, coords, cfg, hm)
 end
 
 """
@@ -1118,10 +1125,9 @@ ordinary pass judges the end of each try that has a valid flow, also of one that
 reach the limits of the Newton. This confirming pass has the index `iplast + 1` and its own
 entry in `ws.YERRNOD`, and runs without the weight `etawt` of the old viscosity. The first
 state that it confirms is accepted: yield residual and resistance change within the limits
-of the loop, and no log viscosity changes by 1e-3 or more. With active venting it also needs
-a closed Newton iteration and vents that stay open or closed in the confirming pass
-([`_vents_at_rest`](@ref)), because the pass takes its venting terms from the pressures
-before it. The accepted state is that of the confirming pass.
+of the loop, and no log viscosity changes by 1e-3 or more. With active venting the outflow of
+the confirming pass must also fit its solved pressures ([`_vents_at_rest`](@ref)). The
+accepted state is that of the confirming pass.
 
 If the confirming pass of a closed solution lowers the time step and misses a limit at the
 new one, further ordinary passes start from its state and its new viscosity, provided that
@@ -1209,7 +1215,7 @@ function _solve_joint_yield_fracture!(
             pass.valid || continue
             smaller_dt = anderson_dt_changed(state.dt, snapshot.dt)
             dlnETA = maximum(k -> abs(log(g.ETA5[k] / eta_used[k])), eachindex(g.ETA5))
-            if _joint_pass_accepted(pass, dlnETA, closed, state, coords, cfg, hf_tol)
+            if _joint_pass_accepted(pass, dlnETA, state, coords, cfg, ws.hydromech, hf_tol)
                 status = :accepted
             elseif closed && smaller_dt && iplast < cfg.solver.max_plastic_iterations
                 status = :smaller_dt
