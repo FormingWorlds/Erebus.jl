@@ -203,28 +203,36 @@ end
         @test occursin("p_steam", something(refusal("[boiling]\np_steam = 1.0"), "loads"))
     end
 
-    @testset "Steam pressure: accepted between 700 Pa and the critical pressure" begin
+    @testset "Steam pressure: accepted when water boils after its ice is gone" begin
+        # Ice is gone at 275 K, where the vapour pressure is 698.4 Pa
         for bad in
-            ("0.0", "-1.0e3", "699.9", "22.064e6", "1.0e9", "inf", "nan", "true", "\"x\"")
+            ("0.0", "-1.0e3", "698.0", "22.064e6", "1.0e9", "inf", "nan", "true", "\"x\"")
             msg = refusal(boiling_toml(; pressure=bad))
             @test occursin("pressure", something(msg, "loads"))
         end
-        for good in ("700.0", "1000", "22.0639e6")
+        for good in ("699.0", "1000", "22.0639e6")
             @test refusal(boiling_toml(; pressure=good)) === nothing
         end
         rng = Xoshiro(20261225)
         p = 10.0 .^ (12 .* rand(rng, 200) .- 2)
         loads = [refusal(boiling_toml(; pressure=string(x))) === nothing for x in p]
-        @test isequal(loads, [700.0 <= x < 22.064e6 for x in p])
+        @test isequal(loads, [698.44 <= x < 22.064e6 for x in p])
         @test 20 < count(loads) < 180
+        # A melting interval of 7.5 K ends at 280.5 K; water at 1 kPa boils at 280.1 K
+        ice(p, keys) = refusal(boiling_toml(; pressure=p, extra="[thermodynamics]\n$keys"))
+        @test occursin("280.5", something(ice("1.0e3", "dT_ice = 7.5"), "loads"))
+        @test ice("1.1e3", "dT_ice = 7.5") === nothing
+        @test ice("612.0", "ice_latent_heat = false") === nothing
+        # Without boiling the pressure is not used
+        @test refusal("[boiling]\npressure = 1.0") === nothing
     end
 
     @testset "Rock pressure needs a surface pressure with liquid water" begin
         surface(p) = boiling_toml(; mode="rock_pressure", extra="[geometry]\npsurface = $p")
-        for bad in ("0.0", "699.0", "3.0e7")
+        for bad in ("0.0", "698.0", "3.0e7")
             @test occursin("psurface", something(refusal(surface(bad)), "loads"))
         end
-        for good in ("700.0", "1.0e3", "1.0e5")
+        for good in ("699.0", "1.0e3", "1.0e5")
             @test refusal(surface(good)) === nothing
         end
     end
