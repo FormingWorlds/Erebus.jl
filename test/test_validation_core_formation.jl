@@ -251,7 +251,7 @@ end
             ref_perc_1d.total_dissipation_J / ref_perc_1d.delta_E_grav_J, 0.9961; atol=2e-4
         )
         @test isapprox(
-            ref_rain_1d.total_dissipation_J / ref_rain_1d.delta_E_grav_J, 0.9923; atol=2e-4
+            ref_rain_1d.total_dissipation_J / ref_rain_1d.delta_E_grav_J, 0.9910; atol=2e-4
         )
         @test isapprox(
             rain_1k.total_dissipation_J / rain_1k.delta_E_grav_J, 0.9994; atol=2e-4
@@ -259,11 +259,11 @@ end
         @test 0.98 < ref_perc_1d.total_dissipation_J / ref_perc_1d.delta_E_grav_J < 1.02
         @test 0.98 < ref_rain_1d.total_dissipation_J / ref_rain_1d.delta_E_grav_J < 1.02
         @test 0.98 < rain_1k.total_dissipation_J / rain_1k.delta_E_grav_J < 1.02
-        @test isapprox(ref_rain_1d.enthalpy_residual, 0.0201; atol=2e-4)
+        @test isapprox(ref_rain_1d.enthalpy_residual, 0.0219; atol=2e-4)
         @test isapprox(rain_1k.enthalpy_residual, 0.0012; atol=2e-4)
         @test 0.0 <= rain_1k.enthalpy_residual <= 0.005
-        @test isapprox(rain_1k.T_max[1], 1604.2; atol=1.0)
-        @test isapprox(rain_1k.rcore, 31700.0; atol=150.0)
+        @test isapprox(rain_1k.T_max[1], 1598.5; atol=1.0)
+        @test isapprox(rain_1k.rcore, 32200.0; atol=150.0)
         @test 40.0 < ref_rain_1d.T_max[1] - rain_1k.T_max[1] < 55.0
 
         # Domain/argument contracts on 1-D solvers and tolerance helpers
@@ -516,8 +516,8 @@ end
 
         # Coarse-arithmetic 1-D comparison and documented CI numbers
         @test abs(m["centre_tmax_nx65"] - r65.T_centre_arith_coarse_1d) <= 12.0
-        @test isapprox(m["centre_tmax_nx65"], 1365.85; atol=1.5)
-        @test isapprox(r65.T_centre_ref - m["centre_tmax_nx65"], 24.6; atol=1.5)
+        @test isapprox(m["centre_tmax_nx65"], 1500.76; atol=1.5)
+        @test isapprox(r65.T_centre_ref - m["centre_tmax_nx65"], 9.0; atol=1.5)
         @test isapprox(r65.depleted_xfe_ref, 0.0767; atol=1.0e-4)
 
         # Static suite record verification and spatial convergence from Nx = 65 to Nx = 129

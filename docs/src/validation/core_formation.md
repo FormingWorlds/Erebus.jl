@@ -124,7 +124,7 @@ This CI case asserts only the `Nx = 65` percolation values (orange diamonds) aga
 The `Nx = 129` series plot every second radial bin so the markers stay legible, and the scalar pass values appear in the record table at the end of the page.
 
 **Known limit.**
-The centre peak temperature at `Nx = 65` lies `24.6` K below the fine 1-D value (`1365.85` K versus `1390.43` K) for three reasons:
+The centre peak temperature at `Nx = 65` lies `9.0` K below the fine 1-D value (`1500.76` K versus `1509.73` K) for three reasons:
 
 - The core conducts heat at `21.82` W/(m K) at the packing limit $\phi_{pack} = 0.65$, about 6 times the `3.59` W/(m K) conductivity of drained mantle ($X_{fe} \approx 0.07$).
 - `Erebus.jl` takes the arithmetic mean of marker conductivities on each staggered grid face, whereas the fine 1-D reference takes the harmonic mean.
@@ -179,7 +179,7 @@ In panel (a), the rain-out markers drop to $X_{fe} \approx 0$ between $r / R_p =
 
 **Known limit.**
 Both `Erebus.jl` and `solve_core_formation_sphere` evaluate thermal conductivity and apparent heat capacity once at the start of each $\Delta t = 10$ kyr step.
-In the $50$ km body, crossing $1600$ K within a single $10$ kyr step skips part of the silicate latent-heat window, producing a 1-D thermal-step enthalpy residual of `0.0201` (above the `0.01` percolation limit) and a higher peak temperature (`1652.08` K) than the $\Delta t = 1$ kyr 1-D limit (`1604.2` K and `31700` m, where the enthalpy residual drops to `0.0012` below `0.005`).
+In the $50$ km body, crossing $1600$ K within a single $10$ kyr step skips part of the silicate latent-heat window, producing a 1-D thermal-step enthalpy residual of `0.0219` (above the `0.01` percolation limit) and a higher peak temperature (`1652.08` K) than the $\Delta t = 1$ kyr 1-D limit (`1598.5` K and `32200` m, where the enthalpy residual drops to `0.0012` below `0.005`).
 Because the 2-D and 1-D runs share $\Delta t = 10$ kyr, comparing them isolates spatial grid convergence (`1623.64` K at `Nx = 65` and `1637.87` K at `Nx = 129` toward `1652.08` K), while a separate 1-D test checks the $\Delta t = 1$ kyr limit directly.
 
 ```@raw html
@@ -308,7 +308,7 @@ $$\frac{R_{c,pack}}{R_p} = \left( \frac{X_{fe,0} - X_{res}}{\phi_{pack} - X_{res
 This equals $0.25^{1/3} = 0.62996$ (`0.630`) for percolation ($X_{res} = 0.05$) and $(4/13)^{1/3} = 0.67511$ (`0.675`) for complete rain-out ($X_{res} = 0$).
 
 **Why it matters.**
-Closing the self-gravitational binding energy budget to within $2\%$ (`0.9966` on percolation at $\Delta t = 10$ kyr, `0.9923` on rain-out at $\Delta t = 10$ kyr, and `0.9994` on rain-out at $\Delta t = 1$ kyr) confirms that subcycled face dissipation matches the potential energy lost by sinking metal.
+Closing the self-gravitational binding energy budget to within $2\%$ (`0.9961` on percolation at $\Delta t = 10$ kyr, `0.9910` on rain-out at $\Delta t = 10$ kyr, and `0.9994` on rain-out at $\Delta t = 1$ kyr) confirms that subcycled face dissipation matches the potential energy lost by sinking metal.
 
 **How to read the plot.**
 There is no figure here because these checks test exact algebraic and integral identities of the 1-D model.

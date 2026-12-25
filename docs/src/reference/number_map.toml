@@ -1212,22 +1212,22 @@ test_name = "test_validation_core_formation.jl"
 
 [[entry]]
 page = "validation/core_formation.md"
-number = "20.0"
-test_name = "test_validation_core_formation.jl"
-
-[[entry]]
-page = "validation/core_formation.md"
 number = "45.0"
 test_name = "test_validation_core_formation.jl"
 
 [[entry]]
 page = "validation/core_formation.md"
-number = "22.0"
+number = "85.0"
 test_name = "test_validation_core_formation.jl"
 
 [[entry]]
 page = "validation/core_formation.md"
-number = "42.0"
+number = "40.0"
+test_name = "test_validation_core_formation.jl"
+
+[[entry]]
+page = "validation/core_formation.md"
+number = "70.0"
 test_name = "test_validation_core_formation.jl"
 
 [[entry]]
@@ -1257,17 +1257,17 @@ test_name = "test_validation_core_formation.jl"
 
 [[entry]]
 page = "validation/core_formation.md"
-number = "0.0747"
+number = "0.0767"
 test_name = "test_validation_core_formation.jl"
 
 [[entry]]
 page = "validation/core_formation.md"
-number = "1365.85"
+number = "1500.76"
 test_name = "test_validation_core_formation.jl"
 
 [[entry]]
 page = "validation/core_formation.md"
-number = "24.6"
+number = "9.0"
 test_name = "test_validation_core_formation.jl"
 
 [[entry]]
@@ -1292,7 +1292,7 @@ test_name = "test_validation_core_formation.jl"
 
 [[entry]]
 page = "validation/core_formation.md"
-number = "0.0201"
+number = "0.0219"
 test_name = "test_validation_core_formation.jl"
 
 [[entry]]
@@ -1302,12 +1302,12 @@ test_name = "test_validation_core_formation.jl"
 
 [[entry]]
 page = "validation/core_formation.md"
-number = "0.9966"
+number = "0.9961"
 test_name = "test_validation_core_formation.jl"
 
 [[entry]]
 page = "validation/core_formation.md"
-number = "0.9923"
+number = "0.9910"
 test_name = "test_validation_core_formation.jl"
 
 [[entry]]
@@ -1327,22 +1327,22 @@ test_name = "test_validation_core_formation.jl"
 
 [[entry]]
 page = "validation/core_formation.md"
-number = "1613.6"
+number = "1632.0"
 test_name = "test_validation_core_formation.jl"
 
 [[entry]]
 page = "validation/core_formation.md"
-number = "1496.8"
+number = "1503.6"
 test_name = "test_validation_core_formation.jl"
 
 [[entry]]
 page = "validation/core_formation.md"
-number = "1787.9"
+number = "1780.8"
 test_name = "test_validation_core_formation.jl"
 
 [[entry]]
 page = "validation/core_formation.md"
-number = "1744.0"
+number = "1732.8"
 test_name = "test_validation_core_formation.jl"
 
 [[entry]]
@@ -1422,22 +1422,22 @@ test_name = "test_validation_core_formation.jl"
 
 [[entry]]
 page = "validation/core_formation.md"
-number = "1390.43"
+number = "1509.73"
 test_name = "test_validation_core_formation.jl"
 
 [[entry]]
 page = "validation/core_formation.md"
-number = "6680"
+number = "8920"
 test_name = "test_validation_core_formation.jl"
 
 [[entry]]
 page = "validation/core_formation.md"
-number = "1604.2"
+number = "1598.5"
 test_name = "test_validation_core_formation.jl"
 
 [[entry]]
 page = "validation/core_formation.md"
-number = "31700"
+number = "32200"
 test_name = "test_validation_core_formation.jl"
 
 [[entry]]
