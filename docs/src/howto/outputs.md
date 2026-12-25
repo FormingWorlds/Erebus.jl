@@ -52,7 +52,7 @@ A joint solve that hands a shorter time step back to the ordinary passes counts 
 The face counts include all faces between two cells inside the grid, also those in the sticky air.
 A row counts the solves of repeated attempts of a step as well.
 The eigenvalues are not computed for a solution with more than 2000 yielding nodes and open faces that respond to a small change.
-A node at a viscosity limit and a face at the largest permeability do not respond, but the counts above include them.
+A node at a viscosity limit and a face at the largest permeability do not respond; `n_joint_partly_open` includes such faces, `n_joint_tipping` does not.
 `joint_growth_max` is 0 without an accepted solution, and `NaN` if the eigenvalues were not computed for any accepted solution.
 A solution without computed eigenvalues is missing in `n_joint_unstable` and `n_joint_tipping`; its log line shows `growth = NaN`.
 A run that ends at `time.endtime` between two rows has the joint solves of its last steps only in the log.

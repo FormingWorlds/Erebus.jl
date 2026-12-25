@@ -254,7 +254,7 @@ With active vents (`venting.active = true`) a result must also meet a fourth lim
 The judging pass takes the permeability of each vent from the pressures before the pass.
 If a vent opens or closes in this pass, or if its fracture does, the solved flow has the wrong permeability at this vent.
 The outflow is therefore computed again from the new pressures, and it must agree with that of the pass within 0.1 % at each vent.
-Vents with less than $10^{-6}$ of the largest outflow do not count.
+Differences below $10^{-6}$ of the largest outflow do not count, so a vent with a very small outflow can differ by more than 0.1 %.
 Only the judging pass of a joint solve checks this, and the ordinary passes do not.
 
 If the pass rejects the result, all fields and the time step return to their values before the try.

@@ -325,7 +325,7 @@ In every pair the run with the shorter step has the lower mean temperature, and 
 - **The dependence is consistent with an error of first order in time.**
   From 893 K to 910 K the first halving of the step changes the mean temperature by 0.302 K and the second by 0.156 K, which is 0.52 of it.
   An error in proportion to the mean step gives $(1613 - 818) / (3321 - 1613) = 0.47$ for these runs.
-  With 0.47 the second change would be 0.141 K.
+  With this ratio the second change would be 0.141 K.
   The measured value is 0.015 K larger, which is less than the 0.036 K by which the choice of the solution moves the mean temperature.
   Three step lengths and this scatter do not measure the order itself.
 - **In the same phase the step has nearly the same effect with and without the joint solve.**
