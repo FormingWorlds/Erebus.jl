@@ -105,6 +105,38 @@ end
     )
 end
 
+@testset "Sphere around 1 node, 4 faces with values of their own" begin
+    # The mantle fluid is lighter than the pore water of the markers, which has 1000 kg/m^3
+    fluid = (; rhofluidm=typeof(MaterialConfig().rhofluidm)(900.0, 900.0, 1.0))
+    s = bd_state(bd_config(; Nx=21, sections=(; materials=fluid)))
+    g, co = s.state.grids, s.coords
+    i, j, h = 9, 12, co.dx
+    foreach(A -> fill!(A, 1.0e9), (g.KX, g.KY, g.qxD, g.qyD))
+    g.tk2 .= 1.0e9
+    g.tk2[i, j] = 400.0
+    g.tk2[i, j + 1], g.tk2[i, j - 1] = 390.0, 380.0
+    g.tk2[i + 1, j], g.tk2[i - 1, j] = 370.0, 360.0
+    g.KX[i, j], g.KX[i, j - 1] = 1.0, 2.0
+    g.KY[i, j], g.KY[i - 1, j] = 4.0, 8.0
+    # The fluxes point along x and y, so the west and the north one flow inward
+    g.qxD[i, j], g.qxD[i, j - 1] = 1.0e-9, 2.0e-9
+    g.qyD[i, j], g.qyD[i - 1, j] = 5.0e-9, 3.0e-9
+    ring = 2.0 * (0.5 * h) * h
+    out = sphere_heat_flow(g, co, s.cfg, 0.6 * h, co.xp[j], co.yp[i])
+    @test isapprox(out.cond, ring / h * (10.0 + 40.0 + 120.0 + 320.0); rtol=1.0e-9)
+    @test isapprox(out.water, ring * 1.0e-9 * 1000.0; rtol=1.0e-6)
+    rhocp = Erebus.fluid_heat_capacity(s.cfg)
+    faces = ((1.0, 395.0), (-2.0, 390.0), (5.0, 385.0), (-3.0, 380.0))
+    heat = sum(((q, T),) -> q * rhocp(T) * (T - 387.5), faces)
+    @test isapprox(out.flow, ring * 1.0e-9 * heat; rtol=1.0e-6)
+    # A sphere that cuts the walls loses as much of a uniform flow as it gains
+    g.qxD .= 1.0e-9
+    g.qyD .= 1.0e-9
+    through = 1.0e-9 * 1000.0 * pi * 1.0e4^2
+    all_walls = sphere_heat_flow(g, co, s.cfg, 1.0e4, 1.0e4, 1.0e4).water
+    @test isapprox(all_walls, 0.0; atol=1.0e-9 * through)
+end
+
 @testset "The water flow has the geometry of the water masses" begin
     # Spherical heat with planar flow: the masses are per metre, so the water flow is too
     s = bd_state(bd_config(; Nx=81, sections=(; geometry=(; spherical_flow=false))))
@@ -140,6 +172,18 @@ end
         @test isapprox(h.X_formed_cold_m[k], 0.2; rtol=1.0e-12)
     end
     @test all(v -> iszero(v[3]), values(h))
+    # Water that forms below 323.15 K counts as cold. The means weigh the moles of rock
+    core.XWsolidm0 .= 0.0
+    foreach(v -> fill!(v, 0.0), values(h))
+    core.XWsolidm .= 0.5
+    core.tkm .= [323.1, 323.2, 900.0]
+    core.n_rock_m .= [3.0, 1.0, 50.0]
+    Erebus.record_hydration_history!(m)
+    @test isapprox(h.X_formed_cold_m, [0.5, 0.0, 0.0]; atol=1.0e-12)
+    means = Erebus._hydration_history_means(m)
+    @test isapprox(means.formed_cold, 0.75; rtol=1.0e-12)
+    @test isapprox(means.T_formed_mean_K, 323.125; rtol=1.0e-12)
+    @test isapprox(means.T_peak_mean_K, 323.125; rtol=1.0e-12)
     without = Erebus.init_marker_arrays(3, bd_config(), GridCoordinates(cfg.grid))
     @test Erebus.record_hydration_history!(without) === nothing
     @test !haskey(without.groups, :hydration_history)
@@ -152,19 +196,25 @@ end
     m.core.xm .= range(4.0e3, 1.6e4; length=20)
     m.core.ym .= m.core.xm
     m.core.tm .= 1
-    m.groups.hydration_history.T_peak_m .= range(301.0, 320.0; length=20)
+    history = m.groups.hydration_history
+    for (k, v) in enumerate(values(history))
+        v .= k .* range(301.0, 320.0; length=20)
+    end
     mdis, mnum = Erebus.setup_marker_geometry_helpers(co)
     n = Erebus.replenish_markers!(m, mdis, mnum; coords=co, cfg=cfg)
-    T_peak = m.groups.hydration_history.T_peak_m
-    @test n > 20 && all(v -> length(v) == n, values(m.groups.hydration_history))
-    @test all(t -> 301.0 - 1.0e-9 <= t <= 320.0 + 1.0e-9, T_peak)
+    @test n > 20 && all(v -> length(v) == n, values(history))
+    for (k, v) in enumerate(values(history))
+        @test all(t -> 301.0 - 1.0e-9 <= t / k <= 320.0 + 1.0e-9, v)
+    end
+    before = map(copy, values(history))
 
     wide = GridCoordinates(15, 15; xsize=2.8e4, ysize=2.8e4)
     n_wide = Erebus.telescope_marker_arrays!(m; old_coords=co, new_coords=wide, cfg=cfg)
-    @test n_wide > n && all(v -> length(v) == n_wide, values(m.groups.hydration_history))
-    @test all(iszero, @view m.groups.hydration_history.T_peak_m[(n + 1):n_wide])
+    @test n_wide > n && all(v -> length(v) == n_wide, values(history))
+    @test all(v -> all(iszero, @view v[(n + 1):n_wide]), values(history))
+    @test all(((v, old),) -> isequal(v[1:n], old), zip(values(history), before))
     Erebus._reset_accreted_transport_history!(m, 1)
-    @test all(v -> iszero(v[1]), values(m.groups.hydration_history))
+    @test all(v -> iszero(v[1]) && !iszero(v[2]), values(history))
 end
 
 @testset "Times of the snapshots" begin
@@ -197,6 +247,36 @@ end
     @test Erebus._will_save_snapshot_this_step(9, early; t_start=4.9year, t_end=5.1year)
     @test !Erebus._will_save_snapshot_this_step(9, early; t_start=4.8year, t_end=4.9year)
     @test !Erebus._will_save_snapshot_this_step(7, cfg)
+
+    # The run saves the first state after each time, also when only the tables are wanted
+    listed = bd_config(;
+        n_steps=6,
+        reaction=false,
+        sections=(; output=(; savematstep=100, snapshot_times=[0.5015e6, 0.504e6])),
+    )
+    names = mktempdir() do dir
+        bd_run(listed, dir)
+        filter(endswith(".jld2"), readdir(dir))
+    end
+    @test names == ["output_0000$k.jld2" for k in (0, 2, 4, 6)]
+    # The step starts just before the time, and (t + dt) - dt rounds to a later start
+    t0 = prevfloat(2.5e6 * year * (1.0 - 1.0e-12))
+    dt0 = first(d for d in (3.0:0.01:9.0) .* 1.0e6 .* year if (t0 + d) - d > t0)
+    mktempdir() do dir
+        cfg = bd_config(;
+            n_steps=100,
+            sections=(; output=(; savematstep=1000, snapshot_times=[2.5e6], mode=:both)),
+        )
+        state, co, ws, io, _ = bd_quiet(() -> Erebus.init_simulation(cfg; output_path=dir))
+        close(io)
+        state.timestep, state.dt, state.timesum = 7, dt0, t0 + dt0
+        bd_quiet() do
+            Erebus.advance_step_diagnostics!(
+                state, co, cfg, ws; output_path=dir, t_start=t0
+            )
+        end
+        @test isfile(joinpath(dir, "output_00007.jld2"))
+    end
 
     @test_throws DomainError validate_config(out(; snapshot_times=[0.0]))
     @test_throws DomainError validate_config(out(; snapshot_times=[1.0, Inf]))
@@ -252,6 +332,13 @@ end
         # The rock stays below 323 K, so all its water formed cold
         @test all(T -> 299.0 < T < 304.0, t[:T_formed_mean_K])
         @test all(isapprox.(t[:formed_cold], 1.0; rtol=1.0e-7))
+        # The highest temperature of a marker includes that of the last step
+        @test all(h.T_peak_m[rock] .>= core.tkm[rock])
+        @test all(t[:T_peak_mean_K] .>= t[:T_mean_rock_K] .- 0.01)
+        # The heat of the last step is that of the water that it bound
+        bound = diff(t[:M_bound_water_kg])[2] / Erebus.MH₂O
+        seconds = t[:dt_yr][3] * on.time.yearlength
+        @test t[:reaction_heat_W][3] * seconds ≈ bound * Erebus.ΔHWD rtol = 0.1
         # The last shell of the profile ends at the surface, and the shells hold the mean
         last_rows = 11:15
         @test p[:r_m][last_rows] ≈ (1:5) .* 1.4e3 rtol = 1.0e-7
@@ -280,6 +367,9 @@ end
     empty_file = Dict{String,Any}()
     @test all(v -> all(iszero, v), values(last(only(restored(empty_file)))))
     @test isempty(restored(data, bd_config()))
+    # A file with only a part of the arrays is damaged
+    @test_throws CheckpointError restored(delete!(copy(data), "XT_formed_m"))
+    @test_throws CheckpointError restored(delete!(copy(data), "X_formed_m"))
     for bad in ([-1.0, 1.0], [1.0], [NaN, 1.0], "text")
         @test_throws CheckpointError restored(merge(data, Dict("XT_formed_m" => bad)))
     end
@@ -300,15 +390,60 @@ end
         isapprox(p[7].boiling, 1.0; rtol=1.0e-12)
     @test all(x -> isapprox(x.liquid, 1.0; rtol=1.0e-12), p)
     @test isnan(row.T_formed_mean_K) && isnan(row.H_rock_kg) && isnan(row.H_core_kg)
+    @test isnan(p[1].metal) && isnan(row.H_vented_kg)
+    # Ice that melts: 1/4 of the pore water is liquid at 273.5 K, and only this part can boil
+    s.state.markers.core.tkm .= 273.5
+    g.pf .= 10.0
+    mush = body_diagnostics(s.state, co, s.cfg)
+    @test isapprox(mush.M_liquid_water_kg, 0.25 * mush.M_pore_water_kg; rtol=1.0e-9)
+    @test isapprox(mush.M_boiling_water_kg, mush.M_liquid_water_kg; rtol=1.0e-9)
     s.state.markers.core.tkm .= 200.0
     frozen = body_diagnostics(s.state, co, s.cfg)
     @test iszero(frozen.M_liquid_water_kg) && iszero(frozen.M_boiling_water_kg)
     @test isapprox(frozen.M_pore_water_kg, row.M_pore_water_kg; rtol=1.0e-12)
     @test_throws ArgumentError radial_profile(s.state, co, s.cfg; n=0)
+    # The vented water is that of the water budget, which has the geometry of the pore water
+    acc = s.state.accumulators
+    acc.water_budget = (; acc.water_budget..., vented=7.0)
+    acc.M_vent_total = 1.0e9
+    @test isapprox(
+        body_diagnostics(s.state, co, s.cfg).M_vented_water_kg, 7.0; rtol=1.0e-12
+    )
+    s.state.markers.core.tm .= 3
+    air = body_diagnostics(s.state, co, s.cfg)
+    @test isnan(air.T_max_rock_K) && isnan(air.T_mean_rock_K) && isnan(air.phi)
+end
+
+@testset "Dry porosity of a body without pore water" begin
+    dry = (; porosity=(; model=:henke2012, phi_init=0.4))
+    s = bd_state(bd_config(; phi0=1.0e-4, reaction=false, sections=dry))
+    row = body_diagnostics(s.state, s.coords, s.cfg)
+    phi_d = Erebus.dry_porosity(s.state.markers)[s.state.markers.core.tm .< 3]
+    @test isapprox(
+        row.phi, 1.0 - 1.0 / (sum(1.0 ./ (1.0 .- phi_d)) / length(phi_d)); rtol=1.0e-6
+    )
+    @test 0.2 < row.phi < 0.5
+    @test iszero(row.M_pore_water_kg)
+    profile = radial_profile(s.state, s.coords, s.cfg; n=3)
+    @test all(x -> 0.2 < x.phi < 0.5, profile)
+end
+
+@testset "A table keeps the digits of the time" begin
+    mktempdir() do dir
+        path = joinpath(dir, "t.csv")
+        years = [2.25e6, 2.25000001e6]
+        Erebus._append_csv_rows(
+            path, [(; step=k, time_yr=t) for (k, t) in enumerate(years)]
+        )
+        @test isapprox(diff(bd_table(path)[:time_yr]), [0.01]; rtol=1.0e-3)
+        @test bd_table(path)[:step] ≈ [1.0, 2.0]
+    end
 end
 
 @testset "H, C, N and S per reservoir" begin
-    s = bd_state(bd_config(; reaction=false, sections=(; volatiles=(; active=true))))
+    s = bd_state(
+        bd_config(; reaction=false, venting=true, sections=(; volatiles=(; active=true)))
+    )
     vols = s.state.markers.groups.volatiles
     vols.XH2Om .= 1.0
     vols.XCm .= 2000.0
@@ -316,7 +451,8 @@ end
     vols.XNm .= 100.0
     vols.XSm .= 0.0
     acc = s.state.accumulators
-    acc.M_atm_species = Dict(:H2O => 18.0, :CO => 28.0)
+    # The carbon of the gas includes 3 kg of graphite that it left on the surface
+    acc.M_atm_species = Dict(:H2O => 18.0, :CO => 28.0, :C_graphite => 3.0)
     acc.M_escaped_species = Dict(:N2 => 5.0)
     acc.M_vent_H2O_total = 36.0
     row = body_diagnostics(s.state, s.coords, s.cfg)
@@ -327,9 +463,34 @@ end
     @test isapprox(row.N_rock_kg, 1.0e-4 * mass; rtol=0.02)
     @test iszero(row.S_rock_kg)
     @test isapprox(row.H_gas_kg, 2.014; rtol=0.01) &&
-        isapprox(row.C_gas_kg, 12.01; rtol=0.01)
+        isapprox(row.C_gas_kg, 15.01; rtol=0.001)
     @test isapprox(row.N_space_kg, 5.0; rtol=1.0e-9)
     @test isapprox(row.H_vented_kg, 4.03; rtol=0.01)
+
+    # With an atmosphere the gas and its graphite are those of the atmosphere
+    a = bd_state(
+        bd_config(;
+            reaction=false,
+            sections=(; volatiles=(; active=true), atmosphere=(; active=true)),
+        ),
+    )
+    a.state.atm.M_atm[:CO] = 28.0
+    a.state.atm.m_graphite = 5.0
+    gas = body_diagnostics(a.state, a.coords, a.cfg)
+    @test isapprox(gas.C_gas_kg, 17.01; rtol=0.001)
+    @test iszero(gas.N_gas_kg) && isnan(gas.C_vented_kg)
+
+    # The redox group holds the graphite in moles of carbon per kg of silicate
+    x = bd_state(
+        bd_config(;
+            reaction=false, sections=(; volatiles=(; active=true), redox=(; active=true))
+        ),
+    )
+    x.state.markers.groups.volatiles.XCm .= 0.0
+    x.state.markers.groups.redox.nC_graphite_m .= 0.001 / Erebus.M_C
+    @test isapprox(
+        body_diagnostics(x.state, x.coords, x.cfg).C_rock_kg, 1.0e-3 * mass; rtol=0.02
+    )
 end
 
 @testset "Metal and core of a body with 20 vol% metal" begin
