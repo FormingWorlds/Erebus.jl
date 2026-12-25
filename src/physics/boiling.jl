@@ -32,7 +32,7 @@ Vapour pressure of water [Pa] (SR1-86, Eq. 1).
 $(SIGNATURES)
 
 [`compute_water_vapor_pressure`](@ref) is the law for ice and water at the surface: it also covers
-ice, but above 273.16 K it falls below this one (by 5 % at 478 K and 31 % at 647 K).
+ice, but in hot water it is lower than this one (by 5 % at 478 K and 21 % at 600 K).
 
 # Arguments
 - `T`: temperature [K], from the triple point (273.16 K) to the critical point (647.096 K).

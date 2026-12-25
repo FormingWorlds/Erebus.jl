@@ -155,7 +155,8 @@ refusal(toml::String) = refusal(() -> load_config(toml))
         # Centre of a sphere with R = 50 km and the density 2200 kg/m^3 everywhere
         p_centre = 1.0e3 + 2π / 3 * 6.6743e-11 * (2200.0 * 50.0e3)^2
         @test isapprox(p_centre, 1.7e6; rtol=0, atol=0.05e6)
-        for (p, T_b, L) in ((1.0e3, 280.0, 2.48e6), (p_centre, 477.0, 1.92e6))
+        for (p, T_b, L) in
+            ((1.0e3, 280.0, 2.48e6), (p_centre, 477.0, 1.92e6), (2.19e6, 490.0, 1.87e6))
             @test isapprox(Erebus.boiling_temperature(p), T_b; rtol=0, atol=0.5)
             heat = Erebus.heat_of_boiling(Erebus.boiling_temperature(p))
             @test isapprox(heat, L; rtol=0, atol=0.005e6)
@@ -371,9 +372,13 @@ end
         @test isequal(getfield(getfield(cfg, Symbol(section)), Symbol(key)), value)
     end
 
-    @testset "A true or false still fills its own field" begin
+    @testset "A true or false fills its own field, and a list needs its length" begin
         @test load_config("[reaction]\nactive = false").reaction.active === false
         @test load_config("[reaction]\nactive = true").reaction.active === true
+        for list in ("[]", "[0.1, 0.1]", "[0.1, 0.1, nan, nan]")
+            msg = refusal("[materials]\nXWsolidm_init = $list")
+            @test occursin("'XWsolidm_init' in", msg) && occursin("exactly 3 elements", msg)
+        end
     end
 
     @testset "The setup of a run refuses boiling before it writes output" begin

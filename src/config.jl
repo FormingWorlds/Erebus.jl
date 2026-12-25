@@ -3102,7 +3102,11 @@ function _validate_boiling_config(cfg::SimulationConfig)
         "geometry.psurface", cfg.geometry.psurface
     end
     T_ice_gone = hydration_temperature_threshold(cfg.thermodynamics)
-    p_min = water_vapour_pressure(clamp(T_ice_gone, T_TRIPLE_WATER, T_CRITICAL_WATER))
+    p_min = if T_ice_gone <= T_TRIPLE_WATER
+        P_TRIPLE_WATER
+    else
+        water_vapour_pressure(min(T_ice_gone, T_CRITICAL_WATER))
+    end
     p_min <= p < P_CRITICAL_WATER || throw(
         ArgumentError(
             "$name = $p Pa does not fit boiling water: it must be below the critical pressure ($P_CRITICAL_WATER Pa) and at least $p_min Pa, because liquid water needs the triple point pressure and its ice is gone at $T_ice_gone K",
@@ -3603,30 +3607,28 @@ end
 end
 
 """
-What a TOML value lacks to fill a field: a number for a number (a single `Float64` also takes
-the text of one, as "1.0e3"), a text for a `Symbol`. In a list or a table each entry counts.
+What a TOML value lacks to fill a field: a list or a table for a field of that kind, a number for
+a number (a single `Float64` also takes the text of one, as "1.0e3"), a text for a `Symbol`. In a
+list or a table each entry counts.
 
 # Arguments
 - `val`: value from the file.
 - `ftype`: type of the field.
 
 # Returns
-- `"a number"` or `"a text"` when `val` or one of its entries is something else, else `nothing`.
+- `"a list"`, `"a table"`, `"a number"` or `"a text"` when `val` or one of its entries is something
+  else, else `nothing`.
 """
 function _missing_toml_type(val, ftype::Type)::Union{Nothing,String}
+    ftype <: AbstractArray && !(val isa AbstractArray) && return "a list"
+    ftype <: AbstractDict && !(val isa AbstractDict) && return "a table"
+    ftype <: AbstractFloat && val isa AbstractString && return nothing
     in_container = ftype <: Union{AbstractArray,AbstractDict}
-    wanted = in_container ? valtype(ftype) : ftype
-    entries = if in_container && val isa Union{AbstractArray,AbstractDict}
-        values(val)
-    else
-        (val,)
-    end
+    wanted, entries = in_container ? (valtype(ftype), values(val)) : (ftype, (val,))
     if wanted === Symbol
         return all(x -> x isa Union{AbstractString,Symbol}, entries) ? nothing : "a text"
     elseif wanted <: Real && wanted !== Bool
-        is_number(x) = x isa Real && !(x isa Bool)
-        is_number(x::AbstractString) = ftype <: AbstractFloat
-        return all(is_number, entries) ? nothing : "a number"
+        return all(x -> x isa Real && !(x isa Bool), entries) ? nothing : "a number"
     end
     return nothing
 end
@@ -3670,7 +3672,7 @@ function _dict_to_struct(::Type{T}, d::Dict{String,Any}, defaults::T) where {T}
             )
             if ftype <: SVector
                 expected_len = length(ftype)
-                if !(val isa AbstractVector) || length(val) != expected_len
+                if length(val) != expected_len
                     throw(
                         ArgumentError(
                             "Field '$sname' in [$(nameof(T))] must have exactly $expected_len elements, got $(val)",
