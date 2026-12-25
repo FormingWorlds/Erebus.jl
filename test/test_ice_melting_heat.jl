@@ -20,7 +20,7 @@ const IMV = IceMeltingValidation
         # No heat leaves a box without air, so the rock keeps all radioactive heat
         @test abs(r.surplus) < 0.01
         # No marker is far above its nodes, also with uneven pores
-        @test r.above_nodes < 25.0
+        @test maximum(row.above_nodes for row in r.rows) < 25.0
         # The cooling of melting or freezing rock stops at its coldest node or its own start
         @test maximum(row.below_floor for row in r.rows) < 1.0e-9
     end

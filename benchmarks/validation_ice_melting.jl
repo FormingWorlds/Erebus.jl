@@ -243,6 +243,7 @@ All heats are sums over the rock markers per marker volume [J/m^3]:
 - `limited`: Cooling that the limits of the marker temperatures left in the markers.
 - `below_floor`: Largest distance [K] of a marker whose ice changed below the lower of its start
   temperature and its coldest node.
+- `above_nodes`: Largest distance [K] of a marker above its hottest node.
 
 # Raises
 - `ErrorException`: If the solve does not converge with the given time step.
@@ -301,10 +302,12 @@ function take_step!(box)
     changed = filter(rock) do m
         return abs(melted_fraction(core.tkm[m]) - melted_fraction(T0[m])) > 1.0e-9
     end
-    below_floor = maximum(changed; init=0.0) do m
+    function around(m)
         i, j, _ = marker_nodes(core, coords, m)
-        coldest = minimum(@view g.tk2[i:(i + 1), j:(j + 1)])
-        return min(T0[m], coldest) - core.tkm[m]
+        return @view g.tk2[i:(i + 1), j:(j + 1)]
+    end
+    below_floor = maximum(changed; init=0.0) do m
+        return min(T0[m], minimum(around(m))) - core.tkm[m]
     end
     return (;
         gained,
@@ -313,6 +316,7 @@ function take_step!(box)
         decay,
         limited=update.heat_lost + update.ice_heat_lost,
         below_floor,
+        above_nodes=maximum(m -> core.tkm[m] - maximum(around(m)), rock),
     )
 end
 
@@ -330,7 +334,6 @@ air no heat leaves the box. `options` go to [`box_config`](@ref).
 - `closure`: The same without the heat that the limits left in the markers [-].
 - `surplus`: Heat gained in the whole run over the radioactive heat, minus 1 [-].
 - `T_mean`: Mean temperature of the rock markers at the end [K].
-- `above_nodes`: Largest distance [K] of a marker above its hottest node at the end.
 - `box`: State at the end.
 """
 function closed_box(;
@@ -351,19 +354,13 @@ function closed_box(;
     )
     rows = [take_step!(box) for _ in 1:round(Int, time_yr / dt_yr)]
     core = box.state.markers.core
-    tk2 = box.state.grids.tk2
     rock = findall(<(3), core.tm)
-    above_nodes = maximum(rock) do m
-        i, j, _ = marker_nodes(core, box.coords, m)
-        return core.tkm[m] - maximum(@view tk2[i:(i + 1), j:(j + 1)])
-    end
     return (;
         rows,
         balance=maximum(abs(r.gained - r.given) / r.exchanged for r in rows),
         closure=maximum(abs(r.gained - r.given - r.limited) / r.exchanged for r in rows),
         surplus=sum(r -> r.gained, rows) / sum(r -> r.decay, rows) - 1.0,
         T_mean=sum(core.tkm[rock]) / length(rock),
-        above_nodes,
         box,
     )
 end
