@@ -421,7 +421,7 @@ Parameters controlling multi-species volatile solubility in silicate melt and pr
 | `initial_nitrogen_ppm` | `Float64` | `50.0` | ppm | Initial dissolved nitrogen concentration in solid silicate matrix | $\ge 0$ |
 | `initial_sulfur_ppm` | `Float64` | `1000.0` | ppm | Initial sulfur concentration in solid silicate matrix | $\ge 0$ |
 | `carbon_active` | `Bool` | `false` | - | Enable carbon species solubility ($\text{CO}, \text{CH}_4, \text{CO}_2$) | `true` / `false` |
-| `co_law` | `Symbol` | `:armstrong2015` | - | Carbon monoxide solubility law (`:armstrong2015`, `:yoshioka2019_morb`) | valid symbol |
+| `co_law` | `Symbol` | `:armstrong2015` | - | Carbon monoxide solubility law (`:armstrong2015`, `:yoshioka2019_morb`); both fits give ppm of carbon, converted to ppm of $\text{CO}$ | valid symbol |
 | `ch4_law` | `Symbol` | `:ardia2013` | - | Methane solubility law (`:ardia2013`) | valid symbol |
 | `co2_law` | `Symbol` | `:dixon1995` | - | Carbon dioxide carbonate solubility law (`:dixon1995`) | valid symbol |
 | `graphite_saturation` | `Bool` | `true` | - | Enforce graphite saturation ceiling on carbon fugacities | `true` / `false` |
