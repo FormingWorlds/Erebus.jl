@@ -340,14 +340,14 @@ using StaticArrays
         @testset "Failure after 20 passes, $(c[1])" for c in cases
             hydrofracture, source, dt = c
             r = solve(source, dt; hydrofracture, material=no_yielding)
-            @test r.cut > 1.0e-5
+            @test 1.0e-5 < r.cut < 1.0
             @test !r.plastic_converged && r.n_plastic_passes == 20
             @test 0.5 * left < r.vented < left
         end
         # The rock yields in many passes before only the vents are left
         @testset "Yielding comes on top, $hydrofracture" for hydrofracture in (false, true)
             r = solve(1.0e-12, 1.0e11; hydrofracture)
-            @test r.n_plastic_passes > 20
+            @test 20 < r.n_plastic_passes < 10_000
             @test !r.plastic_converged || r.cut <= 1.0e-6
             @test 0.5 * left < r.vented < left
         end
