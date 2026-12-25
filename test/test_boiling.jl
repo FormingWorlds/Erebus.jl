@@ -50,17 +50,18 @@ pressure = $pressure
 """
 
 """
-Return the error message of a refused configuration, or `nothing` if it loads.
+Return the message of the `ArgumentError` that `f()` throws, or `""` if it throws nothing.
 """
-function refusal(toml)
+function refusal(f::Function)
     try
-        load_config(toml)
-        return nothing
+        f()
+        return ""
     catch err
         err isa ArgumentError || rethrow()
         return err.msg
     end
 end
+refusal(toml::String) = refusal(() -> load_config(toml))
 
 @testset "Boiling of pore water" begin
     @testset "Saturated water, IAPWS SR1-86(1992) Table 1, T = $(row.T) K" for row in
@@ -88,7 +89,7 @@ end
         @test isapprox(Erebus.saturated_liquid_density(T), ρ_l; rtol)
         @test isapprox(Erebus.saturated_vapour_density(T), ρ_v; rtol)
         @test isapprox(Erebus.heat_of_boiling(T), L; rtol)
-        # Wrong law: steam as an ideal gas without the volume of the liquid
+        # Wrong law: steam as an ideal gas, Δv = R T / p with R = 461.52 J/(kg K)
         L_ideal = 461.52 * T^2 * Erebus.water_vapour_pressure_slope(T) / p
         T > 300.0 && @test !isapprox(L_ideal, L; rtol=0.05)
     end
@@ -151,7 +152,10 @@ end
     end
 
     @testset "Boiling point and heat quoted in the documentation" begin
-        for (p, T_b, L) in ((1.0e3, 280.0, 2.48e6), (1.7e6, 477.0, 1.92e6))
+        # Centre of a sphere with R = 50 km and the density 2200 kg/m^3 everywhere
+        p_centre = 1.0e3 + 2π / 3 * 6.6743e-11 * (2200.0 * 50.0e3)^2
+        @test isapprox(p_centre, 1.7e6; rtol=0, atol=0.05e6)
+        for (p, T_b, L) in ((1.0e3, 280.0, 2.48e6), (p_centre, 477.0, 1.92e6))
             @test isapprox(Erebus.boiling_temperature(p), T_b; rtol=0, atol=0.5)
             heat = Erebus.heat_of_boiling(Erebus.boiling_temperature(p))
             @test isapprox(heat, L; rtol=0, atol=0.005e6)
@@ -210,48 +214,48 @@ end
 
     @testset "Heats of the documented file keep the dehydration temperature" begin
         example = "delta_H = 75.0e3\ndelta_S = 112.5\ndelta_H_liquid = 40.0e3"
-        dehydration(r) = r.delta_H / r.delta_S
-        @test isapprox(dehydration(default_config().reaction), 667.0; rtol=0, atol=0.5)
-        documented = load_config("[reaction]\n$example").reaction
-        @test isapprox(dehydration(documented), 667.0; rtol=0, atol=0.5)
+        function dehydration(toml)
+            r = load_config(toml).reaction
+            return Erebus._dehydration_equilibrium_temperature(r.delta_H, r.delta_S, 0.0)
+        end
+        @test isapprox(dehydration("[reaction]"), 667.0; rtol=0, atol=0.5)
+        @test isapprox(dehydration("[reaction]\n$example"), 667.0; rtol=0, atol=0.5)
+        # The new heat with the default entropy would move it to 1250 K
+        @test isapprox(dehydration("[reaction]\ndelta_H = 75.0e3"), 1250.0; rtol=1e-12)
     end
 
     @testset "Boiling needs the heat of the reaction with liquid water" begin
         for mode in ("rock_pressure", "fixed_pressure"), active in ("true", "false")
             toml = "[reaction]\nactive = $active\ndelta_H = 75.0e3\n[boiling]\nmode = \"$mode\""
-            @test occursin("delta_H_liquid", something(refusal(toml), "loads"))
+            @test occursin("delta_H_liquid", refusal(toml))
             with_key = replace(toml, "[boiling]" => "delta_H_liquid = 40.0e3\n[boiling]")
-            @test refusal(with_key) === nothing
+            @test isempty(refusal(with_key))
         end
         # With steam the reaction gives more heat than with liquid water
         for liquid in ("75.0e3", "80.0e3")
-            @test occursin("delta_H", something(refusal(boiling_toml(; liquid)), "loads"))
+            @test occursin("delta_H", refusal(boiling_toml(; liquid)))
         end
     end
 
     @testset "Heat of the reaction with liquid water: accepted and refused values" begin
         for bad in ("0.0", "-40.0e3", "inf", "-inf", "true", "\"warm\"")
             msg = refusal("[reaction]\ndelta_H_liquid = $bad")
-            @test occursin("delta_H_liquid", something(msg, "loads"))
+            @test occursin("delta_H_liquid", msg)
         end
         for good in ("40.0e3", "1.0", "40000", "nan")
-            @test refusal("[reaction]\ndelta_H_liquid = $good") === nothing
+            @test isempty(refusal("[reaction]\ndelta_H_liquid = $good"))
         end
     end
 
     @testset "Boiling mode: only the 3 names" begin
         for bad in ("on", "", "Off", "rock", "steam")
-            @test occursin(
-                "boiling.mode", something(refusal(boiling_toml(; mode=bad)), "loads")
-            )
+            @test occursin("boiling.mode", refusal(boiling_toml(; mode=bad)))
         end
         for bad in ("1", "true", "1.0e3", "[\"off\"]", "{}")
             msg = refusal("[boiling]\nmode = $bad")
-            @test occursin(
-                "'mode' in [BoilingConfig] needs a text", something(msg, "loads")
-            )
+            @test occursin("'mode' in [BoilingConfig] needs a text", msg)
         end
-        @test occursin("p_steam", something(refusal("[boiling]\np_steam = 1.0"), "loads"))
+        @test occursin("p_steam", refusal("[boiling]\np_steam = 1.0"))
     end
 
     @testset "Lowest pressure in the mode $mode: water boils after its ice is gone" for (
@@ -265,7 +269,7 @@ end
             extra = "[geometry]\npsurface = $surface\n[thermodynamics]\n$keys"
             return boiling_toml(; mode, pressure=fixed, extra)
         end
-        accepted(p; keys="") = refusal(toml(repr(p); keys)) === nothing
+        accepted(p; keys="") = isempty(refusal(toml(repr(p); keys)))
 
         # Default: ice is gone at 275 K
         p_min = Erebus.water_vapour_pressure(275.0)
@@ -276,26 +280,33 @@ end
         @test !accepted(22.064e6)
         rng = Xoshiro(20261225)
         p = 10.0 .^ (12 .* rand(rng, 200) .- 2)
-        @test isequal(accepted.(p), [p_min <= x < 22.064e6 for x in p])
-        @test 20 < count(accepted.(p)) < 180
+        loads = accepted.(p)
+        @test isequal(loads, [p_min <= x < 22.064e6 for x in p])
+        @test 20 < count(loads) < 180
         for bad in ("0.0", "-1.0e3", "inf", "nan", "true", "\"x\"", "[]")
-            @test occursin(split(name, ".")[2], something(refusal(toml(bad)), "loads"))
+            @test occursin(split(name, ".")[2], refusal(toml(bad)))
         end
-        @test occursin(name, something(refusal(toml("600.0")), "loads"))
+        @test occursin(name, refusal(toml("600.0")))
         # A melting interval of 7.5 K ends at 280.5 K; water at 1 kPa boils at 280.1 K
-        @test occursin(
-            "280.5", something(refusal(toml("1.0e3"; keys="dT_ice = 7.5")), "loads")
-        )
+        @test occursin("280.5", refusal(toml("1.0e3"; keys="dT_ice = 7.5")))
         @test accepted(1.1e3; keys="dT_ice = 7.5")
         # Ice that is gone below 273.16 K: the pressure of the triple point is the limit
         for keys in
             ("ice_latent_heat = false", "brine_freezing_active = true\nw_salt_brine = 0.2")
-            @test accepted(612.0; keys)
-            @test !accepted(611.0; keys)
+            @test accepted(611.657; keys)
+            @test !accepted(prevfloat(611.657); keys)
+        end
+        # Without latent heat, or with a weak brine, ice can still last above 273.16 K
+        for (keys, p_low) in (
+            ("ice_latent_heat = false\ntmfluidphase = 280.0", 991.76),
+            ("brine_freezing_active = true\nw_salt_brine = 0.001", 695.74),
+        )
+            @test accepted(p_low + 0.01; keys)
+            @test !accepted(p_low - 0.01; keys)
         end
         # Ice that lasts to the critical temperature leaves no pressure
         hot = "tmfluidphase = 650.0"
-        @test occursin(name, something(refusal(toml("22.0e6"; keys=hot)), "loads"))
+        @test occursin(name, refusal(toml("22.0e6"; keys=hot)))
     end
 
     @testset "Dry pores of the sintering model hold no water to boil" begin
@@ -311,29 +322,58 @@ end
         [boiling]
         mode = "$mode"
         """
-        @test refusal(dry("off")) === nothing
+        @test isempty(refusal(dry("off")))
         for mode in ("fixed_pressure", "rock_pressure")
-            @test occursin("henke2012", something(refusal(dry(mode)), "loads"))
+            @test occursin("henke2012", refusal(dry(mode)))
         end
     end
 
-    @testset "A true or false is not a number in any section" begin
-        for (section, key, bad, good) in (
-            ("boiling", "pressure", "true", "\"1.0e3\""),
-            ("reaction", "delta_H", "true", "1.0"),
-            ("time", "n_steps", "true", "1"),
-            ("geometry", "rplanet", "false", "50.0e3"),
-            ("materials", "rhosolidm", "[3300.0, 3300.0, true]", "[3300.0, 3300.0, 1.0]"),
-            ("materials", "rhosolidm", "[\"3300\", 3300, 1]", "[3300, 3300, 1]"),
-            ("atmosphere", "opacities", "{ H2O = true }", "{ H2O = 1.0 }"),
-        )
-            msg = something(refusal("[$section]\n$key = $bad"), "loads")
-            @test occursin("'$key' in", msg) && occursin("needs a number", msg)
-            @test refusal("[$section]\n$key = $good") === nothing
+    @testset "Field $key of [$section] needs $needs and keeps its value" for (
+        section, key, needs, wrong, good, value
+    ) in (
+        ("boiling", "pressure", "a number", ("true", "[1.0e3]"), "\"2.5e3\"", 2.5e3),
+        ("reaction", "delta_H", "a number", ("true", "{}"), "41000", 41.0e3),
+        ("time", "n_steps", "a number", ("true", "\"7\""), "7", 7),
+        ("geometry", "rplanet", "a number", ("false",), "60.0e3", 60.0e3),
+        (
+            "materials",
+            "XWsolidm_init",
+            "a number",
+            ("[0.1, 0.1, true]", "[\"0.1\", 0.1, nan]"),
+            "[0, 0.25, nan]",
+            [0.0, 0.25, NaN],
+        ),
+        (
+            "materials",
+            "XWsolidm_init",
+            "a list",
+            ("0.1", "{ a = 1 }"),
+            "[1, 1, nan]",
+            [1.0, 1.0, NaN],
+        ),
+        (
+            "atmosphere",
+            "opacities",
+            "a number",
+            ("{ H2O = true }", "{ H2O = \"1\" }"),
+            "{ H2O = 0.5 }",
+            Dict(:H2O => 0.5),
+        ),
+        ("atmosphere", "opacities", "a table", ("1", "[]", "[1.0]"), "{}", Dict()),
+        ("escape", "species_list", "a text", ("[\"H2O\", true]",), "[\"H2O\"]", [:H2O]),
+        ("escape", "species_list", "a list", ("\"H2O\"", "{ H = \"H2O\" }"), "[]", []),
+    )
+        for bad in wrong
+            msg = refusal("[$section]\n$key = $bad")
+            @test occursin("'$key' in", msg) && occursin("needs $needs", msg)
         end
+        cfg = load_config("[$section]\n$key = $good")
+        @test isequal(getfield(getfield(cfg, Symbol(section)), Symbol(key)), value)
+    end
+
+    @testset "A true or false still fills its own field" begin
         @test load_config("[reaction]\nactive = false").reaction.active === false
-        @test load_config("[escape]\nspecies_list = [\"H2O\"]").escape.species_list ==
-            [:H2O]
+        @test load_config("[reaction]\nactive = true").reaction.active === true
     end
 
     @testset "The setup of a run refuses boiling before it writes output" begin
@@ -347,20 +387,22 @@ end
                 "[reaction]\ndelta_H_liquid = 40.0e3",
             )
             out = joinpath(dir, "run")
+            stopped(f) = occursin("does not boil pore water", refusal(f))
             for cfg in (built, load_config.(tomls)...)
-                @test_throws "does not boil pore water" init_simulation(
-                    cfg; output_path=out
-                )
+                @test stopped(() -> init_simulation(cfg; output_path=out))
+                @test !ispath(out)
+            end
+            files = [joinpath(dir, "boiling_$k.toml") for k in eachindex(tomls)]
+            for (file, toml) in zip(files, tomls)
+                write(file, "[output]\noutput_dir = $(repr(out))\n" * toml)
+                @test stopped(() -> run_simulation(file))
                 @test !ispath(out)
             end
             # A refused run keeps the log of an earlier run in the same folder
-            mkpath(out)
-            log = joinpath(out, "Erebus_run.log")
+            log = joinpath(mkpath(out), "Erebus_run.log")
             write(log, "earlier run")
-            for (k, toml) in enumerate(tomls)
-                file = joinpath(dir, "boiling_$k.toml")
-                write(file, "[output]\noutput_dir = $(repr(out))\n" * toml)
-                @test_throws "does not boil pore water" run_simulation(file)
+            for file in files
+                @test stopped(() -> run_simulation(file))
                 @test read(log, String) == "earlier run"
             end
         end
