@@ -77,13 +77,15 @@ Root of `f` by bisection.
 - `Float64`: Root of `f`.
 
 # Raises
-- `ArgumentError`: If `f` has the same sign at both ends, or no number as its value there.
+- `ArgumentError`: If `f` has the same sign at both ends, or no finite value at one of them.
 """
 function _bisect(f, a::Float64, b::Float64)::Float64
     fa, fb = f(a), f(b)
+    isfinite(fa) && isfinite(fb) ||
+        throw(ArgumentError("the function has no finite value at $a or $b"))
     iszero(fa) && return a
     iszero(fb) && return b
-    fa * fb < 0.0 ||
+    (fa > 0.0) != (fb > 0.0) ||
         throw(ArgumentError("the function has no change of sign from $a to $b"))
     rising = fb > 0.0
     for _ in 1:200
@@ -422,7 +424,8 @@ air no heat leaves the box.
 - `box`: State at the end.
 
 # Raises
-- `ArgumentError`: If `dt_yr` is not positive or `time_yr` is not a whole number of time steps.
+- `ArgumentError`: If `dt_yr` is not positive, `time_yr` is not a whole number of time steps, or
+  `noise` lies outside `[0, 1]`.
 - `ErrorException`: If a solve does not converge with the given time step.
 """
 function closed_box(;

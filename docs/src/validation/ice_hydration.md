@@ -156,8 +156,8 @@ Tests also verify that twice as many cells per side (`Nx = 129` instead of `65`)
 The water-limited error of $r_{dry}$ falls from $499$ m to $31$ m.
 At `Nx = 129`, both plateaus of the water-rich case have the length of the 1-D plateaus.
 CI also runs the water-limited case live at `Nx = 25`, checking $T_c$ within `10.0` K of 1-D and peak $X_W$ in $[0.48, 0.52]$.
-The timescale of [Bland and Travis (2017)](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport) is $96$ kyr at $279$ K and falls below $\Delta t = 6000$ yr above $319$ K.
-The heat of the reaction carries a cell past $319$ K within one time step, so this suite tests the water-limited stoichiometric ceiling.
+The timescale of [Bland and Travis (2017)](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport) is $96$ kyr at $279$ K and $\phi = 0.20$, and falls below $\Delta t = 6000$ yr above $319$ K.
+The reaction uses all pore water of a cell in the time step in which it starts, so this suite tests the water-limited stoichiometric ceiling.
 Case 4 tests the reaction rate itself with short steps.
 
 **How we know the right answer.**
@@ -497,6 +497,7 @@ The point at $274$ K moves from $2166$ m to $5306$ m.
 The exact solution holds for rock without ends, while the box ends at $20$ km from its middle.
 A box of $80$ km has its ends twice as far away.
 With $40$ steps it puts the front $3.7$ m from its place in the box of $40$ km, which is $0.006$ of a cell.
+This difference holds both the longer distance to the ends and the other random places of the markers.
 
 The closed box needs no solution, because heat is conserved.
 In each step the markers must gain the heat that the solve gave to the grid.
