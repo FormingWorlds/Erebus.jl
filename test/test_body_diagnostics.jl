@@ -105,6 +105,21 @@ end
     )
 end
 
+@testset "The water flow has the geometry of the water masses" begin
+    # Spherical heat with planar flow: the masses are per metre, so the water flow is too
+    s = bd_state(bd_config(; Nx=81, sections=(; geometry=(; spherical_flow=false))))
+    g, co = s.state.grids, s.coords
+    c, r = 1.0e4, 7.0e3
+    rho = s.cfg.materials.rhofluidm[1]
+    dist(x, y) = max(hypot(x - c, y - c), 100.0)
+    g.qxD .= [1.0e-9 * (x - c) / dist(x, y) for y in co.yvx, x in co.xvx]
+    g.qyD .= [1.0e-9 * (y - c) / dist(x, y) for y in co.yvy, x in co.xvy]
+    water = sphere_heat_flow(g, co, s.cfg, r, c, c).water
+    @test isapprox(water, 2.0 * pi * r * 1.0e-9 * rho; rtol=0.01)
+    pore = body_diagnostics(s.state, co, s.cfg).M_pore_water_kg
+    @test isapprox(pore, 0.2 * pi * r^2 * rho; rtol=0.02)
+end
+
 @testset "Hydration history of the markers" begin
     cfg = bd_config(; sections=(; output=(; track_hydration_temperature=true)))
     m = Erebus.init_marker_arrays(3, cfg, GridCoordinates(cfg.grid))
