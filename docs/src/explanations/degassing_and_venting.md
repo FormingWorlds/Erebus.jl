@@ -189,6 +189,7 @@ A rate below 0 or above the pore water of the cell is cut to this range, and the
 !!! details "Ice-sealing permeability, Clausius-Clapeyron cold trap, and conductance formulas"
     In `src/physics/disk_venting.jl` and `src/numerics/thermal.jl` (`venting.active = false` by default; `venting.mode = :darcy_sink` or `:hydrofracture_gated`, where hydrofracture opens when Terzaghi pressure $P_t - P_f < -\sigma_t$), `venting.ice_sealing = true` reduces boundary permeability $k_v$ (`1e-11 m^2`) below $T_\mathrm{freeze} = 273.15\;\text{K}$ (`dt_seal = 10.0 K`, floor ratio $r_{\min} = 10^{-6}$) to $k_\mathrm{eff}(T) = k_v[(1 - r_{\min})\exp(-(T_\mathrm{freeze} - T)/\Delta T_\mathrm{seal}) + r_{\min}]$.
     Face conductance is $C_\mathrm{face} = (k_\mathrm{face}/(\eta_f \Delta^2))\,c_\mathrm{factor}\,f_\mathrm{cell}\,m_F$ (`venting.conductance_factor = 1.0`, melted fraction $f_\mathrm{cell}$ of the pore water of the cell, spherical area weight $m_F$), limited by $\theta = \min(1, w_\mathrm{max}/(\Delta t\,S_{\mathrm{darcy,tot}}))$.
+    Here $\eta_f$ is the viscosity of liquid water at all temperatures, `materials.etafluidmm[2]`, in $\text{Pa}\cdot\text{s}$.
     Here $\Delta$ is the grid spacing in m, and $S_{\mathrm{darcy,tot}}$ in $\text{s}^{-1}$ is the sum of $C_\mathrm{face}(P_f - P_\mathrm{vent})$ over the open faces of the cell, with the pressure of the pass before.
 
     Cold-trap pressure (`compute_venting_pressure`) evaluates $P_\mathrm{vent} = \max(P_\mathrm{amb}, \min(P_\mathrm{sat}(T_\mathrm{surf}), P_\mathrm{triple}))$, returning $P_\mathrm{amb}$ for supercritical hyper-volatiles ($\mathrm{H_2, N_2, CO, CH_4}$).
@@ -201,12 +202,13 @@ A rate below 0 or above the pore water of the cell is cut to this range, and the
 Ice does not flow through a crack, so a surface vent takes liquid water only.
 A frozen shell therefore keeps its water, and rock that holds both ice and water gives up the water alone.
 
-Each rock marker has a temperature, and this temperature sets the melted fraction $f$ of its pore water, a number from 0 to 1 ([Conservative Pore-Ice Fusion](hydration_and_hydrothermal.md#Conservative-Pore-Ice-Fusion-at-273-K)).
+Each rock marker has a temperature, and this temperature sets the melted fraction of its pore water, a number from 0 to 1 ([Conservative Pore-Ice Fusion](hydration_and_hydrothermal.md#Conservative-Pore-Ice-Fusion-at-273-K)).
+Let $f$ be its value at the start of the step.
 A vent can take this volume from a marker:
 
 $$V_\mathrm{drain} = \max\left(0,\; \min\left(V_p - V_{p,\min},\; f\,V_p\right)\right)$$
 
-Here $V_p$ is the pore volume of the marker in $\text{m}^3$, and $V_{p,\min}$ is its pore volume at the smallest porosity $\phi_{\min}$.
+Here $V_p$ is the pore volume of the marker in $\text{m}^3$ (in $\text{m}^2$, per metre of depth, with planar flow), and $V_{p,\min}$ is its pore volume at the smallest porosity $\phi_{\min}$.
 A vent cannot take more than the marker holds as liquid, and it cannot empty the pores below $\phi_{\min}$.
 The conductance of a rock-air face follows the same idea.
 It is proportional to the melted fraction $f_\mathrm{cell}$ of all pore water of the rock around the node, so a frozen cell has no open vent.
@@ -217,13 +219,16 @@ Ice and water of one marker have the same temperature, and this temperature fixe
 When a vent takes liquid water, the rest holds too much ice for its temperature.
 A part of this ice melts, takes its heat of fusion from the rock, and the rock cools:
 
-$$\Delta H = \rho_\mathrm{ice} L_f \left[(1 - f)\,\Delta V_\mathrm{own} + (1 - g)\,\Delta V_\mathrm{flow}\right]$$
+$$\Delta H = \rho_\mathrm{ice} L_f \left[(1 - f_1)\,\Delta V_\mathrm{own} + (1 - g)\,\Delta V_\mathrm{flow}\right]$$
 
-Here $\Delta H$ is the heat in J that the rock gives, and $L_f = 333.55\;\text{kJ/kg}$ is the heat of fusion.
+Here $\Delta H$ is the heat in J that the rock gives (in J/m with planar flow), and $L_f = 333.55\;\text{kJ/kg}$ is the heat of fusion.
+The melted fraction $f_1$ belongs to the temperature of the marker after the thermal solve of the step.
 The density of the pore ice $\rho_\mathrm{ice}$ is `thermodynamics.rho_ice`, $1000\;\text{kg/m}^3$ by default.
-The vented water has 2 parts, both in $\text{m}^3$.
-The pores of the rock lose the part $\Delta V_\mathrm{own}$, and the Darcy flow brings the part $\Delta V_\mathrm{flow}$ back in the same step.
-The flow moves the pore water of a cell as it is, liquid and ice, so $g$ is the melted fraction in the cells that the water comes from.
+The vented water has 2 parts, in the unit of $V_p$.
+The Darcy flow brings the part $\Delta V_\mathrm{flow}$ into the cell in the same step, and the pores of the rock lose the part $\Delta V_\mathrm{own}$.
+The flow moves the pore water of a cell as it is, liquid and ice, so $g$ is the melted fraction of the water that flows in, a mean over the cells that it comes from.
+The vents take the water that flows in first, and the pores give the rest.
+Water that flows on into the next cell needs no heat, because it takes its ice with it.
 A steady flow of liquid water ($g = 1$) through a cell that holds ice therefore does not cool this cell.
 If a vent takes water for a long time, the rock cools to the start of the melting range, and the rest of its pore water stays as ice.
 Rock that starts near the end of the melting range can melt its last ice before this.
@@ -232,7 +237,7 @@ With `thermodynamics.ice_latent_heat = false` the ice melts at one temperature, 
 **What the vents leave out.**
 Ice can also leave a cold body as vapour, and the code does not follow this loss.
 A dry layer grows at the surface, and the vapour must pass through it.
-[Schorghofer and Hsieh (2018)](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport) give its depth $z$ in m after the time $t$ in s (Eq. 47):
+[Schorghofer and Hsieh (2018)](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport) give its depth $z$ in m after the time $t$ in s (Eq. 47), as long as the layer is thin against the radius of the body:
 
 $$z = \sqrt{2 D t\,\rho_\mathrm{vap}/\rho_\mathrm{ice}}$$
 
@@ -276,11 +281,13 @@ None of the 4 papers below describes a limit by the water that a cell holds at t
   The heat of sublimation is the sum of the heat of fusion and the heat of evaporation, so this cooling is about 13 % too strong.
 
 !!! details "Melted fraction of the markers, rate limit and heat of fusion in the code"
-    `pore_liquid_fractions!` evaluates $f$ for each marker from its temperature at the start of the step.
-    `drainable_pore_volume` gives $V_\mathrm{drain}$, and `pore_liquid_share!` gives $f_\mathrm{cell}$, the mean of $f$ over the rock markers around a pressure node, weighted with their pore volumes.
+    `pore_liquid_fractions!` evaluates $f$ for each marker from its temperature at the start of the step, and `_melt_vented_ice!` evaluates $f_1$.
+    `drainable_pore_volume` gives $V_\mathrm{drain}$, and `pore_water_share!` gives $f_\mathrm{cell}$, the mean of $f$ over the rock markers around a pressure node, weighted with their pore volumes.
     The vents share their loss over the markers in proportion to $V_\mathrm{drain}$, so a frozen marker loses nothing beside a melted one.
-    `_inflow_melted_fraction` gives $g$, the mean of $f_\mathrm{cell}$ over the cells upstream, weighted with their fluxes into the cell.
-    `_melt_vented_ice!` takes the heat $\Delta H$ after the marker update, with the temperature of the marker at the end of the step and the heat capacity of the rock, its metal and the water that stay.
+    `_inflow_ice_share` gives $1 - g$ for each pressure node, the mean share of ice in the cells upstream after the thermal solve, weighted with their fluxes into the cell.
+    A marker gets the inflow and its ice from the 4 nodes around it.
+    `_melt_vented_ice!` takes the heat $\Delta H$ after the marker update, with the heat capacity of the rock and the water that stay.
+    This heat capacity counts the metal of the rock if `coreformation.percolation_active`, `coreformation.settling_active` or `metal_partition.active` is on.
     A step without a pressure solve (`solver.stokes_skip_active`) keeps the last vent rate only while $f_\mathrm{cell}$ of the surface cells stays close to its value in the last solve.
     The rule is the same for every `venting.species`, because the pores hold water in the budget.
 

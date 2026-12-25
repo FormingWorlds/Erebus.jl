@@ -590,7 +590,8 @@ We add up how much the solved velocity of the solid opens the inner cells of the
 The outer rock dries at another rate than the centre, so we take the mean of the growth and of the freed water over the inner cells.
 Panel (b) shows rock with $20$ percent of pore water that starts between $271.5$ K and $276.5$ K.
 Strong vents take water from the surface cells in $600$ small steps, until the rock there holds no liquid water.
-Then we read how much of the pore water is still in the rock, as ice.
+Then we read how much pore water is left in the marker that lost the most.
+This rest is ice, apart from the water of the smallest porosity.
 No heat flows between the markers here, so each marker pays for its own ice.
 
 These cases have their own parameters:
@@ -654,9 +655,9 @@ The solid line is the exact growth, and the dots are Erebus.
 The dots must lie on the solid line.
 The dashed line shows the growth for a solid that keeps its density and loses only the mass of the water.
 A code with this wrong rule would follow the dashed line, far above the solid line.
-Panel (b) shows the share of the pore water in percent, against the temperature at the start in K.
-The dashed line is the ice at the start, and the solid line is the ice after the vents.
-The dots are Erebus, and they must lie on the solid line.
+Panel (b) shows a share of the pore water at the start in percent, against the temperature at the start in K.
+The dashed line is the ice at the start, and the solid line is the ice that stays after the vents took all liquid water.
+The dots are the pore water that Erebus leaves in the most drained marker, and they must lie on the solid line.
 The orange band is the melting range.
 Below $273$ K the vents take nothing, so the dots lie at $100$ percent.
 Above $274.85$ K the last ice melts before the rock reaches $273$ K, and only the water of the smallest porosity stays, $0.04$ percent.
@@ -673,7 +674,7 @@ The loss of ice as vapour is not in the code; [Ice Stays in the Rock](../explana
     - The same file compares the sources of the 2 continuity rows with the volumes of the minerals for $4$ reactions, to `1.0e-11`.
     - It also compares the space that the solved velocity opens with the growth of the markers, to `1.0e-6` with planar flow and `5.0e-3` in a sphere, for each cell.
     - The heat of the rock, the water and the ice of each marker must balance to `1.0e-9` of the heat of fusion of its pore water.
-    - The whole body must lose the heat of fusion of its vented water and no other heat, to `1.0e-9`, for 7 cases of flow into and out of the vent cell.
+    - The whole body must lose the heat of fusion of its vented water and no other heat, to `1.0e-9`, for 11 cases of flow into and out of the vent cell.
       This balance needs a marker above the lowest temperature that [Ice Stays in the Rock](../explanations/degassing_and_venting.md#Ice-Stays-in-the-Rock) gives.
     - The solved pressure row of a half melted body must lose the rate of the vents, to `1.0e-6`, for both assemblies.
     - A body at $170$ K must lose no water in $5$ steps, and frozen rock beside melted rock must keep all its pore water.

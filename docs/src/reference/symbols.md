@@ -95,7 +95,7 @@ Stages 4, 5, and 6 repeat up to $n_\mathrm{iter}$ (`solver.max_thermochemical_it
 | $\phi, \eta_\phi$ | Rock pore volume fraction and bulk compaction viscosity | dimensionless, $\text{Pa}\cdot\text{s}$ | `assemble_hydromechanical_lse!` (`src/numerics/stokes_darcy.jl`) |
 | $n_m, N_m$ | Silicate and water amounts of a rock marker (`n_rock_m`) | $\text{mol}$, or $\text{mol/m}$ with planar flow | `fill_rock_amounts!`, `rock_water_mass` (`src/particles.jl`) |
 | $V_{p,m}, f_m$ | Pore volume of a marker and the share of it that flow and vents remove in a step | $\text{m}^3$ ($\text{m}^2$ with planar flow), dimensionless | `marker_pore_volume`, `pore_water_loss` (`src/particles.jl`) |
-| $f, f_\mathrm{cell}$ | Melted fraction of the pore water of a marker, and of the rock around a pressure node | dimensionless | `pore_liquid_fractions!`, `pore_liquid_share!` (`src/particles.jl`) |
+| $f, f_\mathrm{cell}$ | Melted fraction of the pore water of a marker, and of the rock around a pressure node | dimensionless | `pore_liquid_fractions!`, `pore_water_share!` (`src/particles.jl`) |
 | $V_\mathrm{drain}$ | Largest pore volume that a vent can take from a marker | $\text{m}^3$ ($\text{m}^2$ with planar flow) | `drainable_pore_volume` (`src/particles.jl`) |
 | $\beta_\mathrm{d}$ | Drained porous bulk compressibility | $\text{Pa}^{-1}$ | `assemble_hydromechanical_lse!` (`src/numerics/stokes_darcy.jl`) |
 | $K_\mathrm{BW}$ | Biot-Willis poroelastic coupling coefficient ($1 - \beta_\mathrm{s}/\beta_\mathrm{d}$) | dimensionless | `compute_biot_willis_coefficient` (`src/physics/poroelasticity.jl`) |

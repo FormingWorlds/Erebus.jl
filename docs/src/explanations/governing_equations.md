@@ -36,7 +36,7 @@ The minerals lose 93 % of the volume that the freed water takes, so the rock wit
     This number needs pore water of $1000\;\text{kg/m}^3$ and a porosity that no limit cuts.
     With `false` it is the change of the whole rock with its pores, $(1 - RV)/\Delta t$, with the ratio $RV$ of the bulk density after the reaction to the bulk density before it.
 
-**Where this is checked.** [Spherical Compaction](../validation/spherical_compaction.md) and [Spherical Momentum](../validation/spherical_momentum.md).
+**Where this is checked.** [Spherical Compaction](../validation/spherical_compaction.md), [Spherical Momentum](../validation/spherical_momentum.md) and, for the volume of the minerals, [Drying rock in closed pores](../validation/ice_hydration.md#Drying-rock-in-closed-pores,-and-ice-that-the-vents-leave).
 
 ### Darcy Pore-Fluid Flux and Fluid Continuity
 
@@ -54,7 +54,13 @@ Here $B$ is the dimensionless Skempton pore-pressure coefficient, $\mathrm{DQPF}
 
 !!! details "Thermal fluid expansion and dehydration overpressure options"
     Above $T_\mathrm{melt} = 273.0\;\text{K}$ (`thermodynamics.tmfluidphase`), `compute_rhofluid` lowers water density from $\rho_{f0} = 1000\;\text{kg/m}^3$ (`materials.rhofluidm`) via $\rho_f(T) = \rho_{f0}\max(0.1, 1 - \alpha_f(T - T_\mathrm{melt}))$ (`materials.alphafluidm = 5e-5 K^-1` baseline; $2\times 10^{-4}$ to $5\times 10^{-4}\;\text{K}^{-1}$ for hydrothermal runs).
-    Reaction source $\mathrm{DQPF} = +\Gamma_\mathrm{mass}/\rho_f^0$ (mass $\Gamma_\mathrm{mass}$ that the solid loses to the pore water in $\text{kg/(m}^3\cdot\text{s)}$, $\rho_f^0 = 1000\;\text{kg/m}^3$) enters the Darcy continuity row when `reaction.fluid_overpressure_coupling = true` (default, so that both rows together hold the change of the rock with its pores, $\mathrm{DMP} + \mathrm{DQPF} = (1 - RV)/\Delta t$) and is omitted from the row when `false` while still bounding reaction $\Delta t$ and Stokes-skip checks.
+
+    The reaction source is $\mathrm{DQPF} = \Gamma_\mathrm{mass}/\rho_f^0$ with $\rho_f^0 = 1000\;\text{kg/m}^3$.
+    Here $\Gamma_\mathrm{mass}$ in $\text{kg/(m}^3\cdot\text{s)}$ is the mass of water that the minerals free per volume of rock and time; it is negative when the rock takes up water.
+    With `reaction.fluid_overpressure_coupling = true` (default) this source is in the Darcy continuity row.
+    The solid row and the fluid row then hold the change of the rock with its pores together, $\mathrm{DMP} + \mathrm{DQPF} = (1 - RV)/\Delta t$.
+    With `false` the solid row holds this change alone.
+    In both cases $\mathrm{DQPF}$ limits the time step and decides if a solve can be skipped.
 
 **Where this is checked.** [Spherical Darcy Flow](../validation/spherical_darcy_flow.md) and `test/test_dehydration_darcy_coupling.jl`.
 

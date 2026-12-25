@@ -234,7 +234,8 @@ In the runs behind the stored values of the hydrous sweep, the pore water of the
 In the present code the released water leaves the centre, and a drier centre gets hotter, while the 1-D reference keeps this water in place.
 The case $t_{\text{form}} = 1.10$ Myr then ends at `938.8` K, `13.4` K above the reference and inside the limit of `15.0` K; the other 4 cases stay within `1.6` K.
 The water sum of the 5 cases then drifts by at most `1.3e-14`, which is the rounding error.
-The surroundings of this sweep are at `250` K, so the rock at the surface freezes and closes the vents of its cells.
+The rock of this sweep starts at `300` K, and its surroundings are at `250` K.
+When the rock at the surface cools to `273` K its pore water freezes, and a surface cell without liquid water has no open vent.
 The 1-D reference has no ice and vents at every surface temperature, so the 2 solvers lose their water at different times.
 At cold late formation times ($t_{\text{form}} = 2.50$ Myr in the magma-ocean sweep and $t_{\text{form}} \ge 2.10$ Myr in the hydrous sweep), both solvers stay below reaction thresholds (`1.0` retention and `0.0` core carbon, checked with `atol = 1.0e-3`).
 
@@ -335,6 +336,7 @@ In 2-D `vent_and_degas`, magma-ocean degassing calls `solve_magma_ocean_volatile
 !!! warning "The stored values of the hydrous sweep differ from the present code"
     The final central temperature of the case `hyd_tf1p10` is `925.85` K in the record.
     The present code gives `938.8` K, which is still inside the limit of `15.0` K around the reference.
+    The check of the record reads the stored values only; `scripts/run_validation_volatile_transport.jl` runs the cases again.
     The known limit of the formation-time sweeps on this page explains the difference.
 
 ```@raw html
