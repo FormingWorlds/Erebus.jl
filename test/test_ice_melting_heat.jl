@@ -8,13 +8,15 @@ isdefined(@__MODULE__, :IceMeltingValidation) ||
 const IMV = IceMeltingValidation
 
 @testset "Rock keeps the heat of its melting ice" begin
+    T_mean = Dict{Float64,Float64}()
     @testset "The heat of a closed box closes, dt = $dt_yr yr, porosity noise $noise" for (
         dt_yr, noise
     ) in (
         (16.0e3, 0.0), (4.0e3, 0.0), (1.0e3, 0.0), (4.0e3, 0.5)
     )
         r = IMV.closed_box(; dt_yr, noise)
-        @test length(r.rows) * dt_yr ≈ 64.0e3
+        iszero(noise) && (T_mean[dt_yr] = r.T_mean)
+        @test isapprox(length(r.rows) * dt_yr, 64.0e3; rtol=1.0e-12)
         # The markers gain in each step what the solve gave to their nodes
         @test r.closure < 1.0e-10
         # No heat leaves a box without air, so the rock keeps all radioactive heat
@@ -26,20 +28,21 @@ const IMV = IceMeltingValidation
     end
 
     @testset "The temperature of a closed box does not depend on the time step" begin
-        T = [IMV.closed_box(; dt_yr).T_mean for dt_yr in (16.0e3, 4.0e3, 1.0e3)]
-        @test abs(T[2] - T[1]) < 0.05
-        @test abs(T[3] - T[2]) < 0.05
+        @test abs(T_mean[4.0e3] - T_mean[16.0e3]) < 0.05
+        @test abs(T_mean[1.0e3] - T_mean[4.0e3]) < 0.05
     end
 
-    @testset "A uniform box with uneven pores crosses the melting range" begin
+    @testset "A uniform box with uneven pores crosses 273 K, ice $ice" for ice in
+                                                                           (true, false)
+        time_yr = ice ? 48.0e3 : 12.0e3
         r = IMV.closed_box(;
-            dt_yr=4.0e3, time_yr=48.0e3, noise=0.5, temperature=(x, y) -> 272.5
+            dt_yr=4.0e3, time_yr, noise=0.5, temperature=(x, y) -> 272.5, ice
         )
         @test r.closure < 1.0e-10
         @test abs(r.surplus) < 0.01
         # The heat supply alone gives the temperature of the end
         supplied = sum(row.decay for row in r.rows) / length(r.box.state.markers)
-        melted = IMV.ICE_HEAT * IMV.BOX_POROSITY
+        melted = ice ? IMV.ICE_HEAT * IMV.BOX_POROSITY : 0.0
         T_end = 272.5 + (supplied - melted) / IMV.BOX_HEAT_CAPACITY
         @test T_end > IMV.T_MELT + IMV.T_RANGE
         @test isapprox(r.T_mean, T_end; atol=0.1)
@@ -56,6 +59,11 @@ const IMV = IceMeltingValidation
         change = [content(exact.T(y, t)) - content(start(y)) for y in x]
         # The warm half loses the heat that the cold half and its ice take up
         @test abs(sum(change)) < 1.0e-3 * sum(abs, change)
+        # Values of a second solution of the 2 flux conditions, by a Newton iteration
+        for (time_s, position) in ((IMV.FRONT_START, 2166.35313), (t, 5306.45977))
+            @test isapprox(exact.position(time_s), position; atol=1.0e-3)
+            @test isapprox(exact.T(exact.position(time_s), time_s), 274.0; atol=1.0e-9)
+        end
         # The heat flux is the same on both sides of each limit of the melting range
         for s in (exact.s1, exact.s2)
             y = s * sqrt(t)
@@ -79,6 +87,7 @@ const IMV = IceMeltingValidation
         moved = (
             IMV.melting_front(; steps=10).position, runs[20].position, runs[40].position
         )
+        @test moved[1] < moved[2] < moved[3]
         @test moved[2] - moved[1] > 2.0^0.7 * (moved[3] - moved[2])
         # Rock that moves 4 cells across the front carries its heat with it
         moving = IMV.melting_front(; steps=20, shift=2.5e3)
@@ -106,7 +115,7 @@ const IMV = IceMeltingValidation
     @testset "Nodes hold the heat of the mantle and crust rock around them" begin
         mixed(x, y) = isodd(floor(Int, x / 700.0) + floor(Int, y / 700.0)) ? 290.0 : 255.0
         cfg = IMV.box_config(; side=60.0e3, Nx=17, dt_yr=1.0e3, crust_from=15.0e3)
-        (; state, coords) = box = IMV.start_box(cfg; temperature=mixed)
+        (; state, coords) = box = IMV.start_box(cfg; temperature=mixed, noise=0.5)
         IMV.take_step!(box)
         core, g = state.markers.core, state.grids
         T0 = copy(core.tkm)
@@ -190,6 +199,46 @@ const IMV = IceMeltingValidation
         @test 0.0 <= lost < 1.0e-6 * sum(C)
     end
 
+    @testset "The marker update holds for extreme rock and stops on a wrong heat" begin
+        cfg = IMV.box_config(; side=60.0e3, Nx=9, dt_yr=1.0e3)
+        (; state, coords) = box = IMV.start_box(cfg; temperature=(x, y) -> 100.0)
+        IMV.take_step!(box)
+        core, g = state.markers.core, state.grids
+        ice = Erebus.pore_ice_melting(state.markers, cfg)
+        # Fusion of all ice changes this rock by 138 K, more than its own temperature
+        core.phim .= 0.7
+        core.rhocptotalm .= 0.3 * 3.3e6 + 0.7 * 1.0e6
+        core.tkm .= 100.0
+        g.tk1 .= 275.0
+        g.tk2 .= 273.0
+        g.DT .= -2.0
+        lost = Erebus._give_ice_heat_to_markers!(state, coords, ice, copy(core.tkm))
+        @test all(T -> isapprox(T - 2.0, 100.0; atol=1.0e-9), core.tkm)
+        freezing = sum(2.0 .* core.rhocptotalm .+ IMV.ICE_HEAT .* core.phim)
+        @test isapprox(lost, freezing; rtol=1.0e-12)
+
+        # In a melting range of 0.5 mK a change of 1e-12 K carries heat of fusion
+        narrow = (; range=(; tmfluidphase=273.0, dT_ice=5.0e-4), heat=ice.heat)
+        middle, latent = 273.00025, ice.heat * 0.7 / core.rhocptotalm[1]
+        core.tkm .= middle
+        g.tk1 .= middle
+        g.tk1[:, 1:4] .= 272.0
+        g.tk2 .= g.tk1
+        g.tk2[:, 1:4] .+= 1.9e-12 * (5.0e-4 + latent) / latent
+        g.DT .= g.tk2 .- g.tk1
+        lost = Erebus._give_ice_heat_to_markers!(state, coords, narrow, copy(core.tkm))
+        @test abs(lost) < 1.0e-9
+        @test all(T -> isapprox(T, middle; atol=1.0e-11), core.tkm)
+
+        # A heat that is not a number stops the run
+        g.tk1 .= g.tk2 .= 400.0
+        core.tkm .= 390.0
+        core.rhocptotalm[1] = Inf
+        @test_throws ErrorException Erebus._give_ice_heat_to_markers!(
+            state, coords, ice, copy(core.tkm)
+        )
+    end
+
     @testset "The first step gives the rock the temperature and the ice of its nodes" begin
         warm(x, y) = 290.0 - 10.0 * ((x - 70.0e3)^2 + (y - 70.0e3)^2) / 50.0e3^2
         cfg = IMV.box_config(; side=140.0e3, Nx=33, dt_yr=4.0e3, crust_from=20.0e3)
@@ -201,8 +250,9 @@ const IMV = IceMeltingValidation
             sum(w .* (A[i, j], A[i + 1, j], A[i, j + 1], A[i + 1, j + 1]))
         end
         T2 = box.state.grids.tk2
+        f2 = IMV.melted_fraction.(T2)
         T_nodes = [at_marker(m, T2) for m in eachindex(core.tm)]
-        ice_nodes = [at_marker(m, IMV.melted_fraction.(T2)) for m in eachindex(core.tm)]
+        ice_nodes = [at_marker(m, f2) for m in eachindex(core.tm)]
         rock = findall(<(3), core.tm)
         latent = IMV.ICE_HEAT .* core.phim ./ core.rhocptotalm
         excess = @. core.tkm - T_nodes +
@@ -297,11 +347,23 @@ end
 end
 
 @testset "Rock without pore ice skips the balance of its ice" begin
-    cfg = IMV.box_config(; side=60.0e3, Nx=9, dt_yr=1.0e3)
+    cfg = IMV.box_config(; side=60.0e3, Nx=9, dt_yr=1.0e3, radius=10.0e3)
     box = IMV.start_box(cfg; temperature=(x, y) -> 274.0)
     ice = Erebus.pore_ice_melting(box.state.markers, cfg)
     @test isapprox(ice.heat, IMV.ICE_HEAT; rtol=1.0e-14)
     @test isapprox(ice.range.dT_ice, IMV.T_RANGE; rtol=1.0e-14)
+    # Salt water with other values of the ice
+    other = Erebus.override_config(
+        cfg,
+        Dict(
+            "thermodynamics.tmfluidphase" => 260.0,
+            "thermodynamics.dT_ice" => 6.0,
+            "thermodynamics.rho_ice" => 917.0,
+        ),
+    )
+    ice = Erebus.pore_ice_melting(box.state.markers, other)
+    @test isapprox(ice.heat, 917.0 * 333.55e3; rtol=1.0e-14)
+    @test isapprox(collect(values(ice.range)), [260.0, 6.0]; rtol=1.0e-14)
     without = IMV.box_config(; side=60.0e3, Nx=9, dt_yr=1.0e3, ice=false)
     @test Erebus.pore_ice_melting(box.state.markers, without) === nothing
     dry = Erebus.SimulationConfig(;
@@ -316,8 +378,33 @@ end
 end
 
 @testset "A change of the heat of the rock without a source stops the run" begin
-    @test Erebus._check_ice_heat_change(0.9e-10, 1.0) === nothing
-    @test_throws ErrorException Erebus._check_ice_heat_change(1.1e-10, 1.0)
-    @test_throws ErrorException Erebus._check_ice_heat_change(-1.1e-10, 1.0)
+    for total in (1.0, 1.0e14)
+        @test Erebus._check_ice_heat_change(0.9e-10 * total, total) === nothing
+        @test_throws ErrorException Erebus._check_ice_heat_change(1.1e-10 * total, total)
+        @test_throws ErrorException Erebus._check_ice_heat_change(-1.1e-10 * total, total)
+    end
     @test_throws ErrorException Erebus._check_ice_heat_change(NaN, 1.0)
+end
+
+@testset "The node weights of a marker hold on a grid with unequal steps" begin
+    cfg = Erebus.override_config(
+        IMV.box_config(; side=60.0e3, Nx=9, dt_yr=1.0e3, radius=10.0e3),
+        Dict("grid.Ny" => 17, "grid.ysize" => 30.0e3, "geometry.ycenter" => 15.0e3),
+    )
+    (; state, coords) = IMV.start_box(cfg; temperature=(x, y) -> 270.0)
+    core = state.markers.core
+    @test coords.dx > 3.0 * coords.dy
+    # The weights give back a field that is linear in x and y
+    field = [2.0 * x - 3.0 * y for y in coords.yp, x in coords.xp]
+    inside = filter(eachindex(core.xm)) do m
+        return coords.xp[1] < core.xm[m] < coords.xp[end] &&
+               coords.yp[1] < core.ym[m] < coords.yp[end]
+    end
+    error = maximum(inside) do m
+        i, j, w = Erebus.p_node_weights(core, m, coords)
+        nodes = (field[i, j], field[i + 1, j], field[i, j + 1], field[i + 1, j + 1])
+        return abs(sum(w .* nodes) - (2.0 * core.xm[m] - 3.0 * core.ym[m]))
+    end
+    @test length(inside) > 100
+    @test error < 1.0e-6
 end
