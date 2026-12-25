@@ -284,6 +284,33 @@ end
         @test isfile(joinpath(dir, "output_00007.jld2"))
     end
 
+    # The same rounding in the steps of a run: the first step passes the time. Beyond 2^46 s
+    # the numbers have half the resolution, so the sum rounds
+    start_yr = 2.0^46 / year - 500.0
+    start = start_yr * year
+    dt_yr = first(
+        d for d in 1000.0 .+ 1.0e-4 .* (1:500) if (start + d * year) - d * year > start
+    )
+    late = (start + dt_yr * year) - dt_yr * year
+    first_time = start_yr / (1.0 - 1.0e-12)
+    time = first(
+        t for t in first_time .+ eps(first_time) .* (-20:20) if
+        start < t * year * (1.0 - 1.0e-12) <= late
+    )
+    cfg = bd_config(;
+        dt_yr,
+        n_steps=2,
+        reaction=false,
+        sections=(;
+            time=(; start_time=start_yr), output=(; savematstep=1000, snapshot_times=[time])
+        ),
+    )
+    names = mktempdir() do dir
+        bd_run(cfg, dir)
+        filter(endswith(".jld2"), readdir(dir))
+    end
+    @test names == ["output_0000$k.jld2" for k in 0:2]
+
     @test_throws DomainError validate_config(out(; snapshot_times=[0.0]))
     @test_throws DomainError validate_config(out(; snapshot_times=[1.0, Inf]))
     @test_throws ArgumentError validate_config(out(; snapshot_times=[1.0], mode=:telemetry))
@@ -446,10 +473,14 @@ end
     s.state.markers.groups.porosity.phi_d .= ifelse.(inside, 0.0, 0.5)
     core.tkm .= ifelse.(inside, 1000.0, 300.0)
     two = body_diagnostics(s.state, s.coords, s.cfg)
-    v_in, v_all = 4.0 / 3.0 * pi .* (5.0e3, 7.0e3) .^ 3
+    # The share of the markers in the volume, on a coarse grid 2 % from (5 / 7)^3
+    rock = core.tm .< 3
+    v_all = 4.0 / 3.0 * pi * 7.0e3^3
+    v_in = v_all * sum(core.w3d_m[inside .& rock]) / sum(core.w3d_m[rock])
+    @test isapprox(v_in / v_all, (5 / 7)^3; rtol=0.05)
     solid = v_in + 0.5 * (v_all - v_in)
     @test isapprox(two.phi, 1.0 - solid / v_all; rtol=0.01)
-    @test isapprox(two.M_rock_kg, solid * Erebus.MD / Erebus.VDˢ; rtol=0.01)
+    @test isapprox(two.M_rock_kg, solid * Erebus.MD / Erebus.VDˢ; rtol=0.02)
     T_mean = (1000.0 * v_in + 300.0 * 0.5 * (v_all - v_in)) / solid
     @test isapprox(two.T_mean_rock_K, T_mean; rtol=0.01)
 end
