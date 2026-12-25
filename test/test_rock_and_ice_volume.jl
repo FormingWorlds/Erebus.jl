@@ -133,6 +133,10 @@ end
         # The larger of the ice and the pores at the smallest porosity stays
         @test isapprox(1.0 - drain(f; phimin=0.1), max(1.0 - f, least(0.1)); rtol=1.0e-12)
     end
+    @testset "rock at or below the smallest porosity gives nothing" begin
+        @test iszero(Erebus.drainable_pore_volume(n, X, 1.0e-3, 1.0e-3, 1.0))
+        @test iszero(Erebus.drainable_pore_volume(n, X, 5.0e-4, 1.0e-3, 1.0))
+    end
     @testset "a liquid fraction of $f is refused" for f in (-1.0e-9, 1.0 + 1.0e-9, NaN)
         @test_throws DomainError drain(f)
         @test isfinite(drain(0.5))
@@ -142,13 +146,14 @@ end
 @testset "The melted fraction of the pore water of the markers, $name" for (
     name, thermal, melted
 ) in (
-    ("melting range", (;), (0.0, 0.0, 0.25, 0.5, 1.0, 1.0)),
+    ("melting range", (;), (0.0, 0.0, 0.0, 0.0, 0.25, 0.5, 1.0, 1.0)),
     # Without the heat of fusion the ice melts at 1 temperature
-    ("sharp melting", (; ice_latent_heat=false), (0.0, 0.0, 1.0, 1.0, 1.0, 1.0)),
+    ("sharp melting", (; ice_latent_heat=false), (0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0)),
+    # The brine starts to melt at 266.407 K
     (
         "brine",
         (; brine_freezing_active=true, w_salt_brine=0.1),
-        (0.0, 1.0, 1.0, 1.0, 1.0, 1.0),
+        (0.0, 0.0, 0.5, 1.0, 1.0, 1.0, 1.0, 1.0),
     ),
 )
     base = RIV.small_body_config()
@@ -158,11 +163,20 @@ end
         ),
     )
     core = s.state.markers.core
-    core.tm[1:6] .= 1
-    core.tkm[1:6] .= [170.0, 273.0, 273.5, 274.0, 275.0, 300.0]
-    liquid = Erebus.pore_liquid_fractions!(Float64[], s.state.markers, s.cfg)
-    @test isapprox(liquid[1:6], collect(melted); atol=1.0e-12)
-    @test length(liquid) == length(core.tkm) && all(0.0 .<= liquid .<= 1.0)
+    fractions() = Erebus.pore_liquid_fractions!(Float64[], s.state.markers, s.cfg)
+    core.tm[1:8] .= 1
+    core.tm[9] = 3
+    core.tkm[1:9] .= [170.0, 266.4, 267.407, 273.0, 273.5, 274.0, 275.0, 300.0, 170.0]
+    liquid = fractions()
+    @test isapprox(liquid[1:8], collect(melted); atol=1.0e-3)
+    # Air holds no ice
+    @test isapprox(liquid[9], 1.0; rtol=1.0e-14) && length(liquid) == length(core.tkm)
+    @testset "a rock temperature of $T K is refused" for T in (0.0, -10.0, NaN, Inf)
+        core.tkm[1] = T
+        @test_throws DomainError fractions()
+        core.tkm[1:2] .= [170.0, 300.0]
+        @test length(fractions()) == length(core.tkm)
+    end
 end
 
 const RIV_VENT = (; reaction=false, venting=true, dt_yr=3000.0, k_rock=1.0e-13)
@@ -362,6 +376,66 @@ end
     @test all(abs(riv_heat_error(core, m, 260.0, V)) < 1.0e-9 for (m, V) in zip(rock, V0))
 end
 
+@testset "Rock that freezes while its vent empties it cools to its surroundings at most" begin
+    s = RIV.vent_state(x -> 300.0)
+    (; state, coords, cfg, ws) = s
+    core = state.markers.core
+    T_amb = Erebus.compute_ambient_conditions(
+        state.timesum, cfg.disk; yearlength=cfg.time.yearlength
+    )[1]
+    state.dt = 1.0e13
+    Erebus._set_vent_water!(ws.hydromech, state, coords, cfg)
+    Erebus._set_solved_venting_rate!(state, coords, cfg, ws.hydromech)
+    rock = findall(<(3), core.tm)
+    core.tkm[rock] .= T_amb + 10.0
+    V0 = [riv_pores(core, m) for m in rock]
+    Erebus.vent_and_degas!(state, coords, cfg; liquid_m=ws.hydromech.liquid_m)
+    # The heat of fusion of all pore water would cool the rock by 25 K
+    @test minimum(riv_pores(core, m) / V for (m, V) in zip(rock, V0)) < 0.1
+    @test isapprox(minimum(core.tkm[rock]), T_amb; rtol=1.0e-12)
+    @test_throws DimensionMismatch Erebus.vent_and_degas!(
+        state, coords, cfg; liquid_m=Float64[]
+    )
+end
+
+@testset "The solved pressure row holds the melted fraction, $name" for (name, solver) in (
+    ("4 unknowns per node", (; darcy_elimination=true)),
+    ("6 unknowns per node", (; darcy_elimination=false)),
+)
+    base = RIV.small_body_config(;
+        reaction=false, venting=true, k_rock=1.0e-13, beta_solid=0.0, beta_fluid=0.0
+    )
+    s = RIV.body_state(
+        RIV.with_fields(base; solver=RIV.with_fields(base.solver; solver...))
+    )
+    (; state, coords, cfg, ws) = s
+    core, g, geo = state.markers.core, state.grids, cfg.geometry
+    core.tkm[core.tm .< 3] .= 274.0
+    state.timestep, state.dt = 2, 1.0e6
+    Erebus.prepare_step_ambient!(state, coords, cfg, ws)
+    Erebus.interpolate_markers_to_grid!(
+        state, coords, cfg; p2m_workspace=ws.p2m, interp_arrays=ws.interp_arrays
+    )
+    Erebus.solve_gravity!(state, coords, cfg; F_grav=ws.F_grav, RP=ws.RP, SP=ws.SP)
+    Erebus.update_step_start_pressures!(state)
+    # The first solve gives the pressures that open the vents
+    for _ in 1:2
+        Erebus.solve_stokes_darcy!(
+            state, coords, cfg, ws; titer=1, dt_step_initial=state.dt
+        )
+    end
+    S = g.S_vent_grid
+    open = findall(>(0.01 * maximum(S)), S)
+    div(x, y, k) = Erebus._darcy_divergence(
+        x, y, k[1], k[2], coords, geo.spherical_flow, geo.xcenter, geo.ycenter
+    )
+    gone = [div(g.vx, g.vy, k) + div(g.qxD, g.qyD, k) for k in open]
+    @test length(open) >= 4 && maximum(S) * state.dt < 0.01
+    @test all(isapprox.(ws.hydromech.vent_liquid[open], 0.5; rtol=1.0e-9))
+    # Rock and water leave a cell of constant volume only through its vent
+    @test all(isapprox.(gone, -S[open]; rtol=1.0e-6))
+end
+
 @testset "A step without a pressure solve needs vents with the same share of liquid water" begin
     s = RIV.vent_state(x -> 273.0)
     (; state, coords, cfg, ws) = s
@@ -426,6 +500,7 @@ end
         RIV.with_fields(base; venting=VentingConfig(; active=true))
     )
     @test rows[1].T_max < 273.0 && rows[end].T_max > 273.5
+    @test iszero(rows[1].vented)
     @test maximum(abs, RIV.WaterBudgetValidation.water_budget_error(rows)) < 1.0e-10
     @test 1.0e-4 < rows[end].vented / rows[1].water < 1.0
 end
