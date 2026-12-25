@@ -1,0 +1,216 @@
+using Test
+using Erebus
+
+isdefined(@__MODULE__, :RockWithMetalValidation) ||
+    include(joinpath(@__DIR__, "..", "benchmarks", "validation_rock_with_metal.jl"))
+
+const RMV = RockWithMetalValidation
+
+@testset "Rock without metal keeps its properties to the last bit" begin
+    # 3 W/(m K) comes back exactly also from the mixing formula, 2.7 W/(m K) does not
+    for k_silicate in (2.7, 3.0),
+        X in (0.0, 0.4, 1.0), phi in (1.0e-6, 0.2),
+        T in (200.0, 400.0)
+
+        for on in (false, true)
+            options = (; k_silicate, coreformation_active=on, hrsolid=[1.0e-7, 1.0e-7, 0.0])
+            bare = RMV.marker_properties(nothing, X, phi, T; options...)
+            zero_metal = RMV.marker_properties(
+                0.0, X, phi, T; hrmetalm=[2.0e-7, 2.0e-7, 0.0], options...
+            )
+            @test zero_metal === bare
+        end
+    end
+    @test metal_blended_conductivity(2.7, 40.0, 0.0) === 2.7
+    @test metal_blended_conductivity(2.7, 40.0, 1.0) === 40.0
+end
+
+@testset "Conductivity of a mixture of silicate and metal" begin
+    rule(f) = metal_blended_conductivity(RMV.HENKE_K_SILICATE, RMV.HENKE_K_METAL, f)
+    @testset "published values" begin
+        @test isapprox(rule.(RMV.HENKE_SHARE), RMV.HENKE_RULE; atol=1.0e-3)
+        @test isapprox(rule(0.2), RMV.HENKE_NUMERICAL[1]; rtol=0.05)
+        @test isapprox(rule(0.4), RMV.HENKE_NUMERICAL[2]; rtol=0.05)
+        # Parallel plates lie outside this limit
+        plates = metal_blended_conductivity(
+            RMV.HENKE_K_SILICATE, RMV.HENKE_K_METAL, 0.2; mode=:arithmetic
+        )
+        @test plates > 1.3 * RMV.HENKE_NUMERICAL[1]
+    end
+    @testset "root of the implicit rule" begin
+        for f in (1.0e-9, 0.05, 0.146, 0.2, 0.5, 0.9, 1.0 - 1.0e-9)
+            k = metal_blended_conductivity(3.0, 40.0, f)
+            @test isapprox(k, RMV.bruggeman((3.0, 40.0), (1.0 - f, f)); rtol=1.0e-10)
+        end
+        @test isapprox(metal_blended_conductivity(3.0, 40.0, 0.2), 5.34; atol=5.0e-3)
+    end
+    @testset "bounds of Hashin and Shtrikman" begin
+        for f in 0.02:0.02:0.98
+            low, high = RMV.hashin_shtrikman(3.0, 40.0, f)
+            @test low < metal_blended_conductivity(3.0, 40.0, f) < high
+        end
+        _, high = RMV.hashin_shtrikman(3.0, 40.0, 0.2)
+        @test metal_blended_conductivity(3.0, 40.0, 0.2; mode=:arithmetic) > high
+    end
+end
+
+@testset "Shares of silicate, metal and pores" begin
+    @testset "x = $x, X = $X, porosity $phi" for x in (0.05, 0.2, 0.6, 1.0),
+        X in (0.0, 0.5, 1.0),
+        phi in (0.0, 0.2, 0.9)
+
+        p = RMV.parts(x, X, phi)
+        m = Erebus.present_metal_share(x, X)
+        @test isapprox((1.0 - phi) * m, p.metal / p.total; atol=1.0e-14)
+        @test isapprox((1.0 - phi) * (1.0 - m), p.silicate / p.total; atol=1.0e-14)
+    end
+    @test isapprox(Erebus.present_metal_share(0.2, 0.0), 0.2; atol=1.0e-15)
+    @test isapprox(Erebus.present_metal_share(0.2, 1.0), 0.146; atol=5.0e-4)
+    for bad in (-0.1, 1.1, NaN)
+        @test_throws DomainError Erebus.present_metal_share(bad, 0.0)
+        @test_throws DomainError Erebus.metal_molar_volume(bad)
+        @test_throws DomainError Erebus.present_metal_share(0.2, bad)
+    end
+end
+
+@testset "Rock with metal, x = $x, X = $X, porosity $phi" for x in (0.2, 0.6, 1.0),
+    X in (0.0, 0.5, 1.0),
+    phi in (1.0e-6, 0.2)
+
+    T = 400.0
+    p = RMV.parts(x, X, phi)
+    C = (RMV.CP_SILICATE * p.silicate + RMV.CP_METAL * p.metal) / p.solid
+    k_solid = RMV.bruggeman((3.0, 40.0), (p.silicate, p.metal) ./ p.solid)
+    k_water, C_water = Erebus.compute_kfluidm(T, 9), Erebus.compute_rhocpfluidm(T, 9)
+    for on in (false, true)
+        r = RMV.marker_properties(x, X, phi, T; coreformation_active=on)
+        @test isapprox(r.rho, (p.mass + p.pores * 1000.0) / p.total; rtol=1.0e-12)
+        @test isapprox(r.rhocp, (1.0 - phi) * C + phi * C_water; rtol=1.0e-12)
+        # The pores come after the mixing of silicate and metal
+        k = RMV.bruggeman((k_solid, k_water), (1.0 - phi, phi))
+        @test isapprox(r.k, k; rtol=1.0e-10)
+    end
+end
+
+@testset "Dry pores take silicate and metal in the same share" begin
+    x, phi = 0.2, 0.3
+    options = (; phi_dry=[phi], hrsolid=[1.0, 1.0, 0.0], hrmetalm=[3.0, 3.0, 0.0])
+    for on in (false, true)
+        r = RMV.marker_properties(
+            x, 0.0, 1.0e-4, 400.0; coreformation_active=on, options...
+        )
+        @test isapprox(r.rho, 0.7 * RMV.parts(x, 0.0, 0.0).mass; rtol=1.0e-12)
+        @test isapprox(
+            r.k, Erebus.k_porous(RMV.bruggeman((3.0, 40.0), (0.8, 0.2)), phi); rtol=1.0e-10
+        )
+        @test isapprox(r.hr, 0.7 * (0.8 * 1.0 + 0.2 * 3.0); rtol=1.0e-12)
+    end
+end
+
+@testset "Only the silicate reacts, X from $X0, pores $phi0, coupling $coupling" for (
+        X0, phi0, T
+    ) in (
+        (0.0, 0.3, 400.0), (0.0, 0.5, 400.0), (0.3, 0.4, 400.0), (1.0, 0.1, 800.0)
+    ),
+    coupling in (true, false)
+
+    for x in (0.0, 0.05, 0.2, 0.6)
+        r = RMV.react_parcel(x, X0, phi0, T; coupling)
+        a, b = RMV.parts(x, X0, phi0), RMV.parts(x, r.X, 0.0)
+        freed = a.n * (X0 - r.X) * RMV.V_WATER
+        pores = a.pores + freed
+        V1 = b.solid + pores
+        @test abs(r.X - X0) > 0.1
+        @test isapprox(r.phi, pores / V1; rtol=1.0e-10)
+        @test isapprox(r.water * V1, freed; rtol=1.0e-10)
+        growth = coupling ? b.solid - a.solid : V1 - a.total
+        @test isapprox(r.solid * V1, growth; rtol=1.0e-9)
+        # The hydration gives the heat of the bound water: delta_H is negative for it
+        heat = a.n * (r.X - X0) * abs(ReactionConfig().delta_H)
+        @test isapprox(r.heat * V1, heat; rtol=1.0e-6)
+    end
+end
+
+@testset "Full hydration binds the water of the silicate only" begin
+    # Twice the water that the silicate can bind
+    dry = RMV.parts(0.2, 0.0, 0.0)
+    pores = 2.0 * dry.n * RMV.V_WATER
+    phi0 = pores / (1.0 + pores)
+    r = RMV.react_parcel(0.2, 0.0, phi0, 400.0; dt=1.0e14)
+    bound = dry.n * r.X * RMV.M_WATER
+    @test r.X > 0.999
+    @test isapprox(bound / r.X, 396.33; atol=0.01)
+    V1 = RMV.parts(0.2, r.X, 0.0).solid + pores - dry.n * r.X * RMV.V_WATER
+    @test isapprox(-r.water * V1 * 1000.0, bound; rtol=1.0e-10)
+end
+
+@testset "Decay heat of 1 parcel" begin
+    phi = 0.2
+    hs, hm, none = [1.3e-7, 1.3e-7, 0.0], [4.1e-7, 4.1e-7, 0.0], [0.0, 0.0, 0.0]
+    for X in (0.0, 0.5, 1.0), x in (0.2, 0.6)
+        p = RMV.parts(x, X, phi)
+        options = (; reaction_active=true)
+        al = RMV.marker_properties(x, X, phi, 400.0; hrsolid=hs, hrmetalm=none, options...)
+        fe = RMV.marker_properties(x, X, phi, 400.0; hrsolid=none, hrmetalm=hm, options...)
+        # 1 m^3 of dry solid holds (1 - x) of silicate and x of metal, whatever the water does
+        @test isapprox(al.hr * p.total, (1.0 - x) * hs[1]; rtol=1.0e-12)
+        @test isapprox(fe.hr * p.total, x * hm[1]; rtol=1.0e-12)
+        hr = [0.0]
+        Erebus._populate_marker_radiogenic_heating!(
+            hr,
+            [1],
+            [phi],
+            [X],
+            Erebus.SVector{3}(hs),
+            Erebus.SVector{3}(none),
+            Erebus.SVector{3}(hm);
+            Xfe_bulk=[x],
+            rhosolidm=Erebus.SVector(3300.0, 3300.0, 1.0),
+            rho_metal=5450.0,
+            reaction_active=true,
+        )
+        @test isapprox(hr[1], al.hr + fe.hr; rtol=1.0e-12)
+    end
+end
+
+@testset "The metal takes its heat of fusion once" begin
+    x, L, width, T0 = 0.2, 2.7e5, 50.0, 1213.0
+    T = range(T0 - 20.0, T0 + width + 20.0; length=200_001)
+    options = (; coreformation_active=true, L_metal_val=L, dT_metal_val=width)
+    for phi in (1.0e-6, 0.2)
+        C(t) = RMV.marker_properties(x, 0.0, phi, t; options...).rhocp
+        cold = C(T0 - 20.0)
+        heat = sum(C, (T[1:(end - 1)] .+ T[2:end]) ./ 2) * step(T) - cold * (T[end] - T[1])
+        p = RMV.parts(x, 0.0, phi)
+        @test isapprox(heat * p.total, x * RMV.RHO_METAL * L; rtol=2.0e-5)
+        @test cold > 0.0 && heat > 1.0e7
+    end
+end
+
+@testset "Markers hold the amount of metal of their share" begin
+    s = RMV.body_state(RMV.metal_body_config(; X0=0.3, phi0=0.2))
+    core, metal = s.state.markers.core, s.state.markers.groups.metal
+    rock = findall(<(3), core.tm)
+    m = rock[argmax(core.w3d_m[rock])]
+    V = Erebus.marker_area(s.coords) * core.w3d_m[m]
+    p = RMV.parts(0.2, 0.3, 0.2)
+    @test isapprox(core.n_rock_m[m], p.n * V / p.total; rtol=1.0e-12)
+    @test isapprox(core.v_metal_m[m], p.metal * V / p.total; rtol=1.0e-12)
+    @test all(isapprox.(metal.Xfe_bulk[rock], 0.2; atol=1.0e-15))
+    pores = Erebus.marker_pore_volume(core.n_rock_m[m], 0.3, 0.2, core.v_metal_m[m])
+    @test isapprox(pores, 0.2 * V; rtol=1.0e-12)
+    @test all(iszero, core.v_metal_m[core.tm .>= 3])
+end
+
+@testset "Reaction and flow keep metal, silicate and water" begin
+    s = RMV.body_state(RMV.metal_body_config(; X0=0.0, phi0=0.2, T0=300.0))
+    a = RMV.amounts(s)
+    for _ in 1:2
+        RMV.body_step!(s, 1000.0 * RMV.YEAR_S)
+    end
+    b = RMV.amounts(s)
+    @test b.bound > 1.0e-4 * b.silicate
+    @test isapprox(b.metal, a.metal; rtol=1.0e-12)
+    @test isapprox(b.silicate, a.silicate; rtol=1.0e-12)
+    @test isapprox(b.bound + b.pores / RMV.V_WATER, a.pores / RMV.V_WATER; rtol=1.0e-10)
+end
