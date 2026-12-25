@@ -295,6 +295,24 @@ function dry_porosity(m::MarkerArrays)
 end
 
 """
+Whether the rock of a run holds metal as a part of its own, with the share `Xfe_bulk`.
+
+$(SIGNATURES)
+
+# Arguments
+- `cfg`: simulation configuration
+
+# Returns
+- `Bool`: `true` with 60Fe heating, metal flow or metal partitioning
+"""
+function has_metal(cfg::SimulationConfig)::Bool
+    return cfg.coreformation.percolation_active ||
+           cfg.coreformation.settling_active ||
+           cfg.metal_partition.active ||
+           cfg.thermodynamics.hr_fe
+end
+
+"""
 Volume of metal over the volume of metal and dry silicate of each marker.
 
 $(SIGNATURES)
@@ -699,10 +717,7 @@ function init_marker_arrays(
     group_pairs = Pair{Symbol,Any}[]
 
     # Metal group
-    if cfg.coreformation.percolation_active ||
-        cfg.coreformation.settling_active ||
-        cfg.metal_partition.active ||
-        cfg.thermodynamics.hr_fe
+    if has_metal(cfg)
         Xfem, Xfem0, Xfe_bulk = setup_marker_metal_properties(marknum)
         Xfe_H_m, Xfe_C_m, Xfe_N_m, Xfe_S_m = if cfg.metal_partition.active
             setup_marker_metal_volatile_properties(

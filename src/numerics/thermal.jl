@@ -652,8 +652,8 @@ Modifies interface conductivities in KX and KY using harmonic series resistance:
 
 where `h_rad = compute_effective_radiation_htc(T_surf, T_amb, tau_LW; emissivity, sigma_sb)`,
 and `k_bulk` is local rock thermal conductivity: evaluated dynamically from
-`compute_ksolidm(T_surf, marker_property_mode)` (blended with `k_metal` at `phi_fe > 0`
-before `k_porous(..., phi_dry_surface)`) when `k_rock === nothing`, or given by constant
+`compute_ksolidm(T_surf, marker_property_mode)`, mixed with `k_metal` at the share `phi_fe`
+([`metal_blended_conductivity`](@ref)) and then with the pores, when `k_rock === nothing`, or given by constant
 scalar `k_rock` when specified.
 
 # Arguments
@@ -675,7 +675,7 @@ scalar `k_rock` when specified.
 - `tau_LW`: Infrared optical depth of atmosphere for greenhouse blanketing (default: 0.0)
 - `phi_dry_surface`: Dry porosity of the surface rock for `porosity.model = :henke2012`;
   `k_bulk = k_porous(k_grain, phi_dry_surface)` (default: `nothing`, not used)
-- `phi_fe`: Surface metallic volume fraction in compact grain [-] (default: 0.0)
+- `phi_fe`: Share of metal in the solid of the surface rock [-] (default: 0.0)
 - `k_metal`: Metallic thermal conductivity [W/(m K)] (default: 40.0)
 
 # Returns
@@ -722,7 +722,6 @@ function apply_radiative_surface_boundary!(
     dx = coords.dx
     dy = coords.dy
     rplanet2 = rplanet^2
-    blend_fe(k) = phi_fe > 0.0 ? metal_blended_conductivity(k, k_metal, phi_fe) : k
     function face_k(T_surf, dl)
         h_rad = if T_surf > 0.0 && T_amb > 0.0 && isfinite(T_surf) && isfinite(T_amb)
             compute_effective_radiation_htc(
@@ -736,10 +735,11 @@ function apply_radiative_surface_boundary!(
             Float64(k_rock)
         else
             k_sil = compute_ksolidm(T_surf, marker_property_mode)
+            k_solid = metal_blended_conductivity(k_sil, k_metal, phi_fe)
             if phi_dry_surface !== nothing
-                k_porous(blend_fe(k_sil), phi_dry_surface)
+                k_porous(k_solid, phi_dry_surface)
             else
-                blend_fe(phi > 0.0 ? ktotal(k_sil, Float64(kfluid), Float64(phi)) : k_sil)
+                phi > 0.0 ? ktotal(k_solid, Float64(kfluid), Float64(phi)) : k_solid
             end
         end
         return (2.0 * k_bulk * k_rad) / (2.0 * k_bulk + k_rad)
