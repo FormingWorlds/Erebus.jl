@@ -106,15 +106,11 @@ function vent_and_degas!(
     # Advance thermal state and pore water
     XWsolidm0 .= XWsolidm
     phim .= phinewm
-    if (
-            cfg.coreformation.percolation_active ||
-            cfg.coreformation.settling_active ||
-            cfg.metal_partition.active
-        ) &&
-        Xfem !== nothing &&
-        Xfem0 !== nothing
-        Xfem0 .= Xfem
-    end
+    counts_metal =
+        cfg.coreformation.percolation_active ||
+        cfg.coreformation.settling_active ||
+        cfg.metal_partition.active
+    counts_metal && Xfem !== nothing && Xfem0 !== nothing && (Xfem0 .= Xfem)
 
     if length(w3d_m) != marknum
         resize!(markers.core.w3d_m, marknum)
@@ -182,8 +178,9 @@ function vent_and_degas!(
     )
     timestep == 1 && _set_first_ice_temperatures!(state, coords, cfg)
     ice = vents_water ? pore_ice_melting(markers, cfg) : nothing
-    ice === nothing ||
-        _melt_vented_ice!(markers.core, marker_results.vented_net_m, cfg, ice, T_amb)
+    ice === nothing || _melt_vented_ice!(
+        markers.core, marker_results, cfg, ice, T_amb, counts_metal ? Xfe_bulk : nothing
+    )
     append!(transfer_log, marker_results.records)
     pore_water && _count_moved_water!(acc, markers.core, pore_loss, marker_results.V_cutoff)
     if haskey(markers.groups, :porosity)
@@ -310,48 +307,60 @@ $(SIGNATURES)
 
 The temperature of a marker sets the melted fraction `f` of its pore water. At a constant
 temperature the volume `dV` that leaves the pores would take the ice `(1 - f) dV` with it. A
-vent takes liquid water only, so this ice stays: the marker gives the heat of fusion of
-`(1 - f) dV`, cools, and its water and ice again agree with its temperature. Water that the flow
-replaces in the same step takes no ice, so it does not count.
+vent takes liquid water only, so this ice stays: the marker gives its heat of fusion, cools, and
+its water and ice again agree with its temperature. Where the flow replaces vented water in the
+same step, the marker melts the ice that came with the flow, and no ice of its own.
 
 This follows the thermal solve. A marker that froze in the same step gives back the heat of the
 water that left as liquid, and the limit of the temperature change per step does not include this.
-Rock that freezes cannot get colder than its surroundings, so a marker cools to `T_amb` at most.
+No marker cools below the temperature of the disk; heat that would cool it further is not taken.
 
 # Arguments
 - `core`: core marker arrays after the vents took their water; `tkm` changes
-- `vented_net_m`: pore volume that each marker gave to the vents and that the flow did not replace
-  [m^3], or [m^2] with planar flow
+- `water`: result of [`advance_marker_thermo_porosity_venting!`](@ref) with the volumes
+  `vented_net_m` and `vented_ice_m` of each marker [m^3], or [m^2] with planar flow
 - `cfg`: simulation configuration
 - `ice`: result of [`pore_ice_melting`](@ref)
-- `T_amb`: temperature of the surroundings [K]
+- `T_disk`: temperature of the disk around the body [K]
+- `Xfe_bulk`: metal in the volume of each marker [-], or `nothing` for rock without metal
 
 # Returns
 - `nothing`
 
 # Throws
+- `DimensionMismatch`: if `water` or `Xfe_bulk` does not have 1 value per marker
 - `DomainError`: if the temperature of a marker that gave water is not positive and finite
 """
 function _melt_vented_ice!(
     core::CoreGroup,
-    vented_net_m::Vector{Float64},
+    water::NamedTuple,
     cfg::SimulationConfig,
     ice::NamedTuple,
-    T_amb::Float64,
+    T_disk::Float64,
+    Xfe_bulk::Union{Nothing,Vector{Float64}},
 )::Nothing
+    own, inflow = water.vented_net_m, water.vented_ice_m
+    all(v -> v === nothing || length(v) == length(core.tm), (own, inflow, Xfe_bulk)) ||
+        throw(DimensionMismatch("the vented water and the metal need 1 value per marker"))
     fluid_capacity = fluid_heat_capacity(cfg)
-    T_least = min(T_amb, ice.range.tmfluidphase)
-    @inbounds for m in eachindex(vented_net_m)
-        vented_net_m[m] > 0.0 || continue
+    T_least = min(T_disk, ice.range.tmfluidphase)
+    @inbounds for m in eachindex(own)
+        own[m] > 0.0 || inflow[m] > 0.0 || continue
         T, X, phi = core.tkm[m], core.XWsolidm[m], core.phim[m]
         f = compute_ice_liquid_fraction(T; ice.range...)
-        f < 1.0 || continue
+        V_ice = (1.0 - f) * own[m] + inflow[m]
+        V_ice > 0.0 || continue
         volume = core.n_rock_m[m] * (VDˢ * (1.0 - X) + VWˢ * X) / (1.0 - phi)
         # Heat capacity of the rock and the water that stay
         capacity = total(cfg.materials.rhocpsolidm[core.tm[m]], fluid_capacity(T), phi)
+        if Xfe_bulk !== nothing
+            capacity = metal_blended_heat_capacity(
+                capacity, cfg.coreformation.rhocp_metal, Xfe_bulk[m]
+            )
+        end
         # Heat of fusion per volume of the marker over its heat capacity [K]
         T_latent = ice.heat * phi / capacity
-        T_melt = ice.heat * (1.0 - f) * vented_net_m[m] / (volume * capacity)
+        T_melt = ice.heat * V_ice / (volume * capacity)
         core.tkm[m] = compute_ice_enthalpy_temperature(
             max(T + T_latent * f - T_melt, min(T, T_least)), T_latent; ice.range...
         )
@@ -391,7 +400,8 @@ function _set_first_ice_temperatures!(
         f = dot4(melted.(grid_vector(i, j, state.grids.tk2)), w)
         # Rock whose ice agrees with the nodes keeps its temperature to the last bit
         abs(f - melted(core.tkm[m])) < 1.0e-12 && continue
-        T_latent = ice.heat * core.phim[m] / core.rhocptotalm[m]
+        # The porosity before the flow and the vents, as in the thermal solve
+        T_latent = ice.heat * core.phinewm[m] / core.rhocptotalm[m]
         h = core.tkm[m] + T_latent * f
         core.tkm[m] = compute_ice_enthalpy_temperature(h, T_latent; ice.range...)
     end

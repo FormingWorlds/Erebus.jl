@@ -4648,8 +4648,8 @@ Whether a step without a new pressure solve can keep the solved vent rate.
 $(SIGNATURES)
 
 The conductance of a vent follows the melted fraction of the pore water of its cell, so a surface
-cell that freezes or thaws needs a new solve. The limit of this change is the one of the flow
-resistance, `solver.stokes_skip_max_dlog_eta`.
+cell that freezes or thaws needs a new solve. The logarithm of the fraction has the same limit as
+the one of the viscosity, `solver.stokes_skip_max_dlog_eta`.
 
 # Arguments
 - `state`: simulation state with the vent rate of the last solve
@@ -4677,9 +4677,10 @@ function _solved_vent_rate_holds(
         g.S_vent_grid[k] * state.dt <= most || return false
         # Only cells within 1 spacing of the surface can have a face to the air
         r = hypot(coords.xp[k[2]] - acc.xcenter, coords.yp[k[1]] - acc.ycenter)
-        acc.rplanet - spacing < r <= acc.rplanet || return true
+        acc.rplanet - 1.001 * spacing < r <= acc.rplanet || return true
         now, solved = hm.vent_liquid[k], hm.vent_liquid_solved[k]
-        return abs(now - solved) <= tol * max(now, solved)
+        min(now, solved) > 0.0 || return max(now, solved) <= 0.0
+        return abs(log(now / solved)) <= tol
     end
 end
 

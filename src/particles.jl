@@ -5918,10 +5918,11 @@ A node without pore volume of rock loses nothing.
 - `liquid_m`: melted fraction of the pore water of the markers [-], or `nothing` for 1
 
 # Returns
-- `NamedTuple`: node arrays `flow` (lost share of the pore volume [-], negative for a gain) and
-  `vent` (lost share of the pore volume that a vent can drain [-]), the sums `vented` (to the
-  vents) and `to_air` (from nodes with rock to nodes without rock) [m^3], or [m^2] with planar
-  flow, and `liquid_m`
+- `NamedTuple`: node arrays `flow` (lost share of the pore volume [-], negative for a gain),
+  `ice_gain` (ice that comes with a gain, as a share of the pore volume [-]) and `vent` (lost
+  share of the pore volume that a vent can drain [-]), the sums `vented` (to the vents) and
+  `to_air` (from nodes with rock to nodes without rock) [m^3], or [m^2] with planar flow, and
+  `liquid_m`
 
 # Throws
 - `DimensionMismatch`: if `liquid_m` does not have 1 value per marker
@@ -5954,19 +5955,65 @@ function pore_water_loss(
         m -> drainable_pore_volume(n[m], X[m], phi[m], phimin, liquid(m)),
         coords,
     )
-    flow, vent = zero(pore), zero(pore)
+    flow, vent, ice_gain = zero(pore), zero(pore), zero(pore)
+    melted = zero(pore)
+    _add_rock_volume_to_nodes!(
+        melted, core, m -> liquid(m) * marker_pore_volume(n[m], X[m], phi[m]), coords
+    )
+    @. melted = ifelse(pore > 0.0, melted / pore, 1.0)
     vented = to_air = 0.0
     @inbounds for j in 2:coords.Nx, i in 2:coords.Ny
         pore[i, j] > 0.0 || continue
         V = _flow_cell_volume(i, j, coords; spherical_flow, xcenter, ycenter)
         divq = _darcy_divergence(qxD, qyD, i, j, coords, spherical_flow, xcenter, ycenter)
         flow[i, j] = divq * V * dt / pore[i, j]
+        if divq < 0.0
+            arrives = _inflow_melted_fraction(
+                melted, qxD, qyD, i, j, coords, spherical_flow, xcenter, ycenter
+            )
+            ice_gain[i, j] = -flow[i, j] * (1.0 - arrives)
+        end
         to_air += divq * V * dt
         open[i, j] > 0.0 || continue
         vent[i, j] = S_vent[i, j] * V * dt / open[i, j]
         vented += S_vent[i, j] * V * dt
     end
-    return (; flow, vent, vented, to_air, liquid_m)
+    return (; flow, vent, ice_gain, vented, to_air, liquid_m)
+end
+
+"""
+Melted fraction of the water that the Darcy flow brings into the cell of a P node.
+
+$(SIGNATURES)
+
+The flow moves the pore water of a cell as it is, liquid and ice. The mean over the faces with
+inflow counts each cell upstream with its flux.
+
+# Arguments
+- `melted`: melted fraction of the pore water at the P nodes [-], 1 without rock
+- `qxD`, `qyD`: Darcy flux on the vx and vy faces [m/s]
+- `i`, `j`: P node inside the domain boundary
+- `coords`: grid coordinates
+- `spherical_flow`: `geometry.spherical_flow`
+- `xc`, `yc`: centre of the body [m]
+
+# Returns
+- `Float64`: melted fraction [-], 1 without inflow
+"""
+@inline function _inflow_melted_fraction(
+    melted, qxD, qyD, i, j, coords, spherical_flow::Bool, xc, yc
+)::Float64
+    mW, mE, mN, mS = _continuity_face_weights(i, j, coords, spherical_flow, xc, yc)
+    inflow = (
+        max(mW * qxD[i, j - 1], 0.0) / coords.dx,
+        max(-mE * qxD[i, j], 0.0) / coords.dx,
+        max(mN * qyD[i - 1, j], 0.0) / coords.dy,
+        max(-mS * qyD[i, j], 0.0) / coords.dy,
+    )
+    total_inflow = sum(inflow)
+    total_inflow > 0.0 || return 1.0
+    upstream = (melted[i, j - 1], melted[i, j + 1], melted[i - 1, j], melted[i + 1, j])
+    return sum(inflow .* upstream) / total_inflow
 end
 
 """
@@ -6263,6 +6310,78 @@ $(SIGNATURES)
 end
 
 """
+Volumes of vented water per marker, 0 before the marker update.
+
+$(SIGNATURES)
+
+# Arguments
+- `pore_loss`: result of [`pore_water_loss`](@ref), or `nothing` without pore water
+- `marknum`: number of markers
+
+# Returns
+- `NamedTuple`: `vented_net_m`, the pore volume that a marker gave to the vents and that the flow
+  did not replace, and `vented_ice_m`, the ice that came with the water that the flow did replace
+  [m^3], or [m^2] with planar flow
+
+# Throws
+- `DimensionMismatch`: if `pore_loss` has a melted fraction for fewer than `marknum` markers
+"""
+function _marker_vent_water(pore_loss::Union{Nothing,NamedTuple}, marknum::Int)
+    liquid_m = pore_loss === nothing ? nothing : get(pore_loss, :liquid_m, nothing)
+    liquid_m === nothing ||
+        length(liquid_m) >= marknum ||
+        throw(DimensionMismatch("pore_loss.liquid_m needs 1 value per marker"))
+    return (vented_net_m=zeros(Float64, marknum), vented_ice_m=zeros(Float64, marknum))
+end
+
+"""
+Take the water of the flow and of the vents from the pores of rock marker `m`.
+
+$(SIGNATURES)
+
+# Arguments
+- `water`: result of [`_marker_vent_water`](@ref); the values of `m` change
+- `phim`: porosity of the markers [-]; the value of `m` changes
+- `m`: marker index
+- `n_rock`: amount of rock of the marker [mol of silicate], or per metre of depth [mol/m]
+- `XWsolid`: molar fraction of hydrated silicate [-]
+- `loss`: result of [`pore_water_loss`](@ref). Without `liquid_m` all water is liquid
+- `stencil`: row, column and weights of the 4 P nodes around the marker
+- `phimin`, `phimax`: limits of the porosity [-]
+
+# Returns
+- `NTuple{2,Float64}`: pore volume that the vents took and pore volume that the limits added [m^3],
+  or per metre of depth [m^2]
+
+# Throws
+- `DomainError`: if a porosity is not in [0, 1) or a melted fraction is not in [0, 1]
+"""
+@inline function _drain_marker!(
+    water::NamedTuple,
+    phim::AbstractVector{Float64},
+    m::Int,
+    n_rock::Float64,
+    XWsolid::Float64,
+    loss::NamedTuple,
+    stencil::Tuple;
+    phimin::Float64,
+    phimax::Float64,
+)
+    i, j, weights = stencil
+    share(nodes) = dot4(grid_vector(i, j, nodes), weights)
+    liquid_m, ice_gain = get(loss, :liquid_m, nothing), get(loss, :ice_gain, nothing)
+    flow, liquid = share(loss.flow), liquid_m === nothing ? 1.0 : liquid_m[m]
+    phim[m], V_vent, V_cutoff, V_net = _drained_porosity(
+        n_rock, XWsolid, phim[m], flow, share(loss.vent), liquid; phimin, phimax
+    )
+    water.vented_net_m[m] = V_net
+    if flow < 0.0 && V_vent > 0.0 && ice_gain !== nothing
+        water.vented_ice_m[m] = (V_vent - V_net) * min(share(ice_gain) / -flow, 1.0)
+    end
+    return V_vent, V_cutoff
+end
+
+"""
 Advance marker temperature, pore water, and volatile drainage at the vents in one pass.
 
 $(SIGNATURES)
@@ -6305,7 +6424,7 @@ and keeps its rock, so its porosity goes from `phi` to `phi (1 - f) / (1 - phi f
 - `transfer_log_mode`: Transfer logging mode (`:full`, `:summary`, or `:none`; standalone default is `:full` for direct callers, while `vent_and_degas!` passes `cfg.output.transfer_log_mode`)
 
 # Returns
-- Named tuple with `delta_m_vent` [kg/m], `delta_m_vent_2d` [kg/m], `delta_m_vent_3d` [kg], `vented_vols` NamedTuple or nothing, `records::Vector{TransferRecord}`, `V_cutoff`: pore volume that the limits `phimin` and `phimax` added [m^3], or [m^2] with planar flow, and `vented_net_m`: pore volume that each marker gave to the vents and that the flow did not replace, in the same unit
+- Named tuple with `delta_m_vent` [kg/m], `delta_m_vent_2d` [kg/m], `delta_m_vent_3d` [kg], `vented_vols` NamedTuple or nothing, `records::Vector{TransferRecord}`, `V_cutoff`: pore volume that the limits `phimin` and `phimax` added [m^3], or [m^2] with planar flow, `vented_net_m`: pore volume that each marker gave to the vents and that the flow did not replace, and `vented_ice_m`: ice that came with the water that the flow did replace, both in the same unit
 
 # Throws
 - `ArgumentError`: If `transfer_log_mode` is not one of `:summary`, `:full`, `:none`, or if
@@ -6359,7 +6478,7 @@ function advance_marker_thermo_porosity_venting!(
         vented_vols=nothing,
         records=TransferRecord[],
         V_cutoff=0.0,
-        vented_net_m=Float64[],
+        _marker_vent_water(nothing, 0)...,
     )
 
     xp_val = coords.xp
@@ -6392,9 +6511,7 @@ function advance_marker_thermo_porosity_venting!(
         (XH2Om !== nothing || redox_props !== nothing)
 
     chi = drain_volatiles ? ret_cfg.chi_vent : 0.0
-    # The vents take the liquid part of the pore water, all of it without a melted fraction
-    liquid_m = pore_loss === nothing ? nothing : get(pore_loss, :liquid_m, nothing)
-    vented_net_m = zeros(Float64, marknum)
+    water = _marker_vent_water(pore_loss, marknum)
 
     nthreads = max(Threads.nthreads(), Threads.maxthreadid())
     th_cutoff = zeros(Float64, nthreads)
@@ -6443,13 +6560,14 @@ function advance_marker_thermo_porosity_venting!(
                 tid = Threads.threadid()
 
                 if pore_loss !== nothing
-                    phim[m], V_vent, V_cutoff, vented_net_m[m] = _drained_porosity(
+                    V_vent, V_cutoff = _drain_marker!(
+                        water,
+                        phim,
+                        m,
                         n_rock_m[m],
                         XWsolidm[m],
-                        phim[m],
-                        dot4(grid_vector(i, j, pore_loss.flow), weights),
-                        dot4(grid_vector(i, j, pore_loss.vent), weights),
-                        liquid_m === nothing ? 1.0 : liquid_m[m];
+                        pore_loss,
+                        (i, j, weights);
                         phimin=phimin_val,
                         phimax=phimax_val,
                     )
@@ -6692,7 +6810,7 @@ function advance_marker_thermo_porosity_venting!(
         vented_vols=vented_vols,
         records=total_records,
         V_cutoff=sum(th_cutoff),
-        vented_net_m=vented_net_m,
+        water...,
     )
 end
 

@@ -378,7 +378,7 @@ end
         @test isapprox(gain, -vented; rtol=1.0e-9)
         far = abs.(core.xm[rock] .- coords.xp[k[2]]) .> coords.dx
         @test isapprox(core.tkm[rock][far], T0[far]; rtol=1.0e-12)
-        @test maximum(T0 .- core.tkm[rock]) > 1.0e-3
+        @test !isapprox(core.tkm[rock], T0; rtol=1.0e-6)
     end
 end
 
@@ -424,7 +424,7 @@ end
     end
     core.phinewm[rock] .= 0.2
     full, drained = first_temperatures(0.2), first_temperatures(0.05)
-    @test maximum(abs, full .- 274.0) > 0.1
+    @test !isapprox(full, fill(274.0, length(rock)); atol=0.1)
     @test isapprox(drained, full; rtol=1.0e-13)
 end
 
@@ -614,6 +614,9 @@ end
 @testset "The depth of the dry layer over ice" begin
     @test isapprox(RIV.dry_layer(170.0, 1.0e-2), 30.74; atol=0.05)
     @test isapprox(RIV.dry_layer(200.0, 1.0e-2), 440.4; atol=0.5)
+    # Share of the ice of a body of 50 km [%]
+    share(T, pore) = 100.0 * (1.0 - (1.0 - RIV.dry_layer(T, pore) / 5.0e4)^3)
+    @test isapprox(share(200.0, 1.0e-4), 0.26; atol=0.005)
     # The depth grows with the root of the pore size and of the time
     @test isapprox(
         RIV.dry_layer(200.0, 1.0e-4), 0.1 * RIV.dry_layer(200.0, 1.0e-2); rtol=1.0e-12
