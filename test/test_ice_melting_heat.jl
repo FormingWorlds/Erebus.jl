@@ -103,6 +103,32 @@ const IMV = IceMeltingValidation
         @test abs(r.surplus) < 0.05
     end
 
+    @testset "Nodes hold the heat of the mantle and crust rock around them" begin
+        mixed(x, y) = isodd(floor(Int, x / 700.0) + floor(Int, y / 700.0)) ? 290.0 : 255.0
+        cfg = IMV.box_config(; side=60.0e3, Nx=17, dt_yr=1.0e3, crust_from=15.0e3)
+        (; state, coords) = box = IMV.start_box(cfg; temperature=mixed)
+        IMV.take_step!(box)
+        core, g = state.markers.core, state.grids
+        T0 = copy(core.tkm)
+        IMV.take_step!(box)
+        C, ice, heat = zero(g.tk1), zero(g.tk1), zero(g.tk1)
+        for m in 1:length(state.markers)
+            i, j, w = Erebus.p_node_weights(core, m, coords)
+            ice_heat = IMV.ICE_HEAT * core.phim[m]
+            c = core.rhocptotalm[m]
+            Erebus.interpolate_add_to_grid!(i, j, w, c, C)
+            Erebus.interpolate_add_to_grid!(i, j, w, ice_heat, ice)
+            Erebus.interpolate_add_to_grid!(
+                i, j, w, c * T0[m] + ice_heat * IMV.melted_fraction(T0[m]), heat
+            )
+        end
+        inner = CartesianIndices((3:16, 3:16))
+        f = IMV.melted_fraction.(g.tk1)
+        @test isapprox((C .* g.tk1 .+ ice .* f)[inner], heat[inner]; rtol=1.0e-12)
+        @test count(n -> 0.0 < f[n] < 1.0, inner) > 50
+        @test Set(core.tm) == Set((1, 2))
+    end
+
     @testset "Hot rock pays what frozen rock refuses, sphere $s" for s in (false, true)
         mixed(x, y) = isodd(floor(Int, x / 700.0) + floor(Int, y / 700.0)) ? 290.0 : 255.0
         cfg = IMV.box_config(; side=60.0e3, Nx=17, dt_yr=1.0e3, spherical=s)
@@ -141,6 +167,13 @@ const IMV = IceMeltingValidation
         @test all(m -> isapprox(T[m], 255.0; atol=1.0e-9), frozen)
         @test isapprox(C[hot] .* (h0 .- h)[hot], share[hot]; rtol=1.0e-12)
         @test isapprox(lost, sum(share[frozen]); rtol=1.0e-12)
+
+        # Rock whose ice does not change keeps its temperature, also below the nodes
+        g.tk1 .= 400.0
+        g.tk2 .= 398.5
+        _, _, lost = after(nothing)
+        @test maximum(abs, core.tkm .- T0) < 1.0e-12
+        @test abs(lost) < 1.0e-12 * sum(share)
     end
 
     @testset "The first step gives the rock the temperature and the ice of its nodes" begin
