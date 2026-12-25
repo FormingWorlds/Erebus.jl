@@ -244,11 +244,11 @@ end
         @test !ref_rain_1d.subcycle_truncated
         @test !rain_1k.subcycle_truncated
         @test abs(ref_perc_1d.T_max[1] - ref_1k.T_max[1]) <= 2.5
-        @test -35.0 < ref_arith_c.T_max[1] - ref_perc_1d.T_max[1] < -14.0
+        @test -12.0 < ref_arith_c.T_max[1] - ref_perc_1d.T_max[1] < -2.0
         @test 0.0 <= ref_perc_1d.enthalpy_residual <= CFV.ENTHALPY_RESIDUAL_LIMIT
         @test 0.0 <= ref_nolat_1d.enthalpy_residual <= CFV.ENTHALPY_RESIDUAL_LIMIT
         @test isapprox(
-            ref_perc_1d.total_dissipation_J / ref_perc_1d.delta_E_grav_J, 0.9966; atol=2e-4
+            ref_perc_1d.total_dissipation_J / ref_perc_1d.delta_E_grav_J, 0.9961; atol=2e-4
         )
         @test isapprox(
             ref_rain_1d.total_dissipation_J / ref_rain_1d.delta_E_grav_J, 0.9923; atol=2e-4
@@ -423,7 +423,7 @@ end
         @test froz_chk.has_metal_group
         @test isapprox(froz_chk.rhocp_boost_1238K, 0.20 * 5700.0 * 2.7e5 / 50.0; rtol=1e-12)
         @test isapprox(froz_chk.rcore_nom, 0.0; atol=1e-9)
-        @test 22.0 < froz_chk.T_centre_no_latent - froz_chk.T_centre_with_latent < 42.0
+        @test 40.0 < froz_chk.T_centre_no_latent - froz_chk.T_centre_with_latent < 70.0
 
         # 2. Coupled 2-D percolation at Nx = 41: nominal vs k_ref*0.1 mutant vs frozen control
         perc_nom = CFV.run_percolation_case(; Nx=41, reference=ref_perc_1d)
@@ -437,7 +437,7 @@ end
         @test 8.0e4 <= perc_slow.core_t50_yr - perc_nom.core_t50_yr_ref <= 2.5e5
         @test 400.0 < perc_nom.rcore - perc_slow.rcore < 1800.0
         @test isapprox(perc_froz.rcore, 0.0; atol=1e-9)
-        @test 20.0 < perc_froz.T_centre - perc_nom.T_centre < 45.0
+        @test 45.0 < perc_froz.T_centre - perc_nom.T_centre < 85.0
 
         # 3. Coupled 2-D magma-ocean rain-out at Nx = 41: nominal vs settling_active=false mutant
         rain_nom = CFV.run_rainout_case(;
@@ -462,10 +462,10 @@ end
         @test all(iszero, tbl.rc_over_rp[:, 4])
         @test 0.635 < tbl.rc_over_rp[3, 1] < 0.675
         @test 0.640 < tbl.rc_over_rp[4, 1] < 0.676
-        @test isapprox(tbl.tc_max[4, 1], 1787.9; atol=0.1)
-        @test isapprox(tbl.tc_max[4, 2], 1496.8; atol=0.1)
+        @test isapprox(tbl.tc_max[4, 1], 1780.8; atol=0.1)
+        @test isapprox(tbl.tc_max[4, 2], 1503.6; atol=0.1)
 
-        # Documented mantle inversion on 100 km at 0.85 Myr (1613.6 K) and Nr = 400 shift on 100 km at 0.35 Myr (1744.0 K)
+        # Documented mantle inversion on 100 km at 0.85 Myr (1632.0 K) and Nr = 400 shift on 100 km at 0.35 Myr (1732.8 K)
         sol_100_085 = CFV.solve_core_formation_sphere(;
             R_p=100_000.0,
             phi_init=0.25,
@@ -482,8 +482,8 @@ end
             dt_yr=1.0e4,
             Nr=400,
         )
-        @test isapprox(maximum(sol_100_085.T_max), 1613.6; atol=0.1)
-        @test isapprox(sol_100_035_nr400.T_max[1], 1744.0; atol=0.1)
+        @test isapprox(maximum(sol_100_085.T_max), 1632.0; atol=0.1)
+        @test isapprox(sol_100_035_nr400.T_max[1], 1732.8; atol=0.1)
     end
 
     bench = CFV.evaluate_core_formation_benchmark(; reference=ref_perc_1d)
@@ -518,7 +518,7 @@ end
         @test abs(m["centre_tmax_nx65"] - r65.T_centre_arith_coarse_1d) <= 12.0
         @test isapprox(m["centre_tmax_nx65"], 1365.85; atol=1.5)
         @test isapprox(r65.T_centre_ref - m["centre_tmax_nx65"], 24.6; atol=1.5)
-        @test isapprox(r65.depleted_xfe_ref, 0.0747; atol=1.0e-4)
+        @test isapprox(r65.depleted_xfe_ref, 0.0767; atol=1.0e-4)
 
         # Static suite record verification and spatial convergence from Nx = 65 to Nx = 129
         @test static_validation_case("core_formation_suite").record == CF_SUITE_RECORD
@@ -531,8 +531,8 @@ end
         live_srefs = CFV.expected_suite_references(;
             ref_perc=bench.reference, ref_rain=ref_rain_1d
         )
-        @test isapprox(bench.reference.rcore, 6680.0; atol=1.0)
-        @test isapprox(bench.reference.T_max[1], 1390.43; atol=0.02)
+        @test isapprox(bench.reference.rcore, 8920.0; atol=1.0)
+        @test isapprox(bench.reference.T_max[1], 1509.73; atol=0.02)
         @test isapprox(ref_rain_1d.rcore, 33000.0; atol=1.0)
         @test isapprox(ref_rain_1d.T_max[1], 1652.08; atol=0.02)
         for (sid, pinned) in CFV.SUITE_REFERENCE_VALUES

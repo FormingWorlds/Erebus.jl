@@ -76,7 +76,7 @@ We check 9 recorded metrics plus a matched cell-face diagnostic and a lower boun
 
 - the final 3-D core radius $R_c$ against the 1-D reference;
 - the half-core growth time $t_{50}$ against the 1-D reference;
-- the mean binned metal fraction $X_{fe}$ in the depleted percolation shell ($7.5$ to $9.5$ km);
+- the mean binned metal fraction $X_{fe}$ in the depleted percolation shell ($10.5$ to $12.5$ km);
 - the centre-bin median peak temperature $T_{c,max}$ against both the fine harmonic 1-D reference and a coarse-face arithmetic 1-D solve ("harmonic" and "arithmetic" are two ways to average neighbouring cell conductivities onto the face between them);
 - the relative L2 error of $T_{max} - 290$ K over hot bins where 1-D $T_{max} \ge 1100$ K;
 - the unsintered porous shell depth $d_{shell}$ against the 1-D reference (and bounded between $0.5 \Delta x$ and $2 \Delta x$);
@@ -86,8 +86,9 @@ We check 9 recorded metrics plus a matched cell-face diagnostic and a lower boun
 
 **How we know the right answer.**
 The standalone 1-D solver `solve_core_formation_sphere` in `benchmarks/validation_core_formation.jl` integrates `Nr = 500` spherical shells from raw constants without calling `Erebus.jl` functions.
-In this case, $^{26}$Al expulsion from the core and metal latent heat $L_{metal}$ hold the 1-D peak centre temperature at `1390.43` K, below the $1400$ K silicate solidus ($F = 0$ everywhere).
-Segregation therefore runs purely by Darcy percolation: the core grows to `6680` m ($0.334 R_p$) with $t_{50} = 0.67$ Myr, and the shell at $7.5$ to $9.5$ km drains toward `0.0747` above the percolation threshold $\phi_{crit,perc} = 0.05$.
+In this case, $^{26}$Al expulsion from the core and metal latent heat $L_{metal}$ hold the 1-D peak centre temperature at `1509.73` K.
+At most 27 % of the silicate is then molten, below the $F_{perc\_end} = 0.50$ at which the rock framework breaks down.
+Segregation therefore runs purely by Darcy percolation: the core grows to `8920` m ($0.446 R_p$) with $t_{50} = 0.64$ Myr, and the shell at $10.5$ to $12.5$ km drains toward `0.0767`, above the percolation threshold $\phi_{crit,perc} = 0.05$.
 
 !!! details "The 1-D coupled spherical core-formation model"
     Each outer step $\Delta t$ updates enclosed-mass gravity $g(r)$ and hydrostatic pressure $P(r)$ from porous composite density $\rho_{tot} = (1 - \phi_d)[(1 - X_{fe})\rho_{sil} + X_{fe}\rho_{met}(T)]$.
@@ -131,14 +132,14 @@ The centre peak temperature at `Nx = 65` lies `24.6` K below the fine 1-D value 
 
 A 1-D run with the same coarse arithmetic faces (`Nr = 27`, matching $\Delta x = 750$ m) agrees with the 2-D value to inside `12.0` K.
 `check_physics_regression_bands` holds the recorded value to `1.5` K, so a `+25` K missing-latent-heat fault cannot hide inside the `32.0` K band against the fine harmonic 1-D model.
-Similarly, the `400` m 1-D unsintered shell is thinner than one `750` m cell at `Nx = 65`, so both a `375.0` m lower-bound test and a `375.0` m regression band prevent a zero-depth crust.
+Similarly, the `280` m 1-D unsintered shell is thinner than one `750` m cell at `Nx = 65`, so both a `375.0` m lower-bound test and a `375.0` m regression band prevent a zero-depth crust.
 
 !!! details "Test details"
     - Reference: `solve_core_formation_sphere` and `run_percolation_case` in `benchmarks/validation_core_formation.jl`.
     - Tolerance:
         - core radius at `Nx = 65`: inside `1.25` cells (`937.5` m) of 1-D;
         - half-core growth time $t_{50}$: inside `4.0e4` yr (`4` steps) of 1-D;
-        - depleted shell $X_{fe}$ ($7.5$ to $9.5$ km): inside `0.025` of 1-D;
+        - depleted shell $X_{fe}$ ($10.5$ to $12.5$ km): inside `0.025` of 1-D;
         - centre peak temperature: inside `32.0` K of fine harmonic 1-D, inside `12.0` K of coarse arithmetic 1-D, and inside `1.5` K regression band;
         - hot-bin relative L2 error: at most `0.04`;
         - porous shell depth: inside `max(dx, 0.15 d_shell_ref)` (`750.0` m), in `[375.0, 1500.0]` m, and inside `375.0` m regression band;
@@ -232,8 +233,8 @@ Four coupled 2-D control comparisons run in the test suite:
 
 **How we know the right answer.**
 Lowering $k_{ref}$ by 10 slows Darcy drainage, delaying $t_{50}$ by `8.0e4` to `2.5e5` yr (more than twice the `4.0e4` yr tolerance) and leaving a smaller core at $1.20$ Myr.
-Turning off percolation at fixed $X_{fe,0} = 0.20$ keeps $^{26}$Al in the centre and leaves the centre conductivity at `5.34` instead of `21.82` W/(m K), raising the 120-step peak centre temperature by `20.0` to `45.0` K.
-Setting $L_{metal} = 0$ during metal melting raises the 60-step centre temperature by `22.0` to `42.0` K ($\Delta T \approx X_{fe}\rho_{m,sol}L_{metal} / (\rho C_p) \approx 89.5$ K over the full melting window of the metal, with solid metal density $\rho_{m,sol} = 5700$ kg/m$^3$; radial conduction reduces the actual rise).
+Turning off percolation at fixed $X_{fe,0} = 0.20$ keeps $^{26}$Al in the centre and leaves the centre conductivity at `5.34` instead of `21.82` W/(m K), raising the 120-step peak centre temperature by `45.0` to `85.0` K.
+Setting $L_{metal} = 0$ during metal melting raises the 60-step centre temperature by `40.0` to `70.0` K ($\Delta T \approx X_{fe}\rho_{m,sol}L_{metal} / (\rho C_p) \approx 89.5$ K over the full melting window of the metal, with solid metal density $\rho_{m,sol} = 5700$ kg/m$^3$; radial conduction reduces the actual rise).
 Turning off `settling_active` blocks droplet rain-out above $F_{perc\_end} = 0.50$ and leaves `0.025` to `0.16` extra $X_{fe}$ in the molten shell.
 
 **Why it matters.**
@@ -247,7 +248,7 @@ The numerical shift intervals above come from the coupled 2-D control runs bound
 
 !!! details "Test details"
     - Reference: `frozen_metal_latent_control`, `run_percolation_case`, and `run_rainout_case` in `benchmarks/validation_core_formation.jl`.
-    - Tolerance: $0.1 \times k_{ref}$ delays $t_{50}$ by `8.0e4` to `2.5e5` yr; disabled percolation raises 120-step $T_c$ by `20.0` to `45.0` K; $L_{metal} = 0$ raises 60-step $T_c$ by `22.0` to `42.0` K; `settling_active = false` strands `0.025` to `0.16` extra $X_{fe}$ in the molten shell.
+    - Tolerance: $0.1 \times k_{ref}$ delays $t_{50}$ by `8.0e4` to `2.5e5` yr; disabled percolation raises 120-step $T_c$ by `45.0` to `85.0` K; $L_{metal} = 0$ raises 60-step $T_c$ by `40.0` to `70.0` K; `settling_active = false` strands `0.025` to `0.16` extra $X_{fe}$ in the molten shell.
     - Test id: testset "Frozen-metal L_metal control and coupled 2-D percolation & rain-out mutants" in `test/test_validation_core_formation.jl`.
     - Command: `julia --project=. -e 'using Test; include("test/test_validation_core_formation.jl")'`.
 
@@ -342,17 +343,19 @@ There is no separate figure here because all 16 pairs of $(R_c / R_p, T_{c,max})
 
 | Radius $R_p$ (km) | $t_{form} = 0.35$ Myr ($R_c/R_p$, $T_{c,max}$ K) | $t_{form} = 0.85$ Myr ($R_c/R_p$, $T_{c,max}$ K) | $t_{form} = 1.15$ Myr ($R_c/R_p$, $T_{c,max}$ K) | $t_{form} = 2.00$ Myr ($R_c/R_p$, $T_{c,max}$ K) |
 | :---: | :---: | :---: | :---: | :---: |
-| 10 | `0.105`, `1254.6` | `0.000`, `1051.8` | `0.000`, `957.1` | `0.000`, `744.4` |
-| 20 | `0.485`, `1585.6` | `0.340`, `1391.7` | `0.000`, `1231.0` | `0.000`, `848.3` |
-| 50 | `0.670`, `1646.1` | `0.530`, `1592.2` | `0.475`, `1386.5` | `0.000`, `872.2` |
-| 100 | `0.675`, `1787.9` | `0.655`, `1496.8` | `0.545`, `1305.8` | `0.000`, `872.2` |
+| 10 | `0.395`, `1448.9` | `0.000`, `1219.9` | `0.000`, `1077.6` | `0.000`, `825.6` |
+| 20 | `0.555`, `1591.0` | `0.455`, `1540.5` | `0.330`, `1355.0` | `0.000`, `868.8` |
+| 50 | `0.670`, `1666.7` | `0.560`, `1589.2` | `0.520`, `1355.5` | `0.000`, `872.2` |
+| 100 | `0.675`, `1780.8` | `0.670`, `1503.6` | `0.565`, `1303.1` | `0.000`, `872.2` |
 
-Bodies formed at $2.00$ Myr stay below $900$ K and remain undifferentiated chondrites at every radius, while the $20$ km body at $1.15$ Myr ($1231.0$ K) melts only $\phi_m = 0.072$ metal (`max` $X_{fe} = 0.203 < 0.40$) and forms no core.
-Small early bodies ($10$ km at $0.35$ Myr) and intermediate bodies ($20$ km at $0.35$ and $0.85$ Myr; $50$ km at $0.85$ and $1.15$ Myr; $100$ km at $1.15$ Myr) form partial cores with $0.105 \le R_c / R_p \le 0.545$ below the $0.630$ percolation limit.
-Early $50$ km and $100$ km bodies ($0.35$ Myr) reach $R_c / R_p = 0.670$ and $0.675$ by magma-ocean rain-out, and the $100$ km body at $0.85$ Myr reaches `0.655` because $^{26}$Al expelled into the overlying mantle heats the mantle shell to $1613.6$ K ($> 1600$ K) above the cooler `1496.8` K metal core ([Neumann et al., 2012](../reference/bibliography.md#Core-Formation-and-Metal-Silicate-Segregation)).
+Bodies formed at $2.00$ Myr stay below $900$ K and remain undifferentiated chondrites at every radius.
+The $10$ km body at $0.85$ Myr ($1219.9$ K) melts only 14 % of its metal, a volume fraction $\phi_m = 0.028$ below the threshold $\phi_{crit,perc} = 0.05$, and forms no core.
+Small early bodies ($10$ km at $0.35$ Myr) and intermediate bodies ($20$ km at $0.35$, $0.85$ and $1.15$ Myr; $50$ km at $0.85$ and $1.15$ Myr; $100$ km at $1.15$ Myr) form partial cores with $0.330 \le R_c / R_p \le 0.565$ below the $0.630$ percolation limit.
+Early $50$ km and $100$ km bodies ($0.35$ Myr) reach $R_c / R_p = 0.670$ and $0.675$ by magma-ocean rain-out.
+The $100$ km body at $0.85$ Myr reaches `0.670` because $^{26}$Al expelled into the overlying mantle heats the mantle shell to $1632.0$ K ($> 1600$ K) above the cooler `1503.6` K metal core ([Neumann et al., 2012](../reference/bibliography.md#Core-Formation-and-Metal-Silicate-Segregation)).
 
 **Known limit.**
-These 32 numbers are fixed-grid regression pins of `solve_core_formation_sphere` at `Nr = 200` and $\Delta t = 10$ kyr, not converged continuum values: in the hottest cell (`100` km at `0.35` Myr), single-step crossing of the melt window gives an enthalpy residual of `0.028` and shifts $T_{c,max}$ from `1787.9` K at `Nr = 200` to `1744.0` K at `Nr = 400`.
+These 32 numbers are fixed-grid regression pins of `solve_core_formation_sphere` at `Nr = 200` and $\Delta t = 10$ kyr, not converged continuum values: in the hottest cell (`100` km at `0.35` Myr), single-step crossing of the melt window gives an enthalpy residual of `0.026` and shifts $T_{c,max}$ from `1780.8` K at `Nr = 200` to `1732.8` K at `Nr = 400`.
 
 !!! details "Test details"
     - Reference: regression values of `regime_table_1d` (`Nr = 200`, `t_end_yr = 1.5e6`).
