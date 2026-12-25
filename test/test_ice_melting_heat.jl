@@ -103,6 +103,46 @@ const IMV = IceMeltingValidation
         @test abs(r.surplus) < 0.05
     end
 
+    @testset "Hot rock pays what frozen rock refuses, sphere $s" for s in (false, true)
+        mixed(x, y) = isodd(floor(Int, x / 700.0) + floor(Int, y / 700.0)) ? 290.0 : 255.0
+        cfg = IMV.box_config(; side=60.0e3, Nx=17, dt_yr=1.0e3, spherical=s)
+        (; state, coords) = box = IMV.start_box(cfg; temperature=mixed)
+        IMV.take_step!(box)
+        core, g = state.markers.core, state.grids
+        T0 = mixed.(core.xm, core.ym)
+        frozen, hot = findall(<(260.0), T0), findall(>(260.0), T0)
+        length_3d = s ? core.w3d_m : nothing
+        C = s ? core.rhocptotalm .* core.w3d_m : copy(core.rhocptotalm)
+        latent = IMV.ICE_HEAT .* core.phim ./ core.rhocptotalm
+        ice = Erebus.pore_ice_melting(state.markers, cfg)
+        # Each node cools by 1.5 K and freezes a quarter of its ice
+        g.tk1 .= 276.0
+        g.tk2 .= 274.5
+        g.DT .= -1.5
+        share = @. C * (1.5 + 0.25 * latent)
+        after(fixed) = begin
+            core.tkm .= T0
+            lost = Erebus._give_ice_heat_to_markers!(
+                state, coords, ice, T0; w3d=length_3d, fixed
+            )
+            # The marker update adds the change of the nodes later
+            T = core.tkm .- 1.5
+            return T, @.(T + latent * IMV.melted_fraction(T)), lost
+        end
+        h0 = @. T0 + latent * IMV.melted_fraction(T0)
+
+        T, h, lost = after(nothing)
+        @test all(m -> isapprox(T[m], 255.0; atol=1.0e-9), frozen)
+        @test isapprox(sum(C .* (h0 .- h)), sum(share) - lost; rtol=1.0e-12)
+        @test 0.0 <= lost < 0.05 * sum(share)
+
+        # Fixed nodes take the refused cooling themselves, and hot rock pays its own share only
+        T, h, lost = after(fill(true, size(g.tk1)))
+        @test all(m -> isapprox(T[m], 255.0; atol=1.0e-9), frozen)
+        @test isapprox(C[hot] .* (h0 .- h)[hot], share[hot]; rtol=1.0e-12)
+        @test isapprox(lost, sum(share[frozen]); rtol=1.0e-12)
+    end
+
     @testset "The first step gives the rock the temperature and the ice of its nodes" begin
         warm(x, y) = 290.0 - 10.0 * ((x - 70.0e3)^2 + (y - 70.0e3)^2) / 50.0e3^2
         cfg = IMV.box_config(; side=140.0e3, Nx=33, dt_yr=4.0e3, crust_from=20.0e3)
