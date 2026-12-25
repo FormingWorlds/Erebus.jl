@@ -1,0 +1,203 @@
+using Test
+using Erebus
+
+isdefined(@__MODULE__, :RockWithMetalValidation) ||
+    include(joinpath(@__DIR__, "..", "benchmarks", "validation_rock_with_metal.jl"))
+
+isdefined(@__MODULE__, :RMV) || const RMV = RockWithMetalValidation
+
+"""Take the metal out of every third rock marker and give each marker its amounts again."""
+function rm_mix_markers!(s)
+    core, metal = s.state.markers.core, s.state.markers.groups.metal
+    rock = findall(<(3), core.tm)
+    metal.Xfe_bulk[rock[1:3:end]] .= 0.0
+    core.n_rock_m[rock] .= 0.0
+    geo = s.cfg.geometry
+    Erebus.fill_rock_amounts!(
+        core,
+        s.coords;
+        spherical_flow=geo.spherical_flow,
+        xcenter=geo.xcenter,
+        ycenter=geo.ycenter,
+        Xfe_bulk=metal.Xfe_bulk,
+    )
+    return nothing
+end
+
+@testset "Metal that leaves is replaced by silicate, $name" for (
+    name, spherical, reaction
+) in (
+    ("sphere", true, false), ("sphere with a reaction", true, true), ("disk", false, true)
+)
+    cfg = RMV.metal_body_config(;
+        flow=true, spherical=spherical, reaction=reaction, X0=0.3, phi0=0.2, T0=1300.0
+    )
+    s = RMV.body_state(cfg)
+    core, metal = s.state.markers.core, s.state.markers.groups.metal
+    rm_mix_markers!(s)
+    a = RMV.amounts(s)
+    dry = core.n_rock_m .* RMV.V_DRY .+ core.v_metal_m
+    v0, X0 = copy(core.v_metal_m), copy(core.XWsolidm)
+    for _ in 1:2
+        RMV.body_step!(s, 1000.0 * RMV.YEAR_S)
+    end
+    b = RMV.amounts(s)
+    # A fair test needs metal that moves and markers that had none
+    @test sum(abs, core.v_metal_m .- v0) > 0.2 * sum(v0)
+    @test any(core.v_metal_m[iszero.(v0) .& (core.tm .< 3)] .> 0.1 .* maximum(v0))
+    @test isapprox(b.metal, a.metal; rtol=1.0e-10)
+    @test isapprox(sum(core.v_metal_m), sum(v0); rtol=1.0e-10)
+    @test isapprox(b.silicate, a.silicate; rtol=1.0e-10)
+    water(p) = p.bound + p.pores / RMV.V_WATER
+    @test isapprox(water(b), water(a); rtol=1.0e-10)
+    reaction || @test isapprox(b.bound, a.bound; rtol=1.0e-10)
+    # Each marker keeps the volume of its dry solid
+    @test isapprox(core.n_rock_m .* RMV.V_DRY .+ core.v_metal_m, dry; rtol=1.0e-12)
+    rock = core.tm .< 3
+    share = core.v_metal_m[rock] ./ dry[rock]
+    @test isapprox(share, metal.Xfe_bulk[rock]; atol=1.0e-12)
+    @test all(X -> 0.0 <= X <= maximum(X0) + 1.0e-12, core.XWsolidm[rock])
+end
+
+@testset "Metal in a ring moves with planar water flow" begin
+    cfg = RMV.metal_body_config(;
+        flow=true, reaction=true, X0=0.3, phi0=0.2, T0=1300.0, spherical=true
+    )
+    cfg = RMV.with_fields(cfg; geometry=RMV.with_fields(cfg.geometry; spherical_flow=false))
+    s = RMV.body_state(cfg)
+    core = s.state.markers.core
+    ring(v) = sum(v .* core.w3d_m .* (core.tm .< 3))
+    metal0, silicate0 = ring(core.v_metal_m), ring(core.n_rock_m)
+    v0 = copy(core.v_metal_m)
+    for _ in 1:2
+        RMV.body_step!(s, 1000.0 * RMV.YEAR_S)
+    end
+    @test ring(abs.(core.v_metal_m .- v0)) > 0.2 * metal0
+    @test isapprox(ring(core.v_metal_m), metal0; rtol=1.0e-10)
+    @test isapprox(ring(core.n_rock_m), silicate0; rtol=1.0e-10)
+end
+
+@testset "Metal that forms in place keeps the dry volume and the water of a marker" begin
+    s = RMV.body_state(RMV.metal_body_config(; X0=0.6, phi0=0.2))
+    core, metal = s.state.markers.core, s.state.markers.groups.metal
+    before = RMV.amounts(s)
+    dry = core.n_rock_m .* RMV.V_DRY .+ core.v_metal_m
+    rock = findall(<(3), core.tm)
+    few, many = rock[1:2:end], rock[2:2:end]
+    # At a share of 0.7 the silicate that stays cannot bind all of the water
+    metal.Xfe_bulk[few] .= 0.25
+    metal.Xfe_bulk[many] .= 0.7
+    Erebus.trade_silicate_for_metal!(core, metal.Xfe_bulk)
+    after = RMV.amounts(s)
+    @test isapprox(core.n_rock_m .* RMV.V_DRY .+ core.v_metal_m, dry; rtol=1.0e-13)
+    @test isapprox(core.v_metal_m[rock], metal.Xfe_bulk[rock] .* dry[rock]; rtol=1.0e-12)
+    @test all(isapprox.(core.XWsolidm[few], 0.6 * 0.8 / 0.75; rtol=1.0e-12))
+    @test all(isapprox.(core.XWsolidm[many], 1.0; rtol=1.0e-12))
+    @test isapprox(
+        after.bound + after.pores / RMV.V_WATER,
+        before.bound + before.pores / RMV.V_WATER;
+        rtol=1.0e-12,
+    )
+    @test after.pores > before.pores
+    # Without a change no array changes
+    copies = map(fn -> copy(getfield(core, fn)), fieldnames(typeof(core)))
+    Erebus.trade_silicate_for_metal!(core, metal.Xfe_bulk)
+    @test all(
+        map((fn, c) -> isequal(getfield(core, fn), c), fieldnames(typeof(core)), copies)
+    )
+    @test_throws DomainError Erebus.trade_silicate_for_metal!(
+        core, fill(1.5, length(core.tm))
+    )
+end
+
+@testset "A file from before the metal volume" begin
+    mktempdir() do dir
+        for x in (0.0, 0.2)
+            s = RMV.body_state(RMV.metal_body_config(; x=x, X0=0.3, phi0=0.2))
+            path = Erebus.save_state(joinpath(dir, "new_$x.jld2"), s.state, s.coords, s.cfg)
+            state, _, _ = Erebus.load_simulation_state(path; current_cfg=s.cfg)
+            core = s.state.markers.core
+            @test isapprox(state.markers.core.v_metal_m, core.v_metal_m; rtol=1.0e-15)
+            data = Erebus.JLD2.load(path)
+            @test data["schema_version"] == 3
+            data["schema_version"] = 2
+            delete!(data, "v_metal_m")
+            old = joinpath(dir, "old_$x.jld2")
+            Erebus.JLD2.jldopen(old, "w") do f
+                foreach(k -> f[k] = data[k], keys(data))
+            end
+            load_old() = Erebus.load_simulation_state(old; current_cfg=s.cfg)
+            if iszero(x)
+                state, _, _ = load_old()
+                @test all(iszero, state.markers.core.v_metal_m)
+                @test isapprox(state.markers.core.n_rock_m, core.n_rock_m; rtol=1.0e-15)
+            else
+                @test_throws Erebus.CheckpointError load_old()
+                message = try
+                    load_old()
+                catch err
+                    sprint(showerror, err)
+                end
+                @test occursin("metal", message) && occursin("version", message)
+            end
+        end
+    end
+end
+
+@testset "Rock with metal melts the ice of all its pores, metal share $x" for x in
+                                                                              (0.2, 1.0)
+    s = RMV.body_state(RMV.metal_body_config(; X0=0.0, phi0=0.2, T0=260.0))
+    (; state, coords, cfg) = s
+    core, metal = state.markers.core, state.markers.groups.metal
+    rock = findall(<(3), core.tm)
+    metal.Xfe_bulk[rock] .= x
+    core.phim[rock] .= 0.05 .+ 0.3 .* (rock ./ length(core.tm))
+    core.phinewm .= core.phim
+    core.n_rock_m .= 0.0
+    geo = cfg.geometry
+    Erebus.fill_rock_amounts!(
+        core,
+        coords;
+        spherical_flow=true,
+        xcenter=geo.xcenter,
+        ycenter=geo.ycenter,
+        Xfe_bulk=metal.Xfe_bulk,
+    )
+    volume(m) = Erebus.marker_area(coords) * core.w3d_m[m]
+    function pore_share(m)
+        solid = core.n_rock_m[m] * RMV.V_DRY + core.v_metal_m[m]
+        return solid * core.phim[m] / (1.0 - core.phim[m]) / volume(m)
+    end
+    ice = Erebus.pore_ice_melting(state.markers, cfg)
+    T_cold, T_warm = ice.range.tmfluidphase - 5.0, ice.range.tmfluidphase + 5.0
+    state.grids.tk2 .= [
+        isodd(i + j) ? T_cold : T_warm for i in 1:(coords.Ny1), j in 1:(coords.Nx1)
+    ]
+    core.tkm[rock] .= T_cold
+    C = 3.0e6
+    core.rhocptotalm .= C
+    Erebus._set_first_ice_temperatures!(state, coords, cfg)
+    melted(T) = Erebus.compute_ice_liquid_fraction(T; ice.range...)
+    off = maximum(rock) do m
+        i, j, w = Erebus.p_node_weights(core, m, coords)
+        nodes = (state.grids.tk2[i, j], state.grids.tk2[i + 1, j])
+        nodes = (nodes..., state.grids.tk2[i, j + 1], state.grids.tk2[i + 1, j + 1])
+        f = sum(w .* melted.(nodes))
+        # The melted ice of the nodes costs heat for each kilogram in the pores of the marker
+        heat = ice.heat * pore_share(m) * (f - melted(core.tkm[m]))
+        return abs(C * (core.tkm[m] - T_cold) - heat) / ice.heat
+    end
+    @test off < 1.0e-10
+    pores = zeros(coords.Ny1, coords.Nx1)
+    Erebus._compute_rock_pore_fraction!(pores, similar(pores), state, coords, nothing)
+    i, j = coords.Ny1 ÷ 2, coords.Nx1 ÷ 2
+    top = bottom = 0.0
+    for m in rock
+        im, jm, w = Erebus.p_node_weights(core, m, coords)
+        k = findfirst(==((i, j)), ((im, jm), (im + 1, jm), (im, jm + 1), (im + 1, jm + 1)))
+        k === nothing && continue
+        top += w[k] * pore_share(m)
+        bottom += w[k]
+    end
+    @test isapprox(pores[i, j], top / bottom; rtol=1.0e-9)
+end

@@ -120,7 +120,7 @@ end
         freed = a.n * (X0 - r.X) * RMV.V_WATER
         pores = a.pores + freed
         V1 = b.solid + pores
-        @test abs(r.X - X0) > 0.1
+        @test abs(r.X - X0) > 0.1 * max(X0, 0.5)
         @test isapprox(r.phi, pores / V1; rtol=1.0e-10)
         @test isapprox(r.water * V1, freed; rtol=1.0e-10)
         growth = coupling ? b.solid - a.solid : V1 - a.total

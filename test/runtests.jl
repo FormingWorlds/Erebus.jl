@@ -34,6 +34,7 @@ unit_tests = [
     "test_ice_melting_heat.jl",
     "test_rock_and_ice_volume.jl",
     "test_rock_metal.jl",
+    "test_rock_metal_moves.jl",
     "test_numerics.jl",
     "test_simulation.jl",
     "test_workspace.jl",
