@@ -213,62 +213,178 @@ using StaticArrays
         @test isapprox(M_dot_analytic, 20.0; rtol=1e-12)
     end
 
-    @testset "sink_vented_marker_porosity! Invariants & Mass Conservation" begin
-        Nx, Ny = 9, 9
-        Nx1, Ny1 = Nx + 1, Ny + 1
-        xsize, ysize = 140_000.0, 140_000.0
-        coords = GridCoordinates(Nx, Ny; xsize=xsize, ysize=ysize)
+    @testset "The vent rate is the sink of the solved row" begin
+        coords = GridCoordinates(9, 9; xsize=140_000.0, ysize=140_000.0)
+        Ny1, Nx1 = coords.Ny1, coords.Nx1
+        n_dof = 6 * Ny1 * Nx1
+        L = ExtendableSparseMatrix{Float64,Int64}(n_dof, n_dof)
+        R = zeros(n_dof)
+        pf = fill(2.0e6, Ny1, Nx1)
+        # The solve lowers the pressure of the left half below the pressure of the vents
+        pf_solved = [j < Nx1 / 2 ? 0.0 : 3.0e6 + 1.0e4 * i for i in 1:Ny1, j in 1:Nx1]
+        # With the short step a vent takes all it can, with the long one the pores limit it
+        @testset "dt = $dt" for dt in (1.0e3, 1.0e13)
+            L = ExtendableSparseMatrix{Float64,Int64}(n_dof, n_dof)
+            fill!(R, 0.0)
+            S = zeros(Ny1, Nx1)
+            apply_venting_surface_boundary!(
+                L,
+                R,
+                fill(300.0, Ny1, Nx1),
+                coords,
+                50_000.0,
+                70_000.0,
+                70_000.0,
+                10.0;
+                pf=pf,
+                PHI=fill(0.2, Ny1, Nx1),
+                dt=dt,
+                Kcont=1.0e20,
+                S_vent_out=S,
+                pf_solved=pf_solved,
+            )
+            flush!(L)
+            open = [k for k in 1:(Ny1 * Nx1) if !iszero(L[6k, 6k])]
+            @test length(open) > 10
+            @test all(open) do k
+                sink = L[6k, 6k] / 1.0e20 * pf_solved[k] - R[6k]
+                return isapprox(S[k], sink; rtol=1.0e-9)
+            end
+            @test sum(<(0.0), S) > 3 && sum(>(0.0), S) > 3
+            @test iszero(S[setdiff(eachindex(S), open)])
+        end
+    end
 
-        marknum = 1000
-        xm = fill(70_000.0, marknum)
-        ym = fill(70_000.0, marknum)
-        tm = fill(1, marknum)       # rock markers
-        phim0 = 0.20
-        phim = fill(phim0, marknum)
-        phimin = 1.0e-4
-        rhofluidcur = 1000.0
-
-        S_vent_grid = fill(1.0e-10, Ny1, Nx1)
-        dt = 1.0e8 # 1e8 seconds (~3.17 years)
-
-        delta_m_vent = sink_vented_marker_porosity!(
-            xm,
-            ym,
-            tm,
-            phim,
-            S_vent_grid,
-            dt,
-            marknum;
-            coords=coords,
-            phimin=phimin,
-            rhofluidcur=rhofluidcur,
+    @testset "A vent takes no water in and no more than the pores hold" begin
+        cfg = SimulationConfig(;
+            grid=GridConfig(; Nx=9, Ny=9),
+            venting=VentingConfig(; active=true, ice_sealing=false),
         )
+        state, coords, ws, _, _ = mktempdir() do dir
+            return Erebus.init_simulation(cfg; output_path=dir)
+        end
+        g, hm = state.grids, ws.hydromech
+        fill!(g.PHI, 0.2)
+        fill!(g.tk1, 300.0)
+        hm.pf_presolve .= 2.0e6
+        hm.pr_presolve .= 2.0e6
+        S_most = (0.2 - cfg.poroelasticity.phimin)
+        for (pf_solved, dt, cut_expected) in
+            ((2.0e6, 1.0e13, false), (3.0e6, 1.0e13, true), (0.0, 1.0e13, true))
+            fill!(g.pf, pf_solved)
+            state.dt = dt
+            cut = Erebus._set_solved_venting_rate!(state, coords, cfg, hm)
+            @test xor(cut <= 1.0e-6, cut_expected)
+            @test all(0.0 .<= g.S_vent_grid .* dt .<= S_most * (1.0 + 1.0e-12))
+            @test xor(all(iszero, g.S_vent_grid), pf_solved > 0.0)
+        end
+    end
 
-        # Porosity must decrease by Δϕ = S_vent * dt = 1e-10 * 1e8 = 0.01
-        @test isapprox(phim[1], 0.19; rtol=1e-6)
-        @test delta_m_vent > 0.0
-
-        # Total fluid mass drained from markers must equal rho_f * Δϕ * total_marker_area
-        total_marker_area = marknum * marker_area(coords)
-        expected_mass = rhofluidcur * (phim0 - 0.19) * total_marker_area
-        @test isapprox(delta_m_vent, expected_mass; rtol=1e-4)
-
-        # Extreme drainage: porosity must clamp to phimin, not below
-        dt_huge = 1.0e13
-        delta_m_clamp = sink_vented_marker_porosity!(
-            xm,
-            ym,
-            tm,
-            phim,
-            S_vent_grid,
-            dt_huge,
-            marknum;
-            coords=coords,
-            phimin=phimin,
-            rhofluidcur=rhofluidcur,
+    # A small body with vents, up to the pressure solve
+    function vent_body(; poroelasticity=PoroelasticConfig(), materials=MaterialConfig())
+        cfg = SimulationConfig(;
+            grid=GridConfig(; Nx=9, Ny=9, xsize=2.0e4, ysize=2.0e4),
+            geometry=GeometryConfig(;
+                rplanet=7.0e3, rcrust=7.0e3, xcenter=1.0e4, ycenter=1.0e4
+            ),
+            venting=VentingConfig(; active=true, ice_sealing=false),
+            poroelasticity=poroelasticity,
+            materials=materials,
         )
-        @test isapprox(phim[1], phimin; rtol=1e-12)
-        @test all(p -> p >= phimin, phim)
+        state, coords, ws, _, _ = mktempdir() do dir
+            return Erebus.init_simulation(cfg; output_path=dir)
+        end
+        state.timestep = 1
+        Erebus.prepare_step_ambient!(state, coords, cfg, ws)
+        Erebus.interpolate_markers_to_grid!(
+            state,
+            coords,
+            cfg;
+            p2m_workspace=ws.p2m,
+            thread_buffers=ws.thread_buffers,
+            interp_arrays=ws.interp_arrays,
+        )
+        Erebus.solve_gravity!(state, coords, cfg; F_grav=ws.F_grav, RP=ws.RP, SP=ws.SP)
+        return (; state, coords, ws, cfg)
+    end
+
+    @testset "A vent cell with little pore water is really limited" begin
+        phimin, left = 0.015, 0.001
+        # The reaction leaves pores of `left` above `phimin`, less than the flow brings
+        function solve(source, dt; hydrofracture, material=MaterialConfig())
+            (; state, coords, ws, cfg) = vent_body(;
+                poroelasticity=PoroelasticConfig(; phimin, hydrofracture),
+                materials=material,
+            )
+            g, core = state.grids, state.markers.core
+            rock = g.PHI .> 0.01
+            g.PHI[rock] .= 0.03
+            core.phim .= 0.03
+            core.phinewm .= phimin + left
+            state.timestep, state.dt = 2, dt
+            fill!(g.pf, 1.0e3)
+            fill!(g.pr, 1.0e3)
+            g.DQPF .= source .* rock
+            Erebus.update_step_start_pressures!(state)
+            res = Erebus.solve_stokes_darcy!(
+                state, coords, cfg, ws; titer=1, dt_step_initial=state.dt
+            )
+            vented = maximum(g.S_vent_grid) * state.dt
+            cut = Erebus._set_solved_venting_rate!(state, coords, cfg, ws.hydromech)
+            return (; res..., vented, cut)
+        end
+        strong = SVector{3,Float64}(1.0e20, 1.0e20, 1.0e20)
+        no_yielding = MaterialConfig(; cohessolidm=strong, tenssolidm=strong)
+        # `true` for the joint solve with the fractures
+        cases = ((false, 1.0e-12, 1.0e11), (true, 1.0e-13, 1.0e10))
+        @testset "Failure after 20 passes, $(c[1])" for c in cases
+            hydrofracture, source, dt = c
+            r = solve(source, dt; hydrofracture, material=no_yielding)
+            @test 1.0e-5 < r.cut < 1.0
+            @test !r.plastic_converged && r.n_plastic_passes == 20
+            @test 0.5 * left < r.vented < left
+        end
+        # The rock yields in many passes before only the vents are left
+        @testset "Yielding comes on top, $hydrofracture" for hydrofracture in (false, true)
+            r = solve(1.0e-12, 1.0e11; hydrofracture)
+            @test 20 < r.n_plastic_passes < 10_000
+            @test !r.plastic_converged || r.cut <= 1.0e-6
+            @test 0.5 * left < r.vented < left
+        end
+    end
+
+    @testset "Only the passes that the vents need count to their limit" begin
+        # Passes in which the rock still yields, then passes in which only a vent is cut
+        for n_yield in (0, 30)
+            n, stop, passes = 0, false, 0
+            while !stop && passes < 100
+                passes += 1
+                n, stop = Erebus._count_vent_pass(n, passes > n_yield)
+            end
+            @test passes == n_yield + 20
+            @test n == 20
+        end
+    end
+
+    @testset "A vent that would take water in is closed by a second pass" begin
+        (; state, coords, ws, cfg) = vent_body()
+        g = state.grids
+        # Without a reaction the vents stay open; rock that takes up water draws the pressure down
+        for (uptake, passes) in ((0.0, 1), (1.0e-12, 2))
+            state.timestep = 2
+            state.dt = 1.0e11
+            fill!(g.pf, 1.0e5)
+            fill!(g.pr, 1.0e5)
+            g.DQPF .= -uptake .* (g.PHI .> 0.01)
+            Erebus.update_step_start_pressures!(state)
+            res = Erebus.solve_stokes_darcy!(
+                state, coords, cfg, ws; titer=1, dt_step_initial=state.dt
+            )
+            @test res.plastic_converged && res.n_plastic_passes == passes
+            @test xor(count(>(0.0), g.S_vent_grid) > 3, passes == 2)
+            @test Erebus._set_solved_venting_rate!(state, coords, cfg, ws.hydromech) <=
+                1.0e-6
+        end
     end
 
     @testset "Sublimation Latent Cooling Heat Sink Verification" begin

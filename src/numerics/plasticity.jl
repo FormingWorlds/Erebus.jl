@@ -249,7 +249,7 @@ $(SIGNATURES)
 # Details
 
     - SXX: σ′xx at P nodes
-    - APHI: Aϕ = Dln[(1-ϕ)/ϕ]/Dt at P nodes
+    - APHI: net loss of pore water per porosity at P nodes [1/s]
     - PHI: porosity at P nodes
     - pr: total pressure at P nodes
     - pf: fluid pressure at P nodes

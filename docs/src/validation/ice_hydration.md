@@ -4,8 +4,8 @@
 
 This page checks how `Erebus.jl` melts pore ice, hydrates dry silicate into serpentine, and dehydrates serpentine back to dry rock.
 Validation here means that we run `Erebus.jl` on cases with an independent calculation or a standalone model, and check that the two agree.
-Every continuous integration (CI) run executes `Erebus.jl` in Cases 1, 3, 4, and 5, plus a live `Nx = 25` water-limited run in Case 2.
-Case 2 also checks the recorded `Nx = 65` and `Nx = 129` runs, while Case 6 and one Case 3 control use 1-D alone.
+Every continuous integration (CI) run executes `Erebus.jl` in Cases 1, 3, 4, 5, and 6, plus a live `Nx = 25` water-limited run in Case 2.
+Case 2 also checks the recorded `Nx = 65` and `Nx = 129` runs, while Case 7 and one Case 3 control use 1-D alone.
 Without these checks, a run could react frozen ice below $273$ K, inflate hydrated $^{26}$Al heating by $46$ percent, or skip the $273$ K and $773$ K plateaus.
 
 ### The physics in brief
@@ -16,23 +16,26 @@ Melting pore ice absorbs latent heat $L_f = 3.3355 \times 10^5$ J/kg and holds t
 Above $T_{melt} + \Delta T_{ice}$, liquid water reacts exothermically with dry silicate to form serpentine ([Wakita and Sekiya, 2011](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport); [Kimura et al., 2026](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport)), calibrated here to $\Delta H_{WD} = 57552$ J/mol of $\text{H}_2\text{O}$.
 Continued $^{26}$Al decay later warms the core to the pressure-dependent serpentine breakdown boundary ([Ulmer and Trommsdorff, 1995](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport)), calibrated here to $T_{eq}(P_f) \approx 773$ K at pore pressure $P_f$ in Pa ([Wakita and Sekiya, 2011](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport)).
 Endothermic dehydration absorbs $\Delta H_{WD}$ per mole of released water and buffers the core near $773$ K before dry rock warms further.
+The case of the heated rock body with vents takes the default reaction values of the code instead, which give $T_{eq}(0) = (40000\;\text{J/mol})/(60\;\text{J/(mol K)}) \approx 667$ K without pore pressure.
+At this temperature half of the rock is hydrated in equilibrium; the breakdown starts some K below it and ends some K above it.
 
 ### How the page is laid out
 
-The page presents 6 validation cases, the shared model limits, and the full CI record:
+The page presents 7 validation cases, the shared model limits, and the full CI record:
 
 - Thermal plateaus and reaction shells in a $50$ km planetesimal, against a 1-D model (`Nx = 65` CI case).
 - A finer grid (`Nx = 129`) and water-limited alteration (`ice_hydration_suite` record).
 - Runs with one wrong setting.
 - Parcel and short-step checks: $273$ K plateau, reaction kinetics, hydration jump, $773$ K plateau, and cycle balance.
 - Constitutive parity and literal guards of the 1-D model.
+- The water budget of a heated rock body with vents.
 - The 1-D model over planetesimal radius and formation time (4-by-4 table).
 - What the model leaves out.
 - All recorded values.
 
 ## Terms on this page
 
-- Pore fraction $\phi$, dimensionless: the volume fraction of rock occupied by ice or liquid water (`porosity.model = :none` turns off mechanical compaction so only reactions change $\phi$).
+- Pore fraction $\phi$, dimensionless: the volume fraction of rock occupied by ice or liquid water (`porosity.model = :none` turns off sintering, and the low permeability of the 50 km runs leaves reactions as the main change of $\phi$).
 - Serpentine and wet silicate fraction $X_W$, dimensionless: serpentine is the hydrous silicate product, and $X_W$ is its molar fraction in the solid ($0$ dry, $1$ pure serpentine).
 - Stoichiometric porosity $\phi_{stoich}$, dimensionless: the initial pore fraction `0.331288` where $1$ mole of $\text{H}_2\text{O}$ matches $1$ mole of dry silicate ($V_{\text{H}_2\text{O}} / (V_D^s + V_{\text{H}_2\text{O}})$).
 - Anhydrous silicate volume ratio $f_{D,vol}(X_W)$, dimensionless: the ratio $V_D^s / ((1 - X_W) V_D^s + X_W V_W^s)$ (`0.68504` at $X_W = 1$) that scales $^{26}$Al power ([Kimura et al., 2026](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport)).
@@ -115,7 +118,7 @@ A pass means the orange diamonds step down at the solid blue fronts within `1.25
 
 **Known limit.**
 The `0.25` km unmelted crust (`49.59` to `49.85` km) is thinner than one `1875` m cell at `Nx = 65`, though fixed outer P-nodes keep near-surface markers frozen ($X_W = 0$).
-Stoichiometric 3-D water inventory drifts by $1.1 \times 10^{-4}$ to $1.9 \times 10^{-4}$ in the recorded runs (`<= 2.5e-4`), consistent with the $10^{-4}$ composition clamp checked in Case 5.
+Stoichiometric 3-D water inventory drifts by $2.6 \times 10^{-6}$ to $5.1 \times 10^{-6}$ in the recorded runs (`<= 2.5e-4`).
 Because step $210$ has already finished interior ice melting, active-band ice enthalpy balance is checked in Case 4.
 
 !!! details "Test details"
@@ -146,7 +149,7 @@ CI checks `benchmarks/records/ice_hydration_suite.toml` against `suite_config_sh
 - water-limited case (`arrhenius_r50_t1.35_phi0.20`) at `Nx = 65` ($\Delta x = 1875$ m);
 - water-limited case at `Nx = 129` ($\Delta x = 937.5$ m).
 
-Tests verify that doubling `Nx` from `65` to `129` cuts $T_c$, trajectory L2, plateau, and $r_{dry}$ errors on both cases (`0.25` versus `0.61` K and `30.6` versus `499.3` m on the water-limited case).
+Tests verify that doubling `Nx` from `65` to `129` cuts $T_c$, trajectory L2, and $r_{dry}$ errors on both cases (`0.31` versus `0.66` K and `30.6` versus `499.3` m on the water-limited case), and the plateau errors on the water-rich case.
 CI also runs the water-limited case live at `Nx = 25`, checking $T_c$ within `10.0` K of 1-D and peak $X_W$ in $[0.48, 0.52]$.
 Because $\Delta t = 6000$ yr exceeds the [Bland and Travis (2017)](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport) timescale above $279$ K, this suite tests the water-limited stoichiometric ceiling, while Case 4 tests short-step kinetic rates directly.
 
@@ -158,32 +161,32 @@ At $\phi_0 = 0.20$, hydration stops at $X_{W,max} = 0.5044$, giving a $+186$ K j
 Initial ice-to-rock ratio sets whether alteration exhausts pore water early or converts all dry silicate into serpentine ([Grimm and McSween, 1989](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport); [Bland and Travis, 2017](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport)).
 
 **How to read the plot.**
-In panel (a) above, `Nx = 65` crosses $279$ K one step before 1-D (`0.0229` relative L2 error), whereas `Nx = 129` crosses on the same step (`1.15e-4` relative L2 error, maximum difference `0.25` K).
+In panel (a) above, `Nx = 65` crosses $279$ K one step before 1-D (`0.0229` relative L2 error), whereas `Nx = 129` crosses on the same step (`1.61e-4` relative L2 error, maximum difference `0.32` K).
 In panel (b), the $\phi_0 = 0.20$ mantle shelf follows the horizontal dotted line at $X_W = 0.5044$.
 
 ```@raw html
 <!-- VALIDATION_RECORD_START: ice_hydration_suite -->
 ```
 
-**Validation record**: `benchmarks/records/ice_hydration_suite.toml` (Source commit `1fc3ad42`, config SHA-256 `d130b3c7cb0e`)
+**Validation record**: `benchmarks/records/ice_hydration_suite.toml` (Source commit `9f6adcd2`, config SHA-256 `2815445cb778`)
 
 | Case | Metric | Grid `Nx` | Measured | Reference | Tolerance | Units | Status |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| `hydrous_r50_t1.15_phi0.35` | Median final temperature of rock markers in the centre bin against the 1-D reference (Nx=129) | 129 | `8.7506e+02` | `8.7446e+02` | `atol=4.00e+00, rtol=0.00e+00` | K | **PASS** |
-| `hydrous_r50_t1.15_phi0.35` | Relative L2 error of the telemetry peak temperature rise above 170 K over all steps (Nx=129) | 129 | `3.5752e-02` | `0.0000e+00` | `<= 4.50e-02` | dimensionless | **PASS** |
+| `hydrous_r50_t1.15_phi0.35` | Median final temperature of rock markers in the centre bin against the 1-D reference (Nx=129) | 129 | `8.7511e+02` | `8.7446e+02` | `atol=4.00e+00, rtol=0.00e+00` | K | **PASS** |
+| `hydrous_r50_t1.15_phi0.35` | Relative L2 error of the telemetry peak temperature rise above 170 K over all steps (Nx=129) | 129 | `3.5758e-02` | `0.0000e+00` | `<= 4.50e-02` | dimensionless | **PASS** |
 | `hydrous_r50_t1.15_phi0.35` | Duration spent on the 273 K pore-ice fusion plateau against the 1-D reference (Nx=129) | 129 | `4.2000e+04` | `4.8000e+04` | `atol=1.20e+04, rtol=0.00e+00` | yr | **PASS** |
 | `hydrous_r50_t1.15_phi0.35` | Duration spent on the 773 K univariant serpentine dehydration plateau against 1-D (Nx=129) | 129 | `5.5200e+05` | `5.5800e+05` | `atol=4.80e+04, rtol=0.00e+00` | yr | **PASS** |
 | `hydrous_r50_t1.15_phi0.35` | Radius of the inner dehydrated core (T > 760 K, X_W < 0.25) against 1-D (Nx=129) | 129 | `4.1719e+04` | `4.1812e+04` | `atol=1.17e+03, rtol=0.00e+00` | m | **PASS** |
 | `hydrous_r50_t1.15_phi0.35` | Outer radius of the hydrated serpentine mantle (X_W > 0.25) against 1-D (Nx=129) | 129 | `4.9609e+04` | `4.9594e+04` | `atol=1.17e+03, rtol=0.00e+00` | m | **PASS** |
-| `hydrous_r50_t1.15_phi0.35` | Relative stoichiometric 3-D H2O inventory drift under constant marker mass (Nx=129) | 129 | `1.0575e-04` | `0.0000e+00` | `<= 2.50e-04` | dimensionless | **PASS** |
-| `arrhenius_r50_t1.35_phi0.20` | Median final centre temperature of the water-limited pseudo-Arrhenius kinetic case against 1-D (Nx=65) | 65 | `9.2216e+02` | `9.2155e+02` | `atol=6.00e+00, rtol=0.00e+00` | K | **PASS** |
-| `arrhenius_r50_t1.35_phi0.20` | Relative L2 error of telemetry peak temperature rise on the water-limited kinetic case (Nx=65) | 65 | `2.2913e-02` | `0.0000e+00` | `<= 3.50e-02` | dimensionless | **PASS** |
+| `hydrous_r50_t1.15_phi0.35` | Relative stoichiometric 3-D H2O inventory drift under constant marker mass (Nx=129) | 129 | `2.9381e-06` | `0.0000e+00` | `<= 2.50e-04` | dimensionless | **PASS** |
+| `arrhenius_r50_t1.35_phi0.20` | Median final centre temperature of the water-limited pseudo-Arrhenius kinetic case against 1-D (Nx=65) | 65 | `9.2222e+02` | `9.2155e+02` | `atol=6.00e+00, rtol=0.00e+00` | K | **PASS** |
+| `arrhenius_r50_t1.35_phi0.20` | Relative L2 error of telemetry peak temperature rise on the water-limited kinetic case (Nx=65) | 65 | `2.2914e-02` | `0.0000e+00` | `<= 3.50e-02` | dimensionless | **PASS** |
 | `arrhenius_r50_t1.35_phi0.20` | Inner dehydrated core radius of the water-limited pseudo-Arrhenius kinetic case against 1-D (Nx=65) | 65 | `4.1250e+04` | `4.1749e+04` | `atol=2.34e+03, rtol=0.00e+00` | m | **PASS** |
-| `arrhenius_r50_t1.35_phi0.20` | Relative stoichiometric 3-D H2O drift on the water-limited pseudo-Arrhenius kinetic case (Nx=65) | 65 | `1.8949e-04` | `0.0000e+00` | `<= 2.50e-04` | dimensionless | **PASS** |
-| `arrhenius_r50_t1.35_phi0.20` | Median final centre temperature of the water-limited pseudo-Arrhenius kinetic case against 1-D (Nx=129) | 129 | `9.2180e+02` | `9.2155e+02` | `atol=4.00e+00, rtol=0.00e+00` | K | **PASS** |
-| `arrhenius_r50_t1.35_phi0.20` | Relative L2 error of telemetry peak temperature rise on the water-limited kinetic case (Nx=129) | 129 | `1.1533e-04` | `0.0000e+00` | `<= 5.00e-03` | dimensionless | **PASS** |
+| `arrhenius_r50_t1.35_phi0.20` | Relative stoichiometric 3-D H2O drift on the water-limited pseudo-Arrhenius kinetic case (Nx=65) | 65 | `4.2769e-06` | `0.0000e+00` | `<= 2.50e-04` | dimensionless | **PASS** |
+| `arrhenius_r50_t1.35_phi0.20` | Median final centre temperature of the water-limited pseudo-Arrhenius kinetic case against 1-D (Nx=129) | 129 | `9.2186e+02` | `9.2155e+02` | `atol=4.00e+00, rtol=0.00e+00` | K | **PASS** |
+| `arrhenius_r50_t1.35_phi0.20` | Relative L2 error of telemetry peak temperature rise on the water-limited kinetic case (Nx=129) | 129 | `1.6095e-04` | `0.0000e+00` | `<= 5.00e-03` | dimensionless | **PASS** |
 | `arrhenius_r50_t1.35_phi0.20` | Inner dehydrated core radius of the water-limited pseudo-Arrhenius kinetic case against 1-D (Nx=129) | 129 | `4.1719e+04` | `4.1749e+04` | `atol=1.17e+03, rtol=0.00e+00` | m | **PASS** |
-| `arrhenius_r50_t1.35_phi0.20` | Relative stoichiometric 3-D H2O drift on the water-limited pseudo-Arrhenius kinetic case (Nx=129) | 129 | `1.8005e-04` | `0.0000e+00` | `<= 2.50e-04` | dimensionless | **PASS** |
+| `arrhenius_r50_t1.35_phi0.20` | Relative stoichiometric 3-D H2O drift on the water-limited pseudo-Arrhenius kinetic case (Nx=129) | 129 | `5.1265e-06` | `0.0000e+00` | `<= 2.50e-04` | dimensionless | **PASS** |
 
 ```@raw html
 <!-- VALIDATION_RECORD_END: ice_hydration_suite -->
@@ -229,7 +232,7 @@ On the $12$ km body, 3-D spherical `Erebus.jl` (`802.5` K) matches the 1-D spher
 Each control isolates one mechanism needed to model thermal and volatile evolution in icy planetesimals ([Wakita and Sekiya, 2011](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport); [Kimura et al., 2026](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport)).
 
 **How to read the plot.**
-The red dash-dot curve in panel (a) shows `dehydration_active = false` at `Nx = 65`, passing $773$ K without a plateau to `1203.4` K.
+The red dash-dot curve in panel (a) shows `dehydration_active = false` at `Nx = 65`, passing $773$ K without a plateau to `1203.5` K.
 The test checks the same setting at `Nx = 25` (`1204.0` K), and the other five controls compare scalar shifts without a separate curve.
 
 !!! details "Test details"
@@ -298,12 +301,12 @@ Pointwise parity against `Erebus.jl` and domain-error contracts are checked for:
 - `ktotal_bruggeman_1d` against `Erebus.ktotal` (`2.6200` W/(m K) at $\phi = 0.35$, between harmonic `2.5532` and arithmetic `2.65` W/(m K));
 - `radiogenic_heating_1d` against `Erebus.radiogenic_heating!` at $X_W \in \{0.0, 0.50, 0.9999\}$, plus the `1.45977` unscaled-to-scaled ratio;
 - `reaction_timescale_1d` against `Erebus.compute_Δtreaction` for `mode = 2` at $T \in \{280, 320, 370\}$ K;
-- `dehydration_equilibrium_T_1d`, `max_wet_fraction_1d`, and `reaction_step_cell_1d` against `Erebus._dehydration_equilibrium_temperature`, `Erebus.compute_gibbs_free_energy`, and `Erebus.perform_thermochemical_reaction!` (both for $X_{W,0} \in \{10^{-4}, 0.05, 0.95\}$ and at $X_{W,0} = 0.0$);
+- `dehydration_equilibrium_T_1d`, `max_wet_fraction_1d`, and `reaction_step_cell_1d` against `Erebus._dehydration_equilibrium_temperature`, `Erebus.compute_gibbs_free_energy`, and `Erebus.perform_thermochemical_reaction!` (for $X_{W,0} \in \{0, 10^{-4}, 0.05, 0.95\}$);
 - `check_reference_literals_match_config` rejecting perturbed $L_f$, $\rho_{ice}$, $\Delta H_{WD}$, $\Delta T_{ice}$, $\Delta T_{dehyd}$, or $\Delta t_r$.
 
 **How we know the right answer.**
 Conductivity, $^{26}$Al decay, and kinetic laws are coded from published formulas, while `reaction_step_cell_1d` ports `Erebus.jl`'s discrete marker kernel.
-For $X_{W,0} \in [10^{-4}, 1 - 10^{-4}]$ the two match to `1e-12`, whereas at $X_{W,0} = 0$ `Erebus.jl` clamps step-start composition to `1e-4` and shifts $X_{W,1}$ by `1.2e-4` at $\phi_0 = 0.20$.
+For each start composition, dry rock ($X_{W,0} = 0$) included, the two match to `1e-12`.
 
 **Why it matters.**
 Verifying exact constitutive parity ensures that 2-D versus 1-D residuals measure only spatial discretisation, spherical geometry, and Stokes-Darcy coupling.
@@ -313,9 +316,82 @@ No separate figure is drawn because this case checks pointwise function parity a
 
 !!! details "Test details"
     - Reference: `Erebus.ktotal`, `Erebus.radiogenic_heating!`, `Erebus.compute_Δtreaction`, `Erebus.compute_gibbs_free_energy`, `Erebus.perform_thermochemical_reaction!`, and `check_reference_literals_match_config`.
-    - Tolerance: `rtol = 1e-12` to `1e-14` on interior constitutive parity, `atol = 2.0e-4` at $X_{W,0} = 0$, and `DomainError` or `ArgumentError` on invalid inputs.
+    - Tolerance: `rtol = 1e-12` to `1e-14` on constitutive parity, and `DomainError` or `ArgumentError` on invalid inputs.
     - Test id: testset "1-D reference constitutive laws, literal guards and domain contracts" in `test/test_validation_ice_hydration.jl`.
     - Command: `julia --project=. -e 'using Test; include("test/test_validation_ice_hydration.jl")'`.
+
+---
+
+## Water budget of a heated rock body
+
+**Why this check exists.**
+This check fails if the code counts the water of a reaction 2 times, or not at all.
+It also fails if the vent counter differs from the water that leaves the pores by more than $0.5$ percent of the water at the start.
+
+**What it tests.**
+A rock body of $7$ km radius starts at $655$ K, with almost all of its rock hydrated ($X_W = 0.95$) and with nearly closed pores ($\phi = 0.01$).
+Strong $^{26}$Al heating takes the body past $667$ K, the middle of the temperature range in which serpentine breaks down without pore pressure.
+The freed water fills the pores, flows through the rock and leaves through the vents at the surface.
+After each step we sum the bound water, the pore water and the vented water.
+
+This case has its own parameters:
+
+| Parameter | Value |
+| :--- | :--- |
+| Body radius, box side, nodes per side | $7$ km, $20$ km, $9$ |
+| Start temperature, $X_W$, $\phi$ | $655$ K, $0.95$, $0.01$ |
+| Initial ratio $^{26}\text{Al}/^{27}\text{Al}$, start time | $2 \times 10^{-4}$, $0.5$ Myr |
+| Rock permeability at the reference porosity | $10^{-12}$ m$^2$ |
+| Reaction time in both directions | $10^{12}$ s |
+| Reaction values | default: $\Delta H_{WD} = 40$ kJ/mol, $\Delta S_{WD} = 60$ J/(mol K) |
+| Time step, number of steps | at most $1000$ yr, $150$ |
+
+The case also has 13 short runs with closed and with connected cells: hydration, dehydration, an incompressible body, planar flow and vents.
+Other tests in the same file check where the water goes: a flux through 1 cell face must move the water by 1 cell in the direction of the flux.
+
+**How we know the right answer.**
+Water is conserved.
+No water enters the body, so the sum of the 3 parts must stay at its value at the start, and this law needs no model solution.
+The check reads each saved output and counts the water from the amount of rock, $X_W$ and $\phi$ of each marker.
+It does not use the water budget that the run writes to its telemetry file.
+
+**Why it matters.**
+The pore water sets how much water a planetesimal loses to space, and how much heat the flow carries.
+A run that makes or loses water at each reaction step gives a wrong water content for the whole body.
+
+```@raw html
+<div class="validation-fig-light">
+```
+![Bound, pore and vented water of the heated rock body against time, and the error of their sum for each step.](../assets/validation_water_budget_light.svg)
+```@raw html
+</div>
+<div class="validation-fig-dark">
+```
+![Bound, pore and vented water of the heated rock body against time, and the error of their sum for each step.](../assets/validation_water_budget_dark.svg)
+```@raw html
+</div>
+```
+
+**How to read the plot.**
+Panel (a) shows the water in percent of the water at the start, against the time in kyr.
+The blue line is bound water, the dashed green line is pore water, and the orange line is vented water.
+The black line (light grey in the dark version) is their sum.
+It must stay flat.
+Panel (b) shows the absolute error of the sum at each step, relative to the start, on a logarithmic axis where a dot at the lowest level stands for $0$.
+A pass means that all dots lie below the dashed orange line at $0.5$ percent.
+The dots lie near $10^{-15}$, which is the rounding error of the computer.
+
+**Known limit.**
+The check counts pore water at $1000$ kg/m$^3$, as the code does, so it cannot test the density of the water.
+It does not test how fast the water leaves: the porosity of a vent cell limits the water that can leave in 1 step.
+A sum over the whole body also cannot show where the water is, so this case does not see water that moves to the wrong marker.
+
+!!! details "Test details"
+    - Reference: the water at the start, from `water_budget_of_outputs` in `benchmarks/validation_water_budget.jl`.
+    - Tolerance: `5.0e-3` for the heated body, and `1.0e-10` for the 13 short runs.
+    - The heated body must also complete all $150$ steps, free more than $90$ percent of its bound water, and vent between $5$ and $100$ percent of the water at the start.
+    - Test id: testset "Water budget of a rock body" in `test/test_water_budget.jl`.
+    - Command: `julia --project=. -e 'using Test; include("test/test_water_budget.jl")'`.
 
 ---
 
@@ -359,7 +435,7 @@ At $t_{form} \le 1.15$ Myr, bodies of $R_p \ge 30$ km dehydrate inner cores of `
 
 ## What the model leaves out
 
-These simplifications apply to both `Erebus.jl` and `solve_hydrous_sphere` in the cases above:
+These simplifications apply to both `Erebus.jl` and `solve_hydrous_sphere` in the cases against the 1-D model:
 
 - Buoyancy-driven hydrothermal convection (`thermal_buoyancy = false`, `hydrothermal.active = false`) and overpressure fluid expulsion (`fluid_overpressure_coupling = false`, $k_{\phi,0} = 10^{-18}$ m$^2$) are off; see [Hydrothermal Convection & Spherical Cell Flow](hydrothermal_flow.md) and [Ice, Hydration & Hydrothermal Flow](../explanations/hydration_and_hydrothermal.md).
 - Cold surface venting and lid hydrofracture (`venting.active = false`, `hydrofracture = false`) are off so total water stays inside the body; see [Volatile Solubility & Cold Venting](../explanations/degassing_and_venting.md#Cold-Surface-Venting-and-Cryogenic-Sealing) and unit checks in `test/test_venting_darcy_sink.jl` and `test/test_hydrofracture_venting.jl`.
@@ -375,18 +451,18 @@ These simplifications apply to both `Erebus.jl` and `solve_hydrous_sphere` in th
 <!-- VALIDATION_RECORD_START: ice_hydration -->
 ```
 
-**Validation record**: `benchmarks/records/ice_hydration.toml` (Source commit `1fc3ad42`, config SHA-256 `e0ca03e7cef2`)
+**Validation record**: `benchmarks/records/ice_hydration.toml` (Source commit `2b06eaa7`, config SHA-256 `15d6a74c848c`)
 
 | Case | Metric | Grid `Nx` | Measured | Reference | Tolerance | Units | Status |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| `hydrous_r50_t1.15_phi0.35` | Median final temperature of rock markers in the centre bin against the 1-D reference (Nx=65) | 65 | `8.7558e+02` | `8.7446e+02` | `atol=6.00e+00, rtol=0.00e+00` | K | **PASS** |
-| `hydrous_r50_t1.15_phi0.35` | Relative L2 error of the telemetry peak temperature rise above 170 K over all steps (Nx=65) | 65 | `5.1175e-02` | `0.0000e+00` | `<= 5.80e-02` | dimensionless | **PASS** |
+| `hydrous_r50_t1.15_phi0.35` | Median final temperature of rock markers in the centre bin against the 1-D reference (Nx=65) | 65 | `8.7562e+02` | `8.7446e+02` | `atol=6.00e+00, rtol=0.00e+00` | K | **PASS** |
+| `hydrous_r50_t1.15_phi0.35` | Relative L2 error of the telemetry peak temperature rise above 170 K over all steps (Nx=65) | 65 | `5.1184e-02` | `0.0000e+00` | `<= 5.80e-02` | dimensionless | **PASS** |
 | `hydrous_r50_t1.15_phi0.35` | Duration spent on the 273 K pore-ice fusion plateau against the 1-D reference (Nx=65) | 65 | `3.6000e+04` | `4.8000e+04` | `atol=1.80e+04, rtol=0.00e+00` | yr | **PASS** |
 | `hydrous_r50_t1.15_phi0.35` | Duration spent on the 773 K univariant serpentine dehydration plateau against 1-D (Nx=65) | 65 | `5.1000e+05` | `5.5800e+05` | `atol=6.00e+04, rtol=0.00e+00` | yr | **PASS** |
 | `hydrous_r50_t1.15_phi0.35` | Radius of the inner dehydrated core (T > 760 K, X_W < 0.25) against 1-D (Nx=65) | 65 | `4.1250e+04` | `4.1812e+04` | `atol=2.34e+03, rtol=0.00e+00` | m | **PASS** |
 | `hydrous_r50_t1.15_phi0.35` | Outer radius of the hydrated serpentine mantle (X_W > 0.25) against 1-D (Nx=65) | 65 | `4.9375e+04` | `4.9594e+04` | `atol=2.34e+03, rtol=0.00e+00` | m | **PASS** |
-| `hydrous_r50_t1.15_phi0.35` | Relative stoichiometric 3-D H2O inventory drift under constant marker mass (Nx=65) | 65 | `1.1790e-04` | `0.0000e+00` | `<= 2.50e-04` | dimensionless | **PASS** |
-| `hydrous_r50_t1.15_phi0.35` | Scaled discrete temperature-plus-ice-enthalpy residual of the final thermal step (Nx=65) | 65 | `1.8487e-04` | `0.0000e+00` | `<= 1.00e-03` | dimensionless | **PASS** |
+| `hydrous_r50_t1.15_phi0.35` | Relative stoichiometric 3-D H2O inventory drift under constant marker mass (Nx=65) | 65 | `2.6063e-06` | `0.0000e+00` | `<= 2.50e-04` | dimensionless | **PASS** |
+| `hydrous_r50_t1.15_phi0.35` | Scaled discrete temperature-plus-ice-enthalpy residual of the final thermal step (Nx=65) | 65 | `1.8476e-04` | `0.0000e+00` | `<= 1.00e-03` | dimensionless | **PASS** |
 | `hydrous_r50_t1.15_phi0.35` | Relative cumulative temperature-plus-ice-enthalpy residual of the 1-D spherical reference | 1D | `1.8264e-06` | `0.0000e+00` | `<= 2.00e-03` | dimensionless | **PASS** |
 
 ```@raw html

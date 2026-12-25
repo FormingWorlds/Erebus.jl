@@ -38,7 +38,7 @@ function _telemetry_header()
             "phi_max",
             "phi_mean",
             "M_outgassed_total",
-            "M_vent_H2O",
+            "M_vent_H2O_dissolved",
             "M_atm",
             "M_escaped",
             "F_melt_max",
@@ -46,6 +46,10 @@ function _telemetry_header()
             "dt_aphimax_max",
             "n_flips_last",
             "n_flips_total",
+            "M_vent_H2O_pore",
+            "water_budget_error",
+            "M_H2O_cutoff",
+            "M_H2O_to_air",
             "n_joint_solves",
             "n_joint_failed",
             "n_joint_unstable",
@@ -63,7 +67,8 @@ end
     _extend_telemetry_columns!(filepath, header) -> Bool
 
 Give a telemetry file whose header is the first part of `header` the missing columns, with
-empty values in the rows that it holds. Any other file stays as it is.
+empty values at the end of each row that is shorter. The name `M_vent_H2O` in an old header stands for
+`M_vent_H2O_dissolved`. Any other file stays as it is.
 
 # Arguments
 - `filepath`: existing telemetry file
@@ -73,14 +78,14 @@ empty values in the rows that it holds. Any other file stays as it is.
 - `Bool`: `true` if the file was rewritten
 """
 function _extend_telemetry_columns!(filepath::AbstractString, header::String)::Bool
-    old = readline(filepath)
+    old = replace(readline(filepath), ",M_vent_H2O," => ",M_vent_H2O_dissolved,")
     startswith(header, old * ",") || return false
-    padding = ","^(count(==(','), header) - count(==(','), old))
+    n_commas = count(==(','), header)
     partial = tempname(dirname(abspath(filepath)))
     open(partial, "w") do io
         println(io, header)
         for line in Iterators.drop(eachline(filepath), 1)
-            println(io, line, padding)
+            println(io, line, ","^max(0, n_commas - count(==(','), line)))
         end
     end
     mv(partial, filepath; force=true)
@@ -113,9 +118,11 @@ end
     stream_telemetry_row!(io, step, time_Ma, dt_yr, rplanet, rcore, T_peak, T_mean,
                           phi_max, phi_mean, M_outgassed, M_vent_H2O, M_atm, M_escaped,
                           F_melt_max, F_melt_mean, dt_aphimax_max, n_flips_last,
-                          n_flips_total; joint)
+                          n_flips_total; M_vent_pore, water_budget, joint)
 
-Stream a single row of scalar diagnostic telemetry to the given IO stream. `joint` is the
+Stream a single row of scalar diagnostic telemetry to the given IO stream. `M_vent_H2O` is
+the vented water that was dissolved in the rock, `M_vent_pore` the vented pore water [kg],
+`water_budget` the water sums of the rock ([`zero_water_budget`](@ref)), and `joint` the
 summary of the joint solves since the last row ([`_joint_solve_summary`](@ref)).
 """
 function stream_telemetry_row!(
@@ -138,6 +145,8 @@ function stream_telemetry_row!(
     dt_aphimax_max::Real=0.0,
     n_flips_last::Integer=0,
     n_flips_total::Integer=0;
+    M_vent_pore::Real=0.0,
+    water_budget::NamedTuple=zero_water_budget(),
     joint::NamedTuple=_joint_solve_summary(JointSolveRecord[]),
 )
     println(
@@ -178,6 +187,14 @@ function stream_telemetry_row!(
             n_flips_last,
             ",",
             n_flips_total,
+            ",",
+            M_vent_pore,
+            ",",
+            water_budget_error(water_budget),
+            ",",
+            water_budget.cutoff,
+            ",",
+            water_budget.to_air,
             ",",
             joint.n_solves,
             ",",
@@ -1271,6 +1288,36 @@ function _missing_s33_array(path, name, like, cfg::SimulationConfig)
 end
 
 """
+    _restore_core_markers(path, data, cfg) -> CoreGroup
+
+Read the core marker arrays of a checkpoint. A file without `n_rock_m` gives 0 for each amount
+of rock, which `fill_rock_amounts!` replaces by the amount at the present porosity.
+
+# Arguments
+- `path`: checkpoint file path, used in the error message
+- `data`: checkpoint dictionary
+- `cfg`: effective `SimulationConfig`
+
+# Returns
+- `CoreGroup`
+
+# Throws
+- `CheckpointError`: if another core array is missing
+"""
+function _restore_core_markers(path, data, cfg::SimulationConfig)
+    arrays = map(fieldnames(CoreGroup)) do fn
+        name = string(fn)
+        haskey(data, name) && return data[name]
+        fn === :s33m && return _missing_s33_array(path, name, data["xm"], cfg)
+        fn === :n_rock_m && return zeros(length(data["xm"]))
+        return throw(
+            CheckpointError("Missing required core marker array in checkpoint: '$name'")
+        )
+    end
+    return CoreGroup(arrays...)
+end
+
+"""
 Restore `AtmosphereState` from a checkpoint dictionary, falling back to `atm_*` flat keys when `atm_state` is absent or reconstructed.
 
 $(SIGNATURES)
@@ -1571,19 +1618,7 @@ function load_simulation_state(
     end
     grids = GridArrays(grid_vals...)
 
-    core_vals = Any[]
-    for fn in fieldnames(CoreGroup)
-        sfn = string(fn)
-        if fn === :s33m && !haskey(data, sfn)
-            push!(core_vals, _missing_s33_array(path, sfn, data["xm"], effective_cfg))
-            continue
-        end
-        haskey(data, sfn) || throw(
-            CheckpointError("Missing required core marker array in checkpoint: '$sfn'")
-        )
-        push!(core_vals, data[sfn])
-    end
-    core = CoreGroup(core_vals...)
+    core = _restore_core_markers(path, data, effective_cfg)
 
     markers = restore_checkpoint_markers(data, core, effective_cfg)
 
@@ -1614,8 +1649,16 @@ function load_simulation_state(
                 get(data, "regional_mineral_modes", nothing),
                 zero_fixed_surface_counts(),
                 Int(get(data, "stokes_skips_total", 0)),
+                zero_water_budget(),
             )
         end
+    haskey(data, "n_rock_m") || fill_rock_amounts!(
+        core,
+        coords;
+        spherical_flow=effective_cfg.geometry.spherical_flow,
+        xcenter=accumulators.xcenter,
+        ycenter=accumulators.ycenter,
+    )
 
     atm = _restore_atmosphere_state(data)
 

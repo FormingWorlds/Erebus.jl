@@ -385,6 +385,13 @@ function setup_simulation_markers_and_state(
             core, cfg, marknum, xcenter_val, ycenter_val, rplanet_val
         )
         init_dry_porosity_markers!(markers, cfg, xcenter_val, ycenter_val)
+        fill_rock_amounts!(
+            core,
+            coords;
+            spherical_flow=cfg.geometry.spherical_flow,
+            xcenter=xcenter_val,
+            ycenter=ycenter_val,
+        )
 
         M_atm_species =
             if cfg.escape.multi_species || cfg.atmosphere.active || cfg.escape.active
@@ -422,6 +429,7 @@ function setup_simulation_markers_and_state(
             nothing,
             zero_fixed_surface_counts(),
             0,
+            zero_water_budget(),
         )
 
         state = SimulationState(

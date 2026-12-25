@@ -1283,9 +1283,9 @@ Random.seed!(42)
 
         # Exact mass conservation: volatile loss equals pore volume gain via rho_s / rho_f
         w_lost = (2.0 * marknum - sum(XH2Om)) / 100.0
-        phi_gained = sum(phim)
+        pores_per_solid = sum(phi / (1.0 - phi) for phi in phim)
         @test w_lost > 0.0
-        @test isapprox(phi_gained, w_lost * (3000.0 / 1000.0); rtol=1e-10)
+        @test isapprox(pores_per_solid, w_lost * (3000.0 / 1000.0); rtol=1e-10)
 
         # Standalone exsolve_magma_volatiles! verification
         XH2O_single = [2.0]
@@ -1312,7 +1312,8 @@ Random.seed!(42)
             g_surf=0.2,
         )
         @test dw_single > 0.0
-        @test isapprox(phi_single[1], dw_single * (3000.0 / 1000.0); rtol=1e-10)
+        e_single = phi_single[1] / (1.0 - phi_single[1])
+        @test isapprox(e_single, dw_single * (3000.0 / 1000.0); rtol=1e-10)
     end
 
     @testset "Crustal Magma Sill Ponding & Overpressure Hydrofracture Eruption" begin

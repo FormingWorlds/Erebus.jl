@@ -315,6 +315,8 @@ function advance_step_diagnostics!(
             dt_aphimax_step_max,
             n_flips_last,
             n_flips_step_total;
+            M_vent_pore=state.accumulators.M_vent_total,
+            water_budget=state.accumulators.water_budget,
             joint=_joint_solve_summary(ws.joint.records),
         )
     end

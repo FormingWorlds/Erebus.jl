@@ -35,7 +35,7 @@ using JLD2
             @test length(lines) == 2
 
             header_cols = split(lines[1], ",")
-            @test length(header_cols) == 26
+            @test length(header_cols) == 30
             @test header_cols[1] == "step"
             @test header_cols[2] == "time_Ma"
             @test header_cols[10] == "M_outgassed_total"
@@ -43,7 +43,12 @@ using JLD2
             @test header_cols[16] == "dt_aphimax_max"
             @test header_cols[17] == "n_flips_last"
             @test header_cols[18] == "n_flips_total"
-            @test header_cols[19:26] == [
+            @test header_cols[11] == "M_vent_H2O_dissolved"
+            @test header_cols[19:30] == [
+                "M_vent_H2O_pore",
+                "water_budget_error",
+                "M_H2O_cutoff",
+                "M_H2O_to_air",
                 "n_joint_solves",
                 "n_joint_failed",
                 "n_joint_unstable",
@@ -61,10 +66,11 @@ using JLD2
             @test isapprox(parse(Float64, row_cols[10]), 1.5e15; rtol=1e-6)
             @test parse(Int, row_cols[17]) == 0
             @test parse(Int, row_cols[18]) == 0
-            @test length(row_cols) == 26
-            @test parse.(Int, row_cols[19:23]) == zeros(Int, 5)
-            @test isapprox(parse(Float64, row_cols[24]), 0.0; atol=1.0e-15)
-            @test row_cols[25:26] == ["0", "none"]
+            @test length(row_cols) == 30
+            @test all(isapprox.(parse.(Float64, row_cols[19:22]), 0.0; atol=1.0e-15))
+            @test parse.(Int, row_cols[23:27]) == zeros(Int, 5)
+            @test isapprox(parse(Float64, row_cols[28]), 0.0; atol=1.0e-15)
+            @test row_cols[29:30] == ["0", "none"]
 
             # Test append=true on existing file
             io_append = init_telemetry(tmpdir, "test_telemetry.csv"; append=true)
@@ -93,6 +99,16 @@ using JLD2
         end
     end
 
+    @testset "Water budget in the telemetry row" begin
+        # 10 kg at the start, 2 kg of supply, 3 kg vented, 0.5 kg to air, 0.1 kg cut off
+        wb = (; start=10.0, now=8.6, supplied=2.0, vented=3.0, to_air=0.5, cutoff=0.1)
+        io = IOBuffer()
+        stream_telemetry_row!(io, 1, zeros(14)...; M_vent_pore=3.0, water_budget=wb)
+        cols = parse.(Float64, split(String(take!(io)), ",")[19:22])
+        @test isapprox(cols, [3.0, (0.1 - 0.5) / 12.0, 0.1, 0.5]; rtol=1.0e-12)
+        @test isapprox(cols[2], Erebus.water_budget_error(wb); rtol=1.0e-12)
+    end
+
     @testset "Restart into the telemetry file of a run with fewer columns" begin
         mktempdir() do tmpdir
             path = joinpath(tmpdir, "telemetry.csv")
@@ -112,12 +128,21 @@ using JLD2
             close(io)
             lines = readlines(path)
             @test lines[1] == header
-            @test all(l -> count(==(','), l) == 25, lines)
+            @test all(l -> count(==(','), l) == 29, lines)
             # Values of the old rows stay, and the new columns are empty there
-            @test lines[2:4] == rows .* ","^8
+            @test lines[2:4] == rows .* ","^12
             @test length(lines) == 5 && startswith(lines[5], "4,")
             @test read(other, String) == "other data"
             @test length(readdir(tmpdir)) == 2
+
+            # Rows of a later version below a shorter header have more columns than it
+            fewer = join(split(short, ",")[1:16], ",")
+            mixed = [join(1:16, ","), rows[2], rows[3] * ",7.0"]
+            write(path, join([fewer; mixed], "\n") * "\n")
+            close(init_telemetry(tmpdir; append=true))
+            lines = readlines(path)
+            @test lines[1] == header && length(lines) == 4
+            @test lines[2:4] == mixed .* [","^14, ","^12, ","^11]
 
             # A file without content gets the header
             write(path, "")

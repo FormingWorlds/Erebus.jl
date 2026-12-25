@@ -483,6 +483,42 @@ function setup_marker_accretion_properties(
 end
 
 """
+Porosity of a marker that takes up gas.
+
+$(SIGNATURES)
+
+The solid of the marker stays the same, so the gas adds to the void ratio `phi / (1 - phi)`.
+
+# Arguments
+- `phi`: porosity before [-]
+- `gas`: volume of the gas per volume of the solid [-]
+
+# Returns
+- `Float64`: porosity after [-]
+"""
+@inline function porosity_with_gas(phi::Float64, gas::Float64)::Float64
+    pores = phi + gas * (1.0 - phi)
+    return pores / (1.0 - phi + pores)
+end
+
+"""
+Volume of gas per volume of the solid that brings a marker from the porosity `phi` to `phimax`.
+
+$(SIGNATURES)
+
+# Arguments
+- `phi`: porosity of the marker [-]
+- `phimax`: largest porosity, below 1 [-]
+
+# Returns
+- `Float64`: gas volume per volume of the solid [-], 0 from `phimax` on
+"""
+@inline function gas_capacity(phi::Float64, phimax::Float64)::Float64
+    phi < phimax || return 0.0
+    return phimax / (1.0 - phimax) - phi / (1.0 - phi)
+end
+
+"""
 Update volatile concentrations and exsolution porosity for a single marker.
 
 $(SIGNATURES)
@@ -567,17 +603,17 @@ function update_single_marker_volatile_exsolution!(
     if dw_step > 0.0
         rho_s = Float64(rhosolid)
         rho_f = max(Float64(rhofluid), 100.0)
-        dphi_req = dw_step * (rho_s / rho_f)
-        dphi_avail = max(0.0, Float64(phimax) - phim[m])
-        if dphi_req <= dphi_avail
+        gas = dw_step * (rho_s / rho_f)
+        room = gas_capacity(phim[m], Float64(phimax))
+        if gas <= room
             XH2Om[m] = ex.w_H2O_diss * 100.0
             XCm !== nothing && (XCm[m] = ex.C_C_diss_ppm)
             XNm !== nothing && (XNm[m] = ex.C_N_diss_ppm)
             XSm !== nothing && (XSm[m] = ex.C_S_diss_ppm)
-            phim[m] = min(Float64(phimax), phim[m] + dphi_req)
+            phim[m] = min(Float64(phimax), porosity_with_gas(phim[m], gas))
             return dw_step
-        elseif dphi_avail > 0.0
-            f_accom = clamp(dphi_avail / dphi_req, 0.0, 1.0)
+        elseif room > 0.0
+            f_accom = clamp(room / gas, 0.0, 1.0)
             XH2Om[m] = (w_H2O_in - ex.w_H2O_ex * f_accom) * 100.0
             XCm !== nothing && (XCm[m] = C_C_in - ex.w_C_ex * 1.0e6 * f_accom)
             XNm !== nothing && (XNm[m] = C_N_in - ex.w_N_ex * 1.0e6 * f_accom)
@@ -1819,6 +1855,7 @@ function compute_marker_properties!(
     track_depletion::Bool=false,
     F_extract_m=nothing,
     deltaIW_m=nothing,
+    gas_m::Union{Nothing,AbstractVector{Float64}}=nothing,
     xm=nothing,
     ym=nothing,
     coords::GridCoordinates=default_grid_coordinates(),
@@ -1919,8 +1956,8 @@ function compute_marker_properties!(
                 F_melt > 0.0 &&
                 XH2Om !== nothing &&
                 volatiles_cfg !== nothing
-                phi_sil_ex = _marker_silicate_fraction(Xfe_bulk, m)
-                update_single_marker_volatile_exsolution!(
+                rho_sil_ex = rhosolidm_val[1] * _marker_silicate_fraction(Xfe_bulk, m)
+                dw = update_single_marker_volatile_exsolution!(
                     m,
                     F_melt,
                     P_val,
@@ -1931,12 +1968,15 @@ function compute_marker_properties!(
                     nothing,
                     phim,
                     volatiles_cfg;
-                    rhosolid=rhosolidm_val[1] * phi_sil_ex,
+                    rhosolid=rho_sil_ex,
                     rhofluid=rhofluidm_val[tm[m]],
                     phimax=phimax_val,
                     retention_cfg=retention_cfg,
                     delta_IW=deltaIW_m !== nothing ? deltaIW_m[m] : nothing,
                 )
+                if gas_m !== nothing
+                    gas_m[m] = dw * rho_sil_ex / max(rhofluidm_val[tm[m]], 100.0)
+                end
             end
         elseif Fm !== nothing
             Fm[m] = 0.0
@@ -4388,6 +4428,7 @@ $(SIGNATURES)
 	- mdis: minimum distance of marker launch anchor points to nearest marker 
 	- mnum: number of marker nearest to marker launch anchor positions
     - s33m: keyword, marker out-of-plane deviatoric stress τ33 [Pa], copied from the source marker when given (default `nothing`)
+    - n_rock_m: keyword, amount of rock of the markers, shared in equal parts between the source marker and the new one when given (default `nothing`)
 
 # Returns
 
@@ -4452,6 +4493,7 @@ function replenish_markers!(
     porosity_props=nothing,
     hydrothermal_props=nothing,
     water_rock_props=nothing,
+    n_rock_m=nothing,
 )
     Nym_val, Nxm_val = size(mnum)
     @unpack_coords coords xxm yym dxm dym jmin_m jmax_m imin_m imax_m Nxmc Nymc
@@ -4514,6 +4556,10 @@ function replenish_markers!(
                     push!(sxym, sxym[m])
                     if s33m !== nothing
                         push!(s33m, s33m[m])
+                    end
+                    if n_rock_m !== nothing
+                        n_rock_m[m] /= 2
+                        push!(n_rock_m, n_rock_m[m])
                     end
                     push!(etavpm, etavpm[m])
                     push!(phinewm, phinewm[m])
@@ -4677,6 +4723,7 @@ function replenish_markers!(
         XSm=XSm,
         Xfe_H_m=Xfe_H_m,
         Xfe_C_m=Xfe_C_m,
+        n_rock_m=markers.n_rock_m,
         Xfe_N_m=Xfe_N_m,
         Xfe_S_m=Xfe_S_m,
         Xmin_troilite_m=Xmin_troilite_m,
@@ -5453,148 +5500,342 @@ function update_marker_temperature!(
 end # function update_marker_temperature!
 
 """
-Update marker porosity for compaction based on Dln[(1-ϕ)/ϕ]/Dt at P grid.
+Pore volume of a marker.
 
 $(SIGNATURES)
 
-# Details
-
-    - xm: x-coordinates of markers
-    - ym: y-coordinates of markers
-    - tm: marker type
-    - phim: marker porosity
-    - APHI: Dln[(1-ϕ)/ϕ]/Dt at P nodes
-    - dt: computational time step
-    - marknum: total number of markers in use
+# Arguments
+- `n_rock`: amount of rock of the marker [mol of silicate], or per metre of depth [mol/m]
+- `XWsolid`: molar fraction of hydrated silicate [-]
+- `phi`: porosity [-]
 
 # Returns
+- `Float64`: pore volume [m^3], or per metre of depth [m^2]
 
-    - nothing
-# """
-function update_marker_porosity!(
-    xm,
-    ym,
-    tm,
-    phim,
-    APHI,
-    dt,
-    marknum;
-    phimin=phimin,
-    phimax=phimax,
-    coords::GridCoordinates=default_grid_coordinates(),
-)
-    # update porosity for compaction
-    @unpack_coords coords xp yp dx dy jmin_p jmax_p imin_p imax_p
-    @inbounds begin
-        @threads :dynamic for m in 1:1:marknum
-            if tm[m] < 3
-                # rocks
-                i, j, weights = fix_weights(
-                    xm[m],
-                    ym[m],
-                    xp_val,
-                    yp_val,
-                    dx_val,
-                    dy_val,
-                    jmin_p_val,
-                    jmax_p_val,
-                    imin_p_val,
-                    imax_p_val,
-                )
-                # compute Dln[(1-ϕ)/ϕ]/Dt at marker
-                aphim = dot4(grid_vector(i, j, APHI), weights)
-                # update marker porosity
-                phim[m] = max(
-                    phimin, min(phimax, phim[m] / ((1.0-phim[m])*exp(aphim*dt) + phim[m]))
-                )
-            end
-        end
-    end # @inbounds
-    return nothing
-end # function update_marker_porosity!
+# Throws
+- `DomainError`: if `phi` is not in [0, 1)
+"""
+@inline function marker_pore_volume(n_rock::Float64, XWsolid::Float64, phi::Float64)
+    0.0 <= phi < 1.0 || throw(DomainError(phi, "The porosity must be in [0, 1)"))
+    return n_rock * (VDˢ * (1.0 - XWsolid) + VWˢ * XWsolid) * phi / (1.0 - phi)
+end
 
 """
-    sink_vented_marker_porosity!(
-        xm, ym, tm, phim, S_vent_grid, dt, marknum;
-        coords, phimin=1.0e-4, rhofluidcur=1000.0
-    )::Float64
+Give each rock marker without an amount of rock the amount that its present volume holds.
 
-Drain fluid volume and mass from rock markers in surface cells where venting is active.
-Updates marker porosity `phim` by `Δϕ_m = -S_vent * dt`, clamped to `phimin`.
-Returns total mass of vented fluid ΔM_vent [kg] drained during this time step.
+$(SIGNATURES)
+
+The volume is the marker area times the ring length `2r` with spherical flow, or times 1 m of
+depth with planar flow. A marker that has an amount keeps it. A marker at the centre of a sphere
+gets 0, because its ring has no length.
 
 # Arguments
-- `xm`: Marker x-coordinates [m]
-- `ym`: Marker y-coordinates [m]
-- `tm`: Marker material phase type
-- `phim`: Marker porosity array
-- `S_vent_grid`: Surface venting loss rate grid [s⁻¹]
-- `dt`: Time step length [s]
-- `marknum`: Total number of active markers
-- `coords`: GridCoordinates struct
-- `phimin`: Minimum porosity floor
-- `rhofluidcur`: Reference fluid density [kg/m³]
+- `core`: core marker arrays; `n_rock_m` is updated in place
+- `coords`: grid coordinates
+- `spherical_flow`: `geometry.spherical_flow`
+- `xcenter`, `ycenter`: centre of the body [m]
+- `markers`: indices of the markers to fill, all markers by default
 
 # Returns
-- `delta_m_vent`: Total fluid mass vented across surface during time step [kg]
+- `nothing`
 """
-function sink_vented_marker_porosity!(
-    xm::AbstractVector{Float64},
-    ym::AbstractVector{Float64},
-    tm::AbstractVector{Int64},
-    phim::AbstractVector{Float64},
-    S_vent_grid::AbstractMatrix{Float64},
-    dt::Real,
-    marknum::Integer;
-    coords::GridCoordinates,
-    phimin::Real=1.0e-4,
-    rhofluidcur::Real=1000.0,
-)::Float64
-    xp_val = coords.xp
-    yp_val = coords.yp
-    dx_val = coords.dx
-    dy_val = coords.dy
-    jmin_p_val = coords.jmin_p
-    jmax_p_val = coords.jmax_p
-    imin_p_val = coords.imin_p
-    imax_p_val = coords.imax_p
-
-    marknum <= 0 && return 0.0
-    V_marker = marker_area(coords)
-    nthreads = max(Threads.nthreads(), Threads.maxthreadid())
-    thread_mass = zeros(Float64, nthreads)
-
-    @inbounds begin
-        @threads :dynamic for m in 1:marknum
-            if tm[m] < 3
-                i, j, weights = fix_weights(
-                    xm[m],
-                    ym[m],
-                    xp_val,
-                    yp_val,
-                    dx_val,
-                    dy_val,
-                    jmin_p_val,
-                    jmax_p_val,
-                    imin_p_val,
-                    imax_p_val,
-                )
-                s_vent_m = dot4(grid_vector(i, j, S_vent_grid), weights)
-                if s_vent_m > 0.0
-                    dphi = s_vent_m * dt
-                    phi_old = phim[m]
-                    phi_new = max(Float64(phimin), phi_old - dphi)
-                    phim[m] = phi_new
-                    dphi_actual = phi_old - phi_new
-                    if dphi_actual > 0.0
-                        tid = Threads.threadid()
-                        thread_mass[tid] += Float64(rhofluidcur) * dphi_actual * V_marker
-                    end
-                end
-            end
+function fill_rock_amounts!(
+    core::CoreGroup,
+    coords::GridCoordinates;
+    spherical_flow::Bool,
+    xcenter::Real,
+    ycenter::Real,
+    markers=eachindex(core.tm),
+)
+    area = marker_area(coords)
+    @inbounds for m in markers
+        (core.tm[m] < 3 && iszero(core.n_rock_m[m])) || continue
+        depth = if spherical_flow
+            marker_out_of_plane_length(core.xm[m], core.ym[m], xcenter, ycenter)
+        else
+            1.0
         end
+        X = core.XWsolidm[m]
+        core.n_rock_m[m] = (1.0 - core.phim[m]) * area * depth / (VDˢ * (1.0 - X) + VWˢ * X)
     end
-    return sum(thread_mass)
+    return nothing
+end
+
+"""
+Mass of the bound water and the pore water of an amount of rock.
+
+$(SIGNATURES)
+
+# Arguments
+- `n_rock`: amount of rock [mol of silicate], or per metre of depth [mol/m]
+- `XWsolid`: molar fraction of hydrated silicate [-]
+- `phi`: porosity [-]
+
+# Returns
+- `Float64`: water mass [kg], or per metre of depth [kg/m]
+
+# Throws
+- `DomainError`: if `phi` is not in [0, 1)
+"""
+function marker_water_mass(n_rock::Float64, XWsolid::Float64, phi::Float64)::Float64
+    pores = marker_pore_volume(n_rock, XWsolid, phi) / VH₂Oᶠ
+    return (n_rock * XWsolid + pores) * MH₂O
+end
+
+"""
+Mass of the bound water and the pore water of all rock markers.
+
+$(SIGNATURES)
+
+The sum is compensated. A plain sum drifts with the number of markers, and the change of the
+water in 1 step is compared with 1e-10 of this sum.
+
+# Arguments
+- `core`: core marker arrays
+- `XWsolidm`: molar fraction of hydrated silicate of the markers [-]
+- `phim`: porosity of the markers [-]
+
+# Returns
+- `Float64`: water mass [kg], or per metre of depth [kg/m] with planar flow
+"""
+function rock_water_mass(
+    core::CoreGroup, XWsolidm::AbstractVector{Float64}, phim::AbstractVector{Float64}
+)
+    moles = rest = 0.0
+    @inbounds for m in eachindex(core.tm)
+        core.tm[m] < 3 || continue
+        n = core.n_rock_m[m]
+        water = n * XWsolidm[m] + marker_pore_volume(n, XWsolidm[m], phim[m]) / VH₂Oᶠ
+        # Kahan sum: `rest` is the rounding error of the last addition
+        water -= rest
+        total = moles + water
+        rest = (total - moles) - water
+        moles = total
+    end
+    return moles * MH₂O
+end
+
+"""
+Mass of the water that fills the volume of the gas that the markers took up.
+
+$(SIGNATURES)
+
+The pores hold 1 fluid with the density of water, so gas from melt or from organic matter
+counts with its pore volume.
+
+# Arguments
+- `core`: core marker arrays
+- `XWsolidm`: molar fraction of hydrated silicate of the markers [-]
+- `gas_m`: volume of the gas per volume of the solid of each marker [-]
+
+# Returns
+- `Float64`: water mass [kg], or per metre of depth [kg/m] with planar flow
+"""
+function gas_water_mass(
+    core::CoreGroup, XWsolidm::AbstractVector{Float64}, gas_m::AbstractVector{Float64}
+)
+    volume = 0.0
+    @inbounds for m in eachindex(core.tm)
+        core.tm[m] < 3 && !iszero(gas_m[m]) || continue
+        X = XWsolidm[m]
+        volume += core.n_rock_m[m] * (VDˢ * (1.0 - X) + VWˢ * X) * gas_m[m]
+    end
+    return volume * MH₂O / VH₂Oᶠ
+end
+
+"""
+Pore volume of a marker that a vent can drain: the part above the porosity `phimin`.
+
+$(SIGNATURES)
+
+# Arguments
+- `n_rock`: amount of rock of the marker [mol of silicate], or per metre of depth [mol/m]
+- `XWsolid`: molar fraction of hydrated silicate [-]
+- `phi`: porosity [-]
+- `phimin`: smallest porosity [-]
+
+# Returns
+- `Float64`: pore volume [m^3], or per metre of depth [m^2]
+
+# Throws
+- `DomainError`: if a porosity is not in [0, 1)
+"""
+@inline function drainable_pore_volume(
+    n_rock::Float64, XWsolid::Float64, phi::Float64, phimin::Float64
+)
+    V_least = marker_pore_volume(n_rock, XWsolid, phimin)
+    return max(0.0, marker_pore_volume(n_rock, XWsolid, phi) - V_least)
+end
+
+"""
+Pore volume that the vents can drain at each P node, per volume of the cell.
+
+$(SIGNATURES)
+
+The markers give the pore volume above `phimin` that they hold after the reaction to the 4
+nodes around them. A cell with little rock has little water, whatever its porosity is.
+
+# Arguments
+- `vent_pores`: output at the P nodes [-]
+- `core`: core marker arrays
+
+# Keywords
+- `coords`: grid coordinates
+- `phimin`: smallest porosity [-]
+- `spherical_flow`: `geometry.spherical_flow`
+- `xcenter`, `ycenter`: centre of the body [m]
+
+# Returns
+- `nothing`
+"""
+function drainable_pore_fraction!(
+    vent_pores::AbstractMatrix{Float64},
+    core::CoreGroup;
+    coords::GridCoordinates,
+    phimin::Float64,
+    spherical_flow::Bool,
+    xcenter::Real,
+    ycenter::Real,
+)
+    volume(m) =
+        drainable_pore_volume(core.n_rock_m[m], core.XWsolidm[m], core.phinewm[m], phimin)
+    fill!(vent_pores, 0.0)
+    _add_rock_volume_to_nodes!(vent_pores, core, volume, coords)
+    @inbounds for j in 2:coords.Nx, i in 2:coords.Ny
+        vent_pores[i, j] /= _flow_cell_volume(
+            i, j, coords; spherical_flow, xcenter, ycenter
+        )
+    end
+    return nothing
+end
+
+"""
+Volume of the cell of a P node in the continuity row.
+
+$(SIGNATURES)
+
+# Arguments
+- `i`, `j`: P node
+- `coords`: grid coordinates
+
+# Keywords
+- `spherical_flow`: `geometry.spherical_flow`
+- `xcenter`, `ycenter`: centre of the body [m]
+
+# Returns
+- `Float64`: volume [m^3], or per metre of depth [m^2] with planar flow
+"""
+@inline function _flow_cell_volume(
+    i::Int,
+    j::Int,
+    coords::GridCoordinates;
+    spherical_flow::Bool,
+    xcenter::Real,
+    ycenter::Real,
+)::Float64
+    area = coords.dx * coords.dy
+    spherical_flow || return area
+    return 2.0 * area * flow_metric_face_weights(i, j, coords; xcenter, ycenter)[5]
+end
+
+"""
+Add the volume `volume(m)` of each rock marker `m` to the 4 P nodes around it.
+
+$(SIGNATURES)
+
+# Arguments
+- `nodes`: sums at the P nodes, updated in place
+- `core`: core marker arrays
+- `volume`: function that gives the volume of a marker index
+- `coords`: grid coordinates
+
+# Returns
+- `nothing`
+"""
+function _add_rock_volume_to_nodes!(
+    nodes::AbstractMatrix{Float64}, core::CoreGroup, volume::F, coords::GridCoordinates
+) where {F}
+    @inbounds for m in eachindex(core.tm)
+        core.tm[m] < 3 || continue
+        i, j, weights = fix_weights(
+            core.xm[m],
+            core.ym[m],
+            coords.xp,
+            coords.yp,
+            coords.dx,
+            coords.dy,
+            coords.jmin_p,
+            coords.jmax_p,
+            coords.imin_p,
+            coords.imax_p,
+        )
+        interpolate_add_to_grid!(i, j, weights, volume(m), nodes)
+    end
+    return nothing
+end
+
+"""
+Shares of the pore water at the P nodes that flow away and that the vents take in 1 step.
+
+$(SIGNATURES)
+
+The markers give their pore volume to the 4 nodes around them. A node with this pore volume
+`V_p` loses `div q V dt` to the flow, with the face fluxes and the volume `V` of the
+continuity row, and `S V dt` to the vents. Each marker then loses the shares of its nodes, so
+the sum over the markers equals the sum over the nodes. The vents share their loss over the
+pore volume above `phimin` ([`drainable_pore_volume`](@ref)), so they empty no marker below it.
+A node without pore volume of rock loses nothing.
+
+# Arguments
+- `core`: core marker arrays
+- `qxD`, `qyD`: Darcy flux on the vx and vy faces [m/s]
+- `S_vent`: rate of the vents at the P nodes [1/s]
+- `dt`: time step [s]
+
+# Keywords
+- `coords`: grid coordinates
+- `phimin`: smallest porosity [-]
+- `spherical_flow`: `geometry.spherical_flow`
+- `xcenter`, `ycenter`: centre of the body [m]
+
+# Returns
+- `NamedTuple`: node arrays `flow` (lost share of the pore volume [-], negative for a gain) and
+  `vent` (lost share of the pore volume above `phimin` [-]) and the sums `vented` (to the vents) and `to_air` (from nodes with rock to nodes
+  without rock) [m^3], or [m^2] with planar flow
+"""
+function pore_water_loss(
+    core::CoreGroup,
+    qxD::AbstractMatrix{Float64},
+    qyD::AbstractMatrix{Float64},
+    S_vent::AbstractMatrix{Float64},
+    dt::Real;
+    coords::GridCoordinates,
+    phimin::Float64,
+    spherical_flow::Bool,
+    xcenter::Real,
+    ycenter::Real,
+)
+    n, X, phi = core.n_rock_m, core.XWsolidm, core.phim
+    pore, open = zeros(coords.Ny1, coords.Nx1), zeros(coords.Ny1, coords.Nx1)
+    _add_rock_volume_to_nodes!(
+        pore, core, m -> marker_pore_volume(n[m], X[m], phi[m]), coords
+    )
+    _add_rock_volume_to_nodes!(
+        open, core, m -> drainable_pore_volume(n[m], X[m], phi[m], phimin), coords
+    )
+    flow, vent = zero(pore), zero(pore)
+    vented = to_air = 0.0
+    @inbounds for j in 2:coords.Nx, i in 2:coords.Ny
+        pore[i, j] > 0.0 || continue
+        V = _flow_cell_volume(i, j, coords; spherical_flow, xcenter, ycenter)
+        divq = _darcy_divergence(qxD, qyD, i, j, coords, spherical_flow, xcenter, ycenter)
+        flow[i, j] = divq * V * dt / pore[i, j]
+        to_air += divq * V * dt
+        open[i, j] > 0.0 || continue
+        vent[i, j] = S_vent[i, j] * V * dt / open[i, j]
+        vented += S_vent[i, j] * V * dt
+    end
+    return (; flow, vent, vented, to_air)
 end
 
 """
@@ -5847,9 +6088,12 @@ $(SIGNATURES)
 end
 
 """
-Advance marker temperature, porosity compaction, surface venting, and volatile drainage in one pass.
+Advance marker temperature, pore water, and volatile drainage at the vents in one pass.
 
 $(SIGNATURES)
+
+A rock marker with the pore volume `V` loses the share `f` of its nodes ([`pore_water_loss`](@ref))
+and keeps its rock, so its porosity goes from `phi` to `phi (1 - f) / (1 - phi f)`.
 
 # Arguments
 - `xm`: Marker x-coordinates [m]
@@ -5859,7 +6103,6 @@ $(SIGNATURES)
 - `phim`: Marker porosity array
 - `DT`: Temperature change grid [K]
 - `tk2`: Subgrid-diffused temperature grid [K]
-- `APHI`: Compaction rate grid Dln[(1-ϕ)/ϕ]/Dt [s⁻¹]
 - `dt`: Time step length [s]
 - `timestep`: Current simulation time step index
 - `marknum`: Total number of active markers
@@ -5880,14 +6123,18 @@ $(SIGNATURES)
 - `Fm`: Optional marker melt fraction array
 - `redox_props`: Optional redox volatile properties
 - `w3d_m`: Optional precomputed out-of-plane spherical integration lengths [m]
-- `aphi_active`: Apply the compaction rate APHI to rock porosity (false for henke2012)
+- `pore_loss`: Result of `pore_water_loss` for this step, or `nothing` to leave the porosity as it is
+- `n_rock_m`: Marker amount of rock (required with `pore_loss`)
+- `XWsolidm`: Marker molar fraction of hydrated silicate [-] (required with `pore_loss`)
+- `spherical_flow`: Whether `n_rock_m` is an amount per ring (else per metre of depth)
 - `transfer_log_mode`: Transfer logging mode (`:full`, `:summary`, or `:none`; standalone default is `:full` for direct callers, while `vent_and_degas!` passes `cfg.output.transfer_log_mode`)
 
 # Returns
-- Named tuple with `delta_m_vent` [kg/m], `delta_m_vent_2d` [kg/m], `delta_m_vent_3d` [kg], `vented_vols` NamedTuple or nothing, and `records::Vector{TransferRecord}`
+- Named tuple with `delta_m_vent` [kg/m], `delta_m_vent_2d` [kg/m], `delta_m_vent_3d` [kg], `vented_vols` NamedTuple or nothing, `records::Vector{TransferRecord}`, and `V_cutoff`: pore volume that the limits `phimin` and `phimax` added [m^3], or [m^2] with planar flow
 
 # Throws
-- `ArgumentError`: If `transfer_log_mode` is not one of `:summary`, `:full`, `:none`.
+- `ArgumentError`: If `transfer_log_mode` is not one of `:summary`, `:full`, `:none`, or if
+  `pore_loss` comes without `n_rock_m` or `XWsolidm`.
 - `DimensionMismatch`: If `w3d_m` is provided with length smaller than `marknum`.
 """
 function advance_marker_thermo_porosity_venting!(
@@ -5898,7 +6145,6 @@ function advance_marker_thermo_porosity_venting!(
     phim::AbstractVector{Float64},
     DT::AbstractMatrix{Float64},
     tk2::AbstractMatrix{Float64},
-    APHI::AbstractMatrix{Float64},
     dt::Real,
     timestep::Integer,
     marknum::Integer;
@@ -5918,7 +6164,10 @@ function advance_marker_thermo_porosity_venting!(
     redox_props=nothing,
     w3d_m::Union{Nothing,AbstractVector{Float64}}=nothing,
     Xfe_bulk::Union{Nothing,AbstractVector{Float64}}=nothing,
-    aphi_active::Bool=true,
+    pore_loss::Union{Nothing,NamedTuple}=nothing,
+    n_rock_m::Union{Nothing,AbstractVector{Float64}}=nothing,
+    XWsolidm::Union{Nothing,AbstractVector{Float64}}=nothing,
+    spherical_flow::Bool=true,
     transfer_log_mode::Symbol=:full,
 )
     _validate_transfer_log_mode(transfer_log_mode)
@@ -5934,6 +6183,7 @@ function advance_marker_thermo_porosity_venting!(
         delta_m_vent_3d=0.0,
         vented_vols=nothing,
         records=TransferRecord[],
+        V_cutoff=0.0,
     )
 
     xp_val = coords.xp
@@ -5952,9 +6202,12 @@ function advance_marker_thermo_porosity_venting!(
     rhofluid_val = Float64(rhofluidcur)
     h_conv = (2.0 * M_H) / M_H2O
 
-    venting_active = venting && S_vent_grid !== nothing
+    pore_loss === nothing ||
+        (n_rock_m !== nothing && XWsolidm !== nothing) ||
+        throw(ArgumentError("pore_loss needs n_rock_m and XWsolidm"))
     drain_volatiles =
-        venting_active &&
+        venting &&
+        S_vent_grid !== nothing &&
         ret_cfg !== nothing &&
         ret_cfg.active &&
         ret_cfg.venting_drainage_active &&
@@ -5965,6 +6218,7 @@ function advance_marker_thermo_porosity_venting!(
     chi = drain_volatiles ? ret_cfg.chi_vent : 0.0
 
     nthreads = max(Threads.nthreads(), Threads.maxthreadid())
+    th_cutoff = zeros(Float64, nthreads)
     th_vent_2d = zeros(Float64, nthreads)
     th_vent_3d = zeros(Float64, nthreads)
     th_H2O_2d = zeros(Float64, nthreads)
@@ -6002,210 +6256,88 @@ function advance_marker_thermo_porosity_venting!(
 
             # Rock marker porosity and volatile updates
             if tm[m] < 3
-                # Porosity compaction (off for the dry porosity of henke2012)
-                if aphi_active
-                    aphim = dot4(grid_vector(i, j, APHI), weights)
-                    denom = (1.0 - phim[m]) * exp(aphim * dt_val) + phim[m]
-                    phim[m] = max(phimin_val, min(phimax_val, phim[m] / denom))
+                w3d = if w3d_m !== nothing
+                    w3d_m[m]
+                else
+                    2.0 * hypot(xm[m] - coords.xcenter, ym[m] - coords.ycenter)
+                end
+                tid = Threads.threadid()
+
+                if pore_loss !== nothing
+                    phi = phim[m]
+                    V_pore = marker_pore_volume(n_rock_m[m], XWsolidm[m], phi)
+                    V_vent =
+                        dot4(grid_vector(i, j, pore_loss.vent), weights) *
+                        drainable_pore_volume(n_rock_m[m], XWsolidm[m], phi, phimin_val)
+                    kept = 1.0 - dot4(grid_vector(i, j, pore_loss.flow), weights)
+                    V_vent > 0.0 && (kept -= V_vent / V_pore)
+                    phi_new = kept > 0.0 ? phi * kept / (1.0 - phi + phi * kept) : 0.0
+                    phim[m] = clamp(phi_new, phimin_val, phimax_val)
+                    if !(phimin_val <= phi_new <= phimax_val)
+                        V_limit = marker_pore_volume(n_rock_m[m], XWsolidm[m], phim[m])
+                        th_cutoff[tid] += V_limit - V_pore * kept
+                    end
+                    if V_vent > 0.0
+                        dm_own = rhofluid_val * V_vent
+                        dm_pore_2d = if !spherical_flow
+                            dm_own
+                        else
+                            w3d > 0.0 ? dm_own / w3d : 0.0
+                        end
+                        dm_pore_3d = spherical_flow ? dm_own : dm_own * w3d
+                        th_vent_2d[tid] += dm_pore_2d
+                        th_vent_3d[tid] += dm_pore_3d
+                        _record_marker_transfer!(
+                            th_records,
+                            tid,
+                            timestep,
+                            :pore_venting,
+                            :H,
+                            m,
+                            xm[m],
+                            ym[m],
+                            dm_pore_2d * h_conv,
+                            dm_pore_3d * h_conv,
+                        )
+                    end
                 end
 
-                # Surface venting and volatile drainage
-                if venting_active
+                # Volatile drainage at the vents
+                if drain_volatiles
                     s_vent_m = dot4(grid_vector(i, j, S_vent_grid), weights)
                     if s_vent_m > 0.0
-                        dphi = s_vent_m * dt_val
-                        phi_old = phim[m]
-                        phi_new = max(phimin_val, phi_old - dphi)
-                        phim[m] = phi_new
-                        dphi_actual = phi_old - phi_new
-                        tid = Threads.threadid()
-                        w3d = if w3d_m !== nothing
-                            w3d_m[m]
+                        decay_arg = -s_vent_m * chi * dt_val
+                        decay_factor = exp(clamp(decay_arg, -50.0, 0.0))
+                        drain_fraction = 1.0 - decay_factor
+                        T_m = tkm[m]
+                        rho_m = if rhosolid isa Real
+                            Float64(rhosolid)
                         else
-                            2.0 * hypot(xm[m] - coords.xcenter, ym[m] - coords.ycenter)
+                            Float64(rhosolid[tm[m]])
                         end
-
-                        if dphi_actual > 0.0
-                            dm_pore_2d = rhofluid_val * dphi_actual * V_marker
-                            dm_pore_3d = dm_pore_2d * w3d
-                            th_vent_2d[tid] += dm_pore_2d
-                            th_vent_3d[tid] += dm_pore_3d
-                            _record_marker_transfer!(
-                                th_records,
-                                tid,
-                                timestep,
-                                :pore_venting,
-                                :H,
-                                m,
-                                xm[m],
-                                ym[m],
-                                dm_pore_2d * h_conv,
-                                dm_pore_3d * h_conv,
-                            )
+                        M_marker_rock = if Xfe_bulk !== nothing
+                            max(0.0, 1.0 - clamp(Float64(Xfe_bulk[m]), 0.0, 1.0)) *
+                            (rho_m * V_marker)
+                        else
+                            rho_m * V_marker * (1.0 - clamp(phim[m], 0.0, 1.0))
                         end
+                        F_m = Fm === nothing ? 0.0 : clamp(Fm[m], 0.0, 1.0)
 
-                        if drain_volatiles
-                            decay_arg = -s_vent_m * chi * dt_val
-                            decay_factor = exp(clamp(decay_arg, -50.0, 0.0))
-                            drain_fraction = 1.0 - decay_factor
-                            T_m = tkm[m]
-                            rho_m = if rhosolid isa Real
-                                Float64(rhosolid)
-                            else
-                                Float64(rhosolid[tm[m]])
-                            end
-                            M_marker_rock = if Xfe_bulk !== nothing
-                                max(0.0, 1.0 - clamp(Float64(Xfe_bulk[m]), 0.0, 1.0)) *
-                                (rho_m * V_marker)
-                            else
-                                rho_m * V_marker * (1.0 - clamp(phim[m], 0.0, 1.0))
-                            end
-                            F_m = Fm === nothing ? 0.0 : clamp(Fm[m], 0.0, 1.0)
-
-                            # Water drainage
-                            if XH2Om !== nothing
-                                C_ret_H2O_ppm = compute_h2o_retention_floor(
-                                    T_m, ret_cfg; F_melt=F_m
-                                )
-                                w_ret_H2O = C_ret_H2O_ppm * 1.0e-4
-                                w_cur = XH2Om[m]
-                                if w_cur > w_ret_H2O
-                                    w_mob = w_cur - w_ret_H2O
-                                    dw = w_mob * drain_fraction
-                                    XH2Om[m] = w_cur - dw
-                                    dm_h2o_2d = (dw * 0.01) * M_marker_rock
-                                    dm_h2o_3d = dm_h2o_2d * w3d
-                                    th_H2O_2d[tid] += dm_h2o_2d
-                                    th_H2O_3d[tid] += dm_h2o_3d
-                                    _record_marker_transfer!(
-                                        th_records,
-                                        tid,
-                                        timestep,
-                                        :venting,
-                                        :H,
-                                        m,
-                                        xm[m],
-                                        ym[m],
-                                        dm_h2o_2d * h_conv,
-                                        dm_h2o_3d * h_conv,
-                                    )
-                                end
-                            end
-
-                            # Carbon drainage
-                            if XCm !== nothing
-                                C_ret_C = compute_carbon_retention_floor(
-                                    T_m, ret_cfg; F_melt=F_m
-                                )
-                                C_cur = XCm[m]
-                                if C_cur > C_ret_C
-                                    C_mob = C_cur - C_ret_C
-                                    dC = C_mob * drain_fraction
-                                    XCm[m] = C_cur - dC
-                                    dm_c_2d = (dC * 1.0e-6) * M_marker_rock
-                                    dm_c_3d = dm_c_2d * w3d
-                                    th_C_2d[tid] += dm_c_2d
-                                    th_C_3d[tid] += dm_c_3d
-                                    _record_marker_transfer!(
-                                        th_records,
-                                        tid,
-                                        timestep,
-                                        :venting,
-                                        :C,
-                                        m,
-                                        xm[m],
-                                        ym[m],
-                                        dm_c_2d,
-                                        dm_c_3d,
-                                    )
-                                end
-                            end
-
-                            # Nitrogen drainage
-                            if XNm !== nothing
-                                C_ret_N = compute_nitrogen_retention_floor(
-                                    T_m, ret_cfg; F_melt=F_m
-                                )
-                                C_cur = XNm[m]
-                                if C_cur > C_ret_N
-                                    C_mob = C_cur - C_ret_N
-                                    dC = C_mob * drain_fraction
-                                    XNm[m] = C_cur - dC
-                                    dm_n_2d = (dC * 1.0e-6) * M_marker_rock
-                                    dm_n_3d = dm_n_2d * w3d
-                                    th_N_2d[tid] += dm_n_2d
-                                    th_N_3d[tid] += dm_n_3d
-                                    _record_marker_transfer!(
-                                        th_records,
-                                        tid,
-                                        timestep,
-                                        :venting,
-                                        :N,
-                                        m,
-                                        xm[m],
-                                        ym[m],
-                                        dm_n_2d,
-                                        dm_n_3d,
-                                    )
-                                end
-                            end
-
-                            # Sulfur drainage
-                            if XSm !== nothing
-                                C_ret_S = compute_sulfur_retention_floor(
-                                    T_m, ret_cfg; F_melt=F_m
-                                )
-                                C_cur = XSm[m]
-                                if C_cur > C_ret_S
-                                    C_mob = C_cur - C_ret_S
-                                    dC = C_mob * drain_fraction
-                                    XSm[m] = C_cur - dC
-                                    dm_s_2d = (dC * 1.0e-6) * M_marker_rock
-                                    dm_s_3d = dm_s_2d * w3d
-                                    th_S_2d[tid] += dm_s_2d
-                                    th_S_3d[tid] += dm_s_3d
-                                    _record_marker_transfer!(
-                                        th_records,
-                                        tid,
-                                        timestep,
-                                        :venting,
-                                        :S,
-                                        m,
-                                        xm[m],
-                                        ym[m],
-                                        dm_s_2d,
-                                        dm_s_3d,
-                                    )
-                                end
-                            end
-
-                            # Gaseous carbon species drainage from redox inventory (CO, CO2, CH4)
-                            dn_c_rdx, dn_ch4_rdx = _drain_marker_redox_gases!(
-                                redox_props, m, drain_fraction
+                        # Water drainage
+                        if XH2Om !== nothing
+                            C_ret_H2O_ppm = compute_h2o_retention_floor(
+                                T_m, ret_cfg; F_melt=F_m
                             )
-                            if dn_c_rdx > 0.0
-                                dm_c_rdx_2d = (dn_c_rdx * M_C) * M_marker_rock
-                                dm_c_rdx_3d = dm_c_rdx_2d * w3d
-                                th_C_2d[tid] += dm_c_rdx_2d
-                                th_C_3d[tid] += dm_c_rdx_3d
-                                _record_marker_transfer!(
-                                    th_records,
-                                    tid,
-                                    timestep,
-                                    :venting,
-                                    :C,
-                                    m,
-                                    xm[m],
-                                    ym[m],
-                                    dm_c_rdx_2d,
-                                    dm_c_rdx_3d,
-                                )
-                            end
-                            if dn_ch4_rdx > 0.0
-                                dm_h2o_rdx_2d = (2.0 * dn_ch4_rdx * M_H2O) * M_marker_rock
-                                dm_h2o_rdx_3d = dm_h2o_rdx_2d * w3d
-                                th_H2O_2d[tid] += dm_h2o_rdx_2d
-                                th_H2O_3d[tid] += dm_h2o_rdx_3d
+                            w_ret_H2O = C_ret_H2O_ppm * 1.0e-4
+                            w_cur = XH2Om[m]
+                            if w_cur > w_ret_H2O
+                                w_mob = w_cur - w_ret_H2O
+                                dw = w_mob * drain_fraction
+                                XH2Om[m] = w_cur - dw
+                                dm_h2o_2d = (dw * 0.01) * M_marker_rock
+                                dm_h2o_3d = dm_h2o_2d * w3d
+                                th_H2O_2d[tid] += dm_h2o_2d
+                                th_H2O_3d[tid] += dm_h2o_3d
                                 _record_marker_transfer!(
                                     th_records,
                                     tid,
@@ -6215,10 +6347,138 @@ function advance_marker_thermo_porosity_venting!(
                                     m,
                                     xm[m],
                                     ym[m],
-                                    dm_h2o_rdx_2d * h_conv,
-                                    dm_h2o_rdx_3d * h_conv,
+                                    dm_h2o_2d * h_conv,
+                                    dm_h2o_3d * h_conv,
                                 )
                             end
+                        end
+
+                        # Carbon drainage
+                        if XCm !== nothing
+                            C_ret_C = compute_carbon_retention_floor(
+                                T_m, ret_cfg; F_melt=F_m
+                            )
+                            C_cur = XCm[m]
+                            if C_cur > C_ret_C
+                                C_mob = C_cur - C_ret_C
+                                dC = C_mob * drain_fraction
+                                XCm[m] = C_cur - dC
+                                dm_c_2d = (dC * 1.0e-6) * M_marker_rock
+                                dm_c_3d = dm_c_2d * w3d
+                                th_C_2d[tid] += dm_c_2d
+                                th_C_3d[tid] += dm_c_3d
+                                _record_marker_transfer!(
+                                    th_records,
+                                    tid,
+                                    timestep,
+                                    :venting,
+                                    :C,
+                                    m,
+                                    xm[m],
+                                    ym[m],
+                                    dm_c_2d,
+                                    dm_c_3d,
+                                )
+                            end
+                        end
+
+                        # Nitrogen drainage
+                        if XNm !== nothing
+                            C_ret_N = compute_nitrogen_retention_floor(
+                                T_m, ret_cfg; F_melt=F_m
+                            )
+                            C_cur = XNm[m]
+                            if C_cur > C_ret_N
+                                C_mob = C_cur - C_ret_N
+                                dC = C_mob * drain_fraction
+                                XNm[m] = C_cur - dC
+                                dm_n_2d = (dC * 1.0e-6) * M_marker_rock
+                                dm_n_3d = dm_n_2d * w3d
+                                th_N_2d[tid] += dm_n_2d
+                                th_N_3d[tid] += dm_n_3d
+                                _record_marker_transfer!(
+                                    th_records,
+                                    tid,
+                                    timestep,
+                                    :venting,
+                                    :N,
+                                    m,
+                                    xm[m],
+                                    ym[m],
+                                    dm_n_2d,
+                                    dm_n_3d,
+                                )
+                            end
+                        end
+
+                        # Sulfur drainage
+                        if XSm !== nothing
+                            C_ret_S = compute_sulfur_retention_floor(
+                                T_m, ret_cfg; F_melt=F_m
+                            )
+                            C_cur = XSm[m]
+                            if C_cur > C_ret_S
+                                C_mob = C_cur - C_ret_S
+                                dC = C_mob * drain_fraction
+                                XSm[m] = C_cur - dC
+                                dm_s_2d = (dC * 1.0e-6) * M_marker_rock
+                                dm_s_3d = dm_s_2d * w3d
+                                th_S_2d[tid] += dm_s_2d
+                                th_S_3d[tid] += dm_s_3d
+                                _record_marker_transfer!(
+                                    th_records,
+                                    tid,
+                                    timestep,
+                                    :venting,
+                                    :S,
+                                    m,
+                                    xm[m],
+                                    ym[m],
+                                    dm_s_2d,
+                                    dm_s_3d,
+                                )
+                            end
+                        end
+
+                        # Gaseous carbon species drainage from redox inventory (CO, CO2, CH4)
+                        dn_c_rdx, dn_ch4_rdx = _drain_marker_redox_gases!(
+                            redox_props, m, drain_fraction
+                        )
+                        if dn_c_rdx > 0.0
+                            dm_c_rdx_2d = (dn_c_rdx * M_C) * M_marker_rock
+                            dm_c_rdx_3d = dm_c_rdx_2d * w3d
+                            th_C_2d[tid] += dm_c_rdx_2d
+                            th_C_3d[tid] += dm_c_rdx_3d
+                            _record_marker_transfer!(
+                                th_records,
+                                tid,
+                                timestep,
+                                :venting,
+                                :C,
+                                m,
+                                xm[m],
+                                ym[m],
+                                dm_c_rdx_2d,
+                                dm_c_rdx_3d,
+                            )
+                        end
+                        if dn_ch4_rdx > 0.0
+                            dm_h2o_rdx_2d = (2.0 * dn_ch4_rdx * M_H2O) * M_marker_rock
+                            dm_h2o_rdx_3d = dm_h2o_rdx_2d * w3d
+                            th_H2O_2d[tid] += dm_h2o_rdx_2d
+                            th_H2O_3d[tid] += dm_h2o_rdx_3d
+                            _record_marker_transfer!(
+                                th_records,
+                                tid,
+                                timestep,
+                                :venting,
+                                :H,
+                                m,
+                                xm[m],
+                                ym[m],
+                                dm_h2o_rdx_2d * h_conv,
+                                dm_h2o_rdx_3d * h_conv,
+                            )
                         end
                     end
                 end
@@ -6254,6 +6514,7 @@ function advance_marker_thermo_porosity_venting!(
         delta_m_vent_3d=delta_m_vent_3d,
         vented_vols=vented_vols,
         records=total_records,
+        V_cutoff=sum(th_cutoff),
     )
 end
 

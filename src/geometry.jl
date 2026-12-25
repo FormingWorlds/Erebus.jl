@@ -67,7 +67,7 @@ $(SIGNATURES)
     - ETAPHI : bulk viscosity at P nodes [Pa*s]
     - BETAPHI : bulk compresibility at P nodes [1/Pa]
     - PHI : porosity at P nodes
-    - APHI : Dln at P nodes [(1-ϕ)/ϕ]/Dt
+    - APHI : net loss of pore water per porosity at P nodes [1/s]
     - FI : gravity potential at P nodes [J/kg]
     - DMP: mass transfer term at P nodes
     - DHP: enthalpy transfer/latent heating term at P nodes
