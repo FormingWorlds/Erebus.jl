@@ -29,11 +29,12 @@ Four boundary treatments enclose the computational domain:
 ### Heat loss and the insulated box
 
 A planetesimal cools only when something takes heat from its surface.
-The walls of the box are insulated, so this heat must leave through the air markers around the body.
+The walls of the box are insulated, so the air around the body must take up this heat.
 Three switches make the air a heat sink:
 - `disk.enabled`: the air has the temperature of the disk.
 - `atmosphere.active`: a 1-D atmosphere sets the temperature of the air.
-- `thermodynamics.surface_radiation`: the surface radiates to the ambient temperature.
+- `thermodynamics.surface_radiation`: the surface radiates to the ambient temperature `disk.t_ambient`, also with `disk.enabled = false`.
+  It needs an emissivity above 0, because a surface with `thermodynamics.emissivity = 0` lets no heat through.
 
 With all three switches off the air has only its initial temperature.
 It then warms up with the rock, and the box keeps all the decay heat of $^{26}\mathrm{Al}$ and $^{60}\mathrm{Fe}$.
@@ -44,8 +45,14 @@ The error message names the three switches.
 A benchmark can ask for the closed box with `thermodynamics.surface_temperature = "insulated"`.
 This value together with one of the three switches is an error, because the box is then not closed.
 
+**Known limit.** The insulated box has no heat loss at its surface, but 3 other processes can still change its heat.
+Vented fluid carries its latent heat away (`venting.latent_cooling`).
+Accretion adds rock at the temperature of the new material, and a telescoping box adds air at its initial temperature.
+Venting alone does not count as a heat loss, because it stops when no fluid is left.
+
 !!! details "Where the check runs"
-    `check_surface_heat_loss(cfg)` runs at the start of `simulation_loop`, before the output folder is made.
+    `check_surface_heat_loss(cfg)` runs at the start of `run_simulation` and `simulation_loop`, before the output folder is made.
+    `init_simulation(cfg)` checks only that the value of `surface_temperature` fits the other switches.
     `load_config` and `validate_config` accept a file without heat loss, so that such a file can still be read and changed.
     `default_config()` has no heat loss, so a run needs at least 1 change of it.
 

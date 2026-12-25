@@ -48,7 +48,8 @@ gamma_frac = 1.0
 k_frac_max = 1.0e-9
 
 [thermodynamics]
-surface_temperature = "insulated"  # closed box: no heat loss
+# Closed box: the rock cools only to the mean temperature of the rock and the air
+surface_temperature = "insulated"
 hr_al = false
 hr_fe = false
 ratio_al = 5.0e-5

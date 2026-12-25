@@ -43,7 +43,8 @@ surface_temperature = "insulated"  # Closed box: no heat loss
 ```
 
 The benchmark is a closed box: it keeps all its decay heat.
-A run of a real body needs a way to lose heat, for example the disk temperature:
+A run of a real body needs a way to lose heat, for example the disk temperature.
+Remove the line `surface_temperature = "insulated"` and add this block:
 
 ```toml
 [disk]
