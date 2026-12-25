@@ -2808,6 +2808,37 @@ function fix_weights(x, y, x_axis, y_axis, dx, dy, jmin, jmax, imin, imax)
 end # function fix_weights
 
 """
+Compute the first P node of the cell around a marker and its bilinear weights.
+
+$(SIGNATURES)
+
+# Arguments
+- `core`: core marker arrays with the positions `xm` and `ym` [m]
+- `m`: marker number
+- `coords`: grid coordinates
+
+# Returns
+- `(i, j, weights)`, as [`fix_weights`](@ref)
+
+# Throws
+- `DomainError`: if the position of the marker is not finite
+"""
+@inline function p_node_weights(core, m::Int, coords::GridCoordinates)
+    return fix_weights(
+        core.xm[m],
+        core.ym[m],
+        coords.xp,
+        coords.yp,
+        coords.dx,
+        coords.dy,
+        coords.jmin_p,
+        coords.jmax_p,
+        coords.imin_p,
+        coords.imax_p,
+    )
+end
+
+"""
 Compute top and left grid nodes indices (i, j) and x- and y-distances to that 
 grid node (i, j) for given (x, y) position and grid axes.
 

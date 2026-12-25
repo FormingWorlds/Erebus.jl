@@ -171,6 +171,7 @@ function vent_and_degas!(
         spherical_flow=cfg.geometry.spherical_flow,
         transfer_log_mode=cfg.output.transfer_log_mode,
     )
+    timestep == 1 && _set_first_ice_temperatures!(state, coords, cfg)
     append!(transfer_log, marker_results.records)
     pore_water && _count_moved_water!(acc, markers.core, pore_loss, marker_results.V_cutoff)
     if haskey(markers.groups, :porosity)
@@ -288,6 +289,42 @@ function vent_and_degas!(
     return (;
         delta_m_vent_3d=delta_m_vent_3d, vented_vols=vented_vols, degas_rates=degas_rates
     )
+end
+
+"""
+Set the rock markers after step 1 from the temperature and the melted fraction of the nodes.
+
+$(SIGNATURES)
+
+Step 1 of a run gives each marker the interpolated temperature of the nodes. Rock with pore ice
+also takes their interpolated melted fraction, and its temperature follows from both.
+
+# Arguments
+- `state`: simulation state after the marker update of step 1; `tkm` of the rock markers changes
+- `coords`: grid coordinates
+- `cfg`: simulation configuration
+
+# Returns
+- `nothing`
+
+# Throws
+- `DomainError`: if a node temperature is not positive and finite
+"""
+function _set_first_ice_temperatures!(
+    state::SimulationState, coords::GridCoordinates, cfg::SimulationConfig
+)::Nothing
+    ice = pore_ice_melting(state.markers, cfg)
+    ice === nothing && return nothing
+    core = state.markers.core
+    melted = compute_ice_liquid_fraction.(state.grids.tk2; ice.range...)
+    for m in 1:length(state.markers)
+        core.tm[m] < 3 || continue
+        i, j, w = p_node_weights(core, m, coords)
+        T_latent = ice.heat * core.phim[m] / core.rhocptotalm[m]
+        h = core.tkm[m] + T_latent * dot4(grid_vector(i, j, melted), w)
+        core.tkm[m] = compute_ice_enthalpy_temperature(h, T_latent; ice.range...)
+    end
+    return nothing
 end
 
 """

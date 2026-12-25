@@ -26,6 +26,10 @@ end
 Interpolate viscoplastic viscosity to markers and diffuse subgrid stress and thermal increments.
 
 $(SIGNATURES)
+
+# Returns
+- Named tuple of [`_relax_and_limit_marker_temperatures!`](@ref): the heat that the cooling
+  limits left in the rock markers
 """
 function diffuse_and_update_markers!(
     state::SimulationState,
@@ -173,15 +177,14 @@ function diffuse_and_update_markers!(
         DS33=s33_kw.DS33,
     )
 
-    _relax_and_limit_marker_temperatures!(state, coords, cfg, TKSUM, RHOCPSUM)
-
-    return nothing
+    return _relax_and_limit_marker_temperatures!(state, coords, cfg, TKSUM, RHOCPSUM)
 end
 
 """
 Relax rock marker temperatures toward the grid (subgrid diffusion) and limit the cooling of
 the grid increment. The cold floor of a marker is the lower of its temperature before the
-relaxation and the start temperatures `tk1` of its nodes.
+relaxation and the start temperatures `tk1` of its nodes. Rock with pore ice then takes its
+share of the heat of fusion of the solve ([`_give_ice_heat_to_markers!`](@ref)).
 
 $(SIGNATURES)
 
@@ -197,12 +200,15 @@ $(SIGNATURES)
 
 # Returns
 
-    - nothing
+    - named tuple: `heat_lost` and `ice_heat_lost`, the cooling that the limits of the
+      increment and of the heat of fusion could not hand on. The rock markers hold this heat
+      in addition to the heat of the solve [J/m^3, times `w3d` under the spherical metric]
 
 # Throws
 
     - the errors of `apply_subgrid_temperature_diffusion!`,
-      `limit_marker_temperature_increment!` and `limit_relaxed_marker_temperatures!`
+      `limit_marker_temperature_increment!`, `limit_relaxed_marker_temperatures!` and
+      `_give_ice_heat_to_markers!`
 
 # Notes
 
@@ -220,7 +226,8 @@ function _relax_and_limit_marker_temperatures!(
     marknum = length(state.markers)
     subgrid_on = cfg.solver.dsubgridt > 0.0 && state.dt > 0.0 && state.timestep > 1
     fixed = cfg.thermodynamics.surface_temperature === :fixed ? g.fixed_tk : nothing
-    tkm_pre = subgrid_on ? core.tkm[1:marknum] : nothing
+    ice = state.timestep > 1 ? pore_ice_melting(state.markers, cfg) : nothing
+    tkm_pre = subgrid_on || ice !== nothing ? core.tkm[1:marknum] : nothing
     apply_subgrid_temperature_diffusion!(
         core.xm,
         core.ym,
@@ -243,9 +250,9 @@ function _relax_and_limit_marker_temperatures!(
         tmfluidphase=effective_fluid_melting_temperature(cfg.thermodynamics),
     )
     # The first step sets markers from the grid, without an increment.
-    state.timestep > 1 || return nothing
+    state.timestep > 1 || return (; heat_lost=0.0, ice_heat_lost=0.0)
     w3d = cfg.geometry.spherical_metric ? core.w3d_m : nothing
-    if subgrid_on
+    limit = if subgrid_on
         limit_relaxed_marker_temperatures!(
             core.xm,
             core.ym,
@@ -281,5 +288,115 @@ function _relax_and_limit_marker_temperatures!(
             fixed=fixed,
         )
     end
-    return nothing
+    ice_heat_lost = if ice === nothing
+        0.0
+    else
+        _give_ice_heat_to_markers!(state, coords, ice, tkm_pre; w3d=w3d, fixed=fixed)
+    end
+    return (; heat_lost=limit.heat_lost, ice_heat_lost)
+end
+
+"""
+Give the rock markers the heat of fusion that the thermal solve moved at their nodes.
+
+$(SIGNATURES)
+
+# Arguments
+
+    - state: simulation state after the relaxation and the cooling limit; `tkm` changes, so that
+      the grid increment `DT`, which the marker update adds, leads to the final temperature
+    - coords: grid coordinates
+    - ice: result of `pore_ice_melting`
+    - tkm_start: marker temperatures at the start of the step [K]
+    - w3d: marker out-of-plane length under the spherical metric [m], or `nothing`
+    - fixed: Bool mask of the P nodes with a fixed temperature, or `nothing`
+
+# Returns
+
+    - `Float64`: cooling that the limit could not hand on [J/m^3, times `w3d` when given]
+
+# Throws
+
+    - `DomainError`: if a marker temperature is not positive and finite
+    - `ErrorException`: if the heat of the markers changed by another amount
+
+# Notes
+
+The solve changes the melted fraction `f` of each node. A marker takes the interpolated change
+in the same way as it takes the change of the temperature. Its temperature then follows from its
+enthalpy `T + T_latent f` (`compute_ice_enthalpy_temperature`), so its temperature and
+its ice always agree. A marker that is already melted keeps its share of the heat of fusion as
+sensible heat, and a frozen marker gives its share as sensible heat.
+
+The enthalpy is linear in the heat, so `limit_marker_temperature_increment!` acts on it: a marker
+whose ice changed stops at the lower of its start temperature and its coldest node, and the other
+rock markers of these nodes give the heat.
+"""
+function _give_ice_heat_to_markers!(
+    state::SimulationState,
+    coords::GridCoordinates,
+    ice::NamedTuple,
+    tkm_start::Vector{Float64};
+    w3d=nothing,
+    fixed=nothing,
+)::Float64
+    g = state.grids
+    core = state.markers.core
+    marknum = length(state.markers)
+    melted(T) = compute_ice_liquid_fraction(T; ice.range...)
+    T_latent(m) = ice.heat * core.phim[m] / core.rhocptotalm[m]
+    enthalpy(m, T) = T + T_latent(m) * melted(T)
+    capacity(m) = core.rhocptotalm[m] * (w3d === nothing ? 1.0 : w3d[m])
+    function increment(A, m)
+        i, j, w = p_node_weights(core, m, coords)
+        return dot4(grid_vector(i, j, A), w)
+    end
+    rock = findall(<(3), @view core.tm[1:marknum])
+
+    dmelted = melted.(g.tk2) .- melted.(g.tk1)
+    h = zeros(marknum)
+    h_floor = zeros(marknum)
+    heat_before = 0.0
+    @inbounds for m in rock
+        f_start = melted(tkm_start[m])
+        f = f_start + increment(dmelted, m)
+        h[m] = core.tkm[m] + increment(g.DT, m) + T_latent(m) * f
+        i, j, _ = p_node_weights(core, m, coords)
+        h_floor[m] = enthalpy(m, min(tkm_start[m], minimum(grid_vector(i, j, g.tk2))))
+        # Rock whose ice did not change keeps the cooling limit of its increment
+        abs(f - f_start) < 1.0e-12 && (h_floor[m] = min(h_floor[m], h[m]))
+        heat_before += capacity(m) * h[m]
+    end
+    scratch = ntuple(_ -> zero(g.tk1), 3)
+    heat_lost = limit_marker_temperature_increment!(
+        core.xm,
+        core.ym,
+        core.tm,
+        h,
+        core.rhocptotalm,
+        scratch[1],
+        g.tk2,
+        scratch[2],
+        scratch[3],
+        marknum;
+        coords=coords,
+        w3d=w3d,
+        tkm_floor=h_floor,
+        tk_floor=fill(Inf, size(g.tk1)),
+        fixed=fixed,
+    ).heat_lost
+    heat_after = 0.0
+    @inbounds for m in rock
+        dT = increment(g.DT, m)
+        T = compute_ice_enthalpy_temperature(h[m], T_latent(m); ice.range...)
+        # Rock without a change of its ice keeps its temperature to the last bit
+        abs(T - core.tkm[m] - dT) > 1.0e-12 && (core.tkm[m] = T - dT)
+        heat_after += capacity(m) * enthalpy(m, core.tkm[m] + dT)
+    end
+    rest = heat_after - heat_before - heat_lost
+    abs(rest) <= 1.0e-10 * heat_before || error(
+        "ice melting: the heat of the rock markers changed by the fraction " *
+        "$(rest / heat_before) without a source",
+    )
+    return heat_lost
 end

@@ -278,6 +278,64 @@ $(SIGNATURES)
 end
 
 """
+Convert the enthalpy of rock with melting pore ice to its temperature.
+
+$(SIGNATURES)
+
+The enthalpy counts as a temperature, `h = T + T_latent f(T)`, where `f` is the melted fraction
+([`compute_ice_liquid_fraction`](@ref)). Below the melting range `T = h`, above it
+`T = h - T_latent`, and inside it `T` rises linearly with `h`.
+
+# Arguments
+- `h`: Enthalpy per volume, divided by the heat capacity of the rock [K].
+- `T_latent`: Heat of fusion of all pore ice per volume of rock, divided by the heat capacity [K].
+
+# Keyword Arguments
+- `tmfluidphase`: Pore-ice melting onset temperature [K].
+- `dT_ice`: Pore-ice melting interval width [K].
+
+# Returns
+- `Float64`: Temperature [K].
+
+# Throws
+- `DomainError`: If `h` is not finite, `T_latent` is negative or not finite, or `dT_ice` is not
+  positive and finite.
+"""
+@inline function compute_ice_enthalpy_temperature(
+    h::Real, T_latent::Real; tmfluidphase::Real, dT_ice::Real
+)::Float64
+    isfinite(h) || throw(DomainError(h, "Enthalpy h must be finite"))
+    (isfinite(T_latent) && T_latent >= 0.0) ||
+        throw(DomainError(T_latent, "T_latent must be non-negative and finite"))
+    (isfinite(dT_ice) && dT_ice > 0.0) ||
+        throw(DomainError(dT_ice, "Melting interval dT_ice must be positive and finite"))
+    h <= tmfluidphase && return h
+    h >= tmfluidphase + dT_ice + T_latent && return h - T_latent
+    return tmfluidphase + (h - tmfluidphase) * dT_ice / (dT_ice + T_latent)
+end
+
+"""
+Melting range and heat of fusion of the pore ice of a run, or `nothing` where no ice melts.
+
+$(SIGNATURES)
+
+# Arguments
+- `markers`: Marker arrays; a body of dry rock (`porosity.model = :henke2012`) holds no pore ice.
+- `cfg`: Simulation configuration.
+
+# Returns
+- `nothing` without pore water or with `thermodynamics.ice_latent_heat = false`, else a named
+  tuple: `range` with the keywords `tmfluidphase` and `dT_ice` [K] of the melting range, and
+  `heat`, the heat of fusion per volume of pore ice [J/m^3].
+"""
+function pore_ice_melting(markers, cfg::SimulationConfig)
+    th = cfg.thermodynamics
+    (th.ice_latent_heat && has_pore_water(markers)) || return nothing
+    range = (; tmfluidphase=effective_fluid_melting_temperature(th), dT_ice=th.dT_ice)
+    return (; range, heat=th.rho_ice * th.Lᶠ)
+end
+
+"""
 Compute thermal conductivity of silicate (solid phase) based on temperature.
 
 $(SIGNATURES)
