@@ -73,17 +73,18 @@ end
 end
 
 @testset "The density of liquid metal in the rock follows the pressure" begin
-    x, T, P = 0.2, 1400.0, 2.0e9
+    x, phi, T, P = 0.2, 0.1, 1400.0, 2.0e9
     options = (; coreformation_active=true, metal_density_mode_val=:sanloup2000)
     deep = RMV.marker_properties(
-        x, 0.0, 0.0, T; pm=[P], sulfur_fraction_val=0.2, options...
+        x, 0.0, phi, T; pm=[P], sulfur_fraction_val=0.2, options...
     )
     light = RMV.marker_properties(
-        x, 0.0, 0.0, T; pm=[0.0], sulfur_fraction_val=0.2, options...
+        x, 0.0, phi, T; pm=[0.0], sulfur_fraction_val=0.2, options...
     )
     metal(p) = Erebus.compute_liquid_metal_density(0.2; T, P=p, law=:sanloup2000)
     @test metal(P) > 1.02 * metal(0.0)
-    @test isapprox(deep.rho - light.rho, x * (metal(P) - metal(0.0)); rtol=1.0e-9)
+    risen = (1.0 - phi) * x * (metal(P) - metal(0.0))
+    @test isapprox(deep.rho - light.rho, risen; rtol=1.0e-9)
 end
 
 @testset "The geometric mean of the conductivities weights each part with its share" begin
@@ -95,7 +96,7 @@ end
 
 @testset "The heat that moves with the metal stays in the volume of the rock" begin
     # 1 cell: 0.8 m^3 of solid with 0.2 of metal in 1 m^3 of rock with pores, 10 K warmer
-    Q = zeros(4, 4)
+    Q = zeros(1, 1)
     cell(v) = fill(v, 1, 1)
     dt, rhocp_s, rhocp_m = 2.0e9, 3.0e6, 4.0e6
     J = Erebus._deposit_metal_sensible_heat!(
@@ -116,8 +117,7 @@ end
         rhocp_m,
     )
     @test isapprox(J, 0.8 * (0.8 * rhocp_s + 0.2 * rhocp_m) * 10.0; rtol=1.0e-12)
-    @test isapprox(maximum(Q) * dt, J; rtol=1.0e-12) ||
-        isapprox(sum(Q) * dt, J; rtol=1.0e-12)
+    @test isapprox(Q[1, 1] * dt, J; rtol=1.0e-12)
 end
 
 @testset "The surface takes the conductivity of its own wet rock with metal" begin
@@ -215,7 +215,7 @@ end
     coords_ref = Ref(coords)
     Erebus.telescope_domain!(state, coords_ref, cfg, ws; r_projected=9.0e3)
     core = state.markers.core
-    @test coords_ref[].dx > 1.5 * coords.dx
+    @test coords_ref[].xsize > 1.5 * coords.xsize
     @test length(core.tm) > count0
     @test length(core.v_metal_m) == length(core.tm)
     @test isapprox(sum(core.v_metal_m[core.tm .< 3]), metal; rtol=1.0e-12)
@@ -229,6 +229,7 @@ end
         active=true,
         mode=:linear_radius,
         dR_dt_constant=2.0e-8,
+        t_duration_myr=1.0e3,
         phi_accreted=0.3,
         XWsolid_dry=0.4,
         Xfe_bulk_accreted=0.35,

@@ -419,7 +419,7 @@ using Test
         hrfluid = [0.0, 0.0, 0.0]
         hrmetal = [50.0, 50.0, 0.0]
 
-        # Case 1: coreformation_active = true with metal blending
+        # Case 1: coreformation_active = true: 0.9 of solid, which holds 0.25 of metal
         Xfe_bulk[1] = 0.25
         Erebus.compute_marker_properties!(
             1,
@@ -444,7 +444,7 @@ using Test
             Xfem=Xfem,
             hrmetalm=hrmetal,
         )
-        @test isapprox(hrtotalm[1], 80.0; atol=1e-10)
+        @test isapprox(hrtotalm[1], 78.75; atol=1e-10)
 
         # Case 2: !coreformation_active with Xfe_bulk array
         Xfe_bulk[2] = 0.25
@@ -471,7 +471,7 @@ using Test
             Xfem=Xfem,
             hrmetalm=hrmetal,
         )
-        @test isapprox(hrtotalm[2], 80.0; atol=1e-10)
+        @test isapprox(hrtotalm[2], 78.75; atol=1e-10)
 
         # Case 3: !coreformation_active with chondritic reference fallback
         Erebus.compute_marker_properties!(
@@ -583,6 +583,8 @@ using Test
         )
             yr = Erebus.SECONDS_PER_YEAR
             T0 = 200.0
+            # Volume share of the metal that holds all iron of a CI chondrite
+            phi_fe_chond = Erebus.chondritic_phi_fe(3300.0, CoreFormationConfig().rho_metal)
             sv3(a, b, c) = Erebus.SVector{3,Float64}([a, b, c])
             cfg = SimulationConfig(;
                 grid=GridConfig(; Nx=9, Ny=9, xsize=200_000.0, ysize=200_000.0),
@@ -621,9 +623,7 @@ using Test
                 reaction=ReactionConfig(; active=false),
                 melting=MeltingConfig(; active=false),
                 coreformation=CoreFormationConfig(;
-                    percolation_active=false,
-                    settling_active=false,
-                    Xfe_bulk=Erebus.X_FE_REF_CHONDRITE,
+                    percolation_active=false, settling_active=false, Xfe_bulk=phi_fe_chond
                 ),
                 venting=VentingConfig(; active=false),
                 disk=DiskConfig(; enabled=false, model=:fixed, t_ambient=T0),
@@ -643,12 +643,6 @@ using Test
 
             fill!(state.markers.core.tm, Int8(1))
             if haskey(state.markers.groups, :metal)
-                X_fe = Erebus.X_FE_REF_CHONDRITE
-                rho_sol = cfg.materials.rhosolidm[1]
-                rho_met = cfg.coreformation.rho_metal
-                phi_fe_chond = clamp(
-                    (X_fe / rho_met) / (X_fe / rho_met + (1.0 - X_fe) / rho_sol), 0.0, 1.0
-                )
                 fill!(state.markers.groups.metal.Xfe_bulk, phi_fe_chond)
             end
             fill!(state.markers.core.phim, cfg.thermodynamics.phim0)
@@ -714,13 +708,16 @@ using Test
             phim0 = cfg.thermodynamics.phim0
             rho_sol = cfg.materials.rhosolidm[1]
             rho_met = cfg.coreformation.rho_metal
-            rhocp_eff =
-                (1.0 - phim0) * cfg.materials.rhocpsolidm[1] +
-                phim0 * cfg.materials.rhocpfluidm[1]
             X_fe = Erebus.X_FE_REF_CHONDRITE
             phi_fe = clamp(
                 (X_fe / rho_met) / (X_fe / rho_met + (1.0 - X_fe) / rho_sol), 0.0, 1.0
             )
+            # The rock holds its metal as a part of its own with 60Fe heating
+            share = cfg.thermodynamics.hr_fe ? phi_fe : 0.0
+            rhocp_solid =
+                (1.0 - share) * cfg.materials.rhocpsolidm[1] +
+                share * cfg.coreformation.rhocp_metal
+            rhocp_eff = (1.0 - phim0) * rhocp_solid + phim0 * cfg.materials.rhocpfluidm[1]
             tau_al = cfg.thermodynamics.t_half_al / log(2.0)
             tau_fe = cfg.thermodynamics.t_half_fe / log(2.0)
 

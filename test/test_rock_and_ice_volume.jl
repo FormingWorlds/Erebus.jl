@@ -532,7 +532,8 @@ end
         return 260.0 - core.tkm[m]
     end
     plain = (1.0 - phi) * RIV.C_SOLID + phi * RIV.C_WATER
-    blend = (1.0 - metal) * plain + metal * cfg.coreformation.rhocp_metal
+    solid = (1.0 - metal) * RIV.C_SOLID + metal * cfg.coreformation.rhocp_metal
+    blend = (1.0 - phi) * solid + phi * RIV.C_WATER
     @test isapprox(cooled(nothing), 0.05 * RIV.ICE_HEAT / plain; rtol=1.0e-9)
     @test isapprox(cooled(fill(metal, marknum)), 0.05 * RIV.ICE_HEAT / blend; rtol=1.0e-9)
     @test_throws DimensionMismatch melt((vented_own_m=[0.0], vented_flow_m=[0.0]), nothing)
