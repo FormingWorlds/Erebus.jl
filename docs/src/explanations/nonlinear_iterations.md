@@ -250,10 +250,12 @@ After each try with a valid flow, one ordinary pass judges the result with 3 lim
 The third limit finds a node that has a wrong viscosity but a stress close to its yield stress.
 This pass does not use the weight `solver.etawt` of the old viscosity, because the weight would hide such an error.
 
-With active vents (`venting.active = true`) a result must meet 2 more conditions.
-The judging pass takes the outflow of the vents from the pressures before the pass.
-If a vent opens or closes in this pass, the new pressures do not belong to the outflow.
-The Newton iteration must therefore have converged, and the same vents must be open before and after the pass.
+With active vents (`venting.active = true`) a result must also meet a fourth limit.
+The judging pass takes the permeability of each vent from the pressures before the pass.
+If a vent opens or closes in this pass, or if its fracture does, the solved flow has the wrong permeability at this vent.
+The outflow is therefore computed again from the new pressures, and it must agree with that of the pass within 0.1 % at each vent.
+Vents with less than $10^{-6}$ of the largest outflow do not count.
+Only the judging pass of a joint solve checks this, and the ordinary passes do not.
 
 If the pass rejects the result, all fields and the time step return to their values before the try.
 If all tries fail, the step is repeated with at most half of the time step with which it was tried, up to `solver.max_dt_reductions` times.

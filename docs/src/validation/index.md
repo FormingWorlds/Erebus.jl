@@ -41,7 +41,7 @@ Each case on a page has the same layout:
 
 Each validation page has a record file in `benchmarks/records/`, except the page on the yielding and fracture solve. Its tests compare 2 cases with exact solutions and a third one with the yield law and the fracture law, and its coupled runs have a record of measured values in `benchmarks/records/runs/`. The record of the other pages holds the measured values, the tolerances, a hash of the configuration, and the last commit that changed `src/`. The table on the page comes from the record, and `tools/check_doc_numbers.jl` fails if the two differ.
 
-`Pkg.test` runs each case with a record again and compares it with that record.
+`Pkg.test` runs each case with a record again and compares it with that record, except the coupled runs in `benchmarks/records/runs/`.
 The Darcy flow, the compaction, the pressure diffusion and the momentum tests skip the finest grid and use its recorded values.
 The multi-case suite records hold parameter sweeps and fine grids that take too long for continuous integration (CI).
 CI checks every suite record against its configuration hash and references without running those simulations again.

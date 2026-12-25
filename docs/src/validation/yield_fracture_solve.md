@@ -267,7 +267,7 @@ It also shows how much the result depends on the time step and on the solution t
 **What it tests.**
 The body has a radius of 50 km on a grid of 65 by 65 nodes and heats up by radioactive decay.
 With ordinary passes alone this configuration stops at a peak temperature of about 893 K.
-All 7 runs with the joint solve continue from there to 910 K.
+All runs with the joint solve that start there continue to 910 K.
 
 - The reference run uses the time step that the code chooses.
 - A second run uses at most half of this step.
@@ -294,7 +294,8 @@ The 2 rows for the 4 solutions form one limit.
 The 4 runs from these solutions are all colder than the reference run, by 0.132 to 0.139 K.
 Compared with each other they differ by at most 0.036 K.
 Their mean time step is 11 to 15 % shorter than that of the reference run, which also lowers the mean temperature.
-So the choice of the solution alone moves the mean temperature by up to 0.036 K here.
+The runs from solutions 3 and 4 have nearly the same mean step, 2827 and 2824 yr, and still differ by 0.035 K.
+So the choice of the solution moves the mean temperature by up to about 0.036 K here.
 
 The last row compares 0.302 K in 57.99 kyr with 0.427 K in 155.28 kyr.
 The 2 pairs of runs differ in their mean time steps: 3321 and 1613 yr with the joint solve, 2053 and 935 yr in the control runs.
@@ -318,13 +319,14 @@ The third run uses at most a quarter of the time step of the reference run, from
 | Joint solve, half and quarter step | 893 to 910 K | 58.0 kyr | 1613 and 818 yr | 0.156 K | 0.00269 K/kyr | 0.00338 K/kyr² |
 
 In the last column the value per time is divided by the difference of the 2 mean steps.
-The first 2 rows end at 889 K, because above it the control run with half the step cuts its steps to a mean of 66 yr.
+The first 2 rows end at 889 K, because above it the control run with half the step cuts its steps to a mean of 158 yr.
 In every pair the run with the shorter step has the lower mean temperature, and the peak temperatures differ by at most 0.0011 K.
 
 - **The dependence is consistent with an error of first order in time.**
   From 893 K to 910 K the first halving of the step changes the mean temperature by 0.302 K and the second by 0.156 K, which is 0.52 of it.
   An error in proportion to the mean step gives $(1613 - 818) / (3321 - 1613) = 0.47$ for these runs.
-  The gap between 0.52 and 0.47 is 0.015 K, less than the 0.036 K by which the choice of the solution moves the mean temperature.
+  With 0.47 the second change would be 0.141 K.
+  The measured value is 0.015 K larger, which is less than the 0.036 K by which the choice of the solution moves the mean temperature.
   Three step lengths and this scatter do not measure the order itself.
 - **In the same phase the step has nearly the same effect with and without the joint solve.**
   Up to 889 K the ratio of the pair with the joint solve to the control pair is 0.97 per time and 1.00 per time and step length.
