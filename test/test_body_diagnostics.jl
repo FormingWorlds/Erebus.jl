@@ -232,8 +232,9 @@ end
         rock = core.tm .< 3
         @test sum(core.n_rock_m[rock] .* h.X_formed_m[rock]) / sum(core.n_rock_m[rock]) ≈ X rtol =
             1.0e-6
-        @test all(T -> 299.0 < T < 400.0, t[:T_formed_mean_K])
-        @test all(==(1.0), t[:formed_cold] .>= 0.0)
+        # The rock stays below 323 K, so all its water formed cold
+        @test all(T -> 299.0 < T < 304.0, t[:T_formed_mean_K])
+        @test all(isapprox.(t[:formed_cold], 1.0; rtol=1.0e-7))
         # The last shell of the profile ends at the surface, and the shells hold the mean
         last_rows = 11:15
         @test p[:r_m][last_rows] ≈ (1:5) .* 1.4e3 rtol = 1.0e-7
@@ -312,4 +313,30 @@ end
         isapprox(row.C_gas_kg, 12.01; rtol=0.01)
     @test isapprox(row.N_space_kg, 5.0; rtol=1.0e-9)
     @test isapprox(row.H_vented_kg, 4.03; rtol=0.01)
+end
+
+@testset "Metal and core of a body with 20 vol% metal" begin
+    metal = (;
+        volatiles=(; active=true),
+        metal_partition=(; active=true),
+        coreformation=(; percolation_active=true, Xfe_bulk=0.2),
+    )
+    s = bd_state(bd_config(; reaction=false, sections=metal))
+    s.state.markers.groups.volatiles.XNm .= 100.0
+    names = Tuple(
+        Symbol(a, e, b) for (a, b) in (("M_total_", "_met"), ("M_core_", "")) for
+        e in (:H, :C, :N, :S)
+    )
+    s.state.accumulators.core_budgets = NamedTuple{names}(Tuple(1.0:8.0))
+    row = body_diagnostics(s.state, s.coords, s.cfg)
+    in_metal = [row.H_metal_kg, row.C_metal_kg, row.N_metal_kg, row.S_metal_kg]
+    in_core = [row.H_core_kg, row.C_core_kg, row.N_core_kg, row.S_core_kg]
+    @test isapprox(in_metal, 1.0:4.0; rtol=1.0e-12)
+    @test isapprox(in_core, 5.0:8.0; rtol=1.0e-12)
+    # Only the silicate, 80 % of the volume, holds dissolved nitrogen
+    mass = 4.0 / 3.0 * pi * 7.0e3^3 * s.cfg.materials.rhosolidm[1]
+    @test isapprox(row.N_rock_kg, 0.8e-4 * mass; rtol=0.02)
+    @test all(
+        x -> isapprox(x.metal, 0.2; rtol=1.0e-9), radial_profile(s.state, s.coords, s.cfg)
+    )
 end
