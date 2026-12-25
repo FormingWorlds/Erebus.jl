@@ -351,7 +351,7 @@ A pass means that each circle lies on its line; the tolerances are too small to 
 
 !!! details "Test details"
     - Reference: IAPWS SR1-86(1992), Table 1 (equations 1 to 3, 6 and 7), and IAPWS R7-97(2012), Tables 35 and 36.
-    - Tolerance: half a unit of the last printed digit for Table 1; `2e-4` relative in pressure for Tables 35 and 36, because the 2 formulations differ by up to `1.2e-4`; `1e-12` relative in pressure for the inversion.
+    - Tolerance: half a unit of the last printed digit for Table 1; `2e-4` relative in pressure for Tables 35 and 36, because the 2 formulations differ by up to `1.2e-4`; `1e-13` relative in pressure for the inversion.
     - Test id: testset "Boiling of pore water" in `test/test_boiling.jl`.
     - Command: `julia --project=. -e 'using Test; include("test/test_boiling.jl")'`.
 

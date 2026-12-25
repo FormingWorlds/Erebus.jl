@@ -97,7 +97,7 @@ end
         T = Erebus.boiling_temperature.(p)
         @test all(diff(T) .>= 0.0)
         @test all(273.16 .<= T .<= 647.096)
-        @test maximum(abs.(Erebus.water_vapour_pressure.(T) ./ p .- 1)) < 1e-12
+        @test maximum(abs.(Erebus.water_vapour_pressure.(T) ./ p .- 1)) < 1e-13
         @test isapprox(Erebus.boiling_temperature(101325), 373.1243; rtol=0, atol=5e-5)
         @test isapprox(Erebus.boiling_temperature(p_triple), 273.16; rtol=0, atol=1e-6)
     end
@@ -134,7 +134,7 @@ end
     end
 
     @testset "Water properties refuse input without liquid and vapour" begin
-        for p in (NaN, -Inf, Inf, -1.0, 0.0, 1.0e-4, 611.0)
+        for p in (NaN, -Inf, Inf, -1.0, 0.0, 1.0e-4, 611.0, 611.6569)
             @test_throws DomainError Erebus.boiling_temperature(p)
         end
         for f in (
@@ -162,8 +162,9 @@ end
         @test isapprox(on.boiling.pressure, 5.0e4)
         @test isapprox(on.reaction.delta_H_liquid, 40.0e3)
         for c in (cfg, on)
-            back = Erebus.config_to_dict(parse_config_string(serialize_config(c)))
-            @test isequal(back, Erebus.config_to_dict(c))
+            back = parse_config_string(serialize_config(c))
+            @test back.boiling === c.boiling
+            @test isequal(Erebus.config_to_dict(back), Erebus.config_to_dict(c))
         end
     end
 
@@ -242,6 +243,10 @@ end
     end
 
     @testset "The setup of a run refuses boiling before it writes output" begin
+        @test Erebus._check_boiling_available(default_config()) === nothing
+        # A configuration built in Julia does not pass the checks of a file
+        built = SimulationConfig(; boiling=BoilingConfig(; mode=:fixed_pressure))
+        @test_throws "does not boil pore water" Erebus._check_boiling_available(built)
         mktempdir() do dir
             for toml in (
                 boiling_toml(),
