@@ -56,14 +56,14 @@ Near a steep cold boundary or sharp advection front, standard Marker-in-Cell inc
 To prevent sub-ambient cold drift, rock marker cooling is bounded at two stages during every step.
 First, subgrid thermal relaxation cannot cool a marker below its own temperature and its four step-start nodes; second, the main grid-increment update cannot cool it below its post-relaxation temperature and the four step-end nodes.
 Any rejected cooling transfers to neighboring rock markers sharing the same cell nodes (unless no eligible rock receiver remains in the cell), while marker heating stays uncapped so internal sources warm parcels freely.
-Rock whose pore ice melts or freezes has a third stage, which [moves the heat of fusion between the markers and the grid](hydration_and_hydrothermal.md#Heat-of-Fusion-Between-the-Markers-and-the-Grid).
+In rock with pore ice, the second stage limits the enthalpy, which [includes the heat of fusion](hydration_and_hydrothermal.md#Heat-of-Fusion-Between-the-Markers-and-the-Grid).
 
 !!! details "Two-stage floor definitions and 4-pass redistribution"
     In `limit_marker_temperature_increment!`, rock markers (`tm < 3`) enforce $T_\mathrm{floor,start} = \min(T_m^\mathrm{start}, T_\mathrm{nodes}^\mathrm{start})$ during subgrid relaxation and $T_\mathrm{floor,end} = \min(T_m^\mathrm{mid}, T_\mathrm{nodes}^\mathrm{end})$ during grid-increment interpolation, transferring rejected cooling in up to 4 passes weighted by marker heat capacity (and $2r_m$ when `geometry.spherical_metric = true`); sticky-air markers (`tm >= 3`) reset to ambient temperature each step.
-    The third stage uses the same function on the enthalpy of the rock with its pore ice.
-    Its floor is the enthalpy at $\min(T_m^\mathrm{start}, T_\mathrm{nodes}^\mathrm{end})$.
+    In rock with pore ice, `_give_ice_heat_to_markers!` uses the same function for the second stage on the enthalpy of the rock and its ice.
+    The floor is then the lower of the enthalpy of the marker after the relaxation and the enthalpy at $T_\mathrm{nodes}^\mathrm{end}$.
 
-**Where this is checked.** [Porous Shell](../validation/porous_shell.md) and `test/test_energy_balance.jl`.
+**Where this is checked.** [Porous Shell](../validation/porous_shell.md), [Ice, Hydration & Dehydration](../validation/ice_hydration.md#Melting-front-and-heat-balance-of-rock-with-pore-ice) and `test/test_energy_balance.jl`.
 
 ### Subgrid Thermal and Viscoelastic Stress Relaxation
 

@@ -70,18 +70,30 @@ A time step uses this formula at 2 places:
 A marker near the front can receive heat of fusion although its own ice is already melted.
 The formula then turns this heat into sensible heat, so nothing is lost.
 
-A cooling limit holds where the ice of a marker or of its cell centres changes.
-The marker cannot cool below its temperature at the start of the step or below its coldest cell centre, whichever is lower.
+A cooling limit acts on the enthalpy in step 2.
+The heat of a time step cannot cool a marker below the enthalpy of its coldest cell centre at the end of the step.
+A marker that already has a lower enthalpy does not cool at all.
 The other rock markers of the same cells give the heat that this limit costs.
-Where no other rock marker can give it, the heat stays in the marker, and the code counts it.
-The run stops with an error if the limit or the way back to temperatures changes the heat of the rock by more than $10^{-10}$ of its value.
+Where no other rock marker can give it, the marker keeps the heat.
+The rock then holds more heat than the grid gave it.
+The function that updates the markers returns this amount, but a run does not write it to its output.
+
+The run stops with an error if the limit or the way back to temperatures changes the heat of the rock without a source:
+
+$$\left|H_\mathrm{after} - H_\mathrm{before} - H_\mathrm{limit}\right| > 10^{-10} H_\mathrm{after}, \qquad H = \sum_m (\rho c_p)_m h_m$$
+
+Here $H$ is the heat of all rock markers $m$ in $\text{J/m}^3$, before the limit and after the way back.
+The heat that the limit left in the markers is $H_\mathrm{limit}$.
 
 !!! details "Functions, first step and fixed surface"
-    - `balance_ice_enthalpy_of_nodes!` does step 1 at the end of `interpolate_markers_to_grid!`, and `_give_ice_heat_to_markers!` does step 2 at the end of `diffuse_and_update_markers!`. Both use `compute_ice_enthalpy_temperature` for $T(h)$.
+    - `balance_ice_enthalpy_of_nodes!` does step 1 at the end of `interpolate_markers_to_grid!`.
+    - `_give_ice_heat_to_markers!` does step 2 at the end of `diffuse_and_update_markers!`.
+    - Both use `compute_ice_enthalpy_temperature` for $T(h)$.
     - Cell centres with a fixed temperature (`thermodynamics.surface_temperature = :fixed`) keep it.
     - In the first step of a run the markers take the temperature and the melted fraction of the grid, not their change.
     - Runs with `thermodynamics.ice_latent_heat = false` or `porosity.model = :henke2012` skip both steps.
-    - Under `geometry.spherical_metric = true`, both steps and the check of the heat count each marker with its out-of-plane length $2r$, where $r$ is its distance from the centre of the body in m.
+    - Step 1 weights the markers as the other means of a cell centre, also in a sphere.
+    - Under `geometry.spherical_metric = true`, the cooling limit and the check of the heat in step 2 count each marker with its out-of-plane length $2r$. This is twice its distance $r$ from the centre of the body in m.
 
 **Known limit.** Water that flows, enters the rock or leaves it takes no heat of fusion along.
 The hydration reaction uses the temperature of the grid, so a marker can take up water while its own ice still melts.
