@@ -344,7 +344,7 @@ end
     end
     @test length(rows) == 4
     # Pores counted without the metal would give an error of about 0.1 times this change
-    @test abs(rows[end].X_mean - rows[1].X_mean) > 0.01
+    @test 0.01 < rows[end].X_mean - rows[1].X_mean < 0.9
     @test maximum(abs, WBV.water_budget_error(rows)) < 1.0e-9
     pores = rows[1].water / RMV.M_WATER - X0 * rows[1].rock
     p = RMV.parts(0.2, X0, phi0)
