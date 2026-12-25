@@ -14,7 +14,7 @@ Configuration options and parameter bounds appear in [Configuration Schema](../r
 ### Eutectic Melting Window and Liquid Alloy Density
 
 Metallic alloy melts progressively across a narrow 50 K eutectic melting window starting at 1213 K, absorbing metal fusion latent heat through an augmented apparent heat capacity.
-The mobile liquid metal volume fraction $\phi_m$ on each rock parcel equals its bulk metal volume share $X_\mathrm{fe,bulk}$ multiplied by the temperature-dependent alloy melt fraction $F_\mathrm{fe}(T) \in [0, 1]$:
+The mobile liquid metal volume fraction $\phi_m$ on each rock parcel equals its metal share $X_\mathrm{fe,bulk}$ (metal over metal and dry silicate, by volume; see [Rock That Holds Metal](porosity_sintering.md#Rock-That-Holds-Metal)) multiplied by the temperature-dependent alloy melt fraction $F_\mathrm{fe}(T) \in [0, 1]$:
 
 $$F_\mathrm{fe}(T) = \mathrm{clamp}\!\left(\frac{T - T_\mathrm{eutectic}}{\Delta T_\mathrm{metal}},\,0,\,1\right), \qquad \phi_m = X_\mathrm{fe,bulk}\,F_\mathrm{fe}(T)$$
 
@@ -74,7 +74,8 @@ A cubic Hermite transition blends porous percolation into droplet settling betwe
 ### Conservative Godunov Subcycling in 3-D Spherical Geometry
 
 Because hindered droplet flux rises at low metal fractions and falls again as droplets crowd toward close packing, metal segregation waves steepen into shocks and reverse wave speed inside pooling cores.
-An explicit finite-volume Godunov subcycler advances metal segregation along radial gravity under a characteristic wave-speed time-step bound, enforces maximum core packing (65 % metal volume), and drives an equal-volume upward counterflow of displaced silicate.
+An explicit finite-volume Godunov subcycler advances metal segregation along radial gravity under a characteristic wave-speed time-step bound, enforces maximum core packing (65 % metal volume), and drives an upward counterflow of silicate with the same dry volume.
+The markers count with the volume of their dry solid, and the silicate carries its bound water.
 Single segregation steps conserve 3-D spherical iron inventory to better than $10^{-12}$, and full multi-step differentiation runs conserve iron to within $2\times 10^{-6}$.
 
 ### Gravitational Heating and Counterflow Sensible Heat
@@ -88,7 +89,7 @@ Simultaneously, equal-volume metal-silicate counterflow exchanges sensible heat 
 Body-averaged gravitational warming scales with the square of planetesimal radius, rising from under 0.1 K on 50 km bodies to roughly 10 K on 500 km embryos.
 
 !!! details "Characteristic CFL bound, counterflow enthalpy exchange, and known limit"
-    In `apply_metal_segregation!`, characteristic wave speed $v_\mathrm{char} = \max(v_\mathrm{seg}, |\partial q/\partial\phi_m|)$ sets $\Delta t_\mathrm{cfl} = \texttt{cfl\_settling}\cdot\min(\Delta x, \Delta y)/\max v_\mathrm{char}$ (`cfl_settling = 0.5`, `max_subcycles = 2000`) with 3-D marker weights $w_{\mathrm{3D},m} = 2r_m$ and single-step iron conservation $< 10^{-12}$.
+    In `apply_metal_segregation!`, characteristic wave speed $v_\mathrm{char} = \max(v_\mathrm{seg}, |\partial q/\partial\phi_m|)$ sets $\Delta t_\mathrm{cfl} = \texttt{cfl\_settling}\cdot\min(\Delta x, \Delta y)/\max v_\mathrm{char}$ (`cfl_settling = 0.5`, `max_subcycles = 2000`) with marker weights that hold the volume of the dry solid of a sphere ($2r_m$ times the solid share in 3-D) and single-step iron conservation $< 10^{-12}$.
     Substep counterflow sensible exchange $\Delta E_{D\to R} = [(\rho C_p)_m T_D^* - (\rho C_p)_s T_R^*]\Delta V$ adds $Q_{\mathrm{sens},i} = (w_{c,i}/w_{\mathrm{full},i})C_i^\mathrm{init}(T_i^* - T_i^\mathrm{init})/\Delta t$ to $Q_\mathrm{seg} = Q_\mathrm{diss} + Q_\mathrm{sens}$.
 
 **Known limit.** Counterflow exchanges bare sensible heat capacities $(\rho C_p)_m$ and $(\rho C_p)_s$, omitting latent heat differences between cells of unequal melt fraction.
@@ -137,5 +138,6 @@ Once the core cools below 1213 K, dissolved light elements crystallize stoichiom
     With `dynamic_saturation_caps = true` (default), `equilibrate_metal_silicate_volatiles!` caps carbon via $\ln C_{\mathrm{C,sat,wt}\%} = -33.59 - 2726/T - 38.7 P/T + 7.51\ln(100[1 - w_{\mathrm{S}}]) + 0.48\ln(100[1 - w_{\mathrm{Ni}}]) + 5.5\ln(1 - w_{\mathrm{Si}})$ (clamped to $[500, 10^5]\;\text{ppmw}$) and nitrogen via $C_{\mathrm{N,sat,wt}\%} = (1.23 P^{0.88} + \exp[1120/(T - 273.15) - 2.2])(1 - w_{\mathrm{S}})^{1.5}$ ($P \ge 10^{-3}\;\text{GPa}$, $T - 273.15 \in [600, 5000]\;{}^{\circ}\text{C}$, clamped to $[500, 2\times 10^5]\;\text{ppmw}$; fixed C and N caps $7\times 10^4$ and $4\times 10^4\;\text{ppmw}$ when `false`, while S and H caps $3.65\times 10^5$ and $10^4\;\text{ppmw}$ apply in both modes).
 
     Mass exchange $\Delta C_{i,\mathrm{sil}} = -\Delta C_{i,\mathrm{met}}(m_\mathrm{met}/m_\mathrm{sil})$ relaxes at `metal_partition.equilibration_rate`, donor fluxes advect $F_k = F_\mathrm{fe} X_{\mathrm{fe},k,\mathrm{donor}}$ (`dynamic_sulfur_density = true` updates $w_S \in [0, 0.40]$), and `compute_core_volatile_budgets` integrates 3-D volumes $V_m = A_m(2r_m)$ over $X_{\mathrm{fe,bulk},m} \ge \texttt{phi\_core\_threshold}$ (`0.40`) to update `state.accumulators.rcore` $= (3V_\mathrm{core}/4\pi)^{1/3}$.
+    In rock with metal the volatile masses count the silicate and the metal of each marker without its pores and its bound water, while $V_\mathrm{core}$ counts whole markers with their pores.
 
 **Where this is checked.** [Core Formation](../validation/core_formation.md), [Volatile Transport, Partitioning & Escape](../validation/volatile_transport.md), `test/test_core_volatile_partitioning.jl`, and `test/test_normative_accessory_minerals.jl`.

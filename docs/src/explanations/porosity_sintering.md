@@ -139,21 +139,71 @@ The same $k_\mathrm{por}$ applies in marker-to-grid mapping, subgrid thermal dif
 
 ---
 
-## Dry porosity combined with metallic iron
+## Rock That Holds Metal
 
-When metallic core formation is active, each rock marker mixes silicate ($1 - X_\mathrm{fe,bulk}$) and metal ($X_\mathrm{fe,bulk}$, pore-free solid volume fraction) into dense grain properties first ([Neumann et al., 2012](../reference/bibliography.md#Core-Formation-and-Metal-Silicate-Segregation), Eqs. 14, 16, and 28):
+Chondritic rock holds grains of iron metal between its silicate grains.
+The metal makes the rock heavier and a better conductor, it carries the $^{60}\mathrm{Fe}$, and later it forms the core.
 
-$$\rho_s = (1 - X_\mathrm{fe,bulk})\rho_\mathrm{sil} + X_\mathrm{fe,bulk}\rho_\mathrm{met}, \qquad k_\mathrm{eff} = (1 - X_\mathrm{fe,bulk})k_\mathrm{sil,por} + X_\mathrm{fe,bulk}\,k_\mathrm{por}(k_\mathrm{met}, \phi_d)$$
+### One share for all properties
 
-Grain heat capacity $(\rho c_p)_s = (1 - X_\mathrm{fe,bulk})(\rho c_p)_\mathrm{sil} + X_\mathrm{fe,bulk}(\rho c_p)_\mathrm{met}$ (including silicate and Fe-Ni-S latent heat) and radiogenic heating ($^{26}\mathrm{Al}$ in silicate plus $^{60}\mathrm{Fe}$ in metal) scale by $1 - \phi_d$.
-Soft-turbulence magma-ocean convection multiplies only $k_\mathrm{sil,por}$, and the parallel volume average $k_\mathrm{eff}$ is an upper bound exceeding the conductivity of isolated metal grains.
-Markers hold $X_\mathrm{fe,bulk}$ immobile while $\phi_d \ge 10^{-3}$ ([Neumann et al., 2012](../reference/bibliography.md#Core-Formation-and-Metal-Silicate-Segregation), Sect. 2.2).
+The parameter `coreformation.Xfe_bulk` is the metal share $x$: the volume of metal over the volume of metal and dry silicate.
+The pores are not part of this share, so a rock keeps its amount of metal when its pores close.
+With the porosity $\phi$ (water, ice or dry pores), dry rock holds the volume shares
 
-!!! details "Worked numerical example and `hr_fe`-only mode"
-    At 300 K with $\phi_d = 0.50$, $X_\mathrm{fe,bulk} = 0.20$, $\rho_\mathrm{sil} = 3300$, $\rho_\mathrm{met} = 5700\;\text{kg/m}^3$, $k_\mathrm{sil} = 3.0$, and $k_\mathrm{met} = 40.0\;\text{W/(m}\cdot\text{K)}$, dense grain density is $3780\;\text{kg/m}^3$, bulk density is $1890\;\text{kg/m}^3$, dense grain conductivity is $10.4\;\text{W/(m}\cdot\text{K)}$, and porous conductivity is $0.15689\;\text{W/(m}\cdot\text{K)}$.
-    When `thermodynamics.hr_fe = true` with core formation off, $X_\mathrm{fe,bulk}$ enters only $H_s$.
+$$f_\mathrm{sil} = (1 - \phi)(1 - x), \qquad f_\mathrm{met} = (1 - \phi)\,x, \qquad f_\mathrm{pore} = \phi$$
 
-**Where this is checked.** `test/test_porosity_henke.jl` and [Core Formation](../validation/core_formation.md).
+Silicate that binds water swells, but the metal does not.
+Hydrated rock therefore holds a smaller share $m$ of metal in its solid than dry rock:
+
+$$m = \frac{x}{x + (1 - x)\left[1 + X_W\left(V_W^s / V_D^s - 1\right)\right]}$$
+
+Here $X_W$ is the molar fraction of hydrated silicate, and $V_D^s$ and $V_W^s$ are the molar volumes of dry and hydrated silicate in m$^3$/mol.
+Only the silicate binds water.
+Each marker stores its amount of silicate in mol and its volume of metal in m$^3$, and both stay the same while water flows, reacts or freezes.
+
+### Weight, heat capacity and decay heat
+
+The density of the solid is the mean of its $2$ parts by volume, and the density of the rock adds the pores:
+
+$$\rho = (1 - \phi)\left[(1 - m)\,\rho_\mathrm{sil} + m\,\rho_\mathrm{met}\right] + \phi\,\rho_\mathrm{f}$$
+
+Here $\rho_\mathrm{sil}$, $\rho_\mathrm{met}$ and $\rho_\mathrm{f}$ are the densities of silicate, metal and pore water in kg/m$^3$; dry pores have $\rho_\mathrm{f} = 0$.
+The heat capacity per volume follows the same rule, and it includes the heat of fusion of silicate and metal.
+The decay heat of $^{26}\mathrm{Al}$ belongs to the silicate and that of $^{60}\mathrm{Fe}$ to the metal.
+
+### Conductivity
+
+Heat that flows through rock crosses silicate and metal in turn, so the metal helps less than its share suggests.
+The model takes the rule of Bruggeman for a random mixture, which [Henke et al. (2016)](../reference/bibliography.md#Porosity,-Cold-Pressing,-and-Sintering) and [Gail and Trieloff (2018)](../reference/bibliography.md#Porosity,-Cold-Pressing,-and-Sintering) use for chondrites.
+The conductivity $k_s$ of the solid is the positive root of
+
+$$(1 - m)\,\frac{k_\mathrm{sil} - k_s}{k_\mathrm{sil} + 2 k_s} + m\,\frac{k_\mathrm{met} - k_s}{k_\mathrm{met} + 2 k_s} = 0$$
+
+Here $k_\mathrm{sil}$ and $k_\mathrm{met}$ are the conductivities of silicate and metal in W/(m K).
+The pores come second: $k_s$ takes the place of $k$ in the rule for dry pores above, or of the solid in the rule for pores with water.
+The factors for convection in the pore water and in molten silicate then multiply the conductivity of this whole rock.
+With $k_\mathrm{sil} = 3$ and $k_\mathrm{met} = 40\;\text{W/(m}\cdot\text{K)}$, rock with $20$ percent of metal conducts $5.34\;\text{W/(m}\cdot\text{K)}$.
+Parallel plates of metal would give $10.4\;\text{W/(m}\cdot\text{K)}$, which is more than a random mixture can reach ($8.45\;\text{W/(m}\cdot\text{K)}$).
+
+### Metal that moves
+
+Liquid metal and solid silicate change places in equal volumes of dry solid.
+Each marker therefore keeps the volume of its dry solid, and the body keeps its metal, its silicate and its bound water.
+Silicate that moves takes its bound water with it.
+Metal stays in place while the dry porosity $\phi_d$ is $10^{-3}$ or more ([Neumann et al., 2012](../reference/bibliography.md#Core-Formation-and-Metal-Silicate-Segregation), Sect. 2.2).
+
+!!! details "Worked example with dry pores"
+    At 300 K with $\phi_d = 0.50$, $x = 0.20$, $\rho_\mathrm{sil} = 3300$, $\rho_\mathrm{met} = 5700\;\text{kg/m}^3$, $k_\mathrm{sil} = 3.0$, and $k_\mathrm{met} = 40.0\;\text{W/(m}\cdot\text{K)}$, the solid has $3780\;\text{kg/m}^3$ and the rock $1890\;\text{kg/m}^3$.
+    The solid conducts $5.34\;\text{W/(m}\cdot\text{K)}$ and the porous rock $0.0805\;\text{W/(m}\cdot\text{K)}$.
+
+!!! details "Files of runs with metal"
+    A checkpoint holds the volume of metal of each marker (`v_metal_m`).
+    A file without this field loads only if its rock has no metal; else the load stops with a `CheckpointError`, because the amount of metal is not known.
+
+**Known limit.** `coreformation.k_metal` is a constant.
+For the metal of H chondrites at 300 K, [Henke et al. (2016)](../reference/bibliography.md#Porosity,-Cold-Pressing,-and-Sintering) use $29.4\;\text{W/(m}\cdot\text{K)}$ in place of $40$, which gives $6$ percent less for the solid.
+
+**Where this is checked.** [Rock With Metal](../validation/rock_with_metal.md), `test/test_porosity_henke.jl` and [Core Formation](../validation/core_formation.md).
 
 ---
 

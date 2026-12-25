@@ -13,7 +13,7 @@ using Logging
 include("validation_rock_and_ice_volume.jl")
 using .RockAndIceVolumeValidation: body_state, body_step!, with_fields
 using .RockAndIceVolumeValidation.WaterBudgetValidation:
-    M_DRY, M_WATER, V_DRY, V_HYDRATED, V_WATER, YEAR_S, small_body_config
+    M_DRY, M_WATER, V_DRY, V_HYDRATED, V_WATER, YEAR_S, small_body_config, solid_volume
 
 const RHO_METAL = 5700.0      # kg/m^3, solid metal
 const K_SILICATE = 3.0        # W/(m K)
@@ -556,16 +556,16 @@ function melting_metal(; dt_yr=250.0, steps=120, T0=1190.0)
 end
 
 """
-    heat_of_rock(T; x=0.2, phi=0.2, T0=1190.0) -> Float64
+    heat_of_rock(T; x=0.2, phi=0.2, T0=1190.0, latent=2.7e5) -> Float64
 
 Heat [J/m^3] that rock without bound water takes from `T0` to `T` [K]: the heat capacity of its
-parts, and the heat of fusion of its metal between 1213 and 1263 K.
+parts, and the heat of fusion `latent` [J/kg] of its metal between 1213 and 1263 K.
 """
-function heat_of_rock(T; x=0.2, phi=0.2, T0=1190.0, C_water=1.0e6)
+function heat_of_rock(T; x=0.2, phi=0.2, T0=1190.0, latent=2.7e5)
     solid = (1.0 - x) * CP_SILICATE + x * CP_METAL
     melted = clamp((T - 1213.0) / 50.0, 0.0, 1.0)
-    fusion = x * RHO_METAL * 2.7e5 * melted
-    return (1.0 - phi) * (solid * (T - T0) + fusion) + phi * C_water * (T - T0)
+    fusion = x * RHO_METAL * latent * melted
+    return (1.0 - phi) * (solid * (T - T0) + fusion) + phi * 1.0e6 * (T - T0)
 end
 
 """

@@ -59,23 +59,29 @@ function run_body(RIV, k_silicate)
     return out
 end
 
-"""Largest absolute difference of 2 arrays; 0 only if all elements have the same bits."""
+"""
+Largest difference of 2 arrays over the largest value; 0 only if all elements have the same bits.
+"""
 function difference(a, b)
     size(a) == size(b) || return Inf
     isequal(a, b) && return 0.0
-    return maximum(abs.(Float64.(a) .- Float64.(b)); init=nextfloat(0.0))
+    scale = maximum(abs, Float64.(a); init=0.0)
+    change = maximum(abs, Float64.(a) .- Float64.(b); init=0.0)
+    return max(change / (scale > 0.0 ? scale : 1.0), nextfloat(0.0))
 end
 
 function compare(old_path, new_path, table=nothing)
     old, new = deserialize(old_path), deserialize(new_path)
-    rows = ["k_silicate,field,difference"]
+    rows = ["k_silicate,field,difference,change_with_k"]
     count, changed = 0, 0
     for k in K_SILICATE, name in sort!(collect(keys(old[k])))
         d = haskey(new[k], name) ? difference(old[k][name], new[k][name]) : Inf
         count += 1
         changed += d > 0.0
         d > 0.0 && println("k = $k W/(m K), $name: largest difference $d")
-        push!(rows, "$k,$name,$d")
+        # The change between the 2 conductivities shows that the comparison sees a change
+        seen = difference(new[first(K_SILICATE)][name], new[last(K_SILICATE)][name])
+        push!(rows, "$k,$name,$d,$seen")
     end
     X = new[last(K_SILICATE)]["markers.XWsolidm"]
     println("$count arrays, $changed differ; hydrated fraction up to $(maximum(X))")

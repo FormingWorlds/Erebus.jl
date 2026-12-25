@@ -76,6 +76,7 @@ makedocs(;
                 "Porous Shell" => "validation/porous_shell.md",
                 "Melting Shell" => "validation/melting_shell.md",
                 "Magma Ocean Conductivity" => "validation/magma_ocean_conductivity.md",
+                "Rock With Metal" => "validation/rock_with_metal.md",
                 "Core Formation" => "validation/core_formation.md",
                 "Ice, Hydration & Dehydration" => "validation/ice_hydration.md",
                 "Hydrothermal Convection & Spherical Cell Flow" => "validation/hydrothermal_flow.md",

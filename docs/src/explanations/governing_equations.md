@@ -139,6 +139,7 @@ The telemetry file reports the budget; [Output Inspection](../howto/outputs.md#W
     With `geometry.spherical_flow = true` this length is the ring length $2 r_m$ at the distance $r_m$ in m from the centre, and `n_rock_m` is in mol.
     With planar flow it is 1 m of depth, and `n_rock_m` is in mol/m.
     The molar volume of the solid is $V_s = (1 - X_W) V_D^s + X_W V_W^s$ with the molar volumes $V_D^s$ of dry and $V_W^s$ of hydrated silicate.
+    Rock with the metal share $x$ also stores its volume of metal, `v_metal_m`, and $V_s$ then includes the metal volume $V_D^s x / (1 - x)$ per mole of silicate.
 
     `pore_water_loss` gives the pore volume of the markers to the 4 pressure nodes around them with the bilinear weights of the marker interpolation.
     The lost share of a node is its lost volume divided by this pore volume, and $f_m$ is the sum of the shares of the 4 nodes with the same weights.
@@ -147,7 +148,7 @@ The telemetry file reports the budget; [Output Inspection](../howto/outputs.md#W
     The divergence uses the face fluxes and the face weights of the solved continuity row.
 
     A marker that fills a gap takes half of the rock of its nearest marker (`replenish_markers!`).
-    A checkpoint without `n_rock_m` gets the amounts from the porosity and the position of its markers when it is loaded.
+    A checkpoint without `n_rock_m` gets the amounts from the porosity and the position of its markers when it is loaded, if its rock holds no metal.
     With `reaction.fluid_overpressure_coupling = false` the reaction still changes the pore water of the markers, but the pressure equation does not contain this volume.
 
 **Where this is checked.** [Ice, Hydration & Dehydration](../validation/ice_hydration.md#Water-budget-of-a-heated-rock-body) and `test/test_water_budget.jl`.
@@ -227,6 +228,7 @@ Scaling volumetric grain heating by the anhydrous silicate volume share keeps th
     From host abundance $f_i$, initial isotopic ratio $r_{i,0}$, decay energy $E_i$, and mean life $\tau_i = t_{1/2,i}/\ln 2$, CI power $Q_i(t) = f_i r_{i,0}(E_i/\tau_i)e^{-t/\tau_i}$ splits at body metal mass fraction $w_m$ ($X_\mathrm{CI} = 0.182$, $X_m = \min(w_m, X_\mathrm{CI})$) into $Q_\mathrm{al,silicate} = Q_\mathrm{al}/(1 - X_m)$, $Q_\mathrm{fe,metal} = Q_\mathrm{fe}/X_\mathrm{CI}$, and $Q_\mathrm{fe,silicate} = (Q_\mathrm{fe}/X_\mathrm{CI})(X_\mathrm{CI} - X_m)/(1 - X_m)$ (using a 4-term Taylor series for $\Delta t/\tau_i < 10^{-8}$).
 
     In `radiogenic_heating!`, $Q_\mathrm{radiogenic} = (1 - \phi)f_{D,\mathrm{vol}}(X_W^s)[(1 - \phi_\mathrm{fe})\rho_s(\overline{Q}_\mathrm{al,silicate} + \overline{Q}_\mathrm{fe,silicate}) + \phi_\mathrm{fe}\rho_\mathrm{metal}\overline{Q}_\mathrm{fe,metal}] + \phi H_{r,\mathrm{fluid}}$, where `anhydrous_silicate_volume_fraction` evaluates $f_{D,\mathrm{vol}}(X_W^s) = V_D^s/[(1 - X_W^s)V_D^s + X_W^s V_W^s]$ ($0.685$ at $X_W^s = 1$; set to $1$ when `reaction.active = false` or `porosity.model = :henke2012`).
+    Rock with metal uses its present metal share $m$ of [Rock That Holds Metal](porosity_sintering.md#Rock-That-Holds-Metal) in place of $\phi_\mathrm{fe}$, and $f_{D,\mathrm{vol}}$ then multiplies the silicate term only.
     Phase concentrations use body-level `coreformation.Xfe_bulk` and `materials.rhosolidm[1]`, without re-normalizing for `accretion.Xfe_bulk_accreted` or redox iron shifts.
 
 **Where this is checked.** [Spherical Heat Conduction](../validation/thermal_conduction.md), `test/test_constants.jl`, `test/test_reaction_pathways.jl`, and [Ice, Hydration & Dehydration](../validation/ice_hydration.md).

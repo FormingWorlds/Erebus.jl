@@ -714,6 +714,14 @@ The mathematical foundations, constitutive formulations, and numerical technique
   [https://doi.org/10.1051/0004-6361/201117177](https://doi.org/10.1051/0004-6361/201117177)  
   *Cold pressing law (the laboratory fit of Güttler et al. (2009)), grain contact geometry (after Kakar and Chaklader (1967)), contact stress, hot sintering rate (olivine creep data of Schwenn and Goetze (1978)), and porous conductivity fits.*
 
+- **Gail, H.-P., & Trieloff, M. (2018)**. Thermal evolution and sintering of chondritic planetesimals. IV. Temperature dependence of heat conductivity of asteroids and meteorites. *Astronomy & Astrophysics*, 615, A147.  
+  [https://doi.org/10.1051/0004-6361/201732456](https://doi.org/10.1051/0004-6361/201732456)  
+  *Conductivity of chondrites from the rule of Bruggeman for silicate, metal and pores, against measured stones.*
+
+- **Henke, S., Gail, H.-P., & Trieloff, M. (2016)**. Thermal evolution and sintering of chondritic planetesimals. III. Modelling the heat conductivity of porous chondrite material. *Astronomy & Astrophysics*, 589, A41.  
+  [https://doi.org/10.1051/0004-6361/201527687](https://doi.org/10.1051/0004-6361/201527687)  
+  *Numerical conductivity of random mixtures of minerals, metal and pores, the bounds of Hashin and Shtrikman, and the rule of Bruggeman that follows the numerical results.*
+
 - **Kakar, A. K., & Chaklader, A. C. D. (1967)**. Deformation theory of hot-pressing. *Journal of Applied Physics*, 38(8), 3223-3230.  
   [https://doi.org/10.1063/1.1710093](https://doi.org/10.1063/1.1710093)  
   *Deformation theory of hot pressing; its contact geometry (a cap cut off each grain at each contact) is the basis of Eqs. 34 to 37 of Henke et al. (2012).*
@@ -725,6 +733,10 @@ The mathematical foundations, constitutive formulations, and numerical technique
 - **Schwenn, M. B., & Goetze, C. (1978)**. Creep of olivine during hot-pressing. *Tectonophysics*, 48(1), 41-60.  
   [https://doi.org/10.1016/0040-1951(78)90085-9](https://doi.org/10.1016/0040-1951(78)90085-9)  
   *Hot pressing experiments on olivine; the creep constants of the sintering rate in Henke et al. (2012).*
+
+- **Yomogida, K., & Matsui, T. (1983)**. Physical properties of ordinary chondrites. *Journal of Geophysical Research: Solid Earth*, 88(B11), 9513-9533.  
+  [https://doi.org/10.1029/JB088iB11p09513](https://doi.org/10.1029/JB088iB11p09513)  
+  *Measured porosity and conductivity of H and L chondrites, and the conductivity of the rock without pores from its minerals.*
 
 ---
 

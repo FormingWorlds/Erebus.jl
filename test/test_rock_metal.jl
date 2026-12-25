@@ -54,6 +54,34 @@ end
     end
 end
 
+@testset "Conductivity of chondrites from their minerals" begin
+    rule(mode) = (a, b, x) -> metal_blended_conductivity(a, b, x; mode)
+    @testset "silicate and metal first, then the pores, $class" for class in (:H, :L)
+        (; k, f) = RMV.HENKE_ROCK[class]
+        k_pores, share = RMV.HENKE_K_PORES, collect(f ./ sum(f))
+        silicate = RMV.bruggeman(k[1:5], share[1:5] ./ sum(share[1:5]))
+        numerical = RMV.HENKE_ROCK_NUMERICAL[class]
+        off(k_rock) = maximum(abs, k_rock.(RMV.HENKE_POROSITY) ./ numerical .- 1.0)
+        source(phi) = RMV.conductivity_of_minerals(rule(:bruggeman), k, f; k_pores, phi)
+        at_once(phi) = RMV.bruggeman((k..., k_pores), [share .* (1.0 - phi); phi])
+        pores_first(phi) =
+            rule(:bruggeman)(Erebus.ktotal(silicate, k_pores, phi), k[6], share[6])
+        @test off(source) < 0.02
+        @test off(at_once) > 0.03
+        # The order shows only where the rock holds enough metal
+        class === :H && @test off(pores_first) > 0.03
+    end
+    @testset "rock without pores, $class" for class in (:H, :L)
+        f = RMV.volume_shares(RMV.YOMOGIDA_WEIGHT[class], RMV.YOMOGIDA_DENSITY[class])
+        k(mode) = RMV.conductivity_of_minerals(rule(mode), RMV.YOMOGIDA_K, f)
+        published = RMV.YOMOGIDA_ROCK[class]
+        @test isapprox(k(:bruggeman), published; rtol=0.03)
+        @test k(:arithmetic) > 1.07 * published
+        # 4 % of metal in an L chondrite is too little to tell the geometric mean apart
+        class === :H && @test k(:geometric) < 0.97 * published
+    end
+end
+
 @testset "Shares of silicate, metal and pores" begin
     @testset "x = $x, X = $X, porosity $phi" for x in (0.05, 0.2, 0.6, 1.0),
         X in (0.0, 0.5, 1.0),
@@ -203,6 +231,39 @@ end
     @test all(iszero, core.v_metal_m[core.tm .>= 3])
 end
 
+@testset "Heated rock whose metal melts" begin
+    r = RMV.melting_metal()
+    heat = RMV.heat_of_rock.(r.T)
+    fusion = 0.8 * 0.2 * RMV.RHO_METAL * 2.7e5
+    @test first(r.T) < 1213.0 && last(r.T) > 1263.0
+    @test maximum(abs, heat .- r.Q) < 1.0e-6 * r.Q[end]
+    # The metal as a share of the rock with its pores would take 1.25 times the heat of fusion
+    @test 0.25 * fusion > 1.0e-2 * r.Q[end]
+end
+
+@testset "Sphere with decay heat against a 1-D model" begin
+    steps = (4, 20, 40)
+    reference = RMV.heated_sphere(steps)
+    function errors(Nx)
+        s = RMV.run_sphere(Nx, steps)
+        T = RMV.on_radii(reference, s.r)
+        rise = vec(maximum(T; dims=1)) .- RMV.SPHERE.T
+        peak = vec(maximum(s.T; dims=1) .- maximum(T; dims=1)) ./ rise
+        profile = sqrt.(vec(sum(abs2, s.T .- T; dims=1)) ./ length(s.r)) ./ rise
+        return (; peak, profile)
+    end
+    coarse, fine = errors(33), errors(65)
+    @test maximum(abs, fine.peak) < 0.01
+    @test maximum(fine.profile) < 0.02
+    @test all(fine.profile .< 0.7 .* coarse.profile)
+    # The rock of the 1-D model with parallel layers of metal stays colder than the limit allows
+    layers = RMV.heated_sphere(steps; conductivity=(k, f) -> sum(k .* f))
+    rise = maximum(reference.T[:, 3]) - RMV.SPHERE.T
+    @test maximum(layers.T[:, 3]) < maximum(reference.T[:, 3]) - 0.05 * rise
+    shells = RMV.heated_sphere(steps; shells=200)
+    @test isapprox(shells.T[1, 3], reference.T[1, 3]; atol=1.0e-3 * rise)
+end
+
 @testset "Reaction and flow keep metal, silicate and water" begin
     s = RMV.body_state(RMV.metal_body_config(; X0=0.0, phi0=0.2, T0=300.0))
     a = RMV.amounts(s)
@@ -214,6 +275,42 @@ end
     @test isapprox(b.metal, a.metal; rtol=1.0e-12)
     @test isapprox(b.silicate, a.silicate; rtol=1.0e-12)
     @test isapprox(b.bound + b.pores / RMV.V_WATER, a.pores / RMV.V_WATER; rtol=1.0e-10)
+end
+
+@testset "Markers without metal beside markers with metal" begin
+    function first_properties(x; mixed)
+        s = RMV.body_state(RMV.metal_body_config(; x, flow=true, X0=0.3, phi0=0.2))
+        (; state, coords, ws, cfg) = s
+        core, metal = state.markers.core, state.markers.groups.metal
+        rock = findall(<(3), core.tm)
+        if mixed
+            metal.Xfe_bulk[rock[1:2:end]] .= 0.0
+            Erebus.trade_silicate_for_metal!(core, metal.Xfe_bulk)
+        end
+        # Metal that becomes silicate would change the hydrated fraction
+        core.XWsolidm[rock] .= 0.3
+        core.XWsolidm0 .= core.XWsolidm
+        state.dt = 1000.0 * RMV.YEAR_S
+        Erebus.radiogenic_heating!(state, coords, cfg)
+        Erebus.interpolate_markers_to_grid!(
+            state,
+            coords,
+            cfg;
+            p2m_workspace=ws.p2m,
+            thread_buffers=ws.thread_buffers,
+            interp_arrays=ws.interp_arrays,
+            rock_sums=ws.rock_sums,
+        )
+        return core, rock
+    end
+    bare, rock = first_properties(0.0; mixed=false)
+    beside, _ = first_properties(0.2; mixed=true)
+    free, full = rock[1:2:end], rock[2:2:end]
+    for name in (:rhototalm, :rhocptotalm, :ktotalm)
+        a, b = getfield(bare, name), getfield(beside, name)
+        @test isequal(a[free], b[free])
+        @test all(b[full] .> 1.01 .* a[full])
+    end
 end
 
 @testset "Metal at the surface and in the start pressure of a body" begin

@@ -67,6 +67,13 @@ end
     @test all(X -> 0.0 <= X <= maximum(X0) + 1.0e-12, core.XWsolidm[rock])
 end
 
+@testset "The falling metal sets its potential energy free as heat" begin
+    f = RMV.falling_metal()
+    @test f.moved > 0.1
+    @test isapprox(f.after[end], f.before[end]; rtol=1.0e-10)
+    @test isapprox(f.heat, f.fall; rtol=0.01)
+end
+
 @testset "Metal in a ring moves with planar water flow" begin
     cfg = RMV.metal_body_config(;
         flow=true, reaction=true, X0=0.3, phi0=0.2, T0=1300.0, spherical=true
