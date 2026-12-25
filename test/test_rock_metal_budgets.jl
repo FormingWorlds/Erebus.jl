@@ -230,6 +230,7 @@ end
         mode=:linear_radius,
         dR_dt_constant=2.0e-8,
         t_duration_myr=1.0e3,
+        R_initial=7.0e3,
         phi_accreted=0.3,
         XWsolid_dry=0.4,
         Xfe_bulk_accreted=0.35,

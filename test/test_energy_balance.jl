@@ -608,6 +608,7 @@ using Test
                     alphafluidm=sv3(0.0, 0.0, 0.0),
                     kphim0=sv3(1.0e-30, 1.0e-30, 1.0e-30),
                     tkm0=sv3(T0, T0, T0),
+                    XWsolidm_init=sv3(0.0, 0.0, 0.0),
                 ),
                 thermodynamics=ThermalConfig(;
                     hr_al=hr_al,
