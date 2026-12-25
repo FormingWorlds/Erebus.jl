@@ -21,7 +21,7 @@ end
     r = RMV.react_parcel(x, X0, phi0, 400.0)
     a, b = RMV.parts(x, X0, phi0), RMV.parts(x, r.X, 0.0)
     pores = a.pores - a.n * r.X * RMV.V_WATER
-    @test r.X > 0.9
+    @test isapprox(r.X, 1.0; atol=0.05)
     @test isapprox(r.phi, pores / (b.solid + pores); rtol=1.0e-13)
     # The heat is the small difference of 2 densities, which rounds at 1e-16 of their value
     heat = a.n * r.X * abs(ReactionConfig().delta_H) / (b.solid + pores)
@@ -186,7 +186,7 @@ end
         return Q
     end
     one, two = heat(; split=false), heat(; split=true)
-    @test maximum(one) > 0.0
+    @test count(!iszero, one) > 4
     @test isapprox(two, one; rtol=1.0e-10)
 end
 
@@ -283,7 +283,9 @@ end
     end
     bare, half = flux_length(0.0), flux_length(0.5)
     p = RMV.parts(0.5, 0.5, 0.0)
-    @test bare > 0.0
+    # Mass of water that passes 1 m^2 over the mass of silicate in 1 m^3
+    passed = 1000.0 * hypot(1.0e-9, 1.0e-9) * 1.0e10
+    @test isapprox(bare, passed / (0.8 * 3300.0); rtol=1.0e-9)
     @test isapprox(half / bare, p.solid / p.silicate; rtol=1.0e-12)
 end
 
