@@ -105,14 +105,12 @@ end
         cell(300.0),
         cell(0.8),
         cell(0.8 * 0.2),
-        fill(4, 1, 1),
         1,
         1,
         1.0,
         1.0,
-        dt,
-        4.0;
-        W_geo_cell=cell(1.0),
+        dt;
+        W_full_cell=cell(1.0),
         rhocp_s,
         rhocp_m,
     )
@@ -179,6 +177,10 @@ end
     # Enclosed mass: dP = 2/3 pi G rho^2 (R^2 - r^2)
     slope = 2.0 / 3.0 * pi * Erebus.G_GRAV * rho^2
     @test isapprox(core.pfm0[m] - core.pfm0[n], slope * (r_sq[n] - r_sq[m]); rtol=1.0e-9)
+    # The pressure at the surface is that of the disk
+    P_surface = max(geo.psurface, cfg.disk.p_amb_disk)
+    P = P_surface .+ slope .* (geo.rplanet^2 .- r_sq[rock])
+    @test isapprox(core.pfm0[rock], P; rtol=1.0e-9)
 end
 
 @testset "New markers share the metal and the start values of a step" begin
@@ -253,6 +255,11 @@ end
     @test length(new) > 10
     @test all(isapprox.(rmb_metal_share(core, new), 0.35; atol=1.0e-12))
     @test isapprox(acc.water_budget.new, sum(m -> water(m, 0.3), new); rtol=1.0e-9)
+    # The amounts fill the places of the markers: 1 m^3 of dry solid stands for p.total of rock
+    p = RMV.parts(0.35, 0.4, 0.3)
+    dry = Erebus.marker_area(coords) .* core.w3d_m[new] ./ p.total
+    @test isapprox(core.v_metal_m[new], p.metal .* dry; rtol=1.0e-9)
+    @test isapprox(core.n_rock_m[new], p.n .* dry; rtol=1.0e-9)
     if gas
         phi = copy(core.phim)
         gas_m = zeros(length(core.tm))

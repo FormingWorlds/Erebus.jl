@@ -760,6 +760,9 @@ function solve_thermal_energy!(
             solid_depth_m=dry_solid_depths(
                 core, coords; geo.spherical_metric, geo.spherical_flow
             ),
+            rock_depth_m=rock_depths(
+                core, coords; geo.spherical_metric, geo.spherical_flow
+            ),
             XWsolidm=XWsolidm_new,
             workspace=ws.metal_segregation,
         )

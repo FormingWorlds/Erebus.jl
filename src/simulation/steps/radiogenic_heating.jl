@@ -42,7 +42,9 @@ function _populate_marker_radiogenic_heating!(
     @inbounds for m in eachindex(tm)
         t_m = tm[m]
         if t_m < 3
-            f_D = if reaction_active && !has_dry
+            # Rock with metal counts the volume of its hydrated silicate also without reactions
+            hydrated = reaction_active || (Xfe_bulk !== nothing && Xfe_bulk[m] > 0.0)
+            f_D = if hydrated && !has_dry
                 anhydrous_silicate_volume_fraction(clamp(XWsolidm0[m], 0.0, 1.0))
             else
                 1.0

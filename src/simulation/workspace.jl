@@ -64,6 +64,7 @@ mutable struct MetalSegregationWorkspace
     v_char_cell::Matrix{Float64}
     T_star_cell::Matrix{Float64}
     W_geo_cell::Matrix{Float64}
+    W_full_cell::Matrix{Float64}
     M_sil_XW_cell::Matrix{Float64}
     m_sil_XW::Matrix{Float64}
 
@@ -129,6 +130,7 @@ mutable struct MetalSegregationWorkspace
             zc(),
             ones(Float64, Ny_val, Nx_val),
             ones(Float64, Ny_val, Nx_val),
+            zc(),
             zc(),
             zc(),
             zc(),

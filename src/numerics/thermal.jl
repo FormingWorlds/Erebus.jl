@@ -735,7 +735,11 @@ function apply_radiative_surface_boundary!(
             Float64(k_rock)
         else
             k_sil = compute_ksolidm(T_surf, marker_property_mode)
-            k_solid = metal_blended_conductivity(k_sil, k_metal, phi_fe)
+            k_solid = if phi_fe > 0.0
+                metal_blended_conductivity(k_sil, k_metal, phi_fe)
+            else
+                k_sil
+            end
             if phi_dry_surface !== nothing
                 k_porous(k_solid, phi_dry_surface)
             else

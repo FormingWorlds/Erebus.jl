@@ -130,7 +130,6 @@ The telemetry file reports the budget; [Output Inspection](../howto/outputs.md#W
   The run does not compare the sum of these volumes with the space of the body on the grid.
 - The flow takes ice and liquid water of partly melted rock in the same share as their volumes; only the vents tell them apart.
 - The budget covers the bound water and the pore water of the rock, not the water that is dissolved in minerals or melt (`XH2Om`).
-- The amount $n_m$ counts the whole solid volume as silicate, also the volume of metallic iron.
 - Rock joins the body marker by marker.
   Accretion brings water only in the steps in which a marker turns to rock.
 

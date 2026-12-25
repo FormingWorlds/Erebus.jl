@@ -199,6 +199,7 @@ Metal stays in place while the dry porosity $\phi_d$ is $10^{-3}$ or more ([Neum
 !!! details "Files of runs with metal"
     A checkpoint holds the volume of metal of each marker (`v_metal_m`).
     A file without this field loads only if its rock has no metal; else the load stops with a `CheckpointError`, because the amount of metal is not known.
+    A file of rock without metal does not start a run with metal, because its rock holds only silicate.
 
 **Known limit.** `coreformation.k_metal` is a constant.
 For the metal of H chondrites at 300 K, [Henke et al. (2016)](../reference/bibliography.md#Porosity,-Cold-Pressing,-and-Sintering) use $29.4\;\text{W/(m}\cdot\text{K)}$ in place of $40$, which gives $6$ percent less for the solid.
@@ -225,7 +226,9 @@ Silicate melting instead uses the absolute interpolated total pressure (`psurfac
 
 `Erebus.jl` holds dense dry silicate density at $3300\;\text{kg/m}^3$, differing from the $3500\;\text{kg/m}^3$ of [Lichtenberg et al. (2016a)](../reference/bibliography.md#Porosity,-Cold-Pressing,-and-Sintering) and omitting the temperature and pressure density terms of `i2elvis`.
 As in [Lichtenberg et al. (2016a)](../reference/bibliography.md#Porosity,-Cold-Pressing,-and-Sintering) and `i2elvis`, outer radius $R_p$ stays fixed as $\phi_d$ drops, rather than shrinking shells by about 20 % ([Henke et al., 2012](../reference/bibliography.md#Porosity,-Cold-Pressing,-and-Sintering), Sect. 7.2.2).
-Sintering at fixed radius raises integrated rock mass (by 37 % in 3-D and 46 % in 2-D in a 6-step 50 km run at 900 K, scaling central pressure as density ratio $f^2$ at fixed $R_p$ versus $f^{4/3}$ in 3-D or $f$ in 2-D at fixed mass), while keeping radiogenic $\mathrm{d}T/\mathrm{d}t$ invariant and conserving $\sum w_\mathrm{3D} X_\mathrm{fe,bulk}$.
+Sintering at fixed radius raises integrated rock mass (by 37 % in 3-D and 46 % in 2-D in a 6-step 50 km run at 900 K, scaling central pressure as density ratio $f^2$ at fixed $R_p$ versus $f^{4/3}$ in 3-D or $f$ in 2-D at fixed mass), while keeping radiogenic $\mathrm{d}T/\mathrm{d}t$ invariant.
+The markers keep their stored volume of metal, which is that of the rock without dry pores.
+The metal mass that Erebus reports follows the density of the rock, so it rises with the rock mass while the pores close.
 
 !!! details "Adiabatic factor, omitted compaction work, melting retention, and boundary conductivity"
     - Adiabatic heating uses grid water porosity `phimin` rather than $\phi_d$ (giving 1.72 times the $(1 - \phi_d)$-weighted value where $1 - \phi_d = 0.58$ at the center of a 50 km body).

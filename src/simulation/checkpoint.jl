@@ -1006,6 +1006,7 @@ function restore_checkpoint_markers(data, core::CoreGroup, effective_cfg::Simula
             if v !== nothing
                 push!(metal_vals, v)
             elseif k === :Xfe_bulk
+                _reject_new_metal(core, effective_cfg)
                 bulk_init = zeros(Float64, marknum)
                 for m in 1:marknum
                     if core.tm[m] < 3
@@ -1294,6 +1295,33 @@ function _restore_core_markers(path, data, cfg::SimulationConfig)
         )
     end
     return CoreGroup(arrays...)
+end
+
+"""
+Stop a restart that would add metal to the rock of a file without metal.
+
+The file holds the amount of silicate of rock without metal, so a metal share from the
+configuration would not agree with it.
+
+# Arguments
+- `core`: core marker arrays of the file
+- `cfg`: effective `SimulationConfig`
+
+# Returns
+- `nothing`
+
+# Throws
+- `CheckpointError`: if the file holds rock and `coreformation.Xfe_bulk` is above 0
+"""
+function _reject_new_metal(core::CoreGroup, cfg::SimulationConfig)::Nothing
+    x = cfg.coreformation.Xfe_bulk
+    (iszero(x) || !any(<(3), core.tm)) && return nothing
+    return throw(
+        CheckpointError(
+            "The checkpoint holds rock without metal, but the configuration gives the rock " *
+            "a metal share (coreformation.Xfe_bulk = $x). Start a new run, or set the share to 0",
+        ),
+    )
 end
 
 """

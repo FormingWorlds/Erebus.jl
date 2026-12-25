@@ -962,8 +962,8 @@ Execute one CFL-bounded subcycle step: limit fluxes, advect metal/volatiles, upd
 
 $(SIGNATURES)
 
-`W_cell` is the sum of the marker weights of the metal transport and `W_geo_cell` that of the
-marker volumes with pores; the heat per volume of the body uses `W_geo_cell`.
+`W_cell` is the sum of the marker weights of the metal transport and `W_full_cell` the volume of
+the rock with its pores in a full cell; the heat per volume of the body uses `W_full_cell`.
 """
 function _step_metal_fluxes_and_enthalpy!(
     m_fe::Matrix{Float64},
@@ -978,11 +978,10 @@ function _step_metal_fluxes_and_enthalpy!(
     alpha_out::Matrix{Float64},
     alpha_in::Matrix{Float64},
     req_flux_x::Matrix{Float64};
-    W_geo_cell::Matrix{Float64},
+    W_full_cell::Matrix{Float64},
     req_flux_y::Matrix{Float64},
     drho_cell::Matrix{Float64},
     g_acc_cell::Matrix{Float64},
-    M_rock_markers::Matrix{Int},
     Q_seg_grid::Union{Nothing,AbstractMatrix{Float64}},
     m_fe_H::Matrix{Float64},
     m_fe_C::Matrix{Float64},
@@ -1011,7 +1010,6 @@ function _step_metal_fluxes_and_enthalpy!(
     dy_val::Float64,
     Nx_val::Int,
     Ny_val::Int,
-    markers_full_cell::Float64,
     phi_pack::Float64,
     rhocp_m::Float64,
     rhocp_s::Float64,
@@ -1159,8 +1157,7 @@ function _step_metal_fluxes_and_enthalpy!(
                 F_s,
                 dx_val,
                 dy_val,
-                W_geo_cell[i, j] *
-                max(1.0, markers_full_cell / max(M_rock_markers[i, j], 1)),
+                W_full_cell[i, j],
                 dt_sub_cur,
             )
             sub_diss_energy += Q_diss * (dx_val * dy_val) * dt_sub_cur
@@ -1175,11 +1172,48 @@ function _step_metal_fluxes_and_enthalpy!(
 end
 
 """
+Fill `W_full_cell` with the volume of rock in each cell, for the heat per volume of the body.
+
+$(SIGNATURES)
+
+A cell with few markers counts as a full cell with the mean ring of its markers. Where markers
+share their rock, or crowd in a cell, the volume of the rock itself counts.
+
+# Arguments
+- `W_full_cell`: volume per cell and marker area [m], changed in place; with `counted` it holds
+  the sum of the rock volumes of the markers
+- `W_geo_cell`: sum of the ring lengths of the markers [m]
+- `M_rock_markers`: number of rock markers of each cell
+- `markers_full_cell`: number of markers of a full cell
+- `counted`: whether `W_full_cell` holds the rock volumes of the markers
+
+# Returns
+- `nothing`
+"""
+function _fill_cell_volumes!(
+    W_full_cell::Matrix{Float64},
+    W_geo_cell::Matrix{Float64},
+    M_rock_markers::Matrix{Int},
+    markers_full_cell::Float64;
+    counted::Bool,
+)::Nothing
+    @inbounds for k in eachindex(W_full_cell)
+        full = markers_full_cell / max(M_rock_markers[k], 1)
+        W_full_cell[k] = if counted
+            max(W_full_cell[k], W_geo_cell[k] * full)
+        else
+            W_geo_cell[k] * max(1.0, full)
+        end
+    end
+    return nothing
+end
+
+"""
 Deposit conservative sensible-heat source from converged subcycle T_star_cell onto Q_seg_grid.
 
 $(SIGNATURES)
 
-`W_cell` weights the solid that holds the heat and `W_geo_cell` the marker volumes with pores.
+`W_cell` weights the solid that holds the heat and `W_full_cell` the rock with pores of a full cell.
 """
 function _deposit_metal_sensible_heat!(
     Q_seg_grid::Union{Nothing,AbstractMatrix{Float64}},
@@ -1187,14 +1221,12 @@ function _deposit_metal_sensible_heat!(
     T_cell::Matrix{Float64},
     W_cell::Matrix{Float64},
     M_fe_cell::Matrix{Float64},
-    M_rock_markers::Matrix{Int},
     Nx_val::Int,
     Ny_val::Int,
     dx_val::Float64,
     dy_val::Float64,
-    dt::Float64,
-    markers_full_cell::Float64;
-    W_geo_cell::Matrix{Float64},
+    dt::Float64;
+    W_full_cell::Matrix{Float64},
     rhocp_s::Float64,
     rhocp_m::Float64,
 )::Float64
@@ -1206,9 +1238,8 @@ function _deposit_metal_sensible_heat!(
         end
         phi_0 = clamp(M_fe_cell[i, j] / w_c, 0.0, 1.0)
         C_init = (1.0 - phi_0) * rhocp_s + phi_0 * rhocp_m
-        w_full =
-            W_geo_cell[i, j] * max(1.0, markers_full_cell / max(M_rock_markers[i, j], 1))
-        Q_sens = (w_c / w_full) * C_init * (T_star_cell[i, j] - T_cell[i, j]) / dt
+        Q_sens =
+            (w_c / W_full_cell[i, j]) * C_init * (T_star_cell[i, j] - T_cell[i, j]) / dt
         total_sens += Q_sens * (dx_val * dy_val) * dt
         if Q_seg_grid !== nothing && !iszero(Q_sens)
             _add_cell_source_to_p_grid!(Q_seg_grid, i, j, Ny_val, Nx_val, Q_sens)
@@ -1784,6 +1815,7 @@ References:
 - `w3d_m::Union{Nothing,AbstractVector{<:Real}}=nothing`: Optional precomputed marker out-of-plane weights [m]
 - `phi_dry::Union{Nothing,AbstractVector{<:Real}}=nothing`: Optional dry porosity vector [-] for `porosity.model = :henke2012`; markers with `phi_dry[m] >= PHI_DRY_METAL_MOBILE` hold `Xfe_bulk` fixed and `Xfem = 0` (Neumann et al. 2012, Sect. 2.2)
 - `solid_depth_m::Union{Nothing,AbstractVector{Float64}}=nothing`: Volume of the dry solid of each marker over the marker area [m] ([`dry_solid_depths`](@ref)); the metal then moves with this weight, so the sums of the metal and silicate volumes keep their value. Without it the marker volumes with pores are the weights
+- `rock_depth_m::Union{Nothing,AbstractVector{Float64}}=nothing`: Volume of the rock of each marker with its pores over the marker area [m] ([`rock_depths`](@ref)), in which the heat of the metal stays. Without it each marker counts with the full volume of its place
 - `XWsolidm::Union{Nothing,AbstractVector{Float64}}=nothing`: Hydrated fraction of the silicate [-], which moves with the silicate
 
 # Returns
@@ -1839,6 +1871,7 @@ function apply_metal_segregation!(
     w3d_m::Union{Nothing,AbstractVector{<:Real}}=nothing,
     phi_dry::Union{Nothing,AbstractVector{<:Real}}=nothing,
     solid_depth_m::Union{Nothing,AbstractVector{Float64}}=nothing,
+    rock_depth_m::Union{Nothing,AbstractVector{Float64}}=nothing,
     XWsolidm::Union{Nothing,AbstractVector{Float64}}=nothing,
     workspace=nothing,
 )
@@ -1912,6 +1945,8 @@ function apply_metal_segregation!(
     else
         zeros(Float64, Ny_val, Nx_val)
     end
+    W_full_cell =
+        has_ws ? fill!(workspace.W_full_cell, 0.0) : zeros(Float64, Ny_val, Nx_val)
     v_seg_cell = has_ws ? fill!(workspace.v_seg_cell, 0.0) : zeros(Float64, Ny_val, Nx_val)
     phi_m_cell = has_ws ? fill!(workspace.phi_m_cell, 0.0) : zeros(Float64, Ny_val, Nx_val)
     F_m_cell = has_ws ? fill!(workspace.F_m_cell, 0.0) : zeros(Float64, Ny_val, Nx_val)
@@ -2013,6 +2048,7 @@ function apply_metal_segregation!(
                         m, rmark, dr_min, spherical_metric, w3d_m
                     )
                 )
+                rock_depth_m !== nothing && (W_full_cell[i_c, j_c] += rock_depth_m[m])
                 fe_m = Xfe_bulk[m]
                 xfem_eff = min(max(Xfem[m], 0.0), fe_m)
                 M_fe_cell[i_c, j_c] += fe_m * w_m
@@ -2058,6 +2094,13 @@ function apply_metal_segregation!(
         end
     end
 
+    _fill_cell_volumes!(
+        W_full_cell,
+        W_geo_cell,
+        M_rock_markers,
+        (dx_val * dy_val) / (coords.dxm * coords.dym);
+        counted=rock_depth_m !== nothing,
+    )
     rho_sil_solid_val = Float64(rho_silicate)
     rho_sil_melt_val =
         rho_silicate_melt === nothing ? rho_sil_solid_val : Float64(rho_silicate_melt)
@@ -2212,7 +2255,6 @@ function apply_metal_segregation!(
     alpha_out = has_ws ? fill!(workspace.alpha_out, 1.0) : ones(Float64, Ny_val, Nx_val)
     alpha_in = has_ws ? fill!(workspace.alpha_in, 1.0) : ones(Float64, Ny_val, Nx_val)
 
-    markers_full_cell = (dx_val * dy_val) / (coords.dxm * coords.dym)
     dt_val = Float64(dt)
     t_rem = dt_val
     total_t_stepped = 0.0
@@ -2269,11 +2311,10 @@ function apply_metal_segregation!(
             alpha_out,
             alpha_in,
             req_flux_x;
-            W_geo_cell=W_geo_cell,
+            W_full_cell=W_full_cell,
             req_flux_y=req_flux_y,
             drho_cell=drho_cell,
             g_acc_cell=g_acc_cell,
-            M_rock_markers=M_rock_markers,
             Q_seg_grid=Q_seg_grid,
             m_fe_H=m_fe_H,
             m_fe_C=m_fe_C,
@@ -2302,7 +2343,6 @@ function apply_metal_segregation!(
             dy_val=dy_val,
             Nx_val=Nx_val,
             Ny_val=Ny_val,
-            markers_full_cell=markers_full_cell,
             phi_pack=cfg_core.phi_pack,
             rhocp_m=rhocp_m,
             rhocp_s=rhocp_s,
@@ -2331,14 +2371,12 @@ function apply_metal_segregation!(
             T_cell,
             W_cell,
             M_fe_cell,
-            M_rock_markers,
             Nx_val,
             Ny_val,
             dx_val,
             dy_val,
-            dt_val,
-            markers_full_cell;
-            W_geo_cell=W_geo_cell,
+            dt_val;
+            W_full_cell=W_full_cell,
             rhocp_s=rhocp_s,
             rhocp_m=rhocp_m,
         )

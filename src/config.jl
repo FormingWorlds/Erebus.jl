@@ -3082,8 +3082,9 @@ Validate the metal properties that every rock with metal needs, whether the meta
 - `nothing`
 
 # Throws
-- `ArgumentError`: if `Xfe_bulk` is not in [0, 1], or a density, the conductivity or the heat
-  capacity of the metal is not positive and finite.
+- `ArgumentError`: if `Xfe_bulk` is not in [0, 1], if a density, the conductivity, the heat
+  capacity or the melting range of the metal is not positive and finite, or if its heat of fusion,
+  its share of sulfur or the law of its liquid density is not valid.
 """
 function _validate_metal_of_rock(cf::CoreFormationConfig)
     @check_unit_interval cf.Xfe_bulk "coreformation.Xfe_bulk"
@@ -3091,6 +3092,18 @@ function _validate_metal_of_rock(cf::CoreFormationConfig)
     @check_positive_finite cf.rho_metal_solid "coreformation.rho_metal_solid"
     @check_positive_finite cf.k_metal "coreformation.k_metal"
     @check_positive_finite cf.rhocp_metal "coreformation.rhocp_metal"
+    @check_positive_finite cf.T_eutectic "coreformation.T_eutectic"
+    @check_positive_finite cf.dT_metal "coreformation.dT_metal"
+    @check_nonneg_finite cf.L_metal "coreformation.L_metal"
+    (0.0 <= cf.sulfur_fraction <= 0.40) || throw(
+        ArgumentError("sulfur_fraction must be in [0, 0.40], got $(cf.sulfur_fraction)")
+    )
+    cf.metal_density_mode in (:sanloup2000, :morard2014, :constant) || throw(
+        ArgumentError(
+            "metal_density_mode must be :sanloup2000, :morard2014, or :constant, " *
+            "got $(cf.metal_density_mode)",
+        ),
+    )
     return nothing
 end
 
@@ -3113,16 +3126,6 @@ function _validate_coreformation_config(cfg::SimulationConfig)
     cf = cfg.coreformation
     has_metal(cfg) && _validate_metal_of_rock(cf)
     if cf.percolation_active || cf.settling_active
-        (0.0 <= cf.sulfur_fraction <= 0.40 && isfinite(cf.sulfur_fraction)) || throw(
-            ArgumentError(
-                "sulfur_fraction must be in [0, 0.40] and finite, got $(cf.sulfur_fraction)",
-            ),
-        )
-        cf.metal_density_mode in Set([:sanloup2000, :morard2014, :constant]) || throw(
-            ArgumentError(
-                "metal_density_mode must be :sanloup2000, :morard2014, or :constant, got $(cf.metal_density_mode)",
-            ),
-        )
         (isfinite(cf.rho_metal) && cf.rho_metal > cfg.materials.rhosolidm[1]) || throw(
             ArgumentError(
                 "rho_metal ($(cf.rho_metal)) must be finite and exceed silicate rock density ($(cfg.materials.rhosolidm[1]))",
@@ -3133,10 +3136,7 @@ function _validate_coreformation_config(cfg::SimulationConfig)
                 "rho_metal_solid ($(cf.rho_metal_solid)) must be finite and > rho_metal ($(cf.rho_metal))",
             ),
         )
-        @check_nonneg_finite cf.L_metal
         @check_positive_finite cf.eta_metal
-        @check_positive_finite cf.k_metal
-        @check_positive_finite cf.rhocp_metal
         (0.0 <= cf.Xfe_bulk <= cf.phi_pack) || throw(
             ArgumentError(
                 "Xfe_bulk must be in [0, phi_pack] ($([0, cf.phi_pack])), got $(cf.Xfe_bulk)",
@@ -3187,7 +3187,6 @@ function _validate_coreformation_config(cfg::SimulationConfig)
                 "T_eutectic ($(cf.T_eutectic)) must be below silicate solidus ($(cfg.melting.T_solidus[1])) for percolation",
             ),
         )
-        @check_positive_finite cf.dT_metal
         @check_positive_finite cf.k_metal_ref
         @check_nonneg_finite cf.perm_exponent
     end

@@ -1970,7 +1970,9 @@ function compute_marker_properties!(
             tmfluidphase=tmfluidphase_val,
         )
         etatotalm[m] = max(etamin, etasolidcur, etafluidcur)
-        f_D = if compute_hr && reaction_active && phi_dry === nothing
+        # Rock with metal counts the volume of its hydrated silicate also without reactions
+        hydrated = reaction_active || solid.share > 0.0
+        f_D = if compute_hr && hydrated && phi_dry === nothing
             anhydrous_silicate_volume_fraction(clamp(XWˢm₀[m], 0.0, 1.0))
         else
             1.0
@@ -5546,6 +5548,7 @@ $(SIGNATURES)
 
 It weights the metal that moves: silicate and metal fill the solid, and the pores hold neither.
 With `spherical_metric` it counts the ring of the marker, also where the water flows in the plane.
+Metal moves only in rock without dry pores, so `porosity.model = :henke2012` does not change it.
 
 # Arguments
 - `core`: core marker arrays
@@ -5554,17 +5557,72 @@ With `spherical_metric` it counts the ring of the marker, also where the water f
 
 # Returns
 - `Vector{Float64}`: depth [m], or a share of 1 m of depth with a planar metric; 0 for air
+
+# Throws
+- `ArgumentError`: if `spherical_flow` stands without `spherical_metric`
 """
 function dry_solid_depths(
     core::CoreGroup, coords::GridCoordinates; spherical_metric::Bool, spherical_flow::Bool
 )::Vector{Float64}
+    ring = _amounts_without_ring(spherical_metric, spherical_flow)
     area = marker_area(coords)
-    ring = spherical_metric && !spherical_flow
     return map(eachindex(core.tm)) do m
         core.tm[m] < 3 || return 0.0
         solid = core.n_rock_m[m] * VDˢ + core.v_metal_m[m]
         return solid / area * (ring ? core.w3d_m[m] : 1.0)
     end
+end
+
+"""
+Volume of the rock of each marker, with its bound water and pores, over the area of a marker.
+
+$(SIGNATURES)
+
+It gives the volume of the rock in which falling metal sets heat free. Markers that share their
+rock count with their part.
+
+# Arguments
+- `core`: core marker arrays after the reaction of the step (`XWsolidm`, `phinewm`)
+- `coords`: grid coordinates
+- `spherical_metric`, `spherical_flow`: options of the geometry section
+
+# Returns
+- `Vector{Float64}`: depth [m], or a share of 1 m of depth with a planar metric; 0 for air
+
+# Throws
+- `ArgumentError`: if `spherical_flow` stands without `spherical_metric`
+"""
+function rock_depths(
+    core::CoreGroup, coords::GridCoordinates; spherical_metric::Bool, spherical_flow::Bool
+)::Vector{Float64}
+    ring = _amounts_without_ring(spherical_metric, spherical_flow)
+    area = marker_area(coords)
+    return map(eachindex(core.tm)) do m
+        core.tm[m] < 3 || return 0.0
+        solid = solid_rock_volume(core.n_rock_m[m], core.XWsolidm[m], core.v_metal_m[m])
+        return solid / (1.0 - core.phinewm[m]) / area * (ring ? core.w3d_m[m] : 1.0)
+    end
+end
+
+"""
+Whether the stored amounts of rock stand per metre of depth while the metal counts rings.
+
+$(SIGNATURES)
+
+# Arguments
+- `spherical_metric`, `spherical_flow`: options of the geometry section
+
+# Returns
+- `Bool`
+
+# Throws
+- `ArgumentError`: if `spherical_flow` stands without `spherical_metric`
+"""
+@inline function _amounts_without_ring(spherical_metric::Bool, spherical_flow::Bool)::Bool
+    spherical_flow &&
+        !spherical_metric &&
+        throw(ArgumentError("spherical_flow = true requires spherical_metric = true"))
+    return spherical_metric && !spherical_flow
 end
 
 """
@@ -5574,6 +5632,8 @@ $(SIGNATURES)
 
 The share times the marker volume is the volume of silicate before hydration and metal that the
 marker holds. It stays right when metal moves between markers of different porosity.
+With `porosity.model = :henke2012` the amounts are those of the rock without dry pores, and the
+share follows the dry porosity: the rock of that model gains mass when its pores close.
 
 # Arguments
 - `markers`: marker arrays
@@ -5590,11 +5650,17 @@ function dry_solid_shares(
     core = markers.core
     haskey(markers.groups, :metal) && any(>(0.0), core.v_metal_m) || return nothing
     area = marker_area(coords)
+    phi_dry = dry_porosity(markers)
     return map(eachindex(core.tm)) do m
         core.tm[m] < 3 || return 0.0
         depth = spherical_flow ? core.w3d_m[m] : 1.0
         depth > 0.0 || return 0.0
-        return (core.n_rock_m[m] * VDˢ + core.v_metal_m[m]) / (area * depth)
+        share = (core.n_rock_m[m] * VDˢ + core.v_metal_m[m]) / (area * depth)
+        return if phi_dry === nothing
+            share
+        else
+            share * (1.0 - phi_dry[m]) / (1.0 - core.phim[m])
+        end
     end
 end
 
@@ -5674,6 +5740,11 @@ function trade_silicate_for_metal!(
         _trades_rock(core, m, x, XWsolidm_new) || continue
         n, v = core.n_rock_m[m], core.v_metal_m[m]
         dry = n * VDˢ + v
+        if iszero(dry)
+            # A marker in the centre of a sphere holds no rock
+            moved && (core.XWsolidm0[m] = core.XWsolidm[m] = min(XWsolidm_new[m], 1.0))
+            continue
+        end
         v_new = min(x, METAL_SHARE_MAX) * dry
         n_new = (dry - v_new) / VDˢ
         X, phi = if moved
@@ -5683,7 +5754,8 @@ function trade_silicate_for_metal!(
         end
         pores = marker_pore_volume(n, X, phi, v)
         if moved
-            X_new = XWsolidm_new[m]
+            # Rounding of the weights can lift the hydrated fraction above 1
+            X_new = min(XWsolidm_new[m], 1.0)
         else
             bound = X * n / n_new
             X_new = min(bound, 1.0)

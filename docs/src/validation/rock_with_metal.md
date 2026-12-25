@@ -13,7 +13,8 @@ The parameter `coreformation.Xfe_bulk` is the volume of metal over the volume of
 Its default is $0.20$, so $1$ m$^3$ of solid without pores holds $0.2$ m$^3$ of metal and $0.8$ m$^3$ of dry silicate.
 With $5700$ kg/m$^3$ for solid metal and $3300$ kg/m$^3$ for dry silicate, this is $30$ percent of the weight.
 The pores come on top: rock with a porosity of $0.2$ holds $64$ percent silicate, $16$ percent metal and $20$ percent pores.
-At this porosity the core that forms has $20$ percent less mass and $7$ percent less radius than with $20$ percent of metal in the rock with its pores.
+Dry rock of this porosity holds $20$ percent less metal than rock in which the metal takes $20$ percent of the volume with the pores.
+If all of the metal sinks to the core, the core has $20$ percent less mass and $7$ percent less radius.
 [Rock That Holds Metal](../explanations/porosity_sintering.md#Rock-That-Holds-Metal) gives the equations.
 
 ## Terms on this page
@@ -126,8 +127,7 @@ With water or ice in the pores the order of mixing changes the result less.
     - Reference: Tables 3, 4 and 6 of [Henke et al. (2016)](../reference/bibliography.md#Porosity,-Cold-Pressing,-and-Sintering).
     - Tolerance against the published rule: `1.0e-3` W/(m K) at 20, 40, 60 and 80 % of metal.
     - Tolerance against the numerical solution: 5 % without pores at 20 and 40 % of metal, and 2 % with pores for 12 values.
-    - A mixture of all parts at once misses the numerical solution by more than 3 % for both classes, and pores before metal by more than 3 % for H chondrites.
-      For L chondrites the second difference stays below 2 %, because they hold little metal.
+    - For the same rock, a mixture of all parts at once misses the numerical solution by up to 6 % (H) and 4 % (L), and pores before metal by up to 10 % (H) and 5 % (L).
     - The rule stays between the 2 bounds from 2 to 98 % of metal, and it equals the root of the implicit equation to `1.0e-10`.
     - Test ids: testsets "Conductivity of a mixture of silicate and metal" and "Conductivity of chondrites from their minerals" in `test/test_rock_metal.jl`.
     - Command: `julia --project=. -e 'using Test; include("test/test_rock_metal.jl")'`.

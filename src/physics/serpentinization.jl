@@ -553,9 +553,14 @@ $(SIGNATURES)
 
     Vˢ₀ = XW₀ * V_wet + (1.0 - XW₀) * V_dry
     Xᶠ₀ = phim[m] * Vˢ₀ / ((1.0 - phim[m]) * VH₂O + phim[m] * Vˢ₀)
-    Xˢ₀ = 1.0 - Xᶠ₀
+    # A trace of silicate in metal is lost in the difference from 1
+    Xˢ₀ = if a_metal > 0.0
+        (1.0 - phim[m]) * VH₂O / ((1.0 - phim[m]) * VH₂O + phim[m] * Vˢ₀)
+    else
+        1.0 - Xᶠ₀
+    end
     XH₂Oᵗ = (XW₀ * Xˢ₀ + Xᶠ₀) / (1.0 + XW₀ * Xˢ₀)
-    XDᵗ = 1.0 - XH₂Oᵗ
+    XDᵗ = a_metal > 0.0 ? Xˢ₀ / (1.0 + XW₀ * Xˢ₀) : 1.0 - XH₂Oᵗ
     ρˢ₀ = (MD + MH₂O * XW₀ + M_metal) / Vˢ₀
 
     XW_raw = if skip_rx
@@ -726,6 +731,13 @@ $(SIGNATURES)
                 pfnm = pfnm * (1.0 - ctx.pfcoeff_val) + ctx.pfm0[m] * ctx.pfcoeff_val
             end
             ctx.pfm0[m] = pfnm
+            x_metal = ctx.Xfe_bulk === nothing ? 0.0 : ctx.Xfe_bulk[m]
+            if x_metal >= METAL_SHARE_MAX
+                # Pure metal has no silicate that reacts
+                ctx.XW[m] = ctx.XW0[m]
+                ctx.phinewm[m] = ctx.phim[m]
+                return nothing
+            end
             _react_single_marker!(
                 m,
                 i,
@@ -753,11 +765,7 @@ $(SIGNATURES)
                 VH2O_ice=ctx.VH2O_ice,
                 phi_min=ctx.phi_min,
                 phi_max=ctx.phi_max,
-                a_metal=if ctx.Xfe_bulk === nothing
-                    0.0
-                else
-                    metal_molar_volume(ctx.Xfe_bulk[m])
-                end,
+                a_metal=metal_molar_volume(x_metal),
                 rho_metal=ctx.rho_metal,
             )
         end

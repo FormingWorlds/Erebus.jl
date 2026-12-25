@@ -56,8 +56,10 @@ function minerals(dir)
                 rule(:bruggeman), k, f; k_pores=RWM.HENKE_K_PORES, phi
             )
             at_once = RWM.bruggeman((k..., RWM.HENKE_K_PORES), [share .* (1 - phi); phi])
-            porous = Erebus.ktotal(silicate, RWM.HENKE_K_PORES, phi)
-            pores_first = rule(:bruggeman)(porous, k[6], share[6])
+            # The same rock with the metal mixed in last
+            metal = (1 - phi) * share[6]
+            porous = Erebus.ktotal(silicate, RWM.HENKE_K_PORES, phi / (1 - metal))
+            pores_first = rule(:bruggeman)(porous, k[6], metal)
             push!(rows, (class, 100 * phi, solid_first, at_once, pores_first))
         end
         for (phi, value) in zip(RWM.HENKE_POROSITY, RWM.HENKE_ROCK_NUMERICAL[class])
