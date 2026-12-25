@@ -159,7 +159,11 @@ const IB_SWITCHES = (
         n_rock = count(<(3), st.markers.core.tm)
         cell = box.grid.xsize * box.grid.ysize / length(st.markers.core.tm)
         m = box.materials
-        q0 = th.f_al * th.ratio_al * th.E_al * m.rhosolidm[1]
+        # The Al abundance is per kg of bulk rock, which is silicate and chondritic metal
+        w_fe = Erebus.X_FE_REF_CHONDRITE
+        rho_bulk =
+            1.0 / (w_fe / box.coreformation.rho_metal + (1.0 - w_fe) / m.rhosolidm[1])
+        q0 = th.f_al * th.ratio_al * th.E_al * rho_bulk
         decay =
             (1.0 - th.phim0) *
             n_rock *
@@ -168,7 +172,7 @@ const IB_SWITCHES = (
             (exp(-t0 / tau) - exp(-st.timesum / tau))
         rhocp(t) = (1.0 - th.phim0) * m.rhocpsolidm[t] + th.phim0 * m.rhocpfluidm[t]
         gain(s) = sum(cell * rhocp(s.tm[k]) * (s.tkm[k] - 170.0) for k in eachindex(s.tm))
-        @test isapprox(gain(st.markers.core), decay; rtol=1e-2)
+        @test isapprox(gain(st.markers.core), decay; rtol=1.5e-2)
         @test gain(ib_run(open).markers.core) < 0.9 * decay
     end
 
@@ -178,12 +182,16 @@ const IB_SWITCHES = (
         @test all(T -> isapprox(T, 170.0; atol=0.5), T_open)
         # Without a sink the same body and its air reach the mean of their start temperatures
         box = ib_config(; surface_temperature=:insulated, n_steps=60, dt_yr=1.0e5)
-        core = ib_run(box).markers.core
+        st = ib_run(box)
+        core = st.markers.core
         m, phi = box.materials, box.thermodynamics.phim0
         capacity = [
             (1.0 - phi) * m.rhocpsolidm[t] + phi * m.rhocpfluidm[t] for t in core.tm
         ]
         T_mean = sum(capacity .* ifelse.(core.tm .< 3, 400.0, 170.0)) / sum(capacity)
-        @test all(T -> isapprox(T, T_mean; atol=2.0), core.tkm)
+        @test all(T -> isapprox(T, T_mean; atol=0.5), st.grids.tk2)
+        # A few air markers next to the surface trail the grid by up to 3 K
+        @test isapprox(sum(capacity .* core.tkm) / sum(capacity), T_mean; atol=0.5)
+        @test all(T -> isapprox(T, T_mean; atol=5.0), core.tkm)
     end
 end

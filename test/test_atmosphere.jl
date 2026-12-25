@@ -727,6 +727,10 @@ using Random
         try
             quick_toml = joinpath(@__DIR__, "..", "configs", "test_quick.toml")
             cfg = load_config(quick_toml)
+            # The quick file is a closed box; the atmosphere needs an open surface
+            thermo_open = Erebus.override_config(
+                cfg, Dict("thermodynamics.surface_temperature" => "sticky_air")
+            ).thermodynamics
 
             cfg_atm = SimulationConfig(
                 grid=cfg.grid,
@@ -748,9 +752,7 @@ using Random
                 ),
                 solver=cfg.solver,
                 poroelasticity=cfg.poroelasticity,
-                thermodynamics=Erebus.override_config(
-                    cfg, Dict("thermodynamics.surface_temperature" => "sticky_air")
-                ).thermodynamics,
+                thermodynamics=thermo_open,
                 reaction=cfg.reaction,
                 materials=cfg.materials,
                 output=OutputConfig(output_dir=output_dir, savematstep=2),
@@ -807,7 +809,7 @@ using Random
                 ),
                 solver=cfg.solver,
                 poroelasticity=cfg.poroelasticity,
-                thermodynamics=cfg.thermodynamics,
+                thermodynamics=thermo_open,
                 reaction=cfg.reaction,
                 materials=cfg.materials,
                 output=OutputConfig(output_dir=output_dir, savematstep=1),
@@ -843,7 +845,7 @@ using Random
                 ),
                 solver=cfg.solver,
                 poroelasticity=cfg.poroelasticity,
-                thermodynamics=cfg.thermodynamics,
+                thermodynamics=thermo_open,
                 reaction=cfg.reaction,
                 materials=cfg.materials,
                 output=OutputConfig(output_dir=output_dir, savematstep=3),
@@ -903,7 +905,7 @@ using Random
                 ),
                 solver=cfg.solver,
                 poroelasticity=cfg.poroelasticity,
-                thermodynamics=cfg.thermodynamics,
+                thermodynamics=thermo_open,
                 reaction=ReactionConfig(active=false),
                 materials=cfg.materials,
                 output=OutputConfig(output_dir=output_dir_vent, savematstep=2),
