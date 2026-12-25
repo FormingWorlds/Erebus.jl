@@ -501,7 +501,7 @@ end
     )
     (; state, coords) = IMV.start_box(cfg; temperature=(x, y) -> 270.0)
     (; xm, ym) = core = state.markers.core
-    @test max(coords.dx / coords.dy, coords.dy / coords.dx) > 3.0
+    @test isapprox(max(coords.dx / coords.dy, coords.dy / coords.dx), 4.0; rtol=1.0e-12)
     (; xp, yp) = coords
     inside = filter(m -> xp[1] < xm[m] < xp[end] && yp[1] < ym[m] < yp[end], eachindex(xm))
     @test length(inside) > length(xm) / 2
