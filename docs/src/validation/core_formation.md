@@ -86,9 +86,9 @@ We check 9 recorded metrics plus a matched cell-face diagnostic and a lower boun
 
 **How we know the right answer.**
 The standalone 1-D solver `solve_core_formation_sphere` in `benchmarks/validation_core_formation.jl` integrates `Nr = 500` spherical shells from raw constants without calling `Erebus.jl` functions.
-In this case, $^{26}$Al expulsion from the core and metal latent heat $L_{metal}$ hold the 1-D peak centre temperature at `1509.73` K.
+In this case, $^{26}$Al expulsion from the core and metal latent heat $L_{metal}$ hold the 1-D peak centre temperature at `1513.48` K.
 At most 27 % of the silicate is then molten, below the $F_{perc\_end} = 0.50$ at which the rock framework breaks down.
-Segregation therefore runs purely by Darcy percolation: the core grows to `8920` m ($0.446 R_p$) with $t_{50} = 0.64$ Myr, and the shell at $10.5$ to $12.5$ km drains toward `0.0767`, above the percolation threshold $\phi_{crit,perc} = 0.05$.
+Segregation therefore runs purely by Darcy percolation: the core grows to `9040` m ($0.452 R_p$) with $t_{50} = 0.64$ Myr, and the shell at $10.5$ to $12.5$ km drains toward `0.0776`, above the percolation threshold $\phi_{crit,perc} = 0.05$.
 
 !!! details "The 1-D coupled spherical core-formation model"
     Each outer step $\Delta t$ updates enclosed-mass gravity $g(r)$ and hydrostatic pressure $P(r)$ from porous composite density $\rho_{tot} = (1 - \phi_d)[(1 - X_{fe})\rho_{sil} + X_{fe}\rho_{met}(T)]$.
@@ -125,7 +125,7 @@ This CI case asserts only the `Nx = 65` percolation values (orange diamonds) aga
 The `Nx = 129` series plot every second radial bin so the markers stay legible, and the scalar pass values appear in the record table at the end of the page.
 
 **Known limit.**
-The centre peak temperature at `Nx = 65` lies `9.0` K below the fine 1-D value (`1500.76` K versus `1509.73` K) for three reasons:
+The centre peak temperature at `Nx = 65` lies `7.5` K below the fine 1-D value (`1506.01` K versus `1513.48` K) for three reasons:
 
 - The core conducts heat at `16.98` W/(m K) at the packing limit $\phi_{pack} = 0.65$, about 5 times the `3.54` W/(m K) conductivity of drained mantle ($X_{fe} \approx 0.07$).
 - `Erebus.jl` takes the arithmetic mean of marker conductivities on each staggered grid face, whereas the fine 1-D reference takes the harmonic mean.
@@ -166,7 +166,7 @@ The record file `benchmarks/records/core_formation_suite.toml` holds 3 runs; CI 
 
 Automated tests also verify that both percolation and rain-out errors in core radius and centre temperature at `Nx = 129` shrink below `0.75` times their `Nx = 65` values.
 They verify that 3-D metal inventory drift on rain-out stays at most `5.0e-5`.
-The metal left in the molten shell ($34$ to $40$ km) at `Nx = 65` is `0.019`, against `0.0015` in the 1-D model, and misses its limit of `0.010`.
+The metal left in the molten shell ($34$ to $40$ km) at `Nx = 65` is `0.015`, against `0.0014` in the 1-D model, and misses its limit of `0.010`.
 The record lists this metric as a known failure, with the unchanged limit and the reason.
 CI runs the same rain-out case at `Nx = 41` and checks its final core radius (inside 2 cells) and its final centre temperature (inside `20.0` K) against the 1-D model.
 It also checks that the core radius agrees inside half a cell with a 1-D model that has the cells and the face mean of the 2-D grid.
@@ -175,7 +175,7 @@ Two checks at `Nx = 41` miss their limits and stay marked as broken tests: the m
 **How we know the right answer.**
 Both cases are compared with `solve_core_formation_sphere` at `Nr = 500`, with steps of $10$ kyr for percolation and $1$ kyr for rain-out.
 In the $50$ km body formed at $t_{form} = 0.35$ Myr, interior temperatures pass $1590$ K, where nearly half of the silicate is molten.
-There the trap fraction $\phi_{trap}$ falls towards 0 and metal sinks as droplets, growing a core of `32200` m ($0.644 R_p$) while leaving almost no metal in the molten shell.
+There the trap fraction $\phi_{trap}$ falls towards 0 and metal sinks as droplets, growing a core of `32400` m ($0.648 R_p$) while leaving almost no metal in the molten shell.
 The 1-D result has converged in time: steps of $250$ yr change the peak temperature by $0.4$ K and the core radius by $100$ m.
 
 **Why it matters.**
@@ -190,12 +190,12 @@ The percolation markers stay above $0.05$ throughout the mantle.
 **Known limit.**
 The steps of the rain-out case must be short, for two reasons.
 Both `Erebus.jl` and the 1-D model take the conductivity and the apparent heat capacity from the start of a step.
-With steps of $10$ kyr the 1-D model skips part of the silicate latent-heat window: its peak temperature is then `1666.8` K instead of `1598.5` K, and its enthalpy residual is `0.0219` instead of `0.0011`.
+With steps of $10$ kyr the 1-D model skips part of the silicate latent-heat window: its peak temperature is then `1666.8` K instead of `1598.5` K, and its enthalpy residual is `0.0228` instead of `0.0013`.
 `Erebus.jl` also takes the spherical heat term from the start of a step ([Discretization and Numerics](../explanations/discretization_numerics.md)), and this term can overshoot where the metal of the core conducts heat much better than the rock around it.
 
 The default limit of $20$ K per step is short enough here.
-At `Nx = 65` it gives the same end as $3200$ fixed steps of $250$ yr: a centre temperature of `1595.3` K and a core radius of `30.4` km.
-The core of the 1-D model is larger (`32.2` km), so this difference of 1.8 km does not come from the step.
+At `Nx = 65` it gives the same end as $3200$ fixed steps of $250$ yr: a centre temperature of `1595.5` K and a core radius of `30.5` km.
+The core of the 1-D model is larger (`32.4` km), so this difference of 1.9 km does not come from the step.
 
 The difference comes from the cell width and from the conductivity that `Erebus.jl` uses at a cell face.
 Where the conductivity changes from cell to cell, `Erebus.jl` takes the arithmetic mean at the face, and the fine 1-D model takes the harmonic mean.
@@ -205,7 +205,7 @@ Its core is `29.4` km with the arithmetic mean at all faces and `32.4` km with t
 The harmonic mean only at the faces next to porous rock leaves the core at `29.4` km, so the faces inside the body decide.
 
 On fine cells the porous outer 100 m of the body matter too, because this thin layer holds heat back and no cell of the 2-D grids resolves it.
-A fine 1-D run without pores ends with a core of `30.6` km.
+A fine 1-D run without pores ends with a core of `30.7` km.
 These effects do not add up, because each of them changes how long the outer mantle stays hot.
 The trapped metal goes free while the silicate melt fraction rises from $0.40$ ($1560$ K) to $0.50$ ($1600$ K), and the outer mantle peaks at $1588$ to $1597$ K, close to the end of this range.
 A few kelvin therefore decide how much metal of the outer mantle sinks.
@@ -213,12 +213,12 @@ The 1-D model shows the same shift when it uses the cells and the arithmetic mea
 
 | `Nx` | Cell width [km] | Core, `Erebus.jl` [km] | Core, 1-D model on the same cells [km] | Metal fraction at 34 to 40 km, 1-D model on the same cells |
 |:---:|:---:|:---:|:---:|:---:|
-| `41` | `3.0` | `28.9` | `29.4` | `0.045` |
-| `65` | `1.875` | `30.4` | `29.6` | `0.006` |
+| `41` | `3.0` | `28.9` | `29.4` | `0.040` |
+| `65` | `1.875` | `30.5` | `29.6` | `0.005` |
 | `129` | `0.9375` | `31.2` | `31.1` | `0.002` |
-| 1-D reference | `0.1` | | `32.2` | `0.002` |
+| 1-D reference | `0.1` | | `32.4` | `0.001` |
 
-`Erebus.jl` keeps more metal at 34 to 40 km than the 1-D model on the same cells: `0.073` against `0.045` at `Nx = 41`, and `0.019` against `0.006` at `Nx = 65`.
+`Erebus.jl` keeps more metal at 34 to 40 km than the 1-D model on the same cells: `0.073` against `0.040` at `Nx = 41`, and `0.015` against `0.005` at `Nx = 65`.
 The two effects above do not explain this part, and its cause is open.
 
 ```@raw html
@@ -381,19 +381,20 @@ There is no separate figure here because all 16 pairs of $(R_c / R_p, T_{c,max})
 
 | Radius $R_p$ (km) | $t_{form} = 0.35$ Myr ($R_c/R_p$, $T_{c,max}$ K) | $t_{form} = 0.85$ Myr ($R_c/R_p$, $T_{c,max}$ K) | $t_{form} = 1.15$ Myr ($R_c/R_p$, $T_{c,max}$ K) | $t_{form} = 2.00$ Myr ($R_c/R_p$, $T_{c,max}$ K) |
 | :---: | :---: | :---: | :---: | :---: |
-| 10 | `0.395`, `1448.9` | `0.000`, `1219.9` | `0.000`, `1077.6` | `0.000`, `825.6` |
-| 20 | `0.555`, `1591.0` | `0.455`, `1540.5` | `0.330`, `1355.0` | `0.000`, `868.8` |
-| 50 | `0.670`, `1666.7` | `0.560`, `1589.2` | `0.520`, `1355.5` | `0.000`, `872.2` |
-| 100 | `0.675`, `1780.8` | `0.670`, `1503.6` | `0.565`, `1303.1` | `0.000`, `872.2` |
+| 10 | `0.410`, `1465.1` | `0.000`, `1234.6` | `0.000`, `1090.1` | `0.000`, `829.3` |
+| 20 | `0.560`, `1591.6` | `0.460`, `1547.8` | `0.340`, `1363.4` | `0.000`, `869.6` |
+| 50 | `0.670`, `1666.7` | `0.560`, `1589.2` | `0.520`, `1340.9` | `0.000`, `872.2` |
+| 100 | `0.675`, `1780.5` | `0.675`, `1489.2` | `0.570`, `1302.2` | `0.000`, `872.2` |
 
 Bodies formed at $2.00$ Myr stay below $900$ K and remain undifferentiated chondrites at every radius.
-The $10$ km body at $0.85$ Myr ($1219.9$ K) melts only 14 % of its metal, a volume fraction $\phi_m = 0.028$ below the threshold $\phi_{crit,perc} = 0.05$, and forms no core.
-Small early bodies ($10$ km at $0.35$ Myr) and intermediate bodies ($20$ km at $0.35$, $0.85$ and $1.15$ Myr; $50$ km at $0.85$ and $1.15$ Myr; $100$ km at $1.15$ Myr) form partial cores with $0.330 \le R_c / R_p \le 0.565$ below the $0.630$ percolation limit.
+The $10$ km body at $0.85$ Myr ($1234.6$ K) melts at most 43 % of its metal and forms no core.
+The volume fraction of molten metal passes the threshold $\phi_{crit,perc} = 0.05$ only inside about $1.6$ km, where the metal fraction at the centre rises from $0.200$ to $0.218$.
+Small early bodies ($10$ km at $0.35$ Myr) and intermediate bodies ($20$ km at $0.35$, $0.85$ and $1.15$ Myr; $50$ km at $0.85$ and $1.15$ Myr; $100$ km at $1.15$ Myr) form partial cores with $0.340 \le R_c / R_p \le 0.570$ below the $0.630$ percolation limit.
 Early $50$ km and $100$ km bodies ($0.35$ Myr) reach $R_c / R_p = 0.670$ and $0.675$ by magma-ocean rain-out.
-The $100$ km body at $0.85$ Myr reaches `0.670` because $^{26}$Al expelled into the overlying mantle heats the mantle shell to $1632.0$ K ($> 1600$ K) above the cooler `1503.6` K metal core ([Neumann et al., 2012](../reference/bibliography.md#Core-Formation-and-Metal-Silicate-Segregation)).
+The $100$ km body at $0.85$ Myr reaches `0.675` because $^{26}$Al expelled into the overlying mantle heats the mantle shell to $1631.8$ K ($> 1600$ K) above the cooler `1489.2` K metal core ([Neumann et al., 2012](../reference/bibliography.md#Core-Formation-and-Metal-Silicate-Segregation)).
 
 **Known limit.**
-These 32 numbers are fixed-grid regression pins of `solve_core_formation_sphere` at `Nr = 200` and $\Delta t = 10$ kyr, not converged continuum values: in the hottest cell (`100` km at `0.35` Myr), single-step crossing of the melt window gives an enthalpy residual of `0.026` and shifts $T_{c,max}$ from `1780.8` K at `Nr = 200` to `1732.8` K at `Nr = 400`.
+These 32 numbers are fixed-grid regression pins of `solve_core_formation_sphere` at `Nr = 200` and $\Delta t = 10$ kyr, not converged continuum values: in the hottest cell (`100` km at `0.35` Myr), single-step crossing of the melt window gives an enthalpy residual of `0.026` and shifts $T_{c,max}$ from `1780.5` K at `Nr = 200` to `1712.1` K at `Nr = 400`.
 
 !!! details "Test details"
     - Reference: regression values of `regime_table_1d` (`Nr = 200`, `t_end_yr = 1.5e6`).

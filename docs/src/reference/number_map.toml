@@ -1257,22 +1257,22 @@ test_name = "test_validation_core_formation.jl"
 
 [[entry]]
 page = "validation/core_formation.md"
-number = "0.0767"
+number = "0.0776"
 test_name = "test_validation_core_formation.jl"
 
 [[entry]]
 page = "validation/core_formation.md"
-number = "1500.76"
+number = "1506.01"
 test_name = "test_validation_core_formation.jl"
 
 [[entry]]
 page = "validation/core_formation.md"
-number = "9.0"
+number = "7.5"
 test_name = "test_validation_core_formation.jl"
 
 [[entry]]
 page = "validation/core_formation.md"
-number = "32200"
+number = "32400"
 test_name = "test_validation_core_formation.jl"
 
 [[entry]]
@@ -1282,17 +1282,17 @@ test_name = "test_validation_core_formation.jl"
 
 [[entry]]
 page = "validation/core_formation.md"
-number = "1595.3"
+number = "1595.5"
 test_name = "test_validation_core_formation.jl"
 
 [[entry]]
 page = "validation/core_formation.md"
-number = "0.0219"
+number = "0.0228"
 test_name = "test_validation_core_formation.jl"
 
 [[entry]]
 page = "validation/core_formation.md"
-number = "0.0011"
+number = "0.0013"
 test_name = "test_validation_core_formation.jl"
 
 [[entry]]
@@ -1322,22 +1322,22 @@ test_name = "test_validation_core_formation.jl"
 
 [[entry]]
 page = "validation/core_formation.md"
-number = "1632.0"
+number = "1631.8"
 test_name = "test_validation_core_formation.jl"
 
 [[entry]]
 page = "validation/core_formation.md"
-number = "1503.6"
+number = "1489.2"
 test_name = "test_validation_core_formation.jl"
 
 [[entry]]
 page = "validation/core_formation.md"
-number = "1780.8"
+number = "1780.5"
 test_name = "test_validation_core_formation.jl"
 
 [[entry]]
 page = "validation/core_formation.md"
-number = "1732.8"
+number = "1712.1"
 test_name = "test_validation_core_formation.jl"
 
 [[entry]]
@@ -1417,12 +1417,12 @@ test_name = "test_validation_core_formation.jl"
 
 [[entry]]
 page = "validation/core_formation.md"
-number = "1509.73"
+number = "1513.48"
 test_name = "test_validation_core_formation.jl"
 
 [[entry]]
 page = "validation/core_formation.md"
-number = "8920"
+number = "9040"
 test_name = "test_validation_core_formation.jl"
 
 [[entry]]

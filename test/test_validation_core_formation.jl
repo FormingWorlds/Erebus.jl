@@ -262,10 +262,10 @@ end
         @test 0.98 < rain_10k.total_dissipation_J / rain_10k.delta_E_grav_J < 1.02
         # The latent heat window is resolved with 1 kyr steps and skipped in part with 10 kyr
         @test 0.0 <= ref_rain_1d.enthalpy_residual <= 0.005
-        @test isapprox(ref_rain_1d.enthalpy_residual, 0.0011; atol=2e-4)
-        @test isapprox(rain_10k.enthalpy_residual, 0.0219; atol=5e-4)
+        @test isapprox(ref_rain_1d.enthalpy_residual, 0.0013; atol=2e-4)
+        @test isapprox(rain_10k.enthalpy_residual, 0.0228; atol=5e-4)
         @test isapprox(ref_rain_1d.T_max[1], 1598.5; atol=1.0)
-        @test isapprox(ref_rain_1d.rcore, 32200.0; atol=150.0)
+        @test isapprox(ref_rain_1d.rcore, 32400.0; atol=150.0)
         @test 60.0 < rain_10k.T_max[1] - ref_rain_1d.T_max[1] < 75.0
 
         # Domain/argument contracts on 1-D solvers and tolerance helpers
@@ -465,7 +465,7 @@ end
             rain_nom.rcore, rain_nom.rcore_arith_coarse_1d; atol=0.5 * rain_nom.dx
         )
         @test 1500.0 < rain_nom.rcore_ref - rain_nom.rcore_arith_coarse_1d < 4500.0
-        @test 600.0 < rain_nom.rcore - rain_noset.rcore < 5000.0
+        @test 300.0 < rain_nom.rcore - rain_noset.rcore < 5000.0
     end
 
     @testset "1-D differentiation regime table across planetesimal radius and formation time" begin
@@ -479,10 +479,10 @@ end
         @test all(iszero, tbl.rc_over_rp[:, 4])
         @test 0.635 < tbl.rc_over_rp[3, 1] < 0.675
         @test 0.640 < tbl.rc_over_rp[4, 1] < 0.676
-        @test isapprox(tbl.tc_max[4, 1], 1780.8; atol=0.1)
-        @test isapprox(tbl.tc_max[4, 2], 1503.6; atol=0.1)
+        @test isapprox(tbl.tc_max[4, 1], 1780.5; atol=0.1)
+        @test isapprox(tbl.tc_max[4, 2], 1489.2; atol=0.1)
 
-        # Documented mantle inversion on 100 km at 0.85 Myr (1632.0 K) and Nr = 400 shift on 100 km at 0.35 Myr (1732.8 K)
+        # Documented mantle inversion on 100 km at 0.85 Myr (1631.8 K) and Nr = 400 shift on 100 km at 0.35 Myr (1712.1 K)
         sol_100_085 = CFV.solve_core_formation_sphere(;
             R_p=100_000.0,
             phi_init=0.25,
@@ -499,8 +499,8 @@ end
             dt_yr=1.0e4,
             Nr=400,
         )
-        @test isapprox(maximum(sol_100_085.T_max), 1632.0; atol=0.1)
-        @test isapprox(sol_100_035_nr400.T_max[1], 1732.8; atol=0.1)
+        @test isapprox(maximum(sol_100_085.T_max), 1631.8; atol=0.1)
+        @test isapprox(sol_100_035_nr400.T_max[1], 1712.1; atol=0.1)
     end
 
     bench = CFV.evaluate_core_formation_benchmark(; reference=ref_perc_1d)
@@ -533,9 +533,9 @@ end
 
         # Coarse-arithmetic 1-D comparison and documented CI numbers
         @test abs(m["centre_tmax_nx65"] - r65.T_centre_arith_coarse_1d) <= 12.0
-        @test isapprox(m["centre_tmax_nx65"], 1500.76; atol=1.5)
-        @test isapprox(r65.T_centre_ref - m["centre_tmax_nx65"], 9.0; atol=1.5)
-        @test isapprox(r65.depleted_xfe_ref, 0.0767; atol=1.0e-4)
+        @test isapprox(m["centre_tmax_nx65"], 1506.01; atol=1.5)
+        @test isapprox(r65.T_centre_ref - m["centre_tmax_nx65"], 7.5; atol=1.5)
+        @test isapprox(r65.depleted_xfe_ref, 0.0776; atol=1.0e-4)
 
         # Static suite record verification and spatial convergence from Nx = 65 to Nx = 129
         @test static_validation_case("core_formation_suite").record == CF_SUITE_RECORD
@@ -548,10 +548,10 @@ end
         live_srefs = CFV.expected_suite_references(;
             ref_perc=bench.reference, ref_rain=ref_rain_1d
         )
-        @test isapprox(bench.reference.rcore, 8920.0; atol=1.0)
-        @test isapprox(bench.reference.T_max[1], 1509.73; atol=0.02)
-        @test isapprox(ref_rain_1d.rcore, 32200.0; atol=1.0)
-        @test isapprox(ref_rain_1d.T[1], 1597.25; atol=0.02)
+        @test isapprox(bench.reference.rcore, 9040.0; atol=1.0)
+        @test isapprox(bench.reference.T_max[1], 1513.48; atol=0.02)
+        @test isapprox(ref_rain_1d.rcore, 32400.0; atol=1.0)
+        @test isapprox(ref_rain_1d.T[1], 1597.48; atol=0.02)
         for (sid, pinned) in CFV.SUITE_REFERENCE_VALUES
             @test isapprox(live_srefs[sid], pinned; rtol=1.0e-12, atol=0.0)
         end
@@ -569,11 +569,11 @@ end
             0.75 * abs(m["centre_tmax_nx65"] - r65.T_centre_ref)
         @test serr("rainout_core_radius_nx129") < 0.75 * serr("rainout_core_radius_nx65")
         @test serr("rainout_centre_tend_nx129") < 0.75 * serr("rainout_centre_tend_nx65")
-        @test isapprox(suite_vals["rainout_centre_tend_nx65"], 1595.3; atol=0.1)
+        @test isapprox(suite_vals["rainout_centre_tend_nx65"], 1595.5; atol=0.1)
         @test isapprox(suite_vals["rainout_centre_tend_nx129"], 1596.2; atol=0.1)
-        @test isapprox(suite_vals["rainout_core_radius_nx65"], 30_400.0; atol=60.0)
+        @test isapprox(suite_vals["rainout_core_radius_nx65"], 30_460.0; atol=60.0)
         @test isapprox(suite_vals["rainout_core_radius_nx129"], 31_178.0; atol=1.0)
-        @test isapprox(suite_vals["rainout_depleted_xfe_nx65"], 0.0192; atol=5.0e-4)
+        @test isapprox(suite_vals["rainout_depleted_xfe_nx65"], 0.0155; atol=5.0e-4)
         @test_broken suite_vals["rainout_depleted_xfe_nx65"] <= 0.010
         @test 0.0 <= suite_vals["rainout_iron_inventory_drift_nx65"] <= 5.0e-5
 

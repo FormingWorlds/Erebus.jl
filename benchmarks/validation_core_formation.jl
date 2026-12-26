@@ -1518,17 +1518,17 @@ const REGIME_RADII_M = (10_000.0, 20_000.0, 50_000.0, 100_000.0)
 const REGIME_TFORM_YR = (0.35e6, 0.85e6, 1.15e6, 2.00e6)
 
 const REGIME_TABLE_RC_FRAC = @SMatrix [
-    0.395 0.0 0.0 0.0;
-    0.555 0.455 0.330 0.0;
+    0.410 0.0 0.0 0.0;
+    0.560 0.460 0.340 0.0;
     0.670 0.560 0.520 0.0;
-    0.675 0.670 0.565 0.0
+    0.675 0.675 0.570 0.0
 ]
 
 const REGIME_TABLE_TC_MAX = @SMatrix [
-    1448.89 1219.94 1077.60 825.61;
-    1590.99 1540.52 1355.00 868.83;
-    1666.67 1589.16 1355.45 872.24;
-    1780.83 1503.65 1303.13 872.24
+    1465.14 1234.65 1090.14 829.26;
+    1591.56 1547.81 1363.42 869.58;
+    1666.67 1589.16 1340.94 872.24;
+    1780.50 1489.16 1302.19 872.24
 ]
 
 """
@@ -2795,15 +2795,15 @@ const SUITE_METRIC_SPECS = (
 )
 
 const SUITE_REFERENCE_VALUES = (
-    ("core_radius_nx129", 8920.0),
+    ("core_radius_nx129", 9039.999999999998),
     ("core_t50_yr_nx129", 640000.0),
-    ("depleted_mantle_xfe_nx129", 0.07670319906023682),
-    ("centre_tmax_nx129", 1509.7346550496345),
-    ("rainout_core_radius_nx65", 32199.999999999993),
-    ("rainout_centre_tmax_nx65", 1598.455787186889),
-    ("rainout_centre_tend_nx65", 1597.2455512678653),
-    ("rainout_core_radius_nx129", 32199.999999999993),
-    ("rainout_centre_tend_nx129", 1597.2456046492248),
+    ("depleted_mantle_xfe_nx129", 0.07762270560024698),
+    ("centre_tmax_nx129", 1513.4794538274527),
+    ("rainout_core_radius_nx65", 32399.999999999993),
+    ("rainout_centre_tmax_nx65", 1598.6770440114549),
+    ("rainout_centre_tend_nx65", 1597.4755552809604),
+    ("rainout_core_radius_nx129", 32399.999999999993),
+    ("rainout_centre_tend_nx129", 1597.4756226144489),
 )
 
 const SUITE_HASHED_CONSTANTS = (
