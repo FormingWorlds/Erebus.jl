@@ -917,7 +917,7 @@ function _degas_magma_ocean_equilibrium!(
             rplanet_val,
             g_surf,
             inv_mo.T_melt_mean,
-            fO2_diw_mo;
+            cfg.magma_degassing.redox_coupled ? fO2_diw_mo : 0.0;
             water_As=cfg.magma_degassing.water_As,
             water_law=vols.water_law,
             co_law=vols.co_law,

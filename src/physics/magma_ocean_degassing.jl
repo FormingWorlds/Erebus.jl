@@ -942,7 +942,9 @@ function degas_magma_ocean_markers!(
     m_marker = rho_s * v_m
     delta_IW_eff = cfg.redox_coupled ? Float64(delta_IW) : 0.0
     T_ref = Float64(T_melt_ref)
-    spec_surf = solve_chnos_speciation(psurf_val, T_ref, delta_IW_eff)
+    spec_surf = solve_chnos_speciation(
+        psurf_val, T_ref, delta_IW_eff; graphite_saturation=volatiles.graphite_saturation
+    )
 
     # Evaluate equilibrium solubilities once at surface ambient partial pressures and reference melt temperature
     S_H2O_wtpct = compute_water_solubility_melt(

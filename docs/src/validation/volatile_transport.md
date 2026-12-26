@@ -275,7 +275,7 @@ This case has no figure: the restart check compares 2 state vectors number by nu
 
 **Known limit.**
 The control `graphite_saturation = false` runs on the 0-D equilibrium solver.
-That a simulation passes `volatiles.graphite_saturation` and the solubility laws on to this solver is tested in `test/test_degassing_budgets.jl`, and not on this page.
+That a simulation passes `volatiles.graphite_saturation` and the laws `water_law`, `co_law` and `sulfide_law` on to this solver is tested in `test/test_degassing_budgets.jl`, and not on this page.
 
 !!! details "Test details"
     - Reference: uninterrupted 2-D state vector (`evaluate_checkpoint_restart_parity`) and coupled 2-D baseline versus one-switch-off controls (`evaluate_discrimination_controls`) in `benchmarks/validation_volatile_transport.jl`.

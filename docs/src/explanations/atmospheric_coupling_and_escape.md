@@ -29,7 +29,8 @@ If no coupled 1-D atmosphere is active while atmospheric escape is enabled, the 
     Under `magma_degassing.mode = :dynamic_flux` (`water_As = 0.40`, `nitrogen_law = :libourel2003`, `efficiency` $= \epsilon_\mathrm{eff} = 1.0$), `degas_magma_ocean_markers!` extracts mass fraction $ex = \min(\max(0, w - w_\mathrm{ret}), \max(0, w/F_m - w_\mathrm{sat})F_m\epsilon_\mathrm{eff})$.
     Both modes take the water coefficient (`water_As`) and the nitrogen law from `[magma_degassing]`, and the laws `water_law`, `co_law`, `ch4_law`, `co2_law` and `sulfide_law`, the 2 nitrogen coefficients and `graphite_saturation` from `[volatiles]`.
     They always count carbon and sulfur: `volatiles.carbon_active` and `volatiles.sulfur_active` have no effect on a simulation, in which melt of the interior releases only water.
-    In `:dynamic_flux`, `graphite_saturation` decides whether surplus carbon of the released gas becomes graphite; the carbon that the melt can dissolve has no graphite limit in this mode.
+    With `magma_degassing.redox_coupled = false` both modes degas at the IW buffer.
+    In `:dynamic_flux`, `graphite_saturation` limits the carbon of the surface gas and turns surplus carbon of the released gas into graphite; the carbon that the melt can dissolve has no graphite limit in this mode.
 
 **Where this is checked.** `test/test_magma_degassing.jl` and [Volatile Transport, Partitioning & Escape](../validation/volatile_transport.md#Differentiating-planetesimal-core-partitioning-and-magma-ocean-outgassing).
 
