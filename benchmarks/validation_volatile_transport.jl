@@ -110,7 +110,14 @@ const L_BOX_CASE = 120_000.0
 const T_FORM_YR_CASE = 0.35e6
 const DT_YR_CASE = 10_000.0
 const DT_HALF_YR_CASE = 5_000.0
+# Steps of the 1-D reference per longest step of the 2-D run
+const N_SUB_REFERENCE = 10
+# Length of the magma-ocean cases in steps of `DT_YR_CASE`; the temperature limit cuts most of them
 const N_STEPS_CASE = 55
+const N_STEPS_CAP_CASE = 5000
+# Largest temperature change per step [K]: the default of the code, and one that no fixed step reaches
+const DT_MAX_K_CASE = 20.0
+const DT_MAX_K_FIXED = 2000.0
 const SEED_CASE = 42
 
 const RHO_SIL_REF = 3300.0
@@ -283,6 +290,7 @@ const SUITE_CANONICAL_TAG = Dict{String,String}(
 const HASHED_CASE_CONSTANTS = (
     :NR_REFERENCE,
     :NR_HYDROUS_REFERENCE,
+    :N_SUB_REFERENCE,
     :RHO_SIL_REF,
     :RHO_METAL_LIQ,
     :RHO_METAL_SOL,
@@ -437,7 +445,9 @@ volatile partitioning, equilibrium magma-ocean degassing, and multispecies escap
 - `L_box`: Square computational domain width [m] (`> 2 * R_p`).
 - `t_form_yr`: Accretion time after CAI condensation [yr] (`>= 0`).
 - `dt_yr`: Step size [yr] (`> 0`).
-- `n_steps`: Number of steps (`>= 1`).
+- `n_steps`: Length of the run in steps of `dt_yr` (`>= 1`).
+- `fixed_steps`: Whether each step has the length `dt_yr`. Else `dt_yr` is the longest step, and a
+  step changes the temperature by at most 20 K, or by less in proportion for `dt_yr` below 10 kyr.
 
 # Returns
 - `SimulationConfig`: Validated simulation configuration.
@@ -469,7 +479,8 @@ function make_volatile_case_config(;
     settling_active::Bool=true,
     k_metal_ref::Float64=K_METAL_PERM_CASE,
     max_subcycles::Int=MAX_SUBCYCLES_CASE,
-    savematstep::Int=n_steps + 10,
+    fixed_steps::Bool=false,
+    savematstep::Int=(fixed_steps ? n_steps : N_STEPS_CAP_CASE) + 10,
     output_mode::Symbol=:telemetry,
     seed::Int=SEED_CASE,
 )::SimulationConfig
@@ -497,13 +508,17 @@ function make_volatile_case_config(;
         ),
         time=TimeConfig(;
             start_time=t_form_yr,
-            endtime=t_form_yr + 3.0e7,
+            endtime=t_form_yr + (fixed_steps ? 3.0e7 : n_steps * dt_yr),
             dt_initial=dt_yr,
             dt_longest=dt_yr,
             dxymax=0.5,
             dxymax_fluid=1.0,
-            DTmax=2000.0,
-            n_steps=n_steps,
+            DTmax=if fixed_steps
+                DT_MAX_K_FIXED
+            else
+                DT_MAX_K_CASE * min(1.0, dt_yr / DT_YR_CASE)
+            end,
+            n_steps=fixed_steps ? n_steps : N_STEPS_CAP_CASE,
         ),
         solver=SolverConfig(;
             seed=seed,
@@ -546,7 +561,7 @@ function make_volatile_case_config(;
             mode=output_mode,
             telemetrystep=1,
             savematstep=savematstep,
-            visstep=n_steps + 10,
+            visstep=(fixed_steps ? n_steps : N_STEPS_CAP_CASE) + 10,
             save_final=false,
         ),
         reaction=ReactionConfig(; active=false),
@@ -2283,8 +2298,8 @@ multispecies atmospheric escape problem from raw constants.
 function solve_volatile_planetesimal_1d(;
     R_p::Float64=R_PLANET_CASE,
     t_form_yr::Float64=T_FORM_YR_CASE,
-    dt_yr::Float64=DT_YR_CASE,
-    n_steps::Int=N_STEPS_CASE,
+    dt_yr::Float64=DT_YR_CASE / N_SUB_REFERENCE,
+    n_steps::Int=N_STEPS_CASE * N_SUB_REFERENCE,
     Nr::Int=NR_REFERENCE,
     Xfe_init::Float64=XFE_INIT_REF,
     delta_IW::Float64=DELTA_IW_CASE,
@@ -3230,13 +3245,16 @@ end
 # -----------------------------------------------------------------------------
 
 """
-    _spherical_thermal_lse_residual(st, coords, cfg) -> Float64
+    _spherical_thermal_lse_residual(st, coords, cfg; dt_s=st.dt) -> Float64
 
 Compute the normalized discrete residual `||LT * T - RT||_2 / ||RT||_2` of the spherical
-thermal linear system on the final step of `st`.
+thermal linear system on the final step of `st`, which had the length `dt_s` [s].
 """
 function _spherical_thermal_lse_residual(
-    st::SimulationState, coords::GridCoordinates, cfg::SimulationConfig
+    st::SimulationState,
+    coords::GridCoordinates,
+    cfg::SimulationConfig;
+    dt_s::Float64=st.dt,
 )::Float64
     g = st.grids
     fixed = cfg.thermodynamics.surface_temperature === :fixed ? g.fixed_tk : nothing
@@ -3252,7 +3270,7 @@ function _spherical_thermal_lse_residual(
         g.HS,
         g.DHP,
         RT,
-        st.dt;
+        dt_s;
         coords=coords,
         Q_metric=g.Q_metric,
         Q_lat=g.Q_lat_grid,
@@ -3385,6 +3403,19 @@ function extract_3d_volatile_inventories(
 end
 
 """
+    reference_steps(cfg) -> NamedTuple
+
+Step length `dt_yr` [yr] and number `n_steps` of the 1-D reference over the time of the run `cfg`:
+the longest step of `cfg` over `N_SUB_REFERENCE`, or its fixed step.
+"""
+function reference_steps(cfg::SimulationConfig)
+    t = cfg.time
+    PSV.runs_to_endtime(cfg) || return (; dt_yr=t.dt_initial, n_steps=t.n_steps)
+    dt_yr = t.dt_longest / N_SUB_REFERENCE
+    return (; dt_yr, n_steps=round(Int, (t.endtime - t.start_time) / dt_yr))
+end
+
+"""
     run_volatile_case_2d(cfg; ref=nothing) -> NamedTuple
 
 Run coupled 2-D `Erebus.simulation_loop(cfg)` and extract 3-D volatile closure drifts,
@@ -3413,8 +3444,7 @@ function run_volatile_case_2d(cfg::SimulationConfig; ref=nothing)
         solve_volatile_planetesimal_1d(;
             R_p=cfg.geometry.rplanet,
             t_form_yr=cfg.time.start_time,
-            dt_yr=cfg.time.dt_initial,
-            n_steps=cfg.time.n_steps,
+            reference_steps(cfg)...,
             Xfe_init=cfg.coreformation.Xfe_bulk,
             delta_IW=cfg.volatiles.fO2_delta_IW,
             initial_water_wtpct=cfg.volatiles.initial_water_wtpct,
@@ -3443,8 +3473,11 @@ function run_volatile_case_2d(cfg::SimulationConfig; ref=nothing)
         return extract_3d_volatile_inventories(st0, c0, cfg), c0
     end
 
-    st, warn_log = mktempdir() do d
-        return CFV._quiet(() -> simulation_loop(cfg; output_path=d))
+    st, warn_log, dt_last_yr = mktempdir() do d
+        s, w = CFV._quiet(() -> simulation_loop(cfg; output_path=d))
+        head, rows... = readlines(joinpath(d, cfg.output.telemetry_file))
+        col = findfirst(==("dt_yr"), split(head, ','))
+        return s, w, parse(Float64, split(last(rows), ',')[col])
     end
     n_sub_caps = occursin("CFL subcycling reached max_subcycles", warn_log) ? 1 : 0
     PSV.check_run_clock(st, cfg)
@@ -3471,7 +3504,9 @@ function run_volatile_case_2d(cfg::SimulationConfig; ref=nothing)
     _, xh2o_bin = PSV.radial_bin_medians(r_m, mk.groups.volatiles.XH2Om[rock], R_p, dx / 2)
     _, xc_bin = PSV.radial_bin_medians(r_m, mk.groups.volatiles.XCm[rock], R_p, dx / 2)
 
-    energy_res = _spherical_thermal_lse_residual(st, coords, cfg)
+    # The state already holds the next time step where the temperature limit cut the last one
+    dt_s = dt_last_yr * cfg.time.yearlength
+    energy_res = _spherical_thermal_lse_residual(st, coords, cfg; dt_s)
 
     f_core_H = inv0.sil_H > 0.0 ? inv1.met_H / inv0.sil_H : 0.0
     f_core_C = inv0.C > 0.0 ? inv1.met_C / inv0.C : 0.0
@@ -3667,6 +3702,7 @@ function evaluate_checkpoint_restart_parity(;
     Nx::Int=21, n_steps::Int=38, split_step::Int=30, early_step::Int=20
 )
     kw = (;
+        fixed_steps=true,
         dt_yr=15_000.0,
         delta_IW=-6.5,
         initial_carbon_ppm=80_000.0,
@@ -4329,7 +4365,10 @@ function expected_suite_references()::Dict{String,Float64}
     mo_cache = Dict{Tuple{Float64,Float64,Float64,Int},Any}()
     get_mo(rp, tf_myr, dt, nst) = get!(mo_cache, (rp, tf_myr, dt, nst)) do
         return solve_volatile_planetesimal_1d(;
-            R_p=rp, t_form_yr=tf_myr * 1.0e6, dt_yr=dt, n_steps=nst
+            R_p=rp,
+            t_form_yr=tf_myr * 1.0e6,
+            dt_yr=dt / N_SUB_REFERENCE,
+            n_steps=nst * N_SUB_REFERENCE,
         )
     end
 

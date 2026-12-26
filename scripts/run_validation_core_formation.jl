@@ -13,7 +13,6 @@ using .CoreFormationValidation:
     T_FORM_YR_RAINOUT,
     N_STEPS_PERC,
     N_STEPS_RAINOUT,
-    DT_YR_CASE,
     K_METAL_PERM_CASE,
     SUITE_RESULT_HEADER,
     percolation_reference_solution,
@@ -47,17 +46,19 @@ function write_csv(path::String, header::String, cols...)
 end
 
 """
-    write_history(path, hist, rp) -> Nothing
+    write_history(path, t_yr, hist, rp) -> Nothing
 
-Write core-radius history `hist` [m] normalized by `rp` [m] to `path`.
+Write core-radius history `hist` [m] at the times `t_yr` [yr] after formation, normalized by
+`rp` [m], to `path`.
 """
-function write_history(path::String, hist::AbstractVector{<:Real}, rp::Float64)
-    steps = eachindex(hist)
+function write_history(
+    path::String, t_yr::AbstractVector{<:Real}, hist::AbstractVector{<:Real}, rp::Float64
+)
     return write_csv(
         path,
         "step,t_myr,rcore_m,rc_frac",
-        steps,
-        (steps .* DT_YR_CASE) .* 1.0e-6,
+        eachindex(hist),
+        t_yr .* 1.0e-6,
         hist,
         hist ./ rp,
     )
@@ -80,7 +81,8 @@ function write_1d_outputs(outdir::String, ref_perc, ref_rain)
             ref.T_max,
             ref.phi_d,
         )
-        write_history(joinpath(outdir, "history_1d_$(sfx).csv"), ref.rcore_hist, rp)
+        t_yr = eachindex(ref.rcore_hist) .* ref.dt_yr
+        write_history(joinpath(outdir, "history_1d_$(sfx).csv"), t_yr, ref.rcore_hist, rp)
     end
     return nothing
 end
@@ -129,7 +131,7 @@ function run_entry(outdir::String, entry, ref_perc, ref_rain)
         r.tmax,
         r.tmax_ref,
     )
-    write_history(joinpath(outdir, "history_$(tag).csv"), r.rcore_hist, rp)
+    write_history(joinpath(outdir, "history_$(tag).csv"), r.t_hist_yr, r.rcore_hist, rp)
     row = join(
         (
             tag,

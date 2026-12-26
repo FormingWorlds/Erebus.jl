@@ -807,12 +807,34 @@ function thermal_step_energy_residual(
 end
 
 """
+    runs_to_endtime(cfg) -> Bool
+
+Whether a run stops at `cfg.time.endtime`: `cfg.time.n_steps` steps of the longest length
+`cfg.time.dt_longest` would go past it. Else the run stops after its number of steps.
+
+Parameters
+----------
+cfg : SimulationConfig
+    Configuration of the run.
+
+Returns
+-------
+Bool
+    `true` for a run that ends by time.
+"""
+function runs_to_endtime(cfg::SimulationConfig)::Bool
+    t = cfg.time
+    return t.n_steps * t.dt_longest > (t.endtime - t.start_time) * (1.0 + 1.0e-12)
+end
+
+"""
     check_run_clock(st, cfg)
 
 Check that a finished run took `cfg.time.n_steps` steps of the fixed step
 `cfg.time.dt_initial`: the time step of the last step equals the case step, and the final
 model time `st.timesum` equals `start_time + n_steps dt`, both in seconds and within a
-relative `1e-12`.
+relative `1e-12`. A run that ends by time ([`runs_to_endtime`](@ref)) must end after
+`cfg.time.endtime`, by at most the longest step.
 
 Parameters
 ----------
@@ -832,6 +854,12 @@ ErrorException
 """
 function check_run_clock(st, cfg::SimulationConfig)
     yl = cfg.time.yearlength
+    if runs_to_endtime(cfg)
+        t_end, t_run = cfg.time.endtime, st.timesum / yl
+        t_end < t_run <= t_end + cfg.time.dt_longest ||
+            error("the run stopped at $t_run yr, its end time is $t_end yr")
+        return nothing
+    end
     dt_s = cfg.time.dt_initial * yl
     isapprox(st.dt, dt_s; rtol=1.0e-12) ||
         error("the last time step is $(st.dt) s, not the case step $dt_s s")

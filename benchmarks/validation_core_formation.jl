@@ -86,7 +86,14 @@ const DEPLETED_BAND_PERC_M = (10_500.0, 12_500.0)
 const R_PLANET_RAINOUT = 50_000.0
 const L_BOX_RAINOUT = 120_000.0
 const T_FORM_YR_RAINOUT = 0.35e6
+# Length of the rain-out case in steps of `DT_YR_CASE`; the temperature limit cuts most of them
 const N_STEPS_RAINOUT = 80
+const N_STEPS_CAP_RAINOUT = 5000
+# Largest temperature change per step [K]: the default of the code, and one that no fixed step reaches
+const DT_MAX_K_RAINOUT = 20.0
+const DT_MAX_K_FIXED = 500.0
+# Step of the 1-D rain-out reference [yr]
+const DT_YR_REF_RAINOUT = 1.0e3
 const DEPLETED_BAND_RAINOUT_M = (34_000.0, 40_000.0)
 
 const PHI_INIT_CASE = 0.25
@@ -244,6 +251,8 @@ function make_core_formation_config(;
     segregation_heating::Bool=true,
     max_subcycles::Int=MAX_SUBCYCLES_CASE,
     seed::Int=PSV.SEED_DEFAULT,
+    dT_max_K::Float64=DT_MAX_K_FIXED,
+    t_run_yr::Float64=3.0e7,
 )::SimulationConfig
     Nx >= 5 || throw(DomainError(Nx, "Grid resolution Nx must be >= 5"))
     n_steps >= 1 || throw(DomainError(n_steps, "Number of steps n_steps must be >= 1"))
@@ -289,10 +298,10 @@ function make_core_formation_config(;
         ),
         time=TimeConfig(;
             start_time=t_form_yr,
-            endtime=t_form_yr + 3.0e7,
+            endtime=t_form_yr + t_run_yr,
             dt_initial=dt_yr,
             dt_longest=dt_yr,
-            DTmax=500.0,
+            DTmax=dT_max_K,
             n_steps=n_steps,
         ),
         solver=SolverConfig(;
@@ -409,14 +418,16 @@ end
     make_rainout_case_config(; kwargs...) -> SimulationConfig
 
 Return the `SimulationConfig` of the magma-ocean rain-out case (`R_p = 50 km`,
-`t_form = 0.35 Myr`, `80` steps of `10 kyr`).
+`t_form = 0.35 Myr`, `0.8 Myr` in steps of at most `10 kyr` and `20 K`).
 """
 function make_rainout_case_config(; kwargs...)
     return make_core_formation_config(;
         R_p=R_PLANET_RAINOUT,
         L_box=L_BOX_RAINOUT,
         t_form_yr=T_FORM_YR_RAINOUT,
-        n_steps=N_STEPS_RAINOUT,
+        n_steps=N_STEPS_CAP_RAINOUT,
+        dT_max_K=DT_MAX_K_RAINOUT,
+        t_run_yr=N_STEPS_RAINOUT * DT_YR_CASE,
         kwargs...,
     )
 end
@@ -2055,8 +2066,6 @@ function run_core_formation_2d(
     R_p = cfg.geometry.rplanet
     dx = L_box / (Nx - 1)
     xc = yc = L_box / 2.0
-    dt_yr = cfg.time.dt_initial
-
     mk = st.markers
     pg = mk.groups.porosity
     mg = mk.groups.metal
@@ -2099,29 +2108,32 @@ function run_core_formation_2d(
     tel_hdr = strip.(split(tel_lines[1], ','))
     rc_col = findfirst(==("rcore"), tel_hdr)
     rc_col === nothing && error("Telemetry header $tel_hdr holds no 'rcore' column")
-    rc_hist_2d = [
-        parse(Float64, split(l, ',')[rc_col]) for
-        l in tel_lines[2:end] if !isempty(strip(l))
-    ]
+    dt_col = findfirst(==("dt_yr"), tel_hdr)
+    dt_col === nothing && error("Telemetry header $tel_hdr holds no 'dt_yr' column")
+    rows = [split(l, ',') for l in tel_lines[2:end] if !isempty(strip(l))]
+    rc_hist_2d = [parse(Float64, row[rc_col]) for row in rows]
+    t_hist_yr = cumsum([parse(Float64, row[dt_col]) for row in rows])
     half_target = 0.5 * ref.rcore
     i50_2d = something(findfirst(>=(half_target), rc_hist_2d), 0)
     i50_1d = something(findfirst(>=(half_target), ref.rcore_hist), 0)
-    core_t50_yr = i50_2d > 0 ? i50_2d * dt_yr : NaN
-    core_t50_yr_ref = i50_1d > 0 ? i50_1d * dt_yr : NaN
+    core_t50_yr = i50_2d > 0 ? t_hist_yr[i50_2d] : NaN
+    core_t50_yr_ref = i50_1d > 0 ? i50_1d * ref.dt_yr : NaN
 
     fe_end_3d = _iron_volume_within(mk, xc, yc, R_p)
     iron_drift = fe_init_3d > 0.0 ? abs(fe_end_3d - fe_init_3d) / fe_init_3d : 0.0
 
+    # The state already holds the next time step where the temperature limit cut the last one
+    dt_last = parse(Float64, rows[end][dt_col]) * cfg.time.yearlength
     energy_res = PSV.thermal_step_energy_residual(
-        st.grids, st.dt, dx, dx; fixed=st.grids.fixed_tk
+        st.grids, dt_last, dx, dx; fixed=st.grids.fixed_tk
     )
 
     ref_arith_c = solve_core_formation_sphere(;
         R_p=R_p,
         phi_init=cfg.porosity.phi_init,
         t_form_yr=cfg.time.start_time,
-        t_end_yr=cfg.time.n_steps * dt_yr,
-        dt_yr=dt_yr,
+        t_end_yr=ref.n_steps * ref.dt_yr,
+        dt_yr=ref.dt_yr,
         Nr=max(round(Int, R_p / dx), 8),
         face_mode=:arithmetic,
     )
@@ -2131,12 +2143,15 @@ function run_core_formation_2d(
         rcore=st.accumulators.rcore,
         rcore_ref=ref.rcore,
         rcore_hist=rc_hist_2d,
+        t_hist_yr,
         core_t50_yr,
         core_t50_yr_ref,
         depleted_mantle_xfe=depleted_xfe,
         depleted_xfe_ref,
         T_centre=tmax[1],
         T_centre_ref,
+        T_centre_end=st.grids.tk2[(Nx + 1) ÷ 2, (Nx + 1) ÷ 2],
+        T_centre_end_ref=ref.T[cell[1]],
         T_centre_arith_coarse_1d=ref_arith_c.T_max[1],
         tmax_rel_l2,
         shell_depth=sh.median,
@@ -2178,13 +2193,15 @@ function percolation_reference_solution(;
 end
 
 """
-    rainout_reference_solution(; Nr=NR_REFERENCE, dt_yr=DT_YR_CASE, t_form_yr=T_FORM_YR_RAINOUT) -> NamedTuple
+    rainout_reference_solution(; Nr=NR_REFERENCE, dt_yr=DT_YR_REF_RAINOUT, t_form_yr=T_FORM_YR_RAINOUT) -> NamedTuple
 
 Return the 1-D spherical reference of the magma-ocean rain-out case (`R_p = 50 km`,
-`t_form = 0.35 Myr`, `80` steps of `10 kyr`).
+`t_form = 0.35 Myr`, `0.8 Myr` in steps of `1 kyr`).
 """
 function rainout_reference_solution(;
-    Nr::Int=NR_REFERENCE, dt_yr::Float64=DT_YR_CASE, t_form_yr::Float64=T_FORM_YR_RAINOUT
+    Nr::Int=NR_REFERENCE,
+    dt_yr::Float64=DT_YR_REF_RAINOUT,
+    t_form_yr::Float64=T_FORM_YR_RAINOUT,
 )
     sol = solve_core_formation_sphere(;
         R_p=R_PLANET_RAINOUT,
