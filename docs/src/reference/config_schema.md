@@ -226,7 +226,7 @@ Grid resolution and domain dimensions are configured per simulation run and cons
 | `body_diagnostics` | `Bool` | `false` | - | Write `body.csv` (sums over the body) and `profile.csv` (radial shells) every `telemetrystep` steps and at step `time.n_steps`, in every `mode` | `true` / `false` |
 | `profile_shells` | `Int` | `20` | - | Number of radial shells of equal width in `profile.csv` | $\ge 1$ |
 | `track_hydration_temperature` | `Bool` | `false` | - | Record on each rock marker the highest temperature and the temperature at which its bound water formed | `true` / `false` |
-| `snapshot_times` | `Vector{Float64}` | `[]` | yr | Times since the formation of CAIs at which a snapshot is saved in addition to `savematstep`: the first state at or after each time, and the last state of the run, also with `save_final = false`; a time before `time.start_time` gives no snapshot | All finite and $> 0$; needs `mode` `:snapshots` or `:both` |
+| `snapshot_times` | `Vector{Float64}` | `[]` | yr | Times since the formation of CAIs at which a snapshot is saved in addition to `savematstep`: the first state at or after each time, and the last state of the run, also with `save_final = false`; times up to `time.start_time` give none | All finite and $> 0$; needs `mode` `:snapshots` or `:both` |
 
 ---
 

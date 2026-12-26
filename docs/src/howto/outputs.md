@@ -157,7 +157,9 @@ snapshot_times = [3.0e6, 5.0e6]     # extra snapshots at these times [yr]
 ```
 
 The snapshot times count from the formation of CAIs, as `time.start_time` does, and not from the start of the run.
-A time before `time.start_time` (2.25 Myr by default) gives no snapshot.
+A time up to `time.start_time` (2.25 Myr by default) gives no snapshot.
+With at least one later time, the run also saves its last state.
+With `solver.stokes_skip_active = true`, each snapshot step solves the Stokes-Darcy system in full, so extra snapshot times change which steps reuse the last solution, and with it the velocities and pressures of the run within the tolerances of `solver.stokes_skip_*`.
 
 Both files get rows every `output.telemetrystep` steps and at step `time.n_steps`, in every `output.mode`.
 A run that ends at `time.endtime` before step `time.n_steps` writes no extra last row.
@@ -174,8 +176,8 @@ The masses of H, C, N and S always count the whole sphere.
 | Columns | Meaning |
 |---|---|
 | `step`, `time_yr`, `dt_yr`, `rplanet_m` | Step, time, length of the step and radius of the body |
-| `T_mean_rock_K`, `T_max_rock_K`, `phi` | Mean and highest temperature of the rock, and porosity of the body (the dry porosity with `porosity.model = "henke2012"`) |
-| `M_rock_kg`, `M_bound_water_kg`, `M_pore_water_kg`, `M_liquid_water_kg` | Dry silicate, water in minerals, water or ice in the pores, and its liquid part |
+| `T_mean_rock_K`, `T_max_rock_K`, `phi` | Mean and highest temperature of the solids, silicate and metal, and porosity of the body (the dry porosity with `porosity.model = "henke2012"`) |
+| `M_rock_kg`, `M_bound_water_kg`, `M_pore_water_kg`, `M_liquid_water_kg` | Dry silicate without metal, water in minerals, water or ice in the pores, and its liquid part |
 | `M_boiling_water_kg` | Liquid pore water that is hotter than the boiling temperature at its pore pressure |
 | `M_vented_water_kg`, `water_budget_error` | Pore water that the vents removed, and the error of the water budget |
 | `decay_heat_W`, `reaction_heat_W` | Radioactive heat, and heat of hydration and of the breakdown of organic matter that the temperature equation receives; dehydration gives a negative value |
@@ -183,7 +185,12 @@ The masses of H, C, N and S always count the whole sphere.
 | `conduction_half_radius_W`, `flow_heat_half_radius_W`, `water_flow_half_radius_kg_s` | The same three flows through a sphere of half the radius |
 | `water_rock_length_m` | Mean water to rock length of the markers, with `track_water_rock_ratio` |
 | `T_peak_mean_K`, `T_formed_mean_K`, `formed_cold` | Mean of the highest temperatures of the markers, mean temperature at which bound water formed, and the share that formed below 323.15 K, with `track_hydration_temperature` |
-| `H_rock_kg` to `S_vented_kg` | Mass of H, C, N and S in the rock, the metal, the core, the gas and in space, and the mass that the vents removed from the rock. `C_rock_kg` includes graphite, and with `redox.active` CO, CO2 and CH4. `C_gas_kg` includes the graphite that the gas left on the surface. The vented masses need `venting.active`, `retention.active` and `retention.venting_drainage_active` |
+| `H_rock_kg` to `S_vented_kg` | Mass of H, C, N and S in the rock, the metal, the core, the gas and in space, and the mass that the vents removed from the rock. `C_rock_kg` includes graphite, and with `redox.active` CO, CO2 and CH4. `C_gas_kg` includes the graphite that the gas left on the surface. The rock columns need `volatiles.active`; with only `redox.active` they count the carbon species of the redox module and the H of CH4, and N and S are `NaN`. The vented masses need `volatiles.active` or `redox.active`, and `venting.active`, `retention.active` and `retention.venting_drainage_active` |
+
+`T_mean_rock_K`, `water_rock_length_m`, `T_peak_mean_K`, `T_formed_mean_K` and `formed_cold` are means over the markers with one weight.
+This weight is the volume of the solids, silicate and metal, before they take up water.
+`T_mean_K` in `profile.csv` has the same weight.
+So `T_peak_mean_K` is never below `T_mean_rock_K`.
 
 The model has no steam: water above its boiling temperature keeps the properties of liquid water.
 `M_boiling_water_kg` shows how much water this limit affects.
@@ -200,9 +207,10 @@ They do not count the bound water at the start.
 
 The metal columns count all metal of the body, and the core columns count the part of it that is in the core.
 Do not add them.
-`H_rock_kg` counts the hydrogen dissolved in the rock and its melt, without bound water and pore water, which have columns of their own.
+`H_rock_kg` counts the hydrogen dissolved in the rock and its melt, and with `redox.active` the hydrogen of CH4.
+It does not count bound water and pore water, which have columns of their own.
 The vented elements are already part of the gas and of space when `atmosphere.active` or `escape.active` is on, so do not add them.
-`H_vented_kg` counts only hydrogen that was dissolved in the rock, but `H_gas_kg` and `H_space_kg` also hold that of the vented pore water.
+`H_vented_kg` counts only hydrogen that `H_rock_kg` counted before, but `H_gas_kg` and `H_space_kg` also hold that of the vented pore water.
 
 `profile.csv` has one row per shell and step, from the centre outward.
 Its columns are `step`, `time_yr`, the outer radius `r_m`, the mean and highest temperature `T_mean_K` and `T_max_K`, the porosity `phi`, the hydrated fraction `X_bound`, the share of the pore water that is `liquid` and the share that is `boiling`, and the volume fraction of `metal`.

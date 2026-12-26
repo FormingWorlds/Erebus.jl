@@ -246,7 +246,10 @@ end
     year = out().time.yearlength
     saved(cfg, dt) = [
         k for k in 1:100 if Erebus._will_save_snapshot_this_step(
-            k, cfg; t_start=(k - 1) * dt * year, t_end=k * dt * year
+            k,
+            cfg;
+            t_start=(cfg.time.start_time + (k - 1) * dt) * year,
+            t_end=(cfg.time.start_time + k * dt) * year,
         )
     ]
     periodic = saved(out(), 10.0)
@@ -272,7 +275,7 @@ end
     # Times before the start add no snapshot, so they do not add the last state either
     past(times) = out(; start_time=300.0, savematstep=30, snapshot_times=times)
     @test saved(past([70.0, 300.0]), 10.0) == [30, 60, 90]
-    @test saved(past([70.0, 305.0]), 10.0) == [30, 31, 60, 90, 100]
+    @test saved(past([70.0, 305.0]), 10.0) == [1, 30, 60, 90, 100]
 
     # The run saves the first state after each time, also when only the tables are wanted
     listed = bd_config(;

@@ -202,7 +202,7 @@ Return whether `advance_step_diagnostics!` will serialize a JLD2 snapshot at `ti
 $(SIGNATURES)
 
 `output.snapshot_times` adds snapshots to the periodic ones: the first state at or after each
-time, and the last state of the run.
+time, and the last state of the run. Times up to `time.start_time` add none.
 
 # Arguments
 - `timestep`: Simulation step counter (`Int`).
@@ -221,7 +221,7 @@ function _will_save_snapshot_this_step(
     out = cfg.output
     if out.mode in (:snapshots, :both)
         out.savematstep > 0 && timestep % out.savematstep == 0 && return true
-        isempty(out.snapshot_times) && return false
+        any(>(cfg.time.start_time), out.snapshot_times) || return false
         year = cfg.time.yearlength
         # The tolerance absorbs the rounding of a sum of many steps
         passed(t) = t_start < t * year * (1.0 - 1.0e-12) <= t_end
@@ -319,8 +319,9 @@ function sphere_heat_flow(
             volume += sign(out) * q * (cfg.geometry.spherical_flow ? ring : len)
             area += A
             area_T += A * T
-            carried += out * q * rhocp_f(T)
-            carried_T += out * q * rhocp_f(T) * T
+            c = out * q * rhocp_f(T)
+            carried += c
+            carried_T += c * T
         end
     end
     flow = area > 0.0 ? carried_T - carried * area_T / area : 0.0
@@ -363,6 +364,13 @@ function record_hydration_history!(markers::MarkerArrays; T_cold::Float64=323.15
     return nothing
 end
 
+# Amount of solids of a marker, silicate and metal [mol of dry silicate of the same volume].
+# With a dry porosity the marker keeps its volume, and `phim` set the amount at the start.
+@inline function _solid_amount(core, phi_d, m::Int)
+    n = core.n_rock_m[m]
+    return phi_d === nothing ? n : n * (1.0 - phi_d[m]) / (1.0 - core.phim[m])
+end
+
 """
 Water, volume and temperature of the rock markers, summed in `n` shells of equal width.
 
@@ -376,12 +384,13 @@ $(SIGNATURES)
   counts in the last shell
 
 # Returns
-- `NamedTuple` of vectors of length `n`: moles of rock `rock`, bound water `bound`, pore water
-  `pore`, `liquid` pore water and pore water above its boiling temperature `boiling`
-  [mol], rock volume `solid` and total volume `total` [m^3], the sums `solid_T` [m^3 K] and
-  `metal` [m^3] over the volumes (`NaN` without the metal group), and the highest temperature
-  `T_max` [K] (`-Inf` in an empty shell); per metre of depth with planar flow. Without pore
-  water `total` includes the empty pores of the dry porosity
+- `NamedTuple` of vectors of length `n`: solids `rock`, silicate and metal as moles of dry
+  silicate of the same volume, the silicate `silicate` in them, bound water `bound`, pore water
+  `pore`, `liquid` pore water and pore water above its boiling temperature `boiling` [mol], the
+  sum `rock_T` [mol K], solid volume `solid` and total volume `total` [m^3], the volume `metal`
+  [m^3] (`NaN` without the metal group), and the highest temperature `T_max` [K] (`-Inf` in an
+  empty shell); per metre of depth with planar flow. Without pore water `total` includes the
+  empty pores of the dry porosity
 """
 function _rock_shell_sums(
     state::SimulationState, coords::GridCoordinates, cfg::SimulationConfig, n::Int
@@ -396,13 +405,14 @@ function _rock_shell_sums(
     shell() = zeros(Float64, n)
     s = (;
         rock=shell(),
+        silicate=shell(),
+        rock_T=shell(),
         bound=shell(),
         pore=shell(),
         liquid=shell(),
         boiling=shell(),
         solid=shell(),
         total=shell(),
-        solid_T=shell(),
         metal=fill(metal_m === nothing ? NaN : 0.0, n),
         T_max=fill(-Inf, n),
     )
@@ -411,21 +421,15 @@ function _rock_shell_sums(
         x, y, T = core.xm[m], core.ym[m], core.tkm[m]
         r = hypot(x - acc.xcenter, y - acc.ycenter)
         k = clamp(floor(Int, n * r / acc.rplanet) + 1, 1, n)
-        rock, X = core.n_rock_m[m], core.XWsolidm[m]
+        rock, X = _solid_amount(core, phi_d, m), core.XWsolidm[m]
         V_solid = rock * (VDˢ * (1.0 - X) + VWˢ * X)
         V_pore = wet ? marker_pore_volume(rock, X, core.phim[m]) : 0.0
-        V_total = V_solid + V_pore
-        if phi_d !== nothing
-            # The marker keeps its volume, and the amount of rock was set with `phim`
-            V_total = V_solid / (1.0 - core.phim[m])
-            solid_share = (1.0 - phi_d[m]) / (1.0 - core.phim[m])
-            rock *= solid_share
-            V_solid *= solid_share
-        end
+        V_total = phi_d === nothing ? V_solid + V_pore : V_solid / (1.0 - phi_d[m])
         s.rock[k] += rock
+        s.silicate[k] += rock * _marker_silicate_fraction(metal_m, m)
+        s.rock_T[k] += rock * T
         s.bound[k] += rock * X
         s.solid[k] += V_solid
-        s.solid_T[k] += V_solid * T
         s.total[k] += V_total
         metal_m === nothing || (s.metal[k] += metal_m[m] * V_total)
         s.T_max[k] = max(s.T_max[k], T)
@@ -475,7 +479,7 @@ $(SIGNATURES)
 
 # Returns
 - `Vector` of `n` `NamedTuple`s from the centre outward: `step`, `time_yr`, outer radius `r_m`
-  [m], mean and highest temperature `T_mean_K`, `T_max_K`, porosity `phi`, hydrated fraction
+  [m], mean and highest temperature of the solids `T_mean_K`, `T_max_K`, porosity `phi`, hydrated fraction
   `X_bound`, and the shares of the pore water that is liquid (`liquid`) and above its boiling
   temperature (`boiling`), and the volume fraction of metal `metal`; `NaN` in an empty shell
   and where the run has no such quantity
@@ -496,7 +500,7 @@ function radial_profile(
             step=state.timestep,
             time_yr=state.timesum / cfg.time.yearlength,
             r_m=k * state.accumulators.rplanet / n,
-            T_mean_K=_share(s.solid_T[k], s.solid[k]),
+            T_mean_K=_share(s.rock_T[k], s.rock[k]),
             T_max_K=isfinite(s.T_max[k]) ? s.T_max[k] : NaN,
             phi=_share(s.total[k] - s.solid[k], s.total[k]),
             X_bound=_share(s.bound[k], s.rock[k]),
@@ -508,7 +512,7 @@ function radial_profile(
 end
 
 """
-Mass of H, C, N and S in the silicate rock, from the volatile group of the markers.
+Mass of H, C, N and S in the silicate rock, from the volatile and redox groups of the markers.
 
 $(SIGNATURES)
 
@@ -522,31 +526,36 @@ pore water are not part of H; `body.csv` has columns for them.
 - `cfg`: simulation configuration
 
 # Returns
-- `NamedTuple` `(; H, C, N, S)` [kg]; `NaN` without the volatile group
+- `NamedTuple` `(; H, C, N, S)` [kg]; `NaN` for what no group follows: all 4 without both
+  groups, N and S without the volatile group
 """
 function _rock_volatile_masses(
     markers::MarkerArrays, coords::GridCoordinates, cfg::SimulationConfig
 )
-    haskey(markers.groups, :volatiles) || return (; H=NaN, C=NaN, N=NaN, S=NaN)
-    core, vols = markers.core, markers.groups.volatiles
-    metal = haskey(markers.groups, :metal) ? markers.groups.metal.Xfe_bulk : nothing
+    core = markers.core
+    vols = get(markers.groups, :volatiles, nothing)
     redox = cfg.redox.active ? get(markers.groups, :redox, nothing) : nothing
+    metal = haskey(markers.groups, :metal) ? markers.groups.metal.Xfe_bulk : nothing
+    H = C = vols === nothing && redox === nothing ? NaN : 0.0
+    N = S = vols === nothing ? NaN : 0.0
     area = cfg.materials.rhosolidm[1] * marker_area(coords)
-    H = C = N = S = 0.0
     @inbounds for m in eachindex(core.tm)
         core.tm[m] < 3 || continue
         mass = area * core.w3d_m[m] * _marker_silicate_fraction(metal, m)
-        X_C = vols.X_graphite_m[m]
-        H += mass * vols.XH2Om[m] * 0.01 * W_H_H2O
+        if vols !== nothing
+            H += mass * vols.XH2Om[m] * 0.01 * W_H_H2O
+            C += mass * vols.XCm[m] * 1.0e-6
+            N += mass * vols.XNm[m] * 1.0e-6
+            S += mass * vols.XSm[m] * 1.0e-6
+        end
         if redox !== nothing
             n_CH4 = redox.nCH4_m[m]
             n_C = redox.nC_graphite_m[m] + redox.nCO_m[m] + redox.nCO2_m[m] + n_CH4
-            X_C = n_C * M_C
             H += mass * 4.0 * n_CH4 * M_H
+            C += mass * n_C * M_C
+        elseif vols !== nothing
+            C += mass * vols.X_graphite_m[m]
         end
-        C += mass * (vols.XCm[m] * 1.0e-6 + X_C)
-        N += mass * vols.XNm[m] * 1.0e-6
-        S += mass * vols.XSm[m] * 1.0e-6
     end
     return (; H, C, N, S)
 end
@@ -576,16 +585,14 @@ function _element_reservoirs(
     elements = (:H, :C, :N, :S)
     none = (; H=NaN, C=NaN, N=NaN, S=NaN)
     cb = cfg.metal_partition.active ? acc.core_budgets : nothing
-    metal = if cb === nothing
-        none
-    else
-        (; H=cb.M_total_H_met, C=cb.M_total_C_met, N=cb.M_total_N_met, S=cb.M_total_S_met)
-    end
-    core = if cb === nothing
-        none
-    else
-        (; H=cb.M_core_H, C=cb.M_core_C, N=cb.M_core_N, S=cb.M_core_S)
-    end
+    budget(before, after) =
+        if cb === nothing
+            none
+        else
+            NamedTuple{elements}(
+                map(e -> getproperty(cb, Symbol(before, e, after)), elements)
+            )
+        end
     ret = cfg.retention
     vents =
         cfg.venting.active &&
@@ -607,8 +614,8 @@ function _element_reservoirs(
     end
     reservoirs = (;
         rock=_rock_volatile_masses(state.markers, coords, cfg),
-        metal,
-        core,
+        metal=budget(:M_total_, :_met),
+        core=budget(:M_core_, ""),
         gas=species(in_gas, graphite),
         space=species(in_space),
         vented=if vents
@@ -628,18 +635,24 @@ function _element_reservoirs(
     )
 end
 
-# Means of the hydration history over the rock; NaN when the run does not record it.
-function _hydration_history_means(markers::MarkerArrays)
-    haskey(markers.groups, :hydration_history) ||
-        return (; T_peak_mean_K=NaN, T_formed_mean_K=NaN, formed_cold=NaN)
-    core, h = markers.core, markers.groups.hydration_history
+# Means over the solids of the water to rock length and of the hydration history, with the
+# weight of `T_mean_rock_K`; NaN for what the run does not record.
+function _marker_means(markers::MarkerArrays)
+    core, phi_d = markers.core, dry_porosity(markers)
     rock = findall(<(3), core.tm)
-    total(v) = sum(m -> core.n_rock_m[m] * v[m], rock; init=0.0)
-    formed = total(h.X_formed_m)
+    n = [_solid_amount(core, phi_d, m) for m in rock]
+    total(v) = v === nothing ? NaN : dot(n, view(v, rock))
+    history(name) = if haskey(markers.groups, :hydration_history)
+        getproperty(markers.groups.hydration_history, name)
+    else
+        nothing
+    end
+    formed = total(history(:X_formed_m))
     return (;
-        T_peak_mean_K=_share(total(h.T_peak_m), sum(@view core.n_rock_m[rock])),
-        T_formed_mean_K=_share(total(h.XT_formed_m), formed),
-        formed_cold=_share(total(h.X_formed_cold_m), formed),
+        water_rock_length_m=_share(total(water_rock_flux_length(markers)), sum(n)),
+        T_peak_mean_K=_share(total(history(:T_peak_m)), sum(n)),
+        T_formed_mean_K=_share(total(history(:XT_formed_m)), formed),
+        formed_cold=_share(total(history(:X_formed_cold_m)), formed),
     )
 end
 
@@ -669,17 +682,15 @@ function body_diagnostics(
     centre = (acc.xcenter, acc.ycenter)
     surface = sphere_heat_flow(g, coords, cfg, acc.rplanet, centre...)
     half = sphere_heat_flow(g, coords, cfg, 0.5 * acc.rplanet, centre...)
-    wr = water_rock_flux_length(state.markers, false)
-    rock = state.markers.core.n_rock_m
     return (;
         step=state.timestep,
         time_yr=state.timesum / year,
         dt_yr=state.dt / year,
         rplanet_m=acc.rplanet,
-        T_mean_rock_K=_share(s.solid_T, s.solid),
+        T_mean_rock_K=_share(s.rock_T, s.rock),
         T_max_rock_K=isfinite(s.T_max) ? s.T_max : NaN,
         phi=_share(s.total - s.solid, s.total),
-        M_rock_kg=s.rock * MD,
+        M_rock_kg=s.silicate * MD,
         M_bound_water_kg=s.bound * MH₂O,
         M_pore_water_kg=s.pore * MH₂O,
         M_liquid_water_kg=s.liquid * MH₂O,
@@ -694,12 +705,7 @@ function body_diagnostics(
         conduction_half_radius_W=half.cond,
         flow_heat_half_radius_W=half.flow,
         water_flow_half_radius_kg_s=half.water,
-        water_rock_length_m=if wr === nothing
-            NaN
-        else
-            _share(sum(rock[m] * wr[m] for m in eachindex(wr)), s.rock)
-        end,
-        _hydration_history_means(state.markers)...,
+        _marker_means(state.markers)...,
         _element_reservoirs(state, coords, cfg)...,
     )
 end

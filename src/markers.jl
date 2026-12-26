@@ -168,97 +168,37 @@ struct HydrationHistoryGroup
     X_formed_cold_m::Vector{Float64}
 end
 
-function Base.NamedTuple(
-    g::T
-) where {
-    T<:Union{
-        CoreGroup,
-        MetalGroup,
-        VolatilesGroup,
-        RedoxGroup,
-        HcnspoGroup,
-        PhaseGroup,
-        AccretionGroup,
-        PorosityGroup,
-        HydrothermalGroup,
-        WaterRockGroup,
-        HydrationHistoryGroup,
-    },
+const _MarkerGroup = Union{
+    CoreGroup,
+    MetalGroup,
+    VolatilesGroup,
+    RedoxGroup,
+    HcnspoGroup,
+    PhaseGroup,
+    AccretionGroup,
+    PorosityGroup,
+    HydrothermalGroup,
+    WaterRockGroup,
+    HydrationHistoryGroup,
 }
+
+function Base.NamedTuple(g::T) where {T<:_MarkerGroup}
     return NamedTuple{fieldnames(T)}(Tuple(getfield(g, name) for name in fieldnames(T)))
 end
 
-function Base.merge(
-    a::NamedTuple,
-    g::Union{
-        CoreGroup,
-        MetalGroup,
-        VolatilesGroup,
-        RedoxGroup,
-        HcnspoGroup,
-        PhaseGroup,
-        AccretionGroup,
-        PorosityGroup,
-        HydrothermalGroup,
-        WaterRockGroup,
-        HydrationHistoryGroup,
-    },
-)
+function Base.merge(a::NamedTuple, g::_MarkerGroup)
     return merge(a, NamedTuple(g))
 end
 
-function Base.keys(
-    g::Union{
-        CoreGroup,
-        MetalGroup,
-        VolatilesGroup,
-        RedoxGroup,
-        HcnspoGroup,
-        PhaseGroup,
-        AccretionGroup,
-        PorosityGroup,
-        HydrothermalGroup,
-        WaterRockGroup,
-        HydrationHistoryGroup,
-    },
-)
+function Base.keys(g::_MarkerGroup)
     return fieldnames(typeof(g))
 end
 
-function Base.values(
-    g::Union{
-        CoreGroup,
-        MetalGroup,
-        VolatilesGroup,
-        RedoxGroup,
-        HcnspoGroup,
-        PhaseGroup,
-        AccretionGroup,
-        PorosityGroup,
-        HydrothermalGroup,
-        WaterRockGroup,
-        HydrationHistoryGroup,
-    },
-)
+function Base.values(g::_MarkerGroup)
     return Tuple(getfield(g, fn) for fn in fieldnames(typeof(g)))
 end
 
-function Base.iterate(
-    g::Union{
-        CoreGroup,
-        MetalGroup,
-        VolatilesGroup,
-        RedoxGroup,
-        HcnspoGroup,
-        PhaseGroup,
-        AccretionGroup,
-        PorosityGroup,
-        HydrothermalGroup,
-        WaterRockGroup,
-        HydrationHistoryGroup,
-    },
-    state...,
-)
+function Base.iterate(g::_MarkerGroup, state...)
     return iterate(values(g), state...)
 end
 
@@ -273,21 +213,7 @@ Return the number of vector fields stored in marker group struct `g`.
 # Returns
 - `Int`: Number of fields in `g`.
 """
-function Base.length(
-    g::Union{
-        CoreGroup,
-        MetalGroup,
-        VolatilesGroup,
-        RedoxGroup,
-        HcnspoGroup,
-        PhaseGroup,
-        AccretionGroup,
-        PorosityGroup,
-        HydrothermalGroup,
-        WaterRockGroup,
-        HydrationHistoryGroup,
-    },
-)
+function Base.length(g::_MarkerGroup)
     return fieldcount(typeof(g))
 end
 
