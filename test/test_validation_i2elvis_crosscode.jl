@@ -548,6 +548,8 @@ const IC_SUITE_RECORD = normpath(
                 (small, ["value" => NaN], "not the value that the reason"),
                 (small, ["value" => -1.0], "not the value that the reason"),
                 (small, ["value" => 0.99], "not the value that the reason"),
+                (small, ["value" => -0.02], "not the value that the reason"),
+                (small, ["value" => 0.02], "not the value that the reason"),
                 (
                     "rcore_frac_erebus_l3_hot_nx101",
                     ["status" => "KNOWN FAIL", "value" => 0.0],

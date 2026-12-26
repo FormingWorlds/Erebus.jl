@@ -163,7 +163,7 @@ end
 end
 
 @testset "Markers that share their rock give the falling metal the same heat" begin
-    function heat(; split)
+    function heat(; split=:none, empty_centre=false)
         s = RMV.body_state(RMV.metal_body_config(; flow=true, phi0=0.2, T0=1300.0))
         (; state, coords, cfg) = s
         (; core, groups) = state.markers
@@ -183,6 +183,15 @@ end
                 v = getfield(group, name)
                 v isa Vector && append!(v, v[pick])
             end
+        end
+        if empty_centre
+            # The cell in the centre keeps 1 marker, and this marker holds no rock
+            near = findall(eachindex(core.tm)) do m
+                abs(core.xm[m] - geo.xcenter) < coords.dx &&
+                    abs(core.ym[m] - geo.ycenter) < coords.dy
+            end
+            core.tm[near[2:end]] .= 3
+            core.n_rock_m[near] .= core.v_metal_m[near] .= 0.0
         end
         core.phinewm .= core.phim
         Q = zero(state.grids.Q_seg_grid)
@@ -220,6 +229,9 @@ end
     @test count(!iszero, one) > 4
     @test isapprox(heat(; split=:all), one; rtol=1.0e-10)
     @test isapprox(heat(; split=:outer), one; rtol=1.0e-10)
+    hollow = heat(; empty_centre=true)
+    @test all(isfinite, hollow)
+    @test 0.5 * sum(one) < sum(hollow) < 1.5 * sum(one)
 end
 
 @testset "A forced restart can add metal to a file of rock without metal" begin

@@ -582,4 +582,9 @@ end
     r_core, r_rock = core_radius(; split=false)
     @test isapprox(r_core, r_rock; rtol=1.0e-10)
     @test isapprox(core_radius(; split=true)[1], r_rock; rtol=1.0e-10)
+    budgets(; shares...) = Erebus.compute_core_volatile_budgets(
+        [0.0, 1.0], zeros(2), [1, 1], [0.5, 0.5], fill(nothing, 4)..., 2; shares...
+    )
+    @test_throws DimensionMismatch budgets(; solid_share_m=[1.0])
+    @test_throws DimensionMismatch budgets(; rock_share_m=[1.0])
 end

@@ -68,6 +68,12 @@ const VT_SUITE_RECORD = DEFAULT_VOLATILE_TRANSPORT_SUITE_RECORD
         )
         @test_throws DomainError VTV.solve_volatile_planetesimal_1d(; R_p=0.0)
         @test_throws DomainError VTV.solve_volatile_planetesimal_1d(; Nr=3)
+        # Equal steps need both their length and their number
+        @test_throws ArgumentError VTV.solve_volatile_planetesimal_1d(; n_steps=20)
+        @test_throws ArgumentError VTV.solve_volatile_planetesimal_1d(; dt_yr=1.0e4)
+        @test_throws DomainError VTV.solve_volatile_planetesimal_1d(;
+            dt_yr=1.0e4, n_steps=-1
+        )
         @test_throws DomainError VTV.solve_hydrous_venting_sphere_1d(; R_p=-1.0)
         @test_throws DomainError VTV.solve_hydrous_venting_sphere_1d(; Nr=3)
         @test_throws DomainError VTV.make_hydrous_venting_config(; dt_yr=-5.0)
@@ -578,6 +584,12 @@ const VT_SUITE_RECORD = DEFAULT_VOLATILE_TRANSPORT_SUITE_RECORD
             stored = VTV.read_steps_2d(steps_out)
             @test Set(keys(stored)) == Set(String.(keys(VTV.STEPS_2D)))
             @test all(s -> isapprox(s, [9000.5, 1.25e4]; rtol=1.0e-12), values(stored))
+            for bad in ("dt_yr\n", "dt_yr\n9000.5\nNaN\n", "dt_yr\n0.0\n")
+                write(joinpath(sdir, "steps_grid_nx65.csv"), bad)
+                @test_throws ArgumentError VolatileTransportExport.write_steps_file(
+                    sdir, steps_out
+                )
+            end
             rm(joinpath(sdir, "steps_grid_nx65.csv"))
             @test_throws ArgumentError VolatileTransportExport.write_steps_file(
                 sdir, steps_out
