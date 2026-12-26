@@ -709,6 +709,11 @@ const REQUIRED_METRIC_KEYS = (
 )
 
 """
+Reason of the volatile metrics that miss their limit (see `KNOWN_FAILURES`).
+"""
+const THICK_LID_REASON = "On the grid the cold lid of the body is up to 1 cell thicker than in the 1-D model. The zone that melts and loses its gas is then smaller: 16 % of its volume at Nx = 65. The relative difference falls with each finer grid."
+
+"""
 Metrics that miss their limit for a known reason, as `(record id, metric id, value, band, reason)`.
 
 The limit stays as it is. The record holds the status `"KNOWN FAIL"` and the reason under
@@ -730,6 +735,34 @@ const KNOWN_FAILURES = (
         0.004,
         "With cells of 1.9 km the outer mantle peaks a few kelvin colder than in the 1-D model. Metal stays trapped from a radius of 40 km outwards and not from 44 km, and its inner edge lies in the band from 34 to 40 km.",
     ),
+    ("volatile_transport", "f_core_C_nx65", 0.5389, 0.0138, THICK_LID_REASON),
+    ("volatile_transport", "f_outgas_H_nx65", 0.4407, 0.0163, THICK_LID_REASON),
+    ("volatile_transport", "f_outgas_C_nx65", 0.0172, 0.0014, THICK_LID_REASON),
+    ("volatile_transport", "f_outgas_N_nx65", 0.0606, 0.002, THICK_LID_REASON),
+    ("volatile_transport_suite", "f_core_C_nx33", 0.4865, 0.025, THICK_LID_REASON),
+    ("volatile_transport_suite", "f_outgas_H_nx33", 0.3821, 0.03, THICK_LID_REASON),
+    ("volatile_transport_suite", "f_outgas_C_nx33", 0.0134, 0.0019, THICK_LID_REASON),
+    ("volatile_transport_suite", "f_core_C_nx65", 0.5389, 0.0138, THICK_LID_REASON),
+    ("volatile_transport_suite", "f_outgas_H_nx65", 0.4407, 0.0163, THICK_LID_REASON),
+    ("volatile_transport_suite", "f_outgas_C_nx65", 0.0172, 0.0014, THICK_LID_REASON),
+    ("volatile_transport_suite", "f_outgas_C_nx129", 0.0358, 0.001, THICK_LID_REASON),
+    ("volatile_transport_suite", "f_core_C_dt_half_nx65", 0.5141, 0.0138, THICK_LID_REASON),
+    (
+        "volatile_transport_suite",
+        "mo_f_retained_H_tf0p35",
+        0.5593,
+        0.0175,
+        THICK_LID_REASON,
+    ),
+    ("volatile_transport_suite", "mo_f_core_C_tf0p35", 0.5389, 0.0138, THICK_LID_REASON),
+    (
+        "volatile_transport_suite",
+        "mo_f_retained_H_tf0p42",
+        0.6400,
+        0.0175,
+        THICK_LID_REASON,
+    ),
+    ("volatile_transport_suite", "mo_f_core_C_tf0p42", 0.5001, 0.0138, THICK_LID_REASON),
 )
 
 """

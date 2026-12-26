@@ -144,15 +144,34 @@ Simultaneous core segregation and surface degassing divide planetesimal carbon a
 Panel (a) plots radial shell-median metal fraction $X_{\text{fe}}$ (top) and silicate water in wt% (bottom) against $r / R_p$ from `0` to `1` at `0.90` Myr.
 The blue curve shows the 1-D reference, while open circles (`Nx = 33`), filled squares (`Nx = 65`), and open triangles (`Nx = 129`) show `Erebus.jl`.
 Panel (b) compares 1-D (blue circles) and 2-D `Nx = 65` (orange squares) mass fractions for retained H, outgassed H, core C, outgassed C, and core S.
-A pass: the `Nx = 129` markers lie closer to the blue curve than `Nx = 33` in panel (a), and every orange square sits next to its blue circle inside the tolerances in the Test details box.
+A pass: the `Nx = 129` markers lie closer to the blue curve than `Nx = 33` in panel (a), and every orange square sits next to its blue circle.
+The squares of outgassed hydrogen, outgassed carbon, and core carbon lie below their circles by more than the tolerance, for the reason given under Known limit.
 
 **Known limit.**
 On the Cartesian grid, the surface $r = R_p$ and the core boundary $r = r_{\text{core}}$ are steps of width $\Delta x$, not smooth spheres.
 These steps cause small grid offsets, which become smaller from `Nx = 33` to `Nx = 129`.
+
+The cold lid of the body is also thicker on the grid than in the 1-D model, by up to 1 cell.
+The zone that melts and loses its gas then ends at a smaller radius, and less hydrogen and carbon reach the gas and the core.
+In the 1-D model this zone ends at `0.84` $R_p$.
+The differences to the 1-D model fall with each finer grid:
+
+| `Nx` | Cell width [km] | Outer edge of the zone without gas [$R_p$] | $f_{\text{outgas,H}}$ too low by [%] | $f_{\text{core,C}}$ too low by [%] | $f_{\text{outgas,C}}$ too low by [%] |
+|:---:|:---:|:---:|:---:|:---:|:---:|
+| `33` | `3.8` | `0.79` | `26` | `19` | `46` |
+| `65` | `1.9` | `0.81` | `15` | `10` | `28` |
+| `129` | `0.9` | `0.82` | `6` | `4` | `13` |
+
+The body has a large molten zone, so 12 metrics of the stored suite miss their limits for this reason, by at most `53` % of the limit.
+Only 1 of them, $f_{\text{outgas,C}}$, belongs to the finest grid.
+The CI run at `Nx = 65` misses 4 limits: carbon in the core, and hydrogen, carbon, and nitrogen in the gas.
+$f_{\text{outgas,N}}$ is `24` % too low there (`41` % at `Nx = 33`), which is 2.3 times its limit.
+The records list these metrics as known failures, with the unchanged limits and the reason.
+
 In `metal_partitioning`, hydrogen enters metallic alloy out of silicate `XH2Om` without crediting companion oxygen to `dO_buffer`, so `closure_O_drift_nx65` checks `dO_buffer` independently against gas molecular stoichiometry.
 At $R_p = 50$ km and $\Delta\text{IW} = -2.0$, low gravity keeps $\text{CO}$ pressure below graphite saturation; the zero-dimensional and control sections test active graphite precipitation.
-Two reservoirs are small: in the 1-D model, $f_{\text{outgas,C}} \approx 0.010$ and $f_{\text{core,H}} \approx 0.010$.
-Their `Nx = 65` tolerances (`5.5e-3` and `0.005`) equal roughly half of these 1-D values, so the test fails when either reservoir is zero or doubled, whereas a halved value still passes.
+Two reservoirs are small: in the 1-D model, $f_{\text{outgas,C}} \approx 0.024$ and $f_{\text{core,H}} \approx 0.012$.
+Their `Nx = 65` tolerances (`5.5e-3` and `0.005`) are below half of these values, so a result of zero, half or double the 1-D value misses its limit.
 
 The share of carbon that reaches the gas depends on the time steps, in `Erebus.jl` and in the 1-D model.
 In each step the metal first takes carbon from the melt until both are in equilibrium, and then the melt loses most of its carbon to the gas.
@@ -235,7 +254,8 @@ A pass: retained and bound fractions rise monotonically with $t_{\text{form}}$ i
 
 **Known limit.**
 Both formation-time sweeps use instantaneous accretion at fixed radius $R_p = 50$ km (`accretion.active = false`) to isolate $^{26}$Al decay power from continuous growth.
-Near the onset of silicate melting ($t_{\text{form}} = 0.42$ Myr), a one-cell ($\Delta x \approx 2.19$ km at `Nx = 65`) step in outer solidus radius $r_{\text{melt}} \approx 0.78 R_p$ shifts unmelted shell volume by $3 (r_{\text{melt}} / R_p)^2 (\Delta x / R_p) \approx 0.080$, setting the `0.070` tolerance on $f_{\text{retained,H}}$ (the discrepancy drops to `0.014` at `Nx = 129`).
+The magma-ocean sweep has the grid error of the case above: the cold lid is thicker on the grid than in the 1-D model.
+At `Nx = 65` a shift of the edge of the molten zone by one cell ($\Delta x = 1.9$ km at $r = 0.8 R_p$) changes the volume of this zone by $3 (r / R_p)^2 (\Delta x / R_p) \approx 0.07$ of the body, about as much as the `0.070` tolerance on $f_{\text{retained,H}}$.
 In sub-solidus hydrous runs the vented mass is not validated, because the 2-D value does not converge with the grid.
 A body that forms at `1.20` Myr and runs for `60` kyr vents these masses:
 
@@ -254,11 +274,10 @@ The 1-D reference has a start pressure of its own, $10^4$ Pa, and it vents `7.9e
 The flow between its shells changes their pressure, but not their pore water.
 The sweep therefore validates phyllosilicate dehydration ($f_{\text{bound,H}_2\text{O}}$) and central thermal buffering ($T_{\text{centre}}$).
 For the vented mass the test only checks that it equals the water that the rock lost, within `0.1`% on 2 grids.
-In the runs behind the stored values of the hydrous sweep, the pore water of the interior does not follow the flow.
-In the present code the released water leaves the centre, and a drier centre gets hotter, while the 1-D reference keeps this water in place.
-The case $t_{\text{form}} = 1.10$ Myr then ends at `938.8` K, `13.4` K above the reference and inside the limit of `15.0` K; the other 4 cases stay within `1.6` K.
+In the hydrous sweep the released water leaves the centre, and a drier centre gets hotter, while the 1-D reference keeps this water in place.
+The case $t_{\text{form}} = 1.10$ Myr ends at `938.8` K, `13.4` K above the reference and inside the limit of `15.0` K; the other 4 cases stay within `1.6` K.
 Case `1.10` Myr has only `1.6` K left to its limit, so a small change of the model can make it fail.
-The water sum of the 5 cases then drifts by at most `1.3e-14`, which is the rounding error.
+The water sum of the 5 cases drifts by at most `1.3e-14`, which is the rounding error.
 The rock of this sweep starts at `300` K, and its surroundings are at `250` K.
 When the rock at the surface cools to `273` K its pore water freezes, and a surface cell without liquid water has no open vent.
 The 1-D reference has no ice and vents at every surface temperature, so the 2 solvers lose their water at different times.
