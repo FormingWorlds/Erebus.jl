@@ -195,7 +195,7 @@ end
     core.tkm[rock] .= T_cold
     C = 3.0e6
     core.rhocptotalm .= C
-    Erebus._set_first_ice_temperatures!(state, coords, cfg)
+    core.tkm .= Erebus._first_ice_temperatures(state, coords, cfg)
     melted(T) = Erebus.compute_ice_liquid_fraction(T; ice.range...)
     off = maximum(rock) do m
         i, j, w = Erebus.p_node_weights(core, m, coords)

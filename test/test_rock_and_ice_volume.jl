@@ -555,13 +555,12 @@ end
     for k in CartesianIndices(g.tk2)
         g.tk2[k] = iseven(k[1] + k[2]) ? 272.0 : 276.0
     end
-    function first_temperatures(phi)
-        core.phim[rock] .= phi
-        core.tkm[rock] .= 274.0
-        Erebus._set_first_ice_temperatures!(state, coords, cfg)
-        return core.tkm[rock]
+    # The porosity after the reaction and the melt gas does not enter
+    function first_temperatures(phi_new)
+        core.phinewm[rock] .= phi_new
+        return Erebus._first_ice_temperatures(state, coords, cfg)[rock]
     end
-    core.phinewm[rock] .= 0.2
+    core.phim[rock] .= 0.2
     full, drained = first_temperatures(0.2), first_temperatures(0.05)
     @test isapprox(drained, full; rtol=1.0e-13)
     # Each marker holds the heat of 274 K and of the melted fraction between its 4 nodes

@@ -264,15 +264,14 @@ end
         phi = copy(core.phim)
         gas_m = zeros(length(core.tm))
         gas_m[new] .= 0.01
-        core.phim .= Erebus.porosity_with_gas.(core.phim, gas_m)
-        core.phinewm .= core.phim
-        melt_gas = sum(m -> water(m, core.phim[m]) - water(m, phi[m]), new)
+        core.phinewm .= Erebus.porosity_with_gas.(core.phim, gas_m)
+        melt_gas = sum(m -> water(m, core.phinewm[m]) - water(m, phi[m]), new)
         acc.water_budget = (; acc.water_budget..., melt_gas)
         state.dt = 2.0e10
         Erebus.reconcile_accretion_timestep!(state, snapshot, cfg; phi_before_melt=phi)
         kept = filter(m -> core.tm[m] < 3, new)
         @test 0 < length(kept) < length(new)
-        held = sum(m -> water(m, core.phim[m]) - water(m, phi[m]), kept)
+        held = sum(m -> water(m, core.phinewm[m]) - water(m, phi[m]), kept)
         @test isapprox(acc.water_budget.melt_gas, held; rtol=1.0e-9)
         @test isapprox(acc.water_budget.new, sum(m -> water(m, 0.3), kept); rtol=1.0e-9)
     end

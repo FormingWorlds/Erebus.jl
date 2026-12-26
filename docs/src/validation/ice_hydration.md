@@ -501,8 +501,13 @@ With $40$ steps it puts the front $3.7$ m from its place in the box of $40$ km, 
 This difference holds both the longer distance to the ends and the other random places of the markers.
 
 The closed box needs no solution, because heat is conserved.
-In each step the markers must gain the heat that the solve gave to the grid.
-The test adds the cooling that the temperature limits left in the markers.
+In each step the markers must gain the heat that the change of the grid brings to them.
+The test adds up this heat with the weights of the markers in their cells.
+It also adds the cooling that the temperature limits left in the markers.
+A second sum takes the heat from the thermal solve itself: its heat capacity, its pore ice and the volume of its cells.
+The solve gives each cell the heat of 16 markers.
+The markers have random places, so their weights in a cell add up to 14.6 to 17.6.
+The 2 sums must therefore agree to 0.1 percent of the exchanged heat only.
 In the whole run the markers must gain the heat of the $^{26}$Al decay to $1$ percent.
 
 !!! details "The exact solution of the front"
@@ -559,19 +564,22 @@ At $80$ steps the front of Erebus is $25$ m behind the exact front, which is $0.
 **Known limit.**
 The front has uniform rock and no water flow, so this case does not test the heat that water carries.
 The error at many steps does not go to $0$, because the grid has a finite cell size.
+In the closed box with uneven porosity, the largest difference between the marker heat and the solver heat is $8.4 \times 10^{-5}$ of the exchanged heat.
+With hot rock beside frozen rock, the difference stays below $5 \times 10^{-4}$ in both geometries.
 The heat balance in the sphere runs without the relaxation of the markers toward the grid, which counts them [without their length $2r$](../explanations/hydration_and_hydrothermal.md#Heat-of-Fusion-Between-the-Markers-and-the-Grid).
 
 !!! details "Test details"
     - Reference: `front_solution` in `benchmarks/validation_ice_melting.jl`, which does not call `Erebus`.
     - Tolerance of the front: `0.15` of a cell at $20$ and $40$ steps, with moving rock at $20$ steps.
     - Order in time of the front: above `0.7`, from the positions with $10$, $20$ and $40$ steps, which must move forward in this order.
-    - Tolerance of the closed box in each step: `1.0e-10` of the exchanged heat.
+    - Tolerance of the closed box in each step: `1.0e-10` of the exchanged heat against the change of the grid, and `1.0e-3` against the heat of the solve.
+    - The same in a plane section with a fixed surface: `1.0e-10` and `0.01` without the relaxation, and `0.05` for both with it.
     - Tolerance of the closed box in the whole run: `0.01` of the decay heat.
     - Tolerance of the 3 time steps: `0.05` K between the highest and the lowest mean temperature.
     - The box of $80$ km is `melting_front(; steps=40, Nx=129, side=80.0e3)`; the test does not run it.
     - The same file tests uneven pores, frozen beside hot rock and rock that stays frozen.
     - One more case is a cell that cools on one side and melts on the other.
-    - It also tests a fixed surface temperature, and a run that stops and goes on.
+    - It also tests a fixed surface temperature, a body in air, a first step with a reaction, and a run that stops and goes on.
     - Test id: testset "Rock keeps the heat of its melting ice" in `test/test_ice_melting_heat.jl`.
     - Command: `julia --project=. -e 'using Test; include("test/test_ice_melting_heat.jl")'`.
 

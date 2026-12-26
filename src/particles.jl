@@ -6617,6 +6617,7 @@ and keeps its rock, so its porosity goes from `phi` to `phi (1 - f) / (1 - phi f
 - `transfer_log_mode`: Transfer logging mode (`:full`, `:summary`, or `:none`; standalone default is `:full` for direct callers, while `vent_and_degas!` passes `cfg.output.transfer_log_mode`)
 - `solid_share_m`: Share of the dry solid in the marker volumes ([`dry_solid_shares`](@ref)), or
   `nothing` for whole marker volumes.
+- `T_first`: Marker temperatures after step 1 [K], or `nothing` to take them from `tk2` in step 1
 
 # Returns
 - Named tuple with `delta_m_vent` [kg/m], `delta_m_vent_2d` [kg/m], `delta_m_vent_3d` [kg], `vented_vols` NamedTuple or nothing, `records::Vector{TransferRecord}`, `V_cutoff`: pore volume that the limits `phimin` and `phimax` added [m^3], or [m^2] with planar flow, `vented_flow_m`: vented water of each marker that the flow brought in the same step, and `vented_own_m`: the rest of its vented water, both in the same unit
@@ -6660,6 +6661,7 @@ function advance_marker_thermo_porosity_venting!(
     spherical_flow::Bool=true,
     transfer_log_mode::Symbol=:full,
     solid_share_m::Union{Nothing,Vector{Float64}}=nothing,
+    T_first::Union{Nothing,AbstractVector{Float64}}=nothing,
 )
     _validate_transfer_log_mode(transfer_log_mode)
     (w3d_m === nothing || length(w3d_m) >= marknum) || throw(
@@ -6741,7 +6743,9 @@ function advance_marker_thermo_porosity_venting!(
             )
 
             # Update marker temperature
-            if timestep == 1
+            if T_first !== nothing
+                tkm[m] = T_first[m]
+            elseif timestep == 1
                 interpolate_to_marker!(m, i, j, weights, tkm, tk2)
             else
                 interpolate_add_to_marker!(m, i, j, weights, tkm, DT)
