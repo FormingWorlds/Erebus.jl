@@ -476,11 +476,9 @@ end
     )
         # Dissolved H2O [wt%], C, N, S [ppm] and graphite of a marker after 1 step
         function degassed(settings...)
-            atm = AtmosphereState()
-            atm.P_surf = 5.0e6
-            atm.M_atm[:H2O] = 1.0e15
-            atm.M_atm[:CO] = 1.0e19
-            atm.M_atm[:N2] = 1.0e16
+            atm = AtmosphereState(;
+                P_surf=5.0e6, M_atm=Dict(:H2O => 1.0e15, :CO => 1.0e19, :N2 => 1.0e16)
+            )
             state, coords, cfg = create_test_degas_state(;
                 marknum=2,
                 r_fracs=[0.92, 0.96],
@@ -511,9 +509,10 @@ end
             )
         end
         base = degassed()
+        half = degassed("magma_degassing.water_As" => 0.20)
         differs(a, b) = abs(a - b) > 0.01 * abs(b)
+        @test differs(half.H2O, base.H2O)
         for (key, value, field) in (
-            ("magma_degassing.water_As", 0.20, :H2O),
             ("volatiles.water_law", :sossi_peridotite, :H2O),
             ("volatiles.co_law", :yoshioka2019_morb, :C),
             ("volatiles.sulfide_law", :gaillard2022, :S),
@@ -523,15 +522,27 @@ end
             changed = degassed(key => value)
             @test differs(getproperty(changed, field), getproperty(base, field))
         end
-        # The dynamic mode fixes the water pressure, so half the coefficient dissolves half
-        if mode === :dynamic_flux
-            half = degassed("magma_degassing.water_As" => 0.20).H2O / base.H2O
-            @test isapprox(half, 0.5; rtol=1.0e-9)
-        end
         # Reduced gas is above the limit of graphite, unless the run switches graphite off
         reduced = "volatiles.fO2_delta_IW" => -6.0
-        @test degassed(reduced).graphite > 0.01
-        @test iszero(degassed(reduced, "volatiles.graphite_saturation" => false).graphite)
+        carbon = 5.0e4 * 1.0e-6
+        on = degassed(reduced)
+        off = degassed(reduced, "volatiles.graphite_saturation" => false)
+        @test on.graphite > 0.8 * carbon
+        @test iszero(off.graphite)
+        @test off.C > 0.99 * on.C
+        # The dynamic mode fixes the total pressure, so half the coefficient dissolves half,
+        # and the carbon gas that stays without graphite lowers the pressure of the water
+        if mode === :dynamic_flux
+            @test isapprox(half.H2O / base.H2O, 0.5; rtol=1.0e-9)
+            @test off.H2O < 0.9 * on.H2O
+        end
+        # Without the redox coupling the melt degasses at the IW buffer
+        uncoupled = degassed(reduced, "magma_degassing.redox_coupled" => false)
+        buffer = degassed("volatiles.fO2_delta_IW" => 0.0)
+        for field in (:H2O, :C, :N, :S, :graphite)
+            a, b = getproperty(uncoupled, field), getproperty(buffer, field)
+            @test isapprox(a, b; rtol=1.0e-9, atol=1.0e-9)
+        end
     end
 
     @testset "F18: Gas routing with inactive atmosphere and active escape" begin
