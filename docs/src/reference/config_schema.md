@@ -1046,6 +1046,7 @@ P_ref = 1.0
 ## `[magma_degassing]`
 
 Configuration for multi-component volatile partitioning and degassing between liquid silicate melt and atmosphere across magma ocean differentiation and melt crystallization.
+The other solubility laws, the nitrogen coefficients and `graphite_saturation` come from `[volatiles]`.
 
 ```toml
 [magma_degassing]
