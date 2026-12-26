@@ -429,6 +429,9 @@ function _give_ice_heat_to_markers!(
             tk_floor=fill(Inf, size(g.tk1)),
             fixed=fixed,
         ).heat_lost
+        exchanged += sum(
+            k -> abs(capacity(rock[k]) * h[rock[k]] - heat_solve[k]), eachindex(rock)
+        )
     end
     # More than the rounding of a marker temperature [K], which can cross a limit of the range
     dT_round = 1.0e-11
@@ -450,10 +453,30 @@ function _give_ice_heat_to_markers!(
         slope = lower <= T <= upper ? T_latent(m) / ice.range.dT_ice : 0.0
         rounding += capacity(m) * (1.0 + slope) * dT_round
     end
-    # The changes of the markers round less than the difference of 2 sums over all markers
-    change = sum(((m, heat),) -> capacity(m) * h[m] - heat, zip(rock, heat_solve))
+    change = _ice_heat_change(map(m -> capacity(m) * h[m], rock), heat_solve)
     _check_ice_heat_change(change - heat_lost, exchanged, rounding)
     return heat_lost
+end
+
+"""
+Sum of the changes of the heat of the rock markers.
+
+$(SIGNATURES)
+
+The changes round less than the difference of 2 sums over all markers. `sum` over the indices of
+an array adds in pairs, so the rounding error does not grow in proportion to the number of
+markers, as it does in a sum over `zip`.
+
+# Arguments
+
+    - after, before: heat of each rock marker, in the same order [J/m^3, times `w3d` when given]
+
+# Returns
+
+    - `Float64`: sum of `after - before`
+"""
+function _ice_heat_change(after::Vector{Float64}, before::Vector{Float64})::Float64
+    return sum(k -> after[k] - before[k], eachindex(after, before))
 end
 
 """
@@ -466,7 +489,8 @@ $(SIGNATURES)
 
     - change: heat of the rock markers after both minus their heat before and the cooling that
       the limit left in them [J/m^3 in a plane, J/m^2 with the spherical metric]
-    - exchanged: sum of the absolute changes of the heat of the rock markers in this step
+    - exchanged: sum of the absolute changes of the heat of the rock markers in this step, by the
+      grid and by the cooling limit
     - rounding: heat that the rounding of the marker temperatures can move, in the same unit
 
 # Returns
