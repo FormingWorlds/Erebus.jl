@@ -466,6 +466,24 @@ end
         )
     end
 
+    @testset "A run with free steps ends at its end time" begin
+        yr = 31_557_600.0
+        time(; kw...) = TimeConfig(;
+            start_time=3.5e5, endtime=1.15e6, dt_initial=1.0e4, dt_longest=1.0e4, kw...
+        )
+        cfg = SimulationConfig(; time=time(; n_steps=5000))
+        @test PSV.runs_to_endtime(cfg)
+        # 80 steps of 10 kyr reach the end time only if no step is cut
+        @test !PSV.runs_to_endtime(SimulationConfig(; time=time(; n_steps=80)))
+        ended(t_yr) = PSV.check_run_clock((; dt=37.0 * yr, timesum=t_yr * yr), cfg)
+        @test ended(1.15e6 + 1.0) === nothing
+        @test ended(1.15e6 + 9.9e3) === nothing
+        # A run that the largest number of steps stopped, and a last step longer than allowed
+        @test_throws ErrorException ended(1.15e6 - 1.0)
+        @test_throws ErrorException ended(1.15e6 + 1.01e4)
+        @test_throws ErrorException ended(NaN)
+    end
+
     @testset "Erebus and the reference heat alike before sintering" begin
         res = PSV.run_porous_shell_case(;
             Nx=33, phi_init=0.25, t_form_yr=2.5e6, n_steps=3, dt_yr=1.0e4, Nr=400
