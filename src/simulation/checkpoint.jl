@@ -980,8 +980,9 @@ Restore optional marker groups from checkpoint data and validate array lengths.
 - `MarkerArrays`: Restored marker arrays with validated array lengths.
 
 # Raises
-- `CheckpointError`: If any marker vector length does not match `marknum`, or if
-  `porosity.model = :henke2012` and an array of `PorosityGroup` is missing.
+- `CheckpointError`: If any marker vector length does not match `marknum`, if the markers hold
+  metal but no share of it (`Xfe_bulk`), or if `porosity.model = :henke2012` and an array of
+  `PorosityGroup` is missing.
 """
 function restore_checkpoint_markers(data, core::CoreGroup, effective_cfg::SimulationConfig)
     group_pairs = Pair{Symbol,Any}[]
@@ -1006,6 +1007,11 @@ function restore_checkpoint_markers(data, core::CoreGroup, effective_cfg::Simula
             if v !== nothing
                 push!(metal_vals, v)
             elseif k === :Xfe_bulk
+                any(>(0.0), core.v_metal_m) && throw(
+                    CheckpointError(
+                        "Checkpoint holds the metal volume of its markers but not their metal share 'Xfe_bulk'",
+                    ),
+                )
                 bulk_init = zeros(Float64, marknum)
                 for m in 1:marknum
                     if core.tm[m] < 3
@@ -1285,7 +1291,9 @@ function _restore_core_markers(path, data, cfg::SimulationConfig)
         name = string(fn)
         haskey(data, name) && return data[name]
         fn === :s33m && return _missing_s33_array(path, name, data["xm"], cfg)
-        fn === :n_rock_m && return zeros(length(data["xm"]))
+        fn === :n_rock_m &&
+            get(data, "schema_version", 0) < 3 &&
+            return zeros(length(data["xm"]))
         fn === :v_metal_m &&
             get(data, "schema_version", 0) < 3 &&
             return _missing_metal_volume(path, data)

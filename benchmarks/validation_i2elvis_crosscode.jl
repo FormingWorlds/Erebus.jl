@@ -2914,8 +2914,7 @@ function check_suite_record_static(
                 errs, "Metric '$id' reference $(m["reference"]) != expected $(ref_map[id])"
             )
         end
-        # `validate_record_dict` checks the status of a known failure
-        PSV.known_failure(SUITE_RECORD_ID, id) === nothing || continue
+        PSV.fits_known_failure(SUITE_RECORD_ID, id, val) && continue
         metric_passes(val, ref_map[id], lim) ||
             push!(errs, "Suite metric '$id' ($val) fails acceptance limit")
     end

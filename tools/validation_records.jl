@@ -709,21 +709,25 @@ const REQUIRED_METRIC_KEYS = (
 )
 
 """
-Metrics that miss their limit for a known reason, as `(record id, metric id, reason)`.
+Metrics that miss their limit for a known reason, as `(record id, metric id, value, band, reason)`.
 
 The limit stays as it is. The record holds the status `"KNOWN FAIL"` and the reason under
-`known_failure`. A metric of this list that meets its limit again is an error, so that the entry
-is taken out.
+`known_failure`. The reason explains one value: a metric further than `band` from `value` is an
+error, and so is one that meets its limit again, so that the entry is taken out.
 """
 const KNOWN_FAILURES = (
     (
         "i2elvis_crosscode_suite",
         "rcore_frac_erebus_l3_small_nx101",
+        0.0,
+        0.02,
         "The centre of the 10 km body peaks near 1218 K, 5 K above the start of melting of the metal. Only a tenth of the metal is then liquid, less than the threshold at which it percolates, so no core forms.",
     ),
     (
         "core_formation_suite",
         "rainout_depleted_xfe_nx65",
+        0.0192,
+        0.004,
         "With cells of 1.9 km the outer mantle peaks a few kelvin colder than in the 1-D model. Metal stays trapped from a radius of 40 km outwards and not from 44 km, and its inner edge lies in the band from 34 to 40 km.",
     ),
 )
@@ -737,10 +741,23 @@ Return the reason why a metric misses its limit, or `nothing` if it must meet it
 function known_failure(
     record_id::AbstractString, metric_id::AbstractString
 )::Union{Nothing,String}
-    for (rec, id, reason) in KNOWN_FAILURES
+    for (rec, id, _, _, reason) in KNOWN_FAILURES
         rec == record_id && id == metric_id && return reason
     end
     return nothing
+end
+
+"""
+    fits_known_failure(record_id, metric_id, value) -> Bool
+
+Whether `value` is the one that the reason of the known failure explains, within its band.
+"""
+function fits_known_failure(
+    record_id::AbstractString, metric_id::AbstractString, value::Real
+)::Bool
+    return any(KNOWN_FAILURES) do (rec, id, known, band, _)
+        return rec == record_id && id == metric_id && abs(value - known) <= band
+    end
 end
 
 """
@@ -990,15 +1007,23 @@ function validate_record_dict(
         comp = string(m["comparison"])
         status = string(m["status"])
 
-        known = known_failure(string(get(meta, "id", "")), mid) !== nothing
+        record_id = string(get(meta, "id", ""))
+        reason = known_failure(record_id, mid)
+        known = reason !== nothing
         expected_status = known ? "KNOWN FAIL" : "PASS"
         if status != expected_status
             push!(
                 errors, "Metric '$mid' has status '$status' (expected '$expected_status')"
             )
         end
-        if known && isempty(string(get(m, "known_failure", "")))
+        if known && string(get(m, "known_failure", "")) != reason
             push!(errors, "Metric '$mid' is a known failure without its reason")
+        end
+        if known && !fits_known_failure(record_id, mid, val)
+            push!(
+                errors,
+                "Metric '$mid' value $val is not the value that the reason of its known failure explains",
+            )
         end
         passed = if comp == "isapprox"
             isapprox(val, ref; atol=atol, rtol=rtol)

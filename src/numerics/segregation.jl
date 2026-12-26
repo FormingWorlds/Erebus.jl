@@ -1177,12 +1177,14 @@ Fill `W_full_cell` with the volume of rock in each cell, for the heat per volume
 $(SIGNATURES)
 
 A cell with few markers counts as a full cell with the mean ring of its markers. Where markers
-share their rock, or crowd in a cell, the volume of the rock itself counts.
+share their rock, or crowd in a cell, the volume of the rock itself counts, so that a marker
+split in two leaves the volume as it is.
 
 # Arguments
 - `W_full_cell`: volume per cell and marker area [m], changed in place; with `counted` it holds
   the sum of the rock volumes of the markers
-- `W_geo_cell`: sum of the ring lengths of the markers [m]
+- `W_geo_cell`: sum of the ring lengths of the markers [m]; with `counted` the number of whole
+  markers that the rock fills, the sum of its volumes over the ring lengths [-]
 - `M_rock_markers`: number of rock markers of each cell
 - `markers_full_cell`: number of markers of a full cell
 - `counted`: whether `W_full_cell` holds the rock volumes of the markers
@@ -1198,11 +1200,11 @@ function _fill_cell_volumes!(
     counted::Bool,
 )::Nothing
     @inbounds for k in eachindex(W_full_cell)
-        full = markers_full_cell / max(M_rock_markers[k], 1)
         W_full_cell[k] = if counted
-            max(W_full_cell[k], W_geo_cell[k] * full)
+            whole = W_geo_cell[k]
+            whole > 0.0 ? W_full_cell[k] * max(1.0, markers_full_cell / whole) : 0.0
         else
-            W_geo_cell[k] * max(1.0, full)
+            W_geo_cell[k] * max(1.0, markers_full_cell / max(M_rock_markers[k], 1))
         end
     end
     return nothing
@@ -1938,7 +1940,8 @@ function apply_metal_segregation!(
     M_rock_markers =
         has_ws ? fill!(workspace.M_rock_markers, 0) : zeros(Int, Ny_val, Nx_val)
     W_cell = has_ws ? fill!(workspace.W_cell, 0.0) : zeros(Float64, Ny_val, Nx_val)
-    W_geo_cell = if !solid_weights
+    counts_rock = rock_depth_m !== nothing
+    W_geo_cell = if !solid_weights && !counts_rock
         W_cell
     elseif has_ws
         fill!(workspace.W_geo_cell, 0.0)
@@ -2043,12 +2046,14 @@ function apply_metal_segregation!(
                 j_c = clamp(Int(floor(xm[m] / dx_val)) + 1, 1, Nx_val)
                 i_c = clamp(Int(floor(ym[m] / dy_val)) + 1, 1, Ny_val)
                 w_m = _marker_segregation_weight(m, rmark, dr_min, metal_metric, metal_w3d)
-                solid_weights && (
-                    W_geo_cell[i_c, j_c] += _marker_segregation_weight(
+                if solid_weights || counts_rock
+                    ring = _marker_segregation_weight(
                         m, rmark, dr_min, spherical_metric, w3d_m
                     )
-                )
-                rock_depth_m !== nothing && (W_full_cell[i_c, j_c] += rock_depth_m[m])
+                    depth = counts_rock ? rock_depth_m[m] : 0.0
+                    W_geo_cell[i_c, j_c] += counts_rock ? depth / ring : ring
+                    W_full_cell[i_c, j_c] += depth
+                end
                 fe_m = Xfe_bulk[m]
                 xfem_eff = min(max(Xfem[m], 0.0), fe_m)
                 M_fe_cell[i_c, j_c] += fe_m * w_m
@@ -2099,7 +2104,7 @@ function apply_metal_segregation!(
         W_geo_cell,
         M_rock_markers,
         (dx_val * dy_val) / (coords.dxm * coords.dym);
-        counted=rock_depth_m !== nothing,
+        counted=counts_rock,
     )
     rho_sil_solid_val = Float64(rho_silicate)
     rho_sil_melt_val =

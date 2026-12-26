@@ -113,20 +113,8 @@ const DT_HALF_YR_CASE = 5_000.0
 # Length of the magma-ocean cases in steps of `DT_YR_CASE`; the temperature limit cuts most of them
 const N_STEPS_CASE = 55
 const N_STEPS_CAP_CASE = 5000
-# Steps that the 2-D run of each magma-ocean case takes; its 1-D reference takes as many
-const N_STEPS_2D = Dict(
-    "grid_nx33" => 94,
-    "grid_nx65" => 94,
-    "grid_nx129" => 94,
-    "dt_half_nx65" => 188,
-    "mo_tf0p20" => 94,
-    "mo_tf0p27" => 94,
-    "mo_tf0p42" => 94,
-    "mo_tf2p50" => 55,
-    "esc_r35" => 94,
-    "esc_r150" => 94,
-    "esc_r300" => 94,
-)
+# Accepted steps [yr] of the 2-D run of each magma-ocean case, which its 1-D reference takes too
+const STEPS_2D_PATH = joinpath(@__DIR__, "volatile_transport_steps.toml")
 # Largest temperature change per step [K]: the default of the code, and one that no fixed step reaches
 const DT_MAX_K_CASE = 20.0
 const DT_MAX_K_FIXED = 2000.0
@@ -300,13 +288,28 @@ const SUITE_CANONICAL_TAG = Dict{String,String}(
 )
 
 """
-    suite_n_steps(tag, n_steps) -> Int
+    read_steps_2d(path=STEPS_2D_PATH) -> Dict{String,Vector{Float64}}
 
-Number of steps of the suite case `tag`: the steps that its 2-D run took if the temperature limit
-cuts them (`N_STEPS_2D`), else the nominal number `n_steps`.
+Read the accepted steps [yr] of the 2-D runs, one array for each magma-ocean case.
 """
-function suite_n_steps(tag::AbstractString, n_steps::Int)::Int
-    return get(N_STEPS_2D, get(SUITE_CANONICAL_TAG, String(tag), String(tag)), n_steps)
+function read_steps_2d(path::String=STEPS_2D_PATH)::Dict{String,Vector{Float64}}
+    return Dict(tag => Float64.(s) for (tag, s) in TOML.parsefile(path))
+end
+
+const STEPS_2D = NamedTuple(Symbol(t) => Tuple(s) for (t, s) in read_steps_2d())
+
+"""
+    steps_2d(tag) -> Vector{Float64}
+
+Accepted steps [yr] of the 2-D run of the magma-ocean case `tag`.
+
+# Raises
+- `KeyError`: If `tag` is no magma-ocean case with stored steps.
+"""
+function steps_2d(tag::AbstractString)::Vector{Float64}
+    key = Symbol(get(SUITE_CANONICAL_TAG, String(tag), String(tag)))
+    haskey(STEPS_2D, key) || throw(KeyError(String(tag)))
+    return collect(STEPS_2D[key])
 end
 
 const HASHED_CASE_CONSTANTS = (
@@ -2305,8 +2308,8 @@ multispecies atmospheric escape problem from raw constants.
 # Arguments
 - `R_p`: Planetesimal radius [m] (`> 0`).
 - `t_form_yr`: Formation time after CAI condensation [yr] (`>= 0`).
-- `dt_yr`: Step duration [yr] (`> 0`).
-- `n_steps`: Number of steps (`>= 1`).
+- `dt_yr`, `n_steps`: Step [yr] and number of steps, for equal steps.
+- `steps_yr`: Steps [yr] of the solver (each `> 0`), by default those of the 2-D run at 65 nodes.
 - `Nr`: Number of radial spherical shells (`>= 8`).
 
 # Returns
@@ -2319,8 +2322,13 @@ multispecies atmospheric escape problem from raw constants.
 function solve_volatile_planetesimal_1d(;
     R_p::Float64=R_PLANET_CASE,
     t_form_yr::Float64=T_FORM_YR_CASE,
-    dt_yr::Float64=N_STEPS_CASE * DT_YR_CASE / N_STEPS_2D["grid_nx65"],
-    n_steps::Int=N_STEPS_2D["grid_nx65"],
+    dt_yr::Union{Nothing,Float64}=nothing,
+    n_steps::Int=N_STEPS_CASE,
+    steps_yr::Vector{Float64}=if dt_yr === nothing
+        steps_2d("grid_nx65")
+    else
+        fill(dt_yr, n_steps)
+    end,
     Nr::Int=NR_REFERENCE,
     Xfe_init::Float64=XFE_INIT_REF,
     delta_IW::Float64=DELTA_IW_CASE,
@@ -2339,15 +2347,14 @@ function solve_volatile_planetesimal_1d(;
     max_subcycles::Int=MAX_SUBCYCLES_CASE,
 )
     (isfinite(R_p) && R_p > 0.0) || throw(DomainError(R_p, "R_p must be > 0 and finite"))
-    (isfinite(dt_yr) && dt_yr > 0.0) ||
-        throw(DomainError(dt_yr, "dt_yr must be > 0 and finite"))
+    (!isempty(steps_yr) && all(dt -> isfinite(dt) && dt > 0.0, steps_yr)) ||
+        throw(DomainError(steps_yr, "steps_yr must hold finite steps > 0"))
     (isfinite(t_form_yr) && t_form_yr >= 0.0) ||
         throw(DomainError(t_form_yr, "t_form_yr must be >= 0 and finite"))
-    n_steps >= 1 || throw(DomainError(n_steps, "n_steps must be >= 1"))
     Nr >= 8 || throw(DomainError(Nr, "Nr must be >= 8"))
 
-    dt_s = dt_yr * YEARLENGTH_S
     t0_s = t_form_yr * YEARLENGTH_S
+    t_done_s = 0.0
     dr = R_p / Nr
     rf = [(i - 1) * dr for i in 1:(Nr + 1)]
     rc = [(i - 0.5) * dr for i in 1:Nr]
@@ -2490,8 +2497,10 @@ function solve_volatile_planetesimal_1d(;
     last_P_H2 = 0.0
     last_P_H2O = 0.0
 
-    for step in 1:n_steps
-        t_s = t0_s + (step - 1) * dt_s
+    for step_yr in steps_yr
+        dt_s = step_yr * YEARLENGTH_S
+        t_s = t0_s + t_done_s
+        t_done_s += dt_s
 
         # 1. Hydrostatic pressure, enclosed-mass gravity, and Nernst equilibration
         F_fe_prev = [CFV._ramp(T[i], T_EUTECTIC_REF, DT_METAL_REF) for i in 1:Nr]
@@ -2867,7 +2876,7 @@ function solve_volatile_planetesimal_1d(;
         f_retained_H=1.0 - f_outgas_H,
         f_graphite_C,
         esc_frac_total,
-        n_steps,
+        n_steps=length(steps_yr),
         enthalpy_residual=max_h_res,
         n_subcycle_caps,
         elem_rel_drift,
@@ -3422,34 +3431,14 @@ function extract_3d_volatile_inventories(
 end
 
 """
-    reference_steps(cfg, n_steps) -> NamedTuple
-
-Step length `dt_yr` [yr] and number `n_steps` of a 1-D reference that covers the time of the run
-`cfg` in `n_steps` equal steps.
-
-Metal takes carbon from the melt, and the melt loses it to the gas, one after the other in each
-step. The carbon that reaches the gas therefore grows with the number of steps in both models,
-and they agree only for the same number.
-
-# Raises
-- `DomainError`: If `n_steps` is below 1.
-"""
-function reference_steps(cfg::SimulationConfig, n_steps::Int)
-    n_steps >= 1 || throw(DomainError(n_steps, "n_steps must be >= 1"))
-    t = cfg.time
-    span_yr = if PSV.runs_to_endtime(cfg)
-        t.endtime - t.start_time
-    else
-        t.n_steps * t.dt_initial
-    end
-    return (; dt_yr=span_yr / n_steps, n_steps)
-end
-
-"""
     run_volatile_case_2d(cfg; ref=nothing) -> NamedTuple
 
 Run coupled 2-D `Erebus.simulation_loop(cfg)` and extract 3-D volatile closure drifts,
 core radius, radial shell profiles, and reservoir fractions against 1-D `ref` (or `ref=:none`).
+
+The default reference takes the accepted steps of the run. Metal takes carbon from the melt, and
+the melt loses it to the gas, one after the other in each step, so the carbon that reaches the
+gas depends on the steps in both models.
 
 # Arguments
 - `cfg`: Coupled `SimulationConfig`.
@@ -3479,11 +3468,12 @@ function run_volatile_case_2d(cfg::SimulationConfig; ref=nothing)
         return extract_3d_volatile_inventories(st0, c0, cfg), c0
     end
 
-    st, warn_log, dt_last_yr, n_steps = mktempdir() do d
+    st, warn_log, dt_last_yr, steps_yr = mktempdir() do d
         s, w = CFV._quiet(() -> simulation_loop(cfg; output_path=d))
         head, rows... = readlines(joinpath(d, cfg.output.telemetry_file))
         col = findfirst(==("dt_yr"), split(head, ','))
-        return s, w, parse(Float64, split(last(rows), ',')[col]), length(rows)
+        dts = [parse(Float64, split(row, ',')[col]) for row in rows]
+        return s, w, last(dts), round.(dts; sigdigits=8)
     end
     n_sub_caps = occursin("CFL subcycling reached max_subcycles", warn_log) ? 1 : 0
     PSV.check_run_clock(st, cfg)
@@ -3492,7 +3482,7 @@ function run_volatile_case_2d(cfg::SimulationConfig; ref=nothing)
         solve_volatile_planetesimal_1d(;
             R_p=cfg.geometry.rplanet,
             t_form_yr=cfg.time.start_time,
-            reference_steps(cfg, n_steps)...,
+            steps_yr,
             Xfe_init=cfg.coreformation.Xfe_bulk,
             delta_IW=cfg.volatiles.fO2_delta_IW,
             initial_water_wtpct=cfg.volatiles.initial_water_wtpct,
@@ -3568,7 +3558,8 @@ function run_volatile_case_2d(cfg::SimulationConfig; ref=nothing)
     nan_or(fn) = ref_1d === nothing ? NaN : fn(ref_1d)
     return (;
         dx,
-        n_steps,
+        n_steps=length(steps_yr),
+        steps_yr,
         rcore=st.accumulators.rcore,
         rcore_ref=nan_or(r -> r.r_core_m),
         T_centre=t_bin[1],
@@ -3857,7 +3848,7 @@ function evaluate_discrimination_controls(; Nx::Int=29, Nx_graphite::Int=41)
     cfg_base = make_volatile_case_config(; Nx=Nx, t_form_yr=tf_ctrl)
     base = run_volatile_case_2d(cfg_base; ref=:none)
     ref_base = solve_volatile_planetesimal_1d(;
-        Nr=120, t_form_yr=tf_ctrl, reference_steps(cfg_base, base.n_steps)...
+        Nr=120, t_form_yr=tf_ctrl, steps_yr=base.steps_yr
     )
     no_mp = run_volatile_case_2d(
         make_volatile_case_config(; Nx=Nx, t_form_yr=tf_ctrl, metal_partition_active=false);
@@ -3879,7 +3870,7 @@ function evaluate_discrimination_controls(; Nx::Int=29, Nx_graphite::Int=41)
     cfg_gr = make_volatile_case_config(; Nx=Nx_graphite, graphite_kw...)
     gr_sat = run_volatile_case_2d(cfg_gr; ref=:none)
     ref_gr = solve_volatile_planetesimal_1d(;
-        Nr=120, graphite_kw..., reference_steps(cfg_gr, gr_sat.n_steps)...
+        Nr=120, graphite_kw..., steps_yr=gr_sat.steps_yr
     )
     # Direct 0-D Erebus magma-ocean equilibrium control comparing graphite_saturation=false vs true
     R_emb = 1.5e6
@@ -4256,7 +4247,7 @@ Compute deterministic SHA-256 hex digest over every `SUITE_CASES` `SimulationCon
 function suite_config_sha256()::String
     io = IOBuffer()
     for (tag, kind, nx, rp, lbox, tf_myr, dt_yr, nst) in SUITE_CASES
-        n_2d = suite_n_steps(tag, nst)
+        n_2d = kind === :mo ? steps_2d(tag) : nst
         println(io, "spec.", tag, "=", (kind, nx, rp, lbox, tf_myr, dt_yr, nst, n_2d))
         cfg_i = if kind === :mo
             make_volatile_case_config(;
@@ -4402,17 +4393,17 @@ Compute live 1-D spherical reference values for every metric in `suite_metric_id
 """
 function expected_suite_references()::Dict{String,Float64}
     out = Dict{String,Float64}()
-    mo_cache = Dict{Tuple{Float64,Float64,Float64,Int},Any}()
-    get_mo(rp, tf_myr, span_yr, n) = get!(mo_cache, (rp, tf_myr, span_yr, n)) do
+    mo_cache = Dict{String,Any}()
+    get_mo(rp, tf_myr, tag) = get!(mo_cache, get(SUITE_CANONICAL_TAG, tag, tag)) do
         return solve_volatile_planetesimal_1d(;
-            R_p=rp, t_form_yr=tf_myr * 1.0e6, dt_yr=span_yr / n, n_steps=n
+            R_p=rp, t_form_yr=tf_myr * 1.0e6, steps_yr=steps_2d(tag)
         )
     end
 
     for entry in SUITE_CASES
         tag, _, nx, rp, _, tf_myr, dt_yr, nst = entry
         if startswith(tag, "grid_nx")
-            r = get_mo(rp, tf_myr, nst * dt_yr, suite_n_steps(tag, nst))
+            r = get_mo(rp, tf_myr, tag)
             out["core_radius_nx$(nx)"] = r.r_core_m
             out["centre_t_final_nx$(nx)"] = r.T[1]
             out["f_core_C_nx$(nx)"] = r.f_core_C
@@ -4422,12 +4413,12 @@ function expected_suite_references()::Dict{String,Float64}
             out["esc_frac_total_nx$(nx)"] = r.esc_frac_total
             out["closure_max_drift_nx$(nx)"] = 0.0
         elseif tag == "dt_half_nx65"
-            r = get_mo(rp, tf_myr, nst * dt_yr, suite_n_steps(tag, nst))
+            r = get_mo(rp, tf_myr, tag)
             out["f_outgas_H_dt_half_nx65"] = r.f_outgas_H
             out["f_core_C_dt_half_nx65"] = r.f_core_C
         elseif startswith(tag, "mo_")
             sfx = tag[4:end]
-            r = get_mo(rp, tf_myr, nst * dt_yr, suite_n_steps(tag, nst))
+            r = get_mo(rp, tf_myr, tag)
             out["mo_f_retained_H_$(sfx)"] = r.f_retained_H
             out["mo_f_core_C_$(sfx)"] = r.f_core_C
         elseif startswith(tag, "hyd_")
@@ -4440,7 +4431,7 @@ function expected_suite_references()::Dict{String,Float64}
             out["hyd_water_drift_$(sfx)"] = 0.0
         elseif startswith(tag, "esc_")
             sfx = tag[5:end]
-            r = get_mo(rp, tf_myr, nst * dt_yr, suite_n_steps(tag, nst))
+            r = get_mo(rp, tf_myr, tag)
             out["esc_frac_total_$(sfx)"] = r.esc_frac_total
         end
     end
@@ -4609,8 +4600,7 @@ function check_validation_reproducibility(
         end
         val = Float64(bench.metrics[id])
         ref_v = Float64(m["reference"])
-        # `validate_record_dict` checks the status of a known failure
-        PSV.known_failure(RECORD_ID, id) !== nothing ||
+        PSV.fits_known_failure(RECORD_ID, id, val) ||
             metric_passes(val, ref_v, lim) ||
             push!(errs, "Live metric '$id' ($val) fails tolerance against $ref_v")
     end
@@ -4669,7 +4659,7 @@ function check_suite_record_static(
             )
         end
         ref_v = ref_map[id]
-        PSV.known_failure(SUITE_RECORD_ID, id) !== nothing ||
+        PSV.fits_known_failure(SUITE_RECORD_ID, id, val) ||
             metric_passes(val, ref_v, lim) ||
             push!(errs, "Suite metric '$id' ($val) fails acceptance limit")
     end

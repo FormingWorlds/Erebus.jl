@@ -295,7 +295,8 @@ function read_suite_results(run_dir::String)
         rc_id = is_rain ? "rainout_core_radius_nx$(nx)" : "core_radius_nx$(nx)"
         tc_id = is_rain ? "rainout_centre_tend_nx$(nx)" : "centre_tmax_nx$(nx)"
         tc_col = is_rain ? "T_centre_end_ref" : "T_centre_ref"
-        # A case without an iron metric in the suite can leave the drift out of its row (NaN)
+        # A case without an iron metric in the suite can leave the drift out of its row (NaN), but a
+        # drift or residual that the row holds must meet its limit
         has_drift = any(
             sp -> sp[2] == tag && occursin("iron_inventory_drift", sp[1]),
             CFV.SUITE_METRIC_SPECS,
@@ -324,8 +325,8 @@ function read_suite_results(run_dir::String)
             isapprox(num("t_form_myr"), tf_myr; rtol=1.0e-12) &&
             parse(Int, col("n_steps")) == nst &&
             isapprox(num("dx"), lbox / (nx - 1); rtol=1.0e-12) &&
-            (!has_drift || 0.0 <= e_res <= CFV.ENERGY_RESIDUAL_LIMIT) &&
-            (!has_drift || 0.0 <= fe_d <= d_lim) &&
+            ((!has_drift && isnan(e_res)) || 0.0 <= e_res <= CFV.ENERGY_RESIDUAL_LIMIT) &&
+            ((!has_drift && isnan(fe_d)) || 0.0 <= fe_d <= d_lim) &&
             refs_ok
         matches || throw(ArgumentError("$path does not match suite case '$tag'"))
         out[tag] = (;

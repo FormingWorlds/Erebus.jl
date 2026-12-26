@@ -1926,23 +1926,23 @@ end
 """
     spherical_term_step_bound(cfg::SimulationConfig) -> Float64
 
-Longest step [yr] for which a swing of the surface temperature by the explicit spherical heat
-term cannot grow from step to step.
+Estimate of the longest step [yr] for which a swing of the surface temperature by the explicit
+spherical heat term does not grow from step to step.
 
 The term (`compute_spherical_metric_heat_source!`) takes its fluxes from the start of the
 step. With the conductivity `k` of the air at the surface faces and a difference `D` between
-rock and air, it moves about `pi k D dt` [J/m] out of the body, and the air spreads this heat
-over the box, which has no flux through its edges. The box then changes by
-`pi k dt D / (C A)`, with its area `A` and its lowest volumetric heat capacity `C`. A change
-above `D` turns the difference around and lets it grow from step to step. Below the bound, one
-step can still take the surface below the temperature of the air, by at most the share
-`dt / bound` of `D`; `time.DTmax` limits this change too.
+rock and air, it moves about `pi k D dt` [J/m] from the air next to the body into the body or
+back. The estimate takes the air as a disc of radius `R_b` and heat capacity `C` per volume,
+without a flux through its edge. After the step the air at the body radius `R` has changed by
+`D (k dt / (C R_b^2) + log(R_b / R) / 2 - 3 / 8)`. A change above `D` turns the difference
+around and lets it grow. `R_b` is that of a disc with the area of a square on the short side of
+the box, and at most `10 R`: one step does not spread the heat further.
 
 # Arguments
 - `cfg`: simulation configuration.
 
 # Returns
-- `C A / (pi k)` [yr], or `Inf` without `geometry.spherical_metric` or with
+- The step [yr] with a change of `D`, or `Inf` without `geometry.spherical_metric` or with
   `thermodynamics.surface_temperature = :fixed`, where the term uses the conductivity of
   the rock.
 """
@@ -1951,9 +1951,18 @@ function spherical_term_step_bound(cfg::SimulationConfig)::Float64
     cfg.thermodynamics.surface_temperature === :fixed && return Inf
     k_air = cfg.materials.ksolidm[3]
     k_air > 0.0 || return Inf
-    capacity = minimum(cfg.materials.rhocpsolidm) * cfg.grid.xsize * cfg.grid.ysize
-    return capacity / (pi * k_air * cfg.time.yearlength)
+    R = cfg.accretion.active ? cfg.accretion.R_initial : cfg.geometry.rplanet
+    R_box = min(min(cfg.grid.xsize, cfg.grid.ysize) / sqrt(pi), 10.0 * R)
+    near_body = max(0.0, 0.5 * log(R_box / R) - 0.375)
+    capacity = minimum(cfg.materials.rhocpsolidm) * R_box^2
+    return (1.0 - near_body) * capacity / (k_air * cfg.time.yearlength)
 end
+
+"""
+Smallest `geometry.metric_regularization_cells` for which the explicit spherical heat term keeps
+the neighbours of a node from pulling its temperature the wrong way, for one conductivity.
+"""
+const MIN_METRIC_REGULARIZATION_CELLS = 0.25
 
 """
 Highest `time.DTmax` [K] without a warning for a run in which the explicit spherical heat term
@@ -1966,7 +1975,7 @@ Warn where the explicit spherical heat term can overshoot (see `spherical_term_s
 
 $(SIGNATURES)
 
-Above the step bound a swing at the surface grows. The size of an overshoot in one step is
+Above the step bound a swing at the surface can grow. The size of an overshoot in one step is
 limited by `time.DTmax` alone, at a surface with sticky air and where a closure for soft
 turbulence or hydrothermal convection raises the conductivity in a part of the body.
 
@@ -1979,6 +1988,10 @@ turbulence or hydrothermal convection raises the conductivity in a part of the b
 function _warn_spherical_term_overshoot(cfg::SimulationConfig)::Nothing
     cfg.geometry.spherical_metric || return nothing
     bound = spherical_term_step_bound(cfg)
+    cells = cfg.geometry.metric_regularization_cells
+    if cells < MIN_METRIC_REGULARIZATION_CELLS
+        @warn "geometry.metric_regularization_cells = $(cells) is below $(MIN_METRIC_REGULARIZATION_CELLS): the explicit spherical heat term can overshoot next to the centre of the body in long steps"
+    end
     if cfg.time.dt_longest > bound
         @warn "time.dt_longest = $(cfg.time.dt_longest) yr is above $(round(bound; sigdigits=3)) yr: the explicit spherical heat term can make the surface temperature swing, by up to time.DTmax = $(cfg.time.DTmax) K per step"
     end

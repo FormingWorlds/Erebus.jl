@@ -1,6 +1,6 @@
 #!/usr/bin/env julia
 # Export the volatile-transport CI record and multi-case suite record.
-# Usage: julia --project=. tools/export_validation_volatile_transport.jl [--accept-physics-change] [record_path] | --suite <run_dir> [record_path]
+# Usage: julia --project=. tools/export_validation_volatile_transport.jl [--accept-physics-change] [record_path] | --suite <run_dir> [record_path] | --steps <run_dir> [steps_path]
 
 isdefined(@__MODULE__, :PorousShellExport) ||
     include(joinpath(@__DIR__, "export_validation_porous_shell.jl"))
@@ -310,7 +310,8 @@ function read_suite_results(run_dir::String)
             isapprox(num("R_planet_m"), rp; rtol=1.0e-12) &&
             isapprox(num("t_form_myr"), tf_myr; rtol=1.0e-12) &&
             isapprox(num("dt_yr"), dt_yr; rtol=1.0e-12) &&
-            parse(Int, col("n_steps")) == VTV.suite_n_steps(tag, nst) &&
+            parse(Int, col("n_steps")) ==
+            (kind === :mo ? length(VTV.steps_2d(tag)) : nst) &&
             isapprox(num("dx"), lbox / (nx - 1); rtol=1.0e-12) &&
             isfinite(c_drift) &&
             0.0 <= c_drift <= d_lim &&
@@ -333,6 +334,34 @@ function read_suite_results(run_dir::String)
         )
     end
     return out
+end
+
+"""
+    write_steps_file(run_dir, path) -> String
+
+Write the accepted steps [yr] of the 2-D runs in `run_dir` (`steps_<tag>.csv`) to the file that
+the 1-D references read.
+
+# Raises
+- `ArgumentError`: If a magma-ocean case has no step file in `run_dir`.
+"""
+function write_steps_file(run_dir::String, path::String)::String
+    VTV = volatile_transport_validation_module()
+    tags = [e[1] for e in VTV.SUITE_CASES if e[2] === :mo]
+    filter!(t -> !haskey(VTV.SUITE_CANONICAL_TAG, t), tags)
+    steps = map(tags) do tag
+        csv = joinpath(run_dir, "steps_$(tag).csv")
+        isfile(csv) || throw(ArgumentError("Missing $csv"))
+        return parse.(Float64, readlines(csv)[2:end])
+    end
+    open(path, "w") do io
+        println(io, "# Accepted steps [yr] of the 2-D run of each magma-ocean case.")
+        println(io, "# Written by tools/export_validation_volatile_transport.jl --steps.")
+        for (tag, s) in zip(tags, steps)
+            println(io, tag, " = [", join(s, ", "), "]")
+        end
+    end
+    return path
 end
 
 """
@@ -420,7 +449,8 @@ end
 """
     run_export_cli(args=ARGS; src_commit=nothing, bench=nothing, check_clean_tree=true, dirty_status=nothing, repo_root=normpath(joinpath(@__DIR__, ".."))) -> Int
 
-Command-line entry point for exporting CI and suite volatile-transport validation records.
+Command-line entry point for exporting CI and suite volatile-transport validation records, and
+the steps of the 2-D runs that the 1-D references take.
 """
 function run_export_cli(
     args::Vector{String}=ARGS;
@@ -430,8 +460,17 @@ function run_export_cli(
     dirty_status::Union{String,Nothing}=nothing,
     repo_root::String=normpath(joinpath(@__DIR__, "..")),
 )::Int
-    usage = "Usage: julia --project=. tools/export_validation_volatile_transport.jl [--accept-physics-change] [record_path] | --suite <run_dir> [record_path]"
+    usage = "Usage: julia --project=. tools/export_validation_volatile_transport.jl [--accept-physics-change] [record_path] | --suite <run_dir> [record_path] | --steps <run_dir> [steps_path]"
     accept, suite_dir, record_path = false, nothing, nothing
+    if length(args) in 2:3 && args[1] == "--steps"
+        path = if length(args) == 3
+            args[3]
+        else
+            volatile_transport_validation_module().STEPS_2D_PATH
+        end
+        println("Wrote ", write_steps_file(args[2], path))
+        return 0
+    end
     i = 1
     while i <= length(args)
         a = args[i]

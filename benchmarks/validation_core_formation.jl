@@ -2695,7 +2695,7 @@ function check_validation_reproducibility(
             continue
         end
         measured = bench.metrics[mid]
-        PSV.known_failure(RECORD_ID, mid) !== nothing ||
+        PSV.fits_known_failure(RECORD_ID, mid, measured) ||
             metric_passes(mid, measured, refs[mid]; d_shell_ref=d_sh_ref) ||
             push!(
                 errors,
@@ -2894,6 +2894,8 @@ Build the `SimulationConfig` for an entry of `SUITE_CASES`.
 function suite_case_config(case::Tuple; rainout_t_form_myr::Union{Nothing,Float64}=nothing)
     tag, _, nx, rp, lbox, tf_myr, phi, nst = case
     tf_eff = startswith(tag, "rainout_") ? something(rainout_t_form_myr, tf_myr) : tf_myr
+    startswith(tag, "rainout_") &&
+        return make_rainout_case_config(; Nx=nx, t_form_yr=tf_eff * 1.0e6)
     return make_core_formation_config(;
         Nx=nx, R_p=rp, L_box=lbox, t_form_yr=tf_eff * 1.0e6, phi_init=phi, n_steps=nst
     )
@@ -3010,7 +3012,7 @@ function check_suite_record_static(
             errors,
             "Recorded reference of '$mid' ($ref) differs from pinned 1-D value ($pinned)",
         )
-        PSV.known_failure(SUITE_RECORD_ID, mid) !== nothing ||
+        PSV.fits_known_failure(SUITE_RECORD_ID, mid, value) ||
             metric_passes(mid, value, pinned) ||
             push!(errors, "Metric '$mid' = $value fails its limit around $pinned")
     end

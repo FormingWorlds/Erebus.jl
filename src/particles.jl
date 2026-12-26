@@ -1970,8 +1970,8 @@ function compute_marker_properties!(
             tmfluidphase=tmfluidphase_val,
         )
         etatotalm[m] = max(etamin, etasolidcur, etafluidcur)
-        # Rock with metal counts the volume of its hydrated silicate also without reactions
-        hydrated = reaction_active || solid.share > 0.0
+        # In a run with metal hydrated silicate counts its volume also without reactions
+        hydrated = reaction_active || Xfe_bulk !== nothing
         f_D = if compute_hr && hydrated && phi_dry === nothing
             anhydrous_silicate_volume_fraction(clamp(XWˢm₀[m], 0.0, 1.0))
         else

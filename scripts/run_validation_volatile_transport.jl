@@ -148,6 +148,7 @@ function run_suite_entry(outdir::String, entry)
             Nx=nx, R_p=rp, L_box=lbox, t_form_yr=tf_myr * 1.0e6, dt_yr=dt_yr, n_steps=nst
         )
         r = run_volatile_case_2d(cfg)
+        write_csv(joinpath(outdir, "steps_$(tag).csv"), "dt_yr", r.steps_yr)
         if startswith(tag, "grid_nx")
             write_csv(
                 joinpath(outdir, "profile_$(tag).csv"),
