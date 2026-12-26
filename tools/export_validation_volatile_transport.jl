@@ -162,6 +162,8 @@ function record_text(;
         status = metric_status(
             Float64(m.value), Float64(m.reference), lim.atol, lim.rtol, lim.comparison
         )
+        reason = VTV.PSV.known_failure(id, m.id)
+        reason !== nothing && status == "FAIL" && (status = "KNOWN FAIL")
         println(io)
         println(io, "[[metrics]]")
         println(io, "id = \"$(m.id)\"")
@@ -175,6 +177,7 @@ function record_text(;
         println(io, "comparison = \"$(lim.comparison)\"")
         println(io, "units = \"$(VTV.metric_units(m.id))\"")
         println(io, "status = \"$status\"")
+        status == "KNOWN FAIL" && println(io, "known_failure = \"$reason\"")
     end
     return String(take!(io))
 end

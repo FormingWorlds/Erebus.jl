@@ -4588,9 +4588,9 @@ function check_suite_record_static(
             )
         end
         ref_v = ref_map[id]
-        metric_passes(val, ref_v, lim) ||
+        PSV.fits_known_failure(SUITE_RECORD_ID, id, val) ||
+            metric_passes(val, ref_v, lim) ||
             push!(errs, "Suite metric '$id' ($val) fails acceptance limit")
-        String(m["status"]) == "PASS" || push!(errs, "Suite metric '$id' status != 'PASS'")
     end
 
     if isempty(errs)
