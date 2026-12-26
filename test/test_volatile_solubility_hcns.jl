@@ -343,6 +343,25 @@ using JLD2
         @test all(d -> abs(d) <= 0.14, misfit)
         @test abs(sum(misfit) / length(misfit)) <= 0.05
 
+        # Sulfate follows C sqrt(fS2) fO2^1.5, with C = -12.948 + slope / T in log units
+        function sulfate(melt, T, dIW, p_S2)
+            with, without = map((true, false)) do include_sulfate
+                return compute_sulfur_solubility_melt(
+                    p_S2, T, dIW; sulfide_melt=melt, include_sulfate
+                )
+            end
+            return with - without
+        end
+        for (melt, slope) in
+            ((:basalt, 32333.5635), (:andesite, 31586.2393), (:trachybasalt, 32446.366))
+            ref = sulfate(melt, 1573.0, 9.0, 1.0e-9)
+            fO2 = 10.0^compute_iron_wustite_fO2(1573.0; delta_IW=9.0)
+            capacity = ref * 1.0e-4 / (sqrt(1.0e-14) * fO2^1.5)
+            @test isapprox(log10(capacity), slope / 1573.0 - 12.948; atol=1.0e-9)
+            @test isapprox(sulfate(melt, 1573.0, 8.0, 1.0e-9) / ref, 10.0^-1.5; rtol=1.0e-9)
+            @test isapprox(sulfate(melt, 1573.0, 9.0, 1.0e-7) / ref, 10.0; rtol=1.0e-9)
+        end
+
         # Gaillard 2022 law
         s_gail = compute_sulfur_solubility_melt(
             p_S2_Pa, T_1500K, d_IW; law=:gaillard2022, x_FeO=10.0
