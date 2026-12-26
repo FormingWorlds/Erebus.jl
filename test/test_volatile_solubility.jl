@@ -122,6 +122,10 @@ using Erebus.Physics
         # The 2 terms are equal at 1 atm close to IW-1.3
         buffer = dissolved(-1.3, 1.0)
         @test isapprox(buffer.physical_ppm, buffer.chemical_ppm; rtol=0.05)
+        # N2 dissolves in proportion to its pressure, and nitride to the square root of it
+        low, high = dissolved(-2.0, 1.0), dissolved(-2.0, 100.0)
+        @test isapprox(high.physical_ppm / low.physical_ppm, 100.0; rtol=1.0e-10)
+        @test isapprox(high.chemical_ppm / low.chemical_ppm, 10.0; rtol=1.0e-10)
         # The configuration holds the same 2 coefficients as the function
         volatiles = VolatilesConfig()
         configured = compute_nitrogen_solubility_melt(

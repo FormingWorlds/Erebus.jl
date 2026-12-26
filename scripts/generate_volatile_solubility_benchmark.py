@@ -184,7 +184,7 @@ def main():
     ax_c.set_ylabel("Nitrogen Concentration in Melt [ppm]", fontsize=11, fontweight="bold")
     ax_c.set_title("(c) Nitrogen Solubility vs Redox State ($P = 10$ MPa, $T = 1500$ K)", fontsize=12, fontweight="bold")
     ax_c.set_xlim(-4, 4)
-    ax_c.set_ylim(1.0e-2, 5.0e4)
+    ax_c.set_ylim(3.0e-5, 1.0e3)
     ax_c.grid(True, which="both", ls=":", alpha=0.6)
     ax_c.legend(loc="upper right", fontsize=9, framealpha=0.9)
 
