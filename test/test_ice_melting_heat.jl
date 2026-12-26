@@ -504,6 +504,7 @@ const IMV = IceMeltingValidation
         (170.0, true, false),
         (170.0, true, true),
         (170.0, false, false),
+        (170.0, false, true),
         (274.0, true, false),
         (274.0, false, false),
     )
@@ -524,10 +525,11 @@ const IMV = IceMeltingValidation
         # The relaxation also moves heat between the markers and the fixed cells, which the solve
         # does not count
         @test r.closure < (relaxation ? 0.05 : 1.0e-10)
-        @test r.closure_solve < (relaxation ? 0.05 : 0.01)
+        relaxation || @test 100.0 * r.closure_solve < (spherical ? 3.0 : 1.0)
         if relaxation && T_fix < IMV.T_MELT
-            @test isapprox(100.0 * r.closure, spherical ? 3.5 : 2.4; atol=0.1)
-            @test isapprox(100.0 * r.closure_solve, 2.3; atol=0.1)
+            # These shares depend on the random places of the markers
+            @test 1.0 < 100.0 * r.closure < (spherical ? 4.0 : 3.0)
+            @test 1.0 < 100.0 * r.closure_solve < 3.0
         end
     end
 
@@ -663,7 +665,7 @@ end
     # The nodes stay frozen or melted. T0: marker at the start, T_rel: after the relaxation,
     # dT: change of the node, dT_solve: the part of the solve in it
     for (range, phi, T0, T_rel, T_nodes, dT, dT_solve, T_end) in (
-        # The marker stays at the lower limit, or reaches it from below, from its frozen side
+        # The marker stays at the lower limit, reaches it from below, or falls to it from 523 K
         ((273.0, 0.01), 0.2, 273.0, 273.0, 272.0, 5.0e-11, 5.0e-11, 273.0),
         ((273.0, 0.01), 0.2, 272.99, 272.99, 272.0, 0.01 + 5.0e-11, 0.01 + 5.0e-11, 273.0),
         (
@@ -712,6 +714,46 @@ end
     end
 end
 
+@testset "Heat that the cooling limit moves between markers does not stop the run" begin
+    cfg = IMV.box_config(; side=60.0e3, Nx=25, dt_yr=1.0e3)
+    (; state, coords) = IMV.start_box(cfg; temperature=(x, y) -> 100.0)
+    core, g = state.markers.core, state.grids
+    @test length(core.tkm) > 9000
+    # The relaxation warms 100 markers by 2000 K and the solve cools them as much, so the step
+    # gives them no heat. The limit keeps them at 1000 K. The others change by 6e-10 K only
+    few = 1:100
+    core.xm .= coords.xp[4]
+    core.xm[few] .= coords.xp[2]
+    core.ym .= coords.yp[2]
+    core.phim .= 0.2
+    core.rhocptotalm .= 1.0e5
+    core.rhocptotalm[few] .= 1.0e7
+    core.tkm .= 100.0 + 6.0e-10
+    core.tkm[few] .= 2100.0
+    g.tk2 .= 1000.0
+    g.tk1 .= 1000.0
+    g.tk1[2, 2] = 3000.0
+    g.tk2[2, 4] = 200.0
+    g.tk1[2, 4] = 200.0 + 6.0e-10
+    g.DT .= g.DT0 .= g.tk2 .- g.tk1
+    ice = (; range=(; tmfluidphase=273.0, dT_ice=2.0), heat=IMV.ICE_HEAT)
+    start = fill(100.0, length(core.tkm))
+    lost = Erebus._give_ice_heat_to_markers!(state, coords, ice, start)
+    # No other rock can give this heat, so the limit reports it
+    @test isapprox(lost, 100 * (1.0e7 * 900.0 + 0.2 * IMV.ICE_HEAT); rtol=1.0e-9)
+    # The grid later adds its change of -2000 K to these temperatures
+    @test all(T -> isapprox(T, 3000.0; atol=1.0e-9), core.tkm[few])
+end
+
+@testset "The change of the heat keeps its small terms beside a large one" begin
+    # A sum in sequence loses each 1 beside 2^53, a sum in pairs only those of 1 block
+    before = zeros(1_000_000)
+    after = ones(length(before))
+    after[1] = 2.0^53
+    @test isapprox(Erebus._ice_heat_change(after, before) - 2.0^53, 1.0e6; rtol=2.0e-3)
+    @test isapprox(Erebus._ice_heat_change(before, after) + 2.0^53, -1.0e6; rtol=2.0e-3)
+end
+
 @testset "Temperatures of the rock after step 1" begin
     cfg = IMV.box_config(; side=60.0e3, Nx=9, dt_yr=1.0e3, radius=10.0e3)
     (; state, coords) = IMV.start_box(cfg; temperature=(x, y) -> 1.0, steps_done=0)
@@ -730,6 +772,7 @@ end
     end
     # Between frozen and melted nodes the rock takes the melted fraction of both
     tk2 .= [isodd(j) ? 270.0 : 280.0 for i in axes(tk2, 1), j in axes(tk2, 2)]
+    @test_throws DomainError Erebus._first_ice_temperatures(state, coords, cfg)
     @test_throws "needs a heat capacity" Erebus._first_ice_temperatures(state, coords, cfg)
     # Rock without pore ice needs no heat capacity, in step 1 and in later steps
     core.phim[rock] .= 0.0

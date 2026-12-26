@@ -264,6 +264,21 @@ const IH_SUITE_RECORD = normpath(
         ).xw1
         @test isapprox(wet_fraction(6000.0), 0.50438; atol=2.0e-5)
         @test isapprox(wet_fraction(600.0), 4.0e-4; atol=1.0e-4)
+        # 10 steps of 600 yr use almost all of it
+        cell = (; xw1=0.0, phi1=0.20)
+        for _ in 1:10
+            cell = IHV.reaction_step_cell_1d(
+                280.0,
+                1.0e5,
+                cell.xw1,
+                cell.xw1,
+                cell.phi1,
+                600.0 * IHV.YEARLENGTH_S,
+                1;
+                hyd_mode=2,
+            )
+        end
+        @test 0.49 < cell.xw1 < 0.505
         for (T_v, phi_v) in ((280.0, 0.35), (320.0, 0.20), (370.0, 0.05))
             dtr_1d = IHV.reaction_timescale_1d(T_v, phi_v, 2; is_hydration=true)
             dtr_er = Erebus.compute_Δtreaction(
@@ -275,9 +290,11 @@ const IH_SUITE_RECORD = normpath(
         # Direct 1-marker parity of reaction_step_cell_1d against Erebus.perform_thermochemical_reaction!
         coords_1m = Erebus.GridCoordinates(4, 4; xsize=3000.0, ysize=3000.0)
         ny1, nx1 = 5, 5
-        function _run_1marker(T_m, pf_m, xw0_m, phi0_m, eq_m)
-            cfg_m = IHV.make_hydrous_case_config(; Nx=4, equilibrium_mode=eq_m)
-            dt_m = 6000.0 * IHV.YEARLENGTH_S
+        function _run_1marker(T_m, pf_m, xw0_m, phi0_m, eq_m; dt_yr=6000.0, mode=9)
+            cfg_m = IHV.make_hydrous_case_config(;
+                Nx=4, equilibrium_mode=eq_m, hydration_mode=mode
+            )
+            dt_m = dt_yr * IHV.YEARLENGTH_S
             DMP, DHP = zeros(ny1, nx1), zeros(ny1, nx1)
             DMPS, DHPS, WTPS = zeros(ny1, nx1), zeros(ny1, nx1), zeros(ny1, nx1)
             CRXN, CRXNS = zeros(ny1, nx1), zeros(ny1, nx1)
@@ -314,7 +331,7 @@ const IH_SUITE_RECORD = normpath(
                 dT_ice=6.0,
             )
             rx_1d = IHV.reaction_step_cell_1d(
-                T_m, pf_m, xw0_m, xw0_m, phi0_m, dt_m, 1; eq_mode=eq_m
+                T_m, pf_m, xw0_m, xw0_m, phi0_m, dt_m, 1; eq_mode=eq_m, hyd_mode=mode
             )
             return (;
                 xw_er=xw_v[1], phi_er=phin_v[1], dhp_er=DHP[3, 3], c_er=CRXN[3, 3], rx_1d
@@ -334,6 +351,12 @@ const IH_SUITE_RECORD = normpath(
             @test isapprox(r1m.phi_er, r1m.rx_1d.phi1; rtol=1.0e-12, atol=1.0e-15)
             @test isapprox(r1m.dhp_er, r1m.rx_1d.dhp; rtol=1.0e-12, atol=1.0e-15)
             @test isapprox(r1m.c_er, r1m.rx_1d.c_rxn; rtol=1.0e-12, atol=1.0e-15)
+        end
+        # The 2-D code also uses all pore water in 1 step of 6000 yr and almost none in 600 yr
+        for (dt_yr, xw) in ((6000.0, 0.50438), (600.0, 4.0e-4))
+            r1m = _run_1marker(280.0, 1.0e5, 0.0, 0.20, :univariant; dt_yr, mode=2)
+            @test isapprox(r1m.xw_er, xw; atol=1.0e-4)
+            @test isapprox(r1m.xw_er, r1m.rx_1d.xw1; rtol=1.0e-12, atol=1.0e-15)
         end
         @test_throws DomainError IHV.reaction_timescale_1d(-5.0, 0.35, 2; is_hydration=true)
         @test_throws ArgumentError IHV.reaction_timescale_1d(
