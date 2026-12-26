@@ -1147,7 +1147,7 @@ function _step_metal_fluxes_and_enthalpy!(
             m_fe[i, j] += (F_w - F_e + F_n - F_s)
         end
 
-        if w_c > 0.0 && dissipation_heating
+        if w_c > 0.0 && W_full_cell[i, j] > 0.0 && dissipation_heating
             Q_diss = _realised_flux_heating(
                 drho_cell[i, j],
                 g_acc_cell[i, j],
@@ -1216,6 +1216,7 @@ Deposit conservative sensible-heat source from converged subcycle T_star_cell on
 $(SIGNATURES)
 
 `W_cell` weights the solid that holds the heat and `W_full_cell` the rock with pores of a full cell.
+A cell without rock gets no heat.
 """
 function _deposit_metal_sensible_heat!(
     Q_seg_grid::Union{Nothing,AbstractMatrix{Float64}},
@@ -1235,7 +1236,7 @@ function _deposit_metal_sensible_heat!(
     total_sens = 0.0
     @inbounds for j in 1:Nx_val, i in 1:Ny_val
         w_c = W_cell[i, j]
-        if w_c <= 0.0
+        if w_c <= 0.0 || W_full_cell[i, j] <= 0.0
             continue
         end
         phi_0 = clamp(M_fe_cell[i, j] / w_c, 0.0, 1.0)

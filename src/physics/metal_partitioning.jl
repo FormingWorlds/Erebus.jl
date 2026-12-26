@@ -1277,6 +1277,11 @@ function compute_core_volatile_budgets(
     w3d_m !== nothing &&
         length(w3d_m) < marknum &&
         throw(DimensionMismatch("length(w3d_m) must be >= marknum"))
+    for (name, share) in (("solid_share_m", solid_share_m), ("rock_share_m", rock_share_m))
+        share !== nothing &&
+            length(share) < marknum &&
+            throw(DimensionMismatch("length($name) must be >= marknum"))
+    end
     (rplanet > 0.0 && isfinite(rplanet)) ||
         throw(DomainError(rplanet, "rplanet must be strictly positive and finite"))
     (rho_metal > 0.0 && isfinite(rho_metal)) ||
