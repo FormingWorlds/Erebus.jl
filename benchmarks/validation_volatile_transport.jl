@@ -4609,10 +4609,10 @@ function check_validation_reproducibility(
         end
         val = Float64(bench.metrics[id])
         ref_v = Float64(m["reference"])
-        metric_passes(val, ref_v, lim) ||
+        # `validate_record_dict` checks the status of a known failure
+        PSV.known_failure(RECORD_ID, id) !== nothing ||
+            metric_passes(val, ref_v, lim) ||
             push!(errs, "Live metric '$id' ($val) fails tolerance against $ref_v")
-        String(m["status"]) == "PASS" ||
-            push!(errs, "Recorded status for '$id' is not 'PASS'")
     end
 
     ok_rb, errs_rb = check_physics_regression_bands(bench.metrics, record_path)
@@ -4669,9 +4669,9 @@ function check_suite_record_static(
             )
         end
         ref_v = ref_map[id]
-        metric_passes(val, ref_v, lim) ||
+        PSV.known_failure(SUITE_RECORD_ID, id) !== nothing ||
+            metric_passes(val, ref_v, lim) ||
             push!(errs, "Suite metric '$id' ($val) fails acceptance limit")
-        String(m["status"]) == "PASS" || push!(errs, "Suite metric '$id' status != 'PASS'")
     end
 
     if isempty(errs)

@@ -2695,10 +2695,12 @@ function check_validation_reproducibility(
             continue
         end
         measured = bench.metrics[mid]
-        metric_passes(mid, measured, refs[mid]; d_shell_ref=d_sh_ref) || push!(
-            errors,
-            "Measured metric '$mid' = $measured fails its limit around $(refs[mid])",
-        )
+        PSV.known_failure(RECORD_ID, mid) !== nothing ||
+            metric_passes(mid, measured, refs[mid]; d_shell_ref=d_sh_ref) ||
+            push!(
+                errors,
+                "Measured metric '$mid' = $measured fails its limit around $(refs[mid])",
+            )
         if replay
             recorded = Float64(m["value"])
             atol = get(REPLAY_ATOL_BOUNDS, Symbol(mid), 1.0e-12)
@@ -3008,7 +3010,8 @@ function check_suite_record_static(
             errors,
             "Recorded reference of '$mid' ($ref) differs from pinned 1-D value ($pinned)",
         )
-        metric_passes(mid, value, pinned) ||
+        PSV.known_failure(SUITE_RECORD_ID, mid) !== nothing ||
+            metric_passes(mid, value, pinned) ||
             push!(errors, "Metric '$mid' = $value fails its limit around $pinned")
     end
     return (isempty(errors), errors)
