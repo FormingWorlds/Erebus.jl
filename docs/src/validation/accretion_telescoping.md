@@ -153,7 +153,7 @@ Across the refinement triplet, the 2-D cold lid is thicker than the `6875` m of 
 The offset falls by a factor of `1.8` and then `2.5` when $\Delta x$ is halved.
 It also depends on where the surface cuts the cells.
 At `Nx = 65` the offset is `1.62` cells in the box of the test, which starts with a side of `66` km.
-With a side of `65` or `67` km at the start, it is `1.55` or `1.66` cells, so the limit of `1.65` cells holds for the box of the test only.
+With a side between `65` and `67` km at the start (5 runs), it is `1.51` to `1.66` cells, so the limit of `1.65` cells holds for the box of the test only.
 
 !!! details "Test details"
     - Reference: standalone 1-D growing-sphere finite-volume solver (`solve_accreting_planetesimal_1d`, `Nr = 360`) in `benchmarks/validation_accretion_telescoping.jl`.
