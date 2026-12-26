@@ -150,6 +150,7 @@ These steps cause small grid offsets, which become smaller from `Nx = 33` to `Nx
 In `metal_partitioning`, hydrogen enters metallic alloy out of silicate `XH2Om` without crediting companion oxygen to `dO_buffer`, so `closure_O_drift_nx65` checks `dO_buffer` independently against gas molecular stoichiometry.
 At $R_p = 50$ km and $\Delta\text{IW} = -2.0$, low gravity keeps $\text{CO}$ pressure below graphite saturation; the zero-dimensional and control sections test active graphite precipitation.
 Two reservoirs are small: in the 1-D model, $f_{\text{outgas,C}} \approx 0.010$ and $f_{\text{core,H}} \approx 0.010$.
+The element inventory of the 2-D runs takes the pore volume of a marker as $\phi$ times its solid volume, not as $\phi/(1-\phi)$; at the porosity $\phi = 10^{-4}$ of these runs the error is less than $10^{-6}$ of all hydrogen.
 Their `Nx = 65` tolerances (`5.5e-3` and `0.005`) equal roughly half of these 1-D values, so the test fails when either reservoir is zero or doubled, whereas a halved value still passes.
 
 !!! details "Test details"
