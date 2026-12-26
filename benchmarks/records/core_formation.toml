@@ -6,10 +6,10 @@
 id = "core_formation"
 title = "Core Formation Validation"
 page = "validation/core_formation.md"
-src_commit = "3a3a6e6e37bb2c0aaa4bb6a9e7e684ef68517446"
-timestamp_utc = "2026-12-04T10:25:07Z"
+src_commit = "1355dfe5d49d1fe9ffc3b60c4f879cd8d6669ad8"
+timestamp_utc = "2026-12-26T07:52:03Z"
 julia_version = "1.12.7"
-config_sha256 = "8798192423c201ba5a1e0a214c69c6cac86140df6fee90c0e7465587392e0372"
+config_sha256 = "662bd707c258918c97f1b982e37b07bcedc532edb4058502f30d019de0181e81"
 reference_type = "1d_fv"
 reference_citation = "One-dimensional spherical finite-volume coupled reference with dry porosity sintering, 26Al heating, metal eutectic latent heat, Kozeny-Carman percolation, and hindered Stokes settling (solve_core_formation_sphere in benchmarks/validation_core_formation.jl)"
 
@@ -57,8 +57,8 @@ id = "core_radius_nx65"
 case = "percolation_r20_t0.85_phi0.25"
 description = "Volume-equivalent 3-D core radius against the 1-D percolation reference (Nx=65)"
 nx = 65
-value = 5.9412849877189456e+03
-reference = 6.6799999999999991e+03
+value = 8.3057707937231244e+03
+reference = 8.9200000000000000e+03
 atol = 9.3750000000000000e+02
 rtol = 0.0000000000000000e+00
 comparison = "isapprox"
@@ -70,8 +70,8 @@ id = "core_t50_yr_nx65"
 case = "percolation_r20_t0.85_phi0.25"
 description = "Time after formation to reach half of the final 1-D core radius (Nx=65)"
 nx = 65
-value = 6.9000000000000000e+05
-reference = 6.7000000000000000e+05
+value = 6.4000000000000000e+05
+reference = 6.4000000000000000e+05
 atol = 4.0000000000000000e+04
 rtol = 0.0000000000000000e+00
 comparison = "isapprox"
@@ -81,10 +81,10 @@ status = "PASS"
 [[metrics]]
 id = "depleted_mantle_xfe_nx65"
 case = "percolation_r20_t0.85_phi0.25"
-description = "Mean binned bulk metal volume fraction in the depleted percolation shell [7.5, 9.5] km (Nx=65)"
+description = "Mean binned bulk metal volume fraction in the depleted percolation shell [10.5, 12.5] km (Nx=65)"
 nx = 65
-value = 6.9782382393925424e-02
-reference = 7.4651176320204626e-02
+value = 7.3867356451022700e-02
+reference = 7.6703199060236815e-02
 atol = 2.5000000000000001e-02
 rtol = 0.0000000000000000e+00
 comparison = "isapprox"
@@ -96,8 +96,8 @@ id = "centre_tmax_nx65"
 case = "percolation_r20_t0.85_phi0.25"
 description = "Median peak temperature of rock markers in the centre bin against the 1-D peak temperature (Nx=65)"
 nx = 65
-value = 1.3658504844533809e+03
-reference = 1.3904313124918499e+03
+value = 1.5007564607846975e+03
+reference = 1.5097340209252297e+03
 atol = 3.2000000000000000e+01
 rtol = 0.0000000000000000e+00
 comparison = "isapprox"
@@ -109,7 +109,7 @@ id = "tmax_rel_l2_hot_nx65"
 case = "percolation_r20_t0.85_phi0.25"
 description = "Relative L2 error of the binned peak temperature rise where 1-D peak temperature is at least 1100 K (Nx=65)"
 nx = 65
-value = 2.9884603171831083e-02
+value = 2.6622848331580264e-02
 reference = 0.0000000000000000e+00
 atol = 4.0000000000000001e-02
 rtol = 0.0000000000000000e+00
@@ -122,8 +122,8 @@ id = "porous_shell_depth_nx65"
 case = "percolation_r20_t0.85_phi0.25"
 description = "Median unsintered porous shell depth against the 1-D shell depth (Nx=65)"
 nx = 65
-value = 7.5000000000000000e+02
-reference = 4.0000000000000000e+02
+value = 3.7500000000000000e+02
+reference = 2.8000000000000000e+02
 atol = 7.5000000000000000e+02
 rtol = 0.0000000000000000e+00
 comparison = "isapprox"
@@ -135,7 +135,7 @@ id = "iron_inventory_drift_nx65"
 case = "percolation_r20_t0.85_phi0.25"
 description = "Relative end-to-start drift of the 3-D planetesimal iron volume inventory (Nx=65)"
 nx = 65
-value = 1.7393051597331790e-06
+value = 1.9736788977460453e-06
 reference = 0.0000000000000000e+00
 atol = 1.5000000000000000e-05
 rtol = 0.0000000000000000e+00
@@ -148,7 +148,7 @@ id = "energy_lse_residual_nx65"
 case = "percolation_r20_t0.85_phi0.25"
 description = "Scaled energy residual of the last thermal step (Nx=65)"
 nx = 65
-value = 1.6120010352977693e-14
+value = 5.4302418099677333e-15
 reference = 0.0000000000000000e+00
 atol = 1.0000000000000001e-09
 rtol = 0.0000000000000000e+00
@@ -161,7 +161,7 @@ id = "enthalpy_residual_1d"
 case = "percolation_r20_t0.85_phi0.25"
 description = "Relative thermal-step latent-heat enthalpy residual of the 1-D spherical reference"
 nx = 0
-value = 7.8361144755360282e-04
+value = 1.7506082114483168e-03
 reference = 0.0000000000000000e+00
 atol = 1.0000000000000000e-02
 rtol = 0.0000000000000000e+00
