@@ -1272,22 +1272,17 @@ test_name = "test_validation_core_formation.jl"
 
 [[entry]]
 page = "validation/core_formation.md"
-number = "33000"
+number = "32200"
 test_name = "test_validation_core_formation.jl"
 
 [[entry]]
 page = "validation/core_formation.md"
-number = "1652.08"
+number = "1598.5"
 test_name = "test_validation_core_formation.jl"
 
 [[entry]]
 page = "validation/core_formation.md"
-number = "1623.64"
-test_name = "test_validation_core_formation.jl"
-
-[[entry]]
-page = "validation/core_formation.md"
-number = "1637.87"
+number = "1595.3"
 test_name = "test_validation_core_formation.jl"
 
 [[entry]]
@@ -1297,7 +1292,7 @@ test_name = "test_validation_core_formation.jl"
 
 [[entry]]
 page = "validation/core_formation.md"
-number = "0.0012"
+number = "0.0011"
 test_name = "test_validation_core_formation.jl"
 
 [[entry]]
