@@ -274,8 +274,10 @@ end
     @test !Erebus._will_save_snapshot_this_step(7, cfg)
     # Times before the start add no snapshot, so they do not add the last state either
     past(times) = out(; start_time=300.0, savematstep=30, snapshot_times=times)
-    @test saved(past([70.0, 300.0]), 10.0) == [30, 60, 90]
-    @test saved(past([70.0, 305.0]), 10.0) == [1, 30, 60, 90, 100]
+    at_start = saved(past([70.0, 300.0]), 10.0)
+    after_start = saved(past([70.0, 305.0]), 10.0)
+    @test at_start == [30, 60, 90]
+    @test after_start == [1, 30, 60, 90, 100]
 
     # The run saves the first state after each time, also when only the tables are wanted
     listed = bd_config(;

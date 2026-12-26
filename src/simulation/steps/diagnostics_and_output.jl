@@ -642,11 +642,12 @@ function _marker_means(markers::MarkerArrays)
     rock = findall(<(3), core.tm)
     n = [_solid_amount(core, phi_d, m) for m in rock]
     total(v) = v === nothing ? NaN : dot(n, view(v, rock))
-    history(name) = if haskey(markers.groups, :hydration_history)
-        getproperty(markers.groups.hydration_history, name)
-    else
-        nothing
-    end
+    history(name) =
+        if haskey(markers.groups, :hydration_history)
+            getproperty(markers.groups.hydration_history, name)
+        else
+            nothing
+        end
     formed = total(history(:X_formed_m))
     return (;
         water_rock_length_m=_share(total(water_rock_flux_length(markers)), sum(n)),

@@ -139,6 +139,9 @@ AU_METERS
 M_SUN_KG
 DISPERSAL_TERMINATION_WEIGHT_THRESHOLD
 
+# --- src/markers.jl: Union of the marker group types ---
+_MarkerGroup
+
 # --- src/atmosphere.jl: Molecular Weights ---
 W_H_H2O
 W_O_H2O
