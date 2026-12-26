@@ -158,10 +158,13 @@ At `Nx = 129`, both plateaus of the water-rich case have the length of the 1-D p
 CI also runs the water-limited case live at `Nx = 25`, checking $T_c$ within `10.0` K of 1-D and peak $X_W$ in $[0.48, 0.52]$.
 With our parameters, the rate law of [Bland and Travis (2017)](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport) (Eq. 14) gives a hydration time of $96$ kyr at $279$ K and porosity $\phi = 0.20$.
 At this porosity the hydration time exceeds the $6000$ yr time step at $319$ K and falls below it at $320$ K.
-At this porosity and with this time step, the reaction still uses all pore water of a cell in the step in which it starts, also just above $279$ K.
+At this porosity and with this time step, the reaction still uses all pore water of a cell in the step in which it starts.
+This holds also just above $279$ K.
 The hydration time does not limit the wet fraction itself.
-It sets how far $\ln[(1 - X_W)/X_W]$ moves in 1 step from its present value toward its equilibrium value: by the share $\Delta t$ over hydration time of this distance.
-Dry rock starts at $\ln 9999 \approx 9.2$, because the code keeps $X_W$ at $10^{-4}$ or above, and the equilibrium value at $280$ K is far below 0.
+It sets how far $\ln[(1 - X_W)/X_W]$ moves in 1 step from its present value toward its equilibrium value.
+The share of this distance is the time step divided by the hydration time, but at most 1.
+Dry rock starts at $\ln 9999 \approx 9.2$, because the rate law takes $X_W$ as $10^{-4}$ or more.
+The equilibrium value at $280$ K is far below 0.
 So a small share of the distance is enough to use all pore water.
 At $280$ K, 1 step of $6000$ yr does so.
 1 step of $600$ yr does not, but 10 such steps use almost all of it.

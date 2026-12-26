@@ -3272,6 +3272,11 @@ test_name = "test_ice_melting_heat.jl"
 
 [[entry]]
 page = "explanations/hydration_and_hydrothermal.md"
+number = "1.0"
+test_name = "test_ice_melting_heat.jl"
+
+[[entry]]
+page = "explanations/hydration_and_hydrothermal.md"
 number = "4.0"
 test_name = "test_ice_melting_heat.jl"
 
