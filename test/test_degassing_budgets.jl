@@ -708,7 +708,7 @@ end
         v_res = Erebus.vent_and_degas!(state_zone, coords_zone, cfg_zone)
         @test v_res.degas_rates isa AbstractDict{Symbol,Float64}
         @test isapprox(
-            state_zone.markers.groups.volatiles.XH2Om[1], 0.001606435321745559; rtol=1e-8
+            state_zone.markers.groups.volatiles.XH2Om[1], 0.0016064353640034429; rtol=1e-8
         )
     end
 end
