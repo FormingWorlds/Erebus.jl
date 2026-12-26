@@ -525,7 +525,15 @@ const IMV = IceMeltingValidation
         # The relaxation also moves heat between the markers and the fixed cells, which the solve
         # does not count
         @test r.closure < (relaxation ? 0.05 : 1.0e-10)
-        relaxation || @test 100.0 * r.closure_solve < (spherical ? 3.0 : 1.0)
+        @test 100.0 * r.closure_solve < (
+            if relaxation
+                5.0
+            elseif spherical
+                3.0
+            else
+                1.0
+            end
+        )
         if relaxation && T_fix < IMV.T_MELT
             # These shares depend on the random places of the markers
             @test 1.0 < 100.0 * r.closure < (spherical ? 4.0 : 3.0)
@@ -714,37 +722,6 @@ end
     end
 end
 
-@testset "Heat that the cooling limit moves between markers does not stop the run" begin
-    cfg = IMV.box_config(; side=60.0e3, Nx=25, dt_yr=1.0e3)
-    (; state, coords) = IMV.start_box(cfg; temperature=(x, y) -> 100.0)
-    core, g = state.markers.core, state.grids
-    @test length(core.tkm) > 9000
-    # The relaxation warms 100 markers by 2000 K and the solve cools them as much, so the step
-    # gives them no heat. The limit keeps them at 1000 K. The others change by 6e-10 K only
-    few = 1:100
-    core.xm .= coords.xp[4]
-    core.xm[few] .= coords.xp[2]
-    core.ym .= coords.yp[2]
-    core.phim .= 0.2
-    core.rhocptotalm .= 1.0e5
-    core.rhocptotalm[few] .= 1.0e7
-    core.tkm .= 100.0 + 6.0e-10
-    core.tkm[few] .= 2100.0
-    g.tk2 .= 1000.0
-    g.tk1 .= 1000.0
-    g.tk1[2, 2] = 3000.0
-    g.tk2[2, 4] = 200.0
-    g.tk1[2, 4] = 200.0 + 6.0e-10
-    g.DT .= g.DT0 .= g.tk2 .- g.tk1
-    ice = (; range=(; tmfluidphase=273.0, dT_ice=2.0), heat=IMV.ICE_HEAT)
-    start = fill(100.0, length(core.tkm))
-    lost = Erebus._give_ice_heat_to_markers!(state, coords, ice, start)
-    # No other rock can give this heat, so the limit reports it
-    @test isapprox(lost, 100 * (1.0e7 * 900.0 + 0.2 * IMV.ICE_HEAT); rtol=1.0e-9)
-    # The grid later adds its change of -2000 K to these temperatures
-    @test all(T -> isapprox(T, 3000.0; atol=1.0e-9), core.tkm[few])
-end
-
 @testset "The change of the heat keeps its small terms beside a large one" begin
     # A sum in sequence loses each 1 beside 2^53, a sum in pairs only those of 1 block
     before = zeros(1_000_000)
@@ -752,6 +729,10 @@ end
     after[1] = 2.0^53
     @test isapprox(Erebus._ice_heat_change(after, before) - 2.0^53, 1.0e6; rtol=2.0e-3)
     @test isapprox(Erebus._ice_heat_change(before, after) + 2.0^53, -1.0e6; rtol=2.0e-3)
+    # The difference of 2 sums loses changes of 1 in large equal amounts
+    before .= 2.0^52
+    after .= before .+ 1.0
+    @test isapprox(Erebus._ice_heat_change(after, before), 1.0e6; rtol=1.0e-12)
 end
 
 @testset "Temperatures of the rock after step 1" begin
@@ -900,6 +881,44 @@ end
     # A length out of the plane does not change the limit
     @test abs(give(3.0e-8; length_out=1.0e5)) < 1.0e-9
     @test_throws "without a source" give(7.0e-8; length_out=1.0e5)
+end
+
+@testset "The heat that the cooling limit holds back or moves sets the limit of the error" begin
+    cfg = IMV.box_config(; side=60.0e3, Nx=9, dt_yr=1.0e3)
+    (; state, coords) = IMV.start_box(cfg; temperature=(x, y) -> 300.0)
+    core, g = state.markers.core, state.grids
+    n = length(core.tm)
+    cold = 1:2:n
+    core.xm .= coords.xp[4]
+    core.ym .= coords.yp[4]
+    core.phim .= 0.2
+    core.rhocptotalm .= IMV.BOX_HEAT_CAPACITY
+    g.tk1 .= 300.0
+    g.tk2 .= 290.0
+    g.DT .= g.DT0 .= -10.0
+    ice = (; range=(; tmfluidphase=273.0, dT_ice=2.0), heat=IMV.ICE_HEAT)
+    latent = 0.2 * IMV.ICE_HEAT / IMV.BOX_HEAT_CAPACITY
+    # The relaxation gives each marker what the solve takes, so the step itself exchanges no
+    # heat. The limit holds the cold markers at 290 K. Warm markers pay for this, if there are any
+    for (T_warm, T_warm_end, share_lost) in ((320.0, 300.0, 0.0), (290.0, 290.0, 1.0))
+        function give(share)
+            core.tkm .= T_warm
+            core.tkm[cold] .= 290.0
+            start = core.tkm .- 10.0
+            leak = share * 10.0 / (sum(start) / n + latent)
+            weight = LeakingWeight(n, 0, 1.0, leak)
+            return Erebus._give_ice_heat_to_markers!(state, coords, ice, start; w3d=weight)
+        end
+        limited = 10.0 * n * IMV.BOX_HEAT_CAPACITY
+        @test isapprox(give(0.0) / limited, share_lost; atol=1.0e-12)
+        @test all(T -> isapprox(T, 290.0; atol=1.0e-9), core.tkm[cold] .- 10.0)
+        @test all(T -> isapprox(T, T_warm_end; atol=1.0e-9), core.tkm[2:2:n] .- 10.0)
+        # An error of 1e-10 of the heat that the limit acts on is the most that passes
+        for sign in (-1.0, 1.0)
+            @test isapprox(give(sign * 0.5e-10) / limited, share_lost; atol=1.0e-9)
+            @test_throws "without a source" give(sign * 2.0e-10)
+        end
+    end
 end
 
 @testset "The node weights of a marker hold on a grid with unequal steps, flat side $flat" for flat in

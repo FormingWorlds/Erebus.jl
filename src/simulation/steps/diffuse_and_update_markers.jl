@@ -474,6 +474,10 @@ markers, as it does in a sum over `zip`.
 # Returns
 
     - `Float64`: sum of `after - before`
+
+# Throws
+
+    - `DimensionMismatch`: if the 2 arrays have different lengths
 """
 function _ice_heat_change(after::Vector{Float64}, before::Vector{Float64})::Float64
     return sum(k -> after[k] - before[k], eachindex(after, before))
