@@ -563,8 +563,8 @@ At $80$ steps the front of Erebus is $25$ m behind the exact front, which is $0.
 **Known limit.**
 The front has uniform rock and no water flow, so this case does not test the heat that water carries.
 The error at many steps does not go to $0$, because the grid has a finite cell size.
-The heat of the markers differs from the heat of the solve by up to $8 \times 10^{-5}$ of the exchanged heat in the closed box.
-With hot rock beside frozen rock, or in a sphere, the difference is up to $4 \times 10^{-4}$.
+In the closed box with uneven porosity, the largest difference between the marker heat and the solver heat is $8.4 \times 10^{-5}$ of the exchanged heat.
+With hot rock beside frozen rock, the difference stays below $5 \times 10^{-4}$ in both geometries.
 The heat balance in the sphere runs without the relaxation of the markers toward the grid, which counts them [without their length $2r$](../explanations/hydration_and_hydrothermal.md#Heat-of-Fusion-Between-the-Markers-and-the-Grid).
 
 !!! details "Test details"
@@ -572,7 +572,7 @@ The heat balance in the sphere runs without the relaxation of the markers toward
     - Tolerance of the front: `0.15` of a cell at $20$ and $40$ steps, with moving rock at $20$ steps.
     - Order in time of the front: above `0.7`, from the positions with $10$, $20$ and $40$ steps, which must move forward in this order.
     - Tolerance of the closed box in each step: `1.0e-10` of the exchanged heat against the change of the grid, and `1.0e-3` against the heat of the solve.
-    - The same with a fixed surface: `1.0e-10` and `0.01` without the relaxation, and `0.05` for both with it.
+    - The same in a plane section with a fixed surface: `1.0e-10` and `0.01` without the relaxation, and `0.05` for both with it.
     - Tolerance of the closed box in the whole run: `0.01` of the decay heat.
     - Tolerance of the 3 time steps: `0.05` K between the highest and the lowest mean temperature.
     - The box of $80$ km is `melting_front(; steps=40, Nx=129, side=80.0e3)`; the test does not run it.

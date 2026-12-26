@@ -98,8 +98,9 @@ The second term allows for rounding, with $\delta T = 10^{-11}\;\text{K}$.
 Inside the melting range the factor $s_m = \Theta_m/\Delta T_\mathrm{ice}$ counts the ice that a small change of the temperature melts, and outside it $s_m = 0$.
 
 This limit still hides a small loss.
-A body of 50 km radius fills 1641 cells of a grid with 65 nodes on 140 km.
-If a step changes its rock by 1 K, a loss of up to $1.8 \times 10^{-7}\;\text{K}$ in 1 of these cells does not stop the run.
+In a plane section, a body of 50 km radius covers about 1641 cells on a grid with 65 nodes over 140 km.
+Assume equal heat capacities and a step of 1 K outside the melting range.
+The limit then allows a loss of about $1.8 \times 10^{-7}\;\text{K}$ in 1 cell.
 After $10^5$ such steps the cell can miss 0.02 K.
 The check covers this last part of the step only, not the relaxation of the markers or the way from the markers to the grid.
 
@@ -126,11 +127,14 @@ With hot rock beside frozen rock, or in a sphere, the difference is up to 0.05 %
 A cell at the surface of the body holds rock and sticky air, and step 1 gives both the same temperature.
 A part of the heat of fusion of this rock then warms the air.
 In a body of 50 km radius with 65 nodes, this part is 0.12 % of the heat of the $^{26}$Al decay until 2.5 Myr.
-It lowers the mean temperature of the body by 0.1 K at 2.2 Myr, by 1.0 K at 2.5 Myr and by at most 1.6 K up to 2.77 Myr.
-It changes the peak temperature by at most 0.2 K.
+The comparison run omits the enthalpy balance only in cells with both rock and air.
+With the balance, the mean temperature is about 0.1 K lower at 2.2 Myr and 1.0 K lower at 2.5 Myr.
+In 3 pairs of runs to 2.5 Myr, the peak temperatures differ by up to 0.21 K.
+In 1 pair that runs to 2.77 Myr, the largest difference in mean temperature is 1.62 K.
 With `thermodynamics.surface_temperature = :fixed`, a cell at the surface holds the heat of its rock only.
 The relaxation then moves heat between the markers and the cells with the fixed temperature, and the solve does not count this heat.
-In the test with warm rock beside a surface at 170 K, it is up to 2.4 % of the exchanged heat in 1 step.
+In the plane test with warm rock beside a surface at 170 K, this difference reaches 2.4 % of the exchanged heat in 1 step.
+In a sphere the difference reaches 3.5 %, which also includes the effect of the weights in the relaxation.
 
 **Where this is checked.** `test/test_ice_melting_heat.jl` and [Ice, Hydration & Dehydration](../validation/ice_hydration.md#Melting-front-and-heat-balance-of-rock-with-pore-ice).
 
