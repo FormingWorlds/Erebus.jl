@@ -389,8 +389,6 @@ function _give_ice_heat_to_markers!(
 
     h = zeros(marknum)
     h_floor = zeros(marknum)
-    # `sum` adds an array in pairs, so its rounding error does not grow with the marker number
-    heat() = sum(m -> capacity(m) * h[m], rock)
     exchanged = 0.0
     @inbounds for m in rock
         i, j, w = p_node_weights(core, m, coords)
@@ -410,7 +408,7 @@ function _give_ice_heat_to_markers!(
         h_floor[m] = min(h_relaxed, enthalpy(m, minimum(T2)))
         exchanged += capacity(m) * abs(h[m] - enthalpy(m, tkm_start[m]))
     end
-    heat_before = heat()
+    heat_solve = map(m -> capacity(m) * h[m], rock)
     heat_lost = 0.0
     if any(m -> h[m] < h_floor[m], rock)
         scratch = ntuple(_ -> zero(g.tk1), 3)
@@ -432,9 +430,11 @@ function _give_ice_heat_to_markers!(
             fixed=fixed,
         ).heat_lost
     end
+    # More than the rounding of a marker temperature [K], which can cross a limit of the range
+    dT_round = 1.0e-11
+    lower = ice.range.tmfluidphase - dT_round
+    upper = ice.range.tmfluidphase + ice.range.dT_ice + dT_round
     rounding = 0.0
-    lower = ice.range.tmfluidphase
-    upper = lower + ice.range.dT_ice
     @inbounds for m in rock
         i, j, w = p_node_weights(core, m, coords)
         dT = dot4(grid_vector(i, j, g.DT), w)
@@ -447,12 +447,12 @@ function _give_ice_heat_to_markers!(
         end
         T = core.tkm[m] + dT
         h[m] = enthalpy(m, T)
-        # A temperature just inside the melting range can round to either endpoint.
-        in_range = lower <= T <= upper || lower <= tkm_start[m] <= upper
-        slope = in_range ? T_latent(m) / ice.range.dT_ice : 0.0
-        rounding += capacity(m) * (1.0 + slope) * 1.0e-11
+        slope = lower <= T <= upper ? T_latent(m) / ice.range.dT_ice : 0.0
+        rounding += capacity(m) * (1.0 + slope) * dT_round
     end
-    _check_ice_heat_change(heat() - heat_before - heat_lost, exchanged, rounding)
+    # The changes of the markers round less than the difference of 2 sums over all markers
+    change = sum(((m, heat),) -> capacity(m) * h[m] - heat, zip(rock, heat_solve))
+    _check_ice_heat_change(change - heat_lost, exchanged, rounding)
     return heat_lost
 end
 

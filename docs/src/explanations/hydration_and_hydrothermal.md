@@ -95,8 +95,8 @@ $$H_\mathrm{exch} = \sum_m w_m (\rho c_p)_m \left|h_m^\mathrm{before} - h_m^\mat
 
 The enthalpy $h_m^\mathrm{start}$ belongs to the temperature of the marker at the start of the step, and $h_m^\mathrm{before}$ holds the change of the solve.
 The second term allows for rounding, with $\delta T = 10^{-11}\;\text{K}$.
-The factor $s_m = \Theta_m/\Delta T_\mathrm{ice}$ accounts for the heat of fusion if the marker starts or ends in the melting range.
-Both endpoints count because a temperature just inside the range can round to either endpoint.
+The factor $s_m = \Theta_m/\Delta T_\mathrm{ice}$ accounts for the heat of fusion if the marker ends the step in the melting range or within $\delta T$ of its 2 limits.
+Rounding can move a temperature at a limit into the range, where a small change of the temperature holds much more heat.
 Otherwise $s_m = 0$.
 
 This limit still hides a small loss.
