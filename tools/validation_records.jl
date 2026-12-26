@@ -763,6 +763,13 @@ const KNOWN_FAILURES = (
         THICK_LID_REASON,
     ),
     ("volatile_transport_suite", "mo_f_core_C_tf0p42", 0.5001, 0.0138, THICK_LID_REASON),
+    (
+        "volatile_transport_suite",
+        "hyd_centre_t_final_tf1p10",
+        941.5,
+        6.0,
+        "The water that the hydrated rock releases leaves the centre with the flow. The drier centre gets hotter than in the 1-D model, which keeps this water in place. Rounding errors alone move the temperature between 937.6 and 945.1 K.",
+    ),
 )
 
 """

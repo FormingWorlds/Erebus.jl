@@ -572,7 +572,12 @@ function simulation_loop(
                         ws;
                         DHP_pyro=DHP_pyro,
                         dt_step_initial=dt_step_initial,
-                        will_save_snapshot=_will_save_snapshot_this_step(timestep, cfg),
+                        will_save_snapshot=_will_save_snapshot_this_step(
+                            timestep,
+                            cfg;
+                            t_start=state.timesum,
+                            t_end=state.timesum + dt_step_initial,
+                        ),
                     )
                     dt_next = res.dt_next
                     dt_reduced_by_maxDT = dt_reduced_by_maxDT || res.dt_reduced_by_maxDT
@@ -636,7 +641,7 @@ function simulation_loop(
                 _replenish_and_telescope_step!(state, coords_ref, cfg, ws, random_markers)
 
                 # Time progression
-                state.timesum += state.dt
+                t_start, state.timesum = state.timesum, state.timesum + state.dt
 
                 # Stage 10: Diagnostics & Output
                 advance_step_diagnostics!(
@@ -653,6 +658,7 @@ function simulation_loop(
                     dt_next=dt_next,
                     timestep_begin=timestep_begin,
                     progress_bar=p,
+                    t_start=t_start,
                 )
 
                 if dt_reduced_by_maxDT
@@ -660,9 +666,7 @@ function simulation_loop(
                 end
             end
 
-            if state.timesum > cfg.time.endtime * cfg.time.yearlength
-                break
-            end
+            _is_last_step(timestep, state.timesum, cfg) && break
         end
     finally
         _finalize_simulation_loop!(ws, telemetry_io)

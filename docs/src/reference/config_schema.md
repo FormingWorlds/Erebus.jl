@@ -219,10 +219,14 @@ Grid resolution and domain dimensions are configured per simulation run and cons
 | `restart_from` | `String` | `""` | - | Checkpoint JLD2 file path to resume simulation from | File path or empty string |
 | `mode` | `Symbol` | `:snapshots` | - | Output storage mode | `:snapshots`, `:telemetry`, `:both` |
 | `telemetrystep` | `Int` | `1` | - | Step cadence for telemetry record streaming | $\ge 1$ |
-| `telemetry_file` | `String` | `"telemetry.csv"` | - | Filename for telemetry log output | Non-empty string |
-| `save_final` | `Bool` | `true` | - | Save final state checkpoint at simulation termination | `true` / `false` |
+| `telemetry_file` | `String` | `"telemetry.csv"` | - | Filename for telemetry log output | Non-empty string; not `body.csv` or `profile.csv` in any folder |
+| `save_final` | `Bool` | `true` | - | Save a checkpoint at step `time.n_steps` with `mode = "telemetry"`; a run with `snapshot_times` always saves its last state | `true` / `false` |
 | `track_water_rock_ratio` | `Bool` | `false` | - | Accumulate per-marker cumulative fluid-to-solid mass-flux length `WR_flux_m` [m] for liquid porous rock markers | `true` / `false` |
 | `transfer_log_mode` | `Symbol` | `:summary` | - | Granularity of `state.transfers` volatile transfer log: step-aggregated totals (`:summary`), per-marker records (`:full`), or disabled (`:none`) | `:summary`, `:full`, `:none` |
+| `body_diagnostics` | `Bool` | `false` | - | Write `body.csv` (sums over the body) and `profile.csv` (radial shells) every `telemetrystep` steps and for the last step of the run, in every `mode` | `true` / `false` |
+| `profile_shells` | `Int` | `20` | - | Number of radial shells of equal width in `profile.csv` | $\ge 1$ |
+| `track_hydration_temperature` | `Bool` | `false` | - | Record on each rock marker the highest temperature and the temperature at which its bound water formed | `true` / `false` |
+| `snapshot_times` | `Vector{Float64}` | `[]` | yr | Times since the formation of CAIs at which a snapshot is saved in addition to `savematstep`: the first state at or after each time, and the last state of the run, also with `save_final = false`; times up to `time.start_time` give none | All finite and $> 0$; needs `mode` `:snapshots` or `:both` |
 
 ---
 
@@ -421,7 +425,7 @@ Parameters controlling multi-species volatile solubility in silicate melt and pr
 | `initial_nitrogen_ppm` | `Float64` | `50.0` | ppm | Initial dissolved nitrogen concentration in solid silicate matrix | $\ge 0$ |
 | `initial_sulfur_ppm` | `Float64` | `1000.0` | ppm | Initial sulfur concentration in solid silicate matrix | $\ge 0$ |
 | `carbon_active` | `Bool` | `false` | - | Enable carbon species solubility ($\text{CO}, \text{CH}_4, \text{CO}_2$) | `true` / `false` |
-| `co_law` | `Symbol` | `:armstrong2015` | - | Carbon monoxide solubility law (`:armstrong2015`, `:yoshioka2019_morb`) | valid symbol |
+| `co_law` | `Symbol` | `:armstrong2015` | - | Carbon monoxide solubility law (`:armstrong2015`, `:yoshioka2019_morb`); both fits give the mass of dissolved carbon, converted to ppm of $\text{CO}$ | valid symbol |
 | `ch4_law` | `Symbol` | `:ardia2013` | - | Methane solubility law (`:ardia2013`) | valid symbol |
 | `co2_law` | `Symbol` | `:dixon1995` | - | Carbon dioxide carbonate solubility law (`:dixon1995`) | valid symbol |
 | `graphite_saturation` | `Bool` | `true` | - | Enforce graphite saturation ceiling on carbon fugacities | `true` / `false` |

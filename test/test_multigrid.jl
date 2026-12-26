@@ -2,6 +2,7 @@
 
 using Test
 using LinearAlgebra
+using Random
 using Erebus
 
 @testset "Geometric Multigrid (GMG) Solvers and Preconditioners" begin
@@ -145,8 +146,9 @@ using Erebus
         @test ef_cov_mat[4, 5, 5] > 0.0
 
         # 3. Exact adjointness: <R u, v>_c == 1/4 <u, P v>_f for arbitrary vectors across full domain
-        u_f = randn(lvl1.Ny1 * lvl1.Nx1 * 4)
-        v_c = randn(lvl2.Ny1 * lvl2.Nx1 * 4)
+        rng = MersenneTwister(42)
+        u_f = randn(rng, lvl1.Ny1 * lvl1.Nx1 * 4)
+        v_c = randn(rng, lvl2.Ny1 * lvl2.Nx1 * 4)
 
         Ru = zeros(lvl2.Ny1 * lvl2.Nx1 * 4)
         restrict_4var!(Ru, u_f, lvl2.Ny, lvl2.Nx, lvl1.Ny, lvl1.Nx)
@@ -156,7 +158,8 @@ using Erebus
 
         dot_c = dot(Ru, v_c)
         dot_f = 0.25 * dot(u_f, Pv)
-        @test isapprox(dot_c, dot_f; rtol=1e-12, atol=1e-14)
+        # The sums can lie close to 0, so the limit scales with their upper bound
+        @test isapprox(dot_c, dot_f; rtol=0, atol=1e-14 * norm(Ru) * norm(v_c))
     end
 
     @testset "Damped Jacobi and Red-Black Smoothing" begin
@@ -212,7 +215,8 @@ using Erebus
         lvl1 = hierarchy.levels[1]
 
         # 1. Velocity V-Cycle attenuation
-        bv = randn(2 * lvl1.Ny1 * lvl1.Nx1)
+        rng = MersenneTwister(42)
+        bv = randn(rng, 2 * lvl1.Ny1 * lvl1.Nx1)
         bv_mat = reshape(bv, (2, lvl1.Ny1, lvl1.Nx1))
         for j in 1:lvl1.Nx1, i in 1:lvl1.Ny1
             if Erebus.is_boundary_vx(i, j, lvl1.Ny, lvl1.Nx, lvl1.Ny1, lvl1.Nx1)
@@ -266,7 +270,7 @@ using Erebus
         @test rf_v_rb < r0_v
 
         # 2. Darcy Fluid Pressure V-Cycle attenuation
-        bpf = randn(lvl1.Ny1 * lvl1.Nx1)
+        bpf = randn(rng, lvl1.Ny1 * lvl1.Nx1)
         bpf_mat = reshape(bpf, (lvl1.Ny1, lvl1.Nx1))
         for j in 1:lvl1.Nx1, i in 1:lvl1.Ny1
             if Erebus.is_boundary_p(i, j, lvl1.Ny, lvl1.Nx, lvl1.Ny1, lvl1.Nx1)
@@ -296,10 +300,11 @@ using Erebus
     @testset "MultigridPreconditioner Interface" begin
         hierarchy = build_staggered_multigrid_hierarchy(op_fine; max_levels=2)
 
+        rng = MersenneTwister(42)
         for sm in (:damped_jacobi, :redblack_gauss_seidel)
             P_mg = MultigridPreconditioner(hierarchy, 2, 2, 0.67, sm)
 
-            v_test = randn(op_fine.Ny1 * op_fine.Nx1 * 4)
+            v_test = randn(rng, op_fine.Ny1 * op_fine.Nx1 * 4)
             y_test = zeros(length(v_test))
 
             LinearAlgebra.ldiv!(y_test, P_mg, v_test)

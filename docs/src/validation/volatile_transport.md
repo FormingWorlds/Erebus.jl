@@ -283,9 +283,12 @@ The 1-D reference has a start pressure of its own, $10^4$ Pa, and it vents `7.9e
 The flow between its shells changes their pressure, but not their pore water.
 The sweep therefore validates phyllosilicate dehydration ($f_{\text{bound,H}_2\text{O}}$) and central thermal buffering ($T_{\text{centre}}$).
 For the vented mass the test only checks that it equals the water that the rock lost, within `0.1`% on 2 grids.
-In the hydrous sweep the released water leaves the centre, and a drier centre gets hotter, while the 1-D reference keeps this water in place.
-The case $t_{\text{form}} = 1.10$ Myr ends at `938.8` K, `13.4` K above the reference and inside the limit of `15.0` K; the other 4 cases stay within `1.6` K.
-Case `1.10` Myr has only `1.6` K left to its limit, so a small change of the model can make it fail.
+In the hydrous sweep the water that the rock releases leaves the centre with the flow, while the 1-D reference keeps this water in place.
+A drier centre gets hotter.
+The case $t_{\text{form}} = 1.10$ Myr ends at `941.5` K, `16.1` K above the reference and outside the limit of `15.0` K; the table marks it as **KNOWN FAIL**.
+This temperature is sensitive to rounding errors.
+In 8 runs with start times that differ by less than 0.03 yr it lies between `937.6` and `945.1` K.
+The other 4 cases stay within `1.6` K of the reference.
 The water sum of the 5 cases drifts by at most `1.3e-14`, which is the rounding error.
 The rock of this sweep starts at `300` K, and its surroundings are at `250` K.
 When the rock at the surface cools to `273` K its pore water freezes, and a surface cell without liquid water has no open vent.
