@@ -639,7 +639,7 @@ const IC_SUITE_RECORD = normpath(
             a in comm_raw["attributed_differences"] if startswith(String(a["id"]), "D-9_")
         )
         @test isapprox(Float64(d9_attr["comparison_value"]), 0.6548; atol=5.0e-4)
-        @test isapprox(Float64(d9_attr["difference"]), -0.5346; atol=5.0e-4)
+        @test isapprox(Float64(d9_attr["difference"]), -0.5072; atol=5.0e-4)
 
         assets_dir = normpath(joinpath(@__DIR__, "..", "docs", "src", "assets"))
         for svg_name in (

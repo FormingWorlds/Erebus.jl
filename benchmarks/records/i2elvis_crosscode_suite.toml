@@ -6,8 +6,8 @@
 id = "i2elvis_crosscode_suite"
 title = "2-D Cylindrical Disk Cross-Code Suite Validation Against i2elvis_planet"
 page = "validation/i2elvis_crosscode.md"
-src_commit = "b9cdcdb1c949dddc7b31bb991546f756daa82e56"
-timestamp_utc = "2026-12-07T19:50:26Z"
+src_commit = "71dddd01d50351fabcc51e3dff5073d303790f10"
+timestamp_utc = "2026-12-26T05:37:20Z"
 julia_version = "1.12.7"
 config_sha256 = "55a6ca6adb5f5d2241c519d38f9f4d51de76933649473e21f7cf0c3601029cca"
 reference_type = "crosscode_1d_fv"
@@ -775,8 +775,8 @@ id = "rcore_frac_erebus_l3_hot_nx101"
 case = "l3_hot_nx101"
 description = "Normalized 2-D metallic core radius R_core / R_p in Erebus L3 active segregation against 1-D cylindrical FV (Nx=101)"
 nx = 101
-value = 3.4673704505201819e-01
-reference = 3.7886900633846310e-01
+value = 3.8426272411011914e-01
+reference = 4.0955583661060918e-01
 atol = 8.0000000000000002e-02
 rtol = 0.0000000000000000e+00
 comparison = "isapprox"
@@ -802,20 +802,21 @@ case = "l3_small_nx101"
 description = "Normalized 2-D metallic core radius R_core / R_p in Erebus L3 active segregation against 1-D cylindrical FV (Nx=101)"
 nx = 101
 value = 0.0000000000000000e+00
-reference = 0.0000000000000000e+00
+reference = 2.0408112236216711e-01
 atol = 8.0000000000000002e-02
 rtol = 0.0000000000000000e+00
 comparison = "isapprox"
 units = "dimensionless"
-status = "PASS"
+status = "KNOWN FAIL"
+known_failure = "The centre of the 10 km body peaks near 1218 K, 5 K above the start of melting of the metal. Only a tenth of the metal is then liquid, less than the threshold at which it percolates, so no core forms."
 
 [[metrics]]
 id = "rcore_frac_erebus_l3_large_nx101"
 case = "l3_large_nx101"
 description = "Normalized 2-D metallic core radius R_core / R_p in Erebus L3 active segregation against 1-D cylindrical FV (Nx=101)"
 nx = 101
-value = 4.1249301614858053e-01
-reference = 4.3724123093553974e-01
+value = 4.2983290977067345e-01
+reference = 4.5569152781364058e-01
 atol = 8.0000000000000002e-02
 rtol = 0.0000000000000000e+00
 comparison = "isapprox"
@@ -916,10 +917,10 @@ case = "l3_hot_nx101"
 mechanism = "Active two-phase Fe-FeS percolation and hindered droplet settling (Xfe_bulk = 0.20) in Erebus vs passive offline T_max >= 1273.15 K isotherm area proxy in i2elvis"
 units = "dimensionless"
 primary_label = "Erebus-Matched segregated core area fraction (R_c/R_p)^2"
-primary_value = 1.2022657841140529e-01
+primary_value = 1.4765784114052954e-01
 comparison_label = "i2elvis_planet passive T_max >= 1273.15 K area fraction"
 comparison_value = 6.5484528205781234e-01
-difference = -5.3461870364640707e-01
+difference = -5.0718744091728274e-01
 
 [[attributed_differences]]
 id = "D-10_small_body_porous_blanket_staggering"

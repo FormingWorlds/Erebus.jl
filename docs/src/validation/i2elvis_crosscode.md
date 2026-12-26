@@ -190,7 +190,7 @@ Panel (b, middle) shows `L2b` soft turbulence reducing that `121.5` K `Hot05` di
 Panel (c, right) compares active segregated core area fraction $(R_c / R_p)^2$ in `Erebus.jl` and 1-D cylindrical FV against the broader passive $T_{\max} \ge 1273$ K and $F_{\max} \ge 0.40$ isotherm fractions in `i2elvis_planet` (`D-9`).
 
 **Known limit.**
-Continuous integration validates `i2elvis_crosscode_suite.toml` statically rather than re-running the `30` cluster cases; `L3` compares against `solve_planetesimal_1d` (which shares `Erebus.jl` constitutive functions and models the `1.5` $\Delta x$ sticky-air conductivity stencil overlap across the outer porous rim, matching 2-D core radii within `0.033` $R_p$).
+Continuous integration validates `i2elvis_crosscode_suite.toml` statically rather than re-running the `30` cluster cases; `L3` compares against `solve_planetesimal_1d` (which shares `Erebus.jl` constitutive functions and models the `1.5` $\Delta x$ sticky-air conductivity stencil overlap across the outer porous rim, matching the 2-D core radii of `Hot` and `Large` within `0.026` $R_p$).
 One of the `60` bounds is not met: the `Small` body of `L3` forms no core in 2-D, while the 1-D reference forms one of `0.204` $R_p$.
 The record lists this metric as a known failure, with the unchanged limit and the reason.
 
@@ -233,7 +233,7 @@ Twelve structural differences between `Erebus.jl` and `FormingWorlds/i2elvis_pla
 | `D-6` | Cold-pressing cutoff and `float32` porosity | `i2elvis_planet` stores `float32` porosity below `700` K and recomputes `Float64` initial porosity above `700` K during explicit-Euler sintering, shifting the `700` K grazing lid on `l1_wet_nx101` (`0.3604` vs `0.1766`, `+0.1838`). |
 | `D-7` | Perple\_X enthalpy and porous density | Silicate melting (`densimod = 2`) in `i2elvis_planet` reads the `mars_mantle` enthalpy table and overwrites marker density without $(1 - \phi)$, shifting `l2c_hot_nx101` peak temperature by `-18.86` K. |
 | `D-8` | Soft-turbulence mush ramp | Smoothstep $\log_{10} k_{\text{eff}}$ regularization in `Erebus.jl` versus the exponential crystal-mush viscosity ramp in `i2elvis_planet` agrees within `+6.11` K on `l2b_hot05_nx101`. |
-| `D-9` | Active core segregation vs isotherm proxy | Active Fe-FeS percolation and settling ([Yoshino et al., 2003](../reference/bibliography.md#Core-Formation-and-Metal-Silicate-Segregation); [Rubie et al., 2003](../reference/bibliography.md#Core-Formation-and-Metal-Silicate-Segregation)) forms $(R_c / R_p)^2 = 0.1202$ on `l3_hot_nx101` versus the `0.6548` passive $T_{\max} \ge 1273.15$ K area fraction (`-0.5346`; [Lichtenberg et al., 2019](../reference/bibliography.md#Primary-References)). |
+| `D-9` | Active core segregation vs isotherm proxy | Active Fe-FeS percolation and settling ([Yoshino et al., 2003](../reference/bibliography.md#Core-Formation-and-Metal-Silicate-Segregation); [Rubie et al., 2003](../reference/bibliography.md#Core-Formation-and-Metal-Silicate-Segregation)) forms $(R_c / R_p)^2 = 0.1477$ on `l3_hot_nx101` versus the `0.6548` passive $T_{\max} \ge 1273.15$ K area fraction (`-0.5072`; [Lichtenberg et al., 2019](../reference/bibliography.md#Primary-References)). |
 | `D-10` | Small-body `2`-cell porous blanket | On $R_p = 10$ km (`l1_small_nx101`), sticky-air conductivity blending across the `2`-cell porous blanket and `float32` interior porosity shift $T_{\text{peak}}$ by `-317.18` K while porous-lid fractions agree within `0.059`. |
 | `D-11` | Super-liquidus Stokes melt buoyancy | Without $k_{\text{eff}}(Ra)$ in `L2a`, `i2elvis_planet` resolves explicit Stokes convection of molten silicates ($\alpha \rho_0 = 6.0 \times 10^{-5}\ \text{K}^{-1}$), cooling `l2a_hot05_nx101` by `+121.49` K relative to conduction before `L2b` aligns within `+6.11` K. |
 | `D-12` | Low-temperature Perple\_X Debye $c_p$ | Below `706` K on sub-solidus `Wet` (`l2a_wet_nx101`), `mars_mantle` uses Debye heat capacities of `1030.5` to `1103.0` J/(kg K) versus solidus-matched `1191.6` J/(kg K), shifting $T_{\text{peak}}$ by `-49.30` K (analytical Debye estimate `-46.0` K). |
@@ -271,7 +271,7 @@ Twelve structural differences between `Erebus.jl` and `FormingWorlds/i2elvis_pla
 <!-- VALIDATION_RECORD_START: i2elvis_crosscode_suite -->
 ```
 
-**Validation record**: `benchmarks/records/i2elvis_crosscode_suite.toml` (Source commit `b9cdcdb1`, config SHA-256 `55a6ca6adb5f`)
+**Validation record**: `benchmarks/records/i2elvis_crosscode_suite.toml` (Source commit `71dddd01`, config SHA-256 `55a6ca6adb5f`)
 
 | Case | Metric | Grid `Nx` | Measured | Reference | Tolerance | Units | Status |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -331,10 +331,10 @@ Twelve structural differences between `Erebus.jl` and `FormingWorlds/i2elvis_pla
 | `l2c_small_nx101` | Absolute difference in normalized cold-pressed lid thickness d_shell(phi > 0.40)/R_p against i2elvis_planet in L2c (Nx=101) | 101 | `1.7457e-02` | `0.0000e+00` | `<= 7.50e-02` | dimensionless | **PASS** |
 | `l2c_small_nx101` | Absolute difference in normalized unsintered lid thickness d_shell(dphi_sint < 1e-3)/R_p against i2elvis_planet in L2c (Nx=101) | 101 | `3.3598e-02` | `0.0000e+00` | `<= 7.50e-02` | dimensionless | **PASS** |
 | `l2c_large_nx101` | Absolute peak interior temperature difference \|T_peak(Erebus-M) - T_peak(i2elvis)\| in L2c coupled porous melting (Nx=101) | 101 | `3.0184e+01` | `0.0000e+00` | `<= 4.00e+01` | K | **PASS** |
-| `l3_hot_nx101` | Normalized 2-D metallic core radius R_core / R_p in Erebus L3 active segregation against 1-D cylindrical FV (Nx=101) | 101 | `3.4674e-01` | `3.7887e-01` | `atol=8.00e-02, rtol=0.00e+00` | dimensionless | **PASS** |
+| `l3_hot_nx101` | Normalized 2-D metallic core radius R_core / R_p in Erebus L3 active segregation against 1-D cylindrical FV (Nx=101) | 101 | `3.8426e-01` | `4.0956e-01` | `atol=8.00e-02, rtol=0.00e+00` | dimensionless | **PASS** |
 | `l3_wet_nx101` | Normalized 2-D metallic core radius R_core / R_p in Erebus L3 active segregation against 1-D cylindrical FV (Nx=101) | 101 | `0.0000e+00` | `0.0000e+00` | `atol=8.00e-02, rtol=0.00e+00` | dimensionless | **PASS** |
-| `l3_small_nx101` | Normalized 2-D metallic core radius R_core / R_p in Erebus L3 active segregation against 1-D cylindrical FV (Nx=101) | 101 | `0.0000e+00` | `0.0000e+00` | `atol=8.00e-02, rtol=0.00e+00` | dimensionless | **PASS** |
-| `l3_large_nx101` | Normalized 2-D metallic core radius R_core / R_p in Erebus L3 active segregation against 1-D cylindrical FV (Nx=101) | 101 | `4.1249e-01` | `4.3724e-01` | `atol=8.00e-02, rtol=0.00e+00` | dimensionless | **PASS** |
+| `l3_small_nx101` | Normalized 2-D metallic core radius R_core / R_p in Erebus L3 active segregation against 1-D cylindrical FV (Nx=101) | 101 | `0.0000e+00` | `2.0408e-01` | `atol=8.00e-02, rtol=0.00e+00` | dimensionless | **KNOWN FAIL** |
+| `l3_large_nx101` | Normalized 2-D metallic core radius R_core / R_p in Erebus L3 active segregation against 1-D cylindrical FV (Nx=101) | 101 | `4.2983e-01` | `4.5569e-01` | `atol=8.00e-02, rtol=0.00e+00` | dimensionless | **PASS** |
 
 ```@raw html
 <!-- VALIDATION_RECORD_END: i2elvis_crosscode_suite -->

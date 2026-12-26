@@ -2397,7 +2397,7 @@ test_name = "test_validation_i2elvis_crosscode.jl"
 
 [[entry]]
 page = "validation/i2elvis_crosscode.md"
-number = "-0.5346"
+number = "-0.5072"
 test_name = "test_validation_i2elvis_crosscode.jl"
 
 [[entry]]
