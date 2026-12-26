@@ -386,12 +386,6 @@ In 2-D `vent_and_degas`, magma-ocean degassing calls `solve_magma_ocean_volatile
 <!-- VALIDATION_RECORD_END: volatile_transport -->
 ```
 
-!!! warning "The stored values of the hydrous sweep differ from the present code"
-    The final central temperature of the case `hyd_tf1p10` is `925.85` K in the record.
-    The present code gives `938.8` K, which is still inside the limit of `15.0` K around the reference.
-    The check of the record reads the stored values only; `scripts/run_validation_volatile_transport.jl` runs the cases again.
-    The known limit of the formation-time sweeps on this page explains the difference.
-
 ```@raw html
 <!-- VALIDATION_RECORD_START: volatile_transport_suite -->
 ```
