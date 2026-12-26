@@ -178,7 +178,7 @@ using Erebus.Physics
         @test !v_default.active
         @test isapprox(v_default.fO2_delta_IW, -1.0; rtol=1e-12)
         @test isapprox(v_default.water_solubility_coeff, 0.40; rtol=1e-12)
-        @test isapprox(v_default.nitrogen_henry_coeff, 0.40; rtol=1e-12)
+        @test isapprox(v_default.nitrogen_henry_coeff, 0.0603; rtol=1e-12)
 
         # Valid config
         quick_toml = joinpath(@__DIR__, "..", "configs", "test_quick.toml")

@@ -191,7 +191,7 @@ include("test_helpers.jl")
         m_melt_C_calc = M_melt * w_C
 
         S_N = Erebus.compute_nitrogen_solubility_melt(
-            sol1.p_i[:N2], 0.0; Kh=0.40, C_nitride=1.0e-3
+            sol1.p_i[:N2], 0.0; Kh=0.0603, C_nitride=6.65e-7
         )
         m_melt_N_calc = M_melt * (S_N.total_ppm * 1.0e-6)
 

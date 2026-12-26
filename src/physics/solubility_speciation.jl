@@ -130,20 +130,24 @@ Compute equilibrium nitrogen solubility in silicate melt under reducing conditio
 $(SIGNATURES)
 
 Partitions nitrogen into physical molecular dissolution (N2) and chemical nitride dissolution (N³⁻)
-following Libourel et al. (2003) and Boulliung et al. (2020):
+following Eq. 23 of Libourel et al. (2003):
     w_phys = Kh * f_N2  [ppm]
     w_chem = (C_nitride * 10^4) * sqrt(f_N2) * 10^(-0.75 * ΔIW)  [ppm]
     w_total = w_phys + w_chem  [ppm]
 
-This parameterization is isothermal at reference magmatic temperature (~1673 K).
+The coefficients hold for basalt melt at 1673 to 1698 K, the range of the experiments, and
+the function has no temperature dependence. Eq. 23 gives 0.0611 ppm / atm and
+5.97e-10 fO2^(-3/4) ppm / atm^0.5; log10 fO2 = -9.4 at their IW buffer (1698 K) and
+1 atm = 1.01325 bar give the 2 defaults below. The law holds above ΔIW of about -7: TiN
+precipitates from a more reduced melt, which then holds less nitrogen than the law gives.
 
 # Arguments
 - `P_Pa`: Pore fluid pressure [Pa]
 - `delta_IW`: Oxygen fugacity offset relative to IW buffer [log10 units] (default: 0.0)
 
 # Keyword Arguments
-- `Kh`: Henry law coefficient for molecular N2 [ppm / bar] (default: 0.40)
-- `C_nitride`: Chemical nitride capacity [wt% / bar^0.5] (default: 1.0e-3)
+- `Kh`: Henry law coefficient for molecular N2 [ppm / bar] (default: 0.0603)
+- `C_nitride`: Chemical nitride capacity [wt% / bar^0.5] (default: 6.65e-7)
 
 # Notes
 The default `delta_IW = 0.0` corresponds to the neutral iron-wüstite buffer. Planetesimal interiors are typically more reduced, for example `delta_IW = -1.0` in `VolatilesConfig`.
@@ -152,7 +156,7 @@ The default `delta_IW = 0.0` corresponds to the neutral iron-wüstite buffer. Pl
 - `NamedTuple`: `(; total_ppm, physical_ppm, chemical_ppm)`
 """
 function compute_nitrogen_solubility_melt(
-    P_Pa::Real, delta_IW::Real; Kh::Real=0.40, C_nitride::Real=1.0e-3
+    P_Pa::Real, delta_IW::Real; Kh::Real=0.0603, C_nitride::Real=6.65e-7
 )::@NamedTuple{total_ppm::Float64, physical_ppm::Float64, chemical_ppm::Float64}
     P_val = Float64(P_Pa)
     if !isfinite(P_val)
@@ -188,7 +192,7 @@ function compute_nitrogen_solubility_melt(
 end
 
 function compute_nitrogen_solubility_melt(
-    P_Pa::Real; delta_IW::Real=0.0, Kh::Real=0.40, C_nitride::Real=1.0e-3
+    P_Pa::Real; delta_IW::Real=0.0, Kh::Real=0.0603, C_nitride::Real=6.65e-7
 )::@NamedTuple{total_ppm::Float64, physical_ppm::Float64, chemical_ppm::Float64}
     return compute_nitrogen_solubility_melt(P_Pa, delta_IW; Kh=Kh, C_nitride=C_nitride)
 end
@@ -1024,8 +1028,8 @@ retention floor, preventing unphysical total dehydration or decarbonation.
 - `ch4_law`: Methane solubility law (default: `:ardia2013`)
 - `co2_law`: Carbon dioxide solubility law (default: `:dixon1995`)
 - `nitrogen_law`: Nitrogen solubility law (default: `:dasgupta2022`)
-- `nitrogen_henry`: Nitrogen Henry coefficient (default: 0.40)
-- `nitrogen_nitride`: Nitrogen nitride capacity (default: 1.0e-3)
+- `nitrogen_henry`: Nitrogen Henry coefficient (default: 0.0603)
+- `nitrogen_nitride`: Nitrogen nitride capacity (default: 6.65e-7)
 - `sulfur_active`: Whether sulfur solubility is modeled (default: false)
 - `sulfide_law`: Sulfide solubility law (default: `:boulliung2023`)
 - `graphite_saturation`: Whether carbon is capped at graphite saturation (default: true)
@@ -1061,8 +1065,8 @@ function compute_volatile_exsolution(
     ch4_law::Symbol=:ardia2013,
     co2_law::Symbol=:dixon1995,
     nitrogen_law::Symbol=:dasgupta2022,
-    nitrogen_henry::Real=0.40,
-    nitrogen_nitride::Real=1.0e-3,
+    nitrogen_henry::Real=0.0603,
+    nitrogen_nitride::Real=6.65e-7,
     sulfur_active::Bool=false,
     sulfide_law::Symbol=:boulliung2023,
     graphite_saturation::Bool=true,

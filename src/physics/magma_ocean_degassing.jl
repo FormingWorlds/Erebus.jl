@@ -111,8 +111,8 @@ and the overlying atmosphere:
 - `ch4_law`: CH4 solubility formulation (default: `:ardia2013`).
 - `co2_law`: CO2 solubility formulation (default: `:dixon1995`).
 - `sulfide_law`: Sulfide solubility formulation (default: `:boulliung2023`).
-- `nitrogen_henry`: Physical N2 Henry coefficient [ppm / bar] (default: 0.40).
-- `nitrogen_nitride`: Chemical nitride capacity [wt% / bar^0.5] (default: 1.0e-3).
+- `nitrogen_henry`: Physical N2 Henry coefficient [ppm / bar] (default: 0.0603).
+- `nitrogen_nitride`: Chemical nitride capacity [wt% / bar^0.5] (default: 6.65e-7).
 - `graphite_saturation`: Whether to cap carbon fugacities at graphite saturation (default: true).
 - `max_newton_iter`: Maximum Newton iterations before Picard fallback (default: 100).
 - `max_picard_iter`: Maximum Picard iterations before throwing ConvergenceError (default: 500).
@@ -161,8 +161,8 @@ function solve_magma_ocean_volatile_partitioning(
     co2_law::Symbol=:dixon1995,
     sulfide_law::Symbol=:boulliung2023,
     nitrogen_law::Symbol=:libourel2003,
-    nitrogen_henry::Real=0.40,
-    nitrogen_nitride::Real=1.0e-3,
+    nitrogen_henry::Real=0.0603,
+    nitrogen_nitride::Real=6.65e-7,
     graphite_saturation::Bool=true,
     max_newton_iter::Int=100,
     max_picard_iter::Int=500,
