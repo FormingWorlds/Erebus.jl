@@ -2230,7 +2230,7 @@ function metric_limit(id::AbstractString)
     (startswith(id, "centre_tfinal_") || startswith(id, "arr_centre_tfinal_")) &&
         return _lim(_pair(CENTRE_TFINAL_ATOL_NX65, CENTRE_TFINAL_ATOL_NX129))
     (startswith(id, "tc_rel_l2_") || startswith(id, "arr_tc_rel_l2_")) &&
-        return _lim(_pair(TC_REL_L2_LIMIT, TC_REL_L2_LIMIT), "le_atol")
+        return _lim(_pair(TC_REL_L2_LIMIT, 0.001), "le_atol")
     startswith(id, "ice_plateau_yr_") &&
         return _lim(_pair(ICE_PLATEAU_ATOL_YR, ICE_PLATEAU_ATOL_YR))
     startswith(id, "dehyd_plateau_yr_") &&

@@ -122,6 +122,11 @@ const IH_SUITE_RECORD = normpath(
         @test isapprox(maximum(ref_arr_1d.xw), 0.5044; atol=1.0e-4)
         @test isapprox(IHV.WATER_DRIFT_LIMIT, 2.5e-4; rtol=1.0e-14)
         @test isapprox(IHV.TC_REL_L2_LIMIT, 0.01; rtol=1.0e-14)
+        for prefix in ("tc_rel_l2_", "arr_tc_rel_l2_")
+            @test IHV.metric_passes(prefix * "nx65", 0.009, 0.0)
+            @test IHV.metric_passes(prefix * "nx129", 0.001, 0.0)
+            @test !IHV.metric_passes(prefix * "nx129", nextfloat(0.001), 0.0)
+        end
         @test isapprox(IHV.ICE_PLATEAU_ATOL_YR, 6000.0; rtol=1.0e-14)
         # A reaction jump that comes 1 step too early fails the limit of the trajectory
         for (ref, early_error) in ((ref_nom_1d, 0.0363), (ref_arr_1d, 0.0234))
@@ -247,6 +252,11 @@ const IH_SUITE_RECORD = normpath(
         @test isapprox(
             IHV.max_wet_fraction_1d(1.0e-4, xf_20, 1.0 - xf_20, 0.20), 0.50438; atol=2.0e-5
         )
+        time_yr(T) =
+            Erebus.compute_Δtreaction(T, 0.20, 2; cfg=rcfg_arr, is_hydration=true) /
+            IHV.YEARLENGTH_S
+        @test isapprox(time_yr(279.0) / 1000.0, 96.0; atol=0.5)
+        @test time_yr(320.0) < 6000.0 < time_yr(319.0)
         for (T_v, phi_v) in ((280.0, 0.35), (320.0, 0.20), (370.0, 0.05))
             dtr_1d = IHV.reaction_timescale_1d(T_v, phi_v, 2; is_hydration=true)
             dtr_er = Erebus.compute_Δtreaction(

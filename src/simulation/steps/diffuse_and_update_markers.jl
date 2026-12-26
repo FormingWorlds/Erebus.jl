@@ -402,6 +402,7 @@ function _give_ice_heat_to_markers!(
         f = melted(tkm_start[m])
         # The rule needs no heat capacity where no ice changes, as in the first step
         iszero(core.rhocptotalm[m]) &&
+            !iszero(core.phim[m]) &&
             abs(f + df - melted(core.tkm[m] + dT)) >= 1.0e-12 &&
             throw(DomainError(0.0, "rock marker $m needs a heat capacity to melt its ice"))
         h_relaxed = core.tkm[m] + (dT - dT_solve) + T_latent(m) * f
@@ -432,6 +433,8 @@ function _give_ice_heat_to_markers!(
         ).heat_lost
     end
     rounding = 0.0
+    lower = ice.range.tmfluidphase
+    upper = lower + ice.range.dT_ice
     @inbounds for m in rock
         i, j, w = p_node_weights(core, m, coords)
         dT = dot4(grid_vector(i, j, g.DT), w)
@@ -444,8 +447,9 @@ function _give_ice_heat_to_markers!(
         end
         T = core.tkm[m] + dT
         h[m] = enthalpy(m, T)
-        # In the melting range the rounding of a temperature also moves heat of fusion
-        slope = 0.0 < melted(T) < 1.0 ? T_latent(m) / ice.range.dT_ice : 0.0
+        # A temperature just inside the melting range can round to either endpoint.
+        in_range = lower <= T <= upper || lower <= tkm_start[m] <= upper
+        slope = in_range ? T_latent(m) / ice.range.dT_ice : 0.0
         rounding += capacity(m) * (1.0 + slope) * 1.0e-11
     end
     _check_ice_heat_change(heat() - heat_before - heat_lost, exchanged, rounding)
@@ -461,7 +465,7 @@ $(SIGNATURES)
 # Arguments
 
     - change: heat of the rock markers after both minus their heat before and the cooling that
-      the limit left in them [J/m^3]
+      the limit left in them [J/m^3 in a plane, J/m^2 with the spherical metric]
     - exchanged: sum of the absolute changes of the heat of the rock markers in this step
     - rounding: heat that the rounding of the marker temperatures can move, in the same unit
 
@@ -479,7 +483,7 @@ function _check_ice_heat_change(
 )::Nothing
     abs(change) <= 1.0e-10 * exchanged + rounding && return nothing
     return error(
-        "ice melting: the heat of the rock markers changed by $change J/m^3 without a source, " *
-        "in a step that exchanged $exchanged J/m^3",
+        "ice melting: the heat of the rock markers changed by $change without a source, " *
+        "in a step that exchanged $exchanged",
     )
 end

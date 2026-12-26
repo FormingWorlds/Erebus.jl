@@ -273,34 +273,6 @@ function start_box(
 end
 
 """
-    marker_nodes(core, coords, m) -> Tuple
-
-First P node and bilinear weights of a marker.
-
-# Arguments
-- `core`: Marker arrays.
-- `coords`: Grid coordinates.
-- `m`: Index of the marker.
-
-# Returns
-- `i`, `j`, `w`: Row and column of the first of the 4 nodes, and the 4 weights.
-"""
-function marker_nodes(core, co, m)
-    return Erebus.fix_weights(
-        core.xm[m],
-        core.ym[m],
-        co.xp,
-        co.yp,
-        co.dx,
-        co.dy,
-        co.jmin_p,
-        co.jmax_p,
-        co.imin_p,
-        co.imax_p,
-    )
-end
-
-"""
     take_step!(box) -> NamedTuple
 
 Advance a box by 1 time step of its configuration and balance the heat of the rock markers.
@@ -365,7 +337,7 @@ function take_step!(box)
     T0, c, phi = copy(core.tkm), weight .* core.rhocptotalm, weight .* core.phim
     C, P = zero(g.tk1), zero(g.tk1)
     for m in rock
-        i, j, w = marker_nodes(core, coords, m)
+        i, j, w = Erebus.p_node_weights(core, m, coords)
         Erebus.interpolate_add_to_grid!(i, j, w, c[m], C)
         Erebus.interpolate_add_to_grid!(i, j, w, phi[m], P)
     end
@@ -389,7 +361,7 @@ function take_step!(box)
         return c[m] * (core.tkm[m] - T0[m]) + ice_heat * phi[m] * df
     end
     function around(T, m)
-        i, j, _ = marker_nodes(core, coords, m)
+        i, j, _ = Erebus.p_node_weights(core, m, coords)
         return @view T[i:(i + 1), j:(j + 1)]
     end
     below_floor = maximum(rock; init=0.0) do m

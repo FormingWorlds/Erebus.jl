@@ -331,6 +331,9 @@ function _first_ice_temperatures(
         f = dot4(melted.(grid_vector(i, j, tk2)), w)
         # Rock whose ice agrees with the nodes takes their temperature to the last bit
         abs(f - melted(T[m])) < 1.0e-12 && continue
+        iszero(core.phim[m]) && continue
+        iszero(core.rhocptotalm[m]) &&
+            throw(DomainError(0.0, "rock marker $m needs a heat capacity to melt its ice"))
         T_latent = ice.heat * core.phim[m] / core.rhocptotalm[m]
         T[m] = compute_ice_enthalpy_temperature(T[m] + T_latent * f, T_latent; ice.range...)
     end

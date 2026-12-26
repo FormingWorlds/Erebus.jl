@@ -95,7 +95,9 @@ $$H_\mathrm{exch} = \sum_m w_m (\rho c_p)_m \left|h_m^\mathrm{before} - h_m^\mat
 
 The enthalpy $h_m^\mathrm{start}$ belongs to the temperature of the marker at the start of the step, and $h_m^\mathrm{before}$ holds the change of the solve.
 The second term allows for rounding, with $\delta T = 10^{-11}\;\text{K}$.
-Inside the melting range the factor $s_m = \Theta_m/\Delta T_\mathrm{ice}$ counts the ice that a small change of the temperature melts, and outside it $s_m = 0$.
+The factor $s_m = \Theta_m/\Delta T_\mathrm{ice}$ accounts for the heat of fusion if the marker starts or ends in the melting range.
+Both endpoints count because a temperature just inside the range can round to either endpoint.
+Otherwise $s_m = 0$.
 
 This limit still hides a small loss.
 In a plane section, a body of 50 km radius covers about 1641 cells on a grid with 65 nodes over 140 km.
@@ -133,8 +135,10 @@ In 3 pairs of runs to 2.5 Myr, the peak temperatures differ by up to 0.21 K.
 In 1 pair that runs to 2.77 Myr, the largest difference in mean temperature is 1.62 K.
 With `thermodynamics.surface_temperature = :fixed`, a cell at the surface holds the heat of its rock only.
 The relaxation then moves heat between the markers and the cells with the fixed temperature, and the solve does not count this heat.
-In the plane test with warm rock beside a surface at 170 K, this difference reaches 2.4 % of the exchanged heat in 1 step.
-In a sphere the difference reaches 3.5 %, which also includes the effect of the weights in the relaxation.
+In the test with warm rock beside a surface at 170 K, we compare the heat gain of the markers with 2 estimates.
+First we distribute the change in grid enthalpy among the markers with their interpolation weights.
+The difference reaches 2.4 % of the heat exchanged in 1 step in a plane and 3.5 % in a sphere.
+When we use the heat of the thermal solve itself, the difference reaches 2.3 % in both cases.
 
 **Where this is checked.** `test/test_ice_melting_heat.jl` and [Ice, Hydration & Dehydration](../validation/ice_hydration.md#Melting-front-and-heat-balance-of-rock-with-pore-ice).
 

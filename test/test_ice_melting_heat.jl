@@ -461,7 +461,7 @@ const IMV = IceMeltingValidation
         # The reaction binds pore water, and the heat still counts with the pores of the step start
         @test isequal(maximum(phi0 .- core.phim) > 1.0e-5, reaction)
         at_marker(m, A) = begin
-            i, j, w = IMV.marker_nodes(core, box.coords, m)
+            i, j, w = Erebus.p_node_weights(core, m, box.coords)
             sum(w .* (A[i, j], A[i + 1, j], A[i, j + 1], A[i + 1, j + 1]))
         end
         T2 = box.state.grids.tk2
@@ -643,6 +643,22 @@ end
     ) === nothing
 end
 
+@testset "A small heat input leaves ice at the onset of melting to machine precision" begin
+    cfg = IMV.box_config(; side=60.0e3, Nx=9, dt_yr=1.0e3)
+    (; state, coords) = IMV.start_box(cfg; temperature=(x, y) -> 273.0)
+    core, g = state.markers.core, state.grids
+    core.rhocptotalm .= IMV.BOX_HEAT_CAPACITY
+    core.phim .= IMV.BOX_POROSITY
+    ice = (; range=(; tmfluidphase=273.0, dT_ice=0.01), heat=IMV.ICE_HEAT)
+    # Melting absorbs enough heat to keep the rise below half a temperature step.
+    g.tk1 .= 272.0
+    g.tk2 .= 272.0 + 5.0e-11
+    g.DT .= g.DT0 .= g.tk2 .- g.tk1
+    lost = Erebus._give_ice_heat_to_markers!(state, coords, ice, copy(core.tkm))
+    @test iszero(lost)
+    @test all(T -> isapprox(T + g.DT[1], 273.0; atol=eps(273.0)), core.tkm)
+end
+
 @testset "Temperatures of the rock after step 1" begin
     cfg = IMV.box_config(; side=60.0e3, Nx=9, dt_yr=1.0e3, radius=10.0e3)
     (; state, coords) = IMV.start_box(cfg; temperature=(x, y) -> 1.0, steps_done=0)
@@ -662,6 +678,16 @@ end
     # Between frozen and melted nodes the rock takes the melted fraction of both
     tk2 .= [isodd(j) ? 270.0 : 280.0 for i in axes(tk2, 1), j in axes(tk2, 2)]
     @test_throws DomainError Erebus._first_ice_temperatures(state, coords, cfg)
+    core.phim[rock] .= 0.0
+    @test isequal(Erebus._first_ice_temperatures(state, coords, cfg), at_markers(tk2))
+    g = state.grids
+    g.tk1 .= 270.0
+    g.DT .= g.DT0 .= tk2 .- g.tk1
+    core.tkm .= 270.0
+    ice = Erebus.pore_ice_melting(state.markers, cfg)
+    @test iszero(Erebus._give_ice_heat_to_markers!(state, coords, ice, copy(core.tkm)))
+    @test all(T -> isapprox(T, 270.0; atol=eps(270.0)), core.tkm[rock])
+    core.phim[rock] .= IMV.BOX_POROSITY
     core.rhocptotalm .= IMV.BOX_HEAT_CAPACITY
     T = Erebus._first_ice_temperatures(state, coords, cfg)
     latent = IMV.ICE_HEAT * IMV.BOX_POROSITY / IMV.BOX_HEAT_CAPACITY
