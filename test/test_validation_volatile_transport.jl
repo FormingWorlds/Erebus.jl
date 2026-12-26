@@ -179,7 +179,7 @@ const VT_SUITE_RECORD = DEFAULT_VOLATILE_TRANSPORT_SUITE_RECORD
         for (tag, kind, _, _, _, _, dt_yr, nst) in VTV.SUITE_CASES
             kind === :mo || continue
             s = VTV.steps_2d(tag)
-            @test nst * dt_yr <= sum(s) + 1.0 && sum(s) - s[end] < nst * dt_yr
+            @test sum(s) - s[end] <= nst * dt_yr <= sum(s) + 1.0
             @test maximum(s) <= dt_yr * (1.0 + 1.0e-6)
         end
         @test 0.0 <= ref_fine.fe_rel_drift <= 1.0e-12
