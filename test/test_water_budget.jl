@@ -754,7 +754,6 @@ end
         function step_with_gas(d)
             core.phim .= core.phinewm .= phi
             core.phinewm .*= 1.0 + d
-            reaction || (core.phim .= core.phinewm)
             Erebus.vent_and_degas!(s.state, s.coords, cfg; phi_before_melt=phi)
             return s.state.accumulators.water_budget
         end
@@ -783,8 +782,6 @@ end
         acc.water_budget = (;
             acc.water_budget..., melt_gas=Erebus.gas_water_mass(core, core.XWsolidm, gas_m)
         )
-        # Without a reaction the gas goes to the porosity before the reaction too
-        reaction || (core.phim .= core.phinewm)
         Erebus.vent_and_degas!(s.state, s.coords, cfg; phi_before_melt=phi)
         wb = acc.water_budget
         gas =
@@ -849,7 +846,7 @@ end
         core.tkm[hot] .= 1700.0
         core.Fm[hot] .= 0.5
         Erebus.snapshot_step_start_inventories!(s.ws, s.state, s.cfg)
-        w0 = wb_dissolved_water(s.state.markers, s.cfg)
+        w0, phi0 = wb_dissolved_water(s.state.markers, s.cfg), copy(core.phim)
         # A second pass of the same step starts again and counts the gas 1 time
         for _ in 1:2
             # Each pass starts with the porosity after the reaction, here without a change
@@ -859,6 +856,9 @@ end
             )
         end
         lost = w0 - wb_dissolved_water(s.state.markers, s.cfg)
+        # The heat of the step counts with the porosity before the gas
+        @test isequal(core.phim, phi0)
+        @test all(core.phinewm[hot] .> 1.001 .* phi0[hot])
         Erebus.vent_and_degas!(
             s.state, s.coords, s.cfg; phi_before_melt=s.ws.phim_step_start
         )
@@ -1002,19 +1002,17 @@ end
     s.state.dt = 5.0e10
     Erebus.accrete!(s.state, s.coords, cfg)
     n_full = count(core.tm[air] .< 3)
-    # Without a reaction the gas is in both porosity arrays before the step gives rock back
     phi = copy(core.phim)
     gas_m = zeros(length(core.tm))
     gas_m[air .& (core.tm .< 3)] .= 0.01
-    core.phim .= Erebus.porosity_with_gas.(core.phim, gas_m)
-    core.phinewm .= core.phim
+    core.phinewm .= Erebus.porosity_with_gas.(phi, gas_m)
     # The melt reports the gas of all markers, also of those that turn to air again
     gas = Erebus.gas_water_mass(core, core.XWsolidm, gas_m)
     acc.water_budget = (; acc.water_budget..., melt_gas=gas)
     s.state.dt = 2.0e10
     Erebus.reconcile_accretion_timestep!(s.state, snapshot, cfg; phi_before_melt=phi)
     @test 0 < count(core.tm[air] .< 3) < n_full
-    now = water()
+    now = Erebus.rock_water_mass(core, core.XWsolidm, core.phinewm)
     gas_kept = Erebus.gas_water_mass(core, core.XWsolidm, gas_m)
     @test 0.0 < gas_kept < gas
     @test isapprox(acc.water_budget.melt_gas, gas_kept; rtol=1.0e-9)

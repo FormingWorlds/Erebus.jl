@@ -310,11 +310,13 @@ Advance a box by 1 time step of its configuration and balance the heat of the ro
 
 # Returns
 All heats are sums over the rock markers per marker volume [J/m^3], times the length `2r` [m] of
-each marker with `spherical = true`:
+each marker or cell centre with `spherical = true`:
 - `gained`: Heat of the markers after the step minus before it, sensible and of fusion. The balance
   uses `ICE_HEAT` and the melting range of this file, not other values of a configuration.
-- `given`: Heat that the thermal solve gave to the nodes, shared by the weights of the markers.
-- `exchanged`: The same sum with the absolute value of the heat of each node.
+- `shared`: Heat that the change of the nodes brings to the markers by their weights.
+- `given`: Heat that the thermal solve gave to its cells, from the heat capacity and the pore ice of
+  the solve and from the volume of the cells. It counts the air too, except with a fixed surface.
+- `exchanged`: The sum of the absolute heats of these cells.
 - `decay`: Radioactive heat of the markers in this step.
 - `limited`: Cooling that the limits of the marker temperatures left in the markers.
 - `below_floor`: Largest distance [K] of a marker below the lowest of its start temperature and the
@@ -357,8 +359,9 @@ function take_step!(box)
         error("the solve did not converge with the step of $(dt / YEAR_S) yr")
 
     rock = findall(<(3), core.tm)
-    # Weight of a marker: 1, or its length in the sphere
-    weight = cfg.geometry.spherical_metric ? copy(core.w3d_m) : ones(length(core.tm))
+    # Weight of a marker or a cell: 1, or its length in the sphere
+    spherical = cfg.geometry.spherical_metric
+    weight = spherical ? copy(core.w3d_m) : ones(length(core.tm))
     T0, c, phi = copy(core.tkm), weight .* core.rhocptotalm, weight .* core.phim
     C, P = zero(g.tk1), zero(g.tk1)
     for m in rock
@@ -367,8 +370,15 @@ function take_step!(box)
         Erebus.interpolate_add_to_grid!(i, j, w, phi[m], P)
     end
     ice_heat = cfg.thermodynamics.ice_latent_heat ? ICE_HEAT : 0.0
-    node_heat = @. C * (g.tk2 - g.tk1) +
-        ice_heat * P * (melted_fraction(g.tk2) - melted_fraction(g.tk1))
+    dT, df = g.tk2 .- g.tk1, melted_fraction.(g.tk2) .- melted_fraction.(g.tk1)
+    shared = sum(C .* dT .+ ice_heat .* P .* df)
+    # The solve gives its heat to the cells inside the box, and each has the volume of its markers
+    markers_per_cell = coords.dx * coords.dy / Erebus.marker_area(coords)
+    cell_heat = map(CartesianIndices((2:(coords.Ny1 - 1), 2:(coords.Nx1 - 1)))) do n
+        r = hypot(coords.xp[n[2]] - coords.xcenter, coords.yp[n[1]] - coords.ycenter)
+        heat = g.RHOCP[n] * dT[n] + ice_heat * ws.thermal.phi_rock_p[n] * df[n]
+        return markers_per_cell * (spherical ? 2.0 * r : 1.0) * heat
+    end
     decay = sum(m -> weight[m] * core.hrtotalm[m], rock) * dt
 
     update = Erebus.diffuse_and_update_markers!(state, coords, cfg, ws)
@@ -388,8 +398,9 @@ function take_step!(box)
     end
     return (;
         gained,
-        given=sum(node_heat),
-        exchanged=sum(abs, node_heat),
+        shared,
+        given=sum(cell_heat),
+        exchanged=sum(abs, cell_heat),
         decay,
         limited=update.heat_lost,
         below_floor,
@@ -416,8 +427,10 @@ air no heat leaves the box.
 
 # Returns
 - `rows`: Results of [`take_step!`](@ref).
-- `balance`: Largest `|gained - given| / exchanged` of all steps [-].
+- `balance`: Largest `|gained - shared| / exchanged` of all steps [-].
 - `closure`: The same without the heat that the limits left in the markers [-].
+- `closure_solve`: The same with `given`, the heat of the solve itself, for `shared` [-]; it has a
+  meaning without air or with a fixed surface.
 - `surplus`: Heat gained in the whole run over the radioactive heat, minus 1 [-]; it has a meaning
   with heating only.
 - `T_mean`: Mean temperature of the rock markers at the end [K].
@@ -454,8 +467,11 @@ function closed_box(;
     rock = findall(<(3), core.tm)
     return (;
         rows,
-        balance=maximum(abs(r.gained - r.given) / r.exchanged for r in rows),
-        closure=maximum(abs(r.gained - r.given - r.limited) / r.exchanged for r in rows),
+        balance=maximum(abs(r.gained - r.shared) / r.exchanged for r in rows),
+        closure=maximum(abs(r.gained - r.shared - r.limited) / r.exchanged for r in rows),
+        closure_solve=maximum(
+            abs(r.gained - r.given - r.limited) / r.exchanged for r in rows
+        ),
         surplus=sum(r -> r.gained, rows) / sum(r -> r.decay, rows) - 1.0,
         T_mean=sum(core.tkm[rock]) / length(rock),
         box,
