@@ -118,6 +118,26 @@ end
     @test isapprox(core.XWsolidm[holds], fill(0.5, count(holds)); atol=1.0e-9)
 end
 
+@testset "Rising silicate wets dry rock, sphere $sphere" for sphere in (true, false)
+    s = RMV.body_state(
+        RMV.metal_body_config(;
+            flow=true, reaction=false, spherical=sphere, X0=0.6, phi0=0.2, T0=1300.0
+        ),
+    )
+    core, geo = s.state.markers.core, s.cfg.geometry
+    r = hypot.(core.xm .- geo.xcenter, core.ym .- geo.ycenter)
+    outer = (core.tm .< 3) .& (r .> 0.7 * geo.rplanet)
+    core.XWsolidm[outer] .= 0.0
+    core.XWsolidm0 .= core.XWsolidm
+    n0 = copy(core.n_rock_m)
+    RMV.body_step!(s, 1000.0 * RMV.YEAR_S)
+    # Metal sinks, and wet silicate from below takes its place in the dry outer rock
+    gain = sum((core.n_rock_m .- n0)[outer])
+    @test gain > 0.1 * sum(n0[outer])
+    water = sum((core.n_rock_m .* core.XWsolidm)[outer])
+    @test isapprox(water, 0.6 * gain; rtol=1.0e-3)
+end
+
 @testset "Metal in a ring moves with planar water flow" begin
     cfg = RMV.metal_body_config(;
         flow=true, reaction=true, X0=0.3, phi0=0.2, T0=1300.0, spherical=true
