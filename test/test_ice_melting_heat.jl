@@ -395,6 +395,19 @@ const IMV = IceMeltingValidation
         @test isapprox(core.tkm[1:2] .- 2.0, [100.0, 273.0]; atol=1.0e-12)
         refused = count(isodd, eachindex(core.tkm)) * (2.0e5 + 0.5 * ice.heat)
         @test isapprox(lost, refused; rtol=1.0e-12)
+        # The same holds for rock in this range beside frozen nodes that warm by 1e-7 K, with and
+        # without a length out of the plane
+        for w3d in (nothing, fill(1.0e5, length(core.tkm)))
+            core.tkm .= 273.0003
+            g.tk1 .= 272.0
+            g.tk2 .= 272.0 + 1.0e-7
+            g.DT .= g.DT0 .= g.tk2 .- g.tk1
+            lost = Erebus._give_ice_heat_to_markers!(
+                state, coords, (; range, heat=ice.heat), copy(core.tkm); w3d
+            )
+            @test iszero(lost)
+            @test all(T -> isapprox(T + 1.0e-7, 273.0003; atol=1.0e-12), core.tkm)
+        end
 
         # Rock without a heat capacity follows its nodes while no ice melts or freezes
         core.phim .= 0.2
@@ -710,12 +723,13 @@ end
 mutable struct LeakingWeight <: AbstractVector{Float64}
     number::Int
     reads::Int
+    value::Float64
     leak::Float64
 end
 Base.size(w::LeakingWeight) = (w.number,)
 function Base.getindex(w::LeakingWeight, ::Int)
     w.reads += 1
-    return w.reads > 2 * w.number ? 1.0 + w.leak : 1.0
+    return w.reads > 2 * w.number ? w.value * (1.0 + w.leak) : w.value
 end
 
 @testset "A change of the heat of the rock without a source stops the run" begin
@@ -741,9 +755,9 @@ end
     g.tk1 .= 200.0
     g.tk2 .= 202.0
     g.DT .= g.DT0 .= 2.0
-    function give(lost_in_1_cell)
+    function give(lost_in_1_cell; length_out=1.0)
         core.tkm .= 198.0
-        weight = LeakingWeight(n, 0, -lost_in_1_cell * 16 / (n * 200.0))
+        weight = LeakingWeight(n, 0, length_out, -lost_in_1_cell * 16 / (n * 200.0))
         return Erebus._give_ice_heat_to_markers!(
             state, coords, ice, copy(core.tkm); w3d=weight
         )
@@ -751,6 +765,9 @@ end
     @test abs(give(3.0e-8)) < 1.0e-9
     @test_throws "without a source" give(7.0e-8)
     @test_throws "without a source" give(-7.0e-8)
+    # A length out of the plane does not change the limit
+    @test abs(give(3.0e-8; length_out=1.0e5)) < 1.0e-9
+    @test_throws "without a source" give(7.0e-8; length_out=1.0e5)
 end
 
 @testset "The node weights of a marker hold on a grid with unequal steps, flat side $flat" for flat in

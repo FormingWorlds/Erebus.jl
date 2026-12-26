@@ -846,11 +846,20 @@ end
         core.tkm[hot] .= 1700.0
         core.Fm[hot] .= 0.5
         Erebus.snapshot_step_start_inventories!(s.ws, s.state, s.cfg)
-        w0, phi0 = wb_dissolved_water(s.state.markers, s.cfg), copy(core.phim)
+        # A reaction of this step moves pore water into the rock, which is not a supply
+        phi0, phi1 = copy(core.phim), copy(core.phim)
+        if reaction
+            rock, X1 = findall(<(3), core.tm), 0.01
+            pores = (WBV.water_ratio(0.0, 0.2) - X1) * WBV.V_WATER / WBV.solid_volume(X1)
+            core.XWsolidm0[rock] .= 0.0
+            core.XWsolidm[rock] .= X1
+            phi1[rock] .= pores / (1.0 + pores)
+        end
+        w0 = wb_dissolved_water(s.state.markers, s.cfg)
         # A second pass of the same step starts again and counts the gas 1 time
         for _ in 1:2
-            # Each pass starts with the porosity after the reaction, here without a change
-            reaction && copyto!(core.phinewm, core.phim)
+            # Each pass starts with the porosity after the reaction
+            reaction && copyto!(core.phinewm, phi1)
             Erebus._run_magma_segregation_step!(
                 s.state, s.coords, s.cfg, s.ws, length(core.tm)
             )
@@ -858,7 +867,7 @@ end
         lost = w0 - wb_dissolved_water(s.state.markers, s.cfg)
         # The heat of the step counts with the porosity before the gas
         @test isequal(core.phim, phi0)
-        @test all(core.phinewm[hot] .> 1.001 .* phi0[hot])
+        @test all(core.phinewm[hot] .> 1.001 .* phi1[hot])
         Erebus.vent_and_degas!(
             s.state, s.coords, s.cfg; phi_before_melt=s.ws.phim_step_start
         )
