@@ -99,8 +99,8 @@ def compute_sulfur_solubility_melt(p_S2_Pa, T_K, delta_IW, law="boulliung2023", 
         if include_sulfate:
             slope_s6 = 32333.5635 if sulfide_melt == "basalt" else 31586.2393
             logC_s6 = -12.948 + slope_s6 / T_K
-            so4_wtp = 10.0 ** (logC_s6 + 0.5 * np.log10(np.maximum(p_s2_bar, 1e-30)) + 1.5 * log10_fO2)
-            s_ppm += (so4_wtp * (32.065 / 96.06)) * 1.0e4
+            s6_wtp = 10.0 ** (logC_s6 + 0.5 * np.log10(np.maximum(p_s2_bar, 1e-30)) + 1.5 * log10_fO2)
+            s_ppm += s6_wtp * 1.0e4
         return s_ppm
     elif law == "gaillard2022":
         ln_s = 13.8426 - 26476.0 / T_K + 0.124 * x_FeO + 0.5 * np.log(np.maximum(p_s2_bar / fO2_bar, 1e-30))

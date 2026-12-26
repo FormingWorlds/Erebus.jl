@@ -638,6 +638,8 @@ Calculates dissolved sulfur concentration under reducing-to-oxidizing conditions
 - `:boulliung2023`: Boulliung & Wood (2022, 2023) sulfide capacity (and optional sulfate capacity):
     log10(C_S2-) = 0.225 - slope / T
     S_sulfide [wt%] = C_S2- * sqrt(p_S2 [bar] / f_O2 [bar])
+    log10(C_S6+) = -12.948 + slope / T
+    S_sulfate [wt%] = C_S6+ * p_S2^0.5 * f_O2^1.5 (bar), as sulfur and not as SO4
 - `:gaillard2022`: Gaillard et al. (2022) basaltic melt sulfide capacity:
     ln(S [ppmw]) = 13.8426 - 26476.0 / T + 0.124 * x_FeO + 0.5 * ln(p_S2 [bar] / f_O2 [bar])
 
@@ -717,8 +719,8 @@ function compute_sulfur_solubility_melt(
                 32446.366
             end
             logC_s6 = -12.948 + slope_s6 / T
-            so4_wtp = 10.0^(logC_s6 + 0.5 * log10(p_s2_bar) + 1.5 * log10_fO2)
-            s_base += (so4_wtp * (M_S / (M_S + 4.0 * M_O))) * 1.0e4
+            s6_wtp = 10.0^(logC_s6 + 0.5 * log10(p_s2_bar) + 1.5 * log10_fO2)
+            s_base += s6_wtp * 1.0e4
         end
         s_base
     elseif law === :gaillard2022
