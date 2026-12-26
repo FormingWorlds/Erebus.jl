@@ -3251,10 +3251,7 @@ Compute the normalized discrete residual `||LT * T - RT||_2 / ||RT||_2` of the s
 thermal linear system on the final step of `st`, which had the length `dt_s` [s].
 """
 function _spherical_thermal_lse_residual(
-    st::SimulationState,
-    coords::GridCoordinates,
-    cfg::SimulationConfig;
-    dt_s::Float64=st.dt,
+    st::SimulationState, coords::GridCoordinates, cfg::SimulationConfig; dt_s::Float64=st.dt
 )::Float64
     g = st.grids
     fixed = cfg.thermodynamics.surface_temperature === :fixed ? g.fixed_tk : nothing
