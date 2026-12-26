@@ -489,7 +489,7 @@ end
         solid_share_m=shares(),
     ).m_melt_tot
     with_metal = counted()
-    @test sum(core.v_metal_m) > 0.0
+    @test any(>(0.0), core.v_metal_m)
     groups.metal.Xfe_bulk .= 0.0
     core.v_metal_m .= 0.0
     @test isapprox(counted(), with_metal; rtol=1.0e-12)

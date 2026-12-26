@@ -360,7 +360,6 @@ end
     core.v_metal_m .= 0.0
     share = Erebus.dry_solid_shares(state.markers, coords; spherical_flow=true)
     silicate = core.n_rock_m .* RMV.V_DRY
-    @test share !== nothing
     @test isapprox(share[off_centre], (silicate ./ volume)[off_centre]; rtol=1.0e-12)
 end
 

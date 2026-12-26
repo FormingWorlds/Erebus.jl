@@ -256,15 +256,15 @@ end
 end
 
 @testset "New markers in empty cells keep the mass of each element" begin
-    s = bd_state(
-        bd_config(; Nx=21, reaction=false, sections=(; volatiles=(; active=true)))
-    )
+    s = bd_state(bd_config(; Nx=21, reaction=false, sections=(; volatiles=(; active=true))))
     (; core, groups) = m = s.state.markers
     c, h = s.state.accumulators.xcenter, s.coords.dx
     groups.volatiles.XCm .= 1000.0 .+ core.xm
     groups.volatiles.XNm .= 100.0
     # The markers of 1 cell move into the next one
-    moved = findall(m -> c <= core.xm[m] < c + h && c <= core.ym[m] < c + h, eachindex(core.xm))
+    moved = findall(
+        m -> c <= core.xm[m] < c + h && c <= core.ym[m] < c + h, eachindex(core.xm)
+    )
     core.xm[moved] .+= h
     row() = body_diagnostics(s.state, s.coords, s.cfg)
     before, n = row(), length(core.tm)
