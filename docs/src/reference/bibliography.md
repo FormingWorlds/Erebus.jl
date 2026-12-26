@@ -260,8 +260,8 @@ The mathematical foundations, constitutive formulations, and numerical technique
   [https://doi.org/10.1093/petrology/43.6.1049](https://doi.org/10.1093/petrology/43.6.1049)  
   *Calibrates silicate melt sulfide capacity and sulfur content at sulfide saturation.*
 
-- **Smythe, D. J., Wood, B. J., & Kiseeva, E. S. (2017)**. The sulfur content of silicate melts at sulfide saturation: New experiments and a model incorporating the effects of melt composition. *American Mineralogist*, 102(4), 795-803.  
-  [https://doi.org/10.2138/am-2017-5931](https://doi.org/10.2138/am-2017-5931)  
+- **Smythe, D. J., Wood, B. J., & Kiseeva, E. S. (2017)**. The S content of silicate melts at sulfide saturation: New experiments and a model incorporating the effects of sulfide composition. *American Mineralogist*, 102(4), 795-803.  
+  [https://doi.org/10.2138/am-2017-5800CCBY](https://doi.org/10.2138/am-2017-5800CCBY)  
   *Fits sulfur content at sulfide saturation in mafic and ultramafic melts.*
 
 - **Gaillard, F., Schmidt, B. C., Mackwell, S., & McCammon, C. (2003)**. Rate of hydrogen-iron redox exchange in silicate melts and glasses. *Geochimica et Cosmochimica Acta*, 67(13), 2427-2441.  
