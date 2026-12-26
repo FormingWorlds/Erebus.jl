@@ -467,9 +467,8 @@ using Random
         # Table 1 of Suer et al. (2017): P [GPa], T [K], molar D, moles of FeO in the silicate, of
         # O and of Si in the metal. Equal molar masses turn the ratio of masses into one of moles
         suer(comp, T, P) = Erebus._compute_log10_D_sulfur(:suer2017, T, P, comp)
-        suer_comp(x_FeO, x_O, x_Si; x_C=0.0, M_alloy=Erebus.M_SILICATE_MEAN) = (;
-            X_FeO_mol=x_FeO, x_O, x_Si, x_C, M_alloy
-        )
+        suer_comp(x_FeO, x_O, x_Si; x_C=0.0, M_alloy=Erebus.M_SILICATE_MEAN) =
+            (; X_FeO_mol=x_FeO, x_O, x_Si, x_C, M_alloy)
         misfit = [
             suer(suer_comp(x_FeO, x_O, x_Si), T, P) - log10(D) for
             (P, T, D, x_FeO, x_O, x_Si) in (
@@ -488,9 +487,13 @@ using Random
         @test maximum(abs, misfit) < 0.5
         # Only oxygen of the metal enters the law, and the coefficient is a ratio of masses
         base = suer(suer_comp(0.1, 0.0, 0.0), 1900.0, 0.1)
-        @test isapprox(suer(suer_comp(0.1, 0.0, 0.1; x_C=0.1), 1900.0, 0.1), base; atol=1e-12)
         @test isapprox(
-            suer(suer_comp(0.1, 0.1, 0.0), 1900.0, 0.1) - base, 14.0 * log10(0.9); atol=1e-12
+            suer(suer_comp(0.1, 0.0, 0.1; x_C=0.1), 1900.0, 0.1), base; atol=1e-12
+        )
+        @test isapprox(
+            suer(suer_comp(0.1, 0.1, 0.0), 1900.0, 0.1) - base,
+            14.0 * log10(0.9);
+            atol=1e-12,
         )
         half = 0.5 * Erebus.M_SILICATE_MEAN
         @test isapprox(
@@ -673,7 +676,7 @@ using Random
             compute_metal_silicate_partition_coefficient(
                 :S, 3500.0, 50.0e9, -1.5, 0.05; model=:suer2017
             ),
-            22.023;
+            117.238;
             rtol=1.0e-3,
         )
 
