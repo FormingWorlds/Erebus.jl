@@ -797,12 +797,9 @@ function _return_precipitated_degas_graphite!(
             m = rec.m
             dm2_gr = f_gr * rec.dM2
             dm3_gr = f_gr * rec.dM3
-            m_sil = if Xfe_bulk !== nothing
-                max(0.0, 1.0 - clamp(Float64(Xfe_bulk[m]), 0.0, 1.0)) *
+            m_sil =
+                _marker_silicate_fraction(Xfe_bulk, m) *
                 (m_marker * _solid_share(solid_share_m, m))
-            else
-                m_marker
-            end
             if m_sil > 0.0
                 if has_rdx_gr
                     redox_props.nC_graphite_m[m] += (dm2_gr / m_sil) / M_C
@@ -1056,12 +1053,9 @@ function degas_magma_ocean_markers!(
         )
 
         w3d = w3d_m !== nothing ? w3d_m[m] : (2.0 * sqrt(r_sq))
-        m_sil = if Xfe_bulk !== nothing
-            max(0.0, 1.0 - clamp(Float64(Xfe_bulk[m]), 0.0, 1.0)) *
+        m_sil =
+            _marker_silicate_fraction(Xfe_bulk, m) *
             (m_marker * _solid_share(solid_share_m, m))
-        else
-            m_marker
-        end
 
         if ex_H2O > 0.0
             XH2Om[m] = max(0.0, (w_H2O_m - ex_H2O) * 100.0)

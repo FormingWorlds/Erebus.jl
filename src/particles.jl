@@ -5674,14 +5674,12 @@ share follows the dry porosity: the rock of that model gains mass when its pores
 - `spherical_flow`: option of the geometry section, which sets the depth of the amounts
 
 # Returns
-- `Vector{Float64}`: share of each marker [-], 0 for air; or `nothing` for rock without metal,
-  where the budgets take the whole marker volume
+- `Vector{Float64}`: share of each marker [-], 0 for air
 """
 function dry_solid_shares(
     markers::MarkerArrays, coords::GridCoordinates; spherical_flow::Bool
-)::Union{Nothing,Vector{Float64}}
+)::Vector{Float64}
     core = markers.core
-    haskey(markers.groups, :metal) && any(>(0.0), core.v_metal_m) || return nothing
     area = marker_area(coords)
     phi_dry = dry_porosity(markers)
     return map(eachindex(core.tm)) do m
@@ -6845,8 +6843,8 @@ function advance_marker_thermo_porosity_venting!(
                         else
                             Float64(rhosolid[tm[m]])
                         end
-                        M_marker_rock = if Xfe_bulk !== nothing
-                            max(0.0, 1.0 - clamp(Float64(Xfe_bulk[m]), 0.0, 1.0)) *
+                        M_marker_rock = if Xfe_bulk !== nothing || solid_share_m !== nothing
+                            _marker_silicate_fraction(Xfe_bulk, m) *
                             (rho_m * V_marker * _solid_share(solid_share_m, m))
                         else
                             rho_m * V_marker * (1.0 - clamp(phim[m], 0.0, 1.0))

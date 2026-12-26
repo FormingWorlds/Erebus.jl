@@ -48,6 +48,23 @@ function bd_state(cfg)
     end
 end
 
+# Fill the rock again, with the share `x` of metal in the dry solid of each marker
+function bd_fill_metal!(s, x)
+    (; core, groups) = s.state.markers
+    groups.metal.Xfe_bulk .= x
+    core.n_rock_m .= 0.0
+    core.v_metal_m .= 0.0
+    (; xcenter, ycenter) = s.state.accumulators
+    return Erebus.fill_rock_amounts!(
+        core,
+        s.coords;
+        spherical_flow=s.cfg.geometry.spherical_flow,
+        xcenter,
+        ycenter,
+        Xfe_bulk=groups.metal.Xfe_bulk,
+    )
+end
+
 # Columns of a table by name
 function bd_table(path)
     lines = split.(readlines(path), ",")
@@ -236,6 +253,28 @@ end
     @test all(((v, old),) -> isequal(v[1:n], old), zip(values(history), before))
     Erebus._reset_accreted_transport_history!(m, 1)
     @test all(v -> iszero(v[1]) && !iszero(v[2]), values(history))
+end
+
+@testset "New markers in empty cells keep the mass of each element" begin
+    s = bd_state(
+        bd_config(; Nx=21, reaction=false, sections=(; volatiles=(; active=true)))
+    )
+    (; core, groups) = m = s.state.markers
+    c, h = s.state.accumulators.xcenter, s.coords.dx
+    groups.volatiles.XCm .= 1000.0 .+ core.xm
+    groups.volatiles.XNm .= 100.0
+    # The markers of 1 cell move into the next one
+    moved = findall(m -> c <= core.xm[m] < c + h && c <= core.ym[m] < c + h, eachindex(core.xm))
+    core.xm[moved] .+= h
+    row() = body_diagnostics(s.state, s.coords, s.cfg)
+    before, n = row(), length(core.tm)
+    mdis, mnum = Erebus.setup_marker_geometry_helpers(s.coords)
+    n_new = Erebus.replenish_markers!(m, mdis, mnum; coords=s.coords, cfg=s.cfg)
+    @test n_new > n
+    after = row()
+    @test isapprox(after.M_rock_kg, before.M_rock_kg; rtol=1.0e-12)
+    @test isapprox(after.N_rock_kg, before.N_rock_kg; rtol=1.0e-12)
+    @test isapprox(after.C_rock_kg, before.C_rock_kg; rtol=1.0e-12)
 end
 
 @testset "Times of the snapshots" begin
@@ -571,7 +610,8 @@ end
     acc.M_escaped_species = Dict(:N2 => 5.0)
     acc.M_vent_H2O_total = 36.0
     row = body_diagnostics(s.state, s.coords, s.cfg)
-    mass = 4.0 / 3.0 * pi * 7.0e3^3 * s.cfg.materials.rhosolidm[1]
+    # The rock is the dry solid, 80 % of the volume
+    mass = 0.8 * 4.0 / 3.0 * pi * 7.0e3^3 * s.cfg.materials.rhosolidm[1]
     # 1 wt% of water holds 0.1119 wt% of hydrogen
     @test isapprox(row.H_rock_kg, 1.119e-3 * mass; rtol=0.02)
     @test isapprox(row.C_rock_kg, 3.0e-3 * mass; rtol=0.02)
@@ -661,28 +701,34 @@ end
     in_core = [row.H_core_kg, row.C_core_kg, row.N_core_kg, row.S_core_kg]
     @test isapprox(in_metal, 1.0:4.0; rtol=1.0e-12)
     @test isapprox(in_core, 5.0:8.0; rtol=1.0e-12)
-    # Only the silicate, 80 % of the volume, holds dissolved nitrogen
-    mass = 4.0 / 3.0 * pi * 7.0e3^3 * s.cfg.materials.rhosolidm[1]
-    @test isapprox(row.N_rock_kg, 0.8e-4 * mass; rtol=0.02)
-    # 80 % of the solid volume is silicate, and an iron core holds none
+    # 80 % of the volume is solid, and 80 % of the solid is silicate, which holds the nitrogen
+    mass = 0.8 * 0.8 * 4.0 / 3.0 * pi * 7.0e3^3 * s.cfg.materials.rhosolidm[1]
+    @test isapprox(row.M_rock_kg, mass; rtol=0.02)
+    @test isapprox(row.N_rock_kg, 1.0e-4 * row.M_rock_kg; rtol=1.0e-9)
+    # An iron core holds no silicate
     core = s.state.markers.core
     rock = core.tm .< 3
-    solids = sum(core.n_rock_m[rock]) * Erebus.MD
-    @test isapprox(row.M_rock_kg, 0.8 * solids; rtol=1.0e-9)
     c = s.state.accumulators.xcenter
     iron = hypot.(core.xm .- c, core.ym .- c) .< 3.0e3
-    s.state.markers.groups.metal.Xfe_bulk .= ifelse.(iron, 1.0, 0.0)
+    bd_fill_metal!(s, ifelse.(iron, 1.0, 0.0))
     core.tkm .= ifelse.(iron, 1500.0, 500.0)
     split = body_diagnostics(s.state, s.coords, s.cfg)
     outer = sum(core.n_rock_m[rock .& .!iron]) * Erebus.MD
     @test isapprox(split.M_rock_kg, outer; rtol=1.0e-9)
-    # The mean temperature is that of silicate and metal
-    T_solids = 500.0 + 1000.0 * (1.0 - outer / solids)
-    @test isapprox(split.T_mean_rock_K, T_solids; rtol=1.0e-9)
-    s.state.markers.groups.metal.Xfe_bulk .= 0.2
-    @test all(
-        x -> isapprox(x.metal, 0.2; rtol=1.0e-9), radial_profile(s.state, s.coords, s.cfg)
-    )
+    # The mean temperature weighs silicate and metal with their volume
+    v_metal = sum(core.v_metal_m[rock])
+    share = v_metal / (v_metal + outer / Erebus.MD * Erebus.VDˢ)
+    @test 0.05 < share < 0.1
+    @test isapprox(split.T_mean_rock_K, 500.0 + 1000.0 * share; rtol=1.0e-9)
+    # 20 % of the solid is 16 % of the rock with its pores. Hydrated silicate alone binds water
+    bd_fill_metal!(s, 0.2)
+    core.XWsolidm .= 0.5
+    profile = radial_profile(s.state, s.coords, s.cfg)
+    @test all(x -> isapprox(x.X_bound, 0.5; rtol=1.0e-9), profile)
+    core.XWsolidm .= 0.0
+    profile = radial_profile(s.state, s.coords, s.cfg)
+    @test all(x -> isapprox(x.metal, 0.16; rtol=1.0e-9), profile)
+    @test all(x -> isapprox(x.phi, 0.2; rtol=1.0e-9), profile)
 end
 
 @testset "Names of the output tables" begin
@@ -763,7 +809,8 @@ end
     a, b = rock[1:2]
     core.tm .= 3
     core.tm[[a, b]] .= 1
-    core.n_rock_m[[a, b]] .= 1.0
+    core.n_rock_m[a], core.n_rock_m[b] = 0.5, 1.0
+    core.v_metal_m[a], core.v_metal_m[b] = 0.5 * Erebus.VDˢ, 0.0
     groups.metal.Xfe_bulk[a], groups.metal.Xfe_bulk[b] = 0.5, 0.0
     core.tkm[a], core.tkm[b] = liq + 1.0, sol - 1.0
     @test isapprox(melt(), 1 / 3; rtol=1.0e-12)
@@ -794,7 +841,7 @@ end
     @test isapprox(row.reaction_heat_W, -volume; rtol=0.01)
 end
 
-@testset "Carbon that the vents carry with and without metal arrays" begin
+@testset "The vents carry all carbon that the rock loses, with and without metal arrays" begin
     # The redox module alone brings no metal arrays, 60Fe heat does
     for (hr_fe, redox) in ((false, false), (false, true), (true, false))
         s = bd_state(
@@ -834,12 +881,13 @@ end
             rhosolid=s.cfg.materials.rhosolidm,
             w3d_m=m.w3d_m,
             Xfe_bulk=haskey(m.groups, :metal) ? m.Xfe_bulk : nothing,
+            solid_share_m=Erebus.dry_solid_shares(
+                m, s.coords; s.cfg.geometry.spherical_flow
+            ),
         )
         after = body_diagnostics(s.state, s.coords, s.cfg)
         loss = before.C_rock_kg - after.C_rock_kg
         @test loss > 0.1 * before.C_rock_kg
-        @test isapprox(
-            result.vented_vols.M_vent_C_3d / loss, hr_fe ? 1.0 : 0.8; rtol=1.0e-9
-        )
+        @test isapprox(result.vented_vols.M_vent_C_3d, loss; rtol=1.0e-9)
     end
 end
