@@ -80,6 +80,13 @@ end
     counted = RMV.falling_metal(; Nx=65, count_rock=true)
     @test isapprox(counted.moved, coarse.moved; rtol=1.0e-12)
     @test isapprox(counted.heat, coarse.heat; rtol=0.01)
+    # The heat stays equal to the energy of the fall in cells that rock fills by half
+    for count_rock in (false, true)
+        thin = RMV.falling_metal(; Nx=65, half_markers=true, count_rock)
+        @test isapprox(thin.before[end], coarse.before[end] / 2.0; rtol=1.0e-3)
+        @test isapprox(thin.moved, coarse.moved; atol=0.05)
+        @test isapprox(thin.heat, thin.fall; rtol=0.02)
+    end
 end
 
 @testset "Rock with pores fills the place of its marker" begin

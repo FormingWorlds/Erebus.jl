@@ -590,7 +590,7 @@ function heat_of_step_edges(T; x=0.2, phi=0.2, latent=2.7e5)
 end
 
 """
-    falling_metal(; phi=(0.0, 0.3), steps=40, Nx=65) -> NamedTuple
+    falling_metal(; phi=(0.0, 0.3), steps=40, Nx=65, count_rock=false, half_markers=false) -> NamedTuple
 
 Molten metal falls through a body with porosities between the 2 values of `phi`.
 
@@ -598,17 +598,27 @@ Molten metal falls through a body with porosities between the 2 values of `phi`.
 - `phi`: Lowest and highest porosity [-].
 - `steps`: Number of steps of 5 x 10^9 s.
 - `Nx`: Nodes per side.
+- `count_rock`: Whether each marker brings the depth of its rock, or counts as a whole marker.
+- `half_markers`: Whether every second rock marker is taken out.
 
 # Returns
 - `NamedTuple`: `heat` that the falling metal set free and its loss of potential energy `fall` [J],
   both for the density difference to the silicate; volume of the metal inside each of the radii
   `r` [m] at the start and at the end, `before` and `after` [m^3], and the share `moved` [-].
 """
-function falling_metal(; phi=(0.0, 0.3), steps=40, Nx=65, count_rock=false)
+function falling_metal(;
+    phi=(0.0, 0.3), steps=40, Nx=65, count_rock=false, half_markers=false
+)
     cfg = metal_body_config(; flow=true, X0=0.0, phi0=0.2, T0=1300.0, reaction=false, Nx)
     s = body_state(cfg)
     (; state, coords) = s
     core, metal, geo = state.markers.core, state.markers.groups.metal, cfg.geometry
+    if half_markers
+        out = findall(<(3), core.tm)[2:2:end]
+        core.tm[out] .= 3
+        core.v_metal_m[out] .= 0.0
+        core.n_rock_m[out] .= 0.0
+    end
     rock = findall(<(3), core.tm)
     core.phim[rock] .= phi[1] .+ (phi[2] - phi[1]) .* mod.(7 .* rock, 11) ./ 10
     core.n_rock_m[rock] .= 0.0
