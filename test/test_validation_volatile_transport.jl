@@ -150,11 +150,22 @@ const VT_SUITE_RECORD = DEFAULT_VOLATILE_TRANSPORT_SUITE_RECORD
     end
 
     @testset "Case 2: Standalone 1-D spherical reference conservation and grid convergence" begin
+        cfg_ci = VTV.make_volatile_case_config()
         ref_coarse = VTV.solve_volatile_planetesimal_1d(; Nr=100)
         ref_fine = VTV.solve_volatile_planetesimal_1d(; Nr=200)
 
         @test 0.0 <= ref_fine.enthalpy_residual <= VTV.ENTHALPY_RESIDUAL_LIMIT
         @test ref_fine.n_subcycle_caps == 0
+        # The carbon that leaves the metal grows with the number of steps, so the 1-D model
+        # takes as many steps as the 2-D run
+        ref_20 = VTV.solve_volatile_planetesimal_1d(;
+            Nr=100, VTV.reference_steps(cfg_ci, 20)...
+        )
+        @test ref_20.n_steps == 20
+        @test ref_coarse.n_steps == VTV.N_STEPS_2D["grid_nx65"]
+        @test ref_coarse.f_outgas_C > 1.3 * ref_20.f_outgas_C
+        @test isapprox(ref_coarse.f_outgas_H, ref_20.f_outgas_H; atol=0.02)
+        @test_throws DomainError VTV.reference_steps(cfg_ci, 0)
         @test 0.0 <= ref_fine.fe_rel_drift <= 1.0e-12
         # Each degassing solve keeps an element to 1e-10, so the sum over the steps holds no closer
         @test 0.0 <= ref_fine.elem_rel_drift.H <= 1.0e-10
@@ -296,6 +307,7 @@ const VT_SUITE_RECORD = DEFAULT_VOLATILE_TRANSPORT_SUITE_RECORD
         @test 0.0 <= bench.metrics["closure_O_drift_nx65"] <= VTV.CLOSURE_DRIFT_LIMIT
         @test 0.0 <= bench.metrics["iron_inventory_drift_nx65"] <= VTV.IRON_DRIFT_LIMIT
         @test bench.runs[:nx65].n_subcycle_caps == 0
+        @test isapprox(bench.runs[:nx65].n_steps, VTV.N_STEPS_2D["grid_nx65"]; rtol=0.05)
 
         # Static multi-case suite record (pinned fast check + live reference check)
         ok_fast, errs_fast = VTV.check_suite_record_static(VT_SUITE_RECORD)
