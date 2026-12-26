@@ -136,26 +136,37 @@ def plot_chondrites(load, t: dict):
     d, s, order = load("chondrites"), load("stones"), load("order")
     fig, (ax_a, ax_b) = panels(2)
     at = np.arange(len(d))
-    ax_a.bar(
-        at,
-        0.06 * d["published"],
-        0.84,
-        bottom=0.97 * d["published"],
+    fit, error = d["fit"][0], d["error"][0]
+    ax_a.axhspan(
+        fit - error,
+        fit + error,
         color=t["muted"],
         alpha=0.35,
         lw=0,
-        label="Published value, 3 % up and down",
+        label="Measured stones at 0 % porosity",
     )
-    ax_a.hlines(d["published"], at - 0.42, at + 0.42, color=t["fg"], lw=2.0)
+    ax_a.axhline(fit, color=t["fg"], lw=1.4, ls=":")
+    open_marker = {"mfc": "none", "mew": 1.6}
     for shift, key, label, style in (
-        (-0.2, "geometric", "Geometric mean", {"marker": "v", "color": t["limit"]}),
-        (0.0, "erebus", "Erebus", {"marker": "o", "color": t["erebus"]}),
-        (0.2, "parallel", "Parallel layers", {"marker": "^", "color": t["limit"]}),
+        (-0.24, "erebus", "Erebus", {"marker": "o", "color": t["erebus"]}),
+        (-0.08, "parallel", "Parallel plates", {"marker": "^", "color": t["limit"]}),
+        (
+            0.12,
+            "yomogida",
+            "Calculation of 1983, no pass mark",
+            {"marker": "s", "color": t["fg"], **open_marker},
+        ),
+        (
+            0.28,
+            "erebus_yomogida",
+            "Erebus, minerals of 1983, no pass mark",
+            {"marker": "o", "color": t["erebus"], **open_marker},
+        ),
     ):
         ax_a.plot(at + shift, d[key], ls="", ms=8, label=label, **style)
     ax_a.set_xticks(at, [CLASS_NAMES[c] for c in d["class"]])
     ax_a.set_xlim(-0.6, 1.6)
-    ax_a.set_ylim(3.8, 6.4)
+    ax_a.set_ylim(3.4, 7.6)
     ax_a.set_ylabel("Conductivity without pores (W/(m K))")
     ax_a.set_title("(a) From the minerals")
 
@@ -299,7 +310,9 @@ def plot_sphere(load, t: dict):
     keys = ("T_first", "T_second", "T_third")
     for i, key in enumerate(keys):
         first = i == 0
-        ax_a.plot(w["r_km"], w[key], **wrong(t, label="Parallel layers" if first else None))
+        ax_a.plot(
+            w["r_km"], w[key], **wrong(t, label="Parallel layers" if first else None)
+        )
         ax_a.plot(e["r_km"], e[key], **exact(t, label="1-D model" if first else None))
         # 1 node per 1.5 km keeps the marks apart
         keep = np.unique(np.searchsorted(s["r_km"], np.arange(1.0, 50.0, 1.5)))
@@ -341,7 +354,9 @@ def plot_fall(load, t: dict):
     """Metal inside each radius before and after its fall, and the heat of the fall."""
     m, h = load("fall_metal"), load("fall_heat")
     fig, (ax_a, ax_b) = panels(2)
-    ax_a.plot(m["r_km"], m["before_pct"], color=t["muted"], lw=2.0, ls="--", label="Start")
+    ax_a.plot(
+        m["r_km"], m["before_pct"], color=t["muted"], lw=2.0, ls="--", label="Start"
+    )
     ax_a.plot(m["r_km"], m["after_pct"], color=t["erebus"], lw=2.2, label="End")
     ax_a.axhline(100.0, color=t["fg"], lw=1.0, ls=":", label="All metal of the body")
     ax_a.set_xlim(0.0, m["r_km"][-1])
@@ -349,7 +364,9 @@ def plot_fall(load, t: dict):
     ax_a.set_xlabel("Distance from the centre (km)")
     ax_a.set_ylabel("Metal inside this distance (%)")
     ax_a.set_title("(a) Metal sinks to the centre")
-    ax_b.axhspan(0.99, 1.01, color=t["muted"], alpha=0.35, lw=0, label="1 % up and down")
+    ax_b.axhspan(
+        0.99, 1.01, color=t["muted"], alpha=0.35, lw=0, label="1 % up and down"
+    )
     ax_b.axhline(1.0, **exact(t, lw=1.6, label="Potential energy"))
     ax_b.plot(h["nx"], h["heat"] / h["fall"], **erebus(t, ms=8.0, label="Erebus"))
     ax_b.set_xscale("log")

@@ -94,8 +94,8 @@ They give the conductivity of these mixtures, and a mixing rule that follows the
 Panel (a) also shows the lowest and the highest conductivity that a mixture without a preferred direction can have (the bounds of Hashin and Shtrikman, Eqs. 15 and 16 of the same paper).
 
 **Why it matters.**
-Rock with $20$ percent of metal conducts $1.8$ times more heat than its silicate alone.
-Parallel plates would give $3.5$ times more, and a body with this value cools too fast and peaks too cold.
+Rock with $20$ percent of metal conducts $1.7$ times more heat than its silicate alone.
+Parallel plates would give $2.8$ times more, and a body with this value cools too fast and peaks too cold.
 
 ```@raw html
 <div class="validation-fig-light">
@@ -137,14 +137,15 @@ With water or ice in the pores the order of mixing changes the result less.
 ## Conductivity of ordinary chondrites
 
 **Why this check exists.**
-This check fails if the rule gives another conductivity than a published calculation for the minerals of real meteorites.
+This check fails if the rule gives rock with little metal a conductivity that measured stones exclude.
 
 **What it tests.**
-[Yomogida and Matsui (1983)](../reference/bibliography.md#Porosity,-Cold-Pressing,-and-Sintering) list the minerals of H and L chondrites with their weight, density and conductivity.
-We turn the weights into volumes and give them to the rule.
+[Henke et al. (2016)](../reference/bibliography.md#Porosity,-Cold-Pressing,-and-Sintering) list the minerals of H and L chondrites with their volumes and conductivities (their Table 3).
+We give them to the rule and calculate the conductivity of the rock without pores.
 
 **How we know the right answer.**
-The same authors calculate the conductivity of this rock without pores: $4.68$ W/(m K) for H and $4.27$ W/(m K) for L chondrites (their Table 5).
+Real stones always have some pores.
+[Henke et al. (2016)](../reference/bibliography.md#Porosity,-Cold-Pressing,-and-Sintering) therefore extend the measured conductivities of H and L chondrites to $0$ percent porosity and find $4.3 \pm 0.67$ W/(m K) (their Eq. 18).
 
 **Why it matters.**
 These meteorites are the only pieces of planetesimals with metal grains that we can measure.
@@ -152,37 +153,38 @@ These meteorites are the only pieces of planetesimals with metal grains that we 
 ```@raw html
 <div class="validation-fig-light">
 ```
-![Conductivity of H and L chondrites without pores from 3 mixing rules against the published value, and measured conductivity of 22 stones against their porosity.](../assets/validation_rock_with_metal_chondrites_light.svg)
+![Conductivity of H and L chondrites without pores from 2 mixing rules against the range from measured stones, and measured conductivity of 22 stones against their porosity.](../assets/validation_rock_with_metal_chondrites_light.svg)
 ```@raw html
 </div>
 <div class="validation-fig-dark">
 ```
-![Conductivity of H and L chondrites without pores from 3 mixing rules against the published value, and measured conductivity of 22 stones against their porosity.](../assets/validation_rock_with_metal_chondrites_dark.svg)
+![Conductivity of H and L chondrites without pores from 2 mixing rules against the range from measured stones, and measured conductivity of 22 stones against their porosity.](../assets/validation_rock_with_metal_chondrites_dark.svg)
 ```@raw html
 </div>
 ```
 
 **How to read the plot.**
 Panel (a) shows the conductivity without pores.
-The line in each grey box is the published value, and the box reaches $3$ percent up and down.
-The blue dots of Erebus must lie in the boxes.
-The triangle for parallel plates lies above the box for both classes.
-The triangle for the geometric mean lies below the box for H chondrites; L chondrites hold too little metal to tell it apart.
-Panel (b) shows $22$ measured stones against their porosity.
+The grey band is the range from the measured stones, $4.3 \pm 0.67$ W/(m K).
+The blue dots of Erebus must lie in the band.
+The triangle for parallel plates lies far above the band for H chondrites; L chondrites hold too little metal to tell it apart.
+The open symbols have no pass mark.
+They compare the rule with a calculation of [Yomogida and Matsui (1983)](../reference/bibliography.md#Porosity,-Cold-Pressing,-and-Sintering) for their own list of minerals (their Table 5): $4.68$ W/(m K) for H and $4.27$ W/(m K) for L chondrites.
+Panel (b) shows $22$ measured stones against their porosity, also without a pass mark.
 The lines are the rule with empty pores and the minerals of [Henke et al. (2016)](../reference/bibliography.md#Porosity,-Cold-Pressing,-and-Sintering).
 
 **Known limit.**
-Panel (a) compares $2$ calculations, and it is no test against a measurement.
-Panel (b) has no pass mark, because the stones cannot choose between the rules.
-Their values, extended to $0$ percent porosity, give $3.9$ W/(m K) with a $95$ percent range from $2.5$ to $6.0$.
-All stones lie below the lines, also ALH-77288 with $2$ percent of pores and $2.96$ W/(m K).
+The range is wide, because the stones scatter: it also holds the geometric mean, $4.79$ W/(m K) for H chondrites.
+The mixtures in the section above tell these 2 rules apart.
+All stones of panel (b) lie below the lines, also ALH-77288 with $2$ percent of pores and $2.96$ W/(m K).
 [Yomogida and Matsui (1983)](../reference/bibliography.md#Porosity,-Cold-Pressing,-and-Sintering) explain low values by thin cracks between the grains, which the rule does not know.
 
 !!! details "Test details"
-    - Reference: Tables 4, 5 and 8 of [Yomogida and Matsui (1983)](../reference/bibliography.md#Porosity,-Cold-Pressing,-and-Sintering), at 300 K.
-    - Tolerance: 3 % of the published value.
-    - Parallel plates must lie more than 7 % above the published value, and the geometric mean more than 3 % below it for H chondrites.
-    - Test id: testset "Conductivity of chondrites from their minerals" in `test/test_rock_metal.jl`.
+    - Reference: Table 3 and Eq. 18 of [Henke et al. (2016)](../reference/bibliography.md#Porosity,-Cold-Pressing,-and-Sintering), at 300 K.
+    - Tolerance: 0.67 W/(m K), the error of their fit.
+    - Parallel plates must lie more than 1.34 W/(m K) above 4.3 W/(m K) for H chondrites.
+    - No test compares the rule with the open symbols of panel (a) or with the stones of panel (b), which come from Tables 4, 5 and 8 of [Yomogida and Matsui (1983)](../reference/bibliography.md#Porosity,-Cold-Pressing,-and-Sintering).
+    - Test id: testset "Conductivity of chondrites from their minerals", part "measured stones without their pores", in `test/test_rock_metal.jl`.
     - Command: `julia --project=. -e 'using Test; include("test/test_rock_metal.jl")'`.
 
 ---
@@ -352,7 +354,7 @@ The metal does not flow, and nothing reacts or melts.
 | :--- | :--- |
 | Body radius, box side, nodes per side | $50$ km, $140$ km, $33$, $65$ and $129$ |
 | Time step, number of steps | $50\,000$ yr, $40$ |
-| Conductivity of silicate, metal and pore water | $3$, $40$ and $2$ W/(m K) |
+| Conductivity of silicate, metal and pore water | $3$, $30$ and $2$ W/(m K) |
 | Heat capacity of silicate, metal and pore water | $3.3 \times 10^6$, $4.0 \times 10^6$ and $1.0 \times 10^6$ J/(m$^3$ K) |
 
 **How we know the right answer.**
@@ -444,8 +446,10 @@ The code takes the density of liquid metal in the rock from its pressure, but in
 
 ## What the rule leaves out
 
-- The conductivity of the metal is a constant, `coreformation.k_metal`, with $40$ W/(m K) as its default.
-  [Yomogida and Matsui (1983)](../reference/bibliography.md#Porosity,-Cold-Pressing,-and-Sintering) use $21$ W/(m K) for the metal of chondrites at $300$ K, and [Henke et al. (2016)](../reference/bibliography.md#Porosity,-Cold-Pressing,-and-Sintering) use $29.4$ W/(m K) for H chondrites.
-  With these values rock with $20$ percent of metal conducts $13$ and $6$ percent less than with the default.
+- The conductivity of the metal is a constant, `coreformation.k_metal`, with $30$ W/(m K) as its default.
+  In [Gail and Trieloff (2018)](../reference/bibliography.md#Porosity,-Cold-Pressing,-and-Sintering) (their Fig. 3), iron with $8$ mole percent of nickel conducts between $24$ and $34$ W/(m K) from $200$ to $1100$ K.
+  With these 2 values rock with $20$ percent of metal conducts $5$ percent less and $3$ percent more than with the default.
+  [Yomogida and Matsui (1983)](../reference/bibliography.md#Porosity,-Cold-Pressing,-and-Sintering) use $21$ W/(m K) at $300$ K, which gives $7$ percent less.
+- Liquid metal with sulfur keeps the conductivity of solid metal.
 - The metal does not rust: it takes no oxygen from the water and gives no hydrogen.
 - The decay heat of $^{60}$Fe takes the density of liquid metal, `coreformation.rho_metal`, also below the melting point.

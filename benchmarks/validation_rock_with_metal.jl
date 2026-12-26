@@ -17,7 +17,7 @@ using .RockAndIceVolumeValidation.WaterBudgetValidation:
 
 const RHO_METAL = 5700.0      # kg/m^3, solid metal
 const K_SILICATE = 3.0        # W/(m K)
-const K_METAL = 40.0          # W/(m K)
+const K_METAL = 30.0          # W/(m K)
 const CP_SILICATE = 3.3e6     # J/(m^3 K)
 const CP_METAL = 4.0e6        # J/(m^3 K)
 
@@ -46,6 +46,9 @@ const HENKE_ROCK_NUMERICAL = (;
     H=[4.504, 4.131, 3.755, 3.408, 3.060, 2.718],
     L=[3.862, 3.545, 3.222, 2.922, 2.630, 2.342],
 )
+
+# Henke et al. (2016), Eq. 18: measured stones extended to 0 % porosity, and the error [W/(m K)]
+const HENKE_STONES = (4.3, 0.67)
 
 # Yomogida and Matsui (1983), Table 5: conductivity [W/(m K)], weight [%] and density [kg/m^3] of
 # olivine, 2 pyroxenes, plagioclase, troilite and metal, and their calculated rock without pores

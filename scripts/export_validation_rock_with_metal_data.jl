@@ -75,16 +75,27 @@ function minerals(dir)
 
     rows, stones = [], [(s[2], s[3], s[4], s[1]) for s in RWM.YOMOGIDA_STONES]
     for class in (:H, :L)
-        f = RWM.volume_shares(RWM.YOMOGIDA_WEIGHT[class], RWM.YOMOGIDA_DENSITY[class])
-        k = (
-            RWM.conductivity_of_minerals(rule(m), RWM.YOMOGIDA_K, f) for
-            m in (:bruggeman, :arithmetic, :geometric)
+        (; k, f) = RWM.HENKE_ROCK[class]
+        rock(mode) = RWM.conductivity_of_minerals(rule(mode), k, f)
+        shares = RWM.volume_shares(RWM.YOMOGIDA_WEIGHT[class], RWM.YOMOGIDA_DENSITY[class])
+        calculated = (
+            RWM.YOMOGIDA_ROCK[class],
+            RWM.conductivity_of_minerals(rule(:bruggeman), RWM.YOMOGIDA_K, shares),
         )
-        push!(rows, (class, 100 * f[6], RWM.YOMOGIDA_ROCK[class], k...))
+        push!(
+            rows,
+            (
+                class,
+                RWM.HENKE_STONES...,
+                rock(:bruggeman),
+                rock(:arithmetic),
+                calculated...,
+            ),
+        )
     end
     write_rows(
         joinpath(dir, "chondrites.csv"),
-        "class,metal_pct,published,erebus,parallel,geometric",
+        "class,fit,error,erebus,parallel,yomogida,erebus_yomogida",
         rows,
     )
     return write_rows(joinpath(dir, "stones.csv"), "class,porosity_pct,k,name", stones)
