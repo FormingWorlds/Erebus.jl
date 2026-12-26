@@ -256,7 +256,7 @@ const VT_SUITE_RECORD = DEFAULT_VOLATILE_TRANSPORT_SUITE_RECORD
         @test 0.0 <= ctrls.no_crossover.M_esc_heavy <= 1.0e-30
         @test 1.0e8 <= ctrls.no_crossover.M_esc_H2 <= 0.01 * VTV.planet_mass_exact()
         @test isapprox(
-            ctrls.baseline.M_esc_heavy, ctrls.baseline.M_esc_heavy_ref; rtol=0.35
+            ctrls.baseline.M_esc_heavy, ctrls.baseline.M_esc_heavy_ref; rtol=0.10
         )
         @test 0.01 <
             ctrls.baseline.M_esc_heavy_ref / ctrls.baseline.M_outgas_heavy_ref <

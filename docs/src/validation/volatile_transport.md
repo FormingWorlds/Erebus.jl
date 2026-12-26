@@ -283,7 +283,7 @@ Next, `evaluate_discrimination_controls` runs 2-D `Erebus.jl` and 0-D magma-ocea
 - `metal_partition.active = false` zeroes core carbon and sulfur ($f_{\text{core,C}} = 0$, $f_{\text{core,S}} = 0$, over `5` times the `Nx = 65` core-fraction tolerance `0.055`);
 - `magma_degassing.active = false` zeroes surface outgassing ($f_{\text{outgas,H}} = 0$, over `5` times the `Nx = 65` outgassed-hydrogen tolerance `0.065`);
 - `graphite_saturation = false` in 0-D `solve_magma_ocean_volatile_partitioning` ($1.2 \times 10^{20}$ kg embryo carbon) eliminates solid graphite (`f_graphite_C = 0` versus `> 0.10`) and raises $P_{\text{CO}}$ over `1.5` times, while 2-D `Erebus.jl` at $\Delta\text{IW} = -6.5$ precipitates `f_graphite_C > 0.05`, inside `0.10` of the 1-D model (this run has 41 nodes, because cells of 4.3 km give `0.12` less than the 1-D model);
-- `atmosphere.crossover_active = false` zeroes heavy-species escape (`M_esc_heavy = 0`) while light $\text{H}_2$ still escapes; with the switch on, the escaped mass of heavy gases agrees with the 1-D model inside 35 %;
+- `atmosphere.crossover_active = false` zeroes heavy-species escape (`M_esc_heavy = 0`) while light $\text{H}_2$ still escapes; with the switch on, the escaped mass of heavy gases agrees with the 1-D model inside 10 %;
 - shifting $\Delta\text{IW}$ from `-3` to `+3.5` flips gas speciation from $\text{CO} + \text{H}_2$ ($P_{\text{CO}} / P_{\text{CO}_2} > 100$) to $\text{CO}_2 + \text{H}_2\text{O}$ ($P_{\text{CO}_2} / P_{\text{CO}} > 4$) by the exact analytical factor $10^{3.25} \approx 1778$.
 
 **How we know the right answer.**
