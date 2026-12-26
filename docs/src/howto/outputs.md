@@ -159,7 +159,7 @@ snapshot_times = [3.0e6, 5.0e6]     # extra snapshots at these times [yr]
 The snapshot times count from the formation of CAIs, as `time.start_time` does, and not from the start of the run.
 A time up to `time.start_time` (2.25 Myr by default) gives no snapshot.
 With at least one later time, the run also saves its last state.
-With `solver.stokes_skip_active = true`, each snapshot step solves the Stokes-Darcy system in full, so extra snapshot times change which steps reuse the last solution, and with it the velocities and pressures of the run within the tolerances of `solver.stokes_skip_*`.
+With `solver.stokes_skip_active = true`, each snapshot step solves the Stokes-Darcy system in full, so extra snapshot times change which steps reuse the last solution, and with it the velocities and pressures of the run within the tolerances `stokes_skip_*` of `[solver]`.
 
 Both files get rows every `output.telemetrystep` steps and at step `time.n_steps`, in every `output.mode`.
 A run that ends at `time.endtime` before step `time.n_steps` writes no extra last row.
@@ -215,7 +215,7 @@ The vented elements are already part of the gas and of space when `atmosphere.ac
 The sum of an element over rock, metal, gas and space is not exactly constant, for 2 reasons.
 The model fills an empty cell with copies of the markers around it.
 `M_rock_kg` shares the rock out again and stays the same, but the concentrations of the copies count with the full marker volume, so `C_rock_kg` rises.
-In a run with neither `coreformation.active` nor `redox.active`, the vents pass on only the part $1 - \phi$ of the carbon that they take from a marker with porosity $\phi$, while `C_rock_kg` loses all of it.
+In a run in which `coreformation.percolation_active`, `coreformation.settling_active`, `metal_partition.active` and `redox.active` are all off, the vents pass on only the part $1 - \phi$ of the carbon that they take from a marker with porosity $\phi$, while `C_rock_kg` loses all of it.
 The same holds for H, N and S.
 
 `profile.csv` has one row per shell and step, from the centre outward.
