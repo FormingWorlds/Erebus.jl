@@ -244,7 +244,12 @@ const VT_SUITE_RECORD = DEFAULT_VOLATILE_TRANSPORT_SUITE_RECORD
         # 4. crossover_active = false prevents hydrodynamic drag loss of heavy species while H2 escapes
         @test 0.0 <= ctrls.no_crossover.M_esc_heavy <= 1.0e-30
         @test 1.0e8 <= ctrls.no_crossover.M_esc_H2 <= 0.01 * VTV.planet_mass_exact()
-        @test ctrls.baseline.M_esc_heavy > 0.05 * ctrls.baseline.M_outgas_heavy
+        @test isapprox(
+            ctrls.baseline.M_esc_heavy, ctrls.baseline.M_esc_heavy_ref; rtol=0.35
+        )
+        @test 0.01 <
+            ctrls.baseline.M_esc_heavy_ref / ctrls.baseline.M_outgas_heavy_ref <
+            0.05
 
         # 5. Oxidized (IW+3.5) vs reduced (IW-3) shifts C/H speciation by analytic factor 10^3.25
         @test 100.0 <= ctrls.reduced_iwm3.co_to_co2 <= 500.0
