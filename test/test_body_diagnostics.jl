@@ -863,9 +863,12 @@ end
         m.phim .= 0.2
         m.XWsolidm .= 0.5
         m.n_rock_m .= 0.0
+        m.v_metal_m .= 0.0
+        Xfe_bulk = haskey(m.groups, :metal) ? m.Xfe_bulk : nothing
         (; xcenter, ycenter) = s.state.accumulators
+        (; spherical_flow) = s.cfg.geometry
         Erebus.fill_rock_amounts!(
-            m.core, s.coords; s.cfg.geometry.spherical_flow, xcenter, ycenter
+            m.core, s.coords; spherical_flow, xcenter, ycenter, Xfe_bulk
         )
         silicate = sum(m.n_rock_m) * Erebus.MD
         silicate *= s.cfg.materials.rhosolidm[1] / Erebus.ρDˢ
@@ -890,10 +893,8 @@ end
             XCm=m.XCm,
             rhosolid=s.cfg.materials.rhosolidm,
             w3d_m=m.w3d_m,
-            Xfe_bulk=haskey(m.groups, :metal) ? m.Xfe_bulk : nothing,
-            solid_share_m=Erebus.dry_solid_shares(
-                m, s.coords; s.cfg.geometry.spherical_flow
-            ),
+            Xfe_bulk,
+            solid_share_m=Erebus.dry_solid_shares(m, s.coords; spherical_flow),
         )
         after = body_diagnostics(s.state, s.coords, s.cfg)
         loss = before.C_rock_kg - after.C_rock_kg
