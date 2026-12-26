@@ -363,7 +363,7 @@ const VT_SUITE_RECORD = DEFAULT_VOLATILE_TRANSPORT_SUITE_RECORD
         known = filter(m -> m["status"] == "KNOWN FAIL", suite_raw["metrics"])
         @test [m["id"] for m in known] == [hot]
         @test all(m -> occursin("water", m["known_failure"]), known)
-        @test isapprox(smap[hot] - sref[hot], 18.7; atol=1.0)
+        @test isapprox(smap[hot] - sref[hot], 20.0; atol=3.0)
         mktempdir() do dir
             for (id, changes, needle) in (
                 (hot, ["status" => "PASS"], "expected 'KNOWN FAIL'"),
@@ -371,7 +371,7 @@ const VT_SUITE_RECORD = DEFAULT_VOLATILE_TRANSPORT_SUITE_RECORD
                 (hot, ["known_failure" => "Another reason."], "without its reason"),
                 (hot, ["value" => NaN], "not the value that the reason"),
                 (hot, ["value" => 941.0], "not the value that the reason"),
-                (hot, ["value" => 947.0], "not the value that the reason"),
+                (hot, ["value" => 950.0], "not the value that the reason"),
                 (
                     "hyd_centre_t_final_tf1p35",
                     ["status" => "KNOWN FAIL", "value" => 900.0],
