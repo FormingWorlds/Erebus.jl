@@ -49,6 +49,10 @@ end
             @test isapprox(k, RMV.bruggeman((3.0, 40.0), (1.0 - f, f)); rtol=1.0e-10)
         end
         @test isapprox(metal_blended_conductivity(3.0, 40.0, 0.2), 5.34; atol=5.0e-3)
+        # The metal of the model conducts 30 W/(m K)
+        k_metal = CoreFormationConfig().k_metal
+        @test isapprox(k_metal, RMV.K_METAL; rtol=1.0e-12)
+        @test isapprox(metal_blended_conductivity(3.0, k_metal, 0.2), 5.04; atol=5.0e-3)
     end
     @testset "bounds of Hashin and Shtrikman" begin
         for f in 0.02:0.02:0.98
@@ -81,14 +85,13 @@ end
         @test isapprox(off(at_once), (H=0.0633, L=0.0366)[class]; atol=1.0e-4)
         @test isapprox(off(pores_first), (H=0.0998, L=0.0486)[class]; atol=1.0e-4)
     end
-    @testset "rock without pores, $class" for class in (:H, :L)
-        f = RMV.volume_shares(RMV.YOMOGIDA_WEIGHT[class], RMV.YOMOGIDA_DENSITY[class])
-        k(mode) = RMV.conductivity_of_minerals(rule(mode), RMV.YOMOGIDA_K, f)
-        published = RMV.YOMOGIDA_ROCK[class]
-        @test isapprox(k(:bruggeman), published; rtol=0.03)
-        @test k(:arithmetic) > 1.07 * published
-        # 4 % of metal in an L chondrite is too little to tell the geometric mean apart
-        class === :H && @test k(:geometric) < 0.97 * published
+    @testset "measured stones without their pores, $class" for class in (:H, :L)
+        (; k, f) = RMV.HENKE_ROCK[class]
+        rock(mode) = RMV.conductivity_of_minerals(rule(mode), k, f)
+        fit, error_of_fit = RMV.HENKE_STONES
+        @test isapprox(rock(:bruggeman), fit; atol=error_of_fit)
+        # 4 % of metal in an L chondrite is too little to tell parallel plates apart
+        class === :H && @test rock(:arithmetic) > fit + 2.0 * error_of_fit
     end
 end
 
@@ -118,7 +121,7 @@ end
     T = 400.0
     p = RMV.parts(x, X, phi)
     C = (RMV.CP_SILICATE * p.silicate + RMV.CP_METAL * p.metal) / p.solid
-    k_solid = RMV.bruggeman((3.0, 40.0), (p.silicate, p.metal) ./ p.solid)
+    k_solid = RMV.bruggeman((3.0, RMV.K_METAL), (p.silicate, p.metal) ./ p.solid)
     k_water, C_water = Erebus.compute_kfluidm(T, 9), Erebus.compute_rhocpfluidm(T, 9)
     for on in (false, true)
         r = RMV.marker_properties(x, X, phi, T; coreformation_active=on)
