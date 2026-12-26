@@ -14,11 +14,17 @@ const RMV = RockWithMetalValidation
 
         for on in (false, true)
             options = (; k_silicate, coreformation_active=on, hrsolid=[1.0e-7, 1.0e-7, 0.0])
-            bare = RMV.marker_properties(nothing, X, phi, T; options...)
-            zero_metal = RMV.marker_properties(
-                0.0, X, phi, T; hrmetalm=[2.0e-7, 2.0e-7, 0.0], options...
+            properties(x; kwargs...) = RMV.marker_properties(
+                x, X, phi, T; hrmetalm=[2.0e-7, 2.0e-7, 0.0], options..., kwargs...
             )
-            @test zero_metal === bare
+            bare(; kwargs...) =
+                RMV.marker_properties(nothing, X, phi, T; options..., kwargs...)
+            # A run with metal counts the volume of hydrated silicate, as a run with reactions
+            @test properties(0.0; reaction_active=true) === bare(; reaction_active=true)
+            @test properties(0.0) === bare(; reaction_active=true)
+            iszero(X) && @test properties(0.0) === bare()
+            # The heat has no jump at the first trace of metal
+            @test isapprox(properties(1.0e-9).hr, properties(0.0).hr; rtol=1.0e-7)
         end
     end
     @test metal_blended_conductivity(2.7, 40.0, 0.0) === 2.7
