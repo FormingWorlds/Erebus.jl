@@ -664,9 +664,7 @@ function simulation_loop(
                 end
             end
 
-            if state.timesum > cfg.time.endtime * cfg.time.yearlength
-                break
-            end
+            _is_last_step(timestep, state.timesum, cfg) && break
         end
     finally
         _finalize_simulation_loop!(ws, telemetry_io)

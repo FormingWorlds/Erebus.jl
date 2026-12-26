@@ -225,11 +225,26 @@ function _will_save_snapshot_this_step(
         year = cfg.time.yearlength
         # The tolerance absorbs the rounding of a sum of many steps
         passed(t) = t_start < t * year * (1.0 - 1.0e-12) <= t_end
-        return any(passed, out.snapshot_times) ||
-               timestep == cfg.time.n_steps ||
-               t_end > cfg.time.endtime * year
+        return any(passed, out.snapshot_times) || _is_last_step(timestep, t_end, cfg)
     end
     return out.mode == :telemetry && out.save_final && (timestep == cfg.time.n_steps)
+end
+
+"""
+Return whether the run ends after `timestep`, by `time.n_steps` or by `time.endtime`.
+
+$(SIGNATURES)
+
+# Arguments
+- `timestep`: Simulation step counter (`Int`).
+- `t_end`: time at the end of the step [s]; `NaN` leaves out the limit of time
+- `cfg`: Simulation configuration (`SimulationConfig`).
+
+# Returns
+- `Bool`
+"""
+function _is_last_step(timestep::Int, t_end::Float64, cfg::SimulationConfig)::Bool
+    return timestep == cfg.time.n_steps || t_end > cfg.time.endtime * cfg.time.yearlength
 end
 
 """
@@ -376,6 +391,9 @@ Water, volume and temperature of the rock markers, summed in `n` shells of equal
 
 $(SIGNATURES)
 
+The melt belongs to the marker temperatures of `state`. The array `Fm` of the markers holds the
+melt at the start of the step.
+
 # Arguments
 - `state`: simulation state
 - `coords`: grid coordinates
@@ -385,7 +403,8 @@ $(SIGNATURES)
 
 # Returns
 - `NamedTuple` of vectors of length `n`: solids `rock`, silicate and metal as moles of dry
-  silicate of the same volume, the silicate `silicate` in them, bound water `bound`, pore water
+  silicate of the same volume, the silicate `silicate` in them and the melt `melt` of this
+  silicate (`NaN` without `melting.active`), bound water `bound`, pore water
   `pore`, `liquid` pore water and pore water above its boiling temperature `boiling` [mol], the
   sum `rock_T` [mol K], solid volume `solid` and total volume `total` [m^3], the volume `metal`
   [m^3] (`NaN` without the metal group), and the highest temperature `T_max` [K] (`-Inf` in an
@@ -399,6 +418,11 @@ function _rock_shell_sums(
     @unpack_coords coords xp yp dx dy jmin_p jmax_p imin_p imax_p
     metal_m =
         haskey(state.markers.groups, :metal) ? state.markers.groups.metal.Xfe_bulk : nothing
+    extracted = if haskey(state.markers.groups, :volatiles)
+        state.markers.groups.volatiles.F_extract_m
+    else
+        nothing
+    end
     wet = has_pore_water(state.markers)
     phi_d = dry_porosity(state.markers)
     T_ice = effective_fluid_melting_temperature(cfg.thermodynamics)
@@ -406,6 +430,7 @@ function _rock_shell_sums(
     s = (;
         rock=shell(),
         silicate=shell(),
+        melt=fill(cfg.melting.active ? 0.0 : NaN, n),
         rock_T=shell(),
         bound=shell(),
         pore=shell(),
@@ -426,7 +451,11 @@ function _rock_shell_sums(
         V_pore = wet ? marker_pore_volume(rock, X, core.phim[m]) : 0.0
         V_total = phi_d === nothing ? V_solid + V_pore : V_solid / (1.0 - phi_d[m])
         s.rock[k] += rock
-        s.silicate[k] += rock * _marker_silicate_fraction(metal_m, m)
+        silicate = rock * _marker_silicate_fraction(metal_m, m)
+        s.silicate[k] += silicate
+        if cfg.melting.active
+            s.melt[k] += silicate * _marker_melt_fraction(core, extracted, cfg, m)
+        end
         s.rock_T[k] += rock * T
         s.bound[k] += rock * X
         s.solid[k] += V_solid
@@ -481,8 +510,8 @@ $(SIGNATURES)
 - `Vector` of `n` `NamedTuple`s from the centre outward: `step`, `time_yr`, outer radius `r_m`
   [m], mean and highest temperature of the solids `T_mean_K`, `T_max_K`, porosity `phi`, hydrated fraction
   `X_bound`, and the shares of the pore water that is liquid (`liquid`) and above its boiling
-  temperature (`boiling`), and the volume fraction of metal `metal`; `NaN` in an empty shell
-  and where the run has no such quantity
+  temperature (`boiling`), the volume fraction of metal `metal` and the melt fraction of the
+  silicate `melt`; `NaN` in an empty shell and where the run has no such quantity
 
 # Throws
 - `ArgumentError`: if `n < 1`
@@ -507,6 +536,7 @@ function radial_profile(
             liquid=_share(s.liquid[k], s.pore[k]),
             boiling=_share(s.boiling[k], s.pore[k]),
             metal=_share(s.metal[k], s.total[k]),
+            melt=_share(s.melt[k], s.silicate[k]),
         )
     end
 end
@@ -517,7 +547,9 @@ Mass of H, C, N and S in the silicate rock, from the volatile and redox groups o
 $(SIGNATURES)
 
 It counts the same mass of silicate per marker as the degassing of the melt. Carbon includes
-graphite, and with the redox module CO, CO2 and CH4; H includes the H of CH4. Bound water and
+the graphite of both groups, and with the redox module CO, CO2 and CH4; H includes the H of
+CH4. With `redox.pyrolysis_redox = false` the graphite that organic matter leaves stands in
+the volatile group and in no other array. Bound water and
 pore water are not part of H; `body.csv` has columns for them.
 
 # Arguments
@@ -547,14 +579,13 @@ function _rock_volatile_masses(
             C += mass * vols.XCm[m] * 1.0e-6
             N += mass * vols.XNm[m] * 1.0e-6
             S += mass * vols.XSm[m] * 1.0e-6
+            C += mass * vols.X_graphite_m[m]
         end
         if redox !== nothing
             n_CH4 = redox.nCH4_m[m]
             n_C = redox.nC_graphite_m[m] + redox.nCO_m[m] + redox.nCO2_m[m] + n_CH4
             H += mass * 4.0 * n_CH4 * M_H
             C += mass * n_C * M_C
-        elseif vols !== nothing
-            C += mass * vols.X_graphite_m[m]
         end
     end
     return (; H, C, N, S)
@@ -668,7 +699,7 @@ $(SIGNATURES)
 - `cfg`: simulation configuration
 
 # Returns
-- `NamedTuple`: step and time, temperature and porosity of the rock, bound, pore, liquid and
+- `NamedTuple`: step and time, temperature, porosity and melt of the rock, bound, pore, liquid and
   vented water with the error of the water budget, decay and reaction heat, heat and water flow
   through the spheres at the radius and at half the radius ([`sphere_heat_flow`](@ref)), the
   hydration history, and H, C, N and S per reservoir. The names carry the units. With planar
@@ -683,6 +714,8 @@ function body_diagnostics(
     centre = (acc.xcenter, acc.ycenter)
     surface = sphere_heat_flow(g, coords, cfg, acc.rplanet, centre...)
     half = sphere_heat_flow(g, coords, cfg, 0.5 * acc.rplanet, centre...)
+    # The heat equation does not use the sources of the nodes at a fixed temperature
+    heat(A) = _grid_volume_sum(A, coords, cfg, centre...; fixed=g.fixed_tk)
     return (;
         step=state.timestep,
         time_yr=state.timesum / year,
@@ -691,6 +724,7 @@ function body_diagnostics(
         T_mean_rock_K=_share(s.rock_T, s.rock),
         T_max_rock_K=isfinite(s.T_max) ? s.T_max : NaN,
         phi=_share(s.total - s.solid, s.total),
+        melt=_share(s.melt, s.silicate),
         M_rock_kg=s.silicate * MD,
         M_bound_water_kg=s.bound * MH₂O,
         M_pore_water_kg=s.pore * MH₂O,
@@ -698,8 +732,8 @@ function body_diagnostics(
         M_boiling_water_kg=s.boiling * MH₂O,
         M_vented_water_kg=acc.water_budget.vented,
         water_budget_error=water_budget_error(acc.water_budget),
-        decay_heat_W=_grid_volume_sum(g.HR, coords, cfg, centre...),
-        reaction_heat_W=_grid_volume_sum(g.DHP, coords, cfg, centre...),
+        decay_heat_W=heat(g.HR),
+        reaction_heat_W=heat(g.DHP),
         conduction_surface_W=surface.cond,
         flow_heat_surface_W=surface.flow,
         water_flow_surface_kg_s=surface.water,
@@ -712,8 +746,14 @@ function body_diagnostics(
 end
 
 # Integral of a P node rate [W/m^3] over the box [W], or per metre of depth in a planar run.
+# The nodes of the mask `fixed` do not count.
 function _grid_volume_sum(
-    A, coords::GridCoordinates, cfg::SimulationConfig, xcenter::Real, ycenter::Real
+    A,
+    coords::GridCoordinates,
+    cfg::SimulationConfig,
+    xcenter::Real,
+    ycenter::Real;
+    fixed=nothing,
 )
     @unpack_coords coords xp yp dx dy
     depth(i, j) =
@@ -723,7 +763,8 @@ function _grid_volume_sum(
             1.0
         end
     inner = CartesianIndices((2:(coords.Ny1 - 1), 2:(coords.Nx1 - 1)))
-    return dx_val * dy_val * sum(I -> A[I] * depth(I[1], I[2]), inner)
+    term(I) = fixed !== nothing && fixed[I] ? 0.0 : A[I] * depth(I[1], I[2])
+    return dx_val * dy_val * sum(term, inner)
 end
 
 # Append rows of equal keys to a CSV file; a new file gets the keys as its header. 12 digits
@@ -817,7 +858,9 @@ function advance_step_diagnostics!(
         (cfg.output.telemetrystep > 0 && timestep % cfg.output.telemetrystep == 0) ||
         timestep == n_steps_val
     need_telemetry = telemetry_io !== nothing && on_schedule
-    need_body = cfg.output.body_diagnostics && on_schedule
+    need_body =
+        cfg.output.body_diagnostics &&
+        (on_schedule || _is_last_step(timestep, state.timesum, cfg))
 
     core_diag_active =
         cfg.coreformation.percolation_active ||

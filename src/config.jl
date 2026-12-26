@@ -1928,6 +1928,32 @@ function _validate_spherical_flow(cfg::SimulationConfig)
 end
 
 """
+Check that `output.telemetry_file` is a file name that no other table uses.
+
+$(SIGNATURES)
+
+# Arguments
+- `name`: value of `output.telemetry_file`
+
+# Returns
+- `nothing`
+
+# Throws
+- `ArgumentError`: if the name is empty, or `body.csv` or `profile.csv` in any folder and with
+  letters of any case; `output.body_diagnostics` writes these 2 files
+"""
+function _validate_telemetry_file(name::AbstractString)::Nothing
+    isempty(name) && throw(ArgumentError("output.telemetry_file cannot be empty"))
+    lowercase(basename(name)) in ("body.csv", "profile.csv") && throw(
+        ArgumentError(
+            "output.telemetry_file = \"$name\" is the name of a table of " *
+            "output.body_diagnostics; use another name, for example \"telemetry.csv\"",
+        ),
+    )
+    return nothing
+end
+
+"""
 Refuse snapshot times that no run can reach or that the output mode does not write.
 
 $(SIGNATURES)
@@ -2138,8 +2164,7 @@ function validate_config(cfg::SimulationConfig)
     _validate_transfer_log_mode(cfg.output.transfer_log_mode)
     @check_ge cfg.output.profile_shells 1
     _validate_snapshot_times(cfg.output)
-    !isempty(cfg.output.telemetry_file) ||
-        throw(ArgumentError("output.telemetry_file cannot be empty"))
+    _validate_telemetry_file(cfg.output.telemetry_file)
     if !isempty(cfg.output.restart_from)
         isfile(cfg.output.restart_from) || throw(
             ArgumentError(

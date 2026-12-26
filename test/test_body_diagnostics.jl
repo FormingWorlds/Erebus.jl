@@ -419,13 +419,16 @@ end
 @testset "Hydration history from a checkpoint" begin
     cfg = bd_config(; sections=(; output=(; track_hydration_temperature=true)))
     names = string.(fieldnames(HydrationHistoryGroup))
-    data = Dict{String,Any}(n => [1.0, 2.0] for n in names)
+    data = Dict{String,Any}(n => [k, k + 0.5] for (k, n) in enumerate(names))
     restored(d, c=cfg) = begin
         pairs = Pair{Symbol,Any}[]
         bd_quiet(() -> Erebus._push_restored_hydration_history!(pairs, d, c, 2))
         pairs
     end
-    @test isapprox(last(only(restored(data))).X_formed_m, [1.0, 2.0]; rtol=1.0e-15)
+    history = last(only(restored(data)))
+    for n in names
+        @test isapprox(getproperty(history, Symbol(n)), data[n]; rtol=1.0e-15)
+    end
     # A file without the arrays starts the history at 0; without the option there is no group
     empty_file = Dict{String,Any}()
     @test all(v -> all(iszero, v), values(last(only(restored(empty_file)))))
@@ -561,7 +564,7 @@ end
     vols.XCm .= 2000.0
     vols.X_graphite_m .= 0.001
     vols.XNm .= 100.0
-    vols.XSm .= 0.0
+    vols.XSm .= 400.0
     acc = s.state.accumulators
     # The carbon of the gas includes 3 kg of graphite that it left on the surface
     acc.M_atm_species = Dict(:H2O => 18.0, :CO => 28.0, :C_graphite => 3.0)
@@ -573,7 +576,7 @@ end
     @test isapprox(row.H_rock_kg, 1.119e-3 * mass; rtol=0.02)
     @test isapprox(row.C_rock_kg, 3.0e-3 * mass; rtol=0.02)
     @test isapprox(row.N_rock_kg, 1.0e-4 * mass; rtol=0.02)
-    @test iszero(row.S_rock_kg)
+    @test isapprox(row.S_rock_kg, 4.0e-4 * mass; rtol=0.02)
     @test isapprox(row.H_gas_kg, 2.014; rtol=0.01) &&
         isapprox(row.C_gas_kg, 15.01; rtol=0.001)
     @test isapprox(row.N_space_kg, 5.0; rtol=1.0e-9)
@@ -612,6 +615,12 @@ end
     @test isapprox(
         body_diagnostics(x.state, x.coords, x.cfg).C_rock_kg, 1.0e-3 * mass; rtol=0.02
     )
+    # Pyrolysis without redox coupling deposits 600 ppm in a separate graphite reservoir
+    uncoupled = bd_with(x.cfg; redox=bd_with(x.cfg.redox; pyrolysis_redox=false))
+    x.state.markers.groups.volatiles.X_graphite_m .= 0.0006
+    residue = body_diagnostics(x.state, x.coords, uncoupled)
+    @test isapprox(residue.C_rock_kg, 0.0016 * mass; rtol=0.02)
+    x.state.markers.groups.volatiles.X_graphite_m .= 0.0
     # The reactions of the redox module move carbon from graphite to CO, CO2 and CH4
     rdx, dry = x.state.markers.groups.redox, body_diagnostics(x.state, x.coords, x.cfg)
     for gas in (rdx.nCO_m, rdx.nCO2_m, rdx.nCH4_m)
@@ -674,4 +683,153 @@ end
     @test all(
         x -> isapprox(x.metal, 0.2; rtol=1.0e-9), radial_profile(s.state, s.coords, s.cfg)
     )
+end
+
+@testset "Names of the output tables" begin
+    named(name) = override_config(default_config(), Dict("output.telemetry_file" => name))
+    for name in ("body.csv", "profile.csv", "./body.csv", "PROFILE.csv")
+        @test_throws "is the name of a table" named(name)
+    end
+    @test_throws "cannot be empty" named("")
+    # A name that only ends in the same letters is free
+    @test named("whole_body.csv").output.telemetry_file == "whole_body.csv"
+end
+
+@testset "Tables at the time limit between two reports" begin
+    cfg = bd_config(;
+        n_steps=5,
+        reaction=false,
+        sections=(;
+            time=(; endtime=501500.0), output=(; BD_ON..., telemetrystep=4, mode=:telemetry)
+        ),
+    )
+    mktempdir() do dir
+        state = bd_run(cfg, dir)
+        @test state.timestep == 2
+        for (file, rows) in (("body.csv", 1), ("profile.csv", 5))
+            path = joinpath(dir, file)
+            @test isfile(path)
+            isfile(path) || continue
+            table = bd_table(path)
+            @test table[:step] ≈ fill(2, rows) rtol = 1.0e-12
+            @test table[:time_yr] ≈ fill(502000.0, rows) rtol = 1.0e-12
+        end
+        # The telemetry file keeps its own schedule and has only its header
+        @test length(readlines(joinpath(dir, "telemetry.csv"))) == 1
+    end
+end
+
+@testset "Melt fraction of silicate without air or metal" begin
+    transport = (; active=true, track_depletion=true)
+    s = bd_state(
+        bd_config(;
+            sections=(;
+                thermodynamics=(; hr_fe=true),
+                melting=(; active=true),
+                volatiles=(; active=true),
+                magma_transport=transport,
+            ),
+        ),
+    )
+    core, groups = s.state.markers.core, s.state.markers.groups
+    melt(cfg=s.cfg) = body_diagnostics(s.state, s.coords, cfg).melt
+    shell() = only(radial_profile(s.state, s.coords, s.cfg; n=1)).melt
+    sol, liq = s.cfg.melting.T_solidus[1], s.cfg.melting.T_liquidus[1]
+    rock = findall(<(3), core.tm)
+    @test length(rock) < length(core.tm)
+    core.pfm0 .= 0.0
+    # The row has the melt at its temperature, not that of the start of the step
+    core.Fm .= 0.9
+    core.tkm .= liq + 100.0
+    core.tkm[rock] .= sol + 0.25 * (liq - sol)
+    @test isapprox(melt(), 0.25; rtol=1.0e-9)
+    # Melt that left the rock does not count
+    groups.volatiles.F_extract_m .= 0.1
+    @test isapprox(melt(), 0.15; rtol=1.0e-9)
+    still = bd_with(s.cfg; magma_transport=bd_with(s.cfg.magma_transport; active=false))
+    @test isapprox(melt(still), 0.25; rtol=1.0e-9)
+    groups.volatiles.F_extract_m .= 0.0
+    # Two equal amounts of rock in one shell, half of the molten marker is metal
+    a, b = rock[1:2]
+    core.tm .= 3
+    core.tm[[a, b]] .= 1
+    core.n_rock_m[[a, b]] .= 1.0
+    groups.metal.Xfe_bulk[a], groups.metal.Xfe_bulk[b] = 0.5, 0.0
+    core.tkm[a], core.tkm[b] = liq + 1.0, sol - 1.0
+    @test isapprox(melt(), 1 / 3; rtol=1.0e-12)
+    @test isapprox(shell(), 1 / 3; rtol=1.0e-12)
+    # Without the melting module no array follows the melt
+    solid = bd_with(s.cfg; melting=bd_with(s.cfg.melting; active=false))
+    @test isnan(melt(solid))
+    core.tm .= 3
+    @test isnan(shell())
+end
+
+@testset "Nodes at a fixed temperature add no heat" begin
+    s = bd_state(
+        bd_config(;
+            Nx=81,
+            sections=(;
+                thermodynamics=(; surface_temperature=:fixed), disk=(; enabled=true)
+            ),
+        ),
+    )
+    g, co, c = s.state.grids, s.coords, 1.0e4
+    g.HR .= 2.0
+    g.DHP .= -1.0
+    g.fixed_tk .= [hypot(x - c, y - c) > 7.0e3 for y in co.yp, x in co.xp]
+    row = body_diagnostics(s.state, co, s.cfg)
+    volume = 4.0 / 3.0 * pi * 7.0e3^3
+    @test isapprox(row.decay_heat_W, 2.0 * volume; rtol=0.01)
+    @test isapprox(row.reaction_heat_W, -volume; rtol=0.01)
+end
+
+@testset "Carbon that the vents carry with and without metal arrays" begin
+    # The redox module alone brings no metal arrays, 60Fe heat does
+    for (hr_fe, redox) in ((false, false), (false, true), (true, false))
+        s = bd_state(
+            bd_config(;
+                reaction=false,
+                venting=true,
+                sections=(;
+                    thermodynamics=(; hr_fe),
+                    redox=(; active=redox),
+                    volatiles=(; active=true),
+                    retention=(; active=true),
+                ),
+            ),
+        )
+        m, g = s.state.markers, s.state.grids
+        @test haskey(m.groups, :metal) == hr_fe
+        m.XCm .= 5000.0
+        m.phim .= 0.2
+        before = body_diagnostics(s.state, s.coords, s.cfg)
+        result = Erebus.advance_marker_thermo_porosity_venting!(
+            m.xm,
+            m.ym,
+            m.tm,
+            m.tkm,
+            m.phim,
+            zero(g.tk2),
+            fill(1200.0, size(g.tk2)),
+            1.0,
+            1,
+            length(m);
+            coords=s.coords,
+            venting=true,
+            S_vent_grid=fill(1.0, size(g.tk2)),
+            ret_cfg=s.cfg.retention,
+            XH2Om=m.XH2Om,
+            XCm=m.XCm,
+            rhosolid=s.cfg.materials.rhosolidm,
+            w3d_m=m.w3d_m,
+            Xfe_bulk=haskey(m.groups, :metal) ? m.Xfe_bulk : nothing,
+        )
+        after = body_diagnostics(s.state, s.coords, s.cfg)
+        loss = before.C_rock_kg - after.C_rock_kg
+        @test loss > 0.1 * before.C_rock_kg
+        @test isapprox(
+            result.vented_vols.M_vent_C_3d / loss, hr_fe ? 1.0 : 0.8; rtol=1.0e-9
+        )
+    end
 end
