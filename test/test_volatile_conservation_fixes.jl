@@ -165,13 +165,9 @@ using Test
         state.atm.P_surf = 1.0e7
         state.atm.T_surf_eq = 300.0
 
-        Am = marker_area(coords)
-        rho_sil = cfg.materials.rhosolidm[1]
-        Xfe_b = if haskey(state.markers.groups, :metal)
-            state.markers.groups.metal.Xfe_bulk
-        else
-            nothing
-        end
+        # Dry silicate of a marker [kg]: its amount of rock [mol] times the molar mass
+        @test isapprox(cfg.materials.rhosolidm[1], Erebus.MD / Erebus.VDˢ; rtol=1.0e-14)
+        silicate_mass(core, m) = core.n_rock_m[m] * Erebus.MD
 
         function total_budgets(st)
             mH = st.atm.elem.H + st.atm.escaped.H
@@ -184,8 +180,7 @@ using Test
                     (st.markers.core.xm[m] - st.accumulators.xcenter)^2 +
                     (st.markers.core.ym[m] - st.accumulators.ycenter)^2
                 r2 <= st.accumulators.rplanet^2 || continue
-                phi_s = Erebus._marker_silicate_fraction(Xfe_b, m)
-                ms3d = rho_sil * phi_s * Am * st.markers.core.w3d_m[m]
+                ms3d = silicate_mass(st.markers.core, m)
                 vg = st.markers.groups.volatiles
                 mH += (vg.XH2Om[m] * 0.01) * (2.0 * Erebus.M_H / Erebus.M_H2O) * ms3d
                 mC += (vg.XCm[m] * 1.0e-6 + vg.X_graphite_m[m]) * ms3d
@@ -228,18 +223,7 @@ using Test
             (
                 st_rdx.markers.groups.volatiles.XCm[m] * 1.0e-6 +
                 st_rdx.markers.groups.redox.nC_graphite_m[m] * Erebus.M_C
-            ) *
-            rho_sil *
-            Erebus._marker_silicate_fraction(
-                if haskey(st_rdx.markers.groups, :metal)
-                    st_rdx.markers.groups.metal.Xfe_bulk
-                else
-                    nothing
-                end,
-                m,
-            ) *
-            Am *
-            st_rdx.markers.core.w3d_m[m] for
+            ) * silicate_mass(st_rdx.markers.core, m) for
             m in 1:length(st_rdx.markers) if st_rdx.markers.core.tm[m] < 3 &&
                 hypot(
                     st_rdx.markers.core.xm[m] - st_rdx.accumulators.xcenter,
@@ -260,18 +244,7 @@ using Test
                 (
                     st_rdx.markers.groups.volatiles.XCm[m] * 1.0e-6 +
                     st_rdx.markers.groups.redox.nC_graphite_m[m] * Erebus.M_C
-                ) *
-                rho_sil *
-                Erebus._marker_silicate_fraction(
-                    if haskey(st_rdx.markers.groups, :metal)
-                        st_rdx.markers.groups.metal.Xfe_bulk
-                    else
-                        nothing
-                    end,
-                    m,
-                ) *
-                Am *
-                st_rdx.markers.core.w3d_m[m] for
+                ) * silicate_mass(st_rdx.markers.core, m) for
                 m in 1:length(st_rdx.markers) if st_rdx.markers.core.tm[m] < 3 &&
                     hypot(
                         st_rdx.markers.core.xm[m] - st_rdx.accumulators.xcenter,
@@ -812,14 +785,11 @@ using Test
         xc, yc, rp = st_eq.accumulators.xcenter,
         st_eq.accumulators.ycenter,
         st_eq.accumulators.rplanet
-        Am_eq = marker_area(coords_eq)
-        rho_sil_eq = cfg_eq.materials.rhosolidm[1]
         mO_water_0 = sum(
             (vg.XH2Om[m] * 0.01) *
             (Erebus.M_O / Erebus.M_H2O) *
-            rho_sil_eq *
-            Am_eq *
-            core.w3d_m[m] for m in 1:length(st_eq.markers) if
+            core.n_rock_m[m] *
+            Erebus.MD for m in 1:length(st_eq.markers) if
             core.tm[m] < 3 && hypot(core.xm[m] - xc, core.ym[m] - yc) <= rp
         )
         deep_idx = findfirst(
@@ -850,9 +820,8 @@ using Test
         mO_water_1 = sum(
             (vg.XH2Om[m] * 0.01) *
             (Erebus.M_O / Erebus.M_H2O) *
-            rho_sil_eq *
-            Am_eq *
-            core.w3d_m[m] for m in 1:length(st_eq.markers) if
+            core.n_rock_m[m] *
+            Erebus.MD for m in 1:length(st_eq.markers) if
             core.tm[m] < 3 && hypot(core.xm[m] - xc, core.ym[m] - yc) <= rp
         )
         mO_gas_1 = Erebus.to_element_inventory(Erebus.SpeciesInventory(st_eq.atm.M_atm)).O

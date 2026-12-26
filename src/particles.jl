@@ -6647,7 +6647,7 @@ and keeps its rock, so its porosity goes from `phi` to `phi (1 - f) / (1 - phi f
 - `spherical_flow`: Whether `n_rock_m` is an amount per ring (else per metre of depth)
 - `transfer_log_mode`: Transfer logging mode (`:full`, `:summary`, or `:none`; standalone default is `:full` for direct callers, while `vent_and_degas!` passes `cfg.output.transfer_log_mode`)
 - `solid_share_m`: Share of the dry solid in the marker volumes ([`dry_solid_shares`](@ref)), or
-  `nothing` for whole marker volumes.
+  `nothing` for the volume outside the pores `phim` (with `Xfe_bulk`: the whole marker volume).
 - `T_first`: Marker temperatures after step 1 [K], or `nothing` to take them from `tk2` in step 1
 
 # Returns

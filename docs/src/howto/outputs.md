@@ -214,10 +214,11 @@ It does not count bound water and pore water, which have columns of their own.
 The vented elements are already part of the gas and of space when `atmosphere.active` or `escape.active` is on, so do not add them.
 `H_vented_kg` counts only hydrogen that `H_rock_kg` counted before, but `H_gas_kg` and `H_space_kg` also hold that of the vented pore water.
 
-The columns `H_rock_kg`, `C_rock_kg`, `N_rock_kg` and `S_rock_kg` count the dissolved elements per mass of dry silicate, the mass that `M_rock_kg` holds.
+The columns `H_rock_kg`, `C_rock_kg`, `N_rock_kg` and `S_rock_kg` count the dissolved elements per mass of dry silicate.
 Pores, bound water and metal are not part of this mass, in rock with metal and in rock without it.
 Vents and the magma ocean take their gas from the same mass.
-This needs the same density for the mantle and the crust (the first 2 values of `materials.rhosolidm`).
+This mass is `M_rock_kg` when 2 conditions hold.
+The mantle and the crust have the density 3300 kg/m³ (the first 2 values of `materials.rhosolidm`), and `geometry.spherical_flow` is on.
 
 `profile.csv` has one row per shell and step, from the centre outward.
 Its columns are `step`, `time_yr`, the outer radius `r_m`, the mean and highest temperature `T_mean_K` and `T_max_K`, the porosity `phi`, the hydrated fraction `X_bound` of the silicate, the share of the pore water that is `liquid` and the share that is `boiling`, the volume fraction of `metal` in the rock with its pores, and the melt fraction of the silicate `melt`.

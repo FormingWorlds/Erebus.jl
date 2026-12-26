@@ -859,8 +859,18 @@ end
         m, g = s.state.markers, s.state.grids
         @test haskey(m.groups, :metal) == hr_fe
         m.XCm .= 5000.0
+        # Bound water swells the rock, so its volume is not that of the dry silicate
         m.phim .= 0.2
+        m.XWsolidm .= 0.5
+        m.n_rock_m .= 0.0
+        (; xcenter, ycenter) = s.state.accumulators
+        Erebus.fill_rock_amounts!(
+            m.core, s.coords; s.cfg.geometry.spherical_flow, xcenter, ycenter
+        )
+        silicate = sum(m.n_rock_m) * Erebus.MD
+        silicate *= s.cfg.materials.rhosolidm[1] / Erebus.ρDˢ
         before = body_diagnostics(s.state, s.coords, s.cfg)
+        @test isapprox(before.C_rock_kg, 5.0e-3 * silicate; rtol=1.0e-12)
         result = Erebus.advance_marker_thermo_porosity_venting!(
             m.xm,
             m.ym,
