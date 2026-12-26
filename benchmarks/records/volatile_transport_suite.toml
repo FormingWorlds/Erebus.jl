@@ -6,8 +6,8 @@
 id = "volatile_transport_suite"
 title = "Volatile Transport Multi-Case Suite Validation"
 page = "validation/volatile_transport.md"
-src_commit = "5a250bdbc4887b3e9a6f51f8d56c72cec0b21c92"
-timestamp_utc = "2026-12-09T17:15:20Z"
+src_commit = "87bd12aa0e5ddb38557df18e9ebb1625bfc83759"
+timestamp_utc = "2026-12-25T16:04:26Z"
 julia_version = "1.12.7"
 config_sha256 = "f5ea7fd75aaa6b030e2dc9ec91b0ab5ecf04a03fa422f20dedf71d442d7a5680"
 reference_type = "1d_fv"
@@ -52,7 +52,7 @@ id = "core_radius_nx33"
 case = "grid_nx33"
 description = "Volume-equivalent 3-D metallic core radius against 1-D reference (Nx=33)"
 nx = 33
-value = 2.1639965058491922e+04
+value = 2.1639965058491936e+04
 reference = 2.3999999999999989e+04
 atol = 5.6250000000000000e+03
 rtol = 0.0000000000000000e+00
@@ -65,7 +65,7 @@ id = "centre_t_final_nx33"
 case = "grid_nx33"
 description = "Median final central rock temperature against 1-D reference (Nx=33)"
 nx = 33
-value = 1.4566106396486357e+03
+value = 1.4566106396475184e+03
 reference = 1.4486069453406703e+03
 atol = 4.0000000000000000e+01
 rtol = 0.0000000000000000e+00
@@ -78,8 +78,8 @@ id = "f_core_C_nx33"
 case = "grid_nx33"
 description = "Fraction of planetary carbon sequestered in metallic alloy (Nx=33)"
 nx = 33
-value = 3.8918161879285051e-01
-reference = 4.7556306823799865e-01
+value = 3.8918162093283909e-01
+reference = 4.7556307864092795e-01
 atol = 1.0000000000000001e-01
 rtol = 0.0000000000000000e+00
 comparison = "isapprox"
@@ -91,8 +91,8 @@ id = "f_core_S_nx33"
 case = "grid_nx33"
 description = "Fraction of planetary sulfur sequestered in metallic alloy (Nx=33)"
 nx = 33
-value = 3.6697927356798765e-01
-reference = 4.3919516094055316e-01
+value = 3.6697927353493465e-01
+reference = 4.3919516077833498e-01
 atol = 1.0000000000000001e-01
 rtol = 0.0000000000000000e+00
 comparison = "isapprox"
@@ -104,8 +104,8 @@ id = "f_outgas_H_nx33"
 case = "grid_nx33"
 description = "Fraction of planetary hydrogen outgassed to atmosphere and space (Nx=33)"
 nx = 33
-value = 2.4892445633587984e-01
-reference = 3.6270889593209105e-01
+value = 2.4892445632158439e-01
+reference = 3.6270889599272044e-01
 atol = 1.2000000000000000e-01
 rtol = 0.0000000000000000e+00
 comparison = "isapprox"
@@ -117,8 +117,8 @@ id = "f_outgas_C_nx33"
 case = "grid_nx33"
 description = "Fraction of planetary carbon outgassed to atmosphere and space (Nx=33)"
 nx = 33
-value = 4.7025544287301923e-03
-reference = 1.0444995233495626e-02
+value = 4.7025514703434362e-03
+reference = 1.0444981913489816e-02
 atol = 7.4999999999999997e-03
 rtol = 0.0000000000000000e+00
 comparison = "isapprox"
@@ -130,8 +130,8 @@ id = "esc_frac_total_nx33"
 case = "grid_nx33"
 description = "Escaped fraction of total outgassed volatile mass against 1-D reference (Nx=33)"
 nx = 33
-value = 7.5342454505847714e-02
-reference = 5.5454471487403088e-02
+value = 7.5342458340362267e-02
+reference = 5.5454479797989079e-02
 atol = 3.5000000000000003e-02
 rtol = 0.0000000000000000e+00
 comparison = "isapprox"
@@ -143,7 +143,7 @@ id = "closure_max_drift_nx33"
 case = "grid_nx33"
 description = "Maximum relative 3-D elemental conservation and redox-stoichiometry drift over H, C, N, S, and O (Nx=33)"
 nx = 33
-value = 2.3685838467666527e-07
+value = 2.3685839543663582e-07
 reference = 0.0000000000000000e+00
 atol = 5.0000000000000004e-06
 rtol = 0.0000000000000000e+00
@@ -156,7 +156,7 @@ id = "core_radius_nx65"
 case = "grid_nx65"
 description = "Volume-equivalent 3-D metallic core radius against 1-D reference (Nx=65)"
 nx = 65
-value = 2.3013583590095353e+04
+value = 2.3013583590095357e+04
 reference = 2.3999999999999989e+04
 atol = 2.8125000000000000e+03
 rtol = 0.0000000000000000e+00
@@ -169,7 +169,7 @@ id = "centre_t_final_nx65"
 case = "grid_nx65"
 description = "Median final central rock temperature against 1-D reference (Nx=65)"
 nx = 65
-value = 1.4514457803916694e+03
+value = 1.4514457803902546e+03
 reference = 1.4486069453406703e+03
 atol = 2.5000000000000000e+01
 rtol = 0.0000000000000000e+00
@@ -182,8 +182,8 @@ id = "f_core_C_nx65"
 case = "grid_nx65"
 description = "Fraction of planetary carbon sequestered in metallic alloy (Nx=65)"
 nx = 65
-value = 4.3450732278569537e-01
-reference = 4.7556306823799865e-01
+value = 4.3450732682176796e-01
+reference = 4.7556307864092795e-01
 atol = 5.5000000000000000e-02
 rtol = 0.0000000000000000e+00
 comparison = "isapprox"
@@ -195,8 +195,8 @@ id = "f_core_S_nx65"
 case = "grid_nx65"
 description = "Fraction of planetary sulfur sequestered in metallic alloy (Nx=65)"
 nx = 65
-value = 4.0590080945736834e-01
-reference = 4.3919516094055316e-01
+value = 4.0590080939020845e-01
+reference = 4.3919516077833498e-01
 atol = 5.5000000000000000e-02
 rtol = 0.0000000000000000e+00
 comparison = "isapprox"
@@ -208,8 +208,8 @@ id = "f_outgas_H_nx65"
 case = "grid_nx65"
 description = "Fraction of planetary hydrogen outgassed to atmosphere and space (Nx=65)"
 nx = 65
-value = 3.0580934462280929e-01
-reference = 3.6270889593209105e-01
+value = 3.0580934461147852e-01
+reference = 3.6270889599272044e-01
 atol = 6.5000000000000002e-02
 rtol = 0.0000000000000000e+00
 comparison = "isapprox"
@@ -221,8 +221,8 @@ id = "f_outgas_C_nx65"
 case = "grid_nx65"
 description = "Fraction of planetary carbon outgassed to atmosphere and space (Nx=65)"
 nx = 65
-value = 6.3750725938120081e-03
-reference = 1.0444995233495626e-02
+value = 6.3750671471137837e-03
+reference = 1.0444981913489816e-02
 atol = 5.4999999999999997e-03
 rtol = 0.0000000000000000e+00
 comparison = "isapprox"
@@ -234,8 +234,8 @@ id = "esc_frac_total_nx65"
 case = "grid_nx65"
 description = "Escaped fraction of total outgassed volatile mass against 1-D reference (Nx=65)"
 nx = 65
-value = 6.0755370469877022e-02
-reference = 5.5454471487403088e-02
+value = 6.0755375041421505e-02
+reference = 5.5454479797989079e-02
 atol = 2.0000000000000000e-02
 rtol = 0.0000000000000000e+00
 comparison = "isapprox"
@@ -247,7 +247,7 @@ id = "closure_max_drift_nx65"
 case = "grid_nx65"
 description = "Maximum relative 3-D elemental conservation and redox-stoichiometry drift over H, C, N, S, and O (Nx=65)"
 nx = 65
-value = 3.1569293424738470e-07
+value = 3.1569291596703356e-07
 reference = 0.0000000000000000e+00
 atol = 5.0000000000000004e-06
 rtol = 0.0000000000000000e+00
@@ -260,7 +260,7 @@ id = "core_radius_nx129"
 case = "grid_nx129"
 description = "Volume-equivalent 3-D metallic core radius against 1-D reference (Nx=129)"
 nx = 129
-value = 2.3630486379233869e+04
+value = 2.3630486379233877e+04
 reference = 2.3999999999999989e+04
 atol = 1.4062500000000000e+03
 rtol = 0.0000000000000000e+00
@@ -273,7 +273,7 @@ id = "centre_t_final_nx129"
 case = "grid_nx129"
 description = "Median final central rock temperature against 1-D reference (Nx=129)"
 nx = 129
-value = 1.4493077219738291e+03
+value = 1.4493077219730501e+03
 reference = 1.4486069453406703e+03
 atol = 1.5000000000000000e+01
 rtol = 0.0000000000000000e+00
@@ -286,8 +286,8 @@ id = "f_core_C_nx129"
 case = "grid_nx129"
 description = "Fraction of planetary carbon sequestered in metallic alloy (Nx=129)"
 nx = 129
-value = 4.6151714334385230e-01
-reference = 4.7556306823799865e-01
+value = 4.6151714902298874e-01
+reference = 4.7556307864092795e-01
 atol = 4.0000000000000001e-02
 rtol = 0.0000000000000000e+00
 comparison = "isapprox"
@@ -299,8 +299,8 @@ id = "f_core_S_nx129"
 case = "grid_nx129"
 description = "Fraction of planetary sulfur sequestered in metallic alloy (Nx=129)"
 nx = 129
-value = 4.2841898165574449e-01
-reference = 4.3919516094055316e-01
+value = 4.2841898155798175e-01
+reference = 4.3919516077833498e-01
 atol = 4.0000000000000001e-02
 rtol = 0.0000000000000000e+00
 comparison = "isapprox"
@@ -312,8 +312,8 @@ id = "f_outgas_H_nx129"
 case = "grid_nx129"
 description = "Fraction of planetary hydrogen outgassed to atmosphere and space (Nx=129)"
 nx = 129
-value = 3.3449733685759425e-01
-reference = 3.6270889593209105e-01
+value = 3.3449733685023836e-01
+reference = 3.6270889599272044e-01
 atol = 4.4999999999999998e-02
 rtol = 0.0000000000000000e+00
 comparison = "isapprox"
@@ -325,8 +325,8 @@ id = "f_outgas_C_nx129"
 case = "grid_nx129"
 description = "Fraction of planetary carbon outgassed to atmosphere and space (Nx=129)"
 nx = 129
-value = 7.6863541441443825e-03
-reference = 1.0444995233495626e-02
+value = 7.6863465451211177e-03
+reference = 1.0444981913489816e-02
 atol = 4.0000000000000001e-03
 rtol = 0.0000000000000000e+00
 comparison = "isapprox"
@@ -338,8 +338,8 @@ id = "esc_frac_total_nx129"
 case = "grid_nx129"
 description = "Escaped fraction of total outgassed volatile mass against 1-D reference (Nx=129)"
 nx = 129
-value = 6.1450177534672606e-02
-reference = 5.5454471487403088e-02
+value = 6.1450183361301432e-02
+reference = 5.5454479797989079e-02
 atol = 1.4999999999999999e-02
 rtol = 0.0000000000000000e+00
 comparison = "isapprox"
@@ -351,7 +351,7 @@ id = "closure_max_drift_nx129"
 case = "grid_nx129"
 description = "Maximum relative 3-D elemental conservation and redox-stoichiometry drift over H, C, N, S, and O (Nx=129)"
 nx = 129
-value = 3.4034104558176581e-07
+value = 3.4034109000689932e-07
 reference = 0.0000000000000000e+00
 atol = 5.0000000000000004e-06
 rtol = 0.0000000000000000e+00
@@ -364,8 +364,8 @@ id = "f_outgas_H_dt_half_nx65"
 case = "dt_half_nx65"
 description = "Fraction of planetary hydrogen outgassed to atmosphere and space at half timestep (Nx=65)"
 nx = 65
-value = 3.0781207555949014e-01
-reference = 3.6077515155725837e-01
+value = 3.0781207560705903e-01
+reference = 3.6077515168030494e-01
 atol = 6.5000000000000002e-02
 rtol = 0.0000000000000000e+00
 comparison = "isapprox"
@@ -377,8 +377,8 @@ id = "f_core_C_dt_half_nx65"
 case = "dt_half_nx65"
 description = "Fraction of planetary carbon sequestered in metallic core at half timestep (Nx=65)"
 nx = 65
-value = 4.3463345156649036e-01
-reference = 4.7980474434050990e-01
+value = 4.3463346357791705e-01
+reference = 4.7980476866053556e-01
 atol = 5.5000000000000000e-02
 rtol = 0.0000000000000000e+00
 comparison = "isapprox"
@@ -390,8 +390,8 @@ id = "mo_f_retained_H_tf0p20"
 case = "mo_tf0p20"
 description = "Interior retained hydrogen fraction in the magma-ocean formation-time sweep (Nx=65)"
 nx = 65
-value = 4.7209583297160818e-01
-reference = 4.7666030310085339e-01
+value = 4.7209583269813415e-01
+reference = 4.7666030269915183e-01
 atol = 7.0000000000000007e-02
 rtol = 0.0000000000000000e+00
 comparison = "isapprox"
@@ -403,8 +403,8 @@ id = "mo_f_core_C_tf0p20"
 case = "mo_tf0p20"
 description = "Core-sequestered carbon fraction in the magma-ocean formation-time sweep (Nx=65)"
 nx = 65
-value = 5.9226278220109496e-01
-reference = 5.7543278074291870e-01
+value = 5.9226282264844754e-01
+reference = 5.7543281910759236e-01
 atol = 5.5000000000000000e-02
 rtol = 0.0000000000000000e+00
 comparison = "isapprox"
@@ -416,8 +416,8 @@ id = "mo_f_retained_H_tf0p27"
 case = "mo_tf0p27"
 description = "Interior retained hydrogen fraction in the magma-ocean formation-time sweep (Nx=65)"
 nx = 65
-value = 5.8056754429503843e-01
-reference = 5.5152365270880466e-01
+value = 5.8056754418518541e-01
+reference = 5.5152365247499502e-01
 atol = 7.0000000000000007e-02
 rtol = 0.0000000000000000e+00
 comparison = "isapprox"
@@ -429,8 +429,8 @@ id = "mo_f_core_C_tf0p27"
 case = "mo_tf0p27"
 description = "Core-sequestered carbon fraction in the magma-ocean formation-time sweep (Nx=65)"
 nx = 65
-value = 5.0722355880576653e-01
-reference = 5.2437444810203360e-01
+value = 5.0722357545472019e-01
+reference = 5.2437447624756517e-01
 atol = 5.5000000000000000e-02
 rtol = 0.0000000000000000e+00
 comparison = "isapprox"
@@ -442,8 +442,8 @@ id = "mo_f_retained_H_tf0p35"
 case = "mo_tf0p35"
 description = "Interior retained hydrogen fraction in the magma-ocean formation-time sweep (Nx=65)"
 nx = 65
-value = 6.9419065537719071e-01
-reference = 6.3729110406790901e-01
+value = 6.9419065538852154e-01
+reference = 6.3729110400727951e-01
 atol = 7.0000000000000007e-02
 rtol = 0.0000000000000000e+00
 comparison = "isapprox"
@@ -455,8 +455,8 @@ id = "mo_f_core_C_tf0p35"
 case = "mo_tf0p35"
 description = "Core-sequestered carbon fraction in the magma-ocean formation-time sweep (Nx=65)"
 nx = 65
-value = 4.3450732278569537e-01
-reference = 4.7556306823799865e-01
+value = 4.3450732682176796e-01
+reference = 4.7556307864092795e-01
 atol = 5.5000000000000000e-02
 rtol = 0.0000000000000000e+00
 comparison = "isapprox"
@@ -468,8 +468,8 @@ id = "mo_f_retained_H_tf0p42"
 case = "mo_tf0p42"
 description = "Interior retained hydrogen fraction in the magma-ocean formation-time sweep (Nx=65)"
 nx = 65
-value = 7.9946146007155139e-01
-reference = 7.3310384463490985e-01
+value = 7.9946146006685259e-01
+reference = 7.3310384462660672e-01
 atol = 7.0000000000000007e-02
 rtol = 0.0000000000000000e+00
 comparison = "isapprox"
@@ -481,8 +481,8 @@ id = "mo_f_core_C_tf0p42"
 case = "mo_tf0p42"
 description = "Core-sequestered carbon fraction in the magma-ocean formation-time sweep (Nx=65)"
 nx = 65
-value = 3.8089423944529949e-01
-reference = 4.2652937492344101e-01
+value = 3.8089423989391630e-01
+reference = 4.2652937680175673e-01
 atol = 5.5000000000000000e-02
 rtol = 0.0000000000000000e+00
 comparison = "isapprox"
@@ -520,7 +520,7 @@ id = "hyd_f_bound_H2O_tf1p10"
 case = "hyd_tf1p10"
 description = "Retained phyllosilicate-bound water fraction in the serpentine dehydration sweep (Nx=65)"
 nx = 65
-value = 3.6630757258053614e-01
+value = 3.6630784918270326e-01
 reference = 3.3817035773100684e-01
 atol = 5.5000000000000000e-02
 rtol = 0.0000000000000000e+00
@@ -533,7 +533,7 @@ id = "hyd_centre_t_final_tf1p10"
 case = "hyd_tf1p10"
 description = "Median final central rock temperature in the hydrous serpentine sweep (Nx=65)"
 nx = 65
-value = 9.2584886030060397e+02
+value = 9.2584886471399136e+02
 reference = 9.2545288578285351e+02
 atol = 1.5000000000000000e+01
 rtol = 0.0000000000000000e+00
@@ -546,7 +546,7 @@ id = "hyd_water_drift_tf1p10"
 case = "hyd_tf1p10"
 description = "Relative 3-D subgrid-projection water drift in the hydrous venting sweep (Nx=65)"
 nx = 65
-value = 4.4673667976894869e-03
+value = 4.4682252920186837e-03
 reference = 0.0000000000000000e+00
 atol = 6.0000000000000001e-03
 rtol = 0.0000000000000000e+00
@@ -559,7 +559,7 @@ id = "hyd_f_bound_H2O_tf1p35"
 case = "hyd_tf1p35"
 description = "Retained phyllosilicate-bound water fraction in the serpentine dehydration sweep (Nx=65)"
 nx = 65
-value = 5.6912767354414229e-01
+value = 5.6912755505271417e-01
 reference = 5.5578567223049657e-01
 atol = 5.5000000000000000e-02
 rtol = 0.0000000000000000e+00
@@ -572,7 +572,7 @@ id = "hyd_centre_t_final_tf1p35"
 case = "hyd_tf1p35"
 description = "Median final central rock temperature in the hydrous serpentine sweep (Nx=65)"
 nx = 65
-value = 7.9832332215342012e+02
+value = 7.9832332288248790e+02
 reference = 7.9724987236588686e+02
 atol = 1.5000000000000000e+01
 rtol = 0.0000000000000000e+00
@@ -585,7 +585,7 @@ id = "hyd_water_drift_tf1p35"
 case = "hyd_tf1p35"
 description = "Relative 3-D subgrid-projection water drift in the hydrous venting sweep (Nx=65)"
 nx = 65
-value = 1.7383127097505701e-03
+value = 1.7381303831649889e-03
 reference = 0.0000000000000000e+00
 atol = 6.0000000000000001e-03
 rtol = 0.0000000000000000e+00
@@ -598,7 +598,7 @@ id = "hyd_f_bound_H2O_tf1p65"
 case = "hyd_tf1p65"
 description = "Retained phyllosilicate-bound water fraction in the serpentine dehydration sweep (Nx=65)"
 nx = 65
-value = 8.9863762222678478e-01
+value = 8.9863762315274909e-01
 reference = 8.9942310453410723e-01
 atol = 5.5000000000000000e-02
 rtol = 0.0000000000000000e+00
@@ -611,7 +611,7 @@ id = "hyd_centre_t_final_tf1p65"
 case = "hyd_tf1p65"
 description = "Median final central rock temperature in the hydrous serpentine sweep (Nx=65)"
 nx = 65
-value = 7.7247007535883301e+02
+value = 7.7247007530422457e+02
 reference = 7.7207891104308783e+02
 atol = 1.5000000000000000e+01
 rtol = 0.0000000000000000e+00
@@ -624,7 +624,7 @@ id = "hyd_water_drift_tf1p65"
 case = "hyd_tf1p65"
 description = "Relative 3-D subgrid-projection water drift in the hydrous venting sweep (Nx=65)"
 nx = 65
-value = 2.2020087640862163e-03
+value = 2.2020087355994022e-03
 reference = 0.0000000000000000e+00
 atol = 6.0000000000000001e-03
 rtol = 0.0000000000000000e+00
@@ -650,7 +650,7 @@ id = "hyd_centre_t_final_tf2p10"
 case = "hyd_tf2p10"
 description = "Median final central rock temperature in the hydrous serpentine sweep (Nx=65)"
 nx = 65
-value = 6.5159797374223001e+02
+value = 6.5159797374222580e+02
 reference = 6.4978380937828331e+02
 atol = 1.5000000000000000e+01
 rtol = 0.0000000000000000e+00
@@ -663,7 +663,7 @@ id = "hyd_water_drift_tf2p10"
 case = "hyd_tf2p10"
 description = "Relative 3-D subgrid-projection water drift in the hydrous venting sweep (Nx=65)"
 nx = 65
-value = 8.0897469577984667e-04
+value = 8.0897469578588676e-04
 reference = 0.0000000000000000e+00
 atol = 6.0000000000000001e-03
 rtol = 0.0000000000000000e+00
@@ -689,7 +689,7 @@ id = "hyd_centre_t_final_tf3p00"
 case = "hyd_tf3p00"
 description = "Median final central rock temperature in the hydrous serpentine sweep (Nx=65)"
 nx = 65
-value = 4.4649758950657457e+02
+value = 4.4649758950644718e+02
 reference = 4.4646266226529133e+02
 atol = 1.5000000000000000e+01
 rtol = 0.0000000000000000e+00
@@ -702,7 +702,7 @@ id = "hyd_water_drift_tf3p00"
 case = "hyd_tf3p00"
 description = "Relative 3-D subgrid-projection water drift in the hydrous venting sweep (Nx=65)"
 nx = 65
-value = 1.1646238718309347e-03
+value = 1.1646238721150102e-03
 reference = 0.0000000000000000e+00
 atol = 6.0000000000000001e-03
 rtol = 0.0000000000000000e+00
@@ -715,8 +715,8 @@ id = "esc_frac_total_r35"
 case = "esc_r35"
 description = "Escaped fraction of total outgassed volatile mass in the body-radius sweep (Nx=65)"
 nx = 65
-value = 2.5694152458744723e-01
-reference = 2.4296902568202097e-01
+value = 2.5694152599511660e-01
+reference = 2.4296902901666381e-01
 atol = 5.0000000000000003e-02
 rtol = 0.0000000000000000e+00
 comparison = "isapprox"
@@ -728,8 +728,8 @@ id = "esc_frac_total_r50"
 case = "esc_r50"
 description = "Escaped fraction of total outgassed volatile mass in the body-radius sweep (Nx=65)"
 nx = 65
-value = 6.0755370469877022e-02
-reference = 5.5454471487403088e-02
+value = 6.0755375041421505e-02
+reference = 5.5454479797989079e-02
 atol = 2.0000000000000000e-02
 rtol = 0.0000000000000000e+00
 comparison = "isapprox"
@@ -741,8 +741,8 @@ id = "esc_frac_total_r150"
 case = "esc_r150"
 description = "Escaped fraction of total outgassed volatile mass in the body-radius sweep (Nx=65)"
 nx = 65
-value = 3.2896926367888264e-03
-reference = 3.1258449934709639e-03
+value = 3.2896995273236779e-03
+reference = 3.1258566561531685e-03
 atol = 1.5000000000000000e-03
 rtol = 0.0000000000000000e+00
 comparison = "isapprox"
@@ -754,8 +754,8 @@ id = "esc_frac_total_r300"
 case = "esc_r300"
 description = "Escaped fraction of total outgassed volatile mass in the body-radius sweep (Nx=65)"
 nx = 65
-value = 7.1665735842325103e-04
-reference = 6.9524497868324905e-04
+value = 7.1666390793299222e-04
+reference = 6.9525617574567550e-04
 atol = 3.5000000000000000e-04
 rtol = 0.0000000000000000e+00
 comparison = "isapprox"

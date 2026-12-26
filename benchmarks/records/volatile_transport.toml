@@ -6,8 +6,8 @@
 id = "volatile_transport"
 title = "Volatile Transport, Partitioning, Degassing, and Escape Validation"
 page = "validation/volatile_transport.md"
-src_commit = "5a250bdbc4887b3e9a6f51f8d56c72cec0b21c92"
-timestamp_utc = "2026-12-09T17:08:50Z"
+src_commit = "87bd12aa0e5ddb38557df18e9ebb1625bfc83759"
+timestamp_utc = "2026-12-25T16:31:46Z"
 julia_version = "1.12.7"
 config_sha256 = "41d536f0a4cec984cead97e2b32f67c6bcff30dd662fb4e0347c195d210e6e96"
 reference_type = "1d_fv"
@@ -98,8 +98,8 @@ id = "f_core_C_nx65"
 case = "volatile_mo_r50_t0.35_iwm2"
 description = "Fraction of planetary carbon sequestered in metallic alloy (Nx=65)"
 nx = 65
-value = 4.3450732278569537e-01
-reference = 4.7556306823799865e-01
+value = 4.3450732681174026e-01
+reference = 4.7556307864092795e-01
 atol = 5.5000000000000000e-02
 rtol = 0.0000000000000000e+00
 comparison = "isapprox"
@@ -111,8 +111,8 @@ id = "f_core_S_nx65"
 case = "volatile_mo_r50_t0.35_iwm2"
 description = "Fraction of planetary sulfur sequestered in metallic alloy (Nx=65)"
 nx = 65
-value = 4.0590080945736834e-01
-reference = 4.3919516094055316e-01
+value = 4.0590080939471412e-01
+reference = 4.3919516077833498e-01
 atol = 5.5000000000000000e-02
 rtol = 0.0000000000000000e+00
 comparison = "isapprox"
@@ -124,8 +124,8 @@ id = "f_core_N_nx65"
 case = "volatile_mo_r50_t0.35_iwm2"
 description = "Fraction of planetary nitrogen sequestered in metallic alloy (Nx=65)"
 nx = 65
-value = 4.2929951824179813e-01
-reference = 4.6296077362784788e-01
+value = 4.2929951817410050e-01
+reference = 4.6296077339385089e-01
 atol = 5.5000000000000000e-02
 rtol = 0.0000000000000000e+00
 comparison = "isapprox"
@@ -137,8 +137,8 @@ id = "f_core_H_nx65"
 case = "volatile_mo_r50_t0.35_iwm2"
 description = "Fraction of planetary hydrogen sequestered in metallic alloy (Nx=65)"
 nx = 65
-value = 1.1815459684059542e-02
-reference = 9.8281958859390266e-03
+value = 1.1815459684007133e-02
+reference = 9.8281958857441652e-03
 atol = 5.0000000000000001e-03
 rtol = 0.0000000000000000e+00
 comparison = "isapprox"
@@ -150,8 +150,8 @@ id = "f_outgas_H_nx65"
 case = "volatile_mo_r50_t0.35_iwm2"
 description = "Fraction of planetary hydrogen outgassed to atmosphere and space (Nx=65)"
 nx = 65
-value = 3.0580934462280929e-01
-reference = 3.6270889593209105e-01
+value = 3.0580934464407594e-01
+reference = 3.6270889599272044e-01
 atol = 6.5000000000000002e-02
 rtol = 0.0000000000000000e+00
 comparison = "isapprox"
@@ -163,8 +163,8 @@ id = "f_outgas_C_nx65"
 case = "volatile_mo_r50_t0.35_iwm2"
 description = "Fraction of planetary carbon outgassed to atmosphere and space (Nx=65)"
 nx = 65
-value = 6.3750725938120081e-03
-reference = 1.0444995233495626e-02
+value = 6.3750671496299498e-03
+reference = 1.0444981913489816e-02
 atol = 5.4999999999999997e-03
 rtol = 0.0000000000000000e+00
 comparison = "isapprox"
@@ -176,8 +176,8 @@ id = "f_outgas_N_nx65"
 case = "volatile_mo_r50_t0.35_iwm2"
 description = "Fraction of planetary nitrogen outgassed to atmosphere and space (Nx=65)"
 nx = 65
-value = 1.8968519359507080e-02
-reference = 2.6159003553740057e-02
+value = 1.8968519455105921e-02
+reference = 2.6159003872576560e-02
 atol = 8.0000000000000002e-03
 rtol = 0.0000000000000000e+00
 comparison = "isapprox"
@@ -189,8 +189,8 @@ id = "esc_frac_total_nx65"
 case = "volatile_mo_r50_t0.35_iwm2"
 description = "Escaped fraction of total outgassed volatile mass against 1-D reference (Nx=65)"
 nx = 65
-value = 6.0755370469877022e-02
-reference = 5.5454471487403088e-02
+value = 6.0755375033567788e-02
+reference = 5.5454479797989079e-02
 atol = 2.0000000000000000e-02
 rtol = 0.0000000000000000e+00
 comparison = "isapprox"
@@ -202,7 +202,7 @@ id = "closure_H_drift_nx65"
 case = "volatile_mo_r50_t0.35_iwm2"
 description = "Relative 3-D elemental hydrogen conservation drift over all five reservoirs (Nx=65)"
 nx = 65
-value = 3.1569293424738470e-07
+value = 3.1569292382437747e-07
 reference = 0.0000000000000000e+00
 atol = 5.0000000000000004e-06
 rtol = 0.0000000000000000e+00
@@ -215,7 +215,7 @@ id = "closure_C_drift_nx65"
 case = "volatile_mo_r50_t0.35_iwm2"
 description = "Relative 3-D elemental carbon conservation drift including graphite (Nx=65)"
 nx = 65
-value = 7.3013039940000641e-09
+value = 7.3012962795962548e-09
 reference = 0.0000000000000000e+00
 atol = 5.0000000000000004e-06
 rtol = 0.0000000000000000e+00
@@ -228,7 +228,7 @@ id = "closure_N_drift_nx65"
 case = "volatile_mo_r50_t0.35_iwm2"
 description = "Relative 3-D elemental nitrogen conservation drift over all reservoirs (Nx=65)"
 nx = 65
-value = 7.7854352272980402e-09
+value = 7.7854301421197486e-09
 reference = 0.0000000000000000e+00
 atol = 5.0000000000000004e-06
 rtol = 0.0000000000000000e+00
@@ -241,7 +241,7 @@ id = "closure_S_drift_nx65"
 case = "volatile_mo_r50_t0.35_iwm2"
 description = "Relative 3-D elemental sulfur conservation drift over all reservoirs (Nx=65)"
 nx = 65
-value = 7.6578024447001419e-09
+value = 7.6578071456649635e-09
 reference = 0.0000000000000000e+00
 atol = 5.0000000000000004e-06
 rtol = 0.0000000000000000e+00
@@ -254,7 +254,7 @@ id = "closure_O_drift_nx65"
 case = "volatile_mo_r50_t0.35_iwm2"
 description = "Relative 3-D redox oxygen buffer stoichiometric drift against gas species (Nx=65)"
 nx = 65
-value = 3.6774667907584929e-15
+value = 4.0007605745614374e-15
 reference = 0.0000000000000000e+00
 atol = 5.0000000000000004e-06
 rtol = 0.0000000000000000e+00

@@ -357,10 +357,10 @@ Compute equilibrium dissolved carbon monoxide (CO) in silicate melt.
 
 $(SIGNATURES)
 
-- `:armstrong2015`: Armstrong et al. (2015) mafic melt:
-    log10(X_CO [ppmw]) = -0.738 + 0.876 * log10(p_CO [bar]) - 5.44e-5 * p_tot [bar]
+- `:armstrong2015`: Armstrong et al. (2015, Eq. 10) mafic melt, dissolved carbon without carbonate:
+    log10(X_C [ppmw]) = -0.738 + 0.876 * log10(p_CO [bar]) - 5.44e-5 * p_tot [bar] -> X_CO = X_C * (28.010 / 12.011)
 - `:yoshioka2019_morb`: Yoshioka et al. (2019) MORB basalt at graphite saturation:
-    X_C [wt%] = 10^(-5.20 + 0.80 * log10(p_CO [bar])) -> X_CO [ppmw] = X_C * 1e4 * (28.0101 / 12.011)
+    X_C [wt%] = 10^(-5.20 + 0.80 * log10(p_CO [bar])) -> X_CO [ppmw] = X_C * 1e4 * (28.010 / 12.011)
 
 # Arguments
 - `p_CO_Pa`: Partial pressure of CO [Pa]
@@ -390,8 +390,8 @@ function compute_co_solubility_melt(
     p_tot_bar = max(p_tot, 0.0) * 1.0e-5
 
     if law === :armstrong2015
-        log_co = -0.738 + 0.876 * log10(p_co_bar) - 5.44e-5 * p_tot_bar
-        return 10.0^log_co
+        c_ppm = 10.0^(-0.738 + 0.876 * log10(p_co_bar) - 5.44e-5 * p_tot_bar)
+        return c_ppm * (M_CO / M_C)
     elseif law === :yoshioka2019_morb
         co_wtp = 10.0^(-5.20 + 0.80 * log10(p_co_bar))
         return co_wtp * 1.0e4 * (M_CO / M_C)

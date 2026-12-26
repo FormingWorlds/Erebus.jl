@@ -98,6 +98,15 @@ Carbon is orders of magnitude less soluble in silicate melt than water and split
 - **Methane** contributes under strongly reducing conditions at high pressure ([Ardia et al., 2013](../reference/bibliography.md#Volatile-Degassing,-Solubility,-and-Retention)).
 - **Carbonate ions** dominate in oxidized melts equilibrated with carbon dioxide ([Dixon et al., 1995](../reference/bibliography.md#Volatile-Degassing,-Solubility,-and-Retention)).
 
+The default law for dissolved carbon monoxide ([Armstrong et al., 2015](../reference/bibliography.md#Volatile-Degassing,-Solubility,-and-Retention)) is a fit to basaltic glasses made at 1 to 3 GPa, those of its authors at 1.2 GPa and those of [Stanley et al. (2014)](../reference/bibliography.md#Volatile-Degassing,-Solubility,-and-Retention).
+Both laws for carbon monoxide give the mass of dissolved carbon, and Erebus converts it to the mass of dissolved carbon monoxide.
+
+**Known limit.** The 2 laws for dissolved carbon monoxide disagree at low pressure.
+In a gas of pure carbon monoxide at 500 to 5000 bar, the law of [Yoshioka et al. (2019)](../reference/bibliography.md#Volatile-Degassing,-Solubility,-and-Retention) gives 3.0 to 4.4 times less carbon than the default law, if the fugacity equals the pressure as in Erebus.
+3 of their basaltic glasses, made at 2100 to 3100 bar, hold 2.3 to 3.8 times less reduced carbon than the default law gives.
+At 20000 bar the difference has the other sign: 2 of their glasses hold 1.2 and 2.5 times more than the default law gives.
+A planetesimal has a much lower pressure than any of these experiments, so both laws are extrapolations there.
+
 Whenever carbon monoxide and carbon dioxide partial pressures reach graphite stability, excess carbon precipitates as solid graphite rather than building higher gas pressures ([French, 1966](../reference/bibliography.md#Thermodynamics,-Redox-Buffers,-and-Gas-Speciation); [Holloway et al., 1992](../reference/bibliography.md#Thermodynamics,-Redox-Buffers,-and-Gas-Speciation)).
 
 !!! details "Water, hydrogen, carbon, and graphite-ceiling formulas"
@@ -108,7 +117,7 @@ Whenever carbon monoxide and carbon dioxide partial pressures reach graphite sta
     - `:newcombe_lunar`: $683.0\sqrt{P_\mathrm{bar}}\times 10^{-4}\;\text{wt}\%$.
 
     Hydrogen solubility (`compute_h2_solubility_melt`) uses `:hirschmann2012` ($\log_{10} X_{\mathrm{H_2}} = 1.1008 + 0.5241\log_{10} p_{\mathrm{H_2,bar}}$) or `:gaillard2003` ($X_{\mathrm{H_2}} = 0.163\,p_{\mathrm{H_2,bar}}^{1.252}\;\text{ppmw}$).
-    When `volatiles.carbon_active = true` (default `false`), `compute_carbon_solubility_melt` sums $X_\mathrm{C} = X_\mathrm{CO}(M_\mathrm{C}/M_\mathrm{CO}) + X_{\mathrm{CH_4}}(M_\mathrm{C}/M_{\mathrm{CH_4}}) + X_{\mathrm{CO_2}}(M_\mathrm{C}/M_{\mathrm{CO_2}})$ in ppmw from `co_law = :armstrong2015` ($\log_{10} X_\mathrm{CO} = -0.738 + 0.876\log_{10} p_{\mathrm{CO,bar}} - 5.44\times 10^{-5} P_\mathrm{tot,bar}$) or `:yoshioka2019_morb` ($10^4(M_\mathrm{CO}/M_\mathrm{C})\cdot 10^{-5.20 + 0.80\log_{10} p_{\mathrm{CO,bar}}}$), methane `:ardia2013` ($X_{\mathrm{CH_4}} = p_{\mathrm{CH_4,GPa}}\exp(4.93 - 1.93 P_\mathrm{tot,GPa})$), and carbonate `:dixon1995` ($x_{\mathrm{CO_2}} = 3.8\times 10^{-7} p_{\mathrm{CO_2,bar}}\exp[-23.0(p_{\mathrm{CO_2,bar}} - 1)/(83.15 T)]$, $X_{\mathrm{CO_2}} = 10^4\cdot 4400 x_{\mathrm{CO_2}}/(36.6 - 44 x_{\mathrm{CO_2}})$).
+    When `volatiles.carbon_active = true` (default `false`), `compute_carbon_solubility_melt` sums $X_\mathrm{C} = X_\mathrm{CO}(M_\mathrm{C}/M_\mathrm{CO}) + X_{\mathrm{CH_4}}(M_\mathrm{C}/M_{\mathrm{CH_4}}) + X_{\mathrm{CO_2}}(M_\mathrm{C}/M_{\mathrm{CO_2}})$ in ppmw from `co_law = :armstrong2015` ($(M_\mathrm{CO}/M_\mathrm{C})\cdot 10^{-0.738 + 0.876\log_{10} p_{\mathrm{CO,bar}} - 5.44\times 10^{-5} P_\mathrm{tot,bar}}$) or `:yoshioka2019_morb` ($10^4(M_\mathrm{CO}/M_\mathrm{C})\cdot 10^{-5.20 + 0.80\log_{10} p_{\mathrm{CO,bar}}}$), methane `:ardia2013` ($X_{\mathrm{CH_4}} = p_{\mathrm{CH_4,GPa}}\exp(4.93 - 1.93 P_\mathrm{tot,GPa})$), and carbonate `:dixon1995` ($x_{\mathrm{CO_2}} = 3.8\times 10^{-7} p_{\mathrm{CO_2,bar}}\exp[-23.0(p_{\mathrm{CO_2,bar}} - 1)/(83.15 T)]$, $X_{\mathrm{CO_2}} = 10^4\cdot 4400 x_{\mathrm{CO_2}}/(36.6 - 44 x_{\mathrm{CO_2}})$).
     With `volatiles.graphite_saturation = true` (default), `compute_graphite_saturation_fugacity` caps $\log_{10} f_\mathrm{CO}^{\max} = 5785/T + 4.545 + 0.5\log_{10} f_{\mathrm{O}_2}$ and $\log_{10} f_{\mathrm{CO_2}}^{\max} = 20590/T - 0.043 + \log_{10} f_{\mathrm{O}_2}$.
 
 **Where this is checked.** `test/test_volatile_solubility.jl`, `test/test_volatile_solubility_hcns.jl`, and [Volatile Transport, Partitioning & Escape](../validation/volatile_transport.md#Zero-dimensional-solubility,-graphite-saturation,-and-crossover-escape).
