@@ -389,8 +389,6 @@ function _give_ice_heat_to_markers!(
 
     h = zeros(marknum)
     h_floor = zeros(marknum)
-    # `sum` adds an array in pairs, so its rounding error does not grow with the marker number
-    heat() = sum(m -> capacity(m) * h[m], rock)
     exchanged = 0.0
     @inbounds for m in rock
         i, j, w = p_node_weights(core, m, coords)
@@ -402,6 +400,7 @@ function _give_ice_heat_to_markers!(
         f = melted(tkm_start[m])
         # The rule needs no heat capacity where no ice changes, as in the first step
         iszero(core.rhocptotalm[m]) &&
+            !iszero(core.phim[m]) &&
             abs(f + df - melted(core.tkm[m] + dT)) >= 1.0e-12 &&
             throw(DomainError(0.0, "rock marker $m needs a heat capacity to melt its ice"))
         h_relaxed = core.tkm[m] + (dT - dT_solve) + T_latent(m) * f
@@ -409,7 +408,7 @@ function _give_ice_heat_to_markers!(
         h_floor[m] = min(h_relaxed, enthalpy(m, minimum(T2)))
         exchanged += capacity(m) * abs(h[m] - enthalpy(m, tkm_start[m]))
     end
-    heat_before = heat()
+    heat_solve = map(m -> capacity(m) * h[m], rock)
     heat_lost = 0.0
     if any(m -> h[m] < h_floor[m], rock)
         scratch = ntuple(_ -> zero(g.tk1), 3)
@@ -430,7 +429,14 @@ function _give_ice_heat_to_markers!(
             tk_floor=fill(Inf, size(g.tk1)),
             fixed=fixed,
         ).heat_lost
+        exchanged += sum(
+            k -> abs(capacity(rock[k]) * h[rock[k]] - heat_solve[k]), eachindex(rock)
+        )
     end
+    # More than the rounding of a marker temperature [K], which can cross a limit of the range
+    dT_round = 1.0e-11
+    lower = ice.range.tmfluidphase - dT_round
+    upper = ice.range.tmfluidphase + ice.range.dT_ice + dT_round
     rounding = 0.0
     @inbounds for m in rock
         i, j, w = p_node_weights(core, m, coords)
@@ -444,12 +450,37 @@ function _give_ice_heat_to_markers!(
         end
         T = core.tkm[m] + dT
         h[m] = enthalpy(m, T)
-        # In the melting range the rounding of a temperature also moves heat of fusion
-        slope = 0.0 < melted(T) < 1.0 ? T_latent(m) / ice.range.dT_ice : 0.0
-        rounding += capacity(m) * (1.0 + slope) * 1.0e-11
+        slope = lower <= T <= upper ? T_latent(m) / ice.range.dT_ice : 0.0
+        rounding += capacity(m) * (1.0 + slope) * dT_round
     end
-    _check_ice_heat_change(heat() - heat_before - heat_lost, exchanged, rounding)
+    change = _ice_heat_change(map(m -> capacity(m) * h[m], rock), heat_solve)
+    _check_ice_heat_change(change - heat_lost, exchanged, rounding)
     return heat_lost
+end
+
+"""
+Sum of the changes of the heat of the rock markers.
+
+$(SIGNATURES)
+
+The changes round less than the difference of 2 sums over all markers. `sum` over the indices of
+an array adds in pairs, so the rounding error does not grow in proportion to the number of
+markers, as it does in a sum over `zip`.
+
+# Arguments
+
+    - after, before: heat of each rock marker, in the same order [J/m^3, times `w3d` when given]
+
+# Returns
+
+    - `Float64`: sum of `after - before`
+
+# Throws
+
+    - `DimensionMismatch`: if the 2 arrays have different lengths
+"""
+function _ice_heat_change(after::Vector{Float64}, before::Vector{Float64})::Float64
+    return sum(k -> after[k] - before[k], eachindex(after, before))
 end
 
 """
@@ -461,8 +492,9 @@ $(SIGNATURES)
 # Arguments
 
     - change: heat of the rock markers after both minus their heat before and the cooling that
-      the limit left in them [J/m^3]
-    - exchanged: sum of the absolute changes of the heat of the rock markers in this step
+      the limit left in them [J/m^3 in a plane, J/m^2 with the spherical metric]
+    - exchanged: sum of the absolute changes of the heat of the rock markers in this step, by the
+      grid and by the cooling limit
     - rounding: heat that the rounding of the marker temperatures can move, in the same unit
 
 # Returns
@@ -479,7 +511,7 @@ function _check_ice_heat_change(
 )::Nothing
     abs(change) <= 1.0e-10 * exchanged + rounding && return nothing
     return error(
-        "ice melting: the heat of the rock markers changed by $change J/m^3 without a source, " *
-        "in a step that exchanged $exchanged J/m^3",
+        "ice melting: the heat of the rock markers changed by $change without a source, " *
+        "in a step that exchanged $exchanged",
     )
 end

@@ -1427,6 +1427,41 @@ test_name = "test_validation_core_formation.jl"
 
 [[entry]]
 page = "validation/ice_hydration.md"
+number = "96"
+test_name = "test_validation_ice_hydration.jl"
+
+[[entry]]
+page = "validation/ice_hydration.md"
+number = "279"
+test_name = "test_validation_ice_hydration.jl"
+
+[[entry]]
+page = "validation/ice_hydration.md"
+number = "6000"
+test_name = "test_validation_ice_hydration.jl"
+
+[[entry]]
+page = "validation/ice_hydration.md"
+number = "319"
+test_name = "test_validation_ice_hydration.jl"
+
+[[entry]]
+page = "validation/ice_hydration.md"
+number = "320"
+test_name = "test_validation_ice_hydration.jl"
+
+[[entry]]
+page = "validation/ice_hydration.md"
+number = "280"
+test_name = "test_validation_ice_hydration.jl"
+
+[[entry]]
+page = "validation/ice_hydration.md"
+number = "0.001"
+test_name = "test_validation_ice_hydration.jl"
+
+[[entry]]
+page = "validation/ice_hydration.md"
 number = "0.331288"
 test_name = "test_validation_ice_hydration.jl"
 
@@ -3216,6 +3251,21 @@ number = "23.5"
 test_name = "test_ice_melting_heat.jl"
 
 [[entry]]
+page = "explanations/hydration_and_hydrothermal.md"
+number = "3.0"
+test_name = "test_ice_melting_heat.jl"
+
+[[entry]]
+page = "explanations/hydration_and_hydrothermal.md"
+number = "1.0"
+test_name = "test_ice_melting_heat.jl"
+
+[[entry]]
+page = "explanations/hydration_and_hydrothermal.md"
+number = "4.0"
+test_name = "test_ice_melting_heat.jl"
+
+[[entry]]
 page = "validation/ice_hydration.md"
 number = "12.0"
 test_name = "test_validation_ice_hydration.jl"
@@ -3299,3 +3349,18 @@ test_name = "test_rock_metal.jl"
 page = "validation/rock_with_metal.md"
 number = "396.33"
 test_name = "test_rock_metal.jl"
+
+[[entry]]
+page = "explanations/degassing_and_venting.md"
+number = "1573"
+test_name = "test_volatile_solubility_hcns.jl"
+
+[[entry]]
+page = "explanations/degassing_and_venting.md"
+number = "450"
+test_name = "test_volatile_solubility_hcns.jl"
+
+[[entry]]
+page = "explanations/degassing_and_venting.md"
+number = "454"
+test_name = "test_volatile_solubility_hcns.jl"

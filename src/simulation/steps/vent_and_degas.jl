@@ -289,6 +289,7 @@ function vent_and_degas!(
                 rho_solid=cfg.materials.rhosolidm[1],
                 marker_volume=v_m,
                 delta_IW=fO2_diw_mo,
+                volatiles=cfg.volatiles,
                 retention_cfg=cfg.retention,
                 step=timestep,
                 Xfe_bulk=Xfe_bulk,
@@ -497,6 +498,9 @@ function _first_ice_temperatures(
         f = dot4(melted.(grid_vector(i, j, tk2)), w)
         # Rock whose ice agrees with the nodes takes their temperature to the last bit
         abs(f - melted(T[m])) < 1.0e-12 && continue
+        iszero(core.phim[m]) && continue
+        iszero(core.rhocptotalm[m]) &&
+            throw(DomainError(0.0, "rock marker $m needs a heat capacity to melt its ice"))
         T_latent = ice.heat * core.phim[m] / core.rhocptotalm[m]
         T[m] = compute_ice_enthalpy_temperature(T[m] + T_latent * f, T_latent; ice.range...)
     end
@@ -1175,6 +1179,7 @@ function _degas_magma_ocean_equilibrium!(
     m_S_tot = inv_mo.m_S_melt + el_atm_cur.S
 
     if inv_mo.m_melt_tot > 0.0 && (m_H_tot + m_C_tot + m_N_tot + m_S_tot) > 0.0
+        vols = cfg.volatiles
         g_surf = GRAVITATIONAL_CONSTANT * acc.M_planet_val / r_planet_sq
         sol_eq = solve_magma_ocean_volatile_partitioning(
             inv_mo.m_melt_tot,
@@ -1185,8 +1190,17 @@ function _degas_magma_ocean_equilibrium!(
             rplanet_val,
             g_surf,
             inv_mo.T_melt_mean,
-            fO2_diw_mo;
+            cfg.magma_degassing.redox_coupled ? fO2_diw_mo : 0.0;
+            water_As=cfg.magma_degassing.water_As,
+            water_law=vols.water_law,
+            co_law=vols.co_law,
+            ch4_law=vols.ch4_law,
+            co2_law=vols.co2_law,
+            sulfide_law=vols.sulfide_law,
             nitrogen_law=cfg.magma_degassing.nitrogen_law,
+            nitrogen_henry=vols.nitrogen_henry_coeff,
+            nitrogen_nitride=vols.nitrogen_nitride_capacity,
+            graphite_saturation=vols.graphite_saturation,
         )
 
         _write_equilibrium_marker_volatiles!(

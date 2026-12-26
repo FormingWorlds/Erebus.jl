@@ -85,17 +85,24 @@ $$\left|H_\mathrm{after} - H_\mathrm{before} - H_\mathrm{limit}\right| > 10^{-10
 Here $H$ is the heat of all rock markers $m$, and $w_m$ is the weight of a marker.
 In a plane section $w_m = 1$, and $H$ is in $\text{J/m}^3$.
 With `geometry.spherical_metric = true` the weight is $w_m = 2 r_m$, twice the distance $r_m$ of the marker from the centre of the body in m, and $H$ is in $\text{J/m}^2$.
-The value $H_\mathrm{before}$ holds the full change of the thermal solve, before the cooling limit acts on the enthalpy.
+The value $H_\mathrm{before}$ holds the relaxation of the markers and the full change of the thermal solve, before the cooling limit acts on the enthalpy.
 The value $H_\mathrm{after}$ belongs to the temperatures at the end of the step.
 The heat that the limit of the enthalpy left in the markers is $H_\mathrm{limit}$.
+The run adds up the change of each marker, because the difference of the 2 totals rounds more.
 
 The run compares the error with the heat that the step moves, not with the heat that the rock holds:
 
-$$H_\mathrm{exch} = \sum_m w_m (\rho c_p)_m \left|h_m^\mathrm{before} - h_m^\mathrm{start}\right|, \qquad H_\mathrm{round} = \delta T \sum_m w_m (\rho c_p)_m \left(1 + s_m\right)$$
+$$H_\mathrm{exch} = \sum_m w_m (\rho c_p)_m \left(\left|h_m^\mathrm{before} - h_m^\mathrm{start}\right| + \left|h_m^\mathrm{limited} - h_m^\mathrm{before}\right|\right), \qquad H_\mathrm{round} = \delta T \sum_m w_m (\rho c_p)_m \left(1 + s_m\right)$$
 
-The enthalpy $h_m^\mathrm{start}$ belongs to the temperature of the marker at the start of the step, and $h_m^\mathrm{before}$ holds the change of the solve.
+The enthalpy $h_m^\mathrm{start}$ belongs to the temperature of the marker at the start of the step.
+The enthalpy $h_m^\mathrm{before}$ holds the relaxation and the change of the solve.
+The enthalpy $h_m^\mathrm{limited}$ follows after the cooling limit, which moves heat between the markers.
 The second term allows for rounding, with $\delta T = 10^{-11}\;\text{K}$.
-Inside the melting range the factor $s_m = \Theta_m/\Delta T_\mathrm{ice}$ counts the ice that a small change of the temperature melts, and outside it $s_m = 0$.
+The factor $s_m = \Theta_m/\Delta T_\mathrm{ice}$ accounts for the heat of fusion.
+It acts if the marker ends the step in the melting range or within $\delta T$ of one of its 2 limits.
+Rounding can move a temperature from just inside the range to just outside it.
+This small change holds much more heat than in rock without ice.
+Otherwise $s_m = 0$.
 
 This limit still hides a small loss.
 In a plane section, a body of 50 km radius covers about 1641 cells on a grid with 65 nodes over 140 km.
@@ -134,8 +141,16 @@ In 3 pairs of runs to 2.5 Myr, the peak temperatures differ by up to 0.21 K.
 In 1 pair that runs to 2.77 Myr, the largest difference in mean temperature is 1.62 K.
 With `thermodynamics.surface_temperature = :fixed`, a cell at the surface holds the heat of its rock only.
 The relaxation then moves heat between the markers and the cells with the fixed temperature, and the solve does not count this heat.
-In the plane test with warm rock beside a surface at 170 K, this difference reaches 2.4 % of the exchanged heat in 1 step.
-In a sphere the difference reaches 3.5 %, which also includes the effect of the weights in the relaxation.
+In the test with warm rock beside a surface at 170 K, we compare the heat gain of the markers with 2 estimates.
+Each comparison leaves out the heat that the cooling limit kept in the markers.
+Each difference is a share of the exchanged heat: the sum of the absolute heat changes of all cells in the solve of 1 step.
+First we distribute the change in grid enthalpy among the markers with their interpolation weights.
+In 3 steps of 4000 yr the difference stays below 3.0 % in a plane and below 4.0 % in a sphere.
+When we use the heat of the thermal solve itself, the difference stays below 3.0 % in both cases.
+Without the relaxation, the first difference is only rounding.
+The second then stays below 1.0 % in a plane and below 3.0 % in a sphere.
+These limits hold for the marker positions of the test.
+In 11 other random layouts the second difference reaches 3.3 % with the relaxation, and 1.01 % in a plane without it.
 
 **Where this is checked.** `test/test_ice_melting_heat.jl` and [Ice, Hydration & Dehydration](../validation/ice_hydration.md#Melting-front-and-heat-balance-of-rock-with-pore-ice).
 
