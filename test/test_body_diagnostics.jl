@@ -746,8 +746,18 @@ end
     # Melt that left the rock does not count
     groups.volatiles.F_extract_m .= 0.1
     @test isapprox(melt(), 0.15; rtol=1.0e-9)
-    still = bd_with(s.cfg; magma_transport=bd_with(s.cfg.magma_transport; active=false))
-    @test isapprox(melt(still), 0.25; rtol=1.0e-9)
+    for name in (:active, :track_depletion)
+        transport_off = bd_with(s.cfg.magma_transport; (; name => false)...)
+        still = bd_with(s.cfg; magma_transport=transport_off)
+        @test isapprox(melt(still), 0.25; rtol=1.0e-9)
+    end
+    # No rock holds less than no melt. Melt that came in counts, also below the solidus
+    groups.volatiles.F_extract_m .= 0.4
+    @test isapprox(melt(), 0.0; atol=1.0e-12)
+    groups.volatiles.F_extract_m .= -0.3
+    @test isapprox(melt(), 0.55; rtol=1.0e-9)
+    core.tkm[rock] .= sol - 1.0
+    @test isapprox(melt(), 0.3; rtol=1.0e-9)
     groups.volatiles.F_extract_m .= 0.0
     # Two equal amounts of rock in one shell, half of the molten marker is metal
     a, b = rock[1:2]
