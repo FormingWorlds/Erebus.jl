@@ -1426,16 +1426,6 @@ number = "8920"
 test_name = "test_validation_core_formation.jl"
 
 [[entry]]
-page = "validation/core_formation.md"
-number = "1598.5"
-test_name = "test_validation_core_formation.jl"
-
-[[entry]]
-page = "validation/core_formation.md"
-number = "32200"
-test_name = "test_validation_core_formation.jl"
-
-[[entry]]
 page = "validation/ice_hydration.md"
 number = "0.331288"
 test_name = "test_validation_ice_hydration.jl"
