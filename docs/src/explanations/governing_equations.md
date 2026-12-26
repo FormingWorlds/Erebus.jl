@@ -260,8 +260,11 @@ Here $(x_c, y_c)$ is the body center, $r_\mathrm{eff}$ is the center-regularized
     Surface radiative flux $F_\mathrm{rad} = \epsilon\sigma_\mathrm{SB}(T_\mathrm{surf}^4 - T_\mathrm{disk}^4)$ factors into $h_\mathrm{rad} = \epsilon\sigma_\mathrm{SB}(T_\mathrm{surf}^2 + T_\mathrm{disk}^2)(T_\mathrm{surf} + T_\mathrm{disk})$ (`thermodynamics.sigma_sb`).
 
 The solver takes $Q_\mathrm{metric}$ from the temperatures at the start of the step, and the rest of the conduction from the end of the step.
-With one conductivity everywhere, this is stable for any step while `geometry.metric_regularization_cells` is 0.25 or more.
-Below 0.25 the term is too strong at the nodes next to the center, and `Erebus.jl` warns.
+With one conductivity everywhere, a disturbance of the temperature dies out for any step.
+Next to the center, however, one long step can turn a warm spot of 1 cell into a cold spot.
+In a linear model with square cells, a spot of 1 K then falls to -0.6 K with the default regularization of 0.5 cells, and to -0.9 K with 0.25 cells.
+`Erebus.jl` warns when `geometry.metric_regularization_cells` is below 0.25.
+Cells that are more than twice as long as wide show this effect more strongly, and no warning covers them.
 A jump of the conductivity can also make the term overshoot: it then moves more heat in one step than the well-conducting side can store.
 At a surface with sticky air, the term moves about $\pi k_\mathrm{air} \Delta T \Delta t$ per metre of depth into the air, where $\Delta T$ is the temperature difference between rock and air in K.
 The air spreads this heat over the box, which has no flux through its edges.
@@ -279,7 +282,8 @@ In a linear model of the step for such a box, a swing grows only above twice thi
 Below the estimate, one step can still take the surface below the temperature of the air.
 This happens when the surface temperature changes suddenly by a large amount $\Delta T$.
 In a box up to about 3.7 body radii wide, the undershoot is at most $\Delta T$ times the step over the estimate; in a wider box it is at most $\Delta T$.
-A step of 7500 yr takes the surface of a 400 K body in air of 170 K to 81 K, and a step of 790 yr causes no undershoot.
+With 17 nodes per side, a step of 7500 yr takes the surface of a 400 K body in air of 170 K to 81 K, and with 141 nodes to 64 K.
+A step of 790 yr causes no undershoot.
 The undershoot then dies out.
 The limit `time.DTmax` on the temperature change per step also limits its size.
 

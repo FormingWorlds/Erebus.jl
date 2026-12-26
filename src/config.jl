@@ -1959,8 +1959,8 @@ function spherical_term_step_bound(cfg::SimulationConfig)::Float64
 end
 
 """
-Smallest `geometry.metric_regularization_cells` for which the explicit spherical heat term keeps
-the neighbours of a node from pulling its temperature the wrong way, for one conductivity.
+Smallest `geometry.metric_regularization_cells` without a warning. At this value one long step can
+turn a warm spot of 1 square cell next to the centre into a cold spot of about the same size.
 """
 const MIN_METRIC_REGULARIZATION_CELLS = 0.25
 
