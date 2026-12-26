@@ -76,6 +76,46 @@ end
     end
     @test isapprox(fine.heat, fine.fall; rtol=0.01)
     @test abs(fine.heat / fine.fall - 1.0) < 0.7 * abs(coarse.heat / coarse.fall - 1.0)
+    # The heat is the same when each marker brings the depth of its rock
+    counted = RMV.falling_metal(; Nx=65, count_rock=true)
+    @test isapprox(counted.moved, coarse.moved; rtol=1.0e-12)
+    @test isapprox(counted.heat, coarse.heat; rtol=0.01)
+end
+
+@testset "Rock with pores fills the place of its marker" begin
+    s = RMV.body_state(RMV.metal_body_config(; flow=true, X0=0.4, phi0=0.2))
+    core, coords = s.state.markers.core, s.coords
+    rock = core.tm .< 3
+    core.phinewm .= core.phim
+    depth = Erebus.rock_depths(core, coords; spherical_metric=true, spherical_flow=true)
+    # The width of a ring at the radius of the marker is its depth
+    @test isapprox(depth[rock], core.w3d_m[rock]; rtol=1.0e-10)
+    @test all(iszero, depth[.!rock])
+    # The same solid with half of its volume in pores fills 1.6 times the place
+    core.phinewm[rock] .= 0.5
+    wide = Erebus.rock_depths(core, coords; spherical_metric=true, spherical_flow=true)
+    @test isapprox(wide[rock], 1.6 .* depth[rock]; rtol=1.0e-10)
+end
+
+@testset "Silicate with the same water everywhere keeps it while metal moves" begin
+    s = RMV.body_state(
+        RMV.metal_body_config(; flow=true, reaction=false, X0=0.5, phi0=0.2, T0=1300.0)
+    )
+    core = s.state.markers.core
+    rm_mix_markers!(s)
+    rock = core.tm .< 3
+    core.XWsolidm[rock] .= 0.5
+    core.XWsolidm0 .= core.XWsolidm
+    v0 = copy(core.v_metal_m)
+    n0 = copy(core.n_rock_m)
+    for _ in 1:2
+        RMV.body_step!(s, 1000.0 * RMV.YEAR_S)
+    end
+    # Metal and silicate change places, and the silicate brings the same share of water
+    @test sum(abs, core.v_metal_m .- v0) > 0.2 * sum(v0)
+    @test maximum(abs, core.n_rock_m .- n0) > 0.1 * maximum(n0)
+    holds = rock .& (core.n_rock_m .> 1.0e-9 * maximum(n0))
+    @test isapprox(core.XWsolidm[holds], fill(0.5, count(holds)); atol=1.0e-9)
 end
 
 @testset "Metal in a ring moves with planar water flow" begin

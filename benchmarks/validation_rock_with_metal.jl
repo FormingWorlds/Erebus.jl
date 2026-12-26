@@ -604,7 +604,7 @@ Molten metal falls through a body with porosities between the 2 values of `phi`.
   both for the density difference to the silicate; volume of the metal inside each of the radii
   `r` [m] at the start and at the end, `before` and `after` [m^3], and the share `moved` [-].
 """
-function falling_metal(; phi=(0.0, 0.3), steps=40, Nx=65)
+function falling_metal(; phi=(0.0, 0.3), steps=40, Nx=65, count_rock=false)
     cfg = metal_body_config(; flow=true, X0=0.0, phi0=0.2, T0=1300.0, reaction=false, Nx)
     s = body_state(cfg)
     (; state, coords) = s
@@ -626,6 +626,12 @@ function falling_metal(; phi=(0.0, 0.3), steps=40, Nx=65)
     depth = Erebus.dry_solid_depths(
         core, coords; spherical_metric=true, spherical_flow=true
     )
+    core.phinewm .= core.phim
+    rock_depth_m = if count_rock
+        Erebus.rock_depths(core, coords; spherical_metric=true, spherical_flow=true)
+    else
+        nothing
+    end
     drho, g, dt = cfg.coreformation.rho_metal - 3300.0, 0.01, 5.0e9
     energy() = sum(
         drho * g * r[m]^2 / (2.0 * geo.rplanet) * dry[m] * metal.Xfe_bulk[m] for m in rock
@@ -654,6 +660,7 @@ function falling_metal(; phi=(0.0, 0.3), steps=40, Nx=65)
             sensible_heat_exchange=false,
             w3d_m=core.w3d_m,
             solid_depth_m=depth,
+            rock_depth_m,
         )
         node = [
             2.0 * hypot(x - geo.xcenter, y - geo.ycenter) for y in coords.yp, x in coords.xp
