@@ -2299,6 +2299,25 @@ function _elem_from_species_dict(d::AbstractDict{Symbol,<:Real})
 end
 
 """
+    _equal_steps(dt_yr, n_steps) -> Vector{Float64}
+
+`n_steps` steps of `dt_yr` [yr], or the steps of the 2-D run at 65 nodes if both are `nothing`.
+
+# Raises
+- `ArgumentError`: If only one of them is given.
+- `DomainError`: If `n_steps < 1`.
+"""
+function _equal_steps(
+    dt_yr::Union{Nothing,Float64}, n_steps::Union{Nothing,Int}
+)::Vector{Float64}
+    dt_yr === nothing && n_steps === nothing && return steps_2d("grid_nx65")
+    (dt_yr === nothing || n_steps === nothing) &&
+        throw(ArgumentError("equal steps need both dt_yr and n_steps"))
+    n_steps >= 1 || throw(DomainError(n_steps, "n_steps must be >= 1"))
+    return fill(dt_yr, n_steps)
+end
+
+"""
     solve_volatile_planetesimal_1d(; R_p=R_PLANET_CASE, t_form_yr=T_FORM_YR_CASE, ...) -> NamedTuple
 
 Solve the coupled 1-D spherical planetesimal differentiation, Nernst metal-silicate
@@ -2308,7 +2327,7 @@ multispecies atmospheric escape problem from raw constants.
 # Arguments
 - `R_p`: Planetesimal radius [m] (`> 0`).
 - `t_form_yr`: Formation time after CAI condensation [yr] (`>= 0`).
-- `dt_yr`, `n_steps`: Step [yr] and number of steps, for equal steps.
+- `dt_yr`, `n_steps`: Step [yr] and number of steps, for equal steps; give both or none.
 - `steps_yr`: Steps [yr] of the solver (each `> 0`), by default those of the 2-D run at 65 nodes.
 - `Nr`: Number of radial spherical shells (`>= 8`).
 
@@ -2317,18 +2336,15 @@ multispecies atmospheric escape problem from raw constants.
   elemental conservation drifts.
 
 # Raises
+- `ArgumentError`: If only one of `dt_yr` and `n_steps` is given.
 - `DomainError`: If geometry, grid count, or timestep parameters violate physical bounds.
 """
 function solve_volatile_planetesimal_1d(;
     R_p::Float64=R_PLANET_CASE,
     t_form_yr::Float64=T_FORM_YR_CASE,
     dt_yr::Union{Nothing,Float64}=nothing,
-    n_steps::Int=N_STEPS_CASE,
-    steps_yr::Vector{Float64}=if dt_yr === nothing
-        steps_2d("grid_nx65")
-    else
-        fill(dt_yr, n_steps)
-    end,
+    n_steps::Union{Nothing,Int}=nothing,
+    steps_yr::Vector{Float64}=_equal_steps(dt_yr, n_steps),
     Nr::Int=NR_REFERENCE,
     Xfe_init::Float64=XFE_INIT_REF,
     delta_IW::Float64=DELTA_IW_CASE,
@@ -3473,6 +3489,8 @@ function run_volatile_case_2d(cfg::SimulationConfig; ref=nothing)
         head, rows... = readlines(joinpath(d, cfg.output.telemetry_file))
         col = findfirst(==("dt_yr"), split(head, ','))
         dts = [parse(Float64, split(row, ',')[col]) for row in rows]
+        length(dts) == s.timestep ||
+            error("the telemetry holds $(length(dts)) of $(s.timestep) steps")
         return s, w, last(dts), round.(dts; sigdigits=8)
     end
     n_sub_caps = occursin("CFL subcycling reached max_subcycles", warn_log) ? 1 : 0

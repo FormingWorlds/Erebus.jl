@@ -343,7 +343,7 @@ Write the accepted steps [yr] of the 2-D runs in `run_dir` (`steps_<tag>.csv`) t
 the 1-D references read.
 
 # Raises
-- `ArgumentError`: If a magma-ocean case has no step file in `run_dir`.
+- `ArgumentError`: If a magma-ocean case has no step file in `run_dir`, or no finite steps > 0.
 """
 function write_steps_file(run_dir::String, path::String)::String
     VTV = volatile_transport_validation_module()
@@ -352,7 +352,10 @@ function write_steps_file(run_dir::String, path::String)::String
     steps = map(tags) do tag
         csv = joinpath(run_dir, "steps_$(tag).csv")
         isfile(csv) || throw(ArgumentError("Missing $csv"))
-        return parse.(Float64, readlines(csv)[2:end])
+        s = parse.(Float64, readlines(csv)[2:end])
+        !isempty(s) && all(dt -> isfinite(dt) && dt > 0.0, s) ||
+            throw(ArgumentError("$csv must hold finite steps > 0"))
+        return s
     end
     open(path, "w") do io
         println(io, "# Accepted steps [yr] of the 2-D run of each magma-ocean case.")
