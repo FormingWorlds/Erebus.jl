@@ -255,6 +255,12 @@ function advance_step_diagnostics!(
     if (core_diag_active && state.markers.Xfe_bulk !== nothing) &&
         (need_telemetry || should_save_snapshot || cfg.hydrothermal.active)
         solid_share_m = dry_solid_shares(state.markers, coords; cfg.geometry.spherical_flow)
+        rock_share_m = if solid_share_m === nothing
+            nothing
+        else
+            (; spherical_metric, spherical_flow) = cfg.geometry
+            rock_shares(state.markers.core, coords; spherical_metric, spherical_flow)
+        end
         core_budgets = compute_core_volatile_budgets(
             state.markers.xm,
             state.markers.ym,
@@ -267,6 +273,7 @@ function advance_step_diagnostics!(
             length(state.markers);
             coords=coords,
             solid_share_m=solid_share_m,
+            rock_share_m=rock_share_m,
             w3d_m=state.markers.w3d_m,
             xcenter=state.accumulators.xcenter,
             ycenter=state.accumulators.ycenter,

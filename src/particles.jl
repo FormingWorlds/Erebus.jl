@@ -5605,6 +5605,32 @@ function rock_depths(
 end
 
 """
+Share of the volume of each marker that its rock fills, with bound water and pores.
+
+$(SIGNATURES)
+
+It is 1 for a whole marker and less for markers that share their rock (see [`rock_depths`](@ref)).
+
+# Arguments
+- `core`: core marker arrays after the reaction of the step (`XWsolidm`, `phinewm`)
+- `coords`: grid coordinates
+- `spherical_metric`, `spherical_flow`: options of the geometry section
+
+# Returns
+- `Vector{Float64}`: share [-], 0 for air and for a marker without depth
+
+# Throws
+- `ArgumentError`: if `spherical_flow` stands without `spherical_metric`
+"""
+function rock_shares(
+    core::CoreGroup, coords::GridCoordinates; spherical_metric::Bool, spherical_flow::Bool
+)::Vector{Float64}
+    share = rock_depths(core, coords; spherical_metric, spherical_flow)
+    spherical_metric || return share
+    return map((s, w) -> w > 0.0 ? s / w : 0.0, share, core.w3d_m)
+end
+
+"""
 Whether the stored amounts of rock stand per metre of depth while the metal counts rings.
 
 $(SIGNATURES)

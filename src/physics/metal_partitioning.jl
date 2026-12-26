@@ -1224,6 +1224,8 @@ $(SIGNATURES)
 - `V_marker::Union{Nothing,Real}`: Explicit marker cross-sectional area [m²]
 - `solid_share_m`: Share of the dry solid in the marker volumes ([`dry_solid_shares`](@ref)), or
   `nothing` for whole marker volumes.
+- `rock_share_m`: Share of the marker volumes that rock fills ([`rock_shares`](@ref)), or `nothing`
+  for whole marker volumes.
 
 # Returns
 - NamedTuple containing:
@@ -1264,6 +1266,7 @@ function compute_core_volatile_budgets(
     phi_core_threshold::Real=0.40,
     V_marker::Union{Nothing,Real}=nothing,
     solid_share_m::Union{Nothing,Vector{Float64}}=nothing,
+    rock_share_m::Union{Nothing,Vector{Float64}}=nothing,
 )
     marknum >= 0 || throw(ArgumentError("marknum must be non-negative, got $marknum"))
     length(xm) >= marknum || throw(DimensionMismatch("length(xm) must be >= marknum"))
@@ -1340,7 +1343,7 @@ function compute_core_volatile_budgets(
 
                     if fe_frac >= phi_cut
                         M_core_metal += dM_fe
-                        V_core_total += v_area * w3d
+                        V_core_total += v_area * w3d * _solid_share(rock_share_m, m)
                         M_core_H += dH
                         M_core_C += dC
                         M_core_N += dN
