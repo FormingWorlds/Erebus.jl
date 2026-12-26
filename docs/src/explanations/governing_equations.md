@@ -260,21 +260,25 @@ Here $(x_c, y_c)$ is the body center, $r_\mathrm{eff}$ is the center-regularized
     Surface radiative flux $F_\mathrm{rad} = \epsilon\sigma_\mathrm{SB}(T_\mathrm{surf}^4 - T_\mathrm{disk}^4)$ factors into $h_\mathrm{rad} = \epsilon\sigma_\mathrm{SB}(T_\mathrm{surf}^2 + T_\mathrm{disk}^2)(T_\mathrm{surf} + T_\mathrm{disk})$ (`thermodynamics.sigma_sb`).
 
 The solver takes $Q_\mathrm{metric}$ from the temperatures at the start of the step, and the rest of the conduction from the end of the step.
-With one conductivity everywhere this is stable for any step.
-A jump of the conductivity can make it overshoot: the term then moves more heat in one step than the well-conducting side can store.
+With one conductivity everywhere, this is stable for any step while `geometry.metric_regularization_cells` is 0.25 or more.
+Below 0.25 the term is too strong at the nodes next to the center, and `Erebus.jl` warns.
+A jump of the conductivity can also make the term overshoot: it then moves more heat in one step than the well-conducting side can store.
 At a surface with sticky air, the term moves about $\pi k_\mathrm{air} \Delta T \Delta t$ per metre of depth into the air, where $\Delta T$ is the temperature difference between rock and air in K.
-The air spreads this heat over the whole box, which has no flux through its edges.
-A swing of the surface temperature cannot grow from step to step while
+The air spreads this heat over the box, which has no flux through its edges.
+A disc of air with the radius $R_\mathrm{box}$ gives an estimate of the longest step for which a swing of the surface temperature does not grow:
 
-$$\Delta t < \frac{(\rho c_p)_\mathrm{min} L_x L_y}{\pi k_\mathrm{air}},$$
+$$\Delta t < (1 - f)\,\frac{(\rho c_p)_\mathrm{min} R_\mathrm{box}^2}{k_\mathrm{air}}, \qquad f = \max\left(0,\ \tfrac{1}{2}\ln\frac{R_\mathrm{box}}{R} - \tfrac{3}{8}\right)$$
 
-with the lowest volumetric heat capacity $(\rho c_p)_\mathrm{min}$ in $\text{J/(m}^3\cdot\text{K)}$ and the sides of the box $L_x$ and $L_y$ in m.
-For a body of 10 km in a box of 28 km this is 7900 yr, and it grows with the area of the box.
-The bound is on the safe side: in a linear model of the step, a swing grows only above twice this value.
-`Erebus.jl` warns when `time.dt_longest` is above the bound.
+Here $(\rho c_p)_\mathrm{min}$ is the lowest volumetric heat capacity in $\text{J/(m}^3\cdot\text{K)}$ and $R$ is the radius of the body in m.
+The radius $R_\mathrm{box}$ is the short side of the box over $\sqrt{\pi}$, and at most $10 R$.
+The share $f$ accounts for the air next to the body in a wide box, which cools more than the mean of the box.
+For a body of 10 km in a box of 28 km the estimate is 7900 yr.
+In a linear model of the step for such a box, a swing grows only above twice this value.
+`Erebus.jl` warns when `time.dt_longest` is above the estimate.
 
-Below the bound, one step can still take the surface below the temperature of the air.
-This happens when the surface temperature changes suddenly by a large amount $\Delta T$, and the undershoot is at most $\Delta T$ times the step over the bound.
+Below the estimate, one step can still take the surface below the temperature of the air.
+This happens when the surface temperature changes suddenly by a large amount $\Delta T$.
+In a box up to about 3.7 body radii wide, the undershoot is at most $\Delta T$ times the step over the estimate; in a wider box it is at most $\Delta T$.
 A step of 7500 yr takes the surface of a 400 K body in air of 170 K to 81 K, and a step of 790 yr causes no undershoot.
 The undershoot then dies out.
 The limit `time.DTmax` on the temperature change per step also limits its size.

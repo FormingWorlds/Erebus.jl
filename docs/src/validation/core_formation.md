@@ -154,7 +154,7 @@ Similarly, the `280` m 1-D unsintered shell is thinner than one `750` m cell at 
 ## A finer grid (Nx = 129) and metal rain-out in a 50 km magma ocean
 
 **Why this check exists.**
-The CI case above tests only percolation below the silicate solidus, and only on one grid.
+The CI case above tests only percolation, in rock with a melt fraction below $0.40$, and only on one grid.
 This case fails if spatial errors do not shrink on a finer grid, if 3-D metal mass drifts during rapid droplet settling, or if the switch from trapped percolation to droplet rain-out between the melt fractions $0.40$ and $F_{perc\_end} = 0.50$ is broken.
 
 **What it tests.**
@@ -197,12 +197,16 @@ The default limit of $20$ K per step is short enough here.
 At `Nx = 65` it gives the same end as $3200$ fixed steps of $250$ yr: a centre temperature of `1595.3` K and a core radius of `30.4` km.
 The core of the 1-D model is larger (`32.2` km), so this difference of 1.8 km does not come from the step.
 
-The difference comes from the cell width.
-In the 1-D model only the outer 100 m of the body stay porous, and this thin lid holds heat back.
-No cell of the 2-D grids is thin enough to hold it.
-A 1-D run without pores ends with a core of `30.6` km, so the lost lid explains 1.6 km.
-The rest comes with the wide cells at the edge of the magma ocean, where the conductivity jumps from that of rock to that of melt that convects, and where `Erebus.jl` takes the arithmetic mean at a cell face.
-Both effects keep the mantle a few kelvin colder.
+The difference comes from the cell width and from the conductivity that `Erebus.jl` uses at a cell face.
+Where the conductivity changes from cell to cell, `Erebus.jl` takes the arithmetic mean at the face, and the fine 1-D model takes the harmonic mean.
+The largest change is at the edge of the magma ocean, between rock and melt that convects.
+The 1-D model on cells of 3 km shows what the mean does.
+Its core is `29.4` km with the arithmetic mean at all faces and `32.4` km with the harmonic mean at all faces.
+The harmonic mean only at the faces next to porous rock leaves the core at `29.4` km, so the faces inside the body decide.
+
+On fine cells the porous outer 100 m of the body matter too, because this thin layer holds heat back and no cell of the 2-D grids resolves it.
+A fine 1-D run without pores ends with a core of `30.6` km.
+These effects do not add up, because each of them changes how long the outer mantle stays hot.
 The trapped metal goes free while the silicate melt fraction rises from $0.40$ ($1560$ K) to $0.50$ ($1600$ K), and the outer mantle peaks at $1588$ to $1597$ K, close to the end of this range.
 A few kelvin therefore decide how much metal of the outer mantle sinks.
 The 1-D model shows the same shift when it uses the cells and the arithmetic mean of the 2-D grid:
@@ -213,6 +217,9 @@ The 1-D model shows the same shift when it uses the cells and the arithmetic mea
 | `65` | `1.875` | `30.4` | `29.6` | `0.006` |
 | `129` | `0.9375` | `31.2` | `31.1` | `0.002` |
 | 1-D reference | `0.1` | | `32.2` | `0.002` |
+
+`Erebus.jl` keeps more metal at 34 to 40 km than the 1-D model on the same cells: `0.073` against `0.045` at `Nx = 41`, and `0.019` against `0.006` at `Nx = 65`.
+The two effects above do not explain this part, and its cause is open.
 
 ```@raw html
 <!-- VALIDATION_RECORD_START: core_formation_suite -->

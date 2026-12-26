@@ -111,7 +111,8 @@ The `Nx = 65` CI run (`volatile_mo_r50_t0.35_iwm2`) and stored `Nx = 33, 65, 129
 
 **How we know the right answer.**
 `solve_volatile_planetesimal_1d` integrates `Nr = 200` spherical shells with hydrostatic pressure, Nernst partitioning, subcycled metal-silicate counterflow, soft-turbulence conduction, magma-ocean degassing, and crossover escape without calling `Erebus.jl`.
-The 1-D model takes as many steps as the 2-D run, for the reason given under Known limit.
+The 1-D model takes the same sequence of time steps as the 2-D run, for the reason given under Known limit.
+The file `benchmarks/volatile_transport_steps.toml` holds the steps of each 2-D run.
 A metallic core of radius `25750` m forms.
 Siderophile carbon and sulfur enter the sinking metal far more than lithophile hydrogen does.
 In the 1-D reference, the relative drift of H, C, N, and S stays at most `1.0e-10` (the tolerance of the degassing solve), that of O and Fe at most `1.0e-12`, and the cumulative thermal enthalpy residual stays at most `1.5e-2`.
@@ -153,9 +154,10 @@ At $R_p = 50$ km and $\Delta\text{IW} = -2.0$, low gravity keeps $\text{CO}$ pre
 Two reservoirs are small: in the 1-D model, $f_{\text{outgas,C}} \approx 0.010$ and $f_{\text{core,H}} \approx 0.010$.
 Their `Nx = 65` tolerances (`5.5e-3` and `0.005`) equal roughly half of these 1-D values, so the test fails when either reservoir is zero or doubled, whereas a halved value still passes.
 
-The share of carbon that reaches the gas depends on the number of time steps, in `Erebus.jl` and in the 1-D model.
+The share of carbon that reaches the gas depends on the time steps, in `Erebus.jl` and in the 1-D model.
 In each step the metal first takes carbon from the melt until both are in equilibrium, and then the melt loses most of its carbon to the gas.
 The next step moves carbon from the metal to the melt again, so more steps carry more carbon from the metal to the gas.
+The length of the steps while the rock is molten matters as well as their number: 55 unequal steps can carry `0.026` of the carbon to the gas, and 55 equal steps carry `0.017`.
 The true rate depends on how fast carbon passes from metal to melt, and the model has no such rate.
 Nitrogen and the escaped share depend on the steps too; hydrogen and the core radius do not:
 
@@ -168,8 +170,11 @@ Nitrogen and the escaped share depend on the steps too; hydrogen and the core ra
 | `94` | `Erebus.jl`, `Nx = 29` | `0.011` | `0.46` | `0.35` | `0.053` |
 | `577` | `Erebus.jl`, `Nx = 29` | `0.042` | `0.43` | `0.38` | `0.036` |
 
-The comparison on this page therefore uses the same number of steps in both models.
+The comparison on this page therefore uses the same sequence of steps in both models.
 It checks that both solve the same steps, not that the carbon budget is converged in time.
+
+Inside one step, the two models still differ in one point.
+Rock loses gas where its melt fraction is above a threshold: `Erebus.jl` takes this melt fraction from the step before, and the 1-D model from the same step.
 
 !!! details "Test details"
     - Reference: `solve_volatile_planetesimal_1d` (`Nr = 200`) in `benchmarks/validation_volatile_transport.jl`.
