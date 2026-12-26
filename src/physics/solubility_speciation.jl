@@ -391,13 +391,12 @@ function compute_co_solubility_melt(
 
     if law === :armstrong2015
         c_ppm = 10.0^(-0.738 + 0.876 * log10(p_co_bar) - 5.44e-5 * p_tot_bar)
-        return c_ppm * (M_CO / M_C)
     elseif law === :yoshioka2019_morb
-        co_wtp = 10.0^(-5.20 + 0.80 * log10(p_co_bar))
-        return co_wtp * 1.0e4 * (M_CO / M_C)
+        c_ppm = 10.0^(-5.20 + 0.80 * log10(p_co_bar)) * 1.0e4
     else
         throw(ArgumentError("Unknown CO solubility law: $law"))
     end
+    return c_ppm * (M_CO / M_C)
 end
 
 """

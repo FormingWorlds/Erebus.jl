@@ -1470,10 +1470,9 @@ function solve_mo_degassing_1d(
         end
         M_melt_H = Mm * (w_H2O * (2.0 * M_H_REF / M_H2O_REF) + w_H2)
 
-        co_ppm = if p_CO > 0.0
-            c_ppm =
-                10.0^(-0.738 + 0.876 * log10(p_CO * 1.0e-5) - 5.44e-5 * (P_surf * 1.0e-5))
-            c_ppm * (M_CO_REF / M_C_REF)
+        # Carbon dissolved as CO, in ppm of carbon
+        c_ppm = if p_CO > 0.0
+            10.0^(-0.738 + 0.876 * log10(p_CO * 1.0e-5) - 5.44e-5 * (P_surf * 1.0e-5))
         else
             0.0
         end
@@ -1487,16 +1486,13 @@ function solve_mo_degassing_1d(
             0.0
         end
         w_C =
-            (
-                co_ppm * (M_C_REF / M_CO_REF) +
-                ch4_ppm * (M_C_REF / M_CH4_REF) +
-                co2_ppm * (M_C_REF / M_CO2_REF)
-            ) * 1.0e-6
+            (c_ppm + ch4_ppm * (M_C_REF / M_CH4_REF) + co2_ppm * (M_C_REF / M_CO2_REF)) *
+            1.0e-6
         M_melt_C = Mm * w_C
         M_melt_O =
             Mm * (
                 w_H2O * (M_O_REF / M_H2O_REF) +
-                (co_ppm * 1.0e-6) * (M_O_REF / M_CO_REF) +
+                (c_ppm * 1.0e-6) * (M_O_REF / M_C_REF) +
                 (co2_ppm * 1.0e-6) * (2.0 * M_O_REF / M_CO2_REF)
             )
 
