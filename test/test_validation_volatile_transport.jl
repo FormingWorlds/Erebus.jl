@@ -150,22 +150,32 @@ const VT_SUITE_RECORD = DEFAULT_VOLATILE_TRANSPORT_SUITE_RECORD
     end
 
     @testset "Case 2: Standalone 1-D spherical reference conservation and grid convergence" begin
-        cfg_ci = VTV.make_volatile_case_config()
         ref_coarse = VTV.solve_volatile_planetesimal_1d(; Nr=100)
         ref_fine = VTV.solve_volatile_planetesimal_1d(; Nr=200)
 
         @test 0.0 <= ref_fine.enthalpy_residual <= VTV.ENTHALPY_RESIDUAL_LIMIT
         @test ref_fine.n_subcycle_caps == 0
-        # The carbon that leaves the metal grows with the number of steps, so the 1-D model
-        # takes as many steps as the 2-D run
-        ref_20 = VTV.solve_volatile_planetesimal_1d(;
-            Nr=100, VTV.reference_steps(cfg_ci, 20)...
-        )
-        @test ref_20.n_steps == 20
-        @test ref_coarse.n_steps == VTV.N_STEPS_2D["grid_nx65"]
-        @test ref_coarse.f_outgas_C > 1.2 * ref_20.f_outgas_C
-        @test isapprox(ref_coarse.f_outgas_H, ref_20.f_outgas_H; atol=0.02)
-        @test_throws DomainError VTV.reference_steps(cfg_ci, 0)
+        # The carbon that leaves the metal depends on the steps taken while the rock is molten, so
+        # the 1-D model takes the steps of the 2-D run and not only their number
+        with_steps(s) = VTV.solve_volatile_planetesimal_1d(; Nr=100, steps_yr=s)
+        long, short = fill(1.0e4, 29), fill(4.0e3, 65)
+        short_last, short_first = with_steps([long; short]), with_steps([short; long])
+        @test short_last.n_steps == short_first.n_steps == 94
+        @test short_last.f_outgas_C > 1.3 * short_first.f_outgas_C
+        @test isapprox(short_last.f_outgas_H, short_first.f_outgas_H; atol=0.02)
+        @test ref_coarse.n_steps == length(VTV.steps_2d("grid_nx65"))
+        even = VTV.solve_volatile_planetesimal_1d(; Nr=100, dt_yr=1.0e4, n_steps=55)
+        @test isapprox(with_steps(fill(1.0e4, 55)).f_core_C, even.f_core_C; rtol=1.0e-14)
+        for bad in (Float64[], [1.0e4, 0.0], [1.0e4, NaN])
+            @test_throws DomainError with_steps(bad)
+        end
+        # The steps of each case cover its length and end inside the last step
+        for (tag, kind, _, _, _, _, dt_yr, nst) in VTV.SUITE_CASES
+            kind === :mo || continue
+            s = VTV.steps_2d(tag)
+            @test nst * dt_yr <= sum(s) + 1.0 && sum(s) - s[end] < nst * dt_yr
+            @test maximum(s) <= dt_yr * (1.0 + 1.0e-6)
+        end
         @test 0.0 <= ref_fine.fe_rel_drift <= 1.0e-12
         # Each degassing solve keeps an element to 1e-10, so the sum over the steps holds no closer
         @test 0.0 <= ref_fine.elem_rel_drift.H <= 1.0e-10
@@ -307,7 +317,9 @@ const VT_SUITE_RECORD = DEFAULT_VOLATILE_TRANSPORT_SUITE_RECORD
         @test 0.0 <= bench.metrics["closure_O_drift_nx65"] <= VTV.CLOSURE_DRIFT_LIMIT
         @test 0.0 <= bench.metrics["iron_inventory_drift_nx65"] <= VTV.IRON_DRIFT_LIMIT
         @test bench.runs[:nx65].n_subcycle_caps == 0
-        @test isapprox(bench.runs[:nx65].n_steps, VTV.N_STEPS_2D["grid_nx65"]; rtol=0.05)
+        @test isapprox(
+            bench.runs[:nx65].n_steps, length(VTV.steps_2d("grid_nx65")); rtol=0.05
+        )
 
         # Static multi-case suite record (pinned fast check + live reference check)
         ok_fast, errs_fast = VTV.check_suite_record_static(VT_SUITE_RECORD)
@@ -490,7 +502,7 @@ const VT_SUITE_RECORD = DEFAULT_VOLATILE_TRANSPORT_SUITE_RECORD
                         rp,
                         tf_myr,
                         dt_yr,
-                        nst,
+                        kind === :mo ? length(VTV.steps_2d(tag)) : nst,
                         dx,
                         rc,
                         rc,
@@ -535,8 +547,28 @@ const VT_SUITE_RECORD = DEFAULT_VOLATILE_TRANSPORT_SUITE_RECORD
             @test_throws ArgumentError VolatileTransportExport.read_suite_results(sdir_bad)
             sdir_row = joinpath(dir, "suite_row")
             cp(sdir, sdir_row)
-            write(joinpath(sdir_row, "result_grid_nx33.csv"), "a,b,c\n")
-            @test_throws ArgumentError VolatileTransportExport.read_suite_results(sdir_row)
+            row33 = read(joinpath(sdir, "result_grid_nx33.csv"), String)
+            n33 = length(VTV.steps_2d("grid_nx33"))
+            for bad in ("a,b,c\n", replace(row33, ",$(n33)," => ",$(n33 + 1),"))
+                write(joinpath(sdir_row, "result_grid_nx33.csv"), bad)
+                @test_throws ArgumentError VolatileTransportExport.read_suite_results(
+                    sdir_row
+                )
+            end
+
+            # The step files of a run folder become the stored steps of the reference
+            for tag in keys(VTV.STEPS_2D)
+                write(joinpath(sdir, "steps_$(tag).csv"), "dt_yr\n9000.5\n1.25e4\n")
+            end
+            steps_out = joinpath(dir, "steps.toml")
+            @test VolatileTransportExport.run_export_cli(["--steps", sdir, steps_out]) == 0
+            stored = VTV.read_steps_2d(steps_out)
+            @test Set(keys(stored)) == Set(String.(keys(VTV.STEPS_2D)))
+            @test all(s -> isapprox(s, [9000.5, 1.25e4]; rtol=1.0e-12), values(stored))
+            rm(joinpath(sdir, "steps_grid_nx65.csv"))
+            @test_throws ArgumentError VolatileTransportExport.write_steps_file(
+                sdir, steps_out
+            )
 
             @test VolatileTransportExport.run_export_cli(
                 [out_rec];

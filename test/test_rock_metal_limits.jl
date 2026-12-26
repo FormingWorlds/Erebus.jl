@@ -1,5 +1,6 @@
 using Test
 using Erebus
+using JLD2: JLD2
 using Logging: NullLogger, with_logger
 
 isdefined(@__MODULE__, :RockWithMetalValidation) ||
@@ -55,6 +56,32 @@ end
             reaction_active=false,
         )
         @test isapprox(hr[1] * p.total, heat; rtol=1.0e-12)
+    end
+end
+
+@testset "Rock that lost its last metal keeps the decay heat of its silicate" begin
+    phi, X, hs, hm = 0.2, 1.0, [1.3e-7, 1.3e-7, 0.0], [4.1e-7, 4.1e-7, 0.0]
+    p = RMV.parts(0.0, X, phi)
+    for x in (1.0e-14, 0.0)
+        off = RMV.marker_properties(
+            x, X, phi, 400.0; hrsolid=hs, hrmetalm=hm, reaction_active=false
+        )
+        @test isapprox(off.hr * p.total, hs[1]; rtol=1.0e-12)
+        hr = [0.0]
+        Erebus._populate_marker_radiogenic_heating!(
+            hr,
+            [1],
+            [phi],
+            [X],
+            Erebus.SVector{3}(hs),
+            Erebus.SVector{3}(0.0, 0.0, 0.0),
+            Erebus.SVector{3}(hm);
+            Xfe_bulk=[x],
+            rhosolidm=Erebus.SVector(3300.0, 3300.0, 1.0),
+            rho_metal=5450.0,
+            reaction_active=false,
+        )
+        @test isapprox(hr[1] * p.total, hs[1]; rtol=1.0e-12)
     end
 end
 
@@ -141,18 +168,21 @@ end
         (; state, coords, cfg) = s
         (; core, groups) = state.markers
         geo = cfg.geometry
-        if split
-            # Each marker gets a twin at the same place, and both hold half of the rock
-            for name in fieldnames(typeof(core))
-                v = getfield(core, name)
-                v isa Vector && append!(v, v)
+        if split !== :none
+            # A split marker gets a twin at the same place, and both hold half of the rock
+            r_m = hypot.(core.xm .- geo.xcenter, core.ym .- geo.ycenter)
+            cell(m) = (fld(core.xm[m], coords.dx), fld(core.ym[m], coords.dy))
+            outer = Dict{Tuple{Float64,Float64},Int}()
+            for m in eachindex(r_m)
+                r_m[m] > r_m[get!(outer, cell(m), m)] && (outer[cell(m)] = m)
             end
-            for name in fieldnames(typeof(groups.metal))
-                v = getfield(groups.metal, name)
-                v isa Vector && append!(v, v)
+            pick = split === :all ? collect(eachindex(r_m)) : sort!(collect(values(outer)))
+            core.n_rock_m[pick] ./= 2.0
+            core.v_metal_m[pick] ./= 2.0
+            for group in (core, groups.metal), name in fieldnames(typeof(group))
+                v = getfield(group, name)
+                v isa Vector && append!(v, v[pick])
             end
-            core.n_rock_m ./= 2.0
-            core.v_metal_m ./= 2.0
         end
         core.phinewm .= core.phim
         Q = zero(state.grids.Q_seg_grid)
@@ -186,9 +216,10 @@ end
         )
         return Q
     end
-    one, two = heat(; split=false), heat(; split=true)
+    one = heat(; split=:none)
     @test count(!iszero, one) > 4
-    @test isapprox(two, one; rtol=1.0e-10)
+    @test isapprox(heat(; split=:all), one; rtol=1.0e-10)
+    @test isapprox(heat(; split=:outer), one; rtol=1.0e-10)
 end
 
 @testset "A forced restart can add metal to a file of rock without metal" begin
@@ -212,6 +243,19 @@ end
         @test isapprox(core.v_metal_m[rock], p.metal .* rocks; rtol=1.0e-9)
         @test isapprox(core.phim[rock], before.phim[rock]; rtol=1.0e-14)
         @test isnan(state.accumulators.water_budget.now)
+        # A file of rock with metal must hold all amounts of its rock
+        whole = joinpath(dir, "whole.jld2")
+        full = RMV.metal_body_config(; x=0.2, X0=0.3, phi0=0.2)
+        f = RMV.body_state(full)
+        whole = Erebus.save_state(whole, f.state, f.coords, full)
+        for name in ("n_rock_m", "v_metal_m", "Xfe_bulk")
+            part = joinpath(dir, "without_$(name).jld2")
+            JLD2.save(part, filter(p -> p.first != name, JLD2.load(whole)))
+            @test_throws Erebus.CheckpointError Erebus.load_simulation_state(
+                part; current_cfg=full
+            )
+        end
+        @test Erebus.load_simulation_state(whole; current_cfg=full) isa Tuple
         # A metal share of 0 leaves the amounts of the file
         state, _, _ = load(0.0)
         @test isequal(state.markers.core.n_rock_m, before.n_rock_m)

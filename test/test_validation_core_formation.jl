@@ -454,10 +454,12 @@ end
         @test isapprox(rain_nom.t_hist_yr[end], 0.8e6; atol=1.0e4)
         # Cells of 3 km cool the mantle 3 K below the 1-D model, so its metal stays trapped.
         # The 1-D model with the cells and the face mean of the 2-D grid ends in the same way.
-        @test_broken 0.0 <= rain_nom.depleted_mantle_xfe <= 0.030
-        @test_broken 0.025 <
-            rain_noset.depleted_mantle_xfe - rain_nom.depleted_mantle_xfe <
-            0.16
+        left = rain_nom.depleted_mantle_xfe
+        less = rain_noset.depleted_mantle_xfe - left
+        @test isapprox(left, 0.073; atol=0.015)
+        @test 0.004 < less < 0.16
+        @test_broken 0.0 <= left <= 0.030
+        @test_broken 0.025 < less < 0.16
         @test isapprox(
             rain_nom.rcore, rain_nom.rcore_arith_coarse_1d; atol=0.5 * rain_nom.dx
         )
@@ -818,6 +820,13 @@ end
             # The drift can be absent only where the suite holds no metric of it
             missing_drift = replace(bad_row, "1.0e-3" => "NaN")
             write(joinpath(sdir_bad, "result_rainout_nx65.csv"), missing_drift)
+            @test_throws ArgumentError CoreFormationExport.read_suite_results(sdir_bad)
+            # A drift that the row holds must meet its limit also without a metric
+            cp(sdir, sdir_bad; force=true)
+            row129 = joinpath(sdir_bad, "result_rainout_nx129.csv")
+            cols = split(strip(read(row129, String)), ",")
+            cols[findfirst(==("iron_drift"), CFV.SUITE_RESULT_HEADER)] = "0.2"
+            write(row129, join(cols, ",") * "\n")
             @test_throws ArgumentError CoreFormationExport.read_suite_results(sdir_bad)
         end
 

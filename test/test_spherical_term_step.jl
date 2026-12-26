@@ -3,7 +3,7 @@ using Logging
 using StaticArrays
 using Test
 
-# Cooling body of radius R without heat sources, water or flow, in a box 2.8 R wide.
+# Cooling body of radius R without heat sources, water or flow, in a box `width` R wide.
 function _cooling_body_config(;
     dt_yr=1.0e3,
     DTmax=1.0e4,
@@ -12,19 +12,25 @@ function _cooling_body_config(;
     nodes=17,
     spherical=true,
     surface=:sticky_air,
+    width=2.8,
+    stretch=1,
+    reg_cells=0.5,
     kw...,
 )
-    L = 2.8 * R
+    L = width * R
     v3(a, b, c) = SVector(Float64(a), Float64(b), Float64(c))
     return SimulationConfig(;
-        grid=GridConfig(; Nx=nodes, Ny=nodes, xsize=L, ysize=L),
+        grid=GridConfig(;
+            Nx=stretch * (nodes - 1) + 1, Ny=nodes, xsize=stretch * L, ysize=L
+        ),
         geometry=GeometryConfig(;
             rplanet=R,
             rcrust=R,
-            xcenter=L / 2,
+            xcenter=stretch * L / 2,
             ycenter=L / 2,
             spherical_metric=spherical,
             spherical_flow=spherical,
+            metric_regularization_cells=reg_cells,
         ),
         time=TimeConfig(;
             dt_initial=dt_yr,
@@ -78,6 +84,15 @@ end
         # Without the term, or with the rock conductivity at the surface, there is no bound
         @test bound(; spherical=false) == Inf
         @test bound(; surface=:fixed) == Inf
+        # One step spreads the heat over the short side of a long box only
+        @test isapprox(bound(; stretch=3), b; rtol=1e-12)
+        # In a wide box the air next to the body cools more than the mean of the box
+        mean_only = b * (10.0 / 2.8)^2
+        extra = 0.5 * log(10.0 / sqrt(pi)) - 0.375
+        @test isapprox(bound(; width=10.0), mean_only * (1.0 - extra); rtol=1e-12)
+        # Beyond 10 radii of air the size of the box does not matter
+        @test isapprox(bound(; width=40.0), bound(; width=30.0); rtol=1e-12)
+        @test bound(; width=30.0) > bound(; width=10.0)
     end
 
     @testset "The configuration warns above the bound and is silent below it" begin
@@ -96,6 +111,18 @@ end
         @test length(at(1.01 * b; DTmax=20.1)) == 2
     end
 
+    @testset "A regularization of less than a quarter of a cell warns" begin
+        at(reg_cells) = _warnings_of(
+            () -> validate_config(
+                _cooling_body_config(; DTmax=20.0, surface=:fixed, reg_cells)
+            ),
+        )
+        @test isempty(at(0.25))
+        low = at(0.2)
+        @test length(low) == 1
+        @test occursin("metric_regularization_cells", only(low))
+    end
+
     @testset "A conductivity closure warns when the temperature limit is above 20 K" begin
         melt = MeltingConfig(; active=true, soft_turbulence=true)
         at(DTmax; surface=:fixed, kw...) = _warnings_of(
@@ -108,6 +135,22 @@ end
         # With rock of one conductivity up to a fixed surface the term is stable
         @test isempty(at(500.0))
         @test isempty(at(500.0; melting=melt, spherical=false))
+    end
+
+    @testset "In a wide box the undershoot below the bound stays below the jump" begin
+        T_rock, T_disk = 400.0, 170.0
+        b = Erebus.spherical_term_step_bound(_cooling_body_config(; width=8.0, nodes=33))
+        function lowest(dt_yr, n_steps)
+            st = mktempdir() do dir
+                cfg = _cooling_body_config(; dt_yr, n_steps, width=8.0, nodes=33)
+                simulation_loop(cfg; output_path=dir)
+            end
+            m = st.markers.core
+            return minimum(m.tkm[m.tm .< 3])
+        end
+        first_lo = lowest(0.95 * b, 1)
+        @test T_disk - (T_rock - T_disk) <= first_lo <= T_disk - 20.0
+        @test T_disk - lowest(0.95 * b, 40) <= 0.1 * (T_disk - first_lo)
     end
 
     @testset "Below the bound a swing dies out, above it a swing grows" begin
