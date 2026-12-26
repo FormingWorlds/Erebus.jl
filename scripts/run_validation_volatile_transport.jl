@@ -57,12 +57,15 @@ function write_1d_profiles(outdir::String)
     )
 
     # Dense 1-D formation-time curves for smooth plotting
-    tf_mo = collect(range(0.15, 2.60; length=21))
+    tf_mo = vcat(range(0.15, 0.55; length=17), range(0.70, 2.60; length=8))
     ret_h_mo = Float64[]
     core_c_mo = Float64[]
     out_h_mo = Float64[]
     for tf in tf_mo
-        r = solve_volatile_planetesimal_1d(; t_form_yr=tf * 1.0e6, Nr=140)
+        # Equal steps of 2000 yr: longer steps keep too much hydrogen in early bodies
+        r = solve_volatile_planetesimal_1d(;
+            t_form_yr=tf * 1.0e6, steps_yr=fill(2.0e3, 275), Nr=200
+        )
         push!(ret_h_mo, r.f_retained_H)
         push!(core_c_mo, r.f_core_C)
         push!(out_h_mo, r.f_outgas_H)

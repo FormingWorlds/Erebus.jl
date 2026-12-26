@@ -178,7 +178,7 @@ In each step the metal first takes carbon from the melt until both are in equili
 The next step moves carbon from the metal to the melt again, so more steps carry more carbon from the metal to the gas.
 The length of the steps while the rock is molten matters as well as their number: 55 unequal steps can carry `0.026` of the carbon to the gas, and 55 equal steps carry `0.017`.
 The true rate depends on how fast carbon passes from metal to melt, and the model has no such rate.
-Nitrogen and the escaped share depend on the steps too; hydrogen and the core radius do not:
+Nitrogen and the escaped share depend on the steps too; for this body, hydrogen and the core radius do not:
 
 | Steps in `0.55` Myr | Model | $f_{\text{outgas,C}}$ | $f_{\text{core,C}}$ | $f_{\text{outgas,H}}$ | Escaped share |
 |:---:|:---:|:---:|:---:|:---:|:---:|
@@ -188,6 +188,9 @@ Nitrogen and the escaped share depend on the steps too; hydrogen and the core ra
 | `5500` | 1-D | `0.333` | `0.30` | `0.51` | `0.011` |
 | `94` | `Erebus.jl`, `Nx = 29` | `0.011` | `0.46` | `0.35` | `0.053` |
 | `577` | `Erebus.jl`, `Nx = 29` | `0.042` | `0.43` | `0.38` | `0.036` |
+
+In a body that forms earlier, hydrogen depends on the steps too.
+At $t_{\text{form}} = 0.20$ Myr the 1-D model keeps `0.35` of it with `55` steps, and `0.29` with `275` and with `550` steps.
 
 The comparison on this page therefore uses the same sequence of steps in both models.
 It checks that both solve the same steps, not that the carbon budget is converged in time.
@@ -247,10 +250,11 @@ Accretion timing and planetesimal size set the water and carbon inventories deli
 
 **How to read the plot.**
 Panel (a) plots retained magma-ocean hydrogen and phyllosilicate-bound serpentine water fraction (`0` to `1`) against formation time $t_{\text{form}}$ in Myr after CAIs.
-Orange lines and filled squares show 1-D and 2-D magma-ocean hydrogen; dashed blue lines and open circles show 1-D and 2-D bound serpentine water.
+The orange line and the filled squares show 1-D and 2-D magma-ocean hydrogen, the line with equal steps of `2000` yr; dashed blue lines and open circles show 1-D and 2-D bound serpentine water.
 Panel (b) plots the escaped fraction `esc_frac_total` against planetesimal radius $R_p$ in km on a logarithmic axis.
 The 4 orange squares sit at $R_p = 35$, `50`, `150`, and `300` km, from left to right, against 1-D $\text{H}_2$ (dotted green), total gas (solid blue), and $\text{CO}_2$ (dashed purple).
-A pass: retained and bound fractions rise monotonically with $t_{\text{form}}$ in panel (a), escaped fraction falls monotonically with $R_p$ in panel (b), and every 2-D marker lies on its 1-D curve within the tolerances below.
+A pass: retained and bound fractions rise monotonically with $t_{\text{form}}$ in panel (a), escaped fraction falls monotonically with $R_p$ in panel (b), and every 2-D marker lies close to its 1-D curve.
+The orange squares lie above the line by up to `0.08`, because the grid keeps more hydrogen, as the case above explains.
 
 **Known limit.**
 Both formation-time sweeps use instantaneous accretion at fixed radius $R_p = 50$ km (`accretion.active = false`) to isolate $^{26}$Al decay power from continuous growth.
