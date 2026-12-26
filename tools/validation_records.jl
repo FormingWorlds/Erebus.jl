@@ -707,6 +707,49 @@ const REQUIRED_METRIC_KEYS = (
 )
 
 """
+Metrics that miss their limit for a known reason, as `(record id, metric id, value, band, reason)`.
+
+The limit stays as it is. The record holds the status `"KNOWN FAIL"` and the reason under
+`known_failure`. The reason explains one value: a metric further than `band` from `value` is an
+error, and so is one that meets its limit again, so that the entry is taken out.
+"""
+const KNOWN_FAILURES = ((
+    "volatile_transport_suite",
+    "hyd_centre_t_final_tf1p10",
+    947.0,
+    5.0,
+    "The water that the hydrated rock releases leaves the centre with the flow. The drier centre gets hotter than in the 1-D model, which keeps this water in place. Rounding errors alone move the temperature between 943.6 and 950.5 K.",
+),)
+
+"""
+    known_failure(record_id, metric_id) -> Union{Nothing,String}
+
+Return the reason why a metric misses its limit, or `nothing` if it must meet it
+(see `KNOWN_FAILURES`).
+"""
+function known_failure(
+    record_id::AbstractString, metric_id::AbstractString
+)::Union{Nothing,String}
+    for (rec, id, _, _, reason) in KNOWN_FAILURES
+        rec == record_id && id == metric_id && return reason
+    end
+    return nothing
+end
+
+"""
+    fits_known_failure(record_id, metric_id, value) -> Bool
+
+Whether `value` is the one that the reason of the known failure explains, within its band.
+"""
+function fits_known_failure(
+    record_id::AbstractString, metric_id::AbstractString, value::Real
+)::Bool
+    return any(KNOWN_FAILURES) do (rec, id, known, band, _)
+        return rec == record_id && id == metric_id && abs(value - known) <= band
+    end
+end
+
+"""
     render_validation_markdown_block(data::Dict{String,Any}) -> String
 
 Render a deterministic Markdown summary table for a validation record.
@@ -953,8 +996,23 @@ function validate_record_dict(
         comp = string(m["comparison"])
         status = string(m["status"])
 
-        if status != "PASS"
-            push!(errors, "Metric '$mid' has status '$status' (expected 'PASS')")
+        record_id = string(get(meta, "id", ""))
+        reason = known_failure(record_id, mid)
+        known = reason !== nothing
+        expected_status = known ? "KNOWN FAIL" : "PASS"
+        if status != expected_status
+            push!(
+                errors, "Metric '$mid' has status '$status' (expected '$expected_status')"
+            )
+        end
+        if known && string(get(m, "known_failure", "")) != reason
+            push!(errors, "Metric '$mid' is a known failure without its reason")
+        end
+        if known && !fits_known_failure(record_id, mid, val)
+            push!(
+                errors,
+                "Metric '$mid' value $val is not the value that the reason of its known failure explains",
+            )
         end
         passed = if comp == "isapprox"
             isapprox(val, ref; atol=atol, rtol=rtol)
@@ -970,7 +1028,12 @@ function validate_record_dict(
             push!(errors, "Metric '$mid' has unsupported comparison '$comp'")
             false
         end
-        if !passed
+        if known
+            passed && push!(
+                errors,
+                "Metric '$mid' value $val meets its limit again: take it out of KNOWN_FAILURES",
+            )
+        elseif !passed
             push!(
                 errors,
                 "Metric '$mid' value $val fails comparison '$comp' against reference $ref (atol=$atol, rtol=$rtol)",

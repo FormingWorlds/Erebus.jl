@@ -6,8 +6,8 @@
 id = "volatile_transport"
 title = "Volatile Transport, Partitioning, Degassing, and Escape Validation"
 page = "validation/volatile_transport.md"
-src_commit = "87bd12aa0e5ddb38557df18e9ebb1625bfc83759"
-timestamp_utc = "2026-12-25T16:31:46Z"
+src_commit = "8a200c5ce3603a5feb0931114cf5da521d298c78"
+timestamp_utc = "2026-12-26T12:30:40Z"
 julia_version = "1.12.7"
 config_sha256 = "41d536f0a4cec984cead97e2b32f67c6bcff30dd662fb4e0347c195d210e6e96"
 reference_type = "1d_fv"
@@ -72,7 +72,7 @@ id = "core_radius_nx65"
 case = "volatile_mo_r50_t0.35_iwm2"
 description = "Volume-equivalent 3-D metallic core radius against 1-D reference (Nx=65)"
 nx = 65
-value = 2.3013583590095353e+04
+value = 2.3013583590095361e+04
 reference = 2.3999999999999989e+04
 atol = 2.8125000000000000e+03
 rtol = 0.0000000000000000e+00
@@ -85,7 +85,7 @@ id = "centre_t_final_nx65"
 case = "volatile_mo_r50_t0.35_iwm2"
 description = "Median final central rock temperature against 1-D reference (Nx=65)"
 nx = 65
-value = 1.4514457803916694e+03
+value = 1.4514457803908849e+03
 reference = 1.4486069453406703e+03
 atol = 2.5000000000000000e+01
 rtol = 0.0000000000000000e+00
@@ -98,7 +98,7 @@ id = "f_core_C_nx65"
 case = "volatile_mo_r50_t0.35_iwm2"
 description = "Fraction of planetary carbon sequestered in metallic alloy (Nx=65)"
 nx = 65
-value = 4.3450732681174026e-01
+value = 4.3450732682221777e-01
 reference = 4.7556307864092795e-01
 atol = 5.5000000000000000e-02
 rtol = 0.0000000000000000e+00
@@ -111,7 +111,7 @@ id = "f_core_S_nx65"
 case = "volatile_mo_r50_t0.35_iwm2"
 description = "Fraction of planetary sulfur sequestered in metallic alloy (Nx=65)"
 nx = 65
-value = 4.0590080939471412e-01
+value = 4.0590080939222883e-01
 reference = 4.3919516077833498e-01
 atol = 5.5000000000000000e-02
 rtol = 0.0000000000000000e+00
@@ -124,7 +124,7 @@ id = "f_core_N_nx65"
 case = "volatile_mo_r50_t0.35_iwm2"
 description = "Fraction of planetary nitrogen sequestered in metallic alloy (Nx=65)"
 nx = 65
-value = 4.2929951817410050e-01
+value = 4.2929951817219497e-01
 reference = 4.6296077339385089e-01
 atol = 5.5000000000000000e-02
 rtol = 0.0000000000000000e+00
@@ -137,7 +137,7 @@ id = "f_core_H_nx65"
 case = "volatile_mo_r50_t0.35_iwm2"
 description = "Fraction of planetary hydrogen sequestered in metallic alloy (Nx=65)"
 nx = 65
-value = 1.1815459684007133e-02
+value = 1.1815459678835004e-02
 reference = 9.8281958857441652e-03
 atol = 5.0000000000000001e-03
 rtol = 0.0000000000000000e+00
@@ -150,7 +150,7 @@ id = "f_outgas_H_nx65"
 case = "volatile_mo_r50_t0.35_iwm2"
 description = "Fraction of planetary hydrogen outgassed to atmosphere and space (Nx=65)"
 nx = 65
-value = 3.0580934464407594e-01
+value = 3.0580934462750764e-01
 reference = 3.6270889599272044e-01
 atol = 6.5000000000000002e-02
 rtol = 0.0000000000000000e+00
@@ -163,7 +163,7 @@ id = "f_outgas_C_nx65"
 case = "volatile_mo_r50_t0.35_iwm2"
 description = "Fraction of planetary carbon outgassed to atmosphere and space (Nx=65)"
 nx = 65
-value = 6.3750671496299498e-03
+value = 6.3750671483539158e-03
 reference = 1.0444981913489816e-02
 atol = 5.4999999999999997e-03
 rtol = 0.0000000000000000e+00
@@ -176,7 +176,7 @@ id = "f_outgas_N_nx65"
 case = "volatile_mo_r50_t0.35_iwm2"
 description = "Fraction of planetary nitrogen outgassed to atmosphere and space (Nx=65)"
 nx = 65
-value = 1.8968519455105921e-02
+value = 1.8968519455709845e-02
 reference = 2.6159003872576560e-02
 atol = 8.0000000000000002e-03
 rtol = 0.0000000000000000e+00
@@ -189,7 +189,7 @@ id = "esc_frac_total_nx65"
 case = "volatile_mo_r50_t0.35_iwm2"
 description = "Escaped fraction of total outgassed volatile mass against 1-D reference (Nx=65)"
 nx = 65
-value = 6.0755375033567788e-02
+value = 6.0755375037545585e-02
 reference = 5.5454479797989079e-02
 atol = 2.0000000000000000e-02
 rtol = 0.0000000000000000e+00
@@ -202,7 +202,7 @@ id = "closure_H_drift_nx65"
 case = "volatile_mo_r50_t0.35_iwm2"
 description = "Relative 3-D elemental hydrogen conservation drift over all five reservoirs (Nx=65)"
 nx = 65
-value = 3.1569292382437747e-07
+value = 3.2383064374066600e-07
 reference = 0.0000000000000000e+00
 atol = 5.0000000000000004e-06
 rtol = 0.0000000000000000e+00
@@ -215,7 +215,7 @@ id = "closure_C_drift_nx65"
 case = "volatile_mo_r50_t0.35_iwm2"
 description = "Relative 3-D elemental carbon conservation drift including graphite (Nx=65)"
 nx = 65
-value = 7.3012962795962548e-09
+value = 7.3012996546479211e-09
 reference = 0.0000000000000000e+00
 atol = 5.0000000000000004e-06
 rtol = 0.0000000000000000e+00
@@ -228,7 +228,7 @@ id = "closure_N_drift_nx65"
 case = "volatile_mo_r50_t0.35_iwm2"
 description = "Relative 3-D elemental nitrogen conservation drift over all reservoirs (Nx=65)"
 nx = 65
-value = 7.7854301421197486e-09
+value = 7.7854033036787628e-09
 reference = 0.0000000000000000e+00
 atol = 5.0000000000000004e-06
 rtol = 0.0000000000000000e+00
@@ -241,7 +241,7 @@ id = "closure_S_drift_nx65"
 case = "volatile_mo_r50_t0.35_iwm2"
 description = "Relative 3-D elemental sulfur conservation drift over all reservoirs (Nx=65)"
 nx = 65
-value = 7.6578071456649635e-09
+value = 7.6578080496966603e-09
 reference = 0.0000000000000000e+00
 atol = 5.0000000000000004e-06
 rtol = 0.0000000000000000e+00
@@ -254,7 +254,7 @@ id = "closure_O_drift_nx65"
 case = "volatile_mo_r50_t0.35_iwm2"
 description = "Relative 3-D redox oxygen buffer stoichiometric drift against gas species (Nx=65)"
 nx = 65
-value = 4.0007605745614374e-15
+value = 3.6774667907584929e-15
 reference = 0.0000000000000000e+00
 atol = 5.0000000000000004e-06
 rtol = 0.0000000000000000e+00
@@ -267,7 +267,7 @@ id = "iron_inventory_drift_nx65"
 case = "volatile_mo_r50_t0.35_iwm2"
 description = "Relative 3-D iron volume conservation drift (Nx=65)"
 nx = 65
-value = 2.7731081457785499e-08
+value = 2.7731083695263948e-08
 reference = 0.0000000000000000e+00
 atol = 5.0000000000000001e-04
 rtol = 0.0000000000000000e+00
@@ -280,7 +280,7 @@ id = "energy_lse_residual_nx65"
 case = "volatile_mo_r50_t0.35_iwm2"
 description = "Normalized discrete residual of the spherical thermal linear system on the final step (Nx=65)"
 nx = 65
-value = 2.1416410147579128e-07
+value = 2.1416712504837576e-07
 reference = 0.0000000000000000e+00
 atol = 1.0000000000000001e-05
 rtol = 0.0000000000000000e+00
