@@ -158,7 +158,11 @@ At `Nx = 129`, both plateaus of the water-rich case have the length of the 1-D p
 CI also runs the water-limited case live at `Nx = 25`, checking $T_c$ within `10.0` K of 1-D and peak $X_W$ in $[0.48, 0.52]$.
 With our parameters, the rate law of [Bland and Travis (2017)](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport) (Eq. 14) gives a hydration time of $96$ kyr at $279$ K and porosity $\phi = 0.20$.
 At this porosity the hydration time exceeds the $6000$ yr time step at $319$ K and falls below it at $320$ K.
-The reaction uses all pore water of a cell in the time step in which it starts, so this suite tests the water-limited stoichiometric ceiling.
+The reaction still uses all pore water of a cell in the time step in which it starts, also just above $279$ K.
+The hydration time does not limit the wet fraction itself.
+It limits how far the logarithm of the equilibrium constant moves toward its equilibrium value in 1 step.
+A small part of this change is enough to use all pore water: at $280$ K a step of $6000$ yr does so, but a step of $600$ yr does not.
+This suite therefore tests the water-limited stoichiometric ceiling.
 Case 4 tests the reaction rate itself with short steps.
 
 **How we know the right answer.**
@@ -208,7 +212,7 @@ In panel (b), the $\phi_0 = 0.20$ mantle shelf follows the horizontal dotted lin
         - The relative L2 error of the temperature history must stay at or below `0.01` at 65 nodes and `0.001` at 129 nodes.
           A hydration jump that comes 1 step too early gives `0.0234` in the water-limited case.
         - water-rich `Nx = 129` plateaus: inside `6000.0` yr ($273$ K) and `48000.0` yr ($773$ K);
-        - closer limits of the test on the values in the table: $T_c$ inside `0.5` K, relative L2 error below `1.0e-3`, and both `Nx = 129` plateaus as long as in 1-D;
+        - closer limits of the test on the values in the table: $T_c$ inside `0.5` K, relative L2 error at `Nx = 65` below `1.0e-3`, and both `Nx = 129` plateaus as long as in 1-D;
         - front radii: inside `1.25` cells (`1171.875` m at `Nx = 129`, `2343.75` m at `Nx = 65`);
         - stoichiometric 3-D water drift: at most `2.5e-4`.
     - Test id: testset "Live Nx = 65 CI record, static suite record, exporter CLI and asset catalog" in `test/test_validation_ice_hydration.jl`.

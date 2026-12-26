@@ -122,6 +122,7 @@ const IH_SUITE_RECORD = normpath(
         @test isapprox(maximum(ref_arr_1d.xw), 0.5044; atol=1.0e-4)
         @test isapprox(IHV.WATER_DRIFT_LIMIT, 2.5e-4; rtol=1.0e-14)
         @test isapprox(IHV.TC_REL_L2_LIMIT, 0.01; rtol=1.0e-14)
+        @test isapprox(IHV.TC_REL_L2_LIMIT_NX129, 0.001; rtol=1.0e-14)
         for prefix in ("tc_rel_l2_", "arr_tc_rel_l2_")
             @test IHV.metric_passes(prefix * "nx65", 0.009, 0.0)
             @test IHV.metric_passes(prefix * "nx129", 0.001, 0.0)
@@ -257,6 +258,12 @@ const IH_SUITE_RECORD = normpath(
             IHV.YEARLENGTH_S
         @test isapprox(time_yr(279.0) / 1000.0, 96.0; atol=0.5)
         @test time_yr(320.0) < 6000.0 < time_yr(319.0)
+        # At 280 K a step of 6000 yr uses all pore water, a step of 600 yr almost none
+        wet_fraction(dt_yr) = IHV.reaction_step_cell_1d(
+            280.0, 1.0e5, 0.0, 0.0, 0.20, dt_yr * IHV.YEARLENGTH_S, 1; hyd_mode=2
+        ).xw1
+        @test isapprox(wet_fraction(6000.0), 0.50438; atol=2.0e-5)
+        @test isapprox(wet_fraction(600.0), 4.0e-4; atol=1.0e-4)
         for (T_v, phi_v) in ((280.0, 0.35), (320.0, 0.20), (370.0, 0.05))
             dtr_1d = IHV.reaction_timescale_1d(T_v, phi_v, 2; is_hydration=true)
             dtr_er = Erebus.compute_Δtreaction(

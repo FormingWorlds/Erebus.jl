@@ -146,6 +146,7 @@ const CENTRE_TFINAL_ATOL_NX65 = 6.0
 const CENTRE_TFINAL_ATOL_NX129 = 4.0
 # A hydration jump that comes 1 step too early gives 0.036 (water-rich) or 0.023 (water-limited)
 const TC_REL_L2_LIMIT = 0.01
+const TC_REL_L2_LIMIT_NX129 = 0.001
 # 1 time step
 const ICE_PLATEAU_ATOL_YR = 6_000.0
 const DEHYD_PLATEAU_ATOL_YR_NX65 = 60_000.0
@@ -2230,7 +2231,7 @@ function metric_limit(id::AbstractString)
     (startswith(id, "centre_tfinal_") || startswith(id, "arr_centre_tfinal_")) &&
         return _lim(_pair(CENTRE_TFINAL_ATOL_NX65, CENTRE_TFINAL_ATOL_NX129))
     (startswith(id, "tc_rel_l2_") || startswith(id, "arr_tc_rel_l2_")) &&
-        return _lim(_pair(TC_REL_L2_LIMIT, 0.001), "le_atol")
+        return _lim(_pair(TC_REL_L2_LIMIT, TC_REL_L2_LIMIT_NX129), "le_atol")
     startswith(id, "ice_plateau_yr_") &&
         return _lim(_pair(ICE_PLATEAU_ATOL_YR, ICE_PLATEAU_ATOL_YR))
     startswith(id, "dehyd_plateau_yr_") &&

@@ -498,10 +498,14 @@ const IMV = IceMeltingValidation
         @test maximum(abs, T[1] .- T[2]) < 1.0e-10
     end
 
-    @testset "A fixed surface stays at $T_fix K beside warm rock, relaxation $relaxation" for (
-        T_fix, relaxation
+    @testset "A fixed surface stays at $T_fix K beside warm rock, relaxation $relaxation, sphere $spherical" for (
+        T_fix, relaxation, spherical
     ) in (
-        (170.0, true), (170.0, false), (274.0, true), (274.0, false)
+        (170.0, true, false),
+        (170.0, true, true),
+        (170.0, false, false),
+        (274.0, true, false),
+        (274.0, false, false),
     )
         r = IMV.closed_box(;
             dt_yr=4.0e3,
@@ -511,6 +515,7 @@ const IMV = IceMeltingValidation
             surface_temperature=:fixed,
             T_surface=T_fix,
             relaxation,
+            spherical,
         )
         g = r.box.state.grids
         @test any(g.fixed_tk)
@@ -520,6 +525,10 @@ const IMV = IceMeltingValidation
         # does not count
         @test r.closure < (relaxation ? 0.05 : 1.0e-10)
         @test r.closure_solve < (relaxation ? 0.05 : 0.01)
+        if relaxation && T_fix < IMV.T_MELT
+            @test isapprox(100.0 * r.closure, spherical ? 3.5 : 2.4; atol=0.1)
+            @test isapprox(100.0 * r.closure_solve, 2.3; atol=0.1)
+        end
     end
 
     @testset "A run that stops while its ice melts goes on with the same numbers" begin
