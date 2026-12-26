@@ -178,7 +178,7 @@ The masses of H, C, N and S always count the whole sphere.
 |---|---|
 | `step`, `time_yr`, `dt_yr`, `rplanet_m` | Step, time, length of the step and radius of the body |
 | `T_mean_rock_K`, `T_max_rock_K`, `phi` | Mean and highest temperature of the solids, silicate and metal, and porosity of the body (the dry porosity with `porosity.model = "henke2012"`) |
-| `melt` | Melt fraction of the silicate at the temperature of the row, with `melting.active`; times `M_rock_kg` it gives the mass of the melt. With `magma_transport.active` and `magma_transport.track_depletion`, melt that left the rock does not count, and melt that came in does. The metal and the air around the body do not count |
+| `melt` | Melt fraction of the silicate at the temperature of the row, with `melting.active`; times `M_rock_kg` it gives the mass of the melt. With `magma_transport.active` and `magma_transport.track_depletion`, melt that left the rock does not count, and melt that came in does, also in rock below its solidus. The metal and the air around the body do not count |
 | `M_rock_kg`, `M_bound_water_kg`, `M_pore_water_kg`, `M_liquid_water_kg` | Dry silicate without metal, water in minerals, water or ice in the pores, and its liquid part |
 | `M_boiling_water_kg` | Liquid pore water that is hotter than the boiling temperature at its pore pressure |
 | `M_vented_water_kg`, `water_budget_error` | Pore water that the vents removed, and the error of the water budget |

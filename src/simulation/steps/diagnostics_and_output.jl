@@ -391,8 +391,8 @@ Water, volume and temperature of the rock markers, summed in `n` shells of equal
 
 $(SIGNATURES)
 
-The melt belongs to the marker temperatures of `state`. The array `Fm` of the markers holds the
-melt at the start of the step.
+The melt belongs to the marker temperatures of `state`. The array `Fm` of the markers does not
+follow the change of the temperature in the step.
 
 # Arguments
 - `state`: simulation state
