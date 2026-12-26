@@ -6,10 +6,10 @@
 id = "accretion_telescoping_suite"
 title = "Progressive Accretion and Domain Telescoping Multi-Case Suite Validation"
 page = "validation/accretion_telescoping.md"
-src_commit = "16ffcb133a85b277e91c473550647b579dd7a7b8"
-timestamp_utc = "2026-12-25T09:16:27Z"
+src_commit = "71dddd01d50351fabcc51e3dff5073d303790f10"
+timestamp_utc = "2026-12-26T05:58:07Z"
 julia_version = "1.12.7"
-config_sha256 = "f06fd6fe8fd1dbcf76587933ec39314677688f334b7ffe85faa6e96968e233b5"
+config_sha256 = "83788fa1d9e1920e1ca837f940e6ba55a7b15d79d6b2e6e5365486fd747d30c8"
 reference_type = "1d_fv"
 reference_citation = "One-dimensional dynamically growing spherical and cylindrical finite-volume references, analytical Sramek et al. (2012) impact-burial profiles, and Kimura et al. (2026) Case #051 benchmarks across 0/1/2-level telescoping, Nx = 33, 65, 129 refinement, timestep halving, accretion duration/onset sweeps, Safronov growth, 2-D vs 3-D geometry, and coupled 5-element differentiation/degassing/escape in benchmarks/validation_accretion_telescoping.jl"
 
@@ -549,8 +549,8 @@ id = "coupled_rcore_nx65"
 case = "coupled_vol_nx65"
 description = "Volume-equivalent 3-D metallic core radius in the differentiating accreting planetesimal (Nx=65)"
 nx = 65
-value = 1.7771684361322681e+04
-reference = 1.9124999999999989e+04
+value = 1.8926203147120079e+04
+reference = 2.1149999999999989e+04
 atol = 4.5000000000000000e+03
 rtol = 0.0000000000000000e+00
 comparison = "isapprox"
@@ -562,7 +562,7 @@ id = "coupled_closure_max_nx65"
 case = "coupled_vol_nx65"
 description = "Maximum post-accretion 3-D elemental conservation drift across Fe, H, C, N, and S (Nx=65)"
 nx = 65
-value = 1.9844743716103105e-07
+value = 2.1444193078904284e-07
 reference = 0.0000000000000000e+00
 atol = 5.0000000000000004e-06
 rtol = 0.0000000000000000e+00

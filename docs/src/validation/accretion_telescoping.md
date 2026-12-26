@@ -299,7 +299,7 @@ During active accretion steps with simultaneous atmospheric escape, `accrete!` a
 <!-- VALIDATION_RECORD_START: accretion_telescoping_suite -->
 ```
 
-**Validation record**: `benchmarks/records/accretion_telescoping_suite.toml` (Source commit `16ffcb13`, config SHA-256 `f06fd6fe8fd1`)
+**Validation record**: `benchmarks/records/accretion_telescoping_suite.toml` (Source commit `71dddd01`, config SHA-256 `83788fa1d9e1`)
 
 | Case | Metric | Grid `Nx` | Measured | Reference | Tolerance | Units | Status |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -342,8 +342,8 @@ During active accretion steps with simultaneous atmospheric escape, `accrete!` a
 | `geom_disk2d` | Unmelted cold outer layer thickness in the 2-D pinned cylindrical disk comparison (Nx=65) | 65 | `9.4957e+03` | `7.0000e+03` | `atol=3.40e+03, rtol=0.00e+00` | m | **PASS** |
 | `embryo_impact_nx65` | Relative L2 error of buried radial shell temperatures against analytical quadratic impact-burial profile (Nx=65) | 65 | `1.2534e-02` | `0.0000e+00` | `<= 3.50e-02` | - | **PASS** |
 | `embryo_impact_nx65` | Relative difference between 3-D deposited marker enthalpy and exact integrated impact work (Nx=65) | 65 | `8.1533e-02` | `0.0000e+00` | `<= 9.50e-02` | - | **PASS** |
-| `coupled_vol_nx65` | Volume-equivalent 3-D metallic core radius in the differentiating accreting planetesimal (Nx=65) | 65 | `1.7772e+04` | `1.9125e+04` | `atol=4.50e+03, rtol=0.00e+00` | m | **PASS** |
-| `coupled_vol_nx65` | Maximum post-accretion 3-D elemental conservation drift across Fe, H, C, N, and S (Nx=65) | 65 | `1.9845e-07` | `0.0000e+00` | `<= 5.00e-06` | - | **PASS** |
+| `coupled_vol_nx65` | Volume-equivalent 3-D metallic core radius in the differentiating accreting planetesimal (Nx=65) | 65 | `1.8926e+04` | `2.1150e+04` | `atol=4.50e+03, rtol=0.00e+00` | m | **PASS** |
+| `coupled_vol_nx65` | Maximum post-accretion 3-D elemental conservation drift across Fe, H, C, N, and S (Nx=65) | 65 | `2.1444e-07` | `0.0000e+00` | `<= 5.00e-06` | - | **PASS** |
 
 ```@raw html
 <!-- VALIDATION_RECORD_END: accretion_telescoping_suite -->
