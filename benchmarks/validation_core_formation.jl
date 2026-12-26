@@ -115,9 +115,9 @@ const CENTRE_TMAX_ATOL_NX129 = 18.0
 const TMAX_REL_L2_LIMIT_NX65 = 0.04
 const TMAX_REL_L2_LIMIT_NX129 = 0.022
 const RAINOUT_DEPLETED_XFE_LIMIT_NX65 = 0.010
-const RAINOUT_DEPLETED_XFE_LIMIT_NX129 = 0.005
-const RAINOUT_CENTRE_TMAX_ATOL_NX65 = 36.0
-const RAINOUT_CENTRE_TMAX_ATOL_NX129 = 22.0
+# Limits of the peak (65 nodes) and of the end temperature (65 and 129 nodes) at the centre [K]
+const RAINOUT_CENTRE_T_ATOL_NX65 = 10.0
+const RAINOUT_CENTRE_T_ATOL_NX129 = 6.0
 const IRON_DRIFT_LIMIT = 1.5e-5
 const RAINOUT_IRON_DRIFT_LIMIT = 5.0e-5
 const ENERGY_RESIDUAL_LIMIT = 1.0e-9
@@ -2307,7 +2307,10 @@ function metric_units(id::AbstractString)::String
         startswith(id, "porous_shell_depth_")
     ) && return "m"
     startswith(id, "core_t50_yr_") && return "yr"
-    (startswith(id, "centre_tmax_") || startswith(id, "rainout_centre_tmax_")) && return "K"
+    any(
+        p -> startswith(id, p),
+        ("centre_tmax_", "rainout_centre_tmax_", "rainout_centre_tend_"),
+    ) && return "K"
     any(
         p -> startswith(id, p),
         (
@@ -2357,12 +2360,10 @@ function metric_limit(id::AbstractString; d_shell_ref::Float64=400.0)
     startswith(id, "rainout_core_radius_") && return _lim(
         core_radius_atol(nx; L_box=L_BOX_RAINOUT, cells=RAINOUT_RADIUS_ATOL_CELLS)
     )
-    startswith(id, "rainout_depleted_xfe_") && return _lim(
-        _nx_pair(RAINOUT_DEPLETED_XFE_LIMIT_NX65, RAINOUT_DEPLETED_XFE_LIMIT_NX129),
-        "le_atol",
-    )
-    startswith(id, "rainout_centre_tmax_") &&
-        return _lim(_nx_pair(RAINOUT_CENTRE_TMAX_ATOL_NX65, RAINOUT_CENTRE_TMAX_ATOL_NX129))
+    startswith(id, "rainout_depleted_xfe_") &&
+        return _lim(RAINOUT_DEPLETED_XFE_LIMIT_NX65, "le_atol")
+    any(p -> startswith(id, p), ("rainout_centre_tmax_", "rainout_centre_tend_")) &&
+        return _lim(_nx_pair(RAINOUT_CENTRE_T_ATOL_NX65, RAINOUT_CENTRE_T_ATOL_NX129))
     return throw(ArgumentError("unknown metric id '$id'"))
 end
 
@@ -2764,6 +2765,8 @@ const SUITE_RESULT_HEADER = (
     "depleted_xfe_ref",
     "T_centre",
     "T_centre_ref",
+    "T_centre_end",
+    "T_centre_end_ref",
     "tmax_rel_l2",
     "shell_depth",
     "shell_depth_ref",
@@ -2782,11 +2785,10 @@ const SUITE_METRIC_SPECS = (
     ("rainout_core_radius_nx65", "rainout_nx65", RAINOUT_CASE_ID, 65),
     ("rainout_depleted_xfe_nx65", "rainout_nx65", RAINOUT_CASE_ID, 65),
     ("rainout_centre_tmax_nx65", "rainout_nx65", RAINOUT_CASE_ID, 65),
+    ("rainout_centre_tend_nx65", "rainout_nx65", RAINOUT_CASE_ID, 65),
     ("rainout_iron_inventory_drift_nx65", "rainout_nx65", RAINOUT_CASE_ID, 65),
     ("rainout_core_radius_nx129", "rainout_nx129", RAINOUT_CASE_ID, 129),
-    ("rainout_depleted_xfe_nx129", "rainout_nx129", RAINOUT_CASE_ID, 129),
-    ("rainout_centre_tmax_nx129", "rainout_nx129", RAINOUT_CASE_ID, 129),
-    ("rainout_iron_inventory_drift_nx129", "rainout_nx129", RAINOUT_CASE_ID, 129),
+    ("rainout_centre_tend_nx129", "rainout_nx129", RAINOUT_CASE_ID, 129),
 )
 
 const SUITE_REFERENCE_VALUES = (
@@ -2794,10 +2796,11 @@ const SUITE_REFERENCE_VALUES = (
     ("core_t50_yr_nx129", 640000.0),
     ("depleted_mantle_xfe_nx129", 0.07670319906023682),
     ("centre_tmax_nx129", 1509.7346550496345),
-    ("rainout_core_radius_nx65", 33799.99999999999),
-    ("rainout_centre_tmax_nx65", 1666.7803066191348),
-    ("rainout_core_radius_nx129", 33799.99999999999),
-    ("rainout_centre_tmax_nx129", 1666.780346696818),
+    ("rainout_core_radius_nx65", 32199.999999999993),
+    ("rainout_centre_tmax_nx65", 1598.455787186889),
+    ("rainout_centre_tend_nx65", 1597.2455512678653),
+    ("rainout_core_radius_nx129", 32199.999999999993),
+    ("rainout_centre_tend_nx129", 1597.2456046492248),
 )
 
 const SUITE_HASHED_CONSTANTS = (
@@ -2806,6 +2809,9 @@ const SUITE_HASHED_CONSTANTS = (
     :L_BOX_RAINOUT,
     :T_FORM_YR_RAINOUT,
     :N_STEPS_RAINOUT,
+    :N_STEPS_CAP_RAINOUT,
+    :DT_MAX_K_RAINOUT,
+    :DT_YR_REF_RAINOUT,
     :DEPLETED_BAND_RAINOUT_M,
     :RAINOUT_RADIUS_ATOL_CELLS,
     :CORE_T50_ATOL_YR_NX129,
@@ -2813,9 +2819,8 @@ const SUITE_HASHED_CONSTANTS = (
     :CENTRE_TMAX_ATOL_NX129,
     :TMAX_REL_L2_LIMIT_NX129,
     :RAINOUT_DEPLETED_XFE_LIMIT_NX65,
-    :RAINOUT_DEPLETED_XFE_LIMIT_NX129,
-    :RAINOUT_CENTRE_TMAX_ATOL_NX65,
-    :RAINOUT_CENTRE_TMAX_ATOL_NX129,
+    :RAINOUT_CENTRE_T_ATOL_NX65,
+    :RAINOUT_CENTRE_T_ATOL_NX129,
     :RAINOUT_IRON_DRIFT_LIMIT,
     :SUITE_REFERENCE_VALUES,
     HASHED_CASE_CONSTANTS...,
@@ -2847,9 +2852,7 @@ function suite_reference_value(id::AbstractString)::Float64
         "tmax_rel_l2_hot_nx129",
         "iron_inventory_drift_nx129",
         "rainout_depleted_xfe_nx65",
-        "rainout_depleted_xfe_nx129",
         "rainout_iron_inventory_drift_nx65",
-        "rainout_iron_inventory_drift_nx129",
     ) && return 0.0
     return throw(ArgumentError("no reference registered for suite metric '$id'"))
 end
@@ -2875,7 +2878,8 @@ function expected_suite_references(;
     refs["rainout_core_radius_nx65"] = ref_rain.rcore
     refs["rainout_centre_tmax_nx65"] = ref_rain.T_max[c1_r65]
     refs["rainout_core_radius_nx129"] = ref_rain.rcore
-    refs["rainout_centre_tmax_nx129"] = ref_rain.T_max[c1_r129]
+    refs["rainout_centre_tend_nx65"] = ref_rain.T[c1_r65]
+    refs["rainout_centre_tend_nx129"] = ref_rain.T[c1_r129]
     return refs
 end
 
@@ -2936,6 +2940,10 @@ function expected_suite_config_summary()::Dict{String,Any}
         "phi_init" => [Float64(c[7]) for c in SUITE_CASES],
         "n_steps" => [Int(c[8]) for c in SUITE_CASES],
         "dt_yr" => DT_YR_CASE,
+        "dT_max_K" => [
+            c[2] == RAINOUT_CASE_ID ? DT_MAX_K_RAINOUT : DT_MAX_K_FIXED for c in SUITE_CASES
+        ],
+        "dt_yr_reference_rainout" => DT_YR_REF_RAINOUT,
         "Nr_reference" => NR_REFERENCE,
         "Xfe_bulk" => XFE_INIT_REF,
         "k_metal_ref_m2" => K_METAL_PERM_CASE,

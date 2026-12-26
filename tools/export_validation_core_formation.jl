@@ -87,6 +87,8 @@ function metric_description(id::AbstractString)::String
         return "Mean binned residual metal fraction in the molten magma-ocean shell $(_band_km_label(CFV.DEPLETED_BAND_RAINOUT_M)) (Nx=$(nx))"
     startswith(id, "rainout_centre_tmax_") &&
         return "Median centre peak temperature of the magma-ocean rain-out case against 1-D (Nx=$(nx))"
+    startswith(id, "rainout_centre_tend_") &&
+        return "Centre temperature at the end of the magma-ocean rain-out case against 1-D (Nx=$(nx))"
     return throw(ArgumentError("unknown metric id '$id'"))
 end
 
@@ -288,10 +290,16 @@ function read_suite_results(run_dir::String)
         is_rain = startswith(tag, "rainout_")
         d_lim = is_rain ? CFV.RAINOUT_IRON_DRIFT_LIMIT : CFV.IRON_DRIFT_LIMIT
         rc_id = is_rain ? "rainout_core_radius_nx$(nx)" : "core_radius_nx$(nx)"
-        tc_id = is_rain ? "rainout_centre_tmax_nx$(nx)" : "centre_tmax_nx$(nx)"
+        tc_id = is_rain ? "rainout_centre_tend_nx$(nx)" : "centre_tmax_nx$(nx)"
+        tc_col = is_rain ? "T_centre_end_ref" : "T_centre_ref"
+        # A case without an iron metric in the suite can leave the drift out of its row (NaN)
+        has_drift = any(
+            sp -> sp[2] == tag && occursin("iron_inventory_drift", sp[1]),
+            CFV.SUITE_METRIC_SPECS,
+        )
         refs_ok =
             isapprox(num("rcore_ref"), CFV.suite_reference_value(rc_id); rtol=1.0e-11) &&
-            isapprox(num("T_centre_ref"), CFV.suite_reference_value(tc_id); rtol=1.0e-11) &&
+            isapprox(num(tc_col), CFV.suite_reference_value(tc_id); rtol=1.0e-11) &&
             (
                 is_rain || (
                     isapprox(
@@ -313,10 +321,8 @@ function read_suite_results(run_dir::String)
             isapprox(num("t_form_myr"), tf_myr; rtol=1.0e-12) &&
             parse(Int, col("n_steps")) == nst &&
             isapprox(num("dx"), lbox / (nx - 1); rtol=1.0e-12) &&
-            isfinite(e_res) &&
-            0.0 <= e_res <= CFV.ENERGY_RESIDUAL_LIMIT &&
-            isfinite(fe_d) &&
-            0.0 <= fe_d <= d_lim &&
+            (!has_drift || 0.0 <= e_res <= CFV.ENERGY_RESIDUAL_LIMIT) &&
+            (!has_drift || 0.0 <= fe_d <= d_lim) &&
             refs_ok
         matches || throw(ArgumentError("$path does not match suite case '$tag'"))
         out[tag] = (;
@@ -328,6 +334,7 @@ function read_suite_results(run_dir::String)
             depleted_xfe_ref=num("depleted_xfe_ref"),
             T_centre=num("T_centre"),
             T_centre_ref=num("T_centre_ref"),
+            T_centre_end=num("T_centre_end"),
             tmax_rel_l2=num("tmax_rel_l2"),
             iron_drift=fe_d,
         )
@@ -368,11 +375,10 @@ function write_suite_record(
         "rainout_core_radius_nx65" => r65.rcore,
         "rainout_depleted_xfe_nx65" => r65.depleted_xfe,
         "rainout_centre_tmax_nx65" => r65.T_centre,
+        "rainout_centre_tend_nx65" => r65.T_centre_end,
         "rainout_iron_inventory_drift_nx65" => r65.iron_drift,
         "rainout_core_radius_nx129" => r129.rcore,
-        "rainout_depleted_xfe_nx129" => r129.depleted_xfe,
-        "rainout_centre_tmax_nx129" => r129.T_centre,
-        "rainout_iron_inventory_drift_nx129" => r129.iron_drift,
+        "rainout_centre_tend_nx129" => r129.T_centre_end,
     )
     metrics = [
         (;

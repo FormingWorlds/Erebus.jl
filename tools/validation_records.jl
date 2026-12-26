@@ -123,6 +123,8 @@ const CORE_FORMATION_SUITE_CONFIG_KEYS = (
     "phi_init",
     "n_steps",
     "dt_yr",
+    "dT_max_K",
+    "dt_yr_reference_rainout",
     "Nr_reference",
     "Xfe_bulk",
     "k_metal_ref_m2",

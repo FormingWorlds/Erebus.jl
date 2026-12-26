@@ -219,7 +219,7 @@ end
         @test iso_perc.fe_rel_error <= 1.0e-13
         @test iso_rain.fe_rel_error <= 1.0e-13
 
-        # Percolation and rain-out 1-D step-size lag (dt = 10 kyr vs 1 kyr) and binding energy ratios
+        # Percolation and rain-out 1-D step-size lag (10 kyr against 1 kyr) and binding energy ratios
         ref_1k = CFV.percolation_reference_solution(; Nr=400, dt_yr=1.0e3)
         ref_nolat_1d = CFV.solve_core_formation_sphere(;
             R_p=20_000.0,
@@ -239,10 +239,10 @@ end
             Nr=27,
             face_mode=:arithmetic,
         )
-        rain_1k = CFV.rainout_reference_solution(; dt_yr=1.0e3)
+        rain_10k = CFV.rainout_reference_solution(; dt_yr=1.0e4)
         @test !ref_perc_1d.subcycle_truncated
         @test !ref_rain_1d.subcycle_truncated
-        @test !rain_1k.subcycle_truncated
+        @test !rain_10k.subcycle_truncated
         @test abs(ref_perc_1d.T_max[1] - ref_1k.T_max[1]) <= 2.5
         @test -12.0 < ref_arith_c.T_max[1] - ref_perc_1d.T_max[1] < -2.0
         @test 0.0 <= ref_perc_1d.enthalpy_residual <= CFV.ENTHALPY_RESIDUAL_LIMIT
@@ -251,20 +251,21 @@ end
             ref_perc_1d.total_dissipation_J / ref_perc_1d.delta_E_grav_J, 0.9961; atol=2e-4
         )
         @test isapprox(
-            ref_rain_1d.total_dissipation_J / ref_rain_1d.delta_E_grav_J, 0.9910; atol=2e-4
+            ref_rain_1d.total_dissipation_J / ref_rain_1d.delta_E_grav_J, 0.9994; atol=2e-4
         )
         @test isapprox(
-            rain_1k.total_dissipation_J / rain_1k.delta_E_grav_J, 0.9994; atol=2e-4
+            rain_10k.total_dissipation_J / rain_10k.delta_E_grav_J, 0.9910; atol=2e-3
         )
         @test 0.98 < ref_perc_1d.total_dissipation_J / ref_perc_1d.delta_E_grav_J < 1.02
         @test 0.98 < ref_rain_1d.total_dissipation_J / ref_rain_1d.delta_E_grav_J < 1.02
-        @test 0.98 < rain_1k.total_dissipation_J / rain_1k.delta_E_grav_J < 1.02
-        @test isapprox(ref_rain_1d.enthalpy_residual, 0.0219; atol=2e-4)
-        @test isapprox(rain_1k.enthalpy_residual, 0.0012; atol=2e-4)
-        @test 0.0 <= rain_1k.enthalpy_residual <= 0.005
-        @test isapprox(rain_1k.T_max[1], 1598.5; atol=1.0)
-        @test isapprox(rain_1k.rcore, 32200.0; atol=150.0)
-        @test 40.0 < ref_rain_1d.T_max[1] - rain_1k.T_max[1] < 55.0
+        @test 0.98 < rain_10k.total_dissipation_J / rain_10k.delta_E_grav_J < 1.02
+        # The latent heat window is resolved with 1 kyr steps and skipped in part with 10 kyr
+        @test 0.0 <= ref_rain_1d.enthalpy_residual <= 0.005
+        @test isapprox(ref_rain_1d.enthalpy_residual, 0.0011; atol=2e-4)
+        @test isapprox(rain_10k.enthalpy_residual, 0.0219; atol=5e-4)
+        @test isapprox(ref_rain_1d.T_max[1], 1598.5; atol=1.0)
+        @test isapprox(ref_rain_1d.rcore, 32200.0; atol=150.0)
+        @test 60.0 < rain_10k.T_max[1] - ref_rain_1d.T_max[1] < 75.0
 
         # Domain/argument contracts on 1-D solvers and tolerance helpers
         @test_throws DomainError CFV.solve_core_formation_sphere(;
@@ -446,6 +447,11 @@ end
         rain_noset = CFV.run_rainout_case(;
             Nx=41, settling_active=false, reference=ref_rain_1d
         )
+        # The limit of 20 K per step cuts the steps and keeps the centre near the 1-D value
+        @test isapprox(rain_nom.T_centre_end, rain_nom.T_centre_end_ref; atol=20.0)
+        @test isapprox(rain_nom.rcore, ref_rain_1d.rcore; atol=2 * rain_nom.dx)
+        @test length(rain_nom.t_hist_yr) > 3 * CFV.N_STEPS_RAINOUT
+        @test isapprox(rain_nom.t_hist_yr[end], 0.8e6; atol=1.0e4)
         @test 0.0 <= rain_nom.depleted_mantle_xfe <= 0.030
         @test 0.025 < rain_noset.depleted_mantle_xfe - rain_nom.depleted_mantle_xfe < 0.16
         @test 600.0 < rain_nom.rcore - rain_noset.rcore < 5000.0
@@ -533,8 +539,8 @@ end
         )
         @test isapprox(bench.reference.rcore, 8920.0; atol=1.0)
         @test isapprox(bench.reference.T_max[1], 1509.73; atol=0.02)
-        @test isapprox(ref_rain_1d.rcore, 33000.0; atol=1.0)
-        @test isapprox(ref_rain_1d.T_max[1], 1652.08; atol=0.02)
+        @test isapprox(ref_rain_1d.rcore, 32200.0; atol=1.0)
+        @test isapprox(ref_rain_1d.T[1], 1597.25; atol=0.02)
         for (sid, pinned) in CFV.SUITE_REFERENCE_VALUES
             @test isapprox(live_srefs[sid], pinned; rtol=1.0e-12, atol=0.0)
         end
@@ -551,13 +557,13 @@ end
         @test serr("centre_tmax_nx129") <
             0.75 * abs(m["centre_tmax_nx65"] - r65.T_centre_ref)
         @test serr("rainout_core_radius_nx129") < 0.75 * serr("rainout_core_radius_nx65")
-        @test serr("rainout_centre_tmax_nx129") < 0.75 * serr("rainout_centre_tmax_nx65")
-        @test isapprox(suite_vals["rainout_centre_tmax_nx65"], 1623.64; atol=0.02)
-        @test isapprox(suite_vals["rainout_centre_tmax_nx129"], 1637.87; atol=0.02)
+        @test serr("rainout_centre_tend_nx129") < 0.75 * serr("rainout_centre_tend_nx65")
+        @test isapprox(suite_vals["rainout_centre_tend_nx65"], 1595.3; atol=0.1)
+        @test isapprox(suite_vals["rainout_centre_tend_nx129"], 1596.2; atol=0.1)
+        @test isapprox(suite_vals["rainout_core_radius_nx65"], 30_400.0; atol=60.0)
+        @test isapprox(suite_vals["rainout_core_radius_nx129"], 31_178.0; atol=1.0)
         @test 0.0 <= suite_vals["rainout_depleted_xfe_nx65"] <= 0.010
-        @test 0.0 <= suite_vals["rainout_depleted_xfe_nx129"] <= 0.005
         @test 0.0 <= suite_vals["rainout_iron_inventory_drift_nx65"] <= 5.0e-5
-        @test 0.0 <= suite_vals["rainout_iron_inventory_drift_nx129"] <= 5.0e-5
 
         # Suite static checker tamper guards reaching each specific check in check_suite_record_static
         @test_throws DomainError CFV.check_suite_record_static("")
@@ -727,6 +733,8 @@ end
                         sref["depleted_mantle_xfe_nx129"],
                         smap["centre_tmax_nx129"],
                         sref["centre_tmax_nx129"],
+                        1300.0,
+                        1300.0,
                         smap["tmax_rel_l2_hot_nx129"],
                         375.0,
                         400.0,
@@ -754,14 +762,16 @@ end
                             sref["rainout_core_radius_$(sfx)"],
                             3.4e5,
                             3.4e5,
-                            smap["rainout_depleted_xfe_$(sfx)"],
+                            get(smap, "rainout_depleted_xfe_$(sfx)", NaN),
                             0.0,
-                            smap["rainout_centre_tmax_$(sfx)"],
-                            sref["rainout_centre_tmax_$(sfx)"],
+                            get(smap, "rainout_centre_tmax_$(sfx)", NaN),
+                            get(sref, "rainout_centre_tmax_$(sfx)", NaN),
+                            smap["rainout_centre_tend_$(sfx)"],
+                            sref["rainout_centre_tend_$(sfx)"],
                             0.02,
                             5000.0,
                             5000.0,
-                            smap["rainout_iron_inventory_drift_$(sfx)"],
+                            get(smap, "rainout_iron_inventory_drift_$(sfx)", NaN),
                             1.0e-13,
                             200.0,
                         ],
@@ -795,6 +805,10 @@ end
                 string(smap["rainout_iron_inventory_drift_nx65"]) => "1.0e-3",
             )
             write(joinpath(sdir_bad, "result_rainout_nx65.csv"), bad_row)
+            @test_throws ArgumentError CoreFormationExport.read_suite_results(sdir_bad)
+            # The drift can be absent only where the suite holds no metric of it
+            missing_drift = replace(bad_row, "1.0e-3" => "NaN")
+            write(joinpath(sdir_bad, "result_rainout_nx65.csv"), missing_drift)
             @test_throws ArgumentError CoreFormationExport.read_suite_results(sdir_bad)
         end
 

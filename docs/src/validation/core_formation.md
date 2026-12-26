@@ -50,7 +50,7 @@ The collapsed "Test details" box at the end of each case lists the reference, th
 !!! details "Test set-up for the two planetesimal cases"
     - Two spherical planetesimals share the same material and segregation laws ([Core formation explanation](../explanations/core_formation.md)):
         - Percolation case (`percolation_r20_t0.85_phi0.25`): radius $R_p = 20$ km in a $48$ km box, formation time $t_{form} = 0.85$ Myr after calcium-aluminium-rich inclusions, 120 steps of $10$ kyr ($1.20$ Myr total).
-        - Magma-ocean rain-out case (`rainout_r50_t0.35_phi0.25`): radius $R_p = 50$ km in a $120$ km box, formation time $t_{form} = 0.35$ Myr, 80 steps of $10$ kyr ($0.80$ Myr total).
+        - Magma-ocean rain-out case (`rainout_r50_t0.35_phi0.25`): radius $R_p = 50$ km in a $120$ km box, formation time $t_{form} = 0.35$ Myr, $0.80$ Myr total, with steps of at most $10$ kyr and a temperature change of at most $20$ K per step (`time.DTmax`, the default).
     - Nodes outside $R_p$ hold the ambient disk temperature of $290$ K (`thermodynamics.surface_temperature = :fixed`).
     - Rock starts at $290$ K with initial porosity $\phi_{init} = 0.25$ and uniform metal fraction $X_{fe,0} = 0.20$, cold pressed under self-gravity with `porosity.model = "henke2012"` ([Henke et al., 2012](../reference/bibliography.md#Porosity,-Cold-Pressing,-and-Sintering); [Lichtenberg et al., 2016a](../reference/bibliography.md#Porosity,-Cold-Pressing,-and-Sintering)).
     - Decay of $^{26}$Al heats only the silicate fraction $(1 - \phi_d)(1 - X_{fe})$ ([Lichtenberg et al., 2019](../reference/bibliography.md#Primary-References)), so metal drainage expels $^{26}$Al from the core into the mantle.
@@ -117,9 +117,10 @@ Porous percolation below the silicate solidus determines whether small or modera
 **How to read the plot.**
 Panel (a) plots the final bulk metal volume fraction $X_{fe}$ against normalized radius $r / R_p$.
 It shows the percolation case with a solid blue line (1-D model), orange diamonds (`Nx = 65`), and open blue circles (`Nx = 129`).
-It shows the rain-out case with a dashed green line (1-D model), magenta squares (`Nx = 65`), and open green triangles (`Nx = 129`).
+It shows the rain-out case with a dashed green line (1-D model) and magenta squares (`Nx = 65`).
 Horizontal dotted lines mark the packing limit $\phi_{pack} = 0.65$, the initial fraction $X_{fe,0} = 0.20$, and the percolation threshold $\phi_{crit,perc} = 0.05$.
 Panel (b) plots normalized core radius $R_c(t) / R_p$ against time after formation $t - t_{form}$ in Myr, plus the grey dash-dot curve at $0.1 \times k_{ref}$.
+The single open green triangle is the final core radius of the rain-out case at `Nx = 129`; its history and its metal profile are not recorded.
 This CI case asserts only the `Nx = 65` percolation values (orange diamonds) against the solid blue 1-D line; the `Nx = 129` and rain-out marks belong to the next case, and the grey dash-dot curve belongs to the wrong-setting runs.
 The `Nx = 129` series plot every second radial bin so the markers stay legible, and the scalar pass values appear in the record table at the end of the page.
 
@@ -154,21 +155,24 @@ Similarly, the `280` m 1-D unsintered shell is thinner than one `750` m cell at 
 
 **Why this check exists.**
 The CI case above tests only percolation below the silicate solidus, and only on one grid.
-This case fails if spatial errors do not shrink on a finer grid, if 3-D metal mass drifts during rapid droplet settling, or if the switch from trapped percolation to droplet rain-out above $F_{perc\_end} = 0.50$ is broken.
+This case fails if spatial errors do not shrink on a finer grid, if 3-D metal mass drifts during rapid droplet settling, or if the switch from trapped percolation to droplet rain-out between the melt fractions $0.40$ and $F_{perc\_end} = 0.50$ is broken.
 
 **What it tests.**
 The record file `benchmarks/records/core_formation_suite.toml` holds 3 runs; CI does not rerun them, and instead verifies their config SHA-256, pinned 1-D references, and tolerances:
 
 - the percolation case (`R_p = 20` km, `t_form = 0.85` Myr) at `Nx = 129` ($\Delta x = 375$ m);
 - the magma-ocean rain-out case (`R_p = 50` km, `t_form = 0.35` Myr) at `Nx = 65` ($\Delta x = 1875$ m);
-- the magma-ocean rain-out case at `Nx = 129` ($\Delta x = 937.5$ m).
+- the magma-ocean rain-out case at `Nx = 129` ($\Delta x = 937.5$ m), of which the record holds the final core radius and the final centre temperature.
 
-Automated tests also verify that both percolation and rain-out core-radius and centre-temperature errors at `Nx = 129` shrink below `0.75` times their `Nx = 65` values, that residual metal in the molten shell ($34$ to $40$ km) falls below `0.010` at `Nx = 65` and below `0.005` at `Nx = 129` (well below $\phi_{trap} = 0.02$ and $\phi_{crit,perc} = 0.05$), and that 3-D metal inventory drift on rain-out stays at most `5.0e-5`.
+Automated tests also verify that both percolation and rain-out errors in core radius and centre temperature at `Nx = 129` shrink below `0.75` times their `Nx = 65` values.
+They verify that residual metal in the molten shell ($34$ to $40$ km) falls below `0.010` at `Nx = 65` (well below $\phi_{trap} = 0.02$ and $\phi_{crit,perc} = 0.05$), and that 3-D metal inventory drift on rain-out stays at most `5.0e-5`.
+CI runs the same rain-out case at `Nx = 41` and checks its final core radius (inside 2 cells) and its final centre temperature (inside `20.0` K) against the 1-D model.
 
 **How we know the right answer.**
-Both cases are compared with `solve_core_formation_sphere` at `Nr = 500` and the same time step $\Delta t = 10$ kyr.
-In the $50$ km body formed at $t_{form} = 0.35$ Myr, interior temperatures pass $1600$ K ($F > 0.50$).
-There the trap fraction $\phi_{trap}$ falls to 0 and metal sinks as droplets, growing a core of `33000` m ($0.660 R_p$ at $\Delta t = 10$ kyr) while leaving almost no metal in the molten shell.
+Both cases are compared with `solve_core_formation_sphere` at `Nr = 500`, with steps of $10$ kyr for percolation and $1$ kyr for rain-out.
+In the $50$ km body formed at $t_{form} = 0.35$ Myr, interior temperatures pass $1590$ K, where nearly half of the silicate is molten.
+There the trap fraction $\phi_{trap}$ falls towards 0 and metal sinks as droplets, growing a core of `32200` m ($0.644 R_p$) while leaving almost no metal in the molten shell.
+The 1-D result has converged in time: steps of $250$ yr change the peak temperature by $0.4$ K and the core radius by $100$ m.
 
 **Why it matters.**
 Complete droplet rain-out in magma oceans versus incomplete percolation in cooler bodies separates fully differentiated magmatic iron parent bodies from primitive achondrites that kept stranded metal ([Goldstein et al., 2009](../reference/bibliography.md#Normative-Accessory-Minerals-and-Meteorite-Petrology); [Benedix et al., 2000](../reference/bibliography.md#Normative-Accessory-Minerals-and-Meteorite-Petrology)).
@@ -178,9 +182,15 @@ Both panels of the figure above include the `Nx = 65` and `Nx = 129` markers for
 In panel (a), the rain-out markers drop to $X_{fe} \approx 0$ between $r / R_p = 0.68$ and $0.82$, whereas the percolation markers stay above $0.05$ throughout the mantle.
 
 **Known limit.**
-Both `Erebus.jl` and `solve_core_formation_sphere` evaluate thermal conductivity and apparent heat capacity once at the start of each $\Delta t = 10$ kyr step.
-In the $50$ km body, crossing $1600$ K within a single $10$ kyr step skips part of the silicate latent-heat window, producing a 1-D thermal-step enthalpy residual of `0.0219` (above the `0.01` percolation limit) and a higher peak temperature (`1652.08` K) than the $\Delta t = 1$ kyr 1-D limit (`1598.5` K and `32200` m, where the enthalpy residual drops to `0.0012` below `0.005`).
-Because the 2-D and 1-D runs share $\Delta t = 10$ kyr, comparing them isolates spatial grid convergence (`1623.64` K at `Nx = 65` and `1637.87` K at `Nx = 129` toward `1652.08` K), while a separate 1-D test checks the $\Delta t = 1$ kyr limit directly.
+The steps of the rain-out case must be short, for two reasons.
+Both `Erebus.jl` and the 1-D model take the conductivity and the apparent heat capacity from the start of a step.
+With steps of $10$ kyr the 1-D model skips part of the silicate latent-heat window: its peak temperature is then `1666.8` K instead of `1598.5` K, and its enthalpy residual is `0.0219` instead of `0.0011`.
+`Erebus.jl` also takes the spherical heat term from the start of a step ([Discretization and Numerics](../explanations/discretization_numerics.md)), and this term can overshoot where the metal of the core conducts heat much better than the rock around it.
+
+The default limit of $20$ K per step is short enough here.
+At `Nx = 65` it gives the same end as $3200$ fixed steps of $250$ yr: a centre temperature of `1595.3` K and a core radius of `30.4` km.
+The core of the 1-D model is larger (`32.2` km), so this difference of 1.8 km does not come from the step.
+It shrinks to 1.0 km at `Nx = 129`, so it is about one cell on both grids.
 
 ```@raw html
 <!-- VALIDATION_RECORD_START: core_formation_suite -->
@@ -211,7 +221,7 @@ Because the 2-D and 1-D runs share $\Delta t = 10$ kyr, comparing them isolates 
 
 !!! details "Test details"
     - Reference: `percolation_reference_solution` and `rainout_reference_solution` in `benchmarks/validation_core_formation.jl`; a test checks that every pinned entry in `SUITE_REFERENCE_VALUES` matches a fresh 1-D solve to `1e-12`.
-    - Tolerance: at `Nx = 129` on percolation, core radius inside `468.75` m, $t_{50}$ inside `3.0e4` yr, depleted $X_{fe}$ inside `0.018`, centre peak inside `18.0` K, relative L2 at most `0.022`, metal drift at most `1.5e-5`; on rain-out, core radius inside `2.0` cells (`3750.0` m at `Nx = 65`, `1875.0` m at `Nx = 129`), molten-shell $X_{fe}$ at most `0.010` (`Nx = 65`) and `0.005` (`Nx = 129`), centre peak inside `36.0` K (`Nx = 65`) and `22.0` K (`Nx = 129`), metal drift at most `5.0e-5`.
+    - Tolerance: at `Nx = 129` on percolation, core radius inside `468.75` m, $t_{50}$ inside `3.0e4` yr, depleted $X_{fe}$ inside `0.018`, centre peak inside `18.0` K, relative L2 at most `0.022`, metal drift at most `1.5e-5`; on rain-out, core radius inside `2.0` cells (`3750.0` m at `Nx = 65`, `1875.0` m at `Nx = 129`), molten-shell $X_{fe}$ at most `0.010` (`Nx = 65`), centre peak inside `10.0` K (`Nx = 65`), final centre temperature inside `10.0` K (`Nx = 65`) and `6.0` K (`Nx = 129`), metal drift at most `5.0e-5` (`Nx = 65`).
     - Test id: `core_formation_suite` in `test/test_validation_core_formation.jl`.
     - Command: `julia --project=. scripts/run_validation_core_formation.jl <run_dir>`, then `julia --project=. tools/export_validation_core_formation.jl --suite <run_dir>` and `python3 scripts/generate_validation_core_formation_figures.py <run_dir> docs/src/assets`.
 
@@ -229,13 +239,13 @@ Four coupled 2-D control comparisons run in the test suite:
 - lowering `k_metal_ref` by a factor of 10 ($10^{-14}$ m$^2$) in the percolation case at `Nx = 41` over 120 steps (and `Nx = 65` in panel (b));
 - turning off percolation (`percolation_active = false, settling_active = true`) in the percolation case at `Nx = 41` over 120 steps so `:metal` stays allocated with zero core growth;
 - comparing nominal metal latent heat $L_{metal} = 2.7 \times 10^5$ J/kg against $L_{metal} = 0$ with percolation off over 60 steps at `Nx = 25`;
-- turning off droplet settling (`settling_active = false`) in the magma-ocean rain-out case at `Nx = 41` over 80 steps.
+- turning off droplet settling (`settling_active = false`) in the magma-ocean rain-out case at `Nx = 41` over $0.80$ Myr.
 
 **How we know the right answer.**
 Lowering $k_{ref}$ by 10 slows Darcy drainage, delaying $t_{50}$ by `8.0e4` to `2.5e5` yr (more than twice the `4.0e4` yr tolerance) and leaving a smaller core at $1.20$ Myr.
 Turning off percolation at fixed $X_{fe,0} = 0.20$ keeps $^{26}$Al in the centre and leaves the centre conductivity at `5.34` instead of `21.82` W/(m K), raising the 120-step peak centre temperature by `45.0` to `85.0` K.
 Setting $L_{metal} = 0$ during metal melting raises the 60-step centre temperature by `40.0` to `70.0` K ($\Delta T \approx X_{fe}\rho_{m,sol}L_{metal} / (\rho C_p) \approx 89.5$ K over the full melting window of the metal, with solid metal density $\rho_{m,sol} = 5700$ kg/m$^3$; radial conduction reduces the actual rise).
-Turning off `settling_active` blocks droplet rain-out above $F_{perc\_end} = 0.50$ and leaves `0.025` to `0.16` extra $X_{fe}$ in the molten shell.
+Turning off `settling_active` blocks droplet rain-out above the melt fraction $0.40$ and leaves `0.025` to `0.16` extra $X_{fe}$ in the molten shell.
 
 **Why it matters.**
 Each wrong-setting run checks one coupled mechanism: Darcy mobility, core-mantle heat-source and conductivity partitioning, metal latent heat $L_{metal}$, and Stokes droplet rain-out.

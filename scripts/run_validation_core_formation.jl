@@ -149,6 +149,8 @@ function run_entry(outdir::String, entry, ref_perc, ref_rain)
             r.depleted_xfe_ref,
             r.T_centre,
             r.T_centre_ref,
+            r.T_centre_end,
+            r.T_centre_end_ref,
             r.tmax_rel_l2,
             r.shell_depth,
             r.shell_depth_ref,

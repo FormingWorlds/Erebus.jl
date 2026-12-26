@@ -118,7 +118,7 @@ end
         lo, hi = rock_range(0.95 * b, 30)
         @test hi <= 400.0 + 0.01
         @test lo >= T_disk - 0.5
-        # After 17 steps of 1e5 yr the surface of the body has heated itself above its start
-        @test rock_range(1.0e5, 17)[2] > 450.0
+        # With 17 steps of 1e5 yr the surface heats itself above the start temperature of 400 K
+        @test isapprox(rock_range(1.0e5, 17)[2], 743.0; atol=150.0)
     end
 end
