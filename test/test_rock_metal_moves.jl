@@ -232,7 +232,6 @@ end
     state.grids.tk2 .= [
         isodd(i + j) ? T_cold : T_warm for i in 1:(coords.Ny1), j in 1:(coords.Nx1)
     ]
-    core.tkm[rock] .= T_cold
     C = 3.0e6
     core.rhocptotalm .= C
     core.tkm .= Erebus._first_ice_temperatures(state, coords, cfg)
@@ -244,7 +243,7 @@ end
         f = sum(w .* melted.(nodes))
         # The melted ice of the nodes costs heat for each kilogram in the pores of the marker
         heat = ice.heat * pore_share(m) * (f - melted(core.tkm[m]))
-        return abs(C * (core.tkm[m] - T_cold) - heat) / ice.heat
+        return abs(C * (core.tkm[m] - sum(w .* nodes)) - heat) / ice.heat
     end
     @test off < 1.0e-10
     pores = zeros(coords.Ny1, coords.Nx1)

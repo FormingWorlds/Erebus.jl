@@ -563,9 +563,10 @@ end
     core.phim[rock] .= 0.2
     full, drained = first_temperatures(0.2), first_temperatures(0.05)
     @test isapprox(drained, full; rtol=1.0e-13)
-    # Each marker holds the heat of 274 K and of the melted fraction between its 4 nodes
+    # Each marker holds the heat of the melted fraction f between its 4 nodes and of the
+    # temperature between them, 272 K + 4 K f
     T_latent = RIV.ICE_HEAT * 0.2 / (0.8 * RIV.C_SOLID + 0.2 * RIV.C_WATER)
-    f = (full .+ T_latent .* riv_melted.(full) .- 274.0) ./ T_latent
+    f = (full .+ T_latent .* riv_melted.(full) .- 272.0) ./ (T_latent + 4.0)
     a = mod.((core.xm[rock] .- coords.xp[1]) ./ coords.dx, 1.0)
     b = mod.((core.ym[rock] .- coords.yp[1]) ./ coords.dy, 1.0)
     odd = a .+ b .- 2.0 .* a .* b
