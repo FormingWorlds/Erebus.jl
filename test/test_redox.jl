@@ -1001,7 +1001,8 @@ end
     @test all(isapprox.(redox.nFe0_m[rock] .* Erebus.M_Fe .+ silicate, 1.0; atol=1.0e-12))
 
     m = rock[findfirst(==(2), core.tm[rock])]
-    held(m) = (; (n => getfield(redox, n)[m] for n in (:nFe0_m, :nFe2_m, :nFe3_m, :deltaIW_m))...)
+    held(m) =
+        (; (n => getfield(redox, n)[m] for n in (:nFe0_m, :nFe2_m, :nFe3_m, :deltaIW_m))...)
     start = held(m)
     params = (;
         T_accreted=core.tkm[m],
@@ -1020,4 +1021,17 @@ end
         @test isapprox(start[n], accreted[n]; rtol=1.0e-12)
     end
     @test isapprox(start.deltaIW_m, accreted.deltaIW_m; atol=0.01)
+
+    # A new call changes neither the carbon of a rock marker nor an air marker
+    air = findfirst(==(3), core.tm)
+    carbon = (:nC_graphite_m, :nCO_m, :nCO2_m, :nCH4_m)
+    for (i, n) in enumerate(carbon)
+        getfield(redox, n)[m] = 0.01 * i
+    end
+    redox.nFe2_m[air], redox.deltaIW_m[air] = 0.0, 1.0
+    redox.nFe2_m[m] = 0.0
+    Erebus._init_fresh_redox_markers!(markers, cfg)
+    @test isapprox(redox.nFe2_m[m], start.nFe2_m; rtol=1.0e-12)
+    @test isapprox([getfield(redox, n)[m] for n in carbon], 0.01 .* (1:4); rtol=1.0e-12)
+    @test isapprox([redox.nFe2_m[air], redox.deltaIW_m[air]], [0.0, 1.0]; atol=1.0e-14)
 end
