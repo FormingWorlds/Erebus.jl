@@ -304,7 +304,7 @@ In 2-D `vent_and_degas`, magma-ocean degassing calls `solve_magma_ocean_volatile
 <!-- VALIDATION_RECORD_START: volatile_transport -->
 ```
 
-**Validation record**: `benchmarks/records/volatile_transport.toml` (Source commit `87bd12aa`, config SHA-256 `d5df5b764d75`)
+**Validation record**: `benchmarks/records/volatile_transport.toml` (Source commit `8a200c5c`, config SHA-256 `d5df5b764d75`)
 
 | Case | Metric | Grid `Nx` | Measured | Reference | Tolerance | Units | Status |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -319,13 +319,13 @@ In 2-D `vent_and_degas`, magma-ocean degassing calls `solve_magma_ocean_volatile
 | `volatile_mo_r50_t0.35_iwm2` | Fraction of planetary carbon outgassed to atmosphere and space (Nx=65) | 65 | `6.3751e-03` | `1.0445e-02` | `atol=5.50e-03, rtol=0.00e+00` | dimensionless | **PASS** |
 | `volatile_mo_r50_t0.35_iwm2` | Fraction of planetary nitrogen outgassed to atmosphere and space (Nx=65) | 65 | `1.8969e-02` | `2.6159e-02` | `atol=8.00e-03, rtol=0.00e+00` | dimensionless | **PASS** |
 | `volatile_mo_r50_t0.35_iwm2` | Escaped fraction of total outgassed volatile mass against 1-D reference (Nx=65) | 65 | `6.0755e-02` | `5.5454e-02` | `atol=2.00e-02, rtol=0.00e+00` | dimensionless | **PASS** |
-| `volatile_mo_r50_t0.35_iwm2` | Relative 3-D elemental hydrogen conservation drift over all five reservoirs (Nx=65) | 65 | `3.1569e-07` | `0.0000e+00` | `<= 5.00e-06` | dimensionless | **PASS** |
+| `volatile_mo_r50_t0.35_iwm2` | Relative 3-D elemental hydrogen conservation drift over all five reservoirs (Nx=65) | 65 | `3.2383e-07` | `0.0000e+00` | `<= 5.00e-06` | dimensionless | **PASS** |
 | `volatile_mo_r50_t0.35_iwm2` | Relative 3-D elemental carbon conservation drift including graphite (Nx=65) | 65 | `7.3013e-09` | `0.0000e+00` | `<= 5.00e-06` | dimensionless | **PASS** |
 | `volatile_mo_r50_t0.35_iwm2` | Relative 3-D elemental nitrogen conservation drift over all reservoirs (Nx=65) | 65 | `7.7854e-09` | `0.0000e+00` | `<= 5.00e-06` | dimensionless | **PASS** |
 | `volatile_mo_r50_t0.35_iwm2` | Relative 3-D elemental sulfur conservation drift over all reservoirs (Nx=65) | 65 | `7.6578e-09` | `0.0000e+00` | `<= 5.00e-06` | dimensionless | **PASS** |
-| `volatile_mo_r50_t0.35_iwm2` | Relative 3-D redox oxygen buffer stoichiometric drift against gas species (Nx=65) | 65 | `4.0008e-15` | `0.0000e+00` | `<= 5.00e-06` | dimensionless | **PASS** |
+| `volatile_mo_r50_t0.35_iwm2` | Relative 3-D redox oxygen buffer stoichiometric drift against gas species (Nx=65) | 65 | `3.6775e-15` | `0.0000e+00` | `<= 5.00e-06` | dimensionless | **PASS** |
 | `volatile_mo_r50_t0.35_iwm2` | Relative 3-D iron volume conservation drift (Nx=65) | 65 | `2.7731e-08` | `0.0000e+00` | `<= 5.00e-04` | dimensionless | **PASS** |
-| `volatile_mo_r50_t0.35_iwm2` | Normalized discrete residual of the spherical thermal linear system on the final step (Nx=65) | 65 | `2.1416e-07` | `0.0000e+00` | `<= 1.00e-05` | dimensionless | **PASS** |
+| `volatile_mo_r50_t0.35_iwm2` | Normalized discrete residual of the spherical thermal linear system on the final step (Nx=65) | 65 | `2.1417e-07` | `0.0000e+00` | `<= 1.00e-05` | dimensionless | **PASS** |
 
 ```@raw html
 <!-- VALIDATION_RECORD_END: volatile_transport -->
