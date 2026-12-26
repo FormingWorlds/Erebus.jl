@@ -835,7 +835,7 @@ function init_marker_arrays(
 end
 
 """
-Set the iron and the oxygen offset of new markers from their metal, type, temperature and pressure.
+Set the iron and the oxygen offset of new rock markers from their metal and type.
 
 $(SIGNATURES)
 
@@ -865,8 +865,12 @@ function _init_fresh_redox_markers!(markers::MarkerArrays, cfg::SimulationConfig
         rhosolid=cfg.materials.rhosolidm[1],
         rho_metal=cfg.coreformation.rho_metal,
     )
-    for name in fieldnames(RedoxGroup)
-        copyto!(getfield(markers.groups.redox, name), getfield(start, name))
+    redox = markers.groups.redox
+    for m in eachindex(core.tm)
+        core.tm[m] < 3 || continue
+        for name in (:nFe0_m, :nFe2_m, :nFe3_m, :deltaIW_m)
+            getfield(redox, name)[m] = getfield(start, name)[m]
+        end
     end
     return nothing
 end
