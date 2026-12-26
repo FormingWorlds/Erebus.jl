@@ -526,6 +526,35 @@ const IC_SUITE_RECORD = normpath(
             @test ok_st
             @test isempty(errs_st)
 
+            # The core of the 10 km body misses its limit: named with a reason, and only there
+            small = "rcore_frac_erebus_l3_small_nx101"
+            known = filter(m -> m["status"] == "KNOWN FAIL", data["metrics"])
+            @test [m["id"] for m in known] == [small]
+            @test occursin("percolat", only(known)["known_failure"])
+            altered(id, changes) = begin
+                raw = TOML.parsefile(suite_rec)
+                m = only(filter(x -> x["id"] == id, raw["metrics"]))
+                foreach(((k, v),) -> v === nothing ? delete!(m, k) : (m[k] = v), changes)
+                path = joinpath(dir, "altered.toml")
+                open(io -> TOML.print(io, raw), path, "w")
+                ICV.check_suite_record_static(path; check_doc_sync=false)
+            end
+            ref_small = Float64(only(known)["reference"])
+            for (id, changes, needle) in (
+                (small, ["status" => "PASS"], "expected 'KNOWN FAIL'"),
+                (small, ["value" => ref_small], "meets its limit again"),
+                (small, ["known_failure" => nothing], "without its reason"),
+                (
+                    "rcore_frac_erebus_l3_hot_nx101",
+                    ["status" => "KNOWN FAIL", "value" => 0.0],
+                    "expected 'PASS'",
+                ),
+            )
+                ok_k, errs_k = altered(id, changes)
+                @test !ok_k
+                @test any(e -> occursin(needle, e), errs_k)
+            end
+
             # Mutating config_sha256, deleting attributed_differences, or breaking ordering must fail.
             bad_sha_path = joinpath(dir, "bad_sha.toml")
             write(
