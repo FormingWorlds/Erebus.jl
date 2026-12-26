@@ -110,6 +110,8 @@ end
 """
 Compute closed multicomponent Fe-Ni-S-C-Si alloy fractions and equilibrium silicate FeO.
 
+The alloy holds no oxygen, so its mole fraction `x_O` is 0.
+
 # Arguments
 - `T_val::Float64`: Temperature [K]
 - `ΔIW_val::Float64`: Oxygen fugacity relative to Iron-Wustite [log10 units]
@@ -168,6 +170,7 @@ Compute closed multicomponent Fe-Ni-S-C-Si alloy fractions and equilibrium silic
         x_S,
         x_C,
         x_Si,
+        x_O=0.0,
         M_alloy,
         X_FeO_mol,
         X_FeO_wtpct,
@@ -379,10 +382,11 @@ function _compute_log10_D_sulfur(mod::Symbol, T_val::Float64, P_GPa::Float64, co
                1.13 * log10(max(1.0 - comp.w_Fe, 0.03)) +
                10.7 * log10(max(1.0 - comp.w_Ni, 1.0e-4)) - 3.72
     elseif mod === :suer2017
+        # Suer et al. (2017) Eq. 7 & Table 3, a ratio of moles
         return -3.50 + 3000.0 / T_val + 33.0 * P_GPa / T_val + log10(comp.X_FeO_mol) -
                log10_C_S +
-               32.0 * log10(max(1.0 - comp.x_Si, 1.0e-4)) +
-               14.0 * log10(max(1.0 - comp.x_C, 1.0e-4))
+               14.0 * log10(max(1.0 - comp.x_O, 1.0e-4)) +
+               log10(M_SILICATE_MEAN / comp.M_alloy)
     else
         throw(
             ArgumentError(
