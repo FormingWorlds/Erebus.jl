@@ -212,6 +212,12 @@ It does not count bound water and pore water, which have columns of their own.
 The vented elements are already part of the gas and of space when `atmosphere.active` or `escape.active` is on, so do not add them.
 `H_vented_kg` counts only hydrogen that `H_rock_kg` counted before, but `H_gas_kg` and `H_space_kg` also hold that of the vented pore water.
 
+The sum of an element over rock, metal, gas and space is not exactly constant, for 2 reasons.
+The model fills an empty cell with copies of the markers around it.
+`M_rock_kg` shares the rock out again and stays the same, but the concentrations of the copies count with the full marker volume, so `C_rock_kg` rises.
+In a run with neither `coreformation.active` nor `redox.active`, the vents pass on only the part $1 - \phi$ of the carbon that they take from a marker with porosity $\phi$, while `C_rock_kg` loses all of it.
+The same holds for H, N and S.
+
 `profile.csv` has one row per shell and step, from the centre outward.
 Its columns are `step`, `time_yr`, the outer radius `r_m`, the mean and highest temperature `T_mean_K` and `T_max_K`, the porosity `phi`, the hydrated fraction `X_bound`, the share of the pore water that is `liquid` and the share that is `boiling`, and the volume fraction of `metal`.
 Rock outside the planet radius counts in the last shell.
