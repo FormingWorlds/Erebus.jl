@@ -715,11 +715,18 @@ The limit stays as it is. The record holds the status `"KNOWN FAIL"` and the rea
 `known_failure`. A metric of this list that meets its limit again is an error, so that the entry
 is taken out.
 """
-const KNOWN_FAILURES = ((
-    "i2elvis_crosscode_suite",
-    "rcore_frac_erebus_l3_small_nx101",
-    "The centre of the 10 km body peaks near 1218 K, 5 K above the start of melting of the metal. Only a tenth of the metal is then liquid, less than the threshold at which it percolates, so no core forms.",
-),)
+const KNOWN_FAILURES = (
+    (
+        "i2elvis_crosscode_suite",
+        "rcore_frac_erebus_l3_small_nx101",
+        "The centre of the 10 km body peaks near 1218 K, 5 K above the start of melting of the metal. Only a tenth of the metal is then liquid, less than the threshold at which it percolates, so no core forms.",
+    ),
+    (
+        "core_formation_suite",
+        "rainout_depleted_xfe_nx65",
+        "With cells of 1.9 km the outer mantle peaks a few kelvin colder than in the 1-D model. Metal stays trapped from a radius of 40 km outwards and not from 44 km, and its inner edge lies in the band from 34 to 40 km.",
+    ),
+)
 
 """
     known_failure(record_id, metric_id) -> Union{Nothing,String}

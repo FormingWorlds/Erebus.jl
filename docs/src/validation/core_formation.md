@@ -165,7 +165,9 @@ The record file `benchmarks/records/core_formation_suite.toml` holds 3 runs; CI 
 - the magma-ocean rain-out case at `Nx = 129` ($\Delta x = 937.5$ m), of which the record holds the final core radius and the final centre temperature.
 
 Automated tests also verify that both percolation and rain-out errors in core radius and centre temperature at `Nx = 129` shrink below `0.75` times their `Nx = 65` values.
-They verify that residual metal in the molten shell ($34$ to $40$ km) falls below `0.010` at `Nx = 65` (well below $\phi_{trap} = 0.02$ and $\phi_{crit,perc} = 0.05$), and that 3-D metal inventory drift on rain-out stays at most `5.0e-5`.
+They verify that 3-D metal inventory drift on rain-out stays at most `5.0e-5`.
+The metal left in the molten shell ($34$ to $40$ km) at `Nx = 65` is `0.019`, against `0.0015` in the 1-D model, and misses its limit of `0.010`.
+The record lists this metric as a known failure, with the unchanged limit and the reason.
 CI runs the same rain-out case at `Nx = 41` and checks its final core radius (inside 2 cells) and its final centre temperature (inside `20.0` K) against the 1-D model.
 It also checks that the core radius agrees inside half a cell with a 1-D model that has the cells and the face mean of the 2-D grid.
 Two checks at `Nx = 41` miss their limits and stay marked as broken tests: the metal left at $34$ to $40$ km is `0.073` (limit `0.030`), and switching the settling of droplets off changes it by `0.014` only (at least `0.025` wanted).
@@ -181,7 +183,9 @@ Complete droplet rain-out in magma oceans versus incomplete percolation in coole
 
 **How to read the plot.**
 Both panels of the figure above include the `Nx = 65` and `Nx = 129` markers for percolation and rain-out.
-In panel (a), the rain-out markers drop to $X_{fe} \approx 0$ between $r / R_p = 0.68$ and $0.82$, whereas the percolation markers stay above $0.05$ throughout the mantle.
+In panel (a), the rain-out markers stay below $X_{fe} = 0.01$ between $r / R_p = 0.65$ and $0.74$ and then rise to $0.09$ at $0.82$.
+The line of the 1-D model stays low further out, to $r / R_p = 0.87$ (**Known limit** below gives the cause).
+The percolation markers stay above $0.05$ throughout the mantle.
 
 **Known limit.**
 The steps of the rain-out case must be short, for two reasons.
