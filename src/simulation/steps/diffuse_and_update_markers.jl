@@ -348,7 +348,8 @@ $(SIGNATURES)
 
 # Throws
 
-    - `DomainError`: if a marker temperature is not positive and finite
+    - `DomainError`: if a marker temperature is not positive and finite, or if the ice of a marker
+      without heat capacity melts or freezes
     - `ErrorException`: if the cooling limit or the way back to temperatures changed the heat of
       the markers
 
@@ -377,7 +378,10 @@ function _give_ice_heat_to_markers!(
     core = state.markers.core
     marknum = length(state.markers)
     melted(T) = compute_ice_liquid_fraction(T; ice.range...)
-    T_latent(m) = ice.heat * core.phim[m] / core.rhocptotalm[m]
+    function T_latent(m)
+        c = core.rhocptotalm[m]
+        return iszero(c) ? 0.0 : ice.heat * core.phim[m] / c
+    end
     enthalpy(m, T) = T + T_latent(m) * melted(T)
     capacity(m) = core.rhocptotalm[m] * (w3d === nothing ? 1.0 : w3d[m])
     rock = findall(<(3), @view core.tm[1:marknum])
@@ -387,6 +391,7 @@ function _give_ice_heat_to_markers!(
     h_floor = zeros(marknum)
     # `sum` adds an array in pairs, so its rounding error does not grow with the marker number
     heat() = sum(m -> capacity(m) * h[m], rock)
+    exchanged = 0.0
     @inbounds for m in rock
         i, j, w = p_node_weights(core, m, coords)
         T1 = grid_vector(i, j, g.tk1)
@@ -394,9 +399,15 @@ function _give_ice_heat_to_markers!(
         df = dot4(melted.(T2) .- melted.(T1), w)
         dT = dot4(grid_vector(i, j, g.DT), w)
         dT_solve = dot4(grid_vector(i, j, g.DT0), w)
-        h_relaxed = core.tkm[m] + (dT - dT_solve) + T_latent(m) * melted(tkm_start[m])
+        f = melted(tkm_start[m])
+        # The rule needs no heat capacity where no ice changes, as in the first step
+        iszero(core.rhocptotalm[m]) &&
+            abs(f + df - melted(core.tkm[m] + dT)) >= 1.0e-12 &&
+            throw(DomainError(0.0, "rock marker $m needs a heat capacity to melt its ice"))
+        h_relaxed = core.tkm[m] + (dT - dT_solve) + T_latent(m) * f
         h[m] = h_relaxed + dT_solve + T_latent(m) * df
         h_floor[m] = min(h_relaxed, enthalpy(m, minimum(T2)))
+        exchanged += capacity(m) * abs(h[m] - enthalpy(m, tkm_start[m]))
     end
     heat_before = heat()
     heat_lost = 0.0
@@ -420,20 +431,24 @@ function _give_ice_heat_to_markers!(
             fixed=fixed,
         ).heat_lost
     end
+    rounding = 0.0
     @inbounds for m in rock
         i, j, w = p_node_weights(core, m, coords)
         dT = dot4(grid_vector(i, j, g.DT), w)
-        # Rock that already has this enthalpy keeps its temperature to the last bit. Without the
+        # Rock that already has this enthalpy keeps its temperature. Without the
         # cooling limit the step could cool cold rock below 0 K
         T = core.tkm[m] + dT
         if !(T > 0.0 && abs(enthalpy(m, T) - h[m]) <= 1.0e-12)
             T = compute_ice_enthalpy_temperature(h[m], T_latent(m); ice.range...)
             core.tkm[m] = T - dT
         end
-        h[m] = enthalpy(m, core.tkm[m] + dT)
+        T = core.tkm[m] + dT
+        h[m] = enthalpy(m, T)
+        # In the melting range the rounding of a temperature also moves heat of fusion
+        slope = 0.0 < melted(T) < 1.0 ? T_latent(m) / ice.range.dT_ice : 0.0
+        rounding += capacity(m) * (1.0 + slope) * 1.0e-11
     end
-    heat_after = heat()
-    _check_ice_heat_change(heat_after - heat_before - heat_lost, heat_after)
+    _check_ice_heat_change(heat() - heat_before - heat_lost, exchanged, rounding)
     return heat_lost
 end
 
@@ -447,7 +462,8 @@ $(SIGNATURES)
 
     - change: heat of the rock markers after both minus their heat before and the cooling that
       the limit left in them [J/m^3]
-    - total: heat of the rock markers after both in the same unit
+    - exchanged: sum of the absolute changes of the heat of the rock markers in this step
+    - rounding: heat that the rounding of the marker temperatures can move, in the same unit
 
 # Returns
 
@@ -455,12 +471,15 @@ $(SIGNATURES)
 
 # Throws
 
-    - `ErrorException`: if `abs(change)` exceeds 1e-10 of `total`, or is not a number
+    - `ErrorException`: if `abs(change)` exceeds 1e-10 of `exchanged` plus `rounding`, or is not a
+      number
 """
-function _check_ice_heat_change(change::Float64, total::Float64)::Nothing
-    abs(change) <= 1.0e-10 * total && return nothing
+function _check_ice_heat_change(
+    change::Float64, exchanged::Float64, rounding::Float64
+)::Nothing
+    abs(change) <= 1.0e-10 * exchanged + rounding && return nothing
     return error(
-        "ice melting: the heat of the rock markers changed by the fraction " *
-        "$(change / total) without a source",
+        "ice melting: the heat of the rock markers changed by $change J/m^3 without a source, " *
+        "in a step that exchanged $exchanged J/m^3",
     )
 end

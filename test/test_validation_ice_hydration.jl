@@ -419,6 +419,8 @@ const IH_SUITE_RECORD = normpath(
         @test 200000.0 <=
             muts.nominal.dehyd_plateau_yr - muts.m4_no_dehydration.dehyd_plateau_yr <=
             ref_melt.dehyd_plateau_yr - ref_no_deh.dehyd_plateau_yr
+        # Value of this grid, to 1 time step
+        @test isapprox(muts.nominal.dehyd_plateau_yr, 270000.0; atol=6000.0)
         @test isapprox(muts.m4_no_dehydration.dehyd_plateau_yr, 18000.0; atol=6000.0)
         @test isapprox(muts.m4_no_dehydration.T_centre, 1202.4; atol=2.0)
         @test 200.0 <= muts.m4_no_dehydration.T_centre - muts.nominal.T_centre <= 550.0
@@ -461,6 +463,10 @@ const IH_SUITE_RECORD = normpath(
         @test isapprox(geom.T_centre_1d_K, 794.0; atol=0.5)
         @test isapprox(geom.T_centre_spherical_K, geom.T_centre_1d_K; atol=12.0)
         @test 40.0 <= geom.T_centre_planar_K - geom.T_centre_spherical_K <= 120.0
+        # Values of this grid, which show a change of the 2-D code that the 1-D limits let pass
+        @test isapprox(geom.T_centre_spherical_K, 802.3; atol=1.0)
+        @test isapprox(geom.T_centre_planar_K, 877.5; atol=1.0)
+        @test isapprox(geom.T_centre_planar_K - geom.T_centre_spherical_K, 75.2; atol=1.0)
     end
 
     @testset "Live Nx = 65 CI record, static suite record, exporter CLI and asset catalog" begin
