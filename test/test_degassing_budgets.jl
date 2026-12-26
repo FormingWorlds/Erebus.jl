@@ -510,7 +510,10 @@ end
         end
         base = degassed()
         half = degassed("magma_degassing.water_As" => 0.20)
-        differs(a, b) = abs(a - b) > 0.01 * abs(b)
+        @test_throws ArgumentError degassed("volatiles.co_law" => :unknown)
+        @test_throws ArgumentError degassed("volatiles.nitrogen_henry_coeff" => -1.0)
+        @test all(x -> isfinite(x) && x > 0.0, (base.H2O, base.C, base.N, base.S))
+        differs(a, b) = abs(a - b) > 0.01 * b
         @test differs(half.H2O, base.H2O)
         for (key, value, field) in (
             ("volatiles.water_law", :sossi_peridotite, :H2O),
