@@ -50,7 +50,7 @@ Each case gives, in order: why the check exists, what it tests, how we know the 
 
 !!! details "Test set-up for the magma-ocean and hydrous planetesimal cases"
     - The magma-ocean case (`volatile_mo_r50_t0.35_iwm2`) centers $R_p = 50$ km inside $L_{\text{box}} = 120$ km (`dx = 1875` m at `Nx = 65`, `937.5` m at `Nx = 129`).
-    - It integrates from $t_{\text{form}} = 0.35$ Myr for `55` steps of `10000` yr (`0.55` Myr duration) at ambient and exobase temperature `250` K.
+    - It integrates from $t_{\text{form}} = 0.35$ Myr for `0.55` Myr, with steps of at most `10000` yr and a temperature change of at most `20` K per step (`time.DTmax`, the default), at ambient and exobase temperature `250` K.
     - Rock markers start with `Xfe_bulk = 0.20`, silicate density `3300` kg/m$^3$, liquid metal `5450` kg/m$^3$, solid metal `5700` kg/m$^3$, and $^{26}\text{Al}/^{27}\text{Al} = 5.85 \times 10^{-5}$.
     - Initial silicate volatiles hold `0.50` wt% $\text{H}_2\text{O}$, `1500` ppmw C, `80` ppmw N, and `2000` ppmw S at $\Delta\text{IW} = -2.0$ (`porosity.model = :none`).
     - Solubility uses Burnham-Dixon water (`water_solubility_coeff = 0.40`), Libourel nitrogen, Boulliung-Wood sulfide, CCO graphite saturation ([French, 1966](../reference/bibliography.md#Thermodynamics,-Redox-Buffers,-and-Gas-Speciation)), and active crossover escape.
@@ -111,9 +111,10 @@ The `Nx = 65` CI run (`volatile_mo_r50_t0.35_iwm2`) and stored `Nx = 33, 65, 129
 
 **How we know the right answer.**
 `solve_volatile_planetesimal_1d` integrates `Nr = 200` spherical shells with hydrostatic pressure, Nernst partitioning, subcycled metal-silicate counterflow, soft-turbulence conduction, magma-ocean degassing, and crossover escape without calling `Erebus.jl`.
-A metallic core of radius `24000` m forms.
+The 1-D model takes as many steps as the 2-D run, for the reason given under Known limit.
+A metallic core of radius `25750` m forms.
 Siderophile carbon and sulfur enter the sinking metal far more than lithophile hydrogen does.
-In the 1-D reference, the relative drift of each element (H, C, N, S, O, and Fe) stays at most `1.0e-12`, and the cumulative thermal enthalpy residual stays at most `1.5e-2`.
+In the 1-D reference, the relative drift of H, C, N, and S stays at most `1.0e-10` (the tolerance of the degassing solve), that of O and Fe at most `1.0e-12`, and the cumulative thermal enthalpy residual stays at most `1.5e-2`.
 
 !!! details "The standalone 1-D spherical volatile-transport solver"
     On `Nr` spherical shells of volume $V_i = \frac{4}{3}\pi(r_i^3 - r_{i-1}^3)$, each step advances four coupled operators.
@@ -152,10 +153,28 @@ At $R_p = 50$ km and $\Delta\text{IW} = -2.0$, low gravity keeps $\text{CO}$ pre
 Two reservoirs are small: in the 1-D model, $f_{\text{outgas,C}} \approx 0.010$ and $f_{\text{core,H}} \approx 0.010$.
 Their `Nx = 65` tolerances (`5.5e-3` and `0.005`) equal roughly half of these 1-D values, so the test fails when either reservoir is zero or doubled, whereas a halved value still passes.
 
+The share of carbon that reaches the gas depends on the number of time steps, in `Erebus.jl` and in the 1-D model.
+In each step the metal first takes carbon from the melt until both are in equilibrium, and then the melt loses most of its carbon to the gas.
+The next step moves carbon from the metal to the melt again, so more steps carry more carbon from the metal to the gas.
+The true rate depends on how fast carbon passes from metal to melt, and the model has no such rate.
+Nitrogen and the escaped share depend on the steps too; hydrogen and the core radius do not:
+
+| Steps in `0.55` Myr | Model | $f_{\text{outgas,C}}$ | $f_{\text{core,C}}$ | $f_{\text{outgas,H}}$ | Escaped share |
+|:---:|:---:|:---:|:---:|:---:|:---:|
+| `55` | 1-D | `0.017` | `0.60` | `0.51` | `0.039` |
+| `94` | 1-D | `0.022` | `0.60` | `0.51` | `0.039` |
+| `577` | 1-D | `0.076` | `0.56` | `0.51` | `0.025` |
+| `5500` | 1-D | `0.333` | `0.30` | `0.51` | `0.011` |
+| `94` | `Erebus.jl`, `Nx = 29` | `0.011` | `0.46` | `0.35` | `0.053` |
+| `577` | `Erebus.jl`, `Nx = 29` | `0.042` | `0.43` | `0.38` | `0.036` |
+
+The comparison on this page therefore uses the same number of steps in both models.
+It checks that both solve the same steps, not that the carbon budget is converged in time.
+
 !!! details "Test details"
     - Reference: `solve_volatile_planetesimal_1d` (`Nr = 200`) in `benchmarks/validation_volatile_transport.jl`.
     - Tolerance:
-        - 1-D cumulative enthalpy residual: at most `1.5e-2`, with 1-D elemental H, C, N, S, O, and Fe relative drifts at most `1.0e-12`;
+        - 1-D cumulative enthalpy residual: at most `1.5e-2`, with 1-D relative drifts at most `1.0e-10` for H, C, N, and S, and at most `1.0e-12` for O and Fe;
         - `Nx = 65` CI run: $r_{\text{core}}$ inside `1.5` $\Delta x$ (`2812.5` m), $T_{\text{centre}}$ inside `25.0` K, core fractions $f_{\text{core,C/S/N}}$ inside `0.055`, $f_{\text{core,H}}$ inside `0.005`, $f_{\text{outgas,H}}$ inside `0.065`, $f_{\text{outgas,N}}$ inside `8.0e-3`, $f_{\text{outgas,C}}$ inside `5.5e-3`, and escaped fraction `esc_frac_total` inside `0.020` of 1-D (each rejecting `0.0`);
         - 2-D conservation at `Nx = 65`: elemental H, C, N, and S conservation drifts and O redox-stoichiometry drift at most `5.0e-6`, iron volume drift at most `5.0e-4`, and normalized discrete thermal linear-system residual at most `1.0e-5`;
         - suite grid and timestep checks: `Nx = 129` tightens $r_{\text{core}}$ and $f_{\text{outgas,H}}$ errors relative to coarser grids, maximum drift over H, C, N, S, and O stays at most `5.0e-6`, and halving $\Delta t$ to `5000` yr changes $f_{\text{outgas,H}}$ and $f_{\text{core,C}}$ by at most `0.025`.
