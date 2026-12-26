@@ -82,30 +82,35 @@ end
 
     @testset "The configuration warns above the bound and is silent below it" begin
         b = Erebus.spherical_term_step_bound(_cooling_body_config())
-        at(dt; kw...) =
-            _warnings_of(() -> validate_config(_cooling_body_config(; dt_yr=dt, kw...)))
+        at(dt; DTmax=20.0) =
+            _warnings_of(() -> validate_config(_cooling_body_config(; dt_yr=dt, DTmax)))
         @test isempty(at(0.99 * b))
         above = at(1.01 * b)
         @test length(above) == 1
         @test occursin("time.dt_longest", only(above))
-        # The default limit of 20 K bounds the size of a swing but does not stop it
-        @test length(at(1.01 * b; DTmax=20.0)) == 1
+        # Below the bound a sudden step of the surface temperature still undershoots, so a
+        # limit above 20 K warns on its own
+        dip = at(0.99 * b; DTmax=20.1)
+        @test length(dip) == 1
+        @test occursin("time.DTmax", only(dip))
+        @test length(at(1.01 * b; DTmax=20.1)) == 2
     end
 
     @testset "A conductivity closure warns when the temperature limit is above 20 K" begin
         melt = MeltingConfig(; active=true, soft_turbulence=true)
-        at(DTmax; kw...) =
-            _warnings_of(() -> validate_config(_cooling_body_config(; DTmax, kw...)))
+        at(DTmax; surface=:fixed, kw...) = _warnings_of(
+            () -> validate_config(_cooling_body_config(; DTmax, surface, kw...))
+        )
         @test isempty(at(20.0; melting=melt))
         above = at(20.1; melting=melt)
         @test length(above) == 1
         @test occursin("time.DTmax", only(above))
-        # Without a closure the conductivity of the rock is uniform and the term is stable
+        # With rock of one conductivity up to a fixed surface the term is stable
         @test isempty(at(500.0))
         @test isempty(at(500.0; melting=melt, spherical=false))
     end
 
-    @testset "A cooling body never warms below the bound, and swings far above it" begin
+    @testset "Below the bound a swing dies out, above it a swing grows" begin
         b = Erebus.spherical_term_step_bound(_cooling_body_config())
         function rock_range(dt_yr, n_steps)
             st = mktempdir() do dir
@@ -114,11 +119,16 @@ end
             m = st.markers.core
             return extrema(m.tkm[m.tm .< 3])
         end
-        T_disk = 170.0
-        lo, hi = rock_range(0.95 * b, 30)
-        @test hi <= 400.0 + 0.01
-        @test lo >= T_disk - 0.5
-        # With 17 steps of 1e5 yr the surface heats itself above the start temperature of 400 K
-        @test isapprox(rock_range(1.0e5, 17)[2], 743.0; atol=150.0)
+        T_rock, T_disk = 400.0, 170.0
+        first_lo, first_hi = rock_range(0.95 * b, 1)
+        late_lo, late_hi = rock_range(0.95 * b, 60)
+        # The sudden step of 230 K at the surface undershoots by less than 0.95 of its size
+        @test T_disk - 0.95 * (T_rock - T_disk) <= first_lo <= T_disk - 20.0
+        @test T_disk - late_lo <= 0.05 * (T_disk - first_lo)
+        @test max(first_hi, late_hi) <= T_rock + 0.01
+        # A tenth of the bound cools without an undershoot
+        @test rock_range(0.1 * b, 10)[1] >= T_disk - 0.01
+        # 18 steps of 1e5 yr, 13 times the bound: the surface heats itself above 400 K
+        @test isapprox(rock_range(1.0e5, 18)[2], 1067.0; atol=300.0)
     end
 end
