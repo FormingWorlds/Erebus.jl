@@ -191,6 +191,21 @@ Panel (c, right) compares active segregated core area fraction $(R_c / R_p)^2$ i
 
 **Known limit.**
 Continuous integration validates `i2elvis_crosscode_suite.toml` statically rather than re-running the `30` cluster cases; `L3` compares against `solve_planetesimal_1d` (which shares `Erebus.jl` constitutive functions and models the `1.5` $\Delta x$ sticky-air conductivity stencil overlap across the outer porous rim, matching 2-D core radii within `0.033` $R_p$).
+One of the `60` bounds is not met: the `Small` body of `L3` forms no core in 2-D, while the 1-D reference forms one of `0.204` $R_p$.
+The record lists this metric as a known failure, with the unchanged limit and the reason.
+
+!!! details "Why the small body forms no core"
+    - Metal starts to melt at `1213` K, and it flows only when more than a set part of it is liquid.
+      The 2-D centre peaks near `1218` K, where a tenth of the metal is liquid, so all of it stays in place.
+      The 1-D reference peaks near `1272` K.
+    - The porous lid of this body is about `2` cells thick at `Nx = 101`.
+      It is the insulation of the body, and its conductivity is up to a few hundred times lower than that of the rock below.
+      The code gives a cell face the mean conductivity of the markers around it.
+      At the base of the lid this mean is about half the value of the rock, so the lid loses too much heat.
+      `i2elvis_planet` also takes a mean and has the same loss.
+    - The `L3` case of `i2elvis_planet` holds no metal.
+      Rock with $20\,\%$ of its volume as metal conducts `5.3` W/(m K) instead of `3.0` W/(m K), so the `Erebus.jl` body cools faster.
+      The peak temperatures of the 2 codes in `L3` therefore compare 2 different bodies.
 
 !!! details "Test details"
     - Reference: `FormingWorlds/i2elvis_planet` (`e2c84870`) paired 2-D runs (`L0` to `L2c`) and `solve_planetesimal_1d` (`Nr = 200` cylindrical shells, `L3` and discretization parity checks) in `benchmarks/validation_i2elvis_crosscode.jl`.
