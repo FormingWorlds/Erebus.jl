@@ -5,6 +5,30 @@ using Erebus.Physics
 using Erebus.Particles
 using JLD2
 
+"""
+    sulfate(melt, T, dIW, p_S2)
+
+# Arguments
+- `melt`: silicate melt composition
+- `T`: temperature [K]
+- `dIW`: oxygen fugacity relative to the iron-wüstite buffer [log10 units]
+- `p_S2`: partial pressure of sulfur vapour [Pa]
+
+# Returns
+Sulfur dissolved as sulfate [ppm of S by weight].
+
+# Throws
+The solubility law rejects an unknown melt with `ArgumentError`.
+"""
+function sulfate(melt, T, dIW, p_S2)
+    with, without = map((true, false)) do include_sulfate
+        return compute_sulfur_solubility_melt(
+            p_S2, T, dIW; sulfide_melt=melt, include_sulfate
+        )
+    end
+    return with - without
+end
+
 @testset "HCNS Volatile Solubility, Speciation, and Saturation Ceilings" begin
     @testset "Extended Water Solubility Laws" begin
         p_100bar = 1.0e7 # 100 bar = 10 MPa
@@ -318,6 +342,44 @@ using JLD2
             include_sulfate=false,
         )
         @test s_with_sulfate > s_no_sulfate
+
+        # Sulfur of the basalt glass NIB in air and SO2 at log fO2 = -1.10, as (T [K], log fS2,
+        # S [ppm]): Tables 2 and 3 of Boulliung & Wood (2022)
+        glasses = (
+            (1473.0, -16.22, 1810.0),
+            (1523.0, -15.38, 820.0),
+            (1573.0, -14.60, 450.0),
+            (1623.0, -13.86, 210.0),
+            (1673.0, -13.16, 120.0),
+            (1723.0, -12.51, 100.0),
+            (1773.0, -11.89, 39.0),
+        )
+        misfit = map(glasses) do (T, log_fS2, S)
+            law = compute_sulfur_solubility_melt(
+                10.0^(log_fS2 + 5.0),
+                T,
+                -1.10 - compute_iron_wustite_fO2(T);
+                include_sulfate=true,
+            )
+            if isapprox(T, 1573.0; atol=1.0e-9)
+                @test isapprox(law, 454.0; atol=0.5)
+            end
+            return log10(law / S)
+        end
+        # 0.14 is the standard error of the fit in log units
+        @test all(d -> abs(d) <= 0.14, misfit)
+        @test abs(sum(misfit) / length(misfit)) <= 0.05
+
+        # Sulfate follows C sqrt(fS2) fO2^1.5, with C = -12.948 + slope / T in log units
+        for (melt, slope) in
+            ((:basalt, 32333.5635), (:andesite, 31586.2393), (:trachybasalt, 32446.366))
+            ref = sulfate(melt, 1573.0, 9.0, 1.0e-9)
+            fO2 = 10.0^compute_iron_wustite_fO2(1573.0; delta_IW=9.0)
+            capacity = ref * 1.0e-4 / (sqrt(1.0e-14) * fO2^1.5)
+            @test isapprox(log10(capacity), slope / 1573.0 - 12.948; atol=1.0e-9)
+            @test isapprox(sulfate(melt, 1573.0, 8.0, 1.0e-9) / ref, 10.0^-1.5; rtol=1.0e-9)
+            @test isapprox(sulfate(melt, 1573.0, 9.0, 1.0e-7) / ref, 10.0; rtol=1.0e-9)
+        end
 
         # Gaillard 2022 law
         s_gail = compute_sulfur_solubility_melt(
