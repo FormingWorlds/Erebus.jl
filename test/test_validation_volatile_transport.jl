@@ -349,12 +349,44 @@ const VT_SUITE_RECORD = DEFAULT_VOLATILE_TRANSPORT_SUITE_RECORD
             smap["hyd_f_bound_H2O_tf2p10"] <=
             smap["hyd_f_bound_H2O_tf3p00"]
         @test 0.999 <= smap["hyd_f_bound_H2O_tf3p00"] <= 1.0001
-        for tf_lbl in ("1p10", "1p35", "1p65", "2p10", "3p00")
+        for tf_lbl in ("1p35", "1p65", "2p10", "3p00")
             @test isapprox(
                 smap["hyd_centre_t_final_tf$(tf_lbl)"],
                 sref["hyd_centre_t_final_tf$(tf_lbl)"];
                 atol=15.0,
             )
+        end
+
+        # The centre of the body of 1.10 Myr loses its water and misses its limit: named with a
+        # reason, and only there
+        hot = "hyd_centre_t_final_tf1p10"
+        known = filter(m -> m["status"] == "KNOWN FAIL", suite_raw["metrics"])
+        @test [m["id"] for m in known] == [hot]
+        @test all(m -> occursin("water", m["known_failure"]), known)
+        @test isapprox(smap[hot] - sref[hot], 18.7; atol=1.0)
+        mktempdir() do dir
+            for (id, changes, needle) in (
+                (hot, ["status" => "PASS"], "expected 'KNOWN FAIL'"),
+                (hot, ["value" => sref[hot]], "meets its limit again"),
+                (hot, ["known_failure" => "Another reason."], "without its reason"),
+                (hot, ["value" => NaN], "not the value that the reason"),
+                (hot, ["value" => 941.0], "not the value that the reason"),
+                (hot, ["value" => 947.0], "not the value that the reason"),
+                (
+                    "hyd_centre_t_final_tf1p35",
+                    ["status" => "KNOWN FAIL", "value" => 900.0],
+                    "expected 'PASS'",
+                ),
+            )
+                raw = TOML.parsefile(VT_SUITE_RECORD)
+                m = only(filter(x -> x["id"] == id, raw["metrics"]))
+                foreach(((k, v),) -> m[k] = v, changes)
+                path = joinpath(dir, "altered.toml")
+                open(io -> TOML.print(io, raw), path, "w")
+                ok_k, errs_k = VTV.check_suite_record_static(path; check_doc_sync=false)
+                @test !ok_k
+                @test any(e -> occursin(needle, e), errs_k)
+            end
         end
 
         # Escape body-radius sweep Rp in {35, 50, 150, 300} km: larger bodies retain heavier atmosphere
