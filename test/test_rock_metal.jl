@@ -149,7 +149,9 @@ end
         )
         @test isapprox(r.rho, 0.7 * RMV.parts(x, 0.0, 0.0).mass; rtol=1.0e-12)
         @test isapprox(
-            r.k, Erebus.k_porous(RMV.bruggeman((3.0, 40.0), (0.8, 0.2)), phi); rtol=1.0e-10
+            r.k,
+            Erebus.k_porous(RMV.bruggeman((3.0, RMV.K_METAL), (0.8, 0.2)), phi);
+            rtol=1.0e-10,
         )
         @test isapprox(r.hr, 0.7 * (0.8 * 1.0 + 0.2 * 3.0); rtol=1.0e-12)
     end
@@ -278,10 +280,10 @@ end
     @test maximum(abs, fine.peak) < 0.01
     @test maximum(fine.profile) < 0.02
     @test all(fine.profile .< 0.7 .* coarse.profile)
-    # The rock of the 1-D model with parallel layers of metal stays colder than the limit allows
+    # Parallel layers of metal conduct more: their peak lies outside the limit of 1 % above
     layers = RMV.heated_sphere(steps; conductivity=(k, f) -> sum(k .* f))
     rise = maximum(reference.T[:, 3]) - RMV.SPHERE.T
-    @test maximum(layers.T[:, 3]) < maximum(reference.T[:, 3]) - 0.04 * rise
+    @test maximum(layers.T[:, 3]) < maximum(reference.T[:, 3]) - 0.015 * rise
     shells = RMV.heated_sphere(steps; shells=200)
     @test isapprox(shells.T[1, 3], reference.T[1, 3]; atol=1.0e-3 * rise)
 end

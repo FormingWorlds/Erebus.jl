@@ -3740,7 +3740,7 @@ end
             Xfe_bulk=[0.20],
             hrmetalm=hrm,
             ksolidm_val=ks,
-            k_metal_val=40.0,
+            k_metal_val=30.0,
             metal_density_mode_val=:constant,
             rho_metal_val=5450.0,
             rho_metal_solid_val=5700.0,

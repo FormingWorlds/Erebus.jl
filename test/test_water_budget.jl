@@ -1100,6 +1100,9 @@ end
     cfg = WBV.small_body_config(;
         Nx=5, k_rock=1.0e-13, venting=true, X0=0.3, phi0=0.15, dt_yr=3000.0, n_steps=5
     )
+    # The run that wrote the file had this conductivity of metal, and its rock holds no metal
+    sections = (; (n => getfield(cfg, n) for n in fieldnames(SimulationConfig))...)
+    cfg = SimulationConfig(; sections..., coreformation=CoreFormationConfig(; k_metal=40.0))
     data = JLD2.load(file)
     @test !haskey(data, "n_rock_m") && data["timestep"] == 3
     mktempdir() do dir
