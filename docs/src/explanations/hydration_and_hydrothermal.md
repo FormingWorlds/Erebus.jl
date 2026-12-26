@@ -34,6 +34,110 @@ At 20 % porosity, melting pore ice absorbs $6.67\times 10^7\;\text{J/m}^3$ regar
 
 **Where this is checked.** `test/test_energy_balance.jl` and [Ice, Hydration & Dehydration](../validation/ice_hydration.md).
 
+### Heat of Fusion Between the Markers and the Grid
+
+Rock markers carry the temperature from one time step to the next, while the grid solves the heat equation.
+The heat of fusion must survive both trips: from the markers to the grid, and back.
+
+A marker stores its temperature only, and its melted fraction follows from this temperature.
+This is not enough at a cell that contains frozen and melted rock.
+There, the melted fraction at the mean temperature of the cell can differ from the mean melted fraction of its markers.
+A transfer of the temperature alone then melts or freezes ice without heat, and it can do so at each step.
+
+The code moves the enthalpy instead, which is the sensible heat plus the heat of fusion.
+Divided by the heat capacity of the rock, the enthalpy is a temperature:
+
+$$h = T + \Theta f_\mathrm{liq}(T), \qquad \Theta = \frac{\phi \rho_\mathrm{ice} L_f}{\rho c_p}$$
+
+Here $T$ is the temperature and $h$ is the enthalpy, both in K.
+The pore volume fraction is $\phi$, and $\rho c_p$ is the volumetric heat capacity of the rock with its pores in $\text{J/(m}^3\text{ K)}$.
+The heat of fusion of all pore ice changes the temperature of the rock by $\Theta$ in K.
+At 20 % porosity and the default heat capacities, $\Theta$ is 23.5 K.
+
+Each $h$ belongs to exactly 1 temperature:
+
+$$T(h) = \begin{cases} h & h \le T_\mathrm{melt} \\ T_\mathrm{melt} + (h - T_\mathrm{melt}) \dfrac{\Delta T_\mathrm{ice}}{\Delta T_\mathrm{ice} + \Theta} & T_\mathrm{melt} < h < T_\mathrm{melt} + \Delta T_\mathrm{ice} + \Theta \\ h - \Theta & h \ge T_\mathrm{melt} + \Delta T_\mathrm{ice} + \Theta \end{cases}$$
+
+A time step uses this formula at 2 places:
+
+1. **From the markers to the grid.**
+   Each cell centre gets the temperature that belongs to the mean enthalpy of its markers.
+   The mean temperature counts each marker with its heat capacity, and the mean melted fraction counts it with its pore volume.
+2. **From the grid to the markers.**
+   Each marker takes the interpolated change of the temperature and of the melted fraction.
+   Its temperature at the end of the step follows from its enthalpy.
+
+A marker near the front can receive heat of fusion although its own ice is already melted.
+The formula then turns this heat into sensible heat, so nothing is lost.
+
+A cooling limit acts on the enthalpy in step 2.
+The heat of a time step cannot cool a marker below the enthalpy of its coldest cell centre at the end of the step.
+A marker that already has a lower enthalpy does not cool at all.
+The other rock markers of the same cells give the heat that this limit costs.
+Where no other rock marker can give it, the marker keeps the heat.
+The rock then holds more heat than the grid gave it.
+The function that updates the markers returns this amount, but a run does not write it to its output.
+
+The run stops with an error if the limit or the way back to temperatures changes the heat of the rock without a source:
+
+$$\left|H_\mathrm{after} - H_\mathrm{before} - H_\mathrm{limit}\right| > 10^{-10} H_\mathrm{exch} + H_\mathrm{round}, \qquad H = \sum_m w_m (\rho c_p)_m h_m$$
+
+Here $H$ is the heat of all rock markers $m$, and $w_m$ is the weight of a marker.
+In a plane section $w_m = 1$, and $H$ is in $\text{J/m}^3$.
+With `geometry.spherical_metric = true` the weight is $w_m = 2 r_m$, twice the distance $r_m$ of the marker from the centre of the body in m, and $H$ is in $\text{J/m}^2$.
+The value $H_\mathrm{before}$ holds the full change of the thermal solve, before the cooling limit acts on the enthalpy.
+The value $H_\mathrm{after}$ belongs to the temperatures at the end of the step.
+The heat that the limit of the enthalpy left in the markers is $H_\mathrm{limit}$.
+
+The run compares the error with the heat that the step moves, not with the heat that the rock holds:
+
+$$H_\mathrm{exch} = \sum_m w_m (\rho c_p)_m \left|h_m^\mathrm{before} - h_m^\mathrm{start}\right|, \qquad H_\mathrm{round} = \delta T \sum_m w_m (\rho c_p)_m \left(1 + s_m\right)$$
+
+The enthalpy $h_m^\mathrm{start}$ belongs to the temperature of the marker at the start of the step, and $h_m^\mathrm{before}$ holds the change of the solve.
+The second term allows for rounding, with $\delta T = 10^{-11}\;\text{K}$.
+Inside the melting range the factor $s_m = \Theta_m/\Delta T_\mathrm{ice}$ counts the ice that a small change of the temperature melts, and outside it $s_m = 0$.
+
+This limit still hides a small loss.
+In a plane section, a body of 50 km radius covers about 1641 cells on a grid with 65 nodes over 140 km.
+Assume equal heat capacities and a step of 1 K outside the melting range.
+The limit then allows a loss of about $1.8 \times 10^{-7}\;\text{K}$ in 1 cell.
+After $10^5$ such steps the cell can miss 0.02 K.
+The check covers this last part of the step only, not the relaxation of the markers or the way from the markers to the grid.
+
+!!! details "Functions, first step and fixed surface"
+    - `balance_ice_enthalpy_of_nodes!` does step 1 at the end of `interpolate_markers_to_grid!`.
+    - `_give_ice_heat_to_markers!` does step 2 at the end of `diffuse_and_update_markers!`.
+    - Both use `compute_ice_enthalpy_temperature` for $T(h)$.
+    - Cell centres with a fixed temperature (`thermodynamics.surface_temperature = :fixed`) keep it.
+    - In the first step of a run the markers take the temperature and the melted fraction of the grid, not their change.
+      `_first_ice_temperatures` finds their temperature with the porosity at the start of the step, as the solve does.
+    - Runs with `thermodynamics.ice_latent_heat = false` or `porosity.model = :henke2012` skip both steps.
+    - Step 1 weights the markers as the other means of a cell centre, also in a sphere.
+    - In a sphere, the cooling limit in step 2 counts each marker with the weight $w_m = 2 r_m$, as the check of the heat does.
+
+**Known limit.** Water that flows, enters the rock or leaves it takes no heat of fusion along.
+The hydration reaction uses the temperature of the grid, so a marker can take up water while its own ice still melts.
+The [relaxation of the markers](discretization_numerics.md#Subgrid-Thermal-and-Viscoelastic-Stress-Relaxation) toward the grid counts them without $2r$, so it conserves the heat of a plane section only.
+
+The markers of a cell take the heat of the thermal solve only on average.
+The solve gives each cell the heat of its full volume, while the markers in the cell have random places.
+In a closed box of 32 by 32 cells, the heat of all markers differs from the heat of the solve by up to 0.01 % of the exchanged heat in 1 step.
+With hot rock beside frozen rock, or in a sphere, the difference is up to 0.05 %.
+
+A cell at the surface of the body holds rock and sticky air, and step 1 gives both the same temperature.
+A part of the heat of fusion of this rock then warms the air.
+In a body of 50 km radius with 65 nodes, this part is 0.12 % of the heat of the $^{26}$Al decay until 2.5 Myr.
+The comparison run omits the enthalpy balance only in cells with both rock and air.
+With the balance, the mean temperature is about 0.1 K lower at 2.2 Myr and 1.0 K lower at 2.5 Myr.
+In 3 pairs of runs to 2.5 Myr, the peak temperatures differ by up to 0.21 K.
+In 1 pair that runs to 2.77 Myr, the largest difference in mean temperature is 1.62 K.
+With `thermodynamics.surface_temperature = :fixed`, a cell at the surface holds the heat of its rock only.
+The relaxation then moves heat between the markers and the cells with the fixed temperature, and the solve does not count this heat.
+In the plane test with warm rock beside a surface at 170 K, this difference reaches 2.4 % of the exchanged heat in 1 step.
+In a sphere the difference reaches 3.5 %, which also includes the effect of the weights in the relaxation.
+
+**Where this is checked.** `test/test_ice_melting_heat.jl` and [Ice, Hydration & Dehydration](../validation/ice_hydration.md#Melting-front-and-heat-balance-of-rock-with-pore-ice).
+
 ### Temperature-Dependent Pore-Water Viscosity and Thermal Buoyancy
 
 Below 273 K (or below the saline-brine liquidus when `thermodynamics.brine_freezing_active = true`; see [Saline-Brine Freezing-Point Depression](#Saline-Brine-Freezing-Point-Depression-and-Alkaline-Pore-Fluids)), frozen pore ice is assigned a high solid-like viscosity ($10^{12}\;\text{Pa}\cdot\text{s}$) that shuts off Darcy percolation.

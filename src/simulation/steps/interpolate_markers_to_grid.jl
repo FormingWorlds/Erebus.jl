@@ -868,12 +868,72 @@ function interpolate_markers_to_grid!(
 
     # Boundary conditions: the box edges copy tk1 after the fixed-surface override
     apply_fixed_surface_temperature!(state, coords, cfg; rock_sums=rock_sums)
+    balance_ice_enthalpy_of_nodes!(state, coords, cfg, TKSUM, PHISUM, WTPSUM)
     apply_insulating_boundary_conditions!(grids.tk1)
     grids.tk2 .= grids.tk1
     if rock_p_raw !== nothing && rock_halo_p !== nothing
         update_rock_halo_mask!(rock_p_raw, rock_halo_p, markers, coords)
     end
 
+    return nothing
+end
+
+"""
+Give each P node the temperature that belongs to the mean enthalpy of its rock markers.
+
+$(SIGNATURES)
+
+The scatter gives a node the mean temperature of its markers. Where frozen and melted rock meet,
+the melted fraction at this mean is not the mean melted fraction `f` of the pores. The heat of
+fusion of the difference goes into the temperature of the node, `C T + L f(T) = C T_mean + L f`,
+with the heat capacity `C` of the node and the heat of fusion `L` of its pore ice. A node whose
+melted fraction already fits keeps its temperature.
+
+# Arguments
+- `state`: simulation state after the scatter; `grids.tk1` changes in place
+- `coords`: grid coordinates
+- `cfg`: simulation configuration
+- `MELTED`, `PORES`: scratch arrays at P nodes
+- `WTPSUM`: sum of the weights of all markers at P nodes
+
+# Returns
+- `nothing`
+
+# Throws
+- `DomainError`: if the temperature of a rock marker is not positive and finite
+"""
+function balance_ice_enthalpy_of_nodes!(
+    state::SimulationState,
+    coords::GridCoordinates,
+    cfg::SimulationConfig,
+    MELTED::Matrix{Float64},
+    PORES::Matrix{Float64},
+    WTPSUM::Matrix{Float64},
+)::Nothing
+    ice = pore_ice_melting(state.markers, cfg)
+    ice === nothing && return nothing
+    g = state.grids
+    core = state.markers.core
+    fixed = cfg.thermodynamics.surface_temperature === :fixed ? g.fixed_tk : nothing
+    fill!(MELTED, 0.0)
+    fill!(PORES, 0.0)
+    @inbounds for m in 1:length(state.markers)
+        core.tm[m] < 3 || continue
+        i, j, w = p_node_weights(core, m, coords)
+        f = compute_ice_liquid_fraction(core.tkm[m]; ice.range...)
+        interpolate_add_to_grid!(i, j, w, core.phim[m], PORES)
+        interpolate_add_to_grid!(i, j, w, core.phim[m] * f, MELTED)
+    end
+    @inbounds for j in 2:(coords.Nx1 - 1), i in 2:(coords.Ny1 - 1)
+        (PORES[i, j] > 0.0 && !(fixed !== nothing && fixed[i, j])) || continue
+        T = g.tk1[i, j]
+        f = MELTED[i, j] / PORES[i, j]
+        abs(f - compute_ice_liquid_fraction(T; ice.range...)) < 1.0e-12 && continue
+        T_latent = ice.heat * PORES[i, j] / WTPSUM[i, j] / g.RHOCP[i, j]
+        g.tk1[i, j] = compute_ice_enthalpy_temperature(
+            T + T_latent * f, T_latent; ice.range...
+        )
+    end
     return nothing
 end
 

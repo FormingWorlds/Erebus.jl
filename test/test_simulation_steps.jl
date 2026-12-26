@@ -89,6 +89,8 @@ function create_mock_simulation_state(;
         end
     end
     grids = GridArrays(g_args...)
+    grids.tk1 .= tkm_val
+    grids.tk2 .= tkm_val
 
     # Allocate CoreGroup
     if marknum == 0

@@ -402,7 +402,7 @@ def build_regimes_figure(run_dir: Path, res_map: dict, t: dict):
     ax_c.set_xlim(0.0, 395.0)
     ax_c.set_ylim(135.0, 290.0)
     ax_c.set_title("(c) Embryo impact-energy burial", fontsize=9.5, pad=6)
-    style_legend(ax_c, t, loc="upper left", borderaxespad=0.35)
+    style_legend(ax_c, t, loc="upper right", borderaxespad=0.35)
 
     style_axes(fig, (ax_a, ax_b, ax_c), t)
     return fig, (ax_a, ax_b, ax_c)

@@ -53,14 +53,29 @@ CPU threads therefore write directly without locks, producing bitwise-identical 
 
 Near a steep cold boundary or sharp advection front, standard Marker-in-Cell increment interpolation (subtracting interpolated step-start nodal temperatures from step-end nodal temperatures) can repeatedly cool an already cold rock marker below all four of its surrounding cell centers.
 
-To prevent sub-ambient cold drift, rock marker cooling is bounded at two stages during every step.
+To prevent sub-ambient cold drift, rock marker cooling is bounded at two stages.
+The first step of a run has no limit, because the markers take the temperature of the grid there.
 First, subgrid thermal relaxation cannot cool a marker below its own temperature and its four step-start nodes; second, the main grid-increment update cannot cool it below its post-relaxation temperature and the four step-end nodes.
 Any rejected cooling transfers to neighboring rock markers sharing the same cell nodes (unless no eligible rock receiver remains in the cell), while marker heating stays uncapped so internal sources warm parcels freely.
+In rock with pore ice, the second stage limits the enthalpy, which [includes the heat of fusion](hydration_and_hydrothermal.md#Heat-of-Fusion-Between-the-Markers-and-the-Grid).
 
 !!! details "Two-stage floor definitions and 4-pass redistribution"
     In `limit_marker_temperature_increment!`, rock markers (`tm < 3`) enforce $T_\mathrm{floor,start} = \min(T_m^\mathrm{start}, T_\mathrm{nodes}^\mathrm{start})$ during subgrid relaxation and $T_\mathrm{floor,end} = \min(T_m^\mathrm{mid}, T_\mathrm{nodes}^\mathrm{end})$ during grid-increment interpolation, transferring rejected cooling in up to 4 passes weighted by marker heat capacity (and $2r_m$ when `geometry.spherical_metric = true`); sticky-air markers (`tm >= 3`) reset to ambient temperature each step.
+    In rock with pore ice, `_give_ice_heat_to_markers!` uses the same function for the second stage on the enthalpy of the rock and its ice.
+    The relaxation moves sensible heat only, so the ice of a marker keeps its melted fraction $f$ from the start of the step.
+    The enthalpy after the relaxation, as a temperature in K, is then
 
-**Where this is checked.** [Porous Shell](../validation/porous_shell.md) and `test/test_energy_balance.jl`.
+    $$h_m^\mathrm{mid} = T_m^\mathrm{mid} + \Theta_m f(T_m^\mathrm{start})$$
+
+    Here $T_m^\mathrm{mid}$ is the marker temperature after the relaxation and its limit.
+    The warming of the marker by the heat of fusion of all its ice is $\Theta_m$, in K.
+    The floor of the enthalpy at the end of the step is
+
+    $$h_{\mathrm{floor},m} = \min\left(h_m^\mathrm{mid},\ T_\mathrm{min} + \Theta_m f(T_\mathrm{min})\right)$$
+
+    Here $T_\mathrm{min}$ is the lowest of the four step-end node temperatures.
+
+**Where this is checked.** [Porous Shell](../validation/porous_shell.md), [Ice, Hydration & Dehydration](../validation/ice_hydration.md#Melting-front-and-heat-balance-of-rock-with-pore-ice) and `test/test_energy_balance.jl`.
 
 ### Subgrid Thermal and Viscoelastic Stress Relaxation
 
