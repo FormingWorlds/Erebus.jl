@@ -1481,8 +1481,9 @@ using Erebus
         dt_longest_sec = cfg_sd.time.dt_longest * cfg_sd.time.yearlength
         @test isapprox(min(state.dt, dt_longest_sec), state.dt; rtol=1e-12)
 
-        # Verify discrete solid continuity equation on interior cells (3:Ny-1, 3:Nx-1)
+        # Solid continuity on the interior cells, with the compaction rate at the final time step
         g = state.grids
+        betasolid = cfg_sd.poroelasticity.betasolid
         dx_val = coords_actual.dx
         dy_val = coords_actual.dy
         xc = state.accumulators.xcenter
@@ -1496,7 +1497,15 @@ using Erebus
             div_vs =
                 (mE * g.vx[i, j] - mW * g.vx[i, j - 1]) / dx_val +
                 (mS * g.vy[i, j] - mN * g.vy[i - 1, j]) / dy_val
-            rhs_cont = -g.PHI[i, j] * g.APHI[i, j] + g.DMP[i, j]
+            betadrained = Erebus.compute_drained_compressibility(
+                g.BETAPHI[i, j], g.PHI[i, j], betasolid
+            )
+            kbw = Erebus.compute_biot_willis_coefficient(betadrained, betasolid)
+            compaction =
+                (g.pr[i, j] - g.pf[i, j]) / (g.ETAPHI[i, j] * (1.0 - g.PHI[i, j])) +
+                betadrained *
+                (g.pr[i, j] - g.pr0[i, j] - kbw * (g.pf[i, j] - g.pf0[i, j])) / state.dt
+            rhs_cont = g.DMP[i, j] - compaction
             @test isapprox(div_vs, rhs_cont; atol=1.0e-22, rtol=1.0e-10)
         end
     end

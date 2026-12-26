@@ -114,6 +114,8 @@ pass allocates its own arrays.
 - `state.grids.PHI`
 - `state.grids.BETAPHI`
 - `state.markers.core` (constitutive properties: rhototalm, etatotalm, hrtotalm, ktotalm, etc.)
+- With `volatiles.active` and without `magma_degassing.active`: the porosity of markers with
+  melt, their volatiles, and `state.accumulators.water_budget`
 - Under `thermodynamics.surface_temperature = :fixed`:
   - `state.grids.fixed_tk`
   - `state.accumulators.fixed_surface_counts`
@@ -269,11 +271,11 @@ function interpolate_markers_to_grid!(
     Xmin_nitride_m = has_phase ? markers.groups.phase.Xmin_nitride_m : nothing
     Xmin_metal_matrix_m = has_phase ? markers.groups.phase.Xmin_metal_matrix_m : nothing
 
-    has_redox = haskey(markers.groups, :redox)
-    redox_props = has_redox ? markers.groups.redox : nothing
-    deltaIW_m = has_redox ? markers.groups.redox.deltaIW_m : nothing
+    redox_props = get(markers.groups, :redox, nothing)
+    deltaIW_m = redox_props === nothing ? nothing : redox_props.deltaIW_m
     k_hydro_m = hydrothermal_memory(markers, cfg.hydrothermal.active)
 
+    water, gas_m = _start_gas_count(core, cfg)
     if cfg.redox.active && redox_props !== nothing
         _preupdate_marker_redox!(
             redox_props,
@@ -300,13 +302,12 @@ function interpolate_markers_to_grid!(
         cfg.coreformation.percolation_active || cfg.coreformation.settling_active
 
     phi_dry = dry_porosity(markers)
-    use_tiled_p2m = cfg.solver.p2m_mode === :tiled
     use_threading =
         cfg.solver.p2m_mode === :buffered &&
         Threads.nthreads() > 1 &&
         thread_buffers !== nothing
 
-    if use_tiled_p2m
+    if cfg.solver.p2m_mode === :tiled
         ws_p2m = if p2m_workspace !== nothing
             ensure_workspace_compatible(p2m_workspace, coords, marknum, cfg.solver.tile_size)
         else
@@ -355,13 +356,13 @@ function interpolate_markers_to_grid!(
             if Threads.nthreads() > 1
                 Threads.@threads :dynamic for t in tiles
                     _scatter_tiled_p2m_tile!(
-                        t, ws_p2m, state, coords, cfg, interp_tup, hr_rates
+                        t, ws_p2m, state, coords, cfg, interp_tup, hr_rates; gas_m
                     )
                 end
             else
                 for t in tiles
                     _scatter_tiled_p2m_tile!(
-                        t, ws_p2m, state, coords, cfg, interp_tup, hr_rates
+                        t, ws_p2m, state, coords, cfg, interp_tup, hr_rates; gas_m
                     )
                 end
             end
@@ -464,6 +465,7 @@ function interpolate_markers_to_grid!(
                     hydrothermal_cfg=cfg.hydrothermal,
                     k_hydro_m=k_hydro_m,
                     deltaIW_m=deltaIW_m,
+                    gas_m=gas_m,
                     xm=xm,
                     ym=ym,
                     coords=coords,
@@ -700,6 +702,7 @@ function interpolate_markers_to_grid!(
                 hydrothermal_cfg=cfg.hydrothermal,
                 k_hydro_m=k_hydro_m,
                 deltaIW_m=deltaIW_m,
+                gas_m=gas_m,
                 xm=xm,
                 ym=ym,
                 coords=coords,
@@ -784,9 +787,8 @@ function interpolate_markers_to_grid!(
         end
     end
 
-    if cfg.volatiles.active && !cfg.magma_degassing.active
-        copyto!(core.phinewm, core.phim)
-    end
+    # Gas from the melt of a marker went to its pores
+    _count_hot_rock_gas!(acc, core, cfg, water, gas_m)
 
     # Normalize basic node properties
     compute_basic_node_properties!(
@@ -1222,6 +1224,7 @@ $(SIGNATURES)
 - `cfg`: `SimulationConfig`
 - `interp_arrays`: 34-tuple of master grid accumulation arrays
 - `hr_rates`: tuple of precomputed radiogenic heating rates [W/kg]
+- `gas_m`: output, gas volume per volume of the solid of each marker [-], or `nothing`
 
 # Returns
 - `Nothing`
@@ -1233,7 +1236,8 @@ function _scatter_tiled_p2m_tile!(
     coords::GridCoordinates,
     cfg::SimulationConfig,
     interp_arrays::NTuple{34,Matrix{Float64}},
-    hr_rates::HR,
+    hr_rates::HR;
+    gas_m::Union{Nothing,Vector{Float64}}=nothing,
 )::Nothing where {G,HR<:Tuple}
     lo = @inbounds ws.tile_offsets[t]
     hi = @inbounds ws.tile_offsets[t + 1] - 1
@@ -1440,6 +1444,7 @@ function _scatter_tiled_p2m_tile!(
             hydrothermal_cfg=cfg.hydrothermal,
             k_hydro_m=k_hydro_m,
             deltaIW_m=deltaIW_m,
+            gas_m=gas_m,
             xm=xm,
             ym=ym,
             coords=coords,

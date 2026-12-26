@@ -458,14 +458,17 @@ using Test
             xcenter=50_000.0, ycenter=50_000.0, rplanet=38_000.0, dx_val=coords.dx, dy_val=coords.dy,
             Nx_val=Nx, Ny_val=Ny, dr_min=0.5*coords.dx, spherical_metric=true, w3d_m=w3d,
         )
-        h = hash((reinterpret(UInt64, DMP), reinterpret(UInt64, DQPF), reinterpret(UInt64, XW), reinterpret(UInt64, Xfe_bulk), reinterpret(UInt64, Xfe_H), reinterpret(UInt64, C_sp)))
-        println(string(h, base=16))
+        for a in (DMP, DQPF, DHP, C_rxn, XW, phinew, Xfe_bulk, Xfe_H, C_sp)
+            println(join(string.(reinterpret(UInt64, vec(a)); base=16), ' '))
+        end
         """
         julia_bin = Base.julia_cmd().exec[1]
-        out_t1 = strip(read(`$julia_bin --project=$repo_root -t 1 -e $script_det`, String))
-        out_t4 = strip(read(`$julia_bin --project=$repo_root -t 4 -e $script_det`, String))
-        @test !isempty(out_t1)
-        @test out_t1 == out_t4
+        # Bits of every value of the 9 arrays
+        bits(n) =
+            split(read(`$julia_bin --project=$repo_root -t $n -e $script_det`, String))
+        bits_t1, bits_t4 = bits(1), bits(4)
+        @test length(bits_t1) == length(bits_t4) == 4 * 14^2 + 5 * 48^2
+        @test count(bits_t1 .!= bits_t4) == 0
 
         # In-process parent execution of threaded metal and silicate-melt marker redistribution
         Ny_r, Nx_r = coords_r.Ny, coords_r.Nx

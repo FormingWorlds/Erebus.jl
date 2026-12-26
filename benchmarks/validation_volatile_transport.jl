@@ -3582,21 +3582,18 @@ function run_hydrous_venting_case_2d(
     V_D = M_D_HYD / RHO_SIL_REF
     V_W = (M_D_HYD + M_H2O_REF) / RHO_W_HYD
 
-    function _water_3d(st_h::SimulationState, c_h::GridCoordinates)
-        mk = st_h.markers
-        core = mk.core
-        Am = Erebus.marker_area(c_h)
+    # A marker keeps its amount of rock, so its water follows from the composition and porosity
+    function _water_3d(st_h::SimulationState)
+        core = st_h.markers.core
         m_bnd = 0.0
         m_por = 0.0
-        @inbounds for m in 1:length(mk)
+        @inbounds for m in 1:length(st_h.markers)
             core.tm[m] < 3 || continue
-            w = Am * core.w3d_m[m]
             ph = core.phim[m]
             xw = clamp(core.XWsolidm[m], 0.0, 1.0)
             v_mol = (1.0 - xw) * V_D + xw * V_W
-            n_mol = ((1.0 - ph) * w) / v_mol
-            m_bnd += n_mol * xw * M_H2O_REF
-            m_por += RHO_FLUID_HYD * ph * w
+            m_bnd += core.n_rock_m[m] * xw * M_H2O_REF
+            m_por += RHO_FLUID_HYD * core.n_rock_m[m] * v_mol * ph / (1.0 - ph)
         end
         m_atm = st_h.accumulators.M_atm_total
         m_esc = st_h.accumulators.M_escaped_total
@@ -3612,7 +3609,7 @@ function run_hydrous_venting_case_2d(
     w0, coords = mktempdir() do d0
         st0, c0, _, tel0, _ = Erebus.init_simulation(cfg; output_path=d0)
         tel0 !== nothing && close(tel0)
-        return _water_3d(st0, c0), c0
+        return _water_3d(st0), c0
     end
 
     st, _ = mktempdir() do d
@@ -3625,7 +3622,7 @@ function run_hydrous_venting_case_2d(
             "Hydrous 2-D run finished at $(t_fin_yr) yr outside [$(cfg.time.endtime), $(cfg.time.endtime + cfg.time.dt_longest)] yr (step $(st.timestep)/$(cfg.time.n_steps))",
         )
     end
-    w1 = _water_3d(st, coords)
+    w1 = _water_3d(st)
     water_drift = abs(w1.total - w0.total) / w0.total
 
     Nx = cfg.grid.Nx
@@ -3650,6 +3647,7 @@ function run_hydrous_venting_case_2d(
         f_water_retained=f_ret,
         f_water_retained_ref=ref_1d.f_water_retained,
         M_vent_esc=w1.out,
+        M_rock_loss=w0.retained - w1.retained,
         water_drift,
         energy_lse_residual=energy_res,
         ref_1d,

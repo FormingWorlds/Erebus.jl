@@ -2017,6 +2017,13 @@ _mean(x) = sum(x) / length(x)
                 fill!(st_p.markers.core.tkm, 765.0)
                 fill!(st_p.markers.core.XWsolidm0, 0.998)
                 fill!(st_p.markers.core.XWsolidm, 0.998)
+                Erebus.fill_rock_amounts!(
+                    st_p.markers.core,
+                    crd_p;
+                    spherical_flow=false,
+                    xcenter=8.0e3,
+                    ycenter=8.0e3,
+                )
                 st_p.timesum = 0.5e6 * yr_s
                 st_p.dt = 40_000.0 * yr_s
                 Erebus.prepare_step_ambient!(st_p, crd_p, cfg_p, ws_p)

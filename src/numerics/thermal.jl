@@ -855,6 +855,26 @@ end
 end
 
 """
+Pore volume that the vents of a cell can take in 1 step, per cell volume.
+
+$(SIGNATURES)
+
+# Arguments
+- `PHI`: porosity at the P nodes [-]
+- `vent_pores`: pore volume above `phimin` that the rock in the cell holds, per cell volume [-],
+  or `nothing`
+- `phimin`: smallest porosity [-]
+- `i`, `j`: P node
+
+# Returns
+- `Float64`: pore volume per cell volume [-], at least 0
+"""
+@inline function _vent_pore_limit(PHI, vent_pores, phimin::Float64, i::Int, j::Int)::Float64
+    open = max(0.0, PHI[i, j] - phimin)
+    return vent_pores === nothing ? open : min(open, vent_pores[i, j])
+end
+
+"""
     apply_venting_surface_boundary!(
         L, R, tk, coords, rplanet, xcenter, ycenter, P_amb;
         k_vent=1.0e-11, conductance_factor=1.0, mode=:darcy_sink,
@@ -863,7 +883,7 @@ end
         kappa_frac=1.0e3, gamma_frac=1.0, k_frac_max=1.0e-9, ramp_width=0.0,
         pr=nothing, pf=nothing, TEN=nothing, PHI=nothing, phimin=1.0e-4, dt=1.0e10,
         eta_fluid_surf=1.0e-3, L_sub=2.83e6, Kcont=1.0e20, S_vent_out=nothing,
-        spherical_flow=false
+        spherical_flow=false, pf_solved=nothing
     )
 
 Apply permeable venting sink boundary condition at rock-air interface faces (`r = rplanet`).
@@ -877,10 +897,17 @@ If `ice_sealing === true`, sub-freezing rock faces (`T_surf < t_freeze`) experie
 pore ice permeability sealing during unbreached porous flow (`:darcy_sink` mode).
 When overpressure breaches the lid (`Peff <= -sigma_t` and `hydrofracture === true` or
 `mode === :hydrofracture_gated`), enhanced hydrofracture permeability opens.
-Only outward venting is permitted (`pf > P_vent`), and venting is fluid-limited (`phi > phimin`).
+Only outward venting is permitted (`pf > P_vent`), and venting is fluid-limited: a cell gives at
+most the pore volume above `phimin` in a step, and at most `vent_pores` where it is given, the
+part of the cell volume [-] that the pores of its rock hold above `phimin`.
 With `spherical_flow = true` the conductance of each face is multiplied by the face multiplier
 `mF` of the rock cell (`flow_metric_face_weights`), as the other faces of its continuity row;
 it throws an `ArgumentError` for a non-finite `xcenter` or `ycenter`.
+
+`pf` decides which faces are open and sets their conductance `C`. The rate `S_vent_out` also
+takes it, `C (pf - P_vent)`, unless `pf_solved` is given: then `S_vent_out` is
+`C (pf_solved - P_vent)`, the sink of a continuity row that was assembled with `pf` and solved
+to `pf_solved`. It is negative where `pf_solved` fell below `P_vent`.
 """
 function apply_venting_surface_boundary!(
     L,
@@ -916,6 +943,8 @@ function apply_venting_surface_boundary!(
     S_vent_out::Union{AbstractMatrix{Float64},Nothing}=nothing,
     dof_stride::Int=6,
     spherical_flow::Bool=false,
+    pf_solved::Union{AbstractMatrix{Float64},Nothing}=nothing,
+    vent_pores::Union{AbstractMatrix{Float64},Nothing}=nothing,
 )
     spherical_flow &&
         !(isfinite(xcenter) && isfinite(ycenter)) &&
@@ -999,8 +1028,9 @@ function apply_venting_surface_boundary!(
                 # Fluid-availability limit: no venting from dry rock
                 phi_avail = 1.0
                 if PHI !== nothing
-                    phi_rock = PHI[i_rock, j_rock]
-                    phi_avail = max(0.0, phi_rock - phimin_val)
+                    phi_avail = _vent_pore_limit(
+                        PHI, vent_pores, phimin_val, i_rock, j_rock
+                    )
                     if phi_avail <= 0.0
                         is_open = false
                     end
@@ -1097,8 +1127,9 @@ function apply_venting_surface_boundary!(
                 # Fluid-availability limit: no venting from dry rock
                 phi_avail = 1.0
                 if PHI !== nothing
-                    phi_rock = PHI[i_rock, j_rock]
-                    phi_avail = max(0.0, phi_rock - phimin_val)
+                    phi_avail = _vent_pore_limit(
+                        PHI, vent_pores, phimin_val, i_rock, j_rock
+                    )
                     if phi_avail <= 0.0
                         is_open = false
                     end
@@ -1148,14 +1179,18 @@ function apply_venting_surface_boundary!(
         tot_darcy = S_darcy_tot[i_rock, j_rock]
         theta = 1.0
         if PHI !== nothing
-            phi_avail = max(0.0, PHI[i_rock, j_rock] - phimin_val)
+            phi_avail = _vent_pore_limit(PHI, vent_pores, phimin_val, i_rock, j_rock)
             S_max = phi_avail / dt_val
             if tot_darcy > S_max && tot_darcy > 0.0
                 theta = S_max / tot_darcy
             end
         end
         C_face_eff = theta * C_face
-        S_vent_actual = theta * max(0.0, S_darcy)
+        S_vent_actual = if pf_solved === nothing
+            theta * max(0.0, S_darcy)
+        else
+            C_face_eff * (pf_solved[i_rock, j_rock] - P_vent)
+        end
 
         if L !== nothing && R !== nothing
             _add_lse!(L, kcont_val * C_face_eff, kpf, kpf)

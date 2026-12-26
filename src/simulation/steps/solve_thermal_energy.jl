@@ -66,6 +66,24 @@ function _restore_segregation_step_start!(
 end
 
 """
+Whether the melt segregation lets the gas that leaves the silicate melt into the pores.
+
+$(SIGNATURES)
+
+# Arguments
+- `cfg`: simulation configuration
+
+# Returns
+- `Bool`: `true` with magma transport, exsolution and volatiles, and without magma degassing
+"""
+function _melt_gas_enters_pores(cfg::SimulationConfig)::Bool
+    return cfg.magma_transport.active &&
+           cfg.magma_transport.exsolution_active &&
+           cfg.volatiles.active &&
+           !cfg.magma_degassing.active
+end
+
+"""
 Restore step-start magma segregation and volatile arrays and apply silicate melt segregation.
 
 $(SIGNATURES)
@@ -100,13 +118,12 @@ function _run_magma_segregation_step!(
     core = state.markers.core
     _sync_step_start_vec!(core.Fm, ws.Fm_step_start)
 
-    exsolve_vols =
-        cfg.magma_transport.exsolution_active &&
-        cfg.volatiles.active &&
-        !cfg.magma_degassing.active
-
-    (exsolve_vols && !cfg.reaction.active) &&
+    exsolve_vols = _melt_gas_enters_pores(cfg)
+    if exsolve_vols && cfg.reaction.active
+        _sync_step_start_vec!(ws.phim_step_start, core.phinewm)
+    elseif exsolve_vols
         _sync_step_start_vec!(core.phim, ws.phim_step_start)
+    end
 
     has_vols = haskey(state.markers.groups, :volatiles)
     F_extract_m = nothing
@@ -126,6 +143,7 @@ function _run_magma_segregation_step!(
     Xfe_bulk_seg =
         haskey(state.markers.groups, :metal) ? state.markers.groups.metal.Xfe_bulk : nothing
 
+    gas_m = exsolve_vols ? zeros(length(core.tm)) : nothing
     apply_silicate_melt_segregation!(
         core.xm,
         core.ym,
@@ -174,7 +192,13 @@ function _run_magma_segregation_step!(
         w3d_m=core.w3d_m,
         workspace=ws.magma_segregation,
         spherical_flow=cfg.geometry.spherical_flow,
+        gas_m=gas_m,
     )
+    if exsolve_vols
+        acc = state.accumulators
+        gas = gas_water_mass(core, core.XWsolidm, gas_m)
+        acc.water_budget = (; acc.water_budget..., melt_gas=gas)
+    end
 
     if exsolve_vols && !cfg.reaction.active
         copyto!(core.phinewm, core.phim)

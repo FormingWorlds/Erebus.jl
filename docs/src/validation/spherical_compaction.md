@@ -191,10 +191,9 @@ Each condition is a test assertion, so a change of the set-up that breaks one fa
     - Fluid volume: the vented fluid volume rate equals the volume rate that the compaction squeezes out, within a relative $10^{-8}$.
       The vent removes at most the fluid that a cell holds in one time step, $(\phi - \phi_\mathrm{min}) / \Delta t$ per unit volume and time, with the lower porosity bound $\phi_\mathrm{min}$.
       The assembly of the fluid row checks this cap with the fluid pressure before the solve, $P_\mathrm{amb} + P_{e,R}$, and scales the vent conductance of a capped cell down.
-      After the solve the code recomputes the vent rate `S_vent_grid` from the solved fluid pressure, which lies close to $P_\mathrm{amb}$, and there the cap does not act.
-      With a time step of $10^{-2}$ yr the cap acts on every vent cell in the assembly.
-      The solved fluid row still vents the compaction rate, but `S_vent_grid` is no longer the rate of the solve: at `Nx = 33` it exceeds the compaction rate by a factor of 114.2 for the sphere and 108.9 for the disk.
-      The test checks for both settings that the closure then fails and checks these factors.
+      The vent rate `S_vent_grid` takes this scaled conductance and the solved fluid pressure, so it is the rate of the solved fluid row.
+      With a time step of $10^{-2}$ yr the cap acts on every vent cell, and the largest difference between the fluid pressure of a vent cell and $P_\mathrm{vent}$ is more than 50 times larger than without the cap.
+      The vented volume rate then still equals the compaction volume rate within a relative $10^{-8}$.
 
 ## What this case does not test
 

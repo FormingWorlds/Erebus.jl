@@ -8,16 +8,16 @@ $(SIGNATURES)
 function update_pyrolysis!(
     state::SimulationState, coords::GridCoordinates, cfg::SimulationConfig
 )::Union{Nothing,Matrix{Float64}}
-    hcnspo_props = get(state.markers.groups, :hcnspo, nothing)
+    groups = state.markers.groups
+    hcnspo_props = get(groups, :hcnspo, nothing)
     if !cfg.refractory.active || !cfg.refractory.kinetics_active || hcnspo_props === nothing
         return nothing
     end
     core = state.markers.core
-    metal = get(state.markers.groups, :metal, nothing)
-    redox_props = get(state.markers.groups, :redox, nothing)
-    vols = get(state.markers.groups, :volatiles, nothing)
+    metal, redox_props, vols = get.(Ref(groups), (:metal, :redox, :volatiles), nothing)
     dhp_p = zeros(Float64, coords.Ny1, coords.Nx1)
     phim_target = cfg.reaction.active ? core.phinewm : core.phim
+    water, gas_m = rock_water_mass(core, core.XWsolidm0, core.phim), zeros(length(core.tm))
     update_marker_pyrolysis!(
         core.tkm,
         state.dt,
@@ -28,6 +28,7 @@ function update_pyrolysis!(
         cfg.refractory;
         tm=core.tm,
         rhosolidm=cfg.materials.rhosolidm,
+        phimax=cfg.poroelasticity.phimax,
         xm=core.xm,
         ym=core.ym,
         coords=coords,
@@ -42,8 +43,11 @@ function update_pyrolysis!(
         XNm=(vols !== nothing ? vols.XNm : nothing),
         XSm=(vols !== nothing ? vols.XSm : nothing),
         X_graphite_m=(vols !== nothing ? vols.X_graphite_m : nothing),
+        gas_m=gas_m,
     )
     copyto!(cfg.reaction.active ? core.phim : core.phinewm, phim_target)
+    gas = gas_water_mass(core, core.XWsolidm0, gas_m)
+    _count_new_water!(state.accumulators, core, water, gas, "gas from organic matter")
     state.grids.DHP .+= dhp_p
     return dhp_p
 end

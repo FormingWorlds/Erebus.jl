@@ -863,6 +863,7 @@ function update_marker_pyrolysis!(
     XNm::Union{Nothing,AbstractVector{Float64}}=nothing,
     XSm::Union{Nothing,AbstractVector{Float64}}=nothing,
     X_graphite_m::Union{Nothing,AbstractVector{Float64}}=nothing,
+    gas_m::Union{Nothing,AbstractVector{Float64}}=nothing,
 )
     marknum = length(tkm)
     Xfe_bulk !== nothing &&
@@ -1008,8 +1009,10 @@ function update_marker_pyrolysis!(
         if XH2Om === nothing
             dw_gas = (d_c_gas + d_n_gas + d_h_gas) * scale
             if dw_gas > 0.0
-                dphi = dw_gas * (rho_s / rho_f)
-                phim[m] = min(phi_max_val, phim[m] + dphi)
+                gas = min(dw_gas * (rho_s / rho_f), gas_capacity(phim[m], phi_max_val))
+                # Pores above the limit take no gas and keep their water
+                gas > 0.0 && (phim[m] = min(phi_max_val, porosity_with_gas(phim[m], gas)))
+                gas_m === nothing || (gas_m[m] = gas)
             end
         end
 

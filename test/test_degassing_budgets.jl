@@ -132,6 +132,7 @@ function create_test_degas_state(;
         fill(1000.0, marknum),
         fill(3e-5, marknum),
         fill(2e-4, marknum),
+        fill(1.0e12, marknum),
     )
 
     xh2o_vec = [XH2O_vals[min(i, length(XH2O_vals))] for i in 1:marknum]
@@ -175,6 +176,7 @@ function create_test_degas_state(;
         nothing,
         Erebus.zero_fixed_surface_counts(),
         0,
+        Erebus.zero_water_budget(),
     )
 
     state = SimulationState(

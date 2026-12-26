@@ -6,9 +6,9 @@
 id = "ice_hydration_suite"
 title = "Ice, Hydration, and Dehydration Suite Validation"
 page = "validation/ice_hydration.md"
-src_commit = "1fc3ad4295db79c5dfc6dce07223aeea452ca1f9"
-timestamp_utc = "2026-12-01T13:35:35Z"
-julia_version = "1.12.7"
+src_commit = "9f6adcd21734ed8fa6dad1e8c11fe28234eadee6"
+timestamp_utc = "2026-12-23T18:46:43Z"
+julia_version = "1.12.5"
 config_sha256 = "2815445cb7788f21c376f707b89f59ac3a278c57ff72a37a6c5208d838e114ee"
 reference_type = "1d_fv"
 reference_citation = "One-dimensional spherical finite-volume hydrous planetesimal reference for grid convergence (Nx = 129) and water-limited pseudo-Arrhenius hydration kinetics (Nx = 65 and 129) in benchmarks/validation_ice_hydration.jl"
@@ -42,7 +42,7 @@ id = "centre_tfinal_nx129"
 case = "hydrous_r50_t1.15_phi0.35"
 description = "Median final temperature of rock markers in the centre bin against the 1-D reference (Nx=129)"
 nx = 129
-value = 8.7506104423648117e+02
+value = 8.7511227670135997e+02
 reference = 8.7445633909550418e+02
 atol = 4.0000000000000000e+00
 rtol = 0.0000000000000000e+00
@@ -55,7 +55,7 @@ id = "tc_rel_l2_nx129"
 case = "hydrous_r50_t1.15_phi0.35"
 description = "Relative L2 error of the telemetry peak temperature rise above 170 K over all steps (Nx=129)"
 nx = 129
-value = 3.5751666957014101e-02
+value = 3.5757965381346242e-02
 reference = 0.0000000000000000e+00
 atol = 4.4999999999999998e-02
 rtol = 0.0000000000000000e+00
@@ -120,7 +120,7 @@ id = "water_inventory_drift_nx129"
 case = "hydrous_r50_t1.15_phi0.35"
 description = "Relative stoichiometric 3-D H2O inventory drift under constant marker mass (Nx=129)"
 nx = 129
-value = 1.0575431803436690e-04
+value = 2.9381020285380900e-06
 reference = 0.0000000000000000e+00
 atol = 2.5000000000000001e-04
 rtol = 0.0000000000000000e+00
@@ -133,7 +133,7 @@ id = "arr_centre_tfinal_nx65"
 case = "arrhenius_r50_t1.35_phi0.20"
 description = "Median final centre temperature of the water-limited pseudo-Arrhenius kinetic case against 1-D (Nx=65)"
 nx = 65
-value = 9.2216087367541240e+02
+value = 9.2221509248753659e+02
 reference = 9.2155226734591486e+02
 atol = 6.0000000000000000e+00
 rtol = 0.0000000000000000e+00
@@ -146,7 +146,7 @@ id = "arr_tc_rel_l2_nx65"
 case = "arrhenius_r50_t1.35_phi0.20"
 description = "Relative L2 error of telemetry peak temperature rise on the water-limited kinetic case (Nx=65)"
 nx = 65
-value = 2.2912723353612673e-02
+value = 2.2914035862103426e-02
 reference = 0.0000000000000000e+00
 atol = 3.5000000000000003e-02
 rtol = 0.0000000000000000e+00
@@ -172,7 +172,7 @@ id = "arr_water_inventory_drift_nx65"
 case = "arrhenius_r50_t1.35_phi0.20"
 description = "Relative stoichiometric 3-D H2O drift on the water-limited pseudo-Arrhenius kinetic case (Nx=65)"
 nx = 65
-value = 1.8949061833201878e-04
+value = 4.2768917209768095e-06
 reference = 0.0000000000000000e+00
 atol = 2.5000000000000001e-04
 rtol = 0.0000000000000000e+00
@@ -185,7 +185,7 @@ id = "arr_centre_tfinal_nx129"
 case = "arrhenius_r50_t1.35_phi0.20"
 description = "Median final centre temperature of the water-limited pseudo-Arrhenius kinetic case against 1-D (Nx=129)"
 nx = 129
-value = 9.2180298971383615e+02
+value = 9.2186454615375487e+02
 reference = 9.2155226743837375e+02
 atol = 4.0000000000000000e+00
 rtol = 0.0000000000000000e+00
@@ -198,7 +198,7 @@ id = "arr_tc_rel_l2_nx129"
 case = "arrhenius_r50_t1.35_phi0.20"
 description = "Relative L2 error of telemetry peak temperature rise on the water-limited kinetic case (Nx=129)"
 nx = 129
-value = 1.1532763463517499e-04
+value = 1.6095148974076817e-04
 reference = 0.0000000000000000e+00
 atol = 5.0000000000000001e-03
 rtol = 0.0000000000000000e+00
@@ -224,7 +224,7 @@ id = "arr_water_inventory_drift_nx129"
 case = "arrhenius_r50_t1.35_phi0.20"
 description = "Relative stoichiometric 3-D H2O drift on the water-limited pseudo-Arrhenius kinetic case (Nx=129)"
 nx = 129
-value = 1.8004703163948955e-04
+value = 5.1265054524973835e-06
 reference = 0.0000000000000000e+00
 atol = 2.5000000000000001e-04
 rtol = 0.0000000000000000e+00

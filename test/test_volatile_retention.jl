@@ -816,7 +816,6 @@ using TOML
         XH2Om_vent = [0.0]
         DT = zeros(coords.Ny, coords.Nx)
         tk2 = fill(1500.0, coords.Ny, coords.Nx)
-        APHI = zeros(coords.Ny, coords.Nx)
         S_vent = fill(1.0e-5, coords.Ny, coords.Nx)
         ret_cfg = RetentionConfig(
             active=true,
@@ -833,7 +832,6 @@ using TOML
             phim,
             DT,
             tk2,
-            APHI,
             dt,
             1,
             marknum;
@@ -913,7 +911,6 @@ using TOML
         dt = 1.0e5
         DT = zeros(coords.Ny, coords.Nx)
         tk2 = fill(1500.0, coords.Ny, coords.Nx)
-        APHI = zeros(coords.Ny, coords.Nx)
         S_vent = fill(1.0e-5, coords.Ny, coords.Nx)
         ret_cfg = RetentionConfig(
             active=true,
@@ -940,7 +937,6 @@ using TOML
             phim_a,
             DT,
             tk2,
-            APHI,
             dt,
             1,
             101;
@@ -973,7 +969,6 @@ using TOML
             phim_b,
             DT,
             tk2,
-            APHI,
             dt,
             1,
             201;
