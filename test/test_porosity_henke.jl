@@ -3680,18 +3680,18 @@ end
             Xfem=xfem,
             hrmetalm=hrm,
             ksolidm_val=ks,
-            k_metal_val=40.0,
+            k_metal_val=30.0,
             rho_metal_solid_val=5700.0,
             rhocp_metal_val=4.0e6,
             phi_dry=[0.50],
         )
-        # Direct checks on registered compact grain density (3780) and conductivity (5.3387)
+        # Direct checks on registered compact grain density (3780) and conductivity (5.0359)
         @test isapprox(
             Erebus.metal_blended_density(3300.0, 5700.0, 0.20), 3780.0; rtol=1e-12
         )
-        k_grain = 5.3386971231913165
+        k_grain = 5.035878613317011
         @test isapprox(
-            Erebus.metal_blended_conductivity(3.0, 40.0, 0.20), k_grain; rtol=1e-12
+            Erebus.metal_blended_conductivity(3.0, 30.0, 0.20), k_grain; rtol=1e-12
         )
         @test isapprox(rho[1], 1890.0; rtol=1e-12)
         err_rho_unscaled = abs(rho[1] - 2460.0)
@@ -3702,7 +3702,8 @@ end
         @test !isapprox(rhocp[1], 2.12e6; rtol=0.05)
         k_expected_por = Erebus.k_porous(k_grain, 0.50)
         @test isapprox(k[1], k_expected_por; rtol=1e-12)
-        @test isapprox(k[1], 0.0805376632699278; rtol=1e-11)
+        @test isapprox(k[1], 0.0760; atol=5e-5)
+        @test isapprox(k[1], 0.07596945222191473; rtol=1e-11)
         @test 0.05 < k[1] < 0.50
         @test iszero(xfem[1])
         @test isapprox(hr[1], 1.2e-6; rtol=1e-12)

@@ -1102,12 +1102,12 @@ test_name = "test_porosity_henke.jl"
 
 [[entry]]
 page = "explanations/porosity_sintering.md"
-number = "5.34"
+number = "5.04"
 test_name = "test_rock_metal.jl"
 
 [[entry]]
 page = "explanations/porosity_sintering.md"
-number = "0.0805"
+number = "0.0760"
 test_name = "test_porosity_henke.jl"
 
 [[entry]]
@@ -1237,17 +1237,17 @@ test_name = "test_validation_core_formation.jl"
 
 [[entry]]
 page = "validation/core_formation.md"
-number = "5.34"
+number = "5.04"
 test_name = "test_validation_core_formation.jl"
 
 [[entry]]
 page = "validation/core_formation.md"
-number = "21.82"
+number = "16.98"
 test_name = "test_validation_core_formation.jl"
 
 [[entry]]
 page = "validation/core_formation.md"
-number = "3.59"
+number = "3.54"
 test_name = "test_validation_core_formation.jl"
 
 [[entry]]

@@ -134,7 +134,7 @@ const T_SOL_SIL = 1400.0
 const T_LIQ_SIL = 1800.0
 const L_MELT_SIL = 4.0e5
 const K_ROCK_REF = 3.0
-const K_METAL_COND = 40.0
+const K_METAL_COND = 30.0
 const RHOCP_SIL_REF = 3.3e6
 const RHOCP_METAL_REF = 4.0e6
 

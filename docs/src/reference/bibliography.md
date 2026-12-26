@@ -726,6 +726,10 @@ The mathematical foundations, constitutive formulations, and numerical technique
   [https://doi.org/10.1051/0004-6361/201527687](https://doi.org/10.1051/0004-6361/201527687)  
   *Numerical conductivity of random mixtures of minerals, metal and pores, the bounds of Hashin and Shtrikman, and the rule of Bruggeman that follows the numerical results.*
 
+- **Ho, C. Y., Ackerman, M. W., Wu, K. Y., Oh, S. G., & Havill, T. N. (1978)**. Thermal conductivity of ten selected binary alloy systems. *Journal of Physical and Chemical Reference Data*, 7(3), 959-1178.  
+  [https://doi.org/10.1063/1.555583](https://doi.org/10.1063/1.555583)  
+  *Tables of the conductivity of iron with nickel against temperature, the source of the curve in Gail and Trieloff (2018).*
+
 - **Kakar, A. K., & Chaklader, A. C. D. (1967)**. Deformation theory of hot-pressing. *Journal of Applied Physics*, 38(8), 3223-3230.  
   [https://doi.org/10.1063/1.1710093](https://doi.org/10.1063/1.1710093)  
   *Deformation theory of hot pressing; its contact geometry (a cap cut off each grain at each contact) is the basis of Eqs. 34 to 37 of Henke et al. (2012).*

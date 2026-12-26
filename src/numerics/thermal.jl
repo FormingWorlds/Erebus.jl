@@ -639,7 +639,7 @@ end
         KX, KY, tk, coords, rplanet, xcenter, ycenter, T_amb;
         emissivity=0.9, sigma_sb=5.670374419e-8, k_rock=nothing,
         marker_property_mode=1, phi=0.0, kfluid=50.0, tau_LW=0.0,
-        phi_dry_surface=nothing, phi_fe=0.0, k_metal=40.0
+        phi_dry_surface=nothing, phi_fe=0.0, k_metal=30.0
     )
 
 Apply linearized Stefan-Boltzmann radiative cooling at planetesimal-sticky air
@@ -676,7 +676,7 @@ scalar `k_rock` when specified.
 - `phi_dry_surface`: Dry porosity of the surface rock for `porosity.model = :henke2012`;
   `k_bulk = k_porous(k_grain, phi_dry_surface)` (default: `nothing`, not used)
 - `phi_fe`: Share of metal in the solid of the surface rock [-] (default: 0.0)
-- `k_metal`: Metallic thermal conductivity [W/(m K)] (default: 40.0)
+- `k_metal`: Metallic thermal conductivity [W/(m K)] (default: 30.0)
 
 # Returns
 - `nothing`
@@ -703,7 +703,7 @@ function apply_radiative_surface_boundary!(
     tau_LW::Real=0.0,
     phi_dry_surface::Union{Nothing,Real}=nothing,
     phi_fe::Real=0.0,
-    k_metal::Real=40.0,
+    k_metal::Real=30.0,
 )
     (isfinite(phi_fe) && 0.0 <= phi_fe <= 1.0) || throw(
         DomainError(

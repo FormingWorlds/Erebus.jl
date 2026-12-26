@@ -1756,7 +1756,7 @@ function compute_marker_properties!(
     rho_metal_val::Real=5450.0,
     rho_metal_solid_val::Real=5700.0,
     L_metal_val::Real=2.7e5,
-    k_metal_val::Real=40.0,
+    k_metal_val::Real=30.0,
     rhocp_metal_val::Real=4.0e6,
     volatiles_active::Bool=false,
     volatiles_cfg::Union{Nothing,VolatilesConfig}=nothing,

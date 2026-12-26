@@ -1188,7 +1188,7 @@ Base.@kwdef struct CoreFormationConfig
     rho_metal_solid::Float64 = 5700.0
     L_metal::Float64 = 2.7e5
     eta_metal::Float64 = 1.0e-2
-    k_metal::Float64 = 40.0
+    k_metal::Float64 = 30.0
     rhocp_metal::Float64 = 4.0e6
     Xfe_bulk::Float64 = 0.20
     phi_pack::Float64 = 0.65

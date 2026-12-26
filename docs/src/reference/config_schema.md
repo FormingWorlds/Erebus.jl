@@ -529,7 +529,7 @@ Parameters controlling iron core formation, porous metal percolation, Stokes dro
 | `metal_density_mode` | `Symbol` | `:sanloup2000` | - | Liquid metal density equation of state (`:sanloup2000`, `:morard2014`, `:constant`) | valid symbol |
 | `L_metal` | `Float64` | `2.7e5` | J/kg | Latent heat of melting for Fe-FeS eutectic mixture | $\ge 0$ |
 | `eta_metal` | `Float64` | `1.0e-2` | Pa s | Dynamic viscosity of liquid metal phase | $> 0$ |
-| `k_metal` | `Float64` | `40.0` | W/(m K) | Thermal conductivity of the metal, a constant; the rock mixes it with the silicate by the rule of Bruggeman | $> 0$ |
+| `k_metal` | `Float64` | `30.0` | W/(m K) | Thermal conductivity of the metal, a constant; the rock mixes it with the silicate by the rule of Bruggeman | $> 0$ |
 | `rhocp_metal` | `Float64` | `4.0e6` | $\text{J/(m}^3\text{ K)}$ | Volumetric heat capacity of metallic phase | $> 0$ |
 | `Xfe_bulk` | `Float64` | `0.20` | - | Metal share of the rock at the start: volume of metal over the volume of metal and dry silicate, without pores and bound water (`0.20` is 30 % of the weight of the dry solid); also sets the radionuclide concentrations per phase | $\in [0, \phi_{\text{pack}}]$ |
 | `phi_pack` | `Float64` | `0.65` | - | Maximum packing fraction of segregated core metal | $\in (0, 1]$ |

@@ -41,11 +41,12 @@ end
         )
 
         # Documented conductivity and enthalpy-scaling constants on validation/core_formation.md
-        @test isapprox(CFV.PSV.k_mixture_ref(3.0, 40.0, 0.65), 21.82; atol=5.0e-3)
-        @test isapprox(CFV.PSV.k_mixture_ref(3.0, 40.0, 0.07), 3.59; atol=5.0e-3)
-        @test isapprox(CFV.PSV.k_mixture_ref(3.0, 40.0, 0.20), 5.34; atol=5.0e-3)
-        @test isapprox(CFV.PSV.k_mixture_ref(3.0, 40.0, 0.0), 3.0; rtol=1e-14)
-        @test isapprox(CFV.PSV.k_mixture_ref(3.0, 40.0, 1.0), 40.0; rtol=1e-14)
+        k_rock(share) = CFV.PSV.k_mixture_ref(3.0, CFV.K_METAL_COND, share)
+        @test isapprox(k_rock(0.65), 16.98; atol=5.0e-3)
+        @test isapprox(k_rock(0.07), 3.54; atol=5.0e-3)
+        @test isapprox(k_rock(0.20), 5.04; atol=5.0e-3)
+        @test isapprox(k_rock(0.0), 3.0; rtol=1e-14)
+        @test isapprox(k_rock(1.0), 30.0; rtol=1e-14)
         @test isapprox(
             0.20 * 5700.0 * 2.7e5 / (0.80 * 3.3e6 + 0.20 * 4.0e6), 89.5; atol=0.1
         )

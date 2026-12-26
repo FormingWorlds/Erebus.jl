@@ -54,7 +54,7 @@ The collapsed "Test details" box at the end of each case lists the reference, th
     - Nodes outside $R_p$ hold the ambient disk temperature of $290$ K (`thermodynamics.surface_temperature = :fixed`).
     - Rock starts at $290$ K with initial porosity $\phi_{init} = 0.25$ and uniform metal fraction $X_{fe,0} = 0.20$, cold pressed under self-gravity with `porosity.model = "henke2012"` ([Henke et al., 2012](../reference/bibliography.md#Porosity,-Cold-Pressing,-and-Sintering); [Lichtenberg et al., 2016a](../reference/bibliography.md#Porosity,-Cold-Pressing,-and-Sintering)).
     - Decay of $^{26}$Al heats only the silicate fraction $(1 - \phi_d)(1 - X_{fe})$ ([Lichtenberg et al., 2019](../reference/bibliography.md#Primary-References)), so metal drainage expels $^{26}$Al from the core into the mantle.
-    - Metal melts linearly from $T_{eut} = 1213$ K to $1263$ K with metal latent heat $L_{metal} = 2.7 \times 10^5$ J/kg, solid density $\rho_{m,sol} = 5700$ kg/m$^3$, constant liquid density $5450$ kg/m$^3$, conductivity $40$ W/(m K), and volumetric heat capacity $4.0 \times 10^6$ J/(m$^3$ K).
+    - Metal melts linearly from $T_{eut} = 1213$ K to $1263$ K with metal latent heat $L_{metal} = 2.7 \times 10^5$ J/kg, solid density $\rho_{m,sol} = 5700$ kg/m$^3$, constant liquid density $5450$ kg/m$^3$, conductivity $30$ W/(m K), and volumetric heat capacity $4.0 \times 10^6$ J/(m$^3$ K).
     - Silicate rock melts linearly from $1400$ K to $1800$ K with latent heat $4.0 \times 10^5$ J/kg, density $3300$ kg/m$^3$, conductivity $3.0$ W/(m K), and volumetric heat capacity $3.3 \times 10^6$ J/(m$^3$ K).
     - Solid silicate viscosity stays at $\eta_{solid} = 10^{19}$ Pa s so crystal-suspension settling evaluates the unmodified [Roscoe (1952)](../reference/bibliography.md#Silicate-Melting-and-Magma-Rheology) curve.
     - Bulk solver floor viscosity is set to $\eta_{min} = 10^{21}$ Pa s paired with $\eta_{fluid,sil} = 10^{11}$ Pa s, keeping the 2-D bulk rock at rest while following the soft-turbulence conductivity law ([Solomatov, 2007](../reference/bibliography.md#Silicate-Melting-and-Magma-Rheology)), which reaches `6463.30` W/(m K) above $F_{perc\_end} = 0.50$ in this set-up ([Magma ocean conductivity](magma_ocean_conductivity.md)).
@@ -127,7 +127,7 @@ The `Nx = 129` series plot every second radial bin so the markers stay legible, 
 **Known limit.**
 The centre peak temperature at `Nx = 65` lies `9.0` K below the fine 1-D value (`1500.76` K versus `1509.73` K) for three reasons:
 
-- The core conducts heat at `21.82` W/(m K) at the packing limit $\phi_{pack} = 0.65$, about 6 times the `3.59` W/(m K) conductivity of drained mantle ($X_{fe} \approx 0.07$).
+- The core conducts heat at `16.98` W/(m K) at the packing limit $\phi_{pack} = 0.65$, about 5 times the `3.54` W/(m K) conductivity of drained mantle ($X_{fe} \approx 0.07$).
 - `Erebus.jl` takes the arithmetic mean of marker conductivities on each staggered grid face, whereas the fine 1-D reference takes the harmonic mean.
 - At `Nx = 65` the coarse arithmetic face at the core edge lets heat leave the core slightly faster.
 
@@ -271,7 +271,7 @@ Four coupled 2-D control comparisons run in the test suite:
 
 **How we know the right answer.**
 Lowering $k_{ref}$ by 10 slows Darcy drainage, delaying $t_{50}$ by `8.0e4` to `2.5e5` yr (more than twice the `4.0e4` yr tolerance) and leaving a smaller core at $1.20$ Myr.
-Turning off percolation at fixed $X_{fe,0} = 0.20$ keeps $^{26}$Al in the centre and leaves the centre conductivity at `5.34` instead of `21.82` W/(m K), raising the 120-step peak centre temperature by `45.0` to `85.0` K.
+Turning off percolation at fixed $X_{fe,0} = 0.20$ keeps $^{26}$Al in the centre and leaves the centre conductivity at `5.04` instead of `16.98` W/(m K), raising the 120-step peak centre temperature by `45.0` to `85.0` K.
 Setting $L_{metal} = 0$ during metal melting raises the 60-step centre temperature by `40.0` to `70.0` K ($\Delta T \approx X_{fe}\rho_{m,sol}L_{metal} / (\rho C_p) \approx 89.5$ K over the full melting window of the metal, with solid metal density $\rho_{m,sol} = 5700$ kg/m$^3$; radial conduction reduces the actual rise).
 Turning off `settling_active` blocks droplet rain-out above the melt fraction $0.40$ and leaves `0.025` to `0.16` extra $X_{fe}$ in the molten shell.
 

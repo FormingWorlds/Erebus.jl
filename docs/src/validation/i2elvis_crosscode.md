@@ -204,7 +204,7 @@ The record lists this metric as a known failure, with the unchanged limit and th
       At the base of the lid this mean is about half the value of the rock, so the lid loses too much heat.
       `i2elvis_planet` also takes a mean and has the same loss.
     - The `L3` case of `i2elvis_planet` holds no metal.
-      Rock with $20\,\%$ of its volume as metal conducts `5.3` W/(m K) instead of `3.0` W/(m K), so the `Erebus.jl` body cools faster.
+      Rock with $20\,\%$ of its volume as metal conducts `5.0` W/(m K) instead of `3.0` W/(m K), so the `Erebus.jl` body cools faster.
       The peak temperatures of the 2 codes in `L3` therefore compare 2 different bodies.
 
 !!! details "Test details"

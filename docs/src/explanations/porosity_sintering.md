@@ -182,8 +182,8 @@ $$(1 - m)\,\frac{k_\mathrm{sil} - k_s}{k_\mathrm{sil} + 2 k_s} + m\,\frac{k_\mat
 Here $k_\mathrm{sil}$ and $k_\mathrm{met}$ are the conductivities of silicate and metal in W/(m K).
 The pores come second: $k_s$ takes the place of $k$ in the rule for dry pores above, or of the solid in the rule for pores with water.
 The factors for convection in the pore water and in molten silicate then multiply the conductivity of this whole rock.
-With $k_\mathrm{sil} = 3$ and $k_\mathrm{met} = 40\;\text{W/(m}\cdot\text{K)}$, rock with $20$ percent of metal conducts $5.34\;\text{W/(m}\cdot\text{K)}$.
-Parallel plates of metal would give $10.4\;\text{W/(m}\cdot\text{K)}$, which is more than a random mixture can reach ($8.45\;\text{W/(m}\cdot\text{K)}$).
+With $k_\mathrm{sil} = 3$ and $k_\mathrm{met} = 30\;\text{W/(m}\cdot\text{K)}$, rock with $20$ percent of metal conducts $5.04\;\text{W/(m}\cdot\text{K)}$.
+Parallel plates of metal would give $8.40\;\text{W/(m}\cdot\text{K)}$, which is more than a random mixture can reach ($7.02\;\text{W/(m}\cdot\text{K)}$).
 
 ### Metal that moves
 
@@ -193,16 +193,20 @@ Silicate that moves takes its bound water with it.
 Metal stays in place while the dry porosity $\phi_d$ is $10^{-3}$ or more ([Neumann et al., 2012](../reference/bibliography.md#Core-Formation-and-Metal-Silicate-Segregation), Sect. 2.2).
 
 !!! details "Worked example with dry pores"
-    At 300 K with $\phi_d = 0.50$, $x = 0.20$, $\rho_\mathrm{sil} = 3300$, $\rho_\mathrm{met} = 5700\;\text{kg/m}^3$, $k_\mathrm{sil} = 3.0$, and $k_\mathrm{met} = 40.0\;\text{W/(m}\cdot\text{K)}$, the solid has $3780\;\text{kg/m}^3$ and the rock $1890\;\text{kg/m}^3$.
-    The solid conducts $5.34\;\text{W/(m}\cdot\text{K)}$ and the porous rock $0.0805\;\text{W/(m}\cdot\text{K)}$.
+    At 300 K with $\phi_d = 0.50$, $x = 0.20$, $\rho_\mathrm{sil} = 3300$, $\rho_\mathrm{met} = 5700\;\text{kg/m}^3$, $k_\mathrm{sil} = 3.0$, and $k_\mathrm{met} = 30.0\;\text{W/(m}\cdot\text{K)}$, the solid has $3780\;\text{kg/m}^3$ and the rock $1890\;\text{kg/m}^3$.
+    The solid conducts $5.04\;\text{W/(m}\cdot\text{K)}$ and the porous rock $0.0760\;\text{W/(m}\cdot\text{K)}$.
 
 !!! details "Files of runs with metal"
     A checkpoint holds the volume of metal of each marker (`v_metal_m`).
     A file without this field loads only if its rock has no metal; else the load stops with a `CheckpointError`, because the amount of metal is not known.
     A forced restart that switches metal on for a file without metal gives each marker the share `Xfe_bulk` at the same volume of solid, and the water sums start again.
 
-**Known limit.** `coreformation.k_metal` is a constant.
-For the metal of H chondrites at 300 K, [Henke et al. (2016)](../reference/bibliography.md#Porosity,-Cold-Pressing,-and-Sintering) use $29.4\;\text{W/(m}\cdot\text{K)}$ in place of $40$, which gives $6$ percent less for the solid.
+**Known limit.** `coreformation.k_metal` is a constant, $30\;\text{W/(m}\cdot\text{K)}$ by default.
+[Gail and Trieloff (2018)](../reference/bibliography.md#Porosity,-Cold-Pressing,-and-Sintering) (their Fig. 3) show how the conductivity of iron with $8$ mole percent of nickel changes with temperature, from the tables of [Ho et al. (1978)](../reference/bibliography.md#Porosity,-Cold-Pressing,-and-Sintering).
+It is $26$ at 200 K, $30.5$ at 300 K, $34$ at 600 K and $24\;\text{W/(m}\cdot\text{K)}$ at 1100 K.
+The constant therefore differs from this curve by at most $25$ percent between 200 K and 1100 K, and rock with $20$ percent of metal by at most $5$ percent.
+Below 200 K the metal conducts less, for example about $19\;\text{W/(m}\cdot\text{K)}$ at 100 K.
+The curve does not cover liquid metal with sulfur.
 
 **Where this is checked.** [Rock With Metal](../validation/rock_with_metal.md), `test/test_porosity_henke.jl` and [Core Formation](../validation/core_formation.md).
 
