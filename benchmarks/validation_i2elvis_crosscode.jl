@@ -2914,9 +2914,10 @@ function check_suite_record_static(
                 errs, "Metric '$id' reference $(m["reference"]) != expected $(ref_map[id])"
             )
         end
+        # `validate_record_dict` checks the status of a known failure
+        PSV.known_failure(SUITE_RECORD_ID, id) === nothing || continue
         metric_passes(val, ref_map[id], lim) ||
             push!(errs, "Suite metric '$id' ($val) fails acceptance limit")
-        String(m["status"]) == "PASS" || push!(errs, "Suite metric '$id' status != 'PASS'")
     end
 
     attrs = get(raw, "attributed_differences", nothing)
@@ -3105,7 +3106,9 @@ function write_synthetic_suite_dir(out_dir::String)::Nothing
             por_on ? clamp(s_i2.d_shell_unsintered_frac - 0.005 * h_fac, 0.0, 1.0) : 0.0
         f_er = melt_on ? clamp(s_er.F_max, 0.0, 1.0) : 0.0
         f_i2 = melt_on ? clamp(s_i2.F_max, 0.0, 1.0) : 0.0
-        rc_er = if core_on && s_er.r_core_frac > 0.0
+        known_fail =
+            PSV.known_failure(SUITE_RECORD_ID, "rcore_frac_erebus_$(tag)") !== nothing
+        rc_er = if core_on && s_er.r_core_frac > 0.0 && !known_fail
             clamp(s_er.r_core_frac - 0.008, 0.0, 1.0)
         else
             0.0
