@@ -6,8 +6,8 @@
 id = "accretion_telescoping_suite"
 title = "Progressive Accretion and Domain Telescoping Multi-Case Suite Validation"
 page = "validation/accretion_telescoping.md"
-src_commit = "71dddd01d50351fabcc51e3dff5073d303790f10"
-timestamp_utc = "2026-12-26T05:58:07Z"
+src_commit = "4a146dacb6d9371476168a2d412f04e68b371ce5"
+timestamp_utc = "2026-12-26T08:39:21Z"
 julia_version = "1.12.7"
 config_sha256 = "83788fa1d9e1920e1ca837f940e6ba55a7b15d79d6b2e6e5365486fd747d30c8"
 reference_type = "1d_fv"
@@ -549,7 +549,7 @@ id = "coupled_rcore_nx65"
 case = "coupled_vol_nx65"
 description = "Volume-equivalent 3-D metallic core radius in the differentiating accreting planetesimal (Nx=65)"
 nx = 65
-value = 1.8926203147120079e+04
+value = 1.8930812013262977e+04
 reference = 2.1149999999999989e+04
 atol = 4.5000000000000000e+03
 rtol = 0.0000000000000000e+00
@@ -562,7 +562,7 @@ id = "coupled_closure_max_nx65"
 case = "coupled_vol_nx65"
 description = "Maximum post-accretion 3-D elemental conservation drift across Fe, H, C, N, and S (Nx=65)"
 nx = 65
-value = 2.1444193078904284e-07
+value = 2.1178591030132014e-07
 reference = 0.0000000000000000e+00
 atol = 5.0000000000000004e-06
 rtol = 0.0000000000000000e+00
