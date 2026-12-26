@@ -151,6 +151,9 @@ Panel (b, right) plots central temperature $T_c(t)$ from `0.75` to `3.15` Myr, r
 `Erebus.jl` enforces the outer boundary temperature through high-heat-capacity sticky-air markers (`surface_temperature = :sticky_air`), which creates a first-order radial boundary layer of `1.3` to `1.6` grid cells ($\Delta x$).
 Across the refinement triplet, the 2-D cold lid is thicker than the `6875` m of the 1-D reference by `5981` m at `Nx = 33`, `3350` m at `Nx = 65`, and `1354` m at `Nx = 129`.
 The offset falls by a factor of `1.8` and then `2.5` when $\Delta x$ is halved.
+It also depends on where the surface cuts the cells.
+At `Nx = 65` the offset is `1.62` cells in the box of the test, which starts with a side of `66` km.
+With a side of `65` or `67` km at the start, it is `1.55` or `1.66` cells, so the limit of `1.65` cells holds for the box of the test only.
 
 !!! details "Test details"
     - Reference: standalone 1-D growing-sphere finite-volume solver (`solve_accreting_planetesimal_1d`, `Nr = 360`) in `benchmarks/validation_accretion_telescoping.jl`.

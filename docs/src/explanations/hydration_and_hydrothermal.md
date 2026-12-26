@@ -80,7 +80,7 @@ The function that updates the markers returns this amount, but a run does not wr
 
 The run stops with an error if the limit or the way back to temperatures changes the heat of the rock without a source:
 
-$$\left|H_\mathrm{after} - H_\mathrm{before} - H_\mathrm{limit}\right| > 10^{-10} H_\mathrm{after}, \qquad H = \sum_m w_m (\rho c_p)_m h_m$$
+$$\left|H_\mathrm{after} - H_\mathrm{before} - H_\mathrm{limit}\right| > 10^{-10} H_\mathrm{exch} + H_\mathrm{round}, \qquad H = \sum_m w_m (\rho c_p)_m h_m$$
 
 Here $H$ is the heat of all rock markers $m$, and $w_m$ is the weight of a marker.
 In a plane section $w_m = 1$, and $H$ is in $\text{J/m}^3$.
@@ -89,12 +89,27 @@ The value $H_\mathrm{before}$ holds the full change of the thermal solve, before
 The value $H_\mathrm{after}$ belongs to the temperatures at the end of the step.
 The heat that the limit of the enthalpy left in the markers is $H_\mathrm{limit}$.
 
+The run compares the error with the heat that the step moves, not with the heat that the rock holds:
+
+$$H_\mathrm{exch} = \sum_m w_m (\rho c_p)_m \left|h_m^\mathrm{before} - h_m^\mathrm{start}\right|, \qquad H_\mathrm{round} = \delta T \sum_m w_m (\rho c_p)_m \left(1 + s_m\right)$$
+
+The enthalpy $h_m^\mathrm{start}$ belongs to the temperature of the marker at the start of the step, and $h_m^\mathrm{before}$ holds the change of the solve.
+The second term allows for rounding, with $\delta T = 10^{-11}\;\text{K}$.
+Inside the melting range the factor $s_m = \Theta_m/\Delta T_\mathrm{ice}$ counts the ice that a small change of the temperature melts, and outside it $s_m = 0$.
+
+This limit still hides a small loss.
+A body of 50 km radius fills 1641 cells of a grid with 65 nodes on 140 km.
+If a step changes its rock by 1 K, a loss of up to $1.8 \times 10^{-7}\;\text{K}$ in 1 of these cells does not stop the run.
+After $10^5$ such steps the cell can miss 0.02 K.
+The check covers this last part of the step only, not the relaxation of the markers or the way from the markers to the grid.
+
 !!! details "Functions, first step and fixed surface"
     - `balance_ice_enthalpy_of_nodes!` does step 1 at the end of `interpolate_markers_to_grid!`.
     - `_give_ice_heat_to_markers!` does step 2 at the end of `diffuse_and_update_markers!`.
     - Both use `compute_ice_enthalpy_temperature` for $T(h)$.
     - Cell centres with a fixed temperature (`thermodynamics.surface_temperature = :fixed`) keep it.
     - In the first step of a run the markers take the temperature and the melted fraction of the grid, not their change.
+      `_first_ice_temperatures` finds their temperature with the porosity at the start of the step, as the solve does.
     - Runs with `thermodynamics.ice_latent_heat = false` or `porosity.model = :henke2012` skip both steps.
     - Step 1 weights the markers as the other means of a cell centre, also in a sphere.
     - In a sphere, the cooling limit in step 2 counts each marker with the weight $w_m = 2 r_m$, as the check of the heat does.
@@ -102,6 +117,19 @@ The heat that the limit of the enthalpy left in the markers is $H_\mathrm{limit}
 **Known limit.** Water that flows, enters the rock or leaves it takes no heat of fusion along.
 The hydration reaction uses the temperature of the grid, so a marker can take up water while its own ice still melts.
 The [relaxation of the markers](discretization_numerics.md#Subgrid-Thermal-and-Viscoelastic-Stress-Relaxation) toward the grid counts them without $2r$, so it conserves the heat of a plane section only.
+
+The markers of a cell take the heat of the thermal solve only on average.
+The solve gives each cell the heat of its full volume, while the markers in the cell have random places.
+In a closed box of 32 by 32 cells, the heat of all markers differs from the heat of the solve by up to 0.01 % of the exchanged heat in 1 step.
+With hot rock beside frozen rock, or in a sphere, the difference is up to 0.05 %.
+
+A cell at the surface of the body holds rock and sticky air, and step 1 gives both the same temperature.
+A part of the heat of fusion of this rock then warms the air.
+In a body of 50 km radius with 65 nodes, this part is 0.12 % of the heat of the $^{26}$Al decay until 2.5 Myr.
+It lowers the mean temperature of the body by 0.1 K at 2.2 Myr and by 1.0 K at 2.5 Myr, and it changes the peak temperature by at most 0.2 K.
+With `thermodynamics.surface_temperature = :fixed`, a cell at the surface holds the heat of its rock only.
+The relaxation then moves heat between the markers and the cells with the fixed temperature, and the solve does not count this heat.
+In the test with warm rock beside a surface at 170 K, it is up to 2.4 % of the exchanged heat in 1 step.
 
 **Where this is checked.** `test/test_ice_melting_heat.jl` and [Ice, Hydration & Dehydration](../validation/ice_hydration.md#Melting-front-and-heat-balance-of-rock-with-pore-ice).
 
