@@ -2153,6 +2153,7 @@ function run_core_formation_2d(
         T_centre_end=st.grids.tk2[(Nx + 1) ÷ 2, (Nx + 1) ÷ 2],
         T_centre_end_ref=ref.T[cell[1]],
         T_centre_arith_coarse_1d=ref_arith_c.T_max[1],
+        rcore_arith_coarse_1d=ref_arith_c.rcore,
         tmax_rel_l2,
         shell_depth=sh.median,
         shell_depth_ref=ref.d_shell,

@@ -458,7 +458,9 @@ end
         @test_broken 0.025 <
             rain_noset.depleted_mantle_xfe - rain_nom.depleted_mantle_xfe <
             0.16
-        @test isapprox(rain_nom.rcore, rain_nom.rcore_arith_coarse_1d; atol=0.5 * rain_nom.dx)
+        @test isapprox(
+            rain_nom.rcore, rain_nom.rcore_arith_coarse_1d; atol=0.5 * rain_nom.dx
+        )
         @test 1500.0 < rain_nom.rcore_ref - rain_nom.rcore_arith_coarse_1d < 4500.0
         @test 600.0 < rain_nom.rcore - rain_noset.rcore < 5000.0
     end

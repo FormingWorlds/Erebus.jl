@@ -167,6 +167,8 @@ The record file `benchmarks/records/core_formation_suite.toml` holds 3 runs; CI 
 Automated tests also verify that both percolation and rain-out errors in core radius and centre temperature at `Nx = 129` shrink below `0.75` times their `Nx = 65` values.
 They verify that residual metal in the molten shell ($34$ to $40$ km) falls below `0.010` at `Nx = 65` (well below $\phi_{trap} = 0.02$ and $\phi_{crit,perc} = 0.05$), and that 3-D metal inventory drift on rain-out stays at most `5.0e-5`.
 CI runs the same rain-out case at `Nx = 41` and checks its final core radius (inside 2 cells) and its final centre temperature (inside `20.0` K) against the 1-D model.
+It also checks that the core radius agrees inside half a cell with a 1-D model that has the cells and the face mean of the 2-D grid.
+Two checks at `Nx = 41` miss their limits and stay marked as broken tests: the metal left at $34$ to $40$ km is `0.073` (limit `0.030`), and switching the settling of droplets off changes it by `0.014` only (at least `0.025` wanted).
 
 **How we know the right answer.**
 Both cases are compared with `solve_core_formation_sphere` at `Nr = 500`, with steps of $10$ kyr for percolation and $1$ kyr for rain-out.
@@ -190,7 +192,20 @@ With steps of $10$ kyr the 1-D model skips part of the silicate latent-heat wind
 The default limit of $20$ K per step is short enough here.
 At `Nx = 65` it gives the same end as $3200$ fixed steps of $250$ yr: a centre temperature of `1595.3` K and a core radius of `30.4` km.
 The core of the 1-D model is larger (`32.2` km), so this difference of 1.8 km does not come from the step.
-It shrinks to 1.0 km at `Nx = 129`, so it is about one cell on both grids.
+
+The difference comes from the cell width.
+The porous lid of the body is only a few cells thick or less, and it conducts heat badly.
+`Erebus.jl` takes the arithmetic mean of the conductivity at a cell face, so a face between lid and warm rock conducts too well, and the mantle stays a few kelvin colder.
+The trapped metal goes free while the silicate melt fraction rises from $0.40$ ($1560$ K) to $0.50$ ($1600$ K), and the outer mantle peaks at $1588$ to $1597$ K, close to the end of this range.
+A few kelvin therefore decide how much metal of the outer mantle sinks.
+The 1-D model shows the same shift when it uses the cells and the arithmetic mean of the 2-D grid:
+
+| `Nx` | Cell width [km] | Core, `Erebus.jl` [km] | Core, 1-D model on the same cells [km] | Metal fraction at 34 to 40 km, 1-D model on the same cells |
+|:---:|:---:|:---:|:---:|:---:|
+| `41` | `3.0` | `28.9` | `29.4` | `0.045` |
+| `65` | `1.875` | `30.4` | `29.6` | `0.006` |
+| `129` | `0.9375` | `31.2` | `31.1` | `0.002` |
+| 1-D reference | `0.1` | | `32.2` | `0.002` |
 
 ```@raw html
 <!-- VALIDATION_RECORD_START: core_formation_suite -->
