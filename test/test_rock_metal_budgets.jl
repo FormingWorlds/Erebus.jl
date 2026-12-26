@@ -549,3 +549,37 @@ end
     )
     @test isapprox(modes.M_total_metal, rho * sum(core.v_metal_m); rtol=1.0e-12)
 end
+
+@testset "Markers that share their rock count the volume of the core once" begin
+    function core_radius(; split)
+        s = RMV.body_state(RMV.metal_body_config(; flow=true, phi0=0.2, T0=1300.0))
+        (; state, coords, cfg, ws) = s
+        core, metal = state.markers.core, state.markers.groups.metal
+        core.phinewm .= core.phim
+        # The threshold lies below the metal of the rock, so that all rock is core
+        part = RMV.with_fields(cfg.metal_partition; phi_core_threshold=0.1)
+        cfg = RMV.with_fields(cfg; metal_partition=part)
+        state.accumulators.rplanet *= 1.01
+        whole = sum(core.w3d_m[core.tm .< 3]) * Erebus.marker_area(coords)
+        if split
+            pick = findall(<(3), core.tm)[1:2:end]
+            core.n_rock_m[pick] ./= 2.0
+            core.v_metal_m[pick] ./= 2.0
+            for group in values(state.markers.groups), name in fieldnames(typeof(group))
+                v = getfield(group, name)
+                v isa Vector && append!(v, v[pick])
+            end
+            for name in fieldnames(typeof(core))
+                v = getfield(core, name)
+                v isa Vector && append!(v, v[pick])
+            end
+        end
+        mktempdir() do dir
+            Erebus.advance_step_diagnostics!(state, coords, cfg, ws; output_path=dir)
+        end
+        return state.accumulators.rcore, cbrt(3.0 * whole / (4.0 * pi))
+    end
+    r_core, r_rock = core_radius(; split=false)
+    @test isapprox(r_core, r_rock; rtol=1.0e-10)
+    @test isapprox(core_radius(; split=true)[1], r_rock; rtol=1.0e-10)
+end
