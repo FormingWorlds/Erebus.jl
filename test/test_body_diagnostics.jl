@@ -25,6 +25,21 @@ const BD_ON = (; body_diagnostics=true, track_hydration_temperature=true, profil
 
 bd_run(cfg, dir; kw...) = bd_quiet(() -> simulation_loop(cfg; output_path=dir, kw...))
 
+# Names of the snapshots of a run
+bd_snapshots(cfg) = mktempdir() do dir
+    bd_run(cfg, dir)
+    return filter(endswith(".jld2"), readdir(dir))
+end
+
+# Value of a P node field at the point (x, y)
+function bd_at_marker(A, xp, yp, x, y)
+    j, i = searchsortedlast(xp, x), searchsortedlast(yp, y)
+    u, v = (x - xp[j]) / (xp[j + 1] - xp[j]), (y - yp[i]) / (yp[i + 1] - yp[i])
+    left = (1.0 - v) * A[i, j] + v * A[i + 1, j]
+    right = (1.0 - v) * A[i, j + 1] + v * A[i + 1, j + 1]
+    return (1.0 - u) * left + u * right
+end
+
 # State of a body before its first step
 function bd_state(cfg)
     return mktempdir() do dir
@@ -186,7 +201,7 @@ end
     core.n_rock_m .= [3.0, 1.0, 50.0]
     Erebus.record_hydration_history!(m)
     @test isapprox(h.X_formed_cold_m, [0.5, 0.0, 0.0]; atol=1.0e-12)
-    means = Erebus._hydration_history_means(m)
+    means = Erebus._marker_means(m)
     @test isapprox(means.formed_cold, 0.75; rtol=1.0e-12)
     @test isapprox(means.T_formed_mean_K, 323.125; rtol=1.0e-12)
     @test isapprox(means.T_peak_mean_K, 323.125; rtol=1.0e-12)
@@ -224,8 +239,9 @@ end
 end
 
 @testset "Times of the snapshots" begin
-    out(; kw...) = bd_config(;
-        n_steps=100, sections=(; output=(; savematstep=50, mode=:snapshots, kw...))
+    out(; start_time=0.0, kw...) = bd_config(;
+        n_steps=100,
+        sections=(; time=(; start_time), output=(; savematstep=50, mode=:snapshots, kw...)),
     )
     year = out().time.yearlength
     saved(cfg, dt) = [
@@ -253,6 +269,10 @@ end
     @test Erebus._will_save_snapshot_this_step(9, early; t_start=4.9year, t_end=5.1year)
     @test !Erebus._will_save_snapshot_this_step(9, early; t_start=4.8year, t_end=4.9year)
     @test !Erebus._will_save_snapshot_this_step(7, cfg)
+    # Times before the start add no snapshot, so they do not add the last state either
+    past(times) = out(; start_time=300.0, savematstep=30, snapshot_times=times)
+    @test saved(past([70.0, 300.0]), 10.0) == [30, 60, 90]
+    @test saved(past([70.0, 305.0]), 10.0) == [30, 31, 60, 90, 100]
 
     # The run saves the first state after each time, also when only the tables are wanted
     listed = bd_config(;
@@ -260,11 +280,7 @@ end
         reaction=false,
         sections=(; output=(; savematstep=100, snapshot_times=[0.5015e6, 0.504e6])),
     )
-    names = mktempdir() do dir
-        bd_run(listed, dir)
-        filter(endswith(".jld2"), readdir(dir))
-    end
-    @test names == ["output_0000$k.jld2" for k in (0, 2, 4, 6)]
+    @test bd_snapshots(listed) == ["output_0000$k.jld2" for k in (0, 2, 4, 6)]
     # The step starts just before the time, and (t + dt) - dt rounds to a later start
     t0 = prevfloat(2.5e6 * year * (1.0 - 1.0e-12))
     dt0 = first(d for d in (3.0:0.01:9.0) .* 1.0e6 .* year if (t0 + d) - d > t0)
@@ -305,11 +321,7 @@ end
             time=(; start_time=start_yr), output=(; savematstep=1000, snapshot_times=[time])
         ),
     )
-    names = mktempdir() do dir
-        bd_run(cfg, dir)
-        filter(endswith(".jld2"), readdir(dir))
-    end
-    @test names == ["output_0000$k.jld2" for k in 0:2]
+    @test bd_snapshots(cfg) == ["output_0000$k.jld2" for k in 0:2]
 
     @test_throws DomainError validate_config(out(; snapshot_times=[0.0]))
     @test_throws DomainError validate_config(out(; snapshot_times=[1.0, Inf]))
@@ -347,7 +359,21 @@ end
             all(>(0.0), diff(t[:M_bound_water_kg]))
         # All water is liquid at 300 K
         @test t[:M_liquid_water_kg] ≈ t[:M_pore_water_kg] rtol = 1.0e-7
-        @test all(0.0 .<= t[:M_boiling_water_kg] .<= t[:M_pore_water_kg])
+        # The last row is the state at the end of the run
+        co = GridCoordinates(on.grid)
+        for (column, value) in pairs(body_diagnostics(a, co, on))
+            @test isapprox(t[column][3], value; rtol=1.0e-11, nans=true)
+        end
+        # At 300 K water boils below 3537 Pa, the saturation pressure of IAPWS-IF97
+        rock = core.tm .< 3
+        wet = Erebus.marker_pore_volume.(core.n_rock_m, core.XWsolidm, core.phim) .* 1000.0
+        P = [
+            bd_at_marker(a.grids.pf, co.xp, co.yp, x, y) for (x, y) in zip(core.xm, core.ym)
+        ]
+        boils = [T > water_boiling_temperature(p) for (T, p) in zip(core.tkm, P)]
+        @test isapprox(
+            t[:M_boiling_water_kg][3], sum(wet[rock .& boils]); rtol=1.0e-7, atol=1.0
+        )
         @test all(<(1.0e-9), abs.(t[:water_budget_error]))
         volume = 4.0 / 3.0 * pi * 7.0e3^3
         th = on.thermodynamics
@@ -359,7 +385,6 @@ end
         # The rock takes up water from its start at 0, so all bound water formed in the run
         X = t[:M_bound_water_kg][3] / Erebus.MH₂O / (t[:M_rock_kg][3] / Erebus.MD)
         h = a.markers.groups.hydration_history
-        rock = core.tm .< 3
         @test sum(core.n_rock_m[rock] .* h.X_formed_m[rock]) / sum(core.n_rock_m[rock]) ≈ X rtol =
             1.0e-6
         # The rock stays below 323 K, so all its water formed cold
@@ -367,7 +392,7 @@ end
         @test all(isapprox.(t[:formed_cold], 1.0; rtol=1.0e-7))
         # The highest temperature of a marker includes that of the last step
         @test all(h.T_peak_m[rock] .>= core.tkm[rock])
-        @test all(t[:T_peak_mean_K] .>= t[:T_mean_rock_K] .- 0.01)
+        @test all(t[:T_peak_mean_K] .>= t[:T_mean_rock_K] .* (1.0 - 1.0e-11))
         # The heat of the last step is that of the water that it bound
         bound = diff(t[:M_bound_water_kg])[2] / Erebus.MH₂O
         seconds = t[:dt_yr][3] * on.time.yearlength
@@ -454,14 +479,13 @@ end
 end
 
 @testset "Dry porosity of a body without pore water" begin
-    dry = (; porosity=(; model=:henke2012, phi_init=0.4))
+    dry = (;
+        porosity=(; model=:henke2012, phi_init=0.4),
+        output=(; track_hydration_temperature=true, track_water_rock_ratio=true),
+    )
     s = bd_state(bd_config(; phi0=1.0e-4, reaction=false, sections=dry))
     row = body_diagnostics(s.state, s.coords, s.cfg)
-    phi_d = Erebus.dry_porosity(s.state.markers)[s.state.markers.core.tm .< 3]
-    @test isapprox(
-        row.phi, 1.0 - 1.0 / (sum(1.0 ./ (1.0 .- phi_d)) / length(phi_d)); rtol=1.0e-6
-    )
-    @test 0.2 < row.phi < 0.5
+    @test isapprox(row.phi, 0.4; rtol=1.0e-9)
     @test iszero(row.M_pore_water_kg)
     profile = radial_profile(s.state, s.coords, s.cfg; n=3)
     @test all(x -> 0.2 < x.phi < 0.5, profile)
@@ -472,6 +496,9 @@ end
     inside = hypot.(core.xm .- c, core.ym .- c) .< 5.0e3
     s.state.markers.groups.porosity.phi_d .= ifelse.(inside, 0.0, 0.5)
     core.tkm .= ifelse.(inside, 1000.0, 300.0)
+    core.XWsolidm0 .= -0.1
+    Erebus.record_hydration_history!(s.state.markers)
+    s.state.markers.groups.water_rock.WR_flux_m .= ifelse.(inside, 4.0, 0.0)
     two = body_diagnostics(s.state, s.coords, s.cfg)
     # The share of the markers in the volume, on a coarse grid 2 % from (5 / 7)^3
     rock = core.tm .< 3
@@ -479,10 +506,29 @@ end
     v_in = v_all * sum(core.w3d_m[inside .& rock]) / sum(core.w3d_m[rock])
     @test isapprox(v_in / v_all, (5 / 7)^3; rtol=0.05)
     solid = v_in + 0.5 * (v_all - v_in)
-    @test isapprox(two.phi, 1.0 - solid / v_all; rtol=0.01)
+    @test isapprox(two.phi, 1.0 - solid / v_all; rtol=1.0e-6)
     @test isapprox(two.M_rock_kg, solid * Erebus.MD / Erebus.VDˢ; rtol=0.02)
     T_mean = (1000.0 * v_in + 300.0 * 0.5 * (v_all - v_in)) / solid
-    @test isapprox(two.T_mean_rock_K, T_mean; rtol=0.01)
+    @test isapprox(two.T_mean_rock_K, T_mean; rtol=1.0e-6)
+    # The rock has its highest temperature now, and all water formed now: 1 weight for all
+    @test isapprox(two.T_peak_mean_K, two.T_mean_rock_K; rtol=1.0e-12)
+    @test isapprox(two.T_formed_mean_K, two.T_mean_rock_K; rtol=1.0e-12)
+    @test isapprox(two.formed_cold, 1.0 - v_in / solid; rtol=1.0e-6)
+    @test isapprox(two.water_rock_length_m, 4.0 * v_in / solid; rtol=1.0e-6)
+end
+
+@testset "Hydrated rock counts in the means as the dry rock it was" begin
+    history = (; output=(; track_hydration_temperature=true))
+    s = bd_state(bd_config(; reaction=false, sections=history))
+    core = s.state.markers.core
+    hot = core.xm .< s.state.accumulators.xcenter
+    core.XWsolidm .= ifelse.(hot, 1.0, 0.0)
+    core.tkm .= ifelse.(hot, 500.0, 250.0)
+    core.n_rock_m .= core.w3d_m
+    Erebus.record_hydration_history!(s.state.markers)
+    row = body_diagnostics(s.state, s.coords, s.cfg)
+    @test isapprox(row.T_mean_rock_K, 375.0; rtol=0.02)
+    @test isapprox(row.T_peak_mean_K, row.T_mean_rock_K; rtol=1.0e-12)
 end
 
 @testset "A table keeps the digits of the time" begin
@@ -572,6 +618,15 @@ end
     # Each mole of CH4 holds 4 moles of H
     H_CH4 = 0.00025 * 4 * Erebus.M_H / Erebus.M_C * mass
     @test isapprox(moved.H_rock_kg - dry.H_rock_kg, H_CH4; rtol=0.02)
+    # Without the volatile group the rock holds only the carbon of the redox module
+    o = bd_state(bd_config(; reaction=false, sections=(; redox=(; active=true))))
+    alone = o.state.markers.groups.redox
+    foreach(v -> fill!(v, 0.0), (alone.nC_graphite_m, alone.nCO_m, alone.nCO2_m))
+    alone.nCH4_m .= 0.00025 / Erebus.M_C
+    only_redox = body_diagnostics(o.state, o.coords, o.cfg)
+    @test isapprox(only_redox.C_rock_kg, 0.00025 * mass; rtol=0.02)
+    @test isapprox(only_redox.H_rock_kg, H_CH4; rtol=0.02)
+    @test isnan(only_redox.N_rock_kg) && isnan(only_redox.S_rock_kg)
 end
 
 @testset "Metal and core of a body with 20 vol% metal" begin
@@ -595,6 +650,22 @@ end
     # Only the silicate, 80 % of the volume, holds dissolved nitrogen
     mass = 4.0 / 3.0 * pi * 7.0e3^3 * s.cfg.materials.rhosolidm[1]
     @test isapprox(row.N_rock_kg, 0.8e-4 * mass; rtol=0.02)
+    # 80 % of the solid volume is silicate, and an iron core holds none
+    core = s.state.markers.core
+    rock = core.tm .< 3
+    solids = sum(core.n_rock_m[rock]) * Erebus.MD
+    @test isapprox(row.M_rock_kg, 0.8 * solids; rtol=1.0e-9)
+    c = s.state.accumulators.xcenter
+    iron = hypot.(core.xm .- c, core.ym .- c) .< 3.0e3
+    s.state.markers.groups.metal.Xfe_bulk .= ifelse.(iron, 1.0, 0.0)
+    core.tkm .= ifelse.(iron, 1500.0, 500.0)
+    split = body_diagnostics(s.state, s.coords, s.cfg)
+    outer = sum(core.n_rock_m[rock .& .!iron]) * Erebus.MD
+    @test isapprox(split.M_rock_kg, outer; rtol=1.0e-9)
+    # The mean temperature is that of silicate and metal
+    T_solids = 500.0 + 1000.0 * (1.0 - outer / solids)
+    @test isapprox(split.T_mean_rock_K, T_solids; rtol=1.0e-9)
+    s.state.markers.groups.metal.Xfe_bulk .= 0.2
     @test all(
         x -> isapprox(x.metal, 0.2; rtol=1.0e-9), radial_profile(s.state, s.coords, s.cfg)
     )
