@@ -319,6 +319,30 @@ using JLD2
         )
         @test s_with_sulfate > s_no_sulfate
 
+        # Sulfur of the basalt glass NIB in air and SO2 at log fO2 = -1.10, as (T [K], log fS2,
+        # S [ppm]): Tables 2 and 3 of Boulliung & Wood (2022)
+        glasses = (
+            (1473.0, -16.22, 1810.0),
+            (1523.0, -15.38, 820.0),
+            (1573.0, -14.60, 450.0),
+            (1623.0, -13.86, 210.0),
+            (1673.0, -13.16, 120.0),
+            (1723.0, -12.51, 100.0),
+            (1773.0, -11.89, 39.0),
+        )
+        misfit = map(glasses) do (T, log_fS2, S)
+            law = compute_sulfur_solubility_melt(
+                10.0^(log_fS2 + 5.0),
+                T,
+                -1.10 - compute_iron_wustite_fO2(T);
+                include_sulfate=true,
+            )
+            return log10(law / S)
+        end
+        # 0.14 is the standard error of the fit in log units
+        @test all(d -> abs(d) <= 0.14, misfit)
+        @test abs(sum(misfit) / length(misfit)) <= 0.05
+
         # Gaillard 2022 law
         s_gail = compute_sulfur_solubility_melt(
             p_S2_Pa, T_1500K, d_IW; law=:gaillard2022, x_FeO=10.0
