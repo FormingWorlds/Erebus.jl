@@ -1924,6 +1924,70 @@ function _validate_spherical_flow(cfg::SimulationConfig)
 end
 
 """
+    spherical_term_step_bound(cfg::SimulationConfig) -> Float64
+
+Longest step [yr] for which the explicit spherical heat term cannot make the temperature of
+the sticky air swing.
+
+The term (`compute_spherical_metric_heat_source!`) takes its fluxes from the start of the
+step. With the conductivity `k` of the air at the surface faces and a difference `D` between
+rock and air, it moves about `pi k D dt` [J/m] out of the body, and the air spreads this heat
+over the box, which has no flux through its edges. The box then changes by
+`pi k dt D / (C A)`, with its area `A` and its lowest volumetric heat capacity `C`. A change
+above `D` turns the difference around and lets it grow from step to step.
+
+# Arguments
+- `cfg`: simulation configuration.
+
+# Returns
+- `C A / (pi k)` [yr], or `Inf` without `geometry.spherical_metric` or with
+  `thermodynamics.surface_temperature = :fixed`, where the term uses the conductivity of
+  the rock.
+"""
+function spherical_term_step_bound(cfg::SimulationConfig)::Float64
+    cfg.geometry.spherical_metric || return Inf
+    cfg.thermodynamics.surface_temperature === :fixed && return Inf
+    k_air = cfg.materials.ksolidm[3]
+    k_air > 0.0 || return Inf
+    capacity = minimum(cfg.materials.rhocpsolidm) * cfg.grid.xsize * cfg.grid.ysize
+    return capacity / (pi * k_air * cfg.time.yearlength)
+end
+
+"""
+Highest `time.DTmax` [K] without a warning for a run in which a conductivity closure acts
+together with the explicit spherical heat term; the rain-out benchmark uses this value.
+"""
+const DTMAX_SPHERICAL_TERM_K = 20.0
+
+"""
+Warn where the explicit spherical heat term can overshoot (see `spherical_term_step_bound`).
+
+$(SIGNATURES)
+
+A closure for soft turbulence or for hydrothermal convection raises the conductivity in a
+part of the body that changes during the run. No step bound follows from the configuration
+then, and `time.DTmax` alone limits the size of an overshoot.
+
+# Arguments
+- `cfg`: simulation configuration.
+
+# Returns
+- `nothing`
+"""
+function _warn_spherical_term_overshoot(cfg::SimulationConfig)::Nothing
+    cfg.geometry.spherical_metric || return nothing
+    bound = spherical_term_step_bound(cfg)
+    if cfg.time.dt_longest > bound
+        @warn "time.dt_longest = $(cfg.time.dt_longest) yr is above $(round(bound; sigdigits=3)) yr: the explicit spherical heat term can make the surface temperature swing, by up to time.DTmax = $(cfg.time.DTmax) K per step"
+    end
+    closure = cfg.melting.soft_turbulence || cfg.hydrothermal.active
+    if closure && cfg.time.DTmax > DTMAX_SPHERICAL_TERM_K
+        @warn "time.DTmax = $(cfg.time.DTmax) K is above $(DTMAX_SPHERICAL_TERM_K) K while melting.soft_turbulence or hydrothermal.active raises the conductivity of the rock: the explicit spherical heat term can overshoot by up to this value per step"
+    end
+    return nothing
+end
+
+"""
 Check `thermodynamics.surface_temperature` and the options that it excludes.
 
 $(SIGNATURES)
@@ -3037,6 +3101,7 @@ function validate_config(cfg::SimulationConfig)
         ),
     )
     _validate_spherical_flow(cfg)
+    _warn_spherical_term_overshoot(cfg)
     _validate_porosity_config(cfg; validate_cf=false)
 
     return nothing

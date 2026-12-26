@@ -6,6 +6,7 @@
 
 # --- src/config.jl ---
 VALID_SECTIONS
+DTMAX_SPHERICAL_TERM_K
 
 # --- src/constants.jl: Physical and Mathematical Constants ---
 G
