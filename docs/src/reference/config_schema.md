@@ -52,7 +52,7 @@ Grid resolution and domain dimensions are configured per simulation run and cons
 | `dxymax_fluid` | `Float64` | `0.15` | grid units | Maximum pore fluid displacement per timestep; not used with `porosity.model = henke2012`, where the step takes `dxymax` | $\in (0, 1]$ |
 | `dxymax_air` | `Float64` | `0.0` | grid units | Maximum solid displacement per timestep on pure sticky-air faces outside the 1-cell-dilated rock halo `rock_halo_p` (`0.0` uses `dxymax`), where pore-fluid displacement is bounded by $\max(\text{dxymax\_fluid}, \text{dxymax\_air})$. Can change on a restart | `0.0` or $\in [\text{dxymax}, 0.5]$ |
 | `vpratio` | `Float64` | `0.333333333333` | - | Velocity weighting parameter | $\in [0, 1]$ |
-| `DTmax` | `Float64` | `20.0` | K | Maximum allowed temperature change per step; gives a warning above 20 K together with `geometry.spherical_metric` and `melting.soft_turbulence` or `hydrothermal.active` | $> 0$ |
+| `DTmax` | `Float64` | `20.0` | K | Maximum allowed temperature change per step; gives a warning above 20 K together with `geometry.spherical_metric` and one of: a surface with sticky air, `melting.soft_turbulence`, `hydrothermal.active` | $> 0$ |
 | `yearlength` | `Float64` | `31557600.0` | s | Length of one Julian year ($365.25 \times 86400\text{ s}$) | $> 0$ |
 | `start_time` | `Float64` | `2.25e+6` | yr | Simulation start time after CAIs (2.25 Ma) | $\ge 0$ |
 | `endtime` | `Float64` | `15.0e+6` | yr | Total simulation end time (15 Ma) | $> \text{start\_time}$ |

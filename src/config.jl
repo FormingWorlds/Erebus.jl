@@ -1926,15 +1926,17 @@ end
 """
     spherical_term_step_bound(cfg::SimulationConfig) -> Float64
 
-Longest step [yr] for which the explicit spherical heat term cannot make the temperature of
-the sticky air swing.
+Longest step [yr] for which a swing of the surface temperature by the explicit spherical heat
+term cannot grow from step to step.
 
 The term (`compute_spherical_metric_heat_source!`) takes its fluxes from the start of the
 step. With the conductivity `k` of the air at the surface faces and a difference `D` between
 rock and air, it moves about `pi k D dt` [J/m] out of the body, and the air spreads this heat
 over the box, which has no flux through its edges. The box then changes by
 `pi k dt D / (C A)`, with its area `A` and its lowest volumetric heat capacity `C`. A change
-above `D` turns the difference around and lets it grow from step to step.
+above `D` turns the difference around and lets it grow from step to step. Below the bound, one
+step can still take the surface below the temperature of the air, by at most the share
+`dt / bound` of `D`; `time.DTmax` limits this change too.
 
 # Arguments
 - `cfg`: simulation configuration.
@@ -1954,8 +1956,8 @@ function spherical_term_step_bound(cfg::SimulationConfig)::Float64
 end
 
 """
-Highest `time.DTmax` [K] without a warning for a run in which a conductivity closure acts
-together with the explicit spherical heat term; the rain-out benchmark uses this value.
+Highest `time.DTmax` [K] without a warning for a run in which the explicit spherical heat term
+acts at a jump of the conductivity; the rain-out benchmark uses this value.
 """
 const DTMAX_SPHERICAL_TERM_K = 20.0
 
@@ -1964,9 +1966,9 @@ Warn where the explicit spherical heat term can overshoot (see `spherical_term_s
 
 $(SIGNATURES)
 
-A closure for soft turbulence or for hydrothermal convection raises the conductivity in a
-part of the body that changes during the run. No step bound follows from the configuration
-then, and `time.DTmax` alone limits the size of an overshoot.
+Above the step bound a swing at the surface grows. The size of an overshoot in one step is
+limited by `time.DTmax` alone, at a surface with sticky air and where a closure for soft
+turbulence or hydrothermal convection raises the conductivity in a part of the body.
 
 # Arguments
 - `cfg`: simulation configuration.
@@ -1980,9 +1982,9 @@ function _warn_spherical_term_overshoot(cfg::SimulationConfig)::Nothing
     if cfg.time.dt_longest > bound
         @warn "time.dt_longest = $(cfg.time.dt_longest) yr is above $(round(bound; sigdigits=3)) yr: the explicit spherical heat term can make the surface temperature swing, by up to time.DTmax = $(cfg.time.DTmax) K per step"
     end
-    closure = cfg.melting.soft_turbulence || cfg.hydrothermal.active
-    if closure && cfg.time.DTmax > DTMAX_SPHERICAL_TERM_K
-        @warn "time.DTmax = $(cfg.time.DTmax) K is above $(DTMAX_SPHERICAL_TERM_K) K while melting.soft_turbulence or hydrothermal.active raises the conductivity of the rock: the explicit spherical heat term can overshoot by up to this value per step"
+    jump = isfinite(bound) || cfg.melting.soft_turbulence || cfg.hydrothermal.active
+    if jump && cfg.time.DTmax > DTMAX_SPHERICAL_TERM_K
+        @warn "time.DTmax = $(cfg.time.DTmax) K is above $(DTMAX_SPHERICAL_TERM_K) K: the explicit spherical heat term can overshoot by up to this value in one step where the conductivity jumps (sticky air, melting.soft_turbulence, hydrothermal.active)"
     end
     return nothing
 end

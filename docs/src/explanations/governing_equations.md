@@ -264,7 +264,7 @@ With one conductivity everywhere this is stable for any step.
 A jump of the conductivity can make it overshoot: the term then moves more heat in one step than the well-conducting side can store.
 At a surface with sticky air, the term moves about $\pi k_\mathrm{air} \Delta T \Delta t$ per metre of depth into the air, where $\Delta T$ is the temperature difference between rock and air in K.
 The air spreads this heat over the whole box, which has no flux through its edges.
-The surface temperature cannot swing from step to step while
+A swing of the surface temperature cannot grow from step to step while
 
 $$\Delta t < \frac{(\rho c_p)_\mathrm{min} L_x L_y}{\pi k_\mathrm{air}},$$
 
@@ -273,10 +273,16 @@ For a body of 10 km in a box of 28 km this is 7900 yr, and it grows with the are
 The bound is on the safe side: in a linear model of the step, a swing grows only above twice this value.
 `Erebus.jl` warns when `time.dt_longest` is above the bound.
 
+Below the bound, one step can still take the surface below the temperature of the air.
+This happens when the surface temperature changes suddenly by a large amount $\Delta T$, and the undershoot is at most $\Delta T$ times the step over the bound.
+A step of 7500 yr takes the surface of a 400 K body in air of 170 K to 81 K, and a step of 790 yr causes no undershoot.
+The undershoot then dies out.
+The limit `time.DTmax` on the temperature change per step also limits its size.
+
 Inside the body, liquid metal, soft turbulence or hydrothermal convection can make a region conduct much better than the rock around it.
 The size of this region changes during a run, so no bound follows from the configuration.
-There the limit `time.DTmax` on the temperature change per step also limits the size of an overshoot.
-`Erebus.jl` warns when `melting.soft_turbulence` or `hydrothermal.active` is set together with a limit above 20 K, the value of the [rain-out validation case](../validation/core_formation.md).
+There too, only `time.DTmax` limits the size of an overshoot.
+`Erebus.jl` warns when this limit is above 20 K, the value of the [rain-out validation case](../validation/core_formation.md), and the body has a surface with sticky air, `melting.soft_turbulence` or `hydrothermal.active`.
 
 **Where this is checked.** [Spherical Heat Conduction](../validation/thermal_conduction.md), `test/test_geometry_radiation.jl` and `test/test_spherical_term_step.jl`.
 
