@@ -225,7 +225,7 @@ The two effects above do not explain this part, and its cause is open.
 <!-- VALIDATION_RECORD_START: core_formation_suite -->
 ```
 
-**Validation record**: `benchmarks/records/core_formation_suite.toml` (Source commit `71dddd01`, config SHA-256 `859ba337bdf0`)
+**Validation record**: `benchmarks/records/core_formation_suite.toml` (Source commit `1355dfe5`, config SHA-256 `66bdf9999631`)
 
 | Case | Metric | Grid `Nx` | Measured | Reference | Tolerance | Units | Status |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |

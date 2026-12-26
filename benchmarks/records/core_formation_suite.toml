@@ -6,10 +6,10 @@
 id = "core_formation_suite"
 title = "Core Formation Suite Validation"
 page = "validation/core_formation.md"
-src_commit = "71dddd01d50351fabcc51e3dff5073d303790f10"
-timestamp_utc = "2026-12-26T05:51:39Z"
+src_commit = "1355dfe5d49d1fe9ffc3b60c4f879cd8d6669ad8"
+timestamp_utc = "2026-12-26T07:23:56Z"
 julia_version = "1.12.7"
-config_sha256 = "859ba337bdf0e1dd316c1d87e4db39ee58c7ad2956fb07260d631ff8a89134ad"
+config_sha256 = "66bdf99996310ddb4182d75c480b034601020111adf3df170b62a7bf888ac71d"
 reference_type = "1d_fv"
 reference_citation = "One-dimensional spherical finite-volume coupled reference for percolation (R_p = 20 km, Nx = 129) and magma-ocean rain-out (R_p = 50 km, Nx = 65 and 129) in benchmarks/validation_core_formation.jl"
 
@@ -119,7 +119,7 @@ id = "rainout_core_radius_nx65"
 case = "rainout_r50_t0.35_phi0.25"
 description = "Volume-equivalent 3-D core radius of the magma-ocean rain-out case against 1-D (Nx=65)"
 nx = 65
-value = 3.0399532775127915e+04
+value = 3.0399755039194701e+04
 reference = 3.2199999999999993e+04
 atol = 3.7500000000000000e+03
 rtol = 0.0000000000000000e+00
@@ -132,7 +132,7 @@ id = "rainout_depleted_xfe_nx65"
 case = "rainout_r50_t0.35_phi0.25"
 description = "Mean binned residual metal fraction in the molten magma-ocean shell [34, 40] km (Nx=65)"
 nx = 65
-value = 1.9234534021670333e-02
+value = 1.9234534021824401e-02
 reference = 0.0000000000000000e+00
 atol = 1.0000000000000000e-02
 rtol = 0.0000000000000000e+00
@@ -146,7 +146,7 @@ id = "rainout_centre_tmax_nx65"
 case = "rainout_r50_t0.35_phi0.25"
 description = "Median centre peak temperature of the magma-ocean rain-out case against 1-D (Nx=65)"
 nx = 65
-value = 1.5962661227581682e+03
+value = 1.5962661227581557e+03
 reference = 1.5984557871868890e+03
 atol = 1.0000000000000000e+01
 rtol = 0.0000000000000000e+00
@@ -159,7 +159,7 @@ id = "rainout_centre_tend_nx65"
 case = "rainout_r50_t0.35_phi0.25"
 description = "Centre temperature at the end of the magma-ocean rain-out case against 1-D (Nx=65)"
 nx = 65
-value = 1.5952645643740877e+03
+value = 1.5952645643740727e+03
 reference = 1.5972455512678653e+03
 atol = 1.0000000000000000e+01
 rtol = 0.0000000000000000e+00
@@ -172,7 +172,7 @@ id = "rainout_iron_inventory_drift_nx65"
 case = "rainout_r50_t0.35_phi0.25"
 description = "Relative end-to-start drift of the 3-D planetesimal iron volume inventory on rain-out (Nx=65)"
 nx = 65
-value = 1.8994133857708139e-05
+value = 1.8994133860959343e-05
 reference = 0.0000000000000000e+00
 atol = 5.0000000000000002e-05
 rtol = 0.0000000000000000e+00
