@@ -355,10 +355,13 @@ end
     @test carbon > 0.1 * sum(silicate .* before) * 1.0e-6
     @test isapprox(degassed.dM_3D[:C], carbon; rtol=1.0e-9)
 
-    # Without metal in the rock the budgets keep the marker volume
+    # Rock without metal counts its dry solid too
     metal.Xfe_bulk .= 0.0
     core.v_metal_m .= 0.0
-    @test Erebus.dry_solid_shares(state.markers, coords; spherical_flow=true) === nothing
+    share = Erebus.dry_solid_shares(state.markers, coords; spherical_flow=true)
+    silicate = core.n_rock_m .* RMV.V_DRY
+    @test share !== nothing
+    @test isapprox(share[off_centre], (silicate ./ volume)[off_centre]; rtol=1.0e-12)
 end
 
 @testset "Dissolved carbon keeps its mass while metal moves" begin

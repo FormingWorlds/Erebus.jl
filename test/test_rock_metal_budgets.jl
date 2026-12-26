@@ -455,6 +455,80 @@ end
     @test isapprox(sums.m_C_melt, 1.0e-6 * sum(XC[zone] .* silicate[zone]); rtol=1.0e-12)
 end
 
+@testset "Rock that loses its last metal keeps its counted silicate mass" begin
+    b = rmb_magma_ocean()
+    (; state, coords, cfg, rock) = b
+    (; core, groups) = state.markers
+    geo, n = cfg.geometry, length(core.tm)
+    # 20 % of pores, and metal in 1 marker only
+    core.phim[rock] .= 0.2
+    core.phinewm .= core.phim
+    core.Fm[rock] .= 1.0
+    groups.metal.Xfe_bulk[rock] .= 0.0
+    groups.metal.Xfe_bulk[rock[end]] = 0.1
+    core.n_rock_m .= 0.0
+    Erebus.fill_rock_amounts!(
+        core,
+        coords;
+        spherical_flow=true,
+        xcenter=geo.xcenter,
+        ycenter=geo.ycenter,
+        Xfe_bulk=groups.metal.Xfe_bulk,
+    )
+    shares() = Erebus.dry_solid_shares(state.markers, coords; spherical_flow=true)
+    # Molten rock, so the mass of the melt is the mass of the silicate
+    counted() = Erebus._sum_degas_equilibrium_inventories(
+        state.markers,
+        cfg,
+        geo.xcenter,
+        geo.ycenter,
+        0.0,
+        Inf,
+        b.area,
+        n;
+        solid_share_m=shares(),
+    ).m_melt_tot
+    with_metal = counted()
+    @test sum(core.v_metal_m) > 0.0
+    groups.metal.Xfe_bulk .= 0.0
+    core.v_metal_m .= 0.0
+    @test isapprox(counted(), with_metal; rtol=1.0e-12)
+    M_rock_kg = Erebus.body_diagnostics(state, coords, cfg).M_rock_kg
+    @test isapprox(counted(), M_rock_kg; rtol=1.0e-12)
+
+    # A run without markers for metal weighs the gas that leaves its melt with the same mass
+    XC = [core.tm[m] < 3 ? 1.0e3 : 0.0 for m in 1:n]
+    before = copy(XC)
+    degassed = Erebus.degas_magma_ocean_markers!(
+        core.xm,
+        core.ym,
+        core.tm,
+        core.tkm,
+        core.Fm,
+        core.Fm,
+        zeros(n),
+        XC,
+        zeros(n),
+        zeros(n),
+        n,
+        1.0e10,
+        1.0e3,
+        geo.rplanet,
+        Erebus.MagmaOceanDegassingConfig(; active=true);
+        xcenter=geo.xcenter,
+        ycenter=geo.ycenter,
+        w3d_m=core.w3d_m,
+        rho_solid=cfg.materials.rhosolidm[1],
+        marker_volume=b.area,
+        Xfe_bulk=nothing,
+        solid_share_m=shares(),
+    )
+    silicate = cfg.materials.rhosolidm[1] * RMV.V_DRY .* core.n_rock_m
+    carbon = 1.0e-6 * sum(silicate .* (before .- XC))
+    @test carbon > 1.0e-5 * sum(silicate)
+    @test isapprox(degassed.dM_3D[:C], carbon; rtol=1.0e-9)
+end
+
 @testset "The log of an equilibrium magma ocean holds what the markers lose, $mode" for mode in
                                                                                         (
     :full, :summary
