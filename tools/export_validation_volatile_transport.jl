@@ -307,7 +307,7 @@ function read_suite_results(run_dir::String)
             isapprox(num("R_planet_m"), rp; rtol=1.0e-12) &&
             isapprox(num("t_form_myr"), tf_myr; rtol=1.0e-12) &&
             isapprox(num("dt_yr"), dt_yr; rtol=1.0e-12) &&
-            parse(Int, col("n_steps")) == nst &&
+            parse(Int, col("n_steps")) == VTV.suite_n_steps(tag, nst) &&
             isapprox(num("dx"), lbox / (nx - 1); rtol=1.0e-12) &&
             isfinite(c_drift) &&
             0.0 <= c_drift <= d_lim &&

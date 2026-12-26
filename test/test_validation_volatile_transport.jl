@@ -163,7 +163,7 @@ const VT_SUITE_RECORD = DEFAULT_VOLATILE_TRANSPORT_SUITE_RECORD
         )
         @test ref_20.n_steps == 20
         @test ref_coarse.n_steps == VTV.N_STEPS_2D["grid_nx65"]
-        @test ref_coarse.f_outgas_C > 1.3 * ref_20.f_outgas_C
+        @test ref_coarse.f_outgas_C > 1.2 * ref_20.f_outgas_C
         @test isapprox(ref_coarse.f_outgas_H, ref_20.f_outgas_H; atol=0.02)
         @test_throws DomainError VTV.reference_steps(cfg_ci, 0)
         @test 0.0 <= ref_fine.fe_rel_drift <= 1.0e-12

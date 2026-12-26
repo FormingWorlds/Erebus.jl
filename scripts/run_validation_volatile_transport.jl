@@ -174,7 +174,7 @@ function run_suite_entry(outdir::String, entry)
             "R_planet_m" => rp,
             "t_form_myr" => tf_myr,
             "dt_yr" => dt_yr,
-            "n_steps" => nst,
+            "n_steps" => r.n_steps,
             "dx" => r.dx,
             "rcore" => r.rcore,
             "rcore_ref" => r.rcore_ref,
