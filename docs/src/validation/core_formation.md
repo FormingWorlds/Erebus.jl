@@ -194,8 +194,11 @@ At `Nx = 65` it gives the same end as $3200$ fixed steps of $250$ yr: a centre t
 The core of the 1-D model is larger (`32.2` km), so this difference of 1.8 km does not come from the step.
 
 The difference comes from the cell width.
-The porous lid of the body is only a few cells thick or less, and it conducts heat badly.
-`Erebus.jl` takes the arithmetic mean of the conductivity at a cell face, so a face between lid and warm rock conducts too well, and the mantle stays a few kelvin colder.
+In the 1-D model only the outer 100 m of the body stay porous, and this thin lid holds heat back.
+No cell of the 2-D grids is thin enough to hold it.
+A 1-D run without pores ends with a core of `30.6` km, so the lost lid explains 1.6 km.
+The rest comes with the wide cells at the edge of the magma ocean, where the conductivity jumps from that of rock to that of melt that convects, and where `Erebus.jl` takes the arithmetic mean at a cell face.
+Both effects keep the mantle a few kelvin colder.
 The trapped metal goes free while the silicate melt fraction rises from $0.40$ ($1560$ K) to $0.50$ ($1600$ K), and the outer mantle peaks at $1588$ to $1597$ K, close to the end of this range.
 A few kelvin therefore decide how much metal of the outer mantle sinks.
 The 1-D model shows the same shift when it uses the cells and the arithmetic mean of the 2-D grid:
