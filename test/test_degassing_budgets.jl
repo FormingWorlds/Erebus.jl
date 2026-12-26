@@ -471,6 +471,69 @@ end
         @test isapprox(h_post, h_init; rtol=1e-10)
     end
 
+    @testset "Degassing uses the solubility settings of the run, $mode" for mode in (
+        :equilibrium, :dynamic_flux
+    )
+        # Dissolved H2O [wt%], C, N, S [ppm] and graphite of a marker after 1 step
+        function degassed(settings...)
+            atm = AtmosphereState()
+            atm.P_surf = 5.0e6
+            atm.M_atm[:H2O] = 1.0e15
+            atm.M_atm[:CO] = 1.0e19
+            atm.M_atm[:N2] = 1.0e16
+            state, coords, cfg = create_test_degas_state(;
+                marknum=2,
+                r_fracs=[0.92, 0.96],
+                Fm_vals=[0.8, 0.8],
+                tkm_vals=[1800.0, 1800.0],
+                XH2O_vals=[4.0, 4.0],
+                XC_vals=[5.0e4, 5.0e4],
+                XN_vals=[500.0, 500.0],
+                XS_vals=[5.0e4, 5.0e4],
+                atm_state=atm,
+                custom_overrides=Dict{String,Any}(
+                    "magma_degassing.active" => true,
+                    "magma_degassing.mode" => mode,
+                    "magma_degassing.F_melt_threshold" => 0.10,
+                    "volatiles.active" => true,
+                    "atmosphere.active" => true,
+                    settings...,
+                ),
+            )
+            Erebus.vent_and_degas!(state, coords, cfg)
+            v = state.markers.groups.volatiles
+            return (;
+                H2O=v.XH2Om[1],
+                C=v.XCm[1],
+                N=v.XNm[1],
+                S=v.XSm[1],
+                graphite=v.X_graphite_m[1],
+            )
+        end
+        base = degassed()
+        differs(a, b) = abs(a - b) > 0.01 * abs(b)
+        for (key, value, field) in (
+            ("magma_degassing.water_As", 0.20, :H2O),
+            ("volatiles.water_law", :sossi_peridotite, :H2O),
+            ("volatiles.co_law", :yoshioka2019_morb, :C),
+            ("volatiles.sulfide_law", :gaillard2022, :S),
+            ("volatiles.nitrogen_henry_coeff", 40.0, :N),
+            ("volatiles.nitrogen_nitride_capacity", 1.0e-2, :N),
+        )
+            changed = degassed(key => value)
+            @test differs(getproperty(changed, field), getproperty(base, field))
+        end
+        # The dynamic mode fixes the water pressure, so half the coefficient dissolves half
+        if mode === :dynamic_flux
+            half = degassed("magma_degassing.water_As" => 0.20).H2O / base.H2O
+            @test isapprox(half, 0.5; rtol=1.0e-9)
+        end
+        # Reduced gas is above the limit of graphite, unless the run switches graphite off
+        reduced = "volatiles.fO2_delta_IW" => -6.0
+        @test degassed(reduced).graphite > 0.01
+        @test iszero(degassed(reduced, "volatiles.graphite_saturation" => false).graphite)
+    end
+
     @testset "F18: Gas routing with inactive atmosphere and active escape" begin
         # 1. Single-species escape with :H2O
         overrides_ss = Dict(
