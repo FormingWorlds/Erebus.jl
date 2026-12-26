@@ -126,7 +126,8 @@ With hot rock beside frozen rock, or in a sphere, the difference is up to 0.05 %
 A cell at the surface of the body holds rock and sticky air, and step 1 gives both the same temperature.
 A part of the heat of fusion of this rock then warms the air.
 In a body of 50 km radius with 65 nodes, this part is 0.12 % of the heat of the $^{26}$Al decay until 2.5 Myr.
-It lowers the mean temperature of the body by 0.1 K at 2.2 Myr and by 1.0 K at 2.5 Myr, and it changes the peak temperature by at most 0.2 K.
+It lowers the mean temperature of the body by 0.1 K at 2.2 Myr, by 1.0 K at 2.5 Myr and by at most 1.6 K up to 2.77 Myr.
+It changes the peak temperature by at most 0.2 K.
 With `thermodynamics.surface_temperature = :fixed`, a cell at the surface holds the heat of its rock only.
 The relaxation then moves heat between the markers and the cells with the fixed temperature, and the solve does not count this heat.
 In the test with warm rock beside a surface at 170 K, it is up to 2.4 % of the exchanged heat in 1 step.
