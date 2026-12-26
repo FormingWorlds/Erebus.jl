@@ -274,7 +274,8 @@ Long campaigns depend on exact JLD2 restarts, and one-switch-off controls confir
 This case has no figure: the restart check compares 2 state vectors number by number, and each control compares one reservoir with zero or with the baseline, as listed in the Test details box.
 
 **Known limit.**
-In 2-D `vent_and_degas`, magma-ocean degassing calls `solve_magma_ocean_volatile_partitioning` with its default `graphite_saturation = true` rather than forwarding `volatiles.graphite_saturation`, so the `graphite_saturation = false` switch is tested directly on the 0-D equilibrium solver.
+The control `graphite_saturation = false` runs on the 0-D equilibrium solver.
+That a simulation passes `volatiles.graphite_saturation` and the solubility laws on to this solver is tested in `test/test_degassing_budgets.jl`, and not on this page.
 
 !!! details "Test details"
     - Reference: uninterrupted 2-D state vector (`evaluate_checkpoint_restart_parity`) and coupled 2-D baseline versus one-switch-off controls (`evaluate_discrimination_controls`) in `benchmarks/validation_volatile_transport.jl`.
@@ -292,7 +293,7 @@ In 2-D `vent_and_degas`, magma-ocean degassing calls `solve_magma_ocean_volatile
 - Volatile runs therefore use `porosity.model = :none`, while dry sintering is validated separately in [Porous Shell](porous_shell.md).
 - Dynamic mantle oxygen-fugacity evolution (`redox.active = false`) is off here so 1-D and 2-D runs share a fixed $\Delta\text{IW}$ buffer, and `dO_buffer` acts as an unbounded rock oxygen reservoir (`Fe/FeO`) rather than tracking finite `FeO` depletion.
 - Multi-band radiative transfer (`atmosphere.mode = :isothermal`) and stellar XUV blow-off (`escape.xuv_driven = false`) are off to isolate solubility and crossover escape.
-- Kinetic magma bubble rise (`magma_degassing.mode = :equilibrium`) is omitted in favour of instantaneous melt-atmosphere equilibrium in the molten outer shell, where `vent_and_degas` always applies CCO graphite saturation (`graphite_saturation = true`; [French, 1966](../reference/bibliography.md#Thermodynamics,-Redox-Buffers,-and-Gas-Speciation)).
+- Kinetic magma bubble rise (`magma_degassing.mode = :equilibrium`) is omitted in favour of instantaneous melt-atmosphere equilibrium in the molten outer shell, with the CCO limit of graphite (`graphite_saturation = true`; [French, 1966](../reference/bibliography.md#Thermodynamics,-Redox-Buffers,-and-Gas-Speciation)).
 - Sub-solidus Darcy venting (`venting.mode = :darcy_sink`) takes at most the pore water of a surface cell in 1 step, so the grid and the time step limit how fast the interior can lose its water.
 
 ---

@@ -27,6 +27,9 @@ If no coupled 1-D atmosphere is active while atmospheric escape is enabled, the 
 !!! details "Melt-weighted temperature, extraction formula, and configuration"
     In `src/physics/magma_ocean_degassing.jl` (`magma_degassing.active = false` by default; [Configuration Schema](../reference/config_schema.md#magma_degassing)), rock markers (`tm < 3`) degas when $r_m \ge f_\mathrm{degas} R_\mathrm{planet}$ (`degas_depth_fraction = 0.90`) and $F_m \ge F_\mathrm{thresh}$ (`F_melt_threshold = 0.40`, $F_m > 0$) at melt-mass-weighted mean temperature $T_\mathrm{melt,mean} = (\sum_m T_m m_{\mathrm{melt},m})/(\sum_m m_{\mathrm{melt},m})$ ($1500.0\;\text{K}$ fallback).
     Under `magma_degassing.mode = :dynamic_flux` (`water_As = 0.40`, `nitrogen_law = :libourel2003`, `efficiency` $= \epsilon_\mathrm{eff} = 1.0$), `degas_magma_ocean_markers!` extracts mass fraction $ex = \min(\max(0, w - w_\mathrm{ret}), \max(0, w/F_m - w_\mathrm{sat})F_m\epsilon_\mathrm{eff})$.
+    Both modes take the water coefficient (`water_As`) and the nitrogen law from `[magma_degassing]`, and the laws `water_law`, `co_law`, `ch4_law`, `co2_law` and `sulfide_law`, the 2 nitrogen coefficients and `graphite_saturation` from `[volatiles]`.
+    They always count carbon and sulfur, also with `volatiles.carbon_active = false` and `volatiles.sulfur_active = false`, which act on the release of gas from markers in the interior.
+    In `:dynamic_flux`, `graphite_saturation` decides whether surplus carbon of the released gas becomes graphite; the carbon that the melt can dissolve has no graphite limit in this mode.
 
 **Where this is checked.** `test/test_magma_degassing.jl` and [Volatile Transport, Partitioning & Escape](../validation/volatile_transport.md#Differentiating-planetesimal-core-partitioning-and-magma-ocean-outgassing).
 

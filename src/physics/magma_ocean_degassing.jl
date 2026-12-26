@@ -861,6 +861,8 @@ species-resolved degassing rates [kg/s].
 - `rho_solid`: Reference solid rock density [kg/m^3] (default: 3000.0).
 - `marker_volume`: Marker 2D volume / cross-sectional area [m^2].
 - `delta_IW`: Oxygen fugacity offset relative to IW (default: 0.0).
+- `volatiles`: Solubility laws and coefficients, and whether excess carbon forms graphite
+  (`VolatilesConfig`). `cfg` sets the nitrogen law and the water coefficient.
 - `retention_cfg`: Volatile retention configuration (optional).
 - `step`: Simulation step index for TransferRecord provenance (default: 0).
 
@@ -890,6 +892,7 @@ function degas_magma_ocean_markers!(
     rho_solid::Real=3000.0,
     marker_volume::Real=1.0,
     delta_IW::Real=0.0,
+    volatiles::VolatilesConfig=VolatilesConfig(),
     retention_cfg=nothing,
     step::Int=0,
     Xfe_bulk::Union{Nothing,AbstractVector{Float64}}=nothing,
@@ -942,13 +945,20 @@ function degas_magma_ocean_markers!(
     spec_surf = solve_chnos_speciation(psurf_val, T_ref, delta_IW_eff)
 
     # Evaluate equilibrium solubilities once at surface ambient partial pressures and reference melt temperature
-    S_H2O_wtpct = compute_water_solubility_melt(spec_surf.p_H2O_Pa; As=cfg.water_As)
+    S_H2O_wtpct = compute_water_solubility_melt(
+        spec_surf.p_H2O_Pa; As=cfg.water_As, law=volatiles.water_law
+    )
     w_H2O_sat = S_H2O_wtpct * 0.01
 
     S_N_res = if cfg.nitrogen_law === :dasgupta2022
         compute_nitrogen_solubility_dasgupta(spec_surf.p_N2_Pa, psurf_val, T_ref, delta_IW_eff)
     elseif cfg.nitrogen_law === :libourel2003
-        compute_nitrogen_solubility_melt(spec_surf.p_N2_Pa, delta_IW_eff)
+        compute_nitrogen_solubility_melt(
+            spec_surf.p_N2_Pa,
+            delta_IW_eff;
+            Kh=volatiles.nitrogen_henry_coeff,
+            C_nitride=volatiles.nitrogen_nitride_capacity,
+        )
     else
         throw(
             ArgumentError(
@@ -958,10 +968,19 @@ function degas_magma_ocean_markers!(
     end
     w_N_sat = S_N_res.total_ppm * 1.0e-6
 
-    S_C_res = compute_carbon_solubility_melt(psurf_val, T_ref, delta_IW_eff)
+    S_C_res = compute_carbon_solubility_melt(
+        psurf_val,
+        T_ref,
+        delta_IW_eff;
+        co_law=volatiles.co_law,
+        ch4_law=volatiles.ch4_law,
+        co2_law=volatiles.co2_law,
+    )
     w_C_sat = S_C_res.total_ppm * 1.0e-6
 
-    S_S_ppm = compute_sulfur_solubility_melt(spec_surf.p_S2_Pa, T_ref, delta_IW_eff)
+    S_S_ppm = compute_sulfur_solubility_melt(
+        spec_surf.p_S2_Pa, T_ref, delta_IW_eff; law=volatiles.sulfide_law
+    )
     w_S_sat = S_S_ppm * 1.0e-6
 
     tot_ex_H2O_2D = 0.0
@@ -1132,7 +1151,11 @@ function degas_magma_ocean_markers!(
         tot_ex_H_3D, tot_ex_C_3D, tot_ex_N_3D, tot_ex_S_3D, tot_ex_H2O_3D * (M_O / M_H2O)
     )
     spec_res = speciate_vented_volatiles(
-        elem_ex, psurf_val, T_ref, delta_IW_eff; graphite_saturation=true
+        elem_ex,
+        psurf_val,
+        T_ref,
+        delta_IW_eff;
+        graphite_saturation=volatiles.graphite_saturation,
     )
     m_gr_rem = _return_precipitated_degas_graphite!(
         records,
