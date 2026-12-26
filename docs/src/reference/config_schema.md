@@ -420,17 +420,17 @@ Parameters controlling multi-species volatile solubility in silicate melt and pr
 | `initial_carbon_ppm` | `Float64` | `500.0` | ppm | Initial carbon concentration in solid silicate matrix | $\ge 0$ |
 | `initial_nitrogen_ppm` | `Float64` | `50.0` | ppm | Initial dissolved nitrogen concentration in solid silicate matrix | $\ge 0$ |
 | `initial_sulfur_ppm` | `Float64` | `1000.0` | ppm | Initial sulfur concentration in solid silicate matrix | $\ge 0$ |
-| `carbon_active` | `Bool` | `false` | - | Enable carbon species solubility ($\text{CO}, \text{CH}_4, \text{CO}_2$) | `true` / `false` |
+| `carbon_active` | `Bool` | `false` | - | Carbon solubility in a single marker. The simulation passes no carbon to this calculation. | `true` / `false` |
 | `co_law` | `Symbol` | `:armstrong2015` | - | Carbon monoxide solubility law (`:armstrong2015`, `:yoshioka2019_morb`) | valid symbol |
 | `ch4_law` | `Symbol` | `:ardia2013` | - | Methane solubility law (`:ardia2013`) | valid symbol |
 | `co2_law` | `Symbol` | `:dixon1995` | - | Carbon dioxide carbonate solubility law (`:dixon1995`) | valid symbol |
 | `graphite_saturation` | `Bool` | `true` | - | Enforce graphite saturation ceiling on carbon fugacities | `true` / `false` |
-| `sulfur_active` | `Bool` | `false` | - | Enable sulfur species solubility in silicate melt | `true` / `false` |
+| `sulfur_active` | `Bool` | `false` | - | Sulfur solubility in a single marker. The simulation passes no sulfur to this calculation. | `true` / `false` |
 | `sulfide_law` | `Symbol` | `:boulliung2023` | - | Sulfide solubility law (`:boulliung2023`, `:gaillard2022`) | valid symbol |
-| `sulfide_melt` | `Symbol` | `:basalt` | - | Silicate melt composition for Boulliung (`:basalt`, `:andesite`, `:trachybasalt`) | valid symbol |
-| `include_sulfate` | `Bool` | `false` | - | Include sulfate capacity at oxidizing conditions | `true` / `false` |
-| `scss_active` | `Bool` | `true` | - | Cap dissolved sulfur at sulfide saturation (SCSS) | `true` / `false` |
-| `scss_law` | `Symbol` | `:smythe2017` | - | SCSS formulation (`:smythe2017`, `:oneill2002`) | valid symbol |
+| `sulfide_melt` | `Symbol` | `:basalt` | - | Melt composition for the sulfur law (`:basalt`, `:andesite`, `:trachybasalt`). The simulation uses basalt regardless of this setting. | valid symbol |
+| `include_sulfate` | `Bool` | `false` | - | Include dissolved sulfate. The simulation omits sulfate regardless of this setting. | `true` / `false` |
+| `scss_active` | `Bool` | `true` | - | Limit dissolved sulfur at sulfide saturation (SCSS). The simulation ignores this setting. | `true` / `false` |
+| `scss_law` | `Symbol` | `:smythe2017` | - | SCSS law (`:smythe2017`, `:oneill2002`). The simulation ignores this setting. | valid symbol |
 | `speciation_active` | `Bool` | `false` | - | Enable thermodynamic chemical equilibrium speciation in pore fluid | `true` / `false` |
 
 ---

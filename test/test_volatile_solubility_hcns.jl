@@ -5,6 +5,30 @@ using Erebus.Physics
 using Erebus.Particles
 using JLD2
 
+"""
+    sulfate(melt, T, dIW, p_S2)
+
+# Arguments
+- `melt`: silicate melt composition
+- `T`: temperature [K]
+- `dIW`: oxygen fugacity relative to the iron-wüstite buffer [log10 units]
+- `p_S2`: partial pressure of sulfur vapour [Pa]
+
+# Returns
+Sulfur dissolved as sulfate [ppm of S by weight].
+
+# Throws
+The solubility law rejects an unknown melt with `ArgumentError`.
+"""
+function sulfate(melt, T, dIW, p_S2)
+    with, without = map((true, false)) do include_sulfate
+        return compute_sulfur_solubility_melt(
+            p_S2, T, dIW; sulfide_melt=melt, include_sulfate
+        )
+    end
+    return with - without
+end
+
 @testset "HCNS Volatile Solubility, Speciation, and Saturation Ceilings" begin
     @testset "Extended Water Solubility Laws" begin
         p_100bar = 1.0e7 # 100 bar = 10 MPa
@@ -337,6 +361,9 @@ using JLD2
                 -1.10 - compute_iron_wustite_fO2(T);
                 include_sulfate=true,
             )
+            if isapprox(T, 1573.0; atol=1.0e-9)
+                @test isapprox(law, 454.0; atol=0.5)
+            end
             return log10(law / S)
         end
         # 0.14 is the standard error of the fit in log units
@@ -344,14 +371,6 @@ using JLD2
         @test abs(sum(misfit) / length(misfit)) <= 0.05
 
         # Sulfate follows C sqrt(fS2) fO2^1.5, with C = -12.948 + slope / T in log units
-        function sulfate(melt, T, dIW, p_S2)
-            with, without = map((true, false)) do include_sulfate
-                return compute_sulfur_solubility_melt(
-                    p_S2, T, dIW; sulfide_melt=melt, include_sulfate
-                )
-            end
-            return with - without
-        end
         for (melt, slope) in
             ((:basalt, 32333.5635), (:andesite, 31586.2393), (:trachybasalt, 32446.366))
             ref = sulfate(melt, 1573.0, 9.0, 1.0e-9)
