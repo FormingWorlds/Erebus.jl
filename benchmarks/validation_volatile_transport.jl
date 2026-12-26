@@ -3803,12 +3803,19 @@ function evaluate_checkpoint_restart_parity(;
 end
 
 """
-    evaluate_discrimination_controls(; Nx=29) -> NamedTuple
+    evaluate_discrimination_controls(; Nx=29, Nx_graphite=41) -> NamedTuple
 
 Evaluate the 5 one-switch-off controls across 2-D `Erebus.jl` runs and 0-D magma-ocean
 equilibrium (`graphite_saturation = false`, since 2-D `vent_and_degas` applies `true`).
+
+# Arguments
+- `Nx`: Nodes per side of the controls.
+- `Nx_graphite`: Nodes per side of the run with graphite, whose share needs finer cells.
+
+# Returns
+- `NamedTuple`: Reservoirs of the baseline (with its 1-D reference) and of each control.
 """
-function evaluate_discrimination_controls(; Nx::Int=29)
+function evaluate_discrimination_controls(; Nx::Int=29, Nx_graphite::Int=41)
     tf_ctrl = 0.20e6
     ref_base = solve_volatile_planetesimal_1d(; Nr=120, t_form_yr=tf_ctrl)
     base = run_volatile_case_2d(
@@ -3834,7 +3841,7 @@ function evaluate_discrimination_controls(; Nx::Int=29)
     )
     gr_sat = run_volatile_case_2d(
         make_volatile_case_config(;
-            Nx=Nx,
+            Nx=Nx_graphite,
             t_form_yr=tf_ctrl,
             delta_IW=-6.5,
             initial_carbon_ppm=25_000.0,
@@ -3896,6 +3903,9 @@ function evaluate_discrimination_controls(; Nx::Int=29)
         get(base.M_atm_species, s, 0.0) + get(base.M_esc_species, s, 0.0) for s in heavy_sp
     )
     m_esc_heavy_nocr = sum(get(no_cr.M_esc_species, s, 0.0) for s in heavy_sp)
+    M_esc_heavy_ref = sum(get(ref_base.M_escaped, s, 0.0) for s in heavy_sp)
+    M_outgas_heavy_ref =
+        M_esc_heavy_ref + sum(get(ref_base.M_atm, s, 0.0) for s in heavy_sp)
 
     return (;
         baseline=(;
@@ -3907,6 +3917,8 @@ function evaluate_discrimination_controls(; Nx::Int=29)
             P_CO_Pa=mo_gr_on.p_i[:CO],
             M_esc_heavy=m_esc_heavy_base,
             M_outgas_heavy=m_out_heavy_base,
+            M_esc_heavy_ref,
+            M_outgas_heavy_ref,
         ),
         no_metal_part=(; f_core_C=no_mp.f_core_C, f_core_S=no_mp.f_core_S),
         no_degas=(; f_outgas_H=no_dg.f_outgas_H),
