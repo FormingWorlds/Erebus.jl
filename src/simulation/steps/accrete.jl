@@ -324,10 +324,8 @@ function reconcile_accretion_timestep!(
     n_check = min(length(state.markers), length(snapshot.markers))
     core = state.markers.core
     snap_core = snapshot.markers.core
-    # Without a reaction, gas from melt is already in core.phim; it is not a part of this supply
     melt_gas = _melt_gas_enters_pores(cfg) && phi_before_melt !== nothing
-    phi = melt_gas && !cfg.reaction.active ? phi_before_melt : core.phim
-    water = rock_water_mass(core, core.XWsolidm0, phi)
+    water = rock_water_mass(core, core.XWsolidm0, core.phim)
     returned = returned_gas = 0.0
     for m in 1:n_check
         if @inbounds(snap_core.tm[m]) == 3 && @inbounds(core.tm[m]) == 2
@@ -335,7 +333,7 @@ function reconcile_accretion_timestep!(
             dy_m = @inbounds(core.ym[m]) - yc
             if dx_m^2 + dy_m^2 > rplanet_new_sq
                 n, X = core.n_rock_m[m], core.XWsolidm[m]
-                returned += marker_water_mass(n, core.XWsolidm0[m], phi[m])
+                returned += marker_water_mass(n, core.XWsolidm0[m], core.phim[m])
                 if melt_gas
                     returned_gas +=
                         marker_water_mass(n, X, core.phinewm[m]) -
@@ -346,7 +344,7 @@ function reconcile_accretion_timestep!(
         end
     end
     _count_new_water!(
-        state.accumulators, core, water, -returned, "the return of accreted rock", phi
+        state.accumulators, core, water, -returned, "the return of accreted rock"
     )
     wb = state.accumulators.water_budget
     state.accumulators.water_budget = (; wb..., melt_gas=wb.melt_gas - returned_gas)

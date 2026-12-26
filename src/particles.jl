@@ -6159,6 +6159,7 @@ and keeps its rock, so its porosity goes from `phi` to `phi (1 - f) / (1 - phi f
 - `XWsolidm`: Marker molar fraction of hydrated silicate [-] (required with `pore_loss`)
 - `spherical_flow`: Whether `n_rock_m` is an amount per ring (else per metre of depth)
 - `transfer_log_mode`: Transfer logging mode (`:full`, `:summary`, or `:none`; standalone default is `:full` for direct callers, while `vent_and_degas!` passes `cfg.output.transfer_log_mode`)
+- `T_first`: Marker temperatures after step 1 [K], or `nothing` to take them from `tk2` in step 1
 
 # Returns
 - Named tuple with `delta_m_vent` [kg/m], `delta_m_vent_2d` [kg/m], `delta_m_vent_3d` [kg], `vented_vols` NamedTuple or nothing, `records::Vector{TransferRecord}`, and `V_cutoff`: pore volume that the limits `phimin` and `phimax` added [m^3], or [m^2] with planar flow
@@ -6200,6 +6201,7 @@ function advance_marker_thermo_porosity_venting!(
     XWsolidm::Union{Nothing,AbstractVector{Float64}}=nothing,
     spherical_flow::Bool=true,
     transfer_log_mode::Symbol=:full,
+    T_first::Union{Nothing,AbstractVector{Float64}}=nothing,
 )
     _validate_transfer_log_mode(transfer_log_mode)
     (w3d_m === nothing || length(w3d_m) >= marknum) || throw(
@@ -6279,7 +6281,9 @@ function advance_marker_thermo_porosity_venting!(
             )
 
             # Update marker temperature
-            if timestep == 1
+            if T_first !== nothing
+                tkm[m] = T_first[m]
+            elseif timestep == 1
                 interpolate_to_marker!(m, i, j, weights, tkm, tk2)
             else
                 interpolate_add_to_marker!(m, i, j, weights, tkm, DT)
