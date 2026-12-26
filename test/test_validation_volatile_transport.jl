@@ -357,6 +357,19 @@ const VT_SUITE_RECORD = DEFAULT_VOLATILE_TRANSPORT_SUITE_RECORD
         @test abs(smap["f_outgas_H_nx129"] - sref["f_outgas_H_nx129"]) <=
             abs(smap["f_outgas_H_nx33"] - sref["f_outgas_H_nx33"])
 
+        # A smaller degassed zone on the grid explains each missed limit, and it grows with finer cells
+        off(id) = smap[id] / sref[id] - 1.0
+        for id in ("f_outgas_H", "f_outgas_C", "f_core_C")
+            @test off("$(id)_nx33") < off("$(id)_nx65") < off("$(id)_nx129") < 0.0
+        end
+        missed = filter(m -> m["status"] == "KNOWN FAIL", suite_raw["metrics"])
+        @test !isempty(missed)
+        for m in missed
+            excess = (smap[m["id"]] - sref[m["id"]]) / Float64(m["atol"])
+            occursin("retained_H", m["id"]) && (excess = -excess)
+            @test -1.6 < excess < -1.0
+        end
+
         # Halving dt at Nx = 65 keeps outgassed H and core C within 2.5%
         @test isapprox(smap["f_outgas_H_dt_half_nx65"], smap["f_outgas_H_nx65"]; atol=0.025)
         @test isapprox(smap["f_core_C_dt_half_nx65"], smap["f_core_C_nx65"]; atol=0.025)
