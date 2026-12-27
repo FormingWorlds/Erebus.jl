@@ -1267,6 +1267,17 @@ include("test_helpers.jl")
         @test isfinite(sol_dasg.M_melt_N)
         @test sol_dasg.M_melt_N != sol_lib.M_melt_N
 
+        # Without a named law, the solver and both configurations take :dasgupta2022
+        sol_default = solve_magma_ocean_volatile_partitioning(
+            M_melt, M_p * 1e-3, 0.0, M_p * 2e-4, 0.0, R_p, g_surf, T_mo, 0.0
+        )
+        @test isapprox(sol_default.M_melt_N, sol_dasg.M_melt_N; rtol=1e-12)
+        @test !isapprox(sol_default.M_melt_N, sol_lib.M_melt_N; rtol=1e-2)
+        by_position = MagmaOceanDegassingConfig(true, :equilibrium, 0.4, 0.9, true, 1.0)
+        @test by_position.nitrogen_law === :dasgupta2022
+        @test MagmaOceanDegassingConfig().nitrogen_law === :dasgupta2022
+        @test VolatilesConfig().nitrogen_law === :dasgupta2022
+
         # Unknown nitrogen law throws ArgumentError
         @test_throws ArgumentError solve_magma_ocean_volatile_partitioning(
             M_melt,
