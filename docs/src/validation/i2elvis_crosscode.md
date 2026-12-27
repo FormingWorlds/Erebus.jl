@@ -272,7 +272,7 @@ Twelve structural differences between `Erebus.jl` and `FormingWorlds/i2elvis_pla
 <!-- VALIDATION_RECORD_START: i2elvis_crosscode_suite -->
 ```
 
-**Validation record**: `benchmarks/records/i2elvis_crosscode_suite.toml` (Source commit `dd2fe663`, config SHA-256 `55a6ca6adb5f`)
+**Validation record**: `benchmarks/records/i2elvis_crosscode_suite.toml` (Source commit `dd2fe663`, config SHA-256 `63b374489b3d`)
 
 | Case | Metric | Grid `Nx` | Measured | Reference | Tolerance | Units | Status |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |

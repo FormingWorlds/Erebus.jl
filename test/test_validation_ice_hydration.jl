@@ -149,7 +149,8 @@ const IH_SUITE_RECORD = normpath(
         @test issubset(
             (:TC_REL_L2_LIMIT, :TC_REL_L2_LIMIT_NX129, :CENTRE_TFINAL_ATOL_NX129), limits
         )
-        @test isempty(setdiff(limits, IHV.SUITE_HASHED_CONSTANTS))
+        # The replay bounds belong to the rerun of the 65-node record, not to a suite metric
+        @test isempty(setdiff(limits, IHV.SUITE_HASHED_CONSTANTS, (:REPLAY_ATOL_BOUNDS,)))
         @test occursin("case.TC_REL_L2_LIMIT_NX129=", IHV.suite_config_text())
 
         # Canonical SHA-256 covers all SimulationConfig sections (including hydrothermal, accretion, output)

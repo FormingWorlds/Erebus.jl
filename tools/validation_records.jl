@@ -431,6 +431,7 @@ const I2ELVIS_CROSSCODE_SUITE_CONFIG_KEYS = (
     "cp_sil_l0_J_kgK",
     "cp_sil_l2_J_kgK",
     "k_sil_W_mK",
+    "k_metal_W_mK",
     "T_space_K",
     "T_solidus_K",
     "T_liquidus_K",

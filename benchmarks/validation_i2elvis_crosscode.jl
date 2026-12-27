@@ -2339,6 +2339,7 @@ function expected_suite_summary()::Dict{String,Any}
         "cp_sil_l0_J_kgK" => CP_SIL_L0_REF,
         "cp_sil_l2_J_kgK" => CP_SIL_L2_REF,
         "k_sil_W_mK" => K_SIL_REF,
+        "k_metal_W_mK" => K_METAL_REF,
         "T_space_K" => T_SPACE_REF,
         "T_solidus_K" => T_SOLIDUS_HERZBERG_K,
         "T_liquidus_K" => T_LIQUIDUS_WADE_WOOD_K,
@@ -2350,12 +2351,11 @@ function expected_suite_summary()::Dict{String,Any}
 end
 
 """
-    suite_config_sha256() -> String
+    suite_config_sha256(summary=expected_suite_summary()) -> String
 
-Compute deterministic SHA-256 hex digest of `expected_suite_summary()`.
+Compute deterministic SHA-256 hex digest of the suite configuration `summary`.
 """
-function suite_config_sha256()::String
-    summary = expected_suite_summary()
+function suite_config_sha256(summary::AbstractDict{String}=expected_suite_summary())::String
     keys_ord = PSV.REQUIRED_CONFIG_KEYS[SUITE_RECORD_ID]
     parts = ["$k=$(PSV._canonical_field_repr(summary[k]))" for k in keys_ord]
     return bytes2hex(sha256(join(parts, "\n")))
