@@ -3009,6 +3009,7 @@ function _hydrated_share_1d(
     T::Float64, Pf::Float64, X0::Float64, X_last::Float64, dt_s::Float64, first_pass::Bool
 )::NTuple{2,Float64}
     eps_x = 1.0e-8
+    X0 > 0.0 || return X0, 0.0
     x0 = clamp(X0, eps_x, 1.0 - eps_x)
     T_eq = (DELTA_H_HYD + Pf * (V_DRY_HYD + V_H2O_HYD - V_WET_HYD)) / DELTA_S_HYD
     start = log((1.0 - x0) / x0)
@@ -3036,6 +3037,9 @@ Conduct heat and break down serpentine in the shells `s` for 1 step, implicit in
 # Returns
 - `NamedTuple`: `freed`, the volume of water that each shell frees [m^3]; `gain`, the heat of the
   decay in the step [J]; `error`, the heat that the balance of the step leaves over [J]
+
+# Raises
+- `ErrorException`: If the temperature still changes by more than 1e-9 K after 200 iterations.
 """
 function _heat_shells!(s::HydrousShells, geo, heat::Vector{Float64}, dt_s::Float64)
     Nr = length(s.n)
@@ -3049,7 +3053,7 @@ function _heat_shells!(s::HydrousShells, geo, heat::Vector{Float64}, dt_s::Float
         for i in 1:Nr
     ]
     T, X = copy(s.T), copy(s.XW)
-    slope, latent = zeros(Nr), zeros(Nr)
+    slope, latent, change = zeros(Nr), zeros(Nr), Inf
     for pass in 1:200
         for i in 1:Nr
             X[i], slope[i] = _hydrated_share_1d(
@@ -3066,12 +3070,29 @@ function _heat_shells!(s::HydrousShells, geo, heat::Vector{Float64}, dt_s::Float
         T .= T_new
         pass >= 3 && change < 1.0e-9 && break
     end
+    change < 1.0e-9 || error("The heat balance of the 1-D model did not converge")
     stored = sum(C .* (T .- s.T)) + sum(latent .* (s.XW .- X))
-    error = (stored - sum(heat) + G[Nr] * (T[Nr] - T_AMB_CASE)) * dt_s
+    left_over = (stored - sum(heat) + G[Nr] * (T[Nr] - T_AMB_CASE)) * dt_s
     freed = s.n .* (s.XW .- X) .* V_H2O_HYD
     s.T .= T
     s.XW .= X
-    return (; freed, gain=sum(heat) * dt_s, error)
+    return (; freed, gain=sum(heat) * dt_s, error=left_over)
+end
+
+"""
+    _rest_pressure_1d(geo, P_vent) -> Vector{Float64}
+
+Pressure of pore water at rest [Pa] at the centres of the shells `geo` below the surface pressure
+`P_vent` [Pa].
+"""
+function _rest_pressure_1d(geo, P_vent::Float64)::Vector{Float64}
+    (; rf, rc, g) = geo
+    p = fill(P_vent, length(rc))
+    p[end] += RHO_FLUID_HYD * g[end] * (rf[end] - rc[end])
+    for i in (length(rc) - 1):-1:1
+        p[i] = p[i + 1] + RHO_FLUID_HYD * g[i] * (rc[i + 1] - rc[i])
+    end
+    return p
 end
 
 """
@@ -3097,6 +3118,9 @@ the liquid water of the outer shell above the smallest porosity and the water th
 # Returns
 - `NamedTuple`: `moved`, the volume that leaves each shell outwards [m^3], negative for a flow to
   the centre; `vented`, the volume that leaves through the vents [m^3]
+
+# Raises
+- `ErrorException`: If the flow leaves a shell with less water than the smallest porosity holds.
 """
 function _drain_shells!(
     s::HydrousShells,
@@ -3123,8 +3147,8 @@ function _drain_shells!(
     ]
     weight = [RHO_FLUID_HYD * g[i] * (rc[i + 1] - rc[i]) for i in 1:(Nr - 1)]
     depth = rf[Nr + 1] - rc[Nr]
-    P_closed = P_vent + RHO_FLUID_HYD * g[Nr] * depth
-    liquid = s.T .>= T_FREEZE_HYD
+    P_closed = _rest_pressure_1d(geo, P_vent)[Nr]
+    liquid = s.T .> T_FREEZE_HYD
     # Share of each shell that the vents reach
     reach = clamp.((rf[2:end] .- (rf[end] - vent_depth)) ./ diff(rf), 0.0, 1.0)
     melted = sum(reach .* s.pores .* liquid) / sum(reach .* s.pores)
@@ -3132,8 +3156,8 @@ function _drain_shells!(
 
     solid = s.n .* ((1.0 .- s.XW) .* V_DRY_HYD .+ s.XW .* V_WET_HYD)
     least = solid .* (HYD_PHIMIN / (1.0 - HYD_PHIMIN))
-    free = max.(s.pores .+ freed .- least, 0.0)
-    ventable = liquid[Nr] ? free[Nr] : 0.0
+    free = s.pores .+ freed .- least
+    ventable = liquid[Nr] ? max(free[Nr], 0.0) : 0.0
     storage = max.(phi, HYD_PHIMIN) .* (BETA_SOLID_HYD + BETA_FLUID_HYD) .* volume ./ dt_s
     closing = [
         phi[i] > 1.01 * HYD_PHIMIN ? phi[i] * volume[i] / (eta * (1.0 - phi[i])) : 0.0 for
@@ -3169,13 +3193,11 @@ function _drain_shells!(
         p = PSV._thomas(low, diag, up, right)
     end
     moved = [G[i] * (p[i] - p[i + 1] - weight[i]) * dt_s for i in 1:(Nr - 1)]
-    # A shell keeps its smallest porosity, and the next shell gives less water back
-    for i in 1:(Nr - 1)
-        arrives = i > 1 ? moved[i - 1] : 0.0
-        moved[i] = min(moved[i], free[i] + arrives)
-    end
     most = max(ventable + moved[Nr - 1], 0.0)
     vented = clamp(C_vent * (p[Nr] - P_closed) * dt_s, 0.0, most)
+    left = free .+ vcat(0.0, moved) .- vcat(moved, vented)
+    all(left .> -1.0e-9 .* volume) ||
+        error("A shell of the 1-D model gives off more water than it holds")
     s.pf .= p
     return (; moved, vented)
 end
@@ -3241,6 +3263,8 @@ of the pore water ([`_drain_shells!`](@ref)) and moves the water with its heat
 
 # Raises
 - `DomainError`: If any input violates physical domain bounds.
+- `ErrorException`: If the heat balance of a step does not converge, or a shell gives off more
+  water than it holds above the smallest porosity.
 """
 function solve_hydrous_venting_sphere_1d(;
     R_p::Float64=R_PLANET_CASE,
@@ -3294,11 +3318,7 @@ function solve_hydrous_venting_sphere_1d(;
         n, fill(XW_init, Nr), phi_init .* volume, fill(HYD_T_INIT_K, Nr), zeros(Nr)
     )
     P_vent = _venting_pressure_h2o_1d(T_AMB_CASE, 10.0)
-    geo = _shell_geometry(s)
-    s.pf[Nr] = P_vent + RHO_FLUID_HYD * geo.g[Nr] * (geo.rf[Nr + 1] - geo.rc[Nr])
-    for i in (Nr - 1):-1:1
-        s.pf[i] = s.pf[i + 1] + RHO_FLUID_HYD * geo.g[i] * (geo.rc[i + 1] - geo.rc[i])
-    end
+    s.pf .= _rest_pressure_1d(_shell_geometry(s), P_vent)
 
     phi_fe =
         (PSV.X_FE / RHO_METAL_LIQ) /
@@ -3342,7 +3362,7 @@ function solve_hydrous_venting_sphere_1d(;
     M_bnd = bound()
     M_ret = M_bnd + pore_water()
     M_out = M_atm + M_esc
-    kept = clamp(M_bnd / M_bnd0, 0.0, 1.0)
+    kept = M_bnd0 > 0.0 ? clamp(M_bnd / M_bnd0, 0.0, 1.0) : 1.0
     scale = supplied + RHOCP_SIL_REF * sum(volume) * HYD_T_INIT_K
     return (;
         r=geo.rc,
@@ -3710,9 +3730,10 @@ end
 Run 2-D sub-solidus hydrous serpentine dehydration + Darcy venting `cfg` and check 3-D
 water mass drift (bound + pore + atmospheric + escaped H2O) against 1-D `ref`.
 
-The run stops after the first step that reaches `duration_yr`, up to 1 step late. Both models
-are compared at `duration_yr`: `T_centre` is the 2-D temperature at the last step less the
-change that the 1-D sphere has between the 2 times.
+The run stops after the first step that reaches `duration_yr`, up to 1 step late. The central
+temperature and the bound water are the 2-D values at the last step less the change that the 1-D
+sphere has between `duration_yr` and this step. Their difference to the 1-D values at `duration_yr`
+is then the difference of the 2 models at the time of the last step.
 
 # Arguments
 - `cfg`: Hydrous `SimulationConfig`.
@@ -3721,7 +3742,8 @@ change that the 1-D sphere has between the 2 times.
 
 # Returns
 - `NamedTuple`: Central temperature, bound-water fractions, vented mass, and 3-D water drift;
-  `T_centre_last` and `t_last_yr`, the temperature and time after formation at the last step.
+  `T_centre_last`, `f_water_retained_last` and `t_last_yr`, the temperature, bound-water fraction
+  and time after formation at the last step.
 """
 function run_hydrous_venting_case_2d(
     cfg::SimulationConfig; ref=nothing, duration_yr::Float64=HYD_DURATION_YR
@@ -3796,14 +3818,15 @@ function run_hydrous_venting_case_2d(
     energy_res = _spherical_thermal_lse_residual(st, coords, cfg)
 
     t_last_yr = t_fin_yr - cfg.time.start_time
-    late = sphere(t_last_yr).T[1] - sphere(duration_yr).T[1]
-
-    f_ret = clamp(w1.bnd / w0.bnd, 0.0, 1.0)
+    late, due = sphere(t_last_yr), sphere(duration_yr)
+    f_last = clamp(w1.bnd / w0.bnd, 0.0, 1.0)
+    f_ret = clamp(f_last - (late.f_water_retained - due.f_water_retained), 0.0, 1.0)
     f_rel = 1.0 - f_ret
     return (;
         dx,
-        T_centre=t_bin[1] - late,
+        T_centre=t_bin[1] - (late.T[1] - due.T[1]),
         T_centre_last=t_bin[1],
+        f_water_retained_last=f_last,
         t_last_yr,
         T_centre_ref=ref_1d.T[1],
         f_bound_released=f_rel,

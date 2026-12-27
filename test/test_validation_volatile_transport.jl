@@ -280,9 +280,10 @@ const VT_SUITE_RECORD = DEFAULT_VOLATILE_TRANSPORT_SUITE_RECORD
         for T in (250.0, VTV.T_FREEZE_HYD)
             @test iszero(drain(VTV.HYD_PHI_INIT, T, release).vented)
         end
-        @test drain(VTV.HYD_PHI_INIT, VTV.T_FREEZE_HYD + 0.01, release).vented > 0.0
+        thawed = drain(VTV.HYD_PHI_INIT, VTV.T_FREEZE_HYD + 0.01, release)
+        @test isapprox(thawed.vented, release * dt * sum(thawed.geo.volume); rtol=1.0e-6)
         # Vents take no water in: rock that takes up water lowers the pressure of the outer shell
-        dry = drain(VTV.HYD_PHI_INIT, 300.0, -release)
+        dry = drain(VTV.HYD_PHI_INIT, 300.0, -0.01 * release)
         @test iszero(dry.vented) && dry.pf[end] < 0.0
         # The model has no rule for a shell that gives off more water than it holds, so it stops:
         # outwards and inwards, and below a frozen surface

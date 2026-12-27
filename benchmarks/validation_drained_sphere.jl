@@ -34,6 +34,10 @@ const STEPS = 10
 
 Share of the freed water that has left a drained sphere after the time `tau = D t / R^2`.
 
+Early on the sum over the modes needs many terms, so up to `tau = 1e-3` the share follows from the
+solution of a half-space with the curvature of the sphere, `4 sqrt(tau / pi) - 3 tau / 2`. It leaves
+out only terms of the order `exp(-1 / tau)`.
+
 # Arguments
 - `tau`: time in units of `R^2 / D`, positive
 
@@ -46,6 +50,7 @@ Share of the freed water that has left a drained sphere after the time `tau = D 
 function exact_share(tau::Real)
     isfinite(tau) && tau > 0.0 ||
         throw(DomainError(tau, "the time must be positive and finite"))
+    tau <= 1.0e-3 && return 4.0 * sqrt(tau / pi) - 1.5 * tau
     decay = sum(exp(-n^2 * pi^2 * tau) / n^4 for n in 1:200)
     return 1.0 - (1.0 - 90.0 / pi^4 * decay) / (15.0 * tau)
 end
