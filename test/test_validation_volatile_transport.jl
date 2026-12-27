@@ -389,6 +389,35 @@ const VT_SUITE_RECORD = DEFAULT_VOLATILE_TRANSPORT_SUITE_RECORD
             end
         end
 
+        # A known failure is expected to miss its limit, so broken numbers must not count as a miss
+        check_raw(raw) = VTV.PSV.validate_record_dict(raw; check_doc_sync=false)
+        metric_of(raw, id) = only(filter(x -> x["id"] == id, raw["metrics"]))
+        @test check_raw(TOML.parsefile(VT_SUITE_RECORD)) == (true, String[])
+        cool = "hyd_centre_t_final_tf1p35"
+        for (id, changes, needle) in (
+            (hot, ["reference" => NaN], "non-finite reference"),
+            (hot, ["atol" => NaN], "invalid tolerance"),
+            (hot, ["atol" => -15.0], "invalid tolerance"),
+            (hot, ["atol" => 0.0], "without a tolerance"),
+            (hot, ["rtol" => NaN], "invalid tolerance"),
+            (hot, ["rtol" => -0.1], "invalid tolerance"),
+            (hot, ["comparison" => "le_atol", "reference" => 0.0], "expected 'isapprox'"),
+            (cool, ["rtol" => Inf], "invalid tolerance"),
+            (cool, ["value" => Inf, "reference" => Inf], "non-finite reference"),
+            (cool, ["known_failure" => "A reason."], "not in KNOWN_FAILURES"),
+        )
+            raw = TOML.parsefile(VT_SUITE_RECORD)
+            merge!(metric_of(raw, id), Dict{String,Any}(changes))
+            ok_d, errs_d = check_raw(raw)
+            @test !ok_d
+            @test any(e -> occursin(id, e) && occursin(needle, e), errs_d)
+        end
+        raw_cut = TOML.parsefile(VT_SUITE_RECORD)
+        filter!(m -> m["id"] != hot, raw_cut["metrics"])
+        ok_cut, errs_cut = check_raw(raw_cut)
+        @test !ok_cut
+        @test any(e -> occursin("Known failure '$hot' is missing", e), errs_cut)
+
         # Escape body-radius sweep Rp in {35, 50, 150, 300} km: larger bodies retain heavier atmosphere
         @test smap["esc_frac_total_r35"] >
             smap["esc_frac_total_r50"] >
