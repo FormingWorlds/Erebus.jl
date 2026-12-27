@@ -9,6 +9,8 @@ using Erebus.Particles:
     drain_vented_marker_volatiles!,
     advance_marker_thermo_porosity_venting!
 
+include("test_helpers.jl")
+
 @testset "Numerical Accelerations & Workspaces" begin
     @testset "Workspace Submodule Exports" begin
         @test :HydromechanicalLSEWorkspace in names(Erebus.Numerics)
@@ -224,7 +226,17 @@ using Erebus.Particles:
         pr = fill(1.0e7, Ny1, Nx1)
         pf = fill(8.0e6, Ny1, Nx1)
         TEN = fill(1.0e6, Ny1, Nx1)
-        tk = fill(300.0, Ny1, Nx1)
+        # All vents are open but 1, which passes on all water of its cell
+        vents = Erebus.SurfaceVents(Ny1, Nx1)
+        set_round_body!(vents, coords, 2.0e4, 2.5e4, 2.5e4)
+        compute_vent_conductance!(
+            vents, fill(300.0, Ny1, Nx1), coords, 2.5e4, 2.5e4, 1.0e5; pr, pf, TEN
+        )
+        cells = findall(>(0.0), vents.conductance)
+        @test length(cells) >= 8
+        vents.state[cells] .= Erebus.VENT_OPEN
+        vents.state[cells[1]] = Erebus.VENT_LIMITED
+        vents.pores .= 1.0e-3
         DMP = zeros(Ny1, Nx1)
         dt = 3.15e7
         R_ref = zeros(Nx1 * Ny1 * 6)
@@ -257,12 +269,9 @@ using Erebus.Particles:
             pr=pr,
             pf=pf,
             TEN=TEN,
-            tk=tk,
-            venting=true,
-            rplanet=2.0e4,
             xcenter=2.5e4,
             ycenter=2.5e4,
-            P_amb=1.0e5,
+            vents=vents,
             workspace=nothing,
         )
 
@@ -294,12 +303,9 @@ using Erebus.Particles:
             pr=pr,
             pf=pf,
             TEN=TEN,
-            tk=tk,
-            venting=true,
-            rplanet=2.0e4,
             xcenter=2.5e4,
             ycenter=2.5e4,
-            P_amb=1.0e5,
+            vents=vents,
             workspace=ws_v,
         )
 
