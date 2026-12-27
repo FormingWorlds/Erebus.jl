@@ -757,10 +757,10 @@ const KNOWN_FAILURES = (
     ("volatile_transport_suite", "mo_f_core_C_tf0p42", 0.5096, 0.0138, THICK_LID_REASON),
     (
         "volatile_transport_suite",
-        "hyd_centre_t_final_tf1p10",
-        941.5,
-        6.0,
-        "The water that the hydrated rock releases leaves the centre with the flow. The drier centre gets hotter than in the 1-D model, which keeps this water in place. Rounding errors alone move the temperature between 937.6 and 945.1 K.",
+        "hyd_f_bound_H2O_tf1p10",
+        0.3128,
+        0.015,
+        "The cold outer shell that keeps its bound water is 4 km thick in the 1-D model, about 2 cells at Nx = 65. On the grid it is about 1 cell thicker, so more water stays bound. The error halves with the cell size: 0.17 at Nx = 33 and 0.08 at Nx = 65.",
     ),
 )
 

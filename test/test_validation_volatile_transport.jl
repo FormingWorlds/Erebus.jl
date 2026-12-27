@@ -277,6 +277,23 @@ const VT_SUITE_RECORD = DEFAULT_VOLATILE_TRANSPORT_SUITE_RECORD
         end
         # No water leaves through a frozen shell
         @test iszero(drain(VTV.HYD_PHI_INIT, 250.0, release).vented)
+        # Vents take no water in: rock that takes up water lowers the pressure of the outer shell
+        dry = drain(VTV.HYD_PHI_INIT, 300.0, -release)
+        @test iszero(dry.vented) && dry.pf[end] < 0.0
+        # Shells at the smallest porosity give nothing off, however high their pressure is
+        full = shells(VTV.HYD_PHIMIN, 300.0)
+        full.pf[1:80] .= 1.0e7
+        settings = (; k_rock, phi_init=VTV.HYD_PHIMIN, k_vent=1.0e-8, eta=Inf)
+        flow = VTV._drain_shells!(
+            full,
+            VTV._shell_geometry(full),
+            zeros(Nr),
+            dt;
+            settings...,
+            vent_depth=1.0e3,
+            P_vent=10.0,
+        )
+        @test maximum(flow.moved ./ volume[1:(Nr - 1)]) < 1.0e-12
         # In 1 long step a steady source of heat gives T - T_surface = q (R^2 - r^2) / (6 k)
         s = shells(VTV.HYD_PHI_INIT, 250.0)
         geo, q = VTV._shell_geometry(s), 1.0e-7
@@ -476,7 +493,7 @@ const VT_SUITE_RECORD = DEFAULT_VOLATILE_TRANSPORT_SUITE_RECORD
             smap["hyd_f_bound_H2O_tf2p10"] <=
             smap["hyd_f_bound_H2O_tf3p00"]
         @test 0.999 <= smap["hyd_f_bound_H2O_tf3p00"] <= 1.0001
-        for tf_lbl in ("1p35", "1p65", "2p10", "3p00")
+        for tf_lbl in ("1p10", "1p35", "1p65", "2p10", "3p00")
             @test isapprox(
                 smap["hyd_centre_t_final_tf$(tf_lbl)"],
                 sref["hyd_centre_t_final_tf$(tf_lbl)"];
@@ -484,21 +501,20 @@ const VT_SUITE_RECORD = DEFAULT_VOLATILE_TRANSPORT_SUITE_RECORD
             )
         end
 
-        # The centre of the body of 1.10 Myr loses its water and misses its limit: named with a
-        # reason, and the only hydrous case that does
-        hot = "hyd_centre_t_final_tf1p10"
-        dried = filter(m -> startswith(m["id"], "hyd_"), known)
-        @test [m["id"] for m in dried] == [hot]
-        @test all(m -> occursin("water", m["known_failure"]), dried)
-        @test isapprox(smap[hot] - sref[hot], 16.0; atol=6.0)
+        # The centre of each hydrous body meets its limit, as the 1-D model moves the freed water too.
+        # Only the bound water of the earliest body misses, by the thickness of its cold outer shell
+        shell = filter(m -> startswith(m["id"], "hyd_"), known)
+        @test [m["id"] for m in shell] == ["hyd_f_bound_H2O_tf1p10"]
+        @test all(m -> occursin("outer shell", m["known_failure"]), shell)
+        cold = "mo_f_core_C_tf0p42"
+        @test cold in [m["id"] for m in missed]
         mktempdir() do dir
             for (id, changes, needle) in (
-                (hot, ["status" => "PASS"], "expected 'KNOWN FAIL'"),
-                (hot, ["value" => sref[hot]], "meets its limit again"),
-                (hot, ["known_failure" => "Another reason."], "without its reason"),
-                (hot, ["value" => NaN], "not the value that the reason"),
-                (hot, ["value" => 935.0], "not the value that the reason"),
-                (hot, ["value" => 948.0], "not the value that the reason"),
+                (cold, ["status" => "PASS"], "expected 'KNOWN FAIL'"),
+                (cold, ["value" => sref[cold]], "meets its limit again"),
+                (cold, ["known_failure" => "Another reason."], "without its reason"),
+                (cold, ["value" => NaN], "not the value that the reason"),
+                (cold, ["value" => 0.494], "not the value that the reason"),
                 (
                     "hyd_centre_t_final_tf1p35",
                     ["status" => "KNOWN FAIL", "value" => 900.0],

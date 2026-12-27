@@ -746,10 +746,11 @@ end
         Erebus._start_vents!(vents, state, coords, cfg);
         vents.state[k]
     )
-    @test start(0.5 * outflow) == Erebus.VENT_LIMITED
-    @test start(outflow) == start(0.0) == Erebus.VENT_OPEN
+    half, full, none = 0.5 * outflow, outflow, zero(outflow)
+    @test start(half) == Erebus.VENT_LIMITED
+    @test start(full) == start(none) == Erebus.VENT_OPEN
     g.pf[k] = vents.pressure[k] - 1.0
-    @test start(0.0) == Erebus.VENT_CLOSED
+    @test start(none) == Erebus.VENT_CLOSED
     vents.liquid_solved .= Erebus.SurfaceVents(coords.Ny1, coords.Nx1).liquid_solved
     @test !holds()
 end
