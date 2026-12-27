@@ -305,7 +305,7 @@ using JLD2
                     dw = w_init - w_final
                     if dw > 0.0
                         # Dry silicate of the marker per metre of its ring [kg/m]
-                        silicate = init_data["n_rock_m"][m] * MD / init_data["w3d_m"][m]
+                        silicate = init_data["n_rock_m"][m] * Erebus.MD / init_data["w3d_m"][m]
                         delta_H_markers += dw * silicate * H_ratio
                     end
                 end
