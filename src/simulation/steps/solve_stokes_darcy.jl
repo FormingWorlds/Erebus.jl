@@ -823,6 +823,12 @@ function postprocess_hydromechanical_solution!(
     g = state.grids
     skip_lse_solve || _unpack_hydromechanical_solution!(state, coords, cfg, ws)
 
+    # The limit of the porosity change needs the vent rates of the solved pressures
+    vent_cut = if cfg.venting.active && !skip_lse_solve
+        _set_solved_venting_rate!(state, coords, cfg, ws.hydromech)
+    else
+        0.0
+    end
     aphimax = _update_pore_loss_rate!(state, coords, cfg)
 
     compute_fluid_velocities!(
@@ -894,12 +900,8 @@ function postprocess_hydromechanical_solution!(
             cur_betafluid=cur_betafluid,
             use_precomputed_r_eff=use_precomputed_r_eff,
         )
-    end
-
-    vent_cut = if cfg.venting.active && !skip_lse_solve
-        _set_solved_venting_rate!(state, coords, cfg, ws.hydromech)
-    else
-        0.0
+        cfg.venting.active &&
+            (vent_cut = _set_solved_venting_rate!(state, coords, cfg, ws.hydromech))
     end
 
     n_flips_iter = 0
@@ -1740,6 +1742,7 @@ function _solve_stokes_darcy_plastic_loop!(
     _start_anderson!(ws, state, cfg)
 
     for iplast in 1:cfg.solver.max_plastic_iterations
+        dt_pass = state.dt
         assemble_and_solve_hydromechanical!(
             state,
             coords,
@@ -1769,7 +1772,9 @@ function _solve_stokes_darcy_plastic_loop!(
             plastic_converged = true
             break
         end
-        n_vent_passes, vent_stop = _count_vent_pass(n_vent_passes, res.vent_open)
+        n_vent_passes, vent_stop = _count_vent_pass(
+            n_vent_passes, res.vent_open, state.dt < dt_pass
+        )
         vent_stop && break
         _plastic_pass_stop!(ws, cycle_fields, state, cfg, iplast) && break
     end
@@ -4079,6 +4084,7 @@ function _solve_stokes_darcy_hf_loop!(
     newton_eta_bounced = false
 
     for iplast in 1:cfg.solver.max_plastic_iterations
+        dt_pass = state.dt
         assemble_and_solve_hydromechanical!(
             state,
             coords,
@@ -4143,7 +4149,9 @@ function _solve_stokes_darcy_hf_loop!(
             plastic_converged = true
             break
         end
-        n_vent_passes, vent_stop = _count_vent_pass(n_vent_passes, res.vent_open)
+        n_vent_passes, vent_stop = _count_vent_pass(
+            n_vent_passes, res.vent_open, state.dt < dt_pass
+        )
         vent_stop && break
         if anderson_dt_changed(state.dt, ws.hf_relax.dt)
             reset_adaptive_relax!(ws.hf_relax)
@@ -4583,21 +4591,23 @@ const VENT_CUT_LIMIT = 1.0e-6
 const VENT_PASSES = 20
 
 """
-    _count_vent_pass(n::Int, vent_open::Bool) -> Tuple{Int,Bool}
+    _count_vent_pass(n::Int, vent_open::Bool, dt_cut::Bool) -> Tuple{Int,Bool}
 
 Count the passes in which the plastic yielding has converged and a vent rate is still cut.
-Passes in which the rock still yields do not count. In the joint solve with the fractures a
-counted pass can also have fracture resistances that have not converged.
+Passes in which the rock still yields do not count, and neither do passes with a longer time
+step. In the joint solve with the fractures a counted pass can also have fracture resistances
+that have not converged.
 
 # Arguments
 - `n`: number of these passes before this pass
 - `vent_open`: `true` if the plastic yielding has converged and a vent rate is still cut
+- `dt_cut`: `true` if this pass cut the time step, so it is the first one of a new step
 
 # Returns
 - `Tuple{Int,Bool}`: the new number, and `true` where it reaches `VENT_PASSES`
 """
-function _count_vent_pass(n::Int, vent_open::Bool)::Tuple{Int,Bool}
-    n += vent_open
+function _count_vent_pass(n::Int, vent_open::Bool, dt_cut::Bool)::Tuple{Int,Bool}
+    n = (dt_cut ? 0 : n) + vent_open
     return n, vent_open && n >= VENT_PASSES
 end
 
