@@ -24,7 +24,7 @@ Configuration keys and default values appear in [Configuration Schema](../refere
 
 ### Linear Solid-Oxide Buffer Calibrations
 
-Coexisting mineral pairs pin oxygen fugacity along smooth temperature curves shifted slightly by pressure ([O'Neill, 1988](../reference/bibliography.md#Thermodynamics,-Redox-Buffers,-and-Gas-Speciation); [Frost, 1991](../reference/bibliography.md#Thermodynamics,-Redox-Buffers,-and-Gas-Speciation); [Campbell et al., 2009](../reference/bibliography.md#Thermodynamics,-Redox-Buffers,-and-Gas-Speciation)):
+Coexisting mineral pairs pin oxygen fugacity along smooth temperature curves shifted slightly by pressure ([Frost, 1991](../reference/bibliography.md#Thermodynamics,-Redox-Buffers,-and-Gas-Speciation)):
 
 $$\log_{10} f_{\mathrm{O}_2} = \frac{A}{T} + B + C\frac{P_\mathrm{bar} - 1}{T}$$
 
@@ -32,7 +32,6 @@ Here $f_{\mathrm{O}_2}$ is oxygen fugacity in bar, $T$ is temperature in K, $P_\
 
 | Buffer | Mineral reaction | $A$ [K] | $B$ [-] | $C$ [K/bar] | Source |
 |:---|:---|:---|:---|:---|:---|
-| `:IW` | Iron + oxygen $\rightleftharpoons$ wustite | -28164.0 | 6.541 | 0.0 | [O'Neill (1988)](../reference/bibliography.md#Thermodynamics,-Redox-Buffers,-and-Gas-Speciation); [Campbell et al. (2009)](../reference/bibliography.md#Thermodynamics,-Redox-Buffers,-and-Gas-Speciation) |
 | `:IW_Frost` | Iron + oxygen $\rightleftharpoons$ wustite | -27489.0 | 6.702 | 0.055 | [Frost (1991)](../reference/bibliography.md#Thermodynamics,-Redox-Buffers,-and-Gas-Speciation) |
 | `:QFM` | Fayalite + oxygen $\rightleftharpoons$ magnetite + quartz | -25096.3 | 8.735 | 0.110 | [Frost (1991)](../reference/bibliography.md#Thermodynamics,-Redox-Buffers,-and-Gas-Speciation) |
 | `:NNO` | Nickel + oxygen $\rightleftharpoons$ bunsenite | -24930.0 | 9.360 | 0.046 | [Frost (1991)](../reference/bibliography.md#Thermodynamics,-Redox-Buffers,-and-Gas-Speciation) |
@@ -40,15 +39,41 @@ Here $f_{\mathrm{O}_2}$ is oxygen fugacity in bar, $T$ is temperature in K, $P_\
 | `:WM` | Non-stoichiometric wustite + oxygen $\rightleftharpoons$ magnetite | -32807.0 | 13.012 | 0.083 | [Frost (1991)](../reference/bibliography.md#Thermodynamics,-Redox-Buffers,-and-Gas-Speciation) |
 | `:QIF` | Iron + quartz + oxygen $\rightleftharpoons$ fayalite | -29435.7 | 7.391 | 0.044 | [Frost (1991)](../reference/bibliography.md#Thermodynamics,-Redox-Buffers,-and-Gas-Speciation) |
 
-Between 843 K and 1496 K at 1 bar, these seven equilibria stay ordered from most oxidizing to most reducing as Magnetite-Hematite, Nickel-Nickel Oxide, Quartz-Fayalite-Magnetite, Wüstite-Magnetite, Frost IW, default IW, and Quartz-Iron-Fayalite.
+Between 843 K and 1803 K at 1 bar, these equilibria stay ordered from most oxidizing to most reducing as Magnetite-Hematite, Nickel-Nickel Oxide, Quartz-Fayalite-Magnetite, Wüstite-Magnetite, Iron-Wüstite, and Quartz-Iron-Fayalite.
 Outside that temperature window, the linear curves cross because of differing reaction slopes and low-temperature oxide stability limits (such as wüstite disproportionating below 843 K).
 
 !!! details "Stoichiometric reactions, curve crossings, and input validation"
     In `src/redox.jl`, `log10_fo2_of_buffer` converts input pressure $P \ge 0$ in Pa to $P_\mathrm{bar} = 10^{-5} P$, throwing `DomainError` for $T \le 0$, $P < 0$, or non-finite inputs and `ArgumentError` for unknown symbols.
     Stoichiometries are $2\,\mathrm{Fe} + \mathrm{O_2} \rightleftharpoons 2\,\mathrm{FeO}$ (`:IW`, `:IW_Frost`), $3\,\mathrm{Fe_2SiO_4} + \mathrm{O_2} \rightleftharpoons 2\,\mathrm{Fe_3O_4} + 3\,\mathrm{SiO_2}$ (`:QFM`), $2\,\mathrm{Ni} + \mathrm{O_2} \rightleftharpoons 2\,\mathrm{NiO}$ (`:NNO`), $4\,\mathrm{Fe_3O_4} + \mathrm{O_2} \rightleftharpoons 6\,\mathrm{Fe_2O_3}$ (`:MH`), $6\,\mathrm{Fe}_{1-x}\mathrm{O} + \mathrm{O_2} \rightleftharpoons 2\,\mathrm{Fe_3O_4}$ (`:WM`), and $2\,\mathrm{Fe} + \mathrm{SiO_2} + \mathrm{O_2} \rightleftharpoons \mathrm{Fe_2SiO_4}$ (`:QIF`).
-    Default `:IW` matches `compute_iron_wustite_fO2` and lies 0.643 dex below `:IW_Frost` at 1400 K and 1 bar; at 1 bar, `:WM` drops below `:IW_Frost` below 843 K, `:IW` crosses below `:QIF` above 1496 K, and `:WM` crosses `:QFM` near 1803 K.
+    At 1 bar, `:WM` drops below `:IW_Frost` below 843 K and crosses `:QFM` near 1803 K.
 
 **Where this is checked.** `test/test_redox.jl`.
+
+### The Iron-Wüstite Buffer `sastre27`
+
+Every offset $\Delta\mathrm{IW}$ in the model counts from 1 curve, the Iron-Wüstite buffer `:IW`.
+It turns an offset into an oxygen fugacity for the gas, for graphite, and for sulfur and carbon in melt.
+The curve is the buffer `sastre27` of the codes CALLIOPE and PROTEUS, so the same offset means the same oxygen fugacity in all 3 codes.
+Up to a pressure of 66 GPa, far above the pressure in a planetesimal, `sastre27` is the law of [Hirschmann (2021)](../reference/bibliography.md#Thermodynamics,-Redox-Buffers,-and-Gas-Speciation):
+
+$$\log_{10} f_{\mathrm{O}_2} = a + b\,T + c\,T \ln T + \frac{d}{T}$$
+
+Here $T$ is temperature in K, and the 4 constants at 1 bar are $a = 6.8449$, $b = 5.7911 \times 10^{-4}$ K$^{-1}$, $c = -7.9709 \times 10^{-5}$ K$^{-1}$, and $d = -27690$ K.
+The law gives $-16.21$ at 1200 K and $-10.48$ at 1600 K.
+It agrees with the measurements of [O'Neill and Pownceby (1993)](../reference/bibliography.md#Thermodynamics,-Redox-Buffers,-and-Gas-Speciation) within 0.03 log units from 1100 to 1644 K, and with `:IW_Frost` within 0.01 log units from 1200 to 1800 K.
+
+**Known limits.**
+The law is a fit from 1000 to 3000 K.
+Below 1000 K the code extrapolates it, and the buffer is then only a convention for the zero of the offset.
+The code leaves out the effect of pressure, which adds 0.054 log units at 137 MPa and 1500 K.
+The carbon law `:chi2014` contains the buffer of [Campbell et al. (2009)](../reference/bibliography.md#Thermodynamics,-Redox-Buffers,-and-Gas-Speciation), with which its authors fitted it, and keeps that buffer.
+A rock parcel that is nearly out of metal takes a part of its offset from graphite, and `:chi2014` then reads this offset from the wrong buffer.
+
+!!! details "Constants and source files"
+    `compute_iron_wustite_fO2` in `src/physics/solubility_speciation.jl` holds the law with 16 digits, and `log10_fo2_of_buffer(:IW, T, P)` calls it for every pressure.
+    The test compares it with values of CALLIOPE at 1000, 1200, 1600, and 2500 K.
+
+**Where this is checked.** `test/test_volatile_solubility.jl` and `test/test_redox.jl`.
 
 ### Graphite-Gas Equilibrium and Buffer Translation
 

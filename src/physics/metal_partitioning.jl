@@ -214,6 +214,7 @@ function _compute_log10_D_carbon(
         m = min(log10_ox, log10_red)
         m - 0.25 * log10(10.0^(-4.0 * (log10_ox - m)) + 10.0^(-4.0 * (log10_red - m)))
     elseif mod === :chi2014
+        # The fit of Chi et al. (2014) used the buffer of Campbell et al. (2009), so it stays here
         log10_fo2_iw =
             (6.54106 + 0.0012324 * P_GPa) +
             (-28163.6 + 546.32 * P_GPa - 1.13412 * P_GPa^2 + 0.0019274 * P_GPa^3) / T_val

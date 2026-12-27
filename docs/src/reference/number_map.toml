@@ -2857,7 +2857,12 @@ test_name = "test_redox.jl"
 
 [[entry]]
 page = "explanations/redox_partitioning_mineralogy.md"
-number = "0.643"
+number = "0.03"
+test_name = "test_volatile_solubility.jl"
+
+[[entry]]
+page = "explanations/redox_partitioning_mineralogy.md"
+number = "0.01"
 test_name = "test_redox.jl"
 
 [[entry]]

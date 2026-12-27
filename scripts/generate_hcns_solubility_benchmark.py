@@ -12,7 +12,9 @@ import matplotlib.pyplot as plt
 
 
 def compute_iron_wustite_fO2(T_K, delta_IW=0.0):
-    return 6.541 - 28164.0 / T_K + delta_IW
+    """Iron-wüstite buffer of Hirschmann (2021) at 1 bar, log10(fO2 [bar])."""
+    a, b, c, d = 6.844875757, 5.791074857e-4, -7.970947753e-5, -27689.96714
+    return a + b * T_K + c * T_K * np.log(T_K) + d / T_K + delta_IW
 
 
 def compute_water_solubility_melt(P_Pa, law="burnham_dixon", As=0.40):

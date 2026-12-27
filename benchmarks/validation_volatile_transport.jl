@@ -1290,6 +1290,21 @@ function equilibrate_nernst_cell_1d(
 end
 
 """
+    iw_buffer_1d(T) -> Float64
+
+Iron-wustite buffer at 1 bar, log10 of the oxygen fugacity [bar], from the coefficients of
+Hirschmann (2021, Table 1, fcc and bcc iron) with their terms in pressure. `T` is in K.
+"""
+function iw_buffer_1d(T::Real)::Float64
+    P = 1.0e-4  # 1 bar in GPa
+    a = 6.844864 + 1.175691e-1 * P + 1.143873e-3 * P^2
+    b = 5.791364e-4 - 2.891434e-4 * P - 2.737171e-7 * P^2
+    c = -7.971469e-5 + 3.198005e-5 * P + 1.059554e-10 * P^3 + 2.014461e-7 * sqrt(P)
+    d = -2.769002e4 + 5.285977e2 * P - 2.919275 * P^2
+    return a + b * T + c * T * log(T) + d / T
+end
+
+"""
     solve_mo_degassing_1d(M_melt, mH, mC, mN, mS, R_p, g, T_mo, delta_IW; graphite_saturation=true, water_As=WATER_AS_REF, M_tot_O=0.0) -> NamedTuple
 
 Standalone damped Newton-Raphson solver for C-H-O-N-S magma-ocean volatile solubility,
@@ -1365,7 +1380,7 @@ function solve_mo_degassing_1d(
     end
 
     col_coeff = (4.0 * pi * Rp^2) / grav
-    log10_fO2 = 6.541 - 28164.0 / T + dIW
+    log10_fO2 = iw_buffer_1d(T) + dIW
     r_H = 10.0^clamp(12760.0 / T - 2.84 + 0.5 * log10_fO2, -100.0, 100.0)
     r_CO2 = 10.0^clamp(14800.0 / T - 4.58 + 0.5 * log10_fO2, -100.0, 100.0)
     r_SO2 = 10.0^clamp(18800.0 / T - 3.80 + log10_fO2, -100.0, 100.0)
@@ -2130,7 +2145,7 @@ function evaluate_zero_d_benchmarks()
         5.0e19,
     )
     # Non-tautological analytical checks: French (1966) CCO cap and Sieverts sqrt(P_H2O) scaling
-    log10_fO2_z = 6.541 - 28164.0 / 1650.0 - 3.5
+    log10_fO2_z = iw_buffer_1d(1650.0) - 3.5
     p_co2_cco_analytic = (10.0^(20590.0 / 1650.0 - 0.043 + log10_fO2_z)) * 1.0e5
     mo_w1 = Erebus.solve_magma_ocean_volatile_partitioning(
         1.0e20, 1.0e19, 0.0, 0.0, 0.0, R_emb, g_z, 1650.0, 4.0

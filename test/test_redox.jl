@@ -647,11 +647,13 @@ end
         P_100bar;
         graphite_buffer_active=true,
     )
+    # No step of the sweep takes more than half of the way from graphite to ferric silicate
+    half_way = 0.5 * (diw_ox_sil - diw_prev_gr)
     for gr in gr_sweep[2:end]
         c_step = Erebus.marker_redox_components(0.0, 0.80, 0.20; n_C_graphite=gr)
         diw_curr = Erebus.local_delta_iw(c_step, T, P_100bar; graphite_buffer_active=true)
         @test diw_curr >= diw_prev_gr - 1e-6
-        @test abs(diw_curr - diw_prev_gr) < 1.2
+        @test abs(diw_curr - diw_prev_gr) < half_way
         diw_prev_gr = diw_curr
     end
     @test isapprox(diw_prev_gr, diw_ox_sil; atol=1e-3)
