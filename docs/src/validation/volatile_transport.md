@@ -398,7 +398,7 @@ That a simulation passes `volatiles.graphite_saturation` and the laws `water_law
 <!-- VALIDATION_RECORD_START: volatile_transport_suite -->
 ```
 
-**Validation record**: `benchmarks/records/volatile_transport_suite.toml` (Source commit `dd2fe663`, config SHA-256 `55c07b7bbcfa`)
+**Validation record**: `benchmarks/records/volatile_transport_suite.toml` (Source commit `a20b96ae`, config SHA-256 `3f67b4319315`)
 
 | Case | Metric | Grid `Nx` | Measured | Reference | Tolerance | Units | Status |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -438,21 +438,21 @@ That a simulation passes `volatiles.graphite_saturation` and the laws `water_law
 | `mo_tf0p42` | Core-sequestered carbon fraction in the magma-ocean formation-time sweep (Nx=65) | 65 | `5.0956e-01` | `5.7214e-01` | `atol=5.50e-02, rtol=0.00e+00` | dimensionless | **KNOWN FAIL** |
 | `mo_tf2p50` | Interior retained hydrogen fraction in the magma-ocean formation-time sweep (Nx=65) | 65 | `1.0000e+00` | `1.0000e+00` | `atol=1.00e-03, rtol=0.00e+00` | dimensionless | **PASS** |
 | `mo_tf2p50` | Core-sequestered carbon fraction in the magma-ocean formation-time sweep (Nx=65) | 65 | `0.0000e+00` | `0.0000e+00` | `atol=1.00e-03, rtol=0.00e+00` | dimensionless | **PASS** |
-| `hyd_tf1p10` | Retained phyllosilicate-bound water fraction in the serpentine dehydration sweep (Nx=65) | 65 | `3.6921e-01` | `3.3817e-01` | `atol=5.50e-02, rtol=0.00e+00` | dimensionless | **PASS** |
-| `hyd_tf1p10` | Median final central rock temperature in the hydrous serpentine sweep (Nx=65) | 65 | `9.4066e+02` | `9.2545e+02` | `atol=1.50e+01, rtol=0.00e+00` | K | **KNOWN FAIL** |
-| `hyd_tf1p10` | Relative drift of the 3-D water sum in the hydrous venting sweep (Nx=65) | 65 | `5.2851e-15` | `0.0000e+00` | `<= 6.00e-03` | dimensionless | **PASS** |
-| `hyd_tf1p35` | Retained phyllosilicate-bound water fraction in the serpentine dehydration sweep (Nx=65) | 65 | `5.7196e-01` | `5.5579e-01` | `atol=5.50e-02, rtol=0.00e+00` | dimensionless | **PASS** |
-| `hyd_tf1p35` | Median final central rock temperature in the hydrous serpentine sweep (Nx=65) | 65 | `7.9816e+02` | `7.9725e+02` | `atol=1.50e+01, rtol=0.00e+00` | K | **PASS** |
-| `hyd_tf1p35` | Relative drift of the 3-D water sum in the hydrous venting sweep (Nx=65) | 65 | `4.7189e-15` | `0.0000e+00` | `<= 6.00e-03` | dimensionless | **PASS** |
-| `hyd_tf1p65` | Retained phyllosilicate-bound water fraction in the serpentine dehydration sweep (Nx=65) | 65 | `9.0519e-01` | `8.9942e-01` | `atol=5.50e-02, rtol=0.00e+00` | dimensionless | **PASS** |
-| `hyd_tf1p65` | Median final central rock temperature in the hydrous serpentine sweep (Nx=65) | 65 | `7.7241e+02` | `7.7208e+02` | `atol=1.50e+01, rtol=0.00e+00` | K | **PASS** |
-| `hyd_tf1p65` | Relative drift of the 3-D water sum in the hydrous venting sweep (Nx=65) | 65 | `1.5100e-15` | `0.0000e+00` | `<= 6.00e-03` | dimensionless | **PASS** |
+| `hyd_tf1p10` | Retained phyllosilicate-bound water fraction in the serpentine dehydration sweep (Nx=65) | 65 | `3.1280e-01` | `2.3251e-01` | `atol=5.50e-02, rtol=0.00e+00` | dimensionless | **KNOWN FAIL** |
+| `hyd_tf1p10` | Median final central rock temperature in the hydrous serpentine sweep (Nx=65) | 65 | `9.9253e+02` | `9.9063e+02` | `atol=1.50e+01, rtol=0.00e+00` | K | **PASS** |
+| `hyd_tf1p10` | Relative drift of the 3-D water sum in the hydrous venting sweep (Nx=65) | 65 | `3.4841e-03` | `0.0000e+00` | `<= 6.00e-03` | dimensionless | **PASS** |
+| `hyd_tf1p35` | Retained phyllosilicate-bound water fraction in the serpentine dehydration sweep (Nx=65) | 65 | `5.4193e-01` | `4.9191e-01` | `atol=5.50e-02, rtol=0.00e+00` | dimensionless | **PASS** |
+| `hyd_tf1p35` | Median final central rock temperature in the hydrous serpentine sweep (Nx=65) | 65 | `7.9948e+02` | `7.9863e+02` | `atol=1.50e+01, rtol=0.00e+00` | K | **PASS** |
+| `hyd_tf1p35` | Relative drift of the 3-D water sum in the hydrous venting sweep (Nx=65) | 65 | `4.9137e-04` | `0.0000e+00` | `<= 6.00e-03` | dimensionless | **PASS** |
+| `hyd_tf1p65` | Retained phyllosilicate-bound water fraction in the serpentine dehydration sweep (Nx=65) | 65 | `8.9972e-01` | `8.9527e-01` | `atol=5.50e-02, rtol=0.00e+00` | dimensionless | **PASS** |
+| `hyd_tf1p65` | Median final central rock temperature in the hydrous serpentine sweep (Nx=65) | 65 | `7.7214e+02` | `7.7205e+02` | `atol=1.50e+01, rtol=0.00e+00` | K | **PASS** |
+| `hyd_tf1p65` | Relative drift of the 3-D water sum in the hydrous venting sweep (Nx=65) | 65 | `7.5502e-16` | `0.0000e+00` | `<= 6.00e-03` | dimensionless | **PASS** |
 | `hyd_tf2p10` | Retained phyllosilicate-bound water fraction in the serpentine dehydration sweep (Nx=65) | 65 | `1.0000e+00` | `1.0000e+00` | `atol=1.00e-03, rtol=0.00e+00` | dimensionless | **PASS** |
-| `hyd_tf2p10` | Median final central rock temperature in the hydrous serpentine sweep (Nx=65) | 65 | `6.5083e+02` | `6.4978e+02` | `atol=1.50e+01, rtol=0.00e+00` | K | **PASS** |
-| `hyd_tf2p10` | Relative drift of the 3-D water sum in the hydrous venting sweep (Nx=65) | 65 | `1.8875e-16` | `0.0000e+00` | `<= 6.00e-03` | dimensionless | **PASS** |
+| `hyd_tf2p10` | Median final central rock temperature in the hydrous serpentine sweep (Nx=65) | 65 | `6.4981e+02` | `6.4981e+02` | `atol=1.50e+01, rtol=0.00e+00` | K | **PASS** |
+| `hyd_tf2p10` | Relative drift of the 3-D water sum in the hydrous venting sweep (Nx=65) | 65 | `7.5502e-16` | `0.0000e+00` | `<= 6.00e-03` | dimensionless | **PASS** |
 | `hyd_tf3p00` | Retained phyllosilicate-bound water fraction in the serpentine dehydration sweep (Nx=65) | 65 | `1.0000e+00` | `1.0000e+00` | `atol=1.00e-03, rtol=0.00e+00` | dimensionless | **PASS** |
-| `hyd_tf3p00` | Median final central rock temperature in the hydrous serpentine sweep (Nx=65) | 65 | `4.4694e+02` | `4.4646e+02` | `atol=1.50e+01, rtol=0.00e+00` | K | **PASS** |
-| `hyd_tf3p00` | Relative drift of the 3-D water sum in the hydrous venting sweep (Nx=65) | 65 | `0.0000e+00` | `0.0000e+00` | `<= 6.00e-03` | dimensionless | **PASS** |
+| `hyd_tf3p00` | Median final central rock temperature in the hydrous serpentine sweep (Nx=65) | 65 | `4.4647e+02` | `4.4647e+02` | `atol=1.50e+01, rtol=0.00e+00` | K | **PASS** |
+| `hyd_tf3p00` | Relative drift of the 3-D water sum in the hydrous venting sweep (Nx=65) | 65 | `3.7751e-16` | `0.0000e+00` | `<= 6.00e-03` | dimensionless | **PASS** |
 | `esc_r35` | Escaped fraction of total outgassed volatile mass in the body-radius sweep (Nx=65) | 65 | `1.2697e-01` | `1.0703e-01` | `atol=5.00e-02, rtol=0.00e+00` | dimensionless | **PASS** |
 | `esc_r50` | Escaped fraction of total outgassed volatile mass in the body-radius sweep (Nx=65) | 65 | `4.2094e-02` | `3.7983e-02` | `atol=2.00e-02, rtol=0.00e+00` | dimensionless | **PASS** |
 | `esc_r150` | Escaped fraction of total outgassed volatile mass in the body-radius sweep (Nx=65) | 65 | `2.8110e-03` | `2.4742e-03` | `atol=1.50e-03, rtol=0.00e+00` | dimensionless | **PASS** |
