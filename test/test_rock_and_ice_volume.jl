@@ -822,3 +822,110 @@ end
         rtol=1.0e-12,
     )
 end
+
+@testset "The pore water that supplies a loss, $case" for case in (
+    :liquid, :ice, :unknown, :four, :corner, :gain, :deficit, :through, :apart
+)
+    # Each marker has 1 m² of solid per metre of depth. The pores hold 0.25 and 1 m².
+    (; state, coords) = RIV.vent_state(x -> 300.0)
+    core, g = state.markers.core, state.grids
+    core.tm .= 3
+    core.tm[1:2] .= 1
+    core.n_rock_m[1:2] .= 1.0 / RIV.solid_volume(0.0)
+    core.v_metal_m[1:2] .= 0.0
+    core.XWsolidm[1:2] .= 0.0
+    core.phim[1:2] .= (0.2, 0.5)
+    core.phinewm .= core.phim
+    liquid = case === :unknown ? nothing : ones(length(core.tm))
+    case === :ice && (liquid[1] = 0.5)
+    i = j = case === :corner ? 2 : 4
+    x, y = coords.xp[j], coords.yp[i]
+    if case === :corner
+        x = y = 0.0
+    elseif case in (:four, :apart)
+        x += 0.25 * coords.dx
+        y += 0.375 * coords.dy
+    end
+    core.xm[1:2] .= x
+    core.ym[1:2] .= y
+    stencil = Erebus.p_node_weights(core, 1, coords)
+    area = coords.dx * coords.dy
+    sink = zero(g.S_vent_grid)
+    # The 4 nodes take half of their available water. At the corner only 1 node acts.
+    demand = 0.375
+    if case === :four
+        for (k, w) in enumerate(stencil[3])
+            r, c = i + (k - 1) % 2, j + (k <= 2 ? -1 : 1)
+            g.qxD[r, c] = (k <= 2 ? -1 : 1) * w * demand / coords.dy
+        end
+    elseif case in (:gain, :through, :apart)
+        demand = -0.125
+        g.qxD[i, j - 1] = -demand / coords.dy
+        case === :through && (sink[i, j] = -demand / area)
+        case === :apart && (sink[i, j + 1] = -demand / area)
+    else
+        case === :corner && (demand = 0.75 / 4)
+        case === :deficit && (demand = 0.875)
+        g.qxD[i, j] = demand / coords.dy
+    end
+    loss = Erebus.pore_water_loss(
+        core,
+        g.qxD,
+        g.qyD,
+        sink,
+        1.0;
+        coords,
+        phimin=0.2,
+        spherical_flow=false,
+        xcenter=0.0,
+        ycenter=0.0,
+        liquid_m=liquid,
+    )
+    water = (; vented_own_m=zeros(2), vented_flow_m=zeros(2))
+    added = 0.0
+    for m in 1:2
+        _, extra = Erebus._drain_marker!(
+            water,
+            core.phim,
+            m,
+            core.n_rock_m[m],
+            0.0,
+            loss,
+            stencil;
+            phimin=0.2,
+            phimax=0.9,
+        )
+        added += extra
+    end
+    left = core.phim[1:2] ./ (1.0 .- core.phim[1:2])
+    @test isapprox(loss.to_air, demand; atol=1e-13)
+    @test isapprox(sum(left) + demand + loss.vented - added, 1.25; atol=1e-13)
+    @test isapprox(
+        sum(water.vented_own_m) + sum(water.vented_flow_m), loss.vented; atol=1e-13
+    )
+    if case in (:ice, :unknown)
+        # Each marker gives the same fraction of its pore volume, including the one at the limit.
+        @test isapprox(added, 0.075; atol=1e-13)
+        @test isapprox(left, [0.25, 0.7]; atol=1e-13)
+    elseif case === :deficit
+        @test isapprox(added, 0.125; atol=1e-13)
+        @test isapprox(left, [0.25, 0.25]; atol=1e-13)
+    elseif case in (:gain, :through, :apart)
+        @test isapprox(added, 0.0; atol=1e-13)
+        @test isapprox(
+            sum(water.vented_flow_m), case === :through ? 0.125 : 0.0; atol=1e-13
+        )
+        @test isapprox(sum(water.vented_own_m), case === :apart ? 0.125 : 0.0; atol=1e-13)
+        expected = if case === :through
+            [0.25, 1.0]
+        elseif case === :gain
+            [0.275, 1.1]
+        else
+            [0.275, 0.975]
+        end
+        @test isapprox(left, expected; atol=1e-13)
+    else
+        @test isapprox(added, 0.0; atol=1e-13)
+        @test isapprox(left, [0.25, 1.0 - demand]; atol=1e-13)
+    end
+end
