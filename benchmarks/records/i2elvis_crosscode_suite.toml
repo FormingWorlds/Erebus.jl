@@ -9,7 +9,7 @@ page = "validation/i2elvis_crosscode.md"
 src_commit = "dd2fe663d189e7d7bfa210d2a981bd7ab1726bff"
 timestamp_utc = "2026-12-27T01:52:25Z"
 julia_version = "1.12.7"
-config_sha256 = "63b374489b3dbfd80af9ad0553d7be51c29aac0409c09974d1e452583e6ced79"
+config_sha256 = "eeb46279c8a8cb8779d6fd599d111dc15b54d0a1ab5e3cbff7048c0918724959"
 reference_type = "crosscode_1d_fv"
 reference_citation = "Paired 2-D cylindrical disk comparisons between Erebus.jl (spherical_metric = false, spherical_flow = false, gravity_mode = :poisson2d), FormingWorlds/i2elvis_planet (commit e2c84870), and standalone 1-D cylindrical finite-volume reference solvers across Hot (50 km, 1.0 Myr), Wet (50 km, 2.5 Myr), Small (10 km, 1.0 Myr), and Large (100 km, 1.0 Myr) baselines over rungs L0 to L3 (Lichtenberg et al. 2016a, 2019, 2021; Henke et al. 2012; Solomatov 2007)"
 

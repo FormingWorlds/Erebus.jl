@@ -44,12 +44,12 @@ _change_one(f, id, change) = x -> x == id ? change(f(x)) : f(x)
         @test raw["metadata"]["config_sha256"] == sha
 
         # The text holds 1 rule of each metric, so a wider limit of any of them changes it
-        text = mod.suite_rules_text()
+        text = SD_PSV.suite_digest_text(mod)
         ids = mod.suite_metric_ids()
         @test all(id -> occursin("\nlimit.$id=", text), ids)
         @test all(ids) do id
             wide = _change_one(mod.suite_limit, id, _wider)
-            return mod.suite_rules_text(; limit=wide) != text
+            return SD_PSV.suite_digest_text(mod; limit=wide) != text
         end
         wide = _change_one(mod.suite_limit, last(ids), _wider)
         @test mod.suite_config_sha256(; limit=wide) != sha
@@ -65,21 +65,30 @@ _change_one(f, id, change) = x -> x == id ? change(f(x)) : f(x)
             name in ("i2elvis_crosscode", "sphere_l16_3d") && continue
             id = first(mod.suite_metric_ids())
             moved = _change_one(mod.suite_reference, id, x -> x + 1.0e-3 * max(1.0, abs(x)))
+            text = SD_PSV.suite_digest_text(mod; reference=moved)
+            @test count("\nreference.", text) == length(mod.suite_metric_ids())
             @test mod.suite_config_sha256(; reference=moved) != mod.suite_config_sha256()
         end
     end
 
     @testset "Numbers in a fixed form" begin
         # Differences in the last bits between processors do not change the digest
-        @test SD_PSV.digest_value(log(0.01)) == SD_PSV.digest_value(nextfloat(log(0.01)))
+        last_bit = nextfloat(log(0.01))
+        @test isequal(SD_PSV.digest_value(log(0.01)), SD_PSV.digest_value(last_bit))
         @test SD_PSV.digest_value(0.35) != SD_PSV.digest_value(0.35 * (1.0 + 1.0e-9))
-        @test SD_PSV.digest_value((65, 8.0)) == "[65, 8.0]"
-        @test SD_PSV.digest_value((; b=1, a=2.5)) == "[b=1, a=2.5]"
+        @test isequal(SD_PSV.digest_value((65, 8.0)), "[65, 8.00000000000e+00]")
+        @test isequal(SD_PSV.digest_value((; b=1, a=2.5)), "[b=1, a=2.50000000000e+00]")
     end
 
     @testset "Other rules in the record of $name" for (name, mod, _) in SD_SUITES
         path = joinpath(SD_BENCHMARKS, "records", "$(name)_suite.toml")
         metrics = TOML.parsefile(path)["metrics"]
+        # The 1-D references of these 2 suites take long, so the check gets the recorded ones
+        refs = if name in ("i2elvis_crosscode", "sphere_l16_3d")
+            (; refs=Dict{String,Float64}(m["id"] => m["reference"] for m in metrics))
+        else
+            (;)
+        end
         known = findfirst(m -> haskey(m, "known_failure"), metrics)
         mktempdir() do dir
             for k in unique((1, something(known, 1)))
@@ -92,7 +101,9 @@ _change_one(f, id, change) = x -> x == id ? change(f(x)) : f(x)
                     m[key] = change(Float64(m[key]))
                     bad = joinpath(dir, "bad.toml")
                     open(io -> TOML.print(io, raw), bad, "w")
-                    ok, errs = mod.check_suite_record_static(bad; check_doc_sync=false)
+                    ok, errs = mod.check_suite_record_static(
+                        bad; check_doc_sync=false, refs...
+                    )
                     @test !ok
                     @test any(e -> occursin("'$(m["id"])'", e), errs)
                 end

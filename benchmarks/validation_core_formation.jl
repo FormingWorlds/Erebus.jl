@@ -2901,13 +2901,22 @@ function suite_case_config(case::Tuple; rainout_t_form_myr::Union{Nothing,Float6
     )
 end
 
+# Limit and pinned reference of a metric of the suite record, for `suite_digest_text`
+suite_limit(id::AbstractString) = metric_limit(id)
+suite_reference(id::AbstractString) = suite_reference_value(id)
+# Modules whose physical constants the 1-D reference uses
+const DIGEST_SOURCES = (MOSV, MSV, PSV)
+
 """
-    suite_config_text(; rainout_t_form_myr=nothing) -> String
+    suite_config_text(; rainout_t_form_myr=nothing, rules...) -> String
 
 Serialize all three suite case configurations (`perc_nx129`, `rainout_nx65`, `rainout_nx129`)
-and all hashed constants under distinct prefixes.
+and all hashed constants under distinct prefixes, then the rules of the suite
+(`suite_digest_text`, which takes the keywords `rules`).
 """
-function suite_config_text(; rainout_t_form_myr::Union{Nothing,Float64}=nothing)::String
+function suite_config_text(;
+    rainout_t_form_myr::Union{Nothing,Float64}=nothing, rules...
+)::String
     io = IOBuffer()
     for case in SUITE_CASES
         tag = case[1]
@@ -2918,17 +2927,16 @@ function suite_config_text(; rainout_t_form_myr::Union{Nothing,Float64}=nothing)
     for name in (SUITE_HASHED_CONSTANTS..., PSV.REFERENCE_LAW_CONSTANTS...)
         println(io, "case.", name, "=", PSV._canonical_field_repr(_constant(name)))
     end
+    print(io, PSV.suite_digest_text(@__MODULE__; rules...))
     return String(take!(io))
 end
 
 """
-    suite_config_sha256(; rainout_t_form_myr=nothing) -> String
+    suite_config_sha256(; kwargs...) -> String
 
-SHA-256 digest of `suite_config_text`.
+SHA-256 digest of `suite_config_text(; kwargs...)`.
 """
-function suite_config_sha256(; rainout_t_form_myr::Union{Nothing,Float64}=nothing)::String
-    return bytes2hex(sha256(suite_config_text(; rainout_t_form_myr)))
-end
+suite_config_sha256(; kwargs...)::String = bytes2hex(sha256(suite_config_text(; kwargs...)))
 
 """
     expected_suite_config_summary() -> Dict{String,Any}

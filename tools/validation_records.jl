@@ -1208,6 +1208,141 @@ function _canonical_field_repr(val)::String
 end
 
 """
+    digest_value(val) -> String
+
+Text of a number for the digest of a suite: a float with 12 significant digits, so that a
+difference in the last bits between processors does not change the digest. A tuple or a
+named tuple gives its elements in brackets.
+
+# Arguments
+- `val`: A `Real`, or a `Tuple` or `NamedTuple` of such values.
+
+# Returns
+- `String`: Text of `val`.
+"""
+function digest_value(val)::String
+    val isa AbstractFloat && return @sprintf("%.11e", val)
+    val isa Real && return string(val)
+    items = if val isa NamedTuple
+        ["$k=$(digest_value(v))" for (k, v) in pairs(val)]
+    else
+        [digest_value(v) for v in val]
+    end
+    return "[" * join(items, ", ") * "]"
+end
+
+function _is_numeric(val)::Bool
+    val isa Union{Tuple,NamedTuple} && return !isempty(val) && all(_is_numeric, val)
+    return val isa Real
+end
+
+# Constants of the small live case, of its rerun and of its wrong variants: not of a suite
+const NON_SUITE_CONSTANTS = r"^(CI_|REPLAY_|SEED_BAND_|REGIME_|LAG_DT_DIVISOR$|PHYSICS_REGRESSION_BANDS$)|MUTANT"
+# A reference solution uses the physical constants of another module, not its limits or cases
+const OTHER_SUITE_CONSTANTS = r"LIMIT|ATOL|_CASE(_|$)|^(SUITE|NX|N_STEPS|SEED)_|SWEEP"
+
+"""
+    suite_digest_text(mod; limit=mod.suite_limit, reference=mod.suite_reference) -> String
+
+Text of the numbers that decide whether a suite record passes, for the digest of the record:
+the limit of each metric, its pinned reference and all numeric constants of the module.
+
+The constants are found by their type and not by a list of names, so a new constant cannot be
+forgotten. A constant that the suite does not use can then also change the digest.
+
+# Arguments
+- `mod::Module`: Validation module of the suite. It defines `suite_metric_ids()` and the
+  tuple `DIGEST_SOURCES` of other modules whose physical constants its reference uses.
+- `limit`: Function of a metric id that returns `(; atol, rtol, comparison)`.
+- `reference`: Function of a metric id that returns its pinned reference, or `nothing` where
+  the references are computed from the constants.
+
+# Returns
+- `String`: One `name=value` line per number, after an empty first line.
+"""
+function suite_digest_text(
+    mod::Module; limit=mod.suite_limit, reference=mod.suite_reference
+)::String
+    io = IOBuffer()
+    println(io)
+    for id in mod.suite_metric_ids()
+        lim = limit(id)
+        tol = digest_value((lim.atol, lim.rtol))
+        println(io, "limit.", id, "=", lim.comparison, tol)
+        reference === nothing ||
+            println(io, "reference.", id, "=", digest_value(reference(id)))
+    end
+    for m in (mod, mod.DIGEST_SOURCES...), name in sort!(names(m; all=true))
+        text = String(name)
+        isdefined(m, name) && isconst(m, name) && _is_numeric(getfield(m, name)) || continue
+        occursin(NON_SUITE_CONSTANTS, text) && continue
+        m !== mod && occursin(OTHER_SUITE_CONSTANTS, text) && continue
+        prefix = m === mod ? "constant." : "constant.$(nameof(m))."
+        println(io, prefix, text, "=", digest_value(getfield(m, name)))
+    end
+    return String(take!(io))
+end
+
+"""
+    config_sections_text(cfg, prefix) -> String
+
+One line `prefix.section.field=value` for each field of each section of the configuration.
+
+# Arguments
+- `cfg::SimulationConfig`: Configuration of a run.
+- `prefix::AbstractString`: Start of each line.
+
+# Returns
+- `String`: Lines in the order of the sections and fields.
+"""
+function config_sections_text(cfg, prefix::AbstractString)::String
+    io = IOBuffer()
+    for sec in propertynames(cfg)
+        sub = getproperty(cfg, sec)
+        for f in propertynames(sub)
+            println(
+                io,
+                prefix,
+                ".",
+                sec,
+                ".",
+                f,
+                "=",
+                _canonical_field_repr(getproperty(sub, f)),
+            )
+        end
+    end
+    return String(take!(io))
+end
+
+"""
+    push_limit_errors!(errors, m, lim) -> Vector{String}
+
+Compare the tolerances and the comparison that a record holds for a metric with the limit of
+the code. This also covers a metric that is a known failure.
+
+# Arguments
+- `errors::Vector{String}`: Messages, extended in place.
+- `m::AbstractDict`: Metric of the record.
+- `lim`: Limit of the code, `(; atol, rtol, comparison)`.
+
+# Returns
+- `Vector{String}`: `errors`.
+"""
+function push_limit_errors!(errors::Vector{String}, m::AbstractDict, lim)
+    atol, rtol, comp = Float64(m["atol"]), Float64(m["rtol"]), String(m["comparison"])
+    same =
+        comp == lim.comparison &&
+        isapprox(atol, lim.atol; rtol=1.0e-12, atol=0.0) &&
+        isapprox(rtol, lim.rtol; rtol=1.0e-12, atol=0.0)
+    same || push!(
+        errors,
+        "Recorded tolerance of '$(m["id"])' ($comp, atol=$atol, rtol=$rtol) differs from the limit of the code ($(lim.comparison), atol=$(lim.atol), rtol=$(lim.rtol))",
+    )
+    return errors
+end
+
+"""
     _same_julia_major_minor(recorded_ver, current_ver=VERSION)
 
 Return whether the Julia version of a record and the running version share major and minor.

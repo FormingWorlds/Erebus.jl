@@ -2351,14 +2351,78 @@ function expected_suite_summary()::Dict{String,Any}
 end
 
 """
-    suite_config_sha256(summary=expected_suite_summary()) -> String
+    suite_case_files(entry) -> Vector{Pair{String,NamedTuple}}
 
-Compute deterministic SHA-256 hex digest of the suite configuration `summary`.
+Configuration files of the Erebus runs of one entry of `SUITE_CASES`: the matched run, for 3
+cases also the run with the default constants of Erebus, and for L3 the control run.
+
+# Arguments
+- `entry::Tuple`: `(tag, rung, baseline, Nx, dt_yr, phi_init, heatdif)`.
+
+# Returns
+- `Vector{Pair{String,NamedTuple}}`: File name and keywords of `write_erebus_case_toml`.
 """
-function suite_config_sha256(summary::AbstractDict{String}=expected_suite_summary())::String
+function suite_case_files(entry::Tuple)
+    tag, rung, baseline, Nx, dt_yr, phi_init, heatdif = entry
+    er_rung = rung === :L3 ? :L3_active : rung
+    common = (; baseline, Nx, dt_yr, phi_init, heatdif, spherical=false)
+    files = Pair{String,NamedTuple}["erebus_matched.toml" => (;
+        rung=er_rung, matched=true, common...
+    )]
+    tag in ("l0_hot_nx101", "l1_hot_nx101", "l2b_hot_nx101") &&
+        push!(files, "erebus_default.toml" => (; rung=er_rung, matched=false, common...))
+    rung === :L3 && push!(
+        files, "erebus_l3_control.toml" => (; rung=:L3_control, matched=true, common...)
+    )
+    return files
+end
+
+"""
+    suite_cases_text() -> String
+
+All configuration fields of each Erebus run of the suite, for the digest of the record.
+
+# Returns
+- `String`: One `suite.<tag>.<file>.<section>.<field>=value` line per field.
+"""
+function suite_cases_text()::String
+    io = IOBuffer()
+    mktempdir() do dir
+        for entry in SUITE_CASES, (file, kwargs) in suite_case_files(entry)
+            path = write_erebus_case_toml(joinpath(dir, file); kwargs...)
+            cfg = Logging.with_logger(Logging.NullLogger()) do
+                return Erebus.load_config(path)
+            end
+            print(io, PSV.config_sections_text(cfg, "suite.$(entry[1]).$file"))
+        end
+    end
+    return String(take!(io))
+end
+
+# Limit of a metric of the suite record, for `suite_digest_text`; the references are computed
+suite_limit(id::AbstractString) = metric_limit(id)
+const suite_reference = nothing
+# Modules whose physical constants the 1-D reference uses
+const DIGEST_SOURCES = (PSV,)
+
+"""
+    suite_config_sha256(summary=expected_suite_summary(); rules...) -> String
+
+Compute deterministic SHA-256 hex digest of the suite: the configuration `summary`, all
+fields of each run (`suite_cases_text`) and the rules (`suite_digest_text`, which takes the
+keywords).
+"""
+function suite_config_sha256(
+    summary::AbstractDict{String}=expected_suite_summary(); rules...
+)::String
     keys_ord = PSV.REQUIRED_CONFIG_KEYS[SUITE_RECORD_ID]
     parts = ["$k=$(PSV._canonical_field_repr(summary[k]))" for k in keys_ord]
-    return bytes2hex(sha256(join(parts, "\n")))
+    text =
+        join(parts, "\n") *
+        "\n" *
+        suite_cases_text() *
+        PSV.suite_digest_text(@__MODULE__; rules...)
+    return bytes2hex(sha256(text))
 end
 
 """
@@ -2911,6 +2975,7 @@ function check_suite_record_static(
         val_map[id] = val
         haskey(ref_map, id) || continue
         lim = metric_limit(id)
+        PSV.push_limit_errors!(errs, m, lim)
         if !isapprox(Float64(m["reference"]), ref_map[id]; rtol=1.0e-9, atol=1.0e-12)
             push!(
                 errs, "Metric '$id' reference $(m["reference"]) != expected $(ref_map[id])"

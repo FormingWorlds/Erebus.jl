@@ -4255,12 +4255,19 @@ function expected_suite_summary()
     )
 end
 
-"""
-    suite_config_sha256() -> String
+# Limit and pinned reference of a metric of the suite record, for `suite_digest_text`
+suite_limit(id::AbstractString) = metric_limit(id)
+suite_reference(id::AbstractString) = suite_reference_value(id)
+# Modules whose physical constants the 1-D reference uses
+const DIGEST_SOURCES = (CFV, MOSV, MSV, PSV)
 
-Compute deterministic SHA-256 hex digest over every `SUITE_CASES` `SimulationConfig` and `HASHED_CASE_CONSTANTS`.
 """
-function suite_config_sha256()::String
+    suite_config_sha256(; rules...) -> String
+
+Compute deterministic SHA-256 hex digest over every `SUITE_CASES` `SimulationConfig`,
+`HASHED_CASE_CONSTANTS` and the rules of the suite (`suite_digest_text`, which takes the keywords).
+"""
+function suite_config_sha256(; rules...)::String
     io = IOBuffer()
     for (tag, kind, nx, rp, lbox, tf_myr, dt_yr, nst) in SUITE_CASES
         n_2d = kind === :mo ? steps_2d(tag) : nst
@@ -4291,6 +4298,7 @@ function suite_config_sha256()::String
             io, "case.", name, "=", PSV._canonical_field_repr(getfield(@__MODULE__, name))
         )
     end
+    print(io, PSV.suite_digest_text(@__MODULE__; rules...))
     return bytes2hex(sha256(String(take!(io))))
 end
 
@@ -4668,6 +4676,7 @@ function check_suite_record_static(
         val_map[id] = val
         haskey(ref_map, id) || continue
         lim = metric_limit(id)
+        PSV.push_limit_errors!(errs, m, lim)
         if !isapprox(Float64(m["reference"]), ref_map[id]; rtol=1.0e-9, atol=1.0e-12)
             push!(
                 errs,

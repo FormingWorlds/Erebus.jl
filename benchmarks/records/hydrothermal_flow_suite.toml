@@ -9,7 +9,7 @@ page = "validation/hydrothermal_flow.md"
 src_commit = "16ffcb133a85b277e91c473550647b579dd7a7b8"
 timestamp_utc = "2026-12-25T09:27:49Z"
 julia_version = "1.12.7"
-config_sha256 = "1f8c7cba2688becf7b744e7e12707ec1ddd210d79098286fd09c413cd8698ae6"
+config_sha256 = "cefffc24faa33dba3614cb7c1728f4eaf11d43f148193ba0fbbef558d317237b"
 reference_type = "2d_polar_fv"
 reference_citation = "Standalone 2-D polar (r, theta) Boussinesq-Darcy and 26Al chondritic planetesimal finite-volume solvers across Nx = 65 and 129, permeabilities 1e-15..1e-12 m^2, and 3 geometry arms x 3 seeds in benchmarks/validation_hydrothermal_flow.jl (Young et al. 2003; Travis & Schubert 2005; Hernlund & Tackley 2008)"
 
