@@ -13,6 +13,20 @@ const DSV = DrainedSphereValidation
     early(tau) = 4.0 * sqrt(tau / pi) - 1.5 * tau
     @test all(t -> isapprox(DSV.exact_share(t), early(t); rtol=1.0e-9), 10.0 .^ (-12:-2))
     @test issorted(DSV.exact_share.(10.0 .^ (-12:0.25:2)))
+    # Both forms agree with a long sum over the modes, on each side of the change of the form
+    modes(tau) =
+        1.0 -
+        (1.0 - 90.0 / pi^4 * sum(exp(-n^2 * pi^2 * tau) / n^4 for n in 1:5000)) /
+        (15.0 * tau)
+    @test all(
+        t -> isapprox(DSV.exact_share(t), modes(t); rtol=1.0e-11), 10.0 .^ (-3.5:0.25:1)
+    )
+    # The leading term holds down to the smallest times and in low precision
+    for tau in (nextfloat(0.0), nextfloat(Float16(0)), Float16(1.0e-7))
+        @test isapprox(
+            DSV.exact_share(tau), 4.0 / sqrt(pi) * sqrt(Float64(tau)); rtol=1.0e-3
+        )
+    end
     # The flux at the surface carries what the sphere frees: k/eta dp/dr = -s R / 3
     R, h = DSV.R_PLANET, 1.0
     slope = DSV.exact_excess(R - h) / h

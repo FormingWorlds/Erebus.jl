@@ -304,6 +304,33 @@ const VT_SUITE_RECORD = DEFAULT_VOLATILE_TRANSPORT_SUITE_RECORD
         @test all(iszero, bare.XW)
         @test isapprox(bare.f_water_retained, 1.0; atol=1.0e-12) &&
             bare.f_water_lost <= 1.0e-12
+        # A share below the floor of the logarithm stays as it is, and no shell takes up water
+        trace = VTV.solve_hydrous_venting_sphere_1d(;
+            t_form_yr=1.10e6, Nr=16, XW_init=1.0e-12
+        )
+        @test all(<=(1.0e-12), trace.XW) &&
+            isapprox(trace.f_water_retained, 1.0; rtol=1.0e-9)
+        # The water that flows in stores in the pores of a frozen shell
+        pulse = zeros(Nr)
+        pulse[end] = 100.0
+        frozen = drain(VTV.HYD_PHI_INIT, 250.0, 0.0; extra=pulse, steps=1)
+        rest = VTV._rest_pressure_1d(frozen.geo, 10.0)
+        stored =
+            VTV.HYD_PHI_INIT *
+            (VTV.BETA_SOLID_HYD + VTV.BETA_FLUID_HYD) *
+            frozen.geo.volume[end] *
+            (frozen.pf[end] - rest[end] - pulse[end])
+        @test frozen.moved[end] < 0.0 && isapprox(stored, frozen.moved[end]; rtol=1.0e-6)
+        # Water at rest stays at rest, however well the rock conducts
+        calm = VTV.solve_hydrous_venting_sphere_1d(;
+            t_form_yr=1.10e6,
+            XW_init=0.0,
+            phi_init=VTV.HYD_PHIMIN,
+            k_rock=1.0e-9,
+            eta=Inf,
+            n_steps=1,
+        )
+        @test calm.M_vent < 1.0e-12 * calm.M_water_init
         # In 1 long step a steady source of heat gives T - T_surface = q (R^2 - r^2) / (6 k)
         s = shells(VTV.HYD_PHI_INIT, 250.0)
         geo, q = VTV._shell_geometry(s), 1.0e-7
@@ -327,6 +354,40 @@ const VT_SUITE_RECORD = DEFAULT_VOLATILE_TRANSPORT_SUITE_RECORD
             @test hyd_2d.M_vent_esc > 1.0e-6 * hyd_2d.ref_1d.M_water_init
             @test isapprox(hyd_2d.M_vent_esc, hyd_2d.M_rock_loss; rtol=1.0e-3)
         end
+
+        # A run that ends late, while the rock loses water: the differences to the 1-D sphere are
+        # the ones at the time of the last step
+        due = 4.42e5
+        late = VTV.run_hydrous_venting_case_2d(
+            VTV.make_hydrous_venting_config(; Nx=17, t_form_yr=1.10e6, duration_yr=due);
+            duration_yr=due,
+        )
+        n = round(Int, due / VTV.HYD_DT_YR)
+        at_last = VTV.solve_hydrous_venting_sphere_1d(;
+            t_form_yr=1.10e6, dt_yr=late.t_last_yr / n, n_steps=n, vent_depth=1.5 * late.dx
+        )
+        @test due + 1.0e3 < late.t_last_yr < due + VTV.HYD_DT_YR
+        @test 2.0e-3 < late.f_water_retained - late.f_water_retained_last < 0.05
+        @test isapprox(
+            late.f_water_retained - late.f_water_retained_ref,
+            late.f_water_retained_last - at_last.f_water_retained;
+            atol=1.0e-12,
+        )
+        @test isapprox(
+            late.T_centre - late.T_centre_ref,
+            late.T_centre_last - at_last.T[1];
+            atol=1.0e-9,
+        )
+        @test isapprox(late.M_vent_ref, at_last.M_vent; rtol=1.0e-12)
+        # Rock without bound water has none to lose
+        bare_2d = VTV.run_hydrous_venting_case_2d(
+            VTV.make_hydrous_venting_config(;
+                Nx=17, XW_init=0.0, duration_yr=15_000.0, n_steps=5
+            );
+            duration_yr=15_000.0,
+        )
+        @test isapprox(bare_2d.f_water_retained, 1.0; atol=1.0e-12) &&
+            abs(bare_2d.f_water_lost) < 1.0e-12
     end
 
     @testset "Case 3: Midpoint JLD2 restart continuity and 5 one-switch-off controls" begin
