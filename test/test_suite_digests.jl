@@ -80,6 +80,130 @@ _change_one(f, id, change) = x -> x == id ? change(f(x)) : f(x)
         @test isequal(SD_PSV.digest_value((; b=1, a=2.5)), "[b=1, a=2.50000000000e+00]")
     end
 
+    @testset "Step histories retain their case names in sorted order" begin
+        steps = SD_ATV.VTV.read_steps_2d()
+        tags = String.(collect(keys(SD_ATV.VTV.STEPS_2D)))
+        @test tags == sort!(collect(keys(steps)))
+        @test all(t -> isequal(SD_ATV.VTV.steps_2d(t), steps[t]), tags)
+    end
+
+    @testset "Known failure values and bands belong to their suite" begin
+        for (name, mod, _) in SD_SUITES
+            lines = split(SD_PSV.suite_digest_text(mod), '\n')
+            bands = filter(x -> first(x) == name * "_suite", SD_PSV.KNOWN_FAILURES)
+            @test count(startswith("known_failure."), lines) == length(bands)
+            for (_, id, value, band, _) in bands
+                pair = SD_PSV.digest_value((value, band))
+                @test any(isequal("known_failure.$id=$pair"), lines)
+            end
+        end
+    end
+
+    @testset "Reference coefficients and cross-case limits" begin
+        for (mod, key, value) in (
+            (SD_PSV, "COLD_PRESSURE_BAR", 0.13),
+            (SD_ATV, "TELESCOPING_CENTRE_LIMIT_K", 2.5),
+            (HydrothermalFlowValidation, "CORE_COOLING_MIN_K", 75.0),
+            (SphereL16ThreeDValidation.ICV, "CORE_RADIUS_CONTRAST_MIN", 0.15),
+            (SphereL16ThreeDValidation, "FIG11_T_REF_K", 1579.0),
+        )
+            lines = split(SD_PSV.suite_digest_text(mod), '\n')
+            @test any(isequal("constant.$key=$(SD_PSV.digest_value(value))"), lines)
+        end
+        for mod in (SD_ATV.VTV, SD_ATV)
+            lines = split(SD_PSV.suite_digest_text(mod), '\n')
+            eta = SD_PSV.digest_value(SD_CFV.ETA_MAX_CASE)
+            @test any(isequal("constant.CoreFormationValidation.ETA_MAX_CASE=$eta"), lines)
+            for key in (
+                "SPECIES_MOLAR_KG", "SPECIES_AMU_REF", "SPECIES_DIAM_PM_REF", "MOL_B1000_REF"
+            )
+                @test any(line -> occursin(".$key=", line), lines)
+            end
+        end
+    end
+
+    @testset "Diffusion at 1000 K affects both volatile references" begin
+        vtv = SD_ATV.VTV
+        table = vtv.MOL_B1000_REF
+        key = (:H2, :CO2)
+        original = table[key]
+        suites = (vtv, SD_ATV)
+        hashes = map(mod -> mod.suite_config_sha256(), suites)
+        try
+            table[key] = 2 * original
+            b = vtv.binary_diffusion_1d(:H2, :CO2, 1000.0)
+            @test isapprox(b, 2 * original; rtol=1.0e-14)
+            for (mod, sha) in zip(suites, hashes)
+                @test mod.suite_config_sha256() != sha
+            end
+        finally
+            table[key] = original
+        end
+        @test map(mod -> mod.suite_config_sha256(), suites) == hashes
+    end
+
+    @testset "Each comparison field affects the limit independently" begin
+        mod = SphereL16ThreeDValidation
+        id = "profile_rmse_1d_geom_small_l0_sph_nx65"
+        lim = mod.suite_limit(id)
+        sha = mod.suite_config_sha256()
+        m = Dict{String,Any}(
+            "id" => id,
+            "atol" => lim.atol,
+            "rtol" => lim.rtol,
+            "comparison" => lim.comparison,
+        )
+        @test isempty(SD_PSV.push_limit_errors!(String[], m, lim))
+        for delta in ((; atol=35.000000000042), (; rtol=0.01), (; comparison="isapprox"))
+            changed = merge(lim, delta)
+            errors = SD_PSV.push_limit_errors!(String[], m, changed)
+            @test any(e -> occursin("Recorded tolerance of '$id'", e), errors)
+            limit = _change_one(mod.suite_limit, id, x -> merge(x, delta))
+            @test mod.suite_config_sha256(; limit) != sha
+        end
+    end
+
+    @testset "Incomplete references in $name" for (name, mod) in (
+        ("accretion_telescoping", SD_ATV),
+        ("i2elvis_crosscode", SphereL16ThreeDValidation.ICV),
+        ("sphere_l16_3d", SphereL16ThreeDValidation),
+        ("volatile_transport", SD_ATV.VTV),
+    )
+        path = joinpath(SD_BENCHMARKS, "records", "$(name)_suite.toml")
+        raw = TOML.parsefile(path)
+        metrics = raw["metrics"]
+        refs = Dict{String,Float64}(m["id"] => m["reference"] for m in metrics)
+        check = mod.check_suite_record_static
+        ok, errors = check(path; refs, check_doc_sync=false)
+        @test ok
+        @test isempty(errors)
+        k = something(findfirst(m -> haskey(m, "known_failure"), metrics), 1)
+        id = metrics[k]["id"]
+        partial = delete!(copy(refs), id)
+        ok, errors = check(path; refs=partial, check_doc_sync=false)
+        @test !ok
+        @test any(e -> occursin("'$id'", e), errors)
+        mktempdir() do dir
+            bad = joinpath(dir, "bad.toml")
+            metrics[k]["atol"] *= 1.01
+            open(io -> TOML.print(io, raw), bad, "w")
+            for supplied in (refs, partial)
+                ok, errors = check(bad; refs=supplied, check_doc_sync=false)
+                @test !ok
+                @test any(e -> occursin("Recorded tolerance of '$id'", e), errors)
+            end
+        end
+    end
+
+    @testset "I2ELVIS rejects a record from another suite" begin
+        path = joinpath(SD_BENCHMARKS, "records", "melting_shell_suite.toml")
+        ok, errors = SphereL16ThreeDValidation.ICV.check_suite_record_static(
+            path; refs=Dict{String,Float64}(), check_doc_sync=false
+        )
+        @test !ok
+        @test any(e -> occursin("Expected id 'i2elvis_crosscode_suite'", e), errors)
+    end
+
     @testset "Other rules in the record of $name" for (name, mod, _) in SD_SUITES
         path = joinpath(SD_BENCHMARKS, "records", "$(name)_suite.toml")
         metrics = TOML.parsefile(path)["metrics"]
