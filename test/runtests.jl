@@ -58,6 +58,7 @@ unit_tests = [
     "test_sill_cooling.jl",
     "test_venting_thermodynamics.jl",
     "test_venting_darcy_sink.jl",
+    "test_drained_sphere.jl",
     "test_hydrofracture_venting.jl",
     "test_hydrofracture_stability.jl",
     "test_volatile_solubility.jl",
