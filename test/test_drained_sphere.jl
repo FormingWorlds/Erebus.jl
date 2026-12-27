@@ -117,3 +117,27 @@ end
         @test abs(rest.loss) < 1.0e-6
     end
 end
+
+@testset "Data of the figure of the drained sphere" begin
+    include(joinpath(@__DIR__, "..", "scripts", "export_validation_drained_sphere_data.jl"))
+    table(path) = [parse.(Float64, split(l, ",")) for l in readlines(path)[2:end]]
+    mktempdir() do dir
+        @test_throws ArgumentError write_columns(
+            joinpath(dir, "a.csv"), ["a", "b"], [[1.0], [1.0, 2.0]]
+        )
+        export_drained_sphere(dir; grids=(17,), shifts=(0.0, 0.5), sunk=1)
+        names = ["exact_excess", "exact_share", "profile_17", "shares", "sunk"]
+        @test sort(readdir(dir)) == names .* ".csv"
+        shares, exact = table(joinpath(dir, "shares.csv")), table(joinpath(dir, "sunk.csv"))
+        @test length(shares) == DSV.STEPS && all(r -> length(r) == 3, shares)
+        # The time runs to 5, and the exact share of the smaller sphere is the larger one
+        @test isapprox(last(shares)[1], 5.0; rtol=1.0e-12)
+        @test isapprox(last(shares)[2], DSV.exact_share(5.0); atol=0.02)
+        @test DSV.exact_share(5.0) < last(exact)[3] < 1.0
+        excess = table(joinpath(dir, "profile_17.csv"))
+        @test isapprox(first(excess)[2], 1.0; atol=0.2) && last(excess)[2] < 0.3
+        @test isapprox(
+            first(table(joinpath(dir, "exact_excess.csv")))[2], 1.0; rtol=1.0e-12
+        )
+    end
+end

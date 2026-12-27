@@ -157,9 +157,11 @@ Solve `STEPS` steps of the sphere from [`sphere_state`](@ref).
 - `kwargs`: keywords of `sphere_state`
 
 # Returns
-- `NamedTuple`: `share`, the vented part of the freed water [-]; `centre`, the excess pressure at
-  the P node closest to the centre over the exact one [-]; `converged`, whether all steps converged
-  with their full length; `radius`, that of the rock [m]
+- `NamedTuple`: `share`, the vented part of the freed water [-], and `shares`, the same after each
+  step; `centre`, the excess pressure at the P node closest to the centre over the exact one [-];
+  `r` and `excess`, the distance from the centre [m] and the excess pressure [Pa] in the cells of the
+  body; `converged`, whether all steps converged with their full length; `radius`, that of the
+  rock [m]
 """
 function drained_sphere(N::Int; kwargs...)
     (; state, coords, cfg, ws, radius, r, dt) = sphere_at_rest(N; kwargs...)
@@ -177,7 +179,7 @@ function drained_sphere(N::Int; kwargs...)
     _, body = Erebus.rock_cells(core, coords)
     g.DQPF .*= body ./ dt
     vented = freed = 0.0
-    converged = true
+    shares, converged = Float64[], true
     for _ in 1:STEPS
         res = with_logger(NullLogger()) do
             return Erebus.solve_stokes_darcy!(
@@ -187,12 +189,14 @@ function drained_sphere(N::Int; kwargs...)
         converged &= res.plastic_converged && isapprox(state.dt, dt; rtol=1.0e-12)
         vented += sum(g.S_vent_grid .* volume)
         freed += sum(g.DQPF .* volume)
+        push!(shares, vented / freed)
         g.pr0 .= g.pr
         g.pf0 .= g.pf
     end
     c = argmin(r)
     centre = (g.pf[c] - P_AMB) / exact_excess(r[c]; radius)
-    return (; share=vented / freed, centre, converged, radius)
+    excess = g.pf[body] .- P_AMB
+    return (; share=last(shares), shares, centre, r=r[body], excess, converged, radius)
 end
 
 """

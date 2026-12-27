@@ -234,7 +234,7 @@ The pressure equation, the markers and the counter of the vented water therefore
     Cold-trap pressure (`compute_venting_pressure`) evaluates $P_\mathrm{surf} = \max(P_\mathrm{amb}, \min(P_\mathrm{sat}(T_\mathrm{surf}), P_\mathrm{triple}))$, returning $P_\mathrm{amb}$ for supercritical hyper-volatiles ($\mathrm{H_2, N_2, CO, CH_4}$).
     For `:H2O`, $P_\mathrm{sat}$ follows Clausius-Clapeyron ice sublimation below the triple point ($T_0 = 273.16\;\text{K}$, $P_0 = 611.66\;\text{Pa}$, $L_\mathrm{sub} = 2.83\times 10^6\;\text{J/kg}$, $R_v = 461.5\;\text{J/(kg}\cdot\text{K)}$) and [Buck (1981)](../reference/bibliography.md#Thermodynamics,-Redox-Buffers,-and-Gas-Speciation) above it.
 
-**Where this is checked.** `test/test_venting_thermodynamics.jl`, `test/test_venting_darcy_sink.jl`, `test/test_hydrofracture_venting.jl`, and, for `venting.mode = :darcy_sink` drainage, [Volatile Transport, Partitioning & Escape](../validation/volatile_transport.md#Formation-time-retention-and-dehydration-sweeps,-and-body-radius-escape).
+**Where this is checked.** [Vents of a Drained Sphere](../validation/drained_sphere.md), `test/test_venting_thermodynamics.jl`, `test/test_venting_darcy_sink.jl`, `test/test_hydrofracture_venting.jl`, and, for `venting.mode = :darcy_sink` drainage, [Volatile Transport, Partitioning & Escape](../validation/volatile_transport.md#Formation-time-retention-and-dehydration-sweeps,-and-body-radius-escape).
 
 ### Ice Stays in the Rock
 

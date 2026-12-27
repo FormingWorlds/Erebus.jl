@@ -70,6 +70,7 @@ makedocs(;
                 "Spherical Darcy Flow" => "validation/spherical_darcy_flow.md",
                 "Spherical Compaction" => "validation/spherical_compaction.md",
                 "Spherical Pressure Diffusion" => "validation/spherical_pressure_diffusion.md",
+                "Vents of a Drained Sphere" => "validation/drained_sphere.md",
                 "Spherical Momentum" => "validation/spherical_momentum.md",
             ],
             "Coupled Planetesimal Physics" => [
