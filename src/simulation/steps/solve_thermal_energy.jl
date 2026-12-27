@@ -766,8 +766,9 @@ function solve_thermal_energy!(
     end
 
     if cfg.venting.active && cfg.venting.latent_cooling
-        @. g.Q_lat_grid =
-            -cfg.venting.L_sublimation * cfg.materials.rhofluidm[2] * g.S_vent_grid
+        # The vents take liquid water, which has its heat of fusion already
+        L_evaporation = cfg.venting.L_sublimation - cfg.thermodynamics.Lᶠ
+        @. g.Q_lat_grid = -L_evaporation * cfg.materials.rhofluidm[2] * g.S_vent_grid
     else
         fill!(g.Q_lat_grid, 0.0)
     end

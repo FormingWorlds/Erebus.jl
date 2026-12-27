@@ -175,7 +175,7 @@ $(SIGNATURES)
 - `coords`: Grid coordinates (`GridCoordinates`).
 - `LT`: Optional `ExtendableSparseMatrix` buffer to reuse.
 - `Q_metric`: Optional spherical metric heat source [W/m^3].
-- `Q_lat`: Optional surface sublimation cooling source [W/m^3].
+- `Q_lat`: Optional heat that the evaporation of the vented water takes [W/m^3].
 - `Q_seg`: Optional segregation heating source [W/m^3].
 - `Q_fluid`: Optional pore-fluid advection heat source [W/m^3].
 - `C_extra`: Optional linearized phase/reaction heat capacity [J/(m^3 K)].

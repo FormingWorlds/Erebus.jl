@@ -204,7 +204,7 @@ The volumetric heat sources and sinks on the right-hand side (all in $\text{W/m}
 - **Radiogenic heating ($Q_\mathrm{radiogenic}$):** decay energy of short-lived $^{26}\mathrm{Al}$ and $^{60}\mathrm{Fe}$.
 - **Mechanical heating ($Q_\mathrm{adiabatic} + Q_\mathrm{shear}$):** adiabatic pressure work plus viscous, compaction, and Darcy frictional dissipation.
 - **Hydrous phase enthalpies ($Q_\mathrm{ice} + \mathrm{DHP}$):** 273 K pore-ice fusion and olivine-serpentine reaction heat.
-- **Segregation and crystallization ($Q_\mathrm{seg} + Q_\mathrm{lat}$):** metal and melt gravitational dissipation, counterflow sensible heat, surface-venting sublimation cooling, and subliquidus sill crystallization heat.
+- **Segregation and crystallization ($Q_\mathrm{seg} + Q_\mathrm{lat}$):** metal and melt gravitational dissipation, counterflow sensible heat, evaporative cooling of the vents, and subliquidus sill crystallization heat.
 
 !!! details "Porous Bruggeman mixture conductivity and 2-D insulated-slab Fourier check"
     In wet two-phase rock (`porosity.model = :none`), `ktotal` blends solid conductivity $k_s$ and fluid conductivity $k_f$ with the symmetric Bruggeman root $k = \sqrt{k_s k_f / 2 + A^2 / 16} - A / 4$, where $A = k_s(3\phi - 2) + k_f(1 - 3\phi)$.

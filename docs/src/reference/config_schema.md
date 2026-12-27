@@ -394,8 +394,8 @@ Parameters controlling planetesimal surface volatile venting, ice sealing, and h
 | `mode` | `Symbol` | `:darcy_sink` | - | Venting activation mode | `:darcy_sink` / `:hydrofracture_gated` |
 | `k_vent` | `Float64` | `1.0e-11` | $\text{m}^2$ | Surface venting boundary permeability | $> 0$ |
 | `conductance_factor` | `Float64` | `1.0` | - | Dimensionless boundary conductance multiplier | $> 0$ |
-| `L_sublimation` | `Float64` | `2.83e6` | J/kg | Latent heat of ice sublimation | $> 0$ |
-| `latent_cooling` | `Bool` | `true` | - | Enable volatile sublimation latent heat cooling | `true` / `false` |
+| `L_sublimation` | `Float64` | `2.83e6` | J/kg | Latent heat of ice sublimation, for the vapour pressure of ice and the latent cooling | $>$ `thermodynamics.Lᶠ` |
+| `latent_cooling` | `Bool` | `true` | - | Cool the vents by the heat of evaporation of the water, `L_sublimation - Lᶠ` | `true` / `false` |
 | `ice_sealing` | `Bool` | `false` | - | Enable cryogenic pore ice permeability reduction | `true` / `false` |
 | `t_freeze` | `Float64` | `273.15` | K | Water freezing temperature threshold | $> 0$ |
 | `dt_seal` | `Float64` | `10.0` | K | Exponential ice sealing temperature scale | $> 0$ |

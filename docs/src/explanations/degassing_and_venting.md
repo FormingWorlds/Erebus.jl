@@ -318,8 +318,6 @@ None of the 4 papers below describes a limit by the water that a cell can give i
 - A marker does not cool below the lowest of 3 temperatures: its own before the vents take water, the temperature of the disk around the body, and the start of the melting range.
   A marker that freezes in the step in which its vent empties it can reach this limit, and the rest of $\Delta H$ is then lost from the heat balance.
 - With `retention.venting_drainage_active`, a vent also takes the dissolved volatiles out of the minerals of a frozen marker beside a melted one.
-- The latent cooling of the vents (`venting.latent_cooling`) uses the heat of sublimation, although the vents take liquid water.
-  The heat of sublimation is the sum of the heat of fusion and the heat of evaporation, so this cooling is about 13 % too strong.
 
 !!! details "Melted fraction of the markers, rate limit and heat of fusion in the code"
     `pore_liquid_fractions!` evaluates $f$ for each marker from its temperature at the start of the step, and `_melt_vented_ice!` evaluates $f_1$.
@@ -334,9 +332,9 @@ None of the 4 papers below describes a limit by the water that a cell can give i
 
 **Where this is checked.** [Drying rock and frozen vents](../validation/ice_hydration.md#Drying-rock-in-closed-pores,-and-ice-that-the-vents-leave) and `test/test_rock_and_ice_volume.jl`.
 
-### Porosity Drainage, Sublimation Cooling, and Vented Gas Speciation
+### Porosity Drainage, Evaporative Cooling, and Vented Gas Speciation
 
-Each surface venting step drains liquid pore water from near-surface rock markers, cools the venting shell by latent heat of ice sublimation, and sweeps out mobile dissolved volatiles and pyrolysis gases together without double-counting water mass.
+Each surface venting step drains liquid pore water from near-surface rock markers, cools the venting shell by the heat of evaporation of this water, and sweeps out mobile dissolved volatiles and pyrolysis gases together without double-counting water mass.
 Total vented water sums the drained pore-fluid mass and any mobile mineral-hosted water extracted during the same step.
 
 When surface gas speciation is active, the combined elemental flux of hydrogen, carbon, nitrogen, sulfur, and oxygen re-equilibrates chemically at the surface pressure, temperature, and redox state before entering the atmosphere or escaping to space.
@@ -351,7 +349,9 @@ Any carbon exceeding the surface graphite saturation ceiling accumulates in the 
     The vents take the free water of the markers first, in proportion to the volume $V_\mathrm{drain}$ of each marker.
     The rest of the outflow is water that the flow brings in the same step, and it passes through the cell.
     In the next equation $\rho_f$ is the density of the pore water in $\text{kg/m}^3$.
-    `M_vent_total` counts the vented pore water in kg, over the ring length $2 r_m$ of a marker at the distance $r_m$ from the centre; `venting.latent_cooling = true` (default) applies volumetric cooling $Q_\mathrm{lat} = -L_\mathrm{sub}\rho_f S_\mathrm{vent} \le 0$ in $\text{W/m}^3$.
+    `M_vent_total` counts the vented pore water in kg, over the ring length $2 r_m$ of a marker at the distance $r_m$ from the centre; `venting.latent_cooling = true` (default) applies volumetric cooling $Q_\mathrm{lat} = -L_\mathrm{vap}\rho_f S_\mathrm{vent} \le 0$ in $\text{W/m}^3$.
+    The vented water is liquid, so it needs the heat of evaporation $L_\mathrm{vap} = L_\mathrm{sub} - L_f = 2.496\times 10^6\;\text{J/kg}$.
+    Here $L_\mathrm{sub}$ is the heat of sublimation (`venting.L_sublimation`) and $L_f = 3.3355\times 10^5\;\text{J/kg}$ is the heat of fusion of ice (`thermodynamics.Lᶠ`).
 
     With `retention.venting_drainage_active = true` (`chi_vent = 1.0`), mobile volatiles and marker carbon gases (`nCO_m`, `nCO2_m`, `nCH4_m`) decay via $C_\mathrm{mob}(t+\Delta t) = C_\mathrm{mob}(t)\exp(-S_\mathrm{vent}\chi_\mathrm{vent}\Delta t)$, giving $m_{\mathrm{H_2O}} = m_\mathrm{pore} + m_\mathrm{mineral}$.
     When `volatiles.speciation_active = true` (default `false`), `speciate_vented_volatiles` equilibrates vented $(M_\mathrm{H}, M_\mathrm{C}, M_\mathrm{N}, M_\mathrm{S}, M_\mathrm{O})$ at $(P_\mathrm{surf}, T_\mathrm{surf}, \Delta\mathrm{IW})$, returning condensed `m_graphite` (added to `AtmosphereState.m_graphite`) and rock-to-gas oxygen removal `dO_buffer` (subtracted into `AtmosphereState.dO_buffer` in `src/simulation/steps/evolve_atmosphere.jl` without modifying marker ferric-to-ferrous arrays; standalone `apply_buffer_oxygen!` is available for direct redox-buffer coupling).
