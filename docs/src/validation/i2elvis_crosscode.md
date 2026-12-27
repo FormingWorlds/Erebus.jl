@@ -191,13 +191,14 @@ Panel (c, right) compares active segregated core area fraction $(R_c / R_p)^2$ i
 
 **Known limit.**
 Continuous integration validates `i2elvis_crosscode_suite.toml` statically rather than re-running the `30` cluster cases; `L3` compares against `solve_planetesimal_1d` (which shares `Erebus.jl` constitutive functions and models the `1.5` $\Delta x$ sticky-air conductivity stencil overlap across the outer porous rim, matching the 2-D core radii of `Hot` and `Large` within `0.026` $R_p$).
-One of the `60` bounds is not met: the `Small` body of `L3` forms no core in 2-D, while the 1-D reference forms one of `0.204` $R_p$.
+One of the `60` bounds is not met: the `Small` body of `L3` forms no core in 2-D, while the 1-D reference forms one of `0.222` $R_p$.
 The record lists this metric as a known failure, with the unchanged limit and the reason.
 
 !!! details "Why the small body forms no core"
     - Metal starts to melt at `1213` K, and it flows only when more than a set part of it is liquid.
-      The 2-D centre peaks near `1218` K, where a tenth of the metal is liquid, so all of it stays in place.
-      The 1-D reference peaks near `1272` K.
+      The 2-D centre peaks near `1224` K, where `23` % of the metal is liquid.
+      This is `4.6` % of the volume, less than the `5` % that let metal flow, so all of it stays in place.
+      The 1-D reference peaks near `1280` K.
     - The porous lid of this body is about `2` cells thick at `Nx = 101`.
       It is the insulation of the body, and its conductivity is up to a few hundred times lower than that of the rock below.
       The code gives a cell face the mean conductivity of the markers around it.

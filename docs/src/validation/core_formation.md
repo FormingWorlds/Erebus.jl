@@ -170,7 +170,7 @@ The metal left in the molten shell ($34$ to $40$ km) at `Nx = 65` is `0.015`, ag
 The record lists this metric as a known failure, with the unchanged limit and the reason.
 CI runs the same rain-out case at `Nx = 41` and checks its final core radius (inside 2 cells) and its final centre temperature (inside `20.0` K) against the 1-D model.
 It also checks that the core radius agrees inside half a cell with a 1-D model that has the cells and the face mean of the 2-D grid.
-Two checks at `Nx = 41` miss their limits and stay marked as broken tests: the metal left at $34$ to $40$ km is `0.073` (limit `0.030`), and switching the settling of droplets off changes it by `0.014` only (at least `0.025` wanted).
+Two checks at `Nx = 41` miss their limits and stay marked as broken tests: the metal left at $34$ to $40$ km is `0.066` (limit `0.030`), and switching the settling of droplets off changes it by `0.020` only (at least `0.025` wanted).
 
 **How we know the right answer.**
 Both cases are compared with `solve_core_formation_sphere` at `Nr = 500`, with steps of $10$ kyr for percolation and $1$ kyr for rain-out.
@@ -213,12 +213,12 @@ The 1-D model shows the same shift when it uses the cells and the arithmetic mea
 
 | `Nx` | Cell width [km] | Core, `Erebus.jl` [km] | Core, 1-D model on the same cells [km] | Metal fraction at 34 to 40 km, 1-D model on the same cells |
 |:---:|:---:|:---:|:---:|:---:|
-| `41` | `3.0` | `28.9` | `29.4` | `0.040` |
+| `41` | `3.0` | `29.0` | `29.4` | `0.040` |
 | `65` | `1.875` | `30.5` | `29.6` | `0.005` |
 | `129` | `0.9375` | `31.2` | `31.1` | `0.002` |
 | 1-D reference | `0.1` | | `32.4` | `0.001` |
 
-`Erebus.jl` keeps more metal at 34 to 40 km than the 1-D model on the same cells: `0.073` against `0.040` at `Nx = 41`, and `0.015` against `0.005` at `Nx = 65`.
+`Erebus.jl` keeps more metal at 34 to 40 km than the 1-D model on the same cells: `0.066` against `0.040` at `Nx = 41`, and `0.015` against `0.005` at `Nx = 65`.
 The two effects above do not explain this part, and its cause is open.
 
 ```@raw html

@@ -726,7 +726,7 @@ const KNOWN_FAILURES = (
         "rcore_frac_erebus_l3_small_nx101",
         0.0,
         1.0e-6,
-        "The centre of the 10 km body peaks near 1218 K, 5 K above the start of melting of the metal. Only a tenth of the metal is then liquid, less than the threshold at which it percolates, so no core forms.",
+        "The centre of the 10 km body peaks near 1224 K, 11 K above the start of melting of the metal. Less than a quarter of the metal is then liquid, 4.6 % of the volume. This is just below the 5 % at which it percolates, so no core forms.",
     ),
     (
         "core_formation_suite",
