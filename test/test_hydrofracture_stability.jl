@@ -2197,11 +2197,11 @@ include("test_helpers.jl")
         @test r_ref99.plastic_converged && !ws_ref99.hf_relax.rescue
         q_ref99 = s_ref99.grids.qyD[4, 5]
         @test 1.0e-8 < abs(q_ref99) < 1.0e-4
-        # Error of the flux over all faces, relative to the converged solution
+        # Largest error of the flux at a face, relative to the largest flux of the converged solution
         function flux_error(s)
             g, r = s.grids, s_ref99.grids
-            return hypot(norm(g.qxD .- r.qxD), norm(g.qyD .- r.qyD)) /
-                   hypot(norm(r.qxD), norm(r.qyD))
+            peak = max(norm(r.qxD, Inf), norm(r.qyD, Inf))
+            return max(norm(g.qxD .- r.qxD, Inf), norm(g.qyD .- r.qyD, Inf)) / peak
         end
         for elim99 in (false, true)
             r_99_off, s_99_off, _, _, _ = run_hf_direct(;

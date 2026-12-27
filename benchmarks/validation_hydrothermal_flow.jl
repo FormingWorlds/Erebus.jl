@@ -1542,27 +1542,30 @@ end
 Mean Darcy speed through the faces between a cell of rock and a cell of air.
 
 The markers move after the solve that gives the flow. So a cell counts only if its share of rock is
-more than 0.1 away from one half, which a move of 1 or 2 markers does not reach.
+more than 0.1 away from one half: with 16 markers per cell, 1 marker that moves does not turn such a
+cell from rock into air. The flow through the other faces of the surface stays unseen.
 
 # Arguments
 - `rock`: share of rock in the cells of the P nodes [-]
 - `qx`, `qy`: Darcy flux through the right and the lower face of each cell [m/s]
 
 # Returns
-- `Float64`: mean of the absolute flux [m/s]; `NaN` without a face between rock and air
+- `Float64`: mean of the absolute flux [m/s]; `NaN` without a surface, or if less than half of its
+  faces count
 """
 function surface_leak(rock::Matrix{Float64}, qx::Matrix{Float64}, qy::Matrix{Float64})
-    total, faces = 0.0, 0
+    total, faces, surface = 0.0, 0, 0
     for k in CartesianIndices(rock), (q, step) in ((qx, (0, 1)), (qy, (1, 0)))
         there = k + CartesianIndex(step)
         checkbounds(Bool, rock, there) || continue
         low, high = minmax(rock[k], rock[there])
+        surface += low < 0.5 <= high
         if low < 0.4 && high > 0.6
             total += abs(q[k])
             faces += 1
         end
     end
-    return total / faces
+    return 2 * faces < surface ? NaN : total / faces
 end
 
 function _extract_2d_hydrothermal_diagnostics(

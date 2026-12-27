@@ -366,6 +366,9 @@ const VT_SUITE_RECORD = DEFAULT_VOLATILE_TRANSPORT_SUITE_RECORD
         )
         @test due + 1.0e3 < late.t_last_yr < due + VTV.HYD_DT_YR
         @test 2.0e-3 < late.f_water_retained - late.f_water_retained_last < 0.05
+        # The rock has lost water by then, in the 2-D body as in the 1-D sphere
+        @test late.f_water_retained_last < 0.99
+        @test abs(late.f_water_retained_last - at_last.f_water_retained) < 0.1
         @test isapprox(
             late.f_water_retained - late.f_water_retained_ref,
             late.f_water_retained_last - at_last.f_water_retained;
@@ -388,7 +391,11 @@ const VT_SUITE_RECORD = DEFAULT_VOLATILE_TRANSPORT_SUITE_RECORD
         # Bound water that appears in dry rock is no share of the start
         @test isapprox(VTV.bound_water_share(0.0, 0.0), 1.0; atol=1.0e-15)
         @test isapprox(VTV.bound_water_share(4.0, 3.0), 0.75; atol=1.0e-15)
-        @test isinf(VTV.bound_water_share(0.0, 1.8e6))
+        @test VTV.bound_water_share(0.0, 1.8e6) == Inf
+        @test VTV.bound_water_share(-0.0, 1.8e6) == Inf
+        for (m_start, m_end) in ((-1.0, -0.8), (4.0, -1.0), (Inf, 5.0), (4.0, NaN))
+            @test_throws DomainError VTV.bound_water_share(m_start, m_end)
+        end
     end
 
     @testset "Case 3: Midpoint JLD2 restart continuity and 5 one-switch-off controls" begin

@@ -262,8 +262,13 @@ const HF_SUITE_RECORD = normpath(
         rock[4, 5] = 7 / 16
         @test isapprox(HFV.surface_leak(rock, qx, qy), at_half; rtol=1.0e-12)
         @test isapprox(at_half, 10.0e-9 / 11.0; rtol=1.0e-12)
-        # Without a surface there is no measurement
+        # Without a surface there is no measurement, and also when most of it lies in unclear cells
         @test isnan(HFV.surface_leak(ones(7, 7), qx, qy))
+        rock[3:5, 5] .= 9 / 16
+        @test isfinite(HFV.surface_leak(rock, qx, qy))
+        rock[5, 3:4] .= 9 / 16
+        rock[3, 4] = 9 / 16
+        @test isnan(HFV.surface_leak(rock, qx, qy))
     end
 
     @testset "5 defective-operator and configuration discrimination controls" begin
@@ -337,14 +342,16 @@ const HF_SUITE_RECORD = normpath(
         end
 
         # The core temperature at Ra = 250 converges with the square of the cell size. The order
-        # comes from 3 grids alone, without the polar solver: the ratio of the 2 changes is 2.39
-        # for order 1.5, 2.86 for order 2 and 3.42 for order 2.5
+        # comes from 3 grids alone, without the polar solver: for order p, an error of (32 / n)^p
+        # at n cells gives the ratio of the 2 changes (2.86 for order 2)
+        ratio(p) = (1.0 - (2 / 3)^p) / ((2 / 3)^p - 0.5^p)
         t33, t49 = map((33, 49)) do n
             HFV.run_boussinesq_case(; Nx=n, Ra_sph=HFV.RA_SUP_CASE).T_core
         end
         t65 = bench.metrics["sup_core_tfinal_nx65"]
         @test t33 > t49 > t65
-        @test 2.39 <= (t33 - t49) / (t49 - t65) <= 3.42
+        @test isapprox(ratio(2.0), 20 / 7; rtol=1.0e-12)
+        @test ratio(1.5) <= (t33 - t49) / (t49 - t65) <= ratio(2.5)
 
         # The polar solver is of first order in its shell width, so its own grid error at 72
         # shells is twice its change from 72 to 144 shells. The slice at 129 nodes is as close

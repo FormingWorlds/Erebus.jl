@@ -276,6 +276,7 @@ include("test_helpers.jl")
         # The first pass fills the workspace; the later ones use it again with other vent states
         ws_v = HydromechanicalLSEWorkspace(coords)
         limited = (cells[1:1], cells[2:3], cells[1:0])
+        local first_matrix
         for (pass, group) in enumerate(limited)
             vents.state[cells] .= Erebus.VENT_OPEN
             vents.state[group] .= Erebus.VENT_LIMITED
@@ -285,6 +286,10 @@ include("test_helpers.jl")
             @test L_ws.colptr == L_ref.colptr
             @test maximum(abs.(L_ws.nzval .- L_ref.nzval)) ≈ 0.0 atol=1e-12
             @test maximum(abs.(R_ws .- R_ref)) ≈ 0.0 atol=1e-12
+            # The later passes write into the matrix of the first one
+            pass == 1 && (first_matrix = (ws_v.L, ws_v.L.cscmatrix.nzval))
+            @test ws_v.L === first_matrix[1]
+            @test ws_v.L.cscmatrix.nzval === first_matrix[2]
         end
     end
 
