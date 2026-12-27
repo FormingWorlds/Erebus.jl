@@ -28,9 +28,10 @@ Compute oxygen fugacity of the iron-wüstite (IW) buffer.
 
 $(SIGNATURES)
 
-This is the buffer `sastre27` of CALLIOPE and PROTEUS. Up to 66 GPa it is the law of
-Hirschmann (2021, Table 1, solid iron), taken here at 1 bar:
+This is the buffer `sastre27` of CALLIOPE and PROTEUS at 1 bar. At the pressures of
+planetesimals it is the law of Hirschmann (2021, Table 1, solid iron):
     log10(fO2) = a + b * T + c * T * ln(T) + d / T + ΔIW
+with fO2 in bar, T in K, a = 6.8449, b = 5.7911e-4 1/K, c = -7.9709e-5 1/K and d = -27690 K.
 
 # Arguments
 - `T_K`: Temperature [K]

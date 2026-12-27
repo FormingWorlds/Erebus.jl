@@ -1614,7 +1614,7 @@ using Random
         # log10 fO2 of the buffer at 1500 K, from the code of CALLIOPE
         log10_fo2_exp = -11.620840572317741 - 2.0
         fo2_exp = 10.0^log10_fo2_exp
-        Kw_exp = 10.0^(12700.0 / 1500.0 - 2.80)
+        Kw_exp = 10.0^(12760.0 / 1500.0 - 2.84)
         expected_ratio = Kw_exp * sqrt(fo2_exp)
         p_H2O_ret = res_h2o.species.H2O / M_H2O
         p_H2_ret = res_h2o.species.H2 / (2.0 * M_H)

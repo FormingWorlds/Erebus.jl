@@ -128,7 +128,10 @@ const VT_SUITE_RECORD = DEFAULT_VOLATILE_TRANSPORT_SUITE_RECORD
         # Standalone 1-D C-H-O-N-S magma-ocean equilibrium + French (1966) CCO graphite vs Erebus
         @test isapprox(zd.mo_1d.P_surf, zd.mo_erebus.P_surf; rtol=1.0e-6)
         @test isapprox(zd.mo_1d.M_graphite, zd.mo_erebus.M_graphite; rtol=1.0e-6)
-        @test zd.mo_1d.M_graphite > 0.10 * zd.mo_tot_C
+        @test isapprox(zd.mo_1d.M_graphite, 0.550 * zd.mo_tot_C; rtol=1.0e-3)
+        for T_bad in (0.0, NaN, Inf)
+            @test_throws DomainError VTV.iw_buffer_1d(T_bad)
+        end
         @test isapprox(zd.mo_1d.M_atm_H, zd.mo_erebus.M_atm_H; rtol=1.0e-6)
         @test isapprox(zd.mo_1d.M_atm_C, zd.mo_erebus.M_atm_C; rtol=1.0e-6)
         @test isapprox(zd.mo_1d.M_atm_N, zd.mo_erebus.M_atm_N; rtol=1.0e-6)

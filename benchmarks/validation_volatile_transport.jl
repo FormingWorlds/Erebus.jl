@@ -1292,10 +1292,20 @@ end
 """
     iw_buffer_1d(T) -> Float64
 
-Iron-wustite buffer at 1 bar, log10 of the oxygen fugacity [bar], from the coefficients of
-Hirschmann (2021, Table 1, fcc and bcc iron) with their terms in pressure. `T` is in K.
+Iron-wustite buffer at 1 bar, from the coefficients of Hirschmann (2021, Table 1, fcc and
+bcc iron) with their terms in pressure.
+
+# Parameters
+- `T::Real`: Temperature [K].
+
+# Returns
+- `Float64`: log10 of the oxygen fugacity [bar].
+
+# Raises
+- `DomainError`: If `T` is not positive and finite.
 """
 function iw_buffer_1d(T::Real)::Float64
+    (isfinite(T) && T > 0.0) || throw(DomainError(T, "T must be positive and finite"))
     P = 1.0e-4  # 1 bar in GPa
     a = 6.844864 + 1.175691e-1 * P + 1.143873e-3 * P^2
     b = 5.791364e-4 - 2.891434e-4 * P - 2.737171e-7 * P^2

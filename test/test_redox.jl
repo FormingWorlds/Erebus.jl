@@ -37,6 +37,12 @@ using Erebus
     @test lfo2_qfm > lfo2_wm
     @test lfo2_wm > lfo2_iw
     @test lfo2_iw > lfo2_qif
+    # The order holds up to the ends of the window, 843 K and 1802 K
+    for T_i in (843.0, 870.0, 1800.0, 1802.0)
+        order = [Erebus.log10_fo2_of_buffer(b, T_i, P_1bar) for b in (:MH, :NNO, :QFM, :WM)]
+        iw_qif = [Erebus.log10_fo2_of_buffer(b, T_i, P_1bar) for b in (:IW, :QIF)]
+        @test all(diff(vcat(order, iw_qif)) .< 0.0)
+    end
 
     # 2. 3-class discrimination guards on QFM at 1400 K (Frost 1991):
     # Expected: -25096.3 / 1400 + 8.735 = -9.1909

@@ -354,8 +354,8 @@ using Random
         @test 400.0 < D_C_chi_moon < 1200.0
         @test 1.0e4 < D_C_chi_mars < 4.5e4
         @test D_C_chi_mars > 15.0 * D_C_chi_moon
-        # The fit of this law contains the buffer of Campbell et al. (2009). With the buffer of
-        # the rest of the code D_C would be about half of these values
+        # The fit of this law contains the buffer of Campbell et al. (2009). The buffer of the
+        # rest of the code (1 bar) would double the first value and halve the second
         D_C_chi_body = compute_metal_silicate_partition_coefficient(
             :C, 1700.0, 1.0e7, -1.5, 0.0; model=:chi2014, silicate_nbot=2.80
         )
