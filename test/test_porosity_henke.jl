@@ -2426,9 +2426,10 @@ end
         PHI = st_n.grids.PHI
         @test isapprox(row_n[col("phi_max")], maximum(PHI); rtol=1e-14)
         @test isapprox(row_n[col("phi_mean")], sum(PHI) / length(PHI); rtol=1e-14)
-        # The solve after the last cut of the step can exceed `dphimax` a little
+        # The change of the porosity cuts the step, so its largest value is close to `dphimax`; the
+        # solve after the last cut can exceed it a little
         limit = Erebus.default_config().solver.dphimax
-        @test 0.5 * limit < row_n[col("dt_aphimax_max")] < 1.01 * limit
+        @test 0.95 * limit < row_n[col("dt_aphimax_max")] < 1.01 * limit
     end
 
     @testset "Without pore water the yield stress takes the pore pressure psurface" begin

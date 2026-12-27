@@ -342,8 +342,7 @@ const VT_SUITE_RECORD = DEFAULT_VOLATILE_TRANSPORT_SUITE_RECORD
         # The vented mass changes with the grid (see the known limit on the page), its budget not
         for Nx in (17, 25)
             hyd_2d = VTV.run_hydrous_venting_case_2d(
-                VTV.make_hydrous_venting_config(; Nx, duration_yr=60_000.0, n_steps=40);
-                duration_yr=60_000.0,
+                VTV.make_hydrous_venting_config(; Nx, duration_yr=60_000.0, n_steps=40)
             )
             @test 0.0 <= hyd_2d.water_drift <= VTV.HYDROUS_WATER_DRIFT_LIMIT
             @test isapprox(
@@ -359,8 +358,7 @@ const VT_SUITE_RECORD = DEFAULT_VOLATILE_TRANSPORT_SUITE_RECORD
         # the ones at the time of the last step
         due = 4.42e5
         late = VTV.run_hydrous_venting_case_2d(
-            VTV.make_hydrous_venting_config(; Nx=17, t_form_yr=1.10e6, duration_yr=due);
-            duration_yr=due,
+            VTV.make_hydrous_venting_config(; Nx=17, t_form_yr=1.10e6, duration_yr=due)
         )
         n = round(Int, due / VTV.HYD_DT_YR)
         at_last = VTV.solve_hydrous_venting_sphere_1d(;
@@ -383,11 +381,14 @@ const VT_SUITE_RECORD = DEFAULT_VOLATILE_TRANSPORT_SUITE_RECORD
         bare_2d = VTV.run_hydrous_venting_case_2d(
             VTV.make_hydrous_venting_config(;
                 Nx=17, XW_init=0.0, duration_yr=15_000.0, n_steps=5
-            );
-            duration_yr=15_000.0,
+            ),
         )
         @test isapprox(bare_2d.f_water_retained, 1.0; atol=1.0e-12) &&
             abs(bare_2d.f_water_lost) < 1.0e-12
+        # Bound water that appears in dry rock is no share of the start
+        @test isapprox(VTV.bound_water_share(0.0, 0.0), 1.0; atol=1.0e-15)
+        @test isapprox(VTV.bound_water_share(4.0, 3.0), 0.75; atol=1.0e-15)
+        @test isinf(VTV.bound_water_share(0.0, 1.8e6))
     end
 
     @testset "Case 3: Midpoint JLD2 restart continuity and 5 one-switch-off controls" begin

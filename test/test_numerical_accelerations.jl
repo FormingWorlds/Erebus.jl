@@ -226,7 +226,7 @@ include("test_helpers.jl")
         pr = fill(1.0e7, Ny1, Nx1)
         pf = fill(8.0e6, Ny1, Nx1)
         TEN = fill(1.0e6, Ny1, Nx1)
-        # All vents are open but 1, which passes on all water of its cell
+        # An open vent, and a limited one that passes on all water of its cell
         vents = Erebus.SurfaceVents(Ny1, Nx1)
         set_round_body!(vents, coords, 2.0e4, 2.5e4, 2.5e4)
         compute_vent_conductance!(
@@ -234,85 +234,58 @@ include("test_helpers.jl")
         )
         cells = findall(>(0.0), vents.conductance)
         @test length(cells) >= 8
-        vents.state[cells] .= Erebus.VENT_OPEN
-        vents.state[cells[1]] = Erebus.VENT_LIMITED
         vents.pores .= 1.0e-3
         DMP = zeros(Ny1, Nx1)
         dt = 3.15e7
-        R_ref = zeros(Nx1 * Ny1 * 6)
-        R_ws = zeros(Nx1 * Ny1 * 6)
-
-        L_ref = assemble_hydromechanical_lse!(
-            ETA,
-            ETAP,
-            GGG,
-            GGGP,
-            SXY0,
-            SXX0,
-            RHOX,
-            RHOY,
-            RHOFX,
-            RHOFY,
-            RX,
-            RY,
-            ETAPHI,
-            BETAPHI,
-            PHI,
-            gx,
-            gy,
-            pr0,
-            pf0,
-            DMP,
-            dt,
-            R_ref;
-            coords=coords,
-            pr=pr,
-            pf=pf,
-            TEN=TEN,
-            xcenter=2.5e4,
-            ycenter=2.5e4,
-            vents=vents,
-            workspace=nothing,
-        )
-
+        assemble(workspace) = begin
+            R = zeros(Nx1 * Ny1 * 6)
+            L = assemble_hydromechanical_lse!(
+                ETA,
+                ETAP,
+                GGG,
+                GGGP,
+                SXY0,
+                SXX0,
+                RHOX,
+                RHOY,
+                RHOFX,
+                RHOFY,
+                RX,
+                RY,
+                ETAPHI,
+                BETAPHI,
+                PHI,
+                gx,
+                gy,
+                pr0,
+                pf0,
+                DMP,
+                dt,
+                R;
+                coords,
+                pr,
+                pf,
+                TEN,
+                xcenter=2.5e4,
+                ycenter=2.5e4,
+                vents,
+                workspace,
+            )
+            return L, R
+        end
+        # The first pass fills the workspace; the later ones use it again with other vent states
         ws_v = HydromechanicalLSEWorkspace(coords)
-        L_ws = assemble_hydromechanical_lse!(
-            ETA,
-            ETAP,
-            GGG,
-            GGGP,
-            SXY0,
-            SXX0,
-            RHOX,
-            RHOY,
-            RHOFX,
-            RHOFY,
-            RX,
-            RY,
-            ETAPHI,
-            BETAPHI,
-            PHI,
-            gx,
-            gy,
-            pr0,
-            pf0,
-            DMP,
-            dt,
-            R_ws;
-            coords=coords,
-            pr=pr,
-            pf=pf,
-            TEN=TEN,
-            xcenter=2.5e4,
-            ycenter=2.5e4,
-            vents=vents,
-            workspace=ws_v,
-        )
-
-        @test L_ws.rowval == L_ref.rowval
-        @test L_ws.colptr == L_ref.colptr
-        @test maximum(abs.(L_ws.nzval .- L_ref.nzval)) ≈ 0.0 atol=1e-12
-        @test maximum(abs.(R_ws .- R_ref)) ≈ 0.0 atol=1e-12
+        limited = (cells[1:1], cells[2:3], cells[1:0])
+        for (pass, group) in enumerate(limited)
+            vents.state[cells] .= Erebus.VENT_OPEN
+            vents.state[group] .= Erebus.VENT_LIMITED
+            @test ws_v.is_initialized == (pass > 1)
+            (L_ref, R_ref), (L_ws, R_ws) = assemble(nothing), assemble(ws_v)
+            @test L_ws.rowval == L_ref.rowval
+            @test L_ws.colptr == L_ref.colptr
+            @test maximum(abs.(L_ws.nzval .- L_ref.nzval)) ≈ 0.0 atol=1e-12
+            @test maximum(abs.(R_ws .- R_ref)) ≈ 0.0 atol=1e-12
+        end
     end
 
     @testset "Thermal LSE Assembly Equivalence & Workspace Reuse" begin

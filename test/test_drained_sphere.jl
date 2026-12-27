@@ -27,6 +27,8 @@ const DSV = DrainedSphereValidation
             DSV.exact_share(tau), 4.0 / sqrt(pi) * sqrt(Float64(tau)); rtol=1.0e-3
         )
     end
+    # A time below the range of Float64 has a share within it
+    @test isapprox(DSV.exact_share(big"1e-400"), 4.0 / sqrt(pi) * 1.0e-200; rtol=1.0e-12)
     # The flux at the surface carries what the sphere frees: k/eta dp/dr = -s R / 3
     R, h = DSV.R_PLANET, 1.0
     slope = DSV.exact_excess(R - h) / h

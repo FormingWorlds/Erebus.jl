@@ -245,6 +245,27 @@ const HF_SUITE_RECORD = normpath(
         @test 0.0 <= ch_smoke.water_mass_drift <= 1.0e-5
     end
 
+    @testset "The flow through the surface of the body" begin
+        # A body of 3 x 3 cells; water flows out through its right side and along its top row
+        rock = zeros(7, 7)
+        rock[3:5, 3:5] .= 1.0
+        qx, qy = zeros(7, 7), zeros(7, 7)
+        qx[3:5, 5] .= [1.0, -2.0, 3.0] .* 1.0e-9
+        qx[3, 3:4] .= 1.0e-6
+        @test isapprox(HFV.surface_leak(rock, qx, qy), 6.0e-9 / 12.0; rtol=1.0e-12)
+        qy[2, 4] = -6.0e-9
+        @test isapprox(HFV.surface_leak(rock, qx, qy), 12.0e-9 / 12.0; rtol=1.0e-12)
+        # 1 marker of 16 that crosses a face after the solve does not change the result: the cell
+        # at half of its markers counts neither as rock nor as air
+        rock[4, 5] = 8 / 16
+        at_half = HFV.surface_leak(rock, qx, qy)
+        rock[4, 5] = 7 / 16
+        @test isapprox(HFV.surface_leak(rock, qx, qy), at_half; rtol=1.0e-12)
+        @test isapprox(at_half, 10.0e-9 / 11.0; rtol=1.0e-12)
+        # Without a surface there is no measurement
+        @test isnan(HFV.surface_leak(ones(7, 7), qx, qy))
+    end
+
     @testset "5 defective-operator and configuration discrimination controls" begin
         ctrls = HFV.evaluate_operator_controls(; Nx=33)
 
