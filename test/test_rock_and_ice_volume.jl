@@ -430,12 +430,13 @@ end
         flux((3.0 .* faces .+ away)...)
         @test isapprox(arrives(), 0.75; rtol=1.0e-12)
     end
-    loss() = Erebus.pore_water_loss(
+    dt = 1.0e-3 * coords.dx
+    loss(S=zero(g.S_vent_grid)) = Erebus.pore_water_loss(
         core,
         g.qxD,
         g.qyD,
-        zero(g.S_vent_grid),
-        1.0e-3 * coords.dx;
+        S,
+        dt;
         coords,
         phimin=cfg.poroelasticity.phimin,
         spherical_flow=cfg.geometry.spherical_flow,
@@ -451,6 +452,27 @@ end
     passes = loss()
     @test isapprox(passes.inflow[i, j], stays.inflow[i, j]; rtol=1.0e-12)
     @test isapprox(passes.flow[i, j], 0.0; atol=1.0e-15)
+    # Vents that take 3 parts where the pores can give 2 pass on 1 part of the inflow
+    open, S = zero(g.S_vent_grid), zero(g.S_vent_grid)
+    core.phinewm .= core.phim
+    Erebus.drainable_pore_fraction!(
+        open,
+        core;
+        coords,
+        phimin=cfg.poroelasticity.phimin,
+        spherical_flow=cfg.geometry.spherical_flow,
+        xcenter=cfg.geometry.xcenter,
+        ycenter=cfg.geometry.ycenter,
+    )
+    S[i, j] = 1.5 * open[i, j] / dt
+    more = loss(S)
+    @test isapprox(more.vent[i, j], 1.0; rtol=1.0e-12)
+    pore_fraction = 1.0e-3 / stays.inflow[i, j]
+    @test isapprox(more.passed[i, j], 0.5 * open[i, j] / pore_fraction; rtol=1.0e-9)
+    S[i, j] /= 3.0
+    less = loss(S)
+    @test isapprox(less.vent[i, j], 0.5; rtol=1.0e-12)
+    @test iszero(less.passed[i, j])
     flux(0.0, 0.0, 0.0, 0.0)
     @test iszero(arrives())
     # Ice flows into a cell from the west, and less liquid water into its east neighbour
@@ -713,6 +735,21 @@ end
     @test !holds()
     solve(300.0)
     @test holds()
+    # The rate of a limited vent follows the water of its step
+    k = argmax(g.S_vent_grid)
+    vents.state[k] = Erebus.VENT_LIMITED
+    @test !holds()
+    # The rates of the last step give the states with which the vents start
+    outflow = vents.conductance[k] * (g.pf[k] - vents.pressure[k])
+    start(S) = (
+        g.S_vent_grid[k]=S;
+        Erebus._start_vents!(vents, state, coords, cfg);
+        vents.state[k]
+    )
+    @test start(0.5 * outflow) == Erebus.VENT_LIMITED
+    @test start(outflow) == start(0.0) == Erebus.VENT_OPEN
+    g.pf[k] = vents.pressure[k] - 1.0
+    @test start(0.0) == Erebus.VENT_CLOSED
     vents.liquid_solved .= Erebus.SurfaceVents(coords.Ny1, coords.Nx1).liquid_solved
     @test !holds()
 end
