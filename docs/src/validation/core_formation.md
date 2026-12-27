@@ -421,19 +421,19 @@ These simplifications apply to both `Erebus.jl` and the 1-D reference in the ben
 <!-- VALIDATION_RECORD_START: core_formation -->
 ```
 
-**Validation record**: `benchmarks/records/core_formation.toml` (Source commit `1355dfe5`, config SHA-256 `662bd707c258`)
+**Validation record**: `benchmarks/records/core_formation.toml` (Source commit `dd2fe663`, config SHA-256 `ccce1c384b7c`)
 
 | Case | Metric | Grid `Nx` | Measured | Reference | Tolerance | Units | Status |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| `percolation_r20_t0.85_phi0.25` | Volume-equivalent 3-D core radius against the 1-D percolation reference (Nx=65) | 65 | `8.3058e+03` | `8.9200e+03` | `atol=9.38e+02, rtol=0.00e+00` | m | **PASS** |
+| `percolation_r20_t0.85_phi0.25` | Volume-equivalent 3-D core radius against the 1-D percolation reference (Nx=65) | 65 | `8.5364e+03` | `9.0400e+03` | `atol=9.38e+02, rtol=0.00e+00` | m | **PASS** |
 | `percolation_r20_t0.85_phi0.25` | Time after formation to reach half of the final 1-D core radius (Nx=65) | 65 | `6.4000e+05` | `6.4000e+05` | `atol=4.00e+04, rtol=0.00e+00` | yr | **PASS** |
-| `percolation_r20_t0.85_phi0.25` | Mean binned bulk metal volume fraction in the depleted percolation shell [10.5, 12.5] km (Nx=65) | 65 | `7.3867e-02` | `7.6703e-02` | `atol=2.50e-02, rtol=0.00e+00` | dimensionless | **PASS** |
-| `percolation_r20_t0.85_phi0.25` | Median peak temperature of rock markers in the centre bin against the 1-D peak temperature (Nx=65) | 65 | `1.5008e+03` | `1.5097e+03` | `atol=3.20e+01, rtol=0.00e+00` | K | **PASS** |
-| `percolation_r20_t0.85_phi0.25` | Relative L2 error of the binned peak temperature rise where 1-D peak temperature is at least 1100 K (Nx=65) | 65 | `2.6623e-02` | `0.0000e+00` | `<= 4.00e-02` | dimensionless | **PASS** |
-| `percolation_r20_t0.85_phi0.25` | Median unsintered porous shell depth against the 1-D shell depth (Nx=65) | 65 | `3.7500e+02` | `2.8000e+02` | `atol=7.50e+02, rtol=0.00e+00` | m | **PASS** |
-| `percolation_r20_t0.85_phi0.25` | Relative end-to-start drift of the 3-D planetesimal iron volume inventory (Nx=65) | 65 | `1.9737e-06` | `0.0000e+00` | `<= 1.50e-05` | dimensionless | **PASS** |
-| `percolation_r20_t0.85_phi0.25` | Scaled energy residual of the last thermal step (Nx=65) | 65 | `5.4302e-15` | `0.0000e+00` | `<= 1.00e-09` | dimensionless | **PASS** |
-| `percolation_r20_t0.85_phi0.25` | Relative thermal-step latent-heat enthalpy residual of the 1-D spherical reference | 1D | `1.7506e-03` | `0.0000e+00` | `<= 1.00e-02` | dimensionless | **PASS** |
+| `percolation_r20_t0.85_phi0.25` | Mean binned bulk metal volume fraction in the depleted percolation shell [10.5, 12.5] km (Nx=65) | 65 | `7.5281e-02` | `7.7623e-02` | `atol=2.50e-02, rtol=0.00e+00` | dimensionless | **PASS** |
+| `percolation_r20_t0.85_phi0.25` | Median peak temperature of rock markers in the centre bin against the 1-D peak temperature (Nx=65) | 65 | `1.5060e+03` | `1.5135e+03` | `atol=3.20e+01, rtol=0.00e+00` | K | **PASS** |
+| `percolation_r20_t0.85_phi0.25` | Relative L2 error of the binned peak temperature rise where 1-D peak temperature is at least 1100 K (Nx=65) | 65 | `2.6204e-02` | `0.0000e+00` | `<= 4.00e-02` | dimensionless | **PASS** |
+| `percolation_r20_t0.85_phi0.25` | Median unsintered porous shell depth against the 1-D shell depth (Nx=65) | 65 | `3.7500e+02` | `2.4000e+02` | `atol=7.50e+02, rtol=0.00e+00` | m | **PASS** |
+| `percolation_r20_t0.85_phi0.25` | Relative end-to-start drift of the 3-D planetesimal iron volume inventory (Nx=65) | 65 | `2.0005e-06` | `0.0000e+00` | `<= 1.50e-05` | dimensionless | **PASS** |
+| `percolation_r20_t0.85_phi0.25` | Scaled energy residual of the last thermal step (Nx=65) | 65 | `4.7474e-15` | `0.0000e+00` | `<= 1.00e-09` | dimensionless | **PASS** |
+| `percolation_r20_t0.85_phi0.25` | Relative thermal-step latent-heat enthalpy residual of the 1-D spherical reference | 1D | `1.9564e-03` | `0.0000e+00` | `<= 1.00e-02` | dimensionless | **PASS** |
 
 ```@raw html
 <!-- VALIDATION_RECORD_END: core_formation -->
