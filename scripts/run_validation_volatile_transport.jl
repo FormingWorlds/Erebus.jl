@@ -200,6 +200,8 @@ function run_suite_entry(outdir::String, entry)
             "esc_frac_total_ref" => r.esc_frac_total_ref,
             "closure_drift_max" => drift_max,
             "energy_res" => r.energy_lse_residual,
+            "water_added_share" => NaN,
+            "water_added_kg" => NaN,
         )
     else
         dur_yr = nst * dt_yr
@@ -241,6 +243,8 @@ function run_suite_entry(outdir::String, entry)
             "esc_frac_total_ref" => NaN,
             "closure_drift_max" => r.water_drift,
             "energy_res" => r.energy_lse_residual,
+            "water_added_share" => r.water_added_share,
+            "water_added_kg" => r.M_water_added,
         )
     end
     row = join((row_map[col] for col in SUITE_RESULT_HEADER), ",")

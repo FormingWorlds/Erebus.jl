@@ -204,7 +204,7 @@ const RV_H2O_REF = 461.5
 const ENTHALPY_RESIDUAL_LIMIT = 1.5e-2
 const CLOSURE_DRIFT_LIMIT = 5.0e-6
 const IRON_DRIFT_LIMIT = 5.0e-4
-const HYDROUS_WATER_DRIFT_LIMIT = 6.0e-3
+const HYDROUS_WATER_DRIFT_LIMIT = 1.0e-12
 const ENERGY_RESIDUAL_LIMIT = 1.0e-5
 const HYDROUS_ENERGY_RESIDUAL_LIMIT = 1.0e-4
 const CORE_RADIUS_ATOL_CELLS = 1.5
@@ -226,6 +226,18 @@ const FOUTGAS_C_ATOL_NX65 = 5.5e-3
 const FOUTGAS_C_ATOL_NX129 = 4.0e-3
 const FOUTGAS_N_ATOL_NX65 = 8.0e-3
 const HYD_FBOUND_ATOL = 0.055
+# Added water stays below a tenth of the tolerance of the bound water, so that it cannot decide it
+const HYDROUS_WATER_ADDED_LIMIT = HYD_FBOUND_ATOL / 10.0
+# Bound water and pore water of a hydrous body at the start [kg]
+const HYD_WATER_START_KG =
+    (4.0 * pi / 3.0) *
+    R_PLANET_CASE^3 *
+    (
+        (1.0 - HYD_PHI_INIT) * HYD_XW_INIT * M_H2O_REF / (
+            (1.0 - HYD_XW_INIT) * M_D_HYD / RHO_SIL_REF +
+            HYD_XW_INIT * (M_D_HYD + M_H2O_REF) / RHO_W_HYD
+        ) + HYD_PHI_INIT * RHO_FLUID_HYD
+    )
 const SUBTHRESHOLD_ATOL = 1.0e-3
 const ESC_FRAC_ATOL_NX33 = 0.035
 const ESC_FRAC_ATOL_NX65 = 0.020
@@ -423,6 +435,8 @@ const SUITE_RESULT_HEADER = (
     "esc_frac_total_ref",
     "closure_drift_max",
     "energy_res",
+    "water_added_share",
+    "water_added_kg",
 )
 
 # -----------------------------------------------------------------------------
@@ -3736,10 +3750,91 @@ function bound_water_share(m_start::Real, m_end::Real)::Float64
 end
 
 """
+    hydrous_water_budget(st) -> NamedTuple
+
+Water of the 3-D body of a hydrous run [kg], from its rock markers and its gas.
+
+# Arguments
+- `st`: `SimulationState` of a run of `make_hydrous_venting_config`.
+
+# Returns
+- `NamedTuple`: `bnd` (bound in the minerals), `por` (in the pores), `retained` (both), `out`
+  (atmosphere and space), `total` (all of them) and `added`, the part of `total` that the limits of
+  the porosity have added since the start [kg].
+"""
+function hydrous_water_budget(st::SimulationState)
+    V_D = M_D_HYD / RHO_SIL_REF
+    V_W = (M_D_HYD + M_H2O_REF) / RHO_W_HYD
+    core = st.markers.core
+    bnd = 0.0
+    por = 0.0
+    # A marker keeps its amount of rock, so its water follows from the composition and porosity
+    @inbounds for m in 1:length(st.markers)
+        core.tm[m] < 3 || continue
+        ph = core.phim[m]
+        xw = clamp(core.XWsolidm[m], 0.0, 1.0)
+        v_mol = (1.0 - xw) * V_D + xw * V_W
+        bnd += core.n_rock_m[m] * xw * M_H2O_REF
+        por += RHO_FLUID_HYD * core.n_rock_m[m] * v_mol * ph / (1.0 - ph)
+    end
+    acc = st.accumulators
+    out = acc.M_atm_total + acc.M_escaped_total
+    added = acc.water_budget.cutoff
+    return (; bnd, por, retained=bnd + por, out, total=bnd + por + out, added)
+end
+
+"""
+    hydrous_water_drift(start, now) -> Float64
+
+Relative change of the water sum between 2 budgets of `hydrous_water_budget` that the porosity
+limits do not explain. It tests the transport of the water.
+
+# Arguments
+- `start`, `now`: Budgets at the start and at the end of a run [kg].
+
+# Returns
+- `Float64`: `|(now.total - now.added) - (start.total - start.added)| / start.total` [-].
+
+# Throws
+- `DomainError`: If the water at the start is not positive and finite.
+"""
+function hydrous_water_drift(start, now)::Float64
+    given = _start_water(start)
+    return abs((now.total - start.total) - (now.added - start.added)) / given
+end
+
+"""
+    hydrous_water_added(start, now) -> Float64
+
+Water that the limits of the porosity added between 2 budgets of `hydrous_water_budget`, as a share
+of all water at the start. This water comes from the code and not from the rock.
+
+# Arguments
+- `start`, `now`: Budgets at the start and at the end of a run [kg].
+
+# Returns
+- `Float64`: `(now.added - start.added) / start.total` [-], negative if the limits removed water.
+
+# Throws
+- `DomainError`: If the water at the start is not positive and finite.
+"""
+function hydrous_water_added(start, now)::Float64
+    return (now.added - start.added) / _start_water(start)
+end
+
+"Water at the start of a budget [kg]; a `DomainError` if it is not positive and finite."
+function _start_water(start)::Float64
+    isfinite(start.total) && start.total > 0.0 ||
+        throw(DomainError(start.total, "The water at the start must be > 0 and finite"))
+    return start.total
+end
+
+"""
     run_hydrous_venting_case_2d(cfg) -> NamedTuple
 
 Run 2-D sub-solidus hydrous serpentine dehydration + Darcy venting `cfg` and check 3-D
-water mass drift (bound + pore + atmospheric + escaped H2O) against the 1-D sphere.
+water mass drift (bound + pore + atmospheric + escaped H2O, less the water that the porosity limits
+add) against the 1-D sphere.
 
 The run stops after the first step that reaches the duration of `cfg`, up to 1 step late. The central
 temperature and the bound water are the 2-D values at the last step less the change that the 1-D
@@ -3752,6 +3847,7 @@ then the difference of the 2 models at the time of the last step.
 
 # Returns
 - `NamedTuple`: Central temperature, bound-water fractions, vented mass, and 3-D water drift;
+  `M_water_added` [kg] and `water_added_share` [-], the water that the porosity limits added;
   `T_centre_last`, `f_water_retained_last` and `t_last_yr`, the temperature, bound-water fraction
   and time after formation at the last step; `M_vent_ref`, the vented mass of the 1-D sphere [kg] at
   the last step. The fractions are not cut to 0 to 1, so no error of the budget is hidden.
@@ -3772,37 +3868,10 @@ function run_hydrous_venting_case_2d(cfg::SimulationConfig)
     )
     ref_1d = sphere(duration_yr)
 
-    V_D = M_D_HYD / RHO_SIL_REF
-    V_W = (M_D_HYD + M_H2O_REF) / RHO_W_HYD
-
-    # A marker keeps its amount of rock, so its water follows from the composition and porosity
-    function _water_3d(st_h::SimulationState)
-        core = st_h.markers.core
-        m_bnd = 0.0
-        m_por = 0.0
-        @inbounds for m in 1:length(st_h.markers)
-            core.tm[m] < 3 || continue
-            ph = core.phim[m]
-            xw = clamp(core.XWsolidm[m], 0.0, 1.0)
-            v_mol = (1.0 - xw) * V_D + xw * V_W
-            m_bnd += core.n_rock_m[m] * xw * M_H2O_REF
-            m_por += RHO_FLUID_HYD * core.n_rock_m[m] * v_mol * ph / (1.0 - ph)
-        end
-        m_atm = st_h.accumulators.M_atm_total
-        m_esc = st_h.accumulators.M_escaped_total
-        return (;
-            bnd=m_bnd,
-            por=m_por,
-            retained=m_bnd + m_por,
-            out=m_atm + m_esc,
-            total=m_bnd + m_por + m_atm + m_esc,
-        )
-    end
-
     w0, coords = mktempdir() do d0
         st0, c0, _, tel0, _ = Erebus.init_simulation(cfg; output_path=d0)
         tel0 !== nothing && close(tel0)
-        return _water_3d(st0), c0
+        return hydrous_water_budget(st0), c0
     end
 
     st, _ = mktempdir() do d
@@ -3815,8 +3884,7 @@ function run_hydrous_venting_case_2d(cfg::SimulationConfig)
             "Hydrous 2-D run finished at $(t_fin_yr) yr outside [$(cfg.time.endtime), $(cfg.time.endtime + cfg.time.dt_longest)] yr (step $(st.timestep)/$(cfg.time.n_steps))",
         )
     end
-    w1 = _water_3d(st)
-    water_drift = abs(w1.total - w0.total) / w0.total
+    w1 = hydrous_water_budget(st)
 
     Nx = cfg.grid.Nx
     dx = cfg.grid.xsize / (Nx - 1)
@@ -3848,7 +3916,9 @@ function run_hydrous_venting_case_2d(cfg::SimulationConfig)
         M_vent_esc=w1.out,
         M_vent_ref=late.M_vent,
         M_rock_loss=w0.retained - w1.retained,
-        water_drift,
+        water_drift=hydrous_water_drift(w0, w1),
+        water_added_share=hydrous_water_added(w0, w1),
+        M_water_added=w1.added - w0.added,
         energy_lse_residual=energy_res,
         ref_1d,
     )
@@ -4143,6 +4213,7 @@ function metric_units(id::AbstractString)::String
     startswith(id, "core_radius_") && return "m"
     (startswith(id, "centre_t_final_") || startswith(id, "hyd_centre_t_final_")) &&
         return "K"
+    startswith(id, "hyd_water_added_kg_") && return "kg"
     return "dimensionless"
 end
 
@@ -4230,6 +4301,11 @@ function metric_limit(id::AbstractString)
         return (; atol=ESC_FRAC_ATOL_R300, rtol=0.0, comparison="isapprox")
     startswith(id, "closure_") &&
         return (; atol=CLOSURE_DRIFT_LIMIT, rtol=0.0, comparison="le_atol")
+    if startswith(id, "hyd_water_added_")
+        at = HYDROUS_WATER_ADDED_LIMIT
+        startswith(id, "hyd_water_added_kg_") && (at *= HYD_WATER_START_KG)
+        return (; atol=at, rtol=0.0, comparison="le_atol")
+    end
     startswith(id, "hyd_water_drift_") &&
         return (; atol=HYDROUS_WATER_DRIFT_LIMIT, rtol=0.0, comparison="le_atol")
     startswith(id, "iron_inventory_drift_") &&
@@ -4503,7 +4579,11 @@ function suite_case_metrics(entry)::Vector{String}
     elseif startswith(tag, "hyd_")
         sfx = tag[5:end]
         return [
-            "hyd_f_bound_H2O_$(sfx)", "hyd_centre_t_final_$(sfx)", "hyd_water_drift_$(sfx)"
+            "hyd_f_bound_H2O_$(sfx)",
+            "hyd_centre_t_final_$(sfx)",
+            "hyd_water_drift_$(sfx)",
+            "hyd_water_added_$(sfx)",
+            "hyd_water_added_kg_$(sfx)",
         ]
     elseif startswith(tag, "esc_")
         sfx = tag[5:end]
@@ -4568,6 +4648,8 @@ function expected_suite_references()::Dict{String,Float64}
             out["hyd_f_bound_H2O_$(sfx)"] = r_hy.f_water_retained
             out["hyd_centre_t_final_$(sfx)"] = r_hy.T[1]
             out["hyd_water_drift_$(sfx)"] = 0.0
+            out["hyd_water_added_$(sfx)"] = 0.0
+            out["hyd_water_added_kg_$(sfx)"] = 0.0
         elseif startswith(tag, "esc_")
             sfx = tag[5:end]
             r = get_mo(rp, tf_myr, tag)
@@ -4617,18 +4699,28 @@ const _PINNED_SUITE_REFS = (
     "hyd_f_bound_H2O_tf1p10" => 0.23251018982971616,
     "hyd_centre_t_final_tf1p10" => 990.6312319679349,
     "hyd_water_drift_tf1p10" => 0.0,
+    "hyd_water_added_tf1p10" => 0.0,
+    "hyd_water_added_kg_tf1p10" => 0.0,
     "hyd_f_bound_H2O_tf1p35" => 0.491905967189659,
     "hyd_centre_t_final_tf1p35" => 798.6255552548357,
     "hyd_water_drift_tf1p35" => 0.0,
+    "hyd_water_added_tf1p35" => 0.0,
+    "hyd_water_added_kg_tf1p35" => 0.0,
     "hyd_f_bound_H2O_tf1p65" => 0.8952718613200614,
     "hyd_centre_t_final_tf1p65" => 772.0531110816008,
     "hyd_water_drift_tf1p65" => 0.0,
+    "hyd_water_added_tf1p65" => 0.0,
+    "hyd_water_added_kg_tf1p65" => 0.0,
     "hyd_f_bound_H2O_tf2p10" => 1.0,
     "hyd_centre_t_final_tf2p10" => 649.8099992260861,
     "hyd_water_drift_tf2p10" => 0.0,
+    "hyd_water_added_tf2p10" => 0.0,
+    "hyd_water_added_kg_tf2p10" => 0.0,
     "hyd_f_bound_H2O_tf3p00" => 1.0,
     "hyd_centre_t_final_tf3p00" => 446.47362856847474,
     "hyd_water_drift_tf3p00" => 0.0,
+    "hyd_water_added_tf3p00" => 0.0,
+    "hyd_water_added_kg_tf3p00" => 0.0,
     "esc_frac_total_r35" => 0.10703116878224485,
     "esc_frac_total_r50" => 0.03798314627420465,
     "esc_frac_total_r150" => 0.002474218094101704,
