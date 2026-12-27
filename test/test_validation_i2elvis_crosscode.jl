@@ -575,6 +575,15 @@ const IC_SUITE_RECORD = normpath(
                 @test any(e -> occursin(needle, e), errs_k)
             end
 
+            # A changed setting in the record no longer belongs to its digest
+            raw_k = TOML.parsefile(suite_rec)
+            raw_k["config"]["k_metal_W_mK"] = 70.0
+            k_path = joinpath(dir, "other_metal.toml")
+            open(io -> TOML.print(io, raw_k), k_path, "w")
+            ok_m, errs_m = ICV.check_suite_record_static(k_path; check_doc_sync=false)
+            @test !ok_m
+            @test any(e -> occursin("[config]", e), errs_m)
+
             # Mutating config_sha256, deleting attributed_differences, or breaking ordering must fail.
             bad_sha_path = joinpath(dir, "bad_sha.toml")
             write(
