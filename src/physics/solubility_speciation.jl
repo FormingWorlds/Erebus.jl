@@ -371,19 +371,23 @@ $(SIGNATURES)
 
 # Returns
 - `ppmw`: Dissolved CO concentration in melt [ppmw]
+
+# Throws
+- `DomainError`: If `p_CO_Pa` is negative or not finite, or `p_total_Pa` is not finite.
+- `ArgumentError`: If `law` is unknown.
 """
 function compute_co_solubility_melt(
     p_CO_Pa::Real, p_total_Pa::Real; law::Symbol=:armstrong2015
 )::Float64
     p_co = Float64(p_CO_Pa)
-    if !isfinite(p_co)
-        throw(DomainError(p_co, "p_CO must be finite"))
+    if !isfinite(p_co) || p_co < 0.0
+        throw(DomainError(p_co, "p_CO must be >= 0 and finite"))
     end
     p_tot = Float64(p_total_Pa)
     if !isfinite(p_tot)
         throw(DomainError(p_tot, "p_total must be finite"))
     end
-    if p_co <= 0.0
+    if iszero(p_co)
         return 0.0
     end
     p_co_bar = p_co * 1.0e-5
@@ -517,6 +521,9 @@ pressures at graphite saturation fugacities calculated via `compute_graphite_sat
 
 # Returns
 - `NamedTuple`: `(; total_ppm, co_ppm, ch4_ppm, co2_ppm)`
+
+# Throws
+- `DomainError`: If `p_CO_Pa` is negative, or a pressure or the temperature is not finite.
 """
 function compute_carbon_solubility_melt(
     p_CO_Pa::Real,
