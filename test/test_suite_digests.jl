@@ -1,0 +1,102 @@
+# The digest of each suite record holds the limits, the references and the constants of the
+# suite, and the static check compares the rules of the record with those of the code.
+using Test
+using TOML
+
+const SD_BENCHMARKS = normpath(joinpath(@__DIR__, "..", "benchmarks"))
+for (file, mod) in (
+    ("sphere_l16_3d", :SphereL16ThreeDValidation),
+    ("accretion_telescoping", :AccretionTelescopingValidation),
+    ("hydrothermal_flow", :HydrothermalFlowValidation),
+)
+    isdefined(@__MODULE__, mod) || include(joinpath(SD_BENCHMARKS, "validation_$file.jl"))
+end
+const SD_ATV = AccretionTelescopingValidation
+const SD_CFV = SD_ATV.CFV
+const SD_PSV = SD_CFV.PSV
+
+# Suite => constants outside the metric rules that the digest must hold
+const SD_SUITES = (
+    ("accretion_telescoping", SD_ATV, ("T_DEHYD_EQ_0", "M_H2O_REF", "GL_PANELS")),
+    ("core_formation", SD_CFV, ("GL_PANELS", "GL_ORDER", "T_SOL")),
+    ("hydrothermal_flow", HydrothermalFlowValidation, ("RATIO_AL_CHOND", "K_ROCK_CASE")),
+    (
+        "i2elvis_crosscode",
+        SphereL16ThreeDValidation.ICV,
+        ("SUITE_D6_WET_SHELL_SHIFT_REF", "I2ELVIS_TAU_DENOM_S", "F_DISAGG_THRESHOLD"),
+    ),
+    ("ice_hydration", SD_ATV.IHV, ("LOG_COMP_REF", "T_DEHYD_EQ_0")),
+    ("magma_ocean_conductivity", SD_CFV.MOSV, ("GL_PANELS", "GL_ORDER", "T_SOL")),
+    ("melting_shell", SD_CFV.MSV, ("GL_PANELS", "GL_ORDER")),
+    ("porous_shell", SD_PSV, ("GL_PANELS", "GL_ORDER")),
+    ("sphere_l16_3d", SphereL16ThreeDValidation, ("K_TURB_FLOOR_REF", "T_SINTER_REF")),
+    ("volatile_transport", SD_ATV.VTV, ("M_H2O_REF", "R_GAS_REF", "GL_PANELS")),
+)
+
+_wider(lim) = merge(lim, (; atol=1.5 * lim.atol, rtol=1.5 * lim.rtol))
+_change_one(f, id, change) = x -> x == id ? change(f(x)) : f(x)
+
+@testset "Digests of the suite records" begin
+    @testset "$name" for (name, mod, constants) in SD_SUITES
+        path = joinpath(SD_BENCHMARKS, "records", "$(name)_suite.toml")
+        raw = TOML.parsefile(path)
+        sha = mod.suite_config_sha256()
+        @test raw["metadata"]["config_sha256"] == sha
+
+        # The text holds 1 rule of each metric, so a wider limit of any of them changes it
+        text = mod.suite_rules_text()
+        ids = mod.suite_metric_ids()
+        @test all(id -> occursin("\nlimit.$id=", text), ids)
+        @test all(ids) do id
+            wide = _change_one(mod.suite_limit, id, _wider)
+            return mod.suite_rules_text(; limit=wide) != text
+        end
+        wide = _change_one(mod.suite_limit, last(ids), _wider)
+        @test mod.suite_config_sha256(; limit=wide) != sha
+
+        # The constants that set the reference solution, not only the limits
+        @test all(c -> occursin(Regex("constant\\.([A-Za-z0-9]+\\.)?$c="), text), constants)
+        @test !occursin("constant.CI_", text)
+        @test !occursin("REPLAY_", text)
+    end
+
+    @testset "A changed reference changes the digest" begin
+        for (name, mod, _) in SD_SUITES
+            name in ("i2elvis_crosscode", "sphere_l16_3d") && continue
+            id = first(mod.suite_metric_ids())
+            moved = _change_one(mod.suite_reference, id, x -> x + 1.0e-3 * max(1.0, abs(x)))
+            @test mod.suite_config_sha256(; reference=moved) != mod.suite_config_sha256()
+        end
+    end
+
+    @testset "Numbers in a fixed form" begin
+        # Differences in the last bits between processors do not change the digest
+        @test SD_PSV.digest_value(log(0.01)) == SD_PSV.digest_value(nextfloat(log(0.01)))
+        @test SD_PSV.digest_value(0.35) != SD_PSV.digest_value(0.35 * (1.0 + 1.0e-9))
+        @test SD_PSV.digest_value((65, 8.0)) == "[65, 8.0]"
+        @test SD_PSV.digest_value((; b=1, a=2.5)) == "[b=1, a=2.5]"
+    end
+
+    @testset "Other rules in the record of $name" for (name, mod, _) in SD_SUITES
+        path = joinpath(SD_BENCHMARKS, "records", "$(name)_suite.toml")
+        metrics = TOML.parsefile(path)["metrics"]
+        known = findfirst(m -> haskey(m, "known_failure"), metrics)
+        mktempdir() do dir
+            for k in unique((1, something(known, 1)))
+                for (key, change) in (
+                    ("atol", x -> 1.01x + 1.0e-6),
+                    ("reference", x -> x + 1.0e-3 * max(1.0, abs(x))),
+                )
+                    raw = TOML.parsefile(path)
+                    m = raw["metrics"][k]
+                    m[key] = change(Float64(m[key]))
+                    bad = joinpath(dir, "bad.toml")
+                    open(io -> TOML.print(io, raw), bad, "w")
+                    ok, errs = mod.check_suite_record_static(bad; check_doc_sync=false)
+                    @test !ok
+                    @test any(e -> occursin("'$(m["id"])'", e), errs)
+                end
+            end
+        end
+    end
+end
