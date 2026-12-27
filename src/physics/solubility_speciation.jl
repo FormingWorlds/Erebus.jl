@@ -28,8 +28,10 @@ Compute oxygen fugacity of the iron-wüstite (IW) buffer.
 
 $(SIGNATURES)
 
-Calculates log10(fO2 [bar]) using the empirical 1-bar parameterization (e.g. O'Neill 1988; Campbell et al. 2009):
-    log10(fO2) = 6.541 - 28164 / T + ΔIW
+This is the buffer `sastre27` of CALLIOPE and PROTEUS at 1 bar. At the pressures of
+planetesimals it is the law of Hirschmann (2021, Table 1, solid iron):
+    log10(fO2) = a + b * T + c * T * ln(T) + d / T + ΔIW
+with fO2 in bar, T in K, a = 6.8449, b = 5.7911e-4 1/K, c = -7.9709e-5 1/K and d = -27690 K.
 
 # Arguments
 - `T_K`: Temperature [K]
@@ -39,9 +41,14 @@ Calculates log10(fO2 [bar]) using the empirical 1-bar parameterization (e.g. O'N
 
 # Notes
 The default `delta_IW = 0.0` represents the neutral iron-wüstite buffer. Planetesimal interiors are typically more reduced, for example `delta_IW = -1.0` in `VolatilesConfig`.
+The law is a fit from 1000 to 3000 K. Below 1000 K it is extrapolated and only fixes the zero of
+the offset. The pressure term adds 0.054 at 137 MPa and 1500 K, and is left out.
 
 # Returns
 - `log10_fO2`: log10 of oxygen fugacity in bar
+
+# References
+- Hirschmann, M. M. (2021), Geochimica et Cosmochimica Acta, 313, 74-84. DOI: 10.1016/j.gca.2021.08.039
 """
 function compute_iron_wustite_fO2(T_K::Real; delta_IW::Real=0.0)::Float64
     T_val = Float64(T_K)
@@ -52,7 +59,13 @@ function compute_iron_wustite_fO2(T_K::Real; delta_IW::Real=0.0)::Float64
     if !isfinite(d_IW)
         throw(DomainError(d_IW, "delta_IW must be finite"))
     end
-    return 6.541 - 28164.0 / T_val + d_IW
+    a, b, c, d = (
+        6.844875756921439,
+        0.0005791074856572628,
+        -7.970947753399999e-05,
+        -27689.967140259192,
+    )
+    return a + b * T_val + c * T_val * log(T_val) + d / T_val + d_IW
 end
 
 """

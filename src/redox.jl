@@ -10,25 +10,21 @@ Calculates coefficients (A, B, C) for the linear oxygen fugacity buffer equation
 with temperature T in Kelvin and pressure P_bar in bar.
 
 # Arguments
-- `buffer`: Buffer symbol (`:IW`, `:IW_Frost`, `:QFM`, `:NNO`, `:MH`, `:WM`, `:QIF`)
+- `buffer`: Buffer symbol (`:IW_Frost`, `:QFM`, `:NNO`, `:MH`, `:WM`, `:QIF`)
 
 # Returns
 - `Tuple{Float64, Float64, Float64}`: Coefficients `(A, B, C)`
 
 # Notes
-`:IW` uses the O'Neill (1988) / Campbell et al. (2009) calibration (-28164/T + 6.541)
-to maintain exact identity with legacy `compute_iron_wustite_fO2`.
+`:IW` is not linear in 1/T and is not in this list: see `compute_iron_wustite_fO2`.
 `:IW_Frost` uses the Frost (1991) Table 1 calibration (-27489/T + 6.702 + 0.055*(P-1)/T).
 
 # References
 - Frost, B. R. (1991), "Introduction to oxygen fugacity and its petrologic importance",
   Reviews in Mineralogy, 25, 1-9. DOI: 10.1515/9781501508684-004
-- Campbell, A. J. et al. (2009), EPSL, 286, 556-564. DOI: 10.1016/j.epsl.2009.07.022
 """
 @inline function _buffer_coeffs(buffer::Symbol)::Tuple{Float64,Float64,Float64}
-    if buffer === :IW
-        return (-28164.0, 6.541, 0.0)
-    elseif buffer === :IW_Frost
+    if buffer === :IW_Frost
         return (-27489.0, 6.702, 0.055)
     elseif buffer === :QFM
         return (-25096.3, 8.735, 0.110)
@@ -51,7 +47,8 @@ Compute absolute log10(fO2 [bar]) of a named redox buffer at specified (T, P).
 $(SIGNATURES)
 
 Supports solid-oxide buffers (:IW, :IW_Frost, :QFM, :NNO, :MH, :WM, :QIF) and the
-graphite-CO-CO2 (:CCO) buffer via exact fugacity inversion.
+graphite-CO-CO2 (:CCO) buffer via exact fugacity inversion. `:IW` is the law `sastre27` of
+`compute_iron_wustite_fO2` at 1 bar, which has no pressure term.
 
 # Arguments
 - `buffer`: Redox buffer symbol (:IW, :IW_Frost, :QFM, :NNO, :MH, :WM, :QIF, :CCO)
@@ -100,6 +97,8 @@ function log10_fo2_of_buffer(buffer::Symbol, T_K::Real, P_Pa::Real)::Float64
         discriminant = K_co^2 + 4.0 * K_co2 * P_bar
         x = 2.0 * P_bar / (K_co + sqrt(discriminant))
         return 2.0 * log10(x)
+    elseif buffer === :IW
+        return compute_iron_wustite_fO2(T)
     else
         A, B, C = _buffer_coeffs(buffer)
         P_bar = P * 1.0e-5

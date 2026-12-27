@@ -8,8 +8,25 @@ using Erebus.Physics
         # Standard temperatures
         T_1000K = 1000.0
         log_fO2_1000 = compute_iron_wustite_fO2(T_1000K)
-        # Expected: 6.541 - 28164 / 1000 = 6.541 - 28.164 = -21.623 [log10 bar]
-        @test isapprox(log_fO2_1000, -21.623; rtol=1e-5)
+        # Values of the buffer sastre27 of CALLIOPE at 1 bar, written down from its own code
+        for (T, stored) in (
+            (1000.0, -20.816597461900887),
+            (1200.0, -16.213343461479262),
+            (1600.0, -10.475705421403589),
+            (2500.0, -4.34246893435741),
+        )
+            @test isapprox(compute_iron_wustite_fO2(T), stored; rtol=1e-13)
+        end
+        # Independent law: the measured buffer of O'Neill and Pownceby (1993), J/mol, 1 bar
+        for (T, a, b, c) in (
+            (1100.0, -519113.0, 59.129, 8.9276),
+            (1200.0, -550915.0, 269.106, -16.9484),
+            (1400.0, -550915.0, 269.106, -16.9484),
+            (1644.0, -550915.0, 269.106, -16.9484),
+        )
+            measured = (a + b * T + c * T * log(T)) / (8.314462618 * T * log(10.0))
+            @test isapprox(compute_iron_wustite_fO2(T), measured; atol=0.03)
+        end
 
         # Monotonicity with temperature
         T_1200K = 1200.0

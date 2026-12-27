@@ -683,12 +683,17 @@ The mathematical foundations, constitutive formulations, and numerical technique
 - **Buck, A. L. (1981)**. New equations for computing vapor pressure and enhancement factor. *Journal of Applied Meteorology*, 20(12), 1527-1532.  
   *Empirical liquid-water saturation vapor-pressure equation above 273.16 K (`ew1`, Eq. 4a: $6.1121 \exp[(18.678 - T_c / 234.5) T_c / (T_c + 257.14)]\text{ hPa}$); legacy AMS angle-bracket DOI omitted to preserve Markdown URL delimiters.*
 
+- **Hirschmann, M. M. (2021)**. Iron-wüstite revisited: A revised calibration accounting for variable stoichiometry and the effects of pressure. *Geochimica et Cosmochimica Acta*, 313, 74-84.  
+  [https://doi.org/10.1016/j.gca.2021.08.039](https://doi.org/10.1016/j.gca.2021.08.039)  
+  *Iron-wüstite buffer from 1000 to 3000 K and up to 100 GPa, with wüstite that holds less iron than FeO.*
+
 - **Murphy, D. M., & Koop, T. (2005)**. Review of the vapour pressures of ice and supercooled water for atmospheric applications. *Quarterly Journal of the Royal Meteorological Society*, 131(608), 1539-1565.  
   [https://doi.org/10.1256/qj.04.94](https://doi.org/10.1256/qj.04.94)  
   *Vapour pressure over ice between 110 K and 273.16 K (Eq. 7).*
 
-- **O'Neill, H. S. C. (1988)**. Systems Fe-O and Cu-O: Thermodynamic data for the equilibria Fe-"FeO", Fe-Fe3O4, "FeO"-Fe3O4, Fe-SiO2-Fe2SiO4, and Cu-Cu2O. *American Mineralogist*, 73(5-6), 470-486.  
-  *Experimental 1-bar electrochemical calibration of the iron-wüstite oxygen fugacity buffer.*
+- **O'Neill, H. S. C., & Pownceby, M. I. (1993)**. Thermodynamic data from redox reactions at high temperatures. I. An experimental and theoretical assessment of the electrochemical method using stabilized zirconia electrolytes, with revised values for the Fe-"FeO", Co-CoO, Ni-NiO and Cu-Cu2O oxygen buffers, and new data for the W-WO2 buffer. *Contributions to Mineralogy and Petrology*, 114(3), 296-314.  
+  [https://doi.org/10.1007/BF01046533](https://doi.org/10.1007/BF01046533)  
+  *Measured iron-wüstite buffer from 833 to 1644 K at 1 bar.*
 
 - **Campbell, A. J., Danielson, L., Righter, K., Seagle, C. T., Wang, Y., & Prakapenka, V. B. (2009)**. High pressure effects on the iron-iron oxide and nickel-nickel oxide oxygen fugacity buffers. *Earth and Planetary Science Letters*, 286(3-4), 556-564.  
   [https://doi.org/10.1016/j.epsl.2009.07.022](https://doi.org/10.1016/j.epsl.2009.07.022)  

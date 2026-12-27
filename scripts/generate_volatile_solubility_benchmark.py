@@ -13,7 +13,7 @@ import matplotlib.pyplot as plt
 
 def compute_iron_wustite_fO2(T_K, delta_IW=0.0):
     """
-    Compute log10(fO2 [bar]) for iron-wüstite buffer.
+    Compute log10(fO2 [bar]) for iron-wüstite buffer (Hirschmann, 2021, at 1 bar).
 
     Parameters
     ----------
@@ -27,7 +27,8 @@ def compute_iron_wustite_fO2(T_K, delta_IW=0.0):
     float or numpy.ndarray
         log10 of oxygen fugacity in bar.
     """
-    return 6.541 - 28164.0 / T_K + delta_IW
+    a, b, c, d = 6.844875757, 5.791074857e-4, -7.970947753e-5, -27689.96714
+    return a + b * T_K + c * T_K * np.log(T_K) + d / T_K + delta_IW
 
 
 def compute_water_solubility_melt(P_Pa, As=0.40):
