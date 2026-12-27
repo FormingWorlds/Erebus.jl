@@ -97,9 +97,12 @@ using TOML
             SimulationConfig(; venting=VentingConfig(; L_sublimation=0.0))
         )
         # Ice needs more heat to sublimate than to melt
-        @test_throws ArgumentError validate_config(
-            SimulationConfig(; venting=VentingConfig(; L_sublimation=3.3e5))
-        )
+        fusion = ThermalConfig().Lᶠ
+        for L_sublimation in (0.9 * fusion, fusion)
+            @test_throws ArgumentError validate_config(
+                SimulationConfig(; venting=VentingConfig(; L_sublimation))
+            )
+        end
 
         # TOML round-trip serialization
         cfg_custom = SimulationConfig(;

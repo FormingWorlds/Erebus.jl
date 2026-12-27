@@ -735,6 +735,14 @@ end
     @test !holds()
     solve(300.0)
     @test holds()
+    # The vents sit at the surface of the rock: a cell that joins or leaves the body needs a solve
+    edge = argmax(g.S_vent_grid)
+    for k in (edge, CartesianIndex(3, 3))
+        vents.body[k] = !vents.body[k]
+        @test !holds()
+        vents.body[k] = !vents.body[k]
+        @test holds()
+    end
     # The rate of a limited vent follows the water of its step
     k = argmax(g.S_vent_grid)
     vents.state[k] = Erebus.VENT_LIMITED

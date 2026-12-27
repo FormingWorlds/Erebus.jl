@@ -9,8 +9,10 @@ const DSV = DrainedSphereValidation
 @testset "The exact solution of the drained sphere" begin
     # The steady flow stores the mean excess pressure of the sphere, s R^2 / (15 D) per volume
     @test isapprox(DSV.exact_share(5.0), 1.0 - 1.0 / 75.0; rtol=1.0e-12)
-    # Early on the surface drains as a half-space does: 4 sqrt(tau / pi)
-    @test isapprox(DSV.exact_share(1.0e-4), 4.0 * sqrt(1.0e-4 / pi); rtol=0.05)
+    # Early on the surface drains as a half-space does, 4 sqrt(tau / pi), less the curvature
+    early(tau) = 4.0 * sqrt(tau / pi) - 1.5 * tau
+    @test all(t -> isapprox(DSV.exact_share(t), early(t); rtol=1.0e-9), 10.0 .^ (-12:-2))
+    @test issorted(DSV.exact_share.(10.0 .^ (-12:0.25:2)))
     # The flux at the surface carries what the sphere frees: k/eta dp/dr = -s R / 3
     R, h = DSV.R_PLANET, 1.0
     slope = DSV.exact_excess(R - h) / h

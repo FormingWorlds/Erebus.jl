@@ -201,6 +201,36 @@ include("test_helpers.jl")
         @test isapprox(r.p, 0.4; rtol=1.0e-12) && isapprox(r.S, 0.2; rtol=1.0e-12)
     end
 
+    @testset "The outflow of a cell may differ from its rule by 1e-9 of the cell" begin
+        solves(first) = begin
+            n = 0
+            update!() = (fill(Erebus.VENT_OPEN, 1, 1), n == 0 ? first : 0.0)
+            @test Erebus.settle_vents!(() -> n += 1, update!, Erebus.SurfaceVents(1, 1))
+            n
+        end
+        @test solves(0.5e-9) == 0
+        @test solves(2.0e-9) == 1
+    end
+
+    @testset "A cell with a prescribed pressure has no vents" begin
+        coords = GridCoordinates(GridConfig(; Nx=9, Ny=9, xsize=8.0e3, ysize=8.0e3))
+        vents = Erebus.SurfaceVents(coords.Ny1, coords.Nx1)
+        # Rock up to the edge of the grid, with 1 cell of air inside
+        vents.body[2:9, 2:9] .= true
+        vents.body[5, 5] = false
+        vents.rock .= vents.body
+        tk = fill(300.0, coords.Ny1, coords.Nx1)
+        Erebus.compute_vent_conductance!(vents, tk, coords, 4.0e3, 4.0e3, 100.0)
+        around = [
+            CartesianIndex(4, 5),
+            CartesianIndex(5, 4),
+            CartesianIndex(5, 6),
+            CartesianIndex(6, 5),
+        ]
+        @test sort(findall(!isnan, vents.pressure)) == sort(around)
+        @test sort(findall(>(0.0), vents.conductance)) == sort(around)
+    end
+
     @testset "A vent without a valid state stops the pass" begin
         vents, solves = Erebus.SurfaceVents(1, 1), 0
         # The next state is always another one

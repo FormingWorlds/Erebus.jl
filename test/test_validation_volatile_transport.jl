@@ -251,17 +251,18 @@ const VT_SUITE_RECORD = DEFAULT_VOLATILE_TRANSPORT_SUITE_RECORD
             zeros(Nr),
         )
         k_rock, release, dt = 1.0e-14, 2.0e-14, 1.0e13
-        function drain(phi, T, freed)
+        function drain(phi, T, freed; extra=zeros(Nr), steps=30)
             s = shells(phi, T)
             geo = VTV._shell_geometry(s)
+            s.pf .= VTV._rest_pressure_1d(geo, 10.0) .+ extra
             settings = (; k_rock, phi_init=phi, k_vent=1.0e-8, eta=Inf, vent_depth=1.0e3)
             local flow
-            for _ in 1:30
+            for _ in 1:steps
                 flow = VTV._drain_shells!(
                     s, geo, freed * dt .* geo.volume, dt; settings..., P_vent=10.0
                 )
             end
-            return (; s.pf, flow.vented, geo)
+            return (; s.pf, flow.moved, flow.vented, geo)
         end
         for phi in (VTV.HYD_PHI_INIT, VTV.HYD_PHIMIN)
             fed, rest = drain(phi, 300.0, release), drain(phi, 300.0, 0.0)
@@ -275,25 +276,33 @@ const VT_SUITE_RECORD = DEFAULT_VOLATILE_TRANSPORT_SUITE_RECORD
             @test all(isapprox.((excess .- excess[end])[1:100], exact[1:100]; rtol=1.0e-2))
             @test abs(rest.vented) < 1.0e-6 * fed.vented
         end
-        # No water leaves through a frozen shell
-        @test iszero(drain(VTV.HYD_PHI_INIT, 250.0, release).vented)
+        # No water leaves through a frozen shell, and at 273 K all pore water is still ice
+        for T in (250.0, VTV.T_FREEZE_HYD)
+            @test iszero(drain(VTV.HYD_PHI_INIT, T, release).vented)
+        end
+        @test drain(VTV.HYD_PHI_INIT, VTV.T_FREEZE_HYD + 0.01, release).vented > 0.0
         # Vents take no water in: rock that takes up water lowers the pressure of the outer shell
         dry = drain(VTV.HYD_PHI_INIT, 300.0, -release)
         @test iszero(dry.vented) && dry.pf[end] < 0.0
-        # Shells at the smallest porosity give nothing off, however high their pressure is
-        full = shells(VTV.HYD_PHIMIN, 300.0)
-        full.pf[1:80] .= 1.0e7
-        settings = (; k_rock, phi_init=VTV.HYD_PHIMIN, k_vent=1.0e-8, eta=Inf)
-        flow = VTV._drain_shells!(
-            full,
-            VTV._shell_geometry(full),
-            zeros(Nr),
-            dt;
-            settings...,
-            vent_depth=1.0e3,
-            P_vent=10.0,
+        # The model has no rule for a shell that gives off more water than it holds, so it stops:
+        # outwards and inwards, and below a frozen surface
+        push_out, push_in = zeros(Nr), zeros(Nr)
+        push_out[1:80] .= 1.0e7
+        push_in[end] = 1.0e7
+        for (T, extra) in ((300.0, push_out), (300.0, push_in), (250.0, push_in))
+            @test_throws "more water than it holds" drain(
+                VTV.HYD_PHIMIN, T, 0.0; extra, steps=1
+            )
+        end
+        # A step that the heat balance cannot settle stops the model too
+        @test_throws "did not converge" VTV.solve_hydrous_venting_sphere_1d(;
+            Nr=8, t_form_yr=1.0e5, dt_yr=1.5e5, n_steps=1
         )
-        @test maximum(flow.moved ./ volume[1:(Nr - 1)]) < 1.0e-12
+        # Dry rock has no bound water to lose
+        bare = VTV.solve_hydrous_venting_sphere_1d(; t_form_yr=1.10e6, Nr=16, XW_init=0.0)
+        @test all(iszero, bare.XW)
+        @test isapprox(bare.f_water_retained, 1.0; atol=1.0e-12) &&
+            bare.f_water_lost <= 1.0e-12
         # In 1 long step a steady source of heat gives T - T_surface = q (R^2 - r^2) / (6 k)
         s = shells(VTV.HYD_PHI_INIT, 250.0)
         geo, q = VTV._shell_geometry(s), 1.0e-7
