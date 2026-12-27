@@ -6023,20 +6023,44 @@ Share of rock in the cells of the P nodes, and the cells of the body.
 
 $(SIGNATURES)
 
-A cell belongs to the body if at least half of its markers are rock. So does a cell with air that
-the cells of the body enclose: its water has no way to the surface.
-
 # Arguments
 - `core`: core marker arrays
 - `coords`: grid coordinates
 
 # Returns
-- `Tuple{Matrix{Float64},BitMatrix}`: share of the markers of a cell that are rock [-], 0 without
-  markers and 1 in an enclosed cell; `true` for the cells of the body
+- `Tuple{Matrix{Float64},BitMatrix}`: result of [`rock_cells!`](@ref), and `true` for the cells of
+  the body
 """
 function rock_cells(core::CoreGroup, coords::GridCoordinates)
+    rock = zeros(coords.Ny1, coords.Nx1)
+    rock_cells!(rock, zero(rock), core, coords)
+    return rock, rock .>= 0.5
+end
+
+"""
+Set the share of rock in the cells of the P nodes.
+
+$(SIGNATURES)
+
+A cell belongs to the body if at least half of its markers are rock. So does a cell with air that
+the cells of the body enclose: its water has no way to the surface.
+
+# Arguments
+- `rock`: share of the markers of a cell that are rock [-], 0 without markers and 1 in an enclosed
+  cell; at least 0.5 in the cells of the body
+- `air`: work array of the same size
+- `core`: core marker arrays
+- `coords`: grid coordinates
+
+# Returns
+- `nothing`
+"""
+function rock_cells!(
+    rock::Matrix{Float64}, air::Matrix{Float64}, core::CoreGroup, coords::GridCoordinates
+)::Nothing
     (; xp, yp, dx, dy, Ny1, Nx1) = coords
-    rock, markers = zeros(Ny1, Nx1), zeros(Ny1, Nx1)
+    fill!(rock, 0.0)
+    markers = fill!(air, 0.0)
     @inbounds for m in eachindex(core.tm)
         j = clamp(floor(Int, (core.xm[m] - xp[1]) / dx + 0.5) + 1, 1, Nx1)
         i = clamp(floor(Int, (core.ym[m] - yp[1]) / dy + 0.5) + 1, 1, Ny1)
@@ -6044,22 +6068,33 @@ function rock_cells(core::CoreGroup, coords::GridCoordinates)
         core.tm[m] < 3 && (rock[i, j] += 1.0)
     end
     rock ./= max.(markers, 1.0)
+    fill!(air, 0.0)
+    while _spread_air!(air, rock)
+    end
+    @inbounds for k in eachindex(rock)
+        iszero(air[k]) && rock[k] < 0.5 && (rock[k] = 1.0)
+    end
+    return nothing
+end
 
-    # Air reaches the cells without enough rock from the edge of the domain
-    air = falses(Ny1, Nx1)
-    cells = CartesianIndices(air)
-    reached = [k for k in cells if k[1] in (1, Ny1) || k[2] in (1, Nx1)]
-    while !isempty(reached)
-        k = pop!(reached)
-        (checkbounds(Bool, air, k) && !air[k] && rock[k] < 0.5) || continue
-        air[k] = true
-        for step in ((0, 1), (0, -1), (1, 0), (-1, 0))
-            push!(reached, k + CartesianIndex(step))
+"""
+Mark the cells without enough rock that air reaches from the edge of the domain or from a cell with
+the mark, in 1 pass forwards and 1 backwards; `true` if it marked a cell.
+"""
+function _spread_air!(air::Matrix{Float64}, rock::Matrix{Float64})::Bool
+    Ny1, Nx1 = size(rock)
+    found = false
+    @inbounds for back in (false, true), b in 1:Nx1, a in 1:Ny1
+        i, j = back ? (Ny1 + 1 - a, Nx1 + 1 - b) : (a, b)
+        rock[i, j] < 0.5 && iszero(air[i, j]) || continue
+        if i in (1, Ny1) ||
+            j in (1, Nx1) ||
+            air[i - 1, j] + air[i + 1, j] + air[i, j - 1] + air[i, j + 1] > 0.0
+            air[i, j] = 1.0
+            found = true
         end
     end
-    body = .!air
-    rock[body .& (rock .< 0.5)] .= 1.0
-    return rock, body
+    return found
 end
 
 """
