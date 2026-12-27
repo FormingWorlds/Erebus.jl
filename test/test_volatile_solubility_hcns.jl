@@ -202,8 +202,8 @@ end
         co_yosh = compute_co_solubility_melt(p_co_Pa, p_tot_Pa; law=:yoshioka2019_morb)
         @test co_arm > 0.0
         @test co_yosh > 0.0
-        # Expected Armstrong: log10 = -0.738 + 0.876 * log10(10) - 5.44e-5 * 50 = -0.738 + 0.876 - 0.00272 = 0.13528
-        expected_co = 10.0^(-0.738 + 0.876 * 1.0 - 5.44e-5 * 50.0)
+        # Eq. 10 of Armstrong et al. (2015) gives ppm of carbon at 10 bar CO and 50 bar total.
+        expected_co = 10.0^(-0.738 + 0.876 * 1.0 - 5.44e-5 * 50.0) * (28.010 / 12.011)
         @test isapprox(co_arm, expected_co; rtol=1e-5)
 
         # CH4: Ardia et al. (2013)
@@ -252,12 +252,106 @@ end
 
         # DomainError guards
         @test_throws DomainError compute_co_solubility_melt(NaN, p_tot_Pa)
+        for law in (:armstrong2015, :yoshioka2019_morb)
+            @test_throws DomainError compute_co_solubility_melt(-1.0, p_tot_Pa; law)
+        end
+        @test_throws DomainError compute_carbon_solubility_melt(
+            -1.0, 0.0, 0.0, p_tot_Pa, T_1500K
+        )
+        @test_throws ArgumentError compute_co_solubility_melt(0.0, p_tot_Pa; law=:unknown)
+        # A negative pressure can round to zero when converted to Float64.
+        tiny = big"-1e-500"
+        @test_throws DomainError compute_co_solubility_melt(tiny, p_tot_Pa)
+        for (co, co2) in ((tiny, 0.0), (Inf, 0.0), (0.0, Inf))
+            @test_throws DomainError compute_carbon_solubility_melt(
+                co, 0.0, co2, p_tot_Pa, T_1500K; graphite_saturation=true
+            )
+        end
         @test_throws DomainError compute_ch4_solubility_melt(NaN, p_tot_Pa)
         @test_throws DomainError compute_co2_solubility_melt(p_co2_Pa, 0.0)
         @test_throws DomainError compute_co2_solubility_melt(p_co2_Pa, -100.0)
         @test_throws ArgumentError compute_co_solubility_melt(
             p_co_Pa, p_tot_Pa; law=:unknown
         )
+    end
+
+    @testset "Dissolved CO against measured glasses (Armstrong et al. 2015)" begin
+        # Armstrong et al. (2015), 1.2 GPa and 1400 C: (log10 fCO [bar], Table 2; total C and
+        # C in CO2 [ppm C], Table 6). Without B547, B548, A1229 (not analyzed) and A1100 (footnote b).
+        glasses = [
+            (4.15, 299.0, 80.0),
+            (4.14, 317.0, 152.0),
+            (4.12, 221.0, 103.0),
+            (4.11, 241.0, 82.0),
+            (4.08, 286.0, 120.0),
+            (4.06, 286.0, 135.0),
+            (4.01, 357.0, 188.0),
+            (4.01, 194.0, 40.0),
+            (3.99, 171.0, 97.0),
+            (3.54, 92.0, 11.0),
+            (3.35, 57.0, 9.0),
+            (3.31, 83.0, 7.0),
+            (3.29, 26.0, 3.0),
+            (3.27, 60.0, 13.0),
+            (3.27, 26.0, 3.0),
+            (3.25, 8.0, 0.0),
+            (3.24, 34.0, 1.0),
+            (3.12, 69.0, 7.0),
+            (2.97, 21.0, 0.0),
+            (2.80, 16.0, 0.0),
+            (2.30, 3.0, 0.0),
+            (2.16, 1.0, 0.0),
+            (1.80, 2.0, 0.0),
+        ]
+        # Dissolved carbon without carbonate, measured / calculated from CO alone.
+        ratio = map(glasses) do (log_fCO, C_total, C_carbonate)
+            C_calc = compute_carbon_solubility_melt(
+                1.0e5 * 10.0^log_fCO, 0.0, 0.0, 1.2e9, 1673.15
+            )
+            return (C_total - C_carbonate) / C_calc.total_ppm
+        end
+        gmean(v) = exp(sum(log, v) / length(v))
+        # A number read as ppm of CO gives a mean of 2.4.
+        @test 0.8 < gmean(ratio) < 1.25
+        # The slope holds: the glasses above and below 5000 bar of CO agree with the law alone.
+        @test 0.7 < gmean(ratio[1:9]) < 1.4
+        @test 0.7 < gmean(ratio[10:end]) < 1.4
+
+        # Yoshioka et al. (2019), p. 140: 100 MPa of pure CO dissolves 78 ppm of carbon with the
+        # law of Armstrong et al. (without its pressure term) and 16 ppm with their own law.
+        co(p_CO, p; law=:armstrong2015) = compute_co_solubility_melt(p_CO, p; law=law)
+        morb(p_CO, p) = co(p_CO, p; law=:yoshioka2019_morb)
+        @test isapprox(co(1.0e8, 0.0) * (12.011 / 28.010), 78.0; atol=1.0)
+        @test isapprox(morb(1.0e8, 0.0) * (12.011 / 28.010), 16.0; atol=0.5)
+
+        # Eq. 10 and Fig. 7 of Armstrong et al.: at the same CO the dissolved carbon falls with
+        # the total pressure, by 10^(5.44e-5 P [bar]), and grows with the CO to the power 0.876
+        for (p, factor) in ((1.0e8, 1.1335), (5.0e8, 1.8707), (3.0e9, 42.855))
+            @test isapprox(co(1.0e8, 0.0) / co(1.0e8, p), factor; rtol=1.0e-3)
+        end
+        @test isapprox(co(1.0e9, 1.0e9) / co(1.0e7, 1.0e9), 56.494; rtol=1.0e-3)
+        # The law of Yoshioka et al. (their Eq. 6) has the power 0.80 and no pressure term
+        @test isapprox(morb(1.0e9, 0.0) / morb(1.0e7, 0.0), 39.811; rtol=1.0e-3)
+        @test isapprox(morb(1.0e8, 3.0e9), morb(1.0e8, 0.0); rtol=1.0e-12)
+        @test_throws DomainError co(-1.0e8, 1.0e8)
+
+        # In pure CO the 2 laws differ by a factor of 4.4 at 500 bar and 3.0 at 5000 bar
+        for (bar, factor) in ((500.0, 4.4), (5000.0, 3.0))
+            p = bar * 1.0e5
+            @test isapprox(co(p, p) / morb(p, p), factor; atol=0.05)
+        end
+        # Basaltic glasses of Yoshioka et al. (2019), Table 2: pressure [bar], log10 fCO [bar],
+        # reduced carbon [wt%], and the carbon of the default law over it
+        for (bar, log_fCO, C_wt, factor) in (
+            (2080.0, 3.66, 0.0097, 2.3),      # M02
+            (3060.0, 3.90, 0.0120, 2.7),      # M12
+            (3080.0, 3.72, 0.0059, 3.8),      # M13
+            (20000.0, 5.13, 0.0577, 1 / 1.2), # A897
+            (20000.0, 5.20, 0.1339, 1 / 2.5), # A951
+        )
+            law_ppm = co(1.0e5 * 10.0^log_fCO, 1.0e5 * bar) * (12.011 / 28.010)
+            @test isapprox(law_ppm / (1.0e4 * C_wt), factor; rtol=0.04)
+        end
     end
 
     @testset "Graphite Saturation Ceiling (French 1966 / Holloway 1992)" begin

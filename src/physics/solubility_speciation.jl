@@ -353,14 +353,33 @@ function compute_nitrogen_solubility_dasgupta(
 end
 
 """
+Check the CO partial pressure before conversion to bar or application of a graphite cap.
+
+# Arguments
+- `p_CO_Pa`: Partial pressure of CO [Pa].
+
+# Returns
+- `Float64`: Partial pressure of CO [Pa].
+
+# Throws
+- `DomainError`: If the pressure is negative or its `Float64` value is not finite.
+"""
+function _checked_co_pressure(p_CO_Pa::Real)::Float64
+    p_CO_Pa < 0 && throw(DomainError(p_CO_Pa, "p_CO must be nonnegative"))
+    p_co = Float64(p_CO_Pa)
+    isfinite(p_co) || throw(DomainError(p_CO_Pa, "p_CO must be finite"))
+    return p_co
+end
+
+"""
 Compute equilibrium dissolved carbon monoxide (CO) in silicate melt.
 
 $(SIGNATURES)
 
-- `:armstrong2015`: Armstrong et al. (2015) mafic melt:
-    log10(X_CO [ppmw]) = -0.738 + 0.876 * log10(p_CO [bar]) - 5.44e-5 * p_tot [bar]
+- `:armstrong2015`: Armstrong et al. (2015, Eq. 10) mafic melt, dissolved carbon without carbonate:
+    log10(X_C [ppmw]) = -0.738 + 0.876 * log10(p_CO [bar]) - 5.44e-5 * p_tot [bar] -> X_CO = X_C * (28.010 / 12.011)
 - `:yoshioka2019_morb`: Yoshioka et al. (2019) MORB basalt at graphite saturation:
-    X_C [wt%] = 10^(-5.20 + 0.80 * log10(p_CO [bar])) -> X_CO [ppmw] = X_C * 1e4 * (28.0101 / 12.011)
+    X_C [wt%] = 10^(-5.20 + 0.80 * log10(p_CO [bar])) -> X_CO [ppmw] = X_C * 1e4 * (28.010 / 12.011)
 
 # Arguments
 - `p_CO_Pa`: Partial pressure of CO [Pa]
@@ -371,33 +390,34 @@ $(SIGNATURES)
 
 # Returns
 - `ppmw`: Dissolved CO concentration in melt [ppmw]
+
+# Throws
+- `DomainError`: If `p_CO_Pa` is negative or not finite, or `p_total_Pa` is not finite.
+- `ArgumentError`: If `law` is unknown.
 """
 function compute_co_solubility_melt(
     p_CO_Pa::Real, p_total_Pa::Real; law::Symbol=:armstrong2015
 )::Float64
-    p_co = Float64(p_CO_Pa)
-    if !isfinite(p_co)
-        throw(DomainError(p_co, "p_CO must be finite"))
-    end
+    p_co = _checked_co_pressure(p_CO_Pa)
     p_tot = Float64(p_total_Pa)
     if !isfinite(p_tot)
         throw(DomainError(p_tot, "p_total must be finite"))
     end
-    if p_co <= 0.0
+    if law !== :armstrong2015 && law !== :yoshioka2019_morb
+        throw(ArgumentError("Unknown CO solubility law: $law"))
+    end
+    if iszero(p_co)
         return 0.0
     end
     p_co_bar = p_co * 1.0e-5
     p_tot_bar = max(p_tot, 0.0) * 1.0e-5
 
     if law === :armstrong2015
-        log_co = -0.738 + 0.876 * log10(p_co_bar) - 5.44e-5 * p_tot_bar
-        return 10.0^log_co
-    elseif law === :yoshioka2019_morb
-        co_wtp = 10.0^(-5.20 + 0.80 * log10(p_co_bar))
-        return co_wtp * 1.0e4 * (M_CO / M_C)
+        c_ppm = 10.0^(-0.738 + 0.876 * log10(p_co_bar) - 5.44e-5 * p_tot_bar)
     else
-        throw(ArgumentError("Unknown CO solubility law: $law"))
+        c_ppm = 10.0^(-5.20 + 0.80 * log10(p_co_bar)) * 1.0e4
     end
+    return c_ppm * (M_CO / M_C)
 end
 
 """
@@ -518,6 +538,9 @@ pressures at graphite saturation fugacities calculated via `compute_graphite_sat
 
 # Returns
 - `NamedTuple`: `(; total_ppm, co_ppm, ch4_ppm, co2_ppm)`
+
+# Throws
+- `DomainError`: If `p_CO_Pa` is negative, or a pressure or the temperature is not finite.
 """
 function compute_carbon_solubility_melt(
     p_CO_Pa::Real,
@@ -531,8 +554,9 @@ function compute_carbon_solubility_melt(
     graphite_saturation::Bool=false,
     delta_IW::Real=0.0,
 )::@NamedTuple{total_ppm::Float64, co_ppm::Float64, ch4_ppm::Float64, co2_ppm::Float64}
-    p_co = Float64(p_CO_Pa)
+    p_co = _checked_co_pressure(p_CO_Pa)
     p_co2 = Float64(p_CO2_Pa)
+    isfinite(p_co2) || throw(DomainError(p_CO2_Pa, "p_CO2 must be finite"))
     if graphite_saturation
         log10_fO2 = compute_iron_wustite_fO2(T_K; delta_IW=delta_IW)
         gr = compute_graphite_saturation_fugacity(T_K, log10_fO2)

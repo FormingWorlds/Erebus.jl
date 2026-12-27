@@ -201,6 +201,36 @@ const VT_SUITE_RECORD = DEFAULT_VOLATILE_TRANSPORT_SUITE_RECORD
         end
     end
 
+    @testset "Hydrous sweep: a leak of 1e-10 of the water breaks the limit of its drift" begin
+        cfg = VTV.make_hydrous_venting_config(; Nx=17)
+        st = mktempdir() do dir
+            st0, _, _, tel, _ = Erebus.init_simulation(cfg; output_path=dir)
+            tel !== nothing && close(tel)
+            return st0
+        end
+        start = VTV.hydrous_water_budget(st)
+        lim = VTV.metric_limit("hyd_water_drift_tf1p10")
+        @test VTV.metric_passes(
+            VTV.hydrous_water_drift(start, VTV.hydrous_water_budget(st)), 0.0, lim
+        )
+        @test VTV.metric_passes(1.0e-12, 0.0, lim)
+        @test !VTV.metric_passes(nextfloat(1.0e-12), 0.0, lim)
+        # Add water to the atmosphere and check the increase in the total water mass.
+        core = st.markers.core
+        moved = 1.0e-3 * start.por
+        st.accumulators.M_atm_total += moved
+        with_gas = VTV.hydrous_water_budget(st)
+        @test isapprox(with_gas.out, moved; rtol=1.0e-12)
+        @test isapprox(with_gas.total - start.total, moved; rtol=1.0e-9)
+        st.accumulators.M_atm_total -= moved
+        # All rock markers lose 1e-10 of their rock and water
+        core.n_rock_m .*= 1.0 - 1.0e-10
+        leak = VTV.hydrous_water_drift(start, VTV.hydrous_water_budget(st))
+        @test isapprox(leak, 1.0e-10; rtol=1.0e-3)
+        @test !VTV.metric_passes(leak, 0.0, lim)
+        @test_throws DomainError VTV.hydrous_water_drift((; total=0.0), start)
+    end
+
     @testset "Case 3: Midpoint JLD2 restart continuity and 5 one-switch-off controls" begin
         rst = VTV.evaluate_checkpoint_restart_parity()
         @test rst.step_mid == 30
@@ -349,7 +379,7 @@ const VT_SUITE_RECORD = DEFAULT_VOLATILE_TRANSPORT_SUITE_RECORD
             smap["hyd_f_bound_H2O_tf2p10"] <=
             smap["hyd_f_bound_H2O_tf3p00"]
         @test 0.999 <= smap["hyd_f_bound_H2O_tf3p00"] <= 1.0001
-        for tf_lbl in ("1p10", "1p35", "1p65", "2p10", "3p00")
+        for tf_lbl in ("1p35", "1p65", "2p10", "3p00")
             @test isapprox(
                 smap["hyd_centre_t_final_tf$(tf_lbl)"],
                 sref["hyd_centre_t_final_tf$(tf_lbl)"];
@@ -357,11 +387,104 @@ const VT_SUITE_RECORD = DEFAULT_VOLATILE_TRANSPORT_SUITE_RECORD
             )
         end
 
+        # The centre of the body of 1.10 Myr loses its water and misses its limit: named with a
+        # reason, and only there
+        hot = "hyd_centre_t_final_tf1p10"
+        known = filter(m -> m["status"] == "KNOWN FAIL", suite_raw["metrics"])
+        @test [m["id"] for m in known] == [hot]
+        @test all(m -> occursin("water", m["known_failure"]), known)
+        @test isapprox(smap[hot] - sref[hot], 21.5; atol=5.0)
+        mktempdir() do dir
+            for (id, changes, needle) in (
+                (hot, ["status" => "PASS"], "expected 'KNOWN FAIL'"),
+                (hot, ["value" => sref[hot]], "meets its limit again"),
+                (hot, ["known_failure" => "Another reason."], "without its reason"),
+                (hot, ["value" => NaN], "not the value that the reason"),
+                (hot, ["value" => 941.0], "not the value that the reason"),
+                (hot, ["value" => 953.0], "not the value that the reason"),
+                (
+                    "hyd_water_drift_tf1p35",
+                    ["value" => 1.0e-10],
+                    "fails comparison 'le_atol'",
+                ),
+                (
+                    "hyd_centre_t_final_tf1p35",
+                    ["status" => "KNOWN FAIL", "value" => 900.0],
+                    "expected 'PASS'",
+                ),
+            )
+                raw = TOML.parsefile(VT_SUITE_RECORD)
+                m = only(filter(x -> x["id"] == id, raw["metrics"]))
+                foreach(((k, v),) -> m[k] = v, changes)
+                path = joinpath(dir, "altered.toml")
+                open(io -> TOML.print(io, raw), path, "w")
+                ok_k, errs_k = VTV.check_suite_record_static(path; check_doc_sync=false)
+                @test !ok_k
+                @test any(e -> occursin(needle, e), errs_k)
+            end
+        end
+
+        # A known failure is expected to miss its limit, so broken numbers must not count as a miss
+        check_raw(raw) = VTV.PSV.validate_record_dict(raw; check_doc_sync=false)
+        metric_of(raw, id) = only(filter(x -> x["id"] == id, raw["metrics"]))
+        @test check_raw(TOML.parsefile(VT_SUITE_RECORD)) == (true, String[])
+        cool = "hyd_centre_t_final_tf1p35"
+        for (id, changes, needle) in (
+            (hot, ["reference" => NaN], "non-finite reference"),
+            (hot, ["atol" => NaN], "invalid tolerance"),
+            (hot, ["atol" => -15.0], "invalid tolerance"),
+            (hot, ["atol" => 0.0], "without a tolerance"),
+            (hot, ["rtol" => NaN], "invalid tolerance"),
+            (hot, ["rtol" => -0.1], "invalid tolerance"),
+            (hot, ["comparison" => "le_atol", "reference" => 0.0], "expected 'isapprox'"),
+            (cool, ["rtol" => Inf], "invalid tolerance"),
+            (cool, ["value" => Inf, "reference" => Inf], "non-finite reference"),
+            (cool, ["known_failure" => "A reason."], "not in KNOWN_FAILURES"),
+        )
+            raw = TOML.parsefile(VT_SUITE_RECORD)
+            merge!(metric_of(raw, id), Dict{String,Any}(changes))
+            ok_d, errs_d = check_raw(raw)
+            @test !ok_d
+            @test any(e -> occursin(id, e) && occursin(needle, e), errs_d)
+        end
+        raw_cut = TOML.parsefile(VT_SUITE_RECORD)
+        filter!(m -> m["id"] != hot, raw_cut["metrics"])
+        ok_cut, errs_cut = check_raw(raw_cut)
+        @test !ok_cut
+        @test any(e -> occursin("Known failure '$hot' is missing", e), errs_cut)
+
+        # The live run of the hot case gives the value that the reason of its known failure explains
+        _, _, nx, rp, lbox, tf_myr, dt_yr, nst = only(
+            filter(c -> c[1] == "hyd_tf1p10", VTV.SUITE_CASES)
+        )
+        duration_yr = nst * dt_yr
+        live = VTV.run_hydrous_venting_case_2d(
+            VTV.make_hydrous_venting_config(;
+                Nx=nx, R_p=rp, L_box=lbox, t_form_yr=tf_myr * 1.0e6, dt_yr, duration_yr
+            );
+            duration_yr,
+        )
+        @test VTV.PSV.fits_known_failure(VTV.SUITE_RECORD_ID, hot, live.T_centre)
+        @test !VTV.metric_passes(live.T_centre, sref[hot], VTV.metric_limit(hot))
+        for (id, value) in (
+            ("hyd_f_bound_H2O_tf1p10", live.f_water_retained),
+            ("hyd_water_drift_tf1p10", live.water_drift),
+        )
+            @test VTV.metric_passes(value, sref[id], VTV.metric_limit(id))
+        end
+
         # Escape body-radius sweep Rp in {35, 50, 150, 300} km: larger bodies retain heavier atmosphere
         @test smap["esc_frac_total_r35"] >
             smap["esc_frac_total_r50"] >
             smap["esc_frac_total_r150"] >
             smap["esc_frac_total_r300"]
+
+        # The exporter writes any reason as valid TOML
+        for reason in ("The \"hot\" centre", raw"a path\to\nowhere", "2 lines\nof text")
+            line = VolatileTransportExport.known_failure_line(reason)
+            @test TOML.parse(line) == Dict("known_failure" => reason)
+            @test count(==('\n'), line) == 1
+        end
 
         # Exporter CLI tamper/dirty-tree/NaN/bad-flag guards
         mktempdir() do dir
