@@ -52,3 +52,16 @@ end
     shares = [r.share for r in runs]
     @test maximum(shares) - minimum(shares) < 2.0e-3
 end
+
+@testset "Water at rest under its own weight opens no vent" begin
+    # Water of 1000 kg/m^3 under the gravity g = a r weighs a (R^2 - r^2) / 2 per area and density
+    R = DSV.R_PLANET
+    @test isapprox(DSV.weight_of_water(0.0), 500.0 * DSV.GRAVITY_SLOPE * R^2; rtol=1.0e-12)
+    @test iszero(DSV.weight_of_water(R))
+    for shift in ((0.0, 0.0), (0.25, 0.25), (0.5, 0.5))
+        rest = DSV.resting_water(33; shift)
+        @test rest.converged && rest.vents > 50
+        @test rest.open == 0
+        @test abs(rest.loss) < 1.0e-6
+    end
+end
