@@ -4,6 +4,8 @@ using LinearAlgebra
 using SparseArrays
 using Test
 
+include("test_helpers.jl")
+
 # Material fields for one assembly on a grid with dx != dy; RX, RY vary per face.
 function _sfr_fields(coords)
     Ny1, Nx1 = coords.Ny1, coords.Nx1
@@ -202,9 +204,18 @@ end
             @test isequal(La, Lb)
             @test isequal(Ra, Rb)
         end
-        # The 70 km default centre of the venting term stays with the option off.
-        tk = fill(500.0, Ny1, Nx1)
-        vent = (venting=true, tk=tk, rplanet=40000.0)
+        # Without the option the rows of open vents do not depend on the centre of the body
+        function open_vents(spherical_flow)
+            vents = Erebus.SurfaceVents(Ny1, Nx1)
+            set_round_body!(vents, coords, 40000.0, xc, yc)
+            tk = fill(500.0, Ny1, Nx1)
+            compute_vent_conductance!(vents, tk, coords, xc, yc, 10.0; spherical_flow)
+            vents.state .= ifelse.(
+                vents.conductance .> 0.0, Erebus.VENT_OPEN, Erebus.VENT_CLOSED
+            )
+            return vents
+        end
+        vent = (; vents=open_vents(false))
         cdef = (xcenter=70000.0, ycenter=70000.0)
         for nvar in (6, 4)
             La, Ra = _sfr_assemble(nvar, coords, f; vent...)
@@ -216,12 +227,12 @@ end
             @test_throws ArgumentError _sfr_assemble(nvar, coords, f; sf..., xcenter=xc)
             @test_throws ArgumentError _sfr_assemble(nvar, coords, f; sf..., ycenter=yc)
             # Venting with the option: the surface conductance takes the face weights.
-            dv(kw) = diag(
-                _sfr_assemble(nvar, coords, f; kw..., vent...)[1] -
+            dv(kw, vents) = diag(
+                _sfr_assemble(nvar, coords, f; kw..., vents)[1] -
                 _sfr_assemble(nvar, coords, f; kw...)[1],
             )
-            d1 = dv(on)
-            d0 = dv((xcenter=xc, ycenter=yc))
+            d1 = dv(on, open_vents(true))
+            d0 = dv((xcenter=xc, ycenter=yc), vent.vents)
             vrows = d0 .!= 0
             @test count(vrows) == count(!iszero, d1) >= 8
             @test all(iszero, d1[.!vrows])
