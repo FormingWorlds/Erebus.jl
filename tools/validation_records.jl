@@ -707,15 +707,18 @@ const REQUIRED_METRIC_KEYS = (
 )
 
 """
-Metrics that miss their limit for a known reason, as `(record id, metric id, value, band, reason)`.
+Metrics that miss their limit for a known reason, as
+`(record id, metric id, comparison, value, band, reason)`.
 
 The limit stays as it is. The record holds the status `"KNOWN FAIL"` and the reason under
 `known_failure`. The reason explains one value: a metric further than `band` from `value` is an
-error, and so is one that meets its limit again, so that the entry is taken out.
+error, and so is one that meets its limit again, so that the entry is taken out. The metric
+must stand in its record, with the comparison named here and a tolerance above 0.
 """
 const KNOWN_FAILURES = ((
     "volatile_transport_suite",
     "hyd_centre_t_final_tf1p10",
+    "isapprox",
     947.0,
     5.0,
     "The water that the hydrated rock releases leaves the centre with the flow. The drier centre gets hotter than in the 1-D model, which keeps this water in place. Rounding errors alone move the temperature between 943.6 and 950.5 K.",
@@ -726,11 +729,27 @@ const KNOWN_FAILURES = ((
 
 Return the reason why a metric misses its limit, or `nothing` if it must meet it
 (see `KNOWN_FAILURES`).
+
+Parameters
+----------
+record_id : AbstractString
+    `metadata.id` of the validation record.
+metric_id : AbstractString
+    `id` of the metric in this record.
+
+Returns
+-------
+Union{Nothing,String}
+    Reason, or `nothing` for a metric or a record that the list does not name.
+
+Raises
+------
+Nothing. An unknown name is no error.
 """
 function known_failure(
     record_id::AbstractString, metric_id::AbstractString
 )::Union{Nothing,String}
-    for (rec, id, _, _, reason) in KNOWN_FAILURES
+    for (rec, id, _, _, _, reason) in KNOWN_FAILURES
         rec == record_id && id == metric_id && return reason
     end
     return nothing
@@ -740,11 +759,29 @@ end
     fits_known_failure(record_id, metric_id, value) -> Bool
 
 Whether `value` is the one that the reason of the known failure explains, within its band.
+
+Parameters
+----------
+record_id : AbstractString
+    `metadata.id` of the validation record.
+metric_id : AbstractString
+    `id` of the metric in this record.
+value : Real
+    Measured value in the units of the metric (field `units` of the record).
+
+Returns
+-------
+Bool
+    `false` for a metric that the list does not name and for a value that is not finite.
+
+Raises
+------
+Nothing. Every real value gives an answer.
 """
 function fits_known_failure(
     record_id::AbstractString, metric_id::AbstractString, value::Real
 )::Bool
-    return any(KNOWN_FAILURES) do (rec, id, known, band, _)
+    return any(KNOWN_FAILURES) do (rec, id, _, known, band, _)
         return rec == record_id && id == metric_id && abs(value - known) <= band
     end
 end
@@ -852,7 +889,9 @@ Metrics using `comparison = "le_atol"` represent upper-bound magnitude checks an
 `metadata.id`; a record id without an entry is an error. The `REQUIRED_METADATA_KEYS`,
 `metadata.page` and the metric keys `id`, `case`, `description`, `comparison`, `units` and
 `status` must hold strings, and the metric key `nx` an integer; another TOML type is a
-schema error.
+schema error. The reference must be finite, and `atol` and `rtol` finite and not negative.
+Each entry of `KNOWN_FAILURES` for this record must be present, and no other metric can hold a
+`known_failure`.
 
 Parameters
 ----------
@@ -999,6 +1038,13 @@ function validate_record_dict(
         record_id = string(get(meta, "id", ""))
         reason = known_failure(record_id, mid)
         known = reason !== nothing
+        # A known failure passes when its comparison is false, as it is for every NaN
+        isfinite(ref) || push!(errors, "Metric '$mid' has a non-finite reference ($ref)")
+        if !all(t -> isfinite(t) && t >= 0.0, (atol, rtol))
+            push!(errors, "Metric '$mid' has an invalid tolerance (atol=$atol, rtol=$rtol)")
+        elseif known && atol + rtol == 0.0
+            push!(errors, "Metric '$mid' is a known failure without a tolerance")
+        end
         expected_status = known ? "KNOWN FAIL" : "PASS"
         if status != expected_status
             push!(
@@ -1007,6 +1053,18 @@ function validate_record_dict(
         end
         if known && string(get(m, "known_failure", "")) != reason
             push!(errors, "Metric '$mid' is a known failure without its reason")
+        end
+        if !known && haskey(m, "known_failure")
+            push!(errors, "Metric '$mid' has a known_failure but is not in KNOWN_FAILURES")
+        end
+        for (rec, id, known_comp) in KNOWN_FAILURES
+            rec == record_id &&
+                id == mid &&
+                comp != known_comp &&
+                push!(
+                    errors,
+                    "Metric '$mid' has comparison '$comp' (expected '$known_comp' for its known failure)",
+                )
         end
         if known && !fits_known_failure(record_id, mid, val)
             push!(
@@ -1039,6 +1097,12 @@ function validate_record_dict(
                 "Metric '$mid' value $val fails comparison '$comp' against reference $ref (atol=$atol, rtol=$rtol)",
             )
         end
+    end
+
+    for (rec, id) in KNOWN_FAILURES
+        rec == rec_id &&
+            !(id in seen_ids) &&
+            push!(errors, "Known failure '$id' is missing from record '$rec_id'")
     end
 
     if check_doc_sync && isempty(errors) && haskey(meta, "page")
