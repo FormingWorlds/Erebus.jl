@@ -190,11 +190,10 @@ Each condition is a test assertion, so a change of the set-up that breaks one fa
     - Vent pressure: the vent cells are the rock cells with a side neighbour outside the sphere.
       Every vent cell vents, and its fluid pressure equals $P_\mathrm{vent}$ within $10^{-6} P_{e,R}$ at `Nx = 33` and 65; $P_\mathrm{vent} = P_\mathrm{amb}$ within a relative $10^{-12}$.
     - Fluid volume: the vented fluid volume rate equals the volume rate that the compaction squeezes out, within a relative $10^{-8}$.
-      The vent removes at most the fluid that a cell holds in one time step, $(\phi - \phi_\mathrm{min}) / \Delta t$ per unit volume and time, with the lower porosity bound $\phi_\mathrm{min}$.
-      The assembly of the fluid row checks this cap with the fluid pressure before the solve, $P_\mathrm{amb} + P_{e,R}$, and scales the vent conductance of a capped cell down.
-      The vent rate `S_vent_grid` takes this scaled conductance and the solved fluid pressure, so it is the rate of the solved fluid row.
-      With a time step of $10^{-2}$ yr the cap acts on every vent cell, and the largest difference between the fluid pressure of a vent cell and $P_\mathrm{vent}$ is more than 50 times larger than without the cap.
-      The vented volume rate then still equals the compaction volume rate within a relative $10^{-8}$.
+      A vent passes at most the water that its cell holds, $(\phi - \phi_\mathrm{min}) / \Delta t$ per unit volume and time, plus the water that flows into the cell.
+      Here $\phi_\mathrm{min}$ is the lower porosity bound.
+      With a time step of $10^{-2}$ yr the vent cells hold little water compared with the step, but the vents still pass on what flows in.
+      The pressure of the vent cells then stays the same within a relative $10^{-6}$, and the vented volume rate still equals the compaction volume rate within a relative $10^{-8}$.
 
 ## What this case does not test
 

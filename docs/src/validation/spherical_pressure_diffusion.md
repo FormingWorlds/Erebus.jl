@@ -216,8 +216,8 @@ Each condition is a test assertion, so a change of the set-up that breaks one fa
 
 !!! details "The 5 conditions that the test asserts"
     - Compressibilities on: the solver sets the compressibilities to 0 on timestep 1, so every solve of the case runs on timestep 2.
-    - No vent drain cap: the vent removes at most the fluid that a cell holds in one time step, $(\phi - \phi_\mathrm{min}) / \Delta t$ per unit volume and time.
-      For every vent cell of every grid, with both values of $\beta_s$, the vent conductance summed over the vent faces of the cell times $P_0 \Delta t$ is at most a tenth of $\phi - \phi_\mathrm{min}$, so the cap does not act.
+    - Open vents: a vent passes at most the fluid that its cell holds, $(\phi - \phi_\mathrm{min}) / \Delta t$ per unit volume and time, plus the fluid that flows into the cell.
+      For every vent cell of every grid, with both values of $\beta_s$, the vent conductance summed over the vent faces of the cell times $P_0 \Delta t$ is at most a tenth of $\phi - \phi_\mathrm{min}$, so this limit does not act.
     - Fixed time step: the time step after each solve equals $\Delta t$ to a relative $10^{-12}$.
     - Rigid matrix: after the first solve of each run of the test, on every interior cell, the compaction term $1 / (\zeta (1 - \phi))$ is at most $10^{-6}$ of the storage term $\beta_d / \Delta t$, with $\beta_d$ from the pore compressibility and the porosity of the solved fields and the solid compressibility of the solve; on every node the shear viscosity is at least $10^{27}$ Pa s and the shear modulus times $\Delta t$ is at least $10^6$ times the viscosity.
       The largest solid velocity over the 20 steps stays below $10^{-15}$ m/s.

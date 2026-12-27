@@ -37,12 +37,24 @@ function test_grid_coordinates(; Nx=33, Ny=33, xsize=140_000.0, ysize=140_000.0)
 end
 
 """
+    set_round_body!(vents, coords, radius, xcenter, ycenter)
+
+Give the vents a body of rock with the P nodes within `radius` of the centre [m].
+"""
+function set_round_body!(vents, coords, radius, xcenter, ycenter)
+    vents.body .= hypot.(coords.xp' .- xcenter, coords.yp .- ycenter) .<= radius
+    vents.rock .= vents.body
+    return nothing
+end
+
+"""
     vent_rows(tk, coords, rplanet, xcenter, ycenter, P_amb; pf, free=Inf, dt=1.0e10, liquid=1.0, dof=6, kwargs...)
 
 Outflow of the vents for given fields without a flow in the rock, and their terms in the water rows.
 
 # Arguments
-- `tk`, `coords`, `rplanet`, `xcenter`, `ycenter`, `P_amb`: see `compute_vent_conductance!`
+- `tk`, `coords`, `xcenter`, `ycenter`, `P_amb`: see `compute_vent_conductance!`
+- `rplanet`: radius of the body [m]
 
 # Keywords
 - `pf`: fluid pressure [Pa]
@@ -73,9 +85,8 @@ function vent_rows(
     vents = Erebus.SurfaceVents(size(pf)...)
     vents.pores .= free
     vents.liquid .= liquid
-    compute_vent_conductance!(
-        vents, tk, coords, rplanet, xcenter, ycenter, P_amb; pf, kwargs...
-    )
+    set_round_body!(vents, coords, rplanet, xcenter, ycenter)
+    compute_vent_conductance!(vents, tk, coords, xcenter, ycenter, P_amb; pf, kwargs...)
     S, n = zero(pf), dof * length(pf)
     for k in eachindex(S)
         vents.state[k], S[k] = Erebus.vent_state(
@@ -90,13 +101,19 @@ function vent_rows(
 end
 
 """
-    set_vent_rates!(state, coords, cfg; vents=Erebus.SurfaceVents(coords.Ny1, coords.Nx1))
+    set_vent_rates!(state, coords, cfg; vents=Erebus.SurfaceVents(coords.Ny1, coords.Nx1), core=state.markers.core)
 
-Set `S_vent_grid` to the outflow for the pressures and Darcy fluxes on the grid.
+Set `S_vent_grid` to the outflow for the pressures and Darcy fluxes on the grid, with the vents in
+the cells of the rock markers of `core`.
 """
 function set_vent_rates!(
-    state, coords, cfg; vents=Erebus.SurfaceVents(coords.Ny1, coords.Nx1)
+    state,
+    coords,
+    cfg;
+    vents=Erebus.SurfaceVents(coords.Ny1, coords.Nx1),
+    core=state.markers.core,
 )
+    vents.rock[:], vents.body[:] = Erebus.rock_cells(core, coords)
     Erebus._update_vent_conductance!(vents, state, coords, cfg)
     Erebus._set_solved_vent_rates!(vents, state, coords, cfg)
     return state.grids.S_vent_grid

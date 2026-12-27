@@ -851,22 +851,6 @@ function compute_face_venting_permeability(
     end
 end
 
-"""
-P nodes whose cell belongs to the body.
-
-$(SIGNATURES)
-
-# Arguments
-- `coords`: grid coordinates
-- `rplanet`, `xcenter`, `ycenter`: radius and centre of the body [m]
-
-# Returns
-- `BitMatrix`: `true` for the nodes within `rplanet` of the centre
-"""
-function rock_nodes(coords::GridCoordinates, rplanet, xcenter, ycenter)::BitMatrix
-    return (coords.xp' .- xcenter) .^ 2 .+ (coords.yp .- ycenter) .^ 2 .<= rplanet^2
-end
-
 "State of the vents of a cell in the pressure solve"
 const VENT_CLOSED, VENT_OPEN, VENT_LIMITED = Int8(0), Int8(1), Int8(2)
 
@@ -876,6 +860,10 @@ Vents of the cells at the surface of the body, 1 value per P node.
 $(FIELDS)
 """
 struct SurfaceVents
+    "Share of rock in the cells [-], 1 in a cell that the body encloses"
+    rock::Matrix{Float64}
+    "Cells of the body, see [`rock_cells`](@ref)"
+    body::BitMatrix
     "Conductance of all vent faces of the cell [1/(Pa s)], 0 where they let no water pass"
     conductance::Matrix{Float64}
     "Pressure in the cell at which its vents pass no water [Pa], NaN in a cell without vents"
@@ -894,6 +882,8 @@ struct SurfaceVents
         size = (Int(Ny1), Int(Nx1))
         return new(
             zeros(size),
+            falses(size),
+            zeros(size),
             fill(NaN, size),
             fill(VENT_CLOSED, size),
             fill(Inf, size),
@@ -905,7 +895,7 @@ end
 
 """
     compute_vent_conductance!(
-        vents, tk, coords, rplanet, xcenter, ycenter, P_amb;
+        vents, tk, coords, xcenter, ycenter, P_amb;
         species=:H2O, k_vent=1.0e-11, conductance_factor=1.0, mode=:darcy_sink,
         hydrofracture=false, ice_sealing=false, t_freeze=273.15, dt_seal=10.0,
         k_seal_min_ratio=1.0e-6, kappa_frac=1.0e3, gamma_frac=1.0, k_frac_max=1.0e-9,
@@ -915,7 +905,7 @@ end
 
 Conductance and closing pressure of the vents in the cells at the surface of the body.
 
-A cell of the body (`r <= rplanet`) with `n` faces to the air passes the water
+A cell of the body (`vents.body`) with `n` faces to the air passes the water
 `C (pf - P)` [1/s] per volume, with `C = sum_n k mF / (eta_f d^2)`. The closing pressure is
 `P = max(P_amb, P_sat,ice(T))` at the surface, with the temperature of the cell, plus the weight of
 the water between the node and the surface. Water at rest under its weight thus stays. Only liquid
@@ -931,7 +921,7 @@ crack.
 - `vents`: `conductance` and `pressure` change
 - `tk`: temperature at the P nodes [K]
 - `coords`: grid coordinates
-- `rplanet`, `xcenter`, `ycenter`: radius and centre of the body [m]
+- `xcenter`, `ycenter`: centre of the body [m]
 - `P_amb`: pressure of the disk around the body [Pa]
 
 # Keywords
@@ -955,7 +945,6 @@ function compute_vent_conductance!(
     vents::SurfaceVents,
     tk::AbstractMatrix{Float64},
     coords::GridCoordinates,
-    rplanet::Real,
     xcenter::Real,
     ycenter::Real,
     P_amb::Real;
@@ -996,7 +985,8 @@ function compute_vent_conductance!(
         pr !== nothing &&
         pf !== nothing &&
         TEN !== nothing
-    body = rock_nodes(coords, rplanet, xcenter, ycenter)
+    body = vents.body
+    rsurface = sqrt(sum(vents.rock) * dx * dy / pi)
     fill!(vents.conductance, 0.0)
     fill!(vents.pressure, NaN)
     @inbounds for j in 2:coords.Nx, i in 2:coords.Ny
@@ -1009,7 +999,7 @@ function compute_vent_conductance!(
         )
         if gx !== nothing && gy !== nothing
             vents.pressure[i, j] += _water_weight_above(
-                i, j, coords, rplanet, xcenter, ycenter, gx, gy, rho_fluid
+                i, j, coords, rsurface, xcenter, ycenter, gx, gy, rho_fluid
             )
         end
         peff = cracks ? pr[i, j] - pf[i, j] : 0.0

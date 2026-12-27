@@ -174,7 +174,8 @@ function drained_sphere(N::Int; kwargs...)
         volume[i, j] = Erebus._flow_cell_volume(i, j, coords; geo...)
     end
     Erebus.drainable_pore_fraction!(g.DQPF, core; coords, phimin=PHI, geo...)
-    g.DQPF .*= (r .<= radius) ./ dt
+    _, body = Erebus.rock_cells(core, coords)
+    g.DQPF .*= body ./ dt
     vented = freed = 0.0
     converged = true
     for _ in 1:STEPS
@@ -195,17 +196,20 @@ function drained_sphere(N::Int; kwargs...)
 end
 
 """
-    weight_of_water(r)
+    weight_of_water(r; radius=R_PLANET)
 
 Pressure of water at rest at the radius `r`, above the one of the vents at the surface.
 
 # Arguments
 - `r`: distance from the centre [m]
+- `radius`: radius of the surface [m]
 
 # Returns
 - `Float64`: weight of the water per area [Pa], negative above the surface
 """
-weight_of_water(r::Real) = 0.5 * SPD.RHO_FLUID * GRAVITY_SLOPE * (R_PLANET^2 - r^2)
+function weight_of_water(r::Real; radius::Real=R_PLANET)
+    return 0.5 * SPD.RHO_FLUID * GRAVITY_SLOPE * (radius^2 - r^2)
+end
 
 """
     resting_water(N; shift=(0.0, 0.0))
@@ -220,7 +224,8 @@ Follow water that is at rest under its own weight for `STEPS` steps, in a sphere
 - `NamedTuple`: `outflow`, the largest volume that left through a vent in a step, over the one of
   its cell [-]; `vents`, the number of cells with vents; `loss`, the pressure that the P node
   closest to the centre lost over the weight of its water [-]; `converged`, whether all steps
-  converged with their full length
+  converged with their full length; `surface`, the radius of a circle with the area of the rock
+  over `R_PLANET` [-]
 """
 function resting_water(N::Int; shift=(0.0, 0.0))
     (; state, coords, cfg, ws, r, dt) = sphere_at_rest(N; shift)
@@ -228,7 +233,10 @@ function resting_water(N::Int; shift=(0.0, 0.0))
     # The gravity of a uniform body grows with the distance from its centre
     g.gx .= -GRAVITY_SLOPE .* (coords.xvx[1:coords.Nx1]' .- acc.xcenter)
     g.gy .= -GRAVITY_SLOPE .* (coords.yvy[1:coords.Ny1] .- acc.ycenter)
-    rest = P_AMB .+ max.(weight_of_water.(r), 0.0)
+    # The markers fill the circle of the surface up to their own distance
+    rock, _ = Erebus.rock_cells(state.markers.core, coords)
+    radius = sqrt(sum(rock) * coords.dx * coords.dy / pi)
+    rest = P_AMB .+ max.(weight_of_water.(r; radius), 0.0)
     solve() = with_logger(NullLogger()) do
         return Erebus.solve_stokes_darcy!(state, coords, cfg, ws; titer=1, dt_step_initial=dt)
     end
@@ -244,8 +252,9 @@ function resting_water(N::Int; shift=(0.0, 0.0))
         outflow = max(outflow, dt * maximum(g.S_vent_grid))
     end
     c = argmin(r)
-    loss = (rest[c] - g.pf[c]) / weight_of_water(r[c])
-    return (; outflow, vents=count(!isnan, ws.hydromech.vents.pressure), loss, converged)
+    loss = (rest[c] - g.pf[c]) / weight_of_water(r[c]; radius)
+    vents = count(!isnan, ws.hydromech.vents.pressure)
+    return (; outflow, vents, loss, converged, surface=radius / R_PLANET)
 end
 
 end

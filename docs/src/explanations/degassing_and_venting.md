@@ -188,7 +188,9 @@ The centre of a surface cell lies below the surface, so the water there also car
 The closing pressure $P_\mathrm{vent}$ of a cell in Pa is the sum of the pressure at the surface and this weight per area.
 It opposes outward drainage, and water at rest under its own weight stays in the pores.
 The venting rate $S_\mathrm{vent}$ of a grid cell, in $\text{s}^{-1}$, is the volume of water that leaves per cell volume and time.
-It is the sum over the rock-air faces of the cell.
+It is the sum over the faces between this cell and the air.
+A cell belongs to the body if at least half of its markers are rock.
+The code finds these cells from the markers in each step, so the vents follow a surface that sinks when the pores close.
 The vents take no water in, and they take at most the water $S_\mathrm{max}$ that the cell can give in the step:
 
 $$S_\mathrm{vent} = \min\!\left(\max\!\left(0,\,\sum_\mathrm{faces} C_\mathrm{face}(P_f - P_\mathrm{vent})\right),\,S_\mathrm{max}\right), \qquad S_\mathrm{max} = \max\left(0,\, A - \nabla\cdot\mathbf{q}_D\right)$$
@@ -222,10 +224,12 @@ The pressure equation, the markers and the counter of the vented water therefore
     The reaction frees water in this row as a mean over the markers around the node, and this mean can exceed the free pores of a cell with little rock.
     The code then uses the freed water for $A$ (`_free_water`), so that no water without a place raises the pressure of the cell.
 
-    The closing pressure is $P_\mathrm{vent} = P_\mathrm{surf} + \rho_f\,g\,(R_p^2 - r^2)/(2r)$.
+    `rock_cells` gives the share of rock in each cell and the cells of the body; a cell with air that the body encloses counts as rock.
+    The closing pressure is $P_\mathrm{vent} = P_\mathrm{surf} + \rho_f\,g\,(R_s^2 - r^2)/(2r)$.
     Here $\rho_f$ is the density of the water, `materials.rhofluidm[2]`, in $\text{kg/m}^3$, and $g$ is the inward gravity at the centre of the cell in $\text{m/s}^2$.
-    The centre of the cell lies at the distance $r$ in m from the centre of the body, and $R_p$ is the radius of the surface in m.
-    The second term is the weight of a water column from $r$ to $R_p$ (`_water_weight_above`), with a gravity that grows with $r$ as in a uniform body.
+    The centre of the cell lies at the distance $r$ in m from the centre of the body.
+    The radius of the surface, $R_s$ in m, is the one of a circle with the area of the rock.
+    The second term is the weight of a water column from $r$ to $R_s$ (`_water_weight_above`), with a gravity that grows with $r$ as in a uniform body.
 
     Cold-trap pressure (`compute_venting_pressure`) evaluates $P_\mathrm{surf} = \max(P_\mathrm{amb}, \min(P_\mathrm{sat}(T_\mathrm{surf}), P_\mathrm{triple}))$, returning $P_\mathrm{amb}$ for supercritical hyper-volatiles ($\mathrm{H_2, N_2, CO, CH_4}$).
     For `:H2O`, $P_\mathrm{sat}$ follows Clausius-Clapeyron ice sublimation below the triple point ($T_0 = 273.16\;\text{K}$, $P_0 = 611.66\;\text{Pa}$, $L_\mathrm{sub} = 2.83\times 10^6\;\text{J/kg}$, $R_v = 461.5\;\text{J/(kg}\cdot\text{K)}$) and [Buck (1981)](../reference/bibliography.md#Thermodynamics,-Redox-Buffers,-and-Gas-Speciation) above it.

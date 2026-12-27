@@ -1232,3 +1232,32 @@ function _same_julia_major_minor(
     return parse(Int, m.captures[1]) == current_ver.major &&
            parse(Int, m.captures[2]) == current_ver.minor
 end
+
+"""
+    set_rock_cells!(core, coords, inside)
+
+Fill the cells of a body that is set on the grid with rock markers, and all others with air.
+
+The vents of the solve sit at the cells that the rock markers fill.
+
+Parameters
+----------
+core : CoreGroup
+    Core marker arrays; `tm` changes.
+coords : GridCoordinates
+    Staggered grid coordinates.
+inside : Function
+    `inside(coords, i, j)` tells whether the cell of the P node `(i, j)` belongs to the body.
+
+Returns
+-------
+Nothing
+"""
+function set_rock_cells!(core, coords, inside)
+    for m in eachindex(core.tm)
+        i = argmin(abs.(coords.yp .- core.ym[m]))
+        j = argmin(abs.(coords.xp .- core.xm[m]))
+        core.tm[m] = inside(coords, i, j) ? 1 : 3
+    end
+    return nothing
+end

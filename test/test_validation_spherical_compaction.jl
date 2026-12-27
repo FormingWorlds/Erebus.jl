@@ -463,15 +463,15 @@ end
         @test r3.pt_spread > 3 * r4.pt_spread
     end
 
-    @testset "the vent rate stays the rate of the solve at the drain cap (spherical_flow = $sf)" for sf in
-                                                                                                     (
+    @testset "the vents pass on the water that flows in, in a long step too (spherical_flow = $sf)" for sf in
+                                                                                                        (
         false, true
     )
         long = SCV.run_case(33; spherical_flow=sf, dt_yr=1.0e-2)
         @test long.converged
-        # The cap lowers the vent conductance, so the vent cells keep a larger overpressure.
+        # The vents could empty their cells in this step, and still take no more than flows in.
         # A closed vent gives Inf, so a finite value means that all vents stay open.
-        @test 50.0 < long.pf_vent_dev / runs[(33, sf)].pf_vent_dev < 200.0
+        @test isapprox(long.pf_vent_dev, runs[(33, sf)].pf_vent_dev; rtol=1.0e-6)
         @test long.vent_closure < 1.0e-8
         @test isapprox(long.vent_flux, long.comp_flux; rtol=1.0e-8)
     end

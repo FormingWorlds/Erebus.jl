@@ -366,8 +366,10 @@ using Test
         # The surface has vents of each state
         vents = Erebus.SurfaceVents(Ny1, Nx1)
         fill!(vents.pores, 0.05)
+        vents.body .= hypot.(coords.xp' .- 65_000.0, coords.yp .- 60_000.0) .<= 40_000.0
+        vents.rock .= vents.body
         compute_vent_conductance!(
-            vents, tk, coords, 40_000.0, 65_000.0, 60_000.0, 10.0; spherical_flow=true
+            vents, tk, coords, 65_000.0, 60_000.0, 10.0; spherical_flow=true
         )
         surface = findall(!isnan, vents.pressure)
         vents.state[surface] .= Int8.(mod.(eachindex(surface), 3))
@@ -810,8 +812,10 @@ using Test
         wst = ThermalLSEWorkspace(coords)
         vents = Erebus.SurfaceVents(Ny1, Nx1)
         fill!(vents.pores, 0.05)
+        vents.body .= hypot.(coords.xp' .- 60_000.0, coords.yp .- 55_000.0) .<= 40_000.0
+        vents.rock .= vents.body
         Erebus.compute_vent_conductance!(
-            vents, tk, coords, 40_000.0, 60_000.0, 55_000.0, 10.0; spherical_flow=true,
+            vents, tk, coords, 60_000.0, 55_000.0, 10.0; spherical_flow=true,
         )
         vents.state .= ifelse.(isnan.(vents.pressure), Erebus.VENT_CLOSED, Erebus.VENT_LIMITED)
         R6 = zeros(Ny1 * Nx1 * 6)

@@ -12,20 +12,19 @@ end
 
 # Open surface faces of each rock node, written from the grid: the ratio of the weighted to the
 # unweighted conductance sum (a face conductance scales as 1/h^2) and the face count.
-function _sff_face_sums(coords, rplanet, xc, yc)
+function _sff_face_sums(coords, body, xc, yc)
     Ny1, Nx1 = coords.Ny1, coords.Nx1
     msum = zeros(Ny1, Nx1)
     csum = zeros(Ny1, Nx1)
     nf = zeros(Int, Ny1, Nx1)
-    rock(i, j) = hypot(coords.xp[j] - xc, coords.yp[i] - yc) <= rplanet
     inner(i, j) = 2 <= i <= Ny1 - 1 && 2 <= j <= Nx1 - 1
     side = Dict(:W => 1, :E => 2, :N => 3, :S => 4)
     seen = Set{Symbol}()
     for j in 1:Nx1, i in 1:Ny1
-        rock(i, j) && inner(i, j) || continue
+        body[i, j] && inner(i, j) || continue
         m = _sff_m(i, j, coords, xc, yc)
         for (s, di, dj) in ((:W, 0, -1), (:E, 0, 1), (:N, -1, 0), (:S, 1, 0))
-            rock(i + di, j + dj) && continue
+            body[i + di, j + dj] && continue
             c = s in (:W, :E) ? 1 / coords.dx^2 : 1 / coords.dy^2
             msum[i, j] += m[side[s]] * c
             csum[i, j] += c
@@ -49,7 +48,8 @@ end
     @testset "venting face weights" begin
         coords = Erebus.GridCoordinates(21, 27; xsize=140_000.0, ysize=150_000.0)
         rp, xc, yc = 50_000.0, 71_300.0, 74_100.0
-        fac, nf = _sff_face_sums(coords, rp, xc, yc)
+        circle = hypot.(coords.xp' .- xc, coords.yp .- yc) .<= rp
+        fac, nf = _sff_face_sums(coords, circle, xc, yc)
         @test count(>(0), nf) > 20
         @test any(==(2), nf)
         L0, R0, S0 = _sff_vent(coords, rp, xc, yc)
@@ -79,7 +79,8 @@ end
     @testset "venting drain limit uses the weighted rate" begin
         coords = Erebus.GridCoordinates(21, 27; xsize=140_000.0, ysize=150_000.0)
         rp, xc, yc = 50_000.0, 71_300.0, 74_100.0
-        fac, nf = _sff_face_sums(coords, rp, xc, yc)
+        circle = hypot.(coords.xp' .- xc, coords.yp .- yc) .<= rp
+        fac, nf = _sff_face_sums(coords, circle, xc, yc)
         _, _, S0 = _sff_vent(coords, rp, xc, yc)
         _, _, S1 = _sff_vent(coords, rp, xc, yc; spherical_flow=true)
         # A limit between the unweighted and the weighted rate of each node.
@@ -224,7 +225,7 @@ end
                 # Warm surroundings keep the vent pressure of a surface cell constant in a step
                 "materials.tkm0" => [300.0, 300.0, 300.0],
                 "time.n_steps" => 2,
-                "output.savematstep" => 2,
+                "output.savematstep" => 1,
             ),
         )
         @test Erebus._validate_spherical_flow(cfg) === nothing
@@ -237,8 +238,9 @@ end
         S = copy(st.grids.S_vent_grid)
         @test all(isfinite, S)
         @test count(>(0), S) > 20
-        # The stored rate is the one of the solved pressures (the step refreshes it).
-        set_vent_rates!(st, co, cfg)
+        # The stored rate is the one of the solved pressures, for the rock at the start of the step.
+        before, = Erebus.load_simulation_state(joinpath(out, "output_00001.jld2"); cfg=cfg)
+        set_vent_rates!(st, co, cfg; core=before.markers.core)
         @test st.grids.S_vent_grid ≈ S rtol = 1e-10
     end
 
@@ -274,7 +276,8 @@ end
         S1 = copy(g.S_vent_grid)
         set_vent_rates!(state, coords, cfg0)
         S0 = copy(g.S_vent_grid)
-        fac, nf = _sff_face_sums(coords, rp, xc, yc)
+        body = last(Erebus.rock_cells(state.markers.core, coords))
+        fac, nf = _sff_face_sums(coords, body, xc, yc)
         open_ = nf .> 0
         @test count(open_) > 20
         @test all(iszero, S1[.!open_])

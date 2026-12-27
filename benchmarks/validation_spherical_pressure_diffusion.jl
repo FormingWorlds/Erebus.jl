@@ -790,7 +790,7 @@ end
 
 Build the state of the case with `init_simulation`, set timestep 2 (so that the solve
 keeps the compressibilities), the ambient pressure `P_AMB`, the time step of `cfg` in
-seconds and the grid fields of `set_fields!`.
+seconds, the grid fields of `set_fields!` and rock markers in the cells inside the sphere.
 
 Parameters
 ----------
@@ -812,6 +812,7 @@ function _init_case(cfg, out)
     state.accumulators.P_amb = P_AMB
     state.dt = cfg.time.dt_initial * cfg.time.yearlength
     set_fields!(state, coords)
+    set_rock_cells!(state.markers.core, coords, _inside)
     return (state, coords, ws, tio, rest)
 end
 
@@ -854,11 +855,12 @@ function drain_cap_ratio(
     Ny1, Nx1 = coords.Ny1, coords.Nx1
     pf = [_inside(coords, i, j) ? P_AMB + P0 : P_AMB for i in 1:Ny1, j in 1:Nx1]
     vents = Erebus.SurfaceVents(Ny1, Nx1)
+    vents.body .= [_inside(coords, i, j) for i in 1:Ny1, j in 1:Nx1]
+    vents.rock .= vents.body
     Erebus.compute_vent_conductance!(
         vents,
         fill(T_SURF, Ny1, Nx1),
         coords,
-        R_PLANET,
         X_CENTRE,
         Y_CENTRE,
         P_AMB;

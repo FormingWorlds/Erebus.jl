@@ -6019,6 +6019,50 @@ function drainable_pore_fraction!(
 end
 
 """
+Share of rock in the cells of the P nodes, and the cells of the body.
+
+$(SIGNATURES)
+
+A cell belongs to the body if at least half of its markers are rock. So does a cell with air that
+the cells of the body enclose: its water has no way to the surface.
+
+# Arguments
+- `core`: core marker arrays
+- `coords`: grid coordinates
+
+# Returns
+- `Tuple{Matrix{Float64},BitMatrix}`: share of the markers of a cell that are rock [-], 0 without
+  markers and 1 in an enclosed cell; `true` for the cells of the body
+"""
+function rock_cells(core::CoreGroup, coords::GridCoordinates)
+    (; xp, yp, dx, dy, Ny1, Nx1) = coords
+    rock, markers = zeros(Ny1, Nx1), zeros(Ny1, Nx1)
+    @inbounds for m in eachindex(core.tm)
+        j = clamp(floor(Int, (core.xm[m] - xp[1]) / dx + 0.5) + 1, 1, Nx1)
+        i = clamp(floor(Int, (core.ym[m] - yp[1]) / dy + 0.5) + 1, 1, Ny1)
+        markers[i, j] += 1.0
+        core.tm[m] < 3 && (rock[i, j] += 1.0)
+    end
+    rock ./= max.(markers, 1.0)
+
+    # Air reaches the cells without enough rock from the edge of the domain
+    air = falses(Ny1, Nx1)
+    cells = CartesianIndices(air)
+    reached = [k for k in cells if k[1] in (1, Ny1) || k[2] in (1, Nx1)]
+    while !isempty(reached)
+        k = pop!(reached)
+        (checkbounds(Bool, air, k) && !air[k] && rock[k] < 0.5) || continue
+        air[k] = true
+        for step in ((0, 1), (0, -1), (1, 0), (-1, 0))
+            push!(reached, k + CartesianIndex(step))
+        end
+    end
+    body = .!air
+    rock[body .& (rock .< 0.5)] .= 1.0
+    return rock, body
+end
+
+"""
 Share of the pore water of the rock around each P node that is liquid, or that is ice.
 
 $(SIGNATURES)

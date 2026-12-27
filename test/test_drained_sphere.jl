@@ -22,6 +22,43 @@ const DSV = DrainedSphereValidation
     @test_throws DomainError DSV.exact_excess(1.01 * R)
 end
 
+@testset "The cells of the body hold at least half rock or lie inside of it" begin
+    (; state, coords) = DSV.sphere_state(17)
+    core = state.markers.core
+    (; xp, yp, dx, dy) = coords
+    inside(k) = findall(
+        (abs.(core.xm .- xp[k[2]]) .< 0.5 * dx) .& (abs.(core.ym .- yp[k[1]]) .< 0.5 * dy),
+    )
+    centre = argmin(hypot.(xp' .- DSV.X_CENTRE, yp .- DSV.Y_CENTRE))
+    rock, body = Erebus.rock_cells(core, coords)
+    @test isapprox(sum(rock) * dx * dy, pi * DSV.R_PLANET^2; rtol=5.0e-3)
+    @test isapprox(rock[centre], 1.0; rtol=1.0e-12) && body[centre] && !body[2, 2]
+    # Half of the markers of a cell at the surface make it a cell of the body
+    edge = findfirst(
+        k -> body[k] && !body[k - CartesianIndex(0, 1)], CartesianIndices(body)
+    )
+    cell = inside(edge)
+    for (n, is_body) in ((cld(length(cell), 2), true), (cld(length(cell), 2) - 1, false))
+        core.tm[cell] .= 3
+        core.tm[cell[1:n]] .= 1
+        share, held = Erebus.rock_cells(core, coords)
+        @test isapprox(share[edge], n / length(cell); rtol=1.0e-12)
+        @test held[edge] == is_body
+    end
+    core.tm[cell] .= 1
+    # Air that the body encloses has no way out
+    core.tm[inside(centre)] .= 3
+    share, held = Erebus.rock_cells(core, coords)
+    @test held[centre] && isapprox(share[centre], 1.0; rtol=1.0e-12)
+    # A channel to the surface opens the cell
+    for j in 2:centre[2]
+        core.tm[inside(CartesianIndex(centre[1], j))] .= 3
+    end
+    share, held = Erebus.rock_cells(core, coords)
+    @test !held[centre] && iszero(share[centre])
+    @test held[centre + CartesianIndex(0, 1)]
+end
+
 @testset "Water flows between rock cells through rock alone" begin
     (; state, coords) = DSV.sphere_state(17; shift=(0.3, 0.1))
     g, core, acc = state.grids, state.markers.core, state.accumulators
@@ -29,7 +66,9 @@ end
     rock, air = extrema(core.etafluidcur_inv_kphim)
     @test all(isapprox.(core.etafluidcur_inv_kphim[rock_m], rock; rtol=1.0e-12))
     @test air > 1.0e8 * rock
-    body = hypot.(coords.xp' .- acc.xcenter, coords.yp .- acc.ycenter) .<= acc.rplanet
+    _, body = Erebus.rock_cells(core, coords)
+    circle = hypot.(coords.xp' .- acc.xcenter, coords.yp .- acc.ycenter) .<= acc.rplanet
+    @test count(body .!= circle) < 0.05 * count(circle)
     for (R, next) in ((g.RX, CartesianIndex(0, 1)), (g.RY, CartesianIndex(1, 0)))
         faces = filter(k -> checkbounds(Bool, body, k + next), CartesianIndices(R))
         inside = filter(k -> body[k] && body[k + next], faces)
@@ -60,7 +99,8 @@ end
     # The unit R^2 / D of the time is shorter for a smaller sphere
     drained = DSV.exact_share(DSV.STEPS * DSV.STEP * (DSV.R_PLANET / run.radius)^2)
     @test isapprox(run.share, drained; atol=0.01)
-    @test isapprox(run.centre, 1.0; atol=0.1)
+    # The error is of first order in the cells per radius
+    @test isapprox(run.centre, 1.0; atol=0.1 * DSV.R_PLANET / run.radius)
 end
 
 @testset "Water at rest under its own weight stays in the pores" begin
@@ -71,8 +111,9 @@ end
     for shift in ((0.0, 0.0), (0.25, 0.25), (0.5, 0.5))
         rest = DSV.resting_water(33; shift)
         @test rest.converged && rest.vents > 50
-        # A vent settles to 1e-9 of the volume of its cell
-        @test rest.outflow < 1.0e-9
+        @test isapprox(rest.surface, 1.0; atol=2.0e-3)
+        # Only a cell whose centre lies above the surface gives a little water
+        @test rest.outflow < 1.0e-6
         @test abs(rest.loss) < 1.0e-6
     end
 end

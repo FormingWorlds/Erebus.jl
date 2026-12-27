@@ -4408,7 +4408,7 @@ function solve_stokes_darcy!(
 end
 
 """
-Set the liquid water that the vents of this step can take, from the markers.
+Set the cells of the body and the liquid water that the vents of this step can take.
 
 $(SIGNATURES)
 
@@ -4416,7 +4416,8 @@ The marker temperatures stay the same until the marker update, so all passes of 
 marker update use the same melted fraction.
 
 # Arguments
-- `hm`: hydromechanical workspace; `liquid_m`, `vents.pores` and `vents.liquid` change
+- `hm`: hydromechanical workspace; `liquid_m` and `rock`, `body`, `pores` and `liquid` of the
+  vents change
 - `state`: simulation state after the reaction; `S_vent_grid` is set to 0 without vents
 - `coords`: grid coordinates
 - `cfg`: simulation configuration
@@ -4446,6 +4447,9 @@ function _set_vent_water!(hm::HydromechanicalLSEWorkspace, state, coords, cfg)
         liquid_m=hm.liquid_m,
     )
     pore_water_share!(vents.liquid, core, hm.liquid_m, coords)
+    rock, body = rock_cells(core, coords)
+    vents.rock .= rock
+    vents.body .= body
     return vents
 end
 
@@ -4486,7 +4490,6 @@ function _update_vent_conductance!(vents::SurfaceVents, state, coords, cfg)::Not
         vents,
         g.tk1,
         coords,
-        acc.rplanet,
         acc.xcenter,
         acc.ycenter,
         acc.P_amb;

@@ -851,7 +851,7 @@ function interpolate_markers_to_grid!(
     )
 
     if has_pore_water(markers)
-        body = rock_nodes(coords, acc.rplanet, acc.xcenter, acc.ycenter)
+        _, body = rock_cells(markers.core, coords)
         join_rock_faces!(grids.RX, grids.RY, grids.RHOFX, grids.RHOFY, core, body, coords)
     end
 
@@ -910,7 +910,7 @@ at least the resistance of air: only the vents join them.
 - `RHOFX`, `RHOFY`: density of the pore fluid at these nodes [kg/m^3], means over all markers; the
   faces between 2 cells of the body change
 - `core`: core marker arrays
-- `rock`: result of [`rock_nodes`](@ref)
+- `rock`: cells of the body from [`rock_cells`](@ref)
 - `coords`: grid coordinates
 
 # Returns
