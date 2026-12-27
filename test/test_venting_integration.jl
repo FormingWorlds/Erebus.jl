@@ -111,7 +111,14 @@ using Test
                     latent_cooling=true,
                 ),
             )
-            Erebus.simulation_loop(cfg_on; output_path=output_dir)
+            state = Erebus.simulation_loop(cfg_on; output_path=output_dir)
+
+            # The vents take liquid water, and water at 0 C needs 2.501e6 J/kg to evaporate
+            g, rho_water = state.grids, cfg.materials.rhofluidm[2]
+            open_vents = findall(>(0.0), g.S_vent_grid)
+            heat = -g.Q_lat_grid[open_vents] ./ (rho_water .* g.S_vent_grid[open_vents])
+            @test length(open_vents) > 10
+            @test all(isapprox.(heat, 2.501e6; rtol=3.0e-3))
 
             files = readdir(output_dir)
             @test "output_00000.jld2" in files
