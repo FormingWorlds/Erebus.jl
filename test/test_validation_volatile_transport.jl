@@ -402,6 +402,17 @@ const VT_SUITE_RECORD = DEFAULT_VOLATILE_TRANSPORT_SUITE_RECORD
         end
     end
 
+    @testset "The 33-node body can supply its water loss above the porosity limit" begin
+        r = VTV.run_hydrous_venting_case_2d(
+            VTV.make_hydrous_venting_config(; Nx=33, t_form_yr=1.10e6, duration_yr=1.05e6)
+        )
+        # The hot interior releases water, but the outer shell retains some in minerals.
+        @test 0.1 < r.f_water_retained < 0.9
+        @test r.M_vent_esc > 0.1 * r.ref_1d.M_water_init
+        @test 0.0 <= r.water_drift <= 1.0e-12
+        @test abs(r.water_added_share) <= 1.0e-12
+    end
+
     @testset "Hydrous sweep: water that the smallest porosity adds is no drift" begin
         # Rock that starts at the smallest porosity has no water to give, so its vents take water
         # that the porosity limit adds
