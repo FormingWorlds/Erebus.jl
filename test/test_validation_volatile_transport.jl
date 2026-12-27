@@ -400,7 +400,11 @@ const VT_SUITE_RECORD = DEFAULT_VOLATILE_TRANSPORT_SUITE_RECORD
                 (hot, ["value" => NaN], "not the value that the reason"),
                 (hot, ["value" => 941.0], "not the value that the reason"),
                 (hot, ["value" => 953.0], "not the value that the reason"),
-                ("hyd_water_drift_tf1p35", ["value" => 1.0e-10], "fails acceptance limit"),
+                (
+                    "hyd_water_drift_tf1p35",
+                    ["value" => 1.0e-10],
+                    "fails comparison 'le_atol'",
+                ),
                 (
                     "hyd_centre_t_final_tf1p35",
                     ["status" => "KNOWN FAIL", "value" => 900.0],
