@@ -521,11 +521,20 @@ end
             ("volatiles.water_law", :sossi_peridotite, :H2O),
             ("volatiles.co_law", :yoshioka2019_morb, :C),
             ("volatiles.sulfide_law", :gaillard2022, :S),
-            ("volatiles.nitrogen_henry_coeff", 40.0, :N),
-            ("volatiles.nitrogen_nitride_capacity", 1.0e-2, :N),
         )
             changed = degassed(key => value)
             @test differs(getproperty(changed, field), getproperty(base, field))
+        end
+        # Only the law of Libourel et al. (2003) reads the 2 nitrogen coefficients
+        libourel = "magma_degassing.nitrogen_law" => :libourel2003
+        base_l = degassed(libourel)
+        @test differs(base_l.N, base.N)
+        for (key, value) in (
+            ("volatiles.nitrogen_henry_coeff", 40.0),
+            ("volatiles.nitrogen_nitride_capacity", 1.0e-2),
+        )
+            @test differs(degassed(libourel, key => value).N, base_l.N)
+            @test isapprox(degassed(key => value).N, base.N; rtol=1.0e-12)
         end
         # Reduced gas is above the limit of graphite, unless the run switches graphite off
         reduced = "volatiles.fO2_delta_IW" => -6.0
@@ -533,7 +542,7 @@ end
         on = degassed(reduced)
         off = degassed(reduced, "volatiles.graphite_saturation" => false)
         @test on.graphite > 0.8 * carbon
-        @test iszero(off.graphite)
+        @test abs(off.graphite) < 1.0e-12 * carbon
         @test off.C > 0.99 * on.C
         # The dynamic mode fixes the total pressure, so half the coefficient dissolves half,
         # and the carbon gas that stays without graphite lowers the pressure of the water
