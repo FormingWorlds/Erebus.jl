@@ -353,6 +353,25 @@ function compute_nitrogen_solubility_dasgupta(
 end
 
 """
+Check the CO partial pressure before conversion to bar or application of a graphite cap.
+
+# Arguments
+- `p_CO_Pa`: Partial pressure of CO [Pa].
+
+# Returns
+- `Float64`: Partial pressure of CO [Pa].
+
+# Throws
+- `DomainError`: If the pressure is negative or its `Float64` value is not finite.
+"""
+function _checked_co_pressure(p_CO_Pa::Real)::Float64
+    p_CO_Pa < 0 && throw(DomainError(p_CO_Pa, "p_CO must be nonnegative"))
+    p_co = Float64(p_CO_Pa)
+    isfinite(p_co) || throw(DomainError(p_CO_Pa, "p_CO must be finite"))
+    return p_co
+end
+
+"""
 Compute equilibrium dissolved carbon monoxide (CO) in silicate melt.
 
 $(SIGNATURES)
@@ -379,13 +398,13 @@ $(SIGNATURES)
 function compute_co_solubility_melt(
     p_CO_Pa::Real, p_total_Pa::Real; law::Symbol=:armstrong2015
 )::Float64
-    p_co = Float64(p_CO_Pa)
-    if !isfinite(p_co) || p_co < 0.0
-        throw(DomainError(p_co, "p_CO must be >= 0 and finite"))
-    end
+    p_co = _checked_co_pressure(p_CO_Pa)
     p_tot = Float64(p_total_Pa)
     if !isfinite(p_tot)
         throw(DomainError(p_tot, "p_total must be finite"))
+    end
+    if law !== :armstrong2015 && law !== :yoshioka2019_morb
+        throw(ArgumentError("Unknown CO solubility law: $law"))
     end
     if iszero(p_co)
         return 0.0
@@ -395,10 +414,8 @@ function compute_co_solubility_melt(
 
     if law === :armstrong2015
         c_ppm = 10.0^(-0.738 + 0.876 * log10(p_co_bar) - 5.44e-5 * p_tot_bar)
-    elseif law === :yoshioka2019_morb
-        c_ppm = 10.0^(-5.20 + 0.80 * log10(p_co_bar)) * 1.0e4
     else
-        throw(ArgumentError("Unknown CO solubility law: $law"))
+        c_ppm = 10.0^(-5.20 + 0.80 * log10(p_co_bar)) * 1.0e4
     end
     return c_ppm * (M_CO / M_C)
 end
@@ -537,8 +554,9 @@ function compute_carbon_solubility_melt(
     graphite_saturation::Bool=false,
     delta_IW::Real=0.0,
 )::@NamedTuple{total_ppm::Float64, co_ppm::Float64, ch4_ppm::Float64, co2_ppm::Float64}
-    p_co = Float64(p_CO_Pa)
+    p_co = _checked_co_pressure(p_CO_Pa)
     p_co2 = Float64(p_CO2_Pa)
+    isfinite(p_co2) || throw(DomainError(p_CO2_Pa, "p_CO2 must be finite"))
     if graphite_saturation
         log10_fO2 = compute_iron_wustite_fO2(T_K; delta_IW=delta_IW)
         gr = compute_graphite_saturation_fugacity(T_K, log10_fO2)
