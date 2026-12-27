@@ -22,6 +22,24 @@ const DSV = DrainedSphereValidation
     @test_throws DomainError DSV.exact_excess(1.01 * R)
 end
 
+@testset "Water flows between rock cells through rock alone" begin
+    (; state, coords) = DSV.sphere_state(17; shift=(0.3, 0.1))
+    g, core, acc = state.grids, state.markers.core, state.accumulators
+    rock_m = core.tm .< 3
+    rock, air = extrema(core.etafluidcur_inv_kphim)
+    @test all(isapprox.(core.etafluidcur_inv_kphim[rock_m], rock; rtol=1.0e-12))
+    @test air > 1.0e8 * rock
+    body = hypot.(coords.xp' .- acc.xcenter, coords.yp .- acc.ycenter) .<= acc.rplanet
+    for (R, next) in ((g.RX, CartesianIndex(0, 1)), (g.RY, CartesianIndex(1, 0)))
+        faces = filter(k -> checkbounds(Bool, body, k + next), CartesianIndices(R))
+        inside = filter(k -> body[k] && body[k + next], faces)
+        surface = filter(k -> body[k] != body[k + next], faces)
+        @test length(inside) > 20 && length(surface) > 10
+        @test all(k -> isapprox(R[k], rock; rtol=1.0e-9), inside)
+        @test all(k -> R[k] >= air, surface)
+    end
+end
+
 @testset "A sphere drains to its vents, wherever its centre lies in a cell" begin
     runs = [DSV.drained_sphere(33; shift=(s, s)) for s in (0.0, 0.25, 0.5)]
     @test all(r -> r.converged, runs)

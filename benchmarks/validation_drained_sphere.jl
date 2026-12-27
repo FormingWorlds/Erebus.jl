@@ -73,9 +73,9 @@ function with_fields(cfg::T; fields...) where {T}
 end
 
 """
-    drained_sphere(N; shift=(0.0, 0.0), phimin=1.0e-4, setup=(state, coords) -> nothing)
+    sphere_state(N; shift=(0.0, 0.0), phimin=1.0e-4)
 
-Solve `STEPS` steps of the sphere on `N` x `N` nodes.
+State of the sphere with uniform rock on `N` x `N` nodes, with the grid fields of its markers.
 
 # Arguments
 - `N`: number of basic nodes in x and y, odd
@@ -83,11 +83,9 @@ Solve `STEPS` steps of the sphere on `N` x `N` nodes.
 - `phimin`: smallest porosity [-]; `PHI` leaves the vents no other water than the freed one
 
 # Returns
-- `NamedTuple`: `share`, the vented part of the freed water [-]; `centre`, the excess pressure at
-  the P node closest to the centre over the exact one [-]; `converged`, whether all steps converged
-  with their full length
+- `NamedTuple`: `state`, `coords`, `cfg` and `ws` of the simulation
 """
-function drained_sphere(N::Int; shift=(0.0, 0.0), phimin::Float64=1.0e-4)
+function sphere_state(N::Int; shift=(0.0, 0.0), phimin::Float64=1.0e-4)
     base = SPD.make_config(N; spherical_flow=true)
     h = base.grid.xsize / (N - 1)
     xc, yc = X_CENTRE + shift[1] * h, Y_CENTRE + shift[2] * h
@@ -100,16 +98,31 @@ function drained_sphere(N::Int; shift=(0.0, 0.0), phimin::Float64=1.0e-4)
         with_logger(NullLogger()) do
             state, coords, ws, tio, _ = Erebus.init_simulation(cfg; output_path=out)
             tio === nothing || close(tio)
-            return _drain(state, coords, cfg, ws)
+            core = state.markers.core
+            core.phim[core.tm .< 3] .= PHI
+            Erebus.interpolate_markers_to_grid!(state, coords, cfg)
+            return (; state, coords, cfg, ws)
         end
     end
 end
 
-"Steps of [`drained_sphere`](@ref) from the initial state"
-function _drain(state, coords, cfg, ws)
+"""
+    drained_sphere(N; kwargs...)
+
+Solve `STEPS` steps of the sphere from [`sphere_state`](@ref).
+
+# Arguments
+- `N`: number of basic nodes in x and y, odd
+- `kwargs`: keywords of `sphere_state`
+
+# Returns
+- `NamedTuple`: `share`, the vented part of the freed water [-]; `centre`, the excess pressure at
+  the P node closest to the centre over the exact one [-]; `converged`, whether all steps converged
+  with their full length
+"""
+function drained_sphere(N::Int; kwargs...)
+    (; state, coords, cfg, ws) = sphere_state(N; kwargs...)
     g, core, acc = state.grids, state.markers.core, state.accumulators
-    core.phim[core.tm .< 3] .= PHI
-    Erebus.interpolate_markers_to_grid!(state, coords, cfg)
     RX, RY = copy(g.RX), copy(g.RY)
     SPD.set_fields!(state, coords)
     g.RX .= RX
@@ -119,7 +132,8 @@ function _drain(state, coords, cfg, ws)
     storage = SPD.storage_coefficient(BETA_PHI, BETA_S)
     dt = STEP * R_PLANET^2 * MU_F * storage / K_PERM
     state.timestep, state.dt = 2, dt
-    # The markers hold the freed water of the step, and the pressure solve gets the same volume
+    # The markers hold the freed water of the step. The solve gets the same volume in the cells of
+    # the body, and the share of the rock beyond them does not count
     pores = PHI / (1.0 - PHI) + RELEASE * dt / (1.0 - PHI)
     core.phinewm[core.tm .< 3] .= pores / (1.0 + pores)
     geo = (; spherical_flow=true, acc.xcenter, acc.ycenter)
@@ -128,23 +142,25 @@ function _drain(state, coords, cfg, ws)
         volume[i, j] = Erebus._flow_cell_volume(i, j, coords; geo...)
     end
     Erebus.drainable_pore_fraction!(g.DQPF, core; coords, phimin=PHI, geo...)
-    g.DQPF ./= dt
+    r = hypot.(coords.xp' .- acc.xcenter, coords.yp .- acc.ycenter)
+    g.DQPF .*= (r .<= R_PLANET) ./ dt
     vented = freed = 0.0
     converged = true
     for _ in 1:STEPS
-        res = Erebus.solve_stokes_darcy!(
-            state, coords, cfg, ws; titer=1, dt_step_initial=dt
-        )
+        res = with_logger(NullLogger()) do
+            return Erebus.solve_stokes_darcy!(
+                state, coords, cfg, ws; titer=1, dt_step_initial=dt
+            )
+        end
         converged &= res.plastic_converged && isapprox(state.dt, dt; rtol=1.0e-12)
         vented += sum(g.S_vent_grid .* volume)
         freed += sum(g.DQPF .* volume)
         g.pr0 .= g.pr
         g.pf0 .= g.pf
     end
-    r = hypot.(coords.xp' .- acc.xcenter, coords.yp .- acc.ycenter)
     c = argmin(r)
     centre = (g.pf[c] - P_AMB) / exact_excess(r[c])
-    return (; share=vented / freed, centre, converged, freed)
+    return (; share=vented / freed, centre, converged)
 end
 
 end
