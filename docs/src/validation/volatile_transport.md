@@ -54,7 +54,7 @@ Each case gives, in order: why the check exists, what it tests, how we know the 
     - Rock markers start with `Xfe_bulk = 0.20`, silicate density `3300` kg/m$^3$, liquid metal `5450` kg/m$^3$, solid metal `5700` kg/m$^3$, and $^{26}\text{Al}/^{27}\text{Al} = 5.85 \times 10^{-5}$.
     - Initial silicate volatiles hold `0.50` wt% $\text{H}_2\text{O}$, `1500` ppmw C, `80` ppmw N, and `2000` ppmw S at $\Delta\text{IW} = -2.0$ (`porosity.model = :none`).
     - Solubility uses Burnham-Dixon water (`water_solubility_coeff = 0.40`), Libourel nitrogen, Boulliung-Wood sulfide, CCO graphite saturation ([French, 1966](../reference/bibliography.md#Thermodynamics,-Redox-Buffers,-and-Gas-Speciation)), and active crossover escape.
-    - Hydrous chondritic runs ($R_p = 50$ km, `XW_init = 0.85`, porosity `0.03`, minimum porosity `0.015`, rock permeability $2 \times 10^{-12}$ m$^2$, vent permeability $2 \times 10^{-11}$ m$^2$) evolve over `1.05` Myr.
+    - Hydrous chondritic runs ($R_p = 50$ km, `XW_init = 0.85`, porosity `0.03`, minimum porosity `0.015`, rock permeability $2 \times 10^{-14}$ m$^2$, vent permeability $2 \times 10^{-11}$ m$^2$) evolve over `1.05` Myr.
 
 ---
 
@@ -231,8 +231,17 @@ Eighteen stored case entries (`16` distinct 2-D simulations, with `grid_nx65` sh
 **How we know the right answer.**
 `solve_volatile_planetesimal_1d` (`Nr = 200`) predicts the magma-ocean and radius sweeps.
 `solve_hydrous_venting_sphere_1d` (`Nr = 160`) predicts the hydrous sweep.
-It couples serpentine dehydration and temperature by Picard (fixed-point) iteration, contracts shell volumes with reaction density (Lagrangian shells), diffuses pore pressure radially, and drains outer-shell water through a Robin boundary.
-The hydrous solver clamps surface boundary pressure continuously via $P_{\text{vent}} = \max(P_{\text{amb}}, \min(P_{\text{sat}}, P_{\text{triple}}))$ at the `611.66` Pa triple point before water Jeans escape.
+It divides the sphere into shells that each keep their silicate, and it solves 3 balances in each time step:
+
+- **Heat.** Conduction, the decay of $^{26}\text{Al}$, and the heat that serpentine takes up when it breaks down.
+- **Pressure of the pore water.** Darcy flow (flow through the pores in proportion to the pressure gradient), driven by the water that the rock frees, the weight of the water and the closing of the pores under the weight of the rock.
+- **Mass and heat of the moving water.** Each shell passes on water at its own temperature, and the vents of the outer shell take it out of the body.
+
+The pore water starts at rest under its own weight.
+The vents follow the same rule as in the 2-D code: they take liquid water only, and at most the water that is there or flows in.
+The rule needs the depth of a vent, because this depth decides whether the vent holds liquid water; it is 1.5 cells of the 2-D grid.
+The 1-D solver does not call `Erebus.jl`.
+Its own balances close: the vented water equals the water that the rock and the pores lose within $10^{-10}$ of all water, and the heat within $10^{-9}$ of the heat of the body and its decay.
 Early accretion ($0.20$ Myr, magma-ocean sweep; `1.10` Myr, hydrous sweep) drives extensive magma-ocean hydrogen outgassing and interior serpentine dehydration.
 Late accretion retains over `99.9`% of initial hydrogen (`2.50` Myr, magma-ocean sweep) and of phyllosilicate-bound serpentine water (`3.00` Myr, hydrous sweep); the test asserts this lower bound.
 This qualitative contrast between early volatile-depleted and late hydrous planetesimals follows [Lichtenberg et al., 2019](../reference/bibliography.md#Primary-References) and [Lichtenberg et al., 2021](../reference/bibliography.md#Primary-References).
@@ -261,39 +270,41 @@ Panel (b) plots the escaped fraction `esc_frac_total` against planetesimal radiu
 The 4 orange squares sit at $R_p = 35$, `50`, `150`, and `300` km, from left to right, against 1-D $\text{H}_2$ (dotted green), total gas (solid blue), and $\text{CO}_2$ (dashed purple).
 A pass: retained and bound fractions rise monotonically with $t_{\text{form}}$ in panel (a), escaped fraction falls monotonically with $R_p$ in panel (b), and every 2-D marker lies close to its 1-D curve.
 The orange squares lie above the line by up to `0.08`, because the grid keeps more hydrogen, as the case above explains.
+The open circle at `1.10` Myr lies `0.08` above its line, because the cold outer shell is thicker on the grid (see the known limit).
 
 **Known limit.**
 Both formation-time sweeps use instantaneous accretion at fixed radius $R_p = 50$ km (`accretion.active = false`) to isolate $^{26}$Al decay power from continuous growth.
 The magma-ocean sweep has the grid error of the case above: the cold lid is thicker on the grid than in the 1-D model.
 At `Nx = 65` a shift of the edge of the molten zone by one cell ($\Delta x = 1.9$ km at $r = 0.8 R_p$) changes the volume of this zone by $3 (r / R_p)^2 (\Delta x / R_p) \approx 0.07$ of the body, about as much as the `0.070` tolerance on $f_{\text{retained,H}}$.
-In sub-solidus hydrous runs the vented mass is not validated, because the 2-D value does not converge with the grid.
-A body that forms at `1.20` Myr and runs for `60` kyr vents these masses:
+In the hydrous sweep the bound water of the body that forms at `1.10` Myr misses its limit, and the table marks it as **KNOWN FAIL**.
+The outer shell of this body stays too cold to release its water.
+The shell is `4.2` km thick in the 1-D model, which is about 2 cells at `Nx = 65`.
+On the grid it is about 1 cell thicker, so the error falls in proportion to the cell size:
 
-| Nodes per side | Vented mass [kg] | Part from the release of stored water [kg] |
-|:---:|:---:|:---:|
-| `17` | `2.7e12` | `4.2e10` |
-| `25` | `2.0e13` | `1.8e13` |
-| `33` | `1.1e15` | `1.1e15` |
+| Model | $f_{\text{bound,H}_2\text{O}}$ | Difference from the 1-D model | Vented water [kg] |
+|:---|:---:|:---:|:---:|
+| 2-D, `33` nodes per side | `0.402` | `0.170` | `9.5e16` |
+| 2-D, `65` nodes per side | `0.313` | `0.080` | `1.08e17` |
+| 1-D | `0.233` | - | `1.18e17` |
 
+The central temperature of all 5 bodies lies within `2` K of the 1-D model, with a limit of `15` K.
+Both models give it at the same time, `1.05` Myr after the body forms.
+At the rock permeability of this sweep the pore water does not convect.
+A 1-D model cannot describe convection: at a permeability `100` times higher, cold water sinks and warm water rises next to it, and this cools the outer shell of the 2-D body.
+
+The 2-D bodies of `1.10`, `1.35` and `1.65` Myr vent `9`, `7` and `1`% less water than the 1-D model.
+For a body that vents very little, the vented mass does not converge with the grid.
+A body that forms at `1.20` Myr and runs for `60` kyr vents `5.2e12`, `2.6e12`, `1.5e12` and `2.5e12` kg on grids of `17`, `25`, `33` and `65` nodes per side, and `1.6e12` kg in the 1-D model.
+All these masses are less than `4e-5` of the water of the body.
 The cause is the water that a pressure $P_f$ stores in the pores, $\rho_f \phi \beta_f P_f$ per volume of the body, with the fluid compressibility $\beta_f$ in $\text{Pa}^{-1}$.
-The first time step leaves the compressibilities out, so in this step the pressure can rise without any extra water.
-The later steps release this stored water again, and the vents take it from the pores.
-How far the pressure rises in the first step depends on the few surface cells that are connected to the interior, and their vents open on some grids and stay closed on others.
 The case uses $\beta_f = 5\times 10^{-7}\;\text{Pa}^{-1}$, about 1000 times the value of water, so a small change of the pressure moves much water.
-The 1-D reference has a start pressure of its own, $10^4$ Pa, and it vents `7.9e13` kg in its first step when this pressure falls.
-The flow between its shells changes their pressure, but not their pore water.
-The sweep therefore validates phyllosilicate dehydration ($f_{\text{bound,H}_2\text{O}}$) and central thermal buffering ($T_{\text{centre}}$).
-For the vented mass the test only checks that it equals the water that the rock lost, within `0.1`% on 2 grids.
-In the hydrous sweep the water that the rock releases leaves the centre with the flow, while the 1-D reference keeps this water in place.
-A drier centre gets hotter.
-The case $t_{\text{form}} = 1.10$ Myr ends at `940.7` K, `15.2` K above the reference and outside the limit of `15.0` K; the table marks it as **KNOWN FAIL**.
-This temperature is sensitive to rounding errors.
-In 8 runs with start times that differ by less than 0.03 yr it lies between `937.6` and `945.1` K.
-The other 4 cases stay within `1.1` K of the reference.
-The water sum of the 5 cases drifts by at most `5.3e-15`, which is the rounding error.
-The rock of this sweep starts at `300` K, and its surroundings are at `250` K.
-When the rock at the surface cools to `273` K its pore water freezes, and a surface cell without liquid water has no open vent.
-The 1-D reference has no ice and vents at every surface temperature, so the 2 solvers lose their water at different times.
+The first time step leaves the compressibilities out, so the pressure after this step depends on the surface cells that vent in it.
+With the compressibility of water, $4\times 10^{-10}\;\text{Pa}^{-1}$, the same grids give `2.1e12`, `1.9e12`, `1.9e12` and `1.9e12` kg.
+The vented mass is therefore not a metric of the record.
+The test checks that it equals the water that the rock lost, within `0.1`% on 2 grids.
+The water sum drifts by `0.35`% for the body of `1.10` Myr and by `0.05`% for the body of `1.35` Myr, with a limit of `0.6`%; for the other 3 bodies it closes to rounding.
+A marker whose porosity falls below the smallest porosity of the case, `0.015`, is set back to this value, and this adds water.
+The code counts this water, and in a run with `33` nodes per side it is equal to the whole drift.
 The core carbon $f_{\text{core,C}}$ of the magma-ocean sweep does not fall at each later formation time.
 The body of `0.27` Myr puts `0.54` of its carbon into the core and the body of `0.35` Myr `0.55` (1-D: `0.57` and `0.61`).
 The first body takes 177 steps and the second 97, and more steps carry more carbon from the core to the gas.
@@ -304,7 +315,7 @@ At cold late formation times ($t_{\text{form}} = 2.50$ Myr in the magma-ocean sw
     - Reference: `solve_volatile_planetesimal_1d` (`Nr = 200`) and `solve_hydrous_venting_sphere_1d` (`Nr = 160`) in `benchmarks/validation_volatile_transport.jl`.
     - Tolerance:
         - magma-ocean $t_{\text{form}}$ sweep: $f_{\text{retained,H}}$ inside `0.070` and $f_{\text{core,C}}$ inside `0.055` of 1-D (`atol = 1.0e-3` at sub-threshold `2.50` Myr), with $f_{\text{retained,H}}$ rising strictly over all 5 points and $f_{\text{core,C}}$ in the order of the 1-D model, enforced in `check_suite_record_static`;
-        - hydrous serpentine $t_{\text{form}}$ sweep: bound water fraction $f_{\text{bound,H}_2\text{O}}$ inside `0.055` of 1-D (`atol = 1.0e-3` at sub-threshold `2.10` and `3.00` Myr), central temperature $T_{\text{centre}}$ inside `15.0` K, monotonic ordering over all 5 points, and bounded 3-D water drift at most `6.0e-3`;
+        - hydrous serpentine $t_{\text{form}}$ sweep: bound water fraction $f_{\text{bound,H}_2\text{O}}$ inside `0.055` of 1-D (known failure at `1.10` Myr; `atol = 1.0e-3` at sub-threshold `2.10` and `3.00` Myr), central temperature $T_{\text{centre}}$ inside `15.0` K, monotonic ordering over all 5 points, and bounded 3-D water drift at most `6.0e-3`;
         - body-radius $R_p$ sweep: escaped fraction `esc_frac_total` inside `0.050`, `0.020`, `1.5e-3`, and `3.5e-4` of 1-D for `{35, 50, 150, 300}` km (each rejecting `0.0`), with strict monotonic decrease from `35` km to `300` km enforced in `check_suite_record_static`.
     - Test id: testsets "Case 2: Standalone 1-D spherical reference conservation and grid convergence" and "Case 4: Live Nx = 65 CI record, static suite record, exporter CLI, and asset catalog" in `test/test_validation_volatile_transport.jl`.
     - Command: `julia --project=. tools/check_validation.jl --check benchmarks/records/volatile_transport_suite.toml`.
