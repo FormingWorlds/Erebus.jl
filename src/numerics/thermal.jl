@@ -851,8 +851,12 @@ function compute_face_venting_permeability(
     end
 end
 
-"State of the vents of a cell in the pressure solve"
-const VENT_CLOSED, VENT_OPEN, VENT_LIMITED = Int8(0), Int8(1), Int8(2)
+"State of a cell in the pressure solve whose vents give off no water"
+const VENT_CLOSED = Int8(0)
+"State of a cell in the pressure solve whose vents give off water by their conductance"
+const VENT_OPEN = Int8(1)
+"State of a cell in the pressure solve whose vents give off all the water that it can lose"
+const VENT_LIMITED = Int8(2)
 
 """
 Vents of the cells at the surface of the body, 1 value per P node.
