@@ -222,3 +222,12 @@ end
         @test_throws DomainError Erebus.log10_gas_constant(:CO2, T)
     end
 end
+
+@testset "Gas reaction constants at the limits of the temperature range" begin
+    for species in (:H2O, :CO2, :SO2, :CH4, :NH3, :H2S)
+        low = log10_gas_constant(species, 300.0)
+        high = log10_gas_constant(species, 2400.0)
+        @test isapprox(log10_gas_constant(species, 200.0), low; atol=1e-12, rtol=0.0)
+        @test isapprox(log10_gas_constant(species, 2500.0), high; atol=1e-12, rtol=0.0)
+    end
+end
