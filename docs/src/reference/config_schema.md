@@ -1057,7 +1057,7 @@ degas_depth_fraction = 0.90
 water_As = 0.40
 redox_coupled = true
 efficiency = 1.0
-nitrogen_law = "libourel2003"
+nitrogen_law = "dasgupta2022"
 ```
 
 | Parameter | Type | Default | Units | Description | Bounds / Options |
@@ -1069,7 +1069,7 @@ nitrogen_law = "libourel2003"
 | `water_As` | `Float64` | `0.40` | $\text{wt}\% / \text{MPa}^{0.5}$ | Burnham/Dixon water solubility coefficient | $> 0$ |
 | `redox_coupled` | `Bool` | `true` | - | Couple degassing speciation to local marker redox $\Delta\mathrm{IW}$ state | `true` / `false` |
 | `efficiency` | `Float64` | `1.0` | - | Volatile exsolution kinetics efficiency factor | $\in (0, 1]$ |
-| `nitrogen_law` | `Symbol` | `:libourel2003` | - | Nitrogen solubility parameterization | `:dasgupta2022`, `:libourel2003` |
+| `nitrogen_law` | `Symbol` | `:dasgupta2022` | - | Nitrogen solubility parameterization | `:dasgupta2022`, `:libourel2003` |
 
 ---
 

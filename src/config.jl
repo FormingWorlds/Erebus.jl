@@ -511,7 +511,7 @@ struct MagmaOceanDegassingConfig
         redox_coupled::Bool,
         efficiency::Real,
         water_As::Real=0.40;
-        nitrogen_law::Symbol=:libourel2003,
+        nitrogen_law::Symbol=:dasgupta2022,
     )
         (mode === :equilibrium || mode === :dynamic_flux) ||
             throw(ArgumentError("mode must be :equilibrium or :dynamic_flux, got '$mode'"))
@@ -550,7 +550,7 @@ function MagmaOceanDegassingConfig(;
     redox_coupled::Bool=true,
     efficiency::Real=1.0,
     water_As::Real=0.40,
-    nitrogen_law::Symbol=:libourel2003,
+    nitrogen_law::Symbol=:dasgupta2022,
     kwargs...,
 )
     if haskey(kwargs, :crystallization_degassing)

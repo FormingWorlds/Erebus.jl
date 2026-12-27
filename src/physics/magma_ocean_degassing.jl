@@ -160,7 +160,7 @@ function solve_magma_ocean_volatile_partitioning(
     ch4_law::Symbol=:ardia2013,
     co2_law::Symbol=:dixon1995,
     sulfide_law::Symbol=:boulliung2023,
-    nitrogen_law::Symbol=:libourel2003,
+    nitrogen_law::Symbol=:dasgupta2022,
     nitrogen_henry::Real=0.0603,
     nitrogen_nitride::Real=6.65e-7,
     graphite_saturation::Bool=true,
