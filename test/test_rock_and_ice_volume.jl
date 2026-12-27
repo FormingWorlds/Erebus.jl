@@ -824,17 +824,31 @@ end
 end
 
 @testset "The pore water that supplies a loss, $case" for case in (
-    :liquid, :ice, :unknown, :four, :corner, :gain, :deficit, :through, :apart
+    :liquid,
+    :ice,
+    :unknown,
+    :four,
+    :corner,
+    :gain,
+    :deficit,
+    :through,
+    :apart,
+    :mixed,
+    :empty,
+    :joint,
 )
     # Each marker has 1 m² of solid per metre of depth. The pores hold 0.25 and 1 m².
     (; state, coords) = RIV.vent_state(x -> 300.0)
     core, g = state.markers.core, state.grids
     core.tm .= 3
-    core.tm[1:2] .= 1
-    core.n_rock_m[1:2] .= 1.0 / RIV.solid_volume(0.0)
-    core.v_metal_m[1:2] .= 0.0
-    core.XWsolidm[1:2] .= 0.0
+    count_rock = case === :mixed ? 3 : 2
+    core.tm[1:count_rock] .= 1
+    core.n_rock_m[1:count_rock] .= 1.0 / RIV.solid_volume(0.0)
+    core.v_metal_m[1:count_rock] .= 0.0
+    core.XWsolidm[1:count_rock] .= 0.0
     core.phim[1:2] .= (0.2, 0.5)
+    case === :empty && (core.phim[2] = 0.2)
+    case === :mixed && (core.phim[3] = 0.2)
     core.phinewm .= core.phim
     liquid = case === :unknown ? nothing : ones(length(core.tm))
     case === :ice && (liquid[1] = 0.5)
@@ -842,8 +856,8 @@ end
     x, y = coords.xp[j], coords.yp[i]
     if case === :corner
         x = y = 0.0
-    elseif case === :apart
-        # The vent has 0.375 m² available at its node and takes 0.125 m².
+    elseif case in (:apart, :mixed)
+        # Each of the 2 nodes receives 0.375 m² of drainable water.
         x += 0.5 * coords.dx
     elseif case === :four
         x += 0.25 * coords.dx
@@ -851,6 +865,10 @@ end
     end
     core.xm[1:2] .= x
     core.ym[1:2] .= y
+    if case === :mixed
+        core.xm[3], core.ym[3] = coords.xp[j], coords.yp[i]
+        liquid[3] = 0.5
+    end
     stencil = Erebus.p_node_weights(core, 1, coords)
     area = coords.dx * coords.dy
     sink = zero(g.S_vent_grid)
@@ -861,6 +879,9 @@ end
             r, c = i + (k - 1) % 2, j + (k <= 2 ? -1 : 1)
             g.qxD[r, c] = (k <= 2 ? -1 : 1) * w * demand / coords.dy
         end
+    elseif case === :mixed
+        g.qxD[i, j - 1] = -0.5 * demand / coords.dy
+        g.qxD[i, j + 1] = 0.5 * demand / coords.dy
     elseif case in (:gain, :through, :apart)
         demand = -0.125
         g.qxD[i, j - 1] = -demand / coords.dy
@@ -869,6 +890,11 @@ end
     else
         case === :corner && (demand = 0.75 / 4)
         case === :deficit && (demand = 0.875)
+        case === :empty && (demand = 0.125)
+        if case === :joint
+            demand = 0.25
+            sink[i, j] = 0.125 / area
+        end
         g.qxD[i, j] = demand / coords.dy
     end
     loss = Erebus.pore_water_loss(
@@ -884,9 +910,9 @@ end
         ycenter=0.0,
         liquid_m=liquid,
     )
-    water = (; vented_own_m=zeros(2), vented_flow_m=zeros(2))
+    water = (; vented_own_m=zeros(count_rock), vented_flow_m=zeros(count_rock))
     added = 0.0
-    for m in 1:2
+    for m in 1:count_rock
         _, extra = Erebus._drain_marker!(
             water,
             core.phim,
@@ -894,22 +920,41 @@ end
             core.n_rock_m[m],
             0.0,
             loss,
-            stencil;
+            Erebus.p_node_weights(core, m, coords);
             phimin=0.2,
             phimax=0.9,
         )
         added += extra
     end
-    left = core.phim[1:2] ./ (1.0 .- core.phim[1:2])
+    left = core.phim[1:count_rock] ./ (1.0 .- core.phim[1:count_rock])
+    initial = if case === :mixed
+        1.5
+    elseif case === :empty
+        0.5
+    else
+        1.25
+    end
     @test isapprox(loss.to_air, demand; atol=1e-13)
-    @test isapprox(sum(left) + demand + loss.vented - added, 1.25; atol=1e-13)
+    @test isapprox(sum(left) + demand + loss.vented - added, initial; atol=1e-13)
     @test isapprox(
         sum(water.vented_own_m) + sum(water.vented_flow_m), loss.vented; atol=1e-13
     )
     if case in (:ice, :unknown)
         # Each marker gives the same fraction of its pore volume, including the one at the limit.
-        @test isapprox(added, 0.075; atol=1e-13)
-        @test isapprox(left, [0.25, 0.7]; atol=1e-13)
+        @test isequal(added, 0.07500000000000001)
+        @test isequal(left, [0.25, 0.7])
+    elseif case === :mixed
+        # The left node takes 3/14 of each pore volume. Only marker 2 feeds the right.
+        @test isapprox(added, 9.0 / 112; atol=1e-13)
+        @test isapprox(left, [0.25, 79.0 / 112, 0.25]; atol=1e-13)
+    elseif case === :empty
+        @test isapprox(added, demand; atol=1e-13)
+        @test isapprox(left, [0.25, 0.25]; atol=1e-13)
+    elseif case === :joint
+        @test isapprox(added, 0.0; atol=1e-13)
+        @test isapprox(left, [0.25, 0.625]; atol=1e-13)
+        @test isapprox(water.vented_own_m, [0.0, 0.125]; atol=1e-13)
+        @test all(iszero, water.vented_flow_m)
     elseif case === :deficit
         @test isapprox(added, 0.125; atol=1e-13)
         @test isapprox(left, [0.25, 0.25]; atol=1e-13)
