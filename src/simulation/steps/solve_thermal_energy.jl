@@ -119,10 +119,10 @@ function _run_magma_segregation_step!(
     _sync_step_start_vec!(core.Fm, ws.Fm_step_start)
 
     exsolve_vols = _melt_gas_enters_pores(cfg)
-    if exsolve_vols && cfg.reaction.active
+    # The gas goes into `phinewm`, because the heat of this step counts with `phim`
+    if exsolve_vols
+        cfg.reaction.active || _sync_step_start_vec!(core.phinewm, core.phim)
         _sync_step_start_vec!(ws.phim_step_start, core.phinewm)
-    elseif exsolve_vols
-        _sync_step_start_vec!(core.phim, ws.phim_step_start)
     end
 
     has_vols = haskey(state.markers.groups, :volatiles)
@@ -185,7 +185,7 @@ function _run_magma_segregation_step!(
         XCm=nothing,
         XNm=nothing,
         XSm=nothing,
-        phim=exsolve_vols ? (cfg.reaction.active ? core.phinewm : core.phim) : nothing,
+        phim=exsolve_vols ? core.phinewm : nothing,
         Xfe_bulk=Xfe_bulk_seg,
         cfg_volatiles=cfg.volatiles,
         spherical_metric=cfg.geometry.spherical_metric,
@@ -200,9 +200,6 @@ function _run_magma_segregation_step!(
         acc.water_budget = (; acc.water_budget..., melt_gas=gas)
     end
 
-    if exsolve_vols && !cfg.reaction.active
-        copyto!(core.phinewm, core.phim)
-    end
     return nothing
 end
 

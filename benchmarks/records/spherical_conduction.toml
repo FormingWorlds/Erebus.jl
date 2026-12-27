@@ -6,8 +6,8 @@
 id = "spherical_conduction"
 title = "Spherical Conduction and Radiogenic Heating Validation"
 page = "validation/thermal_conduction.md"
-src_commit = "3a3a6e6e37bb2c0aaa4bb6a9e7e684ef68517446"
-timestamp_utc = "2026-12-04T10:18:34Z"
+src_commit = "16ffcb133a85b277e91c473550647b579dd7a7b8"
+timestamp_utc = "2026-12-25T08:40:53Z"
 julia_version = "1.12.7"
 config_sha256 = "65d1bc930e396f243a7664f232df98a676213b39203b5f8f67fe5f031f787549"
 reference_type = "analytical_and_1d_fv"
@@ -35,7 +35,7 @@ id = "steady_center_dT_ratio_3d_2d_nx33"
 case = "steady"
 description = "Steady 3D-to-2D centre warming ratio (Nx=33)"
 nx = 33
-value = 6.7242188109707779e-01
+value = 6.7242188109707790e-01
 reference = 6.6666666666666663e-01
 atol = 1.0000000000000000e-02
 rtol = 1.4999999999999999e-02
@@ -48,7 +48,7 @@ id = "steady_center_dT_ratio_3d_2d_nx65"
 case = "steady"
 description = "Steady 3D-to-2D centre warming ratio (Nx=65)"
 nx = 65
-value = 6.6856168562265705e-01
+value = 6.6856168562265739e-01
 reference = 6.6666666666666663e-01
 atol = 1.0000000000000000e-02
 rtol = 1.4999999999999999e-02
@@ -61,7 +61,7 @@ id = "steady_profile_l2_rel_error_nx33"
 case = "steady"
 description = "Steady radial profile L2 relative error (r <= R, Nx=33)"
 nx = 33
-value = 1.1412817064825222e-01
+value = 1.1412817064825247e-01
 reference = 0.0000000000000000e+00
 atol = 1.4999999999999999e-01
 rtol = 0.0000000000000000e+00
@@ -74,7 +74,7 @@ id = "steady_profile_l2_rel_error_nx65"
 case = "steady"
 description = "Steady radial profile L2 relative error (r <= R, Nx=65)"
 nx = 65
-value = 6.4513475434717318e-02
+value = 6.4513475434717610e-02
 reference = 0.0000000000000000e+00
 atol = 8.0000000000000002e-02
 rtol = 0.0000000000000000e+00
@@ -87,7 +87,7 @@ id = "steady_energy_conservation_residual_nx65"
 case = "steady"
 description = "Steady discrete energy conservation residual (Nx=65)"
 nx = 65
-value = 3.7795576457982143e-14
+value = 3.7188418603235457e-14
 reference = 0.0000000000000000e+00
 atol = 9.9999999999999994e-12
 rtol = 0.0000000000000000e+00
@@ -113,7 +113,7 @@ id = "transient_center_dT_nx65"
 case = "transient"
 description = "Transient centre temperature rise dT(r_min) vs step-averaged BE reference (Nx=65)"
 nx = 65
-value = 4.9089206627082251e+02
+value = 4.9089202131006289e+02
 reference = 5.0707692944959467e+02
 atol = 2.5000000000000000e+01
 rtol = 5.0000000000000003e-02
@@ -126,7 +126,7 @@ id = "transient_profile_l2_rel_error_nx65"
 case = "transient"
 description = "Transient radial profile L2 relative error vs step-averaged BE reference (r <= R, Nx=65)"
 nx = 65
-value = 8.3365825674946561e-02
+value = 8.3365968519643160e-02
 reference = 0.0000000000000000e+00
 atol = 1.0000000000000001e-01
 rtol = 0.0000000000000000e+00
@@ -139,7 +139,7 @@ id = "transient_profile_l2_convergence_ratio_65_33"
 case = "transient"
 description = "Transient radial profile L2 convergence ratio L2(Nx=65) / L2(Nx=33)"
 nx = 65
-value = 4.2530783682701068e-01
+value = 4.2530794687545548e-01
 reference = 0.0000000000000000e+00
 atol = 5.9999999999999998e-01
 rtol = 0.0000000000000000e+00
@@ -152,7 +152,7 @@ id = "transient_max_air_shell_temperature_nx65"
 case = "transient"
 description = "Maximum sticky-air temperature in r >= R + dx (Nx=65)"
 nx = 65
-value = 1.7000000709811684e+02
+value = 1.7000000709801907e+02
 reference = 1.7000000000000000e+02
 atol = 1.0000000000000000e-02
 rtol = 0.0000000000000000e+00

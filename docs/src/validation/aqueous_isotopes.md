@@ -194,7 +194,8 @@ A pass means blue bars are strictly positive wherever brine temperature exceeds 
 
 **Known limit.**
 The 3 coupled 2-D metrics (`WR_flux_m`, advective carbonate $\delta^{18}\text{O}$ shift, and `XWsolidm`) are self-pinned 2-D regression targets rather than independent analytical benchmarks.
-Adaptive `maxDT` step-size reduction shortens step 1 below the nominal `dt_yr = 10000` ceiling, so 4 steps span `2.09` kyr at `Nx = 25`.
+The solver limits the temperature change of one step to $20$ K.
+This limit cuts step 1 from the nominal `dt_yr = 10000` to $325$ yr, so the 4 steps span `1.51` kyr at `Nx = 25`.
 At $266.0$ K, Arrhenius hydration is slow, so `XWsolidm = 1.0e-4` reflects liquid-phase activation of the step-start reaction seed rather than extensive serpentinization.
 
 !!! details "Test details"
@@ -250,7 +251,7 @@ These simplifications apply to the aqueous-isotope post-processing bridge and th
 <!-- VALIDATION_RECORD_START: aqueous_isotopes -->
 ```
 
-**Validation record**: `benchmarks/records/aqueous_isotopes.toml` (Source commit `058e0cc4`, config SHA-256 `57fdb1bfc676`)
+**Validation record**: `benchmarks/records/aqueous_isotopes.toml` (Source commit `16ffcb13`, config SHA-256 `57fdb1bfc676`)
 
 | Case | Metric | Grid `Nx` | Measured | Reference | Tolerance | Units | Status |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -264,8 +265,8 @@ These simplifications apply to the aqueous-isotope post-processing bridge and th
 | `aqueous_isotopes_brine_nx25` | Phyllosilicate 80% Mg drawdown fluid d25Mg shift (Yoshimura et al. 2024) | 1D | `-3.8627e-01` | `-3.8619e-01` | `atol=5.00e-03, rtol=5.00e-03` | permil | **PASS** |
 | `aqueous_isotopes_brine_nx25` | CI/Ryugu ternary non-sulfide iron valence V_Fe^nS (Grewal & Zhang 2026) | 1D | `2.6300e+00` | `2.6300e+00` | `atol=2.00e-02, rtol=5.00e-03` | - | **PASS** |
 | `aqueous_isotopes_brine_nx25` | Saline brine effective melting temperature at w_salt = 0.20 (Marion 2001) | 25 | `2.5647e+02` | `2.5647e+02` | `atol=5.00e-02, rtol=1.00e-04` | K | **PASS** |
-| `aqueous_isotopes_brine_nx25` | 2-D sub-zero saline-brine inner-shell cumulative WR_flux_m via JLD2 bridge | 25 | `1.6699e+00` | `1.6699e+00` | `atol=1.50e-01, rtol=1.50e-01` | m | **PASS** |
-| `aqueous_isotopes_brine_nx25` | 2-D advective carbonate d18O shift across 4-step JLD2 brine snapshot sequence | 25 | `1.3247e+01` | `1.3247e+01` | `atol=1.50e-01, rtol=1.50e-01` | permil | **PASS** |
+| `aqueous_isotopes_brine_nx25` | 2-D sub-zero saline-brine inner-shell cumulative WR_flux_m via JLD2 bridge | 25 | `1.3838e+00` | `1.3838e+00` | `atol=1.50e-01, rtol=1.50e-01` | m | **PASS** |
+| `aqueous_isotopes_brine_nx25` | 2-D advective carbonate d18O shift across 4-step JLD2 brine snapshot sequence | 25 | `1.4191e+01` | `1.4191e+01` | `atol=1.50e-01, rtol=1.50e-01` | permil | **PASS** |
 | `aqueous_isotopes_brine_nx25` | 2-D sub-zero saline-brine inner-shell silicate hydration fraction XWsolidm | 25 | `1.0000e-04` | `1.0000e-04` | `atol=2.00e-05, rtol=2.00e-01` | - | **PASS** |
 | `aqueous_isotopes_brine_nx25` | Control: pure-water frozen run (brine_freezing_active=false) inner WR_flux_m | 25 | `0.0000e+00` | `0.0000e+00` | `<= 1.00e-12` | m | **PASS** |
 

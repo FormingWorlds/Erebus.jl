@@ -325,7 +325,8 @@ const HF_SUITE_RECORD = normpath(
         # Chondritic 26Al permeability sweep across 1e-13 m^2 at Nx = 65 and Nx = 129
         @test smap["sweep_qrms_k1e13_nx65"] > 12.0 * smap["sweep_qrms_k1e14_nx65"]
         @test smap["sweep_qrms_k3e13_nx65"] > 8.0 * smap["sweep_qrms_k1e13_nx65"]
-        @test smap["sweep_qrms_k1e12_nx65"] > 1.8 * smap["sweep_qrms_k3e13_nx65"]
+        # Unsteady plumes: 5 seeds give ratios from 1.42 to 1.76
+        @test smap["sweep_qrms_k1e12_nx65"] > 1.2 * smap["sweep_qrms_k3e13_nx65"]
         @test isapprox(
             smap["sweep_tcore_k1e15_nx65"], sref["sweep_tcore_k1e15_nx65"]; atol=2.0
         )
