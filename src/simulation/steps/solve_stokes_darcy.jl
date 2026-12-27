@@ -4661,8 +4661,15 @@ function _settle_solved_vents!(solve_again!, state, coords, cfg, ws)::Bool
     vents === nothing && return true
     update!() = _set_solved_vent_rates!(vents, state, coords, cfg)
     settled = settle_vents!(solve_again!, update!, vents)
-    vents.liquid_solved .= vents.liquid
+    _keep_solved_cells!(vents)
     return settled
+end
+
+"Keep the cells and the liquid water of a pressure solve for [`_solved_vent_rate_holds`](@ref)"
+function _keep_solved_cells!(vents::SurfaceVents)::Nothing
+    vents.liquid_solved .= vents.liquid
+    vents.body_solved .= vents.body
+    return nothing
 end
 
 """
@@ -4670,8 +4677,9 @@ Whether a step without a new pressure solve can keep the solved vent rate.
 
 $(SIGNATURES)
 
+The vents sit at the surface of the rock, so a cell that joins or leaves the body needs a new solve.
 The conductance of a vent follows the melted fraction of the pore water of its cell, so a surface
-cell that freezes or thaws needs a new solve. The logarithm of the fraction has the same limit as
+cell that freezes or thaws needs one too. The logarithm of the fraction has the same limit as
 the one of the viscosity, `solver.stokes_skip_max_dlog_eta`. The rate of a limited vent follows its
 free water, which is another one in each step.
 
@@ -4682,8 +4690,8 @@ free water, which is another one in each step.
 - `vents`: vents of the last solve, with the free water and the melted fraction of this step
 
 # Returns
-- `Bool`: `true` if the sources are within the skip tolerance, no vent is limited or takes more
-  than the free water and the inflow of its cell in the present time step, and the melted fraction
+- `Bool`: `true` if the sources are within the skip tolerance, the body has the cells of the last
+  solve, no vent is limited or takes more than the free water and the inflow of its cell in the present time step, and the melted fraction
   of each surface cell is close to the one of the last solve
 """
 function _solved_vent_rate_holds(
@@ -4693,6 +4701,7 @@ function _solved_vent_rate_holds(
     vents::SurfaceVents,
 )::Bool
     _reaction_source_within_skip_tol(state, cfg) || return false
+    vents.body == vents.body_solved || return false
     g, acc, dt = state.grids, state.accumulators, state.dt
     tol = cfg.solver.stokes_skip_max_dlog_eta
     return all(CartesianIndices(vents.state)) do k

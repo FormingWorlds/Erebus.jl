@@ -703,7 +703,7 @@ end
         Erebus._set_vent_water!(hm, state, coords, cfg)
         set_vent_rates!(state, coords, cfg; vents)
         vents.state .= ifelse.(g.S_vent_grid .> 0.0, Erebus.VENT_OPEN, Erebus.VENT_CLOSED)
-        return vents.liquid_solved .= vents.liquid
+        return Erebus._keep_solved_cells!(vents)
     end
     function warm(T, region)
         core.tkm[region] .= T

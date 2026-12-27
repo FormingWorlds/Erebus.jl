@@ -208,8 +208,9 @@ include("test_helpers.jl")
             @test Erebus.settle_vents!(() -> n += 1, update!, Erebus.SurfaceVents(1, 1))
             n
         end
-        @test solves(0.5e-9) == 0
-        @test solves(2.0e-9) == 1
+        below, above = solves(0.5e-9), solves(2.0e-9)
+        @test below == 0
+        @test above == 1
     end
 
     @testset "A cell with a prescribed pressure has no vents" begin
@@ -227,8 +228,9 @@ include("test_helpers.jl")
             CartesianIndex(5, 6),
             CartesianIndex(6, 5),
         ]
+        conducting = findall(>(0.0), vents.conductance)
         @test sort(findall(!isnan, vents.pressure)) == sort(around)
-        @test sort(findall(>(0.0), vents.conductance)) == sort(around)
+        @test sort(conducting) == sort(around)
     end
 
     @testset "A vent without a valid state stops the pass" begin

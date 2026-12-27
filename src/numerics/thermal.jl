@@ -877,6 +877,8 @@ struct SurfaceVents
     liquid::Matrix{Float64}
     "Value of `liquid` in the last pressure solve [-], NaN before the first one"
     liquid_solved::Matrix{Float64}
+    "Value of `body` in the last pressure solve"
+    body_solved::BitMatrix
 
     function SurfaceVents(Ny1::Integer, Nx1::Integer)
         size = (Int(Ny1), Int(Nx1))
@@ -889,6 +891,7 @@ struct SurfaceVents
             fill(Inf, size),
             ones(size),
             fill(NaN, size),
+            falses(size),
         )
     end
 end
@@ -989,7 +992,8 @@ function compute_vent_conductance!(
     rsurface = sqrt(sum(vents.rock) * dx * dy / pi)
     fill!(vents.conductance, 0.0)
     fill!(vents.pressure, NaN)
-    @inbounds for j in 2:coords.Nx, i in 2:coords.Ny
+    # The solve prescribes the pressure of the outermost cells, so their rows can hold no vent
+    @inbounds for j in 3:(coords.Nx - 1), i in 3:(coords.Ny - 1)
         body[i, j] || continue
         air = (!body[i, j - 1], !body[i, j + 1], !body[i - 1, j], !body[i + 1, j])
         any(air) || continue
