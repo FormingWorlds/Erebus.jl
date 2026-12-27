@@ -142,6 +142,16 @@ const IH_SUITE_RECORD = normpath(
         @test isapprox(IHV.DEHYD_PLATEAU_ATOL_YR_NX65, 60000.0; rtol=1.0e-14)
         @test isapprox(IHV.DEHYD_PLATEAU_ATOL_YR_NX129, 48000.0; rtol=1.0e-14)
 
+        # A change of any limit of the suite metrics changes the digest of the suite record
+        limits = filter(
+            n -> occursin(r"_(LIMIT|ATOL)(_|$)", String(n)), names(IHV; all=true)
+        )
+        @test issubset(
+            (:TC_REL_L2_LIMIT, :TC_REL_L2_LIMIT_NX129, :CENTRE_TFINAL_ATOL_NX129), limits
+        )
+        @test isempty(setdiff(limits, IHV.SUITE_HASHED_CONSTANTS))
+        @test occursin("case.TC_REL_L2_LIMIT_NX129=", IHV.suite_config_text())
+
         # Canonical SHA-256 covers all SimulationConfig sections (including hydrothermal, accretion, output)
         _replace_sec(c, s::Symbol, v) = Erebus.SimulationConfig(;
             (

@@ -526,6 +526,20 @@ const IC_SUITE_RECORD = normpath(
             @test ok_st
             @test isempty(errs_st)
 
+            # The metal conductivity of the written run configuration is part of the digest
+            suite_cfg = ICV.expected_suite_summary()
+            l3_toml = joinpath(dir, "l3_hot.toml")
+            ICV.write_erebus_case_toml(l3_toml; rung=:L3, baseline=:Hot)
+            @test isapprox(
+                suite_cfg["k_metal_W_mK"],
+                Erebus.load_config(l3_toml).coreformation.k_metal;
+                rtol=1.0e-14,
+            )
+            @test isapprox(data["config"]["k_metal_W_mK"], 30.0; rtol=1.0e-14)
+            other_metal = merge(suite_cfg, Dict{String,Any}("k_metal_W_mK" => 70.0))
+            @test ICV.suite_config_sha256(suite_cfg) == data["metadata"]["config_sha256"]
+            @test ICV.suite_config_sha256(other_metal) != ICV.suite_config_sha256()
+
             # The core of the 10 km body misses its limit: named with a reason, and only there
             small = "rcore_frac_erebus_l3_small_nx101"
             known = filter(m -> m["status"] == "KNOWN FAIL", data["metrics"])
