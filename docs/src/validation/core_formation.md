@@ -215,33 +215,33 @@ The 1-D model shows the same shift when it uses the cells and the arithmetic mea
 |:---:|:---:|:---:|:---:|:---:|
 | `41` | `3.0` | `29.0` | `29.4` | `0.040` |
 | `65` | `1.875` | `30.5` | `29.6` | `0.005` |
-| `129` | `0.9375` | `31.2` | `31.1` | `0.002` |
+| `129` | `0.9375` | `31.3` | `31.1` | `0.002` |
 | 1-D reference | `0.1` | | `32.4` | `0.001` |
 
-`Erebus.jl` keeps more metal at 34 to 40 km than the 1-D model on the same cells: `0.066` against `0.040` at `Nx = 41`, and `0.015` against `0.005` at `Nx = 65`.
+`Erebus.jl` keeps more metal at 34 to 40 km than the 1-D model on the same cells: `0.066` against `0.040` at `Nx = 41`, `0.015` against `0.005` at `Nx = 65`, and `0.004` against `0.002` at `Nx = 129`.
 The two effects above do not explain this part, and its cause is open.
 
 ```@raw html
 <!-- VALIDATION_RECORD_START: core_formation_suite -->
 ```
 
-**Validation record**: `benchmarks/records/core_formation_suite.toml` (Source commit `1355dfe5`, config SHA-256 `66bdf9999631`)
+**Validation record**: `benchmarks/records/core_formation_suite.toml` (Source commit `dd2fe663`, config SHA-256 `576f4242a6b3`)
 
 | Case | Metric | Grid `Nx` | Measured | Reference | Tolerance | Units | Status |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| `percolation_r20_t0.85_phi0.25` | Volume-equivalent 3-D core radius against the 1-D percolation reference (Nx=129) | 129 | `8.6051e+03` | `8.9200e+03` | `atol=4.69e+02, rtol=0.00e+00` | m | **PASS** |
+| `percolation_r20_t0.85_phi0.25` | Volume-equivalent 3-D core radius against the 1-D percolation reference (Nx=129) | 129 | `8.7633e+03` | `9.0400e+03` | `atol=4.69e+02, rtol=0.00e+00` | m | **PASS** |
 | `percolation_r20_t0.85_phi0.25` | Time after formation to reach half of the final 1-D core radius (Nx=129) | 129 | `6.4000e+05` | `6.4000e+05` | `atol=3.00e+04, rtol=0.00e+00` | yr | **PASS** |
-| `percolation_r20_t0.85_phi0.25` | Mean binned bulk metal volume fraction in the depleted percolation shell [10.5, 12.5] km (Nx=129) | 129 | `7.4745e-02` | `7.6703e-02` | `atol=1.80e-02, rtol=0.00e+00` | dimensionless | **PASS** |
-| `percolation_r20_t0.85_phi0.25` | Median peak temperature of rock markers in the centre bin against the 1-D peak temperature (Nx=129) | 129 | `1.5063e+03` | `1.5097e+03` | `atol=1.80e+01, rtol=0.00e+00` | K | **PASS** |
-| `percolation_r20_t0.85_phi0.25` | Relative L2 error of the binned peak temperature rise where 1-D peak temperature is at least 1100 K (Nx=129) | 129 | `1.4751e-02` | `0.0000e+00` | `<= 2.20e-02` | dimensionless | **PASS** |
-| `percolation_r20_t0.85_phi0.25` | Relative end-to-start drift of the 3-D planetesimal iron volume inventory (Nx=129) | 129 | `1.9819e-06` | `0.0000e+00` | `<= 1.50e-05` | dimensionless | **PASS** |
-| `rainout_r50_t0.35_phi0.25` | Volume-equivalent 3-D core radius of the magma-ocean rain-out case against 1-D (Nx=65) | 65 | `3.0400e+04` | `3.2200e+04` | `atol=3.75e+03, rtol=0.00e+00` | m | **PASS** |
-| `rainout_r50_t0.35_phi0.25` | Mean binned residual metal fraction in the molten magma-ocean shell [34, 40] km (Nx=65) | 65 | `1.9235e-02` | `0.0000e+00` | `<= 1.00e-02` | dimensionless | **KNOWN FAIL** |
-| `rainout_r50_t0.35_phi0.25` | Median centre peak temperature of the magma-ocean rain-out case against 1-D (Nx=65) | 65 | `1.5963e+03` | `1.5985e+03` | `atol=1.00e+01, rtol=0.00e+00` | K | **PASS** |
-| `rainout_r50_t0.35_phi0.25` | Centre temperature at the end of the magma-ocean rain-out case against 1-D (Nx=65) | 65 | `1.5953e+03` | `1.5972e+03` | `atol=1.00e+01, rtol=0.00e+00` | K | **PASS** |
-| `rainout_r50_t0.35_phi0.25` | Relative end-to-start drift of the 3-D planetesimal iron volume inventory on rain-out (Nx=65) | 65 | `1.8994e-05` | `0.0000e+00` | `<= 5.00e-05` | dimensionless | **PASS** |
-| `rainout_r50_t0.35_phi0.25` | Volume-equivalent 3-D core radius of the magma-ocean rain-out case against 1-D (Nx=129) | 129 | `3.1178e+04` | `3.2200e+04` | `atol=1.88e+03, rtol=0.00e+00` | m | **PASS** |
-| `rainout_r50_t0.35_phi0.25` | Centre temperature at the end of the magma-ocean rain-out case against 1-D (Nx=129) | 129 | `1.5962e+03` | `1.5972e+03` | `atol=6.00e+00, rtol=0.00e+00` | K | **PASS** |
+| `percolation_r20_t0.85_phi0.25` | Mean binned bulk metal volume fraction in the depleted percolation shell [10.5, 12.5] km (Nx=129) | 129 | `7.5971e-02` | `7.7623e-02` | `atol=1.80e-02, rtol=0.00e+00` | dimensionless | **PASS** |
+| `percolation_r20_t0.85_phi0.25` | Median peak temperature of rock markers in the centre bin against the 1-D peak temperature (Nx=129) | 129 | `1.5107e+03` | `1.5135e+03` | `atol=1.80e+01, rtol=0.00e+00` | K | **PASS** |
+| `percolation_r20_t0.85_phi0.25` | Relative L2 error of the binned peak temperature rise where 1-D peak temperature is at least 1100 K (Nx=129) | 129 | `1.4691e-02` | `0.0000e+00` | `<= 2.20e-02` | dimensionless | **PASS** |
+| `percolation_r20_t0.85_phi0.25` | Relative end-to-start drift of the 3-D planetesimal iron volume inventory (Nx=129) | 129 | `2.0044e-06` | `0.0000e+00` | `<= 1.50e-05` | dimensionless | **PASS** |
+| `rainout_r50_t0.35_phi0.25` | Volume-equivalent 3-D core radius of the magma-ocean rain-out case against 1-D (Nx=65) | 65 | `3.0460e+04` | `3.2400e+04` | `atol=3.75e+03, rtol=0.00e+00` | m | **PASS** |
+| `rainout_r50_t0.35_phi0.25` | Mean binned residual metal fraction in the molten magma-ocean shell [34, 40] km (Nx=65) | 65 | `1.5476e-02` | `0.0000e+00` | `<= 1.00e-02` | dimensionless | **KNOWN FAIL** |
+| `rainout_r50_t0.35_phi0.25` | Median centre peak temperature of the magma-ocean rain-out case against 1-D (Nx=65) | 65 | `1.5965e+03` | `1.5987e+03` | `atol=1.00e+01, rtol=0.00e+00` | K | **PASS** |
+| `rainout_r50_t0.35_phi0.25` | Centre temperature at the end of the magma-ocean rain-out case against 1-D (Nx=65) | 65 | `1.5955e+03` | `1.5975e+03` | `atol=1.00e+01, rtol=0.00e+00` | K | **PASS** |
+| `rainout_r50_t0.35_phi0.25` | Relative end-to-start drift of the 3-D planetesimal iron volume inventory on rain-out (Nx=65) | 65 | `1.9054e-05` | `0.0000e+00` | `<= 5.00e-05` | dimensionless | **PASS** |
+| `rainout_r50_t0.35_phi0.25` | Volume-equivalent 3-D core radius of the magma-ocean rain-out case against 1-D (Nx=129) | 129 | `3.1275e+04` | `3.2400e+04` | `atol=1.88e+03, rtol=0.00e+00` | m | **PASS** |
+| `rainout_r50_t0.35_phi0.25` | Centre temperature at the end of the magma-ocean rain-out case against 1-D (Nx=129) | 129 | `1.5964e+03` | `1.5975e+03` | `atol=6.00e+00, rtol=0.00e+00` | K | **PASS** |
 
 ```@raw html
 <!-- VALIDATION_RECORD_END: core_formation_suite -->

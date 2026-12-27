@@ -6,10 +6,10 @@
 id = "core_formation_suite"
 title = "Core Formation Suite Validation"
 page = "validation/core_formation.md"
-src_commit = "1355dfe5d49d1fe9ffc3b60c4f879cd8d6669ad8"
-timestamp_utc = "2026-12-26T07:23:56Z"
+src_commit = "dd2fe663d189e7d7bfa210d2a981bd7ab1726bff"
+timestamp_utc = "2026-12-27T02:39:00Z"
 julia_version = "1.12.7"
-config_sha256 = "66bdf99996310ddb4182d75c480b034601020111adf3df170b62a7bf888ac71d"
+config_sha256 = "576f4242a6b3c1e60b82b336c5cbde2f53fa4e5a3924db651f84d46ccf0bb5ce"
 reference_type = "1d_fv"
 reference_citation = "One-dimensional spherical finite-volume coupled reference for percolation (R_p = 20 km, Nx = 129) and magma-ocean rain-out (R_p = 50 km, Nx = 65 and 129) in benchmarks/validation_core_formation.jl"
 
@@ -41,8 +41,8 @@ id = "core_radius_nx129"
 case = "percolation_r20_t0.85_phi0.25"
 description = "Volume-equivalent 3-D core radius against the 1-D percolation reference (Nx=129)"
 nx = 129
-value = 8.6050634772255271e+03
-reference = 8.9200000000000000e+03
+value = 8.7633204284600124e+03
+reference = 9.0399999999999982e+03
 atol = 4.6875000000000000e+02
 rtol = 0.0000000000000000e+00
 comparison = "isapprox"
@@ -67,8 +67,8 @@ id = "depleted_mantle_xfe_nx129"
 case = "percolation_r20_t0.85_phi0.25"
 description = "Mean binned bulk metal volume fraction in the depleted percolation shell [10.5, 12.5] km (Nx=129)"
 nx = 129
-value = 7.4744855659255385e-02
-reference = 7.6703199060236815e-02
+value = 7.5971320242240514e-02
+reference = 7.7622705600246977e-02
 atol = 1.7999999999999999e-02
 rtol = 0.0000000000000000e+00
 comparison = "isapprox"
@@ -80,8 +80,8 @@ id = "centre_tmax_nx129"
 case = "percolation_r20_t0.85_phi0.25"
 description = "Median peak temperature of rock markers in the centre bin against the 1-D peak temperature (Nx=129)"
 nx = 129
-value = 1.5062964480256014e+03
-reference = 1.5097346550496345e+03
+value = 1.5106803356890773e+03
+reference = 1.5134794538274527e+03
 atol = 1.8000000000000000e+01
 rtol = 0.0000000000000000e+00
 comparison = "isapprox"
@@ -93,7 +93,7 @@ id = "tmax_rel_l2_hot_nx129"
 case = "percolation_r20_t0.85_phi0.25"
 description = "Relative L2 error of the binned peak temperature rise where 1-D peak temperature is at least 1100 K (Nx=129)"
 nx = 129
-value = 1.4750780376398967e-02
+value = 1.4690847447236541e-02
 reference = 0.0000000000000000e+00
 atol = 2.1999999999999999e-02
 rtol = 0.0000000000000000e+00
@@ -106,7 +106,7 @@ id = "iron_inventory_drift_nx129"
 case = "percolation_r20_t0.85_phi0.25"
 description = "Relative end-to-start drift of the 3-D planetesimal iron volume inventory (Nx=129)"
 nx = 129
-value = 1.9818691481220455e-06
+value = 2.0043946817086641e-06
 reference = 0.0000000000000000e+00
 atol = 1.5000000000000000e-05
 rtol = 0.0000000000000000e+00
@@ -119,8 +119,8 @@ id = "rainout_core_radius_nx65"
 case = "rainout_r50_t0.35_phi0.25"
 description = "Volume-equivalent 3-D core radius of the magma-ocean rain-out case against 1-D (Nx=65)"
 nx = 65
-value = 3.0399755039194701e+04
-reference = 3.2199999999999993e+04
+value = 3.0460368907782224e+04
+reference = 3.2399999999999993e+04
 atol = 3.7500000000000000e+03
 rtol = 0.0000000000000000e+00
 comparison = "isapprox"
@@ -132,22 +132,22 @@ id = "rainout_depleted_xfe_nx65"
 case = "rainout_r50_t0.35_phi0.25"
 description = "Mean binned residual metal fraction in the molten magma-ocean shell [34, 40] km (Nx=65)"
 nx = 65
-value = 1.9234534021824401e-02
+value = 1.5475711293366735e-02
 reference = 0.0000000000000000e+00
 atol = 1.0000000000000000e-02
 rtol = 0.0000000000000000e+00
 comparison = "le_atol"
 units = "dimensionless"
 status = "KNOWN FAIL"
-known_failure = "With cells of 1.9 km the outer mantle peaks a few kelvin colder than in the 1-D model. Metal stays trapped from a radius of 40 km outwards and not from 44 km, and its inner edge lies in the band from 34 to 40 km."
+known_failure = "With cells of 1.9 km the outer mantle peaks a few kelvin colder than in the 1-D model. Metal stays trapped from a radius of 40 km outwards and not from 45 km, and its inner edge lies in the band from 34 to 40 km."
 
 [[metrics]]
 id = "rainout_centre_tmax_nx65"
 case = "rainout_r50_t0.35_phi0.25"
 description = "Median centre peak temperature of the magma-ocean rain-out case against 1-D (Nx=65)"
 nx = 65
-value = 1.5962661227581557e+03
-reference = 1.5984557871868890e+03
+value = 1.5965226362278017e+03
+reference = 1.5986770440114549e+03
 atol = 1.0000000000000000e+01
 rtol = 0.0000000000000000e+00
 comparison = "isapprox"
@@ -159,8 +159,8 @@ id = "rainout_centre_tend_nx65"
 case = "rainout_r50_t0.35_phi0.25"
 description = "Centre temperature at the end of the magma-ocean rain-out case against 1-D (Nx=65)"
 nx = 65
-value = 1.5952645643740727e+03
-reference = 1.5972455512678653e+03
+value = 1.5954920133732633e+03
+reference = 1.5974755552809604e+03
 atol = 1.0000000000000000e+01
 rtol = 0.0000000000000000e+00
 comparison = "isapprox"
@@ -172,7 +172,7 @@ id = "rainout_iron_inventory_drift_nx65"
 case = "rainout_r50_t0.35_phi0.25"
 description = "Relative end-to-start drift of the 3-D planetesimal iron volume inventory on rain-out (Nx=65)"
 nx = 65
-value = 1.8994133860959343e-05
+value = 1.9054012836282412e-05
 reference = 0.0000000000000000e+00
 atol = 5.0000000000000002e-05
 rtol = 0.0000000000000000e+00
@@ -185,8 +185,8 @@ id = "rainout_core_radius_nx129"
 case = "rainout_r50_t0.35_phi0.25"
 description = "Volume-equivalent 3-D core radius of the magma-ocean rain-out case against 1-D (Nx=129)"
 nx = 129
-value = 3.1178000000000000e+04
-reference = 3.2199999999999993e+04
+value = 3.1275361109907873e+04
+reference = 3.2399999999999993e+04
 atol = 1.8750000000000000e+03
 rtol = 0.0000000000000000e+00
 comparison = "isapprox"
@@ -198,8 +198,8 @@ id = "rainout_centre_tend_nx129"
 case = "rainout_r50_t0.35_phi0.25"
 description = "Centre temperature at the end of the magma-ocean rain-out case against 1-D (Nx=129)"
 nx = 129
-value = 1.5962000000000000e+03
-reference = 1.5972456046492248e+03
+value = 1.5963854267728805e+03
+reference = 1.5974756226144489e+03
 atol = 6.0000000000000000e+00
 rtol = 0.0000000000000000e+00
 comparison = "isapprox"
