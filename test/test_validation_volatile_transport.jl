@@ -217,6 +217,73 @@ const VT_SUITE_RECORD = DEFAULT_VOLATILE_TRANSPORT_SUITE_RECORD
         @test hyd_early.f_water_lost > hyd_mid.f_water_lost > hyd_late.f_water_lost
         @test 0.15 <= hyd_early.f_water_lost <= 1.0
         @test 0.0 <= hyd_late.f_water_lost <= 0.02
+        # The water that the vents take is the water that the rock and the pores lose
+        for r in (hyd_early, hyd_mid, hyd_late)
+            @test isapprox(
+                r.M_vent, r.M_water_init - r.M_water_retained; atol=1.0e-10 * r.M_water_init
+            )
+            @test r.energy_rel_error < 1.0e-9
+        end
+        # The freed water leaves the hot centre; if it stayed, it would fill 0.3 of the volume
+        @test 0.0 < hyd_early.phi[1] < 0.1
+
+        # Without a source the water starts at rest and stays: 26Al has decayed after 40 Myr
+        still = VTV.solve_hydrous_venting_sphere_1d(; t_form_yr=4.0e7, Nr=160, eta=Inf)
+        @test still.M_vent < 1.0e-9 * still.M_water_init
+        # Its pressure is its weight under the gravity of the sphere, G M(r) / r^2
+        X, phi = VTV.HYD_XW_INIT, VTV.HYD_PHI_INIT
+        dry, wet = VTV.M_D_HYD, VTV.M_D_HYD + VTV.M_H2O_REF
+        solid = (1.0 - X) * dry / VTV.RHO_SIL_REF + X * wet / VTV.RHO_W_HYD
+        rock = ((1.0 - X) * dry + X * wet) / solid
+        rho = (1.0 - phi) * rock + phi * VTV.RHO_FLUID_HYD
+        slope = 4.0 * pi / 3.0 * VTV.G_GRAV_REF * rho * VTV.RHO_FLUID_HYD
+        rest = 0.5 * slope .* (VTV.R_PLANET_CASE^2 .- still.r .^ 2)
+        @test all(isapprox.(still.pf[1:100], rest[1:100]; rtol=2.0e-2))
+
+        # Parts of the solver against exact solutions, for dry rock with open pores
+        Nr, R = 160, 5.0e4
+        volume = 4.0 * pi / 3.0 .* diff(range(0.0, R; length=Nr + 1) .^ 3)
+        shells(phi, T) = VTV.HydrousShells(
+            volume ./ VTV.V_DRY_HYD,
+            zeros(Nr),
+            volume .* phi ./ (1.0 - phi),
+            fill(T, Nr),
+            zeros(Nr),
+        )
+        k_rock, release, dt = 1.0e-14, 2.0e-14, 1.0e13
+        function drain(phi, T, freed)
+            s = shells(phi, T)
+            geo = VTV._shell_geometry(s)
+            settings = (; k_rock, phi_init=phi, k_vent=1.0e-8, eta=Inf, vent_depth=1.0e3)
+            local flow
+            for _ in 1:30
+                flow = VTV._drain_shells!(
+                    s, geo, freed * dt .* geo.volume, dt; settings..., P_vent=10.0
+                )
+            end
+            return (; s.pf, flow.vented, geo)
+        end
+        for phi in (VTV.HYD_PHI_INIT, VTV.HYD_PHIMIN)
+            fed, rest = drain(phi, 300.0, release), drain(phi, 300.0, 0.0)
+            (; geo) = fed
+            @test isapprox(fed.vented, release * dt * sum(geo.volume); rtol=1.0e-6)
+            # A steady source drives the pressure eta s (r_out^2 - r^2) / (6 k) above that at r_out
+            excess = fed.pf .- rest.pf
+            exact =
+                VTV.MU_FLUID_HYD * release / (6.0 * k_rock) .*
+                (geo.rc[end]^2 .- geo.rc .^ 2)
+            @test all(isapprox.((excess .- excess[end])[1:100], exact[1:100]; rtol=1.0e-2))
+            @test abs(rest.vented) < 1.0e-6 * fed.vented
+        end
+        # No water leaves through a frozen shell
+        @test iszero(drain(VTV.HYD_PHI_INIT, 250.0, release).vented)
+        # In 1 long step a steady source of heat gives T - T_surface = q (R^2 - r^2) / (6 k)
+        s = shells(VTV.HYD_PHI_INIT, 250.0)
+        geo, q = VTV._shell_geometry(s), 1.0e-7
+        k = VTV._bruggeman_k_1d(VTV.K_ROCK_REF, VTV.K_FLUID_HYD, VTV.HYD_PHI_INIT)
+        VTV._heat_shells!(s, geo, q .* geo.volume, 1.0e22)
+        warm = VTV.T_AMB_CASE .+ q / (6.0 * k) .* (geo.rf[end]^2 .- geo.rc .^ 2)
+        @test all(isapprox.(s.T, warm; atol=0.01))
 
         # The vented mass changes with the grid (see the known limit on the page), its budget not
         for Nx in (17, 25)
