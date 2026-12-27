@@ -817,3 +817,44 @@ function init_marker_arrays(
     groups = NamedTuple(group_pairs)
     return MarkerArrays(core, groups)
 end
+
+"""
+Set the iron and the oxygen offset of new rock markers from their metal and type.
+
+$(SIGNATURES)
+
+[`init_marker_arrays`](@ref) fills the redox arrays before the markers have a type or metal.
+
+# Arguments
+
+    - `markers`: marker arrays that hold the start state
+    - `cfg`: simulation configuration
+
+# Returns
+
+    - nothing
+"""
+function _init_fresh_redox_markers!(markers::MarkerArrays, cfg::SimulationConfig)::Nothing
+    cfg.redox.active || return nothing
+    core = markers.core
+    metal = haskey(markers.groups, :metal) ? markers.groups.metal.Xfe_bulk : nothing
+    start = setup_marker_redox_properties(
+        length(core.tm),
+        cfg.redox;
+        initial_xfe_bulk=metal,
+        tkm=core.tkm,
+        pfm=core.pfm0,
+        tm=core.tm,
+        rhosolidm=cfg.materials.rhosolidm,
+        rhosolid=cfg.materials.rhosolidm[1],
+        rho_metal=cfg.coreformation.rho_metal,
+    )
+    redox = markers.groups.redox
+    for m in eachindex(core.tm)
+        core.tm[m] < 3 || continue
+        for name in (:nFe0_m, :nFe2_m, :nFe3_m, :deltaIW_m)
+            getfield(redox, name)[m] = getfield(start, name)[m]
+        end
+    end
+    return nothing
+end

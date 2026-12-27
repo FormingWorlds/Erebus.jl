@@ -392,6 +392,7 @@ function setup_simulation_markers_and_state(
             rplanet_val;
             Xfe_bulk=marker_metal_share(markers),
         )
+        _init_fresh_redox_markers!(markers, cfg)
         init_dry_porosity_markers!(markers, cfg, xcenter_val, ycenter_val)
         fill_rock_amounts!(
             core,

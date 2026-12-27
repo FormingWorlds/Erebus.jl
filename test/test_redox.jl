@@ -990,3 +990,61 @@ end
         rtol=1e-12,
     )
 end
+
+@testset "Start markers hold the silicate iron of rock with metal, as accreted markers do" begin
+    cfg = SimulationConfig(;
+        grid=GridConfig(; Nx=9, Ny=9, xsize=40.0e3, ysize=40.0e3),
+        geometry=GeometryConfig(;
+            rplanet=12.0e3, rcrust=10.0e3, xcenter=20.0e3, ycenter=20.0e3
+        ),
+        coreformation=CoreFormationConfig(; percolation_active=true, Xfe_bulk=0.2),
+        materials=MaterialConfig(; rhosolidm=[3300.0, 3000.0, 1.0]),
+        redox=RedoxConfig(; active=true),
+    )
+    markers = mktempdir() do dir
+        state, _, _, telemetry, _ = Erebus.init_simulation(cfg; output_path=dir)
+        telemetry === nothing || close(telemetry)
+        return state.markers
+    end
+    core, redox = markers.core, markers.groups.redox
+    rock = findall(<(3), core.tm)
+    @test any(==(1), core.tm[rock]) && any(==(2), core.tm[rock])
+    # The silicate has 15 % FeO by mass, and metal and silicate add up to the rock
+    silicate = (redox.nFe2_m[rock] .+ redox.nFe3_m[rock]) .* 0.071844 ./ 0.15
+    @test all(isapprox.(redox.nFe0_m[rock] .* Erebus.M_Fe .+ silicate, 1.0; atol=1.0e-12))
+
+    m = rock[findfirst(==(2), core.tm[rock])]
+    held(m) =
+        (; (n => getfield(redox, n)[m] for n in (:nFe0_m, :nFe2_m, :nFe3_m, :deltaIW_m))...)
+    start = held(m)
+    params = (;
+        T_accreted=core.tkm[m],
+        phi_accreted=core.phim[m],
+        XW_acc=core.XWsolidm0[m],
+        Xfe_accreted=0.2,
+        H2O_acc=0.0,
+        XC_accreted=0.0,
+        XN_accreted=0.0,
+        XS_accreted=0.0,
+        current_time=0.0,
+    )
+    Erebus._init_accreted_marker!(markers, m, params; cfg)
+    accreted = held(m)
+    for n in (:nFe0_m, :nFe2_m, :nFe3_m)
+        @test isapprox(start[n], accreted[n]; rtol=1.0e-12)
+    end
+    @test isapprox(start.deltaIW_m, accreted.deltaIW_m; atol=0.01)
+
+    # A new call changes neither the carbon of a rock marker nor an air marker
+    air = findfirst(==(3), core.tm)
+    carbon = (:nC_graphite_m, :nCO_m, :nCO2_m, :nCH4_m)
+    for (i, n) in enumerate(carbon)
+        getfield(redox, n)[m] = 0.01 * i
+    end
+    redox.nFe2_m[air], redox.deltaIW_m[air] = 0.0, 1.0
+    redox.nFe2_m[m] = 0.0
+    Erebus._init_fresh_redox_markers!(markers, cfg)
+    @test isapprox(redox.nFe2_m[m], start.nFe2_m; rtol=1.0e-12)
+    @test isapprox([getfield(redox, n)[m] for n in carbon], 0.01 .* (1:4); rtol=1.0e-12)
+    @test isapprox([redox.nFe2_m[air], redox.deltaIW_m[air]], [0.0, 1.0]; atol=1.0e-14)
+end
