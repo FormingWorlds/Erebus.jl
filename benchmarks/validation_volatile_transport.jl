@@ -4687,11 +4687,13 @@ function check_suite_record_static(
         ]
         issorted(mo_h; lt=(<=)) && all(mo_h[i] < mo_h[i + 1] for i in 1:4) ||
             push!(errs, "Magma-ocean retained H is not strictly increasing with t_form")
-        mo_c = [
-            val_map["mo_f_core_C_tf$(s)"] for s in ("0p20", "0p27", "0p35", "0p42", "2p50")
-        ]
-        all(mo_c[i] > mo_c[i + 1] for i in 1:4) ||
-            push!(errs, "Magma-ocean core C is not strictly decreasing with t_form")
+        # The steps of each body also move carbon, so the order is that of the 1-D model
+        mo_c = ["mo_f_core_C_tf$(s)" for s in ("0p20", "0p27", "0p35", "0p42", "2p50")]
+        sign.(diff([val_map[id] for id in mo_c])) == sign.(diff([ref_map[id] for id in mo_c])) ||
+            push!(
+                errs,
+                "Magma-ocean core C does not follow the order of the 1-D model in t_form",
+            )
         hy_w = [
             val_map["hyd_f_bound_H2O_tf$(s)"] for
             s in ("1p10", "1p35", "1p65", "2p10", "3p00")

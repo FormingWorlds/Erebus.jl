@@ -172,6 +172,12 @@ const VT_SUITE_RECORD = DEFAULT_VOLATILE_TRANSPORT_SUITE_RECORD
         @test ref_coarse.n_steps == length(VTV.steps_2d("grid_nx65"))
         even = VTV.solve_volatile_planetesimal_1d(; Nr=100, dt_yr=1.0e4, n_steps=55)
         @test isapprox(with_steps(fill(1.0e4, 55)).f_core_C, even.f_core_C; rtol=1.0e-14)
+        # With the same steps, a body that forms later puts less carbon into its core
+        core_c(t) = VTV.solve_volatile_planetesimal_1d(;
+            Nr=100, t_form_yr=t, dt_yr=1.0e4, n_steps=55
+        ).f_core_C
+        later = [core_c(0.20e6), core_c(0.27e6), even.f_core_C, core_c(0.42e6)]
+        @test all(-0.06 .< diff(later) .< -0.02)
         for bad in (Float64[], [1.0e4, 0.0], [1.0e4, NaN])
             @test_throws DomainError with_steps(bad)
         end
@@ -393,7 +399,8 @@ const VT_SUITE_RECORD = DEFAULT_VOLATILE_TRANSPORT_SUITE_RECORD
             smap["mo_f_retained_H_tf0p42"] <
             smap["mo_f_retained_H_tf2p50"]
         # Core carbon also depends on the steps of each body, so its order is that of the 1-D model
-        core_c(d) = [d["mo_f_core_C_tf$(t)"] for t in ("0p20", "0p27", "0p35", "0p42", "2p50")]
+        core_c(d) =
+            [d["mo_f_core_C_tf$(t)"] for t in ("0p20", "0p27", "0p35", "0p42", "2p50")]
         @test sign.(diff(core_c(smap))) == sign.(diff(core_c(sref))) == [-1, 1, -1, -1]
         @test 0.999 <= smap["mo_f_retained_H_tf2p50"] <= 1.0001
         @test smap["hyd_f_bound_H2O_tf1p10"] <
