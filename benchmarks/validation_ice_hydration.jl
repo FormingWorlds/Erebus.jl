@@ -2881,12 +2881,20 @@ function suite_case_config(case::Tuple)::SimulationConfig
     )
 end
 
-"""
-    suite_config_text(; constants...) -> String
+# Limit and pinned reference of a metric of the suite record, for `suite_digest_text`
+suite_limit(id::AbstractString) = metric_limit(id)
+suite_reference(id::AbstractString) = suite_reference_value(id)
+# Modules whose physical constants the 1-D reference uses
+const DIGEST_SOURCES = ()
 
-Serialize all suite case configurations and hashed constants into canonical text.
+"""
+    suite_config_text(; limit=suite_limit, reference=suite_reference, constants...) -> String
+
+Serialize all suite case configurations, the hashed constants and the rules of the suite into
+canonical text.
 
 # Arguments
+- `limit`, `reference`: see `suite_digest_text`.
 - `constants`: values that replace those of `SUITE_HASHED_CONSTANTS` with the same name.
 
 # Raises
@@ -2895,7 +2903,9 @@ Serialize all suite case configurations and hashed constants into canonical text
 # Returns
 - `String`: Canonical suite configuration text.
 """
-function suite_config_text(; constants...)::String
+function suite_config_text(;
+    limit=suite_limit, reference=suite_reference, constants...
+)::String
     unknown = setdiff(keys(constants), SUITE_HASHED_CONSTANTS)
     isempty(unknown) || throw(ArgumentError("not in SUITE_HASHED_CONSTANTS: $unknown"))
     io = IOBuffer()
@@ -2909,18 +2919,19 @@ function suite_config_text(; constants...)::String
         value = get(constants, name, getfield(@__MODULE__, name))
         println(io, "case.", name, "=", PSV._canonical_field_repr(value))
     end
+    print(io, PSV.suite_digest_text(@__MODULE__; limit, reference))
     return String(take!(io))
 end
 
 """
-    suite_config_sha256() -> String
+    suite_config_sha256(; rules...) -> String
 
-Return 64-character lowercase hexadecimal SHA-256 digest of `suite_config_text()`.
+Return 64-character lowercase hexadecimal SHA-256 digest of `suite_config_text(; rules...)`.
 
 # Returns
 - `String`: Hexadecimal SHA-256 digest.
 """
-suite_config_sha256()::String = bytes2hex(sha256(suite_config_text()))
+suite_config_sha256(; rules...)::String = bytes2hex(sha256(suite_config_text(; rules...)))
 
 """
     expected_suite_config_summary() -> Dict{String,Any}

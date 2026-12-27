@@ -47,45 +47,12 @@ function prepare_suite_workdir(
     write(joinpath(res_dir, "header.csv"), join(S3V.SUITE_RESULT_HEADER, ",") * "\n")
     tags = String[]
     for e in S3V.SUITE_CASES
-        (
-            tg,
-            _grp,
-            _mid,
-            rp,
-            phi0,
-            tf,
-            dur,
-            nx,
-            dt_yr,
-            sph,
-            ral,
-            chond,
-            por_on,
-            melt_on,
-            st_on,
-            _cls,
-        ) = e
+        tg = e[1]
         push!(tags, tg)
         cdir = joinpath(runs_dir, tg)
         mkpath(cdir)
-        nx_use = smoke ? 19 : nx
-        nst_use = smoke ? 3 : nothing
-        t_end_use = smoke ? (tf + 3.0 * dt_yr) : (tf + dur)
         S3V.write_sphere_l16_toml(
-            joinpath(cdir, "erebus.toml");
-            R_p=rp,
-            t_form_yr=tf,
-            t_end_yr=t_end_use,
-            Nx=nx_use,
-            dt_yr=dt_yr,
-            n_steps=nst_use,
-            spherical=sph,
-            ratio_al=ral,
-            chondritic_heating=chond,
-            porosity_active=por_on,
-            phi_init=phi0,
-            melting_active=melt_on,
-            soft_turbulence=st_on,
+            joinpath(cdir, "erebus.toml"); S3V.suite_case_kwargs(e; smoke)...
         )
     end
     write(joinpath(wdir, "cases.txt"), join(tags, "\n") * "\n")

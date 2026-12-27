@@ -129,7 +129,8 @@ function _gauss_legendre(n::Int)
     return x, w
 end
 
-const GL_X, GL_W = _gauss_legendre(12)
+const GL_ORDER = 12
+const GL_X, GL_W = _gauss_legendre(GL_ORDER)
 const GL_PANELS = 6
 
 """
@@ -2055,20 +2056,34 @@ function suite_metric_limit(id::AbstractString, nx::Int, d_shell_ref::Float64)
     return throw(ArgumentError("unknown suite metric id '$id'"))
 end
 
+# Limit and pinned reference of a metric of the suite record, for `suite_digest_text`
+function suite_limit(id::AbstractString)
+    tag = replace(id, r"^(shell_depth|tmax_rel_l2)_" => "")
+    nx = only(c[2] for c in SUITE_CASES if c[1] == tag)
+    return suite_metric_limit(id, nx, suite_reference(id))
+end
+function suite_reference(id::AbstractString)
+    startswith(id, "shell_depth_") || return 0.0
+    return suite_reference_depth(replace(id, "shell_depth_" => ""))
+end
+# Modules whose physical constants the 1-D reference uses
+const DIGEST_SOURCES = ()
+
 """
-    suite_config_text()
+    suite_config_text(; rules...)
 
 Return the text that `suite_config_sha256` hashes: per case of `SUITE_CASES` one line with
 the case tuple and one line `suite.<tag>.section.field=value` per field of the sections in
 `BENCHMARK_CONFIG_SECTIONS` of `suite_case_config`, then one line `case.NAME=value` per
-constant of `SUITE_HASHED_CONSTANTS`.
+constant of `SUITE_HASHED_CONSTANTS`, then the rules of the suite (`suite_digest_text`, which
+takes the keywords).
 
 Returns
 -------
 String
     The canonical text of the case set.
 """
-function suite_config_text()::String
+function suite_config_text(; rules...)::String
     io = IOBuffer()
     for case in SUITE_CASES
         tag = case[1]
@@ -2085,20 +2100,23 @@ function suite_config_text()::String
     for name in SUITE_HASHED_CONSTANTS
         println(io, "case.", name, "=", _canonical_field_repr(getfield(@__MODULE__, name)))
     end
+    print(io, suite_digest_text(@__MODULE__; rules...))
     return String(take!(io))
 end
 
 """
-    suite_config_sha256()
+    suite_config_sha256(; rules...)
 
-Return the SHA-256 digest of `suite_config_text()`, the configuration hash of the case set.
+Return the SHA-256 digest of `suite_config_text(; rules...)`, the configuration hash of the case set.
 
 Returns
 -------
 String
     64-character lowercase hexadecimal SHA-256 digest.
 """
-suite_config_sha256()::String = bytes2hex(sha256(suite_config_text()))
+function suite_config_sha256(; rules...)::String
+    return bytes2hex(sha256(suite_config_text(; rules...)))
+end
 
 """
     expected_suite_config_summary()

@@ -2798,12 +2798,19 @@ const SUITE_HASHED_CONSTANTS = (
     HASHED_CASE_CONSTANTS...,
 )
 
-"""
-    suite_config_sha256() -> String
+# Limit and pinned reference of a metric of the suite record, for `suite_digest_text`
+suite_limit(id::AbstractString) = metric_limit(id)
+suite_reference(id::AbstractString) = suite_reference_value(id)
+# Modules whose physical constants the 1-D reference uses
+const DIGEST_SOURCES = ()
 
-Return 64-character lowercase SHA-256 digest of all `SUITE_RUN_SPECS` configs and constants.
 """
-function suite_config_sha256()::String
+    suite_config_sha256(; rules...) -> String
+
+Return 64-character lowercase SHA-256 digest of all `SUITE_RUN_SPECS` configs and constants and
+of the rules of the suite (`suite_digest_text`, which takes the keywords).
+"""
+function suite_config_sha256(; rules...)::String
     io = IOBuffer()
     for spec in SUITE_RUN_SPECS
         tag = spec[1]
@@ -2816,6 +2823,7 @@ function suite_config_sha256()::String
             io, "case.", name, "=", PSV._canonical_field_repr(getfield(@__MODULE__, name))
         )
     end
+    print(io, PSV.suite_digest_text(@__MODULE__; rules...))
     return bytes2hex(sha256(String(take!(io))))
 end
 
