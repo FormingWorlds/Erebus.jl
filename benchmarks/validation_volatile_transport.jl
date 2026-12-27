@@ -3723,10 +3723,16 @@ end
     bound_water_share(m_start, m_end) -> Float64
 
 Share of the bound water `m_start` [kg] that is left as `m_end` [kg]; 1 for rock that has none at
-both times, and `Inf` for rock that starts without bound water and gets some.
+both times, and `Inf` for rock that starts without bound water and gets some. A negative or
+non-finite mass is a `DomainError`.
 """
 function bound_water_share(m_start::Real, m_end::Real)::Float64
-    return iszero(m_start) && iszero(m_end) ? 1.0 : m_end / m_start
+    for m in (m_start, m_end)
+        isfinite(m) && m >= 0.0 ||
+            throw(DomainError(m, "a mass of water must be finite and >= 0"))
+    end
+    iszero(m_start) && return iszero(m_end) ? 1.0 : Inf
+    return m_end / m_start
 end
 
 """
