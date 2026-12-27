@@ -61,7 +61,7 @@ $$1 - \frac{1}{15\,\tau} \left(1 - \frac{90}{\pi^4} \sum_{n \ge 1} \frac{e^{-n^2
 
 Here $D$ is the diffusivity of the pore pressure in m²/s, and $\tau$ is the time without units.
 The run ends at $\tau = 5$, and `0.9867` of the freed water has then left.
-The test checks the formula at early times against the solution for a flat surface, $4 \sqrt{\tau / \pi}$.
+The test checks the formula at early times against the solution for a flat surface with a correction for the curvature, $4 \sqrt{\tau / \pi} - 3 \tau / 2$.
 
 **Why it matters.**
 Water that hydrated rock frees leaves a planetesimal by this path.
@@ -99,6 +99,9 @@ The vents sit at the centres of the outermost cells of rock, up to 1 cell below 
 The water therefore drains through a sphere that is slightly too small, and the pressure is too low.
 At `Nx = 33` the excess pressure at the centre is 6 to 9 % too low, and at `Nx = 65` 4 to 5 %.
 The error is of first order in the cell size.
+The markers put the freed water on the grid, so a cell gets between 0.4 and 1.6 times the water of the formula.
+The sum over the body is `0.95` to `0.97` of the one of the formula at `Nx = 33` and `0.98` at `Nx = 65`.
+The share is taken from the water that the grid holds, so this does not enter it.
 
 !!! details "Test details"
     - Reference: the 2 formulas above, for the radius of the rock of each run.
@@ -138,6 +141,9 @@ This case has no figure, because the right result is that nothing changes.
 **Known limit.**
 The cells near the surface make a staircase, so some nodes lie slightly above the surface circle.
 These cells give off up to $7 \times 10^{-7}$ of their volume in a step.
+The gravity of this case grows with the distance also outside of the body.
+With a gravity that falls as $1/r^2$ outside, as in a full run, the vents take the weight of the water near the surface up to 2 % too small.
+The centre then loses `0.1`% of the weight of its water in the 10 steps at `Nx = 33` and `0.04`% at `Nx = 65`.
 
 !!! details "Test details"
     - Reference: the pressure of water at rest above.

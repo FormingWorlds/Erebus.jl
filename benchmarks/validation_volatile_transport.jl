@@ -173,7 +173,7 @@ const HYD_PHI_INIT = 0.03
 const HYD_PHIMIN = 0.015
 const HYD_T_INIT_K = 300.0
 # At this permeability water leaves on all sides alike, as in the 1-D sphere; at a value
-# 100 times higher it takes the vents that thaw first, and one side of the body stays cold
+# 100 times higher it leaves through half as many vents, which a 1-D model cannot show
 const HYD_K_ROCK_M2 = 2.0e-14
 const HYD_K_VENT_M2 = 2.0e-11
 const HYD_ETA_SOLID = 1.0e22

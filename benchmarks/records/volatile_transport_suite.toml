@@ -6,8 +6,8 @@
 id = "volatile_transport_suite"
 title = "Volatile Transport Multi-Case Suite Validation"
 page = "validation/volatile_transport.md"
-src_commit = "a20b96ae00e6b4f2cf5daa4e28903965884a135a"
-timestamp_utc = "2026-12-27T05:59:48Z"
+src_commit = "acd975e9dbd0acdae1288166ee242f16ad00cb06"
+timestamp_utc = "2026-12-27T07:25:03Z"
 julia_version = "1.12.7"
 config_sha256 = "3f67b4319315d13cedebadddced55e8cdd1212a1620f3dd12521704d2f82f3ea"
 reference_type = "1d_fv"
@@ -531,7 +531,7 @@ id = "hyd_f_bound_H2O_tf1p10"
 case = "hyd_tf1p10"
 description = "Retained phyllosilicate-bound water fraction in the serpentine dehydration sweep (Nx=65)"
 nx = 65
-value = 3.1279971504329529e-01
+value = 3.1323418376993084e-01
 reference = 2.3251018982971616e-01
 atol = 5.5000000000000000e-02
 rtol = 0.0000000000000000e+00
@@ -571,7 +571,7 @@ id = "hyd_f_bound_H2O_tf1p35"
 case = "hyd_tf1p35"
 description = "Retained phyllosilicate-bound water fraction in the serpentine dehydration sweep (Nx=65)"
 nx = 65
-value = 5.4193177485743160e-01
+value = 5.4444655519639085e-01
 reference = 4.9190596718965901e-01
 atol = 5.5000000000000000e-02
 rtol = 0.0000000000000000e+00
@@ -610,7 +610,7 @@ id = "hyd_f_bound_H2O_tf1p65"
 case = "hyd_tf1p65"
 description = "Retained phyllosilicate-bound water fraction in the serpentine dehydration sweep (Nx=65)"
 nx = 65
-value = 8.9972061466480335e-01
+value = 9.0619139600488030e-01
 reference = 8.9527186132006142e-01
 atol = 5.5000000000000000e-02
 rtol = 0.0000000000000000e+00
