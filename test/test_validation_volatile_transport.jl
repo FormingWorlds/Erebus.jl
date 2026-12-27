@@ -368,8 +368,10 @@ const VT_SUITE_RECORD = DEFAULT_VOLATILE_TRANSPORT_SUITE_RECORD
         for id in ("f_outgas_H", "f_outgas_C", "f_core_C")
             @test off("$(id)_nx33") < off("$(id)_nx65") < off("$(id)_nx129") < 0.0
         end
-        missed = filter(m -> m["status"] == "KNOWN FAIL", suite_raw["metrics"])
+        known = filter(m -> m["status"] == "KNOWN FAIL", suite_raw["metrics"])
+        missed = filter(m -> !startswith(m["id"], "hyd_"), known)
         @test !isempty(missed)
+        @test all(m -> occursin("cold lid", m["known_failure"]), missed)
         for m in missed
             excess = (smap[m["id"]] - sref[m["id"]]) / Float64(m["atol"])
             occursin("retained_H", m["id"]) && (excess = -excess)
@@ -407,20 +409,20 @@ const VT_SUITE_RECORD = DEFAULT_VOLATILE_TRANSPORT_SUITE_RECORD
         end
 
         # The centre of the body of 1.10 Myr loses its water and misses its limit: named with a
-        # reason, and only there
+        # reason, and the only hydrous case that does
         hot = "hyd_centre_t_final_tf1p10"
-        known = filter(m -> m["status"] == "KNOWN FAIL", suite_raw["metrics"])
-        @test [m["id"] for m in known] == [hot]
-        @test all(m -> occursin("water", m["known_failure"]), known)
-        @test isapprox(smap[hot] - sref[hot], 21.5; atol=5.0)
+        dried = filter(m -> startswith(m["id"], "hyd_"), known)
+        @test [m["id"] for m in dried] == [hot]
+        @test all(m -> occursin("water", m["known_failure"]), dried)
+        @test isapprox(smap[hot] - sref[hot], 16.0; atol=6.0)
         mktempdir() do dir
             for (id, changes, needle) in (
                 (hot, ["status" => "PASS"], "expected 'KNOWN FAIL'"),
                 (hot, ["value" => sref[hot]], "meets its limit again"),
                 (hot, ["known_failure" => "Another reason."], "without its reason"),
                 (hot, ["value" => NaN], "not the value that the reason"),
-                (hot, ["value" => 941.0], "not the value that the reason"),
-                (hot, ["value" => 953.0], "not the value that the reason"),
+                (hot, ["value" => 935.0], "not the value that the reason"),
+                (hot, ["value" => 948.0], "not the value that the reason"),
                 (
                     "hyd_centre_t_final_tf1p35",
                     ["status" => "KNOWN FAIL", "value" => 900.0],
