@@ -349,6 +349,8 @@ const VT_SUITE_RECORD = DEFAULT_VOLATILE_TRANSPORT_SUITE_RECORD
                 hyd_2d.T_centre, hyd_2d.T_centre_ref; atol=VTV.HYD_CENTRE_TFINAL_ATOL
             )
             @test 0.90 <= hyd_2d.f_water_retained <= 1.0001
+            # No pore reaches the smallest porosity in this time
+            @test iszero(hyd_2d.M_water_added)
             # The atmosphere holds the water that left the markers
             @test hyd_2d.M_vent_esc > 1.0e-6 * hyd_2d.ref_1d.M_water_init
             @test isapprox(hyd_2d.M_vent_esc, hyd_2d.M_rock_loss; rtol=1.0e-3)
@@ -397,6 +399,64 @@ const VT_SUITE_RECORD = DEFAULT_VOLATILE_TRANSPORT_SUITE_RECORD
         end
         for (m_start, m_end) in ((-1.0, -0.8), (4.0, -1.0), (Inf, 5.0), (4.0, NaN))
             @test_throws DomainError VTV.bound_water_share(m_start, m_end)
+        end
+    end
+
+    @testset "Hydrous sweep: water that the smallest porosity adds is no drift" begin
+        # Rock that starts at the smallest porosity has no water to give, so its vents take water
+        # that the porosity limit adds
+        r = VTV.run_hydrous_venting_case_2d(
+            VTV.make_hydrous_venting_config(;
+                Nx=17, t_form_yr=1.10e6, phi_init=VTV.HYD_PHIMIN, duration_yr=60_000.0
+            ),
+        )
+        drift, added = VTV.metric_limit.((
+            "hyd_water_drift_tf1p10", "hyd_water_added_tf1p10"
+        ))
+        @test 1.0e-6 < r.water_added_share < 1.0e-4
+        @test isapprox(r.M_water_added, r.M_vent_esc; rtol=1.0e-6)
+        @test VTV.metric_passes(r.water_drift, 0.0, drift)
+        @test VTV.metric_passes(r.water_added_share, 0.0, added)
+
+        cfg = VTV.make_hydrous_venting_config(; Nx=17)
+        st = mktempdir() do dir
+            st0, _, _, tel, _ = Erebus.init_simulation(cfg; output_path=dir)
+            tel !== nothing && close(tel)
+            return st0
+        end
+        core, acc = st.markers.core, st.accumulators
+        budget() = VTV.hydrous_water_budget(st)
+        start = budget()
+        @test iszero(start.added)
+        @test start.total > start.bnd > start.por > 0.0
+        @test isapprox(start.total, VTV.HYD_WATER_START_KG; rtol=0.02)
+        # Gas is part of the sum
+        gas = 1.0e-3 * start.por
+        acc.M_atm_total += gas
+        @test isapprox(budget().total - start.total, gas; rtol=1.0e-9)
+        acc.M_atm_total -= gas
+        # All rock markers lose 1e-10 of their rock and water: a leak
+        rock = copy(core.n_rock_m)
+        core.n_rock_m .= rock .* (1.0 - 1.0e-10)
+        leak = VTV.hydrous_water_drift(start, budget())
+        @test isapprox(leak, 1.0e-10; rtol=1.0e-3)
+        @test !VTV.metric_passes(leak, 0.0, drift)
+        # They gain 1e-3: a drift, until the porosity limits report this water
+        core.n_rock_m .= rock .* (1.0 + 1.0e-3)
+        @test isapprox(VTV.hydrous_water_drift(start, budget()), 1.0e-3; rtol=1.0e-9)
+        grown(x) = (; acc.water_budget..., cutoff=x * start.total)
+        acc.water_budget = grown(1.0e-3)
+        @test VTV.hydrous_water_drift(start, budget()) < 1.0e-12
+        @test isapprox(VTV.hydrous_water_added(start, budget()), 1.0e-3; rtol=1.0e-12)
+        # More than a tenth of the limit of the bound water is too much
+        bound = VTV.metric_limit("hyd_f_bound_H2O_tf1p35").atol
+        @test isapprox(added.atol, bound / 10.0; rtol=1.0e-12)
+        acc.water_budget = grown(0.11 * bound)
+        @test !VTV.metric_passes(VTV.hydrous_water_added(start, budget()), 0.0, added)
+        for bad in (0.0, NaN, Inf)
+            empty = (; start..., total=bad)
+            @test_throws DomainError VTV.hydrous_water_drift(empty, start)
+            @test_throws DomainError VTV.hydrous_water_added(empty, start)
         end
     end
 
@@ -721,6 +781,11 @@ const VT_SUITE_RECORD = DEFAULT_VOLATILE_TRANSPORT_SUITE_RECORD
                 else
                     1.0e-9
                 end
+                added = if startswith(tag, "hyd_")
+                    smap["hyd_water_added_$(replace(tag, "hyd_" => ""))"]
+                else
+                    NaN
+                end
                 row = join(
                     (
                         tag,
@@ -751,6 +816,8 @@ const VT_SUITE_RECORD = DEFAULT_VOLATILE_TRANSPORT_SUITE_RECORD
                         efrac,
                         drift,
                         1.0e-18,
+                        added,
+                        added * VTV.HYD_WATER_START_KG,
                     ),
                     ",",
                 )
