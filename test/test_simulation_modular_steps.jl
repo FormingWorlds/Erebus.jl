@@ -191,6 +191,7 @@ using Erebus
         core.tkm[rock] = 20.0
         tkm_before = copy(core.tkm)
         state.timestep = 2
+        state.grids.tk1 .= 305.0
         state.grids.DT .= -5.0
         diffuse_and_update_markers!(state, coords_actual, cfg, ws)
         @test core.tkm[rock] ≈ 25.0 atol = 1.0e-9
@@ -241,6 +242,7 @@ using Erebus
         rock = rocks[argmin(abs.(core.w3d_m[rocks] .- 0.5 * maximum(core.w3d_m[rocks])))]
         core.tkm[rock] = 20.0
         tkm_before = copy(core.tkm)
+        state.grids.tk1 .= 305.0
         state.grids.tk2 .= 300.0
         state.grids.DT .= -5.0
         state.timestep = 2

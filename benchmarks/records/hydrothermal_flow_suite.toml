@@ -6,8 +6,8 @@
 id = "hydrothermal_flow_suite"
 title = "Hydrothermal Convection and Spherical Cell-Flow Suite Validation"
 page = "validation/hydrothermal_flow.md"
-src_commit = "a6256fc4c883f22edf1da0817bc707deeb2d341c"
-timestamp_utc = "2026-12-03T14:42:07Z"
+src_commit = "16ffcb133a85b277e91c473550647b579dd7a7b8"
+timestamp_utc = "2026-12-25T09:27:49Z"
 julia_version = "1.12.7"
 config_sha256 = "bfc345110734f1c00ffab93e30cd4aac2722f2cdf87632d92d371bee9930440c"
 reference_type = "2d_polar_fv"
@@ -37,7 +37,7 @@ id = "sub_core_tfinal_nx129"
 case = "rayleigh_darcy_r40_phi0.25"
 description = "3-D spherical core-mean temperature (r <= 0.15 R_p) of the subcritical Ra = 45 case against the 2-D polar solver (Nx=129)"
 nx = 129
-value = 4.9659144865287408e+02
+value = 4.9659144860350011e+02
 reference = 4.9651006239366285e+02
 atol = 4.0000000000000000e+00
 rtol = 0.0000000000000000e+00
@@ -50,7 +50,7 @@ id = "sup_core_tfinal_nx129"
 case = "rayleigh_darcy_r40_phi0.25"
 description = "3-D spherical core-mean temperature (r <= 0.15 R_p) of the supercritical Ra = 250 case against the 2-D polar solver (Nx=129)"
 nx = 129
-value = 4.1575419404765245e+02
+value = 4.1575419412620784e+02
 reference = 4.0897787600676321e+02
 atol = 8.0000000000000000e+00
 rtol = 0.0000000000000000e+00
@@ -63,7 +63,7 @@ id = "sup_tmean3d_nx129"
 case = "rayleigh_darcy_r40_phi0.25"
 description = "3-D spherical volume-mean temperature of the supercritical Ra = 250 case against the 2-D polar solver (Nx=129)"
 nx = 129
-value = 3.4888871337973637e+02
+value = 3.4888871377880707e+02
 reference = 3.4518203211072381e+02
 atol = 4.0000000000000000e+00
 rtol = 0.0000000000000000e+00
@@ -76,7 +76,7 @@ id = "sup_nusselt_core_nx129"
 case = "rayleigh_darcy_r40_phi0.25"
 description = "Core convective Nusselt number of the supercritical Ra = 250 case against the 2-D polar solver (Nx=129)"
 nx = 129
-value = 1.5986983055847108e+00
+value = 1.5986983046596097e+00
 reference = 1.6826916888336694e+00
 atol = 1.1000000000000000e-01
 rtol = 0.0000000000000000e+00
@@ -89,7 +89,7 @@ id = "sup_qrms_3d_nx129"
 case = "rayleigh_darcy_r40_phi0.25"
 description = "3-D spherical root-mean-square Darcy velocity of the supercritical Ra = 250 case against the 2-D polar solver (Nx=129)"
 nx = 129
-value = 1.5976613779885774e-10
+value = 1.5976614003520636e-10
 reference = 1.5999491216309386e-10
 atol = 0.0000000000000000e+00
 rtol = 1.2000000000000000e-01
@@ -102,7 +102,7 @@ id = "sup_adv_power_residual_nx129"
 case = "rayleigh_darcy_r40_phi0.25"
 description = "Normalized 3-D spherical fluid heat-advection power residual of the supercritical Ra = 250 case (Nx=129)"
 nx = 129
-value = 3.7373739675396371e-07
+value = 3.7374473879320850e-07
 reference = 0.0000000000000000e+00
 atol = 1.0000000000000001e-05
 rtol = 0.0000000000000000e+00
@@ -115,7 +115,7 @@ id = "sweep_tcore_k1e15_nx65"
 case = "chondritic_al26_r40_phi0.25"
 description = "3-D spherical core-mean temperature at 2.95 Myr in the 26Al chondritic sweep at k0 = 1e-15 m^2 against the 2-D polar solver (Nx=65)"
 nx = 65
-value = 7.4781681409291139e+02
+value = 7.4778382097345605e+02
 reference = 7.4777806901306894e+02
 atol = 3.0000000000000000e+00
 rtol = 0.0000000000000000e+00
@@ -128,7 +128,7 @@ id = "sweep_qrms_k1e15_nx65"
 case = "chondritic_al26_r40_phi0.25"
 description = "3-D spherical root-mean-square Darcy velocity at 2.95 Myr in the 26Al chondritic sweep at k0 = 1e-15 m^2 (Nx=65)"
 nx = 65
-value = 8.0567787002824846e-14
+value = 6.2744594434681694e-14
 reference = 0.0000000000000000e+00
 atol = 2.0000000000000000e-12
 rtol = 0.0000000000000000e+00
@@ -141,7 +141,7 @@ id = "sweep_tcore_k1e14_nx65"
 case = "chondritic_al26_r40_phi0.25"
 description = "3-D spherical core-mean temperature at 2.95 Myr in the 26Al chondritic sweep at k0 = 1e-14 m^2 against the 2-D polar solver (Nx=65)"
 nx = 65
-value = 7.4781292184742904e+02
+value = 7.4778031646417662e+02
 reference = 7.4777434611174010e+02
 atol = 3.0000000000000000e+00
 rtol = 0.0000000000000000e+00
@@ -154,7 +154,7 @@ id = "sweep_qrms_k1e14_nx65"
 case = "chondritic_al26_r40_phi0.25"
 description = "3-D spherical root-mean-square Darcy velocity at 2.95 Myr in the 26Al chondritic sweep at k0 = 1e-14 m^2 (Nx=65)"
 nx = 65
-value = 8.5370862679543825e-13
+value = 6.5685231766189843e-13
 reference = 0.0000000000000000e+00
 atol = 1.9999999999999999e-11
 rtol = 0.0000000000000000e+00
@@ -167,7 +167,7 @@ id = "sweep_tcore_k1e13_nx65"
 case = "chondritic_al26_r40_phi0.25"
 description = "3-D spherical core-mean temperature at 2.95 Myr in the 26Al chondritic sweep at k0 = 1e-13 m^2 against the 2-D polar solver (Nx=65)"
 nx = 65
-value = 7.4777466297031208e+02
+value = 7.4774572653404152e+02
 reference = 7.4773770642326008e+02
 atol = 3.0000000000000000e+00
 rtol = 0.0000000000000000e+00
@@ -180,7 +180,7 @@ id = "sweep_qrms_k1e13_nx65"
 case = "chondritic_al26_r40_phi0.25"
 description = "3-D spherical root-mean-square Darcy velocity at 2.95 Myr in the 26Al chondritic sweep at k0 = 1e-13 m^2 (Nx=65)"
 nx = 65
-value = 2.2516505605275867e-11
+value = 1.4910004098313229e-11
 reference = 0.0000000000000000e+00
 atol = 5.0000000000000002e-11
 rtol = 0.0000000000000000e+00
@@ -193,7 +193,7 @@ id = "sweep_tcore_k3e13_nx65"
 case = "chondritic_al26_r40_phi0.25"
 description = "3-D spherical core-mean temperature at 2.95 Myr in the 26Al chondritic sweep at k0 = 3e-13 m^2 against the 2-D polar solver (Nx=65)"
 nx = 65
-value = 7.4806551997564350e+02
+value = 7.4808288043340087e+02
 reference = 7.4765977765643822e+02
 atol = 3.0000000000000000e+00
 rtol = 0.0000000000000000e+00
@@ -206,7 +206,7 @@ id = "sweep_qrms_k3e13_nx65"
 case = "chondritic_al26_r40_phi0.25"
 description = "3-D spherical root-mean-square Darcy velocity at 2.95 Myr in the 26Al chondritic sweep at k0 = 3e-13 m^2 (Nx=65)"
 nx = 65
-value = 9.7582543468719189e-10
+value = 1.0583897268065482e-09
 reference = 0.0000000000000000e+00
 atol = 2.0000000000000001e-09
 rtol = 0.0000000000000000e+00
@@ -219,7 +219,7 @@ id = "sweep_tcore_k1e12_nx65"
 case = "chondritic_al26_r40_phi0.25"
 description = "3-D spherical core-mean temperature at 2.95 Myr in the 26Al chondritic sweep at k0 = 1e-12 m^2 against the 2-D polar solver (Nx=65)"
 nx = 65
-value = 6.5319094159436941e+02
+value = 6.6321710805612281e+02
 reference = 6.4771844734757258e+02
 atol = 2.5000000000000000e+01
 rtol = 0.0000000000000000e+00
@@ -232,7 +232,7 @@ id = "sweep_qrms_k1e12_nx65"
 case = "chondritic_al26_r40_phi0.25"
 description = "3-D spherical root-mean-square Darcy velocity at 2.95 Myr in the 26Al chondritic sweep at k0 = 1e-12 m^2 (Nx=65)"
 nx = 65
-value = 1.9247312414475433e-09
+value = 1.7248348626913945e-09
 reference = 1.9225394887823540e-09
 atol = 0.0000000000000000e+00
 rtol = 2.0000000000000001e-01
@@ -258,7 +258,7 @@ id = "sweep_tcore_k1e14_nx129"
 case = "chondritic_al26_r40_phi0.25"
 description = "3-D spherical core-mean temperature at 2.95 Myr in the 26Al chondritic sweep at k0 = 1e-14 m^2 against the 2-D polar solver (Nx=129)"
 nx = 129
-value = 7.4779106594907887e+02
+value = 7.4778315606826868e+02
 reference = 7.4777434611174010e+02
 atol = 3.0000000000000000e+00
 rtol = 0.0000000000000000e+00
@@ -271,7 +271,7 @@ id = "sweep_tcore_k1e13_nx129"
 case = "chondritic_al26_r40_phi0.25"
 description = "3-D spherical core-mean temperature at 2.95 Myr in the 26Al chondritic sweep at k0 = 1e-13 m^2 against the 2-D polar solver (Nx=129)"
 nx = 129
-value = 7.4775387513046530e+02
+value = 7.4774701317827419e+02
 reference = 7.4773770642326008e+02
 atol = 3.0000000000000000e+00
 rtol = 0.0000000000000000e+00
@@ -284,7 +284,7 @@ id = "sweep_tcore_k1e12_nx129"
 case = "chondritic_al26_r40_phi0.25"
 description = "3-D spherical core-mean temperature at 2.95 Myr in the 26Al chondritic sweep at k0 = 1e-12 m^2 against the 2-D polar solver (Nx=129)"
 nx = 129
-value = 6.5887387415955720e+02
+value = 6.5395401222251394e+02
 reference = 6.4771844734757258e+02
 atol = 2.5000000000000000e+01
 rtol = 0.0000000000000000e+00
@@ -310,7 +310,7 @@ id = "geom_disk_tcore_mean_nx65"
 case = "spherical_cell_flow_ra300"
 description = "Three-seed mean core temperature of the 2-D disk arm (spherical_metric=false, spherical_flow=false) at Ra = 300 against the 2-D polar solver (Nx=65)"
 nx = 65
-value = 4.6718397724947607e+02
+value = 4.6718397686678776e+02
 reference = 4.4517486098156297e+02
 atol = 2.5000000000000000e+01
 rtol = 0.0000000000000000e+00
@@ -323,7 +323,7 @@ id = "geom_thermal_tcore_mean_nx65"
 case = "spherical_cell_flow_ra300"
 description = "Three-seed mean core temperature of the thermal-metric-only arm (spherical_metric=true, spherical_flow=false) at Ra = 300 against the 2-D polar solver (Nx=65)"
 nx = 65
-value = 4.2551699615829767e+02
+value = 4.2551699615376521e+02
 reference = 4.0947649768466408e+02
 atol = 2.5000000000000000e+01
 rtol = 0.0000000000000000e+00
@@ -336,7 +336,7 @@ id = "geom_slice_tcore_mean_nx65"
 case = "spherical_cell_flow_ra300"
 description = "Three-seed mean core temperature of the full spherical-slice arm (spherical_metric=true, spherical_flow=true) at Ra = 300 against the 2-D polar solver (Nx=65)"
 nx = 65
-value = 4.0646933711577003e+02
+value = 4.0646933519904837e+02
 reference = 3.9246866253205582e+02
 atol = 2.5000000000000000e+01
 rtol = 0.0000000000000000e+00
@@ -349,7 +349,7 @@ id = "geom_slice_tmean3d_mean_nx65"
 case = "spherical_cell_flow_ra300"
 description = "Three-seed mean 3-D spherical volume-averaged temperature of the full spherical-slice arm at Ra = 300 against the 2-D polar solver (Nx=65)"
 nx = 65
-value = 3.4585447226052065e+02
+value = 3.4585447227344133e+02
 reference = 3.3838772271499448e+02
 atol = 8.0000000000000000e+00
 rtol = 0.0000000000000000e+00
@@ -362,7 +362,7 @@ id = "geom_slice_tmean2d_mean_nx65"
 case = "spherical_cell_flow_ra300"
 description = "Three-seed mean unweighted 2-D slice-averaged temperature of the full spherical-slice arm at Ra = 300 against the 2-D polar solver (Nx=65)"
 nx = 65
-value = 3.5593588434940034e+02
+value = 3.5593588424795752e+02
 reference = 3.4686679867533257e+02
 atol = 1.0000000000000000e+01
 rtol = 0.0000000000000000e+00
@@ -375,7 +375,7 @@ id = "geom_slice_qrms_mean_nx65"
 case = "spherical_cell_flow_ra300"
 description = "Three-seed mean 3-D spherical root-mean-square Darcy velocity of the full spherical-slice arm at Ra = 300 against the 2-D polar solver (Nx=65)"
 nx = 65
-value = 1.5026322133815671e-10
+value = 1.5026322234651458e-10
 reference = 1.5226510737021288e-10
 atol = 0.0000000000000000e+00
 rtol = 2.0000000000000001e-01
@@ -388,7 +388,7 @@ id = "geom_slice_seed_spread_tcore_nx65"
 case = "spherical_cell_flow_ra300"
 description = "Peak-to-trough spread across seeds {42, 43, 44} of the core temperature in the full spherical-slice arm at Ra = 300 (Nx=65)"
 nx = 65
-value = 1.9684366842699319e+00
+value = 1.9684372950017064e+00
 reference = 0.0000000000000000e+00
 atol = 8.0000000000000000e+00
 rtol = 0.0000000000000000e+00
@@ -401,7 +401,7 @@ id = "geom_disk_tcore_mean_nx129"
 case = "spherical_cell_flow_ra300"
 description = "Three-seed mean core temperature of the 2-D disk arm (spherical_metric=false, spherical_flow=false) at Ra = 300 against the 2-D polar solver (Nx=129)"
 nx = 129
-value = 4.5673721381759214e+02
+value = 4.5673721382977914e+02
 reference = 4.4517486098156297e+02
 atol = 1.5000000000000000e+01
 rtol = 0.0000000000000000e+00
@@ -414,7 +414,7 @@ id = "geom_thermal_tcore_mean_nx129"
 case = "spherical_cell_flow_ra300"
 description = "Three-seed mean core temperature of the thermal-metric-only arm (spherical_metric=true, spherical_flow=false) at Ra = 300 against the 2-D polar solver (Nx=129)"
 nx = 129
-value = 4.1656750995807050e+02
+value = 4.1656750971208618e+02
 reference = 4.0947649768466408e+02
 atol = 1.5000000000000000e+01
 rtol = 0.0000000000000000e+00
@@ -427,7 +427,7 @@ id = "geom_slice_tcore_mean_nx129"
 case = "spherical_cell_flow_ra300"
 description = "Three-seed mean core temperature of the full spherical-slice arm (spherical_metric=true, spherical_flow=true) at Ra = 300 against the 2-D polar solver (Nx=129)"
 nx = 129
-value = 3.9785137912181227e+02
+value = 3.9785137981052685e+02
 reference = 3.9246866253205582e+02
 atol = 1.5000000000000000e+01
 rtol = 0.0000000000000000e+00
@@ -440,7 +440,7 @@ id = "geom_slice_tmean3d_mean_nx129"
 case = "spherical_cell_flow_ra300"
 description = "Three-seed mean 3-D spherical volume-averaged temperature of the full spherical-slice arm at Ra = 300 against the 2-D polar solver (Nx=129)"
 nx = 129
-value = 3.4189929376417035e+02
+value = 3.4189929500245211e+02
 reference = 3.3838772271499448e+02
 atol = 8.0000000000000000e+00
 rtol = 0.0000000000000000e+00
@@ -453,7 +453,7 @@ id = "geom_slice_tmean2d_mean_nx129"
 case = "spherical_cell_flow_ra300"
 description = "Three-seed mean unweighted 2-D slice-averaged temperature of the full spherical-slice arm at Ra = 300 against the 2-D polar solver (Nx=129)"
 nx = 129
-value = 3.5092775589666479e+02
+value = 3.5092775685607040e+02
 reference = 3.4686679867533257e+02
 atol = 1.0000000000000000e+01
 rtol = 0.0000000000000000e+00
@@ -466,7 +466,7 @@ id = "geom_slice_qrms_mean_nx129"
 case = "spherical_cell_flow_ra300"
 description = "Three-seed mean 3-D spherical root-mean-square Darcy velocity of the full spherical-slice arm at Ra = 300 against the 2-D polar solver (Nx=129)"
 nx = 129
-value = 1.5191925140516097e-10
+value = 1.5191926230233472e-10
 reference = 1.5226510737021288e-10
 atol = 0.0000000000000000e+00
 rtol = 2.0000000000000001e-01
@@ -479,7 +479,7 @@ id = "geom_slice_seed_spread_tcore_nx129"
 case = "spherical_cell_flow_ra300"
 description = "Peak-to-trough spread across seeds {42, 43, 44} of the core temperature in the full spherical-slice arm at Ra = 300 (Nx=129)"
 nx = 129
-value = 2.3823599974774083e+00
+value = 2.3823651748257930e+00
 reference = 0.0000000000000000e+00
 atol = 8.0000000000000000e+00
 rtol = 0.0000000000000000e+00
@@ -492,7 +492,7 @@ id = "geom_slice_adv_res_mean_nx129"
 case = "spherical_cell_flow_ra300"
 description = "Three-seed mean normalized 3-D spherical fluid heat-advection power residual in the full spherical-slice arm at Ra = 300 (Nx=129)"
 nx = 129
-value = 4.0705551459007949e-07
+value = 4.0705233812340915e-07
 reference = 0.0000000000000000e+00
 atol = 1.0000000000000001e-05
 rtol = 0.0000000000000000e+00
@@ -505,7 +505,7 @@ id = "geom_thermal_adv_res_mean_nx129"
 case = "spherical_cell_flow_ra300"
 description = "Three-seed mean normalized 3-D spherical fluid heat-advection power residual in the thermal-metric-only arm at Ra = 300 (Nx=129)"
 nx = 129
-value = 1.9061489761280873e-01
+value = 1.9061489712407009e-01
 reference = 0.0000000000000000e+00
 atol = 5.0000000000000000e-01
 rtol = 0.0000000000000000e+00

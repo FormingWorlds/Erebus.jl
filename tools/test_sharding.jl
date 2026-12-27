@@ -24,6 +24,7 @@ const DEFAULT_TEST_WEIGHTS = (
     "test_porosity_henke.jl" => 2.4,
     "test_validation_spherical_momentum.jl" => 2.4,
     "test_fluid_advection_heat.jl" => 2.1,
+    "test_ice_melting_heat.jl" => 2.0,  # estimate from a local run
     "test_validation_spherical_pressure_diffusion.jl" => 2.0,
     "test_aqueous_isotope_evolution.jl" => 1.8,
     "test_subgrid_temperature.jl" => 1.8,
