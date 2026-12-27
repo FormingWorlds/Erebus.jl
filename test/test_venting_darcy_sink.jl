@@ -285,6 +285,7 @@ using StaticArrays
         poroelasticity=PoroelasticConfig(),
         materials=MaterialConfig(),
         venting=VentingConfig(; active=true, ice_sealing=false),
+        solver=SolverConfig(),
     )
         cfg = SimulationConfig(;
             grid=GridConfig(; Nx=9, Ny=9, xsize=2.0e4, ysize=2.0e4),
@@ -292,6 +293,7 @@ using StaticArrays
                 rplanet=7.0e3, rcrust=7.0e3, xcenter=1.0e4, ycenter=1.0e4
             ),
             venting=venting,
+            solver=solver,
             poroelasticity=poroelasticity,
             materials=materials,
         )
@@ -313,6 +315,138 @@ using StaticArrays
         )
         Erebus.solve_gravity!(state, coords, cfg; F_grav=ws.F_grav, RP=ws.RP, SP=ws.SP)
         return (; state, coords, ws, cfg)
+    end
+
+    @testset "The state of a vent follows from the solved pressure and flow" begin
+        closed, open, limited = Erebus.VENT_CLOSED, Erebus.VENT_OPEN, Erebus.VENT_LIMITED
+        cases = (
+            # Full pores without inflow give nothing, whatever the pressure is
+            (1.0e-18, 1.0e6, 0.0, closed, 0.0),
+            # Water flows in, but its pressure is below the one of the vents
+            (1.0e-18, -1.0e5, 1.0e-12, closed, 0.0),
+            # The flow takes more than the pores hold
+            (1.0e-18, 1.0e6, -1.0e-13, closed, 0.0),
+            # All pore water is ice
+            (0.0, 1.0e6, 1.0e-12, closed, 0.0),
+            (1.0e-18, 1.0e5, 1.0e-12, open, 1.0e-13),
+            (1.0e-18, 1.0e7, 1.0e-12, limited, 1.0e-12),
+            (1.0e-18, 1.0e7, Inf, open, 1.0e-11),
+        )
+        @testset "C = $C, excess = $excess, most = $most" for (
+                C, excess, most, state, rate
+            ) in cases
+
+            now, S = Erebus.vent_state(C, excess, most)
+            @test now == state
+            @test isapprox(S, rate; rtol=1.0e-12, atol=1.0e-30)
+        end
+    end
+
+    @testset "A vent that jumps between closed and limited ends open" begin
+        # One cell with the row p + S = 1 - p, the free water `A` and the conductance `C`
+        function settle(A, C)
+            vents = Erebus.SurfaceVents(1, 1)
+            solves, p, S = 0, 0.0, 0.0
+            function solve!()
+                solves += 1
+                state = vents.state[1]
+                state == Erebus.VENT_CLOSED && (p = 0.5)
+                state == Erebus.VENT_OPEN && (p = 1.0 / (2.0 + C))
+                state == Erebus.VENT_LIMITED && (p = 1.0 - A)
+                return nothing
+            end
+            function update!()
+                state, S = Erebus.vent_state(C, p, A - p)
+                row = (0.0, C * p, A - p)[vents.state[1] + 1]
+                return fill(state, 1, 1), abs(row - S)
+            end
+            solve!()
+            return (; settled=Erebus.settle_vents!(solve!, update!, vents), solves, p, S)
+        end
+        r = settle(1.2, 2.0)
+        @test r.settled && r.solves <= 5
+        @test isapprox(r.p, 0.25; rtol=1.0e-12) && isapprox(r.S, 0.5; rtol=1.0e-12)
+        # With less free water the limit holds: p = 1 - A, S = 2 A - 1
+        r = settle(0.6, 2.0)
+        @test r.settled && r.solves == 2
+        @test isapprox(r.p, 0.4; rtol=1.0e-12) && isapprox(r.S, 0.2; rtol=1.0e-12)
+    end
+
+    @testset "A vent without a valid state stops the pass" begin
+        vents, solves = Erebus.SurfaceVents(1, 1), 0
+        # The next state is always another one
+        update!() = (fill(Int8((vents.state[1] + 1) % 3), 1, 1), 1.0)
+        solve!() = (solves += 1; nothing)
+        @test !Erebus.settle_vents!(solve!, update!, vents)
+        @test 2 <= solves <= 20
+    end
+
+    # Volume that the water row of each vent cell leaves over in the step, per cell volume, and the
+    # rate and the free water of the vents
+    function vent_rows(state, coords, cfg, ws)
+        g, acc, po = state.grids, state.accumulators, cfg.poroelasticity
+        core, dt = state.markers.core, state.dt
+        geo = (; cfg.geometry.spherical_flow, acc.xcenter, acc.ycenter)
+        free = zero(g.pf)
+        Erebus.drainable_pore_fraction!(
+            free, core; coords, po.phimin, liquid_m=ws.hydromech.liquid_m, geo...
+        )
+        rows = map(findall(>(0.0), g.S_vent_grid)) do k
+            i, j = Tuple(k)
+            beta = compute_drained_compressibility(
+                g.BETAPHI[k], g.PHI[k], po.betasolid; po.phimin, po.phimax
+            )
+            biot = compute_biot_willis_coefficient(beta, po.betasolid)
+            skempton = compute_skempton_coefficient(
+                beta, g.PHI[k], po.betasolid, po.betafluid; po.phimin, po.phimax
+            )
+            closing = (g.pf[k] - g.pr[k]) / (g.ETAPHI[k] * (1.0 - g.PHI[k]))
+            stored = beta * biot / dt
+            stored *= (g.pf[k] - g.pf0[k]) / skempton - (g.pr[k] - g.pr0[k])
+            divq = Erebus._darcy_divergence(g.qxD, g.qyD, i, j, coords, values(geo)...)
+            S = g.S_vent_grid[k]
+            left = (closing + stored + divq + S - g.DQPF[k]) * dt
+            return (; k, left, vented=S * dt, most=free[k] - divq * dt, inflow=(-divq * dt))
+        end
+        return rows
+    end
+
+    @testset "A vent with little free water passes on what flows in, $name" for (
+        name, hydrofracture, darcy_elimination, source, dt
+    ) in (
+        ("4 unknowns", false, true, 1.0e-12, 1.0e11),
+        ("6 unknowns", false, false, 1.0e-12, 1.0e11),
+        ("fractures", true, true, 1.0e-13, 1.0e10),
+    )
+        phimin, left = 0.015, 0.001
+        strong = SVector{3,Float64}(1.0e20, 1.0e20, 1.0e20)
+        (; state, coords, ws, cfg) = vent_body(;
+            poroelasticity=PoroelasticConfig(; phimin, hydrofracture),
+            materials=MaterialConfig(; cohessolidm=strong, tenssolidm=strong),
+            solver=SolverConfig(; darcy_elimination),
+        )
+        g, core = state.grids, state.markers.core
+        rock = g.PHI .> 0.01
+        g.PHI[rock] .= 0.03
+        core.phim .= 0.03
+        # The reaction leaves pores of `left` above `phimin`, less than the flow brings
+        core.phinewm .= phimin + left
+        state.timestep, state.dt = 2, dt
+        fill!(g.pf, 1.0e3)
+        fill!(g.pr, 1.0e3)
+        g.DQPF .= source .* rock
+        Erebus.update_step_start_pressures!(state)
+        res = Erebus.solve_stokes_darcy!(
+            state, coords, cfg, ws; titer=1, dt_step_initial=dt
+        )
+        @test res.plastic_converged && res.n_plastic_passes < 5
+        rows = vent_rows(state, coords, cfg, ws)
+        limited = filter(r -> isapprox(r.vented, r.most; rtol=1.0e-9), rows)
+        @test length(limited) > 3
+        @test all(r -> r.vented <= r.most * (1.0 + 1.0e-9), rows)
+        @test maximum(r -> r.inflow, limited) > left
+        # The rate of the vents closes the water row of its cell
+        @test maximum(r -> abs(r.left) / r.vented, rows) < 1.0e-6
     end
 
     @testset "A vent cell with little pore water is really limited" begin

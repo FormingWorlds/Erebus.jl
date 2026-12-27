@@ -40,8 +40,12 @@ end
     end
 end
 
-@testset "A sphere drains to its vents, wherever its centre lies in a cell" begin
-    runs = [DSV.drained_sphere(33; shift=(s, s)) for s in (0.0, 0.25, 0.5)]
+@testset "A sphere drains to its vents, wherever its centre lies in a cell, $name" for (
+    name, phimin
+) in (
+    ("pores with free water", 1.0e-4), ("pores with the freed water alone", DSV.PHI)
+)
+    runs = [DSV.drained_sphere(33; shift=(s, s), phimin) for s in (0.0, 0.25, 0.5)]
     @test all(r -> r.converged, runs)
     @test all(r -> isapprox(r.share, DSV.exact_share(5.0); atol=0.01), runs)
     @test all(r -> isapprox(r.centre, 1.0; atol=0.1), runs)

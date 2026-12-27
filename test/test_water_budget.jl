@@ -553,6 +553,34 @@ end
         @test minimum(core.phim[core.tm .< 3]) > phimin * (1.0 - 1.0e-12)
     end
 
+    @testset "vents pass on the inflow of full pores, $name" for (name, phimin) in (
+        ("no free water", 0.2), ("some free water", 0.19)
+    )
+        s = lattice_state(; c=-2.5e-14)
+        core, g, coords = s.state.markers.core, s.state.grids, s.coords
+        geometry = (;
+            coords,
+            s.cfg.geometry.spherical_flow,
+            s.cfg.geometry.xcenter,
+            s.cfg.geometry.ycenter,
+        )
+        dt = 1.0e11
+        core.phinewm .= core.phim
+        free = zero(g.pf)
+        Erebus.drainable_pore_fraction!(free, core; geometry..., phimin)
+        # All cells vent their free water and all water that the flow brings
+        for j in 2:coords.Nx, i in 2:coords.Ny
+            divq = Erebus._darcy_divergence(g.qxD, g.qyD, i, j, values(geometry)...)
+            g.S_vent_grid[i, j] = max(free[i, j] / dt - divq, 0.0)
+        end
+        V0 = wb_pore_volume(core)
+        (; loss, res) = wb_move_pore_water!(s, dt; phimin)
+        @test loss.to_air < 0.0 && loss.vented > -loss.to_air * (1.0 - 1.0e-12)
+        @test isapprox(core.phim[s.inside], fill(phimin, length(s.inside)); rtol=1.0e-10)
+        @test isapprox(wb_pore_volume(core), V0 - loss.to_air - loss.vented; rtol=1.0e-12)
+        @test abs(res.V_cutoff) < 1.0e-12 * V0
+    end
+
     @testset "a porosity limit stops the marker and counts the rest" begin
         # Flow of rate div q = 2c with |2c| dt = 0.5 cell volumes, over the limit both ways
         for (c, limit) in ((2.5e-12, 0.1), (-2.5e-12, 0.25))
