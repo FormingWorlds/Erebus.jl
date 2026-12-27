@@ -100,8 +100,8 @@ The water therefore drains through a sphere that is slightly too small, and the 
 At `Nx = 33` the excess pressure at the centre is 6 to 9 % too low, and at `Nx = 65` 4 to 5 %.
 The error is of first order in the cell size.
 The markers put the freed water on the grid, so a cell gets between 0.4 and 1.6 times the water of the formula.
-The sum over the body is `0.95` to `0.97` of the one of the formula at `Nx = 33` and `0.98` at `Nx = 65`.
-The share is taken from the water that the grid holds, so this does not enter it.
+For a body with its starting radius, the sum over the cells is `0.95` to `0.97` of the one of the formula at `Nx = 33`, and `0.98` at `Nx = 65`.
+The share is taken from the water that the grid holds, so the total does not enter it, but the place of the water does.
 
 !!! details "Test details"
     - Reference: the 2 formulas above, for the radius of the rock of each run.
@@ -142,7 +142,8 @@ This case has no figure, because the right result is that nothing changes.
 The cells near the surface make a staircase, so some nodes lie slightly above the surface circle.
 These cells give off up to $7 \times 10^{-7}$ of their volume in a step.
 The gravity of this case grows with the distance also outside of the body.
-With a gravity that falls as $1/r^2$ outside, as in a full run, the vents take the weight of the water near the surface up to 2 % too small.
+A full run has a gravity that falls as $1/r^2$ outside.
+The vents then take the weight of the water above them too small, by 1 to 2 % on average and by up to 6 % at `Nx = 33`, and by up to 3 % at `Nx = 65`.
 The centre then loses `0.1`% of the weight of its water in the 10 steps at `Nx = 33` and `0.04`% at `Nx = 65`.
 
 !!! details "Test details"

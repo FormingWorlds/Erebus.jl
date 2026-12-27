@@ -242,7 +242,7 @@ The vents follow the same rule as in the 2-D code: they take liquid water only, 
 The rule needs the depth of a vent, because this depth decides whether the vent holds liquid water; it is 1.5 cells of the 2-D grid.
 The 1-D solver does not call `Erebus.jl`.
 Its own balances close: the vented water equals the water that the rock and the pores lose within $10^{-10}$ of all water, and the heat of each step within $10^{-9}$ of the heat of the body and its decay.
-Both models use the heat of the reaction at the temperature at which it runs, $40$ kJ/mol.
+Both models use 1 heat of the reaction for all temperatures, $57.6$ kJ per mole of water.
 The reaction also changes the heat capacity of rock and water together, by $20$ J/(mol K).
 Neither model counts this change as heat; measured from $0$ K it would be `5`% of the heat of the body of `1.10` Myr and its decay.
 The 1-D model stops with an error if a shell gives off more water than it holds above the smallest porosity, or if the heat balance does not converge.
@@ -298,13 +298,10 @@ The record therefore corrects the central temperature and the bound water by the
 The difference between the 2 models is then the one at equal times.
 The rock of this sweep has a permeability of $2\times 10^{-14}\;\text{m}^2$.
 At this value water leaves on all sides of the body alike, as in the 1-D model.
-At a value `100` times higher the same flow needs a `100` times smaller pressure difference, so small differences between the vents decide where the water leaves.
-A test with `33` nodes per side shows this `0.6` Myr after the body forms.
-Only `33` cells vent water at the higher permeability, and `72` at the one of the sweep.
-The outer rock is then `50` K colder on one side than on the other, and `14` K in the sweep.
-A 1-D model cannot describe this.
+At a value `100` times higher the same flow needs a `100` times smaller pressure difference.
+Small differences between the vents then decide where the water leaves, and a 1-D model cannot describe this.
 
-The 2-D bodies of `1.10`, `1.35` and `1.65` Myr vent `9`, `7` and `1`% less water than the 1-D model.
+The 2-D bodies of `1.10`, `1.35` and `1.65` Myr vent `9`, `8` and `7`% less water than the 1-D model up to the same time.
 For a body that vents very little, the vented mass does not converge with the grid.
 A body that forms at `1.20` Myr and runs for `60` kyr vents `5.2e12`, `2.6e12`, `1.5e12` and `2.5e12` kg on grids of `17`, `25`, `33` and `65` nodes per side, and `1.6e12` kg in the 1-D model.
 All these masses are less than `4e-5` of the water of the body.

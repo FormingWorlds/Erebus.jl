@@ -3010,8 +3010,9 @@ function _hydrated_share_1d(
     T::Float64, Pf::Float64, X0::Float64, X_last::Float64, dt_s::Float64, first_pass::Bool
 )::NTuple{2,Float64}
     eps_x = 1.0e-8
-    X0 > 0.0 || return X0, 0.0
-    x0 = clamp(X0, eps_x, 1.0 - eps_x)
+    # Rock with less water than the logarithm resolves keeps it
+    X0 > eps_x || return X0, 0.0
+    x0 = min(X0, 1.0 - eps_x)
     T_eq = (DELTA_H_HYD + Pf * (V_DRY_HYD + V_H2O_HYD - V_WET_HYD)) / DELTA_S_HYD
     start = log((1.0 - x0) / x0)
     drive = 4.0 * (T - T_eq) / DT_DEHYD_HYD
@@ -3146,9 +3147,9 @@ function _drain_shells!(
         A[i] / ((rf[i + 1] - rc[i]) / m[i] + (rc[i + 1] - rf[i + 1]) / m[i + 1]) for
         i in 1:(Nr - 1)
     ]
-    weight = [RHO_FLUID_HYD * g[i] * (rc[i + 1] - rc[i]) for i in 1:(Nr - 1)]
     depth = rf[Nr + 1] - rc[Nr]
-    P_closed = _rest_pressure_1d(geo, P_vent)[Nr]
+    # Unknown is the pressure above the one of water at rest, so water at rest does not flow
+    rest = _rest_pressure_1d(geo, P_vent)
     liquid = s.T .> T_FREEZE_HYD
     # Share of each shell that the vents reach
     reach = clamp.((rf[2:end] .- (rf[end] - vent_depth)) ./ diff(rf), 0.0, 1.0)
@@ -3165,41 +3166,34 @@ function _drain_shells!(
         i in 1:Nr
     ]
     diagonal = storage .+ closing
-    rhs = storage .* s.pf .+ closing .* P .+ freed ./ dt_s
+    rhs = storage .* (s.pf .- rest) .+ closing .* (P .- rest) .+ freed ./ dt_s
     for i in 1:(Nr - 1)
         diagonal[i] += G[i]
         diagonal[i + 1] += G[i]
-        rhs[i] += G[i] * weight[i]
-        rhs[i + 1] -= G[i] * weight[i]
     end
-    solve(C) = PSV._thomas(
-        -G,
-        vcat(diagonal[1:(Nr - 1)], diagonal[Nr] + C),
-        -G,
-        vcat(rhs[1:(Nr - 1)], rhs[Nr] + C * P_closed),
-    )
-    inflow(p) = G[Nr - 1] * (p[Nr - 1] - p[Nr] - weight[Nr - 1])
+    solve(C) = PSV._thomas(-G, vcat(diagonal[1:(Nr - 1)], diagonal[Nr] + C), -G, rhs)
+    flow(p) = G .* (p[1:(Nr - 1)] .- p[2:Nr]) .* dt_s
     p = solve(C_vent)
-    if C_vent > 0.0 && p[Nr] < P_closed
-        C_vent = 0.0
-        p = solve(C_vent)
-    elseif C_vent * (p[Nr] - P_closed) > ventable / dt_s + inflow(p)
+    moved, vented = flow(p), C_vent * p[Nr] * dt_s
+    if C_vent > 0.0 && vented > ventable + moved[end]
         # The vents pass on all water: the outer shell keeps no flow in its balance
-        low, up = -copy(G), -copy(G)
+        low = -copy(G)
         low[Nr - 1] = 0.0
-        diag = copy(diagonal)
+        diag, right = copy(diagonal), copy(rhs)
         diag[Nr] -= G[Nr - 1]
-        right = copy(rhs)
-        right[Nr] += G[Nr - 1] * weight[Nr - 1] - ventable / dt_s
-        p = PSV._thomas(low, diag, up, right)
+        right[Nr] -= ventable / dt_s
+        p = PSV._thomas(low, diag, -G, right)
+        moved = flow(p)
+        vented = ventable + moved[end]
     end
-    moved = [G[i] * (p[i] - p[i + 1] - weight[i]) * dt_s for i in 1:(Nr - 1)]
-    most = max(ventable + moved[Nr - 1], 0.0)
-    vented = clamp(C_vent * (p[Nr] - P_closed) * dt_s, 0.0, most)
+    if vented < 0.0
+        p = solve(0.0)
+        moved, vented = flow(p), 0.0
+    end
     left = free .+ vcat(0.0, moved) .- vcat(moved, vented)
     all(left .> -1.0e-9 .* volume) ||
         error("A shell of the 1-D model gives off more water than it holds")
-    s.pf .= p
+    s.pf .= p .+ rest
     return (; moved, vented)
 end
 
@@ -3726,10 +3720,10 @@ function run_volatile_case_2d(cfg::SimulationConfig; ref=nothing)
 end
 
 """
-    run_hydrous_venting_case_2d(cfg; ref=nothing, duration_yr=HYD_DURATION_YR) -> NamedTuple
+    run_hydrous_venting_case_2d(cfg; duration_yr=HYD_DURATION_YR) -> NamedTuple
 
 Run 2-D sub-solidus hydrous serpentine dehydration + Darcy venting `cfg` and check 3-D
-water mass drift (bound + pore + atmospheric + escaped H2O) against 1-D `ref`.
+water mass drift (bound + pore + atmospheric + escaped H2O) against the 1-D sphere.
 
 The run stops after the first step that reaches `duration_yr`, up to 1 step late. The central
 temperature and the bound water are the 2-D values at the last step less the change that the 1-D
@@ -3738,16 +3732,16 @@ is then the difference of the 2 models at the time of the last step.
 
 # Arguments
 - `cfg`: Hydrous `SimulationConfig`.
-- `ref`: Optional precomputed 1-D hydrous reference NamedTuple.
 - `duration_yr`: Target physical integration duration [yr] (`> 0`).
 
 # Returns
 - `NamedTuple`: Central temperature, bound-water fractions, vented mass, and 3-D water drift;
   `T_centre_last`, `f_water_retained_last` and `t_last_yr`, the temperature, bound-water fraction
-  and time after formation at the last step.
+  and time after formation at the last step; `M_vent_ref`, the vented mass of the 1-D sphere [kg] at
+  the last step. The fractions are not cut to 0 to 1, so no error of the budget is hidden.
 """
 function run_hydrous_venting_case_2d(
-    cfg::SimulationConfig; ref=nothing, duration_yr::Float64=HYD_DURATION_YR
+    cfg::SimulationConfig; duration_yr::Float64=HYD_DURATION_YR
 )
     n_ref_steps = max(1, round(Int, duration_yr / cfg.time.dt_initial))
     sphere(t_yr) = solve_hydrous_venting_sphere_1d(;
@@ -3761,7 +3755,7 @@ function run_hydrous_venting_case_2d(
         k_vent=cfg.venting.k_vent,
         vent_depth=1.5 * cfg.grid.xsize / (cfg.grid.Nx - 1),
     )
-    ref_1d = ref === nothing ? sphere(duration_yr) : ref
+    ref_1d = sphere(duration_yr)
 
     V_D = M_D_HYD / RHO_SIL_REF
     V_W = (M_D_HYD + M_H2O_REF) / RHO_W_HYD
@@ -3819,13 +3813,13 @@ function run_hydrous_venting_case_2d(
     energy_res = _spherical_thermal_lse_residual(st, coords, cfg)
 
     t_last_yr = t_fin_yr - cfg.time.start_time
-    late, due = sphere(t_last_yr), sphere(duration_yr)
-    f_last = clamp(w1.bnd / w0.bnd, 0.0, 1.0)
-    f_ret = clamp(f_last - (late.f_water_retained - due.f_water_retained), 0.0, 1.0)
+    late = sphere(t_last_yr)
+    f_last = w0.bnd > 0.0 ? w1.bnd / w0.bnd : 1.0
+    f_ret = f_last - (late.f_water_retained - ref_1d.f_water_retained)
     f_rel = 1.0 - f_ret
     return (;
         dx,
-        T_centre=t_bin[1] - (late.T[1] - due.T[1]),
+        T_centre=t_bin[1] - (late.T[1] - ref_1d.T[1]),
         T_centre_last=t_bin[1],
         f_water_retained_last=f_last,
         t_last_yr,
@@ -3837,6 +3831,7 @@ function run_hydrous_venting_case_2d(
         f_water_retained=f_ret,
         f_water_retained_ref=ref_1d.f_water_retained,
         M_vent_esc=w1.out,
+        M_vent_ref=late.M_vent,
         M_rock_loss=w0.retained - w1.retained,
         water_drift,
         energy_lse_residual=energy_res,
