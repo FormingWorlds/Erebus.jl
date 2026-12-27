@@ -2197,6 +2197,12 @@ include("test_helpers.jl")
         @test r_ref99.plastic_converged && !ws_ref99.hf_relax.rescue
         q_ref99 = s_ref99.grids.qyD[4, 5]
         @test 1.0e-8 < abs(q_ref99) < 1.0e-4
+        # Error of the flux over all faces, relative to the converged solution
+        function flux_error(s)
+            g, r = s.grids, s_ref99.grids
+            return hypot(norm(g.qxD .- r.qxD), norm(g.qyD .- r.qyD)) /
+                   hypot(norm(r.qxD), norm(r.qyD))
+        end
         for elim99 in (false, true)
             r_99_off, s_99_off, _, _, _ = run_hf_direct(;
                 darcy_elim=elim99,
@@ -2218,9 +2224,25 @@ include("test_helpers.jl")
             @test r_99.n_plastic_passes == r_99_off.n_plastic_passes
             @test isequal(s_99.grids.qyD, s_99_off.grids.qyD)
             @test signbit(s_99.grids.qyD[4, 5]) == signbit(q_ref99)
-            # A small flux, 1 % of the largest: it is the most sensitive to the coarse tolerance
-            @test abs(s_99.grids.qyD[4, 5] - q_ref99) <= 0.4 * abs(q_ref99)
+            @test flux_error(s_99) <= 0.01
+            # This face carries 1.5 % of the largest flux, so its own error needs a finer tolerance
+            r_fine, s_fine, _, _, _ = run_hf_direct(;
+                darcy_elim=elim99,
+                dt=9.95e4,
+                dp_extra=2.0e6,
+                hf_tol=0.01,
+                max_iter=260,
+                rescue_after=100,
+            )
+            @test r_fine.plastic_converged
+            @test abs(s_fine.grids.qyD[4, 5] - q_ref99) <= 0.1 * abs(q_ref99)
         end
+        # A rescue after 5 passes converges to another state of the crack; the limit refuses its flux
+        r_other, s_other, _, _, _ = run_hf_direct(;
+            dt=9.95e4, dp_extra=2.0e6, hf_tol=0.05, max_iter=260, rescue_after=5
+        )
+        @test r_other.plastic_converged && flux_error(s_other) > 0.3
+        @test abs(s_other.grids.qyD[4, 5]) > 10.0 * abs(q_ref99)
     end
 
     @testset "Coupled HF Checkpoint Restart Equivalence and Thread Determinism" begin
