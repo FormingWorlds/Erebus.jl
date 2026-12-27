@@ -87,7 +87,7 @@ We check 9 recorded metrics plus a matched cell-face diagnostic and a lower boun
 **How we know the right answer.**
 The standalone 1-D solver `solve_core_formation_sphere` in `benchmarks/validation_core_formation.jl` integrates `Nr = 500` spherical shells from raw constants without calling `Erebus.jl` functions.
 In this case, $^{26}$Al expulsion from the core and metal latent heat $L_{metal}$ hold the 1-D peak centre temperature at `1513.48` K.
-At most 27 % of the silicate is then molten, below the $F_{perc\_end} = 0.50$ at which the rock framework breaks down.
+At most 28 % of the silicate is then molten, below the $F_{perc\_end} = 0.50$ at which the rock framework breaks down.
 Segregation therefore runs purely by Darcy percolation: the core grows to `9040` m ($0.452 R_p$) with $t_{50} = 0.64$ Myr, and the shell at $10.5$ to $12.5$ km drains toward `0.0776`, above the percolation threshold $\phi_{crit,perc} = 0.05$.
 
 !!! details "The 1-D coupled spherical core-formation model"
@@ -176,7 +176,7 @@ Two checks at `Nx = 41` miss their limits and stay marked as broken tests: the m
 Both cases are compared with `solve_core_formation_sphere` at `Nr = 500`, with steps of $10$ kyr for percolation and $1$ kyr for rain-out.
 In the $50$ km body formed at $t_{form} = 0.35$ Myr, interior temperatures pass $1590$ K, where nearly half of the silicate is molten.
 There the trap fraction $\phi_{trap}$ falls towards 0 and metal sinks as droplets, growing a core of `32400` m ($0.648 R_p$) while leaving almost no metal in the molten shell.
-The 1-D result has converged in time: steps of $250$ yr change the peak temperature by $0.4$ K and the core radius by $100$ m.
+The 1-D result has converged in time: steps of $250$ yr lower the peak temperature by $0.3$ K and leave the core radius as it is.
 
 **Why it matters.**
 Complete droplet rain-out in magma oceans versus incomplete percolation in cooler bodies separates fully differentiated magmatic iron parent bodies from primitive achondrites that kept stranded metal ([Goldstein et al., 2009](../reference/bibliography.md#Normative-Accessory-Minerals-and-Meteorite-Petrology); [Benedix et al., 2000](../reference/bibliography.md#Normative-Accessory-Minerals-and-Meteorite-Petrology)).
@@ -190,7 +190,7 @@ The percolation markers stay above $0.05$ throughout the mantle.
 **Known limit.**
 The steps of the rain-out case must be short, for two reasons.
 Both `Erebus.jl` and the 1-D model take the conductivity and the apparent heat capacity from the start of a step.
-With steps of $10$ kyr the 1-D model skips part of the silicate latent-heat window: its peak temperature is then `1666.8` K instead of `1598.5` K, and its enthalpy residual is `0.0228` instead of `0.0013`.
+With steps of $10$ kyr the 1-D model skips part of the silicate latent-heat window: its peak temperature is then `1668.3` K instead of `1598.7` K, and its enthalpy residual is `0.0228` instead of `0.0013`.
 `Erebus.jl` also takes the spherical heat term from the start of a step ([Discretization and Numerics](../explanations/discretization_numerics.md)), and this term can overshoot where the metal of the core conducts heat much better than the rock around it.
 
 The default limit of $20$ K per step is short enough here.
@@ -207,7 +207,7 @@ The harmonic mean only at the faces next to porous rock leaves the core at `29.4
 On fine cells the porous outer 100 m of the body matter too, because this thin layer holds heat back and no cell of the 2-D grids resolves it.
 A fine 1-D run without pores ends with a core of `30.7` km.
 These effects do not add up, because each of them changes how long the outer mantle stays hot.
-The trapped metal goes free while the silicate melt fraction rises from $0.40$ ($1560$ K) to $0.50$ ($1600$ K), and the outer mantle peaks at $1588$ to $1597$ K, close to the end of this range.
+The trapped metal goes free while the silicate melt fraction rises from $0.40$ ($1560$ K) to $0.50$ ($1600$ K), and the outer mantle peaks at $1590$ to $1598$ K, close to the end of this range.
 A few kelvin therefore decide how much metal of the outer mantle sinks.
 The 1-D model shows the same shift when it uses the cells and the arithmetic mean of the 2-D grid:
 

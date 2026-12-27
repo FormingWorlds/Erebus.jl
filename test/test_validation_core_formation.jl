@@ -264,7 +264,7 @@ end
         @test 0.0 <= ref_rain_1d.enthalpy_residual <= 0.005
         @test isapprox(ref_rain_1d.enthalpy_residual, 0.0013; atol=2e-4)
         @test isapprox(rain_10k.enthalpy_residual, 0.0228; atol=5e-4)
-        @test isapprox(ref_rain_1d.T_max[1], 1598.5; atol=1.0)
+        @test isapprox(ref_rain_1d.T_max[1], 1598.7; atol=0.1)
         @test isapprox(ref_rain_1d.rcore, 32400.0; atol=150.0)
         @test 60.0 < rain_10k.T_max[1] - ref_rain_1d.T_max[1] < 75.0
 

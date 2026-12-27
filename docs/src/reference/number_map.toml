@@ -1277,7 +1277,7 @@ test_name = "test_validation_core_formation.jl"
 
 [[entry]]
 page = "validation/core_formation.md"
-number = "1598.5"
+number = "1598.7"
 test_name = "test_validation_core_formation.jl"
 
 [[entry]]
