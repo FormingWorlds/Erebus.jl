@@ -2422,7 +2422,7 @@ test_name = "test_validation_i2elvis_crosscode.jl"
 
 [[entry]]
 page = "validation/i2elvis_crosscode.md"
-number = "-0.5072"
+number = "-0.5035"
 test_name = "test_validation_i2elvis_crosscode.jl"
 
 [[entry]]
