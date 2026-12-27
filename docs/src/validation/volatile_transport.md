@@ -165,7 +165,7 @@ The differences to the 1-D model fall with each finer grid:
 The body has a large molten zone, so 11 metrics of the stored suite miss their limits for this reason, by at most `46` % of the limit.
 Only 1 of them, $f_{\text{outgas,C}}$, belongs to the finest grid.
 The CI run at `Nx = 65` misses 3 limits: carbon in the core, and carbon and nitrogen in the gas.
-$f_{\text{outgas,N}}$ is `12` % too low there, which is 1.15 times its limit.
+$f_{\text{outgas,N}}$ is `22` % too low there, which is 2.5 times its limit.
 The records list these metrics as known failures, with the unchanged limits and the reason.
 
 In `metal_partitioning`, hydrogen enters metallic alloy out of silicate `XH2Om` without crediting companion oxygen to `dO_buffer`, so `closure_O_drift_nx65` checks `dO_buffer` independently against gas molecular stoichiometry.
@@ -185,9 +185,10 @@ Nitrogen and the escaped share depend on the steps too; for this body, hydrogen 
 | `55` | 1-D | `0.017` | `0.61` | `0.52` | `0.038` |
 | `94` | 1-D | `0.022` | `0.61` | `0.52` | `0.038` |
 | `577` | 1-D | `0.079` | `0.55` | `0.53` | `0.024` |
+| `1626` | 1-D | `0.175` | `0.46` | `0.52` | `0.016` |
 | `5500` | 1-D | `0.343` | `0.29` | `0.52` | `0.010` |
 | `94` | `Erebus.jl`, `Nx = 29` | `0.012` | `0.47` | `0.37` | `0.055` |
-| `577` | `Erebus.jl`, `Nx = 29` | `0.042` | `0.43` | `0.38` | `0.036` |
+| `1626` | `Erebus.jl`, `Nx = 29` | `0.095` | `0.39` | `0.40` | `0.025` |
 
 In a body that forms earlier, hydrogen depends on the steps too.
 At $t_{\text{form}} = 0.20$ Myr the 1-D model keeps `0.34` of it with `55` steps, `0.29` with `275` steps and `0.28` with `550` steps.
@@ -363,28 +364,28 @@ That a simulation passes `volatiles.graphite_saturation` and the laws `water_law
 <!-- VALIDATION_RECORD_START: volatile_transport -->
 ```
 
-**Validation record**: `benchmarks/records/volatile_transport.toml` (Source commit `1355dfe5`, config SHA-256 `e4c51504e81b`)
+**Validation record**: `benchmarks/records/volatile_transport.toml` (Source commit `dd2fe663`, config SHA-256 `2e154dbebc77`)
 
 | Case | Metric | Grid `Nx` | Measured | Reference | Tolerance | Units | Status |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| `volatile_mo_r50_t0.35_iwm2` | Cumulative relative thermal enthalpy residual of the 1-D spherical reference | 1D | `4.8150e-03` | `0.0000e+00` | `<= 1.50e-02` | dimensionless | **PASS** |
-| `volatile_mo_r50_t0.35_iwm2` | Volume-equivalent 3-D metallic core radius against 1-D reference (Nx=65) | 65 | `2.4736e+04` | `2.5750e+04` | `atol=2.81e+03, rtol=0.00e+00` | m | **PASS** |
-| `volatile_mo_r50_t0.35_iwm2` | Median final central rock temperature against 1-D reference (Nx=65) | 65 | `1.4367e+03` | `1.4356e+03` | `atol=2.50e+01, rtol=0.00e+00` | K | **PASS** |
-| `volatile_mo_r50_t0.35_iwm2` | Fraction of planetary carbon sequestered in metallic alloy (Nx=65) | 65 | `5.3895e-01` | `5.9872e-01` | `atol=5.50e-02, rtol=0.00e+00` | dimensionless | **KNOWN FAIL** |
-| `volatile_mo_r50_t0.35_iwm2` | Fraction of planetary sulfur sequestered in metallic alloy (Nx=65) | 65 | `4.9399e-01` | `5.4460e-01` | `atol=5.50e-02, rtol=0.00e+00` | dimensionless | **PASS** |
-| `volatile_mo_r50_t0.35_iwm2` | Fraction of planetary nitrogen sequestered in metallic alloy (Nx=65) | 65 | `4.9832e-01` | `5.4328e-01` | `atol=5.50e-02, rtol=0.00e+00` | dimensionless | **PASS** |
-| `volatile_mo_r50_t0.35_iwm2` | Fraction of planetary hydrogen sequestered in metallic alloy (Nx=65) | 65 | `1.3376e-02` | `1.1665e-02` | `atol=5.00e-03, rtol=0.00e+00` | dimensionless | **PASS** |
-| `volatile_mo_r50_t0.35_iwm2` | Fraction of planetary hydrogen outgassed to atmosphere and space (Nx=65) | 65 | `4.4072e-01` | `5.1756e-01` | `atol=6.50e-02, rtol=0.00e+00` | dimensionless | **KNOWN FAIL** |
-| `volatile_mo_r50_t0.35_iwm2` | Fraction of planetary carbon outgassed to atmosphere and space (Nx=65) | 65 | `1.7191e-02` | `2.3783e-02` | `atol=5.50e-03, rtol=0.00e+00` | dimensionless | **KNOWN FAIL** |
-| `volatile_mo_r50_t0.35_iwm2` | Fraction of planetary nitrogen outgassed to atmosphere and space (Nx=65) | 65 | `6.0567e-02` | `7.9314e-02` | `atol=8.00e-03, rtol=0.00e+00` | dimensionless | **KNOWN FAIL** |
-| `volatile_mo_r50_t0.35_iwm2` | Escaped fraction of total outgassed volatile mass against 1-D reference (Nx=65) | 65 | `4.2909e-02` | `3.7564e-02` | `atol=2.00e-02, rtol=0.00e+00` | dimensionless | **PASS** |
-| `volatile_mo_r50_t0.35_iwm2` | Relative 3-D elemental hydrogen conservation drift over all five reservoirs (Nx=65) | 65 | `3.4514e-07` | `0.0000e+00` | `<= 5.00e-06` | dimensionless | **PASS** |
-| `volatile_mo_r50_t0.35_iwm2` | Relative 3-D elemental carbon conservation drift including graphite (Nx=65) | 65 | `1.2537e-14` | `0.0000e+00` | `<= 5.00e-06` | dimensionless | **PASS** |
-| `volatile_mo_r50_t0.35_iwm2` | Relative 3-D elemental nitrogen conservation drift over all reservoirs (Nx=65) | 65 | `7.4005e-12` | `0.0000e+00` | `<= 5.00e-06` | dimensionless | **PASS** |
-| `volatile_mo_r50_t0.35_iwm2` | Relative 3-D elemental sulfur conservation drift over all reservoirs (Nx=65) | 65 | `1.7066e-12` | `0.0000e+00` | `<= 5.00e-06` | dimensionless | **PASS** |
-| `volatile_mo_r50_t0.35_iwm2` | Relative 3-D redox oxygen buffer stoichiometric drift against gas species (Nx=65) | 65 | `9.2431e-13` | `0.0000e+00` | `<= 5.00e-06` | dimensionless | **PASS** |
-| `volatile_mo_r50_t0.35_iwm2` | Relative 3-D iron volume conservation drift (Nx=65) | 65 | `1.2979e-14` | `0.0000e+00` | `<= 5.00e-04` | dimensionless | **PASS** |
-| `volatile_mo_r50_t0.35_iwm2` | Normalized discrete residual of the spherical thermal linear system on the final step (Nx=65) | 65 | `3.3411e-07` | `0.0000e+00` | `<= 1.00e-05` | dimensionless | **PASS** |
+| `volatile_mo_r50_t0.35_iwm2` | Cumulative relative thermal enthalpy residual of the 1-D spherical reference | 1D | `8.0864e-03` | `0.0000e+00` | `<= 1.50e-02` | dimensionless | **PASS** |
+| `volatile_mo_r50_t0.35_iwm2` | Volume-equivalent 3-D metallic core radius against 1-D reference (Nx=65) | 65 | `2.4779e+04` | `2.5750e+04` | `atol=2.81e+03, rtol=0.00e+00` | m | **PASS** |
+| `volatile_mo_r50_t0.35_iwm2` | Median final central rock temperature against 1-D reference (Nx=65) | 65 | `1.4390e+03` | `1.4389e+03` | `atol=2.50e+01, rtol=0.00e+00` | K | **PASS** |
+| `volatile_mo_r50_t0.35_iwm2` | Fraction of planetary carbon sequestered in metallic alloy (Nx=65) | 65 | `5.4699e-01` | `6.0662e-01` | `atol=5.50e-02, rtol=0.00e+00` | dimensionless | **KNOWN FAIL** |
+| `volatile_mo_r50_t0.35_iwm2` | Fraction of planetary sulfur sequestered in metallic alloy (Nx=65) | 65 | `4.9974e-01` | `5.5255e-01` | `atol=5.50e-02, rtol=0.00e+00` | dimensionless | **PASS** |
+| `volatile_mo_r50_t0.35_iwm2` | Fraction of planetary nitrogen sequestered in metallic alloy (Nx=65) | 65 | `4.9734e-01` | `5.4359e-01` | `atol=5.50e-02, rtol=0.00e+00` | dimensionless | **PASS** |
+| `volatile_mo_r50_t0.35_iwm2` | Fraction of planetary hydrogen sequestered in metallic alloy (Nx=65) | 65 | `1.2460e-02` | `1.1148e-02` | `atol=5.00e-03, rtol=0.00e+00` | dimensionless | **PASS** |
+| `volatile_mo_r50_t0.35_iwm2` | Fraction of planetary hydrogen outgassed to atmosphere and space (Nx=65) | 65 | `4.5810e-01` | `5.1650e-01` | `atol=6.50e-02, rtol=0.00e+00` | dimensionless | **PASS** |
+| `volatile_mo_r50_t0.35_iwm2` | Fraction of planetary carbon outgassed to atmosphere and space (Nx=65) | 65 | `1.9414e-02` | `2.6684e-02` | `atol=5.50e-03, rtol=0.00e+00` | dimensionless | **KNOWN FAIL** |
+| `volatile_mo_r50_t0.35_iwm2` | Fraction of planetary nitrogen outgassed to atmosphere and space (Nx=65) | 65 | `7.0134e-02` | `8.9931e-02` | `atol=8.00e-03, rtol=0.00e+00` | dimensionless | **KNOWN FAIL** |
+| `volatile_mo_r50_t0.35_iwm2` | Escaped fraction of total outgassed volatile mass against 1-D reference (Nx=65) | 65 | `4.2094e-02` | `3.7983e-02` | `atol=2.00e-02, rtol=0.00e+00` | dimensionless | **PASS** |
+| `volatile_mo_r50_t0.35_iwm2` | Relative 3-D elemental hydrogen conservation drift over all five reservoirs (Nx=65) | 65 | `3.4453e-07` | `0.0000e+00` | `<= 5.00e-06` | dimensionless | **PASS** |
+| `volatile_mo_r50_t0.35_iwm2` | Relative 3-D elemental carbon conservation drift including graphite (Nx=65) | 65 | `2.6883e-14` | `0.0000e+00` | `<= 5.00e-06` | dimensionless | **PASS** |
+| `volatile_mo_r50_t0.35_iwm2` | Relative 3-D elemental nitrogen conservation drift over all reservoirs (Nx=65) | 65 | `1.0746e-11` | `0.0000e+00` | `<= 5.00e-06` | dimensionless | **PASS** |
+| `volatile_mo_r50_t0.35_iwm2` | Relative 3-D elemental sulfur conservation drift over all reservoirs (Nx=65) | 65 | `7.0628e-12` | `0.0000e+00` | `<= 5.00e-06` | dimensionless | **PASS** |
+| `volatile_mo_r50_t0.35_iwm2` | Relative 3-D redox oxygen buffer stoichiometric drift against gas species (Nx=65) | 65 | `2.2972e-12` | `0.0000e+00` | `<= 5.00e-06` | dimensionless | **PASS** |
+| `volatile_mo_r50_t0.35_iwm2` | Relative 3-D iron volume conservation drift (Nx=65) | 65 | `1.0741e-14` | `0.0000e+00` | `<= 5.00e-04` | dimensionless | **PASS** |
+| `volatile_mo_r50_t0.35_iwm2` | Normalized discrete residual of the spherical thermal linear system on the final step (Nx=65) | 65 | `6.4256e-08` | `0.0000e+00` | `<= 1.00e-05` | dimensionless | **PASS** |
 
 ```@raw html
 <!-- VALIDATION_RECORD_END: volatile_transport -->
