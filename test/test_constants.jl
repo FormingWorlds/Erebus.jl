@@ -215,3 +215,10 @@ end
         @test_throws DomainError solve_chnos_speciation(1.0e5, bad, -2.0)
     end
 end
+
+@testset "Gas reactions require a known product and a physical temperature" begin
+    @test_throws ArgumentError Erebus.log10_gas_constant(:unknown, 1000.0)
+    for T in (0.0, -1.0, NaN, Inf)
+        @test_throws DomainError Erebus.log10_gas_constant(:CO2, T)
+    end
+end
