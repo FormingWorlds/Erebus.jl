@@ -281,13 +281,17 @@ using StaticArrays
     end
 
     # A small body with vents, up to the pressure solve
-    function vent_body(; poroelasticity=PoroelasticConfig(), materials=MaterialConfig())
+    function vent_body(;
+        poroelasticity=PoroelasticConfig(),
+        materials=MaterialConfig(),
+        venting=VentingConfig(; active=true, ice_sealing=false),
+    )
         cfg = SimulationConfig(;
             grid=GridConfig(; Nx=9, Ny=9, xsize=2.0e4, ysize=2.0e4),
             geometry=GeometryConfig(;
                 rplanet=7.0e3, rcrust=7.0e3, xcenter=1.0e4, ycenter=1.0e4
             ),
-            venting=VentingConfig(; active=true, ice_sealing=false),
+            venting=venting,
             poroelasticity=poroelasticity,
             materials=materials,
         )
@@ -362,10 +366,61 @@ using StaticArrays
             n, stop, passes = 0, false, 0
             while !stop && passes < 100
                 passes += 1
-                n, stop = Erebus._count_vent_pass(n, passes > n_yield)
+                n, stop = Erebus._count_vent_pass(n, passes > n_yield, false)
             end
             @test passes == n_yield + 20
             @test n == 20
+        end
+    end
+
+    @testset "A shorter time step gets all its vent passes, cut in pass $cut" for cut in
+                                                                                  (1, 19)
+        n, stop, passes = 0, false, 0
+        while !stop && passes < 100
+            passes += 1
+            n, stop = Erebus._count_vent_pass(n, true, passes == cut)
+        end
+        # The pass with the cut solves the shorter step for the first time
+        @test passes == cut + 19
+        @test n == 20
+    end
+
+    @testset "The vent rate of the solved pressure limits the time step, $name" for (
+        name, k_vent, guess
+    ) in (
+        ("an open vent passes the released water on", 1.0e-11, P -> P * (1.0 + 1.0e-6)),
+        ("a tight vent keeps the released water", 1.0e-20, P -> 1.0e14),
+    )
+        strong = SVector{3,Float64}(1.0e20, 1.0e20, 1.0e20)
+        (; state, coords, ws, cfg) = vent_body(;
+            materials=MaterialConfig(; cohessolidm=strong, tenssolidm=strong),
+            venting=VentingConfig(; active=true, k_vent),
+        )
+        g, core, phi, dt = state.grids, state.markers.core, 0.03, 1.0e11
+        g.PHI[g.PHI .> 0.01] .= phi
+        core.phim .= core.phinewm .= phi
+        fill!(g.pr, 1.0e3)
+        fill!(g.pf, 1.0e3)
+        Erebus.update_step_start_pressures!(state)
+        # Rock at the surface frees 1/6 of its pore volume; a step can change 1/10 of it
+        x, y = coords.xp .- 1.0e4, coords.yp .- 1.0e4
+        cell = argmin(hypot.(x' .- 6.0e3, y))
+        g.DQPF[cell] = phi / 6.0 / dt
+        # The solve starts from another pressure than the one that it finds
+        P_vent = Erebus.compute_venting_pressure(g.tk1[cell], state.accumulators.P_amb)
+        fill!(g.pf, guess(P_vent))
+        state.timestep, state.dt = 2, dt
+        res = Erebus.solve_stokes_darcy!(
+            state, coords, cfg, ws; titer=1, dt_step_initial=dt
+        )
+        change = Erebus._update_pore_loss_rate!(state, coords, cfg) * state.dt
+        @test res.plastic_converged
+        if k_vent > 1.0e-15
+            @test isapprox(state.dt, dt; rtol=1.0e-12)
+            @test change < 1.0e-3
+        else
+            @test isapprox(state.dt, 0.6 * dt; rtol=0.03)
+            @test isapprox(change, cfg.solver.dphimax; rtol=1.0e-3)
         end
     end
 
