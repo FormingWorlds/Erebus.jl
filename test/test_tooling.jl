@@ -1429,7 +1429,8 @@ end
                 ) for k in 1:7
             ]
             @test maximum(weights_7) / minimum(weights_7) < 1.05
-            @test maximum(weights_7) < 13.5
+            # The longest part is at most 2 % above the mean, whatever the total time is
+            @test maximum(weights_7) < 1.02 * sum(weights_7) / 7
         end
 
         @testset "Sharded workflow jobs run every test file exactly once" begin
