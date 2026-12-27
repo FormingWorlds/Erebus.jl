@@ -272,5 +272,5 @@ Full-loop spherical porous-shell benchmarks and the complete unit-test inventory
 
 !!! details "Key pinned unit-test and cross-code replay tolerances (`test/test_porosity_henke.jl`)"
     - **Constitutive & substep checks:** `BigFloat` grain-cubic root, volume conservation, and $C t^{2/5}$ onset quadrature to `1e-12`; overflow protection throwing within `5 s` and rejecting `dphi_max < 1e-12`; single-step 8-marker-state replay against `i2elvis` (`tools/replay_i2elvis_porosity.jl`) to `1e-6`.
-    - **Coupled Stokes & restart checks:** `phimin <= 1e-3` domain check; 200 km 4-step time step within `factor 3` of `model = "none"` with shear heating `< 1e-6 W/m^3`, water-parameter invariance `< 1e-10`, `pfm0` total-pressure tracking `< 1e-6`, and bitwise checkpoint-restart parity.
+    - **Coupled Stokes & restart checks:** `phimin <= 1e-3` domain check; 200 km 4-step time step not below the one of `model = "none"` and less than a `factor 4` above it, with shear heating `< 1e-6 W/m^3`, water-parameter invariance `< 1e-10`, `pfm0` total-pressure tracking `< 1e-6`, and bitwise checkpoint-restart parity.
     - **Command:** `julia --project -t 2 -e 'using Test; include("test/test_porosity_henke.jl")'`

@@ -2390,7 +2390,7 @@ end
         yr = Erebus.SECONDS_PER_YEAR
         @test st_h.timestep == 4 && st_n.timestep == 4
         # The step of henke2012 is not shorter than the one of model none, which the change of the
-        # water porosity limits
+        # water porosity limits, and less than a factor 4 longer
         @test 1.0 <= st_h.dt / st_n.dt < 4.0
         @test 100.0 * yr < st_h.dt <= 5000.0 * yr
         # A water porosity phim0 = 1e-4 and kphim0 = 1e-12 m^2 raised the Darcy velocity

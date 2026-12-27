@@ -472,7 +472,7 @@ test_name = "test_porosity_henke.jl"
 
 [[entry]]
 page = "explanations/porosity_sintering.md"
-number = "factor 3"
+number = "factor 4"
 test_name = "test_porosity_henke.jl"
 
 [[entry]]
