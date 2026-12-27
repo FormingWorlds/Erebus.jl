@@ -201,6 +201,34 @@ const VT_SUITE_RECORD = DEFAULT_VOLATILE_TRANSPORT_SUITE_RECORD
         end
     end
 
+    @testset "Hydrous sweep: a leak of 1e-10 of the water breaks the limit of its drift" begin
+        cfg = VTV.make_hydrous_venting_config(; Nx=17)
+        st = mktempdir() do dir
+            st0, _, _, tel, _ = Erebus.init_simulation(cfg; output_path=dir)
+            tel !== nothing && close(tel)
+            return st0
+        end
+        start = VTV.hydrous_water_budget(st)
+        lim = VTV.metric_limit("hyd_water_drift_tf1p10")
+        @test VTV.metric_passes(
+            VTV.hydrous_water_drift(start, VTV.hydrous_water_budget(st)), 0.0, lim
+        )
+        # Water that changes only its place is no leak
+        core = st.markers.core
+        moved = 1.0e-3 * start.por
+        st.accumulators.M_atm_total += moved
+        with_gas = VTV.hydrous_water_budget(st)
+        @test isapprox(with_gas.out, moved; rtol=1.0e-12)
+        @test isapprox(with_gas.total - start.total, moved; rtol=1.0e-9)
+        st.accumulators.M_atm_total -= moved
+        # All rock markers lose 1e-10 of their rock and water
+        core.n_rock_m .*= 1.0 - 1.0e-10
+        leak = VTV.hydrous_water_drift(start, VTV.hydrous_water_budget(st))
+        @test isapprox(leak, 1.0e-10; rtol=1.0e-3)
+        @test !VTV.metric_passes(leak, 0.0, lim)
+        @test_throws DomainError VTV.hydrous_water_drift((; total=0.0), start)
+    end
+
     @testset "Case 3: Midpoint JLD2 restart continuity and 5 one-switch-off controls" begin
         rst = VTV.evaluate_checkpoint_restart_parity()
         @test rst.step_mid == 30
@@ -372,6 +400,7 @@ const VT_SUITE_RECORD = DEFAULT_VOLATILE_TRANSPORT_SUITE_RECORD
                 (hot, ["value" => NaN], "not the value that the reason"),
                 (hot, ["value" => 941.0], "not the value that the reason"),
                 (hot, ["value" => 953.0], "not the value that the reason"),
+                ("hyd_water_drift_tf1p35", ["value" => 1.0e-10], "fails acceptance limit"),
                 (
                     "hyd_centre_t_final_tf1p35",
                     ["status" => "KNOWN FAIL", "value" => 900.0],
@@ -418,11 +447,38 @@ const VT_SUITE_RECORD = DEFAULT_VOLATILE_TRANSPORT_SUITE_RECORD
         @test !ok_cut
         @test any(e -> occursin("Known failure '$hot' is missing", e), errs_cut)
 
+        # The live run of the hot case gives the value that the reason of its known failure explains
+        _, _, nx, rp, lbox, tf_myr, dt_yr, nst = only(
+            filter(c -> c[1] == "hyd_tf1p10", VTV.SUITE_CASES)
+        )
+        duration_yr = nst * dt_yr
+        live = VTV.run_hydrous_venting_case_2d(
+            VTV.make_hydrous_venting_config(;
+                Nx=nx, R_p=rp, L_box=lbox, t_form_yr=tf_myr * 1.0e6, dt_yr, duration_yr
+            );
+            duration_yr,
+        )
+        @test VTV.PSV.fits_known_failure(VTV.SUITE_RECORD_ID, hot, live.T_centre)
+        @test !VTV.metric_passes(live.T_centre, sref[hot], VTV.metric_limit(hot))
+        for (id, value) in (
+            ("hyd_f_bound_H2O_tf1p10", live.f_water_retained),
+            ("hyd_water_drift_tf1p10", live.water_drift),
+        )
+            @test VTV.metric_passes(value, sref[id], VTV.metric_limit(id))
+        end
+
         # Escape body-radius sweep Rp in {35, 50, 150, 300} km: larger bodies retain heavier atmosphere
         @test smap["esc_frac_total_r35"] >
             smap["esc_frac_total_r50"] >
             smap["esc_frac_total_r150"] >
             smap["esc_frac_total_r300"]
+
+        # The exporter writes any reason as valid TOML
+        for reason in ("The \"hot\" centre", raw"a path\to\nowhere", "2 lines\nof text")
+            line = VolatileTransportExport.known_failure_line(reason)
+            @test TOML.parse(line) == Dict("known_failure" => reason)
+            @test count(==('\n'), line) == 1
+        end
 
         # Exporter CLI tamper/dirty-tree/NaN/bad-flag guards
         mktempdir() do dir

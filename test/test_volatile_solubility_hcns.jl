@@ -252,6 +252,12 @@ end
 
         # DomainError guards
         @test_throws DomainError compute_co_solubility_melt(NaN, p_tot_Pa)
+        for law in (:armstrong2015, :yoshioka2019_morb)
+            @test_throws DomainError compute_co_solubility_melt(-1.0, p_tot_Pa; law)
+        end
+        @test_throws DomainError compute_carbon_solubility_melt(
+            -1.0, 0.0, 0.0, p_tot_Pa, T_1500K
+        )
         @test_throws DomainError compute_ch4_solubility_melt(NaN, p_tot_Pa)
         @test_throws DomainError compute_co2_solubility_melt(p_co2_Pa, 0.0)
         @test_throws DomainError compute_co2_solubility_melt(p_co2_Pa, -100.0)
@@ -318,6 +324,25 @@ end
         # The law of Yoshioka et al. (their Eq. 6) has the power 0.80 and no pressure term
         @test isapprox(morb(1.0e9, 0.0) / morb(1.0e7, 0.0), 39.811; rtol=1.0e-3)
         @test isapprox(morb(1.0e8, 3.0e9), morb(1.0e8, 0.0); rtol=1.0e-12)
+        @test_throws DomainError co(-1.0e8, 1.0e8)
+
+        # In pure CO the 2 laws differ by a factor of 4.4 at 500 bar and 3.0 at 5000 bar
+        for (bar, factor) in ((500.0, 4.4), (5000.0, 3.0))
+            p = bar * 1.0e5
+            @test isapprox(co(p, p) / morb(p, p), factor; atol=0.05)
+        end
+        # Basaltic glasses of Yoshioka et al. (2019), Table 2: pressure [bar], log10 fCO [bar],
+        # reduced carbon [wt%], and the carbon of the default law over it
+        for (bar, log_fCO, C_wt, factor) in (
+            (2080.0, 3.66, 0.0097, 2.3),      # M02
+            (3060.0, 3.90, 0.0120, 2.7),      # M12
+            (3080.0, 3.72, 0.0059, 3.8),      # M13
+            (20000.0, 5.13, 0.0577, 1 / 1.2), # A897
+            (20000.0, 5.20, 0.1339, 1 / 2.5), # A951
+        )
+            law_ppm = co(1.0e5 * 10.0^log_fCO, 1.0e5 * bar) * (12.011 / 28.010)
+            @test isapprox(law_ppm / (1.0e4 * C_wt), factor; rtol=0.04)
+        end
     end
 
     @testset "Graphite Saturation Ceiling (French 1966 / Holloway 1992)" begin
