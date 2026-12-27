@@ -7,16 +7,21 @@ using Erebus
     P_1bar = 1.0e5
     P_1kbar = 1.0e8
 
-    # Primary pin: Iron-Wüstite must match existing compute_iron_wustite_fO2 identically
+    # The buffer :IW and the function that turns offsets into fugacities hold 1 law
     lfo2_iw_engine = Erebus.log10_fo2_of_buffer(:IW, T, P_1bar)
-    lfo2_iw_legacy = Erebus.compute_iron_wustite_fO2(T; delta_IW=0.0)
-    @test isapprox(lfo2_iw_engine, lfo2_iw_legacy; atol=1e-12)
+    for T_i in (300.0, 1000.0, T, 2500.0), P_i in (P_1bar, P_1kbar)
+        offset_law = Erebus.compute_iron_wustite_fO2(T_i; delta_IW=0.0)
+        @test isapprox(Erebus.log10_fo2_of_buffer(:IW, T_i, P_i), offset_law; atol=1e-12)
+    end
 
     # Frost (1991) Table 1 Iron-Wüstite calibration pin
     lfo2_iw_frost = Erebus.log10_fo2_of_buffer(:IW_Frost, T, P_1bar)
     @test isapprox(lfo2_iw_frost, -27489.0 / T + 6.702; atol=1e-6)
-    # Quantified offset: Frost IW sits ~0.64 dex above Campbell IW at 1400 K
-    @test isapprox(lfo2_iw_frost - lfo2_iw_engine, 0.6433; atol=0.01)
+    # The 2 calibrations of the same reaction agree from 1200 to 1800 K
+    for T_i in (1200.0, T, 1600.0, 1800.0)
+        frost = Erebus.log10_fo2_of_buffer(:IW_Frost, T_i, P_1bar)
+        @test isapprox(frost, Erebus.log10_fo2_of_buffer(:IW, T_i, P_1bar); atol=0.01)
+    end
 
     # 1. Petrologic ordering guard at 1400 K and 1 bar (Frost 1991):
     # MH > NNO > QFM > WM > IW > QIF
@@ -39,9 +44,9 @@ using Erebus
     @test -10.0 < lfo2_qfm < -8.0
     # Sign guard: oxygen fugacity in bar is far below atmospheric (negative in log10)
     @test lfo2_qfm < 0.0
-    # Exponent/prefactor guard: delta relative to IW is ~ +4.4 log units
+    # Exponent/prefactor guard: QFM lies 3.74 log units above IW
     delta_qfm_iw = lfo2_qfm - lfo2_iw
-    @test isapprox(delta_qfm_iw, 4.3852; atol=0.05)
+    @test isapprox(delta_qfm_iw, 3.7404; atol=0.001)
     @test abs(delta_qfm_iw - 8.0) > 2.0
 
     # 3. Pressure sensitivity guard (C > 0 increases log10_fO2 with pressure):
@@ -81,11 +86,10 @@ end
     # Pressure dependence guard: higher pressure shifts equilibrium toward CO2, increasing fO2
     @test lfo2_cco_100 > lfo2_cco_10
 
-    # Scale guard: at 1300 K and 10 bar, CCO sits at ΔIW ≈ -0.92
+    # Scale guard: at 1300 K and 10 bar, CCO lies 1.60 log units below IW
     lfo2_iw = Erebus.log10_fo2_of_buffer(:IW, T, P_10bar)
     delta_cco_iw = lfo2_cco_10 - lfo2_iw
-    @test -1.5 < delta_cco_iw < -0.5
-    @test isapprox(delta_cco_iw, -0.92; atol=0.1)
+    @test isapprox(delta_cco_iw, -1.60; atol=0.05)
 
     # Low pressure stability guard: verify no catastrophic cancellation down to 1e-10 Pa
     P_low = 1.0e-10
@@ -594,8 +598,9 @@ end
     lfo2_iw = Erebus.log10_fo2_of_buffer(:IW, T, P_100bar)
     diw_cco_expected = lfo2_cco - lfo2_iw
     @test isapprox(diw_gr, diw_cco_expected; atol=1e-3)
-    @test diw_gr > 0.0
-    @test 0.5 < diw_gr < 1.2
+    @test 0.0 < diw_gr < 0.5
+    # At 1200 K and 1 bar, graphite and its gas lie 2.54 log units below IW
+    @test isapprox(Erebus.local_delta_iw(c_gr, 1200.0, 1.0e5), -2.539; atol=0.005)
 
     # 2. Buffer bypass when graphite buffering is deactivated
     diw_no_gr = Erebus.local_delta_iw(c_gr, T, P_100bar; graphite_buffer_active=false)

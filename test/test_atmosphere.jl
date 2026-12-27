@@ -1611,7 +1611,8 @@ using Random
         )
         res_h2o = speciate_vented_volatiles(elem_h2o, 1.0e5, 1500.0, -2.0)
         # Expected pH2O / pH2 from reaction Kw(T) * fO2^(1/2)
-        log10_fo2_exp = 6.541 - 28164.0 / 1500.0 - 2.0
+        # log10 fO2 of the buffer at 1500 K, from the code of CALLIOPE
+        log10_fo2_exp = -11.620840572317741 - 2.0
         fo2_exp = 10.0^log10_fo2_exp
         Kw_exp = 10.0^(12700.0 / 1500.0 - 2.80)
         expected_ratio = Kw_exp * sqrt(fo2_exp)

@@ -460,6 +460,13 @@ end
         p_tot = 1.0e7 # 100 bar = 10 MPa
         T_1500K = 1500.0
 
+        # Gas of hydrogen alone, 1 log unit below IW at 1200 K: 13.3 % of it is water
+        spec_h = solve_chnos_speciation(
+            1.0e5, 1200.0, -1.0; z_H=1.0, z_C=0.0, z_N=0.0, z_S=0.0
+        )
+        water_share = spec_h.p_H2O_Pa / (spec_h.p_H2O_Pa + spec_h.p_H2_Pa)
+        @test isapprox(water_share, 0.133; atol=0.001)
+
         # Reducing case: IW - 2
         spec_red = solve_chnos_speciation(
             p_tot, T_1500K, -2.0; z_H=0.80, z_C=0.15, z_N=0.03, z_S=0.02
