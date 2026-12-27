@@ -190,7 +190,7 @@ Panel (b, middle) shows `L2b` soft turbulence reducing that `121.5` K `Hot05` di
 Panel (c, right) compares active segregated core area fraction $(R_c / R_p)^2$ in `Erebus.jl` and 1-D cylindrical FV against the broader passive $T_{\max} \ge 1273$ K and $F_{\max} \ge 0.40$ isotherm fractions in `i2elvis_planet` (`D-9`).
 
 **Known limit.**
-Continuous integration validates `i2elvis_crosscode_suite.toml` statically rather than re-running the `30` cluster cases; `L3` compares against `solve_planetesimal_1d` (which shares `Erebus.jl` constitutive functions and models the `1.5` $\Delta x$ sticky-air conductivity stencil overlap across the outer porous rim, matching the 2-D core radii of `Hot` and `Large` within `0.026` $R_p$).
+Continuous integration validates `i2elvis_crosscode_suite.toml` statically rather than re-running the `30` cluster cases; `L3` compares against `solve_planetesimal_1d` (which shares `Erebus.jl` constitutive functions and models the `1.5` $\Delta x$ sticky-air conductivity stencil overlap across the outer porous rim, matching the 2-D core radii of `Hot` and `Large` within `0.027` $R_p$).
 One of the `60` bounds is not met: the `Small` body of `L3` forms no core in 2-D, while the 1-D reference forms one of `0.222` $R_p$.
 The record lists this metric as a known failure, with the unchanged limit and the reason.
 
@@ -272,7 +272,7 @@ Twelve structural differences between `Erebus.jl` and `FormingWorlds/i2elvis_pla
 <!-- VALIDATION_RECORD_START: i2elvis_crosscode_suite -->
 ```
 
-**Validation record**: `benchmarks/records/i2elvis_crosscode_suite.toml` (Source commit `71dddd01`, config SHA-256 `55a6ca6adb5f`)
+**Validation record**: `benchmarks/records/i2elvis_crosscode_suite.toml` (Source commit `dd2fe663`, config SHA-256 `55a6ca6adb5f`)
 
 | Case | Metric | Grid `Nx` | Measured | Reference | Tolerance | Units | Status |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -332,10 +332,10 @@ Twelve structural differences between `Erebus.jl` and `FormingWorlds/i2elvis_pla
 | `l2c_small_nx101` | Absolute difference in normalized cold-pressed lid thickness d_shell(phi > 0.40)/R_p against i2elvis_planet in L2c (Nx=101) | 101 | `1.7457e-02` | `0.0000e+00` | `<= 7.50e-02` | dimensionless | **PASS** |
 | `l2c_small_nx101` | Absolute difference in normalized unsintered lid thickness d_shell(dphi_sint < 1e-3)/R_p against i2elvis_planet in L2c (Nx=101) | 101 | `3.3598e-02` | `0.0000e+00` | `<= 7.50e-02` | dimensionless | **PASS** |
 | `l2c_large_nx101` | Absolute peak interior temperature difference \|T_peak(Erebus-M) - T_peak(i2elvis)\| in L2c coupled porous melting (Nx=101) | 101 | `3.0184e+01` | `0.0000e+00` | `<= 4.00e+01` | K | **PASS** |
-| `l3_hot_nx101` | Normalized 2-D metallic core radius R_core / R_p in Erebus L3 active segregation against 1-D cylindrical FV (Nx=101) | 101 | `3.8426e-01` | `4.0956e-01` | `atol=8.00e-02, rtol=0.00e+00` | dimensionless | **PASS** |
+| `l3_hot_nx101` | Normalized 2-D metallic core radius R_core / R_p in Erebus L3 active segregation against 1-D cylindrical FV (Nx=101) | 101 | `3.8900e-01` | `4.1143e-01` | `atol=8.00e-02, rtol=0.00e+00` | dimensionless | **PASS** |
 | `l3_wet_nx101` | Normalized 2-D metallic core radius R_core / R_p in Erebus L3 active segregation against 1-D cylindrical FV (Nx=101) | 101 | `0.0000e+00` | `0.0000e+00` | `atol=8.00e-02, rtol=0.00e+00` | dimensionless | **PASS** |
-| `l3_small_nx101` | Normalized 2-D metallic core radius R_core / R_p in Erebus L3 active segregation against 1-D cylindrical FV (Nx=101) | 101 | `0.0000e+00` | `2.0408e-01` | `atol=8.00e-02, rtol=0.00e+00` | dimensionless | **KNOWN FAIL** |
-| `l3_large_nx101` | Normalized 2-D metallic core radius R_core / R_p in Erebus L3 active segregation against 1-D cylindrical FV (Nx=101) | 101 | `4.2983e-01` | `4.5569e-01` | `atol=8.00e-02, rtol=0.00e+00` | dimensionless | **PASS** |
+| `l3_small_nx101` | Normalized 2-D metallic core radius R_core / R_p in Erebus L3 active segregation against 1-D cylindrical FV (Nx=101) | 101 | `0.0000e+00` | `2.2170e-01` | `atol=8.00e-02, rtol=0.00e+00` | dimensionless | **KNOWN FAIL** |
+| `l3_large_nx101` | Normalized 2-D metallic core radius R_core / R_p in Erebus L3 active segregation against 1-D cylindrical FV (Nx=101) | 101 | `4.3061e-01` | `4.5715e-01` | `atol=8.00e-02, rtol=0.00e+00` | dimensionless | **PASS** |
 
 ```@raw html
 <!-- VALIDATION_RECORD_END: i2elvis_crosscode_suite -->
