@@ -4508,6 +4508,9 @@ function _update_vent_conductance!(vents::SurfaceVents, state, coords, cfg)::Not
         g.pf,
         g.TEN,
         eta_fluid_surf=cfg.materials.etafluidmm[2],
+        rho_fluid=cfg.materials.rhofluidm[2],
+        g.gx,
+        g.gy,
         cfg.geometry.spherical_flow,
     )
 end

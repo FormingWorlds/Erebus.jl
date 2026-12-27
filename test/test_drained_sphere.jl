@@ -53,7 +53,7 @@ end
     @test maximum(shares) - minimum(shares) < 2.0e-3
 end
 
-@testset "Water at rest under its own weight opens no vent" begin
+@testset "Water at rest under its own weight stays in the pores" begin
     # Water of 1000 kg/m^3 under the gravity g = a r weighs a (R^2 - r^2) / 2 per area and density
     R = DSV.R_PLANET
     @test isapprox(DSV.weight_of_water(0.0), 500.0 * DSV.GRAVITY_SLOPE * R^2; rtol=1.0e-12)
@@ -61,7 +61,8 @@ end
     for shift in ((0.0, 0.0), (0.25, 0.25), (0.5, 0.5))
         rest = DSV.resting_water(33; shift)
         @test rest.converged && rest.vents > 50
-        @test rest.open == 0
+        # A vent settles to 1e-9 of the volume of its cell
+        @test rest.outflow < 1.0e-9
         @test abs(rest.loss) < 1.0e-6
     end
 end

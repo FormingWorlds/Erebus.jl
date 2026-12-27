@@ -213,9 +213,10 @@ Follow water that is at rest under its own weight for `STEPS` steps, in a sphere
 - `shift`: distance of the centre from the basic node in the middle of the box [cells]
 
 # Returns
-- `NamedTuple`: `open`, the number of vents with an outflow in any step; `vents`, the number of
-  cells with vents; `loss`, the pressure that the P node closest to the centre lost over the
-  weight of its water [-]; `converged`, whether all steps converged with their full length
+- `NamedTuple`: `outflow`, the largest volume that left through a vent in a step, over the one of
+  its cell [-]; `vents`, the number of cells with vents; `loss`, the pressure that the P node
+  closest to the centre lost over the weight of its water [-]; `converged`, whether all steps
+  converged with their full length
 """
 function resting_water(N::Int; shift=(0.0, 0.0))
     (; state, coords, cfg, ws, r, dt) = sphere_at_rest(N; shift)
@@ -230,17 +231,17 @@ function resting_water(N::Int; shift=(0.0, 0.0))
     # The first solve gives the pressure of the rock under its weight
     solve()
     g.pf .= rest
-    open, converged = 0, true
+    outflow, converged = 0.0, true
     for _ in 1:STEPS
         g.pr0 .= g.pr
         g.pf0 .= g.pf
         res = solve()
         converged &= res.plastic_converged && isapprox(state.dt, dt; rtol=1.0e-12)
-        open = max(open, count(>(0.0), g.S_vent_grid))
+        outflow = max(outflow, dt * maximum(g.S_vent_grid))
     end
     c = argmin(r)
     loss = (rest[c] - g.pf[c]) / weight_of_water(r[c])
-    return (; open, vents=count(!isnan, ws.hydromech.vents.pressure), loss, converged)
+    return (; outflow, vents=count(!isnan, ws.hydromech.vents.pressure), loss, converged)
 end
 
 end

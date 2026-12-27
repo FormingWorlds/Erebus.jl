@@ -852,7 +852,7 @@ function interpolate_markers_to_grid!(
 
     if has_pore_water(markers)
         body = rock_nodes(coords, acc.rplanet, acc.xcenter, acc.ycenter)
-        join_rock_faces!(grids.RX, grids.RY, core, body, coords)
+        join_rock_faces!(grids.RX, grids.RY, grids.RHOFX, grids.RHOFY, core, body, coords)
     end
 
     # Normalize P-node properties
@@ -900,12 +900,15 @@ $(SIGNATURES)
 
 The air between the markers of a rough surface has pores that are almost closed. Its flow resistance
 is some 10 orders of magnitude above the one of rock, so 1 marker of air in the mean of a face
-would close it. A face between 2 cells of the body therefore takes the mean of its rock markers. A
-face between the body and the air gets at least the resistance of air: only the vents join them.
+would close it. A face between 2 cells of the body therefore takes the mean of its rock markers, for
+the resistance and for the density of the water in the pores. A face between the body and the air gets
+at least the resistance of air: only the vents join them.
 
 # Arguments
 - `RX`, `RY`: fluid viscosity over permeability at the Vx and Vy nodes [Pa s/m^2], means over all
   markers; the faces with a cell of the body change
+- `RHOFX`, `RHOFY`: density of the pore fluid at these nodes [kg/m^3], means over all markers; the
+  faces between 2 cells of the body change
 - `core`: core marker arrays
 - `rock`: result of [`rock_nodes`](@ref)
 - `coords`: grid coordinates
@@ -916,6 +919,8 @@ face between the body and the air gets at least the resistance of air: only the 
 function join_rock_faces!(
     RX::Matrix{Float64},
     RY::Matrix{Float64},
+    RHOFX::Matrix{Float64},
+    RHOFY::Matrix{Float64},
     core::CoreGroup,
     rock::BitMatrix,
     coords::GridCoordinates,
@@ -924,14 +929,14 @@ function join_rock_faces!(
     (; jmin_vy, jmax_vy, imin_vy, imax_vy) = coords
     vx_nodes = (xvx, yvx, coords.dx, coords.dy, jmin_vx, jmax_vx, imin_vx, imax_vx)
     vy_nodes = (xvy, yvy, coords.dx, coords.dy, jmin_vy, jmax_vy, imin_vy, imax_vy)
-    _join_rock_faces!(RX, core, rock, vx_nodes, CartesianIndex(0, 1))
-    _join_rock_faces!(RY, core, rock, vy_nodes, CartesianIndex(1, 0))
+    _join_rock_faces!(RX, RHOFX, core, rock, vx_nodes, CartesianIndex(0, 1))
+    _join_rock_faces!(RY, RHOFY, core, rock, vy_nodes, CartesianIndex(1, 0))
     return nothing
 end
 
 "Faces of 1 direction for [`join_rock_faces!`](@ref); `next` leads from a P node across its face"
-function _join_rock_faces!(R, core, rock, nodes, next::CartesianIndex{2})::Nothing
-    resistance, weight, air = zero(R), zero(R), 0.0
+function _join_rock_faces!(R, RHOF, core, rock, nodes, next::CartesianIndex{2})::Nothing
+    resistance, density, weight, air = zero(R), zero(R), zero(R), 0.0
     @inbounds for m in eachindex(core.tm)
         r_m = core.etafluidcur_inv_kphim[m]
         if core.tm[m] >= 3
@@ -940,12 +945,14 @@ function _join_rock_faces!(R, core, rock, nodes, next::CartesianIndex{2})::Nothi
         end
         i, j, weights = fix_weights(core.xm[m], core.ym[m], nodes...)
         interpolate_add_to_grid!(i, j, weights, r_m, resistance)
+        interpolate_add_to_grid!(i, j, weights, core.rhofluidcur[m], density)
         interpolate_add_to_grid!(i, j, weights, 1.0, weight)
     end
     @inbounds for k in CartesianIndices(R)
         checkbounds(Bool, rock, k + next) || continue
         if rock[k] && rock[k + next]
-            weight[k] > 0.0 && (R[k] = resistance[k] / weight[k])
+            weight[k] > 0.0 || continue
+            R[k], RHOF[k] = resistance[k] / weight[k], density[k] / weight[k]
         elseif rock[k] != rock[k + next]
             R[k] = max(R[k], air)
         end

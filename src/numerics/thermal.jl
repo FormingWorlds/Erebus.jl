@@ -910,16 +910,17 @@ end
         hydrofracture=false, ice_sealing=false, t_freeze=273.15, dt_seal=10.0,
         k_seal_min_ratio=1.0e-6, kappa_frac=1.0e3, gamma_frac=1.0, k_frac_max=1.0e-9,
         ramp_width=0.0, pr=nothing, pf=nothing, TEN=nothing, eta_fluid_surf=1.0e-3,
-        L_sub=2.83e6, spherical_flow=false
+        rho_fluid=1000.0, gx=nothing, gy=nothing, L_sub=2.83e6, spherical_flow=false
     )
 
 Conductance and closing pressure of the vents in the cells at the surface of the body.
 
 A cell of the body (`r <= rplanet`) with `n` faces to the air passes the water
 `C (pf - P)` [1/s] per volume, with `C = sum_n k mF / (eta_f d^2)`. The closing pressure is
-`P = max(P_amb, P_sat,ice(T))` with the temperature of the cell. Only liquid water flows out, so
-`C` goes with the melted fraction `vents.liquid`. `mF` is the face multiplier of the continuity row
-with `spherical_flow` (`flow_metric_face_weights`), else 1.
+`P = max(P_amb, P_sat,ice(T))` at the surface, with the temperature of the cell, plus the weight of
+the water between the node and the surface. Water at rest under its weight thus stays. Only liquid
+water flows out, so `C` goes with the melted fraction `vents.liquid`. `mF` is the face multiplier of
+the continuity row with `spherical_flow` (`flow_metric_face_weights`), else 1.
 
 A crack opens where `pr - pf <= -TEN`. It raises `k` with `hydrofracture = true` or
 `mode = :hydrofracture_gated`, and in this mode a cell without a crack has no conductance. With
@@ -937,6 +938,8 @@ crack.
 - `k_vent`, `conductance_factor`: permeability of a vent [m^2] and a factor on it [-]
 - `pr`, `pf`, `TEN`: total pressure, fluid pressure and tensile strength [Pa] for the cracks
 - `eta_fluid_surf`: viscosity of the water in the vents [Pa s]
+- `rho_fluid`: density of the water [kg/m^3]
+- `gx`, `gy`: gravity at the Vx and Vy nodes [m/s^2], or `nothing` for water without weight
 - `L_sub`: latent heat of the vapour pressure curve [J/kg]
 - `species`, `ice_sealing`, `t_freeze`, `dt_seal`, `k_seal_min_ratio`, `kappa_frac`, `gamma_frac`,
   `k_frac_max`, `ramp_width`: see [`compute_face_venting_permeability`](@ref)
@@ -973,6 +976,9 @@ function compute_vent_conductance!(
     pf::Union{AbstractMatrix{Float64},Nothing}=nothing,
     TEN::Union{AbstractMatrix{Float64},Nothing}=nothing,
     eta_fluid_surf::Real=1.0e-3,
+    rho_fluid::Real=1000.0,
+    gx::Union{AbstractMatrix{Float64},Nothing}=nothing,
+    gy::Union{AbstractMatrix{Float64},Nothing}=nothing,
     L_sub::Real=2.83e6,
     spherical_flow::Bool=false,
 )::Nothing
@@ -1001,6 +1007,11 @@ function compute_vent_conductance!(
         vents.pressure[i, j] = compute_venting_pressure(
             T, Float64(P_amb); species=species, L_sub=L_sub
         )
+        if gx !== nothing && gy !== nothing
+            vents.pressure[i, j] += _water_weight_above(
+                i, j, coords, rplanet, xcenter, ycenter, gx, gy, rho_fluid
+            )
+        end
         peff = cracks ? pr[i, j] - pf[i, j] : 0.0
         strength = cracks ? TEN[i, j] : 0.0
         breached = cracks && is_hydrofracture_breached(peff, strength)
@@ -1027,6 +1038,34 @@ function compute_vent_conductance!(
             k / eta_f * conductance_factor * vents.liquid[i, j] * faces
     end
     return nothing
+end
+
+"""
+Weight per area of the water between P node `(i, j)` and the surface.
+
+$(SIGNATURES)
+
+The gravity grows with the distance from the centre between them, as in a uniform body.
+
+# Arguments
+- `i`, `j`: P node inside the domain boundary
+- `coords`: grid coordinates
+- `rsurface`: radius of the surface [m]
+- `xc`, `yc`: centre of the body [m]
+- `gx`, `gy`: gravity at the Vx and Vy nodes [m/s^2]
+- `rho`: density of the water [kg/m^3]
+
+# Returns
+- `Float64`: weight [Pa], 0 for a node above the surface
+"""
+@inline function _water_weight_above(
+    i::Int, j::Int, coords, rsurface, xc, yc, gx, gy, rho
+)::Float64
+    x, y = coords.xp[j] - xc, coords.yp[i] - yc
+    r2 = x^2 + y^2
+    0.0 < r2 < rsurface^2 || return 0.0
+    inward = -0.5 * ((gx[i, j - 1] + gx[i, j]) * x + (gy[i - 1, j] + gy[i, j]) * y)
+    return max(0.5 * rho * inward * (rsurface^2 / r2 - 1.0), 0.0)
 end
 
 "Whether the vents of cell `(i, j)` pass on all water that flows in"

@@ -183,8 +183,10 @@ Two surface boundary regimes control how that fluid escapes:
 
 When cryogenic ice sealing is active, subfreezing surface temperatures freeze rising water into pore throats and reduce boundary permeability exponentially below `venting.t_freeze` (273.15 K by default, or $\min(T_\mathrm{freeze}, T_\mathrm{liq})$ when `thermodynamics.brine_freezing_active = true`; see [Saline-Brine Freezing-Point Depression](hydration_and_hydrothermal.md#Saline-Brine-Freezing-Point-Depression-and-Alkaline-Pore-Fluids)) unless a hydrofracture breaks the lid open.
 This option acts on rock that still holds liquid water, because rock without liquid water has no open vent at all ([Ice Stays in the Rock](#Ice-Stays-in-the-Rock)).
-At the surface, the vent pressure cannot fall below either the ambient nebular pressure or the local ice-sublimation vapor pressure.
-This cold-trap back-pressure $P_\mathrm{vent}$ opposes outward drainage.
+At the surface, the pressure of the water cannot fall below either the ambient nebular pressure or the local ice-sublimation vapor pressure.
+The centre of a surface cell lies below the surface, so the water there also carries the weight of the water above it.
+The closing pressure $P_\mathrm{vent}$ of a cell in Pa is the sum of the pressure at the surface and this weight per area.
+It opposes outward drainage, and water at rest under its own weight stays in the pores.
 The venting rate $S_\mathrm{vent}$ of a grid cell, in $\text{s}^{-1}$, is the volume of water that leaves per cell volume and time.
 It is the sum over the rock-air faces of the cell.
 The vents take no water in, and they take at most the water $S_\mathrm{max}$ that the cell can give in the step:
@@ -220,7 +222,12 @@ The pressure equation, the markers and the counter of the vented water therefore
     The reaction frees water in this row as a mean over the markers around the node, and this mean can exceed the free pores of a cell with little rock.
     The code then uses the freed water for $A$ (`_free_water`), so that no water without a place raises the pressure of the cell.
 
-    Cold-trap pressure (`compute_venting_pressure`) evaluates $P_\mathrm{vent} = \max(P_\mathrm{amb}, \min(P_\mathrm{sat}(T_\mathrm{surf}), P_\mathrm{triple}))$, returning $P_\mathrm{amb}$ for supercritical hyper-volatiles ($\mathrm{H_2, N_2, CO, CH_4}$).
+    The closing pressure is $P_\mathrm{vent} = P_\mathrm{surf} + \rho_f\,g\,(R_p^2 - r^2)/(2r)$.
+    Here $\rho_f$ is the density of the water, `materials.rhofluidm[2]`, in $\text{kg/m}^3$, and $g$ is the inward gravity at the centre of the cell in $\text{m/s}^2$.
+    The centre of the cell lies at the distance $r$ in m from the centre of the body, and $R_p$ is the radius of the surface in m.
+    The second term is the weight of a water column from $r$ to $R_p$ (`_water_weight_above`), with a gravity that grows with $r$ as in a uniform body.
+
+    Cold-trap pressure (`compute_venting_pressure`) evaluates $P_\mathrm{surf} = \max(P_\mathrm{amb}, \min(P_\mathrm{sat}(T_\mathrm{surf}), P_\mathrm{triple}))$, returning $P_\mathrm{amb}$ for supercritical hyper-volatiles ($\mathrm{H_2, N_2, CO, CH_4}$).
     For `:H2O`, $P_\mathrm{sat}$ follows Clausius-Clapeyron ice sublimation below the triple point ($T_0 = 273.16\;\text{K}$, $P_0 = 611.66\;\text{Pa}$, $L_\mathrm{sub} = 2.83\times 10^6\;\text{J/kg}$, $R_v = 461.5\;\text{J/(kg}\cdot\text{K)}$) and [Buck (1981)](../reference/bibliography.md#Thermodynamics,-Redox-Buffers,-and-Gas-Speciation) above it.
 
 **Where this is checked.** `test/test_venting_thermodynamics.jl`, `test/test_venting_darcy_sink.jl`, `test/test_hydrofracture_venting.jl`, and, for `venting.mode = :darcy_sink` drainage, [Volatile Transport, Partitioning & Escape](../validation/volatile_transport.md#Formation-time-retention-and-dehydration-sweeps,-and-body-radius-escape).

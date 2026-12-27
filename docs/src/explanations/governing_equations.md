@@ -45,6 +45,8 @@ Liquid pore water percolates relative to the deforming rock framework under Darc
 $$\mathbf{q}_D = -\frac{k_\phi}{\eta_f(T)}\left(\nabla P_f - \rho_f(T)\mathbf{g}\right)$$
 
 Here $\mathbf{q}_D = \phi(\mathbf{v}_f - \mathbf{v}_s)$ is the volumetric Darcy discharge flux in m/s, $k_\phi$ is porous rock permeability in $\text{m}^2$, and $\eta_f(T)$ and $\rho_f(T)$ are temperature-dependent pore-fluid viscosity and density.
+The air around the body has pores that are almost closed, so a face between 2 rock cells takes $\eta_f/k_\phi$ and $\rho_f$ as means over the rock markers around it, without the air markers.
+A face between a rock cell and the air conducts no better than air, and water leaves the body through the vents alone.
 
 Fluid mass continuity balances the divergence of this Darcy flux against viscous pore expulsion, poroelastic fluid storage, water released during serpentine dehydration, and water that the surface vents take:
 
