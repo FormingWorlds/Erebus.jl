@@ -515,7 +515,7 @@ struct MagmaOceanDegassingConfig
         redox_coupled::Bool,
         efficiency::Real,
         water_As::Real=0.40;
-        nitrogen_law::Symbol=:libourel2003,
+        nitrogen_law::Symbol=:dasgupta2022,
     )
         (mode === :equilibrium || mode === :dynamic_flux) ||
             throw(ArgumentError("mode must be :equilibrium or :dynamic_flux, got '$mode'"))
@@ -554,7 +554,7 @@ function MagmaOceanDegassingConfig(;
     redox_coupled::Bool=true,
     efficiency::Real=1.0,
     water_As::Real=0.40,
-    nitrogen_law::Symbol=:libourel2003,
+    nitrogen_law::Symbol=:dasgupta2022,
     kwargs...,
 )
     if haskey(kwargs, :crystallization_degassing)
@@ -725,8 +725,8 @@ Base.@kwdef struct VolatilesConfig
     water_solubility_coeff::Float64 = 0.40
     water_law::Symbol = :burnham_dixon
     nitrogen_law::Symbol = :dasgupta2022
-    nitrogen_henry_coeff::Float64 = 0.40
-    nitrogen_nitride_capacity::Float64 = 1.0e-3
+    nitrogen_henry_coeff::Float64 = 0.0603
+    nitrogen_nitride_capacity::Float64 = 6.65e-7
     initial_water_wtpct::Float64 = 1.0
     initial_carbon_ppm::Float64 = 500.0
     initial_nitrogen_ppm::Float64 = 50.0

@@ -52,7 +52,7 @@ def compute_water_solubility_melt(P_Pa, As=0.40):
     return As * np.sqrt(P_MPa)
 
 
-def compute_nitrogen_solubility_melt(P_Pa, delta_IW, Kh=0.40, C_nitride=1.0e-3):
+def compute_nitrogen_solubility_melt(P_Pa, delta_IW, Kh=0.0603, C_nitride=6.65e-7):
     """
     Compute nitrogen solubility partitioning in silicate melt.
 
@@ -172,7 +172,7 @@ def main():
     T_fixed_K = 1500.0
 
     total_ppm, phys_ppm, chem_ppm = compute_nitrogen_solubility_melt(
-        P_fixed_Pa, d_IW_range, Kh=0.40, C_nitride=1.0e-3
+        P_fixed_Pa, d_IW_range, Kh=0.0603, C_nitride=6.65e-7
     )
 
     ax_c.plot(d_IW_range, total_ppm, color="#800080", lw=2.5, label="Total Nitrogen")
@@ -185,7 +185,7 @@ def main():
     ax_c.set_ylabel("Nitrogen Concentration in Melt [ppm]", fontsize=11, fontweight="bold")
     ax_c.set_title("(c) Nitrogen Solubility vs Redox State ($P = 10$ MPa, $T = 1500$ K)", fontsize=12, fontweight="bold")
     ax_c.set_xlim(-4, 4)
-    ax_c.set_ylim(1.0e-2, 5.0e4)
+    ax_c.set_ylim(3.0e-5, 1.0e3)
     ax_c.grid(True, which="both", ls=":", alpha=0.6)
     ax_c.legend(loc="upper right", fontsize=9, framealpha=0.9)
 
