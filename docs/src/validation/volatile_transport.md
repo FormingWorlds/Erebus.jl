@@ -280,17 +280,26 @@ The open circle at `1.10` Myr lies above its line, because the cold outer shell 
 Both formation-time sweeps use instantaneous accretion at fixed radius $R_p = 50$ km (`accretion.active = false`) to isolate $^{26}$Al decay power from continuous growth.
 The magma-ocean sweep has the grid error of the case above: the cold lid is thicker on the grid than in the 1-D model.
 At `Nx = 65` a shift of the edge of the molten zone by one cell ($\Delta x = 1.9$ km at $r = 0.8 R_p$) changes the volume of this zone by $3 (r / R_p)^2 (\Delta x / R_p) \approx 0.07$ of the body, about as much as the `0.070` tolerance on $f_{\text{retained,H}}$.
-In the hydrous sweep the bound water of the body that forms at `1.10` Myr misses its limit, and the table marks it as **KNOWN FAIL**.
-The outer part of this body stays too cold to release all of its water.
-The bound water of the 1-D model would fill an outer shell of `4.2` km, which is about 2 cells at `Nx = 65`.
-On the grid this shell is about 1 cell thicker, so the error falls with the cell size.
-The run with `33` nodes per side is not part of the record:
+The body that forms at `1.10` Myr retains water in its cold outer shell.
+The bound water in the 1-D model would fill a shell `4.2` km thick, about 2 cells on the 65-node grid.
+On that grid the bound fraction exceeds the 1-D value by more than the tolerance of `0.055`.
+Only the 129-node grid meets this tolerance.
 
-| Model | $f_{\text{bound,H}_2\text{O}}$ | Difference from the 1-D model | Vented water [kg] |
-|:---|:---:|:---:|:---:|
-| 2-D, `33` nodes per side | `0.403` | `0.170` | `9.5e16` |
-| 2-D, `65` nodes per side | `0.313` | `0.081` | `1.08e17` |
-| 1-D | `0.233` | - | `1.18e17` |
+The table compares the fraction of initial mineral water that remains bound after `1.05` Myr.
+The last column gives the water outside the rock at the final step, before any time correction.
+
+| Model | Bound fraction | Difference from 1-D | Vented water [kg] |
+|:---|---:|---:|---:|
+| 2-D, 33 nodes per side | `0.402741` | `+0.170231` | `9.453e+16` |
+| 2-D, 65 nodes per side | `0.313234` | `+0.080724` | `1.077e+17` |
+| 2-D, 129 nodes per side | `0.264967` | `+0.032457` | `1.147e+17` |
+| 1-D | `0.232510` | 0 | `1.178e+17` |
+
+Each refinement halves the cell width.
+If the leading error follows a single power of cell width, the 3 fractions give an order of `0.89`.
+Extrapolation to zero cell width gives a bound fraction of `0.2085`, about `0.024` below the 1-D value.
+The 3 grids alone cannot establish that the same power applies on finer grids.
+The tolerance applies to the simulated fraction.
 
 The central temperature of all 5 bodies lies within `2` K of the 1-D model, with a limit of `15` K.
 A 2-D run ends up to one time step after `1.05` Myr.
@@ -301,7 +310,7 @@ At this value water leaves on all sides of the body alike, as in the 1-D model.
 At a value `100` times higher the same flow needs a `100` times smaller pressure difference.
 Small differences between the vents then decide where the water leaves, and a 1-D model cannot describe this.
 
-The 2-D bodies of `1.10`, `1.35` and `1.65` Myr vent `9`, `8` and `7`% less water than the 1-D model up to the same time.
+On the 65-node grid, the bodies that form at `1.10`, `1.35` and `1.65` Myr vent `9`, `8` and `7`% less water than the 1-D model up to the same time.
 For a body that vents very little, the vented mass does not converge with the grid.
 A body that forms at `1.20` Myr and runs for `60` kyr vents `5.2e12`, `2.6e12`, `1.5e12` and `2.5e12` kg on grids of `17`, `25`, `33` and `65` nodes per side, and `1.6e12` kg in the 1-D model.
 All these masses are less than `4e-5` of the water of the body.
@@ -313,6 +322,10 @@ The vented mass is therefore not a metric of the record.
 The test checks that it equals the water that the rock lost, within `0.1`% on 2 grids.
 
 The code creates water when it raises the porosity of a marker to the minimum value of `0.015`.
+In the 33-node run at `1.10` Myr, this happens on steps 38 to 90, which end between `1.616` and `2.157` Myr.
+Markers at radii of `40` to `42.5` km account for `89`% of the added water.
+The code adds `1.515e15` kg, or `0.895`% of the initial water.
+At 65 nodes it adds `5.907e14` kg, or `0.348`%.
 The upper porosity limit can remove water.
 The record gives the net addition in kg and as a fraction of all water at the start.
 The fraction must lie between zero and `5.5e-3`.
