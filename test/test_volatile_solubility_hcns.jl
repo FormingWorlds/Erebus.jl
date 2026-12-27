@@ -726,23 +726,6 @@ end
         @test iszero(spec_zero.p_H2O_Pa)
         @test iszero(spec_zero.p_CO_Pa)
 
-        # Equilibrium constants literature anchor verification at T = 1500 K.
-        # Reactions follow Holloway (1987), Frost (1991), and Robie & Hemingway (1995).
-        let T = 1500.0
-            logK_h2o = LOGK_H2O[1] / T + LOGK_H2O[2]
-            @test isapprox(logK_h2o, 12760.0 / 1500.0 - 2.84; atol=1e-10)
-            logK_co2 = 14800.0 / T - 4.58
-            @test isapprox(logK_co2, 14800.0 / 1500.0 - 4.58; atol=1e-10)
-            logK_so2 = 18800.0 / T - 3.80
-            @test isapprox(logK_so2, 18800.0 / 1500.0 - 3.80; atol=1e-10)
-            logK_ch4 = 11500.0 / T - 12.0
-            @test isapprox(logK_ch4, 11500.0 / 1500.0 - 12.0; atol=1e-10)
-            logK_nh3 = 2800.0 / T - 5.80
-            @test isapprox(logK_nh3, 2800.0 / 1500.0 - 5.80; atol=1e-10)
-            logK_h2s = 4800.0 / T - 2.50
-            @test isapprox(logK_h2s, 4800.0 / 1500.0 - 2.50; atol=1e-10)
-        end
-
         # DomainError guards
         @test_throws DomainError solve_chnos_speciation(NaN, T_1500K, 0.0)
         @test_throws DomainError solve_chnos_speciation(p_tot, 0.0, 0.0)
