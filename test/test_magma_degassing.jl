@@ -270,8 +270,10 @@ include("test_helpers.jl")
             dIW_sat;
             graphite_saturation=true,
         )
-        logK_CO2_sat = 14800.0 / T_mo - 4.58
-        r_CO2_sat = 10.0^clamp(logK_CO2_sat + 0.5 * log10_fO2_sat, -100.0, 100.0)
+        # JANAF C-095 minus C-093 gives the gas oxidation constant at 1800 K.
+        log_q = log10(sol2.p_i[:CO2] / sol2.p_i[:CO]) - log10_fO2_sat / 2
+        @test isapprox(log_q, 3.689; atol=0.05, rtol=0.0)
+        r_CO2_sat = 10.0^(Erebus.log10_gas_constant(:CO2, T_mo) + log10_fO2_sat / 2)
         @test isapprox(sol2.p_i[:CO], sol2.p_i[:CO2] / r_CO2_sat; rtol=1e-12)
         @test isapprox(sol2.p_i[:CO], f_CO_max_Pa; rtol=0.02)
         @test isapprox(sol2.p_i[:CO2], f_CO2_max_Pa; rtol=1e-5)
@@ -1399,23 +1401,13 @@ end
     g = Erebus.G_GRAV * m / r^2
     previous = get_picard_warning_count()
     sol = solve_magma_ocean_volatile_partitioning(
-        0.8m,
-        1.0e15,
-        1.0e14,
-        1.0e13,
-        1.0e14,
-        r,
-        g,
-        1800.0,
-        0.0;
-        graphite_saturation=false,
+        0.8m, 1.0e15, 1.0e14, 1.0e13, 1.0e14, r, g, 1800.0, 0.0; graphite_saturation=false
     )
     @test !sol.is_graphite_sat
     @test sol.warning_counter == previous
     @test isapprox(sum(values(sol.p_i)), sol.P_surf; rtol=1.0e-12)
     keys_gas = (:H2, :H2O, :CO, :CO2, :CH4, :N2, :NH3, :H2S, :S2, :SO2)
-    h, w, co, co2, ch4, n, nh3, h2s, s, so2 =
-        map(k -> log10(sol.p_i[k] / 1.0e5), keys_gas)
+    h, w, co, co2, ch4, n, nh3, h2s, s, so2 = map(k -> log10(sol.p_i[k] / 1.0e5), keys_gas)
     o = compute_iron_wustite_fO2(1800.0)
     # NIST-JANAF reaction constants at 1800 K and a standard pressure of 1 bar.
     @test isapprox(w - h - o / 2, 4.269; atol=0.05, rtol=0.0)

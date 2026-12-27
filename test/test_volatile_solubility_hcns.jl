@@ -520,12 +520,15 @@ end
         p_tot = 1.0e7 # 100 bar = 10 MPa
         T_1500K = 1500.0
 
-        # Gas of hydrogen alone, 1 log unit below IW at 1200 K: 13.3 % of it is water
+        # At IW minus 1, check the fitted water share and the H-064 value at 1200 K.
         spec_h = solve_chnos_speciation(
             1.0e5, 1200.0, -1.0; z_H=1.0, z_C=0.0, z_N=0.0, z_S=0.0
         )
         water_share = spec_h.p_H2O_Pa / (spec_h.p_H2O_Pa + spec_h.p_H2_Pa)
-        @test isapprox(water_share, 0.133; atol=0.001)
+        @test isapprox(water_share, 0.166; atol=0.001)
+        oxygen = compute_iron_wustite_fO2(1200.0; delta_IW=-1.0)
+        log_q = log10(spec_h.p_H2O_Pa / spec_h.p_H2_Pa) - oxygen / 2
+        @test isapprox(log_q, 7.897; atol=0.05, rtol=0.0)
 
         # Reducing case: IW - 2
         spec_red = solve_chnos_speciation(
@@ -700,7 +703,7 @@ end
         @test iszero(spec_gsat_pureC.p_N2_Pa)
         @test iszero(spec_gsat_pureC.p_S2_Pa)
         res_dp_zero = Erebus._solve_graphite_saturated_hns(
-            10.0, 1200.0, 6.0, 5.0, 1.0, 1.0, 0.5, 0.25, 0.25
+            10.0, (0.0, 0.0, 0.0), 6.0, 5.0, 1.0, 1.0, 0.5, 0.25, 0.25
         )
         @test all(iszero, res_dp_zero)
 

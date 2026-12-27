@@ -1430,9 +1430,19 @@ function solve_mo_degassing_1d(
 
     col_coeff = (4.0 * pi * Rp^2) / grav
     log10_fO2 = iw_buffer_1d(T) + dIW
-    r_H = 10.0^clamp(12760.0 / T - 2.84 + 0.5 * log10_fO2, -100.0, 100.0)
-    r_CO2 = 10.0^clamp(14800.0 / T - 4.58 + 0.5 * log10_fO2, -100.0, 100.0)
-    r_SO2 = 10.0^clamp(18800.0 / T - 3.80 + log10_fO2, -100.0, 100.0)
+    # Evaluate the NIST-JANAF fits independently of the gas solver.
+    T_fit = clamp(T, 300.0, 2400.0)
+    x = T_fit / 1000.0
+    lnx = log(x)
+    logK_H2O = 12563.6175 / T_fit - 2.5000042 - 0.3504190 * lnx
+    logK_CO2 = 14879.3828 / T_fit - 4.6558772 + 0.1376443 * lnx
+    logK_SO2 = 18900.4354 / T_fit - 3.8150712 + 0.0040938 * lnx
+    logK_CH4 = 10127.6265 / T_fit - 12.4391601 - 2.5803310 * lnx + 0.9044351 * x
+    logK_NH3 = 2411.1774 / T_fit - 5.6311912 - 0.3820360 * lnx
+    logK_H2S = 4424.0347 / T_fit - 2.2753772 - 0.2339011 * lnx
+    r_H = 10.0^clamp(logK_H2O + 0.5 * log10_fO2, -100.0, 100.0)
+    r_CO2 = 10.0^clamp(logK_CO2 + 0.5 * log10_fO2, -100.0, 100.0)
+    r_SO2 = 10.0^clamp(logK_SO2 + log10_fO2, -100.0, 100.0)
     f_CO2_max_Pa = (10.0^(20590.0 / T - 0.043 + log10_fO2)) * 1.0e5
 
     function _eval_state(u::Vector{Float64})
@@ -1450,11 +1460,7 @@ function solve_mo_degassing_1d(
         if p_H2 > 0.0 && p_CO > 0.0
             l_pH2 = log10(max(p_H2_bar, 1.0e-30))
             r_CH4 =
-                10.0^clamp(
-                    11500.0 / T - 12.0 + 2.0 * l_pH2 - log10(max(r_H, 1.0e-30)),
-                    -100.0,
-                    100.0,
-                )
+                10.0^clamp(logK_CH4 + 2.0 * l_pH2 - log10(max(r_H, 1.0e-30)), -100.0, 100.0)
             p_CH4 = r_CH4 * p_CO
         end
 
@@ -1462,7 +1468,7 @@ function solve_mo_degassing_1d(
         p_NH3 = 0.0
         if p_H2 > 0.0 && p_N2 > 0.0
             l_pH2 = log10(max(p_H2_bar, 1.0e-30))
-            r_NH3 = 10.0^clamp(2800.0 / T - 5.80 + 1.5 * l_pH2, -100.0, 100.0)
+            r_NH3 = 10.0^clamp(logK_NH3 + 1.5 * l_pH2, -100.0, 100.0)
             p_NH3 = r_NH3 * sqrt(max(p_N2_bar, 0.0)) * 1.0e5
         end
 
@@ -1474,7 +1480,7 @@ function solve_mo_degassing_1d(
             p_S2 = (sqrt_pS2_bar^2) * 1.0e5
             if p_H2 > 0.0
                 l_pH2 = log10(max(p_H2_bar, 1.0e-30))
-                r_H2S = 10.0^clamp(4800.0 / T - 2.50 + l_pH2, -100.0, 100.0)
+                r_H2S = 10.0^clamp(logK_H2S + l_pH2, -100.0, 100.0)
                 p_H2S = r_H2S * sqrt_pS2_bar * 1.0e5
             end
         end
