@@ -378,7 +378,7 @@ This case has its own parameters:
 | Body radius, box side, nodes per side | $7$ km, $20$ km, $9$ |
 | Start temperature, $X_W$, $\phi$ | $655$ K, $0.95$, $0.01$ |
 | Initial ratio $^{26}\text{Al}/^{27}\text{Al}$, start time | $2 \times 10^{-4}$, $0.5$ Myr |
-| Rock permeability at the reference porosity | $10^{-12}$ m$^2$ |
+| Rock permeability at the reference porosity | $10^{-16}$ m$^2$ |
 | Reaction time in both directions | $10^{12}$ s |
 | Reaction values | default: $\Delta H_{WD} = 40$ kJ/mol, $\Delta S_{WD} = 60$ J/(mol K) |
 | Time step, number of steps | at most $1000$ yr, $150$ |
