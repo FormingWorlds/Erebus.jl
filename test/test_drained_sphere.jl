@@ -53,6 +53,16 @@ end
     @test maximum(shares) - minimum(shares) < 2.0e-3
 end
 
+@testset "The vents follow a surface that sank by $sunk cells" for sunk in (1, 2)
+    run = DSV.drained_sphere(33; sunk, phimin=DSV.PHI)
+    @test run.converged
+    @test run.radius < 0.95 * DSV.R_PLANET
+    # The unit R^2 / D of the time is shorter for a smaller sphere
+    drained = DSV.exact_share(DSV.STEPS * DSV.STEP * (DSV.R_PLANET / run.radius)^2)
+    @test isapprox(run.share, drained; atol=0.01)
+    @test isapprox(run.centre, 1.0; atol=0.1)
+end
+
 @testset "Water at rest under its own weight stays in the pores" begin
     # Water of 1000 kg/m^3 under the gravity g = a r weighs a (R^2 - r^2) / 2 per area and density
     R = DSV.R_PLANET

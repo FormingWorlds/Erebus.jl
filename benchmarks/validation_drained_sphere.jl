@@ -51,12 +51,13 @@ function exact_share(tau::Real)
 end
 
 """
-    exact_excess(r)
+    exact_excess(r; radius=R_PLANET)
 
 Pressure above the pressure of the vents at the radius `r` in the steady flow.
 
 # Arguments
-- `r`: distance from the centre [m], within `[0, R_PLANET]`
+- `r`: distance from the centre [m], within `[0, radius]`
+- `radius`: radius of the sphere [m]
 
 # Returns
 - `Float64`: excess pressure [Pa]
@@ -64,9 +65,9 @@ Pressure above the pressure of the vents at the radius `r` in the steady flow.
 # Throws
 - `DomainError`: if `r` lies outside of the sphere
 """
-function exact_excess(r::Real)
-    0.0 <= r <= R_PLANET || throw(DomainError(r, "the radius must be within the sphere"))
-    return MU_F * RELEASE * (R_PLANET^2 - r^2) / (6.0 * K_PERM)
+function exact_excess(r::Real; radius::Real=R_PLANET)
+    0.0 <= r <= radius || throw(DomainError(r, "the radius must be within the sphere"))
+    return MU_F * RELEASE * (radius^2 - r^2) / (6.0 * K_PERM)
 end
 
 "Copy of the settings `cfg` with other values of the fields `fields`"
@@ -75,7 +76,7 @@ function with_fields(cfg::T; fields...) where {T}
 end
 
 """
-    sphere_state(N; shift=(0.0, 0.0), phimin=1.0e-4)
+    sphere_state(N; shift=(0.0, 0.0), phimin=1.0e-4, sunk=0)
 
 State of the sphere with uniform rock on `N` x `N` nodes, with the grid fields of its markers.
 
@@ -83,14 +84,16 @@ State of the sphere with uniform rock on `N` x `N` nodes, with the grid fields o
 - `N`: number of basic nodes in x and y, odd
 - `shift`: distance of the centre from the basic node in the middle of the box [cells]
 - `phimin`: smallest porosity [-]; `PHI` leaves the vents no other water than the freed one
+- `sunk`: depth of the surface below `R_PLANET`, the radius of the run [cells]
 
 # Returns
-- `NamedTuple`: `state`, `coords`, `cfg` and `ws` of the simulation
+- `NamedTuple`: `state`, `coords`, `cfg` and `ws` of the simulation, `radius` of its rock [m]
 """
-function sphere_state(N::Int; shift=(0.0, 0.0), phimin::Float64=1.0e-4)
+function sphere_state(N::Int; shift=(0.0, 0.0), phimin::Float64=1.0e-4, sunk::Real=0)
     base = SPD.make_config(N; spherical_flow=true)
     h = base.grid.xsize / (N - 1)
     xc, yc = X_CENTRE + shift[1] * h, Y_CENTRE + shift[2] * h
+    radius = R_PLANET - sunk * h
     cfg = with_fields(
         base;
         geometry=with_fields(base.geometry; xcenter=xc, ycenter=yc),
@@ -101,13 +104,14 @@ function sphere_state(N::Int; shift=(0.0, 0.0), phimin::Float64=1.0e-4)
             state, coords, ws, tio, _ = Erebus.init_simulation(cfg; output_path=out)
             tio === nothing || close(tio)
             core = state.markers.core
+            core.tm[hypot.(core.xm .- xc, core.ym .- yc) .> radius] .= 3
             core.phim[core.tm .< 3] .= PHI
             fill!(core.n_rock_m, 0.0)
             Erebus.fill_rock_amounts!(
                 core, coords; spherical_flow=true, xcenter=xc, ycenter=yc
             )
             Erebus.interpolate_markers_to_grid!(state, coords, cfg)
-            return (; state, coords, cfg, ws)
+            return (; state, coords, cfg, ws, radius)
         end
     end
 end
@@ -155,10 +159,10 @@ Solve `STEPS` steps of the sphere from [`sphere_state`](@ref).
 # Returns
 - `NamedTuple`: `share`, the vented part of the freed water [-]; `centre`, the excess pressure at
   the P node closest to the centre over the exact one [-]; `converged`, whether all steps converged
-  with their full length
+  with their full length; `radius`, that of the rock [m]
 """
 function drained_sphere(N::Int; kwargs...)
-    (; state, coords, cfg, ws, r, dt) = sphere_at_rest(N; kwargs...)
+    (; state, coords, cfg, ws, radius, r, dt) = sphere_at_rest(N; kwargs...)
     g, core, acc = state.grids, state.markers.core, state.accumulators
     # The markers hold the freed water of the step. The solve gets the same volume in the cells of
     # the body, and the share of the rock beyond them does not count
@@ -170,7 +174,7 @@ function drained_sphere(N::Int; kwargs...)
         volume[i, j] = Erebus._flow_cell_volume(i, j, coords; geo...)
     end
     Erebus.drainable_pore_fraction!(g.DQPF, core; coords, phimin=PHI, geo...)
-    g.DQPF .*= (r .<= R_PLANET) ./ dt
+    g.DQPF .*= (r .<= radius) ./ dt
     vented = freed = 0.0
     converged = true
     for _ in 1:STEPS
@@ -186,8 +190,8 @@ function drained_sphere(N::Int; kwargs...)
         g.pf0 .= g.pf
     end
     c = argmin(r)
-    centre = (g.pf[c] - P_AMB) / exact_excess(r[c])
-    return (; share=vented / freed, centre, converged)
+    centre = (g.pf[c] - P_AMB) / exact_excess(r[c]; radius)
+    return (; share=vented / freed, centre, converged, radius)
 end
 
 """
