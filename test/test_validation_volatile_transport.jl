@@ -213,7 +213,9 @@ const VT_SUITE_RECORD = DEFAULT_VOLATILE_TRANSPORT_SUITE_RECORD
         @test VTV.metric_passes(
             VTV.hydrous_water_drift(start, VTV.hydrous_water_budget(st)), 0.0, lim
         )
-        # Water that changes only its place is no leak
+        @test VTV.metric_passes(1.0e-12, 0.0, lim)
+        @test !VTV.metric_passes(nextfloat(1.0e-12), 0.0, lim)
+        # Add water to the atmosphere and check the increase in the total water mass.
         core = st.markers.core
         moved = 1.0e-3 * start.por
         st.accumulators.M_atm_total += moved

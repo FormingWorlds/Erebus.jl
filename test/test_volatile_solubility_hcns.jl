@@ -258,6 +258,15 @@ end
         @test_throws DomainError compute_carbon_solubility_melt(
             -1.0, 0.0, 0.0, p_tot_Pa, T_1500K
         )
+        @test_throws ArgumentError compute_co_solubility_melt(0.0, p_tot_Pa; law=:unknown)
+        # A negative pressure can round to zero when converted to Float64.
+        tiny = big"-1e-500"
+        @test_throws DomainError compute_co_solubility_melt(tiny, p_tot_Pa)
+        for (co, co2) in ((tiny, 0.0), (Inf, 0.0), (0.0, Inf))
+            @test_throws DomainError compute_carbon_solubility_melt(
+                co, 0.0, co2, p_tot_Pa, T_1500K; graphite_saturation=true
+            )
+        end
         @test_throws DomainError compute_ch4_solubility_melt(NaN, p_tot_Pa)
         @test_throws DomainError compute_co2_solubility_melt(p_co2_Pa, 0.0)
         @test_throws DomainError compute_co2_solubility_melt(p_co2_Pa, -100.0)
