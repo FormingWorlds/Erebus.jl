@@ -420,7 +420,7 @@ The dots lie near $10^{-15}$, which is the rounding error of the computer.
 
 **Known limit.**
 The check counts pore water at $1000$ kg/m$^3$, as the code does, so it cannot test the density of the water.
-It does not test how fast the water leaves: the porosity of a vent cell limits the water that can leave in 1 step.
+It does not test how fast the water leaves.
 A sum over the whole body also cannot show where the water is, so this case does not see water that moves to the wrong marker.
 
 !!! details "Test details"

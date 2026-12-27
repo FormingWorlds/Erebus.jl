@@ -124,7 +124,7 @@ The telemetry file reports the budget; [Output Inspection](../howto/outputs.md#W
 
 - The first step sets the water at the start, so the check before the reaction begins with the second step.
 - The budget does not check that the melt or the organic matter lost the amount that a source reports.
-- A vent opens or closes with the pressures of the last pass of the solver, so a vent can open 1 pass or 1 step late.
+- A crack at the surface opens with the pressures of the solve before, so it can open 1 solve or 1 step late.
 - The budget counts all pore water with the density of $1000\;\text{kg/m}^3$, also as ice and as hot water.
 - The solid velocity and the volume $n_m V_s / (1 - \phi_m)$ of a marker follow the same reaction, compaction and vents.
   The run does not compare the sum of these volumes with the space of the body on the grid.
@@ -144,6 +144,7 @@ The telemetry file reports the budget; [Output Inspection](../howto/outputs.md#W
     The lost share of a node is its lost volume divided by this pore volume, and $f_m$ is the sum of the shares of the 4 nodes with the same weights.
     A node without pore volume has the share 0: its vent takes nothing, and the flow that leaves or enters it counts as flow to air.
     The sum of the losses over the markers therefore equals the sum over the nodes to rounding.
+    The vents of a node take the liquid pore water above `poroelasticity.phimin` first, and then pass on water that flows in during the step.
     The divergence uses the face fluxes and the face weights of the solved continuity row.
 
     A marker that fills a gap takes half of the rock of its nearest marker (`replenish_markers!`).

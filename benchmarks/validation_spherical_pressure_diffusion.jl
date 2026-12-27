@@ -820,9 +820,8 @@ end
 
 Return the largest vent drain of one time step relative to the fluid that a vent cell
 holds, `(sum of C_face over the vent faces of the cell) P0 dt / (phi - phimin)`, over the
-vent cells of the initial state. `C_face` is the face conductance of
-`apply_venting_surface_boundary!`, read from its vent rate at the initial overpressure `P0`
-with a time step short enough that its drain cap cannot act. The cap of the solve acts on
+vent cells of the initial state. `C_face` is the conductance of a face from
+`compute_vent_conductance!`. The limit of the free water in the solve acts on
 a cell when the ratio exceeds 1; the case keeps it at most 0.1.
 
 Parameters
@@ -854,10 +853,9 @@ function drain_cap_ratio(
     coords = Erebus.GridCoordinates(cfg)
     Ny1, Nx1 = coords.Ny1, coords.Nx1
     pf = [_inside(coords, i, j) ? P_AMB + P0 : P_AMB for i in 1:Ny1, j in 1:Nx1]
-    s_vent = zeros(Ny1, Nx1)
-    Erebus.apply_venting_surface_boundary!(
-        nothing,
-        nothing,
+    vents = Erebus.SurfaceVents(Ny1, Nx1)
+    Erebus.compute_vent_conductance!(
+        vents,
         fill(T_SURF, Ny1, Nx1),
         coords,
         R_PLANET,
@@ -868,15 +866,12 @@ function drain_cap_ratio(
         k_vent=k_vent,
         conductance_factor=cfg.venting.conductance_factor,
         mode=cfg.venting.mode,
-        pf=pf,
-        PHI=fill(PHI, Ny1, Nx1),
-        phimin=cfg.poroelasticity.phimin,
-        dt=1.0e-12,
         eta_fluid_surf=cfg.materials.etafluidmm[2],
         L_sub=cfg.venting.L_sublimation,
-        S_vent_out=s_vent,
         spherical_flow=spherical_flow,
     )
+    s_vent = max.(vents.conductance .* (pf .- vents.pressure), 0.0)
+    replace!(s_vent, NaN => 0.0)
     dt = cfg.time.dt_initial * cfg.time.yearlength
     phi_avail = PHI - cfg.poroelasticity.phimin
     ratio = maximum(s_vent) * dt / phi_avail

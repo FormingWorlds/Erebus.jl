@@ -358,7 +358,6 @@ That a simulation passes `volatiles.graphite_saturation` and the laws `water_law
 - Dynamic mantle oxygen-fugacity evolution (`redox.active = false`) is off here so 1-D and 2-D runs share a fixed $\Delta\text{IW}$ buffer, and `dO_buffer` acts as an unbounded rock oxygen reservoir (`Fe/FeO`) rather than tracking finite `FeO` depletion.
 - Multi-band radiative transfer (`atmosphere.mode = :isothermal`) and stellar XUV blow-off (`escape.xuv_driven = false`) are off to isolate solubility and crossover escape.
 - Kinetic magma bubble rise (`magma_degassing.mode = :equilibrium`) is omitted in favour of instantaneous melt-atmosphere equilibrium in the molten outer shell, with the CCO limit of graphite (`graphite_saturation = true`; [French, 1966](../reference/bibliography.md#Thermodynamics,-Redox-Buffers,-and-Gas-Speciation)).
-- Sub-solidus Darcy venting (`venting.mode = :darcy_sink`) takes at most the liquid pore water of a surface cell above the smallest porosity in 1 step, so the grid and the time step limit how fast the interior can lose its water.
 
 ---
 

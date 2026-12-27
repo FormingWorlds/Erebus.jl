@@ -1,5 +1,6 @@
 using Erebus
 using Test
+include("test_helpers.jl")
 
 @testset "Saline Brine Liquidus and 2-D Phase-Boundary Hook (Marion 2001; Zolotov 2012)" begin
     # Pure water limit (w_salt = 0) equals T_pure
@@ -445,7 +446,7 @@ end
             ) <
             1.0e17
 
-        # (e) Surface cryogenic venting seal (_refresh_venting_rate! / effective_venting_freeze_temperature)
+        # (e) Surface cryogenic venting seal (effective_venting_freeze_temperature)
         #     at 260 K with dt_seal = 2.0 K: fully sealed below 271.15 K when brine is off, unsealed above 251.55 K when brine is on
         cfg_v_off = override_config(
             cfg_frozen,
@@ -471,14 +472,14 @@ end
         st_frozen.grids.PHI .= 0.25
         st_frozen.dt = 1.0
         fill!(st_frozen.grids.S_vent_grid, 0.0)
-        Erebus._refresh_venting_rate!(st_frozen, coords_f, cfg_v_off)
+        set_vent_rates!(st_frozen, coords_f, cfg_v_off)
         st_brine.grids.tk1 .= 260.0
         st_brine.grids.pf .= 5.0e7
         st_brine.grids.pr .= 1.0e7
         st_brine.grids.PHI .= 0.25
         st_brine.dt = 1.0
         fill!(st_brine.grids.S_vent_grid, 0.0)
-        Erebus._refresh_venting_rate!(st_brine, coords_b, cfg_v_on)
+        set_vent_rates!(st_brine, coords_b, cfg_v_on)
         vent_sum_off = sum(abs, st_frozen.grids.S_vent_grid)
         vent_sum_on = sum(abs, st_brine.grids.S_vent_grid)
         @test 500.0 < (vent_sum_on / max(vent_sum_off, 1.0e-30)) < 1.0e12

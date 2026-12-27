@@ -3,6 +3,7 @@ using Erebus
 using Erebus.Config
 using ExtendableSparse
 using SparseArrays
+include("test_helpers.jl")
 
 # Face multipliers of P cell (i, j), as in the continuity rows.
 function _sff_m(i, j, coords, xc, yc)
@@ -37,29 +38,10 @@ function _sff_face_sums(coords, rplanet, xc, yc)
 end
 
 function _sff_vent(coords, rplanet, xc, yc; kw...)
-    Ny1, Nx1 = coords.Ny1, coords.Nx1
-    n = 6 * Ny1 * Nx1
-    L = ExtendableSparseMatrix{Float64,Int64}(n, n)
-    R = zeros(n)
-    S = zeros(Ny1, Nx1)
-    Erebus.apply_venting_surface_boundary!(
-        L,
-        R,
-        fill(250.0, Ny1, Nx1),
-        coords,
-        rplanet,
-        xc,
-        yc,
-        10.0;
-        mode=:darcy_sink,
-        pf=fill(2.0e6, Ny1, Nx1),
-        pr=fill(2.5e6, Ny1, Nx1),
-        TEN=fill(6.0e7, Ny1, Nx1),
-        Kcont=1.0e20,
-        S_vent_out=S,
-        kw...,
+    grid(x) = fill(x, coords.Ny1, coords.Nx1)
+    (; L, R, S) = vent_rows(
+        grid(250.0), coords, rplanet, xc, yc, 10.0; pf=grid(2.0e6), pr=grid(2.5e6), kw...
     )
-    flush!(L)
     return sparse(L), R, S
 end
 
@@ -101,11 +83,11 @@ end
         _, _, S0 = _sff_vent(coords, rp, xc, yc)
         _, _, S1 = _sff_vent(coords, rp, xc, yc; spherical_flow=true)
         # A limit between the unweighted and the weighted rate of each node.
-        dt, phimin = 1.0e10, 1.0e-4
+        dt = 1.0e10
         smax = 0.5 .* (S0 .+ S1)
-        PHI = phimin .+ smax .* dt
-        _, _, S0l = _sff_vent(coords, rp, xc, yc; PHI, phimin, dt)
-        _, _, S1l = _sff_vent(coords, rp, xc, yc; PHI, phimin, dt, spherical_flow=true)
+        free = smax .* dt
+        _, _, S0l = _sff_vent(coords, rp, xc, yc; free, dt)
+        _, _, S1l = _sff_vent(coords, rp, xc, yc; free, dt, spherical_flow=true)
         # Outer faces have mF > 1, so the weighted rate is the larger one.
         lo = nf .> 0
         @test all(S1[lo] .> S0[lo])
@@ -256,7 +238,7 @@ end
         @test all(isfinite, S)
         @test count(>(0), S) > 20
         # The stored rate is the one of the solved pressures (the step refreshes it).
-        Erebus._refresh_venting_rate!(st, co, cfg)
+        set_vent_rates!(st, co, cfg)
         @test st.grids.S_vent_grid ≈ S rtol = 1e-10
     end
 
@@ -288,14 +270,13 @@ end
         g.pr .= 2.5e6
         g.TEN .= 6.0e7
         g.PHI .= 0.5
-        Erebus._refresh_venting_rate!(state, coords, cfg1)
+        set_vent_rates!(state, coords, cfg1)
         S1 = copy(g.S_vent_grid)
-        Erebus._refresh_venting_rate!(state, coords, cfg0)
+        set_vent_rates!(state, coords, cfg0)
         S0 = copy(g.S_vent_grid)
         fac, nf = _sff_face_sums(coords, rp, xc, yc)
         open_ = nf .> 0
         @test count(open_) > 20
-        @test all(S0[open_] .< (0.5 - cfg1.poroelasticity.phimin) / state.dt)
         @test all(iszero, S1[.!open_])
         @test S1[open_] ≈ fac[open_] .* S0[open_] rtol = 1e-12
 

@@ -850,8 +850,10 @@ function interpolate_markers_to_grid!(
         grids.RY,
     )
 
-    has_pore_water(markers) &&
-        join_rock_faces!(grids.RX, grids.RY, core, rock_nodes(coords, acc), coords)
+    if has_pore_water(markers)
+        body = rock_nodes(coords, acc.rplanet, acc.xcenter, acc.ycenter)
+        join_rock_faces!(grids.RX, grids.RY, core, body, coords)
+    end
 
     # Normalize P-node properties
     compute_p_node_properties!(
@@ -889,23 +891,6 @@ function interpolate_markers_to_grid!(
     end
 
     return nothing
-end
-
-"""
-P nodes whose cell belongs to the body.
-
-$(SIGNATURES)
-
-# Arguments
-- `coords`: grid coordinates
-- `acc`: accumulators with the centre and the radius of the body [m]
-
-# Returns
-- `BitMatrix`: `true` for the nodes within `rplanet` of the centre
-"""
-function rock_nodes(coords::GridCoordinates, acc)::BitMatrix
-    r2 = (coords.xp' .- acc.xcenter) .^ 2 .+ (coords.yp .- acc.ycenter) .^ 2
-    return r2 .<= acc.rplanet^2
 end
 
 """

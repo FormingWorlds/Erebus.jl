@@ -63,7 +63,8 @@ Exiting requires both yield convergence ($\mathrm{YERRNOD} < \texttt{yerrmax}$) 
     At exit, the $\Delta\ln r < 0.05$ check bounds the residual relative mismatch between assembled Darcy face resistances and post-solve constitutive values to at most about 5 % ($e^{0.05} - 1 \approx 5.1\;\%$) on active internal faces.
     A non-finite coupled state stops the loop immediately as not converged; a mid-pass $\Delta t$ cut resets relaxation history, trust radii, and the stall counter before continuing at the smaller $\Delta t$.
     Failing to lower the convergence merit ($\mathrm{YERRNOD}$ in the Anderson path, or $\max(\mathrm{YERRNOD}/\texttt{yerrmax}, \Delta\ln r / \texttt{hf\_tol})$ with default $\texttt{hf\_tol} = 0.05$ in the coupled hydrofracture path; plain Picard with `solver.anderson_depth = 0` skips Anderson stagnation tracking) by strictly more than a relative $10^{-12}$ below the last qualifying best value over `solver.plastic_stall_passes = 1000` consecutive passes ends the loop and triggers snapshot rollback and $\Delta t$ halving.
-    When `venting.active = true`, surface venting evaluates from the previous-pass pressures inside the linear solve (outside the inner convergence residual) and refreshes from the converged pressures immediately on exit (`_refresh_venting_rate!`).
+    When `venting.active = true`, each pass repeats its linear solve until the state of every vent (closed, open or limited) belongs to the solved pressures (`settle_vents!`), and only then updates the viscosities and the face resistances.
+    A surface crack opens with the pressures of the solve before.
 
 **Where this is checked.** `test/test_numerics.jl`, `test/test_hydrofracture_stability.jl`, and `test/test_simulation_modular_steps.jl`.
 
@@ -188,8 +189,8 @@ Because Maxwell viscoelasticity and Biot poroelastic storage depend explicitly o
 !!! details "Courant inequalities, rock-halo dilation, and hydrofracture/venting cell budgets"
     In `compute_adaptive_timestep` ($\Delta t \in [1\;\text{s}, \Delta t_{\mathrm{longest}}]$), rock-halo faces (`ws.rock_halo_p`, dilated by 1 cell including diagonals via `update_rock_halo_mask!`) enforce $\Delta t\max|v_s| \le \texttt{time.dxymax}\,\Delta x$ (`0.05`) and $\Delta t\max|v_f| \le \texttt{time.dxymax\_fluid}\,\Delta x$ (`0.15`), while exterior air faces allow `time.dxymax_air` (up to `0.5` when $> \texttt{dxymax}$).
     Additional caps enforce $\Delta t \le \texttt{solver.dphimax}/\max|a_{\phi}|$ (`0.1`), $\Delta t \le \texttt{cfl\_reaction}\cdot\texttt{dphi\_reaction\_max}/\max|\mathrm{DQPF}|$ ($0.5\times 0.01$), $\Delta t \le \texttt{cfl\_settling}\cdot\min(\Delta x,\Delta y)/\max v_{\mathrm{seg}}\times\texttt{max\_subcycles}$, and $\Delta t \le 1/\max(\texttt{fluid\_advection\_inflow\_rate})$, triggering `postprocess_hydromechanical_solution!` re-solve whenever $\Delta t < \Delta t_{\mathrm{solve}}$.
-    Darcy frictional heating uses hydrofracture-scaled resistance $R_{\mathrm{eff}} q_D^2$, and all open faces of a surface cell share 1 limit $S_{\max} = w_\mathrm{max}/\Delta t$ for the vented water ([Boundary Pressure Drainage](degassing_and_venting.md#Boundary-Pressure-Drainage,-Ice-Sealing,-and-Cold-Trap-Back-Pressure)).
-    If this limit still cuts more than $10^{-6}$ of a cell volume after 20 passes for the vents alone, the step does not converge, and the run repeats it with a shorter time step.
+    Darcy frictional heating uses hydrofracture-scaled resistance $R_{\mathrm{eff}} q_D^2$, and all vent faces of a surface cell share 1 limit $S_\mathrm{max}$ for the vented water ([Boundary Pressure Drainage](degassing_and_venting.md#Boundary-Pressure-Drainage,-Ice-Sealing,-and-Cold-Trap-Back-Pressure)).
+    If the states of the vents do not settle within 20 repeated solves, the step does not converge, and the run repeats it with a shorter time step.
 
 **Where this is checked.** `test/test_highres_stokes_skip.jl`, `test/test_numerics.jl`, `test/test_dehydration_darcy_coupling.jl`, and `test/test_venting_darcy_sink.jl`.
 

@@ -851,73 +851,105 @@ function compute_face_venting_permeability(
     end
 end
 
-# Face multiplier `mF` (dimensionless; side 1 to 4: W, E, N, S) of rock cell (i, j) with
-# `spherical_flow`, else 1; `flow_metric_face_weights` throws for a non-finite centre.
-@inline function _venting_face_weight(on::Bool, i, j, side::Int, coords, xc, yc)
-    on || return 1.0
-    return flow_metric_face_weights(i, j, coords; xcenter=xc, ycenter=yc)[side]
-end
-
 """
-Pore volume that the vents of a cell can take in 1 step, per cell volume.
+P nodes whose cell belongs to the body.
 
 $(SIGNATURES)
 
 # Arguments
-- `PHI`: porosity at the P nodes [-]
-- `vent_pores`: liquid pore volume above `phimin` that the rock in the cell holds, per cell
-  volume [-], or `nothing`
-- `phimin`: smallest porosity [-]
-- `i`, `j`: P node
+- `coords`: grid coordinates
+- `rplanet`, `xcenter`, `ycenter`: radius and centre of the body [m]
 
 # Returns
-- `Float64`: pore volume per cell volume [-], at least 0
+- `BitMatrix`: `true` for the nodes within `rplanet` of the centre
 """
-@inline function _vent_pore_limit(PHI, vent_pores, phimin::Float64, i::Int, j::Int)::Float64
-    open = max(0.0, PHI[i, j] - phimin)
-    return vent_pores === nothing ? open : min(open, vent_pores[i, j])
+function rock_nodes(coords::GridCoordinates, rplanet, xcenter, ycenter)::BitMatrix
+    return (coords.xp' .- xcenter) .^ 2 .+ (coords.yp .- ycenter) .^ 2 .<= rplanet^2
+end
+
+"State of the vents of a cell in the pressure solve"
+const VENT_CLOSED, VENT_OPEN, VENT_LIMITED = Int8(0), Int8(1), Int8(2)
+
+"""
+Vents of the cells at the surface of the body, 1 value per P node.
+
+$(FIELDS)
+"""
+struct SurfaceVents
+    "Conductance of all vent faces of the cell [1/(Pa s)], 0 where they let no water pass"
+    conductance::Matrix{Float64}
+    "Pressure in the cell at which its vents pass no water [Pa], NaN in a cell without vents"
+    pressure::Matrix{Float64}
+    "`VENT_CLOSED` (no outflow), `VENT_OPEN` (outflow by the conductance) or `VENT_LIMITED`
+    (outflow of all liquid water above the smallest porosity and of all water that flows in)"
+    state::Matrix{Int8}
+    "Liquid pore volume above the smallest porosity, per cell volume [-], Inf before it is set"
+    pores::Matrix{Float64}
+    "Melted fraction of the pore water of the rock around each P node [-]"
+    liquid::Matrix{Float64}
+    "Value of `liquid` in the last pressure solve [-], NaN before the first one"
+    liquid_solved::Matrix{Float64}
+
+    function SurfaceVents(Ny1::Integer, Nx1::Integer)
+        size = (Int(Ny1), Int(Nx1))
+        return new(
+            zeros(size),
+            fill(NaN, size),
+            fill(VENT_CLOSED, size),
+            fill(Inf, size),
+            ones(size),
+            fill(NaN, size),
+        )
+    end
 end
 
 """
-    apply_venting_surface_boundary!(
-        L, R, tk, coords, rplanet, xcenter, ycenter, P_amb;
-        k_vent=1.0e-11, conductance_factor=1.0, mode=:darcy_sink,
-        hydrofracture=false,
-        ice_sealing=false, t_freeze=273.15, dt_seal=10.0, k_seal_min_ratio=1.0e-6,
-        kappa_frac=1.0e3, gamma_frac=1.0, k_frac_max=1.0e-9, ramp_width=0.0,
-        pr=nothing, pf=nothing, TEN=nothing, PHI=nothing, phimin=1.0e-4, dt=1.0e10,
-        eta_fluid_surf=1.0e-3, L_sub=2.83e6, Kcont=1.0e20, S_vent_out=nothing,
-        spherical_flow=false, pf_solved=nothing, vent_pores=nothing, vent_liquid=nothing
+    compute_vent_conductance!(
+        vents, tk, coords, rplanet, xcenter, ycenter, P_amb;
+        species=:H2O, k_vent=1.0e-11, conductance_factor=1.0, mode=:darcy_sink,
+        hydrofracture=false, ice_sealing=false, t_freeze=273.15, dt_seal=10.0,
+        k_seal_min_ratio=1.0e-6, kappa_frac=1.0e3, gamma_frac=1.0, k_frac_max=1.0e-9,
+        ramp_width=0.0, pr=nothing, pf=nothing, TEN=nothing, eta_fluid_surf=1.0e-3,
+        L_sub=2.83e6, spherical_flow=false
     )
 
-Apply permeable venting sink boundary condition at rock-air interface faces (`r = rplanet`).
-Computes local venting pressure `P_vent = max(P_amb, P_sat,ice(T_surf))` and assembles Robin
-conductance into the fluid continuity row (scaled by `Kcont`).
+Conductance and closing pressure of the vents in the cells at the surface of the body.
 
-If `mode === :hydrofracture_gated`, venting requires `pr`, `pf`, and `TEN` to evaluate tensile
-failure `Peff <= -sigma_t`. If any pressure array is missing or the lid is unbreached, the face
-remains closed (`is_open = false`).
-If `ice_sealing === true`, sub-freezing rock faces (`T_surf < t_freeze`) experience exponential
-pore ice permeability sealing during unbreached porous flow (`:darcy_sink` mode).
-When overpressure breaches the lid (`Peff <= -sigma_t` and `hydrofracture === true` or
-`mode === :hydrofracture_gated`), enhanced hydrofracture permeability opens.
-Only outward venting is permitted (`pf > P_vent`), and venting is fluid-limited: a cell gives at
-most the pore volume above `phimin` in a step, and at most `vent_pores` where it is given, the
-part of the cell volume [-] that the pores of its rock hold above `phimin` as liquid water.
-Only liquid water flows out: the conductance of each face, also of a breached one, is multiplied
-by `vent_liquid`, the melted fraction of the pore water of the cell [-], where it is given.
-With `spherical_flow = true` the conductance of each face is multiplied by the face multiplier
-`mF` of the rock cell (`flow_metric_face_weights`), as the other faces of its continuity row;
-it throws an `ArgumentError` for a non-finite `xcenter` or `ycenter`.
+A cell of the body (`r <= rplanet`) with `n` faces to the air passes the water
+`C (pf - P)` [1/s] per volume, with `C = sum_n k mF / (eta_f d^2)`. The closing pressure is
+`P = max(P_amb, P_sat,ice(T))` with the temperature of the cell. Only liquid water flows out, so
+`C` goes with the melted fraction `vents.liquid`. `mF` is the face multiplier of the continuity row
+with `spherical_flow` (`flow_metric_face_weights`), else 1.
 
-`pf` decides which faces are open and sets their conductance `C`. The rate `S_vent_out` also
-takes it, `C (pf - P_vent)`, unless `pf_solved` is given: then `S_vent_out` is
-`C (pf_solved - P_vent)`, the sink of a continuity row that was assembled with `pf` and solved
-to `pf_solved`. It is negative where `pf_solved` fell below `P_vent`.
+A crack opens where `pr - pf <= -TEN`. It raises `k` with `hydrofracture = true` or
+`mode = :hydrofracture_gated`, and in this mode a cell without a crack has no conductance. With
+`ice_sealing = true` the ice in the pores of rock below `t_freeze` lowers `k` in a cell without a
+crack.
+
+# Arguments
+- `vents`: `conductance` and `pressure` change
+- `tk`: temperature at the P nodes [K]
+- `coords`: grid coordinates
+- `rplanet`, `xcenter`, `ycenter`: radius and centre of the body [m]
+- `P_amb`: pressure of the disk around the body [Pa]
+
+# Keywords
+- `k_vent`, `conductance_factor`: permeability of a vent [m^2] and a factor on it [-]
+- `pr`, `pf`, `TEN`: total pressure, fluid pressure and tensile strength [Pa] for the cracks
+- `eta_fluid_surf`: viscosity of the water in the vents [Pa s]
+- `L_sub`: latent heat of the vapour pressure curve [J/kg]
+- `species`, `ice_sealing`, `t_freeze`, `dt_seal`, `k_seal_min_ratio`, `kappa_frac`, `gamma_frac`,
+  `k_frac_max`, `ramp_width`: see [`compute_face_venting_permeability`](@ref)
+
+# Returns
+- `nothing`
+
+# Throws
+- `ArgumentError`: if the centre is not finite with `spherical_flow`
+- `DomainError`: if the grid spacing or `eta_fluid_surf` is not positive and finite
 """
-function apply_venting_surface_boundary!(
-    L,
-    R::Union{AbstractVector{Float64},Nothing},
+function compute_vent_conductance!(
+    vents::SurfaceVents,
     tk::AbstractMatrix{Float64},
     coords::GridCoordinates,
     rplanet::Real,
@@ -940,277 +972,146 @@ function apply_venting_surface_boundary!(
     pr::Union{AbstractMatrix{Float64},Nothing}=nothing,
     pf::Union{AbstractMatrix{Float64},Nothing}=nothing,
     TEN::Union{AbstractMatrix{Float64},Nothing}=nothing,
-    PHI::Union{AbstractMatrix{Float64},Nothing}=nothing,
-    phimin::Real=1.0e-4,
-    dt::Real=1.0e10,
     eta_fluid_surf::Real=1.0e-3,
     L_sub::Real=2.83e6,
-    Kcont::Real=1.0e20,
-    S_vent_out::Union{AbstractMatrix{Float64},Nothing}=nothing,
-    dof_stride::Int=6,
     spherical_flow::Bool=false,
-    pf_solved::Union{AbstractMatrix{Float64},Nothing}=nothing,
-    vent_pores::Union{AbstractMatrix{Float64},Nothing}=nothing,
-    vent_liquid::Union{AbstractMatrix{Float64},Nothing}=nothing,
-)
+)::Nothing
     spherical_flow &&
         !(isfinite(xcenter) && isfinite(ycenter)) &&
         throw(ArgumentError("spherical_flow = true needs a finite xcenter and ycenter"))
-    Ny1, Nx1 = coords.Ny1, coords.Nx1
-    dx = coords.dx
-    dy = coords.dy
-    if dx <= 0.0 || dy <= 0.0 || !isfinite(dx) || !isfinite(dy)
+    (; dx, dy) = coords
+    dx > 0.0 && dy > 0.0 && isfinite(dx) && isfinite(dy) ||
         throw(DomainError((dx, dy), "Grid spacing must be > 0 and finite"))
-    end
     eta_f = Float64(eta_fluid_surf)
-    if eta_f <= 0.0 || !isfinite(eta_f)
+    eta_f > 0.0 && isfinite(eta_f) ||
         throw(DomainError(eta_f, "eta_fluid_surf must be > 0 and finite"))
+    cracks =
+        (mode === :hydrofracture_gated || hydrofracture) &&
+        pr !== nothing &&
+        pf !== nothing &&
+        TEN !== nothing
+    body = rock_nodes(coords, rplanet, xcenter, ycenter)
+    fill!(vents.conductance, 0.0)
+    fill!(vents.pressure, NaN)
+    @inbounds for j in 2:coords.Nx, i in 2:coords.Ny
+        body[i, j] || continue
+        air = (!body[i, j - 1], !body[i, j + 1], !body[i - 1, j], !body[i + 1, j])
+        any(air) || continue
+        T = isfinite(tk[i, j]) ? max(tk[i, j], 1.0e-3) : 1.0e-3
+        vents.pressure[i, j] = compute_venting_pressure(
+            T, Float64(P_amb); species=species, L_sub=L_sub
+        )
+        peff = cracks ? pr[i, j] - pf[i, j] : 0.0
+        strength = cracks ? TEN[i, j] : 0.0
+        breached = cracks && is_hydrofracture_breached(peff, strength)
+        mode === :hydrofracture_gated && !breached && continue
+        k = compute_face_venting_permeability(
+            Float64(k_vent),
+            breached,
+            ice_sealing,
+            T,
+            peff,
+            strength;
+            species=species,
+            t_freeze=t_freeze,
+            dt_seal=dt_seal,
+            k_seal_min_ratio=k_seal_min_ratio,
+            kappa_frac=kappa_frac,
+            gamma_frac=gamma_frac,
+            k_frac_max=k_frac_max,
+            ramp_width=ramp_width,
+        )
+        weights = _continuity_face_weights(i, j, coords, spherical_flow, xcenter, ycenter)
+        faces = sum(air .* weights ./ (dx^2, dx^2, dy^2, dy^2))
+        vents.conductance[i, j] =
+            k / eta_f * conductance_factor * vents.liquid[i, j] * faces
     end
-    rplanet2 = Float64(rplanet)^2
-    p_amb_val = Float64(P_amb)
-    k_v = Float64(k_vent)
-    c_factor = Float64(conductance_factor)
-    kcont_val = Float64(Kcont)
-    dt_val = max(Float64(dt), 1.0e-12)
-    phimin_val = Float64(phimin)
+    return nothing
+end
 
-    if S_vent_out !== nothing
-        S_vent_out .= 0.0
-    end
+"Whether the vents of cell `(i, j)` pass on all water that flows in"
+@inline function _vent_limited(vents, i::Int, j::Int)::Bool
+    return vents !== nothing && @inbounds vents.state[i, j] == VENT_LIMITED
+end
 
-    S_darcy_tot = zeros(Ny1, Nx1)
-    faces = Tuple{Int,Int,Float64,Float64,Float64}[]
-    sizehint!(faces, 4 * (Nx1 + Ny1))
+"""
+Water of cell `(i, j)` that its vents can take in a step without a flow in the rock [1/s].
 
-    # Horizontal faces between P(i, j) and P(i, j+1)
-    @inbounds for j in 1:(Nx1 - 1)
-        xj1 = coords.xp[j] - xcenter
-        xj2 = coords.xp[j + 1] - xcenter
-        for i in 1:Ny1
-            yi = coords.yp[i] - ycenter
-            r1_sq = xj1^2 + yi^2
-            r2_sq = xj2^2 + yi^2
-            is_rock1 = r1_sq <= rplanet2
-            is_rock2 = r2_sq <= rplanet2
-            if is_rock1 != is_rock2
-                i_rock = i
-                j_rock = is_rock1 ? j : (j + 1)
+$(SIGNATURES)
 
-                # Skip domain boundary ghost and anchor nodes
-                if i_rock < 2 || i_rock > Ny1 - 1 || j_rock < 2 || j_rock > Nx1 - 1
-                    continue
-                end
+The free pores of the rock after the reaction hold the water that the reaction frees. The
+continuity row takes the freed water as a mean over the markers of the cell, which can be larger
+than what the pores hold. The vents then take the water of the row, so that none of it raises the
+pressure of a limited vent.
 
-                breached = false
-                peff = 0.0
-                sigma_t = 0.0
-                if (mode === :hydrofracture_gated || hydrofracture) &&
-                    pr !== nothing &&
-                    pf !== nothing &&
-                    TEN !== nothing
-                    peff = pr[i_rock, j_rock] - pf[i_rock, j_rock]
-                    sigma_t = TEN[i_rock, j_rock]
-                    breached = is_hydrofracture_breached(peff, sigma_t)
-                end
+# Arguments
+- `vents`: vents with the free pores of the cells
+- `freed`: water that the reaction frees in the continuity row [1/s], or `nothing`
+- `dt`: time step [s]
+- `i`, `j`: P node
 
-                is_open = true
-                if mode === :hydrofracture_gated && !breached
-                    is_open = false
-                end
+# Returns
+- `Float64`: volume per volume of the cell and time [1/s]
+"""
+@inline function _free_water(vents::SurfaceVents, freed, dt::Real, i::Int, j::Int)::Float64
+    own = vents.pores[i, j] / dt
+    return freed === nothing ? own : max(own, freed[i, j])
+end
 
-                T_raw = tk[i_rock, j_rock]
-                T_surf = isfinite(T_raw) ? max(T_raw, 1.0e-3) : 1.0e-3
-                P_vent = compute_venting_pressure(
-                    T_surf, p_amb_val; species=species, L_sub=L_sub
-                )
+"""
+Add the outflow of the vents to the fluid continuity rows of the pressure solve.
 
-                # One-sided venting condition: pore fluid must exceed venting pressure
-                if pf !== nothing
-                    pf_cur = pf[i_rock, j_rock]
-                    if pf_cur <= P_vent
-                        is_open = false
-                    end
-                end
+$(SIGNATURES)
 
-                # Fluid-availability limit: no venting from dry rock
-                phi_avail = 1.0
-                if PHI !== nothing
-                    phi_avail = _vent_pore_limit(
-                        PHI, vent_pores, phimin_val, i_rock, j_rock
-                    )
-                    if phi_avail <= 0.0
-                        is_open = false
-                    end
-                end
+An open vent takes `C (pf - P)`. A limited vent takes `A - div q`, with the free water `A` of the
+cell ([`_free_water`](@ref)). The assembly leaves `div q` out of its row, so that the row holds
+`(pr - pf) / (eta_phi (1 - phi)) + storage = A - Q` with the freed water `Q`: the pores of the cell
+shrink by the water that they held above the smallest porosity before the reaction.
 
-                if is_open
-                    k_face = compute_face_venting_permeability(
-                        k_v,
-                        breached,
-                        ice_sealing,
-                        T_surf,
-                        peff,
-                        sigma_t;
-                        species=species,
-                        t_freeze=t_freeze,
-                        dt_seal=dt_seal,
-                        k_seal_min_ratio=k_seal_min_ratio,
-                        kappa_frac=kappa_frac,
-                        gamma_frac=gamma_frac,
-                        k_frac_max=k_frac_max,
-                        ramp_width=ramp_width,
-                    )
+# Arguments
+- `L`, `R`: matrix and right-hand side of the solve; the rows of the open and limited vents change
+- `vents`: conductance, closing pressure, state and free water of the vents
+- `freed`: water that the reaction frees in the rows [1/s], or `nothing`
+- `dt`: time step [s]
+- `dof`: number of unknowns per node, the last one is the fluid pressure
 
-                    C_face = (k_face / (eta_f * dx^2)) * c_factor
-                    vent_liquid === nothing || (C_face *= vent_liquid[i_rock, j_rock])
-                    C_face *= _venting_face_weight(
-                        spherical_flow,
-                        i_rock,
-                        j_rock,
-                        is_rock1 ? 2 : 1,
-                        coords,
-                        xcenter,
-                        ycenter,
-                    )
-                    S_darcy = pf !== nothing ? C_face * (pf[i_rock, j_rock] - P_vent) : 0.0
-                    push!(faces, (i_rock, j_rock, C_face, P_vent, S_darcy))
-                    if S_darcy > 0.0
-                        S_darcy_tot[i_rock, j_rock] += S_darcy
-                    end
-                end
-            end
-        end
-    end
-
-    # Vertical faces between P(i, j) and P(i+1, j)
-    @inbounds for j in 1:Nx1
-        xj = coords.xp[j] - xcenter
-        for i in 1:(Ny1 - 1)
-            yi1 = coords.yp[i] - ycenter
-            yi2 = coords.yp[i + 1] - ycenter
-            r1_sq = xj^2 + yi1^2
-            r2_sq = xj^2 + yi2^2
-            is_rock1 = r1_sq <= rplanet2
-            is_rock2 = r2_sq <= rplanet2
-            if is_rock1 != is_rock2
-                i_rock = is_rock1 ? i : (i + 1)
-                j_rock = j
-
-                # Skip domain boundary ghost and anchor nodes
-                if i_rock < 2 || i_rock > Ny1 - 1 || j_rock < 2 || j_rock > Nx1 - 1
-                    continue
-                end
-
-                breached = false
-                peff = 0.0
-                sigma_t = 0.0
-                if (mode === :hydrofracture_gated || hydrofracture) &&
-                    pr !== nothing &&
-                    pf !== nothing &&
-                    TEN !== nothing
-                    peff = pr[i_rock, j_rock] - pf[i_rock, j_rock]
-                    sigma_t = TEN[i_rock, j_rock]
-                    breached = is_hydrofracture_breached(peff, sigma_t)
-                end
-
-                is_open = true
-                if mode === :hydrofracture_gated && !breached
-                    is_open = false
-                end
-
-                T_raw = tk[i_rock, j_rock]
-                T_surf = isfinite(T_raw) ? max(T_raw, 1.0e-3) : 1.0e-3
-                P_vent = compute_venting_pressure(
-                    T_surf, p_amb_val; species=species, L_sub=L_sub
-                )
-
-                # One-sided venting condition: pore fluid must exceed venting pressure
-                if pf !== nothing
-                    pf_cur = pf[i_rock, j_rock]
-                    if pf_cur <= P_vent
-                        is_open = false
-                    end
-                end
-
-                # Fluid-availability limit: no venting from dry rock
-                phi_avail = 1.0
-                if PHI !== nothing
-                    phi_avail = _vent_pore_limit(
-                        PHI, vent_pores, phimin_val, i_rock, j_rock
-                    )
-                    if phi_avail <= 0.0
-                        is_open = false
-                    end
-                end
-
-                if is_open
-                    k_face = compute_face_venting_permeability(
-                        k_v,
-                        breached,
-                        ice_sealing,
-                        T_surf,
-                        peff,
-                        sigma_t;
-                        species=species,
-                        t_freeze=t_freeze,
-                        dt_seal=dt_seal,
-                        k_seal_min_ratio=k_seal_min_ratio,
-                        kappa_frac=kappa_frac,
-                        gamma_frac=gamma_frac,
-                        k_frac_max=k_frac_max,
-                        ramp_width=ramp_width,
-                    )
-
-                    C_face = (k_face / (eta_f * dy^2)) * c_factor
-                    vent_liquid === nothing || (C_face *= vent_liquid[i_rock, j_rock])
-                    C_face *= _venting_face_weight(
-                        spherical_flow,
-                        i_rock,
-                        j_rock,
-                        is_rock1 ? 4 : 3,
-                        coords,
-                        xcenter,
-                        ycenter,
-                    )
-                    S_darcy = pf !== nothing ? C_face * (pf[i_rock, j_rock] - P_vent) : 0.0
-                    push!(faces, (i_rock, j_rock, C_face, P_vent, S_darcy))
-                    if S_darcy > 0.0
-                        S_darcy_tot[i_rock, j_rock] += S_darcy
-                    end
-                end
-            end
-        end
-    end
-
-    # Apply scaled face fluxes respecting the single cell drain budget
-    for (i_rock, j_rock, C_face, P_vent, S_darcy) in faces
-        kpf = ((j_rock - 1) * Ny1 + i_rock - 1) * dof_stride + dof_stride
-        tot_darcy = S_darcy_tot[i_rock, j_rock]
-        theta = 1.0
-        if PHI !== nothing
-            phi_avail = _vent_pore_limit(PHI, vent_pores, phimin_val, i_rock, j_rock)
-            S_max = phi_avail / dt_val
-            if tot_darcy > S_max && tot_darcy > 0.0
-                theta = S_max / tot_darcy
-            end
-        end
-        C_face_eff = theta * C_face
-        S_vent_actual = if pf_solved === nothing
-            theta * max(0.0, S_darcy)
-        else
-            C_face_eff * (pf_solved[i_rock, j_rock] - P_vent)
-        end
-
-        if L !== nothing && R !== nothing
-            _add_lse!(L, kcont_val * C_face_eff, kpf, kpf)
-            R[kpf] += C_face_eff * P_vent
-        end
-
-        if S_vent_out !== nothing
-            S_vent_out[i_rock, j_rock] += S_vent_actual
+# Returns
+- `nothing`
+"""
+function _add_vent_rows!(L, R, vents::SurfaceVents, freed, dt::Real, dof::Int)::Nothing
+    states = vents.state
+    @inbounds for j in axes(states, 2), i in axes(states, 1)
+        k = LinearIndices(states)[i, j]
+        if vents.state[k] == VENT_OPEN
+            C = vents.conductance[k]
+            _add_lse!(L, Kcont * C, k * dof, k * dof)
+            R[k * dof] += C * vents.pressure[k]
+        elseif vents.state[k] == VENT_LIMITED
+            R[k * dof] -= _free_water(vents, freed, dt, i, j)
         end
     end
     return nothing
+end
+
+"""
+State and rate of the vents of a cell that belong to a solved pressure and flow.
+
+$(SIGNATURES)
+
+The vents take no water in, and at most the free water of the cell and the water that flows in.
+
+# Arguments
+- `C`: conductance [1/(Pa s)]
+- `excess`: pressure of the water above the closing pressure of the vents [Pa]
+- `most`: free water of the cell and net inflow, per volume and time [1/s]
+
+# Returns
+- `Tuple{Int8,Float64}`: `VENT_CLOSED`, `VENT_OPEN` or `VENT_LIMITED`, and the outflow [1/s]
+"""
+@inline function vent_state(C::Float64, excess::Float64, most::Float64)::Tuple{Int8,Float64}
+    outflow = C * excess
+    outflow > 0.0 && most > 0.0 || return VENT_CLOSED, 0.0
+    return outflow <= most ? (VENT_OPEN, outflow) : (VENT_LIMITED, most)
 end
 
 """

@@ -100,6 +100,10 @@ function sphere_state(N::Int; shift=(0.0, 0.0), phimin::Float64=1.0e-4)
             tio === nothing || close(tio)
             core = state.markers.core
             core.phim[core.tm .< 3] .= PHI
+            fill!(core.n_rock_m, 0.0)
+            Erebus.fill_rock_amounts!(
+                core, coords; spherical_flow=true, xcenter=xc, ycenter=yc
+            )
             Erebus.interpolate_markers_to_grid!(state, coords, cfg)
             return (; state, coords, cfg, ws)
         end

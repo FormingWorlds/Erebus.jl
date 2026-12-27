@@ -6126,9 +6126,9 @@ $(SIGNATURES)
 The markers give their pore volume to the 4 nodes around them. A node with this pore volume
 `V_p` loses `div q V dt` to the flow, with the face fluxes and the volume `V` of the
 continuity row, and `S V dt` to the vents. Each marker then loses the shares of its nodes, so
-the sum over the markers equals the sum over the nodes. The vents share their loss over the
-liquid pore volume above `phimin` ([`drainable_pore_volume`](@ref)), so they take no ice and
-empty no marker below `phimin`.
+the sum over the markers equals the sum over the nodes. The vents take the liquid pore volume
+above `phimin` first ([`drainable_pore_volume`](@ref)), so they take no ice and empty no marker
+below `phimin`. Where they take more than this, they pass on water of the inflow of the step.
 A node without pore volume of rock loses nothing.
 
 # Arguments
@@ -6146,10 +6146,10 @@ A node without pore volume of rock loses nothing.
 
 # Returns
 - `NamedTuple`: node arrays `flow` (lost share of the pore volume [-], negative for a gain),
-  `inflow` (water that flows in through all faces, as a share of the pore volume [-]) and `vent`
-  (lost share of the pore volume that a vent can drain [-]), the sums `vented` (to the vents) and
-  `to_air` (from nodes with rock to nodes without rock) [m^3], or [m^2] with planar flow, and
-  `liquid_m`
+  `inflow` (water that flows in through all faces, as a share of the pore volume [-]), `vent`
+  (lost share of the pore volume that a vent can drain [-]) and `passed` (inflow that the vents pass
+  on, as a share of the pore volume [-]), the sums `vented` (to the vents) and `to_air` (from
+  nodes with rock to nodes without rock) [m^3], or [m^2] with planar flow, and `liquid_m`
 
 # Throws
 - `DimensionMismatch`: if `liquid_m` does not have 1 value per marker
@@ -6182,7 +6182,7 @@ function pore_water_loss(
         m -> drainable_pore_volume(n[m], X[m], phi[m], phimin, liquid(m), metal[m]),
         coords,
     )
-    flow, inflow, vent = zero(pore), zero(pore), zero(pore)
+    flow, inflow, vent, passed = zero(pore), zero(pore), zero(pore), zero(pore)
     vented = to_air = 0.0
     @inbounds for j in 2:coords.Nx, i in 2:coords.Ny
         pore[i, j] > 0.0 || continue
@@ -6192,11 +6192,13 @@ function pore_water_loss(
         faces = _face_inflows(qxD, qyD, i, j, coords, spherical_flow, xcenter, ycenter)
         inflow[i, j] = sum(faces) * V * dt / pore[i, j]
         to_air += divq * V * dt
-        open[i, j] > 0.0 || continue
-        vent[i, j] = S_vent[i, j] * V * dt / open[i, j]
-        vented += S_vent[i, j] * V * dt
+        taken = S_vent[i, j] * V * dt
+        own = min(taken, open[i, j])
+        own > 0.0 && (vent[i, j] = own / open[i, j])
+        passed[i, j] = (taken - own) / pore[i, j]
+        vented += taken
     end
-    return (; flow, inflow, vent, vented, to_air, liquid_m)
+    return (; flow, inflow, vent, passed, vented, to_air, liquid_m)
 end
 
 """
@@ -6490,6 +6492,7 @@ $(SIGNATURES)
 - `liquid`: melted fraction of the pore water [-]
 - `phimin`, `phimax`: limits of the porosity [-]
 - `v_metal`: volume of the metal of the marker [m^3], or per metre of depth [m^2]
+- `passed`: inflow that the vents pass on, as a share of the pore volume [-]
 
 # Returns
 - `NTuple{3,Float64}`: porosity [-], pore volume that the vents took and pore volume that the
@@ -6508,9 +6511,11 @@ $(SIGNATURES)
     phimin::Float64,
     phimax::Float64,
     v_metal::Float64=0.0,
+    passed::Float64=0.0,
 )
     V_pore = marker_pore_volume(n_rock, XWsolid, phi, v_metal)
     V_vent = vent * drainable_pore_volume(n_rock, XWsolid, phi, phimin, liquid, v_metal)
+    V_vent += passed * V_pore
     kept = 1.0 - flow
     V_vent > 0.0 && (kept -= V_vent / V_pore)
     phi_new = kept > 0.0 ? phi * kept / (1.0 - phi + phi * kept) : 0.0
@@ -6558,7 +6563,7 @@ The vents take the water that flows in first, and then the water of the pores.
 - `n_rock`: amount of rock of the marker [mol of silicate], or per metre of depth [mol/m]
 - `XWsolid`: molar fraction of hydrated silicate [-]
 - `loss`: result of [`pore_water_loss`](@ref). Without `liquid_m` all water is liquid, and
-  without `inflow` the vents take the water of the pores alone
+  without `inflow` and `passed` the vents take the water of the pores alone
 - `stencil`: row, column and weights of the 4 P nodes around the marker
 - `phimin`, `phimax`: limits of the porosity [-]
 - `v_metal`: volume of the metal of the marker [m^3], or per metre of depth [m^2]
@@ -6598,6 +6603,7 @@ The vents take the water that flows in first, and then the water of the pores.
         phimin,
         phimax,
         v_metal,
+        passed=haskey(loss, :passed) ? share(loss.passed) : 0.0,
     )
     V_flow = min(V_vent, V_inflow)
     water.vented_own_m[m], water.vented_flow_m[m] = V_vent - V_flow, V_flow

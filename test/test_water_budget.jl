@@ -3,6 +3,7 @@ using Erebus
 using JLD2
 using Logging
 using Random
+include("test_helpers.jl")
 
 isdefined(@__MODULE__, :WaterBudgetValidation) ||
     include(joinpath(@__DIR__, "..", "benchmarks", "validation_water_budget.jl"))
@@ -534,17 +535,16 @@ end
             ycenter=s.cfg.geometry.ycenter,
         )
         phimin = 0.1
-        Erebus.drainable_pore_fraction!(hm.vent_pores, core; geometry..., phimin=phimin)
+        Erebus.drainable_pore_fraction!(hm.vents.pores, core; geometry..., phimin=phimin)
         cfg = wb_with(s.cfg; poroelasticity=wb_with(s.cfg.poroelasticity; phimin=phimin))
-        hm.pf_presolve .= g.pf .= 1.0e8
-        hm.pr_presolve .= g.pr .= 1.0e8
-        Erebus._set_solved_venting_rate!(state, s.coords, cfg, hm)
+        g.pf .= g.pr .= 1.0e8
         fill!(g.qxD, 0.0)
         fill!(g.qyD, 0.0)
+        set_vent_rates!(state, s.coords, cfg; hm.vents)
         open = g.S_vent_grid .> 0.0
         @test count(open) > 8
-        @test isapprox(g.S_vent_grid[open] .* state.dt, hm.vent_pores[open]; rtol=1.0e-12)
-        @test maximum(hm.vent_pores[open]) < 0.02
+        @test isapprox(g.S_vent_grid[open] .* state.dt, hm.vents.pores[open]; rtol=1.0e-12)
+        @test maximum(hm.vents.pores[open]) < 0.02
         V0 = wb_pore_volume(core)
         (; loss, res) = wb_move_pore_water!(s, state.dt; phimin=phimin)
         @test 1.0e-3 * V0 < loss.vented < V0
@@ -1094,12 +1094,27 @@ end
     @test solve(true).did_skip_lse
     @test isapprox(g.S_vent_grid, S; rtol=1.0e-14)
     @test isapprox(g.pf, pf; rtol=1.0e-14)
-    # A vent that would take more than the pores hold needs a new solve
+    # A vent that would take more than the free water and the inflow needs a new solve
+    vents = ws.hydromech.vents
+    holds() = Erebus._solved_vent_rate_holds(state, coords, cfg, vents)
     k = argmax(S)
-    g.PHI[k] = cfg.poroelasticity.phimin + 0.5 * S[k] * state.dt
-    @test !Erebus._solved_vent_rate_holds(state, coords, cfg, ws.hydromech)
-    g.PHI[k] = cfg.poroelasticity.phimin + 2.0 * S[k] * state.dt
-    @test Erebus._solved_vent_rate_holds(state, coords, cfg, ws.hydromech)
+    divq = Erebus._darcy_divergence(
+        g.qxD,
+        g.qyD,
+        k[1],
+        k[2],
+        coords,
+        cfg.geometry.spherical_flow,
+        cfg.geometry.xcenter,
+        cfg.geometry.ycenter,
+    )
+    for (share, stays) in ((0.5, false), (2.0, true))
+        vents.pores[k] = (share * S[k] + divq) * state.dt
+        @test holds() == stays
+    end
+    # The rate of a limited vent follows its free water, which changes in each step
+    vents.state[k] = Erebus.VENT_LIMITED
+    @test !holds()
 end
 
 @testset "The largest budget error of a telemetry file" begin

@@ -363,11 +363,19 @@ using Test
             dry_partial[i, j] = (i + j) % 3 == 0
         end
 
+        # The surface has vents of each state
+        vents = Erebus.SurfaceVents(Ny1, Nx1)
+        fill!(vents.pores, 0.05)
+        compute_vent_conductance!(
+            vents, tk, coords, 40_000.0, 65_000.0, 60_000.0, 10.0; spherical_flow=true
+        )
+        surface = findall(!isnan, vents.pressure)
+        vents.state[surface] .= Int8.(mod.(eachindex(surface), 3))
+
         for (dof, assembler) in
             ((6, assemble_hydromechanical_lse!), (4, assemble_hydromechanical_4var_lse!))
             ws_hm = HydromechanicalLSEWorkspace(coords; dof_per_node=dof)
             R_ws = zeros(Ny1 * Nx1 * dof)
-            S_vent_ws = zeros(Ny1, Nx1)
 
             # Pass 1 seeds ExtendableSparseMatrix
             assembler(
@@ -407,11 +415,7 @@ using Test
                 PHIY=PHIY,
                 kphim0=[1.0e-13, 1.0e-13],
                 phim0_val=0.1,
-                venting=true,
-                rplanet=40_000.0,
-                P_amb=10.0,
-                tk=tk,
-                S_vent_out=S_vent_ws,
+                vents=vents,
                 DQPF=DQPF,
             )
 
@@ -456,17 +460,12 @@ using Test
                 PHIY=PHIY,
                 kphim0=[1.0e-13, 1.0e-13],
                 phim0_val=0.1,
-                venting=true,
-                rplanet=40_000.0,
-                P_amb=10.0,
-                tk=tk,
-                S_vent_out=S_vent_ws,
+                vents=vents,
                 DQPF=DQPF,
             )
 
             ws_hm_fresh = HydromechanicalLSEWorkspace(coords; dof_per_node=dof)
             R_fresh = zeros(Ny1 * Nx1 * dof)
-            S_vent_fresh = zeros(Ny1, Nx1)
             L_fresh = assembler(
                 ETA,
                 ETAP,
@@ -504,11 +503,7 @@ using Test
                 PHIY=PHIY,
                 kphim0=[1.0e-13, 1.0e-13],
                 phim0_val=0.1,
-                venting=true,
-                rplanet=40_000.0,
-                P_amb=10.0,
-                tk=tk,
-                S_vent_out=S_vent_fresh,
+                vents=vents,
                 DQPF=DQPF,
             )
 
@@ -813,6 +808,12 @@ using Test
         ws6 = HydromechanicalLSEWorkspace(coords; dof_per_node=6)
         ws4 = HydromechanicalLSEWorkspace(coords; dof_per_node=4)
         wst = ThermalLSEWorkspace(coords)
+        vents = Erebus.SurfaceVents(Ny1, Nx1)
+        fill!(vents.pores, 0.05)
+        Erebus.compute_vent_conductance!(
+            vents, tk, coords, 40_000.0, 60_000.0, 55_000.0, 10.0; spherical_flow=true,
+        )
+        vents.state .= ifelse.(isnan.(vents.pressure), Erebus.VENT_CLOSED, Erebus.VENT_LIMITED)
         R6 = zeros(Ny1 * Nx1 * 6)
         R4 = zeros(Ny1 * Nx1 * 4)
         RT = zeros(Ny1 * Nx1)
@@ -826,7 +827,7 @@ using Test
                 coords=coords, workspace=ws6, spherical_flow=true,
                 xcenter=60_000.0, ycenter=55_000.0, S330=S330,
                 hydrofracture=true, pr=pr, pf=pf, TEN=TEN,
-                venting=true, rplanet=40_000.0, P_amb=10.0, tk=tk,
+                vents=vents,
             )
             L4 = assemble_hydromechanical_4var_lse!(
                 ETA, ETAP, GGG, GGGP, SXY0, SXX0, RHOX, RHOY, RHOFX, RHOFY,
@@ -834,7 +835,7 @@ using Test
                 coords=coords, workspace=ws4, spherical_flow=true,
                 xcenter=60_000.0, ycenter=55_000.0, S330=S330,
                 hydrofracture=true, pr=pr, pf=pf, TEN=TEN,
-                venting=true, rplanet=40_000.0, P_amb=10.0, tk=tk,
+                vents=vents,
             )
             LT = assemble_thermal_lse!(
                 tk, fill(2.5e6, Ny1, Nx1), fill(2.5, Ny1, Nx1), fill(2.5, Ny1, Nx1),

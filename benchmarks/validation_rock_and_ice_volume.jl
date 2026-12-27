@@ -288,8 +288,7 @@ function vent_state(T; thermal...)
     end
     core.phinewm .= core.phim
     state.timestep = 2
-    ws.hydromech.pf_presolve .= g.pf .= 1.0e8
-    ws.hydromech.pr_presolve .= g.pr .= 1.0e8
+    g.pf .= g.pr .= 1.0e8
     fill!(g.qxD, 0.0)
     fill!(g.qyD, 0.0)
     fill!(g.DT, 0.0)
@@ -307,7 +306,8 @@ function vent_step!(s, dt)::Nothing
     state.dt = dt
     core.phinewm .= core.phim
     Erebus._set_vent_water!(hm, state, coords, cfg)
-    Erebus._set_solved_venting_rate!(state, coords, cfg, hm)
+    Erebus._update_vent_conductance!(hm.vents, state, coords, cfg)
+    Erebus._set_solved_vent_rates!(hm.vents, state, coords, cfg)
     Erebus.vent_and_degas!(
         state, coords, cfg; liquid_m=hm.liquid_m, phi_before_melt=nothing
     )
