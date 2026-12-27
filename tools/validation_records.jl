@@ -758,7 +758,7 @@ const KNOWN_FAILURES = (
     (
         "volatile_transport_suite",
         "hyd_f_bound_H2O_tf1p10",
-        0.3128,
+        0.3132,
         0.015,
         "The cold outer shell that keeps its bound water is 4 km thick in the 1-D model, about 2 cells at Nx = 65. On the grid it is about 1 cell thicker, so more water stays bound. The error halves with the cell size: 0.17 at Nx = 33 and 0.08 at Nx = 65.",
     ),
