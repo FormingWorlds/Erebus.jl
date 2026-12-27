@@ -391,8 +391,10 @@ const VT_SUITE_RECORD = DEFAULT_VOLATILE_TRANSPORT_SUITE_RECORD
         # Bound water that appears in dry rock is no share of the start
         @test isapprox(VTV.bound_water_share(0.0, 0.0), 1.0; atol=1.0e-15)
         @test isapprox(VTV.bound_water_share(4.0, 3.0), 0.75; atol=1.0e-15)
-        @test VTV.bound_water_share(0.0, 1.8e6) == Inf
-        @test VTV.bound_water_share(-0.0, 1.8e6) == Inf
+        for none in (0.0, -0.0)
+            share = VTV.bound_water_share(none, 1.8e6)
+            @test isinf(share) && !signbit(share)
+        end
         for (m_start, m_end) in ((-1.0, -0.8), (4.0, -1.0), (Inf, 5.0), (4.0, NaN))
             @test_throws DomainError VTV.bound_water_share(m_start, m_end)
         end
