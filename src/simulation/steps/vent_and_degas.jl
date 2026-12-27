@@ -99,6 +99,9 @@ function vent_and_degas!(
     pore_water = has_pore_water(markers)
     pore_water && _count_reaction_water!(acc, markers.core, cfg, phi_before_melt)
 
+    # The first temperature of rock with pore ice belongs to the porosity at the step start
+    T_first = timestep == 1 ? _first_ice_temperatures(state, coords, cfg) : nothing
+
     # Advance thermal state and pore water
     XWsolidm0 .= XWsolidm
     phim .= phinewm
@@ -170,6 +173,7 @@ function vent_and_degas!(
         XWsolidm=XWsolidm,
         spherical_flow=cfg.geometry.spherical_flow,
         transfer_log_mode=cfg.output.transfer_log_mode,
+        T_first=T_first,
     )
     append!(transfer_log, marker_results.records)
     pore_water && _count_moved_water!(acc, markers.core, pore_loss, marker_results.V_cutoff)
@@ -256,6 +260,7 @@ function vent_and_degas!(
                 rho_solid=cfg.materials.rhosolidm[1],
                 marker_volume=v_m,
                 delta_IW=fO2_diw_mo,
+                volatiles=cfg.volatiles,
                 retention_cfg=cfg.retention,
                 step=timestep,
                 Xfe_bulk=Xfe_bulk,
@@ -288,6 +293,52 @@ function vent_and_degas!(
     return (;
         delta_m_vent_3d=delta_m_vent_3d, vented_vols=vented_vols, degas_rates=degas_rates
     )
+end
+
+"""
+Temperatures of the markers after step 1 of a run with pore ice.
+
+$(SIGNATURES)
+
+Step 1 of a run gives each marker the interpolated temperature of the nodes. Rock with pore ice
+also takes their interpolated melted fraction, and its temperature follows from both. The heat of
+fusion of a marker counts with its porosity at the start of the step, which the thermal solve and
+the heat capacity `rhocptotalm` also use, so this function runs before the porosity changes.
+
+# Arguments
+- `state`: simulation state after the thermal solve of step 1
+- `coords`: grid coordinates
+- `cfg`: simulation configuration
+
+# Returns
+- `Vector{Float64}`: temperature of each marker [K], or `nothing` in a run without melting ice
+
+# Throws
+- `DomainError`: if a node temperature is not positive and finite, or if the ice of a marker
+  without heat capacity melts or freezes
+"""
+function _first_ice_temperatures(
+    state::SimulationState, coords::GridCoordinates, cfg::SimulationConfig
+)::Union{Nothing,Vector{Float64}}
+    ice = pore_ice_melting(state.markers, cfg)
+    ice === nothing && return nothing
+    core, tk2 = state.markers.core, state.grids.tk2
+    T = zeros(length(state.markers))
+    melted(T) = compute_ice_liquid_fraction(T; ice.range...)
+    for m in eachindex(T)
+        i, j, w = p_node_weights(core, m, coords)
+        interpolate_to_marker!(m, i, j, w, T, tk2)
+        core.tm[m] < 3 || continue
+        f = dot4(melted.(grid_vector(i, j, tk2)), w)
+        # Rock whose ice agrees with the nodes takes their temperature to the last bit
+        abs(f - melted(T[m])) < 1.0e-12 && continue
+        iszero(core.phim[m]) && continue
+        iszero(core.rhocptotalm[m]) &&
+            throw(DomainError(0.0, "rock marker $m needs a heat capacity to melt its ice"))
+        T_latent = ice.heat * core.phim[m] / core.rhocptotalm[m]
+        T[m] = compute_ice_enthalpy_temperature(T[m] + T_latent * f, T_latent; ice.range...)
+    end
+    return T
 end
 
 """
@@ -325,7 +376,6 @@ water `brought` from its own amounts, and the water of the markers must have cha
 - `before`: water of the rock before the process [kg], or [kg/m] with planar flow
 - `brought`: water that the process brought, in the same unit (negative if it took water back)
 - `place`: the process, named in the error message
-- `phi`: porosity of the markers after the process and before the reaction [-]
 
 # Returns
 - `nothing`
@@ -340,10 +390,9 @@ function _count_new_water!(
     before::Float64,
     brought::Float64,
     place::String,
-    phi::AbstractVector{Float64}=core.phim,
 )::Nothing
     wb = acc.water_budget
-    now = rock_water_mass(core, core.XWsolidm0, phi)
+    now = rock_water_mass(core, core.XWsolidm0, core.phim)
     _check_water_change(now - before - brought, max(before, now), place)
     acc.water_budget = (; wb..., new=wb.new + brought)
     return nothing
@@ -462,9 +511,7 @@ function _count_reaction_water!(
     phi_before_melt::Union{Nothing,Vector{Float64}}=nothing,
 )::Nothing
     melt_gas = _melt_gas_enters_pores(cfg) && phi_before_melt !== nothing
-    phi1 = melt_gas ? phi_before_melt : core.phinewm
-    # Without a reaction the gas is already in both porosity arrays
-    phi0 = melt_gas && !cfg.reaction.active ? phi_before_melt : core.phim
+    phi0, phi1 = core.phim, melt_gas ? phi_before_melt : core.phinewm
 
     before = rock_water_mass(core, core.XWsolidm0, phi0)
     wb = acc.water_budget
@@ -905,6 +952,7 @@ function _degas_magma_ocean_equilibrium!(
     m_S_tot = inv_mo.m_S_melt + el_atm_cur.S
 
     if inv_mo.m_melt_tot > 0.0 && (m_H_tot + m_C_tot + m_N_tot + m_S_tot) > 0.0
+        vols = cfg.volatiles
         g_surf = GRAVITATIONAL_CONSTANT * acc.M_planet_val / r_planet_sq
         sol_eq = solve_magma_ocean_volatile_partitioning(
             inv_mo.m_melt_tot,
@@ -915,8 +963,17 @@ function _degas_magma_ocean_equilibrium!(
             rplanet_val,
             g_surf,
             inv_mo.T_melt_mean,
-            fO2_diw_mo;
+            cfg.magma_degassing.redox_coupled ? fO2_diw_mo : 0.0;
+            water_As=cfg.magma_degassing.water_As,
+            water_law=vols.water_law,
+            co_law=vols.co_law,
+            ch4_law=vols.ch4_law,
+            co2_law=vols.co2_law,
+            sulfide_law=vols.sulfide_law,
             nitrogen_law=cfg.magma_degassing.nitrogen_law,
+            nitrogen_henry=vols.nitrogen_henry_coeff,
+            nitrogen_nitride=vols.nitrogen_nitride_capacity,
+            graphite_saturation=vols.graphite_saturation,
         )
 
         _write_equilibrium_marker_volatiles!(

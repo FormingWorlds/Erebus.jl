@@ -163,8 +163,8 @@ Grid resolution and domain dimensions are configured per simulation run and cons
 | `w_eutectic_brine` | `Float64` | `0.2369` | - | Eutectic dissolved salt mass fraction in `0.127 mol/kg NaHCO3 + 5.13 mol/kg NaCl` | $\in (0, 1)$ |
 | `Lᶠ` | `Float64` | `333.55e+3` | J/kg | Latent heat of melting for water ice | $> 0$ |
 | `rho_ice` | `Float64` | `1000.0` | $\text{kg/m}^3$ | Frozen pore-ice density below `T_melt_eff` (sets pore-ice mass, frozen-pore heat capacity, and pore-ice molar volume in hydration; default matches liquid water for mass continuity at melting) | $> 0$ |
-| `ice_latent_heat` | `Bool` | `true` | - | Enable pore-ice latent heat sink over `[T_melt_eff, T_melt_eff + dT_ice]` (where `T_melt_eff` is `effective_fluid_melting_temperature`) and require `T > T_melt_eff + dT_ice` for silicate hydration (inactive with `porosity.model = :henke2012`) | `true` / `false` |
-| `dT_ice` | `Float64` | `2.0` | K | Temperature width of pore-ice melting band `[T_melt_eff, T_melt_eff + dT_ice]` | $> 0$; with `ice_latent_heat = true`, `tmfluidphase + dT_ice < tmsolidphase` |
+| `ice_latent_heat` | `Bool` | `true` | - | Enable pore-ice latent heat sink over `[T_melt_eff, T_melt_eff + dT_ice]` (where `T_melt_eff` is `effective_fluid_melting_temperature`) and require `T > T_melt_eff + dT_ice` for silicate hydration; freezing gives the same heat back, and the [markers and the grid exchange it](../explanations/hydration_and_hydrothermal.md#Heat-of-Fusion-Between-the-Markers-and-the-Grid) with the temperature (inactive with `porosity.model = :henke2012`) | `true` / `false` |
+| `dT_ice` | `Float64` | `2.0` | K | Temperature width of pore-ice melting band `[T_melt_eff, T_melt_eff + dT_ice]` | $> 0$; with `ice_latent_heat = true`, $\ge 10^{-2}$ and `tmfluidphase + dT_ice < tmsolidphase` |
 | `phim0` | `Float64` | `0.2` | - | Standard reference porosity | $\in (0, 1)$ |
 | `thermal_buoyancy` | `Bool` | `true` | - | Enable temperature-dependent fluid thermal buoyancy in Darcy flow | `true` / `false` |
 | `fluid_viscosity_mode` | `Symbol` | `:arrhenius` | - | Pore fluid viscosity calculation mode | `:arrhenius` / `:constant` |
@@ -420,17 +420,17 @@ Parameters controlling multi-species volatile solubility in silicate melt and pr
 | `initial_carbon_ppm` | `Float64` | `500.0` | ppm | Initial carbon concentration in solid silicate matrix | $\ge 0$ |
 | `initial_nitrogen_ppm` | `Float64` | `50.0` | ppm | Initial dissolved nitrogen concentration in solid silicate matrix | $\ge 0$ |
 | `initial_sulfur_ppm` | `Float64` | `1000.0` | ppm | Initial sulfur concentration in solid silicate matrix | $\ge 0$ |
-| `carbon_active` | `Bool` | `false` | - | Enable carbon species solubility ($\text{CO}, \text{CH}_4, \text{CO}_2$) | `true` / `false` |
+| `carbon_active` | `Bool` | `false` | - | Carbon solubility in a single marker. The simulation passes no carbon to this calculation. | `true` / `false` |
 | `co_law` | `Symbol` | `:armstrong2015` | - | Carbon monoxide solubility law (`:armstrong2015`, `:yoshioka2019_morb`); both fits give the mass of dissolved carbon, converted to ppm of $\text{CO}$ | valid symbol |
 | `ch4_law` | `Symbol` | `:ardia2013` | - | Methane solubility law (`:ardia2013`) | valid symbol |
 | `co2_law` | `Symbol` | `:dixon1995` | - | Carbon dioxide carbonate solubility law (`:dixon1995`) | valid symbol |
 | `graphite_saturation` | `Bool` | `true` | - | Enforce graphite saturation ceiling on carbon fugacities | `true` / `false` |
-| `sulfur_active` | `Bool` | `false` | - | Enable sulfur species solubility in silicate melt | `true` / `false` |
+| `sulfur_active` | `Bool` | `false` | - | Sulfur solubility in a single marker. The simulation passes no sulfur to this calculation. | `true` / `false` |
 | `sulfide_law` | `Symbol` | `:boulliung2023` | - | Sulfide solubility law (`:boulliung2023`, `:gaillard2022`) | valid symbol |
-| `sulfide_melt` | `Symbol` | `:basalt` | - | Silicate melt composition for Boulliung (`:basalt`, `:andesite`, `:trachybasalt`) | valid symbol |
-| `include_sulfate` | `Bool` | `false` | - | Include sulfate capacity at oxidizing conditions | `true` / `false` |
-| `scss_active` | `Bool` | `true` | - | Cap dissolved sulfur at sulfide saturation (SCSS) | `true` / `false` |
-| `scss_law` | `Symbol` | `:smythe2017` | - | SCSS formulation (`:smythe2017`, `:oneill2002`) | valid symbol |
+| `sulfide_melt` | `Symbol` | `:basalt` | - | Melt composition for the sulfur law (`:basalt`, `:andesite`, `:trachybasalt`). The simulation uses basalt regardless of this setting. | valid symbol |
+| `include_sulfate` | `Bool` | `false` | - | Include dissolved sulfate. The simulation omits sulfate regardless of this setting. | `true` / `false` |
+| `scss_active` | `Bool` | `true` | - | Limit dissolved sulfur at sulfide saturation (SCSS). The simulation ignores this setting. | `true` / `false` |
+| `scss_law` | `Symbol` | `:smythe2017` | - | SCSS law (`:smythe2017`, `:oneill2002`). The simulation ignores this setting. | valid symbol |
 | `speciation_active` | `Bool` | `false` | - | Enable thermodynamic chemical equilibrium speciation in pore fluid | `true` / `false` |
 
 ---
@@ -1046,6 +1046,7 @@ P_ref = 1.0
 ## `[magma_degassing]`
 
 Configuration for multi-component volatile partitioning and degassing between liquid silicate melt and atmosphere across magma ocean differentiation and melt crystallization.
+The other solubility laws, the nitrogen coefficients and `graphite_saturation` come from `[volatiles]`.
 
 ```toml
 [magma_degassing]

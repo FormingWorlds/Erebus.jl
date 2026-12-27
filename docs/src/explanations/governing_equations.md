@@ -223,7 +223,10 @@ $$Q_\mathrm{ice} = -\phi_\mathrm{rock}^n \rho_\mathrm{ice} L_f \frac{f_\mathrm{l
 Here $\phi_\mathrm{rock}^n$ is rock pore fraction, $\rho_\mathrm{ice}$ is pore-ice density, $L_f$ is water-ice fusion latent heat, $f_\mathrm{liq}(T)$ is liquid water fraction, $\Gamma_\mathrm{mass}$ is solid mass-loss rate into pore water in $\text{kg/(m}^3\cdot\text{s)}$, $\Delta H_{WD}$ is molar dehydration enthalpy in J/mol, and $M_{\mathrm{H_2O}}$ is the molar mass of water.
 Full phase-equilibrium thermodynamics, kinetic relaxation modes, and Clapeyron pressure slopes appear in [Ice, Hydration & Hydrothermal Flow](hydration_and_hydrothermal.md).
 
-**Where this is checked.** `test/test_energy_balance.jl` and [Ice, Hydration & Dehydration](../validation/ice_hydration.md).
+The markers and the grid exchange the enthalpy of the rock with its pore ice, not the temperature alone.
+[Heat of Fusion Between the Markers and the Grid](hydration_and_hydrothermal.md#Heat-of-Fusion-Between-the-Markers-and-the-Grid) explains this step.
+
+**Where this is checked.** `test/test_energy_balance.jl`, `test/test_ice_melting_heat.jl` and [Ice, Hydration & Dehydration](../validation/ice_hydration.md).
 
 ### Spherical Conduction Metric and Surface Radiation
 
