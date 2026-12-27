@@ -190,8 +190,8 @@ include("test_helpers.jl")
             ) * 1.0e-6
         m_melt_C_calc = M_melt * w_C
 
-        S_N = Erebus.compute_nitrogen_solubility_melt(
-            sol1.p_i[:N2], 0.0; Kh=0.0603, C_nitride=6.65e-7
+        S_N = Erebus.compute_nitrogen_solubility_dasgupta(
+            sol1.p_i[:N2], sol1.P_surf, T_mo, 0.0
         )
         m_melt_N_calc = M_melt * (S_N.total_ppm * 1.0e-6)
 
@@ -786,7 +786,8 @@ include("test_helpers.jl")
         spec = solve_chnos_speciation(P_surf, T_melt, d_IW)
         p_H2O_MPa = spec.p_H2O_Pa * 1.0e-6
         S_H2O = cfg.water_As * sqrt(p_H2O_MPa)
-        S_N = compute_nitrogen_solubility_melt(spec.p_N2_Pa, d_IW).total_ppm
+        S_N =
+            compute_nitrogen_solubility_dasgupta(spec.p_N2_Pa, P_surf, T_melt, d_IW).total_ppm
         S_C = compute_carbon_solubility_melt(P_surf, T_melt, d_IW).total_ppm
         S_S = compute_sulfur_solubility_melt(spec.p_S2_Pa, T_melt, d_IW)
 

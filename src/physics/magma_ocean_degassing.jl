@@ -111,6 +111,7 @@ and the overlying atmosphere:
 - `ch4_law`: CH4 solubility formulation (default: `:ardia2013`).
 - `co2_law`: CO2 solubility formulation (default: `:dixon1995`).
 - `sulfide_law`: Sulfide solubility formulation (default: `:boulliung2023`).
+- `nitrogen_law`: Nitrogen solubility law, `:dasgupta2022` or `:libourel2003` (default: `:dasgupta2022`). Only `:libourel2003` uses the next 2 coefficients.
 - `nitrogen_henry`: Physical N2 Henry coefficient [ppm / bar] (default: 0.0603).
 - `nitrogen_nitride`: Chemical nitride capacity [wt% / bar^0.5] (default: 6.65e-7).
 - `graphite_saturation`: Whether to cap carbon fugacities at graphite saturation (default: true).

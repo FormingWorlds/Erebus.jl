@@ -125,6 +125,7 @@ In the coexisting gas phase, homogeneous redox equilibria link ten C-H-N-O-S mol
 
 !!! details "Nitrogen, sulfur, SCSS, and 10-species gas equilibrium equations"
     The default `nitrogen_law = :dasgupta2022` of `[volatiles]` and `[magma_degassing]` sums $w_\mathrm{phys}^\mathrm{N} = p_{\mathrm{N_2,GPa}}\exp(4.67 + 7.11 x_{\mathrm{SiO_2}} - 13.06 x_{\mathrm{Al_2O_3}} - 120.67 x_{\mathrm{TiO_2}})$ and $w_\mathrm{chem}^\mathrm{N} = \sqrt{p_{\mathrm{N_2,GPa}}}\exp(5908\sqrt{P_\mathrm{tot,GPa}}/T - 1.6\Delta\mathrm{IW})$.
+    Both terms are in ppm of nitrogen by weight in the melt, the pressures in GPa and $T$ in K; $x_{\mathrm{SiO_2}}$, $x_{\mathrm{Al_2O_3}}$ and $x_{\mathrm{TiO_2}}$ are the mole fractions of the oxides in the melt.
     Option `:libourel2003` evaluates $K_h f_{\mathrm{N_2}} + 10^4 C_\mathrm{nitride}\sqrt{f_{\mathrm{N_2}}}\,10^{-0.75\Delta\mathrm{IW}}$ (`volatiles.nitrogen_henry_coeff = 0.0603 ppm/bar` and `nitrogen_nitride_capacity = 6.65e-7 wt%/bar^0.5`), while metamorphic organic-N release (`compute_organic_nitrogen_yield`) follows $[1 + \exp(-(T - 550)/50)]^{-1}$.
     The 2 coefficients are Eq. 23 of [Libourel et al. (2003)](../reference/bibliography.md#Volatile-Degassing,-Solubility,-and-Retention) in these units: a fit to basalt melt at 1673 to 1698 K, which the code uses at every temperature.
     Below $\Delta\mathrm{IW} \approx -7$ titanium nitride precipitates from their melt, and the melt holds less nitrogen than the law gives.
