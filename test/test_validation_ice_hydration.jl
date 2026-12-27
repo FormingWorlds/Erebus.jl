@@ -151,7 +151,12 @@ const IH_SUITE_RECORD = normpath(
         )
         # The replay bounds belong to the rerun of the 65-node record, not to a suite metric
         @test isempty(setdiff(limits, IHV.SUITE_HASHED_CONSTANTS, (:REPLAY_ATOL_BOUNDS,)))
-        @test occursin("case.TC_REL_L2_LIMIT_NX129=", IHV.suite_config_text())
+        wider = 2.0 * IHV.TC_REL_L2_LIMIT_NX129
+        @test IHV.suite_config_text(; TC_REL_L2_LIMIT_NX129=IHV.TC_REL_L2_LIMIT_NX129) ==
+            IHV.suite_config_text()
+        @test IHV.suite_config_text(; TC_REL_L2_LIMIT_NX129=wider) !=
+            IHV.suite_config_text()
+        @test_throws ArgumentError IHV.suite_config_text(; NO_SUCH_LIMIT=wider)
 
         # Canonical SHA-256 covers all SimulationConfig sections (including hydrothermal, accretion, output)
         _replace_sec(c, s::Symbol, v) = Erebus.SimulationConfig(;

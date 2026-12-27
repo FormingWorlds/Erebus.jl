@@ -2882,14 +2882,22 @@ function suite_case_config(case::Tuple)::SimulationConfig
 end
 
 """
-    suite_config_text() -> String
+    suite_config_text(; constants...) -> String
 
 Serialize all suite case configurations and hashed constants into canonical text.
+
+# Arguments
+- `constants`: values that replace those of `SUITE_HASHED_CONSTANTS` with the same name.
+
+# Raises
+- `ArgumentError`: If a name is not in `SUITE_HASHED_CONSTANTS`.
 
 # Returns
 - `String`: Canonical suite configuration text.
 """
-function suite_config_text()::String
+function suite_config_text(; constants...)::String
+    unknown = setdiff(keys(constants), SUITE_HASHED_CONSTANTS)
+    isempty(unknown) || throw(ArgumentError("not in SUITE_HASHED_CONSTANTS: $unknown"))
     io = IOBuffer()
     for case in SUITE_CASES
         tag = case[1]
@@ -2898,9 +2906,8 @@ function suite_config_text()::String
         _print_all_config_sections(io, cfg, "suite.$(tag).")
     end
     for name in SUITE_HASHED_CONSTANTS
-        println(
-            io, "case.", name, "=", PSV._canonical_field_repr(getfield(@__MODULE__, name))
-        )
+        value = get(constants, name, getfield(@__MODULE__, name))
+        println(io, "case.", name, "=", PSV._canonical_field_repr(value))
     end
     return String(take!(io))
 end

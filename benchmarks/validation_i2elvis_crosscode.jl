@@ -2895,6 +2895,8 @@ function check_suite_record_static(
     exp_sha = suite_config_sha256()
     String(meta["config_sha256"]) == exp_sha ||
         push!(errs, "Recorded suite SHA-256 $(meta["config_sha256"]) != expected $exp_sha")
+    suite_config_sha256(raw["config"]) == exp_sha ||
+        push!(errs, "The [config] section differs from the settings of the suite")
 
     exp_ids = suite_metric_ids()
     rec_metrics = raw["metrics"]
