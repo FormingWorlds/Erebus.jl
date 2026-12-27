@@ -1392,3 +1392,36 @@ include("test_helpers.jl")
         @test isapprox(C_markers_3d_fin + res_eq.atm.elem.C, C_markers_3d_init; rtol=2.0e-5)
     end
 end
+
+@testset "Gas above a magma ocean at 1800 K" begin
+    r = 50_000.0
+    m = 4π * r^3 * 3300.0 / 3
+    g = Erebus.G_GRAV * m / r^2
+    previous = get_picard_warning_count()
+    sol = solve_magma_ocean_volatile_partitioning(
+        0.8m,
+        1.0e15,
+        1.0e14,
+        1.0e13,
+        1.0e14,
+        r,
+        g,
+        1800.0,
+        0.0;
+        graphite_saturation=false,
+    )
+    @test !sol.is_graphite_sat
+    @test sol.warning_counter == previous
+    @test isapprox(sum(values(sol.p_i)), sol.P_surf; rtol=1.0e-12)
+    keys_gas = (:H2, :H2O, :CO, :CO2, :CH4, :N2, :NH3, :H2S, :S2, :SO2)
+    h, w, co, co2, ch4, n, nh3, h2s, s, so2 =
+        map(k -> log10(sol.p_i[k] / 1.0e5), keys_gas)
+    o = compute_iron_wustite_fO2(1800.0)
+    # NIST-JANAF reaction constants at 1800 K and a standard pressure of 1 bar.
+    @test isapprox(w - h - o / 2, 4.269; atol=0.05, rtol=0.0)
+    @test isapprox(co2 - co - o / 2, 3.689; atol=0.05, rtol=0.0)
+    @test isapprox(so2 - s / 2 - o, 6.687; atol=0.05, rtol=0.0)
+    @test isapprox(ch4 + w - co - 3h, -6.691; atol=0.05, rtol=0.0)
+    @test isapprox(nh3 - n / 2 - 1.5h, -4.527; atol=0.05, rtol=0.0)
+    @test isapprox(h2s - s / 2 - h, 0.040; atol=0.05, rtol=0.0)
+end
