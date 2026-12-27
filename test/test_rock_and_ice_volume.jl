@@ -842,7 +842,10 @@ end
     x, y = coords.xp[j], coords.yp[i]
     if case === :corner
         x = y = 0.0
-    elseif case in (:four, :apart)
+    elseif case === :apart
+        # The vent has 0.375 m² available at its node and takes 0.125 m².
+        x += 0.5 * coords.dx
+    elseif case === :four
         x += 0.25 * coords.dx
         y += 0.375 * coords.dy
     end
