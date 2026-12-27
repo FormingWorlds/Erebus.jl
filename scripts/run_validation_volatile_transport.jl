@@ -211,7 +211,7 @@ function run_suite_entry(outdir::String, entry)
             dt_yr=dt_yr,
             duration_yr=dur_yr,
         )
-        r = run_hydrous_venting_case_2d(cfg; duration_yr=dur_yr)
+        r = run_hydrous_venting_case_2d(cfg)
         row_map = Dict{String,Any}(
             "tag" => tag,
             "kind" => "hyd",

@@ -3720,19 +3720,29 @@ function run_volatile_case_2d(cfg::SimulationConfig; ref=nothing)
 end
 
 """
-    run_hydrous_venting_case_2d(cfg; duration_yr=HYD_DURATION_YR) -> NamedTuple
+    bound_water_share(m_start, m_end) -> Float64
+
+Share of the bound water `m_start` [kg] that is left as `m_end` [kg]; 1 for rock that has none at
+both times, and `Inf` for rock that starts without bound water and gets some.
+"""
+function bound_water_share(m_start::Real, m_end::Real)::Float64
+    return iszero(m_start) && iszero(m_end) ? 1.0 : m_end / m_start
+end
+
+"""
+    run_hydrous_venting_case_2d(cfg) -> NamedTuple
 
 Run 2-D sub-solidus hydrous serpentine dehydration + Darcy venting `cfg` and check 3-D
 water mass drift (bound + pore + atmospheric + escaped H2O) against the 1-D sphere.
 
-The run stops after the first step that reaches `duration_yr`, up to 1 step late. The central
+The run stops after the first step that reaches the duration of `cfg`, up to 1 step late. The central
 temperature and the bound water are the 2-D values at the last step less the change that the 1-D
-sphere has between `duration_yr` and this step. Their difference to the 1-D values at `duration_yr`
-is then the difference of the 2 models at the time of the last step.
+sphere has between the duration and this step. Their difference to the 1-D values at the duration is
+then the difference of the 2 models at the time of the last step.
 
 # Arguments
-- `cfg`: Hydrous `SimulationConfig`.
-- `duration_yr`: Target physical integration duration [yr] (`> 0`).
+- `cfg`: Hydrous `SimulationConfig` of `make_hydrous_venting_config`, whose end time lies 1 yr before
+  the full duration.
 
 # Returns
 - `NamedTuple`: Central temperature, bound-water fractions, vented mass, and 3-D water drift;
@@ -3740,9 +3750,8 @@ is then the difference of the 2 models at the time of the last step.
   and time after formation at the last step; `M_vent_ref`, the vented mass of the 1-D sphere [kg] at
   the last step. The fractions are not cut to 0 to 1, so no error of the budget is hidden.
 """
-function run_hydrous_venting_case_2d(
-    cfg::SimulationConfig; duration_yr::Float64=HYD_DURATION_YR
-)
+function run_hydrous_venting_case_2d(cfg::SimulationConfig)
+    duration_yr = round(cfg.time.endtime + 1.0 - cfg.time.start_time; digits=3)
     n_ref_steps = max(1, round(Int, duration_yr / cfg.time.dt_initial))
     sphere(t_yr) = solve_hydrous_venting_sphere_1d(;
         R_p=cfg.geometry.rplanet,
@@ -3814,7 +3823,7 @@ function run_hydrous_venting_case_2d(
 
     t_last_yr = t_fin_yr - cfg.time.start_time
     late = sphere(t_last_yr)
-    f_last = w0.bnd > 0.0 ? w1.bnd / w0.bnd : 1.0
+    f_last = bound_water_share(w0.bnd, w1.bnd)
     f_ret = f_last - (late.f_water_retained - ref_1d.f_water_retained)
     f_rel = 1.0 - f_ret
     return (;

@@ -50,7 +50,11 @@ out only terms of the order `exp(-1 / tau)`.
 function exact_share(tau::Real)
     isfinite(tau) && tau > 0.0 ||
         throw(DomainError(tau, "the time must be positive and finite"))
-    tau <= 1.0e-3 && return 4.0 / sqrt(pi) * sqrt(Float64(tau)) - 1.5 * tau
+    if tau <= 1.0e-3
+        # At least the precision of Float64, and the root before the change to Float64
+        t = promote(tau, 1.0)[1]
+        return Float64(4.0 / sqrt(pi) * sqrt(t) - 1.5 * t)
+    end
     decay = sum(exp(-n^2 * pi^2 * tau) / n^4 for n in 1:200)
     return 1.0 - (1.0 - 90.0 / pi^4 * decay) / (15.0 * tau)
 end

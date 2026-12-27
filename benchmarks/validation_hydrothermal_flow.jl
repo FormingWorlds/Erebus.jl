@@ -1536,6 +1536,35 @@ function _thermal_step_energy_residual(
     return norm(res) / max(norm(RT), 1.0e-60)
 end
 
+"""
+    surface_leak(rock, qx, qy) -> Float64
+
+Mean Darcy speed through the faces between a cell of rock and a cell of air.
+
+The markers move after the solve that gives the flow. So a cell counts only if its share of rock is
+more than 0.1 away from one half, which a move of 1 or 2 markers does not reach.
+
+# Arguments
+- `rock`: share of rock in the cells of the P nodes [-]
+- `qx`, `qy`: Darcy flux through the right and the lower face of each cell [m/s]
+
+# Returns
+- `Float64`: mean of the absolute flux [m/s]; `NaN` without a face between rock and air
+"""
+function surface_leak(rock::Matrix{Float64}, qx::Matrix{Float64}, qy::Matrix{Float64})
+    total, faces = 0.0, 0
+    for k in CartesianIndices(rock), (q, step) in ((qx, (0, 1)), (qy, (1, 0)))
+        there = k + CartesianIndex(step)
+        checkbounds(Bool, rock, there) || continue
+        low, high = minmax(rock[k], rock[there])
+        if low < 0.4 && high > 0.6
+            total += abs(q[k])
+            faces += 1
+        end
+    end
+    return total / faces
+end
+
 function _extract_2d_hydrothermal_diagnostics(
     st::SimulationState,
     coords::GridCoordinates,
@@ -1635,14 +1664,7 @@ function _extract_2d_hydrothermal_diagnostics(
     adv_power_residual = adv_abs_3d > 0.0 ? abs(adv_net_3d) / adv_abs_3d : 0.0
     water_mass_drift = abs(m_w1 - m_w0) / m_w0
     thermal_lse_residual = _thermal_step_energy_residual(st, coords, cfg)
-    # The surface consists of the faces between a cell of the body and a cell of air
-    body = last(Erebus.rock_cells(mk, coords))
-    Ny1, Nx1 = size(body)
-    leak = vcat(
-        abs.(g.qxD[:, 1:(Nx1 - 1)][body[:, 1:(Nx1 - 1)] .!= body[:, 2:Nx1]]),
-        abs.(g.qyD[1:(Ny1 - 1), :][body[1:(Ny1 - 1), :] .!= body[2:Ny1, :]]),
-    )
-    surface_q_leak = isempty(leak) ? 0.0 : sum(leak) / length(leak)
+    surface_q_leak = surface_leak(first(Erebus.rock_cells(mk, coords)), g.qxD, g.qyD)
 
     return (;
         state=st,
