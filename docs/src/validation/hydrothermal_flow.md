@@ -128,16 +128,23 @@ Cartesian grid discretization of $r = R_p$ and finite-grid onset timing leave `N
 ## Finer grid and a permeability sweep in an Al-26 chondritic body
 
 **Why this check exists.**
-This check fails if `Nx = 129` fails to cut the `Nx = 65` supercritical $T_{core}$ error in half, if Arrhenius water viscosity or $273$ K ice fusion blocks plume acceleration across $10^{-13}$ m$^2$, or if upwelling melts into the outermost radial shell.
+This check fails if the core temperature at $\mathrm{Ra}_{sph} = 250$ does not converge with the square of the cell size, if it stays farther from the polar solver at `Nx = 129` than the grid error of that solver, if Arrhenius water viscosity or $273$ K ice fusion blocks plume acceleration across $10^{-13}$ m$^2$, or if upwelling melts into the outermost radial shell.
 
 **What it tests.**
 Ten stored suite runs in `benchmarks/records/hydrothermal_flow_suite.toml` check grid refinement and transient $^{26}$Al evolution (`chondritic_al26_r40_phi0.25`, $1.55$ to $2.95$ Myr after CAIs):
 
-- Boussinesq $\mathrm{Ra}_{sph} = 45$ and `250` at `Nx = 129` ($\Delta x = 750$ m), asserting $|T_{core} - T_{core,polar}| \le 0.5$ K at $\mathrm{Ra}_{sph} = 45$ and less than half the `Nx = 65` error at $\mathrm{Ra}_{sph} = 250$;
+- Boussinesq $\mathrm{Ra}_{sph} = 45$ and `250` at `Nx = 129` ($\Delta x = 750$ m), asserting $|T_{core} - T_{core,polar}| \le 0.5$ K at $\mathrm{Ra}_{sph} = 45$ and at most the grid error of the polar solver at $\mathrm{Ra}_{sph} = 250$;
 - five `Nx = 65` chondritic runs at $k_0 \in \{10^{-15}, 10^{-14}, 10^{-13}, 3 \times 10^{-13}, 10^{-12}\}$ m$^2$;
 - three `Nx = 129` chondritic runs at $k_0 \in \{10^{-14}, 10^{-13}, 10^{-12}\}$ m$^2$, plus recorded frozen outer lid thickness at $10^{-12}$ m$^2$ on both grids.
 
+The test also runs $\mathrm{Ra}_{sph} = 250$ at `Nx = 33`, `49` and `65` and measures the order of convergence of $T_{core}$ from these 3 values.
+
 **How we know the right answer.**
+The order of convergence needs no reference.
+The ratio $(T_{33} - T_{49}) / (T_{49} - T_{65})$ of the changes of $T_{core}$ between the 3 grids is `2.86` for an error that falls with the square of the cell size, and the test asks for `2.39` to `3.42`, which is an order of `1.5` to `2.5`.
+The polar solver takes the heat of the water from the upstream cell, so its error falls only in proportion to its shell width.
+Its $T_{core}$ at $\mathrm{Ra}_{sph} = 250$ falls from `408.98` K with `72` shells to `406.99` K with `144` shells, so its own grid error with `72` shells is about `4.0` K.
+`Erebus.jl` at `Nx = 129` must be as close to the polar value as this error.
 `solve_polar_chondritic_planetesimal` integrates the same $^{26}$Al decay, $[273, 277]$ K active-set Newton ice-fusion enthalpy, Arrhenius water viscosity, and $10^{12}$ Pa s frozen-lid viscosity seal on `(Nr, Ntheta) = (48, 96)`.
 At $k_0 = 10^{-15}$ and $10^{-14}$ m$^2$, `Erebus.jl` $q_{rms}$ stays at `6.27e-14` and `6.57e-13` m/s (`Nx = 65`) while $T_{core}$ warms conductively to `747.8` K (`747.8` K in polar).
 Between $k_0 = 10^{-13}$ and $3 \times 10^{-13}$ m$^2$, `Nx = 65` $q_{rms}$ jumps `71` times (`1.49e-11` to `1.06e-9` m/s) as plumes spin up before cooling the core at $2.95$ Myr.

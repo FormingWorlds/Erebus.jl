@@ -336,12 +336,25 @@ const HF_SUITE_RECORD = normpath(
             )
         end
 
-        # Nx = 129 stays conductive at Ra = 45 and cuts supercritical T_core error by > 2x vs Nx = 65
+        # The core temperature at Ra = 250 converges with the square of the cell size. The order
+        # comes from 3 grids alone, without the polar solver: the ratio of the 2 changes is 2.39
+        # for order 1.5, 2.86 for order 2 and 3.42 for order 2.5
+        t33, t49 = map((33, 49)) do n
+            HFV.run_boussinesq_case(; Nx=n, Ra_sph=HFV.RA_SUP_CASE).T_core
+        end
+        t65 = bench.metrics["sup_core_tfinal_nx65"]
+        @test t33 > t49 > t65
+        @test 2.39 <= (t33 - t49) / (t49 - t65) <= 3.42
+
+        # The polar solver is of first order in its shell width, so its own grid error at 72
+        # shells is twice its change from 72 to 144 shells. The slice at 129 nodes is as close
+        # to it as that error, and it stays conductive at Ra = 45
+        ref_sup = sref["sup_core_tfinal_nx129"]
+        fine = HFV.solve_polar_rayleigh_darcy(; Ra_sph=250.0, Nr=144, Ntheta=288)
+        ref_error = 2.0 * (ref_sup - fine.T_core)
+        @test 3.0 <= ref_error <= 5.0
+        @test abs(smap["sup_core_tfinal_nx129"] - ref_sup) <= ref_error
         @test abs(smap["sub_core_tfinal_nx129"] - sref["sub_core_tfinal_nx129"]) <= 0.5
-        @test abs(smap["sup_core_tfinal_nx129"] - sref["sup_core_tfinal_nx129"]) <
-            0.5 * abs(
-            bench.metrics["sup_core_tfinal_nx65"] - bench.references["sup_core_tfinal_nx65"]
-        )
 
         # Chondritic 26Al permeability sweep across 1e-13 m^2 at Nx = 65 and Nx = 129
         @test smap["sweep_qrms_k1e13_nx65"] > 12.0 * smap["sweep_qrms_k1e14_nx65"]
