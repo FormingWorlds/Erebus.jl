@@ -729,6 +729,22 @@ const KNOWN_FAILURES = ((
 
 Return the reason why a metric misses its limit, or `nothing` if it must meet it
 (see `KNOWN_FAILURES`).
+
+Parameters
+----------
+record_id : AbstractString
+    `metadata.id` of the validation record.
+metric_id : AbstractString
+    `id` of the metric in this record.
+
+Returns
+-------
+Union{Nothing,String}
+    Reason, or `nothing` for a metric or a record that the list does not name.
+
+Raises
+------
+Nothing. An unknown name is no error.
 """
 function known_failure(
     record_id::AbstractString, metric_id::AbstractString
@@ -743,6 +759,24 @@ end
     fits_known_failure(record_id, metric_id, value) -> Bool
 
 Whether `value` is the one that the reason of the known failure explains, within its band.
+
+Parameters
+----------
+record_id : AbstractString
+    `metadata.id` of the validation record.
+metric_id : AbstractString
+    `id` of the metric in this record.
+value : Real
+    Measured value in the units of the metric (field `units` of the record).
+
+Returns
+-------
+Bool
+    `false` for a metric that the list does not name and for a value that is not finite.
+
+Raises
+------
+Nothing. Every real value gives an answer.
 """
 function fits_known_failure(
     record_id::AbstractString, metric_id::AbstractString, value::Real

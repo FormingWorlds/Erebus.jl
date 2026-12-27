@@ -6,6 +6,7 @@ const DEFAULT_FAST_TEST_WEIGHT = 0.20
 # that take at least 0.5 min. Each value is the median of 4 full runs.
 const DEFAULT_TEST_WEIGHTS = (
     "test_validation_core_formation.jl" => 10.0,
+    "test_validation_volatile_transport.jl" => 9.5,  # estimate, with the live hot case
     "test_magma_ocean_conductivity.jl" => 9.4,
     "test_validation_sphere_l16_3d.jl" => 6.2,
     "test_hydrofracture_stability.jl" => 6.0,
@@ -17,7 +18,6 @@ const DEFAULT_TEST_WEIGHTS = (
     "test_validation_porous_shell.jl" => 3.6,
     "test_validation_spherical_conduction.jl" => 3.2,
     "test_validation_accretion_telescoping.jl" => 3.1,
-    "test_validation_volatile_transport.jl" => 3.0,
     "test_validation_i2elvis_crosscode.jl" => 2.9,
     "test_dynamic_grid.jl" => 2.7,
     "test_ensemble.jl" => 2.7,

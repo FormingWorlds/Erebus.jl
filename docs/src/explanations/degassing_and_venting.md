@@ -103,8 +103,10 @@ Both laws for carbon monoxide give the mass of dissolved carbon, and Erebus conv
 
 **Known limit.** The 2 laws for dissolved carbon monoxide disagree at low pressure.
 In a gas of pure carbon monoxide at 500 to 5000 bar, the law of [Yoshioka et al. (2019)](../reference/bibliography.md#Volatile-Degassing,-Solubility,-and-Retention) gives 3.0 to 4.4 times less carbon than the default law, if the fugacity equals the pressure as in Erebus.
-3 of their basaltic glasses, made at 2100 to 3100 bar, hold 2.3 to 3.8 times less reduced carbon than the default law gives.
-At 20000 bar the difference has the other sign: 2 of their glasses hold 1.2 and 2.5 times more than the default law gives.
+Their Table 2 lists the carbon monoxide fugacity and the reduced carbon of each glass, and shows the same.
+The basaltic glasses M02, M12 and M13, made at 2080 to 3080 bar, hold 2.3 to 3.8 times less reduced carbon than the default law gives at their fugacity.
+At 20000 bar the difference has the other sign: the glasses A897 and A951 hold 1.2 and 2.5 times more than the default law gives.
+The reduced carbon of the basaltic glasses M09 (4920 bar) and C398 (10000 bar) is smaller than its error, and A914 (30000 bar) may have lost gas through a leak, so these 3 do not test the law.
 A planetesimal has a much lower pressure than any of these experiments, so both laws are extrapolations there.
 
 Whenever carbon monoxide and carbon dioxide partial pressures reach graphite stability, excess carbon precipitates as solid graphite rather than building higher gas pressures ([French, 1966](../reference/bibliography.md#Thermodynamics,-Redox-Buffers,-and-Gas-Speciation); [Holloway et al., 1992](../reference/bibliography.md#Thermodynamics,-Redox-Buffers,-and-Gas-Speciation)).

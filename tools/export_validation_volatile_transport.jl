@@ -124,6 +124,21 @@ function _format_config_kv(key::String, v)::String
 end
 
 """
+    known_failure_line(reason) -> String
+
+Format the reason of a known failure as one TOML line that a parser reads back unchanged.
+
+# Arguments
+- `reason`: Text with any characters.
+
+# Returns
+- `String`: `known_failure = "..."` with a line end.
+"""
+function known_failure_line(reason::AbstractString)::String
+    return sprint(TOML.print, Dict("known_failure" => String(reason)))
+end
+
+"""
     record_text(; id, title, citation, comment, src_commit, config_sha256, summary, keys, metrics) -> String
 
 Render a complete validation record TOML file as a string.
@@ -163,7 +178,9 @@ function record_text(;
             Float64(m.value), Float64(m.reference), lim.atol, lim.rtol, lim.comparison
         )
         reason = VTV.PSV.known_failure(id, m.id)
-        reason !== nothing && status == "FAIL" && (status = "KNOWN FAIL")
+        if reason !== nothing && status == "FAIL"
+            status = "KNOWN FAIL"
+        end
         println(io)
         println(io, "[[metrics]]")
         println(io, "id = \"$(m.id)\"")
@@ -177,7 +194,7 @@ function record_text(;
         println(io, "comparison = \"$(lim.comparison)\"")
         println(io, "units = \"$(VTV.metric_units(m.id))\"")
         println(io, "status = \"$status\"")
-        status == "KNOWN FAIL" && println(io, "known_failure = \"$reason\"")
+        status == "KNOWN FAIL" && print(io, known_failure_line(reason))
     end
     return String(take!(io))
 end
