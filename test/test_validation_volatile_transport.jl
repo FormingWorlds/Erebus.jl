@@ -430,7 +430,7 @@ const VT_SUITE_RECORD = DEFAULT_VOLATILE_TRANSPORT_SUITE_RECORD
         @test iszero(start.added)
         @test start.total > start.bnd > start.por > 0.0
         @test isapprox(start.total, VTV.HYD_WATER_START_KG; rtol=0.02)
-        # Gas is part of the sum
+        # Add water to the atmosphere alone and check that the total rises by the same mass.
         gas = 1.0e-3 * start.por
         acc.M_atm_total += gas
         @test isapprox(budget().total - start.total, gas; rtol=1.0e-9)
@@ -450,7 +450,14 @@ const VT_SUITE_RECORD = DEFAULT_VOLATILE_TRANSPORT_SUITE_RECORD
         @test isapprox(VTV.hydrous_water_added(start, budget()), 1.0e-3; rtol=1.0e-12)
         # More than a tenth of the limit of the bound water is too much
         bound = VTV.metric_limit("hyd_f_bound_H2O_tf1p35").atol
+        @test isapprox(bound, 0.055; rtol=1.0e-12)
         @test isapprox(added.atol, bound / 10.0; rtol=1.0e-12)
+        @test isapprox(added.atol, 5.5e-3; rtol=1.0e-12)
+        @test isapprox(drift.atol, 1.0e-12; rtol=1.0e-12)
+        @test isapprox(cfg.poroelasticity.phimin, 0.015; rtol=1.0e-12)
+        kg = VTV.metric_limit("hyd_water_added_kg_tf1p10")
+        @test VTV.metric_passes(5.4e-3 * VTV.HYD_WATER_START_KG, 0.0, kg)
+        @test !VTV.metric_passes(5.6e-3 * VTV.HYD_WATER_START_KG, 0.0, kg)
         acc.water_budget = grown(0.11 * bound)
         @test !VTV.metric_passes(VTV.hydrous_water_added(start, budget()), 0.0, added)
         for bad in (0.0, NaN, Inf)

@@ -2117,6 +2117,21 @@ test_name = "test_validation_volatile_transport.jl"
 
 [[entry]]
 page = "validation/volatile_transport.md"
+number = "0.015"
+test_name = "test_validation_volatile_transport.jl"
+
+[[entry]]
+page = "validation/volatile_transport.md"
+number = "0.055"
+test_name = "test_validation_volatile_transport.jl"
+
+[[entry]]
+page = "validation/volatile_transport.md"
+number = "5.5e-3"
+test_name = "test_validation_volatile_transport.jl"
+
+[[entry]]
+page = "validation/volatile_transport.md"
 number = "1.0e-14"
 test_name = "test_validation_volatile_transport.jl"
 

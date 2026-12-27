@@ -225,7 +225,7 @@ This check fails if $^{26}$Al timing fails to separate early volatile-depleted b
 Eighteen stored case entries (`16` distinct 2-D simulations, with `grid_nx65` shared at $t_{\text{form}} = 0.35$ Myr and $R_p = 50$ km) in `benchmarks/records/volatile_transport_suite.toml` span three parameter sweeps:
 
 - magma-ocean sweep over $t_{\text{form}} \in \{0.20, 0.27, 0.35, 0.42, 2.50\}$ Myr ($R_p = 50$ km), tracking retained hydrogen $f_{\text{retained,H}}$ and core carbon $f_{\text{core,C}}$;
-- hydrous chondrite sweep over $t_{\text{form}} \in \{1.10, 1.35, 1.65, 2.10, 3.00\}$ Myr ($R_p = 50$ km), tracking phyllosilicate-bound serpentine water fraction $f_{\text{bound,H}_2\text{O}} = M_{\text{bound}} / M_{\text{bound},0}$, final central temperature $T_{\text{centre}}$, and the drift of the 3-D water sum (bound, pore, atmosphere, space);
+- hydrous chondrite sweep over $t_{\text{form}} \in \{1.10, 1.35, 1.65, 2.10, 3.00\}$ Myr ($R_p = 50$ km), tracking phyllosilicate-bound serpentine water fraction $f_{\text{bound,H}_2\text{O}} = M_{\text{bound}} / M_{\text{bound},0}$, final central temperature $T_{\text{centre}}$, water drift and water added by the porosity limits;
 - body-radius sweep over $R_p \in \{35, 50, 150, 300\}$ km at $t_{\text{form}} = 0.35$ Myr, tracking escaped fraction `esc_frac_total`.
 
 **How we know the right answer.**
@@ -311,9 +311,20 @@ The first time step leaves the compressibilities out, so the pressure after this
 With the compressibility of water, $4\times 10^{-10}\;\text{Pa}^{-1}$, the same grids give `2.1e12`, `1.9e12`, `1.9e12` and `1.9e12` kg.
 The vented mass is therefore not a metric of the record.
 The test checks that it equals the water that the rock lost, within `0.1`% on 2 grids.
-The water sum drifts by `0.35`% for the body of `1.10` Myr and by `0.05`% for the body of `1.35` Myr, with a limit of `0.6`%; for the other 3 bodies it closes to rounding.
-A marker whose porosity falls below the smallest porosity of the case, `0.015`, is set back to this value, and this adds water.
-The code counts this water, and in a run with `33` nodes per side it is equal to the whole drift.
+
+The code creates water when it raises the porosity of a marker to the minimum value of `0.015`.
+The upper porosity limit can remove water.
+The record gives the net addition in kg and as a fraction of all water at the start.
+The fraction must lie between zero and `5.5e-3`.
+This upper limit is one tenth of the `0.055` tolerance for the fraction of bound water in the hot cases.
+The two fractions have different denominators because the bound fraction uses only the water initially in minerals.
+The limit in kg uses the initial water mass of a uniform sphere with the same radius and composition.
+
+The transport check sums water in minerals, pores, the atmosphere and space.
+It subtracts the net addition from the change in this sum.
+The absolute residual divided by the initial water mass must stay below or equal to `1.0e-12`.
+The test starts a body at the minimum porosity and checks that the code records the added water even when the residual is small.
+
 The core carbon $f_{\text{core,C}}$ of the magma-ocean sweep does not fall at each later formation time.
 The body of `0.27` Myr puts `0.54` of its carbon into the core and the body of `0.35` Myr `0.55` (1-D: `0.57` and `0.61`).
 The first body takes 177 steps and the second 97, and more steps carry more carbon from the core to the gas.
@@ -324,9 +335,10 @@ At cold late formation times ($t_{\text{form}} = 2.50$ Myr in the magma-ocean sw
     - Reference: `solve_volatile_planetesimal_1d` (`Nr = 200`) and `solve_hydrous_venting_sphere_1d` (`Nr = 160`) in `benchmarks/validation_volatile_transport.jl`.
     - Tolerance:
         - magma-ocean $t_{\text{form}}$ sweep: $f_{\text{retained,H}}$ inside `0.070` and $f_{\text{core,C}}$ inside `0.055` of 1-D (`atol = 1.0e-3` at sub-threshold `2.50` Myr), with $f_{\text{retained,H}}$ rising strictly over all 5 points and $f_{\text{core,C}}$ in the order of the 1-D model, enforced in `check_suite_record_static`;
-        - hydrous serpentine $t_{\text{form}}$ sweep: bound water fraction $f_{\text{bound,H}_2\text{O}}$ inside `0.055` of 1-D (known failure at `1.10` Myr; `atol = 1.0e-3` at sub-threshold `2.10` and `3.00` Myr), central temperature $T_{\text{centre}}$ inside `15.0` K, monotonic ordering over all 5 points, and bounded 3-D water drift at most `6.0e-3`;
+        - hydrous serpentine $t_{\text{form}}$ sweep: bound water fraction $f_{\text{bound,H}_2\text{O}}$ inside `0.055` of 1-D (known failure at `1.10` Myr; `atol = 1.0e-3` at sub-threshold `2.10` and `3.00` Myr), central temperature $T_{\text{centre}}$ inside `15.0` K, monotonic ordering over all 5 points;
+        - hydrous water budget: relative transport residual at most `1.0e-12`, net addition from zero to `5.5e-3` of the initial water mass, with a separate check in kg;
         - body-radius $R_p$ sweep: escaped fraction `esc_frac_total` inside `0.050`, `0.020`, `1.5e-3`, and `3.5e-4` of 1-D for `{35, 50, 150, 300}` km (each rejecting `0.0`), with strict monotonic decrease from `35` km to `300` km enforced in `check_suite_record_static`.
-    - Test id: testsets "Case 2: Standalone 1-D spherical reference conservation and grid convergence" and "Case 4: Live Nx = 65 CI record, static suite record, exporter CLI, and asset catalog" in `test/test_validation_volatile_transport.jl`.
+    - Test id: testsets "Case 2: Standalone 1-D spherical reference conservation and grid convergence", "Hydrous sweep: water that the smallest porosity adds is no drift" and "Case 4: Live Nx = 65 CI record, static suite record, exporter CLI, and asset catalog" in `test/test_validation_volatile_transport.jl`.
     - Command: `julia --project=. tools/check_validation.jl --check benchmarks/records/volatile_transport_suite.toml`.
 
 ---
