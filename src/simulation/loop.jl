@@ -434,6 +434,27 @@ $(SIGNATURES)
 end
 
 """
+Stop before step 1 when `simulation_loop` cannot run the configuration.
+
+$(SIGNATURES)
+
+# Arguments
+- `cfg`: Simulation configuration (`SimulationConfig`).
+
+# Returns
+- `nothing`
+
+# Throws
+- `ErrorException`: If `mpi.enable` is on.
+- `ArgumentError`: From `check_surface_heat_loss`, if the run cannot lose heat.
+"""
+function _check_run_allowed(cfg::SimulationConfig)::Nothing
+    cfg.mpi.enable &&
+        error("Distributed execution of simulation_loop is not available in this release.")
+    return check_surface_heat_loss(cfg)
+end
+
+"""
 Main simulation loop: run calculations with timestepping.
 
 $(SIGNATURES)
@@ -462,6 +483,10 @@ $(SIGNATURES)
 
 # Returns
 - `SimulationState`: Complete simulation state container
+
+# Throws
+- `ArgumentError`: If the run cannot lose heat and is not a closed box on purpose
+  (see `check_surface_heat_loss`)
 """
 function simulation_loop(
     cfg::SimulationConfig=default_config();
@@ -469,9 +494,7 @@ function simulation_loop(
     restart_from::AbstractString=cfg.output.restart_from,
     force_restart_config::Bool=false,
 )
-    if cfg.mpi.enable
-        error("Distributed execution of simulation_loop is not available in this release.")
-    end
+    _check_run_allowed(cfg)
 
     (state, coords, ws, telemetry_io, start_step_val) = init_simulation(
         cfg;

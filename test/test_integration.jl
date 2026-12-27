@@ -12,8 +12,12 @@ include("test_helpers.jl")
     @testset "simulation_loop() execution and state persistence" begin
         output_dir = mktempdir()
         try
-            # Execute simulation loop on test grid
-            Erebus.simulation_loop(output_dir)
+            # The default configuration has no heat loss, so its run stops before step 1
+            @test_throws ArgumentError Erebus.simulation_loop(output_dir)
+            cfg = SimulationConfig(;
+                thermodynamics=ThermalConfig(; surface_temperature=:insulated)
+            )
+            Erebus.simulation_loop(cfg; output_path=output_dir)
 
             # Verify output files exist
             files = readdir(output_dir)

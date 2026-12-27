@@ -2201,7 +2201,9 @@ using Random
             cfg = SimulationConfig(;
                 grid=GridConfig(; Nx=8, Ny=8, xsize=70000.0, ysize=70000.0),
                 time=TimeConfig(; n_steps=2, dt_initial=1.0e8),
-                thermodynamics=ThermalConfig(; hr_al=true, hr_fe=true),
+                thermodynamics=ThermalConfig(;
+                    hr_al=true, hr_fe=true, surface_temperature=:insulated
+                ),
                 melting=MeltingConfig(; active=true),
                 coreformation=CoreFormationConfig(;
                     percolation_active=true, settling_active=true, sulfur_fraction=0.10
