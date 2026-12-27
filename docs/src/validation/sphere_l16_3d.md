@@ -281,7 +281,7 @@ Six physical, rheological, and grid-resolution effects are recorded in `[[attrib
 <!-- VALIDATION_RECORD_START: sphere_l16_3d_suite -->
 ```
 
-**Validation record**: `benchmarks/records/sphere_l16_3d_suite.toml` (Source commit `b9cdcdb1`, config SHA-256 `bfc5f2f72bd3`)
+**Validation record**: `benchmarks/records/sphere_l16_3d_suite.toml` (Source commit `b9cdcdb1`, config SHA-256 `3ae1dd5d48de`)
 
 | Case | Metric | Grid `Nx` | Measured | Reference | Tolerance | Units | Status |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |

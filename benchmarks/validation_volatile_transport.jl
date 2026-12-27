@@ -296,7 +296,9 @@ function read_steps_2d(path::String=STEPS_2D_PATH)::Dict{String,Vector{Float64}}
     return Dict(tag => Float64.(s) for (tag, s) in TOML.parsefile(path))
 end
 
-const STEPS_2D = NamedTuple(Symbol(t) => Tuple(s) for (t, s) in read_steps_2d())
+const STEPS_2D = NamedTuple(
+    Symbol(t) => Tuple(s) for (t, s) in sort!(collect(read_steps_2d()); by=first)
+)
 
 """
     steps_2d(tag) -> Vector{Float64}
@@ -4656,8 +4658,10 @@ function check_suite_record_static(
     append!(errs, reference_literal_mismatches())
     append!(errs, hydrous_literal_mismatches())
     meta = raw["metadata"]
-    String(meta["id"]) == SUITE_RECORD_ID ||
+    if String(meta["id"]) != SUITE_RECORD_ID
         push!(errs, "Expected id '$SUITE_RECORD_ID', got '$(meta["id"])'")
+        return false, errs
+    end
     exp_sha = suite_config_sha256()
     String(meta["config_sha256"]) == exp_sha ||
         push!(errs, "Recorded suite SHA-256 $(meta["config_sha256"]) != expected $exp_sha")
@@ -4665,7 +4669,10 @@ function check_suite_record_static(
     exp_ids = suite_metric_ids()
     rec_metrics = raw["metrics"]
     rec_ids = [String(m["id"]) for m in rec_metrics]
-    rec_ids == exp_ids || push!(errs, "Suite metric IDs do not match suite_metric_ids()")
+    if rec_ids != exp_ids
+        push!(errs, "Suite metric IDs do not match suite_metric_ids()")
+        return false, errs
+    end
 
     ref_map =
         refs === nothing ? Dict(id => suite_reference_value(id) for id in exp_ids) : refs
@@ -4674,9 +4681,12 @@ function check_suite_record_static(
         id = String(m["id"])
         val = Float64(m["value"])
         val_map[id] = val
-        haskey(ref_map, id) || continue
         lim = metric_limit(id)
         PSV.push_limit_errors!(errs, m, lim)
+        if !haskey(ref_map, id)
+            push!(errs, "Missing reference for metric '$id'")
+            continue
+        end
         if !isapprox(Float64(m["reference"]), ref_map[id]; rtol=1.0e-9, atol=1.0e-12)
             push!(
                 errs,

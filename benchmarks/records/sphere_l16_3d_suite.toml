@@ -9,7 +9,7 @@ page = "validation/sphere_l16_3d.md"
 src_commit = "b9cdcdb1c949dddc7b31bb991546f756daa82e56"
 timestamp_utc = "2026-12-08T13:51:13Z"
 julia_version = "1.12.7"
-config_sha256 = "bfc5f2f72bd377d6c9f403a44150e15933b48bc1fd958c9a8e86fbc7ec26519f"
+config_sha256 = "3ae1dd5d48def18075761963dd2c5b9c92b819e064be990efedd6e98ea9b530c"
 reference_type = "analytical_and_1d_spherical_fv"
 reference_citation = "20-case 3-D spherical (spherical_metric = true, spherical_flow = true) and pinned 2-D cylindrical disk validation against standalone 1-D radial finite-volume reference solvers across 10 km and 50 km baselines (Nx = 65, 101, 161) and all 10 distinct 3-D planetesimal parameter points (Models 617-627, Table B.4 and Fig. 11) of Lichtenberg et al. (2016a, Icarus 274, 350-365)"
 

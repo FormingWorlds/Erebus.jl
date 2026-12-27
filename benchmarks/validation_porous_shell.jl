@@ -31,6 +31,11 @@ const K_FLOOR = 1.0e-3
 const T_SPACE = 290.0
 
 const PHI_CAP = 0.85
+const COLD_PRESSURE_BAR = 0.13
+const COLD_POROSITY = (minimum=0.42, span=0.46, exponent=1.72)
+const POROUS_K = (low=0.08, high=0.167, offset=1.2, start=0.2, stop=0.4)
+const PORE_CLOSURE = 0.1
+const SINTER_FLOOR = 1.0e-7
 const T_SINTER = 700.0
 const GRAIN_R0 = 1.0e-6
 const CREEP_A = 4.0e-5
@@ -41,17 +46,31 @@ const DPHI_SHELL = 1.0e-3
 const DPHI_SINTERED = 1.0e-12
 
 """
-Cold-pressed porosity of Henke et al. (2012) Eq. 15 at pressure `P_bar` [bar].
+    phi_cold(P_bar) -> Float64
+
+Cold pressing according to Henke et al. (2012), Eq. 15.
+
+# Arguments
+- `P_bar`: Pressure [bar].
+
+# Returns
+- Porosity after cold pressing [dimensionless].
+
+# Throws
+- `DomainError` for negative pressure.
 """
-phi_cold(P_bar::Float64) = 0.42 + 0.46 / ((P_bar / 0.13)^1.72 + 1.0)
+function phi_cold(P_bar::Float64)
+    c = COLD_POROSITY
+    return c.minimum + c.span / ((P_bar / COLD_PRESSURE_BAR)^c.exponent + 1.0)
+end
 
 """
 Porous conductivity [W/(m K)] of L16 Eq. 12: 3 branches in `phi`, floor `K_FLOOR`.
 """
 function k_porous_ref(k::Float64, phi::Float64)
-    k1 = k * exp(-phi / 0.08)
-    k2 = k * exp(-1.2 - phi / 0.167)
-    kp = phi < 0.2 ? k1 : (phi <= 0.4 ? (k1^4 + k2^4)^0.25 : k2)
+    k1 = k * exp(-phi / POROUS_K.low)
+    k2 = k * exp(-POROUS_K.offset - phi / POROUS_K.high)
+    kp = phi < POROUS_K.start ? k1 : (phi <= POROUS_K.stop ? (k1^4 + k2^4)^0.25 : k2)
     return max(kp, K_FLOOR)
 end
 
@@ -103,7 +122,7 @@ function sinter_rate_ref(phi::Float64, phi0::Float64, P_bar::Float64, T::Float64
     R, a = grain_geometry_ref(phi, phi0)
     a > 0.0 || return Inf
     sigma = 2.0 * sqrt(3.0) * (R^2 - a^2) * P_bar / (pi * a^2)
-    F = phi <= 0.1 ? 10.0 * phi : 1.0
+    F = phi <= PORE_CLOSURE ? inv(PORE_CLOSURE) * phi : 1.0
     return F * CREEP_A * (1.0 - phi) * sigma^CREEP_N / (100.0 * R)^3 *
            exp(-E_ACT_CAL / (R_GAS_CAL * T))
 end
@@ -161,9 +180,9 @@ ln(phi) on [1e-7, phi_n]. Porosity at or below 1e-7 does not change.
 function sinter_step_ref(
     phi::Float64, phi0::Float64, P_bar::Float64, T::Float64, dt::Float64
 )
-    (phi <= 1.0e-7 || sinter_rate_ref(phi, phi0, P_bar, T) * dt <= 0.0) && return phi
-    sinter_time_ref(1.0e-7, phi, phi0, P_bar, T) <= dt && return 1.0e-7
-    lo, hi = log(1.0e-7), log(phi)
+    (phi <= SINTER_FLOOR || sinter_rate_ref(phi, phi0, P_bar, T) * dt <= 0.0) && return phi
+    sinter_time_ref(SINTER_FLOOR, phi, phi0, P_bar, T) <= dt && return SINTER_FLOOR
+    lo, hi = log(SINTER_FLOOR), log(phi)
     for _ in 1:60
         mid = 0.5 * (lo + hi)
         sinter_time_ref(exp(mid), phi, phi0, P_bar, T) > dt ? (lo = mid) : (hi = mid)

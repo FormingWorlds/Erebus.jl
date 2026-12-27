@@ -78,6 +78,10 @@ _change_one(f, id, change) = x -> x == id ? change(f(x)) : f(x)
         @test SD_PSV.digest_value(0.35) != SD_PSV.digest_value(0.35 * (1.0 + 1.0e-9))
         @test isequal(SD_PSV.digest_value((65, 8.0)), "[65, 8.00000000000e+00]")
         @test isequal(SD_PSV.digest_value((; b=1, a=2.5)), "[b=1, a=2.50000000000e+00]")
+        entries = [(:H2, :CO2) => 4.09e21, (:H2, :N2) => 4.71e21]
+        text = SD_PSV.digest_value(Dict(entries))
+        @test SD_PSV.digest_value(Dict(reverse(entries))) == text
+        @test SD_PSV.digest_value(Dict((:H2, :CO2) => 4.09e21)) != text
     end
 
     @testset "Step histories retain their case names in sorted order" begin
@@ -110,12 +114,26 @@ _change_one(f, id, change) = x -> x == id ? change(f(x)) : f(x)
             lines = split(SD_PSV.suite_digest_text(mod), '\n')
             @test any(isequal("constant.$key=$(SD_PSV.digest_value(value))"), lines)
         end
+        for mod in (SphereL16ThreeDValidation.ICV, SphereL16ThreeDValidation)
+            lines = split(SD_PSV.suite_digest_text(mod), '\n')
+            for (key, value) in (
+                ("COLD_PRESSING_REF", mod.Erebus.COLD_PRESSING),
+                ("SINTERING_REF", mod.Erebus.SINTERING),
+                ("POROUS_K_REF", mod.Erebus.POROUS_CONDUCTIVITY),
+            )
+                field = ".$key=$(SD_PSV.digest_value(value))"
+                @test any(endswith(field), lines)
+            end
+        end
         for mod in (SD_ATV.VTV, SD_ATV)
             lines = split(SD_PSV.suite_digest_text(mod), '\n')
             eta = SD_PSV.digest_value(SD_CFV.ETA_MAX_CASE)
             @test any(isequal("constant.CoreFormationValidation.ETA_MAX_CASE=$eta"), lines)
             for key in (
-                "SPECIES_MOLAR_KG", "SPECIES_AMU_REF", "SPECIES_DIAM_PM_REF", "MOL_B1000_REF"
+                "SPECIES_MOLAR_KG",
+                "SPECIES_AMU_REF",
+                "SPECIES_DIAM_PM_REF",
+                "MOL_B1000_REF",
             )
                 @test any(line -> occursin(".$key=", line), lines)
             end

@@ -1215,7 +1215,7 @@ difference in the last bits between processors does not change the digest. A tup
 named tuple gives its elements in brackets.
 
 # Arguments
-- `val`: A `Real`, or a `Tuple` or `NamedTuple` of such values.
+- `val`: A number, a tuple of numbers, a named tuple or a numeric dictionary.
 
 # Returns
 - `String`: Text of `val`.
@@ -1223,6 +1223,7 @@ named tuple gives its elements in brackets.
 function digest_value(val)::String
     val isa AbstractFloat && return @sprintf("%.11e", val)
     val isa Real && return string(val)
+    val isa AbstractDict && return _canonical_field_repr(val)
     items = if val isa NamedTuple
         ["$k=$(digest_value(v))" for (k, v) in pairs(val)]
     else
@@ -1233,13 +1234,14 @@ end
 
 function _is_numeric(val)::Bool
     val isa Union{Tuple,NamedTuple} && return !isempty(val) && all(_is_numeric, val)
+    val isa AbstractDict && return !isempty(val) && all(v -> v isa Real, values(val))
     return val isa Real
 end
 
 # Constants of the small live case, of its rerun and of its wrong variants: not of a suite
-const NON_SUITE_CONSTANTS = r"^(CI_|REPLAY_|SEED_BAND_|REGIME_|LAG_DT_DIVISOR$|PHYSICS_REGRESSION_BANDS$)|MUTANT"
-# A reference solution uses the physical constants of another module, not its limits or cases
-const OTHER_SUITE_CONSTANTS = r"LIMIT|ATOL|_CASE(_|$)|^(SUITE|NX|N_STEPS|SEED)_|SWEEP"
+const NON_SUITE_CONSTANTS = r"^(CI_|REPLAY_|SEED_BAND_|REGIME_|LAG_DT_DIVISOR$|PHYSICS_REGRESSION_BANDS$|_PINNED_SUITE_REFS$)|MUTANT"
+# Reference solvers can use material properties of another case, including viscosity caps.
+const OTHER_SUITE_CONSTANTS = r"LIMIT|ATOL|^(SUITE|NX|N_STEPS|SEED)_|SWEEP"
 
 """
     suite_digest_text(mod; limit=mod.suite_limit, reference=mod.suite_reference) -> String
@@ -1247,8 +1249,9 @@ const OTHER_SUITE_CONSTANTS = r"LIMIT|ATOL|_CASE(_|$)|^(SUITE|NX|N_STEPS|SEED)_|
 Text of the numbers that decide whether a suite record passes, for the digest of the record:
 the limit of each metric, its pinned reference and all numeric constants of the module.
 
-The constants are found by their type and not by a list of names, so a new constant cannot be
-forgotten. A constant that the suite does not use can then also change the digest.
+The digest includes the values and bands of known failures for this suite.
+Tolerances use full precision. Derived constants use 12 significant digits.
+A numeric constant in a shared module can affect more than one suite.
 
 # Arguments
 - `mod::Module`: Validation module of the suite. It defines `suite_metric_ids()` and the
@@ -1267,10 +1270,14 @@ function suite_digest_text(
     println(io)
     for id in mod.suite_metric_ids()
         lim = limit(id)
-        tol = digest_value((lim.atol, lim.rtol))
+        tol = _canonical_field_repr((lim.atol, lim.rtol))
         println(io, "limit.", id, "=", lim.comparison, tol)
         reference === nothing ||
             println(io, "reference.", id, "=", digest_value(reference(id)))
+    end
+    for (record, id, value, band, _) in KNOWN_FAILURES
+        record == mod.SUITE_RECORD_ID || continue
+        println(io, "known_failure.", id, "=", digest_value((value, band)))
     end
     for m in (mod, mod.DIGEST_SOURCES...), name in sort!(names(m; all=true))
         text = String(name)

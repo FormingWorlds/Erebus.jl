@@ -165,7 +165,7 @@ The mush and melt radii move closer in metres to `15187.5` m and `16031.25` m, w
 <!-- VALIDATION_RECORD_START: magma_ocean_conductivity_suite -->
 ```
 
-**Validation record**: `benchmarks/records/magma_ocean_conductivity_suite.toml` (Source commit `3a3a6e6e`, config SHA-256 `484261b7bb0f`)
+**Validation record**: `benchmarks/records/magma_ocean_conductivity_suite.toml` (Source commit `3a3a6e6e`, config SHA-256 `113c06215752`)
 
 | Case | Metric | Grid `Nx` | Measured | Reference | Tolerance | Units | Status |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |

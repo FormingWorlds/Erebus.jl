@@ -38,6 +38,16 @@ const L_MELT_J_KG = 4.0e5
 const RHO_MELT_REF = 2900.0
 const TURB_EXP_REF = 0.5
 const F_TURB_START_REF = 0.40
+const SOLID_MELT_MAX = 1.0e-4
+const SKIN_POROSITY = 0.10
+const POROUS_LID_MIN = 0.01
+const PEAK_EXCESS_MIN_K = 100.0
+const COOLING_SEPARATION_MIN_K = 300.0
+const FIG11_T_REF_K = 1579.0
+const FIG11_OFFSET_K = (60.0, 140.0)
+const FIG11_ATOL_K = 1.0e-9
+const SKIN_MAX_CELLS = 0.5
+const SKIN_RTOL = 1.0e-6
 const F_TURB_END_REF = 0.55
 const ETA_FLUID_SIL_REF = 100.0
 const ETA_MIN_REF = 1.0e17
@@ -619,7 +629,7 @@ function classify_melt_regime(F_max::Real)::Float64
     (isfinite(F_max) && 0.0 <= F_max <= 1.0) ||
         throw(DomainError(F_max, "F_max must lie in [0, 1]"))
     f = Float64(F_max)
-    f <= 1.0e-4 && return 0.0
+    f <= SOLID_MELT_MAX && return 0.0
     f < F_TURB_START_REF && return 1.0
     return 2.0
 end
@@ -1011,7 +1021,7 @@ function solve_1d_for_config(
             sticky_air_dx_m=0.0,
         )
         ICV._crossing_outer_thickness(
-            s_cont.r, s_cont.phi, cfg.geometry.rplanet, 0.10; outer_above=true
+            s_cont.r, s_cont.phi, cfg.geometry.rplanet, SKIN_POROSITY; outer_above=true
         )
     else
         0.0
@@ -1579,7 +1589,9 @@ function solve_suite_entry_1d(entry; Nr::Int=SUITE_NR_REF)::NamedTuple
             soft_turb_mode=(melt_on && st_on) ? :erebus : :none,
             sticky_air_dx_m=0.0,
         )
-        ICV._crossing_outer_thickness(s_cont.r, s_cont.phi, rp, 0.10; outer_above=true)
+        ICV._crossing_outer_thickness(
+            s_cont.r, s_cont.phi, rp, SKIN_POROSITY; outer_above=true
+        )
     else
         0.0
     end
@@ -1936,8 +1948,10 @@ function check_suite_record_static(
 
     append!(errs, reference_literal_mismatches())
     meta = raw["metadata"]
-    String(meta["id"]) == SUITE_RECORD_ID ||
+    if String(meta["id"]) != SUITE_RECORD_ID
         push!(errs, "Expected id '$SUITE_RECORD_ID', got '$(meta["id"])'")
+        return false, errs
+    end
     exp_sha = suite_config_sha256()
     String(meta["config_sha256"]) == exp_sha ||
         push!(errs, "Recorded suite SHA-256 $(meta["config_sha256"]) != expected $exp_sha")
@@ -1945,7 +1959,10 @@ function check_suite_record_static(
     exp_ids = suite_metric_ids()
     rec_metrics = raw["metrics"]
     rec_ids = [String(m["id"]) for m in rec_metrics]
-    rec_ids == exp_ids || push!(errs, "Suite metric IDs do not match suite_metric_ids()")
+    if rec_ids != exp_ids
+        push!(errs, "Suite metric IDs do not match suite_metric_ids()")
+        return false, errs
+    end
 
     ref_map = refs === nothing ? expected_suite_references() : refs
     val_map = Dict{String,Float64}()
@@ -1953,9 +1970,12 @@ function check_suite_record_static(
         id = String(m["id"])
         val = Float64(m["value"])
         val_map[id] = val
-        haskey(ref_map, id) || continue
         lim = metric_limit(id)
         PSV.push_limit_errors!(errs, m, lim)
+        if !haskey(ref_map, id)
+            push!(errs, "Missing reference for metric '$id'")
+            continue
+        end
         if !isapprox(Float64(m["reference"]), ref_map[id]; rtol=1.0e-9, atol=1.0e-12)
             push!(
                 errs, "Metric '$id' reference $(m["reference"]) != expected $(ref_map[id])"
@@ -2120,7 +2140,7 @@ function check_suite_record_static(
         for sh_id in (
             "shell_phi40_geom_small_l2c_sph_nx101", "shell_phi40_geom_small_l2c_disk_nx101"
         )
-            val_map[sh_id] >= 0.01 || push!(
+            val_map[sh_id] >= POROUS_LID_MIN || push!(
                 errs, "Porous lid metric '$sh_id' ($(val_map[sh_id])) must be >= 0.01"
             )
         end
@@ -2147,7 +2167,7 @@ function check_suite_record_static(
                 Float64(cs_by_tag["geom_small_l0_sph_nx101"]["T_peak_erebus_K"]);
                 rtol=1.0e-12,
             ) &&
-            Float64(a1["difference"]) >= 100.0
+            Float64(a1["difference"]) >= PEAK_EXCESS_MIN_K
         ) || push!(errs, "G3D-1 fails case_summaries consistency or >= 100 K bound")
         # 3. G3D-2 matches case_summaries and shows 3-D melt suppression.
         a2 = attr_by_id["G3D-2_small_10km_l2c_melt_suppression_in_3d"]
@@ -2177,7 +2197,7 @@ function check_suite_record_static(
                 Float64(cs_by_tag["geom_hot_l0_sph_nx101"]["T_final_erebus_K"]);
                 rtol=1.0e-12,
             ) &&
-            Float64(a3["difference"]) >= 300.0
+            Float64(a3["difference"]) >= COOLING_SEPARATION_MIN_K
         ) || push!(errs, "G3D-3 fails case_summaries consistency or >= 300 K bound")
         # 5. G3D-4 matches Model 623 T_final against Fig. 11 1579 K within [60, 140] K.
         a4 = attr_by_id["G3D-4_model623_9p55myr_soft_turb_vs_fig11_stokes_plumes"]
@@ -2187,8 +2207,8 @@ function check_suite_record_static(
                 Float64(cs_by_tag["l16_623_sph_nx101"]["T_final_erebus_K"]);
                 rtol=1.0e-12,
             ) &&
-            isapprox(Float64(a4["comparison_value"]), 1579.0; atol=1.0e-9) &&
-            60.0 <= Float64(a4["difference"]) <= 140.0
+            isapprox(Float64(a4["comparison_value"]), FIG11_T_REF_K; atol=FIG11_ATOL_K) &&
+            first(FIG11_OFFSET_K) <= Float64(a4["difference"]) <= last(FIG11_OFFSET_K)
         ) || push!(errs, "G3D-4 fails Model 623 / Fig. 11 consistency or [60, 140] K bound")
         # 6. G3D-5 matches Model 624 normalization pair and straddles T_solidus = 1416.19 K.
         a5 = attr_by_id["G3D-5_model624_solidus_straddle_chondritic_vs_silicate_norm"]
@@ -2210,8 +2230,8 @@ function check_suite_record_static(
         e627 = only(filter(e -> e[1] == "l16_627_sph_nx101", SUITE_CASES))
         exp_skin_m = solve_suite_entry_1d(e627).d_shell_phi10_m
         (
-            0.0 < Float64(a6["primary_value"]) < 0.5 * L16_DX3D_M &&
-            isapprox(Float64(a6["primary_value"]), exp_skin_m; rtol=1.0e-6)
+            0.0 < Float64(a6["primary_value"]) < SKIN_MAX_CELLS * L16_DX3D_M &&
+            isapprox(Float64(a6["primary_value"]), exp_skin_m; rtol=SKIN_RTOL)
         ) || push!(
             errs,
             "G3D-6 Model 627 1-D outer skin must match solve_suite_entry_1d and lie in (0, 0.5 * L16_DX3D_M)",

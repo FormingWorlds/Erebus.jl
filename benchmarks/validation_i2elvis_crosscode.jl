@@ -69,11 +69,38 @@ const L_MELT_SIL_J_KG = 4.0e5
 const TURB_EXP_I2ELVIS = 0.5
 const F_TURB_START_I2ELVIS = 0.40
 const F_TURB_END_I2ELVIS = 0.55
+const VISCOSITY_TRANSITION = (start=0.40, stop=0.60, slope=172.690)
 const K_TURB_CUTOFF_REF = 1.0e6
 const K_TURB_FLOOR_REF = 1.0e-3
 const T_PERCO_ISOTHERM_K = 1273.15
 const F_DISAGG_THRESHOLD = 0.40
 const XFE_BULK_L3_REF = 0.20
+
+const COLD_PRESSING_REF = Erebus.COLD_PRESSING
+const SINTERING_REF = Erebus.SINTERING
+const POROUS_K_REF = Erebus.POROUS_CONDUCTIVITY
+const PORE_PRESSURE_PA = 1.0e3
+const PHI_CAP_REF = 0.85
+const METAL_TRANSPORT = (
+    substeps=8,
+    max_porosity=1.0e-3,
+    min_room=1.0e-8,
+    diameter_m=5.0e-3,
+    max_fraction=0.9,
+    hindrance=4.5,
+    permeability_m2=1.0e-11,
+    fraction_scale=0.10,
+    exponent=3,
+    viscosity_Pa_s=1.0e-2,
+    available_share=0.45,
+    room_share=0.85,
+)
+const AIR_WIDTH_CELLS = 1.5
+const SHELL_POROSITY = 0.40
+const UNSINTERED_DPHI = 1.0e-3
+const CORE_METAL_FRACTION = 0.40
+const CORE_RADIUS_CONTRAST_MIN = 0.15
+const TURBULENT_OFFSET_MAX = 0.25
 
 # Live CI benchmark parameters (Nx = 33, L_box = 2.4 R_p, R_p = 5 km, 80 steps of 7.5 kyr).
 const CI_NX = 33
@@ -536,8 +563,13 @@ function _soft_turb_k_1d(
             k_cutoff=K_TURB_CUTOFF_REF,
         )
     elseif mode === :i2elvis
-        F_m < 0.40 && return k_base
-        eta_fl = F_m <= 0.60 ? eta_num * exp(-172.690 * (F_m - 0.40)) : ETA_FLUID_SIL_REF
+        law = VISCOSITY_TRANSITION
+        F_m < law.start && return k_base
+        eta_fl = if F_m <= law.stop
+            eta_num * exp(-law.slope * (F_m - law.start))
+        else
+            ETA_FLUID_SIL_REF
+        end
         k_raw = k_base * sqrt(eta_num / eta_fl)
         return clamp(max(k_base, k_raw), K_TURB_FLOOR_REF, K_TURB_CUTOFF_REF)
     end
@@ -667,7 +699,8 @@ function solve_planetesimal_1d(;
     dt_s = Float64(dt_yr) * JULIAN_YEAR_S
     tau_al = i2elvis_tau_al_s()
 
-    phi = porosity_active ? fill(min(Float64(phi_init), 0.85), Nr) : zeros(Float64, Nr)
+    phi =
+        porosity_active ? fill(min(Float64(phi_init), PHI_CAP_REF), Nr) : zeros(Float64, Nr)
     xfe = coreformation_active ? fill(Float64(Xfe_init), Nr) : zeros(Float64, Nr)
 
     rho_grain(xf) = (1.0 - xf) * rho_s + xf * RHO_METAL_REF
@@ -676,8 +709,11 @@ function solve_planetesimal_1d(;
             rho_eff = [rho_grain(xfe[i]) * (1.0 - phi[i]) for i in 1:Nr]
             P_c = _hydrostatic_pressure_1d(rf, rc, rho_eff; spherical=spherical)
             phi_next = [
-                min(phi[i], Erebus.phi_cold(max(0.0, P_c[i] - 1.0e3) * 1.0e-5), 0.85) for
-                i in 1:Nr
+                min(
+                    phi[i],
+                    Erebus.phi_cold(max(0.0, P_c[i] - PORE_PRESSURE_PA) * 1.0e-5),
+                    PHI_CAP_REF,
+                ) for i in 1:Nr
             ]
             maximum(abs.(phi_next .- phi)) < 1.0e-13 && (phi=phi_next; break)
             phi = phi_next
@@ -712,8 +748,10 @@ function solve_planetesimal_1d(;
 
         if porosity_active
             for i in 1:Nr
-                p_net_bar = max(0.0, P_c[i] - 1.0e3) * 1.0e-5
-                phi_cold_cur = min(Float64(phi_init), Erebus.phi_cold(p_net_bar), 0.85)
+                p_net_bar = max(0.0, P_c[i] - PORE_PRESSURE_PA) * 1.0e-5
+                phi_cold_cur = min(
+                    Float64(phi_init), Erebus.phi_cold(p_net_bar), PHI_CAP_REF
+                )
                 phi0[i] = min(phi0[i], phi_cold_cur)
                 phi_cp = min(phi[i], phi0[i])
                 if T[i] >= T_SINTER_REF && phi_cp > 0.0 && p_net_bar > 0.0
@@ -746,8 +784,9 @@ function solve_planetesimal_1d(;
             phi_crit = cf_def.phi_crit_perc
             t_fe_eut = cf_def.T_eutectic
             dt_fe_melt = max(cf_def.dT_metal, 1.0)
-            for _ in 1:8
-                dt_sub = dt_s / 8.0
+            transport = METAL_TRANSPORT
+            for _ in 1:transport.substeps
+                dt_sub = dt_s / transport.substeps
                 g_face = zeros(Float64, Nr + 1)
                 enc = 0.0
                 for i in 1:Nr
@@ -760,23 +799,30 @@ function solve_planetesimal_1d(;
                     end
                 end
                 for i in 2:Nr
-                    (phi[i] < 1.0e-3 && phi[i - 1] < 1.0e-3) || continue
+                    (
+                        phi[i] < transport.max_porosity &&
+                        phi[i - 1] < transport.max_porosity
+                    ) || continue
                     T_up = T[i]
                     f_fe_liq = clamp((T_up - t_fe_eut) / dt_fe_melt, 0.0, 1.0)
                     f_fe_liq <= 0.0 && continue
                     xf_mob = max(0.0, xfe[i] * f_fe_liq - phi_res)
                     xf_mob <= 0.0 && continue
                     cap_down = max(0.0, phi_pack - xfe[i - 1])
-                    cap_down <= 1.0e-8 && continue
+                    cap_down <= transport.min_room && continue
                     F_sil = melting_active ? _melt_frac_0bar(T_up, T_sol, T_liq) : 0.0
-                    v_in = if F_sil >= 0.40
-                        d_drop = 5.0e-3
+                    v_in = if F_sil >= F_DISAGG_THRESHOLD
+                        d_drop = transport.diameter_m
                         drho = RHO_METAL_REF - RHO_MELT_REF
-                        v_st = drho * g_face[i] * d_drop^2 / (18.0 * 100.0)
-                        v_st * (1.0 - clamp(xfe[i], 0.0, 0.9))^4.5
+                        v_st = drho * g_face[i] * d_drop^2 / (18.0 * ETA_FLUID_SIL_REF)
+                        v_st *
+                        (1.0 - clamp(xfe[i], 0.0, transport.max_fraction))^transport.hindrance
                     elseif xfe[i] * f_fe_liq > phi_crit
-                        k_perm = 1.0e-11 * ((xfe[i] * f_fe_liq - phi_crit) / 0.10)^3
-                        (RHO_METAL_REF - rho_s) * g_face[i] * k_perm / 1.0e-2
+                        k_perm =
+                            transport.permeability_m2 *
+                            ((xfe[i] * f_fe_liq - phi_crit) / transport.fraction_scale)^transport.exponent
+                        (RHO_METAL_REF - rho_s) * g_face[i] * k_perm /
+                        transport.viscosity_Pa_s
                     else
                         0.0
                     end
@@ -784,7 +830,9 @@ function solve_planetesimal_1d(;
                     vol_avail = V[i] * xf_mob
                     vol_room = V[i - 1] * cap_down
                     dvol = min(
-                        A[i] * v_in * dt_sub * xf_mob, 0.45 * vol_avail, 0.85 * vol_room
+                        A[i] * v_in * dt_sub * xf_mob,
+                        transport.available_share * vol_avail,
+                        transport.room_share * vol_room,
                     )
                     if dvol > 0.0
                         xfe[i] -= dvol / V[i]
@@ -847,7 +895,7 @@ function solve_planetesimal_1d(;
                 k_por
             end
             if sticky_air_dx_m > 0.0
-                delta_air = 1.5 * Float64(sticky_air_dx_m)
+                delta_air = AIR_WIDTH_CELLS * Float64(sticky_air_dx_m)
                 w_air = if rc[i] > rp - delta_air
                     ((rc[i] - (rp - delta_air)) / delta_air)^3
                 else
@@ -945,12 +993,12 @@ function solve_planetesimal_1d(;
 
     dphi_sint = phi0 .- phi
     d_phi40 = if porosity_active
-        _crossing_outer_thickness(rc, phi, rp, 0.40; outer_above=true)
+        _crossing_outer_thickness(rc, phi, rp, SHELL_POROSITY; outer_above=true)
     else
         0.0
     end
     d_unsint = if porosity_active
-        _crossing_outer_thickness(rc, dphi_sint, rp, 1.0e-3; outer_above=false)
+        _crossing_outer_thickness(rc, dphi_sint, rp, UNSINTERED_DPHI; outer_above=false)
     else
         0.0
     end
@@ -959,7 +1007,7 @@ function solve_planetesimal_1d(;
         tm in T_max
     ]
     r_core_m = if coreformation_active
-        rp - _crossing_outer_thickness(rc, xfe, rp, 0.40; outer_above=false)
+        rp - _crossing_outer_thickness(rc, xfe, rp, CORE_METAL_FRACTION; outer_above=false)
     else
         0.0
     end
@@ -1341,8 +1389,12 @@ function _bin_radial_markers(
     c_vals = [T_m[i] for i in eachindex(r_m) if r_m[i] <= r_core_cut]
     T_centre_K = isempty(c_vals) ? (isempty(T_bin) ? NaN : T_bin[1]) : _mean_slice(c_vals)
     T_peak_shell_K = isempty(Tmax_bin) ? T_centre_K : maximum(Tmax_bin)
-    d_phi40 = _crossing_outer_thickness(r_valid, phi_bin, R_p, 0.40; outer_above=true)
-    d_unsint = _crossing_outer_thickness(r_valid, dphi_bin, R_p, 1.0e-3; outer_above=false)
+    d_phi40 = _crossing_outer_thickness(
+        r_valid, phi_bin, R_p, SHELL_POROSITY; outer_above=true
+    )
+    d_unsint = _crossing_outer_thickness(
+        r_valid, dphi_bin, R_p, UNSINTERED_DPHI; outer_above=false
+    )
 
     return (;
         r_bin=r_valid,
@@ -1363,12 +1415,13 @@ function _cold_pressed_profile_1d(R_p::Float64, por_init::Float64; Nr::Int=120)
     dr = R_p / Nr
     rf = [(i - 1) * dr for i in 1:(Nr + 1)]
     rc = [(i - 0.5) * dr for i in 1:Nr]
-    phi = fill(min(por_init, 0.85), Nr)
+    phi = fill(min(por_init, PHI_CAP_REF), Nr)
     for _ in 1:50
         rho_eff = [RHO_SIL_REF * (1.0 - phi[i]) for i in 1:Nr]
         P_c = _hydrostatic_pressure_1d(rf, rc, rho_eff; spherical=false, p_surf=0.0)
         phi_next = [
-            min(por_init, Erebus.phi_cold(max(0.0, P_c[i]) * 1.0e-5), 0.85) for i in 1:Nr
+            min(por_init, Erebus.phi_cold(max(0.0, P_c[i]) * 1.0e-5), PHI_CAP_REF) for
+            i in 1:Nr
         ]
         maximum(abs.(phi_next .- phi)) < 1.0e-12 && (phi=phi_next; break)
         phi = phi_next
@@ -2954,8 +3007,10 @@ function check_suite_record_static(
 
     append!(errs, reference_literal_mismatches())
     meta = raw["metadata"]
-    String(meta["id"]) == SUITE_RECORD_ID ||
+    if String(meta["id"]) != SUITE_RECORD_ID
         push!(errs, "Expected id '$SUITE_RECORD_ID', got '$(meta["id"])'")
+        return false, errs
+    end
     exp_sha = suite_config_sha256()
     String(meta["config_sha256"]) == exp_sha ||
         push!(errs, "Recorded suite SHA-256 $(meta["config_sha256"]) != expected $exp_sha")
@@ -2965,7 +3020,10 @@ function check_suite_record_static(
     exp_ids = suite_metric_ids()
     rec_metrics = raw["metrics"]
     rec_ids = [String(m["id"]) for m in rec_metrics]
-    rec_ids == exp_ids || push!(errs, "Suite metric IDs do not match suite_metric_ids()")
+    if rec_ids != exp_ids
+        push!(errs, "Suite metric IDs do not match suite_metric_ids()")
+        return false, errs
+    end
 
     ref_map = refs === nothing ? expected_suite_references() : refs
     val_map = Dict{String,Float64}()
@@ -2973,9 +3031,12 @@ function check_suite_record_static(
         id = String(m["id"])
         val = Float64(m["value"])
         val_map[id] = val
-        haskey(ref_map, id) || continue
         lim = metric_limit(id)
         PSV.push_limit_errors!(errs, m, lim)
+        if !haskey(ref_map, id)
+            push!(errs, "Missing reference for metric '$id'")
+            continue
+        end
         if !isapprox(Float64(m["reference"]), ref_map[id]; rtol=1.0e-9, atol=1.0e-12)
             push!(
                 errs, "Metric '$id' reference $(m["reference"]) != expected $(ref_map[id])"
@@ -3054,7 +3115,7 @@ function check_suite_record_static(
         # Physical ordering invariants:
         # 1. L3 core radius: Hot (1.0 Myr) > Wet (2.5 Myr = 0) + 0.15.
         val_map["rcore_frac_erebus_l3_hot_nx101"] >
-        val_map["rcore_frac_erebus_l3_wet_nx101"] + 0.15 || push!(
+        val_map["rcore_frac_erebus_l3_wet_nx101"] + CORE_RADIUS_CONTRAST_MIN || push!(
             errs,
             "Hot L3 core radius fraction is not > 0.15 larger than unmelted Wet L3",
         )
@@ -3073,10 +3134,11 @@ function check_suite_record_static(
             push!(errs, "L0 Hot step-halving fails to reduce D-2 peak-temperature lag")
         # 4. Soft-turbulence buffering on Hot05 collapses L2a Stokes offset by > 4x in L2b.
         val_map["dt_plat_i2elvis_l2b_hot05_nx101"] <
-        0.25 * abs(val_map["t_shift_i2elvis_stokes_l2a_hot05_nx101"]) || push!(
-            errs,
-            "L2b Hot05 soft turbulence fails to reduce L2a Stokes temperature offset by > 4x",
-        )
+        TURBULENT_OFFSET_MAX * abs(val_map["t_shift_i2elvis_stokes_l2a_hot05_nx101"]) ||
+            push!(
+                errs,
+                "L2b Hot05 soft turbulence fails to reduce L2a Stokes temperature offset by > 4x",
+            )
     end
 
     return isempty(errs), errs
