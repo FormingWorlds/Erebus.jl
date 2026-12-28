@@ -71,7 +71,7 @@ using Erebus
 end
 
 @testset "Graphite CCO Buffer Inversion Physics" begin
-    # Test CCO buffer across pressures at T = 1300 K (French 1966)
+    # Check the graphite buffer at 1300 K and two gas pressures.
     T = 1300.0
     P_10bar = 1.0e6   # 10 bar in Pa
     P_100bar = 1.0e7  # 100 bar in Pa
@@ -92,10 +92,11 @@ end
     # Pressure dependence guard: higher pressure shifts equilibrium toward CO2, increasing fO2
     @test lfo2_cco_100 > lfo2_cco_10
 
-    # Scale guard: at 1300 K and 10 bar, CCO lies 1.60 log units below IW
+    # At 1300 K, JANAF C-093 and C-095 give log10 K of 9.101 and 15.919.
+    # Their partial pressures sum to 10 bar at log10 fO2 = -16.2441.
     lfo2_iw = Erebus.log10_fo2_of_buffer(:IW, T, P_10bar)
     delta_cco_iw = lfo2_cco_10 - lfo2_iw
-    @test isapprox(delta_cco_iw, -1.60; atol=0.05)
+    @test isapprox(delta_cco_iw, -1.79885; atol=0.05, rtol=0.0)
 
     # Low pressure stability guard: verify no catastrophic cancellation down to 1e-10 Pa
     P_low = 1.0e-10
@@ -604,9 +605,12 @@ end
     lfo2_iw = Erebus.log10_fo2_of_buffer(:IW, T, P_100bar)
     diw_cco_expected = lfo2_cco - lfo2_iw
     @test isapprox(diw_gr, diw_cco_expected; atol=1e-3)
-    @test 0.0 < diw_gr < 0.5
-    # At 1200 K and 1 bar, graphite and its gas lie 2.54 log units below IW
-    @test isapprox(Erebus.local_delta_iw(c_gr, 1200.0, 1.0e5), -2.539; atol=0.005)
+    # The CO and CO2 pressures from JANAF C-093 and C-095 sum to 100 bar just below IW.
+    @test isapprox(diw_gr, -0.03537; atol=0.02, rtol=0.0)
+    # At 1200 K the tables give log10 K of 9.481 and 17.242. Check the fit separately.
+    offset = Erebus.local_delta_iw(c_gr, 1200.0, 1.0e5)
+    @test isapprox(offset, -2.76475; atol=0.05, rtol=0.0)
+    @test isapprox(offset, -2.74721; atol=0.005, rtol=0.0)
 
     # 2. Buffer bypass when graphite buffering is deactivated
     diw_no_gr = Erebus.local_delta_iw(c_gr, T, P_100bar; graphite_buffer_active=false)
@@ -626,19 +630,22 @@ end
     @test diw_low_thresh < diw_high_thresh
     @test isapprox(diw_low_thresh, diw_cco_expected; atol=1e-2)
 
-    # 4. Continuous transition across metal exhaustion: IW -> CCO
-    fe0_sweep = [1.0e-2, 1.0e-3, 5.0e-4, 2.0e-4, 1.0e-4, 5.0e-5, 1.0e-5, 0.0]
-    diw_prev = Erebus.local_delta_iw(
-        Erebus.marker_redox_components(fe0_sweep[1], 1.0, 0.05; n_C_graphite=0.1),
-        T,
-        P_100bar;
-        graphite_buffer_active=true,
-    )
-    for fe0 in fe0_sweep[2:end]
+    # A metal fraction of 0.001 marks the start of the transition from IW to CCO.
+    # Above this point the offset rises as the oxide fraction approaches 0.999.
+    rich = Erebus.marker_redox_components(0.01, 1.0, 0.05; n_C_graphite=0.1)
+    diw_rich = Erebus.local_delta_iw(rich, T, P_100bar)
+    edge = Erebus.marker_redox_components(1.05 / 999, 1.0, 0.05; n_C_graphite=0.1)
+    diw_prev = Erebus.local_delta_iw(edge, T, P_100bar)
+    @test isapprox(diw_prev, 2 * log10(0.999); atol=1.0e-12, rtol=0.0)
+    @test diw_rich < diw_prev < 0.0
+
+    # Below this point the offset falls towards the graphite buffer at 100 bar.
+    fe0_sweep = (1.0e-3, 5.0e-4, 2.0e-4, 1.0e-4, 5.0e-5, 1.0e-5, 0.0)
+    for fe0 in fe0_sweep
         c_step = Erebus.marker_redox_components(fe0, 1.0, 0.05; n_C_graphite=0.1)
         diw_curr = Erebus.local_delta_iw(c_step, T, P_100bar; graphite_buffer_active=true)
-        @test diw_curr >= diw_prev - 1e-6
-        @test abs(diw_curr - diw_prev) < 0.6
+        @test diw_cco_expected - 1.0e-6 <= diw_curr <= diw_prev + 1.0e-6
+        @test abs(diw_curr - diw_prev) < 0.5 * abs(diw_cco_expected)
         diw_prev = diw_curr
     end
     @test isapprox(diw_prev, diw_cco_expected; atol=1e-3)
