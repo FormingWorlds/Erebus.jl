@@ -48,7 +48,7 @@ julia --project=. launch.jl configs/default.toml --show_timer
 
 When you resume execution from a checkpoint with `--restart`, Erebus compares the current configuration against the configuration saved in the checkpoint.
 These differences are allowed:
-- all `[output]` settings except `output.track_water_rock_ratio`;
+- all `[output]` settings except `output.track_water_rock_ratio` and `output.track_hydration_temperature`;
 - the time settings `time.n_steps`, `time.endtime`, `time.start_step` and `time.dxymax_air`;
 - `solver.seed` and the plastic loop settings `solver.anderson_depth`, `solver.plastic_stall_passes` and `solver.joint_spread_starts`;
 - the linear solver settings `solver.direct_solver`, `solver.pardiso_nthreads` and `solver.pardiso_max_refine`, and all settings of the `[solver]` section with a name that starts with `stokes_skip`.
