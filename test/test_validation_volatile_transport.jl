@@ -342,6 +342,35 @@ const VT_SUITE_RECORD = DEFAULT_VOLATILE_TRANSPORT_SUITE_RECORD
         )
     end
 
+    @testset "The carbon order and the suite digest are independent checks" begin
+        mktempdir() do dir
+            raw = TOML.parsefile(VT_SUITE_RECORD)
+            raw["metadata"]["config_sha256"] = repeat("0", 64)
+            id = "mo_f_core_C_tf0p27"
+            carbon = only(filter(m -> m["id"] == id, raw["metrics"]))
+            path = joinpath(dir, "carbon.toml")
+            for changed in (false, true)
+                changed && (carbon["value"] = 0.56)
+                open(io -> TOML.print(io, raw), path, "w")
+                ok, errs = VTV.check_suite_record_static(path; check_doc_sync=false)
+                @test !ok
+                @test any(contains("Recorded suite SHA-256"), errs)
+                @test any(contains("the order of the 1-D model"), errs) == changed
+            end
+        end
+    end
+
+    @testset "A missing carbon reference prevents the order comparison" begin
+        refs = Dict(id => VTV.suite_reference_value(id) for id in VTV.suite_metric_ids())
+        delete!(refs, "mo_f_core_C_tf0p27")
+        ok, errs = VTV.check_suite_record_static(
+            VT_SUITE_RECORD; refs, check_doc_sync=false
+        )
+        @test !ok
+        @test any(contains("Missing 1-D reference for 'mo_f_core_C_tf0p27'"), errs)
+        @test !any(contains("the order of the 1-D model"), errs)
+    end
+
     @testset "Case 4: Live Nx = 65 CI record, static suite record, exporter CLI, and asset catalog" begin
         bench = VTV.evaluate_volatile_transport_benchmark()
         ok_rep, errs_rep = VTV.check_validation_reproducibility(bench, VT_RECORD)
