@@ -313,6 +313,20 @@ end
         @test box.state.dt < 1.0e3 * PH_BOX.YEAR_S
     end
 
+    @testset "A pass that misses heat of the pores needs another pass" begin
+        box = PH_BOX.start_box(ph_config(); temperature=(x, y) -> 300.0)
+        (; state, coords, cfg, ws) = box
+        PH_BOX.take_step!(box; source=0.0)
+        g = state.grids
+        # Water at 400 K stores more heat per kelvin than at 300 K, by 2 %
+        for (warming, enough) in ((1.0e-3, true), (100.0, false))
+            g.HR .= warming .* g.RHOCP ./ state.dt
+            pass = Erebus.solve_thermal_energy!(state, coords, cfg, ws; titer=1)
+            @test pass.thermochemical_converged == enough
+            @test isapprox(pass.maxDTcurrent, warming; rtol=0.02)
+        end
+    end
+
     @testset "The boxes count the heat of fusion of brine" begin
         cfg = ph_config(; salt=0.2)
         brine_melt = Erebus.pore_filling(cfg).T_melt
