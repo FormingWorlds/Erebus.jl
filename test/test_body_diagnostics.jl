@@ -635,6 +635,7 @@ end
     a = bd_state(
         bd_config(;
             reaction=false,
+            surface_temperature=:sticky_air,
             sections=(; volatiles=(; active=true), atmosphere=(; active=true)),
         ),
     )

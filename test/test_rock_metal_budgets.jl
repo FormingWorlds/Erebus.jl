@@ -126,7 +126,9 @@ end
         materials=RMV.with_fields(
             cfg.materials; XWsolidm_init=Erebus.SVector(0.0, 0.8, 0.0)
         ),
-        thermodynamics=RMV.with_fields(cfg.thermodynamics; surface_radiation=true),
+        thermodynamics=RMV.with_fields(
+            cfg.thermodynamics; surface_radiation=true, surface_temperature=:sticky_air
+        ),
     )
     (; state, coords) = RMV.body_state(cfg)
     (; grids, accumulators) = state
