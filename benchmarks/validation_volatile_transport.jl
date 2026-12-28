@@ -4688,6 +4688,10 @@ end
 
 Verify `volatile_transport_suite.toml` schema, literal parity, config SHA-256, pinned 1-D
 references, metric acceptance bounds, and monotonic sweep ordering invariants.
+
+When supplied, `refs` must include a reference for every expected metric.
+The validator reports each missing reference by name.
+Only the carbon order check needs references, one for each formation time.
 """
 function check_suite_record_static(
     record_path::String;
@@ -4742,7 +4746,7 @@ function check_suite_record_static(
     for id in missing_refs
         push!(errs, "Missing 1-D reference for '$id'")
     end
-    if rec_ids == exp_ids && isempty(missing_refs)
+    if rec_ids == exp_ids
         mo_h = [
             val_map["mo_f_retained_H_tf$(s)"] for
             s in ("0p20", "0p27", "0p35", "0p42", "2p50")
@@ -4751,11 +4755,14 @@ function check_suite_record_static(
             push!(errs, "Magma-ocean retained H is not strictly increasing with t_form")
         # The steps of each body also move carbon, so the order is that of the 1-D model
         mo_c = ["mo_f_core_C_tf$(s)" for s in ("0p20", "0p27", "0p35", "0p42", "2p50")]
-        sign.(diff([val_map[id] for id in mo_c])) == sign.(diff([ref_map[id] for id in mo_c])) ||
-            push!(
+        if all(id -> haskey(ref_map, id), mo_c)
+            observed = [val_map[id] for id in mo_c]
+            expected = [ref_map[id] for id in mo_c]
+            sign.(diff(observed)) == sign.(diff(expected)) || push!(
                 errs,
                 "Magma-ocean core C does not follow the order of the 1-D model in t_form",
             )
+        end
         hy_w = [
             val_map["hyd_f_bound_H2O_tf$(s)"] for
             s in ("1p10", "1p35", "1p65", "2p10", "3p00")
