@@ -255,6 +255,179 @@ end
     @test isapprox(iron_sulfide_liquidus(w_FeS), 1463.0; rtol=1.0e-12)
 end
 
+"""
+Volume of FeS and of iron in each marker, and mass of the metal, for the metal volumes `v`.
+"""
+function mix_metal_parts(metal, v)
+    w_S = metal.Xfe_S_m .* 1.0e-6
+    fes = w_S .* (MIX_FE + MIX_S) ./ MIX_S
+    mass = v ./ ((1.0 .- fes) ./ MIX_RHO_FE .+ fes ./ MIX_RHO_FES)
+    sulfide = mass .* fes ./ MIX_RHO_FES
+    return (; sulfide, iron=v .- sulfide, mass)
+end
+
+"""
+Let the metal of the body `s` flow for `dt` [s] and sum its parts per grid cell.
+
+The weight of a marker is the length of its ring.
+"""
+function mix_flow!(s, dt; workspace=nothing)
+    core, metal = s.state.markers.core, s.state.markers.groups.metal
+    geo, co = s.cfg.geometry, s.coords
+    r = hypot.(core.xm .- geo.xcenter, core.ym .- geo.ycenter)
+    body = (core.tm .< 3) .& (r .<= geo.rplanet)
+    j = clamp.(floor.(Int, core.xm ./ co.dx) .+ 1, 1, co.Nx)
+    i = clamp.(floor.(Int, core.ym ./ co.dy) .+ 1, 1, co.Ny)
+    function cells()
+        v = ifelse.(body, metal.Xfe_bulk .* 2.0 .* r, 0.0)
+        held = mix_metal_parts(metal, v)
+        parts = (;
+            metal=v,
+            held.sulfide,
+            held.iron,
+            H=held.mass .* metal.Xfe_H_m,
+            C=held.mass .* metal.Xfe_C_m,
+            N=held.mass .* metal.Xfe_N_m,
+        )
+        return map(parts) do values
+            grid = zeros(co.Ny, co.Nx)
+            foreach(m -> (grid[i[m], j[m]] += values[m]), eachindex(values))
+            grid
+        end
+    end
+    before = cells()
+    result = Erebus.apply_metal_segregation!(
+        core.xm,
+        core.ym,
+        core.tm,
+        core.tkm,
+        core.phim,
+        metal.Xfe_bulk,
+        metal.Xfem,
+        length(core.tm),
+        dt,
+        s.cfg.coreformation;
+        coords=co,
+        geo.xcenter,
+        geo.ycenter,
+        geo.rplanet,
+        rho_silicate=MIX_RHO_SIL,
+        rock_mix_active=true,
+        metal.Xfe_H_m,
+        metal.Xfe_C_m,
+        metal.Xfe_N_m,
+        metal.Xfe_S_m,
+        workspace,
+    )
+    return (; before, after=cells(), result, r, body)
+end
+
+@testset "F6: the melt takes the sulfur of the melt along, $(mix.iron) + $(mix.sulfide) wt%" for mix in
+                                                                                                 ROCK_MIXES[2:3]
+    T = 1330.0
+    s = RMV.body_state(mix_body_config(mix; flow=true, phi0=0.05, T0=T))
+    metal = s.state.markers.groups.metal
+    rock_S = metal.Xfe_S_m[findfirst(<(3), s.state.markers.core.tm)] * 1.0e-6
+    ws = Erebus.MetalSegregationWorkspace(s.coords.Ny, s.coords.Nx)
+    flow = mix_flow!(s, 3.0e10; workspace=ws)
+    moved = flow.after.metal .- flow.before.metal
+    # A fair test needs metal that moves
+    @test flow.result.n_subcycles > 0
+    @test sum(abs, moved) > 0.02 * sum(flow.before.metal)
+    # At 1 temperature all melt has 1 composition, that of the liquidus
+    melt_S = iron_sulfide_melt(T, rock_S).w_S
+    sulfide_in_metal(w_S) =
+        mix_metal_parts((; Xfe_S_m=[w_S * 1.0e6]), [1.0]).sulfide[1]
+    gained = flow.after.sulfide .- flow.before.sulfide
+    @test isapprox(gained, sulfide_in_metal(melt_S) .* moved; rtol=1.0e-9)
+    # With the sulfur of the whole metal the flow would take much less FeS along
+    @test sulfide_in_metal(rock_S) < 0.9 * sulfide_in_metal(melt_S)
+    # The weight of the melt drives the flow, so its density holds the sulfur of the melt
+    centre = CartesianIndex((s.coords.Ny + 1) ÷ 2, (s.coords.Nx + 1) ÷ 2)
+    rho_melt = compute_liquid_metal_density(melt_S; T, law=:sanloup2000)
+    @test isapprox(ws.drho_cell[centre], rho_melt - MIX_RHO_SIL; rtol=1.0e-9)
+end
+
+@testset "F6: the body keeps its iron, FeS, H, C and N while the metal flows" begin
+    mixes = (ROCK_MIXES..., (; iron=20.0, sulfide=0.0))
+    s = RMV.body_state(mix_body_config(ROCK_MIXES[3]; flow=true, phi0=0.05, T0=1300.0))
+    core, metal = s.state.markers.core, s.state.markers.groups.metal
+    # Rock with another mix, temperature and trace elements in each marker
+    for m in findall(<(3), core.tm)
+        mix = mixes[mod(5m, 5) == 0 ? mod(m ÷ 5, 5) + 1 : 3]
+        w_metal = mix.iron + mix.sulfide
+        metal.Xfe_bulk[m] = mix_solid_by_hand(mix).share
+        metal.Xfe_S_m[m] = 1.0e6 * mix.sulfide * MIX_S / (MIX_FE + MIX_S) / w_metal
+        core.tkm[m] = 1240.0 + 40.0 * mod(3m, 13)
+        metal.Xfe_H_m[m], metal.Xfe_C_m[m], metal.Xfe_N_m[m] = mod(m, 7), 10.0 * mod(m, 11), 1.0
+    end
+    flow = mix_flow!(s, 1.0e11)
+    @test sum(abs, flow.after.metal .- flow.before.metal) > 0.02 * sum(flow.before.metal)
+    for name in keys(flow.before)
+        @test isapprox(sum(flow.after[name]), sum(flow.before[name]); rtol=1.0e-12)
+    end
+    rock = metal.Xfe_bulk .> 0.0
+    @test all(0.0 .<= metal.Xfe_S_m[rock] .<= 1.0e6 * MIX_S / (MIX_FE + MIX_S) * (1.0 + 1.0e-12))
+    # The molten part belongs to the metal that each marker holds after the flow
+    for m in findall(rock)[1:97:end]
+        w_S = metal.Xfe_S_m[m] * 1.0e-6
+        melt = iron_sulfide_melt(core.tkm[m], w_S)
+        molten = metal.Xfe_bulk[m] * melt.F * metal_phase_density(w_S) /
+                 metal_phase_density(melt.w_S)
+        @test isapprox(metal.Xfem[m], molten; rtol=1.0e-9, atol=1.0e-12)
+    end
+end
+
+@testset "F6: metal without melt stays as it is" begin
+    # Iron without sulfur is solid at 1600 K, where the default metal holds 63 % melt
+    iron = (; iron=20.0, sulfide=0.0, FeO=5.0)
+    s = RMV.body_state(mix_body_config(iron; flow=true, phi0=0.05, T0=1600.0))
+    flow = mix_flow!(s, 1.0e11)
+    @test iszero(flow.result.n_subcycles)
+    @test isequal(flow.after, flow.before)
+    # A warm half of the body leaves the metal of the cold half untouched
+    s = RMV.body_state(mix_body_config(ROCK_MIXES[3]; flow=true, phi0=0.05, T0=1200.0))
+    core, metal, geo = s.state.markers.core, s.state.markers.groups.metal, s.cfg.geometry
+    core.tkm[core.xm .> geo.xcenter .+ 3.0 * s.coords.dx] .= 1400.0
+    metal.Xfe_S_m .*= 1.0 .+ 0.01 .* mod.(eachindex(core.tm), 5)
+    cold = findall(
+        m -> core.tm[m] < 3 && core.xm[m] < geo.xcenter - 3.0 * s.coords.dx,
+        eachindex(core.tm),
+    )
+    share, sulfur = metal.Xfe_bulk[cold], metal.Xfe_S_m[cold]
+    flow = mix_flow!(s, 1.0e11)
+    @test flow.result.n_subcycles > 0
+    @test isapprox(metal.Xfe_bulk[cold], share; rtol=1.0e-12)
+    @test isapprox(metal.Xfe_S_m[cold], sulfur; rtol=1.0e-12)
+end
+
+@testset "F6: a run keeps its iron and FeS, and the core takes the sulfur, sphere $sphere" for sphere in
+                                                                                               (
+    true, false
+)
+    # At 1350 K the melt fills 6.6 % of the rock, more than the 5 % at which it starts to flow
+    cfg = mix_body_config(ROCK_MIXES[3]; flow=true, phi0=0.05, T0=1350.0)
+    cfg = RMV.with_fields(
+        cfg; geometry=RMV.with_fields(cfg.geometry; spherical_metric=sphere, spherical_flow=sphere)
+    )
+    s = RMV.body_state(cfg)
+    core, metal = s.state.markers.core, s.state.markers.groups.metal
+    before = map(sum, mix_metal_parts(metal, core.v_metal_m))
+    v0 = copy(core.v_metal_m)
+    rock_S = maximum(metal.Xfe_S_m)
+    foreach(_ -> RMV.body_step!(s, 1000.0 * RMV.YEAR_S), 1:3)
+    after = map(sum, mix_metal_parts(metal, core.v_metal_m))
+    @test sum(abs, core.v_metal_m .- v0) > 0.02 * sum(v0)
+    @test isapprox(after.sulfide, before.sulfide; rtol=1.0e-10)
+    @test isapprox(after.iron, before.iron; rtol=1.0e-10)
+    r = hypot.(core.xm .- cfg.geometry.xcenter, core.ym .- cfg.geometry.ycenter)
+    inner = findall((core.tm .< 3) .& (r .< 0.3 * cfg.geometry.rplanet))
+    outer = findall((core.tm .< 3) .& (r .> 0.7 * cfg.geometry.rplanet))
+    mean_S(set) = sum(metal.Xfe_S_m[set]) / length(set)
+    @test mean_S(inner) > 1.001 * rock_S
+    @test mean_S(outer) < 0.999 * rock_S
+end
+
 @testset "F5: a metal share by volume gives the rock with a eutectic metal" begin
     cfg = RMV.metal_body_config(;
         x=0.2, flow=true, X0=0.0, phi0=0.05, T0=1235.0, heating=true
