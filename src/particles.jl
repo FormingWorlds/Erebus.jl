@@ -1775,6 +1775,9 @@ $(SIGNATURES)
 # Returns
 
     - nothing
+
+# Throws
+- `ArgumentError`: if `rock_mix_active` is true and `Xfe_S_m` is absent.
 """
 function compute_marker_properties!(
     m,
@@ -1893,6 +1896,9 @@ function compute_marker_properties!(
     phimax_val::Real=phimax,
     phi_dry=nothing,
 )
+    rock_mix_active &&
+        Xfe_S_m === nothing &&
+        throw(ArgumentError("A mix of iron and FeS needs the sulfur of the metal (Xfe_S_m)"))
     if tm[m] < 3
         # rocks
         XDˢm₀ = 1.0 - XWˢm₀[m]

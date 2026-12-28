@@ -1259,6 +1259,9 @@ $(SIGNATURES)
   - `M_total_N_met`: Total metal-hosted N mass across planet [kg]
   - `M_total_S_met`: Total metal-hosted S mass across planet [kg]
   - `V_core_total`: Total 3D volume of markers satisfying `Xfe_bulk >= phi_core_threshold` [m^3]
+
+# Throws
+- `ArgumentError`: if `rock_mix_active` is true and `Xfe_S_m` is absent.
 """
 function compute_core_volatile_budgets(
     xm::AbstractVector{Float64},
@@ -1283,6 +1286,9 @@ function compute_core_volatile_budgets(
     rock_share_m::Union{Nothing,Vector{Float64}}=nothing,
     rock_mix_active::Bool=false,
 )
+    rock_mix_active &&
+        Xfe_S_m === nothing &&
+        throw(ArgumentError("A mix of iron and FeS needs the sulfur of the metal (Xfe_S_m)"))
     marknum >= 0 || throw(ArgumentError("marknum must be non-negative, got $marknum"))
     length(xm) >= marknum || throw(DimensionMismatch("length(xm) must be >= marknum"))
     length(ym) >= marknum || throw(DimensionMismatch("length(ym) must be >= marknum"))
@@ -1778,6 +1784,9 @@ Keyword Arguments
 Returns
 -------
 - Named tuple containing integrated regional masses [kg] and diagnostic meteorite classification.
+
+# Throws
+- `ArgumentError`: if `rock_mix_active` is true and `Xfe_S_m` is absent.
 """
 function compute_regional_mineral_modes(
     xm,
@@ -1801,6 +1810,9 @@ function compute_regional_mineral_modes(
     rock_mix_active::Bool=false,
     dT_metal::Real=50.0,
 )
+    rock_mix_active &&
+        Xfe_S_m === nothing &&
+        throw(ArgumentError("A mix of iron and FeS needs the sulfur of the metal (Xfe_S_m)"))
     M_total_metal = 0.0
     M_total_troilite = 0.0
     M_total_schreibersite = 0.0
