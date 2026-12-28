@@ -111,8 +111,9 @@ and the overlying atmosphere:
 - `ch4_law`: CH4 solubility formulation (default: `:ardia2013`).
 - `co2_law`: CO2 solubility formulation (default: `:dixon1995`).
 - `sulfide_law`: Sulfide solubility formulation (default: `:boulliung2023`).
-- `nitrogen_henry`: Physical N2 Henry coefficient [ppm / bar] (default: 0.40).
-- `nitrogen_nitride`: Chemical nitride capacity [wt% / bar^0.5] (default: 1.0e-3).
+- `nitrogen_law`: Nitrogen solubility law, `:dasgupta2022` or `:libourel2003` (default: `:dasgupta2022`). Only `:libourel2003` uses the next 2 coefficients.
+- `nitrogen_henry`: Physical N2 Henry coefficient [ppm / bar] (default: 0.0603).
+- `nitrogen_nitride`: Chemical nitride capacity [wt% / bar^0.5] (default: 6.65e-7).
 - `graphite_saturation`: Whether to cap carbon fugacities at graphite saturation (default: true).
 - `max_newton_iter`: Maximum Newton iterations before Picard fallback (default: 100).
 - `max_picard_iter`: Maximum Picard iterations before throwing ConvergenceError (default: 500).
@@ -160,9 +161,9 @@ function solve_magma_ocean_volatile_partitioning(
     ch4_law::Symbol=:ardia2013,
     co2_law::Symbol=:dixon1995,
     sulfide_law::Symbol=:boulliung2023,
-    nitrogen_law::Symbol=:libourel2003,
-    nitrogen_henry::Real=0.40,
-    nitrogen_nitride::Real=1.0e-3,
+    nitrogen_law::Symbol=:dasgupta2022,
+    nitrogen_henry::Real=0.0603,
+    nitrogen_nitride::Real=6.65e-7,
     graphite_saturation::Bool=true,
     max_newton_iter::Int=100,
     max_picard_iter::Int=500,
@@ -285,13 +286,16 @@ function solve_magma_ocean_volatile_partitioning(
     col_coeff = (4.0 * π * (Rp^2)) / grav
     log10_fO2 = compute_iron_wustite_fO2(T; delta_IW=dIW)
 
-    logK_H2O = LOGK_H2O[1] / T + LOGK_H2O[2]
+    logK_H2O = log10_gas_constant(:H2O, T)
     r_H = 10.0^clamp(logK_H2O + 0.5 * log10_fO2, -100.0, 100.0)
 
-    logK_CO2 = 14800.0 / T - 4.58
+    logK_CO2 = log10_gas_constant(:CO2, T)
     r_CO2 = 10.0^clamp(logK_CO2 + 0.5 * log10_fO2, -100.0, 100.0)
 
-    logK_SO2 = 18800.0 / T - 3.80
+    logK_CH4 = log10_gas_constant(:CH4, T)
+    logK_NH3 = log10_gas_constant(:NH3, T)
+    logK_H2S = log10_gas_constant(:H2S, T)
+    logK_SO2 = log10_gas_constant(:SO2, T)
     r_SO2 = 10.0^clamp(logK_SO2 + log10_fO2, -100.0, 100.0)
 
     gr = compute_graphite_saturation_fugacity(T, log10_fO2)
@@ -325,11 +329,7 @@ function solve_magma_ocean_volatile_partitioning(
         if p_H2 > 0.0 && p_CO > 0.0
             l_pH2 = log10(max(p_H2_bar, 1.0e-30))
             r_CH4 =
-                10.0^clamp(
-                    11500.0 / T - 12.0 + 2.0 * l_pH2 - log10(max(r_H, 1.0e-30)),
-                    -100.0,
-                    100.0,
-                )
+                10.0^clamp(logK_CH4 + 2.0 * l_pH2 - log10(max(r_H, 1.0e-30)), -100.0, 100.0)
             p_CH4 = r_CH4 * p_CO
         end
 
@@ -337,7 +337,7 @@ function solve_magma_ocean_volatile_partitioning(
         p_NH3 = 0.0
         if p_H2 > 0.0 && p_N2 > 0.0
             l_pH2 = log10(max(p_H2_bar, 1.0e-30))
-            r_NH3 = 10.0^clamp(2800.0 / T - 5.80 + 1.5 * l_pH2, -100.0, 100.0)
+            r_NH3 = 10.0^clamp(logK_NH3 + 1.5 * l_pH2, -100.0, 100.0)
             p_NH3 = r_NH3 * sqrt(max(p_N2_bar, 0.0)) * 1.0e5
         end
 
@@ -349,7 +349,7 @@ function solve_magma_ocean_volatile_partitioning(
             p_S2 = (sqrt_pS2_bar^2) * 1.0e5
             if p_H2 > 0.0
                 l_pH2 = log10(max(p_H2_bar, 1.0e-30))
-                r_H2S = 10.0^clamp(4800.0 / T - 2.50 + l_pH2, -100.0, 100.0)
+                r_H2S = 10.0^clamp(logK_H2S + l_pH2, -100.0, 100.0)
                 p_H2S = r_H2S * sqrt_pS2_bar * 1.0e5
             end
         end

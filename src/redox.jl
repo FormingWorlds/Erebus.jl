@@ -10,25 +10,21 @@ Calculates coefficients (A, B, C) for the linear oxygen fugacity buffer equation
 with temperature T in Kelvin and pressure P_bar in bar.
 
 # Arguments
-- `buffer`: Buffer symbol (`:IW`, `:IW_Frost`, `:QFM`, `:NNO`, `:MH`, `:WM`, `:QIF`)
+- `buffer`: Buffer symbol (`:IW_Frost`, `:QFM`, `:NNO`, `:MH`, `:WM`, `:QIF`)
 
 # Returns
 - `Tuple{Float64, Float64, Float64}`: Coefficients `(A, B, C)`
 
 # Notes
-`:IW` uses the O'Neill (1988) / Campbell et al. (2009) calibration (-28164/T + 6.541)
-to maintain exact identity with legacy `compute_iron_wustite_fO2`.
+`:IW` is not linear in 1/T and is not in this list: see `compute_iron_wustite_fO2`.
 `:IW_Frost` uses the Frost (1991) Table 1 calibration (-27489/T + 6.702 + 0.055*(P-1)/T).
 
 # References
 - Frost, B. R. (1991), "Introduction to oxygen fugacity and its petrologic importance",
   Reviews in Mineralogy, 25, 1-9. DOI: 10.1515/9781501508684-004
-- Campbell, A. J. et al. (2009), EPSL, 286, 556-564. DOI: 10.1016/j.epsl.2009.07.022
 """
 @inline function _buffer_coeffs(buffer::Symbol)::Tuple{Float64,Float64,Float64}
-    if buffer === :IW
-        return (-28164.0, 6.541, 0.0)
-    elseif buffer === :IW_Frost
+    if buffer === :IW_Frost
         return (-27489.0, 6.702, 0.055)
     elseif buffer === :QFM
         return (-25096.3, 8.735, 0.110)
@@ -51,7 +47,8 @@ Compute absolute log10(fO2 [bar]) of a named redox buffer at specified (T, P).
 $(SIGNATURES)
 
 Supports solid-oxide buffers (:IW, :IW_Frost, :QFM, :NNO, :MH, :WM, :QIF) and the
-graphite-CO-CO2 (:CCO) buffer via exact fugacity inversion.
+graphite-CO-CO2 (:CCO) buffer via exact fugacity inversion. `:IW` is the law `sastre27` of
+`compute_iron_wustite_fO2` at 1 bar, which has no pressure term.
 
 # Arguments
 - `buffer`: Redox buffer symbol (:IW, :IW_Frost, :QFM, :NNO, :MH, :WM, :QIF, :CCO)
@@ -66,7 +63,7 @@ graphite-CO-CO2 (:CCO) buffer via exact fugacity inversion.
 - `ArgumentError`: If buffer symbol is not recognized
 
 # References
-- French, B. M. (1966), Science, 153, 733-740. DOI: 10.1126/science.153.3737.733
+- NIST-JANAF Thermochemical Tables, C-093 and C-095 (graphite buffer).
 - Frost, B. R. (1991), Rev. Mineral., 25, 1-9. DOI: 10.1515/9781501508684-004
 """
 function log10_fo2_of_buffer(buffer::Symbol, T_K::Real, P_Pa::Real)::Float64
@@ -90,16 +87,17 @@ function log10_fo2_of_buffer(buffer::Symbol, T_K::Real, P_Pa::Real)::Float64
             throw(DomainError(P, "Pressure must be > 0 for CCO graphite equilibrium"))
         end
         # Invert C + 0.5 O2 <=> CO and C + O2 <=> CO2 equilibrium where P_bar = f_CO + f_CO2
-        log_k_co = 5785.0 / T + 4.545
-        log_k_co2 = 20590.0 / T - 0.043
-        K_co = 10.0^log_k_co
-        K_co2 = 10.0^log_k_co2
+        cap = compute_graphite_saturation_fugacity(T, 0.0)
+        K_co = cap.f_CO_max_bar
+        K_co2 = cap.f_CO2_max_bar
 
         # Numerically stable quadratic root avoiding cancellation when 4*K_co2*P_bar << K_co^2
         # x = 2*P_bar / (K_co + sqrt(K_co^2 + 4*K_co2*P_bar))
         discriminant = K_co^2 + 4.0 * K_co2 * P_bar
         x = 2.0 * P_bar / (K_co + sqrt(discriminant))
         return 2.0 * log10(x)
+    elseif buffer === :IW
+        return compute_iron_wustite_fO2(T)
     else
         A, B, C = _buffer_coeffs(buffer)
         P_bar = P * 1.0e-5
@@ -948,7 +946,7 @@ function local_delta_iw(
 
     if c.n_H2 > 1.0e-12 && c.n_H2O > 1.0e-12
         lfo2_iw = log10_fo2_of_buffer(:IW, T, P)
-        log_k = LOGK_H2O[1] / T + LOGK_H2O[2]
+        log_k = log10_gas_constant(:H2O, T)
         lfo2_gas = 2.0 * (log10(c.n_H2O / c.n_H2) - log_k)
         return clamp(lfo2_gas - lfo2_iw, d_min, d_max)
     end

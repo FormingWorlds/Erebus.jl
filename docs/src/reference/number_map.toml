@@ -32,8 +32,28 @@ test_name = "test_dehydration_darcy_coupling.jl"
 
 [[entry]]
 page = "explanations/degassing_and_venting.md"
-number = "12760.0"
-test_name = "test_volatile_solubility_hcns.jl"
+number = "700"
+test_name = "test_constants.jl"
+
+[[entry]]
+page = "explanations/degassing_and_venting.md"
+number = "1000"
+test_name = "test_constants.jl"
+
+[[entry]]
+page = "explanations/degassing_and_venting.md"
+number = "1400"
+test_name = "test_constants.jl"
+
+[[entry]]
+page = "explanations/degassing_and_venting.md"
+number = "2000"
+test_name = "test_constants.jl"
+
+[[entry]]
+page = "explanations/degassing_and_venting.md"
+number = "0.05"
+test_name = "test_constants.jl"
 
 [[entry]]
 page = "explanations/hydration_and_hydrothermal.md"
@@ -2842,7 +2862,12 @@ test_name = "test_redox.jl"
 
 [[entry]]
 page = "explanations/redox_partitioning_mineralogy.md"
-number = "0.643"
+number = "0.03"
+test_name = "test_volatile_solubility.jl"
+
+[[entry]]
+page = "explanations/redox_partitioning_mineralogy.md"
+number = "0.01"
 test_name = "test_redox.jl"
 
 [[entry]]
@@ -3604,3 +3629,8 @@ test_name = "test_time_step_comparison.jl"
 page = "validation/yield_fracture_solve.md"
 number = "0.59"
 test_name = "test_time_step_comparison.jl"
+
+[[entry]]
+page = "explanations/redox_partitioning_mineralogy.md"
+number = "1802"
+test_name = "test_redox.jl"

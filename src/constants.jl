@@ -299,11 +299,46 @@ const crk4 = SVector{3,Float64}([0.5, 0.5, 1.0])
 # const seed = 42
 
 """
-Equilibrium constant parameters (a, b) for water formation:
-    H2 + 0.5 O2 <=> H2O, log10 K = a / T + b
-Source: Holloway (1987), Frost (1991) Table 1.
+    log10_gas_constant(product, T)
+
+Return the base 10 logarithm of the gas equilibrium constant at 1 bar standard pressure.
+The fits use NIST-JANAF tables H-064, C-067, C-093, C-095, O-034, H-080, H-083
+and S-012 from 300 to 2400 K. Outside this interval each fit uses the nearest endpoint.
+Both sulfur reactions use molecular sulfur gas as the reference.
+
+# Arguments
+- `product`: Reaction product (`:H2O`, `:CO2`, `:SO2`, `:CH4`, `:NH3` or `:H2S`).
+- `T`: Gas temperature [K].
+
+# Returns
+- `Float64`: Logarithm of the dimensionless reaction constant.
+
+# Throws
+- `DomainError`: The temperature is nonpositive or nonfinite.
+- `ArgumentError`: The product has no gas reaction.
 """
-const LOGK_H2O = (12760.0, -2.84)
+@inline function log10_gas_constant(product::Symbol, T::Real)
+    t = Float64(T)
+    if !(isfinite(t) && t > 0.0)
+        throw(DomainError(T, "Gas temperature must be positive and finite"))
+    end
+    t = clamp(t, 300.0, 2400.0)
+    x = t / 1000.0
+    if product === :H2O
+        return 12563.6175 / t - 2.5000042 - 0.3504190 * log(x)
+    elseif product === :CO2
+        return 14879.3828 / t - 4.6558772 + 0.1376443 * log(x)
+    elseif product === :SO2
+        return 18900.4354 / t - 3.8150712 + 0.0040938 * log(x)
+    elseif product === :CH4
+        return 10127.6265 / t - 12.4391601 - 2.5803310 * log(x) + 0.9044351 * x
+    elseif product === :NH3
+        return 2411.1774 / t - 5.6311912 - 0.3820360 * log(x)
+    elseif product === :H2S
+        return 4424.0347 / t - 2.2753772 - 0.2339011 * log(x)
+    end
+    throw(ArgumentError("Unknown gas reaction product: $product"))
+end
 
 # Volatile species set in thermodynamic equilibrium surface speciation
 const SPECIATION_SPECIES = Set{Symbol}([

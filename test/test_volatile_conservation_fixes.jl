@@ -80,7 +80,7 @@ using Test
             @test 5.0e11 < res_cr.m_graphite < 1.0e12
         end
 
-        # 4. French (1966) CCO graphite ceiling consistency between solve_chnos_speciation and compute_graphite_saturation_fugacity
+        # Compare the gas ratio with the graphite saturation pressures.
         gs_1500 = Erebus.compute_graphite_saturation_fugacity(1500.0, -12.0)
         dIW_1500 = -12.0 - Erebus.compute_iron_wustite_fO2(1500.0; delta_IW=0.0)
         sp_gr_1500 = Erebus.solve_chnos_speciation(

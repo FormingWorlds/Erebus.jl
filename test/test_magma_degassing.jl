@@ -190,8 +190,8 @@ include("test_helpers.jl")
             ) * 1.0e-6
         m_melt_C_calc = M_melt * w_C
 
-        S_N = Erebus.compute_nitrogen_solubility_melt(
-            sol1.p_i[:N2], 0.0; Kh=0.40, C_nitride=1.0e-3
+        S_N = Erebus.compute_nitrogen_solubility_dasgupta(
+            sol1.p_i[:N2], sol1.P_surf, T_mo, 0.0
         )
         m_melt_N_calc = M_melt * (S_N.total_ppm * 1.0e-6)
 
@@ -270,8 +270,10 @@ include("test_helpers.jl")
             dIW_sat;
             graphite_saturation=true,
         )
-        logK_CO2_sat = 14800.0 / T_mo - 4.58
-        r_CO2_sat = 10.0^clamp(logK_CO2_sat + 0.5 * log10_fO2_sat, -100.0, 100.0)
+        # JANAF C-095 minus C-093 gives the gas oxidation constant at 1800 K.
+        log_q = log10(sol2.p_i[:CO2] / sol2.p_i[:CO]) - log10_fO2_sat / 2
+        @test isapprox(log_q, 3.689; atol=0.05, rtol=0.0)
+        r_CO2_sat = 10.0^(Erebus.log10_gas_constant(:CO2, T_mo) + log10_fO2_sat / 2)
         @test isapprox(sol2.p_i[:CO], sol2.p_i[:CO2] / r_CO2_sat; rtol=1e-12)
         @test isapprox(sol2.p_i[:CO], f_CO_max_Pa; rtol=0.02)
         @test isapprox(sol2.p_i[:CO2], f_CO2_max_Pa; rtol=1e-5)
@@ -788,7 +790,8 @@ include("test_helpers.jl")
         spec = solve_chnos_speciation(P_surf, T_melt, d_IW)
         p_H2O_MPa = spec.p_H2O_Pa * 1.0e-6
         S_H2O = cfg.water_As * sqrt(p_H2O_MPa)
-        S_N = compute_nitrogen_solubility_melt(spec.p_N2_Pa, d_IW).total_ppm
+        S_N =
+            compute_nitrogen_solubility_dasgupta(spec.p_N2_Pa, P_surf, T_melt, d_IW).total_ppm
         S_C = compute_carbon_solubility_melt(P_surf, T_melt, d_IW).total_ppm
         S_S = compute_sulfur_solubility_melt(spec.p_S2_Pa, T_melt, d_IW)
 
@@ -1269,6 +1272,17 @@ include("test_helpers.jl")
         @test isfinite(sol_dasg.M_melt_N)
         @test sol_dasg.M_melt_N != sol_lib.M_melt_N
 
+        # Without a named law, the solver and both configurations take :dasgupta2022
+        sol_default = solve_magma_ocean_volatile_partitioning(
+            M_melt, M_p * 1e-3, 0.0, M_p * 2e-4, 0.0, R_p, g_surf, T_mo, 0.0
+        )
+        @test isapprox(sol_default.M_melt_N, sol_dasg.M_melt_N; rtol=1e-12)
+        @test !isapprox(sol_default.M_melt_N, sol_lib.M_melt_N; rtol=1e-2)
+        by_position = MagmaOceanDegassingConfig(true, :equilibrium, 0.4, 0.9, true, 1.0)
+        @test by_position.nitrogen_law === :dasgupta2022
+        @test MagmaOceanDegassingConfig().nitrogen_law === :dasgupta2022
+        @test VolatilesConfig().nitrogen_law === :dasgupta2022
+
         # Unknown nitrogen law throws ArgumentError
         @test_throws ArgumentError solve_magma_ocean_volatile_partitioning(
             M_melt,
@@ -1382,4 +1396,27 @@ include("test_helpers.jl")
         end
         @test isapprox(C_markers_3d_fin + res_eq.atm.elem.C, C_markers_3d_init; rtol=2.0e-5)
     end
+end
+
+@testset "Gas above a magma ocean at 1800 K" begin
+    r = 50_000.0
+    m = 4π * r^3 * 3300.0 / 3
+    g = Erebus.G_GRAV * m / r^2
+    previous = get_picard_warning_count()
+    sol = solve_magma_ocean_volatile_partitioning(
+        0.8m, 1.0e15, 1.0e14, 1.0e13, 1.0e14, r, g, 1800.0, 0.0; graphite_saturation=false
+    )
+    @test !sol.is_graphite_sat
+    @test sol.warning_counter == previous
+    @test isapprox(sum(values(sol.p_i)), sol.P_surf; rtol=1.0e-12)
+    keys_gas = (:H2, :H2O, :CO, :CO2, :CH4, :N2, :NH3, :H2S, :S2, :SO2)
+    h, w, co, co2, ch4, n, nh3, h2s, s, so2 = map(k -> log10(sol.p_i[k] / 1.0e5), keys_gas)
+    o = compute_iron_wustite_fO2(1800.0)
+    # NIST-JANAF reaction constants at 1800 K and a standard pressure of 1 bar.
+    @test isapprox(w - h - o / 2, 4.269; atol=0.05, rtol=0.0)
+    @test isapprox(co2 - co - o / 2, 3.689; atol=0.05, rtol=0.0)
+    @test isapprox(so2 - s / 2 - o, 6.687; atol=0.05, rtol=0.0)
+    @test isapprox(ch4 + w - co - 3h, -6.691; atol=0.05, rtol=0.0)
+    @test isapprox(nh3 - n / 2 - 1.5h, -4.527; atol=0.05, rtol=0.0)
+    @test isapprox(h2s - s / 2 - h, 0.040; atol=0.05, rtol=0.0)
 end

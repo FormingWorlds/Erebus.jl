@@ -3,7 +3,7 @@
 
 Standalone 0-D algebraic checks, 1-D spherical finite-volume structural reference solvers,
 and 2-D validation harness for multi-element (H, C, N, S, O) volatile partitioning during
-core formation, C-H-O-N-S magma-ocean equilibrium degassing with French (1966) graphite
+core formation, C-H-O-N-S magma-ocean equilibrium degassing with NIST-JANAF graphite
 saturation, sub-solidus serpentine dehydration and Darcy surface venting, and multispecies
 hydrodynamic/Jeans atmospheric escape (Lichtenberg et al. 2019; Grewal et al. 2019a;
 Norris & Wood 2017; Young et al. 2019; Zahnle & Kasting 1986).
@@ -162,8 +162,8 @@ const INIT_CARBON_PPM = 1500.0
 const INIT_NITROGEN_PPM = 80.0
 const INIT_SULFUR_PPM = 2000.0
 const WATER_AS_REF = 0.40
-const KH_N2_REF = 0.40
-const C_NITRIDE_REF = 1.0e-3
+const KH_N2_REF = 0.0603
+const C_NITRIDE_REF = 6.65e-7
 const F_MELT_THRESH_CASE = 0.20
 const DEGAS_DEPTH_FRAC_CASE = 0.50
 
@@ -1331,10 +1331,35 @@ function equilibrate_nernst_cell_1d(
 end
 
 """
+    iw_buffer_1d(T) -> Float64
+
+Iron-wustite buffer at 1 bar, from the coefficients of Hirschmann (2021, Table 1, fcc and
+bcc iron) with their terms in pressure.
+
+# Parameters
+- `T::Real`: Temperature [K].
+
+# Returns
+- `Float64`: log10 of the oxygen fugacity [bar].
+
+# Raises
+- `DomainError`: If `T` is not positive and finite.
+"""
+function iw_buffer_1d(T::Real)::Float64
+    (isfinite(T) && T > 0.0) || throw(DomainError(T, "T must be positive and finite"))
+    P = 1.0e-4  # 1 bar in GPa
+    a = 6.844864 + 1.175691e-1 * P + 1.143873e-3 * P^2
+    b = 5.791364e-4 - 2.891434e-4 * P - 2.737171e-7 * P^2
+    c = -7.971469e-5 + 3.198005e-5 * P + 1.059554e-10 * P^3 + 2.014461e-7 * sqrt(P)
+    d = -2.769002e4 + 5.285977e2 * P - 2.919275 * P^2
+    return a + b * T + c * T * log(T) + d / T
+end
+
+"""
     solve_mo_degassing_1d(M_melt, mH, mC, mN, mS, R_p, g, T_mo, delta_IW; graphite_saturation=true, water_As=WATER_AS_REF, M_tot_O=0.0) -> NamedTuple
 
 Standalone damped Newton-Raphson solver for C-H-O-N-S magma-ocean volatile solubility,
-gas-phase chemical equilibrium across 10 species, and French (1966) graphite saturation.
+gas-phase chemical equilibrium across 10 species, and NIST-JANAF graphite saturation.
 
 # Arguments
 - `M_melt`: Molten silicate mass in the degassing zone [kg] (`>= 0`).
@@ -1343,7 +1368,7 @@ gas-phase chemical equilibrium across 10 species, and French (1966) graphite sat
 - `g`: Surface gravitational acceleration [m/s^2] (`> 0`).
 - `T_mo`: Magma-ocean temperature [K] (`> 0`).
 - `delta_IW`: Oxygen fugacity offset relative to iron-wustite [log10 units].
-- `graphite_saturation`: Whether to cap `P_CO2` at French (1966) CCO saturation (`Bool`).
+- `graphite_saturation`: Whether to cap `P_CO2` at NIST-JANAF CCO saturation (`Bool`).
 - `water_As`: Burnham-Dixon water solubility prefactor [-].
 - `M_tot_O`: Reference initial oxygen inventory [kg] (`>= 0`) for `dO_buffer` accounting.
 
@@ -1406,11 +1431,22 @@ function solve_mo_degassing_1d(
     end
 
     col_coeff = (4.0 * pi * Rp^2) / grav
-    log10_fO2 = 6.541 - 28164.0 / T + dIW
-    r_H = 10.0^clamp(12760.0 / T - 2.84 + 0.5 * log10_fO2, -100.0, 100.0)
-    r_CO2 = 10.0^clamp(14800.0 / T - 4.58 + 0.5 * log10_fO2, -100.0, 100.0)
-    r_SO2 = 10.0^clamp(18800.0 / T - 3.80 + log10_fO2, -100.0, 100.0)
-    f_CO2_max_Pa = (10.0^(20590.0 / T - 0.043 + log10_fO2)) * 1.0e5
+    log10_fO2 = iw_buffer_1d(T) + dIW
+    # Evaluate the NIST-JANAF fits independently of the gas solver.
+    T_fit = clamp(T, 300.0, 2400.0)
+    x = T_fit / 1000.0
+    lnx = log(x)
+    logK_H2O = 12563.6175 / T_fit - 2.5000042 - 0.3504190 * lnx
+    logK_CO2 = 14879.3828 / T_fit - 4.6558772 + 0.1376443 * lnx
+    logK_SO2 = 18900.4354 / T_fit - 3.8150712 + 0.0040938 * lnx
+    logK_CH4 = 10127.6265 / T_fit - 12.4391601 - 2.5803310 * lnx + 0.9044351 * x
+    logK_NH3 = 2411.1774 / T_fit - 5.6311912 - 0.3820360 * lnx
+    logK_H2S = 4424.0347 / T_fit - 2.2753772 - 0.2339011 * lnx
+    r_H = 10.0^clamp(logK_H2O + 0.5 * log10_fO2, -100.0, 100.0)
+    r_CO2 = 10.0^clamp(logK_CO2 + 0.5 * log10_fO2, -100.0, 100.0)
+    r_SO2 = 10.0^clamp(logK_SO2 + log10_fO2, -100.0, 100.0)
+    f_CO2_max_Pa =
+        Erebus.compute_graphite_saturation_fugacity(T, log10_fO2).f_CO2_max_bar * 1.0e5
 
     function _eval_state(u::Vector{Float64})
         p_H2O = mh > 0.0 ? exp(clamp(u[1], -80.0, 60.0)) : 0.0
@@ -1427,11 +1463,7 @@ function solve_mo_degassing_1d(
         if p_H2 > 0.0 && p_CO > 0.0
             l_pH2 = log10(max(p_H2_bar, 1.0e-30))
             r_CH4 =
-                10.0^clamp(
-                    11500.0 / T - 12.0 + 2.0 * l_pH2 - log10(max(r_H, 1.0e-30)),
-                    -100.0,
-                    100.0,
-                )
+                10.0^clamp(logK_CH4 + 2.0 * l_pH2 - log10(max(r_H, 1.0e-30)), -100.0, 100.0)
             p_CH4 = r_CH4 * p_CO
         end
 
@@ -1439,7 +1471,7 @@ function solve_mo_degassing_1d(
         p_NH3 = 0.0
         if p_H2 > 0.0 && p_N2 > 0.0
             l_pH2 = log10(max(p_H2_bar, 1.0e-30))
-            r_NH3 = 10.0^clamp(2800.0 / T - 5.80 + 1.5 * l_pH2, -100.0, 100.0)
+            r_NH3 = 10.0^clamp(logK_NH3 + 1.5 * l_pH2, -100.0, 100.0)
             p_NH3 = r_NH3 * sqrt(max(p_N2_bar, 0.0)) * 1.0e5
         end
 
@@ -1451,7 +1483,7 @@ function solve_mo_degassing_1d(
             p_S2 = (sqrt_pS2_bar^2) * 1.0e5
             if p_H2 > 0.0
                 l_pH2 = log10(max(p_H2_bar, 1.0e-30))
-                r_H2S = 10.0^clamp(4800.0 / T - 2.50 + l_pH2, -100.0, 100.0)
+                r_H2S = 10.0^clamp(logK_H2S + l_pH2, -100.0, 100.0)
                 p_H2S = r_H2S * sqrt_pS2_bar * 1.0e5
             end
         end
@@ -2019,7 +2051,7 @@ end
 """
     evaluate_zero_d_benchmarks() -> NamedTuple
 
-Verify 0-D Nernst batch equilibrium, C-H-O-N-S magma-ocean equilibrium with French (1966)
+Verify 0-D Nernst batch equilibrium, C-H-O-N-S magma-ocean equilibrium with NIST-JANAF
 graphite saturation, analytical Jeans exponential decay, and crossover threshold parity
 directly on `Erebus` routines.
 
@@ -2136,7 +2168,7 @@ function evaluate_zero_d_benchmarks()
     D_C_pt_exact = 10.0^(l_ox_pt - 0.25 * log10(1.0 + 10.0^(-4.0 * (l_red_pt - l_ox_pt))))
     D_C_point_rel_err = abs(D_C_pt_er - D_C_pt_exact) / D_C_pt_exact
 
-    # 2. C-H-O-N-S magma-ocean equilibrium + French (1966) graphite saturation (lunar-embryo gravity)
+    # 2. C-H-O-N-S magma-ocean equilibrium + NIST-JANAF graphite saturation (lunar-embryo gravity)
     M_melt_z = 2.0e22
     mH_z = 1.0e19
     mC_z = 8.0e19
@@ -2168,9 +2200,9 @@ function evaluate_zero_d_benchmarks()
         abs((mo_erebus.M_melt_O + mo_erebus.M_atm_O - mo_erebus.dO_buffer) - 5.0e19) /
         5.0e19,
     )
-    # Non-tautological analytical checks: French (1966) CCO cap and Sieverts sqrt(P_H2O) scaling
-    log10_fO2_z = 6.541 - 28164.0 / 1650.0 - 3.5
-    p_co2_cco_analytic = (10.0^(20590.0 / 1650.0 - 0.043 + log10_fO2_z)) * 1.0e5
+    # Sum of the CO formation and oxidation fits at 1650 K, with unit graphite activity.
+    log10_fO2_z = iw_buffer_1d(1650.0) - 3.5
+    p_co2_cco_analytic = (10.0^(12.546353344359 + log10_fO2_z)) * 1.0e5
     mo_w1 = Erebus.solve_magma_ocean_volatile_partitioning(
         1.0e20, 1.0e19, 0.0, 0.0, 0.0, R_emb, g_z, 1650.0, 4.0
     )
@@ -3900,7 +3932,7 @@ function evaluate_discrimination_controls(; Nx::Int=29, Nx_graphite::Int=41)
         make_volatile_case_config(; Nx=Nx, t_form_yr=tf_ctrl, magma_degassing_active=false);
         ref=:none,
     )
-    # Ultra-reduced closed atmosphere (IW-6.5, high C) triggers French (1966) graphite saturation in 2-D and 1-D
+    # Ultra-reduced closed atmosphere (IW-6.5, high C) triggers NIST-JANAF graphite saturation in 2-D and 1-D
     graphite_kw = (;
         t_form_yr=tf_ctrl,
         delta_IW=-6.5,

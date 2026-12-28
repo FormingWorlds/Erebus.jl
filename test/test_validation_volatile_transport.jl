@@ -131,17 +131,20 @@ const VT_SUITE_RECORD = DEFAULT_VOLATILE_TRANSPORT_SUITE_RECORD
         @test zd.D_S_iw0 > 2.5 * zd.D_S_iwm4
         @test (zd.D_C_lowS / zd.D_C_highS) > 3.0 * (zd.D_N_lowS / zd.D_N_highS)
 
-        # Standalone 1-D C-H-O-N-S magma-ocean equilibrium + French (1966) CCO graphite vs Erebus
+        # Standalone 1-D C-H-O-N-S magma-ocean equilibrium + NIST-JANAF CCO graphite vs Erebus
         @test isapprox(zd.mo_1d.P_surf, zd.mo_erebus.P_surf; rtol=1.0e-6)
         @test isapprox(zd.mo_1d.M_graphite, zd.mo_erebus.M_graphite; rtol=1.0e-6)
-        @test zd.mo_1d.M_graphite > 0.10 * zd.mo_tot_C
+        @test isapprox(zd.mo_1d.M_graphite, 0.550 * zd.mo_tot_C; rtol=1.0e-3)
+        for T_bad in (0.0, NaN, Inf)
+            @test_throws DomainError VTV.iw_buffer_1d(T_bad)
+        end
         @test isapprox(zd.mo_1d.M_atm_H, zd.mo_erebus.M_atm_H; rtol=1.0e-6)
         @test isapprox(zd.mo_1d.M_atm_C, zd.mo_erebus.M_atm_C; rtol=1.0e-6)
         @test isapprox(zd.mo_1d.M_atm_N, zd.mo_erebus.M_atm_N; rtol=1.0e-6)
         @test isapprox(zd.mo_1d.M_atm_S, zd.mo_erebus.M_atm_S; rtol=1.0e-6)
         @test isapprox(zd.mo_1d.dO_buffer, zd.mo_erebus.dO_buffer; rtol=1.0e-6)
         @test zd.mo_elem_closure_rel_err <= 1.0e-11
-        # Analytical French (1966) CCO saturation cap and Sieverts sqrt(P_H2O) water law
+        # Analytical NIST-JANAF CCO saturation cap and Sieverts sqrt(P_H2O) water law
         @test isapprox(zd.mo_erebus.p_i[:CO2], zd.p_co2_cco_analytic; rtol=1.0e-6)
         @test 0.0 <= zd.sieverts_sqrt_err <= 1.0e-5
 

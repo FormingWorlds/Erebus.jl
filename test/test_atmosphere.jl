@@ -1622,13 +1622,17 @@ using Random
         )
         res_h2o = speciate_vented_volatiles(elem_h2o, 1.0e5, 1500.0, -2.0)
         # Expected pH2O / pH2 from reaction Kw(T) * fO2^(1/2)
-        log10_fo2_exp = 6.541 - 28164.0 / 1500.0 - 2.0
+        # log10 fO2 of the buffer at 1500 K, from the code of CALLIOPE
+        log10_fo2_exp = -11.620840572317741 - 2.0
         fo2_exp = 10.0^log10_fo2_exp
-        Kw_exp = 10.0^(12700.0 / 1500.0 - 2.80)
+        Kw_exp = 10.0^Erebus.log10_gas_constant(:H2O, 1500.0)
         expected_ratio = Kw_exp * sqrt(fo2_exp)
         p_H2O_ret = res_h2o.species.H2O / M_H2O
         p_H2_ret = res_h2o.species.H2 / (2.0 * M_H)
         @test isapprox(p_H2O_ret / p_H2_ret, expected_ratio; rtol=1e-6)
+        # NIST-JANAF H-064 gives the formation constant for water at 1500 K.
+        log_q = log10(p_H2O_ret / p_H2_ret) - log10_fo2_exp / 2
+        @test isapprox(log_q, 5.724; atol=0.05, rtol=0.0)
         @test signbit(res_h2o.dO_buffer)
         expected_dO_h2o = (res_h2o.species.H2O / M_H2O) * M_O - elem_h2o.O
         @test isapprox(res_h2o.dO_buffer, expected_dO_h2o; atol=1e-12)

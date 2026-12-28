@@ -574,7 +574,7 @@ function speciate_pyrolysis_carbon_redox!(
     T_safe = max(100.0, T)
     log10_fo2 = compute_iron_wustite_fO2(T_safe; delta_IW=d_IW)
 
-    logK_CO2 = 14800.0 / T_safe - 4.58
+    logK_CO2 = log10_gas_constant(:CO2, T_safe)
     r_CO2 = 10.0^clamp(logK_CO2 + 0.5 * log10_fo2, -50.0, 50.0)
     r_CH4 = if (T_safe < 900.0 && d_IW < 0.0)
         10.0^clamp((900.0 - T_safe) / 200.0 - 0.5 * (d_IW + 1.0), -50.0, 50.0)

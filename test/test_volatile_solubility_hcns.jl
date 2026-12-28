@@ -383,50 +383,99 @@ end
         @test isapprox(morb(f_CO, p_total) * (12.011 / 28.010), 251.0; atol=0.5)
     end
 
-    @testset "Graphite Saturation Ceiling (French 1966 / Holloway 1992)" begin
-        T_1500K = 1500.0
-        log10_fO2_reduced = -15.0
-        log10_fO2_oxidized = -5.0
-
-        gr_red = compute_graphite_saturation_fugacity(T_1500K, log10_fO2_reduced)
-        @test gr_red.f_CO_max_bar > 0.0
-        @test gr_red.f_CO2_max_bar > 0.0
-        # Expected:
-        # log10(f_CO) = 5785 / 1500 + 4.545 + 0.5 * (-15) = 3.85667 + 4.545 - 7.5 = 0.90167
-        # log10(f_CO2) = 20590 / 1500 - 0.043 + (-15) = 13.72667 - 0.043 - 15 = -1.31633
-        @test isapprox(log10(gr_red.f_CO_max_bar), 5785.0 / 1500.0 + 4.545 - 7.5; rtol=1e-5)
-        @test isapprox(
-            log10(gr_red.f_CO2_max_bar), 20590.0 / 1500.0 - 0.043 - 15.0; rtol=1e-5
+    @testset "Graphite saturation pressures" begin
+        # NIST-JANAF C-093 and C-095 give log10 formation constants at 1 bar.
+        rows = (
+            (700.0, 12.948, 29.505),
+            (1000.0, 10.461, 20.679),
+            (1200.0, 9.481, 17.242),
+            (1400.0, 8.774, 14.784),
+            (1500.0, 8.488, 13.800),
+            (1600.0, 8.236, 12.939),
+            (1800.0, 7.813, 11.502),
+            (2000.0, 7.470, 10.351),
         )
-
-        # Under oxidized conditions, CO2 ceiling rises, CO ceiling rises as fO2^0.5
-        gr_ox = compute_graphite_saturation_fugacity(T_1500K, log10_fO2_oxidized)
-        @test gr_ox.f_CO2_max_bar > gr_red.f_CO2_max_bar
-        @test gr_ox.f_CO_max_bar > gr_red.f_CO_max_bar
-
-        # Thermodynamic benchmark reproduction within 0.1 dex (French 1966; Holloway et al. 1992)
-        # At T = 1500 K, log10(fO2) = -10.0 bar:
-        # JANAF / French (1966) / Holloway et al. (1992) log10(K_CO) ≈ 8.4427
-        # log10(f_CO_expected) = log10(K_CO) + 0.5 * log10(fO2) = 8.4427 - 5.0 = 3.4427
-        gr_bench = compute_graphite_saturation_fugacity(1500.0, -10.0)
-        log10_fCO_bench = log10(gr_bench.f_CO_max_bar)
-        @test abs(log10_fCO_bench - 3.4427) < 0.10
-        @test isapprox(log10_fCO_bench, 5785.0 / 1500.0 + 4.545 - 5.0; atol=1e-12)
-
-        # Multi-temperature consistency across 1000 K to 2000 K
-        for T_test in [1000.0, 1200.0, 1400.0, 1600.0, 1800.0, 2000.0]
-            gr_t = compute_graphite_saturation_fugacity(T_test, -10.0)
-            expected_co = 10.0^(5785.0 / T_test + 4.545 - 5.0)
-            expected_co2 = 10.0^(20590.0 / T_test - 0.043 - 10.0)
-            @test isapprox(gr_t.f_CO_max_bar, expected_co; rtol=1e-12)
-            @test isapprox(gr_t.f_CO2_max_bar, expected_co2; rtol=1e-12)
+        @testset "Formation at $T K" for (T, co, co2) in rows
+            low = compute_graphite_saturation_fugacity(T, -15.0)
+            high = compute_graphite_saturation_fugacity(T, -5.0)
+            @test isapprox(log10(low.f_CO_max_bar), co - 7.5; atol=0.05, rtol=0.0)
+            @test isapprox(log10(low.f_CO2_max_bar), co2 - 15.0; atol=0.05, rtol=0.0)
+            @test isapprox(high.f_CO_max_bar / low.f_CO_max_bar, 1.0e5; rtol=1.0e-12)
+            @test isapprox(high.f_CO2_max_bar / low.f_CO2_max_bar, 1.0e10; rtol=1.0e-12)
         end
+        for bad in (0.0, -300.0, NaN, Inf)
+            @test_throws DomainError compute_graphite_saturation_fugacity(bad, -10.0)
+        end
+        @test_throws DomainError compute_graphite_saturation_fugacity(1500.0, NaN)
+        @test_throws DomainError compute_graphite_saturation_fugacity(1500.0, Inf)
+    end
 
-        # Guards
-        @test_throws DomainError compute_graphite_saturation_fugacity(0.0, -10.0)
-        @test_throws DomainError compute_graphite_saturation_fugacity(-300.0, -10.0)
-        @test_throws DomainError compute_graphite_saturation_fugacity(T_1500K, NaN)
-        @test_throws DomainError compute_graphite_saturation_fugacity(T_1500K, Inf)
+    @testset "Graphite pressures outside the fit range" begin
+        for (T, edge) in ((200.0, 300.0), (2500.0, 2400.0))
+            cap = compute_graphite_saturation_fugacity(T, -10.0)
+            ref = compute_graphite_saturation_fugacity(edge, -10.0)
+            @test isapprox(cap.f_CO_max_bar, ref.f_CO_max_bar; rtol=1.0e-12)
+            @test isapprox(cap.f_CO2_max_bar, ref.f_CO2_max_bar; rtol=1.0e-12)
+        end
+    end
+
+    @testset "Carbon cycle at $T K" for T in (700.0, 1000.0, 1400.0, 2000.0)
+        gas = solve_chnos_speciation(1.0e5, T, -2.0; graphite_saturation=false)
+        oxygen = compute_iron_wustite_fO2(T; delta_IW=-2.0)
+        cap = compute_graphite_saturation_fugacity(T, oxygen)
+        cycle = log10(cap.f_CO2_max_bar / cap.f_CO_max_bar)
+        quotient = log10(gas.p_CO2_Pa / gas.p_CO_Pa)
+        @test isapprox(cycle, quotient; atol=1.0e-10, rtol=0.0)
+
+        # At 10 bar the O/C ratios on either side of the boundary are distinct
+        # even at 2000 K, where the gas contains little CO2.
+        p = 1.0e6
+        seed = ElementInventory(0.0, Erebus.M_C, 0.0, 0.0, 0.5 * Erebus.M_O)
+        solid = speciate_closed_system(seed, T, p)
+        @test solid.m_graphite >= 0.49 * Erebus.M_C
+        buffer = log10_fo2_of_buffer(:CCO, T, p)
+        @test isapprox(solid.log10_fO2, buffer; atol=1.0e-10, rtol=0.0)
+        a = solid.species.CO / Erebus.M_CO
+        b = solid.species.CO2 / Erebus.M_CO2
+        @test isapprox(a + 2b, 0.5; atol=1.0e-12)
+        @test isapprox(a + b + solid.m_graphite / Erebus.M_C, 1.0; atol=1.0e-12)
+
+        # With one mole of carbon the gas needs 1 + y moles of oxygen.
+        # Scale the increment by y(1-y) to bound the change in log(CO2/CO).
+        y = b / (a + b)
+        step = 2.0e-11 * y * (1.0 - y)
+        for side in (-1, 1)
+            ratio = 1.0 + y + side * step
+            elem = ElementInventory(0.0, Erebus.M_C, 0.0, 0.0, ratio * Erebus.M_O)
+            state = speciate_closed_system(elem, T, p)
+            if side < 0
+                expected = step / (1.0 + y)
+                @test expected > 4eps(1.0)
+                @test isapprox(state.m_graphite / Erebus.M_C, expected; atol=4eps(1.0))
+            else
+                @test iszero(state.m_graphite)
+            end
+            @test isapprox(state.log10_fO2, buffer; atol=1.0e-10, rtol=0.0)
+        end
+    end
+
+    @testset "Gas in equilibrium with graphite at 2000 K" begin
+        T = 2000.0
+        offset = -8.0
+        p = 1.0e7
+        o = compute_iron_wustite_fO2(T; delta_IW=offset)
+        cap = compute_graphite_saturation_fugacity(T, o)
+        free = solve_chnos_speciation(p, T, offset; graphite_saturation=false)
+        sat = solve_chnos_speciation(p, T, offset)
+        @test free.p_CO_Pa > sat.p_CO_Pa
+        @test isapprox(sat.p_CO_Pa, 1.0e5 * cap.f_CO_max_bar; rtol=1.0e-9)
+        @test isapprox(sat.p_CO2_Pa, 1.0e5 * cap.f_CO2_max_bar; rtol=1.0e-9)
+        @test isapprox(sum(values(sat)), p; rtol=1.0e-12)
+        log_q = log10(sat.p_CO2_Pa / sat.p_CO_Pa) - o / 2
+        @test isapprox(log_q, 2.881; atol=0.05, rtol=0.0)
+        @test isapprox(
+            log_q, log10(free.p_CO2_Pa / free.p_CO_Pa) - o / 2; atol=1.0e-10, rtol=0.0
+        )
     end
 
     @testset "Sulfur Solubility Laws (Boulliung & Wood 2023, Gaillard 2022)" begin
@@ -582,6 +631,16 @@ end
     @testset "Gas Speciation Solver (solve_chnos_speciation)" begin
         p_tot = 1.0e7 # 100 bar = 10 MPa
         T_1500K = 1500.0
+
+        # At IW minus 1, check the fitted water share and the H-064 value at 1200 K.
+        spec_h = solve_chnos_speciation(
+            1.0e5, 1200.0, -1.0; z_H=1.0, z_C=0.0, z_N=0.0, z_S=0.0
+        )
+        water_share = spec_h.p_H2O_Pa / (spec_h.p_H2O_Pa + spec_h.p_H2_Pa)
+        @test isapprox(water_share, 0.166; atol=0.001)
+        oxygen = compute_iron_wustite_fO2(1200.0; delta_IW=-1.0)
+        log_q = log10(spec_h.p_H2O_Pa / spec_h.p_H2_Pa) - oxygen / 2
+        @test isapprox(log_q, 7.897; atol=0.05, rtol=0.0)
 
         # Reducing case: IW - 2
         spec_red = solve_chnos_speciation(
@@ -756,7 +815,7 @@ end
         @test iszero(spec_gsat_pureC.p_N2_Pa)
         @test iszero(spec_gsat_pureC.p_S2_Pa)
         res_dp_zero = Erebus._solve_graphite_saturated_hns(
-            10.0, 1200.0, 6.0, 5.0, 1.0, 1.0, 0.5, 0.25, 0.25
+            10.0, (0.0, 0.0, 0.0), 6.0, 5.0, 1.0, 1.0, 0.5, 0.25, 0.25
         )
         @test all(iszero, res_dp_zero)
 
@@ -781,23 +840,6 @@ end
         @test iszero(spec_zero.p_H2_Pa)
         @test iszero(spec_zero.p_H2O_Pa)
         @test iszero(spec_zero.p_CO_Pa)
-
-        # Equilibrium constants literature anchor verification at T = 1500 K.
-        # Reactions follow Holloway (1987), Frost (1991), and Robie & Hemingway (1995).
-        let T = 1500.0
-            logK_h2o = LOGK_H2O[1] / T + LOGK_H2O[2]
-            @test isapprox(logK_h2o, 12760.0 / 1500.0 - 2.84; atol=1e-10)
-            logK_co2 = 14800.0 / T - 4.58
-            @test isapprox(logK_co2, 14800.0 / 1500.0 - 4.58; atol=1e-10)
-            logK_so2 = 18800.0 / T - 3.80
-            @test isapprox(logK_so2, 18800.0 / 1500.0 - 3.80; atol=1e-10)
-            logK_ch4 = 11500.0 / T - 12.0
-            @test isapprox(logK_ch4, 11500.0 / 1500.0 - 12.0; atol=1e-10)
-            logK_nh3 = 2800.0 / T - 5.80
-            @test isapprox(logK_nh3, 2800.0 / 1500.0 - 5.80; atol=1e-10)
-            logK_h2s = 4800.0 / T - 2.50
-            @test isapprox(logK_h2s, 4800.0 / 1500.0 - 2.50; atol=1e-10)
-        end
 
         # DomainError guards
         @test_throws DomainError solve_chnos_speciation(NaN, T_1500K, 0.0)

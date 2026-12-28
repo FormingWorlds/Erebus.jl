@@ -463,8 +463,8 @@ Parameters controlling multi-species volatile solubility in silicate melt and pr
 | `water_solubility_coeff` | `Float64` | `0.40` | $\text{wt}\% / \text{MPa}^{0.5}$ | Burnham low-pressure water solubility coefficient $A_s$ | $> 0$ |
 | `water_law` | `Symbol` | `:burnham_dixon` | - | Water solubility law (`:burnham_dixon`, `:sossi_peridotite`, `:basalt_dixon`, `:newcombe_lunar`) | valid symbol |
 | `nitrogen_law` | `Symbol` | `:dasgupta2022` | - | Nitrogen solubility law (`:dasgupta2022`, `:libourel2003`) | valid symbol |
-| `nitrogen_henry_coeff` | `Float64` | `0.40` | ppm / bar | Henry coefficient $K_h$ for molecular $\text{N}_2$ dissolution | $> 0$ |
-| `nitrogen_nitride_capacity` | `Float64` | `1.0e-3` | $\text{wt}\% / \text{bar}^{0.5}$ | Chemical nitride capacity $C_{\text{nitride}}$ | $> 0$ |
+| `nitrogen_henry_coeff` | `Float64` | `0.0603` | ppm / bar | Henry coefficient $K_h$ for molecular $\text{N}_2$ dissolution | $> 0$ |
+| `nitrogen_nitride_capacity` | `Float64` | `6.65e-7` | $\text{wt}\% / \text{bar}^{0.5}$ | Chemical nitride capacity $C_{\text{nitride}}$ | $> 0$ |
 | `initial_water_wtpct` | `Float64` | `1.0` | wt% | Initial water concentration in solid silicate matrix | $\ge 0$ |
 | `initial_carbon_ppm` | `Float64` | `500.0` | ppm | Initial carbon concentration in solid silicate matrix | $\ge 0$ |
 | `initial_nitrogen_ppm` | `Float64` | `50.0` | ppm | Initial dissolved nitrogen concentration in solid silicate matrix | $\ge 0$ |
@@ -1106,7 +1106,7 @@ degas_depth_fraction = 0.90
 water_As = 0.40
 redox_coupled = true
 efficiency = 1.0
-nitrogen_law = "libourel2003"
+nitrogen_law = "dasgupta2022"
 ```
 
 | Parameter | Type | Default | Units | Description | Bounds / Options |
@@ -1118,7 +1118,7 @@ nitrogen_law = "libourel2003"
 | `water_As` | `Float64` | `0.40` | $\text{wt}\% / \text{MPa}^{0.5}$ | Burnham/Dixon water solubility coefficient | $> 0$ |
 | `redox_coupled` | `Bool` | `true` | - | Couple degassing speciation to local marker redox $\Delta\mathrm{IW}$ state | `true` / `false` |
 | `efficiency` | `Float64` | `1.0` | - | Volatile exsolution kinetics efficiency factor | $\in (0, 1]$ |
-| `nitrogen_law` | `Symbol` | `:libourel2003` | - | Nitrogen solubility parameterization | `:dasgupta2022`, `:libourel2003` |
+| `nitrogen_law` | `Symbol` | `:dasgupta2022` | - | Nitrogen solubility parameterization | `:dasgupta2022`, `:libourel2003` |
 
 ---
 

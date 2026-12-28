@@ -170,15 +170,6 @@ using Erebus
         @test isapprox(Q0_actual, Q0_expected; rtol=1e-3)
     end
 
-    @testset "Water Formation Equilibrium Constant LOGK_H2O" begin
-        # Literature calibration: Holloway (1987) / Frost (1991) Table 1
-        # H2 + 0.5 O2 <=> H2O: log10 K = 12760 / T - 2.84
-        @test isdefined(Erebus, :LOGK_H2O)
-        logK_1500 = Erebus.LOGK_H2O[1] / 1500.0 + Erebus.LOGK_H2O[2]
-        @test isapprox(logK_1500, 12760.0 / 1500.0 - 2.84; rtol=1e-12)
-        @test isapprox(Erebus.LOGK_H2O[1], 12760.0; rtol=1e-12)
-    end
-
     @testset "Dead Switch and Mutable Global Removal" begin
         # tmsolidphase is removed from constants.jl in favor of cfg.thermodynamics.tmsolidphase
         @test !isdefined(Erebus, :tmsolidphase)
@@ -186,5 +177,57 @@ using Erebus
         @test !isdefined(Erebus, :Sxo_T)
         @test !isdefined(Erebus, :To_T)
         @test !isdefined(Erebus, :Ea_T)
+    end
+end
+
+@testset "Gas reaction quotients at one bar against NIST-JANAF" begin
+    # log10 Kf from H-064, C-067, C-093, C-095, O-034, H-080, H-083 and S-012.
+    # T [K] and reaction log10 K in product order. Both sulfur reactions use half an S2.
+    rows = (
+        (700.0, 15.582, 16.557, 23.187, 3.577, -2.029, 4.140),
+        (1000.0, 10.060, 10.218, 15.081, -1.419, -3.234, 2.141),
+        (1400.0, 6.346, 6.010, 9.683, -4.807, -4.064, 0.792),
+        (2000.0, 3.540, 2.881, 5.639, -7.346, -4.687, -0.223),
+    )
+    species = (:H2O, :CO2, :SO2, :CH4, :NH3, :H2S)
+    for row in rows
+        T = first(row)
+        gas = solve_chnos_speciation(1.0e5, T, -2.0; graphite_saturation=false)
+        @test all(p -> isfinite(p) && p > 0.0, gas)
+        @test isapprox(sum(values(gas)), 1.0e5; rtol=1.0e-10)
+        h, w, co, co2, ch4, n, nh3, h2s, s, so2 = log10.(values(gas) ./ 1.0e5)
+        o = compute_iron_wustite_fO2(T; delta_IW=-2.0)
+        quotients = (
+            w - h - o / 2,
+            co2 - co - o / 2,
+            so2 - s / 2 - o,
+            ch4 + w - co - 3h,
+            nh3 - n / 2 - 1.5h,
+            h2s - s / 2 - h,
+        )
+        checks = zip(species, quotients, Base.tail(row))
+        @testset "$product at $T K" for (product, actual, target) in checks
+            @test isfinite(actual)
+            @test isapprox(actual, target; atol=0.05, rtol=0.0)
+        end
+    end
+    for bad in (0.0, -1.0, Inf, NaN)
+        @test_throws DomainError solve_chnos_speciation(1.0e5, bad, -2.0)
+    end
+end
+
+@testset "Gas reactions require a known product and a physical temperature" begin
+    @test_throws ArgumentError Erebus.log10_gas_constant(:unknown, 1000.0)
+    for T in (0.0, -1.0, NaN, Inf)
+        @test_throws DomainError Erebus.log10_gas_constant(:CO2, T)
+    end
+end
+
+@testset "Gas reaction constants at the limits of the temperature range" begin
+    for species in (:H2O, :CO2, :SO2, :CH4, :NH3, :H2S)
+        low = log10_gas_constant(species, 300.0)
+        high = log10_gas_constant(species, 2400.0)
+        @test isapprox(log10_gas_constant(species, 200.0), low; atol=1e-12, rtol=0.0)
+        @test isapprox(log10_gas_constant(species, 2500.0), high; atol=1e-12, rtol=0.0)
     end
 end

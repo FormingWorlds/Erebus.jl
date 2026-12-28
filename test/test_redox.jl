@@ -7,16 +7,21 @@ using Erebus
     P_1bar = 1.0e5
     P_1kbar = 1.0e8
 
-    # Primary pin: Iron-Wüstite must match existing compute_iron_wustite_fO2 identically
+    # The buffer :IW and the function that turns offsets into fugacities hold 1 law
     lfo2_iw_engine = Erebus.log10_fo2_of_buffer(:IW, T, P_1bar)
-    lfo2_iw_legacy = Erebus.compute_iron_wustite_fO2(T; delta_IW=0.0)
-    @test isapprox(lfo2_iw_engine, lfo2_iw_legacy; atol=1e-12)
+    for T_i in (300.0, 1000.0, T, 2500.0), P_i in (P_1bar, P_1kbar)
+        offset_law = Erebus.compute_iron_wustite_fO2(T_i; delta_IW=0.0)
+        @test isapprox(Erebus.log10_fo2_of_buffer(:IW, T_i, P_i), offset_law; atol=1e-12)
+    end
 
     # Frost (1991) Table 1 Iron-Wüstite calibration pin
     lfo2_iw_frost = Erebus.log10_fo2_of_buffer(:IW_Frost, T, P_1bar)
     @test isapprox(lfo2_iw_frost, -27489.0 / T + 6.702; atol=1e-6)
-    # Quantified offset: Frost IW sits ~0.64 dex above Campbell IW at 1400 K
-    @test isapprox(lfo2_iw_frost - lfo2_iw_engine, 0.6433; atol=0.01)
+    # The 2 calibrations of the same reaction agree from 1200 to 1800 K
+    for T_i in (1200.0, T, 1600.0, 1800.0)
+        frost = Erebus.log10_fo2_of_buffer(:IW_Frost, T_i, P_1bar)
+        @test isapprox(frost, Erebus.log10_fo2_of_buffer(:IW, T_i, P_1bar); atol=0.01)
+    end
 
     # 1. Petrologic ordering guard at 1400 K and 1 bar (Frost 1991):
     # MH > NNO > QFM > WM > IW > QIF
@@ -32,6 +37,12 @@ using Erebus
     @test lfo2_qfm > lfo2_wm
     @test lfo2_wm > lfo2_iw
     @test lfo2_iw > lfo2_qif
+    # The order holds up to the ends of the window, 843 K and 1802 K
+    for T_i in (843.0, 870.0, 1800.0, 1802.0)
+        order = [Erebus.log10_fo2_of_buffer(b, T_i, P_1bar) for b in (:MH, :NNO, :QFM, :WM)]
+        iw_qif = [Erebus.log10_fo2_of_buffer(b, T_i, P_1bar) for b in (:IW, :QIF)]
+        @test all(diff(vcat(order, iw_qif)) .< 0.0)
+    end
 
     # 2. 3-class discrimination guards on QFM at 1400 K (Frost 1991):
     # Expected: -25096.3 / 1400 + 8.735 = -9.1909
@@ -39,9 +50,9 @@ using Erebus
     @test -10.0 < lfo2_qfm < -8.0
     # Sign guard: oxygen fugacity in bar is far below atmospheric (negative in log10)
     @test lfo2_qfm < 0.0
-    # Exponent/prefactor guard: delta relative to IW is ~ +4.4 log units
+    # Exponent/prefactor guard: QFM lies 3.74 log units above IW
     delta_qfm_iw = lfo2_qfm - lfo2_iw
-    @test isapprox(delta_qfm_iw, 4.3852; atol=0.05)
+    @test isapprox(delta_qfm_iw, 3.7404; atol=0.001)
     @test abs(delta_qfm_iw - 8.0) > 2.0
 
     # 3. Pressure sensitivity guard (C > 0 increases log10_fO2 with pressure):
@@ -60,7 +71,7 @@ using Erebus
 end
 
 @testset "Graphite CCO Buffer Inversion Physics" begin
-    # Test CCO buffer across pressures at T = 1300 K (French 1966)
+    # Check the graphite buffer at 1300 K and two gas pressures.
     T = 1300.0
     P_10bar = 1.0e6   # 10 bar in Pa
     P_100bar = 1.0e7  # 100 bar in Pa
@@ -81,11 +92,11 @@ end
     # Pressure dependence guard: higher pressure shifts equilibrium toward CO2, increasing fO2
     @test lfo2_cco_100 > lfo2_cco_10
 
-    # Scale guard: at 1300 K and 10 bar, CCO sits at ΔIW ≈ -0.92
+    # At 1300 K, JANAF C-093 and C-095 give log10 K of 9.101 and 15.919.
+    # Their partial pressures sum to 10 bar at log10 fO2 = -16.2441.
     lfo2_iw = Erebus.log10_fo2_of_buffer(:IW, T, P_10bar)
     delta_cco_iw = lfo2_cco_10 - lfo2_iw
-    @test -1.5 < delta_cco_iw < -0.5
-    @test isapprox(delta_cco_iw, -0.92; atol=0.1)
+    @test isapprox(delta_cco_iw, -1.79885; atol=0.05, rtol=0.0)
 
     # Low pressure stability guard: verify no catastrophic cancellation down to 1e-10 Pa
     P_low = 1.0e-10
@@ -594,8 +605,12 @@ end
     lfo2_iw = Erebus.log10_fo2_of_buffer(:IW, T, P_100bar)
     diw_cco_expected = lfo2_cco - lfo2_iw
     @test isapprox(diw_gr, diw_cco_expected; atol=1e-3)
-    @test diw_gr > 0.0
-    @test 0.5 < diw_gr < 1.2
+    # The CO and CO2 pressures from JANAF C-093 and C-095 sum to 100 bar just below IW.
+    @test isapprox(diw_gr, -0.03537; atol=0.02, rtol=0.0)
+    # At 1200 K the tables give log10 K of 9.481 and 17.242. Check the fit separately.
+    offset = Erebus.local_delta_iw(c_gr, 1200.0, 1.0e5)
+    @test isapprox(offset, -2.76475; atol=0.05, rtol=0.0)
+    @test isapprox(offset, -2.74721; atol=0.005, rtol=0.0)
 
     # 2. Buffer bypass when graphite buffering is deactivated
     diw_no_gr = Erebus.local_delta_iw(c_gr, T, P_100bar; graphite_buffer_active=false)
@@ -615,19 +630,22 @@ end
     @test diw_low_thresh < diw_high_thresh
     @test isapprox(diw_low_thresh, diw_cco_expected; atol=1e-2)
 
-    # 4. Continuous transition across metal exhaustion: IW -> CCO
-    fe0_sweep = [1.0e-2, 1.0e-3, 5.0e-4, 2.0e-4, 1.0e-4, 5.0e-5, 1.0e-5, 0.0]
-    diw_prev = Erebus.local_delta_iw(
-        Erebus.marker_redox_components(fe0_sweep[1], 1.0, 0.05; n_C_graphite=0.1),
-        T,
-        P_100bar;
-        graphite_buffer_active=true,
-    )
-    for fe0 in fe0_sweep[2:end]
+    # A metal fraction of 0.001 marks the start of the transition from IW to CCO.
+    # Above this point the offset rises as the oxide fraction approaches 0.999.
+    rich = Erebus.marker_redox_components(0.01, 1.0, 0.05; n_C_graphite=0.1)
+    diw_rich = Erebus.local_delta_iw(rich, T, P_100bar)
+    edge = Erebus.marker_redox_components(1.05 / 999, 1.0, 0.05; n_C_graphite=0.1)
+    diw_prev = Erebus.local_delta_iw(edge, T, P_100bar)
+    @test isapprox(diw_prev, 2 * log10(0.999); atol=1.0e-12, rtol=0.0)
+    @test diw_rich < diw_prev < 0.0
+
+    # Below this point the offset falls towards the graphite buffer at 100 bar.
+    fe0_sweep = (1.0e-3, 5.0e-4, 2.0e-4, 1.0e-4, 5.0e-5, 1.0e-5, 0.0)
+    for fe0 in fe0_sweep
         c_step = Erebus.marker_redox_components(fe0, 1.0, 0.05; n_C_graphite=0.1)
         diw_curr = Erebus.local_delta_iw(c_step, T, P_100bar; graphite_buffer_active=true)
-        @test diw_curr >= diw_prev - 1e-6
-        @test abs(diw_curr - diw_prev) < 0.6
+        @test diw_cco_expected - 1.0e-6 <= diw_curr <= diw_prev + 1.0e-6
+        @test abs(diw_curr - diw_prev) < 0.5 * abs(diw_cco_expected)
         diw_prev = diw_curr
     end
     @test isapprox(diw_prev, diw_cco_expected; atol=1e-3)
@@ -642,11 +660,13 @@ end
         P_100bar;
         graphite_buffer_active=true,
     )
+    # No step of the sweep takes more than half of the way from graphite to ferric silicate
+    half_way = 0.5 * (diw_ox_sil - diw_prev_gr)
     for gr in gr_sweep[2:end]
         c_step = Erebus.marker_redox_components(0.0, 0.80, 0.20; n_C_graphite=gr)
         diw_curr = Erebus.local_delta_iw(c_step, T, P_100bar; graphite_buffer_active=true)
         @test diw_curr >= diw_prev_gr - 1e-6
-        @test abs(diw_curr - diw_prev_gr) < 1.2
+        @test abs(diw_curr - diw_prev_gr) < half_way
         diw_prev_gr = diw_curr
     end
     @test isapprox(diw_prev_gr, diw_ox_sil; atol=1e-3)
@@ -976,4 +996,62 @@ end
         0.05;
         rtol=1e-12,
     )
+end
+
+@testset "Start markers hold the silicate iron of rock with metal, as accreted markers do" begin
+    cfg = SimulationConfig(;
+        grid=GridConfig(; Nx=9, Ny=9, xsize=40.0e3, ysize=40.0e3),
+        geometry=GeometryConfig(;
+            rplanet=12.0e3, rcrust=10.0e3, xcenter=20.0e3, ycenter=20.0e3
+        ),
+        coreformation=CoreFormationConfig(; percolation_active=true, Xfe_bulk=0.2),
+        materials=MaterialConfig(; rhosolidm=[3300.0, 3000.0, 1.0]),
+        redox=RedoxConfig(; active=true),
+    )
+    markers = mktempdir() do dir
+        state, _, _, telemetry, _ = Erebus.init_simulation(cfg; output_path=dir)
+        telemetry === nothing || close(telemetry)
+        return state.markers
+    end
+    core, redox = markers.core, markers.groups.redox
+    rock = findall(<(3), core.tm)
+    @test any(==(1), core.tm[rock]) && any(==(2), core.tm[rock])
+    # The silicate has 15 % FeO by mass, and metal and silicate add up to the rock
+    silicate = (redox.nFe2_m[rock] .+ redox.nFe3_m[rock]) .* 0.071844 ./ 0.15
+    @test all(isapprox.(redox.nFe0_m[rock] .* Erebus.M_Fe .+ silicate, 1.0; atol=1.0e-12))
+
+    m = rock[findfirst(==(2), core.tm[rock])]
+    held(m) =
+        (; (n => getfield(redox, n)[m] for n in (:nFe0_m, :nFe2_m, :nFe3_m, :deltaIW_m))...)
+    start = held(m)
+    params = (;
+        T_accreted=core.tkm[m],
+        phi_accreted=core.phim[m],
+        XW_acc=core.XWsolidm0[m],
+        Xfe_accreted=0.2,
+        H2O_acc=0.0,
+        XC_accreted=0.0,
+        XN_accreted=0.0,
+        XS_accreted=0.0,
+        current_time=0.0,
+    )
+    Erebus._init_accreted_marker!(markers, m, params; cfg)
+    accreted = held(m)
+    for n in (:nFe0_m, :nFe2_m, :nFe3_m)
+        @test isapprox(start[n], accreted[n]; rtol=1.0e-12)
+    end
+    @test isapprox(start.deltaIW_m, accreted.deltaIW_m; atol=0.01)
+
+    # A new call changes neither the carbon of a rock marker nor an air marker
+    air = findfirst(==(3), core.tm)
+    carbon = (:nC_graphite_m, :nCO_m, :nCO2_m, :nCH4_m)
+    for (i, n) in enumerate(carbon)
+        getfield(redox, n)[m] = 0.01 * i
+    end
+    redox.nFe2_m[air], redox.deltaIW_m[air] = 0.0, 1.0
+    redox.nFe2_m[m] = 0.0
+    Erebus._init_fresh_redox_markers!(markers, cfg)
+    @test isapprox(redox.nFe2_m[m], start.nFe2_m; rtol=1.0e-12)
+    @test isapprox([getfield(redox, n)[m] for n in carbon], 0.01 .* (1:4); rtol=1.0e-12)
+    @test isapprox([redox.nFe2_m[air], redox.deltaIW_m[air]], [0.0, 1.0]; atol=1.0e-14)
 end

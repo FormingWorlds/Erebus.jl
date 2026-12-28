@@ -28,8 +28,10 @@ Compute oxygen fugacity of the iron-wüstite (IW) buffer.
 
 $(SIGNATURES)
 
-Calculates log10(fO2 [bar]) using the empirical 1-bar parameterization (e.g. O'Neill 1988; Campbell et al. 2009):
-    log10(fO2) = 6.541 - 28164 / T + ΔIW
+This is the buffer `sastre27` of CALLIOPE and PROTEUS at 1 bar. At the pressures of
+planetesimals it is the law of Hirschmann (2021, Table 1, solid iron):
+    log10(fO2) = a + b * T + c * T * ln(T) + d / T + ΔIW
+with fO2 in bar, T in K, a = 6.8449, b = 5.7911e-4 1/K, c = -7.9709e-5 1/K and d = -27690 K.
 
 # Arguments
 - `T_K`: Temperature [K]
@@ -39,9 +41,14 @@ Calculates log10(fO2 [bar]) using the empirical 1-bar parameterization (e.g. O'N
 
 # Notes
 The default `delta_IW = 0.0` represents the neutral iron-wüstite buffer. Planetesimal interiors are typically more reduced, for example `delta_IW = -1.0` in `VolatilesConfig`.
+The law is a fit from 1000 to 3000 K. Below 1000 K it is extrapolated and only fixes the zero of
+the offset. The pressure term adds 0.054 at 137 MPa and 1500 K, and is left out.
 
 # Returns
 - `log10_fO2`: log10 of oxygen fugacity in bar
+
+# References
+- Hirschmann, M. M. (2021), Geochimica et Cosmochimica Acta, 313, 74-84. DOI: 10.1016/j.gca.2021.08.039
 """
 function compute_iron_wustite_fO2(T_K::Real; delta_IW::Real=0.0)::Float64
     T_val = Float64(T_K)
@@ -52,7 +59,13 @@ function compute_iron_wustite_fO2(T_K::Real; delta_IW::Real=0.0)::Float64
     if !isfinite(d_IW)
         throw(DomainError(d_IW, "delta_IW must be finite"))
     end
-    return 6.541 - 28164.0 / T_val + d_IW
+    a, b, c, d = (
+        6.844875756921439,
+        0.0005791074856572628,
+        -7.970947753399999e-05,
+        -27689.967140259192,
+    )
+    return a + b * T_val + c * T_val * log(T_val) + d / T_val + d_IW
 end
 
 """
@@ -130,20 +143,24 @@ Compute equilibrium nitrogen solubility in silicate melt under reducing conditio
 $(SIGNATURES)
 
 Partitions nitrogen into physical molecular dissolution (N2) and chemical nitride dissolution (N³⁻)
-following Libourel et al. (2003) and Boulliung et al. (2020):
+following Eq. 23 of Libourel et al. (2003):
     w_phys = Kh * f_N2  [ppm]
     w_chem = (C_nitride * 10^4) * sqrt(f_N2) * 10^(-0.75 * ΔIW)  [ppm]
     w_total = w_phys + w_chem  [ppm]
 
-This parameterization is isothermal at reference magmatic temperature (~1673 K).
+The coefficients hold for basalt melt at 1673 to 1698 K, the range of the experiments, and
+the function has no temperature dependence. Eq. 23 gives 0.0611 ppm / atm and
+5.97e-10 fO2^(-3/4) ppm / atm^0.5; log10 fO2 = -9.4 at their IW buffer (1698 K) and
+1 atm = 1.01325 bar give the 2 defaults below. The law holds above ΔIW of about -7: TiN
+precipitates from a more reduced melt, which then holds less nitrogen than the law gives.
 
 # Arguments
 - `P_Pa`: Pore fluid pressure [Pa]
 - `delta_IW`: Oxygen fugacity offset relative to IW buffer [log10 units] (default: 0.0)
 
 # Keyword Arguments
-- `Kh`: Henry law coefficient for molecular N2 [ppm / bar] (default: 0.40)
-- `C_nitride`: Chemical nitride capacity [wt% / bar^0.5] (default: 1.0e-3)
+- `Kh`: Henry law coefficient for molecular N2 [ppm / bar] (default: 0.0603)
+- `C_nitride`: Chemical nitride capacity [wt% / bar^0.5] (default: 6.65e-7)
 
 # Notes
 The default `delta_IW = 0.0` corresponds to the neutral iron-wüstite buffer. Planetesimal interiors are typically more reduced, for example `delta_IW = -1.0` in `VolatilesConfig`.
@@ -152,7 +169,7 @@ The default `delta_IW = 0.0` corresponds to the neutral iron-wüstite buffer. Pl
 - `NamedTuple`: `(; total_ppm, physical_ppm, chemical_ppm)`
 """
 function compute_nitrogen_solubility_melt(
-    P_Pa::Real, delta_IW::Real; Kh::Real=0.40, C_nitride::Real=1.0e-3
+    P_Pa::Real, delta_IW::Real; Kh::Real=0.0603, C_nitride::Real=6.65e-7
 )::@NamedTuple{total_ppm::Float64, physical_ppm::Float64, chemical_ppm::Float64}
     P_val = Float64(P_Pa)
     if !isfinite(P_val)
@@ -188,7 +205,7 @@ function compute_nitrogen_solubility_melt(
 end
 
 function compute_nitrogen_solubility_melt(
-    P_Pa::Real; delta_IW::Real=0.0, Kh::Real=0.40, C_nitride::Real=1.0e-3
+    P_Pa::Real; delta_IW::Real=0.0, Kh::Real=0.0603, C_nitride::Real=6.65e-7
 )::@NamedTuple{total_ppm::Float64, physical_ppm::Float64, chemical_ppm::Float64}
     return compute_nitrogen_solubility_melt(P_Pa, delta_IW; Kh=Kh, C_nitride=C_nitride)
 end
@@ -631,16 +648,20 @@ Compute maximum carbon fugacities at graphite saturation (a_C = 1).
 
 $(SIGNATURES)
 
-French (1966) and Holloway et al. (1992) graphite-gas buffer equilibria:
-    C(gr) + 1/2 O2 <=> CO  => log10(f_CO_max)  = 5785.0 / T + 4.545 + 0.5 * log10_fO2
-    C(gr) + O2     <=> CO2 => log10(f_CO2_max) = 20590.0 / T - 0.043 + log10_fO2
+The formation of CO from graphite and oxygen uses the NIST-JANAF C-093 fit.
+Oxidation of this CO gives the saturation pressure of CO2 with the same
+equilibrium constant as in the gas (C-095 minus C-093).
+Both fits use the nearest endpoint outside 300 to 2400 K.
 
 # Arguments
 - `T_K`: Melt temperature [K]
 - `log10_fO2`: log10 of oxygen fugacity [bar]
 
 # Returns
-- `NamedTuple`: `(; f_CO_max_bar, f_CO2_max_bar)`
+- `NamedTuple`: `(; f_CO_max_bar, f_CO2_max_bar)` in bar.
+
+# Throws
+- `DomainError`: Nonpositive temperature or nonfinite input.
 """
 function compute_graphite_saturation_fugacity(
     T_K::Real, log10_fO2::Real
@@ -654,8 +675,9 @@ function compute_graphite_saturation_fugacity(
         throw(DomainError(lfO2, "log10_fO2 must be finite"))
     end
 
-    log_co = 5785.0 / T + 4.545 + 0.5 * lfO2
-    log_co2 = 20590.0 / T - 0.043 + lfO2
+    T = clamp(T, 300.0, 2400.0)
+    log_co = 5635.6979 / T + 4.8187768 - 0.2373467 * log(T / 1000.0) + 0.5 * lfO2
+    log_co2 = log_co + log10_gas_constant(:CO2, T) + 0.5 * lfO2
 
     return (f_CO_max_bar=10.0^log_co, f_CO2_max_bar=10.0^log_co2)
 end
@@ -1055,8 +1077,8 @@ retention floor, preventing unphysical total dehydration or decarbonation.
 - `ch4_law`: Methane solubility law (default: `:ardia2013`)
 - `co2_law`: Carbon dioxide solubility law (default: `:dixon1995`)
 - `nitrogen_law`: Nitrogen solubility law (default: `:dasgupta2022`)
-- `nitrogen_henry`: Nitrogen Henry coefficient (default: 0.40)
-- `nitrogen_nitride`: Nitrogen nitride capacity (default: 1.0e-3)
+- `nitrogen_henry`: Nitrogen Henry coefficient (default: 0.0603)
+- `nitrogen_nitride`: Nitrogen nitride capacity (default: 6.65e-7)
 - `sulfur_active`: Whether sulfur solubility is modeled (default: false)
 - `sulfide_law`: Sulfide solubility law (default: `:boulliung2023`)
 - `graphite_saturation`: Whether carbon is capped at graphite saturation (default: true)
@@ -1092,8 +1114,8 @@ function compute_volatile_exsolution(
     ch4_law::Symbol=:ardia2013,
     co2_law::Symbol=:dixon1995,
     nitrogen_law::Symbol=:dasgupta2022,
-    nitrogen_henry::Real=0.40,
-    nitrogen_nitride::Real=1.0e-3,
+    nitrogen_henry::Real=0.0603,
+    nitrogen_nitride::Real=6.65e-7,
     sulfur_active::Bool=false,
     sulfide_law::Symbol=:boulliung2023,
     graphite_saturation::Bool=true,
@@ -1273,7 +1295,7 @@ $(SIGNATURES)
 
 # Arguments
 - `u`: Natural logarithm of `H2` partial pressure in bar [-].
-- `T`: Gas temperature [K].
+- `logK`: Log10 equilibrium constants for CH4, NH3 and H2S [-].
 - `r_H`: Equilibrium `p_H2O / p_H2` ratio [-].
 - `pC_tot`: Total atomic carbon pressure `n_C * A` when carbon is unbuffered [bar].
 - `r_CO2`: Equilibrium `p_CO2 / p_CO` ratio [-].
@@ -1288,7 +1310,7 @@ $(SIGNATURES)
 """
 @inline function _eval_hns_from_log_pH2(
     u::Float64,
-    T::Float64,
+    logK::NTuple{3,Float64},
     r_H::Float64,
     pC_tot::Float64,
     r_CO2::Float64,
@@ -1298,12 +1320,13 @@ $(SIGNATURES)
     r_SO2::Float64,
     fixed_carbon::Bool,
 )
+    logK_CH4, logK_NH3, logK_H2S = logK
     pH2 = exp(u)
     p_H2O = r_H * pH2
     log10_pH2 = u / log(10.0)
     log10_rH = log10(max(r_H, 1.0e-300))
 
-    r_CH4 = 10.0^clamp(11500.0 / T - 12.0 + 2.0 * log10_pH2 - log10_rH, -300.0, 300.0)
+    r_CH4 = 10.0^clamp(logK_CH4 + 2.0 * log10_pH2 - log10_rH, -300.0, 300.0)
     if fixed_carbon
         p_CO = p_CO_fixed
         p_CO2 = r_CO2 * p_CO_fixed
@@ -1323,7 +1346,7 @@ $(SIGNATURES)
     end
 
     if pN_tot > 0.0
-        r_NH3 = 10.0^clamp(2800.0 / T - 5.80 + 1.5 * log10_pH2, -150.0, 150.0)
+        r_NH3 = 10.0^clamp(logK_NH3 + 1.5 * log10_pH2, -150.0, 150.0)
         disc_N = hypot(r_NH3, sqrt(8.0 * pN_tot))
         denom_N = r_NH3 + disc_N
         u_N = denom_N > 0.0 ? (2.0 * pN_tot) / denom_N : 0.0
@@ -1341,7 +1364,7 @@ $(SIGNATURES)
     end
 
     if pS_tot > 0.0
-        r_H2S = 10.0^clamp(4800.0 / T - 2.50 + log10_pH2, -150.0, 150.0)
+        r_H2S = 10.0^clamp(logK_H2S + log10_pH2, -150.0, 150.0)
         B_S = r_H2S + r_SO2
         disc_S = hypot(B_S, sqrt(8.0 * pS_tot))
         denom_S = B_S + disc_S
@@ -1370,7 +1393,7 @@ $(SIGNATURES)
 
 # Arguments
 - `target_H`: Target atomic hydrogen pressure `n_H * A` [bar].
-- `T`: Gas temperature [K].
+- `logK`: Log10 equilibrium constants for CH4, NH3 and H2S [-].
 - `r_H`: Equilibrium `p_H2O / p_H2` ratio [-].
 - `pC_tot`: Total atomic carbon pressure [bar].
 - `r_CO2`: Equilibrium `p_CO2 / p_CO` ratio [-].
@@ -1389,7 +1412,7 @@ $(SIGNATURES)
 """
 function _solve_monotone_pH2(
     target_H::Float64,
-    T::Float64,
+    logK::NTuple{3,Float64},
     r_H::Float64,
     pC_tot::Float64,
     r_CO2::Float64,
@@ -1415,18 +1438,18 @@ function _solve_monotone_pH2(
     u_hi = log(max(pH2_max, 1.0e-300)) + 1.0e-7
 
     st_lo = _eval_hns_from_log_pH2(
-        u_lo, T, r_H, pC_tot, r_CO2, p_CO_fixed, pN_tot, pS_tot, r_SO2, fixed_carbon
+        u_lo, logK, r_H, pC_tot, r_CO2, p_CO_fixed, pN_tot, pS_tot, r_SO2, fixed_carbon
     )
     if st_lo[1] >= target_H
         return st_lo[3:12]
     end
     st_hi = _eval_hns_from_log_pH2(
-        u_hi, T, r_H, pC_tot, r_CO2, p_CO_fixed, pN_tot, pS_tot, r_SO2, fixed_carbon
+        u_hi, logK, r_H, pC_tot, r_CO2, p_CO_fixed, pN_tot, pS_tot, r_SO2, fixed_carbon
     )
     while st_hi[1] < target_H && u_hi < 700.0
         u_hi += 1.0
         st_hi = _eval_hns_from_log_pH2(
-            u_hi, T, r_H, pC_tot, r_CO2, p_CO_fixed, pN_tot, pS_tot, r_SO2, fixed_carbon
+            u_hi, logK, r_H, pC_tot, r_CO2, p_CO_fixed, pN_tot, pS_tot, r_SO2, fixed_carbon
         )
     end
 
@@ -1434,7 +1457,7 @@ function _solve_monotone_pH2(
     st = st_hi
     for _ in 1:max_iter
         st = _eval_hns_from_log_pH2(
-            u, T, r_H, pC_tot, r_CO2, p_CO_fixed, pN_tot, pS_tot, r_SO2, fixed_carbon
+            u, logK, r_H, pC_tot, r_CO2, p_CO_fixed, pN_tot, pS_tot, r_SO2, fixed_carbon
         )
         f_u = st[1] - target_H
         df_u = st[2]
@@ -1465,8 +1488,8 @@ Parameters
 ----------
 p_tot_bar : Float64
     Total gas pressure [bar].
-T : Float64
-    Gas temperature [K].
+logK : NTuple{3,Float64}
+    Log10 equilibrium constants for CH4, NH3 and H2S [-].
 p_CO : Float64
     Graphite-buffered carbon monoxide partial pressure [bar].
 p_CO2 : Float64
@@ -1489,7 +1512,7 @@ NTuple{8,Float64}
 """
 function _solve_graphite_saturated_hns(
     p_tot_bar::Float64,
-    T::Float64,
+    logK::NTuple{3,Float64},
     p_CO::Float64,
     p_CO2::Float64,
     r_H::Float64,
@@ -1516,7 +1539,7 @@ function _solve_graphite_saturated_hns(
         A_HNS = 0.5 * (A_lo + A_hi)
         pH2, p_H2O, _, _, p_CH4, p_N2, p_NH3, p_H2S, p_S2, p_SO2 = _solve_monotone_pH2(
             nH_s * A_HNS,
-            T,
+            logK,
             r_H,
             0.0,
             r_CO2_gr,
@@ -1550,13 +1573,13 @@ and oxygen fugacity offset `delta_IW`, solves for partial pressures of major out
 `H2, H2O, CO, CO2, CH4, N2, NH3, H2S, S2, SO2` while enforcing Dalton's law of partial
 pressures (∑ p_i = p_total) and simultaneous atomic mass conservation for H, C, N, and S.
 
-Equilibrium constant parameterizations (T in K, gas fugacities in bar):
-- `logK_H2O`: H2 + 0.5 O2 <=> H2O, log10 K = a / T + b (Holloway 1987; Frost 1991 Table 1)
-- `logK_CO2`: CO + 0.5 O2 <=> CO2, log10 K = 14800 / T - 4.58 (Robie & Hemingway 1995; Frost 1991; Holloway 1987)
-- `logK_SO2`: 0.5 S2 + O2 <=> SO2, log10 K = 18800 / T - 3.80 (Robie & Hemingway 1995; Holloway 1987)
-- `r_CH4`: CO + 3 H2 <=> CH4 + H2O, log10 K = 11500 / T - 12.0 (French 1966; Holloway 1987)
-- `r_NH3`: 0.5 N2 + 1.5 H2 <=> NH3, log10 K = 2800 / T - 5.80 (Holloway 1987)
-- `r_H2S`: 0.5 S2 + H2 <=> H2S, log10 K = 4800 / T - 2.50 (Holloway 1987)
+The reactions use `log10_gas_constant` with a standard pressure of 1 bar.
+- H2 + 0.5 O2 <=> H2O
+- CO + 0.5 O2 <=> CO2
+- 0.5 S2 + O2 <=> SO2
+- CO + 3 H2 <=> CH4 + H2O
+- 0.5 N2 + 1.5 H2 <=> NH3
+- 0.5 S2 + H2 <=> H2S
 
 # Arguments
 - `p_total_Pa`: Total gas pressure [Pa]
@@ -1637,16 +1660,18 @@ function solve_chnos_speciation(
     log10_fO2 = compute_iron_wustite_fO2(T; delta_IW=d_IW)
     p_tot_bar = p_tot * 1.0e-5
 
-    # H2 + 0.5 O2 <=> H2O (Holloway 1987; Frost 1991 Table 1)
-    logK_H2O = LOGK_H2O[1] / T + LOGK_H2O[2]
+    logK_H2O = log10_gas_constant(:H2O, T)
     r_H = 10.0^clamp(logK_H2O + 0.5 * log10_fO2, -100.0, 100.0)
 
-    # CO + 0.5 O2 <=> CO2 (Robie & Hemingway 1995; Frost 1991; Holloway 1987)
-    logK_CO2 = 14800.0 / T - 4.58
+    logK_CO2 = log10_gas_constant(:CO2, T)
     r_CO2 = 10.0^clamp(logK_CO2 + 0.5 * log10_fO2, -100.0, 100.0)
 
-    # 0.5 S2 + O2 <=> SO2 (Robie & Hemingway 1995; Holloway 1987)
-    logK_SO2 = 18800.0 / T - 3.80
+    logK = (
+        log10_gas_constant(:CH4, T),
+        log10_gas_constant(:NH3, T),
+        log10_gas_constant(:H2S, T),
+    )
+    logK_SO2 = log10_gas_constant(:SO2, T)
     r_SO2 = 10.0^clamp(logK_SO2 + log10_fO2, -100.0, 100.0)
 
     # Initial bracket and safeguarded secant-bisection for total atomic pressure A_atoms
@@ -1660,7 +1685,7 @@ function solve_chnos_speciation(
     for _ in 1:80
         pH2, p_H2O, p_CO, p_CO2, p_CH4, p_N2, p_NH3, p_H2S, p_S2, p_SO2 = _solve_monotone_pH2(
             nH * A_atoms,
-            T,
+            logK,
             r_H,
             nC * A_atoms,
             r_CO2,
@@ -1695,7 +1720,7 @@ function solve_chnos_speciation(
             p_CO = f_co_max_bar
             p_CO2 = f_co2_max_bar
             pH2, p_H2O, p_CH4, p_N2, p_NH3, p_S2, p_H2S, p_SO2 = _solve_graphite_saturated_hns(
-                p_tot_bar, T, p_CO, p_CO2, r_H, r_SO2, z_H, z_N, z_S
+                p_tot_bar, logK, p_CO, p_CO2, r_H, r_SO2, z_H, z_N, z_S
             )
         end
     end
@@ -2173,8 +2198,9 @@ $(SIGNATURES)
 - `NamedTuple`: `(; log10_fO2, y_co, y_co2, c_O)` at unit carbon activity.
 """
 @inline function _cco_buffer_equilibrium(P_bar::Float64, T::Float64)
-    c_co = 10.0^clamp(5785.0 / T + 4.545, -100.0, 100.0)
-    c_co2 = 10.0^clamp(20586.0 / T - 0.039, -150.0, 150.0)
+    cap = compute_graphite_saturation_fugacity(T, 0.0)
+    c_co = clamp(cap.f_CO_max_bar, 1.0e-100, 1.0e100)
+    c_co2 = clamp(cap.f_CO2_max_bar, 1.0e-150, 1.0e150)
     disc = sqrt(max(0.0, c_co^2 + 4.0 * c_co2 * P_bar))
     x_cco = (2.0 * P_bar) / max(1.0e-300, c_co + disc)
     log10_fo2_cco = 2.0 * log10(max(1.0e-300, x_cco))
@@ -2213,7 +2239,7 @@ function _speciate_pure_co_inventory(elem::ElementInventory, P::Float64, T::Floa
     n_co2 = clamp(nO_tot - nC_tot, 0.0, nC_tot)
     n_co = max(0.0, nC_tot - n_co2)
     log10_fo2 = if n_co > 0.0 && n_co2 > 0.0
-        2.0 * (log10(n_co2 / n_co) - (14800.0 / T - 4.58))
+        2.0 * (log10(n_co2 / n_co) - log10_gas_constant(:CO2, T))
     else
         max(20.0, compute_iron_wustite_fO2(T; delta_IW=50.0))
     end
