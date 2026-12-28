@@ -17,7 +17,7 @@ ycenter = 70000.0
 dt_initial = 100.0      # time step [yr]
 dt_longest = 100.0      # longest time step [yr]
 start_time = 1.5e6      # time after the oldest solids of the Solar System [yr]
-n_steps = 30            # 3000 years in total
+n_steps = 30            # nearly 3000 years in total
 
 [materials]
 tkm0 = [1350.0, 1350.0, 1350.0]  # start temperature: rock, crust, space [K]

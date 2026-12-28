@@ -73,9 +73,16 @@ end
 """
     metal_of_state(data, cfg) -> NamedTuple
 
-Metal of the rock markers of a saved state: distance from the centre `r` [m], metal share of the
-solid `share` [-], volume shares `iron` and `sulfide` [-], sulfur of the metal `w_S` [-], and the
-mass of metal per volume of rock `mass` [kg/m^3], with the solid densities of iron and FeS.
+Metal of the rock markers of a saved state, with the solid densities of iron and FeS.
+
+# Arguments
+- `data`: Saved state from `load_state`.
+- `cfg`: Configuration of the run.
+
+# Returns
+- `NamedTuple`: vectors over the rock markers inside the body: distance from the centre `r` [m],
+  metal share of the solid `share` [-], volume shares `iron` and `sulfide` [-], sulfur of the metal
+  `w_S` [-], mass of metal per volume of rock `mass` [kg/m^3] and highest temperature `T_max` [K].
 """
 function metal_of_state(data, cfg)
     centre = cfg.geometry.xcenter
@@ -99,9 +106,16 @@ end
 """
     core_of_state(data, cfg) -> NamedTuple
 
-Core of a saved state: radius `rcore` [m], mass of its metal `mass` [kg] and the sulfur share of
-this metal `w_S` [-], from all markers with at least 40 vol% metal. A marker counts as the ring
+Core of a saved state, from all markers with at least 40 vol% metal. A marker counts as the ring
 that it stands for.
+
+# Arguments
+- `data`: Saved state from `load_state`.
+- `cfg`: Configuration of the run.
+
+# Returns
+- `NamedTuple`: time after the start `time_yr` [yr], radius `rcore` [m], mass of the metal `mass`
+  [kg] and sulfur of this metal `w_S` [-].
 """
 function core_of_state(data, cfg)
     metal = metal_of_state(data, cfg)
@@ -124,7 +138,15 @@ end
 """
     profile_of_state(data, cfg) -> NamedTuple
 
-Mean metal share, sulfur of the metal and highest temperature in shells of half a cell.
+Means in shells of half a cell.
+
+# Arguments
+- `data`: Saved state from `load_state`.
+- `cfg`: Configuration of the run.
+
+# Returns
+- `NamedTuple`: vectors over the shells: middle `r` [m], metal share of the solid `share` [-],
+  sulfur of the metal `w_S` [-] and highest temperature `T_max` [K].
 """
 function profile_of_state(data, cfg)
     metal = metal_of_state(data, cfg)
@@ -151,9 +173,14 @@ end
 
 Run [`sphere_config`](@ref) with the options `kwargs` in the folder `dir`.
 
+# Arguments
+- `mix`: `iron`, `sulfide` and `FeO` of the dry rock [wt%].
+- `dir`: Folder for the saved states and the telemetry.
+
 # Returns
 - `NamedTuple`: `core`, the results of [`core_of_state`](@ref) for each saved state, `profile`, the
-  shells at the end, and `rcore_hist` [m], the core radius of each step.
+  shells at the end, `cell` [m], the width of a cell, and for each step the time after the start
+  `time_yr` [yr] and the core radius `rcore` [m].
 """
 function run_sphere(mix, dir; kwargs...)
     cfg = sphere_config(mix; kwargs...)
@@ -162,11 +189,16 @@ function run_sphere(mix, dir; kwargs...)
     files = sort(filter(endswith(".jld2"), readdir(dir; join=true)))
     states = map(load_state, files)
     lines = split.(readlines(joinpath(dir, cfg.output.telemetry_file)), ",")
-    column = findfirst(==("rcore"), lines[1])
+    column(name) =
+        let i = findfirst(==(name), lines[1])
+            [parse(Float64, row[i]) for row in lines[2:end]]
+        end
     return (;
         core=[core_of_state(data, cfg) for data in states],
         profile=profile_of_state(last(states), cfg),
-        rcore_hist=[parse(Float64, row[column]) for row in lines[2:end]],
+        cell=cfg.grid.xsize / (cfg.grid.Nx - 1),
+        time_yr=1.0e6 .* column("time_Ma") .- cfg.time.start_time,
+        rcore=column("rcore"),
     )
 end
 

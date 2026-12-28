@@ -47,8 +47,8 @@ end
         phi_crit_perc=crit,
     )
     @test abs(sphere.rcore - by_hand) < 1.1 * R / 200
-    # With all metal in the core it would have 9.6 or 10.7 km, and not 6.1 or 8.6 km
-    @test R * cbrt((melt + solid - crit) / (0.65 - crit)) > by_hand + 2.0e3
+    # With solid iron that sinks too it would have 9.6 or 10.7 km, and not 6.1 or 8.6 km
+    @test sphere.rcore < R * cbrt((melt + solid - crit) / (0.65 - crit)) - 2.0e3
     @test max(sphere.iron_rel_error, sphere.sulfide_rel_error) < 1.0e-12
 end
 
@@ -72,6 +72,9 @@ end
     # A cell has 1500 m. With 2 % as limit of the flow the core has 7.0 km, and not 5.4 km.
     @test abs(last_2d.rcore - ref.rcore) < 750.0
     @test isapprox(last_2d.w_S, last(ref.core_sulfur); atol=0.005)
+    # The cells at the edge hold metal that is not packed, so the core lacks 28 % of the mass of
+    # the 1-D model. A flow limit of 4 % in place of 5 % would give 40 % more mass.
+    @test isapprox(last_2d.mass, 0.72 * last(ref.core_mass_hist); rtol=0.05)
     # The time at which the core has half of its last mass
     half(mass) = findfirst(>=(0.5 * last(mass)), mass)
     time_2d = core[half([c.mass for c in core])].time_yr
@@ -82,7 +85,7 @@ end
     @test isapprox(profile.w_S[rim], fill(0.145885, count(rim)); atol=1.0e-5)
 end
 
-@testset "The tutorial on iron, FeS and the core prints these numbers" begin
+@testset "The tutorial on iron and FeS prints the numbers of the default rock" begin
     dir = mktempdir()
     input = TOML.parsefile(joinpath(@__DIR__, "..", "configs", "rock_mix_tutorial.toml"))
     input["output"]["output_dir"] = dir

@@ -1,7 +1,7 @@
 # Tutorial: Iron, FeS and the First Core
 
 Does a body with more iron form a larger core?
-In this tutorial you run the same warm body with 4 rocks and find that the answer is no, as long as its silicate stays solid.
+In this tutorial you run the same warm body with 4 rocks, from $0$ to $18$ % free iron, and find the largest core at $6$ %.
 You learn how to set the iron, the FeS and the FeO of the rock, and how to read the core from the results.
 
 You need an installed `Erebus.jl` ([Quickstart](quickstart.md)).
@@ -24,8 +24,8 @@ Then it sinks through the solid silicate and collects in the centre.
 ## The configuration
 
 The file `configs/rock_mix_tutorial.toml` describes a body of $50$ km radius that starts at $1350$ K, above the first melting of the metal and below that of the silicate.
-No heat leaves the box, so the body stays at this temperature.
-It takes $30$ steps of $100$ years, which is enough for the melt to reach the centre.
+No heat leaves the box, and the decay of $^{26}$Al and $^{60}$Fe warms the body by about $3$ K.
+The run takes $30$ steps of at most $100$ years, nearly $3000$ years in all, which is enough for the melt to reach the centre.
 These sections set the rock and the flow of the metal:
 
 ```toml
@@ -46,7 +46,7 @@ The [configuration reference](../reference/config_schema.md#rock_mix) lists the 
 ## Run the 4 rocks
 
 The free iron rises from $0$ to $18$ % of the weight, while the FeS and the FeO fall.
-Start Julia in the folder of `Erebus.jl`.
+Start Julia with `julia --project=.` in the folder of `Erebus.jl`.
 This code changes the 3 values and runs each case, about 1 minute for each rock:
 
 ```julia
@@ -123,7 +123,7 @@ Here $R = 50$ km is the radius of the body, and $\phi_\mathrm{melt}$ and $\phi_\
 The cells of the grid are $4.4$ km wide, so a difference of 1 or 2 km is no surprise.
 
 - **Without free iron nothing melts.** FeS alone melts at $1463$ K.
-- **More iron with less FeS gives a smaller core.** The FeS sets how much melt there is.
+- **A core needs iron and FeS.** The rock with $6$ % iron and $12$ % FeS forms the largest core. With more iron and less FeS there is less melt, because the FeS runs out.
 - **The rock with the most iron keeps it all.** Its $2.5$ % of melt stays below the limit of $5$ %.
 - **The core holds more sulfur than the rock had.** The metal of the default rock starts with $14.6$ % sulfur. The metal of the core holds up to $27.9$ %, and the rock that lost melt keeps at least $12.6$ %.
 
@@ -132,8 +132,7 @@ The cells of the grid are $4.4$ km wide, so a difference of 1 or 2 km is no surp
 ## Try it yourself
 
 - Set `phi_crit_perc = 0.02` in `[coreformation]`. The melt then flows from $2$ % of the volume on. Which rocks form a core now?
-- Start the body at $1500$ K. The FeS of the first rock then melts without any free iron.
-- Leave out `w_silicate_FeO`. The code then takes $13$ % less half of the free iron.
+- Start the body at $1500$ K. The FeS of the first rock then melts without any free iron. In this file the silicate never melts; in a real body it starts to melt at about $1400$ K, and `melting.active = true` adds this.
 
 ---
 

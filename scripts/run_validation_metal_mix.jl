@@ -1,6 +1,7 @@
 #!/usr/bin/env julia
 # Run spheres of 20 km with 4 rocks of iron and FeS, in 2-D and with the 1-D reference model, and
-# write the CSV files of the figure "core". The default is Nx=65 and all rocks of ROCKS.
+# write the CSV files of the figure "core" and the rows of its table (table.md) of the page on iron
+# and FeS in the rock. The default is Nx=65 and all rocks of ROCKS.
 # Usage: julia --project=. scripts/run_validation_metal_mix.jl <out_dir> [Nx] [iron+FeS ...]
 
 using Printf
@@ -16,6 +17,10 @@ const ROCKS = (
     (; iron=18.0, sulfide=3.0, FeO=4.0, profile=false),
 )
 
+# Limits at 65 nodes: core radius [cells], and time of half of the last radius [yr]
+const RADIUS_LIMIT, TIME_LIMIT = 1.25, 4.0e4
+
+"Name of the files of `rock`."
 name(rock) = @sprintf("%.0f_%.0f", rock.iron, rock.sulfide)
 
 """
@@ -56,7 +61,7 @@ end
     run_rock(dir, rock, Nx) -> Nothing
 
 Run `rock` in 1-D and in 2-D, write both core histories and, for the rock of panels (b) and (c),
-both profiles, and print the results.
+both profiles, add the row of the table, and print the differences.
 """
 function run_rock(dir, rock, Nx)::Nothing
     ref = reference(rock)
@@ -97,25 +102,60 @@ function run_rock(dir, rock, Nx)::Nothing
             (; r_km=p.r ./ 1000.0, metal_pct=100.0 .* p.share, sulfur_pct=100.0 .* p.w_S),
         )
     end
-    last_2d = last(run.core)
-    @printf(
-        "%s Nx=%d radius %.2f / %.2f km, mass %.3e / %.3e kg, sulfur %.2f / %.2f %%\n",
-        name(rock),
-        Nx,
-        last_2d.rcore / 1000.0,
-        last(ref.rcore_hist) / 1000.0,
-        last_2d.mass,
-        last(ref.core_mass_hist),
-        100.0 * last_2d.w_S,
-        100.0 * last(ref.core_sulfur)
+    open(
+        io -> println(io, table_row(rock, ref, last(run.core))),
+        joinpath(dir, "table.md"),
+        "a",
     )
+    iszero(last(run.core).rcore) && iszero(last(ref.rcore_hist)) && return nothing
+    cells = (last(run.core).rcore - last(ref.rcore_hist)) / run.cell
+    half(time, rcore) = time[findfirst(>=(0.5 * last(rcore)), rcore)]
+    years =
+        half(run.time_yr, run.rcore) -
+        half(eachindex(ref.rcore_hist) .* ref.dt_yr, ref.rcore_hist)
+    @printf(
+        "%s Nx=%d: radius %.2f cells, half radius %.0f yr\n", name(rock), Nx, cells, years
+    )
+    Nx < 65 ||
+        (abs(cells) <= RADIUS_LIMIT && abs(years) <= TIME_LIMIT) ||
+        error("$(name(rock)): the core differs from the 1-D model by more than the limits")
     return nothing
 end
 
+"""
+    table_row(rock, ref, core) -> String
+
+Row of the table of the page: radius, mass and sulfur of the core, 1-D model and Erebus.
+"""
+function table_row(rock, ref, core)
+    models = (
+        (;
+            rcore=last(ref.rcore_hist),
+            mass=last(ref.core_mass_hist),
+            w_S=last(ref.core_sulfur),
+        ),
+        core,
+    )
+    cells = [@sprintf("\$%.0f + %.0f\$ %%", rock.iron, rock.sulfide)]
+    for (field, write) in (
+        (:rcore, r -> @sprintf("\$%.2f\$ km", r / 1000.0)),
+        (:mass, m -> @sprintf("\$%.2f \\times 10^{15}\$ kg", m / 1.0e15)),
+        (:w_S, w -> @sprintf("\$%.1f\$ %%", 100.0 * w)),
+    )
+        for model in models
+            none = field === :rcore ? "no core" : ""
+            push!(cells, iszero(model.rcore) ? none : write(getfield(model, field)))
+        end
+    end
+    return "| " * join(cells, " | ") * " |"
+end
+
+"Run the rocks that `args` names, see the usage above."
 function main(args)
     isempty(args) &&
         error("usage: run_validation_metal_mix.jl <out_dir> [Nx] [iron+FeS ...]")
     dir = mkpath(args[1])
+    rm(joinpath(dir, "table.md"); force=true)
     Nx = length(args) > 1 ? parse(Int, args[2]) : 65
     wanted = replace.(args[3:end], "+" => "_")
     rocks = [rock for rock in ROCKS if isempty(wanted) || name(rock) in wanted]

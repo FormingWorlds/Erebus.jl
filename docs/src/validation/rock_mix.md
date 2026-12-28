@@ -206,7 +206,7 @@ This keeps the iron and the FeS of the cell, but it removes differences between 
 This check fails if solid iron sinks together with the melt, if the melt starts to flow at a wrong share of the volume, or if the core gets the wrong sulfur.
 
 **What it tests.**
-A sphere of $20$ km radius with $25$ % pores forms $0.85$ million years after CAIs at $290$ K, and the decay of $^{26}$Al heats it.
+A sphere of $20$ km radius with $25$ % pores forms $0.85$ million years after the oldest solids of the Solar System at $290$ K, and the decay of $^{26}$Al heats it.
 We follow it for $1.2$ million years with each of the 4 rocks, and compare the core with that of a 1-D model.
 
 **How we know the right answer.**
@@ -216,8 +216,8 @@ A calculation by hand checks this program: in a body of $1313$ K that has draine
 This balance gives a core radius of $6.07$ km for the third rock, and the program gives $6.10$ km with shells of $0.1$ km.
 
 **Why it matters.**
-Rock with more iron does not make a larger core here.
-The first melt needs FeS, so the rock with $18$ % iron and $3$ % FeS makes too little melt and keeps all its metal.
+The rock with the most iron does not form the largest core.
+The first melt needs iron and FeS: the core is largest for the rock with $6$ % iron and $12$ % FeS, and the rock with $18$ % iron and $3$ % FeS makes too little melt and keeps all its metal.
 
 ```@raw html
 <div class="validation-fig-light">
@@ -257,8 +257,8 @@ With the default the 1-D model puts at most $3$ % more metal in the core, and ha
     - Core: all rock with at least 40 % metal by volume, in both models.
     - Tolerance at 65 nodes, as for the percolation case of [Core Formation](core_formation.md): 1.25 cells for the radius and 40 000 years for the time at which the core has half of its last radius. The runs differ by at most 0.54 cells and 13 000 years.
     - The test runs the third rock with 33 nodes: 0.5 cells for the radius, 0.5 % for the sulfur of the core and 80 000 years for the time at which the core has half of its last mass.
-    - Test ids: testsets "A drained sphere keeps its solid iron and 5.0 % of melt" and "Core of a sphere that heats up, in 2-D and in 1-D" in `test/test_rock_mix_core.jl`.
-    - Command: `julia --project=. -e 'using Test; include("test/test_rock_mix_core.jl")'`; all runs of the figure: `julia --project=. scripts/run_validation_metal_mix.jl <folder>`.
+    - Test ids: testsets "A drained sphere keeps its solid iron and 5.0 % of melt", which checks the 1-D model against the balance by hand, and "Core of a sphere that heats up, in 2-D and in 1-D" in `test/test_rock_mix_core.jl`.
+    - Command: `julia --project=. -e 'using Test; include("test/test_rock_mix_core.jl")'`; the runs of the figure and the table: `julia --project=. scripts/run_validation_metal_mix.jl <folder>`, which stops when a core is outside the limits at 65 nodes.
 
 ---
 
