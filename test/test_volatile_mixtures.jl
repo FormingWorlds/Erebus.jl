@@ -670,8 +670,14 @@ using Erebus.Particles
             props_rdx, [300.0, 420.0, 1300.0], p_lith, rdx_cfg; Xfem=[0.0, 0.0, 0.0]
         )
         @test isapprox(props_rdx.nFe0_m[3], 0.0; atol=1e-12)
-        @test props_rdx.deltaIW_m[3] > props_rdx.deltaIW_m[1]
-        @test 0.5 < props_rdx.deltaIW_m[3] < 1.2
+        # Graphite of JANAF C-093 and C-095 lies just below IW at 1300 K and 100 bar
+        @test isapprox(props_rdx.deltaIW_m[3], -0.03537; atol=0.02, rtol=0.0)
+        deep = Erebus.marker_redox_components(
+            0.0, props_rdx.nFe2_m[3], 0.0; n_C_graphite=props_rdx.nC_graphite_m[3]
+        )
+        # 1 kbar tests the formula of the code, not nature to 0.02: the gas is ideal, and the
+        # pressure terms of the iron buffer and graphite, together about -0.06, are left out
+        @test isapprox(Erebus.local_delta_iw(deep, 1300.0, 1.0e8), 1.33750; atol=0.02)
 
         # Verify extensive redox budget conservation: Mantle residue + Core metal == Total
         c_after_seg = Erebus.marker_redox_components(
