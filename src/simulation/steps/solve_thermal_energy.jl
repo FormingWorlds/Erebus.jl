@@ -878,6 +878,100 @@ function _accept_pore_heat!(
 end
 
 """
+Compute metal flow and its heat source for one thermal iteration.
+
+$(SIGNATURES)
+
+# Arguments
+- `state`: current grids and markers
+- `coords`: grid coordinates in m
+- `cfg`: simulation configuration
+- `ws`: work arrays with the marker fields at the start of the step
+
+# Returns
+- Relative changes in total iron, oxidised iron and bound water, or `nothing` without exchange.
+"""
+function _run_metal_segregation_step!(state, coords, cfg, ws)
+    g = state.grids
+    core = state.markers.core
+    marknum = length(state.markers)
+    metal_balance = nothing
+    metal = state.markers.groups.metal
+    _restore_segregation_step_start!(state, cfg, ws)
+    has_vols = haskey(state.markers.groups, :volatiles)
+    vols = has_vols ? state.markers.groups.volatiles : nothing
+    has_redox = cfg.redox.active && haskey(state.markers.groups, :redox)
+    nC_gr = has_redox ? state.markers.groups.redox.nC_graphite_m : nothing
+    _keep_rock_before_exchange!(state, ws)
+    XWsolidm_new = copy(core.XWsolidm)
+    geo = cfg.geometry
+
+    seg_res = apply_metal_segregation!(
+        core.xm,
+        core.ym,
+        core.tm,
+        core.tkm,
+        core.phim,
+        metal.Xfe_bulk,
+        metal.Xfem,
+        marknum,
+        state.dt,
+        cfg.coreformation;
+        coords=coords,
+        xcenter=state.accumulators.xcenter,
+        ycenter=state.accumulators.ycenter,
+        rplanet=state.accumulators.rplanet,
+        gx=g.gx,
+        gy=g.gy,
+        Q_seg_grid=g.Q_seg_grid,
+        dissipation_heating=cfg.coreformation.segregation_heating,
+        sensible_heat_exchange=true,
+        rho_silicate=cfg.materials.rhosolidm[1],
+        rho_silicate_melt=(
+            cfg.melting.active ? cfg.melting.rho_melt : cfg.materials.rhosolidm[1]
+        ),
+        rhocp_silicate=cfg.materials.rhocpsolidm[1],
+        eta_silicate=cfg.materials.etasolidm[1],
+        eta_silicate_hot=cfg.materials.etasolidmm[1],
+        tmsolidphase=cfg.thermodynamics.tmsolidphase,
+        alpha_eta=cfg.melting.alpha_eta,
+        phi_crit_silicate=cfg.melting.phi_crit,
+        eta_melt_silicate=cfg.melting.eta_melt,
+        etamax=cfg.solver.etamax,
+        ETA=nothing,
+        Fm=core.Fm,
+        T_solidus_silicate=cfg.melting.T_solidus[1],
+        T_liquidus_silicate=cfg.melting.T_liquidus[1],
+        cfg_partition=cfg.metal_partition,
+        rock_mix_active=has_rock_mix(cfg),
+        Xfe_H_m=metal.Xfe_H_m,
+        Xfe_C_m=metal.Xfe_C_m,
+        Xfe_N_m=metal.Xfe_N_m,
+        Xfe_S_m=metal.Xfe_S_m,
+        XH2Om=vols !== nothing ? vols.XH2Om : nothing,
+        XCm=vols !== nothing ? vols.XCm : nothing,
+        XNm=vols !== nothing ? vols.XNm : nothing,
+        XSm=vols !== nothing ? vols.XSm : nothing,
+        X_graphite_m=vols !== nothing ? vols.X_graphite_m : nothing,
+        nC_graphite_m=nC_gr,
+        spherical_metric=cfg.geometry.spherical_metric,
+        w3d_m=core.w3d_m,
+        phi_dry=dry_porosity(state.markers),
+        solid_depth_m=dry_solid_depths(
+            core, coords; geo.spherical_metric, geo.spherical_flow
+        ),
+        rock_depth_m=rock_depths(core, coords; geo.spherical_metric, geo.spherical_flow),
+        XWsolidm=XWsolidm_new,
+        workspace=ws.metal_segregation,
+    )
+    if seg_res.n_subcycles > 0
+        metal_balance = _trade_moved_metal!(state, cfg, ws, XWsolidm_new)
+    end
+    state.accumulators.max_v_seg_prev = seg_res.max_v_char
+    return metal_balance
+end
+
+"""
 Solve the thermal energy conservation equation with segregation sources and convection.
 
 $(SIGNATURES)
@@ -896,7 +990,6 @@ function solve_thermal_energy!(
     DHP_pyro=nothing,
 )
     g = state.grids
-    core = state.markers.core
     marknum = length(state.markers)
 
     pore_water = has_pore_water(state.markers)
@@ -965,80 +1058,7 @@ function solve_thermal_energy!(
 
     metal_balance = nothing
     if coreformation_active_val && haskey(state.markers.groups, :metal)
-        metal = state.markers.groups.metal
-        _restore_segregation_step_start!(state, cfg, ws)
-        has_vols = haskey(state.markers.groups, :volatiles)
-        vols = has_vols ? state.markers.groups.volatiles : nothing
-        has_redox = cfg.redox.active && haskey(state.markers.groups, :redox)
-        nC_gr = has_redox ? state.markers.groups.redox.nC_graphite_m : nothing
-        _keep_rock_before_exchange!(state, ws)
-        XWsolidm_new = copy(core.XWsolidm)
-        geo = cfg.geometry
-
-        seg_res = apply_metal_segregation!(
-            core.xm,
-            core.ym,
-            core.tm,
-            core.tkm,
-            core.phim,
-            metal.Xfe_bulk,
-            metal.Xfem,
-            marknum,
-            state.dt,
-            cfg.coreformation;
-            coords=coords,
-            xcenter=state.accumulators.xcenter,
-            ycenter=state.accumulators.ycenter,
-            rplanet=state.accumulators.rplanet,
-            gx=g.gx,
-            gy=g.gy,
-            Q_seg_grid=g.Q_seg_grid,
-            dissipation_heating=cfg.coreformation.segregation_heating,
-            sensible_heat_exchange=true,
-            rho_silicate=cfg.materials.rhosolidm[1],
-            rho_silicate_melt=(
-                cfg.melting.active ? cfg.melting.rho_melt : cfg.materials.rhosolidm[1]
-            ),
-            rhocp_silicate=cfg.materials.rhocpsolidm[1],
-            eta_silicate=cfg.materials.etasolidm[1],
-            eta_silicate_hot=cfg.materials.etasolidmm[1],
-            tmsolidphase=cfg.thermodynamics.tmsolidphase,
-            alpha_eta=cfg.melting.alpha_eta,
-            phi_crit_silicate=cfg.melting.phi_crit,
-            eta_melt_silicate=cfg.melting.eta_melt,
-            etamax=cfg.solver.etamax,
-            ETA=nothing,
-            Fm=core.Fm,
-            T_solidus_silicate=cfg.melting.T_solidus[1],
-            T_liquidus_silicate=cfg.melting.T_liquidus[1],
-            cfg_partition=cfg.metal_partition,
-            rock_mix_active=has_rock_mix(cfg),
-            Xfe_H_m=metal.Xfe_H_m,
-            Xfe_C_m=metal.Xfe_C_m,
-            Xfe_N_m=metal.Xfe_N_m,
-            Xfe_S_m=metal.Xfe_S_m,
-            XH2Om=vols !== nothing ? vols.XH2Om : nothing,
-            XCm=vols !== nothing ? vols.XCm : nothing,
-            XNm=vols !== nothing ? vols.XNm : nothing,
-            XSm=vols !== nothing ? vols.XSm : nothing,
-            X_graphite_m=vols !== nothing ? vols.X_graphite_m : nothing,
-            nC_graphite_m=nC_gr,
-            spherical_metric=cfg.geometry.spherical_metric,
-            w3d_m=core.w3d_m,
-            phi_dry=dry_porosity(state.markers),
-            solid_depth_m=dry_solid_depths(
-                core, coords; geo.spherical_metric, geo.spherical_flow
-            ),
-            rock_depth_m=rock_depths(
-                core, coords; geo.spherical_metric, geo.spherical_flow
-            ),
-            XWsolidm=XWsolidm_new,
-            workspace=ws.metal_segregation,
-        )
-        if seg_res.n_subcycles > 0
-            metal_balance = _trade_moved_metal!(state, cfg, ws, XWsolidm_new)
-        end
-        state.accumulators.max_v_seg_prev = seg_res.max_v_char
+        metal_balance = _run_metal_segregation_step!(state, coords, cfg, ws)
     end
 
     if cfg.venting.active && cfg.venting.latent_cooling

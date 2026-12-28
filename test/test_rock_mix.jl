@@ -1100,11 +1100,12 @@ end
     Erebus._add_iron_to_metal!(metal, 1, -iron, MIX_RHO_SIL, sil)
     h, c, n = metal.Xfe_H_m[1], metal.Xfe_C_m[1], metal.Xfe_N_m[1]
     @test h + c + n + metal.Xfe_S_m[1] <= 1.0e6
-    @test minimum((h, c, n)) >= 0.0
     # The caller accounts for the change in silicate mass after the transfer.
     water = sil.XH2Om[1] * 1.0e4 * 2.0 * Erebus.M_H / Erebus.M_H2O
     for (before, left, moved) in
         ((250.0, h, water), (1000.0, c, sil.XCm[1]), (150.0, n, sil.XNm[1]))
+        @test 0.0 <= left <= 1.0e6 - metal.Xfe_S_m[1]
+        @test 0.0 <= moved <= before * (iron + sulfide) / (1 - iron - sulfide)
         @test isapprox(
             left * sulfide + moved * (1 - iron - sulfide),
             before * (iron + sulfide);

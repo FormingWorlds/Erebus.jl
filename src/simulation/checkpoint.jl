@@ -828,6 +828,38 @@ function load_state(checkpoint_path::AbstractString)
 end
 
 """
+Fill the amounts of iron, FeS and FeO that a restart compares.
+
+$(SIGNATURES)
+
+# Arguments
+- `cfg`: saved or requested simulation configuration
+- `compare_mix`: true if both configurations specify iron and FeS
+
+# Returns
+- Configuration dictionary with both rocks in wt% of dry rock for a mix of iron and FeS.
+"""
+function _restart_inputs(cfg::SimulationConfig, compare_mix::Bool)
+    values = config_to_dict(cfg)
+    compare_mix || return values
+    mix, acc = values["rock_mix"], values["accretion"]
+    if isnan(cfg.rock_mix.w_metal_iron)
+        mix["w_metal_iron"], mix["w_metal_sulfide"] = DEFAULT_ROCK_METAL
+    end
+    if isnan(cfg.rock_mix.w_silicate_FeO)
+        mix["w_silicate_FeO"] = _default_FeO(mix["w_metal_iron"])
+    end
+    if isnan(cfg.accretion.w_metal_iron_accreted)
+        for field in ("w_metal_iron", "w_metal_sulfide", "w_silicate_FeO")
+            acc[field * "_accreted"] = mix[field]
+        end
+    elseif isnan(cfg.accretion.w_silicate_FeO_accreted)
+        acc["w_silicate_FeO_accreted"] = _default_FeO(cfg.accretion.w_metal_iron_accreted)
+    end
+    return values
+end
+
+"""
     compare_restart_configs(cfg_saved::SimulationConfig, cfg_current::SimulationConfig)::Vector{String}
 
 Compare configuration of saved checkpoint against restart configuration.
@@ -841,28 +873,9 @@ For a mix of iron and FeS, the comparison includes the defaults of both rocks.
 function compare_restart_configs(
     cfg_saved::SimulationConfig, cfg_current::SimulationConfig
 )::Vector{String}
-    d_saved = config_to_dict(cfg_saved)
-    d_curr = config_to_dict(cfg_current)
-    if has_rock_mix(cfg_saved) && has_rock_mix(cfg_current)
-        for (cfg, values) in ((cfg_saved, d_saved), (cfg_current, d_curr))
-            mix, acc = values["rock_mix"], values["accretion"]
-            if isnan(cfg.rock_mix.w_metal_iron)
-                mix["w_metal_iron"], mix["w_metal_sulfide"] = DEFAULT_ROCK_METAL
-            end
-            if isnan(cfg.rock_mix.w_silicate_FeO)
-                mix["w_silicate_FeO"] = _default_FeO(mix["w_metal_iron"])
-            end
-            if isnan(cfg.accretion.w_metal_iron_accreted)
-                for field in ("w_metal_iron", "w_metal_sulfide", "w_silicate_FeO")
-                    acc[field * "_accreted"] = mix[field]
-                end
-            elseif isnan(cfg.accretion.w_silicate_FeO_accreted)
-                acc["w_silicate_FeO_accreted"] = _default_FeO(
-                    cfg.accretion.w_metal_iron_accreted
-                )
-            end
-        end
-    end
+    compare_mix = has_rock_mix(cfg_saved) && has_rock_mix(cfg_current)
+    d_saved = _restart_inputs(cfg_saved, compare_mix)
+    d_curr = _restart_inputs(cfg_current, compare_mix)
     diffs = String[]
 
     all_secs = sort(collect(union(keys(d_saved), keys(d_curr))))
@@ -1081,6 +1094,59 @@ function save_state(
 end
 
 """
+Read the metal on each marker and recover absent fields from its rock where possible.
+
+$(SIGNATURES)
+
+# Arguments
+- `data`: checkpoint arrays by field name
+- `core`: marker positions and material types
+- `cfg`: simulation configuration for the restart
+
+# Returns
+- Metal properties with the volume fraction of metal and sulfur in ppm by mass.
+
+# Raises
+- `CheckpointError` if the rock type alone cannot determine a required iron inventory.
+"""
+function _restore_metal_group(data, core::CoreGroup, cfg::SimulationConfig)
+    marknum = length(core.xm)
+    metal_vals = Any[]
+    rocks = map(material -> start_rock(cfg, material), (1, 2))
+    for k in fieldnames(MetalGroup)
+        sk = string(k)
+        v = get(data, sk, nothing)
+        if v !== nothing
+            push!(metal_vals, v)
+        elseif k === :w_Fe_silicate0_m
+            if has_rock_mix(cfg) &&
+                cfg.thermodynamics.hr_fe &&
+                !cfg.redox.active &&
+                cfg.accretion.active &&
+                rocks[1].w_FeO_silicate != accreted_rock(cfg).w_FeO_silicate
+                throw(CheckpointError("Missing silicate iron of the accreted rock"))
+            end
+            push!(
+                metal_vals,
+                [t < 3 ? rocks[t].w_FeO_silicate * M_Fe / M_FeO : 0.0 for t in core.tm],
+            )
+        elseif k === :Xfe_bulk
+            any(>(0.0), core.v_metal_m) && throw(
+                CheckpointError(
+                    "Checkpoint holds the metal volume of its markers but not their metal share 'Xfe_bulk'",
+                ),
+            )
+            push!(metal_vals, [t < 3 ? rocks[t].share : 0.0 for t in core.tm])
+        elseif k === :Xfe_S_m && !haskey(data, "Xfe_bulk")
+            push!(metal_vals, [t < 3 ? 1.0e6 * rocks[t].w_S : 0.0 for t in core.tm])
+        else
+            push!(metal_vals, zeros(Float64, marknum))
+        end
+    end
+    return MetalGroup(metal_vals...)
+end
+
+"""
     restore_checkpoint_markers(data, core::CoreGroup, effective_cfg::SimulationConfig)
 
 Restore optional marker groups from checkpoint data and validate array lengths.
@@ -1109,44 +1175,8 @@ function restore_checkpoint_markers(data, core::CoreGroup, effective_cfg::Simula
         )
     end
 
-    if effective_cfg.metal_partition.active ||
-        effective_cfg.coreformation.percolation_active ||
-        effective_cfg.coreformation.settling_active ||
-        effective_cfg.thermodynamics.hr_fe ||
-        haskey(data, "Xfem")
-        metal_vals = Any[]
-        rocks = map(material -> start_rock(effective_cfg, material), (1, 2))
-        for k in fieldnames(MetalGroup)
-            sk = string(k)
-            v = get(data, sk, nothing)
-            if v !== nothing
-                push!(metal_vals, v)
-            elseif k === :w_Fe_silicate0_m
-                if has_rock_mix(effective_cfg) &&
-                    effective_cfg.thermodynamics.hr_fe &&
-                    !effective_cfg.redox.active &&
-                    effective_cfg.accretion.active &&
-                    rocks[1].w_FeO_silicate != accreted_rock(effective_cfg).w_FeO_silicate
-                    throw(CheckpointError("Missing silicate iron of the accreted rock"))
-                end
-                push!(
-                    metal_vals,
-                    [t < 3 ? rocks[t].w_FeO_silicate * M_Fe / M_FeO : 0.0 for t in core.tm],
-                )
-            elseif k === :Xfe_bulk
-                any(>(0.0), core.v_metal_m) && throw(
-                    CheckpointError(
-                        "Checkpoint holds the metal volume of its markers but not their metal share 'Xfe_bulk'",
-                    ),
-                )
-                push!(metal_vals, [t < 3 ? rocks[t].share : 0.0 for t in core.tm])
-            elseif k === :Xfe_S_m && !haskey(data, "Xfe_bulk")
-                push!(metal_vals, [t < 3 ? 1.0e6 * rocks[t].w_S : 0.0 for t in core.tm])
-            else
-                push!(metal_vals, zeros(Float64, marknum))
-            end
-        end
-        push!(group_pairs, :metal => MetalGroup(metal_vals...))
+    if has_metal(effective_cfg) || haskey(data, "Xfem")
+        push!(group_pairs, :metal => _restore_metal_group(data, core, effective_cfg))
     end
 
     if effective_cfg.volatiles.active ||
