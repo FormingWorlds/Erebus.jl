@@ -13,7 +13,7 @@ Configuration options and parameter bounds appear in [Configuration Schema](../r
 
 ### Iron, FeS and FeO of the Rock
 
-How much metal does the rock hold, and how much of it is iron?
+Rock holds its metal as grains of free iron and grains of iron sulfide (FeS).
 The section [`[rock_mix]`](../reference/config_schema.md#rock_mix) sets the free iron, the FeS and the FeO of the silicate in weight percent of the dry rock.
 Without any input the rock holds 12 % iron, 8 % FeS and 7 % FeO.
 The other 80 % are silicate, which includes the FeO.
@@ -40,7 +40,7 @@ Rock that a growing body takes up holds the same mix, unless [`[accretion]`](../
 
 ### Melting of Iron with FeS
 
-Which part of the metal melts first, and how much?
+The iron and the FeS of a rock melt together, and the FeS decides how much melts first.
 A mixture of iron and FeS melts at the *eutectic*, 1263 K, although iron alone melts at 1809 K and FeS alone at 1463 K.
 The first melt has a fixed composition with 33 wt% sulfur, whatever the rock holds.
 Rock with much iron and little FeS therefore makes little melt: the FeS runs out, and the rest of the iron stays solid.
@@ -70,7 +70,7 @@ With 18 % iron and 3 % FeS only 2.5 % of the volume melts, so the metal stays in
 
 ### Melt That Takes Its Sulfur Along
 
-What stays behind when the melt flows away?
+The melt takes most of the sulfur to the core, and solid iron stays behind.
 Melt that leaves a cell takes iron and FeS in the ratio of the liquidus, and the solid iron stays.
 Each marker therefore keeps count of its metal and of its sulfur (`Xfe_S_m`, in ppm of the metal), and the body keeps its iron and its FeS to rounding.
 Rock that lost its melt holds less sulfur, so it melts less when it is heated again; the core takes up melt and gets more sulfur than the rock had.

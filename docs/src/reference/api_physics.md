@@ -23,6 +23,7 @@ Pages = [
     "src/physics/melting_convection.jl",
     "src/physics/core_dynamics.jl",
     "src/physics/metal_partitioning.jl",
+    "src/physics/iron_sulfide.jl",
     "src/physics/meteorite_suite.jl",
     "src/redox.jl",
     "src/physics/volatile_mixtures.jl",
