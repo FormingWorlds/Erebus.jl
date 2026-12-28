@@ -276,8 +276,11 @@ No test compares panel (b).
 
 **Known limit.**
 With the default `reaction.fluid_overpressure_coupling = true`, this body gets $8$ to $9$ K hotter with $33$ and $65$ nodes.
-The pressure equations then make the rock close the full volume of the water that the minerals take up, and count this work as heat.
-The growing minerals fill $93$ percent of this volume, so most of this heat is not real.
+The pressure equation of the water then loses the full volume of the water that the minerals bind.
+The pressure equation of the rock gains the volume by which the minerals grow, which is $93$ percent of the water volume.
+Rock and pores together therefore shrink by only $7$ percent of the water volume.
+The rock deforms while the minerals grow into the pores, and Erebus counts the work of this deformation as heat.
+The 1-D model has no stress, so this case does not check that heat.
 
 The measured values need fewer time steps: $2160$ in place of $2882$ with $65$ nodes, and $1723$ in place of $2002$ with $33$ nodes.
 
