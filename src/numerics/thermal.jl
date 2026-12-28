@@ -594,7 +594,7 @@ Largest inflow rate of the upwind fluid heat term over the interior P nodes [1/s
 For each node the rate is the sum over inflow faces of `m_F * rhocpf(T_up) * |q| / (RHOCP * h)`,
 with the same face multipliers and upstream temperatures as `compute_fluid_advection_heat!`.
 An explicit step with `dt * rate <= 1` keeps the node between its upstream temperatures. For a
-[`PoreFilling`](@ref) with `phi`, `RHOCP` counts at the mean between the 2 temperatures of a face where
+[`PoreFilling`](@ref), `RHOCP` counts at the mean between the 2 temperatures of a face where
 this is lower.
 
 # Parameters
@@ -607,13 +607,14 @@ this is lower.
 - `coords`: grid coordinates
 - `spherical_flow`: multiply inflow face rates by `m_F = w_F / w_P` (`Bool`, default `false`)
 - `xcenter`, `ycenter`: planetesimal centre coordinates [m], required finite when `spherical_flow = true`
-- `phi`: porosity at P nodes [-], or `nothing`; only a [`PoreFilling`](@ref) uses it
+- `phi`: porosity at P nodes [-], or `nothing`; a [`PoreFilling`](@ref) needs it, and nothing else
+  uses it
 
 # Returns
 - `Float64`: the largest rate, 0 when no face has inflow
 
 # Raises
-- `ArgumentError`: when array sizes differ from the P grid or `spherical_flow = true` with non-finite `xcenter` or `ycenter`
+- `ArgumentError`: when array sizes differ from the P grid, a `PoreFilling` has no `phi`, or `spherical_flow = true` with non-finite `xcenter` or `ycenter`
 - `DomainError`: when `rhocpf` is negative or not finite on an inflow face, or `RHOCP` is
   not positive at a node with a positive inflow rate
 """
@@ -637,9 +638,9 @@ function fluid_advection_inflow_rate(
         size(RHOCP) != grid_size
         throw(ArgumentError("tk, qxD, qyD and RHOCP must have the P grid size $grid_size"))
     end
-    phi === nothing ||
-        size(phi) == grid_size ||
-        throw(ArgumentError("phi must have the P grid size $grid_size"))
+    needs_phi = rhocpf isa PoreFilling
+    (phi === nothing ? !needs_phi : size(phi) == grid_size) ||
+        throw(ArgumentError("phi must have the P grid size $grid_size for a PoreFilling"))
     xc, yc = _validate_fluid_advection_spherical(spherical_flow, xcenter, ycenter)
     rate = 0.0
     @inbounds for j in 2:(coords.Nx1 - 1), i in 2:(coords.Ny1 - 1)

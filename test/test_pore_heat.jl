@@ -229,7 +229,8 @@ end
         T[:, 1:5] .= 480.0
         qx .= 1.0e-9
         R = fill(3.5e6, shape)
-        rate = fluid_advection_inflow_rate(T, qx, qy, R, filling; coords)
+        phi = fill(0.2, shape)
+        rate = fluid_advection_inflow_rate(T, qx, qy, R, filling; coords, phi)
         c = Erebus.pore_heat(filling, 300.0, 480.0) / 180.0
         @test isapprox(
             rate, max(c, filling(480.0)) * 1.0e-9 / coords.dx / 3.5e6; rtol=1.0e-12
@@ -247,9 +248,11 @@ end
         shape = (coords.Ny1, coords.Nx1)
         phi, still = 0.7, zeros(shape)
         # Water stores less heat below the temperature of the node, and ice much less
-        @test_throws ArgumentError fluid_advection_inflow_rate(
-            fill(300.0, shape), still, still, still, filling; coords, phi=zeros(2, 2)
-        )
+        for wrong in (nothing, zeros(2, 2))
+            @test_throws ArgumentError fluid_advection_inflow_rate(
+                fill(300.0, shape), still, still, still, filling; coords, phi=wrong
+            )
+        end
         for (T_node, T_up) in ((550.0, 530.0), (290.0, 255.0), (300.0, 480.0))
             T, qx, Q = fill(T_up, shape), zeros(shape), zeros(shape)
             T[5, 6] = T_node
