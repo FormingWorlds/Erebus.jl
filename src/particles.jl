@@ -347,8 +347,8 @@ $(SIGNATURES)
 - `rhosolid`: Silicate density [kg/m^3] (default: 3000.0).
 - `rho_metal`: Metallic iron density [kg/m^3] (default: 7000.0).
 - `mix_metal`: Metal arrays of a rock mix ([`mix_metal`](@ref)), whose free iron is the Fe(0) and
-  whose FeS stays when the melt oxidises or reduces iron; `nothing` counts all metal as iron and
-  gives 15 wt% FeO to silicate without iron.
+  whose FeS stays when the melt oxidises or reduces iron. Its share counts in place of `Xfe_bulk`.
+  `nothing` counts all metal as iron and gives 15 wt% FeO to silicate without iron.
 - `silicate`: amounts per mass of silicate ([`silicate_amounts`](@ref)) that keep their mass when
   iron joins or leaves the metal of a rock mix, or `nothing`.
 
@@ -389,19 +389,18 @@ function update_marker_redox!(
 
     marknum = length(tkm)
     w_FeO_silicate = 0.15
-    mix_S_m = mix_metal === nothing ? nothing : mix_metal.Xfe_S_m
+    mix_S_m = nothing
+    if mix_metal !== nothing
+        Xfe_bulk, mix_S_m = mix_metal.Xfe_bulk, mix_metal.Xfe_S_m
+    end
     x_fe_init = clamp(cfg.initial_x_ferric, 0.0, 1.0)
 
     for m in 1:marknum
         rho_s = _marker_silicate_density(m, tm, rhosolidm, rhosolid)
-        n_c_gr = nC_graphite_m !== nothing ? nC_graphite_m[m] : 0.0
-        n_co = nCO_m !== nothing ? nCO_m[m] : 0.0
-        n_co2 = nCO2_m !== nothing ? nCO2_m[m] : 0.0
-        n_ch4 = nCH4_m !== nothing ? nCH4_m[m] : 0.0
-
+        amount(x) = x === nothing ? 0.0 : x[m]
         has_pyrolyzed =
             cfg.pyrolysis_redox &&
-            (n_c_gr > 1.0e-12 || n_co > 1.0e-12 || n_co2 > 1.0e-12 || n_ch4 > 1.0e-12)
+            any(x -> amount(x) > 1.0e-12, (nC_graphite_m, nCO_m, nCO2_m, nCH4_m))
 
         xfe = if Xfe_bulk !== nothing
             max(0.0, Float64(Xfe_bulk[m]))
@@ -476,7 +475,13 @@ function update_marker_redox!(
         end
 
         c = marker_redox_components(
-            n_fe0, n_fe2, n_fe3; n_C_graphite=n_c_gr, n_CO=n_co, n_CO2=n_co2, n_CH4=n_ch4
+            n_fe0,
+            n_fe2,
+            n_fe3;
+            n_C_graphite=amount(nC_graphite_m),
+            n_CO=amount(nCO_m),
+            n_CO2=amount(nCO2_m),
+            n_CH4=amount(nCH4_m),
         )
         deltaIW_m[m] = local_delta_iw(
             c,

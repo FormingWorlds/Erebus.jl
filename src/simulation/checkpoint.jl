@@ -896,6 +896,8 @@ $(SIGNATURES)
 
 # Arguments
 - `cfg_saved`, `cfg_current`: configurations of the checkpoint and of the restart
+- `holds_metal`: whether the markers of the checkpoint have a metal share. They keep it when a
+  restart takes the metal processes out of the configuration.
 
 # Returns
 - `nothing`
@@ -904,20 +906,23 @@ $(SIGNATURES)
 - `CheckpointError`: if both runs have metal and only 1 of them is a mix ([`has_rock_mix`](@ref)),
   or if a run without metal would continue a mix, whose iron and FeS it does not know
 """
-function _check_kind_of_metal(cfg_saved::SimulationConfig, cfg_current::SimulationConfig)
-    has_metal(cfg_saved) || return nothing
+function _check_kind_of_metal(
+    cfg_saved::SimulationConfig, cfg_current::SimulationConfig, holds_metal::Bool
+)
+    has_metal(cfg_saved) || holds_metal || return nothing
     has_metal(cfg_current) || has_rock_mix(cfg_saved) || return nothing
     has_rock_mix(cfg_saved) == has_rock_mix(cfg_current) && return nothing
     kind(cfg) =
         if has_rock_mix(cfg)
             "iron with FeS ([rock_mix])"
         else
-            has_metal(cfg) ? "a share by volume" : "no metal"
+            has_metal(cfg) || cfg === cfg_saved ? "a share by volume" : "no metal"
         end
     advice = if !has_metal(cfg_current)
         "keep the metal process of the checkpoint to continue the run"
     elseif has_rock_mix(cfg_current)
-        "set coreformation.Xfe_bulk = $(cfg_saved.coreformation.Xfe_bulk) to continue the run"
+        share = cfg_saved.coreformation.Xfe_bulk
+        "set coreformation.Xfe_bulk$(isnan(share) ? "" : " = $share") to continue the run"
     else
         "leave coreformation.Xfe_bulk out to continue the run"
     end
@@ -1756,7 +1761,7 @@ function load_simulation_state(
                     ),
                 )
             end
-            _check_kind_of_metal(cfg_saved, target_cfg)
+            _check_kind_of_metal(cfg_saved, target_cfg, haskey(data, "Xfe_bulk"))
             if !force_restart_config
                 throw(
                     CheckpointError(

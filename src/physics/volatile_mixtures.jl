@@ -488,6 +488,19 @@ function step_refractory_pyrolysis_kinetic(
 end
 
 """
+Free iron [mol per kg of rock] and mass share of the silicate in the rock [-] of marker `m`.
+
+Metal of a rock mix can have left the marker since its redox state got `n_fe0`, so the iron that
+its metal holds is the limit. Without a mix `n_fe0` stays, and the share is 1.
+"""
+function _free_iron_and_silicate(n_fe0::Float64, mix_metal, m::Integer, rho_s::Real)
+    mix_metal === nothing && return n_fe0, 1.0
+    rho, iron = _metal_of_marker(0.0, mix_metal.Xfe_S_m, m)
+    w_metal = metal_volume_to_mass_fraction(mix_metal.Xfe_bulk[m], rho, rho_s)
+    return min(n_fe0, w_metal * iron / M_Fe), 1.0 - w_metal
+end
+
+"""
     speciate_pyrolysis_carbon_redox!(
         redox_props, redox_cfg, m::Int, T::Float64, scale::Float64,
         d_c_gas::Float64, d_c_gr::Float64, d_h_gas::Float64, d_n_gas::Float64, Xfem
@@ -525,18 +538,17 @@ function speciate_pyrolysis_carbon_redox!(
 
     def_co2 = d_c_gas * (M_CO2 / M_C)
     def_h2 = d_h_gas
-    if nC_gr_m === nothing || dn_c_iom <= 0.0
-        return (
-            d_c_gas=d_c_gas,
-            d_c_gr=d_c_gr,
-            m_co=0.0,
-            m_co2=def_co2,
-            m_ch4=0.0,
-            m_h2=def_h2,
-            m_h2o=0.0,
-            m_n2=d_n_gas,
-        )
-    end
+    all_co2 = (
+        d_c_gas=d_c_gas,
+        d_c_gr=d_c_gr,
+        m_co=0.0,
+        m_co2=def_co2,
+        m_ch4=0.0,
+        m_h2=def_h2,
+        m_h2o=0.0,
+        m_n2=d_n_gas,
+    )
+    (nC_gr_m === nothing || dn_c_iom <= 0.0) && return all_co2
 
     nFe0_m = hasproperty(redox_props, :nFe0_m) ? redox_props.nFe0_m : nothing
     nFe2_m = hasproperty(redox_props, :nFe2_m) ? redox_props.nFe2_m : nothing
@@ -547,33 +559,22 @@ function speciate_pyrolysis_carbon_redox!(
         if nCO2_m !== nothing
             nCO2_m[m] += dn_c_gas
         end
-        return (
-            d_c_gas=d_c_gas,
-            d_c_gr=d_c_gr,
-            m_co=0.0,
-            m_co2=def_co2,
-            m_ch4=0.0,
-            m_h2=def_h2,
-            m_h2o=0.0,
-            m_n2=d_n_gas,
-        )
+        return all_co2
     end
 
-    n_fe0 = nFe0_m[m]
-    if mix_metal !== nothing
-        # Metal can have left the marker since its redox state was set
-        rho_mix, iron = _metal_of_marker(rho_metal_val, mix_metal.Xfe_S_m, m)
-        w_mix = metal_volume_to_mass_fraction(mix_metal.Xfe_bulk[m], rho_mix, rho_s)
-        n_fe0 = min(n_fe0, w_mix * iron / M_Fe)
-    end
+    n_fe0, w_sil = _free_iron_and_silicate(nFe0_m[m], mix_metal, m, rho_s)
+    w_sil > 0.0 || return all_co2
+    # Carbon counts per kg of silicate and iron per kg of rock
+    dn_c_gr, dn_c_gas, dn_c_iom, scale = w_sil .* (dn_c_gr, dn_c_gas, dn_c_iom, scale)
+    carbon(x) = x === nothing ? 0.0 : x[m] * w_sil
     c_cur = marker_redox_components(
         n_fe0,
         nFe2_m[m],
         nFe3_m[m];
-        n_C_graphite=nC_gr_m[m],
-        n_CO=nCO_m !== nothing ? nCO_m[m] : 0.0,
-        n_CO2=nCO2_m !== nothing ? nCO2_m[m] : 0.0,
-        n_CH4=nCH4_m !== nothing ? nCH4_m[m] : 0.0,
+        n_C_graphite=carbon(nC_gr_m),
+        n_CO=carbon(nCO_m),
+        n_CO2=carbon(nCO2_m),
+        n_CH4=carbon(nCH4_m),
     )
 
     d_IW = if (hasproperty(redox_props, :deltaIW_m) && redox_props.deltaIW_m !== nothing)
@@ -695,15 +696,15 @@ function speciate_pyrolysis_carbon_redox!(
     nFe0_m[m] = c_up.n_Fe0 * per_kg
     nFe2_m[m] = c_up.n_Fe2 * per_kg
     nFe3_m[m] = c_up.n_Fe3 * per_kg
-    nC_gr_m[m] = c_up.n_C_graphite
+    nC_gr_m[m] = c_up.n_C_graphite / w_sil
     if nCO_m !== nothing
-        nCO_m[m] = c_up.n_CO
+        nCO_m[m] = c_up.n_CO / w_sil
     end
     if nCO2_m !== nothing
-        nCO2_m[m] = c_up.n_CO2
+        nCO2_m[m] = c_up.n_CO2 / w_sil
     end
     if nCH4_m !== nothing
-        nCH4_m[m] = c_up.n_CH4
+        nCH4_m[m] = c_up.n_CH4 / w_sil
     end
 
     return (
@@ -793,7 +794,8 @@ $(SIGNATURES)
 - `Xfe_bulk`: Optional marker bulk metallic iron volume fraction array.
 - `rho_metal`: Metallic iron density [kg/m^3] (default: 7000.0).
 - `phi_pack`: Maximum metal volume fraction packing limit (default: 0.65).
-- `mix_metal`: Metal arrays of a rock mix ([`mix_metal`](@ref)), or `nothing`.
+- `mix_metal`: Metal arrays of a rock mix ([`mix_metal`](@ref)), whose share counts in place of
+  `Xfe_bulk`, or `nothing`.
 - `dT_metal`: Interval in which 1 melting reaction of iron and FeS takes place [K] (default: 50).
 - `XH2Om`: Optional marker silicate water concentration array [wt%].
 - `XCm`: Optional marker silicate carbon concentration array [ppmw].
@@ -842,6 +844,7 @@ function update_marker_pyrolysis!(
     gas_m::Union{Nothing,AbstractVector{Float64}}=nothing,
 )
     marknum = length(tkm)
+    mix_metal === nothing || (Xfe_bulk = mix_metal.Xfe_bulk)
     Xfe_bulk !== nothing &&
         length(Xfe_bulk) < marknum &&
         throw(DimensionMismatch("length(Xfe_bulk) must be >= marknum"))

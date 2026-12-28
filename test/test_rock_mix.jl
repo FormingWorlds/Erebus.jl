@@ -476,6 +476,9 @@ end
     m = findfirst(>(0.0), s.state.markers.groups.metal.Xfe_bulk)
     s.state.markers.groups.metal.Xfe_bulk[m] = 1.0 + 1.0e-9
     @test_throws DomainError mix_flow!(s, 1.0e11)
+    # A marker that is all metal is no error
+    s.state.markers.groups.metal.Xfe_bulk[m] = 1.0
+    @test !iszero(mix_flow!(s, 1.0e11).result.n_subcycles)
 end
 
 @testset "The balance of the flow keeps metal above the packing limit" begin
@@ -499,6 +502,7 @@ end
         w3d_m=nothing,
     )
     @test isapprox(share, [0.80, 0.30, 0.65] .- 0.0175 / 3.0; rtol=1.0e-12)
+    @test isapprox(sum(share), 1.75 * 0.99; rtol=1.0e-12)
 end
 
 @testset "Metal without melt stays as it is" begin
@@ -975,7 +979,8 @@ end
     Erebus.update_pyrolysis!(s.state, s.coords, cfg)
     after = carbon_and_valence(markers)
     moved = after.gas .- start.gas
-    @test minimum(abs, moved[rock] ./ silicate[rock]) > 1.0e-3
+    # Between 0.01 and 4 mol of electrons per kg of silicate
+    @test 0.01 < minimum(abs, moved[rock] ./ silicate[rock]) < 4.0
     @test isapprox(after.carbon[rock], start.carbon[rock]; rtol=1.0e-9)
     @test isapprox((after.iron .- left)[rock], .-moved[rock]; rtol=1.0e-7)
 end

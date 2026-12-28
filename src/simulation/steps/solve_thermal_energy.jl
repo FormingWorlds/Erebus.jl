@@ -69,6 +69,44 @@ function _restore_segregation_step_start!(
 end
 
 """
+Keep the FeO and the Fe(3+) in the silicate of a rock mix whose metal flowed.
+
+$(SIGNATURES)
+
+The redox state counts iron per kilogram of dry rock. The silicate of a marker keeps its own
+composition, so these 2 amounts change with the mass share of the silicate in the rock.
+
+# Arguments
+- `state`: simulation state after the metal moved; `nFe2_m` and `nFe3_m` [mol/kg] change
+- `cfg`: simulation configuration
+- `ws`: simulation workspaces with the metal of the markers before the flow
+
+# Returns
+- `nothing`
+"""
+function _keep_silicate_iron!(
+    state::SimulationState, cfg::SimulationConfig, ws::SimulationWorkspaces
+)::Nothing
+    (has_rock_mix(cfg) && cfg.redox.active) || return nothing
+    (; core, groups) = state.markers
+    (; metal, redox) = groups
+    function silicate_share(share, S_ppm, rho_silicate)
+        rho = metal_phase_density(S_ppm * 1.0e-6)
+        return 1.0 - metal_volume_to_mass_fraction(share, rho, rho_silicate)
+    end
+    for m in eachindex(core.tm)
+        core.tm[m] < 3 || continue
+        rho_s = cfg.materials.rhosolidm[core.tm[m]]
+        before = silicate_share(ws.Xfe_bulk_step_start[m], ws.Xfe_S_m_step_start[m], rho_s)
+        before > 0.0 || continue
+        ratio = silicate_share(metal.Xfe_bulk[m], metal.Xfe_S_m[m], rho_s) / before
+        redox.nFe2_m[m] *= ratio
+        redox.nFe3_m[m] *= ratio
+    end
+    return nothing
+end
+
+"""
 Keep the rock of the markers for the next outer iteration, before metal moves in this one.
 
 $(SIGNATURES)
@@ -164,6 +202,7 @@ function _trade_moved_metal!(
         wb = acc.water_budget
         acc.water_budget = (; wb..., new=wb.new + water() - before)
     end
+    _keep_silicate_iron!(state, cfg, ws)
     return nothing
 end
 

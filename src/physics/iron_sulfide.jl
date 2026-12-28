@@ -333,7 +333,8 @@ iron forms where its FeO was.
   times this ratio is the same amount per kilogram of the new rock.
 
 # Throws
-- `DomainError`: if the metal holds less free iron than it has to lose
+- `DomainError`: if the metal holds less free iron than it has to lose, if it would fill more than
+  the volume of the rock, or if a marker without silicate, which has no oxygen, loses iron
 """
 function _add_iron_to_metal!(
     metal, m::Integer, dw_iron::Real, rho_silicate::Real, silicate=nothing
@@ -345,8 +346,13 @@ function _add_iron_to_metal!(
     iron = share - sulfide + dw_iron * rock / RHO_IRON_SOLID
     iron >= -1.0e-9 * share ||
         throw(DomainError(dw_iron, "The metal of marker $m holds less free iron than this"))
+    share < 1.0 ||
+        dw_iron >= 0.0 ||
+        throw(DomainError(dw_iron, "Marker $m has no silicate that can take iron"))
     # Rounding can leave a trace of iron, in which H, C and N would have no limit
     share_new = iron > 1.0e-12 * share ? sulfide + iron : sulfide
+    share_new <= 1.0 ||
+        throw(DomainError(share_new, "Metal cannot fill marker $m to more than its volume"))
     metal.Xfe_bulk[m] = share_new
     if iszero(share_new)
         _metal_volatiles_to_silicate!(
