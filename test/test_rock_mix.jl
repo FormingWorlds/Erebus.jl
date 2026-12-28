@@ -975,6 +975,9 @@ end
     free = parts.iron .* MIX_RHO_FE ./ (parts.mass .+ silicate) ./ (1.0e-3 * MIX_FE)
     start = carbon_and_valence(markers)
     left = start.iron .+ 2.0 .* (parts.mass .+ silicate) .* (groups.redox.nFe0_m .- free)
+    # Organic S and P take no part in the reaction
+    (; X_refr_S_m, X_refr_P_m) = groups.hcnspo
+    sulfur, phosphorus = silicate .* X_refr_S_m, silicate .* X_refr_P_m
     s.state.dt = 1000.0 * RMV.YEAR_S
     Erebus.update_pyrolysis!(s.state, s.coords, cfg)
     after = carbon_and_valence(markers)
@@ -983,6 +986,10 @@ end
     @test 0.01 < minimum(abs, moved[rock] ./ silicate[rock]) < 9.3
     @test isapprox(after.carbon[rock], start.carbon[rock]; rtol=1.0e-9)
     @test isapprox((after.iron .- left)[rock], .-moved[rock]; rtol=1.0e-7)
+    silicate_after = core.n_rock_m .* Erebus.VDˢ .* MIX_RHO_SIL
+    @test minimum(sulfur[rock]) > 0.0 && minimum(phosphorus[rock]) > 0.0
+    @test isapprox((silicate_after .* X_refr_S_m)[rock], sulfur[rock]; rtol=1.0e-12)
+    @test isapprox((silicate_after .* X_refr_P_m)[rock], phosphorus[rock]; rtol=1.0e-12)
 end
 
 """
@@ -1070,11 +1077,11 @@ end
     redox.nFe3_m[rock] .+= 0.4 .* redox.nFe2_m[rock]
     redox.nFe2_m[rock] .*= 0.6
     before = mix_masses(markers)
-    # The metal gives H, C and N to the silicate; the other 9 amounts are of the silicate alone
+    # The metal gives H, C and N to the silicate; the other 11 amounts are of the silicate alone
     own = Base.structdiff(
         Erebus.silicate_amounts(markers), NamedTuple{(:XH2Om, :XCm, :XNm)}((1, 1, 1))
     )
-    @test isequal(count(!isnothing, values(own)), 9)
+    @test isequal(count(!isnothing, values(own)), 11)
     @test all(x -> all(>(0.0), x[rock]), own)
     held() = map(x -> x[rock] .* markers.core.n_rock_m[rock], own)
     own_before = held()
