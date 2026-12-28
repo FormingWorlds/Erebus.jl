@@ -1598,6 +1598,7 @@ function _redistribute_metal_markers!(
         spherical_metric=spherical_metric,
         w3d_m=w3d_m,
         phi_dry=phi_dry,
+        above_packing=rock_mix_active,
     )
 
     rock_mix_active && _conserve_sulfide!(
@@ -3973,6 +3974,8 @@ initial_sum : Float64
     Initial volume-weighted marker fraction sum [m].
 phi_pack : Float64
     Maximum packing fraction ceiling.
+above_packing : Bool
+    Whether a marker above the ceiling stays there, as for iron that formed in the rock.
 
 Returns
 -------
@@ -3996,6 +3999,7 @@ function _conserve_weighted_marker_fraction!(
     spherical_metric::Bool,
     w3d_m::Union{AbstractVector{Float64},Nothing},
     phi_dry::Union{Nothing,AbstractVector{<:Real}}=nothing,
+    above_packing::Bool=false,
 )
     phi_dry === nothing ||
         length(phi_dry) >= marknum ||
@@ -4041,7 +4045,8 @@ function _conserve_weighted_marker_fraction!(
                             )
                             corr = rem_diff / rem_weight
                             old_val = X_m[m]
-                            new_val = clamp(old_val + corr, 0.0, max(old_val, phi_pack))
+                            most = above_packing ? max(old_val, phi_pack) : phi_pack
+                            new_val = clamp(old_val + corr, 0.0, most)
                             X_m[m] = new_val
                             if F_extract_m !== nothing
                                 F_extract_m[m] = clamp(
