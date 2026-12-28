@@ -210,6 +210,7 @@ end
     @test_throws DomainError iron_sulfide_melt(1300.0, 0.37)
     @test_throws DomainError iron_sulfide_melt(1300.0, NaN)
     @test_throws DomainError iron_sulfide_melt(1300.0, 0.1; dT_metal=0.0)
+    @test_throws DomainError iron_sulfide_melt(1300.0, 0.1; dT_metal=200.1)
 end
 
 @testset "The heat of fusion of the metal is taken once, $(mix.iron) + $(mix.sulfide) wt%" for mix in
@@ -428,6 +429,150 @@ end
     @test mean_S(outer) < 0.999 * rock_S
 end
 
+@testset "F7: a run that stops and starts again gives the same markers" begin
+    mktempdir() do dir
+        base = mix_body_config(ROCK_MIXES[3]; flow=true, phi0=0.05, T0=1350.0)
+        function run_to(name, n_steps; restart_from="")
+            path = mkpath(joinpath(dir, name))
+            cfg = RMV.with_fields(
+                base;
+                time=RMV.with_fields(
+                    base.time; n_steps, dt_initial=1000.0 * RMV.YEAR_S, dt_longest=1000.0 * RMV.YEAR_S
+                ),
+                output=OutputConfig(; output_dir=path, savematstep=1, restart_from),
+            )
+            Erebus.simulation_loop(cfg; output_path=path, restart_from)
+            return load_state(joinpath(path, "output_0000$n_steps.jld2"))
+        end
+        whole = run_to("whole", 4)
+        first_half = run_to("half", 2)
+        again = run_to("again", 4; restart_from=joinpath(dir, "half", "output_00002.jld2"))
+        rock = whole["tm"] .< 3
+        # A fair test needs metal that moves after the stop
+        moved = sum(abs, whole["Xfe_bulk"][rock] .- first_half["Xfe_bulk"][rock])
+        @test moved > 0.02 * sum(whole["Xfe_bulk"][rock])
+        for name in ("Xfe_bulk", "Xfe_S_m", "Xfem", "v_metal_m", "tkm", "nFe0_m", "nFe2_m")
+            @test isapprox(again[name], whole[name]; rtol=1.0e-12)
+        end
+    end
+end
+
+@testset "F7: a restart asks for the sulfur of the mix" begin
+    mktempdir() do dir
+        s = RMV.body_state(mix_body_config(ROCK_MIXES[3]; flow=true))
+        path = Erebus.save_state(joinpath(dir, "mix.jld2"), s.state, s.coords, s.cfg)
+        state, _, _ = Erebus.load_simulation_state(path; current_cfg=s.cfg)
+        metal = s.state.markers.groups.metal
+        @test isequal(state.markers.groups.metal.Xfe_S_m, metal.Xfe_S_m)
+        function changed(name, change!)
+            data = Erebus.JLD2.load(path)
+            change!(data)
+            file = joinpath(dir, name)
+            Erebus.JLD2.jldopen(f -> foreach(k -> f[k] = data[k], keys(data)), file, "w")
+            return Erebus.load_simulation_state(file; current_cfg=s.cfg)
+        end
+        @test_throws Erebus.CheckpointError changed("none.jld2", d -> delete!(d, "Xfe_S_m"))
+        @test_throws "sulfur" changed("zero.jld2", d -> (d["Xfe_S_m"] = zero(d["Xfe_S_m"])))
+        # A file of rock without metal takes the metal of the mix
+        function without_metal!(d)
+            foreach(k -> delete!(d, k), ("Xfe_bulk", "Xfe_S_m", "Xfem", "Xfem0"))
+            return d["v_metal_m"] = zero(d["v_metal_m"])
+        end
+        given = changed("new.jld2", without_metal!)[1].markers.groups.metal
+        @test isapprox(given.Xfe_bulk, metal.Xfe_bulk; rtol=1.0e-14)
+        @test isapprox(given.Xfe_S_m, metal.Xfe_S_m; rtol=1.0e-14)
+    end
+end
+
+@testset "F7: half the time step gives the same temperature and sulfur" begin
+    function run_with(steps)
+        s = RMV.body_state(mix_body_config(ROCK_MIXES[3]; flow=true, phi0=0.05, T0=1350.0))
+        foreach(_ -> RMV.body_step!(s, 4000.0 / steps * RMV.YEAR_S), 1:steps)
+        return s.state.markers
+    end
+    long, short = run_with(4), run_with(8)
+    rock = findall(<(3), long.core.tm)
+    @test maximum(abs, long.core.tkm[rock] .- short.core.tkm[rock]) < 10.0
+    sulfur(m) = m.groups.metal.Xfe_S_m[rock]
+    @test isapprox(sulfur(long), sulfur(short); rtol=0.02)
+    @test !isapprox(sulfur(short), fill(maximum(sulfur(short)), length(rock)); rtol=0.02)
+end
+
+@testset "Decay heat of 60Fe follows all iron atoms, $(mix.iron) + $(mix.sulfide) wt%" for mix in
+                                                                                            ROCK_MIXES
+    cfg = mix_body_config(mix; phi0=0.0)
+    cfg = RMV.with_fields(
+        cfg; thermodynamics=RMV.with_fields(cfg.thermodynamics; hr_al=false, hr_fe=true)
+    )
+    s = RMV.body_state(cfg)
+    s.state.dt = 0.0
+    Erebus.radiogenic_heating!(s.state, s.coords, cfg)
+    core, thermo = s.state.markers.core, cfg.thermodynamics
+    m = findfirst(<(3), core.tm)
+    # A CI chondrite with 18.2 wt% iron holds f_fe atoms per kg
+    per_iron =
+        Erebus.Q_radiogenic(
+            thermo.f_fe,
+            thermo.ratio_fe,
+            thermo.E_fe,
+            thermo.t_half_fe / log(2.0),
+            s.state.timesum;
+            dt=0.0,
+        ) / 0.182
+    rho = mix_solid_by_hand(mix).rho * (1.0 - core.phim[m])
+    @test core.phim[m] <= 1.0e-3
+    @test isapprox(core.hrtotalm[m], rho * per_iron * mix.all_iron / 100.0; rtol=1.0e-4)
+end
+
+@testset "Accreted rock holds the mix of the start, or its own" begin
+    own = (; iron=18.0, sulfide=3.0, FeO=4.0)
+    for (accretion, held) in (
+        (AccretionConfig(; active=true), ROCK_MIXES[3]),
+        (
+            AccretionConfig(;
+                active=true, w_metal_iron_accreted=18.0, w_metal_sulfide_accreted=3.0
+            ),
+            own,
+        ),
+    )
+        cfg = mix_body_config(ROCK_MIXES[3]; flow=true, accretion)
+        s = RMV.body_state(cfg)
+        markers, geo = s.state.markers, cfg.geometry
+        core = markers.core
+        # The outer 30 % of the body are not there yet
+        r = hypot.(core.xm .- geo.xcenter, core.ym .- geo.ycenter)
+        core.tm[r .> 0.7 * geo.rplanet] .= 3
+        air = core.tm .> 2
+        n = Erebus.advance_accretion_boundary!(
+            0.7 * geo.rplanet,
+            0.2 * geo.rplanet,
+            markers;
+            cfg,
+            s.coords,
+            geo.xcenter,
+            geo.ycenter,
+            T_accreted=1400.0,
+        )
+        new = findall(air .& (core.tm .< 3))
+        @test length(new) == n && n > 10
+        for m in (first(new), last(new))
+            found = mix_of_marker(markers, m)
+            @test isapprox(found.iron, held.iron; rtol=1.0e-9)
+            @test isapprox(found.sulfide, held.sulfide; rtol=1.0e-9)
+            @test isapprox(found.FeO, held.FeO; rtol=1.0e-9)
+            @test isapprox(found.free_iron, held.iron * 10.0 / MIX_FE; rtol=1.0e-9)
+            # 1400 K is above the eutectic temperature, where 9.59 wt% of the default rock melt
+            w_S = markers.groups.metal.Xfe_S_m[m] * 1.0e-6
+            molten = Erebus.molten_metal_share(w_S, iron_sulfide_melt(1400.0, w_S))
+            @test isapprox(
+                markers.groups.metal.Xfem[m],
+                markers.groups.metal.Xfe_bulk[m] * molten;
+                rtol=1.0e-12,
+            )
+        end
+    end
+end
+
 @testset "F5: a metal share by volume gives the rock with a eutectic metal" begin
     cfg = RMV.metal_body_config(;
         x=0.2, flow=true, X0=0.0, phi0=0.05, T0=1235.0, heating=true
@@ -533,6 +678,46 @@ end
         @test_throws string(key) valid(;
             coreformation=both, w_metal_iron=12.0, w_metal_sulfide=8.0
         )
+    end
+    @testset "refused: settings of 1 kind of metal, $(name)" for (name, config) in (
+        ("metal_density_mode", (; coreformation=percolating(; metal_density_mode=:constant))),
+        ("dT_metal", (; coreformation=percolating(; dT_metal=200.1))),
+        (
+            "initial_metal_s_ppm",
+            (;
+                coreformation=percolating(),
+                metal_partition=MetalPartitionConfig(;
+                    active=true, initial_metal_s_ppm=1.0e4
+                ),
+            ),
+        ),
+        (
+            "Xfe_bulk_accreted",
+            (;
+                coreformation=percolating(),
+                accretion=AccretionConfig(; active=true, Xfe_bulk_accreted=0.1),
+            ),
+        ),
+        (
+            "w_silicate_FeO_accreted",
+            (;
+                coreformation=percolating(),
+                accretion=AccretionConfig(; active=true, w_silicate_FeO_accreted=5.0),
+            ),
+        ),
+        (
+            "of accreted rock",
+            (;
+                coreformation=percolating(),
+                accretion=AccretionConfig(; active=true, w_metal_iron_accreted=5.0),
+            ),
+        ),
+        # Rock without metal has no iron and FeS to set
+        ("rock_mix", (; rock_mix=RockMixConfig(; w_metal_iron=12.0, w_metal_sulfide=8.0))),
+    )
+        cfg = SimulationConfig(; config...)
+        @test_throws ArgumentError validate_config(cfg)
+        @test_throws name validate_config(cfg)
     end
     @testset "a file with a wrong type or both inputs" begin
         load(text) = mktempdir() do dir
