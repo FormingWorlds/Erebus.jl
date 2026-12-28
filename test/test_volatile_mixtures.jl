@@ -1038,9 +1038,14 @@ using Erebus.Particles
         )
         Am = marker_area(coords_v)
         m_rock_2d = 3000.0 * Am
-        @test isapprox(props_b.nCO_m[1], co_before * (1.0 - drain_frac); rtol=1e-12)
-        @test isapprox(props_b.nCO2_m[1], co2_before * (1.0 - drain_frac); rtol=1e-12)
-        @test isapprox(props_b.nCH4_m[1], ch4_before * (1.0 - drain_frac); rtol=1e-12)
+        # Only 4.5e-5 of the gas stays, so the subtraction rounds at eps() of the start amount
+        for (after, before) in (
+            (props_b.nCO_m[1], co_before),
+            (props_b.nCO2_m[1], co2_before),
+            (props_b.nCH4_m[1], ch4_before),
+        )
+            @test isapprox(after, before * (1.0 - drain_frac); rtol=0.0, atol=eps(before))
+        end
         @test isapprox(
             res_drain.M_vent_C, drain_frac * c_rdx_before * m_rock_2d; rtol=1e-12
         )
