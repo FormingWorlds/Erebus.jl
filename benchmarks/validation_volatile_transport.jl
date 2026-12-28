@@ -4738,7 +4738,11 @@ function check_suite_record_static(
             push!(errs, "Suite metric '$id' ($val) fails acceptance limit")
     end
 
-    if isempty(errs)
+    missing_refs = setdiff(exp_ids, keys(ref_map))
+    for id in missing_refs
+        push!(errs, "Missing 1-D reference for '$id'")
+    end
+    if rec_ids == exp_ids && isempty(missing_refs)
         mo_h = [
             val_map["mo_f_retained_H_tf$(s)"] for
             s in ("0p20", "0p27", "0p35", "0p42", "2p50")
