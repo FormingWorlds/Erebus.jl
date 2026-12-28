@@ -295,7 +295,8 @@ Advance a box by 1 time step of its configuration and balance the heat of the ro
 # Arguments
 - `box`: Result of [`start_box`](@ref); the step changes its state.
 - `source`: Heat source of all nodes [W/m^3] in place of the radioactive heat, or `nothing`.
-- `shorten`: Whether the solve can make the time step shorter.
+- `shorten`: Whether the solve can make the time step shorter. This needs a box without radioactive
+  heat when `source` is given, because a shorter step computes the radioactive heat again.
 
 # Returns
 All heats are sums over the rock markers per marker volume [J/m^3], times the length `2r` [m] of
@@ -314,9 +315,15 @@ each marker or cell centre with `spherical = true`:
 
 # Raises
 - `ErrorException`: If the solve does not converge, or shortens the time step without `shorten`.
+- `ArgumentError`: If `shorten` and `source` are set in a box with radioactive heat.
 """
 function take_step!(box; source=nothing, shorten::Bool=false)
     (; cfg, state, coords, ws) = box
+    if shorten &&
+        source !== nothing &&
+        (cfg.thermodynamics.hr_al || cfg.thermodynamics.hr_fe)
+        throw(ArgumentError("a shorter step would replace `source` by radioactive heat"))
+    end
     core = state.markers.core
     g = state.grids
     dt = cfg.time.dt_initial * YEAR_S
@@ -347,7 +354,7 @@ function take_step!(box; source=nothing, shorten::Bool=false)
     end
     solve.thermochemical_converged && (shorten || isapprox(state.dt, dt; rtol=1.0e-9)) ||
         error("the solve did not converge with the step of $(dt / YEAR_S) yr")
-    dt = state.dt
+    shorten && (dt = state.dt)
 
     rock = findall(<(3), core.tm)
     # Weight of a marker or a cell: 1, or its length in the sphere
