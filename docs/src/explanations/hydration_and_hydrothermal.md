@@ -12,7 +12,7 @@ This chapter covers eight hydrous interior and aqueous geochemical processes ([M
 - Equilibrium oxygen, carbon, and magnesium stable-isotope fractionations for post-processing.
 - Decoupled aqueous isotope forward trajectories and cumulative per-marker water-rock flux tracking.
 
-Coupled conservation laws appear in [Governing Equations](governing_equations.md), and dry cold pressing and hot sintering (mutually exclusive with liquid pore water) appear in [Porosity: Cold Pressing & Hot Sintering](porosity_sintering.md).
+Coupled conservation laws appear in [Governing Equations](governing_equations.md), the boiling temperature of water in [Boiling of Pore Water](pore_water_boiling.md), and dry cold pressing and hot sintering (mutually exclusive with liquid pore water) appear in [Porosity: Cold Pressing & Hot Sintering](porosity_sintering.md).
 
 ---
 

@@ -48,6 +48,7 @@ makedocs(;
             "Interior Mechanics & Melting" => [
                 "Porosity: Cold Pressing & Hot Sintering" => "explanations/porosity_sintering.md",
                 "Ice, Hydration & Hydrothermal Flow" => "explanations/hydration_and_hydrothermal.md",
+                "Boiling of Pore Water" => "explanations/pore_water_boiling.md",
                 "Silicate Melting & Soft Turbulence" => "explanations/rock_melting.md",
                 "Magma Ascent & Matrix Compaction" => "explanations/magma_compaction.md",
                 "Iron Core Formation & Metal Segregation" => "explanations/core_formation.md",
