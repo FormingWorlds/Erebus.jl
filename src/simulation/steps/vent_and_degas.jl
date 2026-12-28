@@ -183,7 +183,11 @@ function vent_and_degas!(
         transfer_log_mode=cfg.output.transfer_log_mode,
         T_first=T_first,
     )
-    ice = vents_water ? pore_ice_melting(markers, cfg) : nothing
+    ice = if vents_water && cfg.thermodynamics.ice_latent_heat
+        pore_heat_storage(markers, cfg)
+    else
+        nothing
+    end
     ice === nothing || _melt_vented_ice!(
         state,
         marker_results,
@@ -394,7 +398,7 @@ No marker cools below the temperature of the disk; heat that would cool it furth
 - `inflow`: inflow per pore volume at nodes with ice or unknown phase [-]
 - `coords`: grid coordinates
 - `cfg`: simulation configuration
-- `ice`: result of [`pore_ice_melting`](@ref)
+- `ice`: result of [`pore_heat_storage`](@ref) or [`pore_ice_melting`](@ref)
 
 # Keywords
 - `T_disk`: temperature of the disk around the body [K]
@@ -428,6 +432,7 @@ function _melt_vented_ice!(
     (sent === nothing || size(water.through) == size(inflow)) ||
         throw(DimensionMismatch("the inflow needs 1 value per P node"))
     fluid_capacity = fluid_heat_capacity(cfg)
+    filling = get(ice, :filling, nothing)
     T_least = min(T_disk, ice.range.tmfluidphase)
     frozen_m = 1.0 .- pore_liquid_fractions!(Float64[], state.markers, cfg)
     ice_share = _inflow_ice_share(state, frozen_m, coords, cfg.geometry.spherical_flow)
@@ -463,10 +468,10 @@ function _melt_vented_ice!(
         # Heat of fusion per volume of the marker over its heat capacity [K]
         T_latent = ice.heat * phi / capacity
         T_melt = ice.heat * V_ice / (volume * capacity)
-        core.tkm[m] = compute_ice_enthalpy_temperature(
-            max(T + T_latent * (1.0 - frozen_m[m]) - T_melt, min(T, T_least)),
-            T_latent;
-            ice.range...,
+        rock = (; a=phi / capacity, T0=T, latent=T_latent)
+        h_least = T_least + rock.a * excess_pore_heat(filling, T, T_least)
+        core.tkm[m] = stored_enthalpy_temperature(
+            ice, max(T + T_latent * (1.0 - frozen_m[m]) - T_melt, min(T, h_least)); rock...
         )
     end
     return nothing
@@ -478,7 +483,8 @@ Temperatures of the markers after step 1 of a run with pore ice.
 $(SIGNATURES)
 
 Step 1 of a run gives each marker the interpolated temperature of the nodes. Rock with pore ice
-also takes their interpolated melted fraction, and its temperature follows from both. The heat of
+also takes their interpolated melted fraction, and its temperature follows from both. With a heat
+capacity that depends on temperature the rock takes the interpolated enthalpy of the nodes. The heat of
 fusion of a marker counts with its porosity at the start of the step, which the thermal solve and
 the heat capacity `rhocptotalm` also use, so this function runs before the porosity changes.
 
@@ -488,7 +494,8 @@ the heat capacity `rhocptotalm` also use, so this function runs before the poros
 - `cfg`: simulation configuration
 
 # Returns
-- `Vector{Float64}`: temperature of each marker [K], or `nothing` in a run without melting ice
+- `Vector{Float64}`: temperature of each marker [K], or `nothing` in a run whose rock
+  has a constant heat capacity and no melting ice
 
 # Throws
 - `DomainError`: if a node temperature is not positive and finite, or if the ice of a marker
@@ -497,7 +504,7 @@ the heat capacity `rhocptotalm` also use, so this function runs before the poros
 function _first_ice_temperatures(
     state::SimulationState, coords::GridCoordinates, cfg::SimulationConfig
 )::Union{Nothing,Vector{Float64}}
-    ice = pore_ice_melting(state.markers, cfg)
+    ice = pore_heat_storage(state.markers, cfg)
     ice === nothing && return nothing
     core, tk2 = state.markers.core, state.grids.tk2
     T = zeros(length(state.markers))
@@ -508,12 +515,21 @@ function _first_ice_temperatures(
         core.tm[m] < 3 || continue
         f = dot4(melted.(grid_vector(i, j, tk2)), w)
         # Rock whose ice agrees with the nodes takes their temperature to the last bit
-        abs(f - melted(T[m])) < 1.0e-12 && continue
+        ice.filling === nothing && abs(f - melted(T[m])) < 1.0e-12 && continue
         iszero(core.phim[m]) && continue
         iszero(core.rhocptotalm[m]) &&
             throw(DomainError(0.0, "rock marker $m needs a heat capacity to melt its ice"))
         T_latent = ice.heat * core.phim[m] / core.rhocptotalm[m]
-        T[m] = compute_ice_enthalpy_temperature(T[m] + T_latent * f, T_latent; ice.range...)
+        if ice.filling === nothing
+            T[m] = compute_ice_enthalpy_temperature(
+                T[m] + T_latent * f, T_latent; ice.range...
+            )
+        else
+            a = core.phim[m] / core.rhocptotalm[m]
+            rock = (; a, T0=core.tkm[m], latent=T_latent)
+            H = map(Tn -> stored_enthalpy(ice, Tn; rock...), grid_vector(i, j, tk2))
+            T[m] = stored_enthalpy_temperature(ice, dot4(H, w); rock...)
+        end
     end
     return T
 end

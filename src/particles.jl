@@ -4961,6 +4961,54 @@ function update_marker_stress!(
 end # function update_marker_stress!
 
 """
+Heat capacity [J/(m^3 K)] and conductivity [W/(m K)] of marker `m` for the relaxation of its
+temperature.
+
+$(SIGNATURES)
+
+# Arguments
+- `m`: marker index
+- `tm`, `tkm`, `phim`: type, temperature [K] and porosity of the markers
+- `mode`: marker property computation mode
+
+# Keywords
+- `phi_dry`, `rhocptotalm`, `ktotalm`, `rho_ice_val`, `tmfluidphase`: as in
+  [`apply_subgrid_temperature_diffusion!`](@ref)
+
+# Returns
+- `(rhocp, k)`: the values of the step where they are positive, else the constitutive values
+"""
+@inline function _relaxation_properties(
+    m, tm, tkm, phim, mode; phi_dry, rhocptotalm, ktotalm, rho_ice_val, tmfluidphase
+)
+    @inbounds rhocp_m = if rhocptotalm !== nothing && rhocptotalm[m] > 0.0
+        rhocptotalm[m]
+    elseif phi_dry !== nothing
+        rhocpsolidm[tm[m]] * (1.0 - phi_dry[m])
+    else
+        total(
+            rhocpsolidm[tm[m]],
+            compute_rhocpfluidm(
+                tkm[m], mode; tmfluidphase=tmfluidphase, rho_ice=rho_ice_val
+            ),
+            phim[m],
+        )
+    end
+    @inbounds k_m = if ktotalm !== nothing && ktotalm[m] > 0.0
+        ktotalm[m]
+    elseif phi_dry !== nothing
+        k_porous(compute_ksolidm(tkm[m], mode), phi_dry[m])
+    else
+        ktotal(
+            compute_ksolidm(tkm[m], mode),
+            compute_kfluidm(tkm[m], mode; tmfluidphase=tmfluidphase),
+            phim[m],
+        )
+    end
+    return rhocp_m, k_m
+end
+
+"""
 Apply subgrid temperature diffusion to markers.
 
 $(SIGNATURES)
@@ -4999,6 +5047,8 @@ bilinear weights, also under the spherical metric.
       not change there, so the relaxation heat of those nodes is boundary heat
     - rho_ice_val: frozen pore-ice density below `tmfluidphase` [kg/m³]
     - tmfluidphase: effective pore-fluid liquidus (melting threshold) temperature [K]
+    - filling: ice and water with a heat capacity that depends on temperature, or `nothing`; the
+      nodes then take back the integral of the heat capacity, and `rhocptotalm` counts at `tkm`
 
 # Returns
 
@@ -5032,6 +5082,7 @@ function apply_subgrid_temperature_diffusion!(
     fixed=nothing,
     rho_ice_val::Real=ρH₂Oᶠ,
     tmfluidphase::Real=tmfluidphase,
+    filling::Union{Nothing,PoreFilling}=nothing,
 )
     (isfinite(dsubgridt) && dsubgridt >= 0.0) ||
         throw(DomainError(dsubgridt, "dsubgridt must be finite and non-negative"))
@@ -5067,41 +5118,21 @@ function apply_subgrid_temperature_diffusion!(
         )
         # compute marker-node temperature difference
         @inbounds δtkm = tkm[m] - dot4(grid_vector(i, j, tk1), weights)
-        # compute marker properties
         # the marker values of the step (latent heat, k_eff) when given, else constitutive
-        @inbounds rhocp_m = if rhocptotalm !== nothing && rhocptotalm[m] > 0.0
-            rhocptotalm[m]
-        elseif phi_dry !== nothing
-            rhocpsolidm[tm[m]] * (1.0 - phi_dry[m])
-        else
-            total(
-                rhocpsolidm[tm[m]],
-                compute_rhocpfluidm(
-                    tkm[m], mode; tmfluidphase=tmfluidphase, rho_ice=rho_ice_val
-                ),
-                phim[m],
-            )
-        end
-        @inbounds k_m = if ktotalm !== nothing && ktotalm[m] > 0.0
-            ktotalm[m]
-        elseif phi_dry !== nothing
-            k_porous(compute_ksolidm(tkm[m], mode), phi_dry[m])
-        else
-            ktotal(
-                compute_ksolidm(tkm[m], mode),
-                compute_kfluidm(tkm[m], mode; tmfluidphase=tmfluidphase),
-                phim[m],
-            )
-        end
+        rhocp_m, k_m = _relaxation_properties(
+            m, tm, tkm, phim, mode; phi_dry, rhocptotalm, ktotalm, rho_ice_val, tmfluidphase
+        )
         # time-relax δtkm difference
         δtkm *= (
             exp(-dsubgridt * k_m * dt / rhocp_m * (2.0 * (inv(dx_val^2) + inv(dy_val^2)))) -
             1.0
         )
+        @inbounds heat =
+            δtkm * rhocp_m + phim[m] * excess_pore_heat(filling, tkm[m], tkm[m] + δtkm)
         # correct marker temperature
         @inbounds tkm[m] += δtkm
         # update subgrid diffusion on P nodes
-        interpolate_add_to_grid!(i, j, weights, δtkm * rhocp_m, TKSUM)
+        interpolate_add_to_grid!(i, j, weights, heat, TKSUM)
         interpolate_add_to_grid!(i, j, weights, rhocp_m, RHOCPSUM)
     end
     # compute DTsubgrid=TKSUM/RHOCPSUM and update temperature field at P nodes

@@ -235,7 +235,8 @@ function _relax_and_limit_marker_temperatures!(
     marknum = length(state.markers)
     subgrid_on = cfg.solver.dsubgridt > 0.0 && state.dt > 0.0 && state.timestep > 1
     fixed = cfg.thermodynamics.surface_temperature === :fixed ? g.fixed_tk : nothing
-    ice = state.timestep > 1 ? pore_ice_melting(state.markers, cfg) : nothing
+    ice = state.timestep > 1 ? pore_heat_storage(state.markers, cfg) : nothing
+    filling = pore_filling(cfg)
     tkm_pre = subgrid_on || ice !== nothing ? core.tkm[1:marknum] : nothing
     apply_subgrid_temperature_diffusion!(
         core.xm,
@@ -257,12 +258,18 @@ function _relax_and_limit_marker_temperatures!(
         ktotalm=core.ktotalm,
         fixed=fixed,
         tmfluidphase=effective_fluid_melting_temperature(cfg.thermodynamics),
+        filling=filling,
     )
     # The first step sets markers from the grid, without an increment.
     state.timestep > 1 || return (; heat_lost=0.0)
     w3d = cfg.geometry.spherical_metric ? core.w3d_m : nothing
     if ice !== nothing
         heat_lost = 0.0
+        tkm_floor, tk_floor = tkm_pre, g.tk1
+        if subgrid_on && filling !== nothing
+            tkm_floor = _temperatures_to_enthalpies!(core, filling, tkm_pre, g.tk1, coords)
+            tk_floor = fill(Inf, size(g.tk1))
+        end
         if subgrid_on
             heat_lost += limit_marker_temperature_increment!(
                 core.xm,
@@ -276,8 +283,8 @@ function _relax_and_limit_marker_temperatures!(
                 RHOCPSUM,
                 marknum;
                 coords=coords,
-                tkm_floor=tkm_pre,
-                tk_floor=g.tk1,
+                tkm_floor=tkm_floor,
+                tk_floor=tk_floor,
                 w3d=w3d,
                 fixed=fixed,
             ).heat_lost
@@ -327,6 +334,48 @@ function _relax_and_limit_marker_temperatures!(
 end
 
 """
+Replace the temperature of each rock marker after the relaxation with its enthalpy without heat of
+fusion ([`pore_enthalpy`](@ref)), in which the cooling limit is linear.
+
+$(SIGNATURES)
+
+# Arguments
+
+    - core: core marker arrays; `tkm` changes from a temperature to an enthalpy [K]
+    - filling: ice and water of the pores
+    - tkm_start: marker temperatures before the relaxation, at which `rhocptotalm` counts [K]
+    - tk1: temperatures of the P nodes at the start of the step [K]
+    - coords: grid coordinates
+
+# Returns
+
+    - `Vector{Float64}`: lowest enthalpy that the limit allows each marker [K], from the lower of its
+      temperature before the relaxation and the temperatures of its nodes
+
+# Throws
+
+    - `DomainError`: if a temperature is not positive and finite
+"""
+function _temperatures_to_enthalpies!(
+    core::CoreGroup,
+    filling::PoreFilling,
+    tkm_start::Vector{Float64},
+    tk1::Matrix{Float64},
+    coords::GridCoordinates,
+)::Vector{Float64}
+    floors = copy(tkm_start)
+    @inbounds for m in eachindex(tkm_start)
+        (core.tm[m] < 3 && core.phim[m] > 0.0 && core.rhocptotalm[m] > 0.0) || continue
+        i, j, _ = p_node_weights(core, m, coords)
+        rock = (; a=core.phim[m] / core.rhocptotalm[m], T0=tkm_start[m])
+        core.tkm[m] = pore_enthalpy(filling, core.tkm[m]; rock...)
+        T_least = minimum(grid_vector(i, j, tk1))
+        T_least < tkm_start[m] && (floors[m] = pore_enthalpy(filling, T_least; rock...))
+    end
+    return floors
+end
+
+"""
 Give the rock markers the heat of the thermal solve, with the heat of fusion of their ice.
 
 $(SIGNATURES)
@@ -337,7 +386,8 @@ $(SIGNATURES)
       changes, so that the grid increment `DT`, which the marker update adds, leads to the final
       temperature
     - coords: grid coordinates
-    - ice: result of `pore_ice_melting`
+    - ice: result of `pore_heat_storage` or `pore_ice_melting`. With a `PoreFilling` the relaxation
+      left the enthalpy of `_temperatures_to_enthalpies!` in `tkm`
     - tkm_start: marker temperatures before the relaxation, which hold the melted fraction [K]
     - w3d: marker out-of-plane length under the spherical metric [m], or `nothing`
     - fixed: Bool mask of the P nodes with a fixed temperature, or `nothing`
@@ -382,7 +432,15 @@ function _give_ice_heat_to_markers!(
         c = core.rhocptotalm[m]
         return iszero(c) ? 0.0 : ice.heat * core.phim[m] / c
     end
-    enthalpy(m, T) = T + T_latent(m) * melted(T)
+    filling = get(ice, :filling, nothing)
+    function rock_values(m)
+        c = core.rhocptotalm[m]
+        a = iszero(c) ? 0.0 : core.phim[m] / c
+        return (; a, T0=tkm_start[m], latent=T_latent(m))
+    end
+    enthalpy(m, T) = stored_enthalpy(ice, T; rock_values(m)...)
+    # Heat of the solve that the heat capacity at the start of the step does not hold
+    excess = filling === nothing ? nothing : excess_pore_heat.(Ref(filling), g.tk1, g.tk2)
     capacity(m) = core.rhocptotalm[m] * (w3d === nothing ? 1.0 : w3d[m])
     rock = findall(<(3), @view core.tm[1:marknum])
     isempty(rock) && return 0.0
@@ -405,6 +463,12 @@ function _give_ice_heat_to_markers!(
             throw(DomainError(0.0, "rock marker $m needs a heat capacity to melt its ice"))
         h_relaxed = core.tkm[m] + (dT - dT_solve) + T_latent(m) * f
         h[m] = h_relaxed + dT_solve + T_latent(m) * df
+        if filling !== nothing
+            # Each node counts its heat from its own temperature, the marker from its start
+            c1 = map(filling, T1) .- filling(tkm_start[m])
+            dh = grid_vector(i, j, excess) .+ c1 .* (T2 .- T1)
+            h[m] += rock_values(m).a * dot4(dh, w)
+        end
         h_floor[m] = min(h_relaxed, enthalpy(m, minimum(T2)))
         exchanged += capacity(m) * abs(h[m] - enthalpy(m, tkm_start[m]))
     end
@@ -445,12 +509,13 @@ function _give_ice_heat_to_markers!(
         # cooling limit the step could cool cold rock below 0 K
         T = core.tkm[m] + dT
         if !(T > 0.0 && abs(enthalpy(m, T) - h[m]) <= 1.0e-12)
-            T = compute_ice_enthalpy_temperature(h[m], T_latent(m); ice.range...)
+            T = stored_enthalpy_temperature(ice, h[m]; rock_values(m)...)
             core.tkm[m] = T - dT
         end
         T = core.tkm[m] + dT
         h[m] = enthalpy(m, T)
         slope = lower <= T <= upper ? T_latent(m) / ice.range.dT_ice : 0.0
+        filling === nothing || (slope += rock_values(m).a * filling(T))
         rounding += capacity(m) * (1.0 + slope) * dT_round
     end
     change = _ice_heat_change(map(m -> capacity(m) * h[m], rock), heat_solve)

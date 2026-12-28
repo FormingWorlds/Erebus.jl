@@ -32,6 +32,13 @@ $(SIGNATURES)
     return depleted && F_extract_m !== nothing ? clamp(F_m - F_extract_m[m], 0.0, 1.0) : F_m
 end
 
+# Heat capacity and conductivity of the pores as keywords of `compute_marker_properties!`
+function _pore_heat_values(cfg::SimulationConfig)
+    filling = pore_filling(cfg)
+    filling === nothing || return (; rhocpfluidm_val=filling, kfluidm_val=filling)
+    return (; rhocpfluidm_val=cfg.materials.rhocpfluidm, kfluidm_val=cfg.materials.kfluidm)
+end
+
 """
 Pre-evaluate marker melt fractions and update marker redox speciation before grid interpolation.
 
@@ -285,7 +292,7 @@ function interpolate_markers_to_grid!(
     deltaIW_m = redox_props === nothing ? nothing : redox_props.deltaIW_m
     k_hydro_m = hydrothermal_memory(markers, cfg.hydrothermal.active)
 
-    water, gas_m = _start_gas_count(core, cfg)
+    (water, gas_m), pore_heat = _start_gas_count(core, cfg), _pore_heat_values(cfg)
     if cfg.redox.active && redox_props !== nothing
         _preupdate_marker_redox!(
             redox_props,
@@ -494,10 +501,9 @@ function interpolate_markers_to_grid!(
                     etasolidm_val=cfg.materials.etasolidm,
                     etasolidmm_val=cfg.materials.etasolidmm,
                     rhocpsolidm_val=cfg.materials.rhocpsolidm,
-                    rhocpfluidm_val=cfg.materials.rhocpfluidm,
                     alphafluidm_val=cfg.materials.alphafluidm,
                     ksolidm_val=cfg.materials.ksolidm,
-                    kfluidm_val=cfg.materials.kfluidm,
+                    pore_heat...,
                     phimax_val=cfg.poroelasticity.phimax,
                     phi_dry=phi_dry,
                 )
@@ -731,10 +737,9 @@ function interpolate_markers_to_grid!(
                 etasolidm_val=cfg.materials.etasolidm,
                 etasolidmm_val=cfg.materials.etasolidmm,
                 rhocpsolidm_val=cfg.materials.rhocpsolidm,
-                rhocpfluidm_val=cfg.materials.rhocpfluidm,
                 alphafluidm_val=cfg.materials.alphafluidm,
                 ksolidm_val=cfg.materials.ksolidm,
-                kfluidm_val=cfg.materials.kfluidm,
+                pore_heat...,
                 phimax_val=cfg.poroelasticity.phimax,
                 phi_dry=phi_dry,
             )
@@ -893,7 +898,7 @@ function interpolate_markers_to_grid!(
 
     # Boundary conditions: the box edges copy tk1 after the fixed-surface override
     apply_fixed_surface_temperature!(state, coords, cfg; rock_sums=rock_sums)
-    balance_ice_enthalpy_of_nodes!(state, coords, cfg, TKSUM, PHISUM, WTPSUM)
+    balance_ice_enthalpy_of_nodes!(state, coords, cfg, TKSUM, PHISUM, WTPSUM, ALPHASUM)
     apply_insulating_boundary_conditions!(grids.tk1)
     grids.tk2 .= grids.tk1
     if rock_p_raw !== nothing && rock_halo_p !== nothing
@@ -988,11 +993,15 @@ fusion of the difference goes into the temperature of the node, `C T + L f(T) = 
 with the heat capacity `C` of the node and the heat of fusion `L` of its pore ice. A node whose
 melted fraction already fits keeps its temperature.
 
+With `thermodynamics.pore_properties = :temperature`, [`_balance_pore_heat_of_nodes!`](@ref) does this
+for the heat of the pores as a whole.
+
 # Arguments
 - `state`: simulation state after the scatter; `grids.tk1` changes in place
 - `coords`: grid coordinates
 - `cfg`: simulation configuration
-- `MELTED`, `PORES`: scratch arrays at P nodes
+- `MELTED`, `PORES`, `CAPACITY`: scratch arrays at P nodes; only pores with a heat capacity that
+  depends on temperature need `CAPACITY`
 - `WTPSUM`: sum of the weights of all markers at P nodes
 
 # Returns
@@ -1008,12 +1017,23 @@ function balance_ice_enthalpy_of_nodes!(
     MELTED::Matrix{Float64},
     PORES::Matrix{Float64},
     WTPSUM::Matrix{Float64},
+    CAPACITY::Union{Nothing,Matrix{Float64}}=nothing,
 )::Nothing
-    ice = pore_ice_melting(state.markers, cfg)
+    ice = pore_heat_storage(state.markers, cfg)
     ice === nothing && return nothing
     g = state.grids
     core = state.markers.core
     fixed = cfg.thermodynamics.surface_temperature === :fixed ? g.fixed_tk : nothing
+    ice.filling === nothing || return _balance_pore_heat_of_nodes!(
+        state,
+        coords,
+        ice,
+        fixed,
+        MELTED,
+        PORES,
+        something(CAPACITY, zero(PORES)),
+        WTPSUM,
+    )
     fill!(MELTED, 0.0)
     fill!(PORES, 0.0)
     @inbounds for m in 1:length(state.markers)
@@ -1032,6 +1052,67 @@ function balance_ice_enthalpy_of_nodes!(
         g.tk1[i, j] = compute_ice_enthalpy_temperature(
             T + T_latent * f, T_latent; ice.range...
         )
+    end
+    return nothing
+end
+
+"""
+Give each P node the temperature and the heat capacity that belong to the heat of its rock markers.
+
+$(SIGNATURES)
+
+The heat of the pores between 2 temperatures is the integral [`pore_heat`](@ref) with the heat of
+fusion. The markers add up their heat from 1 common temperature. The node takes the temperature at
+which its solid and its pores hold this sum, and `RHOCP` takes the pores at this temperature.
+
+# Arguments
+- `state`: simulation state after the scatter; `grids.tk1` and `grids.RHOCP` change in place
+- `coords`: grid coordinates
+- `ice`: result of [`pore_heat_storage`](@ref) with a [`PoreFilling`](@ref)
+- `fixed`: Bool mask of the P nodes with a fixed temperature, or `nothing`
+- `HEAT`, `PORES`, `CAPACITY`: scratch arrays at P nodes
+- `WTPSUM`: sum of the weights of all markers at P nodes
+
+# Returns
+- `nothing`
+
+# Throws
+- `DomainError`: if the temperature of a rock marker or of a node is not positive and finite
+"""
+function _balance_pore_heat_of_nodes!(
+    state::SimulationState,
+    coords::GridCoordinates,
+    ice::NamedTuple,
+    fixed,
+    HEAT::Matrix{Float64},
+    PORES::Matrix{Float64},
+    CAPACITY::Matrix{Float64},
+    WTPSUM::Matrix{Float64},
+)::Nothing
+    g, core, filling = state.grids, state.markers.core, ice.filling
+    T_ref = filling.T_melt
+    foreach(A -> fill!(A, 0.0), (HEAT, PORES, CAPACITY))
+    @inbounds for m in 1:length(state.markers)
+        (core.tm[m] < 3 && core.phim[m] > 0.0) || continue
+        i, j, w = p_node_weights(core, m, coords)
+        T, phi, c = core.tkm[m], core.phim[m], filling(core.tkm[m])
+        # Heat of the pores beyond the part `c T` that the mean temperature of the node holds
+        heat = pore_heat(filling, T_ref, T) - c * (T - T_ref)
+        heat += ice.heat * compute_ice_liquid_fraction(T; ice.range...)
+        interpolate_add_to_grid!(i, j, w, phi, PORES)
+        interpolate_add_to_grid!(i, j, w, phi * c, CAPACITY)
+        interpolate_add_to_grid!(i, j, w, phi * heat, HEAT)
+    end
+    @inbounds for j in 2:(coords.Nx1 - 1), i in 2:(coords.Ny1 - 1)
+        (PORES[i, j] > 0.0 && !(fixed !== nothing && fixed[i, j])) || continue
+        T, P, B = g.tk1[i, j], PORES[i, j], CAPACITY[i, j]
+        solid = g.RHOCP[i, j] * WTPSUM[i, j] - B
+        C = solid + P * filling(T)
+        heat = HEAT[i, j] - P * pore_heat(filling, T_ref, T) + B * (T - T_ref)
+        node = (; a=P / C, T0=T, latent=ice.heat * P / C)
+        T = pore_enthalpy_temperature(filling, T + heat / C; node...)
+        g.tk1[i, j] = T
+        g.RHOCP[i, j] = (solid + P * filling(T)) / WTPSUM[i, j]
     end
     return nothing
 end
@@ -1498,6 +1579,7 @@ function _scatter_tiled_p2m_tile!(
 
     has_redox = haskey(markers.groups, :redox)
     deltaIW_m = has_redox ? markers.groups.redox.deltaIW_m : nothing
+    pore_heat = _pore_heat_values(cfg)
     k_hydro_m = hydrothermal_memory(markers, cfg.hydrothermal.active)
     phi_dry = dry_porosity(markers)
 
@@ -1622,10 +1704,9 @@ function _scatter_tiled_p2m_tile!(
             etasolidm_val=cfg.materials.etasolidm,
             etasolidmm_val=cfg.materials.etasolidmm,
             rhocpsolidm_val=cfg.materials.rhocpsolidm,
-            rhocpfluidm_val=cfg.materials.rhocpfluidm,
             alphafluidm_val=cfg.materials.alphafluidm,
             ksolidm_val=cfg.materials.ksolidm,
-            kfluidm_val=cfg.materials.kfluidm,
+            pore_heat...,
             phimax_val=cfg.poroelasticity.phimax,
             phi_dry=phi_dry,
         )

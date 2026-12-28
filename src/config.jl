@@ -265,6 +265,7 @@ Base.@kwdef struct ThermalConfig
     rho_ice::Float64 = 1000.0
     ice_latent_heat::Bool = true
     dT_ice::Float64 = 2.0
+    pore_properties::Symbol = :constant
     phim0::Float64 = 0.2
     thermal_buoyancy::Bool = true
     fluid_viscosity_mode::Symbol = :arrhenius
@@ -2145,6 +2146,46 @@ function _validate_surface_temperature(cfg)
 end
 
 """
+Check `thermodynamics.pore_properties` and the settings that it excludes.
+
+$(SIGNATURES)
+
+# Arguments
+- `cfg`: simulation configuration
+
+# Returns
+- `nothing`
+
+# Throws
+- `ArgumentError`: if the value is not `:constant` or `:temperature`, or if `:temperature` is set
+  with `porosity.model = :henke2012`, whose pores hold no water, or with a changed
+  `materials.rhocpfluidm` of the rock, which would have no effect
+"""
+function _validate_pore_properties(cfg)
+    mode = cfg.thermodynamics.pore_properties
+    mode in (:constant, :temperature) || throw(
+        ArgumentError(
+            "thermodynamics.pore_properties must be :constant or :temperature, got :$mode",
+        ),
+    )
+    mode === :constant && return nothing
+    cfg.porosity.model === :henke2012 && throw(
+        ArgumentError(
+            "thermodynamics.pore_properties = :temperature needs pore water, and " *
+            "porosity.model = :henke2012 has none",
+        ),
+    )
+    rock = SVector(1, 2)
+    cfg.materials.rhocpfluidm[rock] == rhocpfluidm[rock] || throw(
+        ArgumentError(
+            "materials.rhocpfluidm has no effect on rock with " *
+            "thermodynamics.pore_properties = :temperature; leave it at its default",
+        ),
+    )
+    return nothing
+end
+
+"""
 Return the names and values of the 3 switches that let the planetesimal lose heat.
 
 $(SIGNATURES)
@@ -2392,6 +2433,7 @@ function validate_config(cfg::SimulationConfig)
         )
     end
     _validate_brine_config(cfg)
+    _validate_pore_properties(cfg)
     @check_positive_finite cfg.thermodynamics.E_al
     @check_positive_finite cfg.thermodynamics.f_al
     @check_positive_finite cfg.thermodynamics.t_half_al

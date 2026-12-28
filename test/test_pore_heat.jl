@@ -15,19 +15,10 @@ function ph_config(; kw...)
         side=8.0e3, Nx=5, dt_yr=1.0e3, heating=false, pore_properties=:temperature, kw...
     )
 end
-function ph_brine(cfg)
-    return Erebus.override_config(
-        cfg,
-        Dict{String,Any}(
-            "thermodynamics.brine_freezing_active" => true,
-            "thermodynamics.w_salt_brine" => 0.2,
-        ),
-    )
-end
 
 @testset "Heat of the ice and water in the pores" begin
     filling = Erebus.pore_filling(ph_config())
-    brine = Erebus.pore_filling(ph_brine(ph_config()))
+    brine = Erebus.pore_filling(ph_config(; salt=0.2))
 
     @testset "Ice and water have the published conductivity and heat capacity" begin
         for (T, cp) in PHV.ICE_CP
@@ -151,16 +142,15 @@ end
 @testset "Option for the heat values of the pores" begin
     @test SimulationConfig().thermodynamics.pore_properties === :constant
     @test Erebus.pore_filling(SimulationConfig()) === nothing
-    cfg = ph_config()
+    set(cfg, pairs...) = Erebus.override_config(cfg, Dict{String,Any}(pairs...))
+    cfg = set(SimulationConfig(), "thermodynamics.pore_properties" => "temperature")
     @test Erebus.pore_filling(cfg) isa Erebus.PoreFilling
     @test cfg.thermodynamics.pore_properties === :temperature
-    set(cfg, pairs...) = Erebus.override_config(cfg, Dict{String,Any}(pairs...))
     @test set(cfg, "thermodynamics.pore_properties" => "constant").thermodynamics.pore_properties ===
         :constant
     @test_throws "pore_properties" set(cfg, "thermodynamics.pore_properties" => "ice")
     # The constants of [materials] would have no effect
     @test_throws "rhocpfluidm" set(cfg, "materials.rhocpfluidm" => [2.0e6, 2.0e6, 3.0e6])
-    @test Erebus.pore_filling(ph_brine(cfg)).T_melt < 260.0
     mktempdir() do dir
         file = joinpath(dir, "pores.toml")
         write(file, "[thermodynamics]\npore_properties = \"temperature\"\n")
@@ -202,13 +192,16 @@ end
         rock = findall(<(3), core.tm)
         c = [0.8 * 3.3e6 + 0.2 * filling(core.tkm[m]) for m in rock]
         @test isapprox(core.rhocptotalm[rock], c; rtol=1.0e-12)
-        k = [ktotal(3.0, Erebus.pore_conductivity(filling, core.tkm[m]), 0.2) for m in rock]
+        k = [
+            Erebus.ktotal(3.0, Erebus.pore_conductivity(filling, core.tkm[m]), 0.2) for
+            m in rock
+        ]
         @test isapprox(core.ktotalm[rock], k; rtol=1.0e-12)
         @test minimum(core.tkm[rock]) < 240.0 && maximum(core.tkm[rock]) > 260.0
     end
 
     @testset "Flowing water brings the heat between the 2 temperatures of a face" begin
-        coords = GridCoordinates(11, 11, 10.0e3, 10.0e3)
+        coords = GridCoordinates(11, 11; xsize=10.0e3, ysize=10.0e3)
         shape = (coords.Ny1, coords.Nx1)
         Q, qx, qy = zeros(shape), fill(1.0e-9, shape), zeros(shape)
         T = [300.0 + 200.0 * (j - 1) / (shape[2] - 1) for i in 1:shape[1], j in 1:shape[2]]
@@ -326,7 +319,9 @@ end
                     (C * dT + core.phim[m] * sum(Erebus.grid_vector(i, j, dh) .* w))
             end
             @test isapprox(sum(gained), shared; atol=1.0e-10 * sum(abs, gained))
-            @test sum(abs, gained) > 0.0
+            # The source alone gives this heat
+            source_heat = 2.0e-8 * 1.0e3 * PH_BOX.YEAR_S * sum(weight[rock])
+            @test sum(abs, gained) > 0.5 * source_heat
         end
         @test 170.0 < minimum(core.tkm) && maximum(core.tkm) < 340.0
     end
@@ -389,7 +384,7 @@ end
                 ph_marker_heat(box, 0.8 * 3.3e6, 0.2, 260.0, T[m]), from_nodes; atol=1.0e-3
             )
         end
-        @test maximum(T) - minimum(T) > 1.0
+        @test maximum(T) - minimum(T) > 0.1 * (330.0 - 180.0)
     end
 
     @testset "The cooling limit holds for frozen rock beside hot rock" begin

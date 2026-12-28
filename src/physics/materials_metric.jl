@@ -190,6 +190,379 @@ function etatotal_rocks(
     return max(etamin, etasolidcur, etafluidcur)
 end
 
+"Temperatures [K] of the tables of saturated liquid water"
+const WATER_TABLE_T = SVector(
+    273.16,
+    280.0,
+    290.0,
+    300.0,
+    320.0,
+    340.0,
+    360.0,
+    380.0,
+    400.0,
+    420.0,
+    440.0,
+    460.0,
+    480.0,
+    500.0,
+    520.0,
+    540.0,
+    550.0,
+    560.0,
+    580.0,
+    600.0,
+    620.0,
+)
+
+"Conductivity of saturated liquid water at `WATER_TABLE_T` [W/(m K)], IAPWS R15-11"
+const WATER_TABLE_K = SVector(
+    0.5556,
+    0.5719,
+    0.5922,
+    0.6094,
+    0.6369,
+    0.6571,
+    0.6711,
+    0.6795,
+    0.6829,
+    0.6816,
+    0.6766,
+    0.6678,
+    0.6553,
+    0.6394,
+    0.6202,
+    0.5977,
+    0.5852,
+    0.5717,
+    0.5420,
+    0.5077,
+    0.4674,
+)
+
+"Isobaric heat capacity of saturated liquid water from 273.16 to 550 K [J/(kg K)], IAPWS-95"
+const WATER_TABLE_CP = SVector(
+    4219.9,
+    4201.4,
+    4186.9,
+    4180.9,
+    4180.7,
+    4188.5,
+    4202.4,
+    4224.1,
+    4255.5,
+    4299.0,
+    4357.1,
+    4433.4,
+    4533.0,
+    4663.5,
+    4837.5,
+    5077.0,
+    5233.1,
+)
+
+# Linear between the table temperatures, and held at the first and the last value
+@inline function _water_table_value(
+    T::Float64, values::SVector{N,Float64}
+)::Float64 where {N}
+    @inbounds begin
+        T <= WATER_TABLE_T[1] && return values[1]
+        T >= WATER_TABLE_T[N] && return values[N]
+        i = searchsortedlast(WATER_TABLE_T, T)
+        share = (T - WATER_TABLE_T[i]) / (WATER_TABLE_T[i + 1] - WATER_TABLE_T[i])
+        return values[i] + share * (values[i + 1] - values[i])
+    end
+end
+
+"""
+Conductivity of ice, `612 / T` (Carnahan et al., 2021) [W/(m K)].
+
+$(SIGNATURES)
+
+# Arguments
+- `T`: temperature [K]
+"""
+@inline ice_conductivity(T::Real)::Float64 = 612.0 / T
+
+"""
+Isobaric heat capacity of ice, `185 + 7.037 T` (Ellsworth and Schubert, 1983) [J/(kg K)].
+
+$(SIGNATURES)
+
+# Arguments
+- `T`: temperature [K]
+"""
+@inline ice_heat_capacity(T::Real)::Float64 = 185.0 + 7.037 * T
+
+"""
+Conductivity of saturated liquid water [W/(m K)], held below 273.16 K and above 620 K.
+
+$(SIGNATURES)
+
+# Arguments
+- `T`: temperature [K]
+"""
+@inline water_conductivity(T::Real)::Float64 = _water_table_value(Float64(T), WATER_TABLE_K)
+
+"""
+Isobaric heat capacity of saturated liquid water [J/(kg K)], held below 273.16 K and above 550 K.
+
+$(SIGNATURES)
+
+# Arguments
+- `T`: temperature [K]
+"""
+@inline water_heat_capacity(T::Real)::Float64 =
+    _water_table_value(Float64(T), WATER_TABLE_CP)
+
+"""
+Ice and water in the pores, with values that depend on temperature.
+
+A call `filling(T)` returns the heat capacity per volume of pores [J/(m^3 K)] at `T` [K]. It does not
+hold the heat of fusion.
+
+# Fields
+- `T_melt`: temperature at which the ice begins to melt [K]
+- `dT_ice`: width of the melting range [K]
+- `rho_ice`, `rho_water`: mass of ice and of water per volume of pores [kg/m^3]
+
+# Throws
+- `DomainError`: if a field is not positive and finite
+"""
+struct PoreFilling
+    T_melt::Float64
+    dT_ice::Float64
+    rho_ice::Float64
+    rho_water::Float64
+    function PoreFilling(T_melt::Real, dT_ice::Real, rho_ice::Real, rho_water::Real)
+        for value in (T_melt, dT_ice, rho_ice, rho_water)
+            isfinite(value) && value > 0.0 ||
+                throw(DomainError(value, "a field of PoreFilling must be positive"))
+        end
+        return new(T_melt, dT_ice, rho_ice, rho_water)
+    end
+end
+
+@inline function _check_pore_temperature(T::Real)::Float64
+    isfinite(T) && T > 0.0 ||
+        throw(DomainError(T, "Temperature T must be positive and finite"))
+    return Float64(T)
+end
+
+# Melted share of the pore volume
+@inline _melted_share(p::PoreFilling, T::Float64) =
+    clamp((T - p.T_melt) / p.dT_ice, 0.0, 1.0)
+
+@inline function (p::PoreFilling)(T::Real)::Float64
+    T_f = _check_pore_temperature(T)
+    f = _melted_share(p, T_f)
+    ice = f < 1.0 ? (1.0 - f) * p.rho_ice * ice_heat_capacity(T_f) : 0.0
+    return f > 0.0 ? ice + f * p.rho_water * water_heat_capacity(T_f) : ice
+end
+
+"""
+Heat values of the pores: one number for all temperatures, or the values of ice and water.
+
+$(SIGNATURES)
+
+# Arguments
+- `values`: [`PoreFilling`](@ref), or a number or vector of constants, of which the first counts
+- `T`: temperature [K]
+
+# Returns
+- `pore_heat_capacity`: heat capacity per volume of pores [J/(m^3 K)]
+- `pore_conductivity`: conductivity [W/(m K)]; ice and water mix by volume
+
+# Throws
+- `DomainError`: if `T` is not positive and finite, for a `PoreFilling`
+"""
+@inline pore_heat_capacity(p::PoreFilling, T::Real)::Float64 = p(T)
+@inline pore_heat_capacity(values, T::Real) = @inbounds values[1]
+
+@doc (@doc pore_heat_capacity) @inline function pore_conductivity(
+    p::PoreFilling, T::Real
+)::Float64
+    T_f = _check_pore_temperature(T)
+    f = _melted_share(p, T_f)
+    return (1.0 - f) * ice_conductivity(T_f) + f * water_conductivity(T_f)
+end
+@inline pore_conductivity(values, T::Real) = @inbounds values[1]
+
+# Next temperature above `T` at which the heat capacity changes its polynomial
+@inline function _next_heat_capacity_knot(p::PoreFilling, T::Float64)::Float64
+    T_end = p.T_melt + p.dT_ice
+    knot = T < p.T_melt ? p.T_melt : (T < T_end ? T_end : Inf)
+    # Ice does not see the table of water
+    T < p.T_melt && return knot
+    i = searchsortedlast(WATER_TABLE_T, T) + 1
+    return i <= length(WATER_TABLE_CP) ? min(knot, @inbounds(WATER_TABLE_T[i])) : knot
+end
+
+"""
+Heat that the pores take up from `T1` to `T2`, the exact integral of their heat capacity.
+
+$(SIGNATURES)
+
+Between 2 knots the heat capacity is a polynomial of degree 2 or less, for which Simpson's rule is
+exact. The result holds no heat of fusion.
+
+# Arguments
+- `p`: ice and water of the pores
+- `T1`, `T2`: start and end temperature [K]
+
+# Returns
+- `Float64`: heat per volume of pores [J/m^3], negative for cooling
+
+# Throws
+- `DomainError`: if a temperature is not positive and finite
+"""
+function pore_heat(p::PoreFilling, T1::Real, T2::Real)::Float64
+    a, stop = _check_pore_temperature(T1), _check_pore_temperature(T2)
+    a > stop && return -pore_heat(p, stop, a)
+    heat = 0.0
+    while a < stop
+        b = min(stop, _next_heat_capacity_knot(p, a))
+        heat += (b - a) * (p(a) + 4.0 * p((a + b) / 2) + p(b)) / 6.0
+        a = b
+    end
+    return heat
+end
+
+"""
+Mean heat capacity of the pores between 2 temperatures, `pore_heat / (T2 - T1)` [J/(m^3 K)].
+
+$(SIGNATURES)
+
+# Arguments
+- `p`: ice and water of the pores
+- `T1`, `T2`: temperatures [K]; at equal temperatures the result is the heat capacity there
+
+# Throws
+- `DomainError`: if a temperature is not positive and finite
+"""
+@inline function mean_pore_heat_capacity(p::PoreFilling, T1::Real, T2::Real)::Float64
+    return T1 == T2 ? p(T1) : pore_heat(p, T1, T2) / (T2 - T1)
+end
+
+"""
+Heat of the pores from `T0` to `T` beyond the one with the heat capacity at `T0` [J/m^3].
+
+$(SIGNATURES)
+
+# Arguments
+- `p`: ice and water of the pores, or `nothing` for a constant heat capacity, which gives 0
+- `T0`, `T`: temperatures [K]
+"""
+@inline excess_pore_heat(p::PoreFilling, T0::Real, T::Real)::Float64 =
+    pore_heat(p, T0, T) - p(T0) * (T - T0)
+@inline excess_pore_heat(::Nothing, T0::Real, T::Real)::Float64 = 0.0
+
+"""
+Enthalpy of rock with pores, counted as a temperature [K].
+
+$(SIGNATURES)
+
+`H = T + a (h(T0, T) - c(T0) (T - T0)) + latent f(T)`, with the heat `h` of [`pore_heat`](@ref), the
+heat capacity `c` of the pores and the melted fraction `f`. A heat per volume of rock divided by its
+heat capacity `C` at `T0` changes `H` by just this number.
+
+# Arguments
+- `p`: ice and water of the pores
+- `T`: temperature [K]
+
+# Keyword Arguments
+- `a`: porosity over the heat capacity `C` of the rock with its pores at `T0` [m^3 K/J]
+- `T0`: temperature of the heat capacity `C` [K]
+- `latent`: heat of fusion of all pore ice over `C` [K]
+
+# Throws
+- `DomainError`: if a temperature is not positive and finite
+"""
+@inline function pore_enthalpy(
+    p::PoreFilling, T::Real; a::Real, T0::Real, latent::Real=0.0
+)::Float64
+    return T + a * excess_pore_heat(p, T0, T) + latent * _melted_share(p, Float64(T))
+end
+
+"""
+Temperature [K] of rock with pores at the enthalpy `H`, the inverse of [`pore_enthalpy`](@ref).
+
+$(SIGNATURES)
+
+The melting range splits the temperatures into 3 parts. In the part that holds `H`, a Newton iteration
+finds the root, and a bisection replaces a step that leaves the bracket.
+
+# Arguments
+- `p`: ice and water of the pores
+- `H`: enthalpy [K]
+
+# Keyword Arguments
+- `a`, `T0`, `latent`: as in [`pore_enthalpy`](@ref)
+
+# Throws
+- `DomainError`: if `H` is not finite or belongs to no temperature above 1e-3 K, if `a` or `latent`
+  is negative, or if the rock without its pores has no heat capacity
+"""
+function pore_enthalpy_temperature(
+    p::PoreFilling, H::Real; a::Real, T0::Real, latent::Real=0.0
+)::Float64
+    isfinite(H) || throw(DomainError(H, "Enthalpy H must be finite"))
+    (isfinite(latent) && latent >= 0.0) ||
+        throw(DomainError(latent, "latent must be non-negative and finite"))
+    solid = 1.0 - a * p(T0)
+    (a >= 0.0 && solid > 0.0) ||
+        throw(DomainError(a, "the rock needs a heat capacity without its pores"))
+    enthalpy(T) = pore_enthalpy(p, T; a, T0, latent)
+    T_melt, T_end = p.T_melt, p.T_melt + p.dT_ice
+    H_melt, H_end = enthalpy(T_melt), enthalpy(T_end)
+    lo, hi = if H <= H_melt
+        1.0e-3, T_melt
+    elseif H < H_end
+        T_melt, T_end
+    else
+        T_end, T_end + (H - H_end) / solid
+    end
+    H <= H_melt &&
+        enthalpy(lo) > H &&
+        throw(DomainError(H, "Enthalpy H belongs to no positive temperature"))
+    slope_melting = H_melt < H < H_end ? latent / p.dT_ice : 0.0
+    T = clamp(Float64(H), lo, hi)
+    for _ in 1:200
+        error_H = enthalpy(T) - H
+        error_H > 0.0 ? (hi = T) : (lo = T)
+        T_new = T - error_H / (solid + a * p(T) + slope_melting)
+        lo <= T_new <= hi || (T_new = (lo + hi) / 2)
+        abs(T_new - T) <= 1.0e-12 && return T_new
+        T = T_new
+    end
+    return error("no temperature found for the enthalpy $H K of rock with pores")
+end
+
+"""
+Ice and water of the pores of a run whose values depend on temperature, or `nothing`.
+
+$(SIGNATURES)
+
+# Arguments
+- `cfg`: simulation configuration
+
+# Returns
+- `PoreFilling` with `thermodynamics.pore_properties = :temperature`, else `nothing`
+
+# Throws
+- `DomainError`: if the brine settings of `cfg` are outside their range
+"""
+function pore_filling(cfg::SimulationConfig)::Union{Nothing,PoreFilling}
+    th = cfg.thermodynamics
+    th.pore_properties === :temperature || return nothing
+    return PoreFilling(
+        effective_fluid_melting_temperature(th),
+        th.dT_ice,
+        th.rho_ice,
+        cfg.materials.rhofluidm[2],
+    )
+end
+
 """
 Compute volumetric isobaric heat capacity of H₂O (fluid phase)
 based on temperature.
@@ -202,8 +575,9 @@ $(SIGNATURES)
         - mode: marker property computation mode
             - 1: dynamic, based on (Touloukian, 1970; Hobbs, 1974;
                  Travis and Schubert, 2005)
-            - 9: constant parameter rhocpfluidm
-        - rhocpfluidm: constant fluid volumetric heat capacity array [J/(m³ K)]
+            - 9: value of rhocpfluidm
+        - rhocpfluidm: constant fluid volumetric heat capacity array [J/(m³ K)], or a
+          [`PoreFilling`](@ref) for ice and water with values that depend on temperature
         - tmfluidphase: fluid phase transition temperature [K]
         - Lᶠ: latent heat of fluid phase transition [J/kg]
         - rho_ice: frozen pore-ice density below `tmfluidphase` [kg/m³]
@@ -239,7 +613,7 @@ function compute_rhocpfluidm(
             ρᶠCₚᶠ = ρH₂Oᶠ * (-4.67e4 + 333T - 0.731T^2 + 5.4e-4T^3)
         end
     elseif mode == 9
-        @inbounds ρᶠCₚᶠ = rhocpfluidm[1]
+        ρᶠCₚᶠ = pore_heat_capacity(rhocpfluidm, T)
     else
         throw(ArgumentError("unknown mode $mode"))
     end
@@ -319,6 +693,41 @@ The enthalpy counts as a temperature, `h = T + T_latent f(T)`, where `f` is the 
 end
 
 """
+Enthalpy of rock with pore ice, counted as a temperature [K], and its inverse.
+
+$(SIGNATURES)
+
+With a constant heat capacity the enthalpy is `T + latent f(T)`, with the melted fraction `f`
+([`compute_ice_enthalpy_temperature`](@ref)). With a [`PoreFilling`](@ref) it also holds the change
+of the heat capacity ([`pore_enthalpy`](@ref)).
+
+# Arguments
+- `ice`: result of [`pore_heat_storage`](@ref) or [`pore_ice_melting`](@ref)
+- `T`: temperature [K], or `H`: enthalpy [K]
+
+# Keyword Arguments
+- `a`: porosity over the heat capacity `C` of the rock at `T0` [m^3 K/J]
+- `T0`: temperature of the heat capacity `C` [K]
+- `latent`: heat of fusion of all pore ice over `C` [K]
+
+# Throws
+- `DomainError`: if a temperature is not positive and finite, or if no temperature has the enthalpy
+"""
+@inline function stored_enthalpy(ice::NamedTuple, T; a, T0, latent)::Float64
+    filling = get(ice, :filling, nothing)
+    filling === nothing || return pore_enthalpy(filling, T; a, T0, latent)
+    return T + latent * compute_ice_liquid_fraction(T; ice.range...)
+end
+
+@doc (@doc stored_enthalpy) @inline function stored_enthalpy_temperature(
+    ice::NamedTuple, H; a, T0, latent
+)::Float64
+    filling = get(ice, :filling, nothing)
+    filling === nothing || return pore_enthalpy_temperature(filling, H; a, T0, latent)
+    return compute_ice_enthalpy_temperature(H, latent; ice.range...)
+end
+
+"""
 Melting range and heat of fusion of the pore ice of a run, or `nothing` where no ice melts.
 
 $(SIGNATURES)
@@ -340,6 +749,31 @@ function pore_ice_melting(markers, cfg::SimulationConfig)
     (th.ice_latent_heat && has_pore_water(markers)) || return nothing
     range = (; tmfluidphase=effective_fluid_melting_temperature(th), dT_ice=th.dT_ice)
     return (; range, heat=th.rho_ice * th.Lᶠ)
+end
+
+"""
+Heat of the pores that the heat capacity of a step does not hold, or `nothing` where there is none.
+
+$(SIGNATURES)
+
+# Arguments
+- `markers`: Marker arrays; a body of dry rock (`porosity.model = :henke2012`) holds no water.
+- `cfg`: Simulation configuration.
+
+# Returns
+- `nothing` for pores without ice that melts and with a constant heat capacity, else a named tuple:
+  `range` and `heat` as in [`pore_ice_melting`](@ref), with `heat = 0` where no ice melts, and
+  `filling`, the result of [`pore_filling`](@ref).
+
+# Raises
+- `DomainError`: If the brine settings of `cfg` are outside their range.
+"""
+function pore_heat_storage(markers, cfg::SimulationConfig)
+    ice, filling = pore_ice_melting(markers, cfg), pore_filling(cfg)
+    ice === nothing && filling === nothing && return nothing
+    ice === nothing || return (; ice.range, ice.heat, filling)
+    range = (; tmfluidphase=filling.T_melt, dT_ice=filling.dT_ice)
+    return (; range, heat=0.0, filling)
 end
 
 """
@@ -384,8 +818,9 @@ $(SIGNATURES)
         - mode:
             - 1: dynamic, based on (Touloukian, 1970; Hobbs, 1974;
                  Grimm & Mcsween, 1989; Bland & Travis, 2017)
-            - 9: constant parameter kfluidm
-        - kfluidm: constant fluid thermal conductivity array [W/(m K)]
+            - 9: value of kfluidm
+        - kfluidm: constant fluid thermal conductivity array [W/(m K)], or a
+          [`PoreFilling`](@ref) for ice and water with values that depend on temperature
         - tmfluidphase: fluid phase transition temperature [K]
 
 # Returns
@@ -405,7 +840,7 @@ function compute_kfluidm(T, mode; kfluidm=kfluidm, tmfluidphase::Real=tmfluidpha
             kᶠ = -0.142 + 4.12e-3T - 5.01e-6T^2
         end
     elseif mode == 9
-        @inbounds kᶠ = kfluidm[1]
+        kᶠ = pore_conductivity(kfluidm, T)
     else
         throw(ArgumentError("unknown mode $mode"))
     end

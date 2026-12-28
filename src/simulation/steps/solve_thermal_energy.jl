@@ -2,9 +2,12 @@
     fluid_heat_capacity(cfg::SimulationConfig)
 
 Return the function of temperature that gives the pore fluid heat capacity [J/(m^3 K)] of the
-fluid heat term, for the thermal solve and for its time step limit.
+fluid heat term, for the thermal solve and for its time step limit. With
+`thermodynamics.pore_properties = :temperature` it is the [`PoreFilling`](@ref) of the run.
 """
 function fluid_heat_capacity(cfg::SimulationConfig)
+    filling = pore_filling(cfg)
+    filling === nothing || return filling
     tm_eff = effective_fluid_melting_temperature(cfg.thermodynamics)
     return T -> compute_rhocpfluidm(
         T,
@@ -430,6 +433,49 @@ function _compute_rock_pore_fraction!(
 end
 
 """
+Add the change of the heat capacity of the pores to `Q_ice` and `C_ice`.
+
+$(SIGNATURES)
+
+`RHOCP` holds the pores at the temperature `tk1` of the start of the step. The heat from there to the
+iterate `tk_iter` differs from this by [`excess_pore_heat`](@ref), which goes into `Q_ice`. Its slope
+goes into `C_ice` and is negative where the pores store less heat than at the start.
+
+# Arguments
+- `ws_th`: thermal workspace with the porosity `phi_rock_p` of the nodes; `Q_ice` [W/m^3] and `C_ice`
+  [J/(m^3 K)] change in place
+- `tk1`, `tk_iter`: temperature of the nodes at the start of the step and in this pass [K]
+- `coords`: grid coordinates
+- `filling`: ice and water of the pores
+- `fixed`: Bool mask of the P nodes with a fixed temperature, or `nothing`
+- `dt`: time step [s]
+
+# Returns
+- `nothing`
+
+# Throws
+- `DomainError`: if a node temperature is not positive and finite
+"""
+function _add_pore_heat_terms!(
+    ws_th::ThermalLSEWorkspace,
+    tk1::Matrix{Float64},
+    tk_iter::Matrix{Float64},
+    coords::GridCoordinates,
+    filling::PoreFilling,
+    fixed,
+    dt::Float64,
+)::Nothing
+    @inbounds for j in 2:(coords.Nx1 - 1), i in 2:(coords.Ny1 - 1)
+        phi, T1, T = ws_th.phi_rock_p[i, j], tk1[i, j], tk_iter[i, j]
+        (phi > 0.0 && T != T1) || continue
+        fixed !== nothing && fixed[i, j] && continue
+        ws_th.C_ice[i, j] += phi * (filling(T) - filling(T1))
+        ws_th.Q_ice[i, j] -= phi * excess_pore_heat(filling, T1, T) / dt
+    end
+    return nothing
+end
+
+"""
 Populate conservative pore-ice fusion source `Q_ice` and linearized `C_extra` at pass `titer`.
 
 $(SIGNATURES)
@@ -470,12 +516,13 @@ function _prepare_thermal_phase_terms!(
         return nothing
     end
 
+    filling = pore_filling(cfg)
+    if titer == 1 && (cfg.thermodynamics.ice_latent_heat || filling !== nothing)
+        _compute_rock_pore_fraction!(
+            ws_th.phi_rock_p, ws_th.w_rock_sum, state, coords, fixed
+        )
+    end
     if cfg.thermodynamics.ice_latent_heat
-        if titer == 1
-            _compute_rock_pore_fraction!(
-                ws_th.phi_rock_p, ws_th.w_rock_sum, state, coords, fixed
-            )
-        end
         T_lo = effective_fluid_melting_temperature(cfg.thermodynamics)
         dT_i = cfg.thermodynamics.dT_ice
         T_hi = T_lo + dT_i
@@ -519,6 +566,8 @@ function _prepare_thermal_phase_terms!(
     else
         copyto!(ws_th.tk2_prev_iter, tk_src)
     end
+    filling === nothing ||
+        _add_pore_heat_terms!(ws_th, g.tk1, tk_src, coords, filling, fixed, state.dt)
 
     rxn_on = cfg.reaction.active
     @inbounds for j in 2:(coords.Nx1 - 1), i in 2:(coords.Ny1 - 1)
@@ -562,7 +611,9 @@ function _assess_thermal_nonlinear_state(
     T_m = effective_fluid_melting_temperature(cfg.thermodynamics)
     dT_i = cfg.thermodynamics.dT_ice
     rho_L = cfg.thermodynamics.rho_ice * cfg.thermodynamics.Lᶠ
-    ice_on = pore_water && cfg.thermodynamics.ice_latent_heat
+    melting = cfg.thermodynamics.ice_latent_heat
+    filling = pore_filling(cfg)
+    ice_on = pore_water && (melting || filling !== nothing)
     rxn_on = pore_water && cfg.reaction.active
     hyd_on = rxn_on && cfg.reaction.hydration_active
     T_hyd_min = hydration_temperature_threshold(cfg.thermodynamics)
@@ -580,13 +631,22 @@ function _assess_thermal_nonlinear_state(
         end
         ice_err_K = 0.0
         if ice_on && ws_th.phi_rock_p[i, j] > 0.0
-            L_vol = ws_th.phi_rock_p[i, j] * rho_L
+            L_vol = melting ? ws_th.phi_rock_p[i, j] * rho_L : 0.0
             f_new = compute_ice_liquid_fraction(T_new; tmfluidphase=T_m, dT_ice=dT_i)
             f_n = compute_ice_liquid_fraction(g.tk1[i, j]; tmfluidphase=T_m, dT_ice=dT_i)
             applied_dH = ws_th.Q_ice[i, j] * dt - ws_th.C_ice[i, j] * (T_new - T_prev)
             exact_dH = -L_vol * (f_new - f_n)
+            if filling !== nothing
+                exact_dH -=
+                    ws_th.phi_rock_p[i, j] * excess_pore_heat(filling, g.tk1[i, j], T_new)
+            end
             ice_err_K = abs(applied_dH - exact_dH) * inv_rhocp
-            if abs(f_new - f_n) > 0.0 ||
+            # Where no ice melts, a heat below the tolerance needs no other pass
+            if filling !== nothing
+                f_prev = compute_ice_liquid_fraction(T_prev; tmfluidphase=T_m, dT_ice=dT_i)
+                changes = f_new != f_n || f_prev != f_n || 0.0 < f_prev < 1.0
+                ice_active |= (melting && changes) || ice_err_K > cfg.reaction.tkerrmax
+            elseif abs(f_new - f_n) > 0.0 ||
                 abs(ws_th.Q_ice[i, j]) > 0.0 ||
                 ws_th.C_ice[i, j] > 0.0 ||
                 ice_err_K > 0.0
@@ -813,10 +873,10 @@ function solve_thermal_energy!(
 
     fixed = cfg.thermodynamics.surface_temperature === :fixed ? g.fixed_tk : nothing
     _prepare_thermal_phase_terms!(ws, state, coords, cfg, fixed, pore_water, titer)
-    has_extra = any(>(0.0), ws.thermal.C_extra)
+    has_extra = any(!iszero, ws.thermal.C_extra)
     c_extra_arg = has_extra ? ws.thermal.C_extra : nothing
-    q_ice_arg =
-        (pore_water && cfg.thermodynamics.ice_latent_heat) ? ws.thermal.Q_ice : nothing
+    stores_heat = pore_heat_storage(state.markers, cfg) !== nothing
+    q_ice_arg = stores_heat ? ws.thermal.Q_ice : nothing
     LT = assemble_thermal_lse!(
         g.tk1,
         g.RHOCP,

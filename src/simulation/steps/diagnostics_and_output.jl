@@ -286,7 +286,8 @@ The sums run over the grid faces between a P node inside `r` and one outside. Wi
 the sphere; without it the heat is per metre of depth. `geometry.spherical_flow` sets the same
 for the water, as it does for the water of the markers. The flowing water carries
 `rhocp_f(T) (T - T_mean)`, with the mean temperature of the sphere as reference, so a net flow
-of water at 1 temperature carries no heat. The mass of the water has the density of the pore
+of water at 1 temperature carries no heat. With `thermodynamics.pore_properties = :temperature`
+the integral of the heat capacity from `T_mean` to `T` replaces this product. The mass of the water has the density of the pore
 water of the markers.
 
 # Arguments
@@ -334,12 +335,23 @@ function sphere_heat_flow(
             volume += sign(out) * q * (cfg.geometry.spherical_flow ? ring : len)
             area += A
             area_T += A * T
-            c = out * q * rhocp_f(T)
-            carried += c
-            carried_T += c * T
+            if rhocp_f isa PoreFilling
+                carried += out * q
+                carried_T += out * q * pore_heat(rhocp_f, rhocp_f.T_melt, T)
+            else
+                c = out * q * rhocp_f(T)
+                carried += c
+                carried_T += c * T
+            end
         end
     end
-    flow = area > 0.0 ? carried_T - carried * area_T / area : 0.0
+    flow = if area <= 0.0
+        0.0
+    elseif rhocp_f isa PoreFilling
+        carried_T - carried * pore_heat(rhocp_f, rhocp_f.T_melt, area_T / area)
+    else
+        carried_T - carried * area_T / area
+    end
     return (; cond, flow, water=volume * MH₂O / VH₂Oᶠ)
 end
 

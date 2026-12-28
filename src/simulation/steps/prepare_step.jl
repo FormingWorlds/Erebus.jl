@@ -193,7 +193,7 @@ function apply_surface_radiation!(
             sigma_sb=cfg.thermodynamics.sigma_sb,
             marker_property_mode=marker_property_mode,
             phi=cfg.thermodynamics.phim0,
-            kfluid=cfg.materials.kfluidm[2],
+            kfluid=something(pore_filling(cfg), cfg.materials.kfluidm[2]),
             tau_LW=tau_LW_val,
             phi_dry_surface=if cfg.porosity.model === :henke2012
                 porosity_phi0(0.0, cfg.porosity.phi_init; phi_cap=cfg.porosity.phi_cap)

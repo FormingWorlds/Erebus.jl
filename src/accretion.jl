@@ -807,9 +807,18 @@ function _init_accreted_marker_core!(
     mat_rhos = cfg !== nothing ? cfg.materials.rhosolidm[2] : rhosolidm[2]
     mat_rhof = cfg !== nothing ? cfg.materials.rhofluidm[2] : rhofluidm[2]
     mat_rhocps = cfg !== nothing ? cfg.materials.rhocpsolidm[2] : rhocpsolidm[2]
-    mat_rhocpf = cfg !== nothing ? cfg.materials.rhocpfluidm[2] : rhocpfluidm[2]
+    filling = cfg !== nothing ? pore_filling(cfg) : nothing
+    mat_rhocpf = if filling !== nothing
+        filling(params.T_accreted)
+    else
+        cfg !== nothing ? cfg.materials.rhocpfluidm[2] : rhocpfluidm[2]
+    end
     mat_ks = cfg !== nothing ? cfg.materials.ksolidm[2] : ksolidm[2]
-    mat_kf = cfg !== nothing ? cfg.materials.kfluidm[2] : kfluidm[2]
+    mat_kf = if filling !== nothing
+        pore_conductivity(filling, params.T_accreted)
+    else
+        cfg !== nothing ? cfg.materials.kfluidm[2] : kfluidm[2]
+    end
     mat_alphas = cfg !== nothing ? cfg.materials.alphasolidm[2] : alphasolidm[2]
     mat_alphaf = cfg !== nothing ? cfg.materials.alphafluidm[2] : alphafluidm[2]
     p_surf = if cfg !== nothing

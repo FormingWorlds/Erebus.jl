@@ -171,6 +171,8 @@ Square box of porous rock without fluid flow, reaction and yielding.
 - `relaxation`: Whether the markers relax toward the temperature of the grid.
 - `ice`: Whether the pore ice takes up heat of fusion.
 - `pore_properties`: `:constant` or `:temperature`, the heat values of the ice and water.
+- `salt`: Mass fraction of salt in the pore water [-].
+- `tkerrmax`: Tolerance of the thermal iteration [K].
 
 # Returns
 - `SimulationConfig`: Configuration with 1 fixed time step. `Erebus.override_config` refuses it
@@ -189,6 +191,8 @@ function box_config(;
     relaxation::Bool=true,
     ice::Bool=true,
     pore_properties::Symbol=:constant,
+    salt::Real=0.0,
+    tkerrmax::Real=1.0e-3,
 )
     zero3 = SVector(0.0, 0.0, 0.0)
     return SimulationConfig(;
@@ -218,11 +222,13 @@ function box_config(;
             dT_ice=T_RANGE,
             ice_latent_heat=ice,
             pore_properties=pore_properties,
+            brine_freezing_active=salt > 0.0,
+            w_salt_brine=salt,
             thermal_buoyancy=false,
             surface_temperature=surface_temperature,
         ),
-        reaction=ReactionConfig(; active=false),
-        disk=DiskConfig(; t_ambient=T_surface),
+        reaction=ReactionConfig(; active=false, tkerrmax),
+        disk=DiskConfig(; enabled=surface_temperature === :fixed, t_ambient=T_surface),
         solver=SolverConfig(;
             randomize_composition=false,
             seed=42,

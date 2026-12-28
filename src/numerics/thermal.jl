@@ -47,7 +47,8 @@ $(SIGNATURES)
 # Arguments
 - `i`, `j`: P-grid indices (`Int`).
 - `inv_dt`: Inverse timestep `1 / dt` [1/s].
-- `C_extra`: Optional non-negative P-node phase/reaction heat capacity [J/(m^3 K)], or `nothing`.
+- `C_extra`: Optional P-node heat capacity beyond `RHOCP` of phase changes, reactions and pores
+  [J/(m^3 K)], or `nothing`.
 - `tk_iter`: Optional P-node iterate temperature where `C_extra` and `Q_ice` are linearized [K], or `nothing`.
 - `Q_ice`: Optional P-node conservative pore-ice enthalpy source [W/m^3], or `nothing`.
 
@@ -419,11 +420,16 @@ function apply_cut_cell_conductance!(
     return n
 end
 
-# Upwind inflow rate rhocpf(T_up) * q / h of one face [W/(m^3 K)]; 0 for outflow.
-@inline function _upwind_face_rate(q, T_up, h, rhocpf)
+# Heat that water brings from T_up to T_p per kelvin of their difference [J/(m^3 K)]
+@inline _face_heat_capacity(rhocpf, T_up, T_p) = rhocpf(T_up)
+@inline _face_heat_capacity(p::PoreFilling, T_up, T_p) =
+    mean_pore_heat_capacity(p, T_p, T_up)
+
+# Upwind inflow rate c q / h of one face [W/(m^3 K)]; 0 for outflow.
+@inline function _upwind_face_rate(q, T_up, T_p, h, rhocpf)
     isnan(q) && throw(DomainError(q, "Darcy flux must not be NaN"))
     q > 0.0 || return 0.0
-    c = rhocpf(T_up)
+    c = _face_heat_capacity(rhocpf, T_up, T_p)
     (isfinite(c) && c >= 0.0) ||
         throw(DomainError(c, "fluid heat capacity must be finite and not negative"))
     return c * q / h
@@ -437,7 +443,8 @@ Return the upwind inflow volumetric heat contribution [W/m^3] across one cell fa
 - `T_up`: Upstream node temperature [K].
 - `T_p`: Receiver P-node temperature [K].
 - `h`: Grid spacing across the face [m].
-- `rhocpf`: Fluid volumetric heat capacity function of temperature [J/(m^3 K)].
+- `rhocpf`: Fluid volumetric heat capacity function of temperature [J/(m^3 K)]; a
+  [`PoreFilling`](@ref) gives the heat between the 2 temperatures.
 
 # Returns
 - `Float64`: Volumetric heat rate [W/m^3]; `0.0` when `q <= 0`.
@@ -446,7 +453,7 @@ Return the upwind inflow volumetric heat contribution [W/m^3] across one cell fa
 - `DomainError`: If `q` is `NaN` or `rhocpf(T_up)` is negative or non-finite.
 """
 @inline function _upwind_inflow_heat(q, T_up, T_p, h, rhocpf)
-    return _upwind_face_rate(q, T_up, h, rhocpf) * (T_up - T_p)
+    return _upwind_face_rate(q, T_up, T_p, h, rhocpf) * (T_up - T_p)
 end
 
 """
@@ -520,7 +527,9 @@ zero.
 - `Q`: output heat rate at P nodes [W/m^3]
 - `tk`: temperature at P nodes [K]
 - `qxD`, `qyD`: Darcy flux at Vx and Vy nodes [m/s]
-- `rhocpf`: function of temperature that returns the fluid heat capacity [J/(m^3 K)]
+- `rhocpf`: function of temperature that returns the fluid heat capacity [J/(m^3 K)]. For a
+  [`PoreFilling`](@ref) the mean value between `T_up` and `T` replaces `rhocpf(T_up)`, so the
+  water brings the integral of its heat capacity.
 - `coords`: grid coordinates
 - `spherical_flow`: multiply inflow face rates by `m_F = w_F / w_P` (`Bool`, default `false`)
 - `xcenter`, `ycenter`: planetesimal centre coordinates [m], required finite when `spherical_flow = true`
@@ -581,7 +590,9 @@ An explicit step with `dt * rate <= 1` keeps the node between its upstream tempe
 - `tk`: temperature at P nodes [K]
 - `qxD`, `qyD`: Darcy flux at Vx and Vy nodes [m/s]
 - `RHOCP`: bulk volumetric heat capacity at P nodes [J/(m^3 K)]
-- `rhocpf`: function of temperature that returns the fluid heat capacity [J/(m^3 K)]
+- `rhocpf`: function of temperature that returns the fluid heat capacity [J/(m^3 K)]. For a
+  [`PoreFilling`](@ref) the mean value between `T_up` and `T` replaces `rhocpf(T_up)`, so the
+  water brings the integral of its heat capacity.
 - `coords`: grid coordinates
 - `spherical_flow`: multiply inflow face rates by `m_F = w_F / w_P` (`Bool`, default `false`)
 - `xcenter`, `ycenter`: planetesimal centre coordinates [m], required finite when `spherical_flow = true`
@@ -617,11 +628,12 @@ function fluid_advection_inflow_rate(
     rate = 0.0
     @inbounds for j in 2:(coords.Nx1 - 1), i in 2:(coords.Ny1 - 1)
         mW, mE, mN, mS = _fluid_advection_face_weights(spherical_flow, i, j, coords, xc, yc)
+        T_p = tk[i, j]
         r =
-            mW * _upwind_face_rate(qxD[i, j - 1], tk[i, j - 1], dx_val, rhocpf) +
-            mE * _upwind_face_rate(-qxD[i, j], tk[i, j + 1], dx_val, rhocpf) +
-            mN * _upwind_face_rate(qyD[i - 1, j], tk[i - 1, j], dy_val, rhocpf) +
-            mS * _upwind_face_rate(-qyD[i, j], tk[i + 1, j], dy_val, rhocpf)
+            mW * _upwind_face_rate(qxD[i, j - 1], tk[i, j - 1], T_p, dx_val, rhocpf) +
+            mE * _upwind_face_rate(-qxD[i, j], tk[i, j + 1], T_p, dx_val, rhocpf) +
+            mN * _upwind_face_rate(qyD[i - 1, j], tk[i - 1, j], T_p, dy_val, rhocpf) +
+            mS * _upwind_face_rate(-qyD[i, j], tk[i + 1, j], T_p, dy_val, rhocpf)
         r > 0.0 || continue
         RHOCP[i, j] > 0.0 || throw(
             DomainError(
@@ -671,7 +683,8 @@ scalar `k_rock` when specified.
   (default: `nothing` for temperature-dependent calculation)
 - `marker_property_mode`: Marker property regime index (default: 1)
 - `phi`: Pore fluid fraction [-] (default: 0.0)
-- `kfluid`: Pore fluid conductivity [W/(m K)] (default: 50.0)
+- `kfluid`: Pore fluid conductivity [W/(m K)], or a [`PoreFilling`](@ref) for ice and water at the
+  surface temperature (default: 50.0)
 - `tau_LW`: Infrared optical depth of atmosphere for greenhouse blanketing (default: 0.0)
 - `phi_dry_surface`: Dry porosity of the surface rock for `porosity.model = :henke2012`;
   `k_bulk = k_porous(k_grain, phi_dry_surface)` (default: `nothing`, not used)
@@ -699,7 +712,7 @@ function apply_radiative_surface_boundary!(
     k_rock::Union{Real,Nothing}=nothing,
     marker_property_mode::Int=1,
     phi::Real=0.0,
-    kfluid::Real=50.0,
+    kfluid::Union{Real,PoreFilling}=50.0,
     tau_LW::Real=0.0,
     phi_dry_surface::Union{Nothing,Real}=nothing,
     phi_fe::Real=0.0,
@@ -743,7 +756,12 @@ function apply_radiative_surface_boundary!(
             if phi_dry_surface !== nothing
                 k_porous(k_solid, phi_dry_surface)
             else
-                phi > 0.0 ? ktotal(k_solid, Float64(kfluid), Float64(phi)) : k_solid
+                if phi > 0.0
+                    k_pores = Float64(pore_conductivity(kfluid, T_surf))
+                    ktotal(k_solid, k_pores, Float64(phi))
+                else
+                    k_solid
+                end
             end
         end
         return (2.0 * k_bulk * k_rad) / (2.0 * k_bulk + k_rad)

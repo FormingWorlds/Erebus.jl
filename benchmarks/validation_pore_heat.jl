@@ -94,14 +94,14 @@ Heat a closed box of rock from 170 to 300 K and cool it back with the same heat.
 """
 function heating_cycle(; T_step::Real, salt::Real=0.0, Nx::Integer=5)
     dt_yr = 1.0e3
-    cfg = box_config(; side=8.0e3, Nx, dt_yr, heating=false, pore_properties=:temperature)
-    cfg = Erebus.override_config(
-        cfg,
-        Dict{String,Any}(
-            "thermodynamics.brine_freezing_active" => salt > 0.0,
-            "thermodynamics.w_salt_brine" => Float64(salt),
-            "reaction.tkerrmax" => 1.0e-6,
-        ),
+    cfg = box_config(;
+        side=8.0e3,
+        Nx,
+        dt_yr,
+        heating=false,
+        pore_properties=:temperature,
+        salt,
+        tkerrmax=1.0e-6,
     )
     filling = Erebus.pore_filling(cfg)
     T0, T_hot = 170.0, 300.0
