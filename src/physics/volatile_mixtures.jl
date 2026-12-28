@@ -661,10 +661,11 @@ function speciate_pyrolysis_carbon_redox!(
         if Xfe_bulk !== nothing
             rho_m, _ = _metal_of_marker(rho_metal_val, Xfe_S_m, m)
             w_cur = metal_volume_to_mass_fraction(Xfe_bulk[m], rho_m, rho_s)
-            phi_new = _metal_share_with_iron!(
+            phi_new = _metal_share_with_iron(
                 Xfe_S_m, m, w_cur, dw_fe0, rho_metal_val, rho_s
             )
             phi_target = max(Xfe_bulk[m], min(phi_pack_val, phi_new))
+            _keep_sulfide!(Xfe_S_m, m, Xfe_bulk[m], phi_target)
             dphi_fe0 = max(0.0, phi_target - Xfe_bulk[m])
             Xfe_bulk[m] = phi_target
             F_fe_local = if Xfe_S_m === nothing

@@ -542,6 +542,47 @@ end
     @test isapprox(core.hrtotalm[m], rho * per_iron * mix.all_iron / 100.0; rtol=1.0e-4)
 end
 
+@testset "Iron from the silicate joins the metal and leaves the FeS as it is" begin
+    # 12 + 8 + 80 kg of iron, FeS and silicate; 1 kg of iron moves to the metal or back
+    volume(iron, silicate) =
+        (iron / MIX_RHO_FE, 8.0 / MIX_RHO_FES, silicate / MIX_RHO_SIL)
+    share(v) = (v[1] + v[2]) / sum(v)
+    for dw in (0.01, -0.01, -0.12)
+        S = [1.0e6 * 0.08 * MIX_S / (MIX_FE + MIX_S) / 0.20]
+        before, after = volume(12.0, 80.0), volume(12.0 + 100.0 * dw, 80.0 - 100.0 * dw)
+        x = Erebus._metal_share_with_iron(S, 1, 0.20, dw, 5450.0, MIX_RHO_SIL)
+        FeS = before[2] / sum(before)
+        @test isapprox(x, dw > -0.12 ? share(after) : FeS; rtol=1.0e-12)
+        Erebus._keep_sulfide!(S, 1, share(before), x)
+        held = mix_metal_parts((; Xfe_S_m=S), [x])
+        @test isapprox(held.sulfide[1], FeS; rtol=1.0e-12)
+    end
+    # Without the sulfur the metal keeps the density of the input
+    x = Erebus._metal_share_with_iron(nothing, 1, 0.20, 0.01, 5450.0, MIX_RHO_SIL)
+    @test isapprox(x, (0.21 / 5450.0) / (0.21 / 5450.0 + 0.79 / MIX_RHO_SIL); rtol=1.0e-12)
+end
+
+@testset "Hot rock whose melt meets metal keeps its FeS" begin
+    cfg = mix_body_config(ROCK_MIXES[3]; phi0=0.01, T0=1700.0)
+    cfg = RMV.with_fields(cfg; melting=MeltingConfig(; active=true))
+    s = RMV.body_state(cfg)
+    core, metal, redox = (getproperty(s.state.markers.groups, g) for g in (:metal, :metal, :redox))
+    core = s.state.markers.core
+    before = mix_metal_parts(metal, core.v_metal_m)
+    iron0 = copy(redox.nFe0_m)
+    # More Fe3+ than the melt can hold beside metal takes iron out of the metal
+    rock = findall(<(3), core.tm)
+    redox.nFe3_m[rock] .+= 0.4 .* redox.nFe2_m[rock]
+    redox.nFe2_m[rock] .*= 0.6
+    foreach(_ -> RMV.body_step!(s, 100.0 * RMV.YEAR_S), 1:2)
+    after = mix_metal_parts(metal, core.v_metal_m)
+    @test !isapprox(redox.nFe0_m[rock], iron0[rock]; rtol=1.0e-3)
+    @test isapprox(sum(after.sulfide), sum(before.sulfide); rtol=1.0e-10)
+    @test isapprox(after.sulfide[rock], before.sulfide[rock]; rtol=1.0e-9)
+    iron = metal.Xfe_bulk[rock]
+    @test all(m -> metal.Xfe_S_m[m] <= 1.0e6 * MIX_S / (MIX_FE + MIX_S), rock)
+end
+
 @testset "Accreted rock holds the mix of the start, or its own" begin
     own = (; iron=18.0, sulfide=3.0, FeO=4.0)
     for (accretion, held) in (

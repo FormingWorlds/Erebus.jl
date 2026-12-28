@@ -443,9 +443,10 @@ function update_marker_redox!(
             n_fe2 = nFe2_m[m]
             n_fe3 = nFe3_m[m]
             if abs(dn_fe0) > 0.0 && Xfe_bulk !== nothing && w_fe !== nothing
-                Xfe_bulk[m] = _metal_share_with_iron!(
+                Xfe_bulk[m] = _metal_share_with_iron(
                     Xfe_S_m, m, w_fe, dn_fe0 * M_Fe, rho_metal, rho_s
                 )
+                _keep_sulfide!(Xfe_S_m, m, xfe, Xfe_bulk[m])
             end
         end
 

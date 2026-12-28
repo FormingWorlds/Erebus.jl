@@ -305,8 +305,6 @@ Metal share by volume of a marker after its silicate gives or takes iron.
 
 $(SIGNATURES)
 
-The sulfur of the metal keeps its mass, so its share falls when iron joins the metal.
-
 # Arguments
 - `Xfe_S_m`: sulfur of a metal of iron and FeS [ppm], or `nothing` for metal that is all iron
 - `m`: marker index
@@ -315,21 +313,51 @@ The sulfur of the metal keeps its mass, so its share falls when iron joins the m
 - `rho_metal`: density of metal whose sulfur is not counted [kg/m^3]
 - `rho_silicate`: density of the dry silicate [kg/m^3]
 
+# Returns
+- `Float64`: volume of metal over the volume of metal and dry silicate [-], never below the
+  volume of the FeS, which gives no iron
+"""
+function _metal_share_with_iron(
+    Xfe_S_m, m::Integer, w_metal::Real, dw_iron::Real, rho_metal::Real, rho_silicate::Real
+)::Float64
+    w_new = clamp(w_metal + dw_iron, 0.0, 1.0)
+    if Xfe_S_m === nothing
+        return metal_mass_to_volume_fraction(w_new, rho_metal, rho_silicate)
+    end
+    w_S = Xfe_S_m[m] * 1.0e-6
+    share = metal_mass_to_volume_fraction(w_metal, metal_phase_density(w_S), rho_silicate)
+    w_S_new = w_new > 0.0 ? min(w_S * w_metal / w_new, W_S_FES) : 0.0
+    share_new = metal_mass_to_volume_fraction(
+        w_new, metal_phase_density(w_S_new), rho_silicate
+    )
+    return max(share_new, sulfide_volume_share(w_S) * share)
+end
+
+"""
+Keep the FeS of a marker while iron joins or leaves its metal.
+
+$(SIGNATURES)
+
+The dry rock of a marker keeps its volume, so the volume of FeS over that volume must stay.
+
+# Arguments
+- `Xfe_S_m`: sulfur of a metal of iron and FeS [ppm], or `nothing` for metal that is all iron
+- `m`: marker index
+- `share_old`, `share_new`: metal over the volume of the dry rock before and after [-]
+
 # Mutates
 - `Xfe_S_m[m]`
 
 # Returns
-- `Float64`: volume of metal over the volume of metal and dry silicate [-]
+- `nothing`
 """
-function _metal_share_with_iron!(
-    Xfe_S_m, m::Integer, w_metal::Real, dw_iron::Real, rho_metal::Real, rho_silicate::Real
-)::Float64
-    w_new = clamp(w_metal + dw_iron, 0.0, 1.0)
-    if Xfe_S_m !== nothing && w_new > 0.0
-        Xfe_S_m[m] = min(Xfe_S_m[m] * w_metal / w_new, 1.0e6 * W_S_FES)
-    end
-    rho_m, _ = _metal_of_marker(rho_metal, Xfe_S_m, m)
-    return metal_mass_to_volume_fraction(w_new, rho_m, rho_silicate)
+function _keep_sulfide!(
+    Xfe_S_m, m::Integer, share_old::Real, share_new::Real
+)::Nothing
+    (Xfe_S_m === nothing || share_new <= 0.0) && return nothing
+    sulfide = sulfide_volume_share(Xfe_S_m[m] * 1.0e-6) * share_old
+    Xfe_S_m[m] = 1.0e6 * sulfur_of_sulfide_volume(sulfide / share_new)
+    return nothing
 end
 
 """
