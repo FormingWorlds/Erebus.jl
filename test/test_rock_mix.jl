@@ -288,3 +288,105 @@ end
     @test isapprox(extrema(metal.Xfe_bulk[rock])[1], 0.13671607329151642; rtol=1.0e-9)
     @test all(iszero, metal.Xfe_S_m)
 end
+
+@testset "Inputs of the metal mix" begin
+    percolating(; kwargs...) = CoreFormationConfig(; percolation_active=true, kwargs...)
+    valid(; coreformation=percolating(), kwargs...) = validate_config(
+        SimulationConfig(; coreformation, rock_mix=RockMixConfig(; kwargs...))
+    )
+    @testset "accepted" begin
+        # Without an input the rock holds 12 wt% iron, 8 wt% FeS and 7 wt% FeO
+        cfg = SimulationConfig(; coreformation=percolating())
+        @test Erebus.has_rock_mix(cfg)
+        given = SimulationConfig(;
+            coreformation=percolating(),
+            rock_mix=RockMixConfig(;
+                w_metal_iron=12.0, w_metal_sulfide=8.0, w_silicate_FeO=7.0
+            ),
+        )
+        for name in fieldnames(typeof(Erebus.start_rock(cfg)))
+            @test isapprox(
+                getfield(Erebus.start_rock(cfg), name),
+                getfield(Erebus.start_rock(given), name);
+                rtol=1.0e-14,
+            )
+        end
+        # The FeO of the silicate follows the iron when it is not given
+        for mix in ROCK_MIXES
+            cfg = SimulationConfig(;
+                coreformation=percolating(),
+                rock_mix=RockMixConfig(;
+                    w_metal_iron=mix.iron, w_metal_sulfide=mix.sulfide
+                ),
+            )
+            silicate = 1.0 - (mix.iron + mix.sulfide) / 100.0
+            held = Erebus.start_rock(cfg).w_FeO_silicate
+            @test isapprox(held * silicate * 100.0, mix.FeO; rtol=1.0e-12)
+        end
+        @test valid(; w_metal_iron=0.0, w_metal_sulfide=0.0) === nothing
+        @test valid(; w_metal_iron=0.0, w_metal_sulfide=16.0) === nothing
+        @test valid(; w_metal_iron=18.0, w_metal_sulfide=0.0) === nothing
+    end
+    @testset "refused: $(NamedTuple(bad))" for bad in (
+        (; w_metal_iron=-1.0, w_metal_sulfide=8.0),
+        (; w_metal_iron=12.0, w_metal_sulfide=-1.0e-9),
+        (; w_metal_iron=Inf, w_metal_sulfide=8.0),
+        (; w_metal_iron=101.0, w_metal_sulfide=0.0),
+        (; w_metal_iron=60.0, w_metal_sulfide=50.0),
+        # 1 of the 2 inputs of the metal without the other
+        (; w_metal_iron=12.0),
+        (; w_metal_sulfide=8.0),
+        # More FeO than silicate
+        (; w_metal_iron=12.0, w_metal_sulfide=8.0, w_silicate_FeO=81.0),
+        (; w_metal_iron=12.0, w_metal_sulfide=8.0, w_silicate_FeO=-0.1),
+        # More metal than the packing of the metal flow allows
+        (; w_metal_iron=85.0, w_metal_sulfide=0.0),
+    )
+        @test_throws ArgumentError valid(; bad...)
+        @test_throws "rock_mix" valid(; bad...)
+    end
+    @testset "refused: the metal share by volume together with the mix, $(key)" for (
+        key, value
+    ) in (
+        (:Xfe_bulk, 0.2),
+        (:sulfur_fraction, 0.25),
+        (:T_eutectic, 1200.0),
+        (:rho_metal, 5500.0),
+        (:rho_metal_solid, 5800.0),
+    )
+        both = percolating(; key => value)
+        @test_throws ArgumentError valid(;
+            coreformation=both, w_metal_iron=12.0, w_metal_sulfide=8.0
+        )
+        @test_throws string(key) valid(;
+            coreformation=both, w_metal_iron=12.0, w_metal_sulfide=8.0
+        )
+    end
+    @testset "a file with a wrong type or both inputs" begin
+        load(text) = mktempdir() do dir
+            path = joinpath(dir, "mix.toml")
+            write(path, text)
+            return load_config(path)
+        end
+        flow = "[coreformation]\npercolation_active = true\n"
+        mix = "[rock_mix]\nw_metal_iron = 6.0\nw_metal_sulfide = 12.0\n"
+        rock = Erebus.start_rock(load(flow * mix))
+        @test isapprox(rock.w_metal, 0.18; rtol=1.0e-12)
+        @test isapprox(rock.w_S, 0.12 * MIX_S / (MIX_FE + MIX_S) / 0.18; rtol=1.0e-6)
+        @test_throws ArgumentError load(flow * "Xfe_bulk = 0.2\n" * mix)
+        @test_throws Exception load(flow * "[rock_mix]\nw_metal_iron = true\nw_metal_sulfide = 8.0\n")
+        @test_throws Exception load(flow * "[rock_mix]\nw_metal_iron = \"12\"\nw_metal_sulfide = 8.0\n")
+        @test_throws Exception load(flow * "[rock_mix]\nw_iron = 12.0\n")
+        # A configuration written to a file and read again gives the same rock
+        cfg = load(flow * mix)
+        again = Erebus.start_rock(
+            mktempdir() do dir
+                path = joinpath(dir, "copy.toml")
+                save_config(path, cfg)
+                return load_config(path)
+            end,
+        )
+        @test isapprox(again.share, rock.share; rtol=1.0e-14)
+        @test isapprox(again.w_S, rock.w_S; rtol=1.0e-14)
+    end
+end
