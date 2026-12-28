@@ -429,3 +429,50 @@ end
     @test r.energy_error < 1.0e-6 * r.supplied
     @test r.spread < 1.0e-6
 end
+
+@testset "A sphere with pore ice warms and melts as in a model with 1 dimension" begin
+    filling = Erebus.PoreFilling(273.0, 2.0, 1000.0, 1000.0)
+    body = (; porosity=0.5238, start_yr=2.5e6)
+    one = PHV.sphere_1d(filling; body..., radius=50.0e3, years=1.2e6)
+    @test abs(one.energy_error) < 1.0e-10
+    coarse = PHV.sphere_1d(filling; body..., radius=50.0e3, years=1.2e6, shells=100)
+    @test isapprox(last(one.centre), last(coarse.centre); atol=0.05)
+    two = PHV.sphere_2d(; body..., Nx=33, years=1.2e6, dt_yr=10.0e3)
+    same_time(T) = [T[round(Int, t / 2000.0)] for t in two.t_yr]
+    for (place, limit) in ((:centre, 1.0), (:half, 1.0))
+        T1, T2 = same_time(getproperty(one, place)), getproperty(two, place)
+        @test maximum(abs, T2 .- T1) < limit
+        t1 = PHV.melting_time(one.t_yr, getproperty(one, place))
+        @test isapprox(PHV.melting_time(two.t_yr, T2), t1; rtol=0.02)
+    end
+    # The body froze through at the start and holds only water at its centre at the end
+    @test first(two.centre) < 180.0
+    @test isapprox(last(two.centre), last(one.centre); atol=1.0) && last(one.centre) > 280.0
+end
+
+@testset "Water begins to flow at the Rayleigh number of Lapwood" begin
+    below, above = map(x -> PHV.onset_of_flow(; rayleigh=x * 4.0 * pi^2), (0.9, 1.1))
+    @test last(below.speed) < 0.7 * below.speed[80]
+    @test last(above.speed) > 1.4 * above.speed[80]
+    for run in (below, above)
+        @test isapprox(run.rate, run.rate_exact; rtol=0.1)
+    end
+    # The rate vanishes between them, at the threshold
+    threshold = 0.9 - 0.2 * below.rate / (above.rate - below.rate)
+    @test isapprox(threshold, 1.0; atol=0.02)
+end
+
+@testset "A sphere whose rock binds water peaks as in a model with 1 dimension" begin
+    filling = Erebus.PoreFilling(273.0, 2.0, 1000.0, 1000.0)
+    one = PHV.reacting_sphere_1d(filling)
+    coarse = PHV.reacting_sphere_1d(filling; shells=60)
+    @test isapprox(one.T_peak, coarse.T_peak; atol=0.5)
+    two = PHV.reacting_sphere_2d(; Nx=17, pore_properties=:temperature)
+    @test isapprox(two.T_peak, one.T_peak; atol=10.0)
+    @test isapprox(two.t_peak, one.t_peak; atol=1.0e6)
+    # The ice of the centre melts at the same time
+    melted(run) = PHV.melting_time(run.t_yr, run.peak)
+    @test isapprox(melted(two), melted(one); atol=2.0e4)
+    # With 50 W/(m K) and 1.0e6 J/(m^3 K) the same body gets warmer by more than the limit
+    @test PHV.reacting_sphere_1d((1.0e6, 50.0)).T_peak > one.T_peak + 30.0
+end

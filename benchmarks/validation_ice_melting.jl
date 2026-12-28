@@ -171,6 +171,8 @@ Square box of porous rock without fluid flow, reaction and yielding.
 - `relaxation`: Whether the markers relax toward the temperature of the grid.
 - `ice`: Whether the pore ice takes up heat of fusion.
 - `pore_properties`: `:constant` or `:temperature`, the heat values of the ice and water.
+- `porosity`: Porosity of the rock [-].
+- `start_yr`: Time after the first solids at which the run starts [yr].
 - `salt`: Mass fraction of salt in the pore water [-].
 - `tkerrmax`: Tolerance of the thermal iteration [K].
 
@@ -191,6 +193,8 @@ function box_config(;
     relaxation::Bool=true,
     ice::Bool=true,
     pore_properties::Symbol=:constant,
+    porosity::Real=BOX_POROSITY,
+    start_yr::Real=1.8e6,
     salt::Real=0.0,
     tkerrmax::Real=1.0e-3,
 )
@@ -206,7 +210,11 @@ function box_config(;
             spherical_flow=false,
         ),
         time=TimeConfig(;
-            start_time=1.8e6, dt_initial=dt_yr, dt_longest=dt_yr, dtcoefup=1.0, DTmax=1.0e3
+            start_time=start_yr,
+            dt_initial=dt_yr,
+            dt_longest=dt_yr,
+            dtcoefup=1.0,
+            DTmax=1.0e3,
         ),
         materials=MaterialConfig(;
             alphasolidm=zero3,
@@ -218,7 +226,7 @@ function box_config(;
         thermodynamics=ThermalConfig(;
             hr_al=heating,
             hr_fe=false,
-            phim0=BOX_POROSITY,
+            phim0=porosity,
             dT_ice=T_RANGE,
             ice_latent_heat=ice,
             pore_properties=pore_properties,
@@ -274,7 +282,7 @@ function start_box(
     for m in eachindex(core.tm)
         core.tm[m] < 3 || continue
         core.tkm[m] = temperature(core.xm[m], core.ym[m])
-        phi = BOX_POROSITY * (1.0 + noise * (2.0 * rand(rng) - 1.0))
+        phi = cfg.thermodynamics.phim0 * (1.0 + noise * (2.0 * rand(rng) - 1.0))
         core.phim[m] = core.phinewm[m] = phi
     end
     state.timestep = steps_done
