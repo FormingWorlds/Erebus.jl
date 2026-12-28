@@ -471,6 +471,37 @@ end
     @test_throws "metal flow changed the FeS" conserve(0.0)
 end
 
+@testset "Rounding lifts no rock of iron and FeS above 1" begin
+    rock_mix = RockMixConfig(;
+        w_metal_iron=33.33333333333334,
+        w_metal_sulfide=66.66666666666667,
+        w_silicate_FeO=0.0,
+    )
+    rock = Erebus.start_rock(
+        SimulationConfig(; thermodynamics=ThermalConfig(; hr_fe=true), rock_mix)
+    )
+    @test isequal(rock.w_metal, 1.0)
+    @test isapprox(rock.w_S, 2.0 / 3.0 * MIX_S / (MIX_FE + MIX_S); rtol=1.0e-6)
+end
+
+@testset "Markers beyond the number in use keep their melt" begin
+    # The third marker is not in use and holds no valid temperature
+    molten = [0.0, 0.0, 0.5]
+    Erebus._melt_metal_mix!(
+        molten,
+        fill(0.116, 3),
+        fill(1.46e5, 3),
+        [1200.0, 1700.0, NaN],
+        [1, 1, 1],
+        nothing,
+        50.0,
+        2,
+    )
+    @test isequal(molten[1], 0.0)
+    @test isapprox(molten[2], 0.116; rtol=1.0e-12)
+    @test isequal(molten[3], 0.5)
+end
+
 @testset "The flow refuses metal above the volume of the rock" begin
     s = RMV.body_state(mix_body_config(ROCK_MIXES[3]; flow=true, phi0=0.05, T0=1350.0))
     m = findfirst(>(0.0), s.state.markers.groups.metal.Xfe_bulk)
@@ -1562,6 +1593,44 @@ end
                 coreformation=percolating(),
                 accretion=AccretionConfig(;
                     active=true, w_metal_iron_accreted=90.0, w_metal_sulfide_accreted=1.0
+                ),
+            ),
+        ),
+        # The crust of the start body, which is denser than its mantle and holds more metal by volume
+        (
+            "phi_pack",
+            (;
+                coreformation=percolating(),
+                rock_mix=RockMixConfig(;
+                    w_metal_iron=80.0, w_metal_sulfide=0.0, w_silicate_FeO=0.0
+                ),
+                materials=MaterialConfig(; rhosolidm=Erebus.SVector(3000.0, 4500.0, 1.0)),
+                accretion=AccretionConfig(;
+                    active=true, w_metal_iron_accreted=10.0, w_metal_sulfide_accreted=5.0
+                ),
+            ),
+        ),
+        # The phase diagram gives the melt and its sulfur
+        (
+            "phase_tracking.T_eutectic belongs to",
+            (;
+                coreformation=percolating(),
+                phase_tracking=PhaseTrackingConfig(; active=true, T_eutectic=1263.0),
+            ),
+        ),
+        (
+            "phase_tracking.dT_transition belongs to",
+            (;
+                coreformation=percolating(),
+                phase_tracking=PhaseTrackingConfig(; active=true, dT_transition=20.0),
+            ),
+        ),
+        (
+            "metal_partition.dynamic_sulfur_density belongs to",
+            (;
+                coreformation=percolating(),
+                metal_partition=MetalPartitionConfig(;
+                    active=true, dynamic_sulfur_density=false
                 ),
             ),
         ),
