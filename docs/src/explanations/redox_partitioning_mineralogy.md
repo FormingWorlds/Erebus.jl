@@ -118,7 +118,8 @@ During a simulation, four physical processes evolve the redox state of rock mark
     In `src/redox.jl` (`redox.active = false` by default), `RedoxComponents` tracks 16 molar species ($\mathrm{Fe^0, Fe^{2+}, Fe^{3+}, H_2, H_2O, C^0, CO, CO_2, CH_4, Fe_3C, S^{2-}, S_2, SO_2, SO_4^{2-}, P^{3-}, P^{5+}}$) under `redox.reference = :mantle` or `:crust` ($\mathrm{Fe^{3+}, C^{4+}, S^{6+}}$), with `compute_redox_budget` and `compute_specific_redox_budget` ($RB_M = RB/M$).
     Standalone operators (`serpentinize_redox_budget`, `segregate_core_redox_budget`, `vent_gas_redox_budget`) conserve closed- and open-system $RB$ to $< 10^{-12}$.
 
-    Rock at the start and accreted rock hold the FeO of `rock_mix.w_silicate_FeO` in their silicate (8.75 % of its mass for the default rock), and their free iron counts as $\mathrm{Fe^0}$.
+    Rock at the start holds the FeO of `rock_mix.w_silicate_FeO` in its silicate (8.75 % of its mass for the default rock), and its free iron counts as $\mathrm{Fe^0}$.
+    Accreted rock holds the same, unless [`[accretion]`](../reference/config_schema.md#accretion) gives amounts of its own.
     The iron of FeS adds nothing to the budget, because $\mathrm{Fe^{2+}}$ and $\mathrm{S^{2-}}$ have their reference valence.
     With `coreformation.Xfe_bulk`, all metal counts as $\mathrm{Fe^0}$ and the silicate holds 15 % FeO.
     With `[rock_mix]`, iron moves between the FeO of the silicate and the metal in both directions, and each marker keeps the sum: organic matter below about 900 K makes $\mathrm{CH_4}$ and takes iron out of the metal, and hotter organic matter makes $\mathrm{CO}$ and adds iron to it.

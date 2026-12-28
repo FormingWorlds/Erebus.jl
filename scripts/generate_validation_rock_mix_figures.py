@@ -8,19 +8,15 @@ from scripts/run_validation_metal_mix.jl.
 """
 
 import sys
-from pathlib import Path
 
 import numpy as np
-
-REPO_ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(REPO_ROOT / "tools"))
-from generate_validation_rock_with_metal_figures import (  # noqa: E402
+from generate_validation_rock_with_metal_figures import (
     erebus,
     exact,
     panels,
     wrong,
 )
-from generate_validation_rock_with_metal_figures import main as draw_figures  # noqa: E402
+from generate_validation_rock_with_metal_figures import main as draw_figures
 
 MIXES = ("0+16", "6+12", "12+8", "18+3")
 PURPLE = {"#1E293B": "#9D4E7C", "#F1F5F9": "#E5A3C7"}  # by the text colour of the theme

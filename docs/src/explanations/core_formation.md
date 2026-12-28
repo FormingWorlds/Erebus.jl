@@ -30,7 +30,7 @@ When the FeO is not given, it is 13 % less half of the free iron, because rock w
 
 | Free iron, FeS, FeO [wt%] | Metal [vol%] | Sulfur of the metal [wt%] | Density without pores [kg/m³] | All metal molten at [K] |
 |:---|:---|:---|:---|:---|
-| 0, 16, 13 | 11.5 | 36.5 | 3476 | 1463 |
+| 0, 16, 13 | 11.5 | 36.5 | 3476 | 1513 |
 | 6, 12, 10 | 11.6 | 24.3 | 3559 | 1582 |
 | 12, 8, 7 | 11.6 | 14.6 | 3647 | 1648 |
 | 18, 3, 4 | 10.8 | 5.2 | 3725 | 1711 |

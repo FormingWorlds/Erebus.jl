@@ -13,7 +13,7 @@ The page [Rock With Metal](rock_with_metal.md) checks the shares, the weight and
 The section `[rock_mix]` sets the free iron, the FeS and the FeO in percent of the weight of the dry rock.
 Without any input the rock holds $12$ % iron, $8$ % FeS and $7$ % FeO.
 Iron and FeS side by side melt together from $1263$ K on, far below the melting point of either.
-The first melt always holds $33$ % sulfur, so rock with little FeS makes little melt.
+The first melt of iron and FeS holds $33$ % sulfur, whatever their amounts, so rock with little FeS makes little melt.
 [Iron, FeS and FeO of the Rock](../explanations/core_formation.md#Iron,-FeS-and-FeO-of-the-Rock) gives the equations.
 
 ### The 4 rocks
@@ -139,7 +139,7 @@ The assessment of [Waldner and Pelton (2005)](../reference/bibliography.md#Core-
 With their values the third rock makes $9.2$ or $9.5$ % of first melt, where the fit gives $8.8$ %.
 
 !!! details "Test details"
-    - Reference for the test: the numbers of the table with 2 more digits, `ROCK_MIXES` in `benchmarks/validation_rock_mix.jl`.
+    - Reference for the test: the numbers of the table with 1 more digit, `ROCK_MIXES` in `benchmarks/validation_rock_mix.jl`.
     - Reference for the plot: `metal_state` in `benchmarks/validation_metal_mix.jl`, a second program for the same phase diagram.
     - Tolerance of the melt: `6.0e-3` percent of the weight of the rock at the 9 points of the table, and no melt below 1263 K.
     - Tolerance of the heat: 1 % of the heat of fusion of all metal, summed from 1250 to 1880 K.
