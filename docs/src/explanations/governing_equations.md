@@ -105,7 +105,7 @@ The telemetry file gives the size of these 2 changes and, apart from them, the r
 
 The code checks 3 parts of a step: the time before the reaction, the reaction with the gas from melt, and the flow with the vents.
 If 1 part changes the water by more than $10^{-10}$ of the total in another way, the run stops with an error.
-The checks of a step do not add up, so the remainder at the end of a run has its own, lower limit.
+Changes that pass this check can add up over many steps, so the remainder at the end of a run has a limit of its own.
 [Output Inspection](../howto/outputs.md#Water-Budget-in-the-Telemetry-File) lists the columns and the limits.
 
 **Known limits.**

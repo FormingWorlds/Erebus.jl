@@ -87,14 +87,17 @@ using JLD2
     end
 
     @testset "Water budget in the telemetry row" begin
-        # 10 kg at the start, 2 kg of supply, 3 kg vented, 0.5 kg to air, 0.1 kg cut off
-        wb = (; start=10.0, now=8.6, supplied=2.0, vented=3.0, to_air=0.5, cutoff=0.1)
+        # 10 kg at the start, 2 kg of supply, 3 kg vented, 0.5 kg to air, 0.1 kg cut off, and
+        # 0.6 kg lost without a count
+        wb = (; start=10.0, now=8.0, supplied=2.0, vented=3.0, to_air=0.5, cutoff=0.1)
+        # Water of the next step does not count yet
+        wb = (; wb..., new=7.0, melt_gas=5.0)
         io = IOBuffer()
-        stream_telemetry_row!(io, 1, zeros(14)...; M_vent_pore=3.0, water_budget=wb)
+        stream_telemetry_row!(io, 1, zeros(14)...; M_vent_pore=30.0, water_budget=wb)
         cols = parse.(Float64, split(String(take!(io)), ",")[19:end])
-        @test isapprox(cols[1:4], [3.0, (0.1 - 0.5) / 12.0, 0.1, 0.5]; rtol=1.0e-12)
-        # All water is counted: 0.5 kg to air and 0.1 kg added for 3 kg vented
-        @test isapprox(cols[5:6], [0.0, 0.6 / 3.0]; atol=1.0e-14)
+        @test isapprox(cols[1:4], [30.0, -1.0 / 12.0, 0.1, 0.5]; rtol=1.0e-12)
+        # The counted 0.5 kg and 0.1 kg stand against the 3 kg that the budget vented
+        @test isapprox(cols[5:6], [-0.6 / 12.0, 0.6 / 3.0]; rtol=1.0e-12)
         @test isapprox(cols[2], Erebus.water_budget_error(wb); rtol=1.0e-12)
     end
 

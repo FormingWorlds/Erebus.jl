@@ -425,6 +425,7 @@ A sum over the whole body also cannot show where the water is, so this case does
 !!! details "Test details"
     - Reference: the water at the start, from `water_budget_of_outputs` in `benchmarks/validation_water_budget.jl`.
     - Tolerance: `5.0e-3` for the heated body, and `1.0e-10` for the 13 short runs.
+    - The heated body and 11 of the short runs also check the remainder of the [water budget](../howto/outputs.md#Water-Budget-in-the-Telemetry-File) that the run itself keeps, with the limit `1.0e-12`.
     - The heated body must also complete all $150$ steps, free more than $90$ percent of its bound water, and vent between $5$ and $100$ percent of the water at the start.
     - Test id: testset "Water budget of a rock body" in `test/test_water_budget.jl`.
     - Command: `julia --project=. -e 'using Test; include("test/test_water_budget.jl")'`.

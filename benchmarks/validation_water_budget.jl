@@ -199,6 +199,16 @@ function long_body_config(;
 end
 
 """
+    saved_water_budget(output) -> Union{Nothing,NamedTuple}
+
+Water sums that a saved output (dictionary `output`) holds, or `nothing` where it has none.
+"""
+function saved_water_budget(output)
+    acc = get(output, "accumulators", nothing)
+    return hasproperty(acc, :water_budget) ? acc.water_budget : nothing
+end
+
+"""
     water_budget_of_outputs(dir; spherical=true, r_inner=2.0e3) -> Vector{NamedTuple}
 
 Water of the rock markers in each saved output of `dir`, in the order of the steps.
@@ -217,10 +227,11 @@ holds it, else from the first output; a marker that joins later then counts with
   `ratio_inner` (moles of this water per mole of silicate within `r_inner` of the centre [-]),
   `vented` (pore water that the vents removed since the start [kg]), `rock` (silicate [mol]),
   `X_mean` (mean molar fraction of hydrated silicate [-]), `T_max` [K], `phi_min` and
-  `phi_max` [-], and `budget` (water sums of the run, or `nothing` where the output has none).
+  `phi_max` [-], and `budget` (water sums of the run, or `nothing` in an output without them).
 
 # Raises
 - `ArgumentError`: If `dir` holds no output.
+- An error of the field access: If an output of a run with planar flow holds no water sums.
 """
 function water_budget_of_outputs(
     dir::AbstractString; spherical::Bool=true, r_inner::Real=2.0e3
@@ -250,13 +261,13 @@ function water_budget_of_outputs(
             time_yr=s["timesum"] / YEAR_S,
             water=sum(water, rock),
             ratio_inner=sum(water, inner) / sum(moles, inner) / M_WATER,
-            vented=spherical ? s["M_vent_total"] : s["accumulators"].water_budget.vented,
+            vented=spherical ? s["M_vent_total"] : saved_water_budget(s).vented,
             rock=sum(moles, rock),
             X_mean=sum(moles(m) * X[m] for m in rock) / sum(moles, rock),
             T_max=maximum(s["tkm"][rock]),
             phi_min=minimum(phi[rock]),
             phi_max=maximum(phi[rock]),
-            budget=haskey(s, "accumulators") ? s["accumulators"].water_budget : nothing,
+            budget=saved_water_budget(s),
         )
     end
 end
@@ -318,16 +329,18 @@ end
 
 Check the water budget of the last state of a run against the limits of its 2 numbers.
 
-The remainder may reach 1e-12 of the water at the start and the supply, or 1e-16 per step in a
-run of more than 10000 steps, because rounding adds up. The counted changes may reach 1e-3 of the
-vented water. Their share is large while the first small vent opens, so only the last state counts.
+The size of the remainder may reach 1e-12 of the water at the start and the supply, or 1e-16 per
+step in a run of more than 10000 steps, because rounding adds up. The counted changes may reach
+1e-3 of the vented water, or of the start and the supply without vented water. Their share is large
+while little water has vented, so only the last state counts. A run whose pores hold no water has no
+budget and passes.
 
 # Arguments
-- `wb`: water sums of the run (`water_budget` of the accumulators)
-- `steps`: number of steps of the run
+- `wb`: water sums of the run (`water_budget` of the accumulators) [kg], or [kg/m] with planar flow
+- `steps`: number of steps since the start of the budget
 
 # Returns
-- `Bool`: `true` when both numbers are within their limits
+- `Bool`: `true` when both numbers are within their limits and no water mass is negative
 
 # Raises
 - `ArgumentError`: If `steps` is below 1.
@@ -336,6 +349,7 @@ function check_water_budget(wb::NamedTuple, steps::Integer)
     steps >= 1 || throw(ArgumentError("the run needs at least 1 step, got $steps"))
     parts = Erebus.water_budget_parts(wb)
     limit = max(REMAINDER_LIMIT, REMAINDER_LIMIT_PER_STEP * steps)
+    any(<(0.0), (wb.start, wb.now, wb.supplied, wb.vented)) && return false
     return abs(parts.remainder) <= limit && parts.counted <= COUNTED_LIMIT
 end
 

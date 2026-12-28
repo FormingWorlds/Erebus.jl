@@ -138,22 +138,28 @@ With planar flow (`geometry.spherical_flow = false`) `M_H2O_cutoff` and `M_H2O_t
 | `water_budget_remainder` | `water_budget_error` without the water of `M_H2O_cutoff` and `M_H2O_to_air` |
 | `water_counted_per_vented` | Size of `M_H2O_cutoff` plus size of `M_H2O_to_air`, divided by the vented pore water; without vented water, by the water at the start and the supply |
 
-`water_budget_error` shows the complete numerical loss or gain of water.
-An error of $10^{-3}$ means that the run gained 0.1 % of its water.
-The last 2 columns take this error apart.
+The supply is the water that accreted rock and gas from melt or organic matter brought since the start.
+`water_budget_error` shows the net numerical loss or gain of water.
+An error of $10^{-3}$ means that the run gained 0.1 % of the water at the start and the supply.
+The last 2 columns separate the changes that the code counts from the rest of this error.
 
-The remainder holds the water that no count explains, so only rounding or a fault of the code is left in it.
-Its limit at the end of a run is `1.0e-12`.
+The remainder is the net change of the water that no count explains.
+In a correct run only rounding is left in it.
+The limit of its size at the end of a run is `1.0e-12`.
 Rounding adds up, so in a run of more than 10000 steps the limit is $10^{-16}$ times the number of steps.
 
 `M_H2O_cutoff` counts the pore water that the porosity limits add in the reaction and in the flow, less the water that they remove.
-In runs of planetesimals with vents and `phimin = 1e-4` the sum stayed below 2e-5 of the vented water.
+In runs of planetesimals with vents and the smallest porosity `poroelasticity.phimin = 1e-4` this sum stayed below 2e-5 of the vented water.
 Water that is added at one place and removed at another cancels inside this sum, and the same holds for the flow to air.
 The limit of `water_counted_per_vented` at the end of a run is `1.0e-3`.
-The first vents remove little water, so the share can be larger while they open.
-Read both columns at the last step.
-The run does not stop at these 2 limits; `check_water_budget` in `benchmarks/validation_water_budget.jl` compares a finished run with them.
+This column can be larger while little water has vented.
+
+The run does not stop at these 2 limits.
+Compare the last 2 columns with them at the last step of the run; `output.telemetrystep = 1` makes sure that this step has a row.
+The function `check_water_budget` in `benchmarks/validation_water_budget.jl` does this comparison for the water budget of a saved state.
+With `porosity.model = "henke2012"` the pores hold no water and the run keeps no budget, so the 3 relative columns are 0 and show nothing.
 A run that restarts from a checkpoint without a water budget starts the budget at the restart.
+Its relative columns then count from the restart, while `M_vent_H2O_pore` keeps the water that vented before.
 A run that restarts into an older telemetry file adds the missing columns, leaves them empty in the old rows, and renames the old column `M_vent_H2O` to `M_vent_H2O_dissolved`.
 
 ---
