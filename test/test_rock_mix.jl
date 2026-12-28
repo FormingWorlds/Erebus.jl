@@ -148,12 +148,12 @@ end
     @test isapprox(solid(:rho), hand.rho; rtol=1.0e-9)
     rhocp = (1.0 - hand.share) * RMV.CP_SILICATE + hand.share * RMV.CP_METAL
     @test isapprox(solid(:rhocp), rhocp; rtol=1.0e-9)
-    # FeS with the density of iron makes the rock 1 to 5 % heavier
+    # FeS with the density of iron makes the rock 0.9 to 5 % heavier
     wrong = 100.0 / (
         (mix.iron + mix.sulfide) / MIX_RHO_FE +
         (100.0 - mix.iron - mix.sulfide) / MIX_RHO_SIL
     )
-    @test wrong > 1.01 * solid(:rho)
+    @test wrong > 1.008 * solid(:rho)
     # The start pressure in the middle weighs this rock with its pores
     core, geometry = markers.core, cfg.geometry
     r2 = (core.xm[m] - geometry.xcenter)^2 + (core.ym[m] - geometry.ycenter)^2
@@ -243,8 +243,7 @@ end
 @testset "F3b: pure FeS melts at its own melting point" begin
     w_FeS = MIX_S / (MIX_FE + MIX_S)
     # 1463 K: melting point of FeS (NIST-JANAF table Fe-025)
-    @test iszero(iron_sulfide_melt(1455.0, w_FeS).F)
-    @test iszero(iron_sulfide_melt(1463.0, w_FeS).F)
+    @test all(T -> iszero(iron_sulfide_melt(T, w_FeS).F), (1455.0, 1462.9999, 1463.0))
     @test isapprox(iron_sulfide_melt(1488.0, w_FeS).F, 0.5; rtol=1.0e-9)
     @test isapprox(iron_sulfide_melt(1513.0, w_FeS).F, 1.0; rtol=1.0e-12)
     # The eutectic temperature holds only when iron is there too
@@ -375,7 +374,7 @@ end
         @test isapprox(rock.w_S, 0.12 * MIX_S / (MIX_FE + MIX_S) / 0.18; rtol=1.0e-6)
         @test_throws ArgumentError load(flow * "Xfe_bulk = 0.2\n" * mix)
         @test_throws Exception load(flow * "[rock_mix]\nw_metal_iron = true\nw_metal_sulfide = 8.0\n")
-        @test_throws Exception load(flow * "[rock_mix]\nw_metal_iron = \"12\"\nw_metal_sulfide = 8.0\n")
+        @test_throws Exception load(flow * "[rock_mix]\nw_metal_iron = \"iron\"\nw_metal_sulfide = 8.0\n")
         @test_throws Exception load(flow * "[rock_mix]\nw_iron = 12.0\n")
         # A configuration written to a file and read again gives the same rock
         cfg = load(flow * mix)

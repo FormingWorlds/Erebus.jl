@@ -569,18 +569,18 @@ Parameters controlling iron core formation, porous metal percolation, Stokes dro
 |:---|:---|:---|:---|:---|:---|
 | `percolation_active` | `Bool` | `false` | - | Enable Darcy percolation of liquid Fe-FeS through solid silicate matrix | `true` / `false` |
 | `settling_active` | `Bool` | `false` | - | Enable Stokes settling of liquid metal droplets in magma ocean | `true` / `false` |
-| `rho_metal` | `Float64` | `5450.0` | $\text{kg/m}^3$ | Density of liquid metal (Fe-FeS) phase | $> \rho_{\text{silicate}}$ |
-| `rho_metal_solid` | `Float64` | `5700.0` | $\text{kg/m}^3$ | Density of solid metal (Fe-FeS) phase | $> \rho_{\text{metal}}$ |
-| `sulfur_fraction` | `Float64` | `0.31` | - | Sulfur mass fraction in Fe-FeS liquid metal phase ($w_S$) | $\in [0.0, 0.40]$ |
-| `metal_density_mode` | `Symbol` | `:sanloup2000` | - | Liquid metal density equation of state (`:sanloup2000`, `:morard2014`, `:constant`) | valid symbol |
+| `rho_metal` | `Float64` | `5450.0` | $\text{kg/m}^3$ | Density of liquid metal (Fe-FeS) phase, with `Xfe_bulk` | $> \rho_{\text{silicate}}$ |
+| `rho_metal_solid` | `Float64` | `5700.0` | $\text{kg/m}^3$ | Density of solid metal (Fe-FeS) phase, with `Xfe_bulk` | $> \rho_{\text{metal}}$ |
+| `sulfur_fraction` | `Float64` | `0.31` | - | Sulfur mass fraction in Fe-FeS liquid metal phase ($w_S$), with `Xfe_bulk` | $\in [0.0, 0.40]$ |
+| `metal_density_mode` | `Symbol` | `:sanloup2000` | - | Liquid metal density equation of state (`:sanloup2000`, `:morard2014`, `:constant`); `:constant` only with `Xfe_bulk` | valid symbol |
 | `L_metal` | `Float64` | `2.7e5` | J/kg | Latent heat of melting for Fe-FeS eutectic mixture | $\ge 0$ |
 | `eta_metal` | `Float64` | `1.0e-2` | Pa s | Dynamic viscosity of liquid metal phase | $> 0$ |
 | `k_metal` | `Float64` | `30.0` | W/(m K) | Thermal conductivity of the metal, a constant; the rock mixes it with the silicate by the rule of Bruggeman | $> 0$ |
 | `rhocp_metal` | `Float64` | `4.0e6` | $\text{J/(m}^3\text{ K)}$ | Volumetric heat capacity of metallic phase | $> 0$ |
-| `Xfe_bulk` | `Float64` | `0.20` | - | Metal share of the rock at the start: volume of metal over the volume of metal and dry silicate, without pores and bound water (`0.20` is 30 % of the weight of the dry solid); also sets the radionuclide concentrations per phase | $\in [0, \phi_{\text{pack}}]$ |
+| `Xfe_bulk` | `Float64` | `NaN` | - | Metal share of the rock at the start: volume of metal over the volume of metal and dry silicate, without pores and bound water (`0.20` is 30 % of the weight of the dry solid); also sets the radionuclide concentrations per phase. Not given (`NaN`): the rock takes its metal from [`[rock_mix]`](#rock_mix) | $\in [0, \phi_{\text{pack}}]$ |
 | `phi_pack` | `Float64` | `0.65` | - | Maximum packing fraction of segregated core metal | $\in (0, 1]$ |
-| `T_eutectic` | `Float64` | `1213.0` | K | Metallic Fe-Ni-S initial melting temperature (eutectic lowered by Ni, P, C) | $> 0$ |
-| `dT_metal` | `Float64` | `50.0` | K | Temperature range for complete metal melting | $> 0$ |
+| `T_eutectic` | `Float64` | `1213.0` | K | Metallic Fe-Ni-S initial melting temperature (eutectic lowered by Ni, P, C), with `Xfe_bulk` | $> 0$ |
+| `dT_metal` | `Float64` | `50.0` | K | Temperature range in which the metal melts; with `[rock_mix]` the range of 1 melting reaction, the eutectic one or that of iron or FeS alone | $> 0$; $\le 200$ with `[rock_mix]` |
 | `k_metal_ref` | `Float64` | `1.0e-9` | $\text{m}^2$ | Reference permeability for liquid metal percolation | $> 0$ |
 | `perm_exponent` | `Float64` | `3.0` | - | Power-law exponent for metal permeability function | $> 0$ |
 | `phi_crit_perc` | `Float64` | `0.05` | - | Critical porosity threshold for percolation connectivity | $\in [0, \phi_{\text{pack}})$ |
@@ -602,6 +602,32 @@ Parameters controlling iron core formation, porous metal percolation, Stokes dro
 | `segregation_heating` | `Bool` | `true` | - | Enable gravitational potential energy dissipation heating (counterflow sensible-heat exchange runs independently on active steps) | `true` / `false` |
 | `cfl_settling` | `Float64` | `0.5` | - | Courant-Friedrichs-Lewy stability factor for characteristic wave-speed subcycling | $\in (0, 1]$ |
 | `max_subcycles` | `Int` | `2000` | - | Maximum allowed subcycles per hydrodynamic step | $\ge 1$ |
+
+---
+
+```@raw html
+<a id="rock_mix"></a>
+```
+## `[rock_mix]`
+
+The section `[rock_mix]` sets the iron, FeS and FeO of the rock at the start, in weight percent of the dry rock without water and pores.
+It applies to a run with metal (60Fe heating, metal flow or metal partitioning) when `coreformation.Xfe_bulk` is not given.
+Without any value the rock holds 12 wt% iron, 8 wt% FeS and 7 wt% FeO.
+The metal melts by the phase diagram of iron and FeS, from 1263 K on, and the melt that flows carries its own sulfur.
+The amounts and `coreformation.Xfe_bulk` exclude each other, and with the amounts `coreformation.sulfur_fraction`, `T_eutectic`, `rho_metal` and `rho_metal_solid` must keep their defaults.
+
+```toml
+[rock_mix]
+w_metal_iron = 12.0
+w_metal_sulfide = 8.0
+w_silicate_FeO = 7.0
+```
+
+| Parameter | Type | Default | Units | Description | Bounds |
+|:---|:---|:---|:---|:---|:---|
+| `w_metal_iron` | `Float64` | `NaN` | wt% | Free iron over the mass of the dry rock; not given: 12, with `w_metal_sulfide` | $\in [0, 100]$ |
+| `w_metal_sulfide` | `Float64` | `NaN` | wt% | FeS over the mass of the dry rock; not given: 8, with `w_metal_iron` | $\in [0, 100]$ |
+| `w_silicate_FeO` | `Float64` | `NaN` | wt% | FeO in the silicate over the mass of the dry rock; not given: 13 less half of the free iron, and 0 above 26 wt% iron | $\ge 0$; the 3 amounts together $\le 100$ |
 
 ---
 
@@ -672,7 +698,7 @@ phi_core_threshold = 0.40
 ```
 ## `[phase_tracking]`
 
-Normative accessory mineral tracking and meteorite diagnostic parameters configure sub-eutectic stoichiometric allocation of S, P, C, and N into solid accessory phases (troilite $\text{FeS}$, schreibersite $(\text{Fe,Ni})_3\text{P}$, cohenite $(\text{Fe,Ni})_3\text{C}$, graphite $\text{C}$, nitrides $\text{Fe}_4\text{N}/\text{CrN}/\text{TiN}$) and residual metallic matrix, as well as thermal dissolution across the eutectic transition ($T_{\text{eutectic}} \approx 1213\text{ K}$). Enabling `[phase_tracking] active = true` requires active core formation (`[coreformation] percolation_active = true` or `settling_active = true`, or `[metal_partition] active = true`) to provide the metallic carrier phase, and enforces that `phase_tracking.T_eutectic` matches `coreformation.T_eutectic`.
+Normative accessory mineral tracking and meteorite diagnostic parameters configure sub-eutectic stoichiometric allocation of S, P, C, and N into solid accessory phases (troilite $\text{FeS}$, schreibersite $(\text{Fe,Ni})_3\text{P}$, cohenite $(\text{Fe,Ni})_3\text{C}$, graphite $\text{C}$, nitrides $\text{Fe}_4\text{N}/\text{CrN}/\text{TiN}$) and residual metallic matrix, as well as thermal dissolution across the eutectic transition ($T_{\text{eutectic}} \approx 1213\text{ K}$). Enabling `[phase_tracking] active = true` requires active core formation (`[coreformation] percolation_active = true` or `settling_active = true`, or `[metal_partition] active = true`) to provide the metallic carrier phase, and enforces that `phase_tracking.T_eutectic` matches the eutectic temperature of the metal: 1263 K with [`[rock_mix]`](#rock_mix), else `coreformation.T_eutectic`.
 
 ```toml
 [phase_tracking]
@@ -793,7 +819,10 @@ h_impact = 0.5
 v_inf = 0.0
 cp_rock = 1000.0
 phi_accreted = 0.35
-Xfe_bulk_accreted = 0.10
+Xfe_bulk_accreted = nan
+w_metal_iron_accreted = nan
+w_metal_sulfide_accreted = nan
+w_silicate_FeO_accreted = nan
 snowline_coupling = true
 T_snowline_cond = 160.0
 XWsolid_wet = 0.40
@@ -841,7 +870,10 @@ transition_width = 0.10
 | `v_inf` | `Float64` | `0.0` | m/s | Impactor approach velocity at infinity | $\ge 0$ |
 | `cp_rock` | `Float64` | `1000.0` | $\text{J/(kg K)}$ | Rock specific heat capacity | $> 0$ |
 | `phi_accreted` | `Float64` | `0.35` | - | Initial porosity of accreted rock shell | $\in [0, 1]$ |
-| `Xfe_bulk_accreted` | `Float64` | `0.10` | - | Metal share of the accreted shell, counted like `Xfe_bulk`; radionuclide concentrations per phase come from `Xfe_bulk` | $\in [0, 1]$ |
+| `Xfe_bulk_accreted` | `Float64` | `NaN` | - | Metal share of the accreted shell, counted like `Xfe_bulk`; only with `coreformation.Xfe_bulk`, then `0.10` when it is not given; radionuclide concentrations per phase come from `Xfe_bulk` | $\in [0, 1]$ |
+| `w_metal_iron_accreted` | `Float64` | `NaN` | wt% | Free iron of the accreted dry rock; not given: the rock of [`[rock_mix]`](#rock_mix) | $\in [0, 100]$; with `w_metal_sulfide_accreted` |
+| `w_metal_sulfide_accreted` | `Float64` | `NaN` | wt% | FeS of the accreted dry rock; not given: the rock of `[rock_mix]` | $\in [0, 100]$; with `w_metal_iron_accreted` |
+| `w_silicate_FeO_accreted` | `Float64` | `NaN` | wt% | FeO of the accreted dry rock; not given: 13 less half of the free iron | $\ge 0$; the 3 amounts together $\le 100$ |
 | `snowline_coupling` | `Bool` | `true` | - | Couple accreted volatiles to disk water snowline | `true` / `false` |
 | `T_snowline_cond` | `Float64` | `160.0` | K | Water condensation temperature threshold | $> 0$ |
 | `XWsolid_wet` | `Float64` | `0.40` | - | Hydrated silicate fraction outside snowline | $\in [0, 1]$ |
@@ -944,8 +976,8 @@ With `model = "henke2012"` the configuration check needs:
 - reaction, venting, hydrothermal, accretion, telescoping, volatiles, pyrolysis kinetics, magma transport, magma degassing, metal partitioning, redox (which couples metal to gas species), phase tracking, the volatile ice mixture and `poroelasticity.hydrofracture` (which requires pore-water pressure) off;
 - `0 < poroelasticity.phimin <= 1e-3`, and a finite Darcy resistance $\eta_f / k$ at `phimin`;
 - `solver.hydromech_solver = "direct"` (`"matrix_free"` lacks dry-cell equations and `"iterative"` is not validated with dry cells);
-- with core formation active, `porosity.T_sinter < coreformation.T_eutectic` and `materials.tkm0[1:2] < coreformation.T_eutectic`;
-- with `thermodynamics.hr_fe` on, `coreformation.Xfe_bulk` in $[0, 1]$ and a positive finite `coreformation.rho_metal`.
+- with core formation active, `porosity.T_sinter` and `materials.tkm0[1:2]` below the lowest melting temperature of the metal: 1263 K with `[rock_mix]`, else `coreformation.T_eutectic`;
+- with `thermodynamics.hr_fe` on and a metal share by volume, `coreformation.Xfe_bulk` in $[0, 1]$ and a positive finite `coreformation.rho_metal`.
 
 ---
 

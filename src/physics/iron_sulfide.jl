@@ -190,7 +190,7 @@ function iron_sulfide_melt(T::Real, w_S::Real; dT_metal::Real=50.0)
     end
     if distance < dw_dT * dT
         T_start = T_member - dT * sqrt(distance / (dw_dT * dT))
-        if T_K > T_start
+        if T_K >= T_start
             F_start = iszero(distance) ? 0.0 : _lever_rule_melt(T_start, w).F
             F_line = F_start + (T_K - T_start) / dT
             F_line < F && ((F, dF_dT) = (F_line, 1.0 / dT))
