@@ -321,11 +321,18 @@ With the compressibility of water, $4\times 10^{-10}\;\text{Pa}^{-1}$, the same 
 The vented mass is therefore not a metric of the record.
 The test checks that it equals the water that the rock lost, within `0.1`% on 2 grids.
 
-The code creates water when it raises the porosity of a marker to the minimum value of `0.015`.
-In the 33-node run at `1.10` Myr, this happens on steps 38 to 90, which end between `1.616` and `2.157` Myr.
-Markers at radii of `40` to `42.5` km account for `89`% of the added water.
-The code adds `1.515e15` kg, or `0.895`% of the initial water.
-At 65 nodes it adds `5.907e14` kg, or `0.348`%.
+The code keeps the porosity of each marker at or above the minimum value of `0.015`.
+If the calculated loss takes a marker below this value, the code adds the missing water and counts it.
+
+In the 33-node body that forms at `1.10` Myr, the rock holds enough water for all of its loss, so the code adds none.
+The test limits the net addition to `1.0e-12` of the initial water mass.
+The same body on 65 nodes needs no added water either.
+
+The 17-node test starts all rock at the minimum porosity.
+This rock has no water to give, so the code adds all the water that the vents take.
+The test checks that the 2 masses agree.
+It also checks that the added water lies between `1.0e-6` and `1.0e-4` of the initial water mass.
+
 The upper porosity limit can remove water.
 The record gives the net addition in kg and as a fraction of all water at the start.
 The fraction must lie between zero and `5.5e-3`.
