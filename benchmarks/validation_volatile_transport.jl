@@ -4058,19 +4058,25 @@ end
 Limit [-] of the escaped share `id` from the error of the grid, over the 1-D value at most 0.5.
 
 The error of a grid is the relative difference `e` between the 2-D and the 1-D value, both with the
-same time steps: 0.356, 0.108 and -0.063 for 33, 65 and 129 nodes. For an error that is proportional
-to the cell size, the error of the coarser of 2 grids is twice their difference, 0.49 and 0.34, and
-that of the finer grid is their difference, 0.17. The 2 differences, 0.248 and 0.171, fall more slowly
-than such an error, by a factor of 1.45 and not 2, so the limits are no upper bound of the error.
-Half as long time steps change `e` by 0.04 with 65 nodes.
+same time steps: 0.356, 0.108 and -0.062 for 33, 65 and 129 nodes. For an error that is proportional
+to the cell size, the error of the coarser of 2 grids is twice their difference, 0.495 and 0.341, and
+that of the finer grid is their difference, 0.171. All 3 are rounded down, to 0.49, 0.34 and 0.17.
+The 2 differences, 0.248 and 0.171, fall more slowly than such an error, by a factor of 1.45 and not
+2, so the limits are no upper bound of the error. Half as long time steps change `e` by 0.04 with 65
+nodes.
 
 # Arguments
 - `id`: Metric identifier that starts with `esc_frac_total_`.
 
+# Returns
+- `Float64`: Absolute limit [-], rounded to 3 digits.
+
 # Raises
-- `ArgumentError`: If `id` is unknown.
+- `ArgumentError`: If `id` is unknown or belongs to another quantity.
 """
 function escaped_share_limit(id::AbstractString)::Float64
+    startswith(id, "esc_frac_total_") ||
+        throw(ArgumentError("'$id' is no metric of the escaped share"))
     reference, nx = suite_reference_value(id), metric_nx(id)
     share = if nx <= 33
         ESC_FRAC_SHARE_NX33

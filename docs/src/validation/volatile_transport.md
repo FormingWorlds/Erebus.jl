@@ -182,8 +182,9 @@ Their `Nx = 65` tolerances (`5.5e-3` and `0.005`) are below half of these values
 The limit of the escaped share follows from the error of the grid.
 We divide the difference between `Erebus.jl` and the 1-D model by the 1-D value and compare it between 2 grids.
 From `33` to `65` nodes it changes by `0.248`, and from `65` to `129` nodes by `0.171`.
-If the error is proportional to the cell size, the error of the coarser grid is twice this change.
-The limits are therefore `49` %, `34` % and `17` % of the 1-D value for `33`, `65` and `129` nodes, so a run without escape misses all of them.
+If the error is proportional to the cell size, the error of the coarser grid is twice this change, and the error of the finer grid is equal to it.
+We round the limits down to `49` %, `34` % and `17` % of the 1-D value for `33`, `65` and `129` nodes.
+A run without escape misses all of them.
 The change falls more slowly with finer cells than this assumption says, so the limits are an estimate and no upper bound.
 
 The share of carbon that reaches the gas depends on the time steps, in `Erebus.jl` and in the 1-D model.
