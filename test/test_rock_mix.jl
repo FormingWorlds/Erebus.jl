@@ -1074,7 +1074,7 @@ end
     own = Base.structdiff(
         Erebus.silicate_amounts(markers), NamedTuple{(:XH2Om, :XCm, :XNm)}((1, 1, 1))
     )
-    @test isequal(length(own), 9)
+    @test isequal(count(!isnothing, values(own)), 9)
     @test all(x -> all(>(0.0), x[rock]), own)
     held() = map(x -> x[rock] .* markers.core.n_rock_m[rock], own)
     own_before = held()

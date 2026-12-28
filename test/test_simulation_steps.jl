@@ -444,8 +444,17 @@ end
         )
 
         # 6. Branch coverage: metal group contribution (phi_fe > 0 and phi_fe == 0)
+        custom_overrides = Dict{String,Any}(
+            "coreformation.Xfe_bulk" => 0.2, "coreformation.percolation_active" => true
+        )
         state_metal, coords, cfg_metal = create_mock_simulation_state(;
-            marknum=1, r_marker=0.0, tm_val=1, phi_val=0.0, has_metal=true, Xfe_bulk_val=0.2
+            marknum=1,
+            r_marker=0.0,
+            tm_val=1,
+            phi_val=0.0,
+            has_metal=true,
+            Xfe_bulk_val=0.2,
+            custom_overrides,
         )
         radiogenic_heating!(state_metal, coords, cfg_metal)
         # Xfe_bulk = 0.2 holds more iron than CI, so silicate power is Q_al / (1 - 0.182)
@@ -454,7 +463,13 @@ end
         @test isapprox(state_metal.markers.core.hrtotalm[1], hr_expected_metal; rtol=1e-12)
 
         state_nometal, coords, cfg_nometal = create_mock_simulation_state(;
-            marknum=1, r_marker=0.0, tm_val=1, phi_val=0.0, has_metal=true, Xfe_bulk_val=0.0
+            marknum=1,
+            r_marker=0.0,
+            tm_val=1,
+            phi_val=0.0,
+            has_metal=true,
+            Xfe_bulk_val=0.0,
+            custom_overrides,
         )
         radiogenic_heating!(state_nometal, coords, cfg_nometal)
         hr_expected_nometal = (1.0 - 0.0) * Q_al_silicate_metal * rho_rock
@@ -484,6 +499,7 @@ end
                     Xfe_bulk_val=phi_marker,
                     custom_overrides=Dict{String,Any}(
                         "coreformation.Xfe_bulk" => phi_body,
+                        "coreformation.percolation_active" => true,
                         "thermodynamics.hr_al" => al,
                         "thermodynamics.hr_fe" => fe,
                     ),
@@ -1513,7 +1529,7 @@ end
             ),
             refractory=RefractoryConfig(; active=true, kinetics_active=true),
             redox=RedoxConfig(; active=true, pyrolysis_redox=true),
-            coreformation=CoreFormationConfig(; percolation_active=true),
+            coreformation=CoreFormationConfig(; percolation_active=true, Xfe_bulk=0.20),
             solver=SolverConfig(;
                 p2m_mode=:tiled, max_plastic_iterations=2, max_thermochemical_iterations=2
             ),
