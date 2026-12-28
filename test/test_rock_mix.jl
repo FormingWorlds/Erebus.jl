@@ -255,3 +255,36 @@ end
     @test isapprox(iron_sulfide_liquidus(0.0), 1808.9; rtol=1.0e-12)
     @test isapprox(iron_sulfide_liquidus(w_FeS), 1463.0; rtol=1.0e-12)
 end
+
+@testset "F5: a metal share by volume gives the rock with a eutectic metal" begin
+    cfg = RMV.metal_body_config(;
+        x=0.2, flow=true, X0=0.0, phi0=0.05, T0=1235.0, heating=true
+    )
+    cfg = RMV.with_fields(
+        cfg;
+        redox=RedoxConfig(; active=true),
+        coreformation=CoreFormationConfig(; percolation_active=true, Xfe_bulk=0.2),
+    )
+    @test !Erebus.has_rock_mix(cfg)
+    s = RMV.body_state(cfg)
+    foreach(_ -> RMV.body_step!(s, 3.15e10), 1:3)
+    markers = s.state.markers
+    rock = findall(<(3), markers.core.tm)
+    metal, redox, core = markers.groups.metal, markers.groups.redox, markers.core
+    # Values of 3 steps with the metal of 31 wt% S, 5450 kg/m^3 and an interval of 50 K
+    expected = (
+        (metal.Xfe_bulk, 158.7122009212555),
+        (metal.Xfem, 72.90434056179177),
+        (core.rhototalm, 2.322390746342427e6),
+        (core.rhocptotalm, 6.586102605323956e9),
+        (core.hrtotalm, 0.1621822952674261),
+        (core.tkm, 767859.1328208512),
+        (redox.nFe0_m, 3746.3292854755246),
+        (redox.nFe2_m, 871.7883385404742),
+    )
+    for (values, total) in expected
+        @test isapprox(sum(values[rock]), total; rtol=1.0e-9)
+    end
+    @test isapprox(extrema(metal.Xfe_bulk[rock])[1], 0.13671607329151642; rtol=1.0e-9)
+    @test all(iszero, metal.Xfe_S_m)
+end
