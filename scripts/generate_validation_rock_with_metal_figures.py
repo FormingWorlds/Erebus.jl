@@ -421,7 +421,13 @@ def finish(fig, places: list, t: dict) -> None:
     fig.patch.set_facecolor(t["fig"])
 
 
-def main(data_dir: str, assets_dir: str = "docs/src/assets", preview_dir=None) -> None:
+def main(
+    data_dir: str,
+    assets_dir: str = "docs/src/assets",
+    preview_dir=None,
+    figures=None,
+    prefix: str = "validation_rock_with_metal",
+) -> None:
     """Draw each figure in both themes and check it for text that crosses a line.
 
     Parameters
@@ -432,6 +438,10 @@ def main(data_dir: str, assets_dir: str = "docs/src/assets", preview_dir=None) -
         Folder of the SVG files.
     preview_dir : str, optional
         Folder of PNG previews.
+    figures : dict, optional
+        Name and plot function of each figure; FIGURES when not given.
+    prefix : str
+        Start of the file names.
 
     Raises
     ------
@@ -446,7 +456,7 @@ def main(data_dir: str, assets_dir: str = "docs/src/assets", preview_dir=None) -
         )
 
     Path(assets_dir).mkdir(parents=True, exist_ok=True)
-    for figure, draw in FIGURES.items():
+    for figure, draw in (figures or FIGURES).items():
         for name, theme in THEMES.items():
             try:
                 fig, places = draw(load, theme)
@@ -461,7 +471,7 @@ def main(data_dir: str, assets_dir: str = "docs/src/assets", preview_dir=None) -
             ]
             if collisions:
                 raise RuntimeError(f"text crosses a line: {collisions}")
-            stem = f"validation_rock_with_metal_{figure}_{name}"
+            stem = f"{prefix}_{figure}_{name}"
             color = fig.get_facecolor()
             fig.savefig(Path(assets_dir) / f"{stem}.svg", facecolor=color)
             if preview_dir is not None:

@@ -146,7 +146,8 @@ The metal makes the rock heavier and a better conductor, it carries the $^{60}\m
 
 ### One share for all properties
 
-The parameter `coreformation.Xfe_bulk` is the metal share $x$: the volume of metal over the volume of metal and dry silicate.
+The metal share $x$ is the volume of metal over the volume of metal and dry silicate.
+It follows from the [iron and FeS of the rock](core_formation.md#Iron,-FeS-and-FeO-of-the-Rock), or the parameter `coreformation.Xfe_bulk` sets it.
 The pores are not part of this share, so a rock keeps its amount of metal when its pores close.
 With the porosity $\phi$ (water, ice or dry pores), dry rock holds the volume shares
 
@@ -208,7 +209,7 @@ The constant therefore differs from this curve by at most $25$ percent between 2
 Below 200 K the metal conducts less, for example about $19\;\text{W/(m}\cdot\text{K)}$ at 100 K.
 The curve does not cover liquid metal with sulfur.
 
-**Where this is checked.** [Rock With Metal](../validation/rock_with_metal.md), `test/test_porosity_henke.jl` and [Core Formation](../validation/core_formation.md).
+**Where this is checked.** [Rock With Metal](../validation/rock_with_metal.md), [Iron and FeS in the Rock](../validation/rock_mix.md), `test/test_porosity_henke.jl` and [Core Formation](../validation/core_formation.md).
 
 ---
 
@@ -238,7 +239,7 @@ The metal mass that Erebus reports follows the density of the rock, so it rises 
     - Adiabatic heating uses grid water porosity `phimin` rather than $\phi_d$ (giving 1.72 times the $(1 - \phi_d)$-weighted value where $1 - \phi_d = 0.58$ at the center of a 50 km body).
     - The energy equation omits compressional work and gravitational shrinkage heat ([Henke et al., 2012](../reference/bibliography.md#Porosity,-Cold-Pressing,-and-Sintering), Eqs. 20 to 23).
     - Dry porosity does not reset on silicate melting, and sintering pauses during steps that skip the Stokes solve.
-    - Radiative surface boundary faces evaluate $k_\mathrm{por}$ at unpressed $\phi_0(0) = \min(\phi_\mathrm{init}, 0.88, \phi_\mathrm{cap})$ and initial `coreformation.Xfe_bulk`.
+    - Radiative surface boundary faces evaluate $k_\mathrm{por}$ at unpressed $\phi_0(0) = \min(\phi_\mathrm{init}, 0.88, \phi_\mathrm{cap})$ and the metal share of the start rock.
 
 ### Near-Surface Grid Resolution Requirement
 

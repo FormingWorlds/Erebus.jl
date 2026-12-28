@@ -80,6 +80,7 @@ makedocs(;
                 "Melting Shell" => "validation/melting_shell.md",
                 "Magma Ocean Conductivity" => "validation/magma_ocean_conductivity.md",
                 "Rock With Metal" => "validation/rock_with_metal.md",
+                "Iron and FeS in the Rock" => "validation/rock_mix.md",
                 "Core Formation" => "validation/core_formation.md",
                 "Ice and Water in the Pores" => "validation/pore_heat.md",
                 "Ice, Hydration & Dehydration" => "validation/ice_hydration.md",

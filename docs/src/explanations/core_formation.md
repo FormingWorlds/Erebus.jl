@@ -97,7 +97,7 @@ Under `porosity.model = :henke2012`, `validate_config` requires that `porosity.T
 
 **Known limit.** With the dry pores of Henke and a fixed outer radius, closing pores raise the mass of solid grains while the volume of iron stays the same.
 
-**Where this is checked.** [Iron and FeS in the Rock](../validation/rock_with_metal.md#Iron-and-FeS-in-the-rock), [Core Formation](../validation/core_formation.md), `test/test_rock_mix.jl`, `test/test_core_formation.jl`, and `test/test_porosity_henke.jl`.
+**Where this is checked.** [Iron and FeS in the Rock](../validation/rock_mix.md), [Core Formation](../validation/core_formation.md), `test/test_rock_mix.jl`, `test/test_core_formation.jl`, and `test/test_porosity_henke.jl`.
 
 ---
 
