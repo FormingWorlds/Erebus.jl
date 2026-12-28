@@ -201,26 +201,638 @@ Return whether `advance_step_diagnostics!` will serialize a JLD2 snapshot at `ti
 
 $(SIGNATURES)
 
+`output.snapshot_times` adds snapshots to the periodic ones: the first state at or after each
+time, and the last state of the run. Times up to `time.start_time` add none.
+
 # Arguments
 - `timestep`: Simulation step counter (`Int`).
 - `cfg`: Simulation configuration (`SimulationConfig`).
 
+# Keyword Arguments
+- `t_start`, `t_end`: time at the start and at the end of the step [s]. Without them
+  `output.snapshot_times` adds nothing.
+
 # Returns
 - `Bool`: `true` when a JLD2 snapshot is scheduled for `timestep`.
 """
-function _will_save_snapshot_this_step(timestep::Int, cfg::SimulationConfig)::Bool
-    if cfg.output.mode in (:snapshots, :both)
-        return cfg.output.savematstep > 0 && (timestep % cfg.output.savematstep == 0)
+function _will_save_snapshot_this_step(
+    timestep::Int, cfg::SimulationConfig; t_start::Float64=NaN, t_end::Float64=NaN
+)::Bool
+    out = cfg.output
+    if out.mode in (:snapshots, :both)
+        out.savematstep > 0 && timestep % out.savematstep == 0 && return true
+        any(>(cfg.time.start_time), out.snapshot_times) || return false
+        year = cfg.time.yearlength
+        # The tolerance absorbs the rounding of a sum of many steps
+        passed(t) = t_start < t * year * (1.0 - 1.0e-12) <= t_end
+        return any(passed, out.snapshot_times) || _is_last_step(timestep, t_end, cfg)
     end
-    return cfg.output.mode == :telemetry &&
-           cfg.output.save_final &&
-           (timestep == cfg.time.n_steps)
+    return out.mode == :telemetry && out.save_final && (timestep == cfg.time.n_steps)
+end
+
+"""
+Return whether the run ends after `timestep`, by `time.n_steps` or by `time.endtime`.
+
+$(SIGNATURES)
+
+# Arguments
+- `timestep`: Simulation step counter (`Int`).
+- `t_end`: time at the end of the step [s]; `NaN` leaves out the limit of time
+- `cfg`: Simulation configuration (`SimulationConfig`).
+
+# Returns
+- `Bool`
+"""
+function _is_last_step(timestep::Int, t_end::Float64, cfg::SimulationConfig)::Bool
+    return timestep == cfg.time.n_steps || t_end > cfg.time.endtime * cfg.time.yearlength
+end
+
+"""
+Boiling temperature of pure water at the pressure `P`.
+
+$(SIGNATURES)
+
+Saturation-temperature equation of region 4 of IAPWS-IF97, valid from 611.213 Pa to the
+critical pressure of 22.064 MPa. Outside this range the value at the nearer end is returned,
+so 647.096 K separates liquid from fluid above the critical pressure.
+
+# Arguments
+- `P`: pressure [Pa]
+
+# Returns
+- `Float64`: boiling temperature [K]
+
+# Throws
+- `DomainError`: if `P` is not finite
+"""
+function water_boiling_temperature(P::Real)::Float64
+    isfinite(P) || throw(DomainError(P, "The pressure must be finite"))
+    beta = (clamp(Float64(P), 611.213, 22.064e6) * 1.0e-6)^0.25
+    E = beta^2 - 17.073846940092 * beta + 14.915108613530
+    F = 1167.0521452767 * beta^2 + 12020.824702470 * beta - 4823.2657361591
+    G = -724213.16703206 * beta^2 - 3232555.0322333 * beta + 405113.40542057
+    D = 2.0 * G / (-F - sqrt(F^2 - 4.0 * E * G))
+    s = 650.17534844798 + D
+    return 0.5 * (s - sqrt(s^2 - 4.0 * (-0.23855557567849 + 650.17534844798 * D)))
+end
+
+"""
+Heat and pore water that flow outward through the sphere of radius `r` around the centre.
+
+$(SIGNATURES)
+
+The sums run over the grid faces between a P node inside `r` and one outside. With
+`geometry.spherical_metric` a face stands for a ring of length `2r`, so the heat is that of
+the sphere; without it the heat is per metre of depth. `geometry.spherical_flow` sets the same
+for the water, as it does for the water of the markers. The flowing water carries
+`rhocp_f(T) (T - T_mean)`, with the mean temperature of the sphere as reference, so a net flow
+of water at 1 temperature carries no heat. The mass of the water has the density of the pore
+water of the markers.
+
+# Arguments
+- `g`: grid arrays with the temperature `tk2`, the conductivities `KX`, `KY` and the Darcy
+  fluxes `qxD`, `qyD`
+- `coords`: grid coordinates
+- `cfg`: simulation configuration
+- `r`: radius of the sphere [m]
+- `xcenter`, `ycenter`: centre of the body [m]
+
+# Returns
+- `NamedTuple`: conducted heat `cond` [W], heat `flow` carried by the pore water [W] and pore
+  water `water` [kg/s], positive outward
+
+# Throws
+- `DomainError`: if `r` is not finite and positive
+"""
+function sphere_heat_flow(
+    g, coords::GridCoordinates, cfg::SimulationConfig, r::Real, xcenter::Real, ycenter::Real
+)
+    (isfinite(r) && r > 0.0) || throw(DomainError(r, "The radius must be positive"))
+    @unpack_coords coords xp yp dx dy
+    rhocp_f = fluid_heat_capacity(cfg)
+    spherical = cfg.geometry.spherical_metric
+    cond = volume = area = area_T = carried = carried_T = 0.0
+    dist(i, j) = hypot(xp_val[j] - xcenter, yp_val[i] - ycenter)
+    @inbounds for j in 1:(coords.Nx1 - 1), i in 1:(coords.Ny1 - 1)
+        inside = dist(i, j) <= r
+        for (di, dj, K, q, h, len) in (
+            (0, 1, g.KX[i, j], g.qxD[i, j], dx_val, dy_val),
+            (1, 0, g.KY[i, j], g.qyD[i, j], dy_val, dx_val),
+        )
+            i2, j2 = i + di, j + dj
+            # Faces between 2 ghost nodes are outside the box
+            (di == 0 ? i : j) == 1 && continue
+            inside == (dist(i2, j2) <= r) && continue
+            x = 0.5 * (xp_val[j] + xp_val[j2]) - xcenter
+            y = 0.5 * (yp_val[i] + yp_val[i2]) - ycenter
+            ring = 2.0 * hypot(x, y) * len
+            A = spherical ? ring : len
+            out = inside ? A : -A
+            T1, T2 = g.tk2[i, j], g.tk2[i2, j2]
+            T = 0.5 * (T1 + T2)
+            cond -= out * K * (T2 - T1) / h
+            volume += sign(out) * q * (cfg.geometry.spherical_flow ? ring : len)
+            area += A
+            area_T += A * T
+            c = out * q * rhocp_f(T)
+            carried += c
+            carried_T += c * T
+        end
+    end
+    flow = area > 0.0 ? carried_T - carried * area_T / area : 0.0
+    return (; cond, flow, water=volume * MH₂O / VH₂Oᶠ)
+end
+
+"""
+Record the highest temperature of the rock markers and the bound water that formed in a step.
+
+$(SIGNATURES)
+
+It reads the change of the hydrated fraction since the start of the step, so it is called once
+per accepted step, after the markers have their new temperature and before the start value is
+renewed. It does nothing without
+`output.track_hydration_temperature`.
+
+# Arguments
+- `markers`: marker arrays; the `:hydration_history` group is updated in place
+
+# Keyword Arguments
+- `T_cold`: temperature below which bound water counts as formed cold [K]
+
+# Returns
+- `nothing`
+"""
+function record_hydration_history!(markers::MarkerArrays; T_cold::Float64=323.15)
+    haskey(markers.groups, :hydration_history) || return nothing
+    core = markers.core
+    history = markers.groups.hydration_history
+    @inbounds for m in eachindex(core.tm)
+        core.tm[m] < 3 || continue
+        T = core.tkm[m]
+        history.T_peak_m[m] = max(history.T_peak_m[m], T)
+        formed = core.XWsolidm[m] - core.XWsolidm0[m]
+        formed > 0.0 || continue
+        history.X_formed_m[m] += formed
+        history.XT_formed_m[m] += formed * T
+        T < T_cold && (history.X_formed_cold_m[m] += formed)
+    end
+    return nothing
+end
+
+# Amount of solids of a marker, silicate and metal [mol of dry silicate of the same volume].
+# With a dry porosity the marker keeps its volume, and `phim` set the amount at the start.
+@inline function _solid_amount(core, phi_d, m::Int)
+    n = core.n_rock_m[m]
+    return phi_d === nothing ? n : n * (1.0 - phi_d[m]) / (1.0 - core.phim[m])
+end
+
+"""
+Water, volume and temperature of the rock markers, summed in `n` shells of equal width.
+
+$(SIGNATURES)
+
+The melt belongs to the marker temperatures of `state`. The array `Fm` of the markers does not
+follow the change of the temperature in the step.
+
+# Arguments
+- `state`: simulation state
+- `coords`: grid coordinates
+- `cfg`: simulation configuration
+- `n`: number of shells between the centre and the planet radius; a marker outside the radius
+  counts in the last shell
+
+# Returns
+- `NamedTuple` of vectors of length `n`: solids `rock`, silicate and metal as moles of dry
+  silicate of the same volume, the silicate `silicate` in them and the melt `melt` of this
+  silicate (`NaN` without `melting.active`), bound water `bound`, pore water
+  `pore`, `liquid` pore water and pore water above its boiling temperature `boiling` [mol], the
+  sum `rock_T` [mol K], solid volume `solid` and total volume `total` [m^3], the volume `metal`
+  [m^3] (`NaN` without the metal group), and the highest temperature `T_max` [K] (`-Inf` in an
+  empty shell); per metre of depth with planar flow. Without pore water `total` includes the
+  empty pores of the dry porosity
+"""
+function _rock_shell_sums(
+    state::SimulationState, coords::GridCoordinates, cfg::SimulationConfig, n::Int
+)
+    core, acc = state.markers.core, state.accumulators
+    @unpack_coords coords xp yp dx dy jmin_p jmax_p imin_p imax_p
+    metal_m =
+        haskey(state.markers.groups, :metal) ? state.markers.groups.metal.Xfe_bulk : nothing
+    extracted = if haskey(state.markers.groups, :volatiles)
+        state.markers.groups.volatiles.F_extract_m
+    else
+        nothing
+    end
+    wet = has_pore_water(state.markers)
+    phi_d = dry_porosity(state.markers)
+    T_ice = effective_fluid_melting_temperature(cfg.thermodynamics)
+    shell() = zeros(Float64, n)
+    s = (;
+        rock=shell(),
+        silicate=shell(),
+        melt=fill(cfg.melting.active ? 0.0 : NaN, n),
+        rock_T=shell(),
+        bound=shell(),
+        pore=shell(),
+        liquid=shell(),
+        boiling=shell(),
+        solid=shell(),
+        total=shell(),
+        metal=fill(metal_m === nothing ? NaN : 0.0, n),
+        T_max=fill(-Inf, n),
+    )
+    @inbounds for m in eachindex(core.tm)
+        core.tm[m] < 3 || continue
+        x, y, T = core.xm[m], core.ym[m], core.tkm[m]
+        r = hypot(x - acc.xcenter, y - acc.ycenter)
+        k = clamp(floor(Int, n * r / acc.rplanet) + 1, 1, n)
+        rock, X = _solid_amount(core, phi_d, m), core.XWsolidm[m]
+        V_solid = rock * (VDˢ * (1.0 - X) + VWˢ * X)
+        V_pore = wet ? marker_pore_volume(rock, X, core.phim[m]) : 0.0
+        V_total = phi_d === nothing ? V_solid + V_pore : V_solid / (1.0 - phi_d[m])
+        s.rock[k] += rock
+        silicate = rock * _marker_silicate_fraction(metal_m, m)
+        s.silicate[k] += silicate
+        if cfg.melting.active
+            s.melt[k] += silicate * _marker_melt_fraction(core, extracted, cfg, m)
+        end
+        s.rock_T[k] += rock * T
+        s.bound[k] += rock * X
+        s.solid[k] += V_solid
+        s.total[k] += V_total
+        if metal_m !== nothing
+            s.metal[k] += metal_m[m] * (phi_d === nothing ? V_total : V_solid)
+        end
+        s.T_max[k] = max(s.T_max[k], T)
+        water = V_pore / VH₂Oᶠ
+        s.pore[k] += water
+        T > T_ice || continue
+        # Without the latent heat of ice the pores hold liquid from T_ice on
+        cfg.thermodynamics.ice_latent_heat && (
+            water *= compute_ice_liquid_fraction(
+                T; tmfluidphase=T_ice, dT_ice=cfg.thermodynamics.dT_ice
+            )
+        )
+        s.liquid[k] += water
+        i, j, w = fix_weights(
+            x,
+            y,
+            xp_val,
+            yp_val,
+            dx_val,
+            dy_val,
+            jmin_p_val,
+            jmax_p_val,
+            imin_p_val,
+            imax_p_val,
+        )
+        P = dot4(grid_vector(i, j, state.grids.pf), w)
+        T > water_boiling_temperature(P) && (s.boiling[k] += water)
+    end
+    return s
+end
+
+# Ratio of 2 sums, NaN when there is nothing to divide by.
+_share(a::Real, b::Real) = b > 0.0 ? a / b : NaN
+
+"""
+Radial profile of the rock in shells of equal width.
+
+$(SIGNATURES)
+
+# Arguments
+- `state`: simulation state
+- `coords`: grid coordinates
+- `cfg`: simulation configuration
+
+# Keyword Arguments
+- `n`: number of shells (default `output.profile_shells`)
+
+# Returns
+- `Vector` of `n` `NamedTuple`s from the centre outward: `step`, `time_yr`, outer radius `r_m`
+  [m], mean and highest temperature of the solids `T_mean_K`, `T_max_K`, porosity `phi`, hydrated fraction
+  `X_bound`, and the shares of the pore water that is liquid (`liquid`) and above its boiling
+  temperature (`boiling`), the volume fraction of metal `metal` and the melt fraction of the
+  silicate `melt`; `NaN` in an empty shell and where the run has no such quantity
+
+# Throws
+- `ArgumentError`: if `n < 1`
+"""
+function radial_profile(
+    state::SimulationState,
+    coords::GridCoordinates,
+    cfg::SimulationConfig;
+    n::Int=cfg.output.profile_shells,
+)
+    n >= 1 || throw(ArgumentError("The number of shells must be >= 1, got $n"))
+    s = _rock_shell_sums(state, coords, cfg, n)
+    return map(1:n) do k
+        return (;
+            step=state.timestep,
+            time_yr=state.timesum / cfg.time.yearlength,
+            r_m=k * state.accumulators.rplanet / n,
+            T_mean_K=_share(s.rock_T[k], s.rock[k]),
+            T_max_K=isfinite(s.T_max[k]) ? s.T_max[k] : NaN,
+            phi=_share(s.total[k] - s.solid[k], s.total[k]),
+            X_bound=_share(s.bound[k], s.rock[k]),
+            liquid=_share(s.liquid[k], s.pore[k]),
+            boiling=_share(s.boiling[k], s.pore[k]),
+            metal=_share(s.metal[k], s.total[k]),
+            melt=_share(s.melt[k], s.silicate[k]),
+        )
+    end
+end
+
+"""
+Mass of H, C, N and S in the silicate rock, from the volatile and redox groups of the markers.
+
+$(SIGNATURES)
+
+It counts the same mass of silicate per marker as the degassing of the melt. Carbon includes
+the graphite of both groups, and with the redox module CO, CO2 and CH4; H includes the H of
+CH4. With `redox.pyrolysis_redox = false` the graphite that organic matter leaves stands in
+the volatile group and in no other array. Bound water and
+pore water are not part of H; `body.csv` has columns for them.
+
+# Arguments
+- `markers`: marker arrays
+- `coords`: grid coordinates
+- `cfg`: simulation configuration
+
+# Returns
+- `NamedTuple` `(; H, C, N, S)` [kg]; `NaN` for what no group follows: all 4 without both
+  groups, N and S without the volatile group
+"""
+function _rock_volatile_masses(
+    markers::MarkerArrays, coords::GridCoordinates, cfg::SimulationConfig
+)
+    core = markers.core
+    vols = get(markers.groups, :volatiles, nothing)
+    redox = cfg.redox.active ? get(markers.groups, :redox, nothing) : nothing
+    metal = haskey(markers.groups, :metal) ? markers.groups.metal.Xfe_bulk : nothing
+    H = C = vols === nothing && redox === nothing ? NaN : 0.0
+    N = S = vols === nothing ? NaN : 0.0
+    area = cfg.materials.rhosolidm[1] * marker_area(coords)
+    @inbounds for m in eachindex(core.tm)
+        core.tm[m] < 3 || continue
+        mass = area * core.w3d_m[m] * _marker_silicate_fraction(metal, m)
+        if vols !== nothing
+            H += mass * vols.XH2Om[m] * 0.01 * W_H_H2O
+            C += mass * vols.XCm[m] * 1.0e-6
+            N += mass * vols.XNm[m] * 1.0e-6
+            S += mass * vols.XSm[m] * 1.0e-6
+            C += mass * vols.X_graphite_m[m]
+        end
+        if redox !== nothing
+            n_CH4 = redox.nCH4_m[m]
+            n_C = redox.nC_graphite_m[m] + redox.nCO_m[m] + redox.nCO2_m[m] + n_CH4
+            H += mass * 4.0 * n_CH4 * M_H
+            C += mass * n_C * M_C
+        end
+    end
+    return (; H, C, N, S)
+end
+
+"""
+Mass of H, C, N and S in the rock, the metal, the core, the gas and in space.
+
+$(SIGNATURES)
+
+The metal is the whole metal of the body, and the core is its part in markers with at least
+`metal_partition.phi_core_threshold` metal, so the core is not added to the metal. The carbon
+of the gas includes the graphite that the gas left on the surface.
+
+# Arguments
+- `state`: simulation state
+- `coords`: grid coordinates
+- `cfg`: simulation configuration
+
+# Returns
+- `NamedTuple` with the fields `H_rock_kg`, `C_rock_kg`, and so on for `rock`, `metal`, `core`,
+  `gas`, `space` and `vented`; `NaN` where the run has no such reservoir
+"""
+function _element_reservoirs(
+    state::SimulationState, coords::GridCoordinates, cfg::SimulationConfig
+)
+    acc = state.accumulators
+    elements = (:H, :C, :N, :S)
+    none = (; H=NaN, C=NaN, N=NaN, S=NaN)
+    cb = cfg.metal_partition.active ? acc.core_budgets : nothing
+    budget(before, after) =
+        if cb === nothing
+            none
+        else
+            NamedTuple{elements}(
+                map(e -> getproperty(cb, Symbol(before, e, after)), elements)
+            )
+        end
+    ret = cfg.retention
+    vents =
+        cfg.venting.active &&
+        ret.active &&
+        ret.venting_drainage_active &&
+        any(name -> haskey(state.markers.groups, name), (:volatiles, :redox))
+    atm = state.atm
+    # An atmosphere keeps its own gas and graphite; without one the escape model has both
+    in_gas, in_space, graphite = if atm === nothing
+        d = acc.M_atm_species
+        d, acc.M_escaped_species, d === nothing ? 0.0 : get(d, :C_graphite, 0.0)
+    else
+        atm.M_atm, atm.M_escaped, atm.m_graphite
+    end
+    function species(d, C_solid=0.0)
+        d === nothing && return none
+        gas = to_element_inventory(SpeciesInventory(d))
+        return (; H=gas.H, C=gas.C + C_solid, N=gas.N, S=gas.S)
+    end
+    reservoirs = (;
+        rock=_rock_volatile_masses(state.markers, coords, cfg),
+        metal=budget(:M_total_, :_met),
+        core=budget(:M_core_, ""),
+        gas=species(in_gas, graphite),
+        space=species(in_space),
+        vented=if vents
+            (;
+                H=acc.M_vent_H2O_total * W_H_H2O,
+                C=acc.M_vent_C_total,
+                N=acc.M_vent_N_total,
+                S=acc.M_vent_S_total,
+            )
+        else
+            none
+        end,
+    )
+    names = Tuple(Symbol(e, "_", r, "_kg") for r in keys(reservoirs) for e in elements)
+    return NamedTuple{names}(
+        Tuple(Float64(getproperty(v, e)) for v in values(reservoirs) for e in elements)
+    )
+end
+
+# Means over the solids of the water to rock length and of the hydration history, with the
+# weight of `T_mean_rock_K`; NaN for what the run does not record.
+function _marker_means(markers::MarkerArrays)
+    core, phi_d = markers.core, dry_porosity(markers)
+    rock = findall(<(3), core.tm)
+    n = [_solid_amount(core, phi_d, m) for m in rock]
+    total(v) = v === nothing ? NaN : dot(n, view(v, rock))
+    history(name) =
+        if haskey(markers.groups, :hydration_history)
+            getproperty(markers.groups.hydration_history, name)
+        else
+            nothing
+        end
+    formed = total(history(:X_formed_m))
+    return (;
+        water_rock_length_m=_share(total(water_rock_flux_length(markers)), sum(n)),
+        T_peak_mean_K=_share(total(history(:T_peak_m)), sum(n)),
+        T_formed_mean_K=_share(total(history(:XT_formed_m)), formed),
+        formed_cold=_share(total(history(:X_formed_cold_m)), formed),
+    )
+end
+
+"""
+Sums over the whole body for 1 row of `body.csv`.
+
+$(SIGNATURES)
+
+# Arguments
+- `state`: simulation state after an accepted step
+- `coords`: grid coordinates
+- `cfg`: simulation configuration
+
+# Returns
+- `NamedTuple`: step and time, temperature, porosity and melt of the rock, bound, pore, liquid and
+  vented water with the error of the water budget, decay and reaction heat, heat and water flow
+  through the spheres at the radius and at half the radius ([`sphere_heat_flow`](@ref)), the
+  hydration history, and H, C, N and S per reservoir. The names carry the units. With planar
+  flow the masses of rock and water and the water flows are per metre of depth; with a planar
+  heat equation the heats are. `NaN` marks what the run does not follow
+"""
+function body_diagnostics(
+    state::SimulationState, coords::GridCoordinates, cfg::SimulationConfig
+)
+    acc, g, year = state.accumulators, state.grids, cfg.time.yearlength
+    s = map(first, _rock_shell_sums(state, coords, cfg, 1))
+    centre = (acc.xcenter, acc.ycenter)
+    surface = sphere_heat_flow(g, coords, cfg, acc.rplanet, centre...)
+    half = sphere_heat_flow(g, coords, cfg, 0.5 * acc.rplanet, centre...)
+    # The heat equation does not use the sources of the nodes at a fixed temperature
+    heat(A) = _grid_volume_sum(A, coords, cfg, centre...; fixed=g.fixed_tk)
+    return (;
+        step=state.timestep,
+        time_yr=state.timesum / year,
+        dt_yr=state.dt / year,
+        rplanet_m=acc.rplanet,
+        T_mean_rock_K=_share(s.rock_T, s.rock),
+        T_max_rock_K=isfinite(s.T_max) ? s.T_max : NaN,
+        phi=_share(s.total - s.solid, s.total),
+        melt=_share(s.melt, s.silicate),
+        M_rock_kg=s.silicate * MD,
+        M_bound_water_kg=s.bound * MH₂O,
+        M_pore_water_kg=s.pore * MH₂O,
+        M_liquid_water_kg=s.liquid * MH₂O,
+        M_boiling_water_kg=s.boiling * MH₂O,
+        M_vented_water_kg=acc.water_budget.vented,
+        water_budget_error=water_budget_error(acc.water_budget),
+        decay_heat_W=heat(g.HR),
+        reaction_heat_W=heat(g.DHP),
+        conduction_surface_W=surface.cond,
+        flow_heat_surface_W=surface.flow,
+        water_flow_surface_kg_s=surface.water,
+        conduction_half_radius_W=half.cond,
+        flow_heat_half_radius_W=half.flow,
+        water_flow_half_radius_kg_s=half.water,
+        _marker_means(state.markers)...,
+        _element_reservoirs(state, coords, cfg)...,
+    )
+end
+
+# Integral of a P node rate [W/m^3] over the box [W], or per metre of depth in a planar run.
+# The nodes of the mask `fixed` do not count.
+function _grid_volume_sum(
+    A,
+    coords::GridCoordinates,
+    cfg::SimulationConfig,
+    xcenter::Real,
+    ycenter::Real;
+    fixed=nothing,
+)
+    @unpack_coords coords xp yp dx dy
+    depth(i, j) =
+        if cfg.geometry.spherical_metric
+            2.0 * hypot(xp_val[j] - xcenter, yp_val[i] - ycenter)
+        else
+            1.0
+        end
+    inner = CartesianIndices((2:(coords.Ny1 - 1), 2:(coords.Nx1 - 1)))
+    term(I) = fixed !== nothing && fixed[I] ? 0.0 : A[I] * depth(I[1], I[2])
+    return dx_val * dy_val * sum(term, inner)
+end
+
+# Append rows of equal keys to a CSV file; a new file gets the keys as its header. 12 digits
+# keep steps of 1e-5 yr apart at 1 Myr.
+function _append_csv_rows(path::AbstractString, rows)
+    new = !isfile(path) || filesize(path) == 0
+    open(path, "a") do io
+        new && println(io, join(keys(first(rows)), ","))
+        for row in rows
+            println(
+                io,
+                join(
+                    (v isa Integer ? v : round(v; sigdigits=12) for v in values(row)), ","
+                ),
+            )
+        end
+    end
+    return nothing
+end
+
+# Remove the tables of an earlier run in the same folder; a restart keeps and extends them.
+function _remove_body_diagnostics(output_path::AbstractString, cfg::SimulationConfig)
+    cfg.output.body_diagnostics || return nothing
+    for name in ("body.csv", "profile.csv")
+        rm(joinpath(output_path, name); force=true)
+    end
+    return nothing
+end
+
+"""
+Append the rows of the present step to `body.csv` and `profile.csv`.
+
+$(SIGNATURES)
+
+It does nothing without `output.body_diagnostics`.
+
+# Arguments
+- `state`: simulation state after an accepted step
+- `coords`: grid coordinates
+- `cfg`: simulation configuration
+- `output_path`: output folder of the run
+
+# Returns
+- `nothing`
+"""
+function write_body_diagnostics(
+    state::SimulationState,
+    coords::GridCoordinates,
+    cfg::SimulationConfig,
+    output_path::AbstractString,
+)
+    cfg.output.body_diagnostics || return nothing
+    body = body_diagnostics(state, coords, cfg)
+    _append_csv_rows(joinpath(output_path, "body.csv"), (body,))
+    profile = radial_profile(state, coords, cfg)
+    _append_csv_rows(joinpath(output_path, "profile.csv"), profile)
+    return nothing
 end
 
 """
 Evaluate diagnostics, write telemetry rows, and serialize simulation checkpoints.
 
 $(SIGNATURES)
+
+`t_start` is the time at the start of the step [s]. It is the time at the end of the step
+before, without a rounding error, so no snapshot time is missed or taken twice.
 """
 function advance_step_diagnostics!(
     state::SimulationState,
@@ -236,24 +848,28 @@ function advance_step_diagnostics!(
     dt_next::Float64=state.dt,
     timestep_begin=nothing,
     progress_bar=nothing,
+    t_start::Float64=state.timesum - state.dt,
 )
     timestep = state.timestep
     n_steps_val = cfg.time.n_steps
-    should_save_snapshot = _will_save_snapshot_this_step(timestep, cfg)
-
-    need_telemetry = (
-        telemetry_io !== nothing && (
-            (cfg.output.telemetrystep > 0 && timestep % cfg.output.telemetrystep == 0) ||
-            timestep == n_steps_val
-        )
+    should_save_snapshot = _will_save_snapshot_this_step(
+        timestep, cfg; t_start=t_start, t_end=state.timesum
     )
+
+    on_schedule =
+        (cfg.output.telemetrystep > 0 && timestep % cfg.output.telemetrystep == 0) ||
+        timestep == n_steps_val
+    need_telemetry = telemetry_io !== nothing && on_schedule
+    need_body =
+        cfg.output.body_diagnostics &&
+        (on_schedule || _is_last_step(timestep, state.timesum, cfg))
 
     core_diag_active =
         cfg.coreformation.percolation_active ||
         cfg.coreformation.settling_active ||
         cfg.metal_partition.active
     if (core_diag_active && state.markers.Xfe_bulk !== nothing) &&
-        (need_telemetry || should_save_snapshot || cfg.hydrothermal.active)
+        (need_telemetry || need_body || should_save_snapshot || cfg.hydrothermal.active)
         core_budgets = compute_core_volatile_budgets(
             state.markers.xm,
             state.markers.ym,
@@ -266,6 +882,7 @@ function advance_step_diagnostics!(
             length(state.markers);
             coords=coords,
             w3d_m=state.markers.w3d_m,
+            phi_dry=dry_porosity(state.markers),
             xcenter=state.accumulators.xcenter,
             ycenter=state.accumulators.ycenter,
             rplanet=state.accumulators.rplanet,
@@ -320,6 +937,8 @@ function advance_step_diagnostics!(
         )
     end
 
+    need_body && write_body_diagnostics(state, coords, cfg, output_path)
+
     if should_save_snapshot
         if cfg.phase_tracking.active &&
             cfg.phase_tracking.track_regional_modes &&
@@ -336,6 +955,7 @@ function advance_step_diagnostics!(
                 length(state.markers);
                 coords=coords,
                 w3d_m=state.markers.w3d_m,
+                phi_dry=dry_porosity(state.markers),
                 cfg=cfg.phase_tracking,
                 xcenter=state.accumulators.xcenter,
                 ycenter=state.accumulators.ycenter,

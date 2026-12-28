@@ -383,6 +383,10 @@ Base.@kwdef struct OutputConfig
     save_final::Bool = true
     track_water_rock_ratio::Bool = false
     transfer_log_mode::Symbol = :summary
+    body_diagnostics::Bool = false
+    profile_shells::Int = 20
+    track_hydration_temperature::Bool = false
+    snapshot_times::Vector{Float64} = Float64[]
 end
 
 """
@@ -1924,6 +1928,60 @@ function _validate_spherical_flow(cfg::SimulationConfig)
 end
 
 """
+Check that `output.telemetry_file` is a file name that no other table uses.
+
+$(SIGNATURES)
+
+# Arguments
+- `name`: value of `output.telemetry_file`
+
+# Returns
+- `nothing`
+
+# Throws
+- `ArgumentError`: if the name is empty, or `body.csv` or `profile.csv` in any folder and with
+  letters of any case; `output.body_diagnostics` writes these 2 files
+"""
+function _validate_telemetry_file(name::AbstractString)::Nothing
+    isempty(name) && throw(ArgumentError("output.telemetry_file cannot be empty"))
+    lowercase(basename(name)) in ("body.csv", "profile.csv") && throw(
+        ArgumentError(
+            "output.telemetry_file = \"$name\" is the name of a table of " *
+            "output.body_diagnostics; use another name, for example \"telemetry.csv\"",
+        ),
+    )
+    return nothing
+end
+
+"""
+Refuse snapshot times that no run can reach or that the output mode does not write.
+
+$(SIGNATURES)
+
+# Arguments
+- `out`: output configuration
+
+# Returns
+- `nothing`
+
+# Throws
+- `DomainError`: if a time is not finite and positive
+- `ArgumentError`: if times are set with `output.mode = :telemetry`, which writes no
+  snapshots at given times
+"""
+function _validate_snapshot_times(out)
+    for t in out.snapshot_times
+        (isfinite(t) && t > 0.0) || throw(
+            DomainError(t, "output.snapshot_times must be finite and positive times [yr]"),
+        )
+    end
+    isempty(out.snapshot_times) ||
+        out.mode in (:snapshots, :both) ||
+        throw(ArgumentError("output.snapshot_times needs output.mode :snapshots or :both"))
+    return nothing
+end
+
+"""
 Check `thermodynamics.surface_temperature` and the options that it excludes.
 
 $(SIGNATURES)
@@ -2104,8 +2162,9 @@ function validate_config(cfg::SimulationConfig)
         ),
     )
     _validate_transfer_log_mode(cfg.output.transfer_log_mode)
-    !isempty(cfg.output.telemetry_file) ||
-        throw(ArgumentError("output.telemetry_file cannot be empty"))
+    @check_ge cfg.output.profile_shells 1
+    _validate_snapshot_times(cfg.output)
+    _validate_telemetry_file(cfg.output.telemetry_file)
     if !isempty(cfg.output.restart_from)
         isfile(cfg.output.restart_from) || throw(
             ArgumentError(
@@ -3595,6 +3654,8 @@ function _dict_to_struct(::Type{T}, d::Dict{String,Any}, defaults::T) where {T}
                 kwargs[fname] = Symbol(val)
             elseif ftype === Vector{Symbol} && val isa AbstractVector
                 kwargs[fname] = [Symbol(x) for x in val]
+            elseif ftype === Vector{Float64} && val isa AbstractVector
+                kwargs[fname] = Float64[x for x in val]
             elseif ftype <: AbstractDict && val isa AbstractDict
                 K = keytype(ftype)
                 V = valtype(ftype)

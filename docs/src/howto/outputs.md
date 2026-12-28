@@ -122,7 +122,7 @@ When resuming, the solver reloads all grid fields and marker positions directly 
 ## Water Budget in the Telemetry File
 
 With `output.mode = "telemetry"` or `"both"` the run writes `telemetry.csv`, with one row of diagnostics for every `output.telemetrystep` time steps and one for step `time.n_steps`.
-A run that reaches `time.endtime` first has no extra row for its last step.
+A run that reaches `time.endtime` first has no extra row in this file for its last step; `body.csv` and `profile.csv` have one.
 Five of its columns describe the water of the rock; [Governing Equations](../explanations/governing_equations.md#Pore-Water-of-the-Rock-Markers-and-the-Water-Budget) explains the budget.
 All masses are sums since the start of the run, in kg.
 With planar flow (`geometry.spherical_flow = false`) the last 2 columns are in kg per metre of depth.
@@ -140,6 +140,100 @@ The error contains the last 2 columns, so it shows the complete numerical loss o
 An error of $10^{-3}$ means that the run gained 0.1 % of its water.
 A run that restarts from a checkpoint without a water budget starts the budget at the restart.
 A run that restarts into an older telemetry file adds the missing columns, leaves them empty in the old rows, and renames the old column `M_vent_H2O` to `M_vent_H2O_dissolved`.
+
+---
+
+## Body Sums and Radial Profiles
+
+Two small tables follow the body through time, so a long run needs few snapshots.
+Set `output.body_diagnostics = true` to write them:
+
+```toml
+[output]
+body_diagnostics = true             # body.csv and profile.csv
+profile_shells = 20                 # radial shells in profile.csv
+track_hydration_temperature = true  # temperature at which bound water forms
+snapshot_times = [3.0e6, 5.0e6]     # extra snapshots at these times [yr]
+```
+
+The snapshot times count from the formation of CAIs, as `time.start_time` does, and not from the start of the run.
+A time up to `time.start_time` (2.25 Myr by default) gives no snapshot.
+With at least one later time, the run also saves its last state.
+With `solver.stokes_skip_active = true`, each snapshot step solves the Stokes-Darcy system in full, so extra snapshot times change which steps reuse the last solution, and with it the velocities and pressures of the run within the tolerances `stokes_skip_*` of `[solver]`.
+
+Both files get rows every `output.telemetrystep` steps and for the last step of the run, in every `output.mode`.
+The last step is step `time.n_steps`, or the first step that ends after `time.endtime`.
+`output.telemetry_file` must have another name than these 2 files.
+`NaN` marks a quantity that the run does not follow, for example the carbon in the metal without `metal_partition.active`.
+A new run in the same folder replaces the files.
+A restart adds its rows at the end, so steps after the checkpoint can appear twice; use the later row.
+
+`body.csv` has one row per step.
+The last part of each name gives the unit.
+With planar flow (`geometry.spherical_flow = false`), the masses of rock and water and the water flows are per metre of depth.
+With a planar heat equation (`geometry.spherical_metric = false`), the heats are per metre of depth.
+The masses of H, C, N and S always count the whole sphere.
+
+| Columns | Meaning |
+|---|---|
+| `step`, `time_yr`, `dt_yr`, `rplanet_m` | Step, time, length of the step and radius of the body |
+| `T_mean_rock_K`, `T_max_rock_K`, `phi` | Mean and highest temperature of the solids, silicate and metal, and porosity of the body (the dry porosity with `porosity.model = "henke2012"`) |
+| `melt` | Melt fraction of the silicate at the temperature of the row, with `melting.active`; times `M_rock_kg` it gives the mass of the melt. With `magma_transport.active` and `magma_transport.track_depletion`, melt that left the rock does not count, and melt that came in does, also in rock below its solidus. The metal and the air around the body do not count |
+| `M_rock_kg`, `M_bound_water_kg`, `M_pore_water_kg`, `M_liquid_water_kg` | Dry silicate without metal, water in minerals, water or ice in the pores, and its liquid part |
+| `M_boiling_water_kg` | Liquid pore water that is hotter than the boiling temperature at its pore pressure |
+| `M_vented_water_kg`, `water_budget_error` | Pore water that the vents removed, and the error of the water budget |
+| `decay_heat_W`, `reaction_heat_W` | Radioactive heat, and heat of hydration and of the breakdown of organic matter that the temperature equation receives; dehydration gives a negative value. With `thermodynamics.surface_temperature = "fixed"` the nodes that the model holds at the disk temperature do not count |
+| `conduction_surface_W`, `flow_heat_surface_W`, `water_flow_surface_kg_s` | Conducted heat, heat carried by pore water, and pore water that leave through the surface |
+| `conduction_half_radius_W`, `flow_heat_half_radius_W`, `water_flow_half_radius_kg_s` | The same three flows through a sphere of half the radius |
+| `water_rock_length_m` | Mean water to rock length of the markers, with `track_water_rock_ratio` |
+| `T_peak_mean_K`, `T_formed_mean_K`, `formed_cold` | Mean of the highest temperatures of the markers, mean temperature at which bound water formed, and the share that formed below 323.15 K, with `track_hydration_temperature` |
+| `H_rock_kg` to `S_vented_kg` | Mass of H, C, N and S in the rock, the metal, the core, the gas and in space, and the mass that the vents removed from the rock. `C_rock_kg` includes graphite, also the graphite that the breakdown of organic matter leaves with `redox.pyrolysis_redox = false`, and with `redox.active` CO, CO2 and CH4. `C_gas_kg` includes the graphite that the gas left on the surface. The rock columns need `volatiles.active`; with only `redox.active` they count the carbon species of the redox module and the H of CH4, and N and S are `NaN`. The vented masses need `volatiles.active` or `redox.active`, and `venting.active`, `retention.active` and `retention.venting_drainage_active` |
+
+`T_mean_rock_K`, `water_rock_length_m`, `T_peak_mean_K`, `T_formed_mean_K` and `formed_cold` are means over the markers with one weight.
+This weight is the volume of the solids, silicate and metal, before they take up water.
+`T_mean_K` in `profile.csv` has the same weight.
+So `T_peak_mean_K` is never below `T_mean_rock_K`.
+
+The model has no steam: water above its boiling temperature keeps the properties of liquid water.
+`M_boiling_water_kg` shows how much water this limit affects.
+The pore pressure counts here, and it falls when hydration removes water from closed pores.
+So water can count as boiling at a low temperature.
+
+A checkpoint keeps the temperature history of the hydration.
+A restart that switches on `track_hydration_temperature` needs `--force-restart-config` and starts the history at the restart, with a warning.
+The peak includes the temperature at the start of the run, at accretion for new rock, or at restart for a new history.
+A marker that fills an empty cell inherits the temperature history of the marker it copies.
+When the history starts at a restart, `T_formed_mean_K` and `formed_cold` count only water that forms after the restart.
+With the option on, a checkpoint with only a part of the history arrays raises a `CheckpointError`.
+
+`T_formed_mean_K` and `formed_cold` count the bound water that formed during the run, also the part that dehydration released later.
+They do not count the bound water at the start.
+
+The metal columns count all metal of the body, and the core columns count the part of it that is in the core.
+Do not add them.
+`H_rock_kg` counts the hydrogen dissolved in the rock and its melt, and with `redox.active` the hydrogen of CH4.
+It does not count bound water and pore water, which have columns of their own.
+The vented elements are already part of the gas and of space when `atmosphere.active` or `escape.active` is on, so do not add them.
+`H_vented_kg` counts only hydrogen that `H_rock_kg` counted before, but `H_gas_kg` and `H_space_kg` also hold that of the vented pore water.
+
+The sum of an element over rock, metal, gas and space is not exactly constant, for 2 reasons.
+The model fills an empty cell with copies of the markers around it.
+`M_rock_kg` shares the rock out again and stays the same, but the concentrations of the copies count with the full marker volume, so `C_rock_kg` rises.
+In a run in which `coreformation.percolation_active`, `coreformation.settling_active`, `metal_partition.active` and `thermodynamics.hr_fe` are all off, the vents pass on only the part $1 - \phi$ of the carbon that they take from a marker with porosity $\phi$, while `C_rock_kg` loses all of it.
+The same holds for H, N and S.
+Each of these 4 switches makes the markers carry a volume of metal, `thermodynamics.hr_fe` because the heat of $^{60}$Fe comes from the metal.
+Then the vents pass on all that `C_rock_kg` loses, also from a marker with 0 % metal.
+Both statements need the same density for the mantle and the crust (the first 2 values of `materials.rhosolidm`).
+`redox.active` alone does not change this.
+
+`profile.csv` has one row per shell and step, from the centre outward.
+Its columns are `step`, `time_yr`, the outer radius `r_m`, the mean and highest temperature `T_mean_K` and `T_max_K`, the porosity `phi`, the hydrated fraction `X_bound`, the share of the pore water that is `liquid` and the share that is `boiling`, the volume fraction of `metal`, and the melt fraction of the silicate `melt`.
+The metal column gives the volume of metal divided by the volume of the rock markers, including their pores.
+For dry pores, the metal fraction on each marker refers to the solids alone.
+For water-filled pores, it refers to the full marker volume.
+Rock outside the planet radius counts in the last shell.
+The metal columns of `body.csv` leave out metal outside the planet radius.
+In the case `esc_r150` of the [volatile validation](../validation/volatile_transport.md), a body of 150 km radius, no rock is outside the planet radius at the end, so the columns miss nothing there.
 
 ---
 
@@ -174,7 +268,7 @@ When you resume from a checkpoint:
 - Grid settings (`Nx`, `Ny`, `xsize`, `ysize`) and `[geometry]` settings must match the checkpoint, also with `--force-restart-config`, or the solver raises a `CheckpointError`.
   `geometry.spherical_flow` takes the value of `geometry.spherical_metric` when the file does not set it; if the checkpoint has `spherical_metric = true` and `spherical_flow = false`, set `geometry.spherical_flow = false` in the restart file.
 - Configuration comparison verifies configuration compatibility:
-  - Differences in `[output]` settings, time progression settings (`time.n_steps`, `time.endtime`, `time.start_step`), `solver.seed` and the plastic loop acceleration settings (`solver.anderson_depth`, `solver.plastic_stall_passes`) are permitted.
+  - Differences in `[output]` settings (except `track_hydration_temperature` and `track_water_rock_ratio`), time progression settings (`time.n_steps`, `time.endtime`, `time.start_step`), `solver.seed` and the plastic loop acceleration settings (`solver.anderson_depth`, `solver.plastic_stall_passes`) are permitted.
   - Restarting a checkpoint with `output.transfer_log_mode = :summary` compacts loaded transfer records per `(step, channel, element)`, and restarting with `:none` clears them.
   - Differences in other physics or solver fields raise a typed `CheckpointError` unless `--force-restart-config` is provided.
   - A different `porosity.model` raises a `CheckpointError` also with `--force-restart-config`, because the dry porosity marker arrays of `henke2012` cannot be added or dropped on restart.

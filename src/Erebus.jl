@@ -36,6 +36,7 @@ export snapshot_step_start_inventories!, update_step_start_pressures!, update_py
 export solve_stokes_darcy!, solve_thermal_energy!, solve_thermomechanical_iterations!
 export diffuse_and_update_markers!, telescope_domain!, advance_step_diagnostics!
 export porous_shell_depth
+export body_diagnostics, radial_profile, sphere_heat_flow, water_boiling_temperature
 export StepSnapshot,
     snapshot_step_state, snapshot_step_state!, restore_step_state!, copy_grid_arrays!
 export SimulationWorkspaces, reset_workspaces_for_grid!
@@ -470,6 +471,7 @@ export Config,
     PorosityGroup,
     HydrothermalGroup,
     WaterRockGroup,
+    HydrationHistoryGroup,
     water_rock_flux_length,
     init_marker_arrays,
     push_marker!,
@@ -1034,6 +1036,7 @@ module Particles
         define_markers!,
         chondritic_phi_fe,
         WaterRockGroup,
+        HydrationHistoryGroup,
         water_rock_flux_length,
         compute_marker_properties!,
         update_marker_viscosity!,
@@ -1102,6 +1105,7 @@ module Particles
         PorosityGroup,
         HydrothermalGroup,
         WaterRockGroup,
+        HydrationHistoryGroup,
         water_rock_flux_length,
         init_marker_arrays,
         push_marker!,

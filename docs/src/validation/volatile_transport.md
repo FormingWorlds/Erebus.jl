@@ -307,7 +307,7 @@ That a simulation passes `volatiles.graphite_saturation` and the laws `water_law
 <!-- VALIDATION_RECORD_START: volatile_transport -->
 ```
 
-**Validation record**: `benchmarks/records/volatile_transport.toml` (Source commit `8a200c5c`, config SHA-256 `d5df5b764d75`)
+**Validation record**: `benchmarks/records/volatile_transport.toml` (Source commit `8a200c5c`, config SHA-256 `41d536f0a4ce`)
 
 | Case | Metric | Grid `Nx` | Measured | Reference | Tolerance | Units | Status |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -338,7 +338,7 @@ That a simulation passes `volatiles.graphite_saturation` and the laws `water_law
 <!-- VALIDATION_RECORD_START: volatile_transport_suite -->
 ```
 
-**Validation record**: `benchmarks/records/volatile_transport_suite.toml` (Source commit `8a200c5c`, config SHA-256 `bdc11faa5dc9`)
+**Validation record**: `benchmarks/records/volatile_transport_suite.toml` (Source commit `8a200c5c`, config SHA-256 `f5ea7fd75aaa`)
 
 | Case | Metric | Grid `Nx` | Measured | Reference | Tolerance | Units | Status |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |

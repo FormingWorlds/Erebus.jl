@@ -999,7 +999,7 @@ end
     _reset_accreted_transport_history!(markers::MarkerArrays, m::Int)
 
 Zero optional hydrothermal relaxation memory and cumulative water-rock flux length on
-newly accreted marker `m`.
+newly accreted marker `m`. Start the temperature history at the accretion temperature.
 
 # Arguments
 - `markers`: Marker container (`MarkerArrays`), mutated in place.
@@ -1014,6 +1014,9 @@ function _reset_accreted_transport_history!(markers::MarkerArrays, m::Int)
     end
     if haskey(markers.groups, :water_rock)
         @inbounds markers.groups.water_rock.WR_flux_m[m] = 0.0
+    end
+    if haskey(markers.groups, :hydration_history)
+        _start_hydration_history!(markers.groups.hydration_history, markers.core, m)
     end
     return nothing
 end

@@ -103,7 +103,6 @@ function vent_and_degas!(
     T_first = timestep == 1 ? _first_ice_temperatures(state, coords, cfg) : nothing
 
     # Advance thermal state and pore water
-    XWsolidm0 .= XWsolidm
     phim .= phinewm
     if (
             cfg.coreformation.percolation_active ||
@@ -176,6 +175,9 @@ function vent_and_degas!(
         T_first=T_first,
     )
     append!(transfer_log, marker_results.records)
+    # The history reads the temperature at the end of the step, as the reaction does
+    record_hydration_history!(markers)
+    XWsolidm0 .= XWsolidm
     pore_water && _count_moved_water!(acc, markers.core, pore_loss, marker_results.V_cutoff)
     if haskey(markers.groups, :porosity)
         pg = markers.groups.porosity
