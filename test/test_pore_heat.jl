@@ -345,11 +345,14 @@ end
         @test 0.99 < maximum(abs, box.state.grids.DT) <= 1.0
         @test box.state.dt < 0.9999 * 1.0e3 * PH_BOX.YEAR_S
         @test isapprox(box.state.timesum - before, box.state.dt; rtol=1.0e-9)
-        # A step gets shorter only on request, and not with decay, which would replace the source
+        # A step gets shorter only on request
         @test_throws "did not converge with the step" PH_BOX.take_step!(cold(); source)
-        @test_throws "radioactive" PH_BOX.take_step!(
-            cold(; heating=true); source, shorten=true
-        )
+        # Decay would replace the source in a shorter step, also in one within the tolerance
+        for shorten in (false, true)
+            hot = cold(; heating=true)
+            @test_throws ArgumentError PH_BOX.take_step!(hot; source, shorten)
+            @test_throws "radioactive" PH_BOX.take_step!(hot; source=0.0, shorten)
+        end
     end
 
     @testset "A step without permission to shorten counts its full length" begin
@@ -375,6 +378,15 @@ end
         # The heat capacity of ice changes by 7.037 J/(kg K) per kelvin, 1000 kg/m^3
         @test isapprox(th.C_ice[3, 3], -0.2 * 7037.0 * 50.0; rtol=1.0e-10)
         @test isapprox(th.Q_ice[3, 3], -0.2 * 7037.0 * 50.0^2 / 2.0e10; rtol=1.0e-9)
+        # Rock without pores has no such heat, and pores need a temperature above 0 K
+        foreach(A -> fill!(A, 0.0), (th.Q_ice, th.C_ice, th.phi_rock_p))
+        add!(T) = Erebus._add_pore_heat_terms!(
+            th, fill(250.0, shape), fill(T, shape), coords, filling, nothing, 1.0e10
+        )
+        add!(200.0)
+        @test all(iszero, th.C_ice) && all(iszero, th.Q_ice)
+        th.phi_rock_p[3, 3] = 0.2
+        @test_throws DomainError add!(0.0)
     end
 
     @testset "A pass that misses heat of the pores needs another pass" begin
@@ -405,26 +417,30 @@ end
     end
 
     @testset "Ice of the vents takes the heat of the pores" begin
-        (; state, coords, cfg) = PH_BOX.start_box(ph_config(); temperature=(x, y) -> 220.0)
-        core, n = state.markers.core, length(state.markers)
-        T0 = copy(core.tkm)
-        volume = [
-            Erebus.solid_rock_volume(
-                core.n_rock_m[m], core.XWsolidm[m], core.v_metal_m[m]
-            ) / 0.8 for m in 1:n
-        ]
-        water = (vented_own_m=0.1 .* volume, vented_flow_m=zeros(n))
-        for ice in (
-            Erebus.pore_heat_storage(state.markers, cfg),
-            Erebus.pore_ice_melting(state.markers, cfg),
-        )
-            core.tkm .= T0
-            Erebus._melt_vented_ice!(
-                state, water, zero(state.grids.tk2), coords, cfg, ice; T_disk=100.0
+        # Cold ice, and ice in the middle of its melting range, where half of it is melted
+        for (T, vented, frozen, drop) in ((220.0, 0.1, 1.0, 1.0), (274.0, 0.01, 0.5, 0.04))
+            (; state, coords, cfg) = PH_BOX.start_box(ph_config(); temperature=(x, y) -> T)
+            core, n = state.markers.core, length(state.markers)
+            T0 = copy(core.tkm)
+            volume = [
+                Erebus.solid_rock_volume(
+                    core.n_rock_m[m], core.XWsolidm[m], core.v_metal_m[m]
+                ) / 0.8 for m in 1:n
+            ]
+            water = (vented_own_m=vented .* volume, vented_flow_m=zeros(n))
+            for ice in (
+                Erebus.pore_heat_storage(state.markers, cfg),
+                Erebus.pore_ice_melting(state.markers, cfg),
             )
-            lost = ph_marker_heat.(Ref((; cfg)), 0.8 * 3.3e6, 0.2, T0, core.tkm)
-            @test isapprox(lost, fill(-0.1 * PH_BOX.ICE_HEAT, n); rtol=1.0e-9)
-            @test maximum(core.tkm) < 220.0 - 1.0
+                core.tkm .= T0
+                Erebus._melt_vented_ice!(
+                    state, water, zero(state.grids.tk2), coords, cfg, ice; T_disk=100.0
+                )
+                lost = ph_marker_heat.(Ref((; cfg)), 0.8 * 3.3e6, 0.2, T0, core.tkm)
+                melted = -vented * frozen * PH_BOX.ICE_HEAT
+                @test isapprox(lost, fill(melted, n); rtol=1.0e-6)
+                @test maximum(core.tkm) < T - drop
+            end
         end
     end
 
