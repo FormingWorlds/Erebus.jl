@@ -301,8 +301,9 @@ $(SIGNATURES)
 
 # Returns
 - `NamedTuple`: water `XH2Om` [wt%], `XCm`, `XNm`, `XSm` [ppm], graphite `X_graphite_m` [-], the
-  organic matter `X_refr_C_m`, `X_refr_N_m`, `X_refr_H_m` [-], and the carbon species of the redox
-  state `nC_graphite_m`, `nCO_m`, `nCO2_m`, `nCH4_m` [mol/kg]; `nothing` for a group not in use
+  organic matter `X_refr_C_m`, `X_refr_N_m`, `X_refr_H_m`, `X_refr_S_m`, `X_refr_P_m` [-], and the
+  carbon species of the redox state `nC_graphite_m`, `nCO_m`, `nCO2_m`, `nCH4_m` [mol/kg];
+  `nothing` for a group not in use
 """
 function silicate_amounts(m::MarkerArrays)
     volatiles, organic = get.(Ref(m.groups), (:volatiles, :hcnspo), nothing)
@@ -316,6 +317,8 @@ function silicate_amounts(m::MarkerArrays)
         X_refr_C_m=of(organic, :X_refr_C_m),
         X_refr_N_m=of(organic, :X_refr_N_m),
         X_refr_H_m=of(organic, :X_refr_H_m),
+        X_refr_S_m=of(organic, :X_refr_S_m),
+        X_refr_P_m=of(organic, :X_refr_P_m),
         _carbon_species(get(m.groups, :redox, nothing))...,
     )
 end

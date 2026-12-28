@@ -10,6 +10,8 @@ const RHO_FES_SOLID = 4830.0
 const FE_FES_LIQUIDUS = (1808.9, -1412.0, 4610.8, -6349.1, 2370.4)
 const T_MELT_FES = 1463.0
 const T_EUTECTIC_FE_FES = 1263.0
+# Coefficients of the slope of that polynomial [K]
+const FE_FES_LIQUIDUS_SLOPE = ntuple(i -> i * FE_FES_LIQUIDUS[i + 1], 4)
 
 # Share of sulfur in the mass of FeS [-]
 const W_S_FES = M_S / M_FeS
@@ -34,13 +36,12 @@ is nearly flat near a share of 0.3, where a free Newton step leaves the interval
 - `Float64`: moles of FeS over the moles of FeS and free iron [-]
 """
 function _liquidus_fes_share(T::Float64)::Float64
-    slope = (-1412.0, 2 * 4610.8, -3 * 6349.1, 4 * 2370.4)
     low, high = 0.0, 0.9
     x = 0.45
     for _ in 1:60
         excess = evalpoly(x, FE_FES_LIQUIDUS) - T
         excess > 0.0 ? (low = x) : (high = x)
-        x_new = x - excess / evalpoly(x, slope)
+        x_new = x - excess / evalpoly(x, FE_FES_LIQUIDUS_SLOPE)
         low < x_new < high || (x_new = 0.5 * (low + high))
         abs(x_new - x) <= 1.0e-15 && return x_new
         x = x_new
@@ -128,7 +129,7 @@ The lever rule between iron and the liquidus, or between FeS and the liquidus.
         x = _liquidus_fes_share(T)
         w_liquidus = _sulfur_mass_share(x)
         w_liquidus <= w_S && return (; F=1.0, dF_dT=0.0, w_S)
-        dx_dT = 1.0 / evalpoly(x, (-1412.0, 2 * 4610.8, -3 * 6349.1, 4 * 2370.4))
+        dx_dT = 1.0 / evalpoly(x, FE_FES_LIQUIDUS_SLOPE)
         dw_dT = M_S * M_Fe / (M_Fe + x * M_S)^2 * dx_dT
         return (; F=w_S / w_liquidus, dF_dT=(-w_S * dw_dT / w_liquidus^2), w_S=w_liquidus)
     end
@@ -186,7 +187,7 @@ function iron_sulfide_melt(T::Real, w_S::Real; dT_metal::Real=50.0)
 
     # Distance to the end member, its melting point, and sulfur per kelvin on its liquidus
     distance, T_member, dw_dT = if w <= W_S_EUTECTIC
-        (w, FE_FES_LIQUIDUS[1], M_S / (M_Fe * 1412.0))
+        (w, FE_FES_LIQUIDUS[1], -M_S / (M_Fe * FE_FES_LIQUIDUS_SLOPE[1]))
     else
         (W_S_FES - w, T_MELT_FES, DW_S_DT_FES_SIDE)
     end

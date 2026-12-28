@@ -802,6 +802,8 @@ $(SIGNATURES)
 - `XNm`: Optional marker silicate nitrogen concentration array [ppmw].
 - `XSm`: Optional marker silicate sulfur concentration array [ppmw].
 - `X_graphite_m`: Optional marker solid graphite mass fraction array.
+- `X_refr_S_m`, `X_refr_P_m`: Optional marker organic sulfur and phosphorus arrays, which keep
+  their mass when iron joins or leaves the metal.
 
 # Returns
 - Named tuple `(; total_dC_gas, total_dN_gas, total_dH_gas, total_dC_graphite, total_dH_pyro)`
@@ -841,6 +843,8 @@ function update_marker_pyrolysis!(
     XNm::Union{Nothing,AbstractVector{Float64}}=nothing,
     XSm::Union{Nothing,AbstractVector{Float64}}=nothing,
     X_graphite_m::Union{Nothing,AbstractVector{Float64}}=nothing,
+    X_refr_S_m::Union{Nothing,AbstractVector{Float64}}=nothing,
+    X_refr_P_m::Union{Nothing,AbstractVector{Float64}}=nothing,
     gas_m::Union{Nothing,AbstractVector{Float64}}=nothing,
 )
     marknum = length(tkm)
@@ -878,6 +882,8 @@ function update_marker_pyrolysis!(
         X_refr_C_m,
         X_refr_N_m,
         X_refr_H_m,
+        X_refr_S_m,
+        X_refr_P_m,
         _carbon_species(redox_props)...,
     )
     has_volatiles = any(!isnothing, (XH2Om, XCm, XNm, XSm, X_graphite_m))

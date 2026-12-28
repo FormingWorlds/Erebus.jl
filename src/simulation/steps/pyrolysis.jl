@@ -44,6 +44,8 @@ function update_pyrolysis!(
         XNm=(vols !== nothing ? vols.XNm : nothing),
         XSm=(vols !== nothing ? vols.XSm : nothing),
         X_graphite_m=(vols !== nothing ? vols.X_graphite_m : nothing),
+        hcnspo_props.X_refr_S_m,
+        hcnspo_props.X_refr_P_m,
         gas_m=gas_m,
     )
     copyto!(cfg.reaction.active ? core.phim : core.phinewm, phim_target)
