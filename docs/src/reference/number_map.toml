@@ -3416,6 +3416,16 @@ number = "1313"
 test_name = "test_rock_mix_core.jl"
 
 [[entry]]
+page = "validation/rock_mix.md"
+number = "0.72"
+test_name = "test_rock_mix_core.jl"
+
+[[entry]]
+page = "validation/rock_mix.md"
+number = "1.0e-12"
+test_name = "test_rock_mix.jl"
+
+[[entry]]
 page = "validation/rock_with_metal.md"
 number = "3780"
 test_name = "test_rock_metal.jl"

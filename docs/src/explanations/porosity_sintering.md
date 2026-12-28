@@ -201,7 +201,9 @@ Metal stays in place while the dry porosity $\phi_d$ is $10^{-3}$ or more ([Neum
 !!! details "Files of runs with metal"
     A checkpoint holds the volume of metal of each marker (`v_metal_m`).
     A file without this field loads only if its rock has no metal; else the load stops with a `CheckpointError`, because the amount of metal is not known.
-    A forced restart that switches metal on for a file without metal gives each marker the share `Xfe_bulk` at the same volume of solid, and the water sums start again.
+    A forced restart can add metal to rock that had none.
+    Each marker takes the metal fraction of the initial rock mix or the volume fraction set by `coreformation.Xfe_bulk`.
+    The solid volume stays the same and the water sums start again.
 
 **Known limit.** `coreformation.k_metal` is a constant, $30\;\text{W/(m}\cdot\text{K)}$ by default.
 [Gail and Trieloff (2018)](../reference/bibliography.md#Porosity,-Cold-Pressing,-and-Sintering) (their Fig. 3) show how the conductivity of iron with $8$ mole percent of nickel changes with temperature, from the tables of [Ho et al. (1978)](../reference/bibliography.md#Porosity,-Cold-Pressing,-and-Sintering).

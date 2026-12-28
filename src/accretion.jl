@@ -630,6 +630,9 @@ end
 """
 Advance planetesimal accretion boundary and convert sticky-air markers inside the new radius.
 
+The array method takes the metal share by volume and uses the alloy melt interval.
+Use the `MarkerArrays` method for a mixture of iron and FeS.
+
 $(SIGNATURES)
 
 # Arguments

@@ -191,12 +191,35 @@ On the dashed line the moving metal would hold the FeS of the whole metal.
 
 **Known limit.**
 Each marker of a cell with flow gets the mean sulfur of the metal of this cell.
-This keeps the iron and the FeS of the cell, but it removes differences between its markers.
+The cell keeps its free iron and FeS, but the differences between its markers disappear.
+
+The silicate on each marker retains its own FeO concentration when metal displaces it.
+If the displaced silicate meets rock with a different FeO concentration, the total iron can change.
+In a test with 7 wt% FeO inside a growing body, a shell with 4 wt% FeO gave a loss of 0.029 % of all iron.
+A shell with 13 wt% FeO gave a gain of 0.052 %.
+Both tests used 3 steps of 100 years after accretion at 2100 m/s, with hydrated rock inside and dry rock outside.
+In a separate test, the inner half of a sphere by radius held 13 wt% FeO and the outer half held 7 wt%.
+On a grid of 33 nodes per side, the sphere lost 0.125 % of its iron in 1.210 million years of core formation.
+This amounts to 0.481 % of its oxidised iron.
+Both tests leave reactions with water off.
+Other bodies can have larger errors.
+
+Bound water moves with the silicate.
+In a test at 2160 m/s, wet and dry rock shared 20 cells when the metal began to flow.
+In the first 100 years, the change in bound water per cell ranged from a loss of 0.131 % to a gain of 4.177 %.
+The total mass of bound water in the body stayed constant to round-off.
+
+The log entry `Metal flow balance` gives the relative changes in all iron, oxidised iron and bound water for each accepted step with flow.
+The changes cover metal flow alone, after accretion and the reaction of the rock with water.
+A reservoir that stays empty gives zero.
+A gain from an empty reservoir gives `missing` because the relative change has no denominator.
 
 !!! details "Test details"
     - Tolerance: `1.0e-9` for the FeS against the metal that moved; `1.0e-12` for the iron, FeS, H, C and N of a body whose markers hold 5 different rocks at 13 temperatures.
     - The test also takes a rock with $1$ % iron and $16$ % FeS, which keeps solid FeS beside its melt.
-    - A run of 3 steps of 1000 years keeps its iron and its FeS to `1.0e-10`, for a sphere and for a disk.
+    - With uniform FeO, 3 steps of 1000 years conserve the free iron and FeS to `1.0e-10` in a sphere and a disk.
+    - The test "The metal flow balance measures a loss of 0.3 percent of all iron" removes iron from the oxides and 3 % of the bound water.
+    - It checks the relative changes against the imposed losses to an absolute tolerance of `1.0e-12`.
     - A run that stops and starts again gives the same markers, bit for bit. This and the next check compare runs of Erebus with each other.
     - With heat of $^{26}$Al and flow for 40 000 years, a run of 20 steps differs from 1 of 10 steps by at most 3 % of the warming and 0.5 % of the change in sulfur, and from 1 of 40 steps by less.
     - Test ids: testsets "The melt takes the sulfur of the melt along", "The body keeps its iron, FeS, H, C and N while the metal flows", "A run keeps its iron and FeS, and the core takes the sulfur" and "Shorter time steps give the same temperature and sulfur" in `test/test_rock_mix.jl`.
@@ -260,7 +283,22 @@ On the grid the edge of the core spreads over 2 to 3 cells of $0.75$ km, so the 
 **Known limit.**
 The result depends on the share of the volume from which on the melt flows, $5$ % by default.
 With $2$ % the 1-D model gives the third rock a core of $7.00$ km and $5.0 \times 10^{15}$ kg, and the rock with $18$ % iron then forms a core as well.
-The mass of the core on the grid is $17$ to $19$ % too low with 65 nodes, and $28$ % with 33 nodes, because the cells at its edge hold metal that is not packed.
+For the rock with 12 wt% iron and 8 wt% FeS, a finer grid gives a core closer in mass to the 1-D result.
+The table compares each mass with the 1-D value at 1.2 million years.
+At 129 nodes, the model saved 2 states on either side of that time.
+
+| Nodes per side | Time after formation (Myr) | Core mass ($10^{15}$ kg) | Deficit (%) |
+|---:|---:|---:|---:|
+| 33 | 1.200 | 1.630 | 27.7 |
+| 65 | 1.200 | 1.859 | 17.5 |
+| 97 | 1.200 | 1.959 | 13.0 |
+| 129 | 1.161 | 2.005 | 11.0 |
+| 129 | 1.201 | 2.012 | 10.7 |
+
+At 129 nodes the core still holds about 11 % less metal than in 1-D.
+Metal spread across the outer edge of the core can fall below the 40 % threshold and count as mantle metal.
+The factor 0.72 in the test at 33 nodes checks that the result repeats at that resolution.
+
 The lower permeability allows longer steps.
 For the third rock, the 1-D model reaches half the final core mass after $635\,000$ years.
 At the default $10^{-9}$ m$^2$, half the mass arrives after $610\,000$ years.
@@ -268,6 +306,7 @@ The final core then has a radius of $5.40$ km and a mass of $2.30 \times 10^{15}
 With the default the 1-D model puts at most $3$ % more metal in the core, and half of it arrives up to $25\,000$ years earlier.
 
 !!! details "Test details"
+    - The command `python3 scripts/export_rock_mix_core_table.py` prints the resolution table from `benchmarks/records/runs/rock_mix_core.csv`.
     - Reference: `solve_metal_mix_sphere` in `benchmarks/validation_metal_mix.jl`. With 200 shells or with steps of 10 000 years in place of 5000 years the radius changes by at most 50 m.
     - Tolerance at 65 nodes, as for the percolation case of [Core Formation](core_formation.md): 1.25 cells for the radius and 40 000 years for the time at which the core has half of its last radius. The runs differ by at most 0.53 cells and 2500 years, as the run script prints.
     - The test runs the third rock with 33 nodes: 0.5 cells for the radius, 0.5 % for the sulfur of the core and 80 000 years for the time at which the core has half of its last mass.

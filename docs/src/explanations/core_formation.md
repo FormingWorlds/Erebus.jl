@@ -40,6 +40,8 @@ Only free iron counts as $\mathrm{Fe}^0$ in the [redox state](redox_partitioning
 The decay heat of $^{60}\mathrm{Fe}$ depends on the iron in each marker, including iron in FeS and in the silicate.
 Accreted rock supplies its own iron, and a reaction that transfers iron between phases leaves the total number of iron atoms unchanged.
 Rock that a growing body takes up holds the same mix, unless [`[accretion]`](../reference/config_schema.md#accretion) gives amounts of its own.
+When metal flows between rocks with different FeO contents, the model can gain or lose iron.
+The [metal flow balance](../validation/rock_mix.md#Melt-that-takes-its-sulfur-along) measures this change.
 
 ### Melting of Iron with FeS
 

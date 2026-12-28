@@ -72,8 +72,8 @@ end
     # A cell has 1500 m. With 2 % as limit of the flow the core has 7.0 km, and not 5.4 km.
     @test abs(last_2d.rcore - ref.rcore) < 750.0
     @test isapprox(last_2d.w_S, last(ref.core_sulfur); atol=0.005)
-    # The cells at the edge hold metal that is not packed, so the core lacks 28 % of the mass of
-    # the 1-D model. A flow limit of 4 % in place of 5 % would give 40 % more mass.
+    # The mass ratio of 0.72 is a regression value for 33 nodes. The deficit decreases
+    # on finer grids. The radius and sulfur tests compare the models directly.
     @test isapprox(last_2d.mass, 0.72 * last(ref.core_mass_hist); rtol=0.05)
     # The time at which the core has half of its last mass
     half(mass) = findfirst(>=(0.5 * last(mass)), mass)
