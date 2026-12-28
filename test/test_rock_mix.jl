@@ -481,26 +481,34 @@ end
     @test !iszero(mix_flow!(s, 1.0e11).result.n_subcycles)
 end
 
-@testset "The balance of the flow keeps metal above the packing limit" begin
-    # The flow left 1 % too much metal: each marker gives the same volume back
-    share = [0.80, 0.30, 0.65]
-    Erebus._conserve_weighted_marker_fraction!(
-        share,
-        nothing,
-        [100.0, 200.0, 300.0],
-        zeros(3),
-        [1, 1, 1],
-        3,
-        1.75 * 0.99,
-        1.75,
-        0.65;
-        xcenter=0.0,
-        ycenter=0.0,
-        rplanet=1000.0,
-        dr_min=1.0,
-        spherical_metric=false,
-        w3d_m=nothing,
-    )
+@testset "The balance of the flow keeps metal of iron and FeS above the packing limit" begin
+    # The flow left 1 % too much metal in 3 markers with the packing limit 0.65
+    function balanced(; keywords...)
+        share = [0.80, 0.30, 0.65]
+        Erebus._conserve_weighted_marker_fraction!(
+            share,
+            nothing,
+            [100.0, 200.0, 300.0],
+            zeros(3),
+            [1, 1, 1],
+            3,
+            1.75 * 0.99,
+            1.75,
+            0.65;
+            xcenter=0.0,
+            ycenter=0.0,
+            rplanet=1000.0,
+            dr_min=1.0,
+            spherical_metric=false,
+            w3d_m=nothing,
+            keywords...,
+        )
+        return share
+    end
+    # Silicate melt and an alloy go down to the limit, and the next marker takes the rest
+    @test isapprox(balanced(), [0.65, 0.30 + (0.15 - 0.0175) / 2, 0.65]; rtol=1.0e-12)
+    # Iron that formed in the rock stays: each marker gives the same volume back
+    share = balanced(; above_packing=true)
     @test isapprox(share, [0.80, 0.30, 0.65] .- 0.0175 / 3.0; rtol=1.0e-12)
     @test isapprox(sum(share), 1.75 * 0.99; rtol=1.0e-12)
 end
