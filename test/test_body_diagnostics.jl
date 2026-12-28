@@ -119,13 +119,38 @@ end
         x, y, tm = [0.0, 0.9], zeros(2), [1, 2]
         fe = [0.5, 0.2]
         geom = (;
-            xcenter=0.0, ycenter=0.0, rplanet=1.0, V_marker=1.0, w3d_m=ones(2), rho_metal=7000.0
+            xcenter=0.0,
+            ycenter=0.0,
+            rplanet=1.0,
+            V_marker=1.0,
+            w3d_m=ones(2),
+            rho_metal=7000.0,
         )
         budget(phi) = Erebus.compute_core_volatile_budgets(
-            x, y, tm, fe, fill(100.0, 2), nothing, nothing, nothing, 2; geom..., phi_dry=phi
+            x,
+            y,
+            tm,
+            fe,
+            fill(100.0, 2),
+            nothing,
+            nothing,
+            nothing,
+            2;
+            geom...,
+            phi_dry=phi,
         )
         modes(phi) = Erebus.compute_regional_mineral_modes(
-            x, y, tm, fill(1200.0, 2), fe, nothing, nothing, nothing, 2; geom..., phi_dry=phi
+            x,
+            y,
+            tm,
+            fill(1200.0, 2),
+            fe,
+            nothing,
+            nothing,
+            nothing,
+            2;
+            geom...,
+            phi_dry=phi,
         )
         for (name, measure) in (("Core budget", budget), ("Mineral masses", modes))
             @testset "$name" begin
