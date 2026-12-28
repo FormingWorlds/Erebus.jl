@@ -1030,20 +1030,18 @@ function balance_ice_enthalpy_of_nodes!(
     WTPSUM::Matrix{Float64},
     CAPACITY::Union{Nothing,Matrix{Float64}}=nothing,
 )::Nothing
-    ice = pore_heat_storage(state.markers, cfg)
-    ice === nothing && return nothing
     surface_is_fixed = cfg.thermodynamics.surface_temperature === :fixed
     fixed = surface_is_fixed ? state.grids.fixed_tk : nothing
-    ice.filling === nothing || return _balance_pore_heat_of_nodes!(
-        state,
-        coords,
-        ice,
-        fixed,
-        MELTED,
-        PORES,
-        something(CAPACITY, zero(PORES)),
-        WTPSUM,
-    )
+    if pore_filling(cfg) !== nothing
+        C = CAPACITY === nothing ? zero(PORES) : CAPACITY
+        heat = pore_heat_storage(state.markers, cfg)
+        return _balance_pore_heat_of_nodes!(
+            state, coords, heat, fixed, MELTED, PORES, C, WTPSUM
+        )
+    end
+    # The default path takes `pore_ice_melting`, which has 1 type and needs no memory
+    ice = pore_ice_melting(state.markers, cfg)
+    ice === nothing && return nothing
     return _balance_melted_ice_of_nodes!(
         state, coords, ice.range, ice.heat, fixed, MELTED, PORES, WTPSUM
     )
