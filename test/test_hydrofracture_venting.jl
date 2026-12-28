@@ -8,6 +8,7 @@ using Erebus.Numerics
 using ExtendableSparse
 using SparseArrays
 using StaticArrays
+include("test_helpers.jl")
 
 @testset "Cold Lid Hydrofracture Venting & Ice Seals" begin
     @testset "compute_ice_sealed_permeability Invariants & Asymptotics" begin
@@ -122,124 +123,56 @@ using StaticArrays
         ycenter = 70_000.0
         P_amb = 10.0
         k_vent = 1.0e-11
-        conductance_factor = 1.0
-        Kcont = 1.0e20
-        n_dof = 6 * Ny1 * Nx1
 
         tk_cold = fill(150.0, Ny1, Nx1) # Sub-freezing surface
         sigma_t_val = 1.0e7
         TEN = fill(sigma_t_val, Ny1, Nx1)
         pr_litho = fill(2.0e6, Ny1, Nx1)
 
-        # Case 1: Hydrofracture-gated mode with sub-tensile pore pressure (Peff > -sigma_t)
-        # Lid is intact: Robin conductance must NOT be added to L or R, S_vent must be zero
-        pf_subtensile = fill(5.0e6, Ny1, Nx1) # Peff = 2 MPa - 5 MPa = -3 MPa > -10 MPa
-        L_gated_closed = ExtendableSparseMatrix{Float64,Int64}(n_dof, n_dof)
-        R_gated_closed = zeros(Float64, n_dof)
-        S_vent_gated_closed = zeros(Float64, Ny1, Nx1)
-
-        apply_venting_surface_boundary!(
-            L_gated_closed,
-            R_gated_closed,
+        surface(; kwargs...) = vent_rows(
             tk_cold,
             coords,
             rplanet,
             xcenter,
             ycenter,
             P_amb;
-            k_vent=k_vent,
-            conductance_factor=conductance_factor,
-            mode=:hydrofracture_gated,
+            k_vent,
             pr=pr_litho,
-            pf=pf_subtensile,
-            TEN=TEN,
-            Kcont=Kcont,
-            S_vent_out=S_vent_gated_closed,
+            TEN,
+            kwargs...,
         )
-        flush!(L_gated_closed)
-        @test iszero(SparseArrays.nnz(L_gated_closed.cscmatrix))
-        @test all(iszero, R_gated_closed)
-        @test all(iszero, S_vent_gated_closed)
+
+        # Case 1: Hydrofracture-gated mode with sub-tensile pore pressure (Peff > -sigma_t)
+        # Lid is intact: the vents add nothing to the water rows and have no outflow
+        pf_subtensile = fill(5.0e6, Ny1, Nx1) # Peff = 2 MPa - 5 MPa = -3 MPa > -10 MPa
+        closed = surface(; pf=pf_subtensile, mode=:hydrofracture_gated)
+        @test iszero(SparseArrays.nnz(closed.L.cscmatrix))
+        @test all(iszero, closed.R)
+        @test all(iszero, closed.S)
 
         # Case 2: Hydrofracture-gated mode with tensile failure (Peff <= -sigma_t)
-        # Lid is breached: Robin conductance must be assembled, S_vent must be positive
+        # Lid is breached: the vents enter the water rows and have an outflow
         pf_breached = fill(20.0e6, Ny1, Nx1) # Peff = 2 MPa - 20 MPa = -18 MPa <= -10 MPa
-        L_gated_open = ExtendableSparseMatrix{Float64,Int64}(n_dof, n_dof)
-        R_gated_open = zeros(Float64, n_dof)
-        S_vent_gated_open = zeros(Float64, Ny1, Nx1)
-
-        apply_venting_surface_boundary!(
-            L_gated_open,
-            R_gated_open,
-            tk_cold,
-            coords,
-            rplanet,
-            xcenter,
-            ycenter,
-            P_amb;
-            k_vent=k_vent,
-            conductance_factor=conductance_factor,
-            mode=:hydrofracture_gated,
-            pr=pr_litho,
-            pf=pf_breached,
-            TEN=TEN,
-            Kcont=Kcont,
-            S_vent_out=S_vent_gated_open,
-        )
-        flush!(L_gated_open)
-        @test SparseArrays.nnz(L_gated_open.cscmatrix) >= 4
-        @test isapprox(sum(R_gated_open), 7.8367e-13; rtol=1e-3)
-        @test isapprox(sum(S_vent_gated_open), 1.5673e-6; rtol=1e-3)
-        @test isapprox(maximum(S_vent_gated_open), 1.3061e-7; rtol=1e-3)
+        breached = surface(; pf=pf_breached, mode=:hydrofracture_gated)
+        @test SparseArrays.nnz(breached.L.cscmatrix) >= 4
+        @test isapprox(sum(breached.R), 7.8367e-13; rtol=1e-3)
+        @test isapprox(sum(breached.S), 1.5673e-6; rtol=1e-3)
+        @test isapprox(maximum(breached.S), 1.3061e-7; rtol=1e-3)
 
         # Case 3: Darcy sink mode with cryogenic ice sealing enabled vs disabled
         # When unbreached, ice sealing must suppress surface venting rate by ~1e-6
-        S_vent_unsealed = zeros(Float64, Ny1, Nx1)
-        apply_venting_surface_boundary!(
-            nothing,
-            nothing,
-            tk_cold,
-            coords,
-            rplanet,
-            xcenter,
-            ycenter,
-            P_amb;
-            k_vent=k_vent,
-            conductance_factor=conductance_factor,
-            mode=:darcy_sink,
-            ice_sealing=false,
-            pr=pr_litho,
+        unsealed = surface(; pf=pf_subtensile, ice_sealing=false)
+        sealed = surface(;
             pf=pf_subtensile,
-            TEN=TEN,
-            S_vent_out=S_vent_unsealed,
-        )
-
-        S_vent_sealed = zeros(Float64, Ny1, Nx1)
-        apply_venting_surface_boundary!(
-            nothing,
-            nothing,
-            tk_cold,
-            coords,
-            rplanet,
-            xcenter,
-            ycenter,
-            P_amb;
-            k_vent=k_vent,
-            conductance_factor=conductance_factor,
-            mode=:darcy_sink,
             ice_sealing=true,
             t_freeze=273.15,
             dt_seal=10.0,
             k_seal_min_ratio=1.0e-6,
-            pr=pr_litho,
-            pf=pf_subtensile,
-            TEN=TEN,
-            S_vent_out=S_vent_sealed,
         )
 
         # Sealed venting must be strictly smaller and scaled by ice sealing permeability ratio
-        max_unsealed = maximum(S_vent_unsealed)
-        max_sealed = maximum(S_vent_sealed)
+        max_unsealed = maximum(unsealed.S)
+        max_sealed = maximum(sealed.S)
         expected_seal_ratio = compute_ice_sealed_permeability(
             1.0, 150.0; T_freeze=273.15, delta_T_seal=10.0, k_min_ratio=1.0e-6
         )
@@ -251,50 +184,10 @@ using StaticArrays
         # Case 4: Darcy sink mode with breached pressure - hydrofracture flag condition
         # When hydrofracture=false (default), Darcy sink retains reference k_vent even if Peff <= -sigma_t
         # When hydrofracture=true, permeability enhances to hydrofracture value
-        S_vent_darcy_plain = zeros(Float64, Ny1, Nx1)
-        apply_venting_surface_boundary!(
-            nothing,
-            nothing,
-            tk_cold,
-            coords,
-            rplanet,
-            xcenter,
-            ycenter,
-            P_amb;
-            k_vent=k_vent,
-            conductance_factor=conductance_factor,
-            mode=:darcy_sink,
-            hydrofracture=false,
-            ice_sealing=false,
-            pr=pr_litho,
-            pf=pf_breached,
-            TEN=TEN,
-            S_vent_out=S_vent_darcy_plain,
-        )
-
-        S_vent_darcy_enhanced = zeros(Float64, Ny1, Nx1)
-        apply_venting_surface_boundary!(
-            nothing,
-            nothing,
-            tk_cold,
-            coords,
-            rplanet,
-            xcenter,
-            ycenter,
-            P_amb;
-            k_vent=k_vent,
-            conductance_factor=conductance_factor,
-            mode=:darcy_sink,
-            hydrofracture=true,
-            ice_sealing=false,
-            pr=pr_litho,
-            pf=pf_breached,
-            TEN=TEN,
-            S_vent_out=S_vent_darcy_enhanced,
-        )
-
-        max_plain = maximum(S_vent_darcy_plain)
-        max_enhanced = maximum(S_vent_darcy_enhanced)
+        plain = surface(; pf=pf_breached, hydrofracture=false)
+        enhanced = surface(; pf=pf_breached, hydrofracture=true)
+        max_plain = maximum(plain.S)
+        max_enhanced = maximum(enhanced.S)
         @test max_plain > 0.0
         @test max_enhanced > max_plain
         @test isapprox(max_enhanced / max_plain, 100.0; rtol=1e-4)
@@ -443,49 +336,24 @@ using StaticArrays
         TEN = fill(1.0e7, Ny + 1, Nx + 1)
         pr = fill(2.0e6, Ny + 1, Nx + 1)
 
-        # Pulse 1: Overpressure breach
-        pf_pulse1 = fill(15.0e6, Ny + 1, Nx + 1) # Peff = 2 - 15 = -13 MPa <= -10 MPa
-        S_vent_pulse1 = zeros(Float64, Ny + 1, Nx + 1)
-        apply_venting_surface_boundary!(
-            nothing,
-            nothing,
+        lid(pf_MPa) = vent_rows(
             tk,
             coords,
             rplanet,
             xcenter,
             ycenter,
             P_amb;
-            k_vent=k_vent,
+            k_vent,
             mode=:hydrofracture_gated,
             ice_sealing=true,
-            pr=pr,
-            pf=pf_pulse1,
-            TEN=TEN,
-            S_vent_out=S_vent_pulse1,
-        )
-        @test maximum(S_vent_pulse1) > 0.0
-
-        # Pulse 2: Resealing after pressure dissipation
-        pf_pulse2 = fill(8.0e6, Ny + 1, Nx + 1) # Peff = 2 - 8 = -6 MPa > -10 MPa
-        S_vent_pulse2 = zeros(Float64, Ny + 1, Nx + 1)
-        apply_venting_surface_boundary!(
-            nothing,
-            nothing,
-            tk,
-            coords,
-            rplanet,
-            xcenter,
-            ycenter,
-            P_amb;
-            k_vent=k_vent,
-            mode=:hydrofracture_gated,
-            ice_sealing=true,
-            pr=pr,
-            pf=pf_pulse2,
-            TEN=TEN,
-            S_vent_out=S_vent_pulse2,
-        )
-        @test all(iszero, S_vent_pulse2)
+            pr,
+            pf=fill(1.0e6 * pf_MPa, Ny + 1, Nx + 1),
+            TEN,
+        ).S
+        # Pulse 1: Overpressure breach, Peff = 2 - 15 = -13 MPa <= -10 MPa
+        @test maximum(lid(15.0)) > 0.0
+        # Pulse 2: Resealing after pressure dissipation, Peff = 2 - 8 = -6 MPa > -10 MPa
+        @test all(iszero, lid(8.0))
     end
 
     @testset "Simulation Loop with Hydrofracture-Controlled & Ice Sealed Venting" begin
@@ -570,15 +438,12 @@ using StaticArrays
         tk_nan = fill(150.0, Ny + 1, Nx + 1)
         tk_nan[3, 3] = NaN
         tk_nan[2, 2] = -50.0
-        S_out = zeros(Float64, Ny + 1, Nx + 1)
         pf_test = [
             1.0e7 + 1.0e5 * (j - 1) - 5.0e4 * (i - 1) for i in 1:(Ny + 1), j in 1:(Nx + 1)
         ]
         phi_test = [0.08 + 0.01 * (j - 1) for i in 1:(Ny + 1), j in 1:(Nx + 1)]
         # Must execute without throwing DomainError and compute finite positive venting fluxes
-        apply_venting_surface_boundary!(
-            nothing,
-            nothing,
+        S_out = vent_rows(
             tk_nan,
             coords,
             35_000.0,
@@ -587,9 +452,8 @@ using StaticArrays
             10.0;
             ice_sealing=true,
             pf=pf_test,
-            PHI=phi_test,
-            S_vent_out=S_out,
-        )
+            free=phi_test .- 1.0e-4,
+        ).S
         @test all(isfinite, S_out)
         @test isapprox(sum(S_out), 5.6580e-15; rtol=1e-3)
         @test isapprox(maximum(S_out), 1.7900e-15; rtol=1e-3)

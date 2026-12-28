@@ -3,6 +3,8 @@ using Random
 using LinearAlgebra
 using Erebus
 
+include("test_helpers.jl")
+
 @testset "Simulation Modular Steps and Snapshots" begin
     @testset "StepSnapshot Round-Trip and In-Place Restoration" begin
         cfg = default_config()
@@ -947,6 +949,7 @@ using Erebus
                 thread_buffers=ws.thread_buffers,
                 interp_arrays=ws.interp_arrays,
             )
+            average_rock_and_air!(state, coords)
             Erebus.solve_gravity!(state, coords, cfg; F_grav=ws.F_grav, RP=ws.RP, SP=ws.SP)
             Erebus.apply_surface_radiation!(state, coords, cfg)
             Erebus.snapshot_step_start_inventories!(ws, state, cfg)

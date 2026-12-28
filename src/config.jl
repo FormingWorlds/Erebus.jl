@@ -2696,6 +2696,11 @@ function validate_config(cfg::SimulationConfig)
     @check_positive_finite cfg.venting.k_vent
     @check_positive_finite cfg.venting.conductance_factor
     @check_positive_finite cfg.venting.L_sublimation
+    cfg.venting.L_sublimation > cfg.thermodynamics.Lᶠ || throw(
+        ArgumentError(
+            "venting.L_sublimation ($(cfg.venting.L_sublimation)) must exceed thermodynamics.Lᶠ ($(cfg.thermodynamics.Lᶠ))",
+        ),
+    )
     @check_positive_finite cfg.venting.t_freeze
     @check_positive_finite cfg.venting.dt_seal
     (0.0 < cfg.venting.k_seal_min_ratio <= 1.0 && isfinite(cfg.venting.k_seal_min_ratio)) ||

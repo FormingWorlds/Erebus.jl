@@ -763,11 +763,11 @@ const KNOWN_FAILURES = (
     ("volatile_transport_suite", "mo_f_core_C_tf0p42", "isapprox", 0.5096, 0.0138, THICK_LID_REASON),
     (
         "volatile_transport_suite",
-        "hyd_centre_t_final_tf1p10",
+        "hyd_f_bound_H2O_tf1p10",
         "isapprox",
-        941.5,
-        6.0,
-        "The water that the hydrated rock releases leaves the centre with the flow. The drier centre gets hotter than in the 1-D model, which keeps this water in place. Rounding errors alone move the temperature between 937.6 and 945.1 K.",
+        0.3132,
+        0.015,
+        "The cold outer shell that keeps its bound water is 4 km thick in the 1-D model, about 2 cells at Nx = 65. On the grid it is about 1 cell thicker, so more water stays bound. The error halves with the cell size: 0.17 at Nx = 33 and 0.08 at Nx = 65.",
     ),
 )
 
@@ -1441,4 +1441,33 @@ function _same_julia_major_minor(
     m === nothing && return false
     return parse(Int, m.captures[1]) == current_ver.major &&
            parse(Int, m.captures[2]) == current_ver.minor
+end
+
+"""
+    set_rock_cells!(core, coords, inside)
+
+Fill the cells of a body that is set on the grid with rock markers, and all others with air.
+
+The vents of the solve sit at the cells that the rock markers fill.
+
+Parameters
+----------
+core : CoreGroup
+    Core marker arrays; `tm` changes.
+coords : GridCoordinates
+    Staggered grid coordinates.
+inside : Function
+    `inside(coords, i, j)` tells whether the cell of the P node `(i, j)` belongs to the body.
+
+Returns
+-------
+Nothing
+"""
+function set_rock_cells!(core, coords, inside)
+    for m in eachindex(core.tm)
+        i = argmin(abs.(coords.yp .- core.ym[m]))
+        j = argmin(abs.(coords.xp .- core.xm[m]))
+        core.tm[m] = inside(coords, i, j) ? 1 : 3
+    end
+    return nothing
 end

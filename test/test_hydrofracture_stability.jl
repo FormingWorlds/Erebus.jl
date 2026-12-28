@@ -4,6 +4,7 @@ using LinearAlgebra
 using SparseArrays
 using StaticArrays
 using JLD2
+include("test_helpers.jl")
 
 @testset "Hydrofracture Stability and Limiters" begin
     @testset "Darcy Resistance Under-Relaxation Recurrence" begin
@@ -937,6 +938,7 @@ using JLD2
                 thread_buffers=ws.thread_buffers,
                 interp_arrays=ws.interp_arrays,
             )
+            average_rock_and_air!(state, coords)
             Erebus.solve_gravity!(state, coords, cfg; F_grav=ws.F_grav, RP=ws.RP, SP=ws.SP)
             Erebus.apply_surface_radiation!(state, coords, cfg)
             Erebus.snapshot_step_start_inventories!(ws, state, cfg)
@@ -1151,7 +1153,7 @@ using JLD2
         coords_v = GridCoordinates(
             cfg_v.grid.Nx, cfg_v.grid.Ny; xsize=cfg_v.grid.xsize, ysize=cfg_v.grid.ysize
         )
-        Erebus._refresh_venting_rate!(s_v, coords_v, cfg_v)
+        set_vent_rates!(s_v, coords_v, cfg_v)
         @test isapprox(S_vent_actual, s_v.grids.S_vent_grid; rtol=1.0e-14, atol=0.0)
         @test 1.0e-13 < maximum(S_vent_actual) < 1.0e-6
 
@@ -1917,6 +1919,7 @@ using JLD2
                 thread_buffers=ws_d.thread_buffers,
                 interp_arrays=ws_d.interp_arrays,
             )
+            average_rock_and_air!(st_d, cd_d)
             Erebus.solve_gravity!(
                 st_d, cd_d, cfg_d; F_grav=ws_d.F_grav, RP=ws_d.RP, SP=ws_d.SP
             )
@@ -2200,6 +2203,12 @@ using JLD2
         @test r_ref99.plastic_converged && !ws_ref99.hf_relax.rescue
         q_ref99 = s_ref99.grids.qyD[4, 5]
         @test 1.0e-8 < abs(q_ref99) < 1.0e-4
+        # Largest error of the flux at a face, relative to the largest flux of the converged solution
+        function flux_error(s)
+            g, r = s.grids, s_ref99.grids
+            peak = max(norm(r.qxD, Inf), norm(r.qyD, Inf))
+            return max(norm(g.qxD .- r.qxD, Inf), norm(g.qyD .- r.qyD, Inf)) / peak
+        end
         for elim99 in (false, true)
             r_99_off, s_99_off, _, _, _ = run_hf_direct(;
                 darcy_elim=elim99,
@@ -2221,8 +2230,25 @@ using JLD2
             @test r_99.n_plastic_passes == r_99_off.n_plastic_passes
             @test isequal(s_99.grids.qyD, s_99_off.grids.qyD)
             @test signbit(s_99.grids.qyD[4, 5]) == signbit(q_ref99)
-            @test abs(s_99.grids.qyD[4, 5] - q_ref99) <= 0.25 * abs(q_ref99)
+            @test flux_error(s_99) <= 0.01
+            # This face carries 1.5 % of the largest flux, so its own error needs a finer tolerance
+            r_fine, s_fine, _, _, _ = run_hf_direct(;
+                darcy_elim=elim99,
+                dt=9.95e4,
+                dp_extra=2.0e6,
+                hf_tol=0.01,
+                max_iter=260,
+                rescue_after=100,
+            )
+            @test r_fine.plastic_converged
+            @test abs(s_fine.grids.qyD[4, 5] - q_ref99) <= 0.1 * abs(q_ref99)
         end
+        # A rescue after 5 passes converges to another state of the crack; the limit refuses its flux
+        r_other, s_other, _, _, _ = run_hf_direct(;
+            dt=9.95e4, dp_extra=2.0e6, hf_tol=0.05, max_iter=260, rescue_after=5
+        )
+        @test r_other.plastic_converged && flux_error(s_other) > 0.3
+        @test abs(s_other.grids.qyD[4, 5]) > 10.0 * abs(q_ref99)
     end
 
     @testset "Coupled HF Checkpoint Restart Equivalence and Thread Determinism" begin
@@ -3274,39 +3300,30 @@ using JLD2
             )
             fill!(st_v.grids.PHI, 0.25)
             st_v.grids.pf .= st_v.grids.pr .+ 2.0e5
-            ws_v.hydromech.pr_presolve .= st_v.grids.pr
-            ws_v.hydromech.pf_presolve .= st_v.grids.pf
+            # Vents of each state, whose rows the Jacobian must hold
+            vents = ws_v.hydromech.vents
+            fill!(vents.pores, 0.1)
+            set_vent_rates!(st_v, cd_v, cfg_v; vents)
+            open = findall(>(0.0), st_v.grids.S_vent_grid)
+            @test length(open) > 5
+            vents.state[open] .= Int8.(mod.(eachindex(open), 3))
             elim_v && check_reduced_and_schur_fd!(
                 st_v, cd_v, cfg_v, ws_v, cb_sv, cb_fv; tol_j=1.0e-5
             )
-            sv_presolve = copy(st_v.grids.S_vent_grid)
-            if !elim_v
-                Erebus._assemble_hm_for_hf_newton!(
+            function newton_system()
+                L = Erebus._assemble_hm_for_hf_newton!(
                     st_v, cd_v, cfg_v, ws_v, cb_sv, cb_fv, nothing
                 )
-                sv_presolve = copy(st_v.grids.S_vent_grid)
+                return copy(L.nzval), copy(ws_v.R)
             end
-            @test any(s -> s > 0.0, sv_presolve)
-            L_v1 = copy(
-                Erebus._assemble_hm_for_hf_newton!(
-                    st_v, cd_v, cfg_v, ws_v, cb_sv, cb_fv, nothing
-                ),
-            )
-            R_v1 = copy(ws_v.R)
+            L_v1, R_v1 = newton_system()
             st_v.grids.pr .= 0.0
             st_v.grids.pf .= 0.0
-            L_v2 = copy(
-                Erebus._assemble_hm_for_hf_newton!(
-                    st_v, cd_v, cfg_v, ws_v, cb_sv, cb_fv, nothing
-                ),
-            )
-            @test isequal(st_v.grids.S_vent_grid, sv_presolve)
-            @test isequal(L_v2.nzval, L_v1.nzval) && isequal(ws_v.R, R_v1)
-            ws_v.hydromech.pf_presolve .= 0.0
-            Erebus._assemble_hm_for_hf_newton!(
-                st_v, cd_v, cfg_v, ws_v, cb_sv, cb_fv, nothing
-            )
-            @test !isequal(st_v.grids.S_vent_grid, sv_presolve)
+            L_v2, R_v2 = newton_system()
+            @test isequal(L_v2, L_v1) && isequal(R_v2, R_v1)
+            fill!(vents.state, Erebus.VENT_CLOSED)
+            L_v3, R_v3 = newton_system()
+            @test !isequal(L_v3, L_v1) && !isequal(R_v3, R_v1)
         end
     end
 
@@ -3371,6 +3388,7 @@ using JLD2
                 thread_buffers=ws.thread_buffers,
                 interp_arrays=ws.interp_arrays,
             )
+            average_rock_and_air!(st, cd)
             Erebus.solve_gravity!(st, cd, cfg; F_grav=ws.F_grav, RP=ws.RP, SP=ws.SP)
             Erebus.apply_surface_radiation!(st, cd, cfg)
             Erebus.snapshot_step_start_inventories!(ws, st, cfg)

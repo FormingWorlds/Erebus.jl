@@ -505,6 +505,7 @@ function run_case(
         state.timestep = 1
         state.accumulators.P_amb = P_AMB
         set_fields!(state, coords; eta_ratio=eta_ratio)
+        set_rock_cells!(state.markers.core, coords, _inside)
         res = with_logger(NullLogger()) do
             return Erebus.solve_stokes_darcy!(
                 state, coords, cfg, ws; titer=1, dt_step_initial=state.dt

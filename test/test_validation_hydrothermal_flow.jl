@@ -245,6 +245,32 @@ const HF_SUITE_RECORD = normpath(
         @test 0.0 <= ch_smoke.water_mass_drift <= 1.0e-5
     end
 
+    @testset "The flow through the surface of the body" begin
+        # A body of 3 x 3 cells; water flows out through its right side and along its top row
+        rock = zeros(7, 7)
+        rock[3:5, 3:5] .= 1.0
+        qx, qy = zeros(7, 7), zeros(7, 7)
+        qx[3:5, 5] .= [1.0, -2.0, 3.0] .* 1.0e-9
+        qx[3, 3:4] .= 1.0e-6
+        @test isapprox(HFV.surface_leak(rock, qx, qy), 6.0e-9 / 12.0; rtol=1.0e-12)
+        qy[2, 4] = -6.0e-9
+        @test isapprox(HFV.surface_leak(rock, qx, qy), 12.0e-9 / 12.0; rtol=1.0e-12)
+        # 1 marker of 16 that crosses a face after the solve does not change the result: the cell
+        # at half of its markers counts neither as rock nor as air
+        rock[4, 5] = 8 / 16
+        at_half = HFV.surface_leak(rock, qx, qy)
+        rock[4, 5] = 7 / 16
+        @test isapprox(HFV.surface_leak(rock, qx, qy), at_half; rtol=1.0e-12)
+        @test isapprox(at_half, 10.0e-9 / 11.0; rtol=1.0e-12)
+        # Without a surface there is no measurement, and also when most of it lies in unclear cells
+        @test isnan(HFV.surface_leak(ones(7, 7), qx, qy))
+        rock[3:5, 5] .= 9 / 16
+        @test isfinite(HFV.surface_leak(rock, qx, qy))
+        rock[5, 3:4] .= 9 / 16
+        rock[3, 4] = 9 / 16
+        @test isnan(HFV.surface_leak(rock, qx, qy))
+    end
+
     @testset "5 defective-operator and configuration discrimination controls" begin
         ctrls = HFV.evaluate_operator_controls(; Nx=33)
 
@@ -315,12 +341,27 @@ const HF_SUITE_RECORD = normpath(
             )
         end
 
-        # Nx = 129 stays conductive at Ra = 45 and cuts supercritical T_core error by > 2x vs Nx = 65
+        # The core temperature at Ra = 250 converges with the square of the cell size. The order
+        # comes from 3 grids alone, without the polar solver: for order p, an error of (32 / n)^p
+        # at n cells gives the ratio of the 2 changes (2.86 for order 2)
+        ratio(p) = (1.0 - (2 / 3)^p) / ((2 / 3)^p - 0.5^p)
+        t33, t49 = map((33, 49)) do n
+            HFV.run_boussinesq_case(; Nx=n, Ra_sph=HFV.RA_SUP_CASE).T_core
+        end
+        t65 = bench.metrics["sup_core_tfinal_nx65"]
+        @test t33 > t49 > t65
+        @test isapprox(ratio(2.0), 20 / 7; rtol=1.0e-12)
+        @test ratio(1.5) <= (t33 - t49) / (t49 - t65) <= ratio(2.5)
+
+        # The polar solver is of first order in its shell width, so its own grid error at 72
+        # shells is twice its change from 72 to 144 shells. The slice at 129 nodes is as close
+        # to it as that error, and it stays conductive at Ra = 45
+        ref_sup = sref["sup_core_tfinal_nx129"]
+        fine = HFV.solve_polar_rayleigh_darcy(; Ra_sph=250.0, Nr=144, Ntheta=288)
+        ref_error = 2.0 * (ref_sup - fine.T_core)
+        @test 3.0 <= ref_error <= 5.0
+        @test abs(smap["sup_core_tfinal_nx129"] - ref_sup) <= ref_error
         @test abs(smap["sub_core_tfinal_nx129"] - sref["sub_core_tfinal_nx129"]) <= 0.5
-        @test abs(smap["sup_core_tfinal_nx129"] - sref["sup_core_tfinal_nx129"]) <
-            0.5 * abs(
-            bench.metrics["sup_core_tfinal_nx65"] - bench.references["sup_core_tfinal_nx65"]
-        )
 
         # Chondritic 26Al permeability sweep across 1e-13 m^2 at Nx = 65 and Nx = 129
         @test smap["sweep_qrms_k1e13_nx65"] > 12.0 * smap["sweep_qrms_k1e14_nx65"]

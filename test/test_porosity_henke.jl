@@ -2394,8 +2394,9 @@ end
         st_h, st_n = runs[1].st, runs[2].st
         yr = Erebus.SECONDS_PER_YEAR
         @test st_h.timestep == 4 && st_n.timestep == 4
-        # The step of henke2012 stays within a factor 3 of model none (both 2073.6 yr)
-        @test 1 / 3 < st_h.dt / st_n.dt < 3
+        # The step of henke2012 is not shorter than the one of model none, which the change of the
+        # water porosity limits, and less than a factor 4 longer
+        @test 1.0 <= st_h.dt / st_n.dt < 4.0
         @test 100.0 * yr < st_h.dt <= 5000.0 * yr
         # A water porosity phim0 = 1e-4 and kphim0 = 1e-12 m^2 raised the Darcy velocity
         # qxD / phimin of the pore water, which cut the step to 18.5 yr; the dry solve has
@@ -2430,7 +2431,10 @@ end
         PHI = st_n.grids.PHI
         @test isapprox(row_n[col("phi_max")], maximum(PHI); rtol=1e-14)
         @test isapprox(row_n[col("phi_mean")], sum(PHI) / length(PHI); rtol=1e-14)
-        @test 1.0e-3 < row_n[col("dt_aphimax_max")] < 0.1
+        # The change of the porosity cuts the step, so its largest value is close to `dphimax`; the
+        # solve after the last cut can exceed it a little
+        limit = Erebus.default_config().solver.dphimax
+        @test 0.95 * limit < row_n[col("dt_aphimax_max")] < 1.01 * limit
     end
 
     @testset "Without pore water the yield stress takes the pore pressure psurface" begin

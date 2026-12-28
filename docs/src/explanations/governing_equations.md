@@ -45,6 +45,8 @@ Liquid pore water percolates relative to the deforming rock framework under Darc
 $$\mathbf{q}_D = -\frac{k_\phi}{\eta_f(T)}\left(\nabla P_f - \rho_f(T)\mathbf{g}\right)$$
 
 Here $\mathbf{q}_D = \phi(\mathbf{v}_f - \mathbf{v}_s)$ is the volumetric Darcy discharge flux in m/s, $k_\phi$ is porous rock permeability in $\text{m}^2$, and $\eta_f(T)$ and $\rho_f(T)$ are temperature-dependent pore-fluid viscosity and density.
+The air around the body has pores that are almost closed, so a face between 2 rock cells (at least half of their markers are rock) takes $\eta_f/k_\phi$ and $\rho_f$ as means over the rock markers around it, without the air markers.
+A face between a rock cell and the air conducts no better than air, and water leaves the body through the vents alone.
 
 Fluid mass continuity balances the divergence of this Darcy flux against viscous pore expulsion, poroelastic fluid storage, water released during serpentine dehydration, and water that the surface vents take:
 
@@ -124,7 +126,7 @@ The telemetry file reports the budget; [Output Inspection](../howto/outputs.md#W
 
 - The first step sets the water at the start, so the check before the reaction begins with the second step.
 - The budget does not check that the melt or the organic matter lost the amount that a source reports.
-- A vent opens or closes with the pressures of the last pass of the solver, so a vent can open 1 pass or 1 step late.
+- A crack at the surface opens with the pressures of the solve before, so it can open 1 solve or 1 step late.
 - The budget counts all pore water with the density of $1000\;\text{kg/m}^3$, also as ice and as hot water.
 - The solid velocity and the volume $n_m V_s / (1 - \phi_m)$ of a marker follow the same reaction, compaction and vents.
   The run does not compare the sum of these volumes with the space of the body on the grid.
@@ -144,6 +146,7 @@ The telemetry file reports the budget; [Output Inspection](../howto/outputs.md#W
     The lost share of a node is its lost volume divided by this pore volume, and $f_m$ is the sum of the shares of the 4 nodes with the same weights.
     A node without pore volume has the share 0: its vent takes nothing, and the flow that leaves or enters it counts as flow to air.
     The sum of the losses over the markers therefore equals the sum over the nodes to rounding.
+    The vents of a node take the liquid pore water above `poroelasticity.phimin` first, and then pass on water that flows in during the step.
     The divergence uses the face fluxes and the face weights of the solved continuity row.
 
     A marker that fills a gap takes half of the rock of its nearest marker (`replenish_markers!`).
@@ -201,7 +204,7 @@ The volumetric heat sources and sinks on the right-hand side (all in $\text{W/m}
 - **Radiogenic heating ($Q_\mathrm{radiogenic}$):** decay energy of short-lived $^{26}\mathrm{Al}$ and $^{60}\mathrm{Fe}$.
 - **Mechanical heating ($Q_\mathrm{adiabatic} + Q_\mathrm{shear}$):** adiabatic pressure work plus viscous, compaction, and Darcy frictional dissipation.
 - **Hydrous phase enthalpies ($Q_\mathrm{ice} + \mathrm{DHP}$):** 273 K pore-ice fusion and olivine-serpentine reaction heat.
-- **Segregation and crystallization ($Q_\mathrm{seg} + Q_\mathrm{lat}$):** metal and melt gravitational dissipation, counterflow sensible heat, surface-venting sublimation cooling, and subliquidus sill crystallization heat.
+- **Segregation and crystallization ($Q_\mathrm{seg} + Q_\mathrm{lat}$):** metal and melt gravitational dissipation, counterflow sensible heat, evaporative cooling of the vents, and subliquidus sill crystallization heat.
 
 !!! details "Porous Bruggeman mixture conductivity and 2-D insulated-slab Fourier check"
     In wet two-phase rock (`porosity.model = :none`), `ktotal` blends solid conductivity $k_s$ and fluid conductivity $k_f$ with the symmetric Bruggeman root $k = \sqrt{k_s k_f / 2 + A^2 / 16} - A / 4$, where $A = k_s(3\phi - 2) + k_f(1 - 3\phi)$.

@@ -107,11 +107,21 @@ using Test
                     mode=:darcy_sink,
                     k_vent=1.0e-11,
                     conductance_factor=1.0,
-                    L_sublimation=2.83e6,
+                    L_sublimation=2.9e6,
                     latent_cooling=true,
                 ),
             )
-            Erebus.simulation_loop(cfg_on; output_path=output_dir)
+            state = Erebus.simulation_loop(cfg_on; output_path=output_dir)
+
+            # The vents take liquid water, which needs the heat of sublimation less the one of fusion
+            g, rho_water = state.grids, cfg.materials.rhofluidm[2]
+            open_vents = findall(>(0.0), g.S_vent_grid)
+            heat = -g.Q_lat_grid[open_vents] ./ (rho_water .* g.S_vent_grid[open_vents])
+            @test length(open_vents) > 10
+            @test all(isapprox.(heat, 2.9e6 - cfg.thermodynamics.Lᶠ; rtol=1.0e-9))
+            # With the default values this is the heat of evaporation of water at 0 C, 2.501e6 J/kg
+            evaporation = VentingConfig().L_sublimation - ThermalConfig().Lᶠ
+            @test isapprox(evaporation, 2.501e6; rtol=3.0e-3)
 
             files = readdir(output_dir)
             @test "output_00000.jld2" in files

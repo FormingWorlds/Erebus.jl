@@ -2,6 +2,7 @@ using Test
 using Erebus
 using ExtendableSparse
 using Logging
+include("test_helpers.jl")
 
 isdefined(@__MODULE__, :RockAndIceVolumeValidation) ||
     include(joinpath(@__DIR__, "..", "benchmarks", "validation_rock_and_ice_volume.jl"))
@@ -211,35 +212,25 @@ end
 )
     co = GridCoordinates(GridConfig(; Nx=11, Ny=11, xsize=2.0e4, ysize=2.0e4))
     grid(x) = fill(x, co.Ny1, co.Nx1)
-    function vent(liquid)
-        n = co.Ny1 * co.Nx1 * 6
-        L, R, S = ExtendableSparseMatrix{Float64,Int64}(n, n), zeros(n), grid(0.0)
-        Erebus.apply_venting_surface_boundary!(
-            L,
-            R,
-            grid(260.0),
-            co,
-            7.0e3,
-            1.0e4,
-            1.0e4,
-            10.0;
-            crack...,
-            k_vent=1.0e-14,
-            pr=grid(0.0),
-            pf=grid(1.0e6),
-            TEN=grid(1.0e5),
-            PHI=grid(0.2),
-            dt=1.0,
-            Kcont=1.0,
-            S_vent_out=S,
-            vent_liquid=liquid,
-        )
-        return (; S, R, diag=[L[k, k] for k in 6:6:n])
-    end
-    full, plain, half, none = vent(grid(1.0)),
-    vent(nothing), vent(grid(0.5)),
-    vent(grid(0.0))
-    @test maximum(full.S) > 0.0 && isapprox(full.S, plain.S; rtol=1.0e-14)
+    vent(liquid) = vent_rows(
+        grid(260.0),
+        co,
+        7.0e3,
+        1.0e4,
+        1.0e4,
+        10.0;
+        crack...,
+        k_vent=1.0e-14,
+        pr=grid(0.0),
+        pf=grid(1.0e6),
+        TEN=grid(1.0e5),
+        free=0.2,
+        dt=1.0,
+        liquid,
+    )
+    full, half, none = vent(1.0), vent(0.5), vent(0.0)
+    # Each cell with a face to the air vents
+    @test findall(!iszero, full.S) == findall(!isnan, full.vents.pressure)
     for name in (:S, :R, :diag)
         @test isapprox(getfield(half, name), 0.5 .* getfield(full, name); rtol=1.0e-12)
         @test all(iszero, getfield(none, name))
@@ -298,7 +289,7 @@ end
         liquid_m=Float64[],
     )
     # A cell with rock of both sides gives the liquid part of its pore water
-    mixed = findall((hm.vent_liquid .> 0.05) .& (hm.vent_liquid .< 0.95))
+    mixed = findall((hm.vents.liquid .> 0.05) .& (hm.vents.liquid .< 0.95))
     @test length(mixed) >= 2 && maximum(g.S_vent_grid[mixed]) > 0.0
 end
 
@@ -356,7 +347,7 @@ end
     edge = coords.xp[k[2]] - (2 - cells) * coords.dx / 2
     core.tkm[rock[core.xm[rock] .< edge]] .= T_from
     Erebus._set_vent_water!(hm, state, coords, cfg)
-    Erebus._set_solved_venting_rate!(state, coords, cfg, hm)
+    set_vent_rates!(state, coords, cfg; hm.vents)
     S = g.S_vent_grid[k]
     fill!(g.S_vent_grid, 0.0)
     g.S_vent_grid[k] = S
@@ -439,12 +430,13 @@ end
         flux((3.0 .* faces .+ away)...)
         @test isapprox(arrives(), 0.75; rtol=1.0e-12)
     end
-    loss() = Erebus.pore_water_loss(
+    dt = 1.0e-3 * coords.dx
+    loss(S=zero(g.S_vent_grid)) = Erebus.pore_water_loss(
         core,
         g.qxD,
         g.qyD,
-        zero(g.S_vent_grid),
-        1.0e-3 * coords.dx;
+        S,
+        dt;
         coords,
         phimin=cfg.poroelasticity.phimin,
         spherical_flow=cfg.geometry.spherical_flow,
@@ -460,6 +452,27 @@ end
     passes = loss()
     @test isapprox(passes.inflow[i, j], stays.inflow[i, j]; rtol=1.0e-12)
     @test isapprox(passes.flow[i, j], 0.0; atol=1.0e-15)
+    # Vents that take 3 parts where the pores can give 2 pass on 1 part of the inflow
+    open, S = zero(g.S_vent_grid), zero(g.S_vent_grid)
+    core.phinewm .= core.phim
+    Erebus.drainable_pore_fraction!(
+        open,
+        core;
+        coords,
+        phimin=cfg.poroelasticity.phimin,
+        spherical_flow=cfg.geometry.spherical_flow,
+        xcenter=cfg.geometry.xcenter,
+        ycenter=cfg.geometry.ycenter,
+    )
+    S[i, j] = 1.5 * open[i, j] / dt
+    more = loss(S)
+    @test isapprox(more.vent[i, j], 1.0; rtol=1.0e-12)
+    pore_fraction = 1.0e-3 / stays.inflow[i, j]
+    @test isapprox(more.passed[i, j], 0.5 * open[i, j] / pore_fraction; rtol=1.0e-9)
+    S[i, j] /= 3.0
+    less = loss(S)
+    @test isapprox(less.vent[i, j], 0.5; rtol=1.0e-12)
+    @test iszero(less.passed[i, j])
     flux(0.0, 0.0, 0.0, 0.0)
     @test iszero(arrives())
     # Ice flows into a cell from the west, and less liquid water into its east neighbour
@@ -485,6 +498,18 @@ end
     capacity = (1.0 - phi) * RIV.C_SOLID + phi * RIV.C_WATER
     cooling = 1.0e-3 * RIV.ICE_HEAT / capacity * ice_part / all_parts
     @test isapprox(300.0 - core.tkm[m], cooling; rtol=1.0e-9)
+
+    # Only the west stream carries ice. The two vents transmit different volumes.
+    west_in, east_in = zero(inflow), zero(inflow)
+    west_in[i, j] = inflow[i, j]
+    east_in[i, j + 1] = inflow[i, j + 1]
+    for part in (0.25, 1.0)
+        core.tkm[m] = 300.0
+        split = (; water..., through=east_in, vented_node_m=part .* water.vented_flow_m)
+        Erebus._melt_vented_ice!(state, split, west_in, coords, cfg, ice; T_disk=170.0)
+        expected = 1.0e-3 * RIV.ICE_HEAT / capacity * (1.0 - part)
+        @test isapprox(300.0 - core.tkm[m], expected; atol=1.0e-10)
+    end
 end
 
 @testset "The inflow of a cell is the inward part of its Darcy flow" begin
@@ -582,7 +607,7 @@ end
     RIV.vent_step!(s, 1.0e-6)
     state.dt = 0.02 / maximum(S)
     Erebus._set_vent_water!(ws.hydromech, state, coords, cfg)
-    Erebus._set_solved_venting_rate!(state, coords, cfg, ws.hydromech)
+    set_vent_rates!(state, coords, cfg; ws.hydromech.vents)
     rock = findall(<(3), core.tm)
     core.tkm[rock] .= 260.0
     V0 = [riv_pores(core, m) for m in rock]
@@ -614,7 +639,7 @@ end
     )[1]
     state.dt = 1.0e13
     Erebus._set_vent_water!(ws.hydromech, state, coords, cfg)
-    Erebus._set_solved_venting_rate!(state, coords, cfg, ws.hydromech)
+    set_vent_rates!(state, coords, cfg; ws.hydromech.vents)
     rock = findall(<(3), core.tm)
     core.tkm[rock] .= T_amb + 10.0
     V0 = [riv_pores(core, m) for m in rock]
@@ -657,37 +682,40 @@ end
     )
     gone = [div(g.vx, g.vy, k) + div(g.qxD, g.qyD, k) for k in open]
     @test length(open) >= 4 && maximum(S) * state.dt < 0.01
-    @test all(isapprox.(ws.hydromech.vent_liquid[open], 0.5; rtol=1.0e-9))
+    @test all(isapprox.(ws.hydromech.vents.liquid[open], 0.5; rtol=1.0e-9))
     # Rock and water leave a cell of constant volume only through its vent
     @test all(isapprox.(gone, -S[open]; rtol=1.0e-6))
-    # The matrix that the Newton iteration builds for the same pressures
+    # The Newton iteration builds the matrix of the last solve, and it holds the conductance
     hm = ws.hydromech
-    hm.rx_eff .= g.RX
-    hm.ry_eff .= g.RY
-    function newton_rate(f)
-        fill!(hm.vent_liquid, f)
-        Erebus._assemble_hm_for_hf_newton!(state, coords, cfg, ws, 0.0, 0.0, nothing)
-        return copy(g.S_vent_grid)
-    end
-    liquid = newton_rate(1.0)
-    @test isapprox(newton_rate(0.5)[open], 0.5 .* liquid[open]; rtol=1.0e-12)
-    @test iszero(maximum(abs, newton_rate(0.0)))
-    @test length(findall(>(0.0), liquid[open])) == length(open)
+    dof = hm.dof_per_node
+    newton() =
+        copy(Erebus._assemble_hm_for_hf_newton!(state, coords, cfg, ws, 0.0, 0.0, nothing))
+    fill!(hm.vents.liquid, 0.0)
+    L = newton()
+    fill!(hm.vents.conductance, 0.0)
+    L -= newton()
+    index = LinearIndices(S)
+    sink = [L[dof * index[k], dof * index[k]] / Erebus.Kcont for k in open]
+    excess = g.pf[open] .- hm.vents.pressure[open]
+    @test isapprox(sink .* excess, S[open]; rtol=1.0e-6)
 end
 
 @testset "A step without a pressure solve needs vents with the same share of liquid water" begin
     s = RIV.vent_state(x -> 273.0)
     (; state, coords, cfg, ws) = s
-    core, g, hm, geo = state.markers.core, state.grids, ws.hydromech, cfg.geometry
+    core, g, hm = state.markers.core, state.grids, ws.hydromech
     foreach(a -> fill!(a, 0.0), (g.DMP, g.DQPF))
     rock = findall(<(3), core.tm)
     r = hypot.(core.xm .- cfg.geometry.xcenter, core.ym .- cfg.geometry.ycenter)
     state.dt = 1.0
-    holds() = Erebus._solved_vent_rate_holds(state, coords, cfg, hm)
+    vents = hm.vents
+    holds() = Erebus._solved_vent_rate_holds(state, coords, cfg, vents)
     function solve(T)
         core.tkm[rock] .= T
         Erebus._set_vent_water!(hm, state, coords, cfg)
-        return Erebus._set_solved_venting_rate!(state, coords, cfg, hm)
+        set_vent_rates!(state, coords, cfg; vents)
+        vents.state .= ifelse.(g.S_vent_grid .> 0.0, Erebus.VENT_OPEN, Erebus.VENT_CLOSED)
+        return Erebus._keep_solved_cells!(vents)
     end
     function warm(T, region)
         core.tkm[region] .= T
@@ -701,7 +729,7 @@ end
     # Ice that melts in the interior changes no vent
     solve(273.0)
     warm(273.5, findall((core.tm .< 3) .& (r .< 0.4 * cfg.geometry.rplanet)))
-    @test maximum(hm.vent_liquid) > 0.2 && holds()
+    @test maximum(vents.liquid) > 0.2 && holds()
     # The limit is the one of the flow resistance, 0.1 by default
     solve(274.0)
     warm(274.05, rock)
@@ -715,25 +743,35 @@ end
     # A vent that froze through keeps no rate, and neither does a state without a solve
     solve(274.0)
     warm(273.0, rock)
-    fill!(hm.vent_pores, 1.0)
+    fill!(vents.pores, 1.0)
     @test !holds()
     solve(300.0)
     @test holds()
-    # A cell at the surface counts in spite of the rounding of its radius, deeper cells do not
-    k = argmax(g.S_vent_grid)
-    r_k = hypot(coords.xp[k[2]] - geo.xcenter, coords.yp[k[1]] - geo.ycenter)
-    hm.vent_liquid[k] = 0.0
-    for (R, stays) in (
-        (prevfloat(r_k), false),
-        (nextfloat(r_k + coords.dx), false),
-        (r_k + 1.01 * coords.dx, true),
-    )
-        state.accumulators.rplanet = R
-        @test holds() == stays
+    # The vents sit at the surface of the rock: a cell that joins or leaves the body needs a solve
+    edge = argmax(g.S_vent_grid)
+    for k in (edge, CartesianIndex(3, 3))
+        vents.body[k] = !vents.body[k]
+        @test !holds()
+        vents.body[k] = !vents.body[k]
+        @test holds()
     end
-    state.accumulators.rplanet = geo.rplanet
-    solve(300.0)
-    hm.vent_liquid_solved .= Erebus.HydromechanicalLSEWorkspace(coords).vent_liquid_solved
+    # The rate of a limited vent follows the water of its step
+    k = argmax(g.S_vent_grid)
+    vents.state[k] = Erebus.VENT_LIMITED
+    @test !holds()
+    # The rates of the last step give the states with which the vents start
+    outflow = vents.conductance[k] * (g.pf[k] - vents.pressure[k])
+    start(S) = (
+        g.S_vent_grid[k]=S;
+        Erebus._start_vents!(vents, state, coords, cfg);
+        vents.state[k]
+    )
+    half, full, none = 0.5 * outflow, outflow, zero(outflow)
+    @test start(half) == Erebus.VENT_LIMITED
+    @test start(full) == start(none) == Erebus.VENT_OPEN
+    g.pf[k] = vents.pressure[k] - 1.0
+    @test start(none) == Erebus.VENT_CLOSED
+    vents.liquid_solved .= Erebus.SurfaceVents(coords.Ny1, coords.Nx1).liquid_solved
     @test !holds()
 end
 
@@ -795,4 +833,159 @@ end
         2.0 * RIV.dry_layer(200.0, 1.0e-2);
         rtol=1.0e-12,
     )
+end
+
+@testset "The pore water that supplies a loss, $case" for case in (
+    :liquid,
+    :ice,
+    :unknown,
+    :four,
+    :corner,
+    :gain,
+    :deficit,
+    :through,
+    :apart,
+    :mixed,
+    :empty,
+    :joint,
+)
+    # Each marker has 1 m² of solid per metre of depth. The pores hold 0.25 and 1 m².
+    (; state, coords) = RIV.vent_state(x -> 300.0)
+    core, g = state.markers.core, state.grids
+    core.tm .= 3
+    count_rock = case === :mixed ? 3 : 2
+    core.tm[1:count_rock] .= 1
+    core.n_rock_m[1:count_rock] .= 1.0 / RIV.solid_volume(0.0)
+    core.v_metal_m[1:count_rock] .= 0.0
+    core.XWsolidm[1:count_rock] .= 0.0
+    core.phim[1:2] .= (0.2, 0.5)
+    case === :empty && (core.phim[2] = 0.2)
+    case === :mixed && (core.phim[3] = 0.2)
+    core.phinewm .= core.phim
+    liquid = case === :unknown ? nothing : ones(length(core.tm))
+    case === :ice && (liquid[1] = 0.5)
+    i = j = case === :corner ? 2 : 4
+    x, y = coords.xp[j], coords.yp[i]
+    if case === :corner
+        x = y = 0.0
+    elseif case in (:apart, :mixed)
+        # Each of the 2 nodes receives 0.375 m² of drainable water.
+        x += 0.5 * coords.dx
+    elseif case === :four
+        x += 0.25 * coords.dx
+        y += 0.375 * coords.dy
+    end
+    core.xm[1:2] .= x
+    core.ym[1:2] .= y
+    if case === :mixed
+        core.xm[3], core.ym[3] = coords.xp[j], coords.yp[i]
+        liquid[3] = 0.5
+    end
+    stencil = Erebus.p_node_weights(core, 1, coords)
+    area = coords.dx * coords.dy
+    sink = zero(g.S_vent_grid)
+    # The 4 nodes take half of their available water. At the corner only 1 node acts.
+    demand = 0.375
+    if case === :four
+        for (k, w) in enumerate(stencil[3])
+            r, c = i + (k - 1) % 2, j + (k <= 2 ? -1 : 1)
+            g.qxD[r, c] = (k <= 2 ? -1 : 1) * w * demand / coords.dy
+        end
+    elseif case === :mixed
+        g.qxD[i, j - 1] = -0.5 * demand / coords.dy
+        g.qxD[i, j + 1] = 0.5 * demand / coords.dy
+    elseif case in (:gain, :through, :apart)
+        demand = -0.125
+        g.qxD[i, j - 1] = -demand / coords.dy
+        case === :through && (sink[i, j] = -demand / area)
+        case === :apart && (sink[i, j + 1] = -demand / area)
+    else
+        case === :corner && (demand = 0.75 / 4)
+        case === :deficit && (demand = 0.875)
+        case === :empty && (demand = 0.125)
+        if case === :joint
+            demand = 0.25
+            sink[i, j] = 0.125 / area
+        end
+        g.qxD[i, j] = demand / coords.dy
+    end
+    loss = Erebus.pore_water_loss(
+        core,
+        g.qxD,
+        g.qyD,
+        sink,
+        1.0;
+        coords,
+        phimin=0.2,
+        spherical_flow=false,
+        xcenter=0.0,
+        ycenter=0.0,
+        liquid_m=liquid,
+    )
+    water = (; vented_own_m=zeros(count_rock), vented_flow_m=zeros(count_rock))
+    added = 0.0
+    for m in 1:count_rock
+        _, extra = Erebus._drain_marker!(
+            water,
+            core.phim,
+            m,
+            core.n_rock_m[m],
+            0.0,
+            loss,
+            Erebus.p_node_weights(core, m, coords);
+            phimin=0.2,
+            phimax=0.9,
+        )
+        added += extra
+    end
+    left = core.phim[1:count_rock] ./ (1.0 .- core.phim[1:count_rock])
+    initial = if case === :mixed
+        1.5
+    elseif case === :empty
+        0.5
+    else
+        1.25
+    end
+    @test isapprox(loss.to_air, demand; atol=1e-13)
+    @test isapprox(sum(left) + demand + loss.vented - added, initial; atol=1e-13)
+    @test isapprox(
+        sum(water.vented_own_m) + sum(water.vented_flow_m), loss.vented; atol=1e-13
+    )
+    if case in (:ice, :unknown)
+        # Each marker gives the same fraction of its pore volume, including the one at the limit.
+        @test isequal(added, 0.07500000000000001)
+        @test isequal(left, [0.25, 0.7])
+    elseif case === :mixed
+        # The left node takes 3/14 of each pore volume. Only marker 2 feeds the right.
+        @test isapprox(added, 9.0 / 112; atol=1e-13)
+        @test isapprox(left, [0.25, 79.0 / 112, 0.25]; atol=1e-13)
+    elseif case === :empty
+        @test isapprox(added, demand; atol=1e-13)
+        @test isapprox(left, [0.25, 0.25]; atol=1e-13)
+    elseif case === :joint
+        @test isapprox(added, 0.0; atol=1e-13)
+        @test isapprox(left, [0.25, 0.625]; atol=1e-13)
+        @test isapprox(water.vented_own_m, [0.0, 0.125]; atol=1e-13)
+        @test all(iszero, water.vented_flow_m)
+    elseif case === :deficit
+        @test isapprox(added, 0.125; atol=1e-13)
+        @test isapprox(left, [0.25, 0.25]; atol=1e-13)
+    elseif case in (:gain, :through, :apart)
+        @test isapprox(added, 0.0; atol=1e-13)
+        @test isapprox(
+            sum(water.vented_flow_m), case === :through ? 0.125 : 0.0; atol=1e-13
+        )
+        @test isapprox(sum(water.vented_own_m), case === :apart ? 0.125 : 0.0; atol=1e-13)
+        expected = if case === :through
+            [0.25, 1.0]
+        elseif case === :gain
+            [0.275, 1.1]
+        else
+            [0.275, 0.975]
+        end
+        @test isapprox(left, expected; atol=1e-13)
+    else
+        @test isapprox(added, 0.0; atol=1e-13)
+        @test isapprox(left, [0.25, 1.0 - demand]; atol=1e-13)
+    end
 end

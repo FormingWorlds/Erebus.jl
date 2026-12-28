@@ -23,7 +23,7 @@ The table below lists the physical quantities shown in the four-epoch planetesim
 | **II** | $T_\mathrm{m,fluid}, \Delta T_\mathrm{ice}$ | Pore-ice melting onset (`tmfluidphase`) and fusion ramp width (`dT_ice`) | $\text{K}$ | `thermodynamics.tmfluidphase`, `thermodynamics.dT_ice` (`src/config.jl`) |
 | **II** | $\mathbf{q}_\mathrm{D}$ | Darcy pore-fluid volume flux vector | $\text{m/s}$ | `reconstruct_darcy_fluxes!` (`src/numerics/stokes_darcy.jl`) |
 | **II** | $P_\mathrm{eff}, \sigma_\mathrm{t}$ | Terzaghi effective pressure ($P_\mathrm{t} - P_\mathrm{f}$) and rock tensile strength (`tenssolidm`) | $\text{Pa}$ | `materials.tenssolidm` (`src/config.jl`), `src/physics/poroelasticity.jl` |
-| **II** | $S_\mathrm{vent}$ | Surface pore-fluid venting rate (evaluated in Stage 5, applied in Stage 8) | $\text{s}^{-1}$ | `apply_venting_surface_boundary!` (`src/numerics/thermal.jl`) |
+| **II** | $S_\mathrm{vent}$ | Surface pore-fluid venting rate (evaluated in Stage 5, applied in Stage 8) | $\text{s}^{-1}$ | `vent_state` (`src/numerics/thermal.jl`) |
 | **II** | $T_\mathrm{dehyd}(P_\mathrm{f})$ | Pressure-dependent serpentine dehydration equilibrium temperature | $\text{K}$ | `_dehydration_equilibrium_temperature` (`src/physics/serpentinization.jl`) |
 | **III** | $\mathbf{J}_\mathrm{Fe}$ | Molten metal segregation volume flux vector | $\text{m/s}$ | `apply_metal_segregation!` (`src/numerics/segregation.jl`) |
 | **III** | $D_i^{\mathrm{met/sil}}$ | Metal-silicate volatile partition coefficient ($i \in \{\mathrm{H, C, N, S}\}$) | dimensionless | `equilibrate_metal_silicate_volatiles!` (`src/physics/metal_partitioning.jl`) |
@@ -141,7 +141,7 @@ The tables below list the marker update, atmospheric coupling, advection, telesc
 |:---|:---|:---|:---|
 | $T_\mathrm{int}, T_\mathrm{eq}$ | Interior radiating temperature and irradiation equilibrium temperature | $\text{K}$ | `compute_guillot_surface_temperature` (`src/atmosphere.jl`) |
 | $\tau_\mathrm{IR}, f_\gamma(\tau_\mathrm{IR})$ | Thermal infrared optical depth and semi-grey temperature factor | dimensionless | `compute_guillot_surface_temperature` (`src/atmosphere.jl`) |
-| $q_{\mathrm{D,face}}$ | Outward Darcy volume flux across a venting surface face | $\text{m/s}$ | `apply_venting_surface_boundary!` (`src/numerics/thermal.jl`) |
+| $q_{\mathrm{D,face}}$ | Outward Darcy volume flux across a venting surface face | $\text{m/s}$ | `compute_vent_conductance!` (`src/numerics/thermal.jl`) |
 | $\phi_\mathrm{min}$ | Minimum residual water-filled rock porosity floor | dimensionless | `poroelasticity.phimin` (`src/config.jl`) |
 | $\Delta t$ | Active computational time step | $\text{s}$ | `state.dt` (`src/simulation/loop.jl`) |
 | $\mathrm{step}$ | Active simulation step index | dimensionless | `state.timestep` (`src/simulation/loop.jl`) |

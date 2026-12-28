@@ -132,7 +132,7 @@ function heated_body_config()
         X0=0.95,
         phi0=0.01,
         T0=655.0,
-        k_rock=1.0e-12,
+        k_rock=1.0e-16,
         venting=true,
         heating=true,
         ratio_al=2.0e-4,

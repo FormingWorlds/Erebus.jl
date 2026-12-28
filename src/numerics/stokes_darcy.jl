@@ -119,6 +119,12 @@ $(SIGNATURES)
     return (mW, mE, mN, mS)
 end
 
+"Weights of [`_continuity_face_weights`](@ref) for the Darcy flux, 0 in a cell with a limited vent"
+@inline function _fluid_row_weights(vents, i, j, coords, spherical_flow::Bool, xc, yc)
+    _vent_limited(vents, i, j) && return (0.0, 0.0, 0.0, 0.0)
+    return _continuity_face_weights(i, j, coords, spherical_flow, xc, yc)
+end
+
 """
     _dry_node(dry_nodes, i, j) -> Bool
 
@@ -171,6 +177,7 @@ function _assemble_hm_6var_column!(sink, R, ctx, j::Int)
         coords,
         spherical_flow,
         dry_nodes,
+        vents,
         ETA,
         ETAP,
         GGG,
@@ -558,8 +565,8 @@ function _assemble_hm_6var_column!(sink, R, ctx, j::Int)
             _add_lse!(sink, Kcont, kpf, kpf)
             _add_lse!(sink, -Kcont, kpf, kpm)
         else
-            mW, mE, mN, mS = _continuity_face_weights(
-                i, j, coords, spherical_flow, xc_val, yc_val
+            mW, mE, mN, mS = _fluid_row_weights(
+                vents, i, j, coords, spherical_flow, xc_val, yc_val
             )
             _add_lse!(sink, -mW * inv_dx, kpf, kqx - 6 * Ny1)
             _add_lse!(sink, mE * inv_dx, kpf, kqx)
@@ -690,27 +697,11 @@ function assemble_hydromechanical_lse!(
     use_precomputed_r_eff::Bool=false,
     coords::GridCoordinates=default_grid_coordinates(),
     L=nothing,
-    venting::Bool=false,
-    venting_mode::Symbol=:darcy_sink,
-    k_vent::Real=1.0e-11,
-    conductance_factor::Real=1.0,
-    ice_sealing::Bool=false,
-    t_freeze::Real=273.15,
-    dt_seal::Real=10.0,
-    k_seal_min_ratio::Real=1.0e-6,
-    rplanet::Real=50000.0,
+    vents=nothing,
     xcenter::Union{Real,Nothing}=nothing,
     ycenter::Union{Real,Nothing}=nothing,
     spherical_flow::Bool=false,
     S330=nothing,
-    P_amb::Real=10.0,
-    venting_species::Symbol=:H2O,
-    tk=nothing,
-    eta_fluid_surf::Real=1.0e-3,
-    L_sub::Real=2.83e6,
-    S_vent_out=nothing,
-    vent_pores=nothing,
-    vent_liquid=nothing,
     DQPF::Union{AbstractMatrix{<:Real},Nothing}=nothing,
     fluid_overpressure_coupling::Bool=true,
     psurface::Real=psurface,
@@ -791,6 +782,7 @@ function assemble_hydromechanical_lse!(
         coords,
         spherical_flow,
         dry_nodes,
+        vents,
         ETA,
         ETAP,
         GGG,
@@ -856,43 +848,9 @@ function assemble_hydromechanical_lse!(
         end
     end
 
-    if venting && tk !== nothing
-        apply_venting_surface_boundary!(
-            sink,
-            R,
-            tk,
-            coords,
-            rplanet,
-            xc_val,
-            yc_val,
-            P_amb;
-            species=venting_species,
-            k_vent=k_vent,
-            conductance_factor=conductance_factor,
-            mode=venting_mode,
-            hydrofracture=hydrofracture,
-            ice_sealing=ice_sealing,
-            t_freeze=t_freeze,
-            dt_seal=dt_seal,
-            k_seal_min_ratio=k_seal_min_ratio,
-            kappa_frac=kappa_frac,
-            gamma_frac=gamma_frac,
-            k_frac_max=k_frac_max,
-            ramp_width=ramp_width,
-            pr=pr,
-            pf=pf,
-            TEN=TEN,
-            PHI=PHI,
-            phimin=phimin,
-            dt=dt,
-            eta_fluid_surf=eta_fluid_surf,
-            L_sub=L_sub,
-            Kcont=Kcont,
-            S_vent_out=S_vent_out,
-            vent_pores=vent_pores,
-            vent_liquid=vent_liquid,
-            spherical_flow=spherical_flow,
-        )
+    if vents !== nothing
+        freed = fluid_overpressure_coupling ? DQPF : nothing
+        _add_vent_rows!(sink, R, vents, freed, dt, 6)
     end
 
     spherical_flow && _add_spherical_momentum!(
@@ -1143,6 +1101,7 @@ function _assemble_hm_4var_column!(sink, R, ctx, j::Int)
         coords,
         spherical_flow,
         dry_nodes,
+        vents,
         ETA,
         ETAP,
         GGG,
@@ -1413,8 +1372,8 @@ function _assemble_hm_4var_column!(sink, R, ctx, j::Int)
                 rhs_pf += DQPF[i, j]
             end
 
-            mW, mE, mN, mS = _continuity_face_weights(
-                i, j, coords, spherical_flow, xc_val, yc_val
+            mW, mE, mN, mS = _fluid_row_weights(
+                vents, i, j, coords, spherical_flow, xc_val, yc_val
             )
 
             if 1 < i < Ny1 && 1 < j < Nx_val && !_dry_node(dry_nodes, i, j + 1)
@@ -1532,27 +1491,11 @@ function assemble_hydromechanical_4var_lse!(
     use_precomputed_r_eff::Bool=false,
     coords::GridCoordinates=default_grid_coordinates(),
     L=nothing,
-    venting::Bool=false,
-    venting_mode::Symbol=:darcy_sink,
-    k_vent::Real=1.0e-11,
-    conductance_factor::Real=1.0,
-    ice_sealing::Bool=false,
-    t_freeze::Real=273.15,
-    dt_seal::Real=10.0,
-    k_seal_min_ratio::Real=1.0e-6,
-    rplanet::Real=50000.0,
+    vents=nothing,
     xcenter::Union{Real,Nothing}=nothing,
     ycenter::Union{Real,Nothing}=nothing,
     spherical_flow::Bool=false,
     S330=nothing,
-    P_amb::Real=10.0,
-    venting_species::Symbol=:H2O,
-    tk=nothing,
-    eta_fluid_surf::Real=1.0e-3,
-    L_sub::Real=2.83e6,
-    S_vent_out=nothing,
-    vent_pores=nothing,
-    vent_liquid=nothing,
     DQPF::Union{AbstractMatrix{<:Real},Nothing}=nothing,
     fluid_overpressure_coupling::Bool=true,
     psurface::Real=psurface,
@@ -1779,6 +1722,7 @@ function assemble_hydromechanical_4var_lse!(
         coords,
         spherical_flow,
         dry_nodes,
+        vents,
         ETA,
         ETAP,
         GGG,
@@ -1824,43 +1768,9 @@ function assemble_hydromechanical_4var_lse!(
         end
     end
 
-    if venting && tk !== nothing
-        apply_venting_surface_boundary!(
-            sink,
-            R,
-            tk,
-            coords,
-            rplanet,
-            xc_val,
-            yc_val,
-            P_amb;
-            species=venting_species,
-            k_vent=k_vent,
-            conductance_factor=conductance_factor,
-            mode=venting_mode,
-            hydrofracture=hydrofracture,
-            ice_sealing=ice_sealing,
-            t_freeze=t_freeze,
-            dt_seal=dt_seal,
-            k_seal_min_ratio=k_seal_min_ratio,
-            kappa_frac=kappa_frac,
-            gamma_frac=gamma_frac,
-            k_frac_max=k_frac_max,
-            ramp_width=ramp_width,
-            pr=pr,
-            pf=pf,
-            TEN=TEN,
-            PHI=PHI,
-            phimin=phimin,
-            dt=dt,
-            eta_fluid_surf=eta_fluid_surf,
-            L_sub=L_sub,
-            S_vent_out=S_vent_out,
-            vent_pores=vent_pores,
-            vent_liquid=vent_liquid,
-            dof_stride=4,
-            spherical_flow=spherical_flow,
-        )
+    if vents !== nothing
+        freed = fluid_overpressure_coupling ? DQPF : nothing
+        _add_vent_rows!(sink, R, vents, freed, dt, 4)
     end
     spherical_flow && _add_spherical_momentum!(
         sink, R, 4, coords, xc_val, yc_val, ETA, ETAP, GGG, GGGP, dt; SXX0, SXY0, S330

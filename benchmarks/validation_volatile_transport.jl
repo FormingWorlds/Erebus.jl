@@ -172,7 +172,9 @@ const HYD_XW_INIT = 0.85
 const HYD_PHI_INIT = 0.03
 const HYD_PHIMIN = 0.015
 const HYD_T_INIT_K = 300.0
-const HYD_K_ROCK_M2 = 2.0e-12
+# At this permeability water leaves on all sides alike, as in the 1-D sphere; at a value
+# 100 times higher it leaves through half as many vents, which a 1-D model cannot show
+const HYD_K_ROCK_M2 = 2.0e-14
 const HYD_K_VENT_M2 = 2.0e-11
 const HYD_ETA_SOLID = 1.0e22
 const HYD_ETAMIN = 1.0e20
@@ -224,6 +226,18 @@ const FOUTGAS_C_ATOL_NX65 = 5.5e-3
 const FOUTGAS_C_ATOL_NX129 = 4.0e-3
 const FOUTGAS_N_ATOL_NX65 = 8.0e-3
 const HYD_FBOUND_ATOL = 0.055
+# Added water stays below a tenth of the tolerance of the bound water, so that it cannot decide it
+const HYDROUS_WATER_ADDED_LIMIT = HYD_FBOUND_ATOL / 10.0
+# Bound water and pore water of a hydrous body at the start [kg]
+const HYD_WATER_START_KG =
+    (4.0 * pi / 3.0) *
+    R_PLANET_CASE^3 *
+    (
+        (1.0 - HYD_PHI_INIT) * HYD_XW_INIT * M_H2O_REF / (
+            (1.0 - HYD_XW_INIT) * M_D_HYD / RHO_SIL_REF +
+            HYD_XW_INIT * (M_D_HYD + M_H2O_REF) / RHO_W_HYD
+        ) + HYD_PHI_INIT * RHO_FLUID_HYD
+    )
 const SUBTHRESHOLD_ATOL = 1.0e-3
 const ESC_FRAC_ATOL_NX33 = 0.035
 const ESC_FRAC_ATOL_NX65 = 0.020
@@ -423,6 +437,8 @@ const SUITE_RESULT_HEADER = (
     "esc_frac_total_ref",
     "closure_drift_max",
     "energy_res",
+    "water_added_share",
+    "water_added_kg",
 )
 
 # -----------------------------------------------------------------------------
@@ -2966,89 +2982,309 @@ function _bruggeman_k_1d(k_s::Float64, k_f::Float64, phi::Float64)::Float64
 end
 
 """
-    _hydrous_dehydration_cell_1d(T, Pf, xw0, xw_prev, phi0, dt_s, dtr_s, titer) -> NamedTuple
+    HydrousShells
 
-Evaluate one Picard iterate `titer` of univariant serpentine dehydration on a 1-D shell,
-returning `(; xw1, phi1, dhp, c_rxn, rv, dqpf)`.
+Shells of a sphere of rock with bound water and pore water. A shell keeps its silicate.
 """
-function _hydrous_dehydration_cell_1d(
-    T::Float64,
-    Pf::Float64,
-    xw0::Float64,
-    xw_prev::Float64,
-    phi0::Float64,
-    dt_s::Float64,
-    dtr_s::Float64,
-    titer::Int,
+struct HydrousShells
+    "Silicate of each shell [mol]"
+    n::Vector{Float64}
+    "Molar fraction of hydrated silicate [-]"
+    XW::Vector{Float64}
+    "Volume of the pore water [m^3]"
+    pores::Vector{Float64}
+    "Temperature [K]"
+    T::Vector{Float64}
+    "Pressure of the pore water [Pa]"
+    pf::Vector{Float64}
+end
+
+const V_DRY_HYD = M_D_HYD / RHO_SIL_REF                 # m^3/mol, dry silicate
+const V_WET_HYD = (M_D_HYD + M_H2O_REF) / RHO_W_HYD     # m^3/mol, hydrated silicate
+const V_H2O_HYD = M_H2O_REF / RHO_FLUID_HYD             # m^3/mol, water in the pores
+const T_FREEZE_HYD = 273.0                              # K, all ice melts here
+
+"""
+    _shell_geometry(s) -> NamedTuple
+
+Volumes, radii, gravity and weight of the shells `s`.
+
+# Returns
+- `NamedTuple`: `solid`, `volume` [m^3] and porosity `phi` [-] of each shell; radii `rf` of the
+  faces and `rc` of the centres [m]; area `A` [m^2] and gravity `g` [m/s^2] of the outer face of
+  each shell; pressure `P` of the rock and its water above the centre of each shell [Pa]
+"""
+function _shell_geometry(s::HydrousShells)
+    Nr = length(s.n)
+    solid = s.n .* ((1.0 .- s.XW) .* V_DRY_HYD .+ s.XW .* V_WET_HYD)
+    volume = solid .+ s.pores
+    rf = vcat(0.0, cbrt.(cumsum(volume) .* 3.0 ./ (4.0 * pi)))
+    rc = 0.5 .* (rf[1:Nr] .+ rf[2:end])
+    mass = s.n .* (M_D_HYD .+ M_H2O_REF .* s.XW) .+ RHO_FLUID_HYD .* s.pores
+    g = G_GRAV_REF .* cumsum(mass) ./ rf[2:end] .^ 2
+    P = zeros(Nr)
+    rho = mass ./ volume
+    P[Nr] = rho[Nr] * g[Nr] * (rf[Nr + 1] - rc[Nr])
+    for i in (Nr - 1):-1:1
+        P[i] =
+            P[i + 1] +
+            g[i] * (rho[i] * (rf[i + 1] - rc[i]) + rho[i + 1] * (rc[i + 1] - rf[i + 1]))
+    end
+    A = 4.0 .* pi .* rf[2:end] .^ 2
+    return (; solid, volume, phi=s.pores ./ volume, rf, rc, A, g, P)
+end
+
+"""
+    _hydrated_share_1d(T, Pf, X0, X_last, dt_s, first_pass) -> NTuple{2,Float64}
+
+Share of hydrated silicate at the end of a step at the temperature `T`, and its slope.
+
+Serpentine breaks down where `4 (T_eq - T) / dT + log((1 - X) / X) < 0`, with
+`T_eq = (dH + Pf dV) / dS`. The share relaxes to the equilibrium of `T` with the rate
+`1 / DTR_DEHYD_YR`.
+
+# Arguments
+- `T`: temperature [K]
+- `Pf`: pressure of the pore water [Pa]
+- `X0`: share at the start of the step [-]
+- `X_last`: share of the last iteration [-]
+- `dt_s`: time step [s]
+- `first_pass`: whether this is the first iteration; each later one goes half of the way
+
+# Returns
+- `Tuple`: share [-], and `-dX/dT` [1/K] for the heat balance, at least the secant to `T_eq`
+"""
+function _hydrated_share_1d(
+    T::Float64, Pf::Float64, X0::Float64, X_last::Float64, dt_s::Float64, first_pass::Bool
+)::NTuple{2,Float64}
+    eps_x = 1.0e-8
+    # Rock with less water than the logarithm resolves keeps it
+    X0 > eps_x || return X0, 0.0
+    x0 = min(X0, 1.0 - eps_x)
+    T_eq = (DELTA_H_HYD + Pf * (V_DRY_HYD + V_H2O_HYD - V_WET_HYD)) / DELTA_S_HYD
+    start = log((1.0 - x0) / x0)
+    drive = 4.0 * (T - T_eq) / DT_DEHYD_HYD
+    drive > start || return X0, 0.0
+    rate = clamp(dt_s / (DTR_DEHYD_YR * YEARLENGTH_S), 0.0, 1.0)
+    target = inv(1.0 + exp(rate * drive + (1.0 - rate) * start))
+    step = first_pass ? 1.0 : 0.5
+    X = clamp(X_last + step * (target - X_last), eps_x, x0)
+    slope = step * rate * target * (1.0 - target) * 4.0 / DT_DEHYD_HYD
+    return X, max(slope, (x0 - X) / (abs(T - T_eq) + DT_DEHYD_HYD))
+end
+
+"""
+    _heat_shells!(s, geo, heat, dt_s) -> NamedTuple
+
+Conduct heat and break down serpentine in the shells `s` for 1 step, implicit in time.
+
+# Arguments
+- `s`: shells; `T` and `XW` change
+- `geo`: result of [`_shell_geometry`](@ref)
+- `heat`: heat of the radioactive decay in each shell [W]
+- `dt_s`: time step [s]
+
+# Returns
+- `NamedTuple`: `freed`, the volume of water that each shell frees [m^3]; `gain`, the heat of the
+  decay in the step [J]; `error`, the heat that the balance of the step leaves over [J]
+
+# Raises
+- `ErrorException`: If the temperature still changes by more than 1e-9 K after 200 iterations.
+"""
+function _heat_shells!(s::HydrousShells, geo, heat::Vector{Float64}, dt_s::Float64)
+    Nr = length(s.n)
+    (; phi, volume, rf, rc, A) = geo
+    k = [_bruggeman_k_1d(K_ROCK_REF, K_FLUID_HYD, p) for p in phi]
+    C = volume .* ((1.0 .- phi) .* RHOCP_SIL_REF .+ phi .* RHOCP_FLUID_HYD) ./ dt_s
+    # Conductance of the outer face of each shell, to the surface for the last one
+    G = [
+        A[i] /
+        ((rf[i + 1] - rc[i]) / k[i] + (i < Nr ? (rc[i + 1] - rf[i + 1]) / k[i + 1] : 0.0))
+        for i in 1:Nr
+    ]
+    T, X = copy(s.T), copy(s.XW)
+    slope, latent, change = zeros(Nr), zeros(Nr), Inf
+    for pass in 1:200
+        for i in 1:Nr
+            X[i], slope[i] = _hydrated_share_1d(
+                T[i], s.pf[i], s.XW[i], X[i], dt_s, pass == 1
+            )
+        end
+        latent .= s.n .* DELTA_H_HYD ./ dt_s
+        damped = C .+ latent .* slope
+        diagonal = damped .+ G .+ vcat(0.0, G[1:(Nr - 1)])
+        rhs = C .* s.T .+ latent .* slope .* T .+ heat .- latent .* (s.XW .- X)
+        rhs[Nr] += G[Nr] * T_AMB_CASE
+        T_new = PSV._thomas(-G[1:(Nr - 1)], diagonal, -G[1:(Nr - 1)], rhs)
+        change = maximum(abs, T_new .- T)
+        T .= T_new
+        pass >= 3 && change < 1.0e-9 && break
+    end
+    change < 1.0e-9 || error("The heat balance of the 1-D model did not converge")
+    stored = sum(C .* (T .- s.T)) + sum(latent .* (s.XW .- X))
+    left_over = (stored - sum(heat) + G[Nr] * (T[Nr] - T_AMB_CASE)) * dt_s
+    freed = s.n .* (s.XW .- X) .* V_H2O_HYD
+    s.T .= T
+    s.XW .= X
+    return (; freed, gain=sum(heat) * dt_s, error=left_over)
+end
+
+"""
+    _rest_pressure_1d(geo, P_vent) -> Vector{Float64}
+
+Pressure of pore water at rest [Pa] at the centres of the shells `geo` below the surface pressure
+`P_vent` [Pa].
+"""
+function _rest_pressure_1d(geo, P_vent::Float64)::Vector{Float64}
+    (; rf, rc, g) = geo
+    p = fill(P_vent, length(rc))
+    p[end] += RHO_FLUID_HYD * g[end] * (rf[end] - rc[end])
+    for i in (length(rc) - 1):-1:1
+        p[i] = p[i + 1] + RHO_FLUID_HYD * g[i] * (rc[i + 1] - rc[i])
+    end
+    return p
+end
+
+"""
+    _drain_shells!(s, geo, freed, dt_s; k_rock, phi_init, k_vent, eta, vent_depth, P_vent)
+        -> NamedTuple
+
+Pressure of the pore water after 1 step, implicit in time, and the water that flows.
+
+The flow `k A / mu (dp + rho g dr)` through each face follows the pressure above the one of water
+at rest. The weight of the rock closes the pores with the viscosity `eta`. The vents of the outer
+shell follow the same law with `k_vent`, up to the pressure `P_vent` at the surface.
+
+The vents have the rule of the 2-D code. They reach down to `vent_depth`, and their conductance goes
+with the melted share of the pore water up to this depth. They take nothing back in, and at most
+the liquid water of the outer shell above the smallest porosity and the water that flows in.
+
+# Arguments
+- `s`: shells; `pf` changes
+- `geo`: result of [`_shell_geometry`](@ref) before the reaction of the step
+- `freed`: water that the reaction frees in each shell [m^3]
+- `dt_s`: time step [s]
+
+# Returns
+- `NamedTuple`: `moved`, the volume that leaves each shell outwards [m^3], negative for a flow to
+  the centre; `vented`, the volume that leaves through the vents [m^3]
+
+# Raises
+- `ErrorException`: If the flow leaves a shell with less water than the smallest porosity holds.
+"""
+function _drain_shells!(
+    s::HydrousShells,
+    geo,
+    freed::Vector{Float64},
+    dt_s::Float64;
+    k_rock::Float64,
+    phi_init::Float64,
+    k_vent::Float64,
+    eta::Float64,
+    vent_depth::Float64,
+    P_vent::Float64,
 )
-    eps_c = 1.0e-8
-    V_D = M_D_HYD / RHO_SIL_REF
-    V_W = (M_D_HYD + M_H2O_REF) / RHO_W_HYD
-    V_H2O = M_H2O_REF / RHO_FLUID_HYD
-    dV_WD = V_D + V_H2O - V_W
-
-    xwc = clamp(xw0, eps_c, 1.0 - eps_c)
-    xdc = 1.0 - xwc
-    vs0 = V_D * (1.0 - xw0) + V_W * xw0
-    rhos0 = (M_D_HYD + M_H2O_REF * xw0) / vs0
-    rho0 = rhos0 * (1.0 - phi0) + RHO_FLUID_HYD * phi0
-    xf0 = phi0 * vs0 / ((1.0 - phi0) * V_H2O + phi0 * vs0)
-    xs0 = 1.0 - xf0
-    xh2ot = (xw0 * xs0 + xf0) / (1.0 + xw0 * xs0)
-    xdt = 1.0 - xh2ot
-
-    Teq = (DELTA_H_HYD + Pf * dV_WD) / DELTA_S_HYD
-    dG0 = R_GAS_REF * T * (4.0 * (Teq - T) / DT_DEHYD_HYD)
-    dG_eq = dG0 + R_GAS_REF * T * log(xdc / xwc)
-    if dG_eq > 0.0
-        return (; xw1=xw0, phi1=phi0, dhp=0.0, c_rxn=0.0, rv=1.0, dqpf=0.0)
+    Nr = length(s.n)
+    (; phi, volume, rf, rc, A, g, P) = geo
+    mobility(p) = begin
+        ph = max(p, HYD_PHIMIN)
+        k_rock * (ph / phi_init)^3 * ((1.0 - phi_init) / (1.0 - ph))^2 / MU_FLUID_HYD
     end
+    m = mobility.(phi)
+    G = [
+        A[i] / ((rf[i + 1] - rc[i]) / m[i] + (rc[i + 1] - rf[i + 1]) / m[i + 1]) for
+        i in 1:(Nr - 1)
+    ]
+    depth = rf[Nr + 1] - rc[Nr]
+    # Unknown is the pressure above the one of water at rest, so water at rest does not flow
+    rest = _rest_pressure_1d(geo, P_vent)
+    liquid = s.T .> T_FREEZE_HYD
+    # Share of each shell that the vents reach
+    reach = clamp.((rf[2:end] .- (rf[end] - vent_depth)) ./ diff(rf), 0.0, 1.0)
+    melted = sum(reach .* s.pores .* liquid) / sum(reach .* s.pores)
+    C_vent = melted * k_vent * A[Nr] / (MU_FLUID_HYD * depth)
 
-    s_kin = clamp(dt_s / dtr_s, 0.0, 1.0)
-    ln_K_eq = -dG0 / (R_GAS_REF * T)
-    ln_K_star = s_kin * ln_K_eq + (1.0 - s_kin) * log(xdc / xwc)
-    xw_raw = inv(exp(clamp(ln_K_star, -500.0, 500.0)) + 1.0)
-    xw_tgt = clamp(xw_raw, eps_c, 1.0 - eps_c)
-    xw_p = clamp(xw_prev, eps_c, 1.0 - eps_c)
-    xw1 = clamp(titer > 1 ? 0.5 * (xw_tgt + xw_p) : xw_tgt, eps_c, 1.0 - eps_c)
-    xd1 = 1.0 - xw1
-    xs1 = clamp(xdt / (1.0 - xdt * xw1), 0.0, 1.0)
-    xf1 = 1.0 - xs1
-    if !(0.0 < xf1 < 1.0) || (isapprox(xw1, xwc; atol=1.0e-15) && xw0 <= eps_c)
-        return (; xw1=xw0, phi1=phi0, dhp=0.0, c_rxn=0.0, rv=1.0, dqpf=0.0)
+    solid = s.n .* ((1.0 .- s.XW) .* V_DRY_HYD .+ s.XW .* V_WET_HYD)
+    least = solid .* (HYD_PHIMIN / (1.0 - HYD_PHIMIN))
+    free = s.pores .+ freed .- least
+    ventable = liquid[Nr] ? max(free[Nr], 0.0) : 0.0
+    storage = max.(phi, HYD_PHIMIN) .* (BETA_SOLID_HYD + BETA_FLUID_HYD) .* volume ./ dt_s
+    closing = [
+        phi[i] > 1.01 * HYD_PHIMIN ? phi[i] * volume[i] / (eta * (1.0 - phi[i])) : 0.0 for
+        i in 1:Nr
+    ]
+    diagonal = storage .+ closing
+    rhs = storage .* (s.pf .- rest) .+ closing .* (P .- rest) .+ freed ./ dt_s
+    for i in 1:(Nr - 1)
+        diagonal[i] += G[i]
+        diagonal[i + 1] += G[i]
     end
+    solve(C) = PSV._thomas(-G, vcat(diagonal[1:(Nr - 1)], diagonal[Nr] + C), -G, rhs)
+    flow(p) = G .* (p[1:(Nr - 1)] .- p[2:Nr]) .* dt_s
+    p = solve(C_vent)
+    moved, vented = flow(p), C_vent * p[Nr] * dt_s
+    if C_vent > 0.0 && vented > ventable + moved[end]
+        # The vents pass on all water: the outer shell keeps no flow in its balance
+        low = -copy(G)
+        low[Nr - 1] = 0.0
+        diag, right = copy(diagonal), copy(rhs)
+        diag[Nr] -= G[Nr - 1]
+        right[Nr] -= ventable / dt_s
+        p = PSV._thomas(low, diag, -G, right)
+        moved = flow(p)
+        vented = ventable + moved[end]
+    end
+    if vented < 0.0
+        p = solve(0.0)
+        moved, vented = flow(p), 0.0
+    end
+    left = free .+ vcat(0.0, moved) .- vcat(moved, vented)
+    all(left .> -1.0e-9 .* volume) ||
+        error("A shell of the 1-D model gives off more water than it holds")
+    s.pf .= p .+ rest
+    return (; moved, vented)
+end
 
-    vs1 = V_D * xd1 + V_W * xw1
-    phi1 = clamp(xf1 * V_H2O / (xf1 * V_H2O + xs1 * vs1), PHI_PORE_MIN, 1.0 - PHI_PORE_MIN)
-    rhos1 = (M_D_HYD + M_H2O_REF * xw1) / vs1
-    rho1 = rhos1 * (1.0 - phi1) + RHO_FLUID_HYD * phi1
-    rv = rho1 / rho0
-    gamma_m = (rhos0 * (1.0 - phi0) * rv - rhos1 * (1.0 - phi1)) / dt_s
-    dhp = isapprox(xw1, xwc; atol=1.0e-15) ? 0.0 : (-gamma_m * (DELTA_H_HYD / M_H2O_REF))
+"""
+    _move_shell_water!(s, freed, moved, vented) -> NamedTuple
 
-    n_D1 = (1.0 - phi1) / vs1
-    alpha_eff = titer > 1 ? 0.5 : 1.0
-    dxw_tan = if eps_c < xw_raw < 1.0 - eps_c
-        alpha_eff * s_kin * xw_raw * (1.0 - xw_raw) * (4.0 / DT_DEHYD_HYD)
-    else
-        0.0
-    end
-    dxw_eff = if xw1 < xwc - 1.0e-15
-        max(dxw_tan, (xwc - xw1) / (abs(T - Teq) + DT_DEHYD_HYD))
-    else
-        dxw_tan
-    end
-    c_rxn = max(0.0, n_D1 * DELTA_H_HYD * dxw_eff)
-    dqpf = max(0.0, phi1 - phi0) / dt_s
-    return (; xw1, phi1, dhp, c_rxn, rv, dqpf)
+Move the pore water of the shells `s` with its heat, implicit and upwind.
+
+# Arguments
+- `s`: shells after the reaction; `pores` and `T` change
+- `freed`: water that the reaction frees in each shell [m^3]
+- `moved`, `vented`: result of [`_drain_shells!`](@ref)
+
+# Returns
+- `NamedTuple`: `lost`, the heat above 0 K that the vented water carries away [J], and `error`, the
+  heat that the balance leaves over [J]
+"""
+function _move_shell_water!(
+    s::HydrousShells, freed::Vector{Float64}, moved::Vector{Float64}, vented::Float64
+)
+    Nr = length(s.n)
+    solid = s.n .* ((1.0 .- s.XW) .* V_DRY_HYD .+ s.XW .* V_WET_HYD)
+    s.pores .+= freed
+    C = solid .* RHOCP_SIL_REF .+ s.pores .* RHOCP_FLUID_HYD
+    before = sum(C .* s.T)
+    out = RHOCP_FLUID_HYD .* max.(moved, 0.0)
+    back = RHOCP_FLUID_HYD .* max.(-moved, 0.0)
+    T = PSV._thomas(-out, C .+ vcat(0.0, out) .+ vcat(back, 0.0), -back, C .* s.T)
+    s.T .= T
+    s.pores .+= vcat(0.0, moved) .- vcat(moved, vented)
+    lost = RHOCP_FLUID_HYD * vented * T[Nr]
+    after = sum((solid .* RHOCP_SIL_REF .+ s.pores .* RHOCP_FLUID_HYD) .* T)
+    return (; lost, error=after + lost - before)
 end
 
 """
     solve_hydrous_venting_sphere_1d(; R_p=R_PLANET_CASE, t_form_yr=1.20e6, ...) -> NamedTuple
 
-Standalone 1-D spherical finite-volume solver for univariant serpentine dehydration with
-Picard convergence, Lagrangian shell contraction, radial pore-pressure diffusion,
-outer-shell Robin drainage, and atmospheric escape.
+Sphere of hydrated rock that 26Al heats, frees its bound water and loses it through vents.
+
+Each step conducts heat and breaks down serpentine ([`_heat_shells!`](@ref)), solves the pressure
+of the pore water ([`_drain_shells!`](@ref)) and moves the water with its heat
+([`_move_shell_water!`](@ref)). The pore water starts at rest under its own weight.
 
 # Arguments
 - `R_p`: Planetesimal radius [m] (`> 0`).
@@ -3059,13 +3295,19 @@ outer-shell Robin drainage, and atmospheric escape.
 - `XW_init`: Initial hydration fraction in `[0, 1]` [-].
 - `phi_init`: Initial pore fraction in `[HYD_PHIMIN, 1)` [-].
 - `k_rock`: Reference rock permeability [m^2] (`> 0`).
-- `k_vent`: Outer-boundary venting permeability [m^2] (`> 0`).
+- `k_vent`: Permeability of the vents [m^2] (`> 0`).
+- `eta`: Viscosity of the rock [Pa s] (`> 0`), `Inf` for pores that do not close.
+- `vent_depth`: Depth of the rock whose liquid water the vents reach [m] (`> 0`).
 
 # Returns
-- `NamedTuple`: Profiles, peak central temperature, bound-water fractions, and 1-D water conservation drift.
+- `NamedTuple`: Profiles, peak central temperature, bound-water fractions, vented water, relative
+  error of the water, and `energy_rel_error`, the heat that the balances of all steps leave over
+  as a fraction of the heat of the body at the start and of the decay [-].
 
 # Raises
 - `DomainError`: If any input violates physical domain bounds.
+- `ErrorException`: If the heat balance of a step does not converge, or a shell gives off more
+  water than it holds above the smallest porosity.
 """
 function solve_hydrous_venting_sphere_1d(;
     R_p::Float64=R_PLANET_CASE,
@@ -3077,6 +3319,8 @@ function solve_hydrous_venting_sphere_1d(;
     phi_init::Float64=HYD_PHI_INIT,
     k_rock::Float64=HYD_K_ROCK_M2,
     k_vent::Float64=HYD_K_VENT_M2,
+    eta::Float64=HYD_ETA_SOLID,
+    vent_depth::Float64=1.5 * L_BOX_CASE / (NX_REFERENCE - 1),
 )
     (isfinite(R_p) && R_p > 0.0) || throw(DomainError(R_p, "R_p must be > 0 and finite"))
     Nr >= 8 || throw(DomainError(Nr, "Nr must be >= 8"))
@@ -3105,217 +3349,83 @@ function solve_hydrous_venting_sphere_1d(;
     )
     (isfinite(k_rock) && k_rock > 0.0 && isfinite(k_vent) && k_vent > 0.0) ||
         throw(DomainError((k_rock, k_vent), "Require k_rock > 0 and k_vent > 0"))
+    eta > 0.0 && vent_depth > 0.0 ||
+        throw(DomainError((eta, vent_depth), "Require eta > 0 and vent_depth > 0"))
 
     dt_s = dt_yr * YEARLENGTH_S
     t0_s = t_form_yr * YEARLENGTH_S
-    dr0 = R_p / Nr
-    rf = [(i - 1) * dr0 for i in 1:(Nr + 1)]
-    rc = [0.5 * (rf[i] + rf[i + 1]) for i in 1:Nr]
-    V = [(4.0 * pi / 3.0) * (rf[i + 1]^3 - rf[i]^3) for i in 1:Nr]
-    A_face = [4.0 * pi * rf[i]^2 for i in 1:(Nr + 1)]
-
-    V_D = M_D_HYD / RHO_SIL_REF
-    V_W = (M_D_HYD + M_H2O_REF) / RHO_W_HYD
-    dtr_s = DTR_DEHYD_YR * YEARLENGTH_S
-    M_p =
-        (4.0 * pi / 3.0) * R_p^3 * ((1.0 - phi_init) * RHO_W_HYD + phi_init * RHO_FLUID_HYD)
-
-    T = fill(HYD_T_INIT_K, Nr)
-    T_max = copy(T)
-    XW = fill(XW_init, Nr)
-    phi = fill(phi_init, Nr)
-    pf = fill(1.0e4, Nr)
-    M_atm_h2o = 0.0
-    M_esc_h2o = 0.0
-    m_h2o_kg = M_H2O_REF / N_AVOGADRO_REF
-
-    bound_water() = sum(
-        (((1.0 - phi[i]) * V[i]) / ((1.0 - XW[i]) * V_D + XW[i] * V_W)) * XW[i] * M_H2O_REF for i in 1:Nr
+    faces = range(0.0, R_p; length=Nr + 1)
+    volume = (4.0 * pi / 3.0) .* diff(collect(faces) .^ 3)
+    n = (1.0 - phi_init) .* volume ./ ((1.0 - XW_init) * V_DRY_HYD + XW_init * V_WET_HYD)
+    s = HydrousShells(
+        n, fill(XW_init, Nr), phi_init .* volume, fill(HYD_T_INIT_K, Nr), zeros(Nr)
     )
-    pore_water() = sum(RHO_FLUID_HYD * phi[i] * V[i] for i in 1:Nr)
-    M_bnd0 = bound_water()
-    M_w0 = M_bnd0 + pore_water()
+    P_vent = _venting_pressure_h2o_1d(T_AMB_CASE, 10.0)
+    s.pf .= _rest_pressure_1d(_shell_geometry(s), P_vent)
 
     phi_fe =
         (PSV.X_FE / RHO_METAL_LIQ) /
         (PSV.X_FE / RHO_METAL_LIQ + (1.0 - PSV.X_FE) / RHO_SIL_REF)
-    w_sil_ci = 1.0 - PSV.X_FE
-    q_al_0 = (PSV.F_AL * PSV.RATIO_AL_L16 * PSV.E_AL / PSV.TAU_AL_S) / w_sil_ci
-    P_vent = _venting_pressure_h2o_1d(T_AMB_CASE, 10.0)
-
-    dl = zeros(Nr - 1)
-    dd = zeros(Nr)
-    du = zeros(Nr - 1)
-    rhs = zeros(Nr)
-    T_it = zeros(Nr)
-    xw_new = zeros(Nr)
-    phi_new = zeros(Nr)
-    rv_v = ones(Nr)
-    dhp_v = zeros(Nr)
-    crxn_v = zeros(Nr)
-    dqpf_1d = zeros(Nr)
+    # Heat of the decay per mole of silicate at CAI condensation [W/mol]
+    q_al_0 =
+        (1.0 - phi_fe) * RHO_SIL_REF * V_DRY_HYD / (1.0 - PSV.X_FE) *
+        (PSV.F_AL * PSV.RATIO_AL_L16 * PSV.E_AL / PSV.TAU_AL_S)
+    M_p =
+        (4.0 * pi / 3.0) * R_p^3 * ((1.0 - phi_init) * RHO_W_HYD + phi_init * RHO_FLUID_HYD)
+    m_h2o_kg = M_H2O_REF / N_AVOGADRO_REF
+    bound() = M_H2O_REF * sum(s.n .* s.XW)
+    pore_water() = RHO_FLUID_HYD * sum(s.pores)
+    M_bnd0 = bound()
+    M_w0 = M_bnd0 + pore_water()
+    T_max = copy(s.T)
+    M_atm = M_esc = M_vented = 0.0
+    supplied = energy_error = 0.0
 
     for step in 1:n_steps
         t_s = t0_s + (step - 1) * dt_s
-        q_al =
-            (1.0 - phi_fe) *
-            q_al_0 *
-            exp(-t_s / PSV.TAU_AL_S) *
-            CFV._step_decay_avg(dt_s, PSV.TAU_AL_S)
-        rho_tot = [
-            ((M_D_HYD + M_H2O_REF * XW[i]) / ((1.0 - XW[i]) * V_D + XW[i] * V_W)) *
-            (1.0 - phi[i]) + phi[i] * RHO_FLUID_HYD for i in 1:Nr
-        ]
-        P_lith, _ = CFV._hydrostatic_pressure_and_gravity(rho_tot, rf[Nr + 1])
-
-        # 1. Picard-coupled univariant serpentine dehydration + spherical conduction
-        k_cell = [_bruggeman_k_1d(K_ROCK_REF, K_FLUID_HYD, phi[i]) for i in 1:Nr]
-        rhocp = [(1.0 - phi[i]) * RHOCP_SIL_REF + phi[i] * RHOCP_FLUID_HYD for i in 1:Nr]
-        q_rad = [
-            (1.0 - phi[i]) *
-            RHO_SIL_REF *
-            q_al *
-            (V_D / ((1.0 - XW[i]) * V_D + XW[i] * V_W)) for i in 1:Nr
-        ]
-        copyto!(T_it, T)
-        copyto!(xw_new, XW)
-        copyto!(phi_new, phi)
-        for titer in 1:25
-            for i in 1:Nr
-                rx = _hydrous_dehydration_cell_1d(
-                    T_it[i], pf[i], XW[i], xw_new[i], phi[i], dt_s, dtr_s, titer
-                )
-                xw_new[i] = rx.xw1
-                phi_new[i] = rx.phi1
-                dhp_v[i] = rx.dhp
-                crxn_v[i] = rx.c_rxn
-                rv_v[i] = rx.rv
-                dqpf_1d[i] = rx.dqpf
-            end
-            fill!(dl, 0.0)
-            fill!(du, 0.0)
-            for i in 1:Nr
-                dd[i] = V[i] * (rhocp[i] + crxn_v[i]) / dt_s
-                rhs[i] =
-                    V[i] * (
-                        rhocp[i] * T[i] / dt_s +
-                        crxn_v[i] * T_it[i] / dt_s +
-                        q_rad[i] +
-                        dhp_v[i]
-                    )
-            end
-            for i in 1:(Nr - 1)
-                d1 = rf[i + 1] - rc[i]
-                d2 = rc[i + 1] - rf[i + 1]
-                kf = (d1 + d2) / (d1 / k_cell[i] + d2 / k_cell[i + 1])
-                cond = A_face[i + 1] * kf / (d1 + d2)
-                dd[i] += cond
-                dd[i + 1] += cond
-                du[i] -= cond
-                dl[i] -= cond
-            end
-            cond_surf = A_face[Nr + 1] * k_cell[Nr] / (rf[Nr + 1] - rc[Nr])
-            dd[Nr] += cond_surf
-            rhs[Nr] += cond_surf * T_AMB_CASE
-            Tn = PSV._thomas(dl, dd, du, rhs)
-            err = maximum(abs.(Tn .- T_it))
-            copyto!(T_it, Tn)
-            titer >= 3 && err < TKERRMAX_HYD && break
-        end
-        copyto!(T, T_it)
-        T_max .= max.(T_max, T)
-        copyto!(XW, xw_new)
-        copyto!(phi, phi_new)
-        for i in 1:Nr
-            V[i] /= rv_v[i]
-            rf[i + 1] = cbrt(rf[i]^3 + (3.0 / (4.0 * pi)) * V[i])
-            rc[i] = 0.5 * (rf[i] + rf[i + 1])
-            A_face[i + 1] = 4.0 * pi * rf[i + 1]^2
-        end
-
-        # 2. Implicit Darcy pore-pressure diffusion + poroelastic compaction + Robin venting
-        beta_eff = BETA_SOLID_HYD + BETA_FLUID_HYD
-        k_kc(ph::Float64) =
-            k_rock *
-            (max(ph, HYD_PHIMIN) / phi_init)^3 *
-            ((1.0 - clamp(ph, HYD_PHIMIN, 0.99)) / (1.0 - phi_init))^-2
-        mob_face = [
-            0.5 * (k_kc(phi[i]) + k_kc(phi[i + 1])) / MU_FLUID_HYD for i in 1:(Nr - 1)
-        ]
-        dr_surf = max(rf[Nr + 1] - rc[Nr], 1.0)
-        c_vent = (k_vent / (MU_FLUID_HYD * dr_surf)) * A_face[Nr + 1]
-        fill!(dl, 0.0)
-        fill!(du, 0.0)
-        for i in 1:Nr
-            eta_phi = HYD_ETA_SOLID / max(phi[i], HYD_PHIMIN)
-            s_comp = phi[i] > HYD_PHIMIN * 1.01 ? 1.0 / eta_phi : 0.0
-            stor = max(phi[i], HYD_PHIMIN) * beta_eff * V[i] / dt_s
-            dd[i] = stor + s_comp * V[i]
-            rhs[i] = stor * pf[i] + (s_comp * P_lith[i] + dqpf_1d[i]) * V[i]
-            if i > 1
-                g_in = mob_face[i - 1] * A_face[i] / max(rc[i] - rc[i - 1], 1.0)
-                dl[i - 1] = -g_in
-                dd[i] += g_in
-            end
-            if i < Nr
-                g_out = mob_face[i] * A_face[i + 1] / max(rc[i + 1] - rc[i], 1.0)
-                du[i] = -g_out
-                dd[i] += g_out
-            else
-                dd[i] += c_vent
-                rhs[i] += c_vent * P_vent
-            end
-        end
-        pf_new = PSV._thomas(dl, dd, du, rhs)
-
-        # Surface Robin venting drains shell Nr down to HYD_PHIMIN preserving dry silicate moles
-        n_sil_nr = ((1.0 - phi[Nr]) * V[Nr]) / ((1.0 - XW[Nr]) * V_D + XW[Nr] * V_W)
-        v_solid_nr = n_sil_nr * ((1.0 - XW[Nr]) * V_D + XW[Nr] * V_W)
-        v_pore_min_nr = v_solid_nr * (HYD_PHIMIN / (1.0 - HYD_PHIMIN))
-        dv_vent_raw = max(0.0, c_vent * (pf_new[Nr] - P_vent)) * dt_s
-        dv_vent = min(dv_vent_raw, max(0.0, phi[Nr] * V[Nr] - v_pore_min_nr))
-        v_pore_new_nr = max(v_pore_min_nr, phi[Nr] * V[Nr] - dv_vent)
-        V[Nr] = v_solid_nr + v_pore_new_nr
-        phi[Nr] = v_pore_new_nr / V[Nr]
-        rf[Nr + 1] = cbrt(rf[Nr]^3 + (3.0 / (4.0 * pi)) * V[Nr])
-        rc[Nr] = 0.5 * (rf[Nr] + rf[Nr + 1])
-        A_face[Nr + 1] = 4.0 * pi * rf[Nr + 1]^2
-        dm_vent = RHO_FLUID_HYD * dv_vent
-        pf .= max.(pf_new, P_vent)
-
-        # 3. Exobase H2O escape
-        M_atm_next, dm_esc = exobase_step_1d(
-            M_atm_h2o, dm_vent / dt_s, dt_s, M_p, R_p, T_EXO_CASE, m_h2o_kg
+        q_al = q_al_0 * exp(-t_s / PSV.TAU_AL_S) * CFV._step_decay_avg(dt_s, PSV.TAU_AL_S)
+        geo = _shell_geometry(s)
+        hot = _heat_shells!(s, geo, q_al .* s.n, dt_s)
+        T_max .= max.(T_max, s.T)
+        (; moved, vented) = _drain_shells!(
+            s, geo, hot.freed, dt_s; k_rock, phi_init, k_vent, eta, vent_depth, P_vent
         )
-        M_atm_h2o = M_atm_next
-        M_esc_h2o += dm_esc
+        carried = _move_shell_water!(s, hot.freed, moved, vented)
+        supplied += hot.gain
+        energy_error += abs(hot.error) + abs(carried.error)
+        dm = RHO_FLUID_HYD * vented
+        M_vented += dm
+        M_atm, dm_esc = exobase_step_1d(
+            M_atm, dm / dt_s, dt_s, M_p, R_p, T_EXO_CASE, m_h2o_kg
+        )
+        M_esc += dm_esc
     end
 
-    M_bnd_fin = bound_water()
-    M_ret = M_bnd_fin + pore_water()
-    M_out = M_atm_h2o + M_esc_h2o
-    M_w_fin = M_ret + M_out
-    water_rel_drift = abs(M_w_fin - M_w0) / M_w0
-    f_water_retained = clamp(M_bnd_fin / M_bnd0, 0.0, 1.0)
-    f_bound_released = 1.0 - f_water_retained
-
+    geo = _shell_geometry(s)
+    M_bnd = bound()
+    M_ret = M_bnd + pore_water()
+    M_out = M_atm + M_esc
+    kept = M_bnd0 > 0.0 ? clamp(M_bnd / M_bnd0, 0.0, 1.0) : 1.0
+    scale = supplied + RHOCP_SIL_REF * sum(volume) * HYD_T_INIT_K
     return (;
-        r=rc,
-        T,
+        r=geo.rc,
+        T=s.T,
         T_max,
-        XW,
-        phi,
-        pf,
+        XW=s.XW,
+        phi=geo.phi,
+        pf=s.pf,
         T_centre_max=T_max[1],
         M_water_init=M_w0,
         M_water_retained=M_ret,
+        M_vent=M_vented,
         M_vent_esc=M_out,
-        M_atm_h2o,
-        M_esc_h2o,
-        f_bound_released,
-        f_water_lost=f_bound_released,
-        f_water_retained,
-        water_rel_drift,
+        M_atm_h2o=M_atm,
+        M_esc_h2o=M_esc,
+        f_bound_released=1.0 - kept,
+        f_water_lost=1.0 - kept,
+        f_water_retained=kept,
+        water_rel_drift=abs(M_ret + M_out - M_w0) / M_w0,
+        energy_rel_error=energy_error / scale,
     )
 end
 
@@ -3658,6 +3768,22 @@ function run_volatile_case_2d(cfg::SimulationConfig; ref=nothing)
 end
 
 """
+    bound_water_share(m_start, m_end) -> Float64
+
+Share of the bound water `m_start` [kg] that is left as `m_end` [kg]; 1 for rock that has none at
+both times, and `Inf` for rock that starts without bound water and gets some. A negative or
+non-finite mass is a `DomainError`.
+"""
+function bound_water_share(m_start::Real, m_end::Real)::Float64
+    for m in (m_start, m_end)
+        isfinite(m) && m >= 0.0 ||
+            throw(DomainError(m, "a mass of water must be finite and >= 0"))
+    end
+    iszero(m_start) && return iszero(m_end) ? 1.0 : Inf
+    return m_end / m_start
+end
+
+"""
     hydrous_water_budget(st) -> NamedTuple
 
 Water of the 3-D body of a hydrous run [kg], from its rock markers and its gas.
@@ -3667,7 +3793,8 @@ Water of the 3-D body of a hydrous run [kg], from its rock markers and its gas.
 
 # Returns
 - `NamedTuple`: `bnd` (bound in the minerals), `por` (in the pores), `retained` (both), `out`
-  (atmosphere and space) and `total` [kg].
+  (atmosphere and space), `total` (all of them) and `added`, the part of `total` that the limits of
+  the porosity have added since the start [kg].
 """
 function hydrous_water_budget(st::SimulationState)
     V_D = M_D_HYD / RHO_SIL_REF
@@ -3684,62 +3811,96 @@ function hydrous_water_budget(st::SimulationState)
         bnd += core.n_rock_m[m] * xw * M_H2O_REF
         por += RHO_FLUID_HYD * core.n_rock_m[m] * v_mol * ph / (1.0 - ph)
     end
-    out = st.accumulators.M_atm_total + st.accumulators.M_escaped_total
-    return (; bnd, por, retained=bnd + por, out, total=bnd + por + out)
+    acc = st.accumulators
+    out = acc.M_atm_total + acc.M_escaped_total
+    added = acc.water_budget.cutoff
+    return (; bnd, por, retained=bnd + por, out, total=bnd + por + out, added)
 end
 
 """
     hydrous_water_drift(start, now) -> Float64
 
-Relative change of the water sum between 2 budgets of `hydrous_water_budget`.
+Relative change of the water sum between 2 budgets of `hydrous_water_budget` that the porosity
+limits do not explain. It tests the transport of the water.
 
 # Arguments
 - `start`, `now`: Budgets at the start and at the end of a run [kg].
 
 # Returns
-- `Float64`: `|now.total - start.total| / start.total` [-].
+- `Float64`: `|(now.total - now.added) - (start.total - start.added)| / start.total` [-].
 
 # Throws
 - `DomainError`: If the water at the start is not positive and finite.
 """
 function hydrous_water_drift(start, now)::Float64
-    (isfinite(start.total) && start.total > 0.0) ||
-        throw(DomainError(start.total, "The water at the start must be > 0 and finite"))
-    return abs(now.total - start.total) / start.total
+    given = _start_water(start)
+    return abs((now.total - start.total) - (now.added - start.added)) / given
 end
 
 """
-    run_hydrous_venting_case_2d(cfg; ref=nothing, duration_yr=HYD_DURATION_YR) -> NamedTuple
+    hydrous_water_added(start, now) -> Float64
 
-Run 2-D sub-solidus hydrous serpentine dehydration + Darcy venting `cfg` and check 3-D
-water mass drift (bound + pore + atmospheric + escaped H2O) against 1-D `ref`.
+Water that the limits of the porosity added between 2 budgets of `hydrous_water_budget`, as a share
+of all water at the start. This water comes from the code and not from the rock.
 
 # Arguments
-- `cfg`: Hydrous `SimulationConfig`.
-- `ref`: Optional precomputed 1-D hydrous reference NamedTuple.
-- `duration_yr`: Target physical integration duration [yr] (`> 0`).
+- `start`, `now`: Budgets at the start and at the end of a run [kg].
 
 # Returns
-- `NamedTuple`: Central temperature, bound-water fractions, vented mass, and 3-D water drift.
+- `Float64`: `(now.added - start.added) / start.total` [-], negative if the limits removed water.
+
+# Throws
+- `DomainError`: If the water at the start is not positive and finite.
 """
-function run_hydrous_venting_case_2d(
-    cfg::SimulationConfig; ref=nothing, duration_yr::Float64=HYD_DURATION_YR
-)
+function hydrous_water_added(start, now)::Float64
+    return (now.added - start.added) / _start_water(start)
+end
+
+"Water at the start of a budget [kg]; a `DomainError` if it is not positive and finite."
+function _start_water(start)::Float64
+    isfinite(start.total) && start.total > 0.0 ||
+        throw(DomainError(start.total, "The water at the start must be > 0 and finite"))
+    return start.total
+end
+
+"""
+    run_hydrous_venting_case_2d(cfg) -> NamedTuple
+
+Run 2-D sub-solidus hydrous serpentine dehydration + Darcy venting `cfg` and check 3-D
+water mass drift (bound + pore + atmospheric + escaped H2O, less the water that the porosity limits
+add) against the 1-D sphere.
+
+The run stops after the first step that reaches the duration of `cfg`, up to 1 step late. The central
+temperature and the bound water are the 2-D values at the last step less the change that the 1-D
+sphere has between the duration and this step. Their difference to the 1-D values at the duration is
+then the difference of the 2 models at the time of the last step.
+
+# Arguments
+- `cfg`: Hydrous `SimulationConfig` of `make_hydrous_venting_config`, whose end time lies 1 yr before
+  the full duration.
+
+# Returns
+- `NamedTuple`: Central temperature, bound-water fractions, vented mass, and 3-D water drift;
+  `M_water_added` [kg] and `water_added_share` [-], the water that the porosity limits added;
+  `T_centre_last`, `f_water_retained_last` and `t_last_yr`, the temperature, bound-water fraction
+  and time after formation at the last step; `M_vent_ref`, the vented mass of the 1-D sphere [kg] at
+  the last step. The fractions are not cut to 0 to 1, so no error of the budget is hidden.
+"""
+function run_hydrous_venting_case_2d(cfg::SimulationConfig)
+    duration_yr = round(cfg.time.endtime + 1.0 - cfg.time.start_time; digits=3)
     n_ref_steps = max(1, round(Int, duration_yr / cfg.time.dt_initial))
-    ref_1d = if ref === nothing
-        solve_hydrous_venting_sphere_1d(;
-            R_p=cfg.geometry.rplanet,
-            t_form_yr=cfg.time.start_time,
-            dt_yr=duration_yr / n_ref_steps,
-            n_steps=n_ref_steps,
-            XW_init=cfg.materials.XWsolidm_init[1],
-            phi_init=cfg.thermodynamics.phim0,
-            k_rock=cfg.materials.kphim0[1],
-            k_vent=cfg.venting.k_vent,
-        )
-    else
-        ref
-    end
+    sphere(t_yr) = solve_hydrous_venting_sphere_1d(;
+        R_p=cfg.geometry.rplanet,
+        t_form_yr=cfg.time.start_time,
+        dt_yr=t_yr / n_ref_steps,
+        n_steps=n_ref_steps,
+        XW_init=cfg.materials.XWsolidm_init[1],
+        phi_init=cfg.thermodynamics.phim0,
+        k_rock=cfg.materials.kphim0[1],
+        k_vent=cfg.venting.k_vent,
+        vent_depth=1.5 * cfg.grid.xsize / (cfg.grid.Nx - 1),
+    )
+    ref_1d = sphere(duration_yr)
 
     w0, coords = mktempdir() do d0
         st0, c0, _, tel0, _ = Erebus.init_simulation(cfg; output_path=d0)
@@ -3758,7 +3919,6 @@ function run_hydrous_venting_case_2d(
         )
     end
     w1 = hydrous_water_budget(st)
-    water_drift = hydrous_water_drift(w0, w1)
 
     Nx = cfg.grid.Nx
     dx = cfg.grid.xsize / (Nx - 1)
@@ -3769,11 +3929,17 @@ function run_hydrous_venting_case_2d(
     _, t_bin = PSV.radial_bin_medians(r_m, st.markers.core.tkm[rock], R_p, dx / 2)
     energy_res = _spherical_thermal_lse_residual(st, coords, cfg)
 
-    f_ret = clamp(w1.bnd / w0.bnd, 0.0, 1.0)
+    t_last_yr = t_fin_yr - cfg.time.start_time
+    late = sphere(t_last_yr)
+    f_last = bound_water_share(w0.bnd, w1.bnd)
+    f_ret = f_last - (late.f_water_retained - ref_1d.f_water_retained)
     f_rel = 1.0 - f_ret
     return (;
         dx,
-        T_centre=t_bin[1],
+        T_centre=t_bin[1] - (late.T[1] - ref_1d.T[1]),
+        T_centre_last=t_bin[1],
+        f_water_retained_last=f_last,
+        t_last_yr,
         T_centre_ref=ref_1d.T[1],
         f_bound_released=f_rel,
         f_bound_released_ref=ref_1d.f_bound_released,
@@ -3782,8 +3948,11 @@ function run_hydrous_venting_case_2d(
         f_water_retained=f_ret,
         f_water_retained_ref=ref_1d.f_water_retained,
         M_vent_esc=w1.out,
+        M_vent_ref=late.M_vent,
         M_rock_loss=w0.retained - w1.retained,
-        water_drift,
+        water_drift=hydrous_water_drift(w0, w1),
+        water_added_share=hydrous_water_added(w0, w1),
+        M_water_added=w1.added - w0.added,
         energy_lse_residual=energy_res,
         ref_1d,
     )
@@ -4078,6 +4247,7 @@ function metric_units(id::AbstractString)::String
     startswith(id, "core_radius_") && return "m"
     (startswith(id, "centre_t_final_") || startswith(id, "hyd_centre_t_final_")) &&
         return "K"
+    startswith(id, "hyd_water_added_kg_") && return "kg"
     return "dimensionless"
 end
 
@@ -4165,6 +4335,11 @@ function metric_limit(id::AbstractString)
         return (; atol=ESC_FRAC_ATOL_R300, rtol=0.0, comparison="isapprox")
     startswith(id, "closure_") &&
         return (; atol=CLOSURE_DRIFT_LIMIT, rtol=0.0, comparison="le_atol")
+    if startswith(id, "hyd_water_added_")
+        at = HYDROUS_WATER_ADDED_LIMIT
+        startswith(id, "hyd_water_added_kg_") && (at *= HYD_WATER_START_KG)
+        return (; atol=at, rtol=0.0, comparison="le_atol")
+    end
     startswith(id, "hyd_water_drift_") &&
         return (; atol=HYDROUS_WATER_DRIFT_LIMIT, rtol=0.0, comparison="le_atol")
     startswith(id, "iron_inventory_drift_") &&
@@ -4446,7 +4621,11 @@ function suite_case_metrics(entry)::Vector{String}
     elseif startswith(tag, "hyd_")
         sfx = tag[5:end]
         return [
-            "hyd_f_bound_H2O_$(sfx)", "hyd_centre_t_final_$(sfx)", "hyd_water_drift_$(sfx)"
+            "hyd_f_bound_H2O_$(sfx)",
+            "hyd_centre_t_final_$(sfx)",
+            "hyd_water_drift_$(sfx)",
+            "hyd_water_added_$(sfx)",
+            "hyd_water_added_kg_$(sfx)",
         ]
     elseif startswith(tag, "esc_")
         sfx = tag[5:end]
@@ -4511,6 +4690,8 @@ function expected_suite_references()::Dict{String,Float64}
             out["hyd_f_bound_H2O_$(sfx)"] = r_hy.f_water_retained
             out["hyd_centre_t_final_$(sfx)"] = r_hy.T[1]
             out["hyd_water_drift_$(sfx)"] = 0.0
+            out["hyd_water_added_$(sfx)"] = 0.0
+            out["hyd_water_added_kg_$(sfx)"] = 0.0
         elseif startswith(tag, "esc_")
             sfx = tag[5:end]
             r = get_mo(rp, tf_myr, tag)
@@ -4557,21 +4738,31 @@ const _PINNED_SUITE_REFS = (
     "mo_f_core_C_tf0p42" => 0.5721378156037065,
     "mo_f_retained_H_tf2p50" => 1.0,
     "mo_f_core_C_tf2p50" => 0.0,
-    "hyd_f_bound_H2O_tf1p10" => 0.33817035773100684,
-    "hyd_centre_t_final_tf1p10" => 925.4528857828535,
+    "hyd_f_bound_H2O_tf1p10" => 0.23251018982971616,
+    "hyd_centre_t_final_tf1p10" => 990.6312319679349,
     "hyd_water_drift_tf1p10" => 0.0,
-    "hyd_f_bound_H2O_tf1p35" => 0.5557856722304966,
-    "hyd_centre_t_final_tf1p35" => 797.2498723658869,
+    "hyd_water_added_tf1p10" => 0.0,
+    "hyd_water_added_kg_tf1p10" => 0.0,
+    "hyd_f_bound_H2O_tf1p35" => 0.491905967189659,
+    "hyd_centre_t_final_tf1p35" => 798.6255552548357,
     "hyd_water_drift_tf1p35" => 0.0,
-    "hyd_f_bound_H2O_tf1p65" => 0.8994231045341072,
-    "hyd_centre_t_final_tf1p65" => 772.0789110430878,
+    "hyd_water_added_tf1p35" => 0.0,
+    "hyd_water_added_kg_tf1p35" => 0.0,
+    "hyd_f_bound_H2O_tf1p65" => 0.8952718613200614,
+    "hyd_centre_t_final_tf1p65" => 772.0531110816008,
     "hyd_water_drift_tf1p65" => 0.0,
+    "hyd_water_added_tf1p65" => 0.0,
+    "hyd_water_added_kg_tf1p65" => 0.0,
     "hyd_f_bound_H2O_tf2p10" => 1.0,
-    "hyd_centre_t_final_tf2p10" => 649.7838093782833,
+    "hyd_centre_t_final_tf2p10" => 649.8099992260861,
     "hyd_water_drift_tf2p10" => 0.0,
+    "hyd_water_added_tf2p10" => 0.0,
+    "hyd_water_added_kg_tf2p10" => 0.0,
     "hyd_f_bound_H2O_tf3p00" => 1.0,
-    "hyd_centre_t_final_tf3p00" => 446.4626622652913,
+    "hyd_centre_t_final_tf3p00" => 446.47362856847474,
     "hyd_water_drift_tf3p00" => 0.0,
+    "hyd_water_added_tf3p00" => 0.0,
+    "hyd_water_added_kg_tf3p00" => 0.0,
     "esc_frac_total_r35" => 0.10703116878224485,
     "esc_frac_total_r50" => 0.03798314627420465,
     "esc_frac_total_r150" => 0.002474218094101704,

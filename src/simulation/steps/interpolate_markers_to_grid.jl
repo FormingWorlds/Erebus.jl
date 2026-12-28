@@ -850,6 +850,21 @@ function interpolate_markers_to_grid!(
         grids.RY,
     )
 
+    if has_pore_water(markers)
+        # The sums of the Vx nodes are free now
+        rock_cells!(PHIXSUM, KXSUM, core, coords)
+        join_rock_faces!(
+            grids.RX,
+            grids.RY,
+            grids.RHOFX,
+            grids.RHOFY,
+            core,
+            PHIXSUM,
+            coords,
+            (RXSUM, RHOFXSUM, WTXSUM),
+        )
+    end
+
     # Normalize P-node properties
     compute_p_node_properties!(
         RHOSUM,
@@ -885,6 +900,80 @@ function interpolate_markers_to_grid!(
         update_rock_halo_mask!(rock_p_raw, rock_halo_p, markers, coords)
     end
 
+    return nothing
+end
+
+"""
+Let the pore water flow between rock cells through rock, and between rock and air not at all.
+
+$(SIGNATURES)
+
+The air between the markers of a rough surface has pores that are almost closed. Its flow resistance
+is some 10 orders of magnitude above the one of rock, so 1 marker of air in the mean of a face
+would close it. A face between 2 cells of the body therefore takes the mean of its rock markers, for
+the resistance and for the density of the water in the pores. A face between the body and the air gets
+at least the resistance of air: only the vents join them.
+
+# Arguments
+- `RX`, `RY`: fluid viscosity over permeability at the Vx and Vy nodes [Pa s/m^2], means over all
+  markers; the faces with a cell of the body change
+- `RHOFX`, `RHOFY`: density of the pore fluid at these nodes [kg/m^3], means over all markers; the
+  faces between 2 cells of the body change
+- `core`: core marker arrays
+- `rock`: share of rock in the cells from [`rock_cells!`](@ref) [-]
+- `coords`: grid coordinates
+- `work`: 3 work arrays of the size of `RX`
+
+# Returns
+- `nothing`
+"""
+function join_rock_faces!(
+    RX::Matrix{Float64},
+    RY::Matrix{Float64},
+    RHOFX::Matrix{Float64},
+    RHOFY::Matrix{Float64},
+    core::CoreGroup,
+    rock::Matrix{Float64},
+    coords::GridCoordinates,
+    work::NTuple{3,Matrix{Float64}},
+)::Nothing
+    (; xvx, yvx, xvy, yvy, jmin_vx, jmax_vx, imin_vx, imax_vx) = coords
+    (; jmin_vy, jmax_vy, imin_vy, imax_vy) = coords
+    vx_nodes = (xvx, yvx, coords.dx, coords.dy, jmin_vx, jmax_vx, imin_vx, imax_vx)
+    vy_nodes = (xvy, yvy, coords.dx, coords.dy, jmin_vy, jmax_vy, imin_vy, imax_vy)
+    _join_rock_faces!(RX, RHOFX, core, rock, vx_nodes, CartesianIndex(0, 1), work)
+    _join_rock_faces!(RY, RHOFY, core, rock, vy_nodes, CartesianIndex(1, 0), work)
+    return nothing
+end
+
+"Faces of 1 direction for [`join_rock_faces!`](@ref); `next` leads from a P node across its face"
+function _join_rock_faces!(
+    R, RHOF, core, rock, nodes, next::CartesianIndex{2}, work
+)::Nothing
+    resistance, density, weight = work
+    foreach(a -> fill!(a, 0.0), work)
+    air = 0.0
+    @inbounds for m in eachindex(core.tm)
+        r_m = core.etafluidcur_inv_kphim[m]
+        if core.tm[m] >= 3
+            air = max(air, r_m)
+            continue
+        end
+        i, j, weights = fix_weights(core.xm[m], core.ym[m], nodes...)
+        interpolate_add_to_grid!(i, j, weights, r_m, resistance)
+        interpolate_add_to_grid!(i, j, weights, core.rhofluidcur[m], density)
+        interpolate_add_to_grid!(i, j, weights, 1.0, weight)
+    end
+    @inbounds for k in CartesianIndices(R)
+        checkbounds(Bool, rock, k + next) || continue
+        here, there = rock[k] >= 0.5, rock[k + next] >= 0.5
+        if here && there
+            weight[k] > 0.0 || continue
+            R[k], RHOF[k] = resistance[k] / weight[k], density[k] / weight[k]
+        elseif here != there
+            R[k] = max(R[k], air)
+        end
+    end
     return nothing
 end
 

@@ -389,8 +389,9 @@ No marker cools below the temperature of the disk; heat that would cool it furth
 # Arguments
 - `state`: simulation state after the vents took their water; `tkm` of the markers changes
 - `water`: result of [`advance_marker_thermo_porosity_venting!`](@ref) with the volumes
-  `vented_own_m` and `vented_flow_m` of each marker [m^3], or [m^2] with planar flow
-- `inflow`: water that flows into each cell, as a share of its pore volume [-]
+  `vented_own_m` and `vented_flow_m` of each marker [m^3], or [m^2] with planar flow.
+  For liquid nodes the part `vented_node_m` of the flow has its own weights `through` [-].
+- `inflow`: inflow per pore volume at nodes with ice or unknown phase [-]
 - `coords`: grid coordinates
 - `cfg`: simulation configuration
 - `ice`: result of [`pore_ice_melting`](@ref)
@@ -419,15 +420,19 @@ function _melt_vented_ice!(
     Xfe_bulk::Union{Nothing,Vector{Float64}}=nothing,
 )::Nothing
     core, own, replaced = state.markers.core, water.vented_own_m, water.vented_flow_m
-    all(v -> v === nothing || length(v) == length(core.tm), (own, replaced, Xfe_bulk)) ||
-        throw(DimensionMismatch("the vented water and the metal need 1 value per marker"))
-    size(inflow) == size(state.grids.tk2) ||
+    sent = get(water, :vented_node_m, nothing)
+    all(
+        v -> v === nothing || length(v) == length(core.tm), (own, replaced, sent, Xfe_bulk)
+    ) || throw(DimensionMismatch("the vented water and the metal need 1 value per marker"))
+    size(inflow) == size(state.grids.tk2) &&
+    (sent === nothing || size(water.through) == size(inflow)) ||
         throw(DimensionMismatch("the inflow needs 1 value per P node"))
     fluid_capacity = fluid_heat_capacity(cfg)
     T_least = min(T_disk, ice.range.tmfluidphase)
     frozen_m = 1.0 .- pore_liquid_fractions!(Float64[], state.markers, cfg)
     ice_share = _inflow_ice_share(state, frozen_m, coords, cfg.geometry.spherical_flow)
     inflow_ice = inflow .* ice_share
+    sent_ice = sent === nothing ? nothing : water.through .* ice_share
     @inbounds for m in eachindex(own)
         own[m] > 0.0 || replaced[m] > 0.0 || continue
         T, X, phi = core.tkm[m], core.XWsolidm[m], core.phim[m]
@@ -435,7 +440,13 @@ function _melt_vented_ice!(
         if replaced[m] > 0.0
             i, j, weights = p_node_weights(core, m, coords)
             share(nodes) = dot4(grid_vector(i, j, nodes), weights)
-            V_ice += replaced[m] * share(inflow_ice) / share(inflow)
+            # Only the inflow that reaches a vent at a liquid node contributes there.
+            direct = sent === nothing ? 0.0 : sent[m]
+            rest = replaced[m] - direct
+            rest > 0.0 && (V_ice += rest * share(inflow_ice) / share(inflow))
+            if direct > 0.0
+                V_ice += direct * share(sent_ice) / share(water.through)
+            end
         end
         V_ice <= 0.0 && continue
         volume = solid_rock_volume(core.n_rock_m[m], X, core.v_metal_m[m]) / (1.0 - phi)

@@ -6019,6 +6019,85 @@ function drainable_pore_fraction!(
 end
 
 """
+Share of rock in the cells of the P nodes, and the cells of the body.
+
+$(SIGNATURES)
+
+# Arguments
+- `core`: core marker arrays
+- `coords`: grid coordinates
+
+# Returns
+- `Tuple{Matrix{Float64},BitMatrix}`: result of [`rock_cells!`](@ref), and `true` for the cells of
+  the body
+"""
+function rock_cells(core::CoreGroup, coords::GridCoordinates)
+    rock = zeros(coords.Ny1, coords.Nx1)
+    rock_cells!(rock, zero(rock), core, coords)
+    return rock, rock .>= 0.5
+end
+
+"""
+Set the share of rock in the cells of the P nodes.
+
+$(SIGNATURES)
+
+A cell belongs to the body if at least half of its markers are rock. So does a cell with air that
+the cells of the body enclose: its water has no way to the surface.
+
+# Arguments
+- `rock`: share of the markers of a cell that are rock [-], 0 without markers and 1 in an enclosed
+  cell; at least 0.5 in the cells of the body
+- `air`: work array of the same size
+- `core`: core marker arrays
+- `coords`: grid coordinates
+
+# Returns
+- `nothing`
+"""
+function rock_cells!(
+    rock::Matrix{Float64}, air::Matrix{Float64}, core::CoreGroup, coords::GridCoordinates
+)::Nothing
+    (; xp, yp, dx, dy, Ny1, Nx1) = coords
+    fill!(rock, 0.0)
+    markers = fill!(air, 0.0)
+    @inbounds for m in eachindex(core.tm)
+        j = clamp(floor(Int, (core.xm[m] - xp[1]) / dx + 0.5) + 1, 1, Nx1)
+        i = clamp(floor(Int, (core.ym[m] - yp[1]) / dy + 0.5) + 1, 1, Ny1)
+        markers[i, j] += 1.0
+        core.tm[m] < 3 && (rock[i, j] += 1.0)
+    end
+    rock ./= max.(markers, 1.0)
+    fill!(air, 0.0)
+    while _spread_air!(air, rock)
+    end
+    @inbounds for k in eachindex(rock)
+        iszero(air[k]) && rock[k] < 0.5 && (rock[k] = 1.0)
+    end
+    return nothing
+end
+
+"""
+Mark the cells without enough rock that air reaches from the edge of the domain or from a cell with
+the mark, in 1 pass forwards and 1 backwards; `true` if it marked a cell.
+"""
+function _spread_air!(air::Matrix{Float64}, rock::Matrix{Float64})::Bool
+    Ny1, Nx1 = size(rock)
+    found = false
+    @inbounds for back in (false, true), b in 1:Nx1, a in 1:Ny1
+        i, j = back ? (Ny1 + 1 - a, Nx1 + 1 - b) : (a, b)
+        rock[i, j] < 0.5 && iszero(air[i, j]) || continue
+        if i in (1, Ny1) ||
+            j in (1, Nx1) ||
+            air[i - 1, j] + air[i + 1, j] + air[i, j - 1] + air[i, j + 1] > 0.0
+            air[i, j] = 1.0
+            found = true
+        end
+    end
+    return found
+end
+
+"""
 Share of the pore water of the rock around each P node that is liquid, or that is ice.
 
 $(SIGNATURES)
@@ -6123,12 +6202,17 @@ Shares of the pore water at the P nodes that flow away and that the vents take i
 
 $(SIGNATURES)
 
-The markers give their pore volume to the 4 nodes around them. A node with this pore volume
-`V_p` loses `div q V dt` to the flow, with the face fluxes and the volume `V` of the
-continuity row, and `S V dt` to the vents. Each marker then loses the shares of its nodes, so
-the sum over the markers equals the sum over the nodes. The vents share their loss over the
-liquid pore volume above `phimin` ([`drainable_pore_volume`](@ref)), so they take no ice and
-empty no marker below `phimin`.
+Each rock marker contributes the same pore volume and drainable volume to its 4 nodes,
+weighted by position. Both volumes use the porosity after reaction and before drainage.
+Inactive boundary nodes take nothing. Their weights do not transfer to the interior.
+
+At a node with liquid water only, the net loss includes both Darcy flow and venting.
+Each marker supplies its share of the drainable volume until the node exhausts that volume.
+Gains and any excess loss follow total pore volume. The vent takes the inflow first.
+Only the rest counts towards the loss of local water.
+
+Where a donor holds ice or the liquid fraction is unknown, Darcy flow follows pore volume.
+The vent takes drainable water first and distributes any excess by pore volume.
 A node without pore volume of rock loses nothing.
 
 # Arguments
@@ -6142,14 +6226,18 @@ A node without pore volume of rock loses nothing.
 - `phimin`: smallest porosity [-]
 - `spherical_flow`: `geometry.spherical_flow`
 - `xcenter`, `ycenter`: centre of the body [m]
-- `liquid_m`: melted fraction of the pore water of the markers [-], or `nothing` for 1
+- `liquid_m`: melted fraction of each marker [-], or `nothing` for unknown phase
 
 # Returns
-- `NamedTuple`: node arrays `flow` (lost share of the pore volume [-], negative for a gain),
-  `inflow` (water that flows in through all faces, as a share of the pore volume [-]) and `vent`
-  (lost share of the pore volume that a vent can drain [-]), the sums `vented` (to the vents) and
-  `to_air` (from nodes with rock to nodes without rock) [m^3], or [m^2] with planar flow, and
-  `liquid_m`
+- `NamedTuple`: `flow` is the loss per pore volume, negative for a gain.
+  At liquid nodes `drain` is the rest of the net loss per drainable volume.
+  Here `vent_open`, `vent_pore` and `through` describe the vent alone, as shares of drainable
+  volume, pore volume and pore volume, respectively.
+  At other nodes `inflow` and `passed` are the inflow and excess vent loss per pore volume.
+  The vent takes a fraction `vent` of the drainable volume there.
+  All shares are dimensionless.
+  The totals `vented` and `to_air` give the volumes lost to vents and to nodes without rock
+  [m^3], or [m^2] with planar flow. The result also contains `liquid_m`.
 
 # Throws
 - `DimensionMismatch`: if `liquid_m` does not have 1 value per marker
@@ -6171,32 +6259,66 @@ function pore_water_loss(
         length(liquid_m) == length(core.tm) ||
         throw(DimensionMismatch("liquid_m needs 1 value per marker"))
     n, X, phi, metal = core.n_rock_m, core.XWsolidm, core.phim, core.v_metal_m
-    liquid(m) = liquid_m === nothing ? 1.0 : liquid_m[m]
-    pore, open = zeros(coords.Ny1, coords.Nx1), zeros(coords.Ny1, coords.Nx1)
-    _add_rock_volume_to_nodes!(
-        pore, core, m -> marker_pore_volume(n[m], X[m], phi[m], metal[m]), coords
-    )
-    _add_rock_volume_to_nodes!(
-        open,
-        core,
-        m -> drainable_pore_volume(n[m], X[m], phi[m], phimin, liquid(m), metal[m]),
-        coords,
-    )
-    flow, inflow, vent = zero(pore), zero(pore), zero(pore)
+    pore = zeros(coords.Ny1, coords.Nx1)
+    open, ice = zero(pore), zero(pore)
+    @inbounds for m in eachindex(core.tm)
+        core.tm[m] < 3 || continue
+        i, j, weights = p_node_weights(core, m, coords)
+        liquid = liquid_m === nothing ? 1.0 : liquid_m[m]
+        p = marker_pore_volume(n[m], X[m], phi[m], metal[m])
+        d = drainable_pore_volume(n[m], X[m], phi[m], phimin, liquid, metal[m])
+        interpolate_add_to_grid!(i, j, weights, p, pore)
+        interpolate_add_to_grid!(i, j, weights, d, open)
+        if liquid < 1.0 && p > 0.0
+            interpolate_add_to_grid!(i, j, weights, 1.0, ice)
+        end
+    end
+    drain, vent_open, vent_pore, through = zero(pore), zero(pore), zero(pore), zero(pore)
+    flow, inflow, vent, passed = zero(pore), zero(pore), zero(pore), zero(pore)
     vented = to_air = 0.0
     @inbounds for j in 2:coords.Nx, i in 2:coords.Ny
         pore[i, j] > 0.0 || continue
         V = _flow_cell_volume(i, j, coords; spherical_flow, xcenter, ycenter)
         divq = _darcy_divergence(qxD, qyD, i, j, coords, spherical_flow, xcenter, ycenter)
-        flow[i, j] = divq * V * dt / pore[i, j]
         faces = _face_inflows(qxD, qyD, i, j, coords, spherical_flow, xcenter, ycenter)
-        inflow[i, j] = sum(faces) * V * dt / pore[i, j]
-        to_air += divq * V * dt
-        open[i, j] > 0.0 || continue
-        vent[i, j] = S_vent[i, j] * V * dt / open[i, j]
-        vented += S_vent[i, j] * V * dt
+        incoming = sum(faces) * V * dt
+        outgoing = divq * V * dt
+        to_air += outgoing
+        taken = S_vent[i, j] * V * dt
+        P, D = pore[i, j], open[i, j]
+        if liquid_m !== nothing && iszero(ice[i, j])
+            net = outgoing + taken
+            supplied = clamp(net, 0.0, D)
+            flow[i, j] = (net - supplied) / P
+            D > 0.0 && (drain[i, j] = supplied / D)
+            # Partition the vent at this node before interpolation to the markers.
+            sent = min(taken, incoming)
+            source = taken - sent
+            through[i, j] = sent / P
+            D > 0.0 && (vent_open[i, j] = min(source, D) / D)
+            vent_pore[i, j] = max(source - D, 0.0) / P
+        else
+            flow[i, j] = outgoing / P
+            inflow[i, j] = incoming / P
+            own = min(taken, D)
+            own > 0.0 && (vent[i, j] = own / D)
+            passed[i, j] = (taken - own) / P
+        end
+        vented += taken
     end
-    return (; flow, inflow, vent, vented, to_air, liquid_m)
+    return (;
+        flow,
+        inflow,
+        vent,
+        passed,
+        drain,
+        vent_open,
+        vent_pore,
+        through,
+        vented,
+        to_air,
+        liquid_m,
+    )
 end
 
 """
@@ -6490,6 +6612,8 @@ $(SIGNATURES)
 - `liquid`: melted fraction of the pore water [-]
 - `phimin`, `phimax`: limits of the porosity [-]
 - `v_metal`: volume of the metal of the marker [m^3], or per metre of depth [m^2]
+- `passed`: excess vent loss as a share of the pore volume [-]
+- `drain`: fraction of drainable water lost at liquid nodes, including vent losses [-]
 
 # Returns
 - `NTuple{3,Float64}`: porosity [-], pore volume that the vents took and pore volume that the
@@ -6508,10 +6632,15 @@ $(SIGNATURES)
     phimin::Float64,
     phimax::Float64,
     v_metal::Float64=0.0,
+    passed::Float64=0.0,
+    drain::Float64=0.0,
 )
     V_pore = marker_pore_volume(n_rock, XWsolid, phi, v_metal)
-    V_vent = vent * drainable_pore_volume(n_rock, XWsolid, phi, phimin, liquid, v_metal)
+    V_open = drainable_pore_volume(n_rock, XWsolid, phi, phimin, liquid, v_metal)
+    V_vent = vent * V_open
+    V_vent += passed * V_pore
     kept = 1.0 - flow
+    drain > 0.0 && V_open > 0.0 && (kept -= drain * V_open / V_pore)
     V_vent > 0.0 && (kept -= V_vent / V_pore)
     phi_new = kept > 0.0 ? phi * kept / (1.0 - phi + phi * kept) : 0.0
     phi_end = clamp(phi_new, phimin, phimax)
@@ -6531,7 +6660,9 @@ $(SIGNATURES)
 
 # Returns
 - `NamedTuple`: `vented_flow_m`, the vented water of a marker that the flow brought in the same
-  step, and `vented_own_m`, the rest of its vented water [m^3], or [m^2] with planar flow
+  step, and `vented_own_m`, the rest of its vented water [m^3], or [m^2] with planar flow.
+  For liquid nodes `vented_node_m` gives their part of `vented_flow_m` in the same units
+  and `through` gives the corresponding share of pore volume at each node [-].
 
 # Throws
 - `DimensionMismatch`: if `pore_loss` has a melted fraction for fewer than `marknum` markers
@@ -6541,7 +6672,9 @@ function _marker_vent_water(pore_loss::Union{Nothing,NamedTuple}, marknum::Int)
     liquid_m === nothing ||
         length(liquid_m) >= marknum ||
         throw(DimensionMismatch("pore_loss.liquid_m needs 1 value per marker"))
-    return (vented_own_m=zeros(Float64, marknum), vented_flow_m=zeros(Float64, marknum))
+    water = (vented_own_m=zeros(Float64, marknum), vented_flow_m=zeros(Float64, marknum))
+    liquid_m === nothing && return water
+    return (; water..., vented_node_m=zeros(marknum), through=pore_loss.through)
 end
 
 """
@@ -6557,8 +6690,8 @@ The vents take the water that flows in first, and then the water of the pores.
 - `m`: marker index
 - `n_rock`: amount of rock of the marker [mol of silicate], or per metre of depth [mol/m]
 - `XWsolid`: molar fraction of hydrated silicate [-]
-- `loss`: result of [`pore_water_loss`](@ref). Without `liquid_m` all water is liquid, and
-  without `inflow` the vents take the water of the pores alone
+- `loss`: result of [`pore_water_loss`](@ref). Without `liquid_m` the phase is unknown.
+  Without `inflow` and `passed` the vents take the water of the pores alone.
 - `stencil`: row, column and weights of the 4 P nodes around the marker
 - `phimin`, `phimax`: limits of the porosity [-]
 - `v_metal`: volume of the metal of the marker [m^3], or per metre of depth [m^2]
@@ -6587,7 +6720,9 @@ The vents take the water that flows in first, and then the water of the pores.
     liquid_m = get(loss, :liquid_m, nothing)
     liquid = liquid_m === nothing ? 1.0 : liquid_m[m]
     inflow = haskey(loss, :inflow) ? share(loss.inflow) : 0.0
-    V_inflow = inflow * marker_pore_volume(n_rock, XWsolid, phim[m], v_metal)
+    phi = phim[m]
+    V_pore = marker_pore_volume(n_rock, XWsolid, phi, v_metal)
+    V_inflow = inflow * V_pore
     phim[m], V_vent, V_cutoff = _drained_porosity(
         n_rock,
         XWsolid,
@@ -6598,9 +6733,22 @@ The vents take the water that flows in first, and then the water of the pores.
         phimin,
         phimax,
         v_metal,
+        passed=haskey(loss, :passed) ? share(loss.passed) : 0.0,
+        drain=haskey(loss, :drain) ? share(loss.drain) : 0.0,
     )
     V_flow = min(V_vent, V_inflow)
-    water.vented_own_m[m], water.vented_flow_m[m] = V_vent - V_flow, V_flow
+    V_own = V_vent - V_flow
+    if liquid_m !== nothing && haskey(loss, :through)
+        # The net loss already includes these vents. Only record where their water came from.
+        sent = share(loss.through) * V_pore
+        V_open = drainable_pore_volume(n_rock, XWsolid, phi, phimin, liquid, v_metal)
+        source = share(loss.vent_open) * V_open + share(loss.vent_pore) * V_pore
+        V_own += source
+        V_flow += sent
+        V_vent += source + sent
+        haskey(water, :vented_node_m) && (water.vented_node_m[m] = sent)
+    end
+    water.vented_own_m[m], water.vented_flow_m[m] = V_own, V_flow
     return V_vent, V_cutoff
 end
 

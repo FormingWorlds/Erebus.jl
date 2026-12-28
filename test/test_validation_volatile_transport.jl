@@ -220,21 +220,264 @@ const VT_SUITE_RECORD = DEFAULT_VOLATILE_TRANSPORT_SUITE_RECORD
         @test hyd_early.f_water_lost > hyd_mid.f_water_lost > hyd_late.f_water_lost
         @test 0.15 <= hyd_early.f_water_lost <= 1.0
         @test 0.0 <= hyd_late.f_water_lost <= 0.02
+        # The water that the vents take is the water that the rock and the pores lose
+        for r in (hyd_early, hyd_mid, hyd_late)
+            @test isapprox(
+                r.M_vent, r.M_water_init - r.M_water_retained; atol=1.0e-10 * r.M_water_init
+            )
+            @test r.energy_rel_error < 1.0e-9
+        end
+        # The freed water leaves the hot centre; if it stayed, it would fill 0.3 of the volume
+        @test 0.0 < hyd_early.phi[1] < 0.1
+
+        # Without a source the water starts at rest and stays: 26Al has decayed after 40 Myr
+        still = VTV.solve_hydrous_venting_sphere_1d(; t_form_yr=4.0e7, Nr=160, eta=Inf)
+        @test still.M_vent < 1.0e-9 * still.M_water_init
+        # Its pressure is its weight under the gravity of the sphere, G M(r) / r^2
+        X, phi = VTV.HYD_XW_INIT, VTV.HYD_PHI_INIT
+        dry, wet = VTV.M_D_HYD, VTV.M_D_HYD + VTV.M_H2O_REF
+        solid = (1.0 - X) * dry / VTV.RHO_SIL_REF + X * wet / VTV.RHO_W_HYD
+        rock = ((1.0 - X) * dry + X * wet) / solid
+        rho = (1.0 - phi) * rock + phi * VTV.RHO_FLUID_HYD
+        slope = 4.0 * pi / 3.0 * VTV.G_GRAV_REF * rho * VTV.RHO_FLUID_HYD
+        rest = 0.5 * slope .* (VTV.R_PLANET_CASE^2 .- still.r .^ 2)
+        @test all(isapprox.(still.pf[1:100], rest[1:100]; rtol=2.0e-2))
+
+        # Parts of the solver against exact solutions, for dry rock with open pores
+        Nr, R = 160, 5.0e4
+        volume = 4.0 * pi / 3.0 .* diff(range(0.0, R; length=Nr + 1) .^ 3)
+        shells(phi, T) = VTV.HydrousShells(
+            volume ./ VTV.V_DRY_HYD,
+            zeros(Nr),
+            volume .* phi ./ (1.0 - phi),
+            fill(T, Nr),
+            zeros(Nr),
+        )
+        k_rock, release, dt = 1.0e-14, 2.0e-14, 1.0e13
+        function drain(phi, T, freed; extra=zeros(Nr), steps=30)
+            s = shells(phi, T)
+            geo = VTV._shell_geometry(s)
+            s.pf .= VTV._rest_pressure_1d(geo, 10.0) .+ extra
+            settings = (; k_rock, phi_init=phi, k_vent=1.0e-8, eta=Inf, vent_depth=1.0e3)
+            local flow
+            for _ in 1:steps
+                flow = VTV._drain_shells!(
+                    s, geo, freed * dt .* geo.volume, dt; settings..., P_vent=10.0
+                )
+            end
+            return (; s.pf, flow.moved, flow.vented, geo)
+        end
+        for phi in (VTV.HYD_PHI_INIT, VTV.HYD_PHIMIN)
+            fed, rest = drain(phi, 300.0, release), drain(phi, 300.0, 0.0)
+            (; geo) = fed
+            @test isapprox(fed.vented, release * dt * sum(geo.volume); rtol=1.0e-6)
+            # A steady source drives the pressure eta s (r_out^2 - r^2) / (6 k) above that at r_out
+            excess = fed.pf .- rest.pf
+            exact =
+                VTV.MU_FLUID_HYD * release / (6.0 * k_rock) .*
+                (geo.rc[end]^2 .- geo.rc .^ 2)
+            @test all(isapprox.((excess .- excess[end])[1:100], exact[1:100]; rtol=1.0e-2))
+            @test abs(rest.vented) < 1.0e-6 * fed.vented
+        end
+        # No water leaves through a frozen shell, and at 273 K all pore water is still ice
+        for T in (250.0, VTV.T_FREEZE_HYD)
+            @test iszero(drain(VTV.HYD_PHI_INIT, T, release).vented)
+        end
+        thawed = drain(VTV.HYD_PHI_INIT, VTV.T_FREEZE_HYD + 0.01, release)
+        @test isapprox(thawed.vented, release * dt * sum(thawed.geo.volume); rtol=1.0e-6)
+        # Vents take no water in: rock that takes up water lowers the pressure of the outer shell
+        dry = drain(VTV.HYD_PHI_INIT, 300.0, -0.01 * release)
+        @test iszero(dry.vented) && dry.pf[end] < 0.0
+        # The model has no rule for a shell that gives off more water than it holds, so it stops:
+        # outwards and inwards, and below a frozen surface
+        push_out, push_in = zeros(Nr), zeros(Nr)
+        push_out[1:80] .= 1.0e7
+        push_in[end] = 1.0e7
+        for (T, extra) in ((300.0, push_out), (300.0, push_in), (250.0, push_in))
+            @test_throws "more water than it holds" drain(
+                VTV.HYD_PHIMIN, T, 0.0; extra, steps=1
+            )
+        end
+        # A step that the heat balance cannot settle stops the model too
+        @test_throws "did not converge" VTV.solve_hydrous_venting_sphere_1d(;
+            Nr=8, t_form_yr=1.0e5, dt_yr=1.5e5, n_steps=1
+        )
+        # Dry rock has no bound water to lose
+        bare = VTV.solve_hydrous_venting_sphere_1d(; t_form_yr=1.10e6, Nr=16, XW_init=0.0)
+        @test all(iszero, bare.XW)
+        @test isapprox(bare.f_water_retained, 1.0; atol=1.0e-12) &&
+            bare.f_water_lost <= 1.0e-12
+        # A share below the floor of the logarithm stays as it is, and no shell takes up water
+        trace = VTV.solve_hydrous_venting_sphere_1d(;
+            t_form_yr=1.10e6, Nr=16, XW_init=1.0e-12
+        )
+        @test all(<=(1.0e-12), trace.XW) &&
+            isapprox(trace.f_water_retained, 1.0; rtol=1.0e-9)
+        # The water that flows in stores in the pores of a frozen shell
+        pulse = zeros(Nr)
+        pulse[end] = 100.0
+        frozen = drain(VTV.HYD_PHI_INIT, 250.0, 0.0; extra=pulse, steps=1)
+        rest = VTV._rest_pressure_1d(frozen.geo, 10.0)
+        stored =
+            VTV.HYD_PHI_INIT *
+            (VTV.BETA_SOLID_HYD + VTV.BETA_FLUID_HYD) *
+            frozen.geo.volume[end] *
+            (frozen.pf[end] - rest[end] - pulse[end])
+        @test frozen.moved[end] < 0.0 && isapprox(stored, frozen.moved[end]; rtol=1.0e-6)
+        # Water at rest stays at rest, however well the rock conducts
+        calm = VTV.solve_hydrous_venting_sphere_1d(;
+            t_form_yr=1.10e6,
+            XW_init=0.0,
+            phi_init=VTV.HYD_PHIMIN,
+            k_rock=1.0e-9,
+            eta=Inf,
+            n_steps=1,
+        )
+        @test calm.M_vent < 1.0e-12 * calm.M_water_init
+        # In 1 long step a steady source of heat gives T - T_surface = q (R^2 - r^2) / (6 k)
+        s = shells(VTV.HYD_PHI_INIT, 250.0)
+        geo, q = VTV._shell_geometry(s), 1.0e-7
+        k = VTV._bruggeman_k_1d(VTV.K_ROCK_REF, VTV.K_FLUID_HYD, VTV.HYD_PHI_INIT)
+        VTV._heat_shells!(s, geo, q .* geo.volume, 1.0e22)
+        warm = VTV.T_AMB_CASE .+ q / (6.0 * k) .* (geo.rf[end]^2 .- geo.rc .^ 2)
+        @test all(isapprox.(s.T, warm; atol=0.01))
 
         # The vented mass changes with the grid (see the known limit on the page), its budget not
         for Nx in (17, 25)
             hyd_2d = VTV.run_hydrous_venting_case_2d(
-                VTV.make_hydrous_venting_config(; Nx, duration_yr=60_000.0, n_steps=40);
-                duration_yr=60_000.0,
+                VTV.make_hydrous_venting_config(; Nx, duration_yr=60_000.0, n_steps=40)
             )
             @test 0.0 <= hyd_2d.water_drift <= VTV.HYDROUS_WATER_DRIFT_LIMIT
             @test isapprox(
                 hyd_2d.T_centre, hyd_2d.T_centre_ref; atol=VTV.HYD_CENTRE_TFINAL_ATOL
             )
             @test 0.90 <= hyd_2d.f_water_retained <= 1.0001
+            # No pore reaches the smallest porosity in this time
+            @test iszero(hyd_2d.M_water_added)
             # The atmosphere holds the water that left the markers
             @test hyd_2d.M_vent_esc > 1.0e-6 * hyd_2d.ref_1d.M_water_init
             @test isapprox(hyd_2d.M_vent_esc, hyd_2d.M_rock_loss; rtol=1.0e-3)
+        end
+
+        # A run that ends late, while the rock loses water: the differences to the 1-D sphere are
+        # the ones at the time of the last step
+        due = 4.42e5
+        late = VTV.run_hydrous_venting_case_2d(
+            VTV.make_hydrous_venting_config(; Nx=17, t_form_yr=1.10e6, duration_yr=due)
+        )
+        n = round(Int, due / VTV.HYD_DT_YR)
+        at_last = VTV.solve_hydrous_venting_sphere_1d(;
+            t_form_yr=1.10e6, dt_yr=late.t_last_yr / n, n_steps=n, vent_depth=1.5 * late.dx
+        )
+        @test due + 1.0e3 < late.t_last_yr < due + VTV.HYD_DT_YR
+        @test 2.0e-3 < late.f_water_retained - late.f_water_retained_last < 0.05
+        # The rock has lost water by then, in the 2-D body as in the 1-D sphere
+        @test late.f_water_retained_last < 0.99
+        @test abs(late.f_water_retained_last - at_last.f_water_retained) < 0.1
+        @test isapprox(
+            late.f_water_retained - late.f_water_retained_ref,
+            late.f_water_retained_last - at_last.f_water_retained;
+            atol=1.0e-12,
+        )
+        @test isapprox(
+            late.T_centre - late.T_centre_ref,
+            late.T_centre_last - at_last.T[1];
+            atol=1.0e-9,
+        )
+        @test isapprox(late.M_vent_ref, at_last.M_vent; rtol=1.0e-12)
+        # Rock without bound water has none to lose
+        bare_2d = VTV.run_hydrous_venting_case_2d(
+            VTV.make_hydrous_venting_config(;
+                Nx=17, XW_init=0.0, duration_yr=15_000.0, n_steps=5
+            ),
+        )
+        @test isapprox(bare_2d.f_water_retained, 1.0; atol=1.0e-12) &&
+            abs(bare_2d.f_water_lost) < 1.0e-12
+        # Bound water that appears in dry rock is no share of the start
+        @test isapprox(VTV.bound_water_share(0.0, 0.0), 1.0; atol=1.0e-15)
+        @test isapprox(VTV.bound_water_share(4.0, 3.0), 0.75; atol=1.0e-15)
+        for none in (0.0, -0.0)
+            share = VTV.bound_water_share(none, 1.8e6)
+            @test isinf(share) && !signbit(share)
+        end
+        for (m_start, m_end) in ((-1.0, -0.8), (4.0, -1.0), (Inf, 5.0), (4.0, NaN))
+            @test_throws DomainError VTV.bound_water_share(m_start, m_end)
+        end
+    end
+
+    @testset "The 33-node body can supply its water loss above the porosity limit" begin
+        r = VTV.run_hydrous_venting_case_2d(
+            VTV.make_hydrous_venting_config(; Nx=33, t_form_yr=1.10e6, duration_yr=1.05e6)
+        )
+        # The hot interior releases water, but the outer shell retains some in minerals.
+        @test 0.1 < r.f_water_retained < 0.9
+        @test r.M_vent_esc > 0.1 * r.ref_1d.M_water_init
+        @test 0.0 <= r.water_drift <= 1.0e-12
+        @test abs(r.water_added_share) <= 1.0e-12
+    end
+
+    @testset "Hydrous sweep: water that the smallest porosity adds is no drift" begin
+        # Rock that starts at the smallest porosity has no water to give, so its vents take water
+        # that the porosity limit adds
+        r = VTV.run_hydrous_venting_case_2d(
+            VTV.make_hydrous_venting_config(;
+                Nx=17, t_form_yr=1.10e6, phi_init=VTV.HYD_PHIMIN, duration_yr=60_000.0
+            ),
+        )
+        drift, added = VTV.metric_limit.((
+            "hyd_water_drift_tf1p10", "hyd_water_added_tf1p10"
+        ))
+        @test 1.0e-6 < r.water_added_share < 1.0e-4
+        @test isapprox(r.M_water_added, r.M_vent_esc; rtol=1.0e-6)
+        @test VTV.metric_passes(r.water_drift, 0.0, drift)
+        @test VTV.metric_passes(r.water_added_share, 0.0, added)
+
+        cfg = VTV.make_hydrous_venting_config(; Nx=17)
+        st = mktempdir() do dir
+            st0, _, _, tel, _ = Erebus.init_simulation(cfg; output_path=dir)
+            tel !== nothing && close(tel)
+            return st0
+        end
+        core, acc = st.markers.core, st.accumulators
+        budget() = VTV.hydrous_water_budget(st)
+        start = budget()
+        @test iszero(start.added)
+        @test start.total > start.bnd > start.por > 0.0
+        @test isapprox(start.total, VTV.HYD_WATER_START_KG; rtol=0.02)
+        # Add water to the atmosphere alone and check that the total rises by the same mass.
+        gas = 1.0e-3 * start.por
+        acc.M_atm_total += gas
+        @test isapprox(budget().total - start.total, gas; rtol=1.0e-9)
+        acc.M_atm_total -= gas
+        # All rock markers lose 1e-10 of their rock and water: a leak
+        rock = copy(core.n_rock_m)
+        core.n_rock_m .= rock .* (1.0 - 1.0e-10)
+        leak = VTV.hydrous_water_drift(start, budget())
+        @test isapprox(leak, 1.0e-10; rtol=1.0e-3)
+        @test !VTV.metric_passes(leak, 0.0, drift)
+        # They gain 1e-3: a drift, until the porosity limits report this water
+        core.n_rock_m .= rock .* (1.0 + 1.0e-3)
+        @test isapprox(VTV.hydrous_water_drift(start, budget()), 1.0e-3; rtol=1.0e-9)
+        grown(x) = (; acc.water_budget..., cutoff=x * start.total)
+        acc.water_budget = grown(1.0e-3)
+        @test VTV.hydrous_water_drift(start, budget()) < 1.0e-12
+        @test isapprox(VTV.hydrous_water_added(start, budget()), 1.0e-3; rtol=1.0e-12)
+        # More than a tenth of the limit of the bound water is too much
+        bound = VTV.metric_limit("hyd_f_bound_H2O_tf1p35").atol
+        @test isapprox(bound, 0.055; rtol=1.0e-12)
+        @test isapprox(added.atol, bound / 10.0; rtol=1.0e-12)
+        @test isapprox(added.atol, 5.5e-3; rtol=1.0e-12)
+        @test isapprox(drift.atol, 1.0e-12; rtol=1.0e-12)
+        @test isapprox(cfg.poroelasticity.phimin, 0.015; rtol=1.0e-12)
+        kg = VTV.metric_limit("hyd_water_added_kg_tf1p10")
+        @test VTV.metric_passes(5.4e-3 * VTV.HYD_WATER_START_KG, 0.0, kg)
+        @test !VTV.metric_passes(5.6e-3 * VTV.HYD_WATER_START_KG, 0.0, kg)
+        acc.water_budget = grown(0.11 * bound)
+        @test !VTV.metric_passes(VTV.hydrous_water_added(start, budget()), 0.0, added)
+        for bad in (0.0, NaN, Inf)
+            empty = (; start..., total=bad)
+            @test_throws DomainError VTV.hydrous_water_drift(empty, start)
+            @test_throws DomainError VTV.hydrous_water_added(empty, start)
         end
     end
 
@@ -252,7 +495,7 @@ const VT_SUITE_RECORD = DEFAULT_VOLATILE_TRANSPORT_SUITE_RECORD
         )
         @test VTV.metric_passes(1.0e-12, 0.0, lim)
         @test !VTV.metric_passes(nextfloat(1.0e-12), 0.0, lim)
-        # Add water to the atmosphere and check the increase in the total water mass.
+        # The gas adds to the total until we subtract the same mass
         core = st.markers.core
         moved = 1.0e-3 * start.por
         st.accumulators.M_atm_total += moved
@@ -442,7 +685,7 @@ const VT_SUITE_RECORD = DEFAULT_VOLATILE_TRANSPORT_SUITE_RECORD
             smap["hyd_f_bound_H2O_tf2p10"] <=
             smap["hyd_f_bound_H2O_tf3p00"]
         @test 0.999 <= smap["hyd_f_bound_H2O_tf3p00"] <= 1.0001
-        for tf_lbl in ("1p35", "1p65", "2p10", "3p00")
+        for tf_lbl in ("1p10", "1p35", "1p65", "2p10", "3p00")
             @test isapprox(
                 smap["hyd_centre_t_final_tf$(tf_lbl)"],
                 sref["hyd_centre_t_final_tf$(tf_lbl)"];
@@ -450,21 +693,20 @@ const VT_SUITE_RECORD = DEFAULT_VOLATILE_TRANSPORT_SUITE_RECORD
             )
         end
 
-        # The centre of the body of 1.10 Myr loses its water and misses its limit: named with a
-        # reason, and the only hydrous case that does
-        hot = "hyd_centre_t_final_tf1p10"
-        dried = filter(m -> startswith(m["id"], "hyd_"), known)
-        @test [m["id"] for m in dried] == [hot]
-        @test all(m -> occursin("water", m["known_failure"]), dried)
-        @test isapprox(smap[hot] - sref[hot], 16.0; atol=6.0)
+        # The centre of each hydrous body meets its limit, as the 1-D model moves the freed water too.
+        # Only the bound water of the earliest body misses, by the thickness of its cold outer shell
+        shell = filter(m -> startswith(m["id"], "hyd_"), known)
+        @test [m["id"] for m in shell] == ["hyd_f_bound_H2O_tf1p10"]
+        @test all(m -> occursin("outer shell", m["known_failure"]), shell)
+        cold = "mo_f_core_C_tf0p42"
+        @test cold in [m["id"] for m in missed]
         mktempdir() do dir
             for (id, changes, needle) in (
-                (hot, ["status" => "PASS"], "expected 'KNOWN FAIL'"),
-                (hot, ["value" => sref[hot]], "meets its limit again"),
-                (hot, ["known_failure" => "Another reason."], "without its reason"),
-                (hot, ["value" => NaN], "not the value that the reason"),
-                (hot, ["value" => 935.0], "not the value that the reason"),
-                (hot, ["value" => 948.0], "not the value that the reason"),
+                (cold, ["status" => "PASS"], "expected 'KNOWN FAIL'"),
+                (cold, ["value" => sref[cold]], "meets its limit again"),
+                (cold, ["known_failure" => "Another reason."], "without its reason"),
+                (cold, ["value" => NaN], "not the value that the reason"),
+                (cold, ["value" => 0.494], "not the value that the reason"),
                 (
                     "hyd_water_drift_tf1p35",
                     ["value" => 1.0e-10],
@@ -494,13 +736,13 @@ const VT_SUITE_RECORD = DEFAULT_VOLATILE_TRANSPORT_SUITE_RECORD
         @test check_raw(TOML.parsefile(VT_SUITE_RECORD)) == (true, String[])
         cool = "hyd_centre_t_final_tf1p35"
         for (id, changes, needle) in (
-            (hot, ["reference" => NaN], "non-finite reference"),
-            (hot, ["atol" => NaN], "invalid tolerance"),
-            (hot, ["atol" => -15.0], "invalid tolerance"),
-            (hot, ["atol" => 0.0], "without a tolerance"),
-            (hot, ["rtol" => NaN], "invalid tolerance"),
-            (hot, ["rtol" => -0.1], "invalid tolerance"),
-            (hot, ["comparison" => "le_atol", "reference" => 0.0], "expected 'isapprox'"),
+            (cold, ["reference" => NaN], "non-finite reference"),
+            (cold, ["atol" => NaN], "invalid tolerance"),
+            (cold, ["atol" => -15.0], "invalid tolerance"),
+            (cold, ["atol" => 0.0], "without a tolerance"),
+            (cold, ["rtol" => NaN], "invalid tolerance"),
+            (cold, ["rtol" => -0.1], "invalid tolerance"),
+            (cold, ["comparison" => "le_atol", "reference" => 0.0], "expected 'isapprox'"),
             (cool, ["rtol" => Inf], "invalid tolerance"),
             (cool, ["value" => Inf, "reference" => Inf], "non-finite reference"),
             (cool, ["known_failure" => "A reason."], "not in KNOWN_FAILURES"),
@@ -512,12 +754,12 @@ const VT_SUITE_RECORD = DEFAULT_VOLATILE_TRANSPORT_SUITE_RECORD
             @test any(e -> occursin(id, e) && occursin(needle, e), errs_d)
         end
         raw_cut = TOML.parsefile(VT_SUITE_RECORD)
-        filter!(m -> m["id"] != hot, raw_cut["metrics"])
+        filter!(m -> m["id"] != cold, raw_cut["metrics"])
         ok_cut, errs_cut = check_raw(raw_cut)
         @test !ok_cut
-        @test any(e -> occursin("Known failure '$hot' is missing", e), errs_cut)
+        @test any(e -> occursin("Known failure '$cold' is missing", e), errs_cut)
 
-        # The live run of the hot case gives the value that the reason of its known failure explains
+        # Check the bound water and the centre temperature of the earliest hydrous body
         _, _, nx, rp, lbox, tf_myr, dt_yr, nst = only(
             filter(c -> c[1] == "hyd_tf1p10", VTV.SUITE_CASES)
         )
@@ -525,13 +767,16 @@ const VT_SUITE_RECORD = DEFAULT_VOLATILE_TRANSPORT_SUITE_RECORD
         live = VTV.run_hydrous_venting_case_2d(
             VTV.make_hydrous_venting_config(;
                 Nx=nx, R_p=rp, L_box=lbox, t_form_yr=tf_myr * 1.0e6, dt_yr, duration_yr
-            );
-            duration_yr,
+            ),
         )
-        @test VTV.PSV.fits_known_failure(VTV.SUITE_RECORD_ID, hot, live.T_centre)
-        @test !VTV.metric_passes(live.T_centre, sref[hot], VTV.metric_limit(hot))
+        bound_id = "hyd_f_bound_H2O_tf1p10"
+        retained = live.f_water_retained
+        @test VTV.PSV.fits_known_failure(VTV.SUITE_RECORD_ID, bound_id, retained)
+        @test !VTV.metric_passes(retained, sref[bound_id], VTV.metric_limit(bound_id))
         for (id, value) in (
-            ("hyd_f_bound_H2O_tf1p10", live.f_water_retained),
+            ("hyd_centre_t_final_tf1p10", live.T_centre),
+            ("hyd_water_added_tf1p10", live.water_added_share),
+            ("hyd_water_added_kg_tf1p10", live.M_water_added),
             ("hyd_water_drift_tf1p10", live.water_drift),
         )
             @test VTV.metric_passes(value, sref[id], VTV.metric_limit(id))
@@ -651,6 +896,11 @@ const VT_SUITE_RECORD = DEFAULT_VOLATILE_TRANSPORT_SUITE_RECORD
                 else
                     1.0e-9
                 end
+                added = if startswith(tag, "hyd_")
+                    smap["hyd_water_added_$(replace(tag, "hyd_" => ""))"]
+                else
+                    NaN
+                end
                 row = join(
                     (
                         tag,
@@ -681,6 +931,8 @@ const VT_SUITE_RECORD = DEFAULT_VOLATILE_TRANSPORT_SUITE_RECORD
                         efrac,
                         drift,
                         1.0e-18,
+                        added,
+                        added * VTV.HYD_WATER_START_KG,
                     ),
                     ",",
                 )

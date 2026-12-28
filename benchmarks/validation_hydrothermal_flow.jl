@@ -1541,6 +1541,38 @@ function _thermal_step_energy_residual(
     return norm(res) / max(norm(RT), 1.0e-60)
 end
 
+"""
+    surface_leak(rock, qx, qy) -> Float64
+
+Mean Darcy speed through the faces between a cell of rock and a cell of air.
+
+The markers move after the solve that gives the flow. So a cell counts only if its share of rock is
+more than 0.1 away from one half: with 16 markers per cell, 1 marker that moves does not turn such a
+cell from rock into air. The flow through the other faces of the surface stays unseen.
+
+# Arguments
+- `rock`: share of rock in the cells of the P nodes [-]
+- `qx`, `qy`: Darcy flux through the right and the lower face of each cell [m/s]
+
+# Returns
+- `Float64`: mean of the absolute flux [m/s]; `NaN` without a surface, or if less than half of its
+  faces count
+"""
+function surface_leak(rock::Matrix{Float64}, qx::Matrix{Float64}, qy::Matrix{Float64})
+    total, faces, surface = 0.0, 0, 0
+    for k in CartesianIndices(rock), (q, step) in ((qx, (0, 1)), (qy, (1, 0)))
+        there = k + CartesianIndex(step)
+        checkbounds(Bool, rock, there) || continue
+        low, high = minmax(rock[k], rock[there])
+        surface += low < 0.5 <= high
+        if low < 0.4 && high > 0.6
+            total += abs(q[k])
+            faces += 1
+        end
+    end
+    return 2 * faces < surface ? NaN : total / faces
+end
+
 function _extract_2d_hydrothermal_diagnostics(
     st::SimulationState,
     coords::GridCoordinates,
@@ -1588,8 +1620,7 @@ function _extract_2d_hydrothermal_diagnostics(
     lid_m = n_thawed_lid == 0 ? rp : max(0.0, rp - r_thaw_max)
 
     g = st.grids
-    num_q2 = den_q = adv_net_3d = adv_abs_3d = surf_q_sum = 0.0
-    surf_cnt = 0
+    num_q2 = den_q = adv_net_3d = adv_abs_3d = 0.0
     for j in 2:(coords.Nx1 - 1), i in 2:(coords.Ny1 - 1)
         r_node = hypot(coords.xp[j] - xc, coords.yp[i] - yc)
         _, _, _, _, wP = Erebus.flow_metric_face_weights(
@@ -1603,10 +1634,6 @@ function _extract_2d_hydrothermal_diagnostics(
         if r_node <= rp - coords.dx
             num_q2 += wP * (qxc^2 + qyc^2)
             den_q += wP
-        end
-        if abs(r_node - rp) <= 0.75 * coords.dx
-            surf_q_sum += hypot(qxc, qyc)
-            surf_cnt += 1
         end
     end
 
@@ -1645,7 +1672,7 @@ function _extract_2d_hydrothermal_diagnostics(
     adv_power_residual = adv_abs_3d > 0.0 ? abs(adv_net_3d) / adv_abs_3d : 0.0
     water_mass_drift = abs(m_w1 - m_w0) / m_w0
     thermal_lse_residual = _thermal_step_energy_residual(st, coords, cfg)
-    surface_q_leak = surf_cnt > 0 ? surf_q_sum / surf_cnt : 0.0
+    surface_q_leak = surface_leak(first(Erebus.rock_cells(mk, coords)), g.qxD, g.qyD)
 
     return (;
         state=st,

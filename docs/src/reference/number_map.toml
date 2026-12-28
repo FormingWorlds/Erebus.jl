@@ -492,7 +492,7 @@ test_name = "test_porosity_henke.jl"
 
 [[entry]]
 page = "explanations/porosity_sintering.md"
-number = "factor 3"
+number = "factor 4"
 test_name = "test_porosity_henke.jl"
 
 [[entry]]
@@ -2133,6 +2133,21 @@ test_name = "test_validation_hydrothermal_flow.jl"
 [[entry]]
 page = "validation/volatile_transport.md"
 number = "1.0e-12"
+test_name = "test_validation_volatile_transport.jl"
+
+[[entry]]
+page = "validation/volatile_transport.md"
+number = "0.015"
+test_name = "test_validation_volatile_transport.jl"
+
+[[entry]]
+page = "validation/volatile_transport.md"
+number = "0.055"
+test_name = "test_validation_volatile_transport.jl"
+
+[[entry]]
+page = "validation/volatile_transport.md"
+number = "5.5e-3"
 test_name = "test_validation_volatile_transport.jl"
 
 [[entry]]

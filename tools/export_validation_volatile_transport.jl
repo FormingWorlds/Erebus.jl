@@ -105,6 +105,10 @@ function metric_description(id::AbstractString)::String
         return "Retained phyllosilicate-bound water fraction in the serpentine dehydration sweep (Nx=$(nx))"
     startswith(id, "hyd_water_drift_") &&
         return "Relative drift of the 3-D water sum in the hydrous venting sweep (Nx=$(nx))"
+    startswith(id, "hyd_water_added_kg_") &&
+        return "Water that the limits of the porosity add in the hydrous venting sweep (Nx=$(nx))"
+    startswith(id, "hyd_water_added_") &&
+        return "Water that the limits of the porosity add in the hydrous venting sweep, as a share of all water at the start (Nx=$(nx))"
     startswith(id, "esc_frac_total_nx") &&
         return "Escaped fraction of total outgassed volatile mass against 1-D reference (Nx=$(nx))"
     startswith(id, "esc_frac_total_") &&
@@ -348,6 +352,8 @@ function read_suite_results(run_dir::String)
             f_retained_primary=num("f_retained_primary"),
             esc_frac_total=num("esc_frac_total"),
             closure_drift_max=c_drift,
+            water_added_share=num("water_added_share"),
+            water_added_kg=num("water_added_kg"),
         )
     end
     return out
@@ -440,6 +446,9 @@ function write_suite_record(
             val_map[k1], case_map[k1], nx_map[k1] = r.f_retained_primary, tg, nx
             val_map[k2], case_map[k2], nx_map[k2] = r.T_centre, tg, nx
             val_map[k3], case_map[k3], nx_map[k3] = r.closure_drift_max, tg, nx
+            k4, k5 = "hyd_water_added_$(sfx)", "hyd_water_added_kg_$(sfx)"
+            val_map[k4], case_map[k4], nx_map[k4] = r.water_added_share, tg, nx
+            val_map[k5], case_map[k5], nx_map[k5] = r.water_added_kg, tg, nx
         elseif startswith(tg, "esc_")
             sfx = tg[5:end]
             k1 = "esc_frac_total_$(sfx)"
