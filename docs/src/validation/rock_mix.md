@@ -206,7 +206,7 @@ This keeps the iron and the FeS of the cell, but it removes differences between 
 This check fails if solid iron sinks together with the melt, if the melt starts to flow at a wrong share of the volume, or if the core gets the wrong sulfur.
 
 **What it tests.**
-A porous sphere of $20$ km radius forms $0.85$ million years after CAIs at $170$ K, and the decay of $^{26}$Al heats it.
+A sphere of $20$ km radius with $25$ % pores forms $0.85$ million years after CAIs at $290$ K, and the decay of $^{26}$Al heats it.
 We follow it for $1.2$ million years with each of the 4 rocks, and compare the core with that of a 1-D model.
 
 **How we know the right answer.**
@@ -254,6 +254,7 @@ With the default the 1-D model puts at most $3$ % more metal in the core, and ha
 
 !!! details "Test details"
     - Reference: `solve_metal_mix_sphere` in `benchmarks/validation_metal_mix.jl`. With 200 shells or with steps of 10 000 years in place of 5000 years the radius changes by at most 50 m.
+    - Core: all rock with at least 40 % metal by volume, in both models.
     - Tolerance at 65 nodes, as for the percolation case of [Core Formation](core_formation.md): 1.25 cells for the radius and 40 000 years for the time at which the core has half of its last radius. The runs differ by at most 0.54 cells and 13 000 years.
     - The test runs the third rock with 33 nodes: 0.5 cells for the radius, 0.5 % for the sulfur of the core and 80 000 years for the time at which the core has half of its last mass.
     - Test ids: testsets "A drained sphere keeps its solid iron and 5.0 % of melt" and "Core of a sphere that heats up, in 2-D and in 1-D" in `test/test_rock_mix_core.jl`.
