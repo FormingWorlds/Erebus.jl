@@ -10,8 +10,8 @@ $(SIGNATURES)
 - `tm`: Marker material index vector [-].
 - `phim`: Marker pore-fluid porosity vector [-].
 - `XWsolidm0`: Marker wet silicate molar fraction vector [-].
-- `hrsolidm`, `hrfluidm`, `hrmetalm`: Phase volumetric radiogenic heating vectors [W/m^3], with
-  `Xfe_S_m` the metal vector per kilogram of iron [W/kg].
+- `hrsolidm`, `hrfluidm`, `hrmetalm`: Phase volumetric radiogenic heating vectors [W/m^3], the metal
+  vector for iron of the density `rho_metal`.
 - `Xfe_bulk`: Optional marker bulk metallic iron volume fraction vector [-], or `nothing`.
 - `has_dry`: Whether dry sintered porosity (`porosity.model = :henke2012`) is active (`Bool`).
 - `phi_dry`: Marker dry porosity vector used when `has_dry` is `true` [-].
@@ -59,7 +59,7 @@ function _populate_marker_radiogenic_heating!(
                     hrmetalm[t_m]
                 else
                     w_S = Xfe_S_m[m] * 1.0e-6
-                    hrmetalm[t_m] * (1.0 - w_S) * metal_phase_density(w_S)
+                    hrmetalm[t_m] / rho_metal * (1.0 - w_S) * metal_phase_density(w_S)
                 end
                 (1.0 - share) * (hrsolidm[t_m] * f_D) + share * hr_metal
             else
@@ -117,7 +117,7 @@ function radiogenic_heating!(
         E_fe=cfg.thermodynamics.E_fe,
         f_fe=cfg.thermodynamics.f_fe,
         tau_fe=tau_fe,
-        rho_metal=Xfe_S_m === nothing ? cfg.coreformation.rho_metal : 1.0,
+        rho_metal=cfg.coreformation.rho_metal,
         rhosolidm=cfg.materials.rhosolidm,
         rhofluidm=cfg.materials.rhofluidm,
         w_metal_ref=has_metal ? rock.w_metal : X_FE_REF_CHONDRITE,

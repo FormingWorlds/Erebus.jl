@@ -13,6 +13,16 @@ const T_EUTECTIC_FE_FES = 1263.0
 # Coefficients of the slope of that polynomial [K]
 const FE_FES_LIQUIDUS_SLOPE = ntuple(i -> i * FE_FES_LIQUIDUS[i + 1], 4)
 
+# Free iron and FeS of rock without inputs [wt% of the dry rock]
+const DEFAULT_ROCK_METAL = (iron=12.0, sulfide=8.0)
+# FeO over the mass of the silicate of rock whose metal is a share by volume [-]
+const W_FEO_SILICATE_OF_SHARE = 0.15
+
+"""
+FeO of rock with `iron` wt% free iron when none is given [wt% of the dry rock].
+"""
+@inline _default_FeO(iron::Float64)::Float64 = max(0.0, 13.0 - iron / 2.0)
+
 # Share of sulfur in the mass of FeS [-]
 const W_S_FES = M_S / M_FeS
 
@@ -397,8 +407,7 @@ $(SIGNATURES)
 
 # Arguments
 - `iron`, `sulfide`: free iron and FeS [wt% of the dry rock]
-- `FeO`: FeO in the silicate [wt% of the dry rock], or `NaN` for `13 - iron / 2`, 0 above 26 wt%
-  iron
+- `FeO`: FeO in the silicate [wt% of the dry rock], or `NaN` for the default of this iron
 - `rho_silicate`: density of the dry silicate [kg/m^3]
 
 # Returns
@@ -406,7 +415,7 @@ $(SIGNATURES)
 """
 function _rock_of_mix(iron::Float64, sulfide::Float64, FeO::Float64, rho_silicate::Float64)
     w_metal = (iron + sulfide) / 100.0
-    w_FeO = isnan(FeO) ? max(0.0, 0.13 - iron / 200.0) : FeO / 100.0
+    w_FeO = (isnan(FeO) ? _default_FeO(iron) : FeO) / 100.0
     w_S = w_metal > 0.0 ? W_S_FES * sulfide / (iron + sulfide) : 0.0
     rho_metal = metal_phase_density(w_S)
     return (;
@@ -427,7 +436,7 @@ function _rock_of_share(share::Float64, cf::CoreFormationConfig, rho_silicate::F
         share,
         w_metal=metal_volume_to_mass_fraction(share, cf.rho_metal, rho_silicate),
         w_S=0.0,
-        w_FeO_silicate=0.15,
+        w_FeO_silicate=W_FEO_SILICATE_OF_SHARE,
         rho_metal=cf.rho_metal,
     )
 end
@@ -457,7 +466,7 @@ function start_rock(cfg::SimulationConfig, material::Integer=1)
     has_rock_mix(cfg) ||
         return _rock_of_share(has_metal(cfg) ? cf.Xfe_bulk : 0.0, cf, rho_silicate)
     isnan(mix.w_metal_iron) &&
-        return _rock_of_mix(12.0, 8.0, mix.w_silicate_FeO, rho_silicate)
+        return _rock_of_mix(DEFAULT_ROCK_METAL..., mix.w_silicate_FeO, rho_silicate)
     return _rock_of_mix(
         mix.w_metal_iron, mix.w_metal_sulfide, mix.w_silicate_FeO, rho_silicate
     )
@@ -532,8 +541,9 @@ function _validate_mix_amounts(iron::Float64, sulfide::Float64, FeO::Float64, na
             "got w_metal_iron = $iron, w_metal_sulfide = $sulfide, w_silicate_FeO = $FeO",
         ),
     )
-    metal = isnan(iron) ? 20.0 : iron + sulfide
-    oxide = isnan(FeO) ? max(0.0, 13.0 - (isnan(iron) ? 12.0 : iron) / 2.0) : FeO
+    isnan(iron) && ((iron, sulfide) = DEFAULT_ROCK_METAL)
+    metal = iron + sulfide
+    oxide = isnan(FeO) ? _default_FeO(iron) : FeO
     metal + oxide <= 100.0 * (1.0 + 1.0e-12) || throw(
         ArgumentError(
             "$name holds more than the dry rock: $metal wt% iron and FeS with $oxide wt% FeO",

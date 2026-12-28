@@ -226,7 +226,7 @@ function setup_marker_redox_properties(
     rhosolidm::Union{Nothing,AbstractVector{Float64}}=nothing,
     rhosolid::Real=3000.0,
     rho_metal::Real=7000.0,
-    w_FeO_silicate::Real=0.15,
+    w_FeO_silicate::Real=W_FEO_SILICATE_OF_SHARE,
     Xfe_S_m::Union{Nothing,AbstractVector{Float64}}=nothing,
 )
     if !cfg.active
@@ -388,7 +388,7 @@ function update_marker_redox!(
     (nFe0_m === nothing || nFe2_m === nothing || nFe3_m === nothing) && return nothing
 
     marknum = length(tkm)
-    w_FeO_silicate = 0.15
+    w_FeO_silicate = W_FEO_SILICATE_OF_SHARE
     mix_S_m = nothing
     if mix_metal !== nothing
         Xfe_bulk, mix_S_m = mix_metal.Xfe_bulk, mix_metal.Xfe_S_m

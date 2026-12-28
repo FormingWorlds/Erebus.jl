@@ -909,7 +909,11 @@ function _init_accreted_marker!(
 
     if haskey(markers.groups, :redox)
         rdx = markers.groups.redox
-        w_FeO_silicate = cfg !== nothing ? accreted_rock(cfg).w_FeO_silicate : 0.15
+        w_FeO_silicate = if cfg !== nothing
+            accreted_rock(cfg).w_FeO_silicate
+        else
+            W_FEO_SILICATE_OF_SHARE
+        end
         xfe = haskey(markers.groups, :metal) ? markers.groups.metal.Xfe_bulk[m] : 0.0
         rho_s = if cfg !== nothing && markers.tm[m] in 1:length(cfg.materials.rhosolidm)
             cfg.materials.rhosolidm[markers.tm[m]]
