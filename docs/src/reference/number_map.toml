@@ -3507,6 +3507,16 @@ test_name = "test_volatile_solubility_hcns.jl"
 
 [[entry]]
 page = "explanations/degassing_and_venting.md"
+number = "−7"
+test_name = "test_volatile_solubility_hcns.jl"
+
+[[entry]]
+page = "explanations/degassing_and_venting.md"
+number = "60"
+test_name = "test_volatile_solubility_hcns.jl"
+
+[[entry]]
+page = "explanations/degassing_and_venting.md"
 number = "457"
 test_name = "test_volatile_solubility_hcns.jl"
 

@@ -282,9 +282,19 @@ end
                 dissolved = compute_carbon_solubility_melt(p, 1500.0; co_law)
                 @test all(iszero, dissolved)
             end
-            @test_throws ArgumentError compute_carbon_solubility_melt(
-                p, 1500.0; co_law=:unknown
-            )
+            for opts in ((; co_law=:unknown), (; ch4_law=:unknown), (; co2_law=:unknown))
+                @test_throws ArgumentError compute_carbon_solubility_melt(
+                    p, 1500.0; opts...
+                )
+            end
+            for T in (0.0, -1.0, NaN, Inf)
+                @test_throws DomainError compute_carbon_solubility_melt(p, T)
+            end
+            for offset in (NaN, Inf, 51.0, -51.0)
+                @test_throws DomainError compute_carbon_solubility_melt(p, 1500.0, offset)
+            end
+            @test_throws ArgumentError compute_ch4_solubility_melt(p, 1.0e5; law=:unknown)
+            @test_throws ArgumentError compute_co2_solubility_melt(p, 1500.0; law=:unknown)
         end
         for p in (-Inf, Inf, NaN)
             @test_throws DomainError compute_carbon_solubility_melt(p, 1500.0)
@@ -294,8 +304,6 @@ end
                 0.0, 0.0, 0.0, 1.0e5, 1500.0; opts...
             )
         end
-        @test_throws ArgumentError compute_ch4_solubility_melt(0.0, 1.0e5; law=:unknown)
-        @test_throws ArgumentError compute_co2_solubility_melt(0.0, 1500.0; law=:unknown)
     end
 
     @testset "Dissolved CO against measured glasses (Armstrong et al. 2015)" begin
@@ -375,8 +383,12 @@ end
             law_ppm = co(1.0e5 * 10.0^log_fCO, 1.0e5 * bar) * (12.011 / 28.010)
             @test isapprox(law_ppm / (1.0e4 * C_wt), factor; rtol=0.04)
         end
-        # Yoshioka et al. (2019), Table 2. C398 has log10 fCO = 4.50 with fCO in bar.
-        # Compare absolute concentrations in ppm C because the measurement spans zero.
+        # Yoshioka et al. (2019), Table 2, C398. Subtract oxidized carbon from total
+        # carbon in wt% and convert the difference and its reported uncertainty to ppm.
+        reduced_ppm = (0.1672 - 0.1679) * 1.0e4
+        sigma_ppm = 0.0060 * 1.0e4
+        @test isapprox(reduced_ppm, −7.0; atol=1.0e-9) &&
+            isapprox(sigma_ppm, 60.0; atol=1.0e-9)
         f_CO = 1.0e5 * 10.0^4.50
         p_total = 10000.0 * 1.0e5
         @test isapprox(co(f_CO, p_total) * (12.011 / 28.010), 457.0; atol=0.5)
