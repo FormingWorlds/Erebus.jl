@@ -612,6 +612,36 @@ end
     @test mean_S(outer) < 0.999 * rock_S
 end
 
+@testset "The metal flow balance measures a loss of 0.3 percent of all iron" begin
+    cfg = mix_body_config(ROCK_MIXES[3]; X0=0.5, flow=true)
+    markers = RMV.body_state(cfg).state.markers
+    (; core, groups) = markers
+    before = Erebus._metal_flow_inventory(markers, cfg)
+    # Of 1 kg of dry rock, 0.12 kg is free iron and 0.07 kg is FeO.
+    oxidised = 0.07 * MIX_FE / MIX_FEO
+    total = 0.12 + 0.08 * MIX_FE / (MIX_FE + MIX_S) + oxidised
+    mass = sum(core.n_rock_m) * Erebus.VDˢ * MIX_RHO_SIL / 0.80
+    @test isapprox(before.iron, mass * total; rtol=1.0e-12)
+    @test isapprox(before.oxidised, mass * oxidised; rtol=1.0e-12)
+    @test isapprox(before.bound, 0.5 * sum(core.n_rock_m) * Erebus.MH₂O; rtol=1.0e-12)
+    plain = RMV.with_fields(cfg; redox=RedoxConfig(; active=false))
+    dry = Erebus._metal_flow_inventory(RMV.body_state(plain).state.markers, plain)
+    @test isapprox(dry.iron, before.iron; rtol=1.0e-12)
+    @test isapprox(dry.oxidised, before.oxidised; rtol=1.0e-12)
+    loss = 0.003 * total / oxidised
+    groups.redox.nFe2_m .*= 1.0 - loss
+    groups.redox.nFe3_m .*= 1.0 - loss
+    core.XWsolidm .*= 0.97
+    after = Erebus._metal_flow_inventory(markers, cfg)
+    change = Erebus._metal_flow_change(before, after)
+    @test isapprox(change.iron, -0.003; atol=1.0e-12)
+    @test isapprox(change.oxidised, -loss; atol=1.0e-12)
+    @test isapprox(change.bound, -0.03; atol=1.0e-12)
+    empty = (; iron=0.0, oxidised=0.0, bound=0.0)
+    @test all(iszero, Erebus._metal_flow_change(empty, empty))
+    @test all(ismissing, Erebus._metal_flow_change(empty, after))
+end
+
 @testset "The table of the body counts the sulfur of the metal" begin
     mktempdir() do dir
         # Metal that stays in place has its sulfur too
@@ -650,7 +680,14 @@ end
             metal_partition=MetalPartitionConfig(; phi_core_threshold=0.12),
             phase_tracking=PhaseTrackingConfig(; active=true, bulk_P_ppm=0.0),
         )
-        Erebus.simulation_loop(cfg; output_path=dir)
+        logs, _ = Test.collect_test_logs() do
+            return Erebus.simulation_loop(cfg; output_path=dir)
+        end
+        balances = [l.kwargs for l in logs if l.message == "Metal flow balance"]
+        @test [b[:timestep] for b in balances] == [1, 2, 3]
+        for b in balances
+            @test all(x -> abs(x) < 1.0e-10, b[:relative_change])
+        end
         data = load_state(joinpath(dir, "output_00003.jld2"))
         names, values = split.(readlines(joinpath(dir, "body.csv"))[[1, end]], ",")
         row = Dict(zip(names, parse.(Float64, values)))
