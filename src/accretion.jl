@@ -894,28 +894,7 @@ function _init_accreted_marker!(
     _init_accreted_marker_core!(markers.core, m, params, cfg)
 
     if haskey(markers.groups, :metal)
-        metal = markers.groups.metal
-        T_eut = cfg !== nothing ? cfg.coreformation.T_eutectic : 1213.0
-        dT_met = cfg !== nothing ? cfg.coreformation.dT_metal : 50.0
-        mixed = cfg !== nothing && has_rock_mix(cfg)
-        w_S = mixed ? accreted_rock(cfg).w_S : 0.0
-        F_fe = if mixed
-            molten_metal_share(
-                w_S, iron_sulfide_melt(params.T_accreted, w_S; dT_metal=dT_met)
-            )
-        else
-            compute_metal_melt_fraction(
-                params.T_accreted; T_eutectic=T_eut, dT_metal=dT_met
-            )
-        end
-        xfem_val = params.Xfe_accreted * F_fe
-        @inbounds metal.Xfe_bulk[m] = params.Xfe_accreted
-        @inbounds metal.Xfem[m] = xfem_val
-        @inbounds metal.Xfem0[m] = xfem_val
-        @inbounds metal.Xfe_H_m[m] = 0.0
-        @inbounds metal.Xfe_C_m[m] = 0.0
-        @inbounds metal.Xfe_N_m[m] = 0.0
-        @inbounds metal.Xfe_S_m[m] = 1.0e6 * w_S
+        _init_accreted_metal!(markers.groups.metal, m, params, cfg)
     end
 
     if haskey(markers.groups, :volatiles)
@@ -1012,6 +991,41 @@ function _init_accreted_marker!(
         @inbounds markers.groups.accretion.t_accreted[m] = params.current_time
     end
     _reset_accreted_transport_history!(markers, m)
+    return nothing
+end
+
+"""
+Give the marker `m` of accreted rock its metal, with the melt and the sulfur of that metal.
+
+$(SIGNATURES)
+
+# Arguments
+- `metal`: metal arrays of the markers, mutated in place
+- `m`: marker index
+- `params`: values of the accreted rock, with the metal share `Xfe_accreted` [-] and the
+  temperature `T_accreted` [K]
+- `cfg`: simulation configuration, or `nothing` for metal with a eutectic of 1213 K
+
+# Returns
+- `nothing`
+"""
+function _init_accreted_metal!(
+    metal::MetalGroup, m::Int, params::NamedTuple, cfg::Union{Nothing,SimulationConfig}
+)::Nothing
+    cf = cfg === nothing ? CoreFormationConfig() : cfg.coreformation
+    w_S = 0.0
+    molten = if cfg !== nothing && has_rock_mix(cfg)
+        w_S = accreted_rock(cfg).w_S
+        molten_metal_share(
+            w_S, iron_sulfide_melt(params.T_accreted, w_S; dT_metal=cf.dT_metal)
+        )
+    else
+        compute_metal_melt_fraction(params.T_accreted; cf.T_eutectic, cf.dT_metal)
+    end
+    metal.Xfe_bulk[m] = params.Xfe_accreted
+    metal.Xfem[m] = metal.Xfem0[m] = params.Xfe_accreted * molten
+    metal.Xfe_H_m[m] = metal.Xfe_C_m[m] = metal.Xfe_N_m[m] = 0.0
+    metal.Xfe_S_m[m] = 1.0e6 * w_S
     return nothing
 end
 

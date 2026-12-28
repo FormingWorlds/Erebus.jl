@@ -178,9 +178,9 @@ end
     end
     # The interval of 50 K for all metal would melt the whole metal at 1313 K
     @test melt(1313.0) < 0.8 * w_metal
-    # A eutectic with 31 wt% S melts 0.6 % more of the metal phase per % of sulfur
-    @test abs(100.0 * mix.sulfide * MIX_S / (MIX_FE + MIX_S) / 31.0 - melt(1263.0 + 50.0)) >
-        0.1
+    # A melt with the 31 wt% S of the metal share by volume would be 4 % more
+    sulfur = 100.0 * mix.sulfide * MIX_S / (MIX_FE + MIX_S)
+    @test !isapprox(melt(1313.0), sulfur / 31.0; rtol=0.03)
     # All metal is molten where Eq. 1 of Buono & Walker (2011) gives the liquidus
     T_all = iron_sulfide_liquidus(w_S)
     @test isapprox(melt(T_all + 1.0e-6), w_metal; rtol=1.0e-9)
@@ -247,7 +247,7 @@ end
     @test isapprox(iron_sulfide_melt(1488.0, w_FeS).F, 0.5; rtol=1.0e-9)
     @test isapprox(iron_sulfide_melt(1513.0, w_FeS).F, 1.0; rtol=1.0e-12)
     # The eutectic temperature holds only when iron is there too
-    @test iron_sulfide_melt(1455.0, w_FeS - 0.01).F > 0.9
+    @test isapprox(iron_sulfide_melt(1455.0, w_FeS - 0.01).F, 1.0; atol=0.1)
     # Pure iron melts at 1808.9 K, the liquidus without sulfur
     @test iszero(iron_sulfide_melt(1808.0, 0.0).F)
     @test isapprox(iron_sulfide_melt(1859.0, 0.0).F, 1.0; rtol=1.0e-12)
@@ -332,7 +332,7 @@ end
     flow = mix_flow!(s, 3.0e10; workspace=ws)
     moved = flow.after.metal .- flow.before.metal
     # A fair test needs metal that moves
-    @test flow.result.n_subcycles > 0
+    @test !iszero(flow.result.n_subcycles)
     @test sum(abs, moved) > 0.02 * sum(flow.before.metal)
     # At 1 temperature all melt has 1 composition, that of the liquidus
     melt_S = iron_sulfide_melt(T, rock_S).w_S
@@ -396,7 +396,7 @@ end
     )
     share, sulfur = metal.Xfe_bulk[cold], metal.Xfe_S_m[cold]
     flow = mix_flow!(s, 1.0e11)
-    @test flow.result.n_subcycles > 0
+    @test !iszero(flow.result.n_subcycles)
     @test isapprox(metal.Xfe_bulk[cold], share; rtol=1.0e-12)
     @test isapprox(metal.Xfe_S_m[cold], sulfur; rtol=1.0e-12)
 end

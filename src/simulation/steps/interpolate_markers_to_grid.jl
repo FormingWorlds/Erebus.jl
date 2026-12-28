@@ -333,7 +333,6 @@ function interpolate_markers_to_grid!(
     fluid_viscosity_eta0_val = cfg.thermodynamics.fluid_viscosity_eta0
     coreformation_active_val =
         cfg.coreformation.percolation_active || cfg.coreformation.settling_active
-    rock_mix_active = has_rock_mix(cfg)
 
     phi_dry = dry_porosity(markers)
     use_threading =
@@ -473,7 +472,7 @@ function interpolate_markers_to_grid!(
                     L_metal_val=cfg.coreformation.L_metal,
                     k_metal_val=cfg.coreformation.k_metal,
                     rhocp_metal_val=cfg.coreformation.rhocp_metal,
-                    rock_mix_active=rock_mix_active,
+                    rock_mix_active=has_rock_mix(cfg),
                     volatiles_active=cfg.volatiles.active,
                     magma_degassing_active=cfg.magma_degassing.active,
                     etamin=cfg.solver.etamin,
@@ -710,7 +709,7 @@ function interpolate_markers_to_grid!(
                 L_metal_val=cfg.coreformation.L_metal,
                 k_metal_val=cfg.coreformation.k_metal,
                 rhocp_metal_val=cfg.coreformation.rhocp_metal,
-                rock_mix_active=rock_mix_active,
+                rock_mix_active=has_rock_mix(cfg),
                 volatiles_active=cfg.volatiles.active,
                 magma_degassing_active=cfg.magma_degassing.active,
                 etamin=cfg.solver.etamin,
@@ -1642,7 +1641,6 @@ function _scatter_tiled_p2m_tile!(
     fluid_viscosity_eta0_val = cfg.thermodynamics.fluid_viscosity_eta0
     coreformation_active_val =
         cfg.coreformation.percolation_active || cfg.coreformation.settling_active
-    rock_mix_active = has_rock_mix(cfg)
 
     for idx in lo:hi
         m = @inbounds ws.tile_markers[idx]
@@ -1710,7 +1708,7 @@ function _scatter_tiled_p2m_tile!(
             L_metal_val=cfg.coreformation.L_metal,
             k_metal_val=cfg.coreformation.k_metal,
             rhocp_metal_val=cfg.coreformation.rhocp_metal,
-            rock_mix_active=rock_mix_active,
+            rock_mix_active=has_rock_mix(cfg),
             volatiles_active=cfg.volatiles.active,
             magma_degassing_active=cfg.magma_degassing.active,
             etamin=cfg.solver.etamin,

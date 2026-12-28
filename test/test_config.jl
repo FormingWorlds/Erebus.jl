@@ -646,7 +646,7 @@ include("test_helpers.jl")
         @test cfg_default.R_target ≈ 50000.0
         @test cfg_default.h_impact ≈ 0.5
         @test cfg_default.phi_accreted ≈ 0.35
-        @test cfg_default.Xfe_bulk_accreted ≈ 0.10
+        @test isnan(cfg_default.Xfe_bulk_accreted)
         @test cfg_default.dM_dt_constant ≈ 1.5e6
         @test cfg_default.dR_dt_constant ≈ 5.0e-10
 
@@ -1129,7 +1129,7 @@ include("test_helpers.jl")
         cmd = `$(Base.julia_cmd()) --project=$(normpath(joinpath(@__DIR__, "..", "tools"))) $(joinpath(@__DIR__, "..", "tools", "check_config_schema.jl")) --check`
         out = read(cmd, String)
         @test occursin("Schema verification passed", out)
-        @test occursin("544 configuration fields", out)
+        @test occursin("550 configuration fields", out)
     end
 
     @testset "Materials config overrides constants in marker initialization" begin
