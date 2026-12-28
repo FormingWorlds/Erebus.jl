@@ -99,13 +99,7 @@ Heat a closed box of rock from 170 to 300 K and cool it back with the same heat.
 function heating_cycle(; T_step::Real, salt::Real=0.0, Nx::Integer=5)
     dt_yr = 1.0e3
     cfg = box_config(;
-        side=8.0e3,
-        Nx,
-        dt_yr,
-        heating=false,
-        pore_properties=:temperature,
-        salt,
-        tkerrmax=1.0e-6,
+        side=8.0e3, Nx, dt_yr, heating=false, pore_properties=:temperature, salt
     )
     filling = Erebus.pore_filling(cfg)
     T0, T_hot = 170.0, 300.0
