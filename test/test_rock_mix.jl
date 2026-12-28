@@ -471,6 +471,36 @@ end
     @test_throws "metal flow changed the FeS" conserve(0.0)
 end
 
+@testset "The flow refuses metal above the volume of the rock" begin
+    s = RMV.body_state(mix_body_config(ROCK_MIXES[3]; flow=true, phi0=0.05, T0=1350.0))
+    m = findfirst(>(0.0), s.state.markers.groups.metal.Xfe_bulk)
+    s.state.markers.groups.metal.Xfe_bulk[m] = 1.0 + 1.0e-9
+    @test_throws DomainError mix_flow!(s, 1.0e11)
+end
+
+@testset "The balance of the flow keeps metal above the packing limit" begin
+    # The flow left 1 % too much metal: each marker gives the same volume back
+    share = [0.80, 0.30, 0.65]
+    Erebus._conserve_weighted_marker_fraction!(
+        share,
+        nothing,
+        [100.0, 200.0, 300.0],
+        zeros(3),
+        [1, 1, 1],
+        3,
+        1.75 * 0.99,
+        1.75,
+        0.65;
+        xcenter=0.0,
+        ycenter=0.0,
+        rplanet=1000.0,
+        dr_min=1.0,
+        spherical_metric=false,
+        w3d_m=nothing,
+    )
+    @test isapprox(share, [0.80, 0.30, 0.65] .- 0.0175 / 3.0; rtol=1.0e-12)
+end
+
 @testset "Metal without melt stays as it is" begin
     # Iron without sulfur is solid at 1600 K, where the default metal holds 63 % melt
     iron = (; iron=20.0, sulfide=0.0, FeO=5.0)
@@ -494,6 +524,17 @@ end
     @test isapprox(metal.Xfe_S_m[cold], sulfur; rtol=1.0e-12)
 end
 
+"""
+FeO and Fe(3+) of the markers `rock`, in mol per kg of their silicate.
+"""
+function oxide_of_silicate((; core, groups), rock)
+    (; metal, redox) = groups
+    held = mix_metal_parts(metal, core.v_metal_m).mass
+    silicate = core.n_rock_m .* Erebus.VDˢ .* MIX_RHO_SIL
+    oxide = (redox.nFe2_m .+ redox.nFe3_m) .* (held .+ silicate) ./ silicate
+    return oxide[rock]
+end
+
 @testset "A run keeps its iron and FeS, and the core takes the sulfur, sphere $sphere" for sphere in
                                                                                            (
     true, false
@@ -511,11 +552,15 @@ end
     before = map(sum, mix_metal_parts(metal, core.v_metal_m))
     v0 = copy(core.v_metal_m)
     rock_S = maximum(metal.Xfe_S_m)
+    rock = findall((core.tm .< 3) .& (core.n_rock_m .> 0.0))
+    FeO = oxide_of_silicate(s.state.markers, rock)
     foreach(_ -> RMV.body_step!(s, 1000.0 * RMV.YEAR_S), 1:3)
     after = map(sum, mix_metal_parts(metal, core.v_metal_m))
     @test sum(abs, core.v_metal_m .- v0) > 0.02 * sum(v0)
     @test isapprox(after.sulfide, before.sulfide; rtol=1.0e-10)
     @test isapprox(after.iron, before.iron; rtol=1.0e-10)
+    # FeO is a part of the silicate, and stays with it where metal takes the place of silicate
+    @test isapprox(oxide_of_silicate(s.state.markers, rock), FeO; rtol=1.0e-9)
     r = hypot.(core.xm .- cfg.geometry.xcenter, core.ym .- cfg.geometry.ycenter)
     inner = findall((core.tm .< 3) .& (r .< 0.3 * cfg.geometry.rplanet))
     outer = findall((core.tm .< 3) .& (r .> 0.7 * cfg.geometry.rplanet))
@@ -643,6 +688,21 @@ end
                 file; current_cfg, force_restart_config=force
             )
         end
+        # A run that dropped a metal share by volume still holds that metal
+        state, coords, _ = Erebus.load_simulation_state(
+            old; current_cfg=none, force_restart_config=true
+        )
+        dropped = Erebus.save_state(joinpath(dir, "dropped.jld2"), state, coords, none)
+        @test_throws "a share by volume" Erebus.load_simulation_state(
+            dropped; current_cfg=s.cfg, force_restart_config=true
+        )
+        # Rock that never had metal takes the metal of the mix
+        n = RMV.body_state(none)
+        plain = Erebus.save_state(joinpath(dir, "plain.jld2"), n.state, n.coords, none)
+        taken = Erebus.load_simulation_state(
+            plain; current_cfg=s.cfg, force_restart_config=true
+        )[1].markers.groups.metal
+        @test isapprox(taken.Xfe_S_m, metal.Xfe_S_m; rtol=1.0e-14)
         # A file of rock without metal takes the metal of the mix
         data = Erebus.JLD2.load(path)
         foreach(k -> delete!(data, k), ("Xfe_bulk", "Xfe_S_m", "Xfem", "Xfem0"))
@@ -811,6 +871,26 @@ end
     )
 end
 
+@testset "Limits of the iron of a marker" begin
+    metal_of(share, w_S) = (;
+        Xfe_bulk=[share],
+        Xfe_S_m=[1.0e6 * w_S],
+        Xfe_H_m=[1.0],
+        Xfe_C_m=[2.0],
+        Xfe_N_m=[3.0],
+    )
+    add!(metal, dw) = Erebus._add_iron_to_metal!(metal, 1, dw, MIX_RHO_SIL)
+    # Rock cannot hold more metal than its own volume
+    @test_throws "more than its volume" add!(metal_of(0.85, 0.0), 0.25)
+    # Without silicate there is nothing that takes the iron or its H, C and N
+    @test_throws "no silicate" add!(metal_of(1.0, 0.0), -0.5)
+    # A trace of iron that rounding leaves is no metal
+    metal = metal_of(0.1, 0.0)
+    rock = 0.1 * MIX_RHO_FE + 0.9 * MIX_RHO_SIL
+    add!(metal, -(1.0 - 5.0e-13) * 0.1 * MIX_RHO_FE / rock)
+    @test iszero(metal.Xfe_bulk[1]) && iszero(metal.Xfe_C_m[1])
+end
+
 """
 Mass of iron, FeS, H, C and N in each marker, and of its dry rock [kg, kg ppm].
 """
@@ -848,6 +928,58 @@ function test_iron_budget(before, after, rock; elements=(:sulfide, :H, :C, :N))
     return nothing
 end
 
+const VOLATILE_ROCK = (;
+    volatiles=VolatilesConfig(; active=true), melting=MeltingConfig(; active=true)
+)
+const LITTLE_IRON = (; iron=0.83, sulfide=0.0, FeO=12.0)
+
+"""
+Carbon outside of the metal [mol] and electrons that the iron and the carbon of the markers gave
+away [mol], from Fe(2+) and carbon as the zero: Fe(0) -2, Fe(3+) 1, CO 2, CO2 4, CH4 -4.
+"""
+function carbon_and_valence((; core, groups))
+    (; metal, redox, hcnspo) = groups
+    silicate = core.n_rock_m .* Erebus.VDˢ .* MIX_RHO_SIL
+    rock = mix_metal_parts(metal, core.v_metal_m).mass .+ silicate
+    (; nC_graphite_m, nCO_m, nCO2_m, nCH4_m) = redox
+    in_species = nC_graphite_m .+ nCO_m .+ nCO2_m .+ nCH4_m
+    return (;
+        carbon=silicate .* (hcnspo.X_refr_C_m ./ Erebus.M_C .+ in_species),
+        iron=rock .* (redox.nFe3_m .- 2.0 .* redox.nFe0_m),
+        gas=silicate .* (2.0 .* nCO_m .+ 4.0 .* nCO2_m .- 4.0 .* nCH4_m),
+    )
+end
+
+@testset "Carbon takes as many electrons as iron gives, $T K, volatiles $wet, metal gone $gone" for T in
+                                                                                                    (
+        700.0, 1300.0
+    ),
+    wet in (true, false),
+    gone in (0.0, 0.5)
+
+    refractory = RefractoryConfig(; active=true, kinetics_active=true)
+    base = mix_body_config(ROCK_MIXES[3]; flow=true, phi0=0.05, T0=T, refractory)
+    cfg = wet ? RMV.with_fields(base; VOLATILE_ROCK...) : base
+    s = RMV.body_state(cfg)
+    (; core, groups) = markers = s.state.markers
+    rock = findall((core.tm .< 3) .& (core.n_rock_m .> 0.0))
+    # Metal that flowed out of the marker since its redox state was set cannot react
+    groups.metal.Xfe_bulk[rock] .*= 1.0 - gone
+    Erebus.trade_silicate_for_metal!(core, groups.metal.Xfe_bulk)
+    parts = mix_metal_parts(groups.metal, core.v_metal_m)
+    silicate = core.n_rock_m .* Erebus.VDˢ .* MIX_RHO_SIL
+    free = parts.iron .* MIX_RHO_FE ./ (parts.mass .+ silicate) ./ (1.0e-3 * MIX_FE)
+    start = carbon_and_valence(markers)
+    left = start.iron .+ 2.0 .* (parts.mass .+ silicate) .* (groups.redox.nFe0_m .- free)
+    s.state.dt = 1000.0 * RMV.YEAR_S
+    Erebus.update_pyrolysis!(s.state, s.coords, cfg)
+    after = carbon_and_valence(markers)
+    moved = after.gas .- start.gas
+    @test minimum(abs, moved[rock] ./ silicate[rock]) > 1.0e-3
+    @test isapprox(after.carbon[rock], start.carbon[rock]; rtol=1.0e-9)
+    @test isapprox((after.iron .- left)[rock], .-moved[rock]; rtol=1.0e-7)
+end
+
 """
 Give the metal and the silicate of all markers H, C and N.
 
@@ -863,26 +995,84 @@ function fill_volatiles!((; metal, volatiles))
     return nothing
 end
 
-const VOLATILE_ROCK = (;
-    volatiles=VolatilesConfig(; active=true), melting=MeltingConfig(; active=true)
-)
-const LITTLE_IRON = (; iron=0.83, sulfide=0.0, FeO=12.0)
+@testset "The metal of a mix counts also when only the mix is given" begin
+    refractory = RefractoryConfig(; active=true, kinetics_active=true)
+    cfg = mix_body_config(ROCK_MIXES[3]; phi0=0.05, T0=700.0, refractory, VOLATILE_ROCK...)
+    states = map((true, false)) do both
+        s = RMV.body_state(cfg)
+        (; core, groups) = s.state.markers
+        (; metal, redox, hcnspo, volatiles) = groups
+        rock = findall(<(3), core.tm)
+        fill_volatiles!(groups)
+        metal.Xfe_bulk[rock] .*= 0.5
+        given = both ? (; metal.Xfe_bulk) : (;)
+        no_flow = RMV.with_fields(cfg.redox; segregation_redox=false)
+        Erebus.update_marker_redox!(
+            redox,
+            core.tkm,
+            core.pfm0,
+            no_flow;
+            mix_metal=metal,
+            rhosolid=MIX_RHO_SIL,
+            given...,
+        )
+        # Fe(0) cannot be more than the free iron that is left
+        w = metal_volume_to_mass_fraction(
+            metal.Xfe_bulk[rock[1]],
+            metal_phase_density(metal.Xfe_S_m[rock[1]] * 1.0e-6),
+            MIX_RHO_SIL,
+        )
+        @test isapprox(redox.nFe0_m[rock[1]], w * 0.6 / (1.0e-3 * MIX_FE); rtol=1.0e-9)
+        Erebus.update_marker_pyrolysis!(
+            core.tkm,
+            1000.0 * RMV.YEAR_S,
+            core.phim,
+            hcnspo.X_refr_C_m,
+            hcnspo.X_refr_N_m,
+            hcnspo.X_refr_H_m,
+            cfg.refractory;
+            redox_props=redox,
+            redox_cfg=cfg.redox,
+            rhosolid=MIX_RHO_SIL,
+            mix_metal=metal,
+            volatiles.XH2Om,
+            volatiles.XCm,
+            volatiles.XNm,
+            given...,
+        )
+        return (; metal.Xfe_bulk, redox.nFe0_m, redox.nCO_m, volatiles.XH2Om, volatiles.XCm)
+    end
+    @test isequal(states[1], states[2])
+end
 
 @testset "Hot rock whose melt takes iron from the metal keeps all else, $(mix.iron) wt% iron" for (
     mix, iron_left
 ) in (
     (ROCK_MIXES[3], true), (LITTLE_IRON, false)
 )
-    cfg = mix_body_config(mix; phi0=0.01, T0=1800.0, VOLATILE_ROCK...)
+    refractory = RefractoryConfig(; active=true, kinetics_active=true)
+    cfg = mix_body_config(mix; phi0=0.01, T0=1800.0, refractory, VOLATILE_ROCK...)
     s = RMV.body_state(cfg)
     markers = s.state.markers
-    (; metal, redox) = markers.groups
+    (; metal, redox, volatiles) = markers.groups
     rock = findall(<(3), markers.core.tm)
     fill_volatiles!(markers.groups)
+    # Graphite next to the threshold of its buffer: the mass of the silicate decides
+    redox.nC_graphite_m .= 1.001e-6 / Erebus.M_C
+    foreach(x -> x .= 1.0e-4, (redox.nCO_m, redox.nCO2_m, redox.nCH4_m))
+    foreach(x -> x .= 0.01, (volatiles.XSm, volatiles.X_graphite_m))
     # More Fe3+ than the melt can hold beside metal takes iron out of the metal
     redox.nFe3_m[rock] .+= 0.4 .* redox.nFe2_m[rock]
     redox.nFe2_m[rock] .*= 0.6
     before = mix_masses(markers)
+    # The metal gives H, C and N to the silicate; the other 9 amounts are of the silicate alone
+    own = Base.structdiff(
+        Erebus.silicate_amounts(markers), NamedTuple{(:XH2Om, :XCm, :XNm)}((1, 1, 1))
+    )
+    @test isequal(length(own), 9)
+    @test all(x -> all(>(0.0), x[rock]), own)
+    held() = map(x -> x[rock] .* markers.core.n_rock_m[rock], own)
+    own_before = held()
     # Fe(0) is the free iron of the rock, and not the iron of the FeS
     @test isapprox(
         before.Fe0[rock], fill(10.0 * mix.iron / MIX_FE, length(rock)); rtol=1.0e-9
@@ -893,6 +1083,23 @@ const LITTLE_IRON = (; iron=0.83, sulfide=0.0, FeO=12.0)
         @test all(iszero.(after.iron[rock]) .!= iron_left)
         @test maximum(after.Fe0[rock]) < 0.98 * before.Fe0[rock[1]]
         test_iron_budget(before, after, rock)
+        @test all(isapprox(x, x0; rtol=1.0e-9) for (x, x0) in zip(held(), own_before))
+        # The oxygen fugacity belongs to the iron and the carbon at the end of the reaction
+        for m in rock[1:97:end]
+            c = Erebus.marker_redox_components(
+                redox.nFe0_m[m],
+                redox.nFe2_m[m],
+                redox.nFe3_m[m];
+                n_C_graphite=redox.nC_graphite_m[m],
+                n_CO=redox.nCO_m[m],
+                n_CO2=redox.nCO2_m[m],
+                n_CH4=redox.nCH4_m[m],
+            )
+            (; tkm, pfm0) = markers.core
+            @test isapprox(
+                redox.deltaIW_m[m], Erebus.local_delta_iw(c, tkm[m], pfm0[m]); atol=1.0e-9
+            )
+        end
         # H, C and N of metal that is gone are in the silicate
         @test iron_left || all(iszero, metal.Xfe_C_m[rock])
     end
@@ -904,8 +1111,9 @@ end
     # Hot carbon takes the oxygen of FeO: of 0.97 mol/kg of FeO, most turns to iron
     (1300.0, ROCK_MIXES[3], nothing, (2.9, 3.12)),
     # Below 900 K carbon gas binds H and takes 4 electrons. Of 0.20 mol/kg of carbon 40 % is
-    # gas, 0.08 mol/kg, and turns 0.16 mol/kg of the 2.15 mol/kg of iron to FeO
-    (700.0, ROCK_MIXES[3], (; C=3.0e-3, H=1.2e-3), (1.995, 2.015)),
+    # gas. The rock holds 80 % silicate, so this is 0.06 mol per kg of rock, which turns 0.12 of
+    # the 2.15 mol/kg of iron to FeO
+    (700.0, ROCK_MIXES[3], (; C=3.0e-3, H=1.2e-3), (2.02, 2.04)),
     # 0.66 mol/kg of carbon gas, half of it with H, can use more than the 0.15 mol/kg of iron
     (700.0, LITTLE_IRON, (; C=2.0e-2, H=1.1e-2), (0.0, 0.0)),
 )
