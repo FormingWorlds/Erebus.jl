@@ -116,6 +116,19 @@ end
     end
 end
 
+@testset "The water budget uses an insulated surface with and without vents" begin
+    dry = WBV.small_body_config(; WB_DEHYDRATION..., phi0=1.0e-4)
+    vented = WBV.small_body_config(; WB_VENT..., k_rock=1.0e-13)
+    for cfg in (dry, vented)
+        @test cfg.thermodynamics.surface_temperature === :insulated
+        @test Erebus.check_surface_heat_loss(cfg) === nothing
+        air = wb_with(cfg.thermodynamics; surface_temperature=:sticky_air)
+        @test_throws ArgumentError Erebus.check_surface_heat_loss(
+            wb_with(cfg; thermodynamics=air)
+        )
+    end
+end
+
 @testset "Water budget of a rock body" begin
     @testset "Closed cells: $name" for (name, kwargs, dX_min) in (
         ("hydration", (;), 0.02),
