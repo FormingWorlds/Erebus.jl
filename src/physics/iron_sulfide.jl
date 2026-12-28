@@ -59,7 +59,7 @@ Check the sulfur share of a metal phase of iron and FeS, and keep round-off out 
 @inline function _checked_sulfur_share(w_S::Real)::Float64
     w = Float64(w_S)
     (isfinite(w) && -1.0e-9 <= w <= W_S_FES + 1.0e-9) || throw(
-        DomainError(w, "Sulfur share of the metal must be in [0, $(W_S_FES)], that of FeS")
+        DomainError(w, "Sulfur share of the metal must be in [0, $(W_S_FES)], that of FeS"),
     )
     return clamp(w, 0.0, W_S_FES)
 end
@@ -130,7 +130,7 @@ The lever rule between iron and the liquidus, or between FeS and the liquidus.
         w_liquidus <= w_S && return (; F=1.0, dF_dT=0.0, w_S)
         dx_dT = 1.0 / evalpoly(x, (-1412.0, 2 * 4610.8, -3 * 6349.1, 4 * 2370.4))
         dw_dT = M_S * M_Fe / (M_Fe + x * M_S)^2 * dx_dT
-        return (; F=w_S / w_liquidus, dF_dT=-w_S * dw_dT / w_liquidus^2, w_S=w_liquidus)
+        return (; F=w_S / w_liquidus, dF_dT=(-w_S * dw_dT / w_liquidus^2), w_S=w_liquidus)
     end
     w_liquidus = W_S_EUTECTIC + DW_S_DT_FES_SIDE * (T - T_EUTECTIC_FE_FES)
     w_liquidus >= w_S && T >= T_EUTECTIC_FE_FES && return (; F=1.0, dF_dT=0.0, w_S)
@@ -394,9 +394,8 @@ counted, and the silicate holds 15 wt% FeO.
 function start_rock(cfg::SimulationConfig, material::Integer=1)
     rho_silicate = cfg.materials.rhosolidm[material]
     mix, cf = cfg.rock_mix, cfg.coreformation
-    has_rock_mix(cfg) || return _rock_of_share(
-        has_metal(cfg) ? cf.Xfe_bulk : 0.0, cf, rho_silicate
-    )
+    has_rock_mix(cfg) ||
+        return _rock_of_share(has_metal(cfg) ? cf.Xfe_bulk : 0.0, cf, rho_silicate)
     isnan(mix.w_metal_iron) &&
         return _rock_of_mix(12.0, 8.0, mix.w_silicate_FeO, rho_silicate)
     return _rock_of_mix(
@@ -503,8 +502,9 @@ $(SIGNATURES)
 function _validate_rock_mix(cfg::SimulationConfig)
     mix, acc, cf = cfg.rock_mix, cfg.accretion, cfg.coreformation
     start = (mix.w_metal_iron, mix.w_metal_sulfide, mix.w_silicate_FeO)
-    accreted =
-        (acc.w_metal_iron_accreted, acc.w_metal_sulfide_accreted, acc.w_silicate_FeO_accreted)
+    accreted = (
+        acc.w_metal_iron_accreted, acc.w_metal_sulfide_accreted, acc.w_silicate_FeO_accreted
+    )
     if !has_rock_mix(cfg)
         all(isnan, (start..., accreted...)) && return nothing
         reason = if has_metal(cfg)
@@ -544,7 +544,7 @@ function _validate_rock_mix(cfg::SimulationConfig)
     )
     cf.dT_metal <= T_MELT_FES - T_EUTECTIC_FE_FES || throw(
         ArgumentError(
-            "coreformation.dT_metal must be at most 200 K with rock_mix, got $(cf.dT_metal)"
+            "coreformation.dT_metal must be at most 200 K with rock_mix, got $(cf.dT_metal)",
         ),
     )
     cf.metal_density_mode === :constant && throw(

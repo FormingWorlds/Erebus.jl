@@ -549,18 +549,20 @@ function _precompute_metal_cell_coefficients!(
         g_acc_cell[i, j] = g_acc
 
         rho_metal_eff = if cfg_core.metal_density_mode !== :constant
-            w_S_val =
-                if rock_mix_active
-                    # The melt that moves holds more sulfur than the metal of the rock
-                    molten_w > 0.0 ? sulfur_of_sulfide_volume(M_fe_S_cell[i, j] / molten_w) :
-                    W_S_EUTECTIC
-                elseif track_volatiles &&
-                    cfg_partition.dynamic_sulfur_density &&
-                    M_fe_cell[i, j] > 0.0
-                    clamp((M_fe_S_cell[i, j] / M_fe_cell[i, j]) * 1.0e-6, 0.0, 0.40)
+            w_S_val = if rock_mix_active
+                # The melt that moves holds more sulfur than the metal of the rock
+                if molten_w > 0.0
+                    sulfur_of_sulfide_volume(M_fe_S_cell[i, j] / molten_w)
                 else
-                    cfg_core.sulfur_fraction
+                    W_S_EUTECTIC
                 end
+            elseif track_volatiles &&
+                cfg_partition.dynamic_sulfur_density &&
+                M_fe_cell[i, j] > 0.0
+                clamp((M_fe_S_cell[i, j] / M_fe_cell[i, j]) * 1.0e-6, 0.0, 0.40)
+            else
+                cfg_core.sulfur_fraction
+            end
             compute_liquid_metal_density(
                 w_S_val; T=max(T_c, 100.0), law=cfg_core.metal_density_mode
             )

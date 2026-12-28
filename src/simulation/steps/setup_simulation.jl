@@ -856,9 +856,7 @@ function _init_hydrostatic_marker_pressure!(
             rho_solid = cfg.materials.rhosolidm[tm_m]
             if Xfe_bulk !== nothing
                 rho_solid = metal_blended_density(
-                    rho_solid,
-                    rho_metal,
-                    present_metal_share(Xfe_bulk[m], core.XWsolidm[m]),
+                    rho_solid, rho_metal, present_metal_share(Xfe_bulk[m], core.XWsolidm[m])
                 )
             end
             rho_s = rho_solid * (1.0 - core.phim[m])

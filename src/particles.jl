@@ -1358,9 +1358,7 @@ function _marker_solid_with_metal!(
     melt = if rock_mix_active
         iron_sulfide_melt(T_m, Xfe_S_m[m] * 1.0e-6; dT_metal=dT_metal_val)
     else
-        F = compute_metal_melt_fraction(
-            T_m; T_eutectic=T_eutectic_val, dT_metal=dT_metal_val
-        )
+        F = compute_metal_melt_fraction(T_m; T_eutectic=T_eutectic_val, dT_metal=dT_metal_val)
         melting = T_eutectic_val <= T_m <= T_eutectic_val + dT_metal_val
         (; F, w_S=sulfur_fraction_val, dF_dT=melting ? 1.0 / dT_metal_val : 0.0)
     end
