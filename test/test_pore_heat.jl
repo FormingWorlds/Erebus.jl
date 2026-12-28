@@ -378,13 +378,15 @@ end
         # The heat capacity of ice changes by 7.037 J/(kg K) per kelvin, 1000 kg/m^3
         @test isapprox(th.C_ice[3, 3], -0.2 * 7037.0 * 50.0; rtol=1.0e-10)
         @test isapprox(th.Q_ice[3, 3], -0.2 * 7037.0 * 50.0^2 / 2.0e10; rtol=1.0e-9)
-        # Rock without pores has no such heat, and pores need a temperature above 0 K
+        # Rock without pores has no such heat at any temperature, and pores need more than 0 K
         foreach(A -> fill!(A, 0.0), (th.Q_ice, th.C_ice, th.phi_rock_p))
         add!(T) = Erebus._add_pore_heat_terms!(
             th, fill(250.0, shape), fill(T, shape), coords, filling, nothing, 1.0e10
         )
-        add!(200.0)
-        @test all(iszero, th.C_ice) && all(iszero, th.Q_ice)
+        for T in (200.0, 0.0)
+            add!(T)
+            @test all(iszero, th.C_ice) && all(iszero, th.Q_ice)
+        end
         th.phi_rock_p[3, 3] = 0.2
         @test_throws DomainError add!(0.0)
     end
