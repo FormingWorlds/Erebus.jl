@@ -41,6 +41,7 @@ unit_tests = [
     "test_rock_metal_budgets.jl",
     "test_rock_metal_limits.jl",
     "test_rock_mix.jl",
+    "test_rock_mix_core.jl",
     "test_numerics.jl",
     "test_simulation.jl",
     "test_workspace.jl",

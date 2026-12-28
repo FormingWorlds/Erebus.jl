@@ -1,0 +1,43 @@
+# Core of a warm body of 50 km radius whose rock holds free iron, FeS and FeO.
+# The tutorial docs/src/tutorials/core_and_iron_content.md runs it for 4 rocks.
+
+[grid]
+xsize = 140000.0        # width of the box [m]
+ysize = 140000.0        # height of the box [m]
+Nx = 33                 # nodes per side
+Ny = 33
+
+[geometry]
+rplanet = 50000.0       # radius of the body [m]
+rcrust = 50000.0
+xcenter = 70000.0
+ycenter = 70000.0
+
+[time]
+dt_initial = 100.0      # time step [yr]
+dt_longest = 100.0      # longest time step [yr]
+start_time = 1.5e6      # time after the oldest solids of the Solar System [yr]
+n_steps = 30            # 3000 years in total
+
+[materials]
+tkm0 = [1350.0, 1350.0, 1350.0]  # start temperature: rock, crust, space [K]
+XWsolidm_init = [0.0, 0.0, 0.0]  # dry rock
+
+[thermodynamics]
+surface_temperature = "insulated"  # no heat leaves the box
+hr_al = true            # decay heat of 26Al
+hr_fe = true            # decay heat of 60Fe
+
+[rock_mix]
+w_metal_iron = 12.0     # free iron [% of the weight of the dry rock]
+w_metal_sulfide = 8.0   # iron sulfide, FeS [% of the weight of the dry rock]
+w_silicate_FeO = 7.0    # iron oxide in the silicate [% of the weight of the dry rock]
+
+[coreformation]
+percolation_active = true   # molten metal flows through solid rock
+max_subcycles = 10000       # most short steps of the metal flow in 1 time step
+
+[output]
+output_dir = "output_rock_mix"
+mode = "both"           # saved states, and telemetry.csv with 1 row per step
+savematstep = 30
