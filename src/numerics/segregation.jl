@@ -550,7 +550,7 @@ function _precompute_metal_cell_coefficients!(
 
         rho_metal_eff = if cfg_core.metal_density_mode !== :constant
             w_S_val = if rock_mix_active
-                # The melt that moves holds more sulfur than the metal of the rock
+                # The melt that moves has its own sulfur share, not that of all metal
                 if molten_w > 0.0
                     sulfur_of_sulfide_volume(M_fe_S_cell[i, j] / molten_w)
                 else
@@ -1344,6 +1344,7 @@ $(SIGNATURES)
 - `tm`: marker material types
 - `phi_dry`: porosity of the dry rock, or `nothing`; metal in loose rock does not flow
 - `dT_metal`: interval in which 1 melting reaction takes place [K]
+- `marknum`: number of markers in use
 
 # Mutates
 - `Xfem`, 0 where the metal cannot flow
@@ -1359,8 +1360,9 @@ function _melt_metal_mix!(
     tm::AbstractVector{<:Integer},
     phi_dry::Union{Nothing,AbstractVector{<:Real}},
     dT_metal::Float64,
+    marknum::Int,
 )::Nothing
-    Threads.@threads for m in eachindex(Xfem)
+    Threads.@threads for m in 1:marknum
         Xfem[m] = if _metal_mobile_marker(tm[m], phi_dry, m)
             w_S = Xfe_S_m[m] * 1.0e-6
             Xfe_bulk[m] * molten_metal_share(w_S, iron_sulfide_melt(tkm[m], w_S; dT_metal))
@@ -2277,8 +2279,9 @@ function apply_metal_segregation!(
         end
     end
 
-    rock_mix_active &&
-        _melt_metal_mix!(Xfem, Xfe_bulk, Xfe_S_m, tkm, tm, phi_dry, cfg_core.dT_metal)
+    rock_mix_active && _melt_metal_mix!(
+        Xfem, Xfe_bulk, Xfe_S_m, tkm, tm, phi_dry, cfg_core.dT_metal, Int(marknum)
+    )
     @inbounds for m in 1:marknum
         if _metal_mobile_marker(tm[m], phi_dry, m)
             rmark = distance(xm[m], ym[m], xcenter, ycenter)
@@ -2748,7 +2751,9 @@ function apply_metal_segregation!(
     end
 
     if rock_mix_active
-        _melt_metal_mix!(Xfem, Xfe_bulk, Xfe_S_m, tkm, tm, phi_dry, cfg_core.dT_metal)
+        _melt_metal_mix!(
+            Xfem, Xfe_bulk, Xfe_S_m, tkm, tm, phi_dry, cfg_core.dT_metal, Int(marknum)
+        )
     else
         @inbounds for m in 1:marknum
             if _metal_mobile_marker(tm[m], phi_dry, m)

@@ -620,7 +620,7 @@ A run with metal and without `Xfe_bulk` takes this rock also when `[rock_mix]` i
 - `coreformation.sulfur_fraction`, `T_eutectic`, `rho_metal` and `rho_metal_solid` keep their defaults, `metal_partition.initial_metal_s_ppm` is 0 and `accretion.Xfe_bulk_accreted` is not given, because iron and FeS set these values;
 - `coreformation.dT_metal` is at most 200 K and `coreformation.metal_density_mode` is not `:constant`;
 - with metal flow, the metal takes at most the share `coreformation.phi_pack` of the volume of the dry rock;
-- `metal_partition.dynamic_sulfur_density`, `phase_tracking.T_eutectic` and `phase_tracking.dT_transition` have no effect, because the phase diagram gives the melt and its sulfur.
+- `metal_partition.dynamic_sulfur_density`, `phase_tracking.T_eutectic` and `phase_tracking.dT_transition` keep their defaults, because the phase diagram gives the melt and its sulfur.
 
 ```toml
 [rock_mix]

@@ -411,7 +411,8 @@ $(SIGNATURES)
 - `NamedTuple`: the fields of [`start_rock`](@ref)
 """
 function _rock_of_mix(iron::Float64, sulfide::Float64, FeO::Float64, rho_silicate::Float64)
-    w_metal = (iron + sulfide) / 100.0
+    # Rounding can lift rock that is all metal above 1
+    w_metal = min(1.0, (iron + sulfide) / 100.0)
     w_FeO = (isnan(FeO) ? _default_FeO(iron) : FeO) / 100.0
     w_S = w_metal > 0.0 ? W_S_FES * sulfide / (iron + sulfide) : 0.0
     rho_metal = metal_phase_density(w_S)
@@ -564,7 +565,8 @@ $(SIGNATURES)
 - `ArgumentError`: if amounts are given for rock without metal or together with a metal share by
   volume, `Xfe_bulk` or `Xfe_bulk_accreted`; if a rock cannot hold them; if a field that only
   belongs to the share by volume (`sulfur_fraction`, `T_eutectic`, `rho_metal`,
-  `rho_metal_solid`, `initial_metal_s_ppm`) is not at its default; if `metal_density_mode` is
+  `rho_metal_solid`, `initial_metal_s_ppm`, `dynamic_sulfur_density`, `dT_transition`) is not at
+  its default; if `metal_density_mode` is
   `:constant` or `dT_metal` above 200 K; or if the metal does not fit the packing limit
   `phi_pack` of moving metal
 """
@@ -596,14 +598,21 @@ function _validate_rock_mix(cfg::SimulationConfig)
     end
     _validate_mix_amounts(start..., "rock_mix")
     _validate_mix_amounts(accreted..., "rock_mix of accreted rock (accretion.*_accreted)")
-    default = CoreFormationConfig()
-    for name in (:sulfur_fraction, :T_eutectic, :rho_metal, :rho_metal_solid)
-        isequal(getfield(cf, name), getfield(default, name)) || throw(
-            ArgumentError(
-                "coreformation.$name belongs to a metal share by volume (coreformation.Xfe_bulk); " *
-                "the metal of rock_mix takes it from its iron and FeS",
-            ),
-        )
+    for (section, names) in (
+        (:coreformation, (:sulfur_fraction, :T_eutectic, :rho_metal, :rho_metal_solid)),
+        (:metal_partition, (:dynamic_sulfur_density,)),
+        (:phase_tracking, (:T_eutectic, :dT_transition)),
+    )
+        given = getfield(cfg, section)
+        default = typeof(given)()
+        for name in names
+            isequal(getfield(given, name), getfield(default, name)) || throw(
+                ArgumentError(
+                    "$section.$name belongs to a metal share by volume (coreformation.Xfe_bulk); " *
+                    "the metal of rock_mix takes it from its iron and FeS",
+                ),
+            )
+        end
     end
     iszero(cfg.metal_partition.initial_metal_s_ppm) || throw(
         ArgumentError(
@@ -634,7 +643,8 @@ function _validate_rock_mix(cfg::SimulationConfig)
         ),
     )
     if cf.percolation_active || cf.settling_active
-        share = max(start_rock(cfg).share, accreted_rock(cfg).share)
+        rocks = (start_rock(cfg, 1), start_rock(cfg, 2), accreted_rock(cfg))
+        share = maximum(rock -> rock.share, rocks)
         share <= cf.phi_pack || throw(
             ArgumentError(
                 "rock_mix holds the metal share $share by volume, more than phi_pack ($(cf.phi_pack))",

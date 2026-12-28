@@ -2958,7 +2958,10 @@ function validate_config(cfg::SimulationConfig)
                 "phase_tracking requires core formation (percolation_active or settling_active) or metal_partition to be active",
             ),
         )
-        isapprox(cfg.phase_tracking.T_eutectic, cfg.coreformation.T_eutectic; atol=1e-3) ||
+        has_rock_mix(cfg) ||
+            isapprox(
+                cfg.phase_tracking.T_eutectic, cfg.coreformation.T_eutectic; atol=1e-3
+            ) ||
             throw(
                 ArgumentError(
                     "phase_tracking.T_eutectic ($(cfg.phase_tracking.T_eutectic)) must match coreformation.T_eutectic ($(cfg.coreformation.T_eutectic))",
