@@ -464,6 +464,44 @@ using Random
         @test 15.0 < D_S_suer_deep < 150.0
         @test D_S_suer_deep > 5.0 * D_S_suer_red
 
+        # Table 1 of Suer et al. (2017): P [GPa], T [K], molar D, moles of FeO in the silicate, of
+        # O and of Si in the metal. Equal molar masses turn the ratio of masses into one of moles
+        suer(comp, T, P) = Erebus._compute_log10_D_sulfur(:suer2017, T, P, comp)
+        suer_comp(x_FeO, x_O, x_Si; x_C=0.0, M_alloy=Erebus.M_SILICATE_MEAN) =
+            (; X_FeO_mol=x_FeO, x_O, x_Si, x_C, M_alloy)
+        misfit = [
+            suer(suer_comp(x_FeO, x_O, x_Si), T, P) - log10(D) for
+            (P, T, D, x_FeO, x_O, x_Si) in (
+                (46.0, 3100.0, 20.94, 0.10, 0.11, 0.03),
+                (52.0, 3700.0, 13.59, 0.14, 0.19, 0.03),
+                (58.0, 3600.0, 10.34, 0.13, 0.14, 0.06),
+                (59.0, 3500.0, 22.12, 0.21, 0.13, 0.01),
+                (60.0, 3300.0, 54.47, 0.17, 0.13, 0.04),
+                (66.0, 3600.0, 13.60, 0.17, 0.21, 0.05),
+                (74.0, 3700.0, 17.04, 0.02, 0.14, 0.02),
+                (85.0, 4000.0, 15.30, 0.14, 0.17, 0.04),
+                (91.0, 4100.0, 7.96, 0.12, 0.17, 0.06),
+            )
+        ]
+        @test abs(sum(misfit) / length(misfit)) < 0.25
+        @test maximum(abs, misfit) < 0.5
+        # Only oxygen of the metal enters the law, and the coefficient is a ratio of masses
+        base = suer(suer_comp(0.1, 0.0, 0.0), 1900.0, 0.1)
+        @test isapprox(
+            suer(suer_comp(0.1, 0.0, 0.1; x_C=0.1), 1900.0, 0.1), base; atol=1e-12
+        )
+        @test isapprox(
+            suer(suer_comp(0.1, 0.1, 0.0), 1900.0, 0.1) - base,
+            14.0 * log10(0.9);
+            atol=1e-12,
+        )
+        half = 0.5 * Erebus.M_SILICATE_MEAN
+        @test isapprox(
+            suer(suer_comp(0.1, 0.0, 0.0; M_alloy=half), 1900.0, 0.1) - base,
+            log10(2.0);
+            atol=1e-12,
+        )
+
         # Constant model and clamping bounds
         D_c_test = compute_metal_silicate_partition_coefficient(
             :C, T_ref, P_ref, dIW_ref, wS_fe; model=:constant, D_const=777.0
@@ -638,7 +676,7 @@ using Random
             compute_metal_silicate_partition_coefficient(
                 :S, 3500.0, 50.0e9, -1.5, 0.05; model=:suer2017
             ),
-            22.023;
+            117.238;
             rtol=1.0e-3,
         )
 
