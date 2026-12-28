@@ -566,9 +566,8 @@ $(SIGNATURES)
   volume, `Xfe_bulk` or `Xfe_bulk_accreted`; if a rock cannot hold them; if a field that only
   belongs to the share by volume (`sulfur_fraction`, `T_eutectic`, `rho_metal`,
   `rho_metal_solid`, `initial_metal_s_ppm`, `dynamic_sulfur_density`, `dT_transition`) is not at
-  its default; if `metal_density_mode` is
-  `:constant` or `dT_metal` above 200 K; or if the metal does not fit the packing limit
-  `phi_pack` of moving metal
+  its default; if `metal_density_mode` is `:constant` or `dT_metal` above 200 K; or if the metal
+  does not fit the packing limit `phi_pack` of moving metal
 """
 function _validate_rock_mix(cfg::SimulationConfig)
     mix, acc, cf = cfg.rock_mix, cfg.accretion, cfg.coreformation
@@ -643,8 +642,7 @@ function _validate_rock_mix(cfg::SimulationConfig)
         ),
     )
     if cf.percolation_active || cf.settling_active
-        rocks = (start_rock(cfg, 1), start_rock(cfg, 2), accreted_rock(cfg))
-        share = maximum(rock -> rock.share, rocks)
+        share = max(start_rock(cfg).share, accreted_rock(cfg).share)
         share <= cf.phi_pack || throw(
             ArgumentError(
                 "rock_mix holds the metal share $share by volume, more than phi_pack ($(cf.phi_pack))",

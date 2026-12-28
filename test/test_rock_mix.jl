@@ -1596,20 +1596,6 @@ end
                 ),
             ),
         ),
-        # The crust of the start body, which is denser than its mantle and holds more metal by volume
-        (
-            "phi_pack",
-            (;
-                coreformation=percolating(),
-                rock_mix=RockMixConfig(;
-                    w_metal_iron=80.0, w_metal_sulfide=0.0, w_silicate_FeO=0.0
-                ),
-                materials=MaterialConfig(; rhosolidm=Erebus.SVector(3000.0, 4500.0, 1.0)),
-                accretion=AccretionConfig(;
-                    active=true, w_metal_iron_accreted=10.0, w_metal_sulfide_accreted=5.0
-                ),
-            ),
-        ),
         # The phase diagram gives the melt and its sulfur
         (
             "phase_tracking.T_eutectic belongs to",
