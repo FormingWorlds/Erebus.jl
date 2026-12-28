@@ -206,6 +206,7 @@ make_test_coordinates(Nx=33, Ny=33) = default_grid_coordinates()
             default_config(),
             Dict(
                 "accretion.active" => true,
+                "coreformation.Xfe_bulk" => 0.20,
                 "accretion.Xfe_bulk_accreted" => 0.18,
                 "volatiles.active" => true,
                 "metal_partition.active" => true,
@@ -501,6 +502,7 @@ make_test_coordinates(Nx=33, Ny=33) = default_grid_coordinates()
             default_config(),
             Dict(
                 "accretion.active" => true,
+                "coreformation.Xfe_bulk" => 0.20,
                 "accretion.Xfe_bulk_accreted" => 0.15,
                 "metal_partition.active" => true,
                 "volatiles.active" => true,

@@ -270,7 +270,7 @@ using Test
     end
 
     @testset "F12 & F33: 26Al/60Fe Power & Volume Weighting" begin
-        cfg = SimulationConfig()
+        cfg = SimulationConfig(; coreformation=CoreFormationConfig(; Xfe_bulk=0.20))
         coords = GridCoordinates(cfg.grid)
         marknum = 1000
         xm = collect(range(0.0, 1000.0; length=marknum))
@@ -291,7 +291,7 @@ using Test
 
         rho_silicate = cfg.materials.rhosolidm[1]
         rho_metal = cfg.coreformation.rho_metal
-        Xfe_val = cfg.coreformation.Xfe_bulk # 0.2
+        Xfe_val = cfg.coreformation.Xfe_bulk
         w_metal_val = Erebus.metal_volume_to_mass_fraction(Xfe_val, rho_metal, rho_silicate)
 
         hrsolidm, hrfluidm, hrmetalm = Erebus.calculate_radioactive_heating(

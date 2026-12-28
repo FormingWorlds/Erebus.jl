@@ -59,6 +59,7 @@ end
                 "accretion.active" => false,
                 "telescoping.active" => false,
                 "magma_transport.active" => false,
+                "coreformation.Xfe_bulk" => 0.20,
                 "coreformation.percolation_active" => false,
                 "coreformation.settling_active" => false,
                 "hydrothermal.active" => false,

@@ -1631,6 +1631,7 @@ _mean(x) = sum(x) / length(x)
             reaction=ReactionConfig(;
                 active=true, hydration_mode=9, dtreaction_hydration=1.0e3
             ),
+            coreformation=CoreFormationConfig(; Xfe_bulk=0.20),
             output=OutputConfig(; savematstep=0, save_final=false),
         )
         # Mass of the rock with its water over its volume, for the porosity phi: the solid has
@@ -1677,6 +1678,7 @@ _mean(x) = sum(x) / length(x)
                 thermodynamics=cfg_hyd.thermodynamics,
                 materials=cfg_hyd.materials,
                 reaction=ReactionConfig(; active=false),
+                coreformation=cfg_hyd.coreformation,
                 output=cfg_hyd.output,
             )
             Erebus.radiogenic_heating!(st, crd, cfg_still)

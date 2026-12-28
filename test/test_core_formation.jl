@@ -4147,6 +4147,7 @@ using Logging
                 @test isfinite(res_i.dt_next)
 
                 cf_off = CoreFormationConfig(;
+                    Xfe_bulk=cfg_int.coreformation.Xfe_bulk,
                     percolation_active=true,
                     settling_active=false,
                     phi_crit_perc=0.99,
@@ -4273,6 +4274,7 @@ using Logging
 
                 # Magma-ocean settling step uses physical suspension viscosity rather than Stokes solver.etamin
                 cf_set_only = CoreFormationConfig(;
+                    Xfe_bulk=0.20,
                     percolation_active=false,
                     settling_active=true,
                     droplet_size_mode=:fixed,

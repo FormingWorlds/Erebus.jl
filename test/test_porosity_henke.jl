@@ -608,38 +608,37 @@ end
                 percolation_active=true, settling_active=true
             ),
         )) === nothing
-        # Preheated porous start (>= T_eutectic or non-finite) and T_sinter >= T_eutectic are rejected
-        for hot_tkm in (
-            [1250.0, 290.0, 170.0],
-            [290.0, 1250.0, 170.0],
-            [1213.0, 290.0, 170.0],
-            [NaN, 290.0, 170.0],
-            [290.0, Inf, 170.0],
-        )
-            e_hot = check((;
-                materials=Erebus.MaterialConfig(;
-                    XWsolidm_init=[0.0, 0.0, NaN], tkm0=hot_tkm
-                ),
-                coreformation=Erebus.CoreFormationConfig(; percolation_active=true),
+        # Porous rock that starts at T_eutectic or above, or that sinters only there, is rejected.
+        # A metal share by volume melts from 1213 K on, iron with FeS from 1263 K on.
+        for (Xfe_bulk, T_e) in ((0.20, 1213.0), (NaN, 1263.0))
+            metal = Erebus.CoreFormationConfig(; percolation_active=true, Xfe_bulk)
+            start(tkm0) = check((;
+                materials=Erebus.MaterialConfig(; XWsolidm_init=[0.0, 0.0, NaN], tkm0),
+                coreformation=metal,
             ))
-            @test e_hot isa ArgumentError
-            @test occursin("T_eutectic", e_hot.msg) && occursin("henke2012", e_hot.msg)
-        end
-        # Hot sticky air tkm0[3] above T_eutectic is allowed when rock temperatures stay below T_eutectic
-        @test check((;
-            materials=Erebus.MaterialConfig(;
-                XWsolidm_init=[0.0, 0.0, NaN], tkm0=[290.0, 290.0, 1500.0]
-            ),
-            coreformation=Erebus.CoreFormationConfig(; percolation_active=true),
-        )) === nothing
-        # T_sinter >= T_eutectic is rejected when core formation is active on henke2012
-        for bad_ts in (1213.0, 1300.0)
-            e_ts = check((;
-                porosity=Erebus.PorosityConfig(; model=:henke2012, T_sinter=bad_ts),
-                coreformation=Erebus.CoreFormationConfig(; percolation_active=true),
+            for hot_tkm in (
+                [T_e + 37.0, 290.0, 170.0],
+                [290.0, T_e + 37.0, 170.0],
+                [T_e, 290.0, 170.0],
+                [NaN, 290.0, 170.0],
+                [290.0, Inf, 170.0],
+            )
+                e_hot = start(hot_tkm)
+                @test e_hot isa ArgumentError
+                @test occursin("T_eutectic", e_hot.msg) && occursin("henke2012", e_hot.msg)
+            end
+            # Sticky air can be hotter than the melting point of the metal
+            @test start([T_e - 1.0, 290.0, 1500.0]) === nothing
+            sinter(T_sinter) = check((;
+                porosity=Erebus.PorosityConfig(; model=:henke2012, T_sinter),
+                coreformation=metal,
             ))
-            @test e_ts isa ArgumentError
-            @test occursin("T_sinter", e_ts.msg) && occursin("T_eutectic", e_ts.msg)
+            for bad_ts in (T_e, 1300.0)
+                e_ts = sinter(bad_ts)
+                @test e_ts isa ArgumentError
+                @test occursin("T_sinter", e_ts.msg) && occursin("T_eutectic", e_ts.msg)
+            end
+            @test sinter(T_e - 1.0) === nothing
         end
         # Programmatic CoreFormationConfig bounds are enforced at _validate_porosity_config and init_simulation
         e_cf = check((;
@@ -670,7 +669,7 @@ end
                     porosity=por,
                     reaction=react_off,
                     materials=Erebus.MaterialConfig(;
-                        XWsolidm_init=[0.0, 0.0, NaN], tkm0=[1250.0, 290.0, 170.0]
+                        XWsolidm_init=[0.0, 0.0, NaN], tkm0=[1270.0, 290.0, 170.0]
                     ),
                     coreformation=Erebus.CoreFormationConfig(; percolation_active=true),
                 );
@@ -692,7 +691,7 @@ end
         @test occursin("Xfe_bulk", e_hrfe_xfe.msg)
         e_hrfe_rho = check((;
             thermodynamics=Erebus.ThermalConfig(; hr_fe=true),
-            coreformation=Erebus.CoreFormationConfig(; rho_metal=-100.0),
+            coreformation=Erebus.CoreFormationConfig(; Xfe_bulk=0.20, rho_metal=-100.0),
         ))
         @test e_hrfe_rho isa ArgumentError
         @test occursin("rho_metal", e_hrfe_rho.msg)
@@ -4020,12 +4019,14 @@ end
             "solver.p2m_mode" => :tiled,
             "melting.active" => true,
             "coreformation.percolation_active" => true,
+            "coreformation.Xfe_bulk" => 0.20,
             "thermodynamics.hr_fe" => true,
         )
         cfg_buf = _hk_cfg(
             "solver.p2m_mode" => :buffered,
             "melting.active" => true,
             "coreformation.percolation_active" => true,
+            "coreformation.Xfe_bulk" => 0.20,
             "thermodynamics.hr_fe" => true,
         )
         st_t, c_t, ws_t = _hk_state(cfg_tiled)
@@ -4112,8 +4113,8 @@ end
             @test !isapprox(P_u[1], P_sil_only; rtol=0.15)
             @test iszero(P_u[end])
         end
-        # DomainError on unphysical Xfe_bulk (-0.1, 1.5, NaN) or rho_metal_solid in dry_hydrostatic_profile
-        for bad_xfe_p in (-0.1, 1.5, NaN)
+        # DomainError on unphysical Xfe_bulk (-0.1, 1.5, Inf) or rho_metal_solid in dry_hydrostatic_profile
+        for bad_xfe_p in (-0.1, 1.5, Inf)
             @test_throws DomainError Erebus.dry_hydrostatic_profile(
                 Erebus.SimulationConfig(;
                     porosity=Erebus.PorosityConfig(; model=:henke2012),
@@ -4163,11 +4164,20 @@ end
             st_cp.grids.pr[ic, ic], P_cp[1] + cfg_cp.geometry.psurface; rtol=0.05
         )
 
-        # With hr_fe = true the rock holds its metal also without core formation (3780 kg/m^3)
-        cfg_hronly = _hk_cfg("porosity.phi_init" => 0.0, "thermodynamics.hr_fe" => true)
-        _, P_hr = Erebus.dry_hydrostatic_profile(cfg_hronly)
-        P_rock = (2.0 / 3.0) * pi * Erebus.G_GRAV * 3780.0^2 * cfg_hronly.geometry.rplanet^2
-        @test isapprox(P_hr[1], P_rock; rtol=1e-6)
+        # With hr_fe = true the rock holds its metal also without core formation: 20 vol% of
+        # 5700 kg/m^3, or 12 wt% iron and 8 wt% FeS in silicate of 3300 kg/m^3
+        rho_mix = 1.0 / (0.12 / 7874.0 + 0.08 / 4830.0 + 0.80 / 3300.0)
+        for (Xfe_bulk, rho_rock) in ((0.20, 3780.0), (NaN, rho_mix))
+            cfg_hronly = _hk_cfg(
+                "porosity.phi_init" => 0.0,
+                "thermodynamics.hr_fe" => true,
+                "coreformation.Xfe_bulk" => Xfe_bulk,
+            )
+            _, P_hr = Erebus.dry_hydrostatic_profile(cfg_hronly)
+            R = cfg_hronly.geometry.rplanet
+            P_rock = (2.0 / 3.0) * pi * Erebus.G_GRAV * rho_rock^2 * R^2
+            @test isapprox(P_hr[1], P_rock; rtol=1e-6)
+        end
 
         # Radiative surface boundary blends metal conductivity on both KX and KY faces (percolation and settling)
         cfg_rad0 = _hk_cfg(
