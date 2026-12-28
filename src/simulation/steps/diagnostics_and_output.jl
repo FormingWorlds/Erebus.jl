@@ -633,15 +633,18 @@ function _element_reservoirs(
     acc = state.accumulators
     elements = (:H, :C, :N, :S)
     none = (; H=NaN, C=NaN, N=NaN, S=NaN)
-    cb = cfg.metal_partition.active ? acc.core_budgets : nothing
-    budget(before, after) =
-        if cb === nothing
-            none
-        else
-            NamedTuple{elements}(
-                map(e -> getproperty(cb, Symbol(before, e, after)), elements)
-            )
-        end
+    cb = acc.core_budgets
+    # Metal of iron and FeS holds S in each run; H, C and N enter it with `metal_partition` alone
+    followed(e) = cfg.metal_partition.active || (e === :S && has_rock_mix(cfg))
+    budget(before, after) = NamedTuple{elements}(
+        map(elements) do e
+            if cb === nothing || !followed(e)
+                NaN
+            else
+                getproperty(cb, Symbol(before, e, after))
+            end
+        end,
+    )
     ret = cfg.retention
     vents =
         cfg.venting.active &&
@@ -883,7 +886,7 @@ function advance_step_diagnostics!(
     core_diag_active =
         cfg.coreformation.percolation_active ||
         cfg.coreformation.settling_active ||
-        cfg.metal_partition.active
+        tracks_metal_volatiles(cfg)
     if (core_diag_active && state.markers.Xfe_bulk !== nothing) &&
         (need_telemetry || need_body || should_save_snapshot || cfg.hydrothermal.active)
         solid_share_m = dry_solid_shares(state.markers, coords; cfg.geometry.spherical_flow)
@@ -913,7 +916,7 @@ function advance_step_diagnostics!(
             core_radius_fraction=cfg.metal_partition.core_radius_fraction,
             phi_core_threshold=cfg.metal_partition.phi_core_threshold,
         )
-        if cfg.metal_partition.active
+        if tracks_metal_volatiles(cfg)
             state.accumulators.core_budgets = core_budgets
         end
         state.accumulators.rcore =

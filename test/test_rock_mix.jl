@@ -443,6 +443,26 @@ end
     @test mean_S(outer) < 0.999 * rock_S
 end
 
+@testset "The table of the body counts the sulfur of the metal" begin
+    mktempdir() do dir
+        # Metal that stays in place has its sulfur too
+        base = mix_body_config(ROCK_MIXES[3]; phi0=0.05)
+        cfg = RMV.with_fields(
+            base;
+            time=RMV.with_fields(base.time; n_steps=1, dt_initial=1000.0 * RMV.YEAR_S),
+            output=OutputConfig(; output_dir=dir, savematstep=1, body_diagnostics=true),
+        )
+        Erebus.simulation_loop(cfg; output_path=dir)
+        names, values = split.(readlines(joinpath(dir, "body.csv"))[[1, end]], ",")
+        row = Dict(zip(names, parse.(Float64, values)))
+        # 80 wt% of the dry rock is silicate and 8 wt% is FeS
+        dry_rock = row["M_rock_kg"] / 0.80
+        sulfur = 0.08 * MIX_S / (MIX_FE + MIX_S) * dry_rock
+        @test isapprox(row["S_metal_kg"], sulfur; rtol=1.0e-9)
+        @test all(e -> isnan(row["$(e)_metal_kg"]), ("H", "C", "N"))
+    end
+end
+
 @testset "F7: a run that stops and starts again gives the same markers" begin
     mktempdir() do dir
         base = mix_body_config(ROCK_MIXES[3]; flow=true, phi0=0.05, T0=1350.0)
@@ -544,8 +564,7 @@ end
 
 @testset "Iron from the silicate joins the metal and leaves the FeS as it is" begin
     # 12 + 8 + 80 kg of iron, FeS and silicate; 1 kg of iron moves to the metal or back
-    volume(iron, silicate) =
-        (iron / MIX_RHO_FE, 8.0 / MIX_RHO_FES, silicate / MIX_RHO_SIL)
+    volume(iron, silicate) = (iron / MIX_RHO_FE, 8.0 / MIX_RHO_FES, silicate / MIX_RHO_SIL)
     share(v) = (v[1] + v[2]) / sum(v)
     for dw in (0.01, -0.01, -0.12)
         S = [1.0e6 * 0.08 * MIX_S / (MIX_FE + MIX_S) / 0.20]
@@ -566,7 +585,9 @@ end
     cfg = mix_body_config(ROCK_MIXES[3]; phi0=0.01, T0=1700.0)
     cfg = RMV.with_fields(cfg; melting=MeltingConfig(; active=true))
     s = RMV.body_state(cfg)
-    core, metal, redox = (getproperty(s.state.markers.groups, g) for g in (:metal, :metal, :redox))
+    core, metal, redox = (
+        getproperty(s.state.markers.groups, g) for g in (:metal, :metal, :redox)
+    )
     core = s.state.markers.core
     before = mix_metal_parts(metal, core.v_metal_m)
     iron0 = copy(redox.nFe0_m)

@@ -351,9 +351,7 @@ The dry rock of a marker keeps its volume, so the volume of FeS over that volume
 # Returns
 - `nothing`
 """
-function _keep_sulfide!(
-    Xfe_S_m, m::Integer, share_old::Real, share_new::Real
-)::Nothing
+function _keep_sulfide!(Xfe_S_m, m::Integer, share_old::Real, share_new::Real)::Nothing
     (Xfe_S_m === nothing || share_new <= 0.0) && return nothing
     sulfide = sulfide_volume_share(Xfe_S_m[m] * 1.0e-6) * share_old
     Xfe_S_m[m] = 1.0e6 * sulfur_of_sulfide_volume(sulfide / share_new)
