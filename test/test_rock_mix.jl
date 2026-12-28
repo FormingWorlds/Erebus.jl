@@ -1,4 +1,5 @@
 using Test
+using Random
 using Erebus
 
 isdefined(@__MODULE__, :RockWithMetalValidation) ||
@@ -741,6 +742,44 @@ end
     )
         @test_throws ArgumentError valid(; bad...)
         @test_throws "rock_mix" valid(; bad...)
+    end
+    @testset "random amounts are taken when a rock can hold them, and refused else" begin
+        rng = Random.Xoshiro(20261228)
+        special = (NaN, Inf, -Inf, -1.0e-12, 0.0, -0.0, 100.0, 100.0 + 1.0e-6, 1.0e300)
+        draw() = rand(rng) < 0.25 ? rand(rng, special) : 60.0 * rand(rng)^2
+        n_taken = 0
+        for _ in 1:3000
+            iron, sulfide, FeO = draw(), draw(), draw()
+            fe, fes = isnan(iron) && isnan(sulfide) ? (12.0, 8.0) : (iron, sulfide)
+            oxide = isnan(FeO) ? max(0.0, 13.0 - fe / 2.0) : FeO
+            share = (fe / MIX_RHO_FE + fes / MIX_RHO_FES)
+            share /= share + (100.0 - fe - fes) / MIX_RHO_SIL
+            # Moving metal needs a share by volume of at most 0.65
+            holds =
+                isnan(iron) == isnan(sulfide) &&
+                all(w -> 0.0 <= w <= 100.0, (fe, fes, oxide)) &&
+                fe + fes + oxide <= 100.0 &&
+                share <= 0.65
+            inputs = (; w_metal_iron=iron, w_metal_sulfide=sulfide, w_silicate_FeO=FeO)
+            taken = try
+                valid(; inputs...) === nothing
+            catch err
+                err isa ArgumentError || rethrow()
+                false
+            end
+            taken == holds || @info "Amounts with the wrong answer" inputs taken holds
+            @test taken == holds
+            taken || continue
+            n_taken += 1
+            rock = Erebus.start_rock(
+                SimulationConfig(;
+                    coreformation=percolating(), rock_mix=RockMixConfig(; inputs...)
+                ),
+            )
+            @test isapprox(rock.share, share; atol=1.0e-12)
+            @test isapprox(rock.w_metal, (fe + fes) / 100.0; atol=1.0e-12)
+        end
+        @test 500 < n_taken < 2500
     end
     @testset "refused: the metal share by volume together with the mix, $(key)" for (
         key, value
