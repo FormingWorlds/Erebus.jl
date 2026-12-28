@@ -224,6 +224,9 @@ With `thermodynamics.ice_latent_heat = false`, the pores change from the values 
 Steam conducts and stores less heat than the values that the code holds above 620 K, so the option does not describe pores that boiled dry.
 The closure for [convection below the grid scale](#Subgrid-Hydrothermal-Convection) keeps its own heat capacity, `hydrothermal.cp_fluid`.
 The heat of impacts does not take part: accreted rock arrives with the temperature that `accretion.cp_rock` gives, which leaves out the pores and the melting of their ice.
+Accreted rock is then too warm, and the error grows with the size of the body.
+For rock that starts at 170 K with a porosity of 0.35 and `accretion.h_impact = 0.5`, it is 0.2 K at a radius of 100 km, 2.5 K at 300 km, 9 K at 500 km and 140 K at 1000 km.
+Fast impacts do the same: a body of 50 km is too warm by 0.6 K at an approach speed of 200 m/s and by 2.7 K at 400 m/s.
 The option excludes `porosity.model = :henke2012`, whose pores hold no water.
 It also needs the same mass of ice and water in a pore, `thermodynamics.rho_ice` equal to `materials.rhofluidm`, as the defaults have it.
 
