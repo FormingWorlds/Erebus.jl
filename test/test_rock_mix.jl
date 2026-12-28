@@ -979,8 +979,8 @@ end
     Erebus.update_pyrolysis!(s.state, s.coords, cfg)
     after = carbon_and_valence(markers)
     moved = after.gas .- start.gas
-    # Between 0.01 and 4 mol of electrons per kg of silicate
-    @test 0.01 < minimum(abs, moved[rock] ./ silicate[rock]) < 4.0
+    # The iron can give 3 electrons per Fe(0) and 1 per Fe(2+): 9.2 mol per kg of silicate
+    @test 0.01 < minimum(abs, moved[rock] ./ silicate[rock]) < 9.3
     @test isapprox(after.carbon[rock], start.carbon[rock]; rtol=1.0e-9)
     @test isapprox((after.iron .- left)[rock], .-moved[rock]; rtol=1.0e-7)
 end
