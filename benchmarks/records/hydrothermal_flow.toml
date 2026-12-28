@@ -9,7 +9,7 @@ page = "validation/hydrothermal_flow.md"
 src_commit = "16ffcb133a85b277e91c473550647b579dd7a7b8"
 timestamp_utc = "2026-12-25T08:45:17Z"
 julia_version = "1.12.7"
-config_sha256 = "198f5063088ddac1865b2932db501cf716ec0e372b46602b6d4048408fed8f78"
+config_sha256 = "ea38f82ccebad5d10a9f095b7baa5c73559a368ef1f98fcda22c3acfbb684d8b"
 reference_type = "2d_polar_fv"
 reference_citation = "Closed-form Bessel linear-stability eigenvalues and 2-D polar (r, theta) Boussinesq-Darcy streamfunction-energy reference solver (solve_polar_rayleigh_darcy in benchmarks/validation_hydrothermal_flow.jl; Horton & Rogers 1945; Lapwood 1948; Young et al. 2003; Travis & Schubert 2005; Zhang et al. 2005)"
 
