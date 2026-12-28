@@ -361,23 +361,69 @@ const VT_SUITE_RECORD = DEFAULT_VOLATILE_TRANSPORT_SUITE_RECORD
         end
     end
 
+    @testset "Each step of the carbon order is compared with the 1-D model" begin
+        # Each pair of value and reference reverses 1 step and keeps the state of all limits
+        mktempdir() do dir
+            path = joinpath(dir, "step.toml")
+            for (tf, value, reference) in (
+                ("0p20", 0.54, 0.58),
+                ("0p27", 0.56, 0.5676171392747046),
+                ("0p42", 0.5095598934357316, 0.61),
+                ("2p50", 0.51, 0.5095),
+            )
+                raw = TOML.parsefile(VT_SUITE_RECORD)
+                id = "mo_f_core_C_tf$tf"
+                metric = only(filter(m -> m["id"] == id, raw["metrics"]))
+                metric["value"], metric["reference"] = value, reference
+                open(io -> TOML.print(io, raw), path, "w")
+                refs = Dict(
+                    m["id"] => VTV.suite_reference_value(m["id"]) for m in raw["metrics"]
+                )
+                refs[id] = reference
+                ok, errs = VTV.check_suite_record_static(path; refs, check_doc_sync=false)
+                @test !ok
+                @test !any(contains("fails acceptance limit"), errs)
+                @test count(contains("the order of the 1-D model"), errs) == 1
+            end
+        end
+    end
+
     @testset "A missing reference affects only the order that needs it" begin
+        carbon = ["mo_f_core_C_tf$s" for s in ("0p20", "0p27", "0p35", "0p42", "2p50")]
+        # These values break all 5 orders, each within the tolerance of its metric
+        changes = Dict(
+            "mo_f_core_C_tf0p27" => 0.56,
+            "mo_f_retained_H_tf0p35" => 0.415,
+            "hyd_f_bound_H2O_tf3p00" => 0.9995,
+            "hyd_centre_t_final_tf1p35" => 784.0,
+            "hyd_centre_t_final_tf1p65" => 784.0,
+            "esc_frac_total_r150" => 0.00066,
+        )
+        others = (
+            "retained H is not strictly increasing",
+            "bound H2O is not monotonically increasing",
+            "central T is not strictly decreasing",
+            "Escaped fraction is not strictly decreasing",
+        )
         mktempdir() do dir
             raw = TOML.parsefile(VT_SUITE_RECORD)
             metrics = Dict(m["id"] => m for m in raw["metrics"])
-            carbon = "mo_f_core_C_tf0p27"
-            metrics[carbon]["value"] = 0.56
-            metrics["mo_f_retained_H_tf0p35"]["value"] = 0.415
+            foreach(((id, value),) -> metrics[id]["value"] = value, changes)
+            # The limits of the escaped share keep the radii in order for fixed references
+            moved = "esc_frac_total_r150"
+            metrics[moved]["reference"] = changes[moved]
             path = joinpath(dir, "orders.toml")
             open(io -> TOML.print(io, raw), path, "w")
-            for id in (carbon, "centre_t_final_nx33")
+            for id in (carbon..., setdiff(keys(changes), carbon)..., "centre_t_final_nx33")
                 refs = Dict(k => VTV.suite_reference_value(k) for k in keys(metrics))
+                refs[moved] = changes[moved]
                 delete!(refs, id)
                 ok, errs = VTV.check_suite_record_static(path; refs, check_doc_sync=false)
                 @test !ok
                 @test any(contains("Missing 1-D reference for '$id'"), errs)
-                @test any(contains("retained H is not strictly increasing"), errs)
-                @test any(contains("the order of the 1-D model"), errs) == (id != carbon)
+                @test !any(contains("fails acceptance limit"), errs)
+                @test all(text -> count(contains(text), errs) == 1, others)
+                @test any(contains("the order of the 1-D model"), errs) == !(id in carbon)
             end
         end
     end
