@@ -383,8 +383,12 @@ end
             law_ppm = co(1.0e5 * 10.0^log_fCO, 1.0e5 * bar) * (12.011 / 28.010)
             @test isapprox(law_ppm / (1.0e4 * C_wt), factor; rtol=0.04)
         end
-        # Predictions in ppm C for glass C398 of the same table, log10 fCO [bar] = 4.50. The
-        # glass holds -7 +- 60 ppm C, so both laws give too much and no ratio is possible.
+        # Yoshioka et al. (2019), Table 2, C398. Subtract oxidized carbon from total
+        # carbon in wt% and convert the difference and its reported uncertainty to ppm.
+        reduced_ppm = (0.1672 - 0.1679) * 1.0e4
+        sigma_ppm = 0.0060 * 1.0e4
+        @test isapprox(reduced_ppm, −7.0; atol=1.0e-9) &&
+            isapprox(sigma_ppm, 60.0; atol=1.0e-9)
         f_CO = 1.0e5 * 10.0^4.50
         p_total = 10000.0 * 1.0e5
         @test isapprox(co(f_CO, p_total) * (12.011 / 28.010), 457.0; atol=0.5)
