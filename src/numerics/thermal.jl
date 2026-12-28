@@ -425,12 +425,13 @@ end
 @inline _face_heat_capacity(p::PoreFilling, T_up, T_p) =
     mean_pore_heat_capacity(p, T_p, T_up)
 
-# Heat capacity of a node at its temperature T_p over its mean one down to T_up, at least 1. A node that
-# cools can store less heat per kelvin than at its start.
-@inline _cooling_factor(rhocpf, phi, C, T_up, T_p) = 1.0
-@inline function _cooling_factor(p::PoreFilling, phi::Float64, C, T_up, T_p)::Float64
-    (T_up < T_p && phi > 0.0 && C > 0.0) || return 1.0
-    return max(1.0, C / (C + phi * (mean_pore_heat_capacity(p, T_up, T_p) - p(T_p))))
+# Heat capacity of a node at its temperature T_p over its mean one up or down to T_up, at least 1.
+# `phi` can count air: the water of the rock holds at most the heat capacity `C` of the node.
+@inline _storage_factor(rhocpf, phi, C, T_up, T_p) = 1.0
+@inline function _storage_factor(p::PoreFilling, phi::Float64, C, T_up, T_p)::Float64
+    (phi > 0.0 && C > 0.0) || return 1.0
+    pores = min(phi, C / p(T_p))
+    return max(1.0, C / (C + pores * (mean_pore_heat_capacity(p, T_up, T_p) - p(T_p))))
 end
 
 # Upwind inflow rate c q / h of one face [W/(m^3 K)]; 0 for outflow.
@@ -649,7 +650,7 @@ function fluid_advection_inflow_rate(
         phi_p = phi === nothing ? 0.0 : phi[i, j]
         face_rate(q, T_up, h) =
             _upwind_face_rate(q, T_up, T_p, h, rhocpf) *
-            _cooling_factor(rhocpf, phi_p, C_p, T_up, T_p)
+            _storage_factor(rhocpf, phi_p, C_p, T_up, T_p)
         r =
             mW * face_rate(qxD[i, j - 1], tk[i, j - 1], dx_val) +
             mE * face_rate(-qxD[i, j], tk[i, j + 1], dx_val) +

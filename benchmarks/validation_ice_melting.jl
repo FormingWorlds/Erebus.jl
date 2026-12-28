@@ -300,7 +300,7 @@ Advance a box by 1 time step of its configuration and balance the heat of the ro
 All heats are sums over the rock markers per marker volume [J/m^3], times the length `2r` [m] of
 each marker or cell centre with `spherical = true`:
 - `gained`: Heat of the markers after the step minus before it, sensible and of fusion. The balance
-  uses `ICE_HEAT` and the melting range of this file, not other values of a configuration.
+  uses `ICE_HEAT`, not the heat of fusion of the configuration.
 - `shared`: Heat that the change of the nodes brings to the markers by their weights.
 - `given`: Heat that the thermal solve gave to its cells, from the heat capacity and the pore ice of
   the solve and from the volume of the cells. It counts the air too, except with a fixed surface.
@@ -362,7 +362,9 @@ function take_step!(box; source=nothing)
         Erebus.interpolate_add_to_grid!(i, j, w, phi[m], P)
     end
     ice_heat = cfg.thermodynamics.ice_latent_heat ? ICE_HEAT : 0.0
-    dT, df = g.tk2 .- g.tk1, melted_fraction.(g.tk2) .- melted_fraction.(g.tk1)
+    T_melt = Erebus.effective_fluid_melting_temperature(cfg.thermodynamics)
+    melted(T) = clamp((T - T_melt) / cfg.thermodynamics.dT_ice, 0.0, 1.0)
+    dT, df = g.tk2 .- g.tk1, melted.(g.tk2) .- melted.(g.tk1)
     excess = Erebus.excess_pore_heat.(Ref(filling), g.tk1, g.tk2)
     pore_heat = filling === nothing ? excess : excess .+ filling.(g.tk1) .* dT
     shared = sum(C .* dT .+ P .* (ice_heat .* df .+ pore_heat))
@@ -380,7 +382,7 @@ function take_step!(box; source=nothing)
     Erebus.vent_and_degas!(state, coords, cfg; Fm_step_start=ws.Fm_step_start)
     state.timesum += dt
     gained = sum(rock) do m
-        df = melted_fraction(core.tkm[m]) - melted_fraction(T0[m])
+        df = melted(core.tkm[m]) - melted(T0[m])
         beyond = Erebus.excess_pore_heat(filling, T0[m], core.tkm[m])
         return c[m] * (core.tkm[m] - T0[m]) + phi[m] * (ice_heat * df + beyond)
     end

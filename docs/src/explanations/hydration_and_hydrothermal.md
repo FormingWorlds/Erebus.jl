@@ -208,9 +208,10 @@ Rock that warms and cools again therefore comes back to the temperature at which
       Each pass adds the difference between $h$ and this first estimate, as for the heat of fusion.
       The passes end when the heat that is still missing would change the temperature by less than `reaction.tkerrmax`.
       Each node then takes the temperature that belongs to the heat it received, so this small error does not add up over many steps.
+      If this last change breaks the limit `time.DTmax`, the step starts again with a smaller length.
     - **Flowing water**: water that flows from a cell at $T_1$ into a cell at $T_2$ brings $h(T_2, T_1)$.
       The limit of the time step takes the same value, so a cell never passes the temperature of the water that flows in.
-      A cell that cools stores less heat per kelvin at the end than at the start, and the limit counts this.
+      A cell can store less heat per kelvin at the temperature of the inflow than at its own, and the limit counts this.
     - **Relaxation of the markers and cooling limit**: both move heat, not temperature.
     - **Grid to markers, the first step and vented water**: the temperature of a marker follows from its heat.
     - The functions are `pore_heat`, `mean_pore_heat_capacity`, `pore_enthalpy` and `pore_enthalpy_temperature` in `src/physics/materials_metric.jl`.

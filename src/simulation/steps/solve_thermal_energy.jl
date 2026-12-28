@@ -701,11 +701,12 @@ function _close_pore_heat!(
     fusion = th.ice_latent_heat ? th.rho_ice * th.Lᶠ : 0.0
     @inbounds for j in 2:(coords.Nx1 - 1), i in 2:(coords.Ny1 - 1)
         phi, T1, T = ws_th.phi_rock_p[i, j], g.tk1[i, j], g.tk2[i, j]
-        (phi > 0.0 && T != T1) || continue
+        phi > 0.0 || continue
         fixed !== nothing && fixed[i, j] && continue
         C = g.RHOCP[i, j]
         to_pores =
             ws_th.C_ice[i, j] * (T - ws_th.tk2_prev_iter[i, j]) - ws_th.Q_ice[i, j] * dt
+        T == T1 && iszero(to_pores) && continue
         rock = (; a=phi / C, T0=T1, latent=phi * fusion / C)
         H = pore_enthalpy(filling, T1; rock...) + (T - T1) + to_pores / C
         g.tk2[i, j] = pore_enthalpy_temperature(filling, H; rock...)
@@ -714,6 +715,49 @@ function _close_pore_heat!(
     apply_insulating_boundary_conditions!(g.tk2)
     @. g.DT = g.tk2 - g.tk1
     return nothing
+end
+
+"""
+Close the heat of the pores after the last pass, and take the pass back if it breaks the step limit.
+
+$(SIGNATURES)
+
+[`_close_pore_heat!`](@ref) can make the largest change of a node larger than `time.DTmax`. The step
+then goes on with a smaller length, as after a pass that breaks the limit itself.
+
+# Arguments
+- `state`, `ws_th`, `coords`, `cfg`, `fixed`: see [`_close_pore_heat!`](@ref)
+- `titer`: Number of the pass
+- `outcome`: Result of [`solve_thermal_energy!`](@ref) before the correction
+
+# Returns
+- `outcome`, with the values of the corrected temperatures if the pass had converged
+
+# Throws
+- `DomainError`: if no positive temperature has the heat of a node
+"""
+function _accept_pore_heat!(
+    state::SimulationState,
+    ws_th::ThermalLSEWorkspace,
+    coords::GridCoordinates,
+    cfg::SimulationConfig,
+    fixed,
+    titer::Int,
+    outcome::NamedTuple,
+)
+    outcome.thermochemical_converged && pore_filling(cfg) !== nothing || return outcome
+    _close_pore_heat!(state, ws_th, coords, cfg, fixed)
+    maxDTcurrent = maximum(abs, state.grids.DT)
+    DTmax = cfg.time.DTmax
+    dt_next = finalize_thermochemical_iteration_pass(maxDTcurrent, state.dt, titer, DTmax)
+    cut = maxDTcurrent > DTmax
+    return (;
+        outcome...,
+        thermochemical_converged=(!cut),
+        maxDTcurrent,
+        dt_next,
+        dt_reduced_by_maxDT=cut,
+    )
 end
 
 """
@@ -1033,9 +1077,8 @@ function solve_thermal_energy!(
         thermal_nonlinear_active=nonlinear_active,
         pferr=pferr,
     )
-    thermochemical_converged && _close_pore_heat!(state, ws.thermal, coords, cfg, fixed)
-
-    return (;
+    outcome = (;
         thermochemical_converged, maxDTcurrent, dt_next, dt_reduced_by_maxDT, tkerr, pferr
     )
+    return _accept_pore_heat!(state, ws.thermal, coords, cfg, fixed, titer, outcome)
 end

@@ -2176,13 +2176,14 @@ function _validate_pore_properties(cfg)
         ),
     )
     rock = SVector(1, 2)
-    cfg.materials.rhocpfluidm[rock] ≈ rhocpfluidm[rock] || throw(
+    isapprox(cfg.materials.rhocpfluidm[rock], rhocpfluidm[rock]; rtol=1.0e-12) || throw(
         ArgumentError(
             "materials.rhocpfluidm has no effect on rock with " *
             "thermodynamics.pore_properties = :temperature; leave it at its default",
         ),
     )
-    all(isapprox(cfg.thermodynamics.rho_ice), cfg.materials.rhofluidm[rock]) || throw(
+    same_density(rho) = isapprox(rho, cfg.thermodynamics.rho_ice; rtol=1.0e-12)
+    all(same_density, cfg.materials.rhofluidm[rock]) || throw(
         ArgumentError(
             "thermodynamics.rho_ice must equal materials.rhofluidm of the rock with " *
             "thermodynamics.pore_properties = :temperature; a pore keeps its mass of water",

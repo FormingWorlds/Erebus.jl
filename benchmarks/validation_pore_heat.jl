@@ -60,9 +60,10 @@ ice_conductivity_fits(T) = (0.4685 + 488.12 / T, 2135.0 / T^1.235)
     heat_by_quadrature(cp, T1, T2; breaks) -> Float64
 
 Integral of `cp` from `T1` to `T2` with 3 Gauss points between each 2 of the temperatures `breaks` [K],
-at which `cp` changes from 1 polynomial to the next.
+at which `cp` changes from 1 polynomial to the next. It is negative for `T2 < T1`.
 """
 function heat_by_quadrature(cp, T1::Real, T2::Real; breaks)
+    T2 < T1 && return -heat_by_quadrature(cp, T2, T1; breaks)
     T = sort([T1; filter(x -> T1 < x < T2, collect(breaks)); T2])
     x = sqrt(0.6)
     return sum(zip(T, T[2:end])) do (a, b)
@@ -465,7 +466,9 @@ end
 
 Configuration of the body of [`reacting_sphere_1d`](@ref) with a radius of 50 km, for a full run.
 
-Water does not flow: the rock is stiff, strong and almost impermeable.
+Water does not flow: the rock is stiff, strong and almost impermeable. The minerals do not press on
+the pores as they grow (`reaction.fluid_overpressure_coupling = false`). This work would warm the rock
+by 6 K, and the model with 1 dimension has no stress.
 
 # Arguments
 - `Nx`: Number of basic nodes per side.
@@ -506,6 +509,7 @@ function reacting_sphere_config(;
         "reaction.delta_S" => 60.0,
         "reaction.hydration_mode" => 3,
         "reaction.dehydration_mode" => 2,
+        "reaction.fluid_overpressure_coupling" => false,
         "output.savematstep" => 10^7,
         "output.visstep" => 10^7,
         "output.mode" => "telemetry",
