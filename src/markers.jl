@@ -5,7 +5,9 @@ Foundational marker arrays present in all planetesimal simulations.
 
 `n_rock_m` is the amount of rock that a marker stands for: moles of silicate, or moles per
 metre of depth without `geometry.spherical_flow`; air has 0 ([`fill_rock_amounts!`](@ref)).
-It changes only where [`replenish_markers!`](@ref) gives half of it to a new marker.
+`v_metal_m` is the volume of its metal at the reference density [m^3], or per metre of depth
+[m^2]. Both change only where [`replenish_markers!`](@ref) gives half of them to a new marker, and
+where metal and silicate trade places ([`apply_metal_segregation!`](@ref)) or metal forms.
 """
 struct CoreGroup
     xm::Vector{Float64}
@@ -38,6 +40,7 @@ struct CoreGroup
     alphasolidcur::Vector{Float64}
     alphafluidcur::Vector{Float64}
     n_rock_m::Vector{Float64}
+    v_metal_m::Vector{Float64}
 end
 
 """
@@ -235,6 +238,39 @@ group is absent (`porosity.model = :none`).
 """
 function dry_porosity(m::MarkerArrays)
     return haskey(m.groups, :porosity) ? m.groups.porosity.phi_d : nothing
+end
+
+"""
+Whether the rock of a run holds metal as a part of its own, with the share `Xfe_bulk`.
+
+$(SIGNATURES)
+
+# Arguments
+- `cfg`: simulation configuration
+
+# Returns
+- `Bool`: `true` with 60Fe heating, metal flow or metal partitioning
+"""
+function has_metal(cfg::SimulationConfig)::Bool
+    return cfg.coreformation.percolation_active ||
+           cfg.coreformation.settling_active ||
+           cfg.metal_partition.active ||
+           cfg.thermodynamics.hr_fe
+end
+
+"""
+Volume of metal over the volume of metal and dry silicate of each marker.
+
+$(SIGNATURES)
+
+# Arguments
+- `m`: marker arrays
+
+# Returns
+- `Vector{Float64}` [-], or `nothing` for rock without metal
+"""
+function marker_metal_share(m::MarkerArrays)
+    return haskey(m.groups, :metal) ? m.groups.metal.Xfe_bulk : nothing
 end
 
 """
@@ -621,15 +657,13 @@ function init_marker_arrays(
         alphasolidcur,
         alphafluidcur,
         zeros(marknum),
+        zeros(marknum),
     )
 
     group_pairs = Pair{Symbol,Any}[]
 
     # Metal group
-    if cfg.coreformation.percolation_active ||
-        cfg.coreformation.settling_active ||
-        cfg.metal_partition.active ||
-        cfg.thermodynamics.hr_fe
+    if has_metal(cfg)
         Xfem, Xfem0, Xfe_bulk = setup_marker_metal_properties(marknum)
         Xfe_H_m, Xfe_C_m, Xfe_N_m, Xfe_S_m = if cfg.metal_partition.active
             setup_marker_metal_volatile_properties(

@@ -400,7 +400,7 @@ These simplifications apply to both `Erebus.jl` and the standalone polar and 1-D
 <!-- VALIDATION_RECORD_START: hydrothermal_flow -->
 ```
 
-**Validation record**: `benchmarks/records/hydrothermal_flow.toml` (Source commit `16ffcb13`, config SHA-256 `4c7e8327ca8d`)
+**Validation record**: `benchmarks/records/hydrothermal_flow.toml` (Source commit `16ffcb13`, config SHA-256 `198f5063088d`)
 
 | Case | Metric | Grid `Nx` | Measured | Reference | Tolerance | Units | Status |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -425,7 +425,7 @@ These simplifications apply to both `Erebus.jl` and the standalone polar and 1-D
 <!-- VALIDATION_RECORD_START: hydrothermal_flow_suite -->
 ```
 
-**Validation record**: `benchmarks/records/hydrothermal_flow_suite.toml` (Source commit `16ffcb13`, config SHA-256 `aab15ef5335b`)
+**Validation record**: `benchmarks/records/hydrothermal_flow_suite.toml` (Source commit `16ffcb13`, config SHA-256 `1f8c7cba2688`)
 
 | Case | Metric | Grid `Nx` | Measured | Reference | Tolerance | Units | Status |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |

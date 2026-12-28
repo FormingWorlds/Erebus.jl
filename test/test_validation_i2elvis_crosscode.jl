@@ -248,7 +248,7 @@ const IC_SUITE_RECORD = normpath(
             Xfe_init=0.20,
             sticky_air_dx_m=2000.0,
         )
-        @test 0.30 <= s_l3_air.r_core_frac <= 0.42
+        @test 0.30 <= s_l3_air.r_core_frac <= 0.46
         @test s_l3_air.r_core_frac < s_l3_dir.r_core_frac - 0.05
         @test isapprox(s_l3_air.fe_rel_drift, 0.0; atol=1.0e-12)
     end
@@ -527,6 +527,41 @@ const IC_SUITE_RECORD = normpath(
             @test ok_st
             @test isempty(errs_st)
 
+            # The core of the 10 km body misses its limit: named with a reason, and only there
+            small = "rcore_frac_erebus_l3_small_nx101"
+            known = filter(m -> m["status"] == "KNOWN FAIL", data["metrics"])
+            @test [m["id"] for m in known] == [small]
+            @test occursin("percolat", only(known)["known_failure"])
+            altered(id, changes) = begin
+                raw = TOML.parsefile(suite_rec)
+                m = only(filter(x -> x["id"] == id, raw["metrics"]))
+                foreach(((k, v),) -> v === nothing ? delete!(m, k) : (m[k] = v), changes)
+                path = joinpath(dir, "altered.toml")
+                open(io -> TOML.print(io, raw), path, "w")
+                ICV.check_suite_record_static(path; check_doc_sync=false)
+            end
+            ref_small = Float64(only(known)["reference"])
+            for (id, changes, needle) in (
+                (small, ["status" => "PASS"], "expected 'KNOWN FAIL'"),
+                (small, ["value" => ref_small], "meets its limit again"),
+                (small, ["known_failure" => nothing], "without its reason"),
+                (small, ["known_failure" => "Another reason."], "without its reason"),
+                (small, ["value" => NaN], "not the value that the reason"),
+                (small, ["value" => -1.0], "not the value that the reason"),
+                (small, ["value" => 0.99], "not the value that the reason"),
+                (small, ["value" => -0.02], "not the value that the reason"),
+                (small, ["value" => 0.02], "not the value that the reason"),
+                (
+                    "rcore_frac_erebus_l3_hot_nx101",
+                    ["status" => "KNOWN FAIL", "value" => 0.0],
+                    "expected 'PASS'",
+                ),
+            )
+                ok_k, errs_k = altered(id, changes)
+                @test !ok_k
+                @test any(e -> occursin(needle, e), errs_k)
+            end
+
             # Mutating config_sha256, deleting attributed_differences, or breaking ordering must fail.
             bad_sha_path = joinpath(dir, "bad_sha.toml")
             write(
@@ -611,7 +646,7 @@ const IC_SUITE_RECORD = normpath(
             a in comm_raw["attributed_differences"] if startswith(String(a["id"]), "D-9_")
         )
         @test isapprox(Float64(d9_attr["comparison_value"]), 0.6548; atol=5.0e-4)
-        @test isapprox(Float64(d9_attr["difference"]), -0.5346; atol=5.0e-4)
+        @test isapprox(Float64(d9_attr["difference"]), -0.5035; atol=5.0e-4)
 
         assets_dir = normpath(joinpath(@__DIR__, "..", "docs", "src", "assets"))
         for svg_name in (

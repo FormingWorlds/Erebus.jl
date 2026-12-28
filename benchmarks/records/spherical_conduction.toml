@@ -9,7 +9,7 @@ page = "validation/thermal_conduction.md"
 src_commit = "16ffcb133a85b277e91c473550647b579dd7a7b8"
 timestamp_utc = "2026-12-25T08:40:53Z"
 julia_version = "1.12.7"
-config_sha256 = "8d54586c59e47e1f7c39ba3cbb9786650309045154f4e16dd9622e4c98336242"
+config_sha256 = "7096a8c85561a20aeccbdb84958f0b03e0bba611bf0f0b584e502f77b28cb4d5"
 reference_type = "analytical_and_1d_fv"
 reference_citation = "Exact spherical Poisson solution and step-averaged backward-Euler Dirichlet eigenmode series cross-verified against a 1D spherical finite-volume solver"
 

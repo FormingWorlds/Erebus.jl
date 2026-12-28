@@ -63,6 +63,10 @@ mutable struct MetalSegregationWorkspace
     v_stokes0_cell::Matrix{Float64}
     v_char_cell::Matrix{Float64}
     T_star_cell::Matrix{Float64}
+    W_geo_cell::Matrix{Float64}
+    W_full_cell::Matrix{Float64}
+    M_sil_XW_cell::Matrix{Float64}
+    m_sil_XW::Matrix{Float64}
 
     function MetalSegregationWorkspace(Ny::Integer, Nx::Integer; track_volatiles::Bool=true)
         Ny_val, Nx_val = Int(Ny), Int(Nx)
@@ -116,8 +120,8 @@ mutable struct MetalSegregationWorkspace
             zv(),
             zv(),
             zv(),
-            zvx(),
-            zvy(),
+            zx(),
+            zy(),
             zx(),
             zy(),
             zx(),
@@ -126,6 +130,10 @@ mutable struct MetalSegregationWorkspace
             zc(),
             ones(Float64, Ny_val, Nx_val),
             ones(Float64, Ny_val, Nx_val),
+            zc(),
+            zc(),
+            zc(),
+            zc(),
             zc(),
             zc(),
             zc(),
@@ -211,8 +219,14 @@ mutable struct HydromechanicalLSEWorkspace
     dof_per_node::Int
     pr_presolve::Matrix{Float64}
     pf_presolve::Matrix{Float64}
-    "Pore volume that a vent can drain in 1 step, per cell volume [-]"
+    "Liquid pore volume that a vent can drain in 1 step, per cell volume [-]"
     vent_pores::Matrix{Float64}
+    "Melted fraction of the pore water of the rock around each P node [-]"
+    vent_liquid::Matrix{Float64}
+    "Value of `vent_liquid` in the last pressure solve [-], NaN before the first one"
+    vent_liquid_solved::Matrix{Float64}
+    "Melted fraction of the pore water of each marker at the start of the step [-]"
+    liquid_m::Vector{Float64}
     rx_eff::Matrix{Float64}
     ry_eff::Matrix{Float64}
     rx_eff_prev::Matrix{Float64}
@@ -242,6 +256,9 @@ mutable struct HydromechanicalLSEWorkspace
             zeros(Float64, Ny1_val, Nx1_val),
             zeros(Float64, Ny1_val, Nx1_val),
             fill(Inf, Ny1_val, Nx1_val),
+            ones(Float64, Ny1_val, Nx1_val),
+            fill(NaN, Ny1_val, Nx1_val),
+            Float64[],
             zeros(Float64, Ny1_val, Nx1_val),
             zeros(Float64, Ny1_val, Nx1_val),
             zeros(Float64, Ny1_val, Nx1_val),
@@ -453,6 +470,30 @@ function JointSolveWorkspace()
 end
 
 """
+Rock of the markers before metal and silicate trade places, for the next outer iteration.
+
+$(FIELDS)
+"""
+mutable struct RockBeforeExchange
+    "amount of silicate [mol] or [mol/m]"
+    n_rock_m::Vector{Float64}
+    "volume of the metal [m^3] or [m^2]"
+    v_metal_m::Vector{Float64}
+    "hydrated fraction of the silicate after the reaction [-]"
+    XWsolidm::Vector{Float64}
+    "hydrated fraction of the silicate at the start of the step [-]"
+    XWsolidm0::Vector{Float64}
+    "porosity at the start of the step [-]"
+    phim::Vector{Float64}
+    "water sums of the rock ([`zero_water_budget`](@ref))"
+    water_budget::NamedTuple
+    "whether the arrays belong to the present step"
+    taken::Bool
+end
+
+RockBeforeExchange() = RockBeforeExchange((Float64[] for _ in 1:5)..., (;), false)
+
+"""
 Unified container for pre-allocated simulation linear system and marker workspaces.
 
 $(FIELDS)
@@ -500,6 +541,7 @@ mutable struct SimulationWorkspaces
     deltaIW_m_step_start::Union{Nothing,Vector{Float64}}
     phim_hr_step_start::Union{Nothing,Vector{Float64}}
     Xfe_bulk_hr_step_start::Union{Nothing,Vector{Float64}}
+    XWsolidm0_hr_step_start::Union{Nothing,Vector{Float64}}
     hr_step_start_timestep::Int
     plastic_cycle::PlasticCycleTracker
     "Anderson history for the non-hydrofracture plastic loop"
@@ -513,6 +555,8 @@ mutable struct SimulationWorkspaces
     stokes_skip::StokesSkipWorkspace
     "Stored passes and records of the joint solve of the coupled loop"
     joint::JointSolveWorkspace
+    "rock of the markers before the metal moves"
+    rock_before::RockBeforeExchange
 end
 
 """

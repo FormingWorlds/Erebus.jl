@@ -384,7 +384,13 @@ function setup_simulation_markers_and_state(
         core.phinewm .= core.phim
         _init_fresh_hcnspo_markers!(hcnspo_props, core.tm, marknum, cfg)
         _init_hydrostatic_marker_pressure!(
-            core, cfg, marknum, xcenter_val, ycenter_val, rplanet_val
+            core,
+            cfg,
+            marknum,
+            xcenter_val,
+            ycenter_val,
+            rplanet_val;
+            Xfe_bulk=marker_metal_share(markers),
         )
         init_dry_porosity_markers!(markers, cfg, xcenter_val, ycenter_val)
         fill_rock_amounts!(
@@ -393,6 +399,7 @@ function setup_simulation_markers_and_state(
             spherical_flow=cfg.geometry.spherical_flow,
             xcenter=xcenter_val,
             ycenter=ycenter_val,
+            Xfe_bulk=marker_metal_share(markers),
         )
 
         M_atm_species =
@@ -568,7 +575,8 @@ function setup_simulation_workspaces(
         alloc_if(redox_on),
         alloc_if(redox_on),
         alloc_if(has_hr),
-        alloc_if(has_hr && has_metal),
+        alloc_if(has_hr && (has_metal || cfg.thermodynamics.hr_fe)),
+        alloc_if(has_hr && (has_metal || cfg.thermodynamics.hr_fe)),
         -1,
         PlasticCycleTracker(),
         AndersonHistory(0, 0),
@@ -582,6 +590,7 @@ function setup_simulation_workspaces(
         zeros(Bool, coords.Ny1, coords.Nx1),
         StokesSkipWorkspace(coords),
         JointSolveWorkspace(),
+        RockBeforeExchange(),
     )
 end
 
@@ -819,6 +828,7 @@ $(SIGNATURES)
 - `xcenter`: Planetesimal x-center coordinate [m].
 - `ycenter`: Planetesimal y-center coordinate [m].
 - `rplanet`: Planetesimal outer radius [m].
+- `Xfe_bulk`: Metal share of the dry solid of the markers [-], or `nothing` without metal.
 
 # Returns
 - `nothing`
@@ -829,7 +839,8 @@ function _init_hydrostatic_marker_pressure!(
     marknum::Int,
     xcenter::Float64,
     ycenter::Float64,
-    rplanet::Float64,
+    rplanet::Float64;
+    Xfe_bulk::Union{Nothing,AbstractVector{Float64}}=nothing,
 )
     p_amb_init = max(Float64(cfg.geometry.psurface), Float64(cfg.disk.p_amb_disk))
     c_grav = cfg.geometry.gravity_mode === :enclosed_mass ? (2.0 / 3.0) : 1.0
@@ -839,7 +850,15 @@ function _init_hydrostatic_marker_pressure!(
         core.w3d_m[m] = marker_out_of_plane_length(core.xm[m], core.ym[m], xcenter, ycenter)
         tm_m = core.tm[m]
         if tm_m < 3
-            rho_s = cfg.materials.rhosolidm[tm_m] * (1.0 - core.phim[m])
+            rho_solid = cfg.materials.rhosolidm[tm_m]
+            if Xfe_bulk !== nothing
+                rho_solid = metal_blended_density(
+                    rho_solid,
+                    cfg.coreformation.rho_metal_solid,
+                    present_metal_share(Xfe_bulk[m], core.XWsolidm[m]),
+                )
+            end
+            rho_s = rho_solid * (1.0 - core.phim[m])
             r_sq = (core.xm[m] - xcenter)^2 + (core.ym[m] - ycenter)^2
             core.pfm0[m] =
                 p_amb_init + c_grav * pi * G_GRAV * (rho_s^2) * max(0.0, rplanet_sq - r_sq)
@@ -859,9 +878,8 @@ Hydrostatic pressure of a dry porous body whose porosity follows the cold pressi
 
 Integrates dP/dr = -ρ(r) g(r) inward from P(R_p) = 0, with ρ = ρ_s (1 - φ_0(P)),
 φ_0 = min(φ_init, φ_H(P), φ_cap) and compact grain density ρ_s equal to
-`materials.rhosolidm[2]` when core formation is inactive, or
-`(1 - X_fe) materials.rhosolidm[2] + X_fe coreformation.rho_metal_solid` when
-`coreformation.percolation_active` or `coreformation.settling_active` is true.
+`materials.rhosolidm[2]` for rock without metal ([`has_metal`](@ref)), or
+`(1 - X_fe) materials.rhosolidm[2] + X_fe coreformation.rho_metal_solid`.
 The gravity is
 that of the enclosed mass of a sphere (`gravity_mode = :enclosed_mass`) or that of the
 2-D Poisson equation ∇²Φ = (8/3) π G ρ of the Stokes solve (`:poisson2d`), which gives
@@ -891,7 +909,7 @@ function dry_hydrostatic_profile(cfg::SimulationConfig; nr::Int=4001)
         ),
     )
     pc = cfg.porosity
-    metal_on = cfg.coreformation.percolation_active || cfg.coreformation.settling_active
+    metal_on = has_metal(cfg)
     rho_sil = cfg.materials.rhosolidm[2]
     xfe = cfg.coreformation.Xfe_bulk
     if metal_on

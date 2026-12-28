@@ -1,6 +1,6 @@
 # test/test_conservation_closure.jl
 # 20-step integration test on magma_ocean_cooling_turb_on_32.toml verifying
-# non-triviality, 2D planar conservation, 3D reservoir balance, cross-frame
+# non-triviality, conservation in the rings of rock, 3D reservoir balance, cross-frame
 # relations, and oxygen accounting in redox-off and redox-on regimes.
 
 using Test
@@ -12,6 +12,12 @@ using Erebus.Numerics
 using Erebus.Particles
 using Erebus.Physics
 using Erebus.Simulation
+
+# Volume of the dry solid of marker `m` per metre of depth [m^2]: the silicate and the metal
+function dry_solid_2d(core, m, cfg)
+    depth = cfg.geometry.spherical_flow ? core.w3d_m[m] : 1.0
+    return (core.n_rock_m[m] * Erebus.VDˢ + core.v_metal_m[m]) / depth
+end
 
 @testset "Conservation Closure Integration" begin
     @testset "Redox Off Base Integration" begin
@@ -103,11 +109,9 @@ using Erebus.Simulation
 
         # 3. 3D reservoir balance: atm.elem + atm.escaped == sum(dM3)
         elem_dM3 = Dict(:H => 0.0, :C => 0.0, :N => 0.0, :S => 0.0)
-        elem_dM2 = Dict(:H => 0.0, :C => 0.0, :N => 0.0, :S => 0.0)
         for r in res.transfers
             if haskey(elem_dM3, r.element)
                 elem_dM3[r.element] += r.dM3
-                elem_dM2[r.element] += r.dM2
             end
         end
 
@@ -118,7 +122,7 @@ using Erebus.Simulation
             @test isapprox(tot_3d, elem_dM3[E]; rtol=1.0e-8, atol=1.0e-3)
         end
 
-        # 4. 2D planar volatile conservation
+        # 4. Volatiles of the rings of rock: a marker that moves keeps its silicate and metal
         coords = GridCoordinates(
             cfg.grid.Nx, cfg.grid.Ny; xsize=cfg.grid.xsize, ysize=cfg.grid.ysize
         )
@@ -131,7 +135,7 @@ using Erebus.Simulation
         marknum = length(tm)
         Xfe_bulk = res.markers.Xfe_bulk
 
-        # Final 2D inventories
+        # Final inventories
         H_fin = 0.0
         C_fin = 0.0
         N_fin = 0.0
@@ -140,27 +144,27 @@ using Erebus.Simulation
             if tm[m] < 3
                 phi_fe = Xfe_bulk !== nothing ? clamp(Float64(Xfe_bulk[m]), 0.0, 1.0) : 0.0
                 phi_sil = max(0.0, 1.0 - phi_fe)
-                m_sil_2d = phi_sil * rho_sil * Am
-                m_met_2d = phi_fe * rho_met * Am
-                m_pore_2d = res.markers.phim[m] * rho_fluid * Am
+                depth = res.markers.w3d_m[m]
+                dry = dry_solid_2d(res.markers, m, cfg) * depth
+                m_sil = phi_sil * rho_sil * dry
+                m_met = phi_fe * rho_met * dry
+                m_pore = res.markers.phim[m] * rho_fluid * Am * depth
 
-                H_fin +=
-                    res.markers.XH2Om[m] * 0.01 * h_conv * m_sil_2d + m_pore_2d * h_conv
-                C_fin +=
-                    (res.markers.XCm[m] * 1.0e-6 + res.markers.X_graphite_m[m]) * m_sil_2d
-                N_fin += res.markers.XNm[m] * 1.0e-6 * m_sil_2d
-                S_fin += res.markers.XSm[m] * 1.0e-6 * m_sil_2d
+                H_fin += res.markers.XH2Om[m] * 0.01 * h_conv * m_sil + m_pore * h_conv
+                C_fin += (res.markers.XCm[m] * 1.0e-6 + res.markers.X_graphite_m[m]) * m_sil
+                N_fin += res.markers.XNm[m] * 1.0e-6 * m_sil
+                S_fin += res.markers.XSm[m] * 1.0e-6 * m_sil
 
                 if haskey(res.markers, :Xfe_H_m)
-                    H_fin += res.markers.Xfe_H_m[m] * 1.0e-6 * m_met_2d
-                    C_fin += res.markers.Xfe_C_m[m] * 1.0e-6 * m_met_2d
-                    N_fin += res.markers.Xfe_N_m[m] * 1.0e-6 * m_met_2d
-                    S_fin += res.markers.Xfe_S_m[m] * 1.0e-6 * m_met_2d
+                    H_fin += res.markers.Xfe_H_m[m] * 1.0e-6 * m_met
+                    C_fin += res.markers.Xfe_C_m[m] * 1.0e-6 * m_met
+                    N_fin += res.markers.Xfe_N_m[m] * 1.0e-6 * m_met
+                    S_fin += res.markers.Xfe_S_m[m] * 1.0e-6 * m_met
                 end
             end
         end
 
-        # Initial 2D inventories recomputed from seed 42
+        # Initial inventories recomputed from seed 42
         rng_i = MersenneTwister(cfg.solver.seed)
         (xm_i, ym_i, tm_i, tkm_i, sxxm_i, sxym_i, etavpm_i, phim_i, phinewm_i, pfm0_i, XWsolidm_i, XWsolidm0_i, Fm_i) = setup_marker_properties(
             marknum, coords; rng=rng_i
@@ -204,6 +208,10 @@ using Erebus.Simulation
             rng=rng_i,
         )
 
+        depth_i = [2.0 * hypot(xm_i[m] - xc, ym_i[m] - yc) for m in 1:marknum]
+        # Dry volume of the solid over its volume with bound water
+        dry_of_solid(x, X) =
+            1.0 / (x + (1.0 - x) * (1.0 + X * (Erebus.VWˢ / Erebus.VDˢ - 1.0)))
         H_init = 0.0
         C_init = 0.0
         N_init = 0.0
@@ -212,23 +220,28 @@ using Erebus.Simulation
             if tm_i[m] < 3
                 phi_fe = clamp(Float64(Xfe_bulk_i[m]), 0.0, 1.0)
                 phi_sil = max(0.0, 1.0 - phi_fe)
-                m_sil_2d = phi_sil * rho_sil * Am
-                m_met_2d = phi_fe * rho_met * Am
-                m_pore_2d_init = phim_i[m] * rho_fluid * Am
+                dry =
+                    (1.0 - phim_i[m]) *
+                    Am *
+                    depth_i[m] *
+                    dry_of_solid(phi_fe, XWsolidm_i[m])
+                m_sil = phi_sil * rho_sil * dry
+                m_met = phi_fe * rho_met * dry
+                m_pore_init = phim_i[m] * rho_fluid * Am * depth_i[m]
 
                 H_init +=
-                    (cfg.volatiles.initial_water_wtpct * 0.01 * h_conv) * m_sil_2d +
-                    (cfg.metal_partition.initial_metal_h_ppm * 1.0e-6) * m_met_2d +
-                    m_pore_2d_init * h_conv
+                    (cfg.volatiles.initial_water_wtpct * 0.01 * h_conv) * m_sil +
+                    (cfg.metal_partition.initial_metal_h_ppm * 1.0e-6) * m_met +
+                    m_pore_init * h_conv
                 C_init +=
-                    (cfg.volatiles.initial_carbon_ppm * 1.0e-6) * m_sil_2d +
-                    (cfg.metal_partition.initial_metal_c_ppm * 1.0e-6) * m_met_2d
+                    (cfg.volatiles.initial_carbon_ppm * 1.0e-6) * m_sil +
+                    (cfg.metal_partition.initial_metal_c_ppm * 1.0e-6) * m_met
                 N_init +=
-                    (cfg.volatiles.initial_nitrogen_ppm * 1.0e-6) * m_sil_2d +
-                    (cfg.metal_partition.initial_metal_n_ppm * 1.0e-6) * m_met_2d
+                    (cfg.volatiles.initial_nitrogen_ppm * 1.0e-6) * m_sil +
+                    (cfg.metal_partition.initial_metal_n_ppm * 1.0e-6) * m_met
                 S_init +=
-                    (cfg.volatiles.initial_sulfur_ppm * 1.0e-6) * m_sil_2d +
-                    (cfg.metal_partition.initial_metal_s_ppm * 1.0e-6) * m_met_2d
+                    (cfg.volatiles.initial_sulfur_ppm * 1.0e-6) * m_sil +
+                    (cfg.metal_partition.initial_metal_s_ppm * 1.0e-6) * m_met
             end
         end
 
@@ -236,24 +249,24 @@ using Erebus.Simulation
         H_compaction_unvented = 0.0
         for m in 1:marknum
             if tm[m] < 3
-                dphi = phim_i[m] - res.markers.phim[m]
-                H_compaction_unvented += dphi * rho_fluid * Am * h_conv
+                pores = phim_i[m] * depth_i[m] - res.markers.phim[m] * res.markers.w3d_m[m]
+                H_compaction_unvented += pores * rho_fluid * Am * h_conv
             end
         end
-        # Subtract vented pore fluid component already counted in elem_dM2[:H]
+        # Subtract vented pore fluid component already counted in elem_dM3[:H]
         H_vented_pore = 0.0
         for r in res.transfers
             if r.channel === :pore_venting && r.element === :H
-                H_vented_pore += r.dM2
+                H_vented_pore += r.dM3
             end
         end
         H_compaction_unvented = max(0.0, H_compaction_unvented - H_vented_pore)
 
-        @test isapprox(C_fin + elem_dM2[:C], C_init; rtol=1.0e-8, atol=1.0e-6)
-        @test isapprox(N_fin + elem_dM2[:N], N_init; rtol=1.0e-8, atol=1.0e-6)
-        @test isapprox(S_fin + elem_dM2[:S], S_init; rtol=1.0e-8, atol=1.0e-6)
+        @test isapprox(C_fin + elem_dM3[:C], C_init; rtol=1.0e-8, atol=1.0e-6)
+        @test isapprox(N_fin + elem_dM3[:N], N_init; rtol=1.0e-8, atol=1.0e-6)
+        @test isapprox(S_fin + elem_dM3[:S], S_init; rtol=1.0e-8, atol=1.0e-6)
         @test isapprox(
-            H_fin + elem_dM2[:H] + H_compaction_unvented, H_init; rtol=1.0e-8, atol=1.0e-6
+            H_fin + elem_dM3[:H] + H_compaction_unvented, H_init; rtol=1.0e-8, atol=1.0e-6
         )
 
         # Oxygen accounting in redox-off regime:
@@ -518,7 +531,6 @@ using Erebus.Simulation
         (st_p, coords_p, ws_p, tel_p, _) = Erebus.init_simulation(cfg)
         tel_p !== nothing && close(tel_p)
 
-        Am = marker_area(coords_p)
         rho_sil = cfg.materials.rhosolidm[1]
         h_conv = (2.0 * M_H) / M_H2O
         core = st_p.markers.core
@@ -535,7 +547,7 @@ using Erebus.Simulation
         for m in 1:length(st_p.markers)
             if core.tm[m] < 3
                 phi_sil = Erebus._marker_silicate_fraction(Xfe_bulk, m)
-                m_sil_2d = phi_sil * rho_sil * Am
+                m_sil_2d = phi_sil * rho_sil * dry_solid_2d(core, m, cfg)
                 c_init +=
                     (
                         hcnspo.X_refr_C_m[m] +
@@ -573,7 +585,7 @@ using Erebus.Simulation
         for m in 1:length(st_p.markers)
             if core.tm[m] < 3
                 phi_sil = Erebus._marker_silicate_fraction(Xfe_bulk, m)
-                m_sil_2d = phi_sil * rho_sil * Am
+                m_sil_2d = phi_sil * rho_sil * dry_solid_2d(core, m, cfg)
                 c_fin +=
                     (
                         hcnspo.X_refr_C_m[m] +

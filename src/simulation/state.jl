@@ -393,6 +393,7 @@ mutable struct StepSnapshot{G<:NamedTuple}
         ycenter_val::Float64,
         max_v_seg_prev::Float64,
         stokes_skips_total::Int,
+        water_budget::fieldtype(SimulationAccumulators, :water_budget),
     }
     YERRNOD::Vector{Float64}
     coords::GridCoordinates
@@ -419,6 +420,7 @@ function snapshot_step_state(
             ycenter_val=state.accumulators.ycenter,
             max_v_seg_prev=state.accumulators.max_v_seg_prev,
             stokes_skips_total=state.accumulators.stokes_skips_total,
+            water_budget=state.accumulators.water_budget,
         ),
         copy(ws.YERRNOD),
         coords,
@@ -464,6 +466,7 @@ function snapshot_step_state!(
         ycenter_val=acc.ycenter,
         max_v_seg_prev=acc.max_v_seg_prev,
         stokes_skips_total=acc.stokes_skips_total,
+        water_budget=acc.water_budget,
     )
     if length(snap.YERRNOD) != length(ws.YERRNOD)
         resize!(snap.YERRNOD, length(ws.YERRNOD))
@@ -514,7 +517,7 @@ function restore_step_state!(
     acc.rplanet = snapshot.scalars.rplanet_val
     acc.xcenter = snapshot.scalars.xcenter_val
     acc.ycenter = snapshot.scalars.ycenter_val
-    acc.water_budget = (; acc.water_budget..., new=0.0, melt_gas=0.0)
+    acc.water_budget = (; snapshot.scalars.water_budget..., new=0.0, melt_gas=0.0)
     if hasproperty(snapshot.scalars, :max_v_seg_prev)
         acc.max_v_seg_prev = snapshot.scalars.max_v_seg_prev
     end

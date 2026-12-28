@@ -57,12 +57,15 @@ function write_1d_profiles(outdir::String)
     )
 
     # Dense 1-D formation-time curves for smooth plotting
-    tf_mo = collect(range(0.15, 2.60; length=21))
+    tf_mo = vcat(range(0.15, 0.55; length=17), range(0.70, 2.60; length=8))
     ret_h_mo = Float64[]
     core_c_mo = Float64[]
     out_h_mo = Float64[]
     for tf in tf_mo
-        r = solve_volatile_planetesimal_1d(; t_form_yr=tf * 1.0e6, Nr=140)
+        # Equal steps of 2000 yr: longer steps keep too much hydrogen in early bodies
+        r = solve_volatile_planetesimal_1d(;
+            t_form_yr=tf * 1.0e6, steps_yr=fill(2.0e3, 275), Nr=200
+        )
         push!(ret_h_mo, r.f_retained_H)
         push!(core_c_mo, r.f_core_C)
         push!(out_h_mo, r.f_outgas_H)
@@ -148,6 +151,7 @@ function run_suite_entry(outdir::String, entry)
             Nx=nx, R_p=rp, L_box=lbox, t_form_yr=tf_myr * 1.0e6, dt_yr=dt_yr, n_steps=nst
         )
         r = run_volatile_case_2d(cfg)
+        write_csv(joinpath(outdir, "steps_$(tag).csv"), "dt_yr", r.steps_yr)
         if startswith(tag, "grid_nx")
             write_csv(
                 joinpath(outdir, "profile_$(tag).csv"),
@@ -174,7 +178,7 @@ function run_suite_entry(outdir::String, entry)
             "R_planet_m" => rp,
             "t_form_myr" => tf_myr,
             "dt_yr" => dt_yr,
-            "n_steps" => nst,
+            "n_steps" => r.n_steps,
             "dx" => r.dx,
             "rcore" => r.rcore,
             "rcore_ref" => r.rcore_ref,

@@ -245,18 +245,14 @@ It does not count bound water and pore water, which have columns of their own.
 The vented elements are already part of the gas and of space when `atmosphere.active` or `escape.active` is on, so do not add them.
 `H_vented_kg` counts only hydrogen that `H_rock_kg` counted before, but `H_gas_kg` and `H_space_kg` also hold that of the vented pore water.
 
-The sum of an element over rock, metal, gas and space is not exactly constant, for 2 reasons.
-The model fills an empty cell with copies of the markers around it.
-`M_rock_kg` shares the rock out again and stays the same, but the concentrations of the copies count with the full marker volume, so `C_rock_kg` rises.
-In a run in which `coreformation.percolation_active`, `coreformation.settling_active`, `metal_partition.active` and `thermodynamics.hr_fe` are all off, the vents pass on only the part $1 - \phi$ of the carbon that they take from a marker with porosity $\phi$, while `C_rock_kg` loses all of it.
-The same holds for H, N and S.
-Each of these 4 switches makes the markers carry a volume of metal, `thermodynamics.hr_fe` because the heat of $^{60}$Fe comes from the metal.
-Then the vents pass on all that `C_rock_kg` loses, also from a marker with 0 % metal.
-Both statements need the same density for the mantle and the crust (the first 2 values of `materials.rhosolidm`).
-`redox.active` alone does not change this.
+The columns `H_rock_kg`, `C_rock_kg`, `N_rock_kg` and `S_rock_kg` count the dissolved elements per mass of dry silicate.
+Pores, bound water and metal are not part of this mass, in rock with metal and in rock without it.
+Vents and the magma ocean take their gas from the same mass.
+This mass is `M_rock_kg` when 2 conditions hold.
+The mantle and the crust have the density 3300 kg/m³ (the first 2 values of `materials.rhosolidm`), and `geometry.spherical_flow` is on.
 
 `profile.csv` has one row per shell and step, from the centre outward.
-Its columns are `step`, `time_yr`, the outer radius `r_m`, the mean and highest temperature `T_mean_K` and `T_max_K`, the porosity `phi`, the hydrated fraction `X_bound`, the share of the pore water that is `liquid` and the share that is `boiling`, the volume fraction of `metal`, and the melt fraction of the silicate `melt`.
+Its columns are `step`, `time_yr`, the outer radius `r_m`, the mean and highest temperature `T_mean_K` and `T_max_K`, the porosity `phi`, the hydrated fraction `X_bound` of the silicate, the share of the pore water that is `liquid` and the share that is `boiling`, the volume fraction of `metal` in the rock with its pores, and the melt fraction of the silicate `melt`.
 Rock outside the planet radius counts in the last shell.
 The metal columns of `body.csv` leave out metal outside the planet radius.
 In the case `esc_r150` of the [volatile validation](../validation/volatile_transport.md), a body of 150 km radius, no rock is outside the planet radius at the end, so the columns miss nothing there.

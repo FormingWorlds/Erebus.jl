@@ -9,7 +9,7 @@ page = "validation/accretion_telescoping.md"
 src_commit = "16ffcb133a85b277e91c473550647b579dd7a7b8"
 timestamp_utc = "2026-12-25T08:50:21Z"
 julia_version = "1.12.7"
-config_sha256 = "290ce3a83a40ba98c7deb575609fbd69be494b30b63dfa4be25f449eeea3ac52"
+config_sha256 = "4fd0231733b1538bf43ed28ddfebd8e2f0e87ae9b7200304acd34226f268003c"
 reference_type = "1d_fv"
 reference_citation = "One-dimensional dynamically growing spherical finite-volume reference with Bruggeman porous conduction, 273 K pore-ice fusion, exothermic serpentinization, and 773 K univariant dehydration (solve_accreting_planetesimal_1d in benchmarks/validation_accretion_telescoping.jl; Kimura et al. 2026; Merk et al. 2002; Sramek et al. 2012)"
 

@@ -883,7 +883,11 @@ using Random
         output_dir_vent = mktempdir()
         try
             quick_toml = joinpath(@__DIR__, "..", "configs", "test_quick.toml")
-            cfg = load_config(quick_toml)
+            # A vent takes liquid water only
+            cfg = override_config(
+                load_config(quick_toml),
+                Dict{String,Any}("materials.tkm0" => [300.0, 300.0, 170.0]),
+            )
             thermo_open = Erebus.override_config(
                 cfg, Dict("thermodynamics.surface_temperature" => "sticky_air")
             ).thermodynamics

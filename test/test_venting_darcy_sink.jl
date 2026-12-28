@@ -294,6 +294,9 @@ using StaticArrays
         state, coords, ws, _, _ = mktempdir() do dir
             return Erebus.init_simulation(cfg; output_path=dir)
         end
+        # Rock above the melting range, because a vent takes liquid water only
+        core = state.markers.core
+        core.tkm[core.tm .< 3] .= 300.0
         state.timestep = 1
         Erebus.prepare_step_ambient!(state, coords, cfg, ws)
         Erebus.interpolate_markers_to_grid!(

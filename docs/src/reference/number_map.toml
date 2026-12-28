@@ -1102,12 +1102,12 @@ test_name = "test_porosity_henke.jl"
 
 [[entry]]
 page = "explanations/porosity_sintering.md"
-number = "10.4"
-test_name = "test_porosity_henke.jl"
+number = "5.04"
+test_name = "test_rock_metal.jl"
 
 [[entry]]
 page = "explanations/porosity_sintering.md"
-number = "0.15689"
+number = "0.0760"
 test_name = "test_porosity_henke.jl"
 
 [[entry]]
@@ -1212,22 +1212,22 @@ test_name = "test_validation_core_formation.jl"
 
 [[entry]]
 page = "validation/core_formation.md"
-number = "20.0"
-test_name = "test_validation_core_formation.jl"
-
-[[entry]]
-page = "validation/core_formation.md"
 number = "45.0"
 test_name = "test_validation_core_formation.jl"
 
 [[entry]]
 page = "validation/core_formation.md"
-number = "22.0"
+number = "85.0"
 test_name = "test_validation_core_formation.jl"
 
 [[entry]]
 page = "validation/core_formation.md"
-number = "42.0"
+number = "40.0"
+test_name = "test_validation_core_formation.jl"
+
+[[entry]]
+page = "validation/core_formation.md"
+number = "70.0"
 test_name = "test_validation_core_formation.jl"
 
 [[entry]]
@@ -1237,17 +1237,17 @@ test_name = "test_validation_core_formation.jl"
 
 [[entry]]
 page = "validation/core_formation.md"
-number = "10.4"
+number = "5.04"
 test_name = "test_validation_core_formation.jl"
 
 [[entry]]
 page = "validation/core_formation.md"
-number = "27.05"
+number = "16.98"
 test_name = "test_validation_core_formation.jl"
 
 [[entry]]
 page = "validation/core_formation.md"
-number = "5.6"
+number = "3.54"
 test_name = "test_validation_core_formation.jl"
 
 [[entry]]
@@ -1257,57 +1257,52 @@ test_name = "test_validation_core_formation.jl"
 
 [[entry]]
 page = "validation/core_formation.md"
-number = "0.0747"
+number = "0.0776"
 test_name = "test_validation_core_formation.jl"
 
 [[entry]]
 page = "validation/core_formation.md"
-number = "1365.85"
+number = "1506.01"
 test_name = "test_validation_core_formation.jl"
 
 [[entry]]
 page = "validation/core_formation.md"
-number = "24.6"
+number = "7.5"
 test_name = "test_validation_core_formation.jl"
 
 [[entry]]
 page = "validation/core_formation.md"
-number = "33000"
+number = "32400"
 test_name = "test_validation_core_formation.jl"
 
 [[entry]]
 page = "validation/core_formation.md"
-number = "1652.08"
+number = "1598.7"
 test_name = "test_validation_core_formation.jl"
 
 [[entry]]
 page = "validation/core_formation.md"
-number = "1623.64"
+number = "1595.5"
 test_name = "test_validation_core_formation.jl"
 
 [[entry]]
 page = "validation/core_formation.md"
-number = "1637.87"
+number = "0.0228"
 test_name = "test_validation_core_formation.jl"
 
 [[entry]]
 page = "validation/core_formation.md"
-number = "0.0201"
+number = "0.0013"
 test_name = "test_validation_core_formation.jl"
 
 [[entry]]
 page = "validation/core_formation.md"
-number = "0.0012"
+number = "0.9961"
 test_name = "test_validation_core_formation.jl"
 
 [[entry]]
 page = "validation/core_formation.md"
-number = "0.9966"
-test_name = "test_validation_core_formation.jl"
-
-[[entry]]
-page = "validation/core_formation.md"
-number = "0.9923"
+number = "0.9910"
 test_name = "test_validation_core_formation.jl"
 
 [[entry]]
@@ -1327,22 +1322,22 @@ test_name = "test_validation_core_formation.jl"
 
 [[entry]]
 page = "validation/core_formation.md"
-number = "1613.6"
+number = "1631.8"
 test_name = "test_validation_core_formation.jl"
 
 [[entry]]
 page = "validation/core_formation.md"
-number = "1496.8"
+number = "1489.2"
 test_name = "test_validation_core_formation.jl"
 
 [[entry]]
 page = "validation/core_formation.md"
-number = "1787.9"
+number = "1780.5"
 test_name = "test_validation_core_formation.jl"
 
 [[entry]]
 page = "validation/core_formation.md"
-number = "1744.0"
+number = "1712.1"
 test_name = "test_validation_core_formation.jl"
 
 [[entry]]
@@ -1422,22 +1417,12 @@ test_name = "test_validation_core_formation.jl"
 
 [[entry]]
 page = "validation/core_formation.md"
-number = "1390.43"
+number = "1513.48"
 test_name = "test_validation_core_formation.jl"
 
 [[entry]]
 page = "validation/core_formation.md"
-number = "6680"
-test_name = "test_validation_core_formation.jl"
-
-[[entry]]
-page = "validation/core_formation.md"
-number = "1604.2"
-test_name = "test_validation_core_formation.jl"
-
-[[entry]]
-page = "validation/core_formation.md"
-number = "31700"
+number = "9040"
 test_name = "test_validation_core_formation.jl"
 
 [[entry]]
@@ -2437,7 +2422,7 @@ test_name = "test_validation_i2elvis_crosscode.jl"
 
 [[entry]]
 page = "validation/i2elvis_crosscode.md"
-number = "-0.5346"
+number = "-0.5035"
 test_name = "test_validation_i2elvis_crosscode.jl"
 
 [[entry]]
@@ -3304,6 +3289,66 @@ test_name = "test_validation_ice_hydration.jl"
 page = "validation/ice_hydration.md"
 number = "0.95"
 test_name = "test_validation_ice_hydration.jl"
+
+[[entry]]
+page = "explanations/governing_equations.md"
+number = "0.928"
+test_name = "test_rock_and_ice_volume.jl"
+
+[[entry]]
+page = "explanations/degassing_and_venting.md"
+number = "0.26"
+test_name = "test_rock_and_ice_volume.jl"
+
+[[entry]]
+page = "validation/ice_hydration.md"
+number = "1.0e-11"
+test_name = "test_rock_and_ice_volume.jl"
+
+[[entry]]
+page = "validation/ice_hydration.md"
+number = "1.0e-9"
+test_name = "test_rock_and_ice_volume.jl"
+
+[[entry]]
+page = "validation/ice_hydration.md"
+number = "1.0e-3"
+test_name = "test_rock_and_ice_volume.jl"
+
+[[entry]]
+page = "validation/ice_hydration.md"
+number = "273.5"
+test_name = "test_rock_and_ice_volume.jl"
+
+[[entry]]
+page = "validation/ice_hydration.md"
+number = "274.5"
+test_name = "test_rock_and_ice_volume.jl"
+
+[[entry]]
+page = "validation/ice_hydration.md"
+number = "1.0e-6"
+test_name = "test_rock_and_ice_volume.jl"
+
+[[entry]]
+page = "validation/ice_hydration.md"
+number = "5.0e-3"
+test_name = "test_rock_and_ice_volume.jl"
+
+[[entry]]
+page = "validation/rock_with_metal.md"
+number = "3780"
+test_name = "test_rock_metal.jl"
+
+[[entry]]
+page = "validation/rock_with_metal.md"
+number = "3053.28"
+test_name = "test_rock_metal.jl"
+
+[[entry]]
+page = "validation/rock_with_metal.md"
+number = "396.33"
+test_name = "test_rock_metal.jl"
 
 [[entry]]
 page = "explanations/degassing_and_venting.md"

@@ -710,6 +710,7 @@ function assemble_hydromechanical_lse!(
     L_sub::Real=2.83e6,
     S_vent_out=nothing,
     vent_pores=nothing,
+    vent_liquid=nothing,
     DQPF::Union{AbstractMatrix{<:Real},Nothing}=nothing,
     fluid_overpressure_coupling::Bool=true,
     psurface::Real=psurface,
@@ -889,6 +890,7 @@ function assemble_hydromechanical_lse!(
             Kcont=Kcont,
             S_vent_out=S_vent_out,
             vent_pores=vent_pores,
+            vent_liquid=vent_liquid,
             spherical_flow=spherical_flow,
         )
     end
@@ -1550,6 +1552,7 @@ function assemble_hydromechanical_4var_lse!(
     L_sub::Real=2.83e6,
     S_vent_out=nothing,
     vent_pores=nothing,
+    vent_liquid=nothing,
     DQPF::Union{AbstractMatrix{<:Real},Nothing}=nothing,
     fluid_overpressure_coupling::Bool=true,
     psurface::Real=psurface,
@@ -1854,6 +1857,7 @@ function assemble_hydromechanical_4var_lse!(
             L_sub=L_sub,
             S_vent_out=S_vent_out,
             vent_pores=vent_pores,
+            vent_liquid=vent_liquid,
             dof_stride=4,
             spherical_flow=spherical_flow,
         )

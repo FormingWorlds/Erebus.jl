@@ -57,6 +57,7 @@ The page [Spherical Darcy Flow](spherical_darcy_flow.md) shows how the face weig
 - The total pressure is held at $P_\mathrm{amb} + P_{e,R}$ on the box edge.
 - The surface temperature is 200 K.
   The ice vapour pressure at 200 K is lower than $P_\mathrm{amb}$, so the vent pressure is $P_\mathrm{vent} = P_\mathrm{amb}$.
+- The pore water of this case melts at 100 K (`thermodynamics.tmfluidphase`), so it is liquid everywhere and the vents are open.
 - The rock cells next to the outside vent their fluid.
   The venting conductance is much larger than the rock conductance, so these cells keep $P_f = P_\mathrm{vent}$.
   The effective pressure at the surface is then $P_{e,R}$.

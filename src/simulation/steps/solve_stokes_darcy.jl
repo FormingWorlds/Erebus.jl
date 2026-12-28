@@ -113,6 +113,7 @@ function assemble_and_solve_hydromechanical!(
             L_sub=cfg.venting.L_sublimation,
             S_vent_out=state.grids.S_vent_grid,
             vent_pores=ws.hydromech.vent_pores,
+            vent_liquid=ws.hydromech.vent_liquid,
             DQPF=state.grids.DQPF,
             fluid_overpressure_coupling=cfg.reaction.fluid_overpressure_coupling,
             psurface=cfg.geometry.psurface,
@@ -190,6 +191,7 @@ function assemble_and_solve_hydromechanical!(
             L_sub=cfg.venting.L_sublimation,
             S_vent_out=state.grids.S_vent_grid,
             vent_pores=ws.hydromech.vent_pores,
+            vent_liquid=ws.hydromech.vent_liquid,
             DQPF=state.grids.DQPF,
             fluid_overpressure_coupling=cfg.reaction.fluid_overpressure_coupling,
             psurface=cfg.geometry.psurface,
@@ -2415,6 +2417,7 @@ function _assemble_hm_for_hf_newton!(
             L_sub=cfg.venting.L_sublimation,
             S_vent_out=g.S_vent_grid,
             vent_pores=hm.vent_pores,
+            vent_liquid=hm.vent_liquid,
             DQPF=g.DQPF,
             fluid_overpressure_coupling=cfg.reaction.fluid_overpressure_coupling,
             psurface=cfg.geometry.psurface,
@@ -2492,6 +2495,7 @@ function _assemble_hm_for_hf_newton!(
             L_sub=cfg.venting.L_sublimation,
             S_vent_out=g.S_vent_grid,
             vent_pores=hm.vent_pores,
+            vent_liquid=hm.vent_liquid,
             DQPF=g.DQPF,
             fluid_overpressure_coupling=cfg.reaction.fluid_overpressure_coupling,
             psurface=cfg.geometry.psurface,
@@ -4420,7 +4424,7 @@ function _attempt_skipped_stokes_postprocess!(
         res.n_flips_iter == 0 &&
         !any(!iszero, g.YNY) &&
         !any(ws.fractured_cells) &&
-        (!cfg.venting.active || _solved_vent_rate_holds(state, cfg, ws.hydromech))
+        (!cfg.venting.active || _solved_vent_rate_holds(state, coords, cfg, ws.hydromech))
     if !ok
         g.ETA .= g.ETA00
         g.YNY .= g.YNY00
@@ -4478,17 +4482,9 @@ function solve_stokes_darcy!(
         g.BETAPHI .= 0.0
     end
 
-    if cfg.venting.active && has_pore_water(state.markers)
-        drainable_pore_fraction!(
-            hm.vent_pores,
-            state.markers.core;
-            coords=coords,
-            phimin=cfg.poroelasticity.phimin,
-            spherical_flow=cfg.geometry.spherical_flow,
-            xcenter=state.accumulators.xcenter,
-            ycenter=state.accumulators.ycenter,
-        )
-    end
+    cfg.venting.active &&
+        has_pore_water(state.markers) &&
+        _set_vent_water!(hm, state, coords, cfg)
 
     hm.pf_prev_iter .= g.pf
     if skip_lse_solve
@@ -4595,12 +4591,50 @@ function solve_stokes_darcy!(
 end
 
 """
-    _refresh_venting_rate!(state, coords, cfg; pr=state.grids.pr, pf=state.grids.pf, pf_solved=nothing, vent_pores=nothing)
+Set the liquid water that the vents of this step can take, from the markers.
+
+$(SIGNATURES)
+
+The marker temperatures stay the same until the marker update, so all passes of a step and the
+marker update use the same melted fraction.
+
+# Arguments
+- `hm`: hydromechanical workspace; `liquid_m`, `vent_pores` and `vent_liquid` change
+- `state`: simulation state after the reaction
+- `coords`: grid coordinates
+- `cfg`: simulation configuration
+
+# Returns
+- `nothing`
+
+# Throws
+- `DomainError`: if the temperature of a rock marker is not positive and finite
+"""
+function _set_vent_water!(hm::HydromechanicalLSEWorkspace, state, coords, cfg)::Nothing
+    core, acc = state.markers.core, state.accumulators
+    pore_liquid_fractions!(hm.liquid_m, state.markers, cfg)
+    drainable_pore_fraction!(
+        hm.vent_pores,
+        core;
+        coords=coords,
+        phimin=cfg.poroelasticity.phimin,
+        spherical_flow=cfg.geometry.spherical_flow,
+        xcenter=acc.xcenter,
+        ycenter=acc.ycenter,
+        liquid_m=hm.liquid_m,
+    )
+    pore_water_share!(hm.vent_liquid, core, hm.liquid_m, coords)
+    return nothing
+end
+
+"""
+    _refresh_venting_rate!(state, coords, cfg; pr=state.grids.pr, pf=state.grids.pf, pf_solved=nothing, vent_pores=nothing, vent_liquid=nothing)
 
 Recompute the venting loss rate `state.grids.S_vent_grid` [1/s] from the pressures `pr` and
 `pf` [Pa], with the face multipliers of `geometry.spherical_flow` as in the assembly. With
 `pf_solved` it is the sink of the row that was assembled with `pr` and `pf`. `vent_pores` is
-the pore volume that the rock of a cell can give, per cell volume [-].
+the liquid pore volume that the rock of a cell can give, per cell volume [-], and `vent_liquid`
+the melted fraction of its pore water [-].
 
 # Returns
 - `nothing`
@@ -4613,6 +4647,7 @@ function _refresh_venting_rate!(
     pf=state.grids.pf,
     pf_solved=nothing,
     vent_pores=nothing,
+    vent_liquid=nothing,
 )
     g = state.grids
     apply_venting_surface_boundary!(
@@ -4647,6 +4682,7 @@ function _refresh_venting_rate!(
         L_sub=cfg.venting.L_sublimation,
         S_vent_out=g.S_vent_grid,
         vent_pores=vent_pores,
+        vent_liquid=vent_liquid,
         spherical_flow=cfg.geometry.spherical_flow,
         pf_solved=pf_solved,
     )
@@ -4690,7 +4726,7 @@ these limits is cut.
 - `state`: simulation state with the solved pressures
 - `coords`: grid coordinates
 - `cfg`: simulation configuration
-- `hm`: hydromechanical workspace with the pressures of the assembly
+- `hm`: hydromechanical workspace with the pressures of the assembly; `vent_liquid_solved` changes
 
 # Returns
 - `Float64`: largest cut of a cell in this step, as a fraction of the cell volume [-]
@@ -4705,7 +4741,9 @@ function _set_solved_venting_rate!(state, coords, cfg, hm)::Float64
         pf=hm.pf_presolve,
         pf_solved=g.pf,
         vent_pores=hm.vent_pores,
+        vent_liquid=hm.vent_liquid,
     )
+    hm.vent_liquid_solved .= hm.vent_liquid
     phimin = cfg.poroelasticity.phimin
     cut = 0.0
     @inbounds for j in axes(g.S_vent_grid, 2), i in axes(g.S_vent_grid, 1)
@@ -4722,23 +4760,40 @@ Whether a step without a new pressure solve can keep the solved vent rate.
 
 $(SIGNATURES)
 
+The conductance of a vent follows the melted fraction of the pore water of its cell, so a surface
+cell that freezes or thaws needs a new solve. The logarithm of the fraction has the same limit as
+the one of the viscosity, `solver.stokes_skip_max_dlog_eta`.
+
 # Arguments
 - `state`: simulation state with the vent rate of the last solve
+- `coords`: grid coordinates
 - `cfg`: simulation configuration
-- `hm`: hydromechanical workspace with the pore volume that each cell can give
+- `hm`: hydromechanical workspace with the pore volume that each cell can give, and the melted
+  fraction of the pore water now and in the last solve
 
 # Returns
-- `Bool`: `true` if the sources are within the skip tolerance and no vent takes more than the
-  pore water above `poroelasticity.phimin` in the present time step
+- `Bool`: `true` if the sources are within the skip tolerance, no vent takes more than the
+  pore water above `poroelasticity.phimin` in the present time step, and the melted fraction of
+  each surface cell is close to the one of the last solve
 """
 function _solved_vent_rate_holds(
-    state::SimulationState, cfg::SimulationConfig, hm::HydromechanicalLSEWorkspace
+    state::SimulationState,
+    coords::GridCoordinates,
+    cfg::SimulationConfig,
+    hm::HydromechanicalLSEWorkspace,
 )::Bool
     _reaction_source_within_skip_tol(state, cfg) || return false
-    g, phimin = state.grids, cfg.poroelasticity.phimin
+    g, acc, phimin = state.grids, state.accumulators, cfg.poroelasticity.phimin
+    tol, spacing = cfg.solver.stokes_skip_max_dlog_eta, max(coords.dx, coords.dy)
     return all(CartesianIndices(g.S_vent_grid)) do k
         most = _vent_pore_limit(g.PHI, hm.vent_pores, phimin, k[1], k[2])
-        return g.S_vent_grid[k] * state.dt <= most
+        g.S_vent_grid[k] * state.dt <= most || return false
+        # Only cells within 1 spacing of the surface can have a face to the air
+        r = hypot(coords.xp[k[2]] - acc.xcenter, coords.yp[k[1]] - acc.ycenter)
+        -1.001 * spacing < r - acc.rplanet < 0.001 * spacing || return true
+        now, solved = hm.vent_liquid[k], hm.vent_liquid_solved[k]
+        min(now, solved) > 0.0 || return max(now, solved) <= 0.0
+        return abs(log(now / solved)) <= tol
     end
 end
 

@@ -1069,9 +1069,9 @@ end
     # A vent that would take more than the pores hold needs a new solve
     k = argmax(S)
     g.PHI[k] = cfg.poroelasticity.phimin + 0.5 * S[k] * state.dt
-    @test !Erebus._solved_vent_rate_holds(state, cfg, ws.hydromech)
+    @test !Erebus._solved_vent_rate_holds(state, coords, cfg, ws.hydromech)
     g.PHI[k] = cfg.poroelasticity.phimin + 2.0 * S[k] * state.dt
-    @test Erebus._solved_vent_rate_holds(state, cfg, ws.hydromech)
+    @test Erebus._solved_vent_rate_holds(state, coords, cfg, ws.hydromech)
 end
 
 @testset "The largest budget error of a telemetry file" begin
@@ -1100,6 +1100,9 @@ end
     cfg = WBV.small_body_config(;
         Nx=5, k_rock=1.0e-13, venting=true, X0=0.3, phi0=0.15, dt_yr=3000.0, n_steps=5
     )
+    # The run that wrote the file had this conductivity of metal, and its rock holds no metal
+    sections = (; (n => getfield(cfg, n) for n in fieldnames(SimulationConfig))...)
+    cfg = SimulationConfig(; sections..., coreformation=CoreFormationConfig(; k_metal=40.0))
     data = JLD2.load(file)
     @test !haskey(data, "n_rock_m") && data["timestep"] == 3
     mktempdir() do dir

@@ -200,10 +200,10 @@ function apply_surface_radiation!(
             else
                 nothing
             end,
-            phi_fe=if cfg.porosity.model === :henke2012 && (
-                cfg.coreformation.percolation_active || cfg.coreformation.settling_active
-            )
-                cfg.coreformation.Xfe_bulk
+            phi_fe=if has_metal(cfg)
+                present_metal_share(
+                    cfg.coreformation.Xfe_bulk, cfg.materials.XWsolidm_init[2]
+                )
             else
                 0.0
             end,

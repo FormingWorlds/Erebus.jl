@@ -1193,7 +1193,7 @@ Base.@kwdef struct CoreFormationConfig
     rho_metal_solid::Float64 = 5700.0
     L_metal::Float64 = 2.7e5
     eta_metal::Float64 = 1.0e-2
-    k_metal::Float64 = 40.0
+    k_metal::Float64 = 30.0
     rhocp_metal::Float64 = 4.0e6
     Xfe_bulk::Float64 = 0.20
     phi_pack::Float64 = 0.65
@@ -1951,6 +1951,85 @@ function _validate_spherical_flow(cfg::SimulationConfig)
             "(set geometry.spherical_flow = false for unweighted 2-D flow)",
         ),
     )
+    return nothing
+end
+
+"""
+    spherical_term_step_bound(cfg::SimulationConfig) -> Float64
+
+Estimate of the longest step [yr] for which a swing of the surface temperature by the explicit
+spherical heat term does not grow from step to step.
+
+The term (`compute_spherical_metric_heat_source!`) takes its fluxes from the start of the
+step. With the conductivity `k` of the air at the surface faces and a difference `D` between
+rock and air, it moves about `pi k D dt` [J/m] from the air next to the body into the body or
+back. The estimate takes the air as a disc of radius `R_b` and heat capacity `C` per volume,
+without a flux through its edge. After the step the air at the body radius `R` has changed by
+`D (k dt / (C R_b^2) + log(R_b / R) / 2 - 3 / 8)`. A change above `D` turns the difference
+around and lets it grow. `R_b` is that of a disc with the area of a square on the short side of
+the box, and at most `10 R`: one step does not spread the heat further.
+
+# Arguments
+- `cfg`: simulation configuration.
+
+# Returns
+- The step [yr] with a change of `D`, or `Inf` without `geometry.spherical_metric` or with
+  `thermodynamics.surface_temperature = :fixed`, where the term uses the conductivity of
+  the rock.
+"""
+function spherical_term_step_bound(cfg::SimulationConfig)::Float64
+    cfg.geometry.spherical_metric || return Inf
+    cfg.thermodynamics.surface_temperature === :fixed && return Inf
+    k_air = cfg.materials.ksolidm[3]
+    k_air > 0.0 || return Inf
+    R = cfg.accretion.active ? cfg.accretion.R_initial : cfg.geometry.rplanet
+    R_box = min(min(cfg.grid.xsize, cfg.grid.ysize) / sqrt(pi), 10.0 * R)
+    near_body = max(0.0, 0.5 * log(R_box / R) - 0.375)
+    capacity = minimum(cfg.materials.rhocpsolidm) * R_box^2
+    return (1.0 - near_body) * capacity / (k_air * cfg.time.yearlength)
+end
+
+"""
+Smallest `geometry.metric_regularization_cells` without a warning. At this value one long step can
+turn a warm spot of 1 square cell next to the centre into a cold spot of about the same size.
+"""
+const MIN_METRIC_REGULARIZATION_CELLS = 0.25
+
+"""
+Highest `time.DTmax` [K] without a warning for a run in which the explicit spherical heat term
+acts at a jump of the conductivity; the rain-out benchmark uses this value.
+"""
+const DTMAX_SPHERICAL_TERM_K = 20.0
+
+"""
+Warn where the explicit spherical heat term can overshoot (see `spherical_term_step_bound`).
+
+$(SIGNATURES)
+
+Above the step bound a swing at the surface can grow. The size of an overshoot in one step is
+limited by `time.DTmax` alone, at a surface with sticky air and where a closure for soft
+turbulence or hydrothermal convection raises the conductivity in a part of the body.
+
+# Arguments
+- `cfg`: simulation configuration.
+
+# Returns
+- `nothing`
+"""
+function _warn_spherical_term_overshoot(cfg::SimulationConfig)::Nothing
+    cfg.geometry.spherical_metric || return nothing
+    bound = spherical_term_step_bound(cfg)
+    cells = cfg.geometry.metric_regularization_cells
+    if cells < MIN_METRIC_REGULARIZATION_CELLS
+        @warn "geometry.metric_regularization_cells = $(cells) is below $(MIN_METRIC_REGULARIZATION_CELLS): the explicit spherical heat term can overshoot next to the centre of the body in long steps"
+    end
+    if cfg.time.dt_longest > bound
+        @warn "time.dt_longest = $(cfg.time.dt_longest) yr is above $(round(bound; sigdigits=3)) yr: the explicit spherical heat term can make the surface temperature swing, by up to time.DTmax = $(cfg.time.DTmax) K per step"
+    end
+    jump = isfinite(bound) || cfg.melting.soft_turbulence || cfg.hydrothermal.active
+    if jump && cfg.time.DTmax > DTMAX_SPHERICAL_TERM_K
+        @warn "time.DTmax = $(cfg.time.DTmax) K is above $(DTMAX_SPHERICAL_TERM_K) K: the explicit spherical heat term can overshoot by up to this value in one step where the conductivity jumps (sticky air, melting.soft_turbulence, hydrothermal.active)"
+    end
     return nothing
 end
 
@@ -3200,6 +3279,7 @@ function validate_config(cfg::SimulationConfig)
         ),
     )
     _validate_spherical_flow(cfg)
+    _warn_spherical_term_overshoot(cfg)
     _validate_porosity_config(cfg; validate_cf=false)
     _validate_boiling_config(cfg)
 
@@ -3294,6 +3374,41 @@ function _validate_porosity_fields(p::PorosityConfig)
 end
 
 """
+Validate the metal properties that every rock with metal needs, whether the metal moves or not.
+
+# Arguments
+- `cf`: core formation section of the configuration.
+
+# Returns
+- `nothing`
+
+# Throws
+- `ArgumentError`: if `Xfe_bulk` is not in [0, 1], if a density, the conductivity, the heat
+  capacity or the melting range of the metal is not positive and finite, or if its heat of fusion,
+  its share of sulfur or the law of its liquid density is not valid.
+"""
+function _validate_metal_of_rock(cf::CoreFormationConfig)
+    @check_unit_interval cf.Xfe_bulk "coreformation.Xfe_bulk"
+    @check_positive_finite cf.rho_metal "coreformation.rho_metal"
+    @check_positive_finite cf.rho_metal_solid "coreformation.rho_metal_solid"
+    @check_positive_finite cf.k_metal "coreformation.k_metal"
+    @check_positive_finite cf.rhocp_metal "coreformation.rhocp_metal"
+    @check_positive_finite cf.T_eutectic "coreformation.T_eutectic"
+    @check_positive_finite cf.dT_metal "coreformation.dT_metal"
+    @check_nonneg_finite cf.L_metal "coreformation.L_metal"
+    (0.0 <= cf.sulfur_fraction <= 0.40) || throw(
+        ArgumentError("sulfur_fraction must be in [0, 0.40], got $(cf.sulfur_fraction)")
+    )
+    cf.metal_density_mode in (:sanloup2000, :morard2014, :constant) || throw(
+        ArgumentError(
+            "metal_density_mode must be :sanloup2000, :morard2014, or :constant, " *
+            "got $(cf.metal_density_mode)",
+        ),
+    )
+    return nothing
+end
+
+"""
 Validate the `[coreformation]` section and its cross-section preconditions.
 
 # Arguments
@@ -3303,23 +3418,15 @@ Validate the `[coreformation]` section and its cross-section preconditions.
 - `nothing`
 
 # Throws
-- `ArgumentError`: if an active `[coreformation]` field is outside its physical domain,
+- `ArgumentError`: if a metal property of rock with metal ([`has_metal`](@ref)) or an active
+  `[coreformation]` field is outside its physical domain,
   `T_eutectic >= melting.T_solidus[1]` with percolation active, or `melting.active = false`
   with settling active.
 """
 function _validate_coreformation_config(cfg::SimulationConfig)
     cf = cfg.coreformation
+    has_metal(cfg) && _validate_metal_of_rock(cf)
     if cf.percolation_active || cf.settling_active
-        (0.0 <= cf.sulfur_fraction <= 0.40 && isfinite(cf.sulfur_fraction)) || throw(
-            ArgumentError(
-                "sulfur_fraction must be in [0, 0.40] and finite, got $(cf.sulfur_fraction)",
-            ),
-        )
-        cf.metal_density_mode in Set([:sanloup2000, :morard2014, :constant]) || throw(
-            ArgumentError(
-                "metal_density_mode must be :sanloup2000, :morard2014, or :constant, got $(cf.metal_density_mode)",
-            ),
-        )
         (isfinite(cf.rho_metal) && cf.rho_metal > cfg.materials.rhosolidm[1]) || throw(
             ArgumentError(
                 "rho_metal ($(cf.rho_metal)) must be finite and exceed silicate rock density ($(cfg.materials.rhosolidm[1]))",
@@ -3330,10 +3437,7 @@ function _validate_coreformation_config(cfg::SimulationConfig)
                 "rho_metal_solid ($(cf.rho_metal_solid)) must be finite and > rho_metal ($(cf.rho_metal))",
             ),
         )
-        @check_nonneg_finite cf.L_metal
         @check_positive_finite cf.eta_metal
-        @check_positive_finite cf.k_metal
-        @check_positive_finite cf.rhocp_metal
         (0.0 <= cf.Xfe_bulk <= cf.phi_pack) || throw(
             ArgumentError(
                 "Xfe_bulk must be in [0, phi_pack] ($([0, cf.phi_pack])), got $(cf.Xfe_bulk)",
@@ -3384,7 +3488,6 @@ function _validate_coreformation_config(cfg::SimulationConfig)
                 "T_eutectic ($(cf.T_eutectic)) must be below silicate solidus ($(cfg.melting.T_solidus[1])) for percolation",
             ),
         )
-        @check_positive_finite cf.dT_metal
         @check_positive_finite cf.k_metal_ref
         @check_nonneg_finite cf.perm_exponent
     end

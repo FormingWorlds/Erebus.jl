@@ -961,6 +961,9 @@ end
 Execute one CFL-bounded subcycle step: limit fluxes, advect metal/volatiles, update counterflow enthalpy, and accumulate dissipation.
 
 $(SIGNATURES)
+
+`W_cell` is the sum of the marker weights of the metal transport and `W_full_cell` the volume of
+the rock with its pores in a full cell; the heat per volume of the body uses `W_full_cell`.
 """
 function _step_metal_fluxes_and_enthalpy!(
     m_fe::Matrix{Float64},
@@ -975,10 +978,10 @@ function _step_metal_fluxes_and_enthalpy!(
     alpha_out::Matrix{Float64},
     alpha_in::Matrix{Float64},
     req_flux_x::Matrix{Float64};
+    W_full_cell::Matrix{Float64},
     req_flux_y::Matrix{Float64},
     drho_cell::Matrix{Float64},
     g_acc_cell::Matrix{Float64},
-    M_rock_markers::Matrix{Int},
     Q_seg_grid::Union{Nothing,AbstractMatrix{Float64}},
     m_fe_H::Matrix{Float64},
     m_fe_C::Matrix{Float64},
@@ -998,6 +1001,7 @@ function _step_metal_fluxes_and_enthalpy!(
     m_sil_S::Matrix{Float64},
     m_sil_gr::Matrix{Float64},
     m_sil_nCgr::Matrix{Float64},
+    m_sil_XW::Matrix{Float64},
     flux_sil_x::Matrix{Float64},
     flux_sil_y::Matrix{Float64},
     dt_sub_cur::Float64,
@@ -1006,7 +1010,6 @@ function _step_metal_fluxes_and_enthalpy!(
     dy_val::Float64,
     Nx_val::Int,
     Ny_val::Int,
-    markers_full_cell::Float64,
     phi_pack::Float64,
     rhocp_m::Float64,
     rhocp_s::Float64,
@@ -1077,7 +1080,8 @@ function _step_metal_fluxes_and_enthalpy!(
     end
 
     if track_sil_volatiles
-        for m_sil_sp in (m_sil_H2O, m_sil_C, m_sil_N, m_sil_S, m_sil_gr, m_sil_nCgr)
+        for m_sil_sp in
+            (m_sil_H2O, m_sil_C, m_sil_N, m_sil_S, m_sil_gr, m_sil_nCgr, m_sil_XW)
             isempty(m_sil_sp) && continue
             _advect_silicate_volatile_species!(
                 m_sil_sp,
@@ -1143,7 +1147,7 @@ function _step_metal_fluxes_and_enthalpy!(
             m_fe[i, j] += (F_w - F_e + F_n - F_s)
         end
 
-        if w_c > 0.0 && dissipation_heating
+        if w_c > 0.0 && W_full_cell[i, j] > 0.0 && dissipation_heating
             Q_diss = _realised_flux_heating(
                 drho_cell[i, j],
                 g_acc_cell[i, j],
@@ -1153,7 +1157,7 @@ function _step_metal_fluxes_and_enthalpy!(
                 F_s,
                 dx_val,
                 dy_val,
-                w_c * max(1.0, markers_full_cell / max(M_rock_markers[i, j], 1)),
+                W_full_cell[i, j],
                 dt_sub_cur,
             )
             sub_diss_energy += Q_diss * (dx_val * dy_val) * dt_sub_cur
@@ -1168,9 +1172,51 @@ function _step_metal_fluxes_and_enthalpy!(
 end
 
 """
+Fill `W_full_cell` with the volume of rock in each cell, for the heat per volume of the body.
+
+$(SIGNATURES)
+
+A cell with few markers counts as a full cell with the mean ring of its markers. Where markers
+share their rock, or crowd in a cell, the volume of the rock itself counts, so that a marker
+split in two leaves the volume as it is.
+
+# Arguments
+- `W_full_cell`: volume per cell and marker area [m], changed in place; with `counted` it holds
+  the sum of the rock volumes of the markers
+- `W_geo_cell`: sum of the ring lengths of the markers [m]; with `counted` the number of whole
+  markers that the rock fills, the sum of its volumes over the ring lengths [-]
+- `M_rock_markers`: number of rock markers of each cell
+- `markers_full_cell`: number of markers of a full cell
+- `counted`: whether `W_full_cell` holds the rock volumes of the markers
+
+# Returns
+- `nothing`
+"""
+function _fill_cell_volumes!(
+    W_full_cell::Matrix{Float64},
+    W_geo_cell::Matrix{Float64},
+    M_rock_markers::Matrix{Int},
+    markers_full_cell::Float64;
+    counted::Bool,
+)::Nothing
+    @inbounds for k in eachindex(W_full_cell)
+        W_full_cell[k] = if counted
+            whole = W_geo_cell[k]
+            whole > 0.0 ? W_full_cell[k] * max(1.0, markers_full_cell / whole) : 0.0
+        else
+            W_geo_cell[k] * max(1.0, markers_full_cell / max(M_rock_markers[k], 1))
+        end
+    end
+    return nothing
+end
+
+"""
 Deposit conservative sensible-heat source from converged subcycle T_star_cell onto Q_seg_grid.
 
 $(SIGNATURES)
+
+`W_cell` weights the solid that holds the heat and `W_full_cell` the rock with pores of a full cell.
+A cell without rock gets no heat.
 """
 function _deposit_metal_sensible_heat!(
     Q_seg_grid::Union{Nothing,AbstractMatrix{Float64}},
@@ -1178,26 +1224,25 @@ function _deposit_metal_sensible_heat!(
     T_cell::Matrix{Float64},
     W_cell::Matrix{Float64},
     M_fe_cell::Matrix{Float64},
-    M_rock_markers::Matrix{Int},
     Nx_val::Int,
     Ny_val::Int,
     dx_val::Float64,
     dy_val::Float64,
-    dt::Float64,
-    markers_full_cell::Float64;
+    dt::Float64;
+    W_full_cell::Matrix{Float64},
     rhocp_s::Float64,
     rhocp_m::Float64,
 )::Float64
     total_sens = 0.0
     @inbounds for j in 1:Nx_val, i in 1:Ny_val
         w_c = W_cell[i, j]
-        if w_c <= 0.0
+        if w_c <= 0.0 || W_full_cell[i, j] <= 0.0
             continue
         end
         phi_0 = clamp(M_fe_cell[i, j] / w_c, 0.0, 1.0)
         C_init = (1.0 - phi_0) * rhocp_s + phi_0 * rhocp_m
-        w_full = w_c * max(1.0, markers_full_cell / max(M_rock_markers[i, j], 1))
-        Q_sens = (w_c / w_full) * C_init * (T_star_cell[i, j] - T_cell[i, j]) / dt
+        Q_sens =
+            (w_c / W_full_cell[i, j]) * C_init * (T_star_cell[i, j] - T_cell[i, j]) / dt
         total_sens += Q_sens * (dx_val * dy_val) * dt
         if Q_seg_grid !== nothing && !iszero(Q_sens)
             _add_cell_source_to_p_grid!(Q_seg_grid, i, j, Ny_val, Nx_val, Q_sens)
@@ -1610,7 +1655,7 @@ $(SIGNATURES)
 
 # Keyword Arguments
 - `cell_cur`, `cell_min`, `cell_max`, `W_sil_new`: Scratch cell buffers (`Ny_val x Nx_val`).
-- `XH2Om`, `XCm`, `XNm`, `XSm`, `X_graphite_m`, `nC_graphite_m`: Optional silicate volatile marker arrays.
+- `XH2Om`, `XCm`, `XNm`, `XSm`, `X_graphite_m`, `nC_graphite_m`, `XWsolidm`: Optional silicate volatile marker arrays.
 - `M_sil_*_cell`, `m_sil_*`: Pre- and post-segregation cell silicate volatile weighted sums.
 - `xcenter`, `ycenter`, `rplanet`: Body geometry [m].
 - `dx_val`, `dy_val`, `dr_min`, `Nx_val`, `Ny_val`, `spherical_metric`, `w3d_m`, `phi_dry`: Grid and metric settings.
@@ -1636,6 +1681,9 @@ function _redistribute_silicate_volatile_markers!(
     XSm::Union{Nothing,AbstractVector{Float64}},
     X_graphite_m::Union{Nothing,AbstractVector{Float64}},
     nC_graphite_m::Union{Nothing,AbstractVector{Float64}},
+    XWsolidm::Union{Nothing,AbstractVector{Float64}},
+    M_sil_XW_cell::Matrix{Float64},
+    m_sil_XW::Matrix{Float64},
     M_sil_H2O_cell::Matrix{Float64},
     M_sil_C_cell::Matrix{Float64},
     M_sil_N_cell::Matrix{Float64},
@@ -1678,6 +1726,7 @@ function _redistribute_silicate_volatile_markers!(
         (XSm, M_sil_S_cell, m_sil_S),
         (X_graphite_m, M_sil_gr_cell, m_sil_gr),
         (nC_graphite_m, M_sil_nCgr_cell, m_sil_nCgr),
+        (XWsolidm, M_sil_XW_cell, m_sil_XW),
     )
         vec === nothing && continue
         _redistribute_silicate_sp_markers!(
@@ -1768,6 +1817,9 @@ References:
 - `spherical_metric::Bool=true`: Weight marker and cell inventories by 3D spherical shell weight
 - `w3d_m::Union{Nothing,AbstractVector{<:Real}}=nothing`: Optional precomputed marker out-of-plane weights [m]
 - `phi_dry::Union{Nothing,AbstractVector{<:Real}}=nothing`: Optional dry porosity vector [-] for `porosity.model = :henke2012`; markers with `phi_dry[m] >= PHI_DRY_METAL_MOBILE` hold `Xfe_bulk` fixed and `Xfem = 0` (Neumann et al. 2012, Sect. 2.2)
+- `solid_depth_m::Union{Nothing,AbstractVector{Float64}}=nothing`: Volume of the dry solid of each marker over the marker area [m] ([`dry_solid_depths`](@ref)); the metal then moves with this weight, so the sums of the metal and silicate volumes keep their value. Without it the marker volumes with pores are the weights
+- `rock_depth_m::Union{Nothing,AbstractVector{Float64}}=nothing`: Volume of the rock of each marker with its pores over the marker area [m] ([`rock_depths`](@ref)), in which the heat of the metal stays. Without it each marker counts with the full volume of its place
+- `XWsolidm::Union{Nothing,AbstractVector{Float64}}=nothing`: Hydrated fraction of the silicate [-], which moves with the silicate
 
 # Returns
 - NamedTuple `(; max_v_seg, max_v_char, n_subcycles, dt_sub, total_dissipation_energy, total_sensible_energy, raw_conservation_rel_error)`.
@@ -1821,6 +1873,9 @@ function apply_metal_segregation!(
     spherical_metric::Bool=true,
     w3d_m::Union{Nothing,AbstractVector{<:Real}}=nothing,
     phi_dry::Union{Nothing,AbstractVector{<:Real}}=nothing,
+    solid_depth_m::Union{Nothing,AbstractVector{Float64}}=nothing,
+    rock_depth_m::Union{Nothing,AbstractVector{Float64}}=nothing,
+    XWsolidm::Union{Nothing,AbstractVector{Float64}}=nothing,
     workspace=nothing,
 )
     if (!cfg_core.percolation_active && !cfg_core.settling_active) ||
@@ -1845,6 +1900,11 @@ function apply_metal_segregation!(
         X_graphite_m !== nothing ||
         nC_graphite_m !== nothing
     )
+    track_silicate = track_sil_volatiles || XWsolidm !== nothing
+    # The metal moves in the solid, so the solid of the markers weights the transport
+    solid_weights = solid_depth_m !== nothing
+    metal_metric = spherical_metric || solid_weights
+    metal_w3d = solid_weights ? solid_depth_m : w3d_m
 
     @inbounds for m in 1:marknum
         if tm[m] < 3
@@ -1881,6 +1941,16 @@ function apply_metal_segregation!(
     M_rock_markers =
         has_ws ? fill!(workspace.M_rock_markers, 0) : zeros(Int, Ny_val, Nx_val)
     W_cell = has_ws ? fill!(workspace.W_cell, 0.0) : zeros(Float64, Ny_val, Nx_val)
+    counts_rock = rock_depth_m !== nothing
+    W_geo_cell = if !solid_weights && !counts_rock
+        W_cell
+    elseif has_ws
+        fill!(workspace.W_geo_cell, 0.0)
+    else
+        zeros(Float64, Ny_val, Nx_val)
+    end
+    W_full_cell =
+        has_ws ? fill!(workspace.W_full_cell, 0.0) : zeros(Float64, Ny_val, Nx_val)
     v_seg_cell = has_ws ? fill!(workspace.v_seg_cell, 0.0) : zeros(Float64, Ny_val, Nx_val)
     phi_m_cell = has_ws ? fill!(workspace.phi_m_cell, 0.0) : zeros(Float64, Ny_val, Nx_val)
     F_m_cell = has_ws ? fill!(workspace.F_m_cell, 0.0) : zeros(Float64, Ny_val, Nx_val)
@@ -1946,6 +2016,9 @@ function apply_metal_segregation!(
     M_sil_nCgr_cell = alloc_sil_cell(
         has_ws ? workspace.M_sil_nCgr_cell : zeros(Float64, 0, 0), nC_graphite_m !== nothing
     )
+    M_sil_XW_cell = alloc_sil_cell(
+        has_ws ? workspace.M_sil_XW_cell : zeros(Float64, 0, 0), XWsolidm !== nothing
+    )
 
     if phi_dry !== nothing
         length(phi_dry) >= marknum ||
@@ -1973,7 +2046,15 @@ function apply_metal_segregation!(
             if rmark <= rplanet
                 j_c = clamp(Int(floor(xm[m] / dx_val)) + 1, 1, Nx_val)
                 i_c = clamp(Int(floor(ym[m] / dy_val)) + 1, 1, Ny_val)
-                w_m = _marker_segregation_weight(m, rmark, dr_min, spherical_metric, w3d_m)
+                w_m = _marker_segregation_weight(m, rmark, dr_min, metal_metric, metal_w3d)
+                if solid_weights || counts_rock
+                    ring = _marker_segregation_weight(
+                        m, rmark, dr_min, spherical_metric, w3d_m
+                    )
+                    depth = counts_rock ? rock_depth_m[m] : 0.0
+                    W_geo_cell[i_c, j_c] += counts_rock ? depth / ring : ring
+                    W_full_cell[i_c, j_c] += depth
+                end
                 fe_m = Xfe_bulk[m]
                 xfem_eff = min(max(Xfem[m], 0.0), fe_m)
                 M_fe_cell[i_c, j_c] += fe_m * w_m
@@ -2003,7 +2084,7 @@ function apply_metal_segregation!(
                     M_fe_N_cell[i_c, j_c] += fe_m * w_m * Xfe_N_m[m]
                     M_fe_S_cell[i_c, j_c] += fe_m * w_m * Xfe_S_m[m]
                 end
-                if track_sil_volatiles
+                if track_silicate
                     w_sil = max(0.0, 1.0 - fe_m) * w_m
                     XH2Om !== nothing && (M_sil_H2O_cell[i_c, j_c] += w_sil * XH2Om[m])
                     XCm !== nothing && (M_sil_C_cell[i_c, j_c] += w_sil * XCm[m])
@@ -2013,11 +2094,19 @@ function apply_metal_segregation!(
                         (M_sil_gr_cell[i_c, j_c] += w_sil * X_graphite_m[m])
                     nC_graphite_m !== nothing &&
                         (M_sil_nCgr_cell[i_c, j_c] += w_sil * nC_graphite_m[m])
+                    XWsolidm !== nothing && (M_sil_XW_cell[i_c, j_c] += w_sil * XWsolidm[m])
                 end
             end
         end
     end
 
+    _fill_cell_volumes!(
+        W_full_cell,
+        W_geo_cell,
+        M_rock_markers,
+        (dx_val * dy_val) / (coords.dxm * coords.dym);
+        counted=counts_rock,
+    )
     rho_sil_solid_val = Float64(rho_silicate)
     rho_sil_melt_val =
         rho_silicate_melt === nothing ? rho_sil_solid_val : Float64(rho_silicate_melt)
@@ -2105,12 +2194,15 @@ function apply_metal_segregation!(
     m_sil_nCgr = copy_sil_cell(
         has_ws ? workspace.m_sil_nCgr : zeros(Float64, 0, 0), M_sil_nCgr_cell
     )
-    flux_sil_x = if track_sil_volatiles
+    m_sil_XW = copy_sil_cell(
+        has_ws ? workspace.m_sil_XW : zeros(Float64, 0, 0), M_sil_XW_cell
+    )
+    flux_sil_x = if track_silicate
         has_ws ? fill!(workspace.flux_sil_x, 0.0) : zeros(Float64, Ny_val, Nx_val - 1)
     else
         zeros(Float64, 0, 0)
     end
-    flux_sil_y = if track_sil_volatiles
+    flux_sil_y = if track_silicate
         has_ws ? fill!(workspace.flux_sil_y, 0.0) : zeros(Float64, Ny_val - 1, Nx_val)
     else
         zeros(Float64, 0, 0)
@@ -2169,7 +2261,6 @@ function apply_metal_segregation!(
     alpha_out = has_ws ? fill!(workspace.alpha_out, 1.0) : ones(Float64, Ny_val, Nx_val)
     alpha_in = has_ws ? fill!(workspace.alpha_in, 1.0) : ones(Float64, Ny_val, Nx_val)
 
-    markers_full_cell = (dx_val * dy_val) / (coords.dxm * coords.dym)
     dt_val = Float64(dt)
     t_rem = dt_val
     total_t_stepped = 0.0
@@ -2226,10 +2317,10 @@ function apply_metal_segregation!(
             alpha_out,
             alpha_in,
             req_flux_x;
+            W_full_cell=W_full_cell,
             req_flux_y=req_flux_y,
             drho_cell=drho_cell,
             g_acc_cell=g_acc_cell,
-            M_rock_markers=M_rock_markers,
             Q_seg_grid=Q_seg_grid,
             m_fe_H=m_fe_H,
             m_fe_C=m_fe_C,
@@ -2249,6 +2340,7 @@ function apply_metal_segregation!(
             m_sil_S=m_sil_S,
             m_sil_gr=m_sil_gr,
             m_sil_nCgr=m_sil_nCgr,
+            m_sil_XW=m_sil_XW,
             flux_sil_x=flux_sil_x,
             flux_sil_y=flux_sil_y,
             dt_sub_cur=dt_sub_cur,
@@ -2257,14 +2349,13 @@ function apply_metal_segregation!(
             dy_val=dy_val,
             Nx_val=Nx_val,
             Ny_val=Ny_val,
-            markers_full_cell=markers_full_cell,
             phi_pack=cfg_core.phi_pack,
             rhocp_m=rhocp_m,
             rhocp_s=rhocp_s,
             dissipation_heating=dissipation_heating,
             sensible_heat_exchange=sensible_heat_exchange,
             track_volatiles=track_volatiles,
-            track_sil_volatiles=track_sil_volatiles,
+            track_sil_volatiles=track_silicate,
         )
         total_t_stepped += dt_sub_cur
         t_rem -= dt_sub_cur
@@ -2286,13 +2377,12 @@ function apply_metal_segregation!(
             T_cell,
             W_cell,
             M_fe_cell,
-            M_rock_markers,
             Nx_val,
             Ny_val,
             dx_val,
             dy_val,
-            dt_val,
-            markers_full_cell;
+            dt_val;
+            W_full_cell=W_full_cell,
             rhocp_s=rhocp_s,
             rhocp_m=rhocp_m,
         )
@@ -2330,12 +2420,12 @@ function apply_metal_segregation!(
         Nx_val=Nx_val,
         Ny_val=Ny_val,
         dr_min=dr_min,
-        spherical_metric=spherical_metric,
-        w3d_m=w3d_m,
+        spherical_metric=metal_metric,
+        w3d_m=metal_w3d,
         phi_dry=phi_dry,
     )
 
-    if track_sil_volatiles
+    if track_silicate
         _redistribute_silicate_volatile_markers!(
             W_cell,
             m_fe,
@@ -2354,6 +2444,9 @@ function apply_metal_segregation!(
             XSm=XSm,
             X_graphite_m=X_graphite_m,
             nC_graphite_m=nC_graphite_m,
+            XWsolidm=XWsolidm,
+            M_sil_XW_cell=M_sil_XW_cell,
+            m_sil_XW=m_sil_XW,
             M_sil_H2O_cell=M_sil_H2O_cell,
             M_sil_C_cell=M_sil_C_cell,
             M_sil_N_cell=M_sil_N_cell,
@@ -2374,8 +2467,8 @@ function apply_metal_segregation!(
             Nx_val=Nx_val,
             Ny_val=Ny_val,
             dr_min=dr_min,
-            spherical_metric=spherical_metric,
-            w3d_m=w3d_m,
+            spherical_metric=metal_metric,
+            w3d_m=metal_w3d,
             phi_dry=phi_dry,
         )
     end

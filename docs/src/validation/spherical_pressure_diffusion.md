@@ -86,6 +86,7 @@ The case has $S = 1.3 \times 10^{-10}$ Pa⁻¹ and $K_{BW} = 0.6$.
 - The total pressure is held at $P_\mathrm{amb}$ on the box edge.
 - The surface temperature is 200 K.
   The ice vapour pressure at 200 K is lower than $P_\mathrm{amb}$, so the vent pressure is $P_\mathrm{vent} = P_\mathrm{amb}$.
+- The pore water of this case melts at 100 K (`thermodynamics.tmfluidphase`), so it is liquid everywhere and the vents are open.
 - The rock cells next to the outside vent their fluid with the vent permeability $10^{-11}$ m², and they keep $P_f$ close to $P_\mathrm{vent}$.
 - The time step is $\Delta t = 1.625 \times 10^7$ s, so the 20 steps reach the nondimensional time $\tau = D t / R^2 = 0.1$, with the time $t$ in s.
 

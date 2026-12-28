@@ -44,7 +44,7 @@ Grid resolution and domain dimensions are configured per simulation run and cons
 | Parameter | Type | Default | Units | Description | Bounds |
 |:---|:---|:---|:---|:---|:---|
 | `dt_initial` | `Float64` | `3168.80878` | yr | Initial computational timestep (~$10^{11}\text{ s}$) | $> 0$ |
-| `dt_longest` | `Float64` | `3168.80878` | yr | Maximum allowed computational timestep (~$10^{11}\text{ s}$) | $\ge \text{dt\_initial}$ |
+| `dt_longest` | `Float64` | `3168.80878` | yr | Maximum allowed computational timestep (~$10^{11}\text{ s}$); gives a warning above the step bound of the [spherical heat term](../explanations/governing_equations.md#Spherical-Conduction-Metric-and-Surface-Radiation) | $\ge \text{dt\_initial}$ |
 | `dtcoefdn` | `Float64` | `0.5` | - | Factor to reduce timestep on non-convergence | $\in (0, 1)$ |
 | `dtcoefup` | `Float64` | `1.2` | - | Factor to increase timestep on convergence | $> 1$ |
 | `dtstep` | `Int` | `200` | - | Steps between increasing timestep | $\ge 1$ |
@@ -52,7 +52,7 @@ Grid resolution and domain dimensions are configured per simulation run and cons
 | `dxymax_fluid` | `Float64` | `0.15` | grid units | Maximum pore fluid displacement per timestep; not used with `porosity.model = henke2012`, where the step takes `dxymax` | $\in (0, 1]$ |
 | `dxymax_air` | `Float64` | `0.0` | grid units | Maximum solid displacement per timestep on pure sticky-air faces outside the 1-cell-dilated rock halo `rock_halo_p` (`0.0` uses `dxymax`), where pore-fluid displacement is bounded by $\max(\text{dxymax\_fluid}, \text{dxymax\_air})$. Can change on a restart | `0.0` or $\in [\text{dxymax}, 0.5]$ |
 | `vpratio` | `Float64` | `0.333333333333` | - | Velocity weighting parameter | $\in [0, 1]$ |
-| `DTmax` | `Float64` | `20.0` | K | Maximum allowed temperature change per step | $> 0$ |
+| `DTmax` | `Float64` | `20.0` | K | Maximum allowed temperature change per step; gives a warning above 20 K together with `geometry.spherical_metric` and one of: a surface with sticky air, `melting.soft_turbulence`, `hydrothermal.active` | $> 0$ |
 | `yearlength` | `Float64` | `31557600.0` | s | Length of one Julian year ($365.25 \times 86400\text{ s}$) | $> 0$ |
 | `start_time` | `Float64` | `2.25e+6` | yr | Simulation start time after CAIs (2.25 Ma) | $\ge 0$ |
 | `endtime` | `Float64` | `15.0e+6` | yr | Total simulation end time (15 Ma) | $> \text{start\_time}$ |
@@ -112,7 +112,7 @@ Grid resolution and domain dimensions are configured per simulation run and cons
 | `stokes_skip_max_ve_stress_Pa` | `Float64` | `2.5e4` | Pa | Maximum viscoelastic stress change $2 \eta_{\text{ve}} \lvert\dot{\varepsilon}_{\text{II}}\rvert$ on rock-halo P nodes during a skipped solve, with $\eta_{\text{ve}} = \eta_P G_P \Delta t / (G_P \Delta t + \eta_P)$. Can change on a restart | $> 0$ |
 | `stokes_skip_max_dT_K` | `Float64` | `5.0` | K | Maximum rock-halo P node temperature change $\lvert T - T_{\text{ref}}\rvert$ since the reference full solve. Can change on a restart | $> 0$ |
 | `stokes_skip_max_dlog_phi` | `Float64` | `0.05` | - | Maximum rock-halo P node logarithmic porosity drift $\lvert\ln(\phi / \phi_{\text{ref}})\rvert$ since the reference full solve. Can change on a restart | $> 0$ |
-| `stokes_skip_max_dlog_eta` | `Float64` | `0.10` | - | Maximum rock-halo logarithmic shear and bulk viscosity drift ($\lvert\ln(\eta / \eta_{\text{ref}})\rvert$ and $\lvert\ln(\eta_\phi / \eta_{\phi,\text{ref}})\rvert$) since the reference full solve. Can change on a restart | $> 0$ |
+| `stokes_skip_max_dlog_eta` | `Float64` | `0.10` | - | Maximum rock-halo logarithmic shear and bulk viscosity drift ($\lvert\ln(\eta / \eta_{\text{ref}})\rvert$ and $\lvert\ln(\eta_\phi / \eta_{\phi,\text{ref}})\rvert$) since the reference full solve; with active vents also the drift $\lvert\ln(f_{\text{cell}} / f_{\text{cell,ref}})\rvert$ of the melted fraction $f_{\text{cell}}$ of the pore water in the surface cells, and a change of $f_{\text{cell}}$ from 0 or to 0 always needs a solve. Can change on a restart | $> 0$ |
 | `stokes_skip_max_dphi_rxn` | `Float64` | `1.0e-4` | - | Maximum dimensionless step-integrated reaction fluid source $\Delta t \max \lvert\Delta Q_{P_f}\rvert$, solid-compaction volume source $\Delta t \max \lvert\Delta M_P\rvert$, and active surface-venting sink $\Delta t \max \lvert S_{\text{vent}}\rvert$ allowed on a skipped solve. Can change on a restart | $\ge 0$ |
 | `stokes_skip_max_v_seg` | `Float64` | `1.0e-12` | m/s | Maximum previous-step metal or silicate segregation speed allowed for Stokes-Darcy skipping. Can change on a restart | $\ge 0$ |
 
@@ -281,7 +281,7 @@ Parameters controlling hydrothermal water-rock hydration and dehydration reactio
 | `active` | `Bool` | `true` | - | Enable two-way hydrothermal reaction coupling | `true` / `false` |
 | `hydration_active` | `Bool` | `true` | - | Enable serpentine hydration reaction pathway | `true` / `false` |
 | `dehydration_active` | `Bool` | `true` | - | Enable serpentine dehydration reaction pathway | `true` / `false` |
-| `fluid_overpressure_coupling` | `Bool` | `true` | - | Enable dehydration fluid source term coupling in Stokes-Darcy fluid continuity | `true` / `false` |
+| `fluid_overpressure_coupling` | `Bool` | `true` | - | Give the water that the reaction frees to the fluid continuity row and the volume change of the minerals to the solid row; with `false` the solid row takes the volume change of the rock with its pores, and the fluid row takes no source | `true` / `false` |
 | `hydration_mode` | `Int` | `1` | - | Hydration kinetics formulation mode | `1, 2, 3, 9` |
 | `dehydration_mode` | `Int` | `2` | - | Dehydration kinetics formulation mode | `1, 2, 3, 9` |
 | `dtreaction_hydration` | `Float64` | `1.0e10` | s | Timescale for serpentine hydration kinetics | $> 0$ |
@@ -435,7 +435,7 @@ Parameters controlling planetesimal surface volatile venting, ice sealing, and h
 
 | Parameter | Type | Default | Units | Description | Bounds |
 |:---|:---|:---|:---|:---|:---|
-| `active` | `Bool` | `false` | - | Enable surface volatile venting sink | `true` / `false` |
+| `active` | `Bool` | `false` | - | Enable surface volatile venting sink, which takes liquid pore water only ([Ice Stays in the Rock](../explanations/degassing_and_venting.md#Ice-Stays-in-the-Rock)) | `true` / `false` |
 | `mode` | `Symbol` | `:darcy_sink` | - | Venting activation mode | `:darcy_sink` / `:hydrofracture_gated` |
 | `k_vent` | `Float64` | `1.0e-11` | $\text{m}^2$ | Surface venting boundary permeability | $> 0$ |
 | `conductance_factor` | `Float64` | `1.0` | - | Dimensionless boundary conductance multiplier | $> 0$ |
@@ -574,9 +574,9 @@ Parameters controlling iron core formation, porous metal percolation, Stokes dro
 | `metal_density_mode` | `Symbol` | `:sanloup2000` | - | Liquid metal density equation of state (`:sanloup2000`, `:morard2014`, `:constant`) | valid symbol |
 | `L_metal` | `Float64` | `2.7e5` | J/kg | Latent heat of melting for Fe-FeS eutectic mixture | $\ge 0$ |
 | `eta_metal` | `Float64` | `1.0e-2` | Pa s | Dynamic viscosity of liquid metal phase | $> 0$ |
-| `k_metal` | `Float64` | `40.0` | W/(m K) | Thermal conductivity of metallic phase | $> 0$ |
+| `k_metal` | `Float64` | `30.0` | W/(m K) | Thermal conductivity of the metal, a constant; the rock mixes it with the silicate by the rule of Bruggeman | $> 0$ |
 | `rhocp_metal` | `Float64` | `4.0e6` | $\text{J/(m}^3\text{ K)}$ | Volumetric heat capacity of metallic phase | $> 0$ |
-| `Xfe_bulk` | `Float64` | `0.20` | - | Initial metal volume fraction in planet interior (with `porosity.model = henke2012`, the metal fraction of the pore-free grain volume); also sets the radionuclide concentrations per phase | $\in [0, \phi_{\text{pack}}]$ |
+| `Xfe_bulk` | `Float64` | `0.20` | - | Metal share of the rock at the start: volume of metal over the volume of metal and dry silicate, without pores and bound water (`0.20` is 30 % of the weight of the dry solid); also sets the radionuclide concentrations per phase | $\in [0, \phi_{\text{pack}}]$ |
 | `phi_pack` | `Float64` | `0.65` | - | Maximum packing fraction of segregated core metal | $\in (0, 1]$ |
 | `T_eutectic` | `Float64` | `1213.0` | K | Metallic Fe-Ni-S initial melting temperature (eutectic lowered by Ni, P, C) | $> 0$ |
 | `dT_metal` | `Float64` | `50.0` | K | Temperature range for complete metal melting | $> 0$ |
@@ -840,7 +840,7 @@ transition_width = 0.10
 | `v_inf` | `Float64` | `0.0` | m/s | Impactor approach velocity at infinity | $\ge 0$ |
 | `cp_rock` | `Float64` | `1000.0` | $\text{J/(kg K)}$ | Rock specific heat capacity | $> 0$ |
 | `phi_accreted` | `Float64` | `0.35` | - | Initial porosity of accreted rock shell | $\in [0, 1]$ |
-| `Xfe_bulk_accreted` | `Float64` | `0.10` | - | Bulk metallic volume fraction of accreted shell; radionuclide concentrations per phase come from `Xfe_bulk` | $\in [0, 1]$ |
+| `Xfe_bulk_accreted` | `Float64` | `0.10` | - | Metal share of the accreted shell, counted like `Xfe_bulk`; radionuclide concentrations per phase come from `Xfe_bulk` | $\in [0, 1]$ |
 | `snowline_coupling` | `Bool` | `true` | - | Couple accreted volatiles to disk water snowline | `true` / `false` |
 | `T_snowline_cond` | `Float64` | `160.0` | K | Water condensation temperature threshold | $> 0$ |
 | `XWsolid_wet` | `Float64` | `0.40` | - | Hydrated silicate fraction outside snowline | $\in [0, 1]$ |

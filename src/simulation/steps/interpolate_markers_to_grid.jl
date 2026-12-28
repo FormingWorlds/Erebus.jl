@@ -77,6 +77,7 @@ function _preupdate_marker_redox!(
         rhosolid=cfg.materials.rhosolidm[1],
         rho_metal=cfg.coreformation.rho_metal,
     )
+    Xfe_bulk === nothing || trade_silicate_for_metal!(core, Xfe_bulk)
     return nothing
 end
 

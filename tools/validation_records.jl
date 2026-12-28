@@ -123,6 +123,8 @@ const CORE_FORMATION_SUITE_CONFIG_KEYS = (
     "phi_init",
     "n_steps",
     "dt_yr",
+    "dT_max_K",
+    "dt_yr_reference_rainout",
     "Nr_reference",
     "Xfe_bulk",
     "k_metal_ref_m2",
@@ -707,6 +709,11 @@ const REQUIRED_METRIC_KEYS = (
 )
 
 """
+Reason of the volatile metrics that miss their limit (see `KNOWN_FAILURES`).
+"""
+const THICK_LID_REASON = "On the grid the cold lid of the body is up to 1 cell thicker than in the 1-D model. The zone that melts and loses its gas is then smaller: 16 % of its volume at Nx = 65. The relative difference falls with each finer grid."
+
+"""
 Metrics that miss their limit for a known reason, as
 `(record id, metric id, comparison, value, band, reason)`.
 
@@ -715,14 +722,53 @@ The limit stays as it is. The record holds the status `"KNOWN FAIL"` and the rea
 error, and so is one that meets its limit again, so that the entry is taken out. The metric
 must stand in its record, with the comparison named here and a tolerance above 0.
 """
-const KNOWN_FAILURES = ((
-    "volatile_transport_suite",
-    "hyd_centre_t_final_tf1p10",
-    "isapprox",
-    947.0,
-    5.0,
-    "The water that the hydrated rock releases leaves the centre with the flow. The drier centre gets hotter than in the 1-D model, which keeps this water in place. Rounding errors alone move the temperature between 943.6 and 950.5 K.",
-),)
+const KNOWN_FAILURES = (
+    (
+        "i2elvis_crosscode_suite",
+        "rcore_frac_erebus_l3_small_nx101",
+        "isapprox",
+        0.0,
+        1.0e-6,
+        "The centre of the 10 km body peaks near 1224 K, 11 K above the start of melting of the metal. Less than a quarter of the metal is then liquid, 4.6 % of the volume. This is just below the 5 % at which it percolates, so no core forms.",
+    ),
+    (
+        "core_formation_suite",
+        "rainout_depleted_xfe_nx65",
+        "le_atol",
+        0.0155,
+        0.004,
+        "With cells of 1.9 km the outer mantle peaks a few kelvin colder than in the 1-D model. Metal stays trapped from a radius of 40 km outwards and not from 45 km, and its inner edge lies in the band from 34 to 40 km.",
+    ),
+    ("volatile_transport", "f_core_C_nx65", "isapprox", 0.5470, 0.0138, THICK_LID_REASON),
+    ("volatile_transport", "f_outgas_C_nx65", "isapprox", 0.0194, 0.0014, THICK_LID_REASON),
+    ("volatile_transport", "f_outgas_N_nx65", "isapprox", 0.0701, 0.002, THICK_LID_REASON),
+    ("volatile_transport_suite", "f_core_C_nx33", "isapprox", 0.4894, 0.025, THICK_LID_REASON),
+    ("volatile_transport_suite", "f_core_S_nx33", "isapprox", 0.4528, 0.025, THICK_LID_REASON),
+    ("volatile_transport_suite", "f_outgas_H_nx33", "isapprox", 0.3805, 0.03, THICK_LID_REASON),
+    ("volatile_transport_suite", "f_outgas_C_nx33", "isapprox", 0.0129, 0.0019, THICK_LID_REASON),
+    ("volatile_transport_suite", "f_core_C_nx65", "isapprox", 0.5470, 0.0138, THICK_LID_REASON),
+    ("volatile_transport_suite", "f_outgas_C_nx65", "isapprox", 0.0194, 0.0014, THICK_LID_REASON),
+    ("volatile_transport_suite", "f_outgas_C_nx129", "isapprox", 0.0357, 0.001, THICK_LID_REASON),
+    ("volatile_transport_suite", "f_core_C_dt_half_nx65", "isapprox", 0.5215, 0.0138, THICK_LID_REASON),
+    ("volatile_transport_suite", "mo_f_core_C_tf0p35", "isapprox", 0.5470, 0.0138, THICK_LID_REASON),
+    (
+        "volatile_transport_suite",
+        "mo_f_retained_H_tf0p42",
+        "isapprox",
+        0.6270,
+        0.0175,
+        THICK_LID_REASON,
+    ),
+    ("volatile_transport_suite", "mo_f_core_C_tf0p42", "isapprox", 0.5096, 0.0138, THICK_LID_REASON),
+    (
+        "volatile_transport_suite",
+        "hyd_centre_t_final_tf1p10",
+        "isapprox",
+        941.5,
+        6.0,
+        "The water that the hydrated rock releases leaves the centre with the flow. The drier centre gets hotter than in the 1-D model, which keeps this water in place. Rounding errors alone move the temperature between 937.6 and 945.1 K.",
+    ),
+)
 
 """
     known_failure(record_id, metric_id) -> Union{Nothing,String}

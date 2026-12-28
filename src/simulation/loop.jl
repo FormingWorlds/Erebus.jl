@@ -411,6 +411,7 @@ function _replenish_and_telescope_step!(
             ws.deltaIW_m_step_start,
             ws.phim_hr_step_start,
             ws.Xfe_bulk_hr_step_start,
+            ws.XWsolidm0_hr_step_start,
         ),
     )
     telescope_domain!(state, coords_ref, cfg, ws)
@@ -648,6 +649,7 @@ function simulation_loop(
                     cfg;
                     Fm_step_start=ws.Fm_step_start,
                     phi_before_melt=ws.phim_step_start,
+                    liquid_m=ws.hydromech.liquid_m,
                 )
                 evolve_atmosphere!(state, coords_ref[], cfg; vent_degas_result=vent_res)
 

@@ -124,6 +124,10 @@ Because dissolved light elements interact inside liquid iron, all four coefficie
 
 At each step, a coupled fixed-point secant solver converges alloy S, H, and C simultaneously before evaluating C and N partitioning over undersaturated and graphite-saturated regimes.
 
+**Known limit.** Metal and melt reach equilibrium in every time step, and magma-ocean degassing then takes volatiles from the melt.
+The next step refills the melt from the metal, so the carbon that a core loses to the gas grows with the number of steps.
+Compare the carbon and nitrogen budgets of two runs only when both take similar steps ([Volatile transport](../validation/volatile_transport.md) gives numbers).
+
 !!! details "Default and selectable regression equations (`src/physics/metal_partitioning.jl`)"
     With `metal_partition.active = true` (default `false`; [Configuration Schema](../reference/config_schema.md#metal_partition)), alloy silicon uses $\log_{10} x_{\mathrm{Si},0} = \log_{10}(0.45) + 1.30 - 13500/T - \Delta\mathrm{IW}$ ($x_{\mathrm{Si},0} \in [0, 0.25]$, zeroed for $\log_{10} x_{\mathrm{Si},0} \le -12$) and silicate $\mathrm{FeO}$ uses $X_{\mathrm{FeO,mol}} = \mathrm{clamp}((x_\mathrm{Fe}/1.5)10^{0.5\Delta\mathrm{IW}}, 10^{-6}, 0.45)$ ([Holzheid et al., 1997](../reference/bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry); $M_\mathrm{FeO} = 0.071844$, $M_\mathrm{sil} = 0.060\;\text{kg/mol}$).
     For pressure $P$ in GPa, melt polymerization $\mathrm{NBO/T}$, sulfide capacity $\log_{10} C_\mathrm{S} = -5.498 + 3.15 X_{\mathrm{FeO,mol}}$ ([Haughton et al., 1974](../reference/bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry)), and $l_\mathrm{Si} = \log_{10}(1 - w_\mathrm{Si})$, the defaults alongside `:li2016` ([Iron Core Formation and Metal Segregation](core_formation.md)) are:

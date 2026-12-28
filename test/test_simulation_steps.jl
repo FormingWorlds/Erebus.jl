@@ -125,6 +125,7 @@ function create_mock_simulation_state(;
             Float64[],
             Float64[],
             Float64[],
+            Float64[],
         )
     else
         xm_val = coords.xcenter + r_marker
@@ -160,6 +161,7 @@ function create_mock_simulation_state(;
             [3e-5],
             [2e-4],
             [1.0e12],
+            [0.0],
         )
     end
     grps = Dict{Symbol,Any}()
@@ -1609,11 +1611,12 @@ end
         hr_sol_cut =
             (Q_al_t0 * fac_al_cut / (1.0 - x_ci)) * cfg_cut.materials.rhosolidm[t_mc]
         hr_met_cut = (Q_fe_t0 * fac_fe_cut / x_ci) * cfg_cut.coreformation.rho_metal
-        pf_mc = clamp(xfe_ref[m_c], 0.0, 1.0)
+        # Volumes over the dry solid: 1 % hydrated silicate takes more space than dry silicate
+        f_dry = Erebus.anhydrous_silicate_volume_fraction(0.01)
+        v_metal, v_dry = xfe_ref[m_c], 1.0 - xfe_ref[m_c]
         hr_cut_oracle =
-            (1.0 - phim_ref[m_c]) *
-            ((1.0 - pf_mc) * hr_sol_cut + pf_mc * hr_met_cut) *
-            Erebus.anhydrous_silicate_volume_fraction(0.01)
+            (1.0 - phim_ref[m_c]) * (v_dry * hr_sol_cut + v_metal * hr_met_cut) /
+            (v_dry / f_dry + v_metal)
 
         @test isapprox(state_a.markers.core.hrtotalm[m_c], hr_cut_oracle; rtol=1e-13)
         @test size(state_a.grids.HR) == (coords_cut.Ny1, coords_cut.Nx1)

@@ -1189,7 +1189,7 @@ using TOML
             end
         end
 
-        @testset "Hydrothermal memory stays isolated from metal blending and checkpoint / rollback" begin
+        @testset "Hydrothermal memory holds the ratio to the conductivity of rock with metal and survives checkpoint / rollback" begin
             out_dir = mktempdir()
             cfg_iso = SimulationConfig(;
                 grid=GridConfig(; Nx=13, Ny=13, xsize=100_000.0, ysize=100_000.0),
@@ -1217,7 +1217,9 @@ using TOML
             m_idx = findfirst(==(1), st.markers.core.tm)
             st.markers.core.tkm .= 380.0
             st.markers.core.phim .= 0.35
-            k_lat = Erebus.ktotal(3.0, 50.0, 0.35)
+            # The rock conducts with its metal first; the water then multiplies this value
+            share = Erebus.present_metal_share(0.20, st.markers.core.XWsolidm[m_idx])
+            k_lat = Erebus.ktotal(Erebus.ktotal(3.0, 40.0, share), 50.0, 0.35)
             k_target = apply_hydrothermal_convection_closure(
                 k_lat,
                 380.0,
@@ -1244,14 +1246,12 @@ using TOML
                     interp_arrays=ws.interp_arrays,
                 )
             end
-            # k_hydro_m holds pure enhancement ratio k_target / k_lat (unpolluted by k_metal = 40),
-            # while ktotalm holds metal_blended_conductivity(k_target, 40.0, 0.20)
+            # k_hydro_m holds the ratio k_target / k_lat, ktotalm the conductivity itself
             nu_target = k_target / k_lat
             @test isapprox(
                 st.markers.groups.hydrothermal.k_hydro_m[m_idx], nu_target; rtol=1.0e-10
             )
-            k_expected_blended = Erebus.metal_blended_conductivity(k_target, 40.0, 0.20)
-            @test isapprox(st.markers.core.ktotalm[m_idx], k_expected_blended; rtol=1.0e-10)
+            @test isapprox(st.markers.core.ktotalm[m_idx], k_target; rtol=1.0e-10)
 
             # Snapshot / restore rollback preserves k_hydro_m
             snap = Erebus.snapshot_step_state(st, coords_i, ws)
@@ -1406,8 +1406,10 @@ using TOML
                 k_hydro_m=kh_st,
                 phim0_val=cfg_iso.thermodynamics.phim0,
             )
+            # This call holds no metal
+            k_bare = Erebus.ktotal(3.0, 50.0, 0.35)
             k_hydro_1750 = apply_hydrothermal_convection_closure(
-                k_lat,
+                k_bare,
                 1750.0,
                 0.35,
                 1;
@@ -1422,7 +1424,7 @@ using TOML
                 ),
                 phim0=cfg_iso.thermodynamics.phim0,
             )
-            @test isapprox(kh_st[1], k_hydro_1750 / k_lat; rtol=1.0e-12)
+            @test isapprox(kh_st[1], k_hydro_1750 / k_bare; rtol=1.0e-12)
             @test ktot_st[1] >= k_hydro_1750
             @test !isapprox(ktot_st[1], k_hydro_1750; rtol=1.0e-2)
 

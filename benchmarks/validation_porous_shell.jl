@@ -56,6 +56,22 @@ function k_porous_ref(k::Float64, phi::Float64)
 end
 
 """
+Conductivity [W/(m K)] of a random mixture of a part with `k1` and a part with `k2` with the volume
+share `f2` (Bruggeman): root of `sum(f_i (k_i - k) / (k_i + 2 k)) = 0` by bisection.
+"""
+function k_mixture_ref(k1::Float64, k2::Float64, f2::Float64)
+    f2 <= 0.0 && return k1
+    f2 >= 1.0 && return k2
+    lo, hi = minmax(k1, k2)
+    while true
+        k = 0.5 * (lo + hi)
+        lo < k < hi || return k
+        excess = (1.0 - f2) * (k1 - k) / (k1 + 2.0 * k) + f2 * (k2 - k) / (k2 + 2.0 * k)
+        excess > 0.0 ? (lo = k) : (hi = k)
+    end
+end
+
+"""
 Grain radius `R` and contact radius `a` [m] for sintering from `phi0` to `phi`: the root
 in [R0, 2 R0 X^(1/3)] of R^3 - 3 R0 X^(1/3) R^2 + R0^3 (X + 1) = 0, X = (1 - phi0) /
 (1 - phi), with X at least 1/3 + 1e-12 (the contact-overlap limit). In y = R / R0 the
@@ -791,12 +807,34 @@ function thermal_step_energy_residual(
 end
 
 """
+    runs_to_endtime(cfg) -> Bool
+
+Whether a run stops at `cfg.time.endtime`: `cfg.time.n_steps` steps of the longest length
+`cfg.time.dt_longest` would go past it. Else the run stops after its number of steps.
+
+Parameters
+----------
+cfg : SimulationConfig
+    Configuration of the run.
+
+Returns
+-------
+Bool
+    `true` for a run that ends by time.
+"""
+function runs_to_endtime(cfg::SimulationConfig)::Bool
+    t = cfg.time
+    return t.n_steps * t.dt_longest > (t.endtime - t.start_time) * (1.0 + 1.0e-12)
+end
+
+"""
     check_run_clock(st, cfg)
 
 Check that a finished run took `cfg.time.n_steps` steps of the fixed step
 `cfg.time.dt_initial`: the time step of the last step equals the case step, and the final
 model time `st.timesum` equals `start_time + n_steps dt`, both in seconds and within a
-relative `1e-12`.
+relative `1e-12`. A run that ends by time ([`runs_to_endtime`](@ref)) must end after
+`cfg.time.endtime`, by at most the longest step.
 
 Parameters
 ----------
@@ -816,6 +854,12 @@ ErrorException
 """
 function check_run_clock(st, cfg::SimulationConfig)
     yl = cfg.time.yearlength
+    if runs_to_endtime(cfg)
+        t_end, t_run = cfg.time.endtime, st.timesum / yl
+        t_end < t_run <= t_end + cfg.time.dt_longest ||
+            error("the run stopped at $t_run yr, its end time is $t_end yr")
+        return nothing
+    end
     dt_s = cfg.time.dt_initial * yl
     isapprox(st.dt, dt_s; rtol=1.0e-12) ||
         error("the last time step is $(st.dt) s, not the case step $dt_s s")

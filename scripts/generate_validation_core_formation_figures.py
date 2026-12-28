@@ -111,7 +111,6 @@ def build_figure(run_dir: Path, t: dict):
     p65_perc = load_csv(run_dir / "profile_perc_nx65.csv")
     p129_perc = load_csv(run_dir / "profile_perc_nx129.csv")
     p65_rain = load_csv(run_dir / "profile_rainout_nx65.csv")
-    p129_rain = load_csv(run_dir / "profile_rainout_nx129.csv")
 
     for y_val in (PHI_PACK, XFE_INIT, PHI_CRIT_PERC):
         ax_a.plot([0.0, 1.0], [y_val, y_val], color=t["muted"], lw=0.9, ls=":", label="_child_guide")
@@ -161,17 +160,6 @@ def build_figure(run_dir: Path, t: dict):
         color=t["rain_65"],
         label="Rain-out, Nx = 65",
     )
-    ax_a.plot(
-        p129_rain["r_frac"][::2],
-        p129_rain["xfe"][::2],
-        ls="none",
-        marker="^",
-        ms=3.6,
-        mfc="none",
-        mew=1.2,
-        color=t["rain_129"],
-        label="Rain-out, Nx = 129",
-    )
 
     ax_a.annotate(
         r"packing $\phi_\mathrm{pack} = 0.65$",
@@ -204,7 +192,9 @@ def build_figure(run_dir: Path, t: dict):
     hslow_perc = load_csv(run_dir / "history_perc_nx65_slow.csv")
     h1d_rain = load_csv(run_dir / "history_1d_rainout.csv")
     h65_rain = load_csv(run_dir / "history_rainout_nx65.csv")
-    h129_rain = load_csv(run_dir / "history_rainout_nx129.csv")
+    names = (run_dir / "header.csv").read_text().strip().split(",")
+    row = (run_dir / "result_rainout_nx129.csv").read_text().strip().split(",")
+    end129 = {k: float(v) for k, v in zip(names, row) if k in ("rcore", "R_planet_m")}
 
     ax_b.plot(
         h1d_rain["t_myr"],
@@ -214,9 +204,12 @@ def build_figure(run_dir: Path, t: dict):
         ls="--",
         label="Rain-out 1-D",
     )
+    # The temperature limit makes the steps uneven: mark the core radius every 40 kyr
+    t65 = np.asarray(h65_rain["t_myr"])
+    pick = np.unique(np.searchsorted(t65, np.arange(0.04, t65[-1], 0.04)))
     ax_b.plot(
-        h65_rain["t_myr"][::4],
-        h65_rain["rc_frac"][::4],
+        t65[pick],
+        np.asarray(h65_rain["rc_frac"])[pick],
         ls="none",
         marker="s",
         ms=4.0,
@@ -224,15 +217,15 @@ def build_figure(run_dir: Path, t: dict):
         label="Rain-out, Nx = 65",
     )
     ax_b.plot(
-        h129_rain["t_myr"][::4],
-        h129_rain["rc_frac"][::4],
+        [h1d_rain["t_myr"][-1]],
+        [end129["rcore"] / end129["R_planet_m"]],
         ls="none",
         marker="^",
-        ms=3.8,
+        ms=5.0,
         mfc="none",
         mew=1.2,
         color=t["rain_129"],
-        label="Rain-out, Nx = 129",
+        label="Rain-out, Nx = 129 (end)",
     )
 
     ax_b.plot(

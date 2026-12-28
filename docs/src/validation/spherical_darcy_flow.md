@@ -60,6 +60,7 @@ For a radial flux $q_r$, in m/s, this gives the divergence of a sphere, $\frac{1
 - The surface temperature is 200 K and the ambient pressure is $P_\mathrm{amb} = 100$ Pa.
 - The ice vapour pressure at 200 K is lower than $P_\mathrm{amb}$, so the surface pressure is $P_\mathrm{vent} = P_\mathrm{amb} = 100$ Pa.
   The surface is held at this pressure.
+- The pore water of this case melts at 100 K (`thermodynamics.tmfluidphase`), so it is liquid everywhere and the vents are open.
 - The case does not check the venting conductance, which sets how fast fluid leaves through the venting rows (see "Known limit" of case 1).
 
 ## Case 1: the steady pressure of a sphere with a fluid source

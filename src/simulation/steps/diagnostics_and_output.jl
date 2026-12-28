@@ -379,11 +379,17 @@ function record_hydration_history!(markers::MarkerArrays; T_cold::Float64=323.15
     return nothing
 end
 
-# Amount of solids of a marker, silicate and metal [mol of dry silicate of the same volume].
-# With a dry porosity the marker keeps its volume, and `phim` set the amount at the start.
+# Silicate [mol] and volume of metal [m^3] of a marker, both per metre of depth with planar flow.
+# With a dry porosity the marker keeps its volume, and `phim` set the amounts at the start.
+@inline function _solid_amounts(core, phi_d, m::Int)
+    share = phi_d === nothing ? 1.0 : (1.0 - phi_d[m]) / (1.0 - core.phim[m])
+    return share * core.n_rock_m[m], share * core.v_metal_m[m]
+end
+
+# Silicate and metal of a marker [mol of dry silicate of the same volume].
 @inline function _solid_amount(core, phi_d, m::Int)
-    n = core.n_rock_m[m]
-    return phi_d === nothing ? n : n * (1.0 - phi_d[m]) / (1.0 - core.phim[m])
+    silicate, v_metal = _solid_amounts(core, phi_d, m)
+    return silicate + v_metal / VDˢ
 end
 
 """
@@ -416,8 +422,7 @@ function _rock_shell_sums(
 )
     core, acc = state.markers.core, state.accumulators
     @unpack_coords coords xp yp dx dy jmin_p jmax_p imin_p imax_p
-    metal_m =
-        haskey(state.markers.groups, :metal) ? state.markers.groups.metal.Xfe_bulk : nothing
+    has_metal_arrays = haskey(state.markers.groups, :metal)
     extracted = if haskey(state.markers.groups, :volatiles)
         state.markers.groups.volatiles.F_extract_m
     else
@@ -438,7 +443,7 @@ function _rock_shell_sums(
         boiling=shell(),
         solid=shell(),
         total=shell(),
-        metal=fill(metal_m === nothing ? NaN : 0.0, n),
+        metal=fill(has_metal_arrays ? 0.0 : NaN, n),
         T_max=fill(-Inf, n),
     )
     @inbounds for m in eachindex(core.tm)
@@ -446,21 +451,21 @@ function _rock_shell_sums(
         x, y, T = core.xm[m], core.ym[m], core.tkm[m]
         r = hypot(x - acc.xcenter, y - acc.ycenter)
         k = clamp(floor(Int, n * r / acc.rplanet) + 1, 1, n)
-        rock, X = _solid_amount(core, phi_d, m), core.XWsolidm[m]
-        V_solid = rock * (VDˢ * (1.0 - X) + VWˢ * X)
-        V_pore = wet ? marker_pore_volume(rock, X, core.phim[m]) : 0.0
+        silicate, v_metal = _solid_amounts(core, phi_d, m)
+        rock, X = silicate + v_metal / VDˢ, core.XWsolidm[m]
+        V_solid = solid_rock_volume(silicate, X, v_metal)
+        V_pore = wet ? marker_pore_volume(silicate, X, core.phim[m], v_metal) : 0.0
         V_total = phi_d === nothing ? V_solid + V_pore : V_solid / (1.0 - phi_d[m])
         s.rock[k] += rock
-        silicate = rock * _marker_silicate_fraction(metal_m, m)
         s.silicate[k] += silicate
         if cfg.melting.active
             s.melt[k] += silicate * _marker_melt_fraction(core, extracted, cfg, m)
         end
         s.rock_T[k] += rock * T
-        s.bound[k] += rock * X
+        s.bound[k] += silicate * X
         s.solid[k] += V_solid
         s.total[k] += V_total
-        metal_m === nothing || (s.metal[k] += metal_m[m] * V_total)
+        s.metal[k] += v_metal
         s.T_max[k] = max(s.T_max[k], T)
         water = V_pore / VH₂Oᶠ
         s.pore[k] += water
@@ -532,7 +537,7 @@ function radial_profile(
             T_mean_K=_share(s.rock_T[k], s.rock[k]),
             T_max_K=isfinite(s.T_max[k]) ? s.T_max[k] : NaN,
             phi=_share(s.total[k] - s.solid[k], s.total[k]),
-            X_bound=_share(s.bound[k], s.rock[k]),
+            X_bound=_share(s.bound[k], s.silicate[k]),
             liquid=_share(s.liquid[k], s.pore[k]),
             boiling=_share(s.boiling[k], s.pore[k]),
             metal=_share(s.metal[k], s.total[k]),
@@ -571,9 +576,10 @@ function _rock_volatile_masses(
     H = C = vols === nothing && redox === nothing ? NaN : 0.0
     N = S = vols === nothing ? NaN : 0.0
     area = cfg.materials.rhosolidm[1] * marker_area(coords)
+    share = dry_solid_shares(markers, coords; cfg.geometry.spherical_flow)
     @inbounds for m in eachindex(core.tm)
         core.tm[m] < 3 || continue
-        mass = area * core.w3d_m[m] * _marker_silicate_fraction(metal, m)
+        mass = area * core.w3d_m[m] * _marker_silicate_fraction(metal, m) * share[m]
         if vols !== nothing
             H += mass * vols.XH2Om[m] * 0.01 * W_H_H2O
             C += mass * vols.XCm[m] * 1.0e-6
@@ -868,6 +874,11 @@ function advance_step_diagnostics!(
         cfg.metal_partition.active
     if (core_diag_active && state.markers.Xfe_bulk !== nothing) &&
         (need_telemetry || need_body || should_save_snapshot || cfg.hydrothermal.active)
+        solid_share_m = dry_solid_shares(state.markers, coords; cfg.geometry.spherical_flow)
+        (; spherical_metric, spherical_flow) = cfg.geometry
+        rock_share_m = rock_shares(
+            state.markers.core, coords; spherical_metric, spherical_flow
+        )
         core_budgets = compute_core_volatile_budgets(
             state.markers.xm,
             state.markers.ym,
@@ -879,6 +890,8 @@ function advance_step_diagnostics!(
             state.markers.Xfe_S_m,
             length(state.markers);
             coords=coords,
+            solid_share_m=solid_share_m,
+            rock_share_m=rock_share_m,
             w3d_m=state.markers.w3d_m,
             xcenter=state.accumulators.xcenter,
             ycenter=state.accumulators.ycenter,
@@ -953,6 +966,9 @@ function advance_step_diagnostics!(
                 state.markers.Xfe_N_m,
                 length(state.markers);
                 coords=coords,
+                solid_share_m=dry_solid_shares(
+                    state.markers, coords; cfg.geometry.spherical_flow
+                ),
                 w3d_m=state.markers.w3d_m,
                 cfg=cfg.phase_tracking,
                 xcenter=state.accumulators.xcenter,

@@ -446,6 +446,10 @@ The mathematical foundations, constitutive formulations, and numerical technique
   [https://doi.org/10.1126/sciadv.1602514](https://doi.org/10.1126/sciadv.1602514)  
   *Pseudo-Arrhenius serpentinization kinetics and coupled mud-convection modeling in carbonaceous chondrite parent bodies.*
 
+- **Fu, R. R., Young, E. D., Greenwood, R. C., & Elkins-Tanton, L. T. (2017)**. Silicate melting and volatile loss during differentiation in planetesimals. In L. T. Elkins-Tanton & B. P. Weiss (Eds.), *Planetesimals: Early Differentiation and Consequences for Planets* (pp. 115-135). Cambridge University Press.  
+  [https://doi.org/10.1017/9781316339794.006](https://doi.org/10.1017/9781316339794.006)  
+  *Review of fluid and melt loss from heated planetesimals: Darcy flow driven by compaction (Eq. 6.1) and venting of an outer hydrous zone above the rock pressure and strength.*
+
 - **Grimm, R. E., & McSween, H. Y. (1989)**. Water and the thermal evolution of carbonaceous chondrite parent bodies. *Icarus*, 82(2), 244-280.  
   [https://doi.org/10.1016/0019-1035(89)90038-9](https://doi.org/10.1016/0019-1035(89)90038-9)  
   *Thermal modeling of ice melting, exothermic aqueous alteration, and hydrothermal heat transport in carbonaceous planetesimals.*
@@ -453,6 +457,14 @@ The mathematical foundations, constitutive formulations, and numerical technique
 - **Kimura, J., Sato, R., Terada, K., & Sasaki, S. (2026)**. Growth and thermal evolution of icy planetesimals. *Earth, Planets and Space*, 78(1), 32.  
   [https://doi.org/10.1186/s40623-025-02348-w](https://doi.org/10.1186/s40623-025-02348-w)  
   *Coupled thermal evolution of icy planetesimals with anhydrous-olivine volume scaling of radiogenic heating (Eq. 22), pore-ice melting at 273 K, liquid-water-triggered serpentinization, and serpentine dehydration near 773 K.*
+
+- **Peng, B., & Valencia, D. (2026)**. Modeling carbon outgassing from chondritic planetesimals. *arXiv e-prints*, arXiv:2605.29914.  
+  [https://doi.org/10.48550/arXiv.2605.29914](https://doi.org/10.48550/arXiv.2605.29914)  
+  *Pressure-valve model of gas loss through fractures: the pore gas stays at the confinement pressure and the excess leaves to space (Eqs. 27 and 31 to 33).*
+
+- **Schorghofer, N., & Hsieh, H. H. (2018)**. Ice loss from the interior of small airless bodies according to an idealized model. *Journal of Geophysical Research: Planets*, 123(9), 2322-2335.  
+  [https://doi.org/10.1029/2018JE005568](https://doi.org/10.1029/2018JE005568)  
+  *Depth of the dry layer through which vapour leaves an icy body, which grows with the square root of time (Eq. 47).*
 
 - **Travis, B. J., & Schubert, G. (2005)**. Hydrothermal convection in carbonaceous chondrite parent bodies. *Earth and Planetary Science Letters*, 240(2), 234-250.  
   [https://doi.org/10.1016/j.epsl.2005.09.008](https://doi.org/10.1016/j.epsl.2005.09.008)  
@@ -691,6 +703,10 @@ The mathematical foundations, constitutive formulations, and numerical technique
 - **Buck, A. L. (1981)**. New equations for computing vapor pressure and enhancement factor. *Journal of Applied Meteorology*, 20(12), 1527-1532.  
   *Empirical liquid-water saturation vapor-pressure equation above 273.16 K (`ew1`, Eq. 4a: $6.1121 \exp[(18.678 - T_c / 234.5) T_c / (T_c + 257.14)]\text{ hPa}$); legacy AMS angle-bracket DOI omitted to preserve Markdown URL delimiters.*
 
+- **Murphy, D. M., & Koop, T. (2005)**. Review of the vapour pressures of ice and supercooled water for atmospheric applications. *Quarterly Journal of the Royal Meteorological Society*, 131(608), 1539-1565.  
+  [https://doi.org/10.1256/qj.04.94](https://doi.org/10.1256/qj.04.94)  
+  *Vapour pressure over ice between 110 K and 273.16 K (Eq. 7).*
+
 - **O'Neill, H. S. C. (1988)**. Systems Fe-O and Cu-O: Thermodynamic data for the equilibria Fe-"FeO", Fe-Fe3O4, "FeO"-Fe3O4, Fe-SiO2-Fe2SiO4, and Cu-Cu2O. *American Mineralogist*, 73(5-6), 470-486.  
   *Experimental 1-bar electrochemical calibration of the iron-wüstite oxygen fugacity buffer.*
 
@@ -730,6 +746,18 @@ The mathematical foundations, constitutive formulations, and numerical technique
   [https://doi.org/10.1051/0004-6361/201117177](https://doi.org/10.1051/0004-6361/201117177)  
   *Cold pressing law (the laboratory fit of Güttler et al. (2009)), grain contact geometry (after Kakar and Chaklader (1967)), contact stress, hot sintering rate (olivine creep data of Schwenn and Goetze (1978)), and porous conductivity fits.*
 
+- **Gail, H.-P., & Trieloff, M. (2018)**. Thermal evolution and sintering of chondritic planetesimals. IV. Temperature dependence of heat conductivity of asteroids and meteorites. *Astronomy & Astrophysics*, 615, A147.  
+  [https://doi.org/10.1051/0004-6361/201732456](https://doi.org/10.1051/0004-6361/201732456)  
+  *Conductivity of chondrites from the rule of Bruggeman for silicate, metal and pores, against measured stones.*
+
+- **Henke, S., Gail, H.-P., & Trieloff, M. (2016)**. Thermal evolution and sintering of chondritic planetesimals. III. Modelling the heat conductivity of porous chondrite material. *Astronomy & Astrophysics*, 589, A41.  
+  [https://doi.org/10.1051/0004-6361/201527687](https://doi.org/10.1051/0004-6361/201527687)  
+  *Numerical conductivity of random mixtures of minerals, metal and pores, the bounds of Hashin and Shtrikman, and the rule of Bruggeman that follows the numerical results.*
+
+- **Ho, C. Y., Ackerman, M. W., Wu, K. Y., Oh, S. G., & Havill, T. N. (1978)**. Thermal conductivity of ten selected binary alloy systems. *Journal of Physical and Chemical Reference Data*, 7(3), 959-1178.  
+  [https://doi.org/10.1063/1.555583](https://doi.org/10.1063/1.555583)  
+  *Tables of the conductivity of iron with nickel against temperature, the source of the curve in Gail and Trieloff (2018).*
+
 - **Kakar, A. K., & Chaklader, A. C. D. (1967)**. Deformation theory of hot-pressing. *Journal of Applied Physics*, 38(8), 3223-3230.  
   [https://doi.org/10.1063/1.1710093](https://doi.org/10.1063/1.1710093)  
   *Deformation theory of hot pressing; its contact geometry (a cap cut off each grain at each contact) is the basis of Eqs. 34 to 37 of Henke et al. (2012).*
@@ -741,6 +769,10 @@ The mathematical foundations, constitutive formulations, and numerical technique
 - **Schwenn, M. B., & Goetze, C. (1978)**. Creep of olivine during hot-pressing. *Tectonophysics*, 48(1), 41-60.  
   [https://doi.org/10.1016/0040-1951(78)90085-9](https://doi.org/10.1016/0040-1951(78)90085-9)  
   *Hot pressing experiments on olivine; the creep constants of the sintering rate in Henke et al. (2012).*
+
+- **Yomogida, K., & Matsui, T. (1983)**. Physical properties of ordinary chondrites. *Journal of Geophysical Research: Solid Earth*, 88(B11), 9513-9533.  
+  [https://doi.org/10.1029/JB088iB11p09513](https://doi.org/10.1029/JB088iB11p09513)  
+  *Measured porosity and conductivity of H and L chondrites, and the conductivity of the rock without pores from its minerals.*
 
 ---
 

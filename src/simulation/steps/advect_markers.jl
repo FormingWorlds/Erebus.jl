@@ -79,6 +79,7 @@ function accumulate_marker_water_rock_flux!(
     inv_dx = inv(coords.dx)
     inv_dy = inv(coords.dy)
     n_mat = length(rhosolidm)
+    Xfe_bulk = marker_metal_share(markers)
 
     @inbounds for m in eachindex(xm)
         tm_m = tm[m]
@@ -93,6 +94,11 @@ function accumulate_marker_water_rock_flux!(
         (isfinite(x_m) && isfinite(y_m)) || continue
         rho_s = rhosolidm[tm_m]
         rho_s > 0.0 || continue
+        if Xfe_bulk !== nothing
+            # The water meets the silicate, not the metal
+            rho_s *= 1.0 - present_metal_share(Xfe_bulk[m], markers.core.XWsolidm[m])
+            rho_s > 0.0 || continue
+        end
         rho_f = compute_rhofluid(
             T_m,
             rhofluidm[tm_m],

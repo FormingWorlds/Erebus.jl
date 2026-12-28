@@ -390,15 +390,16 @@ A step can reuse the cached Stokes-Darcy flow solution only when all ten physica
 6. **Subsolidus and immobile phases:** all rock nodes lie below the solid-phase softening threshold, melt fraction is zero everywhere, and segregation drift has ceased.
 7. **Small viscoelastic stress increment:** single-step elastic shear stress buildup stays below $25\;\text{kPa}$.
 8. **Tiny cumulative displacement:** cumulative solid displacement across the skip window and single-step fluid seepage remain below 0.05 grid cells.
-9. **Small thermodynamic and rheological drift:** since the reference solve, rock temperature has shifted by at most 5 K, porosity by at most 5 %, and viscosity by at most 10 %.
+9. **Small thermodynamic and rheological drift:** since the reference solve, rock temperature has shifted by at most 5 K, the logarithm of the porosity by at most 0.05, and the logarithm of the viscosity by at most 0.1.
+   With surface vents the melted fraction of the pore water also counts, in every cell within 1 grid spacing below the surface: its logarithm has changed by at most 0.1, and no such cell has started to melt or has frozen through.
 10. **Verified low velocity drift:** the previous step needed no thermal `DTmax` cut, and whenever the next full solve reveals velocity drift above $2\times 10^{-3}$ cells per step, skipping pauses for a mandatory two-step cooldown.
 
 !!! details "Configuration keys and checkpoint state (solver.stokes_skip_active)"
     Enable via `solver.stokes_skip_active = true` (default `false`; [High-Resolution Cluster Runs](../howto/high_resolution_cluster_runs.md)).
-    Thresholds in `_can_skip_stokes_darcy` (`ws.stokes_skip`) are `stokes_skip_max_interval = 10`, `stokes_skip_max_dphi_rxn = 1e-4`, `stokes_skip_max_v_seg = 1e-12 m/s`, `stokes_skip_max_ve_stress_Pa = 2.5e4 Pa`, `stokes_skip_max_disp_cells = 5e-2`, `stokes_skip_max_dT_K = 5.0 K`, `stokes_skip_max_dlog_phi = 0.05`, `stokes_skip_max_dlog_eta = 0.10`, and `stokes_skip_max_vel_err_cells = 2e-3` (`output.savematstep` triggers full solves; `ws.stokes_skip` resets on restart while `state.accumulators.stokes_skips_total` persists).
+    Thresholds in `_can_skip_stokes_darcy` (`ws.stokes_skip`) are `stokes_skip_max_interval = 10`, `stokes_skip_max_dphi_rxn = 1e-4`, `stokes_skip_max_v_seg = 1e-12 m/s`, `stokes_skip_max_ve_stress_Pa = 2.5e4 Pa`, `stokes_skip_max_disp_cells = 5e-2`, `stokes_skip_max_dT_K = 5.0 K`, `stokes_skip_max_dlog_phi = 0.05`, `stokes_skip_max_dlog_eta = 0.10`, and `stokes_skip_max_vel_err_cells = 2e-3` (`stokes_skip_max_dlog_eta` also limits the melted fraction of the surface cells, in `_solved_vent_rate_holds`; `output.savematstep` triggers full solves; `ws.stokes_skip` resets on restart while `state.accumulators.stokes_skips_total` persists).
 
 **Known limits.**
 - Skipped steps hold small cooling buoyancy changes fixed until the next full solve and bound state drift rather than cumulative trajectory error.
 - Trajectories depend on checkpoint cadence because checkpoint steps always run a full solve and restarts reset the cached reference state.
 
-**Where this is checked.** `test/test_highres_stokes_skip.jl`.
+**Where this is checked.** `test/test_highres_stokes_skip.jl`, and `test/test_rock_and_ice_volume.jl` for the melted fraction of the surface cells.

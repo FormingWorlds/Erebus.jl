@@ -200,6 +200,7 @@ Water of the rock markers in each saved output of `dir`, in the order of the ste
 
 A marker keeps its amount of silicate. It comes from the output (`n_rock_m`) where the output
 holds it, else from the first output; a marker that joins later then counts with 0.
+The pores of rock with metal lie between silicate and metal (`v_metal_m`).
 
 # Arguments
 - `dir`: Directory of the outputs.
@@ -237,7 +238,12 @@ function water_budget_of_outputs(
         end
         n = haskey(s, "n_rock_m") ? s["n_rock_m"] : n_start
         moles(m) = m <= length(n) ? n[m] : 0.0
-        water(m) = M_WATER * moles(m) * water_ratio(X[m], phi[m])
+        metal = get(s, "v_metal_m", nothing)
+        beside_metal(m) = metal === nothing ? 0.0 : phi[m] / (1.0 - phi[m]) * metal[m]
+        function water(m)
+            return M_WATER *
+                   (moles(m) * water_ratio(X[m], phi[m]) + beside_metal(m) / V_WATER)
+        end
         # The ring length is twice the distance to the centre
         inner = filter(m -> ring[m] < 2.0 * r_inner, rock)
         return (;

@@ -886,7 +886,7 @@ end
     save_state(output_dir::AbstractString, state::SimulationState, coords::GridCoordinates, cfg::SimulationConfig)
 
 Serialize simulation state, grid coordinates, and configuration to a JLD2 checkpoint archive.
-Emits checkpoint schema version 2, including `dt_reduced_by_maxDT` and `dt_post_step`.
+Emits checkpoint schema version 3, including `dt_reduced_by_maxDT` and `dt_post_step`.
 """
 function save_state(
     output_dir::AbstractString,
@@ -924,7 +924,7 @@ function save_state(
     acc = state.accumulators
 
     jldopen(filepath, "w") do f
-        f["schema_version"] = 2
+        f["schema_version"] = 3
         f["cfg"] = cfg
         f["coords"] = coords
         f["timestep"] = state.timestep
@@ -1020,8 +1020,9 @@ Restore optional marker groups from checkpoint data and validate array lengths.
 - `MarkerArrays`: Restored marker arrays with validated array lengths.
 
 # Raises
-- `CheckpointError`: If any marker vector length does not match `marknum`, or if
-  `porosity.model = :henke2012` and an array of `PorosityGroup` is missing.
+- `CheckpointError`: If any marker vector length does not match `marknum`, if the markers hold
+  metal but no share of it (`Xfe_bulk`), or if `porosity.model = :henke2012` and an array of
+  `PorosityGroup` is missing.
 """
 function restore_checkpoint_markers(data, core::CoreGroup, effective_cfg::SimulationConfig)
     group_pairs = Pair{Symbol,Any}[]
@@ -1046,6 +1047,11 @@ function restore_checkpoint_markers(data, core::CoreGroup, effective_cfg::Simula
             if v !== nothing
                 push!(metal_vals, v)
             elseif k === :Xfe_bulk
+                any(>(0.0), core.v_metal_m) && throw(
+                    CheckpointError(
+                        "Checkpoint holds the metal volume of its markers but not their metal share 'Xfe_bulk'",
+                    ),
+                )
                 bulk_init = zeros(Float64, marknum)
                 for m in 1:marknum
                     if core.tm[m] < 3
@@ -1351,7 +1357,9 @@ end
     _restore_core_markers(path, data, cfg) -> CoreGroup
 
 Read the core marker arrays of a checkpoint. A file without `n_rock_m` gives 0 for each amount
-of rock, which `fill_rock_amounts!` replaces by the amount at the present porosity.
+of rock, which `fill_rock_amounts!` replaces by the amount at the present porosity. A file of
+schema version 2 has no `v_metal_m`: rock without metal gets 0, and rock with metal is an error,
+because such a file counts the metal as a part of the silicate.
 
 # Arguments
 - `path`: checkpoint file path, used in the error message
@@ -1362,19 +1370,89 @@ of rock, which `fill_rock_amounts!` replaces by the amount at the present porosi
 - `CoreGroup`
 
 # Throws
-- `CheckpointError`: if another core array is missing
+- `CheckpointError`: if another core array is missing, or if a file of schema version 2 holds
+  rock with metal
 """
 function _restore_core_markers(path, data, cfg::SimulationConfig)
     arrays = map(fieldnames(CoreGroup)) do fn
         name = string(fn)
         haskey(data, name) && return data[name]
         fn === :s33m && return _missing_s33_array(path, name, data["xm"], cfg)
-        fn === :n_rock_m && return zeros(length(data["xm"]))
+        fn === :n_rock_m &&
+            get(data, "schema_version", 0) < 3 &&
+            return zeros(length(data["xm"]))
+        fn === :v_metal_m &&
+            get(data, "schema_version", 0) < 3 &&
+            return _missing_metal_volume(path, data)
         return throw(
             CheckpointError("Missing required core marker array in checkpoint: '$name'")
         )
     end
     return CoreGroup(arrays...)
+end
+
+"""
+Give rock without metal the metal share of a forced restart that switches metal on.
+
+$(SIGNATURES)
+
+Each marker keeps the volume of its solid, its porosity and its hydrated fraction. The metal takes
+the place of a part of the silicate with its bound water, so the water sums start again.
+
+# Arguments
+- `core`: core marker arrays of the file; `n_rock_m` and `v_metal_m` change in place
+- `accumulators`: sums of the run; `water_budget` changes in place
+- `Xfe_bulk`: new volume of metal over the volume of metal and dry silicate [-]
+
+# Returns
+- `nothing`
+
+# Throws
+- `DomainError`: if a metal share is not in [0, 1]
+"""
+function _add_metal_to_rock!(
+    core::CoreGroup, accumulators::SimulationAccumulators, Xfe_bulk::AbstractVector{Float64}
+)::Nothing
+    @inbounds for m in eachindex(core.tm)
+        core.tm[m] < 3 || continue
+        a_metal = metal_molar_volume(Xfe_bulk[m])
+        X = core.XWsolidm[m]
+        solid = solid_rock_volume(core.n_rock_m[m], X, core.v_metal_m[m])
+        n = solid / solid_rock_volume(1.0, X, a_metal)
+        core.n_rock_m[m], core.v_metal_m[m] = n, n * a_metal
+    end
+    accumulators.water_budget = zero_water_budget()
+    return nothing
+end
+
+"""
+Metal volumes of a checkpoint of schema version 2, which does not hold them: 0 for each marker.
+
+$(SIGNATURES)
+
+# Arguments
+- `path`: checkpoint file path, used in the error message
+- `data`: checkpoint dictionary
+
+# Returns
+- `Vector{Float64}`: zeros, 1 for each marker
+
+# Throws
+- `CheckpointError`: if a rock marker of the file holds metal
+"""
+function _missing_metal_volume(path, data)::Vector{Float64}
+    Xfe_bulk = get(data, "Xfe_bulk", nothing)
+    if Xfe_bulk !== nothing &&
+        any(m -> data["tm"][m] < 3 && Xfe_bulk[m] > 0.0, eachindex(Xfe_bulk))
+        throw(
+            CheckpointError(
+                "The checkpoint '$path' has schema version $(data["schema_version"]) and holds " *
+                "rock with metal. This version of Erebus keeps the metal volume of each marker " *
+                "(schema version 3), which the file does not have. Start the run again.",
+            ),
+        )
+    end
+    return zeros(length(data["xm"]))
 end
 
 """
@@ -1552,15 +1630,16 @@ end
 """
     load_simulation_state(path::AbstractString; force_restart_config::Bool=false, current_cfg::Union{Nothing,SimulationConfig}=nothing)
 
-Load simulation state, coordinates, and saved configuration from a schema version 2 checkpoint archive.
+Load simulation state, coordinates, and saved configuration from a checkpoint archive of
+schema version 2 or 3.
 Returns `(state::SimulationState, coords::GridCoordinates, cfg_saved::SimulationConfig)`.
 
 `force_restart_config = true` allows a restart configuration that differs from the
 saved one, except in `grid.*`, `geometry.*` and `porosity.model`.
 
 # Throws
-- `CheckpointError` on missing file, `schema_version < 2`, missing keys, or configuration
-  mismatch; a different `grid.*`, `geometry.*` or `porosity.model` also with
+- `CheckpointError` on missing file, `schema_version < 2`, rock with metal in a file of version 2,
+  missing keys, or configuration mismatch; a different `grid.*`, `geometry.*` or `porosity.model` also with
   `force_restart_config = true`.
 - `ArgumentError` if the `[porosity]` section of the effective configuration is invalid.
 """
@@ -1719,6 +1798,10 @@ function load_simulation_state(
         xcenter=accumulators.xcenter,
         ycenter=accumulators.ycenter,
     )
+    x_metal = marker_metal_share(markers)
+    if x_metal !== nothing && !haskey(data, "Xfe_bulk") && any(>(0.0), x_metal)
+        _add_metal_to_rock!(core, accumulators, x_metal)
+    end
 
     atm = _restore_atmosphere_state(data)
 

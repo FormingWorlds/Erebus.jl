@@ -639,7 +639,7 @@ end
         KX, KY, tk, coords, rplanet, xcenter, ycenter, T_amb;
         emissivity=0.9, sigma_sb=5.670374419e-8, k_rock=nothing,
         marker_property_mode=1, phi=0.0, kfluid=50.0, tau_LW=0.0,
-        phi_dry_surface=nothing, phi_fe=0.0, k_metal=40.0
+        phi_dry_surface=nothing, phi_fe=0.0, k_metal=30.0
     )
 
 Apply linearized Stefan-Boltzmann radiative cooling at planetesimal-sticky air
@@ -652,8 +652,8 @@ Modifies interface conductivities in KX and KY using harmonic series resistance:
 
 where `h_rad = compute_effective_radiation_htc(T_surf, T_amb, tau_LW; emissivity, sigma_sb)`,
 and `k_bulk` is local rock thermal conductivity: evaluated dynamically from
-`compute_ksolidm(T_surf, marker_property_mode)` (blended with `k_metal` at `phi_fe > 0`
-before `k_porous(..., phi_dry_surface)`) when `k_rock === nothing`, or given by constant
+`compute_ksolidm(T_surf, marker_property_mode)`, mixed with `k_metal` at the share `phi_fe`
+([`metal_blended_conductivity`](@ref)) and then with the pores, when `k_rock === nothing`, or given by constant
 scalar `k_rock` when specified.
 
 # Arguments
@@ -675,8 +675,8 @@ scalar `k_rock` when specified.
 - `tau_LW`: Infrared optical depth of atmosphere for greenhouse blanketing (default: 0.0)
 - `phi_dry_surface`: Dry porosity of the surface rock for `porosity.model = :henke2012`;
   `k_bulk = k_porous(k_grain, phi_dry_surface)` (default: `nothing`, not used)
-- `phi_fe`: Surface metallic volume fraction in compact grain [-] (default: 0.0)
-- `k_metal`: Metallic thermal conductivity [W/(m K)] (default: 40.0)
+- `phi_fe`: Share of metal in the solid of the surface rock [-] (default: 0.0)
+- `k_metal`: Metallic thermal conductivity [W/(m K)] (default: 30.0)
 
 # Returns
 - `nothing`
@@ -703,7 +703,7 @@ function apply_radiative_surface_boundary!(
     tau_LW::Real=0.0,
     phi_dry_surface::Union{Nothing,Real}=nothing,
     phi_fe::Real=0.0,
-    k_metal::Real=40.0,
+    k_metal::Real=30.0,
 )
     (isfinite(phi_fe) && 0.0 <= phi_fe <= 1.0) || throw(
         DomainError(
@@ -722,7 +722,6 @@ function apply_radiative_surface_boundary!(
     dx = coords.dx
     dy = coords.dy
     rplanet2 = rplanet^2
-    blend_fe(k) = phi_fe > 0.0 ? metal_blended_conductivity(k, k_metal, phi_fe) : k
     function face_k(T_surf, dl)
         h_rad = if T_surf > 0.0 && T_amb > 0.0 && isfinite(T_surf) && isfinite(T_amb)
             compute_effective_radiation_htc(
@@ -736,10 +735,15 @@ function apply_radiative_surface_boundary!(
             Float64(k_rock)
         else
             k_sil = compute_ksolidm(T_surf, marker_property_mode)
-            if phi_dry_surface !== nothing
-                k_porous(blend_fe(k_sil), phi_dry_surface)
+            k_solid = if phi_fe > 0.0
+                metal_blended_conductivity(k_sil, k_metal, phi_fe)
             else
-                blend_fe(phi > 0.0 ? ktotal(k_sil, Float64(kfluid), Float64(phi)) : k_sil)
+                k_sil
+            end
+            if phi_dry_surface !== nothing
+                k_porous(k_solid, phi_dry_surface)
+            else
+                phi > 0.0 ? ktotal(k_solid, Float64(kfluid), Float64(phi)) : k_solid
             end
         end
         return (2.0 * k_bulk * k_rad) / (2.0 * k_bulk + k_rad)
@@ -861,8 +865,8 @@ $(SIGNATURES)
 
 # Arguments
 - `PHI`: porosity at the P nodes [-]
-- `vent_pores`: pore volume above `phimin` that the rock in the cell holds, per cell volume [-],
-  or `nothing`
+- `vent_pores`: liquid pore volume above `phimin` that the rock in the cell holds, per cell
+  volume [-], or `nothing`
 - `phimin`: smallest porosity [-]
 - `i`, `j`: P node
 
@@ -883,7 +887,7 @@ end
         kappa_frac=1.0e3, gamma_frac=1.0, k_frac_max=1.0e-9, ramp_width=0.0,
         pr=nothing, pf=nothing, TEN=nothing, PHI=nothing, phimin=1.0e-4, dt=1.0e10,
         eta_fluid_surf=1.0e-3, L_sub=2.83e6, Kcont=1.0e20, S_vent_out=nothing,
-        spherical_flow=false, pf_solved=nothing
+        spherical_flow=false, pf_solved=nothing, vent_pores=nothing, vent_liquid=nothing
     )
 
 Apply permeable venting sink boundary condition at rock-air interface faces (`r = rplanet`).
@@ -899,7 +903,9 @@ When overpressure breaches the lid (`Peff <= -sigma_t` and `hydrofracture === tr
 `mode === :hydrofracture_gated`), enhanced hydrofracture permeability opens.
 Only outward venting is permitted (`pf > P_vent`), and venting is fluid-limited: a cell gives at
 most the pore volume above `phimin` in a step, and at most `vent_pores` where it is given, the
-part of the cell volume [-] that the pores of its rock hold above `phimin`.
+part of the cell volume [-] that the pores of its rock hold above `phimin` as liquid water.
+Only liquid water flows out: the conductance of each face, also of a breached one, is multiplied
+by `vent_liquid`, the melted fraction of the pore water of the cell [-], where it is given.
 With `spherical_flow = true` the conductance of each face is multiplied by the face multiplier
 `mF` of the rock cell (`flow_metric_face_weights`), as the other faces of its continuity row;
 it throws an `ArgumentError` for a non-finite `xcenter` or `ycenter`.
@@ -945,6 +951,7 @@ function apply_venting_surface_boundary!(
     spherical_flow::Bool=false,
     pf_solved::Union{AbstractMatrix{Float64},Nothing}=nothing,
     vent_pores::Union{AbstractMatrix{Float64},Nothing}=nothing,
+    vent_liquid::Union{AbstractMatrix{Float64},Nothing}=nothing,
 )
     spherical_flow &&
         !(isfinite(xcenter) && isfinite(ycenter)) &&
@@ -1055,6 +1062,7 @@ function apply_venting_surface_boundary!(
                     )
 
                     C_face = (k_face / (eta_f * dx^2)) * c_factor
+                    vent_liquid === nothing || (C_face *= vent_liquid[i_rock, j_rock])
                     C_face *= _venting_face_weight(
                         spherical_flow,
                         i_rock,
@@ -1154,6 +1162,7 @@ function apply_venting_surface_boundary!(
                     )
 
                     C_face = (k_face / (eta_f * dy^2)) * c_factor
+                    vent_liquid === nothing || (C_face *= vent_liquid[i_rock, j_rock])
                     C_face *= _venting_face_weight(
                         spherical_flow,
                         i_rock,

@@ -22,7 +22,7 @@ $(SIGNATURES)
 - `nothing`
 
 # Throws
-- `DomainError`: If `has_dry == true` and an active `Xfe_bulk[m]` is non-finite or outside `[0, 1]`.
+- `DomainError`: If the `Xfe_bulk[m]` of a rock marker is non-finite or outside `[0, 1]`.
 """
 function _populate_marker_radiogenic_heating!(
     hrtotalm::AbstractVector{Float64},
@@ -42,25 +42,21 @@ function _populate_marker_radiogenic_heating!(
     @inbounds for m in eachindex(tm)
         t_m = tm[m]
         if t_m < 3
-            if Xfe_bulk !== nothing
-                if has_dry
-                    (isfinite(Xfe_bulk[m]) && 0.0 <= Xfe_bulk[m] <= 1.0) || throw(
-                        DomainError(
-                            Xfe_bulk[m],
-                            "Marker bulk metal fraction Xfe_bulk must be finite and in [0, 1]",
-                        ),
-                    )
-                end
-                phi_fe = clamp(Xfe_bulk[m], 0.0, 1.0)
-            else
-                phi_fe = chondritic_phi_fe(rhosolidm[t_m], rho_metal)
-            end
-            f_D = if reaction_active && !has_dry
+            # In a run with metal hydrated silicate counts its volume also without reactions
+            hydrated = reaction_active || Xfe_bulk !== nothing
+            f_D = if hydrated && !has_dry
                 anhydrous_silicate_volume_fraction(clamp(XWsolidm0[m], 0.0, 1.0))
             else
                 1.0
             end
-            hr_solid_rock = ((1.0 - phi_fe) * hrsolidm[t_m] + phi_fe * hrmetalm[t_m]) * f_D
+            hr_solid_rock = if Xfe_bulk !== nothing
+                # Water grows the silicate and dilutes its 26Al, and not the 60Fe of the metal
+                share = present_metal_share(Xfe_bulk[m], XWsolidm0[m])
+                (1.0 - share) * (hrsolidm[t_m] * f_D) + share * hrmetalm[t_m]
+            else
+                phi_fe = chondritic_phi_fe(rhosolidm[t_m], rho_metal)
+                ((1.0 - phi_fe) * hrsolidm[t_m] + phi_fe * hrmetalm[t_m]) * f_D
+            end
             hrtotalm[m] = if has_dry
                 (1.0 - phi_dry[m]) * hr_solid_rock
             else
@@ -147,7 +143,7 @@ function radiogenic_heating!(
 end
 
 """
-Snapshot pre-pyrolysis marker porosity and bulk iron fraction for mid-step radiogenic heating refresh.
+Snapshot pre-pyrolysis marker porosity, bulk iron fraction and hydrated fraction for mid-step radiogenic heating refresh.
 
 $(SIGNATURES)
 
@@ -163,7 +159,8 @@ cfg : SimulationConfig
 Returns
 -------
 Nothing
-    Copies `state.markers.core.phim` into `ws.phim_hr_step_start` and `Xfe_bulk` into `ws.Xfe_bulk_hr_step_start`.
+    Copies `state.markers.core.phim` into `ws.phim_hr_step_start` and, with metal,
+    `Xfe_bulk` into `ws.Xfe_bulk_hr_step_start` and `XWsolidm0` into `ws.XWsolidm0_hr_step_start`.
 """
 function snapshot_radiogenic_step_start!(
     ws::SimulationWorkspaces, state::SimulationState, cfg::SimulationConfig
@@ -174,6 +171,7 @@ function snapshot_radiogenic_step_start!(
         _sync_step_start_vec!(
             ws.Xfe_bulk_hr_step_start, state.markers.groups.metal.Xfe_bulk
         )
+        _sync_step_start_vec!(ws.XWsolidm0_hr_step_start, state.markers.core.XWsolidm0)
     end
     ws.hr_step_start_timestep = state.timestep
     return nothing

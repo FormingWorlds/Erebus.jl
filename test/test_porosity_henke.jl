@@ -3685,16 +3685,19 @@ end
             Xfem=xfem,
             hrmetalm=hrm,
             ksolidm_val=ks,
-            k_metal_val=40.0,
+            k_metal_val=30.0,
             rho_metal_solid_val=5700.0,
             rhocp_metal_val=4.0e6,
             phi_dry=[0.50],
         )
-        # Direct checks on registered compact grain density (3780) and conductivity (10.4)
+        # Direct checks on registered compact grain density (3780) and conductivity (5.0359)
         @test isapprox(
             Erebus.metal_blended_density(3300.0, 5700.0, 0.20), 3780.0; rtol=1e-12
         )
-        @test isapprox(Erebus.metal_blended_conductivity(3.0, 40.0, 0.20), 10.4; rtol=1e-12)
+        k_grain = 5.035878613317011
+        @test isapprox(
+            Erebus.metal_blended_conductivity(3.0, 30.0, 0.20), k_grain; rtol=1e-12
+        )
         @test isapprox(rho[1], 1890.0; rtol=1e-12)
         err_rho_unscaled = abs(rho[1] - 2460.0)
         thr_rho = 500.0
@@ -3702,10 +3705,11 @@ end
         @test 1500.0 < rho[1] < 2100.0
         @test isapprox(rhocp[1], 1.72e6; rtol=1e-12)
         @test !isapprox(rhocp[1], 2.12e6; rtol=0.05)
-        k_expected_por = Erebus.k_porous(10.4, 0.50)
+        k_expected_por = Erebus.k_porous(k_grain, 0.50)
         @test isapprox(k[1], k_expected_por; rtol=1e-12)
-        @test isapprox(k[1], 0.15689065678005; rtol=1e-11)
-        @test 0.10 < k[1] < 0.50
+        @test isapprox(k[1], 0.0760; atol=5e-5)
+        @test isapprox(k[1], 0.07596945222191473; rtol=1e-11)
+        @test 0.05 < k[1] < 0.50
         @test iszero(xfem[1])
         @test isapprox(hr[1], 1.2e-6; rtol=1e-12)
 
@@ -3721,7 +3725,7 @@ end
         )
         k_sil_m1 = Erebus.compute_ksolidm(300.0, 1)
         @test isapprox(
-            k_m1[1], Erebus.k_porous(0.8 * k_sil_m1 + 0.2 * 40.0, 0.50); rtol=1e-12
+            k_m1[1], Erebus.k_porous(Erebus.ktotal(k_sil_m1, 40.0, 0.2), 0.50); rtol=1e-12
         )
         _, _, _, _, k_flr, _, _ = _props(
             [2],
@@ -3741,7 +3745,7 @@ end
             Xfe_bulk=[0.20],
             hrmetalm=hrm,
             ksolidm_val=ks,
-            k_metal_val=40.0,
+            k_metal_val=30.0,
             metal_density_mode_val=:constant,
             rho_metal_val=5450.0,
             rho_metal_solid_val=5700.0,
@@ -3767,12 +3771,7 @@ end
             # Hand-pinned grain values at F_fe = 0.50: rho_met = 5575, rho_grain = 3755, rhocp_met_app = 34.78e6
             @test isapprox(rho_e[1], scale_fac * 3755.0; rtol=1e-12)
             @test isapprox(rhocp_e[1], scale_fac * 9.596e6; rtol=1e-12)
-            @test isapprox(
-                k_e[1],
-                0.8 * Erebus.k_porous(3.0, phi_d_val) +
-                0.2 * Erebus.k_porous(40.0, phi_d_val);
-                rtol=1e-12,
-            )
+            @test isapprox(k_e[1], Erebus.k_porous(k_grain, phi_d_val); rtol=1e-12)
             @test isapprox(hr_e[1], scale_fac * 1.6e-6; rtol=1e-12)
             # Boundary at PHI_DRY_METAL_MOBILE (1e-3): >= 1e-3 keeps Xfem = 0; < 1e-3 gets 0.10
             @test isapprox(xfem_e[1], xfem_exp; atol=1e-14)
@@ -3811,9 +3810,9 @@ end
         k_turb_sil = 3.0 * (1.0e12 / 100.0)^(1.0 / 3.0)
         for (phi_fe_val, k_exp) in (
             (0.0, k_turb_sil),
-            (0.20, 0.80 * k_turb_sil + 0.20 * 40.0),
-            (0.65, 0.35 * k_turb_sil + 0.65 * 40.0),
-            (1.0, 40.0),
+            (0.20, k_turb_sil * Erebus.ktotal(3.0, 40.0, 0.20) / 3.0),
+            (0.65, k_turb_sil * Erebus.ktotal(3.0, 40.0, 0.65) / 3.0),
+            (1.0, k_turb_sil * 40.0 / 3.0),
         )
             _, _, _, _, k_m, _, _ = _props(
                 [1],
@@ -3829,8 +3828,8 @@ end
                 phi_dry=[0.0],
             )
             @test isapprox(k_m[1], k_exp; rtol=1e-12)
-            # Silicate melt Nusselt factor does not multiply k_metal
-            @test 30.0 < k_m[1] < 7000.0
+            # The melt flow multiplies the conductivity of the rock with its metal
+            @test 6000.0 < k_m[1] < 90_000.0
         end
 
         # Exact bitwise agreement across all 7 arrays between Xfe_bulk = [0.0] and nothing at k_cutoff, plus phi_fe > 0 at k_cutoff
@@ -3877,9 +3876,7 @@ end
             eta_fluid_silicate_val=1.0,
             phi_dry=[0.10],
         )
-        @test isapprox(
-            k_cut_fe[1], 0.80 * 1.0e6 + 0.20 * Erebus.k_porous(40.0, 0.10); rtol=1e-12
-        )
+        @test isapprox(k_cut_fe[1], 1.0e6; rtol=1e-12)
 
         # Inactive metal / normative zero-metal branches reset Xfem and normative minerals cleanly
         xfem_off = [0.5]
@@ -3955,7 +3952,8 @@ end
             phi_dry=[0.40],
         )
         @test isapprox(hr_d[1], 0.60 * (0.75 * 2.0e-6 + 0.25 * 4.0e-6); rtol=1e-13)
-        @test isapprox(r_d[1], 3300.0 * 0.60; rtol=1e-13)
+        # The metal weighs also in a body without core formation
+        @test isapprox(r_d[1], 0.60 * (0.75 * 3300.0 + 0.25 * 5700.0); rtol=1e-13)
 
         # Coupled coreformation + hr_fe: radiogenic_heating! matches compute_marker_properties!(compute_hr=true) and hand value
         cfg_fe_cf = _hk_cfg(
@@ -4161,11 +4159,11 @@ end
             st_cp.grids.pr[ic, ic], P_cp[1] + cfg_cp.geometry.psurface; rtol=0.05
         )
 
-        # With hr_fe = true and coreformation off, profile stays pure silicate (3300 kg/m^3)
+        # With hr_fe = true the rock holds its metal also without core formation (3780 kg/m^3)
         cfg_hronly = _hk_cfg("porosity.phi_init" => 0.0, "thermodynamics.hr_fe" => true)
         _, P_hr = Erebus.dry_hydrostatic_profile(cfg_hronly)
-        P_sil = (2.0 / 3.0) * pi * Erebus.G_GRAV * 3300.0^2 * cfg_hronly.geometry.rplanet^2
-        @test isapprox(P_hr[1], P_sil; rtol=1e-6)
+        P_rock = (2.0 / 3.0) * pi * Erebus.G_GRAV * 3780.0^2 * cfg_hronly.geometry.rplanet^2
+        @test isapprox(P_hr[1], P_rock; rtol=1e-6)
 
         # Radiative surface boundary blends metal conductivity on both KX and KY faces (percolation and settling)
         cfg_rad0 = _hk_cfg(
@@ -4201,7 +4199,7 @@ end
             fill!(st_rad.grids.KX, 99.0)
             fill!(st_rad.grids.KY, 99.0)
             Erebus.apply_surface_radiation!(st_rad, c_rad_i, cfg_rad)
-            k_bulk_por = Erebus.k_porous(0.80 * k_sil_300 + 0.20 * 40.0, 0.75)
+            k_bulk_por = Erebus.k_porous(Erebus.ktotal(k_sil_300, 40.0, 0.20), 0.75)
             kx_faces = filter(!=(99.0), vec(st_rad.grids.KX))
             ky_faces = filter(!=(99.0), vec(st_rad.grids.KY))
             @test !isempty(kx_faces) && !isempty(ky_faces)
@@ -4213,7 +4211,7 @@ end
             )
         end
 
-        # porosity.model = :none with coreformation + surface_radiation stays bitwise unchanged
+        # porosity.model = :none: the wet rock of the surface conducts with its metal
         cfg_none_cf = Erebus.SimulationConfig(;
             grid=cfg_rad0.grid,
             geometry=cfg_rad0.geometry,
@@ -4241,14 +4239,24 @@ end
         fill!(st_n0.grids.KY, 99.0)
         Erebus.apply_surface_radiation!(st_ncf, c_ncf, cfg_none_cf)
         Erebus.apply_surface_radiation!(st_n0, c_n0, cfg_none_nocf)
-        @test reinterpret(UInt64, vec(st_ncf.grids.KX)) ==
-            reinterpret(UInt64, vec(st_n0.grids.KX))
-        @test reinterpret(UInt64, vec(st_ncf.grids.KY)) ==
-            reinterpret(UInt64, vec(st_n0.grids.KY))
+        share = Erebus.present_metal_share(0.20, cfg_none_cf.materials.XWsolidm_init[2])
+        for (st_w, c_w, cfg_w, k_solid) in (
+            (st_ncf, c_ncf, cfg_none_cf, Erebus.ktotal(k_sil_300, 40.0, share)),
+            (st_n0, c_n0, cfg_none_nocf, k_sil_300),
+        )
+            k_wet = Erebus.ktotal(
+                k_solid, cfg_w.materials.kfluidm[2], cfg_w.thermodynamics.phim0
+            )
+            for (K, d) in ((st_w.grids.KX, c_w.dx), (st_w.grids.KY, c_w.dy))
+                faces = filter(!=(99.0), vec(K))
+                @test length(faces) > 4
+                @test all(v -> isapprox(v, face_k(k_wet, d); rtol=1e-12), faces)
+            end
+        end
 
         # Direct apply_radiative_surface_boundary! with phi_fe > 0 on wet (phi > 0) and compact (phi = 0) faces
-        for (phi_w, k_base_w) in
-            ((0.20, Erebus.ktotal(k_sil_300, 50.0, 0.20)), (0.0, k_sil_300))
+        k_dry = Erebus.ktotal(k_sil_300, 40.0, 0.20)
+        for (phi_w, k_bl) in ((0.20, Erebus.ktotal(k_dry, 50.0, 0.20)), (0.0, k_dry))
             kx_w = fill(99.0, c_rad.Ny1, c_rad.Nx1)
             ky_w = fill(99.0, c_rad.Ny1, c_rad.Nx1)
             Erebus.apply_radiative_surface_boundary!(
@@ -4268,7 +4276,6 @@ end
                 phi_fe=0.20,
                 k_metal=40.0,
             )
-            k_bl = 0.80 * k_base_w + 0.20 * 40.0
             @test all(
                 v -> isapprox(v, face_k(k_bl, c_rad.dx); rtol=1e-12),
                 filter(!=(99.0), vec(kx_w)),
@@ -4581,15 +4588,11 @@ end
             cfg_4 = Erebus.override_config(cfg_4, Dict{String,Any}("time.n_steps" => 6))
             st_init, c_init, _ = _hk_state(cfg_4)
             rock0 = findall(<(3), st_init.markers.tm)
-            inv0 = sum(
-                st_init.markers.w3d_m[m] * st_init.markers.Xfe_bulk[m] for m in rock0
-            )
+            inv0 = sum(st_init.markers.v_metal_m[rock0])
 
             st_end = Erebus.simulation_loop(cfg_4; output_path=dir_cont)
             rock_end = findall(<(3), st_end.markers.tm)
-            inv_end = sum(
-                st_end.markers.w3d_m[m] * st_end.markers.Xfe_bulk[m] for m in rock_end
-            )
+            inv_end = sum(st_end.markers.v_metal_m[rock_end])
 
             # Every saved checkpoint (steps 2, 4, 6) obeys Xfem[m] > 0 => phi_d[m] < 1e-3
             for step_idx in (2, 4, 6)
@@ -4602,7 +4605,7 @@ end
                 )
             end
 
-            @test isapprox(inv_end, inv0; rtol=1e-4)
+            @test isapprox(inv_end, inv0; rtol=1e-10)
             @test 1270.0 < maximum(st_end.markers.tkm[rock_end]) < 2500.0
             @test 0.0 <= minimum(st_end.markers.phi_d[rock_end]) < 1.0e-4
             rim = filter(m -> st_end.markers.phi_d[m] > 0.05, rock_end)

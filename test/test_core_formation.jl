@@ -22,7 +22,7 @@ using Logging
         @test isapprox(cfg_def.rho_metal_solid, 5700.0; rtol=1e-12)
         @test isapprox(cfg_def.L_metal, 2.7e5; rtol=1e-12)
         @test isapprox(cfg_def.eta_metal, 1.0e-2; rtol=1e-12)
-        @test isapprox(cfg_def.k_metal, 40.0; rtol=1e-12)
+        @test isapprox(cfg_def.k_metal, 30.0; rtol=1e-12)
         @test isapprox(cfg_def.rhocp_metal, 4.0e6; rtol=1e-12)
         @test isapprox(cfg_def.Xfe_bulk, 0.20; rtol=1e-12)
         @test isapprox(cfg_def.phi_pack, 0.65; rtol=1e-12)
@@ -1034,7 +1034,10 @@ using Logging
             dT_metal_val=50.0,
         )
         phi_fe_val = Xfe_bulk[m]
-        expected_hr = (1.0 - phi_fe_val) * hrtotalm_base + phi_fe_val * hrmetal_vec[tm[m]]
+        # The pores hold no source
+        expected_hr =
+            (1.0 - phim[m]) *
+            ((1.0 - phi_fe_val) * hrtotalm_base + phi_fe_val * hrmetal_vec[tm[m]])
         @test isapprox(hrtotalm[m], expected_hr; rtol=1e-10)
         @test hrtotalm[m] > hrtotalm_base
 
@@ -1066,7 +1069,8 @@ using Logging
             dT_metal_val=50.0,
         )
         expected_hr_crust =
-            (1.0 - phi_fe_val) * hrtotalm_base_crust + phi_fe_val * hrmetal_vec[tm[m]]
+            (1.0 - phim[m]) *
+            ((1.0 - phi_fe_val) * hrtotalm_base_crust + phi_fe_val * hrmetal_vec[tm[m]])
         @test isapprox(hrtotalm[m], expected_hr_crust; rtol=1e-10)
         @test hrtotalm[m] > 0.0
         tm[m] = 1 # restore
@@ -1863,7 +1867,7 @@ using Logging
             @test isapprox(cfg.coreformation.rho_metal, 5450.0; rtol=1e-12)
             @test isapprox(cfg.coreformation.rho_metal_solid, 5700.0; rtol=1e-12)
             @test isapprox(cfg.coreformation.eta_metal, 1.0e-2; rtol=1e-12)
-            @test isapprox(cfg.coreformation.k_metal, 40.0; rtol=1e-12)
+            @test isapprox(cfg.coreformation.k_metal, 30.0; rtol=1e-12)
             @test isapprox(cfg.coreformation.rhocp_metal, 4.0e6; rtol=1e-12)
             @test isapprox(cfg.coreformation.Xfe_bulk, 0.20; rtol=1e-12)
             @test isapprox(cfg.coreformation.phi_pack, 0.65; rtol=1e-12)
@@ -1943,15 +1947,10 @@ using Logging
                 @test all(x -> 0.0 <= x <= cfg.coreformation.phi_pack + 1.0e-10, Xfe_final)
                 @test all(x -> 0.0 <= x <= 1.0, final_state["Xfem"])
 
-                # Conservation of initial state metal inventory
-                # The transfer conserves the sum at fixed marker lengths; marker motion
-                # changes these out-of-plane lengths, so the current sum is close only.
-                w_init = initial_state["w3d_m"]
-                sum_init = sum(Xfe_init .* w_init)
-                @test sum_init > 0.0
-                @test abs(sum(Xfe_final .* w_init) - sum_init) / sum_init < 1.0e-6
-                sum_final = sum(Xfe_final .* final_state["w3d_m"])
-                @test abs(sum_final - sum_init) / sum_init < 1.0e-4
+                # The body keeps the volume of its metal
+                metal_init = sum(initial_state["v_metal_m"])
+                @test metal_init > 0.0
+                @test isapprox(sum(final_state["v_metal_m"]), metal_init; rtol=1.0e-9)
                 @test maximum(abs, Xfe_final .- Xfe_init) > 0.1
 
                 # Physical core segregation assertions:

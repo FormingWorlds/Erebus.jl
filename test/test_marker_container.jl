@@ -76,6 +76,7 @@ make_test_coordinates(Nx=33, Ny=33) = default_grid_coordinates()
             :tkm_rhocptotalm,
             :tm,
             :n_rock_m,
+            :v_metal_m,
             :w3d_m,
             :xm,
             :ym,
@@ -101,7 +102,7 @@ make_test_coordinates(Nx=33, Ny=33) = default_grid_coordinates()
 
         container_fields = Set(all_marker_array_names(markers))
         @test container_fields == expected_fields
-        @test length(container_fields) == 71
+        @test length(container_fields) == 72
     end
 
     @testset "Deep Copy Isolation" begin

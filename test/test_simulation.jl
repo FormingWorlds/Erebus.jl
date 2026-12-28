@@ -292,9 +292,6 @@ using JLD2
             sum_dM2_H = sum(r -> r.dM2, degas_h)
             @test !iszero(sum_dM2_H)
 
-            coords = GridCoordinates(cfg.grid)
-            Am = marker_area(coords)
-            rho_s = cfg.materials.rhosolidm[1]
             H_ratio = (2.0 * M_H) / M_H2O
 
             init_data = load_state(joinpath(tmpdir, "output_00000.jld2"))
@@ -309,7 +306,10 @@ using JLD2
                     w_final = final_XH2O[m] * 0.01
                     dw = w_init - w_final
                     if dw > 0.0
-                        delta_H_markers += dw * (rho_s * Am) * H_ratio
+                        # Dry silicate of the marker per metre of its ring [kg/m]
+                        silicate =
+                            init_data["n_rock_m"][m] * Erebus.MD / init_data["w3d_m"][m]
+                        delta_H_markers += dw * silicate * H_ratio
                     end
                 end
             end

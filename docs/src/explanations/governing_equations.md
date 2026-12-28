@@ -24,12 +24,19 @@ Solid mass continuity links the divergence of solid matrix velocity $\mathbf{v}_
 $$\nabla \cdot \mathbf{v}_s = -\frac{P_t - P_f}{\eta_\phi(1 - \phi)} - \beta_d\left(\frac{\Delta P_t}{\Delta t} - K_\mathrm{BW}\frac{\Delta P_f}{\Delta t}\right) + \mathrm{DMP}$$
 
 Here $P_f$ is pore-fluid pressure in Pa, $\eta_\phi$ is bulk pore-compaction viscosity in $\text{Pa}\cdot\text{s}$, $\beta_d$ is drained skeletal compressibility in $\text{Pa}^{-1}$, $K_\mathrm{BW}$ is the dimensionless Biot-Willis coefficient, and $\mathrm{DMP}$ is the volumetric solid reaction source in $\text{s}^{-1}$ ([Ice, Hydration & Hydrothermal Flow](hydration_and_hydrothermal.md#Kinetic-Relaxation-Modes-and-Coupled-Enthalpy-Volume-Rates)).
+When hydrated rock frees its water, the minerals shrink and the pores take up the water.
+The minerals lose 93 % of the volume that the freed water takes, so the rock with its pores grows by only 7 % of this volume as long as the water stays.
 
 !!! details "Compaction viscosity and reaction source coupling (`assemble_hydromechanical_lse!`)"
     Without chemical reactions or compressibility, solid kinematics satisfy $\nabla\cdot\mathbf{v}_s = -\mathrm{D}\ln(1 - \phi)/\mathrm{D}t$.
-    In the discrete Stokes-Darcy matrix, $\eta_\phi = \texttt{solver.etaphikoef}\cdot\eta/\phi$, and $\mathrm{DMP}$ evaluates $-\Gamma_\mathrm{mass}/\rho_1^s$ when `reaction.fluid_overpressure_coupling = true` or $(1 - RV)/\Delta t$ when `false` (solid mass-loss rate $\Gamma_\mathrm{mass}$, reacted grain density $\rho_1^s$, bulk density ratio $RV$).
+    In the discrete Stokes-Darcy matrix, $\eta_\phi = \texttt{solver.etaphikoef}\cdot\eta/\phi$, and $\mathrm{DMP}$ depends on `reaction.fluid_overpressure_coupling`.
+    With `true` it is the volume change of the minerals, $\mathrm{DMP} = (1 - \phi_1)(1 - V_{s,0}/V_{s,1})/\Delta t$.
+    Here $V_{s,0}$ and $V_{s,1}$ are the volumes of the solid in $\text{m}^3$ per mole of silicate before and after the reaction, and $\phi_1$ is the porosity after it.
+    In this case $\mathrm{DMP} = -0.928\,\mathrm{DQPF}$ for hydration and for dehydration, because both follow from the same moles of water.
+    This number needs pore water of $1000\;\text{kg/m}^3$ and a porosity that no limit cuts.
+    With `false` it is the change of the whole rock with its pores, $(1 - RV)/\Delta t$, with the ratio $RV$ of the bulk density after the reaction to the bulk density before it.
 
-**Where this is checked.** [Spherical Compaction](../validation/spherical_compaction.md) and [Spherical Momentum](../validation/spherical_momentum.md).
+**Where this is checked.** [Spherical Compaction](../validation/spherical_compaction.md), [Spherical Momentum](../validation/spherical_momentum.md) and, for the volume of the minerals, [Drying rock in closed pores](../validation/ice_hydration.md#Drying-rock-in-closed-pores,-and-ice-that-the-vents-leave).
 
 ### Darcy Pore-Fluid Flux and Fluid Continuity
 
@@ -47,7 +54,13 @@ Here $B$ is the dimensionless Skempton pore-pressure coefficient, $\mathrm{DQPF}
 
 !!! details "Thermal fluid expansion and dehydration overpressure options"
     Above $T_\mathrm{melt} = 273.0\;\text{K}$ (`thermodynamics.tmfluidphase`), `compute_rhofluid` lowers water density from $\rho_{f0} = 1000\;\text{kg/m}^3$ (`materials.rhofluidm`) via $\rho_f(T) = \rho_{f0}\max(0.1, 1 - \alpha_f(T - T_\mathrm{melt}))$ (`materials.alphafluidm = 5e-5 K^-1` baseline; $2\times 10^{-4}$ to $5\times 10^{-4}\;\text{K}^{-1}$ for hydrothermal runs).
-    Reaction source $\mathrm{DQPF} = +\Gamma_\mathrm{mass}/\rho_f^0$ ($\rho_f^0 = 1000\;\text{kg/m}^3$) enters the Darcy continuity row when `reaction.fluid_overpressure_coupling = true` (default, giving net two-phase volume change $\mathrm{DMP} + \mathrm{DQPF} = \Gamma_\mathrm{mass}(1/\rho_f^0 - 1/\rho_1^s)$) and is omitted from the row when `false` while still bounding reaction $\Delta t$ and Stokes-skip checks.
+
+    The reaction source is $\mathrm{DQPF} = \Gamma_\mathrm{mass}/\rho_f^0$ with $\rho_f^0 = 1000\;\text{kg/m}^3$.
+    Here $\Gamma_\mathrm{mass}$ in $\text{kg/(m}^3\cdot\text{s)}$ is the mass of water that the minerals free per volume of rock and time; it is negative when the rock takes up water.
+    With `reaction.fluid_overpressure_coupling = true` (default) this source is in the Darcy continuity row.
+    If no limit of the porosity acts, the solid row and the fluid row then hold the change of the rock with its pores together, $\mathrm{DMP} + \mathrm{DQPF} = (1 - RV)/\Delta t$.
+    With `false` the solid row holds this change alone.
+    In both cases $\mathrm{DQPF}$ limits the time step and decides if a solve can be skipped.
 
 **Where this is checked.** [Spherical Darcy Flow](../validation/spherical_darcy_flow.md) and `test/test_dehydration_darcy_coupling.jl`.
 
@@ -76,7 +89,9 @@ Only where the new porosity would leave the range from `poroelasticity.phimin` t
 The solved Darcy fluxes carry the volume $(\nabla\cdot\mathbf{q}_D) V \Delta t$ out of a grid cell in a time step.
 Here $V$ is the cell volume in $\text{m}^3$ and $\Delta t$ the time step in s.
 The vents take the volume $S_\mathrm{vent} V \Delta t$ from it, with the [vent rate](degassing_and_venting.md#Boundary-Pressure-Drainage,-Ice-Sealing,-and-Cold-Trap-Back-Pressure) $S_\mathrm{vent}$ in $\text{s}^{-1}$.
-The markers around the pressure node of the cell share the loss by the flow in proportion to their pore volume, and the loss by the vents in proportion to their pore volume above `poroelasticity.phimin`.
+The markers around the pressure node of the cell share the loss by the flow in proportion to their pore volume, and the loss by the vents in proportion to the volume that a vent can take from each of them.
+This volume is the liquid pore water, down to the smallest porosity `poroelasticity.phimin`.
+Ice stays in the rock when a vent takes water ([Ice Stays in the Rock](degassing_and_venting.md#Ice-Stays-in-the-Rock)).
 A marker that loses the share $f_m$ of its pore water keeps its rock.
 The share is a number without a unit, and it is negative for a marker that gains water.
 The new porosity is
@@ -111,9 +126,10 @@ The telemetry file reports the budget; [Output Inspection](../howto/outputs.md#W
 - The budget does not check that the melt or the organic matter lost the amount that a source reports.
 - A vent opens or closes with the pressures of the last pass of the solver, so a vent can open 1 pass or 1 step late.
 - The budget counts all pore water with the density of $1000\;\text{kg/m}^3$, also as ice and as hot water.
-- The solid velocity moves the markers, but the volume $n_m V_s / (1 - \phi_m)$ of a marker is not compared with the space that it has on the grid.
+- The solid velocity and the volume $n_m V_s / (1 - \phi_m)$ of a marker follow the same reaction, compaction and vents.
+  The run does not compare the sum of these volumes with the space of the body on the grid.
+- The flow takes ice and liquid water of partly melted rock in the same share as their volumes; only the vents tell them apart.
 - The budget covers the bound water and the pore water of the rock, not the water that is dissolved in minerals or melt (`XH2Om`).
-- The amount $n_m$ counts the whole solid volume as silicate, also the volume of metallic iron.
 - Rock joins the body marker by marker.
   Accretion brings water only in the steps in which a marker turns to rock.
 
@@ -122,6 +138,7 @@ The telemetry file reports the budget; [Output Inspection](../howto/outputs.md#W
     With `geometry.spherical_flow = true` this length is the ring length $2 r_m$ at the distance $r_m$ in m from the centre, and `n_rock_m` is in mol.
     With planar flow it is 1 m of depth, and `n_rock_m` is in mol/m.
     The molar volume of the solid is $V_s = (1 - X_W) V_D^s + X_W V_W^s$ with the molar volumes $V_D^s$ of dry and $V_W^s$ of hydrated silicate.
+    Rock with the metal share $x$ also stores its volume of metal, `v_metal_m`, and $V_s$ then includes the metal volume $V_D^s x / (1 - x)$ per mole of silicate.
 
     `pore_water_loss` gives the pore volume of the markers to the 4 pressure nodes around them with the bilinear weights of the marker interpolation.
     The lost share of a node is its lost volume divided by this pore volume, and $f_m$ is the sum of the shares of the 4 nodes with the same weights.
@@ -130,7 +147,7 @@ The telemetry file reports the budget; [Output Inspection](../howto/outputs.md#W
     The divergence uses the face fluxes and the face weights of the solved continuity row.
 
     A marker that fills a gap takes half of the rock of its nearest marker (`replenish_markers!`).
-    A checkpoint without `n_rock_m` gets the amounts from the porosity and the position of its markers when it is loaded.
+    A checkpoint without `n_rock_m` gets the amounts from the porosity and the position of its markers when it is loaded, if its rock holds no metal.
     With `reaction.fluid_overpressure_coupling = false` the reaction still changes the pore water of the markers, but the pressure equation does not contain this volume.
 
 **Where this is checked.** [Ice, Hydration & Dehydration](../validation/ice_hydration.md#Water-budget-of-a-heated-rock-body) and `test/test_water_budget.jl`.
@@ -210,6 +227,7 @@ Scaling volumetric grain heating by the anhydrous silicate volume share keeps th
     From host abundance $f_i$, initial isotopic ratio $r_{i,0}$, decay energy $E_i$, and mean life $\tau_i = t_{1/2,i}/\ln 2$, CI power $Q_i(t) = f_i r_{i,0}(E_i/\tau_i)e^{-t/\tau_i}$ splits at body metal mass fraction $w_m$ ($X_\mathrm{CI} = 0.182$, $X_m = \min(w_m, X_\mathrm{CI})$) into $Q_\mathrm{al,silicate} = Q_\mathrm{al}/(1 - X_m)$, $Q_\mathrm{fe,metal} = Q_\mathrm{fe}/X_\mathrm{CI}$, and $Q_\mathrm{fe,silicate} = (Q_\mathrm{fe}/X_\mathrm{CI})(X_\mathrm{CI} - X_m)/(1 - X_m)$ (using a 4-term Taylor series for $\Delta t/\tau_i < 10^{-8}$).
 
     In `radiogenic_heating!`, $Q_\mathrm{radiogenic} = (1 - \phi)f_{D,\mathrm{vol}}(X_W^s)[(1 - \phi_\mathrm{fe})\rho_s(\overline{Q}_\mathrm{al,silicate} + \overline{Q}_\mathrm{fe,silicate}) + \phi_\mathrm{fe}\rho_\mathrm{metal}\overline{Q}_\mathrm{fe,metal}] + \phi H_{r,\mathrm{fluid}}$, where `anhydrous_silicate_volume_fraction` evaluates $f_{D,\mathrm{vol}}(X_W^s) = V_D^s/[(1 - X_W^s)V_D^s + X_W^s V_W^s]$ ($0.685$ at $X_W^s = 1$; set to $1$ when `reaction.active = false` or `porosity.model = :henke2012`).
+    Rock with metal uses its present metal share $m$ of [Rock That Holds Metal](porosity_sintering.md#Rock-That-Holds-Metal) in place of $\phi_\mathrm{fe}$, and $f_{D,\mathrm{vol}}$ then multiplies the silicate term only.
     Phase concentrations use body-level `coreformation.Xfe_bulk` and `materials.rhosolidm[1]`, without re-normalizing for `accretion.Xfe_bulk_accreted` or redox iron shifts.
 
 **Where this is checked.** [Spherical Heat Conduction](../validation/thermal_conduction.md), `test/test_constants.jl`, `test/test_reaction_pathways.jl`, and [Ice, Hydration & Dehydration](../validation/ice_hydration.md).
@@ -241,7 +259,40 @@ Here $(x_c, y_c)$ is the body center, $r_\mathrm{eff}$ is the center-regularized
     With `geometry.spherical_metric = true`, $r_\mathrm{eff} = \sqrt{(x - x_c)^2 + (y - y_c)^2 + \epsilon_r^2}$ regularizes $r = 0$ using $\epsilon_r = \texttt{geometry.metric\_regularization\_cells}\cdot\min(\Delta x, \Delta y)$ (default $0.5$ cells).
     Surface radiative flux $F_\mathrm{rad} = \epsilon\sigma_\mathrm{SB}(T_\mathrm{surf}^4 - T_\mathrm{disk}^4)$ factors into $h_\mathrm{rad} = \epsilon\sigma_\mathrm{SB}(T_\mathrm{surf}^2 + T_\mathrm{disk}^2)(T_\mathrm{surf} + T_\mathrm{disk})$ (`thermodynamics.sigma_sb`).
 
-**Where this is checked.** [Spherical Heat Conduction](../validation/thermal_conduction.md) and `test/test_geometry_radiation.jl`.
+The solver takes $Q_\mathrm{metric}$ from the temperatures at the start of the step, and the rest of the conduction from the end of the step.
+With one conductivity everywhere, a disturbance of the temperature dies out for any step.
+Next to the center, however, one long step can turn a warm spot of 1 cell into a cold spot.
+In a linear model with square cells, a spot of 1 K then falls to -0.6 K with the default regularization of 0.5 cells, and to -0.9 K with 0.25 cells.
+`Erebus.jl` warns when `geometry.metric_regularization_cells` is below 0.25.
+Cells that are more than twice as long as wide show this effect more strongly, and no warning covers them.
+A jump of the conductivity can also make the term overshoot: it then moves more heat in one step than the well-conducting side can store.
+At a surface with sticky air, the term moves about $\pi k_\mathrm{air} \Delta T \Delta t$ per metre of depth into the air, where $\Delta T$ is the temperature difference between rock and air in K.
+The air spreads this heat over the box, which has no flux through its edges.
+A disc of air with the radius $R_\mathrm{box}$ gives an estimate of the longest step for which a swing of the surface temperature does not grow:
+
+$$\Delta t < (1 - f)\,\frac{(\rho c_p)_\mathrm{min} R_\mathrm{box}^2}{k_\mathrm{air}}, \qquad f = \max\left(0,\ \tfrac{1}{2}\ln\frac{R_\mathrm{box}}{R} - \tfrac{3}{8}\right)$$
+
+Here $(\rho c_p)_\mathrm{min}$ is the lowest volumetric heat capacity in $\text{J/(m}^3\cdot\text{K)}$ and $R$ is the radius of the body in m.
+The radius $R_\mathrm{box}$ is the short side of the box over $\sqrt{\pi}$, and at most $10 R$.
+The share $f$ accounts for the air next to the body in a wide box, which cools more than the mean of the box.
+For a body of 10 km in a box of 28 km the estimate is 7900 yr.
+In a linear model of the step for such a box, a swing grows only above twice this value.
+`Erebus.jl` warns when `time.dt_longest` is above the estimate.
+
+Below the estimate, one step can still take the surface below the temperature of the air.
+This happens when the surface temperature changes suddenly by a large amount $\Delta T$.
+In a box up to about 3.7 body radii wide, the undershoot is at most $\Delta T$ times the step over the estimate; in a wider box it is at most $\Delta T$.
+With 17 nodes per side, a step of 7500 yr takes the surface of a 400 K body in air of 170 K to 81 K, and with 141 nodes to 64 K.
+A step of 790 yr causes no undershoot.
+The undershoot then dies out.
+The limit `time.DTmax` on the temperature change per step also limits its size.
+
+Inside the body, liquid metal, soft turbulence or hydrothermal convection can make a region conduct much better than the rock around it.
+The size of this region changes during a run, so no bound follows from the configuration.
+There too, only `time.DTmax` limits the size of an overshoot.
+`Erebus.jl` warns when this limit is above 20 K, the value of the [rain-out validation case](../validation/core_formation.md), and the body has a surface with sticky air, `melting.soft_turbulence` or `hydrothermal.active`.
+
+**Where this is checked.** [Spherical Heat Conduction](../validation/thermal_conduction.md), `test/test_geometry_radiation.jl` and `test/test_spherical_term_step.jl`.
 
 ---
 

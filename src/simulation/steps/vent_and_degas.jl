@@ -1,12 +1,15 @@
 # Hydrofracture venting, volatile drainage, and magma ocean degassing step
 
 """
-    vent_and_degas!(state::SimulationState, coords::GridCoordinates, cfg::SimulationConfig; Fm_step_start=nothing, phi_before_melt=nothing)
+    vent_and_degas!(state::SimulationState, coords::GridCoordinates, cfg::SimulationConfig; Fm_step_start=nothing, phi_before_melt=nothing, liquid_m=nothing)
 
 Advance marker thermal state, pore water flow, hydrofracture venting, and magma ocean volatile degassing.
 
 `Fm_step_start` is the melt fraction of the markers at the start of the step [-], and
-`phi_before_melt` their porosity before gas from melt entered the pores [-].
+`phi_before_melt` their porosity before gas from melt entered the pores [-]. `liquid_m` is the
+melted fraction of their pore water that the vent rate of the step belongs to [-]. Without it the
+present temperature of the markers gives it, so a caller that has run `diffuse_and_update_markers!`
+must pass it.
 
 # Mutates:
 - `state.markers.groups.porosity` (if `porosity.model = :henke2012`)
@@ -35,6 +38,7 @@ function vent_and_degas!(
     cfg::SimulationConfig;
     Fm_step_start=nothing,
     phi_before_melt::Union{Nothing,Vector{Float64}}=nothing,
+    liquid_m::Union{Nothing,Vector{Float64}}=nothing,
 )
     marknum = length(state.markers)
     if marknum == 0
@@ -104,15 +108,11 @@ function vent_and_degas!(
 
     # Advance thermal state and pore water
     phim .= phinewm
-    if (
-            cfg.coreformation.percolation_active ||
-            cfg.coreformation.settling_active ||
-            cfg.metal_partition.active
-        ) &&
-        Xfem !== nothing &&
-        Xfem0 !== nothing
-        Xfem0 .= Xfem
-    end
+    counts_metal =
+        cfg.coreformation.percolation_active ||
+        cfg.coreformation.settling_active ||
+        cfg.metal_partition.active
+    counts_metal && Xfem !== nothing && Xfem0 !== nothing && (Xfem0 .= Xfem)
 
     if length(w3d_m) != marknum
         resize!(markers.core.w3d_m, marknum)
@@ -124,6 +124,12 @@ function vent_and_degas!(
         w3d_m = markers.core.w3d_m
     end
 
+    solid_share_m = dry_solid_shares(markers, coords; cfg.geometry.spherical_flow)
+
+    vents_water = pore_water && cfg.venting.active
+    if vents_water && liquid_m === nothing
+        liquid_m = pore_liquid_fractions!(Float64[], markers, cfg)
+    end
     pore_loss = if pore_water
         pore_water_loss(
             markers.core,
@@ -136,6 +142,7 @@ function vent_and_degas!(
             spherical_flow=cfg.geometry.spherical_flow,
             xcenter=xcenter_val,
             ycenter=ycenter_val,
+            liquid_m=vents_water ? liquid_m : nothing,
         )
     else
         nothing
@@ -167,12 +174,25 @@ function vent_and_degas!(
         redox_props=redox_props,
         w3d_m=w3d_m,
         Xfe_bulk=Xfe_bulk,
+        solid_share_m=solid_share_m,
         pore_loss=pore_loss,
         n_rock_m=markers.core.n_rock_m,
+        v_metal_m=markers.core.v_metal_m,
         XWsolidm=XWsolidm,
         spherical_flow=cfg.geometry.spherical_flow,
         transfer_log_mode=cfg.output.transfer_log_mode,
         T_first=T_first,
+    )
+    ice = vents_water ? pore_ice_melting(markers, cfg) : nothing
+    ice === nothing || _melt_vented_ice!(
+        state,
+        marker_results,
+        pore_loss.inflow,
+        coords,
+        cfg,
+        ice;
+        T_disk=T_amb,
+        Xfe_bulk=Xfe_bulk,
     )
     append!(transfer_log, marker_results.records)
     # The history reads the temperature at the end of the step, as the reaction does
@@ -235,7 +255,14 @@ function vent_and_degas!(
         Fm_prev = Fm_step_start !== nothing ? Fm_step_start : Fm
 
         T_melt_ref = _compute_degas_zone_melt_temperature(
-            markers, cfg, xcenter_val, ycenter_val, rplanet_val, v_m, marknum
+            markers,
+            cfg,
+            xcenter_val,
+            ycenter_val,
+            rplanet_val,
+            v_m,
+            marknum;
+            solid_share_m=solid_share_m,
         )
 
         if cfg.magma_degassing.mode === :dynamic_flux
@@ -266,6 +293,7 @@ function vent_and_degas!(
                 retention_cfg=cfg.retention,
                 step=timestep,
                 Xfe_bulk=Xfe_bulk,
+                solid_share_m=solid_share_m,
                 X_graphite_m=cfg.redox.active ? nothing : X_graphite_m,
                 redox_props=cfg.redox.active ? redox_props : nothing,
             )
@@ -283,7 +311,15 @@ function vent_and_degas!(
             end
         elseif cfg.atmosphere.active && atm_state !== nothing
             _degas_magma_ocean_equilibrium!(
-                state, coords, cfg, atm_state, fO2_diw_mo, T_amb, v_m, marknum
+                state,
+                coords,
+                cfg,
+                atm_state,
+                fO2_diw_mo,
+                T_amb,
+                v_m,
+                marknum;
+                solid_share_m=solid_share_m,
             )
         else
             nothing
@@ -295,6 +331,134 @@ function vent_and_degas!(
     return (;
         delta_m_vent_3d=delta_m_vent_3d, vented_vols=vented_vols, degas_rates=degas_rates
     )
+end
+
+"""
+Share of ice in the water that the Darcy flow brings into the cell of each P node.
+
+$(SIGNATURES)
+
+The flow moves the pore water of a cell as it is, liquid and ice. The share is the mean over the
+cells upstream, weighted with the fluxes through their faces.
+
+# Arguments
+- `state`: simulation state after the marker update; `phinewm` holds the porosity before the flow
+- `frozen_m`: share of ice in the pore water of each marker [-]
+- `coords`: grid coordinates
+- `spherical_flow`: whether the flow is that of a sphere (else planar)
+
+# Returns
+- `Matrix{Float64}`: share of ice at the P nodes [-], 0 without inflow
+"""
+function _inflow_ice_share(
+    state::SimulationState,
+    frozen_m::Vector{Float64},
+    coords::GridCoordinates,
+    spherical_flow::Bool,
+)::Matrix{Float64}
+    acc, qxD, qyD = state.accumulators, state.grids.qxD, state.grids.qyD
+    frozen, share = zero(state.grids.tk2), zero(state.grids.tk2)
+    pore_water_share!(frozen, state.markers.core, frozen_m, coords)
+    @inbounds for j in 2:coords.Nx, i in 2:coords.Ny
+        faces = _face_inflows(
+            qxD, qyD, i, j, coords, spherical_flow, acc.xcenter, acc.ycenter
+        )
+        inflow = sum(faces)
+        inflow > 0.0 || continue
+        upstream = (frozen[i, j - 1], frozen[i, j + 1], frozen[i - 1, j], frozen[i + 1, j])
+        share[i, j] = sum(faces .* upstream) / inflow
+    end
+    return share
+end
+
+"""
+Take the heat of fusion of the water that the vents took from the rock that still holds ice.
+
+$(SIGNATURES)
+
+The temperature of a marker sets the melted fraction `f` of its pore water. At a constant
+temperature the volume `dV` that leaves the pores would take the ice `(1 - f) dV` with it. A
+vent takes liquid water only, so this ice stays: the marker gives its heat of fusion, cools, and
+its water and ice again agree with its temperature. Where the flow replaces vented water in the
+same step, the marker melts the ice that came with the flow, and no ice of its own.
+
+This follows the thermal solve. A marker that froze in the same step gives back the heat of the
+water that left as liquid, and the limit of the temperature change per step does not include this.
+No marker cools below the temperature of the disk; heat that would cool it further is not taken.
+
+# Arguments
+- `state`: simulation state after the vents took their water; `tkm` of the markers changes
+- `water`: result of [`advance_marker_thermo_porosity_venting!`](@ref) with the volumes
+  `vented_own_m` and `vented_flow_m` of each marker [m^3], or [m^2] with planar flow
+- `inflow`: water that flows into each cell, as a share of its pore volume [-]
+- `coords`: grid coordinates
+- `cfg`: simulation configuration
+- `ice`: result of [`pore_ice_melting`](@ref)
+
+# Keywords
+- `T_disk`: temperature of the disk around the body [K]
+- `Xfe_bulk`: metal share of the dry solid of each marker [-], or `nothing` for rock without metal
+
+# Returns
+- `nothing`
+
+# Throws
+- `DimensionMismatch`: if `water` or `Xfe_bulk` does not have 1 value per marker, or `inflow` 1
+  value per P node
+- `DomainError`: if the temperature of a rock marker is not positive and finite, or if a marker
+  gives water of the flow without an inflow
+"""
+function _melt_vented_ice!(
+    state::SimulationState,
+    water::NamedTuple,
+    inflow::Matrix{Float64},
+    coords::GridCoordinates,
+    cfg::SimulationConfig,
+    ice::NamedTuple;
+    T_disk::Float64,
+    Xfe_bulk::Union{Nothing,Vector{Float64}}=nothing,
+)::Nothing
+    core, own, replaced = state.markers.core, water.vented_own_m, water.vented_flow_m
+    all(v -> v === nothing || length(v) == length(core.tm), (own, replaced, Xfe_bulk)) ||
+        throw(DimensionMismatch("the vented water and the metal need 1 value per marker"))
+    size(inflow) == size(state.grids.tk2) ||
+        throw(DimensionMismatch("the inflow needs 1 value per P node"))
+    fluid_capacity = fluid_heat_capacity(cfg)
+    T_least = min(T_disk, ice.range.tmfluidphase)
+    frozen_m = 1.0 .- pore_liquid_fractions!(Float64[], state.markers, cfg)
+    ice_share = _inflow_ice_share(state, frozen_m, coords, cfg.geometry.spherical_flow)
+    inflow_ice = inflow .* ice_share
+    @inbounds for m in eachindex(own)
+        own[m] > 0.0 || replaced[m] > 0.0 || continue
+        T, X, phi = core.tkm[m], core.XWsolidm[m], core.phim[m]
+        V_ice = frozen_m[m] * own[m]
+        if replaced[m] > 0.0
+            i, j, weights = p_node_weights(core, m, coords)
+            share(nodes) = dot4(grid_vector(i, j, nodes), weights)
+            V_ice += replaced[m] * share(inflow_ice) / share(inflow)
+        end
+        V_ice <= 0.0 && continue
+        volume = solid_rock_volume(core.n_rock_m[m], X, core.v_metal_m[m]) / (1.0 - phi)
+        # Heat capacity of the rock and the water that stay
+        rhocp_solid = cfg.materials.rhocpsolidm[core.tm[m]]
+        if Xfe_bulk !== nothing
+            rhocp_solid = metal_blended_heat_capacity(
+                rhocp_solid,
+                cfg.coreformation.rhocp_metal,
+                present_metal_share(Xfe_bulk[m], X),
+            )
+        end
+        capacity = total(rhocp_solid, fluid_capacity(T), phi)
+        # Heat of fusion per volume of the marker over its heat capacity [K]
+        T_latent = ice.heat * phi / capacity
+        T_melt = ice.heat * V_ice / (volume * capacity)
+        core.tkm[m] = compute_ice_enthalpy_temperature(
+            max(T + T_latent * (1.0 - frozen_m[m]) - T_melt, min(T, T_least)),
+            T_latent;
+            ice.range...,
+        )
+    end
+    return nothing
 end
 
 """
@@ -456,6 +620,7 @@ pores held only by its smallest hydrated fraction of 1e-4.
 - `phi0`: porosity of the markers before the reaction [-]
 - `phi1`: porosity of the markers after the reaction [-]
 - `limits`: configuration with the porosity limits `phimin` and `phimax`
+- `markers`: indices of the markers of the sum, all markers by default
 
 # Returns
 - `Float64`: water mass [kg], or per metre of depth [kg/m] with planar flow
@@ -468,22 +633,62 @@ function _reaction_cutoff(
     core::CoreGroup,
     phi0::AbstractVector{Float64},
     phi1::AbstractVector{Float64},
-    limits::PoroelasticConfig,
+    limits::PoroelasticConfig;
+    markers=eachindex(core.tm),
 )::Float64
     volume = 0.0
-    @inbounds for m in eachindex(core.tm)
+    @inbounds for m in markers
         core.tm[m] < 3 || continue
         n, X0, X1 = core.n_rock_m[m], core.XWsolidm0[m], core.XWsolidm[m]
+        v_metal = core.v_metal_m[m]
         X1 == X0 && phi1[m] == phi0[m] && continue
-        V_free = marker_pore_volume(n, X0, phi0[m]) + n * (X0 - X1) * VH₂Oᶠ
+        V_free = marker_pore_volume(n, X0, phi0[m], v_metal) + n * (X0 - X1) * VH₂Oᶠ
         V_free < -1.001e-4 * n * VH₂Oᶠ && error(
             "water budget: the reaction of marker $m bound more water than its pores held",
         )
-        V_least = marker_pore_volume(n, X1, limits.phimin)
-        V_most = marker_pore_volume(n, X1, limits.phimax)
+        V_least = marker_pore_volume(n, X1, limits.phimin, v_metal)
+        V_most = marker_pore_volume(n, X1, limits.phimax, v_metal)
         volume += clamp(V_free, V_least, V_most) - V_free
     end
     return volume * MH₂O / VH₂Oᶠ
+end
+
+"""
+Count the reaction of the rock that then trades silicate for metal, and check its water.
+
+$(SIGNATURES)
+
+The trade gives this rock new amounts, from which the reaction of the step cannot be read any
+more. The water sum `now` therefore takes the change of the reaction before the trade.
+
+# Arguments
+- `acc`: simulation accumulators, updated in place
+- `core`: core marker arrays after the reaction and before the trade
+- `cfg`: simulation configuration
+- `traded`: indices of the rock markers that trade
+
+# Returns
+- `nothing`
+
+# Throws
+- `ErrorException`: if the reaction changed the water of the rock
+"""
+function _count_reaction_before_trade!(
+    acc::SimulationAccumulators, core::CoreGroup, cfg::SimulationConfig, traded::Vector{Int}
+)::Nothing
+    wb = acc.water_budget
+    total = rock_water_mass(core, core.XWsolidm0, core.phim)
+    if isnan(wb.now)
+        wb = (; wb..., start=total - wb.new, now=total - wb.new)
+    end
+    change =
+        rock_water_mass(core, core.XWsolidm, core.phinewm; markers=traded) -
+        rock_water_mass(core, core.XWsolidm0, core.phim; markers=traded)
+    limits = cfg.poroelasticity
+    cutoff = _reaction_cutoff(core, core.phim, core.phinewm, limits; markers=traded)
+    _check_water_change(change - cutoff, total, "the reaction")
+    acc.water_budget = (; wb..., now=wb.now + change, cutoff=wb.cutoff + cutoff)
+    return nothing
 end
 
 """
@@ -606,6 +811,8 @@ $(SIGNATURES)
 - `rplanet_val`: Planetesimal radius [m].
 - `v_m`: 2-D marker cell area [m^2].
 - `marknum`: Number of active markers.
+- `solid_share_m`: Share of the dry solid in the marker volumes ([`dry_solid_shares`](@ref)), or
+  `nothing` for whole marker volumes.
 
 # Returns
 - `Float64`: Melt-mass-weighted mean temperature [K], or `1500.0` when no degassing melt is present.
@@ -617,7 +824,8 @@ function _compute_degas_zone_melt_temperature(
     ycenter_val::Float64,
     rplanet_val::Float64,
     v_m::Float64,
-    marknum::Int,
+    marknum::Int;
+    solid_share_m::Union{Nothing,Vector{Float64}}=nothing,
 )::Float64
     xm = markers.core.xm
     ym = markers.core.ym
@@ -639,6 +847,7 @@ function _compute_degas_zone_melt_temperature(
         f_m = Fm[m]
         (f_m >= f_thresh && f_m > 0.0) || continue
         m_wt = f_m * _marker_silicate_fraction(Xfe_bulk, m) * rho_rock * v_m * w3d_m[m]
+        m_wt *= _solid_share(solid_share_m, m)
         sum_t_mass += tkm[m] * m_wt
         sum_degas_mass += m_wt
     end
@@ -662,6 +871,8 @@ $(SIGNATURES)
 - `r_planet_sq`: Squared planetesimal outer radius [m^2].
 - `v_m`: 2-D marker cell area [m^2].
 - `marknum`: Number of active markers.
+- `solid_share_m`: Share of the dry solid in the marker volumes ([`dry_solid_shares`](@ref)), or
+  `nothing` for whole marker volumes.
 
 # Returns
 - `NamedTuple`: `(; m_melt_tot, T_melt_mean, m_H_melt, m_C_melt, m_C_gr_markers, m_N_melt, m_S_melt)`.
@@ -674,7 +885,8 @@ function _sum_degas_equilibrium_inventories(
     r_degas_sq::Float64,
     r_planet_sq::Float64,
     v_m::Float64,
-    marknum::Int,
+    marknum::Int;
+    solid_share_m::Union{Nothing,Vector{Float64}}=nothing,
 )
     xm = markers.core.xm
     ym = markers.core.ym
@@ -713,7 +925,7 @@ function _sum_degas_equilibrium_inventories(
         (f_m >= f_thresh_mo && f_m > 0.0) || continue
 
         phi_sil = _marker_silicate_fraction(Xfe_bulk, m)
-        m_marker_3d = rho_sil * phi_sil * v_m * w3d_m[m]
+        m_marker_3d = rho_sil * phi_sil * v_m * w3d_m[m] * _solid_share(solid_share_m, m)
         m_melt_m = f_m * m_marker_3d
         m_melt_tot += m_melt_m
         sum_t_melt += tkm[m] * m_melt_m
@@ -748,6 +960,8 @@ $(SIGNATURES)
 - `r_planet_sq`: Squared planetesimal outer radius [m^2].
 - `v_m`: 2-D marker cell area [m^2].
 - `marknum`: Number of active markers.
+- `solid_share_m`: Share of the dry solid in the marker volumes ([`dry_solid_shares`](@ref)), or
+  `nothing` for whole marker volumes.
 
 # Returns
 - `Nothing`: Updates marker volatile/graphite arrays, accumulators, and transfer log in place.
@@ -760,7 +974,8 @@ function _write_equilibrium_marker_volatiles!(
     r_degas_sq::Float64,
     r_planet_sq::Float64,
     v_m::Float64,
-    marknum::Int,
+    marknum::Int;
+    solid_share_m::Union{Nothing,Vector{Float64}}=nothing,
 )::Nothing
     markers = state.markers
     transfer_log = state.transfers
@@ -836,7 +1051,7 @@ function _write_equilibrium_marker_volatiles!(
 
         tmode === :none && continue
         phi_sil = _marker_silicate_fraction(Xfe_bulk, m)
-        m_rock_2d = rho_sil * phi_sil * v_m
+        m_rock_2d = rho_sil * phi_sil * v_m * _solid_share(solid_share_m, m)
         w3d = w3d_m[m]
         if old_XH2O != new_XH2O_bulk
             dm_h_2d = (old_XH2O - new_XH2O_bulk) * 0.01 * m_rock_2d * ((2.0 * M_H) / M_H2O)
@@ -914,7 +1129,8 @@ end
         fO2_diw_mo::Float64,
         T_amb::Float64,
         v_m::Float64,
-        marknum::Int,
+        marknum::Int;
+        solid_share_m=nothing,
     )
 
 Calculate equilibrium magma ocean volatile partitioning across the degassing zone and deplete molten markers.
@@ -927,7 +1143,8 @@ function _degas_magma_ocean_equilibrium!(
     fO2_diw_mo::Float64,
     T_amb::Float64,
     v_m::Float64,
-    marknum::Int,
+    marknum::Int;
+    solid_share_m::Union{Nothing,Vector{Float64}}=nothing,
 )
     markers = state.markers
     acc = state.accumulators
@@ -938,7 +1155,15 @@ function _degas_magma_ocean_equilibrium!(
     r_planet_sq = rplanet_val^2
 
     inv_mo = _sum_degas_equilibrium_inventories(
-        markers, cfg, acc.xcenter, acc.ycenter, r_degas_sq, r_planet_sq, v_m, marknum
+        markers,
+        cfg,
+        acc.xcenter,
+        acc.ycenter,
+        r_degas_sq,
+        r_planet_sq,
+        v_m,
+        marknum;
+        solid_share_m=solid_share_m,
     )
 
     if total_mass(atm_state.elem) > 0.0 && sum(values(atm_state.M_atm)) == 0.0
@@ -979,7 +1204,15 @@ function _degas_magma_ocean_equilibrium!(
         )
 
         _write_equilibrium_marker_volatiles!(
-            state, cfg, sol_eq, inv_mo.m_melt_tot, r_degas_sq, r_planet_sq, v_m, marknum
+            state,
+            cfg,
+            sol_eq,
+            inv_mo.m_melt_tot,
+            r_degas_sq,
+            r_planet_sq,
+            v_m,
+            marknum;
+            solid_share_m=solid_share_m,
         )
 
         O_old = inv_mo.m_H_melt * (M_O / (2.0 * M_H)) + el_atm_cur.O

@@ -132,7 +132,9 @@ function create_test_degas_state(;
         fill(1000.0, marknum),
         fill(3e-5, marknum),
         fill(2e-4, marknum),
-        fill(1.0e12, marknum),
+        # Dry silicate fills the whole volume of each marker
+        Erebus.marker_area(coords) .* w3d_vec ./ Erebus.VDˢ,
+        zeros(Float64, marknum),
     )
 
     xh2o_vec = [XH2O_vals[min(i, length(XH2O_vals))] for i in 1:marknum]
