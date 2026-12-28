@@ -796,6 +796,33 @@ end
     end
 end
 
+@testset "A restart compares the amounts of iron, FeS and FeO" begin
+    start = mix_body_config(ROCK_MIXES[3]; flow=true)
+    implicit = RMV.with_fields(start; rock_mix=RockMixConfig())
+    function added(iron, sulfide, FeO)
+        return RMV.with_fields(
+            start;
+            accretion=RMV.with_fields(
+                start.accretion;
+                w_metal_iron_accreted=iron,
+                w_metal_sulfide_accreted=sulfide,
+                w_silicate_FeO_accreted=FeO,
+            ),
+        )
+    end
+    for same in (start, added(12.0, 8.0, NaN), added(12.0, 8.0, 7.0))
+        @test isempty(Erebus.compare_restart_configs(implicit, same))
+        @test isempty(Erebus.compare_restart_configs(same, implicit))
+    end
+    oxide = added(12.0, 8.0, 6.0)
+    @test Erebus.compare_restart_configs(start, oxide) ==
+        ["accretion.w_silicate_FeO_accreted"]
+    for other in (added(11.0, 9.0, 7.0), mix_body_config(ROCK_MIXES[2]; flow=true))
+        @test !isempty(Erebus.compare_restart_configs(start, other))
+        @test !isempty(Erebus.compare_restart_configs(other, start))
+    end
+end
+
 @testset "A file with the metal share 0.20 written out continues" begin
     # Files of runs that did not name their metal hold these 2 numbers
     written(cfg) = RMV.with_fields(
