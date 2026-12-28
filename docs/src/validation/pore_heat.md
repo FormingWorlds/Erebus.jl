@@ -242,10 +242,11 @@ The sphere has $50$ km radius, $25$ percent of ice by mass and $20$ percent of m
 It starts $2.5$ Myr after the first solids.
 Its rock binds the water after the ice has melted, and this reaction frees heat.
 The minerals do not press on the pores as they grow (`reaction.fluid_overpressure_coupling = false`), because the 1-D model has no stress.
-We compare the highest temperature of the body for $6.5$ Myr.
+We compare the highest temperature of the body for $6.5$ Myr, and the late peak, which is its maximum after $5$ Myr.
 
 **How we know the right answer.**
 A second model with 1 dimension works as the one above, with $120$ shells, and also holds the rate and the heat of the reaction.
+Its late peak changes by less than $0.1$ K between $60$ and $240$ shells.
 
 **Why it matters.**
 The reaction can warm rock by more than $100$ K.
@@ -267,7 +268,9 @@ With the constant setting this body gets too hot too early.
 **How to read the plot.**
 Panel (a) shows the measured values and panel (b) the constant setting.
 The solid line is the 1-D model, and the broken lines are Erebus with $33$ and $65$ nodes per side.
-In panel (a) the highest points of all lines must lie within $10$ K.
+In panel (a) the late peaks of all lines must lie within $10$ K.
+The 1-D model also has a short pulse of the reaction near $3.9$ Myr.
+This pulse gets hotter with finer shells, $402$ K with $480$ and $419$ K with $960$ shells, so we compare only the late peak.
 The 1-D model reaches $421.1$ K after $7.04$ Myr, and Erebus $419.8$ K after $6.79$ Myr with $33$ nodes and $421.0$ K after $7.02$ Myr with $65$ nodes.
 In panel (b) heat leaves the body fast and the reaction runs through it as a short pulse.
 The peak of the 1-D model is then between $467$ and $477$ K for $30$ to $200$ shells, and Erebus reaches $449.0$ and $450.9$ K.
@@ -275,6 +278,12 @@ Panel (b) therefore shows the effect of the setting and is no reference.
 No test compares panel (b).
 
 **Known limit.**
+Erebus binds too little water in this body.
+At the end, the share of the silicate that holds water is $0.626$ with $33$ nodes and $0.663$ with $65$ nodes, but $0.70 \pm 0.01$ in the 1-D model with $480$ or more shells.
+The cause is a thin front, in which the heat of the reaction melts the next ice.
+This front is thinner than a cell of the 2-D grid, and also thinner than a shell of the 1-D model with $120$ shells.
+The test marks this share as a known failure, and it reports when the share comes within $0.02$ of $0.70$.
+
 With the default `reaction.fluid_overpressure_coupling = true`, this body gets $8$ to $9$ K hotter with $33$ and $65$ nodes.
 The pressure equation of the water then loses the full volume of the water that the minerals bind.
 The pressure equation of the rock gains the volume by which the minerals grow, which is $93$ percent of the water volume.
@@ -287,8 +296,9 @@ The measured values need fewer time steps: $2160$ in place of $2882$ with $65$ n
 !!! details "Test details"
     - Reference: `reacting_sphere_1d` in `benchmarks/validation_pore_heat.jl`.
     - The test runs 17 nodes with all parts of the time loop.
-    - Tolerance: 10 K for the highest temperature, 1 K for the highest temperature at 4 and 4.25 Myr, and 20 kyr for the time at which the first ice has melted.
-    - The highest temperature is flat, within 1 K for 1.3 Myr, so the test does not compare its time.
+    - Tolerance: 10 K for the late peak, 1 K for the highest temperature at 4 and 4.25 Myr, and 20 kyr for the time at which the first ice has melted.
+    - The late peak is flat, within 1 K for 1.3 Myr, so the test does not compare its time.
+    - Known failure: the share of the silicate that holds water, with a tolerance of 0.02 around 0.70. The test checks this reference with 480 shells to 0.01.
     - Test id: testset "A sphere whose rock binds water peaks as in a model with 1 dimension" in `test/test_pore_heat.jl`.
     - Command: `julia --project=. -e 'using Test; include("test/test_pore_heat.jl")'`.
 

@@ -3669,3 +3669,8 @@ test_name = "test_pore_heat.jl"
 page = "validation/pore_heat.md"
 number = "4.25"
 test_name = "test_pore_heat.jl"
+
+[[entry]]
+page = "validation/pore_heat.md"
+number = "0.70"
+test_name = "test_pore_heat.jl"
