@@ -306,6 +306,46 @@ end
         end
     end
 
+    @testset "A radiating surface conducts through its ice" begin
+        cfg = PH_BOX.box_config(; side=24.0e3, Nx=13, dt_yr=1.0e3, radius=10.0e3)
+        (; state, coords) = PH_BOX.start_box(cfg; temperature=(x, y) -> 250.0)
+        g = state.grids
+        g.tk1 .= 250.0
+        function surface(settings...)
+            foreach(K -> fill!(K, 0.0), (g.KX, g.KY))
+            radiating = Dict{String,Any}(
+                "thermodynamics.surface_radiation" => true, settings...
+            )
+            Erebus.apply_surface_radiation!(
+                state, coords, Erebus.override_config(cfg, radiating)
+            )
+            return [vec(g.KX); vec(g.KY)]
+        end
+        ice = surface("thermodynamics.pore_properties" => "temperature")
+        constant = surface()
+        faces = findall(>(0.0), constant)
+        # Radiation and half a cell of rock resist in series. Ice has 612 / T at 250 K
+        k(pores) = Erebus.ktotal(3.0, pores, 0.2)
+        resistance = 1.0 / (2.0 * k(2.448)) - 1.0 / (2.0 * k(50.0))
+        @test length(faces) >= 30
+        @test all(n -> isapprox(1.0 / ice[n] - 1.0 / constant[n], resistance), faces)
+    end
+
+    @testset "The heat flow through a sphere is the heat of its water" begin
+        cfg = ph_config()
+        (; state, coords) = PH_BOX.start_box(cfg; temperature=(x, y) -> 300.0)
+        g, i, j = state.grids, 3, 3
+        foreach(A -> fill!(A, 0.0), (g.KX, g.KY, g.qxD, g.qyD))
+        g.tk2 .= 300.0
+        g.tk2[i, j], g.tk2[i, j + 1] = 500.0, 400.0
+        # Water leaves the cell at 450 K; the 4 faces have a mean of 412.5 K
+        g.qxD[i, j] = 1.0e-9
+        out = sphere_heat_flow(g, coords, cfg, 0.6 * coords.dx, coords.xp[j], coords.yp[i])
+        heat = coords.dy * 1.0e-9 * Erebus.pore_heat(filling, 412.5, 450.0)
+        @test isapprox(out.flow, heat; rtol=1.0e-10)
+        @test out.flow > 1.001 * coords.dy * 1.0e-9 * filling(412.5) * 37.5
+    end
+
     @testset "Nodes hold the heat of the markers around them, $surface, ice $ice" for (
         surface, ice
     ) in (
