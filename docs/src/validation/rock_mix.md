@@ -212,14 +212,16 @@ This check fails if solid iron sinks together with the melt, if the melt starts 
 **What it tests.**
 A sphere of $20$ km radius with $25$ % pores forms $0.85$ million years after the oldest solids of the Solar System at $290$ K, and the decay of $^{26}$Al heats it.
 We follow it for $1.2$ million years with each of the 4 rocks, and compare the core with that of a 1-D model.
-Erebus uses 65 nodes per side, and both models use a tenth of the default permeability of the metal.
+Erebus uses 65 nodes per side, and both models use a metal permeability of $10^{-10}$ m$^2$, a tenth of the default.
 The core is all rock with at least $40$ % metal by volume.
 
 **How we know the right answer.**
 A separate program solves the same balance of heat, iron and FeS for $400$ shells of a sphere.
 It shares no code for the metal with `Erebus.jl`.
 A calculation by hand checks this program: in a body of $1313$ K that has drained for a long time, the rock keeps its solid iron and $5$ % melt, and all other metal is in the core.
-This balance gives a core radius of $6.07$ km for the third rock, and the program gives $6.10$ km with shells of $0.1$ km.
+For the third rock, a melt mass fraction of $9.06675$ % gives a core radius of $6.07$ km.
+Rounding the melt to $9.1$ % first gives $6.09$ km.
+The program gives $6.10$ km with shells of $0.1$ km.
 
 **Why it matters.**
 The rock with the most iron does not form the largest core.
@@ -259,7 +261,10 @@ On the grid the edge of the core spreads over 2 to 3 cells of $0.75$ km, so the 
 The result depends on the share of the volume from which on the melt flows, $5$ % by default.
 With $2$ % the 1-D model gives the third rock a core of $7.00$ km and $5.0 \times 10^{15}$ kg, and the rock with $18$ % iron then forms a core as well.
 The mass of the core on the grid is $17$ to $19$ % too low with 65 nodes, and $28$ % with 33 nodes, because the cells at its edge hold metal that is not packed.
-The tenth of the default permeability saves short steps of the flow.
+The lower permeability allows longer steps.
+For the third rock, the 1-D model reaches half the final core mass after $635\,000$ years.
+At the default $10^{-9}$ m$^2$, half the mass arrives after $610\,000$ years.
+The final core then has a radius of $5.40$ km and a mass of $2.30 \times 10^{15}$ kg.
 With the default the 1-D model puts at most $3$ % more metal in the core, and half of it arrives up to $25\,000$ years earlier.
 
 !!! details "Test details"

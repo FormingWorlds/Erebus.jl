@@ -36,8 +36,9 @@ Rock with more free iron therefore holds less oxidized iron:
 | 12, 8, 7 | 11.6 | 14.6 | 3647 | 1648 |
 | 18, 3, 4 | 10.8 | 5.2 | 3725 | 1711 |
 
-Only the free iron counts as $\mathrm{Fe}^0$ in the [redox state](redox_partitioning_mineralogy.md), while $^{60}\mathrm{Fe}$ follows every iron atom of the start rock, also those in FeS and FeO.
-The decay heat of the silicate stays that of the start rock when accreted rock holds another FeO, or when iron moves between the silicate and the metal.
+Only free iron counts as $\mathrm{Fe}^0$ in the [redox state](redox_partitioning_mineralogy.md).
+The decay heat of $^{60}\mathrm{Fe}$ depends on the iron in each marker, including iron in FeS and in the silicate.
+Accreted rock supplies its own iron, and a reaction that transfers iron between phases leaves the total number of iron atoms unchanged.
 Rock that a growing body takes up holds the same mix, unless [`[accretion]`](../reference/config_schema.md#accretion) gives amounts of its own.
 
 ### Melting of Iron with FeS
@@ -137,7 +138,11 @@ Above that connectivity threshold, buoyancy drives slow interstitial Darcy perco
 $$v_\mathrm{perc} = \frac{k_\mathrm{metal}(\phi_m)}{\phi_m\eta_\mathrm{metal}}\Delta\rho\,g$$
 
 Here $k_\mathrm{metal}(\phi_m)$ is the modified Kozeny-Carman metal permeability above the percolation threshold, $\eta_\mathrm{metal}$ is liquid iron viscosity ($10^{-2}\;\text{Pa}\cdot\text{s}$), and $\Delta\rho$ is the metal-silicate density contrast.
-Capillary pinning leaves a small 2 % residual trapped metal fraction behind in unmelted rock until silicate melting disaggregates the grain framework.
+Percolation starts above `phi_crit_perc` (5 % molten metal by volume) and stops at or below the same threshold.
+The lower limit `phi_residual` (2 %) bounds the amount a cell can release in one substep.
+It does not let percolation continue from 5 % down to 2 %.
+When percolation and droplet settling both operate, this limit decreases as the silicate melts.
+At 45 % silicate melt the default limit is 1 %, so a cell with 0.5 % molten metal releases none.
 
 ### Hindered Stokes Droplet Settling in Magma Oceans
 

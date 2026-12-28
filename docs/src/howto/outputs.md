@@ -113,6 +113,10 @@ println("Pore fluid overpressured cells (peff < 0): ", count(peff .< 0))
 
 `Erebus.jl` supports exact checkpoint resumption. You can continue execution from any saved checkpoint without recomputing earlier timesteps.
 
+For a rock mix, `w_Fe_silicate0_m` records the initial iron mass in kg per kg of dry silicate for each marker.
+Without redox chemistry the decay heat of iron uses this field.
+A restart needs it if accretion supplies silicate with a different FeO concentration and `hr_fe` is active without redox chemistry.
+
 ### 1. Via Command Line
 
 Pass the `--restart` flag followed by the checkpoint path:

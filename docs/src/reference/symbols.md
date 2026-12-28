@@ -115,7 +115,7 @@ Stages 4, 5, and 6 repeat up to $n_\mathrm{iter}$ (`solver.max_thermochemical_it
 | $Q_\mathrm{shear}, Q_\mathrm{adiabatic}$ | Shear/compaction/Darcy dissipation and adiabatic heating | $\text{W/m}^3$ | `compute_shear_heating!`, `compute_adiabatic_heating!` (`src/physics/dissipation.jl`) |
 | $Q_\mathrm{seg}$ | Gravitational plus counterflow sensible segregation heat | $\text{W/m}^3$ | `apply_metal_segregation!` (`src/numerics/segregation.jl`) |
 | $X_\mathrm{Fe}, X_\mathrm{fem}$ | Bulk metal volume fraction and molten metal share | dimensionless | `apply_metal_segregation!` (`src/numerics/segregation.jl`) |
-| $\phi_\mathrm{m}, \phi_\mathrm{res}$ | Molten metal fraction ($X_\mathrm{Fe} X_\mathrm{fem}$) and residual trap threshold | dimensionless | `metal_segregation_velocity` (`src/physics/core_dynamics.jl`), `coreformation.phi_residual` |
+| $\phi_\mathrm{m}, \phi_\mathrm{res}$ | Molten metal volume fraction and the fraction held back per substep. Percolation requires $\phi_\mathrm{m}>\phi_\mathrm{crit,perc}$. | dimensionless | `coreformation.phi_residual`, `coreformation.phi_crit_perc` |
 | $v_\mathrm{perc}, \mathbf{v}_\mathrm{seg}$ | Porous metal percolation speed and full metal segregation velocity | $\text{m/s}$ | `_percolation_interstitial_velocity`, `metal_segregation_velocity` (`src/physics/core_dynamics.jl`) |
 | $k_\mathrm{Fe}, \eta_\mathrm{Fe}, \Delta\rho$ | Molten-metal permeability, dynamic viscosity, and metal-silicate density contrast | $\text{m}^2$, $\text{Pa}\cdot\text{s}$, $\text{kg/m}^3$ | `metal_permeability`, `metal_segregation_velocity` (`src/physics/core_dynamics.jl`) |
 

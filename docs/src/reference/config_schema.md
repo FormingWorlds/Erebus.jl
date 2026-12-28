@@ -583,8 +583,8 @@ Parameters controlling iron core formation, porous metal percolation, Stokes dro
 | `dT_metal` | `Float64` | `50.0` | K | Temperature range in which the metal melts; without `Xfe_bulk` the range of 1 melting reaction, the eutectic one or that of iron or FeS alone | $> 0$; $\le 200$ without `Xfe_bulk` |
 | `k_metal_ref` | `Float64` | `1.0e-9` | $\text{m}^2$ | Reference permeability for liquid metal percolation | $> 0$ |
 | `perm_exponent` | `Float64` | `3.0` | - | Power-law exponent for metal permeability function | $> 0$ |
-| `phi_crit_perc` | `Float64` | `0.05` | - | Critical porosity threshold for percolation connectivity | $\in [0, \phi_{\text{pack}})$ |
-| `phi_residual` | `Float64` | `0.02` | - | Irreducible percolation trap fraction, blended smoothly to zero across $[F_{\text{settle\_start}}, F_{\text{perc\_end}}]$ when settling is active | $\in [0, \phi_{\text{crit\_perc}}]$ |
+| `phi_crit_perc` | `Float64` | `0.05` | - | Molten metal volume fraction above which metal percolates through solid silicate | $\in [0, \phi_{\text{pack}})$ |
+| `phi_residual` | `Float64` | `0.02` | - | Lower bound on the molten metal left in a cell per substep. Percolation stops at `phi_crit_perc`. With settling active the bound falls to zero over $[F_{\text{settle\_start}}, F_{\text{perc\_end}}]$. | $\in [0, \phi_{\text{crit\_perc}}]$ |
 | `phi0` | `Float64` | `0.1` | - | Reference porosity for liquid metal Kozeny-Carman permeability | $\in (0, 1)$ |
 | `droplet_size_mode` | `Symbol` | `:capillary_mean` | - | Metal droplet diameter calculation mode (`:capillary_mean`, `:bond_mean`, `:weber_mean`, `:weber_turbulent`, `:fixed`) | valid symbol |
 | `droplet_diameter_fixed` | `Float64` | `5.0e-3` | m | Fixed droplet diameter when `droplet_size_mode = :fixed` | $> 0$ |
@@ -888,7 +888,7 @@ transition_width = 0.10
 | `XH2O_dry_wtpct` | `Float64` | `0.1` | wt% | Water mass fraction inside snowline | $\ge 0$ |
 | `XC_accreted_ppm` | `Float64` | `1000.0` | ppmw | Carbon abundance in accreted shell | $\ge 0$ |
 | `XN_accreted_ppm` | `Float64` | `100.0` | ppmw | Nitrogen abundance in accreted shell | $\ge 0$ |
-| `XS_accreted_ppm` | `Float64` | `10000.0` | ppmw | Sulfur abundance in accreted shell | $\ge 0$ |
+| `XS_accreted_ppm` | `Float64` | `10000.0` | ppmw | Sulfur in the accreted silicate, in addition to the sulfur in metal sulfide | $\ge 0$ |
 | `Sigma_peb_0` | `Float64` | `50.0` | $\text{kg/m}^2$ | Pebble surface density at 1 AU | $\ge 0$ |
 | `p_peb` | `Float64` | `1.0` | - | Pebble surface density power law exponent | - |
 | `stokes_number` | `Float64` | `0.05` | - | Aerodynamic pebble Stokes number | $> 0$ |
@@ -992,7 +992,7 @@ With `model = "henke2012"` the configuration check needs:
 ```
 ## `[refractory]`
 
-Configuration for refractory elemental budgets (carbon, nitrogen, sulfur, phosphorus, hydrogen) and thermal organic pyrolysis kinetics.
+The model reads refractory C, N, H, S and P in kg per kg of silicate, so the defaults that sum to 2.62 are unusable.
 
 ```toml
 [refractory]

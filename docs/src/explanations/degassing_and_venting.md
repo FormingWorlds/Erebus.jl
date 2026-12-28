@@ -56,7 +56,7 @@ Below the freezing point, pore ice acts as a stiff solid; above it, the liquid b
 ### Refractory Dust Delivery and Organic Matter Pyrolysis
 
 Inside the inner disk where ices cannot condense, refractory dust grains still deliver large budgets of carbon, sulfur, phosphorus, and trace nitrogen and hydrogen.
-Chondritic insoluble organic matter, sulfides, and phosphides lock most of the disk sulfur and phosphorus and more than half of the carbon into solid grains before accretion.
+The model reads refractory C, N, H, S and P in kg per kg of silicate, so the defaults that sum to 2.62 are unusable.
 
 | Element | Chondritic refractory share | Primary solid carrier and reference |
 |:---|:---|:---|

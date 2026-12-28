@@ -126,8 +126,12 @@ Accreted rock holds the same, unless [`[accretion]`](../reference/config_schema.
 The iron of FeS adds nothing to the budget, because $\mathrm{Fe^{2+}}$ and $\mathrm{S^{2-}}$ have their reference valence.
 With `coreformation.Xfe_bulk`, all metal counts as $\mathrm{Fe^0}$ and the silicate holds 15 % FeO.
 Without `coreformation.Xfe_bulk`, iron moves between the FeO of the silicate and the metal in both directions, and each marker keeps the sum: organic matter below about 900 K makes $\mathrm{CH_4}$ and takes iron out of the metal, and hotter organic matter makes $\mathrm{CO}$ and adds iron to it.
-When a marker loses all its metal in this way, the hydrogen, carbon and nitrogen of the metal go to the silicate.
-Metal that flows leaves the FeO in the silicate: each marker keeps the FeO per kilogram of its silicate, so rock that gains metal holds less FeO per kilogram.
+The model replaces silicate with the same volume of denser iron during reduction, so the dry rock gains mass.
+For example, reduction of all the FeO in rock with $4$ wt% FeO increases the dry mass by $1.81$ %.
+The fractional increase is $0.04(M_\mathrm{Fe}/M_\mathrm{FeO})(1-\rho_\mathrm{sil}/\rho_\mathrm{Fe})$, where $M$ denotes molar mass and $\rho$ density.
+When oxidation consumes all the metal, the hydrogen, carbon and nitrogen of the metal go to the silicate.
+During metal flow each marker keeps its FeO concentration per kilogram of silicate.
+If this concentration varies across the body, the exchange of silicate between cells can change the total iron mass.
 
 **Where this is checked.** `test/test_redox.jl` and `test/test_volatile_mixtures.jl`.
 
