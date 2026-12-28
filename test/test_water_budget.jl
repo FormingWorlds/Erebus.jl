@@ -116,10 +116,10 @@ end
     end
 end
 
-@testset "The water budget uses an insulated surface with and without vents" begin
+@testset "The water budget bodies use an insulated surface" begin
     dry = WBV.small_body_config(; WB_DEHYDRATION..., phi0=1.0e-4)
     vented = WBV.small_body_config(; WB_VENT..., k_rock=1.0e-13)
-    for cfg in (dry, vented)
+    for cfg in (dry, vented, WBV.long_body_config())
         @test cfg.thermodynamics.surface_temperature === :insulated
         @test Erebus.check_surface_heat_loss(cfg) === nothing
         air = wb_with(cfg.thermodynamics; surface_temperature=:sticky_air)
