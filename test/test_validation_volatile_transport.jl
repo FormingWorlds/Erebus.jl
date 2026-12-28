@@ -117,6 +117,28 @@ const VT_SUITE_RECORD = DEFAULT_VOLATILE_TRANSPORT_SUITE_RECORD
         end
     end
 
+    @testset "The limits of the escaped share reject no escape and twice the escape" begin
+        ids = filter(startswith("esc_frac_total_"), VTV.suite_metric_ids())
+        @test length(ids) == 7
+        for id in ids
+            ref, lim = VTV.suite_reference_value(id), VTV.metric_limit(id)
+            @test 0.0 < lim.atol <= 0.5 * ref
+            @test VTV.metric_passes(ref, ref, lim)
+            @test !VTV.metric_passes(0.0, ref, lim) &&
+                !VTV.metric_passes(2.0 * ref, ref, lim)
+        end
+        # Finer cells have a smaller error, and the bodies of the radius sweep have 65 nodes
+        share(id) = VTV.metric_limit(id).atol / VTV.suite_reference_value(id)
+        @test share("esc_frac_total_nx33") >
+            share("esc_frac_total_nx65") >
+            share("esc_frac_total_nx129")
+        for id in ("r35", "r50", "r150", "r300")
+            @test isapprox(
+                share("esc_frac_total_$id"), share("esc_frac_total_nx65"); rtol=0.02
+            )
+        end
+    end
+
     @testset "Case 1: 0-D Nernst partitioning, C-H-O-N-S graphite equilibrium, and escape" begin
         zd = VTV.evaluate_zero_d_benchmarks()
 
@@ -323,6 +345,13 @@ const VT_SUITE_RECORD = DEFAULT_VOLATILE_TRANSPORT_SUITE_RECORD
             ref_p = VTV.expected_metric_references(; ref=bench.reference)[pos_id]
             @test 0.0 < lim_p.atol < 0.60 * ref_p
         end
+
+        # A run without escape fails the check, and only by its escaped share
+        no_escape = merge(bench.metrics, Dict("esc_frac_total_nx65" => 0.0))
+        failed(m) =
+            VTV.check_validation_reproducibility((; bench..., metrics=m), VT_RECORD)[2]
+        new_errs = setdiff(failed(no_escape), errs_rep)
+        @test !isempty(new_errs) && all(contains("esc_frac_total_nx65"), new_errs)
 
         # Closed 3-D elemental H, C, N, S, O, and Fe conservation in live Nx = 65 run
         @test 0.0 <= bench.metrics["closure_H_drift_nx65"] <= VTV.CLOSURE_DRIFT_LIMIT
