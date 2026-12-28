@@ -781,8 +781,24 @@ end
         plain = Erebus.save_state(joinpath(dir, "plain.jld2"), n.state, n.coords, none)
         taken = Erebus.load_simulation_state(
             plain; current_cfg=s.cfg, force_restart_config=true
-        )[1].markers.groups.metal
-        @test isapprox(taken.Xfe_S_m, metal.Xfe_S_m; rtol=1.0e-14)
+        )[1].markers
+        @test isapprox(taken.groups.metal.Xfe_S_m, metal.Xfe_S_m; rtol=1.0e-14)
+        # The iron oxides belong to the same rock as the metal.
+        without = RMV.with_fields(s.cfg; redox=RedoxConfig(; active=false))
+        fresh = RMV.body_state(without)
+        no_redox = Erebus.save_state(
+            joinpath(dir, "no_redox.jld2"), fresh.state, fresh.coords, without
+        )
+        enabled = Erebus.load_simulation_state(
+            no_redox; current_cfg=s.cfg, force_restart_config=true
+        )[1].markers
+        for restored in (taken, enabled)
+            m = findfirst(<(3), restored.core.tm)
+            iron = mix_of_marker(restored, m)
+            @test isapprox(iron.FeO, 7.0; rtol=1.0e-12)
+            @test isapprox(iron.all_iron, mix_of_marker(s.state.markers, m).all_iron; rtol=1.0e-12)
+            @test isapprox(restored.groups.redox.nFe0_m[m] * Erebus.M_Fe, 0.12; rtol=1.0e-12)
+        end
         # A file of rock without metal takes the metal of the mix
         data = Erebus.JLD2.load(path)
         foreach(k -> delete!(data, k), ("Xfe_bulk", "Xfe_S_m", "Xfem", "Xfem0"))
@@ -1265,7 +1281,7 @@ end
     after = carbon_and_valence(markers)
     moved = after.gas .- start.gas
     # The iron can give 3 electrons per Fe(0) and 1 per Fe(2+): 9.2 mol per kg of silicate
-    @test 0.01 < minimum(abs, moved[rock] ./ silicate[rock]) < 9.3
+    @test all(x -> 0.01 < abs(x) < 9.3, moved[rock] ./ silicate[rock])
     @test isapprox(after.carbon[rock], start.carbon[rock]; rtol=1.0e-9)
     @test isapprox((after.iron .- left)[rock], .-moved[rock]; rtol=1.0e-7)
     silicate_after = core.n_rock_m .* Erebus.VDˢ .* MIX_RHO_SIL
@@ -1623,6 +1639,22 @@ end
         Erebus.interpolate_markers_to_grid!(s.state, s.coords, cfg)
         @test isapprox(mix_of_marker(markers, last(new)).FeO, held.FeO; rtol=1.0e-9)
     end
+end
+
+@testset "Iron inventory of an alloy given by volume before reduction" begin
+    # Reduction can exhaust FeO to the last bit, which determines the oxygen fugacity.
+    redox = Erebus.setup_marker_redox_properties(
+        1,
+        RedoxConfig(; active=true, initial_x_ferric=0.0);
+        initial_xfe_bulk=[0.2],
+        rho_metal=7000.0,
+        rhosolid=3000.0,
+    )
+    silicate = 1.0 - 1400.0 / 3800.0
+    kg_per_mol = Float64(71844 // 1000000)
+    @test isequal(redox.nFe2_m[1], silicate * 0.15 / kg_per_mol)
+    @test iszero(redox.nFe3_m[1])
+    @test isapprox(redox.nFe0_m[1] * Erebus.M_Fe, 1400.0 / 3800.0; rtol=1.0e-14)
 end
 
 @testset "A metal share by volume gives the rock with a eutectic metal" begin
