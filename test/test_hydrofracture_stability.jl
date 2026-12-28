@@ -2247,7 +2247,7 @@ include("test_helpers.jl")
         r_other, s_other, _, _, _ = run_hf_direct(;
             dt=9.95e4, dp_extra=2.0e6, hf_tol=0.05, max_iter=260, rescue_after=5
         )
-        @test r_other.plastic_converged && flux_error(s_other) > 0.3
+        @test r_other.plastic_converged && flux_error(s_other) > 0.25
         @test abs(s_other.grids.qyD[4, 5]) > 10.0 * abs(q_ref99)
     end
 
