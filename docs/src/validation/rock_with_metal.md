@@ -10,7 +10,7 @@ Without these checks, a body could gain or lose metal when its pores close, cond
 ### The rule in brief
 
 The parameter `coreformation.Xfe_bulk` is the volume of metal over the volume of metal and dry silicate.
-The cases on this page set it to $0.20$, so $1$ m$^3$ of solid without pores holds $0.2$ m$^3$ of metal and $0.8$ m$^3$ of dry silicate.
+Unless a case states another value, it is $0.20$ on this page, so $1$ m$^3$ of solid without pores holds $0.2$ m$^3$ of metal and $0.8$ m$^3$ of dry silicate.
 Rock without this parameter holds iron and FeS instead, see [Iron and FeS in the Rock](rock_mix.md).
 With $5700$ kg/m$^3$ for solid metal and $3300$ kg/m$^3$ for dry silicate, this is $30$ percent of the weight.
 The pores come on top: rock with a porosity of $0.2$ holds $64$ percent silicate, $16$ percent metal and $20$ percent pores.

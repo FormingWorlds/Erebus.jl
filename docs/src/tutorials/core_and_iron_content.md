@@ -77,7 +77,7 @@ using Erebus
 
 for iron in (0, 6, 12, 18)
     data = load_state("output_rock_mix_$iron/output_00030.jld2")
-    rock = data["tm"] .< 3
+    rock = data["tm"] .< 3                  # material of a marker: 1 and 2 are rock, 3 is space
     metal = data["Xfe_bulk"][rock]          # volume of metal over volume of solid
     sulfur = data["Xfe_S_m"][rock] ./ 1.0e4  # sulfur in the metal [% of the weight]
     println(
@@ -123,7 +123,7 @@ Here $R = 50$ km is the radius of the body, and $\phi_\mathrm{melt}$ and $\phi_\
 The cells of the grid are $4.4$ km wide, so a difference of 1 or 2 km is no surprise.
 
 - **Without free iron nothing melts.** FeS alone melts at $1463$ K.
-- **A core needs iron and FeS.** The rock with $6$ % iron and $12$ % FeS forms the largest core. With more iron and less FeS there is less melt, because the FeS runs out.
+- **Below $1463$ K a core needs iron and FeS.** The rock with $6$ % iron and $12$ % FeS forms the largest core. With more iron and less FeS there is less melt, because the FeS runs out.
 - **The rock with the most iron keeps it all.** Its $2.5$ % of melt stays below the limit of $5$ %.
 - **The core holds more sulfur than the rock had.** The metal of the default rock starts with $14.6$ % sulfur. The metal of the core holds up to $27.9$ %, and the rock that lost melt keeps at least $12.6$ %.
 

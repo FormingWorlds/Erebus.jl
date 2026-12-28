@@ -55,7 +55,7 @@ The volume of the rock is the sum of the volumes of its parts, with $7874$ kg/m$
 The atoms of iron follow from the molar masses alone.
 
 **Why it matters.**
-The free iron can react with water and makes hydrogen, and the weight of the rock sets the pressure in the body.
+Only the free iron counts as metal in the redox state, and the weight of the rock sets the pressure in the body.
 
 ```@raw html
 <div class="validation-fig-light">
@@ -72,6 +72,7 @@ The free iron can react with water and makes hydrogen, and the weight of the roc
 
 **How to read the plot.**
 Each place on the horizontal axis is 1 rock, with its free iron and its FeS.
+The vertical axes show the density of the solid in kg/m$^3$ (a), the free iron in mol per kg of rock (b), and all iron atoms in percent of the weight (c).
 The dots of Erebus must lie on the short lines, which we calculated by hand.
 The crosses show 2 wrong rules: FeS as heavy as iron in panel (a), and the iron of FeS counted as free iron in panel (b).
 Panel (c) shows that all 4 rocks hold between $20$ and $23$ % iron atoms.
@@ -95,7 +96,7 @@ Then we add up the heat that the melting takes, from the heat capacity of the ro
 
 **How we know the right answer.**
 [Buono and Walker (2011)](../reference/bibliography.md#Core-Formation-and-Metal-Silicate-Segregation) fitted the liquidus between iron and the eutectic to experiments (their Eq. 1).
-All sulfur of the metal is in the melt, and the melt holds the sulfur of the liquidus.
+In the 3 rocks of the table all sulfur of the metal is in the melt, and the melt holds the sulfur of the liquidus.
 The amount of melt follows from these 2 facts by hand:
 
 | Free iron + FeS | Melt at $1313$ K | at $1400$ K | at $1600$ K |
@@ -106,9 +107,11 @@ The amount of melt follows from these 2 facts by hand:
 
 The numbers are percent of the weight of the rock.
 Rock without free iron melts at the melting point of FeS, $1463$ K ([NIST, 1998](../reference/bibliography.md#Thermodynamics,-Redox-Buffers,-and-Gas-Speciation)).
+The model spreads this melting over $50$ K, up to $1513$ K.
 
 **Why it matters.**
 The metal starts to flow when its melt fills $5$ % of the volume.
+The table gives percent of the weight; for the third rock, the $9.1$ % at $1313$ K are $6.5$ % of the volume.
 The amount of the first melt therefore decides if a core forms before the silicate melts.
 
 ```@raw html
@@ -125,12 +128,12 @@ The amount of the first melt therefore decides if a core forms before the silica
 ```
 
 **How to read the plot.**
-Panel (a) shows the temperature above which the whole metal is liquid, against its sulfur.
+Panel (a) shows the temperature in K above which the whole metal is liquid, against its sulfur in percent of the weight.
 The dots of Erebus must lie on the line.
 The open signs come from the assessment of [Waldner and Pelton (2005)](../reference/bibliography.md#Core-Formation-and-Metal-Silicate-Segregation), which we show for comparison only.
-Panel (b) shows the melt of each rock: the lines are the reference, and the dots of Erebus must lie on them.
-The dashed line is the rule for 1 kind of metal, which melts all metal of the third rock up to $1263$ K.
-Panel (c) shows the heat of fusion that the rock took: each dot must lie on the line for the molten mass.
+Panel (b) shows the melt of each rock in percent of its weight, against the temperature in K: the lines are the reference, and the dots of Erebus must lie on them.
+The dashed line is the rule for 1 kind of metal, which melts all metal of the third rock between $1213$ and $1263$ K.
+Panel (c) shows the heat of fusion that the rock took, in MJ per m$^3$ of rock, against the temperature in K: each dot must lie on the line for the molten mass.
 
 **Known limit.**
 The sulfur of the first melt is not certain.
@@ -156,7 +159,7 @@ This check fails if iron, FeS, hydrogen, carbon or nitrogen gets lost while the 
 
 **What it tests.**
 A body at $1330$ K holds the second or the third rock.
-Part of its metal is liquid and flows towards the centre for $3 \times 10^{10}$ s.
+Part of its metal is liquid and flows towards the centre for $3 \times 10^{10}$ s, about $950$ years.
 For each cell of the grid we compare the FeS that it gained with the metal that it gained.
 
 **How we know the right answer.**
@@ -182,6 +185,7 @@ The core gets more sulfur than the rock had, and the rock that stays behind melt
 
 **How to read the plot.**
 Each dot is 1 cell of the grid, and cells that lost metal have negative values.
+The horizontal axis is the metal that the cell gained and the vertical axis the FeS that it gained, both in percent of the metal of a full cell.
 All dots must lie on the solid line, whose slope is the share of FeS in the melt.
 On the dashed line the moving metal would hold the FeS of the whole metal.
 
@@ -193,7 +197,7 @@ This keeps the iron and the FeS of the cell, but it removes differences between 
     - Tolerance: `1.0e-9` for the FeS against the metal that moved; `1.0e-12` for the iron, FeS, H, C and N of a body whose markers hold 5 different rocks at 13 temperatures.
     - The test also takes a rock with $1$ % iron and $16$ % FeS, which keeps solid FeS beside its melt.
     - A run of 3 steps of 1000 years keeps its iron and its FeS to `1.0e-10`, for a sphere and for a disk.
-    - A run that stops and starts again gives the same markers, bit for bit.
+    - A run that stops and starts again gives the same markers, bit for bit. This and the next check compare runs of Erebus with each other.
     - With heat of $^{26}$Al and flow for 40 000 years, a run of 20 steps differs from 1 of 10 steps by at most 3 % of the warming and 0.5 % of the change in sulfur, and from 1 of 40 steps by less.
     - Test ids: testsets "The melt takes the sulfur of the melt along", "The body keeps its iron, FeS, H, C and N while the metal flows", "A run keeps its iron and FeS, and the core takes the sulfur" and "Shorter time steps give the same temperature and sulfur" in `test/test_rock_mix.jl`.
     - Command: `julia --project=. -e 'using Test; include("test/test_rock_mix.jl")'`.
@@ -208,6 +212,8 @@ This check fails if solid iron sinks together with the melt, if the melt starts 
 **What it tests.**
 A sphere of $20$ km radius with $25$ % pores forms $0.85$ million years after the oldest solids of the Solar System at $290$ K, and the decay of $^{26}$Al heats it.
 We follow it for $1.2$ million years with each of the 4 rocks, and compare the core with that of a 1-D model.
+Erebus uses 65 nodes per side, and both models use a tenth of the default permeability of the metal.
+The core is all rock with at least $40$ % metal by volume.
 
 **How we know the right answer.**
 A separate program solves the same balance of heat, iron and FeS for $400$ shells of a sphere.
@@ -217,7 +223,9 @@ This balance gives a core radius of $6.07$ km for the third rock, and the progra
 
 **Why it matters.**
 The rock with the most iron does not form the largest core.
-The first melt needs iron and FeS: the core is largest for the rock with $6$ % iron and $12$ % FeS, and the rock with $18$ % iron and $3$ % FeS makes too little melt and keeps all its metal.
+The first melt needs iron and FeS, so the core is largest for the rock with $6$ % iron and $12$ % FeS.
+The rock with $18$ % iron and $3$ % FeS makes too little melt and keeps all its metal.
+The rock without free iron forms a core too, but only when its FeS melts at $1463$ K.
 
 ```@raw html
 <div class="validation-fig-light">
@@ -233,9 +241,11 @@ The first melt needs iron and FeS: the core is largest for the rock with $6$ % i
 ```
 
 **How to read the plot.**
-In panel (a) the lines are the 1-D model and the dots are Erebus, with 1 colour for each rock.
+Panel (a) shows the core radius in km against the time after formation in million years.
+The lines are the 1-D model and the dots are Erebus, with 1 colour for each rock.
 The rock without free iron melts last, at the melting point of FeS.
-Panels (b) and (c) show the third rock at the end: the core holds $65$ % metal, and its metal has more sulfur than the rock had.
+Panels (b) and (c) show the third rock at the end, against the distance from the centre in km: the metal in percent of the volume of the solid, and its sulfur in percent of its weight.
+The core holds $65$ % metal, and its metal has more sulfur than the rock had.
 On the grid the edge of the core spreads over 2 to 3 cells of $0.75$ km, so the dots of the radius lie up to about half a cell below the lines.
 
 | Free iron + FeS | Core radius: 1-D model | Erebus | Core mass: 1-D model | Erebus | Sulfur of the core: 1-D model | Erebus |
@@ -249,12 +259,11 @@ On the grid the edge of the core spreads over 2 to 3 cells of $0.75$ km, so the 
 The result depends on the share of the volume from which on the melt flows, $5$ % by default.
 With $2$ % the 1-D model gives the third rock a core of $7.00$ km and $5.0 \times 10^{15}$ kg, and the rock with $18$ % iron then forms a core as well.
 The mass of the core on the grid is $17$ to $19$ % too low with 65 nodes, and $28$ % with 33 nodes, because the cells at its edge hold metal that is not packed.
-All runs of this case use a tenth of the default permeability of the metal, which needs fewer short steps of the flow.
+The tenth of the default permeability saves short steps of the flow.
 With the default the 1-D model puts at most $3$ % more metal in the core, and half of it arrives up to $25\,000$ years earlier.
 
 !!! details "Test details"
     - Reference: `solve_metal_mix_sphere` in `benchmarks/validation_metal_mix.jl`. With 200 shells or with steps of 10 000 years in place of 5000 years the radius changes by at most 50 m.
-    - Core: all rock with at least 40 % metal by volume, in both models.
     - Tolerance at 65 nodes, as for the percolation case of [Core Formation](core_formation.md): 1.25 cells for the radius and 40 000 years for the time at which the core has half of its last radius. The runs differ by at most 0.53 cells and 2500 years, as the run script prints.
     - The test runs the third rock with 33 nodes: 0.5 cells for the radius, 0.5 % for the sulfur of the core and 80 000 years for the time at which the core has half of its last mass.
     - Test ids: testsets "A drained sphere keeps its solid iron and 5.0 % of melt", which checks the 1-D model against the balance by hand, and "Core of a sphere that heats up, in 2-D and in 1-D" in `test/test_rock_mix_core.jl`.

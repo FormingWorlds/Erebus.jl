@@ -580,7 +580,7 @@ Parameters controlling iron core formation, porous metal percolation, Stokes dro
 | `Xfe_bulk` | `Float64` | `NaN` | - | Metal share of the rock at the start: volume of metal over the volume of metal and dry silicate, without pores and bound water (`0.20` is 30 % of the weight of the dry solid); also sets the radionuclide concentrations per phase. Not given (`NaN`): the rock takes its metal from [`[rock_mix]`](#rock_mix) | $\in [0, \phi_{\text{pack}}]$ |
 | `phi_pack` | `Float64` | `0.65` | - | Maximum packing fraction of segregated core metal | $\in (0, 1]$ |
 | `T_eutectic` | `Float64` | `1213.0` | K | Metallic Fe-Ni-S initial melting temperature (eutectic lowered by Ni, P, C), with `Xfe_bulk` | $> 0$ |
-| `dT_metal` | `Float64` | `50.0` | K | Temperature range in which the metal melts; with `[rock_mix]` the range of 1 melting reaction, the eutectic one or that of iron or FeS alone | $> 0$; $\le 200$ with `[rock_mix]` |
+| `dT_metal` | `Float64` | `50.0` | K | Temperature range in which the metal melts; without `Xfe_bulk` the range of 1 melting reaction, the eutectic one or that of iron or FeS alone | $> 0$; $\le 200$ without `Xfe_bulk` |
 | `k_metal_ref` | `Float64` | `1.0e-9` | $\text{m}^2$ | Reference permeability for liquid metal percolation | $> 0$ |
 | `perm_exponent` | `Float64` | `3.0` | - | Power-law exponent for metal permeability function | $> 0$ |
 | `phi_crit_perc` | `Float64` | `0.05` | - | Critical porosity threshold for percolation connectivity | $\in [0, \phi_{\text{pack}})$ |
@@ -981,7 +981,7 @@ With `model = "henke2012"` the configuration check needs:
 - reaction, venting, hydrothermal, accretion, telescoping, volatiles, pyrolysis kinetics, magma transport, magma degassing, metal partitioning, redox (which couples metal to gas species), phase tracking, the volatile ice mixture and `poroelasticity.hydrofracture` (which requires pore-water pressure) off;
 - `0 < poroelasticity.phimin <= 1e-3`, and a finite Darcy resistance $\eta_f / k$ at `phimin`;
 - `solver.hydromech_solver = "direct"` (`"matrix_free"` lacks dry-cell equations and `"iterative"` is not validated with dry cells);
-- with core formation active, `porosity.T_sinter` and `materials.tkm0[1:2]` below the lowest melting temperature of the metal: 1263 K with `[rock_mix]`, else `coreformation.T_eutectic`;
+- with core formation active, `porosity.T_sinter` and `materials.tkm0[1:2]` below the lowest melting temperature of the metal: 1263 K without `coreformation.Xfe_bulk`, else `coreformation.T_eutectic`;
 - with `thermodynamics.hr_fe` on and a metal share by volume, `coreformation.Xfe_bulk` in $[0, 1]$ and a positive finite `coreformation.rho_metal`.
 
 ---

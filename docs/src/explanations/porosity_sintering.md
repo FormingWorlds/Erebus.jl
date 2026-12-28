@@ -36,9 +36,10 @@ Because dry pores contain no aqueous fluid or gas phase, `validate_config` rejec
 Initial rock composition must also be anhydrous (`materials.XWsolidm_init = [0.0, 0.0, nan]`).
 
 !!! details "Ordering constraints with metallic core formation and $^{60}\mathrm{Fe}$"
-    When core formation is active, `porosity.T_sinter` (700 K default) and initial rock temperatures `materials.tkm0[1:2]` must lie below `coreformation.T_eutectic` (`ArgumentError` otherwise).
-    Interior rock under pressure therefore sinters before iron melts; markers reaching `T_eutectic` with $\phi_d \ge 10^{-3}$ hold metal immobile until $\phi_d < 10^{-3}$.
-    When `thermodynamics.hr_fe = true`, `coreformation.Xfe_bulk` must lie in $[0, 1]$ with positive finite `coreformation.rho_metal`.
+    When core formation is active, `porosity.T_sinter` (700 K default) and initial rock temperatures `materials.tkm0[1:2]` must lie below the start of metal melting (`ArgumentError` otherwise).
+    The start is 1263 K for rock with iron and FeS, and `coreformation.T_eutectic` with `coreformation.Xfe_bulk`.
+    Interior rock under pressure therefore sinters before iron melts; markers that reach the start of melting with $\phi_d \ge 10^{-3}$ hold metal immobile until $\phi_d < 10^{-3}$.
+    When `thermodynamics.hr_fe = true`, `coreformation.rho_metal` must be positive and finite, and a given `coreformation.Xfe_bulk` must lie in $[0, 1]$.
 
 ---
 

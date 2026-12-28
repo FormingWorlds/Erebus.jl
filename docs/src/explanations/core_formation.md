@@ -19,14 +19,15 @@ Without any input the rock holds 12 % iron, 8 % FeS and 7 % FeO.
 The other 80 % are silicate, which includes the FeO.
 
 Iron and FeS lie side by side as grains, and together they are the *metal phase*.
-Its mass $w_\mathrm{m} = w_\mathrm{Fe} + w_\mathrm{FeS}$ holds the sulfur share
+The sulfur share $w_\mathrm{S}$ is the mass of sulfur over the mass of the metal phase:
 
 $$w_\mathrm{S} = \frac{M_\mathrm{S}}{M_\mathrm{FeS}}\,\frac{w_\mathrm{FeS}}{w_\mathrm{Fe} + w_\mathrm{FeS}}$$
 
-Here $w_\mathrm{Fe}$ and $w_\mathrm{FeS}$ are the 2 inputs, and $M_\mathrm{S}/M_\mathrm{FeS} = 0.365$ is the sulfur share of pure FeS.
+Here $w_\mathrm{Fe}$ and $w_\mathrm{FeS}$ are the 2 inputs, and $M_\mathrm{S}/M_\mathrm{FeS} = 0.365$ is the molar mass of sulfur over that of FeS, the sulfur share of pure FeS.
 The volume of the metal phase is the volume of its iron ($7874\;\text{kg/m}^3$) plus the volume of its FeS ($4830\;\text{kg/m}^3$; [Robie and Hemingway, 1995](../reference/bibliography.md#Thermodynamics,-Redox-Buffers,-and-Gas-Speciation)).
 The default rock therefore holds 11.6 % metal by volume.
-When the FeO is not given, it is 13 % less half of the free iron, because rock with more free iron holds less oxidized iron:
+When the FeO is not given, it is 13 % minus half of the free iron, and 0 above 26 % iron.
+Rock with more free iron therefore holds less oxidized iron:
 
 | Free iron, FeS, FeO [wt%] | Metal [vol%] | Sulfur of the metal [wt%] | Density without pores [kg/m³] | All metal molten at [K] |
 |:---|:---|:---|:---|:---|
@@ -35,7 +36,8 @@ When the FeO is not given, it is 13 % less half of the free iron, because rock w
 | 12, 8, 7 | 11.6 | 14.6 | 3647 | 1648 |
 | 18, 3, 4 | 10.8 | 5.2 | 3725 | 1711 |
 
-Only the free iron counts as $\mathrm{Fe}^0$ in the [redox state](redox_partitioning_mineralogy.md), while $^{60}\mathrm{Fe}$ follows every iron atom, also those in FeS and FeO.
+Only the free iron counts as $\mathrm{Fe}^0$ in the [redox state](redox_partitioning_mineralogy.md), while $^{60}\mathrm{Fe}$ follows every iron atom of the start rock, also those in FeS and FeO.
+The decay heat of the silicate stays that of the start rock when accreted rock holds another FeO, or when iron moves between the silicate and the metal.
 Rock that a growing body takes up holds the same mix, unless [`[accretion]`](../reference/config_schema.md#accretion) gives amounts of its own.
 
 ### Melting of Iron with FeS
@@ -45,28 +47,49 @@ A mixture of iron and FeS melts at the *eutectic*, 1263 K, although iron alone m
 The first melt has a fixed composition with 33 wt% sulfur, whatever the rock holds.
 Rock with much iron and little FeS therefore makes little melt: the FeS runs out, and the rest of the iron stays solid.
 
-The *liquidus* $T_\mathrm{liq}(x)$ is the temperature above which the whole metal phase is liquid.
-Up to the eutectic it follows a fit to experiments at 1 bar ([Buono and Walker, 2011](../reference/bibliography.md#Core-Formation-and-Metal-Silicate-Segregation), Eq. 1), with $T_\mathrm{liq}$ in K and the moles of FeS over those of FeS and iron $x$:
+The *liquidus* $T_\mathrm{liq}$ is the temperature above which the whole metal phase is liquid.
+From pure iron to the eutectic it follows a fit to experiments at 1 bar ([Buono and Walker, 2011](../reference/bibliography.md#Core-Formation-and-Metal-Silicate-Segregation), Eq. 1).
+The fit takes $x$, the moles of FeS over the moles of FeS and free iron, and gives $T_\mathrm{liq}$ in K:
 
 $$T_\mathrm{liq}(x) = 1808.9 - 1412\,x + 4610.8\,x^2 - 6349.1\,x^3 + 2370.4\,x^4$$
 
+The sulfur share follows as $w_\mathrm{S} = x M_\mathrm{S}/(M_\mathrm{Fe} + x M_\mathrm{S})$, with the molar masses $M_\mathrm{Fe}$ and $M_\mathrm{S}$ of iron and sulfur.
 Between the eutectic and FeS the model draws a straight line in the sulfur share to 1463 K; this line is an assumption.
-At a temperature $T$ between the eutectic and the liquidus, solid iron lies beside a melt with the sulfur share $w_\mathrm{liq}(T)$ of the liquidus.
-All sulfur is in the melt, so the molten share $F$ of the metal phase follows from the sulfur alone (the *lever rule*):
 
-$$F(T) = \min\!\left(1,\;\frac{w_\mathrm{S}}{w_\mathrm{liq}(T)}\right)$$
+Between the eutectic temperature and the liquidus, a solid lies beside a melt with the sulfur share $w_\mathrm{liq}(T)$ of the liquidus.
+Below 33 wt% sulfur the solid is iron, and all sulfur is in the melt.
+Above 33 wt% the solid is FeS, with the sulfur share $w_\mathrm{S,FeS} = 0.365$.
+The molten share $F$ of the metal phase follows from the sulfur balance (the *lever rule*), first with solid iron and then with solid FeS:
+
+$$F = \min\!\left(1,\;\frac{w_\mathrm{S}}{w_\mathrm{liq}(T)}\right), \qquad F = \min\!\left(1,\;\frac{w_\mathrm{S,FeS} - w_\mathrm{S}}{w_\mathrm{S,FeS} - w_\mathrm{liq}(T)}\right)$$
+
+Both formulas hold from 1313 K on, except for metal close to pure iron or pure FeS (see the box below).
+Between 1263 and 1313 K the first melt forms gradually, and $F$ is multiplied by $(T - 1263\;\text{K})/50\;\text{K}$.
 
 **Worked example.**
 The metal of the default rock holds 14.6 wt% sulfur.
 At 1313 K the liquidus melt holds 32.2 wt%, so $F = 0.146/0.322 = 0.45$ of the metal is liquid.
 This is 9.1 % of the weight and 6.5 % of the volume of the rock, just above the 5 % at which the melt starts to flow.
-With 18 % iron and 3 % FeS only 2.5 % of the volume melts, so the metal stays in place until the silicate melts too.
+At the same temperature, with 18 % iron and 3 % FeS only 2.5 % of the volume melts, so the metal stays in place until the silicate melts too.
 
-!!! details "Melting range, end members and the metal share as input"
-    - **Melting range.** The eutectic melt forms over `dT_metal` $= 50$ K above 1263 K and not at 1 temperature, which keeps the heat of fusion resolved in time. From 1313 K on, $F$ follows the lever rule.
+!!! details "Melting range, end members and heat of fusion"
+    - **Melting range.** The eutectic melt forms over `dT_metal` $= 50$ K above 1263 K and not at 1 temperature, which keeps the heat of fusion resolved in time.
     - **Nearly pure iron or FeS.** Such a metal phase would melt at 1 temperature. Its last part melts over the same 50 K instead; pure FeS melts from 1463 K to 1513 K.
     - **Heat of fusion.** Each kg of metal that melts takes `L_metal` $= 2.7\times 10^5$ J, whatever its sulfur. The heat capacity of the metal holds this as $L\,\mathrm{d}F/\mathrm{d}T$.
-    - **Metal share as input.** With `coreformation.Xfe_bulk` the metal is a share by volume $X_\mathrm{fe,bulk}$ of 1 alloy, which melts evenly from `T_eutectic` $= 1213$ K to $1263$ K: $F = \mathrm{clamp}\left((T - T_\mathrm{eutectic})/\Delta T_\mathrm{metal}, 0, 1\right)$. The lower temperature stands for nickel, phosphorus and carbon in the alloy. The metal then has `rho_metal_solid` $= 5700\;\text{kg/m}^3$ and the sulfur share `sulfur_fraction` $= 0.31$, and the silicate holds 15 wt% FeO.
+
+### Metal Given as 1 Alloy
+
+With `coreformation.Xfe_bulk` the metal is a share by volume $X_\mathrm{fe,bulk}$ of 1 alloy, and not a mixture of iron and FeS.
+The alloy melts evenly from `T_eutectic` $= 1213$ K to $1263$ K:
+
+$$F = \mathrm{clamp}\!\left(\frac{T - T_\mathrm{eutectic}}{\Delta T_\mathrm{metal}},\,0,\,1\right)$$
+
+The lower temperature stands for nickel, phosphorus and carbon in the alloy.
+Solid metal has `rho_metal_solid` $= 5700\;\text{kg/m}^3$, and the density of the metal goes from solid to liquid in proportion to $F$.
+The sulfur share is `sulfur_fraction` $= 0.31$, and the silicate holds 15 wt% FeO.
+
+**Known limit.** The model computes the liquid share from the temperature after each step and does not remember that solid metal stayed behind.
+Rock that stays between 1213 and 1263 K for a long time can therefore lose more metal than was molten.
 
 ### Melt That Takes Its Sulfur Along
 
@@ -74,16 +97,16 @@ The melt takes most of the sulfur to the core, and solid iron stays behind.
 Melt that leaves a cell takes iron and FeS in the ratio of the liquidus, and the solid iron stays.
 Each marker therefore keeps count of its metal and of its sulfur (`Xfe_S_m`, in ppm of the metal), and the body keeps its iron and its FeS to rounding.
 Rock that lost its melt holds less sulfur, so it melts less when it is heated again; the core takes up melt and gets more sulfur than the rock had.
-The liquid is lighter when it holds more sulfur: $5500\;\text{kg/m}^3$ for the first melt at 1313 K against about $6800\;\text{kg/m}^3$ for pure liquid iron at 1809 K ([Sanloup et al., 2000](../reference/bibliography.md#Core-Formation-and-Metal-Silicate-Segregation)).
+The liquid is lighter when it holds more sulfur: $5500\;\text{kg/m}^3$ for the first melt at 1313 K against about $6800\;\text{kg/m}^3$ for pure liquid iron at 1809 K, from the default density law ([Sanloup et al., 2000](../reference/bibliography.md#Core-Formation-and-Metal-Silicate-Segregation)).
 
 !!! details "Density of liquid metal"
     `coreformation.metal_density_mode` selects $\rho_0(w_\mathrm{S})$ with $T_0 = 1500\;\text{K}$, $\alpha_m = 10^{-4}\;\text{K}^{-1}$ and $K_T = 65\;\text{GPa}$: `:sanloup2000` (default) sets $7020 - 5050\,w_\mathrm{S}$, `:morard2014` sets $7020\,(1 - 0.72\,w_\mathrm{S})$, and `:constant` fixes `rho_metal` $= 5450\;\text{kg/m}^3$ (with `Xfe_bulk` only).
     Then $\rho_\mathrm{liquid}(T,P) = \rho_0\,\max(0.5,\,1 - \alpha_m(T - T_0) + P/K_T)$.
     The volume of the metal of a marker counts iron and FeS with the densities of their solids, also when they are molten, so that melting changes no volume.
 
-**Known limits.**
+### Known Limits of the Metal Melting
 
-- **The sulfur of the first melt is not certain.** The fit of Buono and Walker gives 33.1 wt% at 1263 K. The assessment of [Waldner and Pelton (2005)](../reference/bibliography.md#Core-Formation-and-Metal-Silicate-Segregation) lists 31.6 wt% at 1261 K and calculates 30.7 wt%. With their values the first melt of the default rock is 9.2 or 9.5 % of its weight, not 8.8 %. More melt flows sooner, so the time of core formation carries this error.
+- **The sulfur of the first melt is not certain.** The fit of Buono and Walker (2011) gives 33.1 wt% at 1263 K. The assessment of [Waldner and Pelton (2005)](../reference/bibliography.md#Core-Formation-and-Metal-Silicate-Segregation) lists 31.6 wt% at 1261 K and calculates 30.7 wt%. With their values the first melt of the default rock is 9.2 or 9.5 % of its weight, not 8.8 %. More melt flows sooner, so the time of core formation carries this error.
 - **Nickel is left out.** The metal of meteorites holds some nickel. With phosphorus and carbon it lowers the start of melting by tens of K, so a real core can start to form somewhat earlier than in the model.
 - **Solid iron does not sink.** In rock with much silicate melt, grains of solid iron would sink as well. The model moves liquid metal only.
 - **Sulfur is mixed within a cell.** Each marker of a cell with flow gets the mean sulfur of the metal of this cell.
@@ -97,7 +120,7 @@ Because sintering activates around 700 K, well below the start of metal melting,
 
 Under `porosity.model = :henke2012`, `validate_config` requires that `porosity.T_sinter` and the start temperature of the rock (`materials.tkm0[1:2]`) lie below the start of metal melting, and metal stays in place where $\phi_d \ge 10^{-3}$.
 
-**Known limit.** With the dry pores of Henke and a fixed outer radius, closing pores raise the mass of solid grains while the volume of iron stays the same.
+**Known limit.** With the dry pores of the model of [Henke et al. (2012)](../reference/bibliography.md#Porosity,-Cold-Pressing,-and-Sintering) and a fixed outer radius, closing pores raise the mass of solid grains while the volume of iron stays the same.
 
 **Where this is checked.** [Iron and FeS in the Rock](../validation/rock_mix.md), [Core Formation](../validation/core_formation.md), `test/test_rock_mix.jl`, `test/test_rock_mix_core.jl`, `test/test_core_formation.jl`, and `test/test_porosity_henke.jl`.
 

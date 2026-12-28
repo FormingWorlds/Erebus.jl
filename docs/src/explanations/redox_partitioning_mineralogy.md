@@ -112,20 +112,22 @@ During a simulation, four physical processes evolve the redox state of rock mark
 - **Serpentinization** oxidizes ferrous iron into magnetite as water hydrates olivine; on markers without a separate trapped-$\mathrm{H_2}$ array, prograde hydration raises the silicate ferric iron share irreversibly as hydration advances.
 - **Core segregation** drains metallic iron out of the parcel without changing the ferric-to-ferrous ratio of the remaining silicate matrix.
 - **Surface venting** removes mobile carbon monoxide, carbon dioxide, and methane gases into the atmosphere, transferring their electron budget from rock to gas.
-- **Organic pyrolysis** decomposes neutral organic carbon into oxidized and reduced carbon gases; whenever net carbon oxidation releases electrons, ferrous silicate iron reduces to metallic iron.
+- **Organic pyrolysis** decomposes neutral organic carbon into oxidized and reduced carbon gases, and iron moves between the silicate and the metal to balance the electrons (see [Iron in the Silicate and in the Metal](#Iron-in-the-Silicate-and-in-the-Metal)).
 
 !!! details "16-species `RedoxComponents` struct and marker update rules"
     In `src/redox.jl` (`redox.active = false` by default), `RedoxComponents` tracks 16 molar species ($\mathrm{Fe^0, Fe^{2+}, Fe^{3+}, H_2, H_2O, C^0, CO, CO_2, CH_4, Fe_3C, S^{2-}, S_2, SO_2, SO_4^{2-}, P^{3-}, P^{5+}}$) under `redox.reference = :mantle` or `:crust` ($\mathrm{Fe^{3+}, C^{4+}, S^{6+}}$), with `compute_redox_budget` and `compute_specific_redox_budget` ($RB_M = RB/M$).
     Standalone operators (`serpentinize_redox_budget`, `segregate_core_redox_budget`, `vent_gas_redox_budget`) conserve closed- and open-system $RB$ to $< 10^{-12}$.
-
-    Rock at the start holds the FeO of `rock_mix.w_silicate_FeO` in its silicate (8.75 % of its mass for the default rock), and its free iron counts as $\mathrm{Fe^0}$.
-    Accreted rock holds the same, unless [`[accretion]`](../reference/config_schema.md#accretion) gives amounts of its own.
-    The iron of FeS adds nothing to the budget, because $\mathrm{Fe^{2+}}$ and $\mathrm{S^{2-}}$ have their reference valence.
-    With `coreformation.Xfe_bulk`, all metal counts as $\mathrm{Fe^0}$ and the silicate holds 15 % FeO.
-    With `[rock_mix]`, iron moves between the FeO of the silicate and the metal in both directions, and each marker keeps the sum: organic matter below about 900 K makes $\mathrm{CH_4}$ and takes iron out of the metal, and hotter organic matter makes $\mathrm{CO}$ and adds iron to it.
-    When a marker loses all its metal in this way, the hydrogen, carbon and nitrogen of the metal go to the silicate.
-    Metal that flows leaves the FeO in the silicate: each marker keeps the FeO per kilogram of its silicate, so rock that gains metal holds less FeO per kilogram.
     On time-stepping markers (`src/particles.jl`), `serpentinization_redox = true` raises $\mathrm{Fe^{3+}/(Fe^{2+} + Fe^{3+})}$ toward $x_\mathrm{Fe,init} + 0.5 X_W^s$ (`redox.initial_x_ferric = 0.05`, wet silicate fraction $X_W^s$); `segregation_redox = true` synchronizes `nFe0_m` with `Xfe_bulk`; venting satisfies $RB_\mathrm{rock,init} = RB_\mathrm{rock,final} + RB_\mathrm{gas,vented}$; and `pyrolysis_redox = true` balances $\Delta RB_\mathrm{C} = 2\Delta n_\mathrm{CO} + 4\Delta n_{\mathrm{CO_2}} - 4\Delta n_{\mathrm{CH_4}} = -\Delta RB_\mathrm{rock}$, capping reduced metal growth `Xfe_bulk` at $\phi_\mathrm{pack} = 0.65$ (with `coreformation.Xfe_bulk` only) and rescaling silicate concentrations by $(1 - \phi_\mathrm{fe,old})/(1 - \phi_\mathrm{fe,new})$.
+
+### Iron in the Silicate and in the Metal
+
+Rock at the start holds the FeO of `rock_mix.w_silicate_FeO` in its silicate (8.75 % of its mass for the default rock), and its free iron counts as $\mathrm{Fe^0}$.
+Accreted rock holds the same, unless [`[accretion]`](../reference/config_schema.md#accretion) gives amounts of its own.
+The iron of FeS adds nothing to the budget, because $\mathrm{Fe^{2+}}$ and $\mathrm{S^{2-}}$ have their reference valence.
+With `coreformation.Xfe_bulk`, all metal counts as $\mathrm{Fe^0}$ and the silicate holds 15 % FeO.
+Without `coreformation.Xfe_bulk`, iron moves between the FeO of the silicate and the metal in both directions, and each marker keeps the sum: organic matter below about 900 K makes $\mathrm{CH_4}$ and takes iron out of the metal, and hotter organic matter makes $\mathrm{CO}$ and adds iron to it.
+When a marker loses all its metal in this way, the hydrogen, carbon and nitrogen of the metal go to the silicate.
+Metal that flows leaves the FeO in the silicate: each marker keeps the FeO per kilogram of its silicate, so rock that gains metal holds less FeO per kilogram.
 
 **Where this is checked.** `test/test_redox.jl` and `test/test_volatile_mixtures.jl`.
 

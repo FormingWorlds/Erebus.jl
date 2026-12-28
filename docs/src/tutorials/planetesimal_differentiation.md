@@ -65,7 +65,7 @@ Dissolved volatiles partition between silicate melt and vapor phases:
 
 ### 6. Metallic Core Formation ($1.5 \text{ to } 3.5\text{ Ma}$)
 
-When temperatures reach the Fe-FeS eutectic melting point ($T_{\text{eutectic}} = 1213\text{ K}$):
+When temperatures reach the start of melting of the alloy ($T_{\text{eutectic}} = 1213\text{ K}$):
 1. **Porous Percolation ($F_{\text{silicate}} < F_{\text{settle\_start}} = 0.40$)**: Liquid Fe-FeS drains downward through permeable pore channels in the solid silicate matrix.
 2. **Transition Regime ($0.40 \le F_{\text{silicate}} \le 0.50$)**: A $C^1$-continuous cubic Hermite polynomial smoothly blends percolation and settling velocities as melt pockets coalesce.
 3. **Stokes Droplet Settling ($F_{\text{silicate}} > F_{\text{perc\_end}} = 0.50$)**: In regions where silicates melt extensively into a magma ocean, metal droplets separate and settle rapidly at terminal Stokes velocities modified by Richardson-Zaki hindrance.
@@ -78,7 +78,7 @@ When temperatures reach the Fe-FeS eutectic melting point ($T_{\text{eutectic}} 
 
 The full 2D evolutionary history of a planetesimal from a cold primordial state ($T_0 = 150\text{ K}$) to complete differentiation spans several million years ($0 \text{ to } 3.5\text{ Ma}$) and requires thousands of computational timesteps on high-performance computing clusters.
 
-To demonstrate the numerical formulation without long execution times, this tutorial uses a focused core formation benchmark (`configs/core_formation_benchmark.toml`). This benchmark initializes the interior in a preheated state ($T = 1350\text{ K}$ above the Fe-FeS eutectic at $t = 2.25\text{ Ma}$) and integrates 5 representative timesteps ($\sim 16\text{ kyr}$) to isolate and verify the Darcy percolation, Stokes settling, and core compaction dynamics.
+To demonstrate the numerical formulation without long execution times, this tutorial uses a focused core formation benchmark (`configs/core_formation_benchmark.toml`). This benchmark initializes the interior in a preheated state ($T = 1350\text{ K}$ above the melting range of the alloy at $t = 2.25\text{ Ma}$) and integrates 5 representative timesteps ($\sim 16\text{ kyr}$) to isolate and verify the Darcy percolation, Stokes settling, and core compaction dynamics.
 
 Below is the complete benchmark configuration:
 
@@ -111,7 +111,7 @@ start_step = 1               # starting timestep counter
 n_steps = 5                  # total number of timesteps to run
 
 [materials]
-tkm0 = [1350.0, 1350.0, 170.0]  # planet interior preheated above Fe-FeS eutectic (1213 K)
+tkm0 = [1350.0, 1350.0, 170.0]  # planet interior preheated above the start of alloy melting (1213 K)
 
 [solver]
 max_plastic_iterations = 10000         # maximum inner viscoplastic iterations
