@@ -4691,7 +4691,8 @@ references, metric acceptance bounds, and monotonic sweep ordering invariants.
 
 When supplied, `refs` must include a reference for every expected metric.
 The validator reports each missing reference by name.
-Only the carbon order check needs references, one for each formation time.
+A metric without a reference skips its tolerance, reference and acceptance checks.
+Of the order checks, only that of carbon needs references, one for each formation time.
 """
 function check_suite_record_static(
     record_path::String;
