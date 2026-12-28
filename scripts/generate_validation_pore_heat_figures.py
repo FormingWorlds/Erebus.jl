@@ -1,0 +1,231 @@
+#!/usr/bin/env python3
+"""Plot the cases of the page on ice and water in the pores, in light and dark themes.
+
+Usage: python3 scripts/generate_validation_pore_heat_figures.py <data_dir> [assets_dir] [preview_dir]
+
+The data folder comes from scripts/export_validation_pore_heat_data.jl.
+"""
+
+import sys
+from pathlib import Path
+
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt  # noqa: E402
+import numpy as np  # noqa: E402
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO_ROOT / "tools"))
+from check_figure_collisions import check_ax_collisions  # noqa: E402
+from generate_validation_ice_melting_figures import THEMES  # noqa: E402
+from generate_validation_rock_with_metal_figures import finish, panels  # noqa: E402
+
+GRIDS = ((33, "v", 9), (65, "s", 6), (129, "o", 3))  # nodes, marker, size
+
+
+def plot_values(load, t: dict):
+    """Conductivity and heat capacity of ice and water with their references."""
+    d, ice, water = load("values"), load("values_ice"), load("values_water")
+    fig, axes = panels(2)
+    names = (("k", "Conductivity (W/(m K))"), ("cp", "Heat capacity (J/(kg K))"))
+    constants = (50.0, 1000.0)
+    for ax, (name, label), old, letter in zip(axes, names, constants, "ab"):
+        ax.plot(d["T_K"], d[name], color=t["erebus"], lw=2.2, label="Erebus")
+        ax.plot(ice["T_K"], ice[name], "D", ms=7, color=t["limit"], label="Ice")
+        ax.plot(water["T_K"], water[name], "o", ms=6, color=t["fg"], label="Water")
+        ax.axhline(old, color=t["muted"], lw=1.8, ls="--", label="Constant setting")
+        ax.set_xlim(100.0, 700.0)
+        ax.set_xlabel("Temperature (K)")
+        ax.set_ylabel(label)
+        ax.set_title(f"({letter}) {label.split(' (')[0]}")
+    axes[0].set_yscale("log")
+    axes[0].set_ylim(0.3, 100.0)
+    axes[1].set_ylim(0.0, 8000.0)
+    return fig, ["center right", "upper left"]
+
+
+def plot_cycle(load, t: dict):
+    """Temperature of a closed box against the heat that it holds."""
+    fig, axes = panels(2)
+    cases = (("cycle", "cycle_10", "(a) Fresh water"), ("brine", None, "(b) 20 % salt"))
+    for ax, (fine, coarse, title) in zip(axes, cases):
+        d = load("cycle_1" if fine == "cycle" else fine)
+        half = len(d) // 2
+        ax.plot(d["heat"], d["exact_K"], color=t["fg"], lw=2.2, label="Exact")
+        for part, marker, color, name in (
+            (slice(0, half), "o", t["limit"], "Warming"),
+            (slice(half, None), "s", t["erebus"], "Cooling"),
+        ):
+            every = 9 if marker == "o" else 11
+            ax.plot(
+                d["heat"][part][::every],
+                d["T_K"][part][::every],
+                marker,
+                ms=8 if marker == "o" else 5,
+                mfc="none" if marker == "o" else color,
+                color=color,
+                label=f"{name}, 1 K",
+            )
+        if coarse is not None:
+            c = load(coarse)
+            ax.plot(
+                c["heat"], c["T_K"], "+", ms=9, mew=1.6, color=t["moving"], label="10 K"
+            )
+        ax.set_xlabel("Heat of the rock (MJ/m$^3$)")
+        ax.set_ylabel("Temperature (K)")
+        ax.set_ylim(165.0, 305.0)
+        ax.set_title(title)
+    return fig, ["upper left", "upper left"]
+
+
+def plot_sphere(load, t: dict):
+    """Temperature at 2 places of a sphere against time."""
+    one = load("sphere_1d")
+    fig, axes = panels(2)
+    for ax, name, title in zip(axes, ("centre", "half"), ("Centre", "Half radius")):
+        ax.plot(one["t_yr"] / 1e6, one[name], color=t["fg"], lw=2.2, label="1-D model")
+        colors = (t["moving"], t["limit"], t["erebus"])
+        for shift, ((nodes, marker, size), color) in enumerate(zip(GRIDS, colors)):
+            d = load(f"sphere_{nodes}")
+            part = slice(10 * shift + 9, None, 45)
+            ax.plot(
+                d["t_yr"][part] / 1e6,
+                d[name][part],
+                marker,
+                ms=size + 1,
+                color=color,
+                label=f"Erebus, {nodes} nodes",
+            )
+        ax.axhspan(273.0, 275.0, color=t["muted"], alpha=0.4, lw=0, label="Melting")
+        ax.set_xlim(0.0, 6.0)
+        ax.set_xlabel("Time after the start (Myr)")
+        ax.set_ylabel("Temperature (K)")
+        ax.set_title(f"({'ab'[name == 'half']}) {title}")
+    return fig, ["lower right", "lower right"]
+
+
+def plot_onset(load, t: dict):
+    """Speed of the water around the onset of flow."""
+    d = load("onset")
+    fig, axes = panels(1)
+    ax = axes[0]
+    for name, label, color, style in (
+        ("above", "10 % above", t["limit"], "-"),
+        ("at", "At the threshold", t["fg"], "--"),
+        ("below", "10 % below", t["erebus"], "-"),
+    ):
+        ax.plot(d["time"], d[name], color=color, lw=2.2, ls=style, label=label)
+    sign = {"above": 1.0, "below": -1.0}
+    for name, s in sign.items():
+        n = len(d) // 2
+        t0, v0 = d["time"][n], d[name][n]
+        x = d["time"][n::10]
+        ax.plot(
+            x,
+            v0 * np.exp(s * 0.05 * 4.0 * np.pi**2 * (x - t0)),
+            "o",
+            ms=6,
+            color=t["moving"],
+            label="Exact rate" if name == "above" else "_",
+        )
+    ax.set_yscale("log")
+    ax.set_xlim(0.0, float(d["time"][-1]))
+    ax.set_yticks([0.5, 1.0, 2.0], ["0.5", "1", "2"])
+    ax.minorticks_off()
+    ax.set_xlabel("Time over the time in which heat crosses the square")
+    ax.set_ylabel("Speed over the speed at the start")
+    ax.set_title("Flow of the water in a closed square")
+    return fig, ["upper left"]
+
+
+def plot_reaction(load, t: dict):
+    """Highest temperature of a sphere whose rock binds water."""
+    fig, axes = panels(2)
+    cases = (
+        ("temperature", "(a) Values of ice and water"),
+        ("constant", "(b) Constant"),
+    )
+    for ax, (setting, title) in zip(axes, cases):
+        one = load(f"reaction_1d_{setting}")
+        ax.plot(
+            one["t_yr"] / 1e6, one["peak"], color=t["fg"], lw=2.2, label="1-D model"
+        )
+        for nodes, color, style in ((33, t["limit"], ":"), (65, t["erebus"], "--")):
+            d = load(f"reaction_{nodes}_{setting}")
+            ax.plot(
+                d["t_yr"] / 1e6,
+                d["peak"],
+                color=color,
+                ls=style,
+                lw=2.4,
+                label=f"Erebus, {nodes} nodes",
+            )
+        ax.set_xlim(2.5, 9.0)
+        ax.set_ylim(160.0, 540.0)
+        ax.set_xlabel("Time after the first solids (Myr)")
+        ax.set_ylabel("Highest temperature (K)")
+        ax.set_title(title)
+    return fig, ["upper left", "upper right"]
+
+
+FIGURES = {
+    "values": plot_values,
+    "cycle": plot_cycle,
+    "sphere": plot_sphere,
+    "onset": plot_onset,
+    "reaction": plot_reaction,
+}
+
+
+def main(data_dir: str, assets_dir: str = "docs/src/assets", preview_dir=None) -> None:
+    """Draw each figure in both themes and check it for text that crosses a line.
+
+    Parameters
+    ----------
+    data_dir : str
+        Folder with the CSV files. A figure without its files is left out with a message.
+    assets_dir : str
+        Folder of the SVG files.
+    preview_dir : str, optional
+        Folder of PNG previews.
+
+    Raises
+    ------
+    RuntimeError
+        If text crosses a line.
+    """
+
+    def load(name):
+        return np.genfromtxt(Path(data_dir) / f"{name}.csv", delimiter=",", names=True)
+
+    Path(assets_dir).mkdir(parents=True, exist_ok=True)
+    for figure, draw in FIGURES.items():
+        for name, theme in THEMES.items():
+            try:
+                fig, places = draw(load, theme)
+            except FileNotFoundError as err:
+                print(f"left out {figure}: {err}")
+                plt.close("all")
+                break
+            finish(fig, places, theme)
+            collisions = [
+                c
+                for i, ax in enumerate(fig.axes)
+                for c in check_ax_collisions(ax, f"{figure}_{name}_ax{i}")
+            ]
+            if collisions:
+                raise RuntimeError(f"text crosses a line: {collisions}")
+            stem = f"validation_pore_heat_{figure}_{name}"
+            color = fig.get_facecolor()
+            fig.savefig(Path(assets_dir) / f"{stem}.svg", facecolor=color)
+            if preview_dir is not None:
+                Path(preview_dir).mkdir(parents=True, exist_ok=True)
+                fig.savefig(Path(preview_dir) / f"{stem}.png", dpi=80, facecolor=color)
+            plt.close(fig)
+
+
+if __name__ == "__main__":
+    if len(sys.argv) < 2:
+        sys.exit(__doc__)
+    main(*sys.argv[1:4])

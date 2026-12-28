@@ -154,6 +154,74 @@ In 11 other random layouts the second difference reaches 3.3 % with the relaxati
 
 **Where this is checked.** `test/test_ice_melting_heat.jl` and [Ice, Hydration & Dehydration](../validation/ice_hydration.md#Melting-front-and-heat-balance-of-rock-with-pore-ice).
 
+### Ice and Water in the Pores with Measured Heat Values
+
+Ice and water conduct heat 14 to 100 times worse than the constant that the code uses by default, and they store up to 5 times more heat.
+A body with icy pores therefore keeps its heat longer than the default values show.
+The option `thermodynamics.pore_properties` chooses between the two:
+
+- `"constant"` (default) takes `materials.kfluidm` and `materials.rhocpfluidm`, which are 50 W/(m K) and $10^6\;\text{J/(m}^3\text{ K)}$ for both ice and water.
+- `"temperature"` takes measured values that change with the temperature. Conductivity and heat capacity change together.
+
+**Ice.**
+The conductivity of ice falls with the temperature, and its heat capacity rises:
+
+$$k_\mathrm{ice} = \frac{612}{T}, \qquad c_\mathrm{ice} = 185 + 7.037\,T$$
+
+Here $T$ is the temperature in K, $k_\mathrm{ice}$ is the conductivity in W/(m K) and $c_\mathrm{ice}$ is the heat capacity in J/(kg K).
+The conductivity is the fit of [Carnahan et al. (2021)](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport) to the data that [Wolfenbarger et al. (2021)](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport) collected.
+These data scatter by about 10 %.
+The heat capacity stays within 2 % of the international standard [(IAPWS, 2009)](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport) from 130 to 273 K.
+
+**Water.**
+The values of water come from tables for liquid water at its boiling pressure ([IAPWS, 2011](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport); [IAPWS, 2018](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport)).
+The conductivity is 0.61 W/(m K) at 300 K, 0.68 at 400 K and 0.51 at 600 K.
+The heat capacity rises from 4181 J/(kg K) at 300 K to 5233 at 550 K.
+Outside of the tables the last value is held: below 273.16 K for both, above 620 K for the conductivity and above 550 K for the heat capacity.
+
+**Rock that melts.**
+In the melting range the pores hold ice and water side by side.
+The melted fraction $f_\mathrm{liq}$ of the heat of fusion then mixes both values by volume:
+
+$$C_\mathrm{pore}(T) = (1 - f_\mathrm{liq})\,\rho_\mathrm{ice}\,c_\mathrm{ice} + f_\mathrm{liq}\,\rho_\mathrm{water}\,c_\mathrm{water}$$
+
+Here $C_\mathrm{pore}$ is the heat capacity per volume of pores in $\text{J/(m}^3\text{ K)}$, and $\rho_\mathrm{ice}$ and $\rho_\mathrm{water}$ are the masses of ice and water per volume of pores in $\text{kg/m}^3$.
+The conductivity follows the same rule.
+Salt moves the melting range, and the water of a brine below 273.16 K has the values of water at 273.16 K.
+The heat of fusion is not a part of $C_\mathrm{pore}$; the [solve adds it as before](#Conservative-Pore-Ice-Fusion-at-273-K).
+
+**Heat between 2 temperatures.**
+A heat capacity that changes with the temperature must not be multiplied with a difference of temperatures.
+The heat that the pores take up from $T_1$ to $T_2$ is an integral:
+
+$$h(T_1, T_2) = \int_{T_1}^{T_2} C_\mathrm{pore}(T)\,\mathrm{d}T$$
+
+Here $h$ is in $\text{J/m}^3$ of pores.
+The heat capacity is a polynomial between 2 points of the tables, so the code has the exact integral.
+Each part of the code that turns a temperature into heat takes this same function.
+Rock that warms and cools again therefore comes back to the temperature at which it started.
+
+!!! details "Where the heat function acts"
+    - **Markers to grid**: a cell centre takes the temperature that belongs to the mean heat of its markers.
+      The enthalpy of [the section above](#Heat-of-Fusion-Between-the-Markers-and-the-Grid) then holds $h$ in place of the sensible heat of the pores.
+    - **Thermal solve**: the solve starts with $C_\mathrm{pore}$ at the start of the step.
+      Each pass adds the difference between $h$ and this first estimate, as for the heat of fusion.
+      The passes end when the heat that is still missing would change the temperature by less than `reaction.tkerrmax`.
+    - **Flowing water**: water that flows from a cell at $T_1$ into a cell at $T_2$ brings $h(T_2, T_1)$. The limit of the time step takes the same value.
+    - **Relaxation of the markers and cooling limit**: both move heat, not temperature.
+    - **Grid to markers, the first step, vented water and accreted rock**: the temperature of a marker follows from its heat.
+    - The functions are `pore_heat`, `mean_pore_heat_capacity`, `pore_enthalpy` and `pore_enthalpy_temperature` in `src/physics/materials_metric.jl`.
+
+**Known limits.**
+The code counts 1000 kg of water per $\text{m}^3$ of pores at each temperature, but hot water is lighter.
+Its heat per volume is then too high: by 7 % at 400 K, 20 % at 500 K and 32 % at 550 K.
+Brine with 20 % of salt has about 18 % less heat capacity than the fresh water of the tables.
+Steam conducts and stores less heat than the values that the code holds above 620 K, so the option does not describe pores that boiled dry.
+The closure for [convection below the grid scale](#Subgrid-Hydrothermal-Convection) keeps its own heat capacity, `hydrothermal.cp_fluid`.
+The option excludes `porosity.model = :henke2012`, whose pores hold no water.
+
+**Where this is checked.** `test/test_pore_heat.jl` and [Ice and Water in the Pores](../validation/pore_heat.md).
+
 ### Temperature-Dependent Pore-Water Viscosity and Thermal Buoyancy
 
 Below 273 K (or below the saline-brine liquidus when `thermodynamics.brine_freezing_active = true`; see [Saline-Brine Freezing-Point Depression](#Saline-Brine-Freezing-Point-Depression-and-Alkaline-Pore-Fluids)), frozen pore ice is assigned a high solid-like viscosity ($10^{12}\;\text{Pa}\cdot\text{s}$) that shuts off Darcy percolation.

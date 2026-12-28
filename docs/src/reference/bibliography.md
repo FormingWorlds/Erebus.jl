@@ -506,6 +506,22 @@ The mathematical foundations, constitutive formulations, and numerical technique
   [https://iapws.org/technical-guidance/release/Supp-sat](https://iapws.org/technical-guidance/release/Supp-sat)  
   *The equations of Wagner and Pruss (1993) with check values (Table 1).*
 
+- **IAPWS (2009)**. *Revised Release on the Equation of State 2006 for H2O Ice Ih*. International Association for the Properties of Water and Steam, IAPWS R10-06(2009).  
+  [https://iapws.org/technical-guidance/release/Ice-2009](https://iapws.org/technical-guidance/release/Ice-2009)  
+  *Heat capacity of ice as a function of temperature and pressure.*
+
+- **IAPWS (2011)**. *Release on the IAPWS Formulation 2011 for the Thermal Conductivity of Ordinary Water Substance*. International Association for the Properties of Water and Steam, IAPWS R15-11.  
+  [https://iapws.org/technical-guidance/release/ThCond](https://iapws.org/technical-guidance/release/ThCond)  
+  *Conductivity of liquid water and steam.*
+
+- **Carnahan, E., Wolfenbarger, N. S., Jordan, J. S., & Hesse, M. A. (2021)**. New insights into temperature-dependent ice properties and their effect on ice shell convection for icy ocean worlds. *Earth and Planetary Science Letters*, 563, 116886.  
+  [https://doi.org/10.1016/j.epsl.2021.116886](https://doi.org/10.1016/j.epsl.2021.116886)  
+  *Conductivity of ice from 30 to 273 K, 612/T, and older fits (supplement, Eqs. 1b to 1d).*
+
+- **Wolfenbarger, N. S., Carnahan, E., Jordan, J. S., & Hesse, M. A. (2021)**. A comprehensive dataset for the thermal conductivity of ice Ih for application to planetary ice shells. *Data in Brief*, 36, 107079.  
+  [https://doi.org/10.1016/j.dib.2021.107079](https://doi.org/10.1016/j.dib.2021.107079)  
+  *Collected measurements of the conductivity of ice.*
+
 - **IAPWS (2018)**. *Revised Release on the IAPWS Formulation 1995 for the Thermodynamic Properties of Ordinary Water Substance for General and Scientific Use*. International Association for the Properties of Water and Steam, IAPWS R6-95(2018).  
   [https://iapws.org/technical-guidance/release/IAPWS-95](https://iapws.org/technical-guidance/release/IAPWS-95)  
   *Pressure, densities and enthalpies of boiling water at 275, 450 and 625 K (Table 8).*

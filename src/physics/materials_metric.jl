@@ -285,7 +285,7 @@ $(SIGNATURES)
 @inline ice_conductivity(T::Real)::Float64 = 612.0 / T
 
 """
-Isobaric heat capacity of ice, `185 + 7.037 T` (Ellsworth and Schubert, 1983) [J/(kg K)].
+Isobaric heat capacity of ice, `185 + 7.037 T`, within 2 % of IAPWS R10-06 from 130 to 273 K [J/(kg K)].
 
 $(SIGNATURES)
 
