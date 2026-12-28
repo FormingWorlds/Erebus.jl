@@ -19,6 +19,11 @@ const V_HYDRATED = (M_DRY + M_WATER) / 2600.0
 const V_WATER = M_WATER / 1000.0
 const YEAR_S = 3.15576e7
 
+# Limits of the water budget at the end of a run [-]
+const REMAINDER_LIMIT = 1.0e-12
+const REMAINDER_LIMIT_PER_STEP = 1.0e-16
+const COUNTED_LIMIT = 1.0e-3
+
 """
     solid_volume(X) -> Float64
 
@@ -211,8 +216,8 @@ holds it, else from the first output; a marker that joins later then counts with
 - One tuple per output: `step`, `time_yr`, `water` (bound and pore water of the rock [kg]),
   `ratio_inner` (moles of this water per mole of silicate within `r_inner` of the centre [-]),
   `vented` (pore water that the vents removed since the start [kg]), `rock` (silicate [mol]),
-  `X_mean` (mean molar fraction of hydrated silicate [-]), `T_max` [K], and `phi_min` and
-  `phi_max` [-].
+  `X_mean` (mean molar fraction of hydrated silicate [-]), `T_max` [K], `phi_min` and
+  `phi_max` [-], and `budget` (water sums of the run, or `nothing` where the output has none).
 
 # Raises
 - `ArgumentError`: If `dir` holds no output.
@@ -251,6 +256,7 @@ function water_budget_of_outputs(
             T_max=maximum(s["tkm"][rock]),
             phi_min=minimum(phi[rock]),
             phi_max=maximum(phi[rock]),
+            budget=haskey(s, "accumulators") ? s["accumulators"].water_budget : nothing,
         )
     end
 end
@@ -305,6 +311,32 @@ output [-]. The outputs of a restarted run begin with water that has vented befo
 function water_budget_error(rows)
     total = rows[1].water + rows[1].vented
     return [(r.water + r.vented) / total - 1.0 for r in rows]
+end
+
+"""
+    check_water_budget(wb, steps) -> Bool
+
+Check the water budget of the last state of a run against the limits of its 2 numbers.
+
+The remainder may reach 1e-12 of the water at the start and the supply, or 1e-16 per step in a
+run of more than 10000 steps, because rounding adds up. The counted changes may reach 1e-3 of the
+vented water. Their share is large while the first small vent opens, so only the last state counts.
+
+# Arguments
+- `wb`: water sums of the run (`water_budget` of the accumulators)
+- `steps`: number of steps of the run
+
+# Returns
+- `Bool`: `true` when both numbers are within their limits
+
+# Raises
+- `ArgumentError`: If `steps` is below 1.
+"""
+function check_water_budget(wb::NamedTuple, steps::Integer)
+    steps >= 1 || throw(ArgumentError("the run needs at least 1 step, got $steps"))
+    parts = Erebus.water_budget_parts(wb)
+    limit = max(REMAINDER_LIMIT, REMAINDER_LIMIT_PER_STEP * steps)
+    return abs(parts.remainder) <= limit && parts.counted <= COUNTED_LIMIT
 end
 
 end # module

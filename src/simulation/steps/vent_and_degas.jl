@@ -594,6 +594,37 @@ function water_budget_error(wb::NamedTuple)::Float64
 end
 
 """
+The water that a run lost or gained without a count, and the size of the 2 counted changes.
+
+$(SIGNATURES)
+
+`water_budget_error` holds both. The remainder leaves out the water that passed to air and the
+water that the porosity limits added, so only rounding or a fault of the code is left in it.
+Both counted changes are net sums over the nodes and the steps: opposite signs inside 1 of them
+cancel. A source that reports a wrong supply and puts the same amount into the pores stays hidden.
+
+# Arguments
+- `wb`: water sums ([`zero_water_budget`](@ref))
+
+# Returns
+- `NamedTuple`: `remainder`, relative to the water at the start and the supply [-], and
+  `counted`, the sizes of the 2 counted changes relative to the vented water [-], or to the start
+  and the supply without vented water. Both are 0 before the first step. A change is infinite
+  where there is no water to compare it with.
+"""
+function water_budget_parts(wb::NamedTuple)
+    isnan(wb.start) && return (; remainder=0.0, counted=0.0)
+    given = wb.start + wb.supplied
+    share(change, water) = iszero(change) ? 0.0 : change / water
+    change = wb.now + wb.vented + wb.to_air - wb.cutoff - given
+    counted = abs(wb.cutoff) + abs(wb.to_air)
+    return (;
+        remainder=share(change, given),
+        counted=share(counted, wb.vented > 0.0 ? wb.vented : given),
+    )
+end
+
+"""
 Compute melt-mass-weighted mean temperature [K] across degassing-zone silicate markers.
 
 $(SIGNATURES)
