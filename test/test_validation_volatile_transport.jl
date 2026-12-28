@@ -355,20 +355,43 @@ const VT_SUITE_RECORD = DEFAULT_VOLATILE_TRANSPORT_SUITE_RECORD
                 ok, errs = VTV.check_suite_record_static(path; check_doc_sync=false)
                 @test !ok
                 @test any(contains("Recorded suite SHA-256"), errs)
+                @test !any(contains("fails acceptance limit"), errs)
                 @test any(contains("the order of the 1-D model"), errs) == changed
             end
         end
     end
 
-    @testset "A missing carbon reference prevents the order comparison" begin
-        refs = Dict(id => VTV.suite_reference_value(id) for id in VTV.suite_metric_ids())
-        delete!(refs, "mo_f_core_C_tf0p27")
-        ok, errs = VTV.check_suite_record_static(
-            VT_SUITE_RECORD; refs, check_doc_sync=false
-        )
-        @test !ok
-        @test any(contains("Missing 1-D reference for 'mo_f_core_C_tf0p27'"), errs)
-        @test !any(contains("the order of the 1-D model"), errs)
+    @testset "A missing reference affects only the order that needs it" begin
+        mktempdir() do dir
+            raw = TOML.parsefile(VT_SUITE_RECORD)
+            metrics = Dict(m["id"] => m for m in raw["metrics"])
+            carbon = "mo_f_core_C_tf0p27"
+            metrics[carbon]["value"] = 0.56
+            metrics["mo_f_retained_H_tf0p35"]["value"] = 0.415
+            path = joinpath(dir, "orders.toml")
+            open(io -> TOML.print(io, raw), path, "w")
+            for id in (carbon, "centre_t_final_nx33")
+                refs = Dict(k => VTV.suite_reference_value(k) for k in keys(metrics))
+                delete!(refs, id)
+                ok, errs = VTV.check_suite_record_static(path; refs, check_doc_sync=false)
+                @test !ok
+                @test any(contains("Missing 1-D reference for '$id'"), errs)
+                @test any(contains("retained H is not strictly increasing"), errs)
+                @test any(contains("the order of the 1-D model"), errs) == (id != carbon)
+            end
+        end
+    end
+
+    @testset "An incomplete carbon series reports a missing metric" begin
+        mktempdir() do dir
+            raw = TOML.parsefile(VT_SUITE_RECORD)
+            filter!(m -> m["id"] != "mo_f_core_C_tf0p27", raw["metrics"])
+            path = joinpath(dir, "incomplete.toml")
+            open(io -> TOML.print(io, raw), path, "w")
+            ok, errs = VTV.check_suite_record_static(path; check_doc_sync=false)
+            @test !ok
+            @test any(contains("Suite metric IDs do not match"), errs)
+        end
     end
 
     @testset "Case 4: Live Nx = 65 CI record, static suite record, exporter CLI, and asset catalog" begin
