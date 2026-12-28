@@ -50,6 +50,14 @@ function _telemetry_header()
             "water_budget_error",
             "M_H2O_cutoff",
             "M_H2O_to_air",
+            "n_joint_solves",
+            "n_joint_failed",
+            "n_joint_unstable",
+            "n_joint_partly_open",
+            "n_joint_tipping",
+            "joint_growth_max",
+            "n_joint_failed_starts",
+            "joint_starts",
         ],
         ",",
     )
@@ -110,11 +118,12 @@ end
     stream_telemetry_row!(io, step, time_Ma, dt_yr, rplanet, rcore, T_peak, T_mean,
                           phi_max, phi_mean, M_outgassed, M_vent_H2O, M_atm, M_escaped,
                           F_melt_max, F_melt_mean, dt_aphimax_max, n_flips_last,
-                          n_flips_total; M_vent_pore, water_budget)
+                          n_flips_total; M_vent_pore, water_budget, joint)
 
 Stream a single row of scalar diagnostic telemetry to the given IO stream. `M_vent_H2O` is
-the vented water that was dissolved in the rock, `M_vent_pore` the vented pore water [kg], and
-`water_budget` the water sums of the rock ([`zero_water_budget`](@ref)).
+the vented water that was dissolved in the rock, `M_vent_pore` the vented pore water [kg],
+`water_budget` the water sums of the rock ([`zero_water_budget`](@ref)), and `joint` the
+summary of the joint solves since the last row ([`_joint_solve_summary`](@ref)).
 """
 function stream_telemetry_row!(
     io::IO,
@@ -138,6 +147,7 @@ function stream_telemetry_row!(
     n_flips_total::Integer=0;
     M_vent_pore::Real=0.0,
     water_budget::NamedTuple=zero_water_budget(),
+    joint::NamedTuple=_joint_solve_summary(JointSolveRecord[]),
 )
     println(
         io,
@@ -185,6 +195,22 @@ function stream_telemetry_row!(
             water_budget.cutoff,
             ",",
             water_budget.to_air,
+            ",",
+            joint.n_solves,
+            ",",
+            joint.n_failed,
+            ",",
+            joint.n_unstable,
+            ",",
+            joint.n_partly_open,
+            ",",
+            joint.n_tipping,
+            ",",
+            joint.growth,
+            ",",
+            joint.n_failed_starts,
+            ",",
+            joint.starts,
         ),
     )
     flush(io)
@@ -807,7 +833,7 @@ end
 Compare configuration of saved checkpoint against restart configuration.
 Differences in `[output]` (except `output.track_water_rock_ratio` and
 `output.track_hydration_temperature`), `time.{n_steps, endtime, start_step, dxymax_air}` and
-`solver.{seed, anderson_depth, plastic_stall_passes, direct_solver, pardiso_nthreads, pardiso_max_refine, stokes_skip_*}` are allowed.
+`solver.{seed, anderson_depth, plastic_stall_passes, joint_spread_starts, direct_solver, pardiso_nthreads, pardiso_max_refine, stokes_skip_*}` are allowed.
 All other differences return as `\"section.field\"` strings.
 """
 function compare_restart_configs(
@@ -837,6 +863,7 @@ function compare_restart_configs(
                             "seed",
                             "anderson_depth",
                             "plastic_stall_passes",
+                            "joint_spread_starts",
                             "direct_solver",
                             "pardiso_nthreads",
                             "pardiso_max_refine",

@@ -30,6 +30,37 @@ Each checkpoint file stores:
 
 ---
 
+## Joint Solves in the Telemetry File
+
+`telemetry.csv` gets one row of diagnostics every `output.telemetrystep` time steps and one at step `time.n_steps`.
+The last 8 columns describe the joint solves of the flow, the yield viscosity and the fracture resistance since the row before.
+[Nonlinear Iterations](../explanations/nonlinear_iterations.md#Joint-Solution-of-Flow,-Yield-Viscosity,-and-Fracture-Resistance) explains when such a solve runs.
+
+| Column | Meaning |
+|---|---|
+| `n_joint_solves` | Number of joint solves, also those that failed |
+| `n_joint_failed` | Number of joint solves without a solution |
+| `n_joint_unstable` | Number of accepted solutions with a growth above 1, which the ordinary passes with a common damping factor would leave |
+| `n_joint_partly_open` | Faces with an overpressure up to 1 % above the tensile strength: largest number in one accepted solution |
+| `n_joint_tipping` | Faces for which a pass enlarges a small change of their own $\ln r$ and keeps its sign: largest number in one accepted solution |
+| `joint_growth_max` | Growth: largest real part of the eigenvalues of the pass matrix, maximum over the accepted solutions |
+| `n_joint_failed_starts` | Number of tries of the Newton iteration without a result, summed over all joint solves |
+| `joint_starts` | Names of the starts that led to a solution or to a shorter time step, each name once, in the order of their first use and joined with `+`: `best`, `last`, `oldest` or `spread_n` for pass number `n`; `none` without one |
+
+If the ordinary passes close every solve since the row before, `joint_starts` is `none` and the other 7 columns are 0.
+A joint solve that hands a shorter time step back to the ordinary passes counts neither as accepted nor as failed.
+The face counts include all faces between two cells inside the grid, also those in the sticky air.
+A row counts the solves of repeated attempts of a step as well.
+The eigenvalues are not computed for a solution with more than 2000 yielding nodes and open faces that respond to a small change.
+A node at a viscosity limit and a face at the largest permeability do not respond; `n_joint_partly_open` includes such faces, `n_joint_tipping` does not.
+`joint_growth_max` is 0 without an accepted solution, and `NaN` if the eigenvalues were not computed for any accepted solution.
+A solution without computed eigenvalues is missing in `n_joint_unstable` and `n_joint_tipping`; its log line shows `growth = NaN`.
+A run that ends at `time.endtime` between two rows has the joint solves of its last steps only in the log.
+A run that restarts between two rows starts the counts at 0.
+A run that restarts into an older telemetry file adds the missing columns and leaves them empty in the old rows.
+
+---
+
 ## Loading Checkpoints in Julia
 
 To read and inspect variables from a saved checkpoint:
@@ -263,9 +294,9 @@ When you resume from a checkpoint:
 - Grid settings (`Nx`, `Ny`, `xsize`, `ysize`) and `[geometry]` settings must match the checkpoint, also with `--force-restart-config`, or the solver raises a `CheckpointError`.
   `geometry.spherical_flow` takes the value of `geometry.spherical_metric` when the file does not set it; if the checkpoint has `spherical_metric = true` and `spherical_flow = false`, set `geometry.spherical_flow = false` in the restart file.
 - Configuration comparison verifies configuration compatibility:
-  - Differences in `[output]` settings (except `track_hydration_temperature` and `track_water_rock_ratio`), time progression settings (`time.n_steps`, `time.endtime`, `time.start_step`), `solver.seed` and the plastic loop acceleration settings (`solver.anderson_depth`, `solver.plastic_stall_passes`) are permitted.
+  - Some differences in the output, time and solver settings are permitted; [Running Simulations](running.md#Forcing-Restart-Configuration-Overrides) lists them.
   - Restarting a checkpoint with `output.transfer_log_mode = :summary` compacts loaded transfer records per `(step, channel, element)`, and restarting with `:none` clears them.
   - Differences in other physics or solver fields raise a typed `CheckpointError` unless `--force-restart-config` is provided.
   - A different `porosity.model` raises a `CheckpointError` also with `--force-restart-config`, because the dry porosity marker arrays of `henke2012` cannot be added or dropped on restart.
-- The checkpoint stores the configuration as a `SimulationConfig` struct, so a checkpoint written by a version with different configuration fields (for example, one without `time.dxymax_fluid`) raises a `CheckpointError` on load.
+- The checkpoint stores the configuration as a `SimulationConfig` struct. A field that the checkpoint lacks, because an older version wrote it, gets its default value before the comparison (only `metal_partition.dynamic_saturation_caps` gets `false`, when the checkpoint has a `metal_partition` section without it).
 

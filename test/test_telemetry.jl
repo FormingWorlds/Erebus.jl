@@ -35,7 +35,7 @@ using JLD2
             @test length(lines) == 2
 
             header_cols = split(lines[1], ",")
-            @test length(header_cols) == 22
+            @test length(header_cols) == 30
             @test header_cols[1] == "step"
             @test header_cols[2] == "time_Ma"
             @test header_cols[10] == "M_outgassed_total"
@@ -44,8 +44,20 @@ using JLD2
             @test header_cols[17] == "n_flips_last"
             @test header_cols[18] == "n_flips_total"
             @test header_cols[11] == "M_vent_H2O_dissolved"
-            @test header_cols[19:22] ==
-                ["M_vent_H2O_pore", "water_budget_error", "M_H2O_cutoff", "M_H2O_to_air"]
+            @test header_cols[19:30] == [
+                "M_vent_H2O_pore",
+                "water_budget_error",
+                "M_H2O_cutoff",
+                "M_H2O_to_air",
+                "n_joint_solves",
+                "n_joint_failed",
+                "n_joint_unstable",
+                "n_joint_partly_open",
+                "n_joint_tipping",
+                "joint_growth_max",
+                "n_joint_failed_starts",
+                "joint_starts",
+            ]
 
             row_cols = split(lines[2], ",")
             @test parse(Int, row_cols[1]) == 1
@@ -54,8 +66,11 @@ using JLD2
             @test isapprox(parse(Float64, row_cols[10]), 1.5e15; rtol=1e-6)
             @test parse(Int, row_cols[17]) == 0
             @test parse(Int, row_cols[18]) == 0
-            @test length(row_cols) == 22
+            @test length(row_cols) == 30
             @test all(isapprox.(parse.(Float64, row_cols[19:22]), 0.0; atol=1.0e-15))
+            @test parse.(Int, row_cols[23:27]) == zeros(Int, 5)
+            @test isapprox(parse(Float64, row_cols[28]), 0.0; atol=1.0e-15)
+            @test row_cols[29:30] == ["0", "none"]
 
             # Test append=true on existing file
             io_append = init_telemetry(tmpdir, "test_telemetry.csv"; append=true)
@@ -105,16 +120,20 @@ using JLD2
                 "dt_aphimax_max,n_flips_last,n_flips_total"
             rows = [join(k:(k + 17), ",") for k in 1:3]
             write(path, join([short; rows], "\n") * "\n")
+            # A file of another program with a name close to the telemetry file
+            other = path * ".tmp"
+            write(other, "other data")
             io = init_telemetry(tmpdir; append=true)
             stream_telemetry_row!(io, 4, zeros(14)...)
             close(io)
             lines = readlines(path)
             @test lines[1] == header
-            @test all(l -> count(==(','), l) == 21, lines)
+            @test all(l -> count(==(','), l) == 29, lines)
             # Values of the old rows stay, and the new columns are empty there
-            @test lines[2:4] == rows .* ","^4
+            @test lines[2:4] == rows .* ","^12
             @test length(lines) == 5 && startswith(lines[5], "4,")
-            @test length(readdir(tmpdir)) == 1
+            @test read(other, String) == "other data"
+            @test length(readdir(tmpdir)) == 2
 
             # Rows of a later version below a shorter header have more columns than it
             fewer = join(split(short, ",")[1:16], ",")
@@ -123,7 +142,12 @@ using JLD2
             close(init_telemetry(tmpdir; append=true))
             lines = readlines(path)
             @test lines[1] == header && length(lines) == 4
-            @test lines[2:4] == mixed .* [","^6, ","^4, ","^3]
+            @test lines[2:4] == mixed .* [","^14, ","^12, ","^11]
+
+            # A file without content gets the header
+            write(path, "")
+            close(init_telemetry(tmpdir; append=true))
+            @test readlines(path) == [header]
 
             # A file with another header keeps its content
             write(path, "step,my_column\n1,2\n")

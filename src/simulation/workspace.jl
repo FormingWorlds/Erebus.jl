@@ -369,6 +369,90 @@ end
 StokesSkipWorkspace(coords::GridCoordinates) = StokesSkipWorkspace(coords.Ny1, coords.Nx1)
 
 """
+Outcome of 1 joint solve of flow, yield viscosity and fracture resistance.
+
+$(FIELDS)
+"""
+Base.@kwdef struct JointSolveRecord
+    "time step index"
+    timestep::Int
+    "outer thermochemical iteration"
+    titer::Int
+    "time step of the solve [s]"
+    dt::Float64
+    "ordinary passes before the solve"
+    passes::Int
+    "`:accepted`, `:smaller_dt` or `:failed`"
+    status::Symbol
+    "stored pass that the Newton started from: `:best`, `:last`, `:oldest` or, for pass
+    number n of the history, `:spread_n`"
+    start::Symbol = :none
+    "whether the Newton took full steps"
+    full_steps::Bool = false
+    "number of tries of the Newton"
+    starts::Int
+    "Newton iterations of all tries"
+    iterations::Int
+    "yield residual of the confirming pass [Pa]"
+    yield_residual::Float64 = NaN
+    "largest change of a log resistance in the confirming pass"
+    dlnR::Float64 = NaN
+    "largest change of a log viscosity in the confirming pass"
+    dlnETA::Float64 = NaN
+    "largest real part of the pass eigenvalues, above 1 for an unstable solution"
+    growth::Float64 = NaN
+    "sign of `det(I - J)` of the pass"
+    index::Int = 0
+    "yielding nodes"
+    n_yield::Int = 0
+    "open faces"
+    n_open::Int = 0
+    "open faces with an overpressure at most 1 % above their strength"
+    n_partly_open::Int = 0
+    "open faces with an own feedback above 1"
+    n_tipping::Int = 0
+    "wall time [s]"
+    wall::Float64
+end
+
+"""
+Passes of the coupled loop, which are the starts of the joint solve, and the records of the
+joint solves since the last telemetry row.
+
+$(FIELDS)
+"""
+mutable struct JointSolveWorkspace
+    "log states of the last passes, reused in turn"
+    passes::Vector{Vector{Float64}}
+    "number of passes stored since the last reset"
+    count::Int
+    "log state of the pass with the smallest residual"
+    best::Vector{Float64}
+    "residual of `best` relative to the convergence limits"
+    best_merit::Float64
+    "numbers and log states of passes spread evenly over all passes since the last reset"
+    spread::Vector{Pair{Int,Vector{Float64}}}
+    "distance between the numbers of the passes in `spread`"
+    spread_stride::Int
+    "time step of the stored passes [s]"
+    dt::Float64
+    "joint solves since the last telemetry row"
+    records::Vector{JointSolveRecord}
+end
+function JointSolveWorkspace()
+    return JointSolveWorkspace(
+        Vector{Float64}[],
+        0,
+        Float64[],
+        Inf,
+        Pair{Int,Vector{Float64}}[],
+        1,
+        NaN,
+        JointSolveRecord[],
+    )
+end
+
+"""
 Unified container for pre-allocated simulation linear system and marker workspaces.
 
 $(FIELDS)
@@ -427,6 +511,8 @@ mutable struct SimulationWorkspaces
     rock_p_raw::Matrix{Bool}
     rock_halo_p::Matrix{Bool}
     stokes_skip::StokesSkipWorkspace
+    "Stored passes and records of the joint solve of the coupled loop"
+    joint::JointSolveWorkspace
 end
 
 """
@@ -545,6 +631,10 @@ function reset_workspaces_for_grid!(
     ws.rock_halo_p = zeros(Bool, coords.Ny1, coords.Nx1)
     ws.stokes_skip = StokesSkipWorkspace(coords)
     ws.hf_relax = AdaptiveRelaxationState(0)
+    # The stored passes belong to the old grid, the records wait for the next telemetry row
+    joint_records = ws.joint.records
+    ws.joint = JointSolveWorkspace()
+    append!(ws.joint.records, joint_records)
 
     return ws
 end

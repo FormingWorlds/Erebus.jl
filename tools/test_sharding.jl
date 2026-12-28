@@ -31,6 +31,7 @@ const DEFAULT_TEST_WEIGHTS = (
     "test_tooling.jl" => 1.8,
     "test_validation_spherical_compaction.jl" => 1.8,
     "test_core_formation.jl" => 1.6,
+    "test_joint_yield_fracture.jl" => 1.5,
     "test_simulation_steps.jl" => 1.5,
     "test_simulation_modular_steps.jl" => 1.4,
     "test_config.jl" => 1.3,

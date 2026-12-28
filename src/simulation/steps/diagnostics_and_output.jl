@@ -931,8 +931,10 @@ function advance_step_diagnostics!(
             n_flips_step_total;
             M_vent_pore=state.accumulators.M_vent_total,
             water_budget=state.accumulators.water_budget,
+            joint=_joint_solve_summary(ws.joint.records),
         )
     end
+    (need_telemetry || telemetry_io === nothing) && empty!(ws.joint.records)
 
     need_body && write_body_diagnostics(state, coords, cfg, output_path)
 

@@ -91,6 +91,25 @@ include("test_helpers.jl")
             )
             @test validate_config(cfg_a) === nothing
         end
+        # Further starts of the joint solve: 8, can be switched off, also at a restart
+        @test cfg_q.solver.joint_spread_starts == 8
+        for n in (0, 50)
+            cfg_s = SimulationConfig(; solver=SolverConfig(; joint_spread_starts=n))
+            @test validate_config(cfg_s) === nothing
+            @test isempty(Erebus.compare_restart_configs(SimulationConfig(), cfg_s))
+        end
+        # A checkpoint without the field gets the default and keeps its other values
+        def = SimulationConfig(; solver=SolverConfig(; anderson_depth=7))
+        old_solver = NamedTuple([
+            f => getfield(def.solver, f) for
+            f in fieldnames(SolverConfig) if f !== :joint_spread_starts
+        ])
+        old = NamedTuple([
+            f => (f === :solver ? old_solver : getfield(def, f)) for
+            f in fieldnames(SimulationConfig)
+        ])
+        upgraded = Erebus._upgrade_reconstructed_config(old).solver
+        @test upgraded.joint_spread_starts == 8 && upgraded.anderson_depth == 7
 
         # Missing file error check
         @test_throws SystemError load_config("nonexistent_path_to_config.toml")
@@ -410,6 +429,9 @@ include("test_helpers.jl")
         @reject_config solver=SolverConfig(anderson_depth=21)
         @reject_config solver=SolverConfig(plastic_stall_passes=9)
         @reject_config solver=SolverConfig(plastic_stall_passes=0)
+        # joint_spread_starts: 0 (off) to 50
+        @reject_config solver=SolverConfig(joint_spread_starts=-1)
+        @reject_config solver=SolverConfig(joint_spread_starts=51)
 
         # Invalid output parameters: savematstep and visstep must be >= 1
         @reject_config output=OutputConfig(savematstep=0, visstep=1)
@@ -1107,7 +1129,7 @@ include("test_helpers.jl")
         cmd = `$(Base.julia_cmd()) --project=$(normpath(joinpath(@__DIR__, "..", "tools"))) $(joinpath(@__DIR__, "..", "tools", "check_config_schema.jl")) --check`
         out = read(cmd, String)
         @test occursin("Schema verification passed", out)
-        @test occursin("542 configuration fields", out)
+        @test occursin("543 configuration fields", out)
     end
 
     @testset "Materials config overrides constants in marker initialization" begin
