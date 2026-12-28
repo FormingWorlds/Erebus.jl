@@ -292,6 +292,59 @@ function mix_metal(m::MarkerArrays, cfg::SimulationConfig)
 end
 
 """
+Arrays of the markers that count an amount per mass of silicate.
+
+$(SIGNATURES)
+
+# Arguments
+- `m`: marker arrays
+
+# Returns
+- `NamedTuple`: water `XH2Om` [wt%], `XCm`, `XNm`, `XSm` [ppm], graphite `X_graphite_m` [-], the
+  organic matter `X_refr_C_m`, `X_refr_N_m`, `X_refr_H_m` [-], and the carbon species of the redox
+  state `nC_graphite_m`, `nCO_m`, `nCO2_m`, `nCH4_m` [mol/kg]; `nothing` for a group not in use
+"""
+function silicate_amounts(m::MarkerArrays)
+    volatiles, organic = get.(Ref(m.groups), (:volatiles, :hcnspo), nothing)
+    of(group, name) = group === nothing ? nothing : getfield(group, name)
+    return (;
+        XH2Om=of(volatiles, :XH2Om),
+        XCm=of(volatiles, :XCm),
+        XNm=of(volatiles, :XNm),
+        XSm=of(volatiles, :XSm),
+        X_graphite_m=of(volatiles, :X_graphite_m),
+        X_refr_C_m=of(organic, :X_refr_C_m),
+        X_refr_N_m=of(organic, :X_refr_N_m),
+        X_refr_H_m=of(organic, :X_refr_H_m),
+        _carbon_species(get(m.groups, :redox, nothing))...,
+    )
+end
+
+"""
+Carbon species of the redox state of the markers [mol/kg], `nothing` for those not in use.
+"""
+function _carbon_species(redox)
+    names = (:nC_graphite_m, :nCO_m, :nCO2_m, :nCH4_m)
+    arrays = map(names) do name
+        return hasproperty(redox, name) ? getproperty(redox, name) : nothing
+    end
+    return NamedTuple{names}(arrays)
+end
+
+"""
+Keep the mass of the `amounts` per mass of silicate of marker `m` when metal takes the place of
+silicate, or gives it back: the metal share by volume goes from `share` to `share_new`.
+"""
+@inline function _rescale_silicate_amounts!(
+    amounts::Tuple, m::Integer, share::Float64, share_new::Float64
+)::Nothing
+    (share_new == share || 1.0 - share_new <= 1.0e-12) && return nothing
+    scale = (1.0 - share) / (1.0 - share_new)
+    map(x -> x === nothing || (x[m] *= scale), amounts)
+    return nothing
+end
+
+"""
 Volume of metal over the volume of metal and dry silicate of each marker.
 
 $(SIGNATURES)

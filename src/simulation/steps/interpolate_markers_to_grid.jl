@@ -64,9 +64,10 @@ $(SIGNATURES)
 - `Xfem`: Optional marker molten metal volume fraction vector.
 - `F_extract_m`: Optional marker cumulative extracted melt fraction vector.
 - `mix_metal`: Metal arrays of a rock mix ([`mix_metal`](@ref)), or `nothing`.
+- `silicate`: Amounts per mass of silicate ([`silicate_amounts`](@ref)), or `nothing`.
 
 # Returns
-- `Nothing`: Mutates `core.Fm`, `redox_props`, `Xfe_bulk` and `mix_metal` in place.
+- `Nothing`: Mutates `core.Fm`, `redox_props`, `Xfe_bulk`, `mix_metal` and `silicate` in place.
 """
 function _preupdate_marker_redox!(
     redox_props,
@@ -77,6 +78,7 @@ function _preupdate_marker_redox!(
     Xfem=nothing,
     F_extract_m=nothing,
     mix_metal=nothing,
+    silicate=nothing,
 )::Nothing
     if cfg.melting.active
         for m in 1:marknum
@@ -97,6 +99,7 @@ function _preupdate_marker_redox!(
         rhosolid=cfg.materials.rhosolidm[1],
         rho_metal=cfg.coreformation.rho_metal,
         mix_metal=mix_metal,
+        silicate=silicate,
     )
     Xfe_bulk === nothing || trade_silicate_for_metal!(core, Xfe_bulk)
     return nothing
@@ -317,6 +320,7 @@ function interpolate_markers_to_grid!(
             Xfem=Xfem,
             F_extract_m=F_extract_m,
             mix_metal=mix_metal(markers, cfg),
+            silicate=silicate_amounts(markers),
         )
     end
 

@@ -313,7 +313,9 @@ Add iron from the silicate to the metal of a marker, or take iron away.
 $(SIGNATURES)
 
 The dry rock of a marker keeps its volume, and iron takes the place of the same volume of
-silicate. FeS, H, C and N of the metal keep their mass.
+silicate. FeS, H, C and N of the metal keep their mass. When metal without FeS loses all its iron,
+its H, C and N go to the silicate. The packing limit of moving metal does not count here: the
+iron forms where its FeO was.
 
 # Arguments
 - `metal`: arrays of the metal, with `Xfe_bulk` [-] and `Xfe_H_m`, `Xfe_C_m`, `Xfe_N_m`,
@@ -321,27 +323,37 @@ silicate. FeS, H, C and N of the metal keep their mass.
 - `m`: marker index
 - `dw_iron`: iron that joins the metal, over the mass of the dry rock [-]
 - `rho_silicate`: density of the dry silicate [kg/m^3]
-
-# Keyword Arguments
-- `most`: largest metal share by volume that the iron can lead to [-]
+- `silicate`: H, C and N of the silicate ([`silicate_amounts`](@ref)), or `nothing`
 
 # Mutates
-- the 5 arrays at marker `m`
+- the 5 arrays of the metal at marker `m`, and `silicate` when the metal is gone
 
 # Returns
 - `Float64`: mass of the dry rock before over its mass after [-]. An amount per kilogram of rock
   times this ratio is the same amount per kilogram of the new rock.
+
+# Throws
+- `DomainError`: if the metal holds less free iron than it has to lose
 """
 function _add_iron_to_metal!(
-    metal, m::Integer, dw_iron::Real, rho_silicate::Real; most::Real=1.0
+    metal, m::Integer, dw_iron::Real, rho_silicate::Real, silicate=nothing
 )::Float64
     share, w_S = metal.Xfe_bulk[m], metal.Xfe_S_m[m] * 1.0e-6
     rho = metal_phase_density(w_S)
     rock = share * rho + (1.0 - share) * rho_silicate
     sulfide = sulfide_volume_share(w_S) * share
-    share_new = clamp(share + dw_iron * rock / RHO_IRON_SOLID, sulfide, max(share, most))
+    iron = share - sulfide + dw_iron * rock / RHO_IRON_SOLID
+    iron >= -1.0e-9 * share ||
+        throw(DomainError(dw_iron, "The metal of marker $m holds less free iron than this"))
+    # Rounding can leave a trace of iron, in which H, C and N would have no limit
+    share_new = iron > 1.0e-12 * share ? sulfide + iron : sulfide
     metal.Xfe_bulk[m] = share_new
-    share_new > 0.0 || return rock / rho_silicate
+    if iszero(share_new)
+        _metal_volatiles_to_silicate!(
+            silicate, metal, m, share * rho / (rock - share * rho)
+        )
+        return rock / rho_silicate
+    end
     w_S_new = sulfur_of_sulfide_volume(sulfide / share_new)
     metal.Xfe_S_m[m] = 1.0e6 * w_S_new
     mass = share_new * metal_phase_density(w_S_new)
@@ -349,6 +361,26 @@ function _add_iron_to_metal!(
         element[m] *= share * rho / mass
     end
     return rock / (mass + (1.0 - share_new) * rho_silicate)
+end
+
+"""
+Give H, C and N of the metal of marker `m`, which has no iron left, to its silicate.
+
+`ratio` is the mass of that metal over the mass of the silicate before the iron joined it.
+"""
+function _metal_volatiles_to_silicate!(silicate, metal, m::Integer, ratio::Float64)
+    if silicate !== nothing
+        (; XH2Om, XCm, XNm) = silicate
+        XCm === nothing || (XCm[m] += ratio * metal.Xfe_C_m[m])
+        XNm === nothing || (XNm[m] += ratio * metal.Xfe_N_m[m])
+        # The silicate counts its H as water, in percent of its weight
+        water = metal.Xfe_H_m[m] * 1.0e-4 * M_H2O / (2.0 * M_H)
+        XH2Om === nothing || (XH2Om[m] += ratio * water)
+    end
+    for element in (metal.Xfe_H_m, metal.Xfe_C_m, metal.Xfe_N_m)
+        element[m] = 0.0
+    end
+    return nothing
 end
 
 """

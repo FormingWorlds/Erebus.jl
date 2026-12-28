@@ -329,6 +329,8 @@ $(SIGNATURES)
 - `mix_metal`: Metal arrays of a rock mix ([`mix_metal`](@ref)), whose free iron is the Fe(0) and
   whose FeS stays when the melt oxidises or reduces iron; `nothing` counts all metal as iron and
   gives 15 wt% FeO to silicate without iron.
+- `silicate`: amounts per mass of silicate ([`silicate_amounts`](@ref)) that keep their mass when
+  iron joins or leaves the metal of a rock mix, or `nothing`.
 
 # Returns
 - `nothing`
@@ -347,6 +349,7 @@ function update_marker_redox!(
     rhosolid::Real=3000.0,
     rho_metal::Real=7000.0,
     mix_metal=nothing,
+    silicate=nothing,
 )
     if !cfg.active || redox_props === nothing || redox_props.deltaIW_m === nothing
         return nothing
@@ -407,6 +410,8 @@ function update_marker_redox!(
         if cfg.segregation_redox && w_fe !== nothing
             n_metal = w_fe * iron / M_Fe
             n_fe0 = has_pyrolyzed ? min(n_fe0, n_metal) : n_metal
+        elseif mix_metal !== nothing
+            n_fe0 = min(n_fe0, w_fe * iron / M_Fe)
         end
 
         # Serpentinization oxidation: hydration irreversibly oxidizes Fe2+ to magnetite (Fe3+)
@@ -447,7 +452,12 @@ function update_marker_redox!(
                     w_new = clamp(w_fe + dn_fe0 * M_Fe, 0.0, 1.0)
                     Xfe_bulk[m] = metal_mass_to_volume_fraction(w_new, rho_m, rho_s)
                 else
-                    per_kg = _add_iron_to_metal!(mix_metal, m, dn_fe0 * M_Fe, rho_s)
+                    per_kg = _add_iron_to_metal!(
+                        mix_metal, m, dn_fe0 * M_Fe, rho_s, silicate
+                    )
+                    silicate === nothing || _rescale_silicate_amounts!(
+                        values(silicate), m, xfe, mix_metal.Xfe_bulk[m]
+                    )
                     n_fe0 = nFe0_m[m] *= per_kg
                     n_fe2 = nFe2_m[m] *= per_kg
                     n_fe3 = nFe3_m[m] *= per_kg

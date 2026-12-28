@@ -901,13 +901,22 @@ $(SIGNATURES)
 - `nothing`
 
 # Throws
-- `CheckpointError`: if both runs have metal and only 1 of them is a mix ([`has_rock_mix`](@ref))
+- `CheckpointError`: if both runs have metal and only 1 of them is a mix ([`has_rock_mix`](@ref)),
+  or if a run without metal would continue a mix, whose iron and FeS it does not know
 """
 function _check_kind_of_metal(cfg_saved::SimulationConfig, cfg_current::SimulationConfig)
-    (has_metal(cfg_saved) && has_metal(cfg_current)) || return nothing
+    has_metal(cfg_saved) || return nothing
+    has_metal(cfg_current) || has_rock_mix(cfg_saved) || return nothing
     has_rock_mix(cfg_saved) == has_rock_mix(cfg_current) && return nothing
-    kind(cfg) = has_rock_mix(cfg) ? "iron with FeS ([rock_mix])" : "a share by volume"
-    advice = if has_rock_mix(cfg_current)
+    kind(cfg) =
+        if has_rock_mix(cfg)
+            "iron with FeS ([rock_mix])"
+        else
+            has_metal(cfg) ? "a share by volume" : "no metal"
+        end
+    advice = if !has_metal(cfg_current)
+        "keep the metal process of the checkpoint to continue the run"
+    elseif has_rock_mix(cfg_current)
         "set coreformation.Xfe_bulk = $(cfg_saved.coreformation.Xfe_bulk) to continue the run"
     else
         "leave coreformation.Xfe_bulk out to continue the run"

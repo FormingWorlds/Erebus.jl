@@ -512,6 +512,7 @@ function speciate_pyrolysis_carbon_redox!(
     phi_pack::Real=0.65,
     mix_metal=nothing,
     dT_metal::Real=50.0,
+    silicate=nothing,
 )
     nC_gr_m = hasproperty(redox_props, :nC_graphite_m) ? redox_props.nC_graphite_m : nothing
     nCO_m = hasproperty(redox_props, :nCO_m) ? redox_props.nCO_m : nothing
@@ -558,8 +559,15 @@ function speciate_pyrolysis_carbon_redox!(
         )
     end
 
+    n_fe0 = nFe0_m[m]
+    if mix_metal !== nothing
+        # Metal can have left the marker since its redox state was set
+        rho_mix, iron = _metal_of_marker(rho_metal_val, mix_metal.Xfe_S_m, m)
+        w_mix = metal_volume_to_mass_fraction(mix_metal.Xfe_bulk[m], rho_mix, rho_s)
+        n_fe0 = min(n_fe0, w_mix * iron / M_Fe)
+    end
     c_cur = marker_redox_components(
-        nFe0_m[m],
+        n_fe0,
         nFe2_m[m],
         nFe3_m[m];
         n_C_graphite=nC_gr_m[m],
@@ -655,17 +663,17 @@ function speciate_pyrolysis_carbon_redox!(
         reference=ref_sym,
     )
 
-    dn_fe0_smelted = max(0.0, c_up.n_Fe0 - c_cur.n_Fe0)
+    dn_fe0 = c_up.n_Fe0 - c_cur.n_Fe0
     per_kg = 1.0
-    if dn_fe0_smelted > 0.0
-        dw_fe0 = dn_fe0_smelted * M_Fe
+    if mix_metal !== nothing && !iszero(dn_fe0)
+        per_kg = _add_iron_to_metal!(mix_metal, m, dn_fe0 * M_Fe, rho_s, silicate)
+        w_S = mix_metal.Xfe_S_m[m] * 1.0e-6
+        molten = molten_metal_share(w_S, iron_sulfide_melt(T, w_S; dT_metal))
+        mix_metal.Xfem[m] = mix_metal.Xfe_bulk[m] * molten
+    elseif dn_fe0 > 0.0
+        dw_fe0 = dn_fe0 * M_Fe
         phi_pack_val = Float64(phi_pack)
-        if mix_metal !== nothing
-            per_kg = _add_iron_to_metal!(mix_metal, m, dw_fe0, rho_s; most=phi_pack_val)
-            w_S = mix_metal.Xfe_S_m[m] * 1.0e-6
-            molten = molten_metal_share(w_S, iron_sulfide_melt(T, w_S; dT_metal))
-            mix_metal.Xfem[m] = mix_metal.Xfe_bulk[m] * molten
-        elseif Xfe_bulk !== nothing
+        if Xfe_bulk !== nothing
             w_cur = metal_volume_to_mass_fraction(Xfe_bulk[m], rho_metal_val, rho_s)
             w_new = min(1.0, w_cur + dw_fe0)
             phi_new = metal_mass_to_volume_fraction(w_new, rho_metal_val, rho_s)
@@ -711,7 +719,7 @@ function speciate_pyrolysis_carbon_redox!(
 end
 
 """
-Deposit devolatilized pyrolysis products into marker volatile arrays and rescale for silicate mass fraction changes.
+Deposit devolatilized pyrolysis products into marker volatile arrays.
 
 $(SIGNATURES)
 
@@ -723,10 +731,10 @@ $(SIGNATURES)
 - `d_c_gr`: Precipitated graphite residue increment in input units.
 - `d_n_gas`: Devolatilized nitrogen gas increment in input units.
 - `m_h2`: Unreacted molecular hydrogen increment in input units.
-- `phi_fe_old`: Marker metallic volume fraction prior to carbothermal smelting.
+- `amounts`: Amounts per mass of silicate ([`silicate_amounts`](@ref)).
 
 # Returns
-- `Nothing`: Mutates marker volatile and refractory arrays in place.
+- `Nothing`: Mutates `amounts` in place.
 """
 @inline function _deposit_pyrolysis_volatiles_on_marker!(
     m::Int,
@@ -736,18 +744,9 @@ $(SIGNATURES)
     d_c_gr::Float64,
     d_n_gas::Float64,
     m_h2::Float64,
-    phi_fe_old::Float64;
-    Xfe_bulk::Union{Nothing,AbstractVector{Float64}}=nothing,
-    X_refr_C_m::AbstractVector{Float64},
-    X_refr_N_m::AbstractVector{Float64},
-    X_refr_H_m::AbstractVector{Float64},
-    XH2Om::Union{Nothing,AbstractVector{Float64}}=nothing,
-    XCm::Union{Nothing,AbstractVector{Float64}}=nothing,
-    XNm::Union{Nothing,AbstractVector{Float64}}=nothing,
-    XSm::Union{Nothing,AbstractVector{Float64}}=nothing,
-    X_graphite_m::Union{Nothing,AbstractVector{Float64}}=nothing,
-    redox_props=nothing,
+    amounts::NamedTuple,
 )
+    (; XH2Om, XCm, XNm, X_graphite_m) = amounts
     if !has_redox_pyro
         if XCm !== nothing && d_c_gas > 0.0
             XCm[m] += (d_c_gas * scale) * 1.0e6
@@ -761,41 +760,6 @@ $(SIGNATURES)
     end
     if XH2Om !== nothing && m_h2 > 0.0
         XH2Om[m] += (m_h2 * scale) * (M_H2O / (2.0 * M_H)) * 100.0
-    end
-
-    has_vols =
-        XH2Om !== nothing ||
-        XCm !== nothing ||
-        XNm !== nothing ||
-        XSm !== nothing ||
-        X_graphite_m !== nothing
-    if has_vols && Xfe_bulk !== nothing
-        phi_fe_new = clamp(Float64(Xfe_bulk[m]), 0.0, 1.0)
-        if phi_fe_new > phi_fe_old && (1.0 - phi_fe_new) > 1.0e-12
-            scale_sil = (1.0 - phi_fe_old) / (1.0 - phi_fe_new)
-            X_refr_C_m[m] *= scale_sil
-            X_refr_N_m[m] *= scale_sil
-            X_refr_H_m[m] *= scale_sil
-            XH2Om !== nothing && (XH2Om[m] *= scale_sil)
-            XCm !== nothing && (XCm[m] *= scale_sil)
-            XNm !== nothing && (XNm[m] *= scale_sil)
-            XSm !== nothing && (XSm[m] *= scale_sil)
-            X_graphite_m !== nothing && (X_graphite_m[m] *= scale_sil)
-            if redox_props !== nothing
-                hasproperty(redox_props, :nC_graphite_m) &&
-                    redox_props.nC_graphite_m !== nothing &&
-                    (redox_props.nC_graphite_m[m] *= scale_sil)
-                hasproperty(redox_props, :nCO_m) &&
-                    redox_props.nCO_m !== nothing &&
-                    (redox_props.nCO_m[m] *= scale_sil)
-                hasproperty(redox_props, :nCO2_m) &&
-                    redox_props.nCO2_m !== nothing &&
-                    (redox_props.nCO2_m[m] *= scale_sil)
-                hasproperty(redox_props, :nCH4_m) &&
-                    redox_props.nCH4_m !== nothing &&
-                    (redox_props.nCH4_m[m] *= scale_sil)
-            end
-        end
     end
     return nothing
 end
@@ -902,6 +866,20 @@ function update_marker_pyrolysis!(
     tot_dC_graphite = 0.0
     tot_dH_pyro = 0.0
 
+    amounts = (;
+        XH2Om,
+        XCm,
+        XNm,
+        XSm,
+        X_graphite_m,
+        X_refr_C_m,
+        X_refr_N_m,
+        X_refr_H_m,
+        _carbon_species(redox_props)...,
+    )
+    has_volatiles = any(!isnothing, (XH2Om, XCm, XNm, XSm, X_graphite_m))
+    rescale = Xfe_bulk !== nothing && (has_volatiles || mix_metal !== nothing)
+
     apply_dhp = DHP !== nothing && xm !== nothing && ym !== nothing && dt_val > 0.0
     if apply_dhp && size(DHP) != (coords.Ny1, coords.Nx1)
         throw(
@@ -969,6 +947,7 @@ function update_marker_pyrolysis!(
                 phi_pack=phi_pack,
                 mix_metal=mix_metal,
                 dT_metal=dT_metal,
+                silicate=amounts,
             )
             d_c_gas = spec.d_c_gas
             d_c_gr = spec.d_c_gr
@@ -988,24 +967,11 @@ function update_marker_pyrolysis!(
         end
 
         _deposit_pyrolysis_volatiles_on_marker!(
-            m,
-            scale,
-            has_redox_pyro,
-            d_c_gas,
-            d_c_gr,
-            d_n_gas,
-            m_h2,
-            phi_fe_old;
-            Xfe_bulk=Xfe_bulk,
-            X_refr_C_m=X_refr_C_m,
-            X_refr_N_m=X_refr_N_m,
-            X_refr_H_m=X_refr_H_m,
-            XH2Om=XH2Om,
-            XCm=XCm,
-            XNm=XNm,
-            XSm=XSm,
-            X_graphite_m=X_graphite_m,
-            redox_props=redox_props,
+            m, scale, has_redox_pyro, d_c_gas, d_c_gr, d_n_gas, m_h2, amounts
+        )
+        # Metal that takes the place of silicate leaves the same amounts in less of it
+        rescale && _rescale_silicate_amounts!(
+            values(amounts), m, phi_fe_old, clamp(Float64(Xfe_bulk[m]), 0.0, 1.0)
         )
 
         tot_dC_gas += d_c_gas

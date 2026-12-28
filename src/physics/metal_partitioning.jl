@@ -1657,7 +1657,7 @@ function compute_normative_mineral_assemblage(
     end
     F_liquid = 1.0 - F_solid
     if mix_melt !== nothing && F_solid > 0.0
-        # The melt holds more sulfur than the metal as a whole; the solid keeps the rest
+        # The solid keeps the sulfur that the melt does not hold
         w_S_f = max(0.0, (w_S_f - F_liquid * mix_melt.w_S) / F_solid)
         w_volatiles = w_S_f + w_C_f + w_N_f + w_P_f
     end

@@ -1487,6 +1487,8 @@ function _redistribute_metal_markers!(
         length(phi_dry) >= marknum ||
         throw(DimensionMismatch("length(phi_dry) must be >= marknum ($marknum)"))
     rock_mix_active = still_cells !== nothing
+    # Iron that formed in the rock can lift a mix above the packing limit, and stays there
+    most(X) = rock_mix_active ? max(X, cfg_core.phi_pack) : cfg_core.phi_pack
     initial_sum = 0.0
     initial_sum_H = 0.0
     initial_sum_C = 0.0
@@ -1525,9 +1527,9 @@ function _redistribute_metal_markers!(
                         if c_tot > 0.0
                             frac_gain = min(dm_cell / c_tot, 1.0)
                             dX = frac_gain * max(cfg_core.phi_pack - Xfe_bulk[m], 0.0)
-                            Xfe_bulk[m] = clamp(Xfe_bulk[m] + dX, 0.0, cfg_core.phi_pack)
+                            Xfe_bulk[m] = clamp(Xfe_bulk[m] + dX, 0.0, most(Xfe_bulk[m]))
                         else
-                            Xfe_bulk[m] = clamp(Xfe_bulk[m], 0.0, cfg_core.phi_pack)
+                            Xfe_bulk[m] = clamp(Xfe_bulk[m], 0.0, most(Xfe_bulk[m]))
                         end
                     elseif dm_cell < 0.0
                         m_molten_init = max(m_init - m_solid_cell[i_c, j_c], 0.0)
@@ -1535,13 +1537,13 @@ function _redistribute_metal_markers!(
                             frac_loss = clamp(-dm_cell / m_molten_init, 0.0, 1.0)
                             xfem_eff = min(max(Xfem[m], 0.0), Xfe_bulk[m])
                             Xfe_bulk[m] = clamp(
-                                Xfe_bulk[m] - frac_loss * xfem_eff, 0.0, cfg_core.phi_pack
+                                Xfe_bulk[m] - frac_loss * xfem_eff, 0.0, most(Xfe_bulk[m])
                             )
                         else
-                            Xfe_bulk[m] = clamp(Xfe_bulk[m], 0.0, cfg_core.phi_pack)
+                            Xfe_bulk[m] = clamp(Xfe_bulk[m], 0.0, most(Xfe_bulk[m]))
                         end
                     else
-                        Xfe_bulk[m] = clamp(Xfe_bulk[m], 0.0, cfg_core.phi_pack)
+                        Xfe_bulk[m] = clamp(Xfe_bulk[m], 0.0, most(Xfe_bulk[m]))
                     end
 
                     if track_volatiles && !(rock_mix_active && still_cells[i_c, j_c])
@@ -2127,17 +2129,19 @@ function apply_metal_segregation!(
     solid_weights = solid_depth_m !== nothing
     metal_metric = spherical_metric || solid_weights
     metal_w3d = solid_weights ? solid_depth_m : w3d_m
+    # Iron that formed in the rock can lift the metal of a mix above the packing limit
+    most_metal = rock_mix_active ? 1.0 : cfg_core.phi_pack + 1.0e-7
 
     @inbounds for m in 1:marknum
         if tm[m] < 3
             rmark = distance(xm[m], ym[m], xcenter, ycenter)
             if rmark <= rplanet
                 xfe = Xfe_bulk[m]
-                if !isfinite(xfe) || xfe < 0.0 || xfe > cfg_core.phi_pack + 1.0e-7
+                if !isfinite(xfe) || xfe < 0.0 || xfe > most_metal
                     throw(
                         DomainError(
                             xfe,
-                            "Marker bulk metal fraction must be finite, non-negative, and <= phi_pack",
+                            "Marker bulk metal fraction must be finite, non-negative, and <= phi_pack (1 for iron with FeS)",
                         ),
                     )
                 end
@@ -4037,7 +4041,7 @@ function _conserve_weighted_marker_fraction!(
                             )
                             corr = rem_diff / rem_weight
                             old_val = X_m[m]
-                            new_val = clamp(old_val + corr, 0.0, phi_pack)
+                            new_val = clamp(old_val + corr, 0.0, max(old_val, phi_pack))
                             X_m[m] = new_val
                             if F_extract_m !== nothing
                                 F_extract_m[m] = clamp(
