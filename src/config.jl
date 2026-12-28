@@ -2176,7 +2176,7 @@ function _validate_pore_properties(cfg)
         ),
     )
     rock = SVector(1, 2)
-    cfg.materials.rhocpfluidm[rock] == rhocpfluidm[rock] || throw(
+    cfg.materials.rhocpfluidm[rock] ≈ rhocpfluidm[rock] || throw(
         ArgumentError(
             "materials.rhocpfluidm has no effect on rock with " *
             "thermodynamics.pore_properties = :temperature; leave it at its default",

@@ -32,7 +32,18 @@ $(SIGNATURES)
     return depleted && F_extract_m !== nothing ? clamp(F_m - F_extract_m[m], 0.0, 1.0) : F_m
 end
 
-# Heat capacity and conductivity of the pores as keywords of `compute_marker_properties!`
+"""
+Heat capacity and conductivity of the pores as keywords of `compute_marker_properties!`.
+
+$(SIGNATURES)
+
+# Arguments
+- `cfg`: simulation configuration
+
+# Returns
+- named tuple `rhocpfluidm_val`, `kfluidm_val`: the constants of the materials, or 2 times the
+  [`PoreFilling`](@ref) of the run
+"""
 function _pore_heat_values(cfg::SimulationConfig)
     filling = pore_filling(cfg)
     filling === nothing || return (; rhocpfluidm_val=filling, kfluidm_val=filling)
@@ -1021,9 +1032,8 @@ function balance_ice_enthalpy_of_nodes!(
 )::Nothing
     ice = pore_heat_storage(state.markers, cfg)
     ice === nothing && return nothing
-    g = state.grids
-    core = state.markers.core
-    fixed = cfg.thermodynamics.surface_temperature === :fixed ? g.fixed_tk : nothing
+    surface_is_fixed = cfg.thermodynamics.surface_temperature === :fixed
+    fixed = surface_is_fixed ? state.grids.fixed_tk : nothing
     ice.filling === nothing || return _balance_pore_heat_of_nodes!(
         state,
         coords,
@@ -1034,12 +1044,48 @@ function balance_ice_enthalpy_of_nodes!(
         something(CAPACITY, zero(PORES)),
         WTPSUM,
     )
+    return _balance_melted_ice_of_nodes!(
+        state, coords, ice.range, ice.heat, fixed, MELTED, PORES, WTPSUM
+    )
+end
+
+"""
+Give each P node the temperature that belongs to the mean melted fraction of its rock markers, for pores
+with a constant heat capacity.
+
+$(SIGNATURES)
+
+# Arguments
+- `state`: simulation state after the scatter; `grids.tk1` changes in place
+- `coords`: grid coordinates
+- `range`, `heat`: melting range [K] and heat of fusion [J/m^3] of [`pore_ice_melting`](@ref)
+- `fixed`: Bool mask of the P nodes with a fixed temperature, or `nothing`
+- `MELTED`, `PORES`: scratch arrays at P nodes
+- `WTPSUM`: sum of the weights of all markers at P nodes
+
+# Returns
+- `nothing`
+
+# Throws
+- `DomainError`: if the temperature of a rock marker or of a node is not positive and finite
+"""
+function _balance_melted_ice_of_nodes!(
+    state::SimulationState,
+    coords::GridCoordinates,
+    range::NamedTuple,
+    heat::Float64,
+    fixed,
+    MELTED::Matrix{Float64},
+    PORES::Matrix{Float64},
+    WTPSUM::Matrix{Float64},
+)::Nothing
+    g, core = state.grids, state.markers.core
     fill!(MELTED, 0.0)
     fill!(PORES, 0.0)
     @inbounds for m in 1:length(state.markers)
         core.tm[m] < 3 || continue
         i, j, w = p_node_weights(core, m, coords)
-        f = compute_ice_liquid_fraction(core.tkm[m]; ice.range...)
+        f = compute_ice_liquid_fraction(core.tkm[m]; range...)
         interpolate_add_to_grid!(i, j, w, core.phim[m], PORES)
         interpolate_add_to_grid!(i, j, w, core.phim[m] * f, MELTED)
     end
@@ -1047,11 +1093,9 @@ function balance_ice_enthalpy_of_nodes!(
         (PORES[i, j] > 0.0 && !(fixed !== nothing && fixed[i, j])) || continue
         T = g.tk1[i, j]
         f = MELTED[i, j] / PORES[i, j]
-        abs(f - compute_ice_liquid_fraction(T; ice.range...)) < 1.0e-12 && continue
-        T_latent = ice.heat * PORES[i, j] / WTPSUM[i, j] / g.RHOCP[i, j]
-        g.tk1[i, j] = compute_ice_enthalpy_temperature(
-            T + T_latent * f, T_latent; ice.range...
-        )
+        abs(f - compute_ice_liquid_fraction(T; range...)) < 1.0e-12 && continue
+        T_latent = heat * PORES[i, j] / WTPSUM[i, j] / g.RHOCP[i, j]
+        g.tk1[i, j] = compute_ice_enthalpy_temperature(T + T_latent * f, T_latent; range...)
     end
     return nothing
 end

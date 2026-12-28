@@ -34,11 +34,14 @@ end
             @test isapprox(Erebus.water_conductivity(T), k; rtol=0.01)
             @test isapprox(Erebus.pore_conductivity(filling, T), k; rtol=0.01)
         end
+        for (T, k) in PHV.HOT_WATER_K
+            @test isapprox(Erebus.water_conductivity(T), k; rtol=0.01)
+        end
+        # The fit of Carnahan et al. (2021) gives 3.06 W/(m K) at 200 K
+        @test isapprox(Erebus.ice_conductivity(200.0), 3.06; rtol=1.0e-12)
         # The code counts 1000 kg/m^3 of water, so hot water holds more heat per volume than real water
-        excess(T) = (
-            w=PHV.WATER[findfirst(w -> w.T == T, PHV.WATER)];
-            filling(T) / (w.rho * w.cp) - 1
-        )
+        excess(T) =
+            (w=argmin(w -> abs(w.T - T), PHV.WATER); filling(T) / (w.rho * w.cp) - 1)
         @test isapprox(excess(400.0), 0.067; atol=0.01)
         @test isapprox(excess(500.0), 0.203; atol=0.01)
         @test isapprox(excess(550.0), 0.323; atol=0.01)
@@ -59,15 +62,21 @@ end
 
     @testset "Ice and water mix by volume with the melted fraction" begin
         ice, water = Erebus.ice_heat_capacity, Erebus.water_heat_capacity
-        T = filling.T_melt + 0.25 * filling.dT_ice
-        @test isapprox(filling(T), 1000.0 * (0.75 * ice(T) + 0.25 * water(T)); rtol=1.0e-12)
-        k = 0.75 * Erebus.ice_conductivity(T) + 0.25 * Erebus.water_conductivity(T)
-        @test isapprox(Erebus.pore_conductivity(filling, T), k; rtol=1.0e-12)
+        for f in (filling, brine)
+            T = f.T_melt + 0.25 * f.dT_ice
+            @test isapprox(f(T), 1000.0 * (0.75 * ice(T) + 0.25 * water(T)); rtol=1.0e-12)
+            k = 0.75 * Erebus.ice_conductivity(T) + 0.25 * Erebus.water_conductivity(T)
+            @test isapprox(Erebus.pore_conductivity(f, T), k; rtol=1.0e-12)
+        end
         for bad in (0.0, -1.0, NaN, Inf)
             @test_throws DomainError filling(bad)
             @test_throws DomainError Erebus.pore_conductivity(filling, bad)
             @test_throws DomainError Erebus.pore_heat(filling, 300.0, bad)
             @test_throws DomainError Erebus.pore_heat(filling, bad, 300.0)
+            @test_throws DomainError ice(bad)
+            @test_throws DomainError water(bad)
+            @test_throws DomainError Erebus.ice_conductivity(bad)
+            @test_throws DomainError Erebus.water_conductivity(bad)
         end
     end
 
@@ -80,12 +89,9 @@ end
                 (300.0, 500.0),
                 (400.0, 700.0),
             )
-            # The limits of the melting range of the brine lie at a multiple of 0.01 K
-            f === brine &&
-                !isapprox(brine.T_melt, round(brine.T_melt; digits=2); atol=1e-9) &&
-                T1 < 280.0 &&
-                continue
-            sum_cp = PHV.heat_by_quadrature(f, T1, T2)
+
+            breaks = [f.T_melt; f.T_melt + f.dT_ice; PHV.WATER_BREAKS]
+            sum_cp = PHV.heat_by_quadrature(f, T1, T2; breaks)
             @test isapprox(Erebus.pore_heat(f, T1, T2), sum_cp; rtol=1.0e-12)
             @test isapprox(Erebus.pore_heat(f, T2, T1), -sum_cp; rtol=1.0e-12)
         end
@@ -284,6 +290,19 @@ end
             lost = ph_marker_heat.(Ref((; cfg)), 0.8 * 3.3e6, 0.2, T0, core.tkm)
             @test isapprox(lost, fill(-0.1 * PH_BOX.ICE_HEAT, n); rtol=1.0e-9)
             @test maximum(core.tkm) < 220.0 - 1.0
+        end
+    end
+
+    @testset "Accreted rock takes the values of its ice" begin
+        (; state, cfg) = PH_BOX.start_box(ph_config(); temperature=(x, y) -> 300.0)
+        core = state.markers.core
+        for T_accreted in (180.0, 320.0)
+            rock = (; phi_accreted=0.2, T_accreted, XW_acc=0.0)
+            Erebus._init_accreted_marker_core!(core, 1, rock, cfg)
+            c = 0.8 * 3.3e6 + 0.2 * filling(T_accreted)
+            @test isapprox(core.rhocptotalm[1], c; rtol=1.0e-12)
+            k_pores = Erebus.pore_conductivity(filling, T_accreted)
+            @test min(3.0, k_pores) < core.ktotalm[1] < max(3.0, k_pores)
         end
     end
 

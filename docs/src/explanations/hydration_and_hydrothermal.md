@@ -156,12 +156,12 @@ In 11 other random layouts the second difference reaches 3.3 % with the relaxati
 
 ### Ice and Water in the Pores with Measured Heat Values
 
-Ice and water conduct heat 14 to 100 times worse than the constant that the code uses by default, and they store up to 5 times more heat.
+Ice and water conduct heat 10 to 110 times worse than the constant that the code uses by default, and they store up to 5 times more heat.
 A body with icy pores therefore keeps its heat longer than the default values show.
 The option `thermodynamics.pore_properties` chooses between the two:
 
 - `"constant"` (default) takes `materials.kfluidm` and `materials.rhocpfluidm`, which are 50 W/(m K) and $10^6\;\text{J/(m}^3\text{ K)}$ for both ice and water.
-- `"temperature"` takes measured values that change with the temperature. Conductivity and heat capacity change together.
+- `"temperature"` takes measured values that change with the temperature, for the conductivity and the heat capacity together.
 
 **Ice.**
 The conductivity of ice falls with the temperature, and its heat capacity rises:
@@ -219,6 +219,7 @@ Rock that warms and cools again therefore comes back to the temperature at which
 The code counts 1000 kg of water per $\text{m}^3$ of pores at each temperature, but hot water is lighter.
 Its heat per volume is then too high: by 7 % at 400 K, 20 % at 500 K and 32 % at 550 K.
 Brine with 20 % of salt has about 18 % less heat capacity than the fresh water of the tables.
+With `thermodynamics.ice_latent_heat = false`, the pores change from the values of ice to those of water over the width `thermodynamics.dT_ice`, while the water of the rock counts as liquid at once.
 Steam conducts and stores less heat than the values that the code holds above 620 K, so the option does not describe pores that boiled dry.
 The closure for [convection below the grid scale](#Subgrid-Hydrothermal-Convection) keeps its own heat capacity, `hydrothermal.cp_fluid`.
 The heat of impacts does not take part: accreted rock arrives with the temperature that `accretion.cp_rock` gives, which leaves out the pores and the melting of their ice.

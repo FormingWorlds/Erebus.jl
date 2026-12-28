@@ -507,7 +507,13 @@ function _first_ice_temperatures(
     state::SimulationState, coords::GridCoordinates, cfg::SimulationConfig
 )::Union{Nothing,Vector{Float64}}
     ice = pore_heat_storage(state.markers, cfg)
-    ice === nothing && return nothing
+    return ice === nothing ? nothing : _first_ice_temperatures(state, coords, ice)
+end
+
+# The type of `ice` depends on the configuration, so its loop is a function of its own
+function _first_ice_temperatures(
+    state::SimulationState, coords::GridCoordinates, ice::NamedTuple
+)::Vector{Float64}
     core, tk2 = state.markers.core, state.grids.tk2
     T = zeros(length(state.markers))
     melted(T) = compute_ice_liquid_fraction(T; ice.range...)

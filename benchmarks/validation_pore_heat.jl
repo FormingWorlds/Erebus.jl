@@ -39,6 +39,16 @@ const WATER = (
 )
 
 """
+Conductivity [W/(m K)] of saturated liquid water above 550 K [K => W/(m K)], from the same source.
+"""
+const HOT_WATER_K = (570.0 => 0.55738, 610.0 => 0.48836)
+
+"""
+Temperatures [K] between which the code takes water as linear.
+"""
+const WATER_BREAKS = [273.16; 280.0:10.0:620.0]
+
+"""
     ice_conductivity_fits(T) -> NTuple{2,Float64}
 
 Conductivity of ice [W/(m K)] at `T` [K] from 2 older fits, of Hobbs (1974) and Rabin (2000), as
@@ -47,20 +57,16 @@ given by Carnahan et al. (2021, supplement, Eqs. 1b and 1c). They bracket the me
 ice_conductivity_fits(T) = (0.4685 + 488.12 / T, 2135.0 / T^1.235)
 
 """
-    heat_by_quadrature(cp, T1, T2; width=0.04) -> Float64
+    heat_by_quadrature(cp, T1, T2; breaks) -> Float64
 
-Integral of `cp` from `T1` to `T2` with 3 Gauss points in each interval of `width` [K].
-
-The limits of all polynomial pieces must be multiples of `width`.
+Integral of `cp` from `T1` to `T2` with 3 Gauss points between each 2 of the temperatures `breaks` [K],
+at which `cp` changes from 1 polynomial to the next.
 """
-function heat_by_quadrature(cp, T1::Real, T2::Real; width::Real=0.04)
-    n = round(Int, (T2 - T1) / width)
-    isapprox(n * width, T2 - T1; atol=1.0e-9) ||
-        throw(ArgumentError("the range must be a whole number of intervals"))
+function heat_by_quadrature(cp, T1::Real, T2::Real; breaks)
+    T = sort([T1; filter(x -> T1 < x < T2, collect(breaks)); T2])
     x = sqrt(0.6)
-    return sum(1:n) do i
-        middle = T1 + (i - 0.5) * width
-        half = width / 2
+    return sum(zip(T, T[2:end])) do (a, b)
+        middle, half = (a + b) / 2, (b - a) / 2
         five = cp(middle - half * x) + cp(middle + half * x)
         return half * (5.0 * five + 8.0 * cp(middle)) / 9.0
     end
@@ -94,7 +100,7 @@ Heat a closed box of rock from 170 to 300 K and cool it back with the same heat.
 - `T_exact`: Temperature [K] after each step from the supplied heat alone.
 - `supplied`: Heat of the first half of the run [J/m^3].
 - `energy_error`: Largest difference between the heat in the rock and the supplied heat [J/m^3].
-- `passes`: Passes of the thermal iteration in the run.
+- `steps`: Number of steps of the way up, and of the way down.
 """
 function heating_cycle(; T_step::Real, salt::Real=0.0, Nx::Integer=5)
     dt_yr = 1.0e3
@@ -553,7 +559,7 @@ rock with its water, heat capacity `Cf` [J/(m^3 K)] of the water, and the time `
 heat crosses the square. The values of the water are those of [`WATER`](@ref) with 1000 kg/m^3.
 """
 function onset_scales(; porosity::Real=0.2)
-    water = only(w for w in WATER if w.T == ONSET_T)
+    water = argmin(w -> abs(w.T - ONSET_T), WATER)
     Cf = 1000.0 * water.cp
     C = (1.0 - porosity) * ROCK_HEAT_CAPACITY + porosity * Cf
     k = Erebus.ktotal(3.0, water.k, porosity)

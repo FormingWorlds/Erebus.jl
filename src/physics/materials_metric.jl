@@ -293,6 +293,12 @@ end
     end
 end
 
+@inline function _check_pore_temperature(T::Real)::Float64
+    isfinite(T) && T > 0.0 ||
+        throw(DomainError(T, "Temperature T must be positive and finite"))
+    return Float64(T)
+end
+
 """
 Conductivity of ice, `612 / T` (Carnahan et al., 2021) [W/(m K)].
 
@@ -300,8 +306,14 @@ $(SIGNATURES)
 
 # Arguments
 - `T`: temperature [K]
+
+# Returns
+- `Float64`: conductivity [W/(m K)]
+
+# Throws
+- `DomainError`: if `T` is not positive and finite
 """
-@inline ice_conductivity(T::Real)::Float64 = 612.0 / T
+@inline ice_conductivity(T::Real)::Float64 = 612.0 / _check_pore_temperature(T)
 
 """
 Isobaric heat capacity of ice, `185 + 7.037 T`, within 2 % of IAPWS R10-06 from 130 to 273 K [J/(kg K)].
@@ -310,8 +322,14 @@ $(SIGNATURES)
 
 # Arguments
 - `T`: temperature [K]
+
+# Returns
+- `Float64`: heat capacity [J/(kg K)]
+
+# Throws
+- `DomainError`: if `T` is not positive and finite
 """
-@inline ice_heat_capacity(T::Real)::Float64 = 185.0 + 7.037 * T
+@inline ice_heat_capacity(T::Real)::Float64 = 185.0 + 7.037 * _check_pore_temperature(T)
 
 """
 Conductivity of saturated liquid water [W/(m K)], held below 273.16 K and above 620 K.
@@ -320,8 +338,15 @@ $(SIGNATURES)
 
 # Arguments
 - `T`: temperature [K]
+
+# Returns
+- `Float64`: conductivity [W/(m K)]
+
+# Throws
+- `DomainError`: if `T` is not positive and finite
 """
-@inline water_conductivity(T::Real)::Float64 = _water_table_value(Float64(T), WATER_TABLE_K)
+@inline water_conductivity(T::Real)::Float64 =
+    _water_table_value(_check_pore_temperature(T), WATER_TABLE_K)
 
 """
 Isobaric heat capacity of saturated liquid water [J/(kg K)], held below 273.16 K and above 550 K.
@@ -330,9 +355,15 @@ $(SIGNATURES)
 
 # Arguments
 - `T`: temperature [K]
+
+# Returns
+- `Float64`: heat capacity [J/(kg K)]
+
+# Throws
+- `DomainError`: if `T` is not positive and finite
 """
 @inline water_heat_capacity(T::Real)::Float64 =
-    _water_table_value(Float64(T), WATER_TABLE_CP)
+    _water_table_value(_check_pore_temperature(T), WATER_TABLE_CP)
 
 """
 Ice and water in the pores, with values that depend on temperature.
@@ -360,12 +391,6 @@ struct PoreFilling
         end
         return new(T_melt, dT_ice, rho_ice, rho_water)
     end
-end
-
-@inline function _check_pore_temperature(T::Real)::Float64
-    isfinite(T) && T > 0.0 ||
-        throw(DomainError(T, "Temperature T must be positive and finite"))
-    return Float64(T)
 end
 
 # Melted share of the pore volume
@@ -485,7 +510,7 @@ $(SIGNATURES)
 - `DomainError`: if a temperature is not positive and finite
 """
 @inline function mean_pore_heat_capacity(p::PoreFilling, T1::Real, T2::Real)::Float64
-    return T1 == T2 ? p(T1) : pore_heat(p, T1, T2) / (T2 - T1)
+    return iszero(T2 - T1) ? p(T1) : pore_heat(p, T1, T2) / (T2 - T1)
 end
 
 """

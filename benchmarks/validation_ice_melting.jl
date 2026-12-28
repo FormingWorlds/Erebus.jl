@@ -354,22 +354,26 @@ function take_step!(box; source=nothing)
     spherical = cfg.geometry.spherical_metric
     weight = spherical ? copy(core.w3d_m) : ones(length(core.tm))
     T0, c, phi = copy(core.tkm), weight .* core.rhocptotalm, weight .* core.phim
+    # Pores whose heat capacity depends on temperature count from the nodes, not from the marker
+    filling = Erebus.pore_filling(cfg)
+    pore_c(m) = filling === nothing ? 0.0 : phi[m] * filling(T0[m])
     C, P = zero(g.tk1), zero(g.tk1)
     for m in rock
         i, j, w = Erebus.p_node_weights(core, m, coords)
-        Erebus.interpolate_add_to_grid!(i, j, w, c[m], C)
+        Erebus.interpolate_add_to_grid!(i, j, w, c[m] - pore_c(m), C)
         Erebus.interpolate_add_to_grid!(i, j, w, phi[m], P)
     end
     ice_heat = cfg.thermodynamics.ice_latent_heat ? ICE_HEAT : 0.0
     dT, df = g.tk2 .- g.tk1, melted_fraction.(g.tk2) .- melted_fraction.(g.tk1)
-    filling = Erebus.pore_filling(cfg)
-    pores = Erebus.excess_pore_heat.(Ref(filling), g.tk1, g.tk2)
-    shared = sum(C .* dT .+ P .* (ice_heat .* df .+ pores))
+    excess = Erebus.excess_pore_heat.(Ref(filling), g.tk1, g.tk2)
+    pore_heat = filling === nothing ? excess : excess .+ filling.(g.tk1) .* dT
+    shared = sum(C .* dT .+ P .* (ice_heat .* df .+ pore_heat))
     # The solve gives its heat to the cells inside the box, and each has the volume of its markers
     markers_per_cell = coords.dx * coords.dy / Erebus.marker_area(coords)
     cell_heat = map(CartesianIndices((2:(coords.Ny1 - 1), 2:(coords.Nx1 - 1)))) do n
         r = hypot(coords.xp[n[2]] - coords.xcenter, coords.yp[n[1]] - coords.ycenter)
-        heat = g.RHOCP[n] * dT[n] + ws.thermal.phi_rock_p[n] * (ice_heat * df[n] + pores[n])
+        heat =
+            g.RHOCP[n] * dT[n] + ws.thermal.phi_rock_p[n] * (ice_heat * df[n] + excess[n])
         return markers_per_cell * (spherical ? 2.0 * r : 1.0) * heat
     end
     decay = sum(m -> weight[m] * core.hrtotalm[m], rock) * dt
@@ -379,8 +383,8 @@ function take_step!(box; source=nothing)
     state.timesum += dt
     gained = sum(rock) do m
         df = melted_fraction(core.tkm[m]) - melted_fraction(T0[m])
-        excess = Erebus.excess_pore_heat(filling, T0[m], core.tkm[m])
-        return c[m] * (core.tkm[m] - T0[m]) + phi[m] * (ice_heat * df + excess)
+        beyond = Erebus.excess_pore_heat(filling, T0[m], core.tkm[m])
+        return c[m] * (core.tkm[m] - T0[m]) + phi[m] * (ice_heat * df + beyond)
     end
     function around(T, m)
         i, j, _ = Erebus.p_node_weights(core, m, coords)
