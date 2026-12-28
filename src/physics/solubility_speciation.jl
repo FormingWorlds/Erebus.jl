@@ -437,6 +437,10 @@ Ardia et al. (2013) haplobasalt fit under strongly reducing conditions:
 
 # Returns
 - `ppmw`: Dissolved CH4 concentration in melt [ppmw]
+
+# Throws
+- `DomainError`: If either pressure is not finite.
+- `ArgumentError`: If `law` is unknown.
 """
 function compute_ch4_solubility_melt(
     p_CH4_Pa::Real, p_total_Pa::Real; law::Symbol=:ardia2013
@@ -449,17 +453,16 @@ function compute_ch4_solubility_melt(
     if !isfinite(p_tot)
         throw(DomainError(p_tot, "p_total must be finite"))
     end
+    if law !== :ardia2013
+        throw(ArgumentError("Unknown CH4 solubility law: $law"))
+    end
     if p_ch4 <= 0.0
         return 0.0
     end
     p_ch4_gpa = p_ch4 * 1.0e-9
     p_tot_gpa = max(p_tot, 0.0) * 1.0e-9
 
-    if law === :ardia2013
-        return p_ch4_gpa * exp(4.93 - 1.93 * p_tot_gpa)
-    else
-        throw(ArgumentError("Unknown CH4 solubility law: $law"))
-    end
+    return p_ch4_gpa * exp(4.93 - 1.93 * p_tot_gpa)
 end
 
 """
@@ -480,6 +483,11 @@ Dixon et al. (1995) MORB basalt fit:
 
 # Returns
 - `ppmw`: Dissolved CO2 concentration in melt [ppmw]
+
+# Throws
+- `DomainError`: If the pressure is not finite, the temperature is not positive and
+  finite, or the carbonate mole fraction reaches or exceeds the pole of the fit.
+- `ArgumentError`: If `law` is unknown.
 """
 function compute_co2_solubility_melt(
     p_CO2_Pa::Real, T_K::Real; law::Symbol=:dixon1995
@@ -492,25 +500,20 @@ function compute_co2_solubility_melt(
     if T <= 0.0 || !isfinite(T)
         throw(DomainError(T, "Temperature must be > 0 and finite"))
     end
+    if law !== :dixon1995
+        throw(ArgumentError("Unknown CO2 solubility law: $law"))
+    end
     if p_co2 <= 0.0
         return 0.0
     end
     p_co2_bar = p_co2 * 1.0e-5
 
-    if law === :dixon1995
-        x = 3.8e-7 * p_co2_bar * exp(-23.0 * (p_co2_bar - 1.0) / (83.15 * T))
-        denom = 36.6 - 44.0 * x
-        if denom <= 0.0
-            throw(
-                DomainError(
-                    denom, "CO2 mole fraction exceeds Dixon (1995) denominator pole"
-                ),
-            )
-        end
-        return 1.0e4 * (4400.0 * x) / denom
-    else
-        throw(ArgumentError("Unknown CO2 solubility law: $law"))
+    x = 3.8e-7 * p_co2_bar * exp(-23.0 * (p_co2_bar - 1.0) / (83.15 * T))
+    denom = 36.6 - 44.0 * x
+    if denom <= 0.0
+        throw(DomainError(denom, "CO2 mole fraction exceeds Dixon (1995) denominator pole"))
     end
+    return 1.0e4 * (4400.0 * x) / denom
 end
 
 """
@@ -540,7 +543,9 @@ pressures at graphite saturation fugacities calculated via `compute_graphite_sat
 - `NamedTuple`: `(; total_ppm, co_ppm, ch4_ppm, co2_ppm)`
 
 # Throws
-- `DomainError`: If `p_CO_Pa` is negative, or a pressure or the temperature is not finite.
+- `DomainError`: If `p_CO_Pa` is negative, a pressure is not finite, the temperature
+  is not positive and finite, or the graphite or carbonate calculation is out of range.
+- `ArgumentError`: If any solubility law is unknown.
 """
 function compute_carbon_solubility_melt(
     p_CO_Pa::Real,
@@ -588,6 +593,11 @@ $(SIGNATURES)
 
 # Returns
 - `NamedTuple`: `(; total_ppm, co_ppm, ch4_ppm, co2_ppm)`
+
+# Throws
+- `DomainError`: If the pressure is not finite, the temperature is not positive and
+  finite, or `delta_IW` is not finite or lies outside `[-50, 50]`.
+- `ArgumentError`: If any solubility law is unknown.
 """
 function compute_carbon_solubility_melt(
     p_total_Pa::Real,
@@ -599,9 +609,6 @@ function compute_carbon_solubility_melt(
     graphite_saturation::Bool=false,
 )::@NamedTuple{total_ppm::Float64, co_ppm::Float64, ch4_ppm::Float64, co2_ppm::Float64}
     p_tot = Float64(p_total_Pa)
-    if p_tot <= 0.0
-        return (total_ppm=0.0, co_ppm=0.0, ch4_ppm=0.0, co2_ppm=0.0)
-    end
     spec = solve_chnos_speciation(
         p_tot, T_K, delta_IW; graphite_saturation=graphite_saturation
     )
