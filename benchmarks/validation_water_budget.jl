@@ -54,6 +54,7 @@ Rock next to air passes no pore water (air permeability 1e-30 m^2), so the vents
 - `n_steps`: Number of steps.
 - `Nx`: Number of basic nodes per side.
 - `spherical`: Spherical face weights of the flow, else planar flow.
+- `surface_temperature`: Rule at the surface; `:insulated` keeps all heat in the box.
 
 # Returns
 - `SimulationConfig`: Configuration that saves an output and a telemetry row at each step.
@@ -74,6 +75,7 @@ function small_body_config(;
     n_steps=5,
     Nx=11,
     spherical=true,
+    surface_temperature=:insulated,
 )
     side = 20_000.0
     eta = SVector(1.0e17, 1.0e17, 1.0e16)
@@ -95,6 +97,7 @@ function small_body_config(;
             ratio_al=ratio_al,
             phim0=phi0,
             thermal_buoyancy=false,
+            surface_temperature=surface_temperature,
         ),
         poroelasticity=PoroelasticConfig(; betasolid=beta_solid, betafluid=beta_fluid),
         materials=MaterialConfig(;
