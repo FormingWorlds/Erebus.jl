@@ -123,10 +123,10 @@ When resuming, the solver reloads all grid fields and marker positions directly 
 
 With `output.mode = "telemetry"` or `"both"` the run writes `telemetry.csv`, with one row of diagnostics for every `output.telemetrystep` time steps and one for step `time.n_steps`.
 A run that reaches `time.endtime` first has no extra row in this file for its last step; `body.csv` and `profile.csv` have one.
-Five of its columns describe the water of the rock; [Governing Equations](../explanations/governing_equations.md#Pore-Water-of-the-Rock-Markers-and-the-Water-Budget) explains the budget.
+Seven of its columns describe the water of the rock; [Governing Equations](../explanations/governing_equations.md#Pore-Water-of-the-Rock-Markers-and-the-Water-Budget) explains the budget.
 All masses are sums since the start of the run, in kg.
-With planar flow (`geometry.spherical_flow = false`) the last 2 columns are in kg per metre of depth.
-The first column then still counts over the ring length of the markers, so it cannot be compared with the last 2 columns; the error uses its own count per metre of depth.
+With planar flow (`geometry.spherical_flow = false`) `M_H2O_cutoff` and `M_H2O_to_air` are in kg per metre of depth.
+`M_vent_H2O_pore` then still counts over the ring length of the markers, so it cannot be compared with them; the 3 relative columns use their own count per metre of depth.
 
 | Column | Meaning |
 |---|---|
@@ -135,9 +135,24 @@ The first column then still counts over the ring length of the markers, so it ca
 | `water_budget_error` | Bound water, pore water and vented pore water, minus the water at the start and the supply, divided by the start and the supply |
 | `M_H2O_cutoff` | Pore water that the porosity limits added; negative for removed water |
 | `M_H2O_to_air` | Net pore water that flowed from grid nodes with pore water of rock to nodes without it; negative for a net inflow |
+| `water_budget_remainder` | `water_budget_error` without the water of `M_H2O_cutoff` and `M_H2O_to_air` |
+| `water_counted_per_vented` | Size of `M_H2O_cutoff` plus size of `M_H2O_to_air`, divided by the vented pore water; without vented water, by the water at the start and the supply |
 
-The error contains the last 2 columns, so it shows the complete numerical loss or gain of water.
+`water_budget_error` shows the complete numerical loss or gain of water.
 An error of $10^{-3}$ means that the run gained 0.1 % of its water.
+The last 2 columns take this error apart.
+
+The remainder holds the water that no count explains, so only rounding or a fault of the code is left in it.
+Its limit at the end of a run is `1.0e-12`.
+Rounding adds up, so in a run of more than 10000 steps the limit is $10^{-16}$ times the number of steps.
+
+`M_H2O_cutoff` counts the pore water that the porosity limits add in the reaction and in the flow, less the water that they remove.
+In runs of planetesimals with vents and `phimin = 1e-4` the sum stayed below 2e-5 of the vented water.
+Water that is added at one place and removed at another cancels inside this sum, and the same holds for the flow to air.
+The limit of `water_counted_per_vented` at the end of a run is `1.0e-3`.
+The first vents remove little water, so the share can be larger while they open.
+Read both columns at the last step.
+The run does not stop at these 2 limits; `check_water_budget` in `benchmarks/validation_water_budget.jl` compares a finished run with them.
 A run that restarts from a checkpoint without a water budget starts the budget at the restart.
 A run that restarts into an older telemetry file adds the missing columns, leaves them empty in the old rows, and renames the old column `M_vent_H2O` to `M_vent_H2O_dissolved`.
 
