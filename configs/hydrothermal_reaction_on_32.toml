@@ -85,6 +85,11 @@ kphim0 = [ 1e-12, 1e-12, 1e-17,]
 tkm0 = [ 170.0, 170.0, 170.0,]
 XWsolidm_init = [ 0.0, 0.0, 0.0,]
 
+[disk]
+enabled = true
+model = "fixed"
+t_ambient = 170.0
+
 [output]
 output_dir = "output_hydrothermal_reaction_on_32"
 savematstep = 1

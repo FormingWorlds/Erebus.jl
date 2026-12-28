@@ -611,6 +611,7 @@ using Erebus
                     gravity_nr_factor=4,
                 ),
                 time=TimeConfig(n_steps=1, dt_initial=3168.80878, dt_longest=3168.80878),
+                thermodynamics=ThermalConfig(surface_temperature=:insulated),
                 poroelasticity=cfg.poroelasticity,
                 output=OutputConfig(
                     output_dir=tmpdir, mode=:none, savematstep=1, telemetrystep=1

@@ -975,6 +975,11 @@ function _hk_cfg(overrides::Pair...)
     for (k, v) in overrides
         d[k] = v
     end
+    # A closed box unless the caller sets a heat loss at the surface
+    switches = ("disk.enabled", "atmosphere.active", "thermodynamics.surface_radiation")
+    if !any(k -> get(d, k, false), switches)
+        get!(d, "thermodynamics.surface_temperature", :insulated)
+    end
     return Erebus.override_config(Erebus.default_config(), d)
 end
 
