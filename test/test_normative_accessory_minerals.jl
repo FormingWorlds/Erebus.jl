@@ -11,7 +11,7 @@ using JLD2
         # Default config
         cfg = PhaseTrackingConfig()
         @test cfg.active == false
-        @test cfg.T_eutectic ≈ 1213.0
+        @test cfg.T_eutectic ≈ 1263.0
         @test cfg.dT_transition ≈ 50.0
         @test cfg.bulk_P_ppm ≈ 1000.0
         @test cfg.schreibersite_ni_frac ≈ 0.25
@@ -40,7 +40,9 @@ using JLD2
 
         # Validation passes for valid configs with active coreformation
         sim_cfg = SimulationConfig(
-            coreformation=CoreFormationConfig(percolation_active=true, T_eutectic=1260.0),
+            coreformation=CoreFormationConfig(
+                percolation_active=true, Xfe_bulk=0.20, T_eutectic=1260.0
+            ),
             phase_tracking=cfg_custom,
         )
         @test validate_config(sim_cfg) === nothing
@@ -52,18 +54,23 @@ using JLD2
         @test_throws ArgumentError validate_config(
             SimulationConfig(
                 coreformation=CoreFormationConfig(
-                    percolation_active=true, T_eutectic=1100.0
+                    percolation_active=true, Xfe_bulk=0.20, T_eutectic=1100.0
                 ),
                 phase_tracking=PhaseTrackingConfig(active=true, T_eutectic=1213.0),
             ),
         )
 
         # Validation errors on unphysical inputs (with coreformation active)
-        base_core = CoreFormationConfig(percolation_active=true, T_eutectic=1213.0)
+        base_core = CoreFormationConfig(percolation_active=true)
+        @test validate_config(
+            SimulationConfig(
+                coreformation=base_core, phase_tracking=PhaseTrackingConfig(active=true)
+            ),
+        ) === nothing
         @test_throws ArgumentError validate_config(
             SimulationConfig(
                 coreformation=CoreFormationConfig(
-                    percolation_active=true, T_eutectic=-10.0
+                    percolation_active=true, Xfe_bulk=0.20, T_eutectic=-10.0
                 ),
                 phase_tracking=PhaseTrackingConfig(active=true, T_eutectic=-10.0),
             ),
@@ -162,7 +169,9 @@ using JLD2
 
     @testset "TOML Round-Trip Serialization" begin
         cfg_orig = SimulationConfig(
-            coreformation=CoreFormationConfig(percolation_active=true, T_eutectic=1220.0),
+            coreformation=CoreFormationConfig(
+                percolation_active=true, Xfe_bulk=0.20, T_eutectic=1220.0
+            ),
             phase_tracking=PhaseTrackingConfig(
                 active=true,
                 T_eutectic=1220.0,
