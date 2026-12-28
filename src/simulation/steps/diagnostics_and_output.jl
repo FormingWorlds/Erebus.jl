@@ -992,6 +992,7 @@ function advance_step_diagnostics!(
                 rplanet=state.accumulators.rplanet,
                 rho_metal=cfg.coreformation.rho_metal,
                 rock_mix_active=has_rock_mix(cfg),
+                dT_metal=cfg.coreformation.dT_metal,
             )
         end
         save_state(

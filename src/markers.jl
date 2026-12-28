@@ -276,6 +276,22 @@ function mix_sulfur(m::MarkerArrays, cfg::SimulationConfig)
 end
 
 """
+Metal arrays of the markers when the rock is a mix of iron, FeS and silicate, else `nothing`.
+
+$(SIGNATURES)
+
+# Arguments
+- `m`: marker arrays
+- `cfg`: simulation configuration
+
+# Returns
+- `MetalGroup`, or `nothing` as in [`mix_sulfur`](@ref)
+"""
+function mix_metal(m::MarkerArrays, cfg::SimulationConfig)
+    return has_rock_mix(cfg) ? get(m.groups, :metal, nothing) : nothing
+end
+
+"""
 Volume of metal over the volume of metal and dry silicate of each marker.
 
 $(SIGNATURES)

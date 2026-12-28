@@ -326,11 +326,9 @@ $(SIGNATURES)
 - `rhosolidm`: Optional material solid density array.
 - `rhosolid`: Silicate density [kg/m^3] (default: 3000.0).
 - `rho_metal`: Metallic iron density [kg/m^3] (default: 7000.0).
-- `w_FeO_silicate`: FeO over the mass of the silicate where a marker has none yet [-]
-  (default: 0.15).
-- `Xfe_S_m`: Sulfur of a metal of iron and FeS [ppm], which sets the density of the metal and
-  leaves its free iron as Fe(0); `nothing` counts all metal as iron. Iron that the melt oxidises
-  or reduces keeps the mass of the sulfur.
+- `mix_metal`: Metal arrays of a rock mix ([`mix_metal`](@ref)), whose free iron is the Fe(0) and
+  whose FeS stays when the melt oxidises or reduces iron; `nothing` counts all metal as iron and
+  gives 15 wt% FeO to silicate without iron.
 
 # Returns
 - `nothing`
@@ -348,8 +346,7 @@ function update_marker_redox!(
     rhosolidm::Union{Nothing,AbstractVector{Float64}}=nothing,
     rhosolid::Real=3000.0,
     rho_metal::Real=7000.0,
-    w_FeO_silicate::Real=0.15,
-    Xfe_S_m::Union{Nothing,AbstractVector{Float64}}=nothing,
+    mix_metal=nothing,
 )
     if !cfg.active || redox_props === nothing || redox_props.deltaIW_m === nothing
         return nothing
@@ -368,6 +365,8 @@ function update_marker_redox!(
     (nFe0_m === nothing || nFe2_m === nothing || nFe3_m === nothing) && return nothing
 
     marknum = length(tkm)
+    w_FeO_silicate = 0.15
+    mix_S_m = mix_metal === nothing ? nothing : mix_metal.Xfe_S_m
     x_fe_init = clamp(cfg.initial_x_ferric, 0.0, 1.0)
 
     for m in 1:marknum
@@ -388,15 +387,16 @@ function update_marker_redox!(
         else
             nothing
         end
-        rho_m, iron = _metal_of_marker(rho_metal, Xfe_S_m, m)
+        rho_m, iron = _metal_of_marker(rho_metal, mix_S_m, m)
         w_fe = xfe !== nothing ? metal_volume_to_mass_fraction(xfe, rho_m, rho_s) : nothing
 
         n_fe0 = nFe0_m[m]
         n_fe2 = nFe2_m[m]
         n_fe3 = nFe3_m[m]
 
-        # Initialize silicate iron inventory only if uninitialized on non-pyrolyzed markers
-        if !has_pyrolyzed && (n_fe2 + n_fe3 <= 0.0)
+        # Initialize silicate iron inventory only if uninitialized on non-pyrolyzed markers.
+        # The silicate of a mix has its FeO from the start, and can hold none.
+        if mix_metal === nothing && !has_pyrolyzed && (n_fe2 + n_fe3 <= 0.0)
             w_sil = w_fe !== nothing ? max(0.0, 1.0 - w_fe) : 1.0
             n_fe_sil = (w_sil * w_FeO_silicate) / M_FeO
             n_fe3 = n_fe_sil * x_fe_init
@@ -443,10 +443,15 @@ function update_marker_redox!(
             n_fe2 = nFe2_m[m]
             n_fe3 = nFe3_m[m]
             if abs(dn_fe0) > 0.0 && Xfe_bulk !== nothing && w_fe !== nothing
-                Xfe_bulk[m] = _metal_share_with_iron(
-                    Xfe_S_m, m, w_fe, dn_fe0 * M_Fe, rho_metal, rho_s
-                )
-                _keep_sulfide!(Xfe_S_m, m, xfe, Xfe_bulk[m])
+                if mix_metal === nothing
+                    w_new = clamp(w_fe + dn_fe0 * M_Fe, 0.0, 1.0)
+                    Xfe_bulk[m] = metal_mass_to_volume_fraction(w_new, rho_m, rho_s)
+                else
+                    per_kg = _add_iron_to_metal!(mix_metal, m, dn_fe0 * M_Fe, rho_s)
+                    n_fe0 = nFe0_m[m] *= per_kg
+                    n_fe2 = nFe2_m[m] *= per_kg
+                    n_fe3 = nFe3_m[m] *= per_kg
+                end
             end
         end
 
@@ -1417,6 +1422,7 @@ function _marker_solid_with_metal!(
             else
                 rho_metal_val
             end,
+            S_melt_ppm=rock_mix_active ? 1.0e6 * melt.w_S : nothing,
             equilibration_fraction=metal_partition_cfg.equilibration_rate,
         )
     end
@@ -1436,17 +1442,20 @@ function _marker_solid_with_metal!(
     else
         rho_metal_val
     end
-    rho_metal_solid = rho_metal_solid_val
-    rho_metal_local = if rock_mix_active
-        rho_metal_solid = metal_phase_density(Xfe_S_m[m] * 1.0e-6)
-        v_melt = 1.0 / rho_liq - 1.0 / metal_phase_density(melt.w_S)
-        1.0 / (1.0 / rho_metal_solid + F_fe * v_melt)
+    rho_metal_solid, rho = if rock_mix_active
+        # The share counts the metal as solid; its melt takes more volume with the same mass
+        rho_solid = metal_phase_density(Xfe_S_m[m] * 1.0e-6)
+        growth =
+            rho_solid * F_fe * (1.0 / rho_liq - 1.0 / metal_phase_density(melt.w_S))
+        rho_solid,
+        metal_blended_density(silicate.rho, rho_solid, share) / (1.0 + share * growth)
     else
-        (1.0 - F_fe) * rho_metal_solid + F_fe * rho_liq
+        rho_metal_local = (1.0 - F_fe) * rho_metal_solid_val + F_fe * rho_liq
+        rho_metal_solid_val, metal_blended_density(silicate.rho, rho_metal_local, share)
     end
     rhocp_eff_metal = rhocp_metal_val + rho_metal_solid * L_metal_val * melt.dF_dT
     return (;
-        rho=metal_blended_density(silicate.rho, rho_metal_local, share),
+        rho,
         rhocp=metal_blended_heat_capacity(silicate.rhocp, rhocp_eff_metal, share),
         k=metal_blended_conductivity(silicate.k, k_metal_val, share),
         share,
@@ -1468,6 +1477,8 @@ Update normative accessory mineral mass fractions on a rock marker.
 # Keyword Arguments
 - `Xmin_troilite_m`, `Xmin_schreibersite_m`, `Xmin_cohenite_m`, `Xmin_graphite_m`,
   `Xmin_nitride_m`, `Xmin_metal_matrix_m`: Marker normative mineral mass fraction vectors [-].
+- `rock_mix_active`: `true` melts the metal by the phase diagram of iron and FeS
+  ([`iron_sulfide_melt`](@ref)), over the interval `dT_metal` [K] of 1 reaction.
 
 # Mutates
 - Normative mineral mass fraction vectors at index `m`.
@@ -1492,6 +1503,8 @@ function _update_marker_normative_phases!(
     Xmin_graphite_m,
     Xmin_nitride_m,
     Xmin_metal_matrix_m,
+    rock_mix_active::Bool=false,
+    dT_metal::Real=50.0,
 )
     fe_frac = Xfe_bulk !== nothing ? Xfe_bulk[m] : 0.0
     if fe_frac > 0.0
@@ -1501,7 +1514,13 @@ function _update_marker_normative_phases!(
         w_N = Xfe_N_m !== nothing ? max(0.0, Xfe_N_m[m] * 1.0e-6) : 0.0
         w_P = max(0.0, phase_tracking_cfg.bulk_P_ppm * 1.0e-6)
         res_min = compute_normative_mineral_assemblage(
-            T_safe, w_S, w_C, w_N, w_P, phase_tracking_cfg
+            T_safe,
+            w_S,
+            w_C,
+            w_N,
+            w_P,
+            phase_tracking_cfg;
+            mix_melt=rock_mix_active ? iron_sulfide_melt(T_safe, w_S; dT_metal) : nothing,
         )
         Xmin_troilite_m[m] = res_min.w_troilite
         Xmin_schreibersite_m[m] = res_min.w_schreibersite
@@ -2121,6 +2140,8 @@ function compute_marker_properties!(
                 Xmin_graphite_m=Xmin_graphite_m,
                 Xmin_nitride_m=Xmin_nitride_m,
                 Xmin_metal_matrix_m=Xmin_metal_matrix_m,
+                rock_mix_active,
+                dT_metal=dT_metal_val,
             )
         end
     else

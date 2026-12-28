@@ -23,9 +23,9 @@ function _restore_step_start_redox!(
         _sync_step_start_vec!(redox.nFe3_m, ws.nFe3_m_step_start)
         _sync_step_start_vec!(redox.deltaIW_m, ws.deltaIW_m_step_start)
         if haskey(state.markers.groups, :metal)
-            _sync_step_start_vec!(
-                state.markers.groups.metal.Xfe_bulk, ws.Xfe_bulk_step_start
-            )
+            metal = state.markers.groups.metal
+            _sync_step_start_vec!(metal.Xfe_bulk, ws.Xfe_bulk_step_start)
+            has_rock_mix(cfg) && _sync_step_start_vec!(metal.Xfe_S_m, ws.Xfe_S_m_step_start)
         end
     end
     return nothing
@@ -188,29 +188,25 @@ function _update_radiogenic_heating_for_dt!(
     end
 
     core = state.markers.core
-    Xfe_bulk = if haskey(state.markers.groups, :metal)
-        state.markers.groups.metal.Xfe_bulk
-    else
-        nothing
+    buffers = [(core.phim, ws.phim_hr_step_start)]
+    if haskey(state.markers.groups, :metal)
+        metal = state.markers.groups.metal
+        # Metal that formed left the bound water to less silicate, and FeS to more metal
+        push!(buffers, (metal.Xfe_bulk, ws.Xfe_bulk_hr_step_start))
+        push!(buffers, (metal.Xfe_S_m, ws.Xfe_S_m_hr_step_start))
+        push!(buffers, (core.XWsolidm0, ws.XWsolidm0_hr_step_start))
     end
-
-    _swap_step_start_vec!(core.phim, ws.phim_hr_step_start)
+    swapped = 0
     try
-        _swap_step_start_vec!(Xfe_bulk, ws.Xfe_bulk_hr_step_start)
-        try
-            # Metal that formed left the bound water to less silicate
-            X0 = Xfe_bulk === nothing ? nothing : ws.XWsolidm0_hr_step_start
-            _swap_step_start_vec!(core.XWsolidm0, X0)
-            try
-                radiogenic_heating!(state, coords, cfg)
-            finally
-                _swap_step_start_vec!(core.XWsolidm0, X0)
-            end
-        finally
-            _swap_step_start_vec!(Xfe_bulk, ws.Xfe_bulk_hr_step_start)
+        for (vec, step_start) in buffers
+            _swap_step_start_vec!(vec, step_start)
+            swapped += 1
         end
+        radiogenic_heating!(state, coords, cfg)
     finally
-        _swap_step_start_vec!(core.phim, ws.phim_hr_step_start)
+        for (vec, step_start) in Iterators.take(buffers, swapped)
+            _swap_step_start_vec!(vec, step_start)
+        end
     end
 
     HRSUM = ws.interp_arrays[25]

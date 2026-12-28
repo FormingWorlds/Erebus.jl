@@ -1069,6 +1069,8 @@ $(SIGNATURES)
 # Keyword Arguments
 - `rho_silicate::Real`: Silicate reference density [kg/m^3] (default: 3000.0)
 - `rho_metal::Real`: Liquid metal reference density [kg/m^3] (default: 7000.0)
+- `S_melt_ppm`: Sulfur of the molten metal, which limits its N and C [ppmw], or `nothing` for the
+  sulfur of all metal, `Xfe_S_m`
 - `equilibration_fraction::Real`: Kinetic equilibration factor in [0, 1] (default: cfg.equilibration_rate)
 
 # Raises
@@ -1094,6 +1096,7 @@ function equilibrate_metal_silicate_volatiles!(
     cfg::MetalPartitionConfig;
     rho_silicate::Real=3000.0,
     rho_metal::Real=7000.0,
+    S_melt_ppm::Union{Nothing,Real}=nothing,
     equilibration_fraction::Real=cfg.equilibration_rate,
 )
     (isfinite(T_val) && T_val > 0.0) ||
@@ -1146,7 +1149,11 @@ function equilibrate_metal_silicate_volatiles!(
     has_N = XNm !== nothing && Xfe_N_m !== nothing
 
     c_sil_S0 = has_S ? Float64(XSm[m]) : 0.0
-    c_met_S0 = Xfe_S_m !== nothing ? Float64(Xfe_S_m[m]) : 0.0
+    c_met_S0 = if S_melt_ppm !== nothing
+        Float64(S_melt_ppm)
+    else
+        Xfe_S_m !== nothing ? Float64(Xfe_S_m[m]) : 0.0
+    end
     c_sil_H0 = Float64(XH2Om[m]) * f_H
     c_met_H0 = has_H ? Float64(Xfe_H_m[m]) : 0.0
     c_sil_C0 = has_C ? Float64(XCm[m]) : 0.0
@@ -1578,6 +1585,11 @@ Parameters
 - `w_P::Real`: Phosphorus mass fraction in metallic alloy [-].
 - `cfg::PhaseTrackingConfig`: Phase tracking configuration struct.
 
+Keyword Arguments
+-----------------
+- `mix_melt`: Melt of a metal of iron and FeS ([`iron_sulfide_melt`](@ref)), whose share and sulfur
+  count in place of the interval of `cfg`, or `nothing`.
+
 Returns
 -------
 - Named tuple with fields:
@@ -1602,7 +1614,13 @@ Sub-eutectic mineral phases dissolve continuously across the eutectic transition
 [T_eutectic, T_eutectic + dT_transition]. Total phase mass fractions strictly sum to 1.0.
 """
 function compute_normative_mineral_assemblage(
-    T::Real, w_S::Real, w_C::Real, w_N::Real, w_P::Real, cfg::PhaseTrackingConfig
+    T::Real,
+    w_S::Real,
+    w_C::Real,
+    w_N::Real,
+    w_P::Real,
+    cfg::PhaseTrackingConfig;
+    mix_melt::Union{Nothing,NamedTuple}=nothing,
 )
     (T >= 0.0 && isfinite(T)) ||
         throw(DomainError(T, "Temperature must be non-negative and finite"))
@@ -1632,8 +1650,17 @@ function compute_normative_mineral_assemblage(
     T_eut = cfg.T_eutectic
     dT = cfg.dT_transition
 
-    F_solid = clamp(1.0 - (T_f - T_eut) / dT, 0.0, 1.0)
+    F_solid = if mix_melt === nothing
+        clamp(1.0 - (T_f - T_eut) / dT, 0.0, 1.0)
+    else
+        1.0 - mix_melt.F
+    end
     F_liquid = 1.0 - F_solid
+    if mix_melt !== nothing && F_solid > 0.0
+        # The melt holds more sulfur than the metal as a whole; the solid keeps the rest
+        w_S_f = max(0.0, (w_S_f - F_liquid * mix_melt.w_S) / F_solid)
+        w_volatiles = w_S_f + w_C_f + w_N_f + w_P_f
+    end
 
     # Available metallic iron-nickel pool for mineral formation
     w_metal_avail = 1.0 - w_volatiles
@@ -1742,7 +1769,8 @@ Keyword Arguments
 - `rplanet`: Planetesimal radius [m].
 - `xcenter, ycenter`: Planet center coordinates [m].
 - `rho_metal`: Metal density [kg/m³].
-- `rock_mix_active`: `true` takes the metal density of each marker from its iron and FeS.
+- `rock_mix_active`: `true` takes density and melt of the metal from its iron and FeS.
+- `dT_metal`: Interval in which 1 melting reaction of iron and FeS takes place [K].
 - `V_marker`: Explicit marker cross-sectional area [m²].
 - `solid_share_m`: Share of the dry solid in the marker volumes ([`dry_solid_shares`](@ref)), or
   `nothing` for whole marker volumes.
@@ -1771,6 +1799,7 @@ function compute_regional_mineral_modes(
     V_marker=nothing,
     solid_share_m::Union{Nothing,Vector{Float64}}=nothing,
     rock_mix_active::Bool=false,
+    dT_metal::Real=50.0,
 )
     M_total_metal = 0.0
     M_total_troilite = 0.0
@@ -1867,7 +1896,17 @@ function compute_regional_mineral_modes(
                     w_N = Xfe_N_m !== nothing ? Xfe_N_m[m] * 1.0e-6 : 0.0
 
                     res = compute_normative_mineral_assemblage(
-                        tkm[m], w_S, w_C, w_N, w_P, cfg
+                        tkm[m],
+                        w_S,
+                        w_C,
+                        w_N,
+                        w_P,
+                        cfg;
+                        mix_melt=if rock_mix_active
+                            iron_sulfide_melt(tkm[m], w_S; dT_metal)
+                        else
+                            nothing
+                        end,
                     )
 
                     dM_tro = dM_fe * res.w_troilite

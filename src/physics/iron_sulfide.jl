@@ -148,10 +148,12 @@ The equilibrium share follows from the lever rule in the phase diagram of iron a
 ([`iron_sulfide_liquidus`](@ref)). 2 rules keep the heat of fusion resolved in time:
 
 - The eutectic melt forms over the interval `dT_metal` above 1263 K and not at 1 temperature.
-- Iron with little sulfur and FeS with little iron melt at their own melting point over the same
-  interval. For less than the distance ``c`` to the end member, where the diagram melts the rest
-  faster than ``1/\\Delta T``, the melt share follows a straight line of that slope from
-  ``T_m - \\Delta T \\sqrt{d / c}`` on, with ``d`` the sulfur (or the missing sulfur) of the phase.
+- Iron with little sulfur and FeS with little iron melt close to their own melting point ``T_m``,
+  where the diagram melts them faster than ``1/\\Delta T``. For a distance ``d`` to the end member
+  (the sulfur, or the missing sulfur) below ``c``, the distance at which the liquidus lies
+  ``\\Delta T`` below ``T_m``, the last part melts on a straight line. With ``q = \\sqrt{d / c}``
+  it starts at ``T_m - q\\,(T_m - T_l(c))`` and ends ``(1 - q)^2 \\Delta T`` above the liquidus
+  ``T_l(d)``: over ``\\Delta T`` for the end member itself, and over nothing at ``d = c``.
 
 From 1263 K + `dT_metal` on, all other compositions follow the diagram.
 
@@ -189,11 +191,16 @@ function iron_sulfide_melt(T::Real, w_S::Real; dT_metal::Real=50.0)
         (W_S_FES - w, T_MELT_FES, DW_S_DT_FES_SIDE)
     end
     if distance < dw_dT * dT
-        T_start = T_member - dT * sqrt(distance / (dw_dT * dT))
-        if T_K >= T_start
+        # The last melt of a phase close to iron or FeS, on a straight line
+        w_c = w <= W_S_EUTECTIC ? dw_dT * dT : W_S_FES - dw_dT * dT
+        q = sqrt(distance / (dw_dT * dT))
+        T_start = T_member - q * (T_member - iron_sulfide_liquidus(w_c))
+        T_end = iron_sulfide_liquidus(w) + dT * (1.0 - q)^2
+        if T_start <= T_K < T_end
             F_start = iszero(distance) ? 0.0 : _lever_rule_melt(T_start, w).F
-            F_line = F_start + (T_K - T_start) / dT
-            F_line < F && ((F, dF_dT) = (F_line, 1.0 / dT))
+            slope = (1.0 - F_start) / (T_end - T_start)
+            F_line = F_start + slope * (T_K - T_start)
+            F_line < F && ((F, dF_dT) = (F_line, slope))
         end
     end
     above = T_K - T_EUTECTIC_FE_FES
@@ -301,61 +308,47 @@ $(SIGNATURES)
 end
 
 """
-Metal share by volume of a marker after its silicate gives or takes iron.
+Add iron from the silicate to the metal of a marker, or take iron away.
 
 $(SIGNATURES)
 
+The dry rock of a marker keeps its volume, and iron takes the place of the same volume of
+silicate. FeS, H, C and N of the metal keep their mass.
+
 # Arguments
-- `Xfe_S_m`: sulfur of a metal of iron and FeS [ppm], or `nothing` for metal that is all iron
+- `metal`: arrays of the metal, with `Xfe_bulk` [-] and `Xfe_H_m`, `Xfe_C_m`, `Xfe_N_m`,
+  `Xfe_S_m` [ppm of the metal]
 - `m`: marker index
-- `w_metal`: metal over the mass of the dry rock before the change [-]
 - `dw_iron`: iron that joins the metal, over the mass of the dry rock [-]
-- `rho_metal`: density of metal whose sulfur is not counted [kg/m^3]
 - `rho_silicate`: density of the dry silicate [kg/m^3]
 
-# Returns
-- `Float64`: volume of metal over the volume of metal and dry silicate [-], never below the
-  volume of the FeS, which gives no iron
-"""
-function _metal_share_with_iron(
-    Xfe_S_m, m::Integer, w_metal::Real, dw_iron::Real, rho_metal::Real, rho_silicate::Real
-)::Float64
-    w_new = clamp(w_metal + dw_iron, 0.0, 1.0)
-    if Xfe_S_m === nothing
-        return metal_mass_to_volume_fraction(w_new, rho_metal, rho_silicate)
-    end
-    w_S = Xfe_S_m[m] * 1.0e-6
-    share = metal_mass_to_volume_fraction(w_metal, metal_phase_density(w_S), rho_silicate)
-    w_S_new = w_new > 0.0 ? min(w_S * w_metal / w_new, W_S_FES) : 0.0
-    share_new = metal_mass_to_volume_fraction(
-        w_new, metal_phase_density(w_S_new), rho_silicate
-    )
-    return max(share_new, sulfide_volume_share(w_S) * share)
-end
-
-"""
-Keep the FeS of a marker while iron joins or leaves its metal.
-
-$(SIGNATURES)
-
-The dry rock of a marker keeps its volume, so the volume of FeS over that volume must stay.
-
-# Arguments
-- `Xfe_S_m`: sulfur of a metal of iron and FeS [ppm], or `nothing` for metal that is all iron
-- `m`: marker index
-- `share_old`, `share_new`: metal over the volume of the dry rock before and after [-]
+# Keyword Arguments
+- `most`: largest metal share by volume that the iron can lead to [-]
 
 # Mutates
-- `Xfe_S_m[m]`
+- the 5 arrays at marker `m`
 
 # Returns
-- `nothing`
+- `Float64`: mass of the dry rock before over its mass after [-]. An amount per kilogram of rock
+  times this ratio is the same amount per kilogram of the new rock.
 """
-function _keep_sulfide!(Xfe_S_m, m::Integer, share_old::Real, share_new::Real)::Nothing
-    (Xfe_S_m === nothing || share_new <= 0.0) && return nothing
-    sulfide = sulfide_volume_share(Xfe_S_m[m] * 1.0e-6) * share_old
-    Xfe_S_m[m] = 1.0e6 * sulfur_of_sulfide_volume(sulfide / share_new)
-    return nothing
+function _add_iron_to_metal!(
+    metal, m::Integer, dw_iron::Real, rho_silicate::Real; most::Real=1.0
+)::Float64
+    share, w_S = metal.Xfe_bulk[m], metal.Xfe_S_m[m] * 1.0e-6
+    rho = metal_phase_density(w_S)
+    rock = share * rho + (1.0 - share) * rho_silicate
+    sulfide = sulfide_volume_share(w_S) * share
+    share_new = clamp(share + dw_iron * rock / RHO_IRON_SOLID, sulfide, max(share, most))
+    metal.Xfe_bulk[m] = share_new
+    share_new > 0.0 || return rock / rho_silicate
+    w_S_new = sulfur_of_sulfide_volume(sulfide / share_new)
+    metal.Xfe_S_m[m] = 1.0e6 * w_S_new
+    mass = share_new * metal_phase_density(w_S_new)
+    for element in (metal.Xfe_H_m, metal.Xfe_C_m, metal.Xfe_N_m)
+        element[m] *= share * rho / mass
+    end
+    return rock / (mass + (1.0 - share_new) * rho_silicate)
 end
 
 """
@@ -365,7 +358,8 @@ $(SIGNATURES)
 
 # Arguments
 - `iron`, `sulfide`: free iron and FeS [wt% of the dry rock]
-- `FeO`: FeO in the silicate [wt% of the dry rock], or `NaN` for `13 - iron / 2` (0 above 26)
+- `FeO`: FeO in the silicate [wt% of the dry rock], or `NaN` for `13 - iron / 2`, 0 above 26 wt%
+  iron
 - `rho_silicate`: density of the dry silicate [kg/m^3]
 
 # Returns

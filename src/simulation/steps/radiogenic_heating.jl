@@ -167,7 +167,8 @@ Returns
 -------
 Nothing
     Copies `state.markers.core.phim` into `ws.phim_hr_step_start` and, with metal,
-    `Xfe_bulk` into `ws.Xfe_bulk_hr_step_start` and `XWsolidm0` into `ws.XWsolidm0_hr_step_start`.
+    `Xfe_bulk` into `ws.Xfe_bulk_hr_step_start`, `Xfe_S_m` into `ws.Xfe_S_m_hr_step_start` and
+    `XWsolidm0` into `ws.XWsolidm0_hr_step_start`.
 """
 function snapshot_radiogenic_step_start!(
     ws::SimulationWorkspaces, state::SimulationState, cfg::SimulationConfig
@@ -175,9 +176,9 @@ function snapshot_radiogenic_step_start!(
     (cfg.thermodynamics.hr_al || cfg.thermodynamics.hr_fe) || return nothing
     _sync_step_start_vec!(ws.phim_hr_step_start, state.markers.core.phim)
     if haskey(state.markers.groups, :metal)
-        _sync_step_start_vec!(
-            ws.Xfe_bulk_hr_step_start, state.markers.groups.metal.Xfe_bulk
-        )
+        metal = state.markers.groups.metal
+        _sync_step_start_vec!(ws.Xfe_bulk_hr_step_start, metal.Xfe_bulk)
+        _sync_step_start_vec!(ws.Xfe_S_m_hr_step_start, metal.Xfe_S_m)
         _sync_step_start_vec!(ws.XWsolidm0_hr_step_start, state.markers.core.XWsolidm0)
     end
     ws.hr_step_start_timestep = state.timestep

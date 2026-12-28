@@ -579,6 +579,7 @@ function setup_simulation_workspaces(
         alloc_if(has_hr),
         alloc_if(has_hr && (has_metal || cfg.thermodynamics.hr_fe)),
         alloc_if(has_hr && (has_metal || cfg.thermodynamics.hr_fe)),
+        alloc_if(has_hr && (has_metal || cfg.thermodynamics.hr_fe)),
         -1,
         PlasticCycleTracker(),
         AndersonHistory(0, 0),

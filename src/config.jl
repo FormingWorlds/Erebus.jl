@@ -1325,7 +1325,7 @@ Base.@kwdef struct RockMixConfig
     w_metal_iron::Float64 = NaN
     "FeS [wt% of the dry rock]"
     w_metal_sulfide::Float64 = NaN
-    "FeO in the silicate [wt% of the dry rock]; not given: 13 wt% less half the free iron"
+    "FeO in the silicate [wt% of the dry rock]; not given: 13 wt% less half the free iron, 0 above 26 wt% iron"
     w_silicate_FeO::Float64 = NaN
 end
 
@@ -1370,13 +1370,13 @@ Normative accessory mineral tracking and meteorite diagnostic parameters.
 Configures sub-eutectic stoichiometric allocation of S, P, C, and N into solid
 accessory phases (troilite FeS, schreibersite (Fe,Ni)3P, cohenite (Fe,Ni)3C,
 graphite C, nitrides Fe4N/CrN/TiN) and residual metallic matrix, as well as
-thermal dissolution across the eutectic transition (T_eutectic, that of the metal).
+thermal dissolution across the eutectic transition (T_eutectic ≈ 1213 K).
 
 $(FIELDS)
 """
 Base.@kwdef struct PhaseTrackingConfig
     active::Bool = false
-    T_eutectic::Float64 = 1263.0
+    T_eutectic::Float64 = 1213.0
     dT_transition::Float64 = 50.0
     bulk_P_ppm::Float64 = 1000.0
     schreibersite_ni_frac::Float64 = 0.25
@@ -2958,10 +2958,10 @@ function validate_config(cfg::SimulationConfig)
                 "phase_tracking requires core formation (percolation_active or settling_active) or metal_partition to be active",
             ),
         )
-        isapprox(cfg.phase_tracking.T_eutectic, metal_melting_onset(cfg); atol=1e-3) ||
+        isapprox(cfg.phase_tracking.T_eutectic, cfg.coreformation.T_eutectic; atol=1e-3) ||
             throw(
                 ArgumentError(
-                    "phase_tracking.T_eutectic ($(cfg.phase_tracking.T_eutectic)) must match the eutectic temperature of the metal ($(metal_melting_onset(cfg)) K)",
+                    "phase_tracking.T_eutectic ($(cfg.phase_tracking.T_eutectic)) must match coreformation.T_eutectic ($(cfg.coreformation.T_eutectic))",
                 ),
             )
         @check_positive_finite cfg.phase_tracking.T_eutectic
@@ -3714,13 +3714,13 @@ function _validate_porosity_config(cfg::SimulationConfig; validate_cf::Bool=true
         t_eut = metal_melting_onset(cfg)
         p.T_sinter < t_eut || throw(
             ArgumentError(
-                "porosity.model = henke2012 with core formation requires porosity.T_sinter < coreformation.T_eutectic ($t_eut K) so sintering starts before metal melting; got $(p.T_sinter)",
+                "porosity.model = henke2012 with core formation requires porosity.T_sinter < $t_eut K (coreformation.T_eutectic, or the eutectic of iron and FeS with rock_mix) so sintering starts before metal melting; got $(p.T_sinter)",
             ),
         )
         tkm0 = cfg.materials.tkm0
         all(t -> isfinite(t) && t < t_eut, tkm0[1:2]) || throw(
             ArgumentError(
-                "porosity.model = henke2012 with core formation requires initial rock temperatures materials.tkm0[1:2] < coreformation.T_eutectic ($t_eut K) so sintering starts before metal melting; got $(tkm0[1]), $(tkm0[2])",
+                "porosity.model = henke2012 with core formation requires initial rock temperatures materials.tkm0[1:2] < $t_eut K (coreformation.T_eutectic, or the eutectic of iron and FeS with rock_mix) so sintering starts before metal melting; got $(tkm0[1]), $(tkm0[2])",
             ),
         )
     end

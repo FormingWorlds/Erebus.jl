@@ -834,7 +834,8 @@ Compare configuration of saved checkpoint against restart configuration.
 Differences in `[output]` (except `output.track_water_rock_ratio` and
 `output.track_hydration_temperature`), `time.{n_steps, endtime, start_step, dxymax_air}` and
 `solver.{seed, anderson_depth, plastic_stall_passes, joint_spread_starts, direct_solver, pardiso_nthreads, pardiso_max_refine, stokes_skip_*}` are allowed.
-All other differences return as `\"section.field\"` strings.
+All other differences return as `\"section.field\"` strings. The metal shares by volume count only
+in a run with metal ([`has_metal`](@ref)), and an accreted share that is not given counts as 0.10.
 """
 function compare_restart_configs(
     cfg_saved::SimulationConfig, cfg_current::SimulationConfig
@@ -879,7 +880,45 @@ function compare_restart_configs(
             end
         end
     end
-    return diffs
+    metal_in_use = has_metal(cfg_saved) || has_metal(cfg_current)
+    accreted(cfg) = has_rock_mix(cfg) ? NaN : accreted_rock(cfg).share
+    return filter(diffs) do d
+        d == "coreformation.Xfe_bulk" && return metal_in_use
+        d == "accretion.Xfe_bulk_accreted" || return true
+        return metal_in_use && !isequal(accreted(cfg_saved), accreted(cfg_current))
+    end
+end
+
+"""
+Refuse to continue metal of iron with FeS as a metal share by volume, and the other way round.
+
+$(SIGNATURES)
+
+# Arguments
+- `cfg_saved`, `cfg_current`: configurations of the checkpoint and of the restart
+
+# Returns
+- `nothing`
+
+# Throws
+- `CheckpointError`: if both runs have metal and only 1 of them is a mix ([`has_rock_mix`](@ref))
+"""
+function _check_kind_of_metal(cfg_saved::SimulationConfig, cfg_current::SimulationConfig)
+    (has_metal(cfg_saved) && has_metal(cfg_current)) || return nothing
+    has_rock_mix(cfg_saved) == has_rock_mix(cfg_current) && return nothing
+    kind(cfg) = has_rock_mix(cfg) ? "iron with FeS ([rock_mix])" : "a share by volume"
+    advice = if has_rock_mix(cfg_current)
+        "set coreformation.Xfe_bulk = $(cfg_saved.coreformation.Xfe_bulk) to continue the run"
+    else
+        "leave coreformation.Xfe_bulk out to continue the run"
+    end
+    return throw(
+        CheckpointError(
+            "The metal of the rock cannot change its kind on restart, also not with " *
+            "--force-restart-config: checkpoint has $(kind(cfg_saved)), restart config has " *
+            "$(kind(cfg_current)); $advice",
+        ),
+    )
 end
 
 """
@@ -1007,36 +1046,6 @@ function save_state(
 end
 
 """
-Refuse metal without sulfur in a run whose metal is a mix of iron and FeS.
-
-$(SIGNATURES)
-
-# Arguments
-- `metal`: metal arrays of the checkpoint
-- `tm`: marker material types
-- `cfg`: simulation configuration of the restart
-
-# Returns
-- `nothing`
-
-# Throws
-- `CheckpointError`: if `cfg` starts from iron with FeS and no rock marker with metal holds sulfur
-"""
-function _check_sulfur_of_mix(
-    metal::MetalGroup, tm::AbstractVector{<:Integer}, cfg::SimulationConfig
-)::Nothing
-    (has_rock_mix(cfg) && start_rock(cfg).w_S > 0.0) || return nothing
-    with_metal = filter(m -> tm[m] < 3 && metal.Xfe_bulk[m] > 0.0, eachindex(tm))
-    (isempty(with_metal) || any(m -> metal.Xfe_S_m[m] > 0.0, with_metal)) || throw(
-        CheckpointError(
-            "Checkpoint holds metal without sulfur, but the metal of rock_mix is iron with FeS; " *
-            "set coreformation.Xfe_bulk to continue a run with a metal share by volume",
-        ),
-    )
-    return nothing
-end
-
-"""
     restore_checkpoint_markers(data, core::CoreGroup, effective_cfg::SimulationConfig)
 
 Restore optional marker groups from checkpoint data and validate array lengths.
@@ -1051,8 +1060,8 @@ Restore optional marker groups from checkpoint data and validate array lengths.
 
 # Raises
 - `CheckpointError`: If any marker vector length does not match `marknum`, if the markers hold
-  metal but no share of it (`Xfe_bulk`), if a mix of iron and FeS has no sulfur, or if
-  `porosity.model = :henke2012` and an array of `PorosityGroup` is missing.
+  metal but no share of it (`Xfe_bulk`), or if `porosity.model = :henke2012` and an array of
+  `PorosityGroup` is missing.
 """
 function restore_checkpoint_markers(data, core::CoreGroup, effective_cfg::SimulationConfig)
     group_pairs = Pair{Symbol,Any}[]
@@ -1090,9 +1099,7 @@ function restore_checkpoint_markers(data, core::CoreGroup, effective_cfg::Simula
                 push!(metal_vals, zeros(Float64, marknum))
             end
         end
-        metal = MetalGroup(metal_vals...)
-        _check_sulfur_of_mix(metal, core.tm, effective_cfg)
-        push!(group_pairs, :metal => metal)
+        push!(group_pairs, :metal => MetalGroup(metal_vals...))
     end
 
     if effective_cfg.volatiles.active ||
@@ -1664,7 +1671,8 @@ schema version 2 or 3.
 Returns `(state::SimulationState, coords::GridCoordinates, cfg_saved::SimulationConfig)`.
 
 `force_restart_config = true` allows a restart configuration that differs from the
-saved one, except in `grid.*`, `geometry.*` and `porosity.model`.
+saved one, except in `grid.*`, `geometry.*`, `porosity.model` and the kind of metal (iron with FeS,
+or a share by volume).
 
 # Throws
 - `CheckpointError` on missing file, `schema_version < 2`, rock with metal in a file of version 2,
@@ -1739,6 +1747,7 @@ function load_simulation_state(
                     ),
                 )
             end
+            _check_kind_of_metal(cfg_saved, target_cfg)
             if !force_restart_config
                 throw(
                     CheckpointError(

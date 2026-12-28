@@ -117,7 +117,9 @@ function _restore_rock_before_exchange!(
         copyto!(getfield(core, name), getfield(rock, name))
     end
     copyto!(core.phinewm, rock.phim)
-    _sync_step_start_vec!(state.markers.groups.metal.Xfe_bulk, ws.Xfe_bulk_step_start)
+    metal = state.markers.groups.metal
+    _sync_step_start_vec!(metal.Xfe_bulk, ws.Xfe_bulk_step_start)
+    has_rock_mix(cfg) && _sync_step_start_vec!(metal.Xfe_S_m, ws.Xfe_S_m_step_start)
     state.accumulators.water_budget = rock.water_budget
     return nothing
 end

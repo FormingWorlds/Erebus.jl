@@ -275,11 +275,18 @@ end
 @testset "The melt share has no jump in the sulfur, interval $dT K" for dT in
                                                                         (50.0, 100.0, 200.0)
     w_FeS = MIX_S / (MIX_FE + MIX_S)
+    # Away from iron and FeS the share changes by less than 100 per unit of sulfur
     for (T, sulfur) in
-        ((1600.0:25.0:1900.0, 0.01:1.0e-5:0.10), (1320.0:25.0:1520.0, 0.25:1.0e-5:w_FeS))
+        ((1600.0:25.0:1900.0, 0.01:1.0e-5:0.10), (1320.0:25.0:1520.0, 0.25:1.0e-5:0.355))
         share = [iron_sulfide_melt(T_K, w; dT_metal=dT).F for T_K in T, w in sulfur]
-        # The liquidus melt holds more than 1 % sulfur, or 1 % less than FeS: dF/dw < 100
         @test maximum(abs, diff(share; dims=2)) < 100.0 * 1.0e-5
+    end
+    # Close to them it grows with the square root of the distance: 1/10 for 1/100 of the sulfur
+    for (T_m, sign, w_pure) in ((1808.9, 1.0, 0.0), (1463.0, -1.0, w_FeS)), T in (0.0, 9.0)
+        F(d) = iron_sulfide_melt(T_m + T, w_pure + sign * d; dT_metal=dT).F
+        @test isapprox(F(0.0), T / dT; atol=1.0e-9)
+        steps = [F(d) - F(0.0) for d in (1.0e-6, 1.0e-8, 1.0e-10)]
+        @test all(ratio -> 0.09 < ratio < 0.11, steps[2:3] ./ steps[1:2])
     end
 end
 
@@ -618,30 +625,43 @@ end
     @test isapprox(core.hrtotalm[m], rho * per_iron * mix.all_iron / 100.0; rtol=1.0e-4)
 end
 
-@testset "Iron from the silicate joins the metal and leaves the FeS as it is" begin
-    # 12 + 8 + 80 kg of iron, FeS and silicate; 1 kg of iron moves to the metal or back
-    volume(iron, silicate) = (iron / MIX_RHO_FE, 8.0 / MIX_RHO_FES, silicate / MIX_RHO_SIL)
-    share(v) = (v[1] + v[2]) / sum(v)
-    for dw in (0.01, -0.01, -0.12)
-        S = [1.0e6 * 0.08 * MIX_S / (MIX_FE + MIX_S) / 0.20]
-        before, after = volume(12.0, 80.0), volume(12.0 + 100.0 * dw, 80.0 - 100.0 * dw)
-        x = Erebus._metal_share_with_iron(S, 1, 0.20, dw, 5450.0, MIX_RHO_SIL)
-        FeS = before[2] / sum(before)
-        @test isapprox(x, dw > -0.12 ? share(after) : FeS; rtol=1.0e-12)
-        Erebus._keep_sulfide!(S, 1, share(before), x)
-        held = mix_metal_parts((; Xfe_S_m=S), [x])
-        @test isapprox(held.sulfide[1], FeS; rtol=1.0e-12)
+@testset "Iron joins or leaves the metal, $iron + $sulfide of the volume, $dw" for (
+        iron, sulfide
+    ) in (
+        (0.10, 0.12), (0.0, 0.2), (0.0, 0.0), (0.4, 0.0)
+    ),
+    dw in (0.01, 0.3, 0.0, -0.01, -0.9)
+    # Iron takes the place of the same volume of silicate, down to no iron and up to 45 vol%
+    share = iron + sulfide
+    mass = MIX_RHO_FE * iron + MIX_RHO_FES * sulfide
+    w_S = share > 0.0 ? sulfide * MIX_RHO_FES * MIX_S / (MIX_FE + MIX_S) / mass : 0.0
+    metal = (;
+        Xfe_bulk=[share], Xfe_S_m=[1.0e6 * w_S], Xfe_H_m=[1.0], Xfe_C_m=[2.0], Xfe_N_m=[3.0]
+    )
+    rock = mass + (1.0 - share) * MIX_RHO_SIL
+    per_kg = Erebus._add_iron_to_metal!(metal, 1, dw, MIX_RHO_SIL; most=0.45)
+    new_iron = clamp(iron + dw * rock / MIX_RHO_FE, 0.0, 0.45 - sulfide)
+    new_mass = MIX_RHO_FE * new_iron + MIX_RHO_FES * sulfide
+    held = mix_metal_parts(metal, metal.Xfe_bulk)
+    @test isapprox(metal.Xfe_bulk[1], new_iron + sulfide; atol=1.0e-14)
+    @test isapprox(held.iron[1], new_iron; atol=1.0e-14)
+    @test isapprox(held.sulfide[1], sulfide; atol=1.0e-14)
+    new_rock = new_mass + (1.0 - new_iron - sulfide) * MIX_RHO_SIL
+    @test isapprox(per_kg, rock / new_rock; rtol=1.0e-13)
+    # Metal that is gone keeps its numbers, which then count nothing
+    if new_mass > 0.0
+        for (element, ppm) in
+            ((metal.Xfe_H_m, 1.0), (metal.Xfe_C_m, 2.0), (metal.Xfe_N_m, 3.0))
+            @test isapprox(element[1] * new_mass, ppm * mass; rtol=1.0e-13, atol=1.0e-12)
+        end
     end
-    # Without the sulfur the metal keeps the density of the input
-    x = Erebus._metal_share_with_iron(nothing, 1, 0.20, 0.01, 5450.0, MIX_RHO_SIL)
-    @test isapprox(x, (0.21 / 5450.0) / (0.21 / 5450.0 + 0.79 / MIX_RHO_SIL); rtol=1.0e-12)
 end
 
 """
 Mass of iron, FeS, H, C and N in the metal of each marker, and of its dry rock [kg, kg ppm].
 """
 function mix_masses(markers)
-    core, metal = markers.core, markers.groups.metal
+    core, (; metal, redox) = markers.core, markers.groups
     parts = mix_metal_parts(metal, core.v_metal_m)
     silicate = core.v_metal_m .* (1.0 ./ metal.Xfe_bulk .- 1.0) .* MIX_RHO_SIL
     return (;
@@ -651,15 +671,20 @@ function mix_masses(markers)
         C=parts.mass .* metal.Xfe_C_m,
         N=parts.mass .* metal.Xfe_N_m,
         rock=parts.mass .+ silicate,
+        Fe0=copy(redox.nFe0_m),
+        oxide=redox.nFe2_m .+ redox.nFe3_m,
     )
 end
 
 """
-Test that the metal of the markers `rock` gained the iron `gain` [mol per kg of rock] only.
+Test that iron only moved between silicate and metal of the markers `rock`, from one set of
+masses and iron amounts [mol per kg of rock] to the next, and that nothing else left the metal.
 """
-function test_iron_gain(before, after, gain, rock)
-    iron = (after.iron .- before.iron)[rock] ./ before.rock[rock]
-    @test isapprox(iron, gain[rock] .* MIX_FE .* 1.0e-3; rtol=1.0e-9)
+function test_iron_budget(before, after, rock)
+    metal_iron(state) = state.Fe0 .* state.rock .* MIX_FE .* 1.0e-3
+    all_iron(state) = (state.Fe0 .+ state.oxide) .* state.rock
+    @test isapprox(after.iron[rock], metal_iron(after)[rock]; rtol=1.0e-9)
+    @test isapprox(all_iron(after)[rock], all_iron(before)[rock]; rtol=1.0e-9)
     for name in (:sulfide, :H, :C, :N)
         @test isapprox(after[name][rock], before[name][rock]; rtol=1.0e-9)
     end
@@ -679,13 +704,15 @@ end
     # More Fe3+ than the melt can hold beside metal takes iron out of the metal
     redox.nFe3_m[rock] .+= 0.4 .* redox.nFe2_m[rock]
     redox.nFe2_m[rock] .*= 0.6
-    before, iron0 = mix_masses(markers), copy(redox.nFe0_m)
+    before = mix_masses(markers)
     # Fe(0) is the free iron, 12 wt% of the rock, and not the iron of the FeS
-    @test isapprox(iron0[rock], fill(2.1488, length(rock)); rtol=1.0e-4)
-    Erebus.interpolate_markers_to_grid!(s.state, s.coords, cfg)
-    gain = redox.nFe0_m .- iron0
-    @test maximum(gain[rock]) < -0.05
-    test_iron_gain(before, mix_masses(markers), gain, rock)
+    @test isapprox(before.Fe0[rock], fill(2.1488, length(rock)); rtol=1.0e-4)
+    for _ in 1:2
+        Erebus.interpolate_markers_to_grid!(s.state, s.coords, cfg)
+        after = mix_masses(markers)
+        @test maximum(after.Fe0[rock]) < 2.1
+        test_iron_budget(before, after, rock)
+    end
 end
 
 @testset "Organic matter that turns FeO to iron adds that iron to the metal" begin
@@ -701,12 +728,12 @@ end
     (; metal, redox) = markers.groups
     rock = findall(<(3), markers.core.tm)
     metal.Xfe_C_m[rock] .= 200.0
-    before, iron0 = mix_masses(markers), copy(redox.nFe0_m)
+    before = mix_masses(markers)
     s.state.dt = 1000.0 * RMV.YEAR_S
     Erebus.update_pyrolysis!(s.state, s.coords, cfg)
-    gain = redox.nFe0_m .- iron0
-    @test minimum(gain[rock]) > 0.05
-    test_iron_gain(before, mix_masses(markers), gain, rock)
+    after = mix_masses(markers)
+    @test 2.2 < minimum(after.Fe0[rock]) < 3.0
+    test_iron_budget(before, after, rock)
     # The molten part is that of the new metal, by the lever rule in the first 80 K of melting
     for m in rock[1:97:end]
         w_S = metal.Xfe_S_m[m] * 1.0e-6

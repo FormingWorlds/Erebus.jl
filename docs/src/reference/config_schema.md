@@ -614,7 +614,12 @@ The section `[rock_mix]` sets the iron, FeS and FeO of the rock at the start, in
 It applies to a run with metal (60Fe heating, metal flow or metal partitioning) when `coreformation.Xfe_bulk` is not given.
 Without any value the rock holds 12 wt% iron, 8 wt% FeS and 7 wt% FeO.
 The metal melts by the phase diagram of iron and FeS, from 1263 K on, and the melt that flows carries its own sulfur.
-The amounts and `coreformation.Xfe_bulk` exclude each other, and with the amounts `coreformation.sulfur_fraction`, `T_eutectic`, `rho_metal` and `rho_metal_solid` must keep their defaults.
+The amounts and `coreformation.Xfe_bulk` exclude each other.
+A run with metal and without `Xfe_bulk` takes this rock also when `[rock_mix]` is empty, so the next rules hold for it too:
+
+- `coreformation.sulfur_fraction`, `T_eutectic`, `rho_metal` and `rho_metal_solid` keep their defaults, `metal_partition.initial_metal_s_ppm` is 0 and `accretion.Xfe_bulk_accreted` is not given, because iron and FeS set these values;
+- `coreformation.dT_metal` is at most 200 K and `coreformation.metal_density_mode` is not `:constant`;
+- with metal flow, the metal takes at most the share `coreformation.phi_pack` of the volume of the dry rock.
 
 ```toml
 [rock_mix]
@@ -698,12 +703,12 @@ phi_core_threshold = 0.40
 ```
 ## `[phase_tracking]`
 
-Normative accessory mineral tracking and meteorite diagnostic parameters configure sub-eutectic stoichiometric allocation of S, P, C, and N into solid accessory phases (troilite $\text{FeS}$, schreibersite $(\text{Fe,Ni})_3\text{P}$, cohenite $(\text{Fe,Ni})_3\text{C}$, graphite $\text{C}$, nitrides $\text{Fe}_4\text{N}/\text{CrN}/\text{TiN}$) and residual metallic matrix, as well as thermal dissolution across the eutectic transition ($T_{\text{eutectic}} = 1263\text{ K}$). Enabling `[phase_tracking] active = true` requires active core formation (`[coreformation] percolation_active = true` or `settling_active = true`, or `[metal_partition] active = true`) to provide the metallic carrier phase, and enforces that `phase_tracking.T_eutectic` matches the eutectic temperature of the metal: 1263 K with [`[rock_mix]`](#rock_mix), else `coreformation.T_eutectic`.
+Normative accessory mineral tracking and meteorite diagnostic parameters configure sub-eutectic stoichiometric allocation of S, P, C, and N into solid accessory phases (troilite $\text{FeS}$, schreibersite $(\text{Fe,Ni})_3\text{P}$, cohenite $(\text{Fe,Ni})_3\text{C}$, graphite $\text{C}$, nitrides $\text{Fe}_4\text{N}/\text{CrN}/\text{TiN}$) and residual metallic matrix, as well as thermal dissolution across the eutectic transition ($T_{\text{eutectic}} \approx 1213\text{ K}$). Enabling `[phase_tracking] active = true` requires active core formation (`[coreformation] percolation_active = true` or `settling_active = true`, or `[metal_partition] active = true`) to provide the metallic carrier phase, and enforces that `phase_tracking.T_eutectic` matches `coreformation.T_eutectic`. With [`[rock_mix]`](#rock_mix) the metal melts by the phase diagram of iron and FeS, and both temperatures and `dT_transition` keep their defaults without effect.
 
 ```toml
 [phase_tracking]
 active = false
-T_eutectic = 1263.0
+T_eutectic = 1213.0
 dT_transition = 50.0
 bulk_P_ppm = 1000.0
 schreibersite_ni_frac = 0.25
@@ -717,7 +722,7 @@ r_mantle_norm = 0.85
 | Parameter | Type | Default | Units | Description | Bounds / Options |
 |:----------|:-----|:--------|:------|:------------|:-----------------|
 | `active` | `Bool` | `false` | - | Enable normative accessory mineral tracking | `true` / `false` |
-| `T_eutectic` | `Float64` | `1263.0` | K | Eutectic temperature of the metal; with `coreformation.Xfe_bulk` it must equal `coreformation.T_eutectic` (`1213.0`) | $> 0$ |
+| `T_eutectic` | `Float64` | `1213.0` | K | Metallic Fe-FeS eutectic temperature | $> 0$ |
 | `dT_transition` | `Float64` | `50.0` | K | Eutectic phase dissolution temperature interval | $> 0$ |
 | `bulk_P_ppm` | `Float64` | `1000.0` | ppmw | Bulk phosphorus concentration in metallic alloy | $\ge 0$ |
 | `schreibersite_ni_frac` | `Float64` | `0.25` | - | Nickel molar fraction in schreibersite $(\text{Fe,Ni})_3\text{P}$ | $\in [0, 1]$ |
@@ -873,7 +878,7 @@ transition_width = 0.10
 | `Xfe_bulk_accreted` | `Float64` | `NaN` | - | Metal share of the accreted shell, counted like `Xfe_bulk`; only with `coreformation.Xfe_bulk`, then `0.10` when it is not given; radionuclide concentrations per phase come from `Xfe_bulk` | $\in [0, 1]$ |
 | `w_metal_iron_accreted` | `Float64` | `NaN` | wt% | Free iron of the accreted dry rock; not given: the rock of [`[rock_mix]`](#rock_mix) | $\in [0, 100]$; with `w_metal_sulfide_accreted` |
 | `w_metal_sulfide_accreted` | `Float64` | `NaN` | wt% | FeS of the accreted dry rock; not given: the rock of `[rock_mix]` | $\in [0, 100]$; with `w_metal_iron_accreted` |
-| `w_silicate_FeO_accreted` | `Float64` | `NaN` | wt% | FeO of the accreted dry rock; not given: 13 less half of the free iron | $\ge 0$; the 3 amounts together $\le 100$ |
+| `w_silicate_FeO_accreted` | `Float64` | `NaN` | wt% | FeO of the accreted dry rock; not given: 13 less half of the free iron, and 0 above 26 wt% iron | $\ge 0$; with the 2 metal amounts; the 3 amounts together $\le 100$ |
 | `snowline_coupling` | `Bool` | `true` | - | Couple accreted volatiles to disk water snowline | `true` / `false` |
 | `T_snowline_cond` | `Float64` | `160.0` | K | Water condensation temperature threshold | $> 0$ |
 | `XWsolid_wet` | `Float64` | `0.40` | - | Hydrated silicate fraction outside snowline | $\in [0, 1]$ |
