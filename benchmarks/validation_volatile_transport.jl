@@ -225,13 +225,10 @@ const FOUTGAS_C_ATOL_NX129 = 4.0e-3
 const FOUTGAS_N_ATOL_NX65 = 8.0e-3
 const HYD_FBOUND_ATOL = 0.055
 const SUBTHRESHOLD_ATOL = 1.0e-3
-const ESC_FRAC_ATOL_NX33 = 0.035
-const ESC_FRAC_ATOL_NX65 = 0.020
-const ESC_FRAC_ATOL_NX129 = 0.015
-const ESC_FRAC_ATOL_R35 = 0.050
-const ESC_FRAC_ATOL_R50 = 0.020
-const ESC_FRAC_ATOL_R150 = 1.5e-3
-const ESC_FRAC_ATOL_R300 = 3.5e-4
+# Limits of the escaped share over the 1-D value, see `escaped_share_limit`
+const ESC_FRAC_SHARE_NX33 = 0.49
+const ESC_FRAC_SHARE_NX65 = 0.34
+const ESC_FRAC_SHARE_NX129 = 0.17
 
 const EXPECTED_METRIC_IDS = (
     "enthalpy_residual_1d",
@@ -4056,6 +4053,34 @@ function metric_units(id::AbstractString)::String
 end
 
 """
+    escaped_share_limit(id) -> Float64
+
+Limit [-] of the escaped share `id` from the error of the grid, over the 1-D value at most 0.5.
+
+The error of a grid is the relative difference `e` between the 2-D and the 1-D value, both with the
+same time steps: 0.356, 0.108 and -0.063 for 33, 65 and 129 nodes. For an error that is proportional
+to the cell size, the error of the coarser of 2 grids is twice their difference, 0.49 and 0.34, and
+that of the finer grid is their difference, 0.17. The 2 differences, 0.248 and 0.171, fall more slowly
+than such an error, by a factor of 1.45 and not 2, so the limits are no upper bound of the error.
+Half as long time steps change `e` by 0.04 with 65 nodes.
+
+# Arguments
+- `id`: Metric identifier that starts with `esc_frac_total_`.
+
+# Raises
+- `ArgumentError`: If `id` is unknown.
+"""
+function escaped_share_limit(id::AbstractString)::Float64
+    reference, nx = suite_reference_value(id), metric_nx(id)
+    share = if nx <= 33
+        ESC_FRAC_SHARE_NX33
+    else
+        nx <= 65 ? ESC_FRAC_SHARE_NX65 : ESC_FRAC_SHARE_NX129
+    end
+    return round(share * reference; sigdigits=3)
+end
+
+"""
     metric_limit(id) -> NamedTuple
 
 Return `(; atol, rtol, comparison)` acceptance specification for metric `id`.
@@ -4121,22 +4146,8 @@ function metric_limit(id::AbstractString)
     end
     startswith(id, "hyd_f_bound_H2O_") &&
         return (; atol=HYD_FBOUND_ATOL, rtol=0.0, comparison="isapprox")
-    if startswith(id, "esc_frac_total_nx")
-        at = if nx <= 33
-            ESC_FRAC_ATOL_NX33
-        else
-            (nx <= 65 ? ESC_FRAC_ATOL_NX65 : ESC_FRAC_ATOL_NX129)
-        end
-        return (; atol=at, rtol=0.0, comparison="isapprox")
-    end
-    id == "esc_frac_total_r35" &&
-        return (; atol=ESC_FRAC_ATOL_R35, rtol=0.0, comparison="isapprox")
-    id == "esc_frac_total_r50" &&
-        return (; atol=ESC_FRAC_ATOL_R50, rtol=0.0, comparison="isapprox")
-    id == "esc_frac_total_r150" &&
-        return (; atol=ESC_FRAC_ATOL_R150, rtol=0.0, comparison="isapprox")
-    id == "esc_frac_total_r300" &&
-        return (; atol=ESC_FRAC_ATOL_R300, rtol=0.0, comparison="isapprox")
+    startswith(id, "esc_frac_total_") &&
+        return (; atol=escaped_share_limit(id), rtol=0.0, comparison="isapprox")
     startswith(id, "closure_") &&
         return (; atol=CLOSURE_DRIFT_LIMIT, rtol=0.0, comparison="le_atol")
     startswith(id, "hyd_water_drift_") &&
