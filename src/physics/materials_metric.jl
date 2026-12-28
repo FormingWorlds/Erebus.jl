@@ -261,6 +261,25 @@ const WATER_TABLE_CP = SVector(
     5233.1,
 )
 
+"Heat [J/kg] that water takes up from 273.16 K to each temperature of `WATER_TABLE_CP`"
+const WATER_TABLE_HEAT = SVector(
+    ntuple(length(WATER_TABLE_CP)) do n
+        return sum(1:(n - 1); init=0.0) do i
+            dT = WATER_TABLE_T[i + 1] - WATER_TABLE_T[i]
+            return dT * (WATER_TABLE_CP[i] + WATER_TABLE_CP[i + 1]) / 2
+        end
+    end,
+)
+
+# Interval of `WATER_TABLE_T` that holds T from 273.16 to 620 K: from 280 K on, all of its
+# temperatures are multiples of 10 K
+@inline function _water_table_interval(T::Float64)::Int
+    k = unsafe_trunc(Int, (T - 270.0) / 10.0)
+    k <= 3 && return k + 1
+    k < 28 && return 4 + (k - 3) ÷ 2
+    return k == 28 ? 17 : 18 + (k - 29) ÷ 2
+end
+
 # Linear between the table temperatures, and held at the first and the last value
 @inline function _water_table_value(
     T::Float64, values::SVector{N,Float64}
@@ -268,7 +287,7 @@ const WATER_TABLE_CP = SVector(
     @inbounds begin
         T <= WATER_TABLE_T[1] && return values[1]
         T >= WATER_TABLE_T[N] && return values[N]
-        i = searchsortedlast(WATER_TABLE_T, T)
+        i = _water_table_interval(T)
         share = (T - WATER_TABLE_T[i]) / (WATER_TABLE_T[i + 1] - WATER_TABLE_T[i])
         return values[i] + share * (values[i + 1] - values[i])
     end
@@ -388,14 +407,33 @@ $(SIGNATURES)
 end
 @inline pore_conductivity(values, T::Real) = @inbounds values[1]
 
-# Next temperature above `T` at which the heat capacity changes its polynomial
-@inline function _next_heat_capacity_knot(p::PoreFilling, T::Float64)::Float64
-    T_end = p.T_melt + p.dT_ice
-    knot = T < p.T_melt ? p.T_melt : (T < T_end ? T_end : Inf)
-    # Ice does not see the table of water
-    T < p.T_melt && return knot
-    i = searchsortedlast(WATER_TABLE_T, T) + 1
-    return i <= length(WATER_TABLE_CP) ? min(knot, @inbounds(WATER_TABLE_T[i])) : knot
+# Heat [J/kg] that water takes up from T1 to T2 >= T1. In 1 interval of the table the heat capacity
+# is linear; the sums of the table give the heat of whole intervals.
+@inline function _water_heat(T1::Float64, T2::Float64)::Float64
+    first_T, last_T = WATER_TABLE_T[1], WATER_TABLE_T[length(WATER_TABLE_CP)]
+    linear(a, b) = (b - a) * (water_heat_capacity(a) + water_heat_capacity(b)) / 2
+    (T2 <= first_T || T1 >= last_T) && return linear(T1, T2)
+    T1 < first_T && return linear(T1, first_T) + _water_heat(first_T, T2)
+    T2 > last_T && return _water_heat(T1, last_T) + linear(last_T, T2)
+    i, j = _water_table_interval(T1), _water_table_interval(T2)
+    i == j && return linear(T1, T2)
+    @inbounds begin
+        whole = WATER_TABLE_HEAT[j] - WATER_TABLE_HEAT[i + 1]
+        return linear(T1, WATER_TABLE_T[i + 1]) + whole + linear(WATER_TABLE_T[j], T2)
+    end
+end
+
+# Heat [J/m^3] of pores in the melting range, where Simpson's rule is exact between 2 temperatures of
+# the table of water
+function _melting_pore_heat(p::PoreFilling, T1::Float64, T2::Float64)::Float64
+    heat, a = 0.0, T1
+    while a < T2
+        n = findfirst(>(a), WATER_TABLE_T)
+        b = n === nothing ? T2 : min(T2, @inbounds(WATER_TABLE_T[n]))
+        heat += (b - a) * (p(a) + 4.0 * p((a + b) / 2) + p(b)) / 6.0
+        a = b
+    end
+    return heat
 end
 
 """
@@ -403,8 +441,8 @@ Heat that the pores take up from `T1` to `T2`, the exact integral of their heat 
 
 $(SIGNATURES)
 
-Between 2 knots the heat capacity is a polynomial of degree 2 or less, for which Simpson's rule is
-exact. The result holds no heat of fusion.
+Between 2 temperatures of the table the heat capacity is a polynomial of degree 2 or less. The result
+holds no heat of fusion.
 
 # Arguments
 - `p`: ice and water of the pores
@@ -417,13 +455,19 @@ exact. The result holds no heat of fusion.
 - `DomainError`: if a temperature is not positive and finite
 """
 function pore_heat(p::PoreFilling, T1::Real, T2::Real)::Float64
-    a, stop = _check_pore_temperature(T1), _check_pore_temperature(T2)
-    a > stop && return -pore_heat(p, stop, a)
+    a, b = _check_pore_temperature(T1), _check_pore_temperature(T2)
+    a > b && return -pore_heat(p, b, a)
+    T_melt, T_end = p.T_melt, p.T_melt + p.dT_ice
     heat = 0.0
-    while a < stop
-        b = min(stop, _next_heat_capacity_knot(p, a))
-        heat += (b - a) * (p(a) + 4.0 * p((a + b) / 2) + p(b)) / 6.0
-        a = b
+    if a < T_melt
+        stop = min(b, T_melt)
+        heat += p.rho_ice * (stop - a) * ice_heat_capacity((a + stop) / 2)
+    end
+    if b > T_end
+        heat += p.rho_water * _water_heat(max(a, T_end), b)
+    end
+    if a < T_end && b > T_melt
+        heat += _melting_pore_heat(p, max(a, T_melt), min(b, T_end))
     end
     return heat
 end
