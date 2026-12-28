@@ -1447,6 +1447,9 @@ end
 Redistribute updated cell metal and volatile inventories back to markers while preserving solid metal.
 
 $(SIGNATURES)
+
+With `rock_mix_active` the metal is iron with FeS, and the sulfur arrays of the cells hold volumes
+of FeS. `still_cells` marks the cells without flow, whose markers keep their H, C, N and S.
 """
 function _redistribute_metal_markers!(
     Xfe_bulk::AbstractVector{Float64},
@@ -1481,12 +1484,12 @@ function _redistribute_metal_markers!(
     spherical_metric::Bool,
     w3d_m::Union{Nothing,AbstractVector{<:Real}},
     phi_dry::Union{Nothing,AbstractVector{<:Real}}=nothing,
+    rock_mix_active::Bool=false,
     still_cells::Union{Nothing,AbstractMatrix{Bool}}=nothing,
 )::Float64
     phi_dry === nothing ||
         length(phi_dry) >= marknum ||
         throw(DimensionMismatch("length(phi_dry) must be >= marknum ($marknum)"))
-    rock_mix_active = still_cells !== nothing
     # Iron that formed in the rock can lift a mix above the packing limit, and stays there
     most(X) = rock_mix_active ? max(X, cfg_core.phi_pack) : cfg_core.phi_pack
     initial_sum = 0.0
@@ -1546,7 +1549,8 @@ function _redistribute_metal_markers!(
                         Xfe_bulk[m] = clamp(Xfe_bulk[m], 0.0, most(Xfe_bulk[m]))
                     end
 
-                    if track_volatiles && !(rock_mix_active && still_cells[i_c, j_c])
+                    still = still_cells !== nothing && still_cells[i_c, j_c]
+                    if track_volatiles && !still
                         X_new = Xfe_bulk[m]
                         if X_new > 0.0 && m_target > 0.0
                             Xfe_S_m[m] = _sulfur_ppm(
@@ -2691,6 +2695,7 @@ function apply_metal_segregation!(
         spherical_metric=metal_metric,
         w3d_m=metal_w3d,
         phi_dry=phi_dry,
+        rock_mix_active=rock_mix_active,
         still_cells=still_cells,
     )
 
