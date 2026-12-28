@@ -1197,6 +1197,27 @@ function equilibrate_metal_silicate_volatiles!(
 end
 
 """
+Return the marker volume that the metal fraction refers to, in cubic metres.
+
+# Arguments
+- `volume`: total marker volume [m^3]
+- `phi_dry`: dry porosity per marker [1], or `nothing` for water-filled pores
+- `m`: marker index
+
+# Returns
+- Solid volume for dry pores and total volume otherwise.
+
+# Throws
+- `DomainError` if dry porosity lies outside [0, 1) or is not finite.
+"""
+@inline function _metal_reference_volume(volume, phi_dry, m)
+    phi_dry === nothing && return volume
+    phi = phi_dry[m]
+    0.0 <= phi < 1.0 || throw(DomainError(phi, "Dry porosity must be in [0, 1)"))
+    return volume * (1.0 - phi)
+end
+
+"""
 Compute integrated core mass and volatile budgets for comparison with magmatic iron meteorites.
 
 $(SIGNATURES)
@@ -1220,6 +1241,8 @@ $(SIGNATURES)
 - `rplanet::Real`: Planet radius [m] (default: 50000.0)
 - `rho_metal::Real`: Metal density [kg/m^3] (default: 7000.0)
 - `core_radius_fraction::Real`: Optional radial fraction threshold (default: 0.5)
+- `phi_dry`: dry porosity per marker [1]. Metal occupies a fraction of the solids
+  for dry pores and of the full volume otherwise. The core radius uses the full volume.
 - `phi_core_threshold::Real`: Metal volume fraction threshold for core membership [0, 1] (default: 0.40)
 - `V_marker::Union{Nothing,Real}`: Explicit marker cross-sectional area [m²]
 
@@ -1254,6 +1277,7 @@ function compute_core_volatile_budgets(
     marknum::Integer;
     coords::Union{GridCoordinates,Nothing}=nothing,
     w3d_m::Union{Nothing,AbstractVector{<:Real}}=nothing,
+    phi_dry::Union{Nothing,AbstractVector{<:Real}}=nothing,
     xcenter::Real=coords isa GridCoordinates ? coords.xcenter : 70000.0,
     ycenter::Real=coords isa GridCoordinates ? coords.ycenter : 70000.0,
     rplanet::Real=50000.0,
@@ -1271,6 +1295,9 @@ function compute_core_volatile_budgets(
     w3d_m !== nothing &&
         length(w3d_m) < marknum &&
         throw(DimensionMismatch("length(w3d_m) must be >= marknum"))
+    phi_dry !== nothing &&
+        length(phi_dry) < marknum &&
+        throw(DimensionMismatch("length(phi_dry) must be >= marknum"))
     (rplanet > 0.0 && isfinite(rplanet)) ||
         throw(DomainError(rplanet, "rplanet must be strictly positive and finite"))
     (rho_metal > 0.0 && isfinite(rho_metal)) ||
@@ -1322,7 +1349,8 @@ function compute_core_volatile_budgets(
                     else
                         marker_out_of_plane_length(xm[m], ym[m], xc, yc)
                     end
-                    dM_fe = fe_frac * rho_m * (v_area * w3d)
+                    volume = _metal_reference_volume(v_area * w3d, phi_dry, m)
+                    dM_fe = fe_frac * rho_m * volume
                     dH = Xfe_H_m !== nothing ? dM_fe * (Xfe_H_m[m] * 1.0e-6) : 0.0
                     dC = Xfe_C_m !== nothing ? dM_fe * (Xfe_C_m[m] * 1.0e-6) : 0.0
                     dN = Xfe_N_m !== nothing ? dM_fe * (Xfe_N_m[m] * 1.0e-6) : 0.0
@@ -1694,6 +1722,7 @@ end
         xm, ym, tm, tkm, Xfe_bulk, Xfe_S_m, Xfe_C_m, Xfe_N_m, marknum;
         coords=default_grid_coordinates(),
         w3d_m=nothing,
+        phi_dry=nothing,
         cfg::PhaseTrackingConfig=PhaseTrackingConfig(),
         rplanet::Real=50000.0,
         xcenter::Real=70000.0,
@@ -1721,6 +1750,8 @@ Keyword Arguments
 - `rplanet`: Planetesimal radius [m].
 - `xcenter, ycenter`: Planet center coordinates [m].
 - `rho_metal`: Metal density [kg/m³].
+- `phi_dry`: dry porosity per marker [1]. Metal occupies a fraction of the solids
+  for dry pores and of the full volume otherwise.
 - `V_marker`: Explicit marker cross-sectional area [m²].
 
 Returns
@@ -1739,6 +1770,7 @@ function compute_regional_mineral_modes(
     marknum;
     coords::Union{GridCoordinates,Nothing}=nothing,
     w3d_m::Union{Nothing,AbstractVector{<:Real}}=nothing,
+    phi_dry::Union{Nothing,AbstractVector{<:Real}}=nothing,
     cfg::PhaseTrackingConfig=PhaseTrackingConfig(),
     rplanet::Real=50000.0,
     xcenter::Real=coords isa GridCoordinates ? coords.xcenter : 70000.0,
@@ -1790,6 +1822,9 @@ function compute_regional_mineral_modes(
     w3d_m !== nothing &&
         length(w3d_m) < marknum &&
         throw(DimensionMismatch("length(w3d_m) must be >= marknum"))
+    phi_dry !== nothing &&
+        length(phi_dry) < marknum &&
+        throw(DimensionMismatch("length(phi_dry) must be >= marknum"))
     (cfg.r_core_norm < cfg.r_mantle_norm) ||
         throw(ArgumentError("r_core_norm must be strictly less than r_mantle_norm"))
     (rplanet > 0.0 && isfinite(rplanet)) ||
@@ -1833,7 +1868,8 @@ function compute_regional_mineral_modes(
                     else
                         marker_out_of_plane_length(xm[m], ym[m], xc, yc)
                     end
-                    dM_fe = fe_frac * rho_m * (v_area * w3d)
+                    volume = _metal_reference_volume(v_area * w3d, phi_dry, m)
+                    dM_fe = fe_frac * rho_m * volume
                     w_S = Xfe_S_m !== nothing ? Xfe_S_m[m] * 1.0e-6 : 0.0
                     w_C = Xfe_C_m !== nothing ? Xfe_C_m[m] * 1.0e-6 : 0.0
                     w_N = Xfe_N_m !== nothing ? Xfe_N_m[m] * 1.0e-6 : 0.0

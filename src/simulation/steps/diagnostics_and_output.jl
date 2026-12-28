@@ -460,7 +460,9 @@ function _rock_shell_sums(
         s.bound[k] += rock * X
         s.solid[k] += V_solid
         s.total[k] += V_total
-        metal_m === nothing || (s.metal[k] += metal_m[m] * V_total)
+        if metal_m !== nothing
+            s.metal[k] += metal_m[m] * (phi_d === nothing ? V_total : V_solid)
+        end
         s.T_max[k] = max(s.T_max[k], T)
         water = V_pore / VH₂Oᶠ
         s.pore[k] += water
@@ -880,6 +882,7 @@ function advance_step_diagnostics!(
             length(state.markers);
             coords=coords,
             w3d_m=state.markers.w3d_m,
+            phi_dry=dry_porosity(state.markers),
             xcenter=state.accumulators.xcenter,
             ycenter=state.accumulators.ycenter,
             rplanet=state.accumulators.rplanet,
@@ -952,6 +955,7 @@ function advance_step_diagnostics!(
                 length(state.markers);
                 coords=coords,
                 w3d_m=state.markers.w3d_m,
+                phi_dry=dry_porosity(state.markers),
                 cfg=cfg.phase_tracking,
                 xcenter=state.accumulators.xcenter,
                 ycenter=state.accumulators.ycenter,

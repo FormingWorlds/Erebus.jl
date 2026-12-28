@@ -1087,7 +1087,7 @@ function restore_checkpoint_markers(data, core::CoreGroup, effective_cfg::Simula
     _push_restored_porosity!(group_pairs, data, effective_cfg, marknum)
     _push_restored_hydrothermal!(group_pairs, data, effective_cfg, marknum)
     _push_restored_water_rock!(group_pairs, data, effective_cfg, marknum)
-    _push_restored_hydration_history!(group_pairs, data, effective_cfg, marknum)
+    _push_restored_hydration_history!(group_pairs, data, effective_cfg, core)
 
     markers = MarkerArrays(core, NamedTuple(group_pairs))
 
@@ -1254,9 +1254,10 @@ $(SIGNATURES)
 
 # Arguments
 - `group_pairs`: vector of `Symbol => Any` group pairs, updated in place
-- `data`: checkpoint dictionary; a file without these arrays starts the history at 0
+- `data`: checkpoint dictionary. Without the history arrays, each rock marker starts
+  its history at its restart temperature.
 - `effective_cfg`: configuration of the restored simulation
-- `marknum`: number of markers
+- `core`: restored marker types and temperatures [K]
 
 # Returns
 - `nothing`
@@ -1269,14 +1270,20 @@ function _push_restored_hydration_history!(
     group_pairs::Vector{Pair{Symbol,Any}},
     data::AbstractDict,
     effective_cfg::SimulationConfig,
-    marknum::Integer,
+    core::CoreGroup,
 )
     effective_cfg.output.track_hydration_temperature || return nothing
+    marknum = length(core.tm)
     names = fieldnames(HydrationHistoryGroup)
     if !any(fn -> haskey(data, string(fn)), names)
-        @warn "Checkpoint lacks the hydration history; it starts at 0 with this restart"
-        zero_arrays = map(_ -> zeros(Float64, marknum), names)
-        push!(group_pairs, :hydration_history => HydrationHistoryGroup(zero_arrays...))
+        @warn "No hydration history in checkpoint. Peaks start at the restart temperatures."
+        length(core.tkm) == marknum ||
+            throw(CheckpointError("Temperature and marker counts differ at restart"))
+        history = HydrationHistoryGroup(map(_ -> zeros(Float64, marknum), names)...)
+        for m in eachindex(core.tm)
+            _start_hydration_history!(history, core, m)
+        end
+        push!(group_pairs, :hydration_history => history)
         return nothing
     end
     arrays = map(names) do fn

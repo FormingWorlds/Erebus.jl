@@ -201,7 +201,9 @@ So water can count as boiling at a low temperature.
 
 A checkpoint keeps the temperature history of the hydration.
 A restart that switches on `track_hydration_temperature` needs `--force-restart-config` and starts the history at the restart, with a warning.
-`T_peak_mean_K`, `T_formed_mean_K` and `formed_cold` then count only the time after it.
+The peak includes the temperature at the start of the run, at accretion for new rock, or at restart for a new history.
+A marker that fills an empty cell inherits the temperature history of the marker it copies.
+When the history starts at a restart, `T_formed_mean_K` and `formed_cold` count only water that forms after the restart.
 With the option on, a checkpoint with only a part of the history arrays raises a `CheckpointError`.
 
 `T_formed_mean_K` and `formed_cold` count the bound water that formed during the run, also the part that dehydration released later.
@@ -226,6 +228,9 @@ Both statements need the same density for the mantle and the crust (the first 2 
 
 `profile.csv` has one row per shell and step, from the centre outward.
 Its columns are `step`, `time_yr`, the outer radius `r_m`, the mean and highest temperature `T_mean_K` and `T_max_K`, the porosity `phi`, the hydrated fraction `X_bound`, the share of the pore water that is `liquid` and the share that is `boiling`, the volume fraction of `metal`, and the melt fraction of the silicate `melt`.
+The metal column gives the volume of metal divided by the volume of the rock markers, including their pores.
+For dry pores, the metal fraction on each marker refers to the solids alone.
+For water-filled pores, it refers to the full marker volume.
 Rock outside the planet radius counts in the last shell.
 The metal columns of `body.csv` leave out metal outside the planet radius.
 In the case `esc_r150` of the [volatile validation](../validation/volatile_transport.md), a body of 150 km radius, no rock is outside the planet radius at the end, so the columns miss nothing there.
