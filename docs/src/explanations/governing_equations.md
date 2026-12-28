@@ -91,13 +91,17 @@ Only where the new porosity would leave the range from `poroelasticity.phimin` t
 The solved Darcy fluxes carry the volume $(\nabla\cdot\mathbf{q}_D) V \Delta t$ out of a grid cell in a time step.
 Here $V$ is the cell volume in $\text{m}^3$ and $\Delta t$ the time step in s.
 The vents take the volume $S_\mathrm{vent} V \Delta t$ from it, with the [vent rate](degassing_and_venting.md#Boundary-Pressure-Drainage,-Ice-Sealing,-and-Cold-Trap-Back-Pressure) $S_\mathrm{vent}$ in $\text{s}^{-1}$.
-The markers around the pressure node of the cell share this loss.
-In a run without vents, each marker gives water in proportion to its pore volume.
-In a run with vents, the rule depends on the ice around the node.
-If all pore water there is liquid, each marker gives water in proportion to its drainable volume.
-This volume is the liquid pore water above the smallest porosity `poroelasticity.phimin`.
-If a marker there holds ice, the loss by the flow follows the pore volume.
-Only the loss by the vents then follows the drainable volume.
+The markers around the centre of the cell, its pressure node, share these losses.
+Each marker counts with a weight that depends on its position.
+The drainable volume of a marker is the smaller of 2 volumes: its liquid pore water, and its pore volume above the smallest porosity `poroelasticity.phimin`.
+With `venting.active = false`, each marker gives water in proportion to its pore volume.
+With `venting.active = true`, the rule depends on the ice around the node:
+
+- Without ice, the code adds the losses by the flow and by the vents.
+  Each marker gives a part of this sum in proportion to its drainable volume.
+- With ice, the loss by the flow follows the pore volume.
+  Only the loss by the vents follows the drainable volume.
+
 [Ice Stays in the Rock](degassing_and_venting.md#Ice-Stays-in-the-Rock) gives the rule for a gain of water and for a loss that exceeds the drainable volume.
 A marker that loses the share $f_m$ of its pore water keeps its rock.
 The share is a number without a unit, and it is negative for a marker that gains water.
@@ -147,11 +151,17 @@ The telemetry file reports the budget; [Output Inspection](../howto/outputs.md#W
     The molar volume of the solid is $V_s = (1 - X_W) V_D^s + X_W V_W^s$ with the molar volumes $V_D^s$ of dry and $V_W^s$ of hydrated silicate.
     Rock with the metal share $x$ also stores its volume of metal, `v_metal_m`, and $V_s$ then includes the metal volume $V_D^s x / (1 - x)$ per mole of silicate.
 
-    `pore_water_loss` gives the pore volume of the markers to the 4 pressure nodes around them with the bilinear weights of the marker interpolation.
-    The lost share of a node is its lost volume divided by this pore volume, and $f_m$ is the sum of the shares of the 4 nodes with the same weights.
+    `pore_water_loss` gives the pore volume and the drainable volume of each marker to the 4 pressure nodes around it.
+    The weights are the bilinear weights of the marker interpolation.
+    It splits the loss of each node $k$ into 2 parts.
+    The part that follows the pore volume, divided by the pore volume at the node, is the share $p_k$, negative for a gain.
+    The part that follows the drainable volume, divided by the drainable volume at the node, is the share $d_k$.
+    With the weights $w_k$ and the drainable volume $V_{\mathrm{drain},m}$ of the marker, the marker loses the share
+
+    $$f_m = \sum_{k=1}^{4} w_k \left(p_k + d_k\,\frac{V_{\mathrm{drain},m}}{V_{p,m}}\right)$$
+
     A node without pore volume has the share 0: its vent takes nothing, and the flow that leaves or enters it counts as flow to air.
     The sum of the losses over the markers therefore equals the sum over the nodes to rounding.
-    The vents of a node take the liquid pore water above `poroelasticity.phimin` first, and then pass on water that flows in during the step.
     The divergence uses the face fluxes and the face weights of the solved continuity row.
 
     A marker that fills a gap takes half of the rock of its nearest marker (`replenish_markers!`).
