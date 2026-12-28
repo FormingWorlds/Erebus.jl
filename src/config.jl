@@ -1196,7 +1196,7 @@ Base.@kwdef struct CoreFormationConfig
     eta_metal::Float64 = 1.0e-2
     k_metal::Float64 = 30.0
     rhocp_metal::Float64 = 4.0e6
-    Xfe_bulk::Float64 = 0.20
+    Xfe_bulk::Float64 = NaN
     phi_pack::Float64 = 0.65
     T_eutectic::Float64 = 1213.0
     dT_metal::Float64 = 50.0
@@ -1309,6 +1309,24 @@ Base.@kwdef struct CoreFormationConfig
             Int(max_subcycles),
         )
     end
+end
+
+"""
+Iron, FeS and FeO of the start rock in wt% of its dry mass, without water and pores.
+
+`NaN` stands for a value that is not given. A rock with metal takes this mix when
+`coreformation.Xfe_bulk` is not given ([`has_rock_mix`](@ref)), and without any value it holds
+12 wt% iron, 8 wt% FeS and 7 wt% FeO.
+
+$(FIELDS)
+"""
+Base.@kwdef struct RockMixConfig
+    "free iron [wt% of the dry rock]"
+    w_metal_iron::Float64 = NaN
+    "FeS [wt% of the dry rock]"
+    w_metal_sulfide::Float64 = NaN
+    "FeO in the silicate [wt% of the dry rock]; not given: 13 wt% less half the free iron"
+    w_silicate_FeO::Float64 = NaN
 end
 
 """
@@ -1434,7 +1452,10 @@ Base.@kwdef struct AccretionConfig
     v_inf::Float64 = 0.0
     cp_rock::Float64 = 1000.0
     phi_accreted::Float64 = 0.35
-    Xfe_bulk_accreted::Float64 = 0.10
+    Xfe_bulk_accreted::Float64 = NaN
+    w_metal_iron_accreted::Float64 = NaN
+    w_metal_sulfide_accreted::Float64 = NaN
+    w_silicate_FeO_accreted::Float64 = NaN
     snowline_coupling::Bool = true
     T_snowline_cond::Float64 = 160.0
     XWsolid_wet::Float64 = 0.40
@@ -1537,6 +1558,7 @@ Base.@kwdef struct SimulationConfig
     retention::RetentionConfig = RetentionConfig()
     escape::EscapeConfig = EscapeConfig()
     coreformation::CoreFormationConfig = CoreFormationConfig()
+    rock_mix::RockMixConfig = RockMixConfig()
     metal_partition::MetalPartitionConfig = MetalPartitionConfig()
     phase_tracking::PhaseTrackingConfig = PhaseTrackingConfig()
     hydrothermal::HydrothermalConfig = HydrothermalConfig()
@@ -2936,10 +2958,10 @@ function validate_config(cfg::SimulationConfig)
                 "phase_tracking requires core formation (percolation_active or settling_active) or metal_partition to be active",
             ),
         )
-        isapprox(cfg.phase_tracking.T_eutectic, cfg.coreformation.T_eutectic; atol=1e-3) ||
+        isapprox(cfg.phase_tracking.T_eutectic, metal_melting_onset(cfg); atol=1e-3) ||
             throw(
                 ArgumentError(
-                    "phase_tracking.T_eutectic ($(cfg.phase_tracking.T_eutectic)) must match coreformation.T_eutectic ($(cfg.coreformation.T_eutectic))",
+                    "phase_tracking.T_eutectic ($(cfg.phase_tracking.T_eutectic)) must match the eutectic temperature of the metal ($(metal_melting_onset(cfg)) K)",
                 ),
             )
         @check_positive_finite cfg.phase_tracking.T_eutectic
@@ -3098,7 +3120,8 @@ function validate_config(cfg::SimulationConfig)
         @check_nonneg_finite cfg.accretion.v_inf
         @check_positive_finite cfg.accretion.cp_rock
         @check_unit_interval cfg.accretion.phi_accreted
-        @check_unit_interval cfg.accretion.Xfe_bulk_accreted
+        isnan(cfg.accretion.Xfe_bulk_accreted) ||
+            @check_unit_interval cfg.accretion.Xfe_bulk_accreted
         @check_positive_finite cfg.accretion.T_snowline_cond
         @check_unit_interval cfg.accretion.XWsolid_wet
         @check_unit_interval cfg.accretion.XWsolid_dry
@@ -3431,7 +3454,7 @@ end
 Validate the metal properties that every rock with metal needs, whether the metal moves or not.
 
 # Arguments
-- `cf`: core formation section of the configuration.
+- `cfg`: simulation configuration.
 
 # Returns
 - `nothing`
@@ -3441,8 +3464,9 @@ Validate the metal properties that every rock with metal needs, whether the meta
   capacity or the melting range of the metal is not positive and finite, or if its heat of fusion,
   its share of sulfur or the law of its liquid density is not valid.
 """
-function _validate_metal_of_rock(cf::CoreFormationConfig)
-    @check_unit_interval cf.Xfe_bulk "coreformation.Xfe_bulk"
+function _validate_metal_of_rock(cfg::SimulationConfig)
+    cf = cfg.coreformation
+    has_rock_mix(cfg) || @check_unit_interval cf.Xfe_bulk "coreformation.Xfe_bulk"
     @check_positive_finite cf.rho_metal "coreformation.rho_metal"
     @check_positive_finite cf.rho_metal_solid "coreformation.rho_metal_solid"
     @check_positive_finite cf.k_metal "coreformation.k_metal"
@@ -3479,7 +3503,8 @@ Validate the `[coreformation]` section and its cross-section preconditions.
 """
 function _validate_coreformation_config(cfg::SimulationConfig)
     cf = cfg.coreformation
-    has_metal(cfg) && _validate_metal_of_rock(cf)
+    has_metal(cfg) && _validate_metal_of_rock(cfg)
+    _validate_rock_mix(cfg)
     if cf.percolation_active || cf.settling_active
         (isfinite(cf.rho_metal) && cf.rho_metal > cfg.materials.rhosolidm[1]) || throw(
             ArgumentError(
@@ -3492,7 +3517,7 @@ function _validate_coreformation_config(cfg::SimulationConfig)
             ),
         )
         @check_positive_finite cf.eta_metal
-        (0.0 <= cf.Xfe_bulk <= cf.phi_pack) || throw(
+        (has_rock_mix(cfg) || 0.0 <= cf.Xfe_bulk <= cf.phi_pack) || throw(
             ArgumentError(
                 "Xfe_bulk must be in [0, phi_pack] ($([0, cf.phi_pack])), got $(cf.Xfe_bulk)",
             ),
@@ -3537,9 +3562,9 @@ function _validate_coreformation_config(cfg::SimulationConfig)
     end
 
     if cf.percolation_active
-        cf.T_eutectic < cfg.melting.T_solidus[1] || throw(
+        metal_melting_onset(cfg) < cfg.melting.T_solidus[1] || throw(
             ArgumentError(
-                "T_eutectic ($(cf.T_eutectic)) must be below silicate solidus ($(cfg.melting.T_solidus[1])) for percolation",
+                "T_eutectic ($(metal_melting_onset(cfg))) must be below silicate solidus ($(cfg.melting.T_solidus[1])) for percolation",
             ),
         )
         @check_positive_finite cf.k_metal_ref
@@ -3686,7 +3711,7 @@ function _validate_porosity_config(cfg::SimulationConfig; validate_cf::Bool=true
     end
     if cfg.coreformation.percolation_active || cfg.coreformation.settling_active
         validate_cf && _validate_coreformation_config(cfg)
-        t_eut = cfg.coreformation.T_eutectic
+        t_eut = metal_melting_onset(cfg)
         p.T_sinter < t_eut || throw(
             ArgumentError(
                 "porosity.model = henke2012 with core formation requires porosity.T_sinter < coreformation.T_eutectic ($t_eut K) so sintering starts before metal melting; got $(p.T_sinter)",
@@ -3701,7 +3726,7 @@ function _validate_porosity_config(cfg::SimulationConfig; validate_cf::Bool=true
     end
     if cfg.thermodynamics.hr_fe
         cf = cfg.coreformation
-        (0.0 <= cf.Xfe_bulk <= 1.0) || throw(
+        (has_rock_mix(cfg) || 0.0 <= cf.Xfe_bulk <= 1.0) || throw(
             ArgumentError(
                 "porosity.model = henke2012 with thermodynamics.hr_fe requires coreformation.Xfe_bulk in [0, 1]; got $(cf.Xfe_bulk)",
             ),
@@ -4041,6 +4066,7 @@ const VALID_SECTIONS = (
     "retention",
     "escape",
     "coreformation",
+    "rock_mix",
     "metal_partition",
     "phase_tracking",
     "hydrothermal",
@@ -4342,6 +4368,11 @@ function load_config(source::AbstractString)::SimulationConfig
     else
         def.coreformation
     end
+    rock_mix = if haskey(parsed, "rock_mix")
+        _dict_to_struct(RockMixConfig, parsed["rock_mix"], def.rock_mix)
+    else
+        def.rock_mix
+    end
     metal_part = if haskey(parsed, "metal_partition")
         _dict_to_struct(MetalPartitionConfig, parsed["metal_partition"], def.metal_partition)
     else
@@ -4423,6 +4454,7 @@ function load_config(source::AbstractString)::SimulationConfig
         retention=ret,
         escape=esc,
         coreformation=coreform,
+        rock_mix=rock_mix,
         metal_partition=metal_part,
         phase_tracking=phase_track,
         hydrothermal=hydrotherm,
@@ -4488,6 +4520,7 @@ function config_to_dict(cfg::SimulationConfig)::Dict{String,Any}
         "retention" => _struct_to_dict(cfg.retention),
         "escape" => _struct_to_dict(cfg.escape),
         "coreformation" => _struct_to_dict(cfg.coreformation),
+        "rock_mix" => _struct_to_dict(cfg.rock_mix),
         "metal_partition" => _struct_to_dict(cfg.metal_partition),
         "phase_tracking" => _struct_to_dict(cfg.phase_tracking),
         "hydrothermal" => _struct_to_dict(cfg.hydrothermal),

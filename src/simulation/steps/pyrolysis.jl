@@ -37,6 +37,7 @@ function update_pyrolysis!(
         Xfem=(metal !== nothing ? metal.Xfem : nothing),
         Xfe_bulk=(metal !== nothing ? metal.Xfe_bulk : nothing),
         rho_metal=cfg.coreformation.rho_metal,
+        Xfe_S_m=mix_sulfur(state.markers, cfg),
         XH2Om=(vols !== nothing ? vols.XH2Om : nothing),
         XCm=(vols !== nothing ? vols.XCm : nothing),
         XNm=(vols !== nothing ? vols.XNm : nothing),

@@ -10,12 +10,14 @@ $(SIGNATURES)
 - `tm`: Marker material index vector [-].
 - `phim`: Marker pore-fluid porosity vector [-].
 - `XWsolidm0`: Marker wet silicate molar fraction vector [-].
-- `hrsolidm`, `hrfluidm`, `hrmetalm`: Phase volumetric radiogenic heating vectors [W/m^3].
+- `hrsolidm`, `hrfluidm`, `hrmetalm`: Phase volumetric radiogenic heating vectors [W/m^3], with
+  `Xfe_S_m` the metal vector per kilogram of iron [W/kg].
 - `Xfe_bulk`: Optional marker bulk metallic iron volume fraction vector [-], or `nothing`.
 - `has_dry`: Whether dry sintered porosity (`porosity.model = :henke2012`) is active (`Bool`).
 - `phi_dry`: Marker dry porosity vector used when `has_dry` is `true` [-].
 - `rhosolidm`: Solid silicate reference density per material type [kg/m^3].
 - `rho_metal`: Metallic iron reference density [kg/m^3].
+- `Xfe_S_m`: Sulfur of the metal of a rock mix ([`mix_sulfur`](@ref)) [ppm], or `nothing`.
 - `reaction_active`: Whether hydrothermal mineral reactions are active (`Bool`).
 
 # Returns
@@ -37,6 +39,7 @@ function _populate_marker_radiogenic_heating!(
     phi_dry=phim,
     rhosolidm::SVector{3,Float64},
     rho_metal::Float64,
+    Xfe_S_m=nothing,
     reaction_active::Bool=false,
 )::Nothing
     @inbounds for m in eachindex(tm)
@@ -52,7 +55,13 @@ function _populate_marker_radiogenic_heating!(
             hr_solid_rock = if Xfe_bulk !== nothing
                 # Water grows the silicate and dilutes its 26Al, and not the 60Fe of the metal
                 share = present_metal_share(Xfe_bulk[m], XWsolidm0[m])
-                (1.0 - share) * (hrsolidm[t_m] * f_D) + share * hrmetalm[t_m]
+                hr_metal = if Xfe_S_m === nothing
+                    hrmetalm[t_m]
+                else
+                    w_S = Xfe_S_m[m] * 1.0e-6
+                    hrmetalm[t_m] * (1.0 - w_S) * metal_phase_density(w_S)
+                end
+                (1.0 - share) * (hrsolidm[t_m] * f_D) + share * hr_metal
             else
                 phi_fe = chondritic_phi_fe(rhosolidm[t_m], rho_metal)
                 ((1.0 - phi_fe) * hrsolidm[t_m] + phi_fe * hrmetalm[t_m]) * f_D
@@ -93,15 +102,7 @@ function radiogenic_heating!(
     tau_al = cfg.thermodynamics.t_half_al / log(2.0)
     tau_fe = cfg.thermodynamics.t_half_fe / log(2.0)
     has_metal = haskey(state.markers.groups, :metal)
-    w_metal_ref = if has_metal
-        metal_volume_to_mass_fraction(
-            cfg.coreformation.Xfe_bulk,
-            cfg.coreformation.rho_metal,
-            cfg.materials.rhosolidm[1],
-        )
-    else
-        X_FE_REF_CHONDRITE
-    end
+    rock, Xfe_S_m = start_rock(cfg), mix_sulfur(state.markers, cfg)
 
     hrsolidm, hrfluidm, hrmetalm = calculate_radioactive_heating(
         cfg.thermodynamics.hr_al,
@@ -116,10 +117,15 @@ function radiogenic_heating!(
         E_fe=cfg.thermodynamics.E_fe,
         f_fe=cfg.thermodynamics.f_fe,
         tau_fe=tau_fe,
-        rho_metal=cfg.coreformation.rho_metal,
+        rho_metal=Xfe_S_m === nothing ? cfg.coreformation.rho_metal : 1.0,
         rhosolidm=cfg.materials.rhosolidm,
         rhofluidm=cfg.materials.rhofluidm,
-        w_metal_ref=w_metal_ref,
+        w_metal_ref=has_metal ? rock.w_metal : X_FE_REF_CHONDRITE,
+        w_iron_silicate=if Xfe_S_m === nothing
+            nothing
+        else
+            rock.w_FeO_silicate * M_Fe / M_FeO
+        end,
     )
 
     core = state.markers.core
@@ -137,6 +143,7 @@ function radiogenic_heating!(
         phi_dry=has_dry ? state.markers.groups.porosity.phi_d : core.phim,
         rhosolidm=cfg.materials.rhosolidm,
         rho_metal=cfg.coreformation.rho_metal,
+        Xfe_S_m=Xfe_S_m,
         reaction_active=cfg.reaction.active,
     )
     return nothing

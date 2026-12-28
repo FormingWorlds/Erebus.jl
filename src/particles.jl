@@ -209,6 +209,9 @@ $(SIGNATURES)
 - `rhosolidm`: Optional material solid density array.
 - `rhosolid`: Silicate density [kg/m^3] (default: 3000.0)
 - `rho_metal`: Metallic iron density [kg/m^3] (default: 7000.0)
+- `w_FeO_silicate`: FeO over the mass of the silicate [-] (default: 0.15)
+- `Xfe_S_m`: Sulfur of a metal of iron and FeS [ppm], which sets the density of the metal and
+  leaves its free iron as Fe(0); `nothing` counts all metal as iron
 
 # Returns
 - Named tuple `(; nFe0_m, nFe2_m, nFe3_m, deltaIW_m, nC_graphite_m, nCO_m, nCO2_m, nCH4_m)`
@@ -223,6 +226,8 @@ function setup_marker_redox_properties(
     rhosolidm::Union{Nothing,AbstractVector{Float64}}=nothing,
     rhosolid::Real=3000.0,
     rho_metal::Real=7000.0,
+    w_FeO_silicate::Real=0.15,
+    Xfe_S_m::Union{Nothing,AbstractVector{Float64}}=nothing,
 )
     if !cfg.active
         return (;
@@ -238,10 +243,6 @@ function setup_marker_redox_properties(
     end
     marknum >= 0 || throw(DomainError(marknum, "marknum must be non-negative"))
 
-    w_FeO_silicate = 0.15
-    M_FeO = 0.071844
-    rho_m = max(Float64(rho_metal), 100.0)
-
     nFe0_m = zeros(Float64, marknum)
     nFe2_m = zeros(Float64, marknum)
     nFe3_m = zeros(Float64, marknum)
@@ -256,8 +257,9 @@ function setup_marker_redox_properties(
     for m in 1:marknum
         rho_s = _marker_silicate_density(m, tm, rhosolidm, rhosolid)
         xfe = initial_xfe_bulk !== nothing ? initial_xfe_bulk[m] : 0.0
+        rho_m, iron = _metal_of_marker(rho_metal, Xfe_S_m, m)
         w_fe = metal_volume_to_mass_fraction(xfe, rho_m, rho_s)
-        n_fe0 = w_fe / M_Fe
+        n_fe0 = w_fe * iron / M_Fe
         w_sil = max(0.0, 1.0 - w_fe)
         n_fe_sil = (w_sil * w_FeO_silicate) / M_FeO
 
@@ -324,6 +326,11 @@ $(SIGNATURES)
 - `rhosolidm`: Optional material solid density array.
 - `rhosolid`: Silicate density [kg/m^3] (default: 3000.0).
 - `rho_metal`: Metallic iron density [kg/m^3] (default: 7000.0).
+- `w_FeO_silicate`: FeO over the mass of the silicate where a marker has none yet [-]
+  (default: 0.15).
+- `Xfe_S_m`: Sulfur of a metal of iron and FeS [ppm], which sets the density of the metal and
+  leaves its free iron as Fe(0); `nothing` counts all metal as iron. Iron that the melt oxidises
+  or reduces keeps the mass of the sulfur.
 
 # Returns
 - `nothing`
@@ -341,6 +348,8 @@ function update_marker_redox!(
     rhosolidm::Union{Nothing,AbstractVector{Float64}}=nothing,
     rhosolid::Real=3000.0,
     rho_metal::Real=7000.0,
+    w_FeO_silicate::Real=0.15,
+    Xfe_S_m::Union{Nothing,AbstractVector{Float64}}=nothing,
 )
     if !cfg.active || redox_props === nothing || redox_props.deltaIW_m === nothing
         return nothing
@@ -359,10 +368,7 @@ function update_marker_redox!(
     (nFe0_m === nothing || nFe2_m === nothing || nFe3_m === nothing) && return nothing
 
     marknum = length(tkm)
-    w_FeO_silicate = 0.15
-    M_FeO = 0.071844
     x_fe_init = clamp(cfg.initial_x_ferric, 0.0, 1.0)
-    rho_m = max(Float64(rho_metal), 100.0)
 
     for m in 1:marknum
         rho_s = _marker_silicate_density(m, tm, rhosolidm, rhosolid)
@@ -382,6 +388,7 @@ function update_marker_redox!(
         else
             nothing
         end
+        rho_m, iron = _metal_of_marker(rho_metal, Xfe_S_m, m)
         w_fe = xfe !== nothing ? metal_volume_to_mass_fraction(xfe, rho_m, rho_s) : nothing
 
         n_fe0 = nFe0_m[m]
@@ -398,7 +405,8 @@ function update_marker_redox!(
 
         # Metal segregation coupling: sync metallic Fe(0) with current metal mass fraction
         if cfg.segregation_redox && w_fe !== nothing
-            n_fe0 = has_pyrolyzed ? min(n_fe0, w_fe / M_Fe) : (w_fe / M_Fe)
+            n_metal = w_fe * iron / M_Fe
+            n_fe0 = has_pyrolyzed ? min(n_fe0, n_metal) : n_metal
         end
 
         # Serpentinization oxidation: hydration irreversibly oxidizes Fe2+ to magnetite (Fe3+)
@@ -435,8 +443,9 @@ function update_marker_redox!(
             n_fe2 = nFe2_m[m]
             n_fe3 = nFe3_m[m]
             if abs(dn_fe0) > 0.0 && Xfe_bulk !== nothing && w_fe !== nothing
-                w_new = clamp(w_fe + dn_fe0 * M_Fe, 0.0, 1.0)
-                Xfe_bulk[m] = metal_mass_to_volume_fraction(w_new, rho_m, rho_s)
+                Xfe_bulk[m] = _metal_share_with_iron!(
+                    Xfe_S_m, m, w_fe, dn_fe0 * M_Fe, rho_metal, rho_s
+                )
             end
         end
 
@@ -1290,6 +1299,8 @@ Under `phi_dry !== nothing`, markers with dry porosity `phi_dry[m] >= PHI_DRY_ME
   `rho_metal_val`, `rho_metal_solid_val`, `L_metal_val`, `k_metal_val`, `rhocp_metal_val`,
   `rhosolidm_val`: Metallic alloy EOS, melting interval [K], densities [kg/m^3], latent heat
   [J/kg], conductivity [W/(m K)], and volumetric heat capacity [J/(m^3 K)].
+- `rock_mix_active`: `true` takes melt share, melt composition and solid density of the metal from
+  its iron and FeS ([`iron_sulfide_melt`](@ref)), with its sulfur in `Xfe_S_m` [ppm].
 
 # Mutates
 - `Xfem[m]`, 0 without core formation and metal partitioning, and the volatile partitioning
@@ -1336,19 +1347,33 @@ function _marker_solid_with_metal!(
     k_metal_val::Real,
     rhocp_metal_val::Real,
     rhosolidm_val,
+    rock_mix_active::Bool,
 )
     Xfem === nothing || (Xfem[m] = 0.0)
     Xfe_bulk === nothing && return silicate
     share = present_metal_share(Xfe_bulk[m], X_m)
     iszero(share) && return silicate
     metal_partition_active = metal_partition_cfg !== nothing && metal_partition_cfg.active
-    F_fe = compute_metal_melt_fraction(
-        T_m; T_eutectic=T_eutectic_val, dT_metal=dT_metal_val
-    )
+    # The interval of 1 melting reaction, or the phase diagram of iron with the FeS of the marker
+    melt = if rock_mix_active
+        iron_sulfide_melt(T_m, Xfe_S_m[m] * 1.0e-6; dT_metal=dT_metal_val)
+    else
+        F = compute_metal_melt_fraction(
+            T_m; T_eutectic=T_eutectic_val, dT_metal=dT_metal_val
+        )
+        melting = T_eutectic_val <= T_m <= T_eutectic_val + dT_metal_val
+        (; F, w_S=sulfur_fraction_val, dF_dT=melting ? 1.0 / dT_metal_val : 0.0)
+    end
+    F_fe = melt.F
     if Xfem !== nothing &&
         (coreformation_active || metal_partition_active) &&
         _metal_mobile_marker(tm_m, phi_dry, m)
-        Xfem[m] = Xfe_bulk[m] * F_fe
+        molten = if rock_mix_active
+            molten_metal_share(Xfe_S_m[m] * 1.0e-6, melt)
+        else
+            F_fe
+        end
+        Xfem[m] = Xfe_bulk[m] * molten
     end
 
     if metal_partition_active &&
@@ -1380,14 +1405,19 @@ function _marker_solid_with_metal!(
             XH2Om,
             XCm,
             XNm,
-            XSm,
+            # The sulfur of a mix is that of its FeS, which gives none to the silicate melt
+            rock_mix_active ? nothing : XSm,
             Xfe_H_m,
             Xfe_C_m,
             Xfe_N_m,
             Xfe_S_m,
             metal_partition_cfg;
             rho_silicate=rhosolidm_val[1],
-            rho_metal=rho_metal_val,
+            rho_metal=if rock_mix_active
+                metal_phase_density(Xfe_S_m[m] * 1.0e-6)
+            else
+                rho_metal_val
+            end,
             equilibration_fraction=metal_partition_cfg.equilibration_rate,
         )
     end
@@ -1395,22 +1425,27 @@ function _marker_solid_with_metal!(
     rho_liq = if metal_density_mode_val !== :constant
         P_val = pm === nothing ? 0.0 : max(0.0, pm[m])
         w_S_eff =
-            if metal_partition_active &&
+            if !rock_mix_active &&
+                metal_partition_active &&
                 metal_partition_cfg.dynamic_sulfur_density &&
                 Xfe_S_m !== nothing
                 clamp(Xfe_S_m[m] * 1.0e-6, 0.0, 0.40)
             else
-                sulfur_fraction_val
+                melt.w_S
             end
         compute_liquid_metal_density(w_S_eff; T=T_m, P=P_val, law=metal_density_mode_val)
     else
         rho_metal_val
     end
-    rho_metal_local = (1.0 - F_fe) * rho_metal_solid_val + F_fe * rho_liq
-    rhocp_eff_metal = rhocp_metal_val
-    if L_metal_val > 0.0 && T_eutectic_val <= T_m <= T_eutectic_val + dT_metal_val
-        rhocp_eff_metal += rho_metal_solid_val * L_metal_val / dT_metal_val
+    rho_metal_solid = rho_metal_solid_val
+    rho_metal_local = if rock_mix_active
+        rho_metal_solid = metal_phase_density(Xfe_S_m[m] * 1.0e-6)
+        v_melt = 1.0 / rho_liq - 1.0 / metal_phase_density(melt.w_S)
+        1.0 / (1.0 / rho_metal_solid + F_fe * v_melt)
+    else
+        (1.0 - F_fe) * rho_metal_solid + F_fe * rho_liq
     end
+    rhocp_eff_metal = rhocp_metal_val + rho_metal_solid * L_metal_val * melt.dF_dT
     return (;
         rho=metal_blended_density(silicate.rho, rho_metal_local, share),
         rhocp=metal_blended_heat_capacity(silicate.rhocp, rhocp_eff_metal, share),
@@ -1758,6 +1793,7 @@ function compute_marker_properties!(
     L_metal_val::Real=2.7e5,
     k_metal_val::Real=30.0,
     rhocp_metal_val::Real=4.0e6,
+    rock_mix_active::Bool=false,
     volatiles_active::Bool=false,
     volatiles_cfg::Union{Nothing,VolatilesConfig}=nothing,
     retention_cfg::Union{Nothing,RetentionConfig}=nothing,
@@ -1948,6 +1984,7 @@ function compute_marker_properties!(
             k_metal_val=k_metal_val,
             rhocp_metal_val=rhocp_metal_val,
             rhosolidm_val=rhosolidm_val,
+            rock_mix_active=rock_mix_active,
         )
         rhototalm[m] = total(solid.rho, rhofluidm0, phim[m])
         rhocptotalm[m] = total(

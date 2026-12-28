@@ -909,6 +909,7 @@ function advance_step_diagnostics!(
             ycenter=state.accumulators.ycenter,
             rplanet=state.accumulators.rplanet,
             rho_metal=cfg.coreformation.rho_metal,
+            rock_mix_active=has_rock_mix(cfg),
             core_radius_fraction=cfg.metal_partition.core_radius_fraction,
             phi_core_threshold=cfg.metal_partition.phi_core_threshold,
         )
@@ -987,6 +988,7 @@ function advance_step_diagnostics!(
                 ycenter=state.accumulators.ycenter,
                 rplanet=state.accumulators.rplanet,
                 rho_metal=cfg.coreformation.rho_metal,
+                rock_mix_active=has_rock_mix(cfg),
             )
         end
         save_state(

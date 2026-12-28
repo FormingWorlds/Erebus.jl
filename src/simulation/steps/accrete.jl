@@ -189,7 +189,7 @@ function accrete!(
             T_accreted=T_acc,
             phi_accreted=cfg.accretion.phi_accreted,
             XWsolid_accreted=XW_acc,
-            Xfe_accreted=cfg.accretion.Xfe_bulk_accreted,
+            Xfe_accreted=accreted_rock(cfg).share,
             current_time=t_eval,
             XH2O_accreted=H2O_acc,
             XC_accreted=cfg.accretion.XC_accreted_ppm,

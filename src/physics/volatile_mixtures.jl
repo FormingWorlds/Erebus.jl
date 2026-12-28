@@ -510,6 +510,7 @@ function speciate_pyrolysis_carbon_redox!(
     rho_s::Real=3000.0,
     rho_metal_val::Real=7000.0,
     phi_pack::Real=0.65,
+    Xfe_S_m::Union{Nothing,AbstractVector{Float64}}=nothing,
 )
     nC_gr_m = hasproperty(redox_props, :nC_graphite_m) ? redox_props.nC_graphite_m : nothing
     nCO_m = hasproperty(redox_props, :nCO_m) ? redox_props.nCO_m : nothing
@@ -658,13 +659,20 @@ function speciate_pyrolysis_carbon_redox!(
         dw_fe0 = dn_fe0_smelted * M_Fe
         phi_pack_val = Float64(phi_pack)
         if Xfe_bulk !== nothing
-            w_cur = metal_volume_to_mass_fraction(Xfe_bulk[m], rho_metal_val, rho_s)
-            w_new = min(1.0, w_cur + dw_fe0)
-            phi_new = metal_mass_to_volume_fraction(w_new, rho_metal_val, rho_s)
+            rho_m, _ = _metal_of_marker(rho_metal_val, Xfe_S_m, m)
+            w_cur = metal_volume_to_mass_fraction(Xfe_bulk[m], rho_m, rho_s)
+            phi_new = _metal_share_with_iron!(
+                Xfe_S_m, m, w_cur, dw_fe0, rho_metal_val, rho_s
+            )
             phi_target = max(Xfe_bulk[m], min(phi_pack_val, phi_new))
             dphi_fe0 = max(0.0, phi_target - Xfe_bulk[m])
             Xfe_bulk[m] = phi_target
-            F_fe_local = compute_metal_melt_fraction(T)
+            F_fe_local = if Xfe_S_m === nothing
+                compute_metal_melt_fraction(T)
+            else
+                w_S = Xfe_S_m[m] * 1.0e-6
+                molten_metal_share(w_S, iron_sulfide_melt(T, w_S))
+            end
             if F_fe_local > 0.0 && Xfem !== nothing
                 Xfem[m] = max(Xfem[m], min(phi_pack_val, Xfem[m] + dphi_fe0 * F_fe_local))
             end
@@ -821,6 +829,7 @@ $(SIGNATURES)
 - `Xfe_bulk`: Optional marker bulk metallic iron volume fraction array.
 - `rho_metal`: Metallic iron density [kg/m^3] (default: 7000.0).
 - `phi_pack`: Maximum metal volume fraction packing limit (default: 0.65).
+- `Xfe_S_m`: Sulfur of the metal of a rock mix ([`mix_sulfur`](@ref)) [ppm], or `nothing`.
 - `XH2Om`: Optional marker silicate water concentration array [wt%].
 - `XCm`: Optional marker silicate carbon concentration array [ppmw].
 - `XNm`: Optional marker silicate nitrogen concentration array [ppmw].
@@ -858,6 +867,7 @@ function update_marker_pyrolysis!(
     Xfe_bulk::Union{Nothing,AbstractVector{Float64}}=nothing,
     rho_metal::Real=7000.0,
     phi_pack::Real=0.65,
+    Xfe_S_m::Union{Nothing,AbstractVector{Float64}}=nothing,
     XH2Om::Union{Nothing,AbstractVector{Float64}}=nothing,
     XCm::Union{Nothing,AbstractVector{Float64}}=nothing,
     XNm::Union{Nothing,AbstractVector{Float64}}=nothing,
@@ -955,6 +965,7 @@ function update_marker_pyrolysis!(
                 rho_s=rho_s,
                 rho_metal_val=rho_metal,
                 phi_pack=phi_pack,
+                Xfe_S_m=Xfe_S_m,
             )
             d_c_gas = spec.d_c_gas
             d_c_gr = spec.d_c_gr

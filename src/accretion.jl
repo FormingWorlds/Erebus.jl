@@ -897,9 +897,17 @@ function _init_accreted_marker!(
         metal = markers.groups.metal
         T_eut = cfg !== nothing ? cfg.coreformation.T_eutectic : 1213.0
         dT_met = cfg !== nothing ? cfg.coreformation.dT_metal : 50.0
-        F_fe = compute_metal_melt_fraction(
-            params.T_accreted; T_eutectic=T_eut, dT_metal=dT_met
-        )
+        mixed = cfg !== nothing && has_rock_mix(cfg)
+        w_S = mixed ? accreted_rock(cfg).w_S : 0.0
+        F_fe = if mixed
+            molten_metal_share(
+                w_S, iron_sulfide_melt(params.T_accreted, w_S; dT_metal=dT_met)
+            )
+        else
+            compute_metal_melt_fraction(
+                params.T_accreted; T_eutectic=T_eut, dT_metal=dT_met
+            )
+        end
         xfem_val = params.Xfe_accreted * F_fe
         @inbounds metal.Xfe_bulk[m] = params.Xfe_accreted
         @inbounds metal.Xfem[m] = xfem_val
@@ -907,7 +915,7 @@ function _init_accreted_marker!(
         @inbounds metal.Xfe_H_m[m] = 0.0
         @inbounds metal.Xfe_C_m[m] = 0.0
         @inbounds metal.Xfe_N_m[m] = 0.0
-        @inbounds metal.Xfe_S_m[m] = 0.0
+        @inbounds metal.Xfe_S_m[m] = 1.0e6 * w_S
     end
 
     if haskey(markers.groups, :volatiles)
@@ -922,8 +930,7 @@ function _init_accreted_marker!(
 
     if haskey(markers.groups, :redox)
         rdx = markers.groups.redox
-        w_FeO_silicate = 0.15
-        M_FeO = 0.071844
+        w_FeO_silicate = cfg !== nothing ? accreted_rock(cfg).w_FeO_silicate : 0.15
         xfe = haskey(markers.groups, :metal) ? markers.groups.metal.Xfe_bulk[m] : 0.0
         rho_s = if cfg !== nothing && markers.tm[m] in 1:length(cfg.materials.rhosolidm)
             cfg.materials.rhosolidm[markers.tm[m]]
@@ -932,9 +939,13 @@ function _init_accreted_marker!(
         else
             3000.0
         end
-        rho_m = cfg !== nothing ? cfg.coreformation.rho_metal : 7000.0
+        rho_m, iron = if cfg !== nothing
+            _metal_of_marker(cfg.coreformation.rho_metal, mix_sulfur(markers, cfg), m)
+        else
+            (7000.0, 1.0)
+        end
         w_fe = metal_volume_to_mass_fraction(xfe, rho_m, rho_s)
-        n_fe0 = w_fe / M_Fe
+        n_fe0 = w_fe * iron / M_Fe
         w_sil = max(0.0, 1.0 - w_fe)
         n_fe_sil = (w_sil * w_FeO_silicate) / M_FeO
         x_ferric = cfg !== nothing ? clamp(cfg.redox.initial_x_ferric, 0.0, 1.0) : 0.05
@@ -1062,7 +1073,7 @@ function advance_accretion_boundary!(
     else
         0.40
     end,
-    Xfe_accreted::Real=cfg !== nothing ? cfg.accretion.Xfe_bulk_accreted : 0.10,
+    Xfe_accreted::Real=cfg !== nothing ? accreted_rock(cfg).share : 0.10,
     XH2O_accreted::Real=if cfg !== nothing
         (
             if (

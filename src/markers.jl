@@ -259,6 +259,23 @@ function has_metal(cfg::SimulationConfig)::Bool
 end
 
 """
+Sulfur of the metal of each marker when the rock is a mix of iron, FeS and silicate.
+
+$(SIGNATURES)
+
+# Arguments
+- `m`: marker arrays
+- `cfg`: simulation configuration
+
+# Returns
+- `Vector{Float64}` [ppm of the metal mass], or `nothing` when the metal of the rock is a share
+  by volume, whose melting and density do not depend on its sulfur
+"""
+function mix_sulfur(m::MarkerArrays, cfg::SimulationConfig)
+    return has_rock_mix(cfg) && haskey(m.groups, :metal) ? m.groups.metal.Xfe_S_m : nothing
+end
+
+"""
 Volume of metal over the volume of metal and dry silicate of each marker.
 
 $(SIGNATURES)
@@ -727,6 +744,7 @@ function init_marker_arrays(
             rhosolidm=cfg.materials.rhosolidm,
             rhosolid=cfg.materials.rhosolidm[1],
             rho_metal=cfg.coreformation.rho_metal,
+            w_FeO_silicate=start_rock(cfg).w_FeO_silicate,
         )
         push!(
             group_pairs,
@@ -819,6 +837,40 @@ function init_marker_arrays(
 end
 
 """
+Give the rock markers the metal, the sulfur and the melt of the start mix.
+
+$(SIGNATURES)
+
+# Arguments
+- `markers`: marker arrays with type and temperature of each marker
+- `cfg`: simulation configuration; without a mix ([`has_rock_mix`](@ref)) nothing changes
+
+# Mutates
+- `Xfe_bulk`, `Xfe_S_m`, `Xfem` and `Xfem0` of the metal group
+
+# Returns
+- `nothing`
+"""
+function _fill_rock_mix!(markers::MarkerArrays, cfg::SimulationConfig)::Nothing
+    has_rock_mix(cfg) || return nothing
+    core, metal = markers.core, markers.groups.metal
+    for material in 1:2
+        rock = start_rock(cfg, material)
+        melt = iron_sulfide_melt(
+            cfg.materials.tkm0[material], rock.w_S; dT_metal=cfg.coreformation.dT_metal
+        )
+        for m in eachindex(core.tm)
+            core.tm[m] == material || continue
+            metal.Xfe_bulk[m] = rock.share
+            metal.Xfe_S_m[m] = 1.0e6 * rock.w_S
+            metal.Xfem[m] = rock.share * molten_metal_share(rock.w_S, melt)
+            metal.Xfem0[m] = metal.Xfem[m]
+        end
+    end
+    return nothing
+end
+
+"""
 Set the iron and the oxygen offset of new rock markers from their metal and type.
 
 $(SIGNATURES)
@@ -848,6 +900,8 @@ function _init_fresh_redox_markers!(markers::MarkerArrays, cfg::SimulationConfig
         rhosolidm=cfg.materials.rhosolidm,
         rhosolid=cfg.materials.rhosolidm[1],
         rho_metal=cfg.coreformation.rho_metal,
+        w_FeO_silicate=start_rock(cfg).w_FeO_silicate,
+        Xfe_S_m=mix_sulfur(markers, cfg),
     )
     redox = markers.groups.redox
     for m in eachindex(core.tm)

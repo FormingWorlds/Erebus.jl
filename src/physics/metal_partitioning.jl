@@ -1224,6 +1224,8 @@ $(SIGNATURES)
 - `ycenter::Real`: Planet center y [m] (default: coords.ycenter or 70000.0)
 - `rplanet::Real`: Planet radius [m] (default: 50000.0)
 - `rho_metal::Real`: Metal density [kg/m^3] (default: 7000.0)
+- `rock_mix_active::Bool`: `true` takes the metal density of each marker from its iron and FeS
+  (default: `false`)
 - `core_radius_fraction::Real`: Optional radial fraction threshold (default: 0.5)
 - `phi_core_threshold::Real`: Metal volume fraction threshold for core membership [0, 1] (default: 0.40)
 - `V_marker::Union{Nothing,Real}`: Explicit marker cross-sectional area [m²]
@@ -1272,6 +1274,7 @@ function compute_core_volatile_budgets(
     V_marker::Union{Nothing,Real}=nothing,
     solid_share_m::Union{Nothing,Vector{Float64}}=nothing,
     rock_share_m::Union{Nothing,Vector{Float64}}=nothing,
+    rock_mix_active::Bool=false,
 )
     marknum >= 0 || throw(ArgumentError("marknum must be non-negative, got $marknum"))
     length(xm) >= marknum || throw(DimensionMismatch("length(xm) must be >= marknum"))
@@ -1309,7 +1312,7 @@ function compute_core_volatile_budgets(
     yc = Float64(ycenter)
     _ = core_radius_fraction
     phi_cut = clamp(Float64(phi_core_threshold), 0.0, 1.0)
-    rho_m = Float64(rho_metal)
+    mix_S_m = rock_mix_active ? Xfe_S_m : nothing
 
     v_area = if V_marker !== nothing
         Float64(V_marker)
@@ -1338,6 +1341,7 @@ function compute_core_volatile_budgets(
                     else
                         marker_out_of_plane_length(xm[m], ym[m], xc, yc)
                     end
+                    rho_m, _ = _metal_of_marker(rho_metal, mix_S_m, m)
                     dM_fe =
                         fe_frac * rho_m * (v_area * w3d) * _solid_share(solid_share_m, m)
                     dH = Xfe_H_m !== nothing ? dM_fe * (Xfe_H_m[m] * 1.0e-6) : 0.0
@@ -1738,6 +1742,7 @@ Keyword Arguments
 - `rplanet`: Planetesimal radius [m].
 - `xcenter, ycenter`: Planet center coordinates [m].
 - `rho_metal`: Metal density [kg/m³].
+- `rock_mix_active`: `true` takes the metal density of each marker from its iron and FeS.
 - `V_marker`: Explicit marker cross-sectional area [m²].
 - `solid_share_m`: Share of the dry solid in the marker volumes ([`dry_solid_shares`](@ref)), or
   `nothing` for whole marker volumes.
@@ -1765,6 +1770,7 @@ function compute_regional_mineral_modes(
     rho_metal::Real=7800.0,
     V_marker=nothing,
     solid_share_m::Union{Nothing,Vector{Float64}}=nothing,
+    rock_mix_active::Bool=false,
 )
     M_total_metal = 0.0
     M_total_troilite = 0.0
@@ -1820,7 +1826,7 @@ function compute_regional_mineral_modes(
     r_p = Float64(rplanet)
     rc_cut = r_p * clamp(cfg.r_core_norm, 0.0, 1.0)
     rm_cut = r_p * clamp(cfg.r_mantle_norm, 0.0, 1.0)
-    rho_m = Float64(rho_metal)
+    mix_S_m = rock_mix_active ? Xfe_S_m : nothing
     xc = Float64(xcenter)
     yc = Float64(ycenter)
 
@@ -1853,6 +1859,7 @@ function compute_regional_mineral_modes(
                     else
                         marker_out_of_plane_length(xm[m], ym[m], xc, yc)
                     end
+                    rho_m, _ = _metal_of_marker(rho_metal, mix_S_m, m)
                     dM_fe =
                         fe_frac * rho_m * (v_area * w3d) * _solid_share(solid_share_m, m)
                     w_S = Xfe_S_m !== nothing ? Xfe_S_m[m] * 1.0e-6 : 0.0

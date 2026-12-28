@@ -1080,6 +1080,7 @@
         "physics/dissipation.jl",
         "physics/escape.jl",
         "physics/hydrothermal.jl",
+        "physics/iron_sulfide.jl",
         "physics/magma_ocean_degassing.jl",
         "physics/materials_metric.jl",
         "physics/melting_convection.jl",

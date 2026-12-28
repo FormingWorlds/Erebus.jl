@@ -71,7 +71,7 @@ function _extract_optional_marker_arrays(
     XSm = volatiles !== nothing ? volatiles.XSm : nothing
     X_graphite_m = volatiles !== nothing ? volatiles.X_graphite_m : nothing
 
-    has_metal_part = metal !== nothing && cfg.metal_partition.active
+    has_metal_part = metal !== nothing && tracks_metal_volatiles(cfg)
     Xfe_H_m = has_metal_part ? metal.Xfe_H_m : nothing
     Xfe_C_m = has_metal_part ? metal.Xfe_C_m : nothing
     Xfe_N_m = has_metal_part ? metal.Xfe_N_m : nothing
@@ -358,7 +358,7 @@ function setup_simulation_markers_and_state(
             rcrust_val=rcrust_val,
             XWsolidm_init_val=cfg.materials.XWsolidm_init,
             phim0_val=cfg.thermodynamics.phim0,
-            Xfe_bulk_val=cfg.coreformation.Xfe_bulk,
+            Xfe_bulk_val=start_rock(cfg).share,
             T_eutectic_val=cfg.coreformation.T_eutectic,
             dT_metal_val=cfg.coreformation.dT_metal,
             tkm0_val=cfg.materials.tkm0,
@@ -382,6 +382,7 @@ function setup_simulation_markers_and_state(
 
         core.XWsolidm .= core.XWsolidm0
         core.phinewm .= core.phim
+        _fill_rock_mix!(markers, cfg)
         _init_fresh_hcnspo_markers!(hcnspo_props, core.tm, marknum, cfg)
         _init_hydrostatic_marker_pressure!(
             core,
@@ -495,7 +496,7 @@ function setup_simulation_workspaces(
         MetalSegregationWorkspace(
             coords.Ny,
             coords.Nx;
-            track_volatiles=cfg.metal_partition.active ||
+            track_volatiles=tracks_metal_volatiles(cfg) ||
                             _sil_volatiles_tracked(cfg) ||
                             cfg.redox.active,
         )
@@ -527,7 +528,7 @@ function setup_simulation_workspaces(
 
     has_hr = cfg.thermodynamics.hr_al || cfg.thermodynamics.hr_fe
     has_metal = coreformation_active_val || cfg.redox.active
-    has_metal_part = cfg.metal_partition.active
+    has_metal_part = tracks_metal_volatiles(cfg)
     magma_on = cfg.magma_transport.active
     vols_step_start_on =
         (coreformation_active_val || magma_on) && _sil_volatiles_tracked(cfg)
@@ -843,6 +844,7 @@ function _init_hydrostatic_marker_pressure!(
     rplanet::Float64;
     Xfe_bulk::Union{Nothing,AbstractVector{Float64}}=nothing,
 )
+    rho_metal = solid_metal_density(cfg)
     p_amb_init = max(Float64(cfg.geometry.psurface), Float64(cfg.disk.p_amb_disk))
     c_grav = cfg.geometry.gravity_mode === :enclosed_mass ? (2.0 / 3.0) : 1.0
     rplanet_sq = rplanet^2
@@ -855,7 +857,7 @@ function _init_hydrostatic_marker_pressure!(
             if Xfe_bulk !== nothing
                 rho_solid = metal_blended_density(
                     rho_solid,
-                    cfg.coreformation.rho_metal_solid,
+                    rho_metal,
                     present_metal_share(Xfe_bulk[m], core.XWsolidm[m]),
                 )
             end
@@ -880,7 +882,8 @@ Hydrostatic pressure of a dry porous body whose porosity follows the cold pressi
 Integrates dP/dr = -ρ(r) g(r) inward from P(R_p) = 0, with ρ = ρ_s (1 - φ_0(P)),
 φ_0 = min(φ_init, φ_H(P), φ_cap) and compact grain density ρ_s equal to
 `materials.rhosolidm[2]` for rock without metal ([`has_metal`](@ref)), or
-`(1 - X_fe) materials.rhosolidm[2] + X_fe coreformation.rho_metal_solid`.
+`(1 - X_fe) materials.rhosolidm[2] + X_fe rho_metal`, with the metal share ``X_{fe}`` of
+[`start_rock`](@ref) and the density of [`solid_metal_density`](@ref).
 The gravity is
 that of the enclosed mass of a sphere (`gravity_mode = :enclosed_mass`) or that of the
 2-D Poisson equation ∇²Φ = (8/3) π G ρ of the Stokes solve (`:poisson2d`), which gives
@@ -912,13 +915,13 @@ function dry_hydrostatic_profile(cfg::SimulationConfig; nr::Int=4001)
     pc = cfg.porosity
     metal_on = has_metal(cfg)
     rho_sil = cfg.materials.rhosolidm[2]
-    xfe = cfg.coreformation.Xfe_bulk
+    xfe = start_rock(cfg, 2).share
     if metal_on
         (0.0 <= xfe <= 1.0) ||
             throw(DomainError(xfe, "Xfe_bulk must be finite and in [0, 1], got $xfe"))
     end
     rho_s = if metal_on && xfe > 0.0
-        metal_blended_density(rho_sil, cfg.coreformation.rho_metal_solid, xfe)
+        metal_blended_density(rho_sil, solid_metal_density(cfg), xfe)
     else
         rho_sil
     end

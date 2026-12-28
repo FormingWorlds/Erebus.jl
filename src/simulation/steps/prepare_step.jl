@@ -202,7 +202,7 @@ function apply_surface_radiation!(
             end,
             phi_fe=if has_metal(cfg)
                 present_metal_share(
-                    cfg.coreformation.Xfe_bulk, cfg.materials.XWsolidm_init[2]
+                    start_rock(cfg, 2).share, cfg.materials.XWsolidm_init[2]
                 )
             else
                 0.0
@@ -243,7 +243,7 @@ function snapshot_step_start_inventories!(
         end
     end
 
-    if cfg.metal_partition.active && haskey(state.markers.groups, :metal)
+    if tracks_metal_volatiles(cfg) && haskey(state.markers.groups, :metal)
         metal = state.markers.groups.metal
         for (src, dst) in (
             (metal.Xfe_H_m, ws.Xfe_H_m_step_start),

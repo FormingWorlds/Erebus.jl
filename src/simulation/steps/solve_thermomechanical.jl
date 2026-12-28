@@ -99,6 +99,7 @@ function _step_thermochemical_reaction!(
             v_metal_m=core.v_metal_m,
             Xfe_bulk=marker_metal_share(state.markers),
             rho_metal=cfg.coreformation.rho_metal_solid,
+            Xfe_S_m=mix_sulfur(state.markers, cfg),
             w3d_m=cfg.geometry.spherical_flow ? core.w3d_m : nothing,
             p2m_workspace=(cfg.solver.p2m_mode === :tiled ? ws.p2m : nothing),
         )

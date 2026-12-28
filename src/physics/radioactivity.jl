@@ -101,6 +101,8 @@ $(SIGNATURES)
     - rhosolidm: density vector of solid silicate phases [kg/m^3]
     - rhofluidm: density vector of pore fluid phases [kg/m^3]
     - rho_metal: density of metallic phase [kg/m^3] (default 5450.0)
+    - w_iron_silicate: iron over the mass of the silicate [-], for the 60Fe of its FeO; `nothing`
+      (default) leaves the silicate the iron of CI rock that is not in the metal
     - w_metal_ref: metal mass fraction of the body at its initial composition (default
       `X_FE_REF_CHONDRITE`, which places all CI iron in the metal)
 
@@ -128,6 +130,7 @@ function calculate_radioactive_heating(
     rhofluidm=rhofluidm,
     rho_metal=5450.0,
     w_metal_ref=X_FE_REF_CHONDRITE,
+    w_iron_silicate=nothing,
 )
     (isfinite(w_metal_ref) && 0.0 <= w_metal_ref <= 1.0) ||
         throw(DomainError(w_metal_ref, "Reference metal mass fraction must be in [0, 1]"))
@@ -151,7 +154,11 @@ function calculate_radioactive_heating(
         Q_fe = Q_radiogenic(f_fe, ratio_fe, E_fe, tau_fe, timesum; dt=dt)
         # f_fe counts 56Fe per kg bulk CI, so one kg of iron holds f_fe / w_ci.
         Q_fe_metal = Q_fe / w_ci
-        Q_silicate += Q_fe_metal * (w_ci - w_metal_ci) / w_silicate_ci
+        Q_silicate += if w_iron_silicate === nothing
+            Q_fe_metal * (w_ci - w_metal_ci) / w_silicate_ci
+        else
+            Q_fe_metal * w_iron_silicate
+        end
         @inbounds hrmetalm = @SVector [Q_fe_metal * rho_metal, Q_fe_metal * rho_metal, 0.0]
     else
         hrmetalm = @SVector zeros(3)

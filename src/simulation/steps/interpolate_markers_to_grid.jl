@@ -63,6 +63,7 @@ $(SIGNATURES)
 - `Xfe_bulk`: Optional marker bulk metal volume fraction vector.
 - `Xfem`: Optional marker molten metal volume fraction vector.
 - `F_extract_m`: Optional marker cumulative extracted melt fraction vector.
+- `Xfe_S_m`: Sulfur of the metal of a rock mix ([`mix_sulfur`](@ref)) [ppm], or `nothing`.
 
 # Returns
 - `Nothing`: Mutates `core.Fm`, `redox_props`, and `Xfe_bulk` in place.
@@ -75,6 +76,7 @@ function _preupdate_marker_redox!(
     Xfe_bulk=nothing,
     Xfem=nothing,
     F_extract_m=nothing,
+    Xfe_S_m=nothing,
 )::Nothing
     if cfg.melting.active
         for m in 1:marknum
@@ -94,6 +96,8 @@ function _preupdate_marker_redox!(
         rhosolidm=cfg.materials.rhosolidm,
         rhosolid=cfg.materials.rhosolidm[1],
         rho_metal=cfg.coreformation.rho_metal,
+        w_FeO_silicate=start_rock(cfg).w_FeO_silicate,
+        Xfe_S_m=Xfe_S_m,
     )
     Xfe_bulk === nothing || trade_silicate_for_metal!(core, Xfe_bulk)
     return nothing
@@ -313,6 +317,7 @@ function interpolate_markers_to_grid!(
             Xfe_bulk=Xfe_bulk,
             Xfem=Xfem,
             F_extract_m=F_extract_m,
+            Xfe_S_m=mix_sulfur(markers, cfg),
         )
     end
 
@@ -328,6 +333,7 @@ function interpolate_markers_to_grid!(
     fluid_viscosity_eta0_val = cfg.thermodynamics.fluid_viscosity_eta0
     coreformation_active_val =
         cfg.coreformation.percolation_active || cfg.coreformation.settling_active
+    rock_mix_active = has_rock_mix(cfg)
 
     phi_dry = dry_porosity(markers)
     use_threading =
@@ -467,6 +473,7 @@ function interpolate_markers_to_grid!(
                     L_metal_val=cfg.coreformation.L_metal,
                     k_metal_val=cfg.coreformation.k_metal,
                     rhocp_metal_val=cfg.coreformation.rhocp_metal,
+                    rock_mix_active=rock_mix_active,
                     volatiles_active=cfg.volatiles.active,
                     magma_degassing_active=cfg.magma_degassing.active,
                     etamin=cfg.solver.etamin,
@@ -703,6 +710,7 @@ function interpolate_markers_to_grid!(
                 L_metal_val=cfg.coreformation.L_metal,
                 k_metal_val=cfg.coreformation.k_metal,
                 rhocp_metal_val=cfg.coreformation.rhocp_metal,
+                rock_mix_active=rock_mix_active,
                 volatiles_active=cfg.volatiles.active,
                 magma_degassing_active=cfg.magma_degassing.active,
                 etamin=cfg.solver.etamin,
@@ -1634,6 +1642,7 @@ function _scatter_tiled_p2m_tile!(
     fluid_viscosity_eta0_val = cfg.thermodynamics.fluid_viscosity_eta0
     coreformation_active_val =
         cfg.coreformation.percolation_active || cfg.coreformation.settling_active
+    rock_mix_active = has_rock_mix(cfg)
 
     for idx in lo:hi
         m = @inbounds ws.tile_markers[idx]
@@ -1701,6 +1710,7 @@ function _scatter_tiled_p2m_tile!(
             L_metal_val=cfg.coreformation.L_metal,
             k_metal_val=cfg.coreformation.k_metal,
             rhocp_metal_val=cfg.coreformation.rhocp_metal,
+            rock_mix_active=rock_mix_active,
             volatiles_active=cfg.volatiles.active,
             magma_degassing_active=cfg.magma_degassing.active,
             etamin=cfg.solver.etamin,

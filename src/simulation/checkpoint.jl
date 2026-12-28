@@ -1007,6 +1007,36 @@ function save_state(
 end
 
 """
+Refuse metal without sulfur in a run whose metal is a mix of iron and FeS.
+
+$(SIGNATURES)
+
+# Arguments
+- `metal`: metal arrays of the checkpoint
+- `tm`: marker material types
+- `cfg`: simulation configuration of the restart
+
+# Returns
+- `nothing`
+
+# Throws
+- `CheckpointError`: if `cfg` starts from iron with FeS and no rock marker with metal holds sulfur
+"""
+function _check_sulfur_of_mix(
+    metal::MetalGroup, tm::AbstractVector{<:Integer}, cfg::SimulationConfig
+)::Nothing
+    (has_rock_mix(cfg) && start_rock(cfg).w_S > 0.0) || return nothing
+    with_metal = filter(m -> tm[m] < 3 && metal.Xfe_bulk[m] > 0.0, eachindex(tm))
+    (isempty(with_metal) || any(m -> metal.Xfe_S_m[m] > 0.0, with_metal)) || throw(
+        CheckpointError(
+            "Checkpoint holds metal without sulfur, but the metal of rock_mix is iron with FeS; " *
+            "set coreformation.Xfe_bulk to continue a run with a metal share by volume",
+        ),
+    )
+    return nothing
+end
+
+"""
     restore_checkpoint_markers(data, core::CoreGroup, effective_cfg::SimulationConfig)
 
 Restore optional marker groups from checkpoint data and validate array lengths.
@@ -1021,8 +1051,8 @@ Restore optional marker groups from checkpoint data and validate array lengths.
 
 # Raises
 - `CheckpointError`: If any marker vector length does not match `marknum`, if the markers hold
-  metal but no share of it (`Xfe_bulk`), or if `porosity.model = :henke2012` and an array of
-  `PorosityGroup` is missing.
+  metal but no share of it (`Xfe_bulk`), if a mix of iron and FeS has no sulfur, or if
+  `porosity.model = :henke2012` and an array of `PorosityGroup` is missing.
 """
 function restore_checkpoint_markers(data, core::CoreGroup, effective_cfg::SimulationConfig)
     group_pairs = Pair{Symbol,Any}[]
@@ -1041,6 +1071,7 @@ function restore_checkpoint_markers(data, core::CoreGroup, effective_cfg::Simula
         effective_cfg.thermodynamics.hr_fe ||
         haskey(data, "Xfem")
         metal_vals = Any[]
+        rocks = map(material -> start_rock(effective_cfg, material), (1, 2))
         for k in fieldnames(MetalGroup)
             sk = string(k)
             v = get(data, sk, nothing)
@@ -1052,18 +1083,16 @@ function restore_checkpoint_markers(data, core::CoreGroup, effective_cfg::Simula
                         "Checkpoint holds the metal volume of its markers but not their metal share 'Xfe_bulk'",
                     ),
                 )
-                bulk_init = zeros(Float64, marknum)
-                for m in 1:marknum
-                    if core.tm[m] < 3
-                        bulk_init[m] = effective_cfg.coreformation.Xfe_bulk
-                    end
-                end
-                push!(metal_vals, bulk_init)
+                push!(metal_vals, [t < 3 ? rocks[t].share : 0.0 for t in core.tm])
+            elseif k === :Xfe_S_m && !haskey(data, "Xfe_bulk")
+                push!(metal_vals, [t < 3 ? 1.0e6 * rocks[t].w_S : 0.0 for t in core.tm])
             else
                 push!(metal_vals, zeros(Float64, marknum))
             end
         end
-        push!(group_pairs, :metal => MetalGroup(metal_vals...))
+        metal = MetalGroup(metal_vals...)
+        _check_sulfur_of_mix(metal, core.tm, effective_cfg)
+        push!(group_pairs, :metal => metal)
     end
 
     if effective_cfg.volatiles.active ||

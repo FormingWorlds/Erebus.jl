@@ -67,6 +67,8 @@ mutable struct MetalSegregationWorkspace
     W_full_cell::Matrix{Float64}
     M_sil_XW_cell::Matrix{Float64}
     m_sil_XW::Matrix{Float64}
+    S_solid_cell::Matrix{Float64}
+    m_melt::Matrix{Float64}
 
     function MetalSegregationWorkspace(Ny::Integer, Nx::Integer; track_volatiles::Bool=true)
         Ny_val, Nx_val = Int(Ny), Int(Nx)
@@ -138,6 +140,8 @@ mutable struct MetalSegregationWorkspace
             zc(),
             zc(),
             zc(),
+            zv(),
+            zv(),
         )
     end
 end
@@ -643,7 +647,7 @@ function reset_workspaces_for_grid!(
         ws.metal_segregation = MetalSegregationWorkspace(
             coords.Ny,
             coords.Nx;
-            track_volatiles=cfg.metal_partition.active ||
+            track_volatiles=tracks_metal_volatiles(cfg) ||
                             _sil_volatiles_tracked(cfg) ||
                             cfg.redox.active,
         )

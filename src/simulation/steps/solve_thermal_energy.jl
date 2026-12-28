@@ -45,7 +45,7 @@ function _restore_segregation_step_start!(
         metal = state.markers.groups.metal
         _sync_step_start_vec!(metal.Xfe_bulk, ws.Xfe_bulk_step_start)
         _sync_step_start_vec!(metal.Xfem, ws.Xfem_step_start)
-        if cfg.metal_partition.active
+        if tracks_metal_volatiles(cfg)
             _sync_step_start_vec!(metal.Xfe_H_m, ws.Xfe_H_m_step_start)
             _sync_step_start_vec!(metal.Xfe_C_m, ws.Xfe_C_m_step_start)
             _sync_step_start_vec!(metal.Xfe_N_m, ws.Xfe_N_m_step_start)
@@ -906,6 +906,7 @@ function solve_thermal_energy!(
             T_solidus_silicate=cfg.melting.T_solidus[1],
             T_liquidus_silicate=cfg.melting.T_liquidus[1],
             cfg_partition=cfg.metal_partition,
+            rock_mix_active=has_rock_mix(cfg),
             Xfe_H_m=metal.Xfe_H_m,
             Xfe_C_m=metal.Xfe_C_m,
             Xfe_N_m=metal.Xfe_N_m,

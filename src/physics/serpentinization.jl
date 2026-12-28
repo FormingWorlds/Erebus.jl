@@ -766,7 +766,7 @@ $(SIGNATURES)
                 phi_min=ctx.phi_min,
                 phi_max=ctx.phi_max,
                 a_metal=metal_molar_volume(x_metal),
-                rho_metal=ctx.rho_metal,
+                rho_metal=first(_metal_of_marker(ctx.rho_metal, ctx.Xfe_S_m, m)),
             )
         end
     end
@@ -878,6 +878,8 @@ $(SIGNATURES)
 - `v_metal_m`: Optional volume of metal of the markers [m^3, or m^2], needed with `n_rock_m` and metal.
 - `Xfe_bulk`: Optional metal share of the dry solid of the markers [-]; the metal does not react.
 - `rho_metal`: Density of the solid metal [kg/m^3].
+- `Xfe_S_m`: Sulfur of the metal of a rock mix ([`mix_sulfur`](@ref)) [ppm], which then sets the
+  density of the metal, or `nothing`.
 - `w3d_m`: Optional ring lengths of the markers [m] with spherical flow, or `nothing` for a depth of 1 m.
 - `p2m_workspace`: Optional `P2MTiledWorkspace` for 4-color tiled scatter, or `nothing`.
 
@@ -925,6 +927,7 @@ function perform_thermochemical_reaction!(
     v_metal_m=nothing,
     Xfe_bulk=nothing,
     rho_metal::Real=5700.0,
+    Xfe_S_m::Union{Nothing,AbstractVector{Float64}}=nothing,
     w3d_m=nothing,
     p2m_workspace=nothing,
 )
@@ -1009,6 +1012,7 @@ function perform_thermochemical_reaction!(
         v_metal_m,
         Xfe_bulk,
         rho_metal=Float64(rho_metal),
+        Xfe_S_m,
         w3d_m,
         area=marker_area(coords),
     )

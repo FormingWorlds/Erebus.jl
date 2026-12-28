@@ -510,6 +510,7 @@ function _precompute_metal_cell_coefficients!(
     track_volatiles::Bool,
     cfg_partition::Union{Nothing,MetalPartitionConfig},
     cfg_core::CoreFormationConfig,
+    rock_mix_active::Bool=false,
 )
     eta_min_susp = min(0.01, eta_melt_silicate)
     @inbounds for j in 1:Nx_val, i in 1:Ny_val
@@ -549,7 +550,11 @@ function _precompute_metal_cell_coefficients!(
 
         rho_metal_eff = if cfg_core.metal_density_mode !== :constant
             w_S_val =
-                if track_volatiles &&
+                if rock_mix_active
+                    # The melt that moves holds more sulfur than the metal of the rock
+                    molten_w > 0.0 ? sulfur_of_sulfide_volume(M_fe_S_cell[i, j] / molten_w) :
+                    W_S_EUTECTIC
+                elseif track_volatiles &&
                     cfg_partition.dynamic_sulfur_density &&
                     M_fe_cell[i, j] > 0.0
                     clamp((M_fe_S_cell[i, j] / M_fe_cell[i, j]) * 1.0e-6, 0.0, 0.40)
@@ -1017,6 +1022,7 @@ function _step_metal_fluxes_and_enthalpy!(
     sensible_heat_exchange::Bool,
     track_volatiles::Bool,
     track_sil_volatiles::Bool=false,
+    m_melt::Union{Nothing,Matrix{Float64}}=nothing,
 )::Float64
     @inbounds for j in 1:Nx_val, i in 1:Ny_val
         outflow_tot[i, j] *= dt_sub_cur
@@ -1074,8 +1080,16 @@ function _step_metal_fluxes_and_enthalpy!(
         _advect_metal_volatile_species!(
             m_fe_N, flux_N_x, flux_N_y, m_fe, flux_x, flux_y, Nx_val, Ny_val
         )
+        m_melt === nothing || (@. m_melt = m_fe - m_solid_cell)
         _advect_metal_volatile_species!(
-            m_fe_S, flux_S_x, flux_S_y, m_fe, flux_x, flux_y, Nx_val, Ny_val
+            m_fe_S,
+            flux_S_x,
+            flux_S_y,
+            m_melt === nothing ? m_fe : m_melt,
+            flux_x,
+            flux_y,
+            Nx_val,
+            Ny_val,
         )
     end
 
@@ -1252,6 +1266,182 @@ function _deposit_metal_sensible_heat!(
 end
 
 """
+Sulfur that counts per volume of metal, and the metal density that weights its H, C and N.
+
+$(SIGNATURES)
+
+# Arguments
+- `S_ppm`: sulfur of the metal [ppm of its mass]
+- `rock_mix_active`: whether the metal is a mix of iron and FeS, whose volumes the flow keeps
+
+# Returns
+- `Tuple{Float64,Float64}`: volume of FeS over the volume of the metal [-] and its density
+  [kg/m^3]; without a mix `S_ppm` and 1, for metal of 1 density
+"""
+@inline function _sulfur_and_density(S_ppm::Float64, rock_mix_active::Bool)
+    rock_mix_active || return S_ppm, 1.0
+    w_S = S_ppm * 1.0e-6
+    return sulfide_volume_share(w_S), metal_phase_density(w_S)
+end
+
+"""
+Sulfur of metal [ppm] from what [`_sulfur_and_density`](@ref) counts per volume of metal.
+"""
+@inline function _sulfur_ppm(sulfur::Float64, rock_mix_active::Bool)::Float64
+    return rock_mix_active ? 1.0e6 * sulfur_of_sulfide_volume(sulfur) : max(0.0, sulfur)
+end
+
+"""
+Add the FeS of a marker to its cell, that of the melt apart from that of the solid metal.
+
+$(SIGNATURES)
+
+The flow moves the melt with the sulfur that the melt holds, and the solid metal stays.
+
+# Arguments
+- `S_melt_cell`, `S_solid_cell`: volume of FeS in the melt and in the solid metal of each cell
+- `i`, `j`: cell of the marker
+- `sulfide`: volume of FeS in the marker
+- `molten_metal`: volume of the molten iron and FeS in the marker
+- `T`: temperature [K]
+- `w_S`: sulfur over the mass of the metal [-]
+
+# Mutates
+- `S_melt_cell[i, j]`, `S_solid_cell[i, j]`
+
+# Returns
+- `nothing`
+"""
+@inline function _add_marker_sulfide!(
+    S_melt_cell::Matrix{Float64},
+    S_solid_cell::Matrix{Float64},
+    i::Int,
+    j::Int,
+    sulfide::Float64,
+    molten_metal::Float64,
+    T::Float64,
+    w_S::Float64,
+)::Nothing
+    in_melt = molten_metal * sulfide_volume_share(iron_sulfide_melt(T, w_S).w_S)
+    molten = min(in_melt, sulfide)
+    S_melt_cell[i, j] += molten
+    S_solid_cell[i, j] += sulfide - molten
+    return nothing
+end
+
+"""
+Set the molten volume of the metal of each marker from its temperature and its sulfur.
+
+$(SIGNATURES)
+
+# Arguments
+- `Xfem`: molten metal over the volume of metal and dry silicate [-]
+- `Xfe_bulk`: metal over the volume of metal and dry silicate [-]
+- `Xfe_S_m`: sulfur of the metal [ppm of its mass]
+- `tkm`: marker temperatures [K]
+- `tm`: marker material types
+- `phi_dry`: porosity of the dry rock, or `nothing`; metal in loose rock does not flow
+- `dT_metal`: interval in which 1 melting reaction takes place [K]
+
+# Mutates
+- `Xfem`, 0 where the metal cannot flow
+
+# Returns
+- `nothing`
+"""
+function _melt_metal_mix!(
+    Xfem::AbstractVector{Float64},
+    Xfe_bulk::AbstractVector{Float64},
+    Xfe_S_m::AbstractVector{Float64},
+    tkm::AbstractVector{Float64},
+    tm::AbstractVector{<:Integer},
+    phi_dry::Union{Nothing,AbstractVector{<:Real}},
+    dT_metal::Float64,
+)::Nothing
+    Threads.@threads for m in eachindex(Xfem)
+        Xfem[m] = if _metal_mobile_marker(tm[m], phi_dry, m)
+            w_S = Xfe_S_m[m] * 1.0e-6
+            Xfe_bulk[m] * molten_metal_share(w_S, iron_sulfide_melt(tkm[m], w_S; dT_metal))
+        else
+            0.0
+        end
+    end
+    return nothing
+end
+
+"""
+Cells whose metal and its H, C, N and S are the same before and after the flow.
+"""
+function _still_metal_cells(before::Tuple, after::Tuple)::BitMatrix
+    return mapreduce((a, b) -> a .== b, (x, y) -> x .& y, before, after)
+end
+
+"""
+Give the metal of the body back the volume of FeS that it had before the flow.
+
+$(SIGNATURES)
+
+The cells keep the FeS to round-off. A larger difference is a fault of the transport.
+
+# Arguments
+- `Xfe_S_m`: sulfur of the metal of each marker [ppm of its mass]
+- `Xfe_bulk`: metal over the volume of metal and dry silicate after the flow [-]
+- `xm`, `ym`: marker positions [m]
+- `tm`: marker material types
+- `marknum`: number of markers
+- `sulfide`: volume of FeS before the flow, summed with the weights of the markers
+
+# Mutates
+- `Xfe_S_m`
+
+# Returns
+- `nothing`
+
+# Throws
+- `ErrorException`: if the FeS of the body differs by more than 1e-10 of its amount
+"""
+function _conserve_sulfide!(
+    Xfe_S_m::AbstractVector{Float64},
+    Xfe_bulk::AbstractVector{Float64},
+    xm::AbstractVector{Float64},
+    ym::AbstractVector{Float64},
+    tm::AbstractVector{<:Integer},
+    marknum::Int,
+    sulfide::Float64;
+    xcenter::Float64,
+    ycenter::Float64,
+    rplanet::Float64,
+    dr_min::Float64,
+    spherical_metric::Bool,
+    w3d_m::Union{Nothing,AbstractVector{<:Real}},
+    phi_dry::Union{Nothing,AbstractVector{<:Real}},
+)::Nothing
+    function volume_of_sulfide()
+        total = 0.0
+        @inbounds for m in 1:marknum
+            _metal_mobile_marker(tm[m], phi_dry, m) || continue
+            r = distance(xm[m], ym[m], xcenter, ycenter)
+            r <= rplanet || continue
+            w_m = _marker_segregation_weight(m, r, dr_min, spherical_metric, w3d_m)
+            total += Xfe_bulk[m] * w_m * sulfide_volume_share(Xfe_S_m[m] * 1.0e-6)
+        end
+        return total
+    end
+    moved = volume_of_sulfide()
+    abs(moved - sulfide) <= 1.0e-10 * sulfide || error(
+        "The metal flow changed the FeS of the body by $(moved / sulfide - 1.0) of its volume",
+    )
+    (iszero(sulfide) || moved == sulfide) && return nothing
+    @inbounds for m in 1:marknum
+        _metal_mobile_marker(tm[m], phi_dry, m) || continue
+        distance(xm[m], ym[m], xcenter, ycenter) <= rplanet || continue
+        share = sulfide_volume_share(Xfe_S_m[m] * 1.0e-6)
+        Xfe_S_m[m] = _sulfur_ppm(share * (sulfide / moved), true)
+    end
+    return nothing
+end
+
+"""
 Redistribute updated cell metal and volatile inventories back to markers while preserving solid metal.
 
 $(SIGNATURES)
@@ -1289,10 +1479,12 @@ function _redistribute_metal_markers!(
     spherical_metric::Bool,
     w3d_m::Union{Nothing,AbstractVector{<:Real}},
     phi_dry::Union{Nothing,AbstractVector{<:Real}}=nothing,
+    still_cells::Union{Nothing,AbstractMatrix{Bool}}=nothing,
 )::Float64
     phi_dry === nothing ||
         length(phi_dry) >= marknum ||
         throw(DimensionMismatch("length(phi_dry) must be >= marknum ($marknum)"))
+    rock_mix_active = still_cells !== nothing
     initial_sum = 0.0
     initial_sum_H = 0.0
     initial_sum_C = 0.0
@@ -1306,10 +1498,11 @@ function _redistribute_metal_markers!(
                 fe_b = Xfe_bulk[m] * w_m
                 initial_sum += fe_b
                 if track_volatiles
-                    initial_sum_H += fe_b * Xfe_H_m[m]
-                    initial_sum_C += fe_b * Xfe_C_m[m]
-                    initial_sum_N += fe_b * Xfe_N_m[m]
-                    initial_sum_S += fe_b * Xfe_S_m[m]
+                    sulfur, rho = _sulfur_and_density(Xfe_S_m[m], rock_mix_active)
+                    initial_sum_H += fe_b * rho * Xfe_H_m[m]
+                    initial_sum_C += fe_b * rho * Xfe_C_m[m]
+                    initial_sum_N += fe_b * rho * Xfe_N_m[m]
+                    initial_sum_S += fe_b * sulfur
                 end
             end
         end
@@ -1349,13 +1542,16 @@ function _redistribute_metal_markers!(
                         Xfe_bulk[m] = clamp(Xfe_bulk[m], 0.0, cfg_core.phi_pack)
                     end
 
-                    if track_volatiles
+                    if track_volatiles && !(rock_mix_active && still_cells[i_c, j_c])
                         X_new = Xfe_bulk[m]
                         if X_new > 0.0 && m_target > 0.0
-                            Xfe_H_m[m] = max(0.0, m_fe_H[i_c, j_c] / m_target)
-                            Xfe_C_m[m] = max(0.0, m_fe_C[i_c, j_c] / m_target)
-                            Xfe_N_m[m] = max(0.0, m_fe_N[i_c, j_c] / m_target)
-                            Xfe_S_m[m] = max(0.0, m_fe_S[i_c, j_c] / m_target)
+                            Xfe_S_m[m] = _sulfur_ppm(
+                                m_fe_S[i_c, j_c] / m_target, rock_mix_active
+                            )
+                            _, rho = _sulfur_and_density(Xfe_S_m[m], rock_mix_active)
+                            Xfe_H_m[m] = max(0.0, m_fe_H[i_c, j_c] / m_target) / rho
+                            Xfe_C_m[m] = max(0.0, m_fe_C[i_c, j_c] / m_target) / rho
+                            Xfe_N_m[m] = max(0.0, m_fe_N[i_c, j_c] / m_target) / rho
                         else
                             Xfe_H_m[m] = 0.0
                             Xfe_C_m[m] = 0.0
@@ -1400,6 +1596,23 @@ function _redistribute_metal_markers!(
         phi_dry=phi_dry,
     )
 
+    rock_mix_active && _conserve_sulfide!(
+        Xfe_S_m,
+        Xfe_bulk,
+        xm,
+        ym,
+        tm,
+        marknum,
+        initial_sum_S;
+        xcenter=xcenter,
+        ycenter=ycenter,
+        rplanet=rplanet,
+        dr_min=dr_min,
+        spherical_metric=spherical_metric,
+        w3d_m=w3d_m,
+        phi_dry=phi_dry,
+    )
+
     if track_volatiles
         cur_sum_H = 0.0
         cur_sum_C = 0.0
@@ -1413,10 +1626,11 @@ function _redistribute_metal_markers!(
                         m, rmark, dr_min, spherical_metric, w3d_m
                     )
                     fe_b = Xfe_bulk[m] * w_m
-                    cur_sum_H += fe_b * Xfe_H_m[m]
-                    cur_sum_C += fe_b * Xfe_C_m[m]
-                    cur_sum_N += fe_b * Xfe_N_m[m]
-                    cur_sum_S += fe_b * Xfe_S_m[m]
+                    sulfur, rho = _sulfur_and_density(Xfe_S_m[m], rock_mix_active)
+                    cur_sum_H += fe_b * rho * Xfe_H_m[m]
+                    cur_sum_C += fe_b * rho * Xfe_C_m[m]
+                    cur_sum_N += fe_b * rho * Xfe_N_m[m]
+                    cur_sum_S += fe_b * sulfur
                 end
             end
         end
@@ -1426,8 +1640,11 @@ function _redistribute_metal_markers!(
             (initial_sum_C > 0.0 && cur_sum_C > 0.0) ? (initial_sum_C / cur_sum_C) : 1.0
         scale_N =
             (initial_sum_N > 0.0 && cur_sum_N > 0.0) ? (initial_sum_N / cur_sum_N) : 1.0
-        scale_S =
-            (initial_sum_S > 0.0 && cur_sum_S > 0.0) ? (initial_sum_S / cur_sum_S) : 1.0
+        scale_S = if !rock_mix_active && initial_sum_S > 0.0 && cur_sum_S > 0.0
+            initial_sum_S / cur_sum_S
+        else
+            1.0
+        end
 
         if scale_H != 1.0 || scale_C != 1.0 || scale_N != 1.0 || scale_S != 1.0
             Threads.@threads for m in 1:marknum
@@ -1868,6 +2085,7 @@ function apply_metal_segregation!(
     X_graphite_m::Union{Nothing,AbstractVector{Float64}}=nothing,
     nC_graphite_m::Union{Nothing,AbstractVector{Float64}}=nothing,
     cfg_partition::Union{Nothing,MetalPartitionConfig}=nothing,
+    rock_mix_active::Bool=false,
     sensible_heat_exchange::Bool=true,
     dissipation_heating::Bool=cfg_core.segregation_heating,
     spherical_metric::Bool=true,
@@ -1885,13 +2103,15 @@ function apply_metal_segregation!(
     end
 
     track_volatiles = (
-        cfg_partition !== nothing &&
-        cfg_partition.active &&
+        (rock_mix_active || (cfg_partition !== nothing && cfg_partition.active)) &&
         Xfe_H_m !== nothing &&
         Xfe_C_m !== nothing &&
         Xfe_N_m !== nothing &&
         Xfe_S_m !== nothing
     )
+    rock_mix_active &&
+        !track_volatiles &&
+        throw(ArgumentError("A mix of iron and FeS needs H, C, N and S of the metal"))
     track_sil_volatiles = (
         XH2Om !== nothing ||
         XCm !== nothing ||
@@ -1992,6 +2212,12 @@ function apply_metal_segregation!(
         zeros(Float64, 0, 0)
     end
 
+    S_solid_cell = if rock_mix_active
+        has_ws ? fill!(workspace.S_solid_cell, 0.0) : zeros(Float64, Ny_val, Nx_val)
+    else
+        nothing
+    end
+
     alloc_sil_cell(ws_mat, active::Bool) =
         if active
             (has_ws ? fill!(ws_mat, 0.0) : zeros(Float64, Ny_val, Nx_val))
@@ -2040,6 +2266,8 @@ function apply_metal_segregation!(
         end
     end
 
+    rock_mix_active &&
+        _melt_metal_mix!(Xfem, Xfe_bulk, Xfe_S_m, tkm, tm, phi_dry, cfg_core.dT_metal)
     @inbounds for m in 1:marknum
         if _metal_mobile_marker(tm[m], phi_dry, m)
             rmark = distance(xm[m], ym[m], xcenter, ycenter)
@@ -2079,10 +2307,24 @@ function apply_metal_segregation!(
                 cap_cell[i_c, j_c] += max(cfg_core.phi_pack - fe_m, 0.0) * w_m
 
                 if track_volatiles
-                    M_fe_H_cell[i_c, j_c] += fe_m * w_m * Xfe_H_m[m]
-                    M_fe_C_cell[i_c, j_c] += fe_m * w_m * Xfe_C_m[m]
-                    M_fe_N_cell[i_c, j_c] += fe_m * w_m * Xfe_N_m[m]
-                    M_fe_S_cell[i_c, j_c] += fe_m * w_m * Xfe_S_m[m]
+                    sulfur, rho = _sulfur_and_density(Xfe_S_m[m], rock_mix_active)
+                    M_fe_H_cell[i_c, j_c] += fe_m * w_m * rho * Xfe_H_m[m]
+                    M_fe_C_cell[i_c, j_c] += fe_m * w_m * rho * Xfe_C_m[m]
+                    M_fe_N_cell[i_c, j_c] += fe_m * w_m * rho * Xfe_N_m[m]
+                    if rock_mix_active
+                        _add_marker_sulfide!(
+                            M_fe_S_cell,
+                            S_solid_cell,
+                            i_c,
+                            j_c,
+                            fe_m * w_m * sulfur,
+                            xfem_eff * w_m,
+                            tkm[m],
+                            Xfe_S_m[m] * 1.0e-6,
+                        )
+                    else
+                        M_fe_S_cell[i_c, j_c] += fe_m * w_m * sulfur
+                    end
                 end
                 if track_silicate
                     w_sil = max(0.0, 1.0 - fe_m) * w_m
@@ -2152,6 +2394,7 @@ function apply_metal_segregation!(
         track_volatiles=track_volatiles,
         cfg_partition=cfg_partition,
         cfg_core=cfg_core,
+        rock_mix_active=rock_mix_active,
     )
 
     m_fe = has_ws ? copyto!(workspace.m_fe, M_fe_cell) : copy(M_fe_cell)
@@ -2174,6 +2417,12 @@ function apply_metal_segregation!(
         (has_ws ? copyto!(workspace.m_fe_S, M_fe_S_cell) : copy(M_fe_S_cell))
     else
         zeros(Float64, 0, 0)
+    end
+
+    m_melt = if rock_mix_active
+        has_ws ? workspace.m_melt : zeros(Float64, Ny_val, Nx_val)
+    else
+        nothing
     end
 
     copy_sil_cell(ws_mat, src_mat) =
@@ -2356,6 +2605,7 @@ function apply_metal_segregation!(
             sensible_heat_exchange=sensible_heat_exchange,
             track_volatiles=track_volatiles,
             track_sil_volatiles=track_silicate,
+            m_melt=m_melt,
         )
         total_t_stepped += dt_sub_cur
         t_rem -= dt_sub_cur
@@ -2388,6 +2638,17 @@ function apply_metal_segregation!(
         )
     else
         0.0
+    end
+
+    still_cells = if rock_mix_active
+        M_fe_S_cell .+= S_solid_cell
+        m_fe_S .+= S_solid_cell
+        _still_metal_cells(
+            (M_fe_cell, M_fe_H_cell, M_fe_C_cell, M_fe_N_cell, M_fe_S_cell),
+            (m_fe, m_fe_H, m_fe_C, m_fe_N, m_fe_S),
+        )
+    else
+        nothing
     end
 
     raw_conservation_rel_error = _redistribute_metal_markers!(
@@ -2423,6 +2684,7 @@ function apply_metal_segregation!(
         spherical_metric=metal_metric,
         w3d_m=metal_w3d,
         phi_dry=phi_dry,
+        still_cells=still_cells,
     )
 
     if track_silicate
@@ -2473,14 +2735,18 @@ function apply_metal_segregation!(
         )
     end
 
-    @inbounds for m in 1:marknum
-        if _metal_mobile_marker(tm[m], phi_dry, m)
-            F_fe = compute_metal_melt_fraction(
-                tkm[m]; T_eutectic=cfg_core.T_eutectic, dT_metal=cfg_core.dT_metal
-            )
-            Xfem[m] = Xfe_bulk[m] * F_fe
-        else
-            Xfem[m] = 0.0
+    if rock_mix_active
+        _melt_metal_mix!(Xfem, Xfe_bulk, Xfe_S_m, tkm, tm, phi_dry, cfg_core.dT_metal)
+    else
+        @inbounds for m in 1:marknum
+            if _metal_mobile_marker(tm[m], phi_dry, m)
+                F_fe = compute_metal_melt_fraction(
+                    tkm[m]; T_eutectic=cfg_core.T_eutectic, dT_metal=cfg_core.dT_metal
+                )
+                Xfem[m] = Xfe_bulk[m] * F_fe
+            else
+                Xfem[m] = 0.0
+            end
         end
     end
 
