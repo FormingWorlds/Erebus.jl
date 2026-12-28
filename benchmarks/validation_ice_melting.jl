@@ -170,6 +170,7 @@ Square box of porous rock without fluid flow, reaction and yielding.
 - `T_surface`: Temperature of the fixed surface [K].
 - `relaxation`: Whether the markers relax toward the temperature of the grid.
 - `ice`: Whether the pore ice takes up heat of fusion.
+- `pore_properties`: `:constant` or `:temperature`, the heat values of the ice and water.
 
 # Returns
 - `SimulationConfig`: Configuration with 1 fixed time step. `Erebus.override_config` refuses it
@@ -187,6 +188,7 @@ function box_config(;
     T_surface::Real=170.0,
     relaxation::Bool=true,
     ice::Bool=true,
+    pore_properties::Symbol=:constant,
 )
     zero3 = SVector(0.0, 0.0, 0.0)
     return SimulationConfig(;
@@ -215,6 +217,7 @@ function box_config(;
             phim0=BOX_POROSITY,
             dT_ice=T_RANGE,
             ice_latent_heat=ice,
+            pore_properties=pore_properties,
             thermal_buoyancy=false,
             surface_temperature=surface_temperature,
         ),
@@ -273,12 +276,13 @@ function start_box(
 end
 
 """
-    take_step!(box) -> NamedTuple
+    take_step!(box; source=nothing) -> NamedTuple
 
 Advance a box by 1 time step of its configuration and balance the heat of the rock markers.
 
 # Arguments
 - `box`: Result of [`start_box`](@ref); the step changes its state.
+- `source`: Heat source of all nodes [W/m^3] in place of the radioactive heat, or `nothing`.
 
 # Returns
 All heats are sums over the rock markers per marker volume [J/m^3], times the length `2r` [m] of
@@ -298,7 +302,7 @@ each marker or cell centre with `spherical = true`:
 # Raises
 - `ErrorException`: If the solve does not converge with the given time step.
 """
-function take_step!(box)
+function take_step!(box; source=nothing)
     (; cfg, state, coords, ws) = box
     core = state.markers.core
     g = state.grids
@@ -317,6 +321,7 @@ function take_step!(box)
         interp_arrays=ws.interp_arrays,
         rock_sums=ws.rock_sums,
     )
+    source === nothing || (g.HR .= source)
     # Without gravity nothing moves
     g.gx .= 0.0
     g.gy .= 0.0

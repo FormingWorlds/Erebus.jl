@@ -1,0 +1,436 @@
+using Test
+using Erebus
+
+isdefined(@__MODULE__, :IceMeltingValidation) ||
+    include(joinpath(@__DIR__, "..", "benchmarks", "validation_ice_melting.jl"))
+isdefined(@__MODULE__, :PoreHeatValidation) ||
+    include(joinpath(@__DIR__, "..", "benchmarks", "validation_pore_heat.jl"))
+
+const PHV = PoreHeatValidation
+const PH_BOX = IceMeltingValidation
+
+# Fresh water, and water with 20 wt% of salt, in the pores
+function ph_config(; kw...)
+    return PH_BOX.box_config(;
+        side=8.0e3, Nx=5, dt_yr=1.0e3, heating=false, pore_properties=:temperature, kw...
+    )
+end
+function ph_brine(cfg)
+    return Erebus.override_config(
+        cfg,
+        Dict{String,Any}(
+            "thermodynamics.brine_freezing_active" => true,
+            "thermodynamics.w_salt_brine" => 0.2,
+        ),
+    )
+end
+
+@testset "Heat of the ice and water in the pores" begin
+    filling = Erebus.pore_filling(ph_config())
+    brine = Erebus.pore_filling(ph_brine(ph_config()))
+
+    @testset "Ice and water have the published conductivity and heat capacity" begin
+        for (T, cp) in PHV.ICE_CP
+            @test isapprox(Erebus.ice_heat_capacity(T), cp; rtol=0.02)
+            @test isapprox(filling(T), 1000.0 * cp; rtol=0.02)
+            k = Erebus.ice_conductivity(T)
+            @test isapprox(k, sum(PHV.ice_conductivity_fits(T)) / 2; rtol=0.1)
+            @test isapprox(Erebus.pore_conductivity(filling, T), k; rtol=1.0e-14)
+        end
+        for (; T, k, cp) in PHV.WATER
+            @test isapprox(Erebus.water_heat_capacity(T), cp; rtol=0.01)
+            @test isapprox(filling(T), 1000.0 * cp; rtol=0.01)
+            @test isapprox(Erebus.water_conductivity(T), k; rtol=0.01)
+            @test isapprox(Erebus.pore_conductivity(filling, T), k; rtol=0.01)
+        end
+        # The code counts 1000 kg/m^3 of water, so hot water holds more heat per volume than real water
+        excess(T) = (
+            w=PHV.WATER[findfirst(w -> w.T == T, PHV.WATER)];
+            filling(T) / (w.rho * w.cp) - 1
+        )
+        @test isapprox(excess(400.0), 0.067; atol=0.01)
+        @test isapprox(excess(500.0), 0.203; atol=0.01)
+        @test isapprox(excess(550.0), 0.323; atol=0.01)
+    end
+
+    @testset "Values outside the table are held" begin
+        @test isapprox(Erebus.water_heat_capacity(640.0), 5233.0; rtol=1.0e-3)
+        @test isapprox(Erebus.water_heat_capacity(1200.0), 5233.0; rtol=1.0e-3)
+        @test isapprox(Erebus.water_conductivity(640.0), 0.467; rtol=1.0e-2)
+        @test isapprox(Erebus.water_conductivity(1200.0), 0.467; rtol=1.0e-2)
+        # Brine between 251 and 273 K takes the values of water at 273 K
+        @test isapprox(Erebus.water_heat_capacity(251.0), 4219.9; rtol=1.0e-3)
+        @test isapprox(Erebus.water_conductivity(251.0), 0.5556; rtol=1.0e-3)
+        @test brine.T_melt < 260.0
+        @test isapprox(brine(265.0), 4219.9e3; rtol=1.0e-3)
+        @test isapprox(filling(265.0), 1000.0 * (185.0 + 7.037 * 265.0); rtol=1.0e-12)
+    end
+
+    @testset "Ice and water mix by volume with the melted fraction" begin
+        ice, water = Erebus.ice_heat_capacity, Erebus.water_heat_capacity
+        T = filling.T_melt + 0.25 * filling.dT_ice
+        @test isapprox(filling(T), 1000.0 * (0.75 * ice(T) + 0.25 * water(T)); rtol=1.0e-12)
+        k = 0.75 * Erebus.ice_conductivity(T) + 0.25 * Erebus.water_conductivity(T)
+        @test isapprox(Erebus.pore_conductivity(filling, T), k; rtol=1.0e-12)
+        for bad in (0.0, -1.0, NaN, Inf)
+            @test_throws DomainError filling(bad)
+            @test_throws DomainError Erebus.pore_conductivity(filling, bad)
+            @test_throws DomainError Erebus.pore_heat(filling, 300.0, bad)
+            @test_throws DomainError Erebus.pore_heat(filling, bad, 300.0)
+        end
+    end
+
+    @testset "The heat between 2 temperatures is the integral of the heat capacity" begin
+        for f in (filling, brine),
+            (T1, T2) in (
+                (170.0, 300.0),
+                (260.0, 280.0),
+                (273.52, 274.4),
+                (300.0, 500.0),
+                (400.0, 700.0),
+            )
+            # The limits of the melting range of the brine lie at a multiple of 0.01 K
+            f === brine &&
+                !isapprox(brine.T_melt, round(brine.T_melt; digits=2); atol=1e-9) &&
+                T1 < 280.0 &&
+                continue
+            sum_cp = PHV.heat_by_quadrature(f, T1, T2)
+            @test isapprox(Erebus.pore_heat(f, T1, T2), sum_cp; rtol=1.0e-12)
+            @test isapprox(Erebus.pore_heat(f, T2, T1), -sum_cp; rtol=1.0e-12)
+        end
+        h = Erebus.pore_heat
+        for f in (filling, brine)
+            @test isapprox(
+                h(f, 170.0, 262.3) + h(f, 262.3, 600.0), h(f, 170.0, 600.0); rtol=1e-13
+            )
+            @test iszero(h(f, 280.0, 280.0))
+            # Ice stores no heat of fusion here: the mean capacity stays between those of ice and water
+            for (T1, T2) in ((272.0, 276.0), (251.0, 254.0), (180.0, 180.0 + 1.0e-9))
+                c = Erebus.mean_pore_heat_capacity(f, T1, T2)
+                @test 1.0e6 < c < 4.3e6
+                @test isapprox(c * (T2 - T1), h(f, T1, T2); rtol=1.0e-12)
+            end
+            @test isapprox(
+                Erebus.mean_pore_heat_capacity(f, 200.0, 200.0), f(200.0); rtol=1e-14
+            )
+        end
+    end
+
+    @testset "Rock of a given heat has 1 temperature" begin
+        for f in (filling, brine),
+            T0 in (180.0, 271.0, 274.3, 420.0),
+            T in
+            (90.0, 200.0, f.T_melt - 1.0e-6, f.T_melt + 0.7, f.T_melt + 2.5, 330.0, 700.0),
+            latent in (0.0, 23.5),
+            phi in (0.05, 0.6)
+
+            C = (1.0 - phi) * 3.3e6 + phi * f(T0)
+            rock = (; a=phi / C, T0, latent)
+            H = Erebus.pore_enthalpy(f, T; rock...)
+            back = Erebus.pore_enthalpy_temperature(f, H; rock...)
+            @test isapprox(back, T; atol=1.0e-11)
+        end
+        # The enthalpy counts in kelvin, and at the reference temperature it is that temperature
+        @test isapprox(
+            Erebus.pore_enthalpy(filling, 200.0; a=1e-7, T0=200.0, latent=9.0), 200.0
+        )
+        for H in (NaN, Inf)
+            @test_throws DomainError Erebus.pore_enthalpy_temperature(
+                filling, H; a=1.0e-7, T0=200.0, latent=0.0
+            )
+        end
+        @test_throws DomainError Erebus.pore_enthalpy_temperature(
+            filling, 200.0; a=-1.0e-7, T0=200.0, latent=0.0
+        )
+        @test_throws DomainError Erebus.pore_enthalpy_temperature(
+            filling, 200.0; a=1.0e-7, T0=200.0, latent=-1.0
+        )
+    end
+end
+
+@testset "Option for the heat values of the pores" begin
+    @test SimulationConfig().thermodynamics.pore_properties === :constant
+    @test Erebus.pore_filling(SimulationConfig()) === nothing
+    cfg = ph_config()
+    @test Erebus.pore_filling(cfg) isa Erebus.PoreFilling
+    @test cfg.thermodynamics.pore_properties === :temperature
+    set(cfg, pairs...) = Erebus.override_config(cfg, Dict{String,Any}(pairs...))
+    @test set(cfg, "thermodynamics.pore_properties" => "constant").thermodynamics.pore_properties ===
+        :constant
+    @test_throws "pore_properties" set(cfg, "thermodynamics.pore_properties" => "ice")
+    # The constants of [materials] would have no effect
+    @test_throws "rhocpfluidm" set(cfg, "materials.rhocpfluidm" => [2.0e6, 2.0e6, 3.0e6])
+    @test Erebus.pore_filling(ph_brine(cfg)).T_melt < 260.0
+    mktempdir() do dir
+        file = joinpath(dir, "pores.toml")
+        write(file, "[thermodynamics]\npore_properties = \"temperature\"\n")
+        @test load_config(file).thermodynamics.pore_properties === :temperature
+    end
+end
+
+# 1 step of a box with a given start temperature; `mixed` puts frozen rock beside hot rock
+ph_mixed(x, y) = isodd(floor(Int, x / 700.0) + floor(Int, y / 700.0)) ? 330.0 : 200.0
+ph_wave(x, y) = 250.0 + 45.0 * sin(x / 1.1e3) * cos(y / 1.7e3)
+function ph_box(temperature; steps=1, noise=0.5, kw...)
+    box = PH_BOX.start_box(ph_config(; kw...); temperature, noise)
+    for _ in 1:steps
+        PH_BOX.take_step!(box)
+    end
+    return box
+end
+
+# Heat of a marker per volume [J/m^3], from the values with which the step began
+function ph_marker_heat(box, C_solid, phi, T_from, T)
+    filling = Erebus.pore_filling(box.cfg)
+    latent = box.cfg.thermodynamics.ice_latent_heat ? PH_BOX.ICE_HEAT : 0.0
+    f(T) = clamp((T - filling.T_melt) / filling.dT_ice, 0.0, 1.0)
+    return C_solid * (T - T_from) +
+           phi * (Erebus.pore_heat(filling, T_from, T) + latent * (f(T) - f(T_from)))
+end
+
+@testset "Heat of the pores in the time step" begin
+    filling = Erebus.pore_filling(ph_config())
+
+    @testset "Markers take the values of their ice and water" begin
+        (; state, coords, cfg, ws) = PH_BOX.start_box(ph_config(); temperature=ph_wave)
+        core = state.markers.core
+        PH_BOX.take_step!((; state, coords, cfg, ws))
+        # A second scatter gives the values at the new temperatures
+        Erebus.interpolate_markers_to_grid!(
+            state, coords, cfg; interp_arrays=ws.interp_arrays
+        )
+        rock = findall(<(3), core.tm)
+        c = [0.8 * 3.3e6 + 0.2 * filling(core.tkm[m]) for m in rock]
+        @test isapprox(core.rhocptotalm[rock], c; rtol=1.0e-12)
+        k = [ktotal(3.0, Erebus.pore_conductivity(filling, core.tkm[m]), 0.2) for m in rock]
+        @test isapprox(core.ktotalm[rock], k; rtol=1.0e-12)
+        @test minimum(core.tkm[rock]) < 240.0 && maximum(core.tkm[rock]) > 260.0
+    end
+
+    @testset "Flowing water brings the heat between the 2 temperatures of a face" begin
+        coords = GridCoordinates(11, 11, 10.0e3, 10.0e3)
+        shape = (coords.Ny1, coords.Nx1)
+        Q, qx, qy = zeros(shape), fill(1.0e-9, shape), zeros(shape)
+        T = [300.0 + 200.0 * (j - 1) / (shape[2] - 1) for i in 1:shape[1], j in 1:shape[2]]
+        # Along a row all terms but the first and the last cancel
+        for (from, to, q) in ((1, shape[2] - 1, 1.0e-9), (2, shape[2], -1.0e-9))
+            qx .= q
+            compute_fluid_advection_heat!(Q, T, qx, qy, filling; coords)
+            brought = sum(Q[5, 2:(end - 1)]) * coords.dx
+            direct =
+                abs(q) *
+                Erebus.pore_heat(filling, T[5, q > 0 ? to : from], T[5, q > 0 ? from : to])
+            @test isapprox(brought, direct; rtol=1.0e-10)
+        end
+        # The step limit takes the same capacity, so a node at the limit reaches the upstream heat
+        T .= 300.0
+        T[:, 1:5] .= 480.0
+        qx .= 1.0e-9
+        R = fill(3.5e6, shape)
+        rate = fluid_advection_inflow_rate(T, qx, qy, R, filling; coords)
+        c = Erebus.pore_heat(filling, 300.0, 480.0) / 180.0
+        @test isapprox(
+            rate, max(c, filling(480.0)) * 1.0e-9 / coords.dx / 3.5e6; rtol=1.0e-12
+        )
+        compute_fluid_advection_heat!(Q, T, qx, qy, filling; coords)
+        @test isapprox(
+            Q[5, 6],
+            1.0e-9 / coords.dx * Erebus.pore_heat(filling, 300.0, 480.0);
+            rtol=1e-12,
+        )
+    end
+
+    @testset "Nodes hold the heat of the markers around them, $surface, ice $ice" for (
+        surface, ice
+    ) in (
+        (:sticky_air, true), (:fixed, true), (:sticky_air, false)
+    )
+        cfg = PH_BOX.box_config(;
+            side=120.0e3,
+            Nx=33,
+            dt_yr=1.0e3,
+            surface_temperature=surface,
+            ice,
+            pore_properties=:temperature,
+        )
+        (; state, coords) = box = PH_BOX.start_box(cfg; temperature=ph_mixed, noise=0.5)
+        PH_BOX.take_step!(box)
+        core, g = state.markers.core, state.grids
+        T0 = copy(core.tkm)
+        PH_BOX.take_step!(box)
+        latent = ice ? PH_BOX.ICE_HEAT : 0.0
+        f(T) = clamp((T - filling.T_melt) / filling.dT_ice, 0.0, 1.0)
+        C, P, heat, W = (zero(g.tk1) for _ in 1:4)
+        for m in 1:length(state.markers)
+            i, j, w = Erebus.p_node_weights(core, m, coords)
+            air = core.tm[m] == 3
+            Erebus.interpolate_add_to_grid!(i, j, w, 1.0, W)
+            air && surface === :fixed && continue
+            phi = air ? 0.0 : core.phim[m]
+            c = core.rhocptotalm[m] - (air ? 0.0 : phi * filling(T0[m]))
+            h = if air
+                0.0
+            else
+                phi * (Erebus.pore_heat(filling, 250.0, T0[m]) + latent * f(T0[m]))
+            end
+            Erebus.interpolate_add_to_grid!(i, j, w, c, C)
+            Erebus.interpolate_add_to_grid!(i, j, w, phi, P)
+            Erebus.interpolate_add_to_grid!(i, j, w, c * (T0[m] - 250.0) + h, heat)
+        end
+        inside = CartesianIndices((2:(cfg.grid.Nx), 2:(cfg.grid.Nx)))
+        free = filter(n -> surface === :sticky_air || !g.fixed_tk[n], vec(inside))
+        h1 = [Erebus.pore_heat(filling, 250.0, T) + latent * f(T) for T in g.tk1]
+        node_heat = @. C * (g.tk1 - 250.0) + P * h1
+        scale = maximum(abs, heat[free])
+        @test maximum(abs, (node_heat .- heat)[free]) < 1.0e-11 * scale
+        # The heat capacity of the solve is that of the node temperature
+        @test isapprox(
+            (g.RHOCP .* W)[free], (C .+ P .* filling.(g.tk1))[free]; rtol=1.0e-12
+        )
+        @test count(n -> P[n] > 1.0 && 205.0 < g.tk1[n] < 325.0, free) > 50
+    end
+
+    @testset "Rock in a closed box keeps its heat, $label" for (
+        label, temperature, options
+    ) in (
+        ("smooth start", ph_wave, (;)),
+        ("frozen beside hot rock", ph_mixed, (;)),
+        ("without heat of fusion", ph_mixed, (; ice=false)),
+        ("without relaxation", ph_mixed, (; relaxation=false)),
+        ("sphere", ph_mixed, (; spherical=true, relaxation=false)),
+    )
+        box = ph_box(temperature; steps=1, options...)
+        (; state, coords, cfg, ws) = box
+        core, g = state.markers.core, state.grids
+        for _ in 1:3
+            T0 = copy(core.tkm)
+            PH_BOX.take_step!(box; source=2.0e-8)
+            rock = findall(<(3), core.tm)
+            weight = cfg.geometry.spherical_metric ? core.w3d_m : ones(length(core.tm))
+            solid = [core.rhocptotalm[m] - core.phim[m] * filling(T0[m]) for m in rock]
+            gained = [
+                weight[m] * ph_marker_heat(box, C, core.phim[m], T0[m], core.tkm[m]) for
+                (m, C) in zip(rock, solid)
+            ]
+            shared = 0.0
+            f(T) = clamp((T - filling.T_melt) / filling.dT_ice, 0.0, 1.0)
+            latent = cfg.thermodynamics.ice_latent_heat ? PH_BOX.ICE_HEAT : 0.0
+            dh =
+                Erebus.pore_heat.(Ref(filling), g.tk1, g.tk2) .+
+                latent .* (f.(g.tk2) .- f.(g.tk1))
+            for (m, C) in zip(rock, solid)
+                i, j, w = Erebus.p_node_weights(core, m, coords)
+                dT = sum(Erebus.grid_vector(i, j, g.tk2 .- g.tk1) .* w)
+                shared +=
+                    weight[m] *
+                    (C * dT + core.phim[m] * sum(Erebus.grid_vector(i, j, dh) .* w))
+            end
+            @test isapprox(sum(gained), shared; atol=1.0e-10 * sum(abs, gained))
+            @test sum(abs, gained) > 0.0
+        end
+        @test 170.0 < minimum(core.tkm) && maximum(core.tkm) < 340.0
+    end
+
+    @testset "The relaxation moves heat and not temperature" begin
+        core, g, cfg = nothing, nothing, ph_config()
+        (; state, coords) = PH_BOX.start_box(cfg; temperature=ph_mixed)
+        core, g = state.markers.core, state.grids
+        core.rhocptotalm .= [0.8 * 3.3e6 + 0.2 * filling(T) for T in core.tkm]
+        core.ktotalm .= 1.0e4
+        T0 = copy(core.tkm)
+        g.tk1 .= 265.0
+        g.DT .= 0.0
+        W, C = zero(g.DT), zero(g.DT)
+        Erebus.apply_subgrid_temperature_diffusion!(
+            core.xm,
+            core.ym,
+            core.tm,
+            core.tkm,
+            core.phim,
+            g.tk1,
+            g.DT,
+            W,
+            C,
+            1.0e12,
+            length(state.markers),
+            9;
+            coords,
+            rhocptotalm=core.rhocptotalm,
+            ktotalm=core.ktotalm,
+            filling,
+        )
+        gained = sum(eachindex(T0)) do m
+            return 0.8 * 3.3e6 * (core.tkm[m] - T0[m]) +
+                   0.2 * Erebus.pore_heat(filling, T0[m], core.tkm[m])
+        end
+        returned = sum(eachindex(T0)) do m
+            i, j, w = Erebus.p_node_weights(core, m, coords)
+            return core.rhocptotalm[m] * sum(Erebus.grid_vector(i, j, g.DT) .* w)
+        end
+        moved = sum(m -> core.rhocptotalm[m] * abs(core.tkm[m] - T0[m]), eachindex(T0))
+        @test moved > 1.0e-2 * sum(core.rhocptotalm)
+        @test abs(gained + returned) < 1.0e-12 * moved
+    end
+
+    @testset "The first step of a run gives the markers the heat of their nodes" begin
+        (; state, coords, cfg) = PH_BOX.start_box(ph_config(); temperature=(x, y) -> 260.0)
+        core, g = state.markers.core, state.grids
+        g.tk2 .= [isodd(i + j) ? 180.0 : 330.0 for i in axes(g.tk2, 1), j in axes(g.tk2, 2)]
+        core.rhocptotalm .= 0.8 * 3.3e6 + 0.2 * filling(260.0)
+        T = Erebus._first_ice_temperatures(state, coords, cfg)
+        box = (; cfg)
+        for m in 1:20:length(T)
+            i, j, w = Erebus.p_node_weights(core, m, coords)
+            nodes = Erebus.grid_vector(i, j, g.tk2)
+            from_nodes = sum(
+                w .* [ph_marker_heat(box, 0.8 * 3.3e6, 0.2, 260.0, Tn) for Tn in nodes]
+            )
+            @test isapprox(
+                ph_marker_heat(box, 0.8 * 3.3e6, 0.2, 260.0, T[m]), from_nodes; atol=1.0e-3
+            )
+        end
+        @test maximum(T) - minimum(T) > 1.0
+    end
+
+    @testset "The cooling limit holds for frozen rock beside hot rock" begin
+        (; state, coords, cfg) = PH_BOX.start_box(ph_config(); temperature=ph_mixed)
+        core, g = state.markers.core, state.grids
+        core.rhocptotalm .= [0.8 * 3.3e6 + 0.2 * filling(T) for T in core.tkm]
+        core.ktotalm .= 1.0e3
+        T0 = copy(core.tkm)
+        state.timestep, state.dt = 2, 1.0e11
+        g.tk1 .= 300.0
+        g.tk2 .= 290.0
+        g.DT .= -10.0
+        update = Erebus.diffuse_and_update_markers!(state, coords, cfg)
+        dT(m) = (
+            (i, j, w)=Erebus.p_node_weights(core, m, coords);
+            sum(Erebus.grid_vector(i, j, g.DT) .* w)
+        )
+        T = [core.tkm[m] + dT(m) for m in eachindex(T0)]
+        @test all(m -> T[m] >= min(T0[m], 290.0) - 1.0e-9, eachindex(T0))
+        lost = sum(eachindex(T0)) do m
+            return ph_marker_heat((; cfg), 0.8 * 3.3e6, 0.2, T0[m], T[m])
+        end
+        given =
+            length(T0) *
+            (0.8 * 3.3e6 * 10.0 - 0.2 * Erebus.pore_heat(filling, 300.0, 290.0))
+        @test isapprox(-lost, given - update.heat_lost; rtol=1.0e-10)
+    end
+end
+
+@testset "A box that warms from 170 to 300 K and cools again ends at its start, $label" for (
+    label, T_step, salt
+) in (
+    ("10 K, fresh water", 10.0, 0.0),
+    ("10 K, 20 % salt", 10.0, 0.2),
+    ("1 K, fresh water", 1.0, 0.0),
+)
+    r = PHV.heating_cycle(; T_step, salt)
+    n = r.steps
+    @test isapprox(last(r.T), 170.0; atol=1.0e-3)
+    @test isapprox(r.T[n], 300.0; atol=1.0e-3)
+    @test maximum(abs, r.T .- r.T_exact) < 1.0e-3
+    @test r.energy_error < 1.0e-6 * r.supplied
+    @test r.spread < 1.0e-6
+end
