@@ -125,6 +125,7 @@ validation_tests = [
     "test_validation_spherical_pressure_diffusion.jl",
     "test_validation_spherical_momentum.jl",
     "test_validation_porous_shell.jl",
+    "test_suite_digests.jl",
     "test_melting_shell.jl",
     "test_magma_ocean_conductivity.jl",
     "test_validation_core_formation.jl",

@@ -20,6 +20,7 @@ using .I2ElvisCrossCodeValidation:
     read_i2elvis_prn,
     run_erebus_crosscode_case,
     solve_planetesimal_1d,
+    suite_case_files,
     summarize_i2elvis_prn,
     validate_i2elvis_run_log,
     verify_conductive_cooling_eigenvalues,
@@ -89,43 +90,8 @@ function prepare_suite_workspace(
             heatdif=heatdif,
             i2elvis_root=i2elvis_root,
         )
-        er_rung = rung === :L3 ? :L3_active : rung
-        write_erebus_case_toml(
-            joinpath(cdir, "erebus_matched.toml");
-            rung=er_rung,
-            baseline=baseline,
-            Nx=nx,
-            dt_yr=dt_yr,
-            phi_init=phi0,
-            matched=true,
-            spherical=false,
-            heatdif=heatdif,
-        )
-        if tag in ("l0_hot_nx101", "l1_hot_nx101", "l2b_hot_nx101")
-            write_erebus_case_toml(
-                joinpath(cdir, "erebus_default.toml");
-                rung=er_rung,
-                baseline=baseline,
-                Nx=nx,
-                dt_yr=dt_yr,
-                phi_init=phi0,
-                matched=false,
-                spherical=false,
-                heatdif=heatdif,
-            )
-        end
-        if rung === :L3
-            write_erebus_case_toml(
-                joinpath(cdir, "erebus_l3_control.toml");
-                rung=:L3_control,
-                baseline=baseline,
-                Nx=nx,
-                dt_yr=dt_yr,
-                phi_init=phi0,
-                matched=true,
-                spherical=false,
-                heatdif=heatdif,
-            )
+        for (file, kwargs) in suite_case_files(entry)
+            write_erebus_case_toml(joinpath(cdir, file); kwargs...)
         end
     end
 

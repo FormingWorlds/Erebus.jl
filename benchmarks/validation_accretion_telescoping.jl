@@ -71,6 +71,12 @@ const TAU_AL_S = T_HALF_AL_S / log(2.0)
 const F_AL_REF = 1.9e23
 const E_AL_REF = 5.0470e-13
 const RATIO_AL_CASE = 5.25e-5
+const SAFRONOV_SIGMA_PL = 90.0
+const SAFRONOV_DISPERSION_M_S = 70.0
+const COUPLED_REFERENCE = (R_p=45_000.0, t_form_yr=0.42e6, dt_yr=10_000.0, n_steps=48)
+const TELESCOPING_CENTRE_LIMIT_K = 2.5
+const TELESCOPING_LID_LIMIT_M = 2_500.0
+const PEAK_T_ALLOWANCE_K = 3.0
 const X_FE_CI_REF = 0.182
 const RHO_METAL_REF = 5450.0
 
@@ -2624,8 +2630,8 @@ function evaluate_accretion_controls()
     s_saf = solve_accreting_planetesimal_1d(;
         Nr_final=120,
         accretion_mode=:safronov,
-        Sigma_pl=90.0,
-        v_disp_ms=70.0,
+        Sigma_pl=SAFRONOV_SIGMA_PL,
+        v_disp_ms=SAFRONOV_DISPERSION_M_S,
         t_duration_myr=2.20,
         dt_yr=15_000.0,
         n_steps=100,
@@ -2732,7 +2738,7 @@ function evaluate_kimura_051_comparison()
         Nr_final=200,
         phi_acc=KIMURA_PHI_ICE,
         T_amb=70.0,
-        ratio_al=5.25e-5,
+        ratio_al=RATIO_AL_CASE,
         k_rock=KIMURA_K_ROCK,
         k_fluid=KIMURA_K_ICE,
         rhocp_rock=KIMURA_RHOCP_ROCK,
@@ -2748,7 +2754,7 @@ function evaluate_kimura_051_comparison()
         Nr_final=200,
         phi_acc=KIMURA_PHI_ICE,
         T_amb=70.0,
-        ratio_al=5.25e-5,
+        ratio_al=RATIO_AL_CASE,
         k_rock=KIMURA_K_ROCK,
         k_fluid=KIMURA_K_ICE,
         rhocp_rock=KIMURA_RHOCP_ROCK,
@@ -2764,7 +2770,7 @@ function evaluate_kimura_051_comparison()
         Nr_final=200,
         phi_acc=KIMURA_PHI_ICE,
         T_amb=70.0,
-        ratio_al=5.25e-5,
+        ratio_al=RATIO_AL_CASE,
         k_rock=KIMURA_K_ROCK,
         k_fluid=KIMURA_K_ICE,
         rhocp_rock=KIMURA_RHOCP_ROCK,
@@ -3022,7 +3028,7 @@ function make_suite_entry_config(entry)::SimulationConfig
             dt_yr=dt_yr,
             n_steps=nst,
             phi_acc=KIMURA_PHI_ICE,
-            ratio_al=5.25e-5,
+            ratio_al=RATIO_AL_CASE,
             k_rock=KIMURA_K_ROCK,
             k_fluid=KIMURA_K_ICE,
             rhocp_rock=KIMURA_RHOCP_ROCK,
@@ -3039,8 +3045,8 @@ function make_suite_entry_config(entry)::SimulationConfig
             dt_yr=dt_yr,
             n_steps=nst,
             accretion_mode=:safronov,
-            Sigma_pl=90.0,
-            v_disp_kms=0.07,
+            Sigma_pl=SAFRONOV_SIGMA_PL,
+            v_disp_kms=SAFRONOV_DISPERSION_M_S / 1000.0,
         )
     elseif kind === :disk2d
         return make_accretion_case_config(;
@@ -3100,12 +3106,19 @@ function expected_suite_summary()
     )
 end
 
-"""
-    suite_config_sha256() -> String
+# Limit and pinned reference of a metric of the suite record, for `suite_digest_text`
+suite_limit(id::AbstractString) = metric_limit(id)
+suite_reference(id::AbstractString) = suite_reference_value(id)
+# Modules whose physical constants the 1-D reference uses
+const DIGEST_SOURCES = (VTV, CFV, CFV.MOSV, CFV.MSV, PSV, IHV)
 
-Compute deterministic SHA-256 hex digest over all `SUITE_CASES` configs and `HASHED_CASE_CONSTANTS`.
 """
-function suite_config_sha256()::String
+    suite_config_sha256(; rules...) -> String
+
+Compute deterministic SHA-256 hex digest over all `SUITE_CASES` configs, `HASHED_CASE_CONSTANTS`
+and the rules of the suite (`suite_digest_text`, which takes the keywords).
+"""
+function suite_config_sha256(; rules...)::String
     io = IOBuffer()
     for entry in SUITE_CASES
         println(io, "spec.", entry[1], "=", entry)
@@ -3116,6 +3129,7 @@ function suite_config_sha256()::String
             io, "case.", name, "=", PSV._canonical_field_repr(getfield(@__MODULE__, name))
         )
     end
+    print(io, PSV.suite_digest_text(@__MODULE__; rules...))
     return bytes2hex(sha256(String(take!(io))))
 end
 
@@ -3273,7 +3287,7 @@ function expected_suite_references()::Dict{String,Float64}
                 dt_yr=dt,
                 n_steps=nst,
                 phi_acc=KIMURA_PHI_ICE,
-                ratio_al=5.25e-5,
+                ratio_al=RATIO_AL_CASE,
                 k_rock=KIMURA_K_ROCK,
                 k_fluid=KIMURA_K_ICE,
                 rhocp_rock=KIMURA_RHOCP_ROCK,
@@ -3292,8 +3306,8 @@ function expected_suite_references()::Dict{String,Float64}
                 dt_yr=dt,
                 n_steps=nst,
                 accretion_mode=:safronov,
-                Sigma_pl=90.0,
-                v_disp_ms=70.0,
+                Sigma_pl=SAFRONOV_SIGMA_PL,
+                v_disp_ms=SAFRONOV_DISPERSION_M_S,
                 spherical_metric=true,
             )
             out["cold_lid_thickness_safronov"] = r.cold_lid_m
@@ -3307,9 +3321,7 @@ function expected_suite_references()::Dict{String,Float64}
             out["embryo_enthalpy_rel_err_nx65"] = 0.0
         elseif tag == "coupled_vol_nx65"
             # Standalone 1-D core-percolation reference (VTV.solve_volatile_planetesimal_1d, R_p = 45 km)
-            r_mo = VTV.solve_volatile_planetesimal_1d(;
-                R_p=45_000.0, t_form_yr=0.42e6, dt_yr=10_000.0, n_steps=48
-            )
+            r_mo = VTV.solve_volatile_planetesimal_1d(; COUPLED_REFERENCE...)
             out["coupled_rcore_nx65"] = r_mo.r_core_m
             out["coupled_closure_max_nx65"] = 0.0
         end
@@ -3489,8 +3501,10 @@ function check_suite_record_static(
 
     append!(errs, reference_literal_mismatches())
     meta = raw["metadata"]
-    String(meta["id"]) == SUITE_RECORD_ID ||
+    if String(meta["id"]) != SUITE_RECORD_ID
         push!(errs, "Expected id '$SUITE_RECORD_ID', got '$(meta["id"])'")
+        return false, errs
+    end
     exp_sha = suite_config_sha256()
     String(meta["config_sha256"]) == exp_sha ||
         push!(errs, "Recorded suite SHA-256 $(meta["config_sha256"]) != expected $exp_sha")
@@ -3498,7 +3512,10 @@ function check_suite_record_static(
     exp_ids = suite_metric_ids()
     rec_metrics = raw["metrics"]
     rec_ids = [String(m["id"]) for m in rec_metrics]
-    rec_ids == exp_ids || push!(errs, "Suite metric IDs do not match suite_metric_ids()")
+    if rec_ids != exp_ids
+        push!(errs, "Suite metric IDs do not match suite_metric_ids()")
+        return false, errs
+    end
 
     ref_map =
         refs === nothing ? Dict(id => suite_reference_value(id) for id in exp_ids) : refs
@@ -3507,8 +3524,12 @@ function check_suite_record_static(
         id = String(m["id"])
         val = Float64(m["value"])
         val_map[id] = val
-        haskey(ref_map, id) || continue
         lim = metric_limit(id)
+        PSV.push_limit_errors!(errs, m, lim)
+        if !haskey(ref_map, id)
+            push!(errs, "Missing reference for metric '$id'")
+            continue
+        end
         if !isapprox(Float64(m["reference"]), ref_map[id]; rtol=1.0e-9, atol=1.0e-12)
             push!(
                 errs,
@@ -3523,12 +3544,13 @@ function check_suite_record_static(
     if isempty(errs)
         # 1. Telescoping 0/1/2-level invariance at matched dx = 2062.5 m
         abs(val_map["centre_t_final_tel0_nx65"] - val_map["centre_t_final_tel1_nx65"]) <=
-        2.5 || push!(errs, "0-level vs 1-level telescoping T_centre differs by > 2.5 K")
+        TELESCOPING_CENTRE_LIMIT_K ||
+            push!(errs, "0-level vs 1-level T_centre gap > $TELESCOPING_CENTRE_LIMIT_K K")
         abs(
             val_map["cold_lid_thickness_tel0_nx65"] -
             val_map["cold_lid_thickness_tel2_nx65"],
-        ) <= 2_500.0 ||
-            push!(errs, "0-level vs 2-level telescoping cold lid differs by > 2.5 km")
+        ) <= TELESCOPING_LID_LIMIT_M ||
+            push!(errs, "0-level vs 2-level cold lid gap > $TELESCOPING_LID_LIMIT_M m")
 
         # 2. Spatial grid convergence on Tc L2 error (Nx = 33, 65, 129)
         (
@@ -3551,7 +3573,7 @@ function check_suite_record_static(
             val_map["dur_tc_max_dur_1p20"],
             val_map["dur_tc_max_dur_2p20"],
         ]
-        (tcs[1] >= tcs[2] - 3.0 && tcs[1] > tcs[3]) || push!(
+        (tcs[1] >= tcs[2] - PEAK_T_ALLOWANCE_K && tcs[1] > tcs[3]) || push!(
             errs,
             "Peak central T does not decrease from instant to protracted accretion",
         )

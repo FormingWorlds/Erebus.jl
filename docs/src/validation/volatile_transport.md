@@ -399,7 +399,7 @@ That a simulation passes `volatiles.graphite_saturation` and the laws `water_law
 <!-- VALIDATION_RECORD_START: volatile_transport_suite -->
 ```
 
-**Validation record**: `benchmarks/records/volatile_transport_suite.toml` (Source commit `dd2fe663`, config SHA-256 `55c07b7bbcfa`)
+**Validation record**: `benchmarks/records/volatile_transport_suite.toml` (Source commit `dd2fe663`, config SHA-256 `05537013da78`)
 
 | Case | Metric | Grid `Nx` | Measured | Reference | Tolerance | Units | Status |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |

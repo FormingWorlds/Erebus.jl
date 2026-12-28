@@ -299,7 +299,7 @@ During active accretion steps with simultaneous atmospheric escape, `accrete!` a
 <!-- VALIDATION_RECORD_START: accretion_telescoping_suite -->
 ```
 
-**Validation record**: `benchmarks/records/accretion_telescoping_suite.toml` (Source commit `dd2fe663`, config SHA-256 `d0d9035c4b36`)
+**Validation record**: `benchmarks/records/accretion_telescoping_suite.toml` (Source commit `dd2fe663`, config SHA-256 `42b176f1ada5`)
 
 | Case | Metric | Grid `Nx` | Measured | Reference | Tolerance | Units | Status |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |

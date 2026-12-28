@@ -478,7 +478,7 @@ function _build_attributed_differences(res::Dict{String,NamedTuple})
     m623 = res["l16_623_sph_nx101"]
     m624 = res["l16_624_sph_nx101"]
     m624_sil = res["l16_624_silnorm_sph_nx101"]
-    fig11_tmax_K = 1579.0
+    fig11_tmax_K = S3V.FIG11_T_REF_K
 
     mk(id, case, mech, units, pl, pv, cl, cv) = (;
         id,

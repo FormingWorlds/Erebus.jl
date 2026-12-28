@@ -157,7 +157,7 @@ A pass means that the first point of `Nx = 129` lies within 10 K of the 1-D line
 <!-- VALIDATION_RECORD_START: melting_shell_suite -->
 ```
 
-**Validation record**: `benchmarks/records/melting_shell_suite.toml` (Source commit `3a3a6e6e`, config SHA-256 `14024db0696d`)
+**Validation record**: `benchmarks/records/melting_shell_suite.toml` (Source commit `3a3a6e6e`, config SHA-256 `e3033bf8436e`)
 
 | Case | Metric | Grid `Nx` | Measured | Reference | Tolerance | Units | Status |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |

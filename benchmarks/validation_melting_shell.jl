@@ -917,28 +917,38 @@ function suite_reference_value(id::AbstractString)::Float64
     return 0.0
 end
 
+# Limit and pinned reference of a metric of the suite record, for `suite_digest_text`
+suite_limit(id::AbstractString) = metric_limit(id)
+suite_reference(id::AbstractString) = suite_reference_value(id)
+# Modules whose physical constants the 1-D reference uses
+const DIGEST_SOURCES = (PSV,)
+
 """
-    suite_config_text() -> String
+    suite_config_text(; rules...) -> String
 
 The text that `suite_config_sha256` hashes: the configuration sections of the case at
 `NX_SUITE` as `suite.section.field=value`, then `case.NAME=value` per constant of
-`SUITE_HASHED_CONSTANTS` and of `PSV.REFERENCE_LAW_CONSTANTS`.
+`SUITE_HASHED_CONSTANTS` and of `PSV.REFERENCE_LAW_CONSTANTS`, then the rules of the suite
+(`suite_digest_text`, which takes the keywords).
 """
-function suite_config_text()::String
+function suite_config_text(; rules...)::String
     io = IOBuffer()
     _print_config_sections(io, make_case_config(; Nx=NX_SUITE), "suite.")
     for name in (SUITE_HASHED_CONSTANTS..., PSV.REFERENCE_LAW_CONSTANTS...)
         println(io, "case.", name, "=", PSV._canonical_field_repr(_constant(name)))
     end
+    print(io, PSV.suite_digest_text(@__MODULE__; rules...))
     return String(take!(io))
 end
 
 """
-    suite_config_sha256() -> String
+    suite_config_sha256(; rules...) -> String
 
-The SHA-256 digest of `suite_config_text()`.
+The SHA-256 digest of `suite_config_text(; rules...)`.
 """
-suite_config_sha256()::String = bytes2hex(sha256(suite_config_text()))
+function suite_config_sha256(; rules...)::String
+    return bytes2hex(sha256(suite_config_text(; rules...)))
+end
 
 """
     expected_suite_config_summary() -> Dict{String,Any}

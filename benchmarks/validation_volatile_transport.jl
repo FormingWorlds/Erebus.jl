@@ -296,7 +296,9 @@ function read_steps_2d(path::String=STEPS_2D_PATH)::Dict{String,Vector{Float64}}
     return Dict(tag => Float64.(s) for (tag, s) in TOML.parsefile(path))
 end
 
-const STEPS_2D = NamedTuple(Symbol(t) => Tuple(s) for (t, s) in read_steps_2d())
+const STEPS_2D = NamedTuple(
+    Symbol(t) => Tuple(s) for (t, s) in sort!(collect(read_steps_2d()); by=first)
+)
 
 """
     steps_2d(tag) -> Vector{Float64}
@@ -4279,12 +4281,19 @@ function expected_suite_summary()
     )
 end
 
-"""
-    suite_config_sha256() -> String
+# Limit and pinned reference of a metric of the suite record, for `suite_digest_text`
+suite_limit(id::AbstractString) = metric_limit(id)
+suite_reference(id::AbstractString) = suite_reference_value(id)
+# Modules whose physical constants the 1-D reference uses
+const DIGEST_SOURCES = (CFV, MOSV, MSV, PSV)
 
-Compute deterministic SHA-256 hex digest over every `SUITE_CASES` `SimulationConfig` and `HASHED_CASE_CONSTANTS`.
 """
-function suite_config_sha256()::String
+    suite_config_sha256(; rules...) -> String
+
+Compute deterministic SHA-256 hex digest over every `SUITE_CASES` `SimulationConfig`,
+`HASHED_CASE_CONSTANTS` and the rules of the suite (`suite_digest_text`, which takes the keywords).
+"""
+function suite_config_sha256(; rules...)::String
     io = IOBuffer()
     for (tag, kind, nx, rp, lbox, tf_myr, dt_yr, nst) in SUITE_CASES
         n_2d = kind === :mo ? steps_2d(tag) : nst
@@ -4315,6 +4324,7 @@ function suite_config_sha256()::String
             io, "case.", name, "=", PSV._canonical_field_repr(getfield(@__MODULE__, name))
         )
     end
+    print(io, PSV.suite_digest_text(@__MODULE__; rules...))
     return bytes2hex(sha256(String(take!(io))))
 end
 
@@ -4672,8 +4682,10 @@ function check_suite_record_static(
     append!(errs, reference_literal_mismatches())
     append!(errs, hydrous_literal_mismatches())
     meta = raw["metadata"]
-    String(meta["id"]) == SUITE_RECORD_ID ||
+    if String(meta["id"]) != SUITE_RECORD_ID
         push!(errs, "Expected id '$SUITE_RECORD_ID', got '$(meta["id"])'")
+        return false, errs
+    end
     exp_sha = suite_config_sha256()
     String(meta["config_sha256"]) == exp_sha ||
         push!(errs, "Recorded suite SHA-256 $(meta["config_sha256"]) != expected $exp_sha")
@@ -4681,7 +4693,10 @@ function check_suite_record_static(
     exp_ids = suite_metric_ids()
     rec_metrics = raw["metrics"]
     rec_ids = [String(m["id"]) for m in rec_metrics]
-    rec_ids == exp_ids || push!(errs, "Suite metric IDs do not match suite_metric_ids()")
+    if rec_ids != exp_ids
+        push!(errs, "Suite metric IDs do not match suite_metric_ids()")
+        return false, errs
+    end
 
     ref_map =
         refs === nothing ? Dict(id => suite_reference_value(id) for id in exp_ids) : refs
@@ -4690,8 +4705,12 @@ function check_suite_record_static(
         id = String(m["id"])
         val = Float64(m["value"])
         val_map[id] = val
-        haskey(ref_map, id) || continue
         lim = metric_limit(id)
+        PSV.push_limit_errors!(errs, m, lim)
+        if !haskey(ref_map, id)
+            push!(errs, "Missing reference for metric '$id'")
+            continue
+        end
         if !isapprox(Float64(m["reference"]), ref_map[id]; rtol=1.0e-9, atol=1.0e-12)
             push!(
                 errs,

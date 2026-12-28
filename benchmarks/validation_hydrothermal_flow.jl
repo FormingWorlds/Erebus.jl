@@ -49,6 +49,11 @@ const validate_record_dict = PSV.validate_record_dict
 
 const RECORD_ID = "hydrothermal_flow"
 const SUITE_RECORD_ID = "hydrothermal_flow_suite"
+const DISK_THERMAL_MIN_K = 15.0
+const THERMAL_SLICE_MIN_K = 4.0
+const FROZEN_LID_RANGE_M = (800.0, 10_000.0)
+const CORE_COOLING_MIN_K = 75.0
+const ADV_RESIDUAL_MIN = 1.0e-2
 const CASE_ID = "rayleigh_darcy_r40_phi0.25"
 const SWEEP_CASE_ID = "chondritic_al26_r40_phi0.25"
 const GEOM_CASE_ID = "spherical_cell_flow_ra300"
@@ -2798,12 +2803,19 @@ const SUITE_HASHED_CONSTANTS = (
     HASHED_CASE_CONSTANTS...,
 )
 
-"""
-    suite_config_sha256() -> String
+# Limit and pinned reference of a metric of the suite record, for `suite_digest_text`
+suite_limit(id::AbstractString) = metric_limit(id)
+suite_reference(id::AbstractString) = suite_reference_value(id)
+# Modules whose physical constants the 1-D reference uses
+const DIGEST_SOURCES = ()
 
-Return 64-character lowercase SHA-256 digest of all `SUITE_RUN_SPECS` configs and constants.
 """
-function suite_config_sha256()::String
+    suite_config_sha256(; rules...) -> String
+
+Return 64-character lowercase SHA-256 digest of all `SUITE_RUN_SPECS` configs and constants and
+of the rules of the suite (`suite_digest_text`, which takes the keywords).
+"""
+function suite_config_sha256(; rules...)::String
     io = IOBuffer()
     for spec in SUITE_RUN_SPECS
         tag = spec[1]
@@ -2816,6 +2828,7 @@ function suite_config_sha256()::String
             io, "case.", name, "=", PSV._canonical_field_repr(getfield(@__MODULE__, name))
         )
     end
+    print(io, PSV.suite_digest_text(@__MODULE__; rules...))
     return bytes2hex(sha256(String(take!(io))))
 end
 
@@ -2994,30 +3007,32 @@ function check_suite_record_static(
             d_tc = val_by_id["geom_disk_tcore_mean_$(sfx)"]
             t_tc = val_by_id["geom_thermal_tcore_mean_$(sfx)"]
             s_tc = val_by_id["geom_slice_tcore_mean_$(sfx)"]
-            (d_tc - t_tc > 15.0 && t_tc - s_tc > 4.0) || push!(
-                errors,
-                "Geometry arms at $sfx fail ordering disk ($d_tc) > thermal ($t_tc) > slice ($s_tc)",
-            )
+            (d_tc - t_tc > DISK_THERMAL_MIN_K && t_tc - s_tc > THERMAL_SLICE_MIN_K) ||
+                push!(
+                    errors,
+                    "Geometry arms at $sfx fail ordering disk ($d_tc) > thermal ($t_tc) > slice ($s_tc)",
+                )
             lid_v = val_by_id["sweep_lid_m_k1e12_$(sfx)"]
-            (800.0 <= lid_v <= 10_000.0) || push!(
+            (first(FROZEN_LID_RANGE_M) <= lid_v <= last(FROZEN_LID_RANGE_M)) || push!(
                 errors,
                 "Recorded frozen lid at $sfx ($lid_v m) lies outside [800, 10000] m",
             )
         end
         (
-            val_by_id["sweep_tcore_k1e13_nx65"] - val_by_id["sweep_tcore_k1e12_nx65"] > 75.0
+            val_by_id["sweep_tcore_k1e13_nx65"] - val_by_id["sweep_tcore_k1e12_nx65"] >
+            CORE_COOLING_MIN_K
         ) || push!(
             errors,
             "Nx=65 sweep fails >75 K convective core cooling across 1e-13..1e-12 m^2",
         )
         (
             val_by_id["sweep_tcore_k1e14_nx129"] - val_by_id["sweep_tcore_k1e12_nx129"] >
-            75.0
+            CORE_COOLING_MIN_K
         ) || push!(
             errors,
             "Nx=129 sweep fails >75 K convective core cooling across 1e-14..1e-12 m^2",
         )
-        (val_by_id["geom_thermal_adv_res_mean_nx129"] >= 1.0e-2) || push!(
+        (val_by_id["geom_thermal_adv_res_mean_nx129"] >= ADV_RESIDUAL_MIN) || push!(
             errors,
             "geom_thermal_adv_res_mean_nx129 ($(val_by_id["geom_thermal_adv_res_mean_nx129"])) fails >= 1e-2 non-conservation floor",
         )

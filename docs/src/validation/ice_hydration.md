@@ -188,7 +188,7 @@ In panel (b), the $\phi_0 = 0.20$ mantle shelf follows the horizontal dotted lin
 <!-- VALIDATION_RECORD_START: ice_hydration_suite -->
 ```
 
-**Validation record**: `benchmarks/records/ice_hydration_suite.toml` (Source commit `16ffcb13`, config SHA-256 `7d10d0cc14a3`)
+**Validation record**: `benchmarks/records/ice_hydration_suite.toml` (Source commit `16ffcb13`, config SHA-256 `3b97f6e3f4e8`)
 
 | Case | Metric | Grid `Nx` | Measured | Reference | Tolerance | Units | Status |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |

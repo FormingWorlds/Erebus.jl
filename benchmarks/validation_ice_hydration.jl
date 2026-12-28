@@ -2778,7 +2778,7 @@ const SUITE_HASHED_CONSTANTS = (
     :PHI_INIT_ARR,
     :T_FORM_YR_ARR,
     :CENTRE_TFINAL_ATOL_NX129,
-    :TC_REL_L2_LIMIT,
+    :TC_REL_L2_LIMIT_NX129,
     :ICE_PLATEAU_ATOL_YR,
     :DEHYD_PLATEAU_ATOL_YR_NX129,
     :SUITE_REFERENCE_VALUES,
@@ -2881,15 +2881,33 @@ function suite_case_config(case::Tuple)::SimulationConfig
     )
 end
 
-"""
-    suite_config_text() -> String
+# Limit and pinned reference of a metric of the suite record, for `suite_digest_text`
+suite_limit(id::AbstractString) = metric_limit(id)
+suite_reference(id::AbstractString) = suite_reference_value(id)
+# Modules whose physical constants the 1-D reference uses
+const DIGEST_SOURCES = ()
 
-Serialize all suite case configurations and hashed constants into canonical text.
+"""
+    suite_config_text(; limit=suite_limit, reference=suite_reference, constants...) -> String
+
+Serialize all suite case configurations, the hashed constants and the rules of the suite into
+canonical text.
+
+# Arguments
+- `limit`, `reference`: see `suite_digest_text`.
+- `constants`: values that replace those of `SUITE_HASHED_CONSTANTS` with the same name.
+
+# Raises
+- `ArgumentError`: If a name is not in `SUITE_HASHED_CONSTANTS`.
 
 # Returns
 - `String`: Canonical suite configuration text.
 """
-function suite_config_text()::String
+function suite_config_text(;
+    limit=suite_limit, reference=suite_reference, constants...
+)::String
+    unknown = setdiff(keys(constants), SUITE_HASHED_CONSTANTS)
+    isempty(unknown) || throw(ArgumentError("not in SUITE_HASHED_CONSTANTS: $unknown"))
     io = IOBuffer()
     for case in SUITE_CASES
         tag = case[1]
@@ -2898,22 +2916,22 @@ function suite_config_text()::String
         _print_all_config_sections(io, cfg, "suite.$(tag).")
     end
     for name in SUITE_HASHED_CONSTANTS
-        println(
-            io, "case.", name, "=", PSV._canonical_field_repr(getfield(@__MODULE__, name))
-        )
+        value = get(constants, name, getfield(@__MODULE__, name))
+        println(io, "case.", name, "=", PSV._canonical_field_repr(value))
     end
+    print(io, PSV.suite_digest_text(@__MODULE__; limit, reference))
     return String(take!(io))
 end
 
 """
-    suite_config_sha256() -> String
+    suite_config_sha256(; rules...) -> String
 
-Return 64-character lowercase hexadecimal SHA-256 digest of `suite_config_text()`.
+Return 64-character lowercase hexadecimal SHA-256 digest of `suite_config_text(; rules...)`.
 
 # Returns
 - `String`: Hexadecimal SHA-256 digest.
 """
-suite_config_sha256()::String = bytes2hex(sha256(suite_config_text()))
+suite_config_sha256(; rules...)::String = bytes2hex(sha256(suite_config_text(; rules...)))
 
 """
     expected_suite_config_summary() -> Dict{String,Any}

@@ -25,6 +25,7 @@ const DEFAULT_TEST_WEIGHTS = (
     "test_validation_spherical_momentum.jl" => 2.4,
     "test_fluid_advection_heat.jl" => 2.1,
     "test_ice_melting_heat.jl" => 2.0,  # estimate from a local run
+    "test_suite_digests.jl" => 2.0,  # estimate from a local run
     "test_rock_metal.jl" => 2.0,  # estimate from a local run
     "test_rock_metal_moves.jl" => 2.0,  # estimate from a local run
     "test_rock_metal_budgets.jl" => 2.0,  # estimate from a local run

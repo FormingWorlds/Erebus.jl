@@ -518,6 +518,19 @@ function evaluate_hydrofracture_resistance(
     end
 end
 
+const COLD_PRESSING = (minimum=0.42, span=0.46, pressure_bar=0.13, exponent=1.72)
+const SINTERING = (
+    contacts=8,
+    contact_margin=1.0e-12,
+    gas_cal=1.9872,
+    closure=0.1,
+    dphi_max=0.01,
+    max_substeps=1000,
+)
+const POROUS_CONDUCTIVITY = (
+    low=0.08, high=0.167, offset=1.2, start=0.2, stop=0.4, floor=1.0e-3
+)
+
 """
     phi_cold(P_bar)
 
@@ -546,7 +559,8 @@ starts to sinter.
 """
 function phi_cold(P_bar::Real)
     P = require_nonneg_finite(Float64(P_bar), "pressure P_bar")
-    return 0.42 + 0.46 / ((P / 0.13)^1.72 + 1.0)
+    c = COLD_PRESSING
+    return c.minimum + c.span / ((P / c.pressure_bar)^c.exponent + 1.0)
 end
 
 """
@@ -616,8 +630,8 @@ function grain_geometry(phi::Real, phi_0::Real, R0::Real)
         throw(DomainError(phi_0, "porosity phi_0 must be in [0, 1)"))
     phi <= phi_0 || throw(DomainError(phi, "porosity phi must not exceed phi_0"))
     # Contacts per grain, Z of Henke et al. (2012) Eq. 36
-    n_contacts = 8
-    X = max((1.0 - phi_0) / (1.0 - phi), 1.0 / 3.0 + 1.0e-12)
+    n_contacts = SINTERING.contacts
+    X = max((1.0 - phi_0) / (1.0 - phi), 1.0 / 3.0 + SINTERING.contact_margin)
     c = cbrt(X)
     # Eq. 36 with Eqs. 34, 35, 37: R0^3 = R^3 - Z/8 (2 R^3 - 3 R^2 R0 c + R0^3 X)
     f(R) = n_contacts / 8 * (2R^3 - 3R^2 * R0 * c + R0^3 * X) - R^3 + R0^3
@@ -722,8 +736,8 @@ function sintering_rate(
     require_nonneg_finite(A, "creep prefactor A")
     require_nonneg_finite(E_act, "activation energy E_act")
     require_positive_finite(n, "stress exponent n")
-    R_gas = 1.9872
-    F = phi <= 0.1 ? 10.0 * phi : 1.0
+    R_gas = SINTERING.gas_cal
+    F = phi <= SINTERING.closure ? inv(SINTERING.closure) * phi : 1.0
     return F * A * (1.0 - phi) * sigma_bar^n / (100.0 * R)^3 * exp(-E_act / (R_gas * T))
 end
 
@@ -876,8 +890,8 @@ function sinter_porosity_step(
     A::Real=4.0e-5,
     E_act::Real=85000.0,
     n::Real=1.5,
-    dphi_max::Real=0.01,
-    max_substeps::Integer=1000,
+    dphi_max::Real=SINTERING.dphi_max,
+    max_substeps::Integer=SINTERING.max_substeps,
 )
     # A BigFloat dt above floatmax is Inf in Float64, where the step runs
     dt_s = require_nonneg_finite(Float64(dt), "time step dt")
@@ -955,16 +969,17 @@ with a floor of 1e-3 W/(m K). The form is not continuous at φ = 0.2 and 0.4.
 function k_porous(k::Real, phi::Real)
     require_nonneg_finite(k, "solid conductivity k")
     require_unit_interval(phi, "porosity phi")
-    k1 = k * exp(-phi / 0.08)
-    k2 = k * exp(-1.2 - phi / 0.167)
-    k_eff = if phi < 0.2
+    c = POROUS_CONDUCTIVITY
+    k1 = k * exp(-phi / c.low)
+    k2 = k * exp(-c.offset - phi / c.high)
+    k_eff = if phi < c.start
         k1
-    elseif phi <= 0.4
+    elseif phi <= c.stop
         (k1^4 + k2^4)^0.25
     else
         k2
     end
-    return max(k_eff, 1.0e-3)
+    return max(k_eff, c.floor)
 end
 
 """
