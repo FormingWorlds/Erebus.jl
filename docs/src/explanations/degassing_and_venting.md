@@ -197,8 +197,9 @@ $$S_\mathrm{vent} = \min\!\left(\max\!\left(0,\,\sum_\mathrm{faces} C_\mathrm{fa
 
 Here $P_f$ is the pore-fluid pressure of the cell in Pa, and $C_\mathrm{face}$ is the hydraulic conductance of a face in $\text{Pa}^{-1}\text{s}^{-1}$.
 The Darcy flux in the rock is $\mathbf{q}_D$ in m/s, so $\nabla\cdot\mathbf{q}_D$ is the water that the cell loses to its neighbours, per cell volume and time.
-The free water $A$ in $\text{s}^{-1}$ is the liquid volume $V_\mathrm{drain}$ that a vent can take from the rock markers around the node after the reaction of the step, divided by the cell volume and by the time step $\Delta t$ ([Ice Stays in the Rock](#Ice-Stays-in-the-Rock)).
-It counts only the pores above the smallest porosity $\phi_{\min}$, which is `poroelasticity.phimin`.
+The free water $A$ in $\text{s}^{-1}$ is the volume of water that the vents can take from the rock markers around the node, divided by the cell volume and by the time step $\Delta t$.
+This volume is the weighted sum of the drainable volume $V_\mathrm{drain}$ of these markers after the reaction of the step ([Ice Stays in the Rock](#Ice-Stays-in-the-Rock)).
+For each marker, $V_\mathrm{drain}$ is the smaller of its liquid pore water and its pore volume above the smallest porosity $\phi_{\min}$, which is `poroelasticity.phimin`.
 Water that flows into a surface cell can therefore leave in the same step, also where the pores of the cell are full.
 
 This rule gives 3 states of a surface cell:
@@ -252,8 +253,11 @@ Here $V_p$ is the pore volume of the marker in $\text{m}^3$ (in $\text{m}^2$, pe
 
 The pressure nodes are the centres of the grid cells.
 Each marker shares the losses and gains of the 4 pressure nodes around it, with a weight for each node that depends on its position.
-The code calculates $V_p$ and $V_\mathrm{drain}$ once per step and uses the same values at all 4 nodes.
-They belong to the porosity after the reaction of the minerals, and after gas from melt has entered the pores.
+For this, the code uses the same $V_p$ and $V_\mathrm{drain}$ of a marker at all 4 nodes.
+Both volumes belong to the porosity after the reaction of the minerals, and after gas from melt has entered the pores.
+The pressure solve runs before this gas enters the pores, so its free water $A$ can leave the gas out.
+
+With surface vents (`venting.active = true`), the rule depends on the ice at the node.
 
 At a node where all markers hold liquid water alone, flow and vent count together.
 The net loss of the node is the net outflow by Darcy flow plus the outflow of the vent.
@@ -266,10 +270,15 @@ The flow carries ice and water together, so its net loss or gain follows the wei
 The vent takes liquid water only, so its loss follows the weighted $V_\mathrm{drain}$ first.
 Any excess follows the weighted pore volume.
 
-With `venting.active = false` the code does not use the melted fraction here.
+Without surface vents (`venting.active = false`), the code uses neither the melted fraction nor $V_\mathrm{drain}$ here.
 The net loss or gain by the flow then follows the weighted pore volume at all nodes.
 
-A marker gives at most its $V_\mathrm{drain}$ under 3 conditions: `venting.active = true`, liquid water alone at all 4 nodes, and enough drainable water at each of them.
+A marker loses at most its $V_\mathrm{drain}$ if 3 conditions hold:
+
+- The surface vents are on.
+- All markers around the 4 nodes hold liquid water alone.
+- At each of these nodes, the net loss by flow and vent together is at most the sum of the weighted $V_\mathrm{drain}$.
+
 A loss that follows the pore volume can take a marker below $\phi_{\min}$.
 The code then adds the missing water and counts it ([water budget](governing_equations.md#Pore-Water-of-the-Rock-Markers-and-the-Water-Budget)).
 
@@ -292,7 +301,7 @@ The vented water has 2 parts, in the unit of $V_p$.
 The Darcy flow brings the part $\Delta V_\mathrm{flow}$ to the marker in the same step, and $\Delta V_\mathrm{own}$ is the rest.
 The flow moves the pore water of a cell as it is, liquid and ice, so $g$ is the melted fraction of the water that flows in, a mean over the cells that it comes from.
 For this heat, the vents take the water that flows in first, and then the water that the pores held before.
-This order does not change how much water each marker loses.
+This order does not change how much pore water each marker loses in the step.
 Water that flows on into the next cell needs no heat, because it takes its ice with it.
 Liquid water ($g = 1$) that replaces all vented water of a marker therefore does not cool this marker, although it holds ice.
 
@@ -349,6 +358,7 @@ None of the 4 papers below describes a limit by the water that a cell can give i
     `drainable_pore_volume` gives $V_\mathrm{drain}$, and `pore_water_share!` gives $f_\mathrm{cell}$, the mean of $f$ over the rock markers around a pressure node, weighted with their pore volumes.
     `pore_water_loss` shares the loss at each node over the markers.
     For the heat, it keeps 2 inflows apart: the inflow that leaves through a vent at nodes with liquid water alone, and all inflow at nodes with ice.
+    At nodes with liquid water alone, the vented water that the code records for each marker follows the same order, inflow first.
     `_inflow_ice_share` gives $1 - g$ for each pressure node, the mean share of ice in the cells upstream after the thermal solve, weighted with their fluxes into the cell.
     A marker gets the inflow and its ice from the 4 nodes around it.
     `_melt_vented_ice!` takes the heat $\Delta H$ after the marker update, with the heat capacity of the rock and the water that stay.

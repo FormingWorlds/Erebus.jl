@@ -94,15 +94,15 @@ The vents take the volume $S_\mathrm{vent} V \Delta t$ from it, with the [vent r
 The markers around the centre of the cell, its pressure node, share these losses.
 Each marker counts with a weight that depends on its position.
 The drainable volume of a marker is the smaller of 2 volumes: its liquid pore water, and its pore volume above the smallest porosity `poroelasticity.phimin`.
-With `venting.active = false`, each marker gives water in proportion to its pore volume.
-With `venting.active = true`, the rule depends on the ice around the node:
+Without surface vents (`venting.active = false`), each marker gives water in proportion to its pore volume.
+With surface vents (`venting.active = true`), the rule depends on the ice around the node:
 
 - Without ice, the code adds the losses by the flow and by the vents.
   Each marker gives a part of this sum in proportion to its drainable volume.
 - With ice, the loss by the flow follows the pore volume.
   Only the loss by the vents follows the drainable volume.
 
-[Ice Stays in the Rock](degassing_and_venting.md#Ice-Stays-in-the-Rock) gives the rule for a gain of water and for a loss that exceeds the drainable volume.
+[Ice Stays in the Rock](degassing_and_venting.md#Ice-Stays-in-the-Rock) gives the rule for a gain of water, and for a node that loses more than the sum of the weighted drainable volumes.
 A marker that loses the share $f_m$ of its pore water keeps its rock.
 The share is a number without a unit, and it is negative for a marker that gains water.
 The new porosity is
@@ -160,6 +160,7 @@ The telemetry file reports the budget; [Output Inspection](../howto/outputs.md#W
 
     $$f_m = \sum_{k=1}^{4} w_k \left(p_k + d_k\,\frac{V_{\mathrm{drain},m}}{V_{p,m}}\right)$$
 
+    The second term is 0 for a marker or a node without drainable volume.
     A node without pore volume has the share 0: its vent takes nothing, and the flow that leaves or enters it counts as flow to air.
     The sum of the losses over the markers therefore equals the sum over the nodes to rounding.
     The divergence uses the face fluxes and the face weights of the solved continuity row.
