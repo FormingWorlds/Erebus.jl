@@ -542,7 +542,9 @@ const IMV = IceMeltingValidation
     end
 
     @testset "A run that stops while its ice melts goes on with the same numbers" begin
-        cfg = IMV.box_config(; side=140.0e3, Nx=17, dt_yr=4.0e3)
+        cfg = IMV.box_config(;
+            side=140.0e3, Nx=17, dt_yr=4.0e3, surface_temperature=:insulated
+        )
         simulate(dir, restart_from) = with_logger(NullLogger()) do
             Erebus.simulation_loop(
                 Erebus.override_config(
