@@ -158,14 +158,15 @@ end
         :constant
     @test_throws "pore_properties" set(cfg, "thermodynamics.pore_properties" => "ice")
     # The constants of [materials] would have no effect
-    for rhocp in (2.0e6, 1.00000001e6)
-        values = [rhocp, 1.0e6, 3.0e6]
+    for values in
+        ([2.0e6, 1.0e6, 3.0e6], [1.00000001e6, 1.0e6, 3.0e6], [1.0e6, 2.0e6, 3.0e6])
         @test_throws "rhocpfluidm" set(cfg, "materials.rhocpfluidm" => values)
     end
     # Pores that melt keep their mass
     for rho_ice in (917.0, 1000.00001)
         @test_throws "rho_ice" set(cfg, "thermodynamics.rho_ice" => rho_ice)
     end
+    @test_throws "rho_ice" set(cfg, "materials.rhofluidm" => [1000.0, 917.0, 1.0])
     @test set(SimulationConfig(), "thermodynamics.rho_ice" => 917.0) isa SimulationConfig
     mktempdir() do dir
         file = joinpath(dir, "pores.toml")
@@ -327,13 +328,53 @@ end
         g.tk2 .= 272.99998
         done = Erebus._accept_pore_heat!(state, th, coords, cfg, nothing, 2, pass)
         @test done.thermochemical_converged && done.tkerr < 0.00083
+        # 1 node far from the first one is enough to ask for another pass
+        i, j = coords.Ny1 - 1, coords.Nx1 - 1
+        th.Q_ice[i, j] *= 3.0
+        g.tk2 .= 272.99998
+        again = Erebus._accept_pore_heat!(state, th, coords, cfg, nothing, 2, pass)
+        @test !again.thermochemical_converged && isapprox(again.tkerr, 0.00142; atol=1.0e-6)
         # Cold ice stores less heat, so the corrected cooling is larger than that of the solve
-        box = PH_BOX.start_box(ph_config(; DTmax=1.0); temperature=(x, y) -> 220.0)
+        cold(; kw...) =
+            PH_BOX.start_box(ph_config(; DTmax=1.0, kw...); temperature=(x, y) -> 220.0)
         R = 0.8 * 3.3e6 + 0.2 * filling(220.0)
         source = -0.99999 * R / (1.0e3 * PH_BOX.YEAR_S)
+        box = cold()
+        before = box.state.timesum
         PH_BOX.take_step!(box; source, shorten=true)
         @test 0.99 < maximum(abs, box.state.grids.DT) <= 1.0
-        @test box.state.dt < 1.0e3 * PH_BOX.YEAR_S
+        @test box.state.dt < 0.9999 * 1.0e3 * PH_BOX.YEAR_S
+        @test isapprox(box.state.timesum - before, box.state.dt; rtol=1.0e-9)
+        # A step gets shorter only on request, and not with decay, which would replace the source
+        @test_throws "did not converge with the step" PH_BOX.take_step!(cold(); source)
+        @test_throws "radioactive" PH_BOX.take_step!(
+            cold(; heating=true); source, shorten=true
+        )
+    end
+
+    @testset "A step without permission to shorten counts its full length" begin
+        cfg = ph_config(; DTmax=1.0, pore_properties=:constant)
+        box = PH_BOX.start_box(cfg; temperature=(x, y) -> 220.0)
+        dt, before = 1.0e3 * PH_BOX.YEAR_S, box.state.timesum
+        # The solve cuts the step by 5e-10, which is below the tolerance of the box
+        PH_BOX.take_step!(box; source=-1.0000000005 * 2.84e6 / dt)
+        @test 0.0 < 1.0 - box.state.dt / dt < 1.0e-9
+        @test isapprox(box.state.timesum - before, dt; rtol=1.0e-12)
+    end
+
+    @testset "Cooling ice holds less heat per kelvin than at the start of the step" begin
+        (; state, coords, cfg, ws) = PH_BOX.start_box(
+            ph_config(); temperature=(x, y) -> 250.0
+        )
+        th, shape = ws.thermal, size(state.grids.tk1)
+        foreach(A -> fill!(A, 0.0), (th.Q_ice, th.C_ice))
+        th.phi_rock_p .= 0.2
+        Erebus._add_pore_heat_terms!(
+            th, fill(250.0, shape), fill(200.0, shape), coords, filling, nothing, 1.0e10
+        )
+        # The heat capacity of ice changes by 7.037 J/(kg K) per kelvin, 1000 kg/m^3
+        @test isapprox(th.C_ice[3, 3], -0.2 * 7037.0 * 50.0; rtol=1.0e-10)
+        @test isapprox(th.Q_ice[3, 3], -0.2 * 7037.0 * 50.0^2 / 2.0e10; rtol=1.0e-9)
     end
 
     @testset "A pass that misses heat of the pores needs another pass" begin
