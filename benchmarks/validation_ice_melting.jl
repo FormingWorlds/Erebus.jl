@@ -175,6 +175,7 @@ Square box of porous rock without fluid flow, reaction and yielding.
 - `start_yr`: Time after the first solids at which the run starts [yr].
 - `salt`: Mass fraction of salt in the pore water [-].
 - `tkerrmax`: Tolerance of the thermal iteration [K].
+- `DTmax`: Largest change of the temperature of a node in a step [K].
 
 # Returns
 - `SimulationConfig`: Configuration with 1 fixed time step. `Erebus.override_config` refuses it
@@ -197,6 +198,7 @@ function box_config(;
     start_yr::Real=1.8e6,
     salt::Real=0.0,
     tkerrmax::Real=1.0e-3,
+    DTmax::Real=1.0e3,
 )
     zero3 = SVector(0.0, 0.0, 0.0)
     return SimulationConfig(;
@@ -210,11 +212,7 @@ function box_config(;
             spherical_flow=false,
         ),
         time=TimeConfig(;
-            start_time=start_yr,
-            dt_initial=dt_yr,
-            dt_longest=dt_yr,
-            dtcoefup=1.0,
-            DTmax=1.0e3,
+            start_time=start_yr, dt_initial=dt_yr, dt_longest=dt_yr, dtcoefup=1.0, DTmax
         ),
         materials=MaterialConfig(;
             alphasolidm=zero3,

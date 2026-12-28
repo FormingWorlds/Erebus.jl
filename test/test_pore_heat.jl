@@ -94,6 +94,8 @@ end
             sum_cp = PHV.heat_by_quadrature(f, T1, T2; breaks)
             @test isapprox(Erebus.pore_heat(f, T1, T2), sum_cp; rtol=1.0e-12)
             @test isapprox(Erebus.pore_heat(f, T2, T1), -sum_cp; rtol=1.0e-12)
+            down = PHV.heat_by_quadrature(f, T2, T1; breaks)
+            @test isapprox(down, -sum_cp; rtol=1.0e-12)
         end
         h = Erebus.pore_heat
         for f in (filling, brine)
@@ -158,7 +160,9 @@ end
     # The constants of [materials] would have no effect
     @test_throws "rhocpfluidm" set(cfg, "materials.rhocpfluidm" => [2.0e6, 2.0e6, 3.0e6])
     # Pores that melt keep their mass
-    @test_throws "rho_ice" set(cfg, "thermodynamics.rho_ice" => 917.0)
+    for rho_ice in (917.0, 1000.00001)
+        @test_throws "rho_ice" set(cfg, "thermodynamics.rho_ice" => rho_ice)
+    end
     @test set(SimulationConfig(), "thermodynamics.rho_ice" => 917.0) isa SimulationConfig
     mktempdir() do dir
         file = joinpath(dir, "pores.toml")
@@ -253,7 +257,8 @@ end
                 fill(300.0, shape), still, still, still, filling; coords, phi=wrong
             )
         end
-        for (T_node, T_up) in ((550.0, 530.0), (290.0, 255.0), (300.0, 480.0))
+        for (T_node, T_up) in
+            ((550.0, 530.0), (290.0, 255.0), (300.0, 480.0), (275.0, 300.0), (290.0, 310.0))
             T, qx, Q = fill(T_up, shape), zeros(shape), zeros(shape)
             T[5, 6] = T_node
             qx[5, 5], qx[5, 6] = 1.0e-7, -2.0e-7
@@ -265,10 +270,59 @@ end
             heat =
                 (1.0 - phi) * 3.3e6 * (T_up - T_node) +
                 phi * Erebus.pore_heat(filling, T_node, T_up)
-            # A node that warms takes the heat capacity at its start, which is the lower one
+            # The limit takes the lower one of the heat capacity at the start and the mean one
             least = min(abs(heat), R[5, 6] * abs(T_up - T_node))
             @test isapprox(abs(Q[5, 6]) / rate, least; rtol=1.0e-12)
-            @test T_up > T_node || abs(heat) < 0.99 * R[5, 6] * abs(T_up - T_node)
+            @test T_up > 310.0 || abs(heat) < 0.9999 * R[5, 6] * abs(T_up - T_node)
+        end
+        # A node with much air has a large porosity and few pores with water
+        T, qx, Q = fill(532.0, shape), zeros(shape), zeros(shape)
+        T[5, 6], qx[5, 5] = 550.0, 1.0e-7
+        solid, pores = 0.0016 * 3.3e6 + 0.998 * 1.0e3, 0.0004
+        R = @. solid + pores * filling(T)
+        rate = fluid_advection_inflow_rate(
+            T, qx, still, R, filling; coords, phi=fill(0.1002, shape)
+        )
+        compute_fluid_advection_heat!(Q, T, qx, still, filling; coords)
+        heat = solid * 18.0 + pores * Erebus.pore_heat(filling, 532.0, 550.0)
+        @test 0.5 * heat < -Q[5, 6] / rate <= heat
+    end
+
+    @testset "The last correction keeps the heat and the limit of the step" begin
+        # Heat leaves the pores although the solve gives the temperature of the start
+        box = PH_BOX.start_box(ph_config(); temperature=(x, y) -> 272.99998)
+        (; state, coords, cfg, ws) = box
+        g, th = state.grids, ws.thermal
+        g.tk1 .= g.tk2 .= 272.99998
+        state.dt = 1.0e10
+        g.RHOCP .= 0.8 * 3.3e6 + 0.2 * filling(272.99998)
+        th.phi_rock_p .= 0.2
+        th.C_ice .= 0.0
+        th.tk2_prev_iter .= 273.00002
+        th.Q_ice .= 667.1 / state.dt
+        Erebus._close_pore_heat!(state, th, coords, cfg, nothing)
+        warming = -667.1 / g.RHOCP[3, 3]
+        @test isapprox(g.tk2[3, 3], 272.99998 + warming; atol=1.0e-9)
+        @test isapprox(g.DT[3, 3], warming; atol=1.0e-9)
+        # Cold ice stores less heat, so the corrected cooling is larger than that of the solve
+        box = PH_BOX.start_box(ph_config(; DTmax=1.0); temperature=(x, y) -> 220.0)
+        R = 0.8 * 3.3e6 + 0.2 * filling(220.0)
+        source = -0.99999 * R / (1.0e3 * PH_BOX.YEAR_S)
+        @test_throws "did not converge with the step" PH_BOX.take_step!(box; source)
+        @test 0.99 < maximum(abs, box.state.grids.DT) <= 1.0
+        @test box.state.dt < 1.0e3 * PH_BOX.YEAR_S
+    end
+
+    @testset "The boxes count the heat of fusion of brine" begin
+        cfg = ph_config(; salt=0.2)
+        brine_melt = Erebus.pore_filling(cfg).T_melt
+        box = PH_BOX.start_box(cfg; temperature=(x, y) -> brine_melt)
+        given = 0.2 * PH_BOX.ICE_HEAT / 2.0 + 3.4e6
+        balance = PH_BOX.take_step!(box; source=given / (1.0e3 * PH_BOX.YEAR_S))
+        n = count(<(3), box.state.markers.core.tm)
+        @test brine_melt + 0.9 < box.state.markers.core.tkm[1] < brine_melt + 1.1
+        for heat in (balance.gained, balance.shared, balance.given)
+            @test isapprox(heat, given * n; rtol=1.0e-9)
         end
     end
 
@@ -635,6 +689,21 @@ end
     @test isapprox(last(two.centre), last(one.centre); atol=1.0) && last(one.centre) > 280.0
 end
 
+@testset "A small icy sphere cools by conduction as in a model with 1 dimension" begin
+    # In the 1-D model, 10 % more conductivity of the body moves the half radius by 8 K
+    filling = Erebus.PoreFilling(273.0, 2.0, 1000.0, 1000.0)
+    body = (; porosity=0.5238, start_yr=2.5e6, radius=30.0e3, years=4.0e6)
+    one = PHV.sphere_1d(filling; body...)
+    two = PHV.sphere_2d(; body..., Nx=33, dt_yr=20.0e3)
+    at = [round(Int, t / 2000.0) for t in two.t_yr]
+    for place in (:centre, :half)
+        @test maximum(abs, getproperty(two, place) .- getproperty(one, place)[at]) < 4.0
+    end
+    # The sphere passed its highest temperature, so conduction sets the end
+    @test last(one.half) < maximum(one.half) - 5.0
+    @test last(two.half) < maximum(two.half) - 5.0
+end
+
 @testset "Water begins to flow at the Rayleigh number of Lapwood" begin
     below, above = map(x -> PHV.onset_of_flow(; rayleigh=x * 4.0 * pi^2), (0.9, 1.1))
     @test last(below.speed) < 0.7 * below.speed[80]
@@ -654,7 +723,12 @@ end
     @test isapprox(one.T_peak, coarse.T_peak; atol=0.5)
     two = PHV.reacting_sphere_2d(; Nx=17, pore_properties=:temperature)
     @test isapprox(two.T_peak, one.T_peak; atol=10.0)
-    @test isapprox(two.t_peak, one.t_peak; atol=1.0e6)
+    # The reaction warms the centre before the cold of the surface arrives there. The highest point is
+    # flat, within 1 K for 1.3 Myr, so its time is no measure.
+    for t in (4.0e6, 4.25e6)
+        at(run) = run.peak[argmin(abs.(run.t_yr .- t))]
+        @test isapprox(at(two), at(one); atol=1.0)
+    end
     # The ice of the centre melts at the same time
     melted(run) = PHV.melting_time(run.t_yr, run.peak)
     @test isapprox(melted(two), melted(one); atol=2.0e4)
