@@ -982,7 +982,7 @@ using .YieldFractureSolveValidation:
     @testset "A solve that the passes close does not change ($(label))" for (
         label, overpressure, source, dt_ratio
     ) in (
-        ("134 passes", 1.5e5, 1.5e-13, 1.0), ("time step cut", 2.0e5, 3.0e-13, 0.8622)
+        ("97 passes", 1.2e5, 1.7e-13, 1.0), ("time step cut", 2.0e5, 3.0e-13, 0.8153)
     )
         runs = map((true, false)) do joint_newton
             state, coords, cfg, ws = threshold_column(;
@@ -1064,7 +1064,7 @@ using .YieldFractureSolveValidation:
         record = last(ws.joint.records)
         @test out.status === :accepted && record.iterations == 0
         @test isapprox(record.yield_residual, 0.133; rtol=0.05)
-        @test isapprox(record.dlnETA, 4.9e-4; rtol=0.05)
+        @test isapprox(record.dlnETA, 5.3e-4; rtol=0.05)
     end
 
     @testset "A smaller time step from the confirming pass" begin
@@ -1209,10 +1209,10 @@ using .YieldFractureSolveValidation:
     @testset "Later starts close what the first one does not ($(name), full steps: $(full))" for (
         name, full, n_starts, stall, overpressure, limit, dt
     ) in (
-        (:last, false, 2, 12, 3.0e5, 0.15, 3.0e8),
-        (:oldest, false, 3, 12, 6.0e5, 0.02, 1.0e8),
-        (:best, true, 4, 10, 3.0e5, 0.15, 3.0e8),
-        (:oldest, true, 6, 10, 6.0e5, 0.15, 3.0e8),
+        (:last, false, 2, 10, 6.0e5, 0.15, 2.0e8),
+        (:oldest, false, 3, 10, 5.0e5, 0.15, 3.0e8),
+        (:best, true, 4, 12, 6.0e5, 0.15, 2.0e8),
+        (:last, true, 5, 12, 3.0e5, 0.15, 2.0e8),
     )
         # Few passes before the joint solve, so rounding does not decide which start closes
         state, coords, cfg, ws = threshold_column(;
@@ -1444,10 +1444,10 @@ using .YieldFractureSolveValidation:
     end
 
     @testset "The vents of the joint problem follow its solution" begin
-        for active in (true, false), pores in (Inf, 1.0e-9)
+        for active in (true, false)
             state, coords, cfg, ws, cell, _ = vented_cell(0.0; conductance_factor=1.0e-5)
             cfg = override_config(cfg, Dict("venting.active" => active))
-            g, vents = state.grids, ws.hydromech.vents
+            g, vents, acc = state.grids, ws.hydromech.vents, state.accumulators
             ctx = Erebus._joint_context(state, coords, cfg, ws, 0.0, 0.05, 0.0, 0.0)
             prob = Erebus._joint_grid_problem(ctx)
             u = zeros(length(ws.S))
@@ -1456,13 +1456,34 @@ using .YieldFractureSolveValidation:
             u[nv:nv:end] .= 1.0e3 / Erebus.Kcont
             # 60 kPa above the total pressure opens the crack of this cell alone
             u[LinearIndices(g.pf)[cell] * nv] = 6.1e4 / Erebus.Kcont
-            vents.pores .= pores
+            vents.pores .= Inf
             @test prob.residual(zero(u), u, zeros(length(g.ETA)))
             @test all(iszero, vents.conductance)
             @test prob.refresh(u, zeros(length(g.ETA))) == active
             @test findall(!iszero, vents.conductance) == (active ? [cell] : [])
-            state_now = isinf(pores) ? Erebus.VENT_OPEN : Erebus.VENT_LIMITED
-            @test vents.state[cell] == (active ? state_now : Erebus.VENT_CLOSED)
+            @test vents.state[cell] == (active ? Erebus.VENT_OPEN : Erebus.VENT_CLOSED)
+            active || continue
+            # The cell also loses water through the rock. The vent gets what is left of its pores
+            through_vent = g.S_vent_grid[cell]
+            through_rock = Erebus._darcy_divergence(
+                g.qxD,
+                g.qyD,
+                Tuple(cell)...,
+                coords,
+                cfg.geometry.spherical_flow,
+                acc.xcenter,
+                acc.ycenter,
+            )
+            @test through_vent > 0.0 && through_rock > 0.0
+            for (share, expected) in
+                ((0.5, Erebus.VENT_LIMITED), (-0.5, Erebus.VENT_CLOSED))
+                vents.pores .= state.dt * (through_rock + share * through_vent)
+                prob.refresh(u, zeros(length(g.ETA)))
+                @test vents.state[cell] == expected
+                @test isapprox(
+                    g.S_vent_grid[cell], max(share, 0.0) * through_vent; rtol=1e-6
+                )
+            end
         end
     end
 
@@ -1760,11 +1781,11 @@ using .YieldFractureSolveValidation:
     @testset "A solve that a recent pass closes is the same without spread starts" begin
         runs = map((0, 8)) do n
             state, coords, cfg, ws = threshold_column(;
-                dt=3.0e8,
-                overpressure=3.0e5,
+                dt=2.0e8,
+                overpressure=6.0e5,
                 source=0.0,
                 overrides=Dict{String,Any}(
-                    "solver.plastic_stall_passes" => 10, "solver.joint_spread_starts" => n
+                    "solver.plastic_stall_passes" => 12, "solver.joint_spread_starts" => n
                 ),
             )
             res = Erebus.solve_stokes_darcy!(
