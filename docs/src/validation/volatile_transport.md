@@ -323,18 +323,21 @@ The test checks that it equals the water that the rock lost, within `0.1`% on 2 
 
 The code keeps the porosity of each marker at or above the minimum value of `0.015`.
 If the calculated loss takes a marker below this value, the code adds the missing water and counts it.
+The upper porosity limit can remove water.
+The net addition is the water that the code adds minus the water that it removes.
+The initial water mass is all water of the rock at the start, in minerals and in pores.
 
 In the 33-node body that forms at `1.10` Myr, the rock holds enough water for all of its loss, so the code adds none.
-The test limits the net addition to `1.0e-12` of the initial water mass.
+The test limits the size of the net addition to `1.0e-12` of the initial water mass.
 The same body on 65 nodes needs no added water either.
 
-The 17-node test starts all rock at the minimum porosity.
-This rock has no water to give, so the code adds all the water that the vents take.
-The test checks that the 2 masses agree.
+A separate test uses 17 nodes per side and follows a body that forms at `1.10` Myr for `60` kyr.
+All its rock starts at the minimum porosity, so the pores have no water to give.
+The code adds all the water that the vents take in this time.
+The test checks that the 2 masses agree within a relative difference of `1.0e-6`.
 It also checks that the added water lies between `1.0e-6` and `1.0e-4` of the initial water mass.
 
-The upper porosity limit can remove water.
-The record gives the net addition in kg and as a fraction of all water at the start.
+The record gives the net addition in kg and as a fraction of the initial water mass.
 The fraction must lie between zero and `5.5e-3`.
 This upper limit is one tenth of the `0.055` tolerance for the fraction of bound water in the hot cases.
 The two fractions have different denominators because the bound fraction uses only the water initially in minerals.
@@ -343,7 +346,7 @@ The limit in kg uses the initial water mass of a uniform sphere with the same ra
 The transport check sums water in minerals, pores, the atmosphere and space.
 It subtracts the net addition from the change in this sum.
 The absolute residual divided by the initial water mass must stay below or equal to `1.0e-12`.
-The test starts a body at the minimum porosity and checks that the code records the added water even when the residual is small.
+The 17-node test applies the same limit to a body in which the code adds water.
 
 The core carbon $f_{\text{core,C}}$ of the magma-ocean sweep does not fall at each later formation time.
 The body of `0.27` Myr puts `0.54` of its carbon into the core and the body of `0.35` Myr `0.55` (1-D: `0.57` and `0.61`).
@@ -357,8 +360,10 @@ At cold late formation times ($t_{\text{form}} = 2.50$ Myr in the magma-ocean sw
         - magma-ocean $t_{\text{form}}$ sweep: $f_{\text{retained,H}}$ inside `0.070` and $f_{\text{core,C}}$ inside `0.055` of 1-D (`atol = 1.0e-3` at sub-threshold `2.50` Myr), with $f_{\text{retained,H}}$ rising strictly over all 5 points and $f_{\text{core,C}}$ in the order of the 1-D model, enforced in `check_suite_record_static`;
         - hydrous serpentine $t_{\text{form}}$ sweep: bound water fraction $f_{\text{bound,H}_2\text{O}}$ inside `0.055` of 1-D (known failure at `1.10` Myr; `atol = 1.0e-3` at sub-threshold `2.10` and `3.00` Myr), central temperature $T_{\text{centre}}$ inside `15.0` K, monotonic ordering over all 5 points;
         - hydrous water budget: relative transport residual at most `1.0e-12`, net addition from zero to `5.5e-3` of the initial water mass, with a separate check in kg;
+        - added water of the live run at 33 nodes: size at most `1.0e-12` of the initial water mass;
+        - added water of the live run at 17 nodes: between `1.0e-6` and `1.0e-4` of the initial water mass, and equal to the vented water with `rtol = 1.0e-6`;
         - body-radius $R_p$ sweep: escaped fraction `esc_frac_total` inside `0.050`, `0.020`, `1.5e-3`, and `3.5e-4` of 1-D for `{35, 50, 150, 300}` km (each rejecting `0.0`), with strict monotonic decrease from `35` km to `300` km enforced in `check_suite_record_static`.
-    - Test id: testsets "Case 2: Standalone 1-D spherical reference conservation and grid convergence", "Hydrous sweep: water that the smallest porosity adds is no drift" and "Case 4: Live Nx = 65 CI record, static suite record, exporter CLI, and asset catalog" in `test/test_validation_volatile_transport.jl`.
+    - Test id: testsets "Case 2: Standalone 1-D spherical reference conservation and grid convergence", "The 33-node body can supply its water loss above the porosity limit", "Hydrous sweep: water that the smallest porosity adds is no drift" and "Case 4: Live Nx = 65 CI record, static suite record, exporter CLI, and asset catalog" in `test/test_validation_volatile_transport.jl`.
     - Command: `julia --project=. tools/check_validation.jl --check benchmarks/records/volatile_transport_suite.toml`.
 
 ---
