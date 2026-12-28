@@ -438,7 +438,7 @@ $(SIGNATURES)
 
 Each iteration passes the time step of its previous reaction call as `dt_prev`, so the
 reaction scales its previous iterate to the current time step. Returns a `NamedTuple` with
-the convergence flags and `dt_next`.
+the convergence flags, `dt_next` and the metal flow balance of the converged iteration, if any.
 """
 function solve_thermomechanical_iterations!(
     state::SimulationState,
@@ -452,6 +452,7 @@ function solve_thermomechanical_iterations!(
     dt_aphimax_step_max = 0.0
     plastic_converged = true
     thermochemical_converged = false
+    metal_balance = nothing
     last_plastic_residual = 0.0
     last_tkerr = 0.0
     last_pferr = 0.0
@@ -513,6 +514,7 @@ function solve_thermomechanical_iterations!(
         dt_reduced_by_maxDT = dt_reduced_by_maxDT || th_res.dt_reduced_by_maxDT
 
         if th_res.thermochemical_converged
+            metal_balance = th_res.metal_balance
             thermochemical_converged = true
             break
         elseif titer == max_iters
@@ -540,6 +542,7 @@ function solve_thermomechanical_iterations!(
         plastic_converged,
         last_plastic_residual,
         thermochemical_converged,
+        metal_balance,
         last_tkerr,
         last_pferr,
         dt_next,

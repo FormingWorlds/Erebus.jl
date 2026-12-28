@@ -163,6 +163,63 @@ function _restore_rock_before_exchange!(
 end
 
 """
+Sum the iron and bound water of a rock mix with the weights of the metal flow.
+
+$(SIGNATURES)
+
+# Arguments
+- `markers`: marker arrays with the amounts of silicate and metal
+- `cfg`: simulation configuration
+- `sulfur`: sulfur of the metal [ppm by mass] at the time of those amounts
+
+# Returns
+- `NamedTuple`: all iron, oxidised iron and bound water [kg, or kg/m in a planar body]
+"""
+function _metal_flow_inventory(
+    markers::MarkerArrays, cfg::SimulationConfig, sulfur=markers.groups.metal.Xfe_S_m
+)
+    (; core, groups) = markers
+    geo = cfg.geometry
+    ring = _amounts_without_ring(geo.spherical_metric, geo.spherical_flow)
+    metal_iron = oxidised = bound = 0.0
+    for m in eachindex(core.tm)
+        core.tm[m] < 3 || continue
+        depth = ring ? core.w3d_m[m] : 1.0
+        n = core.n_rock_m[m] * depth
+        silicate = n * VDˢ * cfg.materials.rhosolidm[core.tm[m]]
+        w_S = sulfur[m] * 1.0e-6
+        metal = core.v_metal_m[m] * depth * metal_phase_density(w_S)
+        metal_iron += metal * (1.0 - w_S)
+        oxidised += if cfg.redox.active
+            redox = groups.redox
+            (silicate + metal) * M_Fe * (redox.nFe2_m[m] + redox.nFe3_m[m])
+        else
+            silicate * groups.metal.w_Fe_silicate0_m[m]
+        end
+        bound += n * core.XWsolidm[m] * MH₂O
+    end
+    return (; iron=metal_iron + oxidised, oxidised, bound)
+end
+
+"""
+Relative changes in iron and bound water due to metal flow alone.
+
+$(SIGNATURES)
+
+# Arguments
+- `before`, `after`: inventories before and after the exchange [kg or kg/m]
+
+# Returns
+- `NamedTuple`: signed changes relative to the initial amounts [-]. An empty reservoir
+  gives zero if it stays empty and `missing` if it gains mass.
+"""
+function _metal_flow_change(before, after)
+    return map(before, after) do a, b
+        return iszero(a) ? (iszero(b) ? 0.0 : missing) : (b - a) / a
+    end
+end
+
+"""
 Give the markers that metal left or reached their new amounts, and count their water.
 
 $(SIGNATURES)
@@ -178,7 +235,7 @@ counts as new water of the step.
 - `XWsolidm_new`: hydrated fraction of the silicate after it moved [-]
 
 # Returns
-- `nothing`
+- Relative changes of all iron, oxidised iron and bound water [-], or `nothing` without a mix.
 
 # Throws
 - `ErrorException`: if the reaction of these markers did not keep their water
@@ -188,7 +245,7 @@ function _trade_moved_metal!(
     cfg::SimulationConfig,
     ws::SimulationWorkspaces,
     XWsolidm_new::Vector{Float64},
-)::Nothing
+)
     core, acc = state.markers.core, state.accumulators
     Xfe_bulk = state.markers.groups.metal.Xfe_bulk
     traded = filter(
@@ -197,13 +254,20 @@ function _trade_moved_metal!(
     _count_reaction_before_trade!(acc, core, cfg, traded)
     water() = rock_water_mass(core, core.XWsolidm, core.phinewm; markers=traded)
     before = water()
+    # The metal has its new sulfur already, but the marker still holds its initial volumes.
+    initial = if has_rock_mix(cfg)
+        _metal_flow_inventory(state.markers, cfg, ws.Xfe_S_m_step_start)
+    else
+        nothing
+    end
     trade_silicate_for_metal!(core, Xfe_bulk, XWsolidm_new)
     if cfg.geometry.spherical_metric && !cfg.geometry.spherical_flow
         wb = acc.water_budget
         acc.water_budget = (; wb..., new=wb.new + water() - before)
     end
     _keep_silicate_iron!(state, cfg, ws)
-    return nothing
+    initial === nothing && return nothing
+    return _metal_flow_change(initial, _metal_flow_inventory(state.markers, cfg))
 end
 
 """
@@ -899,6 +963,7 @@ function solve_thermal_energy!(
         cfg.coreformation.settling_active ||
         cfg.metal_partition.active
 
+    metal_balance = nothing
     if coreformation_active_val && haskey(state.markers.groups, :metal)
         metal = state.markers.groups.metal
         _restore_segregation_step_start!(state, cfg, ws)
@@ -970,7 +1035,9 @@ function solve_thermal_energy!(
             XWsolidm=XWsolidm_new,
             workspace=ws.metal_segregation,
         )
-        seg_res.n_subcycles > 0 && _trade_moved_metal!(state, cfg, ws, XWsolidm_new)
+        if seg_res.n_subcycles > 0
+            metal_balance = _trade_moved_metal!(state, cfg, ws, XWsolidm_new)
+        end
         state.accumulators.max_v_seg_prev = seg_res.max_v_char
     end
 
@@ -1132,7 +1199,13 @@ function solve_thermal_energy!(
         pferr=pferr,
     )
     outcome = (;
-        thermochemical_converged, maxDTcurrent, dt_next, dt_reduced_by_maxDT, tkerr, pferr
+        thermochemical_converged,
+        maxDTcurrent,
+        dt_next,
+        dt_reduced_by_maxDT,
+        tkerr,
+        pferr,
+        metal_balance,
     )
     return _accept_pore_heat!(state, ws.thermal, coords, cfg, fixed, titer, outcome)
 end

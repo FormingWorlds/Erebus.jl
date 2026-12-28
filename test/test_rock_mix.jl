@@ -1084,7 +1084,9 @@ end
 
 @testset "A trace of FeS cannot hold all the carbon of oxidised metal" begin
     iron, sulfide = 0.18, 0.0001
-    rho = inv(iron / MIX_RHO_FE + sulfide / MIX_RHO_FES + (1 - iron - sulfide) / MIX_RHO_SIL)
+    rho = inv(
+        iron / MIX_RHO_FE + sulfide / MIX_RHO_FES + (1 - iron - sulfide) / MIX_RHO_SIL
+    )
     share = rho * (iron / MIX_RHO_FE + sulfide / MIX_RHO_FES)
     w_S = sulfide / (iron + sulfide) * MIX_S / (MIX_FE + MIX_S)
     metal = (;
@@ -1101,9 +1103,12 @@ end
     @test minimum((h, c, n)) >= 0.0
     # The caller accounts for the change in silicate mass after the transfer.
     water = sil.XH2Om[1] * 1.0e4 * 2.0 * Erebus.M_H / Erebus.M_H2O
-    for (before, left, moved) in ((250.0, h, water), (1000.0, c, sil.XCm[1]), (150.0, n, sil.XNm[1]))
+    for (before, left, moved) in
+        ((250.0, h, water), (1000.0, c, sil.XCm[1]), (150.0, n, sil.XNm[1]))
         @test isapprox(
-            left * sulfide + moved * (1 - iron - sulfide), before * (iron + sulfide); rtol=1.0e-10
+            left * sulfide + moved * (1 - iron - sulfide),
+            before * (iron + sulfide);
+            rtol=1.0e-10,
         )
     end
 end
