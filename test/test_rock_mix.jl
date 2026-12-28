@@ -804,6 +804,57 @@ end
     @test isapprox(core.hrtotalm[m], rho * per_iron * mix.all_iron / 100.0; rtol=1.0e-4)
 end
 
+@testset "Decay heat of 60Fe follows the iron of each rock" for active in (true, false)
+    accretion = AccretionConfig(;
+        active=true,
+        track_accretion_time=false,
+        w_metal_iron_accreted=0.0,
+        w_metal_sulfide_accreted=16.0,
+        w_silicate_FeO_accreted=13.0,
+    )
+    base = mix_body_config(ROCK_MIXES[4]; accretion)
+    th = RMV.with_fields(base.thermodynamics; hr_al=false, hr_fe=true)
+    cfg = RMV.with_fields(base; thermodynamics=th, redox=RedoxConfig(; active))
+    (; state, coords) = RMV.body_state(cfg)
+    markers, geo = state.markers, cfg.geometry
+    core = markers.core
+    r = hypot.(core.xm .- geo.xcenter, core.ym .- geo.ycenter)
+    core.tm[r .> 0.7 * geo.rplanet] .= 3
+    old = findfirst(<(3), core.tm)
+    air = core.tm .> 2
+    Erebus.advance_accretion_boundary!(
+        0.7 * geo.rplanet,
+        0.2 * geo.rplanet,
+        markers;
+        cfg,
+        coords,
+        geo.xcenter,
+        geo.ycenter,
+        XWsolid_accreted=0.0,
+    )
+    new = findfirst(air .& (core.tm .< 3))
+    state.dt = 0.0
+    Erebus.radiogenic_heating!(state, coords, cfg)
+    tau = th.t_half_fe / log(2.0)
+    power = th.f_fe * th.ratio_fe * th.E_fe * exp(-state.timesum / tau) / (tau * 0.182)
+    for (m, mix) in ((old, ROCK_MIXES[4]), (new, ROCK_MIXES[1]))
+        iron = mix.iron + mix.sulfide * MIX_FE / (MIX_FE + MIX_S) + mix.FeO * MIX_FE / MIX_FEO
+        rho = mix_solid_by_hand(mix).rho * (1.0 - core.phim[m])
+        @test isapprox(core.hrtotalm[m], power * rho * iron / 100.0; rtol=1.0e-10)
+    end
+    if active
+        # Transfer all the iron of the initial FeO to metal at constant dry volume.
+        redox = markers.groups.redox
+        n = redox.nFe2_m[old] + redox.nFe3_m[old]
+        redox.nFe2_m[old] = redox.nFe3_m[old] = 0.0
+        redox.nFe0_m[old] += n
+        before = core.hrtotalm[old]
+        Erebus._move_melt_iron!(redox, markers.groups.metal, nothing, old, n, MIX_RHO_SIL)
+        Erebus.radiogenic_heating!(state, coords, cfg)
+        @test isapprox(core.hrtotalm[old], before; rtol=1.0e-10)
+    end
+end
+
 @testset "Decay heat of 26Al stays with the silicate, $(mix.iron) + $(mix.sulfide) wt%" for mix in
                                                                                             ROCK_MIXES
 
