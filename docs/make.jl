@@ -25,6 +25,7 @@ makedocs(;
             "Quickstart" => "tutorials/quickstart.md",
             "2D Hydrothermal Circulation" => "tutorials/hydrothermal_circulation.md",
             "Planetesimal Differentiation" => "tutorials/planetesimal_differentiation.md",
+            "Iron, FeS and the First Core" => "tutorials/core_and_iron_content.md",
             "Growth to Lunar Mass" => "tutorials/growth_to_lunar_mass.md",
         ],
         "How-To Guides" => [

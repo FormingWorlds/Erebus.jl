@@ -200,6 +200,67 @@ This keeps the iron and the FeS of the cell, but it removes differences between 
 
 ---
 
+## Core of 4 rocks, against a 1-D model
+
+**Why this check exists.**
+This check fails if solid iron sinks together with the melt, if the melt starts to flow at a wrong share of the volume, or if the core gets the wrong sulfur.
+
+**What it tests.**
+A porous sphere of $20$ km radius forms $0.85$ million years after CAIs at $170$ K, and the decay of $^{26}$Al heats it.
+We follow it for $1.2$ million years with each of the 4 rocks, and compare the core with that of a 1-D model.
+
+**How we know the right answer.**
+A separate program solves the same balance of heat, iron and FeS for $400$ shells of a sphere.
+It shares no code for the metal with `Erebus.jl`.
+A calculation by hand checks this program: in a body of $1313$ K that has drained for a long time, the rock keeps its solid iron and $5$ % melt, and all other metal is in the core.
+This balance gives a core radius of $6.07$ km for the third rock, and the program gives $6.10$ km with shells of $0.1$ km.
+
+**Why it matters.**
+Rock with more iron does not make a larger core here.
+The first melt needs FeS, so the rock with $18$ % iron and $3$ % FeS makes too little melt and keeps all its metal.
+
+```@raw html
+<div class="validation-fig-light">
+```
+![Core radius of 4 rocks over time, and the metal and its sulfur against the distance from the centre at the end.](../assets/validation_rock_mix_core_light.svg)
+```@raw html
+</div>
+<div class="validation-fig-dark">
+```
+![Core radius of 4 rocks over time, and the metal and its sulfur against the distance from the centre at the end.](../assets/validation_rock_mix_core_dark.svg)
+```@raw html
+</div>
+```
+
+**How to read the plot.**
+In panel (a) the lines are the 1-D model and the dots are Erebus, with 1 colour for each rock.
+The rock without free iron melts last, at the melting point of FeS.
+Panels (b) and (c) show the third rock at the end: the core holds $65$ % metal, and its metal has more sulfur than the rock had.
+On the grid the edge of the core spreads over 2 to 3 cells of $0.75$ km, so the dots of the radius lie up to about half a cell below the lines.
+
+| Free iron + FeS | Core radius: 1-D model | Erebus | Core mass: 1-D model | Erebus | Sulfur of the core: 1-D model | Erebus |
+|:---|:---|:---|:---|:---|:---|:---|
+| $0 + 16$ % | $6.40$ km | $6.00$ km | $3.45 \times 10^{15}$ kg | $2.79 \times 10^{15}$ kg | $36.5$ % | $36.5$ % |
+| $6 + 12$ % | $7.10$ km | $6.74$ km | $5.08 \times 10^{15}$ kg | $4.24 \times 10^{15}$ kg | $29.2$ % | $29.4$ % |
+| $12 + 8$ % | $5.35$ km | $5.06$ km | $2.25 \times 10^{15}$ kg | $1.86 \times 10^{15}$ kg | $26.2$ % | $26.2$ % |
+| $18 + 3$ % | no core | no core | | | | |
+
+**Known limit.**
+The result depends on the share of the volume from which on the melt flows, $5$ % by default.
+With $2$ % the 1-D model gives the third rock a core of $7.00$ km and $5.0 \times 10^{15}$ kg, and the rock with $18$ % iron then forms a core as well.
+The mass of the core on the grid is $17$ to $19$ % too low with 65 nodes, and $28$ % with 33 nodes, because the cells at its edge hold metal that is not packed.
+All runs of this case use a tenth of the default permeability of the metal, which needs fewer short steps of the flow.
+With the default the 1-D model puts at most $3$ % more metal in the core, and half of it arrives up to $25\,000$ years earlier.
+
+!!! details "Test details"
+    - Reference: `solve_metal_mix_sphere` in `benchmarks/validation_metal_mix.jl`. With 200 shells or with steps of 10 000 years in place of 5000 years the radius changes by at most 50 m.
+    - Tolerance at 65 nodes, as for the percolation case of [Core Formation](core_formation.md): 1.25 cells for the radius and 40 000 years for the time at which the core has half of its last radius. The runs differ by at most 0.54 cells and 13 000 years.
+    - The test runs the third rock with 33 nodes: 0.5 cells for the radius, 0.5 % for the sulfur of the core and 80 000 years for the time at which the core has half of its last mass.
+    - Test ids: testsets "A drained sphere keeps its solid iron and 5.0 % of melt" and "Core of a sphere that heats up, in 2-D and in 1-D" in `test/test_rock_mix_core.jl`.
+    - Command: `julia --project=. -e 'using Test; include("test/test_rock_mix_core.jl")'`; all runs of the figure: `julia --project=. scripts/run_validation_metal_mix.jl <folder>`.
+
+---
+
 ## What the rule leaves out
 
 - The metal of real meteorites holds nickel, phosphorus and carbon, which let it melt at a lower temperature. The model has none of them.
