@@ -127,7 +127,7 @@ The amount of the first melt therefore decides if a core forms before the silica
 **How to read the plot.**
 Panel (a) shows the temperature above which the whole metal is liquid, against its sulfur.
 The dots of Erebus must lie on the line.
-The open signs come from the assessment of Waldner and Pelton (2005), which we show for comparison only.
+The open signs come from the assessment of [Waldner and Pelton (2005)](../reference/bibliography.md#Core-Formation-and-Metal-Silicate-Segregation), which we show for comparison only.
 Panel (b) shows the melt of each rock: the lines are the reference, and the dots of Erebus must lie on them.
 The dashed line is the rule for 1 kind of metal, which melts all metal of the third rock up to $1263$ K.
 Panel (c) shows the heat of fusion that the rock took: each dot must lie on the line for the molten mass.
