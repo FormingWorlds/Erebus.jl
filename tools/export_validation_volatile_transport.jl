@@ -237,7 +237,7 @@ function write_volatile_transport_record(
 )
     VTV = volatile_transport_validation_module()
     isempty(record_path) && throw(DomainError(record_path, "Record path must be non-empty"))
-    commit = _checked_commit(something(src_commit, last_src_commit()))
+    commit = _checked_commit(@something(src_commit, last_src_commit()))
     b = bench === nothing ? VTV.evaluate_volatile_transport_benchmark() : bench
     if isfile(record_path) && !accept_physics_change
         ok, errs = VTV.check_physics_regression_bands(b.metrics, record_path)
@@ -379,7 +379,7 @@ function write_suite_record(
 )
     VTV = volatile_transport_validation_module()
     isempty(record_path) && throw(DomainError(record_path, "Record path must be non-empty"))
-    commit = _checked_commit(something(src_commit, last_src_commit()))
+    commit = _checked_commit(@something(src_commit, last_src_commit()))
     res = read_suite_results(run_dir)
     refs = VTV.expected_suite_references()
 
@@ -512,7 +512,7 @@ function run_export_cli(
                 return 1
             end
         end
-        commit = something(src_commit, last_src_commit(repo_root))
+        commit = @something(src_commit, last_src_commit(repo_root))
         if suite_dir === nothing
             write_volatile_transport_record(
                 record_path; src_commit=commit, bench, accept_physics_change=accept
