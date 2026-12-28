@@ -1342,7 +1342,7 @@ function suite_digest_text(
         reference === nothing ||
             println(io, "reference.", id, "=", digest_value(reference(id)))
     end
-    for (record, id, value, band, _) in KNOWN_FAILURES
+    for (record, id, _, value, band, _) in KNOWN_FAILURES
         record == mod.SUITE_RECORD_ID || continue
         println(io, "known_failure.", id, "=", digest_value((value, band)))
     end

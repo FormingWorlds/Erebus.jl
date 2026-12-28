@@ -96,7 +96,7 @@ _change_one(f, id, change) = x -> x == id ? change(f(x)) : f(x)
             lines = split(SD_PSV.suite_digest_text(mod), '\n')
             bands = filter(x -> first(x) == name * "_suite", SD_PSV.KNOWN_FAILURES)
             @test count(startswith("known_failure."), lines) == length(bands)
-            for (_, id, value, band, _) in bands
+            for (_, id, _, value, band, _) in bands
                 pair = SD_PSV.digest_value((value, band))
                 @test any(isequal("known_failure.$id=$pair"), lines)
             end
