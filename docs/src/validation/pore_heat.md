@@ -248,7 +248,9 @@ The early maximum covers the interval from formation through $5$ Myr after the f
 The late maximum uses only samples after that time.
 
 **How we know the right answer.**
-The 1-D model uses $120$ shells and includes the rate and heat of the reaction.
+The reference comes from the project's own 1-D model.
+It uses $120$ shells and includes the rate and heat of the reaction.
+No temperature in this comparison comes from a published figure.
 It records the hottest shell every $2000$ years.
 With temperature-dependent properties, the late maximum changes by less than $0.1$ K across runs with $60$, $120$ and $240$ shells.
 
@@ -274,26 +276,37 @@ The effect on the maximum temperature reverses between the two intervals.
 Panel (a) shows the measured values and panel (b) the constant setting.
 The solid line is the 1-D model, and the broken lines are Erebus with $33$ and $65$ nodes per side.
 The horizontal axis gives time since the first solids and the vertical axis gives the highest temperature in the body.
-In panel (a), each late maximum must lie within $10$ K of the 1-D result.
-The highest temperature in the run with $17$ nodes must occur after $5$ Myr.
-This check excludes an early spike above the late maximum.
-The short pulse near $3.9$ Myr reaches $402$ K with $480$ shells and $419$ K with $960$ shells.
-Its height depends on shell width, so we do not use it as a temperature reference.
-The 1-D model reaches $421.1$ K at $7.04$ Myr.
+In panel (a), the 1-D model reaches its late maximum of $421.1$ K at $7.04$ Myr.
+The curve stays within $1$ K of this value for $1.3$ Myr, so the test does not compare the times of the maxima.
 Erebus reaches $419.8$ K at $6.79$ Myr with $33$ nodes and $421.0$ K at $7.02$ Myr with $65$ nodes.
-In panel (b) the runs with $33$ and $65$ nodes reach early maxima of $449.0$ and $450.9$ K.
-In the 1-D model the early maximum is $476.6$ K with constant properties and $409.1$ K with temperature-dependent properties.
-The late maximum is $345.7$ K with constant properties and $421.1$ K with temperature-dependent properties.
-The test checks the sign and size of both differences in the 1-D model.
-The early peak with constant properties depends on shell width, so it cannot serve as a reference for Erebus.
+The test uses a separate run with $17$ nodes per side.
+Its late maximum must agree with the 1-D value to $10$ K.
+
+The temperature reference applies only to the late maximum.
+The short pulse near $3.9$ Myr reaches $402$ K with $480$ shells and $419$ K with $960$ shells.
+Its height has no converged value, so the late maximum need not be the highest temperature of the whole run.
+Only the regression check on the $17$-node grid requires the early maximum to stay below the late one.
+
+In panel (b), the constant pore properties give an early maximum of $476.6$ K at $3.642$ Myr in the 1-D model.
+With temperature-dependent properties the early maximum is $409.1$ K at $5.000$ Myr, while the temperature still rises.
+This value marks the end of the interval, well after the reaction pulse.
+For constant properties the late maximum is $345.7$ K at $5.002$ Myr, the first sample after the cutoff.
+The body already cools at that time.
+The sign and size of the differences between the two 1-D runs depend on the choice of cutoff.
+
+The constant-property runs with $33$ and $65$ nodes reach early maxima of $449.0$ and $450.9$ K.
+Their late maxima are $321.7$ and $327.9$ K, about $24$ and $18$ K below the 1-D value.
+The test compares the two 1-D settings, but applies no temperature tolerance to the Erebus curves in panel (b).
 
 **Known limit.**
 Erebus binds too little water in this body.
 We average the fraction of hydrated silicate by volume.
 At $9$ Myr the test with $17$ nodes gives $0.494$.
 The runs in the figure give $0.626$ with $33$ nodes and $0.663$ with $65$ nodes.
-At $4.5$ Myr, the 1-D reference is $0.70 \pm 0.01$ on the tested grids with at least $480$ shells.
-The values are $0.699$ with $480$ shells and $0.709$ with $960$ shells.
+At $4.5$ Myr, the 1-D share rises from $0.699$ with $480$ shells to $0.709$ with $960$ shells.
+Both values fall in the reference interval $0.70 \pm 0.01$.
+The test checks this interval at $480$ shells only.
+These two grids do not establish convergence at finer resolutions.
 At $9$ Myr the run with $480$ shells also gives $0.699$.
 One possible cause of the deficit is a narrow front where the heat of the reaction melts the next ice.
 The trend with grid spacing alone does not establish the width of this front.
