@@ -425,7 +425,8 @@ end
     flow = mix_flow!(s, 3.0e10)
     @test !iszero(flow.result.n_subcycles)
     @test sum(abs, flow.after.metal .- flow.before.metal) > 1.0e-3 * sum(flow.before.metal)
-    @test minimum(metal.Xfe_bulk[packed]) > 0.6
+    # Melt can leave the packed rock, but no metal is cut at the limit of 0.65
+    @test 0.6 < minimum(metal.Xfe_bulk[packed]) <= maximum(metal.Xfe_bulk[packed]) < 0.6601
     for part in (:metal, :iron, :sulfide)
         @test isapprox(sum(flow.after[part]), sum(flow.before[part]); rtol=1.0e-11)
     end
@@ -749,7 +750,7 @@ end
     @test isapprox(per_kg, rock / new_rock; rtol=1.0e-13)
     # The metal keeps its H, C and N, or gives all to the silicate when it is gone
     gone = iszero(sulfide) && change <= -1.0 && share > 0.0
-    @test iszero(metal.Xfe_bulk[1]) == (gone || iszero(share) && change <= 0.0)
+    @test isequal(iszero(metal.Xfe_bulk[1]), gone || iszero(share) && change <= 0.0)
     ratio = gone ? mass / ((1.0 - share) * MIX_RHO_SIL) : 0.0
     H_to_water = Erebus.M_H2O / (2.0 * Erebus.M_H) * 1.0e-4
     for (element, ppm, oxide, start, unit) in (

@@ -307,6 +307,26 @@ function setup_marker_redox_properties(
 end
 
 """
+Give the `dn_fe0` mol of iron per kg of rock that the melt of marker `m` reduced to its metal, or
+take them out of it when negative, for a rock mix ([`_add_iron_to_metal!`](@ref)).
+
+Iron and silicate have different densities, so the mass of the rock changes, and with it the
+amounts per kg of rock in `redox_props` and per mass of `silicate`, whose density is `rho_s`.
+"""
+function _move_melt_iron!(
+    redox_props, mix_metal, silicate, m::Integer, dn_fe0::Float64, rho_s::Real
+)::Nothing
+    share = mix_metal.Xfe_bulk[m]
+    per_kg = _add_iron_to_metal!(mix_metal, m, dn_fe0 * M_Fe, rho_s, silicate)
+    silicate === nothing ||
+        _rescale_silicate_amounts!(values(silicate), m, share, mix_metal.Xfe_bulk[m])
+    for iron in (redox_props.nFe0_m, redox_props.nFe2_m, redox_props.nFe3_m)
+        iron[m] *= per_kg
+    end
+    return nothing
+end
+
+"""
 Dynamically update marker redox inventories and local oxygen fugacity (Evans 2012).
 
 $(SIGNATURES)
@@ -444,25 +464,15 @@ function update_marker_redox!(
                 clamp(Fm[m], 0.0, 1.0);
                 initial_x_ferric=cfg.initial_x_ferric,
             )
-            n_fe0 = nFe0_m[m]
-            n_fe2 = nFe2_m[m]
-            n_fe3 = nFe3_m[m]
             if abs(dn_fe0) > 0.0 && Xfe_bulk !== nothing && w_fe !== nothing
                 if mix_metal === nothing
                     w_new = clamp(w_fe + dn_fe0 * M_Fe, 0.0, 1.0)
                     Xfe_bulk[m] = metal_mass_to_volume_fraction(w_new, rho_m, rho_s)
                 else
-                    per_kg = _add_iron_to_metal!(
-                        mix_metal, m, dn_fe0 * M_Fe, rho_s, silicate
-                    )
-                    silicate === nothing || _rescale_silicate_amounts!(
-                        values(silicate), m, xfe, mix_metal.Xfe_bulk[m]
-                    )
-                    n_fe0 = nFe0_m[m] *= per_kg
-                    n_fe2 = nFe2_m[m] *= per_kg
-                    n_fe3 = nFe3_m[m] *= per_kg
+                    _move_melt_iron!(redox_props, mix_metal, silicate, m, dn_fe0, rho_s)
                 end
             end
+            n_fe0, n_fe2, n_fe3 = nFe0_m[m], nFe2_m[m], nFe3_m[m]
         end
 
         c = marker_redox_components(
