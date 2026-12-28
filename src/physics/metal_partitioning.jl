@@ -1845,6 +1845,9 @@ function compute_regional_mineral_modes(
     w3d_m !== nothing &&
         length(w3d_m) < marknum &&
         throw(DimensionMismatch("length(w3d_m) must be >= marknum"))
+    solid_share_m !== nothing &&
+        length(solid_share_m) < marknum &&
+        throw(DimensionMismatch("length(solid_share_m) must be >= marknum"))
     (cfg.r_core_norm < cfg.r_mantle_norm) ||
         throw(ArgumentError("r_core_norm must be strictly less than r_mantle_norm"))
     (rplanet > 0.0 && isfinite(rplanet)) ||

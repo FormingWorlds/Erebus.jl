@@ -171,6 +171,28 @@ struct HydrationHistoryGroup
     X_formed_cold_m::Vector{Float64}
 end
 
+"""
+Start a marker's temperature history before the first change in temperature.
+
+# Arguments
+- `history`: hydration history to update
+- `core`: marker types and temperatures [K]
+- `m`: marker index
+
+# Returns
+- `nothing`. Air has no temperature history.
+
+# Throws
+- `BoundsError` for an invalid index.
+"""
+function _start_hydration_history!(history::HydrationHistoryGroup, core::CoreGroup, m::Int)
+    history.T_peak_m[m] = core.tm[m] < 3 ? core.tkm[m] : 0.0
+    history.X_formed_m[m] = 0.0
+    history.XT_formed_m[m] = 0.0
+    history.X_formed_cold_m[m] = 0.0
+    return nothing
+end
+
 const _MarkerGroup = Union{
     CoreGroup,
     MetalGroup,
