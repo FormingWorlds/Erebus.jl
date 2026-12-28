@@ -1370,13 +1370,13 @@ Normative accessory mineral tracking and meteorite diagnostic parameters.
 Configures sub-eutectic stoichiometric allocation of S, P, C, and N into solid
 accessory phases (troilite FeS, schreibersite (Fe,Ni)3P, cohenite (Fe,Ni)3C,
 graphite C, nitrides Fe4N/CrN/TiN) and residual metallic matrix, as well as
-thermal dissolution across the eutectic transition (T_eutectic ≈ 1213 K).
+thermal dissolution across the eutectic transition (T_eutectic, that of the metal).
 
 $(FIELDS)
 """
 Base.@kwdef struct PhaseTrackingConfig
     active::Bool = false
-    T_eutectic::Float64 = 1213.0
+    T_eutectic::Float64 = 1263.0
     dT_transition::Float64 = 50.0
     bulk_P_ppm::Float64 = 1000.0
     schreibersite_ni_frac::Float64 = 0.25

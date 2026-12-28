@@ -10,6 +10,7 @@ We model a planetesimal with radius $R_{\text{planet}} = 50\,000\text{ m}$ ($100
 - Silicate rock matrix makes up $\sim 50\text{ vol}\%$.
 - Water ice in the pore network makes up $\sim 30\text{ vol}\%$ ($\phi_0 = 0.30$).
 - Dispersed Fe-FeS metal makes up $\sim 20\text{ vol}\%$ ($X_{\text{fe,bulk}} = 0.20$).
+  This tutorial gives the metal as 1 alloy with a share by volume; [Iron, FeS and FeO of the Rock](../explanations/core_formation.md#Iron,-FeS-and-FeO-of-the-Rock) explains the default rock, which has its iron and its FeS as inputs.
 - Initial temperature is $T_0 = 150\text{ K}$ (or preheated to $1350\text{ K}$ in core segregation checks).
 
 ```text

@@ -81,7 +81,7 @@ If the adaptive mechanical or thermal controller cuts the trial time step inside
 
 !!! details "Cancellation-safe shell arithmetic, target caps, and rollback functions"
     In `src/accretion.jl` and `src/simulation/steps/accrete.jl` (`t_start_myr = 0.0`, `t_duration_myr = 2.0`, `rho_bulk = 3000.0 kg/m^3`), growth halts at whichever cap binds first between `R_target` ($50.0\;\text{km}$, $\approx 1.57\times 10^{18}\;\text{kg}$) and `M_target` ($10^{20}\;\text{kg}$), evaluated via `expm1`/`log1p` arithmetic to avoid floating-point cancellation when $\Delta R \ll R$.
-    `advance_accretion_boundary!` converts `tm == 3` markers inside $r \le R + \Delta R$ to `tm = 2` (`phi_accreted = 0.35`, `Xfe_bulk_accreted = 0.10`, $t_\mathrm{acc} = \max(t, t_\mathrm{start})$), and `reconcile_accretion_timestep!` reverts excess markers when `simulation_loop` retries a smaller $\Delta t$ (up to three passes).
+    `advance_accretion_boundary!` converts `tm == 3` markers inside $r \le R + \Delta R$ to `tm = 2` (`phi_accreted = 0.35`, the iron, FeS and FeO of the start rock, $t_\mathrm{acc} = \max(t, t_\mathrm{start})$), and `reconcile_accretion_timestep!` reverts excess markers when `simulation_loop` retries a smaller $\Delta t$ (up to three passes).
 
 **Where this is checked.** `test/test_accretion.jl` and [Progressive Accretion & Domain Telescoping](../validation/accretion_telescoping.md#Progressive-icy-planetesimal-accretion,-telescoping-parity,-and-cold-lid).
 
