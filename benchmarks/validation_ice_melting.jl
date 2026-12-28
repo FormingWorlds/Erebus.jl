@@ -294,9 +294,9 @@ Advance a box by 1 time step of its configuration and balance the heat of the ro
 
 # Arguments
 - `box`: Result of [`start_box`](@ref); the step changes its state.
-- `source`: Heat source of all nodes [W/m^3] in place of the radioactive heat, or `nothing`.
-- `shorten`: Whether the solve can make the time step shorter. This needs a box without radioactive
-  heat when `source` is given, because a shorter step computes the radioactive heat again.
+- `source`: Heat source of all nodes [W/m^3], or `nothing`. It needs a box without radioactive heat,
+  because a solve that shortens the step computes the radioactive heat of the nodes again.
+- `shorten`: Whether the solve can make the time step shorter by more than a share of `1e-9`.
 
 # Returns
 All heats are sums over the rock markers per marker volume [J/m^3], times the length `2r` [m] of
@@ -315,15 +315,14 @@ each marker or cell centre with `spherical = true`:
 
 # Raises
 - `ErrorException`: If the solve does not converge, or shortens the time step without `shorten`.
-- `ArgumentError`: If `shorten` and `source` are set in a box with radioactive heat.
+- `ArgumentError`: If `source` is given in a box with radioactive heat.
 """
 function take_step!(box; source=nothing, shorten::Bool=false)
     (; cfg, state, coords, ws) = box
-    if shorten &&
-        source !== nothing &&
-        (cfg.thermodynamics.hr_al || cfg.thermodynamics.hr_fe)
-        throw(ArgumentError("a shorter step would replace `source` by radioactive heat"))
-    end
+    decays = cfg.thermodynamics.hr_al || cfg.thermodynamics.hr_fe
+    source !== nothing &&
+        decays &&
+        throw(ArgumentError("`source` needs a box without radioactive heat"))
     core = state.markers.core
     g = state.grids
     dt = cfg.time.dt_initial * YEAR_S
