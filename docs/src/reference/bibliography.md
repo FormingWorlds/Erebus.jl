@@ -118,6 +118,14 @@ The mathematical foundations, constitutive formulations, and numerical technique
   [https://doi.org/10.1016/j.epsl.2014.02.007](https://doi.org/10.1016/j.epsl.2014.02.007)  
   *Fluid dynamical model for metal diapir and droplet fragmentation in convective planetary magma oceans.*
 
+- **Buono, A. S., & Walker, D. (2011)**. The Fe-rich liquidus in the Fe-FeS system from 1 bar to 10 GPa. *Geochimica et Cosmochimica Acta*, 75(8), 2072-2087.  
+  [https://doi.org/10.1016/j.gca.2011.01.030](https://doi.org/10.1016/j.gca.2011.01.030)  
+  *Liquidus of iron with FeS (Eq. 1 at 1 bar), used for the melt share and the sulfur of the metal melt.*
+
+- **Waldner, P., & Pelton, A. D. (2005)**. Thermodynamic modeling of the Fe-S system. *Journal of Phase Equilibria and Diffusion*, 26(1), 23-38.  
+  [https://doi.org/10.1007/s11669-005-0055-y](https://doi.org/10.1007/s11669-005-0055-y)  
+  *Assessed phase diagram of iron and sulfur at 1 bar; temperature and sulfur of the eutectic and of the other fixed points (Table 6).*
+
 - **Sanloup, C., Guyot, F., Gillet, P., Fiquet, G., Mezouar, M., & Martinez, I. (2000)**. Density measurements of liquid Fe-S alloys at high-pressure. *Geophysical Research Letters*, 27(6), 811-814.  
   [https://doi.org/10.1029/1999GL008431](https://doi.org/10.1029/1999GL008431)  
   *Experimental liquid Fe-S density calibration used in the `:sanloup2000` alloy equation of state.*

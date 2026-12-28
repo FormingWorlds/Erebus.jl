@@ -1,7 +1,7 @@
 # Iron Core Formation and Metal Segregation
 
 Core differentiation separates dense Fe-Ni-S alloy from lighter silicate rock and reshapes the thermal budget, volatile inventory, and meteorite mineralogy of an early-formed planetesimal.
-While the binary Fe-FeS eutectic lies near 1261 K, minor nickel, phosphorus, and carbon lower alloy melting onset to about 1213 K (940 $^\circ\text{C}$).
+Rock holds its metal as grains of iron and of the iron sulfide FeS, and the 2 together start to melt near 1263 K, far below the melting point of either.
 Liquid metal drains inward first by porous Darcy percolation through solid silicate ([Neumann et al., 2012](../reference/bibliography.md#Core-Formation-and-Metal-Silicate-Segregation)) and then as fast hindered Stokes droplets once silicate melting disaggregates the rock matrix ([Lichtenberg et al., 2019](../reference/bibliography.md#Primary-References)).
 Sinking metal releases gravitational potential energy as heat, exchanges sensible enthalpy and siderophile volatiles (C, N, H, S) with coexisting silicate melt, and builds the central metallic core.
 
@@ -11,30 +11,93 @@ Configuration options and parameter bounds appear in [Configuration Schema](../r
 
 ## Metal Melting Thermodynamics
 
-### Eutectic Melting Window and Liquid Alloy Density
+### Iron, FeS and FeO of the Rock
 
-Metallic alloy melts progressively across a narrow 50 K eutectic melting window starting at 1213 K, absorbing metal fusion latent heat through an augmented apparent heat capacity.
-The mobile liquid metal volume fraction $\phi_m$ on each rock parcel equals its metal share $X_\mathrm{fe,bulk}$ (metal over metal and dry silicate, by volume; see [Rock That Holds Metal](porosity_sintering.md#Rock-That-Holds-Metal)) multiplied by the temperature-dependent alloy melt fraction $F_\mathrm{fe}(T) \in [0, 1]$:
+How much metal does the rock hold, and how much of it is iron?
+The section [`[rock_mix]`](../reference/config_schema.md#rock_mix) sets the free iron, the FeS and the FeO of the silicate in weight percent of the dry rock.
+Without any input the rock holds 12 % iron, 8 % FeS and 7 % FeO.
+The other 80 % are silicate, which includes the FeO.
 
-$$F_\mathrm{fe}(T) = \mathrm{clamp}\!\left(\frac{T - T_\mathrm{eutectic}}{\Delta T_\mathrm{metal}},\,0,\,1\right), \qquad \phi_m = X_\mathrm{fe,bulk}\,F_\mathrm{fe}(T)$$
+Iron and FeS lie side by side as grains, and together they are the *metal phase*.
+Its mass $w_\mathrm{m} = w_\mathrm{Fe} + w_\mathrm{FeS}$ holds the sulfur share
 
-Dissolved sulfur strongly lightens liquid iron: raising sulfur content from pure iron to a 31 wt % sulfur eutectic lowers reference liquid alloy density from about $7020\;\text{kg/m}^3$ down to roughly $5450\;\text{kg/m}^3$ ([Sanloup et al., 2000](../reference/bibliography.md#Core-Formation-and-Metal-Silicate-Segregation); [Morard et al., 2014](../reference/bibliography.md#Core-Formation-and-Metal-Silicate-Segregation)), reducing the buoyancy contrast that drives core drainage.
+$$w_\mathrm{S} = \frac{M_\mathrm{S}}{M_\mathrm{FeS}}\,\frac{w_\mathrm{FeS}}{w_\mathrm{Fe} + w_\mathrm{FeS}}$$
+
+Here $w_\mathrm{Fe}$ and $w_\mathrm{FeS}$ are the 2 inputs, and $M_\mathrm{S}/M_\mathrm{FeS} = 0.365$ is the sulfur share of pure FeS.
+The volume of the metal phase is the volume of its iron ($7874\;\text{kg/m}^3$) plus the volume of its FeS ($4830\;\text{kg/m}^3$; [Robie and Hemingway, 1995](../reference/bibliography.md#Thermodynamics,-Redox-Buffers,-and-Gas-Speciation)).
+The default rock therefore holds 11.6 % metal by volume.
+When the FeO is not given, it is 13 % less half of the free iron, because rock with more free iron holds less oxidized iron:
+
+| Free iron, FeS, FeO [wt%] | Metal [vol%] | Sulfur of the metal [wt%] | Density without pores [kg/m³] | All metal molten at [K] |
+|:---|:---|:---|:---|:---|
+| 0, 16, 13 | 11.5 | 36.5 | 3476 | 1463 |
+| 6, 12, 10 | 11.6 | 24.3 | 3559 | 1582 |
+| 12, 8, 7 | 11.6 | 14.6 | 3647 | 1648 |
+| 18, 3, 4 | 10.8 | 5.2 | 3725 | 1711 |
+
+Only the free iron counts as $\mathrm{Fe}^0$ in the [redox state](redox_partitioning_mineralogy.md), while $^{60}\mathrm{Fe}$ follows every iron atom, also those in FeS and FeO.
+Rock that a growing body takes up holds the same mix, unless [`[accretion]`](../reference/config_schema.md#accretion) gives amounts of its own.
+
+### Melting of Iron with FeS
+
+Which part of the metal melts first, and how much?
+A mixture of iron and FeS melts at the *eutectic*, 1263 K, although iron alone melts at 1809 K and FeS alone at 1463 K.
+The first melt has a fixed composition with 33 wt% sulfur, whatever the rock holds.
+Rock with much iron and little FeS therefore makes little melt: the FeS runs out, and the rest of the iron stays solid.
+
+The *liquidus* $T_\mathrm{liq}(x)$ is the temperature above which the whole metal phase is liquid.
+Up to the eutectic it follows a fit to experiments at 1 bar ([Buono and Walker, 2011](../reference/bibliography.md#Core-Formation-and-Metal-Silicate-Segregation), Eq. 1), with $T_\mathrm{liq}$ in K and the moles of FeS over those of FeS and iron $x$:
+
+$$T_\mathrm{liq}(x) = 1808.9 - 1412\,x + 4610.8\,x^2 - 6349.1\,x^3 + 2370.4\,x^4$$
+
+Between the eutectic and FeS the model draws a straight line in the sulfur share to 1463 K; this line is an assumption.
+At a temperature $T$ between the eutectic and the liquidus, solid iron lies beside a melt with the sulfur share $w_\mathrm{liq}(T)$ of the liquidus.
+All sulfur is in the melt, so the molten share $F$ of the metal phase follows from the sulfur alone (the *lever rule*):
+
+$$F(T) = \min\!\left(1,\;\frac{w_\mathrm{S}}{w_\mathrm{liq}(T)}\right)$$
+
+**Worked example.**
+The metal of the default rock holds 14.6 wt% sulfur.
+At 1313 K the liquidus melt holds 32.2 wt%, so $F = 0.146/0.322 = 0.45$ of the metal is liquid.
+This is 9.1 % of the weight and 6.5 % of the volume of the rock, just above the 5 % at which the melt starts to flow.
+With 18 % iron and 3 % FeS only 2.5 % of the volume melts, so the metal stays in place until the silicate melts too.
+
+!!! details "Melting range, end members and the metal share as input"
+    - **Melting range.** The eutectic melt forms over `dT_metal` $= 50$ K above 1263 K and not at 1 temperature, which keeps the heat of fusion resolved in time. From 1313 K on, $F$ follows the lever rule.
+    - **Nearly pure iron or FeS.** Such a metal phase would melt at 1 temperature. Its last part melts over the same 50 K instead; pure FeS melts from 1463 K to 1513 K.
+    - **Heat of fusion.** Each kg of metal that melts takes `L_metal` $= 2.7\times 10^5$ J, whatever its sulfur. The heat capacity of the metal holds this as $L\,\mathrm{d}F/\mathrm{d}T$.
+    - **Metal share as input.** With `coreformation.Xfe_bulk` the metal is a share by volume $X_\mathrm{fe,bulk}$ of 1 alloy, which melts evenly from `T_eutectic` $= 1213$ K to $1263$ K: $F = \mathrm{clamp}\left((T - T_\mathrm{eutectic})/\Delta T_\mathrm{metal}, 0, 1\right)$. The lower temperature stands for nickel, phosphorus and carbon in the alloy. The metal then has `rho_metal_solid` $= 5700\;\text{kg/m}^3$ and the sulfur share `sulfur_fraction` $= 0.31$, and the silicate holds 15 wt% FeO.
+
+### Melt That Takes Its Sulfur Along
+
+What stays behind when the melt flows away?
+Melt that leaves a cell takes iron and FeS in the ratio of the liquidus, and the solid iron stays.
+Each marker therefore keeps count of its metal and of its sulfur (`Xfe_S_m`, in ppm of the metal), and the body keeps its iron and its FeS to rounding.
+Rock that lost its melt holds less sulfur, so it melts less when it is heated again; the core takes up melt and gets more sulfur than the rock had.
+The liquid is lighter when it holds more sulfur: $5500\;\text{kg/m}^3$ for the first melt at 1313 K against about $6800\;\text{kg/m}^3$ for pure liquid iron at 1809 K ([Sanloup et al., 2000](../reference/bibliography.md#Core-Formation-and-Metal-Silicate-Segregation)).
+
+!!! details "Density of liquid metal"
+    `coreformation.metal_density_mode` selects $\rho_0(w_\mathrm{S})$ with $T_0 = 1500\;\text{K}$, $\alpha_m = 10^{-4}\;\text{K}^{-1}$ and $K_T = 65\;\text{GPa}$: `:sanloup2000` (default) sets $7020 - 5050\,w_\mathrm{S}$, `:morard2014` sets $7020\,(1 - 0.72\,w_\mathrm{S})$, and `:constant` fixes `rho_metal` $= 5450\;\text{kg/m}^3$ (with `Xfe_bulk` only).
+    Then $\rho_\mathrm{liquid}(T,P) = \rho_0\,\max(0.5,\,1 - \alpha_m(T - T_0) + P/K_T)$.
+    The volume of the metal of a marker counts iron and FeS with the densities of their solids, also when they are molten, so that melting changes no volume.
+
+**Known limits.**
+
+- **The sulfur of the first melt is not certain.** The fit of Buono and Walker gives 33.1 wt% at 1263 K. The assessment of [Waldner and Pelton (2005)](../reference/bibliography.md#Core-Formation-and-Metal-Silicate-Segregation) lists 31.6 wt% at 1261 K and calculates 30.7 wt%. With their values the first melt of the default rock is 9.2 or 9.5 % of its weight, not 8.8 %. More melt flows sooner, so the time of core formation carries this error.
+- **Nickel is left out.** The metal of meteorites holds some nickel. With phosphorus and carbon it lowers the start of melting by tens of K, so a real core can start to form somewhat earlier than in the model.
+- **Solid iron does not sink.** In rock with much silicate melt, grains of solid iron would sink as well. The model moves liquid metal only.
+- **Pressure is left out.** The phase diagram holds at 1 bar, and the centre of a body with 100 km radius has about 0.02 GPa.
 
 ### Interaction with Dry Porous Sintering
 
 When the dry cold-pressing and hot-sintering porosity model is active ([Porosity: Cold Pressing & Hot Sintering](porosity_sintering.md)), open void space lowers bulk density and thermal conductivity and blocks liquid iron migration until hot sintering closes dry pores below 0.1 % porosity ([Henke et al., 2012](../reference/bibliography.md#Porosity,-Cold-Pressing,-and-Sintering); [Neumann et al., 2012](../reference/bibliography.md#Core-Formation-and-Metal-Silicate-Segregation)).
-Because sintering activates around 700 K well below the 1213 K metal eutectic, pressurized interior shells sinter shut before iron melts, while cold porous outer crusts hold their unmelted metal locked in place.
+Because sintering activates around 700 K, well below the start of metal melting, pressurized interior shells sinter shut before iron melts, while cold porous outer crusts hold their unmelted metal locked in place.
 
-!!! details "Alloy density equations of state, mixture rules, and known limits"
-    Defaults are `coreformation.T_eutectic = 1213.0 K`, `dT_metal = 50.0 K`, and `L_metal = 2.7e5 J/kg`.
-    Under `coreformation.metal_density_mode` (`sulfur_fraction` $= w_S = 0.31 \in [0, 0.40]$, $T_0 = 1500\;\text{K}$, $\alpha_m = 10^{-4}\;\text{K}^{-1}$, $K_T = 65\;\text{GPa}$), `:sanloup2000` (default) sets $\rho_0(w_S) = 7020.0 - 5050.0\,w_S$, `:morard2014` sets $7020.0(1 - 0.72\,w_S)$, and `:constant` fixes `rho_metal = 5450.0 kg/m^3`, giving $\rho_\mathrm{liquid}(T,P) = \rho_0(w_S)\max(0.5, 1 - \alpha_m(T - T_0) + P/K_T)$ blended with `rho_metal_solid = 5700 kg/m^3`.
-    Under `porosity.model = :henke2012`, `validate_config` enforces `porosity.T_sinter < coreformation.T_eutectic` and `materials.tkm0[1:2] < coreformation.T_eutectic`, immobilizing metal where $\phi_d \ge 10^{-3}$.
+Under `porosity.model = :henke2012`, `validate_config` requires that `porosity.T_sinter` and the start temperature of the rock (`materials.tkm0[1:2]`) lie below the start of metal melting, and metal stays in place where $\phi_d \ge 10^{-3}$.
 
-**Known limits.**
-- The model recomputes the mobile liquid metal share from current temperature after each step without tracking refractory solid-iron enrichment, so holding rock below the metal liquidus for extended periods can drain residual metal below its initial equilibrium melt fraction.
-- Under the dry Henke porosity model at fixed outer radius, pore closure raises total solid grain mass while keeping the 3-D volume-weighted iron inventory constant.
+**Known limit.** With the dry pores of Henke and a fixed outer radius, closing pores raise the mass of solid grains while the volume of iron stays the same.
 
-**Where this is checked.** [Core Formation](../validation/core_formation.md), `test/test_core_formation.jl`, and `test/test_porosity_henke.jl`.
+**Where this is checked.** [Iron and FeS in the Rock](../validation/rock_with_metal.md#Iron-and-FeS-in-the-rock), [Core Formation](../validation/core_formation.md), `test/test_rock_mix.jl`, `test/test_core_formation.jl`, and `test/test_porosity_henke.jl`.
 
 ---
 
@@ -132,7 +195,7 @@ During metal segregation, every volatile mass increment absorbed into sinking me
 
 Integrating 3-D spherical marker volumes over all metal-rich core markers ($X_\mathrm{fe,bulk} \ge 0.40$ by default) tracks bulk core H, C, N, and S concentrations alongside the spherical core radius $R_\mathrm{core}$.
 That core radius also sets the inner base of the subgrid hydrothermal aquifer.
-Once the core cools below 1213 K, dissolved light elements crystallize stoichiometrically into troilite, schreibersite, nitrides, cohenite, and graphite for comparison against magmatic iron meteorites (IIAB, IIIAB, IVA, IVB) and primitive IAB irons and related winonaite achondrites ([Scott, 1972](../reference/bibliography.md#Normative-Accessory-Minerals-and-Meteorite-Petrology); [Benedix et al., 1998](../reference/bibliography.md#Normative-Accessory-Minerals-and-Meteorite-Petrology); [Chabot and Drake, 1999](../reference/bibliography.md#Normative-Accessory-Minerals-and-Meteorite-Petrology); [Benedix et al., 2000](../reference/bibliography.md#Normative-Accessory-Minerals-and-Meteorite-Petrology); [Goldstein et al., 2009](../reference/bibliography.md#Normative-Accessory-Minerals-and-Meteorite-Petrology); see [Redox, Partitioning & Mineralogy](redox_partitioning_mineralogy.md)).
+Once the core cools below the eutectic temperature, dissolved light elements crystallize stoichiometrically into troilite, schreibersite, nitrides, cohenite, and graphite for comparison against magmatic iron meteorites (IIAB, IIIAB, IVA, IVB) and primitive IAB irons and related winonaite achondrites ([Scott, 1972](../reference/bibliography.md#Normative-Accessory-Minerals-and-Meteorite-Petrology); [Benedix et al., 1998](../reference/bibliography.md#Normative-Accessory-Minerals-and-Meteorite-Petrology); [Chabot and Drake, 1999](../reference/bibliography.md#Normative-Accessory-Minerals-and-Meteorite-Petrology); [Benedix et al., 2000](../reference/bibliography.md#Normative-Accessory-Minerals-and-Meteorite-Petrology); [Goldstein et al., 2009](../reference/bibliography.md#Normative-Accessory-Minerals-and-Meteorite-Petrology); see [Redox, Partitioning & Mineralogy](redox_partitioning_mineralogy.md)).
 
 !!! details "Dynamic saturation ceiling formulas, mass balance, and core integration"
     With `dynamic_saturation_caps = true` (default), `equilibrate_metal_silicate_volatiles!` caps carbon via $\ln C_{\mathrm{C,sat,wt}\%} = -33.59 - 2726/T - 38.7 P/T + 7.51\ln(100[1 - w_{\mathrm{S}}]) + 0.48\ln(100[1 - w_{\mathrm{Ni}}]) + 5.5\ln(1 - w_{\mathrm{Si}})$ (clamped to $[500, 10^5]\;\text{ppmw}$) and nitrogen via $C_{\mathrm{N,sat,wt}\%} = (1.23 P^{0.88} + \exp[1120/(T - 273.15) - 2.2])(1 - w_{\mathrm{S}})^{1.5}$ ($P \ge 10^{-3}\;\text{GPa}$, $T - 273.15 \in [600, 5000]\;{}^{\circ}\text{C}$, clamped to $[500, 2\times 10^5]\;\text{ppmw}$; fixed C and N caps $7\times 10^4$ and $4\times 10^4\;\text{ppmw}$ when `false`, while S and H caps $3.65\times 10^5$ and $10^4\;\text{ppmw}$ apply in both modes).
