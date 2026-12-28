@@ -33,7 +33,7 @@ Without these checks, rock that warms and cools could gain or lose heat, flowing
 This check fails if a table value or a formula is wrong, if ice takes the values of water, or if the code reads a table beyond its end.
 
 **What it tests.**
-We compare the conductivity and the heat capacity of the pores at $5$ temperatures of ice and $8$ temperatures of water.
+We compare the conductivity and the heat capacity of the pores at $5$ temperatures of ice and $8$ temperatures of water, and the conductivity at $2$ more temperatures of hot water.
 Some of these temperatures lie between 2 points of the tables.
 We also check the values that the code holds outside of the tables, and the mixture of ice and water in the melting range.
 
@@ -118,8 +118,9 @@ The flat part is the melting of the ice, which salt moves to a lower temperature
 
 !!! details "Test details"
     - Tolerance: the box ends within 0.001 K of its start, and its heat stays within `1.0e-6` of the supplied heat.
-    - The iteration of the thermal solve has the limit `reaction.tkerrmax = 1.0e-6` K in this case.
-    - Further tests check single steps with hot rock beside frozen rock, a fixed surface, a sphere, the relaxation of the markers, the vents and flowing water.
+    - The iteration of the thermal solve keeps its default limit `reaction.tkerrmax`. After the last pass, each node takes the temperature of the heat that it received, so the rest of the iteration does not add up.
+    - Further tests check single steps with hot rock beside frozen rock, a fixed surface, a sphere, the first step of a run, the relaxation of the markers, the vents and flowing water.
+    - A cell that cools in a flow of colder water stops at the temperature of this water when the step has its largest allowed length.
     - Water that flows through a row of cells from 300 to 500 K brings the heat between these temperatures to `1.0e-10`.
     - Test ids: testsets "A box that warms from 170 to 300 K and cools again ends at its start" and "Heat of the pores in the time step" in `test/test_pore_heat.jl`.
     - Command: `julia --project=. -e 'using Test; include("test/test_pore_heat.jl")'`.
@@ -136,6 +137,8 @@ A sphere of $50$ km radius with $52$ percent of pores starts frozen at $170$ K, 
 The decay of $^{26}$Al warms it, and its surface stays at $170$ K.
 No water flows and no rock reacts.
 We compare the temperature at the centre and at half the radius for $6$ Myr.
+The centre of this large body hardly feels the surface, so its temperature shows the heat capacity and not the conductivity.
+A second sphere of $30$ km radius cools by conduction within $4$ Myr, and its temperature depends on the conductivity.
 
 **How we know the right answer.**
 A separate model with 1 dimension calculates the same sphere with $200$ shells.
@@ -161,14 +164,18 @@ The time at which the ice melts sets when water can react with the rock.
 **How to read the plot.**
 Panel (a) shows the centre and panel (b) half the radius.
 The line is the 1-D model.
-The triangles, squares and dots are Erebus with $33$, $65$ and $129$ nodes per side, and all must lie on the line.
+The triangles, squares and dots are Erebus with $33$, $65$ and $129$ nodes per side, and they must come closer to the line with more nodes.
 The grey band is the melting range of the ice.
-
+The largest difference at the centre is $0.40$ K with $33$ nodes, $0.11$ K with $65$ and $0.03$ K with $129$.
+At half the radius it is $3.4$, $1.5$ and $0.5$ K.
+The last ice of the centre melts after $0.953$ Myr with $129$ nodes and after $0.958$ Myr in the 1-D model.
 
 !!! details "Test details"
     - Reference: `sphere_1d` in `benchmarks/validation_pore_heat.jl`. Its heat balance closes to `1.0e-10`.
     - The test runs 33 nodes for 1.2 Myr with steps of 10 kyr.
     - Tolerance: 1 K at both places at all times, and 2 % for the time at which the last ice melts.
+    - The small sphere: 33 nodes for 4 Myr with steps of 20 kyr. Tolerance 4 K at both places at all times.
+    - Erebus is at most 3.3 K colder than the 1-D model there, and 8.1 K with 17 nodes. With 10 % more conductivity in Erebus the difference is 11 K, and the test fails.
     - Test id: testset "A sphere with pore ice warms and melts as in a model with 1 dimension" in `test/test_pore_heat.jl`.
     - Command: `julia --project=. -e 'using Test; include("test/test_pore_heat.jl")'`.
 
@@ -177,7 +184,7 @@ The grey band is the melting range of the ice.
 ## The onset of flow
 
 **Why this check exists.**
-This check fails if flowing water carries too much or too little heat, or if the conductivity of the wet rock is wrong.
+This check fails if flowing water carries too much or too little heat for the heat that the rock conducts and stores.
 
 **What it tests.**
 A closed square of wet rock is $5$ K warmer at its bottom than at its top.
@@ -214,6 +221,8 @@ The green dots show the exact rates.
 The flow solve of Erebus holds the pressure at the edges of its box, so it cannot close the square.
 This case therefore solves the flow by itself.
 The heat of the flowing water, the values of the pores and the thermal solve come from Erebus.
+The Rayleigh number contains the conductivity, so a wrong conductivity does not show here; the small sphere above shows it.
+The water differs by only $5$ K, so the change of its heat capacity does not show either; the test of flowing water from $300$ to $500$ K shows it.
 
 !!! details "Test details"
     - Reference: threshold $4\pi^2$, and the rate $(Ra - 4\pi^2)/2$ over the time in which heat crosses the square.
@@ -232,10 +241,11 @@ This check fails if the heat of the reaction, the heat of fusion and the values 
 The sphere has $50$ km radius, $25$ percent of ice by mass and $20$ percent of metal in the volume of its solid.
 It starts $2.5$ Myr after the first solids.
 Its rock binds the water after the ice has melted, and this reaction frees heat.
+The minerals do not press on the pores as they grow (`reaction.fluid_overpressure_coupling = false`), because the 1-D model has no stress.
 We compare the highest temperature of the body for $6.5$ Myr.
 
 **How we know the right answer.**
-A second model with 1 dimension has the same shells as the one above, and also the rate and the heat of the reaction.
+A second model with 1 dimension works as the one above, with $120$ shells, and also holds the rate and the heat of the reaction.
 
 **Why it matters.**
 The reaction can warm rock by more than $100$ K.
@@ -258,12 +268,19 @@ With the constant setting this body gets too hot too early.
 Panel (a) shows the measured values and panel (b) the constant setting.
 The solid line is the 1-D model, and the broken lines are Erebus with $33$ and $65$ nodes per side.
 In panel (a) the highest points of all lines must lie within $10$ K.
+The 1-D model reaches $421.1$ K after $7.04$ Myr, and Erebus $419.8$ K after $6.79$ Myr with $33$ nodes and $421.0$ K after $7.02$ Myr with $65$ nodes.
+In panel (b) heat leaves the body fast and the reaction runs through it as a short pulse.
+The peak of the 1-D model is then between $467$ and $477$ K for $30$ to $200$ shells, and Erebus reaches $449.0$ and $450.9$ K.
+Panel (b) therefore shows the effect of the setting and is no reference.
+No test compares panel (b).
 
+The measured values need fewer time steps: $2160$ in place of $2882$ with $65$ nodes, and $1723$ in place of $2002$ with $33$ nodes.
 
 !!! details "Test details"
     - Reference: `reacting_sphere_1d` in `benchmarks/validation_pore_heat.jl`.
     - The test runs 17 nodes with all parts of the time loop.
-    - Tolerance: 10 K for the highest temperature, 1 Myr for its time, and 20 kyr for the time at which the first ice has melted.
+    - Tolerance: 10 K for the highest temperature, 1 K for the centre at 4 and 4.25 Myr, and 20 kyr for the time at which the first ice has melted.
+    - The highest temperature is flat, within 1 K for 1.3 Myr, so the test does not compare its time.
     - Test id: testset "A sphere whose rock binds water peaks as in a model with 1 dimension" in `test/test_pore_heat.jl`.
     - Command: `julia --project=. -e 'using Test; include("test/test_pore_heat.jl")'`.
 
