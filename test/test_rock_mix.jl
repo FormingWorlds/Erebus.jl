@@ -164,3 +164,78 @@ end
     p_out = max(geometry.psurface, cfg.disk.p_amb_disk)
     @test isapprox(core.pfm0[m] - p_out, p_rock; rtol=1.0e-9)
 end
+
+@testset "F3: molten metal of the rock, $(mix.iron) + $(mix.sulfide) wt%" for mix in
+                                                                                ROCK_MIXES[2:4]
+    w_metal = mix.iron + mix.sulfide
+    w_S = mix.sulfide * MIX_S / (MIX_FE + MIX_S) / w_metal
+    melt(T) = w_metal * iron_sulfide_melt(T, w_S).F
+    # No melt below the eutectic temperature
+    @test iszero(melt(1200.0)) && iszero(melt(1262.9))
+    # The heat of the eutectic part spreads over 50 K, and from 1313 K on the diagram holds
+    for (T, expected) in zip((1313.0, 1400.0, 1600.0), mix.melt)
+        @test isapprox(melt(T), expected; atol=6.0e-3)
+    end
+    # The interval of 50 K for all metal would melt the whole metal at 1313 K
+    @test melt(1313.0) < 0.8 * w_metal
+    # A eutectic with 31 wt% S melts 0.6 % more of the metal phase per % of sulfur
+    @test abs(100.0 * mix.sulfide * MIX_S / (MIX_FE + MIX_S) / 31.0 - melt(1263.0 + 50.0)) >
+        0.1
+    # All metal is molten where Eq. 1 of Buono & Walker (2011) gives the liquidus
+    T_all = iron_sulfide_liquidus(w_S)
+    @test isapprox(melt(T_all + 1.0e-6), w_metal; rtol=1.0e-9)
+    @test melt(T_all - 5.0) < w_metal * (1.0 - 1.0e-3)
+end
+
+@testset "Melting of iron with sulfide, in the whole range of sulfur" begin
+    w_FeS = MIX_S / (MIX_FE + MIX_S)
+    T = 1200.0:0.5:1900.0
+    for w_S in (0.0, 1.0e-6, 0.004, 0.0204, 0.0521, 0.1459, 0.243, 0.33, 0.331, 0.35, 0.36, w_FeS)
+        melts = [iron_sulfide_melt(t, w_S) for t in T]
+        F = [melt.F for melt in melts]
+        @test iszero(first(F)) && isapprox(last(F), 1.0; rtol=1.0e-12)
+        @test all(>=(-1.0e-14), diff(F))
+        # A step of 1 K melts at most 3 % of the metal, so no heat of fusion is missed
+        @test maximum(diff(F)) / step(T) < 0.03
+        # Melt and solid share the sulfur: neither holds less than none nor more than FeS
+        @test all(melt -> melt.F * melt.w_S <= w_S + 1.0e-14, melts)
+        @test all(melt -> melt.F * (w_FeS - melt.w_S) <= w_FeS - w_S + 1.0e-14, melts)
+        # The slope is the derivative of the melt share
+        slope = [melt.dF_dT for melt in melts]
+        @test isapprox(sum(slope) * step(T), 1.0; atol=0.02)
+    end
+    @test_throws DomainError iron_sulfide_melt(-1.0, 0.1)
+    @test_throws DomainError iron_sulfide_melt(NaN, 0.1)
+    @test_throws DomainError iron_sulfide_melt(1300.0, -0.01)
+    @test_throws DomainError iron_sulfide_melt(1300.0, 0.37)
+    @test_throws DomainError iron_sulfide_melt(1300.0, NaN)
+    @test_throws DomainError iron_sulfide_melt(1300.0, 0.1; dT_metal=0.0)
+end
+
+@testset "The heat of fusion of the metal is taken once, $(mix.iron) + $(mix.sulfide) wt%" for mix in
+                                                                                               ROCK_MIXES
+    s = RMV.body_state(mix_body_config(mix))
+    m = findfirst(<(3), s.state.markers.core.tm)
+    hand = mix_solid_by_hand(mix)
+    at(T; latent) =
+        mix_marker_properties(s.state.markers, m, 1.0e-6, T; L_metal_val=latent)
+    dT = 0.5
+    heat = sum(
+        at(T; latent=2.7e5).rhocp - at(T; latent=0.0).rhocp for T in 1250.0:dT:1880.0
+    )
+    metal_mass = hand.rho * (mix.iron + mix.sulfide) / 100.0
+    @test isapprox(heat * dT, metal_mass * 2.7e5; rtol=0.01)
+    # The molten part of the metal holds the mass of melt of the diagram
+    metal = s.state.markers.groups.metal
+    w_S = metal.Xfe_S_m[m] * 1.0e-6
+    for T in (1300.0, 1400.0, 1600.0)
+        melt = iron_sulfide_melt(T, w_S)
+        molten = mix_marker_properties(
+            s.state.markers, m, 1.0e-6, T; coreformation_active=true
+        ).Xfem
+        @test isapprox(
+            molten * metal_phase_density(melt.w_S), metal_mass * melt.F; rtol=1.0e-9, atol=1.0e-9
+        )
+        @test molten <= hand.share * (1.0 + 1.0e-12)
+    end
+end
