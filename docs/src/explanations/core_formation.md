@@ -106,7 +106,7 @@ The liquid is lighter when it holds more sulfur: $5500\;\text{kg/m}^3$ for the f
 
 ### Known Limits of the Metal Melting
 
-- **The sulfur of the first melt is not certain.** The fit of Buono and Walker (2011) gives 33.1 wt% at 1263 K. The assessment of [Waldner and Pelton (2005)](../reference/bibliography.md#Core-Formation-and-Metal-Silicate-Segregation) lists 31.6 wt% at 1261 K and calculates 30.7 wt%. With their values the first melt of the default rock is 9.2 or 9.5 % of its weight, not 8.8 %. More melt flows sooner, so the time of core formation carries this error.
+- **The sulfur of the first melt is not certain.** The fit of [Buono and Walker (2011)](../reference/bibliography.md#Core-Formation-and-Metal-Silicate-Segregation) gives 33.1 wt% at 1263 K. The assessment of [Waldner and Pelton (2005)](../reference/bibliography.md#Core-Formation-and-Metal-Silicate-Segregation) lists 31.6 wt% at 1261 K and calculates 30.7 wt%. With their values the first melt of the default rock is 9.2 or 9.5 % of its weight, not 8.8 %. More melt flows sooner, so the time of core formation carries this error.
 - **Nickel is left out.** The metal of meteorites holds some nickel. With phosphorus and carbon it lowers the start of melting by tens of K, so a real core can start to form somewhat earlier than in the model.
 - **Solid iron does not sink.** In rock with much silicate melt, grains of solid iron would sink as well. The model moves liquid metal only.
 - **Sulfur is mixed within a cell.** Each marker of a cell with flow gets the mean sulfur of the metal of this cell.
