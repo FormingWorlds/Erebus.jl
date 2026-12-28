@@ -1019,7 +1019,9 @@ function _init_accreted_metal!(
     cf = cfg === nothing ? CoreFormationConfig() : cfg.coreformation
     w_S = 0.0
     molten = if cfg !== nothing && has_rock_mix(cfg)
-        w_S = accreted_rock(cfg).w_S
+        rock = accreted_rock(cfg)
+        metal.w_Fe_silicate0_m[m] = rock.w_FeO_silicate * M_Fe / M_FeO
+        w_S = rock.w_S
         molten_metal_share(
             w_S, iron_sulfide_melt(params.T_accreted, w_S; dT_metal=cf.dT_metal)
         )

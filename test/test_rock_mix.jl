@@ -838,7 +838,8 @@ end
     tau = th.t_half_fe / log(2.0)
     power = th.f_fe * th.ratio_fe * th.E_fe * exp(-state.timesum / tau) / (tau * 0.182)
     for (m, mix) in ((old, ROCK_MIXES[4]), (new, ROCK_MIXES[1]))
-        iron = mix.iron + mix.sulfide * MIX_FE / (MIX_FE + MIX_S) + mix.FeO * MIX_FE / MIX_FEO
+        iron =
+            mix.iron + mix.sulfide * MIX_FE / (MIX_FE + MIX_S) + mix.FeO * MIX_FE / MIX_FEO
         rho = mix_solid_by_hand(mix).rho * (1.0 - core.phim[m])
         @test isapprox(core.hrtotalm[m], power * rho * iron / 100.0; rtol=1.0e-10)
     end
@@ -852,6 +853,21 @@ end
         Erebus._move_melt_iron!(redox, markers.groups.metal, nothing, old, n, MIX_RHO_SIL)
         Erebus.radiogenic_heating!(state, coords, cfg)
         @test isapprox(core.hrtotalm[old], before; rtol=1.0e-10)
+    else
+        mktempdir() do dir
+            path = Erebus.save_state(joinpath(dir, "accreted.jld2"), state, coords, cfg)
+            saved, _, _ = Erebus.load_simulation_state(path; current_cfg=cfg)
+            fill!(saved.markers.core.hrtotalm, 0.0)
+            Erebus.radiogenic_heating!(saved, coords, cfg)
+            @test isapprox(
+                saved.markers.core.hrtotalm[new], core.hrtotalm[new]; rtol=1.0e-12
+            )
+            data = Erebus.JLD2.load(path)
+            delete!(data, "w_Fe_silicate0_m")
+            @test_throws Erebus.CheckpointError Erebus.restore_checkpoint_markers(
+                data, core, cfg
+            )
+        end
     end
 end
 
@@ -1267,10 +1283,15 @@ end
     # A reaction inside the step gives the metal more iron and less sulfur
     groups.metal.Xfe_bulk[rock] .*= 1.2
     groups.metal.Xfe_S_m[rock] .*= 0.8
+    groups.redox.nFe2_m[rock] .*= 0.4
+    groups.redox.nFe3_m[rock] .*= 0.7
+    ferrous, ferric = copy(groups.redox.nFe2_m), copy(groups.redox.nFe3_m)
     changed = copy(groups.metal.Xfe_S_m)
     Erebus._update_radiogenic_heating_for_dt!(state, coords, cfg, ws)
     @test isapprox(core.hrtotalm[rock], heat[rock]; rtol=1.0e-12)
     @test isequal(groups.metal.Xfe_S_m, changed)
+    @test isequal(groups.redox.nFe2_m, ferrous)
+    @test isequal(groups.redox.nFe3_m, ferric)
 end
 
 @testset "A repeated reaction starts from the metal and the sulfur of the step start" begin

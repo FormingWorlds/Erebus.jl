@@ -18,6 +18,8 @@ $(SIGNATURES)
 - `rhosolidm`: Solid silicate reference density per material type [kg/m^3].
 - `rho_metal`: Metallic iron reference density [kg/m^3].
 - `Xfe_S_m`: Sulfur of the metal of a rock mix ([`mix_sulfur`](@ref)) [ppm], or `nothing`.
+- `w_Fe_silicate0_m`: Initial iron per kg of dry silicate [kg/kg] without redox chemistry.
+- `redox`: Oxidised iron inventory [mol/kg dry rock], or `nothing`.
 - `reaction_active`: Whether hydrothermal mineral reactions are active (`Bool`).
 
 # Returns
@@ -40,6 +42,8 @@ function _populate_marker_radiogenic_heating!(
     rhosolidm::SVector{3,Float64},
     rho_metal::Float64,
     Xfe_S_m=nothing,
+    w_Fe_silicate0_m=nothing,
+    redox=nothing,
     reaction_active::Bool=false,
 )::Nothing
     @inbounds for m in eachindex(tm)
@@ -55,13 +59,22 @@ function _populate_marker_radiogenic_heating!(
             hr_solid_rock = if Xfe_bulk !== nothing
                 # Water grows the silicate and dilutes its 26Al, and not the 60Fe of the metal
                 share = present_metal_share(Xfe_bulk[m], XWsolidm0[m])
-                hr_metal = if Xfe_S_m === nothing
-                    hrmetalm[t_m]
+                heat = (1.0 - share) * (hrsolidm[t_m] * f_D)
+                if Xfe_S_m === nothing
+                    heat + share * hrmetalm[t_m]
                 else
                     w_S = Xfe_S_m[m] * 1.0e-6
-                    hrmetalm[t_m] / rho_metal * (1.0 - w_S) * metal_phase_density(w_S)
+                    rho = metal_phase_density(w_S)
+                    # Kilograms of oxidised iron per cubic metre of solid, including bound water.
+                    oxide = if redox === nothing
+                        (1.0 - share) * f_D * rhosolidm[t_m] * w_Fe_silicate0_m[m]
+                    else
+                        dry = share * rho + (1.0 - share) * f_D * rhosolidm[t_m]
+                        dry * M_Fe * (redox.nFe2_m[m] + redox.nFe3_m[m])
+                    end
+                    iron = share * (1.0 - w_S) * rho + oxide
+                    heat + iron * (hrmetalm[t_m] / rho_metal)
                 end
-                (1.0 - share) * (hrsolidm[t_m] * f_D) + share * hr_metal
             else
                 phi_fe = chondritic_phi_fe(rhosolidm[t_m], rho_metal)
                 ((1.0 - phi_fe) * hrsolidm[t_m] + phi_fe * hrmetalm[t_m]) * f_D
@@ -121,11 +134,7 @@ function radiogenic_heating!(
         rhosolidm=cfg.materials.rhosolidm,
         rhofluidm=cfg.materials.rhofluidm,
         w_metal_ref=has_metal ? rock.w_metal : X_FE_REF_CHONDRITE,
-        w_iron_silicate=if Xfe_S_m === nothing
-            nothing
-        else
-            rock.w_FeO_silicate * M_Fe / M_FeO
-        end,
+        w_iron_silicate=Xfe_S_m === nothing ? nothing : 0.0,
     )
 
     core = state.markers.core
@@ -144,6 +153,8 @@ function radiogenic_heating!(
         rhosolidm=cfg.materials.rhosolidm,
         rho_metal=cfg.coreformation.rho_metal,
         Xfe_S_m=Xfe_S_m,
+        w_Fe_silicate0_m=has_metal ? state.markers.groups.metal.w_Fe_silicate0_m : nothing,
+        redox=get(state.markers.groups, :redox, nothing),
         reaction_active=cfg.reaction.active,
     )
     return nothing
@@ -168,7 +179,7 @@ Returns
 Nothing
     Copies `state.markers.core.phim` into `ws.phim_hr_step_start` and, with metal,
     `Xfe_bulk` into `ws.Xfe_bulk_hr_step_start`, `Xfe_S_m` into `ws.Xfe_S_m_hr_step_start` and
-    `XWsolidm0` into `ws.XWsolidm0_hr_step_start`.
+    `XWsolidm0` into `ws.XWsolidm0_hr_step_start`. The two iron inventories precede pyrolysis.
 """
 function snapshot_radiogenic_step_start!(
     ws::SimulationWorkspaces, state::SimulationState, cfg::SimulationConfig
@@ -180,6 +191,11 @@ function snapshot_radiogenic_step_start!(
         _sync_step_start_vec!(ws.Xfe_bulk_hr_step_start, metal.Xfe_bulk)
         _sync_step_start_vec!(ws.Xfe_S_m_hr_step_start, metal.Xfe_S_m)
         _sync_step_start_vec!(ws.XWsolidm0_hr_step_start, state.markers.core.XWsolidm0)
+        if ws.nFe2_hr_step_start !== nothing
+            redox = state.markers.groups.redox
+            _sync_step_start_vec!(ws.nFe2_hr_step_start, redox.nFe2_m)
+            _sync_step_start_vec!(ws.nFe3_hr_step_start, redox.nFe3_m)
+        end
     end
     ws.hr_step_start_timestep = state.timestep
     return nothing

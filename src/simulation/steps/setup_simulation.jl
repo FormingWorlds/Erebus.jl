@@ -580,6 +580,8 @@ function setup_simulation_workspaces(
         alloc_if(has_hr && (has_metal || cfg.thermodynamics.hr_fe)),
         alloc_if(has_hr && (has_metal || cfg.thermodynamics.hr_fe)),
         alloc_if(has_hr && (has_metal || cfg.thermodynamics.hr_fe)),
+        alloc_if(redox_on && cfg.thermodynamics.hr_fe && has_rock_mix(cfg)),
+        alloc_if(redox_on && cfg.thermodynamics.hr_fe && has_rock_mix(cfg)),
         -1,
         PlasticCycleTracker(),
         AndersonHistory(0, 0),
@@ -728,6 +730,7 @@ function _reconstruct_checkpoint_marker_arrays(
                 o.Xfe_C_m !== nothing ? o.Xfe_C_m : zeros(Float64, marknum),
                 o.Xfe_N_m !== nothing ? o.Xfe_N_m : zeros(Float64, marknum),
                 o.Xfe_S_m !== nothing ? o.Xfe_S_m : zeros(Float64, marknum),
+                get(o, :w_Fe_silicate0_m, zeros(Float64, marknum)),
             ),
         )
     end

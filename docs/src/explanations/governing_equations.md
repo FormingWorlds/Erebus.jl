@@ -231,8 +231,12 @@ Scaling volumetric grain heating by the anhydrous silicate volume share keeps th
 
     In `radiogenic_heating!`, $Q_\mathrm{radiogenic} = (1 - \phi)f_{D,\mathrm{vol}}(X_W^s)[(1 - \phi_\mathrm{fe})\rho_s(\overline{Q}_\mathrm{al,silicate} + \overline{Q}_\mathrm{fe,silicate}) + \phi_\mathrm{fe}\rho_\mathrm{metal}\overline{Q}_\mathrm{fe,metal}] + \phi H_{r,\mathrm{fluid}}$, where `anhydrous_silicate_volume_fraction` evaluates $f_{D,\mathrm{vol}}(X_W^s) = V_D^s/[(1 - X_W^s)V_D^s + X_W^s V_W^s]$ ($0.685$ at $X_W^s = 1$; set to $1$ when `reaction.active = false` or `porosity.model = :henke2012`).
     Rock with metal uses its present metal share $m$ of [Rock That Holds Metal](porosity_sintering.md#Rock-That-Holds-Metal) in place of $\phi_\mathrm{fe}$, and $f_{D,\mathrm{vol}}$ then multiplies the silicate term only.
-    Phase concentrations use the metal of the start rock, `rock_mix` or `coreformation.Xfe_bulk` with `materials.rhosolidm[1]`, without re-normalizing for accreted rock of another composition or redox iron shifts.
-    Without `coreformation.Xfe_bulk`, the $^{60}\mathrm{Fe}$ follows the iron: $Q_\mathrm{fe,silicate} = (Q_\mathrm{fe}/X_\mathrm{CI})\,w_\mathrm{Fe,sil}$, where $w_\mathrm{Fe,sil}$ is the mass of iron in the FeO over the mass of the silicate, and a metal with the sulfur share $w_\mathrm{S}$ gets $(1 - w_\mathrm{S})\,Q_\mathrm{fe,metal}$ per kg.
+    The metal content of the initial rock sets the $^{26}\mathrm{Al}$ concentration in the silicate.
+    With `coreformation.Xfe_bulk` it also sets both $^{60}\mathrm{Fe}$ concentrations.
+    With `rock_mix`, each marker supplies its own mass of iron in the silicate and in the metal.
+    The silicate contains the iron in the initial or accreted FeO, or the current sum of ferrous and ferric iron when redox reactions operate.
+    Each kilogram of metal contains $1-w_\mathrm{S}$ kg of iron, where $w_\mathrm{S}$ is its sulfur mass fraction.
+    Both phases release $Q_\mathrm{fe}/X_\mathrm{CI}$ watts per kilogram of iron.
 
 **Where this is checked.** [Spherical Heat Conduction](../validation/thermal_conduction.md), `test/test_constants.jl`, `test/test_reaction_pathways.jl`, and [Ice, Hydration & Dehydration](../validation/ice_hydration.md).
 

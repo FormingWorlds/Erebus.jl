@@ -54,6 +54,8 @@ struct MetalGroup
     Xfe_C_m::Vector{Float64}
     Xfe_N_m::Vector{Float64}
     Xfe_S_m::Vector{Float64}
+    # Initial kg of Fe per kg of dry silicate for markers without a redox inventory.
+    w_Fe_silicate0_m::Vector{Float64}
 end
 
 """
@@ -794,7 +796,16 @@ function init_marker_arrays(
         end
         push!(
             group_pairs,
-            :metal => MetalGroup(Xfem, Xfem0, Xfe_bulk, Xfe_H_m, Xfe_C_m, Xfe_N_m, Xfe_S_m),
+            :metal => MetalGroup(
+                Xfem,
+                Xfem0,
+                Xfe_bulk,
+                Xfe_H_m,
+                Xfe_C_m,
+                Xfe_N_m,
+                Xfe_S_m,
+                zeros(marknum),
+            ),
         )
     end
 
@@ -940,7 +951,7 @@ $(SIGNATURES)
 - `cfg`: simulation configuration; without a mix ([`has_rock_mix`](@ref)) nothing changes
 
 # Mutates
-- `Xfe_bulk`, `Xfe_S_m`, `Xfem` and `Xfem0` of the metal group
+- `Xfe_bulk`, `Xfe_S_m`, `w_Fe_silicate0_m`, `Xfem` and `Xfem0` of the metal group
 
 # Returns
 - `nothing`
@@ -957,6 +968,7 @@ function _fill_rock_mix!(markers::MarkerArrays, cfg::SimulationConfig)::Nothing
             core.tm[m] == material || continue
             metal.Xfe_bulk[m] = rock.share
             metal.Xfe_S_m[m] = 1.0e6 * rock.w_S
+            metal.w_Fe_silicate0_m[m] = rock.w_FeO_silicate * M_Fe / M_FeO
             metal.Xfem[m] = rock.share * molten_metal_share(rock.w_S, melt)
             metal.Xfem0[m] = metal.Xfem[m]
         end

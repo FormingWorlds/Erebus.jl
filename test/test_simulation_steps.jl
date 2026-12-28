@@ -168,7 +168,14 @@ function create_mock_simulation_state(;
     if marknum > 0
         if has_metal
             grps[:metal] = Erebus.MetalGroup(
-                [Xfe_bulk_val], [Xfe_bulk_val], [Xfe_bulk_val], [0.0], [0.0], [0.0], [0.0]
+                [Xfe_bulk_val],
+                [Xfe_bulk_val],
+                [Xfe_bulk_val],
+                [0.0],
+                [0.0],
+                [0.0],
+                [0.0],
+                [0.0],
             )
         end
         if has_redox

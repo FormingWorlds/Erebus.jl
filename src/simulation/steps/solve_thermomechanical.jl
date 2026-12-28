@@ -195,6 +195,11 @@ function _update_radiogenic_heating_for_dt!(
         push!(buffers, (metal.Xfe_bulk, ws.Xfe_bulk_hr_step_start))
         push!(buffers, (metal.Xfe_S_m, ws.Xfe_S_m_hr_step_start))
         push!(buffers, (core.XWsolidm0, ws.XWsolidm0_hr_step_start))
+        if ws.nFe2_hr_step_start !== nothing
+            redox = state.markers.groups.redox
+            push!(buffers, (redox.nFe2_m, ws.nFe2_hr_step_start))
+            push!(buffers, (redox.nFe3_m, ws.nFe3_hr_step_start))
+        end
     end
     swapped = 0
     try

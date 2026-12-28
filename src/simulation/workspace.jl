@@ -540,6 +540,8 @@ mutable struct SimulationWorkspaces
     Xfe_bulk_hr_step_start::Union{Nothing,Vector{Float64}}
     Xfe_S_m_hr_step_start::Union{Nothing,Vector{Float64}}
     XWsolidm0_hr_step_start::Union{Nothing,Vector{Float64}}
+    nFe2_hr_step_start::Union{Nothing,Vector{Float64}}
+    nFe3_hr_step_start::Union{Nothing,Vector{Float64}}
     hr_step_start_timestep::Int
     plastic_cycle::PlasticCycleTracker
     "Anderson history for the non-hydrofracture plastic loop"

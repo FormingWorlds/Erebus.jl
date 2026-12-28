@@ -1100,6 +1100,18 @@ function restore_checkpoint_markers(data, core::CoreGroup, effective_cfg::Simula
             v = get(data, sk, nothing)
             if v !== nothing
                 push!(metal_vals, v)
+            elseif k === :w_Fe_silicate0_m
+                if has_rock_mix(effective_cfg) &&
+                    effective_cfg.thermodynamics.hr_fe &&
+                    !effective_cfg.redox.active &&
+                    effective_cfg.accretion.active &&
+                    rocks[1].w_FeO_silicate != accreted_rock(effective_cfg).w_FeO_silicate
+                    throw(CheckpointError("Missing silicate iron of the accreted rock"))
+                end
+                push!(
+                    metal_vals,
+                    [t < 3 ? rocks[t].w_FeO_silicate * M_Fe / M_FeO : 0.0 for t in core.tm],
+                )
             elseif k === :Xfe_bulk
                 any(>(0.0), core.v_metal_m) && throw(
                     CheckpointError(

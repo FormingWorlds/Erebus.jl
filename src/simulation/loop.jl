@@ -413,6 +413,8 @@ function _replenish_and_telescope_step!(
             ws.Xfe_bulk_hr_step_start,
             ws.Xfe_S_m_hr_step_start,
             ws.XWsolidm0_hr_step_start,
+            ws.nFe2_hr_step_start,
+            ws.nFe3_hr_step_start,
         ),
     )
     telescope_domain!(state, coords_ref, cfg, ws)
