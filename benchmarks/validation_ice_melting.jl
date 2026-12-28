@@ -219,7 +219,7 @@ function box_config(;
             surface_temperature=surface_temperature,
         ),
         reaction=ReactionConfig(; active=false),
-        disk=DiskConfig(; t_ambient=T_surface),
+        disk=DiskConfig(; enabled=surface_temperature === :fixed, t_ambient=T_surface),
         solver=SolverConfig(;
             randomize_composition=false,
             seed=42,
