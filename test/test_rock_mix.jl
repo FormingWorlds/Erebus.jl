@@ -85,6 +85,23 @@ function mix_of_marker(markers, m)
     )
 end
 
+"""
+Properties of the marker `m` with porosity `phi` at `T` [K]; the metal keeps its share and sulfur.
+"""
+function mix_marker_properties(markers, m, phi, T; kwargs...)
+    metal = markers.groups.metal
+    return RMV.marker_properties(
+        metal.Xfe_bulk[m],
+        0.0,
+        phi,
+        T;
+        rock_mix_active=true,
+        Xfe_S_m=[metal.Xfe_S_m[m]],
+        metal_density_mode_val=:sanloup2000,
+        kwargs...,
+    )
+end
+
 @testset "F1: the rock holds its iron, FeS and FeO, $(mix.iron) + $(mix.sulfide) wt%" for mix in
                                                                                          ROCK_MIXES
     s = RMV.body_state(mix_body_config(mix))
@@ -100,4 +117,50 @@ end
         @test isapprox(held.free_iron, mix.free_iron; atol=6.0e-5)
         @test isapprox(held.free_iron, mix.iron * 10.0 / MIX_FE; atol=1.0e-9)
     end
+end
+
+"""
+Share of the metal in the dry solid by volume, and density of the solid [kg/m^3], by hand.
+"""
+function mix_solid_by_hand(mix)
+    v = (mix.iron / MIX_RHO_FE, mix.sulfide / MIX_RHO_FES)
+    v_all = sum(v) + (100.0 - mix.iron - mix.sulfide) / MIX_RHO_SIL
+    return (; share=sum(v) / v_all, rho=100.0 / v_all)
+end
+
+@testset "F2: density and heat capacity of the rock, $(mix.iron) + $(mix.sulfide) wt%" for (
+    mix, rho_rock
+) in zip(
+    ROCK_MIXES, (3476.18, 3559.36, 3646.61, 3724.88)
+)
+    s = RMV.body_state(mix_body_config(mix; phi0=0.2))
+    markers, cfg = s.state.markers, s.cfg
+    m = findfirst(<(3), markers.core.tm)
+    hand = mix_solid_by_hand(mix)
+    @test isapprox(hand.rho, rho_rock; atol=6.0e-3)
+    @test isapprox(markers.groups.metal.Xfe_bulk[m], hand.share; rtol=1.0e-10)
+    phi = 1.0e-6
+    # The numbers of the rock with an empty share of pores, from 2 porosities
+    solid(name) =
+        let at(p) = getfield(mix_marker_properties(markers, m, p, 300.0), name)
+            (at(phi) - phi * (at(2.0 * phi) - at(phi)) / phi)
+        end
+    @test isapprox(solid(:rho), hand.rho; rtol=1.0e-9)
+    rhocp = (1.0 - hand.share) * RMV.CP_SILICATE + hand.share * RMV.CP_METAL
+    @test isapprox(solid(:rhocp), rhocp; rtol=1.0e-9)
+    # FeS with the density of iron makes the rock 1 to 5 % heavier
+    wrong = 100.0 / (
+        (mix.iron + mix.sulfide) / MIX_RHO_FE +
+        (100.0 - mix.iron - mix.sulfide) / MIX_RHO_SIL
+    )
+    @test wrong > 1.01 * solid(:rho)
+    # The start pressure in the middle weighs this rock with its pores
+    core, geometry = markers.core, cfg.geometry
+    r2 = (core.xm[m] - geometry.xcenter)^2 + (core.ym[m] - geometry.ycenter)^2
+    c = geometry.gravity_mode === :enclosed_mass ? 2.0 / 3.0 : 1.0
+    p_rock =
+        c * pi * Erebus.G_GRAV * (hand.rho * (1.0 - core.phim[m]))^2 *
+        (geometry.rplanet^2 - r2)
+    p_out = max(geometry.psurface, cfg.disk.p_amb_disk)
+    @test isapprox(core.pfm0[m] - p_out, p_rock; rtol=1.0e-9)
 end
