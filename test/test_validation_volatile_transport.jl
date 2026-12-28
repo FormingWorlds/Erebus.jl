@@ -137,6 +137,24 @@ const VT_SUITE_RECORD = DEFAULT_VOLATILE_TRANSPORT_SUITE_RECORD
                 share("esc_frac_total_$id"), share("esc_frac_total_nx65"); rtol=0.02
             )
         end
+        @test_throws ArgumentError VTV.escaped_share_limit("core_radius_nx65")
+
+        # The exporter writes no 1-D value that differs from the one behind the limit
+        id = "esc_frac_total_nx65"
+        ref = VTV.suite_reference_value(id)
+        record(reference) = VolatileTransportExport.record_text(;
+            id=VTV.SUITE_RECORD_ID,
+            title="",
+            citation="",
+            comment="",
+            src_commit="",
+            config_sha256="",
+            summary=Dict{String,Any}(),
+            keys=String[],
+            metrics=[(; id, case="grid_nx65", nx=65, value=ref, reference)],
+        )
+        @test only(TOML.parse(record(ref))["metrics"])["status"] == "PASS"
+        @test_throws ArgumentError record(0.9 * ref)
     end
 
     @testset "Case 1: 0-D Nernst partitioning, C-H-O-N-S graphite equilibrium, and escape" begin
@@ -351,7 +369,8 @@ const VT_SUITE_RECORD = DEFAULT_VOLATILE_TRANSPORT_SUITE_RECORD
         failed(m) =
             VTV.check_validation_reproducibility((; bench..., metrics=m), VT_RECORD)[2]
         new_errs = setdiff(failed(no_escape), errs_rep)
-        @test !isempty(new_errs) && all(contains("esc_frac_total_nx65"), new_errs)
+        @test any(contains("fails tolerance"), new_errs) &&
+            all(contains("esc_frac_total_nx65"), new_errs)
 
         # Closed 3-D elemental H, C, N, S, O, and Fe conservation in live Nx = 65 run
         @test 0.0 <= bench.metrics["closure_H_drift_nx65"] <= VTV.CLOSURE_DRIFT_LIMIT
