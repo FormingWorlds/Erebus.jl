@@ -285,7 +285,7 @@ Each marker puts the released water into its own pores in the reaction step, and
     Settings `reaction.hydration_mode` (default `1`, Gaussian) and `reaction.dehydration_mode` (default `2`, pseudo-Arrhenius) select kinetic timescales alongside mode `3` (Arrhenius) and mode `9` (constant `1e10 s` / `1e8 s`; [Configuration Schema](../reference/config_schema.md#reaction)).
     The rate laws need a hydrated fraction from $10^{-4}$ to $1 - 10^{-4}$, so a dry marker jumps to $10^{-4}$ in the first step of its reaction; this happens 1 time per marker and warms the rock by 0.03 K.
     From bulk density ratio $RV = \rho_{\mathrm{bulk},1}/\rho_{\mathrm{bulk},0}$ over step $\Delta t$, $\Gamma_\mathrm{mass} = [\rho_0^s(1 - \phi_0)RV - \rho_1^s(1 - \phi_1)]/\Delta t$ and fluid release rate $\mathrm{DQPF} = +\Gamma_\mathrm{mass}/\rho_f^0$ bound the adaptive reaction step $\Delta t_\mathrm{rxn} = c_\mathrm{rxn}\Delta\phi_{\max}/\max|\mathrm{DQPF}|$ (`cfl_reaction = 0.5`, `dphi_reaction_max = 0.01`).
-    A smaller `dphi_reaction_max` lets the rock bind less water.
+    The value of `dphi_reaction_max` changes the amount of bound water when the reaction sets the time step.
     In a body of 50 km radius with $33$ nodes and without vents, a limit of $0.0025$ in place of $0.01$ lowers the share of the rock that holds bound water by $0.014$ at $10$ Myr, from $0.547$ to $0.533$.
     If this error is proportional to the limit, a limit near zero lowers the share by about $0.019$; this extrapolation is not tested.
     The highest rock temperature falls by $2.5$ K, and the run needs $1.9$ times as many steps.

@@ -468,8 +468,8 @@ Configuration of the body of [`reacting_sphere_1d`](@ref) with a radius of 50 km
 
 Water does not flow: the rock is stiff, strong and almost impermeable. The minerals do not press on
 the pores as they grow (`reaction.fluid_overpressure_coupling = false`), because the model with 1
-dimension has no stress. With this option the work of deformation warms the rock by 8 to 9 K more
-(33 and 65 nodes).
+dimension has no stress. The value `true` adds the work of deformation, and the rock gets 8 to 9 K
+hotter (33 and 65 nodes); the model with 1 dimension cannot check this heat.
 
 # Arguments
 - `Nx`: Number of basic nodes per side.
