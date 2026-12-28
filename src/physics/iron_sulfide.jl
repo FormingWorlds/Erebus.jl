@@ -36,8 +36,9 @@ Mole share of FeS on the iron side of the liquidus at `T` [K].
 
 $(SIGNATURES)
 
-Newton steps that stay between 2 bounds: the liquidus falls from pure iron to the eutectic, but it
-is nearly flat near a share of 0.3, where a free Newton step leaves the interval.
+Newton steps from pure iron or from a share of 0.9, beyond the eutectic. The liquidus has 1
+inflection, at a share of 0.317 and 1646.3 K. From the end on the side of the root the steps do
+not pass the root.
 
 # Arguments
 - `T`: temperature [K], from the eutectic temperature to the melting point of iron
@@ -46,15 +47,11 @@ is nearly flat near a share of 0.3, where a free Newton step leaves the interval
 - `Float64`: moles of FeS over the moles of FeS and free iron [-]
 """
 function _liquidus_fes_share(T::Float64)::Float64
-    low, high = 0.0, 0.9
-    x = 0.45
+    x = T > 1646.3 ? 0.0 : 0.9
     for _ in 1:60
-        excess = evalpoly(x, FE_FES_LIQUIDUS) - T
-        excess > 0.0 ? (low = x) : (high = x)
-        x_new = x - excess / evalpoly(x, FE_FES_LIQUIDUS_SLOPE)
-        low < x_new < high || (x_new = 0.5 * (low + high))
-        abs(x_new - x) <= 1.0e-15 && return x_new
-        x = x_new
+        dx = (evalpoly(x, FE_FES_LIQUIDUS) - T) / evalpoly(x, FE_FES_LIQUIDUS_SLOPE)
+        x -= dx
+        abs(dx) <= 1.0e-14 && break
     end
     return x
 end
