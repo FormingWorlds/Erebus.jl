@@ -3,7 +3,7 @@
 
 Standalone 0-D algebraic checks, 1-D spherical finite-volume structural reference solvers,
 and 2-D validation harness for multi-element (H, C, N, S, O) volatile partitioning during
-core formation, C-H-O-N-S magma-ocean equilibrium degassing with French (1966) graphite
+core formation, C-H-O-N-S magma-ocean equilibrium degassing with NIST-JANAF graphite
 saturation, sub-solidus serpentine dehydration and Darcy surface venting, and multispecies
 hydrodynamic/Jeans atmospheric escape (Lichtenberg et al. 2019; Grewal et al. 2019a;
 Norris & Wood 2017; Young et al. 2019; Zahnle & Kasting 1986).
@@ -1357,7 +1357,7 @@ end
     solve_mo_degassing_1d(M_melt, mH, mC, mN, mS, R_p, g, T_mo, delta_IW; graphite_saturation=true, water_As=WATER_AS_REF, M_tot_O=0.0) -> NamedTuple
 
 Standalone damped Newton-Raphson solver for C-H-O-N-S magma-ocean volatile solubility,
-gas-phase chemical equilibrium across 10 species, and French (1966) graphite saturation.
+gas-phase chemical equilibrium across 10 species, and NIST-JANAF graphite saturation.
 
 # Arguments
 - `M_melt`: Molten silicate mass in the degassing zone [kg] (`>= 0`).
@@ -1366,7 +1366,7 @@ gas-phase chemical equilibrium across 10 species, and French (1966) graphite sat
 - `g`: Surface gravitational acceleration [m/s^2] (`> 0`).
 - `T_mo`: Magma-ocean temperature [K] (`> 0`).
 - `delta_IW`: Oxygen fugacity offset relative to iron-wustite [log10 units].
-- `graphite_saturation`: Whether to cap `P_CO2` at French (1966) CCO saturation (`Bool`).
+- `graphite_saturation`: Whether to cap `P_CO2` at NIST-JANAF CCO saturation (`Bool`).
 - `water_As`: Burnham-Dixon water solubility prefactor [-].
 - `M_tot_O`: Reference initial oxygen inventory [kg] (`>= 0`) for `dO_buffer` accounting.
 
@@ -1443,7 +1443,8 @@ function solve_mo_degassing_1d(
     r_H = 10.0^clamp(logK_H2O + 0.5 * log10_fO2, -100.0, 100.0)
     r_CO2 = 10.0^clamp(logK_CO2 + 0.5 * log10_fO2, -100.0, 100.0)
     r_SO2 = 10.0^clamp(logK_SO2 + log10_fO2, -100.0, 100.0)
-    f_CO2_max_Pa = (10.0^(20590.0 / T - 0.043 + log10_fO2)) * 1.0e5
+    f_CO2_max_Pa =
+        Erebus.compute_graphite_saturation_fugacity(T, log10_fO2).f_CO2_max_bar * 1.0e5
 
     function _eval_state(u::Vector{Float64})
         p_H2O = mh > 0.0 ? exp(clamp(u[1], -80.0, 60.0)) : 0.0
@@ -2048,7 +2049,7 @@ end
 """
     evaluate_zero_d_benchmarks() -> NamedTuple
 
-Verify 0-D Nernst batch equilibrium, C-H-O-N-S magma-ocean equilibrium with French (1966)
+Verify 0-D Nernst batch equilibrium, C-H-O-N-S magma-ocean equilibrium with NIST-JANAF
 graphite saturation, analytical Jeans exponential decay, and crossover threshold parity
 directly on `Erebus` routines.
 
@@ -2165,7 +2166,7 @@ function evaluate_zero_d_benchmarks()
     D_C_pt_exact = 10.0^(l_ox_pt - 0.25 * log10(1.0 + 10.0^(-4.0 * (l_red_pt - l_ox_pt))))
     D_C_point_rel_err = abs(D_C_pt_er - D_C_pt_exact) / D_C_pt_exact
 
-    # 2. C-H-O-N-S magma-ocean equilibrium + French (1966) graphite saturation (lunar-embryo gravity)
+    # 2. C-H-O-N-S magma-ocean equilibrium + NIST-JANAF graphite saturation (lunar-embryo gravity)
     M_melt_z = 2.0e22
     mH_z = 1.0e19
     mC_z = 8.0e19
@@ -2197,9 +2198,9 @@ function evaluate_zero_d_benchmarks()
         abs((mo_erebus.M_melt_O + mo_erebus.M_atm_O - mo_erebus.dO_buffer) - 5.0e19) /
         5.0e19,
     )
-    # Non-tautological analytical checks: French (1966) CCO cap and Sieverts sqrt(P_H2O) scaling
+    # Sum of the CO formation and oxidation fits at 1650 K, with unit graphite activity.
     log10_fO2_z = iw_buffer_1d(1650.0) - 3.5
-    p_co2_cco_analytic = (10.0^(20590.0 / 1650.0 - 0.043 + log10_fO2_z)) * 1.0e5
+    p_co2_cco_analytic = (10.0^(12.546353344359 + log10_fO2_z)) * 1.0e5
     mo_w1 = Erebus.solve_magma_ocean_volatile_partitioning(
         1.0e20, 1.0e19, 0.0, 0.0, 0.0, R_emb, g_z, 1650.0, 4.0
     )
@@ -3905,7 +3906,7 @@ function evaluate_discrimination_controls(; Nx::Int=29, Nx_graphite::Int=41)
         make_volatile_case_config(; Nx=Nx, t_form_yr=tf_ctrl, magma_degassing_active=false);
         ref=:none,
     )
-    # Ultra-reduced closed atmosphere (IW-6.5, high C) triggers French (1966) graphite saturation in 2-D and 1-D
+    # Ultra-reduced closed atmosphere (IW-6.5, high C) triggers NIST-JANAF graphite saturation in 2-D and 1-D
     graphite_kw = (;
         t_form_yr=tf_ctrl,
         delta_IW=-6.5,

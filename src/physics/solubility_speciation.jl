@@ -616,16 +616,20 @@ Compute maximum carbon fugacities at graphite saturation (a_C = 1).
 
 $(SIGNATURES)
 
-French (1966) and Holloway et al. (1992) graphite-gas buffer equilibria:
-    C(gr) + 1/2 O2 <=> CO  => log10(f_CO_max)  = 5785.0 / T + 4.545 + 0.5 * log10_fO2
-    C(gr) + O2     <=> CO2 => log10(f_CO2_max) = 20590.0 / T - 0.043 + log10_fO2
+The formation of CO from graphite and oxygen uses the NIST-JANAF C-093 fit.
+Oxidation of this CO gives the saturation pressure of CO2 with the same
+equilibrium constant as in the gas (C-095 minus C-093).
+Both fits use the nearest endpoint outside 300 to 2400 K.
 
 # Arguments
 - `T_K`: Melt temperature [K]
 - `log10_fO2`: log10 of oxygen fugacity [bar]
 
 # Returns
-- `NamedTuple`: `(; f_CO_max_bar, f_CO2_max_bar)`
+- `NamedTuple`: `(; f_CO_max_bar, f_CO2_max_bar)` in bar.
+
+# Throws
+- `DomainError`: Nonpositive temperature or nonfinite input.
 """
 function compute_graphite_saturation_fugacity(
     T_K::Real, log10_fO2::Real
@@ -639,8 +643,9 @@ function compute_graphite_saturation_fugacity(
         throw(DomainError(lfO2, "log10_fO2 must be finite"))
     end
 
-    log_co = 5785.0 / T + 4.545 + 0.5 * lfO2
-    log_co2 = 20590.0 / T - 0.043 + lfO2
+    T = clamp(T, 300.0, 2400.0)
+    log_co = 5635.6979 / T + 4.8187768 - 0.2373467 * log(T / 1000.0) + 0.5 * lfO2
+    log_co2 = log_co + log10_gas_constant(:CO2, T) + 0.5 * lfO2
 
     return (f_CO_max_bar=10.0^log_co, f_CO2_max_bar=10.0^log_co2)
 end
@@ -2161,8 +2166,9 @@ $(SIGNATURES)
 - `NamedTuple`: `(; log10_fO2, y_co, y_co2, c_O)` at unit carbon activity.
 """
 @inline function _cco_buffer_equilibrium(P_bar::Float64, T::Float64)
-    c_co = 10.0^clamp(5785.0 / T + 4.545, -100.0, 100.0)
-    c_co2 = 10.0^clamp(20586.0 / T - 0.039, -150.0, 150.0)
+    cap = compute_graphite_saturation_fugacity(T, 0.0)
+    c_co = clamp(cap.f_CO_max_bar, 1.0e-100, 1.0e100)
+    c_co2 = clamp(cap.f_CO2_max_bar, 1.0e-150, 1.0e150)
     disc = sqrt(max(0.0, c_co^2 + 4.0 * c_co2 * P_bar))
     x_cco = (2.0 * P_bar) / max(1.0e-300, c_co + disc)
     log10_fo2_cco = 2.0 * log10(max(1.0e-300, x_cco))

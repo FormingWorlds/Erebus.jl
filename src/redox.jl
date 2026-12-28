@@ -87,10 +87,9 @@ function log10_fo2_of_buffer(buffer::Symbol, T_K::Real, P_Pa::Real)::Float64
             throw(DomainError(P, "Pressure must be > 0 for CCO graphite equilibrium"))
         end
         # Invert C + 0.5 O2 <=> CO and C + O2 <=> CO2 equilibrium where P_bar = f_CO + f_CO2
-        log_k_co = 5785.0 / T + 4.545
-        log_k_co2 = 20590.0 / T - 0.043
-        K_co = 10.0^log_k_co
-        K_co2 = 10.0^log_k_co2
+        cap = compute_graphite_saturation_fugacity(T, 0.0)
+        K_co = cap.f_CO_max_bar
+        K_co2 = cap.f_CO2_max_bar
 
         # Numerically stable quadratic root avoiding cancellation when 4*K_co2*P_bar << K_co^2
         # x = 2*P_bar / (K_co + sqrt(K_co^2 + 4*K_co2*P_bar))
