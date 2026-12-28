@@ -3674,3 +3674,28 @@ test_name = "test_pore_heat.jl"
 page = "validation/pore_heat.md"
 number = "0.70"
 test_name = "test_pore_heat.jl"
+
+[[entry]]
+page = "validation/pore_heat.md"
+number = "0.494"
+test_name = "test_pore_heat.jl"
+
+[[entry]]
+page = "validation/pore_heat.md"
+number = "0.02"
+test_name = "test_pore_heat.jl"
+
+[[entry]]
+page = "validation/pore_heat.md"
+number = "0.01"
+test_name = "test_pore_heat.jl"
+
+[[entry]]
+page = "validation/pore_heat.md"
+number = "480"
+test_name = "test_pore_heat.jl"
+
+[[entry]]
+page = "validation/pore_heat.md"
+number = "30"
+test_name = "test_pore_heat.jl"
