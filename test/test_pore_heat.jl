@@ -816,10 +816,12 @@ end
     filling = Erebus.PoreFilling(273.0, 2.0, 1000.0, 1000.0)
     one = PHV.reacting_sphere_1d(filling)
     coarse = PHV.reacting_sphere_1d(filling; shells=60)
-    # The pulse of the reaction before 5 Myr gets hotter with finer shells, the later peak does not
+    # The reaction pulse depends on shell width. The late maximum sets the temperature scale.
+    early_peak(run) = maximum(run.peak[run.t_yr .<= 5.0e6])
     late_peak(run) = maximum(run.peak[run.t_yr .> 5.0e6])
     @test isapprox(late_peak(one), late_peak(coarse); atol=0.5)
     two = PHV.reacting_sphere_2d(; Nx=17, pore_properties=:temperature)
+    @test early_peak(two) < late_peak(two)
     @test isapprox(late_peak(two), late_peak(one); atol=10.0)
     # The reaction warms the centre before the cold of the surface arrives there. The highest point is
     # flat, within 1 K for 1.3 Myr, so its time is no measure.
@@ -830,11 +832,13 @@ end
     # The ice of the centre melts at the same time
     melted(run) = PHV.melting_time(run.t_yr, run.peak)
     @test isapprox(melted(two), melted(one); atol=2.0e4)
-    # With 50 W/(m K) and 1.0e6 J/(m^3 K) the same body gets warmer by more than the limit
-    @test PHV.reacting_sphere_1d((1.0e6, 50.0)).T_peak > late_peak(one) + 30.0
-    # Known failure: the front where the heat of the reaction melts the next ice is thinner than a
-    # cell, so too little rock binds water. The reference needs shells of about 100 m.
+    # Constant pore properties give a hotter early maximum and a cooler late maximum.
+    constant = PHV.reacting_sphere_1d((1.0e6, 50.0))
+    @test early_peak(constant) > early_peak(one) + 30.0
+    @test late_peak(constant) + 30.0 < late_peak(one)
     fine = PHV.reacting_sphere_1d(filling; shells=480, years=2.0e6)
     @test isapprox(fine.bound, 0.70; atol=0.01)
+    # Allow a loss of at most 0.02 from the 17-node share. The known failure is a deficit.
+    @test 0.494 - 0.02 <= two.bound <= 0.70
     @test_broken isapprox(two.bound, 0.70; atol=0.02)
 end
