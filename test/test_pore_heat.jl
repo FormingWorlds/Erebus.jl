@@ -158,7 +158,10 @@ end
         :constant
     @test_throws "pore_properties" set(cfg, "thermodynamics.pore_properties" => "ice")
     # The constants of [materials] would have no effect
-    @test_throws "rhocpfluidm" set(cfg, "materials.rhocpfluidm" => [2.0e6, 2.0e6, 3.0e6])
+    for rhocp in (2.0e6, 1.00000001e6)
+        values = [rhocp, 1.0e6, 3.0e6]
+        @test_throws "rhocpfluidm" set(cfg, "materials.rhocpfluidm" => values)
+    end
     # Pores that melt keep their mass
     for rho_ice in (917.0, 1000.00001)
         @test_throws "rho_ice" set(cfg, "thermodynamics.rho_ice" => rho_ice)
@@ -304,11 +307,31 @@ end
         warming = -667.1 / g.RHOCP[3, 3]
         @test isapprox(g.tk2[3, 3], 272.99998 + warming; atol=1.0e-9)
         @test isapprox(g.DT[3, 3], warming; atol=1.0e-9)
+        # The correction and the last change of the pass can add up to more than the tolerance
+        g.tk2 .= 272.99998
+        th.tk2_prev_iter .= 273.0005
+        th.Q_ice .= 0.0009 * g.RHOCP[3, 3] / state.dt
+        pass = (;
+            thermochemical_converged=true,
+            maxDTcurrent=0.0,
+            dt_next=state.dt,
+            dt_reduced_by_maxDT=false,
+            tkerr=0.00052,
+            pferr=0.0,
+        )
+        again = Erebus._accept_pore_heat!(state, th, coords, cfg, nothing, 2, pass)
+        @test !again.thermochemical_converged && !again.dt_reduced_by_maxDT
+        @test isapprox(again.tkerr, 0.00142; atol=1.0e-6)
+        @test isapprox(again.dt_next, state.dt; rtol=1.0e-14)
+        th.Q_ice .= 0.0003 * g.RHOCP[3, 3] / state.dt
+        g.tk2 .= 272.99998
+        done = Erebus._accept_pore_heat!(state, th, coords, cfg, nothing, 2, pass)
+        @test done.thermochemical_converged && done.tkerr < 0.00083
         # Cold ice stores less heat, so the corrected cooling is larger than that of the solve
         box = PH_BOX.start_box(ph_config(; DTmax=1.0); temperature=(x, y) -> 220.0)
         R = 0.8 * 3.3e6 + 0.2 * filling(220.0)
         source = -0.99999 * R / (1.0e3 * PH_BOX.YEAR_S)
-        @test_throws "did not converge with the step" PH_BOX.take_step!(box; source)
+        PH_BOX.take_step!(box; source, shorten=true)
         @test 0.99 < maximum(abs, box.state.grids.DT) <= 1.0
         @test box.state.dt < 1.0e3 * PH_BOX.YEAR_S
     end

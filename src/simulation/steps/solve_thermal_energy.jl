@@ -706,7 +706,7 @@ function _close_pore_heat!(
         C = g.RHOCP[i, j]
         to_pores =
             ws_th.C_ice[i, j] * (T - ws_th.tk2_prev_iter[i, j]) - ws_th.Q_ice[i, j] * dt
-        T == T1 && iszero(to_pores) && continue
+        iszero(T - T1) && iszero(to_pores) && continue
         rock = (; a=phi / C, T0=T1, latent=phi * fusion / C)
         H = pore_enthalpy(filling, T1; rock...) + (T - T1) + to_pores / C
         g.tk2[i, j] = pore_enthalpy_temperature(filling, H; rock...)
@@ -718,12 +718,13 @@ function _close_pore_heat!(
 end
 
 """
-Close the heat of the pores after the last pass, and take the pass back if it breaks the step limit.
+Close the heat of the pores after the last pass, and take the pass back if it breaks a limit.
 
 $(SIGNATURES)
 
 [`_close_pore_heat!`](@ref) can make the largest change of a node larger than `time.DTmax`. The step
-then goes on with a smaller length, as after a pass that breaks the limit itself.
+then goes on with a smaller length, as after a pass that breaks the limit itself. It can also move a
+node to more than `reaction.tkerrmax` from the last iterate. The step then takes another pass.
 
 # Arguments
 - `state`, `ws_th`, `coords`, `cfg`, `fixed`: see [`_close_pore_heat!`](@ref)
@@ -751,12 +752,23 @@ function _accept_pore_heat!(
     DTmax = cfg.time.DTmax
     dt_next = finalize_thermochemical_iteration_pass(maxDTcurrent, state.dt, titer, DTmax)
     cut = maxDTcurrent > DTmax
+    # A first pass without phase change converges with any distance from its start
+    (tkerr, limit) = (outcome.tkerr, cfg.reaction.tkerrmax)
+    if tkerr < limit
+        T, T_last = state.grids.tk2, ws_th.tk2_prev_iter
+        for j in 2:(coords.Nx1 - 1), i in 2:(coords.Ny1 - 1)
+            fixed !== nothing && fixed[i, j] && continue
+            tkerr = max(tkerr, abs(T[i, j] - T_last[i, j]))
+        end
+    end
+    open_pass = outcome.tkerr < limit <= tkerr
     return (;
         outcome...,
-        thermochemical_converged=(!cut),
+        thermochemical_converged=(!cut && !open_pass),
         maxDTcurrent,
         dt_next,
         dt_reduced_by_maxDT=cut,
+        tkerr,
     )
 end
 

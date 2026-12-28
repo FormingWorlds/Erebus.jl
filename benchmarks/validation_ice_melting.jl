@@ -288,13 +288,14 @@ function start_box(
 end
 
 """
-    take_step!(box; source=nothing) -> NamedTuple
+    take_step!(box; source=nothing, shorten=false) -> NamedTuple
 
 Advance a box by 1 time step of its configuration and balance the heat of the rock markers.
 
 # Arguments
 - `box`: Result of [`start_box`](@ref); the step changes its state.
 - `source`: Heat source of all nodes [W/m^3] in place of the radioactive heat, or `nothing`.
+- `shorten`: Whether the solve can make the time step shorter.
 
 # Returns
 All heats are sums over the rock markers per marker volume [J/m^3], times the length `2r` [m] of
@@ -312,9 +313,9 @@ each marker or cell centre with `spherical = true`:
 - `above_nodes`: Largest distance [K] of a marker above its hottest node, or 0 without such a marker.
 
 # Raises
-- `ErrorException`: If the solve does not converge with the given time step.
+- `ErrorException`: If the solve does not converge, or shortens the time step without `shorten`.
 """
-function take_step!(box; source=nothing)
+function take_step!(box; source=nothing, shorten::Bool=false)
     (; cfg, state, coords, ws) = box
     core = state.markers.core
     g = state.grids
@@ -344,8 +345,9 @@ function take_step!(box; source=nothing)
             state, coords, cfg, ws; dt_step_initial=dt
         )
     end
-    solve.thermochemical_converged && isapprox(state.dt, dt; rtol=1.0e-9) ||
+    solve.thermochemical_converged && (shorten || isapprox(state.dt, dt; rtol=1.0e-9)) ||
         error("the solve did not converge with the step of $(dt / YEAR_S) yr")
+    dt = state.dt
 
     rock = findall(<(3), core.tm)
     # Weight of a marker or a cell: 1, or its length in the sphere

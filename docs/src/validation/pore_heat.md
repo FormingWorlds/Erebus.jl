@@ -120,7 +120,7 @@ The flat part is the melting of the ice, which salt moves to a lower temperature
     - Tolerance: the box ends within 0.001 K of its start, and its heat stays within `1.0e-6` of the supplied heat.
     - The iteration of the thermal solve keeps its default limit `reaction.tkerrmax`. After the last pass, each node takes the temperature of the heat that it received, so the rest of the iteration does not add up.
     - Further tests check single steps with hot rock beside frozen rock, a fixed surface, a sphere, the first step of a run, the relaxation of the markers, the vents and flowing water.
-    - A cell that cools in a flow of colder water stops at the temperature of this water when the step has its largest allowed length.
+    - A cell in a flow of colder or warmer water never passes the temperature of this water, also when the step has its largest allowed length.
     - Water that flows through a row of cells from 300 to 500 K brings the heat between these temperatures to `1.0e-10`.
     - Test ids: testsets "A box that warms from 170 to 300 K and cools again ends at its start" and "Heat of the pores in the time step" in `test/test_pore_heat.jl`.
     - Command: `julia --project=. -e 'using Test; include("test/test_pore_heat.jl")'`.
@@ -279,7 +279,7 @@ The measured values need fewer time steps: $2160$ in place of $2882$ with $65$ n
 !!! details "Test details"
     - Reference: `reacting_sphere_1d` in `benchmarks/validation_pore_heat.jl`.
     - The test runs 17 nodes with all parts of the time loop.
-    - Tolerance: 10 K for the highest temperature, 1 K for the centre at 4 and 4.25 Myr, and 20 kyr for the time at which the first ice has melted.
+    - Tolerance: 10 K for the highest temperature, 1 K for the highest temperature at 4 and 4.25 Myr, and 20 kyr for the time at which the first ice has melted.
     - The highest temperature is flat, within 1 K for 1.3 Myr, so the test does not compare its time.
     - Test id: testset "A sphere whose rock binds water peaks as in a model with 1 dimension" in `test/test_pore_heat.jl`.
     - Command: `julia --project=. -e 'using Test; include("test/test_pore_heat.jl")'`.
