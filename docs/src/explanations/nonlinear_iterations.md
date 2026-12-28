@@ -138,7 +138,7 @@ $$\left(L(e^z) + J_{\mathrm{hf}}(u, z)\right)\Delta u = -F(u, z) - F_z\,\delta z
 Each active open unsaturated face contributes to $G_u$ through the analytical derivative $\partial(\ln r_{\mathrm{raw}})/\partial P_{\mathrm{eff}}$ [Pa⁻¹], where $P_{\mathrm{eff}} = P_t - P_f$ [Pa] is the Terzaghi effective pressure.
 In the 4-variable condensed form, $J_{\mathrm{hf}}$ differentiates the Darcy flux divergence inside fluid continuity rows using Cartesian or spherical continuity face weights.
 In the 6-variable full form, $J_{\mathrm{hf}}$ differentiates the Darcy resistance term $r q_D$ directly inside each horizontal and vertical Darcy momentum row.
-Every trial assembly keeps surface-venting presolve pressures fixed and solves through temporary factorization caches so `ws.hydromech_cache` stays untouched.
+Every trial assembly keeps the states and permeabilities of the surface vents fixed and solves through temporary factorization caches so `ws.hydromech_cache` stays untouched.
 
 The monolithic solver tries up to three exact-physics sub-solvers in sequence:
 1. **Direct sparse Newton** solves the reduced system $F(u, \ln(r_{\mathrm{raw}}(u)/r_0)) = 0$ ($\delta z_{\mathrm{raw}} = 0$) with component-peak residual-norm scaling and Armijo backtracking (`8` iterations maximum).
@@ -164,7 +164,7 @@ A mid-loop time-step cut resets adaptive history, cycle tracking, and the Newton
 - The monolithic solver runs only for direct linear solves (`:umfpack` and `:mkl_pardiso`).
   Eligible coupled iterative hydrofracture runs (`anderson_depth > 0` and `theta_frac == 1.0`) skip Newton and use adaptive relaxation alone, while other iterative settings fall back to plain Picard.
   Configuration validation rejects matrix-free hydrofracturing.
-- Surface venting stays frozen at presolve pressures inside each Newton attempt and refreshes on the next ordinary assembly and on successful convergence.
+- The states and permeabilities of the surface vents stay fixed inside each Newton attempt, and the next ordinary pass sets them again.
 - On open unsaturated faces with positive enhancement (`kappa_frac > 0`), sublinear fracture exponents ($\gamma_{\mathrm{frac}} < 1$ at `ramp_width = 0.0`, or $\gamma_{\mathrm{frac}} < 0.5$ at `ramp_width > 0.0`) have a singular analytical derivative as $x = (-P_{\mathrm{eff}} - \sigma_t)/\sigma_t \to 0^+$, where $\sigma_t$ [Pa] is the tensile strength and $\gamma_{\mathrm{frac}}$ [-] is the fracture exponent.
   Near onset the finite derivative can grow very large (with non-finite values falling back to zero), so convergence relies on backtracking and trust-capped Schur-Newton.
 - When rock viscosity and fracture resistance oscillate together so every frozen-viscosity jump re-triggers yielding, Newton backs off exponentially and yields to joint adaptive rescue once stagnation triggers rescue mode.
@@ -252,8 +252,8 @@ The third limit finds a node that has a wrong viscosity but a stress close to it
 This pass does not use the weight `solver.etawt` of the old viscosity, because the weight would hide such an error.
 
 With active vents (`venting.active = true`) a result must also meet a fourth limit.
-The judging pass takes the permeability of each vent from the pressures before the pass.
-If a vent opens or closes in this pass, or if its fracture does, the solved flow has the wrong permeability at this vent.
+The judging pass finds the state of each vent (closed, open or limited), but it takes the permeability of the vent from the pressures before the pass.
+If the fracture of a vent opens, closes or changes in this pass, the solved flow has the wrong permeability at this vent.
 The outflow is therefore computed again from the new pressures, and it must agree with that of the pass within 0.1 % at each vent.
 Differences below $10^{-6}$ of the largest outflow do not count, so a vent with a very small outflow can differ by more than 0.1 %.
 Only the judging pass of a joint solve checks this, and the ordinary passes do not.
@@ -279,7 +279,7 @@ It is not the factor by which every error grows.
     The excess stress in the next two rules is that of the nodes whose viscosity can still reduce it, so a node at a viscosity limit does not count if it would have to go beyond this limit.
     A try ends when the largest scaled flow residual is below $10^{-8}$ and the largest excess stress is below $10^{-2}$ Pa.
     It also ends when that flow residual is below $10^{-8}$ and the root of the sum of the squared excess stresses is below 1 Pa, if no iteration is left or no smaller residual can be reached.
-    The scales and the venting coefficients of the end state decide.
+    The scales, the states of the vents and their permeabilities at the end state decide.
     If a state that met the limits misses them after this update, the iteration goes on as long as iterations are left.
     The iteration has converged if the yield residual of all yielding nodes, also of those at a limit, is then below `solver.yerrmax`.
     A step is shortened until it changes each $s_i$ by at most 3, or by at most 1 in the tries with full steps; then the viscosity limits apply.

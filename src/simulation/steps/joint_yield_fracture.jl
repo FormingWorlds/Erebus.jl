@@ -568,6 +568,7 @@ function _joint_fracture_blocks(ctx, u::Vector{Float64}, nv::Int)
     (; coords, cfg) = ctx
     g = ctx.state.grids
     hm = ctx.ws.hydromech
+    vents = _active_vents(ctx.state, cfg, hm)
     po = cfg.poroelasticity
     acc = ctx.state.accumulators
     (; Ny1, Nx1) = coords
@@ -619,8 +620,8 @@ function _joint_fracture_blocks(ctx, u::Vector{Float64}, nv::Int)
         for (ci, cj, k, side, sgn) in
             ((i, j, k1, 2 + 2di, -1.0), (i + di, j + dj, k2, 1 + 2di, 1.0))
             2 < ci < Ny1 - 1 && 2 < cj < Nx1 - 1 || continue
-            weight = _continuity_face_weights(
-                ci, cj, coords, cfg.geometry.spherical_flow, acc.xcenter, acc.ycenter
+            weight = _fluid_row_weights(
+                vents, ci, cj, coords, cfg.geometry.spherical_flow, acc.xcenter, acc.ycenter
             )[side]
             push!(I_f, k + 4)
             push!(J_f, n_faces)
@@ -707,11 +708,14 @@ function _joint_grid_problem(ctx)
         factor = lu(J; check=false)
         return issuccess(factor) ? ldiv!(x, factor, b) : fill!(x, NaN)
     end
-    # The venting terms use the pressures at the start of a pass
+    # The residual holds the vents fixed. The free water of a cell needs the fluxes of `u`
     function refresh(u, s)
-        cfg.venting.active || return false
-        copyto!(hm.pr_presolve, g.pr)
-        copyto!(hm.pf_presolve, g.pf)
+        vents = _active_vents(state, cfg, hm)
+        vents === nothing && return false
+        copyto!(ws.S, u)
+        _unpack_hydromechanical_solution!(state, ctx.coords, cfg, ws; ctx.dry_nodes)
+        _update_vent_conductance!(vents, state, ctx.coords, cfg)
+        vents.state .= first(_set_solved_vent_rates!(vents, state, ctx.coords, cfg))
         return true
     end
     return (;
@@ -961,8 +965,8 @@ end
     _joint_snapshot(state, ws, iplast) -> NamedTuple
 
 Copy everything that a joint solve or its confirming pass can change: all grid arrays, the
-hydromechanical workspace with its matrix, the fractured cells, the residual of pass
-`iplast` and the time step.
+hydromechanical workspace with its matrix and its vents, the fractured cells, the residual of
+pass `iplast` and the time step.
 
 # Arguments
 - `state`: simulation state
@@ -974,9 +978,10 @@ hydromechanical workspace with its matrix, the fractured cells, the residual of 
 """
 function _joint_snapshot(state::SimulationState, ws::SimulationWorkspaces, iplast::Int)
     arrays = Tuple{AbstractArray,AbstractArray}[]
-    for owner in (state.grids, ws.hydromech), name in fieldnames(typeof(owner))
+    owners = (state.grids, ws.hydromech, ws.hydromech.vents)
+    for owner in owners, name in fieldnames(typeof(owner))
         field = getfield(owner, name)
-        field isa Matrix && push!(arrays, (field, copy(field)))
+        field isa Union{Matrix,BitMatrix} && push!(arrays, (field, copy(field)))
     end
     for field in (ws.fractured_cells, ws.fractured_cells_prev)
         push!(arrays, (field, copy(field)))
@@ -1055,18 +1060,18 @@ end
 """
     _vents_at_rest(state, coords, cfg, hm) -> Bool
 
-Check that the outflow of the last pass fits its solved pressures. A pass takes the
-permeability of a vent from the pressures before it. A vent that opens, closes or changes its
-fracture in the pass would lose another amount at the new pressures.
+Check that the outflow of the last pass fits its solved pressures. A pass settles the states
+of the vents, but it takes their conductance from the pressures before it. A vent whose crack
+opens, closes or changes in the pass would lose another amount at the new pressures.
 
 # Arguments
 - `state`, `coords`, `cfg`: simulation state after an ordinary pass, coordinates,
   configuration with active venting
-- `hm`: hydromechanical workspace with the pore volume that each cell can give
+- `hm`: hydromechanical workspace with the vents of the pass
 
 # Returns
 - `Bool`: `true` if no vent changes its outflow by more than 1e-3 of it. Differences below
-  1e-6 of the largest outflow do not count. The venting rate on the grid stays that of the pass
+  1e-6 of the largest outflow do not count. The vents and their outflow stay those of the pass
 """
 function _vents_at_rest(
     state::SimulationState,
@@ -1074,9 +1079,10 @@ function _vents_at_rest(
     cfg::SimulationConfig,
     hm::HydromechanicalLSEWorkspace,
 )::Bool
-    rate = state.grids.S_vent_grid
-    used = copy(rate)
-    _refresh_venting_rate!(state, coords, cfg; vent_pores=hm.vent_pores)
+    vents, rate = hm.vents, state.grids.S_vent_grid
+    used, conductance, pressure = copy(rate), copy(vents.conductance), copy(vents.pressure)
+    _update_vent_conductance!(vents, state, coords, cfg)
+    _set_solved_vent_rates!(vents, state, coords, cfg)
     least = 1.0e-6 * max(maximum(rate), maximum(used))
     # An infinite outflow would accept any difference
     at_rest =
@@ -1084,6 +1090,8 @@ function _vents_at_rest(
             return abs(now - pass) <= max(1.0e-3 * max(now, pass), least)
         end
     copyto!(rate, used)
+    copyto!(vents.conductance, conductance)
+    copyto!(vents.pressure, pressure)
     return at_rest
 end
 
@@ -1094,7 +1102,7 @@ Rule that accepts the state after the confirming pass of a try.
 
 # Arguments
 - `pass`: result of the confirming pass, with `adjustment_ok` (yield residual within
-  `solver.yerrmax`, no cut vent rate) and `dlnR` (largest change of a log resistance)
+  `solver.yerrmax`, vents settled) and `dlnR` (largest change of a log resistance)
 - `dlnETA`: largest change of a log viscosity in the pass
 - `state`, `coords`, `cfg`: simulation state after the pass, coordinates, configuration
 - `hm`: hydromechanical workspace of the pass

@@ -3941,7 +3941,7 @@ resistances.
 
 # Returns
 - `NamedTuple`: `(; adjustment_ok, aphimax, n_flips_iter, vent_open, dlnR, merit, valid)`
-  with `vent_open = true` where only a cut vent rate stops the pass, the largest
+  with `vent_open = true` where only vents that do not settle stop the pass, the largest
   log-resistance change `dlnR`, the larger of the 2 residuals relative to its limit `merit`,
   and `valid = false` for non-finite fields or resistances out of bounds
 """
