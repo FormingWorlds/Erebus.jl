@@ -836,12 +836,33 @@ Differences in `[output]` (except `output.track_water_rock_ratio` and
 `solver.{seed, anderson_depth, plastic_stall_passes, joint_spread_starts, direct_solver, pardiso_nthreads, pardiso_max_refine, stokes_skip_*}` are allowed.
 All other differences return as `\"section.field\"` strings. The metal shares by volume count only
 in a run with metal ([`has_metal`](@ref)), and an accreted share that is not given counts as 0.10.
+For a mix of iron and FeS, the comparison includes the defaults of both rocks.
 """
 function compare_restart_configs(
     cfg_saved::SimulationConfig, cfg_current::SimulationConfig
 )::Vector{String}
     d_saved = config_to_dict(cfg_saved)
     d_curr = config_to_dict(cfg_current)
+    if has_rock_mix(cfg_saved) && has_rock_mix(cfg_current)
+        for (cfg, values) in ((cfg_saved, d_saved), (cfg_current, d_curr))
+            mix, acc = values["rock_mix"], values["accretion"]
+            if isnan(cfg.rock_mix.w_metal_iron)
+                mix["w_metal_iron"], mix["w_metal_sulfide"] = DEFAULT_ROCK_METAL
+            end
+            if isnan(cfg.rock_mix.w_silicate_FeO)
+                mix["w_silicate_FeO"] = _default_FeO(mix["w_metal_iron"])
+            end
+            if isnan(cfg.accretion.w_metal_iron_accreted)
+                for field in ("w_metal_iron", "w_metal_sulfide", "w_silicate_FeO")
+                    acc[field * "_accreted"] = mix[field]
+                end
+            elseif isnan(cfg.accretion.w_silicate_FeO_accreted)
+                acc["w_silicate_FeO_accreted"] = _default_FeO(
+                    cfg.accretion.w_metal_iron_accreted
+                )
+            end
+        end
+    end
     diffs = String[]
 
     all_secs = sort(collect(union(keys(d_saved), keys(d_curr))))
