@@ -1115,9 +1115,18 @@ end
     )
     data = JLD2.load(file)
     @test !haskey(data, "n_rock_m") && data["timestep"] == 3
+    # The file has the surface `:sticky_air` without heat loss; no other field may differ
+    saved = Erebus._upgrade_reconstructed_config(data["cfg"])
+    @test Erebus.compare_restart_configs(saved, cfg) ==
+        ["thermodynamics.surface_temperature"]
+    @test_throws Erebus.CheckpointError with_logger(NullLogger()) do
+        return Erebus.load_simulation_state(file; current_cfg=cfg)
+    end
     mktempdir() do dir
         with_logger(NullLogger()) do
-            state, coords, _ = Erebus.load_simulation_state(file; current_cfg=cfg)
+            state, coords, _ = Erebus.load_simulation_state(
+                file; current_cfg=cfg, force_restart_config=true
+            )
             core = state.markers.core
             rock = core.tm .< 3
             volume = data["dxm"] * data["dym"] .* data["w3d_m"]
@@ -1125,7 +1134,9 @@ end
             @test isapprox(core.n_rock_m[rock], n_rock[rock]; rtol=1.0e-12)
             @test all(iszero, core.n_rock_m[.!rock])
             redirect_stderr(devnull) do
-                return simulation_loop(cfg; output_path=dir, restart_from=file)
+                return simulation_loop(
+                    cfg; output_path=dir, restart_from=file, force_restart_config=true
+                )
             end
         end
         rows = WBV.water_budget_of_outputs(dir)
