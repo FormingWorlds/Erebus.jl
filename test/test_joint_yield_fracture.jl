@@ -3,6 +3,7 @@ using Erebus
 using LinearAlgebra
 using Random
 
+include("test_helpers.jl")
 include(joinpath(@__DIR__, "..", "benchmarks", "validation_yield_fracture_solve.jl"))
 using .YieldFractureSolveValidation:
     single_node_problem, threshold_column, threshold_face_problem, threshold_face_roots
@@ -528,6 +529,19 @@ using .YieldFractureSolveValidation:
         )
         @test isapprox(faces.flow * faces.law, J_hf; rtol=1.0e-12)
         @test !isapprox(faces.flow * faces.law, 0.99 .* J_hf; rtol=1.0e-3)
+
+        # The row of a cell that gives off all its water holds no Darcy flux
+        if d == 4
+            cfg_vent = override_config(cfg, Dict("venting.active" => true))
+            flux_rows = [k for k in d:d:n if any(!iszero, @view J_hf[k, :])]
+            ws.hydromech.vents.state[first(flux_rows) ÷ d] = Erebus.VENT_LIMITED
+            J_vent = Erebus._assemble_hf_jacobian_and_rhs!(
+                zeros(n), z(), z(), z(), z(), u, r, state, coords, cfg_vent, ws
+            )
+            faces = Erebus._joint_fracture_blocks((; ctx..., cfg=cfg_vent), u, d)
+            @test isapprox(faces.flow * faces.law, J_vent; rtol=1.0e-12)
+            @test !isapprox(J_vent, J_hf; rtol=1.0e-3)
+        end
     end
 
     @testset "Column with yielding nodes and a threshold face closes ($(d) unknowns)" for (
@@ -648,12 +662,16 @@ using .YieldFractureSolveValidation:
     """
     function fields(state, ws)
         out = Dict{String,Any}("dt" => state.dt, "YERRNOD" => copy(ws.YERRNOD))
-        for (label, owner) in
-            (("grid", state.grids), ("work", ws.hydromech), ("relax", ws.hf_relax)),
+        for (label, owner) in (
+                ("grid", state.grids),
+                ("work", ws.hydromech),
+                ("vents", ws.hydromech.vents),
+                ("relax", ws.hf_relax),
+            ),
             name in fieldnames(typeof(owner))
 
             value = getfield(owner, name)
-            if value isa Array
+            if value isa Union{Array,BitArray}
                 out["$label.$name"] = deepcopy(value)
             elseif value isa Union{Real,Symbol}
                 out["$label.$name"] = value
@@ -1379,21 +1397,6 @@ using .YieldFractureSolveValidation:
         @test isapprox(joint(0.0; etamax=1.0e24), 1.0e25; rtol=1.0e-12)
     end
 
-    @testset "Venting pressures follow the solution" begin
-        for active in (true, false)
-            state, coords, cfg, ws = threshold_column()
-            cfg = override_config(cfg, Dict("venting.active" => active))
-            ctx = Erebus._joint_context(state, coords, cfg, ws, 0.0, 0.05, 0.0, 0.0)
-            hm = ws.hydromech
-            hm.pr_presolve .= 1.0
-            hm.pf_presolve .= 2.0
-            changed_terms = Erebus._joint_grid_problem(ctx).refresh(ws.S, zeros(81))
-            @test changed_terms == active
-            @test isequal(hm.pr_presolve, active ? state.grids.pr : fill(1.0, 10, 10))
-            @test isequal(hm.pf_presolve, active ? state.grids.pf : fill(2.0, 10, 10))
-        end
-    end
-
     """
         vented_cell(source; conductance_factor=1.0) -> (state, coords, cfg, ws, cell, options)
 
@@ -1419,6 +1422,8 @@ using .YieldFractureSolveValidation:
         cell = CartesianIndex(5, 8)
         g.TEN[cell] = 5.0e4
         g.DQPF[cell] = source
+        foreach(f -> fill!(f, 0.0), (g.qxD, g.qyD))
+        set_vent_rates!(state, coords, cfg; hm.vents)
         hm.rx_eff .= g.RX
         hm.ry_eff .= g.RY
         po = cfg.poroelasticity
@@ -1436,6 +1441,29 @@ using .YieldFractureSolveValidation:
         Erebus._reset_joint_passes!(ws.joint, state.dt)
         Erebus._record_joint_pass!(ws.joint, start, 1.0, state.dt)
         return state, coords, cfg, ws, cell, options
+    end
+
+    @testset "The vents of the joint problem follow its solution" begin
+        for active in (true, false), pores in (Inf, 1.0e-9)
+            state, coords, cfg, ws, cell, _ = vented_cell(0.0; conductance_factor=1.0e-5)
+            cfg = override_config(cfg, Dict("venting.active" => active))
+            g, vents = state.grids, ws.hydromech.vents
+            ctx = Erebus._joint_context(state, coords, cfg, ws, 0.0, 0.05, 0.0, 0.0)
+            prob = Erebus._joint_grid_problem(ctx)
+            u = zeros(length(ws.S))
+            nv = ws.hydromech.dof_per_node
+            u[3:nv:end] .= 1.0e3 / Erebus.Kcont
+            u[nv:nv:end] .= 1.0e3 / Erebus.Kcont
+            # 60 kPa above the total pressure opens the crack of this cell alone
+            u[LinearIndices(g.pf)[cell] * nv] = 6.1e4 / Erebus.Kcont
+            vents.pores .= pores
+            @test prob.residual(zero(u), u, zeros(length(g.ETA)))
+            @test all(iszero, vents.conductance)
+            @test prob.refresh(u, zeros(length(g.ETA))) == active
+            @test findall(!iszero, vents.conductance) == (active ? [cell] : [])
+            state_now = isinf(pores) ? Erebus.VENT_OPEN : Erebus.VENT_LIMITED
+            @test vents.state[cell] == (active ? state_now : Erebus.VENT_CLOSED)
+        end
     end
 
     @testset "Vents of an accepted solution stay as they are ($(label))" for (
@@ -1461,7 +1489,7 @@ using .YieldFractureSolveValidation:
             is_above = over > 5.0e4
             @test is_above == open && !iszero(g.S_vent_grid[cell]) == open
             rate = copy(g.S_vent_grid)
-            Erebus._refresh_venting_rate!(state, coords, cfg)
+            set_vent_rates!(state, coords, cfg; ws.hydromech.vents)
             @test isapprox(g.S_vent_grid, rate; rtol=1.0e-5)
         else
             @test isempty(changed(before, fields(state, ws)))
@@ -1511,7 +1539,7 @@ using .YieldFractureSolveValidation:
         @test 100.0 < g.pf[cell] - g.pr[cell] < 5.0e3
         @test out.status === :smaller_dt
         used = g.S_vent_grid[cell]
-        Erebus._refresh_venting_rate!(state, coords, cfg)
+        set_vent_rates!(state, coords, cfg; ws.hydromech.vents)
         @test isapprox(used, 100.0 * g.S_vent_grid[cell]; rtol=1.0e-6)
         # The next pass takes the permeability of the closed fracture
         Erebus._evaluate_coupled_hf_pass!(state, coords, cfg, ws; options...)
@@ -1538,7 +1566,7 @@ using .YieldFractureSolveValidation:
             ((6.0e4, 6.0e4), (6.0e4, 6.0066e4), false),
         )
             g.pf[cell], g.pf[other] = 1.0e3 .+ pass
-            Erebus._refresh_venting_rate!(state, coords, cfg)
+            set_vent_rates!(state, coords, cfg; ws.hydromech.vents)
             rate = copy(g.S_vent_grid)
             vents = map(>(0.0), (rate[cell], rate[other]))
             @test isequal(vents, map(>(5.0e4), pass))
@@ -1548,7 +1576,7 @@ using .YieldFractureSolveValidation:
         end
         # A change of 1e-6 of the largest outflow is the limit for a small vent
         g.pf[cell] = g.pf[other] = 6.1e4
-        Erebus._refresh_venting_rate!(state, coords, cfg)
+        set_vent_rates!(state, coords, cfg; ws.hydromech.vents)
         rate = g.S_vent_grid[other]
         g.pf[other] = 1.0e3
         for (share, rests) in ((9.0e-7, true), (1.1e-6, false), (Inf, false), (NaN, false))
@@ -1564,7 +1592,7 @@ using .YieldFractureSolveValidation:
             L_sub=cfg.venting.L_sublimation,
         )
         g.TEN[other], g.pr[other], g.pf[other] = 1.0, 0.0, P_vent + 0.3
-        Erebus._refresh_venting_rate!(state, coords, cfg)
+        set_vent_rates!(state, coords, cfg; ws.hydromech.vents)
         small = g.S_vent_grid[other]
         @test isapprox(small / rate, 0.3 / (6.1e4 - P_vent); rtol=1.0e-6)
         for (change, rests) in ((9.0e-7, true), (1.1e-6, false))
@@ -1573,8 +1601,8 @@ using .YieldFractureSolveValidation:
         end
         # The pore water that a cell can give limits both rates
         g.pf[cell] = 6.1e4
-        hm.vent_pores .= 1.0e-9
-        Erebus._refresh_venting_rate!(state, coords, cfg; vent_pores=hm.vent_pores)
+        hm.vents.pores .= 1.0e-9
+        set_vent_rates!(state, coords, cfg; hm.vents)
         @test isapprox(g.S_vent_grid[cell] * state.dt, 1.0e-9; rtol=1.0e-6)
         @test at_rest()
     end
@@ -1589,18 +1617,18 @@ using .YieldFractureSolveValidation:
         # The vent of the pass was open, and at the new pressure it stays as it is or closes
         for (over_now, stays) in ((6.0e4, true), (5.5e4, false), (4.9e4, false))
             g.pf[cell] = 1.0e3 + 6.0e4
-            Erebus._refresh_venting_rate!(state, coords, cfg)
+            set_vent_rates!(state, coords, cfg; ws.hydromech.vents)
             g.pf[cell] = 1.0e3 + over_now
             @test accepted(good, 1.0e-4, cfg) === stays
             @test accepted(good, 1.0e-4, off)
         end
         # The pore water that a cell can give limits the outflow at both pressures
         g.pf[cell] = 1.0e3 + 5.5e4
-        ws.hydromech.vent_pores .= 1.0e-9
-        Erebus._refresh_venting_rate!(state, coords, cfg; ws.hydromech.vent_pores)
+        ws.hydromech.vents.pores .= 1.0e-9
+        set_vent_rates!(state, coords, cfg; ws.hydromech.vents)
         g.pf[cell] = 1.0e3 + 6.0e4
         @test accepted(good, 1.0e-4, cfg)
-        fill!(ws.hydromech.vent_pores, Inf)
+        fill!(ws.hydromech.vents.pores, Inf)
         @test !accepted(good, 1.0e-4, cfg)
         # Each of the 3 limits rejects on its own
         for (pass, dlnETA) in (
