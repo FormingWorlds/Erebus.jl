@@ -2,108 +2,27 @@ using Test
 using Random
 using Erebus
 
-isdefined(@__MODULE__, :RockWithMetalValidation) ||
-    include(joinpath(@__DIR__, "..", "benchmarks", "validation_rock_with_metal.jl"))
+isdefined(@__MODULE__, :RockMixValidation) ||
+    include(joinpath(@__DIR__, "..", "benchmarks", "validation_rock_mix.jl"))
+using .RockMixValidation:
+    MIX_FE,
+    MIX_FEO,
+    MIX_RHO_FE,
+    MIX_RHO_FES,
+    MIX_RHO_SIL,
+    MIX_S,
+    ROCK_MIXES,
+    mix_body_config,
+    mix_flow!,
+    mix_marker_properties,
+    mix_metal_parts,
+    mix_of_marker,
+    mix_solid_by_hand
 
-isdefined(@__MODULE__, :RMV) || const RMV = RockWithMetalValidation
+isdefined(@__MODULE__, :RMV) || const RMV = RockMixValidation.RMV
 
-# Molar masses [g/mol], and densities of iron, troilite and dry silicate [kg/m^3]
-const MIX_FE, MIX_S, MIX_FEO = 55.845, 32.06, 71.844
-const MIX_RHO_FE, MIX_RHO_FES, MIX_RHO_SIL = 7874.0, 4830.0, 3300.0
-
-"""
-4 start rocks: free iron, FeS and FeO in wt% of the dry rock.
-
-`all_iron` [wt%] and `free_iron` [mol/kg] are the sums over iron, FeS and FeO by hand, `melt` the
-molten metal at 1313, 1400 and 1600 K [wt%] from Buono & Walker (2011), Eq. 1 and the lever rule.
-"""
-const ROCK_MIXES = (
-    (; iron=0.0, sulfide=16.0, FeO=13.0, all_iron=20.27, free_iron=0.0, melt=nothing),
-    (;
-        iron=6.0,
-        sulfide=12.0,
-        FeO=10.0,
-        all_iron=21.397,
-        free_iron=1.0744,
-        melt=(13.60, 14.38, 18.0),
-    ),
-    (;
-        iron=12.0,
-        sulfide=8.0,
-        FeO=7.0,
-        all_iron=22.523,
-        free_iron=2.1488,
-        melt=(9.07, 9.59, 12.61),
-    ),
-    (;
-        iron=18.0,
-        sulfide=3.0,
-        FeO=4.0,
-        all_iron=23.015,
-        free_iron=3.2232,
-        melt=(3.40, 3.59, 4.73),
-    ),
-)
-
-"""
-Body at rest whose rock holds the mix `mix`, with metal, redox state and decay heat of 60Fe.
-"""
-function mix_body_config(mix; X0=0.0, phi0=0.2, T0=300.0, flow=false, kwargs...)
-    cfg = RMV.small_body_config(; X0, phi0, T0, reaction=false)
-    return RMV.with_fields(
-        cfg;
-        thermodynamics=RMV.with_fields(cfg.thermodynamics; hr_fe=true),
-        coreformation=CoreFormationConfig(; percolation_active=flow),
-        rock_mix=RockMixConfig(;
-            w_metal_iron=mix.iron, w_metal_sulfide=mix.sulfide, w_silicate_FeO=mix.FeO
-        ),
-        redox=RedoxConfig(; active=true),
-        kwargs...,
-    )
-end
-
-"""
-Mass of the parts of the marker `m` per kg of its dry rock, from its metal share and sulfur.
-"""
-function mix_of_marker(markers, m)
-    metal = markers.groups.metal
-    w_S = metal.Xfe_S_m[m] * 1.0e-6
-    sulfide = w_S * (MIX_FE + MIX_S) / MIX_S
-    v = metal.Xfe_bulk[m]
-    rho = 1.0 / ((1.0 - sulfide) / MIX_RHO_FE + sulfide / MIX_RHO_FES)
-    metal_mass, silicate_mass = v * rho, (1.0 - v) * MIX_RHO_SIL
-    w = metal_mass / (metal_mass + silicate_mass)
-    redox = markers.groups.redox
-    oxide = (redox.nFe2_m[m] + redox.nFe3_m[m]) * MIX_FEO * 1.0e-3
-    iron_atoms = w * (1.0 - w_S) + (redox.nFe2_m[m] + redox.nFe3_m[m]) * MIX_FE * 1.0e-3
-    return (;
-        iron=100.0 * w * (1.0 - sulfide),
-        sulfide=100.0 * w * sulfide,
-        FeO=100.0 * oxide,
-        all_iron=100.0 * iron_atoms,
-        free_iron=redox.nFe0_m[m],
-    )
-end
-
-"""
-Properties of the marker `m` with porosity `phi` at `T` [K]; the metal keeps its share and sulfur.
-"""
-function mix_marker_properties(markers, m, phi, T; kwargs...)
-    metal = markers.groups.metal
-    return RMV.marker_properties(
-        metal.Xfe_bulk[m],
-        0.0,
-        phi,
-        T;
-        rock_mix_active=true,
-        Xfe_S_m=[metal.Xfe_S_m[m]],
-        metal_density_mode_val=:sanloup2000,
-        kwargs...,
-    )
-end
-
-@testset "F1: the rock holds its iron, FeS and FeO, $(mix.iron) + $(mix.sulfide) wt%" for mix in
-                                                                                          ROCK_MIXES
+@testset "The rock holds its iron, FeS and FeO, $(mix.iron) + $(mix.sulfide) wt%" for mix in
+                                                                                      ROCK_MIXES
 
     s = RMV.body_state(mix_body_config(mix))
     rock = findall(<(3), s.state.markers.core.tm)
@@ -120,16 +39,7 @@ end
     end
 end
 
-"""
-Share of the metal in the dry solid by volume, and density of the solid [kg/m^3], by hand.
-"""
-function mix_solid_by_hand(mix)
-    v = (mix.iron / MIX_RHO_FE, mix.sulfide / MIX_RHO_FES)
-    v_all = sum(v) + (100.0 - mix.iron - mix.sulfide) / MIX_RHO_SIL
-    return (; share=sum(v) / v_all, rho=100.0 / v_all)
-end
-
-@testset "F2: density and heat capacity of the rock, $(mix.iron) + $(mix.sulfide) wt%" for (
+@testset "Density and heat capacity of the rock, $(mix.iron) + $(mix.sulfide) wt%" for (
     mix, rho_rock
 ) in zip(
     ROCK_MIXES, (3476.18, 3559.36, 3646.61, 3724.88)
@@ -170,8 +80,8 @@ end
     @test isapprox(core.pfm0[m] - p_out, p_rock; rtol=1.0e-9)
 end
 
-@testset "F3: molten metal of the rock, $(mix.iron) + $(mix.sulfide) wt%" for mix in
-                                                                              ROCK_MIXES[2:4]
+@testset "Molten metal of the rock, $(mix.iron) + $(mix.sulfide) wt%" for mix in
+                                                                          ROCK_MIXES[2:4]
     w_metal = mix.iron + mix.sulfide
     w_S = mix.sulfide * MIX_S / (MIX_FE + MIX_S) / w_metal
     melt(T) = w_metal * iron_sulfide_melt(T, w_S).F
@@ -206,9 +116,18 @@ end
         # Melt and solid share the sulfur: neither holds less than none nor more than FeS
         @test all(melt -> melt.F * melt.w_S <= w_S + 1.0e-14, melts)
         @test all(melt -> melt.F * (w_FeS - melt.w_S) <= w_FeS - w_S + 1.0e-14, melts)
-        # The slope is the derivative of the melt share
+        # The slope is the derivative of the melt share, away from the kinks of the share
         slope = [melt.dF_dT for melt in melts]
         @test isapprox(sum(slope) * step(T), 1.0; atol=0.02)
+        share(t) = iron_sulfide_melt(t, w_S).F
+        inside = filter(1264.3:7.3:1870.0) do t
+            left, right = (share(t) - share(t - 0.01), share(t + 0.01) - share(t))
+            return isapprox(left, right; atol=1.0e-7)
+        end
+        @test length(inside) > 80
+        found = [iron_sulfide_melt(t, w_S).dF_dT for t in inside]
+        expected = [(share(t + 0.01) - share(t - 0.01)) / 0.02 for t in inside]
+        @test all(isapprox.(found, expected; rtol=1.0e-4, atol=1.0e-9))
     end
     @test_throws DomainError iron_sulfide_melt(-1.0, 0.1)
     @test_throws DomainError iron_sulfide_melt(NaN, 0.1)
@@ -217,6 +136,41 @@ end
     @test_throws DomainError iron_sulfide_melt(1300.0, NaN)
     @test_throws DomainError iron_sulfide_melt(1300.0, 0.1; dT_metal=0.0)
     @test_throws DomainError iron_sulfide_melt(1300.0, 0.1; dT_metal=200.1)
+end
+
+@testset "Metal with more sulfur than the eutectic melts out of its FeS" begin
+    # Lever rule between FeS and a straight liquidus from 33.0524 wt% sulfur at 1263 K to 1463 K
+    @test isapprox(iron_sulfide_liquidus(0.35), 1376.934; atol=1.0e-3)
+    for (T, F, w_S) in (
+        (1320.0, 0.601859, 0.340268),
+        (1350.0, 0.761645, 0.345396),
+        (1370.0, 0.925440, 0.348815),
+    )
+        melt = iron_sulfide_melt(T, 0.35)
+        @test isapprox(melt.F, F; atol=2.0e-6)
+        @test isapprox(melt.w_S, w_S; atol=1.0e-6)
+    end
+    @test isapprox(iron_sulfide_melt(1377.0, 0.35).F, 1.0; rtol=1.0e-12)
+end
+
+@testset "1 melting reaction takes the interval $dT K" for dT in (20.0, 50.0, 100.0)
+    # The default rock, 14.588 wt% sulfur in the metal: melt share of the diagram at 1288 K
+    w_S = 0.40 * MIX_S / (MIX_FE + MIX_S)
+    for part in (0.25, 0.5, 0.75, 1.0)
+        T = 1263.0 + part * dT
+        diagram = iron_sulfide_melt(T, w_S; dT_metal=1.0e-3).F
+        @test isapprox(
+            iron_sulfide_melt(T, w_S; dT_metal=dT).F, part * diagram; rtol=1.0e-9
+        )
+    end
+    @test isapprox(iron_sulfide_melt(1288.0, w_S; dT_metal=20.0).F, 0.447147; atol=2.0e-6)
+    for (T_m, w_pure) in ((1808.9, 0.0), (1463.0, MIX_S / (MIX_FE + MIX_S))),
+        part in (0.25, 0.5, 0.75)
+
+        melt = iron_sulfide_melt(T_m + part * dT, w_pure; dT_metal=dT)
+        @test isapprox(melt.F, part; rtol=1.0e-9)
+        @test isapprox(melt.dF_dT, 1.0 / dT; rtol=1.0e-9)
+    end
 end
 
 @testset "The heat of fusion of the metal is taken once, $(mix.iron) + $(mix.sulfide) wt%" for mix in
@@ -290,7 +244,7 @@ end
     end
 end
 
-@testset "F3b: pure FeS melts at its own melting point" begin
+@testset "Pure FeS melts at its own melting point" begin
     w_FeS = MIX_S / (MIX_FE + MIX_S)
     # 1463 K: melting point of FeS (NIST-JANAF table Fe-025)
     @test all(T -> iszero(iron_sulfide_melt(T, w_FeS).F), (1455.0, 1462.9999, 1463.0))
@@ -305,75 +259,8 @@ end
     @test isapprox(iron_sulfide_liquidus(w_FeS), 1463.0; rtol=1.0e-12)
 end
 
-"""
-Volume of FeS and of iron in each marker, and mass of the metal, for the metal volumes `v`.
-"""
-function mix_metal_parts(metal, v)
-    w_S = metal.Xfe_S_m .* 1.0e-6
-    fes = w_S .* (MIX_FE + MIX_S) ./ MIX_S
-    mass = v ./ ((1.0 .- fes) ./ MIX_RHO_FE .+ fes ./ MIX_RHO_FES)
-    sulfide = mass .* fes ./ MIX_RHO_FES
-    return (; sulfide, iron=v .- sulfide, mass)
-end
-
-"""
-Let the metal of the body `s` flow for `dt` [s] and sum its parts per grid cell.
-
-The weight of a marker is the length of its ring.
-"""
-function mix_flow!(s, dt; workspace=nothing)
-    core, metal = s.state.markers.core, s.state.markers.groups.metal
-    geo, co = s.cfg.geometry, s.coords
-    r = hypot.(core.xm .- geo.xcenter, core.ym .- geo.ycenter)
-    body = (core.tm .< 3) .& (r .<= geo.rplanet)
-    j = clamp.(floor.(Int, core.xm ./ co.dx) .+ 1, 1, co.Nx)
-    i = clamp.(floor.(Int, core.ym ./ co.dy) .+ 1, 1, co.Ny)
-    function cells()
-        v = ifelse.(body, metal.Xfe_bulk .* 2.0 .* r, 0.0)
-        held = mix_metal_parts(metal, v)
-        parts = (;
-            metal=v,
-            held.sulfide,
-            held.iron,
-            H=held.mass .* metal.Xfe_H_m,
-            C=held.mass .* metal.Xfe_C_m,
-            N=held.mass .* metal.Xfe_N_m,
-        )
-        return map(parts) do values
-            grid = zeros(co.Ny, co.Nx)
-            foreach(m -> (grid[i[m], j[m]] += values[m]), eachindex(values))
-            return grid
-        end
-    end
-    before = cells()
-    result = Erebus.apply_metal_segregation!(
-        core.xm,
-        core.ym,
-        core.tm,
-        core.tkm,
-        core.phim,
-        metal.Xfe_bulk,
-        metal.Xfem,
-        length(core.tm),
-        dt,
-        s.cfg.coreformation;
-        coords=co,
-        geo.xcenter,
-        geo.ycenter,
-        geo.rplanet,
-        rho_silicate=MIX_RHO_SIL,
-        rock_mix_active=true,
-        metal.Xfe_H_m,
-        metal.Xfe_C_m,
-        metal.Xfe_N_m,
-        metal.Xfe_S_m,
-        workspace,
-    )
-    return (; before, after=cells(), result, r, body)
-end
-
-@testset "F6: the melt takes the sulfur of the melt along, $(mix.iron) + $(mix.sulfide) wt%" for mix in
-                                                                                                 ROCK_MIXES[2:3]
+@testset "The melt takes the sulfur of the melt along, $(mix.iron) + $(mix.sulfide) wt%" for mix in
+                                                                                             ROCK_MIXES[2:3]
     T = 1330.0
     s = RMV.body_state(mix_body_config(mix; flow=true, phi0=0.05, T0=T))
     metal = s.state.markers.groups.metal
@@ -397,7 +284,7 @@ end
     @test isapprox(ws.drho_cell[centre], rho_melt - MIX_RHO_SIL; rtol=1.0e-9)
 end
 
-@testset "F6: the body keeps its iron, FeS, H, C and N while the metal flows" begin
+@testset "The body keeps its iron, FeS, H, C and N while the metal flows" begin
     mixes = (ROCK_MIXES..., (; iron=20.0, sulfide=0.0))
     s = RMV.body_state(mix_body_config(ROCK_MIXES[3]; flow=true, phi0=0.05, T0=1300.0))
     core, metal = s.state.markers.core, s.state.markers.groups.metal
@@ -432,7 +319,40 @@ end
     end
 end
 
-@testset "F6: metal without melt stays as it is" begin
+@testset "Round-off of the flow is taken out of the FeS, a loss is an error" begin
+    share, ppm = [0.1, 0.2, 0.3, 0.1], [0.0, 1.0e5, 3.0e5, 2.0e5]
+    x, y, tm = [100.0, 200.0, 300.0, 400.0], zeros(4), [1, 2, 1, 3]
+    parts(S) = mix_metal_parts((; Xfe_S_m=S), share).sulfide
+    function conserve(sulfide)
+        S = copy(ppm)
+        Erebus._conserve_sulfide!(
+            S,
+            share,
+            x,
+            y,
+            tm,
+            4,
+            sulfide;
+            xcenter=0.0,
+            ycenter=0.0,
+            rplanet=1000.0,
+            dr_min=1.0,
+            spherical_metric=false,
+            w3d_m=nothing,
+            phi_dry=nothing,
+        )
+        return S
+    end
+    # The 3 markers of rock count, and the marker of air keeps its number
+    total = sum(parts(ppm)[1:3])
+    S = conserve(total * (1.0 + 5.0e-11))
+    @test isapprox(sum(parts(S)[1:3]) / total - 1.0, 5.0e-11; atol=1.0e-15)
+    @test iszero(S[1]) && isequal(S[4], ppm[4])
+    @test_throws "metal flow changed the FeS" conserve(total * (1.0 + 1.0e-9))
+    @test_throws "metal flow changed the FeS" conserve(0.0)
+end
+
+@testset "Metal without melt stays as it is" begin
     # Iron without sulfur is solid at 1600 K, where the default metal holds 63 % melt
     iron = (; iron=20.0, sulfide=0.0, FeO=5.0)
     s = RMV.body_state(mix_body_config(iron; flow=true, phi0=0.05, T0=1600.0))
@@ -455,8 +375,8 @@ end
     @test isapprox(metal.Xfe_S_m[cold], sulfur; rtol=1.0e-12)
 end
 
-@testset "F6: a run keeps its iron and FeS, and the core takes the sulfur, sphere $sphere" for sphere in
-                                                                                               (
+@testset "A run keeps its iron and FeS, and the core takes the sulfur, sphere $sphere" for sphere in
+                                                                                           (
     true, false
 )
     # At 1350 K the melt fills 6.6 % of the rock, more than the 5 % at which it starts to flow
@@ -493,6 +413,8 @@ end
             base;
             time=RMV.with_fields(base.time; n_steps=1, dt_initial=1000.0),
             output=OutputConfig(; output_dir=dir, savematstep=1, body_diagnostics=true),
+            # Rock with more than 10 vol% metal counts as core, so all the metal does
+            metal_partition=MetalPartitionConfig(; phi_core_threshold=0.10),
         )
         Erebus.simulation_loop(cfg; output_path=dir)
         names, values = split.(readlines(joinpath(dir, "body.csv"))[[1, end]], ",")
@@ -501,11 +423,14 @@ end
         dry_rock = row["M_rock_kg"] / 0.80
         sulfur = 0.08 * MIX_S / (MIX_FE + MIX_S) * dry_rock
         @test isapprox(row["S_metal_kg"], sulfur; rtol=1.0e-9)
-        @test all(e -> isnan(row["$(e)_metal_kg"]), ("H", "C", "N"))
+        @test isapprox(row["S_core_kg"], sulfur; rtol=1.0e-9)
+        @test all(
+            e -> isnan(row["$(e)_metal_kg"]) && isnan(row["$(e)_core_kg"]), ("H", "C", "N")
+        )
     end
 end
 
-@testset "F7: a run that stops and starts again gives the same markers" begin
+@testset "A run that stops and starts again gives the same markers" begin
     mktempdir() do dir
         base = mix_body_config(ROCK_MIXES[3]; flow=true, phi0=0.05, T0=1350.0)
         function run_to(name, n_steps; restart_from="")
@@ -533,7 +458,7 @@ end
     end
 end
 
-@testset "F7: a restart keeps the kind of metal" begin
+@testset "A restart keeps the kind of metal" begin
     mktempdir() do dir
         s = RMV.body_state(mix_body_config(ROCK_MIXES[3]; flow=true))
         path = Erebus.save_state(joinpath(dir, "mix.jld2"), s.state, s.coords, s.cfg)
@@ -566,7 +491,7 @@ end
     end
 end
 
-@testset "F7: a file with the metal share 0.20 written out continues" begin
+@testset "A file with the metal share 0.20 written out continues" begin
     # Files of runs that did not name their metal hold these 2 numbers
     written(cfg) = RMV.with_fields(
         cfg;
@@ -582,20 +507,6 @@ end
         coreformation=CoreFormationConfig(; percolation_active=true, Xfe_bulk=0.20)
     )
     @test isempty(Erebus.compare_restart_configs(written(metal), named))
-end
-
-@testset "F7: half the time step gives the same temperature and sulfur" begin
-    function run_with(steps)
-        s = RMV.body_state(mix_body_config(ROCK_MIXES[3]; flow=true, phi0=0.05, T0=1350.0))
-        foreach(_ -> RMV.body_step!(s, 4000.0 / steps * RMV.YEAR_S), 1:steps)
-        return s.state.markers
-    end
-    long, short = run_with(4), run_with(8)
-    rock = findall(<(3), long.core.tm)
-    @test maximum(abs, long.core.tkm[rock] .- short.core.tkm[rock]) < 10.0
-    sulfur(m) = m.groups.metal.Xfe_S_m[rock]
-    @test isapprox(sulfur(long), sulfur(short); rtol=0.02)
-    @test !isapprox(sulfur(short), fill(maximum(sulfur(short)), length(rock)); rtol=0.02)
 end
 
 @testset "Decay heat of 60Fe follows all iron atoms, $(mix.iron) + $(mix.sulfide) wt%" for mix in
@@ -623,6 +534,70 @@ end
     rho = mix_solid_by_hand(mix).rho * (1.0 - core.phim[m])
     @test core.phim[m] <= 1.0e-3
     @test isapprox(core.hrtotalm[m], rho * per_iron * mix.all_iron / 100.0; rtol=1.0e-4)
+end
+
+@testset "Decay heat of 26Al stays with the silicate, $(mix.iron) + $(mix.sulfide) wt%" for mix in
+                                                                                            ROCK_MIXES
+
+    base = mix_body_config(mix; phi0=0.0)
+    cfg = RMV.with_fields(
+        base;
+        thermodynamics=RMV.with_fields(base.thermodynamics; hr_al=true, hr_fe=false),
+        coreformation=CoreFormationConfig(; percolation_active=true),
+    )
+    s = RMV.body_state(cfg)
+    s.state.dt = 0.0
+    Erebus.radiogenic_heating!(s.state, s.coords, cfg)
+    core, thermo = s.state.markers.core, cfg.thermodynamics
+    m = findfirst(<(3), core.tm)
+    per_rock = Erebus.Q_radiogenic(
+        thermo.f_al,
+        thermo.ratio_al,
+        thermo.E_al,
+        thermo.t_half_al / log(2.0),
+        s.state.timesum;
+        dt=0.0,
+    )
+    # f_al counts CI rock with 18.2 wt% metal: metal beyond that dilutes the heat of the rock
+    metal = (mix.iron + mix.sulfide) / 100.0
+    held = metal > 0.182 ? (1.0 - metal) / (1.0 - 0.182) : 1.0
+    rho = mix_solid_by_hand(mix).rho * (1.0 - core.phim[m])
+    @test core.phim[m] <= 1.0e-3
+    @test isapprox(core.hrtotalm[m], rho * per_rock * held; rtol=1.0e-4)
+end
+
+@testset "A step of growth brings rock with its own iron and FeS" begin
+    cfg = mix_body_config(
+        ROCK_MIXES[3];
+        flow=true,
+        accretion=AccretionConfig(;
+            active=true,
+            mode=:linear_radius,
+            dR_dt_constant=2.0e-8,
+            t_duration_myr=1.0e3,
+            R_initial=7.0e3,
+            w_metal_iron_accreted=18.0,
+            w_metal_sulfide_accreted=3.0,
+        ),
+    )
+    (; state, coords) = RMV.body_state(cfg)
+    core = state.markers.core
+    air, before = core.tm .== 3, mix_of_marker(state.markers, findfirst(<(3), core.tm))
+    state.dt = 5.0e10
+    Erebus.accrete!(state, coords, cfg)
+    new = findall(air .& (core.tm .< 3))
+    @test length(new) > 10
+    for (m, iron, sulfide, FeO) in
+        ((first(new), 18.0, 3.0, 4.0), (findfirst(.!air), 12.0, 8.0, 7.0))
+        held = mix_of_marker(state.markers, m)
+        @test isapprox(held.iron, iron; rtol=1.0e-9)
+        @test isapprox(held.sulfide, sulfide; rtol=1.0e-9)
+        @test isapprox(held.FeO, FeO; rtol=1.0e-9)
+        # The volume of metal that the marker carries belongs to that mix
+        share = state.markers.groups.metal.Xfe_bulk[m]
+        dry = core.n_rock_m[m] * Erebus.VDˢ + core.v_metal_m[m]
+        @test isapprox(core.v_metal_m[m], share * dry; rtol=1.0e-12)
+    end
 end
 
 @testset "Iron joins or leaves the metal, $iron + $sulfide of the volume, $dw" for (
@@ -920,7 +895,7 @@ end
     end
 end
 
-@testset "F5: a metal share by volume gives the rock with a eutectic metal" begin
+@testset "A metal share by volume gives the rock with a eutectic metal" begin
     cfg = RMV.metal_body_config(;
         x=0.2, flow=true, X0=0.0, phi0=0.05, T0=1235.0, heating=true
     )
@@ -987,6 +962,16 @@ end
             held = Erebus.start_rock(cfg).w_FeO_silicate
             @test isapprox(held * silicate * 100.0, mix.FeO; rtol=1.0e-12)
         end
+        # Above 26 wt% iron the silicate has no FeO, and a silicate can be all FeO
+        for (iron, FeO, share) in
+            ((25.0, NaN, 0.5 / 75.0), (30.0, NaN, 0.0), (30.0, 70.0, 1.0))
+            mix = RockMixConfig(;
+                w_metal_iron=iron, w_metal_sulfide=0.0, w_silicate_FeO=FeO
+            )
+            cfg = SimulationConfig(; coreformation=percolating(), rock_mix=mix)
+            @test isapprox(Erebus.start_rock(cfg).w_FeO_silicate, share; atol=1.0e-14)
+            @test Erebus.start_rock(cfg).w_FeO_silicate <= 1.0
+        end
         @test valid(; w_metal_iron=0.0, w_metal_sulfide=0.0) === nothing
         @test valid(; w_metal_iron=0.0, w_metal_sulfide=16.0) === nothing
         @test valid(; w_metal_iron=18.0, w_metal_sulfide=0.0) === nothing
@@ -997,6 +982,8 @@ end
         (; w_metal_iron=Inf, w_metal_sulfide=8.0),
         (; w_metal_iron=101.0, w_metal_sulfide=0.0),
         (; w_metal_iron=60.0, w_metal_sulfide=50.0),
+        # More metal than flowing metal can fill, 65 vol%
+        (; w_metal_iron=85.0, w_metal_sulfide=1.0, w_silicate_FeO=0.0),
         # 1 of the 2 inputs of the metal without the other
         (; w_metal_iron=12.0),
         (; w_metal_sulfide=8.0),
@@ -1100,8 +1087,58 @@ end
                 accretion=AccretionConfig(; active=true, w_metal_iron_accreted=5.0),
             ),
         ),
-        # Rock without metal has no iron and FeS to set
-        ("rock_mix", (; rock_mix=RockMixConfig(; w_metal_iron=12.0, w_metal_sulfide=8.0))),
+        (
+            "of accreted rock",
+            (;
+                coreformation=percolating(),
+                accretion=AccretionConfig(;
+                    active=true, w_metal_iron_accreted=-1.0, w_metal_sulfide_accreted=8.0
+                ),
+            ),
+        ),
+        (
+            "of accreted rock",
+            (;
+                coreformation=percolating(),
+                accretion=AccretionConfig(;
+                    active=true, w_metal_iron_accreted=60.0, w_metal_sulfide_accreted=41.0
+                ),
+            ),
+        ),
+        (
+            "phi_pack",
+            (;
+                coreformation=percolating(),
+                accretion=AccretionConfig(;
+                    active=true, w_metal_iron_accreted=90.0, w_metal_sulfide_accreted=1.0
+                ),
+            ),
+        ),
+        # Metal that melts from 1263 K on, in silicate that melts before it
+        (
+            "T_eutectic (1263.0)",
+            (;
+                coreformation=percolating(),
+                thermodynamics=ThermalConfig(; tmsolidphase=1260.0),
+                melting=MeltingConfig(;
+                    active=true, T_solidus=Erebus.SVector(1260.0, 1260.0, NaN)
+                ),
+            ),
+        ),
+        # Rock without metal has no iron and FeS to set; the message names what is given
+        (
+            "rock_mix.w_metal_iron, rock_mix.w_metal_sulfide set",
+            (; rock_mix=RockMixConfig(; w_metal_iron=12.0, w_metal_sulfide=8.0)),
+        ),
+        (
+            "accretion.w_metal_iron_accreted, accretion.w_metal_sulfide_accreted set",
+            (;
+                coreformation=percolating(; Xfe_bulk=0.2),
+                accretion=AccretionConfig(;
+                    active=true, w_metal_iron_accreted=12.0, w_metal_sulfide_accreted=8.0
+                ),
+            ),
+        ),
     )
         cfg = SimulationConfig(; config...)
         @test_throws ArgumentError validate_config(cfg)

@@ -374,7 +374,8 @@ function _rock_of_mix(iron::Float64, sulfide::Float64, FeO::Float64, rho_silicat
         share=metal_mass_to_volume_fraction(w_metal, rho_metal, rho_silicate),
         w_metal,
         w_S,
-        w_FeO_silicate=w_metal < 1.0 ? w_FeO / (1.0 - w_metal) : 0.0,
+        # Rounding can lift silicate that is all FeO above 1
+        w_FeO_silicate=w_metal < 1.0 ? min(1.0, w_FeO / (1.0 - w_metal)) : 0.0,
         rho_metal,
     )
 end
@@ -514,10 +515,10 @@ $(SIGNATURES)
 - `nothing`
 
 # Throws
-- `ArgumentError`: if the amounts are given for rock without metal or together with a metal share by
-  volume; if a rock cannot hold them; if a field that only belongs to the share by volume
-  (`sulfur_fraction`, `T_eutectic`, `rho_metal`, `rho_metal_solid`, `initial_metal_s_ppm`) is not at
-  its default; if `metal_density_mode` is `:constant` or `dT_metal` above 200 K; or if the metal
+- `ArgumentError`: if amounts are given for rock without metal or together with a metal share by
+  volume, `Xfe_bulk` or `Xfe_bulk_accreted`; if a rock cannot hold them; if a field that only
+  belongs to the share by volume (`sulfur_fraction`, `T_eutectic`, `rho_metal`,
+  `rho_metal_solid`, `initial_metal_s_ppm`) is not at its default; if `metal_density_mode` is `:constant` or `dT_metal` above 200 K; or if the metal
   does not fit the packing limit `phi_pack` of moving metal
 """
 function _validate_rock_mix(cfg::SimulationConfig)
@@ -527,13 +528,24 @@ function _validate_rock_mix(cfg::SimulationConfig)
         acc.w_metal_iron_accreted, acc.w_metal_sulfide_accreted, acc.w_silicate_FeO_accreted
     )
     if !has_rock_mix(cfg)
-        all(isnan, (start..., accreted...)) && return nothing
+        fields = (
+            :w_metal_iron_accreted, :w_metal_sulfide_accreted, :w_silicate_FeO_accreted
+        )
+        given = vcat(
+            ["rock_mix.$n" for n in fieldnames(RockMixConfig) if !isnan(getfield(mix, n))],
+            ["accretion.$n" for n in fields if !isnan(getfield(acc, n))],
+        )
+        isempty(given) && return nothing
         reason = if has_metal(cfg)
             "coreformation.Xfe_bulk ($(cf.Xfe_bulk)) gives its metal already; give 1 of the 2"
         else
             "no part of the run uses metal (60Fe heating, metal flow or metal partitioning)"
         end
-        throw(ArgumentError("rock_mix sets the iron, FeS and FeO of the rock, but $reason"))
+        throw(
+            ArgumentError(
+                "$(join(given, ", ")) set the iron, FeS and FeO of the rock, but $reason"
+            ),
+        )
     end
     _validate_mix_amounts(start..., "rock_mix")
     _validate_mix_amounts(accreted..., "rock_mix of accreted rock (accretion.*_accreted)")
@@ -551,7 +563,7 @@ function _validate_rock_mix(cfg::SimulationConfig)
             "metal_partition.initial_metal_s_ppm must be 0 with rock_mix, whose FeS holds the sulfur",
         ),
     )
-    (cfg.accretion.active && !isnan(acc.Xfe_bulk_accreted)) && throw(
+    isnan(acc.Xfe_bulk_accreted) || throw(
         ArgumentError(
             "accretion.Xfe_bulk_accreted belongs to a metal share by volume (coreformation.Xfe_bulk); " *
             "use w_metal_iron_accreted and w_metal_sulfide_accreted with rock_mix",

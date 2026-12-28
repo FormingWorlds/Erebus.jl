@@ -134,6 +134,8 @@ function calculate_radioactive_heating(
 )
     (isfinite(w_metal_ref) && 0.0 <= w_metal_ref <= 1.0) ||
         throw(DomainError(w_metal_ref, "Reference metal mass fraction must be in [0, 1]"))
+    (w_iron_silicate === nothing || 0.0 <= w_iron_silicate <= 1.0) ||
+        throw(DomainError(w_iron_silicate, "Iron share of the silicate must be in [0, 1]"))
     # f_al and f_fe are CI abundances per kg bulk rock. Metal up to the CI iron content comes
     # out of a CI bulk; metal above it adds iron to a body with CI silicate.
     w_ci = X_FE_REF_CHONDRITE
