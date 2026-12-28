@@ -1,8 +1,7 @@
 #!/usr/bin/env julia
-# Run spheres of 20 km with 4 rocks of iron and FeS, in 2-D and with the 1-D reference model, and
-# write the CSV files of the figure "core" and the rows of its table (table.md) of the page on iron
-# and FeS in the rock. The default is Nx=65 and all rocks of ROCKS.
-# Usage: julia --project=. scripts/run_validation_metal_mix.jl <out_dir> [Nx] [iron+FeS ...]
+# Run spheres of 20 km with 4 rocks of iron and FeS in 2-D and in the 1-D reference model. Write the
+# CSV files of the figure "core" of the page on iron and FeS in the rock, and its table (table.md).
+# Usage: julia --project=. scripts/run_validation_metal_mix.jl <out_dir> [Nx=65] [iron+FeS ...]
 
 using Printf
 
