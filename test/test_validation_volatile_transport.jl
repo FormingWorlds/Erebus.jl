@@ -463,8 +463,13 @@ const VT_SUITE_RECORD = DEFAULT_VOLATILE_TRANSPORT_SUITE_RECORD
         mktempdir() do dir
             commit = repeat("b", 40)
             out_rec = joinpath(dir, "volatile_transport_out.toml")
+            # A given commit needs no Git repository: `dir` is none
             @test VolatileTransportExport.run_export_cli(
-                [out_rec]; src_commit=commit, bench=bench, check_clean_tree=false
+                [out_rec];
+                src_commit=commit,
+                bench=bench,
+                check_clean_tree=false,
+                repo_root=dir,
             ) == 0
             ok_rt, errs_rt = VTV.check_validation_reproducibility(bench, out_rec)
             @test ok_rt
