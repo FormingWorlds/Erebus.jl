@@ -1074,6 +1074,7 @@ end
                 modes.w_nitride,
                 modes.w_metal_matrix,
                 modes.w_liquid_alloy,
+                modes.w_unassigned,
             )
             @test all(x -> 0.0 <= x <= 1.0, phases)
             @test isapprox(sum(phases), 1.0; atol=1.0e-12)
@@ -1082,8 +1083,41 @@ end
     end
 end
 
-@testset "A trace of FeS cannot hold all the carbon of oxidised metal" begin
-    iron, sulfide = 0.18, 0.0001
+@testset "Sulfur without iron and the N and P of pure FeS" begin
+    w_S = MIX_S / (MIX_S + MIX_FE)
+    # C, N and P displace 1 wt% of iron, so that its share of S has no host.
+    missing = 0.01 * MIX_S / MIX_FE + 0.002 + 0.001
+    modes = compute_regional_mineral_modes(
+        [0.0, 0.5, 0.99],
+        zeros(3),
+        ones(Int, 3),
+        fill(1200.0, 3),
+        fill(0.2, 3),
+        fill(w_S * 1.0e6, 3),
+        fill(7000.0, 3),
+        fill(2000.0, 3),
+        3;
+        cfg=PhaseTrackingConfig(; active=true, bulk_P_ppm=1000.0, r_core_norm=0.25, r_mantle_norm=0.75),
+        rplanet=1.0,
+        xcenter=0.0,
+        ycenter=0.0,
+        V_marker=1.0,
+        w3d_m=[1.0, 2.0, 3.0],
+        rock_mix_active=true,
+    )
+    mass = 0.2 * MIX_RHO_FES
+    @test isapprox(modes.M_core_unassigned, mass * missing; rtol=1.0e-12)
+    @test isapprox(modes.M_mantle_unassigned, 2 * mass * missing; rtol=1.0e-12)
+    @test isapprox(modes.M_crust_unassigned, 3 * mass * missing; rtol=1.0e-12)
+    @test isapprox(modes.M_total_unassigned, 6 * mass * missing; rtol=1.0e-12)
+    @test isapprox(modes.M_total_graphite, 6 * mass * 0.007; rtol=1.0e-12)
+    @test isapprox(modes.M_total_troilite, 6 * mass * (1 - 0.007 - missing); rtol=1.0e-12)
+end
+
+@testset "A trace of FeS cannot hold all the carbon of oxidised metal" for (iron, sulfide) in (
+    (0.12, 0.08), (0.18, 0.01), (0.18, 0.004), (0.18, 0.001), (0.18, 0.0001),
+    (0.18, 1.0e-6), (0.18, 1.0e-9), (0.18, 0.0),
+)
     rho = inv(
         iron / MIX_RHO_FE + sulfide / MIX_RHO_FES + (1 - iron - sulfide) / MIX_RHO_SIL
     )
@@ -1102,10 +1136,19 @@ end
     @test h + c + n + metal.Xfe_S_m[1] <= 1.0e6
     # The caller accounts for the change in silicate mass after the transfer.
     water = sil.XH2Om[1] * 1.0e4 * 2.0 * Erebus.M_H / Erebus.M_H2O
-    for (before, left, moved) in
-        ((250.0, h, water), (1000.0, c, sil.XCm[1]), (150.0, n, sil.XNm[1]))
-        @test 0.0 <= left <= 1.0e6 - metal.Xfe_S_m[1]
-        @test 0.0 <= moved <= before * (iron + sulfide) / (1 - iron - sulfide)
+    for (before, left, moved, limit) in (
+        (250.0, h, water, 1.0e4), (1000.0, c, sil.XCm[1], 7.0e4), (150.0, n, sil.XNm[1], 4.0e4)
+    )
+        # The amount of each element that FeS can carry goes to zero with its mass.
+        kept = min(before * (iron + sulfide), limit * sulfide)
+        @test 0.0 <= left <= limit
+        @test isapprox(left * sulfide, kept; rtol=1.0e-10)
+        @test isapprox(moved * (1 - iron - sulfide), before * (iron + sulfide) - kept; atol=1.0e-10)
+        if iszero(sulfide)
+            @test iszero(left)
+        elseif iron < 0.18
+            @test iszero(moved)
+        end
         @test isapprox(
             left * sulfide + moved * (1 - iron - sulfide),
             before * (iron + sulfide);
