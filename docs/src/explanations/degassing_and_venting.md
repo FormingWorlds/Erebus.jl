@@ -106,9 +106,17 @@ In a gas of pure carbon monoxide at 500 to 5000 bar, the law of [Yoshioka et al.
 Their Table 2 lists the carbon monoxide fugacity and the reduced carbon of each glass, and shows the same.
 The basaltic glasses M02, M12 and M13, made at 2080 to 3080 bar, hold 2.3 to 3.8 times less reduced carbon than the default law gives at their fugacity.
 At 20000 bar the difference has the other sign: the glasses A897 and A951 hold 1.2 and 2.5 times more than the default law gives.
-For the basaltic glasses M09 (4920 bar) and C398 (10000 bar), the measured reduced carbon is consistent with zero within the reported uncertainty.
-These measurements can constrain high predictions, but a ratio with the measured concentration in the denominator is unreliable.
-We also exclude A914 (30000 bar) from the ratios because its capsule may have leaked.
+For M09 (4920 bar) and C398 (10000 bar), the measured concentration of reduced carbon lies within 1 standard deviation of zero.
+We exclude both glasses from the ratios because division by a concentration near zero gives unreliable results.
+We exclude A914 (30000 bar) because gas could have escaped from its capsule.
+
+Both laws predict more reduced carbon than the measurement for C398.
+Table 2 gives −7 ± 60 parts per million (ppm) by mass.
+At the reported carbon monoxide fugacity, the default law gives 457 ppm.
+The law of [Yoshioka et al. (2019)](../reference/bibliography.md#Volatile-Degassing,-Solubility,-and-Retention) gives 251 ppm.
+The reported standard deviation of 60 ppm covers the measurement alone.
+It excludes uncertainty in the fugacity and scatter in the empirical fits.
+
 A planetesimal has a much lower pressure than any of these experiments, so both laws are extrapolations there.
 
 Whenever carbon monoxide and carbon dioxide partial pressures reach graphite stability, excess carbon precipitates as solid graphite rather than building higher gas pressures ([French, 1966](../reference/bibliography.md#Thermodynamics,-Redox-Buffers,-and-Gas-Speciation); [Holloway et al., 1992](../reference/bibliography.md#Thermodynamics,-Redox-Buffers,-and-Gas-Speciation)).
