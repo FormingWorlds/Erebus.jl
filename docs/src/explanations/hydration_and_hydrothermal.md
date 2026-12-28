@@ -289,7 +289,8 @@ Each marker puts the released water into its own pores in the reaction step, and
     In a body of 50 km radius with $33$ nodes and without vents, a limit of $0.0025$ in place of $0.01$ lowers the share of the rock that holds bound water by $0.014$ at $10$ Myr, from $0.547$ to $0.533$.
     If this error is proportional to the limit, a limit near zero lowers the share by about $0.019$; this extrapolation is not tested.
     The highest rock temperature falls by $2.5$ K, and the run needs $1.9$ times as many steps.
-    Other bodies and finer grids are not measured.
+    We accept a change of the share of at most $0.02$, so the value at $10$ Myr is close to this limit.
+    This is 1 body on 1 grid; other bodies and finer grids are not measured.
     With $V_{s,0}$ and $V_{s,1}$ as the volumes of the solid in $\text{m}^3$ per mole of silicate before and after the reaction, the volume change of the minerals is $(1 - \phi_1)(1 - V_{s,0}/V_{s,1})/\Delta t$.
     With `reaction.fluid_overpressure_coupling = true` (default), solid continuity receives this change as $\mathrm{DMP}$, and Darcy continuity receives $\mathrm{DQPF}$ (when `false`, `DMP = (1 - RV)/\Delta t` and Darcy omits `DQPF`, with 4-variable and 6-variable dehydration pore pressures agreeing to `1.0e-8` in `test/test_dehydration_darcy_coupling.jl`), converging outer passes to `reaction.tkerrmax = 1e-3 K`.
 
