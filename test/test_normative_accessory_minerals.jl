@@ -11,7 +11,7 @@ using JLD2
         # Default config
         cfg = PhaseTrackingConfig()
         @test cfg.active == false
-        @test cfg.T_eutectic ≈ 1263.0
+        @test cfg.T_eutectic ≈ 1213.0
         @test cfg.dT_transition ≈ 50.0
         @test cfg.bulk_P_ppm ≈ 1000.0
         @test cfg.schreibersite_ni_frac ≈ 0.25

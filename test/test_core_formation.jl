@@ -24,7 +24,7 @@ using Logging
         @test isapprox(cfg_def.eta_metal, 1.0e-2; rtol=1e-12)
         @test isapprox(cfg_def.k_metal, 30.0; rtol=1e-12)
         @test isapprox(cfg_def.rhocp_metal, 4.0e6; rtol=1e-12)
-        @test isapprox(cfg_def.Xfe_bulk, 0.20; rtol=1e-12)
+        @test isnan(cfg_def.Xfe_bulk)
         @test isapprox(cfg_def.phi_pack, 0.65; rtol=1e-12)
         @test isapprox(cfg_def.T_eutectic, 1213.0; rtol=1e-12)
         @test isapprox(cfg_def.dT_metal, 50.0; rtol=1e-12)
@@ -209,7 +209,7 @@ using Logging
         @test_throws ArgumentError validate_config(
             SimulationConfig(;
                 coreformation=CoreFormationConfig(;
-                    percolation_active=true, T_eutectic=1500.0
+                    percolation_active=true, Xfe_bulk=0.20, T_eutectic=1500.0
                 ),
             ),
         )
@@ -248,6 +248,7 @@ using Logging
                 rho_metal_solid=8200.0,
                 L_metal=2.5e5,
                 eta_metal=5.0e-3,
+                Xfe_bulk=0.25,
                 phi_pack=0.70,
                 T_eutectic=1230.0,
                 droplet_size_mode=:fixed,
@@ -267,6 +268,7 @@ using Logging
         @test isapprox(cfg_loaded.coreformation.rho_metal_solid, 8200.0; rtol=1e-12)
         @test isapprox(cfg_loaded.coreformation.L_metal, 2.5e5; rtol=1e-12)
         @test isapprox(cfg_loaded.coreformation.eta_metal, 5.0e-3; rtol=1e-12)
+        @test isapprox(cfg_loaded.coreformation.Xfe_bulk, 0.25; rtol=1e-12)
         @test isapprox(cfg_loaded.coreformation.phi_pack, 0.70; rtol=1e-12)
         @test isapprox(cfg_loaded.coreformation.T_eutectic, 1230.0; rtol=1e-12)
         @test cfg_loaded.coreformation.droplet_size_mode == :fixed
