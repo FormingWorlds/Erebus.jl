@@ -981,6 +981,69 @@ end
     )
 end
 
+@testset "A rock mix needs the sulfur of its metal" begin
+    @test_throws ArgumentError RMV.marker_properties(
+        0.1, 0.0, 0.1, 1400.0; rock_mix_active=true
+    )
+    x, y, tm, metal = [0.0], [0.0], [1], [0.1]
+    @test_throws ArgumentError Erebus.compute_core_volatile_budgets(
+        x, y, tm, metal, x, x, x, nothing, 1; V_marker=1.0, rock_mix_active=true
+    )
+    @test_throws ArgumentError Erebus.compute_regional_mineral_modes(
+        x, y, tm, [1400.0], metal, nothing, x, x, 1; V_marker=1.0, rock_mix_active=true
+    )
+end
+
+@testset "Minerals of sulfur-rich metal account for all the mass" begin
+    cfg = PhaseTrackingConfig(; active=true)
+    for T in (1200.0, 1313.0, 1440.0, 1530.0), w_S in (0.35, MIX_S / (MIX_S + MIX_FE))
+        melt = iron_sulfide_melt(T, w_S)
+        for (c, n, p) in ((0.0, 0.0, 0.001), (0.01, 0.0, 0.0), (0.007, 0.002, 0.001))
+            modes = Erebus.compute_normative_mineral_assemblage(
+                T, w_S, c, n, p, cfg; mix_melt=melt
+            )
+            phases = (
+                modes.w_troilite,
+                modes.w_schreibersite,
+                modes.w_cohenite,
+                modes.w_graphite,
+                modes.w_nitride,
+                modes.w_metal_matrix,
+                modes.w_liquid_alloy,
+            )
+            @test all(x -> 0.0 <= x <= 1.0, phases)
+            @test isapprox(sum(phases), 1.0; atol=1.0e-12)
+            @test isapprox(modes.w_liquid_alloy, melt.F; atol=1.0e-12)
+        end
+    end
+end
+
+@testset "A trace of FeS cannot hold all the carbon of oxidised metal" begin
+    iron, sulfide = 0.18, 0.0001
+    rho = inv(iron / MIX_RHO_FE + sulfide / MIX_RHO_FES + (1 - iron - sulfide) / MIX_RHO_SIL)
+    share = rho * (iron / MIX_RHO_FE + sulfide / MIX_RHO_FES)
+    w_S = sulfide / (iron + sulfide) * MIX_S / (MIX_FE + MIX_S)
+    metal = (;
+        Xfe_bulk=[share],
+        Xfe_S_m=[1.0e6 * w_S],
+        Xfe_H_m=[250.0],
+        Xfe_C_m=[1000.0],
+        Xfe_N_m=[150.0],
+    )
+    sil = (; XH2Om=[0.0], XCm=[0.0], XNm=[0.0])
+    Erebus._add_iron_to_metal!(metal, 1, -iron, MIX_RHO_SIL, sil)
+    h, c, n = metal.Xfe_H_m[1], metal.Xfe_C_m[1], metal.Xfe_N_m[1]
+    @test h + c + n + metal.Xfe_S_m[1] <= 1.0e6
+    @test minimum((h, c, n)) >= 0.0
+    # The caller accounts for the change in silicate mass after the transfer.
+    water = sil.XH2Om[1] * 1.0e4 * 2.0 * Erebus.M_H / Erebus.M_H2O
+    for (before, left, moved) in ((250.0, h, water), (1000.0, c, sil.XCm[1]), (150.0, n, sil.XNm[1]))
+        @test isapprox(
+            left * sulfide + moved * (1 - iron - sulfide), before * (iron + sulfide); rtol=1.0e-10
+        )
+    end
+end
+
 @testset "Limits of the iron of a marker" begin
     metal_of(share, w_S) = (;
         Xfe_bulk=[share],
