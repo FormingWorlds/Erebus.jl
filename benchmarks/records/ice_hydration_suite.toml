@@ -9,7 +9,7 @@ page = "validation/ice_hydration.md"
 src_commit = "16ffcb133a85b277e91c473550647b579dd7a7b8"
 timestamp_utc = "2026-12-25T09:16:08Z"
 julia_version = "1.12.7"
-config_sha256 = "a1742ac1fd7e1f964255d4c2c83296dbb13bac7e913930768e68769088455af4"
+config_sha256 = "42e77b136f7601b97b312fe41484a79ae71e65ac6f2da446f18dd47ca9043b66"
 reference_type = "1d_fv"
 reference_citation = "One-dimensional spherical finite-volume hydrous planetesimal reference for grid convergence (Nx = 129) and water-limited pseudo-Arrhenius hydration kinetics (Nx = 65 and 129) in benchmarks/validation_ice_hydration.jl"
 

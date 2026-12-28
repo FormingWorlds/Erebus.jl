@@ -275,6 +275,29 @@ end
         )
     end
 
+    @testset "Carbon solubility at zero pressure" begin
+        @test iszero(compute_co_solubility_melt(-0.0, 1.0e5))
+        for p in (0.0, -0.0, -1.0)
+            for co_law in (:armstrong2015, :yoshioka2019_morb)
+                dissolved = compute_carbon_solubility_melt(p, 1500.0; co_law)
+                @test all(iszero, dissolved)
+            end
+            @test_throws ArgumentError compute_carbon_solubility_melt(
+                p, 1500.0; co_law=:unknown
+            )
+        end
+        for p in (-Inf, Inf, NaN)
+            @test_throws DomainError compute_carbon_solubility_melt(p, 1500.0)
+        end
+        for opts in ((; co_law=:unknown), (; ch4_law=:unknown), (; co2_law=:unknown))
+            @test_throws ArgumentError compute_carbon_solubility_melt(
+                0.0, 0.0, 0.0, 1.0e5, 1500.0; opts...
+            )
+        end
+        @test_throws ArgumentError compute_ch4_solubility_melt(0.0, 1.0e5; law=:unknown)
+        @test_throws ArgumentError compute_co2_solubility_melt(0.0, 1500.0; law=:unknown)
+    end
+
     @testset "Dissolved CO against measured glasses (Armstrong et al. 2015)" begin
         # Armstrong et al. (2015), 1.2 GPa and 1400 C: (log10 fCO [bar], Table 2; total C and
         # C in CO2 [ppm C], Table 6). Without B547, B548, A1229 (not analyzed) and A1100 (footnote b).
@@ -352,6 +375,12 @@ end
             law_ppm = co(1.0e5 * 10.0^log_fCO, 1.0e5 * bar) * (12.011 / 28.010)
             @test isapprox(law_ppm / (1.0e4 * C_wt), factor; rtol=0.04)
         end
+        # Yoshioka et al. (2019), Table 2. C398 has log10 fCO = 4.50 with fCO in bar.
+        # Compare absolute concentrations in ppm C because the measurement spans zero.
+        f_CO = 1.0e5 * 10.0^4.50
+        p_total = 10000.0 * 1.0e5
+        @test isapprox(co(f_CO, p_total) * (12.011 / 28.010), 457.0; atol=0.5)
+        @test isapprox(morb(f_CO, p_total) * (12.011 / 28.010), 251.0; atol=0.5)
     end
 
     @testset "Graphite Saturation Ceiling (French 1966 / Holloway 1992)" begin

@@ -1,6 +1,38 @@
 # Marker property computation and particle-to-mesh (P2M) grid interpolation
 
 """
+Melt fraction of the silicate of a marker at its temperature, without the melt that left it.
+
+$(SIGNATURES)
+
+# Arguments
+- `core`: core marker arrays with `tm`, `tkm` [K] and `pfm0` [Pa]
+- `F_extract_m`: melt that left each marker as a fraction of its silicate, or `nothing`; it
+  counts with `magma_transport.active` and `magma_transport.track_depletion`
+- `cfg`: simulation configuration
+- `m`: marker index
+
+# Returns
+- `Float64`: melt fraction [-], 0 for air
+"""
+@inline function _marker_melt_fraction(
+    core, F_extract_m, cfg::SimulationConfig, m::Int
+)::Float64
+    tm_m = core.tm[m]
+    tm_m < 3 || return 0.0
+    F_m = compute_melt_fraction(
+        core.tkm[m],
+        max(0.0, core.pfm0[m]),
+        tm_m;
+        T_sol=cfg.melting.T_solidus[tm_m],
+        T_liq=cfg.melting.T_liquidus[tm_m],
+        dpdt=cfg.melting.dpdt_clapeyron,
+    )
+    depleted = cfg.magma_transport.active && cfg.magma_transport.track_depletion
+    return depleted && F_extract_m !== nothing ? clamp(F_m - F_extract_m[m], 0.0, 1.0) : F_m
+end
+
+"""
 Pre-evaluate marker melt fractions and update marker redox speciation before grid interpolation.
 
 $(SIGNATURES)
@@ -27,31 +59,8 @@ function _preupdate_marker_redox!(
     F_extract_m=nothing,
 )::Nothing
     if cfg.melting.active
-        tm = core.tm
-        tkm = core.tkm
-        pfm0 = core.pfm0
-        Fm = core.Fm
         for m in 1:marknum
-            tm_m = tm[m]
-            if tm_m < 3
-                P_val = max(0.0, pfm0[m])
-                F_m = compute_melt_fraction(
-                    tkm[m],
-                    P_val,
-                    tm_m;
-                    T_sol=cfg.melting.T_solidus[tm_m],
-                    T_liq=cfg.melting.T_liquidus[tm_m],
-                    dpdt=cfg.melting.dpdt_clapeyron,
-                )
-                if cfg.magma_transport.active &&
-                    cfg.magma_transport.track_depletion &&
-                    F_extract_m !== nothing
-                    F_m = clamp(F_m - F_extract_m[m], 0.0, 1.0)
-                end
-                Fm[m] = F_m
-            else
-                Fm[m] = 0.0
-            end
+            core.Fm[m] = _marker_melt_fraction(core, F_extract_m, cfg, m)
         end
     end
     update_marker_redox!(

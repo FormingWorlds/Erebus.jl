@@ -9,7 +9,7 @@ page = "validation/volatile_transport.md"
 src_commit = "8a200c5ce3603a5feb0931114cf5da521d298c78"
 timestamp_utc = "2026-12-26T12:30:40Z"
 julia_version = "1.12.7"
-config_sha256 = "d5df5b764d75d9880978dd4110ffd26465c4b8d813ff7582848c9b2ab7faa16b"
+config_sha256 = "41d536f0a4cec984cead97e2b32f67c6bcff30dd662fb4e0347c195d210e6e96"
 reference_type = "1d_fv"
 reference_citation = "One-dimensional spherical finite-volume coupled reference with Nernst metal-silicate partitioning, equal-volume silicate counterflow, C-H-O-N-S magma-ocean equilibrium with French (1966) graphite saturation, and active-set crossover escape (solve_volatile_planetesimal_1d in benchmarks/validation_volatile_transport.jl)"
 

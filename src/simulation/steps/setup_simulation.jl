@@ -96,6 +96,7 @@ function _extract_optional_marker_arrays(
         haskey(markers.groups, :hydrothermal) ? markers.groups.hydrothermal : nothing
     water_rock_props =
         haskey(markers.groups, :water_rock) ? markers.groups.water_rock : nothing
+    hydration_props = get(markers.groups, :hydration_history, nothing)
 
     return (;
         Xfem,
@@ -131,6 +132,7 @@ function _extract_optional_marker_arrays(
         porosity_props,
         hydrothermal_props,
         water_rock_props,
+        hydration_props,
     )
 end
 
@@ -648,6 +650,7 @@ function init_simulation(
         force_restart_config=force_restart_config,
     )
     ws = setup_simulation_workspaces(cfg, coords_actual, length(state.markers))
+    is_restart || _remove_body_diagnostics(formatted_output_path, cfg)
     telemetry_io = if (cfg.output.mode in (:telemetry, :both))
         init_telemetry(formatted_output_path, cfg.output.telemetry_file; append=is_restart)
     else
@@ -662,8 +665,8 @@ Reconstruct marker arrays from a checkpoint tuple and core group.
 # Parameters
 - `core`: Core marker properties group.
 - `optional_tuple`: NamedTuple containing optional marker field arrays; optional keys
-  `porosity_props`, `hydrothermal_props`, and `water_rock_props` hold the corresponding
-  marker groups (or a `NamedTuple` with `WR_flux_m` for `water_rock_props`).
+  `porosity_props`, `hydrothermal_props`, `water_rock_props`, and `hydration_props` hold the
+  corresponding marker groups (or a `NamedTuple` with `WR_flux_m` for `water_rock_props`).
 - `marknum`: Number of markers.
 
 # Returns
@@ -771,6 +774,8 @@ function _reconstruct_checkpoint_marker_arrays(
         end
         push!(group_pairs, :water_rock => wr_grp)
     end
+    hydration_props = get(o, :hydration_props, nothing)
+    hydration_props === nothing || push!(group_pairs, :hydration_history => hydration_props)
     return MarkerArrays(core, NamedTuple(group_pairs))
 end
 
