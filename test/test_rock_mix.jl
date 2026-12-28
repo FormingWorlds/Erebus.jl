@@ -33,7 +33,7 @@ isdefined(@__MODULE__, :RMV) || const RMV = RockMixValidation.RMV
         @test isapprox(held.sulfide, mix.sulfide; rtol=1.0e-10)
         @test isapprox(held.FeO, mix.FeO; rtol=1.0e-10)
         @test isapprox(held.all_iron, mix.all_iron; atol=6.0e-4)
-        # The iron of FeS is no metal: with it the default rock would hold 3.6 mol/kg
+        # The iron of FeS is no metal: with it the default rock would hold 3.1 mol/kg
         @test isapprox(held.free_iron, mix.free_iron; atol=6.0e-5)
         @test isapprox(held.free_iron, mix.iron * 10.0 / MIX_FE; atol=1.0e-9)
     end
@@ -189,10 +189,16 @@ end
     # The molten part of the metal holds the mass of melt of the diagram
     metal = s.state.markers.groups.metal
     w_S = metal.Xfe_S_m[m] * 1.0e-6
-    for T in (1300.0, 1400.0, 1600.0)
-        melt = iron_sulfide_melt(T, w_S)
-        molten =
-            mix_marker_properties(s.state.markers, m, 1.0e-6, T; coreformation_active=true).Xfem
+    for (T, dT_metal) in ((1300.0, 50.0), (1300.0, 80.0), (1400.0, 50.0), (1600.0, 50.0))
+        melt = iron_sulfide_melt(T, w_S; dT_metal)
+        molten = mix_marker_properties(
+            s.state.markers,
+            m,
+            1.0e-6,
+            T;
+            coreformation_active=true,
+            dT_metal_val=dT_metal,
+        ).Xfem
         @test isapprox(
             molten * metal_phase_density(melt.w_S),
             metal_mass * melt.F;
@@ -386,7 +392,7 @@ end
     core, metal = s.state.markers.core, s.state.markers.groups.metal
     # Rock with another mix, temperature and trace elements in each marker
     for m in findall(<(3), core.tm)
-        mix = mixes[mod(5m, 5) == 0 ? mod(m ÷ 5, 5) + 1 : 3]
+        mix = mixes[mod(m ÷ 5, 5) + 1]
         w_metal = mix.iron + mix.sulfide
         metal.Xfe_bulk[m] = mix_solid_by_hand(mix).share
         metal.Xfe_S_m[m] = 1.0e6 * mix.sulfide * MIX_S / (MIX_FE + MIX_S) / w_metal
@@ -543,6 +549,43 @@ end
     end
 end
 
+@testset "A run writes the sulfur, the melt and the minerals of metal that flowed" begin
+    mktempdir() do dir
+        base = mix_body_config(ROCK_MIXES[3]; flow=true, phi0=0.05, T0=1350.0)
+        cfg = RMV.with_fields(
+            base;
+            time=RMV.with_fields(
+                base.time; n_steps=3, dt_initial=1000.0, dt_longest=1000.0
+            ),
+            output=OutputConfig(; output_dir=dir, savematstep=3, body_diagnostics=true),
+            # Rock that gained metal counts as core: the rock of the start has 11.6 vol%
+            metal_partition=MetalPartitionConfig(; phi_core_threshold=0.12),
+            phase_tracking=PhaseTrackingConfig(; active=true, bulk_P_ppm=0.0),
+        )
+        Erebus.simulation_loop(cfg; output_path=dir)
+        data = load_state(joinpath(dir, "output_00003.jld2"))
+        names, values = split.(readlines(joinpath(dir, "body.csv"))[[1, end]], ",")
+        row = Dict(zip(names, parse.(Float64, values)))
+        r = hypot.(data["xm"] .- cfg.geometry.xcenter, data["ym"] .- cfg.geometry.ycenter)
+        rock = findall((data["tm"] .< 3) .& (r .<= data["rplanet"]))
+        w_S = data["Xfe_S_m"][rock] .* 1.0e-6
+        mass = data["v_metal_m"][rock] .* metal_phase_density.(w_S)
+        core = data["Xfe_bulk"][rock] .>= 0.12
+        # The core has the sulfur of its own metal, more than the metal of the start had
+        @test isapprox(row["S_core_kg"], sum((mass .* w_S)[core]); rtol=1.0e-9)
+        rock_S = 0.40 * MIX_S / (MIX_FE + MIX_S)
+        @test row["S_core_kg"] > 1.02 * rock_S * sum(mass[core])
+        # Melt and solid iron follow the diagram; a eutectic metal would be all molten at 1350 K
+        F = [iron_sulfide_melt(T, w).F for (T, w) in zip(data["tkm"][rock], w_S)]
+        # The minerals of a marker are those before the last flow, which moves 3 % at most
+        @test maximum(abs, data["Xmin_metal_matrix_m"][rock] .- (1.0 .- F)) < 0.03
+        modes = data["regional_mineral_modes"]
+        @test isapprox(modes.M_total_metal, sum(mass); rtol=1.0e-9)
+        @test isapprox(modes.M_total_liquid_alloy, sum(mass .* F); rtol=1.0e-9)
+        @test modes.M_total_liquid_alloy < 0.7 * modes.M_total_metal
+    end
+end
+
 @testset "A run that stops and starts again gives the same markers" begin
     mktempdir() do dir
         base = mix_body_config(ROCK_MIXES[3]; flow=true, phi0=0.05, T0=1350.0)
@@ -566,7 +609,7 @@ end
         moved = sum(abs, whole["Xfe_bulk"][rock] .- first_half["Xfe_bulk"][rock])
         @test moved > 1.0e-3 * sum(whole["Xfe_bulk"][rock])
         for name in ("Xfe_bulk", "Xfe_S_m", "Xfem", "v_metal_m", "tkm", "nFe0_m", "nFe2_m")
-            @test isapprox(again[name], whole[name]; rtol=1.0e-12)
+            @test isequal(again[name], whole[name])
         end
     end
 end

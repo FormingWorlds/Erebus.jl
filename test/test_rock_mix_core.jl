@@ -12,11 +12,10 @@ const CORE_ROCK = (; iron=12.0, sulfide=8.0, FeO=7.0)
     w_S, limit
 ) in (
     (0.0, 1.0e-9),
-    # Where the diagram melts more than 2 % of a metal per kelvin, the 1-D model limits this rate
-    # to 2 % at each sulfur share, and Erebus only close to iron and to FeS.
+    # Next to iron and next to FeS each code draws its own line for the last melt of the metal
     (0.01, 0.03),
     (0.0521, 1.0e-9),
-    (0.1459, 0.02),
+    (0.1459, 1.0e-9),
     (0.2432, 1.0e-9),
     (0.33, 1.0e-9),
     (0.36, 0.03),

@@ -20,7 +20,11 @@ function dry_solid_2d(core, m, cfg)
 end
 
 @testset "Conservation Closure Integration" begin
-    @testset "Redox Off Base Integration" begin
+    # Metal given as a share of the volume, and rock with free iron and FeS (the default)
+    @testset "Redox Off Base Integration, $(name)" for (name, metal) in (
+        ("metal share by volume", Dict("coreformation.Xfe_bulk" => 0.20)),
+        ("iron, FeS and FeO", Dict{String,Any}()),
+    )
         cfg_base = load_config(
             normpath(
                 joinpath(@__DIR__, "..", "configs", "magma_ocean_cooling_turb_on_32.toml")
@@ -59,7 +63,6 @@ end
                 "accretion.active" => false,
                 "telescoping.active" => false,
                 "magma_transport.active" => false,
-                "coreformation.Xfe_bulk" => 0.20,
                 "coreformation.percolation_active" => false,
                 "coreformation.settling_active" => false,
                 "hydrothermal.active" => false,
@@ -73,6 +76,7 @@ end
                 "output.save_final" => false,
                 "output.transfer_log_mode" => :full,
                 "output.output_dir" => tempname(),
+                metal...,
             ),
         )
 
@@ -130,7 +134,13 @@ end
         Am = marker_area(coords)
         h_conv = (2.0 * M_H) / M_H2O
         rho_sil = cfg.materials.rhosolidm[1]
-        rho_met = cfg.coreformation.rho_metal
+        start = Erebus.start_rock(cfg)
+        metal_density(S_ppm) =
+            if isempty(metal)
+                metal_phase_density(S_ppm * 1.0e-6)
+            else
+                cfg.coreformation.rho_metal
+            end
         rho_fluid = cfg.materials.rhofluidm[2]
         tm = res.markers.tm
         marknum = length(tm)
@@ -148,7 +158,7 @@ end
                 depth = res.markers.w3d_m[m]
                 dry = dry_solid_2d(res.markers, m, cfg) * depth
                 m_sil = phi_sil * rho_sil * dry
-                m_met = phi_fe * rho_met * dry
+                m_met = phi_fe * metal_density(res.markers.Xfe_S_m[m]) * dry
                 m_pore = res.markers.phim[m] * rho_fluid * Am * depth
 
                 H_fin += res.markers.XH2Om[m] * 0.01 * h_conv * m_sil + m_pore * h_conv
@@ -204,7 +214,7 @@ end
             Xfe_bulk=Xfe_bulk_i,
             Xfem=Xfem_i,
             Xfem0=Xfem0_i,
-            Xfe_bulk_val=cfg.coreformation.Xfe_bulk,
+            Xfe_bulk_val=start.share,
             tkm0_val=cfg.materials.tkm0,
             rng=rng_i,
         )
@@ -227,7 +237,7 @@ end
                     depth_i[m] *
                     dry_of_solid(phi_fe, XWsolidm_i[m])
                 m_sil = phi_sil * rho_sil * dry
-                m_met = phi_fe * rho_met * dry
+                m_met = phi_fe * start.rho_metal * dry
                 m_pore_init = phim_i[m] * rho_fluid * Am * depth_i[m]
 
                 H_init +=
@@ -242,7 +252,7 @@ end
                     (cfg.metal_partition.initial_metal_n_ppm * 1.0e-6) * m_met
                 S_init +=
                     (cfg.volatiles.initial_sulfur_ppm * 1.0e-6) * m_sil +
-                    (cfg.metal_partition.initial_metal_s_ppm * 1.0e-6) * m_met
+                    (cfg.metal_partition.initial_metal_s_ppm * 1.0e-6 + start.w_S) * m_met
             end
         end
 

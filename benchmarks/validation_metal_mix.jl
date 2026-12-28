@@ -52,15 +52,13 @@ const S_EUT = X_EUT * M_S / (M_Fe + X_EUT * M_S)
 """Return 2 T' + x T'' [K] from the polynomial for the iron liquidus."""
 _turn(x) = evalpoly(x, (-2824.0, 27664.8, -76189.2, 47408.0))
 const X_LOW = _root(_turn, 0.0, 0.2)
-const X_HIGH = _root(_turn, 0.2, X_EUT)
 
 """
 Return melt mass fraction and slope [1/K] at T [K] on the Fe side.
 
 For sulfur mass fraction w, the lever rule gives F = w + a/x and
-dF/dT = -a/(x^2 T'). Where the slope first exceeds 1/dT [1/K], continue
-along the tangent until it meets the equilibrium curve or F reaches unity.
-The sigmoidal liquidus permits two disjoint intervals of rapid melting.
+dF/dT = -a/(x^2 T'). Next to pure iron, where the slope first exceeds 1/dT [1/K],
+continue along the tangent until it meets the equilibrium curve or F reaches unity.
 """
 function _iron_melt(T, w, dT)
     iszero(w) &&
@@ -72,12 +70,10 @@ function _iron_melt(T, w, dT)
         x = _root(y -> _liquidus(y) - T, x_bulk, X_EUT)
         F, slope = w + a / x, -a / (x^2 * _slope(x))
     end
-    for (lo, hi) in ((X_HIGH, X_EUT), (0.0, X_LOW))
-        left = max(lo, x_bulk)
-        left < hi && T > _liquidus(hi) || continue
+    if x_bulk < X_LOW && T > _liquidus(X_LOW)
         target = a * dT
-        if -left^2 * _slope(left) < target <= -hi^2 * _slope(hi)
-            xt = _root(y -> -y^2 * _slope(y) - target, left, hi)
+        if -x_bulk^2 * _slope(x_bulk) < target <= -X_LOW^2 * _slope(X_LOW)
+            xt = _root(y -> -y^2 * _slope(y) - target, x_bulk, X_LOW)
             start = _liquidus(xt)
             tangent = w + a / xt + (T - start) / dT
             if T >= start && tangent < F
