@@ -107,7 +107,8 @@ In a gas of pure carbon monoxide at 500 to 5000 bar, the law of [Yoshioka et al.
 At 20000 bar the difference has the other sign: 2 of their glasses hold 1.2 and 2.5 times more than the default law gives.
 A planetesimal has a much lower pressure than any of these experiments, so both laws are extrapolations there.
 
-Whenever carbon monoxide and carbon dioxide partial pressures reach graphite stability, excess carbon precipitates as solid graphite rather than building higher gas pressures ([French, 1966](../reference/bibliography.md#Thermodynamics,-Redox-Buffers,-and-Gas-Speciation); [Holloway et al., 1992](../reference/bibliography.md#Thermodynamics,-Redox-Buffers,-and-Gas-Speciation)).
+At graphite saturation, excess carbon forms solid graphite.
+The ratio of carbon dioxide to carbon monoxide at this limit follows the same oxidation reaction as in the gas.
 
 !!! details "Water, hydrogen, carbon, and graphite-ceiling formulas"
     In `src/physics/solubility_speciation.jl` (`volatiles.active = false` by default, fixed `volatiles.fO2_delta_IW = -1.0` when `redox.active = false`), four `volatiles.water_law` options use $P_\mathrm{bar} = 10^{-5}\max(0, P_f)$ and $P_\mathrm{MPa} = 10^{-6}\max(0, P_f)$:
@@ -118,7 +119,15 @@ Whenever carbon monoxide and carbon dioxide partial pressures reach graphite sta
 
     Hydrogen solubility (`compute_h2_solubility_melt`) uses `:hirschmann2012` ($\log_{10} X_{\mathrm{H_2}} = 1.1008 + 0.5241\log_{10} p_{\mathrm{H_2,bar}}$) or `:gaillard2003` ($X_{\mathrm{H_2}} = 0.163\,p_{\mathrm{H_2,bar}}^{1.252}\;\text{ppmw}$).
     When `volatiles.carbon_active = true` (default `false`), `compute_carbon_solubility_melt` sums $X_\mathrm{C} = X_\mathrm{CO}(M_\mathrm{C}/M_\mathrm{CO}) + X_{\mathrm{CH_4}}(M_\mathrm{C}/M_{\mathrm{CH_4}}) + X_{\mathrm{CO_2}}(M_\mathrm{C}/M_{\mathrm{CO_2}})$ in ppmw from `co_law = :armstrong2015` ($(M_\mathrm{CO}/M_\mathrm{C})\cdot 10^{-0.738 + 0.876\log_{10} p_{\mathrm{CO,bar}} - 5.44\times 10^{-5} P_\mathrm{tot,bar}}$) or `:yoshioka2019_morb` ($10^4(M_\mathrm{CO}/M_\mathrm{C})\cdot 10^{-5.20 + 0.80\log_{10} p_{\mathrm{CO,bar}}}$), methane `:ardia2013` ($X_{\mathrm{CH_4}} = p_{\mathrm{CH_4,GPa}}\exp(4.93 - 1.93 P_\mathrm{tot,GPa})$), and carbonate `:dixon1995` ($x_{\mathrm{CO_2}} = 3.8\times 10^{-7} p_{\mathrm{CO_2,bar}}\exp[-23.0(p_{\mathrm{CO_2,bar}} - 1)/(83.15 T)]$, $X_{\mathrm{CO_2}} = 10^4\cdot 4400 x_{\mathrm{CO_2}}/(36.6 - 44 x_{\mathrm{CO_2}})$).
-    With `volatiles.graphite_saturation = true` (default), `compute_graphite_saturation_fugacity` caps $\log_{10} f_\mathrm{CO}^{\max} = 5785/T + 4.545 + 0.5\log_{10} f_{\mathrm{O}_2}$ and $\log_{10} f_{\mathrm{CO_2}}^{\max} = 20590/T - 0.043 + \log_{10} f_{\mathrm{O}_2}$.
+    At unit graphite activity, the equilibrium constant $K_g$ sets the carbon monoxide fugacity.
+    The [gas reactions](#Gas-reactions-at-equilibrium) give the constant $K_{\rm ox}$ for oxidation of carbon monoxide.
+    Write $u_i=f_i/(1\,\mathrm{bar})$ for the fugacity of species $i$ relative to the standard pressure.
+    The saturation limits are
+
+    $$u_{\mathrm{CO}}=K_g\sqrt{u_{\mathrm{O_2}}},\qquad u_{\mathrm{CO_2}}=K_g K_{\rm ox} u_{\mathrm{O_2}}.$$
+
+    Total pressure alone cannot establish saturation.
+    The partial pressures also depend on composition, temperature and oxygen fugacity.
 
 **Where this is checked.** `test/test_volatile_solubility.jl`, `test/test_volatile_solubility_hcns.jl`, and [Volatile Transport, Partitioning & Escape](../validation/volatile_transport.md#Zero-dimensional-solubility,-graphite-saturation,-and-crossover-escape).
 
@@ -130,9 +139,9 @@ Lowering oxygen fugacity to two log units below the Iron-Wüstite buffer raises 
 Sulfur dissolves predominantly as sulfide ($\mathrm{S^{2-}}$) in reduced melts, with capacity rising with temperature and melt iron-oxide content ([Gaillard et al., 2021](../reference/bibliography.md#Volatile-Degassing,-Solubility,-and-Retention); [Boulliung and Wood, 2022](../reference/bibliography.md#Volatile-Degassing,-Solubility,-and-Retention); [Boulliung and Wood, 2023](../reference/bibliography.md#Volatile-Degassing,-Solubility,-and-Retention)).
 Dissolved sulfur cannot grow without bound: once the melt reaches its Sulfur Content at Sulfide Saturation (SCSS), dissolved melt sulfur is capped at that sulfide-saturation ceiling ([O'Neill and Mavrogenes, 2002](../reference/bibliography.md#Volatile-Degassing,-Solubility,-and-Retention); [Smythe et al., 2017](../reference/bibliography.md#Volatile-Degassing,-Solubility,-and-Retention)).
 
-In the coexisting gas phase, homogeneous redox equilibria link ten C-H-N-O-S molecules ($\mathrm{H_2}$, $\mathrm{H_2O}$, $\mathrm{CO}$, $\mathrm{CO_2}$, $\mathrm{CH_4}$, $\mathrm{N_2}$, $\mathrm{NH_3}$, $\mathrm{H_2S}$, $\mathrm{S_2}$, and $\mathrm{SO_2}$) from temperature, total pressure, and oxygen fugacity ([Holloway, 1987](../reference/bibliography.md#Thermodynamics,-Redox-Buffers,-and-Gas-Speciation); [Frost, 1991](../reference/bibliography.md#Thermodynamics,-Redox-Buffers,-and-Gas-Speciation); [Robie and Hemingway, 1995](../reference/bibliography.md#Thermodynamics,-Redox-Buffers,-and-Gas-Speciation)).
+Six reactions relate the partial pressures of 10 gas species at a given temperature and oxygen fugacity.
 
-!!! details "Nitrogen, sulfur, SCSS, and 10-species gas equilibrium equations"
+!!! details "Nitrogen and sulfur solubility limits"
     The default `nitrogen_law = :dasgupta2022` of `[volatiles]` and `[magma_degassing]` sums $w_\mathrm{phys}^\mathrm{N} = p_{\mathrm{N_2,GPa}}\exp(4.67 + 7.11 x_{\mathrm{SiO_2}} - 13.06 x_{\mathrm{Al_2O_3}} - 120.67 x_{\mathrm{TiO_2}})$ and $w_\mathrm{chem}^\mathrm{N} = \sqrt{p_{\mathrm{N_2,GPa}}}\exp(5908\sqrt{P_\mathrm{tot,GPa}}/T - 1.6\Delta\mathrm{IW})$.
     Both terms are in ppm of nitrogen by weight in the melt, the pressures in GPa and $T$ in K; $x_{\mathrm{SiO_2}}$, $x_{\mathrm{Al_2O_3}}$ and $x_{\mathrm{TiO_2}}$ are the mole fractions of the oxides in the melt.
     Option `:libourel2003` evaluates $K_h f_{\mathrm{N_2}} + 10^4 C_\mathrm{nitride}\sqrt{f_{\mathrm{N_2}}}\,10^{-0.75\Delta\mathrm{IW}}$ (`volatiles.nitrogen_henry_coeff = 0.0603 ppm/bar` and `nitrogen_nitride_capacity = 6.65e-7 wt%/bar^0.5`), while metamorphic organic-N release (`compute_organic_nitrogen_yield`) follows $[1 + \exp(-(T - 550)/50)]^{-1}$.
@@ -145,7 +154,46 @@ In the coexisting gas phase, homogeneous redox equilibria link ten C-H-N-O-S mol
     The settings `include_sulfate`, `sulfide_melt`, `scss_active` and `scss_law` of `[volatiles]` have no effect on a simulation.
     Magma ocean degassing is the only step of a simulation that uses a sulfur solubility law, and it uses the law for basalt without sulfate and without the SCSS limit.
     With `scss_active = true` (default), `scss_law = :smythe2017`, a short form of that model with only the $\mathrm{FeO}$ content of the melt, caps sulfur at $\ln\mathrm{SCSS} = 7.50 - 4500/T + 0.90\ln\max(0.1, x_\mathrm{FeO}) - 2.5\times 10^{-4} P_\mathrm{tot,bar}/T$ (`:oneill2002` omits the pressure term).
-    Gas speciation (`solve_chnos_speciation`) uses $\log_{10} K_{\mathrm{H_2O}} = 12760.0/T - 2.84$, $\log_{10} K_{\mathrm{CO_2}} = 14800/T - 4.58$, $\log_{10} K_{\mathrm{SO_2}} = 18800/T - 3.80$, $\log_{10} K_{\mathrm{CH_4}} = 11500/T - 12.0$, $\log_{10} K_{\mathrm{NH_3}} = 2800/T - 5.80$, and $\log_{10} K_{\mathrm{H_2S}} = 4800/T - 2.50$.
+
+### Gas reactions at equilibrium
+
+The gas model treats the mixture as an ideal gas.
+Each activity is its partial pressure divided by the standard pressure of 1 bar.
+The equilibrium constants come from the NIST-JANAF Thermochemical Tables ([NIST, 1998](../reference/bibliography.md#Thermodynamics,-Redox-Buffers,-and-Gas-Speciation)).
+
+The fit uses temperature $T$ in kelvin and the dimensionless ratio $x=T/(1000\,\mathrm{K})$.
+For each reaction as written, the dimensionless equilibrium constant $K$ satisfies
+
+$$\log_{10} K = a/T + b + c\ln x + d x .$$
+
+!!! details "Reactions and coefficients"
+    The first 6 rows describe gas reactions.
+    The coefficients $b$, $c$ and $d$ are dimensionless.
+    The last row gives $K_g$ for carbon monoxide in equilibrium with graphite.
+    The second row gives $K_{\rm ox}$.
+
+    | Reaction | $a$ (K) | $b$ | $c$ | $d$ |
+    |:---|---:|---:|---:|---:|
+    | Water, $\mathrm{H_2}+\tfrac12\mathrm{O_2}\rightleftharpoons\mathrm{H_2O}$ | 12563.6175 | -2.5000042 | -0.3504190 | 0 |
+    | Carbon dioxide, $\mathrm{CO}+\tfrac12\mathrm{O_2}\rightleftharpoons\mathrm{CO_2}$ | 14879.3828 | -4.6558772 | 0.1376443 | 0 |
+    | Sulfur dioxide, $\tfrac12\mathrm{S_2}+\mathrm{O_2}\rightleftharpoons\mathrm{SO_2}$ | 18900.4354 | -3.8150712 | 0.0040938 | 0 |
+    | Methane, $\mathrm{CO}+3\mathrm{H_2}\rightleftharpoons\mathrm{CH_4}+\mathrm{H_2O}$ | 10127.6265 | -12.4391601 | -2.5803310 | 0.9044351 |
+    | Ammonia, $\tfrac12\mathrm{N_2}+\tfrac32\mathrm{H_2}\rightleftharpoons\mathrm{NH_3}$ | 2411.1774 | -5.6311912 | -0.3820360 | 0 |
+    | Hydrogen sulfide, $\mathrm{H_2}+\tfrac12\mathrm{S_2}\rightleftharpoons\mathrm{H_2S}$ | 4424.0347 | -2.2753772 | -0.2339011 | 0 |
+    | Graphite, $\mathrm{C}+\tfrac12\mathrm{O_2}\rightleftharpoons\mathrm{CO}$ | 5635.6979 | 4.8187768 | -0.2373467 | 0 |
+
+    The fits use the logarithms of the formation constants of water (H-064), methane (C-067), carbon monoxide (C-093) and carbon dioxide (C-095).
+    Sulfur dioxide (O-034) and hydrogen sulfide (H-080) each require subtraction of half the logarithmic formation constant of molecular sulfur (S-012).
+    Table H-083 gives the formation constant of ammonia.
+
+The fits use tabulated values at intervals of 100 K from 300 to 2400 K.
+The methane fit excludes the 4 test temperatures of 700, 1000, 1400 and 2000 K.
+The other fits use all 22 temperatures.
+The tests compare the reaction quotients with the tables to within 0.05 in $\log_{10} K$.
+Outside 300 to 2400 K, the gas and graphite fits use the constant at the nearest endpoint.
+This keeps the constants finite for cold gas, but the values can differ greatly from equilibrium at the actual temperature.
+For example, at 200 K the value of $\log_{10} K$ for sulfur dioxide is about 31 units below the tabulated reaction value.
+The error bound applies only to the tested temperatures.
 
 **Where this is checked.** `test/test_volatile_solubility_hcns.jl` and [Volatile Transport, Partitioning & Escape](../validation/volatile_transport.md#Zero-dimensional-solubility,-graphite-saturation,-and-crossover-escape).
 

@@ -63,7 +63,7 @@ graphite-CO-CO2 (:CCO) buffer via exact fugacity inversion. `:IW` is the law `sa
 - `ArgumentError`: If buffer symbol is not recognized
 
 # References
-- French, B. M. (1966), Science, 153, 733-740. DOI: 10.1126/science.153.3737.733
+- NIST-JANAF Thermochemical Tables, C-093 and C-095 (graphite buffer).
 - Frost, B. R. (1991), Rev. Mineral., 25, 1-9. DOI: 10.1515/9781501508684-004
 """
 function log10_fo2_of_buffer(buffer::Symbol, T_K::Real, P_Pa::Real)::Float64

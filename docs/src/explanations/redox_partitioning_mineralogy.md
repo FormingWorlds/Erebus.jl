@@ -81,12 +81,15 @@ At 1 bar and above 1625 K, graphite lies more than 6 log units below the buffer,
 
 ### Graphite-Gas Equilibrium and Buffer Translation
 
-In carbon-rich rocks lacking free metallic iron, solid graphite coexisting with a pure $\mathrm{CO}$ and $\mathrm{CO_2}$ gas phase sets an upper ceiling on oxygen fugacity known as the graphite-gas (`:CCO`) buffer ([French, 1966](../reference/bibliography.md#Thermodynamics,-Redox-Buffers,-and-Gas-Speciation); [Holloway et al., 1992](../reference/bibliography.md#Thermodynamics,-Redox-Buffers,-and-Gas-Speciation)).
-Because total gas pressure equals the sum of $\mathrm{CO}$ and $\mathrm{CO_2}$ partial pressures, solving the two carbon-oxidation equilibria simultaneously yields a closed quadratic formula for oxygen fugacity at any temperature above 100 K and positive pressure.
+Graphite in equilibrium with carbon monoxide and carbon dioxide defines the carbon buffer (`:CCO`).
+At fixed temperature, the sum of the 2 partial pressures determines the oxygen fugacity.
 Utility translators convert logarithmic redox offsets directly between any pair of solid-oxide or graphite-gas reference frames to machine precision.
 
 !!! details "Cancellation-free `:CCO` root and buffer conversion helpers"
-    In `log10_fo2_of_buffer(:CCO, T, P)` ($T \ge 100\;\text{K}$, $P > 0$), $\log_{10} K_\mathrm{CO} = 5785.0/T + 4.545$ and $\log_{10} K_{\mathrm{CO_2}} = 20590.0/T - 0.043$ combine with $P_\mathrm{bar} = f_\mathrm{CO} + f_{\mathrm{CO_2}}$ and $x = \sqrt{f_{\mathrm{O}_2}}$ into $K_{\mathrm{CO_2}} x^2 + K_\mathrm{CO} x - P_\mathrm{bar} = 0$.
+    The [gas equilibria](degassing_and_venting.md#Gas-reactions-at-equilibrium) supply the formation constants $K_\mathrm{CO}=K_g$ and $K_{\mathrm{CO_2}}=K_g K_{\rm ox}$.
+    The function `log10_fo2_of_buffer` requires $T\ge100\,\mathrm{K}$ and positive pressure for `:CCO`.
+    Let $P_\mathrm{bar}$ be the pressure in bar and $x$ the square root of the oxygen fugacity relative to 1 bar.
+    The pressure sum gives $K_{\mathrm{CO_2}} x^2 + K_\mathrm{CO} x - P_\mathrm{bar} = 0$.
     The solver evaluates the cancellation-free positive root $x = 2 P_\mathrm{bar}/(K_\mathrm{CO} + \sqrt{K_\mathrm{CO}^2 + 4 K_{\mathrm{CO_2}} P_\mathrm{bar}})$ and $\log_{10} f_{\mathrm{O}_2} = 2\log_{10} x$.
     Helpers `delta_buffer_to_log10_fo2`, `log10_fo2_to_delta_buffer`, and `convert_redox_buffer` close round-trip frame cycles ($\mathrm{IW \to QFM \to NNO \to IW}$) to $< 10^{-12}$.
 

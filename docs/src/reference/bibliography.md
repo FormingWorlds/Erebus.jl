@@ -657,6 +657,9 @@ The mathematical foundations, constitutive formulations, and numerical technique
 
 ## Thermodynamics, Redox Buffers, and Gas Speciation
 
+- **National Institute of Standards and Technology (NIST, 1998)**. [NIST-JANAF Thermochemical Tables](https://janaf.nist.gov/). NIST Standard Reference Database 13.
+  [https://doi.org/10.18434/T42S31](https://doi.org/10.18434/T42S31)
+
 - **French, B. M. (1966)**. Some geological implications of equilibrium between graphite and a C-H-O gas at high temperatures and pressures. *Reviews of Geophysics*, 4(2), 223-253.
   [https://doi.org/10.1029/RG004i002p00223](https://doi.org/10.1029/RG004i002p00223)
   *Equilibrium thermodynamics of graphite saturation and C-H-O fluid speciation in geological systems.*

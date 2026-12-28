@@ -18,7 +18,7 @@ When molten metal coexists with silicate melt, siderophile (iron-loving) C, N, a
 Nernst weight-fraction coefficients $D_i = C_{i,\text{metal}} / C_{i,\text{melt}}$ govern that equilibrium ratio.
 Hydrogen is lithophile (silicate-loving) at low planetesimal pressures, so most hydrogen stays in molten silicate or outgasses ([Clesi et al., 2018](../reference/bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry); [Tagawa et al., 2021](../reference/bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry)).
 Mantle oxygen fugacity relative to the iron-wüstite buffer ($\Delta\text{IW}$, in log$_{10}$ units) sets gas speciation between $\text{H}_2 + \text{CO}$ and $\text{H}_2\text{O} + \text{CO}_2$ ([Hirschmann et al., 2012](../reference/bibliography.md#Volatile-Degassing,-Solubility,-and-Retention); [Armstrong et al., 2015](../reference/bibliography.md#Volatile-Degassing,-Solubility,-and-Retention)).
-Under reduced conditions or high carbon pressures, $\text{CO}$ disproportionates at the carbon-carbon monoxide-carbon dioxide (CCO) buffer and precipitates solid graphite ([French, 1966](../reference/bibliography.md#Thermodynamics,-Redox-Buffers,-and-Gas-Speciation)).
+At the carbon, carbon monoxide and carbon dioxide (CCO) buffer, solid graphite can coexist with both gases ([NIST, 1998](../reference/bibliography.md#Thermodynamics,-Redox-Buffers,-and-Gas-Speciation)).
 Later-formed chondritic bodies stay below silicate melting, dehydrate serpentine near `773` K, diffuse pore pressure radially, and drain outer-shell pore water through the surface ([Lichtenberg et al., 2019](../reference/bibliography.md#Primary-References)).
 On small bodies ($R_p \lesssim 150$ km), hydrodynamic $\text{H}_2$ outflow drags heavier molecules to space above the crossover flux threshold ([Zahnle and Kasting, 1986](../reference/bibliography.md#Coupled-Atmospheres,-Gas-Envelopes,-and-Radiative-Equilibrium); [Young et al., 2019](../reference/bibliography.md#Volatile-Degassing,-Solubility,-and-Retention)).
 
@@ -53,7 +53,7 @@ Each case gives, in order: why the check exists, what it tests, how we know the 
     - It integrates from $t_{\text{form}} = 0.35$ Myr for `0.55` Myr, with steps of at most `10000` yr and a temperature change of at most `20` K per step (`time.DTmax`, the default), at ambient and exobase temperature `250` K.
     - Rock markers start with `Xfe_bulk = 0.20`, silicate density `3300` kg/m$^3$, liquid metal `5450` kg/m$^3$, solid metal `5700` kg/m$^3$, and $^{26}\text{Al}/^{27}\text{Al} = 5.85 \times 10^{-5}$.
     - Initial silicate volatiles hold `0.50` wt% $\text{H}_2\text{O}$, `1500` ppmw C, `80` ppmw N, and `2000` ppmw S at $\Delta\text{IW} = -2.0$ (`porosity.model = :none`).
-    - Solubility uses Burnham-Dixon water (`water_solubility_coeff = 0.40`), Libourel nitrogen, Boulliung-Wood sulfide, CCO graphite saturation ([French, 1966](../reference/bibliography.md#Thermodynamics,-Redox-Buffers,-and-Gas-Speciation)), and active crossover escape.
+    - The case includes water, nitrogen and sulfide solubility, graphite saturation and crossover escape.
     - Hydrous chondritic runs ($R_p = 50$ km, `XW_init = 0.85`, porosity `0.03`, minimum porosity `0.015`, rock permeability $2 \times 10^{-12}$ m$^2$, vent permeability $2 \times 10^{-11}$ m$^2$) evolve over `1.05` Myr.
 
 ---
@@ -72,7 +72,13 @@ Three zero-dimensional checks in `evaluate_zero_d_benchmarks` verify the chemica
 
 **How we know the right answer.**
 Coupled fixed-point mass balance $C_{i,\text{melt}} = M_{i,\text{tot}} / (m_{\text{sil}} F_m + D_i m_{\text{met}})$ under dynamic alloy graphite and nitrogen solubility caps ([Tsuno et al., 2018](../reference/bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry); [Speelmanns et al., 2018](../reference/bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry)) fixes the batch alloy and melt concentrations ([Li et al., 2016](../reference/bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry); [Grewal et al., 2019a](../reference/bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry); [Shi et al., 2022](../reference/bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry); [Tagawa et al., 2021](../reference/bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry); [Boujibar et al., 2014](../reference/bibliography.md#Metal-Silicate-Volatile-Partitioning-and-Geochemistry)).
-Closed-form equilibrium formulas verify Sieverts $\sqrt{P_{\text{H}_2\text{O}}}$ water scaling and CCO saturation pressure $P_{\text{CO}_2,\text{CCO}} = 10^{20590/T - 0.043 + \log_{10} f_{\text{O}_2}}\text{ bar}$, while `solve_mo_degassing_1d` checks full 10-species transcription parity ([Dixon et al., 1995](../reference/bibliography.md#Volatile-Degassing,-Solubility,-and-Retention); [Hirschmann et al., 2012](../reference/bibliography.md#Volatile-Degassing,-Solubility,-and-Retention); [Ardia et al., 2013](../reference/bibliography.md#Volatile-Degassing,-Solubility,-and-Retention); [Armstrong et al., 2015](../reference/bibliography.md#Volatile-Degassing,-Solubility,-and-Retention); [Libourel et al., 2003](../reference/bibliography.md#Volatile-Degassing,-Solubility,-and-Retention); [Boulliung and Wood, 2023](../reference/bibliography.md#Volatile-Degassing,-Solubility,-and-Retention); [French, 1966](../reference/bibliography.md#Thermodynamics,-Redox-Buffers,-and-Gas-Speciation)).
+The water test checks the square root dependence on water pressure.
+The graphite test adds the logarithmic formation and oxidation constants ([NIST, 1998](../reference/bibliography.md#Thermodynamics,-Redox-Buffers,-and-Gas-Speciation)).
+It uses this sum and the oxygen fugacity to predict the carbon dioxide pressure.
+The relative tolerance is `1.0e-6`.
+The one-dimensional solver evaluates the 6 gas reactions separately but shares the graphite saturation function.
+Agreement between the solvers alone cannot test that function.
+The [gas tests](../explanations/degassing_and_venting.md#Gas-reactions-at-equilibrium) compare reaction quotients with tabulated values.
 At $8.0 \times 10^{19}$ kg total embryo carbon, `55.0`% precipitates as solid graphite in `Erebus.solve_magma_ocean_volatile_partitioning`.
 Closed-form exponential decay $M_0 \exp(-k_{\text{Jeans}} \Delta t)$ ($R_p = 650$ km) verifies pure Jeans effusion, while $\Phi_1^\star = b_{12} g (m_2 - m_1) X_1 m_1 / (k_B T_{\text{exo}})$ sets $\text{CO}_2$ drag onset ([Zahnle and Kasting, 1986](../reference/bibliography.md#Coupled-Atmospheres,-Gas-Envelopes,-and-Radiative-Equilibrium)).
 
@@ -357,7 +363,7 @@ That a simulation passes `volatiles.graphite_saturation` and the laws `water_law
 - Volatile runs therefore use `porosity.model = :none`, while dry sintering is validated separately in [Porous Shell](porous_shell.md).
 - Dynamic mantle oxygen-fugacity evolution (`redox.active = false`) is off here so 1-D and 2-D runs share a fixed $\Delta\text{IW}$ buffer, and `dO_buffer` acts as an unbounded rock oxygen reservoir (`Fe/FeO`) rather than tracking finite `FeO` depletion.
 - Multi-band radiative transfer (`atmosphere.mode = :isothermal`) and stellar XUV blow-off (`escape.xuv_driven = false`) are off to isolate solubility and crossover escape.
-- Kinetic magma bubble rise (`magma_degassing.mode = :equilibrium`) is omitted in favour of instantaneous melt-atmosphere equilibrium in the molten outer shell, with the CCO limit of graphite (`graphite_saturation = true`; [French, 1966](../reference/bibliography.md#Thermodynamics,-Redox-Buffers,-and-Gas-Speciation)).
+- The equilibrium model assumes immediate exchange between melt and gas in the molten outer shell.
 - Sub-solidus Darcy venting (`venting.mode = :darcy_sink`) takes at most the liquid pore water of a surface cell above the smallest porosity in 1 step, so the grid and the time step limit how fast the interior can lose its water.
 
 ---

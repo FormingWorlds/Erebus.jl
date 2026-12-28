@@ -39,7 +39,7 @@ If no coupled 1-D atmosphere is active while atmospheric escape is enabled, the 
 When full equilibrium coupling between a magma ocean and an overlying 1-D atmosphere is enabled, the melt and gas reservoirs solve for simultaneous H, C, N, and S mass balance at the mean magma temperature and local oxygen fugacity (the effective partial pressure of $\mathrm{O_2}$ measuring melt oxidation state; [Redox, Partitioning & Mineralogy](redox_partitioning_mineralogy.md)).
 Four primary gas partial pressures ($\mathrm{H_2O}$, $\mathrm{CO_2}$, $\mathrm{N_2}$, and $\mathrm{SO_2}$) determine six reduced and intermediate companion gases ($\mathrm{H_2}$, $\mathrm{CO}$, $\mathrm{CH_4}$, $\mathrm{NH_3}$, $\mathrm{H_2S}$, and $\mathrm{S_2}$), setting total surface pressure by Dalton's law and dissolved melt volatile masses by their solubility laws.
 
-Whenever carbon partial pressures reach the graphite saturation ceiling ([French, 1966](../reference/bibliography.md#Thermodynamics,-Redox-Buffers,-and-Gas-Speciation); [Holloway et al., 1992](../reference/bibliography.md#Thermodynamics,-Redox-Buffers,-and-Gas-Speciation)), surplus carbon precipitates onto molten markers as solid graphite.
+At graphite saturation, additional carbon can enter solid graphite without increasing the partial pressures of the carbon oxides.
 Because dissolved volatile concentrations write back onto markers after convergence, the coupled solver captures both magma outgassing during decompression and atmospheric ingassing when nebular or outgassed surface pressures rise.
 
 !!! details "Four-carrier Newton-Armijo solver and Picard fallback"
@@ -64,7 +64,8 @@ During coupled time-stepping runs, any surplus gas oxygen left behind after pref
     In `src/atmosphere.jl` (`atmosphere.active = false` by default), `AtmosphereState` stores `ElementInventory`, `SpeciesInventory`, `escaped`, and `m_graphite` (excluded from $P_\mathrm{surf}$).
     Surface venting feeds `AtmosphereState` stoichiometrically (`volatiles.speciation_active = false`, mapping $\mathrm{H_2O, C, N, S}$ to $\mathrm{H_2O, CO_2, N_2, H_2S}$) or via `speciate_vented_volatiles`.
 
-    Closed-system speciation (`speciate_closed_system`, 120-step bisection on $\log_{10} f_{\mathrm{O}_2}$, elemental closure `rtol = max(1e-6, 10*tol)`) uses graphite ceiling $\log_{10} K_{\mathrm{CO_2}} = 20586/T - 0.039$; `:CCO` ($20590/T - 0.043$) minus closed-system is $4/T - 0.004\;\text{dex}$ ($0\;\text{dex}$ at 1000 K, $-1.33\times 10^{-3}\;\text{dex}$ at 1500 K).
+    The closed system uses the same [gas equilibria](degassing_and_venting.md#Gas-reactions-at-equilibrium) as the graphite buffer.
+    At fixed temperature and pressure, the ratio of carbon dioxide to carbon monoxide is continuous as the last graphite disappears.
     In `equilibrate_atmospheric_speciation!`, `handle_excess_O = true` adds oxygen exceeding full $\mathrm{H_2O/CO_2/SO_2}$ oxidation to `AtmosphereState.dO_buffer` (positive for net gas-to-rock oxygen transfer, booked on `AtmosphereState` without altering rock marker iron arrays), whereas standalone `handle_excess_O = false` throws `ConvergenceError`.
 
 **Where this is checked.** `test/test_atmosphere.jl`, `test/test_volatile_solubility_hcns.jl`, and [Volatile Transport, Partitioning & Escape](../validation/volatile_transport.md).
