@@ -239,3 +239,19 @@ end
         @test molten <= hand.share * (1.0 + 1.0e-12)
     end
 end
+
+@testset "F3b: pure FeS melts at its own melting point" begin
+    w_FeS = MIX_S / (MIX_FE + MIX_S)
+    # 1463 K: melting point of FeS (NIST-JANAF table Fe-025)
+    @test iszero(iron_sulfide_melt(1455.0, w_FeS).F)
+    @test iszero(iron_sulfide_melt(1463.0, w_FeS).F)
+    @test isapprox(iron_sulfide_melt(1488.0, w_FeS).F, 0.5; rtol=1.0e-9)
+    @test isapprox(iron_sulfide_melt(1513.0, w_FeS).F, 1.0; rtol=1.0e-12)
+    # The eutectic temperature holds only when iron is there too
+    @test iron_sulfide_melt(1455.0, w_FeS - 0.01).F > 0.9
+    # Pure iron melts at 1808.9 K, the liquidus without sulfur
+    @test iszero(iron_sulfide_melt(1808.0, 0.0).F)
+    @test isapprox(iron_sulfide_melt(1859.0, 0.0).F, 1.0; rtol=1.0e-12)
+    @test isapprox(iron_sulfide_liquidus(0.0), 1808.9; rtol=1.0e-12)
+    @test isapprox(iron_sulfide_liquidus(w_FeS), 1463.0; rtol=1.0e-12)
+end
