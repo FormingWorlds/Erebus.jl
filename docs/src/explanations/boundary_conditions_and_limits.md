@@ -44,7 +44,7 @@ Erebus therefore stops such a run before its first step, and also before the fir
 The error message names the three switches.
 A benchmark can ask for the closed box with `thermodynamics.surface_temperature = "insulated"`.
 This value together with one of the three switches is an error, because the box is then not closed.
-A checkpoint of a closed run without this value continues only when the restart sets the value and also uses `--force-restart-config`.
+A checkpoint of a closed run without this value continues as a closed box only when the restart sets the value and also uses `--force-restart-config`.
 With all three switches off the value does not change the equations, so the run continues with the same physics.
 
 **Known limit.** The insulated box has no heat loss at its surface, but 3 other processes can still change its heat.
