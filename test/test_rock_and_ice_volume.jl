@@ -498,6 +498,18 @@ end
     capacity = (1.0 - phi) * RIV.C_SOLID + phi * RIV.C_WATER
     cooling = 1.0e-3 * RIV.ICE_HEAT / capacity * ice_part / all_parts
     @test isapprox(300.0 - core.tkm[m], cooling; rtol=1.0e-9)
+
+    # Only the west stream carries ice. The two vents transmit different volumes.
+    west_in, east_in = zero(inflow), zero(inflow)
+    west_in[i, j] = inflow[i, j]
+    east_in[i, j + 1] = inflow[i, j + 1]
+    for part in (0.25, 1.0)
+        core.tkm[m] = 300.0
+        split = (; water..., through=east_in, vented_node_m=part .* water.vented_flow_m)
+        Erebus._melt_vented_ice!(state, split, west_in, coords, cfg, ice; T_disk=170.0)
+        expected = 1.0e-3 * RIV.ICE_HEAT / capacity * (1.0 - part)
+        @test isapprox(300.0 - core.tkm[m], expected; atol=1.0e-10)
+    end
 end
 
 @testset "The inflow of a cell is the inward part of its Darcy flow" begin
