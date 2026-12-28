@@ -91,9 +91,14 @@ Only where the new porosity would leave the range from `poroelasticity.phimin` t
 The solved Darcy fluxes carry the volume $(\nabla\cdot\mathbf{q}_D) V \Delta t$ out of a grid cell in a time step.
 Here $V$ is the cell volume in $\text{m}^3$ and $\Delta t$ the time step in s.
 The vents take the volume $S_\mathrm{vent} V \Delta t$ from it, with the [vent rate](degassing_and_venting.md#Boundary-Pressure-Drainage,-Ice-Sealing,-and-Cold-Trap-Back-Pressure) $S_\mathrm{vent}$ in $\text{s}^{-1}$.
-The markers around the pressure node of the cell share the loss by the flow in proportion to their pore volume, and the loss by the vents in proportion to the volume that a vent can take from each of them.
-This volume is the liquid pore water, down to the smallest porosity `poroelasticity.phimin`.
-Ice stays in the rock when a vent takes water ([Ice Stays in the Rock](degassing_and_venting.md#Ice-Stays-in-the-Rock)).
+The markers around the pressure node of the cell share this loss.
+In a run without vents, each marker gives water in proportion to its pore volume.
+In a run with vents, the rule depends on the ice around the node.
+If all pore water there is liquid, each marker gives water in proportion to its drainable volume.
+This volume is the liquid pore water above the smallest porosity `poroelasticity.phimin`.
+If a marker there holds ice, the loss by the flow follows the pore volume.
+Only the loss by the vents then follows the drainable volume.
+[Ice Stays in the Rock](degassing_and_venting.md#Ice-Stays-in-the-Rock) gives the rule for a gain of water and for a loss that exceeds the drainable volume.
 A marker that loses the share $f_m$ of its pore water keeps its rock.
 The share is a number without a unit, and it is negative for a marker that gains water.
 The new porosity is
