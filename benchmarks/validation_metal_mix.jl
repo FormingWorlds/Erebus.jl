@@ -307,7 +307,7 @@ end
 Move melt [m^3] one face inward and the same volume of silicate outward.
 Sweep from the centre so every donor still has its initial liquid composition.
 The sensible heat transfer [J] uses donor temperatures [K] for both streams.
-Each half cell contributes force times distance times volume [J] to dissipation.
+Each shell dissipates the work [J] of its local buoyancy over half a shell width.
 Return the lowest liquid component volume fraction in this subcycle.
 """
 function _exchange!(a, grid, flux, thermal)
@@ -326,9 +326,9 @@ function _exchange!(a, grid, flux, thermal)
                 in_heat =
                     (in_fe + in_fes) *
                     (CF.RHOCP_METAL_REF * a.star[j] - PSV.RHOCP_SOL * a.star[i])
-                work = 0.5 * (in_fe + in_fes) * grid.dr * a.force[j]
-                a.heat[i] += work
-                a.heat[j] += work
+                half_path = 0.5 * (in_fe + in_fes) * grid.dr
+                a.heat[i] += half_path * a.force[i]
+                a.heat[j] += half_path * a.force[j]
             end
         end
         v = grid.V[i]
@@ -504,6 +504,33 @@ function _conductance(grid, k, face_mode)
 end
 
 """
+Solve the implicit heat equation for shell temperatures [K] over dt [s].
+T gives the initial temperatures [K], capacity the shell heat capacities [J/K],
+power the sources [W] and cond the face conductances [W/K].
+
+One step of iterative refinement uses the net power at each shell. Temperature
+differences across faces keep the residual accurate when conduction dominates
+heat storage. The central flux is zero and the surface is at PSV.T_SPACE.
+"""
+function _solve_heat(T, capacity, power, cond, dt)
+    diag = [capacity[i] / dt + cond[i] + cond[i + 1] for i in eachindex(T)]
+    off = -cond[2:(end - 1)]
+    rhs = capacity ./ dt .* T .+ power
+    rhs[end] += cond[end] * PSV.T_SPACE
+    next = PSV._thomas(off, diag, off, rhs)
+
+    # Each outward flux leaves one shell and enters its neighbour.
+    inward = 0.0
+    for i in eachindex(T)
+        outer = i < length(T) ? next[i + 1] : PSV.T_SPACE
+        outward = cond[i + 1] * (next[i] - outer)
+        rhs[i] = power[i] + (inward - outward) - capacity[i] * (next[i] - T[i]) / dt
+        inward = outward
+    end
+    return next .+ PSV._thomas(off, diag, off, rhs)
+end
+
+"""
 Advance T [K] over dt [s] by implicit conduction with coefficients at step start.
 The thermal state contains porosity, dry component fractions and melt properties.
 The transport state supplies exchange temperatures [K] and dissipation [J].
@@ -533,11 +560,7 @@ function _thermal_step(grid, state, a, dt, q_sil, soft, face_mode)
         power[i] = solid * (al + exchange) * V[i] + a.heat[i] / dt
     end
     cond = _conductance(grid, k, face_mode)
-    diag = [capacity[i] / dt + cond[i] + cond[i + 1] for i in eachindex(T)]
-    off = -cond[2:(end - 1)]
-    rhs = capacity ./ dt .* T .+ power
-    rhs[end] += cond[end] * PSV.T_SPACE
-    next = PSV._thomas(off, diag, off, rhs)
+    next = _solve_heat(T, capacity, power, cond, dt)
     source = dt * (sum(power) - cond[end] * (next[end] - PSV.T_SPACE))
     stored, enthalpy = 0.0, 0.0
     for i in eachindex(T)

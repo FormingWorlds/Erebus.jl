@@ -4082,6 +4082,7 @@ using Logging
             out_int = mktempdir()
             try
                 cf_sens_only = CoreFormationConfig(;
+                    Xfe_bulk=0.20,
                     percolation_active=true,
                     settling_active=false,
                     phi_crit_perc=0.05,
@@ -4211,6 +4212,7 @@ using Logging
 
                 # With segregation_heating=true, total deposited Q_seg_grid adds dissipation on top of sensible exchange
                 cf_diss_on = CoreFormationConfig(;
+                    Xfe_bulk=0.20,
                     percolation_active=true,
                     settling_active=false,
                     phi_crit_perc=0.05,

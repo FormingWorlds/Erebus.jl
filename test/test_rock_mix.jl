@@ -259,8 +259,13 @@ end
     @test isapprox(iron_sulfide_liquidus(w_FeS), 1463.0; rtol=1.0e-12)
 end
 
-@testset "The melt takes the sulfur of the melt along, $(mix.iron) + $(mix.sulfide) wt%" for mix in
-                                                                                             ROCK_MIXES[2:3]
+@testset "The melt takes the sulfur of the melt along, $(mix.iron) + $(mix.sulfide) wt%" for (
+    mix, ratio
+) in (
+    (ROCK_MIXES[2], 0.833),
+    (ROCK_MIXES[3], 0.567),
+    ((; iron=1.0, sulfide=16.0, FeO=13.0), 1.002),
+)
     T = 1330.0
     s = RMV.body_state(mix_body_config(mix; flow=true, phi0=0.05, T0=T))
     metal = s.state.markers.groups.metal
@@ -276,12 +281,103 @@ end
     sulfide_in_metal(w_S) = mix_metal_parts((; Xfe_S_m=[w_S * 1.0e6]), [1.0]).sulfide[1]
     gained = flow.after.sulfide .- flow.before.sulfide
     @test isapprox(gained, sulfide_in_metal(melt_S) .* moved; rtol=1.0e-9)
-    # With the sulfur of the whole metal the flow would take much less FeS along
-    @test sulfide_in_metal(rock_S) < 0.9 * sulfide_in_metal(melt_S)
+    # The sulfur of the whole metal would bring another volume of FeS: less from rock with iron
+    # beside its melt, more from rock with solid FeS
+    @test isapprox(sulfide_in_metal(rock_S) / sulfide_in_metal(melt_S), ratio; atol=1.0e-3)
     # The weight of the melt drives the flow, so its density holds the sulfur of the melt
     centre = CartesianIndex((s.coords.Ny + 1) ÷ 2, (s.coords.Nx + 1) ÷ 2)
     rho_melt = compute_liquid_metal_density(melt_S; T, law=:sanloup2000)
     @test isapprox(ws.drho_cell[centre], rho_melt - MIX_RHO_SIL; rtol=1.0e-9)
+end
+
+@testset "Metal of iron and FeS cannot flow without its trace elements" begin
+    s = RMV.body_state(mix_body_config(ROCK_MIXES[3]; flow=true, phi0=0.05, T0=1350.0))
+    core, metal, geo = s.state.markers.core, s.state.markers.groups.metal, s.cfg.geometry
+    share = copy(metal.Xfe_bulk)
+    flow(; kwargs...) = Erebus.apply_metal_segregation!(
+        core.xm,
+        core.ym,
+        core.tm,
+        core.tkm,
+        core.phim,
+        metal.Xfe_bulk,
+        metal.Xfem,
+        length(core.tm),
+        1.0e10,
+        s.cfg.coreformation;
+        coords=s.coords,
+        geo.xcenter,
+        geo.ycenter,
+        geo.rplanet,
+        rho_silicate=MIX_RHO_SIL,
+        rock_mix_active=true,
+        kwargs...,
+    )
+    (; Xfe_H_m, Xfe_C_m, Xfe_N_m, Xfe_S_m) = metal
+    @test_throws "needs H, C, N and S" flow(; Xfe_H_m, Xfe_C_m, Xfe_N_m)
+    @test_throws "needs H, C, N and S" flow(; Xfe_C_m, Xfe_N_m, Xfe_S_m)
+    @test isequal(metal.Xfe_bulk, share)
+end
+
+@testset "Shorter time steps give the same temperature and sulfur" begin
+    # Decay heat of 26Al warms the rock by about 90 K while the metal flows
+    base = mix_body_config(ROCK_MIXES[3]; flow=true, phi0=0.05, T0=1305.0)
+    years = 4.0e4
+    function run_with(steps)
+        cfg = RMV.with_fields(
+            base;
+            thermodynamics=RMV.with_fields(base.thermodynamics; hr_al=true),
+            time=RMV.with_fields(
+                base.time; dt_initial=years / steps, dt_longest=years / steps
+            ),
+        )
+        s = RMV.body_state(cfg)
+        rock = findall(<(3), s.state.markers.core.tm)
+        values() = (;
+            T=s.state.markers.core.tkm[rock],
+            S=s.state.markers.groups.metal.Xfe_S_m[rock] .* 1.0e-4,
+        )
+        start = values()
+        foreach(_ -> RMV.body_step!(s, years / steps * RMV.YEAR_S), 1:steps)
+        return (; start, last=values())
+    end
+    long, middle, short = run_with.((10, 20, 40))
+    difference(name, a, b) = maximum(abs, getfield(a, name) .- getfield(b, name))
+    # The heat [K] and the flow [% of sulfur in the metal] of the run, and the error of its step
+    for (name, change, error) in ((:T, 60.0, 0.03), (:S, 8.0, 0.005))
+        whole = difference(name, short.last, short.start)
+        halved = difference(name, long.last, middle.last)
+        @test change < whole < 2.0 * change
+        @test 0.0 < halved < error * whole
+        @test difference(name, middle.last, short.last) < 0.85 * halved
+    end
+end
+
+@testset "The surface radiates through rock with the metal of the mix" begin
+    # Rock with the same volume of metal conducts the same heat to the surface
+    share = mix_solid_by_hand(ROCK_MIXES[3]).share
+    function surface(; kwargs...)
+        base = mix_body_config(ROCK_MIXES[3]; kwargs...)
+        thermo = RMV.with_fields(
+            base.thermodynamics; surface_radiation=true, surface_temperature=:sticky_air
+        )
+        cfg = RMV.with_fields(base; thermodynamics=thermo)
+        s = RMV.body_state(cfg)
+        grids = s.state.grids
+        fill!(grids.KX, 1.0)
+        fill!(grids.KY, 1.0)
+        fill!(grids.tk1, 300.0)
+        Erebus.apply_surface_radiation!(s.state, s.coords, cfg)
+        return vcat(vec(grids.KX), vec(grids.KY))
+    end
+    by_volume(x) = surface(;
+        rock_mix=RockMixConfig(),
+        coreformation=CoreFormationConfig(; percolation_active=true, Xfe_bulk=x),
+    )
+    mixed = surface()
+    @test count(!isapprox(1.0), mixed) > 10
+    @test isapprox(mixed, by_volume(share); rtol=1.0e-12)
+    @test !isapprox(mixed, by_volume(0.20); rtol=1.0e-4)
 end
 
 @testset "The body keeps its iron, FeS, H, C and N while the metal flows" begin
@@ -707,7 +803,8 @@ end
     s.state.dt = 1000.0 * RMV.YEAR_S
     Erebus.update_pyrolysis!(s.state, s.coords, cfg)
     after = mix_masses(markers)
-    @test 2.2 < minimum(after.Fe0[rock]) < 3.0
+    # From 2.15 mol/kg of free iron; with all of the FeO it would be 3.12
+    @test 2.9 < minimum(after.Fe0[rock]) < 3.12
     test_iron_budget(before, after, rock)
     # The molten part is that of the new metal, by the lever rule in the first 80 K of melting
     for m in rock[1:97:end]

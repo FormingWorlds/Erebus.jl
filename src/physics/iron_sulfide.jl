@@ -518,8 +518,9 @@ $(SIGNATURES)
 - `ArgumentError`: if amounts are given for rock without metal or together with a metal share by
   volume, `Xfe_bulk` or `Xfe_bulk_accreted`; if a rock cannot hold them; if a field that only
   belongs to the share by volume (`sulfur_fraction`, `T_eutectic`, `rho_metal`,
-  `rho_metal_solid`, `initial_metal_s_ppm`) is not at its default; if `metal_density_mode` is `:constant` or `dT_metal` above 200 K; or if the metal
-  does not fit the packing limit `phi_pack` of moving metal
+  `rho_metal_solid`, `initial_metal_s_ppm`) is not at its default; if `metal_density_mode` is
+  `:constant` or `dT_metal` above 200 K; or if the metal does not fit the packing limit
+  `phi_pack` of moving metal
 """
 function _validate_rock_mix(cfg::SimulationConfig)
     mix, acc, cf = cfg.rock_mix, cfg.accretion, cfg.coreformation

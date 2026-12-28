@@ -3376,6 +3376,26 @@ number = "5.0e-3"
 test_name = "test_rock_and_ice_volume.jl"
 
 [[entry]]
+page = "validation/rock_mix.md"
+number = "1263"
+test_name = "test_rock_mix.jl"
+
+[[entry]]
+page = "validation/rock_mix.md"
+number = "1463"
+test_name = "test_rock_mix.jl"
+
+[[entry]]
+page = "explanations/core_formation.md"
+number = "1263"
+test_name = "test_rock_mix.jl"
+
+[[entry]]
+page = "explanations/core_formation.md"
+number = "1808.9"
+test_name = "test_rock_mix.jl"
+
+[[entry]]
 page = "validation/rock_with_metal.md"
 number = "3780"
 test_name = "test_rock_metal.jl"

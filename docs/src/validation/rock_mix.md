@@ -191,9 +191,11 @@ This keeps the iron and the FeS of the cell, but it removes differences between 
 
 !!! details "Test details"
     - Tolerance: `1.0e-9` for the FeS against the metal that moved; `1.0e-12` for the iron, FeS, H, C and N of a body whose markers hold 5 different rocks at 13 temperatures.
+    - The test also takes a rock with $1$ % iron and $16$ % FeS, which keeps solid FeS beside its melt.
     - A run of 3 steps of 1000 years keeps its iron and its FeS to `1.0e-10`, for a sphere and for a disk.
     - A run that stops and starts again gives the same markers, bit for bit.
-    - Test ids: testsets "The melt takes the sulfur of the melt along", "The body keeps its iron, FeS, H, C and N while the metal flows" and "A run keeps its iron and FeS, and the core takes the sulfur" in `test/test_rock_mix.jl`.
+    - With heat of $^{26}$Al and flow for 40 000 years, a run of 20 steps differs from 1 of 10 steps by at most 3 % of the warming and 0.5 % of the change in sulfur, and from 1 of 40 steps by less.
+    - Test ids: testsets "The melt takes the sulfur of the melt along", "The body keeps its iron, FeS, H, C and N while the metal flows", "A run keeps its iron and FeS, and the core takes the sulfur" and "Shorter time steps give the same temperature and sulfur" in `test/test_rock_mix.jl`.
     - Command: `julia --project=. -e 'using Test; include("test/test_rock_mix.jl")'`.
 
 ---
@@ -204,4 +206,5 @@ This keeps the iron and the FeS of the cell, but it removes differences between 
 - The phase diagram holds at a pressure of 1 bar.
 - Solid grains of iron do not sink, also not in rock with much silicate melt.
 - The volume of the metal does not change when it melts. The density of the liquid enters the weight of the rock and the force that drives the flow.
-- Each kilogram of metal that melts takes the same heat, $2.7 \times 10^5$ J, whatever its sulfur. When flow mixes metal with little sulfur and metal with much sulfur, more of it is liquid at the same temperature, and the model does not count the heat for this melt.
+- Each kilogram of metal that melts takes the same heat, $2.7 \times 10^5$ J, whatever its sulfur.
+- Melt that flows into hotter rock dissolves more of the solid iron there. Between $1313$ and $1363$ K its mass grows by $3$ %, and the model does not take the heat of fusion for this iron.
