@@ -666,6 +666,57 @@ function _assess_thermal_nonlinear_state(
 end
 
 """
+Set each node to the temperature of the heat that the last pass of the thermal solve gave it.
+
+$(SIGNATURES)
+
+The pass takes the heat of the pores as linear around its iterate, which leaves an error in each step
+below `reaction.tkerrmax`. The enthalpy of the rock and its pores turns the given heat into a
+temperature without this error, so small errors do not add up over the steps.
+
+# Arguments
+- `state`: simulation state; `tk2` and `DT` of its nodes change [K]
+- `ws_th`: thermal workspace of the pass, with `Q_ice`, `C_ice`, `tk2_prev_iter` and `phi_rock_p`
+- `coords`: grid coordinates
+- `cfg`: simulation configuration
+- `fixed`: Bool mask of the P nodes with a fixed temperature, or `nothing`
+
+# Returns
+- `nothing`
+
+# Throws
+- `DomainError`: if no positive temperature has the heat of a node
+"""
+function _close_pore_heat!(
+    state::SimulationState,
+    ws_th::ThermalLSEWorkspace,
+    coords::GridCoordinates,
+    cfg::SimulationConfig,
+    fixed,
+)::Nothing
+    filling = pore_filling(cfg)
+    (filling === nothing || !has_pore_water(state.markers)) && return nothing
+    g, dt = state.grids, state.dt
+    th = cfg.thermodynamics
+    fusion = th.ice_latent_heat ? th.rho_ice * th.Lᶠ : 0.0
+    @inbounds for j in 2:(coords.Nx1 - 1), i in 2:(coords.Ny1 - 1)
+        phi, T1, T = ws_th.phi_rock_p[i, j], g.tk1[i, j], g.tk2[i, j]
+        (phi > 0.0 && T != T1) || continue
+        fixed !== nothing && fixed[i, j] && continue
+        C = g.RHOCP[i, j]
+        to_pores =
+            ws_th.C_ice[i, j] * (T - ws_th.tk2_prev_iter[i, j]) - ws_th.Q_ice[i, j] * dt
+        rock = (; a=phi / C, T0=T1, latent=phi * fusion / C)
+        H = pore_enthalpy(filling, T1; rock...) + (T - T1) + to_pores / C
+        g.tk2[i, j] = pore_enthalpy_temperature(filling, H; rock...)
+    end
+    # The nodes outside the edges of the box copy the nodes inside, as in the solve
+    apply_insulating_boundary_conditions!(g.tk2)
+    @. g.DT = g.tk2 - g.tk1
+    return nothing
+end
+
+"""
 Solve the thermal energy conservation equation with segregation sources and convection.
 
 $(SIGNATURES)
@@ -873,8 +924,7 @@ function solve_thermal_energy!(
 
     fixed = cfg.thermodynamics.surface_temperature === :fixed ? g.fixed_tk : nothing
     _prepare_thermal_phase_terms!(ws, state, coords, cfg, fixed, pore_water, titer)
-    has_extra = any(!iszero, ws.thermal.C_extra)
-    c_extra_arg = has_extra ? ws.thermal.C_extra : nothing
+    c_extra_arg = any(!iszero, ws.thermal.C_extra) ? ws.thermal.C_extra : nothing
     stores_heat = pore_heat_storage(state.markers, cfg) !== nothing
     q_ice_arg = stores_heat ? ws.thermal.Q_ice : nothing
     LT = assemble_thermal_lse!(
@@ -983,6 +1033,7 @@ function solve_thermal_energy!(
         thermal_nonlinear_active=nonlinear_active,
         pferr=pferr,
     )
+    thermochemical_converged && _close_pore_heat!(state, ws.thermal, coords, cfg, fixed)
 
     return (;
         thermochemical_converged, maxDTcurrent, dt_next, dt_reduced_by_maxDT, tkerr, pferr

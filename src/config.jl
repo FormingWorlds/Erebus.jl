@@ -2182,6 +2182,12 @@ function _validate_pore_properties(cfg)
             "thermodynamics.pore_properties = :temperature; leave it at its default",
         ),
     )
+    all(isapprox(cfg.thermodynamics.rho_ice), cfg.materials.rhofluidm[rock]) || throw(
+        ArgumentError(
+            "thermodynamics.rho_ice must equal materials.rhofluidm of the rock with " *
+            "thermodynamics.pore_properties = :temperature; a pore keeps its mass of water",
+        ),
+    )
     return nothing
 end
 

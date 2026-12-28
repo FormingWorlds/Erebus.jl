@@ -225,7 +225,9 @@ The relaxation runs when `solver.dsubgridt > 0` and the time step is positive. F
 the limit acts: in two stages with the cold floor when the relaxation runs
 (`limit_relaxed_marker_temperatures!`), else in one stage without it. At step 1 the marker
 update sets the markers to the grid temperature, which replaces the relaxed marker
-temperatures; the relaxation then leaves only its change of `DT`.
+temperatures; the relaxation then leaves only its change of `DT`. With a heat capacity of the pores
+that depends on temperature, `tkm` keeps the temperature of `rhocptotalm`, from which that update
+counts the heat.
 """
 function _relax_and_limit_marker_temperatures!(
     state::SimulationState, coords::GridCoordinates, cfg::SimulationConfig, TKSUM, RHOCPSUM
@@ -237,7 +239,8 @@ function _relax_and_limit_marker_temperatures!(
     fixed = cfg.thermodynamics.surface_temperature === :fixed ? g.fixed_tk : nothing
     ice = state.timestep > 1 ? pore_heat_storage(state.markers, cfg) : nothing
     filling = pore_filling(cfg)
-    tkm_pre = subgrid_on || ice !== nothing ? core.tkm[1:marknum] : nothing
+    keeps_tkm = subgrid_on || ice !== nothing || filling !== nothing
+    tkm_pre = keeps_tkm ? core.tkm[1:marknum] : nothing
     apply_subgrid_temperature_diffusion!(
         core.xm,
         core.ym,
@@ -261,7 +264,10 @@ function _relax_and_limit_marker_temperatures!(
         filling=filling,
     )
     # The first step sets markers from the grid, without an increment.
-    state.timestep > 1 || return (; heat_lost=0.0)
+    if state.timestep <= 1
+        filling === nothing || copyto!(core.tkm, tkm_pre)
+        return (; heat_lost=0.0)
+    end
     w3d = cfg.geometry.spherical_metric ? core.w3d_m : nothing
     if ice !== nothing
         heat_lost = 0.0

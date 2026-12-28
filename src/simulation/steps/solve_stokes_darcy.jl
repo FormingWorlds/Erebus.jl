@@ -820,6 +820,7 @@ function postprocess_hydromechanical_solution!(
         spherical_flow=cfg.geometry.spherical_flow,
         xcenter=state.accumulators.xcenter,
         ycenter=state.accumulators.ycenter,
+        phi=g.PHI,
     )
     # Without pore water (henke2012) APHI, the pore-water heat and the Darcy velocity
     # change no marker, so none of them limits the time step

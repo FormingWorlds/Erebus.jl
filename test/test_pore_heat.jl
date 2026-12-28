@@ -241,6 +241,9 @@ end
         shape = (coords.Ny1, coords.Nx1)
         phi, still = 0.7, zeros(shape)
         # Water stores less heat below the temperature of the node, and ice much less
+        @test_throws ArgumentError fluid_advection_inflow_rate(
+            fill(300.0, shape), still, still, still, filling; coords, phi=zeros(2, 2)
+        )
         for (T_node, T_up) in ((550.0, 530.0), (290.0, 255.0), (300.0, 480.0))
             T, qx, Q = fill(T_up, shape), zeros(shape), zeros(shape)
             T[5, 6] = T_node
@@ -280,6 +283,7 @@ end
             )
             lost = ph_marker_heat.(Ref((; cfg)), 0.8 * 3.3e6, 0.2, T0, core.tkm)
             @test isapprox(lost, fill(-0.1 * PH_BOX.ICE_HEAT, n); rtol=1.0e-9)
+            @test maximum(core.tkm) < 220.0 - 1.0
         end
     end
 
@@ -503,7 +507,7 @@ end
             return heat(core.tkm[m]) - sum(heat.(Erebus.grid_vector(i, j, g.tk2)) .* w)
         end
         @test maximum(abs, difference) < 1.0e-2
-        @test maximum(core.tkm[rock]) - minimum(core.tkm[rock]) > 20.0
+        @test maximum(core.tkm[rock]) - minimum(core.tkm[rock]) > 0.1 * (hot - cold)
     end
 
     @testset "The cooling limit holds for frozen rock beside hot rock" begin

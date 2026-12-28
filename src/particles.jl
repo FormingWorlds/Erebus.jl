@@ -4972,19 +4972,31 @@ $(SIGNATURES)
 - `mode`: marker property computation mode
 
 # Keywords
-- `phi_dry`, `rhocptotalm`, `ktotalm`, `rho_ice_val`, `tmfluidphase`: as in
+- `phi_dry`, `rhocptotalm`, `ktotalm`, `rho_ice_val`, `tmfluidphase`, `filling`: as in
   [`apply_subgrid_temperature_diffusion!`](@ref)
 
 # Returns
 - `(rhocp, k)`: the values of the step where they are positive, else the constitutive values
 """
 @inline function _relaxation_properties(
-    m, tm, tkm, phim, mode; phi_dry, rhocptotalm, ktotalm, rho_ice_val, tmfluidphase
+    m,
+    tm,
+    tkm,
+    phim,
+    mode;
+    phi_dry,
+    rhocptotalm,
+    ktotalm,
+    rho_ice_val,
+    tmfluidphase,
+    filling,
 )
     @inbounds rhocp_m = if rhocptotalm !== nothing && rhocptotalm[m] > 0.0
         rhocptotalm[m]
     elseif phi_dry !== nothing
         rhocpsolidm[tm[m]] * (1.0 - phi_dry[m])
+    elseif filling !== nothing
+        total(rhocpsolidm[tm[m]], filling(tkm[m]), phim[m])
     else
         total(
             rhocpsolidm[tm[m]],
@@ -4999,11 +5011,12 @@ $(SIGNATURES)
     elseif phi_dry !== nothing
         k_porous(compute_ksolidm(tkm[m], mode), phi_dry[m])
     else
-        ktotal(
-            compute_ksolidm(tkm[m], mode),
-            compute_kfluidm(tkm[m], mode; tmfluidphase=tmfluidphase),
-            phim[m],
-        )
+        k_pores = if filling !== nothing
+            pore_conductivity(filling, tkm[m])
+        else
+            compute_kfluidm(tkm[m], mode; tmfluidphase=tmfluidphase)
+        end
+        ktotal(compute_ksolidm(tkm[m], mode), k_pores, phim[m])
     end
     return rhocp_m, k_m
 end
@@ -5120,7 +5133,17 @@ function apply_subgrid_temperature_diffusion!(
         @inbounds δtkm = tkm[m] - dot4(grid_vector(i, j, tk1), weights)
         # the marker values of the step (latent heat, k_eff) when given, else constitutive
         rhocp_m, k_m = _relaxation_properties(
-            m, tm, tkm, phim, mode; phi_dry, rhocptotalm, ktotalm, rho_ice_val, tmfluidphase
+            m,
+            tm,
+            tkm,
+            phim,
+            mode;
+            phi_dry,
+            rhocptotalm,
+            ktotalm,
+            rho_ice_val,
+            tmfluidphase,
+            filling,
         )
         # time-relax δtkm difference
         δtkm *= (

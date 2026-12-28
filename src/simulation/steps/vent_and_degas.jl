@@ -398,7 +398,8 @@ No marker cools below the temperature of the disk; heat that would cool it furth
 - `inflow`: inflow per pore volume at nodes with ice or unknown phase [-]
 - `coords`: grid coordinates
 - `cfg`: simulation configuration
-- `ice`: result of [`pore_heat_storage`](@ref) or [`pore_ice_melting`](@ref)
+- `ice`: result of [`pore_heat_storage`](@ref) or [`pore_ice_melting`](@ref); the heat capacity of the
+  pores comes from `cfg`
 
 # Keywords
 - `T_disk`: temperature of the disk around the body [K]
@@ -432,7 +433,8 @@ function _melt_vented_ice!(
     (sent === nothing || size(water.through) == size(inflow)) ||
         throw(DimensionMismatch("the inflow needs 1 value per P node"))
     fluid_capacity = fluid_heat_capacity(cfg)
-    filling = get(ice, :filling, nothing)
+    filling = pore_filling(cfg)
+    ice = (; ice.range, ice.heat, filling)
     T_least = min(T_disk, ice.range.tmfluidphase)
     frozen_m = 1.0 .- pore_liquid_fractions!(Float64[], state.markers, cfg)
     ice_share = _inflow_ice_share(state, frozen_m, coords, cfg.geometry.spherical_flow)

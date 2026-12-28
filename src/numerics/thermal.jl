@@ -425,6 +425,14 @@ end
 @inline _face_heat_capacity(p::PoreFilling, T_up, T_p) =
     mean_pore_heat_capacity(p, T_p, T_up)
 
+# Heat capacity of a node at its temperature T_p over its mean one down to T_up, at least 1. A node that
+# cools can store less heat per kelvin than at its start.
+@inline _cooling_factor(rhocpf, phi, C, T_up, T_p) = 1.0
+@inline function _cooling_factor(p::PoreFilling, phi::Float64, C, T_up, T_p)::Float64
+    (T_up < T_p && phi > 0.0 && C > 0.0) || return 1.0
+    return max(1.0, C / (C + phi * (mean_pore_heat_capacity(p, T_up, T_p) - p(T_p))))
+end
+
 # Upwind inflow rate c q / h of one face [W/(m^3 K)]; 0 for outflow.
 @inline function _upwind_face_rate(q, T_up, T_p, h, rhocpf)
     isnan(q) && throw(DomainError(q, "Darcy flux must not be NaN"))
@@ -577,14 +585,17 @@ end
 """
     fluid_advection_inflow_rate(
         tk, qxD, qyD, RHOCP, rhocpf;
-        coords=default_grid_coordinates(), spherical_flow=false, xcenter=NaN, ycenter=NaN
+        coords=default_grid_coordinates(), spherical_flow=false, xcenter=NaN, ycenter=NaN,
+        phi=nothing
     )
 
 Largest inflow rate of the upwind fluid heat term over the interior P nodes [1/s].
 
 For each node the rate is the sum over inflow faces of `m_F * rhocpf(T_up) * |q| / (RHOCP * h)`,
 with the same face multipliers and upstream temperatures as `compute_fluid_advection_heat!`.
-An explicit step with `dt * rate <= 1` keeps the node between its upstream temperatures.
+An explicit step with `dt * rate <= 1` keeps the node between its upstream temperatures. For a
+[`PoreFilling`](@ref) with `phi`, `RHOCP` counts at the mean between the 2 temperatures of a face where
+this is lower.
 
 # Parameters
 - `tk`: temperature at P nodes [K]
@@ -596,6 +607,7 @@ An explicit step with `dt * rate <= 1` keeps the node between its upstream tempe
 - `coords`: grid coordinates
 - `spherical_flow`: multiply inflow face rates by `m_F = w_F / w_P` (`Bool`, default `false`)
 - `xcenter`, `ycenter`: planetesimal centre coordinates [m], required finite when `spherical_flow = true`
+- `phi`: porosity at P nodes [-], or `nothing`; only a [`PoreFilling`](@ref) uses it
 
 # Returns
 - `Float64`: the largest rate, 0 when no face has inflow
@@ -615,6 +627,7 @@ function fluid_advection_inflow_rate(
     spherical_flow::Bool=false,
     xcenter::Real=NaN,
     ycenter::Real=NaN,
+    phi::Union{Nothing,AbstractMatrix{Float64}}=nothing,
 )
     @unpack_coords coords dx dy
     grid_size = (coords.Ny1, coords.Nx1)
@@ -624,16 +637,23 @@ function fluid_advection_inflow_rate(
         size(RHOCP) != grid_size
         throw(ArgumentError("tk, qxD, qyD and RHOCP must have the P grid size $grid_size"))
     end
+    phi === nothing ||
+        size(phi) == grid_size ||
+        throw(ArgumentError("phi must have the P grid size $grid_size"))
     xc, yc = _validate_fluid_advection_spherical(spherical_flow, xcenter, ycenter)
     rate = 0.0
     @inbounds for j in 2:(coords.Nx1 - 1), i in 2:(coords.Ny1 - 1)
         mW, mE, mN, mS = _fluid_advection_face_weights(spherical_flow, i, j, coords, xc, yc)
-        T_p = tk[i, j]
+        T_p, C_p = tk[i, j], RHOCP[i, j]
+        phi_p = phi === nothing ? 0.0 : phi[i, j]
+        face_rate(q, T_up, h) =
+            _upwind_face_rate(q, T_up, T_p, h, rhocpf) *
+            _cooling_factor(rhocpf, phi_p, C_p, T_up, T_p)
         r =
-            mW * _upwind_face_rate(qxD[i, j - 1], tk[i, j - 1], T_p, dx_val, rhocpf) +
-            mE * _upwind_face_rate(-qxD[i, j], tk[i, j + 1], T_p, dx_val, rhocpf) +
-            mN * _upwind_face_rate(qyD[i - 1, j], tk[i - 1, j], T_p, dy_val, rhocpf) +
-            mS * _upwind_face_rate(-qyD[i, j], tk[i + 1, j], T_p, dy_val, rhocpf)
+            mW * face_rate(qxD[i, j - 1], tk[i, j - 1], dx_val) +
+            mE * face_rate(-qxD[i, j], tk[i, j + 1], dx_val) +
+            mN * face_rate(qyD[i - 1, j], tk[i - 1, j], dy_val) +
+            mS * face_rate(-qyD[i, j], tk[i + 1, j], dy_val)
         r > 0.0 || continue
         RHOCP[i, j] > 0.0 || throw(
             DomainError(

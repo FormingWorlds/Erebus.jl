@@ -138,6 +138,10 @@ function decay_heat(t_yr::Real)
     return 1.9e23 * 5.0e-5 * 5.047e-13 / lifetime * exp(-t_yr * YEAR_S / lifetime)
 end
 
+# Start and width of the melting range [K]
+_melting_range(filling::PoreFilling) = (filling.T_melt, filling.dT_ice)
+_melting_range(::Tuple) = (273.0, 2.0)
+
 """
     sphere_1d(filling; porosity, radius, start_yr, years, shells=200, T_surface=170.0) -> NamedTuple
 
@@ -155,7 +159,6 @@ steps of 0.02 K. Only the conductivity and the heat capacity at a temperature ar
 - `start_yr`, `years`: Start after the first solids, and length of the run [yr].
 - `shells`: Number of shells of equal width.
 - `T_surface`: Temperature of the surface and of the body at the start [K].
-- `T_melt`: Temperature at which the ice begins to melt [K].
 
 # Returns
 - `t_yr`: Times since the start [yr], every 2000 yr.
@@ -171,16 +174,16 @@ function sphere_1d(
     years::Real,
     shells::Integer=200,
     T_surface::Real=170.0,
-    T_melt::Real=273.0,
 )
     phi = Float64(porosity)
+    T_melt, dT_ice = _melting_range(filling)
     heat_capacity(T) = filling isa Tuple ? filling[1] : filling(T)
     conductivity(T) = filling isa Tuple ? filling[2] : Erebus.pore_conductivity(filling, T)
     # Enthalpy [J/m^3] and conductivity at T_first + (n - 1) step
     T_first, step = 160.0, 0.02
     T_table = T_first:step:1200.0
     capacity = [(1.0 - phi) * ROCK_HEAT_CAPACITY + phi * heat_capacity(T) for T in T_table]
-    melted(T) = clamp((T - T_melt) / 2.0, 0.0, 1.0)
+    melted(T) = clamp((T - T_melt) / dT_ice, 0.0, 1.0)
     H_table = [0.0; cumsum((capacity[1:(end - 1)] .+ capacity[2:end]) .* (step / 2))]
     H_table .+= phi * ICE_HEAT .* melted.(T_table)
     k_table = [Erebus.ktotal(3.0, conductivity(T), phi) for T in T_table]
@@ -228,23 +231,25 @@ function sphere_1d(
 end
 
 """
-    sphere_2d(; Nx, porosity, start_yr, years, dt_yr, pore_properties=:temperature) -> NamedTuple
+    sphere_2d(; Nx, porosity, start_yr, years, dt_yr, radius=50.0e3, pore_properties=:temperature)
+        -> NamedTuple
 
 Temperature of the sphere of [`sphere_1d`](@ref) from the 2-D code with `geometry.spherical_metric`.
 
-Nothing flows and nothing reacts. The box has a side of 120 km and the body a radius of 50 km.
+Nothing flows and nothing reacts. The side of the box is 2.4 times the radius of the body.
 
 # Arguments
 - `Nx`: Number of basic nodes per side.
 - `porosity`: Porosity [-].
 - `start_yr`, `years`: Start after the first solids, and length of the run [yr].
 - `dt_yr`: Time step [yr].
+- `radius`: Radius of the body [m].
 - `pore_properties`: `:temperature` or `:constant`.
 
 # Returns
 - `t_yr`: Times since the start [yr], after each step.
 - `centre`: Mean temperature [K] of the rock within 1 cell of the centre.
-- `half`: Mean temperature [K] of the rock between 24 and 26 km from the centre.
+- `half`: Mean temperature [K] of the rock between 0.48 and 0.52 of the radius.
 """
 function sphere_2d(;
     Nx::Integer,
@@ -252,12 +257,15 @@ function sphere_2d(;
     start_yr::Real,
     years::Real,
     dt_yr::Real,
+    radius::Real=50.0e3,
     pore_properties::Symbol=:temperature,
 )
+    side = 2.4 * radius
     cfg = box_config(;
-        side=120.0e3,
+        side,
         Nx,
         dt_yr,
+        radius,
         spherical=true,
         surface_temperature=:fixed,
         pore_properties,
@@ -271,7 +279,7 @@ function sphere_2d(;
         sum_T = n = 0.0
         for m in eachindex(core.tm)
             core.tm[m] < 3 || continue
-            r = hypot(core.xm[m] - 60.0e3, core.ym[m] - 60.0e3)
+            r = hypot(core.xm[m] - side / 2, core.ym[m] - side / 2)
             r1 <= r < r2 && (sum_T += core.tkm[m]; n += 1.0)
         end
         return sum_T / n
@@ -280,7 +288,7 @@ function sphere_2d(;
         take_step!(box)
         push!(t_yr, n * dt_yr)
         push!(centre, shell_mean(0.0, dx))
-        push!(half, shell_mean(24.0e3, 26.0e3))
+        push!(half, shell_mean(0.48 * radius, 0.52 * radius))
     end
     return (; t_yr, centre, half)
 end
@@ -349,7 +357,9 @@ function reacting_sphere_1d(
         T in T_table
     ]
     h_table = [0.0; cumsum((capacity[1:(end - 1)] .+ capacity[2:end]) .* (step / 2))]
-    h_table .+= ICE_HEAT .* clamp.((T_table .- 273.0) ./ 2.0, 0.0, 1.0)
+    T_melt, dT_ice = _melting_range(filling)
+    T_wet = T_melt + dT_ice
+    h_table .+= ICE_HEAT .* clamp.((T_table .- T_melt) ./ dT_ice, 0.0, 1.0)
     read_table(table, T) = begin
         x = (T - T_first) / step + 1.0
         n = floor(Int, x)
@@ -376,7 +386,7 @@ function reacting_sphere_1d(
     end
     # Binds water for `time` [s]: the logit of X moves towards its equilibrium value
     function react(T, X, w, time)
-        while time > 0.0 && T >= 275.0 && w * 1000.0 > 1.0e-6
+        while time > 0.0 && T >= T_wet && w * 1000.0 > 1.0e-6
             pores = w / (w + solid(X) + metal)
             rate = 2.0e-11 * exp(-63.8e3 / 8.314 * (1.0 / T - 1.0 / 293.0))
             full = 4.60517 / (max(pores, 1.0e-4) * rate)
@@ -400,9 +410,10 @@ function reacting_sphere_1d(
 
     dr = radius / shells
     volume = [((i * dr)^3 - ((i - 1) * dr)^3) / 3.0 for i in 1:shells]
-    k_solid = Erebus.ktotal(3.0, 40.0, REACTION_METAL)
+    # Wet silicate takes more volume, so the share of the metal in the solid falls
+    k_solid(X) = Erebus.ktotal(3.0, 40.0, metal / (solid(X) + metal))
     k_shell(T, X, w) =
-        Erebus.ktotal(k_solid, read_table(k_pores, T), w / (w + solid(X) + metal))
+        Erebus.ktotal(k_solid(X), read_table(k_pores, T), w / (w + solid(X) + metal))
     T, X, w = fill(170.0, shells), zeros(shells), fill(phi, shells)
     H, flux, k = heat.(T, X, w), zeros(shells + 1), zeros(shells)
     t_yr, peak = Float64[], Float64[]
@@ -423,7 +434,7 @@ function reacting_sphere_1d(
             for i in 1:shells
                 H[i] += dt * (given + (flux[i] - flux[i + 1]) / volume[i])
                 T[i] = temperature(H[i], X[i], w[i], T[i])
-                T[i] >= 275.0 || continue
+                T[i] >= T_wet || continue
                 T[i], X[i], w[i] = react(T[i], X[i], w[i], dt)
                 H[i] = heat(T[i], X[i], w[i])
             end

@@ -207,9 +207,12 @@ Rock that warms and cools again therefore comes back to the temperature at which
     - **Thermal solve**: the solve starts with $C_\mathrm{pore}$ at the start of the step.
       Each pass adds the difference between $h$ and this first estimate, as for the heat of fusion.
       The passes end when the heat that is still missing would change the temperature by less than `reaction.tkerrmax`.
-    - **Flowing water**: water that flows from a cell at $T_1$ into a cell at $T_2$ brings $h(T_2, T_1)$. The limit of the time step takes the same value.
+      Each node then takes the temperature that belongs to the heat it received, so this small error does not add up over many steps.
+    - **Flowing water**: water that flows from a cell at $T_1$ into a cell at $T_2$ brings $h(T_2, T_1)$.
+      The limit of the time step takes the same value, so a cell never passes the temperature of the water that flows in.
+      A cell that cools stores less heat per kelvin at the end than at the start, and the limit counts this.
     - **Relaxation of the markers and cooling limit**: both move heat, not temperature.
-    - **Grid to markers, the first step, vented water and accreted rock**: the temperature of a marker follows from its heat.
+    - **Grid to markers, the first step and vented water**: the temperature of a marker follows from its heat.
     - The functions are `pore_heat`, `mean_pore_heat_capacity`, `pore_enthalpy` and `pore_enthalpy_temperature` in `src/physics/materials_metric.jl`.
 
 **Known limits.**
@@ -218,7 +221,9 @@ Its heat per volume is then too high: by 7 % at 400 K, 20 % at 500 K and 32 % at
 Brine with 20 % of salt has about 18 % less heat capacity than the fresh water of the tables.
 Steam conducts and stores less heat than the values that the code holds above 620 K, so the option does not describe pores that boiled dry.
 The closure for [convection below the grid scale](#Subgrid-Hydrothermal-Convection) keeps its own heat capacity, `hydrothermal.cp_fluid`.
+The heat of impacts does not take part: accreted rock arrives with the temperature that `accretion.cp_rock` gives, which leaves out the pores and the melting of their ice.
 The option excludes `porosity.model = :henke2012`, whose pores hold no water.
+It also needs the same mass of ice and water in a pore, `thermodynamics.rho_ice` equal to `materials.rhofluidm`, as the defaults have it.
 
 **Where this is checked.** `test/test_pore_heat.jl` and [Ice and Water in the Pores](../validation/pore_heat.md).
 
