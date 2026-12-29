@@ -520,7 +520,7 @@ function make_volatile_case_config(;
             phim0=PHI_PORE_MIN,
             thermal_buoyancy=false,
             surface_radiation=false,
-            surface_temperature=:sticky_air,
+            surface_temperature=atmosphere_active ? :sticky_air : :insulated,
             tmsolidphase=T_SOL_SIL,
         ),
         materials=MaterialConfig(;
@@ -755,7 +755,7 @@ function make_hydrous_venting_config(;
             phim0=phi_init,
             thermal_buoyancy=false,
             surface_radiation=false,
-            surface_temperature=:sticky_air,
+            surface_temperature=:insulated,
             tmfluidphase=273.0,
             ice_latent_heat=false,
         ),
