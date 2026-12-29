@@ -1757,6 +1757,27 @@ end
         @test valid(; w_metal_iron=0.0, w_metal_sulfide=16.0) === nothing
         @test valid(; w_metal_iron=18.0, w_metal_sulfide=0.0) === nothing
     end
+    @testset "Packing of the accreted rock with accretion active = $active" for active in
+        (true, false)
+        cfg = SimulationConfig(;
+            coreformation=percolating(),
+            accretion=AccretionConfig(;
+                active, w_metal_iron_accreted=90.0, w_metal_sulfide_accreted=1.0
+            ),
+        )
+        @test_throws ArgumentError validate_config(cfg)
+        @test_throws "accretion.w_metal_iron_accreted" validate_config(cfg)
+        @test_throws "phi_pack" validate_config(cfg)
+    end
+    @testset "The two rock types use the same silicate density" begin
+        densities = MaterialConfig().rhosolidm
+        @test isequal(densities[1], densities[2])
+        cfg = SimulationConfig(;
+            coreformation=percolating(),
+            materials=MaterialConfig(; rhosolidm=Base.setindex(densities, 3700.0, 2)),
+        )
+        @test_throws "Overriding [materials]" validate_config(cfg)
+    end
     @testset "refused: $(NamedTuple(bad))" for bad in (
         (; w_metal_iron=-1.0, w_metal_sulfide=8.0),
         (; w_metal_iron=12.0, w_metal_sulfide=-1.0e-9),
@@ -1883,15 +1904,6 @@ end
                 coreformation=percolating(),
                 accretion=AccretionConfig(;
                     active=true, w_metal_iron_accreted=60.0, w_metal_sulfide_accreted=41.0
-                ),
-            ),
-        ),
-        (
-            "phi_pack",
-            (;
-                coreformation=percolating(),
-                accretion=AccretionConfig(;
-                    active=true, w_metal_iron_accreted=90.0, w_metal_sulfide_accreted=1.0
                 ),
             ),
         ),

@@ -117,6 +117,12 @@ end
     end
 end
 
+@testset "The long water budget uses 20 percent metal by volume" begin
+    cfg = WBV.long_body_config()
+    @test cfg.thermodynamics.hr_fe && !Erebus.has_rock_mix(cfg)
+    @test isapprox(Erebus.start_rock(cfg).share, 0.20; rtol=1.0e-14)
+end
+
 @testset "Water budget of a rock body" begin
     @testset "Closed cells: $name" for (name, kwargs, dX_min) in (
         ("hydration", (;), 0.02),
