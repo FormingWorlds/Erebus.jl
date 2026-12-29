@@ -10,6 +10,9 @@ dt_initial = 3168.80878
 dt_longest = 3168.80878
 n_steps = 2
 
+[thermodynamics]
+surface_temperature = "insulated"  # closed box: no heat loss
+
 [poroelasticity]
 betasolid = 2.5e-11
 betafluid = 4.0e-10

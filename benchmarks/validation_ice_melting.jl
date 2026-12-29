@@ -166,7 +166,7 @@ Square box of porous rock without fluid flow, reaction and yielding.
 - `radius`: Radius of the rock body [m]; the box holds no air when its corners lie inside.
 - `crust_from`: Distance from the middle [m] at which the markers of the crust begin.
 - `spherical`: Whether heat flows as in a sphere, so that a marker counts with its length `2r`.
-- `surface_temperature`: `:sticky_air` or `:fixed`.
+- `surface_temperature`: `:sticky_air`, `:fixed` or `:insulated`.
 - `T_surface`: Temperature of the fixed surface [K].
 - `relaxation`: Whether the markers relax toward the temperature of the grid.
 - `ice`: Whether the pore ice takes up heat of fusion.
@@ -219,7 +219,7 @@ function box_config(;
             surface_temperature=surface_temperature,
         ),
         reaction=ReactionConfig(; active=false),
-        disk=DiskConfig(; t_ambient=T_surface),
+        disk=DiskConfig(; enabled=surface_temperature === :fixed, t_ambient=T_surface),
         solver=SolverConfig(;
             randomize_composition=false,
             seed=42,

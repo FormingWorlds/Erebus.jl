@@ -45,6 +45,7 @@ using Erebus.Config
                 "magma_degassing.mode" => :dynamic_flux,
                 "magma_degassing.degas_depth_fraction" => 0.90,
                 "atmosphere.active" => true,
+                "thermodynamics.surface_temperature" => "sticky_air",
                 "escape.active" => false,
             ),
         )
@@ -54,6 +55,7 @@ using Erebus.Config
                 "volatiles.active" => true,
                 "magma_degassing.active" => false,
                 "atmosphere.active" => true,
+                "thermodynamics.surface_temperature" => "sticky_air",
                 "escape.active" => false,
             ),
         )
@@ -76,6 +78,7 @@ using Erebus.Config
                 "magma_degassing.active" => true,
                 "magma_degassing.mode" => :dynamic_flux,
                 "atmosphere.active" => true,
+                "thermodynamics.surface_temperature" => "sticky_air",
                 "escape.active" => true,
                 "escape.multi_species" => true,
             ),
@@ -87,6 +90,7 @@ using Erebus.Config
                 "magma_degassing.active" => true,
                 "magma_degassing.mode" => :dynamic_flux,
                 "atmosphere.active" => true,
+                "thermodynamics.surface_temperature" => "sticky_air",
                 "escape.active" => false,
             ),
         )

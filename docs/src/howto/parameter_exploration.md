@@ -7,6 +7,7 @@
 ## Partial Configuration Overlays
 
 `load_config` supports partial TOML strings. Omitted sections and keys automatically inherit standard default values.
+The default configuration has no heat loss, so each example switches the disk on ([Heat loss and the insulated box](../explanations/boundary_conditions_and_limits.md#Heat-loss-and-the-insulated-box)).
 
 ```julia
 using Erebus
@@ -23,6 +24,9 @@ ratio_al = 1.0e-4
 
 [time]
 n_steps = 20
+
+[disk]
+enabled = true
 
 [output]
 output_dir = "sweep_run_high_heating"
@@ -54,6 +58,7 @@ for (idx, beta_s) in enumerate(compressibilities)
             betafluid = 4.0e-10
         ),
         time = TimeConfig(n_steps = 5),
+        disk = DiskConfig(enabled = true),
         output = OutputConfig(output_dir = run_dir)
     )
     
@@ -74,11 +79,11 @@ Configurations can be serialized to disk for archival or cluster deployment:
 ```julia
 using Erebus
 
-cfg = default_config()
-# Modify parameters
+# Values that are not named keep their defaults
 custom_cfg = SimulationConfig(
     poroelasticity = PoroelasticConfig(betasolid = 3.0e-11, betafluid = 6.0e-10),
     time = TimeConfig(n_steps = 50),
+    disk = DiskConfig(enabled = true),
     output = OutputConfig(output_dir = "cluster_job_01")
 )
 
