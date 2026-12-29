@@ -3996,7 +3996,7 @@ using JLD2
             @test isequal(ws_pf.hydromech.rx_eff, snap.rxe) && isequal(rx, snap.rxe)
             @test isequal(ws_pf.hydromech.ry_eff, snap.rye) && isequal(ry, snap.rye)
             @test isequal(st_pf.grids.pr, snap.pr) && isequal(st_pf.grids.pf, snap.pf)
-            @test_throws ErrorException Erebus._hf_newton_verify_candidate!(
+            @test_throws "Direct UMFPACK solver failed (" Erebus._hf_newton_verify_candidate!(
                 ctx_pf, copy(snap.rxe), copy(snap.rye), vref_nf
             )
             Erebus._restore_hf_newton!(st_pf, ws_pf, snap)

@@ -139,7 +139,7 @@ end
         factor = lossy_umfpack_factor(L, 0.1)
         raw = factor \ R
         @test isapprox(raw[1], 1.0; atol=1.0e-14)
-        @test Erebus._relative_lse_residual(L, raw, R; dof_stride=stride) > 1.0e-8
+        @test 1.0e-8 < Erebus._relative_lse_residual(L, raw, R; dof_stride=stride) < c
         fill!(S, 0.0)
         if edges < 3
             @test solve_with(S, L, R, factor, tag; elim=elim) === factor
@@ -152,7 +152,8 @@ end
             @test startswith(msg, "Direct UMFPACK solver failed (")
             @test occursin("rel_res=", msg)
             @test Erebus._is_recoverable_hf_newton_error(ErrorException(msg))
-            @test Erebus._relative_lse_residual(L, S, R; dof_stride=stride) > 1.0e-8
+            @test 1.0e-8 < Erebus._relative_lse_residual(L, S, R; dof_stride=stride) < c
+            @test isapprox(S[1], 1.0 - c + c^2; atol=1.0e-14)
         end
         @test issuccess(factor)
         @test L.colptr == saved.colptr && L.rowval == saved.rowval
@@ -175,13 +176,14 @@ end
         first = raw + factor \ (R - L * raw)
         second = first + factor \ (R - L * first)
         residual(x) = Erebus._relative_lse_residual(L, x, R; dof_stride=4)
-        @test residual(raw) > 1.0e-8
+        @test 1.0e-8 < residual(raw) < 0.02
         @test residual(first) <= 1.0e-8
-        @test residual(second) > 1.0e-8
+        @test 1.0e-8 < residual(second) < residual(raw)
+        @test isapprox(second[2] - first[2], 0.0004; atol=1.0e-15)
         S = zeros(24)
         @test solve_with(S, L, R, factor, :hydromech; elim=true) === factor
         @test all(isapprox.(S, first; rtol=1.0e-14, atol=1.0e-15))
-        @test !isapprox(S[1], second[1]; rtol=1.0e-7)
+        @test !isapprox(S[2], second[2]; rtol=1.0e-7)
     end
 
     @testset "A finite heat solution can overflow the residual scale" begin
