@@ -19,40 +19,77 @@ include(joinpath(@__DIR__, "..", "tools", "check_architecture.jl"))
     @test Base.invokelatest(cli, [path]) == 0
     fine = only(filter(m -> m["id"] == "shells_1920", record["metrics"]))
     @test isapprox(fine["value"], 0.713; atol=0.002, rtol=0.0)
-    for change in (
-        r -> delete!(r["config"], "shells"),
-        r -> delete!(r["metadata"], "page"),
-        r -> (r["metadata"]["config_sha256"] = repeat("0", 64)),
-        r -> reverse!(r["config"]["nodes"]),
-        r -> (r["config"]["coarser_shares"][end] = 0.713),
-        r -> pop!(r["config"]["commands"]),
-        r -> (r["config"]["c_sha256"] = ""),
-        r -> pop!(r["config"]["external"]),
-        r -> delete!(r["config"]["external"][1], "args"),
-        r -> popfirst!(r["metrics"]),
-        r -> (r["metrics"][1]["value"] = 0.7109),
-        r -> (r["metrics"][2]["age_Myr"] = 4.49),
-        r -> reverse!(r["config"]["coarser_shares"]),
-        r -> (r["config"]["external"][1]["share"] = 0.2),
-        r -> (r["config"]["external"][1]["front_km"] = true),
-        r -> (r["config"]["external"][1]["args"] = repeat("x | ", 5) * "y"),
-        r -> (r["config"]["c_sha256"] *= "\n"),
-        r -> (r["metrics"][1]["rtol"] = false),
-        r -> (r["metrics"][2]["nx"] = 65),
-        r -> (r["metrics"][3]["value"] = NaN),
-        r -> (r["metrics"][4]["value"] = 0.713),
-        r -> (r["metrics"][4]["value"] -= 0.001),
+    for (change, message) in (
+        (r -> delete!(r["config"], "shells"), "missing required key 'shells'"),
+        (r -> delete!(r["metadata"], "page"), "Expected the pore heat page"),
+        (r -> (r["metadata"]["config_sha256"] = repeat("0", 64)), "sphere inputs"),
+        (r -> reverse!(r["config"]["nodes"]), "sphere grids"),
+        (r -> (r["config"]["coarser_shares"][end] = 0.713), "archived measurements"),
+        (r -> pop!(r["config"]["commands"]), "sphere commands"),
+        (r -> (r["config"]["c_sha256"] = ""), "source digest"),
+        (r -> pop!(r["config"]["external"]), "external measurements"),
+        (r -> delete!(r["config"]["external"][1], "args"), "external measurements"),
+        (r -> popfirst!(r["metrics"]), "four sphere grids"),
+        (r -> (r["metrics"][1]["value"] = 0.7109), "fails comparison"),
+        (r -> (r["metrics"][2]["age_Myr"] = 4.49), "comparison for nodes_33"),
+        (r -> reverse!(r["config"]["coarser_shares"]), "archived measurements"),
+        (r -> (r["config"]["external"][1]["share"] = 0.2), "archived measurements"),
+        (r -> (r["config"]["external"][1]["front_km"] = true), "external measurements"),
+        (
+            r -> (r["config"]["external"][1]["args"] = repeat("x | ", 5) * "y"),
+            "external measurements",
+        ),
+        (r -> (r["config"]["c_sha256"] *= "\n"), "source digest"),
+        (r -> (r["metrics"][1]["rtol"] = false), "comparison for shells_1920"),
+        (r -> (r["metrics"][2]["nx"] = 65), "comparison for nodes_33"),
+        (r -> (r["metrics"][3]["value"] = NaN), "not the value"),
+        (r -> (r["metrics"][4]["value"] = 0.713), "meets its limit"),
+        (r -> (r["metrics"][4]["value"] -= 0.001), "archived measurements"),
+        (r -> (r["metrics"][1]["reference"] = 0.7125), "comparison for shells_1920"),
+        (r -> (r["metrics"][1]["atol"] = 0.003), "comparison for shells_1920"),
+        (r -> (r["metrics"][2]["age_Myr"] = 4.5), "comparison for nodes_33"),
+        (r -> pop!(r["config"]["late_shares"]), "sphere grids"),
+        (r -> (r["config"]["external"][1]["args"] = "x"), "external measurements"),
+        (
+            r -> (
+                r["config"]["external"][1]["args"] =
+                    "x" * r["config"]["external"][1]["args"]
+            ),
+            "external measurements",
+        ),
+        (r -> (r["config"]["external"][1]["program"] = "unknown"), "external measurements"),
+        (r -> (r["config"]["external"][1]["share"] = NaN), "external measurements"),
+        (r -> (r["config"]["driver_sha256"] = ["abc"]), "driver digest"),
+        (r -> (r["config"]["binaries"]["f2000"] = "abc"), "binary digest"),
+        (r -> (r["config"]["late_Myr"] = 8.0), "sphere grids"),
     )
         bad = deepcopy(record)
         change(bad)
-        @test !first(validate_record_dict(bad; check_doc_sync=false))
-    end
-    for (field, value) in (("reference", 0.7125), ("atol", 0.003))
-        bad = deepcopy(record)
-        bad["metrics"][1][field] = value
         ok, errors = validate_record_dict(bad; check_doc_sync=false)
         @test !ok
-        @test any(occursin("Invalid grid, age or comparison for shells_1920"), errors)
+        @test any(e -> occursin(message, e), errors)
+    end
+    edited = deepcopy(record)
+    edited["metadata"]["title"] *= " in the sphere"
+    @test first(validate_record_dict(edited; check_doc_sync=false))
+    mktempdir() do root
+        for file in (
+            "configs/hydrothermal_reaction_on_32.toml",
+            "benchmarks/validation_pore_heat.jl",
+            "benchmarks/validation_ice_melting.jl",
+        )
+            mkpath(dirname(joinpath(root, file)))
+            cp(joinpath(@__DIR__, "..", file), joinpath(root, file))
+        end
+        model = joinpath(root, "benchmarks", "validation_pore_heat.jl")
+        open(io -> println(io, "# End of the benchmark"), model, "a")
+        @test isempty(pore_heat_record_errors(record; root))
+        ice = joinpath(root, "benchmarks", "validation_ice_melting.jl")
+        text = read(ice, String)
+        changed = replace(text, "333.55e3" => "100.0e3")
+        @test changed != text
+        write(ice, changed)
+        @test any(e -> occursin("sphere inputs", e), pore_heat_record_errors(record; root))
     end
     sphere = Base.invokelatest(getfield, checks, :BoundShareValidation)
     check = Base.invokelatest(getfield, sphere, :check_bound_share_record)
@@ -71,6 +108,11 @@ include(joinpath(@__DIR__, "..", "tools", "check_architecture.jl"))
         page = record["metadata"]["page"]
         mkpath(dirname(joinpath(dir, page)))
         text = read(joinpath(VALIDATION_DOCS_DIR, page), String)
+        for mode in ("light", "dark")
+            name = "validation_pore_heat_share_$(mode).svg"
+            @test isfile(joinpath(VALIDATION_DOCS_DIR, "assets", name))
+            @test occursin("](../assets/$name)", text)
+        end
         block = render_validation_markdown_block(record)
         @test occursin(block, text)
         stale = replace(block, string(fine["value"]) => "0.7109")
@@ -83,6 +125,22 @@ include(joinpath(@__DIR__, "..", "tools", "check_architecture.jl"))
         )
         export_page = Base.invokelatest(getfield, exporter, :export_pore_heat!)
         @test Base.invokelatest(export_page, ["--bad"]; docs_dir=dir) == 2
+        for (name, reason) in (
+            (joinpath(dir, "absent.toml"), "Record not found"),
+            (
+                joinpath(DEFAULT_RECORDS_DIR, "porous_shell.toml"),
+                "Expected the pore_heat record",
+            ),
+        )
+            log = joinpath(dir, "message.txt")
+            code = open(log, "w") do io
+                redirect_stderr(io) do
+                    Base.invokelatest(export_page, String[]; path=name, docs_dir=dir)
+                end
+            end
+            @test code == 1
+            @test occursin(reason, read(log, String))
+        end
         @test Base.invokelatest(export_page, String[]; path=file, docs_dir=dir) == 1
         write(file, "[")
         @test Base.invokelatest(export_page, String[]; path=file, docs_dir=dir) == 1
@@ -625,7 +683,7 @@ end
         asset_files = sort(
             filter(f -> any(endswith(f, ext) for ext in media_exts), readdir(assets_dir))
         )
-        @test length(asset_files) == 113
+        @test length(asset_files) == 115
         undocumented = [
             f for f in asset_files if !occursin(
                 Regex(
@@ -695,7 +753,7 @@ end
             "![x](assets/present.svg)\nMentioning prose_only.png in text.",
         ) == ["prose_only.png"]
         figure_assets = filter(f -> !(f in brand_svgs), asset_files)
-        @test length(figure_assets) == 108
+        @test length(figure_assets) == 110
         @test isempty(unreferenced_assets(figure_assets, combined_docs_text))
         svg_assets = filter(f -> endswith(f, ".svg"), figure_assets)
         light_stems = sort([
