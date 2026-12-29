@@ -44,7 +44,9 @@ function sphere_input_digest(root)
                 expr, _ = Meta.parse(text, m.offset)
                 expr isa Expr && expr.head in (:const, :function, :(=)) ||
                     throw(ArgumentError("Invalid sphere input $name"))
-                push!(inputs, string(Base.remove_linenums!(expr)))
+                # Julia can print the last index as either end or var"end".
+                printed = string(Base.remove_linenums!(expr))
+                push!(inputs, replace(printed, "var\"end\"" => "end"))
             end
         end
     end
