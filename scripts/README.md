@@ -69,9 +69,7 @@ Standalone constitutive and sweep scripts write diagnostic figures to `output_fi
 ### Heat loss in the reaction runs
 
 `configs/default.toml` and the 8 files `configs/hydrothermal_reaction_*.toml` let heat escape to a disk at 170 K.
-A closed box retains that heat.
-Run each case again in a separate directory before you compare it with other disk runs.
-Export the reaction data and movie frames again before you plot them.
+The plot scripts read the output folders that these files name, so compare only runs with the same surface condition.
 For a closed box, set `disk.enabled = false` and `thermodynamics.surface_temperature = "insulated"` in these files.
 
 ## Running Architecture Figures

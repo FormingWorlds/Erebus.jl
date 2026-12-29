@@ -16,6 +16,7 @@ function ib_config(;
     n_steps=1,
     dt_yr=2.0e4,
     savematstep=100,
+    output=OutputConfig(; savematstep=savematstep),
 )
     sv3(a, b, c) = SVector{3,Float64}(a, b, c)
     return SimulationConfig(;
@@ -58,7 +59,7 @@ function ib_config(;
         venting=VentingConfig(; active=false),
         disk=disk,
         atmosphere=atmosphere,
-        output=OutputConfig(; savematstep=savematstep),
+        output=output,
     )
 end
 
@@ -101,6 +102,18 @@ const IB_SWITCHES = (
             for start in (run_simulation, simulation_loop)
                 @test occursin("configs/default.toml", ib_message(() -> start(out)))
                 @test !ispath(out)
+            end
+            # The same holds without any argument; `run_simulation` then reads the command line
+            args = copy(ARGS)
+            empty!(ARGS)
+            try
+                for start in (run_simulation, simulation_loop)
+                    msg = cd(() -> ib_message(start), d)
+                    @test occursin("configs/default.toml", msg)
+                    @test isempty(readdir(d))
+                end
+            finally
+                append!(ARGS, args)
             end
         end
     end
@@ -170,16 +183,21 @@ const IB_SWITCHES = (
             end
             out = joinpath(d, "cli")
             toml = joinpath(d, "restart.toml")
-            write(
-                toml,
-                "[output]\noutput_dir = \"$(escape_string(out))\"\n" *
-                "restart_from = \"$(escape_string(ckpt))\"\n",
+            output = OutputConfig(; output_dir=out, restart_from=ckpt)
+            save_config(toml, ib_config(; n_steps=2, output))
+            for force in (false, true)
+                msg = ib_message(() -> run_simulation(toml; force_restart_config=force))
+                @test occursin("cannot lose heat", msg)
+                @test occursin("configs/default.toml", msg)
+                @test !ispath(out)
+            end
+            # The same file runs on from step 1 once it asks for the closed box
+            save_config(
+                toml, ib_config(; surface_temperature=:insulated, n_steps=2, output)
             )
-            @test load_config(toml).output.restart_from == ckpt
-            msg = ib_message(() -> run_simulation(toml; force_restart_config=true))
-            @test occursin("cannot lose heat", msg)
-            @test occursin("configs/default.toml", msg)
-            @test !ispath(out)
+            @test run_simulation(toml).timestep == 2
+            log = read(joinpath(out, "Erebus_run.log"), String)
+            @test occursin("Resumed simulation from checkpoint", log)
             next = ib_config(; surface_temperature=:insulated, n_steps=2)
             st = ib_quiet() do
                 simulation_loop(next; output_path=d, restart_from=ckpt)
@@ -199,6 +217,18 @@ const IB_SWITCHES = (
             st = ib_run(cfg)
             @test st.timestep == 1
             @test all(isfinite, st.markers.core.tkm)
+        end
+    end
+
+    @testset "The default and the reaction files cool to a disk of 170 K" begin
+        dir = joinpath(@__DIR__, "..", "configs")
+        reaction = filter(startswith("hydrothermal_reaction_"), readdir(dir))
+        @test length(reaction) == 8
+        for file in ("default.toml", reaction...)
+            cfg = load_config(joinpath(dir, file))
+            @test Erebus.check_surface_heat_loss(cfg) === nothing
+            @test cfg.disk.enabled && cfg.disk.model === :fixed
+            @test isapprox(cfg.disk.t_ambient, 170.0; atol=1.0e-9)
         end
     end
 

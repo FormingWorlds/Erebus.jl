@@ -30,32 +30,32 @@ Four boundary treatments enclose the computational domain:
 
 A planetesimal cools only when something takes heat from its surface.
 The walls of the box are insulated, so the air around the body must take up this heat.
-The sticky-air boundary needs air markers to remove heat.
-If the box contains only rock, none of these switches can cool it through the air.
-With air markers, each switch provides a way to lose heat.
+Three switches make the air a heat sink:
 
 - `disk.enabled`: the air has the temperature of the disk.
 - `atmosphere.active`: a 1-D atmosphere sets the temperature of the air.
 - `thermodynamics.surface_radiation`: the surface radiates to the ambient temperature `disk.t_ambient`, also with `disk.enabled = false`.
-  Surface radiation requires `thermodynamics.emissivity > 0`, even if the disk or atmosphere also sets the air temperature.
+  It needs `thermodynamics.emissivity > 0`, because a surface with emissivity 0 lets no heat through, also when the disk or the atmosphere sets the temperature of the air.
+
+These switches act through the air, so a box that holds only rock and no air markers cannot cool, whatever switch is on.
+Erebus does not check this case.
 
 The 8 files `configs/hydrothermal_reaction_*.toml` and `configs/default.toml` use a fixed disk temperature of 170 K.
-The disk takes heat from the rock through the air.
-For a comparison at the same surface temperature, repeat the closed-box cases with this disk.
+The body in these runs loses heat to the disk through the air.
 
-With all 3 switches off, the air can warm up with the rock.
-Heat can pass from rock to air but cannot leave through the walls.
-For this closed box, set `thermodynamics.surface_temperature = "insulated"`.
-If all 3 switches are off and you omit this setting, Erebus stops before the first step of a run or restart.
-The error for this case names all 3 switches and points to `configs/default.toml`.
-Erebus rejects `"insulated"` if any of the 3 switches is on.
+With all 3 switches off, the air has only its initial temperature and warms up with the rock.
+The box then keeps all the decay heat of $^{26}\mathrm{Al}$ and $^{60}\mathrm{Fe}$, and the error of the temperature grows with the length of the run.
+Erebus therefore stops such a run before its first step, and also before the first step of a restart.
+The error message for this case names the 3 switches and points to `configs/default.toml`.
+A benchmark can ask for the closed box with `thermodynamics.surface_temperature = "insulated"`.
+Erebus rejects this value if one of the 3 switches is on, because the box is then not closed.
 A checkpoint of a closed run without this value continues as a closed box only when the restart sets the value and also uses `--force-restart-config`.
 With all three switches off the value does not change the equations, so the run continues with the same physics.
 
 **Known limit.** The insulated box has no heat loss at its surface, but 3 other processes can still change its heat.
 Vented fluid carries its latent heat away (`venting.latent_cooling`).
-Even with the disk off, accretion uses `disk.t_ambient` for the incoming rock before corrections for disk dispersal and impact heat.
-A larger box adds air at its initial temperature.
+Accretion adds rock at the temperature `disk.t_ambient`, also with the disk off; the dispersal of the disk and the heat of the impacts change this temperature.
+Telescoping (`telescoping.active`) enlarges the box during a run and adds air at its initial temperature.
 Venting alone does not count as a heat loss, because it stops when no fluid is left.
 
 !!! details "Where the check runs"

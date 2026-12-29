@@ -457,7 +457,7 @@ end
 """
 Advance the simulation with the configuration `cfg`.
 
-Pass a file such as `configs/default.toml` or change the surface settings of
+Load a file such as `configs/default.toml` with `load_config` or change the surface settings of
 `default_config()`. With no argument the loop stops because all heat sinks are off.
 
 $(SIGNATURES)

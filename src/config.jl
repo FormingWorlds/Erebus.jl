@@ -1533,6 +1533,9 @@ end
 Returns the default simulation configuration matching baseline constants.
 
 $(SIGNATURES)
+
+All 3 heat loss switches are off, so a run needs a changed configuration or a file such as
+`configs/default.toml` (see `check_surface_heat_loss`).
 """
 function default_config(; kwargs...)::SimulationConfig
     return SimulationConfig(; kwargs...)

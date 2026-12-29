@@ -15,7 +15,7 @@ function parse_commandline(; args::Vector{String}=ARGS)
     s = ArgParseSettings()
     @add_arg_table! s begin
         "config_or_output"
-        help = "path to a TOML file such as configs/default.toml"
+        help = "path to a TOML file such as configs/default.toml; a run without a file stops"
         default = "output"
         "--output_path", "-o"
         help = "output path for simulation data (overrides config output_dir if provided)"
@@ -62,10 +62,11 @@ Run a simulation from a TOML file such as `configs/default.toml`.
 $(SIGNATURES)
 
 # Arguments
-- `config_or_output`: Path to the file. With no argument, read the command line.
-  Without a file, an output directory alone or an empty command line leaves all
-  heat sinks off and the run stops. Use `--output_path` to change the directory.
-- `force_restart_config`: Allow the file to override the checkpoint settings.
+- `config_or_output`: Path to the file. With no argument, read the command line, where
+  `--output_path` changes the output directory. With only an output directory or an empty
+  command line, all heat sinks are off and the run stops.
+- `force_restart_config`: Allow the file to override the checkpoint settings. The command
+  line uses `--force-restart-config` instead.
 
 # Returns
 - The simulation state at completion.
