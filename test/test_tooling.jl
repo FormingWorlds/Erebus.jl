@@ -111,6 +111,18 @@ include(joinpath(@__DIR__, "..", "tools", "check_architecture.jl"))
                 occursin("sphere inputs", e) for e in pore_heat_record_errors(record; root)
             )
         end
+        marker = "const REACTION_METAL = 0.2"
+        @test count(marker, source) == 1
+        for (invalid, reason) in (
+            (replace(source, marker => ""), "REACTION_METAL"),
+            (replace(source, marker => marker * "\n" * marker), "REACTION_METAL"),
+            (source * "\nmodule Extra end\n", "one benchmark module"),
+        )
+            write(model, invalid)
+            @test read(model, String) != source
+            @test_throws ArgumentError sphere_input_digest(root)
+            @test any(occursin(reason, e) for e in pore_heat_record_errors(record; root))
+        end
         write(model, replace(source, "\n" => "\r\n"))
         @test isempty(pore_heat_record_errors(record; root))
         write(model, source)
