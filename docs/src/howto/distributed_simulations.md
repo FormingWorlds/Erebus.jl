@@ -116,9 +116,11 @@ norm_val = distributed_norm(topo, X)
 
 The first index selects the field, the second the row and the third the column.
 The reductions omit `topo.halo_width` rows and columns on each side, even at a physical boundary.
-Include those margins in `local_op.Ny1` and `local_op.Nx1`.
-On multiple ranks, check that each physical node contributes exactly once.
-The reduction cannot detect a node that two ranks both count as interior.
+For a global sum, count each physical node on exactly one rank.
+The array in the halo exchange example includes both endpoints of each local interval after you exclude the margins.
+With that layout, the sum counts shared nodes more than once.
+Check which rank owns each node before you compute a global residual.
+Include nodes on the outer boundary in this check.
 A reduction on a flat vector includes the halo entries.
 
 ### Migrating Marker Particles

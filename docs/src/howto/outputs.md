@@ -270,7 +270,7 @@ Erebus provides a determinism contract for simulation reproducibility and restar
 With a fixed seed, reproducibility depends on the direct solver and the settings for the flow calculation.
 - Pseudo-random generation: setting `cfg.solver.seed` initializes the generator. Identical seeds generate identical initial marker positions and property assignments. Different seeds generate different realizations.
 - Marker projection uses tiles by default (`solver.p2m_mode = :tiled`).
-  In buffered mode, the order of accumulation is independent of the thread count.
+  In buffered mode, rounding can differ between one thread and several because the code adds marker contributions in a different order.
   This property of marker projection does not guarantee bitwise agreement of the entire simulation.
 - Process isolation: when running parameter sweeps with `run_ensemble`, each ensemble member executes in an isolated worker process with an independent seed (`spec.seed + i`).
 - For bitwise restart continuity, use the default UMFPACK solver and leave `solver.stokes_skip_active = false`.

@@ -50,7 +50,9 @@ Heating is driven by the short-lived radionuclides $^{26}\text{Al}$ ($t_{1/2} = 
 
 Because the interior is thermally insulating ($k_{\text{rock}} \approx 2.5\text{ W/(m}\cdot\text{K)}$), the interior heats rapidly.
 In a real planetesimal the surface loses heat to its surroundings, so a cold crust stays above the hot interior.
-The short benchmark sets `surface_temperature = "insulated"`, so no heat crosses the walls of the box.
+No heat crosses the outer walls of the box.
+The short benchmark sets `surface_temperature = "insulated"` to keep the surface heat sinks off.
+Heat can still pass from the hot rock to the cooler air inside the box.
 
 ### 2. Pore Ice Melting and Hydrothermal Circulation
 
@@ -100,6 +102,10 @@ Use a cold start to follow the rock from the onset of radiogenic heating.
 
 For the short benchmark, load `configs/core_formation_benchmark.toml`.
 It requests 5 steps with the metal already above the Fe-FeS eutectic of 1213 K.
+The first step can trigger a warning when the metal transport calculation reaches its limit of 2000 substeps.
+Metal transport then stops for the rest of that trial time step.
+The warning does not stop the simulation.
+In this example the temperature change forces a shorter time step, and the run completes all 5 steps.
 The settling calculation requires a silicate melt fraction of at least 0.40.
 Selecting a droplet law does not guarantee that the body reaches this threshold.
 

@@ -45,6 +45,8 @@ surface_temperature = "insulated"  # Closed box: no heat loss
 ```
 
 This example is a closed box and retains all its decay heat.
+The model age increases from 2.25 to about 2.282 million years (Myr) in 10 steps.
+The run stops at step 10, well before the specified end time of 15 Myr.
 For the benchmark configuration, see the [hydrothermal tutorial](../tutorials/hydrothermal_circulation.md).
 A run of a real body needs a way to lose heat, for example the disk temperature.
 Remove the line `surface_temperature = "insulated"` and add this block:
@@ -145,7 +147,9 @@ If the checkpoint has `spherical_metric = true` and `spherical_flow = false`, se
 
 ## 5. Model Protoplanetary Disk Thermal Evolution
 
-To simulate a planetesimal embedded in an evolving protoplanetary disk, configure the `[disk]` section:
+To use this disk model with the first example, change `surface_temperature` from `"insulated"` to `"sticky_air"`.
+Use a single `[disk]` section with the settings below.
+To follow the full transition, increase both `time.n_steps` and `time.endtime`.
 
 ```toml
 [disk]
@@ -162,8 +166,9 @@ albedo              = 0.06                 # Post-dispersal Bond albedo
 ```
 
 The disk temperature gives way to solar radiative equilibrium as the gas disperses.
-The [coupled escape model](../explanations/atmospheric_coupling_and_escape.md) requires the disk gas density to reach zero.
-With this transition width, the disk still contains gas at the end time of 15 Myr in the first example.
+With `atmosphere.active = true`, [thermal escape and escape driven by extreme ultraviolet radiation](../explanations/atmospheric_coupling_and_escape.md) require zero disk gas density.
+With the transition width above, some gas remains at 15 Myr, so these escape processes cannot start by then.
+The escape calculation in section 2 has no such restriction when `atmosphere.active = false`.
 
 ---
 

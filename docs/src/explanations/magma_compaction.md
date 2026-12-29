@@ -15,7 +15,8 @@ Melt can collect in sills below cold rock and release water and latent heat as i
     A forced restart with both options off cannot undo melt movement in the saved state.
     With `launch.jl` or `run_simulation(path)`, look for the warning in `Erebus_run.log` in the output directory.
     File buffering can delay its appearance.
-    A direct call to `simulation_loop` uses the active Julia logger.
+    With `run_simulation(cfg)` or `simulation_loop(cfg)`, the warning goes to the active Julia logger.
+    Neither call creates `Erebus_run.log`.
     The flow of pore water uses pore pressure directly and does not use this term.
 
 Silicate phase boundaries and magma-ocean turbulent conductivity appear in [Silicate Melting & Soft Turbulence](rock_melting.md).
