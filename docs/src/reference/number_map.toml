@@ -3712,7 +3712,7 @@ test_name = "test_validation_bound_share.jl"
 
 [[entry]]
 page = "validation/pore_heat.md"
-number = "33"
+number = "Nx=33"
 test_name = "test_validation_bound_share.jl"
 
 [[entry]]

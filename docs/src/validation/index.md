@@ -47,11 +47,12 @@ The tests for the [vents of a drained sphere](drained_sphere.md) and [rock with 
 The [yield and fracture tests](yield_fracture_solve.md) use exact solutions for 2 cases and the yield and fracture laws for a third.
 The coupled runs have their own records in `benchmarks/records/runs/`.
 
-The tables give measurements from the records.
-The records also identify the configuration and the source of the measurements.
-The check in `tools/check_doc_numbers.jl` compares the tables with the records.
+The records give the measurements, tolerances, configuration hashes and source revisions.
+The check in `tools/check_doc_numbers.jl` fails if a table differs from its record.
 For [ice and water in the pores](pore_heat.md), the record contains archived runs.
-The tests repeat the comparisons with 480 shells and 33 nodes, and check the table with 1920 shells without a simulation.
+The test with 480 shells checks the fraction at the precision of the printed value.
+The test with 33 nodes checks the target interval and the limit on a further decrease.
+The document test checks the table with 1920 shells without a simulation.
 The pore heat exporter only writes the tables from the archive and does not require a clean source tree.
 
 `Pkg.test` repeats the shorter cases.

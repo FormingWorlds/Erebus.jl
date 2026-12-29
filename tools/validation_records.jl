@@ -534,6 +534,7 @@ const REQUIRED_CONFIG_KEYS = Dict{String,NTuple{N,String} where N}(
         "duration_Myr",
         "pore_properties",
         "archive",
+        "late_Myr",
         "late_shares",
         "driver_sha256",
         "binaries",

@@ -4,9 +4,11 @@
 Usage: python3 scripts/generate_validation_pore_heat_figures.py <data_dir> [assets_dir] [preview_dir]
 
 The data folder comes from scripts/export_validation_pore_heat_data.jl.
+The plot of the hydrated fraction uses benchmarks/records/pore_heat.toml.
 """
 
 import sys
+import tomllib
 from pathlib import Path
 
 import matplotlib
@@ -169,7 +171,76 @@ def plot_reaction(load, t: dict):
     return fig, ["upper left", "upper right"]
 
 
+def plot_share(_load, theme: dict):
+    """Show the recorded fractions without a fit between the grid points.
+
+    Parameters
+    ----------
+    _load : callable
+        CSV reader for other figures. This plot reads the sphere record.
+    theme : dict
+        Colours for the marks, target and tolerance interval.
+
+    Returns
+    -------
+    tuple
+        Figure and legend positions for both axes.
+
+    Raises
+    ------
+    OSError
+        If the record cannot be read.
+    tomllib.TOMLDecodeError
+        If the record contains invalid TOML.
+    """
+    record = tomllib.loads(
+        (REPO_ROOT / "benchmarks/records/pore_heat.toml").read_text()
+    )
+    cfg, metrics = record["config"], record["metrics"]
+    shells = np.array(cfg["shells"])
+    nodes = np.array([m["nx"] for m in metrics[1:]])
+    widths = (50 / shells, 140 / (nodes - 1))
+    fractions = (
+        cfg["coarser_shares"] + [metrics[0]["value"]],
+        [m["value"] for m in metrics[1:]],
+    )
+    fig, axes = panels(2, 4)
+    for i, ax in enumerate(axes):
+        m = metrics[i]
+        target, tol = m["reference"], m["atol"]
+        ax.axhspan(
+            target - tol,
+            target + tol,
+            facecolor=theme["moving"],
+            alpha=0.28,
+            label="Test interval",
+        )
+        ax.axhline(target, color=theme["fg"], linestyle=":", lw=1.5, label="Target")
+        ax.plot(
+            widths[i],
+            fractions[i],
+            "o" if i == 0 else "s",
+            color=theme["erebus"],
+            ms=8,
+            label="Recorded fraction",
+        )
+        ax.set_xscale("log", base=2)
+        ax.set_xticks(widths[i], [f"{x:.3f}" for x in widths[i]])
+        ax.set_xlim(min(widths[i]) * 0.78, max(widths[i]) * 1.28)
+        ax.set_ylim(0.60, 0.745)
+        ax.set_xlabel("Grid spacing (km)")
+        ax.set_ylabel("Hydrated fraction")
+        ax.set_title(
+            (
+                "(a) Radial shells at 4.5 Myr",
+                "(b) Erebus at the first step past 4.5 Myr",
+            )[i]
+        )
+    return fig, ["lower left", "lower left"]
+
+
 FIGURES = {
+    "share": plot_share,
     "values": plot_values,
     "cycle": plot_cycle,
     "sphere": plot_sphere,
@@ -218,7 +289,16 @@ def main(data_dir: str, assets_dir: str = "docs/src/assets", preview_dir=None) -
                 raise RuntimeError(f"text crosses a line: {collisions}")
             stem = f"validation_pore_heat_{figure}_{name}"
             color = fig.get_facecolor()
-            fig.savefig(Path(assets_dir) / f"{stem}.svg", facecolor=color)
+            svg = Path(assets_dir) / f"{stem}.svg"
+            if figure == "share":
+                with matplotlib.rc_context({"svg.hashsalt": stem}):
+                    fig.savefig(svg, facecolor=color, metadata={"Date": None})
+                lines = svg.read_text(encoding="utf-8").splitlines()
+                svg.write_text(
+                    "".join(line.rstrip() + "\n" for line in lines), encoding="utf-8"
+                )
+            else:
+                fig.savefig(svg, facecolor=color)
             if preview_dir is not None:
                 Path(preview_dir).mkdir(parents=True, exist_ok=True)
                 fig.savefig(Path(preview_dir) / f"{stem}.png", dpi=80, facecolor=color)

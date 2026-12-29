@@ -4,8 +4,10 @@ Base.include(
     @__MODULE__, joinpath(@__DIR__, "..", "benchmarks", "validation_bound_share.jl")
 )
 using .BoundShareValidation:
-    DEFAULT_RECORDS_DIR, VALIDATION_DOCS_DIR, validate_record_dict, update_record_doc_block!
-using TOML
+    DEFAULT_RECORDS_DIR,
+    VALIDATION_DOCS_DIR,
+    read_bound_share_record,
+    update_record_doc_block!
 
 """
     export_pore_heat!(args; path, docs_dir)
@@ -28,13 +30,8 @@ function export_pore_heat!(
         println(stderr, "Usage: julia --project=tools tools/export_validation_pore_heat.jl")
         return 2
     end
-    data = TOML.tryparsefile(path)
-    if data isa TOML.ParserError
-        println(stderr, sprint(showerror, data))
-        return 1
-    end
-    ok, errors = validate_record_dict(data; check_doc_sync=false)
-    if !ok || data["metadata"]["id"] != "pore_heat"
+    data, errors = read_bound_share_record(path; check_doc_sync=false)
+    if isnothing(data)
         println(stderr, "Invalid sphere record: ", join(errors, "\n"))
         return 1
     end

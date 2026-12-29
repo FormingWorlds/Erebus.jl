@@ -302,7 +302,7 @@ Their late maxima are $321.7$ and $327.9$ K, about $24$ and $18$ K below the 1-D
 The test compares the two 1-D settings, but applies no temperature tolerance to the Erebus curves in panel (b).
 
 **Known limit.**
-Agreement at the late temperature maximum does not ensure the right amount of hydrated silicate.
+Agreement at the late temperature maximum does not ensure the right [fraction of hydrated silicate](#How-much-silicate-holds-water).
 
 With the default `reaction.fluid_overpressure_coupling = true`, this body gets $8$ to $9$ K hotter with $33$ and $65$ nodes.
 The pressure equation of the water then loses the full volume of the water that the minerals bind.
@@ -329,51 +329,82 @@ The measured values need fewer time steps: $2160$ in place of $2882$ with $65$ n
 ## How much silicate holds water
 
 **Why this check exists.**
-Erebus gives too little hydrated silicate on all the grids in the [second table](#All-recorded-values).
-The tests detect a further loss on the coarse grids.
-They also signal when the result enters the target interval, so we can remove the expected failure.
+The tests fail if the hydrated fraction falls below the limit for the grid with $17$ or $33$ nodes per side.
+They also signal when the result reaches the target interval and the expected failure needs a new assessment.
 
 **What it tests.**
-We use the same icy sphere and measure the fraction $X_i$ of silicate that holds water at location $i$.
-The volume mean is $\bar X = \frac{\sum_i w_i X_i}{\sum_i w_i}$.
-In the 1-D model, a shell of inner radius $a$ and outer radius $b$ has weight $w=(b^3-a^3)/3$ per steradian.
-In 2-D, Erebus uses spherical geometry for both the volume and the flow (`spherical_metric` and `spherical_flow`).
-Each rock marker has weight `w3d_m`, the volume it represents.
-This average differs in definition from a mean weighted by silicate moles and from the mass fraction of water.
+We use the icy sphere from the temperature test.
+We compare the radial model at $4.5$ Myr with Erebus at the first time step beyond that age.
+The fast test also checks the fraction at the end of the longer run with $17$ nodes, near $9$ Myr.
+
+At each location $i$, the fraction $X_i$ measures how much of the silicate holds water.
+With weights $w_i$, the volume mean is $\bar X = \frac{\sum_i w_i X_i}{\sum_i w_i}$.
+The weights describe volume, so this mean generally differs from a mean weighted by silicate moles.
+The mass fraction of water in the sphere is a separate quantity.
+
+!!! details "How the two grids represent volume"
+    In the 1-D model, a shell of inner radius $a$ and outer radius $b$ has weight $w=(b^3-a^3)/3$ per steradian.
+    In 2-D, Erebus uses spherical geometry for both the volume and the flow (`spherical_metric` and `spherical_flow`).
+    Each rock marker has weight `w3d_m`, the out-of-plane length $2r$ in metres at distance $r$ from the centre.
+    The mean assigns equal areas to the markers, so the common area cancels.
 
 **How we know the right answer.**
+The two finest grids in the [C calculations](#All-recorded-values) give $0.7128$ and $0.7132$ at $4.1$ Myr.
 We choose $0.713$ as the target, with absolute tolerances of $0.002$ in 1-D and $0.02$ in 2-D.
-These tolerances define test intervals without an estimate of statistical uncertainty.
-A C implementation of the same 1-D equations gives $0.7128$ and $0.7132$ at $4.1$ Myr on its two finest grids.
-The comparison cannot reveal an error common to both sets of equations.
+These tolerances set the limits for the tests.
+They do not estimate the uncertainty in the target.
 The C results decrease from $800$ to $960$ shells.
 We use no fit or assumed rate of convergence.
 
 **Why it matters.**
 The late temperature maximum alone does not tell us how much water the rock binds.
+The deficit is the target minus the measured fraction.
 Even with $129$ nodes per side, the deficit exceeds the 2-D tolerance by $0.00829$.
-The grid sequence alone cannot identify the cause.
+
+```@raw html
+<div class="validation-fig-light">
+```
+![Hydrated fraction against grid spacing in the radial model and Erebus. Only the finest radial grid reaches its target interval.](../assets/validation_pore_heat_share_light.svg)
+```@raw html
+</div>
+<div class="validation-fig-dark">
+```
+![Hydrated fraction against grid spacing in the radial model and Erebus. Only the finest radial grid reaches its target interval.](../assets/validation_pore_heat_share_dark.svg)
+```@raw html
+</div>
+```
 
 **How to read the plot.**
-The temperature plot above cannot show the hydrated fraction, so the [tables](#All-recorded-values) give the values at each resolution.
-The deficit is the target minus the measured fraction.
-A row marked `KNOWN FAIL` lies outside the 2-D interval.
+The vertical axis gives the fraction of hydrated silicate.
+The horizontal axis gives the grid spacing in kilometres, which doubles from one tick to the next.
+The circles in panel (a) show the radial model and the squares in panel (b) show Erebus.
+A result meets the target if the centre of its mark lies inside the shaded band around the dotted line.
+All three squares lie below the band, which explains the `KNOWN FAIL` entries in the [second table](#All-recorded-values).
 
 **Known limit.**
-Only the 1-D model with $1920$ shells enters the interval at $4.5$ Myr.
+Of the Julia runs with radial shells, only the one with $1920$ shells enters the interval at $4.5$ Myr.
 Its margin of $0.00035$ is smaller than the volume fraction of one shell at the reaction front.
 The C run at this age and resolution gives $0.7126$.
-The difference of $0.00125$ from the 1-D model is close to one shell, but its cause remains open.
+The difference of $0.00125$ from the Julia result is close to the volume fraction of one shell.
 The measurements at $4.1$ Myr alone cannot establish that the fraction stays constant until $4.5$ Myr.
+
+!!! details "How the heat sources differ"
+    Both source files give aluminium-26 a half-life of $717000$ years.
+    The Julia function `decay_heat` uses $31540000$ seconds per year for this conversion.
+    The archived C source `front_N8000.c` uses $31557600$ seconds per year.
+    Both use $31557600$ seconds per year for the age of the sphere.
+    The two codes also use different tables for the heat capacity and conductivity of liquid water.
+    The exact source of the C run at $4.5$ Myr is unknown, so we cannot assign its difference to one cause.
 
 !!! details "Test details"
     - The 1-D regression checks the printed value 0.69898 with 480 shells at 4.5 Myr to within 0.000005.
-      It also requires a deficit greater than 0.002.
+      The separate check for a deficit greater than 0.002 follows from this limit.
       The mean can stay within tolerance if a change in reaction rate leaves the same shells fully hydrated.
     - The fast test with 17 nodes gives about 0.494 at 9 Myr.
-      The hydrated fraction must stay between 0.474 and 0.733.
-    - The validation test with 33 nodes stops after the first step beyond 4.5 Myr, at most 5000 years later.
-      The hydrated fraction must stay between 0.606 and 0.733.
+      The hydrated fraction must be at least 0.474 and less than 0.733.
+    - The validation test with 33 nodes (`Nx=33`) stops at the first step beyond 4.5 Myr, at most 5000 years later.
+      The test allows the fraction to differ from the recorded value within the limits below.
+      The hydrated fraction must be at least 0.606 and less than 0.733.
       Both lower limits allow a decrease of 0.02 from the fraction rounded to three decimal places.
     - Both live 2-D tests require finite values.
       A result within 0.02 of 0.713 gives an unexpected pass and fails the suite.
@@ -435,8 +466,19 @@ The third table gives the C runs that end at $4.1$ Myr and two later comparisons
 The time step factor multiplies the diffusion time across a shell.
 The reaction substep factor limits each substep to a fraction of the local reaction time.
 The record gives the command arguments and the SHA-256 digest of each executable.
-The source digest identifies the archived file alone.
-The executables print time with different precision.
+The archive lists the results at $4.1$ Myr in `results.txt`.
+The run files are `sens.txt` for `f8000` and `s3_1.txt` through `s3_3.txt` for `f8000t`.
+The exact source files and compiler options for the executables are unknown.
+Only `f8000t` prints the age to three decimal places, as `front_N8000.c` does.
+The other two programs, `f8000` and `f2000`, print one decimal place.
+The source digest identifies only the archived file.
+
+!!! details "Arguments of the archived C program"
+    The field `args` lists the inputs in command order.
+    Arguments 1 to 3 give the shell count, activation energy (J/mol) and upper temperature for the reaction rate (K).
+    Arguments 4 and 5 give the duration (Myr) and heat released per mole of bound water (J/mol).
+    Arguments 6 to 8 scale the reaction substep, diffusion time step and reaction rate, respectively.
+    Arguments 9 to 11 give the initial ice mass fraction, start age (Myr) and time between outputs (Myr).
 
 ```@raw html
 <!-- VALIDATION_RECORD_START: pore_heat -->
@@ -445,7 +487,7 @@ The executables print time with different precision.
 **1-D model and Erebus** in `benchmarks/records/pore_heat.toml`.
 The runs use Julia 1.12.7 and source `7b5df9245ff377c4f74d29cede04ac912e84043c`.
 The last run ends at `2026-12-29T04:17:50Z`.
-The base configuration followed by the Julia benchmark file has SHA-256 `5f32aca1c33466a8bd6ef39c0645b221779069b6a3e188bd4f89f466f0c89000`.
+The base configuration, heat inputs and sphere routines have SHA-256 `7375d4aed5d1dcfcd079eb1896b2d8affad3a049e7bf023de531ee3c8d928031`.
 The archive scripts run outside the repository.
 
 ```sh
@@ -475,7 +517,7 @@ bash n129/run.sh 129
 
 **C implementation** in the external archive `2026-12-29-bound-share`.
 The archived source `front_N8000.c` has SHA-256 `5190ebdde5bbf0c4c4af58f082d654e7488e1620c8e687e98229a284f9fc67c0`.
-The runs at 4.1 Myr use `jobs.txt` and `jobs3.txt` with output in `results.txt`.
+The commands for 4.1 Myr appear in `jobs.txt` and `jobs3.txt`.
 The 4.5 Myr and 9 Myr results come from `mine_1920_orig.txt` and `sens.txt`.
 
 | Program | Shells | Age (Myr) | Time step factor | Reaction substep factor | Front (km) | Hydrated fraction |

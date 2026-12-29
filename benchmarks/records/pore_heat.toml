@@ -5,9 +5,9 @@ page = "validation/pore_heat.md"
 src_commit = "7b5df9245ff377c4f74d29cede04ac912e84043c"
 timestamp_utc = "2026-12-29T04:17:50Z"
 julia_version = "1.12.7"
-config_sha256 = "5f32aca1c33466a8bd6ef39c0645b221779069b6a3e188bd4f89f466f0c89000"
+config_sha256 = "7375d4aed5d1dcfcd079eb1896b2d8affad3a049e7bf023de531ee3c8d928031"
 reference_type = "Prescribed comparison interval"
-reference_citation = "C implementation of the same 1-D equations, archive 2026-12-29-bound-share"
+reference_citation = "Radial shell calculations in C, archive 2026-12-29-bound-share"
 
 [config]
 shells = [60, 120, 240, 480, 960, 1920]
@@ -19,9 +19,10 @@ coarser_shares = [0.61406, 0.63230, 0.66033, 0.69898, 0.70887]
 commands = ["bash n1d/run.sh 60 120 240 480 960 1920", "bash n129/run.sh 33 65", "bash n129/run.sh 129"]
 c_source = "front_N8000.c"
 c_sha256 = "5190ebdde5bbf0c4c4af58f082d654e7488e1620c8e687e98229a284f9fc67c0"
+late_Myr = 9.0
 late_shares = [0.61406, 0.63230, 0.66033, 0.69898, 0.70887, 0.71135]
 archive = "2026-12-29-bound-share"
-driver_sha256 = ["7a3ed7bd134bb3cef7488ae4c4f08223d27a12109d773091063b5d36616eb7e5", "3c802d2b2df2d32dc8baa7510cb2a8d09397690afded86f3c7004dbca9aa7a29"]
+driver_sha256 = { "n1d/n1d.jl" = "7a3ed7bd134bb3cef7488ae4c4f08223d27a12109d773091063b5d36616eb7e5", "n129/n129.jl" = "3c802d2b2df2d32dc8baa7510cb2a8d09397690afded86f3c7004dbca9aa7a29" }
 binaries = { f2000 = "f16e3246f63fdeae8cb57945696a1f17bc2238a6e8dacf095a9221e51d8a7ea5", f8000 = "cbabcd46b7a4bfc5f68858c438237900cf7b56fbdb77f685aa25d14c65ccd9f2", f8000t = "4f860d3f41c7544c650efa311b790c97889e8caf7a43316e89d10267ce2d9561" }
 external = [
     { program = "f8000", args = "700 63800 5000 1.6 40000 0.05 0.2 1 0.25 2.5 1.6", share = 0.7083, front_km = 44.57 },
