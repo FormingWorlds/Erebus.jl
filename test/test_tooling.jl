@@ -1495,7 +1495,7 @@ end
             # coverage and 73 min without it. Each one needs a weight, since most are slow.
             weight_map = Dict(sharding_mod.DEFAULT_TEST_WEIGHTS)
             weight(f) = get(weight_map, f, sharding_mod.DEFAULT_FAST_TEST_WEIGHT)
-            @test sum(weight, validation) ≈ 139.0 rtol = 0.2
+            @test sum(weight, validation) ≈ 139.0 rtol = 0.05
             @test issubset(validation, keys(weight_map))
 
             # Per job: parts, group and limit of the longest part, in minutes of the weights.
