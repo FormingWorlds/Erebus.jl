@@ -202,7 +202,7 @@ function generate_readme_ci_sentence(ci_info)::String
         " (plus " * _format_matrix_clause(ci_info.push_only_matrix) * " on pushes to `main`)"
     end
 
-    return "3. Open a pull request against `main`. Continuous Integration verifies the sharded test suite (`test`: $pr_clause on `ubuntu-latest`$push_clause), MKL_jll PARDISO extension (`mkl_extension`), merged coverage (`coverage`), quick simulation on `macos-latest` (`macos-test`), documentation (`docs`), code style formatting (`format`), and dedicated checks for architecture ratchet (`check_architecture`), performance budget (`check_budget`), bitwise determinism (`check_determinism`), sharded validation records (`check_validation`), and test quality standards (`test-quality`)."
+    return "3. Open a pull request against `main`. Continuous Integration verifies the sharded test suite (`test`: $pr_clause on `ubuntu-latest`$push_clause), MKL_jll PARDISO extension (`mkl_extension`), merged coverage (`coverage`), quick simulation on `macos-latest` (`macos-test`), documentation (`docs`), code style formatting (`format`), and dedicated checks for architecture ratchet (`check_architecture`), performance budget (`check_budget`), bitwise determinism (`check_determinism`), sharded validation records (`check_validation`), the hydrated fraction figure (`pore_heat_figure`), and test quality standards (`test-quality`)."
 end
 
 function check_readme_ci(; rewrite::Bool=false)
@@ -270,6 +270,7 @@ function check_readme_ci(; rewrite::Bool=false)
         "check_budget",
         "check_determinism",
         "check_validation",
+        "pore_heat_figure",
         "test-quality",
     ]
     for j in required_jobs

@@ -201,6 +201,8 @@ def _share_data(record):
         cfg["duration_Myr"], 2.0, rel_tol=0, abs_tol=0
     ):
         raise ValueError("Expected a sphere run from 2.5 to 4.5 Myr")
+    if cfg["pore_properties"] != "temperature":
+        raise ValueError("Expected temperature-dependent pore properties")
     if cfg["shells"] != shells or cfg["nodes"] != nodes:
         raise ValueError("Unexpected grids for the hydrated fraction")
     target = 0.713
@@ -213,9 +215,13 @@ def _share_data(record):
         age_ok = 4.5 < age <= 4.505 if nx else isclose(age, 4.5, rel_tol=0, abs_tol=0)
         if (
             not age_ok
+            or row["case"] != "reacting_sphere"
+            or row["comparison"] != "isapprox"
             or row["units"] != "dimensionless"
             or row["id"] != name
+            or isinstance(row["nx"], bool)
             or row["nx"] != nx
+            or isinstance(row["rtol"], bool)
             or not isclose(row["reference"], target, rel_tol=0, abs_tol=0)
             or not isclose(row["atol"], tol, rel_tol=0, abs_tol=0)
             or not isclose(row["rtol"], 0, rel_tol=0, abs_tol=0)
@@ -360,7 +366,9 @@ def main(data_dir: str, assets_dir: str = "docs/src/assets", preview_dir=None) -
             svg = Path(assets_dir) / f"{stem}.svg"
             if figure == "share":
                 with matplotlib.rc_context({"svg.hashsalt": stem}):
-                    fig.savefig(svg, facecolor=color, metadata={"Date": None})
+                    fig.savefig(
+                        svg, facecolor=color, metadata={"Date": None, "Creator": None}
+                    )
                 lines = svg.read_text(encoding="utf-8").splitlines()
                 svg.write_text(
                     "".join(line.rstrip() + "\n" for line in lines), encoding="utf-8"

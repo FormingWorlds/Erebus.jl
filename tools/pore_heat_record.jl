@@ -59,9 +59,17 @@ function sphere_input_digest(root)
         for item in only(tree).args[end].args
             expr = without_doc(item)
             expr isa Expr || continue
-            body = Meta.isexpr(expr, :const) ? expr.args[1] : expr
+            # Inspect the signature but hash the full definition, including macros.
+            body = expr
+            while Meta.isexpr(body, :macrocall) && length(body.args) >= 3
+                body = body.args[end]
+            end
+            body = Meta.isexpr(body, :const) ? body.args[1] : body
             body isa Expr && body.head in (:function, :(=)) || continue
             lhs = body.args[1]
+            while Meta.isexpr(lhs, :where) || Meta.isexpr(lhs, :(::))
+                lhs = lhs.args[1]
+            end
             name = Meta.isexpr(lhs, :call) ? lhs.args[1] : lhs
             name isa Symbol || continue
             push!(get!(definitions, name, Expr[]), expr)
@@ -171,9 +179,17 @@ function pore_heat_record_errors(data; root=joinpath(@__DIR__, ".."))
         !isequal(cfg["start_Myr"], 2.5) ||
         !isequal(cfg["duration_Myr"], 2.0) ||
         !isequal(cfg["late_Myr"], 9.0) ||
-        !fractions(cfg["coarser_shares"], 5) ||
         !fractions(cfg["late_shares"], 6)
         push!(errors, "Invalid sphere grids, ages or fractions")
+    end
+    fractions(cfg["coarser_shares"], 5) ||
+        push!(errors, "Invalid sphere field coarser_shares")
+    cfg["pore_properties"] == "temperature" ||
+        push!(errors, "Invalid sphere field pore_properties")
+    for key in ("archive", "c_source")
+        name = cfg[key]
+        name isa String && !isempty(strip(name)) ||
+            push!(errors, "Invalid sphere field $key")
     end
     commands = cfg["commands"]
     commands isa Vector && length(commands) == 3 && all(x -> x isa String, commands) ||
