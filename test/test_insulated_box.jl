@@ -249,7 +249,8 @@ const IB_SWITCHES = (
             (; atmosphere=AtmosphereConfig(; active=true)),
         )
             heat = gain(ib_run(ib_config(; kw..., body...)).markers.core)
-            @test 0.0 < heat < 0.9 * decay
+            # Rounding alone gives a small positive gain, so the lower limit is not 0
+            @test 0.01 * decay < heat < 0.9 * decay
         end
     end
 
