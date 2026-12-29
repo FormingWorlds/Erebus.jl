@@ -421,7 +421,8 @@ function update_marker_redox!(
         T_val = max(100.0, tkm[m])
         P_val = max(0.0, pfm[m])
 
-        if Fm !== nothing && Fm[m] > 0.0
+        # Temperature alone can give a positive melt fraction even in pure metal.
+        if Fm !== nothing && Fm[m] > 0.0 && xfe !== 1.0
             out = equilibrate_melt_redox_fe(
                 marker_redox_components(n_fe0, n_fe2, n_fe3),
                 T_val,

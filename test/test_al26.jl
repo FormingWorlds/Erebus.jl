@@ -445,7 +445,7 @@ end
         m = argmax(a.Xfe_bulk)
         @test isone(a.Xfe_bulk[m])
         ferric = g.nFe3_m[m]
-        @test ferric > g.nFe2_m[m] * cfg.redox.initial_x_ferric
+        @test ferric / (g.nFe2_m[m] + ferric) ≈ cfg.redox.initial_x_ferric + 0.25 rtol=1e-12
         a.tkm[m] = 1800.0
         result = try
             Erebus._preupdate_marker_redox!(g, a.core, cfg, length(a); inputs...)
