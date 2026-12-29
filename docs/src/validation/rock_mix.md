@@ -204,12 +204,21 @@ This amounts to 0.481 % of its oxidised iron.
 Both tests leave reactions with water off.
 Other bodies can have larger errors.
 
+Organic matter, CO, $\mathrm{CO_2}$ and $\mathrm{CH_4}$ also keep their amount per kilogram of silicate.
+In a test at 1350 K, only the rock inside half the radius held carbon.
+After 3 steps of 1000 years with flow, the body lost 9.685 % of the carbon in these 4 forms.
+With carbon only outside this radius the body gained 1.314 %.
+With the same amount everywhere the carbon stayed constant to round-off.
+Carbon in the metal, dissolved carbon and graphite move with the flow, which conserves their sum.
+
 Bound water moves with the silicate.
 In a test at 2160 m/s, wet and dry rock shared 20 cells when the metal began to flow.
 In the first 100 years, the change in bound water per cell ranged from a loss of 0.131 % to a gain of 4.177 %.
 The total mass of bound water in the body stayed constant to round-off.
 
-The log entry `Metal flow balance` gives the relative changes in all iron, oxidised iron and bound water for each accepted step with flow.
+The log entry `Metal flow balance` gives the relative changes in all iron, oxidised iron, bound water and all carbon for each accepted step with flow.
+It also gives the total carbon after the flow, in kg, or in kg per metre of depth without `geometry.spherical_metric`.
+All carbon means the carbon in the metal, dissolved in the silicate, in graphite, in organic matter and in the 3 gases.
 The changes cover metal flow alone, after accretion and the reaction of the rock with water.
 A reservoir that stays empty gives zero.
 A gain from an empty reservoir gives `missing` because the relative change has no denominator.
@@ -219,7 +228,9 @@ A gain from an empty reservoir gives `missing` because the relative change has n
     - The test also takes a rock with $1$ % iron and $16$ % FeS, which keeps solid FeS beside its melt.
     - With uniform FeO, 3 steps of 1000 years conserve the free iron and FeS to `1.0e-10` in a sphere and a disk.
     - The test "The metal flow balance measures a loss of 0.3 percent of all iron" removes iron from the oxides and 3 % of the bound water.
+    - The same test removes a tenth of the organic carbon.
     - It checks the relative changes against the imposed losses to an absolute tolerance of `1.0e-12`.
+    - The test "Metal flow changes the carbon that stays per kg of silicate" compares the printed carbon with a separate sum over the markers to `1.0e-12`, and the 2 changes above to `5.0e-4` %.
     - A run that stops and starts again gives the same markers, bit for bit. This and the next check compare runs of Erebus with each other.
     - With heat of $^{26}$Al and flow for 40 000 years, a run of 20 steps differs from 1 of 10 steps by at most 3 % of the warming and 0.5 % of the change in sulfur, and from 1 of 40 steps by less.
     - Test ids: testsets "The melt takes the sulfur of the melt along", "The body keeps its iron, FeS, H, C and N while the metal flows", "A run keeps its iron and FeS, and the core takes the sulfur" and "Shorter time steps give the same temperature and sulfur" in `test/test_rock_mix.jl`.

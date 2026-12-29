@@ -163,31 +163,51 @@ function _restore_rock_before_exchange!(
 end
 
 """
-Sum the iron and bound water of a rock mix with the weights of the metal flow.
+Carbon in the silicate of each marker [kg/kg]: dissolved, graphite, organic matter and the
+carbon of CO, CO2 and CH4.
+"""
+function _silicate_carbon(markers::MarkerArrays)
+    a = silicate_amounts(markers)
+    carbon = zeros(length(markers))
+    for (amount, unit) in (
+        (a.XCm, 1.0e-6),
+        (a.X_graphite_m, 1.0),
+        (a.X_refr_C_m, 1.0),
+        (a.nC_graphite_m, M_C),
+        (a.nCO_m, M_C),
+        (a.nCO2_m, M_C),
+        (a.nCH4_m, M_C),
+    )
+        amount === nothing || (carbon .+= unit .* amount)
+    end
+    return carbon
+end
+
+"""
+Sum the iron, bound water and carbon of a rock mix with the weights of the metal flow.
 
 $(SIGNATURES)
 
 # Arguments
 - `markers`: marker arrays with the amounts of silicate and metal
 - `cfg`: simulation configuration
-- `sulfur`: sulfur of the metal [ppm by mass] at the time of those amounts
 
 # Returns
-- `NamedTuple`: all iron, oxidised iron and bound water [kg, or kg/m in a planar body]
+- `NamedTuple`: all iron, oxidised iron, bound water and all carbon [kg, or kg/m in a planar
+  body]. The carbon is that of the metal, dissolved in the silicate, organic and in the gases.
 """
-function _metal_flow_inventory(
-    markers::MarkerArrays, cfg::SimulationConfig, sulfur=markers.groups.metal.Xfe_S_m
-)
+function _metal_flow_inventory(markers::MarkerArrays, cfg::SimulationConfig)
     (; core, groups) = markers
     geo = cfg.geometry
     ring = _amounts_without_ring(geo.spherical_metric, geo.spherical_flow)
-    metal_iron = oxidised = bound = 0.0
+    silicate_carbon = _silicate_carbon(markers)
+    metal_iron = oxidised = bound = carbon = 0.0
     for m in eachindex(core.tm)
         core.tm[m] < 3 || continue
         depth = ring ? core.w3d_m[m] : 1.0
         n = core.n_rock_m[m] * depth
         silicate = n * VDˢ * cfg.materials.rhosolidm[core.tm[m]]
-        w_S = sulfur[m] * 1.0e-6
+        w_S = groups.metal.Xfe_S_m[m] * 1.0e-6
         metal = core.v_metal_m[m] * depth * metal_phase_density(w_S)
         metal_iron += metal * (1.0 - w_S)
         oxidised += if cfg.redox.active
@@ -197,12 +217,13 @@ function _metal_flow_inventory(
             silicate * groups.metal.w_Fe_silicate0_m[m]
         end
         bound += n * core.XWsolidm[m] * MH₂O
+        carbon += silicate * silicate_carbon[m] + metal * groups.metal.Xfe_C_m[m] * 1.0e-6
     end
-    return (; iron=metal_iron + oxidised, oxidised, bound)
+    return (; iron=metal_iron + oxidised, oxidised, bound, carbon)
 end
 
 """
-Relative changes in iron and bound water due to metal flow alone.
+Relative changes in iron, bound water and carbon due to metal flow alone.
 
 $(SIGNATURES)
 
@@ -235,7 +256,7 @@ counts as new water of the step.
 - `XWsolidm_new`: hydrated fraction of the silicate after it moved [-]
 
 # Returns
-- Relative changes of all iron, oxidised iron and bound water [-], or `nothing` without a mix.
+- `nothing`
 
 # Throws
 - `ErrorException`: if the reaction of these markers did not keep their water
@@ -245,7 +266,7 @@ function _trade_moved_metal!(
     cfg::SimulationConfig,
     ws::SimulationWorkspaces,
     XWsolidm_new::Vector{Float64},
-)
+)::Nothing
     core, acc = state.markers.core, state.accumulators
     Xfe_bulk = state.markers.groups.metal.Xfe_bulk
     traded = filter(
@@ -254,20 +275,13 @@ function _trade_moved_metal!(
     _count_reaction_before_trade!(acc, core, cfg, traded)
     water() = rock_water_mass(core, core.XWsolidm, core.phinewm; markers=traded)
     before = water()
-    # The metal has its new sulfur already, but the marker still holds its initial volumes.
-    initial = if has_rock_mix(cfg)
-        _metal_flow_inventory(state.markers, cfg, ws.Xfe_S_m_step_start)
-    else
-        nothing
-    end
     trade_silicate_for_metal!(core, Xfe_bulk, XWsolidm_new)
     if cfg.geometry.spherical_metric && !cfg.geometry.spherical_flow
         wb = acc.water_budget
         acc.water_budget = (; wb..., new=wb.new + water() - before)
     end
     _keep_silicate_iron!(state, cfg, ws)
-    initial === nothing && return nothing
-    return _metal_flow_change(initial, _metal_flow_inventory(state.markers, cfg))
+    return nothing
 end
 
 """
@@ -889,7 +903,9 @@ $(SIGNATURES)
 - `ws`: work arrays with the marker fields at the start of the step
 
 # Returns
-- Relative changes in total iron, oxidised iron and bound water, or `nothing` without exchange.
+- `NamedTuple`: `relative_change` of all iron, oxidised iron, bound water and all carbon [-], and
+  `total_carbon` after the flow [kg, or kg/m in a planar body]. `nothing` without a rock mix or
+  without exchange.
 """
 function _run_metal_segregation_step!(state, coords, cfg, ws)
     g = state.grids
@@ -904,6 +920,7 @@ function _run_metal_segregation_step!(state, coords, cfg, ws)
     nC_gr = has_redox ? state.markers.groups.redox.nC_graphite_m : nothing
     _keep_rock_before_exchange!(state, ws)
     XWsolidm_new = copy(core.XWsolidm)
+    before = has_rock_mix(cfg) ? _metal_flow_inventory(state.markers, cfg) : nothing
     geo = cfg.geometry
 
     seg_res = apply_metal_segregation!(
@@ -965,7 +982,12 @@ function _run_metal_segregation_step!(state, coords, cfg, ws)
         workspace=ws.metal_segregation,
     )
     if seg_res.n_subcycles > 0
-        metal_balance = _trade_moved_metal!(state, cfg, ws, XWsolidm_new)
+        _trade_moved_metal!(state, cfg, ws, XWsolidm_new)
+        if before !== nothing
+            after = _metal_flow_inventory(state.markers, cfg)
+            relative_change = _metal_flow_change(before, after)
+            metal_balance = (; relative_change, total_carbon=after.carbon)
+        end
     end
     state.accumulators.max_v_seg_prev = seg_res.max_v_char
     return metal_balance

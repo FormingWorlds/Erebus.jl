@@ -3441,6 +3441,16 @@ number = "1.0e-12"
 test_name = "test_rock_mix.jl"
 
 [[entry]]
+page = "validation/rock_mix.md"
+number = "9.685"
+test_name = "test_rock_mix.jl"
+
+[[entry]]
+page = "validation/rock_mix.md"
+number = "1.314"
+test_name = "test_rock_mix.jl"
+
+[[entry]]
 page = "validation/rock_with_metal.md"
 number = "3780"
 test_name = "test_rock_metal.jl"

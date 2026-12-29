@@ -636,7 +636,7 @@ function simulation_loop(
                     end
 
                     if res.metal_balance !== nothing
-                        @info "Metal flow balance" timestep relative_change=res.metal_balance
+                        @info "Metal flow balance" timestep res.metal_balance...
                     end
                     break # Plastic iterations converged
                 end
