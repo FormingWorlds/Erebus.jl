@@ -659,12 +659,20 @@ function _validate_rock_mix(cfg::SimulationConfig)
         ),
     )
     if cf.percolation_active || cf.settling_active
-        share = max(start_rock(cfg).share, accreted_rock(cfg).share)
-        share <= cf.phi_pack || throw(
-            ArgumentError(
-                "rock_mix holds the metal share $share by volume, more than phi_pack ($(cf.phi_pack))",
+        for (rock, source) in (
+            (start_rock(cfg), "rock_mix"),
+            (
+                accreted_rock(cfg),
+                "accretion.w_metal_iron_accreted and accretion.w_metal_sulfide_accreted",
             ),
         )
+            rock.share <= cf.phi_pack || throw(
+                ArgumentError(
+                    "$source sets the metal share to $(rock.share) by volume, " *
+                    "more than phi_pack ($(cf.phi_pack))",
+                ),
+            )
+        end
     end
     return nothing
 end

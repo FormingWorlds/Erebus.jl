@@ -150,7 +150,9 @@ end
         -> SimulationConfig
 
 Configuration of a dry rock body of 50 km radius with 20 % ice-filled pores, heated by 26Al and
-60Fe from 1.5 Myr on: the ice melts, the rock takes up the water and frees it again near 667 K.
+60Fe from 1.5 Myr onwards.
+Metal occupies 20 % of the dry rock by volume.
+The ice melts and the rock takes up the water, which it releases near 667 K.
 
 # Arguments
 - `Nx`: Number of basic nodes per side.
@@ -183,6 +185,7 @@ function long_body_config(;
             stokes_skip_active=true,
         ),
         thermodynamics=ThermalConfig(; hr_fe=true),
+        coreformation=CoreFormationConfig(; Xfe_bulk=0.20),
         poroelasticity=PoroelasticConfig(; hydrofracture=true),
         materials=MaterialConfig(;
             tenssolidm=SVector(tensile, tensile, 1.0e8),
