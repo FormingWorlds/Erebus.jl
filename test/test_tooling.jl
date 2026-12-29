@@ -84,12 +84,38 @@ include(joinpath(@__DIR__, "..", "tools", "check_architecture.jl"))
         model = joinpath(root, "benchmarks", "validation_pore_heat.jl")
         open(io -> println(io, "# End of the benchmark"), model, "a")
         @test isempty(pore_heat_record_errors(record; root))
+        source = read(model, String)
+        for (old, new) in (
+            ("(filling.T_melt, filling.dT_ice)", "(250.0, 20.0)"),
+            ("_melting_range(::Tuple) = (273.0", "_melting_range(::Tuple) = (253.0"),
+        )
+            @test count(old, source) == 1
+            write(model, replace(source, old => new))
+            @test occursin(new, read(model, String))
+            @test any(
+                occursin("sphere inputs", e) for e in pore_heat_record_errors(record; root)
+            )
+        end
+        write(model, replace(source, "\n" => "\r\n"))
+        @test isempty(pore_heat_record_errors(record; root))
+        write(model, source)
         ice = joinpath(root, "benchmarks", "validation_ice_melting.jl")
         text = read(ice, String)
         changed = replace(text, "333.55e3" => "100.0e3")
         @test changed != text
         write(ice, changed)
         @test any(e -> occursin("sphere inputs", e), pore_heat_record_errors(record; root))
+        repinned = deepcopy(record)
+        repinned["metadata"]["config_sha256"] = sphere_input_digest(root)
+        errors = pore_heat_record_errors(repinned; root)
+        @test any(occursin("archived measurements", e) for e in errors)
+        write(ice, replace(text, "ICE_HEAT = 1000.0" => "ICE_HEAT =\n    1000.0"))
+        @test read(ice, String) != text
+        @test isempty(pore_heat_record_errors(record; root))
+        write(ice, replace(read(ice, String), "333.55e3" => "100.0e3"))
+        @test any(
+            occursin("sphere inputs", e) for e in pore_heat_record_errors(record; root)
+        )
     end
     sphere = Base.invokelatest(getfield, checks, :BoundShareValidation)
     check = Base.invokelatest(getfield, sphere, :check_bound_share_record)
@@ -150,6 +176,14 @@ include(joinpath(@__DIR__, "..", "tools", "check_architecture.jl"))
         write(joinpath(dir, page), "No table")
         @test Base.invokelatest(export_page, String[]; docs_dir=dir) == 1
         @test read(joinpath(dir, page), String) == "No table"
+        start = "```@raw html\n<!-- VALIDATION_RECORD_START: pore_heat -->"
+        stop = "<!-- VALIDATION_RECORD_END: pore_heat -->\n```"
+        for damaged in ("$stop\n$start", "$start\n$block", "$block\n$stop")
+            write(joinpath(dir, page), damaged)
+            @test Base.invokelatest(export_page, String[]; docs_dir=dir) == 1
+            @test read(joinpath(dir, page), String) == damaged
+        end
+        @test_throws DomainError Base.invokelatest(export_page, String[]; path="")
     end
 end
 
