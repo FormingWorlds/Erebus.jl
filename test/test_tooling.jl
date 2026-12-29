@@ -1492,25 +1492,25 @@ end
             workflow(name) = read(joinpath(repo_root, ".github", "workflows", name), String)
             nightly = workflow("nightly.yml")
             # The weights are minutes with coverage. The validation files took 139 min with
-            # coverage and 73 min without it.
+            # coverage and 73 min without it. Each one needs a weight, since most are slow.
             weight_map = Dict(sharding_mod.DEFAULT_TEST_WEIGHTS)
             weight(f) = get(weight_map, f, sharding_mod.DEFAULT_FAST_TEST_WEIGHT)
             @test sum(weight, validation) ≈ 139.0 rtol = 0.2
+            @test issubset(validation, keys(weight_map))
 
-            # Limits of the longest part, in minutes with coverage. A slow runner takes 1.48
-            # times as long and the other steps up to 9 min: 34 min fit in the 60 min of the
-            # coverage job. Without coverage 39 min take at most 30 of the 45 min.
-            for (text, expected, limits) in (
+            # Per job: parts, group and limit of the longest part, in minutes of the weights.
+            # The slowest runner took 1.53 times the weights plus 9 min of other steps, so 33 min
+            # fit in 60 min. Without coverage 39 min are at most 30 min at the usual speed.
+            for (text, expected) in (
                 (
                     workflow("CI.yml"),
-                    [(7, "all"), (2, "fast"), (4, "validation")],
-                    [34.0, 39.0, 39.0],
+                    [(7, "all", 33.0), (2, "fast", 39.0), (4, "validation", 39.0)],
                 ),
-                (nightly, [(6, "all")], [39.0]),
+                (nightly, [(6, "all", 39.0)]),
             )
                 jobs = sharded_jobs(text)
-                @test [(job.n, job.group) for job in jobs] == expected
-                for (job, limit) in zip(jobs, limits)
+                @test [(job.n, job.group) for job in jobs] == [e[1:2] for e in expected]
+                for (job, (_, _, limit)) in zip(jobs, expected)
                     @test job.matrix == 1:(job.n)
                     @test job.named
                     files = group_files(job.group)
