@@ -21,6 +21,27 @@ using .RockMixValidation:
 
 isdefined(@__MODULE__, :RMV) || const RMV = RockMixValidation.RMV
 
+# Rock whose markers have an array for each form of carbon, without any reaction of carbon
+const CARBON_ROCK = (;
+    refractory=RefractoryConfig(; active=true, kinetics_active=false),
+    volatiles=VolatilesConfig(; active=true),
+    melting=MeltingConfig(; active=true),
+)
+
+"""Give the markers of `mask` the same amount of each form of carbon, and the others none."""
+function fill_carbon!(groups, mask)
+    (; metal, hcnspo, volatiles, redox) = groups
+    metal.Xfe_C_m .= 250.0 .* mask
+    volatiles.XCm .= 125.0 .* mask
+    volatiles.X_graphite_m .= 0.003 .* mask
+    hcnspo.X_refr_C_m .= 0.002 .* mask
+    redox.nC_graphite_m .= 0.04 .* mask
+    redox.nCO_m .= 0.01 .* mask
+    redox.nCO2_m .= 0.03 .* mask
+    redox.nCH4_m .= 0.02 .* mask
+    return nothing
+end
+
 @testset "The rock holds its iron, FeS and FeO, $(mix.iron) + $(mix.sulfide) wt%" for mix in
                                                                                       ROCK_MIXES
 
@@ -689,9 +710,10 @@ end
 end
 
 @testset "The metal flow balance measures a loss of 0.3 percent of all iron" begin
-    cfg = mix_body_config(ROCK_MIXES[3]; X0=0.5, flow=true)
+    cfg = mix_body_config(ROCK_MIXES[3]; X0=0.5, flow=true, CARBON_ROCK...)
     markers = RMV.body_state(cfg).state.markers
     (; core, groups) = markers
+    fill_carbon!(groups, trues(length(core.tm)))
     before = Erebus._metal_flow_inventory(markers, cfg)
     # Of 1 kg of dry rock, 0.12 kg is free iron and 0.07 kg is FeO.
     oxidised = 0.07 * MIX_FE / MIX_FEO
@@ -700,6 +722,11 @@ end
     @test isapprox(before.iron, mass * total; rtol=1.0e-12)
     @test isapprox(before.oxidised, mass * oxidised; rtol=1.0e-12)
     @test isapprox(before.bound, 0.5 * sum(core.n_rock_m) * Erebus.MH₂O; rtol=1.0e-12)
+    # Per kg of silicate: 125 ppm dissolved, 0.3 % graphite, 0.2 % organic, and 0.1 mol of C
+    # as graphite, CO, CO2 and CH4. The metal, 0.20 of the rock, holds 250 ppm.
+    in_silicate = 125.0e-6 + 0.003 + 0.002 + 0.1 * Erebus.M_C
+    carbon = 0.80 * in_silicate + 0.20 * 250.0e-6
+    @test isapprox(before.carbon, mass * carbon; rtol=1.0e-12)
     plain = RMV.with_fields(cfg; redox=RedoxConfig(; active=false))
     dry = Erebus._metal_flow_inventory(RMV.body_state(plain).state.markers, plain)
     @test isapprox(dry.iron, before.iron; rtol=1.0e-12)
@@ -708,14 +735,62 @@ end
     groups.redox.nFe2_m .*= 1.0 - loss
     groups.redox.nFe3_m .*= 1.0 - loss
     core.XWsolidm .*= 0.97
+    groups.hcnspo.X_refr_C_m .*= 0.9
     after = Erebus._metal_flow_inventory(markers, cfg)
     change = Erebus._metal_flow_change(before, after)
     @test isapprox(change.iron, -0.003; atol=1.0e-12)
     @test isapprox(change.oxidised, -loss; atol=1.0e-12)
     @test isapprox(change.bound, -0.03; atol=1.0e-12)
-    empty = (; iron=0.0, oxidised=0.0, bound=0.0)
+    @test isapprox(change.carbon, -0.80 * 0.1 * 0.002 / carbon; atol=1.0e-12)
+    empty = map(zero, before)
     @test all(iszero, Erebus._metal_flow_change(empty, empty))
     @test all(ismissing, Erebus._metal_flow_change(empty, after))
+end
+
+@testset "Metal flow changes the carbon that stays per kg of silicate, $profile" for (
+    profile, lost
+) in (
+    (:uniform, 0.0), (:inner, 9.685), (:outer, -1.314)
+)
+    cfg = mix_body_config(ROCK_MIXES[3]; flow=true, phi0=0.05, T0=1350.0, CARBON_ROCK...)
+    (; state, coords, ws) = RMV.body_state(cfg)
+    (; core, groups) = state.markers
+    state.timestep += 1
+    state.dt = 1000.0 * RMV.YEAR_S
+    Erebus.prepare_step_ambient!(state, coords, cfg, ws)
+    Erebus.interpolate_markers_to_grid!(
+        state,
+        coords,
+        cfg;
+        p2m_workspace=ws.p2m,
+        thread_buffers=ws.thread_buffers,
+        interp_arrays=ws.interp_arrays,
+        rock_sums=ws.rock_sums,
+    )
+    Erebus.solve_gravity!(state, coords, cfg; F_grav=ws.F_grav, RP=ws.RP, SP=ws.SP)
+    r = hypot.(core.xm .- cfg.geometry.xcenter, core.ym .- cfg.geometry.ycenter)
+    inner = r .<= 0.5 * cfg.geometry.rplanet
+    fill_carbon!(
+        groups, profile === :uniform ? trues(length(r)) : inner .== (profile === :inner)
+    )
+    # Organic matter, CO, CO2 and CH4 stay per kg of silicate, the rest moves with the flow
+    function per_silicate()
+        (; nCO_m, nCO2_m, nCH4_m) = groups.redox
+        share = groups.hcnspo.X_refr_C_m .+ Erebus.M_C .* (nCO_m .+ nCO2_m .+ nCH4_m)
+        return Erebus.VDˢ * MIX_RHO_SIL * sum((core.n_rock_m .* share)[core.tm .< 3])
+    end
+    first_held = per_silicate()
+    for _ in 1:3
+        held, total = per_silicate(),
+        Erebus._metal_flow_inventory(state.markers, cfg).carbon
+        Erebus.snapshot_step_start_inventories!(ws, state, cfg)
+        balance = Erebus._run_metal_segregation_step!(state, coords, cfg, ws)
+        change = per_silicate() - held
+        @test isapprox(balance.relative_change.carbon, change / total; atol=1.0e-12)
+        @test isapprox(balance.total_carbon, total + change; rtol=1.0e-12)
+    end
+    lost_percent = 100.0 * (1.0 - per_silicate() / first_held)
+    @test isapprox(lost_percent, lost; atol=5.0e-4)
 end
 
 @testset "The table of the body counts the sulfur of the metal" begin
