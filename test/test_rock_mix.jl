@@ -1660,6 +1660,37 @@ end
     end
 end
 
+@testset "Organic sulfur and phosphorus of an alloy given by volume" begin
+    base = RMV.metal_body_config(; x=0.2, flow=true, phi0=0.05, T0=1750.0, reaction=false)
+    refractory = RefractoryConfig(;
+        active=true,
+        kinetics_active=true,
+        f_refr_C=0.03,
+        f_refr_H=0.001,
+        f_refr_N=0.001,
+        f_refr_S=0.005,
+        f_refr_P=0.002,
+    )
+    cfg = RMV.with_fields(
+        base;
+        redox=RedoxConfig(; active=true),
+        coreformation=CoreFormationConfig(; percolation_active=true, Xfe_bulk=0.2),
+        refractory,
+        VOLATILE_ROCK...,
+    )
+    (; state, coords) = RMV.body_state(cfg)
+    (; core, groups) = state.markers
+    (; metal, hcnspo) = groups
+    rock = core.tm .< 3
+    @test count(rock) > 100 && !Erebus.has_rock_mix(cfg)
+    @test all(isequal(0.2), metal.Xfe_bulk[rock])
+    state.dt = 1000.0 * RMV.YEAR_S
+    Erebus.update_pyrolysis!(state, coords, cfg)
+    @test minimum(metal.Xfe_bulk[rock]) > 0.2
+    @test all(isequal(refractory.f_refr_S), hcnspo.X_refr_S_m[rock])
+    @test all(isequal(refractory.f_refr_P), hcnspo.X_refr_P_m[rock])
+end
+
 @testset "Iron inventory of an alloy given by volume before reduction" begin
     # Reduction can exhaust FeO to the last bit, which determines the oxygen fugacity.
     redox = Erebus.setup_marker_redox_properties(
