@@ -192,9 +192,11 @@ def plot_share(_load, theme: dict):
         If the record cannot be read.
     tomllib.TOMLDecodeError
         If the record contains invalid TOML.
+    ValueError
+        If a hydrated fraction is not finite.
     """
     record = tomllib.loads(
-        (REPO_ROOT / "benchmarks/records/pore_heat.toml").read_text()
+        (REPO_ROOT / "benchmarks/records/pore_heat.toml").read_text(encoding="utf-8")
     )
     cfg, metrics = record["config"], record["metrics"]
     shells = np.array(cfg["shells"])
@@ -204,6 +206,8 @@ def plot_share(_load, theme: dict):
         cfg["coarser_shares"] + [metrics[0]["value"]],
         [m["value"] for m in metrics[1:]],
     )
+    if not all(np.isfinite(series).all() for series in fractions):
+        raise ValueError("The hydrated fractions must be finite")
     fig, axes = panels(2, 4)
     for i, ax in enumerate(axes):
         m = metrics[i]
@@ -276,6 +280,8 @@ def main(data_dir: str, assets_dir: str = "docs/src/assets", preview_dir=None) -
             try:
                 fig, places = draw(load, theme)
             except FileNotFoundError as err:
+                if figure == "share":
+                    raise
                 print(f"left out {figure}: {err}")
                 plt.close("all")
                 break
