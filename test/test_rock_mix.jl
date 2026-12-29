@@ -78,6 +78,8 @@ end
         only(parts.sulfide);
         rtol=1.0e-12,
     )
+    sulfur = Erebus._sulfur_ppm(only(parts.sulfide), true)
+    @test isapprox(sulfur, metal.Xfe_S_m[m]; rtol=1.0e-12)
     rho_metal, free_iron = Erebus._metal_of_marker(NaN, metal.Xfe_S_m, m)
     @test isapprox(rho_metal, only(parts.mass); rtol=1.0e-12)
     @test isapprox(free_iron, mix.iron / (mix.iron + mix.sulfide); atol=1.0e-12)
@@ -1549,7 +1551,7 @@ end
         end
     end
     # At the end of the melting the sulfur of the last solid is a quotient of 2 round-off errors
-    for w_S in (0.35, prevfloat(0.35), prevfloat(0.35, 2))
+    for w_S in (nextfloat(0.35, 2), 0.35, prevfloat(0.35), prevfloat(0.35, 2))
         last_solid = Erebus.compute_normative_mineral_assemblage(
             1500.0, 0.35, 0.01, 0.002, 0.001, cfg; mix_melt=(; F=prevfloat(1.0), w_S)
         )
