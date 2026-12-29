@@ -8,7 +8,7 @@ For the complete list of parameters, data types, physical units, and default val
 
 ## 1. Configure a Hydrothermal Benchmark Simulation
 
-To set up a 2D hydrothermal circulation benchmark with radiogenic heating and water phase changes, create a `.toml` configuration file with the following core sections:
+To set up a 2D hydrothermal circulation example with radiogenic heating and water phase changes, create a `.toml` configuration file with the following core sections:
 
 ```toml
 [grid]
@@ -23,7 +23,7 @@ rcrust   = 50000.0  # Crustal boundary radius [m]
 xcenter  = 70000.0  # Center x-coordinate [m]
 ycenter  = 70000.0  # Center y-coordinate [m]
 psurface = 1000.0   # Surface pressure anchor [Pa]
-spherical_metric = false       # A 2-D disk, as in this benchmark
+spherical_metric = false       # A 2-D disk, as in this example
 gravity_mode     = "poisson2d" # Gravity of the disk
 
 [time]
@@ -42,7 +42,8 @@ thermal_buoyancy = true   # Enable Darcy thermal buoyancy
 surface_temperature = "insulated"  # Closed box: no heat loss
 ```
 
-The benchmark is a closed box: it keeps all its decay heat.
+This example is a closed box and retains all its decay heat.
+For the benchmark configuration, see the [hydrothermal tutorial](../tutorials/hydrothermal_circulation.md).
 A run of a real body needs a way to lose heat, for example the disk temperature.
 Remove the line `surface_temperature = "insulated"` and add this block:
 
@@ -127,7 +128,6 @@ To resume a simulation from a saved checkpoint, specify `restart_from`:
 output_dir   = "output_run1"
 restart_from = "output_run1/output_00010.jld2"
 savematstep  = 10
-visstep      = 1
 
 [time]
 n_steps = 50  # Advance through step 50

@@ -8,8 +8,10 @@ Melt can collect in sills below cold rock and release water and latent heat as i
     Leave both `compaction_active` and `eruption_active` at their default value of `false`.
     The code defines compaction pressure as rock pressure minus melt pressure.
     Both the melt velocity and the eruption condition use it with the opposite sign, as if it were melt overpressure.
-    Runs with `compaction_active = true` issue a warning at startup.
-    The water flow uses pore pressure directly.
+    Start a new run with both options off if you used this pressure term.
+    The code warns once per start when `compaction_active = true`, even if magma transport is off.
+    For a command-line run, read the warning in `Erebus_run.log` in the output directory.
+    The flow of pore water uses pore pressure directly and does not use this term.
 
 Silicate phase boundaries and magma-ocean turbulent conductivity appear in [Silicate Melting & Soft Turbulence](rock_melting.md).
 Configuration parameters appear in [Configuration Schema](../reference/config_schema.md#magma_transport).
@@ -37,6 +39,8 @@ A positive $P_\mathrm{comp}$ means that the rock pressure $P_s$ exceeds the melt
     The bulk viscosity and compaction length are $\zeta_m = \xi_\mathrm{bulk}\eta_s/\max(F_m, \phi_{\min,\mathrm{bulk}})$ (`bulk_viscosity_ratio = 1.0`, `min_bulk_porosity = 0.005`) and $\delta_c = \mathrm{clamp}(\sqrt{[(\zeta_m + \tfrac{4}{3}\eta_s)/\eta_m]k_m}, 100, 50000)\;\text{m}$.
 
 **Where this is checked.** `test/test_magma_transport.jl` checks the pressure calculation.
+Its eruption case expects a blocked face to open under excess rock pressure.
+This test checks the implemented sign and cannot establish that melt overpressure drives eruption.
 [Spherical Compaction](../validation/spherical_compaction.md) tests water flow.
 Neither establishes the direction of the magma flux driven by compaction pressure.
 
@@ -80,7 +84,8 @@ When rising magma encounters a cold subsolidus chondritic lid, three optional sh
 - **Exsolution** can transfer excess water from silicate melt to the pore fluid ([Volatile Solubility & Cold Venting](degassing_and_venting.md)).
 
 **Known limit.** These transfers leave carbon, nitrogen and sulfur on the marker.
-They do not move those elements into the pores or track their transport with migrating melt.
+They do not move those elements into the pores.
+The melt transport step does not carry the dissolved volatile inventories, including water, with the melt.
 
 ### Dissipation, Sensible Heat, and Sill Crystallization
 

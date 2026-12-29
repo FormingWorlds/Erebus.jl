@@ -59,13 +59,14 @@ In the Marker-in-Cell method, a low-density, low-viscosity "sticky-air" buffer s
 Doubling the box width quadruples its 2-D area, leaving a new empty outer frame three times the area of the old box.
 Each new outer cell is immediately seeded with fresh sticky-air markers (16 markers per cell by default) at the ambient air temperature and zero rock, metal, or volatile content.
 
-### Gravity Modes and Exact Mass-Energy Conservation
+### Gravity and conservation checks when the domain doubles
 
 Under the default enclosed-mass radial gravity mode, gravitational acceleration integrates directly over concentric 3-D marker shells and needs no matrix rebuild when the box doubles.
 Under the optional 2-D Poisson potential mode, the 5-point Laplacian reassembles once on the enlarged grid ([Gerya, 2019](../reference/bibliography.md#Primary-References)).
 
 Preexisting rock and metal markers are never deleted or rescaled, and newly seeded sticky-air markers hold zero rock, metal, or volatile mass.
-Domain doubling therefore conserves total 3-D solid rock mass, rock thermal energy, H-C-N-S volatile inventories, redox electron budgets, and metallic core volume to floating-point machine precision.
+The tests below check selected marker sums and mass budgets.
+They do not establish conservation of total energy or of the redox budget.
 
 !!! details "Sticky-air material defaults, Poisson Laplacian, and conservation tolerances"
     Sticky air (`tm = 3`) defaults to `materials.etasolidm[3] = 1.0e16 Pa s` (versus `1.0e19 Pa s` for solid rock) and `materials.rhosolidm[3] = 1.0 kg/m^3`.

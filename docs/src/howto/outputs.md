@@ -267,11 +267,14 @@ Erebus provides a determinism contract for simulation reproducibility and restar
 
 ### Determinism Contract
 
-Single-threaded runs and multi-threaded runs guarantee bitwise reproducibility under fixed seed values:
+With a fixed seed, reproducibility depends on the direct solver and the settings for the flow calculation.
 - Pseudo-random generation: setting `cfg.solver.seed` initializes the generator. Identical seeds generate identical initial marker positions and property assignments. Different seeds generate different realizations.
 - Thread count invariance: particle-to-mesh interpolation (`p2m_mode = :buffered`) uses 16 fixed logical chunks. The accumulation order is invariant to `Threads.nthreads()`. Simulations run with 2 threads or 4 threads produce bitwise identical results.
 - Process isolation: when running parameter sweeps with `run_ensemble`, each ensemble member executes in an isolated worker process with an independent seed (`spec.seed + i`).
-- Checkpoint restart continuity: a run resumed from a checkpoint reproduces the continuous run bitwise across all marker arrays, grid fields, atmosphere state, RNG state, time accumulators, and (when `output.transfer_log_mode` is unchanged) the transfer log.
+- For bitwise restart continuity, use the default UMFPACK solver and leave `solver.stokes_skip_active = false`.
+  Keep `output.transfer_log_mode` unchanged to preserve the transfer log.
+  With flow reuse enabled, a restart always solves for flow on the first step, which a continuous run can skip.
+  Parallel PARDISO reductions can also change the last bits after a restart.
 
 ### Checkpoint Contents and Schema v2
 
@@ -292,7 +295,9 @@ When you resume from a checkpoint:
 - Grid settings (`Nx`, `Ny`, `xsize`, `ysize`) and `[geometry]` settings must match the checkpoint, also with `--force-restart-config`, or the solver raises a `CheckpointError`.
   `geometry.spherical_flow` takes the value of `geometry.spherical_metric` when the file does not set it; if the checkpoint has `spherical_metric = true` and `spherical_flow = false`, set `geometry.spherical_flow = false` in the restart file.
 - Configuration comparison verifies configuration compatibility:
-  - Differences in `[output]` settings (except `track_hydration_temperature` and `track_water_rock_ratio`), time progression settings (`time.n_steps`, `time.endtime`, `time.start_step`), `solver.seed` and the plastic loop acceleration settings (`solver.anderson_depth`, `solver.plastic_stall_passes`) are permitted.
+  - You can change `time.n_steps`, `time.endtime`, `time.start_step` and `time.dxymax_air`.
+    You can change all output settings except `track_hydration_temperature` and `track_water_rock_ratio` without an override.
+  - The solver permits changes to `seed`, `anderson_depth`, `plastic_stall_passes`, `direct_solver`, `pardiso_nthreads`, `pardiso_max_refine` and settings with the prefix `stokes_skip_`.
   - Restarting a checkpoint with `output.transfer_log_mode = :summary` compacts loaded transfer records per `(step, channel, element)`, and restarting with `:none` clears them.
   - Differences in other physics or solver fields raise a typed `CheckpointError` unless `--force-restart-config` is provided.
   - A different `porosity.model` raises a `CheckpointError` also with `--force-restart-config`, because the dry porosity marker arrays of `henke2012` cannot be added or dropped on restart.

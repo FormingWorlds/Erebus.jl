@@ -47,8 +47,8 @@ julia --project=. -e 'using Pkg; Pkg.instantiate()'
 
 This installs all required direct and transitive dependencies:
 - `StaticArrays.jl`: Compile-time sized static arrays for computational stencils.
-- `LinearSolve.Krylov` supplies iterative solvers.
-  The direct UMFPACK solver uses Julia's `SparseArrays` package.
+- `LinearSolve.jl` supplies iterative solvers through its `Krylov` module.
+- Julia's `SparseArrays` package provides access to the default direct solver, UMFPACK.
 - `ExtendableSparse.jl`: Fast dynamic sparse matrix assembly.
 - `TOML.jl`: Standard library TOML configuration parser.
 - `JLD2.jl`: HDF5-compatible binary checkpoint storage.

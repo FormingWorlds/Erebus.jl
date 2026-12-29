@@ -75,7 +75,7 @@ With `thermodynamics.surface_radiation = true`, heat crosses the outer half-cell
 Linearizing that radiative flux against ambient temperature defines a radiative heat-transfer coefficient that combines in series with solid rock thermal conductivity ([Gerya, 2019](../reference/bibliography.md#Primary-References)).
 Radiation limits heat loss at low surface temperatures.
 As the surface heats up, conduction through the rock can limit the flux instead.
-An active atmosphere reduces the radiative coefficient by a factor of $1 + 0.75\tau_\mathrm{LW}$, where $\tau_\mathrm{LW}$ is the longwave optical depth.
+An active atmosphere divides the radiative coefficient by $1 + 0.75\tau_\mathrm{IR}$, where $\tau_\mathrm{IR}$ is the thermal infrared optical depth.
 If the atmospheric equilibrium temperature is positive, it replaces the ambient temperature in the radiation law.
 
 !!! details "Sigmoid dispersal blend, vacuum equilibrium, and series interface conductivity"

@@ -1,6 +1,7 @@
 # Tutorial: Planetesimal Differentiation
 
-This tutorial follows iron and sulfur in a preheated planetesimal.
+This tutorial follows the drainage of molten iron and iron sulfide through a preheated planetesimal.
+The benchmark sets a fixed sulfur fraction in the metal and does not track sulfur separately.
 The short benchmark starts above the melting point of the metal but below the silicate solidus.
 The final example describes how to start a separate calculation with ice.
 
@@ -283,14 +284,19 @@ To study a cold start over the first 3.5 Ma, change the benchmark settings as fo
   Set `disk.enabled = true` or `thermodynamics.surface_radiation = true`, so that the surface can lose heat.
   Both use the ambient temperature `disk.t_ambient`, which is 170 K by default.
 - Set `materials.tkm0 = [150.0, 150.0, 150.0]` for an initial cold mixture.
-  Keep `materials.XWsolidm_init = [0.0, 0.0, 0.0]` for initially anhydrous rock with ice in its pores.
+  Keep `materials.XWsolidm_init = [0.0, 0.0, 0.0]` to start with no chemically bound water in the rock.
+  The cold pores contain ice.
 - Set `time.start_time = 0.0` and `time.endtime = 3.5e6` (years).
 - Set `time.n_steps = 10000`.
+  Increase `output.savematstep` if you do not need a checkpoint at every step.
   The run stops at this step limit or at the end time, whichever comes first.
 - Set `venting.active = true` and `venting.mode = "hydrofracture_gated"`.
+  This surface condition does not enable hydrofracture in the interior, which requires `poroelasticity.hydrofracture = true`.
 - Set `escape.active = true` and `escape.multi_species = true`.
   Keep all 10 default entries in `escape.species_list`.
-- Set `volatiles.active = true` and `volatiles.speciation_active = true` to calculate the gas composition.
+- Set `volatiles.active = true` to track the volatile inventories on the markers.
+  Set `volatiles.initial_water_wtpct = 0.0` to exclude the default 1 wt% of dissolved water.
+- Set `volatiles.speciation_active = true` to calculate the gas composition.
 
 Speciation partitions the available elements among gas species.
 It supplies no carbon, nitrogen or sulfur to the vent flux by itself.

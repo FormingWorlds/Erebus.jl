@@ -7,7 +7,7 @@ Larger planetary embryos bind transient disk gas envelopes, trap outgoing interi
 This chapter covers three coupled atmospheric processes:
 - Magma-ocean volatile degassing and melt-atmosphere equilibrium.
 - Coupled C-H-N-O-S reservoir tracking, nebular gas capture and boil-off, and radiative blanketing.
-- Thermal Jeans effusion, sound-speed blow-off, extreme-ultraviolet (XUV) photoevaporation, and multi-species drag escape.
+- Thermal Jeans effusion, sound-speed blow-off, photoevaporation by X-rays and extreme ultraviolet radiation (XUV), and multi-species drag escape.
 
 Melt solubility laws and cold-lid venting appear in [Volatile Solubility & Cold Venting](degassing_and_venting.md).
 Configuration parameters and defaults appear in [Configuration Schema](../reference/config_schema.md#atmosphere).
@@ -129,19 +129,22 @@ An exact analytical integrator advances this piecewise-linear equation across bo
 
 ### Stellar XUV Photoevaporation and Multi-Species Collisional Drag
 
-Young stars emit intense extreme-ultraviolet (XUV) radiation that stays saturated for roughly the first 100 Myr before decaying as a power law in stellar age ([Ribas et al., 2005](../reference/bibliography.md#Coupled-Atmospheres,-Gas-Envelopes,-and-Radiative-Equilibrium)).
+Young stars emit intense XUV radiation that stays saturated for roughly the first 100 Myr before decaying as a power law in stellar age ([Ribas et al., 2005](../reference/bibliography.md#Coupled-Atmospheres,-Gas-Envelopes,-and-Radiative-Equilibrium)).
 Absorbed XUV heating in the upper atmosphere drives energy-limited photoevaporative mass loss, enhanced by stellar tidal gravity when the planetary Hill sphere approaches the body radius ([Watson et al., 1981](../reference/bibliography.md#Coupled-Atmospheres,-Gas-Envelopes,-and-Radiative-Equilibrium); [Erkaev et al., 2007](../reference/bibliography.md#Coupled-Atmospheres,-Gas-Envelopes,-and-Radiative-Equilibrium)).
 
 After the protoplanetary disk disperses, a vigorous outflow of light hydrogen or water vapor collides with heavier molecules such as $\mathrm{CO_2}$, $\mathrm{N_2}$, and $\mathrm{SO_2}$ and drags them upward ([Burgers, 1969](../reference/bibliography.md#Coupled-Atmospheres,-Gas-Envelopes,-and-Radiative-Equilibrium); [Zahnle and Kasting, 1986](../reference/bibliography.md#Coupled-Atmospheres,-Gas-Envelopes,-and-Radiative-Equilibrium); [Hunten et al., 1987](../reference/bibliography.md#Coupled-Atmospheres,-Gas-Envelopes,-and-Radiative-Equilibrium)).
 Instead of restricting drag to a two-species crossover approximation, the coupled atmosphere solves the collisional drag balance simultaneously for any number of gas species ([Attia and Lichtenberg, 2026](../reference/bibliography.md#Coupled-Atmospheres,-Gas-Envelopes,-and-Radiative-Equilibrium)).
 That solution identifies which heavy gases remain gravitationally bound and how strongly escaping species fractionate relative to one another, reproducing classic binary and ternary crossover limits ([Zahnle et al., 1990](../reference/bibliography.md#Coupled-Atmospheres,-Gas-Envelopes,-and-Radiative-Equilibrium); [Chassefière, 1996](../reference/bibliography.md#Coupled-Atmospheres,-Gas-Envelopes,-and-Radiative-Equilibrium); [Gu and Chen, 2023](../reference/bibliography.md#Coupled-Atmospheres,-Gas-Envelopes,-and-Radiative-Equilibrium)).
 
+Set `atmosphere.active`, `escape.active` and `escape.xuv_driven` to `true` for XUV escape.
+Without the coupled atmosphere, `escape.xuv_driven` has no effect.
+The coupled model requires gas in the atmosphere and a disk gas density of exactly zero for thermal or XUV escape.
+A disabled disk gives zero density from the start.
+An enabled disk with the default `disk.dispersal_active = false` prevents both forms of escape.
+With dispersal active, escape must wait until the dispersal weight rounds to 1, well after the midpoint `disk.t_dispersal_myr`.
+The model uses the larger of the thermal and XUV escape fluxes.
+
 !!! details "Energy-limited XUV flux, Roche tidal factor, and Karush-Kuhn-Tucker (KKT) drag equations"
-    Set `atmosphere.active`, `escape.active` and `escape.xuv_driven` to `true` for escape driven by stellar X-rays and extreme ultraviolet radiation (XUV).
-    Without the coupled atmosphere, `escape.xuv_driven` has no effect.
-    The coupled calculation requires gas in the atmosphere and zero disk density.
-    A disabled disk gives zero density from the start.
-    The model uses the larger of the thermal and XUV escape fluxes.
     The stellar flux is $F_\mathrm{XUV} = F_\mathrm{sat}/d_\mathrm{AU}^2$ for $t \le t_\mathrm{sat}$, where $d_\mathrm{AU}$ is the orbital distance in astronomical units.
     The defaults are `F_xuv_1au_sat = 1.361 W/m^2` and `t_sat_yr = 1.0e8 yr`.
     After saturation, the flux decreases as $(t/t_\mathrm{sat})^{-1.23}$ (`beta_xuv = 1.23`).

@@ -64,7 +64,12 @@ Exiting requires both yield convergence ($\mathrm{YERRNOD} < \texttt{yerrmax}$) 
     On a cold start (`titer = 1`), pass 1 applies one damped resistance step from pre-solve pressures; on `titer > 1` within the same step, carried $(r_x, r_y)$ are re-clamped to $[r_{\min}, \max(R_0, r_{\min})]$ without a pass-0 jump, where $r_{\min} = \max(R_0\,k_{\phi} / \max(k_{\phi}, \texttt{k\_frac\_max}), r_{\mathrm{floor}})$ and $r_{\mathrm{floor}} = \texttt{rx\_floor\_prefactor}/\texttt{k\_frac\_max}$ (unpacking in log-state applies $r_{\mathrm{floor}}$ before the face-specific permeability ceiling projection).
     At exit, the $\Delta\ln r < 0.05$ check bounds the residual relative mismatch between assembled Darcy face resistances and post-solve constitutive values to at most about 5 % ($e^{0.05} - 1 \approx 5.1\;\%$) on active internal faces.
     A non-finite coupled state stops the loop immediately as not converged; a mid-pass $\Delta t$ cut resets relaxation history, trust radii, and the stall counter before continuing at the smaller $\Delta t$.
-    Failing to lower the convergence merit ($\mathrm{YERRNOD}$ in the Anderson path, or $\max(\mathrm{YERRNOD}/\texttt{yerrmax}, \Delta\ln r / \texttt{hf\_tol})$ with default $\texttt{hf\_tol} = 0.05$ in the coupled hydrofracture path; plain Picard with `solver.anderson_depth = 0` skips Anderson stagnation tracking) by strictly more than a relative $10^{-12}$ below the last qualifying best value over `solver.plastic_stall_passes = 1000` consecutive passes ends the loop and triggers snapshot rollback and $\Delta t$ halving.
+    The Anderson method uses $\mathrm{YERRNOD}$ as the measure of convergence.
+    Plain Picard iteration (`solver.anderson_depth = 0`) skips the Anderson stall check.
+    The coupled hydrofracture method uses $\max(\mathrm{YERRNOD}/\texttt{yerrmax}, \Delta\ln r / \texttt{hf\_tol})$, with $\texttt{hf\_tol} = 0.05$ by default.
+    A decrease counts as progress if it exceeds $10^{-12}$ of the best value at the last such decrease.
+    The loop stops after `solver.plastic_stall_passes` consecutive passes without progress (1000 by default).
+    The solver restores the snapshot and retries with the smaller of half the target step and the proposed next step.
     When `venting.active = true`, surface venting evaluates from the previous-pass pressures inside the linear solve (outside the inner convergence residual) and refreshes from the converged pressures immediately on exit (`_refresh_venting_rate!`).
 
 **Where this is checked.** `test/test_numerics.jl`, `test/test_hydrofracture_stability.jl`, and `test/test_simulation_modular_steps.jl`.

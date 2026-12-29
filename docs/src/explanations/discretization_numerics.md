@@ -144,7 +144,8 @@ Under uniform isotropic 3-D dilation or compression, all three normal strain rat
 
 To keep fluid drainage, melt compaction, and thermal advection consistent with the spherical continuity rows, three coupled operators apply the exact same P-cell face multipliers $m_F = w_F/w_P$:
 - **Surface venting conductance** scales rock-air boundary drainage into 3-D volumetric sink rates.
-- **Silicate-melt compaction pressure** evaluates matrix dilation from the weighted 3-D solid velocity divergence.
+- **Silicate-melt compaction pressure** uses the weighted 3-D divergence of the solid velocity.
+  Leave `magma_transport.compaction_active = false` because the [pressure term has the wrong sign](magma_compaction.md) in melt flow.
 - **Upwind pore-fluid heat advection** weights inflow face heat fluxes so divergence-free spherical Darcy circulation conserves integrated thermal energy to machine precision.
 
 !!! details "Solver requirements, checkpoint compatibility, and discretization order"

@@ -80,7 +80,8 @@ Before Stage 1 of every step, the driver selects a trial time step $\Delta t$, p
 
 1. **Ambient Disk and Accretion:** updates ambient disk temperature and pressure, converts outer sticky-air markers into newly accreted rock shells, and advances planetary radius ([Planetesimal Accretion Mechanics](accretion_mechanics.md)).
 2. **Radiogenic heating and organic pyrolysis.** The code averages the decay power of $^{26}\mathrm{Al}$ and $^{60}\mathrm{Fe}$ over the trial step.
-   With refractory kinetics active, it evaluates decomposition rates above `refractory.T_pyro_min` (300 K by default).
+   Organic decomposition requires both `refractory.active = true` and `refractory.kinetics_active = true`.
+   The code evaluates the rates above `refractory.T_pyro_min` (300 K by default).
 3. **Marker-to-Grid Projection, Melt, and Gravity:** projects marker properties onto staggered grid nodes, evaluates silicate melt fractions, solves radial self-gravity, and sets radiative surface conductances.
 4. **Serpentine Hydration and Dehydration (outer loop):** advances reversible water-rock reactions and updates nodal reaction water release and latent enthalpy.
 5. **Coupled Stokes-Darcy Flow (outer loop):** solves visco-elasto-plastic rock deformation and Darcy fluid percolation together (or reuses the cached flow state on verified quiescent cooling steps; [Nonlinear Iterations & Timesteps](nonlinear_iterations.md#Quiescent-Stokes-Darcy-Solve-Skipping)).
@@ -137,7 +138,7 @@ Key physical and operational capabilities in `Erebus.jl` (tested in the [Validat
 - Models body growth from pebble and embryo impacts, with domain doubling at constant cell size as radius grows.
 - Computes self-gravity from a 3-D spherical enclosed-mass profile or a 2-D cross-sectional Poisson solve.
 - Reads TOML files, writes restart files, streams run metrics, and executes Latin Hypercube or random parameter sweeps.
-- Supports exact bitwise checks for resumed runs on all markers, grid fields, atmosphere, and random seed states.
+- Tests bitwise restart continuity with the default UMFPACK solver and `solver.stokes_skip_active = false`.
 
 ---
 

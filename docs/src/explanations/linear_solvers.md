@@ -15,6 +15,7 @@ To avoid reallocating sparse matrices on every nonlinear pass, the workspace bui
 
 Two direct lower-upper (LU) factorization engines solve the assembled linear system $\mathbf{L}\mathbf{u} = \mathbf{R}$:
 - **SuiteSparse UMFPACK (default)** uses 1 thread and reuses the symbolic analysis across plastic iterations within a step.
+  For bitwise restart continuity, leave `solver.stokes_skip_active = false`, its default.
   With `solver.stokes_skip_active = true`, the first step after a restart requires a full flow solve.
   A continuous run can skip that solve, so the results can differ at the bit level.
 - **64-bit Intel oneMKL PARDISO (available on `x86_64` Linux when `MKL_jll` is loaded):** factors large grids on multiple OpenMP threads using cached nested-dissection symbolic ordering, monitoring the row-scaled backward residual to trigger fresh symbolic analysis or abort an ill-conditioned step. Parallel OpenMP reductions depend on thread count and cached symbolic state, so PARDISO runs are physically equivalent but not bitwise identical on restarts.

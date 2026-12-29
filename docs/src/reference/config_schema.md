@@ -57,7 +57,7 @@ Grid resolution and domain dimensions are configured per simulation run and cons
 | `start_time` | `Float64` | `2.25e+6` | yr | Simulation start time after CAIs (2.25 Ma) | $\ge 0$ |
 | `endtime` | `Float64` | `15.0e+6` | yr | Total simulation end time (15 Ma) | $> \text{start\_time}$ |
 | `start_step` | `Int` | `1` | - | Initial timestep counter index | $\ge 1$ |
-| `n_steps` | `Int` | `10` | - | Total number of computational timesteps | $\ge 1$ |
+| `n_steps` | `Int` | `10` | - | Last permitted step number, including on restart | $\ge 1$ |
 
 ---
 
@@ -72,7 +72,7 @@ Grid resolution and domain dimensions are configured per simulation run and cons
 | `dsubgrids` | `Float64` | `0.0` | - | Subgrid stress diffusion scaling factor | $\ge 0$ |
 | `randomize_composition` | `Bool` | `true` | - | Multiply each rock marker's initial porosity and wet silicate molar fraction by a random factor in `[0.5, 1.5]` (porosity is always clamped to `[poroelasticity.phimin, poroelasticity.phimax]` and wet fraction to `[0, 1]`); set `false` for spatially uniform composition while keeping random sub-cell marker positions | `true` / `false` |
 | `max_plastic_iterations` | `Int` | `10000` | - | Maximum plastic yielding iterations | $\ge 1$ |
-| `max_thermochemical_iterations` | `Int` | `50` | - | Maximum outer thermochemical and phase-change passes per step attempt before snapshot restore and timestep halving (warns below `3` when `reaction.active = true` or below `2` when `ice_latent_heat = true` with pore water) | $\ge 1$ |
+| `max_thermochemical_iterations` | `Int` | `50` | - | Maximum outer thermochemical and phase-change passes per step attempt before the solver restores the snapshot and retries with a smaller time step (warns below `3` when `reaction.active = true` or below `2` when `ice_latent_heat = true` with pore water) | $\ge 1$ |
 | `max_dt_reductions` | `Int` | `5` | - | Maximum timestep reductions on plastic or thermochemical non-convergence | $\ge 1$ |
 | `yerrmax` | `Float64` | `100.0` | Pa | Plastic yielding tolerance: RMS of $\sigma_{\text{II}} - \sigma_{\text{yield}}$ over yielding nodes | $(0, 10^6]$ |
 | `plastic_cycle_window` | `Int` | `10` | - | Minimum passes of a periodic plastic loop state (viscosity, yield flags, Darcy resistances, adaptive trust radii and damping weights when the coupled hydrofracture loop runs, velocities, pressures, Darcy fluxes, residual, time step; period 1 to 10, relative tolerance $10^{-9}$ per value, at least 3 repetitions of the period) that end the plastic loop as not converged; 0 disables; the cycle record keeps $\max(w, 30) + 11$ state copies | $0$ or $4$ to $100$ |
@@ -371,8 +371,8 @@ Parameters controlling two-phase silicate melt segregation, porous Darcy percola
 | `compaction_length_min` | `Float64` | `100.0` | m | Minimum allowable compaction length scale | $> 0$ |
 | `compaction_length_max` | `Float64` | `50000.0` | m | Maximum allowable compaction length scale | $\ge \delta_{c,\min}$ |
 | `ponding_active` | `Bool` | `false` | - | Enable crustal magma sill ponding beneath subsolidus lid | `true` / `false` |
-| `eruption_active` | `Bool` | `false` | - | Enable volcanic overpressure hydrofracture eruption | `true` / `false` |
-| `tensile_strength` | `Float64` | `1.0e7` | Pa | Crustal rock tensile strength threshold for volcanic eruption | $> 0$ |
+| `eruption_active` | `Bool` | `false` | - | Do not enable. Eruption requires `compaction_active = true` and uses the same [incorrect pressure sign](../explanations/magma_compaction.md). | `true` / `false` |
+| `tensile_strength` | `Float64` | `1.0e7` | Pa | Threshold for comparison with the donor rock pressure minus the melt pressure | $> 0$ |
 | `sensible_heat_transport` | `Bool` | `false` | - | Enable advective sensible enthalpy transport by silicate melt migration | `true` / `false` |
 | `cp_melt` | `Float64` | `1200.0` | $\text{J/(kg K)}$ | Specific isobaric heat capacity of liquid silicate melt | $> 0$ |
 | `sill_cooling_active` | `Bool` | `false` | - | Enable dynamic crystallization and latent heat release for ponded crustal magma sills | `true` / `false` |

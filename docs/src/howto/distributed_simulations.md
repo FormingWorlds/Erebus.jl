@@ -94,28 +94,29 @@ exchange_halos!(topo, A; buffer=buf)
 
 ### Distributed Operator Evaluation
 
-Start with your local `MatrixFreeStokesDarcyOperator` (`local_op`) and the vector `local_x` for the same subdomain.
-Set `global_length` to the number of entries in the global vector.
-The product below uses a halo exchange, and both reductions use the entries of each local vector.
+Use a local `MatrixFreeStokesDarcyOperator` named `local_op` and the topology `topo` for the same subdomain.
+The input `local_x` is a flat Julia vector with 4 entries per node, including the halo nodes.
+The operator exchanges halo values on a copy of the input.
+Pass the local arrays to `mul!`.
+A `DistributedVector` output does not support the kernel that evaluates the local product.
 
 ```julia
 using LinearAlgebra
 
-# Wrap local operator with topology and communication buffer
 dist_op = DistributedStokesDarcyOperator(local_op, topo)
+local_y = similar(local_x)
+mul!(local_y, dist_op, local_x)
 
-# Allocate distributed solution and source vectors
-x = DistributedVector(local_x, topo, global_length)
-y = similar(x)
-
-# Evaluate matrix-vector product without mutating x
-mul!(y, dist_op, x)
-
-# Compute global inner product and norm from local sub-domain arrays
-# distributed_dot and distributed_norm execute a global MPI reduction
-dot_val = distributed_dot(topo, x.local_vec, y.local_vec)
-norm_val = distributed_norm(topo, x.local_vec)
+dims = (4, local_op.Ny1, local_op.Nx1)
+X = reshape(local_x, dims)
+Y = reshape(local_y, dims)
+dot_val = distributed_dot(topo, X, Y)
+norm_val = distributed_norm(topo, X)
 ```
+
+The first index selects the field, the second the row and the third the column.
+With this shape the reductions exclude the halo on each side before they sum across ranks.
+A reduction on a flat vector includes the halo entries.
 
 ### Migrating Marker Particles
 
