@@ -1080,7 +1080,7 @@ end
 end
 
 @testset "The counted parts of the water budget stand apart from its remainder" begin
-    # Last step of a body of 50 km radius at 4.5 Myr [kg]
+    # Synthetic water budget for a body of 50 km radius [kg]
     first_water, vented, added = 1.0455930633819846e17, 1.628107893537254e15, 2.354e9
     function budget(; loss=0.0, start=first_water, vented=vented, cutoff=added, to_air=0.0)
         now = start - vented - to_air + cutoff - loss
@@ -1167,6 +1167,7 @@ end
             "negative vented water",
             (; now=first_water + vented, vented=(-vented), cutoff=0.0),
         ),
+        ("negative inventory", (; start=1.0, now=-1.0, vented=2.0, cutoff=0.0)),
         ("negative start", (; start=-1.0, now=1.0, vented=0.0, cutoff=2.0)),
         ("negative supply", (; supplied=-1.0e16, now=budget().now - 1.0e16)),
     )
@@ -1189,7 +1190,7 @@ end
         @test !passes(; loss, steps=100_000)
         @test !passes(; loss=1.5e-12 * first_water, steps=10_000)
         @test passes(; loss=1.5e-12 * first_water, steps=20_000)
-        # Measured rounding of a quiet body: 6.65e-17 of the first water in each step
+        # Impose a loss proportional to the number of steps.
         @test passes(; loss=6.65e-17 * 1.0e6 * first_water, steps=1_000_000)
         @test !passes(; loss=6.65e-17 * 1.0e6 * first_water, steps=100_000)
         @test_throws ArgumentError passes(; steps=0)
@@ -1363,6 +1364,7 @@ end
             JLD2.load(joinpath(dir, "rest", "output_00005.jld2"), "accumulators").water_budget
         @test isapprox(wb.start, full[1].water; rtol=1.0e-12)
         @test isapprox(wb.vented, full[end].vented; rtol=1.0e-9)
+        @test WBV.check_water_budget(wb, rest[end].step)
         @test isapprox(wb.now + wb.vented, wb.start; rtol=1.0e-10)
     end
 end
