@@ -495,6 +495,7 @@ This case has nothing to draw, because all differences are $0$.
 !!! details "How to update the record"
     The input digest covers the base configuration, the heat constants and the benchmark routines for the sphere.
     It does not cover the solver in `src/`, the package versions or the shell scripts.
+    The input digest misses a second method if its definition uses a qualified name such as `PoreHeatValidation.decay_heat`.
     The driver digests identify the Julia scripts.
     The source revision identifies the solver for the recorded values.
 
