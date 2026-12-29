@@ -126,6 +126,9 @@ end
         @test_throws ArgumentError sealed_cell_rows(
             args...; steam_loss=inactive, dry_nodes=fill(true, 9, 10)
         )
+        @test_throws DimensionMismatch sealed_cell_rows(
+            args...; steam_loss=inactive, dry_nodes=fill(false, 10, 9)
+        )
         for bad in (-1.0e-15, NaN, Inf, 1.0e-8)
             inactive[4, 5] = bad
             @test_throws DomainError sealed_cell_rows(args...; steam_loss=inactive)
@@ -221,7 +224,17 @@ end
 
             Erebus.assemble_and_solve_hydromechanical!(args...; solve...)
             @test isapprox(ws.R[row] - fresh, 2 * rate; rtol=1.0e-10)
-            hm.steam_loss = fill(rate, size(state.grids.DMP))
+            Erebus._snapshot_stokes_skip_reference!(ws.stokes_skip, state)
+            state.timestep += 1
+            hm.steam_loss = zeros(size(state.grids.DMP))
+            hm.steam_loss[4, 5] = rate
+            @test !Erebus._solved_vent_rate_holds(state, cfg, hm)
+            flow = Erebus.solve_stokes_darcy!(
+                args...; titer=1, dt_step_initial=state.dt, skip_lse_solve=true
+            )
+            @test !flow.did_skip_lse
+            @test !ws.stokes_skip.has_ref
+
             larger = Erebus.compute_telescoped_coordinates(coords)
             reset_workspaces_for_grid!(ws, larger, cfg, length(state.markers))
             @test isnothing(ws.hydromech.steam_loss)

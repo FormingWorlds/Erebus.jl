@@ -342,7 +342,7 @@ function _prepare_outer_thermomechanical_pass!(
     want_skip = if titer == 1
         _can_skip_stokes_darcy(state, coords, cfg, ws; will_save_snapshot=will_save_snapshot)
     else
-        step_did_skip && _reaction_source_within_skip_tol(state, cfg)
+        step_did_skip && _reaction_source_within_skip_tol(state, cfg, ws.hydromech)
     end
     return (state.dt, want_skip)
 end
@@ -410,6 +410,7 @@ function _finalize_thermomechanical_step!(
         )
     else
         ws.stokes_skip.has_ref = false
+        ws.hydromech.steam_loss = nothing
     end
     return nothing
 end

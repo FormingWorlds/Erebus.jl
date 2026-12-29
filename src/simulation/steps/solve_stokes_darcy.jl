@@ -113,6 +113,7 @@ function assemble_and_solve_hydromechanical!(
             L_sub=cfg.venting.L_sublimation,
             S_vent_out=state.grids.S_vent_grid,
             vent_pores=ws.hydromech.vent_pores,
+            steam_loss=ws.hydromech.steam_loss,
             DQPF=state.grids.DQPF,
             fluid_overpressure_coupling=cfg.reaction.fluid_overpressure_coupling,
             psurface=cfg.geometry.psurface,
@@ -190,6 +191,7 @@ function assemble_and_solve_hydromechanical!(
             L_sub=cfg.venting.L_sublimation,
             S_vent_out=state.grids.S_vent_grid,
             vent_pores=ws.hydromech.vent_pores,
+            steam_loss=ws.hydromech.steam_loss,
             DQPF=state.grids.DQPF,
             fluid_overpressure_coupling=cfg.reaction.fluid_overpressure_coupling,
             psurface=cfg.geometry.psurface,
@@ -2415,6 +2417,7 @@ function _assemble_hm_for_hf_newton!(
             L_sub=cfg.venting.L_sublimation,
             S_vent_out=g.S_vent_grid,
             vent_pores=hm.vent_pores,
+            steam_loss=hm.steam_loss,
             DQPF=g.DQPF,
             fluid_overpressure_coupling=cfg.reaction.fluid_overpressure_coupling,
             psurface=cfg.geometry.psurface,
@@ -2492,6 +2495,7 @@ function _assemble_hm_for_hf_newton!(
             L_sub=cfg.venting.L_sublimation,
             S_vent_out=g.S_vent_grid,
             vent_pores=hm.vent_pores,
+            steam_loss=hm.steam_loss,
             DQPF=g.DQPF,
             fluid_overpressure_coupling=cfg.reaction.fluid_overpressure_coupling,
             psurface=cfg.geometry.psurface,
@@ -4379,6 +4383,10 @@ function solve_stokes_darcy!(
     end
 
     hm.pf_prev_iter .= g.pf
+    if hm.steam_loss !== nothing
+        ws.stokes_skip.has_ref = false
+        skip_lse_solve = false
+    end
     if skip_lse_solve
         ok, skip_res = _attempt_skipped_stokes_postprocess!(
             state,
@@ -4621,7 +4629,7 @@ $(SIGNATURES)
 function _solved_vent_rate_holds(
     state::SimulationState, cfg::SimulationConfig, hm::HydromechanicalLSEWorkspace
 )::Bool
-    _reaction_source_within_skip_tol(state, cfg) || return false
+    _reaction_source_within_skip_tol(state, cfg, hm) || return false
     g, phimin = state.grids, cfg.poroelasticity.phimin
     return all(CartesianIndices(g.S_vent_grid)) do k
         most = _vent_pore_limit(g.PHI, hm.vent_pores, phimin, k[1], k[2])
@@ -4676,13 +4684,16 @@ $(SIGNATURES)
 # Arguments
 - `state`: Active simulation state (`SimulationState`).
 - `cfg`: Simulation configuration (`SimulationConfig`).
+- `hm`: Hydromechanical workspace with the trial rate of steam loss.
 
 # Returns
-- `Bool`: `true` when step-integrated `DQPF`, `DMP`, and active `S_vent_grid` do not exceed `stokes_skip_max_dphi_rxn`.
+- `Bool`: `true` without a steam trial when the integrated reaction and vent rates
+  do not exceed `stokes_skip_max_dphi_rxn`.
 """
 function _reaction_source_within_skip_tol(
-    state::SimulationState, cfg::SimulationConfig
+    state::SimulationState, cfg::SimulationConfig, hm::HydromechanicalLSEWorkspace
 )::Bool
+    hm.steam_loss === nothing || return false
     tol = cfg.solver.stokes_skip_max_dphi_rxn
     g = state.grids
     vent_ok = !cfg.venting.active || state.dt * maximum(abs, g.S_vent_grid) <= tol
@@ -4880,7 +4891,7 @@ function _can_skip_stokes_darcy(
     p_scale = max(1.0, abs(sk.P_amb_ref))
     abs(state.accumulators.P_amb - sk.P_amb_ref) <= 1.0e-6 * p_scale || return false
     # Guard 5: Step-integrated reaction and venting volume rates within skip tolerance
-    _reaction_source_within_skip_tol(state, cfg) || return false
+    _reaction_source_within_skip_tol(state, cfg, ws.hydromech) || return false
     # Guard 6: Subsolidus state and negligible segregation velocity
     state.accumulators.max_v_seg_prev <= sv.stokes_skip_max_v_seg || return false
     !_any_active_silicate_melt(state) || return false
@@ -4928,6 +4939,14 @@ function _record_stokes_skip_step_end!(
     th_nonlinear::Bool,
 )::Nothing
     sk = ws.stokes_skip
+    if ws.hydromech.steam_loss !== nothing
+        # A solution with imposed contraction cannot serve as a quiescent reference.
+        sk.has_ref = false
+        sk.consecutive_skips = 0
+        sk.cum_disp_cells = 0.0
+        ws.hydromech.steam_loss = nothing
+        return nothing
+    end
     g = state.grids
     pore_water = has_pore_water(state.markers)
     if step_did_skip
