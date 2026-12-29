@@ -243,7 +243,9 @@ The water differs by only $5$ K, so the change of its heat capacity does not sho
 This check fails if the heat of the reaction, the heat of fusion and the values of the pores do not work together in a full run.
 
 **What it tests.**
-The sphere has $50$ km radius, $25$ percent of ice by mass and $20$ percent of metal in the volume of its solid.
+The sphere has a radius of $50$ km.
+Metal occupies $20$ percent of the dry solid by volume.
+Both models set the initial porosity from a nominal ice mass fraction of $25$ percent.
 It starts $2.5$ Myr after the first solids.
 Its rock binds the water after the ice has melted, and this reaction frees heat.
 The minerals do not press on the pores as they grow (`reaction.fluid_overpressure_coupling = false`), because the 1-D model has no stress.
@@ -251,6 +253,12 @@ The temperature comparison spans $6.5$ Myr and ends at $9$ Myr after the first s
 At each output time we take the highest temperature anywhere in the body.
 The early maximum covers the interval from formation through $5$ Myr after the first solids.
 The late maximum uses only samples after that time.
+
+!!! details "Metal density and the initial ice fraction"
+    The porosity calculation uses densities of $3300$, $5700$ and $1000$ kg/m$^3$ for silicate, metal and ice, respectively.
+    These values give a porosity of about $0.5575$.
+    The 1-D heat source and the Erebus configuration use a metal density of $5450$ kg/m$^3$.
+    At the same porosity, this lower density would give an ice mass fraction of about $25.25$ percent.
 
 **How we know the right answer.**
 The temperature reference comes from the project's own 1-D model.
