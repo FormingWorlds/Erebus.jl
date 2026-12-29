@@ -5,7 +5,7 @@ page = "validation/pore_heat.md"
 src_commit = "7b5df9245ff377c4f74d29cede04ac912e84043c"
 timestamp_utc = "2026-12-29T04:17:50Z"
 julia_version = "1.12.7"
-config_sha256 = "d1d926216005335aa01d08fb8c523b403edf60e21ffab5ec59c577fc7f2fb463"
+config_sha256 = "267462c3b8eb60c7faaac6ef01ccb1f66aba70cf237d4a14bc8db1d9b1ac4f46"
 reference_type = "Prescribed comparison interval"
 reference_citation = "Radial shell calculations in C, archive 2026-12-29-bound-share"
 

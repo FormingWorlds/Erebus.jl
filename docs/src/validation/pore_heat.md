@@ -541,7 +541,7 @@ The source digest identifies only the archived file.
 **1-D model and Erebus** in `benchmarks/records/pore_heat.toml`.
 The runs use Julia 1.12.7 and source `7b5df9245ff377c4f74d29cede04ac912e84043c`.
 The last run ends at `2026-12-29T04:17:50Z`.
-The base configuration, heat inputs and sphere routines have SHA-256 `d1d926216005335aa01d08fb8c523b403edf60e21ffab5ec59c577fc7f2fb463`.
+The base configuration, heat inputs and sphere routines have SHA-256 `267462c3b8eb60c7faaac6ef01ccb1f66aba70cf237d4a14bc8db1d9b1ac4f46`.
 The archive scripts run outside the repository.
 
 ```sh

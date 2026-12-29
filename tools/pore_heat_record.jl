@@ -15,6 +15,24 @@ function sphere_input_digest(root)
     base = TOML.parsefile(joinpath(root, "configs", "hydrothermal_reaction_on_32.toml"))
     ice = read(joinpath(root, "benchmarks", "validation_ice_melting.jl"), String)
     model = read(joinpath(root, "benchmarks", "validation_pore_heat.jl"), String)
+    # Julia attaches a docstring to its definition with a Core.@doc macro call.
+    without_doc(x) =
+        if Meta.isexpr(x, :macrocall) && x.args[1] == GlobalRef(Core, Symbol("@doc"))
+            x.args[end]
+        else
+            x
+        end
+    # Macro calls keep a source location even after remove_linenums!.
+    function strip_locations!(expr)
+        if expr.head == :macrocall
+            expr.args[2] = LineNumberNode(0, :none)
+        end
+        for arg in expr.args
+            arg isa Expr && strip_locations!(arg)
+        end
+        return expr
+    end
+
     inputs = String[]
     for (text, names) in (
         (ice, ("YEAR_S", "ICE_HEAT")),
@@ -33,19 +51,28 @@ function sphere_input_digest(root)
             ),
         ),
     )
-        # Parse to the end of each definition, including a split assignment.
-        text = replace(text, "\r\n" => "\n")
+        tree = Meta.parseall(text)
+        tree = [without_doc(x) for x in tree.args if x isa Expr]
+        length(tree) == 1 && Meta.isexpr(only(tree), :module) ||
+            throw(ArgumentError("Expected one benchmark module"))
+        definitions = Dict{Symbol,Vector{Expr}}()
+        for item in only(tree).args[end].args
+            expr = without_doc(item)
+            expr isa Expr || continue
+            body = Meta.isexpr(expr, :const) ? expr.args[1] : expr
+            body isa Expr && body.head in (:function, :(=)) || continue
+            lhs = body.args[1]
+            name = Meta.isexpr(lhs, :call) ? lhs.args[1] : lhs
+            name isa Symbol || continue
+            push!(get!(definitions, name, Expr[]), expr)
+        end
         for name in names
-            pattern = Regex("^(?:const |function )?" * name * "(?= |\\()", "m")
-            matches = collect(eachmatch(pattern, text))
+            matches = get(definitions, Symbol(name), Expr[])
             length(matches) == (name == "_melting_range" ? 2 : 1) ||
                 throw(ArgumentError("Unexpected number of definitions for $name"))
-            for m in matches
-                expr, _ = Meta.parse(text, m.offset)
-                expr isa Expr && expr.head in (:const, :function, :(=)) ||
-                    throw(ArgumentError("Invalid sphere input $name"))
+            for expr in matches
                 # Julia can print the last index as either end or var"end".
-                printed = string(Base.remove_linenums!(expr))
+                printed = string(strip_locations!(Base.remove_linenums!(expr)))
                 push!(inputs, replace(printed, "var\"end\"" => "end"))
             end
         end
@@ -186,7 +213,7 @@ function pore_heat_record_errors(data; root=joinpath(@__DIR__, ".."))
         end
     end
     # Compare sphere_archive_digest with the measurements and inputs of the same run.
-    expected = "234009ce24abab1d3da34f93b116643a7f11cb33ee21e4fdcb1ea3052ba6d14f"
+    expected = "e04f45dc815f4364c908fb3018939929d49ddc4ba2baeac0e9feceb9ea72e449"
     if isempty(errors) && sphere_archive_digest(data) != expected
         push!(errors, "The sphere record differs from the archived measurements")
     end
