@@ -200,8 +200,8 @@ In a test, a body of 7 km radius with 7 wt% FeO got a shell of rock with another
 The shell fell in at an impact speed of 2100 m/s, which made it hot enough to melt its metal.
 In 3 steps of 100 years with metal flow, the body lost 0.029 % of all iron with 4 wt% FeO in the shell, and gained 0.052 % with 13 wt%.
 In a separate test, the inner half of a sphere by radius held 13 wt% FeO and the outer half held 7 wt%.
-On a grid of 33 nodes per side, the sphere lost 0.125 % of its iron in 1.210 million years of core formation.
-This amounts to 0.481 % of its oxidised iron.
+On a grid of 33 nodes per side, the metal flow removed 0.129 % of all iron from the sphere in 1.210 million years.
+Of the oxidised iron it removed 0.495 %.
 Both tests leave reactions with water off.
 Other bodies can have larger errors.
 
