@@ -793,6 +793,41 @@ end
     @test isapprox(lost_percent, lost; atol=5.0e-4)
 end
 
+@testset "New markers hold the iron of the silicate that they come from" begin
+    # Each marker has its own value, so a copy from any other marker changes the sum
+    s = RMV.body_state(mix_body_config(ROCK_MIXES[3]))
+    (; state, coords, cfg, ws) = s
+    (; core, groups) = state.markers
+    (; w_Fe_silicate0_m) = groups.metal
+    count0 = length(core.tm)
+    w_Fe_silicate0_m .= 0.05 .+ 1.0e-6 .* (1:count0)
+    iron = sum(core.n_rock_m .* w_Fe_silicate0_m)
+    # Empty the middle of the body: its rock lies on the markers of the next cells
+    for m in eachindex(core.tm)
+        x, y = core.xm[m] - cfg.geometry.xcenter, core.ym[m] - cfg.geometry.ycenter
+        max(abs(x), abs(y)) < coords.dx &&
+            (core.xm[m] += x < 0.0 ? -2.0 * coords.dx : 2.0 * coords.dx)
+    end
+    Erebus._replenish_and_telescope_step!(state, Ref(coords), cfg, ws, false)
+    @test sum(core.n_rock_m[(count0 + 1):end]) > 0.0
+    @test isapprox(sum(core.n_rock_m .* w_Fe_silicate0_m), iron; rtol=1.0e-12)
+end
+
+@testset "A larger domain keeps the iron of the silicate" begin
+    cfg = RMV.with_fields(
+        mix_body_config(ROCK_MIXES[3]);
+        telescoping=TelescopingConfig(; active=true, r_threshold_fraction=0.7),
+    )
+    (; state, coords, ws) = RMV.body_state(cfg)
+    (; w_Fe_silicate0_m) = state.markers.groups.metal
+    start = copy(w_Fe_silicate0_m)
+    Erebus.telescope_domain!(state, Ref(coords), cfg, ws; r_projected=9.0e3)
+    count0 = length(start)
+    @test length(state.markers.core.tm) > count0
+    @test w_Fe_silicate0_m[1:count0] == start
+    @test all(iszero, w_Fe_silicate0_m[(count0 + 1):end])
+end
+
 @testset "The table of the body counts the sulfur of the metal" begin
     mktempdir() do dir
         # Metal that stays in place has its sulfur too
