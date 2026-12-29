@@ -3456,11 +3456,21 @@ number = "1.0e-8"
 test_name = "test_direct_solver_residual.jl"
 
 [[entry]]
-page = "howto/high_resolution_cluster_runs.md"
+page = "reference/api_simulation.md"
 number = "2"
 test_name = "test_direct_solver_residual.jl"
 
 [[entry]]
-page = "reference/api_simulation.md"
-number = "2"
-test_name = "test_direct_solver_residual.jl"
+page = "explanations/linear_solvers.md"
+number = "1.0e-8"
+test_name = "test_darcy_elimination.jl"
+
+[[entry]]
+page = "explanations/linear_solvers.md"
+number = "1.0e-3"
+test_name = "test_darcy_elimination.jl"
+
+[[entry]]
+page = "explanations/linear_solvers.md"
+number = "1.0e-30"
+test_name = "test_darcy_elimination.jl"

@@ -51,25 +51,16 @@ cfg = load_config("configs/test_quick.toml")
 simulation_loop(cfg)
 ```
 
-The solver outputs information about each iteration:
+Find the UMFPACK summary near the end of the log.
+For example, a run with `configs/test_quick.toml` gives the following line.
 
 ```text
-[ Info: Simulation layout Nx = 33 Ny = 33 xsize = 140000.0 ysize = 140000.0 marknum = 16384
-[ Info: ********** begin timestep 1 - dt = 1.0e11 s **********
-[ Info: thermochemical iter 1 - hydromechanical iter 1
-[ Info: starting hydro-mechanical solver 1-1
-[ Info: finished hydro-mechanical solver 1-1
-[ Info: timestep 1 computed in 6 milliseconds
-[ Info: total time = 2.253 Ma
-[ Info: ********** begin timestep 2 - dt = 1.0e11 s **********
-...
-[ Info: timestep 2 computed in 15 milliseconds
-[ Info: total time = 2.256 Ma
+[ Info: UMFPACK solves=6 corrected=0 refused=0 max_before=2.7589885004327755e-14 max_after=2.7589885004327755e-14
 ```
 
-Find the line that starts with `UMFPACK solves=` in the final log messages.
-Compare `max_before` with `max_after` to see how the largest residual changed.
-Check `corrected` to see how many solves needed a correction and passed.
+Here all 6 solves passed on the first attempt (`corrected=0` and `refused=0`).
+The largest residual therefore stays the same.
+Your residuals can differ with the computer and the numerical libraries.
 The [run summary](../reference/api_simulation.md#UMFPACK-run-summary) explains each field.
 
 ---

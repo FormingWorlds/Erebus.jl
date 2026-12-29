@@ -421,6 +421,85 @@ It tests only $\eta / \zeta = 1$.
       The test `Plastic pass of the solve reads S33 only with the option on` checks that the solve passes $S_{33}$ to the yield check with the option on and not with it off.
     - Command: `julia --project=. tools/check_validation.jl --check`.
 
+## Weak Darcy flux in cases A and B
+
+**Why this check exists.**
+The solid velocity can pass its test even if the error in the water flux exceeds the flux itself.
+
+**What it tests.**
+Use the 6-field system with spherical flow and 33 nodes per side.
+Measure the largest absolute error in each Darcy flux component before and after the UMFPACK correction.
+Divide each error by the peak absolute reference flux of that component.
+
+**How we know the right answer.**
+A second sparse solver, SuperLU, factors the same matrix after division of each row by its largest absolute coefficient.
+The reference calculation uses 60-digit decimal arithmetic to update the solution and recompute the residual.
+It checks both the residual and the last change in every field.
+
+**Why it matters.**
+The water flux determines how much water moves between cells.
+A small imbalance in the Darcy equation can mask a large relative error in this flux.
+
+```@raw html
+<div class="validation-fig-light">
+```
+![Peak errors in the horizontal and vertical Darcy fluxes of cases A and B before and after one UMFPACK correction.](../assets/validation_umfpack_flux_light.svg)
+```@raw html
+</div>
+<div class="validation-fig-dark">
+```
+![Peak errors in the horizontal and vertical Darcy fluxes of cases A and B before and after one UMFPACK correction.](../assets/validation_umfpack_flux_dark.svg)
+```@raw html
+</div>
+```
+
+**How to read the plot.**
+Each column shows one flux component, horizontal ($x$) or vertical ($y$), for case A or B.
+The vertical axis gives the dimensionless error ratio on a logarithmic scale.
+Circles show the initial solution and squares show the solution after one correction.
+All circles lie above 1, so the initial error exceeds the peak flux in each component.
+The squares lie below $10^{-5}$ in this example.
+
+For each case, take the larger of the two component error ratios.
+The values below come from one run with Julia 1.12.7 on x86-64 Linux.
+
+- In case A, the reference flux peaks at $3.65 \times 10^{-20}$ m/s.
+  One correction reduces the error ratio from 26.6 to $4.32 \times 10^{-6}$.
+- In case B, the reference flux peaks at $5.14 \times 10^{-19}$ m/s.
+  One correction reduces the error ratio from 9.03 to $2.91 \times 10^{-6}$.
+
+**Known limit.**
+The ratios depend on floating-point arithmetic and the sparse factors.
+They illustrate the [residual check](../explanations/linear_solvers.md#How-UMFPACK-checks-a-solution) and give no accuracy guarantee for other flows.
+
+!!! details "Test details"
+    Run these commands from the repository root.
+    Use Julia 1.12 and Python 3.10 or later with NumPy, SciPy and Matplotlib.
+
+    ```bash
+    out=$(mktemp -d)
+    julia --threads=1 --project=. scripts/export_umfpack_flux.jl "$out"
+    python3 scripts/check_umfpack_flux.py "$out" > "$out/flux.txt"
+    cat "$out/flux.txt"
+    python3 scripts/generate_validation_umfpack_figure.py "$out/flux.txt" "$out"
+    ```
+
+    The two SVG files show the result on your computer.
+    Each output row starts with the case, component, peak flux in m/s and the initial and final error ratios.
+    The last two columns give the reference residual and last relative update.
+    Each reference row uses the sum of absolute matrix contributions and the absolute right side as its scale.
+    Each field uses its own peak to scale the last update.
+    Both maxima must be below $10^{-25}$ for the script to report a comparison.
+    The figure illustrates the errors in this run.
+    The tests impose no limit on these error ratios.
+
+    The test set `Residual limit of the direct solvers` checks the correction rule against known solutions.
+    The cases here measure the flux error separately.
+
+    ```bash
+    julia --project=. test/test_direct_solver_residual.jl
+    ```
+
 ## Conditions of the cases
 
 The cases rest on 8 conditions, and the test asserts each of them.

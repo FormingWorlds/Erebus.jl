@@ -23,24 +23,6 @@ function lossy_umfpack_factor(L::SparseMatrixCSC{Float64,Int64}, drop::Float64)
 end
 
 """
-Couple 2 unknowns of the same field for 1, 4 and 6 fields per node.
-
-# Arguments
-- `coupling`: dimensionless coefficient in row 1 and column 13.
-
-# Returns
-- A sparse identity matrix of order 24 with the specified coupling.
-
-# Throws
-- No input errors for a finite coefficient.
-"""
-function weakly_coupled_identity(coupling::Float64)
-    L = sparse(1.0 * I, 24, 24)
-    L[1, 13] = coupling
-    return SparseMatrixCSC{Float64,Int64}(L)
-end
-
-"""
 Capture a solver error for comparison with the residual.
 
 # Arguments
@@ -119,7 +101,8 @@ end
     end
 
     @testset "Heat has a single field" begin
-        L = weakly_coupled_identity(2.0e-4)
+        L = spdiagm(0 => ones(24))
+        L[1, 13] = 2.0e-4
         R = ones(24)
         R[2] = 1.0e6
         S = zeros(24)
@@ -169,6 +152,7 @@ end
         for k in 1:edges
             L[1 + stride * (k - 1), 1 + stride * k] = c
         end
+        # Keep a stored zero to test the copy that omits zero entries.
         L[24, 1] = 1.0
         L[24, 1] = 0.0
         @test nnz(L) == 25 + edges
