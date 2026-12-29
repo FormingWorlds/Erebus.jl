@@ -31,7 +31,7 @@ Each case on a page has the same layout:
 | [Magma Ocean Conductivity](magma_ocean_conductivity.md) | The larger thermal conductivity that stands for convecting melt (`melting.soft_turbulence = true`) in the melting shell case: the buffered centre peak temperature, the flat temperature profile of the convecting core, the radius where this conductivity starts to rise, and runs with wrong exponents | The same 1-D model with regularized soft-turbulence conductivity, at the same time step |
 | [Rock With Metal](rock_with_metal.md) | Rock of silicate, metal and pores: the shares and the weight, the mixing rule of the conductivity, water that only the silicate binds, decay heat of each part, metal that melts, a heated sphere, and metal that sinks | Sums over the parts by hand, published numerical solutions and calculations for chondrites, and a 1-D finite-volume model of a sphere |
 | [Core Formation](core_formation.md) | Metal melting and core formation in a porous planetesimal: liquid metal flows through solid rock (modified Kozeny-Carman permeability) or rains out as droplets in a magma ocean; the metal latent heat, the $^{26}$Al that moves to the mantle, the core growth time, and runs with a wrong setting | Standalone 1-D spherical finite-volume model with the same porosity, melting, conductivity and segregation laws (percolation and droplet settling), at the same time step, plus closed-form single-step fluxes |
-| [Ice and Water in the Pores](pore_heat.md) | The option for measured heat values of the ice and water in the pores: the values, the heat of a closed box that warms and cools, an icy sphere that melts, the onset of flow, and an icy sphere whose rock binds water | Values of the IAPWS standards, the exact heat of the box, the threshold of [Lapwood (1948)](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport), and 2 explicit models of a sphere with 1 dimension |
+| [Ice and Water in the Pores](pore_heat.md) | The option for measured heat values of the ice and water in the pores: the values, the heat of a closed box that warms and cools, an icy sphere that melts, the onset of flow, and an icy sphere whose rock binds water | Values of the IAPWS standards, the exact heat of the box, the threshold of [Lapwood (1948)](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport), 2 explicit models of a sphere with 1 dimension and a C implementation of the reacting sphere |
 | [Ice, Hydration, and Dehydration](ice_hydration.md) | Pore-ice melting at $273$ K, liquid-water-dependent exothermic silicate hydration, univariant serpentine dehydration near $773$ K, $^{26}$Al anhydrous-volume scaling, 3-D water and silicate mass balance, the water budget of a heated body with vents, a melting front with the heat balance of its ice, the volume of drying rock, and the ice that vents leave | Standalone 1-D spherical finite-volume model with the same ice-fusion, reaction, and effective-medium conductivity laws, at the same time step, closed-form 0-D parcel integrals, an exact 3-zone solution of the melting front, and closed-form solutions for the volume of drying rock and for the ice in drained rock |
 | [Hydrothermal Convection and Spherical Cell Flow](hydrothermal_flow.md) | Buoyancy-driven Darcy pore-water convection, spherical weights on fluid continuity and heat advection, $^{26}$Al permeability sweep across $10^{-13}$ m$^2$, geometry comparison, subgrid conductivity, and the boiling point and heat of boiling of water | Exact Bessel stability limits, standalone 2-D polar Boussinesq and $^{26}$Al solvers, a 1-D spherical subgrid solver, and published steam tables |
 | [Volatile Transport, Partitioning, Degassing, and Escape](volatile_transport.md) | Multi-element ($\mathrm{H, C, N, S, O}$) Nernst metal-silicate partitioning, equal-volume silicate counterflow, C-H-O-N-S magma-ocean degassing with graphite saturation, sub-solidus serpentine dehydration and Darcy venting, and multispecies crossover escape | Standalone 1-D spherical magma-ocean and hydrous venting finite-volume models with the same partitioning, solubility, reaction, and escape laws, plus closed-form 0-D Nernst, solubility, and Jeans/crossover relations |
@@ -42,15 +42,25 @@ Each case on a page has the same layout:
 
 ## How the results are stored
 
-Each validation page has a record file in `benchmarks/records/`, except 4. The tests of the pages on the [vents of a drained sphere](drained_sphere.md), on [rock with metal](rock_with_metal.md) and on [ice and water in the pores](pore_heat.md) calculate each reference again. The tests of the page on the yielding and fracture solve compare 2 cases with exact solutions and a third one with the yield law and the fracture law, and its coupled runs have a record of measured values in `benchmarks/records/runs/`. The record of the other pages holds the measured values, the tolerances, a hash of the configuration, and the last commit that changed `src/`. The table on the page comes from the record, and `tools/check_doc_numbers.jl` fails if the two differ.
+All but 3 validation pages have a table from a record in `benchmarks/records/`.
+The tests for the [vents of a drained sphere](drained_sphere.md) and [rock with metal](rock_with_metal.md) calculate each reference again.
+The [yield and fracture tests](yield_fracture_solve.md) use exact solutions for 2 cases and the yield and fracture laws for a third.
+The coupled runs have their own records in `benchmarks/records/runs/`.
 
-`Pkg.test` runs each case with a record again and compares it with that record, except the coupled runs in `benchmarks/records/runs/`.
+The tables give measurements from the records.
+The records also identify the configuration and the source of the measurements.
+The check in `tools/check_doc_numbers.jl` compares the tables with the records.
+For [ice and water in the pores](pore_heat.md), the record contains archived runs.
+The tests repeat the comparisons with 480 shells and 33 nodes, and check the table with 1920 shells without a simulation.
+The pore heat exporter only writes the tables from the archive and does not require a clean source tree.
+
+`Pkg.test` repeats the shorter cases.
 The Darcy flow, the compaction, the pressure diffusion and the momentum tests skip the finest grid and use its recorded values.
 The multi-case suite records hold parameter sweeps and fine grids that take too long for continuous integration (CI).
 CI checks every suite record against its configuration hash and references without running those simulations again.
 `tools/check_validation.jl` runs every non-static case on every grid in its record and compares it with that record, and the CI job `check_validation` runs it on every pull request.
 To write a new record after an intended physics change, run the export tool for that record.
 The tool also writes the table on the page.
-Every export tool refuses to run with uncommitted changes in `src/` or `benchmarks/`, and every export tool except spherical conduction also checks `tools/`.
+Export tools that compute new records refuse to run with uncommitted changes in `src/` or `benchmarks/`, and all of these except spherical conduction also check `tools/`.
 For a record that CI computes again on every pull request, the tool also refuses to write a value that leaves its regression band (the allowed range around the recorded value), unless you pass `--accept-physics-change`.
-Every export tool refuses a value that fails its reference tolerance.
+A result outside its reference tolerance requires a registered known failure.

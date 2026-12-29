@@ -3707,6 +3707,11 @@ test_name = "test_pore_heat.jl"
 
 [[entry]]
 page = "validation/pore_heat.md"
+number = "0.606"
+test_name = "test_validation_bound_share.jl"
+
+[[entry]]
+page = "validation/pore_heat.md"
 number = "33"
 test_name = "test_validation_bound_share.jl"
 

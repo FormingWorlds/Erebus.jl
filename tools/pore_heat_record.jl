@@ -8,65 +8,32 @@
 A list of departures from the grid sequence, time interval and comparison rules.
 
 # Throws
-An input error if the base configuration cannot be read.
+An input error if the model or base configuration cannot be read.
 """
 function pore_heat_record_errors(data)
-    meta, cfg, metrics = data["metadata"], data["config"], data["metrics"]
+    meta, metrics = data["metadata"], data["metrics"]
     errors = String[]
-    file = joinpath(@__DIR__, "..", "configs", "hydrothermal_reaction_on_32.toml")
-    meta["config_sha256"] == bytes2hex(sha256(read(file))) ||
-        push!(errors, "The base configuration of the reacting sphere differs")
+    root = joinpath(@__DIR__, "..")
+    base = read(joinpath(root, "configs", "hydrothermal_reaction_on_32.toml"))
+    model = read(joinpath(root, "benchmarks", "validation_pore_heat.jl"))
+    meta["config_sha256"] == bytes2hex(sha256([base; model])) ||
+        push!(errors, "The base configuration or the reacting sphere model differs")
     get(meta, "page", "") == "validation/pore_heat.md" ||
         push!(errors, "Expected the pore heat page")
-    if cfg["shells"] != [60, 120, 240, 480, 960, 1920] ||
-        cfg["nodes"] != [33, 65, 129] ||
-        cfg["pore_properties"] != "temperature" ||
-        !isequal(cfg["start_Myr"], 2.5) ||
-        !isequal(cfg["duration_Myr"], 2.0)
-        push!(errors, "Expected the reacting sphere grids from 2.5 to 4.5 Myr")
-    end
-    shares = cfg["coarser_shares"]
-    if !(
-        shares isa Vector &&
-        length(shares) == 5 &&
-        all(x -> x isa Real && 0.0 < x < 0.711, shares)
-    )
-        push!(errors, "Expected a deficit on the five coarser shell grids")
-    end
-    if !(
-        cfg["commands"] isa Vector &&
-        length(cfg["commands"]) == 3 &&
-        all(x -> x isa String && !isempty(strip(x)), cfg["commands"])
-    )
-        push!(errors, "Expected the three archive commands")
-    end
-    if cfg["c_source"] != "front_N8000.c" ||
-        !occursin(r"^[0-9a-f]{64}$", string(cfg["c_sha256"]))
-        push!(errors, "Expected the C source name and SHA-256 digest")
-    end
-    external = cfg["external"]
-    if !(external isa Vector && length(external) == 14)
-        push!(errors, "Expected the 14 external measurements at 4.1 Myr")
-    else
-        for row in external
-            if !(
-                row isa AbstractDict &&
-                get(row, "args", nothing) isa String &&
-                length(split(row["args"])) == 11 &&
-                get(row, "share", nothing) isa Real &&
-                0.0 < row["share"] < 1.0 &&
-                get(row, "front_km", nothing) isa Real &&
-                0.0 < row["front_km"] < 50.0
-            )
-                push!(errors, "Invalid external measurement")
-            end
-        end
-    end
+
+    # The archive pairs every measurement with one grid, age and command.
+    # Check the data before export, when the page need not match yet.
+    archive = sprint(io -> TOML.print(io, data; sorted=true))
+    expected = "799dfe1622e5f2b04f2c2c640b9db41ab6b2f2702816ed41ea730f58d9264dbf"
+    bytes2hex(sha256(archive)) == expected ||
+        push!(errors, "The sphere record differs from the archived measurements")
+
     ids = ["shells_1920", "nodes_33", "nodes_65", "nodes_129"]
     [m["id"] for m in metrics] == ids || return [errors; "Expected the four sphere grids"]
+    # nx = 0 denotes the shell model. A 2-D run can exceed the end time by one step.
     for (m, n) in zip(metrics, (0, 33, 65, 129))
         age = get(m, "age_Myr", nothing)
-        limit = iszero(n) ? 0.002 : 0.02
+        limit, latest = iszero(n) ? (0.002, 4.5) : (0.02, 4.505)
         if m["case"] != "reacting_sphere" ||
             m["nx"] != n ||
             m["units"] != "dimensionless" ||
@@ -74,7 +41,7 @@ function pore_heat_record_errors(data)
             !isequal(m["reference"], 0.713) ||
             !isequal(m["atol"], limit) ||
             !iszero(m["rtol"]) ||
-            !(age isa Real && 4.5 <= age <= (iszero(n) ? 4.5 : 4.505))
+            !(age isa Real && 4.5 <= age <= latest)
             push!(errors, "Invalid grid, age or comparison for $(m["id"])")
         end
     end
@@ -100,33 +67,36 @@ function render_pore_heat_record(data)
         "<!-- VALIDATION_RECORD_START: pore_heat -->",
         "```",
         "",
-        "**Erebus measurements** from `benchmarks/records/pore_heat.toml`.",
+        "**1-D model and Erebus** in `benchmarks/records/pore_heat.toml`.",
         "The runs use Julia $(meta["julia_version"]) and source `$(meta["src_commit"])`.",
         "The last run ends at `$(meta["timestamp_utc"])`.",
-        "The base configuration has SHA-256 `$(meta["config_sha256"])`.",
-        "The archive uses the following commands outside the repository.",
+        "The base configuration followed by the Julia benchmark file has SHA-256 `$(meta["config_sha256"])`.",
+        "The archive scripts run outside the repository.",
         "",
         "```sh",
         cfg["commands"]...,
         "```",
         "",
-        "| Shells | Width (km) | Fraction in one shell | Age (Myr) | Hydrated fraction |",
+        "**1-D model** with equal radial steps.",
+        "",
+        "| Shells | Width (km) | Shell volume fraction | Hydrated fraction at 4.5 Myr | Hydrated fraction at 9 Myr |",
         "| ---: | ---: | ---: | ---: | ---: |",
     ]
-    fine = first(metrics)
-    for (n, x) in zip(cfg["shells"], [cfg["coarser_shares"]; fine["value"]])
-        r = 44.66 / 50
+    radius_km, front_km, width_km = 50, 44.66, 140
+    r = front_km / radius_km
+    shares = [cfg["coarser_shares"]; first(metrics)["value"]]
+    for (n, x, late) in zip(cfg["shells"], shares, cfg["late_shares"])
         volume = r^3 - (r - 1/n)^3
         push!(
             lines,
-            @sprintf(
-                "| %d | %.5f | %.6f | %.1f | %.5f |", n, 50/n, volume, fine["age_Myr"], x
-            )
+            @sprintf("| %d | %.5f | %.6f | %.5f | %.5f |", n, radius_km/n, volume, x, late)
         )
     end
     append!(
         lines,
         [
+            "",
+            "**Erebus** with the spherical volume and flow options.",
             "",
             "| Nodes per side | Spacing (km) | Age (Myr) | Hydrated fraction | Deficit | Result |",
             "| ---: | ---: | ---: | ---: | ---: | :--- |",
@@ -139,7 +109,7 @@ function render_pore_heat_record(data)
             @sprintf(
                 "| %d | %.5f | %s | %.5f | %.5f | %s |",
                 n,
-                140/(n-1),
+                width_km/(n-1),
                 string(m["age_Myr"]),
                 x,
                 m["reference"]-x,
@@ -151,25 +121,29 @@ function render_pore_heat_record(data)
         lines,
         [
             "",
-            "**External measurements** at 4.1 Myr with `$(cfg["c_source"])`, SHA-256 `$(cfg["c_sha256"])`.",
-            "The last argument gives the output interval in Myr.",
+            "**C implementation** in the external archive `$(cfg["archive"])`.",
+            "The archived source `$(cfg["c_source"])` has SHA-256 `$(cfg["c_sha256"])`.",
+            "The runs at 4.1 Myr use `jobs.txt` and `jobs3.txt` with output in `results.txt`.",
+            "The 4.5 Myr and 9 Myr results come from `mine_1920_orig.txt` and `sens.txt`.",
             "",
-            "| Shells | Time step factor | Reaction substep factor | Front (km) | Hydrated fraction | Output interval (Myr) |",
-            "| ---: | ---: | ---: | ---: | ---: | ---: |",
+            "| Program | Shells | Age (Myr) | Time step factor | Reaction substep factor | Front (km) | Hydrated fraction |",
+            "| :--- | ---: | ---: | ---: | ---: | ---: | ---: |",
         ],
     )
     for row in cfg["external"]
-        args = split(row["args"])
+        shells, _, _, duration, _, substep, step, _, _, start, _ = split(row["args"])
+        age = parse(Float64, start) + parse(Float64, duration)
         push!(
             lines,
             @sprintf(
-                "| %s | %s | %s | %.2f | %.4f | %s |",
-                args[1],
-                args[7],
-                args[6],
+                "| %s | %s | %.1f | %s | %s | %.2f | %.4f |",
+                row["program"],
+                shells,
+                age,
+                step,
+                substep,
                 row["front_km"],
-                row["share"],
-                args[11]
+                row["share"]
             )
         )
     end

@@ -533,6 +533,10 @@ const REQUIRED_CONFIG_KEYS = Dict{String,NTuple{N,String} where N}(
         "start_Myr",
         "duration_Myr",
         "pore_properties",
+        "archive",
+        "late_shares",
+        "driver_sha256",
+        "binaries",
         "coarser_shares",
         "commands",
         "c_source",
@@ -729,6 +733,8 @@ Reason of the volatile metrics that miss their limit (see `KNOWN_FAILURES`).
 """
 const THICK_LID_REASON = "On the grid the cold lid of the body is up to 1 cell thicker than in the 1-D model. The zone that melts and loses its gas is then smaller: 16 % of its volume at Nx = 65. The relative difference falls with each finer grid."
 
+const SPHERE_DEFICIT_REASON = "The deficit decreases from 33 to 129 nodes. Its cause is unknown."
+
 """
 Metrics that miss their limit for a known reason, as
 `(record id, metric id, comparison, value, band, reason)`.
@@ -739,30 +745,9 @@ error, and so is one that meets its limit again, so that the entry is taken out.
 must stand in its record, with the comparison named here and a tolerance above 0.
 """
 const KNOWN_FAILURES = (
-    (
-        "pore_heat",
-        "nodes_33",
-        "isapprox",
-        0.63,
-        0.005,
-        "The volume mean on this grid falls more than 0.02 below the target.",
-    ),
-    (
-        "pore_heat",
-        "nodes_65",
-        "isapprox",
-        0.66,
-        0.005,
-        "The volume mean on this grid falls more than 0.02 below the target.",
-    ),
-    (
-        "pore_heat",
-        "nodes_129",
-        "isapprox",
-        0.68,
-        0.005,
-        "The volume mean on this grid falls more than 0.02 below the target.",
-    ),
+    ("pore_heat", "nodes_33", "isapprox", 0.63, 0.005, SPHERE_DEFICIT_REASON),
+    ("pore_heat", "nodes_65", "isapprox", 0.66, 0.005, SPHERE_DEFICIT_REASON),
+    ("pore_heat", "nodes_129", "isapprox", 0.68, 0.005, SPHERE_DEFICIT_REASON),
     (
         "i2elvis_crosscode_suite",
         "rcore_frac_erebus_l3_small_nx101",

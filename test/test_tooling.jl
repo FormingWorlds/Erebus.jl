@@ -84,6 +84,8 @@ include(joinpath(@__DIR__, "..", "tools", "check_architecture.jl"))
         export_page = Base.invokelatest(getfield, exporter, :export_pore_heat!)
         @test Base.invokelatest(export_page, ["--bad"]; docs_dir=dir) == 2
         @test Base.invokelatest(export_page, String[]; path=file, docs_dir=dir) == 1
+        write(file, "[")
+        @test Base.invokelatest(export_page, String[]; path=file, docs_dir=dir) == 1
         @test occursin(stale, read(joinpath(dir, page), String))
         @test Base.invokelatest(export_page, String[]; docs_dir=dir) == 0
         @test read(joinpath(dir, page), String) == text

@@ -5,9 +5,9 @@ page = "validation/pore_heat.md"
 src_commit = "7b5df9245ff377c4f74d29cede04ac912e84043c"
 timestamp_utc = "2026-12-29T04:17:50Z"
 julia_version = "1.12.7"
-config_sha256 = "003219b45024ad1edd0aaffddb0eddcb72102fee1ca9ac00f7a3d6dd05bbb48d"
+config_sha256 = "5f32aca1c33466a8bd6ef39c0645b221779069b6a3e188bd4f89f466f0c89000"
 reference_type = "Prescribed comparison interval"
-reference_citation = "Separate spherical calculation with front_N8000.c at 4.1 Myr"
+reference_citation = "C implementation of the same 1-D equations, archive 2026-12-29-bound-share"
 
 [config]
 shells = [60, 120, 240, 480, 960, 1920]
@@ -19,22 +19,27 @@ coarser_shares = [0.61406, 0.63230, 0.66033, 0.69898, 0.70887]
 commands = ["bash n1d/run.sh 60 120 240 480 960 1920", "bash n129/run.sh 33 65", "bash n129/run.sh 129"]
 c_source = "front_N8000.c"
 c_sha256 = "5190ebdde5bbf0c4c4af58f082d654e7488e1620c8e687e98229a284f9fc67c0"
-# Each row gives the command arguments and the output at 4.1 Myr.
+late_shares = [0.61406, 0.63230, 0.66033, 0.69898, 0.70887, 0.71135]
+archive = "2026-12-29-bound-share"
+driver_sha256 = ["7a3ed7bd134bb3cef7488ae4c4f08223d27a12109d773091063b5d36616eb7e5", "3c802d2b2df2d32dc8baa7510cb2a8d09397690afded86f3c7004dbca9aa7a29"]
+binaries = { f2000 = "f16e3246f63fdeae8cb57945696a1f17bc2238a6e8dacf095a9221e51d8a7ea5", f8000 = "cbabcd46b7a4bfc5f68858c438237900cf7b56fbdb77f685aa25d14c65ccd9f2", f8000t = "4f860d3f41c7544c650efa311b790c97889e8caf7a43316e89d10267ce2d9561" }
 external = [
-    { args = "700 63800 5000 1.6 40000 0.05 0.2 1 0.25 2.5 1.6", share = 0.7083, front_km = 44.57 },
-    { args = "800 63800 5000 1.6 40000 0.05 0.2 1 0.25 2.5 1.6", share = 0.7109, front_km = 44.62 },
-    { args = "960 63800 5000 1.6 40000 0.05 0.1 1 0.25 2.5 1.6", share = 0.7089, front_km = 44.58 },
-    { args = "960 63800 5000 1.6 40000 0.025 0.2 1 0.25 2.5 1.6", share = 0.7089, front_km = 44.58 },
-    { args = "960 63800 5000 1.6 40000 0.1 0.2 1 0.25 2.5 1.6", share = 0.7089, front_km = 44.58 },
-    { args = "960 63800 5000 1.6 40000 0.05 0.4 1 0.25 2.5 1.6", share = 0.7089, front_km = 44.58 },
-    { args = "1100 63800 5000 1.6 40000 0.05 0.2 1 0.25 2.5 1.6", share = 0.7092, front_km = 44.59 },
-    { args = "1300 63800 5000 1.6 40000 0.05 0.2 1 0.25 2.5 1.6", share = 0.7104, front_km = 44.62 },
-    { args = "1500 63800 5000 1.6 40000 0.05 0.2 1 0.25 2.5 1.6", share = 0.7113, front_km = 44.63 },
-    { args = "1920 63800 5000 1.6 40000 0.025 0.2 1 0.25 2.5 1.6", share = 0.7126, front_km = 44.66 },
-    { args = "1920 63800 5000 1.6 40000 0.05 0.4 1 0.25 2.5 1.6", share = 0.7126, front_km = 44.66 },
-    { args = "1920 63800 5000 1.6 40000 0.2 0.4 1 0.25 2.5 0.01", share = 0.7126, front_km = 44.66 },
-    { args = "2700 63800 5000 1.6 40000 0.1 0.45 1 0.25 2.5 1.6", share = 0.7128, front_km = 44.67 },
-    { args = "3840 63800 5000 1.6 40000 0.1 0.45 1 0.25 2.5 1.6", share = 0.7132, front_km = 44.67 },
+    { program = "f8000", args = "700 63800 5000 1.6 40000 0.05 0.2 1 0.25 2.5 1.6", share = 0.7083, front_km = 44.57 },
+    { program = "f8000", args = "800 63800 5000 1.6 40000 0.05 0.2 1 0.25 2.5 1.6", share = 0.7109, front_km = 44.62 },
+    { program = "f8000", args = "960 63800 5000 1.6 40000 0.05 0.1 1 0.25 2.5 1.6", share = 0.7089, front_km = 44.58 },
+    { program = "f8000", args = "960 63800 5000 1.6 40000 0.025 0.2 1 0.25 2.5 1.6", share = 0.7089, front_km = 44.58 },
+    { program = "f8000", args = "960 63800 5000 1.6 40000 0.1 0.2 1 0.25 2.5 1.6", share = 0.7089, front_km = 44.58 },
+    { program = "f8000", args = "960 63800 5000 1.6 40000 0.05 0.4 1 0.25 2.5 1.6", share = 0.7089, front_km = 44.58 },
+    { program = "f8000", args = "1100 63800 5000 1.6 40000 0.05 0.2 1 0.25 2.5 1.6", share = 0.7092, front_km = 44.59 },
+    { program = "f8000", args = "1300 63800 5000 1.6 40000 0.05 0.2 1 0.25 2.5 1.6", share = 0.7104, front_km = 44.62 },
+    { program = "f8000", args = "1500 63800 5000 1.6 40000 0.05 0.2 1 0.25 2.5 1.6", share = 0.7113, front_km = 44.63 },
+    { program = "f8000", args = "1920 63800 5000 1.6 40000 0.025 0.2 1 0.25 2.5 1.6", share = 0.7126, front_km = 44.66 },
+    { program = "f8000", args = "1920 63800 5000 1.6 40000 0.05 0.4 1 0.25 2.5 1.6", share = 0.7126, front_km = 44.66 },
+    { program = "f8000t", args = "1920 63800 5000 1.6 40000 0.2 0.4 1 0.25 2.5 0.01", share = 0.7126, front_km = 44.66 },
+    { program = "f8000t", args = "2700 63800 5000 1.6 40000 0.1 0.45 1 0.25 2.5 1.6", share = 0.7128, front_km = 44.67 },
+    { program = "f8000t", args = "3840 63800 5000 1.6 40000 0.1 0.45 1 0.25 2.5 1.6", share = 0.7132, front_km = 44.67 },
+    { program = "f2000", args = "1920 63800 5000 2 40000 0.05 0.2 1 0.25 2.5 0.5", share = 0.7126, front_km = 44.66 },
+    { program = "f8000", args = "960 63800 5000 6.5 40000 0.05 0.2 1 0.25 2.5 6.5", share = 0.7089, front_km = 44.58 },
 ]
 
 [[metrics]]
@@ -64,7 +69,7 @@ rtol = 0.0
 comparison = "isapprox"
 units = "dimensionless"
 status = "KNOWN FAIL"
-known_failure = "The volume mean on this grid falls more than 0.02 below the target."
+known_failure = "The deficit decreases from 33 to 129 nodes. Its cause is unknown."
 
 [[metrics]]
 id = "nodes_65"
@@ -79,7 +84,7 @@ rtol = 0.0
 comparison = "isapprox"
 units = "dimensionless"
 status = "KNOWN FAIL"
-known_failure = "The volume mean on this grid falls more than 0.02 below the target."
+known_failure = "The deficit decreases from 33 to 129 nodes. Its cause is unknown."
 
 [[metrics]]
 id = "nodes_129"
@@ -94,4 +99,4 @@ rtol = 0.0
 comparison = "isapprox"
 units = "dimensionless"
 status = "KNOWN FAIL"
-known_failure = "The volume mean on this grid falls more than 0.02 below the target."
+known_failure = "The deficit decreases from 33 to 129 nodes. Its cause is unknown."
