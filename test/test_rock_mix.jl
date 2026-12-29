@@ -80,6 +80,78 @@ end
     @test isapprox(core.pfm0[m] - p_out, p_rock; rtol=1.0e-9)
 end
 
+@testset "Solid FeS in the tiled and buffered density grids" begin
+    base = mix_body_config(ROCK_MIXES[1]; T0=1400.0, phi0=0.05, flow=true)
+    grids = map((:tiled, :buffered, :serial)) do mode
+        solver = RMV.with_fields(base.solver; p2m_mode=mode === :tiled ? :tiled : :buffered)
+        (; state, coords, cfg, ws) = RMV.body_state(RMV.with_fields(base; solver))
+        metal = state.markers.groups.metal
+        rock = state.markers.core.tm .< 3
+        @test count(rock) > 100 && minimum(metal.Xfe_bulk[rock]) > 0.1
+        metal.Xfem[rock] .= 0.5
+        Erebus.interpolate_markers_to_grid!(
+            state,
+            coords,
+            cfg;
+            p2m_workspace=ws.p2m,
+            thread_buffers=mode === :serial ? nothing : ws.thread_buffers,
+            interp_arrays=ws.interp_arrays,
+            rock_sums=ws.rock_sums,
+        )
+        # At 1400 K pure FeS is solid, while an alloy given by volume is molten.
+        @test all(iszero, metal.Xfem[rock])
+        @test maximum(state.grids.RHO) > 3000.0
+        state.grids.RHO
+    end
+    @test isapprox(grids[1], grids[2]; rtol=1.0e-12)
+    @test isapprox(grids[1], grids[3]; rtol=1.0e-12)
+end
+
+@testset "Water exchange in rock with FeS at $T K" for (T, X0, phi0, limit) in (
+    (400.0, 0.3, 0.4, 0.9), (800.0, 1.0, 0.1, 0.2)
+)
+    mix = ROCK_MIXES[1]
+    base = mix_body_config(mix; X0, phi0, T0=T)
+    cfg = RMV.with_fields(
+        base;
+        reaction=RMV.with_fields(base.reaction; active=true),
+        poroelasticity=RMV.with_fields(base.poroelasticity; phimax=limit),
+    )
+    (; state, coords, ws) = RMV.body_state(cfg)
+    core = state.markers.core
+    state.grids.tk2 .= T
+    state.grids.pf .= 1.0e5
+    state.timestep = 2
+    state.dt = 1.0e13
+    Erebus._step_thermochemical_reaction!(state, coords, cfg, ws, 1)
+    rock = core.tm .< 3
+    X, phi = first(core.XWsolidm[rock]), first(core.phinewm[rock])
+    @test all(isapprox.(core.XWsolidm[rock], X; atol=1.0e-10))
+    @test all(isapprox.(core.phinewm[rock], phi; atol=1.0e-10))
+    share = mix_solid_by_hand(mix).share
+    a, b = RMV.parts(share, X0, phi0), RMV.parts(share, X, phi)
+    water = state.grids.DQPF[argmax(abs.(state.grids.DQPF))] * state.dt
+    if T < 500.0
+        @test X > X0 + 0.1
+        absorbed = a.n * (X - X0) * RMV.V_WATER
+        @test isapprox(a.pores - b.pores, absorbed; rtol=1.0e-9)
+        @test isapprox(-water * b.total, absorbed; rtol=1.0e-9)
+    else
+        # The porosity limit prevents the pores from holding all the released water.
+        @test X < 0.5
+        @test isapprox(phi, limit; rtol=1.0e-12)
+        function released(rho)
+            mass(p) = p.mass + p.metal * (rho - RMV.RHO_METAL)
+            total(p) = mass(p) + p.pores * RMV.M_WATER / RMV.V_WATER
+            return (mass(a) * total(b) / total(a) - mass(b)) / b.total
+        end
+        @test isapprox(
+            water * RMV.M_WATER / RMV.V_WATER, released(MIX_RHO_FES); rtol=1.0e-9
+        )
+        @test !isapprox(released(RMV.RHO_METAL), released(MIX_RHO_FES); rtol=1.0e-5)
+    end
+end
+
 @testset "Molten metal of the rock, $(mix.iron) + $(mix.sulfide) wt%" for mix in
                                                                           ROCK_MIXES[2:4]
     w_metal = mix.iron + mix.sulfide
