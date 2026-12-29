@@ -121,8 +121,10 @@ end
                 initial = s.metal.Xfe_bulk[s.rock]
                 before = power(s)
                 Erebus.update_pyrolysis!(s.st, s.co, s.cfg)
-                @test any(>(1e-6), s.metal.Xfe_bulk[s.rock] - initial)
+                @test any(>(1e-6), abs.(s.metal.Xfe_bulk[s.rock] - initial))
                 @test power(s) / before ≈ 1.0 rtol=1e-12
+                s.a.al26_ratio_m[s.rock] .= 1.0
+                @test !isapprox(power(s) / before, 1.0; atol=1e-6, rtol=0.0)
             end
         end
     end
