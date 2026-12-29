@@ -9,6 +9,7 @@ The plot of the hydrated fraction uses benchmarks/records/pore_heat.toml.
 
 import sys
 import tomllib
+from math import isclose
 from pathlib import Path
 
 import matplotlib
@@ -193,25 +194,45 @@ def plot_share(_load, theme: dict):
     tomllib.TOMLDecodeError
         If the record contains invalid TOML.
     ValueError
-        If a hydrated fraction is not finite.
+        If a grid or interval differs from the test, or a fraction lies outside the plot.
     """
     record = tomllib.loads(
         (REPO_ROOT / "benchmarks/records/pore_heat.toml").read_text(encoding="utf-8")
     )
     cfg, metrics = record["config"], record["metrics"]
-    shells = np.array(cfg["shells"])
-    nodes = np.array([m["nx"] for m in metrics[1:]])
-    widths = (50 / shells, 140 / (nodes - 1))
+    shells = [60, 120, 240, 480, 960, 1920]
+    nodes = [n for n, _, _ in GRIDS]
+    if cfg["shells"] != shells or cfg["nodes"] != nodes:
+        raise ValueError("Unexpected grids for the hydrated fraction")
+    target = 0.713
+    radial_tol, square_tol = 0.002, 0.02
+    grids = [("shells_1920", 0, radial_tol)] + [
+        (f"nodes_{n}", n, square_tol) for n in nodes
+    ]
+    for row, (name, nx, tol) in zip(metrics, grids, strict=True):
+        if (
+            row["id"] != name
+            or row["nx"] != nx
+            or not isclose(row["reference"], target, rel_tol=0, abs_tol=0)
+            or not isclose(row["atol"], tol, rel_tol=0, abs_tol=0)
+            or not isclose(row["rtol"], 0, rel_tol=0, abs_tol=0)
+        ):
+            raise ValueError(f"Expected grid and test interval for {name}")
+
+    widths = (50 / np.array(shells), 140 / (np.array(nodes) - 1))
     fractions = (
         cfg["coarser_shares"] + [metrics[0]["value"]],
         [m["value"] for m in metrics[1:]],
     )
-    if not all(np.isfinite(series).all() for series in fractions):
-        raise ValueError("The hydrated fractions must be finite")
+    limits = (0.60, 0.745)
+    for x, values in zip(widths, fractions, strict=True):
+        if len(x) != len(values) or not all(limits[0] < v < limits[1] for v in values):
+            raise ValueError(
+                "Each grid needs a hydrated fraction inside the plot limits"
+            )
+
     fig, axes = panels(2, 4)
-    for i, ax in enumerate(axes):
-        m = metrics[i]
-        target, tol = m["reference"], m["atol"]
+    for i, (ax, tol) in enumerate(zip(axes, (radial_tol, square_tol), strict=True)):
         ax.axhspan(
             target - tol,
             target + tol,
@@ -231,7 +252,7 @@ def plot_share(_load, theme: dict):
         ax.set_xscale("log", base=2)
         ax.set_xticks(widths[i], [f"{x:.3f}" for x in widths[i]])
         ax.set_xlim(min(widths[i]) * 0.78, max(widths[i]) * 1.28)
-        ax.set_ylim(0.60, 0.745)
+        ax.set_ylim(*limits)
         ax.set_xlabel("Grid spacing (km)")
         ax.set_ylabel("Hydrated fraction")
         ax.set_title(
@@ -259,7 +280,7 @@ def main(data_dir: str, assets_dir: str = "docs/src/assets", preview_dir=None) -
     Parameters
     ----------
     data_dir : str
-        Folder with the CSV files. A figure without its files is left out with a message.
+        Folder with optional CSV files. The hydrated fraction requires the TOML record.
     assets_dir : str
         Folder of the SVG files.
     preview_dir : str, optional
@@ -267,6 +288,10 @@ def main(data_dir: str, assets_dir: str = "docs/src/assets", preview_dir=None) -
 
     Raises
     ------
+    OSError
+        If the sphere record is missing or a file cannot be read or written.
+    ValueError
+        If the sphere record cannot supply both panels with the test intervals.
     RuntimeError
         If text crosses a line.
     """
