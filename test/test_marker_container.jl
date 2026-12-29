@@ -78,6 +78,7 @@ make_test_coordinates(Nx=33, Ny=33) = default_grid_coordinates()
             :n_rock_m,
             :v_metal_m,
             :w3d_m,
+            :w_Fe_silicate0_m,
             :xm,
             :ym,
         ])
@@ -102,7 +103,7 @@ make_test_coordinates(Nx=33, Ny=33) = default_grid_coordinates()
 
         container_fields = Set(all_marker_array_names(markers))
         @test container_fields == expected_fields
-        @test length(container_fields) == 72
+        @test length(container_fields) == 73
     end
 
     @testset "Deep Copy Isolation" begin
