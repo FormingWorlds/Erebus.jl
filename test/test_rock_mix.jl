@@ -747,6 +747,34 @@ end
     @test all(ismissing, Erebus._metal_flow_change(empty, after))
 end
 
+@testset "The metal flow balance counts loose rock without its dry pores" begin
+    mix = ROCK_MIXES[3]
+    cfg = mix_body_config(
+        mix;
+        flow=true,
+        porosity=PorosityConfig(; model=:henke2012, phi_init=0.4),
+        redox=RedoxConfig(; active=false),
+        CARBON_ROCK.refractory,
+    )
+    markers = RMV.body_state(cfg).state.markers
+    (; core, groups) = markers
+    groups.metal.Xfe_C_m .= 250.0
+    groups.hcnspo.X_refr_C_m .= 0.002
+    r = hypot.(core.xm .- cfg.geometry.xcenter, core.ym .- cfg.geometry.ycenter)
+    (; phi_d) = groups.porosity
+    phi_d .= 0.4 .* (r .> 0.5 * cfg.geometry.rplanet)
+    # A marker keeps its volume, and grains fill the share 1 - phi_d of it
+    volume = (core.n_rock_m .* Erebus.VDˢ .+ core.v_metal_m) ./ (1.0 .- core.phim)
+    mass = mix_solid_by_hand(mix).rho * sum((volume .* (1.0 .- phi_d))[core.tm .< 3])
+    oxidised = 0.07 * MIX_FE / MIX_FEO
+    iron = 0.12 + 0.08 * MIX_FE / (MIX_FE + MIX_S) + oxidised
+    carbon = 0.80 * 0.002 + 0.20 * 250.0e-6
+    inventory = Erebus._metal_flow_inventory(markers, cfg)
+    for (name, share) in pairs((; iron, oxidised, carbon))
+        @test isapprox(inventory[name], mass * share; rtol=1.0e-12)
+    end
+end
+
 @testset "Metal flow changes the carbon that stays per kg of silicate, $profile" for (
     profile, lost
 ) in (
@@ -1009,6 +1037,90 @@ end
             Erebus.load_simulation_state(bare; current_cfg=s.cfg)[1].markers.groups.metal
         @test isapprox(given.Xfe_bulk, metal.Xfe_bulk; rtol=1.0e-14)
         @test isapprox(given.Xfe_S_m, metal.Xfe_S_m; rtol=1.0e-14)
+    end
+end
+
+@testset "A restart without redox chemistry does not use the saved redox state" begin
+    cfg = mix_body_config(ROCK_MIXES[3]; flow=true, CARBON_ROCK...)
+    plain = RMV.with_fields(cfg; redox=RedoxConfig(; active=false))
+    s = RMV.body_state(cfg)
+    fill_carbon!(s.state.markers.groups, trues(length(s.state.markers.core.tm)))
+    state, coords, _ = mktempdir() do dir
+        path = Erebus.save_state(joinpath(dir, "redox.jld2"), s.state, s.coords, cfg)
+        return Erebus.load_simulation_state(
+            path; current_cfg=plain, force_restart_config=true
+        )
+    end
+    (; core, groups) = state.markers
+    state.dt = 0.0
+    function heat_and_amounts()
+        Erebus.radiogenic_heating!(state, coords, plain)
+        return copy(core.hrtotalm), Erebus._metal_flow_inventory(state.markers, plain)
+    end
+    heat, amounts = heat_and_amounts()
+    @test maximum(heat) > 0.0 && amounts.carbon > 0.0
+    @test maximum(groups.redox.nFe2_m) > 0.0 && maximum(groups.redox.nCO_m) > 0.0
+    for name in fieldnames(typeof(groups.redox))
+        fill!(getfield(groups.redox, name), 0.0)
+    end
+    heat_without, amounts_without = heat_and_amounts()
+    @test isequal(heat_without, heat)
+    @test isequal(amounts_without, amounts)
+end
+
+@testset "A restart refuses to guess the rock that accretion brought" begin
+    function growing(iron, sulfide, FeO; redox=true, hr_fe=true)
+        accretion = AccretionConfig(;
+            active=true,
+            track_accretion_time=false,
+            w_metal_iron_accreted=iron,
+            w_metal_sulfide_accreted=sulfide,
+            w_silicate_FeO_accreted=FeO,
+        )
+        cfg = mix_body_config(
+            ROCK_MIXES[3]; flow=true, accretion, redox=RedoxConfig(; active=redox)
+        )
+        thermodynamics = RMV.with_fields(cfg.thermodynamics; hr_fe)
+        return RMV.with_fields(cfg; thermodynamics)
+    end
+    load(file, cfg) =
+        Erebus.load_simulation_state(file; current_cfg=cfg, force_restart_config=true)[1]
+    function save_without(dir, cfg, keys)
+        s = RMV.body_state(cfg)
+        data = Erebus.JLD2.load(
+            Erebus.save_state(joinpath(dir, "full"), s.state, s.coords, cfg)
+        )
+        foreach(k -> delete!(data, k), keys)
+        "Xfe_bulk" in keys && (data["v_metal_m"] = zero(data["v_metal_m"]))
+        file = joinpath(dir, "part.jld2")
+        Erebus.JLD2.jldopen(f -> foreach(k -> f[k] = data[k], Base.keys(data)), file, "w")
+        return file
+    end
+    same, other_oxide = (12.0, 8.0, 7.0), (12.0, 8.0, 6.0)
+    # 20 wt% of iron and 7 wt% of FeO: the silicate has the same FeO, the metal no sulfur
+    other_metal = (20.0, 0.0, 7.0)
+    metal_fields = ("Xfe_bulk", "Xfe_S_m", "Xfem", "Xfem0", "w_Fe_silicate0_m")
+    for redox in (true, false), hr_fe in (true, false)
+        mktempdir() do dir
+            options = (; redox, hr_fe)
+            # A file without the iron of the silicate, and one of a run without metal
+            no_oxide = save_without(
+                dir, growing(same...; options...), metal_fields[end:end]
+            )
+            @test load(no_oxide, growing(same...; options...)).markers isa
+                Erebus.MarkerArrays
+            @test_throws Erebus.CheckpointError load(
+                no_oxide, growing(other_oxide...; options...)
+            )
+            no_metal = save_without(dir, growing(same...; options...), metal_fields)
+            @test load(no_metal, growing(same...; options...)).markers isa
+                Erebus.MarkerArrays
+            for rock in (other_oxide, other_metal)
+                @test_throws Erebus.CheckpointError load(
+                    no_metal, growing(rock...; options...)
+                )
+            end
+        end
     end
 end
 
@@ -1308,6 +1420,11 @@ end
             @test isapprox(modes.w_liquid_alloy, melt.F; atol=1.0e-12)
         end
     end
+    # Solid FeS leaves no room for 64 wt% carbon, although the sum before the melting is 0.99
+    melt = iron_sulfide_melt(1350.0, 0.35)
+    @test_throws DomainError Erebus.compute_normative_mineral_assemblage(
+        1350.0, 0.35, 0.64, 0.0, 0.0, cfg; mix_melt=melt
+    )
 end
 
 @testset "Sulfur without iron and the N and P of pure FeS" begin
