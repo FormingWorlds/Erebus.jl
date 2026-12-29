@@ -157,6 +157,7 @@ This column can be larger while little water has vented.
 The run does not stop at these 2 limits.
 Compare the last 2 columns with them at the last step of the run; `output.telemetrystep = 1` makes sure that this step has a row.
 The function `check_water_budget` in `benchmarks/validation_water_budget.jl` does this comparison for the water budget of a saved state.
+Only the next step checks water after markers move, split or enter a larger box, so the final step lacks this check.
 With `porosity.model = "henke2012"` the pores hold no water and the run keeps no budget, so the 3 relative columns are 0 and show nothing.
 A run that restarts from a checkpoint without a water budget starts the budget at the restart.
 Its relative columns then count from the restart, while `M_vent_H2O_pore` keeps the water that vented before.

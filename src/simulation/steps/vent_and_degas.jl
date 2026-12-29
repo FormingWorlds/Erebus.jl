@@ -594,6 +594,22 @@ function water_budget_error(wb::NamedTuple)::Float64
 end
 
 """
+Tell whether no step has counted water yet, as in [`zero_water_budget`](@ref).
+
+$(SIGNATURES)
+
+# Arguments
+- `wb`: water sums of a run
+
+# Returns
+- `Bool`: `true` when `start` and `now` are `NaN` and every other sum is 0
+"""
+function _water_budget_untouched(wb::NamedTuple)::Bool
+    sums = (wb.supplied, wb.vented, wb.to_air, wb.cutoff, wb.new, wb.melt_gas)
+    return isnan(wb.start) && isnan(wb.now) && all(iszero, sums)
+end
+
+"""
 The water that a run lost or gained without a count, and the size of the 2 counted changes.
 
 $(SIGNATURES)
@@ -610,10 +626,11 @@ cancel. A source that reports a wrong supply and puts the same amount into the p
 - `NamedTuple`: `remainder`, relative to the water at the start and the supply [-], and
   `counted`, the sizes of the 2 counted changes relative to the vented water [-], or to the start
   and the supply without vented water. Both are 0 before the first step and in a run whose pores
-  hold no water. A change that is not 0 is infinite where there is no water to compare it with.
+  hold no water: `start` and `now` are then `NaN` and every other sum is 0. A change that is not
+  0 is infinite where there is no water to compare it with.
 """
 function water_budget_parts(wb::NamedTuple)
-    isnan(wb.start) && isnan(wb.now) && return (; remainder=0.0, counted=0.0)
+    _water_budget_untouched(wb) && return (; remainder=0.0, counted=0.0)
     given = wb.start + wb.supplied
     share(change, water) = iszero(change) ? 0.0 : change / water
     change = wb.now + wb.vented + wb.to_air - wb.cutoff - given

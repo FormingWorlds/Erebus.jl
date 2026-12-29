@@ -238,6 +238,8 @@ function water_budget_of_outputs(
 )
     files = filter(f -> occursin(r"output_\d+\.jld2$", f), readdir(dir; join=true))
     isempty(files) && throw(ArgumentError("no output_*.jld2 file in $dir"))
+    # By number: the name of step 100000 comes before that of step 99999
+    sort!(files; by=f -> parse(Int, match(r"output_(\d+)\.jld2$", f)[1]))
     n_start = Float64[]
     return map(files) do file
         s = load(file)
@@ -333,20 +335,23 @@ The size of the remainder may reach 1e-12 of the water at the start and the supp
 step in a run of more than 10000 steps, because rounding adds up. The counted changes may reach
 1e-3 of the vented water, or of the start and the supply without vented water. Their share is large
 while little water has vented, so only the last state counts. A run whose pores hold no water has no
-budget and passes.
+budget and passes. Any other budget with a sum that is not finite fails.
 
 # Arguments
 - `wb`: water sums of the run (`water_budget` of the accumulators) [kg], or [kg/m] with planar flow
 - `steps`: number of steps since the start of the budget
 
 # Returns
-- `Bool`: `true` when both numbers are within their limits and no water mass is negative
+- `Bool`: `true` when both numbers are within their limits, all sums are finite and no water mass
+  is negative
 
 # Raises
 - `ArgumentError`: If `steps` is below 1.
 """
 function check_water_budget(wb::NamedTuple, steps::Integer)
     steps >= 1 || throw(ArgumentError("the run needs at least 1 step, got $steps"))
+    Erebus._water_budget_untouched(wb) && return true
+    all(isfinite, values(wb)) || return false
     parts = Erebus.water_budget_parts(wb)
     limit = max(REMAINDER_LIMIT, REMAINDER_LIMIT_PER_STEP * steps)
     any(<(0.0), (wb.start, wb.now, wb.supplied, wb.vented)) && return false
