@@ -701,6 +701,7 @@ end
 
 """
 Release direct-solver caches and close the telemetry stream at the end of `simulation_loop`.
+Log the solve counts and residual maxima if UMFPACK checked a solution.
 
 $(SIGNATURES)
 

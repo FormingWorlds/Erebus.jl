@@ -345,6 +345,7 @@ $(SIGNATURES)
 - `SparseArrays.UMFPACK.UmfpackLU{Float64,Int64}`: updated LU factorization
 
 # Throws
+- `ArgumentError` if `dof_stride` is less than 1.
 - `SingularException` if factorization fails on a singular system.
 - `ErrorException` for a nonfinite solution or residual, or a residual above
   `1e-8` after two corrections with the same factors.
@@ -357,6 +358,7 @@ function _solve_direct_umfpack!(
     dof_stride::Int=1,
     stats::UmfpackWorkspace=UmfpackWorkspace(),
 )
+    dof_stride >= 1 || throw(ArgumentError("dof_stride must be >= 1, got $dof_stride"))
     L_umf = if any(iszero, L.nzval)
         dropzeros!(SparseMatrixCSC(L.m, L.n, copy(L.colptr), copy(L.rowval), copy(L.nzval)))
     else
@@ -374,27 +376,26 @@ function _solve_direct_umfpack!(
     stats.solves += 1
     work = resize!(stats.work, length(R))
     scale_work = resize!(stats.scale, length(R))
-    for step in 0:2
-        residual = _relative_lse_residual(L, S, R; work, scale_work, dof_stride)
-        if iszero(step)
-            stats.max_before = max(stats.max_before, residual)
-        end
-        if residual <= 1.0e-8
-            stats.max_after = max(stats.max_after, residual)
-            step > 0 && (stats.corrected += 1)
-            return F
-        end
-        if !isfinite(residual) || step == 2
-            stats.max_after = max(stats.max_after, residual)
-            stats.refused += 1
-            all(isfinite, S) || error("Direct UMFPACK solver produced non-finite solution")
-            error("Direct UMFPACK solver failed (finite=true, rel_res=$residual)")
-        end
-        # The residual calculation leaves R - L*S in work. The row scales
-        # are no longer needed, so this vector can hold the correction.
+    limit = 1.0e-8
+    residual = _relative_lse_residual(L, S, R; work, scale_work, dof_stride)
+    stats.max_before = max(stats.max_before, residual)
+    step = 0
+    while step < 2 && isfinite(residual) && residual > limit
+        # The residual calculation leaves R - L*S in work. Reuse the row
+        # scale vector for the correction in solution units.
         ldiv!(scale_work, F, work)
         S .+= scale_work
+        step += 1
+        residual = _relative_lse_residual(L, S, R; work, scale_work, dof_stride)
     end
+    stats.max_after = max(stats.max_after, residual)
+    if residual <= limit
+        step > 0 && (stats.corrected += 1)
+        return F
+    end
+    stats.refused += 1
+    all(isfinite, S) || error("Direct UMFPACK solver produced non-finite solution")
+    return error("Direct UMFPACK solver failed (finite=true, rel_res=$residual)")
 end
 
 """
@@ -500,7 +501,9 @@ $(SIGNATURES)
 - Updated direct-solver cache (`UmfpackLU` or `MKLPardiso64Cache`).
 
 # Throws
-- `ArgumentError`: if `direct_solver = :mkl_pardiso` when `MKL_jll` is not loaded or unavailable.
+- `ArgumentError` if PARDISO requires an unavailable or unloaded `MKL_jll`.
+- `SingularException` if UMFPACK cannot factor a singular matrix.
+- `ErrorException` if the direct solver rejects the solution or its residual.
 """
 function _solve_direct_lse!(
     S::Vector{Float64},

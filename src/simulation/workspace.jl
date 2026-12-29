@@ -372,8 +372,9 @@ StokesSkipWorkspace(coords::GridCoordinates) = StokesSkipWorkspace(coords.Ny1, c
 Scratch vectors and residual statistics for direct heat and flow solves.
 
 # Arguments
-- `work` and `scale`: row residual and row scale, in the units of each equation.
-- `solves`, `corrected` and `refused`: counts of solves, accepted corrections and refusals.
+- `work`: residual vector in the units of each equation.
+- `scale`: row scales in equation units, then the correction in solution units.
+- `solves`, `corrected` and `refused`: counts of checked, corrected and refused solves.
 - `max_before` and `max_after`: largest dimensionless initial and final residuals.
 
 # Returns
