@@ -663,4 +663,14 @@ end
     )
     @test_throws DimensionMismatch budgets(; solid_share_m=[1.0])
     @test_throws DimensionMismatch budgets(; rock_share_m=[1.0])
+    @test_throws DimensionMismatch Erebus.compute_regional_mineral_modes(
+        [0.0, 1.0],
+        zeros(2),
+        [1, 1],
+        [500.0, 500.0],
+        [0.5, 0.5],
+        fill(nothing, 3)...,
+        2;
+        solid_share_m=[1.0],
+    )
 end

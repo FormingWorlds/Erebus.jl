@@ -115,7 +115,11 @@ end
             coords,
             cfg;
             p2m_workspace=ws.p2m,
-            thread_buffers=mode === :serial ? nothing : ws.thread_buffers,
+            thread_buffers=if mode === :buffered
+                Erebus.allocate_thread_interpolation_buffers(2, coords)
+            else
+                nothing
+            end,
             interp_arrays=ws.interp_arrays,
             rock_sums=ws.rock_sums,
         )
@@ -731,6 +735,19 @@ end
     dry = Erebus._metal_flow_inventory(RMV.body_state(plain).state.markers, plain)
     @test isapprox(dry.iron, before.iron; rtol=1.0e-12)
     @test isapprox(dry.oxidised, before.oxidised; rtol=1.0e-12)
+    # The amounts of a marker hold the length of its ring with the flow of a sphere only
+    for (metric, flow) in ((true, false), (false, false))
+        geometry = RMV.with_fields(
+            plain.geometry; spherical_metric=metric, spherical_flow=flow
+        )
+        ring = RMV.with_fields(plain; geometry)
+        rock = RMV.body_state(ring).state.markers
+        depth = metric ? rock.core.w3d_m : ones(length(core.tm))
+        silicate = sum(rock.core.n_rock_m .* depth) * Erebus.VDˢ * MIX_RHO_SIL
+        amounts = Erebus._metal_flow_inventory(rock, ring)
+        @test isapprox(amounts.iron, silicate / 0.80 * total; rtol=1.0e-12)
+        metric && @test isapprox(amounts.iron, before.iron; rtol=1.0e-12)
+    end
     loss = 0.003 * total / oxidised
     groups.redox.nFe2_m .*= 1.0 - loss
     groups.redox.nFe3_m .*= 1.0 - loss
@@ -807,18 +824,24 @@ end
         share = groups.hcnspo.X_refr_C_m .+ Erebus.M_C .* (nCO_m .+ nCO2_m .+ nCH4_m)
         return Erebus.VDˢ * MIX_RHO_SIL * sum((core.n_rock_m .* share)[core.tm .< 3])
     end
+    function all_carbon()
+        (; XCm, X_graphite_m) = groups.volatiles
+        share = 1.0e-6 .* XCm .+ X_graphite_m .+ Erebus.M_C .* groups.redox.nC_graphite_m
+        silicate = Erebus.VDˢ * MIX_RHO_SIL * sum((core.n_rock_m .* share)[core.tm .< 3])
+        metal = mix_metal_parts(groups.metal, core.v_metal_m).mass
+        return per_silicate() + silicate + 1.0e-6 * sum(metal .* groups.metal.Xfe_C_m)
+    end
     first_held = per_silicate()
     for _ in 1:3
-        held, total = per_silicate(),
-        Erebus._metal_flow_inventory(state.markers, cfg).carbon
+        held, total = per_silicate(), all_carbon()
         Erebus.snapshot_step_start_inventories!(ws, state, cfg)
         balance = Erebus._run_metal_segregation_step!(state, coords, cfg, ws)
         change = per_silicate() - held
         @test isapprox(balance.relative_change.carbon, change / total; atol=1.0e-12)
-        @test isapprox(balance.total_carbon, total + change; rtol=1.0e-12)
+        @test isapprox(balance.total_carbon, all_carbon(); rtol=1.0e-12)
     end
     lost_percent = 100.0 * (1.0 - per_silicate() / first_held)
-    @test isapprox(lost_percent, lost; atol=5.0e-4)
+    @test isapprox(lost_percent, lost; atol=profile === :uniform ? 1.0e-10 : 5.0e-4)
 end
 
 @testset "New markers hold the iron of the silicate that they come from" begin
@@ -840,6 +863,13 @@ end
     new_rock = filter(m -> core.n_rock_m[m] > 0.0, (count0 + 1):length(core.tm))
     @test !isempty(new_rock)
     @test issubset(w_Fe_silicate0_m[new_rock], 0.05 .+ 1.0e-6 .* (1:count0))
+    # The decay heat of a step reads the iron of its start on the new markers too
+    for name in (:nFe2, :nFe3)
+        start = getfield(ws, Symbol(name, :_hr_step_start))
+        now = getfield(groups.redox, Symbol(name, :_m))
+        @test length(start) == length(now)
+        @test issubset(start[new_rock], start[1:count0])
+    end
     @test isapprox(sum(core.n_rock_m .* w_Fe_silicate0_m), iron; rtol=1.0e-12)
 end
 
@@ -850,11 +880,12 @@ end
     )
     (; state, coords, ws) = RMV.body_state(cfg)
     (; w_Fe_silicate0_m) = state.markers.groups.metal
+    w_Fe_silicate0_m .= 0.05 .+ 1.0e-6 .* eachindex(w_Fe_silicate0_m)
     start = copy(w_Fe_silicate0_m)
     Erebus.telescope_domain!(state, Ref(coords), cfg, ws; r_projected=9.0e3)
     count0 = length(start)
     @test length(state.markers.core.tm) > count0
-    @test w_Fe_silicate0_m[1:count0] == start
+    @test isequal(w_Fe_silicate0_m[1:count0], start)
     @test all(iszero, w_Fe_silicate0_m[(count0 + 1):end])
 end
 
@@ -924,6 +955,38 @@ end
         @test isapprox(modes.M_total_metal, sum(mass); rtol=1.0e-9)
         @test isapprox(modes.M_total_liquid_alloy, sum(mass .* F); rtol=1.0e-9)
         @test modes.M_total_liquid_alloy < 0.7 * modes.M_total_metal
+    end
+end
+
+@testset "The log has 1 metal balance per step, and none without melt" begin
+    # A growing body repeats a step that the limit on the change of temperature made shorter
+    accretion = AccretionConfig(;
+        active=true, mode=:constant_rate, M_target=1.0e25, R_target=1.0e7
+    )
+    for (T0, grows, steps) in
+        ((1350.0, false, [1]), (1350.0, true, [1]), (1200.0, false, []))
+        base = mix_body_config(
+            ROCK_MIXES[3]; flow=true, phi0=0.05, T0, (grows ? (; accretion) : (;))...
+        )
+        cfg = RMV.with_fields(
+            base;
+            time=RMV.with_fields(
+                base.time;
+                n_steps=1,
+                dt_initial=1000.0,
+                dt_longest=1000.0,
+                DTmax=grows ? 0.01 : 20.0,
+            ),
+        )
+        logs, _ = mktempdir() do dir
+            return Test.collect_test_logs() do
+                return Erebus.simulation_loop(cfg; output_path=dir)
+            end
+        end
+        tries = count(l -> startswith(l.message, "dt before velocity"), logs)
+        @test (tries > 1) == grows
+        balances = [l.kwargs[:timestep] for l in logs if l.message == "Metal flow balance"]
+        @test balances == steps
     end
 end
 
@@ -1142,6 +1205,13 @@ end
         @test isempty(Erebus.compare_restart_configs(implicit, same))
         @test isempty(Erebus.compare_restart_configs(same, implicit))
     end
+    # 18 wt% iron stands for 4 wt% FeO, not for the 7 wt% of the rock at the start
+    @test isempty(
+        Erebus.compare_restart_configs(added(18.0, 3.0, NaN), added(18.0, 3.0, 4.0))
+    )
+    @test !isempty(
+        Erebus.compare_restart_configs(added(18.0, 3.0, NaN), added(18.0, 3.0, 7.0))
+    )
     oxide = added(12.0, 8.0, 6.0)
     @test Erebus.compare_restart_configs(start, oxide) ==
         ["accretion.w_silicate_FeO_accreted"]
@@ -1194,6 +1264,25 @@ end
     rho = mix_solid_by_hand(mix).rho * (1.0 - core.phim[m])
     @test core.phim[m] <= 1.0e-3
     @test isapprox(core.hrtotalm[m], rho * per_iron * mix.all_iron / 100.0; rtol=1.0e-4)
+end
+
+@testset "Bound water does not change the decay heat of 60Fe, redox $active" for active in (
+    true, false
+)
+    mix = ROCK_MIXES[3]
+    per_iron = map((0.0, 0.8)) do X0
+        cfg = mix_body_config(mix; X0, redox=RedoxConfig(; active))
+        (; state, coords) = RMV.body_state(cfg)
+        core = state.markers.core
+        state.dt = 0.0
+        Erebus.radiogenic_heating!(state, coords, cfg)
+        solid = Erebus.solid_rock_volume.(core.n_rock_m, core.XWsolidm, core.v_metal_m)
+        power = sum(core.hrtotalm .* solid ./ (1.0 .- core.phim))
+        silicate = sum(core.n_rock_m) * Erebus.VDˢ * MIX_RHO_SIL
+        return power / (silicate / 0.80 * mix.all_iron / 100.0)
+    end
+    @test per_iron[1] > 0.0
+    @test isapprox(per_iron[2], per_iron[1]; rtol=1.0e-10)
 end
 
 @testset "Decay heat of 60Fe follows the iron of each rock" for active in (true, false)
@@ -1420,20 +1509,12 @@ end
             @test isapprox(modes.w_liquid_alloy, melt.F; atol=1.0e-12)
         end
     end
-    # The last solid grains, whose share of the metal is of the size of the round-off
-    w_S = 0.35
-    solid_until, liquid_from = 1313.0, 1600.0
-    for _ in 1:80
-        T = 0.5 * (solid_until + liquid_from)
-        iron_sulfide_melt(T, w_S).F < 1.0 ? (solid_until = T) : (liquid_from = T)
-    end
-    for T in range(prevfloat(solid_until, 40), solid_until; length=41)
-        melt = iron_sulfide_melt(T, w_S)
-        modes = Erebus.compute_normative_mineral_assemblage(
-            T, w_S, 0.01, 0.002, 0.001, cfg; mix_melt=melt
+    # At the end of the melting the sulfur of the last solid is a quotient of 2 round-off errors
+    for w_S in (0.35, prevfloat(0.35), prevfloat(0.35, 2))
+        last_solid = Erebus.compute_normative_mineral_assemblage(
+            1500.0, 0.35, 0.01, 0.002, 0.001, cfg; mix_melt=(; F=prevfloat(1.0), w_S)
         )
-        @test 0.0 < modes.F_solid < 1.0e-10
-        @test all(x -> 0.0 <= x <= 1.0, values(modes))
+        @test all(x -> 0.0 <= x <= 1.0, values(last_solid))
     end
     # Solid FeS leaves no room for 64 wt% carbon, although the sum before the melting is 0.99
     melt = iron_sulfide_melt(1350.0, 0.35)

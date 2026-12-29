@@ -338,10 +338,8 @@ function interpolate_markers_to_grid!(
         cfg.coreformation.percolation_active || cfg.coreformation.settling_active
 
     phi_dry = dry_porosity(markers)
-    use_threading =
-        cfg.solver.p2m_mode === :buffered &&
-        Threads.nthreads() > 1 &&
-        thread_buffers !== nothing
+    # The setup gives buffers only to a run with more than 1 thread
+    use_threading = cfg.solver.p2m_mode === :buffered && thread_buffers !== nothing
 
     if cfg.solver.p2m_mode === :tiled
         ws_p2m = if p2m_workspace !== nothing
