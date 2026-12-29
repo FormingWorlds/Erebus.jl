@@ -853,6 +853,9 @@ end
     count0 = length(core.tm)
     w_Fe_silicate0_m .= 0.05 .+ 1.0e-6 .* (1:count0)
     iron = sum(core.n_rock_m .* w_Fe_silicate0_m)
+    groups.redox.nFe2_m .= 1.0 .+ 1.0e-6 .* (1:count0)
+    groups.redox.nFe3_m .= 0.1 .+ 1.0e-6 .* (1:count0)
+    Erebus.snapshot_radiogenic_step_start!(ws, state, cfg)
     # Empty the middle of the body: its rock lies on the markers of the next cells
     for m in eachindex(core.tm)
         x, y = core.xm[m] - cfg.geometry.xcenter, core.ym[m] - cfg.geometry.ycenter
@@ -863,12 +866,12 @@ end
     new_rock = filter(m -> core.n_rock_m[m] > 0.0, (count0 + 1):length(core.tm))
     @test !isempty(new_rock)
     @test issubset(w_Fe_silicate0_m[new_rock], 0.05 .+ 1.0e-6 .* (1:count0))
-    # The decay heat of a step reads the iron of its start on the new markers too
-    for name in (:nFe2, :nFe3)
+    # The buffers of the decay heat grow with the markers, and the next step fills them
+    for (name, first_value) in ((:nFe2, 1.0), (:nFe3, 0.1))
         start = getfield(ws, Symbol(name, :_hr_step_start))
-        now = getfield(groups.redox, Symbol(name, :_m))
-        @test length(start) == length(now)
-        @test issubset(start[new_rock], start[1:count0])
+        values = first_value .+ 1.0e-6 .* (1:count0)
+        @test length(start) == length(core.tm)
+        @test start[1:count0] == values
     end
     @test isapprox(sum(core.n_rock_m .* w_Fe_silicate0_m), iron; rtol=1.0e-12)
 end
