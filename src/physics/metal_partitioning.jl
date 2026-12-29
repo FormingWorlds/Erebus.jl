@@ -1223,6 +1223,33 @@ function equilibrate_metal_silicate_volatiles!(
 end
 
 """
+Find the area per marker for the mineral and volatile budgets.
+
+$(SIGNATURES)
+
+# Arguments
+- `V_marker`: area [m^2] or `nothing` to use the grid
+- `coords`: grid coordinates or `nothing` to divide the disc among the rock markers
+- `xm`, `ym`, `tm`: marker positions [m] and types
+- `marknum`: number of markers
+- `xc`, `yc`, `rplanet`: centre coordinates and radius of the body [m]
+
+# Returns
+- Area [m^2], zero for an empty disc without a grid or a specified area.
+"""
+function _budget_marker_area(V_marker, coords, xm, ym, tm, marknum, xc, yc, rplanet)
+    V_marker !== nothing && return Float64(V_marker)
+    coords isa GridCoordinates && return marker_area(coords)
+    n_rock = 0
+    @inbounds for m in 1:marknum
+        if tm[m] < 3 && hypot(xm[m] - xc, ym[m] - yc) <= rplanet
+            n_rock += 1
+        end
+    end
+    return n_rock > 0 ? pi * Float64(rplanet)^2 / n_rock : 0.0
+end
+
+"""
 Compute integrated core mass and volatile budgets for comparison with magmatic iron meteorites.
 
 $(SIGNATURES)
@@ -1343,19 +1370,7 @@ function compute_core_volatile_budgets(
     phi_cut = clamp(Float64(phi_core_threshold), 0.0, 1.0)
     mix_S_m = rock_mix_active ? Xfe_S_m : nothing
 
-    v_area = if V_marker !== nothing
-        Float64(V_marker)
-    elseif coords isa GridCoordinates
-        marker_area(coords)
-    else
-        N_planet = 0
-        @inbounds for m in 1:marknum
-            if tm[m] < 3 && hypot(xm[m] - xc, ym[m] - yc) <= rplanet
-                N_planet += 1
-            end
-        end
-        N_planet > 0 ? (pi * Float64(rplanet)^2) / Float64(N_planet) : 0.0
-    end
+    v_area = _budget_marker_area(V_marker, coords, xm, ym, tm, marknum, xc, yc, rplanet)
 
     @inbounds for m in 1:marknum
         if tm[m] < 3
@@ -1901,19 +1916,7 @@ function compute_regional_mineral_modes(
     xc = Float64(xcenter)
     yc = Float64(ycenter)
 
-    v_area = if V_marker !== nothing
-        Float64(V_marker)
-    elseif coords isa GridCoordinates
-        marker_area(coords)
-    else
-        N_planet = 0
-        @inbounds for m in 1:marknum
-            if tm[m] < 3 && hypot(xm[m] - xc, ym[m] - yc) <= rplanet
-                N_planet += 1
-            end
-        end
-        N_planet > 0 ? (pi * Float64(rplanet)^2) / Float64(N_planet) : 0.0
-    end
+    v_area = _budget_marker_area(V_marker, coords, xm, ym, tm, marknum, xc, yc, rplanet)
 
     w_P = cfg.bulk_P_ppm * 1.0e-6
 
