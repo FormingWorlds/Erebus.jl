@@ -54,12 +54,12 @@ t_ambient = 170.0    # Disk temperature [K]
 
 Erebus stops before the first step when a run cannot lose heat and does not say `"insulated"`; [Heat loss and the insulated box](../explanations/boundary_conditions_and_limits.md#Heat-loss-and-the-insulated-box) explains why.
 
-Load and execute the configuration in Julia:
+Save your configuration as `my_case.toml`, then run it from Julia.
 
 ```julia
 using Erebus
 
-cfg = load_config("configs/hydrothermal_benchmark.toml")
+cfg = load_config("my_case.toml")
 run_simulation(cfg)
 ```
 
@@ -72,7 +72,7 @@ To model volatile drainage across a cold planetesimal lid and couple it to kinet
 ```toml
 [venting]
 active      = true      # Enable surface boundary venting
-mode        = "robin"   # Conductance-based boundary drainage ("robin" or "hydrofracture_gated")
+mode        = "darcy_sink"  # Use "hydrofracture_gated" to require a tensile breach
 k_vent      = 1.0e-11   # Surface boundary permeability [m^2]
 ice_sealing = true      # Cryogenic conductance reduction below freezing
 t_freeze    = 273.15    # Freezing temperature [K]
@@ -112,7 +112,7 @@ To save simulation state at regular intervals, configure the `[output]` section:
 [output]
 output_dir        = "output_run1"  # Directory for JLD2 output files
 savematstep       = 10             # Save checkpoint every 10 timesteps
-visstep           = 1              # Save visualization outputs every step
+visstep           = 1              # Accepted, but does not schedule plots
 transfer_log_mode = "summary"      # "summary" (default), "full", or "none"
 ```
 

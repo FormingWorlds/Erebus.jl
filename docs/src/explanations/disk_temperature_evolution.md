@@ -71,9 +71,12 @@ Because non-monotonic infall heating can temporarily create an inner temperature
 
 Over 1 to 5 Myr, stellar winds and photoevaporation clear the nebular gas, dropping ambient pressure from disk levels (10 Pa by default) to space vacuum ($10^{-4}$ Pa) and shifting ambient temperature smoothly onto fast-rotator solar radiative equilibrium (about 167 K at 2.7 AU around a solar-luminosity star).
 
-At the planetary surface, outgoing heat must conduct through the outermost half-cell of rock and radiate across the boundary according to the Stefan-Boltzmann $T^4$ cooling law.
+With `thermodynamics.surface_radiation = true`, heat crosses the outer half-cell of rock by conduction and leaves the surface by radiation.
 Linearizing that radiative flux against ambient temperature defines a radiative heat-transfer coefficient that combines in series with solid rock thermal conductivity ([Gerya, 2019](../reference/bibliography.md#Primary-References)).
-When surface temperatures are cold, radiation limits heat loss; when magma reaches the surface, radiative conductance grows rapidly and solid conduction across the outer boundary layer becomes the bottleneck.
+Radiation limits heat loss at low surface temperatures.
+As the surface heats up, conduction through the rock can limit the flux instead.
+An active atmosphere reduces the radiative coefficient by a factor of $1 + 0.75\tau_\mathrm{LW}$, where $\tau_\mathrm{LW}$ is the longwave optical depth.
+If the atmospheric equilibrium temperature is positive, it replaces the ambient temperature in the radiation law.
 
 !!! details "Sigmoid dispersal blend, vacuum equilibrium, and series interface conductivity"
     When `disk.dispersal_active = true` (default `false`), `compute_disk_dispersal_weight` evaluates $w_\mathrm{disp}(t) = [1 + \exp(-(t_\mathrm{Myr} - t_\mathrm{disp})/\Delta t_\mathrm{disp})]^{-1}$ (`t_dispersal_myr = 3.0`, `dt_dispersal_myr = 0.1`, exponent clamped to $[-100, 100]$), blending $(T_\mathrm{disk}, P_\mathrm{amb,disk})$ into $(T_\mathrm{eq}, P_\mathrm{amb,space})$ (`p_amb_disk = 10.0 Pa`, `p_amb_space = 1.0e-4 Pa`) inside `compute_ambient_conditions`.

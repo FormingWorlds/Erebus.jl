@@ -102,7 +102,12 @@ Three transport and synchronization updates couple the Lagrangian markers to the
 
 !!! details "Upwind inflow Courant limit, hydrostatic startup parabola, and known limit"
     `move_markers_rk4!` advects markers through $\mathbf{v}_s$; `compute_fluid_advection_heat!` adds $(\rho c_p)_f(T_\mathrm{up})|q_D|(T_\mathrm{up} - T)/h$ per inflow face (weighted by $m_F$ under `spherical_flow = true`), bounded by `fluid_advection_inflow_rate` so $\sum_\mathrm{inflow}(\rho c_p)_f|q_D|\Delta t/(\rho c_p h) \le 1$.
-    Startup marker pressure `pfm0` follows $P_\mathrm{hydro}(r) = P_\mathrm{amb} + c_\mathrm{grav}\pi G\rho_s^2(R_p^2 - r^2)$ with $c_\mathrm{grav} = 2/3$ under `:enclosed_mass` (and `dry_hydrostatic_profile`) or $c_\mathrm{grav} = 1$ under pore-fluid `:poisson2d`, updated after every solve by `update_marker_pressures!`.
+    For rock with pore water, the initial marker pressure `pfm0` is $P_\mathrm{amb} + c_\mathrm{grav}\pi G[\rho_s(1-\phi)]^2\max(0,R_p^2-r^2)$.
+    Here $\rho_s$ is the grain density, $\phi$ the marker porosity and $P_\mathrm{amb}$ the larger of `geometry.psurface` and `disk.p_amb_disk`.
+    The coefficient $c_\mathrm{grav}$ is $2/3$ for `:enclosed_mass` and $1$ for `:poisson2d`.
+    For dry pores, `dry_hydrostatic_profile` integrates the weight of overlying material with pressure-dependent density and radial gravity.
+    The initial pressure is this contribution plus `geometry.psurface`.
+    After the solve, `update_marker_pressures!` updates the marker pressures.
 
 **Known limit.** Under pore-fluid 2-D Poisson gravity, the startup hydrostatic marker pore pressure initializes 1.5 times above the $2/3$-scaled Poisson balance until the first Stokes-Darcy solve replaces it.
 

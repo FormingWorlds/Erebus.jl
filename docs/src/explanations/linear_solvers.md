@@ -14,12 +14,21 @@ In the full 6-variable formulation, every grid cell carries six coupled unknowns
 To avoid reallocating sparse matrices on every nonlinear pass, the workspace builds a fixed Compressed Sparse Column (CSC) sparsity pattern once per grid size and refills its non-zero entries in parallel over grid columns.
 
 Two direct lower-upper (LU) factorization engines solve the assembled linear system $\mathbf{L}\mathbf{u} = \mathbf{R}$:
-- **SuiteSparse UMFPACK (default):** runs deterministically on a single CPU thread, reuses symbolic analysis while refactorizing numerically on inner plastic passes, and preserves exact bitwise reproducibility on checkpoint restarts.
+- **SuiteSparse UMFPACK (default)** uses 1 thread and reuses the symbolic analysis across plastic iterations within a step.
+  With `solver.stokes_skip_active = true`, the first step after a restart requires a full flow solve.
+  A continuous run can skip that solve, so the results can differ at the bit level.
 - **64-bit Intel oneMKL PARDISO (available on `x86_64` Linux when `MKL_jll` is loaded):** factors large grids on multiple OpenMP threads using cached nested-dissection symbolic ordering, monitoring the row-scaled backward residual to trigger fresh symbolic analysis or abort an ill-conditioned step. Parallel OpenMP reductions depend on thread count and cached symbolic state, so PARDISO runs are physically equivalent but not bitwise identical on restarts.
 
 !!! details "Residual monitor, zero-copy CSR transpose, and 6-variable stencil diagrams"
     In TOML configs, `solver.direct_solver` accepts `"umfpack"`, `"mkl_pardiso"`, or `"auto"` (stored as `Symbol`s in `SimulationConfig`).
-    `ErebusMKLJllExt` passes 1-based Julia `SparseMatrixCSC{Float64,Int64}` buffers directly to `:pardiso_64` as $\mathbf{L}^T$ in Compressed Sparse Row (CSR) layout with `iparm[12] = 2` ($(\mathbf{L}^T)^T\mathbf{S} = \mathbf{R}$ without copying), `iparm[2] = 2` METIS nested dissection, two-stage iterative refinement (`iparm[8]` tries up to `2` passes first and escalates to `solver.pardiso_max_refine`, default `20`, range `0` to `30`, on the existing LU factors when $\eta_\mathrm{row} > 10^{-10}$), and row-scaled backward residual monitor $\eta_\mathrm{row} = \max_i |r_i| / \max(\sum_j |L_{ij}|\,\|\mathbf{S}_{\mathrm{dof}(j)}\|_\infty + |R_i|, \epsilon)$ (re-analyzing above $10^{-10}$ and aborting above $10^{-8}$).
+    `ErebusMKLJllExt` passes 1-based Julia `SparseMatrixCSC{Float64,Int64}` buffers to `:pardiso_64` without copying them.
+    The compressed sparse row layout represents $\mathbf{L}^T$, so `iparm[12] = 2` requests the transpose solve $(\mathbf{L}^T)^T\mathbf{S} = \mathbf{R}$.
+    The solver uses METIS nested dissection (`iparm[2] = 2`).
+    It monitors the row-scaled backward residual $\eta_\mathrm{row} = \max_i |r_i| / \max(\sum_j |L_{ij}|\,\|\mathbf{S}_{\mathrm{dof}(j)}\|_\infty + |R_i|, \epsilon)$.
+    Iterative refinement (`iparm[8]`) first allows up to 2 passes on the existing factors.
+    If $\eta_\mathrm{row} > 10^{-10}$, the solver can raise the limit to `solver.pardiso_max_refine` (default 20, range 0 to 30).
+    After refinement, a residual above $10^{-10}$ triggers a new symbolic analysis only if the solve reused the symbolic factorization.
+    The solver stops with an error if the final residual exceeds $10^{-8}$.
 
     **Staggered 6-variable stencil topologies (column stride `6*Ny1`):**
 
@@ -99,7 +108,8 @@ Enabling 4-variable Darcy elimination lowers LU factor memory and solve time on 
 ### Preconditioned Krylov and Geometric Multigrid Solvers
 
 On extreme planar grids where direct LU factors exceed host RAM, experimental iterative Krylov solvers (`fgmres`, `gmres`, `bicgstab`) can replace direct factorization when 3-D spherical flow weights are turned off:
-- **Matrix-free stencil operators** evaluate matrix-vector products directly from 2-D physical property arrays in parallel column sweeps without allocating sparse CSC matrices.
+- **Matrix-free stencil operators** compute each Krylov matrix-vector product directly from grid properties.
+  Allow memory for the sparse flow and thermal matrices, which the simulation still allocates and assembles.
 - **Block-Schur preconditioning** approximates the coupled saddle-point inverse by separating viscous velocity momentum from the pressure Schur complement, while thermal solves use diagonal Jacobi scaling.
 - **Geometric multigrid V-cycles** build a coarse-grid hierarchy with harmonic viscosity and Darcy-drag coarsening, arithmetic density and porosity coarsening, volume-weighted restriction, and decoupled damped-Jacobi or Red-Black Gauss-Seidel smoothers.
 
@@ -110,7 +120,11 @@ Standalone device kernels and distributed-memory halo primitives exist as tested
 - **Distributed 2-D MPI primitives** provide Cartesian subdomain ghost-halo exchanges, distributed Krylov inner products, and mass-conserving rank-to-rank marker migration.
 
 !!! details "Experimental flags, restrictions, and package extensions"
-    Iterative solvers require `solver.experimental = true`, `geometry.spherical_flow = false`, and `solver.hydromech_solver = :iterative` or `:matrix_free` (`:matrix_free` also requires `solver.darcy_elimination = true` and rejects `poroelasticity.hydrofracture` and `venting.active` with `ArgumentError`; `solver.preconditioner = :multigrid` or `BlockSchurPreconditioner`).
+    For iterative flow solves, set `solver.experimental = true` and `geometry.spherical_flow = false`.
+    Set `solver.hydromech_solver` to `"iterative"` or `"matrix_free"`.
+    The latter requires `solver.darcy_elimination = true` and rejects active hydrofracture or venting.
+    The default `solver.preconditioner` is `"block_schur"`.
+    You can also choose `"none"` or `"diagonal"`, or `"multigrid"` with the matrix-free operator.
 
     GPU kernels (`src/numerics/gpu_kernels.jl`, adapters in `ext/ErebusCUDAExt.jl`, `ErebusAMDGPUExt.jl`, `ErebusMetalExt.jl`) reject `Float64` on Apple Silicon `Metal.jl` with `ArgumentError`.
     MPI primitives (`ext/ErebusMPIExt.jl`: `DistributedGridTopology2D`, `exchange_halos!`, `migrate_markers!`) are standalone; setting `mpi.enable = true` throws `ArgumentError` in `init_simulation` and `ErrorException` in `simulation_loop`.

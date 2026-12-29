@@ -41,7 +41,9 @@ For detailed governing equations, see [Governing Equations](../explanations/gove
 
 ## Simulation Configuration
 
-The configuration is defined in `configs/hydrothermal_benchmark.toml`:
+Load `configs/hydrothermal_benchmark.toml` to reproduce the case.
+The excerpt below omits some settings.
+In particular, the file disables the latent heat of ice (`thermodynamics.ice_latent_heat = false`) and reactions (`reaction.active = false`).
 
 ```toml
 [grid]
@@ -102,7 +104,9 @@ cfg = load_config("configs/hydrothermal_benchmark.toml")
 run_simulation(cfg)
 ```
 
-During execution, `Erebus.jl` logs simulation progress at each timestep, reporting elapsed time, maximum interior temperature, and solver status.
+The log gives the model time, the marker count and the maximum grid temperature at each step.
+The maximum includes the surrounding air.
+Restrict the grid to rock cells to measure the interior maximum.
 
 To save and resume runs from intermediate checkpoints, see the [Outputs and Checkpoints Guide](../howto/outputs.md).
 

@@ -18,12 +18,14 @@ Two nested fixed-point loops synchronize state-dependent properties within every
 
 $$\mathrm{YERRNOD} = \sqrt{\frac{1}{N_{\mathrm{yield}}}\sum_{i \in \mathrm{yield}}\left(\sigma_{\mathrm{II},i} - \sigma_{\mathrm{yield},i}\right)^2} < \texttt{yerrmax}$$
 
-If the plastic loop exceeds its iteration cap, stalls, or enters a repeating limit cycle of flipping yield/fracture states, or if the outer thermochemical loop fails to converge, the step restores its pre-step snapshot, halves the time step $\Delta t$, and retries cleanly from the beginning of the step.
+If either nonlinear loop fails to converge, the solver restores the state at the start of the step.
+It retries with the smaller of half the target time step and the next step proposed by the solver.
+The plastic loop can fail if it stalls, reaches the iteration limit or cycles between yield or fracture states.
 
 !!! details "Iteration caps, limit-cycle detection, and rollback exceptions"
     `solve_thermomechanical_iterations!` caps outer passes at `solver.max_thermochemical_iterations = 50` (checking `reaction.pferrmax`, `reaction.tkerrmax = 1e-3 K`, and `time.DTmax`), while `solve_stokes_darcy!` caps inner passes at `solver.max_plastic_iterations = 10000` (`solver.yerrmax = 100.0 Pa`).
     Periodic limit-cycle detection checks periods $p \in \{1,\dots,10\}$ over $\max(\texttt{solver.plastic\_cycle\_window}, 3p)$ passes (default window `10`, storing `41` states) to $10^{-9}$ normalized tolerance.
-    Failed steps call `restore_step_state!`, halve $\Delta t$, and retry up to `solver.max_dt_reductions = 5` before throwing `PlasticConvergenceError` or `ThermochemicalConvergenceError`.
+    The default `solver.max_dt_reductions = 5` allows 5 reductions before the solver raises `PlasticConvergenceError` or `ThermochemicalConvergenceError`.
 
 **Where this is checked.** `test/test_numerics.jl` and `test/test_simulation_modular_steps.jl`.
 

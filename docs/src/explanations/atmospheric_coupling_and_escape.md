@@ -137,7 +137,14 @@ Instead of restricting drag to a two-species crossover approximation, the couple
 That solution identifies which heavy gases remain gravitationally bound and how strongly escaping species fractionate relative to one another, reproducing classic binary and ternary crossover limits ([Zahnle et al., 1990](../reference/bibliography.md#Coupled-Atmospheres,-Gas-Envelopes,-and-Radiative-Equilibrium); [Chassefière, 1996](../reference/bibliography.md#Coupled-Atmospheres,-Gas-Envelopes,-and-Radiative-Equilibrium); [Gu and Chen, 2023](../reference/bibliography.md#Coupled-Atmospheres,-Gas-Envelopes,-and-Radiative-Equilibrium)).
 
 !!! details "Energy-limited XUV flux, Roche tidal factor, and Karush-Kuhn-Tucker (KKT) drag equations"
-    With `escape.xuv_driven = true` (default `false`), $F_\mathrm{XUV} = F_\mathrm{sat}/d_\mathrm{AU}^2$ for $t \le t_\mathrm{sat}$ (`F_xuv_1au_sat = 1.361 W/m^2`, `t_sat_yr = 1.0e8 yr`) and decays as $(t/t_\mathrm{sat})^{-1.23}$ (`beta_xuv = 1.23`) thereafter.
+    Set `atmosphere.active`, `escape.active` and `escape.xuv_driven` to `true` for escape driven by stellar X-rays and extreme ultraviolet radiation (XUV).
+    Without the coupled atmosphere, `escape.xuv_driven` has no effect.
+    The coupled calculation requires gas in the atmosphere and zero disk density.
+    A disabled disk gives zero density from the start.
+    The model uses the larger of the thermal and XUV escape fluxes.
+    The stellar flux is $F_\mathrm{XUV} = F_\mathrm{sat}/d_\mathrm{AU}^2$ for $t \le t_\mathrm{sat}$, where $d_\mathrm{AU}$ is the orbital distance in astronomical units.
+    The defaults are `F_xuv_1au_sat = 1.361 W/m^2` and `t_sat_yr = 1.0e8 yr`.
+    After saturation, the flux decreases as $(t/t_\mathrm{sat})^{-1.23}$ (`beta_xuv = 1.23`).
     For Hill ratio $\xi = R_H/R_\mathrm{planet} > 1$, `compute_roche_lobe_correction` and `compute_energy_limited_escape_flux` evaluate $K_\mathrm{tide} = \mathrm{clamp}(1 - \tfrac{3}{2\xi} + \tfrac{1}{2\xi^3}, 10^{-4}, 1)$ and $\dot{M}_\mathrm{XUV} = \epsilon_\mathrm{XUV}\pi R_\mathrm{XUV}^2 F_\mathrm{XUV} R_\mathrm{planet}/(G M_\mathrm{planet} K_\mathrm{tide})$ (`epsilon_xuv = 0.15`, `r_xuv_ratio = 1.0`, $\phi_\mathrm{XUV} = \dot{M}_\mathrm{XUV}/[4\pi R_\mathrm{exo}^2]$).
 
     When `atmosphere.active = true` and `atmosphere.crossover_active = true` post-dispersal with $N \ge 2$ species at $\phi_\mathrm{base} = \max(\phi_\mathrm{thermal}, \phi_\mathrm{XUV})$, `solve_multispecies_escape_closure` (`src/atmosphere.jl`) minimizes $\tfrac{1}{4}\sum_{j,k} (X_j X_k/b_{jk})(w_j - w_k)^2 + \sum_j [m_j g/(k_B T_\mathrm{exo})] X_j w_j$ over drift speeds $w_j = \Phi_j/X_j \ge 0$ subject to $\sum_j m_j X_j w_j = \phi_\mathrm{base}$, verifying KKT retention $R_k = \sum_{i\in\mathcal{A}} X_i w_i/b_{ik} - (m_k g/[k_B T_\mathrm{exo}] - C) \le 0$ for all retained $k \in \mathcal{R}$.

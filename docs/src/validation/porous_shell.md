@@ -277,7 +277,15 @@ No separate figure is drawn because this section catalogs discrete unit, domain-
 
 !!! details "Test details"
     - Reference: `BigFloat` grain-root bisection, Runge-Kutta integration, onset quadrature, compiled `i2elvis` single-step replay (`tools/replay_i2elvis_porosity.jl`), and dry Stokes-Darcy matrix and restart invariants.
-    - Tolerance: `1e-12` on `BigFloat` grain root, volume conservation, onset quadrature, and 10-step $\phi_0 - \phi_d$ sintering loss; `1e-10` on water-parameter (`kphim0`, `betafluid`) and forced-restart invariance; `1e-6` on `i2elvis` 8-marker-state replay, 3-step `pfm0` total-pressure tracking, and `< 1e-6 W/m^3` shear/adiabatic heating; `5 %` on step-1 Stokes center pressure; and bitwise parity on checkpoint restarts.
+    - Tolerance: the grain radius and solid volume checks use a relative tolerance of `1e-12`.
+      After 10 steps, the absolute error in the sintering loss $\phi_0 - \phi_d$ must be below `1e-12` on every rock marker.
+      The water parameters (`kphim0`, `betafluid`) and forced restart checks use `1e-10`.
+      The 8 marker states from `i2elvis` and the 3-step comparison of `pfm0` with total pressure use `1e-6`.
+      Shear and adiabatic heating must each stay below `1e-6 W/m^3`.
+      The central Stokes pressure at step 1 has a relative tolerance of 5 %.
+      The checkpoint restart test requires bitwise agreement.
+      For a porosity drop of $10^{-5}$, the relative deviation of the onset law from quadrature must be below `1e-4`.
+      For a drop of $10^{-3}$, it must be below `1e-2`.
     - Test id: testsets `Porosity laws of Henke et al. (2012)` (cold pressing at `0`, `0.13`, `1.3 bar`; $\phi_0$ memory and `0.85` cap; contact-stress prefactor and sign guards; 3-branch conductivity and `1e-3` floor; overflow throwing within `5 s`; `dphi_max < 1e-12` rejection), `Replay of the i2elvis porosity block`, `Configuration section [porosity]` (`phimin`, `kphim0`, hydrofracture, and direct-solver guards; `Float64` `dt` and `psurface` domain checks), `Dry porosity marker group and step` (2-D Poisson and 3-D enclosed-mass setup profiles; 4-variable, 6-variable, and spherical dry Stokes-Darcy rows with $P_f = P_t$, zero Darcy face flux, zero Anderson $P_f$ weight, `psurface`-anchored yield stress, 200 km 4-step `factor 3` step bound, 37 % 3-D and 46 % 2-D fixed-radius sintering mass rise,telemetry crust-marker porosity, and checkpoint-restart model immutability), and `Dry porosity coupling with metallic iron core formation and 60Fe decay` (grain-mixture density, heat capacity, Fe-Ni-S latent heat, porous and soft-turbulence conductivity, $^{60}\mathrm{Fe}$ heating, setup profile, radiative surface faces, and 6-step spherical sintering-percolation restart).
     - Command: `julia --project -t 2 -e 'using Test; include("test/test_porosity_henke.jl")'` (with 2 threads to exercise threaded marker-to-grid mapping).
 

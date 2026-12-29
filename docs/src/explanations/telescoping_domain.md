@@ -70,7 +70,13 @@ Domain doubling therefore conserves total 3-D solid rock mass, rock thermal ener
 !!! details "Sticky-air material defaults, Poisson Laplacian, and conservation tolerances"
     Sticky air (`tm = 3`) defaults to `materials.etasolidm[3] = 1.0e16 Pa s` (versus `1.0e19 Pa s` for solid rock) and `materials.rhosolidm[3] = 1.0 kg/m^3`.
     `telescope_marker_arrays!` seeds `telescoping.buffer_markers_per_cell = 16` markers per outer cell (or active `sub_lattice`) at `tm = 3`, $T = T_\mathrm{air}$, zero radiogenic heat, metal, and volatiles, and ambient $\Delta\mathrm{IW}$ (`push_redox_marker!`).
-    Default `geometry.gravity_mode = :enclosed_mass` evaluates $g(r) = G M_\mathrm{3D}(<r)/r^2$, whereas `:poisson2d` solves $\nabla^2\Phi = \tfrac{8}{3}\pi G\rho_\mathrm{total}$ ($\Phi_{\partial\Omega} = 0$ outside the inscribed circle), with rock mass, energy, volatiles, redox budget, and metal volume conserved to `rtol = 1e-14` in `test/test_telescoping.jl`.
+    Default `geometry.gravity_mode = :enclosed_mass` evaluates $g(r) = G M_\mathrm{3D}(<r)/r^2$, whereas `:poisson2d` solves $\nabla^2\Phi = \tfrac{8}{3}\pi G\rho_\mathrm{total}$ ($\Phi_{\partial\Omega} = 0$ outside the inscribed circle).
+    The test in `test/test_telescoping.jl` checks the solid marker count and unweighted sums over those markers.
+    It compares volumetric heat capacity times temperature, bulk iron fraction and water fraction at `rtol = 1e-14`.
+    A separate test in `test/test_validation_accretion_telescoping.jl` compares volume integrals across two domain doublings at `rtol = 1e-13`.
+    It checks temperature, water and the inventories of iron, hydrogen, carbon, nitrogen and sulfur.
+    The temperature integral omits heat capacity.
+    These checks do not establish conservation of energy or redox state.
 
 **Known limit.** Although $(8/3)\pi G$ is exact at the surface of a uniform sphere, the 2-D cylindrical Green's function in `:poisson2d` overpredicts core-excess surface gravity in differentiated bodies by a factor of roughly $R/r_c$, which default `:enclosed_mass` avoids.
 

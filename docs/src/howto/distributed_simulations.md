@@ -94,9 +94,13 @@ exchange_halos!(topo, A; buffer=buf)
 
 ### Distributed Operator Evaluation
 
-Wrap a local `MatrixFreeStokesDarcyOperator` for parallel Krylov iterations:
+Start with your local `MatrixFreeStokesDarcyOperator` (`local_op`) and the vector `local_x` for the same subdomain.
+Set `global_length` to the number of entries in the global vector.
+The product below uses a halo exchange, and both reductions use the entries of each local vector.
 
 ```julia
+using LinearAlgebra
+
 # Wrap local operator with topology and communication buffer
 dist_op = DistributedStokesDarcyOperator(local_op, topo)
 
@@ -109,8 +113,8 @@ mul!(y, dist_op, x)
 
 # Compute global inner product and norm from local sub-domain arrays
 # distributed_dot and distributed_norm execute a global MPI reduction
-dot_val = distributed_dot(topo, x.local_data, y.local_data)
-norm_val = distributed_norm(topo, x.local_data)
+dot_val = distributed_dot(topo, x.local_vec, y.local_vec)
+norm_val = distributed_norm(topo, x.local_vec)
 ```
 
 ### Migrating Marker Particles

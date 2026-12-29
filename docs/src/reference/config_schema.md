@@ -215,7 +215,7 @@ Grid resolution and domain dimensions are configured per simulation run and cons
 |:---|:---|:---|:---|:---|:---|
 | `output_dir` | `String` | `"output"` | - | Output directory path | Non-empty string |
 | `savematstep` | `Int` | `10` | - | Checkpoint saving frequency | $\ge 1$ |
-| `visstep` | `Int` | `1` | - | Visualization step cadence | $\ge 1$ |
+| `visstep` | `Int` | `1` | - | Accepted but does not schedule plots | $\ge 1$ |
 | `restart_from` | `String` | `""` | - | Checkpoint JLD2 file path to resume simulation from | File path or empty string |
 | `mode` | `Symbol` | `:snapshots` | - | Output storage mode | `:snapshots`, `:telemetry`, `:both` |
 | `telemetrystep` | `Int` | `1` | - | Step cadence for telemetry record streaming | $\ge 1$ |
@@ -365,7 +365,7 @@ Parameters controlling two-phase silicate melt segregation, porous Darcy percola
 | `latent_crystallization` | `Bool` | `true` | - | Enable latent heat release upon subsolidus melt crystallization | `true` / `false` |
 | `exsolution_active` | `Bool` | `true` | - | Enable decompression volatile exsolution coupling | `true` / `false` |
 | `track_depletion` | `Bool` | `true` | - | Enable Lagrangian marker melt extraction and mantle depletion tracking | `true` / `false` |
-| `compaction_active` | `Bool` | `false` | - | Enable [McKenzie (1984)](bibliography.md#Silicate-Melting-and-Magma-Rheology) matrix compaction and dynamic compaction pressure | `true` / `false` |
+| `compaction_active` | `Bool` | `false` | - | Do not enable. The [compaction pressure](../explanations/magma_compaction.md) has the wrong sign in the melt flux and eruption test. | `true` / `false` |
 | `bulk_viscosity_ratio` | `Float64` | `1.0` | - | Ratio of matrix bulk compaction viscosity to shear viscosity | $> 0$ |
 | `min_bulk_porosity` | `Float64` | `0.005` | - | Regularization porosity floor preventing singular bulk viscosity | $\in (0, \phi_{\text{crit}})$ |
 | `compaction_length_min` | `Float64` | `100.0` | m | Minimum allowable compaction length scale | $> 0$ |
@@ -458,7 +458,7 @@ Parameters controlling planetary atmospheric accumulation, kinetic Jeans escape,
 | `species_list` | `Vector{Symbol}` | `[:H2O, :H2, :CO, :CO2, :CH4, :N2, :NH3, :H2S, :S2, :SO2]` | - | Volatile species tracked for multi-species escape | valid symbols |
 | `gamma` | `Float64` | `1.4` | - | Atmospheric adiabatic index (ratio of specific heats) | $> 0$ |
 | `hydrodynamic` | `Bool` | `true` | - | Check hydrodynamic energy-limited escape rate ceiling | `true` / `false` |
-| `xuv_driven` | `Bool` | `false` | - | Enable stellar XUV photoevaporation mass loss | `true` / `false` |
+| `xuv_driven` | `Bool` | `false` | - | Use stellar XUV radiation for escape with `atmosphere.active` and `escape.active`. No effect without the coupled atmosphere. | `true` / `false` |
 | `epsilon_xuv` | `Float64` | `0.15` | - | Photoevaporation energy-limited escape efficiency | $> 0$ |
 | `F_xuv_1au_sat` | `Float64` | `1.361` | $\mathrm{W}/\mathrm{m}^2$ | Saturated stellar XUV flux at 1 AU | $\ge 0$ |
 | `t_sat_yr` | `Float64` | `1.0e+8` | yr | Saturated phase duration | $> 0$ |
