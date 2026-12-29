@@ -133,7 +133,8 @@ The dots of Erebus must lie on the line.
 The open signs come from the assessment of [Waldner and Pelton (2005)](../reference/bibliography.md#Core-Formation-and-Metal-Silicate-Segregation), which we show for comparison only.
 Panel (b) shows the melt of each rock in percent of its weight, against the temperature in K: the lines are the reference, and the dots of Erebus must lie on them.
 The dashed line is the rule for 1 kind of metal, which melts all metal of the third rock between $1213$ and $1263$ K.
-Panel (c) shows the heat of fusion that the rock took, in MJ per m$^3$ of rock, against the temperature in K: each dot must lie on the line for the molten mass.
+Panel (c) shows the heat of fusion that the rock took, in MJ per m$^3$ of rock, against the temperature in K.
+Each dot must lie on the line for the molten mass.
 
 **Known limit.**
 The sulfur of the first melt is not certain.
@@ -195,9 +196,9 @@ The cell keeps its free iron and FeS, but the differences between its markers di
 
 The silicate on each marker retains its own FeO concentration when metal displaces it.
 If the displaced silicate meets rock with a different FeO concentration, the total iron can change.
-In a test with 7 wt% FeO inside a growing body, a shell with 4 wt% FeO gave a loss of 0.029 % of all iron.
-A shell with 13 wt% FeO gave a gain of 0.052 %.
-Both tests used 3 steps of 100 years after accretion at 2100 m/s, with hydrated rock inside and dry rock outside.
+In a test, a body of 7 km radius with 7 wt% FeO got a shell of rock with another FeO concentration.
+The shell fell in at an impact speed of 2100 m/s, which made it hot enough to melt its metal.
+In 3 steps of 100 years with metal flow, the body lost 0.029 % of all iron with 4 wt% FeO in the shell, and gained 0.052 % with 13 wt%.
 In a separate test, the inner half of a sphere by radius held 13 wt% FeO and the outer half held 7 wt%.
 On a grid of 33 nodes per side, the sphere lost 0.125 % of its iron in 1.210 million years of core formation.
 This amounts to 0.481 % of its oxidised iron.
@@ -208,11 +209,11 @@ Organic matter, CO, $\mathrm{CO_2}$ and $\mathrm{CH_4}$ also keep their amount p
 In a test at 1350 K, only the rock inside half the radius held carbon.
 After 3 steps of 1000 years with flow, the body lost 9.685 % of the carbon in these 4 forms.
 With carbon only outside this radius the body gained 1.314 %.
-With the same amount everywhere the carbon stayed constant to round-off.
+With the same amount everywhere the carbon stayed the same to `1.0e-10` %.
 Carbon in the metal, dissolved carbon and graphite move with the flow, which conserves their sum.
 
 Bound water moves with the silicate.
-In a test at 2160 m/s, wet and dry rock shared 20 cells when the metal began to flow.
+In a body of the same size with a shell from an impact speed of 2160 m/s, wet and dry rock shared 20 cells when the metal began to flow.
 In the first 100 years, the change in bound water per cell ranged from a loss of 0.131 % to a gain of 4.177 %.
 The total mass of bound water in the body stayed constant to round-off.
 
@@ -230,8 +231,12 @@ A gain from an empty reservoir gives `missing` because the relative change has n
     - The test "The metal flow balance measures a loss of 0.3 percent of all iron" removes iron from the oxides and 3 % of the bound water.
     - The same test removes a tenth of the organic carbon.
     - It checks the relative changes against the imposed losses to an absolute tolerance of `1.0e-12`.
-    - The test "Metal flow changes the carbon that stays per kg of silicate" compares the printed carbon with a separate sum over the markers to `1.0e-12`, and the 2 changes above to `5.0e-4` %.
-    - A run that stops and starts again gives the same markers, bit for bit. This and the next check compare runs of Erebus with each other.
+    - The test "The metal flow balance counts loose rock without its dry pores" has 40 % pores in the outer half of a body.
+      It compares the amounts with a sum by hand to a relative tolerance of `1.0e-12`.
+    - The test "Metal flow changes the carbon that stays per kg of silicate" compares the carbon of the balance with a separate sum over the markers to a relative tolerance of `1.0e-12`.
+    - It checks the 2 changes above to `5.0e-4` %, and no change with the same amount everywhere to `1.0e-10` %.
+    - A run that stops and starts again gives the same markers, bit for bit.
+      This and the next check compare runs of Erebus with each other.
     - With heat of $^{26}$Al and flow for 40 000 years, a run of 20 steps differs from 1 of 10 steps by at most 3 % of the warming and 0.5 % of the change in sulfur, and from 1 of 40 steps by less.
     - Test ids: testsets "The melt takes the sulfur of the melt along", "The body keeps its iron, FeS, H, C and N while the metal flows", "A run keeps its iron and FeS, and the core takes the sulfur" and "Shorter time steps give the same temperature and sulfur" in `test/test_rock_mix.jl`.
     - Command: `julia --project=. -e 'using Test; include("test/test_rock_mix.jl")'`.
@@ -252,7 +257,9 @@ The core is all rock with at least $40$ % metal by volume.
 **How we know the right answer.**
 A separate program solves the same balance of heat, iron and FeS for $400$ shells of a sphere.
 It shares no code for the metal with `Erebus.jl`.
-A calculation by hand checks this program: in a body of $1313$ K that has drained for a long time, the rock keeps its solid iron and $5$ % melt, and all other metal is in the core.
+A calculation by hand checks this program.
+In a body of $1313$ K that has drained for a long time, the rock keeps its solid iron and $5$ % melt.
+All other metal is in the core.
 For the third rock, a melt mass fraction of $9.06675$ % gives a core radius of $6.07$ km.
 Rounding the melt to $9.1$ % first gives $6.09$ km.
 The program gives $6.10$ km with shells of $0.1$ km.
@@ -280,7 +287,8 @@ The rock without free iron forms a core too, but only when its FeS melts at $146
 Panel (a) shows the core radius in km against the time after formation in million years.
 The lines are the 1-D model and the dots are Erebus, with 1 colour for each rock.
 The rock without free iron melts last, at the melting point of FeS.
-Panels (b) and (c) show the third rock at the end, against the distance from the centre in km: the metal in percent of the volume of the solid, and its sulfur in percent of its weight.
+Panels (b) and (c) show the third rock at the end, against the distance from the centre in km.
+Panel (b) gives the metal in percent of the volume of the solid, and panel (c) its sulfur in percent of its weight.
 The core holds $65$ % metal, and its metal has more sulfur than the rock had.
 On the grid the edge of the core spreads over 2 to 3 cells of $0.75$ km, so the dots of the radius lie up to about half a cell below the lines.
 
@@ -318,8 +326,10 @@ With the default the 1-D model puts at most $3$ % more metal in the core, and ha
 
 !!! details "Test details"
     - The command `python3 scripts/export_rock_mix_core_table.py` prints the resolution table from `benchmarks/records/runs/rock_mix_core.csv`.
-    - Reference: `solve_metal_mix_sphere` in `benchmarks/validation_metal_mix.jl`. With 200 shells or with steps of 10 000 years in place of 5000 years the radius changes by at most 50 m.
-    - Tolerance at 65 nodes, as for the percolation case of [Core Formation](core_formation.md): 1.25 cells for the radius and 40 000 years for the time at which the core has half of its last radius. The runs differ by at most 0.53 cells and 2500 years, as the run script prints.
+    - Reference: `solve_metal_mix_sphere` in `benchmarks/validation_metal_mix.jl`.
+      With 200 shells or with steps of 10 000 years in place of 5000 years the radius changes by at most 50 m.
+    - Tolerance at 65 nodes, as for the percolation case of [Core Formation](core_formation.md): 1.25 cells for the radius and 40 000 years for the time at which the core has half of its last radius.
+      The runs differ by at most 0.53 cells and 2500 years, as the run script prints.
     - The test runs the third rock with 33 nodes: 0.5 cells for the radius, 0.5 % for the sulfur of the core and 80 000 years for the time at which the core has half of its last mass.
     - Test ids: testsets "A drained sphere keeps its solid iron and 5.0 % of melt", which checks the 1-D model against the balance by hand, and "Core of a sphere that heats up, in 2-D and in 1-D" in `test/test_rock_mix_core.jl`.
     - Command: `julia --project=. -e 'using Test; include("test/test_rock_mix_core.jl")'`; the runs of the figure and the table: `julia --project=. scripts/run_validation_metal_mix.jl <folder>`, which stops when a core is outside the limits at 65 nodes.
@@ -328,9 +338,12 @@ With the default the 1-D model puts at most $3$ % more metal in the core, and ha
 
 ## What the rule leaves out
 
-- The metal of real meteorites holds nickel, phosphorus and carbon, which let it melt at a lower temperature. The model has none of them.
+- The metal of real meteorites holds nickel, phosphorus and carbon, which let it melt at a lower temperature.
+  The model has none of them.
 - The phase diagram holds at a pressure of 1 bar.
 - Solid grains of iron do not sink, also not in rock with much silicate melt.
-- The volume of the metal does not change when it melts. The density of the liquid enters the weight of the rock and the force that drives the flow.
+- The volume of the metal does not change when it melts.
+  The density of the liquid enters the weight of the rock and the force that drives the flow.
 - Each kilogram of metal that melts takes the same heat, $2.7 \times 10^5$ J, whatever its sulfur.
-- Melt that flows into hotter rock dissolves more of the solid iron there. Between $1313$ and $1363$ K its mass grows by $3$ %, and the model does not take the heat of fusion for this iron.
+- Melt that flows into hotter rock dissolves more of the solid iron there.
+  Between $1313$ and $1363$ K its mass grows by $3$ %, and the model does not take the heat of fusion for this iron.

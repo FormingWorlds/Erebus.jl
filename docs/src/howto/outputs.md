@@ -115,7 +115,8 @@ println("Pore fluid overpressured cells (peff < 0): ", count(peff .< 0))
 
 For a rock mix, `w_Fe_silicate0_m` records the initial iron mass in kg per kg of dry silicate for each marker.
 Without redox chemistry the decay heat of iron uses this field.
-A restart needs it if accretion supplies silicate with a different FeO concentration and `hr_fe` is active without redox chemistry.
+A restart from a file without this field, or without metal, takes the rock of the start for all markers.
+It stops with an error if accretion supplies rock with another FeO concentration of the silicate or, for a file without metal, with another metal.
 
 ### 1. Via Command Line
 

@@ -78,7 +78,8 @@ When temperatures reach the start of melting of the alloy ($T_{\text{eutectic}} 
 
 The full 2D evolutionary history of a planetesimal from a cold primordial state ($T_0 = 150\text{ K}$) to complete differentiation spans several million years ($0 \text{ to } 3.5\text{ Ma}$) and requires thousands of computational timesteps on high-performance computing clusters.
 
-To demonstrate the numerical formulation without long execution times, this tutorial uses a focused core formation benchmark (`configs/core_formation_benchmark.toml`). This benchmark initializes the interior in a preheated state ($T = 1350\text{ K}$ above the melting range of the alloy at $t = 2.25\text{ Ma}$) and integrates 5 representative timesteps ($\sim 16\text{ kyr}$) to isolate and verify the Darcy percolation, Stokes settling, and core compaction dynamics.
+To demonstrate the numerical formulation without long execution times, this tutorial uses a focused core formation benchmark (`configs/core_formation_benchmark.toml`).
+This benchmark initializes the interior in a preheated state ($T = 1350\text{ K}$ above the melting range of the alloy at $t = 2.25\text{ Ma}$) and integrates 5 representative timesteps ($\sim 16\text{ kyr}$) to isolate and verify the Darcy percolation, Stokes settling, and core compaction dynamics.
 
 Below is the complete benchmark configuration:
 

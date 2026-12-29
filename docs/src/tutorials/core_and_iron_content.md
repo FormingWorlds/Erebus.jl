@@ -123,16 +123,22 @@ Here $R = 50$ km is the radius of the body, and $\phi_\mathrm{melt}$ and $\phi_\
 The cells of the grid are $4.4$ km wide, so a difference of 1 or 2 km is no surprise.
 
 - **Without free iron nothing melts.** FeS alone melts at $1463$ K.
-- **Below $1463$ K a core needs iron and FeS.** The rock with $6$ % iron and $12$ % FeS forms the largest core. With more iron and less FeS there is less melt, because the FeS runs out.
+- **Below $1463$ K a core needs iron and FeS.** The rock with $6$ % iron and $12$ % FeS forms the largest core.
+  With more iron and less FeS there is less melt, because the FeS runs out.
 - **The rock with the most iron keeps it all.** Its $2.5$ % of melt stays below the limit of $5$ %.
-- **The core holds more sulfur than the rock had.** The metal of the default rock starts with $14.6$ % sulfur. The metal of the core holds up to $27.9$ %, and the rock that lost melt keeps at least $12.6$ %.
+- **The core holds more sulfur than the rock had.** The metal of the default rock starts with $14.6$ % sulfur.
+  The metal of the core holds up to $27.9$ %, and the rock that lost melt keeps at least $12.6$ %.
 
 ---
 
 ## Try it yourself
 
-- Set `phi_crit_perc = 0.02` in `[coreformation]`. The melt then flows from $2$ % of the volume on. Which rocks form a core now?
-- Start the body at $1500$ K. The FeS of the first rock then melts without any free iron. In this file the silicate never melts; in a real body it starts to melt at about $1400$ K, and `melting.active = true` adds this.
+- Set `phi_crit_perc = 0.02` in `[coreformation]`.
+  The melt then flows from $2$ % of the volume on.
+  Which rocks form a core now?
+- Start the body at $1500$ K.
+  The FeS of the first rock then melts without any free iron.
+  In this file the silicate never melts; in a real body it starts to melt at about $1400$ K, and `melting.active = true` adds this.
 
 ---
 

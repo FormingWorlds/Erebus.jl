@@ -56,7 +56,9 @@ Below the freezing point, pore ice acts as a stiff solid; above it, the liquid b
 ### Refractory Dust Delivery and Organic Matter Pyrolysis
 
 Inside the inner disk where ices cannot condense, refractory dust grains still deliver large budgets of carbon, sulfur, phosphorus, and trace nitrogen and hydrogen.
-The model reads refractory C, N, H, S and P in kg per kg of silicate, so the defaults that sum to 2.62 are unusable.
+The table gives the share of each element that condenses as a solid.
+The inputs `f_refr_C`, `f_refr_N`, `f_refr_S`, `f_refr_P` and `f_refr_H` of [`[refractory]`](../reference/config_schema.md#refractory) have these shares as defaults, but the model reads them as mass per mass of silicate.
+Replace them with the amounts in the rock before you switch the section on.
 
 | Element | Chondritic refractory share | Primary solid carrier and reference |
 |:---|:---|:---|

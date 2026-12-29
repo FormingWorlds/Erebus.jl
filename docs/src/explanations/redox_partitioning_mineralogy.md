@@ -125,7 +125,9 @@ Rock at the start holds the FeO of `rock_mix.w_silicate_FeO` in its silicate (8.
 Accreted rock holds the same, unless [`[accretion]`](../reference/config_schema.md#accretion) gives amounts of its own.
 The iron of FeS adds nothing to the budget, because $\mathrm{Fe^{2+}}$ and $\mathrm{S^{2-}}$ have their reference valence.
 With `coreformation.Xfe_bulk`, all metal counts as $\mathrm{Fe^0}$ and the silicate holds 15 % FeO.
-Without `coreformation.Xfe_bulk`, iron moves between the FeO of the silicate and the metal in both directions, and each marker keeps the sum: organic matter below about 900 K makes $\mathrm{CH_4}$ and takes iron out of the metal, and hotter organic matter makes $\mathrm{CO}$ and adds iron to it.
+Without `coreformation.Xfe_bulk`, iron moves between the FeO of the silicate and the metal in both directions, and each marker keeps the sum.
+Organic matter below about 900 K makes $\mathrm{CH_4}$ and takes iron out of the metal.
+Hotter organic matter makes $\mathrm{CO}$ and adds iron to the metal.
 The model replaces silicate with the same volume of denser iron during reduction, so the dry rock gains mass.
 For example, reduction of all the FeO in rock with $4$ wt% FeO increases the dry mass by $1.81$ %.
 The fractional increase is $0.04(M_\mathrm{Fe}/M_\mathrm{FeO})(1-\rho_\mathrm{sil}/\rho_\mathrm{Fe})$, where $M$ denotes molar mass and $\rho$ density.
@@ -243,8 +245,8 @@ The model uses the available metal to form minerals in this order.
 4. **Cohenite ($\mathrm{Fe_3C}$) and graphite** bind carbon up to the carbide saturation limit, leaving any surplus carbon as free graphite and the remaining metal as Fe-Ni alloy matrix.
 
 Carbon, nitrogen and phosphorus count towards the metal mass, so even 1 wt% in pure FeS leaves too little iron to bind all sulfur.
-The table reports the mass fraction of sulfur, phosphorus and nitrogen without a mineral host as `w_unassigned`.
-The regional totals include this mass separately from the minerals.
+`compute_normative_mineral_assemblage` returns the mass fraction of sulfur, phosphorus and nitrogen without a mineral host as `w_unassigned`.
+The regional totals count this mass apart from the minerals, and the saved markers do not hold it.
 
 The model sums the mineral masses in the core, mantle and crust to classify the parent body.
 
@@ -259,7 +261,8 @@ The model sums the mineral masses in the core, mantle and crust to classify the 
     Regional integration (`compute_regional_mineral_modes`, 3-D marker volume $A_m \cdot 2r_m$ over core $r/R \le 0.50$, mantle $0.50 < r/R \le 0.85$, crust $> 0.85$) classifies magmatic differentiated bodies ($f_\mathrm{molten,core} \ge 0.80$, $f_\mathrm{metal,core} \ge 0.40$, $f_\mathrm{solid,crust} \le 0.005$), primitive incomplete bodies ($f_\mathrm{molten,core} \le 0.60$, $f_\mathrm{solid,crust} \ge 0.01$), and transitional restites in between.
 
 **Known limit.** The model uses the same bulk phosphorus content (`bulk_P_ppm`) throughout the body.
-All solid accessory phases share the same solid fraction.
+Phosphorus, nitrogen and carbon stay in the solid and the liquid metal in the same proportion.
+Only the sulfur of `rock_mix` goes into the first melt, as its phase diagram requires.
 
 **Where this is checked.** `test/test_normative_accessory_minerals.jl` and `test/test_rock_mix.jl`.
 

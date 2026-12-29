@@ -77,8 +77,10 @@ At the same temperature, with 18 % iron and 3 % FeS only 2.5 % of the volume mel
 
 !!! details "Melting range, end members and heat of fusion"
     - **Melting range.** The eutectic melt forms over `dT_metal` $= 50$ K above 1263 K and not at 1 temperature, which keeps the heat of fusion resolved in time.
-    - **Nearly pure iron or FeS.** Such a metal phase would melt at 1 temperature. Its last part melts over the same 50 K instead; pure FeS melts from 1463 K to 1513 K.
-    - **Heat of fusion.** Each kg of metal that melts takes `L_metal` $= 2.7\times 10^5$ J, whatever its sulfur. The heat capacity of the metal holds this as $L\,\mathrm{d}F/\mathrm{d}T$.
+    - **Nearly pure iron or FeS.** Such a metal phase would melt at 1 temperature.
+      Its last part melts over the same 50 K instead; pure FeS melts from 1463 K to 1513 K.
+    - **Heat of fusion.** Each kg of metal that melts takes `L_metal` $= 2.7\times 10^5$ J, whatever its sulfur.
+      The heat capacity of the metal holds this as $L\,\mathrm{d}F/\mathrm{d}T$.
 
 ### Metal Given as 1 Alloy
 
@@ -109,11 +111,17 @@ The liquid is lighter when it holds more sulfur: $5500\;\text{kg/m}^3$ for the f
 
 ### Known Limits of the Metal Melting
 
-- **The sulfur of the first melt is not certain.** The fit of [Buono and Walker (2011)](../reference/bibliography.md#Core-Formation-and-Metal-Silicate-Segregation) gives 33.1 wt% at 1263 K. The assessment of [Waldner and Pelton (2005)](../reference/bibliography.md#Core-Formation-and-Metal-Silicate-Segregation) lists 31.6 wt% at 1261 K and calculates 30.7 wt%. With their values the first melt of the default rock is 9.2 or 9.5 % of its weight, not 8.8 %. More melt flows sooner, so the time of core formation carries this error.
-- **Nickel is left out.** The metal of meteorites holds some nickel. With phosphorus and carbon it lowers the start of melting by tens of K, so a real core can start to form somewhat earlier than in the model.
-- **Solid iron does not sink.** In rock with much silicate melt, grains of solid iron would sink as well. The model moves liquid metal only.
+- **The sulfur of the first melt is not certain.** The fit of [Buono and Walker (2011)](../reference/bibliography.md#Core-Formation-and-Metal-Silicate-Segregation) gives 33.1 wt% at 1263 K.
+  The assessment of [Waldner and Pelton (2005)](../reference/bibliography.md#Core-Formation-and-Metal-Silicate-Segregation) lists 31.6 wt% at 1261 K and calculates 30.7 wt%.
+  With their values the first melt of the default rock is 9.2 or 9.5 % of its weight, not 8.8 %.
+  More melt flows sooner, so the time of core formation carries this error.
+- **Nickel is left out.** The metal of meteorites holds some nickel.
+  With phosphorus and carbon it lowers the start of melting by tens of K, so a real core can start to form somewhat earlier than in the model.
+- **Solid iron does not sink.** In rock with much silicate melt, grains of solid iron would sink as well.
+  The model moves liquid metal only.
 - **Sulfur is mixed within a cell.** Each marker of a cell with flow gets the mean sulfur of the metal of this cell.
-- **Heat of dissolved iron is left out.** Melt that flows into hotter rock dissolves more of the solid iron there, 3 % of its mass between 1313 and 1363 K. The model does not take the heat of fusion for this iron.
+- **Heat of dissolved iron is left out.** Melt that flows into hotter rock dissolves more of the solid iron there, 3 % of its mass between 1313 and 1363 K.
+  The model does not take the heat of fusion for this iron.
 - **Pressure is left out.** The phase diagram holds at 1 bar, and the centre of a body with 100 km radius has about 0.02 GPa.
 
 ### Interaction with Dry Porous Sintering
@@ -123,7 +131,9 @@ Because sintering activates around 700 K, well below the start of metal melting,
 
 Under `porosity.model = :henke2012`, `validate_config` requires that `porosity.T_sinter` and the start temperature of the rock (`materials.tkm0[1:2]`) lie below the start of metal melting, and metal stays in place where $\phi_d \ge 10^{-3}$.
 
-**Known limit.** With the dry pores of the model of [Henke et al. (2012)](../reference/bibliography.md#Porosity,-Cold-Pressing,-and-Sintering) and a fixed outer radius, closing pores raise the mass of solid grains while the volume of iron stays the same.
+**Known limit.** With the dry pores of the model of [Henke et al. (2012)](../reference/bibliography.md#Porosity,-Cold-Pressing,-and-Sintering) the outer radius of the body stays fixed.
+When pores close, each marker therefore gains silicate and metal in proportion to $1 - \phi_d$, so the body gains mass.
+The share of metal in the solid stays the same.
 
 **Where this is checked.** [Iron and FeS in the Rock](../validation/rock_mix.md), [Core Formation](../validation/core_formation.md), `test/test_rock_mix.jl`, `test/test_rock_mix_core.jl`, `test/test_core_formation.jl`, and `test/test_porosity_henke.jl`.
 

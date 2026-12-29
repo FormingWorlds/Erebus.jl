@@ -38,7 +38,10 @@ The collapsed "Test details" box at the end of each case lists the reference, th
 - Bulk metal fraction $X_{fe}$, dimensionless: the volume fraction of metal in the pore-free grain mixture.
 - Molten metal fraction $\phi_m$, dimensionless: the liquid metal volume fraction $X_{fe} F_{fe}(T)$, where $F_{fe}(T)$ rises linearly from 0 at $1213$ K to 1 at $1263$ K.
 - Percolation threshold $\phi_{crit,perc}$, dimensionless: the minimum liquid metal fraction ($0.05$) needed for an interconnected grain-boundary network in solid silicate.
-- Trap fraction $\phi_{trap}(F)$, dimensionless. A cell can release only the molten metal above this fraction in one substep. Its default of $0.02$ lies below the percolation threshold of $0.05$, which controls both the start and the end of percolation. With settling active, the trap fraction decreases to zero as the silicate melt fraction rises from $0.40$ to $0.50$.
+- Trap fraction $\phi_{trap}(F)$, dimensionless.
+  A cell can release only the molten metal above this fraction in one substep.
+  Its default of $0.02$ lies below the percolation threshold of $0.05$, which controls both the start and the end of percolation.
+  With settling active, the trap fraction decreases to zero as the silicate melt fraction rises from $0.40$ to $0.50$.
 - Packing limit $\phi_{pack}$, dimensionless: the maximum metal volume fraction ($0.65$) inside the liquid-metal core.
 - Core radius $R_c$, in m: the 3-D sphere radius $(3 V_{core} / 4\pi)^{1/3}$ of markers with $X_{fe} \ge 0.40$.
 - Half-core growth time $t_{50}$, in yr: the time after planetesimal formation when $R_c(t)$ first reaches half of the final 1-D core radius.

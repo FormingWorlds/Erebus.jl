@@ -704,7 +704,9 @@ phi_core_threshold = 0.40
 ```
 ## `[phase_tracking]`
 
-Normative accessory mineral tracking and meteorite diagnostic parameters configure sub-eutectic stoichiometric allocation of S, P, C, and N into solid accessory phases (troilite $\text{FeS}$, schreibersite $(\text{Fe,Ni})_3\text{P}$, cohenite $(\text{Fe,Ni})_3\text{C}$, graphite $\text{C}$, nitrides $\text{Fe}_4\text{N}/\text{CrN}/\text{TiN}$) and residual metallic matrix, as well as thermal dissolution across the eutectic transition ($T_{\text{eutectic}} \approx 1213\text{ K}$). Enabling `[phase_tracking] active = true` requires active core formation (`[coreformation] percolation_active = true` or `settling_active = true`, or `[metal_partition] active = true`) to provide the metallic carrier phase, and enforces that `phase_tracking.T_eutectic` matches `coreformation.T_eutectic`. With [`[rock_mix]`](#rock_mix) the metal melts by the phase diagram of iron and FeS, so both temperatures must keep their defaults, and `dT_transition` has no effect.
+Normative accessory mineral tracking and meteorite diagnostic parameters configure sub-eutectic stoichiometric allocation of S, P, C, and N into solid accessory phases (troilite $\text{FeS}$, schreibersite $(\text{Fe,Ni})_3\text{P}$, cohenite $(\text{Fe,Ni})_3\text{C}$, graphite $\text{C}$, nitrides $\text{Fe}_4\text{N}/\text{CrN}/\text{TiN}$) and residual metallic matrix, as well as thermal dissolution across the eutectic transition ($T_{\text{eutectic}} \approx 1213\text{ K}$).
+Enabling `[phase_tracking] active = true` requires active core formation (`[coreformation] percolation_active = true` or `settling_active = true`, or `[metal_partition] active = true`) to provide the metallic carrier phase, and enforces that `phase_tracking.T_eutectic` matches `coreformation.T_eutectic`.
+With [`[rock_mix]`](#rock_mix) the metal melts by the phase diagram of iron and FeS, so both temperatures must keep their defaults, and `dT_transition` has no effect.
 
 ```toml
 [phase_tracking]
@@ -992,7 +994,9 @@ With `model = "henke2012"` the configuration check needs:
 ```
 ## `[refractory]`
 
-The model reads refractory C, N, H, S and P in kg per kg of silicate, so the defaults that sum to 2.62 are unusable.
+The model reads these inputs as mass per mass of silicate.
+The defaults are shares of the carbon, nitrogen, sulfur, phosphorus and hydrogen that condense as solids, and they add up to $2.62$ kg per kg of silicate.
+Replace them with the amounts in the rock before you switch this section on.
 
 ```toml
 [refractory]
@@ -1009,11 +1013,11 @@ T_dehydrate_H = 750.0
 | Parameter | Type | Default | Units | Description | Bounds / Options |
 |:----------|:-----|:--------|:------|:------------|:-----------------|
 | `active` | `Bool` | `false` | - | Enable refractory phase tracking | `true` / `false` |
-| `f_refr_C` | `Float64` | `0.60` | - | Refractory carbon fraction in accreted dust ([Bergin et al., 2026](bibliography.md#Volatile-Mixtures-and-Refractory-Elements)) | $\in [0, 1]$ |
-| `f_refr_N` | `Float64` | `0.10` | - | Refractory nitrogen fraction in dust | $\in [0, 1]$ |
-| `f_refr_S` | `Float64` | `0.89` | - | Refractory sulfur fraction locked in FeS ([Kama et al., 2019](bibliography.md#Volatile-Mixtures-and-Refractory-Elements)) | $\in [0, 1]$ |
-| `f_refr_P` | `Float64` | `0.98` | - | Refractory phosphorus fraction in schreibersite / phosphates | $\in [0, 1]$ |
-| `f_refr_H` | `Float64` | `0.05` | - | Refractory hydrogen fraction in organics | $\in [0, 1]$ |
+| `f_refr_C` | `Float64` | `0.60` | kg/kg | Refractory carbon fraction in accreted dust ([Bergin et al., 2026](bibliography.md#Volatile-Mixtures-and-Refractory-Elements)) | $\in [0, 1]$ |
+| `f_refr_N` | `Float64` | `0.10` | kg/kg | Refractory nitrogen fraction in dust | $\in [0, 1]$ |
+| `f_refr_S` | `Float64` | `0.89` | kg/kg | Refractory sulfur fraction locked in FeS ([Kama et al., 2019](bibliography.md#Volatile-Mixtures-and-Refractory-Elements)) | $\in [0, 1]$ |
+| `f_refr_P` | `Float64` | `0.98` | kg/kg | Refractory phosphorus fraction in schreibersite / phosphates | $\in [0, 1]$ |
+| `f_refr_H` | `Float64` | `0.05` | kg/kg | Refractory hydrogen fraction in organics | $\in [0, 1]$ |
 | `T_pyrolysis_C` | `Float64` | `600.0` | K | Thermal pyrolysis threshold for insoluble organic matter | $\ge 0$ |
 | `T_dehydrate_H` | `Float64` | `750.0` | K | Thermal dehydration threshold for refractory hydroxyl phases | $\ge 0$ |
 | `kinetics_active` | `Bool` | `false` | - | Enable kinetic pyrolysis rates for organic matter | `true` / `false` |
