@@ -73,6 +73,51 @@ end
     )
     systems = ((:thermal, false, 1), (:hydromech, true, 4), (:hydromech, false, 6))
 
+    @testset "An invalid field count leaves the factor and solution unchanged" begin
+        L = spdiagm(0 => [2.0, 3.0])
+        R = [4.0, 9.0]
+        S = fill(-1.0, 2)
+        stats = Erebus.UmfpackWorkspace()
+        factor = lu(spdiagm(0 => copy(R)))
+        @test_throws ArgumentError Erebus._solve_direct_umfpack!(
+            S, L, R, factor; dof_stride=0, stats
+        )
+        @test isequal(S, fill(-1.0, 2))
+        @test isapprox(factor \ R, ones(2); rtol=1.0e-14)
+        @test iszero(stats.solves) && isempty(stats.work) && isempty(stats.scale)
+        @test (@inferred Erebus._solve_direct_umfpack!(S, L, R, nothing)) isa
+            SparseArrays.UMFPACK.UmfpackLU
+        @test isapprox(S, [2.0, 3.0]; rtol=1.0e-14)
+    end
+
+    @testset "The run retains both residual maxima across solves" begin
+        stats = Erebus.UmfpackWorkspace()
+        R = ones(24)
+        S = zeros(24)
+        # One correction leaves the product of the two weak links in the residual.
+        for c in (1.0e-4, 1.0e-5)
+            L = spdiagm(0 => ones(24))
+            L[1, 2] = L[2, 3] = c
+            factor = lossy_umfpack_factor(L, 0.1)
+            Erebus._solve_direct_umfpack!(S, L, R, factor; stats)
+            @test isapprox(S[1], 1 - c; atol=1.0e-14)
+            @test isapprox(stats.max_before, 1.0e-4 / 2.0001; rtol=1.0e-10)
+            @test isapprox(stats.max_after, 1.0e-8 / 2.0001; rtol=1.0e-7)
+        end
+        @test stats.solves == stats.corrected == 2
+        @test iszero(stats.refused)
+
+        R[1] = NaN
+        L = spdiagm(0 => ones(24))
+        for _ in 1:2
+            @test_throws "Direct UMFPACK solver produced non-finite solution" Erebus._solve_direct_umfpack!(
+                S, L, R, nothing; stats
+            )
+        end
+        @test stats.solves == 4 && stats.corrected == stats.refused == 2
+        @test isinf(stats.max_before) && isinf(stats.max_after)
+    end
+
     @testset "Heat has a single field" begin
         L = weakly_coupled_identity(2.0e-4)
         R = ones(24)

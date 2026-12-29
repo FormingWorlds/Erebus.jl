@@ -3982,26 +3982,106 @@ using JLD2
             @test !ok_pf_nf && isapprox(d_pf_nf, d_pf_ok; rtol=1.0e-12, atol=1.0e-12)
             copyto!(ws_pf.hydromech.pf_presolve, pf_ps_bak)
 
-            # Force an inaccurate verification solve with the same sparsity pattern.
-            # The direct Newton stage must restore the state before another attempt.
+            # A failed verification must leave the next Newton stage its initial state.
             snap = Erebus._snapshot_hf_newton(st_pf, ws_pf)
             buffers = (; r=similar(ws_pf.S))
             drop = SparseArrays.UMFPACK.JL_UMFPACK_DROPTOL
+            stats = ws_pf.umfpack
             vref_nf[].control[drop] = 0.01
-            accepted, rx, ry = Erebus._hf_newton_try_direct!(
-                snap, ctx_pf, buffers, Ref{Any}(nothing), vref_nf, 0
-            )
-            @test !accepted
-            @test isequal(ws_pf.S, snap.S) && isequal(ws_pf.R, snap.R)
-            @test isequal(ws_pf.hydromech.rx_eff, snap.rxe) && isequal(rx, snap.rxe)
-            @test isequal(ws_pf.hydromech.ry_eff, snap.rye) && isequal(ry, snap.rye)
-            @test isequal(st_pf.grids.pr, snap.pr) && isequal(st_pf.grids.pf, snap.pf)
+            for stage in (:direct, :adaptive)
+                nref = Ref{Any}(nothing)
+                before = (stats.solves, stats.refused)
+                accepted, rx, ry = if stage === :direct
+                    Erebus._hf_newton_try_direct!(snap, ctx_pf, buffers, nref, vref_nf, 0)
+                else
+                    Erebus._hf_newton_try_adaptive!(
+                        snap,
+                        ctx_pf,
+                        buffers,
+                        nref,
+                        vref_nf,
+                        copy(snap.rxe),
+                        copy(snap.rye);
+                        n_bursts=0,
+                        burst_len=0,
+                        max_direct_polish=0,
+                        max_schur_polish=0,
+                    )
+                end
+                @test !accepted && isnothing(nref[])
+                @test (stats.solves, stats.refused) == before .+ 1
+                @test isequal(rx, snap.rxe) && isequal(ry, snap.rye)
+                @test isequal(Erebus._snapshot_hf_newton(st_pf, ws_pf), snap)
+            end
             @test_throws "Direct UMFPACK solver failed (" Erebus._hf_newton_verify_candidate!(
                 ctx_pf, copy(snap.rxe), copy(snap.rye), vref_nf
             )
             Erebus._restore_hf_newton!(st_pf, ws_pf, snap)
         finally
             vref_nf[] !== nothing && Erebus._release_direct_solver_cache!(vref_nf[])
+        end
+        @testset "A refused $stage Jacobian solve restores the state" for stage in
+                                                                          (:direct, :schur)
+            # Zero velocity and pressure require a Newton step. Seed the matching
+            # sparse factor, then drop small entries on reuse.
+            fill!(ws_pf.S, 0.0)
+            snap = Erebus._snapshot_hf_newton(st_pf, ws_pf)
+            n_u = length(snap.S)
+            bufs = (;
+                r=zeros(n_u),
+                r_t=zeros(n_u),
+                u_t=zeros(n_u),
+                rhs=zeros(n_u),
+                du=zeros(n_u),
+                rx_t=copy(snap.rxe),
+                ry_t=copy(snap.rye),
+                dz_raw_x=zero(snap.rxe),
+                dz_raw_y=zero(snap.rye),
+                dl_x=zero(snap.rxe),
+                dl_y=zero(snap.rye),
+                dz_step_x=zero(snap.rxe),
+                dz_step_y=zero(snap.rye),
+            )
+            nref = Ref{Any}(nothing)
+            vref = Ref{Any}(nothing)
+            stats = ws_pf.umfpack
+            try
+                before = (stats.solves, stats.refused)
+                if stage === :direct
+                    Erebus._hf_newton_direct!(copy(snap.S), ctx_pf, bufs, nref; max_it=1)
+                else
+                    Erebus._hf_newton_schur!(
+                        copy(snap.S), snap.rxe, snap.rye, ctx_pf, bufs, nref; max_it=1
+                    )
+                end
+                @test (stats.solves, stats.refused) == before .+ (1, 0)
+                Erebus._restore_hf_newton!(st_pf, ws_pf, snap)
+                nref[].control[SparseArrays.UMFPACK.JL_UMFPACK_DROPTOL] = 0.01
+                accepted, rx, ry = if stage === :direct
+                    Erebus._hf_newton_try_direct!(snap, ctx_pf, bufs, nref, vref, 1)
+                else
+                    Erebus._hf_newton_try_schur!(
+                        snap,
+                        ctx_pf,
+                        bufs,
+                        nref,
+                        vref,
+                        copy(snap.rxe),
+                        copy(snap.rye),
+                        Inf,
+                        1,
+                        0,
+                    )
+                end
+                @test !accepted && isnothing(vref[])
+                @test (stats.solves, stats.refused) == before .+ (2, 1)
+                @test isequal(rx, snap.rxe) && isequal(ry, snap.rye)
+                @test isequal(Erebus._snapshot_hf_newton(st_pf, ws_pf), snap)
+            finally
+                for ref in (nref, vref)
+                    isnothing(ref[]) || Erebus._release_direct_solver_cache!(ref[])
+                end
+            end
         end
         sv_bak = copy(st_e.grids.S_vent_grid)
         st_e.grids.S_vent_grid[5, 5] = NaN
