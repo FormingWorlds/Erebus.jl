@@ -984,6 +984,31 @@ function render_validation_markdown_block(data::Dict{String,Any})::String
 end
 
 """
+    record_doc_span(doc_text, rec_id)
+
+# Arguments
+- `doc_text`: Markdown source of the validation page.
+- `rec_id`: Identifier of the record on the page.
+
+# Returns
+The range of the table including its markers, or `nothing` for missing, repeated
+or reversed markers.
+
+# Throws
+No exception for missing or invalid markers.
+"""
+function record_doc_span(doc_text, rec_id)
+    start_mark = "```@raw html\n<!-- VALIDATION_RECORD_START: $(rec_id) -->"
+    end_mark = "<!-- VALIDATION_RECORD_END: $(rec_id) -->\n```"
+    starts = findall(start_mark, doc_text)
+    stops = findall(end_mark, doc_text)
+    length(starts) == length(stops) == 1 || return nothing
+    first_at, last_at = only(starts), only(stops)
+    last(first_at) < first(last_at) || return nothing
+    return first(first_at):last(last_at)
+end
+
+"""
     update_record_doc_block!(data::Dict{String,Any}; docs_dir::String=VALIDATION_DOCS_DIR) -> Bool
 
 Replace the record table on the documentation page of a validation record.
@@ -1008,19 +1033,14 @@ function update_record_doc_block!(
     doc_path = joinpath(docs_dir, String(data["metadata"]["page"]))
     isfile(doc_path) || return false
     doc_text = read(doc_path, String)
-    start_mark = "```@raw html\n<!-- VALIDATION_RECORD_START: $(rec_id) -->"
-    end_mark = "<!-- VALIDATION_RECORD_END: $(rec_id) -->\n```"
-    starts = findall(start_mark, doc_text)
-    stops = findall(end_mark, doc_text)
-    length(starts) == length(stops) == 1 || return false
-    first_at, last_at = only(starts), only(stops)
-    last(first_at) < first(last_at) || return false
+    span = record_doc_span(doc_text, rec_id)
+    isnothing(span) && return false
     block = render_validation_markdown_block(data)
     write(
         doc_path,
-        doc_text[1:prevind(doc_text, first(first_at))] *
+        doc_text[1:prevind(doc_text, first(span))] *
         block *
-        doc_text[nextind(doc_text, last(last_at)):end],
+        doc_text[nextind(doc_text, last(span)):end],
     )
     return true
 end
@@ -1259,7 +1279,8 @@ function validate_record_dict(
         if isfile(doc_path)
             doc_text = read(doc_path, String)
             expected_block = render_validation_markdown_block(data)
-            if !occursin(expected_block, doc_text)
+            span = record_doc_span(doc_text, rec_id)
+            if isnothing(span) || doc_text[span] != expected_block
                 push!(
                     errors,
                     "Documentation page '$(meta["page"])' is out of sync with validation record '$(meta["id"])'",
