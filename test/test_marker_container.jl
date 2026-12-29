@@ -737,6 +737,12 @@ make_test_coordinates(Nx=33, Ny=33) = default_grid_coordinates()
             Xmin_metal_matrix_m=zeros(N),
             t_accreted=zeros(N),
         )
+        for invalid in (nothing, [0.0], fill(NaN, N))
+            bad = merge(opt_full, (; al26_ratio_m=invalid))
+            @test_throws Erebus.CheckpointError Erebus._reconstruct_checkpoint_marker_arrays(
+                core, bad, N
+            )
+        end
         rec_full = Erebus._reconstruct_checkpoint_marker_arrays(core, opt_full, N)
         @test haskey(rec_full.groups, :metal)
         @test isequal(rec_full.al26_ratio_m, fill(1.05, N))

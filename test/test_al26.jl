@@ -164,6 +164,23 @@ end
         end
     end
 
+    @testset "Hydrated rock holds the same amount of dry silicate" begin
+        dry, wet = body(), body(; X=0.5)
+        @test wet.cfg.reaction.active
+        @test power(wet) / power(dry) ≈ 1.0 rtol=1e-12
+        m = first(dry.rock)
+        @test wet.a.hrtotalm[m] < dry.a.hrtotalm[m]
+    end
+
+    @testset "Dilute aluminium still heats the silicate" begin
+        s = body()
+        initial = power(s)
+        s.a.al26_ratio_m[s.rock] .= 1e-20
+        @test power(s) / initial ≈ 1e-20 rtol=1e-12
+        s.a.al26_ratio_m[s.rock] .= 1.0
+        @test isequal(power(s), initial)
+    end
+
     @testset "Iron heat in silicate is independent of 26Al" begin
         x = Erebus.metal_mass_to_volume_fraction(0.10, 5450.0, 3300.0)
         s = body(; x, al=false, fe=true)
@@ -191,7 +208,9 @@ end
             delete!(data, "al26_ratio_m")
             old = joinpath(dir, "uniform.jld2")
             JLD2.save(old, data)
-            uniform = first(Erebus.load_simulation_state(old))
+            uniform = @test_logs (:warn, r"26Al") match_mode=:any first(
+                Erebus.load_simulation_state(old)
+            )
             @test all(isone, uniform.markers.al26_ratio_m)
             @test hasproperty(uniform.markers, :al26_ratio_m)
         end
@@ -205,6 +224,15 @@ end
         saved = Erebus._collect_checkpoint_marker_dict(nothing; metal..., al26_ratio_m=r)
         @test isequal(saved[:al26_ratio_m], r)
         @test_throws ArgumentError Erebus._collect_checkpoint_marker_dict(nothing; metal...)
+        @test_throws ArgumentError Erebus._collect_checkpoint_marker_dict(
+            nothing; Xfe_bulk=s.metal.Xfe_bulk, al26_ratio_m=r
+        )
+        @test_throws ArgumentError Erebus._collect_checkpoint_marker_dict(
+            nothing; Xfem=s.metal.Xfem, al26_ratio_m=r
+        )
+        @test_throws DimensionMismatch Erebus._collect_checkpoint_marker_dict(
+            nothing; Xfem=s.metal.Xfem, Xfe_bulk=[0.2], al26_ratio_m=r
+        )
         data = Dict{String,Any}(string(k) => v for (k, v) in pairs(saved))
         restored = Erebus.restore_checkpoint_markers(data, s.a.core, s.cfg)
         @test isequal(restored.al26_ratio_m, r)
@@ -214,6 +242,10 @@ end
                 data, s.a.core, s.cfg
             )
         end
+        air = findfirst(==(3), s.a.tm)
+        r[air] = NaN
+        @test_throws DomainError Erebus.assert_marker_arrays_invariants(s.a, length(s.a))
+        r[air] = 1.0
         for invalid in (0.0, -1.0, Inf, -Inf, NaN)
             r[first(s.rock)] = invalid
             data["al26_ratio_m"] = r
@@ -303,6 +335,89 @@ end
         end
     end
 
+    @testset "Accretion onto metal-poor rock" begin
+        for x in (0.0, 0.05)
+            s = body(; x)
+            m = first(s.rock)
+            power(s)
+            dry = s.a.hrtotalm[m] / (1 - s.a.phim[m])
+            rho = s.cfg.materials.rhosolidm[1]
+            density = rho * (1 - x) + s.cfg.coreformation.rho_metal * x
+            s.a.tm[m] = 3
+            s.a.xm[m], s.a.ym[m] = s.co.xcenter, s.co.ycenter
+            n = Erebus.advance_accretion_boundary!(
+                0.0, 1.0, s.a; coords=s.co, cfg=s.cfg, Xfe_accreted=0.1
+            )
+            @test n == 1
+            power(s)
+            added = s.a.hrtotalm[m] / (1 - s.a.phim[m])
+            bulk = 0.9 * rho + 0.1 * s.cfg.coreformation.rho_metal
+            @test added / bulk ≈ dry / density rtol=1e-12
+        end
+    end
+
+    @testset "The density of new crust sets its dry mass" begin
+        s = body()
+        # Unequal densities require a recompiled model. Exercise the two material indices here.
+        cfg = SimulationConfig(;
+            coreformation=s.cfg.coreformation,
+            thermodynamics=s.cfg.thermodynamics,
+            materials=MaterialConfig(; rhosolidm=[3300.0, 2600.0, 1.0]),
+        )
+        @test_throws ArgumentError Erebus.validate_config(cfg)
+        m = first(s.rock)
+        s.a.tm[m] = 3
+        s.a.xm[m], s.a.ym[m] = s.co.xcenter, s.co.ycenter
+        n = Erebus.advance_accretion_boundary!(
+            0.0, 1.0, s.a; coords=s.co, cfg=cfg, Xfe_accreted=0.1, XWsolid_accreted=0.0
+        )
+        @test n == 1 && s.a.tm[m] == 2
+        Erebus.radiogenic_heating!(s.st, s.co, cfg)
+        th = cfg.thermodynamics
+        q = Erebus.Q_radiogenic(
+            th.f_al, th.ratio_al, th.E_al, th.t_half_al / log(2), s.st.timesum; dt=s.st.dt
+        )
+        density = 0.9 * 2600.0 + 0.1 * cfg.coreformation.rho_metal
+        @test s.a.hrtotalm[m] / (1 - s.a.phim[m]) / density ≈ q rtol=1e-12
+    end
+
+    @testset "Array accretion needs the abundance with metal" begin
+        tm = [3]
+        args = (0.0, 1.0, [0.0], [0.0], tm, [200.0], [0.2], [0.0], [0.0])
+        @test_throws ArgumentError Erebus.advance_accretion_boundary!(
+            args...; xcenter=0.0, ycenter=0.0
+        )
+        @test tm == [3]
+    end
+
+    @testset "An invalid dry volume leaves the iron inventory intact" begin
+        s = body()
+        props = Erebus.setup_marker_redox_properties(
+            1, s.cfg.redox; initial_xfe_bulk=[1.0]
+        )
+        props.nFe3_m[1] = 1.0
+        metal, ratio = [1.0], [1.0]
+        @test_throws DomainError Erebus.update_marker_redox!(
+            props, [1800.0], [1.0e7], s.cfg.redox;
+            Xfe_bulk=metal, al26_ratio_m=ratio, Fm=[0.75],
+        )
+        @test isone(props.nFe3_m[1]) && iszero(props.nFe2_m[1])
+        @test isone(metal[1]) && isone(ratio[1])
+    end
+
+    @testset "Retry restores metal and aluminium together" begin
+        s = body()
+        s.a.al26_ratio_m[s.rock] .= 1.05
+        initial = copy(s.a.al26_ratio_m)
+        metal = copy(s.a.Xfe_bulk)
+        snap = Erebus.snapshot_step_state(s.st, s.co, s.ws)
+        Erebus.update_pyrolysis!(s.st, s.co, s.cfg)
+        @test s.a.al26_ratio_m != initial && s.a.Xfe_bulk != metal
+        Erebus.restore_step_state!(s.st, Ref(s.co), s.ws, snap)
+        @test isequal(s.st.markers.al26_ratio_m, initial)
+        @test isequal(s.st.markers.Xfe_bulk, metal)
+    end
+
     @testset "Reaction paths need the abundance with metal" begin
         s = body()
         a = s.a
@@ -313,6 +428,13 @@ end
         )
         @test_throws DimensionMismatch Erebus.update_marker_redox!(
             args...; Xfe_bulk=s.metal.Xfe_bulk, al26_ratio_m=[1.0]
+        )
+        spec = (a.groups.redox, s.cfg.redox, 1, 1000.0, 1.0, 0.0, 0.0, 0.0, 0.0, a.Xfem)
+        @test_throws ArgumentError Erebus.speciate_pyrolysis_carbon_redox!(
+            spec...; Xfe_bulk=a.Xfe_bulk, al26_ratio_m=nothing
+        )
+        @test_throws DimensionMismatch Erebus.speciate_pyrolysis_carbon_redox!(
+            spec...; Xfe_bulk=a.Xfe_bulk, al26_ratio_m=[1.0]
         )
         refractory = a.groups.hcnspo
         pyro = (
