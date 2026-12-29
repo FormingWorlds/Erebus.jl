@@ -977,7 +977,7 @@ function _fill_rock_mix!(markers::MarkerArrays, cfg::SimulationConfig)::Nothing
 end
 
 """
-Set the iron and the oxygen offset of new rock markers from their metal and type.
+Set the iron and oxygen offset when a rock first acquires metal or a redox state.
 
 $(SIGNATURES)
 
@@ -987,12 +987,15 @@ $(SIGNATURES)
 
     - `markers`: marker arrays that hold the start state
     - `cfg`: simulation configuration
+    - `w_Fe_silicate_m`: optional iron mass per mass of dry silicate on each marker [-]
 
 # Returns
 
     - nothing
 """
-function _init_fresh_redox_markers!(markers::MarkerArrays, cfg::SimulationConfig)::Nothing
+function _init_fresh_redox_markers!(
+    markers::MarkerArrays, cfg::SimulationConfig; w_Fe_silicate_m=nothing
+)::Nothing
     cfg.redox.active || return nothing
     core = markers.core
     metal = haskey(markers.groups, :metal) ? markers.groups.metal.Xfe_bulk : nothing
@@ -1008,6 +1011,7 @@ function _init_fresh_redox_markers!(markers::MarkerArrays, cfg::SimulationConfig
         rho_metal=cfg.coreformation.rho_metal,
         w_FeO_silicate=start_rock(cfg).w_FeO_silicate,
         Xfe_S_m=mix_sulfur(markers, cfg),
+        w_Fe_silicate_m,
     )
     redox = markers.groups.redox
     for m in eachindex(core.tm)

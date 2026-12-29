@@ -1119,9 +1119,13 @@ function _restore_metal_group(data, core::CoreGroup, cfg::SimulationConfig)
         if v !== nothing
             push!(metal_vals, v)
         elseif k === :w_Fe_silicate0_m
+            needs_initial_iron = if cfg.redox.active
+                !haskey(data, "nFe0_m") || !haskey(data, "Xfe_bulk")
+            else
+                cfg.thermodynamics.hr_fe
+            end
             if has_rock_mix(cfg) &&
-                cfg.thermodynamics.hr_fe &&
-                !cfg.redox.active &&
+                needs_initial_iron &&
                 cfg.accretion.active &&
                 rocks[1].w_FeO_silicate != accreted_rock(cfg).w_FeO_silicate
                 throw(CheckpointError("Missing silicate iron of the accreted rock"))
@@ -1139,11 +1143,42 @@ function _restore_metal_group(data, core::CoreGroup, cfg::SimulationConfig)
             push!(metal_vals, [t < 3 ? rocks[t].share : 0.0 for t in core.tm])
         elseif k === :Xfe_S_m && !haskey(data, "Xfe_bulk")
             push!(metal_vals, [t < 3 ? 1.0e6 * rocks[t].w_S : 0.0 for t in core.tm])
+        elseif k === :Xfe_S_m && has_rock_mix(cfg)
+            throw(CheckpointError("Missing sulfur of the saved metal in the rock mix"))
         else
             push!(metal_vals, zeros(Float64, marknum))
         end
     end
     return MetalGroup(metal_vals...)
+end
+
+"""
+Keep the saved iron inventory or initialise it from each marker when a restart adds
+metal or activates redox chemistry.
+
+$(SIGNATURES)
+
+# Arguments
+- `markers`: marker arrays with the restored metal and silicate
+- `data`: checkpoint arrays by field name
+- `cfg`: simulation configuration for the restart
+
+# Returns
+- `nothing`. A new redox state sets Fe(0), Fe(II) and Fe(III) [mol/kg] and the oxygen offset.
+
+# Raises
+- `CheckpointError` when only part of the iron inventory is present.
+"""
+function _restore_mix_iron!(markers, data, cfg::SimulationConfig)
+    n = count(k -> haskey(data, k), ("nFe0_m", "nFe2_m", "nFe3_m"))
+    n in (0, 3) || throw(CheckpointError("Incomplete iron inventory of the rock mix"))
+    cfg.redox.active || return nothing
+    n == 3 && haskey(data, "Xfe_bulk") && return nothing
+    @warn "Restart sets the redox inventory of iron from the metal and silicate of each marker"
+    _init_fresh_redox_markers!(
+        markers, cfg; w_Fe_silicate_m=markers.groups.metal.w_Fe_silicate0_m
+    )
+    return nothing
 end
 
 """
@@ -1161,8 +1196,8 @@ Restore optional marker groups from checkpoint data and validate array lengths.
 
 # Raises
 - `CheckpointError`: If any marker vector length does not match `marknum`, if the markers hold
-  metal but no share of it (`Xfe_bulk`), or if `porosity.model = :henke2012` and an array of
-  `PorosityGroup` is missing.
+  metal but no share of it (`Xfe_bulk`), if the rock mix lacks its sulfur or part of its
+  iron inventory, or if `porosity.model = :henke2012` and an array of `PorosityGroup` is missing.
 """
 function restore_checkpoint_markers(data, core::CoreGroup, effective_cfg::SimulationConfig)
     group_pairs = Pair{Symbol,Any}[]
@@ -1260,6 +1295,7 @@ function restore_checkpoint_markers(data, core::CoreGroup, effective_cfg::Simula
         end
     end
 
+    has_rock_mix(effective_cfg) && _restore_mix_iron!(markers, data, effective_cfg)
     return markers
 end
 

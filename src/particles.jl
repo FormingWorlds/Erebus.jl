@@ -193,6 +193,26 @@ Evaluate marker silicate matrix density from phase or fallback parameters.
 end
 
 """
+Calculate the oxidised iron in a kilogram of dry rock.
+
+$(SIGNATURES)
+
+# Arguments
+- `silicate`: silicate mass fraction of the dry rock [-]
+- `feo`: FeO mass fraction of the silicate [-]
+- `mix`: true for a mixture of iron and FeS. For a metal share by volume, the FeO
+  molar mass has the precision of the elemental masses. The last bit can affect the
+  oxygen fugacity when reduction consumes nearly all the FeO.
+
+# Returns
+- Amount of iron in FeO [mol/kg of dry rock].
+"""
+@inline function _silicate_iron_moles(silicate, feo, mix::Bool)
+    molar_mass = mix ? M_FeO : round(M_FeO; digits=6)
+    return silicate * feo / molar_mass
+end
+
+"""
 Set up marker redox state and iron speciation tracking arrays.
 
 $(SIGNATURES)
@@ -210,6 +230,8 @@ $(SIGNATURES)
 - `rhosolid`: Silicate density [kg/m^3] (default: 3000.0)
 - `rho_metal`: Metallic iron density [kg/m^3] (default: 7000.0)
 - `w_FeO_silicate`: FeO over the mass of the silicate [-] (default: 0.15)
+- `w_Fe_silicate_m`: saved mass of iron per mass of dry silicate on each marker [-].
+  When present, it takes the place of the uniform FeO input.
 - `Xfe_S_m`: Sulfur of a metal of iron and FeS [ppm], which sets the density of the metal and
   leaves its free iron as Fe(0); `nothing` counts all metal as iron
 
@@ -227,6 +249,7 @@ function setup_marker_redox_properties(
     rhosolid::Real=3000.0,
     rho_metal::Real=7000.0,
     w_FeO_silicate::Real=W_FEO_SILICATE_OF_SHARE,
+    w_Fe_silicate_m::Union{Nothing,AbstractVector{Float64}}=nothing,
     Xfe_S_m::Union{Nothing,AbstractVector{Float64}}=nothing,
 )
     if !cfg.active
@@ -261,7 +284,11 @@ function setup_marker_redox_properties(
         w_fe = metal_volume_to_mass_fraction(xfe, rho_m, rho_s)
         n_fe0 = w_fe * iron / M_Fe
         w_sil = max(0.0, 1.0 - w_fe)
-        n_fe_sil = (w_sil * w_FeO_silicate) / M_FeO
+        n_fe_sil = if w_Fe_silicate_m === nothing
+            _silicate_iron_moles(w_sil, w_FeO_silicate, Xfe_S_m !== nothing)
+        else
+            w_sil * w_Fe_silicate_m[m] / M_Fe
+        end
 
         n_fe3 = n_fe_sil * x_ferric
         n_fe2 = n_fe_sil * (1.0 - x_ferric)
@@ -420,7 +447,7 @@ function update_marker_redox!(
         # The silicate of a mix has its FeO from the start, and can hold none.
         if mix_metal === nothing && !has_pyrolyzed && (n_fe2 + n_fe3 <= 0.0)
             w_sil = w_fe !== nothing ? max(0.0, 1.0 - w_fe) : 1.0
-            n_fe_sil = (w_sil * w_FeO_silicate) / M_FeO
+            n_fe_sil = _silicate_iron_moles(w_sil, w_FeO_silicate, false)
             n_fe3 = n_fe_sil * x_fe_init
             n_fe2 = n_fe_sil * (1.0 - x_fe_init)
         end
@@ -1898,7 +1925,9 @@ function compute_marker_properties!(
 )
     rock_mix_active &&
         Xfe_S_m === nothing &&
-        throw(ArgumentError("A mix of iron and FeS needs the sulfur of the metal (Xfe_S_m)"))
+        throw(
+            ArgumentError("A mix of iron and FeS needs the sulfur of the metal (Xfe_S_m)")
+        )
     if tm[m] < 3
         # rocks
         XDˢm₀ = 1.0 - XWˢm₀[m]

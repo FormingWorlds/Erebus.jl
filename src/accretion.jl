@@ -933,7 +933,9 @@ function _init_accreted_marker!(
         w_fe = metal_volume_to_mass_fraction(xfe, rho_m, rho_s)
         n_fe0 = w_fe * iron / M_Fe
         w_sil = max(0.0, 1.0 - w_fe)
-        n_fe_sil = (w_sil * w_FeO_silicate) / M_FeO
+        n_fe_sil = _silicate_iron_moles(
+            w_sil, w_FeO_silicate, cfg !== nothing && has_rock_mix(cfg)
+        )
         x_ferric = cfg !== nothing ? clamp(cfg.redox.initial_x_ferric, 0.0, 1.0) : 0.05
         n_fe3 = n_fe_sil * x_ferric
         n_fe2 = n_fe_sil * (1.0 - x_ferric)

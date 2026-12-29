@@ -796,8 +796,12 @@ end
             m = findfirst(<(3), restored.core.tm)
             iron = mix_of_marker(restored, m)
             @test isapprox(iron.FeO, 7.0; rtol=1.0e-12)
-            @test isapprox(iron.all_iron, mix_of_marker(s.state.markers, m).all_iron; rtol=1.0e-12)
-            @test isapprox(restored.groups.redox.nFe0_m[m] * Erebus.M_Fe, 0.12; rtol=1.0e-12)
+            @test isapprox(
+                iron.all_iron, mix_of_marker(s.state.markers, m).all_iron; rtol=1.0e-12
+            )
+            @test isapprox(
+                restored.groups.redox.nFe0_m[m] * Erebus.M_Fe, 0.12; rtol=1.0e-12
+            )
         end
         # The saved iron can differ from the input after the rock reacts.
         for key in ("nFe0_m", "nFe2_m", "nFe3_m", "Xfe_S_m")
@@ -1132,7 +1136,9 @@ end
         fill(7000.0, 3),
         fill(2000.0, 3),
         3;
-        cfg=PhaseTrackingConfig(; active=true, bulk_P_ppm=1000.0, r_core_norm=0.25, r_mantle_norm=0.75),
+        cfg=PhaseTrackingConfig(;
+            active=true, bulk_P_ppm=1000.0, r_core_norm=0.25, r_mantle_norm=0.75
+        ),
         rplanet=1.0,
         xcenter=0.0,
         ycenter=0.0,
@@ -1149,9 +1155,17 @@ end
     @test isapprox(modes.M_total_troilite, 6 * mass * (1 - 0.007 - missing); rtol=1.0e-12)
 end
 
-@testset "A trace of FeS cannot hold all the carbon of oxidised metal" for (iron, sulfide) in (
-    (0.12, 0.08), (0.18, 0.01), (0.18, 0.004), (0.18, 0.001), (0.18, 0.0001),
-    (0.18, 1.0e-6), (0.18, 1.0e-9), (0.18, 0.0),
+@testset "A trace of FeS cannot hold all the carbon of oxidised metal" for (
+    iron, sulfide
+) in (
+    (0.12, 0.08),
+    (0.18, 0.01),
+    (0.18, 0.004),
+    (0.18, 0.001),
+    (0.18, 0.0001),
+    (0.18, 1.0e-6),
+    (0.18, 1.0e-9),
+    (0.18, 0.0),
 )
     rho = inv(
         iron / MIX_RHO_FE + sulfide / MIX_RHO_FES + (1 - iron - sulfide) / MIX_RHO_SIL
@@ -1172,13 +1186,17 @@ end
     # The caller accounts for the change in silicate mass after the transfer.
     water = sil.XH2Om[1] * 1.0e4 * 2.0 * Erebus.M_H / Erebus.M_H2O
     for (before, left, moved, limit) in (
-        (250.0, h, water, 1.0e4), (1000.0, c, sil.XCm[1], 7.0e4), (150.0, n, sil.XNm[1], 4.0e4)
+        (250.0, h, water, 1.0e4),
+        (1000.0, c, sil.XCm[1], 7.0e4),
+        (150.0, n, sil.XNm[1], 4.0e4),
     )
         # The amount of each element that FeS can carry goes to zero with its mass.
         kept = min(before * (iron + sulfide), limit * sulfide)
         @test 0.0 <= left <= limit
         @test isapprox(left * sulfide, kept; rtol=1.0e-10)
-        @test isapprox(moved * (1 - iron - sulfide), before * (iron + sulfide) - kept; atol=1.0e-10)
+        @test isapprox(
+            moved * (1 - iron - sulfide), before * (iron + sulfide) - kept; atol=1.0e-10
+        )
         if iszero(sulfide)
             @test iszero(left)
         elseif iron < 0.18
@@ -1788,8 +1806,9 @@ end
         @test valid(; w_metal_iron=0.0, w_metal_sulfide=16.0) === nothing
         @test valid(; w_metal_iron=18.0, w_metal_sulfide=0.0) === nothing
     end
-    @testset "Packing of the accreted rock with accretion active = $active" for active in
-        (true, false)
+    @testset "Packing of the accreted rock with accretion active = $active" for active in (
+        true, false
+    )
         cfg = SimulationConfig(;
             coreformation=percolating(),
             accretion=AccretionConfig(;
