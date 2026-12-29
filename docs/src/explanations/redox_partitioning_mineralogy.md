@@ -136,6 +136,12 @@ During pyrolysis, iron can enter or leave the metal and change the mass of silic
 In a rock mix the masses of organic sulfur and phosphorus stay constant, so their concentrations change.
 With `coreformation.Xfe_bulk`, the model holds both concentrations constant, so the masses change with the silicate mass.
 
+**Known limit.** The model counts the decay heat of $^{26}\mathrm{Al}$ per kilogram of silicate, so this heat changes with the silicate mass, although the reaction neither makes nor destroys $^{26}\mathrm{Al}$.
+The relative change is $(m - m')/(1 - m)$, where $m$ and $m'$ are the metal shares by volume before and after the reaction.
+In the default rock the heat falls by $2.85$ % when all the FeO becomes metal ($m = 0.116$, $m' = 0.141$) and rises by $6.3$ % when all the free iron oxidizes ($m' = 0.060$).
+For the 4 rocks of [Iron and FeS in the Rock](../validation/rock_mix.md) it lies between $-5.0$ % and $+9.5$ %.
+With `coreformation.Xfe_bulk = 0.20` the heat falls by $8.3$ % when all the FeO becomes metal.
+
 As oxidation consumes free iron, the same mass of each dissolved element occupies less metal.
 The residual metal can hold up to `1.0e4` ppm hydrogen, `7.0e4` ppm carbon and `4.0e4` ppm nitrogen by mass.
 The silicate takes only the excess of each element.
