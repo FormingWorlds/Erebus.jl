@@ -572,10 +572,11 @@ function telescope_marker_arrays!(
         deltaIW_ambient=d_IW_amb,
         cfg=cfg,
     )
-    # The new markers are air, which has no hydration history
+    # The new markers are air, which has no hydration history and no silicate
     for v in get(grps, :hydration_history, ())
         _resize_zero_init!(v, new_marknum)
     end
+    haskey(grps, :metal) && _resize_zero_init!(grps[:metal].w_Fe_silicate0_m, new_marknum)
     assert_marker_arrays_invariants(markers, new_marknum)
     return new_marknum
 end

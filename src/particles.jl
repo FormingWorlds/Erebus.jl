@@ -4556,6 +4556,7 @@ function replenish_markers!(
     Xfem=nothing,
     Xfem0=nothing,
     Xfe_bulk=nothing,
+    w_Fe_silicate0_m=nothing,
     XH2Om=nothing,
     XCm=nothing,
     XNm=nothing,
@@ -4677,6 +4678,7 @@ function replenish_markers!(
                         Xfem,
                         Xfem0,
                         Xfe_bulk,
+                        w_Fe_silicate0_m,
                         XH2Om,
                         XCm,
                         XNm,
@@ -4739,6 +4741,8 @@ function replenish_markers!(
     Xfe_C_m = haskey(markers.groups, :metal) ? markers.groups.metal.Xfe_C_m : nothing
     Xfe_N_m = haskey(markers.groups, :metal) ? markers.groups.metal.Xfe_N_m : nothing
     Xfe_S_m = haskey(markers.groups, :metal) ? markers.groups.metal.Xfe_S_m : nothing
+    w_Fe_silicate0_m =
+        haskey(markers.groups, :metal) ? markers.groups.metal.w_Fe_silicate0_m : nothing
 
     XH2Om = haskey(markers.groups, :volatiles) ? markers.groups.volatiles.XH2Om : nothing
     XCm = haskey(markers.groups, :volatiles) ? markers.groups.volatiles.XCm : nothing
@@ -4819,6 +4823,7 @@ function replenish_markers!(
         v_metal_m=markers.v_metal_m,
         Xfe_N_m=Xfe_N_m,
         Xfe_S_m=Xfe_S_m,
+        w_Fe_silicate0_m=w_Fe_silicate0_m,
         Xmin_troilite_m=Xmin_troilite_m,
         Xmin_schreibersite_m=Xmin_schreibersite_m,
         Xmin_cohenite_m=Xmin_cohenite_m,
