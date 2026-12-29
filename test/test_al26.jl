@@ -10,17 +10,18 @@ using .WaterBudgetValidation: small_body_config, YEAR_S
 """Prepare a small body with metal volume fraction x, hydration X and temperature T [K]."""
 function body(; x=0.2, X=0.0, T=1000.0, al=true, fe=false, config=nothing)
     cfg = if config === nothing
-        Erebus.override_config(
-            small_body_config(; X0=X, T0=T, phi0=0.05, reaction=false, heating=al),
-            Dict{String,Any}(
-                "thermodynamics.hr_fe" => fe,
-                "coreformation.percolation_active" => true,
-                "coreformation.Xfe_bulk" => x,
-                "redox.active" => true,
-                "redox.serpentinization_redox" => false,
-                "refractory.active" => true,
-                "refractory.kinetics_active" => true,
-            ),
+        b = small_body_config(; X0=X, T0=T, phi0=0.05, reaction=false, heating=al)
+        SimulationConfig(;
+            grid=b.grid,
+            geometry=b.geometry,
+            solver=b.solver,
+            time=b.time,
+            reaction=b.reaction,
+            materials=MaterialConfig(; tkm0=b.materials.tkm0, XWsolidm_init=b.materials.XWsolidm_init),
+            thermodynamics=ThermalConfig(; hr_al=al, hr_fe=fe, phim0=0.05),
+            coreformation=CoreFormationConfig(; percolation_active=true, Xfe_bulk=x),
+            redox=RedoxConfig(; active=true, serpentinization_redox=false),
+            refractory=RefractoryConfig(; active=true, kinetics_active=true),
         )
     else
         config
@@ -226,6 +227,14 @@ end
         power(s)
         Erebus.snapshot_radiogenic_step_start!(s.ws, s.st, s.cfg)
         Erebus.update_pyrolysis!(s.st, s.co, s.cfg)
+        Erebus.interpolate_markers_to_grid!(
+            s.st,
+            s.co,
+            s.cfg;
+            p2m_workspace=s.ws.p2m,
+            thread_buffers=s.ws.thread_buffers,
+            interp_arrays=s.ws.interp_arrays,
+        )
         reacted = copy(ratios(s.a))
         @test all(>(1.05), reacted[s.rock])
         s.st.dt /= 2
