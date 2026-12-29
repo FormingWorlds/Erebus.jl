@@ -11,54 +11,85 @@ include(joinpath(@__DIR__, "..", "tools", "check_architecture.jl"))
 
 @testset "Hydrated silicate in the sphere agrees with the record on the page" begin
     path = joinpath(DEFAULT_RECORDS_DIR, "pore_heat.toml")
-    @test isfile(path)
-    @test haskey(REQUIRED_CONFIG_KEYS, "pore_heat")
-    if isfile(path)
-        record = TOML.parsefile(path)
-        @test first(validate_record_dict(record; require_doc_pages=true))
-        checks = Module(:SphereRecordChecks)
-        Base.include(checks, joinpath(@__DIR__, "..", "tools", "check_validation.jl"))
-        cli = Base.invokelatest(getfield, checks, :run_validation_cli)
-        @test Base.invokelatest(cli, [path]) == 0
-        fine = only(filter(m -> m["id"] == "shells_1920", record["metrics"]))
-        @test isapprox(fine["value"], 0.713; atol=0.002, rtol=0.0)
-        @test 0.711 <= fine["value"] <= 0.715
-        for change in (
-            r -> delete!(r["config"], "shells"),
-            r -> delete!(r["metadata"], "page"),
-            r -> (r["metadata"]["config_sha256"] = repeat("0", 64)),
-            r -> reverse!(r["config"]["nodes"]),
-            r -> (r["config"]["coarser_shares"][end] = 0.713),
-            r -> pop!(r["config"]["commands"]),
-            r -> (r["config"]["c_sha256"] = ""),
-            r -> pop!(r["config"]["external"]),
-            r -> delete!(r["config"]["external"][1], "args"),
-            r -> popfirst!(r["metrics"]),
-            r -> (r["metrics"][1]["value"] = 0.7109),
-            r -> (r["metrics"][2]["age_Myr"] = 4.49),
-            r -> (r["metrics"][1]["reference"] = 0.70),
-            r -> (r["metrics"][2]["nx"] = 65),
-            r -> (r["metrics"][3]["value"] = NaN),
-            r -> (r["metrics"][4]["value"] = 0.713),
-            r -> (r["metrics"][4]["atol"] = 0.03),
+    record = TOML.parsefile(path)
+    @test first(validate_record_dict(record; require_doc_pages=true))
+    checks = Module(:SphereRecordChecks)
+    Base.include(checks, joinpath(@__DIR__, "..", "tools", "check_validation.jl"))
+    cli = Base.invokelatest(getfield, checks, :run_validation_cli)
+    @test Base.invokelatest(cli, [path]) == 0
+    fine = only(filter(m -> m["id"] == "shells_1920", record["metrics"]))
+    @test isapprox(fine["value"], 0.713; atol=0.002, rtol=0.0)
+    for change in (
+        r -> delete!(r["config"], "shells"),
+        r -> delete!(r["metadata"], "page"),
+        r -> (r["metadata"]["config_sha256"] = repeat("0", 64)),
+        r -> reverse!(r["config"]["nodes"]),
+        r -> (r["config"]["coarser_shares"][end] = 0.713),
+        r -> pop!(r["config"]["commands"]),
+        r -> (r["config"]["c_sha256"] = ""),
+        r -> pop!(r["config"]["external"]),
+        r -> delete!(r["config"]["external"][1], "args"),
+        r -> popfirst!(r["metrics"]),
+        r -> (r["metrics"][1]["value"] = 0.7109),
+        r -> (r["metrics"][2]["age_Myr"] = 4.49),
+        r -> reverse!(r["config"]["coarser_shares"]),
+        r -> (r["config"]["external"][1]["share"] = 0.2),
+        r -> (r["config"]["external"][1]["front_km"] = true),
+        r -> (r["config"]["external"][1]["args"] = repeat("x | ", 5) * "y"),
+        r -> (r["config"]["c_sha256"] *= "\n"),
+        r -> (r["metrics"][1]["rtol"] = false),
+        r -> (r["metrics"][2]["nx"] = 65),
+        r -> (r["metrics"][3]["value"] = NaN),
+        r -> (r["metrics"][4]["value"] = 0.713),
+        r -> (r["metrics"][4]["value"] -= 0.001),
+    )
+        bad = deepcopy(record)
+        change(bad)
+        @test !first(validate_record_dict(bad; check_doc_sync=false))
+    end
+    for (field, value) in (("reference", 0.7125), ("atol", 0.003))
+        bad = deepcopy(record)
+        bad["metrics"][1][field] = value
+        ok, errors = validate_record_dict(bad; check_doc_sync=false)
+        @test !ok
+        @test any(occursin("Invalid grid, age or comparison for shells_1920"), errors)
+    end
+    sphere = Base.invokelatest(getfield, checks, :BoundShareValidation)
+    check = Base.invokelatest(getfield, sphere, :check_bound_share_record)
+    @test_throws DomainError Base.invokelatest(check, "")
+    mktempdir() do dir
+        file = joinpath(dir, "bad.toml")
+        @test !first(Base.invokelatest(check, file))
+        write(file, "[")
+        @test !first(Base.invokelatest(check, file))
+        write(file, "[metadata]\nid = 'wrong'")
+        @test !first(Base.invokelatest(check, file))
+        bad = deepcopy(record)
+        reverse!(bad["config"]["coarser_shares"])
+        open(io -> TOML.print(io, bad), file, "w")
+        @test Base.invokelatest(cli, [file]) == 1
+        page = record["metadata"]["page"]
+        mkpath(dirname(joinpath(dir, page)))
+        text = read(joinpath(VALIDATION_DOCS_DIR, page), String)
+        block = render_validation_markdown_block(record)
+        @test occursin(block, text)
+        stale = replace(block, string(fine["value"]) => "0.7109")
+        @test stale != block
+        write(joinpath(dir, page), replace(text, block => stale))
+        @test !first(validate_record_dict(record; docs_dir=dir))
+        exporter = Module(:SphereExport)
+        Base.include(
+            exporter, joinpath(@__DIR__, "..", "tools", "export_validation_pore_heat.jl")
         )
-            bad = deepcopy(record)
-            change(bad)
-            @test !first(validate_record_dict(bad; check_doc_sync=false))
-        end
-        mktempdir() do dir
-            page = record["metadata"]["page"]
-            mkpath(dirname(joinpath(dir, page)))
-            text = read(joinpath(VALIDATION_DOCS_DIR, page), String)
-            block = render_validation_markdown_block(record)
-            @test occursin(block, text)
-            stale = replace(block, string(fine["value"]) => "0.7109")
-            @test stale != block
-            write(joinpath(dir, page), replace(text, block => stale))
-            @test !first(validate_record_dict(record; docs_dir=dir))
-            @test update_record_doc_block!(record; docs_dir=dir)
-            @test read(joinpath(dir, page), String) == text
-        end
+        export_page = Base.invokelatest(getfield, exporter, :export_pore_heat!)
+        @test Base.invokelatest(export_page, ["--bad"]; docs_dir=dir) == 2
+        @test Base.invokelatest(export_page, String[]; path=file, docs_dir=dir) == 1
+        @test occursin(stale, read(joinpath(dir, page), String))
+        @test Base.invokelatest(export_page, String[]; docs_dir=dir) == 0
+        @test read(joinpath(dir, page), String) == text
+        write(joinpath(dir, page), "No table")
+        @test Base.invokelatest(export_page, String[]; docs_dir=dir) == 1
+        @test read(joinpath(dir, page), String) == "No table"
     end
 end
 
