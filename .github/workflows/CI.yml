@@ -21,6 +21,14 @@ jobs:
           python-version: '3.14'
       - run: python -m pip install matplotlib==3.11.2 numpy==2.5.5
       - run: python test/test_pore_heat_figure.py
+      - name: Compare both hydrated fraction figures with the record
+        run: |
+          mkdir "$RUNNER_TEMP/empty"
+          python scripts/generate_validation_pore_heat_figures.py "$RUNNER_TEMP/empty" "$RUNNER_TEMP/plots"
+          for theme in light dark; do
+            file="validation_pore_heat_share_${theme}.svg"
+            cmp "docs/src/assets/$file" "$RUNNER_TEMP/plots/$file"
+          done
 
   test:
     name: Tests & Coverage - Julia 1.12 (shard ${{ matrix.shard }}/7)

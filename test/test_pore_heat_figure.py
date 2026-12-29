@@ -31,6 +31,12 @@ class SphereFigure(unittest.TestCase):
             with self.subTest(theme=name):
                 fig, _ = figures.plot_share(None, theme)
                 self.assertEqual(len(fig.axes), 2)
+                self.assertEqual(
+                    fig.axes[0].get_title(), "(a) Radial shells at 4.5 Myr"
+                )
+                self.assertEqual(
+                    fig.axes[1].get_title(), "(b) Erebus at the first step past 4.5 Myr"
+                )
                 for ax, widths, values, bounds in (
                     (
                         fig.axes[0],
@@ -40,6 +46,13 @@ class SphereFigure(unittest.TestCase):
                     ),
                     (fig.axes[1], [4.375, 2.1875, 1.09375], square, [0.693, 0.733]),
                 ):
+                    self.assertEqual(ax.get_xscale(), "log")
+                    self.assertEqual(ax.get_xlabel(), "Grid spacing (km)")
+                    self.assertEqual(ax.get_ylabel(), "Hydrated fraction")
+                    self.assertCountEqual(
+                        ax.get_legend_handles_labels()[1],
+                        ["Test interval", "Target", "Recorded fraction"],
+                    )
                     target, marks = ax.lines
                     np.testing.assert_allclose(marks.get_xdata(), widths)
                     np.testing.assert_allclose(marks.get_ydata(), values)
@@ -58,6 +71,13 @@ class SphereFigure(unittest.TestCase):
             ("config", None, "shells", [60, 120, 240, 480, 960, 960]),
             ("config", None, "nodes", [33, 65]),
             ("config", None, "coarser_shares", [0.55] * 5),
+            ("config", None, "start_Myr", 1.0),
+            ("config", None, "duration_Myr", 6.5),
+            ("metrics", 0, "age_Myr", 9.0),
+            ("metrics", 1, "age_Myr", 4.5),
+            ("metrics", 3, "age_Myr", 4.506),
+            ("metrics", 0, "value", "unknown"),
+            ("metrics", 1, "units", "kg"),
             ("metrics", 0, "reference", float("nan")),
             ("metrics", 0, "atol", -0.002),
             ("metrics", 1, "atol", float("inf")),
@@ -78,6 +98,21 @@ class SphereFigure(unittest.TestCase):
                 else:
                     data[section][index][key] = value
                 self.assertNotEqual(data, self.data)
+                with patch.object(figures.tomllib, "loads", return_value=data):
+                    with self.assertRaises(ValueError):
+                        figures.plot_share(None, figures.THEMES["light"])
+
+    def test_missing_fields(self):
+        """Reject an incomplete row or grid before drawing the panels."""
+        for section in ("metrics", "coarser_shares", "value"):
+            data = deepcopy(self.data)
+            with self.subTest(field=section):
+                if section == "value":
+                    del data["metrics"][0][section]
+                elif section == "coarser_shares":
+                    del data["config"][section]
+                else:
+                    del data[section]
                 with patch.object(figures.tomllib, "loads", return_value=data):
                     with self.assertRaises(ValueError):
                         figures.plot_share(None, figures.THEMES["light"])
