@@ -621,7 +621,9 @@ include("test_helpers.jl")
                     ),
                     solver=cfg_base.solver,
                     poroelasticity=cfg_base.poroelasticity,
-                    thermodynamics=cfg_base.thermodynamics,
+                    thermodynamics=Erebus.override_config(
+                        cfg_base, Dict("thermodynamics.surface_temperature" => "sticky_air")
+                    ).thermodynamics,
                     reaction=cfg_base.reaction,
                     materials=cfg_base.materials,
                     output=OutputConfig(output_dir=output_dir, savematstep=2),
@@ -1354,6 +1356,7 @@ include("test_helpers.jl")
                 "venting.active" => false,
                 "escape.active" => false,
                 "atmosphere.active" => true,
+                "thermodynamics.surface_temperature" => "sticky_air",
                 "output.mode" => :telemetry,
                 "output.save_final" => false,
                 "output.output_dir" => tempname(),

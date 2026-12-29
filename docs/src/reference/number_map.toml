@@ -522,6 +522,11 @@ test_name = "test_validation_porous_shell.jl"
 
 [[entry]]
 page = "explanations/boundary_conditions_and_limits.md"
+number = "170"
+test_name = "test_insulated_box.jl"
+
+[[entry]]
+page = "explanations/boundary_conditions_and_limits.md"
 number = "0.05"
 test_name = "test_fixed_surface_temperature.jl"
 

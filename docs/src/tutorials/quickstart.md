@@ -20,6 +20,9 @@ dt_initial = 3168.80878
 dt_longest = 3168.80878
 n_steps = 2
 
+[thermodynamics]
+surface_temperature = "insulated"  # closed box: no heat loss
+
 [poroelasticity]
 betasolid = 2.5e-11
 betafluid = 4.0e-10
@@ -30,6 +33,7 @@ savematstep = 2
 ```
 
 In `Erebus.jl`, all `[time]` configuration parameters are specified in Julian years ($1\text{ yr} = 31,557,600\text{ s}$). The value `3168.80878` yr corresponds to $1.0 \times 10^{11}\text{ s}$ per timestep. This configuration runs 2 timesteps of $1.0 \times 10^{11}\text{ s}$ each, using the standard $33 \times 33$ staggered grid with $16,384$ markers.
+The word `"insulated"` makes a closed box that keeps its heat; [a body that cools](../explanations/boundary_conditions_and_limits.md#Heat-loss-and-the-insulated-box) needs a disk, an atmosphere or surface radiation.
 
 ---
 

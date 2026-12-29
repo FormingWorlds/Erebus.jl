@@ -18,13 +18,55 @@ Four boundary treatments enclose the computational domain:
 
 !!! details "Perimeter index rings and material keys"
     Dirichlet pressure rows act along interior perimeter indices $i \in \{2, N_y\}$ and $j \in \{2, N_x\}$ ($P_t = P_f = p_\mathrm{surface}$), while outer ghost rows ($i \in \{1, N_y + 1\}$, $j \in \{1, N_x + 1\}$) hold algebraic identity equations for uniform staggered indexing.
-    Sticky air (`tm >= 3`) uses `materials.etasolidm[3] = 1e16 Pa s` against cold rock `1e19 Pa s`, with surface thermal mode selected by `thermodynamics.surface_temperature` (`:sticky_air` default, or `:fixed`).
+    Sticky air (`tm >= 3`) uses `materials.etasolidm[3] = 1e16 Pa s` against cold rock `1e19 Pa s`, with surface thermal mode selected by `thermodynamics.surface_temperature` (`:sticky_air` default, `:fixed`, or `:insulated`).
 
 **Where this is checked.** `test/test_numerics.jl` and [Cross-Code Verification (i2elvis_planet)](../validation/i2elvis_crosscode.md).
 
 ---
 
 ## Thermal Boundary at the Planet Surface
+
+### Heat loss and the insulated box
+
+A planetesimal cools only when something takes heat from its surface.
+The walls of the box are insulated, so the air around the body must take up this heat.
+Three switches make the air a heat sink:
+
+- `disk.enabled`: the air has the temperature of the disk.
+- `atmosphere.active`: a 1-D atmosphere sets the temperature of the air.
+- `thermodynamics.surface_radiation`: the surface radiates to the ambient temperature `disk.t_ambient`, also with `disk.enabled = false`.
+  It needs `thermodynamics.emissivity > 0`, because a surface with emissivity 0 lets no heat through, also when the disk or the atmosphere sets the temperature of the air.
+
+These switches act through the air, so a box that holds only rock and no air markers cannot cool, whatever switch is on.
+Erebus does not check this case.
+
+The 8 files `configs/hydrothermal_reaction_*.toml` and `configs/default.toml` use a fixed disk temperature of 170 K.
+The body in these runs loses heat to the disk through the air.
+
+With all 3 switches off, the air has only its initial temperature and warms up with the rock.
+The box then keeps all the decay heat of $^{26}\mathrm{Al}$ and $^{60}\mathrm{Fe}$, and the error of the temperature grows with the length of the run.
+Erebus therefore stops such a run before its first step, and also before the first step of a restart.
+The error message for this case names the 3 switches and points to `configs/default.toml`.
+A benchmark can ask for the closed box with `thermodynamics.surface_temperature = "insulated"`.
+Erebus rejects this value if one of the 3 switches is on, because the box is then not closed.
+A checkpoint of a closed run without this value continues as a closed box only when the restart sets the value and also uses `--force-restart-config`.
+With all three switches off the value does not change the equations, so the run continues with the same physics.
+
+**Known limit.** The insulated box has no heat loss at its surface, but 3 other processes can still change its heat.
+Vented fluid carries its latent heat away (`venting.latent_cooling`).
+Accretion adds rock at the temperature `disk.t_ambient`, although the disk is off in this box.
+The dispersal of the disk and the heat of the impacts change this temperature.
+Telescoping (`telescoping.active`) enlarges the box during a run and adds air at its initial temperature.
+Venting alone does not count as a heat loss, because it stops when no fluid is left.
+
+!!! details "Where the check runs"
+    `check_surface_heat_loss(cfg)` runs at the start of `run_simulation` and `simulation_loop`, before the output folder is made.
+    `init_simulation(cfg)` checks only that the value of `surface_temperature` fits the other switches.
+    `load_config` and `validate_config` accept a file without heat loss, so that such a file can still be read and changed.
+    `default_config()` leaves all 3 switches off.
+    Supply a file such as `configs/default.toml` or change the configuration before you start the run.
+
+**Where this is checked.** `test/test_insulated_box.jl` compares the heat of a closed box with the decay heat of its markers, and lets a hot body cool to the disk temperature.
 
 ### Fixed Planet-Radius Cut-Cell Thermal Boundary
 

@@ -522,6 +522,7 @@ using JLD2
             sim_cfg = SimulationConfig(;
                 grid=GridConfig(Nx=17, Ny=17, xsize=140_000.0, ysize=140_000.0),
                 geometry=GeometryConfig(rplanet=45_000.0, rcrust=45_000.0),
+                thermodynamics=ThermalConfig(; surface_temperature=:insulated),
                 time=TimeConfig(
                     dt_initial=100.0,
                     dt_longest=100.0,
@@ -582,6 +583,7 @@ using JLD2
                 restart_cfg = SimulationConfig(;
                     grid=GridConfig(Nx=17, Ny=17, xsize=140_000.0, ysize=140_000.0),
                     geometry=GeometryConfig(rplanet=45_000.0, rcrust=45_000.0),
+                    thermodynamics=ThermalConfig(; surface_temperature=:insulated),
                     time=TimeConfig(
                         dt_initial=100.0,
                         dt_longest=100.0,
