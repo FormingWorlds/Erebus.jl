@@ -1497,9 +1497,9 @@ end
             no_weight_in_test_sharding_jl = setdiff(validation, keys(weight_map))
             @test no_weight_in_test_sharding_jl == String[]
             # When a validation file or a file of 0.5 min or more is new, gone, faster or slower,
-            # change its minutes of the coverage job in tools/test_sharding.jl and the total here
-            @test sum(weight, validation) ≈ 134.0 rtol = 0.05
-            @test sum(weight, group_files("fast")) ≈ 67.0 rtol = 0.05
+            # change its minutes of the coverage job in tools/test_sharding.jl and the totals here
+            @test sum(weight, validation) ≈ 134.2 rtol = 0.05
+            @test sum(weight, group_files("fast")) ≈ 67.3 rtol = 0.05
 
             # Per job: parts, group, minutes per minute of weight for a validation file and for
             # another file, and the limit of the longest part in minutes. Only the validation
