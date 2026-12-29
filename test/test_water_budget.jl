@@ -180,6 +180,8 @@ end
         @test r.rows[end].X_mean < 0.1 * r.rows[1].X_mean
         @test 0.05 < r.vented < 1.0
         @test r.err < 5.0e-3
+        # The markers hold the water of the budget; an empty budget would pass the 2 checks below
+        @test isapprox(r.rows[end].budget.now, r.rows[end].water; rtol=1.0e-9)
         @test abs(wb_parts(r.rows).remainder) < 1.0e-12
         @test WBV.check_water_budget(r.rows[end].budget, r.rows[end].step)
     end
