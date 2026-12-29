@@ -614,8 +614,9 @@ The water that a run lost or gained without a count, and the size of the 2 count
 
 $(SIGNATURES)
 
-`water_budget_error` holds the signed sum of both. The remainder leaves out the water that passed
-to air and the water that the porosity limits added, so a correct run leaves only rounding in it.
+Let `given = wb.start + wb.supplied`. For positive `given`, the total `water_budget_error`
+equals `remainder + (wb.cutoff - wb.to_air) / given` up to rounding.
+The counted fraction uses absolute values and can have a different denominator.
 Both counted changes are net sums over the nodes and the steps: opposite signs inside 1 of them
 cancel. A source that reports a wrong supply and puts the same amount into the pores stays hidden.
 

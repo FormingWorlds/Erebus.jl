@@ -161,6 +161,7 @@ In each step the run completes the water budget before it moves the markers, fil
 The next step checks the water after these 3 changes, so nothing checks them after the last step.
 With `porosity.model = "henke2012"` the pores hold no water and the run keeps no budget, so the 3 relative columns are 0 and show nothing.
 A run that restarts from a checkpoint without a water budget starts the budget at the restart.
+For `check_water_budget`, count only the steps since the budget began.
 Its relative columns then count from the restart, while `M_vent_H2O_pore` keeps the water that vented before.
 A run that restarts into an older telemetry file adds the missing columns, leaves them empty in the old rows, and renames the old column `M_vent_H2O` to `M_vent_H2O_dissolved`.
 

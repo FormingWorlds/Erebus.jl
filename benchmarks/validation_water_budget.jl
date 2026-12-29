@@ -205,7 +205,14 @@ end
 """
     saved_water_budget(output) -> Union{Nothing,NamedTuple}
 
-Water sums that a saved output (dictionary `output`) holds, or `nothing` where it has none.
+Read the water sums from a saved state.
+
+# Arguments
+- `output`: dictionary of the saved fields
+
+# Returns
+- A named tuple of water masses [kg], or [kg/m] for planar flow.
+  Returns `nothing` if the state has no water budget.
 """
 function saved_water_budget(output)
     acc = get(output, "accumulators", nothing)
@@ -235,7 +242,7 @@ holds it, else from the first output; a marker that joins later then counts with
 
 # Raises
 - `ArgumentError`: If `dir` holds no output.
-- An error of the field access: If an output of a run with planar flow holds no water sums.
+- `FieldError`: If an output of a run with planar flow holds no water sums.
 """
 function water_budget_of_outputs(
     dir::AbstractString; spherical::Bool=true, r_inner::Real=2.0e3
@@ -346,8 +353,8 @@ budget and passes. Any other budget with a sum that is not finite fails.
 - `steps`: number of steps since the start of the budget
 
 # Returns
-- `Bool`: `true` when both numbers are within their limits, all sums are finite and no water mass
-  is negative
+- `Bool`: `true` for an untouched budget. Otherwise both numbers must meet their limits, all
+  sums must be finite and the initial, current, supplied and vented masses must be nonnegative.
 
 # Raises
 - `ArgumentError`: If `steps` is below 1.
