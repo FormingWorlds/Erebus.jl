@@ -4,7 +4,7 @@ const DEFAULT_FAST_TEST_WEIGHT = 0.20
 
 # Durations (minutes, with coverage) on ubuntu-latest with Julia 1.12, for each validation file
 # and the other test files that take about 0.5 min or more. Each value is the median of 6 runs
-# of the coverage job unless noted. Without coverage only the validation files take half as long.
+# of the coverage job unless noted. Without coverage, Julia 1.12 halves only the validation files.
 const DEFAULT_TEST_WEIGHTS = (
     "test_validation_volatile_transport.jl" => 20.8,
     "test_magma_ocean_conductivity.jl" => 18.9,
