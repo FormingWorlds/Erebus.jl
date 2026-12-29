@@ -1414,9 +1414,11 @@ function _marker_solid_with_metal!(
     share = present_metal_share(Xfe_bulk[m], X_m)
     iszero(share) && return silicate
     metal_partition_active = metal_partition_cfg !== nothing && metal_partition_cfg.active
+    # In a rock mix the sulfur stays in FeS during equilibration.
+    w_mix = rock_mix_active ? Xfe_S_m[m] * 1.0e-6 : 0.0
     # The interval of 1 melting reaction, or the phase diagram of iron with the FeS of the marker
     melt = if rock_mix_active
-        iron_sulfide_melt(T_m, Xfe_S_m[m] * 1.0e-6; dT_metal=dT_metal_val)
+        iron_sulfide_melt(T_m, w_mix; dT_metal=dT_metal_val)
     else
         F = compute_metal_melt_fraction(T_m; T_eutectic=T_eutectic_val, dT_metal=dT_metal_val)
         melting = T_eutectic_val <= T_m <= T_eutectic_val + dT_metal_val
@@ -1426,11 +1428,7 @@ function _marker_solid_with_metal!(
     if Xfem !== nothing &&
         (coreformation_active || metal_partition_active) &&
         _metal_mobile_marker(tm_m, phi_dry, m)
-        molten = if rock_mix_active
-            molten_metal_share(Xfe_S_m[m] * 1.0e-6, melt)
-        else
-            F_fe
-        end
+        molten = rock_mix_active ? molten_metal_share(w_mix, melt) : F_fe
         Xfem[m] = Xfe_bulk[m] * molten
     end
 
@@ -1471,11 +1469,7 @@ function _marker_solid_with_metal!(
             Xfe_S_m,
             metal_partition_cfg;
             rho_silicate=rhosolidm_val[1],
-            rho_metal=if rock_mix_active
-                metal_phase_density(Xfe_S_m[m] * 1.0e-6)
-            else
-                rho_metal_val
-            end,
+            rho_metal=rock_mix_active ? metal_phase_density(w_mix) : rho_metal_val,
             S_melt_ppm=rock_mix_active ? 1.0e6 * melt.w_S : nothing,
             equilibration_fraction=metal_partition_cfg.equilibration_rate,
         )
@@ -1498,7 +1492,7 @@ function _marker_solid_with_metal!(
     end
     rho_metal_solid, rho = if rock_mix_active
         # The share counts the metal as solid; its melt takes more volume with the same mass
-        rho_solid = metal_phase_density(Xfe_S_m[m] * 1.0e-6)
+        rho_solid = metal_phase_density(w_mix)
         growth =
             rho_solid * F_fe * (1.0 / rho_liq - 1.0 / metal_phase_density(melt.w_S))
         rho_solid,

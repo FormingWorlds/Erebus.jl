@@ -1374,13 +1374,6 @@ function _melt_metal_mix!(
 end
 
 """
-Cells whose metal and its H, C, N and S are the same before and after the flow.
-"""
-function _still_metal_cells(before::Tuple, after::Tuple)::BitMatrix
-    return mapreduce((a, b) -> a .== b, (x, y) -> x .& y, before, after)
-end
-
-"""
 Give the metal of the body back the volume of FeS that it had before the flow.
 
 $(SIGNATURES)
@@ -2657,10 +2650,9 @@ function apply_metal_segregation!(
     still_cells = if rock_mix_active
         M_fe_S_cell .+= S_solid_cell
         m_fe_S .+= S_solid_cell
-        _still_metal_cells(
-            (M_fe_cell, M_fe_H_cell, M_fe_C_cell, M_fe_N_cell, M_fe_S_cell),
-            (m_fe, m_fe_H, m_fe_C, m_fe_N, m_fe_S),
-        )
+        # A cell can exchange H, C, N or S even if its metal volume stays constant.
+        @. (M_fe_cell == m_fe) & (M_fe_H_cell == m_fe_H) & (M_fe_C_cell == m_fe_C) &
+           (M_fe_N_cell == m_fe_N) & (M_fe_S_cell == m_fe_S)
     else
         nothing
     end

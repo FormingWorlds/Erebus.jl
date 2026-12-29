@@ -143,7 +143,7 @@ The lever rule between iron and the liquidus, or between FeS and the liquidus.
         return (; F=w_S / w_liquidus, dF_dT=(-w_S * dw_dT / w_liquidus^2), w_S=w_liquidus)
     end
     w_liquidus = W_S_EUTECTIC + DW_S_DT_FES_SIDE * (T - T_EUTECTIC_FE_FES)
-    w_liquidus >= w_S && T >= T_EUTECTIC_FE_FES && return (; F=1.0, dF_dT=0.0, w_S)
+    w_liquidus >= w_S && return (; F=1.0, dF_dT=0.0, w_S)
     iron = W_S_FES - w_liquidus
     F = (W_S_FES - w_S) / iron
     return (; F, dF_dT=F * DW_S_DT_FES_SIDE / iron, w_S=w_liquidus)
@@ -294,11 +294,6 @@ tracks_metal_volatiles(cfg::SimulationConfig)::Bool =
     cfg.metal_partition.active || has_rock_mix(cfg)
 
 """
-Free iron over the mass of a metal phase with the sulfur share `w_S` [-]; the rest is FeS.
-"""
-@inline free_iron_share(w_S::Real)::Float64 = 1.0 - clamp(w_S / W_S_FES, 0.0, 1.0)
-
-"""
 Density [kg/m^3] of the metal of marker `m` and share of free iron in its mass [-].
 
 $(SIGNATURES)
@@ -314,7 +309,7 @@ $(SIGNATURES)
 @inline function _metal_of_marker(rho_metal::Real, Xfe_S_m, m::Integer)
     Xfe_S_m === nothing && return max(Float64(rho_metal), 100.0), 1.0
     w_S = min(Xfe_S_m[m] * 1.0e-6, W_S_FES)
-    return metal_phase_density(w_S), free_iron_share(w_S)
+    return metal_phase_density(w_S), 1.0 - clamp(w_S / W_S_FES, 0.0, 1.0)
 end
 
 """
@@ -480,11 +475,9 @@ function start_rock(cfg::SimulationConfig, material::Integer=1)
     mix, cf = cfg.rock_mix, cfg.coreformation
     has_rock_mix(cfg) ||
         return _rock_of_share(has_metal(cfg) ? cf.Xfe_bulk : 0.0, cf, rho_silicate)
-    isnan(mix.w_metal_iron) &&
-        return _rock_of_mix(DEFAULT_ROCK_METAL..., mix.w_silicate_FeO, rho_silicate)
-    return _rock_of_mix(
-        mix.w_metal_iron, mix.w_metal_sulfide, mix.w_silicate_FeO, rho_silicate
-    )
+    iron, sulfide = mix.w_metal_iron, mix.w_metal_sulfide
+    isnan(iron) && ((iron, sulfide) = DEFAULT_ROCK_METAL)
+    return _rock_of_mix(iron, sulfide, mix.w_silicate_FeO, rho_silicate)
 end
 
 """

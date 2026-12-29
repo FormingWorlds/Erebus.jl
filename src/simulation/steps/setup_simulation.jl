@@ -915,14 +915,11 @@ function dry_hydrostatic_profile(cfg::SimulationConfig; nr::Int=4001)
         ),
     )
     pc = cfg.porosity
-    metal_on = has_metal(cfg)
     rho_sil = cfg.materials.rhosolidm[2]
     xfe = start_rock(cfg, 2).share
-    if metal_on
-        (0.0 <= xfe <= 1.0) ||
-            throw(DomainError(xfe, "Xfe_bulk must be finite and in [0, 1], got $xfe"))
-    end
-    rho_s = if metal_on && xfe > 0.0
+    (0.0 <= xfe <= 1.0) ||
+        throw(DomainError(xfe, "Xfe_bulk must be finite and in [0, 1], got $xfe"))
+    rho_s = if xfe > 0.0
         metal_blended_density(rho_sil, solid_metal_density(cfg), xfe)
     else
         rho_sil

@@ -21,9 +21,7 @@ const K_METAL_REF = 1.0e-10
 
 "Copy of a section of the configuration with other values of the named `fields`."
 function with_fields(cfg::T; fields...) where {T}
-    names = fieldnames(T)
-    old = NamedTuple{names}(getfield.(Ref(cfg), names))
-    return T(; merge(old, NamedTuple(fields))...)
+    return T(; (n => getfield(cfg, n) for n in fieldnames(T))..., fields...)
 end
 
 """

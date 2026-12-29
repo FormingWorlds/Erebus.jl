@@ -75,7 +75,6 @@ end
 
 """Liquidus of the metal, and melt and heat of fusion of the 4 rocks against the temperature."""
 function melting(dir)
-    state(T, w) = metal_state(T, w)
     sulfur = range(0.0, S_FES; length=74)
     liquidus = map(sulfur) do w
         # The reference has no liquidus function: the last K without a fully molten metal
@@ -93,7 +92,7 @@ function melting(dir)
         for T in 1200.0:2.0:1800.0
             # The wrong rule melts the whole metal between 1213 and 1263 K
             old = w_metal * clamp((T - 1213.0) / 50.0, 0.0, 1.0)
-            push!(curves, (name(mix), T, w_metal * state(T, w_S).F, old))
+            push!(curves, (name(mix), T, w_metal * metal_state(T, w_S).F, old))
         end
         for T in 1210.0:30.0:1800.0
             push!(points, (name(mix), T, w_metal * iron_sulfide_melt(T, w_S).F))
@@ -112,7 +111,7 @@ function melting(dir)
         for T in 1200.0:dT:1799.5
             taken += (rhocp(T + dT / 2, L_METAL) - rhocp(T + dT / 2, 0.0)) * dT
             iszero(mod(T + dT, 30.0)) || continue
-            exact = metal_mass * L_METAL * state(T + dT, sulfur_of_metal(mix)).F
+            exact = metal_mass * L_METAL * metal_state(T + dT, sulfur_of_metal(mix)).F
             push!(heat, (name(mix), T + dT, exact, taken))
         end
     end
@@ -132,14 +131,12 @@ function flow(dir)
             iszero(metal) || push!(rows, (name(mix), metal, sulfide))
         end
         w_S = sulfur_of_metal(mix)
-        melt = sulfide_in_metal(state_of_melt(T, w_S))
+        melt = sulfide_in_metal(metal_state(T, w_S).w_S_melt)
         push!(lines, (name(mix), melt, sulfide_in_metal(w_S)))
     end
     write_rows(joinpath(dir, "flow_cells.csv"), "mix,metal,sulfide", rows)
     return write_rows(joinpath(dir, "flow_lines.csv"), "mix,melt,whole_metal", lines)
 end
-
-state_of_melt(T, w_S) = metal_state(T, w_S).w_S_melt
 
 const PARTS = (; rock, melting, flow)
 

@@ -946,11 +946,13 @@ function _check_kind_of_metal(
     has_metal(cfg_saved) || holds_metal || return nothing
     has_metal(cfg_current) || has_rock_mix(cfg_saved) || return nothing
     has_rock_mix(cfg_saved) == has_rock_mix(cfg_current) && return nothing
-    kind(cfg) =
+    kind(cfg, metal) =
         if has_rock_mix(cfg)
             "iron with FeS ([rock_mix])"
+        elseif metal
+            "a share by volume"
         else
-            has_metal(cfg) || cfg === cfg_saved ? "a share by volume" : "no metal"
+            "no metal"
         end
     advice = if !has_metal(cfg_current)
         "keep the metal process of the checkpoint to continue the run"
@@ -963,8 +965,8 @@ function _check_kind_of_metal(
     return throw(
         CheckpointError(
             "The metal of the rock cannot change its kind on restart, also not with " *
-            "--force-restart-config: checkpoint has $(kind(cfg_saved)), restart config has " *
-            "$(kind(cfg_current)); $advice",
+            "--force-restart-config: checkpoint has $(kind(cfg_saved, true)), " *
+            "restart config has $(kind(cfg_current, has_metal(cfg_current))); $advice",
         ),
     )
 end

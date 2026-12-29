@@ -304,11 +304,9 @@ Move melt [m^3] one face inward and the same volume of silicate outward.
 Sweep from the centre so every donor still has its initial liquid composition.
 The sensible heat transfer [J] uses donor temperatures [K] for both streams.
 Each shell dissipates the work [J] of its local buoyancy over half a shell width.
-Return the lowest liquid component volume fraction in this subcycle.
 """
 function _exchange!(a, grid, flux, thermal)
     out_fe = out_fes = out_heat = 0.0
-    minimum_share = Inf
     n = length(grid.V)
     @inbounds for i in 1:n
         in_fe = in_fes = in_heat = 0.0
@@ -332,7 +330,6 @@ function _exchange!(a, grid, flux, thermal)
         a.liquid_fe[i] += in_fe - out_fe
         a.liquid_fes[i] += in_fes - out_fes
         a.total[i] = a.solid[i] + a.liquid_fe[i] + a.liquid_fes[i]
-        minimum_share = min(minimum_share, min(a.liquid_fe[i], a.liquid_fes[i]) / v)
         if thermal && (in_heat != 0 || out_heat != 0)
             a.star[i] =
                 (_capacity(old / v) * a.star[i] + (in_heat - out_heat) / v) /
@@ -340,27 +337,26 @@ function _exchange!(a, grid, flux, thermal)
         end
         out_fe, out_fes, out_heat = in_fe, in_fes, in_heat
     end
-    return minimum_share
+    return nothing
 end
 
 """
 Integrate the inward rates for dt [s] under the reference CFL and packing limits.
-Update dry component volume fractions fe, fes and return subcycle count and
-minimum mobile fraction. A stalled Courant step raises an error.
+Update dry component volume fractions fe, fes and return the subcycle count.
+A stalled Courant step raises an error.
 """
 function _segregate!(fe, fes, a, grid, dt, thermal)
     rates = zeros(length(fe) - 1)
     flux = similar(rates)
     remaining = dt
     nsub = 0
-    minimum_share = min(minimum(fe), minimum(fes))
     while remaining > 1.0e-12 * dt
         speed = _requests!(rates, a, grid)
         iszero(speed) && break
         sub = min(remaining, CF.CFL_SETTLING_REF * grid.dr / speed)
         remaining - sub < remaining || error("Courant step too small")
         CF._limit_inward_flux_1d!(flux, rates, a.total, a.solid, grid.V, a.trap, sub)
-        minimum_share = min(minimum_share, _exchange!(a, grid, flux, thermal))
+        _exchange!(a, grid, flux, thermal)
         remaining -= sub
         nsub += 1
     end
@@ -368,7 +364,7 @@ function _segregate!(fe, fes, a, grid, dt, thermal)
         @. fe = (a.fixed_fe + a.liquid_fe) / grid.V
         @. fes = (a.fixed_fes + a.liquid_fes) / grid.V
     end
-    return nsub, minimum_share
+    return nsub
 end
 
 """
@@ -406,7 +402,7 @@ Use 40 steps and the 0.04 m drop diameter of solve_isothermal_segregation_1d.
 
 # Returns
 Shell radii and equivalent core radius [m], dry volume fractions, core metal
-mass [kg], sulfur mass fraction, maximum relative volume errors and subcycles.
+mass [kg], sulfur mass fraction and maximum relative volume errors.
 
 # Throws
 DomainError for invalid composition, geometry, time, permeability or temperature.
@@ -420,14 +416,10 @@ function solve_metal_mix_isothermal(;
     T, phi = fill(Float64(T_iso), Nr), zeros(Nr)
     dt = t_yr * PSV.YEARLENGTH_S / 40
     fe_error = fes_error = 0.0
-    minimum_share = min(fe0, fes0)
-    max_subcycles = 0
     for _ in 1:40
         phase = _phase.(T, fe, fes)
         a = _transport(grid, fe, fes, phase, T, phi, 0.04)
-        nsub, low = _segregate!(fe, fes, a, grid, dt, false)
-        minimum_share = min(minimum_share, low)
-        max_subcycles = max(max_subcycles, nsub)
+        _segregate!(fe, fes, a, grid, dt, false)
         fe_error = max(fe_error, _drift(fe, fe0, grid.V))
         fes_error = max(fes_error, _drift(fes, fes0, grid.V))
     end
@@ -442,8 +434,6 @@ function solve_metal_mix_isothermal(;
         core_sulfur,
         iron_rel_error=fe_error,
         sulfide_rel_error=fes_error,
-        minimum_share,
-        max_subcycles,
     )
 end
 
@@ -486,13 +476,13 @@ end
 
 """
 Return face conductances [W/K] for shell conductivity k [W/(m K)] on grid.
-Use the selected face mean, zero central flux and half a cell at the surface.
+Use the harmonic face mean, zero central flux and half a cell at the surface.
 """
-function _conductance(grid, k, face_mode)
+function _conductance(grid, k)
     cond = zeros(length(k) + 1)
     for i in 2:length(k)
         left, right = k[i - 1], k[i]
-        mean_k = face_mode === :harmonic ? 2 / (1 / left + 1 / right) : (left + right) / 2
+        mean_k = 2 / (1 / left + 1 / right)
         cond[i] = grid.area[i - 1] * mean_k / grid.dr
     end
     cond[end] = grid.area[end] * k[end] / (0.5 * grid.dr)
@@ -537,7 +527,7 @@ Return temperatures [K], net heat [J], integrated enthalpy change [J] and
 the relative linear heat balance residual. As in solve_core_formation_sphere,
 the enthalpy diagnostic uses fixed composition and porosity within a heat step.
 """
-function _thermal_step(grid, state, a, dt, q_sil, soft, face_mode)
+function _thermal_step(grid, state, a, dt, q_sil, soft)
     (; T, phi, fe, fes, phase) = state
     V = grid.V
     k, capacity, power = similar(T), similar(T), similar(T)
@@ -555,7 +545,7 @@ function _thermal_step(grid, state, a, dt, q_sil, soft, face_mode)
         exchange = _capacity(x) * (a.star[i] - T[i]) / dt
         power[i] = solid * (al + exchange) * V[i] + a.heat[i] / dt
     end
-    cond = _conductance(grid, k, face_mode)
+    cond = _conductance(grid, k)
     next = _solve_heat(T, capacity, power, cond, dt)
     source = dt * (sum(power) - cond[end] * (next[end] - PSV.T_SPACE))
     stored, enthalpy = 0.0, 0.0
@@ -576,27 +566,25 @@ end
 
 """
     solve_metal_mix_sphere(; iron, sulfide, R_p, phi_init, t_form_yr, t_end_yr,
-                            dt_yr, Nr, k_metal_ref, phi_crit_perc=0.05,
-                            face_mode=:harmonic)
+                            dt_yr, Nr, k_metal_ref, phi_crit_perc=0.05)
 
 # Arguments
 Initial free Fe and FeS [wt% dry rock], radius [m], pore fraction, formation age
 [yr], duration after formation [yr], time step [yr], shell count, permeability
-[m^2], percolation threshold by volume and face conductivity mean.
+[m^2] and percolation threshold by volume.
 The heat source follows radiogenic_heating_1d with the initial metal mass
 fraction capped at the CI iron abundance. Only silicate contains 26Al.
 There is no 60Fe source.
 
 # Returns
 Shell radii [m], final and maximum T [K], dry volume fractions, porosity,
-time series of core radius [m], metal mass [kg], sulfur mass fraction and
-centre temperature [K]. Volume errors are maxima over steps. The enthalpy
+time series of core radius [m], metal mass [kg] and sulfur mass fraction.
+Volume errors are maxima over steps. The enthalpy
 residual compares cumulative fixed-composition enthalpy change with net heat.
 Core mass uses the same shell volumes as the component conservation laws.
 
 # Throws
 DomainError for invalid physical inputs or a nonintegral step count.
-ArgumentError for an unknown face mean.
 """
 function solve_metal_mix_sphere(;
     iron,
@@ -609,7 +597,6 @@ function solve_metal_mix_sphere(;
     Nr,
     k_metal_ref,
     phi_crit_perc=0.05,
-    face_mode=:harmonic,
 )
     grid = _grid(R_p, Nr, k_metal_ref, phi_crit_perc, t_end_yr)
     isfinite(t_form_yr) && t_form_yr >= 0 || throw(DomainError(t_form_yr))
@@ -617,8 +604,7 @@ function solve_metal_mix_sphere(;
     n = round(Int, t_end_yr / dt_yr)
     n >= 1 && isapprox(n * dt_yr, t_end_yr; rtol=1.0e-12) ||
         throw(DomainError(dt_yr, "Require a whole number of steps"))
-    face_mode in (:harmonic, :arithmetic) || throw(ArgumentError("Invalid face mean"))
-    soft = CF.reference_soft_turb_cf(; face_mode)
+    soft = CF.reference_soft_turb_cf()
     fe0, fes0 = _initial(iron, sulfide)
     fe, fes = fill(fe0, Nr), fill(fes0, Nr)
     phi = _porosity(grid, fe0, fes0, phi_init)
@@ -628,28 +614,22 @@ function solve_metal_mix_sphere(;
     dt = dt_yr * PSV.YEARLENGTH_S
     w_metal = (iron + sulfide) / 100
     silicate_factor = 1 / (1 - min(w_metal, PSV.X_FE))
-    rcore_hist, core_mass_hist, core_sulfur, tc_hist = ntuple(_ -> zeros(n), 4)
+    rcore_hist, core_mass_hist, core_sulfur = ntuple(_ -> zeros(n), 3)
     fe_error = fes_error = energy_residual = heat = enthalpy = 0.0
-    minimum_share, max_subcycles = min(fe0, fes0), 0
     for step in 1:n
         phase = _phase.(T, fe, fes)
         state = (; T, phi, fe=copy(fe), fes=copy(fes), phase)
         a = _transport(grid, fe, fes, phase, T, phi, CF.D_DROP_FIXED_REF)
-        nsub, low = _segregate!(fe, fes, a, grid, dt, true)
-        max_subcycles = max(max_subcycles, nsub)
-        minimum_share = min(minimum_share, low)
+        _segregate!(fe, fes, a, grid, dt, true)
         age = t_form_yr * PSV.YEARLENGTH_S + (step - 1) * dt
         q_sil = silicate_factor * PSV.q_al_step(age, dt, PSV.RATIO_AL_L16)
-        T, source, delta, residual = _thermal_step(
-            grid, state, a, dt, q_sil, soft, face_mode
-        )
+        T, source, delta, residual = _thermal_step(grid, state, a, dt, q_sil, soft)
         heat += source
         enthalpy += delta
         energy_residual = max(energy_residual, residual)
         _sinter!(phi, cold, loss, a.pressure, T, dt)
         T_max .= max.(T_max, T)
         rcore_hist[step], core_mass_hist[step], core_sulfur[step] = _core(fe, fes, grid.V)
-        tc_hist[step] = T[1]
         fe_error = max(fe_error, _drift(fe, fe0, grid.V))
         fes_error = max(fes_error, _drift(fes, fes0, grid.V))
     end
@@ -665,15 +645,11 @@ function solve_metal_mix_sphere(;
         rcore_hist,
         core_mass_hist,
         core_sulfur,
-        tc_hist,
         iron_rel_error=fe_error,
         sulfide_rel_error=fes_error,
         energy_residual,
         enthalpy_residual=abs(enthalpy - heat) / max(abs(heat), eps()),
-        minimum_share,
-        max_subcycles,
         dt_yr,
-        silicate_factor,
     )
 end
 
