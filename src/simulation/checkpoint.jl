@@ -50,6 +50,8 @@ function _telemetry_header()
             "water_budget_error",
             "M_H2O_cutoff",
             "M_H2O_to_air",
+            "water_budget_remainder",
+            "water_counted_per_vented",
         ],
         ",",
     )
@@ -139,6 +141,7 @@ function stream_telemetry_row!(
     M_vent_pore::Real=0.0,
     water_budget::NamedTuple=zero_water_budget(),
 )
+    parts = water_budget_parts(water_budget)
     println(
         io,
         string(
@@ -185,6 +188,10 @@ function stream_telemetry_row!(
             water_budget.cutoff,
             ",",
             water_budget.to_air,
+            ",",
+            parts.remainder,
+            ",",
+            parts.counted,
         ),
     )
     flush(io)

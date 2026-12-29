@@ -31,6 +31,9 @@ const WB_MELT_GAS = (;
     magma_transport=MagmaTransportConfig(; active=true, exsolution_active=true),
 )
 
+# The two numbers of the water budget at the end of a run
+wb_parts(rows) = Erebus.water_budget_parts(rows[end].budget)
+
 # The configuration or section `cfg` with other fields
 function wb_with(cfg::T; fields...) where {T}
     names = fieldnames(T)
@@ -141,6 +144,8 @@ end
         @test abs(r.dX) > dX_min
         @test r.err < 1.0e-10
         @test iszero(r.vented)
+        @test abs(wb_parts(r.rows).remainder) < 1.0e-12
+        @test WBV.check_water_budget(r.rows[end].budget, r.rows[end].step)
     end
 
     @testset "Closed cells with the smallest porosity $phimin" for phimin in (0.015, 0.05)
@@ -149,6 +154,7 @@ end
         r = wb_summary(cfg)
         @test 0.02 < r.dX < 1.0
         @test r.err < 1.0e-10
+        @test abs(wb_parts(r.rows).remainder) < 1.0e-12
         @test r.rows[end].phi_min >= phimin * (1.0 - 1.0e-12)
     end
 
@@ -167,6 +173,11 @@ end
         @test dX[1] < r.dX < dX[2]
         @test r.vented >= vented_min
         @test r.err < 1.0e-10
+        @test abs(wb_parts(r.rows).remainder) < 1.0e-12
+        # Without a sure amount of vented water the share of the counted changes has no scale
+        if vented_min > 0.0
+            @test WBV.check_water_budget(r.rows[end].budget, r.rows[end].step)
+        end
         # The inner body, out of reach of the vent cells, exchanges water only where the cells connect
         closed = wb_summary(; kwargs...)
         @test closed.err < 1.0e-10
@@ -182,6 +193,10 @@ end
         @test r.rows[end].X_mean < 0.1 * r.rows[1].X_mean
         @test 0.05 < r.vented < 1.0
         @test r.err < 5.0e-3
+        # The markers hold the water of the budget; an empty budget would pass the 2 checks below
+        @test isapprox(r.rows[end].budget.now, r.rows[end].water; rtol=1.0e-9)
+        @test abs(wb_parts(r.rows).remainder) < 1.0e-12
+        @test WBV.check_water_budget(r.rows[end].budget, r.rows[end].step)
     end
 end
 
@@ -634,6 +649,9 @@ end
             wb = state.accumulators.water_budget
             @test isapprox(wb.start, rows[1].water; rtol=1.0e-12)
             @test isapprox(wb.now, rows[end].water; rtol=1.0e-12)
+            parts = Erebus.water_budget_parts(wb)
+            @test isapprox(value("water_budget_remainder"), parts.remainder; atol=1.0e-15)
+            @test isapprox(value("water_counted_per_vented"), parts.counted; rtol=1.0e-12)
         end
     end
 
@@ -679,6 +697,10 @@ end
             core.phim .= core.phinewm .= phi .* (1.0 + 7.2e-11)
             Erebus.vent_and_degas!(s.state, s.coords, cfg)
             @test abs(Erebus.water_budget_error(acc.water_budget)) < 1.0e-10
+            # The check of the whole run finds the change that the check of the step lets pass
+            remainder = Erebus.water_budget_parts(acc.water_budget).remainder
+            @test isapprox(remainder, 1.25 * 7.2e-11; rtol=1.0e-3)
+            @test !WBV.check_water_budget(acc.water_budget, 3)
         end
     end
 
@@ -806,6 +828,8 @@ end
         @test isapprox(wb.supplied, gas; rtol=1.0e-9)
         @test isapprox(wb.now, start + gas; rtol=1.0e-12)
         @test iszero(wb.cutoff)
+        @test WBV.check_water_budget(wb, 2)
+        @test !WBV.check_water_budget((; wb..., supplied=0.0), 2)
     end
 
     @testset "gas from hot rock is a supply, reaction $reaction" for reaction in
@@ -1055,6 +1079,124 @@ end
     )
 end
 
+@testset "The counted parts of the water budget stand apart from its remainder" begin
+    # Synthetic water budget for a body of 50 km radius [kg]
+    first_water, vented, added = 1.0455930633819846e17, 1.628107893537254e15, 2.354e9
+    function budget(; loss=0.0, start=first_water, vented=vented, cutoff=added, to_air=0.0)
+        now = start - vented - to_air + cutoff - loss
+        return (; Erebus.zero_water_budget()..., start, now, vented, cutoff, to_air)
+    end
+    parts(; kwargs...) = Erebus.water_budget_parts(budget(; kwargs...))
+    passes(; steps=1000, kwargs...) = WBV.check_water_budget(budget(; kwargs...), steps)
+
+    @testset "a loss shows in the remainder, a counted change in the other number" begin
+        @test passes()
+        @test isapprox(parts().counted, added / vented; rtol=1.0e-12)
+        lost = parts(; loss=1.0e-10 * first_water)
+        @test isapprox(lost.remainder, -1.0e-10; rtol=1.0e-4)
+        @test isapprox(lost.counted, added / vented; rtol=1.0e-12)
+        @test !passes(; loss=1.0e-10 * first_water)
+        @test !passes(; loss=-2.0e-12 * first_water)
+        for change in ((; cutoff=700.0 * added), (; to_air=2.0e-5 * first_water))
+            @test abs(parts(; change...).remainder) < 1.0e-14
+            @test 1.0e-3 < parts(; change...).counted < 1.0e-2
+            @test !passes(; change...)
+        end
+    end
+
+    @testset "added water $a and flow to air $b do not cancel" for a in (1.0, -1.0),
+        b in (1.0, -1.0)
+
+        change = (; cutoff=6.0e-4 * a * vented, to_air=6.0e-4 * b * vented)
+        @test abs(Erebus.water_budget_error(budget(; change...))) < 2.0e-5
+        @test isapprox(parts(; change...).counted, 1.2e-3; rtol=1.0e-9)
+        @test abs(parts(; change...).remainder) < 1.0e-14
+        @test !passes(; change...)
+    end
+
+    @testset "without vented water the first water and the supply count" begin
+        dry(share) = (; vented=0.0, cutoff=share * first_water)
+        @test isapprox(parts(; dry(4.0e-4)...).counted, 4.0e-4; rtol=1.0e-9)
+        @test passes(; dry(4.0e-4)...)
+        @test !passes(; dry(2.0e-3)...)
+        # The body started without water and took up all of it
+        supplied = (; budget(; dry(4.0e-4)...)..., start=0.0, supplied=first_water)
+        p = Erebus.water_budget_parts(supplied)
+        @test isapprox([p.remainder, p.counted], [0.0, 4.0e-4]; atol=1.0e-12)
+        @test WBV.check_water_budget(supplied, 1000)
+        # 1 kg added to 400 kg at the start and 600 kg of supply
+        both = (; start=400.0, supplied=600.0, now=1001.0, cutoff=1.0)
+        p = Erebus.water_budget_parts((; Erebus.zero_water_budget()..., both...))
+        @test isapprox([p.remainder, p.counted], [0.0, 1.0e-3]; atol=1.0e-15)
+    end
+
+    @testset "water in a body that never got any fails" begin
+        none = (; Erebus.zero_water_budget()..., start=0.0, now=0.0)
+        @test all(iszero, values(Erebus.water_budget_parts(none)))
+        @test WBV.check_water_budget(none, 1)
+        @test !WBV.check_water_budget((; none..., now=1.0), 1)
+        @test !WBV.check_water_budget((; none..., now=1.0, cutoff=1.0), 1)
+        # Before the first step there is no water to compare with
+        @test all(iszero, values(Erebus.water_budget_parts(Erebus.zero_water_budget())))
+    end
+
+    @testset "Only the untouched initial budget can lack both inventories" begin
+        initial = Erebus.zero_water_budget()
+        @test WBV.check_water_budget(initial, 1)
+        for field in (:supplied, :vented, :to_air, :cutoff, :new, :melt_gas)
+            partial = merge(initial, NamedTuple{(field,)}((500.0,)))
+            @test !all(iszero, values(Erebus.water_budget_parts(partial)))
+            @test !WBV.check_water_budget(partial, 1)
+        end
+        for field in keys(initial), value in (NaN, Inf, -Inf)
+            change = NamedTuple{(field,)}((value,))
+            @test !WBV.check_water_budget(merge(budget(), change), 1)
+            damaged = merge(initial, change)
+            if !isequal(damaged, initial)
+                @test !WBV.check_water_budget(damaged, 1)
+            end
+        end
+    end
+
+    @testset "a broken budget fails: $name" for (name, change) in (
+        ("no water now", (; now=NaN)),
+        ("no start", (; start=NaN)),
+        ("no vented water", (; vented=NaN)),
+        ("endless flow to air", (; to_air=Inf)),
+        (
+            "negative vented water",
+            (; now=first_water + vented, vented=(-vented), cutoff=0.0),
+        ),
+        ("negative inventory", (; start=1.0, now=-1.0, vented=2.0, cutoff=0.0)),
+        ("negative start", (; start=-1.0, now=1.0, vented=0.0, cutoff=2.0)),
+        ("negative supply", (; supplied=-1.0e16, now=budget().now - 1.0e16)),
+    )
+        @test WBV.check_water_budget(budget(), 1000)
+        @test !WBV.check_water_budget((; budget()..., change...), 1000)
+    end
+
+    @testset "a run may come close to a limit but not pass it" begin
+        @test passes(; loss=0.99e-12 * first_water)
+        @test !passes(; loss=1.01e-12 * first_water)
+        @test passes(; loss=0.99e-10 * first_water, steps=1_000_000)
+        @test !passes(; loss=1.01e-10 * first_water, steps=1_000_000)
+        @test passes(; cutoff=0.99e-3 * vented)
+        @test !passes(; cutoff=1.01e-3 * vented)
+    end
+
+    @testset "the limit of the remainder grows with the number of steps" begin
+        loss = 1.0e-10 * first_water
+        @test !passes(; loss, steps=1000)
+        @test !passes(; loss, steps=100_000)
+        @test !passes(; loss=1.5e-12 * first_water, steps=10_000)
+        @test passes(; loss=1.5e-12 * first_water, steps=20_000)
+        # Impose a loss proportional to the number of steps.
+        @test passes(; loss=6.65e-17 * 1.0e6 * first_water, steps=1_000_000)
+        @test !passes(; loss=6.65e-17 * 1.0e6 * first_water, steps=100_000)
+        @test_throws ArgumentError passes(; steps=0)
+    end
+end
+
 @testset "A step without a pressure solve keeps the solved vent rate" begin
     s = wb_state(; WB_VENT..., k_rock=1.0e-13)
     state, coords, ws, cfg = s.state, s.coords, s.ws, s.cfg
@@ -1108,6 +1250,30 @@ end
     end
 end
 
+@testset "The last saved step can have more digits" begin
+    # 1 rock marker and 1 air marker with the fields that the reader needs
+    output(step) = Dict{String,Any}(
+        "timestep" => step,
+        "timesum" => 1.0e10 * step,
+        "tm" => [1, 3],
+        "XWsolidm" => [0.3, 0.0],
+        "phim" => [0.15, 0.0],
+        "tkm" => [300.0, 170.0],
+        "w3d_m" => [1.0e3, 1.0e4],
+        "dxm" => 10.0,
+        "dym" => 10.0,
+        "M_vent_total" => 0.0,
+    )
+    mktempdir() do dir
+        for step in (100000, 99999)
+            JLD2.save(joinpath(dir, "output_$step.jld2"), output(step))
+        end
+        rows = WBV.water_budget_of_outputs(dir)
+        @test first(rows).step == 99999
+        @test last(rows).step == 100000
+    end
+end
+
 @testset "Restart from a file without rock amounts" begin
     file = joinpath(@__DIR__, "data", "restart_without_rock_amounts.jld2")
     cfg = WBV.small_body_config(;
@@ -1121,6 +1287,13 @@ end
         ["thermodynamics.surface_temperature"]
     @test_throws Erebus.CheckpointError with_logger(NullLogger()) do
         return Erebus.load_simulation_state(file; current_cfg=cfg)
+    end
+    mktempdir() do dir
+        # The outputs of such a run can still be read; they hold no water budget
+        cp(file, joinpath(dir, "output_00003.jld2"))
+        old = only(WBV.water_budget_of_outputs(dir))
+        @test old.step == 3 && old.budget === nothing
+        @test isfinite(old.water) && 0.2 < old.X_mean < 1.0
     end
     mktempdir() do dir
         with_logger(NullLogger()) do
@@ -1145,6 +1318,7 @@ end
         wb = JLD2.load(joinpath(dir, "output_00005.jld2"), "accumulators").water_budget
         @test isapprox(rows[end].water, wb.now; rtol=1.0e-12)
         @test isapprox(wb.now + wb.vented, wb.start; rtol=1.0e-10)
+        @test abs(Erebus.water_budget_parts(wb).remainder) < 1.0e-12
         @test 1.0e-3 < rows[end].X_mean - rows[1].X_mean < 1.0
     end
 end
@@ -1190,6 +1364,7 @@ end
             JLD2.load(joinpath(dir, "rest", "output_00005.jld2"), "accumulators").water_budget
         @test isapprox(wb.start, full[1].water; rtol=1.0e-12)
         @test isapprox(wb.vented, full[end].vented; rtol=1.0e-9)
+        @test WBV.check_water_budget(wb, rest[end].step)
         @test isapprox(wb.now + wb.vented, wb.start; rtol=1.0e-10)
     end
 end

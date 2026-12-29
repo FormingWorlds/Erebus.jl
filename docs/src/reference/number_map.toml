@@ -3237,6 +3237,21 @@ test_name = "test_water_budget.jl"
 
 [[entry]]
 page = "validation/ice_hydration.md"
+number = "1.0e-12"
+test_name = "test_water_budget.jl"
+
+[[entry]]
+page = "validation/ice_hydration.md"
+number = "1.0e-3"
+test_name = "test_water_budget.jl"
+
+[[entry]]
+page = "validation/ice_hydration.md"
+number = "1.0e-9"
+test_name = "test_water_budget.jl"
+
+[[entry]]
+page = "validation/ice_hydration.md"
 number = "0.15"
 test_name = "test_ice_melting_heat.jl"
 
@@ -3404,3 +3419,13 @@ test_name = "test_volatile_solubility_hcns.jl"
 page = "explanations/degassing_and_venting.md"
 number = "251"
 test_name = "test_volatile_solubility_hcns.jl"
+
+[[entry]]
+page = "howto/outputs.md"
+number = "1.0e-12"
+test_name = "test_water_budget.jl"
+
+[[entry]]
+page = "howto/outputs.md"
+number = "1.0e-3"
+test_name = "test_water_budget.jl"
