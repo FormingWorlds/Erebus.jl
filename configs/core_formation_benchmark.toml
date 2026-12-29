@@ -51,6 +51,7 @@ phimin = 1.0e-4          # minimum porosity floor [-]
 phimax = 0.9999          # maximum porosity ceiling [-]
 
 [thermodynamics]
+surface_temperature = "insulated"  # closed box: no heat loss
 hr_al = true             # 26Al decay heating active in solid phase
 hr_fe = true             # 60Fe decay heating active in solid phase
 

@@ -15,7 +15,7 @@ function parse_commandline(; args::Vector{String}=ARGS)
     s = ArgParseSettings()
     @add_arg_table! s begin
         "config_or_output"
-        help = "path to TOML configuration file (.toml) or output directory"
+        help = "path to a TOML file such as configs/default.toml; a run without a file stops"
         default = "output"
         "--output_path", "-o"
         help = "output path for simulation data (overrides config output_dir if provided)"
@@ -57,17 +57,22 @@ function rebuild_cli_restart_config(cfg::SimulationConfig, restart_path::Abstrac
 end
 
 """
-Runs the simulation with the given parameters.
+Run a simulation from a TOML file such as `configs/default.toml`.
 
 $(SIGNATURES)
 
-# Details
-
-    - nothing
+# Arguments
+- `config_or_output`: Path to the file. With no argument, read the command line, where
+  `--output_path` changes the output directory. With only an output directory or an empty
+  command line, all heat sinks are off and the run stops.
+- `force_restart_config`: Allow the file to override the checkpoint settings. The command
+  line uses `--force-restart-config` instead.
 
 # Returns
+- The simulation state at completion.
 
-    - state: simulation state at completion
+# Throws
+- `ArgumentError` if the file is absent or the surface condition is invalid.
 """
 function run_simulation(
     config_or_output::AbstractString=""; force_restart_config::Bool=false
@@ -100,6 +105,7 @@ function run_simulation(
         cfg = rebuild_cli_restart_config(cfg, cli_restart)
     end
 
+    _check_run_allowed(cfg)
     actual_output = isempty(cli_output) ? cfg.output.output_dir : cli_output
     actual_output = endswith(actual_output, "/") ? actual_output : actual_output * "/"
     mkpath(actual_output)
@@ -136,7 +142,9 @@ end
 """
     run_simulation(cfg::SimulationConfig; restart_from::AbstractString = "", output_path::AbstractString = "", force_restart_config::Bool = false)
 
-Execute a simulation using a pre-loaded `SimulationConfig` object.
+Run a simulation with the configuration `cfg`.
+Load a file such as `configs/default.toml` or change the surface settings of
+`default_config()` before you start the run.
 """
 function run_simulation(
     cfg::SimulationConfig;

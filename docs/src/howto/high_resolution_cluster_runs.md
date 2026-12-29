@@ -69,7 +69,13 @@ p2m_mode = "tiled"
 tile_size = 4
 stokes_skip_active = true
 stokes_skip_max_interval = 10
+
+[disk]
+enabled = true
+t_ambient = 170.0
 ```
+
+The `[disk]` block gives the body its heat loss; without a heat loss the run stops before its first step ([Heat loss and the insulated box](../explanations/boundary_conditions_and_limits.md#Heat-loss-and-the-insulated-box)).
 
 Key `[solver]` settings:
 

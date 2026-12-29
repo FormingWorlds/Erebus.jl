@@ -309,6 +309,7 @@ using Erebus
                     "geometry.rcrust" => 20_000.0,
                     "volatiles.active" => true,
                     "atmosphere.active" => true,
+                    "thermodynamics.surface_temperature" => "sticky_air",
                     "metal_partition.active" => true,
                     "time.n_steps" => 4,
                     "output.output_dir" => straight_dir,
