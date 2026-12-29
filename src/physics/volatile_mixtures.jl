@@ -494,6 +494,10 @@ end
     )
 
 Speciate devolatilized carbon into CO, CO2, and CH4 based on local redox conditions and rock buffer capacity.
+
+# Throws
+- `ArgumentError` or `DimensionMismatch` for missing or inconsistent metal and 26Al arrays.
+- `DomainError` for invalid abundances or dry volumes during exchange.
 """
 function speciate_pyrolysis_carbon_redox!(
     redox_props,
@@ -512,7 +516,8 @@ function speciate_pyrolysis_carbon_redox!(
     rho_metal_val::Real=7000.0,
     phi_pack::Real=0.65,
 )
-    _check_al26_arrays(Xfe_bulk, al26_ratio_m)
+    nFe0_m = hasproperty(redox_props, :nFe0_m) ? redox_props.nFe0_m : nothing
+    _check_al26_arrays(Xfe_bulk, al26_ratio_m, nFe0_m === nothing ? Xfe_bulk : nFe0_m)
     nC_gr_m = hasproperty(redox_props, :nC_graphite_m) ? redox_props.nC_graphite_m : nothing
     nCO_m = hasproperty(redox_props, :nCO_m) ? redox_props.nCO_m : nothing
     nCO2_m = hasproperty(redox_props, :nCO2_m) ? redox_props.nCO2_m : nothing
@@ -537,7 +542,6 @@ function speciate_pyrolysis_carbon_redox!(
         )
     end
 
-    nFe0_m = hasproperty(redox_props, :nFe0_m) ? redox_props.nFe0_m : nothing
     nFe2_m = hasproperty(redox_props, :nFe2_m) ? redox_props.nFe2_m : nothing
     nFe3_m = hasproperty(redox_props, :nFe3_m) ? redox_props.nFe3_m : nothing
 
@@ -839,6 +843,10 @@ $(SIGNATURES)
 # Notes
 - Local heat sink `DHP` captures macromolecular organic decomposition endothermicity;
   secondary high-temperature gas-phase redox recombination enthalpies are neglected.
+
+# Throws
+- `ArgumentError` or `DimensionMismatch` for missing or inconsistent metal and 26Al arrays.
+- `DomainError` for invalid abundances or dry volumes during exchange.
 """
 function update_marker_pyrolysis!(
     tkm::AbstractVector{Float64},
@@ -921,10 +929,6 @@ function update_marker_pyrolysis!(
         phi_fe_old = Xfe_bulk !== nothing ? clamp(Float64(Xfe_bulk[m]), 0.0, 1.0) : 0.0
         res = step_refractory_pyrolysis_kinetic(T, dt_val, c_c, c_n, c_h, cfg)
 
-        X_refr_C_m[m] = res.C_refr_remaining
-        X_refr_N_m[m] = res.N_refr_remaining
-        X_refr_H_m[m] = res.H_refr_remaining
-
         d_c_gas = res.C_devolatilized_gas
         d_n_gas = res.N_devolatilized_gas
         d_h_gas = res.H_dehydrated_gas
@@ -981,6 +985,10 @@ function update_marker_pyrolysis!(
             m_h2o = 0.0
             m_n2 = d_n_gas
         end
+
+        X_refr_C_m[m] = res.C_refr_remaining
+        X_refr_N_m[m] = res.N_refr_remaining
+        X_refr_H_m[m] = res.H_refr_remaining
 
         _deposit_pyrolysis_volatiles_on_marker!(
             m,

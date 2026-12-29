@@ -323,6 +323,62 @@ end
         end
     end
 
+    @testset "Marker operations reject incomplete abundance arrays" begin
+        s = body()
+        a = s.a
+        n = length(a)
+        dims = (s.co.Nym, s.co.Nxm)
+        position = (a.xm, a.ym, a.tm, a.tkm)
+        stress = (a.sxxm, a.sxym, a.etavpm)
+        water = (a.phinewm, a.pfm0, a.XWsolidm, a.XWsolidm0)
+        properties = (
+            a.rhototalm,
+            a.rhocptotalm,
+            a.etatotalm,
+            a.hrtotalm,
+            a.ktotalm,
+            a.inv_gggtotalm,
+            a.fricttotalm,
+            a.cohestotalm,
+            a.tenstotalm,
+            a.rhofluidcur,
+            a.alphasolidcur,
+            a.alphafluidcur,
+            a.tkm_rhocptotalm,
+            a.etafluidcur_inv_kphim,
+        )
+        for (r, error_type) in ((nothing, ArgumentError), ([1.0], DimensionMismatch))
+            @test_throws error_type Erebus.replenish_markers!(
+                position...,
+                a.phim,
+                stress...,
+                water...,
+                properties...,
+                zeros(dims),
+                zeros(Int, dims);
+                coords=s.co,
+                Xfe_bulk=a.Xfe_bulk,
+                al26_ratio_m=r,
+            )
+            @test_throws error_type Erebus.telescope_marker_arrays!(
+                position...,
+                stress...,
+                a.phim,
+                water...,
+                a.Fm,
+                properties...;
+                old_coords=s.co,
+                new_coords=Erebus.compute_telescoped_coordinates(s.co),
+                Xfe_bulk=a.Xfe_bulk,
+                al26_ratio_m=r,
+            )
+            @test length(a) == n
+        end
+        push!(a.Xfe_bulk, 0.0)
+        push!(a.al26_ratio_m, 1.0)
+        @test_throws DimensionMismatch Erebus.radiogenic_heating!(s.st, s.co, s.cfg)
+    end
+
     @testset "A daughter marker shares the abundance of its parent" begin
         s = body()
         a = copy(s.a)

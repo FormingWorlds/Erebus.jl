@@ -1056,7 +1056,10 @@ function restore_checkpoint_markers(data, core::CoreGroup, effective_cfg::Simula
             v = get(data, sk, nothing)
             if k === :al26_ratio_m
                 if !haskey(data, sk)
-                    if effective_cfg.accretion.active || effective_cfg.redox.active
+                    if effective_cfg.accretion.active ||
+                        effective_cfg.redox.active ||
+                        haskey(data, "t_accreted") ||
+                        haskey(data, "nFe0_m")
                         @warn "Checkpoint lacks 26Al abundances. Uniform values omit prior reactions and accretion."
                     end
                     v = ones(marknum)

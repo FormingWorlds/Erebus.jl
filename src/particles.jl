@@ -328,6 +328,10 @@ $(SIGNATURES)
 
 # Returns
 - `nothing`
+
+# Throws
+- `ArgumentError` or `DimensionMismatch` for missing or inconsistent metal and 26Al arrays.
+- `DomainError` for invalid abundances or dry volumes during exchange.
 """
 function update_marker_redox!(
     redox_props,
@@ -379,7 +383,9 @@ function update_marker_redox!(
             (n_c_gr > 1.0e-12 || n_co > 1.0e-12 || n_co2 > 1.0e-12 || n_ch4 > 1.0e-12)
 
         xfe = if Xfe_bulk !== nothing
-            max(0.0, Float64(Xfe_bulk[m]))
+            0 <= Xfe_bulk[m] <= 1 ||
+                throw(DomainError(Xfe_bulk[m], "Metal fraction must be in [0, 1]"))
+            Float64(Xfe_bulk[m])
         elseif Xfem !== nothing
             max(0.0, Float64(Xfem[m]))
         else
@@ -421,7 +427,7 @@ function update_marker_redox!(
         T_val = max(100.0, tkm[m])
         P_val = max(0.0, pfm[m])
 
-        # Temperature alone can give a positive melt fraction even in pure metal.
+        # Pure metal has no silicate to exchange iron, even above the silicate solidus.
         if Fm !== nothing && Fm[m] > 0.0 && xfe !== 1.0
             out = equilibrate_melt_redox_fe(
                 marker_redox_components(n_fe0, n_fe2, n_fe3),

@@ -68,7 +68,7 @@ function _populate_marker_radiogenic_heating!(
                 1.0
             end
             r = al26_ratio_m === nothing ? 1.0 : _check_al26_ratio(al26_ratio_m[m])
-            # Sum before density conversion at unit abundance. Subtraction loses dilute 26Al.
+            # At unit abundance the sum precedes density conversion to preserve rounding.
             heat = isone(r) ? hrsolidm[t_m] : r * hrsolid_al26[t_m] + hrsolid_fe60[t_m]
             hr_solid_rock = ((1.0 - phi_fe) * heat + phi_fe * hrmetalm[t_m]) * f_D
             hrtotalm[m] = if has_dry

@@ -638,12 +638,13 @@ Calculate the relative 26Al concentration in fresh crust.
 - Ratio of the new concentration to that of the initial body [-].
 
 # Throws
-- `DomainError` if the concentration is nonfinite or nonpositive.
+- `DomainError` if the metal fraction is outside [0, 1] or the concentration is invalid.
 """
 function _accreted_al26_ratio(x, cfg)
     cf = cfg === nothing ? CoreFormationConfig() : cfg.coreformation
     rho = cfg === nothing ? rhosolidm : cfg.materials.rhosolidm
     w_start = metal_volume_to_mass_fraction(cf.Xfe_bulk, cf.rho_metal, rho[1])
+    0 <= x <= 1 || throw(DomainError(x, "Accreted metal fraction must be in [0, 1]"))
     w_added = metal_volume_to_mass_fraction(x, cf.rho_metal, rho[2])
     # Each kg of CI rock supplies the same 26Al. Its concentration varies inversely
     # with the mass of silicate left after up to the CI iron content forms metal.
@@ -690,6 +691,10 @@ $(SIGNATURES)
 
 # Returns
 - `n_converted`: Number of sticky-air markers converted to rock
+
+# Throws
+- `ArgumentError` or `DimensionMismatch` for missing or inconsistent metal and 26Al arrays.
+- `DomainError` if the metal fraction of added rock is outside [0, 1].
 """
 function advance_accretion_boundary!(
     R_current::Real,
@@ -731,6 +736,7 @@ function advance_accretion_boundary!(
     yc = Float64(ycenter)
     _check_al26_arrays(Xfe_bulk, al26_ratio_m, tm)
     ratio = Xfe_bulk === nothing ? nothing : _accreted_al26_ratio(Xfe_accreted, cfg)
+    cf = cfg === nothing ? CoreFormationConfig() : cfg.coreformation
 
     n_converted = Threads.Atomic{Int}(0)
     marknum = length(tm)
@@ -758,7 +764,9 @@ function advance_accretion_boundary!(
                     @inbounds al26_ratio_m[m] = ratio
                 end
                 if Xfem !== nothing
-                    F_fe = compute_metal_melt_fraction(Float64(T_accreted))
+                    F_fe = compute_metal_melt_fraction(
+                        Float64(T_accreted); cf.T_eutectic, cf.dT_metal
+                    )
                     @inbounds Xfem[m] = Float64(Xfe_accreted) * F_fe
                 end
 
