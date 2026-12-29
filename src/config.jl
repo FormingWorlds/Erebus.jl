@@ -2080,6 +2080,7 @@ does not, so that such a file can still be read.
 - `nothing`
 
 # Throws
+- `ArgumentError` for unknown modes or `:fixed` without `disk.enabled` or with a conflicting option
 - `ArgumentError`: if the 3 switches are off and `thermodynamics.surface_temperature` is not
   `:insulated`, if `:insulated` is set together with a switch, or if
   `thermodynamics.surface_radiation` is on with `thermodynamics.emissivity = 0`
