@@ -149,7 +149,7 @@ The limit of its size at the end of a run is `1.0e-12`.
 Rounding adds up, so in a run of more than 10000 steps the limit is $10^{-16}$ times the number of steps.
 
 `M_H2O_cutoff` counts the pore water that the porosity limits add in the reaction and in the flow, less the water that they remove.
-In runs of planetesimals with vents and the smallest porosity `poroelasticity.phimin = 1e-4` this sum stayed below 2e-5 of the vented water.
+At the last recorded step (376) of `v_129_50k` (129 × 129 nodes, 50 km radius, `poroelasticity.phimin = 1e-4`, `julia -t 4 --project=. scripts/run_validation_water_budget.jl 129 5e4 v_129_50k`), this sum was 1.26e-5 of the vented pore water, below 2e-5.
 Water that is added at one place and removed at another cancels inside this sum, and the same holds for the flow to air.
 The limit of `water_counted_per_vented` at the end of a run is `1.0e-3`.
 This column can be larger while little water has vented.
