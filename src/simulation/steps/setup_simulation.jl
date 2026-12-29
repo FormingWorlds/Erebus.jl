@@ -690,7 +690,11 @@ function _reconstruct_checkpoint_marker_arrays(
                 o.Xfem,
                 o.Xfem0,
                 o.Xfe_bulk,
-                haskey(o, :al26_ratio_m) ? o.al26_ratio_m : ones(marknum),
+                if haskey(o, :al26_ratio_m)
+                    _checkpoint_al26_ratio(o.al26_ratio_m, marknum)
+                else
+                    ones(marknum)
+                end,
                 o.Xfe_H_m !== nothing ? o.Xfe_H_m : zeros(Float64, marknum),
                 o.Xfe_C_m !== nothing ? o.Xfe_C_m : zeros(Float64, marknum),
                 o.Xfe_N_m !== nothing ? o.Xfe_N_m : zeros(Float64, marknum),

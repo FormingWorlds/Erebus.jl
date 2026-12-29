@@ -13,7 +13,8 @@ $(SIGNATURES)
 - `hrsolidm`, `hrfluidm`, `hrmetalm`: Phase volumetric radiogenic heating vectors [W/m^3].
 - `Xfe_bulk`: Optional marker bulk metallic iron volume fraction vector [-], or `nothing`.
 - `al26_ratio_m`: Relative 26Al abundance [-], or `nothing` without metal markers.
-- `hr26`: Silicate heating by 26Al at unit abundance [W/m^3].
+- `hrsolid_al26`: Silicate heating by 26Al at unit abundance [W/m^3].
+- `hrsolid_fe60`: Silicate heating by 60Fe [W/m^3].
 - `has_dry`: Whether dry sintered porosity (`porosity.model = :henke2012`) is active (`Bool`).
 - `phi_dry`: Marker dry porosity vector used when `has_dry` is `true` [-].
 - `rhosolidm`: Solid silicate reference density per material type [kg/m^3].
@@ -36,17 +37,15 @@ function _populate_marker_radiogenic_heating!(
     hrmetalm::SVector{3,Float64};
     Xfe_bulk=nothing,
     al26_ratio_m,
-    hr26::SVector{3,Float64},
+    hrsolid_al26::SVector{3,Float64},
+    hrsolid_fe60::SVector{3,Float64},
     has_dry::Bool=false,
     phi_dry=phim,
     rhosolidm::SVector{3,Float64},
     rho_metal::Float64,
     reaction_active::Bool=false,
 )::Nothing
-    _check_al26_arrays(Xfe_bulk, al26_ratio_m)
-    if Xfe_bulk !== nothing && axes(tm) != axes(Xfe_bulk)
-        throw(DimensionMismatch("Metal abundance must cover all markers"))
-    end
+    _check_al26_arrays(Xfe_bulk, al26_ratio_m, tm)
     @inbounds for m in eachindex(tm)
         t_m = tm[m]
         if t_m < 3
@@ -69,10 +68,8 @@ function _populate_marker_radiogenic_heating!(
                 1.0
             end
             r = al26_ratio_m === nothing ? 1.0 : _check_al26_ratio(al26_ratio_m[m])
-            heat = hrsolidm[t_m]
-            if !isone(r)
-                heat += (r - 1.0) * hr26[t_m]
-            end
+            # Sum before density conversion at unit abundance. Subtraction loses dilute 26Al.
+            heat = isone(r) ? hrsolidm[t_m] : r * hrsolid_al26[t_m] + hrsolid_fe60[t_m]
             hr_solid_rock = ((1.0 - phi_fe) * heat + phi_fe * hrmetalm[t_m]) * f_D
             hrtotalm[m] = if has_dry
                 (1.0 - phi_dry[m]) * hr_solid_rock
@@ -120,7 +117,7 @@ function radiogenic_heating!(
         X_FE_REF_CHONDRITE
     end
 
-    hrsolidm, hrfluidm, hrmetalm, hr26 = calculate_radioactive_heating(
+    hrsolidm, hrfluidm, hrmetalm, hrsolid_al26, hrsolid_fe60 = calculate_radioactive_heating(
         cfg.thermodynamics.hr_al,
         cfg.thermodynamics.hr_fe,
         timesum;
@@ -151,7 +148,8 @@ function radiogenic_heating!(
         hrmetalm;
         Xfe_bulk=has_metal ? state.markers.groups.metal.Xfe_bulk : nothing,
         al26_ratio_m=has_metal ? state.markers.groups.metal.al26_ratio_m : nothing,
-        hr26=hr26,
+        hrsolid_al26=hrsolid_al26,
+        hrsolid_fe60=hrsolid_fe60,
         has_dry=has_dry,
         phi_dry=has_dry ? state.markers.groups.porosity.phi_d : core.phim,
         rhosolidm=cfg.materials.rhosolidm,

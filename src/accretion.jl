@@ -628,6 +628,30 @@ function evaluate_snowline_water_content(
 end
 
 """
+Calculate the relative 26Al concentration in fresh crust.
+
+# Arguments
+- `x`: Metal volume fraction in the new crust [-].
+- `cfg`: Simulation configuration, or `nothing` for standard material properties.
+
+# Returns
+- Ratio of the new concentration to that of the initial body [-].
+
+# Throws
+- `DomainError` if the concentration is nonfinite or nonpositive.
+"""
+function _accreted_al26_ratio(x, cfg)
+    cf = cfg === nothing ? CoreFormationConfig() : cfg.coreformation
+    rho = cfg === nothing ? rhosolidm : cfg.materials.rhosolidm
+    w_start = metal_volume_to_mass_fraction(cf.Xfe_bulk, cf.rho_metal, rho[1])
+    w_added = metal_volume_to_mass_fraction(x, cf.rho_metal, rho[2])
+    # Each kg of CI rock supplies the same 26Al. Its concentration varies inversely
+    # with the mass of silicate left after up to the CI iron content forms metal.
+    ratio = (1 - min(w_start, X_FE_REF_CHONDRITE)) / (1 - min(w_added, X_FE_REF_CHONDRITE))
+    return _check_al26_ratio(ratio)
+end
+
+"""
 Advance planetesimal accretion boundary and convert sticky-air markers inside the new radius.
 
 $(SIGNATURES)
@@ -645,6 +669,8 @@ $(SIGNATURES)
 - `Xfem`: Marker molten metal fraction array [-] (or nothing)
 
 # Keyword Arguments
+- `al26_ratio_m`: Relative 26Al abundance [-]. Required with `Xfe_bulk`.
+- `cfg`: Initial metal fraction and phase densities, or `nothing` for standard values.
 - `xcenter`: Horizontal center coordinate of planetesimal [m]
 - `ycenter`: Vertical center coordinate of planetesimal [m]
 - `T_accreted`: Initial temperature of accreted shell [K]
@@ -676,6 +702,8 @@ function advance_accretion_boundary!(
     XWsolidm0::AbstractVector{<:Real},
     Xfe_bulk::Union{Nothing,AbstractVector{<:Real}}=nothing,
     Xfem::Union{Nothing,AbstractVector{<:Real}}=nothing;
+    al26_ratio_m::Union{Nothing,AbstractVector{Float64}}=nothing,
+    cfg::Union{Nothing,SimulationConfig}=nothing,
     xcenter::Real=70000.0,
     ycenter::Real=70000.0,
     T_accreted::Real=200.0,
@@ -701,6 +729,8 @@ function advance_accretion_boundary!(
     R_new_sq = R_new^2
     xc = Float64(xcenter)
     yc = Float64(ycenter)
+    _check_al26_arrays(Xfe_bulk, al26_ratio_m, tm)
+    ratio = Xfe_bulk === nothing ? nothing : _accreted_al26_ratio(Xfe_accreted, cfg)
 
     n_converted = Threads.Atomic{Int}(0)
     marknum = length(tm)
@@ -725,6 +755,7 @@ function advance_accretion_boundary!(
 
                 if Xfe_bulk !== nothing
                     @inbounds Xfe_bulk[m] = Float64(Xfe_accreted)
+                    @inbounds al26_ratio_m[m] = ratio
                 end
                 if Xfem !== nothing
                     F_fe = compute_metal_melt_fraction(Float64(T_accreted))
@@ -890,11 +921,7 @@ function _init_accreted_marker!(
         F_fe = compute_metal_melt_fraction(params.T_accreted; cf.T_eutectic, cf.dT_metal)
         xfem_val = params.Xfe_accreted * F_fe
         @inbounds metal.Xfe_bulk[m] = params.Xfe_accreted
-        rho_s = cfg === nothing ? rhosolidm[1] : cfg.materials.rhosolidm[1]
-        w_start = metal_volume_to_mass_fraction(cf.Xfe_bulk, cf.rho_metal, rho_s)
-        w_added = metal_volume_to_mass_fraction(params.Xfe_accreted, cf.rho_metal, rho_s)
-        metal.al26_ratio_m[m] =
-            (1 - min(w_start, X_FE_REF_CHONDRITE)) / (1 - min(w_added, X_FE_REF_CHONDRITE))
+        metal.al26_ratio_m[m] = params.al26_ratio
         @inbounds metal.Xfem[m] = xfem_val
         @inbounds metal.Xfem0[m] = xfem_val
         @inbounds metal.Xfe_H_m[m] = 0.0
@@ -1088,6 +1115,11 @@ function advance_accretion_boundary!(
         phi_accreted=Float64(phi_accreted),
         XW_acc=Float64(XW_acc),
         Xfe_accreted=Float64(Xfe_accreted),
+        al26_ratio=if haskey(markers.groups, :metal)
+            _accreted_al26_ratio(Xfe_accreted, cfg)
+        else
+            nothing
+        end,
         H2O_acc=Float64(H2O_acc),
         XC_accreted=Float64(XC_accreted),
         XN_accreted=Float64(XN_accreted),

@@ -345,6 +345,7 @@ using Erebus.Config
         Xfem = fill(0.0, n_m)
         t_acc = fill(0.0, n_m)
 
+        ratio = fill(1.05, n_m)
         # Advance boundary by delta_R
         n_conv = advance_accretion_boundary!(
             R_init,
@@ -363,6 +364,7 @@ using Erebus.Config
             phi_accreted=0.30,
             XWsolid_accreted=0.40,
             Xfe_accreted=0.15,
+            al26_ratio_m=ratio,
             t_accreted=t_acc,
             current_time=1.0e12,
         )
@@ -378,6 +380,7 @@ using Erebus.Config
         @test isapprox(phim[3], 0.30, rtol=1e-10)
         @test isapprox(XWsolidm0[3], 0.40, rtol=1e-10)
         @test isapprox(Xfe_bulk[3], 0.15, rtol=1e-10)
+        @test isequal(ratio, [1.05, 1.05, 1.0, 1.0, 1.05, 1.05])
         @test isapprox(t_acc[3], 1.0e12, rtol=1e-10)
 
         # Unconverted air markers outside R_new remain tm = 3

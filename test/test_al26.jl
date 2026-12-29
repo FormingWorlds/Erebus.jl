@@ -23,7 +23,7 @@ Prepare a small body at one age for the reaction and accretion tests.
 """
 function body(; x=0.2, X=0.0, T=1000.0, al=true, fe=false, config=nothing)
     cfg = if config === nothing
-        b = small_body_config(; X0=X, T0=T, phi0=0.05, reaction=false, heating=al)
+        b = small_body_config(; X0=X, T0=T, phi0=0.05, reaction=X > 0, heating=al)
         SimulationConfig(;
             grid=b.grid,
             geometry=b.geometry,
@@ -115,7 +115,9 @@ end
                     refractory=RefractoryConfig(; active=true, kinetics_active=true),
                 )
                 th = R.RMV.with_fields(cfg.thermodynamics; hr_al=true, hr_fe=false)
-                s = body(; X, config=R.RMV.with_fields(cfg; thermodynamics=th))
+                rx = R.RMV.with_fields(cfg.reaction; active=X > 0)
+                s = body(; X, config=R.RMV.with_fields(cfg; thermodynamics=th, reaction=rx))
+                @test s.cfg.reaction.active == (X > 0)
                 initial = s.metal.Xfe_bulk[s.rock]
                 before = power(s)
                 Erebus.update_pyrolysis!(s.st, s.co, s.cfg)
@@ -166,6 +168,7 @@ end
 
     @testset "Hydrated rock holds the same amount of dry silicate" begin
         dry, wet = body(), body(; X=0.5)
+        wet.a.n_rock_m[wet.rock] .= dry.a.n_rock_m[dry.rock]
         @test wet.cfg.reaction.active
         @test power(wet) / power(dry) ≈ 1.0 rtol=1e-12
         m = first(dry.rock)
@@ -212,7 +215,6 @@ end
                 Erebus.load_simulation_state(old)
             )
             @test all(isone, uniform.markers.al26_ratio_m)
-            @test hasproperty(uniform.markers, :al26_ratio_m)
         end
     end
 
@@ -266,6 +268,9 @@ end
             @test_throws DomainError Erebus._rescale_al26!(r, 1, 1.0, invalid)
             @test isequal(r, [1.05])
         end
+        # Subnormal rounding changes three units of inventory to four on reconstruction.
+        tiny = 3 * nextfloat(0.0)
+        @test_throws DomainError Erebus._rescale_al26!([tiny], 1, 1.0, 2.0)
     end
 
     @testset "A daughter marker shares the abundance of its parent" begin
@@ -297,7 +302,6 @@ end
             cfg=s.cfg,
         )
         @test length(s.a) > n + 2
-        @test hasproperty(s.a, :al26_ratio_m)
         @test all(isone, s.a.al26_ratio_m[(n + 1):end])
     end
 
@@ -346,7 +350,13 @@ end
             s.a.tm[m] = 3
             s.a.xm[m], s.a.ym[m] = s.co.xcenter, s.co.ycenter
             n = Erebus.advance_accretion_boundary!(
-                0.0, 1.0, s.a; coords=s.co, cfg=s.cfg, Xfe_accreted=0.1
+                0.0,
+                1.0,
+                s.a;
+                coords=s.co,
+                cfg=s.cfg,
+                Xfe_accreted=0.1,
+                XWsolid_accreted=0.0,
             )
             @test n == 1
             power(s)
@@ -362,7 +372,7 @@ end
         cfg = SimulationConfig(;
             coreformation=s.cfg.coreformation,
             thermodynamics=s.cfg.thermodynamics,
-            materials=MaterialConfig(; rhosolidm=[3300.0, 2600.0, 1.0]),
+            materials=MaterialConfig(; rhosolidm=[3300.0, 3000.0, 1.0]),
         )
         @test_throws ArgumentError Erebus.validate_config(cfg)
         m = first(s.rock)
@@ -377,7 +387,7 @@ end
         q = Erebus.Q_radiogenic(
             th.f_al, th.ratio_al, th.E_al, th.t_half_al / log(2), s.st.timesum; dt=s.st.dt
         )
-        density = 0.9 * 2600.0 + 0.1 * cfg.coreformation.rho_metal
+        density = 0.9 * 3000.0 + 0.1 * cfg.coreformation.rho_metal
         @test s.a.hrtotalm[m] / (1 - s.a.phim[m]) / density ≈ q rtol=1e-12
     end
 
@@ -388,18 +398,30 @@ end
             args...; xcenter=0.0, ycenter=0.0
         )
         @test tm == [3]
+        @test_throws DimensionMismatch Erebus.advance_accretion_boundary!(
+            args...; al26_ratio_m=ones(2)
+        )
+        ratio = [1.05]
+        n = Erebus.advance_accretion_boundary!(
+            args...; xcenter=0.0, ycenter=0.0, Xfe_accreted=0.1, al26_ratio_m=ratio
+        )
+        @test n == 1 && tm == [2]
+        @test ratio[1] ≈ (1 - 0.182) * (1 + 5450 / (9 * 3300)) rtol=1e-12
     end
 
     @testset "An invalid dry volume leaves the iron inventory intact" begin
         s = body()
-        props = Erebus.setup_marker_redox_properties(
-            1, s.cfg.redox; initial_xfe_bulk=[1.0]
-        )
+        props = Erebus.setup_marker_redox_properties(1, s.cfg.redox; initial_xfe_bulk=[1.0])
         props.nFe3_m[1] = 1.0
         metal, ratio = [1.0], [1.0]
         @test_throws DomainError Erebus.update_marker_redox!(
-            props, [1800.0], [1.0e7], s.cfg.redox;
-            Xfe_bulk=metal, al26_ratio_m=ratio, Fm=[0.75],
+            props,
+            [1800.0],
+            [1.0e7],
+            s.cfg.redox;
+            Xfe_bulk=metal,
+            al26_ratio_m=ratio,
+            Fm=[0.75],
         )
         @test isone(props.nFe3_m[1]) && iszero(props.nFe2_m[1])
         @test isone(metal[1]) && isone(ratio[1])

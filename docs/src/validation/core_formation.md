@@ -18,12 +18,13 @@ The remaining metal then sinks as liquid droplets through a magma ocean ([Rubie 
 
 ### How the page is laid out
 
-The page has 6 validation cases, followed by the model limits and the complete CI record table:
+The cases below precede the model limits and the table of recorded values.
 
 - Core growth by percolation in a 20 km planetesimal, against a 1-D model: the case that continuous integration (CI) runs on every pull request at `Nx = 65`.
 - A finer grid (`Nx = 129`) and metal rain-out in a 50 km magma ocean.
 - Runs with a wrong setting: low permeability, no droplet settling, no metal latent heat.
 - One time step against exact formulas: metal flux, heating, pores and 3-D geometry.
+- [Aluminium in the rock when iron reacts](#Aluminium-stays-in-the-rock-when-iron-reacts).
 - Checks of the 1-D reference model itself.
 - The 1-D model over planetesimal radius and formation time (a 4-by-4 table).
 - What the model leaves out.
@@ -286,7 +287,7 @@ There is no figure here because these checks assert single-step closed-form inte
 
 ---
 
-### Aluminium stays in the rock when iron reacts
+## Aluminium stays in the rock when iron reacts
 
 **Why this check exists.**
 If the aluminium concentration stays constant while iron leaves the silicate, the parcel loses aluminium and produces too little heat.
@@ -295,6 +296,7 @@ The opposite transfer can give the parcel too much aluminium.
 **What it tests.**
 At a single age the test compares the aluminium decay power before and after the breakdown of organic matter and the exchange of iron between metal and melt.
 It repeats the comparison for dry and partly hydrated silicate.
+For equal amounts of dry rock, hydration must lower the power per unit volume and leave total power unchanged.
 A separate case prescribes the growth of magnetite and accounts for its larger volume.
 The test also compares the power per kilogram of newly accreted dry rock with the power per kilogram of CI chondrite.
 
@@ -311,8 +313,10 @@ An error here changes the energy available to melt the rock even when the time s
 These checks compare totals at one age and need no plot.
 
 **Known limit.**
-The magnetite case uses prescribed volumes.
-It tests the effect of volume growth on heat, without a model of the reaction rate.
+The alloy reactions conserve aluminium for a fixed dry volume of rock per marker.
+This check excludes metal flow between markers.
+The magnetite case prescribes the volumes of iron and its reaction product.
+It tests how growth of the solid affects heat and does not simulate the reaction of iron with water.
 
 !!! details "Test details"
     Reference: conservation of aluminium at fixed age.

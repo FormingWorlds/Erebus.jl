@@ -210,6 +210,7 @@ using JLD2
         etafluidcur_inv_kphim = fill(1.0e10, N_m)
         Xfem = fill(0.05, N_m)
         Xfem0 = fill(0.05, N_m)
+        ratio = fill(1.05, N_m)
         Xfe_bulk = fill(0.20, N_m)
         XH2Om = fill(2.0, N_m)
         XCm = fill(500.0, N_m)
@@ -255,6 +256,7 @@ using JLD2
             Xfem=Xfem,
             Xfem0=Xfem0,
             Xfe_bulk=Xfe_bulk,
+            al26_ratio_m=ratio,
             XH2Om=XH2Om,
             XCm=XCm,
             XNm=XNm,
@@ -266,6 +268,8 @@ using JLD2
         @test length(xm) == new_marknum
         @test length(t_acc) == new_marknum
         @test length(Xfem) == new_marknum
+        @test isequal(ratio[1:N_m], fill(1.05, N_m))
+        @test isequal(ratio[(N_m + 1):end], ones(new_marknum - N_m))
 
         # INVARIANT: Radial distance from planetesimal center is preserved to machine precision
         r_new = [sqrt((xm[m] - c33.xcenter)^2 + (ym[m] - c33.ycenter)^2) for m in 1:N_m]
@@ -399,6 +403,7 @@ using JLD2
         etafluidcur_inv_kphim = fill(1e10, N_m)
         Xfem = fill(0.05, N_m)
         Xfem0 = fill(0.05, N_m)
+        ratio = fill(1.05, N_m)
         XCm = fill(500.0, N_m)
         XNm = fill(50.0, N_m)
         XSm = fill(1000.0, N_m)
@@ -438,6 +443,7 @@ using JLD2
             Xfem=Xfem,
             Xfem0=Xfem0,
             Xfe_bulk=Xfe_bulk,
+            al26_ratio_m=ratio,
             XH2Om=XH2Om,
             XCm=XCm,
             XNm=XNm,

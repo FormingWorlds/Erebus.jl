@@ -626,6 +626,7 @@ using JLD2
             Xfem=Xfem,
             Xfem0=Xfem0,
             Xfe_bulk=Xfe_bulk,
+            al26_ratio_m=ones(marknum),
             Xmin_troilite_m=arrays.Xmin_troilite_m,
             Xmin_schreibersite_m=arrays.Xmin_schreibersite_m,
             Xmin_cohenite_m=arrays.Xmin_cohenite_m,

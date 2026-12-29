@@ -242,19 +242,15 @@ function telescope_marker_arrays!(
     s33m::Union{Nothing,AbstractVector{<:Real}}=nothing,
     n_rock_m::Union{Nothing,AbstractVector{<:Real}}=nothing,
 )::Int
-    if iseven(old_coords.Nx) || iseven(old_coords.Ny)
-        throw(
-            ArgumentError(
-                "Telescoping domain requires odd Nx and Ny for staggered grid centering (got Nx=$(old_coords.Nx), Ny=$(old_coords.Ny))",
-            ),
-        )
-    end
-    if iseven(new_coords.Nx) || iseven(new_coords.Ny)
-        throw(
-            ArgumentError(
-                "Telescoping domain requires odd Nx and Ny for new staggered grid centering (got Nx=$(new_coords.Nx), Ny=$(new_coords.Ny))",
-            ),
-        )
+    _check_al26_arrays(Xfe_bulk, al26_ratio_m, tm)
+    for grid in (old_coords, new_coords)
+        if iseven(grid.Nx) || iseven(grid.Ny)
+            throw(
+                ArgumentError(
+                    "Telescoping requires odd grid dimensions, got Nx=$(grid.Nx), Ny=$(grid.Ny)",
+                ),
+            )
+        end
     end
     if length(ym) != length(xm)
         throw(
@@ -585,7 +581,7 @@ end
 
 Assert that all marker vectors in `markers.core` and all active groups in `markers.groups`
 have length equal to `marknum`. Throw `DimensionMismatch` if any vector length deviates.
-Throw `DomainError` if a rock marker has a nonpositive or nonfinite relative 26Al abundance.
+Throw `DomainError` if any marker has a nonpositive or nonfinite relative 26Al abundance.
 """
 function assert_marker_arrays_invariants(markers::MarkerArrays, marknum::Integer)
     for fn in fieldnames(CoreGroup)
@@ -611,10 +607,7 @@ function assert_marker_arrays_invariants(markers::MarkerArrays, marknum::Integer
         end
     end
     if haskey(markers.groups, :metal)
-        ratio = markers.groups.metal.al26_ratio_m
-        for m in eachindex(markers.core.tm)
-            markers.core.tm[m] < 3 && _check_al26_ratio(ratio[m])
-        end
+        foreach(_check_al26_ratio, markers.groups.metal.al26_ratio_m)
     end
     return true
 end

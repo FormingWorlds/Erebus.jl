@@ -8,9 +8,10 @@ Early Solar System and planetary reservoirs span more than ten orders of magnitu
 - Ordinary and carbonaceous chondrites cluster from 3 log units below IW up to IW.
 - Oxidized planetary basalts reach the Quartz-Fayalite-Magnetite (QFM) buffer near 3 to 4 log units above IW.
 
-This chapter explains five coupled geochemical parts of the model:
+This chapter covers the following processes.
 - Mineral-oxide and graphite-gas oxygen fugacity reference curves.
 - Extensive electron tracking during hydration, core segregation, organic pyrolysis, and venting.
+- [Heat from aluminium when iron reacts](#Heat-from-aluminium-when-iron-reacts).
 - Metal-silicate volatile partitioning laws and sulfur-driven fractionation in iron meteorites.
 - Sub-eutectic accessory mineral crystallization and synthetic meteorite cooling diagnostics.
 - Ternary non-sulfide iron redox diagnostics separating sulfide-bound iron from oxidizable iron.
@@ -92,36 +93,35 @@ During a simulation, four physical processes evolve the redox state of rock mark
 
 ### Heat from aluminium when iron reacts
 
-When a reaction moves iron from silicate into metal, less silicate remains to hold the same aluminium.
-The decay power per unit volume of dry silicate then rises.
-A reaction that returns iron to the silicate dilutes its aluminium instead.
-At a given age, the total power of the aluminium in the parcel stays the same in both cases.
+When iron leaves the silicate to form metal, less silicate holds the same aluminium.
+Each cubic metre of dry silicate then produces more heat from aluminium-26.
+Iron that returns to the silicate dilutes its aluminium.
+Neither reaction changes the total aluminium power of a parcel at a given age.
 
-On each marker with a metal inventory, `al26_ratio_m` gives the ratio $r$ of the aluminium-26 concentration to its initial value in dry silicate.
-Let $V$ denote the volume of solid other than metal, without bound water.
-Conservation of the aluminium inventory requires
+The marker field `al26_ratio_m` gives the concentration per dry silicate volume relative to that in the **initial body**.
+Call this ratio $r_{\mathrm{Al}}$ and the volume of solid other than metal, without bound water, $V$.
+Conservation requires
 
 $$
-r_{\mathrm{after}} V_{\mathrm{after}} = r_{\mathrm{before}} V_{\mathrm{before}} .
+r_{\mathrm{Al,after}} V_{\mathrm{after}} = r_{\mathrm{Al,before}} V_{\mathrm{before}} .
 $$
 
-The factor $r$ multiplies only the aluminium term in the [decay power](governing_equations.md#Radiogenic-Decay-Kinetics-and-Hydration-Volume-Scaling).
-Changes in pore volume affect the heat per unit volume of the parcel, even at constant power.
-The alloy model treats iron-60 separately.
-If a reaction changes the volume fraction of metal, the fixed reference concentrations of iron-60 in metal and silicate need not conserve its inventory.
+The alloy reactions hold the total dry solid volume of a marker constant.
+Its mass can change because metal and silicate have different densities.
+The ratio scales only the aluminium term in the [decay power](governing_equations.md#Radiogenic-Decay-Kinetics-and-Hydration-Volume-Scaling).
+The fixed iron-60 concentrations in metal and silicate can change the iron-60 inventory when their volumes change.
 
-Newly accreted rock has its own initial concentration.
-For a metal mass fraction $w$, let $s(w)=1-\min(w,0.182)$.
-At accretion, the new marker starts with $r=s(w_{\mathrm{initial}})/s(w_{\mathrm{added}})$.
-Equal compositions give $r=1$.
-With the default alloy, metal occupies 10% of the added rock by volume, compared with 20% of the initial rock.
-At a given age, a kilogram of added silicate therefore produces less heat than a kilogram of initial silicate.
-Using the initial concentration for both would give the added rock too much heat.
+**Accretion.** CI chondrites contain a mass fraction of iron of $0.182$ in the model.
+For a metal mass fraction $w$, the silicate share of the CI material is $s(w)=1-\min(w,0.182)$.
+Metal beyond this limit supplies no aluminium.
+The same aluminium in less silicate gives a higher concentration, so added rock starts with $r_{\mathrm{Al}}=s(w_{\mathrm{initial}})/s(w_{\mathrm{added}})$.
+With the default alloy, metal occupies 10% of the added rock by volume and 20% of the initial rock.
+The initial concentration would therefore give the added rock too much heat.
 
-**Known limit.** When metal flows between markers, the relative concentration stays on each marker.
-This can change the total aluminium inventory if the displaced silicate has a different concentration.
+**Limit.** When metal flows between markers, the ratio stays on each marker.
+This can change the total inventory if the displaced silicate has a different concentration.
 
-See [the conservation check](../validation/core_formation.md#Aluminium-stays-in-the-rock-when-iron-reacts) and [the example](../tutorials/planetesimal_differentiation.md#Compare-the-heat-of-two-parcels-at-the-same-age).
+See [the conservation check](../validation/core_formation.md#Aluminium-stays-in-the-rock-when-iron-reacts) and [the example](../tutorials/planetesimal_differentiation.md#Follow-the-heat-of-a-parcel-when-iron-reacts).
 
 ### Sequential Buffer Hand-Off as Metallic Iron Drains
 

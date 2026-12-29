@@ -77,6 +77,7 @@ $$\Delta R = \left(R^3 + \frac{3\,\Delta M}{4\pi\rho_\mathrm{bulk}}\right)^{1/3}
 
 Here $R$ is the current planetesimal radius in m.
 Sticky-air markers lying inside the new outer radius convert in place into porous crust markers carrying the current accretion timestamp.
+The metal fraction of the new rock sets the [aluminium-26 concentration](redox_partitioning_mineralogy.md#Heat-from-aluminium-when-iron-reacts) of its silicate.
 If the adaptive mechanical or thermal controller cuts the trial time step inside the outer nonlinear loop, the step snapshot rolls back and restores any excess outer markers to sticky air ([Model Overview](model_overview.md#Outer-Iteration-and-Timestep-Control)).
 
 !!! details "Cancellation-safe shell arithmetic, target caps, and rollback functions"

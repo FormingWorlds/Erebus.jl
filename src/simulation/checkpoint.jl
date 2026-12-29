@@ -339,8 +339,9 @@ function _collect_checkpoint_marker_dict(
         dict[:alphafluidcur] = alphafluidcur
         dict[:XWsolidm0] = XWsolidm0
         F_extract_m !== nothing && (dict[:F_extract_m] = F_extract_m)
+        _check_al26_arrays(Xfem, al26_ratio_m)
+        _check_al26_arrays(Xfe_bulk, al26_ratio_m)
         if Xfem !== nothing
-            _check_al26_arrays(Xfem, al26_ratio_m)
             dict[:Xfem] = Xfem
             dict[:Xfem0] = Xfem0
             dict[:Xfe_bulk] = Xfe_bulk
@@ -996,6 +997,27 @@ function save_state(
 end
 
 """
+Check the 26Al concentration vector before constructing the metal group.
+
+# Arguments
+- `v`: Stored relative abundances [-].
+- `marknum`: Number of markers in the checkpoint.
+
+# Returns
+- One strictly positive finite value per marker.
+
+# Throws
+- `CheckpointError` if the type, length or values are invalid.
+"""
+function _checkpoint_al26_ratio(v, marknum)
+    v isa AbstractVector{Float64} &&
+    length(v) == marknum &&
+    all(x -> isfinite(x) && x > 0, v) ||
+        throw(CheckpointError("Invalid 26Al abundance vector in checkpoint"))
+    return v
+end
+
+"""
     restore_checkpoint_markers(data, core::CoreGroup, effective_cfg::SimulationConfig)
 
 Restore optional marker groups from checkpoint data and validate array lengths.
@@ -1034,13 +1056,12 @@ function restore_checkpoint_markers(data, core::CoreGroup, effective_cfg::Simula
             v = get(data, sk, nothing)
             if k === :al26_ratio_m
                 if !haskey(data, sk)
+                    if effective_cfg.accretion.active || effective_cfg.redox.active
+                        @warn "Checkpoint lacks 26Al abundances. Uniform values omit prior reactions and accretion."
+                    end
                     v = ones(marknum)
                 end
-                v isa AbstractVector{Float64} &&
-                length(v) == marknum &&
-                all(x -> isfinite(x) && x > 0, v) ||
-                    throw(CheckpointError("Invalid 26Al abundance vector in checkpoint"))
-                push!(metal_vals, v)
+                push!(metal_vals, _checkpoint_al26_ratio(v, marknum))
             elseif v !== nothing
                 push!(metal_vals, v)
             elseif k === :Xfe_bulk

@@ -344,7 +344,7 @@ function update_marker_redox!(
     rhosolid::Real=3000.0,
     rho_metal::Real=7000.0,
 )
-    _check_al26_arrays(Xfe_bulk, al26_ratio_m)
+    _check_al26_arrays(Xfe_bulk, al26_ratio_m, tkm)
     if !cfg.active || redox_props === nothing || redox_props.deltaIW_m === nothing
         return nothing
     end
@@ -418,25 +418,19 @@ function update_marker_redox!(
             end
         end
 
-        nFe0_m[m] = n_fe0
-        nFe2_m[m] = n_fe2
-        nFe3_m[m] = n_fe3
-
         T_val = max(100.0, tkm[m])
         P_val = max(0.0, pfm[m])
 
         if Fm !== nothing && Fm[m] > 0.0
-            dn_fe0 = equilibrate_melt_redox_fe!(
-                redox_props,
-                m,
+            out = equilibrate_melt_redox_fe(
+                marker_redox_components(n_fe0, n_fe2, n_fe3),
                 T_val,
                 P_val,
                 clamp(Fm[m], 0.0, 1.0);
                 initial_x_ferric=cfg.initial_x_ferric,
             )
-            n_fe0 = nFe0_m[m]
-            n_fe2 = nFe2_m[m]
-            n_fe3 = nFe3_m[m]
+            dn_fe0 = out.n_Fe0 - n_fe0
+            n_fe0, n_fe2, n_fe3 = out.n_Fe0, out.n_Fe2, out.n_Fe3
             if abs(dn_fe0) > 0.0 && Xfe_bulk !== nothing && w_fe !== nothing
                 w_new = clamp(w_fe + dn_fe0 * M_Fe, 0.0, 1.0)
                 phi_new = metal_mass_to_volume_fraction(w_new, rho_m, rho_s)
@@ -447,6 +441,7 @@ function update_marker_redox!(
             end
         end
 
+        nFe0_m[m], nFe2_m[m], nFe3_m[m] = n_fe0, n_fe2, n_fe3
         c = marker_redox_components(
             n_fe0, n_fe2, n_fe3; n_C_graphite=n_c_gr, n_CO=n_co, n_CO2=n_co2, n_CH4=n_ch4
         )
@@ -4541,6 +4536,7 @@ function replenish_markers!(
     hydration_props=nothing,
     n_rock_m=nothing,
 )
+    _check_al26_arrays(Xfe_bulk, al26_ratio_m, tm)
     Nym_val, Nxm_val = size(mnum)
     @unpack_coords coords xxm yym dxm dym jmin_m jmax_m imin_m imax_m Nxmc Nymc
     # reset marker population geometry tracker
@@ -4692,6 +4688,8 @@ function replenish_markers!(
     Xfem = haskey(markers.groups, :metal) ? markers.groups.metal.Xfem : nothing
     Xfem0 = haskey(markers.groups, :metal) ? markers.groups.metal.Xfem0 : nothing
     Xfe_bulk = haskey(markers.groups, :metal) ? markers.groups.metal.Xfe_bulk : nothing
+    al26_ratio_m =
+        haskey(markers.groups, :metal) ? markers.groups.metal.al26_ratio_m : nothing
     Xfe_H_m = haskey(markers.groups, :metal) ? markers.groups.metal.Xfe_H_m : nothing
     Xfe_C_m = haskey(markers.groups, :metal) ? markers.groups.metal.Xfe_C_m : nothing
     Xfe_N_m = haskey(markers.groups, :metal) ? markers.groups.metal.Xfe_N_m : nothing
@@ -4767,11 +4765,7 @@ function replenish_markers!(
         Xfem0=Xfem0,
         Xfe_bulk=Xfe_bulk,
         XH2Om=XH2Om,
-        al26_ratio_m=if haskey(markers.groups, :metal)
-            markers.groups.metal.al26_ratio_m
-        else
-            nothing
-        end,
+        al26_ratio_m=al26_ratio_m,
         XCm=XCm,
         XNm=XNm,
         XSm=XSm,

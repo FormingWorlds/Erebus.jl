@@ -1,6 +1,9 @@
 # Tutorial: Planetesimal Differentiation
 
-This tutorial walks through modeling the complete differentiation of an early planetesimal in `Erebus.jl`. The simulation traces the evolution of a cold, homogeneous planetesimal through radiogenic heating, ice melting, hydrothermal circulation, surface hydrofracture venting, silicate rock melting, volatile degassing and atmospheric escape, and Fe-FeS metallic core segregation.
+This tutorial follows a cold planetesimal as radioactive decay heats its interior.
+Ice melts, water circulates and gas escapes through fractures.
+As the rock melts, metal separates and forms a core.
+A [short calculation](#Follow-the-heat-of-a-parcel-when-iron-reacts) shows why the heat from aluminium stays in the rock.
 
 ---
 
@@ -265,19 +268,29 @@ To simulate the complete 0 to 3.5 Ma sequence from a primordial cold start:
 
 ---
 
-### Compare the heat of two parcels at the same age
+### Follow the heat of a parcel when iron reacts
 
-From the repository root, run the small body tests.
+From the repository root, run the aluminium tests and use their small body to compare two states at the same age.
 
 ```bash
-julia --project=. test/test_al26.jl
+julia --project=. -e '
+using Erebus
+include("test/test_al26.jl")
+s = TestAl26.body()
+m = first(s.rock)
+before = TestAl26.power(s)
+metal = s.metal.Xfe_bulk[m]
+Erebus.update_pyrolysis!(s.st, s.co, s.cfg)
+after = TestAl26.power(s)
+@show metal s.metal.Xfe_bulk[m] s.a.al26_ratio_m[m] after / before
+'
 ```
 
-In the test for organic matter and melt, follow the metal fraction before and after the reaction.
-As iron leaves the silicate, the same amount of aluminium occupies less dry silicate.
-The [relative concentration](../explanations/redox_partitioning_mineralogy.md#Heat-from-aluminium-when-iron-reacts) rises.
-Compare the product of the heat per unit volume and the volume of each marker.
-The [total aluminium power](../validation/core_formation.md#Aluminium-stays-in-the-rock-when-iron-reacts) must stay the same even if gas opens new pores.
+Compare the first two values, the metal volume fraction of one marker before and after the reaction.
+The second value increases as organic matter breaks down and iron leaves the silicate.
+The third value, the [relative aluminium concentration](../explanations/redox_partitioning_mineralogy.md#Heat-from-aluminium-when-iron-reacts), rises above unity.
+The last value compares [total aluminium power](../validation/core_formation.md#Aluminium-stays-in-the-rock-when-iron-reacts) in watts over all rock markers.
+It equals unity to within round-off because the reaction redistributes iron while the amount of aluminium stays constant.
 
 ## Related Documentation
 

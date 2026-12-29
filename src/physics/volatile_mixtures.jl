@@ -512,6 +512,7 @@ function speciate_pyrolysis_carbon_redox!(
     rho_metal_val::Real=7000.0,
     phi_pack::Real=0.65,
 )
+    _check_al26_arrays(Xfe_bulk, al26_ratio_m)
     nC_gr_m = hasproperty(redox_props, :nC_graphite_m) ? redox_props.nC_graphite_m : nothing
     nCO_m = hasproperty(redox_props, :nCO_m) ? redox_props.nCO_m : nothing
     nCO2_m = hasproperty(redox_props, :nCO2_m) ? redox_props.nCO2_m : nothing

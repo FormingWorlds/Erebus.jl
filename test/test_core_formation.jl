@@ -1143,6 +1143,7 @@ using Logging
             Xfem=Xfem,
             Xfem0=Xfem0,
             Xfe_bulk=Xfe_bulk,
+            al26_ratio_m=ones(marknum),
         )
 
         @test marknum_new > marknum

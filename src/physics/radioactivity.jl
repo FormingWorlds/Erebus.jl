@@ -110,7 +110,8 @@ $(SIGNATURES)
       rock [W/m^3]
     - hrfluidm: radiogenic heat production in pore fluid [W/m^3] (zero: pore water carries no 26Al/60Fe)
     - hrmetalm: radiogenic heat production of 60Fe in metallic iron phase [W/m^3]
-    - hr26: contribution of 26Al to hrsolidm at the reference concentration [W/m^3]
+    - hrsolid_al26: silicate heat from 26Al at the initial concentration [W/m^3]
+    - hrsolid_fe60: silicate heat from 60Fe in oxidised iron [W/m^3]
 """
 function calculate_radioactive_heating(
     al,
@@ -144,16 +145,18 @@ function calculate_radioactive_heating(
         Q_silicate +=
             Q_radiogenic(f_al, ratio_al, E_al, tau_al, timesum; dt=dt) / w_silicate_ci
     end
-    hr26 = @SVector [Q_silicate * rhosolidm[1], Q_silicate * rhosolidm[2], 0.0]
+    hrsolid_al26 = @SVector [Q_silicate * rhosolidm[1], Q_silicate * rhosolidm[2], 0.0]
     # Fluid phase: pore fluid (water/ice) carries no radiogenic isotopes
     hrfluidm = @SVector zeros(3)
     # 60Fe: planet ✓, crust ✓, space × (follows iron atoms: metal, and oxidised iron in silicate)
+    Q_fe_silicate = 0.0
     if fe
         # 60Fe radiogenic heat production [W/kg bulk rock]
         Q_fe = Q_radiogenic(f_fe, ratio_fe, E_fe, tau_fe, timesum; dt=dt)
         # f_fe counts 56Fe per kg bulk CI, so one kg of iron holds f_fe / w_ci.
         Q_fe_metal = Q_fe / w_ci
-        Q_silicate += Q_fe_metal * (w_ci - w_metal_ci) / w_silicate_ci
+        Q_fe_silicate = Q_fe_metal * (w_ci - w_metal_ci) / w_silicate_ci
+        Q_silicate += Q_fe_silicate
         @inbounds hrmetalm = @SVector [Q_fe_metal * rho_metal, Q_fe_metal * rho_metal, 0.0]
     else
         hrmetalm = @SVector zeros(3)
@@ -162,7 +165,10 @@ function calculate_radioactive_heating(
     @inbounds hrsolidm = @SVector [
         Q_silicate * rhosolidm[1], Q_silicate * rhosolidm[2], 0.0
     ]
-    return hrsolidm, hrfluidm, hrmetalm, hr26
+    hrsolid_fe60 = @SVector [
+        Q_fe_silicate * rhosolidm[1], Q_fe_silicate * rhosolidm[2], 0.0
+    ]
+    return hrsolidm, hrfluidm, hrmetalm, hrsolid_al26, hrsolid_fe60
 end
 
 """
@@ -187,6 +193,7 @@ Check the paired marker arrays for metal and aluminium.
 
 # Arguments
 - `metal`, `ratio`: Metal volume fraction and relative 26Al abundance [-], or two absent arrays.
+- `markers`: Vector that sets the marker indices when metal is present.
 
 # Returns
 - `nothing`.
@@ -194,10 +201,10 @@ Check the paired marker arrays for metal and aluminium.
 # Throws
 - `ArgumentError` for an absent partner and `DimensionMismatch` for different marker indices.
 """
-function _check_al26_arrays(metal, ratio)
+function _check_al26_arrays(metal, ratio, markers=metal)
     if metal === nothing || ratio === nothing
         metal === ratio || throw(ArgumentError("Supply both metal and 26Al marker arrays"))
-    elseif axes(metal) != axes(ratio)
+    elseif axes(metal) != axes(ratio) || axes(metal) != axes(markers)
         throw(DimensionMismatch("Metal and 26Al arrays must cover the same markers"))
     end
     return nothing
