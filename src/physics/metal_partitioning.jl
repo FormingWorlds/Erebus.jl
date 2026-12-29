@@ -870,11 +870,18 @@ function _solve_coupled_volatile_targets(
                 clamp(10.0^clamp(l_h, -30.0, 30.0), dmin, dmax)
             end
             _, target_H, dual_H = _solve_single_species_target(
-                c_sil_H0, c_met_H0, D_H, 100.0 * f_H, 1.0e4, m_sil, m_met, F_melt_val
+                c_sil_H0,
+                c_met_H0,
+                D_H,
+                100.0 * f_H,
+                METAL_LIMITS_PPM.H,
+                m_sil,
+                m_met,
+                F_melt_val,
             )
             res_H = abs(target_H - prev_H) / max(abs(target_H), 1.0e-6)
             c_met_H_eq, rH = _secant_coupled_step(
-                prev_H, target_H, old_H, res_H_old, iter, 1.0e4
+                prev_H, target_H, old_H, res_H_old, iter, METAL_LIMITS_PPM.H
             )
             old_H, res_H_old = prev_H, rH
             sil_H_damped = max(
@@ -904,7 +911,7 @@ function _solve_coupled_volatile_targets(
                     T_m, P_m, w_S_cand; alloy_ni_wt=w_ni, w_Si=comp_hc.w_Si
                 )
             else
-                7.0e4
+                METAL_LIMITS_PPM.C
             end
             _, target_C, dual_C = _solve_single_species_target(
                 c_sil_C0, c_met_C0, D_C, 1.0e6, c_cap, m_sil, m_met, F_melt_val
@@ -965,7 +972,14 @@ function _solve_coupled_volatile_targets(
             )
         end
         _, _, dual_H = _solve_single_species_target(
-            c_sil_H0, c_met_H0, D_H_fin, 100.0 * f_H, 1.0e4, m_sil, m_met, F_melt_val
+            c_sil_H0,
+            c_met_H0,
+            D_H_fin,
+            100.0 * f_H,
+            METAL_LIMITS_PPM.H,
+            m_sil,
+            m_met,
+            F_melt_val,
         )
     end
     if has_C
@@ -996,7 +1010,7 @@ function _solve_coupled_volatile_targets(
                 T_m, P_m, w_S_cand; alloy_ni_wt=w_ni, w_Si=comp_fin.w_Si
             )
         else
-            7.0e4
+            METAL_LIMITS_PPM.C
         end
         _, _, dual_C = _solve_single_species_target(
             c_sil_C0, c_met_C0, D_C_fin, 1.0e6, c_cap_fin, m_sil, m_met, F_melt_val
@@ -1021,7 +1035,7 @@ function _solve_coupled_volatile_targets(
         n_cap = if cfg.dynamic_saturation_caps
             compute_alloy_nitrogen_saturation_ppmw(T_m, P_m, w_S_cand)
         else
-            4.0e4
+            METAL_LIMITS_PPM.N
         end
         _, c_met_N_eq, dual_N = _solve_single_species_target(
             c_sil_N0, c_met_N0, D_N_fin, 1.0e6, n_cap, m_sil, m_met, F_melt_val
@@ -1288,7 +1302,9 @@ function compute_core_volatile_budgets(
 )
     rock_mix_active &&
         Xfe_S_m === nothing &&
-        throw(ArgumentError("A mix of iron and FeS needs the sulfur of the metal (Xfe_S_m)"))
+        throw(
+            ArgumentError("A mix of iron and FeS needs the sulfur of the metal (Xfe_S_m)")
+        )
     marknum >= 0 || throw(ArgumentError("marknum must be non-negative, got $marknum"))
     length(xm) >= marknum || throw(DimensionMismatch("length(xm) must be >= marknum"))
     length(ym) >= marknum || throw(DimensionMismatch("length(ym) must be >= marknum"))
@@ -1608,6 +1624,7 @@ Returns
   - `w_nitride`: Nitride mass fraction in metallic system [-].
   - `w_metal_matrix`: Solid Fe-Ni metal matrix mass fraction in metallic system [-].
   - `w_liquid_alloy`: Molten Fe-FeS liquid alloy mass fraction in metallic system [-].
+  - `w_unassigned`: Mass fraction of S, P and N with no mineral host [-].
 
 Raises
 ------
@@ -1617,7 +1634,7 @@ Raises
 Notes
 -----
 Sub-eutectic mineral phases dissolve continuously across the eutectic transition interval
-[T_eutectic, T_eutectic + dT_transition]. Total phase mass fractions strictly sum to 1.0.
+[T_eutectic, T_eutectic + dT_transition]. The phases and unassigned mass sum to 1.
 """
 function compute_normative_mineral_assemblage(
     T::Real,
@@ -1729,6 +1746,7 @@ function compute_normative_mineral_assemblage(
     w_nitride = F_solid * w_nit_0
     w_metal_matrix = F_solid * w_metal_matrix_0
     w_liquid_alloy = F_liquid
+    w_unassigned = F_solid * ((w_S_f - S_troilite) + (w_P_f - P_schreib) + (w_N_f - N_nit))
 
     return (;
         F_solid,
@@ -1740,6 +1758,7 @@ function compute_normative_mineral_assemblage(
         w_nitride,
         w_metal_matrix,
         w_liquid_alloy,
+        w_unassigned,
     )
 end
 
@@ -1783,7 +1802,9 @@ Keyword Arguments
 
 Returns
 -------
-- Named tuple containing integrated regional masses [kg] and diagnostic meteorite classification.
+- Named tuple of regional masses [kg] and the meteorite classification.
+  `M_total_unassigned`, `M_core_unassigned`, `M_mantle_unassigned` and `M_crust_unassigned`
+  count S, P and N that have no mineral host [kg].
 
 # Throws
 - `ArgumentError`: if `rock_mix_active` is true and `Xfe_S_m` is absent.
@@ -1812,7 +1833,9 @@ function compute_regional_mineral_modes(
 )
     rock_mix_active &&
         Xfe_S_m === nothing &&
-        throw(ArgumentError("A mix of iron and FeS needs the sulfur of the metal (Xfe_S_m)"))
+        throw(
+            ArgumentError("A mix of iron and FeS needs the sulfur of the metal (Xfe_S_m)")
+        )
     M_total_metal = 0.0
     M_total_troilite = 0.0
     M_total_schreibersite = 0.0
@@ -1821,6 +1844,7 @@ function compute_regional_mineral_modes(
     M_total_nitride = 0.0
     M_total_metal_matrix = 0.0
     M_total_liquid_alloy = 0.0
+    M_total_unassigned = 0.0
 
     M_core_metal = 0.0
     M_core_troilite = 0.0
@@ -1830,6 +1854,7 @@ function compute_regional_mineral_modes(
     M_core_nitride = 0.0
     M_core_metal_matrix = 0.0
     M_core_liquid_alloy = 0.0
+    M_core_unassigned = 0.0
 
     M_mantle_metal = 0.0
     M_mantle_troilite = 0.0
@@ -1839,6 +1864,7 @@ function compute_regional_mineral_modes(
     M_mantle_nitride = 0.0
     M_mantle_metal_matrix = 0.0
     M_mantle_liquid_alloy = 0.0
+    M_mantle_unassigned = 0.0
 
     M_crust_metal = 0.0
     M_crust_troilite = 0.0
@@ -1848,6 +1874,7 @@ function compute_regional_mineral_modes(
     M_crust_nitride = 0.0
     M_crust_metal_matrix = 0.0
     M_crust_liquid_alloy = 0.0
+    M_crust_unassigned = 0.0
 
     marknum >= 0 || throw(ArgumentError("marknum must be non-negative, got $marknum"))
     length(xm) >= marknum || throw(DimensionMismatch("length(xm) must be >= marknum"))
@@ -1931,6 +1958,7 @@ function compute_regional_mineral_modes(
                     dM_nit = dM_fe * res.w_nitride
                     dM_mat = dM_fe * res.w_metal_matrix
                     dM_liq = dM_fe * res.w_liquid_alloy
+                    dM_unassigned = dM_fe * res.w_unassigned
 
                     M_total_metal += dM_fe
                     M_total_troilite += dM_tro
@@ -1940,6 +1968,7 @@ function compute_regional_mineral_modes(
                     M_total_nitride += dM_nit
                     M_total_metal_matrix += dM_mat
                     M_total_liquid_alloy += dM_liq
+                    M_total_unassigned += dM_unassigned
 
                     if rmark <= rc_cut
                         M_core_metal += dM_fe
@@ -1950,6 +1979,7 @@ function compute_regional_mineral_modes(
                         M_core_nitride += dM_nit
                         M_core_metal_matrix += dM_mat
                         M_core_liquid_alloy += dM_liq
+                        M_core_unassigned += dM_unassigned
                     elseif rmark <= rm_cut
                         M_mantle_metal += dM_fe
                         M_mantle_troilite += dM_tro
@@ -1959,6 +1989,7 @@ function compute_regional_mineral_modes(
                         M_mantle_nitride += dM_nit
                         M_mantle_metal_matrix += dM_mat
                         M_mantle_liquid_alloy += dM_liq
+                        M_mantle_unassigned += dM_unassigned
                     else
                         M_crust_metal += dM_fe
                         M_crust_troilite += dM_tro
@@ -1968,6 +1999,7 @@ function compute_regional_mineral_modes(
                         M_crust_nitride += dM_nit
                         M_crust_metal_matrix += dM_mat
                         M_crust_liquid_alloy += dM_liq
+                        M_crust_unassigned += dM_unassigned
                     end
                 end
             end
@@ -2001,6 +2033,7 @@ function compute_regional_mineral_modes(
         M_total_nitride,
         M_total_metal_matrix,
         M_total_liquid_alloy,
+        M_total_unassigned,
         M_core_metal,
         M_core_troilite,
         M_core_schreibersite,
@@ -2009,6 +2042,7 @@ function compute_regional_mineral_modes(
         M_core_nitride,
         M_core_metal_matrix,
         M_core_liquid_alloy,
+        M_core_unassigned,
         M_mantle_metal,
         M_mantle_troilite,
         M_mantle_schreibersite,
@@ -2017,6 +2051,7 @@ function compute_regional_mineral_modes(
         M_mantle_nitride,
         M_mantle_metal_matrix,
         M_mantle_liquid_alloy,
+        M_mantle_unassigned,
         M_crust_metal,
         M_crust_troilite,
         M_crust_schreibersite,
@@ -2025,6 +2060,7 @@ function compute_regional_mineral_modes(
         M_crust_nitride,
         M_crust_metal_matrix,
         M_crust_liquid_alloy,
+        M_crust_unassigned,
         classification,
     )
 end

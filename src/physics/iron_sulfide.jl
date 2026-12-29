@@ -17,6 +17,8 @@ const FE_FES_LIQUIDUS_SLOPE = ntuple(i -> i * FE_FES_LIQUIDUS[i + 1], 4)
 const DEFAULT_ROCK_METAL = (iron=12.0, sulfide=8.0)
 # FeO over the mass of the silicate of rock whose metal is a share by volume [-]
 const W_FEO_SILICATE_OF_SHARE = 0.15
+# Fixed concentration limits of hydrogen, carbon and nitrogen in metal [ppm by mass].
+const METAL_LIMITS_PPM = (H=1.0e4, C=7.0e4, N=4.0e4)
 
 """
 FeO of rock with `iron` wt% free iron when none is given [wt% of the dry rock].
@@ -321,9 +323,9 @@ Add iron from the silicate to the metal of a marker, or take iron away.
 $(SIGNATURES)
 
 The dry rock of a marker keeps its volume, and iron takes the place of the same volume of
-silicate. FeS, H, C and N of the metal keep their mass. When metal without FeS loses all its iron,
-its H, C and N go to the silicate. The packing limit of moving metal does not count here: the
-iron forms where its FeO was.
+silicate. FeS keeps its mass. When iron oxidises, the silicate takes the H, C and N above
+the fixed concentration limits of the residual metal. The packing limit of moving metal
+does not apply to iron that forms where its FeO was.
 
 # Arguments
 - `metal`: arrays of the metal, with `Xfe_bulk` [-] and `Xfe_H_m`, `Xfe_C_m`, `Xfe_N_m`,
@@ -334,7 +336,7 @@ iron forms where its FeO was.
 - `silicate`: H, C and N of the silicate ([`silicate_amounts`](@ref)), or `nothing`
 
 # Mutates
-- the 5 arrays of the metal at marker `m`, and `silicate` when the metal is gone
+- the 5 arrays of the metal at marker `m`, and `silicate` when it takes H, C or N
 
 # Returns
 - `Float64`: mass of the dry rock before over its mass after [-]. An amount per kilogram of rock
@@ -361,38 +363,53 @@ function _add_iron_to_metal!(
     share_new = iron > 1.0e-12 * share ? sulfide + iron : sulfide
     share_new <= 1.0 ||
         throw(DomainError(share_new, "Metal cannot fill marker $m to more than its volume"))
-    metal.Xfe_bulk[m] = share_new
-    if iszero(share_new)
-        _metal_volatiles_to_silicate!(
-            silicate, metal, m, share * rho / (rock - share * rho)
-        )
-        return rock / rho_silicate
-    end
-    w_S_new = sulfur_of_sulfide_volume(sulfide / share_new)
-    metal.Xfe_S_m[m] = 1.0e6 * w_S_new
+    w_S_new = iszero(share_new) ? 0.0 : sulfur_of_sulfide_volume(sulfide / share_new)
     mass = share_new * metal_phase_density(w_S_new)
-    for element in (metal.Xfe_H_m, metal.Xfe_C_m, metal.Xfe_N_m)
-        element[m] *= share * rho / mass
+    metal.Xfe_bulk[m] = share_new
+    metal.Xfe_S_m[m] = 1.0e6 * w_S_new
+    if dw_iron < 0.0 || iszero(mass)
+        _metal_volatiles_to_silicate!(
+            silicate, metal, m, share * rho, mass, (1.0 - share) * rho_silicate
+        )
+    else
+        for element in (metal.Xfe_H_m, metal.Xfe_C_m, metal.Xfe_N_m)
+            element[m] *= share * rho / mass
+        end
     end
     return rock / (mass + (1.0 - share_new) * rho_silicate)
 end
 
 """
-Give H, C and N of the metal of marker `m`, which has no iron left, to its silicate.
+Return only the excess H, C and N of oxidised metal to the silicate.
 
-`ratio` is the mass of that metal over the mass of the silicate before the iron joined it.
+$(SIGNATURES)
+
+# Arguments
+- `silicate`: silicate concentrations before the volume change, or `nothing` without tracking
+- `metal`: metal concentrations [ppm by mass]
+- `m`: marker index
+- `before`, `after`: metal masses per unit volume of dry rock [kg/m^3]
+- `sil`: silicate mass per unit volume of dry rock before oxidation [kg/m^3]
+
+# Returns
+- `nothing`. The caller rescales the silicate concentrations to the new silicate mass.
 """
-function _metal_volatiles_to_silicate!(silicate, metal, m::Integer, ratio::Float64)
-    if silicate !== nothing
-        (; XH2Om, XCm, XNm) = silicate
-        XCm === nothing || (XCm[m] += ratio * metal.Xfe_C_m[m])
-        XNm === nothing || (XNm[m] += ratio * metal.Xfe_N_m[m])
-        # The silicate counts its H as water, in percent of its weight
-        water = metal.Xfe_H_m[m] * 1.0e-4 * M_H2O / (2.0 * M_H)
-        XH2Om === nothing || (XH2Om[m] += ratio * water)
-    end
-    for element in (metal.Xfe_H_m, metal.Xfe_C_m, metal.Xfe_N_m)
-        element[m] = 0.0
+function _metal_volatiles_to_silicate!(silicate, metal, m::Integer, before, after, sil)
+    caps = METAL_LIMITS_PPM
+    # The silicate counts H as water in wt%, and C and N in ppm.
+    water = 1.0e-4 * M_H2O / (2.0 * M_H)
+    for (element, field, limit, unit) in (
+        (metal.Xfe_H_m, :XH2Om, caps.H, water),
+        (metal.Xfe_C_m, :XCm, caps.C, 1.0),
+        (metal.Xfe_N_m, :XNm, caps.N, 1.0),
+    )
+        amount = before * element[m]
+        excess = max(0.0, amount - after * limit)
+        element[m] = iszero(after) ? 0.0 : min(amount / after, limit)
+        if excess > 0.0 && silicate !== nothing
+            target = getfield(silicate, field)
+            target === nothing || (target[m] += unit * excess / sil)
+        end
     end
     return nothing
 end

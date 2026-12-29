@@ -129,11 +129,15 @@ Without `coreformation.Xfe_bulk`, iron moves between the FeO of the silicate and
 The model replaces silicate with the same volume of denser iron during reduction, so the dry rock gains mass.
 For example, reduction of all the FeO in rock with $4$ wt% FeO increases the dry mass by $1.81$ %.
 The fractional increase is $0.04(M_\mathrm{Fe}/M_\mathrm{FeO})(1-\rho_\mathrm{sil}/\rho_\mathrm{Fe})$, where $M$ denotes molar mass and $\rho$ density.
-When oxidation consumes all the metal, the hydrogen, carbon and nitrogen of the metal go to the silicate.
+As oxidation consumes free iron, the same mass of each dissolved element occupies less metal.
+The residual metal can hold up to `1.0e4` ppm hydrogen, `7.0e4` ppm carbon and `4.0e4` ppm nitrogen by mass.
+The silicate takes only the excess of each element.
+These limits apply during oxidation even if the partition calculation uses temperature-dependent limits for liquid metal.
+If no metal remains, all 3 elements return to the silicate.
 During metal flow each marker keeps its FeO concentration per kilogram of silicate.
 If this concentration varies across the body, the exchange of silicate between cells can change the total iron mass.
 
-**Where this is checked.** `test/test_redox.jl` and `test/test_volatile_mixtures.jl`.
+**Where this is checked.** `test/test_redox.jl`, `test/test_volatile_mixtures.jl` and `test/test_rock_mix.jl`.
 
 ### Sequential Buffer Hand-Off as Metallic Iron Drains
 
@@ -223,13 +227,19 @@ Point evaluations in `test/test_core_volatile_partitioning.jl` pin all eleven pa
 ### Sub-Eutectic Accessory Minerals and Differentiation Classes
 
 Once a metallic core or mantle metal pocket cools below the eutectic temperature of its metal (1263 K for iron with FeS, 1213 K for the alloy of `coreformation.Xfe_bulk`), dissolved light elements cannot remain in uniform solid solution and exsolve into distinct accessory minerals ([Chabot and Drake, 1999](../reference/bibliography.md#Normative-Accessory-Minerals-and-Meteorite-Petrology); [Goldstein et al., 2009](../reference/bibliography.md#Normative-Accessory-Minerals-and-Meteorite-Petrology)).
-The normative mineralogy module consumes metallic iron in thermodynamic priority order:
-1. **Troilite ($\mathrm{FeS}$)** locks up all dissolved sulfur first.
+The model uses the available metal to form minerals in this order.
+
+1. **Troilite ($\mathrm{FeS}$)** takes sulfur first, up to the amount that the available iron can bind.
 2. **Schreibersite** binds bulk phosphorus with iron and nickel.
 3. **Nitrides** form roaldite ($\mathrm{Fe_4N}$, default), carlsbergite ($\mathrm{CrN}$), or osbornite ($\mathrm{TiN}$).
 4. **Cohenite ($\mathrm{Fe_3C}$) and graphite** bind carbon up to the carbide saturation limit, leaving any surplus carbon as free graphite and the remaining metal as Fe-Ni alloy matrix.
 
-Integrating these mineral volumes over the core, mantle, and crust classifies the body into one of three parent-body regimes:
+Carbon, nitrogen and phosphorus count towards the metal mass, so even 1 wt% in pure FeS leaves too little iron to bind all sulfur.
+The table reports the mass fraction of sulfur, phosphorus and nitrogen without a mineral host as `w_unassigned`.
+The regional totals include this mass separately from the minerals.
+
+The model sums the mineral masses in the core, mantle and crust to classify the parent body.
+
 - **Magmatic differentiated cores** (groups IIAB, IIIAB, IVA, IVB, and IC; [Scott, 1972](../reference/bibliography.md#Normative-Accessory-Minerals-and-Meteorite-Petrology)).
 - **Primitive unsegregated metal** (group IAB and winonaites; [Benedix et al., 1998](../reference/bibliography.md#Normative-Accessory-Minerals-and-Meteorite-Petrology); [Benedix et al., 2000](../reference/bibliography.md#Normative-Accessory-Minerals-and-Meteorite-Petrology); [Wasson and Kallemeyn, 2002](../reference/bibliography.md#Normative-Accessory-Minerals-and-Meteorite-Petrology)).
 - **Transitional partially drained residues** (melt-depleted mantle restites such as ureilite metal and IIICD; [Buchwald, 1975](../reference/bibliography.md#Normative-Accessory-Minerals-and-Meteorite-Petrology); [Goodrich et al., 2004](../reference/bibliography.md#Normative-Accessory-Minerals-and-Meteorite-Petrology)).
@@ -240,9 +250,10 @@ Integrating these mineral volumes over the core, mantle, and crust classifies th
 
     Regional integration (`compute_regional_mineral_modes`, 3-D marker volume $A_m \cdot 2r_m$ over core $r/R \le 0.50$, mantle $0.50 < r/R \le 0.85$, crust $> 0.85$) classifies magmatic differentiated bodies ($f_\mathrm{molten,core} \ge 0.80$, $f_\mathrm{metal,core} \ge 0.40$, $f_\mathrm{solid,crust} \le 0.005$), primitive incomplete bodies ($f_\mathrm{molten,core} \le 0.60$, $f_\mathrm{solid,crust} \ge 0.01$), and transitional restites in between.
 
-**Known limit.** Bulk phosphorus is spatially uniform (`bulk_P_ppm`), and all solid accessory phases share one linear eutectic dissolution window.
+**Known limit.** The model uses the same bulk phosphorus content (`bulk_P_ppm`) throughout the body.
+All solid accessory phases share the same solid fraction.
 
-**Where this is checked.** `test/test_normative_accessory_minerals.jl`.
+**Where this is checked.** `test/test_normative_accessory_minerals.jl` and `test/test_rock_mix.jl`.
 
 ### Metallographic Cooling Rates and Chondrite Petrologic Types
 
