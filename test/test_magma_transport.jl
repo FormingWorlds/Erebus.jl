@@ -1724,6 +1724,7 @@ end
                 "melting.active" => true,
                 "magma_transport.active" => true,
                 "magma_transport.compaction_active" => true,
+                "magma_transport.eruption_active" => true,
                 "output.savematstep" => 1,
             ),
         )
@@ -1735,6 +1736,8 @@ end
             @test count("compaction_active", warning) == 1
             @test occursin("wrong sign", warning)
             @test occursin("compaction_active = false", warning)
+            @test occursin("eruption_active = false", warning)
+            @test occursin("new run", warning)
 
             checkpoint = joinpath(dir, "output_00001.jld2")
             resumed = simulation_loop(cfg; output_path=dir, restart_from=checkpoint)
@@ -1746,6 +1749,7 @@ end
                     cfg,
                     Dict(
                         "magma_transport.active" => false,
+                        "magma_transport.eruption_active" => false,
                         "magma_transport.compaction_active" => enabled,
                     ),
                 )
@@ -1753,9 +1757,17 @@ end
                 @test count("compaction_active", String(take!(log))) == Int(enabled)
             end
 
-            invalid = SimulationConfig(; magma_transport=cfg.magma_transport)
-            @test_throws ArgumentError simulation_loop(invalid; output_path=dir)
+            no_heat_sink = SimulationConfig(; magma_transport=cfg.magma_transport)
+            @test_throws ArgumentError simulation_loop(no_heat_sink; output_path=dir)
             @test !occursin("compaction_active", String(take!(log)))
         end
+
+        path = joinpath(dir, "eruption.toml")
+        output = joinpath(dir, "file")
+        Erebus.save_config(path, override_config(cfg, Dict("output.output_dir" => output)))
+        run_simulation(path)
+        message = read(joinpath(output, "Erebus_run.log"), String)
+        @test count("compaction_active", message) == 1
+        @test occursin("eruption_active = false", message)
     end
 end
