@@ -371,7 +371,7 @@ Parameters controlling two-phase silicate melt segregation, porous Darcy percola
 | `compaction_length_min` | `Float64` | `100.0` | m | Minimum allowable compaction length scale | $> 0$ |
 | `compaction_length_max` | `Float64` | `50000.0` | m | Maximum allowable compaction length scale | $\ge \delta_{c,\min}$ |
 | `ponding_active` | `Bool` | `false` | - | Enable crustal magma sill ponding beneath subsolidus lid | `true` / `false` |
-| `eruption_active` | `Bool` | `false` | - | Do not enable. Eruption requires `compaction_active = true` and uses the same [incorrect pressure sign](../explanations/magma_compaction.md). | `true` / `false` |
+| `eruption_active` | `Bool` | `false` | - | Do not enable. Eruption requires `compaction_active = true` and uses the same [incorrect pressure sign](../explanations/magma_compaction.md). The eruption test runs only with `ponding_active = true`. | `true` / `false` |
 | `tensile_strength` | `Float64` | `1.0e7` | Pa | Threshold for comparison with the donor rock pressure minus the melt pressure | $> 0$ |
 | `sensible_heat_transport` | `Bool` | `false` | - | Enable advective sensible enthalpy transport by silicate melt migration | `true` / `false` |
 | `cp_melt` | `Float64` | `1200.0` | $\text{J/(kg K)}$ | Specific isobaric heat capacity of liquid silicate melt | $> 0$ |

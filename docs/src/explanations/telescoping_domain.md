@@ -74,10 +74,9 @@ They do not establish conservation of total energy or of the redox budget.
     Default `geometry.gravity_mode = :enclosed_mass` evaluates $g(r) = G M_\mathrm{3D}(<r)/r^2$, whereas `:poisson2d` solves $\nabla^2\Phi = \tfrac{8}{3}\pi G\rho_\mathrm{total}$ ($\Phi_{\partial\Omega} = 0$ outside the inscribed circle).
     The test in `test/test_telescoping.jl` checks the solid marker count and unweighted sums over those markers.
     It compares volumetric heat capacity times temperature, bulk iron fraction and water fraction at `rtol = 1e-14`.
-    A separate test in `test/test_validation_accretion_telescoping.jl` compares volume integrals across two domain doublings at `rtol = 1e-13`.
+    A separate test in `test/test_validation_accretion_telescoping.jl` limits the relative drift of volume integrals after two domain doublings to `1.0e-13`.
     It checks temperature, water and the inventories of iron, hydrogen, carbon, nitrogen and sulfur.
     The temperature integral omits heat capacity.
-    These checks do not establish conservation of energy or redox state.
 
 **Known limit.** Although $(8/3)\pi G$ is exact at the surface of a uniform sphere, the 2-D cylindrical Green's function in `:poisson2d` overpredicts core-excess surface gravity in differentiated bodies by a factor of roughly $R/r_c$, which default `:enclosed_mass` avoids.
 

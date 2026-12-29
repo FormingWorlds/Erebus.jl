@@ -6,9 +6,11 @@ For the complete list of parameters, data types, physical units, and default val
 
 ---
 
-## 1. Configure a Hydrothermal Benchmark Simulation
+## 1. Configure a short run with radiogenic heating
 
-To set up a 2D hydrothermal circulation example with radiogenic heating and water phase changes, create a `.toml` configuration file with the following core sections:
+This example follows the first 10 steps of a cold body heated by radioactive decay.
+The ice stays frozen.
+Save these settings in `my_case.toml`.
 
 ```toml
 [grid]
@@ -32,7 +34,7 @@ dt_longest = 3168.80878  # Maximum timestep [Julian yr] (1e11 s)
 start_time = 2.25e6      # Start time [Julian yr] (2.25 Ma after CAIs)
 endtime    = 15.0e6      # End time [Julian yr] (15.0 Ma)
 start_step = 1           # Starting step index
-n_steps    = 10          # Total steps to run
+n_steps    = 10          # Last step number
 
 [thermodynamics]
 hr_al            = true   # Enable 26Al radiogenic decay heating
@@ -55,7 +57,7 @@ t_ambient = 170.0    # Disk temperature [K]
 
 Erebus stops before the first step when a run cannot lose heat and does not say `"insulated"`; [Heat loss and the insulated box](../explanations/boundary_conditions_and_limits.md#Heat-loss-and-the-insulated-box) explains why.
 
-Save your configuration as `my_case.toml`, then run it from Julia.
+Run the example from Julia.
 
 ```julia
 using Erebus
@@ -159,7 +161,9 @@ p_amb_space         = 1.0e-4               # Post-dispersal vacuum pressure [Pa]
 albedo              = 0.06                 # Post-dispersal Bond albedo
 ```
 
-During the simulation, the external boundary conditions smoothly transition from gas-rich disk conditions to solar radiative equilibrium in vacuum space.
+The disk temperature gives way to solar radiative equilibrium as the gas disperses.
+The [coupled escape model](../explanations/atmospheric_coupling_and_escape.md) requires the disk gas density to reach zero.
+With this transition width, the disk still contains gas at the end time of 15 Myr in the first example.
 
 ---
 

@@ -115,7 +115,10 @@ norm_val = distributed_norm(topo, X)
 ```
 
 The first index selects the field, the second the row and the third the column.
-With this shape the reductions exclude the halo on each side before they sum across ranks.
+The reductions omit `topo.halo_width` rows and columns on each side, even at a physical boundary.
+Include those margins in `local_op.Ny1` and `local_op.Nx1`.
+On multiple ranks, check that each physical node contributes exactly once.
+The reduction cannot detect a node that two ranks both count as interior.
 A reduction on a flat vector includes the halo entries.
 
 ### Migrating Marker Particles

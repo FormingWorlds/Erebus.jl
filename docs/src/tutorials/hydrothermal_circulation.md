@@ -2,7 +2,8 @@
 
 This tutorial walks through setting up and running a two-dimensional hydrothermal circulation simulation in `Erebus.jl` at $32 \times 32$ cell resolution ($Nx = 33, Ny = 33$).
 
-The benchmark uses an insulated boundary, so heat can move through the body but cannot leave it.
+The benchmark insulates the walls of the box.
+Heat can still pass from the rock to the surrounding air.
 The simulation couples:
 1. Radiogenic decay heating of $^{26}\text{Al}$ in a porous planetesimal.
 2. Phase change from frozen pore ice to liquid water at $T_m = 273.0\text{ K}$.
@@ -66,7 +67,7 @@ psurface = 1000.0   # Surface pressure [Pa]
 dt_initial = 3168.80878  # Timestep in Julian years (1e11 s)
 dt_longest = 3168.80878  # Maximum timestep [yr]
 start_time = 0.0          # Initial time [yr]
-n_steps    = 15           # Total steps to compute
+n_steps    = 15           # Last step number
 
 [thermodynamics]
 surface_temperature = "insulated"  # Closed box: no heat loss

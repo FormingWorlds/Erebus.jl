@@ -50,7 +50,7 @@ Heating is driven by the short-lived radionuclides $^{26}\text{Al}$ ($t_{1/2} = 
 
 Because the interior is thermally insulating ($k_{\text{rock}} \approx 2.5\text{ W/(m}\cdot\text{K)}$), the interior heats rapidly.
 In a real planetesimal the surface loses heat to its surroundings, so a cold crust stays above the hot interior.
-The short benchmark on this page has no heat loss at the surface: it sets `surface_temperature = "insulated"`, which closes the box.
+The short benchmark sets `surface_temperature = "insulated"`, so no heat crosses the walls of the box.
 
 ### 2. Pore Ice Melting and Hydrothermal Circulation
 
@@ -131,7 +131,7 @@ DTmax = 20.0                 # max temperature change per timestep [K]
 start_time = 2.25e6          # initial simulation time [yr] (2.25 Ma)
 endtime = 15.0e6             # maximum simulation time [yr] (15.0 Ma)
 start_step = 1               # starting timestep counter
-n_steps = 5                  # total number of timesteps to run
+n_steps = 5                  # Last step number
 
 [materials]
 tkm0 = [1350.0, 1350.0, 170.0]  # planet interior preheated above Fe-FeS eutectic (1213 K)

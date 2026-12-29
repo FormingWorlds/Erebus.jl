@@ -218,8 +218,8 @@ Full-loop spherical porous-shell benchmarks and the complete unit-test inventory
 
 !!! details "Key pinned unit-test and cross-code replay tolerances (`test/test_porosity_henke.jl`)"
     - **Constitutive & substep checks:** The grain radius agrees with the `BigFloat` root and the solid volume with its initial value to `1e-12`.
-      For a porosity drop of $10^{-5}$, the relative deviation of the onset law from quadrature must be below `1e-4`.
-      For a drop of $10^{-3}$, it must be below `1e-2`.
+      For a porosity drop of $10^{-5}$, the relative deviation of the onset law from quadrature must be below `1.0e-4`.
+      For a drop of $10^{-3}$, it must be below `1.0e-2`.
       The tests require an overflow error within 5 s and reject `dphi_max < 1e-12`.
       The single-step comparison with `i2elvis` (`tools/replay_i2elvis_porosity.jl`) uses 8 marker states and a relative tolerance of `1e-6`.
     - **Coupled Stokes & restart checks:** `phimin <= 1e-3` domain check; 200 km 4-step time step within `factor 3` of `model = "none"` with shear heating `< 1e-6 W/m^3`, water-parameter invariance `< 1e-10`, `pfm0` total-pressure tracking `< 1e-6`, and bitwise checkpoint-restart parity.

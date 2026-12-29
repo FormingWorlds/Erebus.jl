@@ -10,7 +10,12 @@ Melt can collect in sills below cold rock and release water and latent heat as i
     Both the melt velocity and the eruption condition use it with the opposite sign, as if it were melt overpressure.
     Start a new run with both options off if you used this pressure term.
     The code warns once per start when `compaction_active = true`, even if magma transport is off.
-    For a command-line run, read the warning in `Erebus_run.log` in the output directory.
+    With magma transport off, the setting has no effect on the melt flux.
+    The warning checks the current settings only.
+    A forced restart with both options off cannot undo melt movement in the saved state.
+    With `launch.jl` or `run_simulation(path)`, look for the warning in `Erebus_run.log` in the output directory.
+    File buffering can delay its appearance.
+    A direct call to `simulation_loop` uses the active Julia logger.
     The flow of pore water uses pore pressure directly and does not use this term.
 
 Silicate phase boundaries and magma-ocean turbulent conductivity appear in [Silicate Melting & Soft Turbulence](rock_melting.md).
@@ -83,8 +88,7 @@ When rising magma encounters a cold subsolidus chondritic lid, three optional sh
   This is the wrong sign for an eruption driven by melt overpressure.
 - **Exsolution** can transfer excess water from silicate melt to the pore fluid ([Volatile Solubility & Cold Venting](degassing_and_venting.md)).
 
-**Known limit.** These transfers leave carbon, nitrogen and sulfur on the marker.
-They do not move those elements into the pores.
+**Known limit.** Carbon, nitrogen and sulfur stay on the marker during these transfers.
 The melt transport step does not carry the dissolved volatile inventories, including water, with the melt.
 
 ### Dissipation, Sensible Heat, and Sill Crystallization

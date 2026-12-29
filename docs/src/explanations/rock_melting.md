@@ -58,9 +58,8 @@ The first term also accounts for sensible heat.
 
 ## Magma Suspension Rheology
 
-The model uses an exponential fit for the decrease in rock viscosity with melt fraction below the disaggregation threshold.
-Above that threshold, the logarithm of viscosity varies linearly with melt fraction toward the pure liquid value.
-Below the threshold, the model uses the following fit.
+Above the disaggregation threshold, the logarithm of viscosity varies linearly with melt fraction toward the pure liquid value.
+Below the threshold, Erebus uses an exponential fit with a model parameter for the slope.
 
 $$\eta(F_m) = \eta_\mathrm{solid}\exp(-\alpha_\eta F_m) \quad \text{for } F_m < \phi_\mathrm{crit}$$
 
