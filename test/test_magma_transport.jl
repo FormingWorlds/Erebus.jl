@@ -1,4 +1,5 @@
 using Test
+using Logging
 using Random
 using Erebus
 using Erebus.Config
@@ -1711,5 +1712,50 @@ Random.seed!(42)
         # Maximum latent heating in cold row i=2 (P-node row 3) cannot exceed heat capacity to liquidus
         q_lat_ceil = 3300.0 * 1000.0 * (1800.0 - 1350.0) / dt_sub_test
         @test 0.0 < maximum(Q_lat_sub) <= q_lat_ceil * (1.0 + 1.0e-10)
+    end
+end
+
+@testset "Compaction pressure warning at startup" begin
+    mktempdir() do dir
+        quick = load_config(joinpath(@__DIR__, "..", "configs", "test_quick.toml"))
+        cfg = override_config(
+            quick,
+            Dict(
+                "melting.active" => true,
+                "magma_transport.active" => true,
+                "magma_transport.compaction_active" => true,
+                "output.savematstep" => 1,
+            ),
+        )
+        log = IOBuffer()
+        with_logger(SimpleLogger(log, Logging.Warn)) do
+            state = simulation_loop(cfg; output_path=dir)
+            @test state.timestep == 2
+            warning = String(take!(log))
+            @test count("compaction_active", warning) == 1
+            @test occursin("wrong sign", warning)
+            @test occursin("compaction_active = false", warning)
+
+            checkpoint = joinpath(dir, "output_00001.jld2")
+            resumed = simulation_loop(cfg; output_path=dir, restart_from=checkpoint)
+            @test resumed.timestep == 2
+            @test count("compaction_active", String(take!(log))) == 1
+
+            for enabled in (true, false)
+                inactive = override_config(
+                    cfg,
+                    Dict(
+                        "magma_transport.active" => false,
+                        "magma_transport.compaction_active" => enabled,
+                    ),
+                )
+                simulation_loop(inactive; output_path=joinpath(dir, string(enabled)))
+                @test count("compaction_active", String(take!(log))) == Int(enabled)
+            end
+
+            invalid = SimulationConfig(; magma_transport=cfg.magma_transport)
+            @test_throws ArgumentError simulation_loop(invalid; output_path=dir)
+            @test !occursin("compaction_active", String(take!(log)))
+        end
     end
 end
