@@ -1491,25 +1491,39 @@ end
             end
             workflow(name) = read(joinpath(repo_root, ".github", "workflows", name), String)
             nightly = workflow("nightly.yml")
-            for (text, expected) in (
-                (workflow("CI.yml"), [(7, "all"), (2, "fast"), (4, "validation")]),
-                (nightly, [(6, "all")]),
+            # The weights are minutes with coverage. The validation files took 139 min with
+            # coverage and 73 min without it.
+            weight_map = Dict(sharding_mod.DEFAULT_TEST_WEIGHTS)
+            weight(f) = get(weight_map, f, sharding_mod.DEFAULT_FAST_TEST_WEIGHT)
+            @test sum(weight, validation) ≈ 139.0 rtol = 0.2
+
+            # Limits of the longest part, in minutes with coverage. A slow runner takes 1.48
+            # times as long and the other steps up to 9 min: 34 min fit in the 60 min of the
+            # coverage job. Without coverage 39 min take at most 30 of the 45 min.
+            for (text, expected, limits) in (
+                (
+                    workflow("CI.yml"),
+                    [(7, "all"), (2, "fast"), (4, "validation")],
+                    [34.0, 39.0, 39.0],
+                ),
+                (nightly, [(6, "all")], [39.0]),
             )
                 jobs = sharded_jobs(text)
                 @test [(job.n, job.group) for job in jobs] == expected
-                for job in jobs
+                for (job, limit) in zip(jobs, limits)
                     @test job.matrix == 1:(job.n)
                     @test job.named
                     files = group_files(job.group)
-                    run = reduce(
-                        vcat,
-                        [
-                            sharding_mod.select_test_shard(files, "$(k)/$(job.n)") for
-                            k in 1:(job.n)
-                        ],
-                    )
+                    parts = [
+                        sharding_mod.select_test_shard(files, "$(k)/$(job.n)") for
+                        k in 1:(job.n)
+                    ]
+                    run = reduce(vcat, parts)
                     @test sort(run) == sort(files)
                     @test allunique(run)
+                    minutes = [sum(weight, part) for part in parts]
+                    @test maximum(minutes) < limit
+                    @test maximum(minutes) / minimum(minutes) < 1.05
                 end
             end
             # Without its setting each part would run the full suite, a second job repeats it
@@ -1520,18 +1534,6 @@ end
             second_job =
                 rstrip(nightly) * "\n" * replace(job_text, "  test:" => "  extra-job:")
             @test [(job.n, job.group) for job in sharded_jobs(second_job)] == [(6, "all"), (6, "all")]
-
-            # The longest nightly part leaves at least 15 of its 45 minutes for the steps
-            # outside the tests (4 to 8 on ubuntu-latest) and for a slow runner
-            weight_map = Dict(sharding_mod.DEFAULT_TEST_WEIGHTS)
-            minutes = [
-                sum(
-                    get(weight_map, f, sharding_mod.DEFAULT_FAST_TEST_WEIGHT) for
-                    f in sharding_mod.select_test_shard(group_files("all"), "$(k)/6")
-                ) for k in 1:6
-            ]
-            @test maximum(minutes) < 30.0
-            @test maximum(minutes) / minimum(minutes) < 1.05
         end
 
         @testset "check_coverage.jl LCOV shard export, merge, and >90% floor" begin
