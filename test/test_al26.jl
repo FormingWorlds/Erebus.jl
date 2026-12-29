@@ -409,22 +409,62 @@ end
         @test ratio[1] ≈ (1 - 0.182) * (1 + 5450 / (9 * 3300)) rtol=1e-12
     end
 
-    @testset "An invalid dry volume leaves the iron inventory intact" begin
-        s = body()
-        props = Erebus.setup_marker_redox_properties(1, s.cfg.redox; initial_xfe_bulk=[1.0])
-        props.nFe3_m[1] = 1.0
-        metal, ratio = [1.0], [1.0]
-        @test_throws DomainError Erebus.update_marker_redox!(
-            props,
-            [1800.0],
-            [1.0e7],
-            s.cfg.redox;
-            Xfe_bulk=metal,
-            al26_ratio_m=ratio,
-            Fm=[0.75],
+    @testset "Metal fills a hydrated marker before silicate melting" begin
+        base = body(; X=0.5, T=300.0)
+        cfg = Erebus.override_config(
+            base.cfg,
+            Dict{String,Any}(
+                "coreformation.phi_pack" => 1.0,
+                "redox.serpentinization_redox" => true,
+                "melting.active" => true,
+            ),
         )
-        @test isone(props.nFe3_m[1]) && iszero(props.nFe2_m[1])
-        @test isone(metal[1]) && isone(ratio[1])
+        s = body(; X=0.5, config=cfg)
+        a, c = s.a, s.co
+        g = a.groups.redox
+        inputs = (; Xfe_bulk=a.Xfe_bulk, al26_ratio_m=a.al26_ratio_m, Xfem=a.Xfem)
+        Erebus._preupdate_marker_redox!(g, a.core, cfg, length(a); inputs...)
+        a.XWsolidm[s.rock] .= 0.0
+        a.tkm[s.rock] .= 1350.0
+        a.Xfem[s.rock] .= a.Xfe_bulk[s.rock]
+        Erebus.apply_metal_segregation!(
+            a.xm,
+            a.ym,
+            a.tm,
+            a.tkm,
+            a.phim,
+            a.Xfe_bulk,
+            a.Xfem,
+            length(a),
+            5.0e9,
+            cfg.coreformation;
+            coords=c,
+            rplanet=cfg.geometry.rplanet,
+            Fm=a.Fm,
+        )
+        m = argmax(a.Xfe_bulk)
+        @test isone(a.Xfe_bulk[m])
+        ferric = g.nFe3_m[m]
+        @test ferric > g.nFe2_m[m] * cfg.redox.initial_x_ferric
+        a.tkm[m] = 1800.0
+        result = try
+            Erebus._preupdate_marker_redox!(g, a.core, cfg, length(a); inputs...)
+        catch err
+            err isa DomainError || rethrow()
+            err
+        end
+        @test isnothing(result)
+        @test isequal(g.nFe3_m[m], ferric)
+        @test isone(a.Xfe_bulk[m]) && isone(a.al26_ratio_m[m])
+        power(s)
+        @test iszero(a.hrtotalm[m])
+
+        # Even the smallest positive silicate share admits exchange.
+        a.Xfe_bulk[m] = prevfloat(1.0)
+        inventory = 1 - a.Xfe_bulk[m]
+        Erebus._preupdate_marker_redox!(g, a.core, cfg, length(a); inputs...)
+        @test g.nFe3_m[m] < ferric
+        @test a.al26_ratio_m[m] * (1 - a.Xfe_bulk[m]) ≈ inventory rtol=1e-12
     end
 
     @testset "Retry restores metal and aluminium together" begin
