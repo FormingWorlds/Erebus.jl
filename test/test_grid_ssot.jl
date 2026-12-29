@@ -143,6 +143,7 @@ using Test
             n_test,
             h_test,
             refr_cfg;
+            al26_ratio_m=nothing,
             xm=xm_test,
             ym=ym_test,
             coords=coords_10,
@@ -156,6 +157,7 @@ using Test
             n_test,
             h_test,
             refr_cfg;
+            al26_ratio_m=nothing,
             xm=xm_test,
             ym=ym_test,
             coords=coords_10,

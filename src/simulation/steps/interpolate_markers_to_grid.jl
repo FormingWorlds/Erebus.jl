@@ -43,11 +43,12 @@ $(SIGNATURES)
 - `cfg`: Simulation configuration struct.
 - `marknum`: Number of active markers.
 - `Xfe_bulk`: Optional marker bulk metal volume fraction vector.
+- `al26_ratio_m`: Relative 26Al abundance per dry silicate volume [-], or `nothing` without `Xfe_bulk`.
 - `Xfem`: Optional marker molten metal volume fraction vector.
 - `F_extract_m`: Optional marker cumulative extracted melt fraction vector.
 
 # Returns
-- `Nothing`: Mutates `core.Fm`, `redox_props`, and `Xfe_bulk` in place.
+- `Nothing`: Updates melt, redox, metal and aluminium abundances in place.
 """
 function _preupdate_marker_redox!(
     redox_props,
@@ -55,6 +56,7 @@ function _preupdate_marker_redox!(
     cfg::SimulationConfig,
     marknum::Int;
     Xfe_bulk=nothing,
+    al26_ratio_m::Union{Nothing,AbstractVector{Float64}},
     Xfem=nothing,
     F_extract_m=nothing,
 )::Nothing
@@ -69,6 +71,7 @@ function _preupdate_marker_redox!(
         core.pfm0,
         cfg.redox;
         Xfe_bulk=Xfe_bulk,
+        al26_ratio_m=al26_ratio_m,
         Xfem=Xfem,
         XWsolidm=core.XWsolidm,
         Fm=core.Fm,
@@ -292,6 +295,7 @@ function interpolate_markers_to_grid!(
             cfg,
             marknum;
             Xfe_bulk=Xfe_bulk,
+            al26_ratio_m=has_metal ? markers.groups.metal.al26_ratio_m : nothing,
             Xfem=Xfem,
             F_extract_m=F_extract_m,
         )

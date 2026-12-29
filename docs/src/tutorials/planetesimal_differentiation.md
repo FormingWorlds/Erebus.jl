@@ -265,6 +265,20 @@ To simulate the complete 0 to 3.5 Ma sequence from a primordial cold start:
 
 ---
 
+### Compare the heat of two parcels at the same age
+
+From the repository root, run the small body tests.
+
+```bash
+julia --project=. test/test_al26.jl
+```
+
+In the test for organic matter and melt, follow the metal fraction before and after the reaction.
+As iron leaves the silicate, the same amount of aluminium occupies less dry silicate.
+The [relative concentration](../explanations/redox_partitioning_mineralogy.md#Heat-from-aluminium-when-iron-reacts) rises.
+Compare the product of the heat per unit volume and the volume of each marker.
+The [total aluminium power](../validation/core_formation.md#Aluminium-stays-in-the-rock-when-iron-reacts) must stay the same even if gas opens new pores.
+
 ## Related Documentation
 
 - [Iron Core Formation & Metal Segregation (Explanations)](../explanations/core_formation.md)

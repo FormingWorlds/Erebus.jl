@@ -212,8 +212,11 @@ Scaling volumetric grain heating by the anhydrous silicate volume share keeps th
 !!! details "CI chondrite phase split, anhydrous volume factor, and body-level limits"
     From host abundance $f_i$, initial isotopic ratio $r_{i,0}$, decay energy $E_i$, and mean life $\tau_i = t_{1/2,i}/\ln 2$, CI power $Q_i(t) = f_i r_{i,0}(E_i/\tau_i)e^{-t/\tau_i}$ splits at body metal mass fraction $w_m$ ($X_\mathrm{CI} = 0.182$, $X_m = \min(w_m, X_\mathrm{CI})$) into $Q_\mathrm{al,silicate} = Q_\mathrm{al}/(1 - X_m)$, $Q_\mathrm{fe,metal} = Q_\mathrm{fe}/X_\mathrm{CI}$, and $Q_\mathrm{fe,silicate} = (Q_\mathrm{fe}/X_\mathrm{CI})(X_\mathrm{CI} - X_m)/(1 - X_m)$ (using a 4-term Taylor series for $\Delta t/\tau_i < 10^{-8}$).
 
-    In `radiogenic_heating!`, $Q_\mathrm{radiogenic} = (1 - \phi)f_{D,\mathrm{vol}}(X_W^s)[(1 - \phi_\mathrm{fe})\rho_s(\overline{Q}_\mathrm{al,silicate} + \overline{Q}_\mathrm{fe,silicate}) + \phi_\mathrm{fe}\rho_\mathrm{metal}\overline{Q}_\mathrm{fe,metal}] + \phi H_{r,\mathrm{fluid}}$, where `anhydrous_silicate_volume_fraction` evaluates $f_{D,\mathrm{vol}}(X_W^s) = V_D^s/[(1 - X_W^s)V_D^s + X_W^s V_W^s]$ ($0.685$ at $X_W^s = 1$; set to $1$ when `reaction.active = false` or `porosity.model = :henke2012`).
-    Phase concentrations use body-level `coreformation.Xfe_bulk` and `materials.rhosolidm[1]`, without re-normalizing for `accretion.Xfe_bulk_accreted` or redox iron shifts.
+    In `radiogenic_heating!`, $Q_\mathrm{radiogenic} = (1 - \phi)f_{D,\mathrm{vol}}(X_W^s)[(1 - \phi_\mathrm{fe})\rho_s(r\overline{Q}_\mathrm{al,silicate} + \overline{Q}_\mathrm{fe,silicate}) + \phi_\mathrm{fe}\rho_\mathrm{metal}\overline{Q}_\mathrm{fe,metal}] + \phi H_{r,\mathrm{fluid}}$, where `anhydrous_silicate_volume_fraction` evaluates $f_{D,\mathrm{vol}}(X_W^s) = V_D^s/[(1 - X_W^s)V_D^s + X_W^s V_W^s]$ ($0.685$ at $X_W^s = 1$; set to $1$ when `reaction.active = false` or `porosity.model = :henke2012`).
+    The reference concentrations use `coreformation.Xfe_bulk` and `materials.rhosolidm[1]`.
+    The [relative aluminium concentration](redox_partitioning_mineralogy.md#Heat-from-aluminium-when-iron-reacts) $r$ accounts for the composition of accreted rock and the transfer of iron between silicate and metal.
+    It equals unity in the initial body.
+    The iron concentrations use the initial phase split throughout.
 
 **Where this is checked.** [Spherical Heat Conduction](../validation/thermal_conduction.md), `test/test_constants.jl`, `test/test_reaction_pathways.jl`, and [Ice, Hydration & Dehydration](../validation/ice_hydration.md).
 

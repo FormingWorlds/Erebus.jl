@@ -110,6 +110,7 @@ $(SIGNATURES)
       rock [W/m^3]
     - hrfluidm: radiogenic heat production in pore fluid [W/m^3] (zero: pore water carries no 26Al/60Fe)
     - hrmetalm: radiogenic heat production of 60Fe in metallic iron phase [W/m^3]
+    - hr26: contribution of 26Al to hrsolidm at the reference concentration [W/m^3]
 """
 function calculate_radioactive_heating(
     al,
@@ -143,6 +144,7 @@ function calculate_radioactive_heating(
         Q_silicate +=
             Q_radiogenic(f_al, ratio_al, E_al, tau_al, timesum; dt=dt) / w_silicate_ci
     end
+    hr26 = @SVector [Q_silicate * rhosolidm[1], Q_silicate * rhosolidm[2], 0.0]
     # Fluid phase: pore fluid (water/ice) carries no radiogenic isotopes
     hrfluidm = @SVector zeros(3)
     # 60Fe: planet ✓, crust ✓, space × (follows iron atoms: metal, and oxidised iron in silicate)
@@ -160,5 +162,69 @@ function calculate_radioactive_heating(
     @inbounds hrsolidm = @SVector [
         Q_silicate * rhosolidm[1], Q_silicate * rhosolidm[2], 0.0
     ]
-    return hrsolidm, hrfluidm, hrmetalm
+    return hrsolidm, hrfluidm, hrmetalm, hr26
+end
+
+"""
+Check the relative 26Al abundance of a rock marker.
+
+# Arguments
+- `r`: Abundance per dry silicate volume relative to the starting rock [-].
+
+# Returns
+- The input abundance.
+
+# Throws
+- `DomainError` for a nonpositive or nonfinite abundance.
+"""
+@inline function _check_al26_ratio(r)
+    isfinite(r) && r > 0 || throw(DomainError(r, "Invalid 26Al abundance in rock"))
+    return r
+end
+
+"""
+Check the paired marker arrays for metal and aluminium.
+
+# Arguments
+- `metal`, `ratio`: Metal volume fraction and relative 26Al abundance [-], or two absent arrays.
+
+# Returns
+- `nothing`.
+
+# Throws
+- `ArgumentError` for an absent partner and `DimensionMismatch` for different marker indices.
+"""
+function _check_al26_arrays(metal, ratio)
+    if metal === nothing || ratio === nothing
+        metal === ratio || throw(ArgumentError("Supply both metal and 26Al marker arrays"))
+    elseif axes(metal) != axes(ratio)
+        throw(DimensionMismatch("Metal and 26Al arrays must cover the same markers"))
+    end
+    return nothing
+end
+
+"""
+Conserve the 26Al inventory of a marker as iron enters or leaves the silicate.
+
+# Arguments
+- `ratio`: Relative 26Al abundance per dry silicate volume [-].
+- `m`: Marker index.
+- `before`, `after`: Dry nonmetal volumes [m^3], or shares of the same reference volume.
+
+# Returns
+- `nothing`. Updates the abundance in place.
+
+# Throws
+- `DomainError` for invalid volumes, abundances or a change in inventory.
+"""
+function _rescale_al26!(ratio, m, before, after)
+    isfinite(before) && before > 0 ||
+        throw(DomainError(before, "Invalid initial dry volume"))
+    isfinite(after) && after > 0 || throw(DomainError(after, "Invalid final dry volume"))
+    inventory = _check_al26_ratio(ratio[m]) * before
+    r = _check_al26_ratio(inventory / after)
+    isapprox(r * after, inventory; rtol=1e-12) ||
+        throw(DomainError(r, "Iron reaction changes the 26Al inventory"))
+    ratio[m] = r
+    return nothing
 end

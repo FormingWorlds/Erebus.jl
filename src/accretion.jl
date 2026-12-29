@@ -886,13 +886,15 @@ function _init_accreted_marker!(
 
     if haskey(markers.groups, :metal)
         metal = markers.groups.metal
-        T_eut = cfg !== nothing ? cfg.coreformation.T_eutectic : 1213.0
-        dT_met = cfg !== nothing ? cfg.coreformation.dT_metal : 50.0
-        F_fe = compute_metal_melt_fraction(
-            params.T_accreted; T_eutectic=T_eut, dT_metal=dT_met
-        )
+        cf = cfg === nothing ? CoreFormationConfig() : cfg.coreformation
+        F_fe = compute_metal_melt_fraction(params.T_accreted; cf.T_eutectic, cf.dT_metal)
         xfem_val = params.Xfe_accreted * F_fe
         @inbounds metal.Xfe_bulk[m] = params.Xfe_accreted
+        rho_s = cfg === nothing ? rhosolidm[1] : cfg.materials.rhosolidm[1]
+        w_start = metal_volume_to_mass_fraction(cf.Xfe_bulk, cf.rho_metal, rho_s)
+        w_added = metal_volume_to_mass_fraction(params.Xfe_accreted, cf.rho_metal, rho_s)
+        metal.al26_ratio_m[m] =
+            (1 - min(w_start, X_FE_REF_CHONDRITE)) / (1 - min(w_added, X_FE_REF_CHONDRITE))
         @inbounds metal.Xfem[m] = xfem_val
         @inbounds metal.Xfem0[m] = xfem_val
         @inbounds metal.Xfe_H_m[m] = 0.0

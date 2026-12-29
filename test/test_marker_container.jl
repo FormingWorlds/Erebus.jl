@@ -43,6 +43,7 @@ make_test_coordinates(Nx=33, Ny=33) = default_grid_coordinates()
             :Xmin_nitride_m,
             :Xmin_schreibersite_m,
             :Xmin_troilite_m,
+            :al26_ratio_m,
             :alphafluidcur,
             :alphasolidcur,
             :cohestotalm,
@@ -101,7 +102,7 @@ make_test_coordinates(Nx=33, Ny=33) = default_grid_coordinates()
 
         container_fields = Set(all_marker_array_names(markers))
         @test container_fields == expected_fields
-        @test length(container_fields) == 71
+        @test length(container_fields) == 72
     end
 
     @testset "Deep Copy Isolation" begin
@@ -653,6 +654,7 @@ make_test_coordinates(Nx=33, Ny=33) = default_grid_coordinates()
             Xfem=zeros(N),
             Xfem0=zeros(N),
             Xfe_bulk=fill(0.2, N),
+            al26_ratio_m=fill(1.05, N),
             XH2Om=fill(1.0, N),
             XCm=fill(100.0, N),
             XNm=fill(10.0, N),
@@ -683,6 +685,7 @@ make_test_coordinates(Nx=33, Ny=33) = default_grid_coordinates()
         @test haskey(d_raw, :Xmin_troilite_m)
         @test haskey(d_raw, :Xfe_H_m)
         @test d_raw[:Xfe_bulk][1] ≈ 0.2
+        @test isequal(d_raw[:al26_ratio_m], fill(1.05, N))
 
         # 3. _reconstruct_checkpoint_marker_arrays: full, partial, minimal
         core = markers.core
@@ -690,6 +693,7 @@ make_test_coordinates(Nx=33, Ny=33) = default_grid_coordinates()
             Xfem=zeros(N),
             Xfem0=zeros(N),
             Xfe_bulk=fill(0.2, N),
+            al26_ratio_m=fill(1.05, N),
             Xfe_H_m=zeros(N),
             Xfe_C_m=zeros(N),
             Xfe_N_m=zeros(N),
@@ -735,6 +739,7 @@ make_test_coordinates(Nx=33, Ny=33) = default_grid_coordinates()
         )
         rec_full = Erebus._reconstruct_checkpoint_marker_arrays(core, opt_full, N)
         @test haskey(rec_full.groups, :metal)
+        @test isequal(rec_full.al26_ratio_m, fill(1.05, N))
         @test haskey(rec_full.groups, :volatiles)
         @test haskey(rec_full.groups, :redox)
         @test haskey(rec_full.groups, :hcnspo)
@@ -768,6 +773,7 @@ make_test_coordinates(Nx=33, Ny=33) = default_grid_coordinates()
         )
         rec_part = Erebus._reconstruct_checkpoint_marker_arrays(core, opt_partial, N)
         @test haskey(rec_part.groups, :metal)
+        @test all(isone, rec_part.al26_ratio_m)
         @test haskey(rec_part.groups, :volatiles)
         @test !haskey(rec_part.groups, :redox)
         @test length(rec_part.groups.metal.Xfe_H_m) == N

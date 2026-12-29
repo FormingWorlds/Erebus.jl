@@ -372,7 +372,13 @@ end
     tkm_test = [1200.0, 1200.0]
     pfm_test = [1.0e7, 1.0e7]
     Erebus.update_marker_redox!(
-        props, tkm_test, pfm_test, cfg_rdx; Xfem=[0.0, 0.3], XWsolidm=[0.0, 0.0]
+        props,
+        tkm_test,
+        pfm_test,
+        cfg_rdx;
+        al26_ratio_m=nothing,
+        Xfem=[0.0, 0.3],
+        XWsolidm=[0.0, 0.0],
     )
     @test isapprox(props.nFe0_m[1], 0.0; atol=1e-12)
     @test props.nFe0_m[2] > 0.0
@@ -381,7 +387,13 @@ end
     # Serpentinization on marker 1 oxidizes Fe2+ to Fe3+, raising deltaIW further
     diw_before_serp = props.deltaIW_m[1]
     Erebus.update_marker_redox!(
-        props, tkm_test, pfm_test, cfg_rdx; Xfem=[0.0, 0.3], XWsolidm=[0.8, 0.0]
+        props,
+        tkm_test,
+        pfm_test,
+        cfg_rdx;
+        al26_ratio_m=nothing,
+        Xfem=[0.0, 0.3],
+        XWsolidm=[0.8, 0.0],
     )
     @test props.deltaIW_m[1] > diw_before_serp
     @test props.nFe3_m[1] > props.nFe3_m[2]
@@ -747,11 +759,18 @@ end
             X_refr_N_m,
             X_refr_H_m,
             cfg_ref;
+            al26_ratio_m=nothing,
             redox_props=props,
             redox_cfg=cfg_rdx,
         )
         Erebus.update_marker_redox!(
-            props, tkm, [1.0e7], cfg_rdx; Xfem=nothing, XWsolidm=nothing
+            props,
+            tkm,
+            [1.0e7],
+            cfg_rdx;
+            al26_ratio_m=nothing,
+            Xfem=nothing,
+            XWsolidm=nothing,
         )
 
         # 1. Monotonic gradual carbon devolatilization
@@ -930,7 +949,14 @@ end
 
     for _ in 1:5
         update_marker_redox!(
-            props, tkm, pfm, cfg_rdx; Xfe_bulk=Xfe_bulk, XWsolidm=XWsolidm, tm=tm
+            props,
+            tkm,
+            pfm,
+            cfg_rdx;
+            al26_ratio_m=ones(length(Xfe_bulk)),
+            Xfe_bulk=Xfe_bulk,
+            XWsolidm=XWsolidm,
+            tm=tm,
         )
     end
     @test isapprox(props.nFe2_m[1], fe2_after_buf; atol=1e-14)
@@ -939,7 +965,14 @@ end
     # 2. Prograde hydration oxidizes Fe2+ to Fe3+, and subsequent dehydration retains Fe3+
     XWsolidm[1] = 0.5
     update_marker_redox!(
-        props, tkm, pfm, cfg_rdx; Xfe_bulk=Xfe_bulk, XWsolidm=XWsolidm, tm=tm
+        props,
+        tkm,
+        pfm,
+        cfg_rdx;
+        al26_ratio_m=ones(length(Xfe_bulk)),
+        Xfe_bulk=Xfe_bulk,
+        XWsolidm=XWsolidm,
+        tm=tm,
     )
     fe3_hydrated = props.nFe3_m[1]
     fe2_hydrated = props.nFe2_m[1]
@@ -949,7 +982,14 @@ end
     # Dehydration (XWsolidm drops back to 0.0) does not reduce magnetite back to Fe2+
     XWsolidm[1] = 0.0
     update_marker_redox!(
-        props, tkm, pfm, cfg_rdx; Xfe_bulk=Xfe_bulk, XWsolidm=XWsolidm, tm=tm
+        props,
+        tkm,
+        pfm,
+        cfg_rdx;
+        al26_ratio_m=ones(length(Xfe_bulk)),
+        Xfe_bulk=Xfe_bulk,
+        XWsolidm=XWsolidm,
+        tm=tm,
     )
     @test isapprox(props.nFe3_m[1], fe3_hydrated; atol=1e-14)
     @test isapprox(props.nFe2_m[1], fe2_hydrated; atol=1e-14)
@@ -960,7 +1000,15 @@ end
     fe0_before_melt = props.nFe0_m[1]
     xfe_before_melt = Xfe_bulk[1]
     update_marker_redox!(
-        props, tkm_melt, pfm, cfg_rdx; Xfe_bulk=Xfe_bulk, XWsolidm=XWsolidm, Fm=Fm, tm=tm
+        props,
+        tkm_melt,
+        pfm,
+        cfg_rdx;
+        al26_ratio_m=ones(length(Xfe_bulk)),
+        Xfe_bulk=Xfe_bulk,
+        XWsolidm=XWsolidm,
+        Fm=Fm,
+        tm=tm,
     )
     @test props.nFe3_m[1] < fe3_hydrated
     @test props.nFe0_m[1] < fe0_before_melt
@@ -970,7 +1018,9 @@ end
     props_zero = setup_marker_redox_properties(1, cfg_rdx)
     props_zero.nFe2_m[1] = 0.0
     props_zero.nFe3_m[1] = 0.0
-    update_marker_redox!(props_zero, tkm, pfm, cfg_rdx; Xfe_bulk=[0.10], tm=tm)
+    update_marker_redox!(
+        props_zero, tkm, pfm, cfg_rdx; al26_ratio_m=[1.0], Xfe_bulk=[0.10], tm=tm
+    )
     @test isapprox(
         props_zero.nFe3_m[1] / (props_zero.nFe2_m[1] + props_zero.nFe3_m[1]),
         0.05;

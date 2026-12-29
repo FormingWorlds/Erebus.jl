@@ -490,7 +490,7 @@ end
 """
     speciate_pyrolysis_carbon_redox!(
         redox_props, redox_cfg, m::Int, T::Float64, scale::Float64,
-        d_c_gas::Float64, d_c_gr::Float64, d_h_gas::Float64, d_n_gas::Float64, Xfem
+        d_c_gas::Float64, d_c_gr::Float64, d_h_gas::Float64, d_n_gas::Float64, Xfem; al26_ratio_m, kwargs...
     )
 
 Speciate devolatilized carbon into CO, CO2, and CH4 based on local redox conditions and rock buffer capacity.
@@ -507,6 +507,7 @@ function speciate_pyrolysis_carbon_redox!(
     d_n_gas::Float64,
     Xfem;
     Xfe_bulk::Union{Nothing,AbstractVector{Float64}}=nothing,
+    al26_ratio_m::Union{Nothing,AbstractVector{Float64}},
     rho_s::Real=3000.0,
     rho_metal_val::Real=7000.0,
     phi_pack::Real=0.65,
@@ -663,6 +664,9 @@ function speciate_pyrolysis_carbon_redox!(
             phi_new = metal_mass_to_volume_fraction(w_new, rho_metal_val, rho_s)
             phi_target = max(Xfe_bulk[m], min(phi_pack_val, phi_new))
             dphi_fe0 = max(0.0, phi_target - Xfe_bulk[m])
+            if dphi_fe0 > 0
+                _rescale_al26!(al26_ratio_m, m, 1 - Xfe_bulk[m], 1 - phi_target)
+            end
             Xfe_bulk[m] = phi_target
             F_fe_local = compute_metal_melt_fraction(T)
             if F_fe_local > 0.0 && Xfem !== nothing
@@ -819,6 +823,7 @@ $(SIGNATURES)
 - `redox_cfg`: Optional RedoxConfig to govern pyrolysis redox coupling.
 - `Xfem`: Optional marker molten metallic iron volume fraction array.
 - `Xfe_bulk`: Optional marker bulk metallic iron volume fraction array.
+- `al26_ratio_m`: Relative 26Al abundance per dry silicate volume [-], or `nothing` without `Xfe_bulk`.
 - `rho_metal`: Metallic iron density [kg/m^3] (default: 7000.0).
 - `phi_pack`: Maximum metal volume fraction packing limit (default: 0.65).
 - `XH2Om`: Optional marker silicate water concentration array [wt%].
@@ -857,6 +862,7 @@ function update_marker_pyrolysis!(
     Xfem::Union{Nothing,AbstractVector{Float64}}=nothing,
     Xfe_bulk::Union{Nothing,AbstractVector{Float64}}=nothing,
     rho_metal::Real=7000.0,
+    al26_ratio_m::Union{Nothing,AbstractVector{Float64}},
     phi_pack::Real=0.65,
     XH2Om::Union{Nothing,AbstractVector{Float64}}=nothing,
     XCm::Union{Nothing,AbstractVector{Float64}}=nothing,
@@ -866,6 +872,7 @@ function update_marker_pyrolysis!(
     gas_m::Union{Nothing,AbstractVector{Float64}}=nothing,
 )
     marknum = length(tkm)
+    _check_al26_arrays(Xfe_bulk, al26_ratio_m)
     Xfe_bulk !== nothing &&
         length(Xfe_bulk) < marknum &&
         throw(DimensionMismatch("length(Xfe_bulk) must be >= marknum"))
@@ -952,6 +959,7 @@ function update_marker_pyrolysis!(
                 d_n_gas,
                 Xfem;
                 Xfe_bulk=Xfe_bulk,
+                al26_ratio_m=al26_ratio_m,
                 rho_s=rho_s,
                 rho_metal_val=rho_metal,
                 phi_pack=phi_pack,

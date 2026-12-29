@@ -317,6 +317,7 @@ $(SIGNATURES)
 
 # Keyword Arguments
 - `Xfe_bulk`: Optional marker bulk metal volume share array (for core segregation coupling).
+- `al26_ratio_m`: Relative 26Al abundance per dry silicate volume [-], or `nothing` without `Xfe_bulk`.
 - `Xfem`: Optional marker molten metal volume share array.
 - `XWsolidm`: Optional marker wet solid fraction array (for serpentinization coupling).
 - `Fm`: Optional marker silicate melt fraction array (for melt redox equilibration).
@@ -334,6 +335,7 @@ function update_marker_redox!(
     pfm::AbstractVector{Float64},
     cfg::RedoxConfig;
     Xfe_bulk::Union{Nothing,AbstractVector{Float64}}=nothing,
+    al26_ratio_m::Union{Nothing,AbstractVector{Float64}},
     Xfem::Union{Nothing,AbstractVector{Float64}}=nothing,
     XWsolidm::Union{Nothing,AbstractVector{Float64}}=nothing,
     Fm::Union{Nothing,AbstractVector{Float64}}=nothing,
@@ -342,6 +344,7 @@ function update_marker_redox!(
     rhosolid::Real=3000.0,
     rho_metal::Real=7000.0,
 )
+    _check_al26_arrays(Xfe_bulk, al26_ratio_m)
     if !cfg.active || redox_props === nothing || redox_props.deltaIW_m === nothing
         return nothing
     end
@@ -436,7 +439,11 @@ function update_marker_redox!(
             n_fe3 = nFe3_m[m]
             if abs(dn_fe0) > 0.0 && Xfe_bulk !== nothing && w_fe !== nothing
                 w_new = clamp(w_fe + dn_fe0 * M_Fe, 0.0, 1.0)
-                Xfe_bulk[m] = metal_mass_to_volume_fraction(w_new, rho_m, rho_s)
+                phi_new = metal_mass_to_volume_fraction(w_new, rho_m, rho_s)
+                if !isequal(phi_new, Xfe_bulk[m])
+                    _rescale_al26!(al26_ratio_m, m, 1 - Xfe_bulk[m], 1 - phi_new)
+                    Xfe_bulk[m] = phi_new
+                end
             end
         end
 
@@ -1759,6 +1766,7 @@ $(SIGNATURES)
     - tkm_rhocptotalm: total thermal energy of markers
     - etafluidcur_inv_kphim: (fluid viscosity)/permeability of markers
     - hrsolidm: vector of radiogenic heat production of solid materials
+      at uniform 26Al abundance. Simulations use `radiogenic_heating!` with marker abundances.
     - hrfluidm: vector of radiogenic heat production of fluid materials
     - phim: porosity of markers
     - XWˢm₀: previous wet solid molar fraction of markers
@@ -4506,6 +4514,7 @@ function replenish_markers!(
     Xfem0=nothing,
     Xfe_bulk=nothing,
     XH2Om=nothing,
+    al26_ratio_m=nothing,
     XCm=nothing,
     XNm=nothing,
     XSm=nothing,
@@ -4624,6 +4633,7 @@ function replenish_markers!(
                         Xfem,
                         Xfem0,
                         Xfe_bulk,
+                        al26_ratio_m,
                         XH2Om,
                         XCm,
                         XNm,
@@ -4757,6 +4767,11 @@ function replenish_markers!(
         Xfem0=Xfem0,
         Xfe_bulk=Xfe_bulk,
         XH2Om=XH2Om,
+        al26_ratio_m=if haskey(markers.groups, :metal)
+            markers.groups.metal.al26_ratio_m
+        else
+            nothing
+        end,
         XCm=XCm,
         XNm=XNm,
         XSm=XSm,

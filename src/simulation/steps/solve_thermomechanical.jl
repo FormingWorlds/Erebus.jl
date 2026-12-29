@@ -164,7 +164,7 @@ ws : SimulationWorkspaces
 Returns
 -------
 Nothing
-    Updates `state.markers.core.hrtotalm` and `state.grids.HR` in place using pre-pyrolysis step-start `phim` and `Xfe_bulk`.
+    Updates `state.markers.core.hrtotalm` and `state.grids.HR` in place with the porosity, metal fraction and 26Al abundance at the start of the step.
 """
 function _update_radiogenic_heating_for_dt!(
     state::SimulationState,
@@ -184,17 +184,20 @@ function _update_radiogenic_heating_for_dt!(
     end
 
     core = state.markers.core
-    Xfe_bulk = if haskey(state.markers.groups, :metal)
-        state.markers.groups.metal.Xfe_bulk
-    else
-        nothing
-    end
+    metal = get(state.markers.groups, :metal, nothing)
+    Xfe_bulk = metal === nothing ? nothing : metal.Xfe_bulk
+    ratio = metal === nothing ? nothing : metal.al26_ratio_m
 
     _swap_step_start_vec!(core.phim, ws.phim_hr_step_start)
     try
         _swap_step_start_vec!(Xfe_bulk, ws.Xfe_bulk_hr_step_start)
         try
-            radiogenic_heating!(state, coords, cfg)
+            _swap_step_start_vec!(ratio, ws.al26_ratio_hr_step_start)
+            try
+                radiogenic_heating!(state, coords, cfg)
+            finally
+                _swap_step_start_vec!(ratio, ws.al26_ratio_hr_step_start)
+            end
         finally
             _swap_step_start_vec!(Xfe_bulk, ws.Xfe_bulk_hr_step_start)
         end

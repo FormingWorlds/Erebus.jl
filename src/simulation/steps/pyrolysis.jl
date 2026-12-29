@@ -8,13 +8,13 @@ $(SIGNATURES)
 function update_pyrolysis!(
     state::SimulationState, coords::GridCoordinates, cfg::SimulationConfig
 )::Union{Nothing,Matrix{Float64}}
-    groups = state.markers.groups
+    (; core, groups) = state.markers
     hcnspo_props = get(groups, :hcnspo, nothing)
     if !cfg.refractory.active || !cfg.refractory.kinetics_active || hcnspo_props === nothing
         return nothing
     end
-    core = state.markers.core
     metal, redox_props, vols = get.(Ref(groups), (:metal, :redox, :volatiles), nothing)
+    marker_array(group, field) = group === nothing ? nothing : getfield(group, field)
     dhp_p = zeros(Float64, coords.Ny1, coords.Nx1)
     phim_target = cfg.reaction.active ? core.phinewm : core.phim
     water, gas_m = rock_water_mass(core, core.XWsolidm0, core.phim), zeros(length(core.tm))
@@ -35,14 +35,15 @@ function update_pyrolysis!(
         DHP=dhp_p,
         redox_props=redox_props,
         redox_cfg=cfg.redox,
-        Xfem=(metal !== nothing ? metal.Xfem : nothing),
-        Xfe_bulk=(metal !== nothing ? metal.Xfe_bulk : nothing),
+        Xfem=marker_array(metal, :Xfem),
+        Xfe_bulk=marker_array(metal, :Xfe_bulk),
+        al26_ratio_m=marker_array(metal, :al26_ratio_m),
         rho_metal=cfg.coreformation.rho_metal,
-        XH2Om=(vols !== nothing ? vols.XH2Om : nothing),
-        XCm=(vols !== nothing ? vols.XCm : nothing),
-        XNm=(vols !== nothing ? vols.XNm : nothing),
-        XSm=(vols !== nothing ? vols.XSm : nothing),
-        X_graphite_m=(vols !== nothing ? vols.X_graphite_m : nothing),
+        XH2Om=marker_array(vols, :XH2Om),
+        XCm=marker_array(vols, :XCm),
+        XNm=marker_array(vols, :XNm),
+        XSm=marker_array(vols, :XSm),
+        X_graphite_m=marker_array(vols, :X_graphite_m),
         gas_m=gas_m,
     )
     copyto!(cfg.reaction.active ? core.phim : core.phinewm, phim_target)

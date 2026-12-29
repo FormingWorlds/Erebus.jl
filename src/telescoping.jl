@@ -147,6 +147,7 @@ end
         Xfem=nothing,
         Xfem0=nothing,
         Xfe_bulk=nothing,
+        al26_ratio_m=nothing,
         XH2Om=nothing,
         XCm=nothing,
         XNm=nothing,
@@ -212,6 +213,7 @@ function telescope_marker_arrays!(
     Xfem::Union{Nothing,AbstractVector{<:Real}}=nothing,
     Xfem0::Union{Nothing,AbstractVector{<:Real}}=nothing,
     Xfe_bulk::Union{Nothing,AbstractVector{<:Real}}=nothing,
+    al26_ratio_m::Union{Nothing,AbstractVector{Float64}}=nothing,
     XH2Om::Union{Nothing,AbstractVector{<:Real}}=nothing,
     XCm::Union{Nothing,AbstractVector{<:Real}}=nothing,
     XNm::Union{Nothing,AbstractVector{<:Real}}=nothing,
@@ -365,6 +367,7 @@ function telescope_marker_arrays!(
                         push_if_not_nothing!(Xfem)
                         push_if_not_nothing!(Xfem0)
                         push_if_not_nothing!(Xfe_bulk)
+                        push_if_not_nothing!(al26_ratio_m, 1.0)
                         push_if_not_nothing!(XH2Om)
                         push_if_not_nothing!(XCm)
                         push_if_not_nothing!(XNm)
@@ -544,6 +547,7 @@ function telescope_marker_arrays!(
         Xfem=Xfem,
         Xfem0=Xfem0,
         Xfe_bulk=Xfe_bulk,
+        al26_ratio_m=haskey(grps, :metal) ? grps.metal.al26_ratio_m : nothing,
         XH2Om=XH2Om,
         XCm=XCm,
         XNm=XNm,
@@ -581,6 +585,7 @@ end
 
 Assert that all marker vectors in `markers.core` and all active groups in `markers.groups`
 have length equal to `marknum`. Throw `DimensionMismatch` if any vector length deviates.
+Throw `DomainError` if a rock marker has a nonpositive or nonfinite relative 26Al abundance.
 """
 function assert_marker_arrays_invariants(markers::MarkerArrays, marknum::Integer)
     for fn in fieldnames(CoreGroup)
@@ -603,6 +608,12 @@ function assert_marker_arrays_invariants(markers::MarkerArrays, marknum::Integer
                     ),
                 )
             end
+        end
+    end
+    if haskey(markers.groups, :metal)
+        ratio = markers.groups.metal.al26_ratio_m
+        for m in eachindex(markers.core.tm)
+            markers.core.tm[m] < 3 && _check_al26_ratio(ratio[m])
         end
     end
     return true

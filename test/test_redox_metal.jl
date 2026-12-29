@@ -21,6 +21,7 @@ using Erebus
             tkm,
             pfm,
             redox_cfg;
+            al26_ratio_m=ones(length(Xfe_bulk)),
             Xfe_bulk=Xfe_bulk,
             Xfem=Xfem,
             rhosolid=rho_s,
@@ -39,6 +40,7 @@ using Erebus
             tkm,
             pfm,
             redox_cfg;
+            al26_ratio_m=ones(length(Xfe_bulk)),
             Xfe_bulk=Xfe_bulk,
             Xfem=Xfem,
             rhosolid=rho_s,
@@ -54,6 +56,7 @@ using Erebus
             tkm,
             pfm,
             redox_cfg;
+            al26_ratio_m=ones(length(Xfe_bulk)),
             Xfe_bulk=Xfe_bulk,
             Xfem=Xfem,
             rhosolid=rho_s,
@@ -68,6 +71,7 @@ using Erebus
             tkm,
             pfm,
             redox_cfg;
+            al26_ratio_m=ones(length(Xfe_bulk)),
             Xfe_bulk=Xfe_bulk,
             Xfem=Xfem,
             rhosolid=rho_s,
@@ -121,6 +125,7 @@ using Erebus
             X_refr_N,
             X_refr_H,
             refractory_cfg;
+            al26_ratio_m=ones(length(Xfe_bulk)),
             redox_props=redox_props,
             redox_cfg=redox_cfg,
             Xfem=Xfem,
@@ -151,6 +156,7 @@ using Erebus
             tkm,
             [1.0e7],
             redox_cfg;
+            al26_ratio_m=ones(length(Xfe_bulk)),
             Xfe_bulk=Xfe_bulk,
             Xfem=Xfem,
             rhosolid=rho_s,
@@ -470,6 +476,7 @@ using Erebus
             X_refr_N,
             X_refr_H,
             refractory_cfg;
+            al26_ratio_m=ones(length(Xfe_bulk)),
             redox_props=redox_props,
             redox_cfg=redox_cfg,
             Xfem=Xfem,
@@ -506,6 +513,7 @@ using Erebus
             X_refr_N,
             X_refr_H,
             refractory_cfg;
+            al26_ratio_m=ones(length(Xfe_bulk)),
             redox_props=redox_props,
             redox_cfg=redox_cfg,
             Xfem=Xfem,
@@ -538,6 +546,7 @@ using Erebus
             X_refr_N,
             X_refr_H,
             refractory_cfg;
+            al26_ratio_m=ones(length(Xfe_bulk)),
             redox_props=redox_props,
             redox_cfg=redox_cfg,
             Xfem=Xfem,
@@ -569,6 +578,7 @@ using Erebus
             X_refr_N,
             X_refr_H,
             refractory_cfg;
+            al26_ratio_m=nothing,
             redox_props=redox_props,
             redox_cfg=redox_cfg,
             Xfem=Xfem_c3,

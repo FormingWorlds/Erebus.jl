@@ -103,6 +103,7 @@ function _extract_optional_marker_arrays(
         Xfem0,
         Xfe_bulk,
         Xfe_bulk_step_start,
+        al26_ratio_m=metal === nothing ? nothing : metal.al26_ratio_m,
         Xfem_step_start,
         F_extract_m,
         F_extract_m_step_start,
@@ -517,7 +518,7 @@ function setup_simulation_workspaces(
     fractured_cells_prev = zeros(Bool, coords.Ny, coords.Nx)
 
     has_hr = cfg.thermodynamics.hr_al || cfg.thermodynamics.hr_fe
-    has_metal = coreformation_active_val || cfg.redox.active
+    has_metal = coreformation_active_val || cfg.redox.active || cfg.thermodynamics.hr_fe
     has_metal_part = cfg.metal_partition.active
     magma_on = cfg.magma_transport.active
     vols_step_start_on =
@@ -567,6 +568,7 @@ function setup_simulation_workspaces(
         alloc_if(redox_on),
         alloc_if(redox_on),
         alloc_if(has_hr),
+        alloc_if(has_hr && has_metal),
         alloc_if(has_hr && has_metal),
         -1,
         PlasticCycleTracker(),
@@ -688,6 +690,7 @@ function _reconstruct_checkpoint_marker_arrays(
                 o.Xfem,
                 o.Xfem0,
                 o.Xfe_bulk,
+                haskey(o, :al26_ratio_m) ? o.al26_ratio_m : ones(marknum),
                 o.Xfe_H_m !== nothing ? o.Xfe_H_m : zeros(Float64, marknum),
                 o.Xfe_C_m !== nothing ? o.Xfe_C_m : zeros(Float64, marknum),
                 o.Xfe_N_m !== nothing ? o.Xfe_N_m : zeros(Float64, marknum),

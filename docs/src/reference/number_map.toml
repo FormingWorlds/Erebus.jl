@@ -3429,3 +3429,13 @@ test_name = "test_water_budget.jl"
 page = "howto/outputs.md"
 number = "1.0e-3"
 test_name = "test_water_budget.jl"
+
+[[entry]]
+page = "explanations/redox_partitioning_mineralogy.md"
+number = "0.182"
+test_name = "test_al26.jl"
+
+[[entry]]
+page = "validation/core_formation.md"
+number = "1e-12"
+test_name = "test_al26.jl"

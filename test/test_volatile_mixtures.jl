@@ -569,7 +569,15 @@ using Erebus.Particles
         m_N = [N_init, N_init, N_init]
         m_H = [H_init, H_init, H_init]
         up_res = update_marker_pyrolysis!(
-            m_tkm, dt_s, m_phim, m_C, m_N, m_H, refr_cfg; ppm_scale=true
+            m_tkm,
+            dt_s,
+            m_phim,
+            m_C,
+            m_N,
+            m_H,
+            refr_cfg;
+            al26_ratio_m=nothing,
+            ppm_scale=true,
         )
         @test up_res.total_dC_gas > 0.0
         @test up_res.total_dN_gas > 0.0
@@ -598,6 +606,7 @@ using Erebus.Particles
             m_N2,
             m_H2,
             refr_cfg;
+            al26_ratio_m=nothing,
             xm=xm_mock,
             ym=ym_mock,
             coords=coords_mock,
@@ -616,7 +625,7 @@ using Erebus.Particles
         props_rdx.nFe2_m .= 0.95
         props_rdx.nFe3_m .= 0.05
         p_lith = [1.0e7, 1.0e7, 1.0e7]
-        update_marker_redox!(props_rdx, m_tkm, p_lith, rdx_cfg)
+        update_marker_redox!(props_rdx, m_tkm, p_lith, rdx_cfg; al26_ratio_m=nothing)
         @test isapprox(props_rdx.deltaIW_m[1], 0.0; atol=1e-4)
 
         m_C3 = [C_init, C_init, C_init]
@@ -633,6 +642,7 @@ using Erebus.Particles
             m_N3,
             m_H3,
             refr_cfg;
+            al26_ratio_m=nothing,
             ppm_scale=true,
             redox_props=props_rdx,
             redox_cfg=rdx_cfg,
@@ -648,7 +658,7 @@ using Erebus.Particles
         @test isapprox(m_Xfem3[3], expected_xfem3; atol=1e-12)
 
         # Before core segregation: carbothermic smelting reduces FeO to Fe0 (metal-buffered)
-        update_marker_redox!(props_rdx, m_tkm, p_lith, rdx_cfg)
+        update_marker_redox!(props_rdx, m_tkm, p_lith, rdx_cfg; al26_ratio_m=nothing)
         @test isapprox(props_rdx.deltaIW_m[1], 0.0; atol=1e-4)
         @test props_rdx.nFe0_m[3] > 0.0
         @test props_rdx.deltaIW_m[3] <= 0.0
@@ -667,7 +677,12 @@ using Erebus.Particles
 
         # After core segregation: metallic Fe0 segregates to core, graphite buffers along CCO
         update_marker_redox!(
-            props_rdx, [300.0, 420.0, 1300.0], p_lith, rdx_cfg; Xfem=[0.0, 0.0, 0.0]
+            props_rdx,
+            [300.0, 420.0, 1300.0],
+            p_lith,
+            rdx_cfg;
+            al26_ratio_m=nothing,
+            Xfem=[0.0, 0.0, 0.0],
         )
         @test isapprox(props_rdx.nFe0_m[3], 0.0; atol=1e-12)
         @test props_rdx.deltaIW_m[3] > props_rdx.deltaIW_m[1]
@@ -909,6 +924,7 @@ using Erebus.Particles
             n_refr_a,
             h_refr_a,
             refr_cfg;
+            al26_ratio_m=nothing,
             XH2Om=xh2o_a,
             XCm=xc_a,
             XNm=xn_a,
@@ -971,6 +987,7 @@ using Erebus.Particles
             n_refr_b,
             h_refr_b,
             refr_cfg;
+            al26_ratio_m=ones(length(xfe_bulk_b)),
             XH2Om=xh2o_b,
             XCm=xc_b,
             XNm=xn_b,

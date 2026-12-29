@@ -416,6 +416,7 @@ mutable struct SimulationWorkspaces
     deltaIW_m_step_start::Union{Nothing,Vector{Float64}}
     phim_hr_step_start::Union{Nothing,Vector{Float64}}
     Xfe_bulk_hr_step_start::Union{Nothing,Vector{Float64}}
+    al26_ratio_hr_step_start::Union{Nothing,Vector{Float64}}
     hr_step_start_timestep::Int
     plastic_cycle::PlasticCycleTracker
     "Anderson history for the non-hydrofracture plastic loop"

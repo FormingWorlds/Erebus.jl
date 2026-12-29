@@ -66,7 +66,16 @@ using ArgParse
 
         # Test that calling update_marker_pyrolysis! with rhosolidm does not throw TypeError
         res = Erebus.update_marker_pyrolysis!(
-            tkm, dt, phim, X_C, X_N, X_H, cfg_refr; tm=tm, rhosolidm=rhosolidm
+            tkm,
+            dt,
+            phim,
+            X_C,
+            X_N,
+            X_H,
+            cfg_refr;
+            al26_ratio_m=nothing,
+            tm=tm,
+            rhosolidm=rhosolidm,
         )
         @test isapprox(res.total_dC_gas, 1.02238e-5, rtol=1e-3)
         @test isapprox(res.total_dN_gas, 1.27798e-6, rtol=1e-3)
@@ -94,6 +103,7 @@ using ArgParse
             X_N,
             X_H_zero,
             cfg_refr;
+            al26_ratio_m=nothing,
             tm=tm,
             rhosolidm=rhosolidm,
             redox_props=redox_props,

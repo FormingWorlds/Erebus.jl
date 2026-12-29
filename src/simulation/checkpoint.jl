@@ -272,6 +272,7 @@ function _collect_checkpoint_marker_dict(
     Xfem=nothing,
     Xfem0=nothing,
     Xfe_bulk=nothing,
+    al26_ratio_m=nothing,
     XH2Om=nothing,
     XCm=nothing,
     XNm=nothing,
@@ -338,7 +339,13 @@ function _collect_checkpoint_marker_dict(
         dict[:alphafluidcur] = alphafluidcur
         dict[:XWsolidm0] = XWsolidm0
         F_extract_m !== nothing && (dict[:F_extract_m] = F_extract_m)
-        Xfem !== nothing && (dict[:Xfem]=Xfem; dict[:Xfem0]=Xfem0; dict[:Xfe_bulk]=Xfe_bulk)
+        if Xfem !== nothing
+            _check_al26_arrays(Xfem, al26_ratio_m)
+            dict[:Xfem] = Xfem
+            dict[:Xfem0] = Xfem0
+            dict[:Xfe_bulk] = Xfe_bulk
+            dict[:al26_ratio_m] = al26_ratio_m
+        end
         XH2Om !== nothing &&
             (dict[:XH2Om]=XH2Om; dict[:XCm]=XCm; dict[:XNm]=XNm; dict[:XSm]=XSm)
         Xfe_H_m !== nothing && (
@@ -519,6 +526,7 @@ function save_state(
     Xfem=nothing,
     Xfem0=nothing,
     Xfe_bulk=nothing,
+    al26_ratio_m=nothing,
     M_atm_species::Union{Nothing,Dict{Symbol,Float64}}=nothing,
     M_escaped_species::Union{Nothing,Dict{Symbol,Float64}}=nothing,
     XH2Om=nothing,
@@ -590,6 +598,7 @@ function save_state(
         Xfem=Xfem,
         Xfem0=Xfem0,
         Xfe_bulk=Xfe_bulk,
+        al26_ratio_m=al26_ratio_m,
         XH2Om=XH2Om,
         XCm=XCm,
         XNm=XNm,
@@ -1001,7 +1010,7 @@ Restore optional marker groups from checkpoint data and validate array lengths.
 
 # Raises
 - `CheckpointError`: If any marker vector length does not match `marknum`, or if
-  `porosity.model = :henke2012` and an array of `PorosityGroup` is missing.
+  the stored 26Al abundance is invalid, or the dry model lacks a `PorosityGroup` array.
 """
 function restore_checkpoint_markers(data, core::CoreGroup, effective_cfg::SimulationConfig)
     group_pairs = Pair{Symbol,Any}[]
@@ -1023,7 +1032,16 @@ function restore_checkpoint_markers(data, core::CoreGroup, effective_cfg::Simula
         for k in fieldnames(MetalGroup)
             sk = string(k)
             v = get(data, sk, nothing)
-            if v !== nothing
+            if k === :al26_ratio_m
+                if !haskey(data, sk)
+                    v = ones(marknum)
+                end
+                v isa AbstractVector{Float64} &&
+                length(v) == marknum &&
+                all(x -> isfinite(x) && x > 0, v) ||
+                    throw(CheckpointError("Invalid 26Al abundance vector in checkpoint"))
+                push!(metal_vals, v)
+            elseif v !== nothing
                 push!(metal_vals, v)
             elseif k === :Xfe_bulk
                 bulk_init = zeros(Float64, marknum)

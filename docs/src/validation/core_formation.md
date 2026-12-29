@@ -286,6 +286,47 @@ There is no figure here because these checks assert single-step closed-form inte
 
 ---
 
+### Aluminium stays in the rock when iron reacts
+
+**Why this check exists.**
+If the aluminium concentration stays constant while iron leaves the silicate, the parcel loses aluminium and produces too little heat.
+The opposite transfer can give the parcel too much aluminium.
+
+**What it tests.**
+At a single age the test compares the aluminium decay power before and after the breakdown of organic matter and the exchange of iron between metal and melt.
+It repeats the comparison for dry and partly hydrated silicate.
+A separate case prescribes the growth of magnetite and accounts for its larger volume.
+The test also compares the power per kilogram of newly accreted dry rock with the power per kilogram of CI chondrite.
+
+**How we know the right answer.**
+Neither reaction transfers aluminium into the metal.
+The [concentration times the dry volume of silicate](../explanations/redox_partitioning_mineralogy.md#Heat-from-aluminium-when-iron-reacts) must therefore stay constant.
+To compare powers, the test multiplies the heat per unit volume by the marker volume, including its pores.
+For added rock with no more metal by mass than the iron content of CI chondrite, the same number of aluminium atoms per kilogram gives the same power per kilogram.
+
+**Why it matters.**
+An error here changes the energy available to melt the rock even when the time step is short.
+
+**How to read the plot.**
+These checks compare totals at one age and need no plot.
+
+**Known limit.**
+The magnetite case uses prescribed volumes.
+It tests the effect of volume growth on heat, without a model of the reaction rate.
+
+!!! details "Test details"
+    Reference: conservation of aluminium at fixed age.
+    The tolerance on the power ratio is relative to unity (`rtol=1e-12`).
+    A change in the aluminium concentration must leave the power from iron alone unchanged.
+    A shorter step must use the concentrations at the start of the step.
+    The restart and marker tests compare the stored ratios exactly.
+
+    Test set: `Aluminium in dry rock` in `test/test_al26.jl`.
+
+    ```bash
+    julia --project=. test/test_al26.jl
+    ```
+
 ## Checks of the 1-D reference model itself
 
 **Why this check exists.**

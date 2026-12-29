@@ -42,11 +42,13 @@ end
 
 """
 Marker arrays for core segregation and metal-silicate partitioning.
+`al26_ratio_m` is the relative abundance of 26Al per dry silicate volume [-].
 """
 struct MetalGroup
     Xfem::Vector{Float64}
     Xfem0::Vector{Float64}
     Xfe_bulk::Vector{Float64}
+    al26_ratio_m::Vector{Float64}
     Xfe_H_m::Vector{Float64}
     Xfe_C_m::Vector{Float64}
     Xfe_N_m::Vector{Float64}
@@ -406,7 +408,7 @@ end
     Base.resize!(m::MarkerArrays, new_len::Integer)
 
 Resize all vectors in core and active groups to `new_len`, zero-initializing grown elements.
-Grown `phi0` entries of the dry porosity group are 1 (no pressure history).
+New entries of `phi0` and `al26_ratio_m` start at 1.
 """
 function Base.resize!(m::MarkerArrays, new_len::Integer)
     for fn in fieldnames(CoreGroup)
@@ -417,7 +419,7 @@ function Base.resize!(m::MarkerArrays, new_len::Integer)
             v = getfield(grp, fn)
             old_len = length(v)
             _resize_zero_init!(v, new_len)
-            if grp isa PorosityGroup && fn === :phi0 && new_len > old_len
+            if fn in (:phi0, :al26_ratio_m) && new_len > old_len
                 fill!(view(v, (old_len + 1):new_len), 1.0)
             end
         end
@@ -446,7 +448,7 @@ end
     _append_restore_target_only_groups!(exprs, G1, src_gnames)
 
 Append generated code expressions that resize optional marker groups present on target `G1`
-but absent from `src_gnames` and initialize them to `0.0` (or `1.0` for `PorosityGroup.phi0`).
+but absent from `src_gnames` and initialize them to `0.0` (or `1.0` for `phi0` and `al26_ratio_m`).
 Generated expressions reference caller variables `target` and `source` in `restore_marker_arrays!`.
 
 # Arguments
@@ -463,7 +465,7 @@ function _append_restore_target_only_groups!(exprs::Vector{Expr}, G1::Type, src_
         qk = QuoteNode(k)
         for fn in fieldnames(T_tgt)
             qfn = QuoteNode(fn)
-            fill_val = (T_tgt === PorosityGroup && fn === :phi0) ? 1.0 : 0.0
+            fill_val = fn in (:phi0, :al26_ratio_m) ? 1.0 : 0.0
             push!(
                 exprs,
                 quote
@@ -484,7 +486,7 @@ end
     restore_marker_arrays!(target::MarkerArrays, source::MarkerArrays)
 
 Copy all vector contents from `source` to `target` in-place, resizing target arrays if needed.
-Target-only groups absent from `source` are resized to `length(source)` and zeroed (`phi0` set to `1.0`).
+Target-only groups absent from `source` are resized to `length(source)` and zeroed except for `phi0` and `al26_ratio_m`, which start at 1.
 """
 @generated function restore_marker_arrays!(
     target::MarkerArrays{G1}, source::MarkerArrays{G2}
@@ -536,7 +538,7 @@ end
     push_marker!(m::MarkerArrays; kwargs...)
 
 Append a single marker entry to core and present groups. A field without a keyword gets
-0 (`tm` gets 1, `phi0` of the dry porosity group 1, no pressure history).
+0 except for `tm`, `phi0` and `al26_ratio_m`, which start at 1.
 """
 function push_marker!(m::MarkerArrays; kwargs...)
     kw_dict = Dict{Symbol,Any}(kwargs)
@@ -548,7 +550,7 @@ function push_marker!(m::MarkerArrays; kwargs...)
     for grp in values(m.groups)
         for fn in fieldnames(typeof(grp))
             vec = getfield(grp, fn)
-            val = get(kw_dict, fn, grp isa PorosityGroup && fn === :phi0 ? 1.0 : 0.0)
+            val = get(kw_dict, fn, fn in (:phi0, :al26_ratio_m) ? 1.0 : 0.0)
             push!(vec, val)
         end
     end
@@ -671,7 +673,9 @@ function init_marker_arrays(
         end
         push!(
             group_pairs,
-            :metal => MetalGroup(Xfem, Xfem0, Xfe_bulk, Xfe_H_m, Xfe_C_m, Xfe_N_m, Xfe_S_m),
+            :metal => MetalGroup(
+                Xfem, Xfem0, Xfe_bulk, ones(marknum), Xfe_H_m, Xfe_C_m, Xfe_N_m, Xfe_S_m
+            ),
         )
     end
 

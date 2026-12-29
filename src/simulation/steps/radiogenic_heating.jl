@@ -12,6 +12,8 @@ $(SIGNATURES)
 - `XWsolidm0`: Marker wet silicate molar fraction vector [-].
 - `hrsolidm`, `hrfluidm`, `hrmetalm`: Phase volumetric radiogenic heating vectors [W/m^3].
 - `Xfe_bulk`: Optional marker bulk metallic iron volume fraction vector [-], or `nothing`.
+- `al26_ratio_m`: Relative 26Al abundance [-], or `nothing` without metal markers.
+- `hr26`: Silicate heating by 26Al at unit abundance [W/m^3].
 - `has_dry`: Whether dry sintered porosity (`porosity.model = :henke2012`) is active (`Bool`).
 - `phi_dry`: Marker dry porosity vector used when `has_dry` is `true` [-].
 - `rhosolidm`: Solid silicate reference density per material type [kg/m^3].
@@ -33,12 +35,18 @@ function _populate_marker_radiogenic_heating!(
     hrfluidm::SVector{3,Float64},
     hrmetalm::SVector{3,Float64};
     Xfe_bulk=nothing,
+    al26_ratio_m,
+    hr26::SVector{3,Float64},
     has_dry::Bool=false,
     phi_dry=phim,
     rhosolidm::SVector{3,Float64},
     rho_metal::Float64,
     reaction_active::Bool=false,
 )::Nothing
+    _check_al26_arrays(Xfe_bulk, al26_ratio_m)
+    if Xfe_bulk !== nothing && axes(tm) != axes(Xfe_bulk)
+        throw(DimensionMismatch("Metal abundance must cover all markers"))
+    end
     @inbounds for m in eachindex(tm)
         t_m = tm[m]
         if t_m < 3
@@ -60,7 +68,12 @@ function _populate_marker_radiogenic_heating!(
             else
                 1.0
             end
-            hr_solid_rock = ((1.0 - phi_fe) * hrsolidm[t_m] + phi_fe * hrmetalm[t_m]) * f_D
+            r = al26_ratio_m === nothing ? 1.0 : _check_al26_ratio(al26_ratio_m[m])
+            heat = hrsolidm[t_m]
+            if !isone(r)
+                heat += (r - 1.0) * hr26[t_m]
+            end
+            hr_solid_rock = ((1.0 - phi_fe) * heat + phi_fe * hrmetalm[t_m]) * f_D
             hrtotalm[m] = if has_dry
                 (1.0 - phi_dry[m]) * hr_solid_rock
             else
@@ -107,7 +120,7 @@ function radiogenic_heating!(
         X_FE_REF_CHONDRITE
     end
 
-    hrsolidm, hrfluidm, hrmetalm = calculate_radioactive_heating(
+    hrsolidm, hrfluidm, hrmetalm, hr26 = calculate_radioactive_heating(
         cfg.thermodynamics.hr_al,
         cfg.thermodynamics.hr_fe,
         timesum;
@@ -137,6 +150,8 @@ function radiogenic_heating!(
         hrfluidm,
         hrmetalm;
         Xfe_bulk=has_metal ? state.markers.groups.metal.Xfe_bulk : nothing,
+        al26_ratio_m=has_metal ? state.markers.groups.metal.al26_ratio_m : nothing,
+        hr26=hr26,
         has_dry=has_dry,
         phi_dry=has_dry ? state.markers.groups.porosity.phi_d : core.phim,
         rhosolidm=cfg.materials.rhosolidm,
@@ -147,7 +162,7 @@ function radiogenic_heating!(
 end
 
 """
-Snapshot pre-pyrolysis marker porosity and bulk iron fraction for mid-step radiogenic heating refresh.
+Store porosity, metal fraction and aluminium abundance before pyrolysis for a shorter step.
 
 $(SIGNATURES)
 
@@ -163,7 +178,7 @@ cfg : SimulationConfig
 Returns
 -------
 Nothing
-    Copies `state.markers.core.phim` into `ws.phim_hr_step_start` and `Xfe_bulk` into `ws.Xfe_bulk_hr_step_start`.
+    Copies the current porosity and composition into the heat buffers.
 """
 function snapshot_radiogenic_step_start!(
     ws::SimulationWorkspaces, state::SimulationState, cfg::SimulationConfig
@@ -173,6 +188,9 @@ function snapshot_radiogenic_step_start!(
     if haskey(state.markers.groups, :metal)
         _sync_step_start_vec!(
             ws.Xfe_bulk_hr_step_start, state.markers.groups.metal.Xfe_bulk
+        )
+        _sync_step_start_vec!(
+            ws.al26_ratio_hr_step_start, state.markers.groups.metal.al26_ratio_m
         )
     end
     ws.hr_step_start_timestep = state.timestep

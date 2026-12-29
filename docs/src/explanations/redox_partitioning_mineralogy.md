@@ -90,6 +90,39 @@ During a simulation, four physical processes evolve the redox state of rock mark
 
 **Where this is checked.** `test/test_redox.jl` and `test/test_volatile_mixtures.jl`.
 
+### Heat from aluminium when iron reacts
+
+When a reaction moves iron from silicate into metal, less silicate remains to hold the same aluminium.
+The decay power per unit volume of dry silicate then rises.
+A reaction that returns iron to the silicate dilutes its aluminium instead.
+At a given age, the total power of the aluminium in the parcel stays the same in both cases.
+
+On each marker with a metal inventory, `al26_ratio_m` gives the ratio $r$ of the aluminium-26 concentration to its initial value in dry silicate.
+Let $V$ denote the volume of solid other than metal, without bound water.
+Conservation of the aluminium inventory requires
+
+$$
+r_{\mathrm{after}} V_{\mathrm{after}} = r_{\mathrm{before}} V_{\mathrm{before}} .
+$$
+
+The factor $r$ multiplies only the aluminium term in the [decay power](governing_equations.md#Radiogenic-Decay-Kinetics-and-Hydration-Volume-Scaling).
+Changes in pore volume affect the heat per unit volume of the parcel, even at constant power.
+The alloy model treats iron-60 separately.
+If a reaction changes the volume fraction of metal, the fixed reference concentrations of iron-60 in metal and silicate need not conserve its inventory.
+
+Newly accreted rock has its own initial concentration.
+For a metal mass fraction $w$, let $s(w)=1-\min(w,0.182)$.
+At accretion, the new marker starts with $r=s(w_{\mathrm{initial}})/s(w_{\mathrm{added}})$.
+Equal compositions give $r=1$.
+With the default alloy, metal occupies 10% of the added rock by volume, compared with 20% of the initial rock.
+At a given age, a kilogram of added silicate therefore produces less heat than a kilogram of initial silicate.
+Using the initial concentration for both would give the added rock too much heat.
+
+**Known limit.** When metal flows between markers, the relative concentration stays on each marker.
+This can change the total aluminium inventory if the displaced silicate has a different concentration.
+
+See [the conservation check](../validation/core_formation.md#Aluminium-stays-in-the-rock-when-iron-reacts) and [the example](../tutorials/planetesimal_differentiation.md#Compare-the-heat-of-two-parcels-at-the-same-age).
+
 ### Sequential Buffer Hand-Off as Metallic Iron Drains
 
 As core formation removes free metal from a mantle parcel, the mineral equilibrium governing local oxygen fugacity hands off smoothly through three regimes:

@@ -7,7 +7,20 @@ using Test
 include("../benchmarks/validation_water_budget.jl")
 using .WaterBudgetValidation: small_body_config, YEAR_S
 
-"""Prepare a small body with metal volume fraction x, hydration X and temperature T [K]."""
+"""
+Prepare a small body at one age for the reaction and accretion tests.
+
+# Arguments
+- `x`, `X`, `T`: Metal volume fraction [-], hydrated mole fraction [-] and temperature [K].
+- `al`, `fe`: Select the heat sources.
+- `config`: Optional rock configuration with its own heat sources and temperature.
+
+# Returns
+- State, coordinates, workspace, configuration, rock indices and marker arrays.
+
+# Throws
+- Configuration errors from `init_simulation`.
+"""
 function body(; x=0.2, X=0.0, T=1000.0, al=true, fe=false, config=nothing)
     cfg = if config === nothing
         b = small_body_config(; X0=X, T0=T, phi0=0.05, reaction=false, heating=al)
@@ -17,7 +30,9 @@ function body(; x=0.2, X=0.0, T=1000.0, al=true, fe=false, config=nothing)
             solver=b.solver,
             time=b.time,
             reaction=b.reaction,
-            materials=MaterialConfig(; tkm0=b.materials.tkm0, XWsolidm_init=b.materials.XWsolidm_init),
+            materials=MaterialConfig(;
+                tkm0=b.materials.tkm0, XWsolidm_init=b.materials.XWsolidm_init
+            ),
             thermodynamics=ThermalConfig(; hr_al=al, hr_fe=fe, phim0=0.05),
             coreformation=CoreFormationConfig(; percolation_active=true, Xfe_bulk=x),
             redox=RedoxConfig(; active=true, serpentinization_redox=false),
@@ -37,10 +52,18 @@ function body(; x=0.2, X=0.0, T=1000.0, al=true, fe=false, config=nothing)
     end
 end
 
-"""Read the relative 26Al abundance in dry silicate. A uniform abundance gives one."""
-ratios(a) = hasproperty(a, :al26_ratio_m) ? a.al26_ratio_m : ones(length(a))
+"""
+Sum the total decay power, including the volume occupied by pores.
 
-"""Return power [W] on rock markers of fixed solid volume, excluding pore volume."""
+# Arguments
+- `s`: Body with marker amounts in moles and volumetric heat in W/m^3.
+
+# Returns
+- Decay power [W] at the current age, averaged over the step.
+
+# Throws
+- `DomainError` for invalid input to `radiogenic_heating!`.
+"""
 function power(s)
     Erebus.radiogenic_heating!(s.st, s.co, s.cfg)
     c = s.a.core
@@ -48,11 +71,23 @@ function power(s)
         x = c.XWsolidm0[m]
         v = c.n_rock_m[m] * ((1 - x) * Erebus.VDˢ + x * Erebus.VWˢ)
         hasproperty(c, :v_metal_m) && (v += c.v_metal_m[m])
-        c.hrtotalm[m] * v / (1 - c.phim[m])
+        return c.hrtotalm[m] * v / (1 - c.phim[m])
     end
 end
 
-"""Drive iron into or out of the melt with an excess of ferrous or ferric iron."""
+"""
+Drive iron into or out of the melt.
+
+# Arguments
+- `s`: Body with redox chemistry and metal.
+- `ferric`: Give the silicate ferric iron if true and ferrous iron otherwise.
+
+# Returns
+- `nothing`. Updates iron abundances and the grid.
+
+# Throws
+- Errors from marker interpolation.
+"""
 function melt!(s, ferric)
     g = s.a.groups.redox
     g.nFe2_m[s.rock] .= ferric ? 0.0 : 1.0
@@ -72,7 +107,11 @@ end
         @testset "Iron and FeS in dry and hydrated rock" begin
             for mix in R.ROCK_MIXES, X in (0.0, 0.5), T in (700.0, 1300.0)
                 cfg = R.mix_body_config(
-                    mix; X0=X, flow=true, phi0=0.05, T0=T,
+                    mix;
+                    X0=X,
+                    flow=true,
+                    phi0=0.05,
+                    T0=T,
                     refractory=RefractoryConfig(; active=true, kinetics_active=true),
                 )
                 th = R.RMV.with_fields(cfg.thermodynamics; hr_al=true, hr_fe=false)
@@ -97,14 +136,12 @@ end
             iron = n * 7.092
             product = n * extent * 44.52 / 3
             s.metal.Xfe_bulk[m] = iron / (iron + rock)
-            ratios(s.a)[m] = 1.0
+            s.a.al26_ratio_m[m] = 1.0
             Erebus.radiogenic_heating!(s.st, s.co, s.cfg)
             before = s.a.hrtotalm[m] * (rock + iron)
             after = rock + product + (1 - extent) * iron
             s.metal.Xfe_bulk[m] = (1 - extent) * iron / after
-            if isdefined(Erebus, :_rescale_al26!)
-                Erebus._rescale_al26!(ratios(s.a), m, rock, rock + product)
-            end
+            Erebus._rescale_al26!(s.a.al26_ratio_m, m, rock, rock + product)
             Erebus.radiogenic_heating!(s.st, s.co, s.cfg)
             @test after > rock + iron
             @test s.a.hrtotalm[m] * after / before ≈ 1.0 rtol=1e-12
@@ -131,12 +168,12 @@ end
         x = Erebus.metal_mass_to_volume_fraction(0.10, 5450.0, 3300.0)
         s = body(; x, al=false, fe=true)
         before = power(s)
-        ratios(s.a)[s.rock] .= 1.1
+        s.a.al26_ratio_m[s.rock] .= 1.1
         @test isfinite(before) && before > 0
         @test isequal(power(s), before)
         control = body(; x)
         initial = power(control)
-        ratios(control.a)[control.rock] .= 1.1
+        control.a.al26_ratio_m[control.rock] .= 1.1
         @test power(control) / initial ≈ 1.1 rtol=1e-12
     end
 
@@ -144,19 +181,58 @@ end
         s = body()
         expected = ones(length(s.a))
         expected[s.rock[1:2:end]] .= 1.05
-        ratios(s.a) .= expected
+        s.a.al26_ratio_m .= expected
         mktempdir() do dir
             path = joinpath(dir, "rock.jld2")
             Erebus.save_state(path, s.st, s.co, s.cfg)
             restored = first(Erebus.load_simulation_state(path))
-            @test isequal(ratios(restored.markers), expected)
+            @test isequal(restored.markers.al26_ratio_m, expected)
             data = JLD2.load(path)
             delete!(data, "al26_ratio_m")
             old = joinpath(dir, "uniform.jld2")
             JLD2.save(old, data)
             uniform = first(Erebus.load_simulation_state(old))
-            @test all(isone, ratios(uniform.markers))
+            @test all(isone, uniform.markers.al26_ratio_m)
             @test hasproperty(uniform.markers, :al26_ratio_m)
+        end
+    end
+
+    @testset "Marker abundance in an array checkpoint" begin
+        s = body()
+        r = s.a.al26_ratio_m
+        r[first(s.rock)] = 1.05
+        metal = (; Xfem=s.metal.Xfem, Xfem0=s.metal.Xfem0, Xfe_bulk=s.metal.Xfe_bulk)
+        saved = Erebus._collect_checkpoint_marker_dict(nothing; metal..., al26_ratio_m=r)
+        @test isequal(saved[:al26_ratio_m], r)
+        @test_throws ArgumentError Erebus._collect_checkpoint_marker_dict(nothing; metal...)
+        data = Dict{String,Any}(string(k) => v for (k, v) in pairs(saved))
+        restored = Erebus.restore_checkpoint_markers(data, s.a.core, s.cfg)
+        @test isequal(restored.al26_ratio_m, r)
+        for invalid in (nothing, true, [1.0], trues(length(r)), fill("bad", length(r)))
+            data["al26_ratio_m"] = invalid
+            @test_throws Erebus.CheckpointError Erebus.restore_checkpoint_markers(
+                data, s.a.core, s.cfg
+            )
+        end
+        for invalid in (0.0, -1.0, Inf, -Inf, NaN)
+            r[first(s.rock)] = invalid
+            data["al26_ratio_m"] = r
+            @test_throws Erebus.CheckpointError Erebus.restore_checkpoint_markers(
+                data, s.a.core, s.cfg
+            )
+            @test_throws DomainError Erebus.assert_marker_arrays_invariants(
+                s.a, length(s.a)
+            )
+            @test_throws DomainError Erebus.radiogenic_heating!(s.st, s.co, s.cfg)
+        end
+    end
+
+    @testset "Dry volumes and abundance must be positive and finite" begin
+        r = [1.05]
+        for invalid in (0.0, -1.0, Inf, -Inf, NaN)
+            @test_throws DomainError Erebus._rescale_al26!(r, 1, invalid, 1.0)
+            @test_throws DomainError Erebus._rescale_al26!(r, 1, 1.0, invalid)
+            @test isequal(r, [1.05])
         end
     end
 
@@ -165,13 +241,13 @@ end
         a = copy(s.a)
         resize!(a, 1)
         a.tm[1] = 1
-        ratios(a)[1] = 1.05
+        a.al26_ratio_m[1] = 1.05
         dims = (s.co.Nym, s.co.Nxm)
         n = Erebus.replenish_markers!(
             a, fill(Inf, dims), zeros(Int, dims); coords=s.co, cfg=s.cfg, randomized=false
         )
         @test n > 1
-        @test isequal(ratios(a)[2:end], fill(1.05, n - 1))
+        @test isequal(a.al26_ratio_m[2:end], fill(1.05, n - 1))
     end
 
     @testset "Air added around the body starts with unit abundance" begin
@@ -181,11 +257,14 @@ end
         resize!(s.a, n + 2)
         s.a.tm[end] = 3
         Erebus.telescope_marker_arrays!(
-            s.a; old_coords=s.co, new_coords=Erebus.compute_telescoped_coordinates(s.co), cfg=s.cfg
+            s.a;
+            old_coords=s.co,
+            new_coords=Erebus.compute_telescoped_coordinates(s.co),
+            cfg=s.cfg,
         )
         @test length(s.a) > n + 2
         @test hasproperty(s.a, :al26_ratio_m)
-        @test all(isone, ratios(s.a)[(n + 1):end])
+        @test all(isone, s.a.al26_ratio_m[(n + 1):end])
     end
 
     @testset "Accreted dry rock has its own chondritic inventory" begin
@@ -197,11 +276,16 @@ end
         m = first(s.rock)
         rho = s.cfg.materials.rhosolidm[1]
         iron = s.cfg.coreformation.rho_metal
-        for x in (0.0, Erebus.metal_mass_to_volume_fraction(0.05, iron, rho),
-                  0.10, Erebus.metal_mass_to_volume_fraction(0.182, iron, rho), 0.2)
+        for x in (
+            0.0,
+            Erebus.metal_mass_to_volume_fraction(0.05, iron, rho),
+            0.10,
+            Erebus.metal_mass_to_volume_fraction(0.182, iron, rho),
+            0.2,
+        )
             s.a.tm[m] = 3
             s.a.xm[m], s.a.ym[m] = s.co.xcenter, s.co.ycenter
-            ratios(s.a)[m] = 1.05
+            s.a.al26_ratio_m[m] = 1.05
             n = Erebus.advance_accretion_boundary!(
                 0.0, 1.0, s.a; coords=s.co, cfg=s.cfg, Xfe_accreted=x, XWsolid_accreted=0.0
             )
@@ -210,16 +294,46 @@ end
             density = rho * (1 - x) + iron * x
             per_kg = s.a.hrtotalm[m] / (1 - s.a.phim[m]) / density
             if isapprox(x, 0.2)
-                @test isone(ratios(s.a)[m])
+                @test isone(s.a.al26_ratio_m[m])
             else
                 @test per_kg / q ≈ 1.0 rtol=1e-12
             end
         end
     end
 
+    @testset "Reaction paths need the abundance with metal" begin
+        s = body()
+        a = s.a
+        args = (a.groups.redox, a.tkm, a.pfm0, s.cfg.redox)
+        @test_throws UndefKeywordError Erebus.update_marker_redox!(args...)
+        @test_throws ArgumentError Erebus.update_marker_redox!(
+            args...; Xfe_bulk=s.metal.Xfe_bulk, al26_ratio_m=nothing
+        )
+        @test_throws DimensionMismatch Erebus.update_marker_redox!(
+            args...; Xfe_bulk=s.metal.Xfe_bulk, al26_ratio_m=[1.0]
+        )
+        refractory = a.groups.hcnspo
+        pyro = (
+            a.tkm,
+            s.st.dt,
+            a.phim,
+            refractory.X_refr_C_m,
+            refractory.X_refr_N_m,
+            refractory.X_refr_H_m,
+            s.cfg.refractory,
+        )
+        @test_throws UndefKeywordError Erebus.update_marker_pyrolysis!(pyro...)
+        @test_throws ArgumentError Erebus.update_marker_pyrolysis!(
+            pyro...; Xfe_bulk=s.metal.Xfe_bulk, al26_ratio_m=nothing
+        )
+        @test_throws DimensionMismatch Erebus.update_marker_pyrolysis!(
+            pyro...; Xfe_bulk=s.metal.Xfe_bulk, al26_ratio_m=[1.0]
+        )
+    end
+
     @testset "A shorter step uses the composition before the reaction" begin
         s = body()
-        ratios(s.a)[s.rock] .= 1.05
+        s.a.al26_ratio_m[s.rock] .= 1.05
         s.st.dt /= 2
         power(s)
         expected = copy(s.a.hrtotalm)
@@ -235,12 +349,18 @@ end
             thread_buffers=s.ws.thread_buffers,
             interp_arrays=s.ws.interp_arrays,
         )
-        reacted = copy(ratios(s.a))
+        reacted = copy(s.a.al26_ratio_m)
         @test all(>(1.05), reacted[s.rock])
         s.st.dt /= 2
         Erebus._update_radiogenic_heating_for_dt!(s.st, s.co, s.cfg, s.ws)
         @test isequal(s.a.hrtotalm, expected)
-        @test isequal(ratios(s.a), reacted)
+        @test isequal(s.a.al26_ratio_m, reacted)
+        @test all(isequal(1.05), s.ws.al26_ratio_hr_step_start[s.rock])
+        s.st.dt = -1.0
+        @test_throws DomainError Erebus._update_radiogenic_heating_for_dt!(
+            s.st, s.co, s.cfg, s.ws
+        )
+        @test isequal(s.a.al26_ratio_m, reacted)
     end
 end
 
