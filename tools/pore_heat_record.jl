@@ -151,7 +151,13 @@ An input or parse error for missing model files or invalid configuration data.
 function pore_heat_record_errors(data; root=joinpath(@__DIR__, ".."))
     meta, cfg, metrics = data["metadata"], data["config"], data["metrics"]
     errors = String[]
-    meta["config_sha256"] == sphere_input_digest(root) ||
+    input_digest = try
+        sphere_input_digest(root)
+    catch err
+        err isa ArgumentError || rethrow()
+        return [sprint(showerror, err)]
+    end
+    meta["config_sha256"] == input_digest ||
         push!(errors, "The sphere inputs differ from the record")
     get(meta, "page", "") == "validation/pore_heat.md" ||
         push!(errors, "Expected the pore heat page")
