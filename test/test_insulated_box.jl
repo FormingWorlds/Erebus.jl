@@ -160,6 +160,18 @@ const IB_SWITCHES = (
                 @test occursin("cannot lose heat", msg)
                 @test !ispath(out)
             end
+            out = joinpath(d, "cli")
+            toml = joinpath(d, "restart.toml")
+            write(
+                toml,
+                "[output]\noutput_dir = \"$(escape_string(out))\"\n" *
+                "restart_from = \"$(escape_string(ckpt))\"\n",
+            )
+            @test load_config(toml).output.restart_from == ckpt
+            msg = ib_message(() -> run_simulation(toml; force_restart_config=true))
+            @test occursin("cannot lose heat", msg)
+            @test occursin("configs/default.toml", msg)
+            @test !ispath(out)
             next = ib_config(; surface_temperature=:insulated, n_steps=2)
             st = ib_quiet() do
                 simulation_loop(next; output_path=d, restart_from=ckpt)
@@ -228,7 +240,8 @@ const IB_SWITCHES = (
             (; surface_radiation=true),
             (; atmosphere=AtmosphereConfig(; active=true)),
         )
-            @test gain(ib_run(ib_config(; kw..., body...)).markers.core) < 0.9 * decay
+            heat = gain(ib_run(ib_config(; kw..., body...)).markers.core)
+            @test 0.0 < heat < 0.9 * decay
         end
     end
 
