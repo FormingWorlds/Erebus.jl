@@ -1491,26 +1491,32 @@ end
             end
             workflow(name) = read(joinpath(repo_root, ".github", "workflows", name), String)
             nightly = workflow("nightly.yml")
-            # The weights are minutes with coverage. The validation files took 139 min with
-            # coverage and 73 min without it. Each one needs a weight, since most are slow.
+            # Minutes with coverage; each validation file needs its own, since most are slow
             weight_map = Dict(sharding_mod.DEFAULT_TEST_WEIGHTS)
             weight(f) = get(weight_map, f, sharding_mod.DEFAULT_FAST_TEST_WEIGHT)
-            @test sum(weight, validation) ≈ 139.0 rtol = 0.05
-            @test issubset(validation, keys(weight_map))
+            no_weight_in_test_sharding_jl = setdiff(validation, keys(weight_map))
+            @test no_weight_in_test_sharding_jl == String[]
+            # For a new, removed or faster validation file, measure it with coverage and change its
+            # weight in tools/test_sharding.jl and this total (73 min without coverage)
+            @test sum(weight, validation) ≈ 134.0 rtol = 0.05
 
-            # Per job: parts, group and limit of the longest part, in minutes of the weights.
-            # The slowest runner took 1.53 times the weights plus 9 min of other steps, so 33 min
-            # fit in 60 min. Without coverage 39 min are at most 30 min at the usual speed.
-            for (text, expected) in (
-                (
-                    workflow("CI.yml"),
-                    [(7, "all", 33.0), (2, "fast", 39.0), (4, "validation", 39.0)],
-                ),
-                (nightly, [(6, "all", 39.0)]),
-            )
+            # Per job: parts, group, minutes per minute of weight for a validation file and for
+            # another file, and the limit of the longest part in minutes. Only the validation
+            # files halve without coverage; Julia 1.13 runs the other files faster than 1.12.
+            jobs_ci = [
+                (7, "all", 1.0, 1.0, 32.0),
+                (2, "fast", 0.54, 0.6, 23.0),
+                (4, "validation", 0.54, 0.6, 23.0),
+            ]
+            # The slowest runner took 1.56 times the minutes plus 9 min of other steps, so 32 min
+            # fit in 60 min and 23 min in 45 min. The 26 min of a nightly part fit in 45 min on a
+            # runner with 1.38 times the minutes; the slowest nightly runner had 1.39.
+            for (text, expected) in
+                ((workflow("CI.yml"), jobs_ci), (nightly, [(6, "all", 0.54, 1.0, 26.0)]))
                 jobs = sharded_jobs(text)
                 @test [(job.n, job.group) for job in jobs] == [e[1:2] for e in expected]
-                for (job, (_, _, limit)) in zip(jobs, expected)
+                for (job, (_, _, validation_share, other_share, limit)) in
+                    zip(jobs, expected)
                     @test job.matrix == 1:(job.n)
                     @test job.named
                     files = group_files(job.group)
@@ -1521,9 +1527,11 @@ end
                     run = reduce(vcat, parts)
                     @test sort(run) == sort(files)
                     @test allunique(run)
-                    minutes = [sum(weight, part) for part in parts]
-                    @test maximum(minutes) < limit
-                    @test maximum(minutes) / minimum(minutes) < 1.05
+                    loads = [sum(weight, part) for part in parts]
+                    @test maximum(loads) / minimum(loads) < 1.05
+                    share(f) = f in validation ? validation_share : other_share
+                    @test maximum(sum(f -> share(f) * weight(f), part) for part in parts) <
+                        limit
                 end
             end
             # Without its setting each part would run the full suite, a second job repeats it
