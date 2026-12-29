@@ -70,7 +70,17 @@ end
     m = findfirst(<(3), markers.core.tm)
     hand = mix_solid_by_hand(mix)
     @test isapprox(hand.rho, rho_rock; atol=6.0e-3)
-    @test isapprox(markers.groups.metal.Xfe_bulk[m], hand.share; rtol=1.0e-10)
+    (; metal) = markers.groups
+    @test isapprox(metal.Xfe_bulk[m], hand.share; rtol=1.0e-10)
+    parts = mix_metal_parts((; Xfe_S_m=[metal.Xfe_S_m[m]]), [1.0])
+    @test isapprox(
+        Erebus.sulfide_volume_share(metal.Xfe_S_m[m] * 1.0e-6),
+        only(parts.sulfide);
+        rtol=1.0e-12,
+    )
+    rho_metal, free_iron = Erebus._metal_of_marker(NaN, metal.Xfe_S_m, m)
+    @test isapprox(rho_metal, only(parts.mass); rtol=1.0e-12)
+    @test isapprox(free_iron, mix.iron / (mix.iron + mix.sulfide); atol=1.0e-12)
     phi = 1.0e-6
     # The numbers of the rock with an empty share of pores, from 2 porosities
     solid(name) =
@@ -364,6 +374,23 @@ end
     @test isapprox(iron_sulfide_melt(1859.0, 0.0).F, 1.0; rtol=1.0e-12)
     @test isapprox(iron_sulfide_liquidus(0.0), 1808.9; rtol=1.0e-12)
     @test isapprox(iron_sulfide_liquidus(w_FeS), 1463.0; rtol=1.0e-12)
+end
+
+@testset "The last melt of nearly pure $phase, interval $dT K" for (phase, dT) in (
+    ("iron", 50.0), ("FeS", 50.0), ("iron", 100.0)
+)
+    w_FeS = MIX_S / (MIX_FE + MIX_S)
+    composition(d) = phase == "iron" ? d : w_FeS - d
+    T_member = iron_sulfide_liquidus(composition(0.0))
+    # At the distance c the tangent of the liquidus lies dT below the melting point
+    c = dT * 1.0e-7 / (T_member - iron_sulfide_liquidus(composition(1.0e-7)))
+    # At c / 4 the last part melts on a line, up to dT / 4 above the liquidus
+    w = composition(c / 4.0)
+    T_start = T_member - (T_member - iron_sulfide_liquidus(composition(c))) / 2.0
+    T_end = iron_sulfide_liquidus(w) + dT / 4.0
+    F(T) = iron_sulfide_melt(T, w; dT_metal=dT).F
+    @test isapprox(F(T_end), 1.0; rtol=1.0e-6)
+    @test isapprox(F((T_start + T_end) / 2.0), (F(T_start) + 1.0) / 2.0; rtol=1.0e-6)
 end
 
 @testset "The melt takes the sulfur of the melt along, $(mix.iron) + $(mix.sulfide) wt%" for (

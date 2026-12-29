@@ -160,10 +160,11 @@ The equilibrium share follows from the lever rule in the phase diagram of iron a
 - The eutectic melt forms over the interval `dT_metal` above 1263 K and not at 1 temperature.
 - Iron with little sulfur and FeS with little iron melt close to their own melting point ``T_m``,
   where the diagram melts them faster than ``1/\\Delta T``. For a distance ``d`` to the end member
-  (the sulfur, or the missing sulfur) below ``c``, the distance at which the liquidus lies
-  ``\\Delta T`` below ``T_m``, the last part melts on a straight line. With ``q = \\sqrt{d / c}``
-  it starts at ``T_m - q\\,(T_m - T_l(c))`` and ends ``(1 - q)^2 \\Delta T`` above the liquidus
-  ``T_l(d)``: over ``\\Delta T`` for the end member itself, and over nothing at ``d = c``.
+  (the sulfur, or the missing sulfur) below ``c``, the distance at which the tangent of the
+  liquidus lies ``\\Delta T`` below ``T_m``, the last part melts on a straight line. With
+  ``q = \\sqrt{d / c}`` it starts at ``T_m - q\\,(T_m - T_l(c))`` and ends
+  ``(1 - q)^2 \\Delta T`` above the liquidus ``T_l(d)``: over ``\\Delta T`` for the end member
+  itself, and over nothing at ``d = c``.
 
 From 1263 K + `dT_metal` on, all other compositions follow the diagram.
 
