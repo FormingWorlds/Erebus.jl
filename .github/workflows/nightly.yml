@@ -7,7 +7,7 @@ jobs:
   test:
     name: Full Suite - Julia ${{ matrix.version }} (shard ${{ matrix.shard }}/6)
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:

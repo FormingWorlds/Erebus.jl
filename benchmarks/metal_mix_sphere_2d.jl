@@ -56,6 +56,7 @@ function sphere_config(mix; Nx, phi_crit_perc=0.05, dt_yr=1.0e4, years=1.2e6)
             new.rho_metal_solid,
             metal_density_mode=:sanloup2000,
             phi_crit_perc,
+            max_subcycles=100_000,  # 129 nodes need more than 20 000
         ),
         rock_mix=RockMixConfig(;
             w_metal_iron=mix.iron, w_metal_sulfide=mix.sulfide, w_silicate_FeO=mix.FeO
