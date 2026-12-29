@@ -56,7 +56,7 @@ Stages 4, 5, and 6 repeat up to $n_\mathrm{iter}$ (`solver.max_thermochemical_it
 |:---|:---|:---|:---|
 | $Q_i$ | Step-averaged specific radiogenic power over $[t, t + \Delta t]$ | $\text{W/kg}$ | `Q_radiogenic`, `radiogenic_step_average_factor` (`src/physics/radioactivity.jl`) |
 | $f_i$ | Host-element atoms per kilogram of bulk rock | $\text{kg}^{-1}$ | `thermodynamics.f_al`, `thermodynamics.f_fe` (`src/config.jl`) |
-| $r_i$ | Initial isotope abundance ratio ($^{26}\mathrm{Al}/^{27}\mathrm{Al}$, $^{60}\mathrm{Fe}/^{56}\mathrm{Fe}$) | dimensionless | `thermodynamics.ratio_al`, `thermodynamics.ratio_fe` (`src/config.jl`) |
+| $r_{i,0}$ | Initial isotope abundance ratio ($^{26}\mathrm{Al}/^{27}\mathrm{Al}$, $^{60}\mathrm{Fe}/^{56}\mathrm{Fe}$) | dimensionless | `thermodynamics.ratio_al`, `thermodynamics.ratio_fe` (`src/config.jl`) |
 | $E_i$ | Energy released per radioactive decay event | $\text{J}$ | `thermodynamics.E_al`, `thermodynamics.E_fe` (`src/config.jl`) |
 | $t_{1/2,i}$ | Radionuclide half-life | $\text{s}$ | `thermodynamics.t_half_al`, `thermodynamics.t_half_fe` (`src/config.jl`) |
 | $t$ | Elapsed physical time after CAI formation | $\text{s}$ | `radiogenic_heating!` (`src/simulation/steps/radiogenic_heating.jl`) |
@@ -109,7 +109,7 @@ Stages 4, 5, and 6 repeat up to $n_\mathrm{iter}$ (`solver.max_thermochemical_it
 | $\rho c_{p,\mathrm{app}}$ | Apparent silicate volumetric heat capacity | $\text{J/(m}^3\cdot\text{K)}$ | `rhocp_apparent_silicate` (`src/physics/melting_convection.jl`) |
 | $C_\mathrm{ice}$ | Pore-ice fusion ramp heat capacity over $[T_\mathrm{m,fluid}, T_\mathrm{m,fluid} + \Delta T_\mathrm{ice}]$ | $\text{J/(m}^3\cdot\text{K)}$ | `solve_thermal_energy!` (`src/simulation/steps/solve_thermal_energy.jl`) |
 | $\Delta T_\mathrm{max}$ | Maximum allowed nodal temperature change per step (`time.DTmax`) | $\text{K}$ | `TimeConfig` (`src/config.jl`) |
-| $r_{\mathrm{Al}}$ | Positive, finite aluminium-26 concentration per dry silicate volume relative to the initial body. A checkpoint without this field gives unity and loses local changes from reactions or accretion. | 1 | `al26_ratio_m` in `MetalGroup` |
+| $r_{\mathrm{Al}}$ | Positive, finite aluminium-26 concentration per dry silicate volume relative to the initial body. | 1 | `al26_ratio_m` in `MetalGroup` |
 | $Q_\mathrm{radiogenic}$ | Step-averaged radiogenic volumetric heating | $\text{W/m}^3$ | `radiogenic_heating!` (`src/simulation/steps/radiogenic_heating.jl`) |
 | $Q_\mathrm{shear}, Q_\mathrm{adiabatic}$ | Shear/compaction/Darcy dissipation and adiabatic heating | $\text{W/m}^3$ | `compute_shear_heating!`, `compute_adiabatic_heating!` (`src/physics/dissipation.jl`) |
 | $Q_\mathrm{seg}$ | Gravitational plus counterflow sensible segregation heat | $\text{W/m}^3$ | `apply_metal_segregation!` (`src/numerics/segregation.jl`) |

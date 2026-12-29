@@ -2,17 +2,17 @@
 
 This tutorial follows a cold planetesimal as radioactive decay heats its interior.
 Ice melts, water circulates and gas escapes through fractures.
-As the rock melts, metal separates and forms a core.
-A [short calculation](#Follow-the-heat-of-a-parcel-when-iron-reacts) shows why the heat from aluminium stays in the rock.
+Metal melts first and drains through solid silicate. As the silicate melts, the remaining metal sinks through the magma.
+A [short calculation](#Follow-the-heat-of-a-parcel-when-iron-reacts) shows why an iron reaction leaves the total power from aluminium unchanged at a fixed age.
 
 ---
 
 ## Physical Overview
 
 We model a planetesimal with radius $R_{\text{planet}} = 50\,000\text{ m}$ ($100\text{ km}$ diameter) in a $140\,000\text{ m} \times 140\,000\text{ m}$ Cartesian domain. The initial planetesimal represents a primordial carbonaceous mixture:
-- Silicate rock matrix makes up $\sim 50\text{ vol}\%$.
+- Silicate makes up $56\%$ of the volume.
 - Water ice in the pore network makes up $\sim 30\text{ vol}\%$ ($\phi_0 = 0.30$).
-- Dispersed Fe-FeS metal makes up $\sim 20\text{ vol}\%$ ($X_{\text{fe,bulk}} = 0.20$).
+- Metal occupies $20\%$ of the solid grains. With $30\%$ pore space, it occupies $0.20(1-0.30) = 0.14$ of the total volume.
 - Initial temperature is $T_0 = 150\text{ K}$ (or preheated to $1350\text{ K}$ in core segregation checks).
 
 ```text

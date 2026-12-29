@@ -294,11 +294,13 @@ If the aluminium concentration stays constant while iron leaves the silicate, th
 The opposite transfer can give the parcel too much aluminium.
 
 **What it tests.**
-At a single age the test compares the aluminium decay power before and after the breakdown of organic matter and the exchange of iron between metal and melt.
-It repeats the comparison for dry and partly hydrated silicate.
-For equal amounts of dry rock, hydration must lower the power per unit volume and leave total power unchanged.
-A separate case prescribes the growth of magnetite and accounts for its larger volume.
-The test also compares the power per kilogram of newly accreted dry rock with the power per kilogram of CI chondrite.
+At a fixed age, the test compares the power from aluminium-26 in these cases.
+
+- Organic matter breaks down in dry or partly hydrated silicate.
+- Iron moves from silicate melt into metal or from metal into the melt.
+- Hydration lowers the power per unit volume but leaves the total power unchanged.
+- Magnetite forms from iron. The test prescribes the larger volume of the product.
+- Added dry rock receives the power per kilogram of a CI chondrite up to the iron limit below.
 
 **How we know the right answer.**
 Neither reaction transfers aluminium into the metal.
@@ -319,17 +321,21 @@ The magnetite case prescribes the volumes of iron and its reaction product.
 It tests how growth of the solid affects heat and does not simulate the reaction of iron with water.
 
 !!! details "Test details"
-    Reference: conservation of aluminium at fixed age.
-    The tolerance on the power ratio is relative to unity (`rtol=1e-12`).
+    - **Reference.** Conservation of aluminium at fixed age. The iron and magnetite volumes come from [Robie and Hemingway (1995)](../reference/bibliography.md#Thermodynamics,-Redox-Buffers,-and-Gas-Speciation).
+    - **Tolerance.** The power ratio must equal unity to a relative tolerance of `1e-12`.
+    - **Test id.** `test/test_al26.jl`, test set `Aluminium in dry rock`.
+
     A change in the aluminium concentration must leave the power from iron alone unchanged.
     A shorter step must use the concentrations at the start of the step.
     The restart and marker tests compare the stored ratios exactly.
 
-    Test set: `Aluminium in dry rock` in `test/test_al26.jl`.
+    **Command**
 
     ```bash
     julia --project=. test/test_al26.jl
     ```
+
+---
 
 ## Checks of the 1-D reference model itself
 

@@ -111,15 +111,18 @@ The fixed iron-60 concentrations in metal and silicate can change the iron-60 in
 
 **Accretion.** CI chondrites contain a mass fraction of iron of $0.182$ in the model.
 For a metal mass fraction $w$, the silicate share of the CI material is $s(w)=1-\min(w,0.182)$.
-Metal beyond this limit supplies no aluminium.
-The same aluminium in less silicate gives a higher concentration, so added rock starts with $r_{\mathrm{Al}}=s(w_{\mathrm{initial}})/s(w_{\mathrm{added}})$.
+Only silicate carries aluminium. The reference mass of silicate stops decreasing when the metal share reaches the iron content of CI chondrite.
+Added rock starts with $r_{\mathrm{Al}}=s(w_{\mathrm{initial}})/s(w_{\mathrm{added}})$.
 With the default alloy, metal occupies 10% of the added rock by volume and 20% of the initial rock.
-The initial concentration would therefore give the added rock too much heat.
+Each kilogram of added rock has more silicate to share the same aluminium. The initial concentration would give it too much heat.
 
-**Limit.** When metal flows between markers, the ratio stays on each marker.
+**Known limit.** A pure metal marker has no silicate for melt exchange.
+When metal flows between markers, the ratio stays on each marker.
 This can change the total inventory if the displaced silicate has a different concentration.
 
-See [the conservation check](../validation/core_formation.md#Aluminium-stays-in-the-rock-when-iron-reacts) and [the example](../tutorials/planetesimal_differentiation.md#Follow-the-heat-of-a-parcel-when-iron-reacts).
+A checkpoint without `al26_ratio_m` gives each metal-bearing marker unit abundance. This loses the local changes from iron reactions and accretion.
+
+**Where this is checked.** See [the conservation check](../validation/core_formation.md#Aluminium-stays-in-the-rock-when-iron-reacts) and [the example](../tutorials/planetesimal_differentiation.md#Follow-the-heat-of-a-parcel-when-iron-reacts).
 
 ### Sequential Buffer Hand-Off as Metallic Iron Drains
 
@@ -133,7 +136,7 @@ As core formation removes free metal from a mantle parcel, the mineral equilibri
     $\Delta\mathrm{IW} = w_\mathrm{metal}\Delta\mathrm{IW}_\mathrm{metal} + (1 - w_\mathrm{metal})[w_\mathrm{gr}\Delta\mathrm{IW}_\mathrm{CCO} + (1 - w_\mathrm{gr})\Delta\mathrm{IW}_\mathrm{silicate}]$, using $\Delta\mathrm{IW}_\mathrm{metal} = \mathrm{clamp}(2\log_{10} x_\mathrm{FeO}, \Delta\mathrm{IW}_{\min}, \min(0, \Delta\mathrm{IW}_{\max}))$, $\Delta\mathrm{IW}_\mathrm{silicate} = 4\log_{10}[(n_{\mathrm{Fe^{3+}}}/n_{\mathrm{Fe^{2+}}})/(x_\mathrm{Fe,init}/(1 - x_\mathrm{Fe,init}))]$, $w_\mathrm{metal} = \mathrm{clamp}((n_{\mathrm{Fe^0}}/\sum n_\mathrm{Fe})/10^{-3}, 0, 1)$, and $w_\mathrm{gr} = \mathrm{clamp}(n_{\mathrm{C,gr}} M_\mathrm{C}/w_\mathrm{gr,thresh}, 0, 1)$ (`w_graphite_threshold = 1.0e-6`, $\mathrm{H_2O/H_2}$ fallback when metal, iron oxides, and graphite all vanish).
 
     In `apply_buffer_oxygen!`, positive $\Delta M_\mathrm{O} > 0$ (kg) denotes rock-to-gas oxygen removal, reducing $\mathrm{Fe^{3+}}$ to $\mathrm{Fe^{2+}}$ via $\Delta n_{\mathrm{Fe^{3+}}} = -2\Delta n_{\mathrm{O,spec},k}$ and $\Delta n_{\mathrm{Fe^{2+}}} = +2\Delta n_{\mathrm{O,spec},k}$ (`DomainError` on depletion).
-    For melt fraction $F_m > 0$, `equilibrate_melt_redox_fe!` solves $2\,\mathrm{Fe^{3+}} + \mathrm{Fe^0} \rightleftharpoons 3\,\mathrm{Fe^{2+}}$ along $f_{\mathrm{O}_2}^{1/4}$ scaling at constant total iron, oxygen, and $RB$.
+    For melt fraction $F_m > 0$ in a marker with silicate, `equilibrate_melt_redox_fe` solves $2\,\mathrm{Fe^{3+}} + \mathrm{Fe^0} \rightleftharpoons 3\,\mathrm{Fe^{2+}}$ along $f_{\mathrm{O}_2}^{1/4}$ scaling at constant total iron, oxygen, and $RB$.
 
 **Where this is checked.** `test/test_redox.jl` and `test/test_redox_metal.jl`.
 
