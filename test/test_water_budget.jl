@@ -181,6 +181,7 @@ end
         @test 0.05 < r.vented < 1.0
         @test r.err < 5.0e-3
         @test abs(wb_parts(r.rows).remainder) < 1.0e-12
+        @test WBV.check_water_budget(r.rows[end].budget, r.rows[end].step)
     end
 end
 
@@ -1124,6 +1125,24 @@ end
         @test all(iszero, values(Erebus.water_budget_parts(Erebus.zero_water_budget())))
     end
 
+    @testset "Only the untouched initial budget can lack both inventories" begin
+        initial = Erebus.zero_water_budget()
+        @test WBV.check_water_budget(initial, 1)
+        for field in (:supplied, :vented, :to_air, :cutoff, :new, :melt_gas)
+            partial = merge(initial, NamedTuple{(field,)}((500.0,)))
+            @test !all(iszero, values(Erebus.water_budget_parts(partial)))
+            @test !WBV.check_water_budget(partial, 1)
+        end
+        for field in keys(initial), value in (NaN, Inf, -Inf)
+            change = NamedTuple{(field,)}((value,))
+            @test !WBV.check_water_budget(merge(budget(), change), 1)
+            damaged = merge(initial, change)
+            if !isequal(damaged, initial)
+                @test !WBV.check_water_budget(damaged, 1)
+            end
+        end
+    end
+
     @testset "a broken budget fails: $name" for (name, change) in (
         ("no water now", (; now=NaN)),
         ("no start", (; start=NaN)),
@@ -1212,6 +1231,30 @@ end
             write_rows(rows)
             @test_throws ArgumentError WBV.telemetry_budget_error(dir, 3)
         end
+    end
+end
+
+@testset "The last saved step can have more digits" begin
+    # 1 rock marker and 1 air marker with the fields that the reader needs
+    output(step) = Dict{String,Any}(
+        "timestep" => step,
+        "timesum" => 1.0e10 * step,
+        "tm" => [1, 3],
+        "XWsolidm" => [0.3, 0.0],
+        "phim" => [0.15, 0.0],
+        "tkm" => [300.0, 170.0],
+        "w3d_m" => [1.0e3, 1.0e4],
+        "dxm" => 10.0,
+        "dym" => 10.0,
+        "M_vent_total" => 0.0,
+    )
+    mktempdir() do dir
+        for step in (100000, 99999)
+            JLD2.save(joinpath(dir, "output_$step.jld2"), output(step))
+        end
+        rows = WBV.water_budget_of_outputs(dir)
+        @test first(rows).step == 99999
+        @test last(rows).step == 100000
     end
 end
 
