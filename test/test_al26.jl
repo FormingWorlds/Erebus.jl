@@ -211,6 +211,12 @@ end
             @test isequal(restored.markers.al26_ratio_m, expected)
             data = JLD2.load(path)
             delete!(data, "al26_ratio_m")
+            off = Erebus.override_config(s.cfg, Dict{String,Any}("redox.active" => false))
+            @test haskey(data, "nFe0_m") && !off.redox.active && !off.accretion.active
+            disabled = @test_logs (:warn, r"26Al") match_mode=:any Erebus.restore_checkpoint_markers(
+                data, s.a.core, off
+            )
+            @test all(isone, disabled.al26_ratio_m)
             old = joinpath(dir, "uniform.jld2")
             JLD2.save(old, data)
             uniform = @test_logs (:warn, r"26Al") match_mode=:any first(
@@ -273,6 +279,48 @@ end
         # Subnormal rounding changes three units of inventory to four on reconstruction.
         tiny = 3 * nextfloat(0.0)
         @test_throws DomainError Erebus._rescale_al26!([tiny], 1, 1.0, 2.0)
+    end
+
+    @testset "Rejected iron exchange preserves the reacting marker" begin
+        s = body()
+        a = s.a
+        m = first(s.rock)
+        h = a.groups.hcnspo
+        g = a.groups.redox
+        a.al26_ratio_m[m] = NaN
+        carbon = h.X_refr_C_m[m]
+        @test_throws DomainError Erebus.update_pyrolysis!(s.st, s.co, s.cfg)
+        @test isequal(h.X_refr_C_m[m], carbon)
+        @test isequal(a.Xfe_bulk[m], 0.2)
+
+        a.tkm[m] = 1800.0
+        g.nFe2_m[m] = 2.0
+        g.nFe3_m[m] = 0.0
+        a.Fm[m] = 1.0
+        initial = (g.nFe0_m[m], g.nFe2_m[m], g.nFe3_m[m], g.deltaIW_m[m])
+        @test_throws DomainError Erebus.update_marker_redox!(
+            g,
+            a.tkm,
+            a.pfm0,
+            s.cfg.redox;
+            Xfe_bulk=a.Xfe_bulk,
+            al26_ratio_m=a.al26_ratio_m,
+            Fm=a.Fm,
+        )
+        @test isequal(initial, (g.nFe0_m[m], g.nFe2_m[m], g.nFe3_m[m], g.deltaIW_m[m]))
+        @test isnan(a.al26_ratio_m[m]) && isequal(a.Xfe_bulk[m], 0.2)
+        a.al26_ratio_m[m] = 1.0
+        for x in (-0.01, 1.01, Inf, NaN)
+            a.Xfe_bulk[m] = x
+            @test_throws DomainError Erebus.update_marker_redox!(
+                g,
+                a.tkm,
+                a.pfm0,
+                s.cfg.redox;
+                Xfe_bulk=a.Xfe_bulk,
+                al26_ratio_m=a.al26_ratio_m,
+            )
+        end
     end
 
     @testset "A daughter marker shares the abundance of its parent" begin
@@ -411,6 +459,33 @@ end
         @test ratio[1] ≈ (1 - 0.182) * (1 + 5450 / (9 * 3300)) rtol=1e-12
     end
 
+    @testset "Metal bounds and the melting temperature of added rock" begin
+        for x in (-Inf, -0.01, 1.01, Inf, NaN)
+            @test_throws DomainError Erebus._accreted_al26_ratio(x, nothing)
+        end
+        cfg = SimulationConfig(; coreformation=CoreFormationConfig(; T_eutectic=1500.0))
+        molten = [0.0]
+        n = Erebus.advance_accretion_boundary!(
+            0.0,
+            1.0,
+            [0.0],
+            [0.0],
+            [3],
+            [200.0],
+            [0.2],
+            [0.0],
+            [0.0],
+            molten;
+            xcenter=0.0,
+            ycenter=0.0,
+            T_accreted=1240.0,
+            cfg,
+            al26_ratio_m=ones(1),
+        )
+        @test n == 1
+        @test iszero(only(molten))
+    end
+
     @testset "Metal fills a hydrated marker before silicate melting" begin
         base = body(; X=0.5, T=300.0)
         cfg = Erebus.override_config(
@@ -499,6 +574,12 @@ end
         )
         @test_throws DimensionMismatch Erebus.speciate_pyrolysis_carbon_redox!(
             spec...; Xfe_bulk=a.Xfe_bulk, al26_ratio_m=[1.0]
+        )
+        @test_throws DimensionMismatch Erebus.speciate_pyrolysis_carbon_redox!(
+            spec...; Xfe_bulk=[0.2], al26_ratio_m=[1.0]
+        )
+        @test_throws DimensionMismatch Erebus.update_marker_redox!(
+            args...; Xfe_bulk=[0.2], al26_ratio_m=[1.0]
         )
         refractory = a.groups.hcnspo
         pyro = (
