@@ -102,9 +102,7 @@ The marker field `al26_ratio_m` gives the concentration per dry silicate volume 
 Call this ratio $r_{\mathrm{Al}}$ and the volume of solid other than metal, without bound water, $V$.
 Conservation requires
 
-$$
-r_{\mathrm{Al,after}} V_{\mathrm{after}} = r_{\mathrm{Al,before}} V_{\mathrm{before}} .
-$$
+$$r_{\mathrm{Al,after}} V_{\mathrm{after}} = r_{\mathrm{Al,before}} V_{\mathrm{before}} .$$
 
 The alloy reactions hold the total dry solid volume of a marker constant.
 Its mass can change because metal and silicate have different densities.
