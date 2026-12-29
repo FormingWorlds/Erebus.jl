@@ -121,6 +121,7 @@ fast_integration_tests = [
 ]
 
 validation_tests = [
+    "test_validation_bound_share.jl",
     "test_validation_spherical_conduction.jl",
     "test_validation_spherical_darcy_flow.jl",
     "test_validation_spherical_compaction.jl",

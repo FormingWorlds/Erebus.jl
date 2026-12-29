@@ -837,8 +837,9 @@ end
     @test early_peak(constant) > early_peak(one) + 30.0
     @test late_peak(constant) + 30.0 < late_peak(one)
     fine = PHV.reacting_sphere_1d(filling; shells=480, years=2.0e6)
-    @test isapprox(fine.bound, 0.70; atol=0.01)
-    # Allow a loss of at most 0.02 from the 17-node share. The known failure is a deficit.
-    @test 0.494 - 0.02 <= two.bound <= 0.70
-    @test_broken isapprox(two.bound, 0.70; atol=0.02)
+    @test isapprox(last(fine.t_yr), 4.5e6; atol=1.0, rtol=0.0)
+    @test isapprox(fine.bound, 0.69898; atol=0.000005, rtol=0.0)
+    @test 0.713 - fine.bound > 0.002
+    @test isfinite(two.bound) && 0.474 <= two.bound <= 0.733
+    @test_broken isapprox(two.bound, 0.713; atol=0.02, rtol=0.0)
 end

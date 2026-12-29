@@ -9,6 +9,41 @@ include(joinpath(@__DIR__, "..", "tools", "check_doc_numbers.jl"))
 include(joinpath(@__DIR__, "..", "tools", "check_test_quality.jl"))
 include(joinpath(@__DIR__, "..", "tools", "check_architecture.jl"))
 
+@testset "Hydrated silicate in the sphere agrees with the record on the page" begin
+    path = joinpath(DEFAULT_RECORDS_DIR, "pore_heat.toml")
+    @test isfile(path)
+    @test haskey(REQUIRED_CONFIG_KEYS, "pore_heat")
+    if isfile(path)
+        record = TOML.parsefile(path)
+        @test first(validate_record_dict(record; require_doc_pages=true))
+        fine = only(filter(m -> m["id"] == "shells_1920", record["metrics"]))
+        @test isapprox(fine["value"], 0.713; atol=0.002, rtol=0.0)
+        @test 0.711 <= fine["value"] <= 0.715
+        for change in (
+            r -> delete!(r["config"], "shells"),
+            r -> (r["metrics"][1]["reference"] = 0.70),
+            r -> (r["metrics"][2]["nx"] = 65),
+            r -> (r["metrics"][3]["value"] = NaN),
+            r -> (r["metrics"][4]["value"] = 0.713),
+            r -> (r["metrics"][4]["atol"] = 0.03),
+        )
+            bad = deepcopy(record)
+            change(bad)
+            @test !first(validate_record_dict(bad; check_doc_sync=false))
+        end
+        mktempdir() do dir
+            page = record["metadata"]["page"]
+            mkpath(dirname(joinpath(dir, page)))
+            write(joinpath(dir, page), "No table")
+            @test !first(validate_record_dict(record; docs_dir=dir))
+            @test occursin(
+                render_validation_markdown_block(record),
+                read(joinpath(VALIDATION_DOCS_DIR, page), String),
+            )
+        end
+    end
+end
+
 @testset "Tooling Infrastructure Verification" begin
     @testset "check_doc_numbers validation and rejection self-tests" begin
         # Valid empty map
