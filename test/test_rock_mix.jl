@@ -799,6 +799,14 @@ end
             @test isapprox(iron.all_iron, mix_of_marker(s.state.markers, m).all_iron; rtol=1.0e-12)
             @test isapprox(restored.groups.redox.nFe0_m[m] * Erebus.M_Fe, 0.12; rtol=1.0e-12)
         end
+        # The saved iron can differ from the input after the rock reacts.
+        for key in ("nFe0_m", "nFe2_m", "nFe3_m", "Xfe_S_m")
+            partial = Erebus.JLD2.load(path)
+            delete!(partial, key)
+            @test_throws Erebus.CheckpointError Erebus.restore_checkpoint_markers(
+                partial, s.state.markers.core, s.cfg
+            )
+        end
         # A file of rock without metal takes the metal of the mix
         data = Erebus.JLD2.load(path)
         foreach(k -> delete!(data, k), ("Xfe_bulk", "Xfe_S_m", "Xfem", "Xfem0"))
@@ -942,11 +950,22 @@ end
             @test isapprox(
                 saved.markers.core.hrtotalm[new], core.hrtotalm[new]; rtol=1.0e-12
             )
+            with_redox = RMV.with_fields(cfg; redox=RedoxConfig(; active=true))
+            restarted = Erebus.load_simulation_state(
+                path; current_cfg=with_redox, force_restart_config=true
+            )[1].markers
+            for (m, mix) in ((old, ROCK_MIXES[4]), (new, ROCK_MIXES[1]))
+                held = mix_of_marker(restarted, m)
+                @test isapprox(held.FeO, mix.FeO; rtol=1.0e-12)
+                @test isapprox(held.iron, mix.iron; atol=1.0e-12)
+            end
             data = Erebus.JLD2.load(path)
             delete!(data, "w_Fe_silicate0_m")
-            @test_throws Erebus.CheckpointError Erebus.restore_checkpoint_markers(
-                data, core, cfg
-            )
+            for target in (cfg, with_redox)
+                @test_throws Erebus.CheckpointError Erebus.restore_checkpoint_markers(
+                    data, core, target
+                )
+            end
         end
     end
 end
