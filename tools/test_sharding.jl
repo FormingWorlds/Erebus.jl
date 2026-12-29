@@ -2,9 +2,9 @@
 
 const DEFAULT_FAST_TEST_WEIGHT = 0.20
 
-# Durations (minutes, with coverage) on ubuntu-latest with Julia 1.12, for the test files that
-# take at least 0.5 min. Each value is the median of 4 runs of the coverage job, from the test
-# summary of its logs. Without coverage the validation files take about half as long.
+# Durations (minutes, with coverage) on ubuntu-latest with Julia 1.12, for each validation file
+# and the other test files that take about 0.5 min or more. Each value is the median of 4 runs
+# of the coverage job. Without coverage the validation files take about half as long.
 const DEFAULT_TEST_WEIGHTS = (
     "test_magma_ocean_conductivity.jl" => 21.7,
     "test_validation_volatile_transport.jl" => 20.8,
@@ -58,6 +58,7 @@ const DEFAULT_TEST_WEIGHTS = (
     "test_tutorial_lunar_growth.jl" => 0.6,
     "test_spherical_momentum.jl" => 0.5,
     "test_volatile_retention.jl" => 0.5,
+    "test_validation_spherical_darcy_flow.jl" => 0.2,
 )
 
 """
