@@ -12,6 +12,8 @@ include(joinpath(@__DIR__, "..", "tools", "check_architecture.jl"))
 @testset "Hydrated silicate in the sphere agrees with the record on the page" begin
     path = joinpath(DEFAULT_RECORDS_DIR, "pore_heat.toml")
     record = TOML.parsefile(path)
+    project_root = normpath(joinpath(@__DIR__, ".."))
+    @test sphere_input_digest(project_root) == record["metadata"]["config_sha256"]
     @test first(validate_record_dict(record; require_doc_pages=true))
     checks = Module(:SphereRecordChecks)
     Base.include(checks, joinpath(@__DIR__, "..", "tools", "check_validation.jl"))
