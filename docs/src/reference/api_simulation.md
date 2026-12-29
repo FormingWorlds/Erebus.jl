@@ -8,6 +8,24 @@ Pages = ["api_simulation.md"]
 
 ---
 
+## UMFPACK run summary
+
+When the simulation loop ends, Erebus logs a summary if it checked any UMFPACK solves for flow or heat.
+The counts include hydrofracture Newton solves and exclude gravity.
+The residuals are dimensionless.
+
+| Field | Meaning |
+|---|---|
+| `solves` | Number of linear solves that reached the residual check |
+| `corrected` | Number of solves that passed after at least 1 correction |
+| `refused` | Number of solves that failed the residual check after all permitted corrections or gave a nonfinite result |
+| `max_before` | Largest residual before correction |
+| `max_after` | Largest final residual, including rejected solutions |
+
+A solve counts once even if it needs 2 corrections.
+A rejected Newton attempt can contribute to these counts even when the time step succeeds.
+See [how UMFPACK checks a solution](../explanations/linear_solvers.md#How-UMFPACK-checks-a-solution).
+
 ## Documented Types, Functions, and Constants
 
 ```@autodocs

@@ -76,6 +76,57 @@ Two direct lower-upper (LU) factorization engines solve the assembled linear sys
 
 ---
 
+## How UMFPACK checks a solution
+
+A small error in the balance of forces can hide a large relative error in a weak water flux.
+Erebus checks each equation after a direct solve for flow or heat.
+It scales the velocity terms by the peak velocity and the pressure terms by the peak pressure.
+
+For the matrix $L$, solution $u$ and right side $R$, the residual vector is $r = R - Lu$.
+Each entry measures the imbalance in the units of its equation.
+For column $j$, let $m_j$ be the largest absolute value of its field over all nodes.
+Heat has 1 field and flow has 4 or 6, depending on Darcy elimination.
+The largest scaled imbalance over rows $i$ gives the dimensionless residual
+
+$$\eta = \max_i \frac{|r_i|}{\max\left(\sum_j |L_{ij}| m_j + |R_i|,\epsilon\right)} .$$
+
+Here $\epsilon$ is `eps(Float64)`, a numerical floor for a vanishing denominator.
+The acceptance limit is `1.0e-8`.
+
+- At or below the limit, Erebus keeps the solution unchanged.
+- Above the limit, Erebus uses the same factors to solve $L \delta u = r$ for a correction $\delta u$.
+  It adds the correction to $u$ and checks the residual again.
+  It stops at the first acceptable solution and tries at most 2 corrections.
+- A nonfinite result or a residual above the limit after both corrections stops an ordinary solve.
+
+The hydrofracture Newton iteration can discard a failed attempt and try another method.
+Its separate check of a candidate requires a residual strictly below the limit.
+The [run summary](../reference/api_simulation.md#UMFPACK-run-summary) counts linear solves, including those in Newton attempts.
+
+!!! details "What the residual means for a small Darcy flux"
+    Consider a face with equal pore pressures $P$ on both sides, no gravity and grid spacing $h$.
+    Hold both pressures fixed and vary only the Darcy flux.
+    For permeability $k$ and fluid viscosity $\mu$, the drag coefficient is $\mu/k$.
+    The pressure terms cancel in the residual but contribute $2P/h$ to the row scale for uniform pressure.
+    When these terms dominate the scale, the flux error at the limit is approximately $10^{-8}(2P/h)k/\mu$.
+
+    With $P = 10$ MPa, $h = 4375$ m, $k = 10^{-13}$ m² and $\mu = 10^{-3}$ Pa s, this gives $4.57 \times 10^{-15}$ m/s.
+    This is about 0.14 m per million years.
+    The estimate assumes fixed pressure and gives no general bound on the flux error in the coupled system.
+
+    Consider 2 spherical momentum systems with 6 fields and 33 nodes per side.
+    The peak reference fluxes were $3.65 \times 10^{-20}$ and $5.14 \times 10^{-19}$ m/s.
+    A separate SuperLU solve with residuals in 60-digit decimal arithmetic supplied each reference.
+    For each flux component, we divided the largest absolute error by the peak absolute reference value of that component.
+    The larger of the 2 ratios fell from 26.6 to $4.32 \times 10^{-6}$ in the first system after 1 correction.
+    In the second it fell from 9.03 to $2.91 \times 10^{-6}$.
+    These examples depend on the factors and floating-point arithmetic.
+
+**Where this is checked.** [Spherical momentum](../validation/spherical_momentum.md) compares solutions with and without Darcy elimination.
+The tests in `test/test_direct_solver_residual.jl` check the limit and the number of corrections on systems with known solutions.
+
+---
+
 ## Analytical Darcy Elimination (4-Variable System)
 
 In the discrete face Darcy equations, hydraulic drag multiplies each Darcy flux strictly on the matrix diagonal with no cross-coupling between neighboring flux faces.

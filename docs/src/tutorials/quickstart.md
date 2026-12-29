@@ -67,6 +67,11 @@ The solver outputs information about each iteration:
 [ Info: total time = 2.256 Ma
 ```
 
+Find the line that starts with `UMFPACK solves=` in the final log messages.
+Compare `max_before` with `max_after` to see how the largest residual changed.
+Check `corrected` to see how many solves needed a correction and passed.
+The [run summary](../reference/api_simulation.md#UMFPACK-run-summary) explains each field.
+
 ---
 
 ## Step 3: Inspect the Output

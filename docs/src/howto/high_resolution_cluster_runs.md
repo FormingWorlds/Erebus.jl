@@ -15,6 +15,13 @@ Intel oneMKL PARDISO is a multi-threaded sparse direct solver.
 Erebus calls its 64-bit interface through an optional package extension, `ErebusMKLJllExt`, which activates when you load `MKL_jll`.
 `MKL_jll` is a weak dependency in `Project.toml`, so macOS Apple Silicon and other non-x86 machines do not download Intel MKL binaries during `Pkg.instantiate()`.
 
+For stiff rock, set `solver.direct_solver = "umfpack"` if PARDISO rejects the flow solution.
+UMFPACK checks each flow and heat solve against the same residual limit of `1.0e-8`.
+If the residual exceeds this limit, UMFPACK tries up to 2 corrections with the same factors.
+A nonfinite result or a residual that stays above the limit stops an ordinary solve.
+The hydrofracture Newton iteration can reject the attempt and continue with another method.
+See [how UMFPACK checks a solution](../explanations/linear_solvers.md#How-UMFPACK-checks-a-solution).
+
 The [Linear System Solvers](../explanations/linear_solvers.md#Monolithic-Hydro-Mechanical-System-Assembly) page explains how the solver reuses its symbolic analysis between steps and checks the backward residual of each solve.
 
 ---

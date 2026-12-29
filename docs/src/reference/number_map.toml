@@ -3429,3 +3429,38 @@ test_name = "test_water_budget.jl"
 page = "howto/outputs.md"
 number = "1.0e-3"
 test_name = "test_water_budget.jl"
+
+[[entry]]
+page = "explanations/linear_solvers.md"
+number = "1.0e-8"
+test_name = "test_direct_solver_residual.jl"
+
+[[entry]]
+page = "explanations/linear_solvers.md"
+number = "2"
+test_name = "test_direct_solver_residual.jl"
+
+[[entry]]
+page = "explanations/linear_solvers.md"
+number = "4"
+test_name = "test_direct_solver_residual.jl"
+
+[[entry]]
+page = "explanations/linear_solvers.md"
+number = "6"
+test_name = "test_direct_solver_residual.jl"
+
+[[entry]]
+page = "howto/high_resolution_cluster_runs.md"
+number = "1.0e-8"
+test_name = "test_direct_solver_residual.jl"
+
+[[entry]]
+page = "howto/high_resolution_cluster_runs.md"
+number = "2"
+test_name = "test_direct_solver_residual.jl"
+
+[[entry]]
+page = "reference/api_simulation.md"
+number = "2"
+test_name = "test_direct_solver_residual.jl"
