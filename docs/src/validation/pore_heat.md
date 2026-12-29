@@ -242,13 +242,13 @@ The sphere has $50$ km radius, $25$ percent of ice by mass and $20$ percent of m
 It starts $2.5$ Myr after the first solids.
 Its rock binds the water after the ice has melted, and this reaction frees heat.
 The minerals do not press on the pores as they grow (`reaction.fluid_overpressure_coupling = false`), because the 1-D model has no stress.
-The run lasts $6.5$ Myr and ends at $9$ Myr after the first solids.
+The temperature comparison spans $6.5$ Myr and ends at $9$ Myr after the first solids.
 At each output time we take the highest temperature anywhere in the body.
 The early maximum covers the interval from formation through $5$ Myr after the first solids.
 The late maximum uses only samples after that time.
 
 **How we know the right answer.**
-The reference comes from the project's own 1-D model.
+The temperature reference comes from the project's own 1-D model.
 It uses $120$ shells and includes the rate and heat of the reaction.
 No temperature in this comparison comes from a published figure.
 It records the hottest shell every $2000$ years.
@@ -299,17 +299,105 @@ Their late maxima are $321.7$ and $327.9$ K, about $24$ and $18$ K below the 1-D
 The test compares the two 1-D settings, but applies no temperature tolerance to the Erebus curves in panel (b).
 
 **Known limit.**
-Erebus binds too little water in this body.
-We average the fraction of hydrated silicate by volume.
-At $9$ Myr the test with $17$ nodes gives $0.494$.
-The runs in the figure give $0.626$ with $33$ nodes and $0.663$ with $65$ nodes.
-At $4.5$ Myr, the 1-D share rises from $0.699$ with $480$ shells to $0.709$ with $960$ shells.
-Both values fall in the reference interval $0.70 \pm 0.01$.
-The test checks this interval at $480$ shells only.
-These two grids do not establish convergence at finer resolutions.
-At $9$ Myr the run with $480$ shells also gives $0.699$.
-One possible cause of the deficit is a narrow front where the heat of the reaction melts the next ice.
-The trend with grid spacing alone does not establish the width of this front.
+Agreement at the late temperature maximum does not ensure the right amount of hydrated silicate.
+At each location, $X$ is the fraction of silicate that holds water.
+We compare the volume mean across the body,
+
+$$
+\bar X = \frac{\sum_i w_i X_i}{\sum_i w_i}.
+$$
+
+In 1-D, a shell of inner radius $a$ and outer radius $b$ has weight $w=(b^3-a^3)/3$ per steradian.
+In 2-D, the model uses spherical geometry for both the volume and the flow (`spherical_metric` and `spherical_flow`).
+Each rock marker has weight `w3d_m`, the volume it represents.
+This mean differs in definition from a mean weighted by silicate moles and from the mass fraction of water.
+
+We choose $0.713$ as the target and $0.002$ as the absolute tolerance for the 1-D comparison.
+These values define a test interval, with no estimate of statistical uncertainty.
+A separate C program gives $0.7128$ and $0.7132$ at $4.1$ Myr on its two finest grids.
+The C measurements at that age cannot establish whether the fraction stays constant until $4.5$ Myr.
+We use no fit or assumed rate of convergence.
+
+The first table gives the Erebus shell results at $4.5$ Myr.
+Only the result with $1920$ shells lies inside the interval, by $0.00035$.
+The values at $9$ Myr agree to the five decimal places shown.
+A separate C run (`f2000`) with $1920$ shells gives $0.7126$ at $4.5$ Myr.
+Its difference of $0.00125$ from Erebus is close to the fraction of the sphere in one shell.
+The cause remains open.
+
+For a sphere of radius $R=50$ km with $N$ equal radial steps, take a shell that ends at radius $r=44.66$ km.
+Its fraction of the volume is
+
+$$
+(r/R)^3 - (r/R - 1/N)^3.
+$$
+
+The second table gives the Erebus results at the first step that reaches $4.5$ Myr.
+The spacing is the width of the box ($140$ km) divided by the number of intervals along a side.
+The deficit is the target minus the measured fraction.
+Even with $129$ nodes per side, the deficit exceeds the 2-D tolerance of $0.02$ by $0.00829$.
+The grid sequence alone cannot identify the cause.
+The fast test uses a longer run with $17$ nodes and gives about $0.494$ at $9$ Myr.
+
+The third table gives the external C results.
+The time step factor multiplies the diffusion time across a shell.
+The reaction substep factor limits each substep to a fraction of the local reaction time.
+The record gives the full arguments from `jobs*.txt` and the measurements from `results.txt`.
+
+```@raw html
+<!-- VALIDATION_RECORD_START: pore_heat -->
+```
+
+**Erebus measurements** from `benchmarks/records/pore_heat.toml`.
+The runs use Julia 1.12.7 and source `7b5df9245ff377c4f74d29cede04ac912e84043c`.
+The last run ends at `2026-12-29T04:17:50Z`.
+The base configuration has SHA-256 `003219b45024ad1edd0aaffddb0eddcb72102fee1ca9ac00f7a3d6dd05bbb48d`.
+The archive uses the following commands outside the repository.
+
+```sh
+bash n1d/run.sh 60 120 240 480 960 1920
+bash n129/run.sh 33 65
+bash n129/run.sh 129
+```
+
+| Shells | Width (km) | Fraction in one shell | Age (Myr) | Hydrated fraction |
+| ---: | ---: | ---: | ---: | ---: |
+| 60 | 0.83333 | 0.039151 | 4.5 | 0.61406 |
+| 120 | 0.41667 | 0.019760 | 4.5 | 0.63230 |
+| 240 | 0.20833 | 0.009926 | 4.5 | 0.66033 |
+| 480 | 0.10417 | 0.004975 | 4.5 | 0.69898 |
+| 960 | 0.05208 | 0.002490 | 4.5 | 0.70887 |
+| 1920 | 0.02604 | 0.001246 | 4.5 | 0.71135 |
+
+| Nodes per side | Spacing (km) | Age (Myr) | Hydrated fraction | Deficit | Result |
+| ---: | ---: | ---: | ---: | ---: | :--- |
+| 33 | 4.37500 | 4.50258110068858 | 0.62605 | 0.08695 | KNOWN FAIL |
+| 65 | 2.18750 | 4.500966136106075 | 0.66315 | 0.04985 | KNOWN FAIL |
+| 129 | 1.09375 | 4.500448342171991 | 0.68471 | 0.02829 | KNOWN FAIL |
+
+**External measurements** at 4.1 Myr with `front_N8000.c`, SHA-256 `5190ebdde5bbf0c4c4af58f082d654e7488e1620c8e687e98229a284f9fc67c0`.
+The last argument gives the output interval in Myr.
+
+| Shells | Time step factor | Reaction substep factor | Front (km) | Hydrated fraction | Output interval (Myr) |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 700 | 0.2 | 0.05 | 44.57 | 0.7083 | 1.6 |
+| 800 | 0.2 | 0.05 | 44.62 | 0.7109 | 1.6 |
+| 960 | 0.1 | 0.05 | 44.58 | 0.7089 | 1.6 |
+| 960 | 0.2 | 0.025 | 44.58 | 0.7089 | 1.6 |
+| 960 | 0.2 | 0.1 | 44.58 | 0.7089 | 1.6 |
+| 960 | 0.4 | 0.05 | 44.58 | 0.7089 | 1.6 |
+| 1100 | 0.2 | 0.05 | 44.59 | 0.7092 | 1.6 |
+| 1300 | 0.2 | 0.05 | 44.62 | 0.7104 | 1.6 |
+| 1500 | 0.2 | 0.05 | 44.63 | 0.7113 | 1.6 |
+| 1920 | 0.2 | 0.025 | 44.66 | 0.7126 | 1.6 |
+| 1920 | 0.4 | 0.05 | 44.66 | 0.7126 | 1.6 |
+| 1920 | 0.4 | 0.2 | 44.66 | 0.7126 | 0.01 |
+| 2700 | 0.45 | 0.1 | 44.67 | 0.7128 | 1.6 |
+| 3840 | 0.45 | 0.1 | 44.67 | 0.7132 | 1.6 |
+
+```@raw html
+<!-- VALIDATION_RECORD_END: pore_heat -->
+```
 
 With the default `reaction.fluid_overpressure_coupling = true`, this body gets $8$ to $9$ K hotter with $33$ and $65$ nodes.
 The pressure equation of the water then loses the full volume of the water that the minerals bind.
@@ -328,10 +416,21 @@ The measured values need fewer time steps: $2160$ in place of $2882$ with $65$ n
     - The first melt times must agree to 20 kyr.
     - With constant properties the early maximum must rise by more than 30 K.
       The late maximum must fall by more than 30 K.
-    - The test checks the 1-D reference with 480 shells at 4.5 Myr.
-    - The 17-node share must stay between 0.474 and 0.70.
+    - The 480-shell regression checks the printed value 0.69898 at 4.5 Myr to within 0.000005.
+      It also requires a deficit greater than 0.002.
+      This checks reproducibility at one resolution.
+    - The 17-node share must stay between 0.474 and 0.733.
       The lower limit allows a loss of 0.02 from 0.494.
-    - If the share comes within 0.02 of 0.70, the test reports an unexpected pass and fails the suite.
+    - The validation test runs with 33 nodes until the first step at or beyond 4.5 Myr, at most 5000 years later.
+      The fraction must be positive and at most 0.733.
+    - Both live 2-D tests require finite values.
+      A result within 0.02 of 0.713 gives an unexpected pass and fails the suite.
+      All fraction tolerances are absolute.
+    - The document test in `test/test_tooling.jl` compares the page with the record.
+      It checks the stored 1920-shell fraction against 0.713 with tolerance 0.002 without a simulation.
+    - Export the tables with `julia --project=tools tools/export_validation_pore_heat.jl`.
+    - Check the record with `julia --project=. tools/check_validation.jl benchmarks/records/pore_heat.toml`.
+    - Run the test "Hydrated silicate in the sphere with 33 nodes" with `julia --project=. test/test_validation_bound_share.jl`.
     - Test id: testset "A sphere whose rock binds water peaks as in a model with 1 dimension" in `test/test_pore_heat.jl`.
     - Command: `julia --project=. -e 'using Test; include("test/test_pore_heat.jl")'`.
 

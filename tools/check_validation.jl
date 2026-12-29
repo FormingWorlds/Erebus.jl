@@ -209,6 +209,13 @@ const VALIDATION_CASES = (
 # the cases of VALIDATION_CASES.
 const STATIC_VALIDATION_CASES = (
     (;
+        id="pore_heat",
+        module_name=:BoundShareValidation,
+        file="validation_bound_share.jl",
+        record=joinpath(VALIDATION_RECORDS_DIR, "pore_heat.toml"),
+        check=:check_bound_share_record,
+    ),
+    (;
         id="porous_shell_suite",
         module_name=:PorousShellValidation,
         file="validation_porous_shell.jl",

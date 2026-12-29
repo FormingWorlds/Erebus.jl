@@ -839,7 +839,7 @@ end
     fine = PHV.reacting_sphere_1d(filling; shells=480, years=2.0e6)
     @test isapprox(last(fine.t_yr), 4.5e6; atol=1.0, rtol=0.0)
     @test isapprox(fine.bound, 0.69898; atol=0.000005, rtol=0.0)
-    @test 0.713 - fine.bound > 0.002
+    @test 0.002 < 0.713 - fine.bound < 0.713
     @test isfinite(two.bound) && 0.474 <= two.bound <= 0.733
     @test_broken isapprox(two.bound, 0.713; atol=0.02, rtol=0.0)
 end

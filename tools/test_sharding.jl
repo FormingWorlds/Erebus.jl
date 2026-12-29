@@ -8,6 +8,7 @@ const DEFAULT_TEST_WEIGHTS = (
     "test_validation_core_formation.jl" => 10.0,
     "test_validation_volatile_transport.jl" => 9.5,  # estimate, with the live hot case
     "test_magma_ocean_conductivity.jl" => 9.4,
+    "test_validation_bound_share.jl" => 8.5,  # estimate from the 33-node run
     "test_validation_sphere_l16_3d.jl" => 6.2,
     "test_hydrofracture_stability.jl" => 6.0,
     "test_validation_ice_hydration.jl" => 5.5,

@@ -3672,12 +3672,7 @@ test_name = "test_pore_heat.jl"
 
 [[entry]]
 page = "validation/pore_heat.md"
-number = "0.70"
-test_name = "test_pore_heat.jl"
-
-[[entry]]
-page = "validation/pore_heat.md"
-number = "0.494"
+number = "0.713"
 test_name = "test_pore_heat.jl"
 
 [[entry]]
@@ -3687,8 +3682,63 @@ test_name = "test_pore_heat.jl"
 
 [[entry]]
 page = "validation/pore_heat.md"
-number = "0.01"
+number = "0.002"
 test_name = "test_pore_heat.jl"
+
+[[entry]]
+page = "validation/pore_heat.md"
+number = "0.69898"
+test_name = "test_pore_heat.jl"
+
+[[entry]]
+page = "validation/pore_heat.md"
+number = "0.000005"
+test_name = "test_pore_heat.jl"
+
+[[entry]]
+page = "validation/pore_heat.md"
+number = "0.474"
+test_name = "test_pore_heat.jl"
+
+[[entry]]
+page = "validation/pore_heat.md"
+number = "0.733"
+test_name = "test_pore_heat.jl"
+
+[[entry]]
+page = "validation/pore_heat.md"
+number = "33"
+test_name = "test_validation_bound_share.jl"
+
+[[entry]]
+page = "validation/pore_heat.md"
+number = "0.02"
+test_name = "test_validation_bound_share.jl"
+
+[[entry]]
+page = "validation/pore_heat.md"
+number = "0.713"
+test_name = "test_validation_bound_share.jl"
+
+[[entry]]
+page = "validation/pore_heat.md"
+number = "0.733"
+test_name = "test_validation_bound_share.jl"
+
+[[entry]]
+page = "validation/pore_heat.md"
+number = "1920"
+test_name = "test_tooling.jl"
+
+[[entry]]
+page = "validation/pore_heat.md"
+number = "0.713"
+test_name = "test_tooling.jl"
+
+[[entry]]
+page = "validation/pore_heat.md"
+number = "0.002"
+test_name = "test_tooling.jl"
 
 [[entry]]
 page = "validation/pore_heat.md"

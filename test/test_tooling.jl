@@ -16,11 +16,26 @@ include(joinpath(@__DIR__, "..", "tools", "check_architecture.jl"))
     if isfile(path)
         record = TOML.parsefile(path)
         @test first(validate_record_dict(record; require_doc_pages=true))
+        checks = Module(:SphereRecordChecks)
+        Base.include(checks, joinpath(@__DIR__, "..", "tools", "check_validation.jl"))
+        cli = Base.invokelatest(getfield, checks, :run_validation_cli)
+        @test Base.invokelatest(cli, [path]) == 0
         fine = only(filter(m -> m["id"] == "shells_1920", record["metrics"]))
         @test isapprox(fine["value"], 0.713; atol=0.002, rtol=0.0)
         @test 0.711 <= fine["value"] <= 0.715
         for change in (
             r -> delete!(r["config"], "shells"),
+            r -> delete!(r["metadata"], "page"),
+            r -> (r["metadata"]["config_sha256"] = repeat("0", 64)),
+            r -> reverse!(r["config"]["nodes"]),
+            r -> (r["config"]["coarser_shares"][end] = 0.713),
+            r -> pop!(r["config"]["commands"]),
+            r -> (r["config"]["c_sha256"] = ""),
+            r -> pop!(r["config"]["external"]),
+            r -> delete!(r["config"]["external"][1], "args"),
+            r -> popfirst!(r["metrics"]),
+            r -> (r["metrics"][1]["value"] = 0.7109),
+            r -> (r["metrics"][2]["age_Myr"] = 4.49),
             r -> (r["metrics"][1]["reference"] = 0.70),
             r -> (r["metrics"][2]["nx"] = 65),
             r -> (r["metrics"][3]["value"] = NaN),
@@ -34,12 +49,15 @@ include(joinpath(@__DIR__, "..", "tools", "check_architecture.jl"))
         mktempdir() do dir
             page = record["metadata"]["page"]
             mkpath(dirname(joinpath(dir, page)))
-            write(joinpath(dir, page), "No table")
+            text = read(joinpath(VALIDATION_DOCS_DIR, page), String)
+            block = render_validation_markdown_block(record)
+            @test occursin(block, text)
+            stale = replace(block, string(fine["value"]) => "0.7109")
+            @test stale != block
+            write(joinpath(dir, page), replace(text, block => stale))
             @test !first(validate_record_dict(record; docs_dir=dir))
-            @test occursin(
-                render_validation_markdown_block(record),
-                read(joinpath(VALIDATION_DOCS_DIR, page), String),
-            )
+            @test update_record_doc_block!(record; docs_dir=dir)
+            @test read(joinpath(dir, page), String) == text
         end
     end
 end

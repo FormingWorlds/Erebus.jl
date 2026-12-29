@@ -1,0 +1,97 @@
+[metadata]
+id = "pore_heat"
+title = "Volume mean of the hydrated silicate fraction"
+page = "validation/pore_heat.md"
+src_commit = "7b5df9245ff377c4f74d29cede04ac912e84043c"
+timestamp_utc = "2026-12-29T04:17:50Z"
+julia_version = "1.12.7"
+config_sha256 = "003219b45024ad1edd0aaffddb0eddcb72102fee1ca9ac00f7a3d6dd05bbb48d"
+reference_type = "Prescribed comparison interval"
+reference_citation = "Separate spherical calculation with front_N8000.c at 4.1 Myr"
+
+[config]
+shells = [60, 120, 240, 480, 960, 1920]
+nodes = [33, 65, 129]
+start_Myr = 2.5
+duration_Myr = 2.0
+pore_properties = "temperature"
+coarser_shares = [0.61406, 0.63230, 0.66033, 0.69898, 0.70887]
+commands = ["bash n1d/run.sh 60 120 240 480 960 1920", "bash n129/run.sh 33 65", "bash n129/run.sh 129"]
+c_source = "front_N8000.c"
+c_sha256 = "5190ebdde5bbf0c4c4af58f082d654e7488e1620c8e687e98229a284f9fc67c0"
+# Each row gives the command arguments and the output at 4.1 Myr.
+external = [
+    { args = "700 63800 5000 1.6 40000 0.05 0.2 1 0.25 2.5 1.6", share = 0.7083, front_km = 44.57 },
+    { args = "800 63800 5000 1.6 40000 0.05 0.2 1 0.25 2.5 1.6", share = 0.7109, front_km = 44.62 },
+    { args = "960 63800 5000 1.6 40000 0.05 0.1 1 0.25 2.5 1.6", share = 0.7089, front_km = 44.58 },
+    { args = "960 63800 5000 1.6 40000 0.025 0.2 1 0.25 2.5 1.6", share = 0.7089, front_km = 44.58 },
+    { args = "960 63800 5000 1.6 40000 0.1 0.2 1 0.25 2.5 1.6", share = 0.7089, front_km = 44.58 },
+    { args = "960 63800 5000 1.6 40000 0.05 0.4 1 0.25 2.5 1.6", share = 0.7089, front_km = 44.58 },
+    { args = "1100 63800 5000 1.6 40000 0.05 0.2 1 0.25 2.5 1.6", share = 0.7092, front_km = 44.59 },
+    { args = "1300 63800 5000 1.6 40000 0.05 0.2 1 0.25 2.5 1.6", share = 0.7104, front_km = 44.62 },
+    { args = "1500 63800 5000 1.6 40000 0.05 0.2 1 0.25 2.5 1.6", share = 0.7113, front_km = 44.63 },
+    { args = "1920 63800 5000 1.6 40000 0.025 0.2 1 0.25 2.5 1.6", share = 0.7126, front_km = 44.66 },
+    { args = "1920 63800 5000 1.6 40000 0.05 0.4 1 0.25 2.5 1.6", share = 0.7126, front_km = 44.66 },
+    { args = "1920 63800 5000 1.6 40000 0.2 0.4 1 0.25 2.5 0.01", share = 0.7126, front_km = 44.66 },
+    { args = "2700 63800 5000 1.6 40000 0.1 0.45 1 0.25 2.5 1.6", share = 0.7128, front_km = 44.67 },
+    { args = "3840 63800 5000 1.6 40000 0.1 0.45 1 0.25 2.5 1.6", share = 0.7132, front_km = 44.67 },
+]
+
+[[metrics]]
+id = "shells_1920"
+case = "reacting_sphere"
+description = "Volume mean of the hydrated silicate fraction"
+nx = 0
+age_Myr = 4.5
+value = 0.71135
+reference = 0.713
+atol = 0.002
+rtol = 0.0
+comparison = "isapprox"
+units = "dimensionless"
+status = "PASS"
+
+[[metrics]]
+id = "nodes_33"
+case = "reacting_sphere"
+description = "Volume mean of the hydrated silicate fraction"
+nx = 33
+age_Myr = 4.50258110068858
+value = 0.62605
+reference = 0.713
+atol = 0.02
+rtol = 0.0
+comparison = "isapprox"
+units = "dimensionless"
+status = "KNOWN FAIL"
+known_failure = "The volume mean on this grid falls more than 0.02 below the target."
+
+[[metrics]]
+id = "nodes_65"
+case = "reacting_sphere"
+description = "Volume mean of the hydrated silicate fraction"
+nx = 65
+age_Myr = 4.500966136106075
+value = 0.66315
+reference = 0.713
+atol = 0.02
+rtol = 0.0
+comparison = "isapprox"
+units = "dimensionless"
+status = "KNOWN FAIL"
+known_failure = "The volume mean on this grid falls more than 0.02 below the target."
+
+[[metrics]]
+id = "nodes_129"
+case = "reacting_sphere"
+description = "Volume mean of the hydrated silicate fraction"
+nx = 129
+age_Myr = 4.500448342171991
+value = 0.68471
+reference = 0.713
+atol = 0.02
+rtol = 0.0
+comparison = "isapprox"
+units = "dimensionless"
+status = "KNOWN FAIL"
+known_failure = "The volume mean on this grid falls more than 0.02 below the target."

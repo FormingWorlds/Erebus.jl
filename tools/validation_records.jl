@@ -1,5 +1,8 @@
 using TOML
 using Printf
+using SHA
+
+include(joinpath(@__DIR__, "pore_heat_record.jl"))
 
 const DEFAULT_RECORDS_DIR = normpath(joinpath(@__DIR__, "..", "benchmarks", "records"))
 const VALIDATION_DOCS_DIR = normpath(joinpath(@__DIR__, "..", "docs", "src"))
@@ -524,6 +527,18 @@ const AQUEOUS_ISOTOPES_CONFIG_KEYS = (
 )
 
 const REQUIRED_CONFIG_KEYS = Dict{String,NTuple{N,String} where N}(
+    "pore_heat" => (
+        "shells",
+        "nodes",
+        "start_Myr",
+        "duration_Myr",
+        "pore_properties",
+        "coarser_shares",
+        "commands",
+        "c_source",
+        "c_sha256",
+        "external",
+    ),
     "spherical_conduction" => (
         "Nx_coarse",
         "Nx_fine",
@@ -725,6 +740,30 @@ must stand in its record, with the comparison named here and a tolerance above 0
 """
 const KNOWN_FAILURES = (
     (
+        "pore_heat",
+        "nodes_33",
+        "isapprox",
+        0.63,
+        0.005,
+        "The volume mean on this grid falls more than 0.02 below the target.",
+    ),
+    (
+        "pore_heat",
+        "nodes_65",
+        "isapprox",
+        0.66,
+        0.005,
+        "The volume mean on this grid falls more than 0.02 below the target.",
+    ),
+    (
+        "pore_heat",
+        "nodes_129",
+        "isapprox",
+        0.68,
+        0.005,
+        "The volume mean on this grid falls more than 0.02 below the target.",
+    ),
+    (
         "i2elvis_crosscode_suite",
         "rcore_frac_erebus_l3_small_nx101",
         "isapprox",
@@ -922,6 +961,7 @@ function render_validation_markdown_block(data::Dict{String,Any})::String
     meta = data["metadata"]
     rec_id = String(meta["id"])
     commit_short = first(String(meta["src_commit"]), 8)
+    rec_id == "pore_heat" && return render_pore_heat_record(data)
     cfg_short = first(String(meta["config_sha256"]), 12)
     lines = String[
         "```@raw html",
@@ -1220,6 +1260,10 @@ function validate_record_dict(
         rec == rec_id &&
             !(id in seen_ids) &&
             push!(errors, "Known failure '$id' is missing from record '$rec_id'")
+    end
+
+    if rec_id == "pore_heat" && isempty(errors)
+        append!(errors, pore_heat_record_errors(data))
     end
 
     if check_doc_sync && isempty(errors) && haskey(meta, "page")
