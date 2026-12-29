@@ -106,6 +106,7 @@ end
             target = -source / creep * expm1(-steps * log1p(creep * dt / capacity))
             volume = (rock + source) * steps * dt - loss - storage * target
             @test isapprox(pressure, target; atol=0.01 * 1.74e6, rtol=0.0)
+            @test isapprox(pressure, target; atol=1.0e-6, rtol=1.0e-11)
             @test isapprox(strain, volume; atol=1.0e-8 * loss, rtol=0.0)
         end
     end
@@ -118,25 +119,41 @@ end
         zero_rate = sealed_cell_rows(args...; steam_loss=zeros(9, 10))
         @test isequal(zero_rate.rhs, control.rhs)
         @test_throws DimensionMismatch sealed_cell_rows(args...; steam_loss=zeros(10, 9))
-        inactive = zeros(9, 10)
-        inactive[2, 5] = 1.0e-15
-        @test_throws ArgumentError sealed_cell_rows(args...; steam_loss=inactive)
-        inactive[2, 5] = 0.0
-        inactive[4, 5] = 1.0e-15
+        trial = zeros(9, 10)
+        for node in ((1, 5), (2, 5), (8, 5), (9, 5), (4, 1), (4, 2), (4, 9), (4, 10))
+            trial[node...] = 1.0e-15
+            @test_throws ArgumentError sealed_cell_rows(args...; steam_loss=trial)
+            trial[node...] = 0.0
+        end
+        trial[4, 5] = 1.0e-15
         @test_throws ArgumentError sealed_cell_rows(
-            args...; steam_loss=inactive, dry_nodes=fill(true, 9, 10)
+            args...; steam_loss=trial, dry_nodes=fill(true, 9, 10)
         )
         @test_throws DimensionMismatch sealed_cell_rows(
-            args...; steam_loss=inactive, dry_nodes=fill(false, 10, 9)
+            args...; steam_loss=trial, dry_nodes=fill(false, 10, 9)
         )
+        dry = fill(false, 9, 10)
+        dry[4, 6] = true
+        wet = sealed_cell_rows(args...; steam_loss=trial, dry_nodes=dry)
+        @test isapprox(wet.rhs[wet.pr], -1.0e-15; rtol=1.0e-14)
+        dry[4, 5] = true
+        @test_throws ArgumentError sealed_cell_rows(
+            args...; steam_loss=trial, dry_nodes=dry
+        )
+        for dt in (0.0, -1.0, NaN, Inf)
+            @test_throws DomainError sealed_cell_rows(
+                dof, 0.2, 1.0e21, dt; steam_loss=zeros(9, 10)
+            )
+        end
         for bad in (-1.0e-15, NaN, Inf, 1.0e-8)
-            inactive[4, 5] = bad
-            @test_throws DomainError sealed_cell_rows(args...; steam_loss=inactive)
+            trial[4, 5] = bad
+            @test_throws DomainError sealed_cell_rows(args...; steam_loss=trial)
         end
     end
 end
 
 @testset "A trial steam source requires a fresh pressure solution" begin
+    contractions = Float64[]
     for condensed in (false, true)
         mktempdir() do dir
             cfg = override_config(
@@ -182,6 +199,9 @@ end
 
             rate = 1.0e-5 / state.dt
             hm.steam_loss = zeros(size(state.grids.DMP))
+            @test !Erebus._can_skip_stokes_darcy(args...)
+            @test !last(Erebus._prepare_outer_thermomechanical_pass!(args..., 2; reuse...))
+            @test !Erebus._solved_vent_rate_holds(state, cfg, hm)
             hm.steam_loss[4, 5] = rate
             @test !Erebus._can_skip_stokes_darcy(args...)
             @test !last(Erebus._prepare_outer_thermomechanical_pass!(args..., 2; reuse...))
@@ -192,9 +212,27 @@ end
             # The full solve can also change the total pressure. The change in
             # divergence plus the pressure terms must recover the imposed loss.
             delta = ws.S - unforced
-            residual = hm.L.cscmatrix * delta
-            @test isapprox(residual[row], -rate; rtol=1.0e-8)
-            @test isapprox(residual[row + hm.dof_per_node - 3], 0.0; atol=1.0e-8 * rate)
+            dof = hm.dof_per_node
+            vx, vy = row - 2, row - 1
+            @test cfg.geometry.spherical_flow
+            acc = state.accumulators
+            west, east, north, south, _ = Erebus.flow_metric_face_weights(
+                4, 5, coords; xcenter=acc.xcenter, ycenter=acc.ycenter
+            )
+            div =
+                (east * delta[vx] - west * delta[vx - dof * coords.Ny1]) / coords.dx +
+                (south * delta[vy] - north * delta[vy - dof]) / coords.dy
+            push!(contractions, -div / rate)
+            dp = delta[row] * Erebus.Kcont
+            df = delta[row + dof - 3] * Erebus.Kcont
+            g = state.grids
+            phi = g.PHI[4, 5]
+            elastic = (g.BETAPHI[4, 5] + bs) / (1 - phi) - bs
+            creep = 1 / (g.ETAPHI[4, 5] * (1 - phi))
+            storage = bs * dp / state.dt + (elastic / state.dt + creep) * (dp - df)
+            @test -rate < div < 0.0
+            @test isapprox(div + storage, -rate; rtol=1.0e-8)
+            @test isapprox((hm.L.cscmatrix * delta)[row + dof - 3], 0.0; atol=1.0e-8 * rate)
             Erebus._assemble_hm_for_hf_newton!(args..., bs, bf, nothing)
             @test isapprox(ws.R, control; atol=1.0e-12 * rate, rtol=0.0)
             @test all(iszero, state.grids.DMP)
@@ -206,7 +244,6 @@ end
             @test isapprox(hm.steam_loss[4, 5], rate; rtol=1.0e-14)
             restore_step_state!(state, Ref(coords), ws, snap)
             @test isnothing(hm.steam_loss)
-            @test !Erebus._can_skip_stokes_darcy(args...)
             state.dt = reuse.dt_rx / 2
             hm.steam_loss = zeros(size(state.grids.DMP))
             hm.steam_loss[4, 5] = 2 * rate
@@ -227,7 +264,6 @@ end
             Erebus._snapshot_stokes_skip_reference!(ws.stokes_skip, state)
             state.timestep += 1
             hm.steam_loss = zeros(size(state.grids.DMP))
-            hm.steam_loss[4, 5] = rate
             @test !Erebus._solved_vent_rate_holds(state, cfg, hm)
             flow = Erebus.solve_stokes_darcy!(
                 args...; titer=1, dt_step_initial=state.dt, skip_lse_solve=true
@@ -235,10 +271,78 @@ end
             @test !flow.did_skip_lse
             @test !ws.stokes_skip.has_ref
 
+            ws.stokes_skip.consecutive_skips = 2
+            ws.stokes_skip.cum_disp_cells = 0.1
+            Erebus._record_stokes_skip_step_end!(
+                args...; step_did_skip=false, had_pl_or_fr=false, th_nonlinear=false
+            )
+            @test isnothing(hm.steam_loss)
+            @test !ws.stokes_skip.has_ref
+            @test iszero(ws.stokes_skip.consecutive_skips)
+            @test iszero(ws.stokes_skip.cum_disp_cells)
+
+            for (plastic, thermal) in ((false, true), (true, false))
+                hm.steam_loss = zeros(size(state.grids.DMP))
+                hm.steam_loss[4, 5] = rate
+                ws.stokes_skip.has_ref = true
+                Erebus._finalize_thermomechanical_step!(
+                    args...;
+                    plastic_converged=plastic,
+                    thermochemical_converged=thermal,
+                    step_did_skip=false,
+                    max_plastic_passes=1,
+                    n_flips_step_total=0,
+                    dt_reduced_by_maxDT=false,
+                )
+                @test isnothing(hm.steam_loss)
+                @test !ws.stokes_skip.has_ref
+            end
+            hm.steam_loss = zeros(size(state.grids.DMP))
+            hm.steam_loss[4, 5] = rate
             larger = Erebus.compute_telescoped_coordinates(coords)
             reset_workspaces_for_grid!(ws, larger, cfg, length(state.markers))
             @test isnothing(ws.hydromech.steam_loss)
             @test ws.hydromech.Ny1 == larger.Ny1
+            Erebus._finalize_simulation_loop!(ws, nothing)
+        end
+    end
+    @test length(contractions) == 2
+    @test isapprox(contractions[1], contractions[2]; rtol=1.0e-7)
+end
+
+@testset "Steam loss requires rock at the pressure node" begin
+    for condensed in (false, true)
+        mktempdir() do dir
+            cfg = override_config(
+                default_config(),
+                Dict{String,Any}(
+                    "grid.Nx" => 21,
+                    "grid.Ny" => 21,
+                    "solver.darcy_elimination" => condensed,
+                    "solver.randomize_composition" => false,
+                ),
+            )
+            state, coords, ws, io, _ = init_simulation(cfg; output_path=dir)
+            io !== nothing && close(io)
+            Erebus.interpolate_markers_to_grid!(
+                state, coords, cfg; rock_p_raw=ws.rock_p_raw, rock_halo_p=ws.rock_halo_p
+            )
+            args = (state, coords, cfg, ws)
+            bs, bf = cfg.poroelasticity.betasolid, cfg.poroelasticity.betafluid
+            solve = (; titer=1, iplast=1, cur_betasolid=bs, cur_betafluid=bf)
+            @test Erebus.has_pore_water(state.markers)
+            @test ws.rock_p_raw[11, 11] && !ws.rock_p_raw[3, 3]
+            ws.hydromech.steam_loss = zeros(size(state.grids.DMP))
+            ws.hydromech.steam_loss[3, 3] = 1.0e-5 / state.dt
+            # A mask from another step can still mark this air node as rock.
+            ws.rock_p_raw[3, 3] = true
+            @test_throws ArgumentError Erebus.assemble_and_solve_hydromechanical!(
+                args...; solve...
+            )
+            ws.rock_p_raw[3, 3] = true
+            @test_throws ArgumentError Erebus._assemble_hm_for_hf_newton!(
+                args..., bs, bf, nothing
+            )
             Erebus._finalize_simulation_loop!(ws, nothing)
         end
     end
