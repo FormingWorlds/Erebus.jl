@@ -612,7 +612,7 @@ end
         bulk, liquid = s.a.Xfe_bulk[m], s.a.Xfem[m]
         Erebus.update_pyrolysis!(s.st, s.co, cfg)
         gain = s.a.Xfe_bulk[m] - bulk
-        @test gain > 1e-6
+        @test bulk < s.a.Xfe_bulk[m] < cfg.coreformation.phi_pack
         @test s.a.Xfem[m] - liquid ≈ gain / 2 rtol=1e-12
     end
 

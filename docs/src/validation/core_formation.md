@@ -318,7 +318,13 @@ These checks compare totals at one age and need no plot.
 The alloy reactions conserve aluminium for a fixed dry volume of rock per marker.
 This check excludes metal flow between markers.
 The magnetite case prescribes the volumes of iron and its reaction product.
-It tests how growth of the solid affects heat and does not simulate the reaction of iron with water.
+It tests how growth of the solid affects heat.
+A coupled test requires a model for the reaction of metallic iron with water.
+
+Metal flow can leave too little silicate to hold the iron assigned to it.
+In a test with prescribed temperatures and `phi_pack = 1`, one marker retains a silicate mass fraction of only `1.3e-16`.
+The calculation stops when the next reaction leaves zero dry volume outside the metal.
+The same test passes at the default `phi_pack = 0.65`.
 
 !!! details "Test details"
     - **Reference.** Conservation of aluminium at fixed age. The iron and magnetite volumes come from [Robie and Hemingway (1995)](../reference/bibliography.md#Thermodynamics,-Redox-Buffers,-and-Gas-Speciation).

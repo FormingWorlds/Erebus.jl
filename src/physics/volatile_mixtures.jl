@@ -515,6 +515,7 @@ function speciate_pyrolysis_carbon_redox!(
     rho_s::Real=3000.0,
     rho_metal_val::Real=7000.0,
     phi_pack::Real=0.65,
+    metal_melt::NamedTuple=(;),
 )
     nFe0_m = hasproperty(redox_props, :nFe0_m) ? redox_props.nFe0_m : nothing
     _check_al26_arrays(Xfe_bulk, al26_ratio_m, nFe0_m === nothing ? Xfe_bulk : nFe0_m)
@@ -673,7 +674,7 @@ function speciate_pyrolysis_carbon_redox!(
                 _rescale_al26!(al26_ratio_m, m, 1 - Xfe_bulk[m], 1 - phi_target)
             end
             Xfe_bulk[m] = phi_target
-            F_fe_local = compute_metal_melt_fraction(T)
+            F_fe_local = compute_metal_melt_fraction(T; metal_melt...)
             if F_fe_local > 0.0 && Xfem !== nothing
                 Xfem[m] = max(Xfem[m], min(phi_pack_val, Xfem[m] + dphi_fe0 * F_fe_local))
             end
@@ -873,6 +874,7 @@ function update_marker_pyrolysis!(
     rho_metal::Real=7000.0,
     al26_ratio_m::Union{Nothing,AbstractVector{Float64}},
     phi_pack::Real=0.65,
+    metal_melt::NamedTuple=(;),
     XH2Om::Union{Nothing,AbstractVector{Float64}}=nothing,
     XCm::Union{Nothing,AbstractVector{Float64}}=nothing,
     XNm::Union{Nothing,AbstractVector{Float64}}=nothing,
@@ -968,6 +970,7 @@ function update_marker_pyrolysis!(
                 rho_s=rho_s,
                 rho_metal_val=rho_metal,
                 phi_pack=phi_pack,
+                metal_melt=metal_melt,
             )
             d_c_gas = spec.d_c_gas
             d_c_gr = spec.d_c_gr

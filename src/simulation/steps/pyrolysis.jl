@@ -18,6 +18,7 @@ function update_pyrolysis!(
     dhp_p = zeros(Float64, coords.Ny1, coords.Nx1)
     phim_target = cfg.reaction.active ? core.phinewm : core.phim
     water, gas_m = rock_water_mass(core, core.XWsolidm0, core.phim), zeros(length(core.tm))
+    cf = cfg.coreformation
     update_marker_pyrolysis!(
         core.tkm,
         state.dt,
@@ -38,7 +39,8 @@ function update_pyrolysis!(
         Xfem=marker_array(metal, :Xfem),
         Xfe_bulk=marker_array(metal, :Xfe_bulk),
         al26_ratio_m=marker_array(metal, :al26_ratio_m),
-        rho_metal=cfg.coreformation.rho_metal,
+        rho_metal=cf.rho_metal,
+        metal_melt=(; cf.T_eutectic, cf.dT_metal),
         XH2Om=marker_array(vols, :XH2Om),
         XCm=marker_array(vols, :XCm),
         XNm=marker_array(vols, :XNm),
