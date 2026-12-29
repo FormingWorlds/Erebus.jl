@@ -1491,25 +1491,47 @@ end
             end
             workflow(name) = read(joinpath(repo_root, ".github", "workflows", name), String)
             nightly = workflow("nightly.yml")
-            for (text, expected) in (
-                (workflow("CI.yml"), [(7, "all"), (2, "fast"), (4, "validation")]),
-                (nightly, [(6, "all")]),
-            )
+            # Minutes with coverage; each validation file needs its own, since most are slow
+            weight_map = Dict(sharding_mod.DEFAULT_TEST_WEIGHTS)
+            weight(f) = get(weight_map, f, sharding_mod.DEFAULT_FAST_TEST_WEIGHT)
+            no_weight_in_test_sharding_jl = setdiff(validation, keys(weight_map))
+            @test no_weight_in_test_sharding_jl == String[]
+            # Update these totals only when the checks fail and the coverage times agree
+            # with the weights in tools/test_sharding.jl.
+            @test sum(weight, validation) ≈ 134.2 rtol = 0.25
+            @test sum(weight, group_files("fast")) ≈ 67.3 rtol = 0.25
+
+            # Per job: parts, group, minutes per minute of weight for a validation file and for
+            # another file, and the limit of the longest part in minutes. Without coverage,
+            # the validation files together take about half as long.
+            jobs_ci = [
+                (7, "all", 1.0, 1.0, 32.0),
+                (2, "fast", 0.54, 0.6, 23.0),
+                (4, "validation", 0.54, 0.6, 23.0),
+            ]
+            # The slowest runner took 1.56 times the minutes plus 9 min of other steps, so 32 min
+            # fit in the 60 min of a coverage part and 23 min in the 45 min of the others.
+            for (text, expected) in
+                ((workflow("CI.yml"), jobs_ci), (nightly, [(8, "all", 0.54, 1.0, 23.0)]))
                 jobs = sharded_jobs(text)
-                @test [(job.n, job.group) for job in jobs] == expected
-                for job in jobs
+                @test [(job.n, job.group) for job in jobs] == [e[1:2] for e in expected]
+                for (job, (_, _, validation_share, other_share, limit)) in
+                    zip(jobs, expected)
                     @test job.matrix == 1:(job.n)
                     @test job.named
                     files = group_files(job.group)
-                    run = reduce(
-                        vcat,
-                        [
-                            sharding_mod.select_test_shard(files, "$(k)/$(job.n)") for
-                            k in 1:(job.n)
-                        ],
-                    )
+                    parts = [
+                        sharding_mod.select_test_shard(files, "$(k)/$(job.n)") for
+                        k in 1:(job.n)
+                    ]
+                    run = reduce(vcat, parts)
                     @test sort(run) == sort(files)
                     @test allunique(run)
+                    loads = [sum(weight, part) for part in parts]
+                    @test maximum(loads) / minimum(loads) < 1.15
+                    share(f) = f in validation ? validation_share : other_share
+                    @test maximum(sum(f -> share(f) * weight(f), part) for part in parts) <
+                        limit
                 end
             end
             # Without its setting each part would run the full suite, a second job repeats it
@@ -1519,19 +1541,7 @@ end
             job_text = nightly[(findfirst("\n  test:\n", nightly)[1] + 1):end]
             second_job =
                 rstrip(nightly) * "\n" * replace(job_text, "  test:" => "  extra-job:")
-            @test [(job.n, job.group) for job in sharded_jobs(second_job)] == [(6, "all"), (6, "all")]
-
-            # The longest nightly part leaves at least 15 of its 45 minutes for the steps
-            # outside the tests (4 to 8 on ubuntu-latest) and for a slow runner
-            weight_map = Dict(sharding_mod.DEFAULT_TEST_WEIGHTS)
-            minutes = [
-                sum(
-                    get(weight_map, f, sharding_mod.DEFAULT_FAST_TEST_WEIGHT) for
-                    f in sharding_mod.select_test_shard(group_files("all"), "$(k)/6")
-                ) for k in 1:6
-            ]
-            @test maximum(minutes) < 30.0
-            @test maximum(minutes) / minimum(minutes) < 1.05
+            @test [(job.n, job.group) for job in sharded_jobs(second_job)] == [(8, "all"), (8, "all")]
         end
 
         @testset "check_coverage.jl LCOV shard export, merge, and >90% floor" begin
