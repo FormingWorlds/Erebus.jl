@@ -70,6 +70,11 @@ class SphereFigure(unittest.TestCase):
         for section, index, key, value in (
             ("config", None, "shells", [60, 120, 240, 480, 960, 960]),
             ("config", None, "nodes", [33, 65]),
+            ("config", None, "pore_properties", "constant"),
+            ("metrics", 0, "case", "other"),
+            ("metrics", 2, "comparison", "atleast"),
+            ("metrics", 0, "nx", False),
+            ("metrics", 1, "rtol", False),
             ("config", None, "coarser_shares", [0.55] * 5),
             ("config", None, "start_Myr", 1.0),
             ("config", None, "duration_Myr", 6.5),
@@ -97,7 +102,11 @@ class SphereFigure(unittest.TestCase):
                     data[section][key] = value
                 else:
                     data[section][index][key] = value
-                self.assertNotEqual(data, self.data)
+                if isinstance(value, bool):
+                    self.assertIs(data[section][index][key], False)
+                    self.assertIsNot(self.data[section][index][key], False)
+                else:
+                    self.assertNotEqual(data, self.data)
                 with patch.object(figures.tomllib, "loads", return_value=data):
                     with self.assertRaises(ValueError):
                         figures.plot_share(None, figures.THEMES["light"])
@@ -137,6 +146,8 @@ class SphereFigure(unittest.TestCase):
                 paths = sorted(out.glob("validation_pore_heat_share_*.svg"))
                 self.assertEqual(len(paths), 2)
                 saved = [p.read_bytes() for p in paths]
+                for svg in saved:
+                    self.assertNotIn(b"<dc:creator>", svg)
                 self.assertEqual(original.count("\nvalue = "), 4)
                 self.assertEqual(original.count("\ncoarser_shares = "), 1)
                 for line in original.splitlines():

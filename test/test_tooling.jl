@@ -71,6 +71,20 @@ include(joinpath(@__DIR__, "..", "tools", "check_architecture.jl"))
         @test !ok
         @test any(e -> occursin(message, e), errors)
     end
+    for (key, value) in (
+        ("pore_properties", "constant"),
+        ("archive", 123),
+        ("archive", "  "),
+        ("c_source", Any[]),
+        ("c_source", ""),
+        ("coarser_shares", record["config"]["coarser_shares"][1:4]),
+    )
+        bad = deepcopy(record)
+        bad["config"][key] = value
+        @test bad != record
+        errors = pore_heat_record_errors(bad)
+        @test errors == ["Invalid sphere field $key"]
+    end
     edited = deepcopy(record)
     edited["metadata"]["title"] *= " in the sphere"
     @test first(validate_record_dict(edited; check_doc_sync=false))
@@ -113,6 +127,18 @@ include(joinpath(@__DIR__, "..", "tools", "check_architecture.jl"))
         end
         marker = "const REACTION_METAL = 0.2"
         @test count(marker, source) == 1
+        for method in (
+            "decay_heat(x::Int)::Float64 = 0.0",
+            "decay_heat(x::T) where {T<:Integer} = 0.0",
+            "@inline decay_heat(x::Float64) = 0.0",
+        )
+            write(model, replace(source, marker => marker * "\n" * method))
+            @test count(method, read(model, String)) == 1
+            @test_throws ArgumentError sphere_input_digest(root)
+            @test any(
+                occursin("decay_heat", e) for e in pore_heat_record_errors(record; root)
+            )
+        end
         for (invalid, reason) in (
             (replace(source, marker => ""), "REACTION_METAL"),
             (replace(source, marker => marker * "\n" * marker), "REACTION_METAL"),
@@ -2159,6 +2185,25 @@ end
             @test info.push_only_matrix == [("1.13", "validation")]
             @test "mkl_extension" in info.jobs
             @test "coverage" in info.jobs
+            @test "pore_heat_figure" in info.jobs
+            @test occursin("`pore_heat_figure`", rc_mod.generate_readme_ci_sentence(info))
+            mktempdir() do root
+                script = joinpath(root, "tools", "check_readme_ci.jl")
+                workflow = joinpath(root, ".github", "workflows", "CI.yml")
+                mkpath(dirname(script))
+                mkpath(dirname(workflow))
+                cp(rc_script, script)
+                cp(joinpath(repo_root, "README.md"), joinpath(root, "README.md"))
+                cp(joinpath(repo_root, ".github", "workflows", "CI.yml"), workflow)
+                sandbox = Module(:FigureJob)
+                Base.include(sandbox, script)
+                check = Base.invokelatest(getfield, sandbox, :check_readme_ci)
+                @test Base.invokelatest(check)
+                yaml = read(workflow, String)
+                @test count("  pore_heat_figure:", yaml) == 1
+                write(workflow, replace(yaml, "  pore_heat_figure:" => "  other:"))
+                @test !Base.invokelatest(check)
+            end
 
             # Verify synthetic workflow with 8-space matrix version list, comments, quotes,
             # push-only filter, and distinct versions in non-test jobs
