@@ -49,11 +49,9 @@ The coupled runs have their own records in `benchmarks/records/runs/`.
 
 The records give the measurements, tolerances, configuration hashes and source revisions.
 The check in `tools/check_doc_numbers.jl` fails if a table differs from its record.
-For [ice and water in the pores](pore_heat.md), the record contains archived runs.
-The test with 480 shells checks the fraction at the precision of the printed value.
-The test with 33 nodes checks the target interval and the limit on a further decrease.
-The document test checks the table with 1920 shells without a simulation.
-The pore heat exporter only writes the tables from the archive and does not require a clean source tree.
+The [hydrated fractions](pore_heat.md#How-much-silicate-holds-water) come from archived runs.
+The document test checks the stored fraction for $1920$ shells against its target without a simulation.
+The pore heat exporter writes the tables from the record and does not require a clean source tree.
 
 `Pkg.test` repeats the shorter cases.
 The Darcy flow, the compaction, the pressure diffusion and the momentum tests skip the finest grid and use its recorded values.

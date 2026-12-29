@@ -7,8 +7,9 @@ This page checks the option `thermodynamics.pore_properties = "temperature"`, wh
 Validation here means that we compare the code with published values, with an exact solution, or with a separate model with 1 dimension.
 Without these checks, rock that warms and cools could gain or lose heat, flowing water could bring too much heat, and an icy body could melt at the wrong time.
 
-In the [last sphere comparison](#How-much-silicate-holds-water), too little of the silicate holds water in Erebus.
-With $17$ nodes per side, the late temperature maximum still agrees with the radial model within the test tolerance.
+In the [reacting sphere](#How-much-silicate-holds-water), we compare Erebus with a 1-D model of radial shells and a separate calculation in C.
+With $17$ nodes per side, the late temperature maximum agrees with the 1-D model within the test tolerance.
+Too little silicate holds water, even with $129$ nodes per side.
 
 ### The rule in brief
 
@@ -76,7 +77,7 @@ The code counts $1000$ kg of water per m$^3$ at each temperature.
 Per volume, hot water then stores $20$ percent too much heat at $500$ K.
 
 !!! details "Test details"
-    - Reference: values of the IAPWS standards, and the fits of Hobbs and of Rabin as [Carnahan et al. (2021)](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport) give them in their supplement.
+    - The references are the IAPWS standards and the fits for ice in the supplement to [Carnahan et al. (2021)](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport).
     - Tolerance: 10 % for the conductivity of ice, 2 % for its heat capacity, 1 % for both values of water.
     - The heat between 2 temperatures equals a sum of the heat capacity over small steps to `1.0e-12`.
     - Test id: testset "Heat of the ice and water in the pores" in `test/test_pore_heat.jl`.
@@ -286,21 +287,25 @@ Erebus reaches $419.8$ K at $6.79$ Myr with $33$ nodes and $421.0$ K at $7.02$ M
 The test uses a separate run with $17$ nodes per side.
 Its late maximum must agree with the 1-D value to $10$ K.
 
-The temperature reference applies only to the late maximum.
-The short pulse near $3.9$ Myr reaches $402$ K with $480$ shells and $419$ K with $960$ shells.
-Its height has no converged value, so the late maximum need not be the highest temperature of the whole run.
-Only the regression check on the $17$-node grid requires the early maximum to stay below the late one.
+!!! details "Early and late temperature maxima"
+    The temperature reference applies only to the late maximum.
+    The short pulse near $3.9$ Myr reaches $402$ K with $480$ shells and $419$ K with $960$ shells.
+    Its height has no converged value, so the late maximum need not be the highest temperature of the whole run.
+    Only the regression check on the $17$-node grid requires the early maximum to stay below the late one.
 
-In panel (b), the constant pore properties give an early maximum of $476.6$ K at $3.642$ Myr in the 1-D model.
-With temperature-dependent properties the early maximum is $409.1$ K at $5.000$ Myr, while the temperature still rises.
-This value marks the end of the interval, well after the reaction pulse.
-For constant properties the late maximum is $345.7$ K at $5.002$ Myr, the first sample after the cutoff.
-The body already cools at that time.
-The sign and size of the differences between the two 1-D runs depend on the choice of cutoff.
+    In panel (b), the constant pore properties give an early maximum of $476.6$ K at $3.642$ Myr in the 1-D model.
+    With temperature-dependent properties the early maximum is $409.1$ K at $5.000$ Myr, while the temperature still rises.
+    This value marks the end of the interval, well after the reaction pulse.
+    For constant properties the late maximum is $345.7$ K at $5.002$ Myr, the first sample after the cutoff.
+    The body already cools at that time.
+    The sign and size of the differences between the two 1-D runs depend on the choice of cutoff.
 
-The constant-property runs with $33$ and $65$ nodes reach early maxima of $449.0$ and $450.9$ K.
-Their late maxima are $321.7$ and $327.9$ K, about $24$ and $18$ K below the 1-D value.
-The test compares the two 1-D settings, but applies no temperature tolerance to the Erebus curves in panel (b).
+    The constant-property runs with $33$ and $65$ nodes reach early maxima of $449.0$ and $450.9$ K.
+    Their late maxima are $321.7$ and $327.9$ K, about $24$ and $18$ K below the 1-D value.
+    The test compares the two 1-D settings, but applies no temperature tolerance to the Erebus curves in panel (b).
+
+    With measured pore properties, Erebus takes fewer time steps.
+    It takes $2160$ in place of $2882$ with $65$ nodes, and $1723$ in place of $2002$ with $33$ nodes.
 
 **Known limit.**
 Agreement at the late temperature maximum does not ensure the right [fraction of hydrated silicate](#How-much-silicate-holds-water).
@@ -311,8 +316,6 @@ The pressure equation of the rock gains the volume by which the minerals grow, w
 Rock and pores together therefore shrink by only $7$ percent of the water volume.
 The rock deforms while the minerals grow into the pores, and Erebus counts the work of this deformation as heat.
 The 1-D model has no stress, so this case does not check that heat.
-
-The measured values need fewer time steps: $2160$ in place of $2882$ with $65$ nodes, and $1723$ in place of $2002$ with $33$ nodes.
 
 !!! details "Test details"
     - Reference: `reacting_sphere_1d` in `benchmarks/validation_pore_heat.jl`.
@@ -336,33 +339,32 @@ They also signal when the result reaches the target interval and the expected fa
 
 **What it tests.**
 We use the icy sphere from the temperature test.
-We compare the radial model at $4.5$ Myr with Erebus at the first time step beyond that age.
+We compare the 1-D model at $4.5$ Myr with Erebus at the first time step beyond that age.
+The target for the hydrated fraction is $0.713$.
 The fast test also checks the fraction at the end of the longer run with $17$ nodes, near $9$ Myr.
 
 At each location $i$, the fraction $X_i$ measures how much of the silicate holds water.
-With weights $w_i$, the volume mean is $\bar X = \frac{\sum_i w_i X_i}{\sum_i w_i}$.
-The weights describe volume, so this mean generally differs from a mean weighted by silicate moles.
+We average $X_i$ by volume, so the result generally differs from a mean weighted by silicate moles.
 The mass fraction of water in the sphere is a separate quantity.
 
 !!! details "How the two grids represent volume"
+    With volume weights $w_i$, the hydrated fraction is $\bar X = \frac{\sum_i w_i X_i}{\sum_i w_i}$.
     In the 1-D model, a shell of inner radius $a$ and outer radius $b$ has weight $w=(b^3-a^3)/3$ per steradian.
     In 2-D, Erebus uses spherical geometry for both the volume and the flow (`spherical_metric` and `spherical_flow`).
     Each rock marker has weight `w3d_m`, the out-of-plane length $2r$ in metres at distance $r$ from the centre.
     The mean assigns equal areas to the markers, so the common area cancels.
 
 **How we know the right answer.**
-The two finest grids in the [C calculations](#All-recorded-values) give $0.7128$ and $0.7132$ at $4.1$ Myr.
+The two finest grids in the [radial model written in C](#All-recorded-values) give $0.7128$ and $0.7132$ at $4.1$ Myr.
 We choose $0.713$ as the target, with absolute tolerances of $0.002$ in 1-D and $0.02$ in 2-D.
 These tolerances set the limits for the tests.
 They do not estimate the uncertainty in the target.
 The C results decrease from $800$ to $960$ shells.
 We use no fit or assumed rate of convergence.
-The exact source files and compiler options of the C executables are unknown.
 
 **Why it matters.**
 The late temperature maximum alone does not tell us how much water the rock binds.
-The deficit is the target minus the measured fraction.
-Even with $129$ nodes per side, the deficit exceeds the 2-D tolerance by $0.00829$.
+We must check the hydrated fraction separately before we use the model to estimate water uptake.
 
 ```@raw html
 <div class="validation-fig-light">
@@ -385,9 +387,12 @@ A result meets the target if the centre of its mark lies inside the shaded band 
 All three squares lie below the band.
 The [second table](#All-recorded-values) labels each miss as an expected failure (`KNOWN FAIL`).
 The tests repeat the runs with $480$ shells and $33$ nodes per side.
+The figure omits the longer run with $17$ nodes.
 
 **Known limit.**
-The cause of the deficit in Erebus is unknown.
+The deficit is the target minus the measured fraction.
+Even with $129$ nodes per side, the deficit exceeds the 2-D tolerance by $0.00829$.
+Its cause in Erebus is unknown.
 Of the Julia runs with radial shells, only the one with $1920$ shells enters the interval at $4.5$ Myr.
 Its margin of $0.00035$ is smaller than the volume fraction of one shell at the reaction front.
 The C run at this age and resolution gives $0.7126$.
@@ -408,21 +413,21 @@ The measurements at $4.1$ Myr alone cannot establish that the fraction stays con
       The mean can stay within tolerance if a change in reaction rate leaves the same shells fully hydrated.
     - The fast test with 17 nodes gives about 0.494 at 9 Myr.
       The hydrated fraction must be at least 0.474 and less than 0.733.
+      The fast test and the 1-D regression share the test id "A sphere whose rock binds water peaks as in a model with 1 dimension".
+      Run both with `julia --project=. -e 'using Test; include("test/test_pore_heat.jl")'`.
     - The validation test with 33 nodes (`Nx=33`) stops at the first step beyond 4.5 Myr, at most 5000 years later.
       The test allows the fraction to differ from the recorded value within the limits below.
       The hydrated fraction must be at least 0.606 and less than 0.733.
       Both lower limits allow a decrease of 0.02 from the fraction rounded to three decimal places.
+      The test id is "Hydrated silicate in the sphere with 33 nodes".
+      Run the 33-node test with `julia --project=. test/test_validation_bound_share.jl`.
     - Both live 2-D tests require finite values.
       A result within 0.02 of 0.713 gives an unexpected pass and fails the suite.
       All fraction tolerances are absolute.
     - The document test compares the page with the record.
       It checks the stored 1920-shell fraction against 0.713 with tolerance 0.002 without a simulation.
-    - Test id: "Hydrated silicate in the sphere agrees with the record on the page" in `test/test_tooling.jl`.
-    - Test id: "Hydrated silicate in the sphere with 33 nodes" in `test/test_validation_bound_share.jl`.
-    - Test id: testset "A sphere whose rock binds water peaks as in a model with 1 dimension" in `test/test_pore_heat.jl`.
-    - Command: `julia --project=. -e 'using Test; include("test/test_pore_heat.jl")'`.
-    - Run the 33-node test with `julia --project=. test/test_validation_bound_share.jl`.
-    - Run the document test with `julia --project=. test/test_tooling.jl`.
+      The test id is "Hydrated silicate in the sphere agrees with the record on the page".
+      Run the document test with `julia --project=. test/test_tooling.jl`.
     - Export the tables with `julia --project=tools tools/export_validation_pore_heat.jl`.
     - Check the record with `julia --project=. tools/check_validation.jl benchmarks/records/pore_heat.toml`.
 
@@ -457,7 +462,8 @@ This case has nothing to draw, because all differences are $0$.
 ## All recorded values
 
 !!! details "How to repeat the Julia calculations"
-    The archive commands use scripts outside this repository.
+    The repository does not include the external archive or its run scripts.
+    The record lists their names and the checksums of the Julia drivers.
     These calls use the same models for the radial grid with 1920 shells and the Erebus grid with 33 nodes per side.
     Run Julia with `--project=.` at the repository root.
 
@@ -473,6 +479,12 @@ This case has nothing to draw, because all differences are $0$.
     radial.bound, grid.bound
     ```
 
+    For the first table, set `shells` to each shell count in turn.
+    Start each run at 2.5 Myr.
+    Use `years=2.0e6` for the result at 4.5 Myr and `years=6.5e6` for the result at 9 Myr.
+    For the second table, set `Nx` in the 2-D call to each node count in turn.
+
+!!! details "How to update the record"
     The input digest covers the base configuration, the heat constants and the benchmark routines for the sphere.
     It does not cover the solver in `src/`, the package versions or the shell scripts.
     The driver digests identify the Julia scripts.

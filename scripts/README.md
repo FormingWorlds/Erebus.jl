@@ -18,8 +18,10 @@ The following scripts produce documentation figures shipped in `docs/src/assets/
 The Python scripts in `scripts/` draw the validation figures in light and dark colours.
 Most read data from a Julia script.
 The figure of the hydrated fraction reads `benchmarks/records/pore_heat.toml` directly.
-The script imports the colours for both themes from `THEMES` in `generate_validation_ice_melting_figures.py`.
-To draw only this figure, give the script an empty directory in place of the CSV files.
+The scripts define their colours in a `THEMES` dictionary or import it from another script.
+For example, `generate_validation_pore_heat_figures.py` imports it from `generate_validation_ice_melting_figures.py`.
+To draw only the hydrated fraction, give the script an empty directory in place of the CSV files.
+It writes both SVG files and lists the 5 figures it skips because their CSV files are absent.
 
 ```bash
 python3 scripts/generate_validation_pore_heat_figures.py <empty_dir> docs/src/assets
