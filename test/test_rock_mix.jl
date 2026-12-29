@@ -1420,6 +1420,21 @@ end
             @test isapprox(modes.w_liquid_alloy, melt.F; atol=1.0e-12)
         end
     end
+    # The last solid grains, whose share of the metal is of the size of the round-off
+    w_S = 0.35
+    solid_until, liquid_from = 1313.0, 1600.0
+    for _ in 1:80
+        T = 0.5 * (solid_until + liquid_from)
+        iron_sulfide_melt(T, w_S).F < 1.0 ? (solid_until = T) : (liquid_from = T)
+    end
+    for T in range(prevfloat(solid_until, 40), solid_until; length=41)
+        melt = iron_sulfide_melt(T, w_S)
+        modes = Erebus.compute_normative_mineral_assemblage(
+            T, w_S, 0.01, 0.002, 0.001, cfg; mix_melt=melt
+        )
+        @test 0.0 < modes.F_solid < 1.0e-10
+        @test all(x -> 0.0 <= x <= 1.0, values(modes))
+    end
     # Solid FeS leaves no room for 64 wt% carbon, although the sum before the melting is 0.99
     melt = iron_sulfide_melt(1350.0, 0.35)
     @test_throws DomainError Erebus.compute_normative_mineral_assemblage(

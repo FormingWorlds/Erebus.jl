@@ -1695,9 +1695,14 @@ function compute_normative_mineral_assemblage(
     end
     F_liquid = 1.0 - F_solid
     if mix_melt !== nothing && F_solid > 0.0
-        # The solid keeps the sulfur that the melt does not hold
-        w_S_f = max(0.0, (w_S_f - F_liquid * mix_melt.w_S) / F_solid)
+        # The solid keeps the sulfur that the melt does not hold, at most that of FeS
+        w_S_f = clamp((w_S_f - F_liquid * mix_melt.w_S) / F_solid, 0.0, W_S_FES)
         w_volatiles = w_S_f + w_C_f + w_N_f + w_P_f
+        (w_volatiles <= 1.0) || throw(
+            DomainError(
+                w_volatiles, "Elements in the solid metal must not exceed its mass"
+            ),
+        )
     end
 
     # Available metallic iron-nickel pool for mineral formation

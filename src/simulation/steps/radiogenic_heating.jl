@@ -154,7 +154,7 @@ function radiogenic_heating!(
         rho_metal=cfg.coreformation.rho_metal,
         Xfe_S_m=Xfe_S_m,
         w_Fe_silicate0_m=has_metal ? state.markers.groups.metal.w_Fe_silicate0_m : nothing,
-        redox=get(state.markers.groups, :redox, nothing),
+        redox=cfg.redox.active ? get(state.markers.groups, :redox, nothing) : nothing,
         reaction_active=cfg.reaction.active,
     )
     return nothing

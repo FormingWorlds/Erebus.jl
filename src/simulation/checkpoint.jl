@@ -1109,29 +1109,22 @@ $(SIGNATURES)
 - Metal properties with the volume fraction of metal and sulfur in ppm by mass.
 
 # Raises
-- `CheckpointError` if the rock type alone cannot determine a required iron inventory.
+- `CheckpointError` if accretion can have brought rock with another value of an absent field.
 """
 function _restore_metal_group(data, core::CoreGroup, cfg::SimulationConfig)
     marknum = length(core.xm)
     metal_vals = Any[]
     rocks = map(material -> start_rock(cfg, material), (1, 2))
+    grows = has_rock_mix(cfg) && cfg.accretion.active
+    added = grows ? accreted_rock(cfg) : rocks[2]
     for k in fieldnames(MetalGroup)
         sk = string(k)
         v = get(data, sk, nothing)
         if v !== nothing
             push!(metal_vals, v)
         elseif k === :w_Fe_silicate0_m
-            needs_initial_iron = if cfg.redox.active
-                !haskey(data, "nFe0_m") || !haskey(data, "Xfe_bulk")
-            else
-                cfg.thermodynamics.hr_fe
-            end
-            if has_rock_mix(cfg) &&
-                needs_initial_iron &&
-                cfg.accretion.active &&
-                rocks[1].w_FeO_silicate != accreted_rock(cfg).w_FeO_silicate
+            added.w_FeO_silicate == rocks[2].w_FeO_silicate ||
                 throw(CheckpointError("Missing silicate iron of the accreted rock"))
-            end
             push!(
                 metal_vals,
                 [t < 3 ? rocks[t].w_FeO_silicate * M_Fe / M_FeO : 0.0 for t in core.tm],
@@ -1142,6 +1135,8 @@ function _restore_metal_group(data, core::CoreGroup, cfg::SimulationConfig)
                     "Checkpoint holds the metal volume of its markers but not their metal share 'Xfe_bulk'",
                 ),
             )
+            (added.share, added.w_S) == (rocks[2].share, rocks[2].w_S) ||
+                throw(CheckpointError("Missing metal of the accreted rock"))
             push!(metal_vals, [t < 3 ? rocks[t].share : 0.0 for t in core.tm])
         elseif k === :Xfe_S_m && !haskey(data, "Xfe_bulk")
             push!(metal_vals, [t < 3 ? 1.0e6 * rocks[t].w_S : 0.0 for t in core.tm])

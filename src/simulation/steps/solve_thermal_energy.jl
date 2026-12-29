@@ -163,20 +163,21 @@ function _restore_rock_before_exchange!(
 end
 
 """
-Carbon in the silicate of each marker [kg/kg]: dissolved, graphite, organic matter and the
-carbon of CO, CO2 and CH4.
+Carbon in the silicate of each marker [kg/kg]: dissolved, graphite, organic matter and, with
+redox chemistry, the carbon of CO, CO2 and CH4.
 """
-function _silicate_carbon(markers::MarkerArrays)
+function _silicate_carbon(markers::MarkerArrays, redox_active::Bool)
     a = silicate_amounts(markers)
     carbon = zeros(length(markers))
+    in_redox = redox_active ? M_C : 0.0
     for (amount, unit) in (
         (a.XCm, 1.0e-6),
         (a.X_graphite_m, 1.0),
         (a.X_refr_C_m, 1.0),
-        (a.nC_graphite_m, M_C),
-        (a.nCO_m, M_C),
-        (a.nCO2_m, M_C),
-        (a.nCH4_m, M_C),
+        (a.nC_graphite_m, in_redox),
+        (a.nCO_m, in_redox),
+        (a.nCO2_m, in_redox),
+        (a.nCH4_m, in_redox),
     )
         amount === nothing || (carbon .+= unit .* amount)
     end
@@ -194,21 +195,23 @@ $(SIGNATURES)
 
 # Returns
 - `NamedTuple`: all iron, oxidised iron, bound water and all carbon [kg, or kg/m in a planar
-  body]. The carbon is that of the metal, dissolved in the silicate, organic and in the gases.
+  body]. The carbon is that of the metal, dissolved in the silicate, graphite, organic matter and
+  the gases.
 """
 function _metal_flow_inventory(markers::MarkerArrays, cfg::SimulationConfig)
     (; core, groups) = markers
     geo = cfg.geometry
     ring = _amounts_without_ring(geo.spherical_metric, geo.spherical_flow)
-    silicate_carbon = _silicate_carbon(markers)
+    phi_d = dry_porosity(markers)
+    silicate_carbon = _silicate_carbon(markers, cfg.redox.active)
     metal_iron = oxidised = bound = carbon = 0.0
     for m in eachindex(core.tm)
         core.tm[m] < 3 || continue
         depth = ring ? core.w3d_m[m] : 1.0
-        n = core.n_rock_m[m] * depth
+        n, v_metal = depth .* _solid_amounts(core, phi_d, m)
         silicate = n * VDˢ * cfg.materials.rhosolidm[core.tm[m]]
         w_S = groups.metal.Xfe_S_m[m] * 1.0e-6
-        metal = core.v_metal_m[m] * depth * metal_phase_density(w_S)
+        metal = v_metal * metal_phase_density(w_S)
         metal_iron += metal * (1.0 - w_S)
         oxidised += if cfg.redox.active
             redox = groups.redox

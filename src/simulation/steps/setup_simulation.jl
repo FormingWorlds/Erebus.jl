@@ -730,7 +730,7 @@ function _reconstruct_checkpoint_marker_arrays(
                 o.Xfe_C_m !== nothing ? o.Xfe_C_m : zeros(Float64, marknum),
                 o.Xfe_N_m !== nothing ? o.Xfe_N_m : zeros(Float64, marknum),
                 o.Xfe_S_m !== nothing ? o.Xfe_S_m : zeros(Float64, marknum),
-                get(o, :w_Fe_silicate0_m, zeros(Float64, marknum)),
+                something(get(o, :w_Fe_silicate0_m, nothing), zeros(Float64, marknum)),
             ),
         )
     end
