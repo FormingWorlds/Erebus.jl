@@ -172,6 +172,70 @@ def plot_reaction(load, t: dict):
     return fig, ["upper left", "upper right"]
 
 
+def _share_data(record):
+    """Check that the record matches both axes of the hydrated fraction plot.
+
+    Parameters
+    ----------
+    record : dict
+        Sphere measurements and grid definitions from the TOML file.
+
+    Returns
+    -------
+    tuple
+        Grid widths in km, fractions, target, tolerances and vertical limits.
+
+    Raises
+    ------
+    KeyError
+        If a required field is absent.
+    TypeError
+        If a field has an incompatible type.
+    ValueError
+        If the measurements disagree with the panel labels or test intervals.
+    """
+    cfg, metrics = record["config"], record["metrics"]
+    shells = [60, 120, 240, 480, 960, 1920]
+    nodes = [33, 65, 129]
+    if not isclose(cfg["start_Myr"], 2.5, rel_tol=0, abs_tol=0) or not isclose(
+        cfg["duration_Myr"], 2.0, rel_tol=0, abs_tol=0
+    ):
+        raise ValueError("Expected a sphere run from 2.5 to 4.5 Myr")
+    if cfg["shells"] != shells or cfg["nodes"] != nodes:
+        raise ValueError("Unexpected grids for the hydrated fraction")
+    target = 0.713
+    radial_tol, square_tol = 0.002, 0.02
+    grids = [("shells_1920", 0, radial_tol)] + [
+        (f"nodes_{n}", n, square_tol) for n in nodes
+    ]
+    for row, (name, nx, tol) in zip(metrics, grids, strict=True):
+        age = row["age_Myr"]
+        age_ok = 4.5 < age <= 4.505 if nx else isclose(age, 4.5, rel_tol=0, abs_tol=0)
+        if (
+            not age_ok
+            or row["units"] != "dimensionless"
+            or row["id"] != name
+            or row["nx"] != nx
+            or not isclose(row["reference"], target, rel_tol=0, abs_tol=0)
+            or not isclose(row["atol"], tol, rel_tol=0, abs_tol=0)
+            or not isclose(row["rtol"], 0, rel_tol=0, abs_tol=0)
+        ):
+            raise ValueError(f"Expected grid, age, units and test interval for {name}")
+
+    widths = (50 / np.array(shells), 140 / (np.array(nodes) - 1))
+    fractions = (
+        cfg["coarser_shares"] + [metrics[0]["value"]],
+        [m["value"] for m in metrics[1:]],
+    )
+    limits = (0.60, 0.745)
+    for x, values in zip(widths, fractions, strict=True):
+        if len(x) != len(values) or not all(limits[0] < v < limits[1] for v in values):
+            raise ValueError(
+                "Each grid needs a hydrated fraction inside the plot limits"
+            )
+    return widths, fractions, target, (radial_tol, square_tol), limits
+
+
 def plot_share(_load, theme: dict):
     """Show the recorded fractions without a fit between the grid points.
 
@@ -194,45 +258,18 @@ def plot_share(_load, theme: dict):
     tomllib.TOMLDecodeError
         If the record contains invalid TOML.
     ValueError
-        If a grid or interval differs from the test, or a fraction lies outside the plot.
+        If the record lacks valid data for the labelled grids, ages or test intervals.
     """
     record = tomllib.loads(
         (REPO_ROOT / "benchmarks/records/pore_heat.toml").read_text(encoding="utf-8")
     )
-    cfg, metrics = record["config"], record["metrics"]
-    shells = [60, 120, 240, 480, 960, 1920]
-    nodes = [n for n, _, _ in GRIDS]
-    if cfg["shells"] != shells or cfg["nodes"] != nodes:
-        raise ValueError("Unexpected grids for the hydrated fraction")
-    target = 0.713
-    radial_tol, square_tol = 0.002, 0.02
-    grids = [("shells_1920", 0, radial_tol)] + [
-        (f"nodes_{n}", n, square_tol) for n in nodes
-    ]
-    for row, (name, nx, tol) in zip(metrics, grids, strict=True):
-        if (
-            row["id"] != name
-            or row["nx"] != nx
-            or not isclose(row["reference"], target, rel_tol=0, abs_tol=0)
-            or not isclose(row["atol"], tol, rel_tol=0, abs_tol=0)
-            or not isclose(row["rtol"], 0, rel_tol=0, abs_tol=0)
-        ):
-            raise ValueError(f"Expected grid and test interval for {name}")
-
-    widths = (50 / np.array(shells), 140 / (np.array(nodes) - 1))
-    fractions = (
-        cfg["coarser_shares"] + [metrics[0]["value"]],
-        [m["value"] for m in metrics[1:]],
-    )
-    limits = (0.60, 0.745)
-    for x, values in zip(widths, fractions, strict=True):
-        if len(x) != len(values) or not all(limits[0] < v < limits[1] for v in values):
-            raise ValueError(
-                "Each grid needs a hydrated fraction inside the plot limits"
-            )
+    try:
+        widths, fractions, target, tolerances, limits = _share_data(record)
+    except (KeyError, TypeError) as err:
+        raise ValueError(f"Invalid sphere record field: {err}") from err
 
     fig, axes = panels(2, 4)
-    for i, (ax, tol) in enumerate(zip(axes, (radial_tol, square_tol), strict=True)):
+    for i, (ax, tol) in enumerate(zip(axes, tolerances, strict=True)):
         ax.axhspan(
             target - tol,
             target + tol,
