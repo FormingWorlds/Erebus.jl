@@ -116,10 +116,10 @@ end
                 )
                 th = R.RMV.with_fields(cfg.thermodynamics; hr_al=true, hr_fe=false)
                 s = body(; X, config=R.RMV.with_fields(cfg; thermodynamics=th))
-                initial = copy(s.metal.Xfe_bulk)
+                initial = s.metal.Xfe_bulk[s.rock]
                 before = power(s)
                 Erebus.update_pyrolysis!(s.st, s.co, s.cfg)
-                @test maximum(abs, s.metal.Xfe_bulk - initial) > 1e-6
+                @test any(>(1e-6), s.metal.Xfe_bulk[s.rock] - initial)
                 @test power(s) / before ≈ 1.0 rtol=1e-12
             end
         end
@@ -243,10 +243,12 @@ end
         a.tm[1] = 1
         a.al26_ratio_m[1] = 1.05
         dims = (s.co.Nym, s.co.Nxm)
+        sources = zeros(Int, dims)
         n = Erebus.replenish_markers!(
-            a, fill(Inf, dims), zeros(Int, dims); coords=s.co, cfg=s.cfg, randomized=false
+            a, fill(Inf, dims), sources; coords=s.co, cfg=s.cfg, randomized=false
         )
-        @test n > 1
+        @test -1 in sources
+        @test n == 1 + count(==(-1), sources)
         @test isequal(a.al26_ratio_m[2:end], fill(1.05, n - 1))
     end
 
