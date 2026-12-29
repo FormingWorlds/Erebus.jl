@@ -717,6 +717,10 @@ function _finalize_simulation_loop!(ws::SimulationWorkspaces, telemetry_io)::Not
     _release_direct_solver_cache!(ws.thermal_cache)
     ws.thermal_cache = nothing
     telemetry_io !== nothing && close(telemetry_io)
+    stats = ws.umfpack
+    if stats.solves > 0
+        @info "UMFPACK solves=$(stats.solves) corrected=$(stats.corrected) refused=$(stats.refused) max_before=$(stats.max_before) max_after=$(stats.max_after)"
+    end
     return nothing
 end
 

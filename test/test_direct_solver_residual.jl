@@ -264,6 +264,33 @@ end
             @test_logs (:info, r"UMFPACK.*corrected=0.*refused=2.*max_before=.*max_after=") Erebus._finalize_simulation_loop!(
                 ws, nothing
             )
+
+            fresh = Erebus.setup_simulation_workspaces(cfg, coords, length(state.markers))
+            @test iszero(fresh.umfpack.solves)
+            @test iszero(fresh.umfpack.refused)
+            @test iszero(fresh.umfpack.corrected)
+            @test iszero(fresh.umfpack.max_before) && iszero(fresh.umfpack.max_after)
+
+            # The first field needs 2 corrections. A single solve contributes
+            # only once to the count, independent of the number of corrections.
+            matrix = spdiagm(0 => ones(24))
+            matrix[1, 2] = matrix[2, 3] = 2.0e-4
+            rhs = ones(24)
+            factor = lossy_umfpack_factor(matrix, 0.1)
+            raw = factor \ rhs
+            before = Erebus._relative_lse_residual(matrix, raw, rhs)
+            solution = zeros(24)
+            @test Erebus._solve_direct_lse!(
+                solution, matrix, rhs, factor, cfg.solver, :thermal, fresh.umfpack
+            ) === factor
+            after = Erebus._relative_lse_residual(matrix, solution, rhs)
+            @test after <= 1.0e-8 < before
+            @test isapprox(fresh.umfpack.max_before, before; rtol=1.0e-14)
+            @test isapprox(fresh.umfpack.max_after, after; rtol=1.0e-14)
+            @test fresh.umfpack.solves == fresh.umfpack.corrected == 1
+            @test iszero(fresh.umfpack.refused)
+            summary = "UMFPACK solves=1 corrected=1 refused=0 max_before=$before max_after=$after"
+            @test_logs (:info, summary) Erebus._finalize_simulation_loop!(fresh, nothing)
         end
     end
 end

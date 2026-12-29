@@ -275,7 +275,7 @@ function assemble_and_solve_hydromechanical!(
         end
     else
         ws.hydromech_cache = _solve_direct_lse!(
-            ws.S, L, ws.R, ws.hydromech_cache, cfg.solver, :hydromech
+            ws.S, L, ws.R, ws.hydromech_cache, cfg.solver, :hydromech, ws.umfpack
         )
     end
 
@@ -338,15 +338,24 @@ $(SIGNATURES)
 - `L`: sparse coefficient matrix in CSC format
 - `R`: right-hand-side vector
 - `cache`: previous `UmfpackLU` factorization or `nothing`
+- `dof_stride`: fields per node, 1 for heat and 4 or 6 for flow.
+- `stats`: scratch vectors and residual statistics for this simulation.
 
 # Returns
 - `SparseArrays.UMFPACK.UmfpackLU{Float64,Int64}`: updated LU factorization
+
+# Throws
+- `SingularException` if factorization fails on a singular system.
+- `ErrorException` for a nonfinite solution or residual, or a residual above
+  `1e-8` after two corrections with the same factors.
 """
 function _solve_direct_umfpack!(
     S::Vector{Float64},
     L::SparseMatrixCSC{Float64,Int64},
     R::Vector{Float64},
-    @nospecialize(cache)
+    @nospecialize(cache);
+    dof_stride::Int=1,
+    stats::UmfpackWorkspace=UmfpackWorkspace(),
 )
     L_umf = if any(iszero, L.nzval)
         dropzeros!(SparseMatrixCSC(L.m, L.n, copy(L.colptr), copy(L.rowval), copy(L.nzval)))
@@ -362,10 +371,30 @@ function _solve_direct_umfpack!(
             lu(L_umf)
         end
     ldiv!(S, F, R)
-    if !all(isfinite, S)
-        error("Direct UMFPACK solver produced non-finite solution")
+    stats.solves += 1
+    work = resize!(stats.work, length(R))
+    scale_work = resize!(stats.scale, length(R))
+    for step in 0:2
+        residual = _relative_lse_residual(L, S, R; work, scale_work, dof_stride)
+        if iszero(step)
+            stats.max_before = max(stats.max_before, residual)
+        end
+        if residual <= 1.0e-8
+            stats.max_after = max(stats.max_after, residual)
+            step > 0 && (stats.corrected += 1)
+            return F
+        end
+        if !isfinite(residual) || step == 2
+            stats.max_after = max(stats.max_after, residual)
+            stats.refused += 1
+            all(isfinite, S) || error("Direct UMFPACK solver produced non-finite solution")
+            error("Direct UMFPACK solver failed (finite=true, rel_res=$residual)")
+        end
+        # The residual calculation leaves R - L*S in work. The row scales
+        # are no longer needed, so this vector can hold the correction.
+        ldiv!(scale_work, F, work)
+        S .+= scale_work
     end
-    return F
 end
 
 """
@@ -465,6 +494,7 @@ $(SIGNATURES)
 - `cache`: reusable direct-solver factorization cache or `nothing`
 - `solver_cfg`: solver configuration (`SolverConfig`)
 - `system_tag`: `:hydromech` or `:thermal`
+- `stats`: optional UMFPACK workspace for this simulation.
 
 # Returns
 - Updated direct-solver cache (`UmfpackLU` or `MKLPardiso64Cache`).
@@ -479,13 +509,22 @@ function _solve_direct_lse!(
     @nospecialize(cache),
     solver_cfg::SolverConfig,
     system_tag::Symbol,
+    stats::Union{Nothing,UmfpackWorkspace}=nothing,
 )
     resolved = _resolve_direct_solver(solver_cfg)
     if resolved === :umfpack
         if cache !== nothing && !(cache isa SparseArrays.UMFPACK.UmfpackLU{Float64,Int64})
             _release_direct_solver_cache!(cache)
         end
-        return _solve_direct_umfpack!(S, L, R, cache)
+        stride = system_tag === :thermal ? 1 : (solver_cfg.darcy_elimination ? 4 : 6)
+        return _solve_direct_umfpack!(
+            S,
+            L,
+            R,
+            cache;
+            dof_stride=stride,
+            stats=isnothing(stats) ? UmfpackWorkspace() : stats,
+        )
     elseif resolved === :mkl_pardiso
         _mkl_pardiso_available() || throw(
             ArgumentError(
@@ -3016,7 +3055,7 @@ function _hf_newton_verify_candidate!(
         ctx.state, ctx.coords, ctx.cfg, ctx.ws, ctx.cb_s, ctx.cb_f, ctx.dry_nodes
     )
     vcache_ref[] = _solve_direct_lse!(
-        ctx.ws.S, L_chk, ctx.ws.R, vcache_ref[], ctx.cfg.solver, :hydromech
+        ctx.ws.S, L_chk, ctx.ws.R, vcache_ref[], ctx.cfg.solver, :hydromech, ctx.ws.umfpack
     )
     ctx.temp_caches !== nothing && push!(ctx.temp_caches, vcache_ref[])
     all(isfinite, ctx.ws.S) || return (false, Inf)
@@ -3091,7 +3130,7 @@ function _hf_newton_direct!(
         J = L + J_hf
         all(isfinite, J.nzval) || return false
         ncache_ref[] = _solve_direct_lse!(
-            bufs.du, J, bufs.rhs, ncache_ref[], ctx.cfg.solver, :hydromech
+            bufs.du, J, bufs.rhs, ncache_ref[], ctx.cfg.solver, :hydromech, ctx.ws.umfpack
         )
         ctx.temp_caches !== nothing && push!(ctx.temp_caches, ncache_ref[])
         all(isfinite, bufs.du) || return false
@@ -3192,7 +3231,7 @@ function _hf_newton_schur!(
         J = L2 + J_hf
         all(isfinite, J.nzval) || break
         ncache_ref[] = _solve_direct_lse!(
-            bufs.du, J, bufs.rhs, ncache_ref[], ctx.cfg.solver, :hydromech
+            bufs.du, J, bufs.rhs, ncache_ref[], ctx.cfg.solver, :hydromech, ctx.ws.umfpack
         )
         ctx.temp_caches !== nothing && push!(ctx.temp_caches, ncache_ref[])
         all(isfinite, bufs.du) || break
@@ -3578,6 +3617,7 @@ and unexpected programming errors.
         msg = e.msg
         return (
             msg == "Direct UMFPACK solver produced non-finite solution" ||
+            startswith(msg, "Direct UMFPACK solver failed (") ||
             startswith(msg, "Direct MKL PARDISO solver received non-finite ") ||
             startswith(msg, "Direct MKL PARDISO solver failed (") ||
             startswith(msg, "MKL pardiso_64 symbolic ")
