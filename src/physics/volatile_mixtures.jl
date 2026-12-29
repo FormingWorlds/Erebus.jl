@@ -802,8 +802,9 @@ $(SIGNATURES)
 - `XNm`: Optional marker silicate nitrogen concentration array [ppmw].
 - `XSm`: Optional marker silicate sulfur concentration array [ppmw].
 - `X_graphite_m`: Optional marker solid graphite mass fraction array.
-- `X_refr_S_m`, `X_refr_P_m`: Optional marker organic sulfur and phosphorus arrays, which keep
-  their mass when iron joins or leaves the metal.
+- `X_refr_S_m`, `X_refr_P_m`: Organic sulfur and phosphorus [kg/kg of silicate]. When iron
+  enters or leaves the metal, a rock mix keeps their masses constant. An alloy specified
+  by volume keeps their concentrations constant.
 
 # Returns
 - Named tuple `(; total_dC_gas, total_dN_gas, total_dH_gas, total_dC_graphite, total_dH_pyro)`
@@ -882,8 +883,8 @@ function update_marker_pyrolysis!(
         X_refr_C_m,
         X_refr_N_m,
         X_refr_H_m,
-        X_refr_S_m,
-        X_refr_P_m,
+        X_refr_S_m=mix_metal === nothing ? nothing : X_refr_S_m,
+        X_refr_P_m=mix_metal === nothing ? nothing : X_refr_P_m,
         _carbon_species(redox_props)...,
     )
     has_volatiles = any(!isnothing, (XH2Om, XCm, XNm, XSm, X_graphite_m))
@@ -921,18 +922,7 @@ function update_marker_pyrolysis!(
         d_h_gas = res.H_dehydrated_gas
         d_c_gr = res.C_graphite_residue
 
-        rho_s = if tm !== nothing && rhosolidm !== nothing && m <= length(tm)
-            m_tm = tm[m]
-            if (m_tm >= 1 && m_tm <= length(rhosolidm))
-                Float64(rhosolidm[m_tm])
-            else
-                (length(rhosolidm) >= 1 ? Float64(rhosolidm[1]) : Float64(rhosolid))
-            end
-        elseif rhosolidm !== nothing && length(rhosolidm) >= 1
-            Float64(rhosolidm[1])
-        else
-            Float64(rhosolid)
-        end
+        rho_s = _marker_silicate_density(m, tm, rhosolidm, rhosolid)
 
         has_redox_pyro =
             redox_props !== nothing &&

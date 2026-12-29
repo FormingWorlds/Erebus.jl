@@ -129,6 +129,11 @@ Without `coreformation.Xfe_bulk`, iron moves between the FeO of the silicate and
 The model replaces silicate with the same volume of denser iron during reduction, so the dry rock gains mass.
 For example, reduction of all the FeO in rock with $4$ wt% FeO increases the dry mass by $1.81$ %.
 The fractional increase is $0.04(M_\mathrm{Fe}/M_\mathrm{FeO})(1-\rho_\mathrm{sil}/\rho_\mathrm{Fe})$, where $M$ denotes molar mass and $\rho$ density.
+
+During pyrolysis, iron can enter or leave the metal and change the mass of silicate on a marker.
+In a rock mix the masses of organic sulfur and phosphorus stay constant, so their concentrations change.
+With `coreformation.Xfe_bulk`, the model holds both concentrations constant, so the masses change with the silicate mass.
+
 As oxidation consumes free iron, the same mass of each dissolved element occupies less metal.
 The residual metal can hold up to `1.0e4` ppm hydrogen, `7.0e4` ppm carbon and `4.0e4` ppm nitrogen by mass.
 The silicate takes only the excess of each element.
@@ -136,6 +141,9 @@ These limits apply during oxidation even if the partition calculation uses tempe
 If no metal remains, all 3 elements return to the silicate.
 During metal flow each marker keeps its FeO concentration per kilogram of silicate.
 If this concentration varies across the body, the exchange of silicate between cells can change the total iron mass.
+A similar limit applies to carbon in organic matter and in $\mathrm{CO}$, $\mathrm{CO_2}$ and $\mathrm{CH_4}$.
+A marker keeps the amount of each per kilogram of silicate during metal flow.
+If those amounts vary across the body, the total carbon in these reservoirs can change even without chemical reactions.
 
 **Where this is checked.** `test/test_redox.jl`, `test/test_volatile_mixtures.jl` and `test/test_rock_mix.jl`.
 

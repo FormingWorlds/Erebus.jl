@@ -100,7 +100,11 @@ end
         )
         # At 1400 K pure FeS is solid, while an alloy given by volume is molten.
         @test all(iszero, metal.Xfem[rock])
-        @test maximum(state.grids.RHO) > 3000.0
+        # A cell in the rock has the density of its markers, with FeS at 4830 kg/m3.
+        m = findfirst(rock)
+        rho =
+            mix_marker_properties(state.markers, m, state.markers.core.phim[m], 1400.0).rho
+        @test isapprox(maximum(state.grids.RHO), rho; rtol=1.0e-9)
         state.grids.RHO
     end
     @test isapprox(grids[1], grids[2]; rtol=1.0e-12)
@@ -1773,10 +1777,11 @@ end
     (; metal, hcnspo) = groups
     rock = core.tm .< 3
     @test count(rock) > 100 && !Erebus.has_rock_mix(cfg)
-    @test all(isequal(0.2), metal.Xfe_bulk[rock])
+    metal_before = metal.Xfe_bulk[rock]
+    @test all(isequal(0.2), metal_before)
     state.dt = 1000.0 * RMV.YEAR_S
     Erebus.update_pyrolysis!(state, coords, cfg)
-    @test minimum(metal.Xfe_bulk[rock]) > 0.2
+    @test all(metal.Xfe_bulk[rock] .> metal_before)
     @test all(isequal(refractory.f_refr_S), hcnspo.X_refr_S_m[rock])
     @test all(isequal(refractory.f_refr_P), hcnspo.X_refr_P_m[rock])
 end
