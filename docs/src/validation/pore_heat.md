@@ -7,7 +7,8 @@ This page checks the option `thermodynamics.pore_properties = "temperature"`, wh
 Validation here means that we compare the code with published values, with an exact solution, or with a separate model with 1 dimension.
 Without these checks, rock that warms and cools could gain or lose heat, flowing water could bring too much heat, and an icy body could melt at the wrong time.
 
-The last sphere comparison shows a deficit of hydrated silicate in Erebus.
+In the [last sphere comparison](#How-much-silicate-holds-water), too little of the silicate holds water in Erebus.
+With $17$ nodes per side, the late temperature maximum still agrees with the radial model within the test tolerance.
 
 ### The rule in brief
 
@@ -329,6 +330,7 @@ The measured values need fewer time steps: $2160$ in place of $2882$ with $65$ n
 ## How much silicate holds water
 
 **Why this check exists.**
+A sphere can reach the expected late temperature even if its rock binds too little water.
 The tests fail if the hydrated fraction falls below the limit for the grid with $17$ or $33$ nodes per side.
 They also signal when the result reaches the target interval and the expected failure needs a new assessment.
 
@@ -355,6 +357,7 @@ These tolerances set the limits for the tests.
 They do not estimate the uncertainty in the target.
 The C results decrease from $800$ to $960$ shells.
 We use no fit or assumed rate of convergence.
+The exact source files and compiler options of the C executables are unknown.
 
 **Why it matters.**
 The late temperature maximum alone does not tell us how much water the rock binds.
@@ -379,9 +382,12 @@ The vertical axis gives the fraction of hydrated silicate.
 The horizontal axis gives the grid spacing in kilometres, which doubles from one tick to the next.
 The circles in panel (a) show the radial model and the squares in panel (b) show Erebus.
 A result meets the target if the centre of its mark lies inside the shaded band around the dotted line.
-All three squares lie below the band, which explains the `KNOWN FAIL` entries in the [second table](#All-recorded-values).
+All three squares lie below the band.
+The [second table](#All-recorded-values) labels each miss as an expected failure (`KNOWN FAIL`).
+The tests repeat the runs with $480$ shells and $33$ nodes per side.
 
 **Known limit.**
+The cause of the deficit in Erebus is unknown.
 Of the Julia runs with radial shells, only the one with $1920$ shells enters the interval at $4.5$ Myr.
 Its margin of $0.00035$ is smaller than the volume fraction of one shell at the reaction front.
 The C run at this age and resolution gives $0.7126$.
@@ -450,6 +456,34 @@ This case has nothing to draw, because all differences are $0$.
 
 ## All recorded values
 
+!!! details "How to repeat the Julia calculations"
+    The archive commands use scripts outside this repository.
+    These calls use the same models for the radial grid with 1920 shells and the Erebus grid with 33 nodes per side.
+    Run Julia with `--project=.` at the repository root.
+
+    ```julia
+    using Erebus
+    include("benchmarks/validation_ice_melting.jl")
+    include("benchmarks/validation_pore_heat.jl")
+    model = PoreHeatValidation
+    cfg = model.reacting_sphere_config(; Nx=33, pore_properties=:temperature)
+    filling = Erebus.pore_filling(cfg)
+    radial = model.reacting_sphere_1d(filling; shells=1920, years=2.0e6)
+    grid = model.reacting_sphere_2d(; Nx=33, pore_properties=:temperature, years=2.0e6)
+    radial.bound, grid.bound
+    ```
+
+    The input digest covers the base configuration, the heat constants and the benchmark routines for the sphere.
+    It does not cover the solver in `src/`, the package versions or the shell scripts.
+    The driver digests identify the Julia scripts.
+    The source revision identifies the solver for the recorded values.
+
+    After a change to the physics, repeat the runs before you replace the measurements and their source information.
+    In `tools/pore_heat_record.jl`, `sphere_input_digest` gives the input digest for the record.
+    Use `sphere_archive_digest` on that record to set the expected digest in `pore_heat_record_errors`.
+    Check the reasons for the known failures in `tools/validation_records.jl`.
+    Export the tables and redraw the figure from the same record.
+
 The first table gives the hydrated fraction in the 1-D model at $4.5$ and $9$ Myr.
 The two ages give the same result to five decimal places on each grid.
 The shell volume column uses the same radius on every grid to show the size of one radial step.
@@ -487,7 +521,7 @@ The source digest identifies only the archived file.
 **1-D model and Erebus** in `benchmarks/records/pore_heat.toml`.
 The runs use Julia 1.12.7 and source `7b5df9245ff377c4f74d29cede04ac912e84043c`.
 The last run ends at `2026-12-29T04:17:50Z`.
-The base configuration, heat inputs and sphere routines have SHA-256 `7375d4aed5d1dcfcd079eb1896b2d8affad3a049e7bf023de531ee3c8d928031`.
+The base configuration, heat inputs and sphere routines have SHA-256 `d1d926216005335aa01d08fb8c523b403edf60e21ffab5ec59c577fc7f2fb463`.
 The archive scripts run outside the repository.
 
 ```sh

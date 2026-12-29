@@ -21,6 +21,7 @@ using .BoundShareValidation:
 Exit code 0 on success, 1 for invalid data or missing table markers, 2 for a usage error.
 
 # Throws
+`DomainError` for an empty record path.
 An input or output error if a file cannot be read or written.
 """
 function export_pore_heat!(
@@ -36,7 +37,7 @@ function export_pore_heat!(
         return 1
     end
     if !update_record_doc_block!(data; docs_dir)
-        println(stderr, "Missing sphere table or page")
+        println(stderr, "Missing sphere page or invalid table markers")
         return 1
     end
     return 0

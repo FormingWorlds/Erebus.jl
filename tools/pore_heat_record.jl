@@ -9,18 +9,43 @@ SHA-256 of the parsed configuration, thermal constants and reacting sphere routi
 
 # Throws
 An input or parse error for missing files or invalid TOML.
+`ArgumentError` for missing, repeated or invalid sphere definitions.
 """
 function sphere_input_digest(root)
     base = TOML.parsefile(joinpath(root, "configs", "hydrothermal_reaction_on_32.toml"))
     ice = read(joinpath(root, "benchmarks", "validation_ice_melting.jl"), String)
     model = read(joinpath(root, "benchmarks", "validation_pore_heat.jl"), String)
-    constants = r"^const (?:YEAR_S|ICE_HEAT|ROCK_HEAT_CAPACITY|REACTION_METAL|REACTION_HEAT) = .*"m
-    routines = r"^function (?:decay_heat|reacting_porosity|reacting_sphere_1d|reacting_sphere_config|reacting_sphere_2d)\(.*?^end$"ms
     inputs = String[]
-    for (pattern, text) in ((constants, ice), (constants, model), (routines, model))
-        for block in eachmatch(pattern, text), line in eachline(IOBuffer(block.match))
-            code = strip(first(split(line, '#'; limit=2)))
-            isempty(code) || push!(inputs, code)
+    for (text, names) in (
+        (ice, ("YEAR_S", "ICE_HEAT")),
+        (
+            model,
+            (
+                "ROCK_HEAT_CAPACITY",
+                "REACTION_METAL",
+                "REACTION_HEAT",
+                "decay_heat",
+                "_melting_range",
+                "reacting_porosity",
+                "reacting_sphere_1d",
+                "reacting_sphere_config",
+                "reacting_sphere_2d",
+            ),
+        ),
+    )
+        # Parse to the end of each definition, including a split assignment.
+        text = replace(text, "\r\n" => "\n")
+        for name in names
+            pattern = Regex("^(?:const |function )?" * name * "(?= |\\()", "m")
+            matches = collect(eachmatch(pattern, text))
+            length(matches) == (name == "_melting_range" ? 2 : 1) ||
+                throw(ArgumentError("Unexpected number of definitions for $name"))
+            for m in matches
+                expr, _ = Meta.parse(text, m.offset)
+                expr isa Expr && expr.head in (:const, :function, :(=)) ||
+                    throw(ArgumentError("Invalid sphere input $name"))
+                push!(inputs, string(Base.remove_linenums!(expr)))
+            end
         end
     end
     return bytes2hex(sha256(_canonical_field_repr((base, inputs))))
@@ -40,7 +65,12 @@ SHA-256 of the run inputs, provenance and measured values, independent of the pa
 """
 function sphere_archive_digest(data)
     meta = data["metadata"]
-    source = (meta["src_commit"], meta["timestamp_utc"], meta["julia_version"])
+    source = (
+        meta["src_commit"],
+        meta["timestamp_utc"],
+        meta["julia_version"],
+        meta["config_sha256"],
+    )
     rows = [(m["id"], m["nx"], m["age_Myr"], m["value"]) for m in data["metrics"]]
     return bytes2hex(sha256(_canonical_field_repr((source, data["config"], rows))))
 end
@@ -153,7 +183,8 @@ function pore_heat_record_errors(data; root=joinpath(@__DIR__, ".."))
             push!(errors, "Invalid grid, age or comparison for $(m["id"])")
         end
     end
-    expected = "beea1872a21fe3b207a51228e76aa1ce67735ce5cdc3d9b7644958db7b74a14f"
+    # Compare sphere_archive_digest with the measurements and inputs of the same run.
+    expected = "234009ce24abab1d3da34f93b116643a7f11cb33ee21e4fdcb1ea3052ba6d14f"
     if isempty(errors) && sphere_archive_digest(data) != expected
         push!(errors, "The sphere record differs from the archived measurements")
     end

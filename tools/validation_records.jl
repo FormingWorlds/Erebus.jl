@@ -999,7 +999,7 @@ Returns
 -------
 Bool
     `true` if the page holds the rendered table afterwards, `false` if the page or its markers
-    do not exist.
+    are missing, repeated or out of order.
 """
 function update_record_doc_block!(
     data::Dict{String,Any}; docs_dir::String=VALIDATION_DOCS_DIR
@@ -1010,9 +1010,11 @@ function update_record_doc_block!(
     doc_text = read(doc_path, String)
     start_mark = "```@raw html\n<!-- VALIDATION_RECORD_START: $(rec_id) -->"
     end_mark = "<!-- VALIDATION_RECORD_END: $(rec_id) -->\n```"
-    first_at = findfirst(start_mark, doc_text)
-    last_at = findfirst(end_mark, doc_text)
-    (first_at === nothing || last_at === nothing) && return false
+    starts = findall(start_mark, doc_text)
+    stops = findall(end_mark, doc_text)
+    length(starts) == length(stops) == 1 || return false
+    first_at, last_at = only(starts), only(stops)
+    last(first_at) < first(last_at) || return false
     block = render_validation_markdown_block(data)
     write(
         doc_path,

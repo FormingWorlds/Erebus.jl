@@ -60,7 +60,8 @@ The Darcy flow, the compaction, the pressure diffusion and the momentum tests sk
 The multi-case suite records hold parameter sweeps and fine grids that take too long for continuous integration (CI).
 CI checks every suite record against its configuration hash and references without running those simulations again.
 `tools/check_validation.jl` runs every non-static case on every grid in its record and compares it with that record, and the CI job `check_validation` runs it on every pull request.
-To write a new record after an intended physics change, run the export tool for that record.
+After an intended physics change, repeat the [archived sphere runs](pore_heat.md#All-recorded-values) before you update their record.
+For records that the export tool computes, run that tool to write a new record.
 The tool also writes the table on the page.
 Export tools that compute new records refuse to run with uncommitted changes in `src/` or `benchmarks/`, and all of these except spherical conduction also check `tools/`.
 For a record that CI computes again on every pull request, the tool also refuses to write a value that leaves its regression band (the allowed range around the recorded value), unless you pass `--accept-physics-change`.
