@@ -73,44 +73,6 @@ end
     )
     systems = ((:thermal, false, 1), (:hydromech, true, 4), (:hydromech, false, 6))
 
-    @testset "One wrong entry stops the solve: $tag, $stride fields per node" for (
-            tag, elim, stride
-        ) in systems
-        # Unknown 1 couples to unknown 13, which is the same field for 1, 4 and 6 fields per
-        # node. The large entry shares field 1 only if the solver swaps strides 4 and 6
-        # or treats the flow as a single field.
-        L = weakly_coupled_identity(2.0e-4)
-        R = ones(24)
-        stride > 1 && (R[stride == 4 ? 7 : 5] = 1.0e6)
-
-        # Exact solution: x[1] = 1 - 2e-4, every other unknown equals its right-hand side.
-        S = zeros(24)
-        good = solve_with(S, L, R, nothing, tag; elim=elim)
-        @test good isa SparseArrays.UMFPACK.UmfpackLU{Float64,Int64}
-        @test isapprox(S[1], 1.0 - 2.0e-4; rtol=1.0e-14)
-        @test Erebus._relative_lse_residual(L, S, R; dof_stride=stride) < 1.0e-14
-
-        # The lossy factor loses the coupling: x[1] = 1 is the only wrong entry, and its row
-        # has the residual 2e-4 / (1 + 2e-4 + 1).
-        S_bad = zeros(24)
-        ldiv!(S_bad, lossy_umfpack_factor(L, 1.0e-3), R)
-        changed = findall(.!isapprox.(S_bad, S; rtol=1.0e-12))
-        @test changed == [1]
-        @test isapprox(
-            Erebus._relative_lse_residual(L, S_bad, R; dof_stride=stride),
-            2.0e-4 / 2.0002;
-            rtol=1.0e-9,
-        )
-
-        msg = error_message() do
-            solve_with(zeros(24), L, R, lossy_umfpack_factor(L, 1.0e-3), tag; elim=elim)
-        end
-        @test startswith(msg, "Direct UMFPACK solver failed (")
-        @test occursin("rel_res=", msg)
-        # The next fracture stage can start after this error.
-        @test Erebus._is_recoverable_hf_newton_error(ErrorException(msg))
-    end
-
     @testset "Heat has a single field" begin
         L = weakly_coupled_identity(2.0e-4)
         R = ones(24)
@@ -122,30 +84,116 @@ end
         @test isapprox(Erebus._relative_lse_residual(L, S, R), 2.0e-10; rtol=3.0e-4)
     end
 
-    @testset "Relative limit for $tag with $stride fields per node" for (
+    @testset "The residual limit includes equality for $tag with $stride fields" for (
             tag, elim, stride
         ) in systems
-        # The missing coupling c gives the residual c / (2 + c) at each scale.
-        for scale in (1.0e-12, 1.0, 1.0e12), (c, stops) in ((1.9e-8, false), (2.1e-8, true))
-            L = scale .* weakly_coupled_identity(c)
+
+        limit = 1.0e-8
+        for scale in (2.0^-30, 1.0, 2.0^30),
+            c in (prevfloat(limit), limit, nextfloat(limit))
+            # The first row has zero right side. At x[1] = 0 its residual is exactly
+            # c because the 2 coefficients add to the field scale.
+            L = spdiagm(0 => fill(scale, 24))
+            L[1, 1] = scale * (1.0 - c)
+            L[1, 1 + stride] = scale * c
             R = fill(scale, 24)
+            R[1] = 0.0
+            stride > 1 && (R[stride == 4 ? 7 : 5] = scale * 1.0e6)
+            factor = lossy_umfpack_factor(L, 0.1)
+            raw = factor \ R
+            e = Erebus._relative_lse_residual(L, raw, R; dof_stride=stride)
+            @test reinterpret(UInt64, e) == reinterpret(UInt64, c)
             S = zeros(24)
-            factor = lossy_umfpack_factor(L, 1.0e-3)
+            @test solve_with(S, L, R, factor, tag; elim=elim) === factor
+            if c <= limit
+                @test reinterpret(UInt64, S) == reinterpret(UInt64, raw)
+            else
+                @test isapprox(S[1], -c / (1.0 - c); rtol=2.0e-14)
+            end
+            @test Erebus._relative_lse_residual(L, S, R; dof_stride=stride) <= limit
+        end
+    end
+
+    @testset "A chain of $edges weak links in $stride fields" for (tag, elim, stride) in
+                                                                  systems,
+        edges in 1:3
+        # The factor drops all links. Each correction transmits the missing
+        # contribution through one more link of the triangular system.
+        c = edges == 3 ? 0.02 : 2.0e-4
+        L = spdiagm(0 => ones(24))
+        for k in 1:edges
+            L[1 + stride * (k - 1), 1 + stride * k] = c
+        end
+        L[24, 1] = 1.0
+        L[24, 1] = 0.0
+        @test nnz(L) == 25 + edges
+        R = ones(24)
+        stride > 1 && (R[stride == 4 ? 7 : 5] = 1.0e6)
+        saved = deepcopy(L)
+        rhs = copy(R)
+        S = zeros(24)
+        reference = Matrix(L) \ R
+        direct = solve_with(S, L, R, nothing, tag; elim=elim)
+        @test issuccess(direct)
+        @test all(isapprox.(S, reference; rtol=1.0e-14))
+        factor = lossy_umfpack_factor(L, 0.1)
+        raw = factor \ R
+        @test isapprox(raw[1], 1.0; atol=1.0e-14)
+        @test Erebus._relative_lse_residual(L, raw, R; dof_stride=stride) > 1.0e-8
+        fill!(S, 0.0)
+        if edges < 3
+            @test solve_with(S, L, R, factor, tag; elim=elim) === factor
+            @test all(isapprox.(S, reference; rtol=1.0e-14))
+            @test Erebus._relative_lse_residual(L, S, R; dof_stride=stride) <= 1.0e-8
+        else
             msg = error_message() do
                 solve_with(S, L, R, factor, tag; elim=elim)
             end
-            @test isapprox(
-                Erebus._relative_lse_residual(L, S, R; dof_stride=stride),
-                c / (2 + c);
-                rtol=1.0e-7,
-            )
-            if stops
-                @test startswith(msg, "Direct UMFPACK solver failed (")
-                @test occursin("rel_res=", msg)
-            else
-                @test isempty(msg)
-            end
+            @test startswith(msg, "Direct UMFPACK solver failed (")
+            @test occursin("rel_res=", msg)
+            @test Erebus._is_recoverable_hf_newton_error(ErrorException(msg))
+            @test Erebus._relative_lse_residual(L, S, R; dof_stride=stride) > 1.0e-8
         end
+        @test issuccess(factor)
+        @test L.colptr == saved.colptr && L.rowval == saved.rowval
+        @test reinterpret(UInt64, L.nzval) == reinterpret(UInt64, saved.nzval)
+        @test reinterpret(UInt64, R) == reinterpret(UInt64, rhs)
+    end
+
+    @testset "The first acceptable correction stops refinement" begin
+        # The large peak in field 3 reduces the scaled residual of row 2.
+        # A second correction moves the error to row 1, which has no field 3 term.
+        L = spdiagm(0 => ones(24))
+        for i in 1:3
+            L[i, i + 1] = 0.02
+        end
+        R = ones(24)
+        R[3] = 0.0
+        R[7] = 1.0e8
+        factor = lossy_umfpack_factor(L, 0.1)
+        raw = factor \ R
+        first = raw + factor \ (R - L * raw)
+        second = first + factor \ (R - L * first)
+        residual(x) = Erebus._relative_lse_residual(L, x, R; dof_stride=4)
+        @test residual(raw) > 1.0e-8
+        @test residual(first) <= 1.0e-8
+        @test residual(second) > 1.0e-8
+        S = zeros(24)
+        @test solve_with(S, L, R, factor, :hydromech; elim=true) === factor
+        @test all(isapprox.(S, first; rtol=1.0e-14, atol=1.0e-15))
+        @test !isapprox(S[1], second[1]; rtol=1.0e-7)
+    end
+
+    @testset "A finite heat solution can overflow the residual scale" begin
+        L = spdiagm(0 => [1.0e200, 1.0])
+        R = [1.0e200, 1.0e200]
+        S = zeros(2)
+        raw = L \ R
+        @test all(isfinite, raw)
+        @test isinf(Erebus._relative_lse_residual(L, raw, R))
+        msg = error_message(() -> solve_with(S, L, R, nothing, :thermal))
+        @test startswith(msg, "Direct UMFPACK solver failed (")
+        @test !Erebus._is_recoverable_hf_newton_error(ErrorException("other error"))
     end
 
     @testset "Both solves of a time step stop on an inaccurate factor" begin
@@ -211,6 +259,9 @@ end
             )
             @test issuccess(ws.hydromech_cache)
             @test 1.0e-8 < residual(ws.hydromech.L, ws.S, ws.R, 4) <= 1.0
+            @test_logs (:info, r"UMFPACK.*corrected=0.*refused=2.*max_before=.*max_after=") Erebus._finalize_simulation_loop!(
+                ws, nothing
+            )
         end
     end
 end
