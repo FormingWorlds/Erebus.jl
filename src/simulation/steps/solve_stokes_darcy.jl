@@ -1,7 +1,7 @@
 # Hydromechanical Stokes-Darcy assembly, solve, and plastic iteration step
 
 """
-Restrict a trial loss of volume to pressure nodes that receive rock markers.
+Reject a trial loss at a pressure node without rock markers.
 
 # Arguments
 - `ws`: Workspaces with the trial rate [1/s] and rock masks.
@@ -4385,6 +4385,9 @@ $(SIGNATURES)
 
 # Throws
 - `DomainError`: invalid `hf_tol` or `newton_after` in the coupled hydrofracture loop
+- `DomainError`: invalid steam rate or trial duration
+- `ArgumentError`: steam loss on a boundary, a dry node or a node without rock
+- `DimensionMismatch`: trial rate or rock masks of the wrong size
 """
 function solve_stokes_darcy!(
     state::SimulationState,

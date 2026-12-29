@@ -125,6 +125,11 @@ end
             @test_throws ArgumentError sealed_cell_rows(args...; steam_loss=trial)
             trial[node...] = 0.0
         end
+        trial[3, 3] = trial[7, 8] = 1.0e-15
+        corners = sealed_cell_rows(args...; steam_loss=trial)
+        @test isapprox(sum(corners.rhs - control.rhs), -2.0e-15; rtol=1.0e-14)
+        @test count(!iszero, corners.rhs - control.rhs) == 2
+        fill!(trial, 0.0)
         trial[4, 5] = 1.0e-15
         @test_throws ArgumentError sealed_cell_rows(
             args...; steam_loss=trial, dry_nodes=fill(true, 9, 10)
@@ -145,7 +150,7 @@ end
                 dof, 0.2, 1.0e21, dt; steam_loss=zeros(9, 10)
             )
         end
-        for bad in (-1.0e-15, NaN, Inf, 1.0e-8)
+        for bad in (-1.0e-15, -Inf, NaN, Inf, 1.0e-8, 2.0e-8)
             trial[4, 5] = bad
             @test_throws DomainError sealed_cell_rows(args...; steam_loss=trial)
         end
@@ -232,6 +237,10 @@ end
             storage = bs * dp / state.dt + (elastic / state.dt + creep) * (dp - df)
             @test -rate < div < 0.0
             @test isapprox(div + storage, -rate; rtol=1.0e-8)
+            cartesian =
+                (delta[vx] - delta[vx - dof * coords.Ny1]) / coords.dx +
+                (delta[vy] - delta[vy - dof]) / coords.dy
+            @test abs(cartesian + storage + rate) > 0.05 * rate
             @test isapprox((hm.L.cscmatrix * delta)[row + dof - 3], 0.0; atol=1.0e-8 * rate)
             Erebus._assemble_hm_for_hf_newton!(args..., bs, bf, nothing)
             @test isapprox(ws.R, control; atol=1.0e-12 * rate, rtol=0.0)
@@ -332,21 +341,73 @@ end
             solve = (; titer=1, iplast=1, cur_betasolid=bs, cur_betafluid=bf)
             @test Erebus.has_pore_water(state.markers)
             @test ws.rock_p_raw[11, 11] && !ws.rock_p_raw[3, 3]
+            @test ws.rock_halo_p[7, 3] && !ws.rock_p_raw[7, 3]
             ws.hydromech.steam_loss = zeros(3, 4)
+            @test_throws DimensionMismatch Erebus._check_steam_support!(
+                ws, state.markers, coords
+            )
             @test_throws DimensionMismatch Erebus.assemble_and_solve_hydromechanical!(
                 args...; solve...
             )
+            @test_throws DimensionMismatch Erebus._assemble_hm_for_hf_newton!(
+                args..., bs, bf, nothing
+            )
             ws.hydromech.steam_loss = zeros(size(state.grids.DMP))
-            ws.hydromech.steam_loss[3, 3] = 1.0e-5 / state.dt
+            rock, halo = ws.rock_p_raw, ws.rock_halo_p
+            ws.rock_p_raw = fill(false, 3, 4)
+            @test_throws DimensionMismatch Erebus._check_steam_support!(
+                ws, state.markers, coords
+            )
+            ws.rock_p_raw = rock
+            ws.rock_halo_p = fill(false, 3, 4)
+            @test_throws DimensionMismatch Erebus._check_steam_support!(
+                ws, state.markers, coords
+            )
+            ws.rock_halo_p = halo
+            ws.hydromech.steam_loss[11, 11] = NaN
+            @test_throws DomainError Erebus.assemble_and_solve_hydromechanical!(
+                args...; solve...
+            )
+            @test_throws DomainError Erebus._assemble_hm_for_hf_newton!(
+                args..., bs, bf, nothing
+            )
+            ws.hydromech.steam_loss[11, 11] = 0.0
+            ws.hydromech.steam_loss[7, 3] = 1.0e-5 / state.dt
             # A mask from another step can still mark this air node as rock.
-            ws.rock_p_raw[3, 3] = true
+            ws.rock_p_raw[7, 3] = true
             @test_throws ArgumentError Erebus.assemble_and_solve_hydromechanical!(
                 args...; solve...
             )
-            ws.rock_p_raw[3, 3] = true
+            ws.rock_p_raw[7, 3] = true
             @test_throws ArgumentError Erebus._assemble_hm_for_hf_newton!(
                 args..., bs, bf, nothing
             )
+
+            @test !cfg.solver.stokes_skip_active
+            ws.hydromech.steam_loss[7, 3] = 0.0
+            rate = 1.0e-5 / state.dt
+            ws.hydromech.steam_loss[11, 11] = rate
+            ws.rock_p_raw[11, 11] = false
+            flow = Erebus.solve_stokes_darcy!(
+                args...; titer=1, dt_step_initial=state.dt, skip_lse_solve=true
+            )
+            @test !flow.did_skip_lse
+            @test ws.rock_p_raw[11, 11]
+            row = (10 * coords.Ny1 + 10) * ws.hydromech.dof_per_node + 3
+            @test isapprox(ws.hydromech.steam_loss[11, 11], rate; rtol=1.0e-12)
+            @test isapprox(ws.R[row], -rate; rtol=1.0e-8)
+            ws.stokes_skip.has_ref = true
+            Erebus._finalize_thermomechanical_step!(
+                args...;
+                plastic_converged=true,
+                thermochemical_converged=true,
+                step_did_skip=false,
+                max_plastic_passes=1,
+                n_flips_step_total=0,
+                dt_reduced_by_maxDT=false,
+            )
+            @test isnothing(ws.hydromech.steam_loss)
+            @test !ws.stokes_skip.has_ref
             Erebus._finalize_simulation_loop!(ws, nothing)
         end
     end

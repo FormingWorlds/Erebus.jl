@@ -212,20 +212,21 @@ If any post-check detects plastic yielding, hydrofracture opening, surface venti
 
 ### Ten Safety Conditions for Skipping a Flow Solve
 
-The default checks cover rock and a one-cell halo.
 Reuse requires all ten conditions.
+The solver checks yield and volume sources across the grid.
+For temperature and displacement it checks the rock and a one-cell halo.
 
 1. Step 2 and any pause after velocity drift are over.
    The step writes no checkpoint and fewer than 10 consecutive steps used the same solution.
-2. The step advances past the reference step without a retry or a new solve after accretion.
-3. Neither the reference solution nor the grid shows plastic yield or hydraulic fractures.
-4. The body radius and ambient pressure remain within tolerance of their reference values.
+2. The step advances without a retry or resynchronization after accretion.
+3. Neither the reference solution nor the grid shows plastic yield or hydrofracture.
+4. Radius and ambient pressure stay within tolerance of the reference.
 5. Dehydration, solid reactions and surface vents each change the volume fraction by at most $10^{-4}$ per step.
-   A prescribed [rate of steam loss](governing_equations.md#Solid-Momentum-and-Mass-Continuity) always requires a new solution, even for zero rates.
-   The first step without this rate also needs a new solution.
+   Any [steam loss array](governing_equations.md#Solid-Momentum-and-Mass-Continuity) prevents reuse, even with zero rates.
+   The first step without it also needs a new solution.
 6. Rock stays below its solidus, with no silicate melt and negligible segregation speed.
-7. The increment in viscoelastic shear stress stays within $25\;\text{kPa}$.
-8. Both cumulative rock displacement and fluid displacement per step stay within 0.05 cells.
+7. Viscoelastic shear stress increases by at most $25\;\text{kPa}$.
+8. Cumulative rock displacement and fluid displacement per step stay within 0.05 cells.
 9. Temperature changes by at most 5 K from the reference.
    Absolute changes in the natural logarithms of porosity and viscosity stay within 0.05 and 0.10, respectively.
 10. The last step needed no thermal `DTmax` cut.

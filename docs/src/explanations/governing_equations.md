@@ -33,18 +33,23 @@ The Biot-Willis coefficient $K_\mathrm{BW}$ is dimensionless.
 The changes in pressure $\Delta P_t$ and $\Delta P_f$ apply over the time step $\Delta t$ in seconds.
 The solid reaction rate $\mathrm{DMP}$ measures the [volume change due to reactions](hydration_and_hydrothermal.md#Kinetic-Relaxation-Modes-and-Coupled-Enthalpy-Volume-Rates) per unit volume in $\text{s}^{-1}$.
 
-The prescribed rate $S_\mathrm{steam}$ measures the volume lost per unit of current volume per second, in $\text{s}^{-1}$.
+The prescribed rate $S_\mathrm{steam}$ measures the volume lost per unit of current bulk volume per second, in $\text{s}^{-1}$.
+Bulk volume includes grains and pores.
 A positive rate causes contraction.
-The model retains no vapour and applies no delay to this part of the contraction.
-The liquid equation receives no source from this loss.
-The pressure solver accepts a prescribed rate for tests.
-All runs from a configuration file use zero.
+No steam remains in the pores.
+Fluid continuity receives no source from this loss.
+The caller must update porosity and water mass separately.
+[Pressure reuse](nonlinear_iterations.md#Ten-Safety-Conditions-for-Skipping-a-Flow-Solve) depends on the input.
+
+- Configured runs supply no rate array.
+- A test can supply an array of rates, including zeros.
 
 !!! details "Compaction viscosity and reaction source coupling (`assemble_hydromechanical_lse!`)"
-    Without chemical reactions or compressibility, solid kinematics satisfy $\nabla\cdot\mathbf{v}_s = -\mathrm{D}\ln(1 - \phi)/\mathrm{D}t$.
+    Without reactions, steam loss or compressibility, solid kinematics satisfy $\nabla\cdot\mathbf{v}_s = -\mathrm{D}\ln(1 - \phi)/\mathrm{D}t$.
     In the discrete Stokes-Darcy matrix, $\eta_\phi = \texttt{solver.etaphikoef}\cdot\eta/\phi$, and $\mathrm{DMP}$ evaluates $-\Gamma_\mathrm{mass}/\rho_1^s$ when `reaction.fluid_overpressure_coupling = true` or $(1 - RV)/\Delta t$ when `false` (solid mass-loss rate $\Gamma_\mathrm{mass}$, reacted grain density $\rho_1^s$, bulk density ratio $RV$).
 
 **Where this is checked.** [Spherical Compaction](../validation/spherical_compaction.md) and [Spherical Momentum](../validation/spherical_momentum.md).
+The sealed cell in `test/test_steam_loss.jl` checks contraction and pore pressure.
 
 ### Darcy Pore-Fluid Flux and Fluid Continuity
 

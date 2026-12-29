@@ -686,6 +686,7 @@ $(SIGNATURES)
     - DimensionMismatch: `spherical_flow = true` with `coords` of another grid size
     - DimensionMismatch: steam and pressure grids differ
     - DomainError: nonfinite or negative steam rate, or removal of the entire cell
+    - DomainError: nonpositive or nonfinite step with a steam rate array
     - ArgumentError: steam loss on a dry node or a pressure boundary
 """
 function assemble_hydromechanical_lse!(
@@ -1539,6 +1540,7 @@ from 6 to 4 unknowns per node: [vx_solid, vy_solid, P_total, P_fluid].
     - DimensionMismatch: `spherical_flow = true` with `coords` of another grid size
     - DimensionMismatch: steam and pressure grids differ
     - DomainError: nonfinite or negative steam rate, or removal of the entire cell
+    - DomainError: nonpositive or nonfinite step with a steam rate array
     - ArgumentError: steam loss on a dry node or a pressure boundary
 """
 function assemble_hydromechanical_4var_lse!(
