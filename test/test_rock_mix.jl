@@ -787,9 +787,9 @@ end
     iron = 0.12 + 0.08 * MIX_FE / (MIX_FE + MIX_S) + oxidised
     carbon = 0.80 * 0.002 + 0.20 * 250.0e-6
     inventory = Erebus._metal_flow_inventory(markers, cfg)
-    for (name, share) in pairs((; iron, oxidised, carbon))
-        @test isapprox(inventory[name], mass * share; rtol=1.0e-12)
-    end
+    @test isapprox(inventory.iron, mass * iron; rtol=1.0e-12)
+    @test isapprox(inventory.oxidised, mass * oxidised; rtol=1.0e-12)
+    @test isapprox(inventory.carbon, mass * carbon; rtol=1.0e-12)
 end
 
 @testset "Metal flow changes the carbon that stays per kg of silicate, $profile" for (
@@ -1239,6 +1239,14 @@ end
     @test isempty(Erebus.compare_restart_configs(written(metal), named))
 end
 
+"""Decay heat of 60Fe per kg of iron [W/kg] at the time `t` [s], for a CI chondrite with 18.2 wt% iron."""
+function decay_heat_per_iron(thermo, t)
+    lifetime = thermo.t_half_fe / log(2.0)
+    return Erebus.Q_radiogenic(
+        thermo.f_fe, thermo.ratio_fe, thermo.E_fe, lifetime, t; dt=0.0
+    ) / 0.182
+end
+
 @testset "Decay heat of 60Fe follows all iron atoms, $(mix.iron) + $(mix.sulfide) wt%" for mix in
                                                                                            ROCK_MIXES
 
@@ -1249,18 +1257,9 @@ end
     s = RMV.body_state(cfg)
     s.state.dt = 0.0
     Erebus.radiogenic_heating!(s.state, s.coords, cfg)
-    core, thermo = s.state.markers.core, cfg.thermodynamics
+    core = s.state.markers.core
     m = findfirst(<(3), core.tm)
-    # A CI chondrite with 18.2 wt% iron holds f_fe atoms per kg
-    per_iron =
-        Erebus.Q_radiogenic(
-            thermo.f_fe,
-            thermo.ratio_fe,
-            thermo.E_fe,
-            thermo.t_half_fe / log(2.0),
-            s.state.timesum;
-            dt=0.0,
-        ) / 0.182
+    per_iron = decay_heat_per_iron(cfg.thermodynamics, s.state.timesum)
     rho = mix_solid_by_hand(mix).rho * (1.0 - core.phim[m])
     @test core.phim[m] <= 1.0e-3
     @test isapprox(core.hrtotalm[m], rho * per_iron * mix.all_iron / 100.0; rtol=1.0e-4)
@@ -1270,8 +1269,10 @@ end
     true, false
 )
     mix = ROCK_MIXES[3]
-    per_iron = map((0.0, 0.8)) do X0
+    for X0 in (0.0, 0.8)
         cfg = mix_body_config(mix; X0, redox=RedoxConfig(; active))
+        thermodynamics = RMV.with_fields(cfg.thermodynamics; hr_al=false, hr_fe=true)
+        cfg = RMV.with_fields(cfg; thermodynamics)
         (; state, coords) = RMV.body_state(cfg)
         core = state.markers.core
         state.dt = 0.0
@@ -1279,10 +1280,11 @@ end
         solid = Erebus.solid_rock_volume.(core.n_rock_m, core.XWsolidm, core.v_metal_m)
         power = sum(core.hrtotalm .* solid ./ (1.0 .- core.phim))
         silicate = sum(core.n_rock_m) * Erebus.VDˢ * MIX_RHO_SIL
-        return power / (silicate / 0.80 * mix.all_iron / 100.0)
+        iron = silicate / 0.80 * mix.all_iron / 100.0
+        per_iron = decay_heat_per_iron(cfg.thermodynamics, state.timesum)
+        @test isapprox(power, iron * per_iron; rtol=1.0e-4)
+        @test all(core.XWsolidm[core.tm .< 3] .== X0)
     end
-    @test per_iron[1] > 0.0
-    @test isapprox(per_iron[2], per_iron[1]; rtol=1.0e-10)
 end
 
 @testset "Decay heat of 60Fe follows the iron of each rock" for active in (true, false)
