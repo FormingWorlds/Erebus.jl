@@ -54,7 +54,8 @@ With all three switches off the value does not change the equations, so the run 
 
 **Known limit.** The insulated box has no heat loss at its surface, but 3 other processes can still change its heat.
 Vented fluid carries its latent heat away (`venting.latent_cooling`).
-Accretion adds rock at the temperature `disk.t_ambient`, also with the disk off; the dispersal of the disk and the heat of the impacts change this temperature.
+Accretion adds rock at the temperature `disk.t_ambient`, although the disk is off in this box.
+The dispersal of the disk and the heat of the impacts change this temperature.
 Telescoping (`telescoping.active`) enlarges the box during a run and adds air at its initial temperature.
 Venting alone does not count as a heat loss, because it stops when no fluid is left.
 
