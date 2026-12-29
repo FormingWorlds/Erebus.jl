@@ -455,7 +455,10 @@ function _check_run_allowed(cfg::SimulationConfig)::Nothing
 end
 
 """
-Main simulation loop: run calculations with timestepping.
+Advance the simulation with the configuration `cfg`.
+
+Pass a file such as `configs/default.toml` or change the surface settings of
+`default_config()`. With no argument the loop stops because all heat sinks are off.
 
 $(SIGNATURES)
 
@@ -718,12 +721,13 @@ function _finalize_simulation_loop!(ws::SimulationWorkspaces, telemetry_io)::Not
 end
 
 """
-Simulation loop overload for path or configuration file input.
+Run the simulation from a TOML file such as `configs/default.toml`.
+An output directory alone leaves all heat sinks off and the loop stops.
 
 $(SIGNATURES)
 
 # Arguments
-- `path_or_dir`: Path to `.toml` configuration file, or output directory path.
+- `path_or_dir`: Path to the TOML configuration file.
 - `output_path`: Optional output path override.
 """
 function simulation_loop(path_or_dir::String; output_path::String="")

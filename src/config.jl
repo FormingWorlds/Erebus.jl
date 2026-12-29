@@ -2099,8 +2099,9 @@ function check_surface_heat_loss(cfg)
         ArgumentError(
             "This run cannot lose heat: " *
             join(first.(switches), ", ", " and ") *
-            " are all off. Switch one of them on, or set " *
-            "thermodynamics.surface_temperature = \"insulated\" for a closed box.",
+            " are all off. Start from a file such as configs/default.toml, switch one " *
+            "of them on, or set thermodynamics.surface_temperature = \"insulated\" " *
+            "for a closed box.",
         ),
     )
 end

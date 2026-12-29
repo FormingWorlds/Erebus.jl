@@ -95,6 +95,14 @@ const IB_SWITCHES = (
             end
         end
         @test occursin("insulated", ib_message(() -> run_simulation(ib_config())))
+        # An output folder alone gives no configuration, so the error names a file to start from
+        mktempdir() do d
+            out = joinpath(d, "run")
+            for start in (run_simulation, simulation_loop)
+                @test occursin("configs/default.toml", ib_message(() -> start(out)))
+                @test !ispath(out)
+            end
+        end
     end
 
     @testset "A refused configuration file leaves the output folder as it is" begin
