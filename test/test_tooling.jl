@@ -180,8 +180,11 @@ include(joinpath(@__DIR__, "..", "tools", "check_architecture.jl"))
         @test read(joinpath(dir, page), String) == "No table"
         start = "```@raw html\n<!-- VALIDATION_RECORD_START: pore_heat -->"
         stop = "<!-- VALIDATION_RECORD_END: pore_heat -->\n```"
-        for damaged in ("$stop\n$start", "$start\n$block", "$block\n$stop")
+        for damaged in (
+            "$stop\n$start", "$start\n$block", "$block\n$stop", "$block\n$stale"
+        )
             write(joinpath(dir, page), damaged)
+            @test !first(validate_record_dict(record; docs_dir=dir))
             @test Base.invokelatest(export_page, String[]; docs_dir=dir) == 1
             @test read(joinpath(dir, page), String) == damaged
         end
