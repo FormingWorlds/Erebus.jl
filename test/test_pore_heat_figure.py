@@ -3,8 +3,11 @@
 import sys
 import tempfile
 import unittest
+from copy import deepcopy
 from pathlib import Path
 from unittest.mock import patch
+
+import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import generate_validation_pore_heat_figures as figures  # noqa: E402
@@ -12,6 +15,72 @@ import generate_validation_pore_heat_figures as figures  # noqa: E402
 
 class SphereFigure(unittest.TestCase):
     """Require the record and a finite fraction for each plotted grid."""
+
+    def setUp(self):
+        """Read the recorded values independently of the plot."""
+        self.addCleanup(figures.plt.close, "all")
+        path = figures.REPO_ROOT / "benchmarks/records/pore_heat.toml"
+        self.data = figures.tomllib.loads(path.read_text(encoding="utf-8"))
+
+    def test_panels(self):
+        """Check grid spacing in km, hydrated fractions and both test intervals."""
+        rows = self.data["metrics"]
+        radial = self.data["config"]["coarser_shares"] + [rows[0]["value"]]
+        square = [row["value"] for row in rows[1:]]
+        for name, theme in figures.THEMES.items():
+            with self.subTest(theme=name):
+                fig, _ = figures.plot_share(None, theme)
+                self.assertEqual(len(fig.axes), 2)
+                for ax, widths, values, bounds in (
+                    (
+                        fig.axes[0],
+                        (50 / 60) / 2 ** np.arange(6),
+                        radial,
+                        [0.711, 0.715],
+                    ),
+                    (fig.axes[1], [4.375, 2.1875, 1.09375], square, [0.693, 0.733]),
+                ):
+                    target, marks = ax.lines
+                    np.testing.assert_allclose(marks.get_xdata(), widths)
+                    np.testing.assert_allclose(marks.get_ydata(), values)
+                    np.testing.assert_allclose(target.get_ydata(), [0.713, 0.713])
+                    (band,) = ax.patches
+                    display = band.get_path().transformed(band.get_transform())
+                    y = ax.transData.inverted().transform(display.vertices)[:, 1]
+                    np.testing.assert_allclose([min(y), max(y)], bounds)
+                    low, high = ax.get_ylim()
+                    self.assertLess(low, min(*values, *bounds))
+                    self.assertGreater(high, max(*values, *bounds))
+
+    def test_invalid_panel(self):
+        """Reject clipped points, inconsistent intervals and incomplete grids."""
+        for section, index, key, value in (
+            ("config", None, "shells", [60, 120, 240, 480, 960, 960]),
+            ("config", None, "nodes", [33, 65]),
+            ("config", None, "coarser_shares", [0.55] * 5),
+            ("metrics", 0, "reference", float("nan")),
+            ("metrics", 0, "atol", -0.002),
+            ("metrics", 1, "atol", float("inf")),
+            ("metrics", 2, "reference", 0.714),
+            ("metrics", 2, "nx", 33),
+            ("metrics", 3, "id", "nodes_65"),
+            ("metrics", 3, "value", 0.8),
+            ("metrics", 3, "atol", 0.01),
+            ("metrics", 3, "rtol", 0.1),
+            ("metrics", None, None, self.data["metrics"][:-1]),
+        ):
+            with self.subTest(section=section, index=index, key=key):
+                data = deepcopy(self.data)
+                if key is None:
+                    data[section] = value
+                elif index is None:
+                    data[section][key] = value
+                else:
+                    data[section][index][key] = value
+                self.assertNotEqual(data, self.data)
+                with patch.object(figures.tomllib, "loads", return_value=data):
+                    with self.assertRaises(ValueError):
+                        figures.plot_share(None, figures.THEMES["light"])
 
     def test_record(self):
         """Draw both themes, then reject missing data before either file changes."""

@@ -10,6 +10,18 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ startsWith(github.ref, 'refs/pull/') }}
 jobs:
+  pore_heat_figure:
+    name: Hydrated fraction figure
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+      - run: python -m pip install matplotlib==3.11.2 numpy==2.5.5
+      - run: python test/test_pore_heat_figure.py
+
   test:
     name: Tests & Coverage - Julia 1.12 (shard ${{ matrix.shard }}/7)
     runs-on: ubuntu-latest
