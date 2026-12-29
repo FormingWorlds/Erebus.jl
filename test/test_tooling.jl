@@ -1510,10 +1510,9 @@ end
                 (4, "validation", 0.54, 0.6, 23.0),
             ]
             # The slowest runner took 1.56 times the minutes plus 9 min of other steps, so 32 min
-            # fit in 60 min and 23 min in 45 min. The 26 min of a nightly part fit in 45 min on a
-            # runner with 1.38 times the minutes; the slowest nightly runner had 1.39.
+            # fit in the 60 min of a coverage part and 23 min in the 45 min of the others.
             for (text, expected) in
-                ((workflow("CI.yml"), jobs_ci), (nightly, [(6, "all", 0.54, 1.0, 26.0)]))
+                ((workflow("CI.yml"), jobs_ci), (nightly, [(8, "all", 0.54, 1.0, 23.0)]))
                 jobs = sharded_jobs(text)
                 @test [(job.n, job.group) for job in jobs] == [e[1:2] for e in expected]
                 for (job, (_, _, validation_share, other_share, limit)) in
@@ -1542,7 +1541,7 @@ end
             job_text = nightly[(findfirst("\n  test:\n", nightly)[1] + 1):end]
             second_job =
                 rstrip(nightly) * "\n" * replace(job_text, "  test:" => "  extra-job:")
-            @test [(job.n, job.group) for job in sharded_jobs(second_job)] == [(6, "all"), (6, "all")]
+            @test [(job.n, job.group) for job in sharded_jobs(second_job)] == [(8, "all"), (8, "all")]
         end
 
         @testset "check_coverage.jl LCOV shard export, merge, and >90% floor" begin
