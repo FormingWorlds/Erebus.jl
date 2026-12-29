@@ -809,7 +809,9 @@ end
             (core.xm[m] += x < 0.0 ? -2.0 * coords.dx : 2.0 * coords.dx)
     end
     Erebus._replenish_and_telescope_step!(state, Ref(coords), cfg, ws, false)
-    @test sum(core.n_rock_m[(count0 + 1):end]) > 0.0
+    new_rock = filter(m -> core.n_rock_m[m] > 0.0, (count0 + 1):length(core.tm))
+    @test !isempty(new_rock)
+    @test issubset(w_Fe_silicate0_m[new_rock], 0.05 .+ 1.0e-6 .* (1:count0))
     @test isapprox(sum(core.n_rock_m .* w_Fe_silicate0_m), iron; rtol=1.0e-12)
 end
 
