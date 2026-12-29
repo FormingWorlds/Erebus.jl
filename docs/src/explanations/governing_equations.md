@@ -19,11 +19,26 @@ $$\frac{\partial \sigma'_{ij}}{\partial x_j} - \frac{\partial P_t}{\partial x_i}
 
 Here $\sigma'_{ij}$ is the solid deviatoric stress tensor in Pa, $P_t$ is total mixture pressure in Pa, $g_i$ is gravitational acceleration in $\text{m/s}^2$, and $\rho_\mathrm{total} = (1 - \phi)\rho_s + \phi\rho_f$ is the porosity-weighted bulk density of solid grains ($\rho_s$) and pore fluid ($\rho_f$).
 
-Solid mass continuity links the divergence of solid matrix velocity $\mathbf{v}_s$ to viscous pore compaction, elastic compression, and mineral hydration or dehydration volume changes:
+The rock contracts as pores close or the solid grains compress.
+Reactions can change the volume of the grains.
+If steam escapes, the model assumes that the rock closes immediately by the full volume lost.
 
-$$\nabla \cdot \mathbf{v}_s = -\frac{P_t - P_f}{\eta_\phi(1 - \phi)} - \beta_d\left(\frac{\Delta P_t}{\Delta t} - K_\mathrm{BW}\frac{\Delta P_f}{\Delta t}\right) + \mathrm{DMP}$$
+The solid volume balance gives the divergence of the rock velocity $\mathbf{v}_s$ in $\text{s}^{-1}$.
 
-Here $P_f$ is pore-fluid pressure in Pa, $\eta_\phi$ is bulk pore-compaction viscosity in $\text{Pa}\cdot\text{s}$, $\beta_d$ is drained skeletal compressibility in $\text{Pa}^{-1}$, $K_\mathrm{BW}$ is the dimensionless Biot-Willis coefficient, and $\mathrm{DMP}$ is the volumetric solid reaction source in $\text{s}^{-1}$ ([Ice, Hydration & Hydrothermal Flow](hydration_and_hydrothermal.md#Kinetic-Relaxation-Modes-and-Coupled-Enthalpy-Volume-Rates)).
+$$\nabla \cdot \mathbf{v}_s = -\frac{P_t - P_f}{\eta_\phi(1 - \phi)} - \beta_d\left(\frac{\Delta P_t}{\Delta t} - K_\mathrm{BW}\frac{\Delta P_f}{\Delta t}\right) + \mathrm{DMP} - S_\mathrm{steam}$$
+
+Here $P_f$ is pore pressure in Pa and $\eta_\phi$ is the bulk viscosity for pore compaction in $\text{Pa}\cdot\text{s}$.
+The drained compressibility of the rock is $\beta_d$ in $\text{Pa}^{-1}$.
+The Biot-Willis coefficient $K_\mathrm{BW}$ is dimensionless.
+The changes in pressure $\Delta P_t$ and $\Delta P_f$ apply over the time step $\Delta t$ in seconds.
+The solid reaction rate $\mathrm{DMP}$ measures the [volume change due to reactions](hydration_and_hydrothermal.md#Kinetic-Relaxation-Modes-and-Coupled-Enthalpy-Volume-Rates) per unit volume in $\text{s}^{-1}$.
+
+The prescribed rate $S_\mathrm{steam}$ measures the volume lost per unit of current volume per second, in $\text{s}^{-1}$.
+A positive rate causes contraction.
+The model retains no vapour and applies no delay to this part of the contraction.
+The liquid equation receives no source from this loss.
+The pressure solver accepts a prescribed rate for tests.
+All runs from a configuration file use zero.
 
 !!! details "Compaction viscosity and reaction source coupling (`assemble_hydromechanical_lse!`)"
     Without chemical reactions or compressibility, solid kinematics satisfy $\nabla\cdot\mathbf{v}_s = -\mathrm{D}\ln(1 - \phi)/\mathrm{D}t$.

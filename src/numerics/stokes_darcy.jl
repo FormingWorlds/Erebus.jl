@@ -154,7 +154,7 @@ holds dry material, which carries no Darcy flux.
 Check the rate of volume loss before the pressure rows are assembled.
 
 # Arguments
-- `steam_loss`: Volume lost per unit volume per second at P nodes, or `nothing`.
+- `steam_loss`: Volume lost per current bulk volume per second at P nodes, or `nothing`.
 - `dims`: Dimensions of the pressure grid.
 - `dry_nodes`: Flags for nodes without water, or `nothing`.
 - `dt`: Step duration [s].
@@ -164,11 +164,13 @@ Check the rate of volume loss before the pressure rows are assembled.
 
 # Throws
 - `DimensionMismatch` for different grid sizes.
-- `DomainError` for an invalid rate or loss of the entire cell.
-- `ArgumentError` for a source outside the wet interior.
+- `DomainError` for an invalid rate, invalid step or loss of the entire cell.
+- `ArgumentError` for a source on a boundary or a node flagged as dry.
 """
 function _check_steam_loss(steam_loss, dims, dry_nodes, dt)
     steam_loss === nothing && return nothing
+    isfinite(dt) && dt > 0 ||
+        throw(DomainError(dt, "Steam loss requires a positive finite step"))
     size(steam_loss) == dims || throw(DimensionMismatch("Steam loss must fit the P grid"))
     if dry_nodes !== nothing && axes(dry_nodes) != axes(steam_loss)
         throw(DimensionMismatch("Dry nodes must fit the P grid"))
@@ -177,7 +179,7 @@ function _check_steam_loss(steam_loss, dims, dry_nodes, dt)
     for j in 1:nx, i in 1:ny
         rate = steam_loss[i, j]
         iszero(rate) && continue
-        if !(isfinite(rate) && rate > 0 && 0 < rate * dt < 1)
+        if !(rate > 0 && rate * dt < 1)
             throw(DomainError(rate, "Invalid steam loss at P node ($i, $j)"))
         end
         if !(2 < i < ny - 1 && 2 < j < nx - 1) || _dry_node(dry_nodes, i, j)
@@ -659,9 +661,11 @@ $(SIGNATURES)
     - coords: grid coordinates
     - L: optional ExtendableSparseMatrix buffer to reuse
     - psurface: surface pressure boundary condition [Pa]
-    - steam_loss: prescribed volume loss per unit volume [1/s] at wet interior
-      P nodes, or `nothing`. The rock closes by the full volume as steam escapes.
-      The water equation receives no liquid source from this loss.
+    - steam_loss: prescribed loss per current bulk volume [1/s] at interior P
+      nodes with a fluid equation, or `nothing`. The caller must restrict the loss
+      to material that supplies water. The dry flags do not identify sticky air.
+      The rock closes by the full volume as steam escapes. The water equation
+      receives no liquid source from this loss.
     - spherical_flow: use the spherical slice: weighted continuity rows
       (`flow_metric_face_weights`) and momentum rows with `tau_33` (`_add_spherical_momentum!`);
       needs `xcenter`, `ycenter`
@@ -1515,9 +1519,11 @@ from 6 to 4 unknowns per node: [vx_solid, vy_solid, P_total, P_fluid].
 # Details
 
     - psurface: surface pressure boundary condition [Pa]
-    - steam_loss: prescribed volume loss per unit volume [1/s] at wet interior
-      P nodes, or `nothing`. The rock closes by the full volume as steam escapes.
-      The water equation receives no liquid source from this loss.
+    - steam_loss: prescribed loss per current bulk volume [1/s] at interior P
+      nodes with a fluid equation, or `nothing`. The caller must restrict the loss
+      to material that supplies water. The dry flags do not identify sticky air.
+      The rock closes by the full volume as steam escapes. The water equation
+      receives no liquid source from this loss.
     - xcenter, ycenter: planet centre [m], or `nothing` (70 km for the venting term)
     - spherical_flow: use the spherical slice: weighted continuity rows
       (`flow_metric_face_weights`) and momentum rows with `tau_33` (`_add_spherical_momentum!`);

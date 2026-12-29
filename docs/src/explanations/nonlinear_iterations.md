@@ -212,17 +212,24 @@ If any post-check detects plastic yielding, hydrofracture opening, surface venti
 
 ### Ten Safety Conditions for Skipping a Flow Solve
 
-A step can reuse the cached Stokes-Darcy flow solution only when all ten physical and numerical guards pass simultaneously on the rock domain and its 1-cell halo:
-1. **Bounded skip cadence:** beyond startup step 2, not writing a checkpoint, not in a post-drift cooldown, and below 10 consecutive skipped steps.
-2. **Forward step progression:** no snapshot rollback retry or accretion step resynchronization is active.
-3. **Purely viscoelastic state:** zero plastic yielding and zero hydrofractured cells on both the reference solve and the current grid.
-4. **Stationary outer boundary:** planetesimal radius and ambient surface pressure are unchanged since the reference solve.
-5. **Negligible fluid and solid volume sources:** step-integrated dehydration water release, solid reaction volume change, and surface venting each stay below $10^{-4}$ porosity units.
-6. **Subsolidus and immobile phases:** all rock nodes lie below the solid-phase softening threshold, melt fraction is zero everywhere, and segregation drift has ceased.
-7. **Small viscoelastic stress increment:** single-step elastic shear stress buildup stays below $25\;\text{kPa}$.
-8. **Tiny cumulative displacement:** cumulative solid displacement across the skip window and single-step fluid seepage remain below 0.05 grid cells.
-9. **Small thermodynamic and rheological drift:** since the reference solve, rock temperature has shifted by at most 5 K, porosity by at most 5 %, and viscosity by at most 10 %.
-10. **Verified low velocity drift:** the previous step needed no thermal `DTmax` cut, and whenever the next full solve reveals velocity drift above $2\times 10^{-3}$ cells per step, skipping pauses for a mandatory two-step cooldown.
+The default checks cover rock and a one-cell halo.
+Reuse requires all ten conditions.
+
+1. Step 2 and any pause after velocity drift are over.
+   The step writes no checkpoint and fewer than 10 consecutive steps used the same solution.
+2. The step advances past the reference step without a retry or a new solve after accretion.
+3. Neither the reference solution nor the grid shows plastic yield or hydraulic fractures.
+4. The body radius and ambient pressure remain within tolerance of their reference values.
+5. Dehydration, solid reactions and surface vents each change the volume fraction by at most $10^{-4}$ per step.
+   A prescribed [rate of steam loss](governing_equations.md#Solid-Momentum-and-Mass-Continuity) always requires a new solution, even for zero rates.
+   The first step without this rate also needs a new solution.
+6. Rock stays below its solidus, with no silicate melt and negligible segregation speed.
+7. The increment in viscoelastic shear stress stays within $25\;\text{kPa}$.
+8. Both cumulative rock displacement and fluid displacement per step stay within 0.05 cells.
+9. Temperature changes by at most 5 K from the reference.
+   Absolute changes in the natural logarithms of porosity and viscosity stay within 0.05 and 0.10, respectively.
+10. The last step needed no thermal `DTmax` cut.
+    If the next full solve shows velocity drift above $2\times 10^{-3}$ cells per step, the solver pauses reuse for at least two steps.
 
 !!! details "Configuration keys and checkpoint state (solver.stokes_skip_active)"
     Enable via `solver.stokes_skip_active = true` (default `false`; [High-Resolution Cluster Runs](../howto/high_resolution_cluster_runs.md)).
@@ -232,4 +239,4 @@ A step can reuse the cached Stokes-Darcy flow solution only when all ten physica
 - Skipped steps hold small cooling buoyancy changes fixed until the next full solve and bound state drift rather than cumulative trajectory error.
 - Trajectories depend on checkpoint cadence because checkpoint steps always run a full solve and restarts reset the cached reference state.
 
-**Where this is checked.** `test/test_highres_stokes_skip.jl`.
+**Where this is checked.** `test/test_highres_stokes_skip.jl` and `test/test_steam_loss.jl`.

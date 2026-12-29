@@ -1,6 +1,37 @@
 # Hydromechanical Stokes-Darcy assembly, solve, and plastic iteration step
 
 """
+Restrict a trial loss of volume to pressure nodes that receive rock markers.
+
+# Arguments
+- `ws`: Workspaces with the trial rate [1/s] and rock masks.
+- `markers`: Current rock and air markers.
+- `coords`: Coordinates of the grid [m].
+
+# Returns
+- `nothing`. A nonzero trial refreshes both masks from the current markers.
+
+# Throws
+- `DimensionMismatch` if a rate or mask has the wrong grid size.
+- `ArgumentError` if a node with no rock receives a source.
+"""
+function _check_steam_support!(ws, markers, coords)
+    rate = ws.hydromech.steam_loss
+    rate === nothing && return nothing
+    rock, halo = ws.rock_p_raw, ws.rock_halo_p
+    size(rate) == size(rock) == size(halo) == (coords.Ny1, coords.Nx1) ||
+        throw(DimensionMismatch("Steam loss and rock masks must fit the pressure grid"))
+    all(iszero, rate) && return nothing
+    update_rock_halo_mask!(rock, halo, markers, coords)
+    for k in CartesianIndices(rate)
+        if !iszero(rate[k]) && !rock[k]
+            throw(ArgumentError("Steam loss requires rock at pressure node $k"))
+        end
+    end
+    return nothing
+end
+
+"""
 Assemble and solve the coupled Stokes-Darcy linear system of equations.
 
 $(SIGNATURES)
@@ -15,6 +46,9 @@ velocity and no pressure.
 # Raises
 - `ArgumentError` if `cfg.geometry.spherical_flow = true` with a solver, metric or MPI
   setting that `_validate_spherical_flow` refuses.
+- `ArgumentError` for steam loss on a boundary, a dry node or a node without rock.
+- `DomainError` for an invalid steam rate or trial duration.
+- `DimensionMismatch` if the trial rate or rock masks do not fit the grid.
 """
 function assemble_and_solve_hydromechanical!(
     state::SimulationState,
@@ -28,6 +62,7 @@ function assemble_and_solve_hydromechanical!(
     use_precomputed_r_eff::Bool=false,
 )
     _validate_spherical_flow(cfg)
+    _check_steam_support!(ws, state.markers, coords)
     dry_nodes = _dry_p_nodes!(ws, state)
     recompute_bulk_viscosity!(
         state.grids.ETA,
@@ -2333,6 +2368,11 @@ frozen presolve pressures `(hm.pr_presolve, hm.pf_presolve)` for surface venting
 
 # Returns
 - `SparseMatrixCSC{Float64,Int64}`: assembled system matrix `L`
+
+# Throws
+- `ArgumentError` for steam loss on a boundary, a dry node or a node without rock.
+- `DomainError` for an invalid steam rate or trial duration.
+- `DimensionMismatch` if the trial rate or rock masks do not fit the grid.
 """
 function _assemble_hm_for_hf_newton!(
     state::SimulationState,
@@ -2346,6 +2386,7 @@ function _assemble_hm_for_hf_newton!(
     g = state.grids
     hm = ws.hydromech
     po = cfg.poroelasticity
+    _check_steam_support!(ws, state.markers, coords)
     if hm.dof_per_node == 4
         return assemble_hydromechanical_4var_lse!(
             g.ETA,
@@ -4335,7 +4376,7 @@ $(SIGNATURES)
 - `state`, `coords`, `cfg`, `ws`: simulation state, staggered grid coordinates, configuration, and workspaces
 - `titer`: outer thermochemical iteration index
 - `dt_step_initial`: trial timestep duration at step entry [s]
-- `skip_lse_solve`: when `true`, attempt quiescent flow-solve skipping before running the full loop
+- `skip_lse_solve`: request reuse of the flow solution unless a steam rate is supplied
 - `hf_tol`: hydrofracture log-resistance convergence tolerance (default `0.05`)
 - `newton_after`: first pass index eligible for direct-solver monolithic hydrofracture Newton attempts (default `20`, `typemax(Int)` disables Newton)
 
@@ -4383,11 +4424,8 @@ function solve_stokes_darcy!(
     end
 
     hm.pf_prev_iter .= g.pf
-    if hm.steam_loss !== nothing
-        ws.stokes_skip.has_ref = false
-        skip_lse_solve = false
-    end
-    if skip_lse_solve
+    hm.steam_loss === nothing || (ws.stokes_skip.has_ref = false)
+    if skip_lse_solve && hm.steam_loss === nothing
         ok, skip_res = _attempt_skipped_stokes_postprocess!(
             state,
             coords,
@@ -4847,6 +4885,7 @@ end
 
 """
 Evaluate all 10 physical and numerical preconditions for quiescent Stokes-Darcy solve skipping.
+The volume source check rejects any steam trial, including an array of zero rates.
 
 $(SIGNATURES)
 
@@ -4914,6 +4953,9 @@ end
 
 """
 Update `StokesSkipWorkspace` and `stokes_skips_total` at the end of a converged thermomechanical step.
+
+An imposed loss of volume prevents reuse and clears the workspace reference to the rate.
+The caller retains the array for the water balance and supplies it again for a new trial.
 
 $(SIGNATURES)
 

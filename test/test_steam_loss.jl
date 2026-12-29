@@ -332,6 +332,10 @@ end
             solve = (; titer=1, iplast=1, cur_betasolid=bs, cur_betafluid=bf)
             @test Erebus.has_pore_water(state.markers)
             @test ws.rock_p_raw[11, 11] && !ws.rock_p_raw[3, 3]
+            ws.hydromech.steam_loss = zeros(3, 4)
+            @test_throws DimensionMismatch Erebus.assemble_and_solve_hydromechanical!(
+                args...; solve...
+            )
             ws.hydromech.steam_loss = zeros(size(state.grids.DMP))
             ws.hydromech.steam_loss[3, 3] = 1.0e-5 / state.dt
             # A mask from another step can still mark this air node as rock.
