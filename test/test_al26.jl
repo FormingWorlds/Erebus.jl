@@ -600,6 +600,22 @@ end
         @test a.al26_ratio_m[m] * (1 - a.Xfe_bulk[m]) ≈ inventory rtol=1e-12
     end
 
+    @testset "Melting of iron from pyrolysis" begin
+        s = body(; T=1000.0)
+        cfg = Erebus.override_config(
+            s.cfg,
+            Dict{String,Any}(
+                "coreformation.T_eutectic" => 950.0, "coreformation.dT_metal" => 100.0
+            ),
+        )
+        m = first(s.rock)
+        bulk, liquid = s.a.Xfe_bulk[m], s.a.Xfem[m]
+        Erebus.update_pyrolysis!(s.st, s.co, cfg)
+        gain = s.a.Xfe_bulk[m] - bulk
+        @test gain > 1e-6
+        @test s.a.Xfem[m] - liquid ≈ gain / 2 rtol=1e-12
+    end
+
     @testset "Retry restores metal and aluminium together" begin
         s = body()
         s.a.al26_ratio_m[s.rock] .= 1.05
