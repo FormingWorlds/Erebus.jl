@@ -88,6 +88,19 @@ include(joinpath(@__DIR__, "..", "tools", "check_architecture.jl"))
         @test isempty(pore_heat_record_errors(record; root))
         source = read(model, String)
         for (old, new) in (
+            (
+                "    file = joinpath(@__DIR__",
+                "    # Configuration\n    file = joinpath(@__DIR__",
+            ),
+            ("        wall = @elapsed", "\n        wall = @elapsed"),
+            ("    decay_heat(t_yr) -> Float64", "decay_heat(t_yr) -> Float64"),
+        )
+            @test count(old, source) == 1
+            write(model, replace(source, old => new))
+            @test read(model, String) != source
+            @test sphere_input_digest(root) == record["metadata"]["config_sha256"]
+        end
+        for (old, new) in (
             ("(filling.T_melt, filling.dT_ice)", "(250.0, 20.0)"),
             ("_melting_range(::Tuple) = (273.0", "_melting_range(::Tuple) = (253.0"),
         )
