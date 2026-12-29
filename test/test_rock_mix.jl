@@ -549,8 +549,15 @@ end
     end
 end
 
-@testset "Metal above the packing limit stays where it is while melt flows around it" begin
-    s = RMV.body_state(mix_body_config(ROCK_MIXES[2]; flow=true, phi0=0.05, T0=1330.0))
+@testset "Metal above the packing limit stays where it is while melt flows, $T0 K" for T0 in
+                                                                                       (
+    1850.0, 1330.0
+)
+    # Drops of pure iron sink in molten silicate, or melt with FeS seeps through solid rock
+    hot = T0 > 1800.0
+    mix = hot ? (; iron=20.0, sulfide=0.0, FeO=5.0) : ROCK_MIXES[2]
+    coreformation = CoreFormationConfig(; percolation_active=(!hot), settling_active=hot)
+    s = RMV.body_state(mix_body_config(mix; phi0=0.05, T0, coreformation))
     core, metal, geo = s.state.markers.core, s.state.markers.groups.metal, s.cfg.geometry
     r = hypot.(core.xm .- geo.xcenter, core.ym .- geo.ycenter)
     # Iron that formed in the core lifts its metal above 65 vol%
@@ -559,8 +566,8 @@ end
     flow = mix_flow!(s, 3.0e10)
     @test !iszero(flow.result.n_subcycles)
     @test sum(abs, flow.after.metal .- flow.before.metal) > 1.0e-3 * sum(flow.before.metal)
-    # Melt can leave the packed rock, but no metal is cut at the limit of 0.65
-    @test 0.6 < minimum(metal.Xfe_bulk[packed]) <= maximum(metal.Xfe_bulk[packed]) < 0.6601
+    # Packed rock takes no metal, and none of its metal is cut at the limit of 0.65
+    @test all(share -> isapprox(share, 0.66; atol=1.0e-4), metal.Xfe_bulk[packed])
     for part in (:metal, :iron, :sulfide)
         @test isapprox(sum(flow.after[part]), sum(flow.before[part]); rtol=1.0e-11)
     end
@@ -1724,7 +1731,7 @@ end
 
 @testset "Carbon takes as many electrons as iron gives, $T K, volatiles $wet, metal gone $gone" for T in
                                                                                                     (
-        700.0, 1300.0
+        1300.0, 700.0
     ),
     wet in (true, false),
     gone in (0.0, 0.5)
