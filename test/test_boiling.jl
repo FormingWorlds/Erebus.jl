@@ -43,6 +43,7 @@ boiling_toml(; mode="fixed_pressure", pressure="1.0e3", liquid="40.0e3", extra="
 $extra
 [reaction]
 delta_H = 75.0e3
+delta_S = 112.5
 delta_H_liquid = $liquid
 [boiling]
 mode = "$mode"
@@ -221,13 +222,15 @@ end
         end
         @test isapprox(dehydration("[reaction]"), 667.0; rtol=0, atol=0.5)
         @test isapprox(dehydration("[reaction]\n$example"), 667.0; rtol=0, atol=0.5)
-        # The new heat with the default entropy would move it to 1250 K
-        @test isapprox(dehydration("[reaction]\ndelta_H = 75.0e3"), 1250.0; rtol=1e-12)
+        # With the default entropy, the steam heat alone would give 1250 K.
+        msg = refusal("[reaction]\ndelta_H = 75.0e3")
+        @test occursin("reaction.delta_H", msg)
+        @test occursin("reaction.delta_S", msg)
     end
 
     @testset "Boiling needs the heat of the reaction with liquid water" begin
         for mode in ("rock_pressure", "fixed_pressure"), active in ("true", "false")
-            toml = "[reaction]\nactive = $active\ndelta_H = 75.0e3\n[boiling]\nmode = \"$mode\""
+            toml = "[reaction]\nactive = $active\ndelta_H = 75.0e3\ndelta_S = 112.5\n[boiling]\nmode = \"$mode\""
             @test occursin("delta_H_liquid", refusal(toml))
             with_key = replace(toml, "[boiling]" => "delta_H_liquid = 40.0e3\n[boiling]")
             @test isempty(refusal(with_key))
@@ -322,6 +325,7 @@ end
         [reaction]
         active = false
         delta_H = 75.0e3
+        delta_S = 112.5
         delta_H_liquid = 40.0e3
         [materials]
         XWsolidm_init = [0.0, 0.0, nan]
