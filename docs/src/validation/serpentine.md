@@ -365,6 +365,7 @@ We run Erebus with the default law and with the mineral data and compare the cha
 **How we know the right answer.**
 A model with 240 spherical shells solves the heat flow in one dimension.
 It uses the same reaction and the same material data, so it cannot test those.
+As in Erebus, the heat capacity of its liquid water is 4181 J/(kg K) at 300 K and rises to 5233 J/(kg K) at 550 K, and it stays at this value above 550 K.
 It tests the pressure, the heat and the water of the two-dimensional calculation.
 
 **Why it matters.**
@@ -412,10 +413,19 @@ A rock pressure that is 20% too high would raise the breakdown temperature at th
 The table compares changes, so an error that is the same with both laws does not show.
 The release time changes by less than its limit even without any rock pressure.
 The peak temperature cannot tell the two laws apart, because the change of 4 K in one dimension is smaller than its limit.
+This change also depends on the heat capacity of the water: with a constant 4190 J/(kg K) it is only 2 K.
 The wet fraction at 3 Myr only shows that the rock binds the water again.
 Its change depends on the width of the shells.
 If the released water could leave, the mineral data would lower the peak temperature by 27 K and the wet fraction at 3 Myr by 0.14.
 These two numbers come from the one-dimensional model alone (parts `drained:default` and `drained:mineral`), because Erebus keeps the water in this check.
+
+While the body cools, the hottest rock in Erebus is warmer than in the one-dimensional model, by 3 K at 2.5 Myr and by 2 K at 3 Myr with both laws.
+A finer grid does not remove this difference, because it comes from the volume of the rock and from the position of the surface.
+Rock and water take up to 1.4% less volume when the rock binds the water.
+The body in Erebus then contracts by about 37 m, but its surface temperature stays fixed at a radius of 10 km (see [this boundary](../explanations/boundary_conditions_and_limits.md#Fixed-Planet-Radius-Cut-Cell-Thermal-Boundary)).
+The shells of the one-dimensional model keep their volume.
+If they contract as in Erebus (parts `contracted:default` and `contracted:mineral`), the difference is at most 0.3 K from 2.5 Myr to 3 Myr.
+The change of the peak temperature in one dimension is then -5.7 K.
 
 !!! details "Test details"
     - Reference. `reacting_sphere_1d` in `benchmarks/validation_pore_heat.jl` with 240 shells and the mineral table at the pressure of each shell.
@@ -438,6 +448,7 @@ These two numbers come from the one-dimensional model alone (parts `drained:defa
     The rock is strong and almost impermeable, and there are no vents.
     With the default `true` neither run reaches 3 Myr, because the time step falls to 0.1 years or less when the rock starts to release water.
     With the mineral data, the pressure of this water then rises to about 10 GPa and its work heats the rock, because this body cannot yield or drain.
+    With this coupling, closed rock without a strength limit is outside the range of the model.
 
 ## Saved states with other reaction laws
 
