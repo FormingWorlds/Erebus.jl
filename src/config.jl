@@ -3224,8 +3224,8 @@ Validate the `[coreformation]` section and its cross-section preconditions.
 
 # Throws
 - `ArgumentError`: if an active `[coreformation]` field is outside its physical domain,
-  `T_eutectic >= melting.T_solidus[1]` with percolation active, or `melting.active = false`
-  with settling active.
+  `T_eutectic >= melting.T_solidus[1]` with percolation active, `melting.active = false`
+  with settling active, or accreted rock holds more metal than `phi_pack`.
 """
 function _validate_coreformation_config(cfg::SimulationConfig)
     cf = cfg.coreformation

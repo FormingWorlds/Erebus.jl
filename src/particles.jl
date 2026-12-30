@@ -1240,6 +1240,7 @@ function define_markers!(
     if cfg !== nothing && haskey(markers.groups, :hcnspo)
         _init_fresh_hcnspo_markers!(markers.groups.hcnspo, markers.tm, length(markers), cfg)
     end
+    cfg === nothing || _init_fresh_redox_markers!(markers, cfg)
     if haskey(markers.groups, :water_rock)
         fill!(markers.groups.water_rock.WR_flux_m, 0.0)
     end

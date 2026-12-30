@@ -105,7 +105,7 @@ A marker with metal mass fraction $w$ then holds $(1 - w)\,0.15/M_\mathrm{FeO}$ 
     The sum of the oxygen in iron oxide, carbon monoxide and carbon dioxide grows with the metal that forms.
     At the packing limit it grows by about 4 % when 1 wt% carbon reacts, and by more with more carbon.
 
-**Where this is checked.** `test/test_redox.jl` and `test/test_volatile_mixtures.jl`.
+**Where this is checked.** `test/test_redox.jl`, `test/test_redox_metal.jl` and `test/test_volatile_mixtures.jl`.
 
 ### Sequential Buffer Hand-Off as Metallic Iron Drains
 
@@ -119,7 +119,7 @@ As core formation removes free metal from a mantle parcel, the mineral equilibri
     $\Delta\mathrm{IW} = w_\mathrm{metal}\Delta\mathrm{IW}_\mathrm{metal} + (1 - w_\mathrm{metal})[w_\mathrm{gr}\Delta\mathrm{IW}_\mathrm{CCO} + (1 - w_\mathrm{gr})\Delta\mathrm{IW}_\mathrm{silicate}]$, using $\Delta\mathrm{IW}_\mathrm{metal} = \mathrm{clamp}(2\log_{10} x_\mathrm{FeO}, \Delta\mathrm{IW}_{\min}, \min(0, \Delta\mathrm{IW}_{\max}))$, $\Delta\mathrm{IW}_\mathrm{silicate} = 4\log_{10}[(n_{\mathrm{Fe^{3+}}}/n_{\mathrm{Fe^{2+}}})/(x_\mathrm{Fe,init}/(1 - x_\mathrm{Fe,init}))]$, $w_\mathrm{metal} = \mathrm{clamp}((n_{\mathrm{Fe^0}}/\sum n_\mathrm{Fe})/10^{-3}, 0, 1)$, and $w_\mathrm{gr} = \mathrm{clamp}(n_{\mathrm{C,gr}} M_\mathrm{C}/w_\mathrm{gr,thresh}, 0, 1)$ (`w_graphite_threshold = 1.0e-6`, $\mathrm{H_2O/H_2}$ fallback when metal, iron oxides, and graphite all vanish).
 
     In `apply_buffer_oxygen!`, positive $\Delta M_\mathrm{O} > 0$ (kg) denotes rock-to-gas oxygen removal, reducing $\mathrm{Fe^{3+}}$ to $\mathrm{Fe^{2+}}$ via $\Delta n_{\mathrm{Fe^{3+}}} = -2\Delta n_{\mathrm{O,spec},k}$ and $\Delta n_{\mathrm{Fe^{2+}}} = +2\Delta n_{\mathrm{O,spec},k}$ (`DomainError` on depletion).
-    For melt fraction $F_m > 0$, `equilibrate_melt_redox_fe!` solves $2\,\mathrm{Fe^{3+}} + \mathrm{Fe^0} \rightleftharpoons 3\,\mathrm{Fe^{2+}}$ along $f_{\mathrm{O}_2}^{1/4}$ scaling at constant total iron, oxygen, and $RB$.
+    For melt fraction $F_m > 0$, `equilibrate_melt_redox_fe` solves $2\,\mathrm{Fe^{3+}} + \mathrm{Fe^0} \rightleftharpoons 3\,\mathrm{Fe^{2+}}$ along $f_{\mathrm{O}_2}^{1/4}$ scaling at constant total iron, oxygen, and $RB$.
 
 **Where this is checked.** `test/test_redox.jl` and `test/test_redox_metal.jl`.
 
