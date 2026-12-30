@@ -337,7 +337,8 @@ $(SIGNATURES)
 - `S`: preallocated solution vector modified in-place
 - `L`: sparse coefficient matrix in CSC format
 - `R`: right-hand-side vector
-- `cache`: previous `UmfpackLU` factorization or `nothing`
+- `cache`: previous `UmfpackLU` factorization or `nothing`. A failed in-place
+  factorization invalidates the factors until the next successful factorization.
 - `dof_stride`: fields per node, 1 for heat and 4 or 6 for flow.
 - `stats`: scratch vectors and residual statistics for this simulation.
 
@@ -345,7 +346,8 @@ $(SIGNATURES)
 - `SparseArrays.UMFPACK.UmfpackLU{Float64,Int64}`: updated LU factorization
 
 # Throws
-- `ArgumentError` if `dof_stride` is less than 1.
+- `ArgumentError` for a nonpositive field count, an incomplete group of fields
+  or a single buffer for both residuals and row scales.
 - `SingularException` if factorization fails on a singular system.
 - `ErrorException` for a nonfinite solution or residual, or a residual above
   `1e-8` after two corrections with the same factors.
@@ -359,6 +361,10 @@ function _solve_direct_umfpack!(
     stats::UmfpackWorkspace=UmfpackWorkspace(),
 )
     dof_stride >= 1 || throw(ArgumentError("dof_stride must be >= 1, got $dof_stride"))
+    iszero(rem(length(S), dof_stride)) ||
+        throw(ArgumentError("Each node must have $dof_stride fields"))
+    stats.work !== stats.scale ||
+        throw(ArgumentError("The residual and row scales need separate buffers"))
     L_umf = if any(iszero, L.nzval)
         dropzeros!(SparseMatrixCSC(L.m, L.n, copy(L.colptr), copy(L.rowval), copy(L.nzval)))
     else
@@ -3632,7 +3638,9 @@ end
 """
     _hf_newton_try_direct!(snap, ctx, bufs, ncache_ref, vcache_ref, max_direct_iters) -> Tuple{Bool,Matrix{Float64},Matrix{Float64}}
 
-Run the direct exact monolithic sparse Newton stage with recoverable-error rollback.
+Run the direct exact monolithic sparse Newton stage.
+A recoverable exception restores `snap`. An ordinary rejection can leave trial values
+in the workspace. The outer Newton solve restores `snap` if all stages fail.
 
 # Arguments
 - `snap`, `ctx`, `bufs`: state snapshot, context, and preallocated scratch buffers

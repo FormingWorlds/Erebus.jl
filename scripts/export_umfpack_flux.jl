@@ -17,7 +17,14 @@ for case in (:A, :B)
         )
         @assert ws.umfpack.solves == 1 && iszero(ws.umfpack.refused)
         L = dropzeros!(copy(ws.hydromech.L.cscmatrix))
-        raw = lu(L) \ ws.R
+        # The counter records corrected solves. Replay the first update with the
+        # same factors to check that it gives the solution in the figure.
+        raw = ws.hydromech_cache \ ws.R
+        residual = similar(raw)
+        before = Erebus._relative_lse_residual(L, raw, ws.R; work=residual, dof_stride=6)
+        @assert ws.umfpack.corrected == 1 && before > 1.0e-8
+        @assert isequal(before, ws.umfpack.max_before)
+        @assert isequal(raw + (ws.hydromech_cache \ residual), ws.S)
         @assert length(raw) == 6 * 34^2
         println(case, " before=", ws.umfpack.max_before, " after=", ws.umfpack.max_after)
         open(joinpath(outdir, "$case.txt"), "w") do stream
