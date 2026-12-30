@@ -872,6 +872,8 @@ end
     cfg = SimulationConfig(;
         output=OutputConfig(; savematstep=1, mode=:both),
         grid=GridConfig(; Nx=17, Ny=17),
+        geometry=GeometryConfig(; rplanet=50000.0, rcrust=35000.0),
+        materials=MaterialConfig(; rhosolidm=[3300.0, 2900.0, 1.0]),
         coreformation=CoreFormationConfig(; percolation_active=true, Xfe_bulk=p),
         redox=RedoxConfig(;
             active=true, serpentinization_redox=false, initial_x_ferric=0.08
@@ -889,7 +891,7 @@ end
         @test isequal(recovered.nFe2_m[rock], g.nFe2_m[rock])
         @test isequal(recovered.nFe3_m[rock], g.nFe3_m[rock])
         @test isequal(recovered.deltaIW_m[rock], g.deltaIW_m[rock])
-        @test !isempty(rock)
+        @test sort(unique(a.tm[rock])) == [1, 2]
         @test all(isapprox.(a.Xfe_bulk[rock], p; atol=1.0e-15))
         # Count iron in one cubic metre of dry rock.
         metal = p * cfg.coreformation.rho_metal
@@ -1062,6 +1064,45 @@ end
     carbon = g.nC_graphite_m[1] + g.nCH4_m[1]
     @test carbon * Erebus.M_C ≈ 0.01 rtol = 1.0e-12
     @test g.nC_graphite_m[1] > 0.6 * carbon
+end
+
+@testset "Carbon takes only the oxygen that the iron holds" begin
+    redox = RedoxConfig(; active=true, serpentinization_redox=false)
+    g = setup_marker_redox_properties(1, redox; initial_xfe_bulk=[0.20])
+    g.nFe2_m[1], g.nFe3_m[1] = 0.10, 0.02
+    iron = g.nFe0_m[1]
+    update_marker_pyrolysis!(
+        [1000.0],
+        1000.0 * 31557600.0,
+        [0.05],
+        [0.01],
+        [0.0],
+        [0.0],
+        RefractoryConfig(; active=true, kinetics_active=true);
+        redox_props=g,
+        redox_cfg=redox,
+        Xfe_bulk=[0.20],
+    )
+    # FeO holds 1 oxygen per iron and FeO1.5 holds 1.5
+    @test g.nCO_m[1] + 2 * g.nCO2_m[1] ≈ 0.10 + 1.5 * 0.02 rtol = 1.0e-10
+    @test g.nFe2_m[1] + g.nFe3_m[1] ≈ 0.0 atol = 1.0e-12
+    @test g.nFe0_m[1] ≈ iron + 0.12 rtol = 1.0e-12
+    carbon = g.nC_graphite_m[1] + g.nCO_m[1] + g.nCO2_m[1]
+    @test carbon * Erebus.M_C ≈ 0.01 rtol = 1.0e-12
+end
+
+@testset "Metal volume fraction after a change of the metallic iron" begin
+    after(p, dn) = Erebus.metal_fraction_after_reaction(p, dn, 5450.0, 3300.0)
+    # 1 m^3 of rock with 1090 kg of metal and 2640 kg of silicate, 5 % of the mass reacts
+    metal, silicate = 1090.0 + 186.5, 2640.0 - 186.5
+    volumes = (metal / 5450.0, silicate / 3300.0)
+    @test after(0.20, 0.05 / 0.055845) ≈ volumes[1] / sum(volumes) rtol = 1.0e-12
+    @test after(after(0.20, 0.3), -0.3) ≈ 0.20 rtol = 1.0e-12
+    @test after(1.0, 0.0) ≈ 1.0 rtol = 1.0e-15
+    # A metal mass fraction of 1 leaves no silicate
+    @test_throws DomainError after(0.0, 1 / Erebus.M_Fe)
+    @test_throws DomainError after(-0.1, 0.1)
+    @test_throws DomainError after(1.1, -0.1)
 end
 
 @testset "Metallic iron follows the metal volume after inflow, CO $co" for co in (0.0, 0.01)
