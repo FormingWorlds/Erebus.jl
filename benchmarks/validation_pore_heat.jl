@@ -474,9 +474,10 @@ function reacting_sphere_1d(
     k_solid(X) = Erebus.ktotal(3.0, 40.0, metal / (solid(X) + metal))
     k_shell(T, X, w) =
         Erebus.ktotal(k_solid(X), read_table(k_pores, T), w / (w + solid(X) + metal))
-    # Pressure at the middle of each shell of a body with the density of the start
-    density = silicate * 0.120 + metal * 5450.0 + 1000.0 * phi
-    pressure(i) = 2.0 / 3.0 * pi * Erebus.G * density^2 * (radius^2 - ((i - 0.5) * dr)^2)
+    # Pressure at the middle of each shell, for solid metal and the density of the start
+    density = silicate * 0.120 + metal * 5700.0 + 1000.0 * phi
+    overburden(i) = 2.0 / 3.0 * pi * Erebus.G * density^2 * (radius^2 - ((i - 0.5) * dr)^2)
+    pressure(i) = 1000.0 + overburden(i)
     T_half = breakdown === nothing ? nothing : [breakdown(pressure(i)) for i in 1:shells]
     T, X, w = fill(170.0, shells), zeros(shells), fill(phi, shells)
     H, flux, k = heat.(T, X, w), zeros(shells + 1), zeros(shells)

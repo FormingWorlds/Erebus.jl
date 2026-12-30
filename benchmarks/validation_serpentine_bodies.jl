@@ -25,7 +25,8 @@ solids. Water cannot leave the body.
 - `mineral`: Breakdown temperature from mineral data (`true`) or from the default law.
 - `grow`: Growth from 25 to 50 km radius in 0.5 Myr in place of a fixed radius of 10 km.
 - `coupling`: Value of `reaction.fluid_overpressure_coupling`.
-- `step`: Factor on every limit of the time step [-], with 1 for steps of at most 5000 yr.
+- `step`: Factor on the limits of the time step for its length and for the changes of temperature,
+  porosity and position in a step [-], with 1 for steps of at most 5000 yr.
 
 # Throws
 - `DomainError`: If `step` is not in (0, 1].
@@ -49,6 +50,9 @@ function body_config(;
         "time.dt_initial" => 5.0e3 * step,
         "time.dt_longest" => 5.0e3 * step,
         "time.DTmax" => cfg.time.DTmax * step,
+        "time.dxymax" => cfg.time.dxymax * step,
+        "time.dxymax_fluid" => cfg.time.dxymax_fluid * step,
+        "time.dxymax_air" => cfg.time.dxymax_air * step,
         "solver.dphimax" => cfg.solver.dphimax * step,
         "thermodynamics.surface_temperature" => grow ? "sticky_air" : "fixed",
         "thermodynamics.phim0" => 0.2,
@@ -158,7 +162,7 @@ Run `cfg` with all parts of the time loop and keep the values of each step.
 # Returns
 - `t_myr`: Time after the first solids at the end of each step [Myr].
 - `peak`: Highest temperature of the rock markers [K].
-- `share`: Share of the silicate that holds water, mean over the volume of the sphere [-].
+- `share`: Share of the silicate of the sphere that holds water [-].
 - `radius`: Radius of the body [m].
 - `dt_yr`: Length of the step [yr].
 
@@ -167,13 +171,14 @@ Run `cfg` with all parts of the time loop and keep the values of each step.
 """
 function sample_body(cfg, output_path::AbstractString)
     history = NTuple{5,Float64}[]
+    begin_myr = cfg.time.start_time / MYR
     function sample(state)
         core = state.markers.core
         rock = findall(<(3), core.tm)
-        weight = @view core.w3d_m[rock]
+        weight = @view core.n_rock_m[rock]
         share = sum(weight .* @view core.XWsolidm[rock]) / sum(weight)
         t_myr = state.timesum / cfg.time.yearlength / MYR
-        dt_yr = (t_myr - (isempty(history) ? START : first(last(history)))) * MYR
+        dt_yr = (t_myr - (isempty(history) ? begin_myr : first(last(history)))) * MYR
         peak = maximum(@view core.tkm[rock])
         return push!(history, (t_myr, peak, share, state.accumulators.rplanet, dt_yr))
     end
