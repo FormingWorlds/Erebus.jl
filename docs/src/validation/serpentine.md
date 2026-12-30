@@ -425,7 +425,7 @@ Rock and water take up to 1.4% less volume when the rock binds the water.
 The body in Erebus then contracts by about 37 m, but its surface temperature stays fixed at a radius of 10 km (see [this boundary](../explanations/boundary_conditions_and_limits.md#Fixed-Planet-Radius-Cut-Cell-Thermal-Boundary)).
 The shells of the one-dimensional model keep their volume.
 If they contract as in Erebus (parts `contracted:default` and `contracted:mineral`), the difference is at most 0.3 K from 2.5 Myr to 3 Myr.
-The change of the peak temperature in one dimension is then -5.7 K.
+The change of the peak temperature in one dimension is then -5.7 K, which is closer to the change in Erebus.
 
 !!! details "Test details"
     - Reference. `reacting_sphere_1d` in `benchmarks/validation_pore_heat.jl` with 240 shells and the mineral table at the pressure of each shell.
@@ -444,11 +444,14 @@ The change of the peak temperature in one dimension is then -5.7 K.
     python3 scripts/generate_validation_serpentine_bodies_figures.py output_files/bodies
     ```
 
+    The parts `drained:default`, `drained:mineral`, `contracted:default` and `contracted:mineral` of the first script give the other numbers in one dimension.
+    They change neither the figure nor the table.
+
     The minerals do not press on the pores as they react (`reaction.fluid_overpressure_coupling = false`), because the one-dimensional model has no stress.
     The rock is strong and almost impermeable, and there are no vents.
     With the default `true` neither run reaches 3 Myr, because the time step falls to 0.1 years or less when the rock starts to release water.
     With the mineral data, the pressure of this water then rises to about 10 GPa and its work heats the rock, because this body cannot yield or drain.
-    With this coupling, closed rock without a strength limit is outside the range of the model.
+    Closed rock without a strength limit is outside the range of the model when this setting is `true`.
 
 ## Saved states with other reaction laws
 
