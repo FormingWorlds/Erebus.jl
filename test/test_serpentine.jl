@@ -329,27 +329,42 @@ end
     # In the mantle, add the field of the excess core mass to that of a uniform sphere.
     shell = factor*rho*(rho*(R^2-a^2)/2 + (inner-rho)*a^3*(1/a-1/R))
     expected = [shell+factor*inner^2*a^2/2, shell]
-    errors=Vector{Float64}[]
+    # Sample the centre of a marker cell, both face centres and a corner.
+    # A shift changes which markers fall inside the core and the outer surface.
+    errors = Vector{Float64}[]
     for n in (65, 129)
         coords=GridCoordinates(n, n)
         x=repeat(coords.xxm; inner=length(coords.yym))
         y=repeat(coords.yym; outer=length(coords.xxm))
-        radius=hypot.(x .- coords.xcenter, y .- coords.ycenter)
-        tm=ifelse.(radius .<= R, 1, 3)
-        density=ifelse.(radius .<= a, inner, rho)
-        profile=Erebus.rock_pressure_profile(
-            x, y, density, tm, coords; rplanet=R, psurface=1000.0
-        )
-        values=[Erebus.rock_pressure_at(profile, r) for r in (0.0, a, R, 2R)]
-        @test values[1] > values[2] > values[3]
-        @test abs(values[1]-1000-expected[1]/2)>0.4*expected[1]
-        @test 1e6<values[2]<1e8
-        @test isapprox(values[3:4], fill(1000.0, 2); atol=1e-8)
-        @test_throws DomainError Erebus.rock_pressure_at(profile, NaN)
-        push!(errors, abs.((values[1:2] .- 1000) ./ expected .- 1))
+        worst = zeros(2)
+        for dx in (0.0, coords.dxm/2), dy in (0.0, coords.dym/2)
+            xc, yc = coords.xcenter+dx, coords.ycenter+dy
+            radius=hypot.(x .- xc, y .- yc)
+            tm=ifelse.(radius .<= R, 1, 3)
+            density=ifelse.(radius .<= a, inner, rho)
+            profile=Erebus.rock_pressure_profile(
+                x,
+                y,
+                density,
+                tm,
+                coords;
+                rplanet=R,
+                psurface=1000.0,
+                xcenter=xc,
+                ycenter=yc,
+            )
+            values=[Erebus.rock_pressure_at(profile, r) for r in (0.0, a, R, 2R)]
+            @test values[1] > values[2] > values[3]
+            @test abs(values[1]-1000-expected[1]/2)>0.4*expected[1]
+            @test 1e6<values[2]<1e8
+            @test isapprox(values[3:4], fill(1000.0, 2); atol=1e-8)
+            @test_throws DomainError Erebus.rock_pressure_at(profile, NaN)
+            worst = max.(worst, abs.((values[1:2] .- 1000) ./ expected .- 1))
+        end
+        push!(errors, worst)
     end
     @test maximum(last(errors)) < (inner>rho ? 0.02 : 0.01)
-    @test maximum(last(errors)) < maximum(first(errors))
+    @test all(last(errors) .< first(errors))
 end
 
 @testset "Empty shells, surface pressure and rock outside the nominal radius" begin
@@ -412,7 +427,9 @@ end
             rock=findall(<(3), core.tm)
             pressure=Erebus.marker_rock_pressure(state, coords, cfg)
             @test all(isfinite, pressure[rock])
-            @test maximum(pressure[rock]) > 1e4
+            # Even a sphere of solid metal gives an upper bound on the central pressure.
+            metal = (2pi/3) * Erebus.G * (cfg.coreformation.rho_metal_solid * R)^2
+            @test 1e4 < maximum(pressure[rock]) < cfg.geometry.psurface + metal
             fill!(state.grids.pf, -1e6)
             fill!(state.grids.tk2, grow ? 556.0 : 510.0)
             state.dt=1e3*31557600

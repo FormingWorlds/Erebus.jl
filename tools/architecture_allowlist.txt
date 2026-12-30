@@ -4,6 +4,9 @@
 # Mutable bindings (MersenneTwister, Array, Dict, Ref, TimerOutput) are rejected,
 # except explicitly documented legacy exceptions.
 
+# --- src/physics/serpentinization.jl ---
+SERPENTINE_TEMPERATURES
+
 # --- src/config.jl ---
 VALID_SECTIONS
 DTMAX_SPHERICAL_TERM_K

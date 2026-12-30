@@ -78,6 +78,104 @@ $(SIGNATURES)
 """
 @inline _dehydration_equilibrium_temperature(dH, dS, pf) = (dH + pf * ΔVWD) / dS
 
+# Gibbs roots [K] for 5 lizardite = 6 forsterite + talc + 9 water (ds62 and IAPWS-95).
+const SERPENTINE_TEMPERATURES = (
+    406.50796025496334,
+    413.0785217649205,
+    419.8689868621401,
+    426.8908767945096,
+    434.1565202430093,
+    441.6791138474763,
+    449.4727832476399,
+    457.55264207418696,
+    465.93484484986556,
+    474.6366275802021,
+    483.67632659513833,
+    493.0733614489752,
+    502.8481606435445,
+    513.0219984514338,
+    523.6166953683759,
+    534.6541108122374,
+    546.1553198241397,
+    558.1393075751852,
+    570.6209220533777,
+    583.6076698152257,
+    597.0946703627739,
+    611.056594180295,
+    625.434457314617,
+    640.1131385216279,
+    654.8807634044687,
+    669.348150435065,
+    682.7620723467066,
+    686.7598365908053,
+    690.3700710086018,
+    693.4528053625755,
+    695.912716239561,
+    697.9253658922754,
+    699.7657361882469,
+    705.3874754917852,
+    711.9587655746765,
+)
+
+"""
+Interpolate the temperature of lizardite breakdown in log pressure.
+
+# Arguments
+- `p`: hydrostatic pressure of the rock [Pa].
+
+# Returns
+- Equilibrium temperature [K], held at the end values outside 1 kPa to 100 MPa.
+
+# Throws
+- `DomainError` if the pressure is negative or nonfinite.
+"""
+@inline function serpentine_temperature(p::Real)::Float64
+    isfinite(p) && p >= 0 ||
+        throw(DomainError(p, "Rock pressure must be finite and nonnegative"))
+    temperatures = SERPENTINE_TEMPERATURES
+    p <= 1e3 && return first(temperatures)
+    p >= 1e8 && return last(temperatures)
+    # Six intervals per decade, with thirds of each interval from 21.544 to 46.416 MPa.
+    x = 6.0 * log10(Float64(p) / 1e3)
+    u = x + 2.0 * clamp(x - 26.0, 0.0, 2.0)
+    i = min(floor(Int, u), length(temperatures) - 2)
+    return temperatures[i + 1] + (u-i) * (temperatures[i + 2] - temperatures[i + 1])
+end
+
+"""
+Select the equilibrium curve for the reaction.
+
+# Arguments
+- `cfg`: reaction settings.
+- `p`: rock pressure for `:mineral_data`, fluid pressure otherwise [Pa].
+
+# Returns
+- Equilibrium temperature [K].
+
+# Throws
+- `DomainError` for negative or nonfinite rock pressure.
+"""
+@inline function _dehydration_equilibrium_temperature(cfg, p)
+    cfg.equilibrium_mode === :mineral_data && return serpentine_temperature(p)
+    return _dehydration_equilibrium_temperature(cfg.delta_H, cfg.delta_S, p)
+end
+
+"""
+Return the heat of dehydration into liquid water.
+
+# Arguments
+- `cfg`: reaction settings.
+
+# Returns
+- Heat per mole of water [J/mol]. Without a separate liquid heat the reaction uses `delta_H`.
+"""
+@inline function _liquid_reaction_heat(cfg)
+    if cfg.equilibrium_mode === :mineral_data && !isnan(cfg.delta_H_liquid)
+        return cfg.delta_H_liquid
+    end
+    return cfg.delta_H
+end
+
 """
 Evaluate standard-state molar free energy of dehydration `Wsilicate -> Dsilicate + H2O`.
 
@@ -85,14 +183,14 @@ $(SIGNATURES)
 
 # Arguments
 - `T`: Temperature [K].
-- `pf`: Pore fluid pressure [Pa].
+- `pf`: rock pressure for `:mineral_data`, pore fluid pressure otherwise [Pa].
 - `cfg`: `ReactionConfig` using `cfg.equilibrium_mode`, or `nothing` for compiled Gerya (2019) `:solid_solution` constants (`ΔHWD`, `ΔSWD`).
 
 # Returns
 - `ΔG0`: Standard-state molar Gibbs free energy of dehydration [J/mol].
 
 # Throws
-- `ArgumentError`: If `cfg.equilibrium_mode` is neither `:univariant` nor `:solid_solution`.
+- `ArgumentError`: If the equilibrium mode is unknown.
 - `DomainError`: If `cfg.delta_S` or `cfg.dT_dehydration` is non-positive or non-finite.
 """
 @inline function _standard_dehydration_free_energy(T, pf, cfg)
@@ -104,7 +202,10 @@ $(SIGNATURES)
     eq_mode = cfg.equilibrium_mode
     if eq_mode === :solid_solution
         return dH - T * dS + pf * ΔVWD
-    elseif eq_mode === :univariant
+    elseif eq_mode in (:univariant, :mineral_data)
+        eq_mode === :mineral_data &&
+            !isfinite(T) &&
+            throw(DomainError(T, "Temperature must be finite"))
         dT_deh = cfg.dT_dehydration
         (isfinite(dT_deh) && dT_deh > 0.0) || throw(
             DomainError(
@@ -112,12 +213,12 @@ $(SIGNATURES)
                 "Dehydration transition width dT_dehydration must be positive and finite",
             ),
         )
-        T_eq = _dehydration_equilibrium_temperature(dH, dS, pf)
+        T_eq = _dehydration_equilibrium_temperature(cfg, pf)
         return RG * T * clamp(4.0 * (T_eq - T) / dT_deh, -500.0, 500.0)
     else
         throw(
             ArgumentError(
-                "equilibrium_mode must be :univariant or :solid_solution, got :$eq_mode"
+                "equilibrium_mode must be :univariant, :mineral_data or :solid_solution, got :$eq_mode",
             ),
         )
     end
@@ -131,7 +232,7 @@ $(SIGNATURES)
 
 # Arguments
 - `T`: Temperature [K].
-- `pf`: Pore fluid pressure [Pa].
+- `pf`: rock pressure for `:mineral_data`, pore fluid pressure otherwise [Pa].
 - `XDˢ`: Molar fraction of dry solid in `(0, 1)` [-].
 - `XWˢ`: Molar fraction of wet solid in `(0, 1)` [-].
 - `Δt`: Timestep duration [s].
@@ -196,7 +297,7 @@ function compute_relative_enthalpy(Xsolid, XWsolid; cfg=nothing, tol=1e-12)
     end
     Xsolid_cl = clamp(Xsolid, 0.0, 1.0)
     XWsolid_cl = clamp(XWsolid, 0.0, 1.0)
-    dH = cfg === nothing ? ΔHWD : cfg.delta_H
+    dH = cfg === nothing ? ΔHWD : _liquid_reaction_heat(cfg)
     return -Xsolid_cl * XWsolid_cl * dH / (MD + MH₂O)
 end # function compute_relative_enthalpy
 
@@ -207,7 +308,7 @@ $(SIGNATURES)
 
 # Arguments
 - `T`: Temperature [K].
-- `pf`: Pore fluid pressure [Pa].
+- `pf`: rock pressure for `:mineral_data`, pore fluid pressure otherwise [Pa].
 - `ΔGWD`: Relaxed molar Gibbs free energy of dehydration [J/mol].
 
 # Keyword Arguments
@@ -359,7 +460,7 @@ $(SIGNATURES)
 
 # Arguments
 - `tknm`: Marker temperature [K].
-- `pfnm`: Marker pore fluid pressure [Pa].
+- `pfnm`: Rock pressure for `:mineral_data`, fluid pressure otherwise [Pa].
 - `XW0_cl`: Clamped step-start wet solid molar fraction [-].
 - `XW_raw`: Unclamped kinetically relaxed wet solid molar fraction [-].
 - `XW_star`: Relaxed and clamped current-iterate wet solid molar fraction [-].
@@ -389,8 +490,8 @@ $(SIGNATURES)
     react_cfg::ReactionConfig,
 )::Float64
     s = min(1.0, Δt / Δtr)
-    T_eq = _dehydration_equilibrium_temperature(react_cfg.delta_H, react_cfg.delta_S, pfnm)
-    dlogK_dT = if react_cfg.equilibrium_mode === :univariant
+    T_eq = _dehydration_equilibrium_temperature(react_cfg, pfnm)
+    dlogK_dT = if react_cfg.equilibrium_mode in (:univariant, :mineral_data)
         arg = 4.0 * (T_eq - tknm) / react_cfg.dT_dehydration
         abs(arg) < 500.0 ? (4.0 / react_cfg.dT_dehydration) : 0.0
     else
@@ -404,7 +505,7 @@ $(SIGNATURES)
         0.0
     end
     dXW_eff = if XW_star < XW0_cl - 1.0e-15
-        w_deh = if react_cfg.equilibrium_mode === :univariant
+        w_deh = if react_cfg.equilibrium_mode in (:univariant, :mineral_data)
             react_cfg.dT_dehydration
         else
             max(react_cfg.dT_dehydration, 50.0)
@@ -413,7 +514,7 @@ $(SIGNATURES)
     else
         dXW_tan
     end
-    return max(0.0, n_D1 * react_cfg.delta_H * dXW_eff)
+    return max(0.0, n_D1 * _liquid_reaction_heat(react_cfg) * dXW_eff)
 end
 
 """
@@ -426,7 +527,7 @@ $(SIGNATURES)
 - `i`, `j`: Lower-left P-node indices (`Int`).
 - `weights`: 4-node bilinear interpolation weights [-].
 - `tknm`: Marker temperature interpolated from P-nodes [K].
-- `pfnm`: Relaxed marker fluid pressure [Pa].
+- `pfnm`: Rock pressure for `:mineral_data`, relaxed fluid pressure otherwise [Pa].
 
 # Keyword Arguments
 - `XWˢm₀`: Step-start marker wet silicate molar fraction vector [-].
@@ -626,7 +727,7 @@ $(SIGNATURES)
         else
             (1.0 - RV) / Δt
         end
-        dh_rxn = react_cfg.delta_H / MH₂O
+        dh_rxn = _liquid_reaction_heat(react_cfg) / MH₂O
         ΔHm = ifelse(unchanged_xw, zero(0.0), -Γmass * dh_rxn)
         ΔQmᶠ = Γmass / ρᶠ₀
 
@@ -744,7 +845,7 @@ $(SIGNATURES)
                 j,
                 share * weights,
                 tknm,
-                pfnm;
+                ctx.rock_pressure === nothing ? pfnm : ctx.rock_pressure[m];
                 XWˢm₀=ctx.XW0,
                 XWˢm=ctx.XW,
                 phim=ctx.phim,
@@ -867,6 +968,7 @@ $(SIGNATURES)
 - `C_rxn`: Optional P-node reaction heat-capacity array [J/(m^3 K)], or `nothing`.
 - `CRXNSUM`: Optional weighted P-node reaction heat-capacity accumulator [J/(m^3 K)], or `nothing`.
 - `cfg`: Optional `ReactionConfig` or `SimulationConfig` (defaults to `ReactionConfig()` with `:univariant`).
+- `rock_pressure`: hydrostatic pressure at each marker [Pa] for `:mineral_data`.
 - `backload_step1`: Whether step 1 overwrites `XWˢm₀` and `phim` in place (`Bool`).
 - `dt_prev`: Timestep of the previous outer iteration [s] (default: `Δt`).
 - `tmfluidphase`: Pore water-ice melting onset temperature [K].
@@ -885,6 +987,8 @@ $(SIGNATURES)
 - `nothing`
 
 # Throws
+- `ArgumentError` if the mineral law lacks a rock pressure vector.
+- `DimensionMismatch` if its length differs from the marker count.
 - `DomainError`: If `Δt`, `dt_prev`, `tmfluidphase`, `rho_ice`, `dT_ice`, the porosity limits, or marker state violate bounds.
 """
 function perform_thermochemical_reaction!(
@@ -913,6 +1017,7 @@ function perform_thermochemical_reaction!(
     C_rxn=nothing,
     CRXNSUM=nothing,
     cfg=nothing,
+    rock_pressure=nothing,
     backload_step1::Bool=true,
     dt_prev::Real=Δt,
     tmfluidphase::Real=Erebus.tmfluidphase,
@@ -959,6 +1064,13 @@ function perform_thermochemical_reaction!(
         return nothing
     end
 
+    if react_cfg.equilibrium_mode === :mineral_data
+        rock_pressure isa AbstractVector ||
+            throw(ArgumentError("mineral_data needs rock_pressure at each marker"))
+        axes(rock_pressure, 1) == Base.OneTo(marknum) ||
+            throw(DimensionMismatch("rock_pressure must have one entry per marker"))
+    end
+
     reset_thermochemical_properties!(DMPSUM, DHPSUM, WTPSUM, DQPFSUM)
     CRXNSUM !== nothing && fill!(CRXNSUM, zero(0.0))
     @unpack_coords coords xp yp dx dy jmin_p jmax_p imin_p imax_p
@@ -976,6 +1088,11 @@ function perform_thermochemical_reaction!(
         phim,
         phinewm,
         pfm0=pfm₀,
+        rock_pressure=if react_cfg.equilibrium_mode === :mineral_data
+            rock_pressure
+        else
+            nothing
+        end,
         WTPSUM,
         DMPSUM,
         DHPSUM,

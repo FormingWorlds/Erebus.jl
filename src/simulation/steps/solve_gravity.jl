@@ -82,3 +82,39 @@ function solve_gravity!(
 
     return nothing
 end
+
+"""
+Sample the hydrostatic pressure of the current body at each marker.
+
+# Arguments
+- `state`: simulation state with marker densities and the current radius.
+- `coords`: grid geometry.
+- `cfg`: simulation settings, including the surface pressure and shell count.
+
+# Returns
+- Vector of rock pressures [Pa], also for a body with two-dimensional gravity.
+
+# Throws
+- `DomainError` for invalid radii or surface pressure.
+"""
+function marker_rock_pressure(
+    state::SimulationState, coords::GridCoordinates, cfg::SimulationConfig
+)
+    core, acc = state.markers.core, state.accumulators
+    profile = rock_pressure_profile(
+        core.xm,
+        core.ym,
+        core.rhototalm,
+        core.tm,
+        coords;
+        rplanet=acc.rplanet,
+        psurface=cfg.geometry.psurface,
+        gravity_nr_factor=cfg.geometry.gravity_nr_factor,
+        xcenter=acc.xcenter,
+        ycenter=acc.ycenter,
+    )
+    return [
+        rock_pressure_at(profile, hypot(core.xm[m]-acc.xcenter, core.ym[m]-acc.ycenter)) for
+        m in eachindex(core.tm)
+    ]
+end

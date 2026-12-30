@@ -42,6 +42,7 @@ $(SIGNATURES)
 - `cfg`: Simulation configuration struct.
 - `ws`: Preallocated simulation workspaces.
 - `titer`: Current outer thermomechanical iteration index.
+- `rock_pressure`: pressure at the markers [Pa] for `:mineral_data`.
 - `dt_prev`: Time step of the previous reaction call; the previous iterate is scaled to `state.dt`.
 
 # Returns
@@ -53,6 +54,7 @@ function _step_thermochemical_reaction!(
     cfg::SimulationConfig,
     ws::SimulationWorkspaces,
     titer::Int;
+    rock_pressure=nothing,
     dt_prev::Real=state.dt,
 )::Nothing
     if cfg.reaction.active
@@ -87,6 +89,7 @@ function _step_thermochemical_reaction!(
             C_rxn=ws.thermal.C_rxn,
             CRXNSUM=ws.thermal.C_rxn_sum,
             cfg=cfg.reaction,
+            rock_pressure,
             backload_step1=false,
             dt_prev=dt_prev,
             tmfluidphase=effective_fluid_melting_temperature(cfg.thermodynamics),
@@ -325,6 +328,7 @@ $(SIGNATURES)
 - `cfg`: Simulation configuration (`SimulationConfig`).
 - `ws`: Preallocated simulation workspaces (`SimulationWorkspaces`).
 - `titer`: Outer thermomechanical iteration index (`Int`).
+- `rock_pressure`: pressure at the markers [Pa] for `:mineral_data`.
 - `dt_rx`: Previous outer-iteration reaction timestep [s].
 - `DHP_pyro`: Optional P-node pyrolysis heating source [W/m^3] or `nothing`.
 - `step_did_skip`: Whether the preceding outer pass skipped the Stokes-Darcy solve (`Bool`).
@@ -340,6 +344,7 @@ function _prepare_outer_thermomechanical_pass!(
     ws::SimulationWorkspaces,
     titer::Int;
     dt_rx::Float64,
+    rock_pressure=nothing,
     DHP_pyro=nothing,
     step_did_skip::Bool=false,
     will_save_snapshot::Bool=false,
@@ -350,7 +355,9 @@ function _prepare_outer_thermomechanical_pass!(
     else
         ws.rock_before.taken = false
     end
-    _step_thermochemical_reaction!(state, coords, cfg, ws, titer; dt_prev=dt_rx)
+    _step_thermochemical_reaction!(
+        state, coords, cfg, ws, titer; dt_prev=dt_rx, rock_pressure
+    )
     if DHP_pyro !== nothing && size(DHP_pyro) == size(state.grids.DHP)
         state.grids.DHP .+= DHP_pyro
     end
@@ -465,6 +472,11 @@ function solve_thermomechanical_iterations!(
     dt_rx = state.dt
     _reset_step_umfpack_caches!(ws, cfg)
     copyto!(state.grids.tk2, state.grids.tk1)
+    # Hold the overburden fixed across outer iterations of this step attempt.
+    rock_pressure =
+        if cfg.reaction.active && cfg.reaction.equilibrium_mode === :mineral_data
+            marker_rock_pressure(state, coords, cfg)
+        end
     for titer in 1:max_iters
         dt_rx, want_skip = _prepare_outer_thermomechanical_pass!(
             state,
@@ -473,6 +485,7 @@ function solve_thermomechanical_iterations!(
             ws,
             titer;
             dt_rx=dt_rx,
+            rock_pressure,
             DHP_pyro=DHP_pyro,
             step_did_skip=step_did_skip,
             will_save_snapshot=will_save_snapshot,

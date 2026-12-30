@@ -433,6 +433,9 @@ function _rock_shell_sums(
     state::SimulationState, coords::GridCoordinates, cfg::SimulationConfig, n::Int
 )
     core, acc = state.markers.core, state.accumulators
+    rock_pressure = if cfg.reaction.equilibrium_mode === :mineral_data
+        marker_rock_pressure(state, coords, cfg)
+    end
     @unpack_coords coords xp yp dx dy jmin_p jmax_p imin_p imax_p
     has_metal_arrays = haskey(state.markers.groups, :metal)
     extracted = if haskey(state.markers.groups, :volatiles)
@@ -489,19 +492,23 @@ function _rock_shell_sums(
             )
         )
         s.liquid[k] += water
-        i, j, w = fix_weights(
-            x,
-            y,
-            xp_val,
-            yp_val,
-            dx_val,
-            dy_val,
-            jmin_p_val,
-            jmax_p_val,
-            imin_p_val,
-            imax_p_val,
-        )
-        P = dot4(grid_vector(i, j, state.grids.pf), w)
+        P = if rock_pressure === nothing
+            i, j, w = fix_weights(
+                x,
+                y,
+                xp_val,
+                yp_val,
+                dx_val,
+                dy_val,
+                jmin_p_val,
+                jmax_p_val,
+                imin_p_val,
+                imax_p_val,
+            )
+            dot4(grid_vector(i, j, state.grids.pf), w)
+        else
+            rock_pressure[m]
+        end
         T > water_boiling_temperature(P) && (s.boiling[k] += water)
     end
     return s

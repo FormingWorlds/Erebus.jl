@@ -633,13 +633,18 @@ Stop a run that asks for boiling of pore water, which the heat and flow solve do
 - `nothing`
 
 # Throws
-- `ArgumentError`: `boiling.mode` is not `:off`, or `reaction.delta_H_liquid` is given.
+- `ArgumentError`: `boiling.mode` is not `:off`, or a separate liquid heat is given outside `:mineral_data`.
 """
 function _check_boiling_available(cfg::SimulationConfig)::Nothing
-    cfg.boiling.mode === :off && isnan(cfg.reaction.delta_H_liquid) && return nothing
+    if cfg.boiling.mode === :off
+        (
+            cfg.reaction.equilibrium_mode === :mineral_data ||
+            isnan(cfg.reaction.delta_H_liquid)
+        ) && return nothing
+    end
     return throw(
         ArgumentError(
-            "the heat and flow solve does not boil pore water: a run needs boiling.mode = \"off\" and no reaction.delta_H_liquid",
+            "the heat and flow solve does not boil pore water: a run needs boiling.mode = \"off\". Only mineral_data accepts reaction.delta_H_liquid",
         ),
     )
 end

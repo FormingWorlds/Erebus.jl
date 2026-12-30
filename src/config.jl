@@ -433,7 +433,8 @@ end
 Silicate hydration and dehydration thermochemical reaction parameters.
 
 `delta_H_liquid` is the heat of the reaction per mol of water when the water is liquid
-[J/mol]; `NaN` means that the file does not give it. `[boiling]` needs it.
+[J/mol]. With `:mineral_data` the liquid heat defaults to `delta_H` when the field is `NaN`.
+Boiling requires separate values for liquid and steam.
 
 $(FIELDS)
 """
@@ -2512,11 +2513,19 @@ function validate_config(cfg::SimulationConfig)
     @check_positive_finite cfg.reaction.dtreaction_dehydration
     @check_positive_finite cfg.reaction.delta_H
     @check_positive_finite cfg.reaction.delta_S
-    cfg.reaction.equilibrium_mode in (:univariant, :solid_solution) || throw(
+    cfg.reaction.equilibrium_mode in (:univariant, :mineral_data, :solid_solution) || throw(
         ArgumentError(
-            "reaction.equilibrium_mode must be :univariant or :solid_solution, got :$(cfg.reaction.equilibrium_mode)",
+            "reaction.equilibrium_mode must be :univariant, :mineral_data or :solid_solution, got :$(cfg.reaction.equilibrium_mode)",
         ),
     )
+    if cfg.reaction.equilibrium_mode === :univariant
+        T_eq = _dehydration_equilibrium_temperature(cfg.reaction, 1.0e6)
+        400.0 <= T_eq <= 900.0 || throw(
+            ArgumentError(
+                "reaction.delta_H and reaction.delta_S give a univariant breakdown temperature of $T_eq K at 1 MPa, outside 400 to 900 K",
+            ),
+        )
+    end
     @check_positive_finite cfg.reaction.dT_dehydration
     @check_positive_finite cfg.reaction.tkerrmax
     if cfg.porosity.model !== :henke2012
