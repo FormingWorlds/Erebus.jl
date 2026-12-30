@@ -799,6 +799,7 @@ $(SIGNATURES)
 - `Xfem`: Optional marker molten metallic iron volume fraction array.
 - `Xfe_bulk`: Optional marker bulk metallic iron volume fraction array.
 - `rho_metal`: Metallic iron density [kg/m^3] (default: 7000.0).
+- `phi_pack`: Packing limit for transport [-]. It does not restrict metal formed in place.
 - `XH2Om`: Optional marker silicate water concentration array [wt%].
 - `XCm`: Optional marker silicate carbon concentration array [ppmw].
 - `XNm`: Optional marker silicate nitrogen concentration array [ppmw].
@@ -840,6 +841,7 @@ function update_marker_pyrolysis!(
     Xfem::Union{Nothing,AbstractVector{Float64}}=nothing,
     Xfe_bulk::Union{Nothing,AbstractVector{Float64}}=nothing,
     rho_metal::Real=7000.0,
+    phi_pack::Real=0.65,
     XH2Om::Union{Nothing,AbstractVector{Float64}}=nothing,
     XCm::Union{Nothing,AbstractVector{Float64}}=nothing,
     XNm::Union{Nothing,AbstractVector{Float64}}=nothing,

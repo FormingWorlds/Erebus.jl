@@ -381,13 +381,15 @@ Metal volume fraction after a reaction changes the metallic iron of a parcel.
 - Metal volume fraction after the reaction [-], also above the packing limit.
 
 # Throws
-- `DomainError` if `phi_fe` is outside [0, 1], or if the new metal leaves no silicate.
+- `DomainError` if `phi_fe` is outside [0, 1], the iron change is nonfinite, or the
+  reaction leaves no silicate.
 """
 @inline function metal_fraction_after_reaction(
     phi_fe::Real, dn_fe0::Real, rho_metal::Real, rho_solid::Real
 )::Float64
     0.0 <= phi_fe <= 1.0 ||
         throw(DomainError(phi_fe, "Metal volume fraction must be in [0, 1]"))
+    isfinite(dn_fe0) || throw(DomainError(dn_fe0, "Metallic iron change must be finite"))
     iszero(dn_fe0) && return Float64(phi_fe)
     w = metal_volume_to_mass_fraction(phi_fe, rho_metal, rho_solid) + dn_fe0 * M_Fe
     w < 1.0 ||

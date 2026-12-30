@@ -316,11 +316,14 @@ become 0. Markers without a redox group stay unchanged.
 # Arguments
 - `markers`: Marker arrays, updated in place.
 - `cfg`: Simulation configuration.
+- `densities`: Solid densities by material [kg/m^3].
 
 # Returns
 - `nothing`
 """
-function _init_fresh_redox_markers!(markers::MarkerArrays, cfg::SimulationConfig)::Nothing
+function _init_fresh_redox_markers!(
+    markers::MarkerArrays, cfg::SimulationConfig, densities=cfg.materials.rhosolidm
+)::Nothing
     cfg.redox.active && haskey(markers.groups, :redox) || return nothing
     core, redox = markers.core, markers.groups.redox
     fresh = setup_marker_redox_properties(
@@ -334,8 +337,8 @@ function _init_fresh_redox_markers!(markers::MarkerArrays, cfg::SimulationConfig
         tkm=core.tkm,
         pfm=core.pfm0,
         tm=core.tm,
-        rhosolidm=cfg.materials.rhosolidm,
-        rhosolid=cfg.materials.rhosolidm[1],
+        rhosolidm=densities,
+        rhosolid=densities[1],
         rho_metal=cfg.coreformation.rho_metal,
     )
     for name in fieldnames(RedoxGroup)
@@ -477,9 +480,13 @@ function update_marker_redox!(
             )
             metal = Xfe_bulk === nothing ? Xfem : Xfe_bulk
             if metal !== nothing
-                metal[m] = metal_fraction_after_reaction(
+                phi = metal_fraction_after_reaction(
                     metal[m], out.n_Fe0 - n_fe0, rho_m, rho_s
                 )
+                if Xfe_bulk !== nothing && Xfem !== nothing
+                    Xfem[m] = min(Xfem[m], phi)
+                end
+                metal[m] = phi
             end
             n_fe0, n_fe2, n_fe3 = out.n_Fe0, out.n_Fe2, out.n_Fe3
         end
@@ -1141,6 +1148,7 @@ end
     define_markers!(markers::MarkerArrays; kwargs...)
 
 Initialize properties on a `MarkerArrays` container across core and active groups.
+Pass `cfg` to set the iron inventory for the assigned metal fraction and material density.
 """
 function define_markers!(
     markers::MarkerArrays;
@@ -1161,7 +1169,7 @@ function define_markers!(
     frictsolidm_val=frictsolidm,
     cohessolidm_val=cohessolidm,
     tenssolidm_val=tenssolidm,
-    rhosolidm_val=rhosolidm,
+    rhosolidm_val=cfg === nothing ? rhosolidm : cfg.materials.rhosolidm,
     rhofluidm_val=rhofluidm,
     etasolidm_val=etasolidm,
     rhocpsolidm_val=rhocpsolidm,
@@ -1240,7 +1248,7 @@ function define_markers!(
     if cfg !== nothing && haskey(markers.groups, :hcnspo)
         _init_fresh_hcnspo_markers!(markers.groups.hcnspo, markers.tm, length(markers), cfg)
     end
-    cfg === nothing || _init_fresh_redox_markers!(markers, cfg)
+    cfg === nothing || _init_fresh_redox_markers!(markers, cfg, rhosolidm_val)
     if haskey(markers.groups, :water_rock)
         fill!(markers.groups.water_rock.WR_flux_m, 0.0)
     end

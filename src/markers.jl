@@ -703,10 +703,10 @@ function init_marker_arrays(
 
     # Redox group
     if cfg.redox.active
-        push!(
-            group_pairs,
-            :redox => RedoxGroup(ntuple(_ -> zeros(marknum), fieldcount(RedoxGroup))...),
-        )
+        # Metal-free markers carry the full silicate inventory until their material is set.
+        iron = setup_marker_redox_properties(marknum, cfg.redox; tkm=tkm, pfm=pfm0)
+        redox = RedoxGroup((iron[name] for name in fieldnames(RedoxGroup))...)
+        push!(group_pairs, :redox => redox)
     end
 
     # HCN-S-P-O group
