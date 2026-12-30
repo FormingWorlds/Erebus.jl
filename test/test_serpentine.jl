@@ -370,6 +370,27 @@ end
     @test_throws ArgumentError body_measures(reverse(t), peak, wet)
 end
 
+@testset "Volume of the closed sphere while rock binds water" begin
+    # The last step binds water, so the final radius must include that step.
+    r = PoreHeatValidation.reacting_sphere_1d(
+        Erebus.PoreFilling(273.0, 2.0, 1000.0, 1000.0);
+        radius=1.0e4,
+        porosity=0.2,
+        start_yr=5.0e5,
+        years=6.0e4,
+        shells=12,
+        every=1000.0,
+        contract=true,
+        breakdown=Erebus.serpentine_temperature,
+    )
+    @test isapprox(r.water, 1.0; atol=1e-10)
+    @test r.bound > r.share[end - 1] + 0.01
+    # Initial silicate mass per cubic metre times the volume lost per kg of dry rock.
+    mass = 0.64 * 3300.0
+    loss = (0.120 / 3300.0 + 0.018015 / 1000.0 - 0.138015 / 2600.0) / 0.120
+    @test isapprox((r.outer / 1.0e4)^3, 1.0 - r.bound * mass * loss; atol=1e-10)
+end
+
 @testset "A closed sphere of 10 km in 1 dimension releases its water earlier with mineral data" begin
     default, mineral = (
         body_1d(; mineral, shells=60, every=1.0e3) for mineral in (false, true)
@@ -459,6 +480,7 @@ end
     @test !cfg.accretion.active && isapprox(cfg.geometry.rplanet, 1.0e4; rtol=1e-12)
     half = body_config(; Nx=17, mineral=true, grow=true, step=0.5)
     full = body_config(; Nx=17, mineral=true, grow=true)
+    @test !full.melting.active && !half.melting.active
     for (group, field) in (
         (:time, :dt_longest),
         (:time, :DTmax),
