@@ -379,17 +379,30 @@ end
     for (group, field) in (
         (:time, :dt_longest),
         (:time, :DTmax),
+        (:time, :dxymax),
+        (:time, :dxymax_fluid),
         (:solver, :dphimax),
         (:reaction, :dphi_reaction_max),
     )
         limits = (getfield(getfield(c, group), field) for c in (full, half))
         @test isapprox(last(collect(limits)), first(limits) / 2; rtol=1e-12)
     end
+    air = Erebus._effective_dxymax_air.((full.time, half.time))
+    @test isapprox(air[2], air[1] / 2; rtol=1e-12)
     @test_throws DomainError body_config(; Nx=17, mineral=true, step=0.0)
     short = Erebus.override_config(cfg, Dict("time.n_steps" => 2))
     history = mktempdir(dir -> sample_body(short, joinpath(dir, "case")))
     @test length(history.t_myr) == 2
     @test isapprox(history.t_myr, [0.505, 0.51]; atol=1e-9)
     @test all(iszero, history.share)
+    @test isapprox(history.dt_yr, [5.0e3, 5.0e3]; rtol=1e-6)
     @test 170.0 < history.peak[1] < history.peak[2] < 200.0
+    later = Erebus.override_config(
+        short, Dict("time.n_steps" => 1, "time.start_time" => 2.0e6)
+    )
+    @test isapprox(
+        only(mktempdir(dir -> sample_body(later, joinpath(dir, "case"))).dt_yr),
+        5.0e3;
+        rtol=1e-6,
+    )
 end
