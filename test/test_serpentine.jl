@@ -9,7 +9,7 @@ isdefined(@__MODULE__, :IceMeltingValidation) ||
 isdefined(@__MODULE__, :PoreHeatValidation) ||
     include(joinpath(@__DIR__, "..", "benchmarks", "validation_pore_heat.jl"))
 include(joinpath(@__DIR__, "..", "benchmarks", "validation_serpentine_bodies.jl"))
-using .SerpentineBodies: body_1d, body_config, body_measures, sample_body
+using .SerpentineBodies: SerpentineBodies, body_1d, body_config, body_measures, sample_body
 
 @testset "Serpentine equilibrium and reaction heat" begin
     @testset "The entropy cannot put the univariant transition outside 400 to 900 K" begin
@@ -107,6 +107,11 @@ using .SerpentineBodies: body_1d, body_config, body_measures, sample_body
                 570.6209220533777, 1e6, 0.5, 0.5, 0.5, 0.9, 1.0, 1.0, 1.0, 1, 1e-4, cfg
             )
             @test isapprox(c, heat/10; rtol=1e-12)
+            # The wet fraction falls by 0.8, 10 K above equilibrium with a width of 10 K
+            c = Erebus._marker_reaction_heat_capacity(
+                580.6209220533777, 1e6, 0.9, 1e-4, 0.1, 0.9, 1.0, 1.0, 1.0, 1, 1e-4, cfg
+            )
+            @test isapprox(c, 0.8*heat/(10+10); rtol=1e-12)
         end
     end
 end
@@ -286,9 +291,13 @@ end
             rock=findall(<(3), core.tm)
             pressure=Erebus.marker_rock_pressure(state, coords, cfg)
             @test all(isfinite, pressure[rock])
-            # Even a sphere of solid metal gives an upper bound on the central pressure.
-            metal = (2pi/3) * Erebus.G * (cfg.coreformation.rho_metal_solid * R)^2
-            @test 1e4 < maximum(pressure[rock]) < cfg.geometry.psurface + metal
+            # Rock whose pores hold water, 20% of the volume at the start
+            density(phi) = 3300.0 * (1 - phi) + 1000.0 * phi
+            weight(r) = (2pi/3) * Erebus.G * density(0.2)^2 * (R^2 - r^2)
+            r = hypot.(core.xm .- coords.xcenter, core.ym .- coords.ycenter)[rock]
+            above = pressure[rock] .- cfg.geometry.psurface
+            error = maximum(abs, above .- max.(weight.(r), 0.0)) / weight(0.0)
+            @test error < (grow ? 0.01 : 0.04)
             fill!(state.grids.pf, -1e6)
             fill!(state.grids.tk2, grow ? 556.0 : 510.0)
             state.dt=1e3*31557600
@@ -318,6 +327,25 @@ end
                 1.21*(maximum(pressure[rock])-cfg.geometry.psurface);
                 rtol=1e-10,
             )
+            if grow
+                # The new shell of 5 km has more pores, so it is lighter than the old body.
+                state.timesum = 1.5e6 * cfg.time.yearlength
+                state.dt = 1.0e5 * cfg.time.yearlength
+                Erebus.accrete!(state, coords, cfg)
+                Erebus.interpolate_markers_to_grid!(
+                    state, coords, cfg; interp_arrays=ws.interp_arrays
+                )
+                rock = findall(<(3), core.tm)
+                outer = state.accumulators.rplanet
+                @test isapprox(outer, 30000.0; rtol=1e-6)
+                grown = Erebus.marker_rock_pressure(state, coords, cfg)[rock]
+                inner, new = density.((0.2, cfg.accretion.phi_accreted))
+                @test inner > new
+                shell = new * (outer^2 - R^2) / 2 + (inner - new) * R^3 * (1/R - 1/outer)
+                shell *= (4pi/3) * Erebus.G * new
+                centre = cfg.geometry.psurface + shell + weight(0.0)
+                @test isapprox(maximum(grown), centre; rtol=0.01)
+            end
         finally
             isnothing(io) || close(io)
         end
@@ -367,6 +395,47 @@ end
     @test 0.5 < dry.water < 0.9
     @test isapprox(last(dry.share), minimum(dry.share[argmax(dry.share):end]); atol=1e-6)
     @test last(dry.share) < last(mineral.share) - 0.1
+end
+
+@testset "Binding of water at the pressure of the rock" begin
+    # Dry rock at 490 K lies between the breakdown temperatures at the surface and at the centre
+    cfg = Erebus.override_config(
+        body_config(; Nx=17, mineral=true),
+        Dict{String,Any}(
+            "materials.tkm0" => [490.0, 490.0, 170.0],
+            "time.n_steps" => 1,
+            "time.dt_initial" => 1.0e3,
+            "time.DTmax" => 500.0,
+            "solver.dphimax" => 1.0,
+            "reaction.dphi_reaction_max" => 1.0,
+        ),
+    )
+    misses, shares = Float64[], Float64[]
+    function sample(state)
+        core, acc = state.markers.core, state.accumulators
+        R = acc.rplanet
+        for m in findall(<(3), core.tm)
+            r = hypot(core.xm[m] - acc.xcenter, core.ym[m] - acc.ycenter)
+            r < 0.6 * R || continue
+            X, T = core.XWsolidm[m], core.tkm[m]
+            # Silicate, metal and pore water of 80%, 20% and 20/80 of the volume of the solid
+            density = 0.8 * (0.8 * 3300.0 + 0.2 * 5700.0) + 0.2 * 1000.0
+            pressure = 1000.0 + (2pi/3) * Erebus.G * density^2 * (R^2 - r^2)
+            # Half of the silicate is wet at this temperature if X is in equilibrium at T
+            half_wet = T + 10.0 / 4 * log(X / (1 - X))
+            push!(misses, half_wet - Erebus.serpentine_temperature(pressure))
+        end
+        sums = Erebus._rock_shell_sums(state, GridCoordinates(cfg), cfg, 1)
+        return push!(shares, only(sums.bound) / only(sums.silicate))
+    end
+    loop = SerpentineBodies._sampled_loop()
+    mktempdir(dir -> Base.invokelatest(loop, sample, cfg, joinpath(dir, "case")))
+    # 20% more pressure would raise these temperatures by 5 K
+    @test length(misses) > 500
+    @test maximum(abs, misses) < 0.5
+    history = mktempdir(dir -> sample_body(cfg, joinpath(dir, "case")))
+    @test 0.1 < only(shares) < 0.3
+    @test isapprox(only(history.share), only(shares); rtol=1e-6)
 end
 
 @testset "Configuration and samples of the spheres that lose water" begin
