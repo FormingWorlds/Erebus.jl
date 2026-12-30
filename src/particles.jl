@@ -321,7 +321,7 @@ become 0. Markers without a redox group stay unchanged.
 - `nothing`
 """
 function _init_fresh_redox_markers!(markers::MarkerArrays, cfg::SimulationConfig)::Nothing
-    haskey(markers.groups, :redox) || return nothing
+    cfg.redox.active && haskey(markers.groups, :redox) || return nothing
     core, redox = markers.core, markers.groups.redox
     fresh = setup_marker_redox_properties(
         length(core.tm),
@@ -369,11 +369,12 @@ $(SIGNATURES)
 - `nothing`
 
 # Throws
-- `DomainError` if the melt exchange would turn all silicate of a marker into metal.
+- `DomainError` if the melt exchange would turn all silicate of a marker into metal. The arrays
+  of this marker keep their values.
 
 # Notes
-- With `segregation_redox`, the metallic iron always equals the metal mass fraction over the
-  molar mass of iron, also after metal flows in or out.
+- With `segregation_redox`, each call sets the metallic iron to the metal mass fraction over the
+  molar mass of iron. Metal that flows after the call counts from the next call on.
 - The melt exchange can raise the metal fraction above the packing limit of the core.
 """
 function update_marker_redox!(
@@ -463,31 +464,26 @@ function update_marker_redox!(
             end
         end
 
-        nFe0_m[m] = n_fe0
-        nFe2_m[m] = n_fe2
-        nFe3_m[m] = n_fe3
-
         T_val = max(100.0, tkm[m])
         P_val = max(0.0, pfm[m])
 
         if Fm !== nothing && Fm[m] > 0.0
-            dn_fe0 = equilibrate_melt_redox_fe!(
-                redox_props,
-                m,
+            out = equilibrate_melt_redox_fe(
+                marker_redox_components(n_fe0, n_fe2, n_fe3),
                 T_val,
                 P_val,
                 clamp(Fm[m], 0.0, 1.0);
                 initial_x_ferric=cfg.initial_x_ferric,
             )
-            n_fe0 = nFe0_m[m]
-            n_fe2 = nFe2_m[m]
-            n_fe3 = nFe3_m[m]
-            if Xfe_bulk !== nothing
-                Xfe_bulk[m] = metal_fraction_after_reaction(
-                    Xfe_bulk[m], dn_fe0, rho_m, rho_s
+            metal = Xfe_bulk === nothing ? Xfem : Xfe_bulk
+            if metal !== nothing
+                metal[m] = metal_fraction_after_reaction(
+                    metal[m], out.n_Fe0 - n_fe0, rho_m, rho_s
                 )
             end
+            n_fe0, n_fe2, n_fe3 = out.n_Fe0, out.n_Fe2, out.n_Fe3
         end
+        nFe0_m[m], nFe2_m[m], nFe3_m[m] = n_fe0, n_fe2, n_fe3
 
         c = marker_redox_components(
             n_fe0, n_fe2, n_fe3; n_C_graphite=n_c_gr, n_CO=n_co, n_CO2=n_co2, n_CH4=n_ch4
@@ -1244,7 +1240,6 @@ function define_markers!(
     if cfg !== nothing && haskey(markers.groups, :hcnspo)
         _init_fresh_hcnspo_markers!(markers.groups.hcnspo, markers.tm, length(markers), cfg)
     end
-    cfg === nothing || _init_fresh_redox_markers!(markers, cfg)
     if haskey(markers.groups, :water_rock)
         fill!(markers.groups.water_rock.WR_flux_m, 0.0)
     end

@@ -703,7 +703,10 @@ function init_marker_arrays(
 
     # Redox group
     if cfg.redox.active
-        push!(group_pairs, :redox => RedoxGroup(ntuple(_ -> zeros(marknum), 8)...))
+        push!(
+            group_pairs,
+            :redox => RedoxGroup(ntuple(_ -> zeros(marknum), fieldcount(RedoxGroup))...),
+        )
     end
 
     # HCN-S-P-O group
@@ -777,7 +780,6 @@ function init_marker_arrays(
         push!(group_pairs, :hydration_history => history)
     end
 
-    markers = MarkerArrays(core, NamedTuple(group_pairs))
-    _init_fresh_redox_markers!(markers, cfg)
-    return markers
+    groups = NamedTuple(group_pairs)
+    return MarkerArrays(core, groups)
 end

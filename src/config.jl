@@ -3261,6 +3261,13 @@ function _validate_coreformation_config(cfg::SimulationConfig)
         )
         (0.0 < cf.phi_pack <= 1.0) ||
             throw(ArgumentError("phi_pack must be in (0, 1], got $(cf.phi_pack)"))
+        cfg.accretion.active &&
+            cfg.accretion.Xfe_bulk_accreted > cf.phi_pack &&
+            throw(
+                ArgumentError(
+                    "Xfe_bulk_accreted ($(cfg.accretion.Xfe_bulk_accreted)) must not exceed phi_pack ($(cf.phi_pack))",
+                ),
+            )
         (0.0 <= cf.phi_residual <= cf.phi_crit_perc < cf.phi_pack) || throw(
             ArgumentError(
                 "phi_residual ($(cf.phi_residual)) must be <= phi_crit_perc ($(cf.phi_crit_perc)) < phi_pack ($(cf.phi_pack))",
