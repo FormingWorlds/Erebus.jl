@@ -53,7 +53,8 @@ def read_histories(folder):
     Raises
     ------
     ValueError
-        If fields differ, a value is nonfinite or the times do not rise.
+        If fields differ, a value is nonfinite, the times do not rise or the measures do
+        not belong to the history.
     """
     with (folder / "measures.csv").open() as stream:
         measures = {row.pop("history"): row for row in csv.DictReader(stream)}
@@ -66,6 +67,15 @@ def read_histories(folder):
             values = np.loadtxt(stream, delimiter=",")
         if not np.isfinite(values).all() or np.any(np.diff(values[:, 0]) <= 0):
             raise ValueError(f"Nonfinite value or falling time in {name}")
+        t, peak, wet = values[:, 0], values[:, 1], values[:, 2]
+        last = np.interp(3.0, t, peak)
+        again = {
+            "final": np.interp(3.0, t, wet),
+            "highest_K": max(peak[t < 3.0].max(), last),
+            "early_K": np.interp(0.65, t, peak),
+        }
+        if any(abs(measures[name][key] - v) > 1e-6 for key, v in again.items()):
+            raise ValueError(f"The measures do not belong to {name}: {again}")
         histories[name] = values
     return histories, measures
 
@@ -101,13 +111,15 @@ def check_closed(body, model):
     return shares
 
 
-def check_growth(full, half):
+def check_growth(full, half, steps):
     """Check that half of each time step changes the growing sphere by less than the limits.
 
     Parameters
     ----------
     full, half : dict of str to float
         Measures of the 2 histories.
+    steps : sequence of int
+        Number of time steps of the 2 histories.
 
     Returns
     -------
@@ -117,12 +129,51 @@ def check_growth(full, half):
     Raises
     ------
     ValueError
-        If a change is larger than its limit.
+        If a change is larger than its limit, or the second history has less than 1.5 times
+        the steps of the first.
     """
+    if steps[1] < 1.5 * steps[0]:
+        raise ValueError(f"The time steps are not halved: {steps}")
     changes = {key: half[key] - full[key] for key in GROWTH}
     if any(not abs(changes[key]) <= limit for key, limit in GROWTH.items()):
         raise ValueError(f"Outside the limit: {changes}")
     return changes
+
+
+def find_pairs(names):
+    """Sort the names of the histories into the pairs that belong together.
+
+    Parameters
+    ----------
+    names : collection of str
+        Names of the histories in the folder.
+
+    Returns
+    -------
+    closed : dict of int or str to list of str
+        Names with the default law and the mineral data by number of nodes, "1d" for 1-D.
+    growth : list of str
+        Names with whole and half time steps, empty without a history of the growing sphere.
+
+    Raises
+    ------
+    ValueError
+        If the 1-D model, the closed sphere with 65 nodes or one half of a pair is missing.
+    """
+    closed = {
+        n: [f"closed_{n}_{law}" for law in ("default", "mineral")]
+        for n in ("1d", 65, 129)
+        if n != 129 or any(name.startswith("closed_129_") for name in names)
+    }
+    growth = [f"growth_65_{step}" for step in ("full", "half")]
+    if not any(name in names for name in growth):
+        growth = []
+    missing = {name for pair in [*closed.values(), growth] for name in pair} - set(
+        names
+    )
+    if missing:
+        raise ValueError(f"Missing histories: {sorted(missing)}")
+    return closed, growth
 
 
 def thin(values, count=160):
@@ -238,33 +289,24 @@ def main(data_dir, assets_dir="docs/src/assets", preview_dir=None):
     Raises
     ------
     ValueError
-        If a history is damaged or a value lies outside its limit.
+        If a history is damaged or missing, or a value lies outside its limit.
     RuntimeError
         If text overlaps a line.
     """
     histories, measures = read_histories(Path(data_dir))
     for name, values in measures.items():
         print(name, *(f"{key}={value:.6g}" for key, value in values.items()))
-    pairs = {
-        n: [measures.get(f"closed_{n}_{law}") for law in ("default", "mineral")]
-        for n in ("1d", 65, 129)
-    }
+    closed, growth = find_pairs(histories)
+    pairs = {n: [measures[name] for name in pair] for n, pair in closed.items()}
     model = pairs.pop("1d")
-    shares = {
-        n: check_closed(body, model) for n, body in pairs.items() if all(body + model)
-    }
+    shares = {n: check_closed(body, model) for n, body in pairs.items()}
     print("distance from 1-D over the limit", shares)
-    figures = {}
-    if shares:
-        figures["closed"] = lambda theme: closed_figure(histories, shares, theme)
-    pair = [f"growth_65_{step}" for step in ("full", "half")]
-    if all(name in histories for name in pair):
-        print("half step", check_growth(*(measures[name] for name in pair)))
-        figures["growth"] = lambda theme: growth_figure(
-            *(histories[name] for name in pair), theme
-        )
-    for case in {"closed", "growth"} - set(figures):
-        print(f"left out the figure {case}: its histories are not in the folder")
+    figures = {"closed": lambda theme: closed_figure(histories, shares, theme)}
+    if growth:
+        full, half = (histories[name] for name in growth)
+        steps = [len(full), len(half)]
+        print("half step", check_growth(*(measures[name] for name in growth), steps))
+        figures["growth"] = lambda theme: growth_figure(full, half, theme)
     Path(assets_dir).mkdir(parents=True, exist_ok=True)
     matplotlib.rcParams["svg.fonttype"] = "none"
     matplotlib.rcParams["font.sans-serif"] = ["DejaVu Sans"]
@@ -283,6 +325,8 @@ def main(data_dir, assets_dir="docs/src/assets", preview_dir=None):
                 Path(preview_dir).mkdir(parents=True, exist_ok=True)
                 fig.savefig(Path(preview_dir) / f"{stem}.png", dpi=100)
             plt.close(fig)
+    if not growth:
+        raise ValueError("No figure of the growing sphere: its histories are missing")
 
 
 if __name__ == "__main__":
