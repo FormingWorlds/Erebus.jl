@@ -53,7 +53,7 @@ The organic matter breaks down at 1000 K, metal flows at 1350 K, the rock melts 
 exchanges iron with the metal, and metal flows again.
 
 # Arguments
-- `carbon`: Mass fraction of carbon in organic matter at the start [-].
+- `carbon`: Mass fraction of organic carbon in the dry rock at the start [-].
 
 # Returns
 - Largest metal volume fraction after the first flow, the exchange and the second flow [-].
@@ -73,7 +73,9 @@ function largest_metal_share(carbon::Float64)::NTuple{3,Float64}
         reaction=ReactionConfig(; active=false),
         materials=MaterialConfig(; tkm0=fill(1000.0, 3), XWsolidm_init=zeros(3)),
         thermodynamics=ThermalConfig(; hr_al=true, hr_fe=false, phim0=0.05),
-        coreformation=CoreFormationConfig(; percolation_active=true, Xfe_bulk=0.20),
+        coreformation=CoreFormationConfig(;
+            percolation_active=true, settling_active=true, Xfe_bulk=0.20
+        ),
         redox=RedoxConfig(; active=true, serpentinization_redox=false),
         refractory=RefractoryConfig(; active=true, kinetics_active=true, f_refr_C=carbon),
         melting=MeltingConfig(; active=true),

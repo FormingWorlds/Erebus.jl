@@ -85,7 +85,8 @@ During a simulation, four physical processes evolve the redox state of rock mark
   Methane takes neutral hydrogen of the organic matter, so it takes nothing from the iron.
   Carbon that finds no oxygen stays in the rock as graphite.
 
-At the start, the metal takes its share of the mass first, and the silicate that is left holds 15 wt% FeO, with all oxidized iron counted as FeO.
+At the start, the metal takes its share of the mass first.
+The silicate that is left holds 15 wt% FeO, with all oxidized iron counted as FeO.
 A marker with metal mass fraction $w$ then holds $(1 - w)\,0.15/M_\mathrm{FeO}$ of oxidized iron in mol per kg of dry rock, with $M_\mathrm{FeO} = 0.071844$ kg/mol.
 
 !!! details "16-species `RedoxComponents` struct and marker update rules"
@@ -94,12 +95,15 @@ A marker with metal mass fraction $w$ then holds $(1 - w)\,0.15/M_\mathrm{FeO}$ 
 
     On time-stepping markers (`src/particles.jl`), `serpentinization_redox = true` raises $\mathrm{Fe^{3+}/(Fe^{2+} + Fe^{3+})}$ toward $x_\mathrm{Fe,init} + 0.5 X_W^s$ (`redox.initial_x_ferric = 0.05`, wet silicate fraction $X_W^s$); `segregation_redox = true` keeps `nFe0_m` at the metal mass fraction of `Xfe_bulk` divided by $M_\mathrm{Fe} = 0.055845$ kg/mol, also after metal flows in; venting satisfies $RB_\mathrm{rock,init} = RB_\mathrm{rock,final} + RB_\mathrm{gas,vented}$; and `pyrolysis_redox = true` balances $\Delta RB_\mathrm{C} = 2\Delta n_\mathrm{CO} + 4\Delta n_{\mathrm{CO_2}} - 4\Delta n_{\mathrm{CH_4}} + \Delta n_\mathrm{H,org} = -\Delta RB_\mathrm{rock}$.
     Here $\Delta n_\mathrm{H,org} = 4\Delta n_{\mathrm{CH_4}}$ is the neutral hydrogen that the organic matter gives to methane, with 1 electron per atom.
+    The inventory of the marker does not count organic hydrogen, so its $RB$ falls by $\Delta n_\mathrm{H,org}$ when methane forms.
     The metal fraction `Xfe_bulk` follows the metallic iron, also above the packing limit $\phi_\mathrm{pack}$, and silicate concentrations change by $(1 - \phi_\mathrm{fe,old})/(1 - \phi_\mathrm{fe,new})$.
     A reaction that would turn all silicate of a marker into metal stops the run with a `DomainError`.
 
     **Known limit.** The reaction counts carbon and iron per kilogram of dry rock.
     When silicate volatile arrays are active, the new metal changes the stored carbon amounts to a value per kilogram of silicate, but not the iron amounts.
-    The carbon mass of the planetesimal is then conserved, but the sum of the oxygen in iron oxide, carbon monoxide and carbon dioxide grows by up to about 4 % in one reaction of 1 wt% carbon at the packing limit.
+    The carbon mass of the planetesimal is then conserved.
+    The sum of the oxygen in iron oxide, carbon monoxide and carbon dioxide grows with the metal that forms.
+    At the packing limit it grows by about 4 % when 1 wt% carbon reacts, and by more with more carbon.
 
 **Where this is checked.** `test/test_redox.jl` and `test/test_volatile_mixtures.jl`.
 

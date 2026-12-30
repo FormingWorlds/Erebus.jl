@@ -366,33 +366,38 @@ These 32 numbers are fixed-grid regression pins of `solve_core_formation_sphere`
 ## Metal in a core that is already full
 
 **Why this check exists.**
-This check fails if metal flows into a cell that is already full, or if metal that forms there is cut off.
+This check fails if metal flows into a cell that is already full, or if a flow cuts off metal that formed there.
 It also fails if a run stops because a reaction lifts the metal fraction above the packing limit $\phi_{pack} = 0.65$.
 
 **What it tests.**
-The first part puts rock with a metal fraction of $0.67$ above a cell with less, equal or more metal.
-The upper rock is molten to $60\%$, so its metal sinks as drops.
+The first part puts a cell with a metal fraction of $0.67$ above a cell that is below, at or above the packing limit.
+Both cells are molten to $60\%$, so the metal sinks as drops.
 We measure how much metal the lower cell gains in $10^5$ s.
+The tests repeat this with metal that percolates through solid rock at $1350$ K.
+They also check that the upper cell keeps all metal that does not flow out.
 The second part follows a sphere of $7$ km radius that starts with a metal fraction of $0.20$:
 
-1. Organic carbon ($1\%$ of the mass, or none) reacts with the iron oxide of the rock at $1000$ K.
+1. Organic carbon ($1\%$ of the mass of the dry rock, or none) reacts with the iron oxide of the rock at $1000$ K.
 2. Metal flows inward at $1350$ K and fills the centre up to $\phi_{pack}$.
-3. The rock melts at $1800$ K, and the melt exchanges iron with the metal.
-4. Metal flows again.
+3. The rock melts at $1800$ K, and the melt exchanges iron with the metal: $2\,\mathrm{Fe^{3+}} + \mathrm{Fe^0} \rightleftharpoons 3\,\mathrm{Fe^{2+}}$.
+4. The metal that is left outside the centre sinks as drops.
 
 **How we know the right answer.**
 A face between 2 cells passes the smaller of 2 fluxes: what the upper cell can give and what the lower cell can take.
-Drops that sink through a crowd of other drops carry the relative flux $\phi (1 - \phi / \phi_{pack})^{4.5}$ ([Richardson and Zaki, 1954](../reference/bibliography.md#Silicate-Melting-and-Magma-Rheology)).
-This flux has its largest value at $\phi = \phi_{pack} / 5.5 = 0.118$.
-A lower cell below this value takes the largest flux, a lower cell above it takes the flux of its own metal fraction, and a full cell takes nothing.
+Drops that sink through a crowd of other drops carry the relative flux $X_{fe} (1 - X_{fe} / \phi_{pack})^{4.5}$.
+This is a hindered settling law of the [Richardson and Zaki (1954)](../reference/bibliography.md#Silicate-Melting-and-Magma-Rheology) type, which the model scales with $\phi_{pack}$.
+The flux has its largest value at $X_{fe} = \phi_{pack} / 5.5 = 0.118$.
+A lower cell below this value takes the largest flux.
+A lower cell above it takes the flux of its own metal fraction, and a full cell takes nothing.
 For the sphere, the sum of the iron in metal and in oxide must stay the same in the exchange and in the flow.
 
 **Why it matters.**
 The melt exchange lifts the largest metal fraction from `0.65` to `0.65108` in the run with carbon.
 The carbon removes ferric iron from the rock, and the melt makes new ferric iron from ferrous iron, which also makes metal.
-The second flow keeps this metal in place, so the largest value stays at `0.65108`.
+The second flow moves metal in other cells, but the largest value stays at `0.65108`.
+This number is a recorded result of `Erebus.jl`, and the test pins it.
 Without carbon the largest value stays at `0.65`.
-A cut at $\phi_{pack}$ would remove this iron from the planetesimal.
+A cut at $\phi_{pack}$ would take this iron away from the place where it formed.
 
 ```@raw html
 <div class="validation-fig-light">
@@ -413,7 +418,7 @@ The horizontal axis is the metal fraction of the lower cell at the start.
 The solid line is the exact flux, and the dots are Erebus.
 A pass means that the dots lie on the line, and that they lie at 0 from the packing limit on.
 Panel (b) shows the largest metal fraction in the sphere after steps 2, 3 and 4.
-The blue dots are the run with carbon, and the green squares are the run without carbon.
+The blue dots are the run with carbon, and the open green squares are the run without carbon.
 A pass means that the blue dots stay above the packing limit after the second flow, and that the green squares stay on it.
 
 **Known limit.**
@@ -422,7 +427,7 @@ The iron sum over the flow is therefore exact only for rock with the same iron o
 
 !!! details "Test details"
     - Reference: relative Richardson-Zaki flux, and the sum of metallic and oxidised iron before each step.
-    - Tolerance: `1.0e-3` relative on the ratio of the inflow at $0$ and at $0.60$; `1.0e-14` absolute on the inflow at $0.65$ and at $0.68$; `1.0e-10` relative on metal and iron over the flow and on the iron of each marker over the exchange; `1.0e-12` relative on the iron of a marker over the carbon reaction.
+    - Tolerance: `1.0e-3` relative on the ratio of the inflow at $0$ and at $0.60$; `1.0e-14` absolute on the inflow at $0.65$ and at $0.68$, and on the metal balance of the 2 cells; `1.0e-5` absolute on `0.65108`; `1.0e-12` absolute on the largest value `0.65`; `1.0e-10` relative on metal and iron over the flow and on the iron of each marker over the exchange; `1.0e-12` relative on the iron of a marker over the carbon reaction.
     - Test id: testsets "Drops sink from rock at 0.67 into the cell below", "Metal formed above the packing limit" and "Carbon reduction conserves iron above the packing limit" in `test/test_redox_metal.jl`.
     - Command: `julia --project=. -e 'using Test; include("test/test_redox_metal.jl")'`.
     - Figure: `scripts/export_validation_core_packing_data.jl` measures the values, and `scripts/generate_validation_core_packing_figures.py` draws them.

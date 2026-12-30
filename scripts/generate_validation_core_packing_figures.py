@@ -101,14 +101,20 @@ def build_figure(gain: np.ndarray, share: np.ndarray, t: dict):
     ax_a.set_ylabel("Metal inflow / inflow into an empty cell")
     ax_a.set_title("(a) Metal that sinks into the cell below")
 
-    for row, marker, color, label in zip(
-        share, "so", (t["without"], t["erebus"]), ("Without carbon", "1 % carbon")
+    for row, marker, size, color, label in zip(
+        share,
+        "so",
+        (11.0, 7.0),
+        (t["without"], t["erebus"]),
+        ("Without carbon", "1 % carbon"),
     ):
         ax_b.plot(
             range(3),
             [row[s] for s in STAGES],
             marker + "-",
-            ms=7.0,
+            ms=size,
+            mfc=color if marker == "o" else "none",
+            mew=1.8,
             lw=1.8,
             color=color,
             label=label,

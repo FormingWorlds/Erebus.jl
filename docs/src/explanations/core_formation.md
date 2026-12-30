@@ -55,7 +55,7 @@ Capillary pinning leaves a small 2 % residual trapped metal fraction behind in u
 
 Once silicate melting passes the 40 % crystal disaggregation threshold, the solid matrix breaks apart into a low-viscosity magma suspension ([Roscoe, 1952](../reference/bibliography.md#Silicate-Melting-and-Magma-Rheology); [Solomatov, 2015](../reference/bibliography.md#Silicate-Melting-and-Magma-Rheology)).
 Liquid iron breaks up into centimeter- to decimeter-scale droplets set by a capillary balance between buoyancy and metal-silicate surface tension (clamped between 0.2 mm and 10 cm diameter; [Stevenson, 1990](../reference/bibliography.md#Core-Formation-and-Metal-Silicate-Segregation); [Rubie et al., 2003](../reference/bibliography.md#Core-Formation-and-Metal-Silicate-Segregation); [Deguen et al., 2011](../reference/bibliography.md#Core-Formation-and-Metal-Silicate-Segregation); [Deguen et al., 2014](../reference/bibliography.md#Core-Formation-and-Metal-Silicate-Segregation)).
-Those droplets settle quickly toward the center at hindered Stokes terminal speed, slowing smoothly as metal packing approaches the 65 % close-packed core ceiling ([Richardson and Zaki, 1954](../reference/bibliography.md#Silicate-Melting-and-Magma-Rheology)).
+Those droplets settle quickly toward the center at hindered Stokes terminal speed, slowing smoothly as the metal fraction approaches 65 %, where inflow stops ([Richardson and Zaki, 1954](../reference/bibliography.md#Silicate-Melting-and-Magma-Rheology)).
 A cubic Hermite transition blends porous percolation into droplet settling between 40 % and 50 % silicate melt fraction (distinct from the 35 % to 45 % transition band used for buoyant silicate melt percolation).
 
 !!! details "Percolation permeability, Roscoe suspension viscosity, and Weber droplet equations"
@@ -74,23 +74,26 @@ A cubic Hermite transition blends porous percolation into droplet settling betwe
 ### Conservative Godunov Subcycling in 3-D Spherical Geometry
 
 Because hindered droplet flux rises at low metal fractions and falls again as droplets crowd toward close packing, metal segregation waves steepen into shocks and reverse wave speed inside pooling cores.
-An explicit finite-volume Godunov subcycler advances metal segregation along radial gravity under a characteristic wave-speed time-step bound, lets no metal flow into a cell that holds 65 % metal by volume, and drives an equal-volume upward counterflow of displaced silicate.
+An explicit finite-volume Godunov subcycler advances metal segregation along radial gravity under a characteristic wave-speed time-step bound.
+It lets no metal flow into a cell that holds 65 % metal by volume.
+An equal volume of displaced silicate flows upward.
 Single segregation steps conserve 3-D spherical iron inventory to better than $10^{-12}$, and full multi-step differentiation runs conserve iron to within $2\times 10^{-6}$.
 
 ### Iron That Forms in a Full Core
 
 Chemical reactions can form new metal inside rock that is already full of metal.
 Organic carbon takes oxygen from iron oxide, and molten rock exchanges iron with the metal ([Redox, Partitioning & Mineralogy](redox_partitioning_mineralogy.md)).
-Both reactions form metal in place, so no flow brings it there.
+Both reactions can form metal in place, so no flow brings it there.
+The exchange with molten rock can also use up metal.
 
-The packing limit $\phi_\mathrm{pack} = 0.65$ (config key `phi_pack`) is the metal volume fraction at which metal drops touch each other.
+The packing limit $\phi_\mathrm{pack} = 0.65$ (config key `phi_pack`) is the metal volume fraction at which the model stops the inflow.
 It limits the flow of metal into a cell, but not the metal that forms there.
 A cell at or above the limit follows 3 rules:
 - No metal flows in.
-- Metal can flow out into a neighbour cell that is below the limit.
-- The extra metal is never cut off, because a cut would remove iron from the planetesimal.
+- Liquid metal can flow out into the next cell toward the centre, if that cell is below the limit.
+- The flow never cuts off the extra metal, because the iron formed there.
 
-The run stops with a `DomainError` when a metal fraction is not finite, is below 0 or is above 1.
+When metal flow is active, the run stops with a `DomainError` if a metal fraction is not finite, is below 0 or is above 1.
 It also stops at exactly 1 when $\phi_\mathrm{pack} < 1$, because rock without silicate is then an error.
 
 **Known limit.** Metal flow moves metal and silicate, but it does not move the iron oxide of the displaced silicate.
