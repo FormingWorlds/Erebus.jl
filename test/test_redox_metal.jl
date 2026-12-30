@@ -630,6 +630,7 @@ end
             @test bulk[3] ≈ bulk[2] atol=1.0e-14
         end
         if p < cfg.phi_pack
+            @test 0 < result.n_subcycles <= cfg.max_subcycles
             @test cfg.phi_pack < bulk[1] < initial[1]
             @test p < bulk[2] <= cfg.phi_pack
             @test initial[1] - bulk[1] ≈ (bulk[2] - p) + (bulk[3] - other) atol=1.0e-14
@@ -638,10 +639,11 @@ end
         end
     end
 
-    @testset "Isolated rock with volume fraction $p" for p in (
-        0.65, 0.80, prevfloat(1.0), 1.0, 1.01, -eps(), Inf, -Inf, NaN
-    )
-        cfg = CoreFormationConfig(; percolation_active=true)
+    @testset "Isolated rock with volume fraction $p and limit $limit" for limit in
+                                                                          (0.65, 1.0),
+        p in (0.65, 0.80, prevfloat(1.0), 1.0, 1.01, -eps(), Inf, -Inf, NaN)
+
+        cfg = CoreFormationConfig(; percolation_active=true, phi_pack=limit)
         co = GridCoordinates(GridConfig(; Nx=5, Ny=5))
         bulk = [p]
         args = (
@@ -656,7 +658,7 @@ end
             1.0e5,
             cfg,
         )
-        if 0 <= p < 1
+        if 0 <= p < 1 || (isone(p) && isone(limit))
             r = apply_metal_segregation!(args...; coords=co)
             @test iszero(r.raw_conservation_rel_error)
         else
@@ -724,7 +726,8 @@ end
                         @test cf.phi_pack < maximum(a.Xfe_bulk[rock]) < 1
                     end
                 end
-                metal = sum(weights .* a.Xfe_bulk[rock])
+                initial_p = copy(a.Xfe_bulk[rock])
+                metal = sum(weights .* initial_p)
                 fe2, fe3 = copy(g.nFe2_m[rock]), copy(g.nFe3_m[rock])
                 result = apply_metal_segregation!(
                     a.xm,
@@ -746,15 +749,28 @@ end
                 @test result.raw_conservation_rel_error < 1.0e-10
                 @test sum(weights .* a.Xfe_bulk[rock]) ≈ metal rtol=1.0e-10
                 @test isequal(g.nFe2_m[rock], fe2) && isequal(g.nFe3_m[rock], fe3)
+                # The flow conserves total iron for uniform oxidised iron per kg of rock.
+                oxidised = fe2 .+ fe3
+                @test all(isapprox.(oxidised, first(oxidised); atol=1e-12))
+                amounts = map((initial_p, a.Xfe_bulk[rock])) do p
+                    metal_mass = cf.rho_metal .* p
+                    mass = metal_mass .+ cfg.materials.rhosolidm[a.tm[rock]] .* (1 .- p)
+                    sum(weights .* (metal_mass ./ 0.055845 .+ mass .* oxidised))
+                end
+                @test amounts[2] ≈ amounts[1] rtol=1e-10
+                if pass == 1
+                    @test 0 < result.n_subcycles <= cf.max_subcycles
+                    @test maximum(a.Xfe_bulk[rock]) ≈ cf.phi_pack atol=1e-12
+                end
             end
         end
     end
 end
 
 @testset "Weighted correction with an overfull marker, residual $residual" for residual in (
-    -0.003, 0.003
+    -0.003, 0.003, -0.02
 )
-    # Impose a small imbalance in the second cell to exercise the correction itself.
+    # An imposed deficit after drainage must bypass the donor while it remains packed.
     cfg = CoreFormationConfig(; percolation_active=true)
     weights = [2.0, 1.0]
     bulk = [0.68, 0.30]
@@ -767,7 +783,7 @@ end
         [0.5, 0.5],
         [1, 1],
         2,
-        cells .+ [0.0 residual],
+        cells .+ (residual < -0.01 ? [residual 0.0] : [0.0 residual]),
         cells,
         zeros(1, 2),
         [0.0 0.35],
@@ -796,14 +812,18 @@ end
     @test raw ≈ abs(residual) / initial rtol=1.0e-12
     @test sum(weights .* bulk) ≈ initial rtol=1.0e-12
     # A small excess can draw from both markers. Only the second has space for a gain.
-    @test 0.68 - abs(residual) / 2 <= bulk[1] <= 0.68
-    if residual < 0
+    @test 0.68 - abs(residual) / 2 - 1e-14 <= bulk[1] <= 0.68
+    if residual < -0.01
+        @test bulk[1] ≈ 0.67 atol=1e-14
+        @test bulk[2] ≈ 0.32 atol=1e-14
+    elseif residual < 0
         @test bulk[1] ≈ 0.68 atol=1.0e-14
     end
 end
 
 @testset "Iron per unit dry mass at initial metal fraction $p" for p in (0.0, 0.10, 0.20)
     cfg = SimulationConfig(;
+        output=OutputConfig(; savematstep=1, mode=:both),
         grid=GridConfig(; Nx=17, Ny=17),
         coreformation=CoreFormationConfig(; percolation_active=true, Xfe_bulk=p),
         redox=RedoxConfig(;
@@ -816,12 +836,23 @@ end
         a = st.markers
         g = a.groups.redox
         rock = findall(<(3), a.tm)
+        saved, _, _ = Erebus.load_simulation_state(joinpath(dir, "output_00000.jld2"))
+        recovered = saved.markers.groups.redox
+        @test isequal(recovered.nFe0_m[rock], g.nFe0_m[rock])
+        @test isequal(recovered.nFe2_m[rock], g.nFe2_m[rock])
+        @test isequal(recovered.nFe3_m[rock], g.nFe3_m[rock])
+        @test isequal(recovered.deltaIW_m[rock], g.deltaIW_m[rock])
         @test !isempty(rock)
         @test all(isapprox.(a.Xfe_bulk[rock], p; atol=1.0e-15))
         # Count iron in one cubic metre of dry rock.
         metal = p * cfg.coreformation.rho_metal
         silicate = (1 - p) .* cfg.materials.rhosolidm[a.tm[rock]]
         mass = silicate .+ metal
+        if p > 0
+            silicate_fe = 0.15 .* silicate ./ 0.071844
+            buffer = 2 .* log10.(silicate_fe ./ (metal / 0.055845 .+ silicate_fe))
+            @test all(isapprox.(g.deltaIW_m[rock], buffer; atol=1e-12))
+        end
         oxidised = g.nFe2_m[rock] .+ g.nFe3_m[rock]
         @test all(isapprox.(mass .* g.nFe0_m[rock] .* 0.055845, metal; rtol=1.0e-12))
         @test all(isapprox.(mass .* oxidised .* 0.071844, 0.15 .* silicate; rtol=1.0e-12))
@@ -837,6 +868,8 @@ end
         (0.20, 1000.0, true),
         (0.64, 1000.0, true),
         (0.65, 1000.0, true),
+        (0.64, 1800.0, true),
+        (0.64, 1800.0, false),
         (0.65, 1800.0, true),
         (0.65, 1800.0, false),
     )
@@ -869,7 +902,7 @@ end
         q = only(with_bulk ? bulk : liquid)
         @test p < q < 1
         if p > 0.60
-            @test q > 0.65
+            @test 0.65 < q < 1.0
         end
         @test only(liquid) ≈ (T > 1500 ? q : 0.0) atol=1.0e-14
         for pass in 1:2
@@ -886,7 +919,9 @@ end
                     Fm=[0.0],
                 )
             end
-            metal = rm * q / (rm * q + rs * (1 - q)) / 0.055845
+            current = only(with_bulk ? bulk : liquid)
+            @test current ≈ q atol=1e-14
+            metal = rm * current / (rm * current + rs * (1 - current)) / 0.055845
             @test only(g.nFe0_m) ≈ metal rtol=1.0e-12
             @test metal + only(g.nFe2_m) + only(g.nFe3_m) ≈ total rtol=1.0e-12
         end
