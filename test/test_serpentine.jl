@@ -9,7 +9,7 @@ isdefined(@__MODULE__, :IceMeltingValidation) ||
 isdefined(@__MODULE__, :PoreHeatValidation) ||
     include(joinpath(@__DIR__, "..", "benchmarks", "validation_pore_heat.jl"))
 include(joinpath(@__DIR__, "..", "benchmarks", "validation_serpentine_bodies.jl"))
-using .SerpentineBodies: SerpentineBodies, body_1d, body_config, body_measures, sample_body
+using .SerpentineBodies: body_1d, body_config, body_measures, sample_body
 
 @testset "Serpentine equilibrium and reaction heat" begin
     @testset "The entropy cannot put the univariant transition outside 400 to 900 K" begin
@@ -411,7 +411,7 @@ end
         ),
     )
     misses, shares = Float64[], Float64[]
-    function sample(state)
+    function probe(state)
         core, acc = state.markers.core, state.accumulators
         R = acc.rplanet
         for m in findall(<(3), core.tm)
@@ -428,12 +428,10 @@ end
         sums = Erebus._rock_shell_sums(state, GridCoordinates(cfg), cfg, 1)
         return push!(shares, only(sums.bound) / only(sums.silicate))
     end
-    loop = SerpentineBodies._sampled_loop()
-    mktempdir(dir -> Base.invokelatest(loop, sample, cfg, joinpath(dir, "case")))
+    history = mktempdir(dir -> sample_body(cfg, joinpath(dir, "case"); probe))
     # 20% more pressure would raise these temperatures by 5 K
     @test length(misses) > 500
     @test maximum(abs, misses) < 0.5
-    history = mktempdir(dir -> sample_body(cfg, joinpath(dir, "case")))
     @test 0.1 < only(shares) < 0.3
     @test isapprox(only(history.share), only(shares); rtol=1e-6)
 end

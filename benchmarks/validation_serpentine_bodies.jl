@@ -13,6 +13,7 @@ using ..PoreHeatValidation: reacting_sphere_1d, reacting_sphere_config
 const MYR = 1.0e6                      # yr
 const START = 0.5                      # Myr after the first solids
 const STOP = 3.0                       # Myr after the first solids
+const SAMPLED_LOOP = Ref{Any}()        # result of _sampled_loop after the first run
 
 """
     body_config(; Nx, mineral, grow=false, coupling=false, step=1.0) -> SimulationConfig
@@ -155,9 +156,14 @@ function body_measures(t_myr, peak, share)
 end
 
 """
-    sample_body(cfg, output_path) -> NamedTuple
+    sample_body(cfg, output_path; probe=nothing) -> NamedTuple
 
 Run `cfg` with all parts of the time loop and keep the values of each step.
+
+# Arguments
+- `cfg`: Configuration of the run.
+- `output_path`: Folder for the output of the run.
+- `probe`: Function that is called with the simulation state at the end of each step.
 
 # Returns
 - `t_myr`: Time after the first solids at the end of each step [Myr].
@@ -169,9 +175,11 @@ Run `cfg` with all parts of the time loop and keep the values of each step.
 # Throws
 - `ErrorException`: If the end of a step is not found once in the source of the time loop.
 """
-function sample_body(cfg, output_path::AbstractString)
+function sample_body(cfg, output_path::AbstractString; probe=nothing)
     history = NTuple{5,Float64}[]
     begin_myr = cfg.time.start_time / MYR
+    # The type of `probe` stays hidden, so that the time loop compiles once for all probes
+    hidden = Ref{Any}(probe)
     function sample(state)
         core = state.markers.core
         rock = findall(<(3), core.tm)
@@ -180,12 +188,14 @@ function sample_body(cfg, output_path::AbstractString)
         t_myr = state.timesum / cfg.time.yearlength / MYR
         dt_yr = (t_myr - (isempty(history) ? begin_myr : first(last(history)))) * MYR
         peak = maximum(@view core.tkm[rock])
-        return push!(history, (t_myr, peak, share, state.accumulators.rplanet, dt_yr))
+        push!(history, (t_myr, peak, share, state.accumulators.rplanet, dt_yr))
+        hidden[] === nothing || hidden[](state)
+        return nothing
     end
-    loop = _sampled_loop()
+    isassigned(SAMPLED_LOOP) || (SAMPLED_LOOP[] = _sampled_loop())
     with_logger(NullLogger()) do
         return redirect_stderr(devnull) do
-            return Base.invokelatest(loop, sample, cfg, String(output_path))
+            return Base.invokelatest(SAMPLED_LOOP[], sample, cfg, String(output_path))
         end
     end
     columns = ntuple(k -> getindex.(history, k), 5)
