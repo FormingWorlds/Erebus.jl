@@ -3847,6 +3847,11 @@ test_name = "test_serpentine.jl"
 
 [[entry]]
 page = "validation/serpentine.md"
+number = "-4.3"
+test_name = "test_serpentine.jl"
+
+[[entry]]
+page = "validation/serpentine.md"
 number = "606.6"
 test_name = "test_serpentine.jl"
 

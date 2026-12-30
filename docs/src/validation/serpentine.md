@@ -363,10 +363,14 @@ Water cannot leave the body.
 We run Erebus with the default law and with the mineral data and compare the change between the two runs.
 
 **How we know the right answer.**
-A model with 240 spherical shells solves the heat flow in one dimension.
-It uses the same reaction and the same material data, so it cannot test those.
-As in Erebus, the heat capacity of its liquid water is 4181 J/(kg K) at 300 K and rises to 5233 J/(kg K) at 550 K, and it stays at this value above 550 K.
-It tests the pressure, the heat and the water of the two-dimensional calculation.
+We compare Erebus with two calculations of heat flow in 240 spherical shells.
+Only the calculation with fixed shell volumes sets the limits for the comparison.
+The second calculation lets each shell contract as the rock binds water.
+It tests how contraction affects the temperature as the body cools.
+
+Both calculations use the same reaction and material data as Erebus, so they cannot test those inputs.
+The heat capacity of liquid water rises from 4181 J/(kg K) at 300 K to 5233 J/(kg K) at 550 K.
+Above 550 K the model holds it at that value.
 
 **Why it matters.**
 The release time and the share of water that stays in the rock set how much water a small body can lose.
@@ -387,23 +391,24 @@ The release time and the share of water that stays in the rock set how much wate
 **How to read the plot.**
 Panel (a) shows the highest temperature of the rock in K against time in Myr.
 Panel (b) shows the wet fraction of the whole body against time.
-The lines show the model in one dimension and the marks show Erebus.
+The lines show the reference with fixed shell volumes and the marks show Erebus.
 Panel (c) shows the change from the default law to the mineral data in Erebus, minus the same change in one dimension.
 Each value is divided by its limit, so all marks must lie between the dashed lines.
 
 The table gives the change from the default law to the mineral data.
-The release time is the first step at which the wet fraction is more than 0.01 below its first maximum.
+The limit applies to the difference between Erebus and the reference in each row.
+The release time is the first step at which the wet fraction falls more than 0.01 below its maximum up to peak temperature.
 
-| Quantity | One dimension | Erebus, 65 nodes | Limit of the difference |
-|:--|--:|--:|--:|
-| Release time (Myr) | -0.204 | -0.197 | 0.05 |
-| Lowest wet fraction | -0.131 | -0.125 | 0.03 |
-| Wet fraction at 3 Myr | -0.010 | -0.005 | 0.03 |
-| Peak temperature (K) | -4.3 | -6.5 | 5 |
-| Highest temperature at 0.65 Myr (K) | -66.8 | -65.7 | 10 |
+| Quantity | Fixed shells (reference) | Contracting shells | Erebus, 65 nodes | Limit |
+|:--|--:|--:|--:|--:|
+| Release time (Myr) | -0.204 | -0.194 | -0.197 | 0.05 |
+| Lowest wet fraction | -0.131 | -0.132 | -0.125 | 0.03 |
+| Wet fraction at 3 Myr | -0.010 | -0.010 | -0.005 | 0.03 |
+| Peak temperature (K) | -4.3 | -5.7 | -6.5 | 5 |
+| Highest temperature at 0.65 Myr (K) | -66.8 | -67.0 | -65.7 | 10 |
 
 The lowest wet fraction is the main test.
-At 0.65 Myr the hottest rock has 582 K with the default law and still holds its water.
+At 0.65 Myr the hottest rock on the grid with 65 nodes reaches 582 K with the default law.
 With the mineral data it has 516 K, because the release of water takes up heat.
 The one-dimensional model gives 515 K, and the Erebus value must stay within 5 K of it.
 This temperature is the part of the check that sees a wrong rock pressure.
@@ -412,20 +417,28 @@ A rock pressure that is 20% too high would raise the breakdown temperature at th
 **Known limit.**
 The table compares changes, so an error that is the same with both laws does not show.
 The release time changes by less than its limit even without any rock pressure.
-The peak temperature cannot tell the two laws apart, because the change of 4 K in one dimension is smaller than its limit.
-This change also depends on the heat capacity of the water: with a constant 4190 J/(kg K) it is only 2 K.
+The peak alone cannot distinguish the laws.
+The reference gives a change of -4.3 K, smaller in magnitude than the limit of 5 K.
+In a separate calculation with 60 fixed shells, a constant liquid heat capacity of 4190 J/(kg K) gives about -2 K.
 The wet fraction at 3 Myr only shows that the rock binds the water again.
 Its change depends on the width of the shells.
 If the released water could leave, the mineral data would lower the peak temperature by 27 K and the wet fraction at 3 Myr by 0.14.
 These two numbers come from the one-dimensional model alone (parts `drained:default` and `drained:mineral`), because Erebus keeps the water in this check.
 
-While the body cools, the hottest rock in Erebus is warmer than in the one-dimensional model, by 3 K at 2.5 Myr and by 2 K at 3 Myr with both laws.
-A finer grid does not remove this difference, because it comes from the volume of the rock and from the position of the surface.
-Rock and water take up to 1.4% less volume when the rock binds the water.
-The body in Erebus then contracts by about 37 m, but its surface temperature stays fixed at a radius of 10 km (see [this boundary](../explanations/boundary_conditions_and_limits.md#Fixed-Planet-Radius-Cut-Cell-Thermal-Boundary)).
-The shells of the one-dimensional model keep their volume.
-If they contract as in Erebus (parts `contracted:default` and `contracted:mineral`), the difference is at most 0.3 K from 2.5 Myr to 3 Myr.
-The change of the peak temperature in one dimension is then -5.7 K, which is closer to the change in Erebus.
+With 65 nodes, the hottest rock in Erebus is about 3 K warmer than the reference at 2.5 Myr.
+At 3 Myr the difference is about 2 K for both laws.
+A parcel of this body loses 1.4% of its initial volume if its rock binds all its pore water.
+At 3 Myr the rock in the contracting model ends about 38 m inside the initial surface.
+The [fixed boundary](../explanations/boundary_conditions_and_limits.md#Fixed-Planet-Radius-Cut-Cell-Thermal-Boundary) stays at 10 km, where the temperature is 170 K.
+The gap conducts heat with the conductivity of the outermost shell.
+In a comparison with 120 shells, this gap raises the highest temperature at 3 Myr by about 1 K.
+The comparison puts the disk temperature at the edge of the rock in one run and at 10 km in the other.
+The pressure of each shell and its weight in the mean wet fraction still refer to the initial sphere.
+The model with contraction gives a closer peak change but a slightly larger error in the minimum wet fraction at 65 nodes.
+
+From 2.5 to 3 Myr, the hottest rock in Erebus with 65 nodes stays within 0.3 K of the calculation with contraction.
+This agreement does not hold throughout cooling.
+The temperature drops rapidly at different times in the two models, near 1.4 Myr with the default law and 2 Myr with mineral data.
 
 !!! details "Test details"
     - Reference. `reacting_sphere_1d` in `benchmarks/validation_pore_heat.jl` with 240 shells and the mineral table at the pressure of each shell.
@@ -438,14 +451,28 @@ The change of the peak temperature in one dimension is then -5.7 K, which is clo
     - Command. Each run in two dimensions takes hours.
 
     ```bash
-    for part in model:default model:mineral closed:65:default closed:65:mineral; do
+    for part in model:default model:mineral contracted:default contracted:mineral \
+        closed:65:default closed:65:mineral growth:65:full growth:65:half; do
         julia --project=. scripts/export_validation_serpentine_bodies.jl output_files/bodies $part
     done
     python3 scripts/generate_validation_serpentine_bodies_figures.py output_files/bodies
     ```
 
-    The parts `drained:default`, `drained:mineral`, `contracted:default` and `contracted:mineral` of the first script give the other numbers in one dimension.
-    They change neither the figure nor the table.
+    The figure script also needs both histories of the growing body.
+    The parts `contracted:default` and `contracted:mineral` give the second column of changes in the table.
+    The column `radius_m` in the output gives the prescribed boundary radius even when the rock contracts.
+    Use the parts `drained:default` and `drained:mineral` for the separate case in which water leaves.
+
+    The separate calculation with constant heat capacity uses 1000 yr output intervals.
+    Only the heat capacity above 275 K changes.
+    The calculation retains the ice properties and the conductivity of liquid water.
+
+    The comparison of boundary positions uses 120 contracting shells and 1000 yr output intervals.
+    Both runs use the same material properties.
+    One run conducts through half the outermost shell to the edge of the rock.
+    The other includes the gap to 10 km and approximates the area with the geometric mean of the two surface areas.
+    These runs test the late temperature of a closed body with little contraction.
+    They do not test large gaps or shells that lose water to the outside.
 
     The minerals do not press on the pores as they react (`reaction.fluid_overpressure_coupling = false`), because the one-dimensional model has no stress.
     The rock is strong and almost impermeable, and there are no vents.

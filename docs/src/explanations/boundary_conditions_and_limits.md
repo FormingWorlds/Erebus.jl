@@ -70,6 +70,7 @@ $$k_\mathrm{face} = k\,\frac{\Delta x}{\max(d, 10^{-3}\Delta x)}$$
 
 Here $k$ is rock thermal conductivity in $\text{W/(m}\cdot\text{K)}$ and $\Delta x$ is grid spacing in m ($y$-faces use $\Delta y$ identically).
 To prevent very thin cut faces ($d \ll \Delta x$) from over-cooling interior rock in a single step, the explicit spherical curvature term retains uncut rock conductivities.
+When rock contracts, `:fixed` holds the disk temperature at `rplanet`, outside the rock, as in the [closed 10 km sphere](../validation/serpentine.md#Water-that-a-closed-body-loses-and-binds-again).
 
 ### Operational Restrictions and Cut-Cell Convergence
 
