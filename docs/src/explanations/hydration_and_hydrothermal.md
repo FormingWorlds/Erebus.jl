@@ -255,12 +255,15 @@ Under this Arrhenius law, warming pore water from 293 K to 600 K increases its h
 
 ### Phase Equilibrium, Clapeyron Slope, and Pore-Water Ceiling
 
-Exothermic hydration of dry silicate minerals begins as soon as pore ice finishes melting and continues until either all anhydrous silicate converts to serpentine or free pore water drops to the residual porosity floor.
-When interior temperatures later climb above roughly 667 K, endothermic serpentine dehydration reverses the reaction along a pressure-dependent Clapeyron boundary, releasing bound structural water back into the pore network ([Grimm and McSween, 1989](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport); [Ulmer and Trommsdorff, 1995](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport); [Gerya, 2019](../reference/bibliography.md#Primary-References)):
+Liquid water reacts with dry silicate to form serpentine and release heat.
+When serpentine breaks down, the reaction absorbs heat and returns water to the pores.
+The default `univariant` law puts the transition near 667 K at low pore pressure.
+
+The enthalpy change $\Delta H_{WD}$ (J/mol) and entropy change $\Delta S_{WD}$ (J/(mol K)) set the temperature at zero pressure.
+The pore pressure $P_f$ (Pa) acts on the reaction volume $\Delta V_{WD}$ (m³/mol).
+The equilibrium temperature $T_\mathrm{dehyd}$ (K) follows from this balance.
 
 $$T_\mathrm{dehyd}(P_f) = \frac{\Delta H_{WD} + P_f\Delta V_{WD}}{\Delta S_{WD}}$$
-
-Here $T_\mathrm{dehyd}$ is the equilibrium dehydration temperature in K, $P_f$ is pore-fluid pressure in Pa, and $\Delta H_{WD}$, $\Delta S_{WD}$, and $\Delta V_{WD}$ are the molar enthalpy, entropy, and volume changes of dehydration.
 
 !!! details "Molar volume ceiling and univariant versus solid-solution equilibrium modes"
     Forward hydration ($\mathrm{D_{sil}} + \mathrm{H_2O} \to \mathrm{W_{sil}}$) requires $T > T_{\mathrm{melt}} + \Delta T_{\mathrm{ice}}$ when `ice_latent_heat = true` ($T_{\mathrm{melt}}$ otherwise) and caps wet silicate molar fraction $X_W^s \in [0, 1]$ at $X_{W,\max}^s = [(X_{\mathrm{H_2O}}^t/X_D^t)V_{\mathrm{H_2O}} - \xi_{\min} V_D^s]/[V_{\mathrm{H_2O}} + \xi_{\min}(V_W^s - V_D^s)]$ using the smallest porosity $\phi_{\min}$ (`poroelasticity.phimin`; $\xi_{\min} = \phi_{\min}/[1 - \phi_{\min}]$) and densities $\rho_D^s = 3300$, $\rho_W^s = 2600$, and $\rho_f^0 = 1000\;\text{kg/m}^3$.
@@ -270,6 +273,98 @@ Here $T_\mathrm{dehyd}$ is the equilibrium dehydration temperature in K, $P_f$ i
 
 **Where this is checked.** `test/test_reaction_pathways.jl` and [Ice, Hydration & Dehydration](../validation/ice_hydration.md).
 
+### Breakdown of lizardite at rock pressure
+
+In a small body, serpentine can release water well below 667 K.
+The `mineral_data` option uses lizardite, a form of serpentine that contains no aluminium in this calculation.
+At 1 MPa, half of the silicate is wet at equilibrium at 570.6 K if the pores supply enough water.
+
+The weight of the material above a marker sets the pressure in this model.
+The pore pressure from the flow calculation can fall below zero when hydration consumes water.
+It still enters the mechanics.
+
+For a marker at radius $r$ (m), the code adds the overburden to the surface pressure $P_s$ (Pa).
+The integral extends to the outer radius $R$ (m) of the rock.
+
+$$P(r) = P_s + \int_r^R \rho(u) g(u)\,\mathrm{d}u$$
+
+Here $u$ is radius (m), $\rho$ is total density (kg/m³) and $g$ is gravitational acceleration (m/s²).
+The spherical shells include the mass of silicate, metal, ice and water.
+Even with two-dimensional gravity for flow, the reaction uses spherical gravity.
+Each step attempt uses one pressure profile for all its iterations.
+
+The pressure test compares the weight above the centre and half radius with the analytical result for two spheres.
+Both have a radius of 50 km and a mantle density of 3000 kg/m³.
+One has uniform density.
+The other has a core of radius 25 km and density 7000 kg/m³.
+At the centre of the layered sphere, a 0.1% pressure increase raises the breakdown temperature by about 0.04 K.
+
+!!! details "Why a finer grid can give a larger pressure error"
+    The test puts the centre of each sphere at 4 positions relative to the markers.
+    It uses the centre of a square between markers, the midpoints of two adjacent edges and their common corner.
+    At each radius the largest absolute relative error across these positions must decrease from 65 to 129 nodes per side.
+    At 129 nodes the error at every position must stay below 0.01 (1%) for the uniform sphere and 0.02 (2%) for the layered sphere.
+
+    For the layered sphere, the central error grows at 3 positions because refinement changes which markers lie in each layer.
+    At the centre of the square the error changes sign, from $-0.0470$% to $+0.0472$%.
+    At both edge midpoints its magnitude grows from 0.019% to 0.032%.
+    Only the corner improves, from 0.123% to 0.070%, and it sets the largest error on both grids.
+
+    A separate calculation shifts the centre at random within one marker spacing in each direction.
+    The table gives the root mean square (RMS) and signed mean of the relative pressure error in percent for the layered sphere.
+    The error compares the pressure above the surface value with the weight of the overlying material.
+    A positive error means too much pressure.
+
+    | Nodes per side | Positions | RMS at centre | RMS at half radius | Mean at centre | Mean at half radius |
+    |---:|---:|---:|---:|---:|---:|
+    | 33 | 40 | 0.163167 | 0.060112 | +0.054095 | +0.003215 |
+    | 65 | 40 | 0.034457 | 0.025621 | +0.015240 | -0.005333 |
+    | 129 | 40 | 0.011607 | 0.008686 | +0.001329 | +0.000871 |
+    | 257 | 40 | 0.004950 | 0.001855 | +0.001155 | -0.000034 |
+    | 513 | 16 | 0.000845 | 0.001407 | +0.000006 | -0.000149 |
+
+    Both RMS errors fall as the grid gets finer.
+    The signed means approach zero, although the mean at half radius can change sign.
+    The first 4 grids use the same 40 shifts and the finest grid uses the first 16.
+    These shifts come from NumPy's `default_rng(1).random((40, 2))`.
+
+!!! details "How the mineral table sets the equilibrium"
+    The reaction releases 9 moles of water for every 5 moles of lizardite.
+
+    $$5\,\mathrm{lizardite} \rightleftharpoons 6\,\mathrm{forsterite} + \mathrm{talc} + 9\,\mathrm{H_2O}$$
+
+    At each pressure the tabulated temperature makes the Gibbs energy change of this reaction zero.
+    The solids use data set ds62 of [Holland and Powell (2011)](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport) and constant molar volumes.
+    The water fugacity, which sets the chemical potential of water, comes from IAPWS-95 ([IAPWS, 2018](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport)).
+    The 35 temperatures span 1 kPa to 100 MPa.
+    The code interpolates linearly in the logarithm of pressure and holds each end value beyond the table.
+    Pressure already enters the table, so the code adds no second pressure term.
+
+    Both reaction directions use the same equilibrium temperature $T_e$ (K) and width $w$ (`dT_dehydration`, 10 K by default).
+    At temperature $T$ (K), the wet fraction at equilibrium before the water supply limits it is
+
+    $$X_{W,\mathrm{eq}}^s = \frac{1}{1+\exp[4(T-T_e)/w]}.$$
+
+    The exponent is limited to the range from $-500$ to $500$.
+    The entropy parameter `delta_S` does not enter this law.
+
+**Limits of the mineral data.**
+Lizardite is metastable with respect to antigorite in these data at breakdown.
+We know of no reversed experiment on pure magnesium lizardite between 0.1 and 20 MPa.
+A reversed experiment approaches equilibrium from both sides of the reaction.
+At 200 MPa, lizardite with aluminium breaks down about 60 to 130 K above the magnesium calculation ([Caruso and Chernosky, 1979](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport)).
+This comparison uses the full calculation beyond the table.
+Treat the magnesium curve as a lower limit for these compositions.
+
+**Limits of the liquid approximation.**
+At 1 MPa the water from breakdown is steam at equilibrium.
+The calculated reaction enthalpy is about 79 kJ per mole of water there.
+The [liquid example](../reference/config_schema.md#%5Breaction%5D) removes 40 kJ/mol, about 39 kJ/mol too little, and produces no steam pressure.
+At 500 K and 5 MPa, liquid water has a density of about 834 kg/m³ ([IAPWS, 2018](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport)).
+With the same specific heat, the fixed density of 1000 kg/m³ gives about 20% too much heat capacity per unit volume.
+
+**Where this is checked.** `test/test_serpentine.jl` checks the curve, hydrostatic pressure, reaction heat and water release on heating and cooling.
+
 ### Kinetic Relaxation Modes and Coupled Enthalpy-Volume Rates
 
 During each outer thermochemical pass, marker hydration fractions relax toward equilibrium over a temperature-dependent kinetic timescale ([Bland and Travis, 2017](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport); [Travis et al., 2018](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport)).
@@ -278,7 +373,8 @@ Converting dense anhydrous olivine ($3300\;\text{kg/m}^3$) and pore water into l
 $$\mathrm{DHP} = -\Gamma_\mathrm{mass}\frac{\Delta H_{WD}}{M_{\mathrm{H_2O}}}$$
 
 Here $\Gamma_\mathrm{mass}$ is the net solid mass-loss rate into released pore water in $\text{kg/(m}^3\cdot\text{s)}$ (negative during exothermic hydration, positive during endothermic dehydration), $M_{\mathrm{H_2O}}$ is the molar mass of water, and $\mathrm{DHP}$ is the volumetric thermal source in $\text{W/m}^3$.
-Simultaneously, the released water feeds the Darcy fluid continuity equation so rapid serpentine breakdown generates pore-fluid overpressures.
+For the mineral law, $\Delta H_{WD}$ in this heat source is `delta_H_liquid` when the file gives it and `delta_H` otherwise.
+With `reaction.fluid_overpressure_coupling = true`, the released water also enters the fluid continuity equation and can raise the pore pressure.
 Each marker puts the released water into its own pores in the reaction step, and the flow then moves this pore water ([Pore Water of the Rock Markers](governing_equations.md#Pore-Water-of-the-Rock-Markers-and-the-Water-Budget)).
 
 !!! details "Kinetic mode indices, continuity source coupling, and reaction step bound"

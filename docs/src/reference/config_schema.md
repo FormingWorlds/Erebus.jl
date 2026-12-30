@@ -275,7 +275,20 @@ Parameters controlling protoplanetary disk ambient temperature evolution, gas di
 ```
 ## `[reaction]`
 
-Parameters controlling hydrothermal water-rock hydration and dehydration reactions.
+The default `univariant` law gives a breakdown temperature of 667 K at zero pore pressure.
+For this law the temperature at 1 MPa must lie between 400 and 900 K, inclusive.
+Check both `delta_H` and `delta_S` if this condition fails.
+
+Use the [mineral data for lizardite](../explanations/hydration_and_hydrothermal.md#Breakdown-of-lizardite-at-rock-pressure) to let the weight of the rock set the breakdown temperature.
+This example uses 40 kJ per mole of liquid water.
+The solver keeps the water liquid, so the 75 kJ per mole for steam does not enter the heat balance.
+
+```toml
+[reaction]
+equilibrium_mode = "mineral_data"
+delta_H = 75000.0
+delta_H_liquid = 40000.0
+```
 
 | Parameter | Type | Default | Units | Description | Bounds |
 |:---|:---|:---|:---|:---|:---|
@@ -287,11 +300,11 @@ Parameters controlling hydrothermal water-rock hydration and dehydration reactio
 | `dehydration_mode` | `Int` | `2` | - | Dehydration kinetics formulation mode | `1, 2, 3, 9` |
 | `dtreaction_hydration` | `Float64` | `1.0e10` | s | Timescale for serpentine hydration kinetics | $> 0$ |
 | `dtreaction_dehydration` | `Float64` | `1.0e8` | s | Timescale for serpentine dehydration kinetics | $> 0$ |
-| `delta_H` | `Float64` | `40000.0` | J/mol | Heat of the reaction per mol of water. It also sets the dehydration temperature, `delta_H / delta_S` at zero pressure (667 K by default), so change both together. Where `delta_H_liquid` is given, `delta_H` stands for the heat with steam | $> 0$ |
-| `delta_H_liquid` | `Float64` | `NaN` | J/mol | Heat of the same reaction per mol of water when the water is liquid; `NaN` means not given. `[boiling]` with a mode other than `off` needs it. A run stops at its start when it is given | `NaN`, or finite and $> 0$; below `delta_H` when `boiling.mode` is not `off` |
-| `delta_S` | `Float64` | `60.0` | J/(mol K) | Entropy of reaction | $> 0$ |
-| `equilibrium_mode` | `Symbol` | `:univariant` | - | Dehydration phase-boundary law (`:univariant` logistic step centred on $T_{\text{eq}}(P_f) = (\Delta H + P_f \Delta V)/\Delta S$; `:solid_solution` ideal binary solid mixing) | `:univariant`, `:solid_solution` |
-| `dT_dehydration` | `Float64` | `10.0` | K | Scale of the `:univariant` dehydration step ($X_W^s$ falls from $0.98$ to $0.02$ between $T_{\text{eq}} - \Delta T_{\text{dehyd}}$ and $T_{\text{eq}} + \Delta T_{\text{dehyd}}$) | $> 0$ |
+| `delta_H` | `Float64` | `40000.0` | J/mol | Heat per mole of water, for steam if the file specifies a separate liquid heat | $> 0$ |
+| `delta_H_liquid` | `Float64` | `NaN` | J/mol | Heat per mole of liquid water in `mineral_data`, with `delta_H` as the default | `NaN` or positive and finite, required and below `delta_H` if boiling is on |
+| `delta_S` | `Float64` | `60.0` | J/(mol K) | Reaction entropy, which has no effect on the mineral table | $> 0$ |
+| `equilibrium_mode` | `Symbol` | `:univariant` | - | Equilibrium from the reaction enthalpy and entropy, a mineral table at rock pressure, or ideal mixing in the solid | `:univariant`, `:mineral_data`, `:solid_solution` |
+| `dT_dehydration` | `Float64` | `10.0` | K | Temperature scale of the transition in `univariant` and `mineral_data`, in both reaction directions | $> 0$ |
 | `A_I` | `Float64` | `1.0e-11` | $\text{s}^{-1}$ | Kinetic rate pre-factor | $> 0$ |
 | `b_I` | `Float64` | `2.5e-4` | $1/\text{K}$ | Temperature sensitivity coefficient | $> 0$ |
 | `c_I` | `Float64` | `543.0` | K | Equilibrium temperature parameter | $> 0$ |
@@ -317,8 +330,10 @@ Parameters controlling hydrothermal water-rock hydration and dehydration reactio
 ## `[boiling]`
 
 This section names the pressure that sets the boiling temperature of pore water ([Boiling of Pore Water](../explanations/pore_water_boiling.md)).
-No run boils water: `load_config` checks the section, and a run stops at its start with an error when `mode` is not `off` or `reaction.delta_H_liquid` is given.
-The following file loads, but a run from it stops:
+`load_config` checks the section.
+A run requires `mode = "off"`.
+Only `reaction.equilibrium_mode = "mineral_data"` accepts a separate liquid heat at the start of a run.
+The example below passes the configuration check and stops before the first step.
 
 ```toml
 [reaction]

@@ -3699,3 +3699,48 @@ test_name = "test_pore_heat.jl"
 page = "validation/pore_heat.md"
 number = "30"
 test_name = "test_pore_heat.jl"
+
+[[entry]]
+page = "explanations/hydration_and_hydrothermal.md"
+number = "570.6"
+test_name = "test_serpentine.jl"
+
+[[entry]]
+page = "explanations/hydration_and_hydrothermal.md"
+number = "65"
+test_name = "test_serpentine.jl"
+
+[[entry]]
+page = "explanations/hydration_and_hydrothermal.md"
+number = "129"
+test_name = "test_serpentine.jl"
+
+[[entry]]
+page = "explanations/hydration_and_hydrothermal.md"
+number = "0.01"
+test_name = "test_serpentine.jl"
+
+[[entry]]
+page = "explanations/hydration_and_hydrothermal.md"
+number = "0.02"
+test_name = "test_serpentine.jl"
+
+[[entry]]
+page = "reference/config_schema.md"
+number = "400"
+test_name = "test_serpentine.jl"
+
+[[entry]]
+page = "reference/config_schema.md"
+number = "900"
+test_name = "test_serpentine.jl"
+
+[[entry]]
+page = "reference/config_schema.md"
+number = "40000.0"
+test_name = "test_serpentine.jl"
+
+[[entry]]
+page = "reference/config_schema.md"
+number = "75000.0"
+test_name = "test_serpentine.jl"

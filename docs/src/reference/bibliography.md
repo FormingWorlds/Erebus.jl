@@ -418,6 +418,11 @@ The mathematical foundations, constitutive formulations, and numerical technique
   [https://doi.org/10.1016/S0263-8762(97)80003-2](https://doi.org/10.1016/S0263-8762(97)80003-2)  
   *Kozeny-Carman porosity-permeability power-law relation governing Darcy pore-fluid percolation through granular rock matrices.*
 
+- **Caruso, L. J., & Chernosky, J. V., Jr. (1979)**. [The stability of lizardite](https://rruff.info/uploads/CM17_757.pdf). *The Canadian Mineralogist*, 17, 757-769.
+
+- **Holland, T. J. B., & Powell, R. (2011)**. An improved and extended internally consistent thermodynamic dataset for phases of petrological interest, involving a new equation of state for solids. *Journal of Metamorphic Geology*, 29, 333-383.
+  [https://doi.org/10.1111/j.1525-1314.2010.00923.x](https://doi.org/10.1111/j.1525-1314.2010.00923.x)
+
 - **Elder, J. W. (1967)**. Steady free convection in a porous medium heated from below. *Journal of Fluid Mechanics*, 27(1), 29-48.  
   [https://doi.org/10.1017/s0022112067000023](https://doi.org/10.1017/s0022112067000023)  
   *Numerical solutions and laboratory experiments on thermal convection cells in fluid-saturated porous media.*
