@@ -801,3 +801,30 @@ end
         @test bulk[1] ≈ 0.68 atol=1.0e-14
     end
 end
+
+@testset "Iron per unit dry mass at initial metal fraction $p" for p in (0.0, 0.10, 0.20)
+    cfg = SimulationConfig(;
+        grid=GridConfig(; Nx=17, Ny=17),
+        coreformation=CoreFormationConfig(; percolation_active=true, Xfe_bulk=p),
+        redox=RedoxConfig(;
+            active=true, serpentinization_redox=false, initial_x_ferric=0.08
+        ),
+    )
+    mktempdir() do dir
+        st, _, _, io, _ = Erebus.init_simulation(cfg; output_path=dir)
+        io === nothing || close(io)
+        a = st.markers
+        g = a.groups.redox
+        rock = findall(<(3), a.tm)
+        @test !isempty(rock)
+        @test all(isapprox.(a.Xfe_bulk[rock], p; atol=1.0e-15))
+        # Count iron in one cubic metre of dry rock.
+        metal = p * cfg.coreformation.rho_metal
+        silicate = (1 - p) .* cfg.materials.rhosolidm[a.tm[rock]]
+        mass = silicate .+ metal
+        oxidised = g.nFe2_m[rock] .+ g.nFe3_m[rock]
+        @test all(isapprox.(mass .* g.nFe0_m[rock] .* 0.055845, metal; rtol=1.0e-12))
+        @test all(isapprox.(mass .* oxidised .* 0.071844, 0.15 .* silicate; rtol=1.0e-12))
+        @test all(isapprox.(g.nFe3_m[rock] ./ oxidised, 0.08; rtol=1.0e-12))
+    end
+end
