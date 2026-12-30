@@ -395,16 +395,16 @@ The release time is the first step at which the wet fraction is more than 0.01 b
 
 | Quantity | One dimension | Erebus, 65 nodes | Limit of the difference |
 |:--|--:|--:|--:|
-| Release time (Myr) | -0.205 | -0.197 | 0.05 |
-| Lowest wet fraction | -0.132 | -0.125 | 0.03 |
+| Release time (Myr) | -0.204 | -0.197 | 0.05 |
+| Lowest wet fraction | -0.131 | -0.125 | 0.03 |
 | Wet fraction at 3 Myr | -0.010 | -0.005 | 0.03 |
 | Peak temperature (K) | -4.3 | -6.5 | 5 |
-| Highest temperature at 0.65 Myr (K) | -67.6 | -65.7 | 10 |
+| Highest temperature at 0.65 Myr (K) | -66.8 | -65.7 | 10 |
 
 The lowest wet fraction is the main test.
 At 0.65 Myr the hottest rock has 582 K with the default law and still holds its water.
 With the mineral data it has 516 K, because the release of water takes up heat.
-The one-dimensional model gives 514 K, and the Erebus value must stay within 5 K of it.
+The one-dimensional model gives 515 K, and the Erebus value must stay within 5 K of it.
 This temperature is the part of the check that sees a wrong rock pressure.
 A rock pressure that is 20% too high would raise the breakdown temperature at the centre by 5 K.
 
