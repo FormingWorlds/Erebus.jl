@@ -703,32 +703,7 @@ function init_marker_arrays(
 
     # Redox group
     if cfg.redox.active
-        initial_xfe =
-            haskey(Dict(group_pairs), :metal) ? Dict(group_pairs)[:metal].Xfe_bulk : nothing
-        rp = setup_marker_redox_properties(
-            marknum,
-            cfg.redox;
-            initial_xfe_bulk=initial_xfe,
-            tkm=tkm,
-            pfm=pfm0,
-            tm=tm,
-            rhosolidm=cfg.materials.rhosolidm,
-            rhosolid=cfg.materials.rhosolidm[1],
-            rho_metal=cfg.coreformation.rho_metal,
-        )
-        push!(
-            group_pairs,
-            :redox => RedoxGroup(
-                rp.nFe0_m,
-                rp.nFe2_m,
-                rp.nFe3_m,
-                rp.deltaIW_m,
-                rp.nC_graphite_m,
-                rp.nCO_m,
-                rp.nCO2_m,
-                rp.nCH4_m,
-            ),
-        )
+        push!(group_pairs, :redox => RedoxGroup(ntuple(_ -> zeros(marknum), 8)...))
     end
 
     # HCN-S-P-O group
@@ -802,6 +777,7 @@ function init_marker_arrays(
         push!(group_pairs, :hydration_history => history)
     end
 
-    groups = NamedTuple(group_pairs)
-    return MarkerArrays(core, groups)
+    markers = MarkerArrays(core, NamedTuple(group_pairs))
+    _init_fresh_redox_markers!(markers, cfg)
+    return markers
 end

@@ -386,6 +386,7 @@ function setup_simulation_markers_and_state(
         _init_hydrostatic_marker_pressure!(
             core, cfg, marknum, xcenter_val, ycenter_val, rplanet_val
         )
+        _init_fresh_redox_markers!(markers, cfg)
         init_dry_porosity_markers!(markers, cfg, xcenter_val, ycenter_val)
         fill_rock_amounts!(
             core,

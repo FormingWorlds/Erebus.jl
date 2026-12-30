@@ -305,6 +305,46 @@ function setup_marker_redox_properties(
 end
 
 """
+Set the iron amounts and the oxygen level of all markers at the start of a simulation.
+
+$(SIGNATURES)
+
+The metal takes its share of the mass first. The silicate that is left holds 15 wt% FeO, so
+call this after the material and the metal fraction of the markers are set. Carbon amounts
+become 0. Markers without a redox group stay unchanged.
+
+# Arguments
+- `markers`: Marker arrays, updated in place.
+- `cfg`: Simulation configuration.
+
+# Returns
+- `nothing`
+"""
+function _init_fresh_redox_markers!(markers::MarkerArrays, cfg::SimulationConfig)::Nothing
+    haskey(markers.groups, :redox) || return nothing
+    core, redox = markers.core, markers.groups.redox
+    fresh = setup_marker_redox_properties(
+        length(core.tm),
+        cfg.redox;
+        initial_xfe_bulk=if haskey(markers.groups, :metal)
+            markers.groups.metal.Xfe_bulk
+        else
+            nothing
+        end,
+        tkm=core.tkm,
+        pfm=core.pfm0,
+        tm=core.tm,
+        rhosolidm=cfg.materials.rhosolidm,
+        rhosolid=cfg.materials.rhosolidm[1],
+        rho_metal=cfg.coreformation.rho_metal,
+    )
+    for name in fieldnames(RedoxGroup)
+        copyto!(getfield(redox, name), fresh[name])
+    end
+    return nothing
+end
+
+"""
 Dynamically update marker redox inventories and local oxygen fugacity (Evans 2012).
 
 $(SIGNATURES)
@@ -1195,6 +1235,7 @@ function define_markers!(
     if cfg !== nothing && haskey(markers.groups, :hcnspo)
         _init_fresh_hcnspo_markers!(markers.groups.hcnspo, markers.tm, length(markers), cfg)
     end
+    cfg === nothing || _init_fresh_redox_markers!(markers, cfg)
     if haskey(markers.groups, :water_rock)
         fill!(markers.groups.water_rock.WR_flux_m, 0.0)
     end
