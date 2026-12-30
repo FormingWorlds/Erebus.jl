@@ -205,6 +205,30 @@ def reaction_figure(box, column, theme):
     return fig
 
 
+def write_svg(fig, path):
+    """Write a figure as a small SVG file.
+
+    Repeated labels and markers share their style in the file.
+
+    Parameters
+    ----------
+    fig : matplotlib.figure.Figure
+        Figure to write.
+    path : pathlib.Path
+        SVG file.
+    """
+    fig.savefig(path, metadata={"Date": None})
+    text = path.read_text()
+    rules = []
+    for style, count in Counter(re.findall(r' style="([^"]+)"', text)).items():
+        if count > 1:
+            key = f"s{len(rules)}"
+            text = text.replace(f' style="{style}"', f' class="{key}"')
+            rules.append(f".{key}{{{style}}}")
+    text = text.replace("</style>", "\n".join(rules) + "</style>")
+    path.write_text("\n".join(line.rstrip() for line in text.splitlines()) + "\n")
+
+
 def main(data_dir, assets_dir="docs/src/assets", preview_dir=None):
     """Write both figures in the light and dark themes.
 
@@ -245,18 +269,7 @@ def main(data_dir, assets_dir="docs/src/assets", preview_dir=None):
                     raise RuntimeError(f"Text crosses a line: {hits}")
             stem = f"validation_serpentine_{case}_{name}"
             svg = Path(assets_dir) / f"{stem}.svg"
-            fig.savefig(svg, metadata={"Date": None})
-            # Repeated labels and markers share their style in the SVG.
-            text = svg.read_text()
-            styles = Counter(re.findall(r' style="([^"]+)"', text))
-            rules = []
-            for style, count in styles.items():
-                if count > 1:
-                    key = f"s{len(rules)}"
-                    text = text.replace(f' style="{style}"', f' class="{key}"')
-                    rules.append(f".{key}{{{style}}}")
-            text = text.replace("</style>", "\n".join(rules) + "</style>")
-            svg.write_text("\n".join(s.rstrip() for s in text.splitlines()) + "\n")
+            write_svg(fig, svg)
             if preview_dir is not None:
                 Path(preview_dir).mkdir(parents=True, exist_ok=True)
                 fig.savefig(Path(preview_dir) / f"{stem}.png", dpi=100)

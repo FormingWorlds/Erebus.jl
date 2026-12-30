@@ -362,6 +362,11 @@ end
     end
     @test new.release < old.release - 0.15
     @test new.early < old.early - 60.0
+    # Released water that leaves cannot be bound again
+    dry = body_1d(; mineral=true, shells=60, every=1.0e3, drain=true)
+    @test 0.5 < dry.water < 0.9
+    @test isapprox(last(dry.share), minimum(dry.share[argmax(dry.share):end]); atol=1e-6)
+    @test last(dry.share) < last(mineral.share) - 0.1
 end
 
 @testset "Configuration and samples of the spheres that lose water" begin

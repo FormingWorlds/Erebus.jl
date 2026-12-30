@@ -316,7 +316,8 @@ const REACTION_METAL = 0.2             # volume of metal over the volume of the 
 const REACTION_HEAT = 40.0e3           # J per mol of bound water
 
 """
-    reacting_sphere_1d(filling; radius=50.0e3, ice=0.25, start_yr=2.5e6, years=6.5e6, shells=120)
+    reacting_sphere_1d(filling; radius=50.0e3, ice=0.25, porosity=reacting_porosity(ice),
+        start_yr=2.5e6, years=6.5e6, shells=120, every=2000.0, breakdown=nothing, drain=false)
         -> NamedTuple
 
 Temperature of a conducting sphere with pore ice, metal and rock that binds water, with a fixed
@@ -326,29 +327,43 @@ The model has 1 space dimension and takes explicit steps of the enthalpy, as [`s
 binds water where all ice is melted, at the rate of `reaction.hydration_mode = 3`. The heat of the
 reaction warms the rock at once, in substeps of at most 0.5 K. The shells keep their volume.
 
+With `breakdown` the rock also releases its water, at the same rate, into the pores of its shell. Each
+substep then solves the change of the wet share and of the temperature together.
+
 # Arguments
 - `filling`: Ice and water of the pores, or a `Tuple` of a constant heat capacity [J/(m^3 K)] and a
   constant conductivity [W/(m K)].
 - `radius`: Radius [m].
 - `ice`: Mass of ice over the mass of the body [-].
+- `porosity`: Porosity at the start, full of ice [-].
 - `start_yr`, `years`: Start after the first solids, and length of the run [yr].
 - `shells`: Number of shells of equal width.
+- `every`: Time between 2 values of the results [yr].
+- `breakdown`: Function that gives the temperature [K] at which half of the silicate holds water from
+  the pressure of the rock [Pa]. With `nothing`, rock only binds water, with 667 K at all pressures.
+- `drain`: Water that the rock releases leaves the body in place of the pores of its shell.
 
 # Returns
-- `t_yr`: Times after the first solids [yr], every 2000 yr.
+- `t_yr`: Times after the first solids [yr], a value `every` years.
 - `peak`: Highest temperature [K] of the shells at these times.
+- `share`: Share of the silicate that holds water at these times, mean over the volume [-].
 - `T_peak`, `t_peak`: Highest temperature [K] of the run and its time [yr].
 - `bound`: Share of the silicate that holds water at the end, mean over the volume [-].
+- `water`: Water of the pores and of the rock at the end over the water at the start [-].
 """
 function reacting_sphere_1d(
     filling;
     radius::Real=50.0e3,
     ice::Real=0.25,
+    porosity::Real=reacting_porosity(ice),
     start_yr::Real=2.5e6,
     years::Real=6.5e6,
     shells::Integer=120,
+    every::Real=2000.0,
+    breakdown=nothing,
+    drain::Bool=false,
 )
-    phi = reacting_porosity(ice)
+    phi = Float64(porosity)
     # Volumes of 1 mol of dry and of wet silicate [m^3], and silicate [mol] and metal per volume
     dry, wet, molar_water = 0.120 / 3300.0, 0.138015 / 2600.0, 0.018015
     silicate = (1.0 - phi) * (1.0 - REACTION_METAL) / dry
@@ -414,6 +429,44 @@ function reacting_sphere_1d(
         end
         return T, X, max(w, 0.0)
     end
+    # Moves X for `time` [s] towards its equilibrium with the breakdown temperature `T_half`
+    function settle(T, X, w, time, T_half)
+        while time > 0.0 && T >= T_wet
+            T0, X0 = T, X
+            pores = w / (w + solid(X0) + metal)
+            rate = 2.0e-11 * exp(-63.8e3 / 8.314 * (1.0 / T0 - 1.0 / 293.0))
+            full = 4.60517 / (max(pores, 1.0e-4) * rate)
+            logit = log(clamp(X0, 1.0e-4, 0.9999) / (1.0 - clamp(X0, 1.0e-4, 0.9999)))
+            goal(at) = clamp(4.0 * (T_half - at) / 10.0, -500.0, 500.0)
+            h = full > time ? min(time, 0.1 * full) : time
+            part = min(h / full, 1.0)
+            n = round(Int, (T0 - T_first) / step) + 1
+            warming = REACTION_HEAT * silicate / (solid_capacity(X0) + w * capacity[n])
+            # Excess of the rate law over the change dX, at the temperature after the change
+            function excess(dX)
+                aim = logit + (goal(T0 + dX * warming) - logit) * part
+                return 1.0 / (1.0 + exp(-aim)) - X0 - dX
+            end
+            most = max(min(0.9999 - X0, 1000.0 * w / (silicate * molar_water)), 0.0)
+            low, high = goal(T0) > logit ? (0.0, most) : (min(1.0e-4 - X0, 0.0), 0.0)
+            for _ in 1:40
+                middle = (low + high) / 2
+                excess(middle) > 0.0 ? (low = middle) : (high = middle)
+            end
+            dX = (low + high) / 2
+            abs(dX) > 1.0e-10 || break
+            largest = 0.5 / warming
+            if abs(dX) > largest
+                h *= largest / abs(dX)
+                dX = copysign(largest, dX)
+            end
+            T += dX * warming
+            X += dX
+            drain && dX < 0.0 || (w = max(w - dX * silicate * molar_water / 1000.0, 0.0))
+            time -= h
+        end
+        return T, X, w
+    end
 
     dr = radius / shells
     volume = [((i * dr)^3 - ((i - 1) * dr)^3) / 3.0 for i in 1:shells]
@@ -421,12 +474,16 @@ function reacting_sphere_1d(
     k_solid(X) = Erebus.ktotal(3.0, 40.0, metal / (solid(X) + metal))
     k_shell(T, X, w) =
         Erebus.ktotal(k_solid(X), read_table(k_pores, T), w / (w + solid(X) + metal))
+    # Pressure at the middle of each shell of a body with the density of the start
+    density = silicate * 0.120 + metal * 5450.0 + 1000.0 * phi
+    pressure(i) = 2.0 / 3.0 * pi * Erebus.G * density^2 * (radius^2 - ((i - 0.5) * dr)^2)
+    T_half = breakdown === nothing ? nothing : [breakdown(pressure(i)) for i in 1:shells]
     T, X, w = fill(170.0, shells), zeros(shells), fill(phi, shells)
     H, flux, k = heat.(T, X, w), zeros(shells + 1), zeros(shells)
-    t_yr, peak = Float64[], Float64[]
+    t_yr, peak, share = Float64[], Float64[], Float64[]
     t = Float64(start_yr)
     while t < start_yr + years - 1.0
-        t_out = t + 2000.0
+        t_out = t + every
         while t < t_out - 1.0e-6
             k .= k_shell.(T, X, w)
             C = minimum(solid_capacity.(X) .+ w .* minimum(capacity))
@@ -442,17 +499,23 @@ function reacting_sphere_1d(
                 H[i] += dt * (given + (flux[i] - flux[i + 1]) / volume[i])
                 T[i] = temperature(H[i], X[i], w[i], T[i])
                 T[i] >= T_wet || continue
-                T[i], X[i], w[i] = react(T[i], X[i], w[i], dt)
+                T[i], X[i], w[i] = if T_half === nothing
+                    react(T[i], X[i], w[i], dt)
+                else
+                    settle(T[i], X[i], w[i], dt, T_half[i])
+                end
                 H[i] = heat(T[i], X[i], w[i])
             end
             t += dt_yr
         end
         push!(t_yr, t)
         push!(peak, maximum(T))
+        push!(share, sum(X .* volume) / sum(volume))
     end
     T_peak, n = findmax(peak)
-    bound = sum(X .* volume) / sum(volume)
-    return (; t_yr, peak, T_peak, t_peak=t_yr[n], bound)
+    held = 1000.0 .* w .+ X .* silicate .* molar_water
+    water = sum(held .* volume) / (1000.0 * phi * sum(volume))
+    return (; t_yr, peak, share, T_peak, t_peak=t_yr[n], bound=last(share), water)
 end
 
 "Porosity of rock with 20 vol% of metal in its dry solid whose pores hold the mass share `ice`"
