@@ -243,7 +243,7 @@ def closed_figure(histories, shares, theme):
         xlim=(-1.25, 1.25),
         ylim=(-0.6, len(rows) + 0.4),
     )
-    finish(fig, ["lower right", "lower right", "upper left"], theme)
+    finish(fig, ["upper right", "lower right", "upper left"], theme)
     return fig
 
 
