@@ -79,11 +79,14 @@ Before Stage 1 of every step, the driver selects a trial time step $\Delta t$, p
 #### Stages 1 to 6: Step Preparation and Coupled Outer Solve
 
 1. **Ambient Disk and Accretion:** updates ambient disk temperature and pressure, converts outer sticky-air markers into newly accreted rock shells, and advances planetary radius ([Planetesimal Accretion Mechanics](accretion_mechanics.md)).
-2. **Radiogenic Heating and Organic Pyrolysis:** averages $^{26}\mathrm{Al}$ and $^{60}\mathrm{Fe}$ decay power over the trial step and decomposes refractory organic matter above 600 K.
+2. **Radiogenic heating and organic pyrolysis.** The code averages the decay power of $^{26}\mathrm{Al}$ and $^{60}\mathrm{Fe}$ over the trial step.
+   Organic decomposition requires both `refractory.active = true` and `refractory.kinetics_active = true`.
+   The code evaluates the rates above `refractory.T_pyro_min` (300 K by default).
 3. **Marker-to-Grid Projection, Melt, and Gravity:** projects marker properties onto staggered grid nodes, evaluates silicate melt fractions, solves radial self-gravity, and sets radiative surface conductances.
 4. **Serpentine Hydration and Dehydration (outer loop):** advances reversible water-rock reactions and updates nodal reaction water release and latent enthalpy.
 5. **Coupled Stokes-Darcy Flow (outer loop):** solves visco-elasto-plastic rock deformation and Darcy fluid percolation together (or reuses the cached flow state on verified quiescent cooling steps; [Nonlinear Iterations & Timesteps](nonlinear_iterations.md#Quiescent-Stokes-Darcy-Solve-Skipping)).
-6. **Thermal Energy and Phase Segregation (outer loop):** solves implicit heat conduction, fluid heat advection, and 273 K ice fusion, then subcycles liquid metal and silicate magma drift-flux segregation.
+6. **Thermal energy and phase segregation (outer loop).** The code computes the active metal and silicate transport terms before it assembles and solves the heat equation.
+   The heat equation includes conduction, heat advection by the fluid and, when enabled, the latent heat of ice fusion.
 
 #### Stages 7 to 10: Marker Updates, Venting, Advection, and Output
 
@@ -110,7 +113,9 @@ The outer loop exits only when four convergence checks hold together:
 3. Whenever serpentine reactions or 273 K pore-ice phase changes are active, at least two passes have run and the thermal-enthalpy residual lies below $10^{-3}\;\text{K}$.
 4. Maximum nodal temperature change stays within the step limit (20 K by default).
 
-If either nonlinear loop fails to converge, the step restores its saved pre-step snapshot, halves $\Delta t$, and restarts from Stage 1; if an internal Courant or thermal limiter shrinks $\Delta t$ during active accretion, the loop likewise rolls back and resynchronizes the accreted shell mass at the smaller step.
+If either nonlinear loop fails to converge, the solver restores the state at the start of the step.
+It retries with the smaller of half the target time step and the next step proposed by the solver.
+During accretion, if the step shrinks after mass enters the body, the solver also restores the state and recalculates the mass for the shorter step.
 
 !!! details "Tolerances, rollback exceptions, and log-odds reaction rescaling"
     Outer tolerances use `reaction.pferrmax`, `reaction.tkerrmax = 1e-3 K`, `time.DTmax = 20.0 K`, `solver.max_thermochemical_iterations = 50`, and `solver.max_dt_reductions = 5` (throwing `PlasticConvergenceError` or `ThermochemicalConvergenceError` when exhausted, and running up to 3 accretion resynchronization rollbacks when `dM_trial_step > 0`).
@@ -125,14 +130,15 @@ Key physical and operational capabilities in `Erebus.jl` (tested in the [Validat
 - Solves 2-D staggered-grid Stokes-Darcy flow with 3-D spherical slice weights for planetesimals in sticky air.
 - Solves viscous and plastic rock matrix flow coupled to Darcy fluid flow with Biot poroelastic compressibility and Drucker-Prager failure.
 - Solves heat conduction, fluid flow, radiogenic heat ($^{26}\mathrm{Al}$, $^{60}\mathrm{Fe}$), pore-ice, reaction, and silicate melt latent heats, shear dissipation, and soft-turbulence convective heat transport.
-- Tracks rock hydration and dehydration, surface vents, and dynamic hydrofracture permeability when pore fluid pressure exceeds tensile rock strength.
+- Tracks hydration, dehydration and surface vents.
+  With hydrofracture active, permeability increases when pore pressure exceeds total pressure by more than the tensile strength of the rock.
 - Models rock melting, melt ascent, and liquid metal settling to a central core via porous Darcy percolation and hindered Stokes settling.
 - Conserves elemental budgets (H, C, N, S, O) with ice mixtures, refractory organics, melt solubility, equilibrium gas speciation, primary-source metal-silicate partitioning, and Iron-Wüstite plus graphite redox buffers.
 - Couples a 1D Guillot radiative profile with gas chemistry, photo-evaporative loss, and Jeans kinetic escape.
 - Models body growth from pebble and embryo impacts, with domain doubling at constant cell size as radius grows.
 - Computes self-gravity from a 3-D spherical enclosed-mass profile or a 2-D cross-sectional Poisson solve.
 - Reads TOML files, writes restart files, streams run metrics, and executes Latin Hypercube or random parameter sweeps.
-- Supports exact bitwise checks for resumed runs on all markers, grid fields, atmosphere, and random seed states.
+- Tests bitwise restart continuity with the default UMFPACK solver and `solver.stokes_skip_active = false`.
 
 ---
 

@@ -79,7 +79,9 @@ The 1-D plateau drop over the inner 10 km is 3.33 K, the mush radius is 15640 m 
 Without soft turbulence, the same 1-D setup reaches 1844.6 K at 1.40 Myr (264.0 K hotter, with a 106.8 K drop over the inner 10 km) and continues heating to a global peak of 1984.4 K at 1.98 Myr (403.8 K above the buffered peak).
 
 !!! details "The 1-D model with soft-turbulence conductivity"
-    Above the solidus, the solver-clamped melt-weakened rock viscosity $\eta_{num}(F)$ weakens exponentially as $\eta_{solid} \exp(-\alpha_\eta F)$ with $\eta_{solid} = 10^{19}$ Pa s and $\alpha_\eta = 28$ below $\phi_{crit} = 0.40$ ([Costa et al., 2009](../reference/bibliography.md#Silicate-Melting-and-Magma-Rheology)), interpolates log-linearly toward $\eta_{melt} = 10$ Pa s above $\phi_{crit}$, and is clamped to $[\eta_{min}, \eta_{max}] = [10^{12}, 10^{23}]$ Pa s.
+    Below $\phi_{crit} = 0.40$, the viscosity fit is $\eta_{solid} \exp(-\alpha_\eta F)$ with $\eta_{solid} = 10^{19}$ Pa s and $\alpha_\eta = 28$.
+    Above the threshold, the logarithm of viscosity varies linearly with melt fraction toward the liquid value $\eta_{melt} = 10$ Pa s.
+    The solver then limits $\eta_{num}(F)$ to the range $10^{12}$ to $10^{23}$ Pa s.
     In the ramp window $F \in (F_{start}, F_{end}] = (0.30, 0.50]$, the reference fluid viscosity $\eta_{fluid}(F)$ blends log-linearly from $\eta_{num}(F)$ to $\eta_{fluid,sil} = 100$ Pa s with $\xi_F = \mathrm{clamp}((F - F_{start}) / (F_{end} - F_{start}), 0, 1)$, so $\eta_{num} / \eta_{fluid} \ge 1$ everywhere.
     With porous lattice conductivity $k_{cond} = k_{porous}(k_{solid}, \phi_d)$, the asymptotic turbulent conductivity is
     $$k_{turb} = \max\left( k_{cond}, \, \mathrm{clamp}\left( k_{cond} \left( \frac{\eta_{num}}{\eta_{fluid}} \right)^\beta, \, k_{floor}, \, k_{cutoff} \right) \right)$$

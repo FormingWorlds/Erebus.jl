@@ -2,6 +2,8 @@
 
 This tutorial walks through setting up and running a two-dimensional hydrothermal circulation simulation in `Erebus.jl` at $32 \times 32$ cell resolution ($Nx = 33, Ny = 33$).
 
+The benchmark insulates the walls of the box.
+Heat can still pass from the rock to the surrounding air.
 The simulation couples:
 1. Radiogenic decay heating of $^{26}\text{Al}$ in a porous planetesimal.
 2. Phase change from frozen pore ice to liquid water at $T_m = 273.0\text{ K}$.
@@ -41,7 +43,9 @@ For detailed governing equations, see [Governing Equations](../explanations/gove
 
 ## Simulation Configuration
 
-The configuration is defined in `configs/hydrothermal_benchmark.toml`:
+Load `configs/hydrothermal_benchmark.toml` to reproduce the case.
+The excerpt below omits some settings.
+In particular, the file disables the latent heat of ice (`thermodynamics.ice_latent_heat = false`) and reactions (`reaction.active = false`).
 
 ```toml
 [grid]
@@ -63,7 +67,7 @@ psurface = 1000.0   # Surface pressure [Pa]
 dt_initial = 3168.80878  # Timestep in Julian years (1e11 s)
 dt_longest = 3168.80878  # Maximum timestep [yr]
 start_time = 0.0          # Initial time [yr]
-n_steps    = 15           # Total steps to compute
+n_steps    = 15           # Last step number
 
 [thermodynamics]
 surface_temperature = "insulated"  # Closed box: no heat loss
@@ -102,7 +106,9 @@ cfg = load_config("configs/hydrothermal_benchmark.toml")
 run_simulation(cfg)
 ```
 
-During execution, `Erebus.jl` logs simulation progress at each timestep, reporting elapsed time, maximum interior temperature, and solver status.
+The log gives the model time, the marker count and the maximum grid temperature at each step.
+The maximum includes the surrounding air.
+Restrict the grid to rock cells to measure the interior maximum.
 
 To save and resume runs from intermediate checkpoints, see the [Outputs and Checkpoints Guide](../howto/outputs.md).
 
