@@ -403,7 +403,8 @@ end
     @test isapprox(
         packed.outer, 1.0e4 * cbrt(1.0 - packed.bound * silicate * lost); atol=0.01
     )
-    @test isapprox(packed.outer, 9965.0; atol=3.0)
+    # With 120 shells the radius is 9961.8 m
+    @test isapprox(packed.outer, 9961.8; atol=2.0)
     @test isapprox(last(packed.peak) - last(default.peak), 1.8; atol=0.4)
     # Released water that leaves cannot be bound again
     dry = body_1d(; mineral=true, shells=60, every=1.0e3, drain=true)
