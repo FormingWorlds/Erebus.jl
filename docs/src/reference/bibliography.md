@@ -420,6 +420,10 @@ The mathematical foundations, constitutive formulations, and numerical technique
 
 - **Caruso, L. J., & Chernosky, J. V., Jr. (1979)**. [The stability of lizardite](https://rruff.info/uploads/CM17_757.pdf). *The Canadian Mineralogist*, 17, 757-769.
 
+- **Chernosky, J. V., Jr. (1982)**. [The stability of clinochrysotile](https://rruff.info/doclib/cm/vol20/CM20_19.pdf). *The Canadian Mineralogist*, 20, 19-27.
+
+- **Chernosky, J. V., Jr., Day, H. W., & Caruso, L. J. (1985)**. [Equilibria in the system MgO-SiO₂-H₂O: experimental determination of the stability of Mg-anthophyllite](https://msaweb.org/AmMin/AM70/AM70_223.pdf). *American Mineralogist*, 70, 223-236.
+
 - **Holland, T. J. B., & Powell, R. (2011)**. An improved and extended internally consistent thermodynamic dataset for phases of petrological interest, involving a new equation of state for solids. *Journal of Metamorphic Geology*, 29, 333-383.
   [https://doi.org/10.1111/j.1525-1314.2010.00923.x](https://doi.org/10.1111/j.1525-1314.2010.00923.x)
 

@@ -7,7 +7,8 @@ Its breakdown temperature depends on the weight of the rock above it.
 We compare the breakdown temperature with a calculation from mineral data and the pressure with the weight of the rock inside a sphere.
 Two sealed samples test whether the heat released by the reaction accounts for the temperature rise.
 An error in either calculation can change when a body releases water.
-Each case gives the reference, the plot and the limits of the test.
+Separate laboratory comparisons check the mineral calculation.
+Three other configurations test whether the same inputs reproduce the same saved states.
 
 ## Breakdown temperature between table entries
 
@@ -75,6 +76,109 @@ A bias in the mineral data can affect both the reference and the table.
     julia --project=. scripts/export_validation_serpentine.jl output_files/serpentine
     python3 scripts/generate_validation_serpentine.py output_files/serpentine
     ```
+
+## Breakdown of talc with forsterite
+
+**Why this check exists.**
+A wrong conversion from megapascals to pascals can move the calculated breakdown temperature outside a measured range.
+
+**What it tests.**
+Talc reacts with forsterite to form enstatite and water.
+We calculate the equilibrium temperature at 5 pressures between 50 and 400 MPa.
+This check tests the mineral data and the calculation outside Erebus.
+
+**How we know the right answer.**
+At a given pressure, experiments can drive the reaction in opposite directions at different temperatures.
+Those temperatures give a lower and an upper bound on the equilibrium temperature.
+We call the interval between them a bracket.
+
+**Why it matters.**
+The [lizardite calculation](../explanations/hydration_and_hydrothermal.md#Breakdown-of-lizardite-at-rock-pressure) uses the same data for talc, forsterite and water.
+
+```@raw html
+<div class="validation-fig-light">
+```
+![Equilibrium temperatures compared with talc brackets and experiments on chrysotile.](../assets/validation_serpentine_experiments_light.svg)
+```@raw html
+</div>
+<div class="validation-fig-dark">
+```
+![Equilibrium temperatures compared with talc brackets and experiments on chrysotile.](../assets/validation_serpentine_experiments_dark.svg)
+```@raw html
+</div>
+```
+
+**How to read the plot.**
+Both panels show temperature in degrees Celsius (°C) against pressure in megapascals (MPa).
+In panel (a), the vertical bars show the experimental brackets.
+The curve must cross each bar or pass within 5 K of its nearest end.
+The largest gap is 2.43 K below the bracket at 100 MPa.
+
+**Known limit.**
+The experiments contributed to the mineral data ([Holland and Powell, 2011](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport), reaction 89).
+They cannot give an independent test of those data.
+These experiments do not measure lizardite breakdown.
+Both panels use the full calculation at each pressure.
+The table in Erebus holds the temperature constant above 100 MPa.
+
+!!! details "Test details"
+    - Reference. [Chernosky et al. (1985)](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport), Table 1, page 225.
+    - Tolerance. At most 5 K outside each bracket.
+    - Test id. `check_bracket` in `scripts/generate_validation_serpentine_experiments.py`.
+    - Command. Run `python3 scripts/generate_validation_serpentine_experiments.py output_files/experiments` with CoolProp, SciPy, NumPy and Matplotlib.
+
+    The calculation uses the heat capacities and constant solid volumes from data set ds62.
+    Each mole of enstatite in the data represents two units of MgSiO₃.
+    Two moles each of talc and forsterite yield 5 moles of this phase and 2 moles of water.
+    The script integrates the heat capacities from 298.15 K and calculates the water fugacity with CoolProp.
+    At equilibrium the change in Gibbs energy is zero.
+    The file `experiment_check.csv` gives the temperatures and errors for both panels.
+
+## Growth and breakdown of chrysotile
+
+**Why this check exists.**
+A calculation can predict growth where an experiment shows breakdown, even if it matches all the high-pressure runs.
+
+**What it tests.**
+Chrysotile has the same chemical composition as pure magnesium lizardite but a different crystal structure.
+We compare the calculated equilibrium for chrysotile with all 21 experiments in [Chernosky (1982)](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport).
+
+**How we know the right answer.**
+Chrysotile grows below its equilibrium temperature and breaks down above it.
+A growth experiment therefore sets a lower bound on the equilibrium temperature.
+A breakdown experiment sets an upper bound.
+Both experiments at 50 MPa show breakdown, so they give no lower bound.
+
+**Why it matters.**
+The largest discrepancy occurs at the lowest pressure in these experiments.
+Even that pressure exceeds the 0.1 to 20 MPa range of interest for small bodies.
+
+**How to read the plot.**
+See panel (b) of the [laboratory comparison](#Breakdown-of-talc-with-forsterite).
+Circles mark growth and triangles mark breakdown.
+The bars show the temperature uncertainties.
+Runs `289t` and `212t` coincide at 200 MPa and 431 °C.
+For growth, the curve must reach or exceed the lower end of the bar.
+For breakdown, it must stay at or below the upper end.
+The test allows an extra distance at low pressure.
+From 400 MPa upwards, every run satisfies this test without extra tolerance.
+At 50 and 200 MPa the curve exceeds the upper bounds by 17.64 K for `55m` and 11.43 K for `287t`, respectively.
+
+**Known limit.**
+The mineral data use these experiments ([Holland and Powell, 2011](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport), reaction 96).
+The tolerances reflect the observed discrepancies.
+This comparison cannot independently test the mineral data or the lizardite law in Erebus.
+
+!!! details "Test details"
+    - Reference. [Chernosky (1982)](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport), Table 1, page 20.
+    - Tolerance. Beyond the experimental uncertainty, allow 20 K at 50 MPa and 15 K at 100 and 200 MPa.
+      Allow no additional error from 400 to 690 MPa.
+    - Test id. `check_run` in `scripts/generate_validation_serpentine_experiments.py`.
+    - Command. Run `python3 scripts/generate_validation_serpentine_experiments.py output_files/experiments`.
+
+    The calculation substitutes chrysotile for lizardite in the reaction that produces forsterite, talc and water.
+    Runs `287t` and `215t` report a decrease in chrysotile.
+    We count both as breakdown even though the identification of talc is uncertain.
 
 ## Heat and water in a sealed sample
 
@@ -235,3 +339,58 @@ Only the corner improves, and it sets the maximum on both grids.
     python3 scripts/generate_validation_serpentine_pressure.py --shifts | julia --project=. scripts/export_validation_serpentine_pressure.jl output_files/pressure
     python3 scripts/generate_validation_serpentine_pressure.py output_files/pressure
     ```
+
+## Saved states with other reaction laws
+
+**Why this check exists.**
+A change of one bit in a saved marker temperature can escape a comparison of rounded values.
+
+**What it tests.**
+Three configurations use the solid solution or univariant law.
+We compare the initial state and each of 20 steps with a reference run of the same configuration.
+The comparison includes the state of the random number generator.
+The table counts each field once per saved state.
+
+**How we know the right answer.**
+None of these configurations selects the mineral table.
+For identical initial conditions and random draws, each numerical field must match the reference exactly.
+
+**Why it matters.**
+A change in the stream of random numbers can move markers to different positions later in a run.
+
+**How to read the plot.**
+The table counts differences across all 21 states of each case because a plot can hide a one-bit difference.
+
+| Configuration in `configs/` | Reaction law | Fields compared | Differences |
+|:--|:--|--:|--:|
+| `hydrothermal_reaction_on_32.toml` | `solid_solution` | 4074 | 0 |
+| `lunar_growth_tutorial.toml` | `univariant` | 4725 | 0 |
+| `core_formation_benchmark.toml` | `univariant` | 4221 | 0 |
+
+**Known limit.**
+Both runs of the core case reach the limit of 2000 subcycles and reduce the rate of segregation.
+Agreement checks reproducibility over 20 steps.
+It cannot establish the accuracy of the transport calculation.
+
+!!! details "Test details"
+    - Reference. Use the same input files, Julia version, packages and thread count in the reference and test checkouts.
+    - Tolerance. No differences in the saved state apart from the `timer` field.
+    - Test ids. The three configuration names in the table identify the cases.
+    - Command. Run the following in each checkout with a separate empty output directory.
+
+    ```bash
+    julia --project=. -e '
+        using Erebus
+        for name in ("hydrothermal_reaction_on_32", "lunar_growth_tutorial", "core_formation_benchmark")
+            cfg = load_config(joinpath("configs", name * ".toml"))
+            cfg = Erebus.override_config(cfg, Dict("output.savematstep" => 1, "time.n_steps" => 20))
+            Erebus.simulation_loop(cfg; output_path=joinpath(only(ARGS), name))
+        end
+    ' output_files/saved_states
+    ```
+
+    Compare the keys and values of each pair of JLD2 files.
+    Compare floating-point values bit for bit, including the sign of zero.
+    For arbitrary precision integers, compare the type and value.
+    Copy the random number generator from each state.
+    Compare the next 2048 unsigned 64-bit integers and then the next 2048 double precision draws.
