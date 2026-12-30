@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Compare mineral equilibria with the talc and chrysotile experiments.
 
+The script also calculates the stored temperatures of lizardite breakdown again.
+
 Use CoolProp for pure water, SciPy for integration and root finding, and
 Matplotlib for the figure. Pass the output directory for the table and
 previews, then optionally the directory for the SVG files.
@@ -63,7 +65,7 @@ RUNS = (
 
 # Holland and Powell (2011), ds62, hp62ver.dat. Columns are H (J/mol),
 # S (J/mol/K), V (10^-5 m³/mol) and a, b, c, d for Cp in J/mol/K.
-# Rows are forsterite, talc, enstatite (Mg2Si2O6), chrysotile and ideal water.
+# Rows are forsterite, talc, enstatite (Mg2Si2O6), chrysotile, ideal water and lizardite.
 PHASES = np.array(
     [
         [-2172590, 95.1, 4.366, 233.3, 0.001494, -603800, -1869.7],
@@ -71,10 +73,12 @@ PHASES = np.array(
         [-3090220, 132.5, 6.262, 356.2, -0.00299, -596900, -3185.3],
         [-4361000, 221.3, 10.746, 624.7, -0.02077, -1721800, -5619.4],
         [-241810, 188.8, 0, 40.1, 0.008656, 487500, -251.2],
+        [-4369190, 212, 10.645, 614.7, -0.02077, -1721800, -5619.4],
     ]
 )
-TALC = np.array([-2, -2, 5, 0, 2]) @ PHASES / 2
-CHRYSOTILE = np.array([6, 1, 0, -5, 9]) @ PHASES / 9
+TALC = np.array([-2, -2, 5, 0, 2, 0]) @ PHASES / 2
+CHRYSOTILE = np.array([6, 1, 0, -5, 9, 0]) @ PHASES / 9
+LIZARDITE = np.array([6, 1, 0, 0, 9, -5]) @ PHASES / 9
 
 
 def equilibrium(reaction, pressure):
@@ -115,6 +119,45 @@ def equilibrium(reaction, pressure):
         return h - t * s + thermal + solid_work + 8.314462 * t * math.log(fugacity)
 
     return brentq(gibbs, 350, 1100) - 273.15
+
+
+def check_lizardite(root=ROOT):
+    """Compare the stored temperatures of lizardite breakdown with new roots.
+
+    Parameters
+    ----------
+    root : pathlib.Path
+        Folder of the repository with the table of `src/` and the samples of `benchmarks/`.
+
+    Returns
+    -------
+    float
+        Largest difference in K over the 35 table entries and the 40 samples.
+
+    Raises
+    ------
+    ValueError
+        If the number of stored values differs or a difference exceeds 0.001 K.
+    """
+    source = (root / "src/physics/serpentinization.jl").read_text()
+    table = source.split("const SERPENTINE_TEMPERATURES = (")[1].split("\n)")[0]
+    source = (root / "benchmarks/validation_serpentine.jl").read_text()
+    samples = source.split("const SERPENTINE_ROOTS = (")[1].split("\n)")[0]
+    # Six intervals per decade from 1 kPa, with thirds of the intervals 26 and 27
+    steps = [*range(26), *(26 + n / 3 for n in range(7)), 29, 30]
+    stored = [
+        *zip((1e3 * 10 ** (n / 6) for n in steps), map(float, table.split(",")[:-1])),
+        *(
+            map(float, line.strip(" (),").split(","))
+            for line in samples.split("\n")[1:]
+        ),
+    ]
+    if table.count(",") != 35 or len(stored) != 75:
+        raise ValueError(f"Expected 35 entries and 40 samples, got {len(stored)}")
+    miss = max(abs(equilibrium(LIZARDITE, p / 1e6) + 273.15 - t) for p, t in stored)
+    if not miss <= 1e-3:
+        raise ValueError(f"A stored temperature of lizardite differs by {miss} K")
+    return miss
 
 
 def check_bracket(pressure, low, high, t):
@@ -265,10 +308,13 @@ def main(output, assets=ROOT / "docs/src/assets"):
     Raises
     ------
     ValueError
-        If an equilibrium fails the comparison.
+        If an equilibrium or a stored temperature fails the comparison.
     RuntimeError
         If text overlaps a line.
     """
+    print(
+        f"Lizardite: largest difference from the stored values {check_lizardite():.2g} K"
+    )
     rows = list(measurements())
     output, assets = Path(output), Path(assets)
     output.mkdir(parents=True, exist_ok=True)
