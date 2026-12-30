@@ -316,19 +316,30 @@ These checks compare totals at one age and need no plot.
 
 **Known limit.**
 The alloy reactions conserve aluminium for a fixed dry volume of rock per marker.
-This check excludes metal flow between markers.
+The power comparisons exclude metal flow between markers.
 The magnetite case prescribes the volumes of iron and its reaction product.
 It tests how growth of the solid affects heat.
 A coupled test requires a model for the reaction of metallic iron with water.
 
 Metal flow can leave too little silicate to hold the iron assigned to it.
 The test `Metal fills a hydrated marker before silicate melting` checks that a pure metal marker skips melt exchange.
-A separate calculation with prescribed temperatures starts with dry rock and `refractory.f_refr_C = 0.01`.
-Pyrolysis at 1000 K reduces all the ferric iron in the selected marker.
-With `coreformation.phi_pack = 1`, metal flow at 1350 K leaves one marker with a silicate mass fraction of only `1.3e-16`.
-At 1800 K the melt reaction would convert the last dry silicate volume to metal.
-The calculation stops because no silicate would remain to hold the aluminium.
-The same dry rock completes the reaction at the default packing limit of 0.65.
+A marker with even a trace of silicate can still exchange iron.
+
+A separate calculation with prescribed temperatures shows how this can stop the run.
+It uses dry rock with redox, pyrolysis kinetics, metal percolation and `melting.active = true`.
+It sets `refractory.f_refr_C = 0.01`.
+After pyrolysis at 1000 K no ferric iron remains in the rock.
+Metal flows at 1350 K for `5e9` s.
+At 1800 K melt exchange transfers iron from the silicate to the metal.
+
+- With `coreformation.phi_pack = 1`, the silicate mass fraction on a sampled marker reaches `1.3e-16`, near machine precision.
+  The melt reaction stops when it would leave no dry silicate to hold aluminium.
+- With the default limit of 0.65, the reaction completes but raises the metal volume fraction to about 0.6521 on some markers.
+  The next metal flow calculation stops with a `DomainError`.
+  With no refractory carbon, both steps complete at this limit.
+
+This separate calculation lies outside the test suite.
+It does not establish that a body reaches these conditions during free evolution.
 
 !!! details "Test details"
     - **Reference.** Conservation of aluminium at fixed age. The iron and magnetite volumes come from [Robie and Hemingway (1995)](../reference/bibliography.md#Thermodynamics,-Redox-Buffers,-and-Gas-Speciation).

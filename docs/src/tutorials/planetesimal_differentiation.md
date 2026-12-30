@@ -3,7 +3,7 @@
 This tutorial follows a cold planetesimal as radioactive decay heats its interior.
 Ice melts, water circulates and gas escapes through fractures.
 Metal melts first and drains through solid silicate. As the silicate melts, the remaining metal sinks through the magma.
-A [short calculation](#Follow-the-heat-of-a-parcel-when-iron-reacts) shows why an iron reaction leaves the total power from aluminium unchanged at a fixed age.
+A [short calculation](#Follow-the-heat-of-a-parcel-when-iron-reacts) compares aluminium power per dry solid volume in one parcel before and after an iron reaction.
 
 ---
 
@@ -270,7 +270,8 @@ To simulate the complete 0 to 3.5 Ma sequence from a primordial cold start:
 
 ### Follow the heat of a parcel when iron reacts
 
-From the repository root, compare one dry rock marker before and after pyrolysis at the same age.
+Pyrolysis breaks down organic matter as rock heats up.
+From the repository root, compare one dry rock marker before and after this reaction at the same age.
 The small body starts at 1000 K and only aluminium-26 supplies radiogenic heat.
 
 ```bash
@@ -306,11 +307,10 @@ end
 '
 ```
 
-Compare the first two values, the metal volume fraction before and after the reaction.
-The second value increases as organic matter breaks down and iron leaves the silicate.
-The third value, the [relative aluminium concentration](../explanations/redox_partitioning_mineralogy.md#Heat-from-aluminium-when-iron-reacts), rises above unity.
+The metal volume fraction rises from 0.20 to about 0.295 as iron leaves the silicate.
+The [relative aluminium concentration](../explanations/redox_partitioning_mineralogy.md#Heat-from-aluminium-when-iron-reacts) rises to about 1.135.
 
-Divide the heat per unit volume by the solid fraction `1 - a.phim[m]` to exclude pores.
+The script divides the heat per unit volume by the solid fraction `1 - a.phim[m]` to exclude pores.
 The last value compares [aluminium power](../validation/core_formation.md#Aluminium-stays-in-the-rock-when-iron-reacts) per cubic metre of dry solid after and before pyrolysis.
 It equals unity to within round-off because the reaction conserves both aluminium and dry solid volume.
 

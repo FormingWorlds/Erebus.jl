@@ -205,8 +205,8 @@ $$\overline{Q}_i(t_n, \Delta t) = Q_i(t_n)\,\frac{1 - \exp(-\Delta t/\tau_i)}{\D
 
 Here $Q_i(t_n)$ is the instantaneous specific decay power of isotope $i$ in W/kg at step start $t_n$ and $\tau_i$ is its radioactive mean lifetime in s.
 
-Iron exchange changes the aluminium concentration of the remaining silicate.
-With metal markers, the metal fraction of newly accreted rock sets its initial aluminium concentration.
+When markers store a metal fraction, iron exchange changes the aluminium concentration of the remaining silicate.
+The metal fraction of newly accreted rock then sets its initial aluminium concentration.
 
 Why must marker radiogenic power also include an anhydrous volume correction during serpentinization?
 Hydrating dry olivine into lower-density serpentine swells solid grain volume by up to $46\%$ without creating new $^{26}\mathrm{Al}$ or $^{60}\mathrm{Fe}$ atoms.
@@ -218,8 +218,9 @@ Scaling volumetric grain heating by the anhydrous silicate volume share keeps th
     The [relative aluminium concentration](redox_partitioning_mineralogy.md#Heat-from-aluminium-when-iron-reacts) $r_{\mathrm{Al}}$ accounts for the composition of accreted rock and the transfer of iron between silicate and metal.
     It equals unity in the initial body.
     In `radiogenic_heating!`, $Q_\mathrm{radiogenic} = (1 - \phi)f_{D,\mathrm{vol}}(X_W^s)[(1 - \phi_\mathrm{fe})\rho_s(r_{\mathrm{Al}}\overline{Q}_\mathrm{al,silicate} + \overline{Q}_\mathrm{fe,silicate}) + \phi_\mathrm{fe}\rho_\mathrm{metal}\overline{Q}_\mathrm{fe,metal}] + \phi H_{r,\mathrm{fluid}}$, where `anhydrous_silicate_volume_fraction` evaluates $f_{D,\mathrm{vol}}(X_W^s) = V_D^s/[(1 - X_W^s)V_D^s + X_W^s V_W^s]$ ($0.685$ at $X_W^s = 1$; set to $1$ when `reaction.active = false` or `porosity.model = :henke2012`).
-    With metal markers, the reference concentrations in the silicate use `coreformation.Xfe_bulk` and `materials.rhosolidm[1]`.
-    For accreted crust, the model converts `accretion.Xfe_bulk_accreted` to a mass fraction with `materials.rhosolidm[2]` and `coreformation.rho_metal`.
+    When markers store a metal fraction, the reference mass fraction uses `coreformation.Xfe_bulk`, `coreformation.rho_metal` and `materials.rhosolidm[1]`.
+    Otherwise the reference mass fraction is 0.182.
+    For accreted crust with a stored metal fraction, the model converts `accretion.Xfe_bulk_accreted` to a mass fraction with `materials.rhosolidm[2]` and `coreformation.rho_metal`.
     The iron-60 concentration in metal depends on the iron abundance of CI chondrites. Both iron-60 concentrations stay constant during iron exchange.
 
 **Where this is checked.** [Aluminium in rock](../validation/core_formation.md#Aluminium-stays-in-the-rock-when-iron-reacts), [Spherical Heat Conduction](../validation/thermal_conduction.md), `test/test_constants.jl`, `test/test_reaction_pathways.jl`, and [Ice, Hydration & Dehydration](../validation/ice_hydration.md).
