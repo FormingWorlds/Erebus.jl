@@ -1,10 +1,7 @@
 #!/usr/bin/env julia
-# Export the histories of the wet spheres that lose water, and their measures.
-#
-# Usage: julia --project=. scripts/export_validation_serpentine_bodies.jl <out_dir> [part ...]
-# Parts: model:<default|mineral>, drained:<default|mineral>, closed:<nodes>:<default|mineral>
-# and growth:<nodes>:<full|half>.
-# The model in 1 dimension takes minutes and a run in 2 dimensions hours, so run each by itself.
+# Export the histories of wet spheres that lose water from their rock.
+# Arguments: the folder for the CSV files, then any of the parts model:<law>, drained:<law>,
+# closed:<nodes>:<law> and growth:<nodes>:<full|half>, with the law default or mineral.
 # Every call also writes the measures of all histories in the folder.
 
 using Erebus
