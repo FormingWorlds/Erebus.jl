@@ -75,7 +75,7 @@ A bias in the mineral data can affect both the reference and the table.
 
     ```bash
     julia --project=. scripts/export_validation_serpentine.jl output_files/serpentine
-    python3 scripts/generate_validation_serpentine.py output_files/serpentine
+    python3 scripts/generate_validation_serpentine_figures.py output_files/serpentine
     ```
 
 ## Breakdown of talc with forsterite
@@ -125,8 +125,8 @@ The table in Erebus holds the temperature constant above 100 MPa.
 !!! details "Test details"
     - Reference. [Chernosky et al. (1985)](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport), Table 1, page 225.
     - Tolerance. At most 5 K outside each bracket.
-    - Test id. `check_bracket` in `scripts/generate_validation_serpentine_experiments.py`.
-    - Command. Run `python3 scripts/generate_validation_serpentine_experiments.py output_files/experiments` with CoolProp, SciPy, NumPy and Matplotlib.
+    - Test id. `check_bracket` in `scripts/generate_validation_serpentine_experiments_figures.py`.
+    - Command. Run `python3 scripts/generate_validation_serpentine_experiments_figures.py output_files/experiments` with CoolProp, SciPy, NumPy and Matplotlib.
 
     The calculation uses the heat capacities and constant solid volumes from data set ds62.
     Each mole of enstatite in the data represents two units of MgSiO₃.
@@ -174,8 +174,8 @@ This comparison cannot independently test the mineral data or the lizardite law 
     - Reference. [Chernosky (1982)](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport), Table 1, page 20.
     - Tolerance. Beyond the experimental uncertainty, allow 20 K at 50 MPa and 15 K at 100 and 200 MPa.
       Allow no additional error from 400 to 690 MPa.
-    - Test id. `check_run` in `scripts/generate_validation_serpentine_experiments.py`.
-    - Command. Run `python3 scripts/generate_validation_serpentine_experiments.py output_files/experiments`.
+    - Test id. `check_run` in `scripts/generate_validation_serpentine_experiments_figures.py`.
+    - Command. Run `python3 scripts/generate_validation_serpentine_experiments_figures.py output_files/experiments`.
 
     The calculation substitutes chrysotile for lizardite in the reaction that produces forsterite, talc and water.
     Runs `287t` and `215t` report a decrease in chrysotile.
@@ -337,8 +337,8 @@ Only the corner improves, and it sets the maximum on both grids.
     The finest grid uses the first 16 pairs.
 
     ```bash
-    python3 scripts/generate_validation_serpentine_pressure.py --shifts | julia --project=. scripts/export_validation_serpentine_pressure.jl output_files/pressure
-    python3 scripts/generate_validation_serpentine_pressure.py output_files/pressure
+    python3 scripts/generate_validation_serpentine_pressure_figures.py --shifts | julia --project=. scripts/export_validation_serpentine_pressure.jl output_files/pressure
+    python3 scripts/generate_validation_serpentine_pressure_figures.py output_files/pressure
     ```
 
 ## Water that a closed body loses and binds again
@@ -410,7 +410,7 @@ These two numbers come from the one-dimensional model alone (parts `drained:defa
 !!! details "Test details"
     - Reference. `reacting_sphere_1d` in `benchmarks/validation_pore_heat.jl` with 240 shells and the mineral table at the pressure of each shell.
     - Tolerance. The limits of the table, and 5 K for the temperature with the mineral data at 0.65 Myr.
-    - Test ids. `check_closed` in `scripts/generate_validation_serpentine_bodies.py` checks Erebus.
+    - Test ids. `check_closed` in `scripts/generate_validation_serpentine_bodies_figures.py` checks Erebus.
       `A closed sphere of 10 km in 1 dimension releases its water earlier with mineral data` in `test/test_serpentine.jl` checks the model in one dimension against a separate implicit solution.
     - Command. Each run in two dimensions takes hours.
 
@@ -418,7 +418,7 @@ These two numbers come from the one-dimensional model alone (parts `drained:defa
     for part in model:default model:mineral closed:65:default closed:65:mineral; do
         julia --project=. scripts/export_validation_serpentine_bodies.jl output_files/bodies $part
     done
-    python3 scripts/generate_validation_serpentine_bodies.py output_files/bodies
+    python3 scripts/generate_validation_serpentine_bodies_figures.py output_files/bodies
     ```
 
     The minerals do not press on the pores as they react (`reaction.fluid_overpressure_coupling = false`), because the one-dimensional model has no stress.

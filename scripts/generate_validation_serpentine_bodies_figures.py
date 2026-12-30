@@ -20,7 +20,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 from check_figure_collisions import check_ax_collisions  # noqa: E402
 from generate_validation_ice_melting_figures import THEMES  # noqa: E402
 from generate_validation_rock_with_metal_figures import finish  # noqa: E402
-from generate_validation_serpentine import write_svg  # noqa: E402
+from generate_validation_serpentine_figures import write_svg  # noqa: E402
 
 FIELDS = "t_Myr,peak_K,wet,radius_m,dt_yr"
 # Limit of the distance from the 1-D change between the laws

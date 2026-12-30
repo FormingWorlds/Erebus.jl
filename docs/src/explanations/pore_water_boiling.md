@@ -50,7 +50,7 @@ The functions treat other input as follows:
 - a temperature outside 273.16 to 647.096 K gives a `DomainError`;
 - a finite pressure of 22.064 MPa or more gives $T_b = \infty$: nothing boils.
 
-The section [`[boiling]`](../reference/config_schema.md#%5Bboiling%5D) of a configuration file names the boiling pressure of a body.
+The section [`[boiling]`](../reference/config_schema.md#boiling) of a configuration file names the boiling pressure of a body.
 `load_config` checks the pressure settings.
 The heat and flow solver requires `boiling.mode = "off"`.
 With [the mineral law](hydration_and_hydrothermal.md#Breakdown-of-lizardite-at-rock-pressure), the boiling diagnostic uses the same rock pressure as the reaction.

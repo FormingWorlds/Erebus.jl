@@ -359,7 +359,7 @@ Treat the magnesium curve as a lower limit for these compositions.
 **Limits of the liquid approximation.**
 At 1 MPa the water from breakdown is steam at equilibrium.
 The calculated reaction enthalpy is about 79 kJ per mole of water there.
-The [liquid example](../reference/config_schema.md#%5Breaction%5D) removes 40 kJ/mol, about 39 kJ/mol too little, and produces no steam pressure.
+The [liquid example](../reference/config_schema.md#reaction) removes 40 kJ/mol, about 39 kJ/mol too little, and produces no steam pressure.
 At 500 K and 5 MPa, liquid water has a density of about 834 kg/m³ ([IAPWS, 2018](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport)).
 With the same specific heat, the fixed density of 1000 kg/m³ gives about 20% too much heat capacity per unit volume.
 
