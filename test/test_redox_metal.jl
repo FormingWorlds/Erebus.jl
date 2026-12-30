@@ -878,7 +878,7 @@ end
         ),
     )
     mktempdir() do dir
-        st, _, _, io, _ = Erebus.init_simulation(cfg; output_path=dir)
+        st, co, _, io, _ = Erebus.init_simulation(cfg; output_path=dir)
         io === nothing || close(io)
         a = st.markers
         g = a.groups.redox
@@ -904,6 +904,21 @@ end
         @test all(isapprox.(mass .* g.nFe0_m[rock] .* 0.055845, metal; rtol=1.0e-12))
         @test all(isapprox.(mass .* oxidised .* 0.071844, 0.15 .* silicate; rtol=1.0e-12))
         @test all(isapprox.(g.nFe3_m[rock] ./ oxidised, 0.08; rtol=1.0e-12))
+        # Markers that are defined without a simulation start with the same iron
+        foreach(n -> fill!(n, 0.0), (g.nFe0_m, g.nFe2_m, g.nFe3_m))
+        Erebus.define_markers!(
+            a;
+            cfg=cfg,
+            coords=co,
+            rplanet_val=cfg.geometry.rplanet,
+            rcrust_val=cfg.geometry.rcrust,
+            Xfe_bulk_val=p,
+        )
+        rock = findall(<(3), a.tm)
+        silicate = (1 - p) .* cfg.materials.rhosolidm[a.tm[rock]]
+        iron = (g.nFe2_m[rock] .+ g.nFe3_m[rock]) .* (silicate .+ metal)
+        @test all(isapprox.(a.Xfe_bulk[rock], p; atol=1.0e-15))
+        @test all(isapprox.(iron .* 0.071844, 0.15 .* silicate; rtol=1.0e-12))
     end
 end
 
