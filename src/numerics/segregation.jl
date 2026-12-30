@@ -1280,28 +1280,19 @@ function _redistribute_metal_markers!(
                     m_target = m_fe[i_c, j_c]
                     m_init = M_fe_cell[i_c, j_c]
                     dm_cell = m_target - m_init
-                    if dm_cell > 0.0
-                        c_tot = cap_cell[i_c, j_c]
-                        if c_tot > 0.0
-                            frac_gain = min(dm_cell / c_tot, 1.0)
-                            dX = frac_gain * max(cfg_core.phi_pack - Xfe_bulk[m], 0.0)
-                            Xfe_bulk[m] = clamp(Xfe_bulk[m] + dX, 0.0, cfg_core.phi_pack)
-                        else
-                            Xfe_bulk[m] = clamp(Xfe_bulk[m], 0.0, cfg_core.phi_pack)
-                        end
+                    X_old = Xfe_bulk[m]
+                    # Metal that a reaction formed above phi_pack stays: no gain, no cut
+                    if dm_cell > 0.0 && cap_cell[i_c, j_c] > 0.0
+                        frac_gain = min(dm_cell / cap_cell[i_c, j_c], 1.0)
+                        dX = frac_gain * max(cfg_core.phi_pack - X_old, 0.0)
+                        Xfe_bulk[m] = min(X_old + dX, max(cfg_core.phi_pack, X_old))
                     elseif dm_cell < 0.0
                         m_molten_init = max(m_init - m_solid_cell[i_c, j_c], 0.0)
                         if m_molten_init > 0.0
                             frac_loss = clamp(-dm_cell / m_molten_init, 0.0, 1.0)
-                            xfem_eff = min(max(Xfem[m], 0.0), Xfe_bulk[m])
-                            Xfe_bulk[m] = clamp(
-                                Xfe_bulk[m] - frac_loss * xfem_eff, 0.0, cfg_core.phi_pack
-                            )
-                        else
-                            Xfe_bulk[m] = clamp(Xfe_bulk[m], 0.0, cfg_core.phi_pack)
+                            xfem_eff = min(max(Xfem[m], 0.0), X_old)
+                            Xfe_bulk[m] = max(X_old - frac_loss * xfem_eff, 0.0)
                         end
-                    else
-                        Xfe_bulk[m] = clamp(Xfe_bulk[m], 0.0, cfg_core.phi_pack)
                     end
 
                     if track_volatiles
@@ -1352,6 +1343,7 @@ function _redistribute_metal_markers!(
         dr_min=dr_min,
         spherical_metric=spherical_metric,
         w3d_m=w3d_m,
+        keep_excess=true,
         phi_dry=phi_dry,
     )
 
@@ -1771,6 +1763,14 @@ References:
 
 # Returns
 - NamedTuple `(; max_v_seg, max_v_char, n_subcycles, dt_sub, total_dissipation_energy, total_sensible_energy, raw_conservation_rel_error)`.
+
+# Throws
+- `DomainError` for rock with a metal fraction that is not finite, below 0 or above 1, or
+  exactly 1 while `phi_pack < 1`.
+
+# Notes
+- `phi_pack` limits what flows into a cell. A reaction can form metal above it. That metal
+  stays, takes no inflow, and can flow out to a cell with room.
 """
 function apply_metal_segregation!(
     xm::AbstractVector{Float64},
@@ -1851,11 +1851,12 @@ function apply_metal_segregation!(
             rmark = distance(xm[m], ym[m], xcenter, ycenter)
             if rmark <= rplanet
                 xfe = Xfe_bulk[m]
-                if !isfinite(xfe) || xfe < 0.0 || xfe > cfg_core.phi_pack + 1.0e-7
+                # Pure metal is a legal start only without a packing limit
+                if !(0.0 <= xfe < 1.0 || (isone(xfe) && isone(cfg_core.phi_pack)))
                     throw(
                         DomainError(
                             xfe,
-                            "Marker bulk metal fraction must be finite, non-negative, and <= phi_pack",
+                            "Marker bulk metal fraction must be in [0, 1), or 1 with phi_pack = 1",
                         ),
                     )
                 end
@@ -3607,7 +3608,10 @@ target_sum : Float64
 initial_sum : Float64
     Initial volume-weighted marker fraction sum [m].
 phi_pack : Float64
-    Maximum packing fraction ceiling.
+    Maximum packing fraction. A marker at or above it takes no gain.
+keep_excess : Bool
+    With `true`, a negative correction lowers a marker above `phi_pack` by its share only.
+    With `false` it also cuts the marker down to `phi_pack`.
 
 Returns
 -------
@@ -3630,6 +3634,7 @@ function _conserve_weighted_marker_fraction!(
     dr_min::Float64,
     spherical_metric::Bool,
     w3d_m::Union{AbstractVector{Float64},Nothing},
+    keep_excess::Bool=false,
     phi_dry::Union{Nothing,AbstractVector{<:Real}}=nothing,
 )
     phi_dry === nothing ||
@@ -3676,7 +3681,8 @@ function _conserve_weighted_marker_fraction!(
                             )
                             corr = rem_diff / rem_weight
                             old_val = X_m[m]
-                            new_val = clamp(old_val + corr, 0.0, phi_pack)
+                            upper = keep_excess ? max(phi_pack, old_val) : phi_pack
+                            new_val = clamp(old_val + corr, 0.0, upper)
                             X_m[m] = new_val
                             if F_extract_m !== nothing
                                 F_extract_m[m] = clamp(
