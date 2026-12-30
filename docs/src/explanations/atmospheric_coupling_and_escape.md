@@ -140,7 +140,7 @@ Set `atmosphere.active`, `escape.active` and `escape.xuv_driven` to `true` for X
 Without the coupled atmosphere, `escape.xuv_driven` has no effect.
 The coupled model requires gas in the atmosphere and a disk gas density of exactly zero for thermal or XUV escape.
 A disabled disk gives zero density from the start.
-An enabled disk with the default `disk.dispersal_active = false` prevents both forms of escape.
+In the coupled model, an enabled disk with the default `disk.dispersal_active = false` prevents both forms of escape.
 With dispersal active, escape must wait until the dispersal weight rounds to 1, well after the midpoint `disk.t_dispersal_myr`.
 The model uses the larger of the thermal and XUV escape fluxes.
 

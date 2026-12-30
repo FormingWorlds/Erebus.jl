@@ -1744,17 +1744,18 @@ end
             @test resumed.timestep == 2
             @test count("compaction_active", String(take!(log))) == 1
 
-            for enabled in (true, false)
-                inactive = override_config(
+            for (active, compaction) in ((false, true), (false, false), (true, false))
+                case_cfg = override_config(
                     cfg,
                     Dict(
-                        "magma_transport.active" => false,
+                        "magma_transport.active" => active,
                         "magma_transport.eruption_active" => false,
-                        "magma_transport.compaction_active" => enabled,
+                        "magma_transport.compaction_active" => compaction,
                     ),
                 )
-                simulation_loop(inactive; output_path=joinpath(dir, string(enabled)))
-                @test count("compaction_active", String(take!(log))) == Int(enabled)
+                output_path = joinpath(dir, "$(active)_$(compaction)")
+                simulation_loop(case_cfg; output_path=output_path)
+                @test count("compaction_active", String(take!(log))) == Int(compaction)
             end
 
             no_heat_sink = SimulationConfig(; magma_transport=cfg.magma_transport)

@@ -33,6 +33,7 @@ $$F_m\left(\mathbf{v}_m - \mathbf{v}_s\right) = -\frac{k_m}{\eta_m}\left(\nabla 
 
 Here $F_m$ is the silicate melt volume fraction, $\mathbf{v}_m - \mathbf{v}_s$ is the melt-to-solid filtration velocity, $k_m$ is melt permeability in $\text{m}^2$, $\eta_m$ is magma viscosity ($10\;\text{Pa}\cdot\text{s}$ by default), and $\zeta_m$ is the solid matrix bulk viscosity.
 The compaction length $\delta_c$, the distance over which the solid matrix supports pressure gradients by viscous compaction, is clamped between 100 m and 50 km by default.
+The mean compaction length is a diagnostic only and affects neither the melt flux nor the eruption test.
 A positive $P_\mathrm{comp}$ means that the rock pressure $P_s$ exceeds the melt pressure $P_m$.
 
 !!! details "Two-phase continuity equations, bulk viscosity, and compaction-length bounds"
@@ -99,20 +100,35 @@ Freezing sills buffer local temperatures near the melting interval and conduct h
 
 !!! details "Ponding, eruption, sensible heat, and energy-capped crystallization formulas"
     With `ponding_active = true`, melt cannot enter a cell below the silicate solidus unless eruption overrides the block.
+    Ponding and freezing use the zero-pressure solidus and liquidus, while marker melting includes a pressure correction that defaults to zero.
     The eruption test requires `compaction_active = true` and compares the donor pressure $P_\mathrm{comp}$ with `magma_transport.tensile_strength`.
     During segregation, water can enter pores only with active magma transport, `exsolution_active = true`, active volatiles and magma degassing off.
     Marker projection can also transfer water when melting is active and melt is present, even with magma transport off.
     That calculation also requires active volatiles and magma degassing off.
-    Available pore space limits the transfer.
+    The gas creates pore space while the solid volume stays constant.
+    Once porosity reaches its upper limit $\phi_{\max}$ (`poroelasticity.phimax`), the remaining water stays in the melt.
 
-    With `segregation_heating = true`, dissipation supplies $\Psi_\mathrm{seg} = (\rho_s - \rho_m)g F_m\|\mathbf{v}_\mathrm{seg}\|$.
-    Sensible heat transport adds $\Delta E_\mathrm{sens} = \Delta m_\mathrm{melt} c_{p,\mathrm{melt}}(T_\mathrm{donor} - T_\mathrm{rec})$ per transfer.
-    The defaults are `sensible_heat_transport = false` and `cp_melt = 1200 J/(kg K)`.
+    Only the mobile melt fraction $F_\mathrm{mob} = \max(F_m - \phi_\mathrm{residual}, 0)$ can leave the donor cell.
+    The code limits each transfer by the melt available in the donor and the capacity of the receiver.
+    With `segregation_heating = true`, the heat release per unit volume is $\Psi_\mathrm{seg} = \max(\rho_s - \rho_m, 0)\,g\,\lVert\mathbf{q}\rVert$ in W/m³.
+    Here $\rho_s$ and $\rho_m$ are the solid and melt densities (kg/m³), and $g$ is the gravitational acceleration (m/s²).
+    Each component of $\mathbf{q}$ (m/s) averages the magnitudes of the realised melt volume fluxes per unit area across opposite faces.
+
+    The energy transfer per unit thickness (J/m) from sensible heat transport is $\Delta E_\mathrm{sens} = \Delta m\, c_{p,\mathrm{melt}}(T_\mathrm{donor} - T_\mathrm{rec})$.
+    Here $\Delta m$ is the melt mass per unit thickness (kg/m) and the temperatures refer to the donor and receiver (K).
+    The defaults are `sensible_heat_transport = false` and a melt specific heat $c_{p,\mathrm{melt}} = 1200\;\mathrm{J/(kg\,K)}$ (`cp_melt`).
+
     With `latent_crystallization = true` (the default), melt below the liquidus can freeze and release heat into `Q_lat`.
-    The excess is $m_\mathrm{excess} = \max(0, m_\mathrm{melt} - m_\mathrm{eq})$.
-    With `sill_cooling_active = false`, only incoming melt can freeze in this step.
-    Otherwise the melt relaxes toward equilibrium over `crystallization_timescale` (default $10^6$ s).
-    The energy limit caps the amount that freezes at $m_{\mathrm{freeze},\max} = \rho_s c_{p,\mathrm{sil}}(T_\mathrm{liq} - T_\mathrm{cell})w_c/(\rho_m L_m)$.
+    The cell weight $w_c$ is the sum of the rock marker weights.
+    Each marker contributes its out-of-plane length (m) in spherical geometry or a unit weight in planar geometry.
+    The weighted melt amount after transport is $V_\mathrm{melt} = w_c F_m$.
+    Its equilibrium value $V_\mathrm{eq}$ is $w_c$ times the equilibrium melt fraction at the cell temperature.
+    The excess is $V_\mathrm{excess} = \max(0, V_\mathrm{melt} - V_\mathrm{eq})$.
+    With `sill_cooling_active = false`, only the net inflow can freeze in this substep.
+    With sill cooling active, the melt relaxes toward equilibrium over `crystallization_timescale` (default $10^6$ s).
+    The heat needed to raise the cell temperature $T_\mathrm{cell}$ to the liquidus $T_\mathrm{liq}$ limits the amount that can freeze.
+    The upper bound is $V_{\mathrm{freeze},\max} = \rho_s c_{p,\mathrm{sil}}(T_\mathrm{liq} - T_\mathrm{cell})w_c/(\rho_m L_m)$.
+    Here $c_{p,\mathrm{sil}} = 1000\;\mathrm{J/(kg\,K)}$ is the silicate specific heat and $L_m$ is the latent heat of fusion (J/kg).
     The analytical solution for an intrusive sheet ([Jaeger, 1957](../reference/bibliography.md#Silicate-Melting-and-Magma-Rheology)) tests heat diffusion at constant heat capacity in `test/test_sill_cooling.jl`.
     It does not test the cap on the amount of melt that can freeze.
 
