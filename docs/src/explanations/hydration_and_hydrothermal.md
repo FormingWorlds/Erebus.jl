@@ -363,7 +363,7 @@ The [liquid example](../reference/config_schema.md#%5Breaction%5D) removes 40 kJ
 At 500 K and 5 MPa, liquid water has a density of about 834 kg/m³ ([IAPWS, 2018](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport)).
 With the same specific heat, the fixed density of 1000 kg/m³ gives about 20% too much heat capacity per unit volume.
 
-**Where this is checked.** See the [breakdown and reaction tests](../validation/serpentine.md) and the [pressure inside a sphere](../validation/serpentine.md#Pressure-at-the-centre-and-half-radius).
+**Where this is checked.** See the [breakdown and reaction tests](../validation/serpentine.md), the [pressure inside a sphere](../validation/serpentine.md#Pressure-at-the-centre-and-half-radius) and the [water of a closed body](../validation/serpentine.md#Water-that-a-closed-body-loses-and-binds-again).
 `test/test_serpentine.jl` also checks the curve, reaction heat and water release on heating and cooling.
 
 ### Kinetic Relaxation Modes and Coupled Enthalpy-Volume Rates

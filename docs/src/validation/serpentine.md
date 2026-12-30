@@ -6,6 +6,7 @@ Serpentine holds water in its crystal structure.
 Its breakdown temperature depends on the weight of the rock above it.
 We compare the breakdown temperature with a calculation from mineral data and the pressure with the weight of the rock inside a sphere.
 Two sealed samples test whether the heat released by the reaction accounts for the temperature rise.
+A closed body of 10 km radius tests pressure, heat and water together over 2.5 million years.
 An error in either calculation can change when a body releases water.
 Separate laboratory comparisons check the mineral calculation.
 Three other configurations test whether the same inputs reproduce the same saved states.
@@ -339,6 +340,89 @@ Only the corner improves, and it sets the maximum on both grids.
     python3 scripts/generate_validation_serpentine_pressure.py --shifts | julia --project=. scripts/export_validation_serpentine_pressure.jl output_files/pressure
     python3 scripts/generate_validation_serpentine_pressure.py output_files/pressure
     ```
+
+## Water that a closed body loses and binds again
+
+**Why this check exists.**
+If the reaction reads a wrong rock pressure, the centre of a body releases its water at the wrong time.
+
+**What it tests.**
+A sphere of 10 km radius forms 0.5 million years (Myr) after the first solids of the solar system.
+Ice fills 20% of its volume.
+The decay of radioactive aluminium and iron heats the body, the ice melts and the rock binds the water.
+Later the centre passes the breakdown temperature and the rock releases water.
+The rock binds this water again as the body cools.
+Water cannot leave the body.
+We run Erebus with the default law and with the mineral data and compare the change between the two runs.
+
+**How we know the right answer.**
+A model with 240 spherical shells solves the heat flow in one dimension.
+It uses the same reaction and the same material data, so it cannot test those.
+It tests the pressure, the heat and the water of the two-dimensional calculation.
+
+**Why it matters.**
+The release time and the share of water that stays in the rock set how much water a small body can lose.
+
+```@raw html
+<div class="validation-fig-light">
+```
+![Highest temperature and wet fraction of a closed sphere against time for two laws, and the change between the laws relative to its limit.](../assets/validation_serpentine_closed_light.svg)
+```@raw html
+</div>
+<div class="validation-fig-dark">
+```
+![Highest temperature and wet fraction of a closed sphere against time for two laws, and the change between the laws relative to its limit.](../assets/validation_serpentine_closed_dark.svg)
+```@raw html
+</div>
+```
+
+**How to read the plot.**
+Panel (a) shows the highest temperature of the rock in K against time in Myr.
+Panel (b) shows the wet fraction of the whole body against time.
+The lines show the model in one dimension and the marks show Erebus.
+Panel (c) shows the change from the default law to the mineral data in Erebus, minus the same change in one dimension.
+Each value is divided by its limit, so all marks must lie between the dashed lines.
+
+The table gives the change from the default law to the mineral data.
+The release time is the first step at which the wet fraction is more than 0.01 below its first maximum.
+
+| Quantity | One dimension | Erebus, 65 nodes | Limit of the difference |
+|:--|--:|--:|--:|
+| Release time (Myr) | -0.205 | -0.197 | 0.05 |
+| Lowest wet fraction | -0.132 | -0.125 | 0.03 |
+| Wet fraction at 3 Myr | -0.010 | -0.005 | 0.03 |
+| Peak temperature (K) | -4.3 | -6.5 | 5 |
+| Highest temperature at 0.65 Myr (K) | -67.6 | -65.7 | 10 |
+
+The lowest wet fraction is the main test.
+At 0.65 Myr the hottest rock has 582 K with the default law and still holds its water.
+With the mineral data it has 516 K, because the release of water takes up heat.
+The one-dimensional model gives 514 K, and Erebus must agree with this value within 5 K.
+A rock pressure that is 20% too high would raise the breakdown temperature at the centre by 5 K.
+
+**Known limit.**
+The peak temperature cannot tell the two laws apart, because the change of 4 K in one dimension is smaller than its limit.
+The wet fraction at 3 Myr only shows that the rock binds the water again.
+Its change depends on the width of the shells.
+If the released water could leave, the mineral data would lower the peak temperature by 27 K and the wet fraction at 3 Myr by 0.14.
+These two numbers come from the one-dimensional model alone (parts `drained:default` and `drained:mineral`), because Erebus keeps the water in this check.
+
+!!! details "Test details"
+    - Reference. `reacting_sphere_1d` in `benchmarks/validation_pore_heat.jl` with 240 shells and the mineral table at the pressure of each shell.
+    - Tolerance. The limits of the table, and 5 K for the temperature with the mineral data at 0.65 Myr.
+    - Test ids. `check_closed` in `scripts/generate_validation_serpentine_bodies.py` checks Erebus.
+      `A closed sphere of 10 km in 1 dimension releases its water earlier with mineral data` in `test/test_serpentine.jl` checks the model in one dimension against a separate implicit solution.
+    - Command. Each run in two dimensions takes hours.
+
+    ```bash
+    for part in model:default model:mineral closed:65:default closed:65:mineral; do
+        julia --project=. scripts/export_validation_serpentine_bodies.jl output_files/bodies $part
+    done
+    python3 scripts/generate_validation_serpentine_bodies.py output_files/bodies
+    ```
+
+    The minerals do not press on the pores as they react (`reaction.fluid_overpressure_coupling = false`), because the one-dimensional model has no stress.
+    The rock is strong and almost impermeable, and there are no vents.
 
 ## Saved states with other reaction laws
 
