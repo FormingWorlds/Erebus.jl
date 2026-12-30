@@ -18,12 +18,14 @@ Two nested fixed-point loops synchronize state-dependent properties within every
 
 $$\mathrm{YERRNOD} = \sqrt{\frac{1}{N_{\mathrm{yield}}}\sum_{i \in \mathrm{yield}}\left(\sigma_{\mathrm{II},i} - \sigma_{\mathrm{yield},i}\right)^2} < \texttt{yerrmax}$$
 
-If the plastic loop exceeds its iteration cap, stalls, or enters a repeating limit cycle of flipping yield/fracture states, or if the outer thermochemical loop fails to converge, the step restores its pre-step snapshot, halves the time step $\Delta t$, and retries cleanly from the beginning of the step.
+If either nonlinear loop fails to converge, the solver restores the state at the start of the step.
+It retries with the smaller of half the target time step and the next step proposed by the solver.
+The plastic loop can fail if it stalls, reaches the iteration limit or cycles between yield or fracture states.
 
 !!! details "Iteration caps, limit-cycle detection, and rollback exceptions"
     `solve_thermomechanical_iterations!` caps outer passes at `solver.max_thermochemical_iterations = 50` (checking `reaction.pferrmax`, `reaction.tkerrmax = 1e-3 K`, and `time.DTmax`), while `solve_stokes_darcy!` caps inner passes at `solver.max_plastic_iterations = 10000` (`solver.yerrmax = 100.0 Pa`).
     Periodic limit-cycle detection checks periods $p \in \{1,\dots,10\}$ over $\max(\texttt{solver.plastic\_cycle\_window}, 3p)$ passes (default window `10`, storing `41` states) to $10^{-9}$ normalized tolerance.
-    Failed steps call `restore_step_state!`, halve $\Delta t$, and retry up to `solver.max_dt_reductions = 5` before throwing `PlasticConvergenceError` or `ThermochemicalConvergenceError`.
+    The default `solver.max_dt_reductions = 5` allows 5 reductions before the solver raises `PlasticConvergenceError` or `ThermochemicalConvergenceError`.
 
 **Where this is checked.** `test/test_numerics.jl` and `test/test_simulation_modular_steps.jl`.
 
@@ -62,7 +64,12 @@ Exiting requires both yield convergence ($\mathrm{YERRNOD} < \texttt{yerrmax}$) 
     On a cold start (`titer = 1`), pass 1 applies one damped resistance step from pre-solve pressures; on `titer > 1` within the same step, carried $(r_x, r_y)$ are re-clamped to $[r_{\min}, \max(R_0, r_{\min})]$ without a pass-0 jump, where $r_{\min} = \max(R_0\,k_{\phi} / \max(k_{\phi}, \texttt{k\_frac\_max}), r_{\mathrm{floor}})$ and $r_{\mathrm{floor}} = \texttt{rx\_floor\_prefactor}/\texttt{k\_frac\_max}$ (unpacking in log-state applies $r_{\mathrm{floor}}$ before the face-specific permeability ceiling projection).
     At exit, the $\Delta\ln r < 0.05$ check bounds the residual relative mismatch between assembled Darcy face resistances and post-solve constitutive values to at most about 5 % ($e^{0.05} - 1 \approx 5.1\;\%$) on active internal faces.
     A non-finite coupled state stops the loop immediately as not converged; a mid-pass $\Delta t$ cut resets relaxation history, trust radii, and the stall counter before continuing at the smaller $\Delta t$.
-    Failing to lower the convergence merit ($\mathrm{YERRNOD}$ in the Anderson path, or $\max(\mathrm{YERRNOD}/\texttt{yerrmax}, \Delta\ln r / \texttt{hf\_tol})$ with default $\texttt{hf\_tol} = 0.05$ in the coupled hydrofracture path; plain Picard with `solver.anderson_depth = 0` skips Anderson stagnation tracking) by strictly more than a relative $10^{-12}$ below the last qualifying best value over `solver.plastic_stall_passes = 1000` consecutive passes ends the loop and triggers snapshot rollback and $\Delta t$ halving.
+    The Anderson method uses $\mathrm{YERRNOD}$ as the measure of convergence.
+    Plain Picard iteration (`solver.anderson_depth = 0`) skips the Anderson stall check.
+    The coupled hydrofracture method uses $\max(\mathrm{YERRNOD}/\texttt{yerrmax}, \Delta\ln r / \texttt{hf\_tol})$, with $\texttt{hf\_tol} = 0.05$ by default.
+    A decrease counts as progress if it exceeds $10^{-12}$ of the best value at the last such decrease.
+    The loop stops after `solver.plastic_stall_passes` consecutive passes without progress (1000 by default).
+    The solver restores the snapshot and retries with the smaller of half the target step and the proposed next step.
     When `venting.active = true`, surface venting evaluates from the previous-pass pressures inside the linear solve (outside the inner convergence residual) and refreshes from the converged pressures immediately on exit (`_refresh_venting_rate!`).
 
 **Where this is checked.** `test/test_numerics.jl`, `test/test_hydrofracture_stability.jl`, and `test/test_simulation_modular_steps.jl`.

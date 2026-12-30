@@ -59,18 +59,24 @@ In the Marker-in-Cell method, a low-density, low-viscosity "sticky-air" buffer s
 Doubling the box width quadruples its 2-D area, leaving a new empty outer frame three times the area of the old box.
 Each new outer cell is immediately seeded with fresh sticky-air markers (16 markers per cell by default) at the ambient air temperature and zero rock, metal, or volatile content.
 
-### Gravity Modes and Exact Mass-Energy Conservation
+### Gravity and conservation checks when the domain doubles
 
 Under the default enclosed-mass radial gravity mode, gravitational acceleration integrates directly over concentric 3-D marker shells and needs no matrix rebuild when the box doubles.
 Under the optional 2-D Poisson potential mode, the 5-point Laplacian reassembles once on the enlarged grid ([Gerya, 2019](../reference/bibliography.md#Primary-References)).
 
 Preexisting rock and metal markers are never deleted or rescaled, and newly seeded sticky-air markers hold zero rock, metal, or volatile mass.
-Domain doubling therefore conserves total 3-D solid rock mass, rock thermal energy, H-C-N-S volatile inventories, redox electron budgets, and metallic core volume to floating-point machine precision.
+The tests below check selected marker sums and mass budgets.
+They do not establish conservation of total energy or of the redox budget.
 
 !!! details "Sticky-air material defaults, Poisson Laplacian, and conservation tolerances"
     Sticky air (`tm = 3`) defaults to `materials.etasolidm[3] = 1.0e16 Pa s` (versus `1.0e19 Pa s` for solid rock) and `materials.rhosolidm[3] = 1.0 kg/m^3`.
     `telescope_marker_arrays!` seeds `telescoping.buffer_markers_per_cell = 16` markers per outer cell (or active `sub_lattice`) at `tm = 3`, $T = T_\mathrm{air}$, zero radiogenic heat, metal, and volatiles, and ambient $\Delta\mathrm{IW}$ (`push_redox_marker!`).
-    Default `geometry.gravity_mode = :enclosed_mass` evaluates $g(r) = G M_\mathrm{3D}(<r)/r^2$, whereas `:poisson2d` solves $\nabla^2\Phi = \tfrac{8}{3}\pi G\rho_\mathrm{total}$ ($\Phi_{\partial\Omega} = 0$ outside the inscribed circle), with rock mass, energy, volatiles, redox budget, and metal volume conserved to `rtol = 1e-14` in `test/test_telescoping.jl`.
+    Default `geometry.gravity_mode = :enclosed_mass` evaluates $g(r) = G M_\mathrm{3D}(<r)/r^2$, whereas `:poisson2d` solves $\nabla^2\Phi = \tfrac{8}{3}\pi G\rho_\mathrm{total}$ ($\Phi_{\partial\Omega} = 0$ outside the inscribed circle).
+    The test in `test/test_telescoping.jl` checks the solid marker count and unweighted sums over those markers.
+    It compares volumetric heat capacity times temperature, bulk iron fraction and water fraction at `rtol = 1e-14`.
+    A separate test in `test/test_validation_accretion_telescoping.jl` limits the relative drift of volume integrals after two domain doublings to `1.0e-13`.
+    It checks temperature, water and the inventories of iron, hydrogen, carbon, nitrogen and sulfur.
+    The temperature integral omits heat capacity.
 
 **Known limit.** Although $(8/3)\pi G$ is exact at the surface of a uniform sphere, the 2-D cylindrical Green's function in `:poisson2d` overpredicts core-excess surface gravity in differentiated bodies by a factor of roughly $R/r_c$, which default `:enclosed_mass` avoids.
 

@@ -1,7 +1,23 @@
 # Buoyant Silicate Melt Percolation and Matrix Compaction
 
 Silicate melt is less dense than solid mantle rock, so partial melting in a planetesimal interior drives magma upward through the crystal mush.
-Ascending melt can compact the deforming rock matrix behind it, pond in sills beneath a cold unmelted chondritic crust, fracture through the lid when overpressured, and release volatiles and latent heat as it cools.
+Melt can collect in sills below cold rock and release water and latent heat as it cools.
+
+!!! warning "Known limit of the compaction pressure"
+    Do not use `magma_transport.compaction_active`.
+    Leave both `compaction_active` and `eruption_active` at their default value of `false`.
+    The code defines compaction pressure as rock pressure minus melt pressure.
+    Both the melt velocity and the eruption condition use it with the opposite sign, as if it were melt overpressure.
+    Start a new run with both options off if you used this pressure term.
+    The code warns once per start when `compaction_active = true`, even if magma transport is off.
+    With magma transport off, the setting has no effect on the melt flux.
+    The warning checks the current settings only.
+    A forced restart with both options off cannot undo melt movement in the saved state.
+    With `launch.jl` or `run_simulation(path)`, look for the warning in `Erebus_run.log` in the output directory.
+    File buffering can delay its appearance.
+    With `run_simulation(cfg)` or `simulation_loop(cfg)`, the warning goes to the active Julia logger.
+    Neither call creates `Erebus_run.log`.
+    The flow of pore water uses pore pressure directly and does not use this term.
 
 Silicate phase boundaries and magma-ocean turbulent conductivity appear in [Silicate Melting & Soft Turbulence](rock_melting.md).
 Configuration parameters appear in [Configuration Schema](../reference/config_schema.md#magma_transport).
@@ -17,13 +33,23 @@ $$F_m\left(\mathbf{v}_m - \mathbf{v}_s\right) = -\frac{k_m}{\eta_m}\left(\nabla 
 
 Here $F_m$ is the silicate melt volume fraction, $\mathbf{v}_m - \mathbf{v}_s$ is the melt-to-solid filtration velocity, $k_m$ is melt permeability in $\text{m}^2$, $\eta_m$ is magma viscosity ($10\;\text{Pa}\cdot\text{s}$ by default), and $\zeta_m$ is the solid matrix bulk viscosity.
 The compaction length $\delta_c$, the distance over which the solid matrix supports pressure gradients by viscous compaction, is clamped between 100 m and 50 km by default.
-Beneath an impermeable cold lid, positive compaction overpressure slows incoming magma and can build tensile stress toward dike eruption.
+The mean compaction length is a diagnostic only and affects neither the melt flux nor the eruption test.
+A positive $P_\mathrm{comp}$ means that the rock pressure $P_s$ exceeds the melt pressure $P_m$.
 
 !!! details "Two-phase continuity equations, bulk viscosity, and compaction-length bounds"
-    In `magma_transport.active = true` (default `false`), phase conservation $\partial_t(1 - F_m) + \nabla\cdot[(1 - F_m)\mathbf{v}_s] = -\Gamma_m$ and $\partial_t F_m + \nabla\cdot(F_m\mathbf{v}_m) = \Gamma_m$ sum to $\nabla\cdot[(1 - F_m)\mathbf{v}_s + F_m\mathbf{v}_m] = 0$.
-    Under lithostatic solid support ($\nabla P_s \approx \rho_s\mathbf{g}$), net driving force is $(\rho_s - \rho_m)\mathbf{g} - \nabla P_\mathrm{comp}$ (`compaction_active = false` by default; $\nabla\cdot\mathbf{v}_s$ uses spherical face weights when `geometry.spherical_flow = true`), with $\zeta_m = \xi_\mathrm{bulk}\eta_s/\max(F_m, \phi_{\min,\mathrm{bulk}})$ (`bulk_viscosity_ratio = 1.0`, `min_bulk_porosity = 0.005`) and $\delta_c = \mathrm{clamp}(\sqrt{[(\zeta_m + \tfrac{4}{3}\eta_s)/\eta_m]k_m}, 100, 50000)\;\text{m}$.
+    In a closed two-phase model, the phase balances $\partial_t(1 - F_m) + \nabla\cdot[(1 - F_m)\mathbf{v}_s] = -\Gamma_m$ and $\partial_t F_m + \nabla\cdot(F_m\mathbf{v}_m) = \Gamma_m$ sum to $\nabla\cdot[(1 - F_m)\mathbf{v}_s + F_m\mathbf{v}_m] = 0$.
+    In Erebus, the solid velocity comes from the flow of rock and water.
+    The melt does not enter that divergence calculation, which uses spherical face weights when `geometry.spherical_flow = true`.
+    For buoyant melt, the buoyancy term points against gravity.
+    With compaction active, the code adds the face component of $-k_m\nabla P_\mathrm{comp}/(\eta_m F_m)$ above the residual melt fraction in both directions.
+    Substituting $P_m = P_s - P_\mathrm{comp}$ into Darcy's law above gives the opposite sign for this term.
+    The bulk viscosity and compaction length are $\zeta_m = \xi_\mathrm{bulk}\eta_s/\max(F_m, \phi_{\min,\mathrm{bulk}})$ (`bulk_viscosity_ratio = 1.0`, `min_bulk_porosity = 0.005`) and $\delta_c = \mathrm{clamp}(\sqrt{[(\zeta_m + \tfrac{4}{3}\eta_s)/\eta_m]k_m}, 100, 50000)\;\text{m}$.
 
-**Where this is checked.** `test/test_magma_transport.jl` and [Spherical Compaction](../validation/spherical_compaction.md).
+**Where this is checked.** `test/test_magma_transport.jl` checks the pressure calculation.
+Its eruption case expects a blocked face to open under excess rock pressure.
+This test checks the implemented sign and cannot establish that melt overpressure drives eruption.
+[Spherical Compaction](../validation/spherical_compaction.md) tests water flow.
+Neither establishes the direction of the magma flux driven by compaction pressure.
 
 ---
 
@@ -60,8 +86,12 @@ Each rock marker also tracks cumulative melt extraction or enrichment so drained
 
 When rising magma encounters a cold subsolidus chondritic lid, three optional shallow processes govern whether the melt stalls, erupts, or degasses ([Fu and Elkins-Tanton, 2014](../reference/bibliography.md#Silicate-Melting-and-Magma-Rheology)):
 - **Subsolidus sill ponding** halts upward melt percolation at any cell face whose overlying neighbor lies below the silicate solidus, pooling magma into shallow sub-crustal sills.
-- **Overpressure dike eruption** re-opens a blocked subsolidus face whenever matrix compaction overpressure in the ponded sill exceeds the magmatic tensile fracture threshold ($10\;\text{MPa}$ by default), allowing magma to intrude into the cold lid.
-- **Decompression volatile exsolution** releases dissolved water, carbon, nitrogen, and sulfur into mobile pore fluid whenever rising melt ascends to lower pressures where equilibrium solubility drops below its deep volatile load ([Volatile Solubility & Cold Venting](degassing_and_venting.md)).
+- **Eruption** can reopen a blocked face when the donor's rock pressure exceeds its melt pressure by more than the tensile strength (10 MPa by default).
+  This is the wrong sign for an eruption driven by melt overpressure.
+- **Exsolution** can transfer excess water from silicate melt to the pore fluid ([Volatile Solubility & Cold Venting](degassing_and_venting.md)).
+
+**Known limit.** Carbon, nitrogen and sulfur stay on the marker during these transfers.
+The melt transport step does not carry the dissolved volatile inventories, including water, with the melt.
 
 ### Dissipation, Sensible Heat, and Sill Crystallization
 
@@ -69,8 +99,37 @@ Migrating and freezing magma couples back into the thermal solver through three 
 Freezing sills buffer local temperatures near the melting interval and conduct heat into overlying wet chondritic crust, driving contact serpentine dehydration and hydrothermal circulation ([Ice, Hydration & Hydrothermal Flow](hydration_and_hydrothermal.md)).
 
 !!! details "Ponding, eruption, sensible heat, and energy-capped crystallization formulas"
-    `ponding_active = true` (default `false`) zeroes face speed $u_f = 0$ into cells with $T_\mathrm{cell} < T_\mathrm{solidus}$; `eruption_active = true` (requires `compaction_active = true`) lifts that block when $P_{\mathrm{comp,donor}} > \sigma_{t,\mathrm{magma}}$ (`magma_transport.tensile_strength = 1e7 Pa`); and `exsolution_active = true` (default) transfers oversaturated $\Delta w_v = w_v(P_\mathrm{deep}) - w_{v,\mathrm{eq}}(P_\mathrm{shallow}, T)$ to pore fluid.
+    With `ponding_active = true`, melt cannot enter a cell below the silicate solidus unless eruption overrides the block.
+    Ponding and freezing use the zero-pressure solidus and liquidus, while marker melting includes a pressure correction that defaults to zero.
+    The eruption test requires `compaction_active = true` and compares the donor pressure $P_\mathrm{comp}$ with `magma_transport.tensile_strength`.
+    During segregation, water can enter pores only with active magma transport, `exsolution_active = true`, active volatiles and magma degassing off.
+    Marker projection can also transfer water when melting is active and melt is present, even with magma transport off.
+    That calculation also requires active volatiles and magma degassing off.
+    The gas creates pore space while the solid volume stays constant.
+    Once porosity reaches its upper limit $\phi_{\max}$ (`poroelasticity.phimax`), the remaining water stays in the melt.
 
-    Thermal coupling combines viscous dissipation $\Psi_\mathrm{seg} = (\rho_s - \rho_m)g F_m\|\mathbf{v}_\mathrm{seg}\|$ (`segregation_heating = true`), pairwise sensible exchange $\Delta E_\mathrm{sens} = \Delta m_\mathrm{melt} c_{p,\mathrm{melt}}(T_\mathrm{donor} - T_\mathrm{rec})$ (`sensible_heat_transport = false` default, `cp_melt = 1200 J/(kg K)`), and subliquidus freezing (`latent_crystallization = true` default) of excess melt $m_\mathrm{excess} = \max(0, m_\mathrm{melt} - m_\mathrm{eq})$ (either incoming inflow when `sill_cooling_active = false`, or kinetic relaxation over `crystallization_timescale = 1e6 s` when `true`), capped by $m_{\mathrm{freeze},\max} = \rho_s c_{p,\mathrm{sil}}(T_\mathrm{liq} - T_\mathrm{cell})w_c/(\rho_m L_m)$ into `Q_lat` and verified against the 1-D analytical error-function intrusive sheet solution ([Jaeger, 1957](../reference/bibliography.md#Silicate-Melting-and-Magma-Rheology)) in `test/test_sill_cooling.jl`.
+    Only the mobile melt fraction $F_\mathrm{mob} = \max(F_m - \phi_\mathrm{residual}, 0)$ can leave the donor cell.
+    The code limits each transfer by the melt available in the donor and the capacity of the receiver.
+    With `segregation_heating = true`, the heat release per unit volume is $\Psi_\mathrm{seg} = \max(\rho_s - \rho_m, 0)\,g\,\lVert\mathbf{q}\rVert$ in W/m³.
+    Here $\rho_s$ and $\rho_m$ are the solid and melt densities (kg/m³), and $g$ is the gravitational acceleration (m/s²).
+    Each component of $\mathbf{q}$ (m/s) averages the magnitudes of the realised melt volume fluxes per unit area across opposite faces.
+
+    The energy transfer per unit thickness (J/m) from sensible heat transport is $\Delta E_\mathrm{sens} = \Delta m\, c_{p,\mathrm{melt}}(T_\mathrm{donor} - T_\mathrm{rec})$.
+    Here $\Delta m$ is the melt mass per unit thickness (kg/m) and the temperatures refer to the donor and receiver (K).
+    The defaults are `sensible_heat_transport = false` and a melt specific heat $c_{p,\mathrm{melt}} = 1200\;\mathrm{J/(kg\,K)}$ (`cp_melt`).
+
+    With `latent_crystallization = true` (the default), melt below the liquidus can freeze and release heat into `Q_lat`.
+    The cell weight $w_c$ is the sum of the rock marker weights.
+    Each marker contributes its out-of-plane length (m) in spherical geometry or a unit weight in planar geometry.
+    The weighted melt amount after transport is $V_\mathrm{melt} = w_c F_m$.
+    Its equilibrium value $V_\mathrm{eq}$ is $w_c$ times the equilibrium melt fraction at the cell temperature.
+    The excess is $V_\mathrm{excess} = \max(0, V_\mathrm{melt} - V_\mathrm{eq})$.
+    With `sill_cooling_active = false`, only the net inflow can freeze in this substep.
+    With sill cooling active, the melt relaxes toward equilibrium over `crystallization_timescale` (default $10^6$ s).
+    The heat needed to raise the cell temperature $T_\mathrm{cell}$ to the liquidus $T_\mathrm{liq}$ limits the amount that can freeze.
+    The upper bound is $V_{\mathrm{freeze},\max} = \rho_s c_{p,\mathrm{sil}}(T_\mathrm{liq} - T_\mathrm{cell})w_c/(\rho_m L_m)$.
+    Here $c_{p,\mathrm{sil}} = 1000\;\mathrm{J/(kg\,K)}$ is the silicate specific heat and $L_m$ is the latent heat of fusion (J/kg).
+    The analytical solution for an intrusive sheet ([Jaeger, 1957](../reference/bibliography.md#Silicate-Melting-and-Magma-Rheology)) tests heat diffusion at constant heat capacity in `test/test_sill_cooling.jl`.
+    It does not test the cap on the amount of melt that can freeze.
 
 **Where this is checked.** `test/test_sill_cooling.jl` and `test/test_magma_transport.jl`.
