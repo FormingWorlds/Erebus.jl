@@ -828,3 +828,67 @@ end
         @test all(isapprox.(g.nFe3_m[rock] ./ oxidised, 0.08; rtol=1.0e-12))
     end
 end
+
+@testset "Carbon reduction conserves iron above the packing limit" begin
+    rm, rs = 5450.0, 3300.0
+    redox = RedoxConfig(; active=true, serpentinization_redox=false)
+    refractory = RefractoryConfig(; active=true, kinetics_active=true)
+    @testset "Initial metal $p at $T K, bulk array $with_bulk" for (p, T, with_bulk) in (
+        (0.20, 1000.0, true),
+        (0.64, 1000.0, true),
+        (0.65, 1000.0, true),
+        (0.65, 1800.0, true),
+        (0.65, 1800.0, false),
+    )
+        g = setup_marker_redox_properties(
+            1, redox; initial_xfe_bulk=[p], rhosolid=rs, rho_metal=rm
+        )
+        bulk = with_bulk ? [p] : nothing
+        liquid = [T > 1500 ? p : 0.0]
+        carbon = [0.01]
+        initial_silicate = g.nFe2_m[1] + g.nFe3_m[1]
+        total = g.nFe0_m[1] + initial_silicate
+        update_marker_pyrolysis!(
+            [T],
+            1000.0 * 31557600.0,
+            [0.05],
+            carbon,
+            [0.0],
+            [0.0],
+            refractory;
+            redox_props=g,
+            redox_cfg=redox,
+            Xfe_bulk=bulk,
+            Xfem=liquid,
+            rhosolid=rs,
+            rho_metal=rm,
+            phi_pack=0.65,
+        )
+        @test only(carbon) < 0.01
+        @test g.nFe2_m[1] + g.nFe3_m[1] < initial_silicate
+        q = only(with_bulk ? bulk : liquid)
+        @test p < q < 1
+        if p > 0.60
+            @test q > 0.65
+        end
+        @test only(liquid) ≈ (T > 1500 ? q : 0.0) atol=1.0e-14
+        for pass in 1:2
+            if pass == 2
+                update_marker_redox!(
+                    g,
+                    [T],
+                    [1.0e7],
+                    redox;
+                    Xfe_bulk=bulk,
+                    Xfem=liquid,
+                    rhosolid=rs,
+                    rho_metal=rm,
+                    Fm=[0.0],
+                )
+            end
+            metal = rm * q / (rm * q + rs * (1 - q)) / 0.055845
+            @test only(g.nFe0_m) ≈ metal rtol=1.0e-12
+            @test metal + only(g.nFe2_m) + only(g.nFe3_m) ≈ total rtol=1.0e-12
+        end
+    end
+end
