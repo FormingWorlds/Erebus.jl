@@ -908,8 +908,10 @@ end
         @test all(isapprox.(g.nFe3_m[rock] ./ oxidised, 0.08; rtol=1.0e-12))
         # Markers that are defined without a simulation start with the same iron
         foreach(n -> fill!(n, 0.0), (g.nFe0_m, g.nFe2_m, g.nFe3_m))
+        densities = [4000.0, 3500.0, 1.0]
         Erebus.define_markers!(
             a;
+            rhosolidm_val=densities,
             cfg=cfg,
             coords=co,
             rplanet_val=cfg.geometry.rplanet,
@@ -917,8 +919,12 @@ end
             Xfe_bulk_val=p,
         )
         rock = findall(<(3), a.tm)
-        silicate = (1 - p) .* cfg.materials.rhosolidm[a.tm[rock]]
-        iron = (g.nFe2_m[rock] .+ g.nFe3_m[rock]) .* (silicate .+ metal)
+        silicate = (1 - p) .* densities[a.tm[rock]]
+        mass = silicate .+ metal
+        oxidised = g.nFe2_m[rock] .+ g.nFe3_m[rock]
+        iron = oxidised .* mass
+        @test all(isapprox.(mass .* g.nFe0_m[rock] .* 0.055845, metal; rtol=1.0e-12))
+        @test all(isapprox.(g.nFe3_m[rock] ./ oxidised, 0.08; rtol=1.0e-12))
         @test all(isapprox.(a.Xfe_bulk[rock], p; atol=1.0e-15))
         @test all(isapprox.(iron .* 0.071844, 0.15 .* silicate; rtol=1.0e-12))
     end
@@ -959,6 +965,7 @@ end
             Xfem=liquid,
             rhosolid=rs,
             rho_metal=rm,
+            phi_pack=0.65,
         )
         @test only(carbon) < 0.01
         @test g.nFe2_m[1] + g.nFe3_m[1] < initial_silicate
@@ -1106,6 +1113,7 @@ end
     @test after(1.0, 0.0) ≈ 1.0 rtol = 1.0e-15
     # A metal mass fraction of 1 leaves no silicate
     @test_throws DomainError after(0.0, 1 / Erebus.M_Fe)
+    @test_throws DomainError after(0.20, -Inf)
     @test_throws DomainError after(-0.1, 0.1)
     @test_throws DomainError after(1.1, -0.1)
 end
@@ -1183,4 +1191,30 @@ end
     react!()
     @test bulk[1] ≈ 1.0 atol = 1.0e-15
     @test g.nFe0_m[1] * 0.055845 ≈ 1.0 rtol = 1.0e-12
+end
+
+@testset "New markers without metal contain iron in the silicate" begin
+    redox = RedoxConfig(; active=true, initial_x_ferric=0.08)
+    cfg = SimulationConfig(; redox=redox, grid=GridConfig(; Nx=5, Ny=5))
+    co = GridCoordinates(cfg.grid)
+    a = init_marker_arrays(co.Nxm * co.Nym, cfg, co)
+    g = a.groups.redox
+    oxidised = g.nFe2_m .+ g.nFe3_m
+    @test all(isapprox.(oxidised .* 0.071844, 0.15; rtol=1e-12))
+    @test all(isapprox.(g.nFe3_m ./ oxidised, 0.08; rtol=1e-12))
+end
+
+@testset "Molten metal cannot exceed the metal left after oxidation" begin
+    redox = RedoxConfig(; active=true, serpentinization_redox=false)
+    bulk = [0.20]
+    liquid = copy(bulk)
+    g = setup_marker_redox_properties(1, redox; initial_xfe_bulk=bulk)
+    g.nFe3_m[1] = 1.0
+    total = g.nFe0_m[1] + g.nFe2_m[1] + g.nFe3_m[1]
+    update_marker_redox!(
+        g, [1800.0], [1.0e7], redox; Xfe_bulk=bulk, Xfem=liquid, Fm=[1.0]
+    )
+    @test 0 < bulk[1] < 0.20
+    @test liquid[1] ≈ bulk[1] rtol = 1e-12
+    @test g.nFe0_m[1] + g.nFe2_m[1] + g.nFe3_m[1] ≈ total rtol = 1e-12
 end
