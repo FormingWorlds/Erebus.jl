@@ -767,6 +767,47 @@ end
     end
 end
 
+@testset "Drops sink from rock at 0.67 into a cell at $p" for p in (0.0, 0.60, 0.65, 0.68)
+    co = GridCoordinates(GridConfig(; Nx=5, Ny=9, xsize=25000.0, ysize=45000.0))
+    cfg = CoreFormationConfig(; percolation_active=true, settling_active=true)
+    bulk = [0.67, p]
+    melt = 0.6
+    @test melt > cfg.F_perc_end > cfg.F_settle_start
+    result = apply_metal_segregation!(
+        fill(2.5 * co.dx, 2),
+        [3.5, 4.5] .* co.dy,
+        ones(Int, 2),
+        fill(1650.0, 2),
+        fill(0.05, 2),
+        bulk,
+        copy(bulk),
+        2,
+        1.0e3,
+        cfg;
+        coords=co,
+        xcenter=co.xsize / 2,
+        ycenter=co.ysize,
+        rplanet=1.0e6,
+        gx=zeros(co.Ny1, co.Nx1),
+        gy=fill(0.1, co.Ny1, co.Nx1),
+        Fm=fill(melt, 2),
+        spherical_metric=false,
+        sensible_heat_exchange=false,
+        dissipation_heating=false,
+    )
+    @test result.raw_conservation_rel_error < 1.0e-10
+    @test sum(bulk) ≈ 0.67 + p rtol = 1.0e-10
+    if p < cfg.phi_pack
+        @test bulk[1] < 0.67 - 1.0e-9
+        @test p + 1.0e-9 < bulk[2] <= cfg.phi_pack
+        # Crowding slows the drops: a nearly full cell takes much less than an empty one.
+        @test (bulk[2] - p > 1.0e-3) == iszero(p)
+    else
+        @test bulk[1] ≈ 0.67 atol = 1.0e-14
+        @test bulk[2] ≈ p atol = 1.0e-14
+    end
+end
+
 @testset "Weighted correction with an overfull marker, residual $residual" for residual in (
     -0.003, 0.003, -0.02
 )
@@ -926,4 +967,130 @@ end
             @test metal + only(g.nFe2_m) + only(g.nFe3_m) ≈ total rtol=1.0e-12
         end
     end
+end
+
+@testset "Oxygen over the breakdown of organic matter at $T K, $hydrogen hydrogen" for T in
+                                                                                       (
+        700.0, 850.0, 1000.0
+    ),
+    hydrogen in (0.0, 0.0007, 0.05)
+
+    rm, rs = 5450.0, 3300.0
+    redox = RedoxConfig(; active=true, serpentinization_redox=false)
+    refractory = RefractoryConfig(; active=true, kinetics_active=true)
+    bulk = [0.20]
+    g = setup_marker_redox_properties(
+        1, redox; initial_xfe_bulk=bulk, rhosolid=rs, rho_metal=rm
+    )
+    # Neutral carbon and hydrogen carry no oxygen, so the rock and the gas share all of it.
+    oxygen() = g.nFe2_m[1] + 1.5 * g.nFe3_m[1] + g.nCO_m[1] + 2 * g.nCO2_m[1]
+    iron() = g.nFe0_m[1] + g.nFe2_m[1] + g.nFe3_m[1]
+    o, fe, fe0 = oxygen(), iron(), g.nFe0_m[1]
+    gas = update_marker_pyrolysis!(
+        [T],
+        1000.0 * 31557600.0,
+        [0.05],
+        [0.01],
+        [0.0],
+        [hydrogen],
+        refractory;
+        redox_props=g,
+        redox_cfg=redox,
+        Xfe_bulk=bulk,
+        Xfem=[0.0],
+        rhosolid=rs,
+        rho_metal=rm,
+    )
+    @test oxygen() ≈ o rtol = 1.0e-12
+    @test iron() ≈ fe rtol = 1.0e-12
+    @test g.nFe0_m[1] >= fe0
+    @test bulk[1] >= 0.20 - 1.0e-14
+    w = metal_volume_to_mass_fraction(bulk[1], rm, rs)
+    @test g.nFe0_m[1] * Erebus.M_Fe ≈ w rtol = 1.0e-12
+    # Methane needs hydrogen and T < 900 K. Its hydrogen leaves the H2 of the gas.
+    @test (g.nCH4_m[1] > 1.0e-6) == (T < 900 && hydrogen > 0)
+    @test gas.total_dH2_gas + 4 * g.nCH4_m[1] * Erebus.M_H ≈ gas.total_dH_gas atol = 1.0e-14
+end
+
+@testset "Methane forms from organic hydrogen in rock without oxidised iron" begin
+    redox = RedoxConfig(; active=true, serpentinization_redox=false)
+    g = setup_marker_redox_properties(1, redox; initial_xfe_bulk=[0.20])
+    g.nFe2_m[1] = g.nFe3_m[1] = 0.0
+    bulk = [0.20]
+    iron = g.nFe0_m[1]
+    update_marker_pyrolysis!(
+        [700.0],
+        1000.0 * 31557600.0,
+        [0.05],
+        [0.01],
+        [0.0],
+        [0.05],
+        RefractoryConfig(; active=true, kinetics_active=true);
+        redox_props=g,
+        redox_cfg=redox,
+        Xfe_bulk=bulk,
+    )
+    @test g.nCH4_m[1] > 1.0e-3
+    @test g.nCO_m[1] + g.nCO2_m[1] ≈ 0.0 atol = 1.0e-14
+    @test g.nFe0_m[1] ≈ iron rtol = 1.0e-14
+    @test bulk[1] ≈ 0.20 atol = 1.0e-14
+    # The carbon that finds no oxygen stays as graphite.
+    carbon = g.nC_graphite_m[1] + g.nCH4_m[1]
+    @test carbon * Erebus.M_C < 0.01
+    @test g.nC_graphite_m[1] > 0.6 * carbon
+end
+
+@testset "Metallic iron follows the metal volume after inflow, CO $co" for co in (0.0, 0.01)
+    rm, rs = 5450.0, 3300.0
+    redox = RedoxConfig(; active=true, serpentinization_redox=false)
+    g = setup_marker_redox_properties(
+        1, redox; initial_xfe_bulk=[0.20], rhosolid=rs, rho_metal=rm
+    )
+    g.nCO_m[1] = co
+    oxidised = g.nFe2_m[1] + g.nFe3_m[1]
+    for p in (0.65, 0.05)
+        update_marker_redox!(
+            g, [1350.0], [1.0e7], redox; Xfe_bulk=[p], rhosolid=rs, rho_metal=rm
+        )
+        metal = rm * p / (rm * p + rs * (1 - p)) / 0.055845
+        @test g.nFe0_m[1] ≈ metal rtol = 1.0e-12
+        @test g.nFe2_m[1] + g.nFe3_m[1] ≈ oxidised rtol = 1.0e-14
+        @test g.deltaIW_m[1] ≈ 2 * log10(oxidised / (metal + oxidised)) atol = 1.0e-12
+    end
+end
+
+@testset "A reaction stops before it uses up the silicate, $reaction" for reaction in
+                                                                          (:carbon, :melt)
+    # The oxidised iron of 0.03 kg/kg exceeds the mass of the silicate that holds it.
+    redox = RedoxConfig(; active=true, serpentinization_redox=false)
+    start = 0.99999
+    bulk, carbon = [start], [0.01]
+    g = setup_marker_redox_properties(1, redox; initial_xfe_bulk=bulk)
+    g.nFe2_m[1], g.nFe3_m[1] = 0.6, 0.0
+    react!() =
+        if reaction === :carbon
+            update_marker_pyrolysis!(
+                [1000.0],
+                1000.0 * 31557600.0,
+                [0.05],
+                carbon,
+                [0.0],
+                [0.0],
+                RefractoryConfig(; active=true, kinetics_active=true);
+                redox_props=g,
+                redox_cfg=redox,
+                Xfe_bulk=bulk,
+            )
+        else
+            update_marker_redox!(g, [1800.0], [1.0e7], redox; Xfe_bulk=bulk, Fm=[1.0])
+        end
+    @test_throws DomainError react!()
+    @test bulk[1] ≈ start atol = 1.0e-15
+    @test carbon[1] ≈ 0.01 atol = 1.0e-15
+    # Pure metal without oxidised iron has nothing to react and stays legal.
+    bulk[1] = 1.0
+    g.nFe2_m[1] = 0.0
+    react!()
+    @test bulk[1] ≈ 1.0 atol = 1.0e-15
+    @test g.nFe0_m[1] * 0.055845 ≈ 1.0 rtol = 1.0e-12
 end
