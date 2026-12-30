@@ -376,6 +376,13 @@ end
     )
     air=profile(3)
     shell=profile(1)
+    # The sole marker lies on the outer face. The empty interior takes the same
+    # mean density at every radius, so gravity is linear and pressure is quadratic.
+    R = 50000.0
+    mass = 2R * coords.dxm * coords.dym * 3000.0
+    central = 3 * 6.67430e-11 * mass^2 / (8pi * R^4)
+    @test isapprox(Erebus.rock_pressure_at(shell, 0.0) - 1000, central; rtol=1e-12)
+    @test isapprox(Erebus.rock_pressure_at(shell, R/2) - 1000, 0.75 * central; rtol=1e-12)
     @test isapprox(Erebus.rock_pressure_at(air, 0.0), 1000.0; atol=0.0)
     @test isapprox(Erebus.rock_pressure_at(shell, 50000.0), 1000.0; atol=0.0)
     @test Erebus.rock_pressure_at(shell, 25000.0)>Erebus.rock_pressure_at(air, 25000.0)
