@@ -12,6 +12,7 @@ This chapter covers the following processes.
 - Mineral-oxide and graphite-gas oxygen fugacity reference curves.
 - Extensive electron tracking during hydration, core segregation, organic pyrolysis, and venting.
 - [Heat from aluminium when iron reacts](#Heat-from-aluminium-when-iron-reacts).
+- [Aluminium in added rock](#Aluminium-in-added-rock).
 - Metal-silicate volatile partitioning laws and sulfur-driven fractionation in iron meteorites.
 - Sub-eutectic accessory mineral crystallization and synthetic meteorite cooling diagnostics.
 - Ternary non-sulfide iron redox diagnostics separating sulfide-bound iron from oxidizable iron.
@@ -96,7 +97,14 @@ During a simulation, four physical processes evolve the redox state of rock mark
 When iron leaves the silicate to form metal, less silicate holds the same aluminium.
 Each cubic metre of dry silicate then produces more heat from aluminium-26.
 Iron that returns to the silicate dilutes its aluminium.
-Neither reaction changes the total aluminium power of a parcel at a given age.
+
+Erebus tracks this change only when markers store the metal volume fraction.
+Any of these settings enables storage in a new run.
+
+- `coreformation.percolation_active`
+- `coreformation.settling_active`
+- `metal_partition.active`
+- `thermodynamics.hr_fe`
 
 The marker field `al26_ratio_m` gives the concentration per dry silicate volume relative to that in the **initial body**.
 Call this ratio $r_{\mathrm{Al}}$ and the volume of solid other than metal, without bound water, $V$.
@@ -113,33 +121,33 @@ The fixed iron-60 concentrations in metal and silicate can change the iron-60 in
 When metal flows between markers, the ratio stays on each marker.
 This can change the total inventory if the displaced silicate has a different concentration.
 
-**Where this is checked.** [Aluminium conservation](../validation/core_formation.md#Aluminium-stays-in-the-rock-when-iron-reacts).
+**Restart.** A checkpoint with the liquid metal field `Xfem` retains metal storage even if all four settings are off.
+If storage is active and the checkpoint lacks `al26_ratio_m`, the ratio starts at 1 on every marker.
+This includes runs that first enable metal storage on restart.
+A uniform ratio cannot recover local changes from earlier reactions or accretion.
+
+Keep `coreformation.Xfe_bulk` and `coreformation.rho_metal` unchanged on restart.
+Changing either with `--force-restart-config` preserves saved ratios but can change the reference concentration and the power.
+The solid densities in `materials.rhosolidm` are compiled constants.
+A change to these densities requires recompilation.
+
+**Where this is checked.** See [aluminium conservation](../validation/core_formation.md#Aluminium-stays-in-the-rock-when-iron-reacts) and the [pyrolysis example](../tutorials/planetesimal_differentiation.md#Follow-the-heat-of-a-parcel-when-iron-reacts).
 
 ### Aluminium in added rock
 
-The metal fraction of added rock affects aluminium heating only if markers store that fraction.
-In a new run, markers store it if any of these settings is active.
-
-- `coreformation.percolation_active`
-- `coreformation.settling_active`
-- `metal_partition.active`
-- `thermodynamics.hr_fe`
-
-A restart from a checkpoint with `Xfem` also enables storage of metal fractions.
+When markers store metal, the aluminium concentration of added silicate depends on how much metal arrives with it.
+The model [converts the metal volume fractions to mass fractions](governing_equations.md#Radiogenic-Decay-Kinetics-and-Hydration-Volume-Scaling) for both the initial body and the added rock.
 
 CI chondrites contain a mass fraction of iron of $0.182$ in the model.
 For a metal mass fraction $w$, the silicate share of the CI material is $s(w)=1-\min(w,0.182)$.
-Only silicate carries aluminium. The reference mass of silicate stops decreasing when the metal share reaches the iron content of CI chondrite.
 Added rock starts with $r_{\mathrm{Al}}=s(w_{\mathrm{initial}})/s(w_{\mathrm{added}})$.
+The limit applies only to the mass fractions in this calculation.
+
 With the default alloy, metal occupies 10% of the added rock by volume and 20% of the initial rock.
-Each kilogram of added rock has more silicate to share the same aluminium. The initial concentration would give it too much heat.
+Each kilogram of added rock has more silicate to share the same aluminium.
+The initial concentration would give the added rock too much heat.
 
-**Restart.** Keep `coreformation.Xfe_bulk`, `coreformation.rho_metal` and the solid densities `materials.rhosolidm` unchanged.
-A forced change with `--force-restart-config` keeps the saved ratios but can change the reference concentration and hence the power.
-If the checkpoint stores metal but lacks `al26_ratio_m`, the ratio starts at 1 on every marker.
-This loses the local changes from iron reactions and accretion.
-
-**Where this is checked.** See [the conservation check](../validation/core_formation.md#Aluminium-stays-in-the-rock-when-iron-reacts) and [the example](../tutorials/planetesimal_differentiation.md#Follow-the-heat-of-a-parcel-when-iron-reacts).
+**Where this is checked.** See the [power of added rock](../validation/core_formation.md#Aluminium-stays-in-the-rock-when-iron-reacts).
 
 ### Sequential Buffer Hand-Off as Metallic Iron Drains
 

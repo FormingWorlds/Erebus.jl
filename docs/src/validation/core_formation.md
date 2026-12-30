@@ -321,22 +321,22 @@ The magnetite case prescribes the volumes of iron and its reaction product.
 It tests how growth of the solid affects heat.
 A coupled test requires a model for the reaction of metallic iron with water.
 
-Metal flow can leave too little silicate to hold the iron assigned to it.
-The test `Metal fills a hydrated marker before silicate melting` checks that a pure metal marker skips melt exchange.
-A marker with even a trace of silicate can still exchange iron.
+Melt exchange transfers iron between silicate melt and metal.
+A calculation with prescribed temperatures illustrates two distinct limits.
 
-A separate calculation with prescribed temperatures shows how this can stop the run.
-It uses dry rock with redox, pyrolysis kinetics, metal percolation and `melting.active = true`.
+- **Packing limit.** With the default `coreformation.phi_pack = 0.65`, melt exchange completes and raises the metal volume fraction to about 0.652107 on some markers.
+  The next metal flow calculation raises a `DomainError` when a rock marker exceeds the limit by more than `1e-7`.
+  Repeat this calculation with `refractory.f_refr_C = 0` to check that both melt exchange and metal flow complete without refractory carbon.
+- **Loss of silicate.** With `coreformation.phi_pack = 1`, metal flow leaves a silicate mass fraction of `1.3e-16` on a sampled marker.
+  Melt exchange stops if the reaction would leave no dry silicate to hold aluminium.
+  A pure metal marker skips melt exchange, but a trace of silicate still allows it.
+  The test `Metal fills a hydrated marker before silicate melting` checks this distinction.
+
+The prescribed calculation uses dry rock with redox, pyrolysis kinetics, metal percolation and `melting.active = true`.
 It sets `refractory.f_refr_C = 0.01`.
 After pyrolysis at 1000 K no ferric iron remains in the rock.
 Metal flows at 1350 K for `5e9` s.
 At 1800 K melt exchange transfers iron from the silicate to the metal.
-
-- With `coreformation.phi_pack = 1`, the silicate mass fraction on a sampled marker reaches `1.3e-16`, near machine precision.
-  The melt reaction stops when it would leave no dry silicate to hold aluminium.
-- With the default limit of 0.65, the reaction completes but raises the metal volume fraction to about 0.6521 on some markers.
-  The next metal flow calculation stops with a `DomainError`.
-  With no refractory carbon, both steps complete at this limit.
 
 This separate calculation lies outside the test suite.
 It does not establish that a body reaches these conditions during free evolution.
