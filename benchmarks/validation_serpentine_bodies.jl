@@ -63,6 +63,7 @@ function body_config(;
         "reaction.hydration_mode" => 3,
         "reaction.dehydration_mode" => 3,
         "reaction.dphi_reaction_max" => cfg.reaction.dphi_reaction_max * step,
+        "melting.active" => false,
         "venting.active" => false,
         "accretion.active" => grow,
         "accretion.R_initial" => radius,
@@ -94,7 +95,7 @@ History of the closed body in 1 dimension, with the values of [`reacting_sphere_
 
 # Arguments
 - `mineral`: Breakdown temperature from mineral data at the pressure of the rock (`true`) or 667 K.
-- `shells`: Number of shells of equal width.
+- `shells`: Number of shells, with equal widths at the start.
 - `every`: Time between 2 values [yr].
 - `drain`: Water that the rock releases leaves the body.
 - `contract`: The shells contract with their rock and water, and the surface temperature stays at 10 km.
@@ -177,7 +178,7 @@ Run `cfg` with all parts of the time loop and keep the values of each step.
 - `t_myr`: Time after the first solids at the end of each step [Myr].
 - `peak`: Highest temperature of the rock markers [K].
 - `share`: Share of the silicate of the sphere that holds water [-].
-- `radius`: Radius of the body [m].
+- `radius`: Prescribed radius of the body [m], independent of contraction.
 - `dt_yr`: Length of the step [yr].
 
 # Throws

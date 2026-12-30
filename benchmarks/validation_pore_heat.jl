@@ -338,21 +338,21 @@ substep then solves the change of the wet share and of the temperature together.
 - `ice`: Mass of ice over the mass of the body [-].
 - `porosity`: Porosity at the start, full of ice [-].
 - `start_yr`, `years`: Start after the first solids, and length of the run [yr].
-- `shells`: Number of shells of equal width.
+- `shells`: Number of shells, with equal widths at the start.
 - `every`: Time between 2 values of the results [yr].
 - `breakdown`: Function that gives the temperature [K] at which half of the silicate holds water from
   the pressure of the rock [Pa]. With `nothing`, rock only binds water, with 667 K at all pressures.
 - `drain`: Water that the rock releases leaves the body in place of the pores of its shell.
 - `contract`: Each shell takes the volume of its rock, metal and water, which is smaller when the rock
   binds water. The surface temperature stays at `radius`, and the gap conducts as the outer shell does.
-  This is the boundary of a full run with `thermodynamics.surface_temperature = :fixed`.
+  The shell pressures and the weights for the mean wet fraction use the initial volumes.
 
 # Returns
 - `t_yr`: Times after the first solids [yr], a value `every` years.
 - `peak`: Highest temperature [K] of the shells at these times.
-- `share`: Share of the silicate that holds water at these times, mean over the volume [-].
+- `share`: Share of the silicate that holds water at these times, by initial volume [-].
 - `T_peak`, `t_peak`: Highest temperature [K] of the run and its time [yr].
-- `bound`: Share of the silicate that holds water at the end, mean over the volume [-].
+- `bound`: Share of the silicate that holds water at the end, by initial volume [-].
 - `water`: Water of the pores and of the rock at the end over the water at the start [-].
 - `outer`: Radius of the outer shell at the end [m].
 """
@@ -498,10 +498,6 @@ function reacting_sphere_1d(
             C = minimum(solid_capacity.(X) .+ w .* minimum(capacity))
             dt_yr = min(t_out - t, 0.2 * dr^2 * C / maximum(k) / YEAR_S)
             dt = dt_yr * YEAR_S
-            if contract
-                edge[2:end] .= cbrt.(3.0 .* cumsum(volume .* (w .+ solid.(X) .+ metal)))
-                width .= diff(edge)
-            end
             for i in 1:(shells - 1)
                 resistance = (width[i] / k[i] + width[i + 1] / k[i + 1]) / 2
                 flux[i + 1] = edge[i + 1]^2 * (T[i] - T[i + 1]) / resistance
@@ -520,6 +516,10 @@ function reacting_sphere_1d(
                     settle(T[i], X[i], w[i], dt, T_half[i])
                 end
                 H[i] = heat(T[i], X[i], w[i])
+            end
+            if contract
+                edge[2:end] .= cbrt.(3.0 .* cumsum(volume .* (w .+ solid.(X) .+ metal)))
+                width .= diff(edge)
             end
             t += dt_yr
         end
