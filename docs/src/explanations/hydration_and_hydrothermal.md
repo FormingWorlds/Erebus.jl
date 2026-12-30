@@ -354,7 +354,8 @@ We know of no reversed experiment on pure magnesium lizardite between 0.1 and 20
 A reversed experiment approaches equilibrium from both sides of the reaction.
 At 200 MPa, lizardite with aluminium breaks down about 60 to 130 K above the magnesium calculation ([Caruso and Chernosky, 1979](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport)).
 This comparison uses the full calculation beyond the table.
-Treat the magnesium curve as a lower limit for these compositions.
+Rock with aluminium in its serpentine can therefore keep its water to a higher temperature than the magnesium curve gives.
+The size of this difference below 100 MPa is not measured.
 
 **Limits of the liquid approximation.**
 At 1 MPa the water from breakdown is steam at equilibrium.

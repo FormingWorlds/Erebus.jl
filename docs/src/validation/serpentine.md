@@ -8,6 +8,7 @@ We compare the breakdown temperature with a calculation from mineral data and th
 Two sealed samples test whether the heat released by the reaction accounts for the temperature rise.
 A closed body of 10 km radius tests pressure, heat and water together over 2.5 million years.
 An error in either calculation can change when a body releases water.
+Validation here means that Erebus reproduces a separate calculation within a limit that we set before the comparison.
 Separate laboratory comparisons check the mineral calculation.
 Three other configurations test whether the same inputs reproduce the same saved states.
 
@@ -70,6 +71,9 @@ A bias in the mineral data can affect both the reference and the table.
 
     The enthalpy here comes from the equilibrium calculation.
     The fixed heats in the configuration enter the thermal evolution of the body.
+
+    The script of the [laboratory comparison](#Breakdown-of-talc-with-forsterite) calculates the 35 table entries and the 40 samples again from the mineral data.
+    It stops if a stored temperature differs by more than 0.001 K.
 
     These commands reproduce this figure and the one for the sealed samples.
 
@@ -191,7 +195,8 @@ If the reaction uses the heat for steam when the pores hold liquid water, the te
 Two samples of dry silicate start at 280 K and 480 K at a rock pressure of 1 MPa.
 Liquid water fills the pores, which occupy 20% of the initial volume.
 Each sample retains all its heat and water.
-The test finds the final temperature and the fraction of silicate that holds water, called the wet fraction.
+The test tries temperatures until the heat of the reaction in Erebus equals the heat that the sample stores.
+This gives the final temperature and the fraction of silicate that holds water, called the wet fraction.
 
 **How we know the right answer.**
 The heat that the sample gains must equal the heat that hydration releases.
@@ -221,6 +226,7 @@ Panel (c) shows the separate temperature cycles in the next check.
 
 **Known limit.**
 The test prescribes the heat capacity and keeps the water liquid.
+It checks the reaction only and does not use the heat equation of Erebus.
 It does not check heat transport or the formation of steam.
 
 !!! details "Test details"
@@ -344,7 +350,8 @@ Only the corner improves, and it sets the maximum on both grids.
 ## Water that a closed body loses and binds again
 
 **Why this check exists.**
-If the reaction reads a wrong rock pressure, the centre of a body releases its water at the wrong time.
+If the reaction reads a wrong rock pressure, the rock that loses its water stays too hot or too cold.
+If water or heat is lost on the way, the rock binds too little water again as it cools.
 
 **What it tests.**
 A sphere of 10 km radius forms 0.5 million years (Myr) after the first solids of the solar system.
@@ -397,10 +404,13 @@ The release time is the first step at which the wet fraction is more than 0.01 b
 The lowest wet fraction is the main test.
 At 0.65 Myr the hottest rock has 582 K with the default law and still holds its water.
 With the mineral data it has 516 K, because the release of water takes up heat.
-The one-dimensional model gives 514 K, and Erebus must agree with this value within 5 K.
+The one-dimensional model gives 514 K, and the Erebus value must stay within 5 K of it.
+This temperature is the part of the check that sees a wrong rock pressure.
 A rock pressure that is 20% too high would raise the breakdown temperature at the centre by 5 K.
 
 **Known limit.**
+The table compares changes, so an error that is the same with both laws does not show.
+The release time changes by less than its limit even without any rock pressure.
 The peak temperature cannot tell the two laws apart, because the change of 4 K in one dimension is smaller than its limit.
 The wet fraction at 3 Myr only shows that the rock binds the water again.
 Its change depends on the width of the shells.
@@ -411,7 +421,10 @@ These two numbers come from the one-dimensional model alone (parts `drained:defa
     - Reference. `reacting_sphere_1d` in `benchmarks/validation_pore_heat.jl` with 240 shells and the mineral table at the pressure of each shell.
     - Tolerance. The limits of the table, and 5 K for the temperature with the mineral data at 0.65 Myr.
     - Test ids. `check_closed` in `scripts/generate_validation_serpentine_bodies_figures.py` checks Erebus.
-      `A closed sphere of 10 km in 1 dimension releases its water earlier with mineral data` in `test/test_serpentine.jl` checks the model in one dimension against a separate implicit solution.
+      `A closed sphere of 10 km in 1 dimension releases its water earlier with mineral data` in `test/test_serpentine.jl` checks the model in one dimension against stored values of an implicit solution.
+      `Binding of water at the pressure of the rock` in the same file runs one step from 490 K with 17 nodes.
+      The temperature and the wet fraction of a marker then give the breakdown temperature that the reaction used.
+      It must agree within 0.5 K with the table at the weight of the rock above the marker.
     - Command. Each run in two dimensions takes hours.
 
     ```bash
@@ -423,6 +436,8 @@ These two numbers come from the one-dimensional model alone (parts `drained:defa
 
     The minerals do not press on the pores as they react (`reaction.fluid_overpressure_coupling = false`), because the one-dimensional model has no stress.
     The rock is strong and almost impermeable, and there are no vents.
+    With the default `true` neither run reaches 3 Myr, because the time step falls to 0.1 years or less when the rock starts to release water.
+    With the mineral data, the pressure of this water then rises to about 10 GPa and its work heats the rock, because this body cannot yield or drain.
 
 ## Saved states with other reaction laws
 
@@ -443,7 +458,8 @@ For identical initial conditions and random draws, each numerical field must mat
 A change in the stream of random numbers can move markers to different positions later in a run.
 
 **How to read the plot.**
-The table counts differences across all 21 states of each case because a plot can hide a one-bit difference.
+The table counts differences across all 21 states of each case.
+There is no plot, because a plot can hide a one-bit difference.
 
 | Configuration in `configs/` | Reaction law | Fields compared | Differences |
 |:--|:--|--:|--:|

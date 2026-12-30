@@ -180,7 +180,7 @@ Try 600 K in place of 590 K and compare the wet fractions.
 
 The reaction takes 40000 J/mol for release into liquid water.
 The steam setting is 75000 J/mol.
-This example leaves boiling off, so the reaction uses the liquid value.
+The `mineral_data` setting always uses the liquid value.
 See [how the mineral data set the breakdown temperature](../explanations/hydration_and_hydrothermal.md#Breakdown-of-lizardite-at-rock-pressure) and [the pressure check](../validation/serpentine.md#Pressure-at-the-centre-and-half-radius).
 
 ---

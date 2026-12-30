@@ -44,7 +44,9 @@ Each case on a page has the same layout:
 ## How the results are stored
 
 Each validation page has a record file in `benchmarks/records/`, except 5.
-The tests of the pages on the [vents of a drained sphere](drained_sphere.md), on [rock with metal](rock_with_metal.md), on [ice and water in the pores](pore_heat.md) and on the [breakdown of serpentine](serpentine.md) calculate each reference again.
+The tests of the pages on the [vents of a drained sphere](drained_sphere.md), on [rock with metal](rock_with_metal.md) and on [ice and water in the pores](pore_heat.md) calculate each reference again.
+The tests of the page on the [breakdown of serpentine](serpentine.md) compare the table, the pressure and the sealed samples with stored reference values.
+Its laboratory comparisons, its closed body in two dimensions and its saved states need the commands on the page.
 The tests of the page on the yielding and fracture solve compare 2 cases with exact solutions and a third one with the yield law and the fracture law, and its coupled runs have a record of measured values in `benchmarks/records/runs/`.
 The record of the other pages holds the measured values, the tolerances, a hash of the configuration, and the last commit that changed `src/`.
 The table on the page comes from the record, and `tools/check_doc_numbers.jl` fails if the two differ.
