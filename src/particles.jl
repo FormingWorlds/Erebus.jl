@@ -367,6 +367,14 @@ $(SIGNATURES)
 
 # Returns
 - `nothing`
+
+# Throws
+- `DomainError` if the melt exchange would turn all silicate of a marker into metal.
+
+# Notes
+- With `segregation_redox`, the metallic iron always equals the metal mass fraction over the
+  molar mass of iron, also after metal flows in or out.
+- The melt exchange can raise the metal fraction above the packing limit of the core.
 """
 function update_marker_redox!(
     redox_props,
@@ -438,7 +446,7 @@ function update_marker_redox!(
 
         # Metal segregation coupling: sync metallic Fe(0) with current metal mass fraction
         if cfg.segregation_redox && w_fe !== nothing
-            n_fe0 = has_pyrolyzed ? min(n_fe0, w_fe / M_Fe) : (w_fe / M_Fe)
+            n_fe0 = w_fe / M_Fe
         end
 
         # Serpentinization oxidation: hydration irreversibly oxidizes Fe2+ to magnetite (Fe3+)
@@ -474,9 +482,10 @@ function update_marker_redox!(
             n_fe0 = nFe0_m[m]
             n_fe2 = nFe2_m[m]
             n_fe3 = nFe3_m[m]
-            if abs(dn_fe0) > 0.0 && Xfe_bulk !== nothing && w_fe !== nothing
-                w_new = clamp(w_fe + dn_fe0 * M_Fe, 0.0, 1.0)
-                Xfe_bulk[m] = metal_mass_to_volume_fraction(w_new, rho_m, rho_s)
+            if Xfe_bulk !== nothing
+                Xfe_bulk[m] = metal_fraction_after_reaction(
+                    Xfe_bulk[m], dn_fe0, rho_m, rho_s
+                )
             end
         end
 

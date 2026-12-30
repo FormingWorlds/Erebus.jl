@@ -494,6 +494,14 @@ end
     )
 
 Speciate devolatilized carbon into CO, CO2, and CH4 based on local redox conditions and rock buffer capacity.
+
+The oxygen of CO and CO2 comes from the iron oxides, which turn into metal. The hydrogen of
+CH4 comes from the organic matter as neutral atoms, so methane takes no electrons from iron.
+Carbon that finds no oxygen stays as graphite.
+
+# Throws
+- `DomainError` if the reaction would turn all silicate of the marker into metal. The marker
+  arrays keep their values.
 """
 function speciate_pyrolysis_carbon_redox!(
     redox_props,
@@ -509,7 +517,6 @@ function speciate_pyrolysis_carbon_redox!(
     Xfe_bulk::Union{Nothing,AbstractVector{Float64}}=nothing,
     rho_s::Real=3000.0,
     rho_metal_val::Real=7000.0,
-    phi_pack::Real=0.65,
 )
     nC_gr_m = hasproperty(redox_props, :nC_graphite_m) ? redox_props.nC_graphite_m : nothing
     nCO_m = hasproperty(redox_props, :nCO_m) ? redox_props.nCO_m : nothing
@@ -591,8 +598,7 @@ function speciate_pyrolysis_carbon_redox!(
     dn_co2 = dn_c_gas * f_CO2
     dn_ch4 = dn_c_gas * f_CH4
 
-    dn_h_avail = (d_h_gas * scale) / M_H + 2.0 * c_cur.n_H2
-    max_ch4_from_h = dn_h_avail / 4.0
+    max_ch4_from_h = (d_h_gas * scale) / M_H / 4.0
     if dn_ch4 > max_ch4_from_h
         dn_ch4 = max(0.0, max_ch4_from_h)
         dn_rem = dn_c_gas - dn_ch4
@@ -601,36 +607,19 @@ function speciate_pyrolysis_carbon_redox!(
         dn_co2 = dn_rem * r_CO2 / denom_co
     end
 
-    delta_rb_req = 2.0 * dn_co + 4.0 * dn_co2 - 4.0 * dn_ch4
-    if delta_rb_req > 0.0
-        avail_ox = 3.0 * c_cur.n_Fe3 + 2.0 * c_cur.n_Fe2 + 2.0 * c_cur.n_H2O
-        if delta_rb_req > avail_ox
-            scale_ox = max(0.0, avail_ox / delta_rb_req)
-            unoxidized_gas = dn_c_gas * (1.0 - scale_ox)
-            dn_c_gr += unoxidized_gas
-            dn_co *= scale_ox
-            dn_co2 *= scale_ox
-            dn_ch4 *= scale_ox
+    # Methane takes neutral hydrogen of the organic matter, so only CO and CO2 need oxygen
+    delta_rb_req = 2.0 * dn_co + 4.0 * dn_co2
+    avail_ox = 3.0 * c_cur.n_Fe3 + 2.0 * c_cur.n_Fe2
+    if delta_rb_req > avail_ox
+        scale_ox = avail_ox / delta_rb_req
+        unoxidized_gas = (dn_co + dn_co2) * (1.0 - scale_ox)
+        dn_c_gr += unoxidized_gas
+        dn_co *= scale_ox
+        dn_co2 *= scale_ox
 
-            unox_mass = (unoxidized_gas * M_C) / scale
-            d_c_gas = max(0.0, d_c_gas - unox_mass)
-            d_c_gr += unox_mass
-        end
-    elseif delta_rb_req < 0.0
-        avail_red = 3.0 * c_cur.n_Fe0 + 1.0 * c_cur.n_Fe2 + 2.0 * c_cur.n_H2
-        req_red = -delta_rb_req
-        if req_red > avail_red
-            scale_red = max(0.0, avail_red / req_red)
-            unreduced_gas = dn_c_gas * (1.0 - scale_red)
-            dn_c_gr += unreduced_gas
-            dn_co *= scale_red
-            dn_co2 *= scale_red
-            dn_ch4 *= scale_red
-
-            unred_mass = (unreduced_gas * M_C) / scale
-            d_c_gas = max(0.0, d_c_gas - unred_mass)
-            d_c_gr += unred_mass
-        end
+        unox_mass = (unoxidized_gas * M_C) / scale
+        d_c_gas = max(0.0, d_c_gas - unox_mass)
+        d_c_gr += unox_mass
     end
 
     m_co = (dn_co * M_CO) / scale
@@ -649,31 +638,21 @@ function speciate_pyrolysis_carbon_redox!(
         dn_co,
         dn_co2,
         dn_ch4;
+        delta_n_h_organic=4.0 * dn_ch4,
         auto_balance=true,
         reference=ref_sym,
     )
 
-    dn_fe0_smelted = max(0.0, c_up.n_Fe0 - c_cur.n_Fe0)
-    if dn_fe0_smelted > 0.0
-        dw_fe0 = dn_fe0_smelted * M_Fe
-        phi_pack_val = Float64(phi_pack)
-        if Xfe_bulk !== nothing
-            w_cur = metal_volume_to_mass_fraction(Xfe_bulk[m], rho_metal_val, rho_s)
-            w_new = min(1.0, w_cur + dw_fe0)
-            phi_new = metal_mass_to_volume_fraction(w_new, rho_metal_val, rho_s)
-            phi_target = max(Xfe_bulk[m], min(phi_pack_val, phi_new))
-            dphi_fe0 = max(0.0, phi_target - Xfe_bulk[m])
-            Xfe_bulk[m] = phi_target
-            F_fe_local = compute_metal_melt_fraction(T)
-            if F_fe_local > 0.0 && Xfem !== nothing
-                Xfem[m] = max(Xfem[m], min(phi_pack_val, Xfem[m] + dphi_fe0 * F_fe_local))
-            end
-        elseif Xfem !== nothing
-            w_cur = metal_volume_to_mass_fraction(Xfem[m], rho_metal_val, rho_s)
-            w_new = min(1.0, w_cur + dw_fe0)
-            phi_new = metal_mass_to_volume_fraction(w_new, rho_metal_val, rho_s)
-            Xfem[m] = max(Xfem[m], min(phi_pack_val, phi_new))
+    # The metal volume follows the metallic iron, also above the packing limit
+    dn_fe0 = c_up.n_Fe0 - c_cur.n_Fe0
+    if Xfe_bulk !== nothing
+        phi_new = metal_fraction_after_reaction(Xfe_bulk[m], dn_fe0, rho_metal_val, rho_s)
+        if Xfem !== nothing
+            Xfem[m] += (phi_new - Xfe_bulk[m]) * compute_metal_melt_fraction(T)
         end
+        Xfe_bulk[m] = phi_new
+    elseif Xfem !== nothing
+        Xfem[m] = metal_fraction_after_reaction(Xfem[m], dn_fe0, rho_metal_val, rho_s)
     end
 
     nFe0_m[m] = c_up.n_Fe0
@@ -820,7 +799,6 @@ $(SIGNATURES)
 - `Xfem`: Optional marker molten metallic iron volume fraction array.
 - `Xfe_bulk`: Optional marker bulk metallic iron volume fraction array.
 - `rho_metal`: Metallic iron density [kg/m^3] (default: 7000.0).
-- `phi_pack`: Maximum metal volume fraction packing limit (default: 0.65).
 - `XH2Om`: Optional marker silicate water concentration array [wt%].
 - `XCm`: Optional marker silicate carbon concentration array [ppmw].
 - `XNm`: Optional marker silicate nitrogen concentration array [ppmw].
@@ -830,7 +808,12 @@ $(SIGNATURES)
 # Returns
 - Named tuple `(; total_dC_gas, total_dN_gas, total_dH_gas, total_dC_graphite, total_dH_pyro)`
 
+# Throws
+- `DomainError` if a reaction would turn all silicate of a marker into metal.
+
 # Notes
+- With redox coupling, the metal fraction follows the metallic iron that the carbon forms. It
+  can pass the packing limit of the core, because the metal forms in place.
 - Local heat sink `DHP` captures macromolecular organic decomposition endothermicity;
   secondary high-temperature gas-phase redox recombination enthalpies are neglected.
 """
@@ -857,7 +840,6 @@ function update_marker_pyrolysis!(
     Xfem::Union{Nothing,AbstractVector{Float64}}=nothing,
     Xfe_bulk::Union{Nothing,AbstractVector{Float64}}=nothing,
     rho_metal::Real=7000.0,
-    phi_pack::Real=0.65,
     XH2Om::Union{Nothing,AbstractVector{Float64}}=nothing,
     XCm::Union{Nothing,AbstractVector{Float64}}=nothing,
     XNm::Union{Nothing,AbstractVector{Float64}}=nothing,
@@ -913,10 +895,6 @@ function update_marker_pyrolysis!(
         phi_fe_old = Xfe_bulk !== nothing ? clamp(Float64(Xfe_bulk[m]), 0.0, 1.0) : 0.0
         res = step_refractory_pyrolysis_kinetic(T, dt_val, c_c, c_n, c_h, cfg)
 
-        X_refr_C_m[m] = res.C_refr_remaining
-        X_refr_N_m[m] = res.N_refr_remaining
-        X_refr_H_m[m] = res.H_refr_remaining
-
         d_c_gas = res.C_devolatilized_gas
         d_n_gas = res.N_devolatilized_gas
         d_h_gas = res.H_dehydrated_gas
@@ -954,7 +932,6 @@ function update_marker_pyrolysis!(
                 Xfe_bulk=Xfe_bulk,
                 rho_s=rho_s,
                 rho_metal_val=rho_metal,
-                phi_pack=phi_pack,
             )
             d_c_gas = spec.d_c_gas
             d_c_gr = spec.d_c_gr
@@ -972,6 +949,10 @@ function update_marker_pyrolysis!(
             m_h2o = 0.0
             m_n2 = d_n_gas
         end
+
+        X_refr_C_m[m] = res.C_refr_remaining
+        X_refr_N_m[m] = res.N_refr_remaining
+        X_refr_H_m[m] = res.H_refr_remaining
 
         _deposit_pyrolysis_volatiles_on_marker!(
             m,

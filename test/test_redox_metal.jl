@@ -609,7 +609,7 @@ end
             bulk,
             copy(bulk),
             3,
-            1.0e5,
+            1.0e3,
             cfg;
             coords=co,
             xcenter=co.xsize / 2,
@@ -767,45 +767,46 @@ end
     end
 end
 
-@testset "Drops sink from rock at 0.67 into a cell at $p" for p in (0.0, 0.60, 0.65, 0.68)
+@testset "Drops sink from rock at 0.67 into the cell below" begin
     co = GridCoordinates(GridConfig(; Nx=5, Ny=9, xsize=25000.0, ysize=45000.0))
     cfg = CoreFormationConfig(; percolation_active=true, settling_active=true)
-    bulk = [0.67, p]
     melt = 0.6
     @test melt > cfg.F_perc_end > cfg.F_settle_start
-    result = apply_metal_segregation!(
-        fill(2.5 * co.dx, 2),
-        [3.5, 4.5] .* co.dy,
-        ones(Int, 2),
-        fill(1650.0, 2),
-        fill(0.05, 2),
-        bulk,
-        copy(bulk),
-        2,
-        1.0e3,
-        cfg;
-        coords=co,
-        xcenter=co.xsize / 2,
-        ycenter=co.ysize,
-        rplanet=1.0e6,
-        gx=zeros(co.Ny1, co.Nx1),
-        gy=fill(0.1, co.Ny1, co.Nx1),
-        Fm=fill(melt, 2),
-        spherical_metric=false,
-        sensible_heat_exchange=false,
-        dissipation_heating=false,
-    )
-    @test result.raw_conservation_rel_error < 1.0e-10
-    @test sum(bulk) ≈ 0.67 + p rtol = 1.0e-10
-    if p < cfg.phi_pack
-        @test bulk[1] < 0.67 - 1.0e-9
-        @test p + 1.0e-9 < bulk[2] <= cfg.phi_pack
-        # Crowding slows the drops: a nearly full cell takes much less than an empty one.
-        @test (bulk[2] - p > 1.0e-3) == iszero(p)
-    else
-        @test bulk[1] ≈ 0.67 atol = 1.0e-14
-        @test bulk[2] ≈ p atol = 1.0e-14
+    receivers = (0.0, 0.60, 0.65, 0.68)
+    gains = map(receivers) do p
+        bulk = [0.67, p]
+        result = apply_metal_segregation!(
+            fill(2.5 * co.dx, 2),
+            [3.5, 4.5] .* co.dy,
+            ones(Int, 2),
+            fill(1650.0, 2),
+            fill(0.05, 2),
+            bulk,
+            copy(bulk),
+            2,
+            1.0e5,
+            cfg;
+            coords=co,
+            xcenter=co.xsize / 2,
+            ycenter=co.ysize,
+            rplanet=1.0e6,
+            gx=zeros(co.Ny1, co.Nx1),
+            gy=fill(0.1, co.Ny1, co.Nx1),
+            Fm=fill(melt, 2),
+            spherical_metric=false,
+            sensible_heat_exchange=false,
+            dissipation_heating=false,
+        )
+        @test result.raw_conservation_rel_error < 1.0e-10
+        @test 0.67 - bulk[1] ≈ bulk[2] - p atol = 1.0e-14
+        return bulk[2] - p
     end
+    # A full or overfull cell takes nothing
+    @test all(isapprox.(gains[3:4], 0.0; atol=1.0e-14))
+    # Richardson-Zaki: an empty cell takes the largest flux, a crowded one its own flux
+    flux(p) = p * (1 - p / 0.65)^4.5
+    @test 1.0e-5 < gains[1] < 1.0e-1
+    @test gains[1] / gains[2] ≈ flux(0.65 / 5.5) / flux(0.60) rtol = 1.0e-3
 end
 
 @testset "Weighted correction with an overfull marker, residual $residual" for residual in (
@@ -936,7 +937,6 @@ end
             Xfem=liquid,
             rhosolid=rs,
             rho_metal=rm,
-            phi_pack=0.65,
         )
         @test only(carbon) < 0.01
         @test g.nFe2_m[1] + g.nFe3_m[1] < initial_silicate
@@ -1008,7 +1008,11 @@ end
     w = metal_volume_to_mass_fraction(bulk[1], rm, rs)
     @test g.nFe0_m[1] * Erebus.M_Fe ≈ w rtol = 1.0e-12
     # Methane needs hydrogen and T < 900 K. Its hydrogen leaves the H2 of the gas.
-    @test (g.nCH4_m[1] > 1.0e-6) == (T < 900 && hydrogen > 0)
+    if T < 900 && hydrogen > 0
+        @test 1.0e-6 < g.nCH4_m[1] < 0.01 / Erebus.M_C
+    else
+        @test g.nCH4_m[1] ≈ 0.0 atol = 1.0e-15
+    end
     @test gas.total_dH2_gas + 4 * g.nCH4_m[1] * Erebus.M_H ≈ gas.total_dH_gas atol = 1.0e-14
 end
 
@@ -1030,13 +1034,13 @@ end
         redox_cfg=redox,
         Xfe_bulk=bulk,
     )
-    @test g.nCH4_m[1] > 1.0e-3
+    @test 1.0e-3 < g.nCH4_m[1] < 0.01 / Erebus.M_C
     @test g.nCO_m[1] + g.nCO2_m[1] ≈ 0.0 atol = 1.0e-14
     @test g.nFe0_m[1] ≈ iron rtol = 1.0e-14
     @test bulk[1] ≈ 0.20 atol = 1.0e-14
     # The carbon that finds no oxygen stays as graphite.
     carbon = g.nC_graphite_m[1] + g.nCH4_m[1]
-    @test carbon * Erebus.M_C < 0.01
+    @test carbon * Erebus.M_C ≈ 0.01 rtol = 1.0e-12
     @test g.nC_graphite_m[1] > 0.6 * carbon
 end
 
@@ -1089,7 +1093,7 @@ end
     @test carbon[1] ≈ 0.01 atol = 1.0e-15
     # Pure metal without oxidised iron has nothing to react and stays legal.
     bulk[1] = 1.0
-    g.nFe2_m[1] = 0.0
+    g.nFe0_m[1], g.nFe2_m[1], g.nFe3_m[1] = 1 / 0.055845, 0.0, 0.0
     react!()
     @test bulk[1] ≈ 1.0 atol = 1.0e-15
     @test g.nFe0_m[1] * 0.055845 ≈ 1.0 rtol = 1.0e-12

@@ -366,3 +366,31 @@ Convert parcel metal mass fraction `w_fe` to metal volume fraction `phi_fe`.
     denom = (w / rho_m) + ((1.0 - w) / rho_s)
     return (w / rho_m) / denom
 end
+
+"""
+    metal_fraction_after_reaction(phi_fe::Real, dn_fe0::Real, rho_metal::Real, rho_solid::Real)::Float64
+
+Metal volume fraction after a reaction changes the metallic iron of a parcel.
+
+# Arguments
+- `phi_fe`: Metal volume fraction before the reaction [-].
+- `dn_fe0`: Change of metallic iron per mass of dry rock [mol/kg].
+- `rho_metal`, `rho_solid`: Densities of the metal and the silicate [kg/m^3].
+
+# Returns
+- Metal volume fraction after the reaction [-], also above the packing limit.
+
+# Throws
+- `DomainError` if `phi_fe` is outside [0, 1], or if the new metal leaves no silicate.
+"""
+@inline function metal_fraction_after_reaction(
+    phi_fe::Real, dn_fe0::Real, rho_metal::Real, rho_solid::Real
+)::Float64
+    0.0 <= phi_fe <= 1.0 ||
+        throw(DomainError(phi_fe, "Metal volume fraction must be in [0, 1]"))
+    iszero(dn_fe0) && return Float64(phi_fe)
+    w = metal_volume_to_mass_fraction(phi_fe, rho_metal, rho_solid) + dn_fe0 * M_Fe
+    w < 1.0 ||
+        throw(DomainError(w, "The reaction needs more silicate than the marker holds"))
+    return metal_mass_to_volume_fraction(w, rho_metal, rho_solid)
+end

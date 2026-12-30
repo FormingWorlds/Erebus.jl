@@ -563,6 +563,25 @@ end
         atol=1e-12,
     )
 
+    # Methane from neutral organic hydrogen needs no reductant in the rock: C + 4 H -> CH4
+    c_all_fe3 = Erebus.RedoxComponents(; n_Fe3=1.0)
+    c_h_org = Erebus.pyrolyze_redox_budget(
+        c_all_fe3, 1.0, 0.0, 0.0, 0.0, 1.0; delta_n_h_organic=4.0
+    )
+    @test isapprox(c_h_org.n_CH4, 1.0; atol=1e-12)
+    @test isapprox(c_h_org.n_Fe3, 1.0; atol=1e-12)
+    # The organic hydrogen brings 4 electrons that the inventory did not count before
+    @test isapprox(
+        Erebus.compute_redox_budget(c_h_org; reference=:mantle),
+        Erebus.compute_redox_budget(c_all_fe3; reference=:mantle) - 4.0;
+        atol=1e-12,
+    )
+    for bad in (-1.0, 4.1, NaN)
+        @test_throws DomainError Erebus.pyrolyze_redox_budget(
+            c_all_fe3, 1.0, 0.0, 0.0, 0.0, 1.0; delta_n_h_organic=bad
+        )
+    end
+
     # 9. Error contracts
     @test_throws DomainError Erebus.pyrolyze_redox_budget(c_init, -1.0, 0.0, 0.0, 0.0, 0.0)
     @test_throws DomainError Erebus.pyrolyze_redox_budget(c_init, 1.0, 0.5, 0.0, 0.0, 0.0)
@@ -570,7 +589,6 @@ end
         Erebus.RedoxComponents(), 1.0, 0.0, 1.0, 0.0, 0.0; auto_balance=true
     )
     # Insufficient rock reductants during carbon reduction (CH4 production without rock reductants)
-    c_all_fe3 = Erebus.RedoxComponents(; n_Fe3=1.0)
     @test_throws DomainError Erebus.pyrolyze_redox_budget(
         c_all_fe3, 1.0, 0.0, 0.0, 0.0, 1.0; auto_balance=true
     )
@@ -771,8 +789,9 @@ end
             n_CO2=props.nCO2_m[1],
             n_CH4=props.nCH4_m[1],
         )
+        # Neutral organic hydrogen brings the 4 electrons of each CH4 from outside the inventory
         rb_step = Erebus.compute_redox_budget(c_step_m; reference=:mantle)
-        @test isapprox(rb_step, rb_init_total; atol=1e-12)
+        @test isapprox(rb_step + 4 * props.nCH4_m[1], rb_init_total; atol=1e-12)
 
         prev_c_refr = X_refr_C_m[1]
         prev_c_gr = props.nC_graphite_m[1]
