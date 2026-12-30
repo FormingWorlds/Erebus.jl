@@ -270,27 +270,49 @@ To simulate the complete 0 to 3.5 Ma sequence from a primordial cold start:
 
 ### Follow the heat of a parcel when iron reacts
 
-From the repository root, run the aluminium tests and use their small body to compare two states at the same age.
+From the repository root, compare one dry rock marker before and after pyrolysis at the same age.
+The small body starts at 1000 K and only aluminium-26 supplies radiogenic heat.
 
 ```bash
 julia --project=. -e '
 using Erebus
-include("test/test_al26.jl")
-s = TestAl26.body()
-m = first(s.rock)
-before = TestAl26.power(s)
-metal = s.metal.Xfe_bulk[m]
-Erebus.update_pyrolysis!(s.st, s.co, s.cfg)
-after = TestAl26.power(s)
-@show metal s.metal.Xfe_bulk[m] s.a.al26_ratio_m[m] after / before
+include("benchmarks/validation_water_budget.jl")
+using .WaterBudgetValidation: small_body_config, YEAR_S
+
+base = small_body_config(; T0=1000.0, phi0=0.05, reaction=false, heating=true)
+cfg = SimulationConfig(;
+    grid=base.grid, geometry=base.geometry, solver=base.solver, time=base.time,
+    reaction=base.reaction, thermodynamics=base.thermodynamics,
+    materials=MaterialConfig(; tkm0=base.materials.tkm0, XWsolidm_init=base.materials.XWsolidm_init),
+    coreformation=CoreFormationConfig(; percolation_active=true),
+    redox=RedoxConfig(; active=true, serpentinization_redox=false),
+    refractory=RefractoryConfig(; active=true, kinetics_active=true),
+)
+Erebus.validate_config(cfg)
+mktempdir() do dir
+    st, coords, _, io, _ = Erebus.init_simulation(cfg; output_path=dir)
+    io === nothing || close(io)
+    st.dt = 1000 * YEAR_S
+    a = st.markers
+    m = findfirst(<(3), a.tm)
+    metal = a.Xfe_bulk[m]
+    Erebus.radiogenic_heating!(st, coords, cfg)
+    before = a.hrtotalm[m] / (1 - a.phim[m])
+    Erebus.update_pyrolysis!(st, coords, cfg)
+    Erebus.radiogenic_heating!(st, coords, cfg)
+    after = a.hrtotalm[m] / (1 - a.phim[m])
+    @show metal a.Xfe_bulk[m] a.al26_ratio_m[m] after / before
+end
 '
 ```
 
-Compare the first two values, the metal volume fraction of one marker before and after the reaction.
+Compare the first two values, the metal volume fraction before and after the reaction.
 The second value increases as organic matter breaks down and iron leaves the silicate.
 The third value, the [relative aluminium concentration](../explanations/redox_partitioning_mineralogy.md#Heat-from-aluminium-when-iron-reacts), rises above unity.
-The last value compares [total aluminium power](../validation/core_formation.md#Aluminium-stays-in-the-rock-when-iron-reacts) in watts over all rock markers.
-It equals unity to within round-off because the reaction redistributes iron while the amount of aluminium stays constant.
+
+Divide the heat per unit volume by the solid fraction `1 - a.phim[m]` to exclude pores.
+The last value compares [aluminium power](../validation/core_formation.md#Aluminium-stays-in-the-rock-when-iron-reacts) per cubic metre of dry solid after and before pyrolysis.
+It equals unity to within round-off because the reaction conserves both aluminium and dry solid volume.
 
 ## Related Documentation
 

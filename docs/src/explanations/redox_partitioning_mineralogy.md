@@ -109,7 +109,11 @@ Its mass can change because metal and silicate have different densities.
 The ratio scales only the aluminium term in the [decay power](governing_equations.md#Radiogenic-Decay-Kinetics-and-Hydration-Volume-Scaling).
 The fixed iron-60 concentrations in metal and silicate can change the iron-60 inventory when their volumes change.
 
-**Accretion.** CI chondrites contain a mass fraction of iron of $0.182$ in the model.
+**Accretion.** The aluminium concentration of added rock depends on its metal fraction only when the model tracks metal markers.
+Enable at least one of `coreformation.percolation_active`, `coreformation.settling_active`, `metal_partition.active` or `thermodynamics.hr_fe` to track metal.
+With all four off, the metal fraction of added rock has no effect on aluminium heating.
+
+CI chondrites contain a mass fraction of iron of $0.182$ in the model.
 For a metal mass fraction $w$, the silicate share of the CI material is $s(w)=1-\min(w,0.182)$.
 Only silicate carries aluminium. The reference mass of silicate stops decreasing when the metal share reaches the iron content of CI chondrite.
 Added rock starts with $r_{\mathrm{Al}}=s(w_{\mathrm{initial}})/s(w_{\mathrm{added}})$.
@@ -120,7 +124,10 @@ Each kilogram of added rock has more silicate to share the same aluminium. The i
 When metal flows between markers, the ratio stays on each marker.
 This can change the total inventory if the displaced silicate has a different concentration.
 
-A checkpoint without `al26_ratio_m` gives each metal-bearing marker unit abundance. This loses the local changes from iron reactions and accretion.
+**Restart.** Keep `coreformation.Xfe_bulk` unchanged.
+A forced change with `--force-restart-config` keeps the saved ratios but can change the reference concentration and hence the power.
+A checkpoint without `al26_ratio_m` gives each metal-bearing marker unit abundance.
+This loses the local changes from iron reactions and accretion.
 
 **Where this is checked.** See [the conservation check](../validation/core_formation.md#Aluminium-stays-in-the-rock-when-iron-reacts) and [the example](../tutorials/planetesimal_differentiation.md#Follow-the-heat-of-a-parcel-when-iron-reacts).
 

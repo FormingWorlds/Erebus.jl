@@ -322,9 +322,13 @@ It tests how growth of the solid affects heat.
 A coupled test requires a model for the reaction of metallic iron with water.
 
 Metal flow can leave too little silicate to hold the iron assigned to it.
-In a test with prescribed temperatures and `phi_pack = 1`, one marker retains a silicate mass fraction of only `1.3e-16`.
-The calculation stops when the next reaction leaves zero dry volume outside the metal.
-The same test passes at the default `phi_pack = 0.65`.
+The test `Metal fills a hydrated marker before silicate melting` checks that a pure metal marker skips melt exchange.
+A separate calculation with prescribed temperatures starts with dry rock and `refractory.f_refr_C = 0.01`.
+Pyrolysis at 1000 K reduces all the ferric iron in the selected marker.
+With `coreformation.phi_pack = 1`, metal flow at 1350 K leaves one marker with a silicate mass fraction of only `1.3e-16`.
+At 1800 K the melt reaction would convert the last dry silicate volume to metal.
+The calculation stops because no silicate would remain to hold the aluminium.
+The same dry rock completes the reaction at the default packing limit of 0.65.
 
 !!! details "Test details"
     - **Reference.** Conservation of aluminium at fixed age. The iron and magnetite volumes come from [Robie and Hemingway (1995)](../reference/bibliography.md#Thermodynamics,-Redox-Buffers,-and-Gas-Speciation).
