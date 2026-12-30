@@ -663,6 +663,9 @@ include("test_helpers.jl")
         @reject_config accretion=AccretionConfig(active=true, phi_accreted=1.2)
         @reject_config accretion=AccretionConfig(active=true, Xfe_bulk_accreted=-0.05)
         @reject_config accretion=AccretionConfig(active=true, Xfe_bulk_accreted=1.05)
+        # Metal flow has no place for accreted rock above the packing limit
+        flow = CoreFormationConfig(; percolation_active=true)
+        @reject_config accretion=AccretionConfig(active=true, Xfe_bulk_accreted=0.66) coreformation=flow
 
         # Invalid volatile abundances
         @reject_config accretion=AccretionConfig(active=true, XC_accreted_ppm=-10.0)

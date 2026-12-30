@@ -723,7 +723,7 @@ end
                     if iszero(carbon)
                         @test maximum(a.Xfe_bulk[rock]) ≈ cf.phi_pack atol=1.0e-12
                     else
-                        @test cf.phi_pack < maximum(a.Xfe_bulk[rock]) < 1
+                        @test maximum(a.Xfe_bulk[rock]) ≈ 0.65108 atol=1.0e-5
                     end
                 end
                 initial_p = copy(a.Xfe_bulk[rock])
@@ -761,6 +761,8 @@ end
                 if pass == 1
                     @test 0 < result.n_subcycles <= cf.max_subcycles
                     @test maximum(a.Xfe_bulk[rock]) ≈ cf.phi_pack atol=1e-12
+                elseif carbon > 0
+                    @test maximum(a.Xfe_bulk[rock]) ≈ 0.65108 atol=1.0e-5
                 end
             end
         end
@@ -1063,6 +1065,24 @@ end
     end
 end
 
+@testset "Melt exchange with only the $name array conserves iron" for name in
+                                                                      (:Xfe_bulk, :Xfem)
+    redox = RedoxConfig(; active=true, serpentinization_redox=false)
+    metal = [0.20]
+    g = setup_marker_redox_properties(1, redox; initial_xfe_bulk=metal)
+    g.nFe2_m[1] += g.nFe3_m[1]
+    g.nFe3_m[1] = 0.0
+    iron() = g.nFe0_m[1] + g.nFe2_m[1] + g.nFe3_m[1]
+    total = iron()
+    for melt in (1.0, 0.0)
+        update_marker_redox!(g, [1800.0], [1.0e7], redox; name => metal, Fm=[melt])
+        w = metal_volume_to_mass_fraction(metal[1], 7000.0, 3000.0)
+        @test g.nFe0_m[1] * Erebus.M_Fe ≈ w rtol = 1.0e-12
+        @test iron() ≈ total rtol = 1.0e-12
+    end
+    @test 0.20 < metal[1] < 0.21
+end
+
 @testset "A reaction stops before it uses up the silicate, $reaction" for reaction in
                                                                           (:carbon, :melt)
     # The oxidised iron of 0.03 kg/kg exceeds the mass of the silicate that holds it.
@@ -1088,7 +1108,9 @@ end
         else
             update_marker_redox!(g, [1800.0], [1.0e7], redox; Xfe_bulk=bulk, Fm=[1.0])
         end
+    before = map(copy, (g.nFe0_m, g.nFe2_m, g.nFe3_m))
     @test_throws DomainError react!()
+    @test all(isequal.((g.nFe0_m, g.nFe2_m, g.nFe3_m), before))
     @test bulk[1] ≈ start atol = 1.0e-15
     @test carbon[1] ≈ 0.01 atol = 1.0e-15
     # Pure metal without oxidised iron has nothing to react and stays legal.
