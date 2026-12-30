@@ -32,7 +32,9 @@ output_dir = "output_test"
 savematstep = 2
 ```
 
-In `Erebus.jl`, all `[time]` configuration parameters are specified in Julian years ($1\text{ yr} = 31,557,600\text{ s}$). The value `3168.80878` yr corresponds to $1.0 \times 10^{11}\text{ s}$ per timestep. This configuration runs 2 timesteps of $1.0 \times 10^{11}\text{ s}$ each, using the standard $33 \times 33$ staggered grid with $16,384$ markers.
+Set `dt_initial`, `dt_longest`, `start_time` and `endtime` in Julian years ($1\text{ yr} = 31,557,600\text{ s}$).
+Use integers for the first step (`start_step`) and the last step (`n_steps`).
+This case requests 2 steps of `3168.80878` yr each (about $10^{11}\text{ s}$) on a $33 \times 33$ staggered grid with $16,384$ markers.
 The word `"insulated"` makes a closed box that keeps its heat; [a body that cools](../explanations/boundary_conditions_and_limits.md#Heat-loss-and-the-insulated-box) needs a disk, an atmosphere or surface radiation.
 
 ---

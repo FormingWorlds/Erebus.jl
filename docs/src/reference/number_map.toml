@@ -3474,3 +3474,33 @@ test_name = "test_darcy_elimination.jl"
 page = "explanations/linear_solvers.md"
 number = "1.0e-30"
 test_name = "test_darcy_elimination.jl"
+
+[[entry]]
+page = "explanations/porosity_sintering.md"
+number = "1.0e-4"
+test_name = "test_porosity_henke.jl"
+
+[[entry]]
+page = "explanations/porosity_sintering.md"
+number = "1.0e-2"
+test_name = "test_porosity_henke.jl"
+
+[[entry]]
+page = "validation/porous_shell.md"
+number = "1.0e-4"
+test_name = "test_porosity_henke.jl"
+
+[[entry]]
+page = "validation/porous_shell.md"
+number = "1.0e-2"
+test_name = "test_porosity_henke.jl"
+
+[[entry]]
+page = "explanations/telescoping_domain.md"
+number = "1e-14"
+test_name = "test_telescoping.jl"
+
+[[entry]]
+page = "explanations/telescoping_domain.md"
+number = "1.0e-13"
+test_name = "test_validation_accretion_telescoping.jl"

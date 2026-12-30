@@ -521,6 +521,11 @@ function simulation_loop(
     )
 
     try
+        if cfg.magma_transport.compaction_active
+            @warn "Melt flow and eruption use compaction pressure with the wrong sign. \
+                  Start a new run with magma_transport.compaction_active = false \
+                  and magma_transport.eruption_active = false."
+        end
         for timestep in start_step_val:cfg.time.n_steps
             state.timestep = timestep
             @timeit state.timer "step" begin

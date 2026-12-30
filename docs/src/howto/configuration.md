@@ -6,9 +6,11 @@ For the complete list of parameters, data types, physical units, and default val
 
 ---
 
-## 1. Configure a Hydrothermal Benchmark Simulation
+## 1. Configure a short run with radiogenic heating
 
-To set up a 2D hydrothermal circulation benchmark with radiogenic heating and water phase changes, create a `.toml` configuration file with the following core sections:
+This example follows the first 10 steps of a cold body heated by radioactive decay.
+The ice stays frozen.
+Save these settings in `my_case.toml`.
 
 ```toml
 [grid]
@@ -23,7 +25,7 @@ rcrust   = 50000.0  # Crustal boundary radius [m]
 xcenter  = 70000.0  # Center x-coordinate [m]
 ycenter  = 70000.0  # Center y-coordinate [m]
 psurface = 1000.0   # Surface pressure anchor [Pa]
-spherical_metric = false       # A 2-D disk, as in this benchmark
+spherical_metric = false       # A 2-D disk, as in this example
 gravity_mode     = "poisson2d" # Gravity of the disk
 
 [time]
@@ -32,7 +34,7 @@ dt_longest = 3168.80878  # Maximum timestep [Julian yr] (1e11 s)
 start_time = 2.25e6      # Start time [Julian yr] (2.25 Ma after CAIs)
 endtime    = 15.0e6      # End time [Julian yr] (15.0 Ma)
 start_step = 1           # Starting step index
-n_steps    = 10          # Total steps to run
+n_steps    = 10          # Last step number
 
 [thermodynamics]
 hr_al            = true   # Enable 26Al radiogenic decay heating
@@ -42,7 +44,10 @@ thermal_buoyancy = true   # Enable Darcy thermal buoyancy
 surface_temperature = "insulated"  # Closed box: no heat loss
 ```
 
-The benchmark is a closed box: it keeps all its decay heat.
+This example is a closed box and retains all its decay heat.
+The model age increases from 2.25 to about 2.282 million years (Myr) in 10 steps.
+The run stops at step 10, well before the specified end time of 15 Myr.
+For the benchmark configuration, see the [hydrothermal tutorial](../tutorials/hydrothermal_circulation.md).
 A run of a real body needs a way to lose heat, for example the disk temperature.
 Remove the line `surface_temperature = "insulated"` and add this block:
 
@@ -54,12 +59,12 @@ t_ambient = 170.0    # Disk temperature [K]
 
 Erebus stops before the first step when a run cannot lose heat and does not say `"insulated"`; [Heat loss and the insulated box](../explanations/boundary_conditions_and_limits.md#Heat-loss-and-the-insulated-box) explains why.
 
-Load and execute the configuration in Julia:
+Run the example from Julia.
 
 ```julia
 using Erebus
 
-cfg = load_config("configs/hydrothermal_benchmark.toml")
+cfg = load_config("my_case.toml")
 run_simulation(cfg)
 ```
 
@@ -72,7 +77,7 @@ To model volatile drainage across a cold planetesimal lid and couple it to kinet
 ```toml
 [venting]
 active      = true      # Enable surface boundary venting
-mode        = "robin"   # Conductance-based boundary drainage ("robin" or "hydrofracture_gated")
+mode        = "darcy_sink"  # Use "hydrofracture_gated" to require a tensile breach
 k_vent      = 1.0e-11   # Surface boundary permeability [m^2]
 ice_sealing = true      # Cryogenic conductance reduction below freezing
 t_freeze    = 273.15    # Freezing temperature [K]
@@ -112,7 +117,7 @@ To save simulation state at regular intervals, configure the `[output]` section:
 [output]
 output_dir        = "output_run1"  # Directory for JLD2 output files
 savematstep       = 10             # Save checkpoint every 10 timesteps
-visstep           = 1              # Save visualization outputs every step
+visstep           = 1              # Accepted, but does not schedule plots
 transfer_log_mode = "summary"      # "summary" (default), "full", or "none"
 ```
 
@@ -127,7 +132,6 @@ To resume a simulation from a saved checkpoint, specify `restart_from`:
 output_dir   = "output_run1"
 restart_from = "output_run1/output_00010.jld2"
 savematstep  = 10
-visstep      = 1
 
 [time]
 n_steps = 50  # Advance through step 50
@@ -143,7 +147,9 @@ If the checkpoint has `spherical_metric = true` and `spherical_flow = false`, se
 
 ## 5. Model Protoplanetary Disk Thermal Evolution
 
-To simulate a planetesimal embedded in an evolving protoplanetary disk, configure the `[disk]` section:
+To use this disk model with the first example, change `surface_temperature` from `"insulated"` to `"sticky_air"`.
+Use a single `[disk]` section with the settings below.
+To follow the full transition, increase both `time.n_steps` and `time.endtime`.
 
 ```toml
 [disk]
@@ -159,7 +165,10 @@ p_amb_space         = 1.0e-4               # Post-dispersal vacuum pressure [Pa]
 albedo              = 0.06                 # Post-dispersal Bond albedo
 ```
 
-During the simulation, the external boundary conditions smoothly transition from gas-rich disk conditions to solar radiative equilibrium in vacuum space.
+The disk temperature gives way to solar radiative equilibrium as the gas disperses.
+With `atmosphere.active = true`, [thermal escape and escape driven by extreme ultraviolet radiation](../explanations/atmospheric_coupling_and_escape.md) require zero disk gas density.
+With the transition width above, some gas remains at 15 Myr, so these escape processes cannot start by then.
+The escape calculation in section 2 has no such restriction when `atmosphere.active = false`.
 
 ---
 

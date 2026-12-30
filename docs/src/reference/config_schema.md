@@ -57,7 +57,7 @@ Grid resolution and domain dimensions are configured per simulation run and cons
 | `start_time` | `Float64` | `2.25e+6` | yr | Simulation start time after CAIs (2.25 Ma) | $\ge 0$ |
 | `endtime` | `Float64` | `15.0e+6` | yr | Total simulation end time (15 Ma) | $> \text{start\_time}$ |
 | `start_step` | `Int` | `1` | - | Initial timestep counter index | $\ge 1$ |
-| `n_steps` | `Int` | `10` | - | Total number of computational timesteps | $\ge 1$ |
+| `n_steps` | `Int` | `10` | - | Last permitted step number, including on restart | $\ge 1$ |
 
 ---
 
@@ -72,7 +72,7 @@ Grid resolution and domain dimensions are configured per simulation run and cons
 | `dsubgrids` | `Float64` | `0.0` | - | Subgrid stress diffusion scaling factor | $\ge 0$ |
 | `randomize_composition` | `Bool` | `true` | - | Multiply each rock marker's initial porosity and wet silicate molar fraction by a random factor in `[0.5, 1.5]` (porosity is always clamped to `[poroelasticity.phimin, poroelasticity.phimax]` and wet fraction to `[0, 1]`); set `false` for spatially uniform composition while keeping random sub-cell marker positions | `true` / `false` |
 | `max_plastic_iterations` | `Int` | `10000` | - | Maximum plastic yielding iterations | $\ge 1$ |
-| `max_thermochemical_iterations` | `Int` | `50` | - | Maximum outer thermochemical and phase-change passes per step attempt before snapshot restore and timestep halving (warns below `3` when `reaction.active = true` or below `2` when `ice_latent_heat = true` with pore water) | $\ge 1$ |
+| `max_thermochemical_iterations` | `Int` | `50` | - | Maximum outer thermochemical and phase-change passes per step attempt before the solver restores the snapshot and retries with a smaller time step (warns below `3` when `reaction.active = true` or below `2` when `ice_latent_heat = true` with pore water) | $\ge 1$ |
 | `max_dt_reductions` | `Int` | `5` | - | Maximum timestep reductions on plastic or thermochemical non-convergence | $\ge 1$ |
 | `yerrmax` | `Float64` | `100.0` | Pa | Plastic yielding tolerance: RMS of $\sigma_{\text{II}} - \sigma_{\text{yield}}$ over yielding nodes | $(0, 10^6]$ |
 | `plastic_cycle_window` | `Int` | `10` | - | Minimum passes of a periodic plastic loop state (viscosity, yield flags, Darcy resistances, adaptive trust radii and damping weights when the coupled hydrofracture loop runs, velocities, pressures, Darcy fluxes, residual, time step; period 1 to 10, relative tolerance $10^{-9}$ per value, at least 3 repetitions of the period) that end the plastic loop as not converged; 0 disables; the cycle record keeps $\max(w, 30) + 11$ state copies | $0$ or $4$ to $100$ |
@@ -215,7 +215,7 @@ Grid resolution and domain dimensions are configured per simulation run and cons
 |:---|:---|:---|:---|:---|:---|
 | `output_dir` | `String` | `"output"` | - | Output directory path | Non-empty string |
 | `savematstep` | `Int` | `10` | - | Checkpoint saving frequency | $\ge 1$ |
-| `visstep` | `Int` | `1` | - | Visualization step cadence | $\ge 1$ |
+| `visstep` | `Int` | `1` | - | Accepted but does not schedule plots | $\ge 1$ |
 | `restart_from` | `String` | `""` | - | Checkpoint JLD2 file path to resume simulation from | File path or empty string |
 | `mode` | `Symbol` | `:snapshots` | - | Output storage mode | `:snapshots`, `:telemetry`, `:both` |
 | `telemetrystep` | `Int` | `1` | - | Step cadence for telemetry record streaming | $\ge 1$ |
@@ -365,14 +365,14 @@ Parameters controlling two-phase silicate melt segregation, porous Darcy percola
 | `latent_crystallization` | `Bool` | `true` | - | Enable latent heat release upon subsolidus melt crystallization | `true` / `false` |
 | `exsolution_active` | `Bool` | `true` | - | Enable decompression volatile exsolution coupling | `true` / `false` |
 | `track_depletion` | `Bool` | `true` | - | Enable Lagrangian marker melt extraction and mantle depletion tracking | `true` / `false` |
-| `compaction_active` | `Bool` | `false` | - | Enable [McKenzie (1984)](bibliography.md#Silicate-Melting-and-Magma-Rheology) matrix compaction and dynamic compaction pressure | `true` / `false` |
+| `compaction_active` | `Bool` | `false` | - | Do not enable. The [compaction pressure](../explanations/magma_compaction.md) has the wrong sign in the melt flux and eruption test. | `true` / `false` |
 | `bulk_viscosity_ratio` | `Float64` | `1.0` | - | Ratio of matrix bulk compaction viscosity to shear viscosity | $> 0$ |
 | `min_bulk_porosity` | `Float64` | `0.005` | - | Regularization porosity floor preventing singular bulk viscosity | $\in (0, \phi_{\text{crit}})$ |
 | `compaction_length_min` | `Float64` | `100.0` | m | Minimum allowable compaction length scale | $> 0$ |
 | `compaction_length_max` | `Float64` | `50000.0` | m | Maximum allowable compaction length scale | $\ge \delta_{c,\min}$ |
 | `ponding_active` | `Bool` | `false` | - | Enable crustal magma sill ponding beneath subsolidus lid | `true` / `false` |
-| `eruption_active` | `Bool` | `false` | - | Enable volcanic overpressure hydrofracture eruption | `true` / `false` |
-| `tensile_strength` | `Float64` | `1.0e7` | Pa | Crustal rock tensile strength threshold for volcanic eruption | $> 0$ |
+| `eruption_active` | `Bool` | `false` | - | Do not enable. Eruption requires `compaction_active = true` and uses the same [incorrect pressure sign](../explanations/magma_compaction.md). The eruption test runs only with `ponding_active = true`. | `true` / `false` |
+| `tensile_strength` | `Float64` | `1.0e7` | Pa | Threshold for comparison with the donor rock pressure minus the melt pressure | $> 0$ |
 | `sensible_heat_transport` | `Bool` | `false` | - | Enable advective sensible enthalpy transport by silicate melt migration | `true` / `false` |
 | `cp_melt` | `Float64` | `1200.0` | $\text{J/(kg K)}$ | Specific isobaric heat capacity of liquid silicate melt | $> 0$ |
 | `sill_cooling_active` | `Bool` | `false` | - | Enable dynamic crystallization and latent heat release for ponded crustal magma sills | `true` / `false` |
@@ -458,7 +458,7 @@ Parameters controlling planetary atmospheric accumulation, kinetic Jeans escape,
 | `species_list` | `Vector{Symbol}` | `[:H2O, :H2, :CO, :CO2, :CH4, :N2, :NH3, :H2S, :S2, :SO2]` | - | Volatile species tracked for multi-species escape | valid symbols |
 | `gamma` | `Float64` | `1.4` | - | Atmospheric adiabatic index (ratio of specific heats) | $> 0$ |
 | `hydrodynamic` | `Bool` | `true` | - | Check hydrodynamic energy-limited escape rate ceiling | `true` / `false` |
-| `xuv_driven` | `Bool` | `false` | - | Enable stellar XUV photoevaporation mass loss | `true` / `false` |
+| `xuv_driven` | `Bool` | `false` | - | Use stellar XUV radiation for escape with `atmosphere.active` and `escape.active`. No effect without the coupled atmosphere. | `true` / `false` |
 | `epsilon_xuv` | `Float64` | `0.15` | - | Photoevaporation energy-limited escape efficiency | $> 0$ |
 | `F_xuv_1au_sat` | `Float64` | `1.361` | $\mathrm{W}/\mathrm{m}^2$ | Saturated stellar XUV flux at 1 AU | $\ge 0$ |
 | `t_sat_yr` | `Float64` | `1.0e+8` | yr | Saturated phase duration | $> 0$ |

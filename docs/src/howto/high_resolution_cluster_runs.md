@@ -85,7 +85,8 @@ Key `[solver]` settings:
 - `pardiso_max_refine = 20`: Sets the maximum iterative refinement passes per PARDISO solve (`0` to `30`).
   Each solve tries up to `2` refinement passes first and escalates to `pardiso_max_refine` on the existing LU factors when the row-scaled backward residual exceeds $10^{-10}$.
   High-contrast poroelastic and ice-hydration systems perturb pivots during static supernodal factorization and need this headroom to reach machine backward accuracy, while well-conditioned solves pay at most `2` passes.
-  If the residual still exceeds $10^{-10}$, the solver triggers fresh symbolic analysis and aborts above $10^{-8}$.
+  After refinement, a residual above $10^{-10}$ triggers a new symbolic analysis only if the solve reused the symbolic factorization.
+  The solver stops with an error if the final residual exceeds $10^{-8}$.
 
 ### If the solver refuses a solution
 
@@ -170,6 +171,9 @@ Reproducibility properties differ between the two direct solvers:
 
 - `direct_solver = "umfpack"` runs on 1 thread, strips explicit zero slots before factorization, and refreshes its symbolic pivot choice at the start of each time step while reusing `lu!` during nonlinear passes in that step, preserving bitwise checkpoint-restart identity when `solver.stokes_skip_active = false`.
 - With `solver.stokes_skip_active = true`, the in-memory reference workspace `ws.stokes_skip` is not stored in JLD2 checkpoints, so the first step after a restart always runs a fresh full Stokes-Darcy solve rather than preserving bitwise parity with an unsplit skipping run.
-- `direct_solver = "mkl_pardiso"` persists symbolic nested-dissection factors from step to step and uses parallel OpenMP reductions; it guarantees row-scaled backward residuals below $10^{-8}$ (triggering fresh symbolic analysis above $10^{-10}$) rather than bitwise floating-point identity under different thread counts or checkpoint restarts.
+- `direct_solver = "mkl_pardiso"` persists symbolic nested-dissection factors from step to step and uses parallel OpenMP reductions.
+  The final row-scaled backward residual must be at most $10^{-8}$.
+  Only a solve that reuses the symbolic factorization repeats the analysis if the residual still exceeds $10^{-10}$ after refinement.
+  The results can differ at the bit level across thread counts or after a restart.
 
 Both `simulation_loop` exit cleanup and `reset_workspaces_for_grid!` release native MKL PARDISO factor buffers (`phase = -1`) deterministically, backed by a garbage-collector finalizer on `MKLPardiso64Cache`.
