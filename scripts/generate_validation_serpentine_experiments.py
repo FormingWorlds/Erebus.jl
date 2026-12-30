@@ -293,6 +293,8 @@ def main(output, assets=ROOT / "docs/src/assets"):
     for reaction, last in ((TALC, 400), (CHRYSOTILE, 690)):
         pressures = np.arange(50, last + 1, 5)
         curves.append((pressures, [equilibrium(reaction, p) for p in pressures]))
+    matplotlib.rcParams["svg.fonttype"] = "none"
+    matplotlib.rcParams["font.sans-serif"] = ["DejaVu Sans"]
     matplotlib.rcParams["svg.hashsalt"] = "serpentine-experiments"
     for name, theme in THEMES.items():
         fig = figure(theme, curves)

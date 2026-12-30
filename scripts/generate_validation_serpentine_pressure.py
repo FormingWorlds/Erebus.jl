@@ -143,7 +143,7 @@ def pressure_figure(profiles, core, nodes, rms, theme):
     ):
         c.loglog(nodes, y, marker + "-", color=theme[key], label=where)
     c.set_xticks(nodes, nodes)
-    c.tick_params(axis="x", which="minor", labelbottom=False)
+    c.minorticks_off()
     c.set(
         title="(c) Dense core, random shifts",
         xlabel="Nodes per side",
@@ -183,6 +183,8 @@ def main(data_dir, assets_dir="docs/src/assets", preview_dir=None):
     """
     sample = read_sample(data_dir)
     Path(assets_dir).mkdir(parents=True, exist_ok=True)
+    matplotlib.rcParams["svg.fonttype"] = "none"
+    matplotlib.rcParams["font.sans-serif"] = ["DejaVu Sans"]
     matplotlib.rcParams["svg.hashsalt"] = "serpentine-pressure"
     for name, theme in THEMES.items():
         fig = pressure_figure(*sample, theme)

@@ -5,7 +5,9 @@ Run export_validation_serpentine.jl first. Pass the folder with its CSV files
 as the first argument, followed by the asset folder and an optional preview folder.
 """
 
+import re
 import sys
+from collections import Counter
 from pathlib import Path
 
 import matplotlib
@@ -119,6 +121,7 @@ def mineral_figure(roots, slopes, theme):
             ylabel=("Error (K)", "Relative error (%)")[row],
         )
         for ax in (left, right):
+            ax.minorticks_off()
             ax.set_xlabel("Rock pressure (MPa)")
     finish(fig, ["upper left", "lower left", "upper left", "lower left"], theme)
     return fig
@@ -228,6 +231,8 @@ def main(data_dir, assets_dir="docs/src/assets", preview_dir=None):
     box = read_case(d, "box", "start_K,final_K,wet,heat_J_mol", 2)
     column = read_case(d, "column", "P_Pa,T_K,wet,phi,heat_J_mol,pore_Pa", 402)
     Path(assets_dir).mkdir(parents=True, exist_ok=True)
+    matplotlib.rcParams["svg.fonttype"] = "none"
+    matplotlib.rcParams["font.sans-serif"] = ["DejaVu Sans"]
     matplotlib.rcParams["svg.hashsalt"] = "serpentine"
     for name, theme in THEMES.items():
         for case, fig in (
@@ -241,9 +246,17 @@ def main(data_dir, assets_dir="docs/src/assets", preview_dir=None):
             stem = f"validation_serpentine_{case}_{name}"
             svg = Path(assets_dir) / f"{stem}.svg"
             fig.savefig(svg, metadata={"Date": None})
-            svg.write_text(
-                "\n".join(s.rstrip() for s in svg.read_text().splitlines()) + "\n"
-            )
+            # Repeated labels and markers share their style in the SVG.
+            text = svg.read_text()
+            styles = Counter(re.findall(r' style="([^"]+)"', text))
+            rules = []
+            for style, count in styles.items():
+                if count > 1:
+                    key = f"s{len(rules)}"
+                    text = text.replace(f' style="{style}"', f' class="{key}"')
+                    rules.append(f".{key}{{{style}}}")
+            text = text.replace("</style>", "\n".join(rules) + "</style>")
+            svg.write_text("\n".join(s.rstrip() for s in text.splitlines()) + "\n")
             if preview_dir is not None:
                 Path(preview_dir).mkdir(parents=True, exist_ok=True)
                 fig.savefig(Path(preview_dir) / f"{stem}.png", dpi=100)
