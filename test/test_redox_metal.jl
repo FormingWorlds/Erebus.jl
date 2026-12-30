@@ -683,7 +683,9 @@ end
             reaction=ReactionConfig(; active=false),
             materials=MaterialConfig(; tkm0=fill(1000.0, 3), XWsolidm_init=zeros(3)),
             thermodynamics=ThermalConfig(; hr_al=true, hr_fe=false, phim0=0.05),
-            coreformation=CoreFormationConfig(; percolation_active=true, Xfe_bulk=0.20),
+            coreformation=CoreFormationConfig(;
+                percolation_active=true, settling_active=true, Xfe_bulk=0.20
+            ),
             redox=RedoxConfig(; active=true, serpentinization_redox=false),
             refractory=RefractoryConfig(;
                 active=true, kinetics_active=true, f_refr_C=carbon
@@ -758,8 +760,9 @@ end
                     sum(weights .* (metal_mass ./ 0.055845 .+ mass .* oxidised))
                 end
                 @test amounts[2] ≈ amounts[1] rtol=1e-10
+                @test 0 < result.n_subcycles <= cf.max_subcycles
+                @test count(.!isequal.(a.Xfe_bulk[rock], initial_p)) > 100
                 if pass == 1
-                    @test 0 < result.n_subcycles <= cf.max_subcycles
                     @test maximum(a.Xfe_bulk[rock]) ≈ cf.phi_pack atol=1e-12
                 elseif carbon > 0
                     @test maximum(a.Xfe_bulk[rock]) ≈ 0.65108 atol=1.0e-5
