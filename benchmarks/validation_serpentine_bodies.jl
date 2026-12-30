@@ -88,7 +88,7 @@ function body_config(;
 end
 
 """
-    body_1d(; mineral, shells=240, every=250.0, drain=false) -> NamedTuple
+    body_1d(; mineral, shells=240, every=250.0, drain=false, contract=false) -> NamedTuple
 
 History of the closed body in 1 dimension, with the values of [`reacting_sphere_1d`](@ref).
 
@@ -97,8 +97,15 @@ History of the closed body in 1 dimension, with the values of [`reacting_sphere_
 - `shells`: Number of shells of equal width.
 - `every`: Time between 2 values [yr].
 - `drain`: Water that the rock releases leaves the body.
+- `contract`: The shells contract with their rock and water, and the surface temperature stays at 10 km.
 """
-function body_1d(; mineral::Bool, shells::Integer=240, every::Real=250.0, drain::Bool=false)
+function body_1d(;
+    mineral::Bool,
+    shells::Integer=240,
+    every::Real=250.0,
+    drain::Bool=false,
+    contract::Bool=false,
+)
     return reacting_sphere_1d(
         Erebus.PoreFilling(273.0, 2.0, 1000.0, 1000.0);
         radius=10.0e3,
@@ -108,6 +115,7 @@ function body_1d(; mineral::Bool, shells::Integer=240, every::Real=250.0, drain:
         shells,
         every,
         drain,
+        contract,
         breakdown=mineral ? Erebus.serpentine_temperature : _ -> 2000.0 / 3.0,
     )
 end
