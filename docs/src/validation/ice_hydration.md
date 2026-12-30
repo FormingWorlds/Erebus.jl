@@ -3,6 +3,7 @@
 ## What this page checks
 
 This page checks how `Erebus.jl` melts pore ice, hydrates dry silicate into serpentine, and dehydrates serpentine back to dry rock.
+For the pressure dependence of the mineral law, see [Breakdown of Serpentine](serpentine.md).
 Validation here means that we run `Erebus.jl` on cases with an independent calculation or a standalone model, and check that the two agree.
 Every continuous integration (CI) run executes `Erebus.jl` in Cases 1, 3, 4, 5, 6, 8, and 9, plus a live `Nx = 25` water-limited run in Case 2.
 Case 2 also checks the recorded `Nx = 65` and `Nx = 129` runs, while Case 7 and one Case 3 control use 1-D alone.

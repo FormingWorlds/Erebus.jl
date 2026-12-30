@@ -139,6 +139,50 @@ The 371.8 K in Figure 1 are below the boiling temperature at the central pressur
 In pores that are open to the surface (1 kPa), the same water would boil from 280 K on.
 [Boiling of Pore Water](../explanations/pore_water_boiling.md) explains why the pressure matters.
 
+### Water bound in serpentine
+
+At the same temperature, rock can lose water near the surface and retain it at depth.
+To test how pressure changes the result, use the mineral data for lizardite, a form of serpentine.
+Run the example from the repository root with `julia --project=.`.
+It evaluates the equilibrium at two pressures without a flow calculation.
+
+```julia
+using Erebus
+
+cfg = Erebus.load_config("""
+[reaction]
+active = true
+equilibrium_mode = "mineral_data"
+delta_H = 75000.0
+delta_H_liquid = 40000.0
+
+[thermodynamics]
+surface_temperature = "insulated"
+""")
+
+for pressure in (1e6, 2.8e6)
+    transition = Erebus.serpentine_temperature(pressure)
+    ratio = Erebus.compute_reaction_constant(590.0, pressure, 0.0; cfg=cfg.reaction)
+    wet = 1 / (1 + ratio)
+    println((pressure / 1e6, round(transition; digits=1), round(wet; digits=3)))
+end
+```
+
+The first number is the pressure of the overlying rock plus the surface pressure, in megapascals (MPa).
+The second gives the equilibrium breakdown temperature in kelvin (K).
+The last gives the fraction of wet silicate at 590 K if the pores supply enough water.
+The ratio of dry to wet silicate uses zero excess Gibbs energy (J/mol) at equilibrium.
+
+At 1 MPa, the breakdown temperature is 570.6 K.
+At 2.8 MPa, it rises to 606.6 K.
+The sample at 590 K therefore changes from almost dry to almost fully hydrated as pressure increases.
+Try 600 K in place of 590 K and compare the wet fractions.
+
+The reaction takes 40000 J/mol for release into liquid water.
+The steam setting is 75000 J/mol.
+This example leaves boiling off, so the reaction uses the liquid value.
+See [how the mineral data set the breakdown temperature](../explanations/hydration_and_hydrothermal.md#Breakdown-of-lizardite-at-rock-pressure) and [the pressure check](../validation/serpentine.md#Pressure-at-the-centre-and-half-radius).
+
 ---
 
 **Where this is checked.** `test/test_integration.jl` runs 2 steps of `configs/hydrothermal_benchmark.toml` and verifies that temperature stays finite and positive and that Darcy flux stays finite.

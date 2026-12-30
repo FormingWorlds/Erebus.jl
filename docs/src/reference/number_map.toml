@@ -3744,3 +3744,128 @@ test_name = "test_serpentine.jl"
 page = "reference/config_schema.md"
 number = "75000.0"
 test_name = "test_serpentine.jl"
+
+[[entry]]
+page = "validation/serpentine.md"
+number = "65"
+test_name = "test_serpentine.jl"
+
+[[entry]]
+page = "validation/serpentine.md"
+number = "129"
+test_name = "test_serpentine.jl"
+
+[[entry]]
+page = "validation/serpentine.md"
+number = "0.01"
+test_name = "test_serpentine.jl"
+
+[[entry]]
+page = "validation/serpentine.md"
+number = "0.02"
+test_name = "test_serpentine.jl"
+
+[[entry]]
+page = "validation/serpentine.md"
+number = "1e-12"
+test_name = "test_serpentine.jl"
+
+[[entry]]
+page = "validation/serpentine.md"
+number = "3000"
+test_name = "test_serpentine.jl"
+
+[[entry]]
+page = "validation/serpentine.md"
+number = "7000"
+test_name = "test_serpentine.jl"
+
+[[entry]]
+page = "validation/serpentine.md"
+number = "0.6"
+test_name = "test_serpentine.jl"
+
+[[entry]]
+page = "validation/serpentine.md"
+number = "10"
+test_name = "test_serpentine.jl"
+
+[[entry]]
+page = "validation/serpentine.md"
+number = "2e8"
+test_name = "test_serpentine.jl"
+
+[[entry]]
+page = "validation/serpentine.md"
+number = "280"
+test_name = "test_serpentine.jl"
+
+[[entry]]
+page = "validation/serpentine.md"
+number = "480"
+test_name = "test_serpentine.jl"
+
+[[entry]]
+page = "validation/serpentine.md"
+number = "150"
+test_name = "test_serpentine.jl"
+
+[[entry]]
+page = "validation/serpentine.md"
+number = "40000"
+test_name = "test_serpentine.jl"
+
+[[entry]]
+page = "validation/serpentine.md"
+number = "1e-6"
+test_name = "test_serpentine.jl"
+
+[[entry]]
+page = "validation/serpentine.md"
+number = "1e-4"
+test_name = "test_serpentine.jl"
+
+[[entry]]
+page = "validation/serpentine.md"
+number = "0.4"
+test_name = "test_serpentine.jl"
+
+[[entry]]
+page = "validation/serpentine.md"
+number = "540"
+test_name = "test_serpentine.jl"
+
+[[entry]]
+page = "validation/serpentine.md"
+number = "640"
+test_name = "test_serpentine.jl"
+
+[[entry]]
+page = "validation/serpentine.md"
+number = "570.6"
+test_name = "test_serpentine.jl"
+
+[[entry]]
+page = "validation/serpentine.md"
+number = "606.6"
+test_name = "test_serpentine.jl"
+
+[[entry]]
+page = "tutorials/hydrothermal_circulation.md"
+number = "570.6"
+test_name = "test_serpentine.jl"
+
+[[entry]]
+page = "tutorials/hydrothermal_circulation.md"
+number = "606.6"
+test_name = "test_serpentine.jl"
+
+[[entry]]
+page = "tutorials/hydrothermal_circulation.md"
+number = "40000.0"
+test_name = "test_serpentine.jl"
+
+[[entry]]
+page = "tutorials/hydrothermal_circulation.md"
+number = "75000.0"
+test_name = "test_serpentine.jl"
