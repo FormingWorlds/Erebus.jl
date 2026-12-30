@@ -588,3 +588,216 @@ using Erebus
         @test isapprox(w_conv, w_cur_4 + dw_fe_4; rtol=1e-12)
     end
 end
+
+@testset "Metal formed above the packing limit" begin
+    @testset "Exchange between adjacent cells, receiver ($p, $other)" for (p, other) in (
+        (0.60, 0.60), (0.60, 0.66), (0.65, 0.65), (0.68, 0.68)
+    )
+        co = GridCoordinates(GridConfig(; Nx=5, Ny=9, xsize=25000.0, ysize=45000.0))
+        cfg = CoreFormationConfig(;
+            percolation_active=true, settling_active=false, k_metal_ref=1.0e-9
+        )
+        # The receiver cell has either two identical markers or one overfull marker.
+        bulk = [0.67, p, other]
+        initial = copy(bulk)
+        result = apply_metal_segregation!(
+            fill(2.5 * co.dx, 3),
+            [3.5, 4.5, 4.5] .* co.dy,
+            ones(Int, 3),
+            fill(1350.0, 3),
+            fill(0.05, 3),
+            bulk,
+            copy(bulk),
+            3,
+            1.0e5,
+            cfg;
+            coords=co,
+            xcenter=co.xsize / 2,
+            ycenter=co.ysize,
+            rplanet=1.0e6,
+            gx=zeros(co.Ny1, co.Nx1),
+            gy=fill(0.1, co.Ny1, co.Nx1),
+            Fm=zeros(3),
+            spherical_metric=false,
+            sensible_heat_exchange=false,
+            dissipation_heating=false,
+        )
+        @test result.raw_conservation_rel_error < 1.0e-10
+        @test sum(bulk) ≈ sum(initial) rtol=1.0e-10
+        if other > cfg.phi_pack
+            @test bulk[3] ≈ initial[3] atol=1.0e-14
+        else
+            @test bulk[3] ≈ bulk[2] atol=1.0e-14
+        end
+        if p < cfg.phi_pack
+            @test cfg.phi_pack < bulk[1] < initial[1]
+            @test p < bulk[2] <= cfg.phi_pack
+            @test initial[1] - bulk[1] ≈ (bulk[2] - p) + (bulk[3] - other) atol=1.0e-14
+        else
+            @test bulk ≈ initial atol=1.0e-14
+        end
+    end
+
+    @testset "Isolated rock with volume fraction $p" for p in (
+        0.65, 0.80, prevfloat(1.0), 1.0, 1.01, -eps(), Inf, -Inf, NaN
+    )
+        cfg = CoreFormationConfig(; percolation_active=true)
+        co = GridCoordinates(GridConfig(; Nx=5, Ny=5))
+        bulk = [p]
+        args = (
+            [co.xcenter],
+            [co.ycenter],
+            [1],
+            [1350.0],
+            [0.05],
+            bulk,
+            copy(bulk),
+            1,
+            1.0e5,
+            cfg,
+        )
+        if 0 <= p < 1
+            r = apply_metal_segregation!(args...; coords=co)
+            @test iszero(r.raw_conservation_rel_error)
+        else
+            @test_throws DomainError apply_metal_segregation!(args...; coords=co)
+        end
+        @test isequal(only(bulk), p)
+    end
+
+    @testset "Transport on both sides of melt exchange, carbon $carbon" for carbon in
+                                                                            (0.0, 0.01)
+        cfg = SimulationConfig(;
+            grid=GridConfig(; Nx=11, Ny=11, xsize=20000.0, ysize=20000.0),
+            geometry=GeometryConfig(;
+                spherical_metric=true,
+                spherical_flow=true,
+                rplanet=7000.0,
+                rcrust=7000.0,
+                xcenter=10000.0,
+                ycenter=10000.0,
+            ),
+            solver=SolverConfig(; randomize_composition=false, seed=42),
+            reaction=ReactionConfig(; active=false),
+            materials=MaterialConfig(; tkm0=fill(1000.0, 3), XWsolidm_init=zeros(3)),
+            thermodynamics=ThermalConfig(; hr_al=true, hr_fe=false, phim0=0.05),
+            coreformation=CoreFormationConfig(; percolation_active=true, Xfe_bulk=0.20),
+            redox=RedoxConfig(; active=true, serpentinization_redox=false),
+            refractory=RefractoryConfig(;
+                active=true, kinetics_active=true, f_refr_C=carbon
+            ),
+            melting=MeltingConfig(; active=true),
+        )
+        mktempdir() do dir
+            st, co, _, io, _ = Erebus.init_simulation(cfg; output_path=dir)
+            io === nothing || close(io)
+            st.dt = 1000.0 * 31557600.0
+            a = st.markers
+            g = a.groups.redox
+            rock = findall(<(3), a.tm)
+            cf = cfg.coreformation
+            r = hypot.(a.xm[rock] .- co.xcenter, a.ym[rock] .- co.ycenter)
+            weights = 2 .* max.(r, 0.5e-12 * min(co.dx, co.dy))
+            @test !isempty(rock) && maximum(r) <= cfg.geometry.rplanet
+            Erebus.interpolate_markers_to_grid!(st, co, cfg)
+            Erebus.update_pyrolysis!(st, co, cfg)
+            a.tkm[rock] .= 1350.0
+            a.Xfem[rock] .= a.Xfe_bulk[rock]
+            for pass in 1:2
+                if pass == 2
+                    a.tkm[rock] .= 1800.0
+                    rho = cfg.materials.rhosolidm[a.tm[rock]]
+                    before = copy(a.Xfe_bulk[rock])
+                    silicate = g.nFe2_m[rock] .+ g.nFe3_m[rock]
+                    Erebus.interpolate_markers_to_grid!(st, co, cfg)
+                    totals = map(
+                        (before, a.Xfe_bulk[rock]),
+                        (silicate, g.nFe2_m[rock] .+ g.nFe3_m[rock]),
+                    ) do p, n
+                        metal = cf.rho_metal .* p
+                        n .+ metal ./ (metal .+ rho .* (1 .- p)) ./ 0.055845
+                    end
+                    @test all(isapprox.(totals[1], totals[2]; rtol=1.0e-10))
+                    if iszero(carbon)
+                        @test maximum(a.Xfe_bulk[rock]) ≈ cf.phi_pack atol=1.0e-12
+                    else
+                        @test cf.phi_pack < maximum(a.Xfe_bulk[rock]) < 1
+                    end
+                end
+                metal = sum(weights .* a.Xfe_bulk[rock])
+                fe2, fe3 = copy(g.nFe2_m[rock]), copy(g.nFe3_m[rock])
+                result = apply_metal_segregation!(
+                    a.xm,
+                    a.ym,
+                    a.tm,
+                    a.tkm,
+                    a.phim,
+                    a.Xfe_bulk,
+                    a.Xfem,
+                    length(a.tm),
+                    5.0e9,
+                    cf;
+                    coords=co,
+                    xcenter=co.xcenter,
+                    ycenter=co.ycenter,
+                    rplanet=cfg.geometry.rplanet,
+                    Fm=a.Fm,
+                )
+                @test result.raw_conservation_rel_error < 1.0e-10
+                @test sum(weights .* a.Xfe_bulk[rock]) ≈ metal rtol=1.0e-10
+                @test isequal(g.nFe2_m[rock], fe2) && isequal(g.nFe3_m[rock], fe3)
+            end
+        end
+    end
+end
+
+@testset "Weighted correction with an overfull marker, residual $residual" for residual in (
+    -0.003, 0.003
+)
+    # Impose a small imbalance in the second cell to exercise the correction itself.
+    cfg = CoreFormationConfig(; percolation_active=true)
+    weights = [2.0, 1.0]
+    bulk = [0.68, 0.30]
+    initial = sum(weights .* bulk)
+    cells = [1.36 0.30]
+    raw = Erebus._redistribute_metal_markers!(
+        bulk,
+        copy(bulk),
+        [0.5, 1.5],
+        [0.5, 0.5],
+        [1, 1],
+        2,
+        cells .+ [0.0 residual],
+        cells,
+        zeros(1, 2),
+        [0.0 0.35],
+        [2.0 1.0],
+        cfg;
+        Xfe_H_m=nothing,
+        Xfe_C_m=nothing,
+        Xfe_N_m=nothing,
+        Xfe_S_m=nothing,
+        m_fe_H=zeros(0, 0),
+        m_fe_C=zeros(0, 0),
+        m_fe_N=zeros(0, 0),
+        m_fe_S=zeros(0, 0),
+        track_volatiles=false,
+        xcenter=1.0,
+        ycenter=0.5,
+        rplanet=2.0,
+        dx_val=1.0,
+        dy_val=1.0,
+        Nx_val=2,
+        Ny_val=1,
+        dr_min=1.0,
+        spherical_metric=true,
+        w3d_m=weights,
+    )
+    @test raw ≈ abs(residual) / initial rtol=1.0e-12
+    @test sum(weights .* bulk) ≈ initial rtol=1.0e-12
+    # A small excess can draw from both markers. Only the second has space for a gain.
+    @test 0.68 - abs(residual) / 2 <= bulk[1] <= 0.68
+    if residual < 0
+        @test bulk[1] ≈ 0.68 atol=1.0e-14
+    end
+end

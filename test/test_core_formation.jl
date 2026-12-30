@@ -1622,7 +1622,7 @@ using Logging
             @test m_int isa Int
             @test 1 <= m_int <= marknum
             fill!(Xfe_bulk, 0.20)
-            Xfe_bulk[m_int] = 0.80 # exceeds phi_pack = 0.65
+            Xfe_bulk[m_int] = 1.0 # No silicate remains.
             cfg_guard = CoreFormationConfig(percolation_active=true, phi_pack=0.65)
             @test_throws DomainError apply_metal_segregation!(
                 xm,
