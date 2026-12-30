@@ -762,9 +762,9 @@ end
                 @test amounts[2] ≈ amounts[1] rtol=1e-10
                 @test 0 < result.n_subcycles <= cf.max_subcycles
                 @test count(.!isequal.(a.Xfe_bulk[rock], initial_p)) > 100
-                if pass == 1
+                if pass == 1 || iszero(carbon)
                     @test maximum(a.Xfe_bulk[rock]) ≈ cf.phi_pack atol=1e-12
-                elseif carbon > 0
+                else
                     @test maximum(a.Xfe_bulk[rock]) ≈ 0.65108 atol=1.0e-5
                 end
             end
@@ -1066,18 +1066,21 @@ end
     @test g.nC_graphite_m[1] > 0.6 * carbon
 end
 
-@testset "Carbon takes only the oxygen that the iron holds" begin
+@testset "Carbon takes only the oxygen that the iron holds, $T K" for (T, organic_c, h) in (
+    (1000.0, 0.01, 0.0), (850.0, 0.02, 0.0005)
+)
     redox = RedoxConfig(; active=true, serpentinization_redox=false)
     g = setup_marker_redox_properties(1, redox; initial_xfe_bulk=[0.20])
     g.nFe2_m[1], g.nFe3_m[1] = 0.10, 0.02
     iron = g.nFe0_m[1]
+    rest = [organic_c]
     update_marker_pyrolysis!(
-        [1000.0],
+        [T],
         1000.0 * 31557600.0,
         [0.05],
-        [0.01],
+        rest,
         [0.0],
-        [0.0],
+        [h],
         RefractoryConfig(; active=true, kinetics_active=true);
         redox_props=g,
         redox_cfg=redox,
@@ -1087,8 +1090,10 @@ end
     @test g.nCO_m[1] + 2 * g.nCO2_m[1] ≈ 0.10 + 1.5 * 0.02 rtol = 1.0e-10
     @test g.nFe2_m[1] + g.nFe3_m[1] ≈ 0.0 atol = 1.0e-12
     @test g.nFe0_m[1] ≈ iron + 0.12 rtol = 1.0e-12
-    carbon = g.nC_graphite_m[1] + g.nCO_m[1] + g.nCO2_m[1]
-    @test carbon * Erebus.M_C ≈ 0.01 rtol = 1.0e-12
+    # At 850 K methane takes all organic hydrogen, also when the oxygen is used up
+    @test g.nCH4_m[1] ≈ h / Erebus.M_H / 4 atol = 1.0e-4
+    carbon = g.nC_graphite_m[1] + g.nCO_m[1] + g.nCO2_m[1] + g.nCH4_m[1]
+    @test carbon * Erebus.M_C + rest[1] ≈ organic_c rtol = 1.0e-12
 end
 
 @testset "Metal volume fraction after a change of the metallic iron" begin
