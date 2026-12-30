@@ -214,18 +214,23 @@ If any post-check detects plastic yielding, hydrofracture opening, surface venti
 
 Reuse requires all ten conditions.
 The solver checks yield and volume sources across the grid.
-For temperature and displacement it checks the rock and a one-cell halo.
+The reference is the last full flow solution that the solver stored for reuse.
+The mask covers pressure nodes in rock and a halo one cell wide.
+The solver uses this mask for temperature, displacement, stress, porosity and compaction viscosity.
+It checks shear viscosity at a basic node only if the mask includes all four adjacent pressure nodes.
 
 1. Step 2 and any pause after velocity drift are over.
    The step writes no checkpoint and fewer than 10 consecutive steps used the same solution.
-2. The step advances without a retry or resynchronization after accretion.
+2. The step number exceeds the reference step number.
+   The step advances without a retry or resynchronization after accretion.
 3. Neither the reference solution nor the grid shows plastic yield or hydrofracture.
 4. Radius and ambient pressure stay within tolerance of the reference.
 5. Dehydration, solid reactions and surface vents each change the volume fraction by at most $10^{-4}$ per step.
    Any [steam loss array](governing_equations.md#Solid-Momentum-and-Mass-Continuity) prevents reuse, even with zero rates.
-   The first step without it also needs a new solution.
+   The first step without the array must compute a fresh solution.
+   Later steps can reuse that solution if all ten conditions hold.
 6. Rock stays below its solidus, with no silicate melt and negligible segregation speed.
-7. Viscoelastic shear stress increases by at most $25\;\text{kPa}$.
+7. The magnitude of the viscoelastic stress increment due to the strain rate is at most $25\;\text{kPa}$ per step.
 8. Cumulative rock displacement and fluid displacement per step stay within 0.05 cells.
 9. Temperature changes by at most 5 K from the reference.
    Absolute changes in the natural logarithms of porosity and viscosity stay within 0.05 and 0.10, respectively.

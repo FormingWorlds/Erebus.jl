@@ -127,8 +127,11 @@ end
         end
         trial[3, 3] = trial[7, 8] = 1.0e-15
         corners = sealed_cell_rows(args...; steam_loss=trial)
-        @test isapprox(sum(corners.rhs - control.rhs), -2.0e-15; rtol=1.0e-14)
-        @test count(!iszero, corners.rhs - control.rhs) == 2
+        expected = zeros(length(control.rhs))
+        for (i, j) in ((3, 3), (7, 8))
+            expected[dof * (LinearIndices(trial)[i, j] - 1) + 3] = -1.0e-15
+        end
+        @test isapprox(corners.rhs - control.rhs, expected; rtol=1.0e-14)
         fill!(trial, 0.0)
         trial[4, 5] = 1.0e-15
         @test_throws ArgumentError sealed_cell_rows(
@@ -150,6 +153,10 @@ end
                 dof, 0.2, 1.0e21, dt; steam_loss=zeros(9, 10)
             )
         end
+        # Test the assembly limit in isolation from the available water stock.
+        trial[4, 5] = prevfloat(1.0e-8)
+        limit = sealed_cell_rows(args...; steam_loss=trial)
+        @test isapprox(limit.rhs[limit.pr], -trial[4, 5]; rtol=1.0e-14)
         for bad in (-1.0e-15, -Inf, NaN, Inf, 1.0e-8, 2.0e-8)
             trial[4, 5] = bad
             @test_throws DomainError sealed_cell_rows(args...; steam_loss=trial)
@@ -364,14 +371,25 @@ end
                 ws, state.markers, coords
             )
             ws.rock_halo_p = halo
-            ws.hydromech.steam_loss[11, 11] = NaN
-            @test_throws DomainError Erebus.assemble_and_solve_hydromechanical!(
-                args...; solve...
-            )
-            @test_throws DomainError Erebus._assemble_hm_for_hf_newton!(
-                args..., bs, bf, nothing
-            )
-            ws.hydromech.steam_loss[11, 11] = 0.0
+            loss = ws.hydromech.steam_loss
+            for bad in (NaN, Inf, -1.0e-15)
+                loss[7, 3] = bad
+                @test_throws ArgumentError Erebus.assemble_and_solve_hydromechanical!(
+                    args...; solve...
+                )
+                @test_throws ArgumentError Erebus._assemble_hm_for_hf_newton!(
+                    args..., bs, bf, nothing
+                )
+                loss[7, 3] = 0.0
+                loss[11, 11] = bad
+                @test_throws DomainError Erebus.assemble_and_solve_hydromechanical!(
+                    args...; solve...
+                )
+                @test_throws DomainError Erebus._assemble_hm_for_hf_newton!(
+                    args..., bs, bf, nothing
+                )
+                loss[11, 11] = 0.0
+            end
             ws.hydromech.steam_loss[7, 3] = 1.0e-5 / state.dt
             # A mask from another step can still mark this air node as rock.
             ws.rock_p_raw[7, 3] = true
@@ -386,11 +404,18 @@ end
             @test !cfg.solver.stokes_skip_active
             ws.hydromech.steam_loss[7, 3] = 0.0
             rate = 1.0e-5 / state.dt
-            ws.hydromech.steam_loss[11, 11] = rate
+            # The diagonal neighbour (7, 3) is air. The edge node still has rock.
+            loss[8, 4] = rate
+            Erebus.assemble_and_solve_hydromechanical!(args...; solve...)
+            edge = (3 * coords.Ny1 + 7) * ws.hydromech.dof_per_node + 3
+            @test isapprox(ws.R[edge], -rate; rtol=1.0e-8)
+            loss[8, 4] = 0.0
+            loss[11, 11] = rate
             ws.rock_p_raw[11, 11] = false
             flow = Erebus.solve_stokes_darcy!(
                 args...; titer=1, dt_step_initial=state.dt, skip_lse_solve=true
             )
+            @test flow.plastic_converged
             @test !flow.did_skip_lse
             @test ws.rock_p_raw[11, 11]
             row = (10 * coords.Ny1 + 10) * ws.hydromech.dof_per_node + 3
@@ -399,15 +424,65 @@ end
             ws.stokes_skip.has_ref = true
             Erebus._finalize_thermomechanical_step!(
                 args...;
-                plastic_converged=true,
+                plastic_converged=flow.plastic_converged,
                 thermochemical_converged=true,
                 step_did_skip=false,
-                max_plastic_passes=1,
-                n_flips_step_total=0,
+                max_plastic_passes=flow.n_plastic_passes,
+                n_flips_step_total=flow.n_flips_step_total,
                 dt_reduced_by_maxDT=false,
             )
             @test isnothing(ws.hydromech.steam_loss)
             @test !ws.stokes_skip.has_ref
+            Erebus._finalize_simulation_loop!(ws, nothing)
+        end
+    end
+end
+
+@testset "Steam loss persists through the outer pressure iterations" begin
+    for condensed in (false, true)
+        mktempdir() do dir
+            cfg = override_config(
+                default_config(),
+                Dict{String,Any}(
+                    "grid.Nx" => 9,
+                    "grid.Ny" => 9,
+                    "solver.darcy_elimination" => condensed,
+                    "solver.stokes_skip_active" => true,
+                    "solver.randomize_composition" => false,
+                    "reaction.active" => false,
+                    "venting.active" => false,
+                    "output.output_dir" => dir,
+                ),
+            )
+            state, coords, ws, io, _ = init_simulation(cfg; output_path=dir)
+            io !== nothing && close(io)
+            Erebus.interpolate_markers_to_grid!(
+                state, coords, cfg; rock_p_raw=ws.rock_p_raw, rock_halo_p=ws.rock_halo_p
+            )
+            state.timestep = 2
+            hm = ws.hydromech
+            rate = 1.0e-5 / state.dt
+            hm.steam_loss = zeros(size(state.grids.DMP))
+            hm.steam_loss[4, 5] = rate
+            # A large initial pressure error forces a second pass. Each pass
+            # saves its input pressure before the flow solve.
+            seed = 1.0e8
+            fill!(state.grids.pf, seed)
+            result = Erebus.solve_thermomechanical_iterations!(
+                state, coords, cfg, ws; dt_step_initial=state.dt
+            )
+            @test result.plastic_converged
+            @test result.thermochemical_converged
+            @test abs(hm.pf_prev_iter[4, 5] - seed) > cfg.reaction.pferrmax
+            row = (4 * coords.Ny1 + 3) * hm.dof_per_node + 3
+            @test isapprox(ws.R[row], -rate; rtol=1.0e-8)
+            @test isnothing(hm.steam_loss)
+            @test !ws.stokes_skip.has_ref
+            hm.steam_loss = zeros(size(state.grids.DMP))
+            hm.steam_loss[4, 5] = -rate
+            @test_throws DomainError Erebus.solve_thermomechanical_iterations!(
+                state, coords, cfg, ws; dt_step_initial=state.dt
+            )
             Erebus._finalize_simulation_loop!(ws, nothing)
         end
     end
