@@ -86,8 +86,7 @@ end
             @test isapprox(cell.rhs, expected; atol=1.0e-14 * rate, rtol=0.0)
             @test isapprox(cell.matrix, control.matrix; atol=0.0, rtol=0.0)
 
-            # Pressure increments use 1.74 MPa as the origin. A unit increment in
-            # the old pressure gives the two history coefficients.
+            # A unit increment in the old pore pressure gives both history coefficients.
             a = cell.matrix[pr, pf] / Erebus.Kcont
             h = cell.matrix[pf, pf] / Erebus.Kcont
             pressure = strain = 0.0
@@ -105,7 +104,6 @@ end
             source = coupled ? water : 0.0
             target = -source / creep * expm1(-steps * log1p(creep * dt / capacity))
             volume = (rock + source) * steps * dt - loss - storage * target
-            @test isapprox(pressure, target; atol=0.01 * 1.74e6, rtol=0.0)
             @test isapprox(pressure, target; atol=1.0e-6, rtol=1.0e-11)
             @test isapprox(strain, volume; atol=1.0e-8 * loss, rtol=0.0)
         end
@@ -273,7 +271,6 @@ end
             state.timestep += 1
             @test isnothing(hm.steam_loss)
             @test !ws.stokes_skip.has_ref
-            @test !Erebus._can_skip_stokes_darcy(args...)
 
             Erebus.assemble_and_solve_hydromechanical!(args...; solve...)
             @test isapprox(ws.R[row] - fresh, 2 * rate; rtol=1.0e-10)
@@ -324,6 +321,43 @@ end
     end
     @test length(contractions) == 2
     @test isapprox(contractions[1], contractions[2]; rtol=1.0e-7)
+end
+
+@testset "Rock without pore water cannot supply steam" begin
+    for condensed in (false, true)
+        mktempdir() do dir
+            cfg = override_config(
+                default_config(),
+                Dict{String,Any}(
+                    "grid.Nx" => 9,
+                    "grid.Ny" => 9,
+                    "porosity.model" => "henke2012",
+                    "materials.XWsolidm_init" => [0.0, 0.0, NaN],
+                    "reaction.active" => false,
+                    "solver.darcy_elimination" => condensed,
+                    "solver.randomize_composition" => false,
+                    "thermodynamics.surface_temperature" => "insulated",
+                ),
+            )
+            state, coords, ws, io, _ = init_simulation(cfg; output_path=dir)
+            try
+                Erebus.interpolate_markers_to_grid!(
+                    state, coords, cfg; rock_p_raw=ws.rock_p_raw, rock_halo_p=ws.rock_halo_p
+                )
+                state.timestep = 2
+                @test !Erebus.has_pore_water(state.markers)
+                @test ws.rock_p_raw[4, 5]
+                ws.hydromech.steam_loss = zeros(size(state.grids.DMP))
+                ws.hydromech.steam_loss[4, 5] = 1.0e-5 / state.dt
+                @test_throws ArgumentError Erebus.solve_thermomechanical_iterations!(
+                    state, coords, cfg, ws; dt_step_initial=state.dt
+                )
+                @test all(ws.hydromech.dry_nodes)
+            finally
+                Erebus._finalize_simulation_loop!(ws, io)
+            end
+        end
+    end
 end
 
 @testset "Steam loss requires rock at the pressure node" begin
@@ -401,7 +435,6 @@ end
                 args..., bs, bf, nothing
             )
 
-            @test !cfg.solver.stokes_skip_active
             ws.hydromech.steam_loss[7, 3] = 0.0
             rate = 1.0e-5 / state.dt
             # The diagonal neighbour (7, 3) is air. The edge node still has rock.

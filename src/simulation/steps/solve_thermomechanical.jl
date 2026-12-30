@@ -423,6 +423,9 @@ $(SIGNATURES)
 Each iteration passes the time step of its previous reaction call as `dt_prev`, so the
 reaction scales its previous iterate to the current time step. Returns a `NamedTuple` with
 the convergence flags and `dt_next`.
+
+A finished or rejected step clears `ws.hydromech.steam_loss`. An exception leaves the
+array in place. The caller must call `restore_step_state!` before another attempt.
 """
 function solve_thermomechanical_iterations!(
     state::SimulationState,

@@ -12,6 +12,7 @@ const DEFAULT_TEST_WEIGHTS = (
     "test_validation_ice_hydration.jl" => 16.0,
     "test_validation_sphere_l16_3d.jl" => 13.9,
     "test_melting_shell.jl" => 9.6,
+    "test_steam_loss.jl" => 8.2,  # 1 Linux coverage run on 1 CPU
     "test_validation_hydrothermal_flow.jl" => 6.9,
     "test_validation_porous_shell.jl" => 6.6,
     "test_validation_i2elvis_crosscode.jl" => 5.9,

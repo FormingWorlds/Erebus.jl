@@ -664,8 +664,8 @@ $(SIGNATURES)
     - steam_loss: prescribed loss per current bulk volume [1/s] at interior P
       nodes with a fluid equation, or `nothing`. The caller must restrict the loss
       to material that supplies water. The dry flags do not identify sticky air.
-      The rock closes by the full volume as steam escapes. The water equation
-      receives no liquid source from this loss.
+      The full loss enters the rock equation alone. Pressure changes can absorb
+      part of the loss, so the rock can contract by less in a short step.
     - spherical_flow: use the spherical slice: weighted continuity rows
       (`flow_metric_face_weights`) and momentum rows with `tau_33` (`_add_spherical_momentum!`);
       needs `xcenter`, `ycenter`
@@ -1523,8 +1523,8 @@ from 6 to 4 unknowns per node: [vx_solid, vy_solid, P_total, P_fluid].
     - steam_loss: prescribed loss per current bulk volume [1/s] at interior P
       nodes with a fluid equation, or `nothing`. The caller must restrict the loss
       to material that supplies water. The dry flags do not identify sticky air.
-      The rock closes by the full volume as steam escapes. The water equation
-      receives no liquid source from this loss.
+      The full loss enters the rock equation alone. Pressure changes can absorb
+      part of the loss, so the rock can contract by less in a short step.
     - xcenter, ycenter: planet centre [m], or `nothing` (70 km for the venting term)
     - spherical_flow: use the spherical slice: weighted continuity rows
       (`flow_metric_face_weights`) and momentum rows with `tau_33` (`_add_spherical_momentum!`);

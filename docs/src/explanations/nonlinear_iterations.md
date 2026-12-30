@@ -212,26 +212,29 @@ If any post-check detects plastic yielding, hydrofracture opening, surface venti
 
 ### Ten Safety Conditions for Skipping a Flow Solve
 
-Reuse requires all ten conditions.
+On the first outer pass, reuse requires all ten conditions.
+If that pass reuses the flow solution, later passes recheck only condition 5 while reuse continues.
 The solver checks yield and volume sources across the grid.
 The reference is the last full flow solution that the solver stored for reuse.
-The mask covers pressure nodes in rock and a halo one cell wide.
+The solver selects pressure nodes in rock and a surrounding layer one cell wide to form a mask.
 The solver uses this mask for temperature, displacement, stress, porosity and compaction viscosity.
-It checks shear viscosity at a basic node only if the mask includes all four adjacent pressure nodes.
+It checks shear viscosity at a cell corner (a basic node) only if the mask includes all four adjacent pressure nodes.
 
 1. Step 2 and any pause after velocity drift are over.
    The step writes no checkpoint and fewer than 10 consecutive steps used the same solution.
 2. The step number exceeds the reference step number.
    The step advances without a retry or resynchronization after accretion.
 3. Neither the reference solution nor the grid shows plastic yield or hydrofracture.
+   The previous step needed at most one flow pass per outer iteration.
 4. Radius and ambient pressure stay within tolerance of the reference.
-5. Dehydration, solid reactions and surface vents each change the volume fraction by at most $10^{-4}$ per step.
-   Any [steam loss array](governing_equations.md#Solid-Momentum-and-Mass-Continuity) prevents reuse, even with zero rates.
+5. Dehydration, solid reactions and active surface vents each change the volume by at most $10^{-4}$ of the cell volume per step.
+   A [steam loss array](governing_equations.md#Solid-Momentum-and-Mass-Continuity) in `ws.hydromech.steam_loss` prevents reuse, even with zero rates.
    The first step without the array must compute a fresh solution.
    Later steps can reuse that solution if all ten conditions hold.
 6. Rock stays below its solidus, with no silicate melt and negligible segregation speed.
 7. The magnitude of the viscoelastic stress increment due to the strain rate is at most $25\;\text{kPa}$ per step.
-8. Cumulative rock displacement and fluid displacement per step stay within 0.05 cells.
+8. Rock displacement summed since the reference, including this step, stays within 0.05 cells.
+   Fluid displacement stays within 0.05 cells in this step alone.
 9. Temperature changes by at most 5 K from the reference.
    Absolute changes in the natural logarithms of porosity and viscosity stay within 0.05 and 0.10, respectively.
 10. The last step needed no thermal `DTmax` cut.
