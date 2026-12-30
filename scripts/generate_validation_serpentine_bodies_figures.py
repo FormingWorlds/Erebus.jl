@@ -118,8 +118,8 @@ def check_growth(full, half, steps):
     ----------
     full, half : dict of str to float
         Measures of the 2 histories.
-    steps : sequence of int
-        Number of time steps of the 2 histories.
+    steps : sequence of numpy.ndarray
+        Time steps of the 2 histories in yr.
 
     Returns
     -------
@@ -129,11 +129,12 @@ def check_growth(full, half, steps):
     Raises
     ------
     ValueError
-        If a change is larger than its limit, or the second history has less than 1.5 times
-        the steps of the first.
+        If a change is larger than its limit, or the second history does not have more
+        steps of at most half the longest step of the first.
     """
-    if steps[1] < 1.5 * steps[0]:
-        raise ValueError(f"The time steps are not halved: {steps}")
+    longest = [values.max() for values in steps]
+    if longest[1] > 0.501 * longest[0] or len(steps[1]) <= len(steps[0]):
+        raise ValueError(f"The time steps are not halved: at most {longest} yr")
     changes = {key: half[key] - full[key] for key in GROWTH}
     if any(not abs(changes[key]) <= limit for key, limit in GROWTH.items()):
         raise ValueError(f"Outside the limit: {changes}")
@@ -304,7 +305,7 @@ def main(data_dir, assets_dir="docs/src/assets", preview_dir=None):
     figures = {"closed": lambda theme: closed_figure(histories, shares, theme)}
     if growth:
         full, half = (histories[name] for name in growth)
-        steps = [len(full), len(half)]
+        steps = [full[:, 4], half[:, 4]]
         print("half step", check_growth(*(measures[name] for name in growth), steps))
         figures["growth"] = lambda theme: growth_figure(full, half, theme)
     Path(assets_dir).mkdir(parents=True, exist_ok=True)
