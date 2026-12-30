@@ -80,13 +80,26 @@ During a simulation, four physical processes evolve the redox state of rock mark
 - **Serpentinization** oxidizes ferrous iron into magnetite as water hydrates olivine; on markers without a separate trapped-$\mathrm{H_2}$ array, prograde hydration raises the silicate ferric iron share irreversibly as hydration advances.
 - **Core segregation** drains metallic iron out of the parcel without changing the ferric-to-ferrous ratio of the remaining silicate matrix.
 - **Surface venting** removes mobile carbon monoxide, carbon dioxide, and methane gases into the atmosphere, transferring their electron budget from rock to gas.
-- **Organic pyrolysis** decomposes neutral organic carbon into oxidized and reduced carbon gases; whenever net carbon oxidation releases electrons, ferrous silicate iron reduces to metallic iron.
+- **Organic pyrolysis** decomposes neutral organic carbon into oxidized and reduced carbon gases.
+  Carbon monoxide and carbon dioxide take their oxygen from ferric and ferrous iron, which turn into ferrous and metallic iron.
+  Methane takes neutral hydrogen of the organic matter, so it takes nothing from the iron.
+  Carbon that finds no oxygen stays in the rock as graphite.
+
+At the start, the metal takes its share of the mass first, and the silicate that is left holds 15 wt% FeO, with all oxidized iron counted as FeO.
+A marker with metal mass fraction $w$ then holds $(1 - w)\,0.15/M_\mathrm{FeO}$ of oxidized iron in mol per kg of dry rock, with $M_\mathrm{FeO} = 0.071844$ kg/mol.
 
 !!! details "16-species `RedoxComponents` struct and marker update rules"
     In `src/redox.jl` (`redox.active = false` by default), `RedoxComponents` tracks 16 molar species ($\mathrm{Fe^0, Fe^{2+}, Fe^{3+}, H_2, H_2O, C^0, CO, CO_2, CH_4, Fe_3C, S^{2-}, S_2, SO_2, SO_4^{2-}, P^{3-}, P^{5+}}$) under `redox.reference = :mantle` or `:crust` ($\mathrm{Fe^{3+}, C^{4+}, S^{6+}}$), with `compute_redox_budget` and `compute_specific_redox_budget` ($RB_M = RB/M$).
     Standalone operators (`serpentinize_redox_budget`, `segregate_core_redox_budget`, `vent_gas_redox_budget`) conserve closed- and open-system $RB$ to $< 10^{-12}$.
 
-    On time-stepping markers (`src/particles.jl`), `serpentinization_redox = true` raises $\mathrm{Fe^{3+}/(Fe^{2+} + Fe^{3+})}$ toward $x_\mathrm{Fe,init} + 0.5 X_W^s$ (`redox.initial_x_ferric = 0.05`, wet silicate fraction $X_W^s$); `segregation_redox = true` synchronizes `nFe0_m` with `Xfe_bulk`; venting satisfies $RB_\mathrm{rock,init} = RB_\mathrm{rock,final} + RB_\mathrm{gas,vented}$; and `pyrolysis_redox = true` balances $\Delta RB_\mathrm{C} = 2\Delta n_\mathrm{CO} + 4\Delta n_{\mathrm{CO_2}} - 4\Delta n_{\mathrm{CH_4}} = -\Delta RB_\mathrm{rock}$, capping reduced metal growth `Xfe_bulk` at $\phi_\mathrm{pack} = 0.65$ and rescaling silicate concentrations by $(1 - \phi_\mathrm{fe,old})/(1 - \phi_\mathrm{fe,new})$.
+    On time-stepping markers (`src/particles.jl`), `serpentinization_redox = true` raises $\mathrm{Fe^{3+}/(Fe^{2+} + Fe^{3+})}$ toward $x_\mathrm{Fe,init} + 0.5 X_W^s$ (`redox.initial_x_ferric = 0.05`, wet silicate fraction $X_W^s$); `segregation_redox = true` keeps `nFe0_m` at the metal mass fraction of `Xfe_bulk` divided by $M_\mathrm{Fe} = 0.055845$ kg/mol, also after metal flows in; venting satisfies $RB_\mathrm{rock,init} = RB_\mathrm{rock,final} + RB_\mathrm{gas,vented}$; and `pyrolysis_redox = true` balances $\Delta RB_\mathrm{C} = 2\Delta n_\mathrm{CO} + 4\Delta n_{\mathrm{CO_2}} - 4\Delta n_{\mathrm{CH_4}} + \Delta n_\mathrm{H,org} = -\Delta RB_\mathrm{rock}$.
+    Here $\Delta n_\mathrm{H,org} = 4\Delta n_{\mathrm{CH_4}}$ is the neutral hydrogen that the organic matter gives to methane, with 1 electron per atom.
+    The metal fraction `Xfe_bulk` follows the metallic iron, also above the packing limit $\phi_\mathrm{pack}$, and silicate concentrations change by $(1 - \phi_\mathrm{fe,old})/(1 - \phi_\mathrm{fe,new})$.
+    A reaction that would turn all silicate of a marker into metal stops the run with a `DomainError`.
+
+    **Known limit.** The reaction counts carbon and iron per kilogram of dry rock.
+    When silicate volatile arrays are active, the new metal changes the stored carbon amounts to a value per kilogram of silicate, but not the iron amounts.
+    The carbon mass of the planetesimal is then conserved, but the sum of the oxygen in iron oxide, carbon monoxide and carbon dioxide grows by up to about 4 % in one reaction of 1 wt% carbon at the packing limit.
 
 **Where this is checked.** `test/test_redox.jl` and `test/test_volatile_mixtures.jl`.
 

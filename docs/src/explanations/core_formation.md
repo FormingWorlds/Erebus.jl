@@ -74,8 +74,29 @@ A cubic Hermite transition blends porous percolation into droplet settling betwe
 ### Conservative Godunov Subcycling in 3-D Spherical Geometry
 
 Because hindered droplet flux rises at low metal fractions and falls again as droplets crowd toward close packing, metal segregation waves steepen into shocks and reverse wave speed inside pooling cores.
-An explicit finite-volume Godunov subcycler advances metal segregation along radial gravity under a characteristic wave-speed time-step bound, enforces maximum core packing (65 % metal volume), and drives an equal-volume upward counterflow of displaced silicate.
+An explicit finite-volume Godunov subcycler advances metal segregation along radial gravity under a characteristic wave-speed time-step bound, lets no metal flow into a cell that holds 65 % metal by volume, and drives an equal-volume upward counterflow of displaced silicate.
 Single segregation steps conserve 3-D spherical iron inventory to better than $10^{-12}$, and full multi-step differentiation runs conserve iron to within $2\times 10^{-6}$.
+
+### Iron That Forms in a Full Core
+
+Chemical reactions can form new metal inside rock that is already full of metal.
+Organic carbon takes oxygen from iron oxide, and molten rock exchanges iron with the metal ([Redox, Partitioning & Mineralogy](redox_partitioning_mineralogy.md)).
+Both reactions form metal in place, so no flow brings it there.
+
+The packing limit $\phi_\mathrm{pack} = 0.65$ (config key `phi_pack`) is the metal volume fraction at which metal drops touch each other.
+It limits the flow of metal into a cell, but not the metal that forms there.
+A cell at or above the limit follows 3 rules:
+- No metal flows in.
+- Metal can flow out into a neighbour cell that is below the limit.
+- The extra metal is never cut off, because a cut would remove iron from the planetesimal.
+
+The run stops with a `DomainError` when a metal fraction is not finite, is below 0 or is above 1.
+It also stops at exactly 1 when $\phi_\mathrm{pack} < 1$, because rock without silicate is then an error.
+
+**Known limit.** Metal flow moves metal and silicate, but it does not move the iron oxide of the displaced silicate.
+The iron of the whole planetesimal is therefore conserved over a flow step only when all rock holds the same amount of iron oxide per kilogram.
+
+**Where this is checked.** [Metal in a core that is already full](../validation/core_formation.md#Metal-in-a-core-that-is-already-full) and `test/test_redox_metal.jl`.
 
 ### Gravitational Heating and Counterflow Sensible Heat
 

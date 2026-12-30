@@ -18,7 +18,7 @@ The remaining metal then sinks as liquid droplets through a magma ocean ([Rubie 
 
 ### How the page is laid out
 
-The page has 6 validation cases, followed by the model limits and the complete CI record table:
+The page has 7 validation cases, followed by the model limits and the complete CI record table:
 
 - Core growth by percolation in a 20 km planetesimal, against a 1-D model: the case that continuous integration (CI) runs on every pull request at `Nx = 65`.
 - A finer grid (`Nx = 129`) and metal rain-out in a 50 km magma ocean.
@@ -26,6 +26,7 @@ The page has 6 validation cases, followed by the model limits and the complete C
 - One time step against exact formulas: metal flux, heating, pores and 3-D geometry.
 - Checks of the 1-D reference model itself.
 - The 1-D model over planetesimal radius and formation time (a 4-by-4 table).
+- Metal in a core that is already full: what flows in, and what a reaction forms there.
 - What the model leaves out.
 - All recorded values.
 
@@ -39,7 +40,7 @@ The collapsed "Test details" box at the end of each case lists the reference, th
 - Molten metal fraction $\phi_m$, dimensionless: the liquid metal volume fraction $X_{fe} F_{fe}(T)$, where $F_{fe}(T)$ rises linearly from 0 at $1213$ K to 1 at $1263$ K.
 - Percolation threshold $\phi_{crit,perc}$, dimensionless: the minimum liquid metal fraction ($0.05$) needed for an interconnected grain-boundary network in solid silicate.
 - Trap fraction $\phi_{trap}(F)$, dimensionless: the capillary-trapped liquid metal fraction ($\phi_{trap} = 0.02$ in solid rock, config key `phi_residual`) that drops smoothly to 0 between silicate melt fractions $0.40$ and $F_{perc\_end} = 0.50$.
-- Packing limit $\phi_{pack}$, dimensionless: the maximum metal volume fraction ($0.65$) inside the liquid-metal core.
+- Packing limit $\phi_{pack}$, dimensionless: the metal volume fraction ($0.65$) at which no more metal flows into a cell.
 - Core radius $R_c$, in m: the 3-D sphere radius $(3 V_{core} / 4\pi)^{1/3}$ of markers with $X_{fe} \ge 0.40$.
 - Half-core growth time $t_{50}$, in yr: the time after planetesimal formation when $R_c(t)$ first reaches half of the final 1-D core radius.
 - Dry porosity $\phi_d$, dimensionless: the pore fraction of a rock marker; metal moves only after hot sintering lowers $\phi_d$ below $10^{-3}$.
@@ -362,9 +363,75 @@ These 32 numbers are fixed-grid regression pins of `solve_core_formation_sphere`
 
 ---
 
+## Metal in a core that is already full
+
+**Why this check exists.**
+This check fails if metal flows into a cell that is already full, or if metal that forms there is cut off.
+It also fails if a run stops because a reaction lifts the metal fraction above the packing limit $\phi_{pack} = 0.65$.
+
+**What it tests.**
+The first part puts rock with a metal fraction of $0.67$ above a cell with less, equal or more metal.
+The upper rock is molten to $60\%$, so its metal sinks as drops.
+We measure how much metal the lower cell gains in $10^5$ s.
+The second part follows a sphere of $7$ km radius that starts with a metal fraction of $0.20$:
+
+1. Organic carbon ($1\%$ of the mass, or none) reacts with the iron oxide of the rock at $1000$ K.
+2. Metal flows inward at $1350$ K and fills the centre up to $\phi_{pack}$.
+3. The rock melts at $1800$ K, and the melt exchanges iron with the metal.
+4. Metal flows again.
+
+**How we know the right answer.**
+A face between 2 cells passes the smaller of 2 fluxes: what the upper cell can give and what the lower cell can take.
+Drops that sink through a crowd of other drops carry the relative flux $\phi (1 - \phi / \phi_{pack})^{4.5}$ ([Richardson and Zaki, 1954](../reference/bibliography.md#Silicate-Melting-and-Magma-Rheology)).
+This flux has its largest value at $\phi = \phi_{pack} / 5.5 = 0.118$.
+A lower cell below this value takes the largest flux, a lower cell above it takes the flux of its own metal fraction, and a full cell takes nothing.
+For the sphere, the sum of the iron in metal and in oxide must stay the same in the exchange and in the flow.
+
+**Why it matters.**
+The melt exchange lifts the largest metal fraction from `0.65` to `0.65108` in the run with carbon.
+The carbon removes ferric iron from the rock, and the melt makes new ferric iron from ferrous iron, which also makes metal.
+The second flow keeps this metal in place, so the largest value stays at `0.65108`.
+Without carbon the largest value stays at `0.65`.
+A cut at $\phi_{pack}$ would remove this iron from the planetesimal.
+
+```@raw html
+<div class="validation-fig-light">
+```
+![Metal inflow into a cell against its metal fraction, and the largest metal fraction in a sphere after each step with and without carbon.](../assets/validation_core_packing_light.svg)
+```@raw html
+</div>
+<div class="validation-fig-dark">
+```
+![Metal inflow into a cell against its metal fraction, and the largest metal fraction in a sphere after each step with and without carbon.](../assets/validation_core_packing_dark.svg)
+```@raw html
+</div>
+```
+
+**How to read the plot.**
+Panel (a) shows the metal that enters the lower cell, divided by the metal that enters an empty cell.
+The horizontal axis is the metal fraction of the lower cell at the start.
+The solid line is the exact flux, and the dots are Erebus.
+A pass means that the dots lie on the line, and that they lie at 0 from the packing limit on.
+Panel (b) shows the largest metal fraction in the sphere after steps 2, 3 and 4.
+The blue dots are the run with carbon, and the green squares are the run without carbon.
+A pass means that the blue dots stay above the packing limit after the second flow, and that the green squares stay on it.
+
+**Known limit.**
+The flow does not move the iron oxide of the displaced silicate.
+The iron sum over the flow is therefore exact only for rock with the same iron oxide per kg everywhere, as in this sphere.
+
+!!! details "Test details"
+    - Reference: relative Richardson-Zaki flux, and the sum of metallic and oxidised iron before each step.
+    - Tolerance: `1.0e-3` relative on the ratio of the inflow at $0$ and at $0.60$; `1.0e-14` absolute on the inflow at $0.65$ and at $0.68$; `1.0e-10` relative on metal and iron over the flow and on the iron of each marker over the exchange; `1.0e-12` relative on the iron of a marker over the carbon reaction.
+    - Test id: testsets "Drops sink from rock at 0.67 into the cell below", "Metal formed above the packing limit" and "Carbon reduction conserves iron above the packing limit" in `test/test_redox_metal.jl`.
+    - Command: `julia --project=. -e 'using Test; include("test/test_redox_metal.jl")'`.
+    - Figure: `scripts/export_validation_core_packing_data.jl` measures the values, and `scripts/generate_validation_core_packing_figures.py` draws them.
+
+---
+
 ## What the model leaves out
 
-These simplifications apply to both `Erebus.jl` and the 1-D reference in the benchmark cases above:
+These simplifications apply to both `Erebus.jl` and the 1-D reference in the cases above that use this reference:
 
 - Liquid metal density is constant at $5450$ kg/m$^3$ (`metal_density_mode = :constant`), and volatile partitioning (`metal_partition.active = false`) and redox buffering (`redox.active = false`) are off; sulfur-dependent alloy equations of state (`:sanloup2000`, `:morard2014`) are explained in [Iron Core Formation & Metal Segregation](../explanations/core_formation.md), and siderophile volatile partitioning is checked in [Volatile Transport, Partitioning & Escape](volatile_transport.md) and explained in [Redox, Partitioning & Mineralogy](../explanations/redox_partitioning_mineralogy.md).
 - Matrix compaction of residual silicate inside the core ($\phi_{pack} = 0.65 \to 1.0$) is not modelled, so cores saturate at $\phi_{pack} = 0.65$.
