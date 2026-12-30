@@ -1211,9 +1211,7 @@ end
     g = setup_marker_redox_properties(1, redox; initial_xfe_bulk=bulk)
     g.nFe3_m[1] = 1.0
     total = g.nFe0_m[1] + g.nFe2_m[1] + g.nFe3_m[1]
-    update_marker_redox!(
-        g, [1800.0], [1.0e7], redox; Xfe_bulk=bulk, Xfem=liquid, Fm=[1.0]
-    )
+    update_marker_redox!(g, [1800.0], [1.0e7], redox; Xfe_bulk=bulk, Xfem=liquid, Fm=[1.0])
     @test 0 < bulk[1] < 0.20
     @test liquid[1] ≈ bulk[1] rtol = 1e-12
     @test g.nFe0_m[1] + g.nFe2_m[1] + g.nFe3_m[1] ≈ total rtol = 1e-12
