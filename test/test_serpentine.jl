@@ -380,16 +380,31 @@ end
         @test all(x -> 0.0 <= x <= 1.0, run.share)
     end
     old, new = (body_measures(r.t_yr ./ 1e6, r.peak, r.share) for r in (default, mineral))
-    # Values of an implicit 1-D solution with 240 shells and steps of 250 yr. With 60 shells the
-    # lowest share of the default law is 0.019 smaller, and with 120 shells 0.006.
-    for (m, release, lowest, early) in
-        ((old, 0.8295, 0.4869, 581.55), (new, 0.6255, 0.3507, 515.04))
+    # Values of an implicit 1-D solution with 120 shells, steps of 250 yr and the heat capacity of
+    # water of this model, 4181 J/(kg K) at 300 K and 5233 from 550 K. A constant 4190 raises the
+    # peak with mineral data by 2.5 K.
+    for (m, release, lowest, early, highest) in
+        ((old, 0.8300, 0.4810, 581.58, 726.96), (new, 0.6260, 0.3526, 515.04, 722.68))
         @test isapprox(m.release, release; atol=0.01)
-        @test isapprox(m.lowest, lowest; atol=0.025)
-        @test isapprox(m.early, early; atol=1.5)
+        @test isapprox(m.lowest, lowest; atol=0.02)
+        @test isapprox(m.early, early; atol=1.0)
+        @test isapprox(m.highest, highest; atol=1.0)
     end
+    @test isapprox(new.highest - old.highest, -4.3; atol=1.0)
     @test new.release < old.release - 0.15
     @test new.early < old.early - 60.0
+    # 1 mol of silicate that binds water takes less volume than its rock and water did. The body
+    # contracts, its fixed surface stays at 10 km, and the hottest rock cools more slowly.
+    packed = body_1d(; mineral=false, shells=60, every=1.0e3, contract=true)
+    @test isapprox(packed.water, 1.0; atol=1e-10)
+    @test isapprox(default.outer, 1.0e4; atol=1e-6)
+    lost = 0.120 / 3300.0 + 0.018015 / 1000.0 - 0.138015 / 2600.0
+    silicate = 0.8 * 0.8 / (0.120 / 3300.0)
+    @test isapprox(
+        packed.outer, 1.0e4 * cbrt(1.0 - packed.bound * silicate * lost); atol=0.01
+    )
+    @test isapprox(packed.outer, 9965.0; atol=3.0)
+    @test isapprox(last(packed.peak) - last(default.peak), 1.8; atol=0.4)
     # Released water that leaves cannot be bound again
     dry = body_1d(; mineral=true, shells=60, every=1.0e3, drain=true)
     @test 0.5 < dry.water < 0.9
