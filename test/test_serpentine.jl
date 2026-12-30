@@ -4,6 +4,12 @@ using Erebus
 include(joinpath(@__DIR__, "..", "benchmarks", "validation_serpentine.jl"))
 using .SerpentineValidation:
     SERPENTINE_ROOTS, SERPENTINE_SLOPES, column_reaction, mineral_reaction
+isdefined(@__MODULE__, :IceMeltingValidation) ||
+    include(joinpath(@__DIR__, "..", "benchmarks", "validation_ice_melting.jl"))
+isdefined(@__MODULE__, :PoreHeatValidation) ||
+    include(joinpath(@__DIR__, "..", "benchmarks", "validation_pore_heat.jl"))
+include(joinpath(@__DIR__, "..", "benchmarks", "validation_serpentine_bodies.jl"))
+using .SerpentineBodies: body_1d, body_config, body_measures, sample_body
 
 @testset "Serpentine equilibrium and reaction heat" begin
     @testset "The entropy cannot put the univariant transition outside 400 to 900 K" begin
@@ -316,4 +322,69 @@ end
             isnothing(io) || close(io)
         end
     end
+end
+
+@testset "Measures of a history of temperature and wet fraction" begin
+    t = 0.5 .+ 0.005 .* (1:500)
+    peak = 700.0 .- abs.((1:500) .- 126)
+    wet = [i <= 100 ? min((i - 1) / 100, 0.5) : 0.6 for i in 1:500]
+    # Loss of water before the highest temperature, then a larger share on cooling
+    wet[92], wet[100], wet[101:126] = 0.35, 0.30, fill(0.45, 26)
+    m = body_measures(t, peak, wet)
+    @test isapprox(m.release, 0.96; atol=1e-12)
+    @test isapprox(m.lowest, 0.30; atol=1e-12)
+    @test isapprox(m.final, 0.6; atol=1e-12)
+    @test isapprox(m.highest, 700.0; atol=1e-12)
+    @test isapprox(m.early, 604.0; atol=1e-9)
+    dry = body_measures(t, peak, min.((1:500) ./ 1000, 0.4))
+    @test isnan(dry.release)
+    @test_throws ArgumentError body_measures(t, peak, wet[2:end])
+    @test_throws ArgumentError body_measures(reverse(t), peak, wet)
+end
+
+@testset "A closed sphere of 10 km in 1 dimension releases its water earlier with mineral data" begin
+    default, mineral = (
+        body_1d(; mineral, shells=60, every=1.0e3) for mineral in (false, true)
+    )
+    for run in (default, mineral)
+        # Pore water and bound water of all shells, over the water at the start
+        @test isapprox(run.water, 1.0; atol=1e-10)
+        @test all(x -> 0.0 <= x <= 1.0, run.share)
+    end
+    old, new = (body_measures(r.t_yr ./ 1e6, r.peak, r.share) for r in (default, mineral))
+    # Values of an implicit 1-D solution with 240 shells and steps of 250 yr. With 60 shells the
+    # lowest share of the default law is 0.019 smaller, and with 120 shells 0.006.
+    for (m, release, lowest, early) in
+        ((old, 0.8295, 0.4869, 581.55), (new, 0.6255, 0.3507, 515.04))
+        @test isapprox(m.release, release; atol=0.01)
+        @test isapprox(m.lowest, lowest; atol=0.025)
+        @test isapprox(m.early, early; atol=1.5)
+    end
+    @test new.release < old.release - 0.15
+    @test new.early < old.early - 60.0
+end
+
+@testset "Configuration and samples of the spheres that lose water" begin
+    cfg = body_config(; Nx=17, mineral=true)
+    @test cfg.reaction.equilibrium_mode === :mineral_data
+    @test !cfg.reaction.fluid_overpressure_coupling && !cfg.venting.active
+    @test !cfg.accretion.active && isapprox(cfg.geometry.rplanet, 1.0e4; rtol=1e-12)
+    half = body_config(; Nx=17, mineral=true, grow=true, step=0.5)
+    full = body_config(; Nx=17, mineral=true, grow=true)
+    for (group, field) in (
+        (:time, :dt_longest),
+        (:time, :DTmax),
+        (:solver, :dphimax),
+        (:reaction, :dphi_reaction_max),
+    )
+        limits = (getfield(getfield(c, group), field) for c in (full, half))
+        @test isapprox(last(collect(limits)), first(limits) / 2; rtol=1e-12)
+    end
+    @test_throws DomainError body_config(; Nx=17, mineral=true, step=0.0)
+    short = Erebus.override_config(cfg, Dict("time.n_steps" => 2))
+    history = mktempdir(dir -> sample_body(short, joinpath(dir, "case")))
+    @test length(history.t_myr) == 2
+    @test isapprox(history.t_myr, [0.505, 0.51]; atol=1e-9)
+    @test all(iszero, history.share)
+    @test 170.0 < history.peak[1] < history.peak[2] < 200.0
 end
