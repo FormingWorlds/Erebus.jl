@@ -55,14 +55,17 @@ end
     )
     systems = ((:thermal, false, 1), (:hydromech, true, 4), (:hydromech, false, 6))
 
-    @testset "An invalid field count leaves the factor and solution unchanged" begin
+    @testset "Invalid UMFPACK inputs leave the factors intact" for (stride, shared) in (
+        (0, false), (4, false), (1, true)
+    )
         L = spdiagm(0 => [2.0, 3.0])
         R = [4.0, 9.0]
         S = fill(-1.0, 2)
-        stats = Erebus.UmfpackWorkspace()
+        work = Float64[]
+        stats = Erebus.UmfpackWorkspace(; work, scale=shared ? work : Float64[])
         factor = lu(spdiagm(0 => copy(R)))
         @test_throws ArgumentError Erebus._solve_direct_umfpack!(
-            S, L, R, factor; dof_stride=0, stats
+            S, L, R, factor; dof_stride=stride, stats
         )
         @test isequal(S, fill(-1.0, 2))
         @test isapprox(factor \ R, ones(2); rtol=1.0e-14)

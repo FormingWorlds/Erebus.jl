@@ -3991,6 +3991,8 @@ using JLD2
             for stage in (:direct, :adaptive)
                 nref = Ref{Any}(nothing)
                 before = (stats.solves, stats.refused)
+                corrected = stats.corrected
+                stats.max_before = stats.max_after = 0.0
                 accepted, rx, ry = if stage === :direct
                     Erebus._hf_newton_try_direct!(snap, ctx_pf, buffers, nref, vref_nf, 0)
                 else
@@ -4010,6 +4012,8 @@ using JLD2
                 end
                 @test !accepted && isnothing(nref[])
                 @test (stats.solves, stats.refused) == before .+ 1
+                @test stats.corrected == corrected
+                @test 1.0e-8 < stats.max_before < Inf && 1.0e-8 < stats.max_after < Inf
                 @test isequal(rx, snap.rxe) && isequal(ry, snap.rye)
                 @test isequal(Erebus._snapshot_hf_newton(st_pf, ws_pf), snap)
             end
@@ -4057,6 +4061,8 @@ using JLD2
                 @test (stats.solves, stats.refused) == before .+ (1, 0)
                 Erebus._restore_hf_newton!(st_pf, ws_pf, snap)
                 nref[].control[SparseArrays.UMFPACK.JL_UMFPACK_DROPTOL] = 0.01
+                corrected = stats.corrected
+                stats.max_before = stats.max_after = 0.0
                 accepted, rx, ry = if stage === :direct
                     Erebus._hf_newton_try_direct!(snap, ctx_pf, bufs, nref, vref, 1)
                 else
@@ -4075,6 +4081,8 @@ using JLD2
                 end
                 @test !accepted && isnothing(vref[])
                 @test (stats.solves, stats.refused) == before .+ (2, 1)
+                @test stats.corrected == corrected
+                @test 1.0e-8 < stats.max_before < Inf && 1.0e-8 < stats.max_after < Inf
                 @test isequal(rx, snap.rxe) && isequal(ry, snap.rye)
                 @test isequal(Erebus._snapshot_hf_newton(st_pf, ws_pf), snap)
             finally
