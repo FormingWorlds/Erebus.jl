@@ -14,7 +14,8 @@ In the full 6-variable formulation, every grid cell carries six coupled unknowns
 To avoid reallocating sparse matrices on every nonlinear pass, the workspace builds a fixed Compressed Sparse Column (CSC) sparsity pattern once per grid size and refills its non-zero entries in parallel over grid columns.
 
 Two direct lower-upper (LU) factorization engines solve the assembled linear system $\mathbf{L}\mathbf{u} = \mathbf{R}$:
-- **SuiteSparse UMFPACK (default)** uses 1 thread and reuses the symbolic analysis across plastic iterations within a step.
+- **SuiteSparse UMFPACK (default)** uses 1 thread and [checks the scaled residual](#How-UMFPACK-checks-a-solution) of each heat and flow solve.
+  It reuses the symbolic analysis across plastic iterations within a step if the pattern of nonzero entries stays the same.
   For bitwise restart continuity, leave `solver.stokes_skip_active = false`, its default.
   With `solver.stokes_skip_active = true`, the first step after a restart requires a full flow solve.
   A continuous run can skip that solve, so the results can differ at the bit level.
@@ -88,19 +89,81 @@ Two direct lower-upper (LU) factorization engines solve the assembled linear sys
 
 ## Analytical Darcy Elimination (4-Variable System)
 
-In the discrete face Darcy equations, hydraulic drag multiplies each Darcy flux strictly on the matrix diagonal with no cross-coupling between neighboring flux faces.
-Algebraic substitution can therefore eliminate both Darcy flux components before matrix assembly and reconstruct them directly from the solved pore-pressure field afterward:
+At each permeable face the pressure gradient and gravity determine the water flux.
+The flux at that face appears in its own Darcy equation.
+Erebus can therefore substitute the flux into the equation for fluid continuity before it assembles the matrix.
 
-$$q_{xD,ij} = \frac{1}{R_{x,ij}}\left(\rho_{f,ij}g_{x,ij} - \frac{P_{f,i,j+1} - P_{f,ij}}{\Delta x}\right), \qquad q_{yD,ij} = \frac{1}{R_{y,ij}}\left(\rho_{f,ij}g_{y,ij} - \frac{P_{f,i+1,j} - P_{f,ij}}{\Delta y}\right)$$
+Let $P_f$ be pore pressure in Pa and $\rho_f$ fluid density in kg/m³.
+The grid intervals $\Delta x$ and $\Delta y$ are in m.
+The components $g_x$ and $g_y$ of the gravitational acceleration are in m/s².
+The face resistances $R_x$ and $R_y$ have units of Pa s/m².
+Each equals the fluid viscosity $\eta_f$ (Pa s) divided by the effective permeability $k_{\phi,x}$ or $k_{\phi,y}$ (m²).
+For row $i$ and column $j$, the horizontal and vertical Darcy fluxes $q_{xD}$ and $q_{yD}$ in m/s are
 
-Here $R_x = \eta_f/k_{\phi,x}$ and $R_y = \eta_f/k_{\phi,y}$ are the face Darcy drag resistances in $\text{Pa}\cdot\text{s/m}^2$.
-Substituting these two expressions into fluid continuity collapses the Darcy rows into a standard 5-point elliptic Laplacian on pore-fluid pressure $P_f$ and shrinks the system from 6 to 4 unknowns per cell ($[v_x, v_y, P_t, P_f]^T$).
-Enabling 4-variable Darcy elimination lowers LU factor memory and solve time on fine $1025\times 1025$ grids while reproducing 6-variable pressures and reconstructed Darcy fluxes to better than $10^{-8}$ relative accuracy on unfractured solves.
+$$q_{xD,ij} = \frac{1}{R_{x,ij}}\left(\rho_{f,ij}g_{x,ij} - \frac{P_{f,i,j+1} - P_{f,ij}}{\Delta x}\right), \qquad q_{yD,ij} = \frac{1}{R_{y,ij}}\left(\rho_{f,ij}g_{y,ij} - \frac{P_{f,i+1,j} - P_{f,ij}}{\Delta y}\right).$$
 
-!!! details "Configuration key and spherical-weight preservation"
-    Set `solver.darcy_elimination = true` (`reconstruct_darcy_fluxes!` recovers $(q_{xD}, q_{yD})$ after the solve, maintaining $< 10^{-8}$ relative parity unfractured and $< 10^{-3}$ during active nonlinear hydrofracturing; spherical face weights $m_F$ carry through identically when `geometry.spherical_flow = true`).
+Set `solver.darcy_elimination = true` to solve for both components of solid velocity, total pressure and pore pressure.
+The fluid continuity equation then couples the pore pressure to its 4 neighbours.
+After the solve, `reconstruct_darcy_fluxes!` computes both flux components.
+A face next to a node that the solver marks as dry has zero flux.
+
+!!! details "Accuracy of the reconstructed flux"
+    The [spherical momentum comparison](../validation/spherical_momentum.md) checks both formulations on specified flows.
+    A small residual alone gives no bound on the relative error in a weak flux.
+    The tests divide the norm of the difference by the norm of the corresponding field in the 6-field solution.
+    For the horizontal flux they add `1.0e-30` m/s to the denominator to avoid division by zero.
+    The heterogeneous viscosity test requires a ratio below `1.0e-8` for both pressures and both flux components.
+    In the hydrofracture test the limit for the horizontal flux is `1.0e-3`.
+    These limits apply to the test cases in `test/test_darcy_elimination.jl`.
 
 **Where this is checked.** `test/test_darcy_elimination.jl`, `test/test_dehydration_darcy_coupling.jl`, and `test/test_numerics.jl`.
+
+---
+
+## How UMFPACK checks a solution
+
+Erebus checks how closely the solution satisfies each heat or flow equation.
+A small imbalance can still give a large relative error in a weak water flux.
+
+Let $L$ be the matrix, $S$ the solution and $R$ the right side.
+The residual $r=R-LS$ measures the imbalance in the units of each equation.
+For column $j$, let $m_j$ be the largest absolute value of its field over all nodes.
+Heat has 1 field and flow has 4 or 6, depending on Darcy elimination.
+The largest scaled imbalance over rows $i$ gives the dimensionless residual
+
+$$\eta_\mathrm{row} = \max_i \frac{|r_i|}{\max\left(\sum_j |L_{ij}| m_j + |R_i|,\epsilon\right)} .$$
+
+Here $\epsilon$ is `eps(Float64)`, a numerical floor for a small denominator.
+The acceptance limit is `1.0e-8`.
+
+- At or below the limit, Erebus keeps the solution unchanged.
+- For a finite residual above the limit, Erebus uses the same factors to solve $L \delta S = r$.
+  It adds the correction $\delta S$ to $S$ and checks again.
+  It stops at the first acceptable solution and tries at most 2 corrections.
+- A nonfinite result or a residual above the limit after both corrections stops an ordinary linear solve.
+
+The hydrofracture Newton iteration can discard a failed attempt and try another method.
+Its separate check of a candidate requires a residual strictly below the limit.
+The [run summary](../reference/api_simulation.md#UMFPACK-run-summary) includes these linear solves.
+
+**Where this is checked.** `test/test_direct_solver_residual.jl` checks the limit and the number of corrections on systems with known solutions.
+
+### What the limit means for a weak Darcy flux
+
+In the 6-field system the solver checks a separate equation for each face flux.
+The 4-field system reconstructs flux from pressure, so the estimate below does not apply to it.
+
+!!! details "Flux error at fixed pressure"
+    Hold the pore pressure on both sides of a face at the peak value $P$ and set gravity to zero.
+    The face resistance is $\eta_f / k_\phi$, where $\eta_f$ is fluid viscosity and $k_\phi$ is permeability.
+    For grid spacing $h$, the two pressure terms cancel in the residual but contribute $2P/h$ to its scale.
+    If they dominate the scale, the flux error at the limit is approximately $10^{-8}(2P/h)k_\phi/\eta_f$.
+
+    With $P=10$ MPa, $h=4375$ m, $k_\phi=10^{-13}$ m² and $\eta_f=10^{-3}$ Pa s, this gives $4.57 \times 10^{-15}$ m/s.
+    This is about 0.14 m per million years.
+    The estimate gives no general bound when pressure and flux vary together.
+
+See [the weak flux comparison](../validation/spherical_momentum.md#Weak-Darcy-flux-in-cases-A-and-B) for the effect of a correction on two momentum systems.
 
 ---
 
