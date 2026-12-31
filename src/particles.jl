@@ -1199,7 +1199,9 @@ function define_markers!(
         fill!(markers.groups.water_rock.WR_flux_m, 0.0)
     end
     if haskey(markers.groups, :hydration_history)
-        foreach(v -> fill!(v, 0.0), values(markers.groups.hydration_history))
+        for m in eachindex(markers.core.tm)
+            _start_hydration_history!(markers.groups.hydration_history, markers.core, m)
+        end
     end
 
     return nothing

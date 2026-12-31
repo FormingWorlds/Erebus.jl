@@ -74,6 +74,127 @@ function bd_table(path)
     )
 end
 
+@testset "Metal volume and the first temperature of the rock" begin
+    @testset "Metal in rock with dry or water-filled pores" begin
+        metal = (; percolation_active=true, Xfe_bulk=0.2)
+        for dry in (true, false)
+            sections = if dry
+                (; coreformation=metal, porosity=(; model=:henke2012, phi_init=0.4))
+            else
+                (; coreformation=metal)
+            end
+            cfg = bd_config(; phi0=dry ? 1.0e-4 : 0.4, reaction=false, sections)
+            s = bd_state(cfg)
+            dry && fill!(s.state.markers.groups.porosity.phi_d, 0.4)
+            profile = radial_profile(s.state, s.coords, cfg; n=3)
+            @test all(x -> isapprox(x.phi, 0.4; atol=1.0e-9), profile)
+            # The dry solid occupies 60 % of the shell. A fifth of it is metal.
+            expected = 0.12
+            @test isapprox([x.metal for x in profile], fill(expected, 3); atol=1.0e-9)
+        end
+    end
+
+    @testset "Rock that cools during its first step" begin
+        cfg = bd_config(; T0=1400.0, reaction=false, sections=(; output=BD_ON))
+        s = bd_state(cfg)
+        m = s.state.markers
+        rock = m.core.tm .< 3
+        @test any(rock) && all(t -> isapprox(t, 1400.0; atol=1.0e-9), m.core.tkm[rock])
+        m.core.tkm[rock] .= 900.0
+        Erebus.record_hydration_history!(m)
+        row = body_diagnostics(s.state, s.coords, cfg)
+        @test isapprox(row.T_mean_rock_K, 900.0; atol=1.0e-8)
+        @test isapprox(row.T_peak_mean_K, 1400.0; atol=1.0e-8)
+
+        n = Erebus.advance_accretion_boundary!(
+            7000.0, 1000.0, m; cfg, coords=s.coords, T_accreted=1100.0
+        )
+        added = .!rock .& (m.core.tm .< 3)
+        @test count(added) == n && n > 0
+        m.core.tkm[added] .= 800.0
+        Erebus.record_hydration_history!(m)
+        h = m.groups.hydration_history
+        @test isapprox(h.T_peak_m[added], fill(1100.0, n); atol=1.0e-9)
+    end
+
+    @testset "A restart starts the history at each rock temperature" begin
+        cfg = bd_config(; sections=(; output=BD_ON))
+        core = Erebus.init_marker_arrays(3, cfg, GridCoordinates(cfg.grid)).core
+        core.tm .= [1, 2, 3]
+        core.tkm .= [1400.0, 850.0, 200.0]
+        m = bd_quiet(() -> Erebus.restore_checkpoint_markers(Dict{String,Any}(), core, cfg))
+        core.tkm .= 500.0
+        Erebus.record_hydration_history!(m)
+        h = m.groups.hydration_history
+        @test isapprox(h.T_peak_m, [1400.0, 850.0, 0.0]; atol=1.0e-9)
+        @test all(iszero, h.X_formed_m)
+    end
+
+    @testset "Dry metal mass in the core and in regional mineral sums" begin
+        # Two markers of 1 m^3 each. Only the first belongs to the core.
+        x, y, tm = [0.0, 0.9], zeros(2), [1, 2]
+        fe = [0.5, 0.2]
+        geom = (;
+            xcenter=0.0,
+            ycenter=0.0,
+            rplanet=1.0,
+            V_marker=1.0,
+            w3d_m=ones(2),
+            rho_metal=7000.0,
+        )
+        budget(phi; kw...) = Erebus.compute_core_volatile_budgets(
+            x,
+            y,
+            tm,
+            fe,
+            fill(100.0, 2),
+            nothing,
+            nothing,
+            nothing,
+            2;
+            geom...,
+            phi_dry=phi,
+            kw...,
+        )
+        modes(phi; kw...) = Erebus.compute_regional_mineral_modes(
+            x,
+            y,
+            tm,
+            fill(1200.0, 2),
+            fe,
+            nothing,
+            nothing,
+            nothing,
+            2;
+            geom...,
+            phi_dry=phi,
+            kw...,
+        )
+        for (name, measure) in (("Core budget", budget), ("Mineral masses", modes))
+            @testset "$name" begin
+                dry = measure([0.4, 0.0])
+                @test isapprox(dry.M_core_metal, 2100.0; atol=1.0e-9)
+                @test isapprox(dry.M_total_metal, 3500.0; atol=1.0e-9)
+                wet = measure(nothing)
+                @test isapprox(wet.M_total_metal, 4900.0; atol=1.0e-9)
+                # An explicit solid share already excludes the pore volume.
+                for phi in (nothing, [0.4, 0.0])
+                    shared = measure(phi; solid_share_m=[0.6, 1.0])
+                    @test isapprox(shared.M_core_metal, 2100.0; atol=1.0e-9)
+                    @test isapprox(shared.M_total_metal, 3500.0; atol=1.0e-9)
+                end
+                @test_throws DimensionMismatch measure(nothing; solid_share_m=[0.6])
+                @test_throws DimensionMismatch measure([0.4])
+                @test_throws DomainError measure([NaN, 0.0])
+                if measure === budget
+                    @test isapprox(dry.M_core_H, 0.21; atol=1.0e-12)
+                    @test isapprox(dry.V_core_total, 1.0; atol=1.0e-12)
+                end
+            end
+        end
+    end
+end
+
 @testset "Boiling temperature of water" begin
     # Check values of the IAPWS-IF97 release for the saturation temperature
     for (P, T) in ((0.1e6, 372.755919), (1.0e6, 453.035632), (10.0e6, 584.149488))
@@ -251,8 +372,10 @@ end
     @test n_wide > n && all(v -> length(v) == n_wide, values(history))
     @test all(v -> all(iszero, @view v[(n + 1):n_wide]), values(history))
     @test all(((v, old),) -> isequal(v[1:n], old), zip(values(history), before))
+    m.core.tkm[1] = 1100.0
     Erebus._reset_accreted_transport_history!(m, 1)
-    @test all(v -> iszero(v[1]) && !iszero(v[2]), values(history))
+    @test isapprox(history.T_peak_m[1], 1100.0; atol=1.0e-9)
+    @test all(v -> iszero(v[1]) && !iszero(v[2]), Base.tail(values(history)))
 end
 
 @testset "New markers in empty cells keep the mass of each element" begin
@@ -459,19 +582,19 @@ end
     cfg = bd_config(; sections=(; output=(; track_hydration_temperature=true)))
     names = string.(fieldnames(HydrationHistoryGroup))
     data = Dict{String,Any}(n => [k, k + 0.5] for (k, n) in enumerate(names))
-    restored(d, c=cfg) = begin
-        pairs = Pair{Symbol,Any}[]
-        bd_quiet(() -> Erebus._push_restored_hydration_history!(pairs, d, c, 2))
-        pairs
-    end
-    history = last(only(restored(data)))
+    data["T_peak_m"] = [1400.0, 850.0]
+    core = Erebus.init_marker_arrays(2, cfg, GridCoordinates(cfg.grid)).core
+    core.tm .= 1
+    core.tkm .= 500.0
+    restored(d, c=cfg) = bd_quiet(() -> Erebus.restore_checkpoint_markers(d, core, c))
+    m = restored(data)
+    history = m.groups.hydration_history
     for n in names
         @test isapprox(getproperty(history, Symbol(n)), data[n]; rtol=1.0e-15)
     end
-    # A file without the arrays starts the history at 0; without the option there is no group
-    empty_file = Dict{String,Any}()
-    @test all(v -> all(iszero, v), values(last(only(restored(empty_file)))))
-    @test isempty(restored(data, bd_config()))
+    Erebus.record_hydration_history!(m)
+    @test isapprox(history.T_peak_m, [1400.0, 850.0]; atol=1.0e-12)
+    @test !haskey(restored(data, bd_config()).groups, :hydration_history)
     # A file with only a part of the arrays is damaged
     @test_throws CheckpointError restored(delete!(copy(data), "XT_formed_m"))
     @test_throws CheckpointError restored(delete!(copy(data), "X_formed_m"))
@@ -575,7 +698,8 @@ end
     Erebus.record_hydration_history!(s.state.markers)
     row = body_diagnostics(s.state, s.coords, s.cfg)
     @test isapprox(row.T_mean_rock_K, 375.0; rtol=0.02)
-    @test isapprox(row.T_peak_mean_K, row.T_mean_rock_K; rtol=1.0e-12)
+    # The cold half started at 300 K and the hot half reached 500 K.
+    @test isapprox(row.T_peak_mean_K, 400.0; rtol=0.02)
 end
 
 @testset "A table keeps the digits of the time" begin
