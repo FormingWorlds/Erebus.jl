@@ -165,6 +165,28 @@ using JLD2
                 @test readlines(path) == [header, row * ","^(32 - n)]
             end
 
+            # The joint columns can follow the water transferred to air directly.
+            names = split(header, ",")
+            joint_header = join([names[1:22]; names[25:32]], ",")
+            row = join(1:30, ",")
+            write(path, joint_header * "\n" * row * "\n")
+            io = init_telemetry(tmpdir; append=true)
+            joint = (;
+                Erebus._joint_solve_summary(Erebus.JointSolveRecord[])...,
+                n_solves=71,
+                starts="last",
+            )
+            stream_telemetry_row!(io, 2, zeros(14)...; joint)
+            close(io)
+            labels, old, current = split.(readlines(path), ',')
+            @test labels == names
+            @test length(old) == length(labels) == length(current) == 32
+            @test old == [string.(1:22); ""; ""; string.(23:30)]
+            i = findfirst(==("n_joint_solves"), labels)
+            j = findfirst(==("joint_starts"), labels)
+            @test old[i] == "23" && old[j] == "30"
+            @test current[i] == "71" && current[j] == "last"
+
             # A file with another header keeps its content
             write(path, "step,my_column\n1,2\n")
             close(init_telemetry(tmpdir; append=true))
