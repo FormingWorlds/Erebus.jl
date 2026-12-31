@@ -82,6 +82,7 @@ unit_tests = [
     "test_volatile_mixtures.jl",
     "test_atmosphere.jl",
     "test_dehydration_darcy_coupling.jl",
+    "test_steam_loss.jl",
     "test_magma_degassing.jl",
     "test_xuv_escape.jl",
     "test_telescoping.jl",

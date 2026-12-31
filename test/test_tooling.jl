@@ -1509,8 +1509,8 @@ end
                 (2, "fast", 0.54, 0.6, 23.0),
                 (4, "validation", 0.54, 0.6, 23.0),
             ]
-            # The slowest runner took 1.56 times the minutes plus 9 min of other steps, so 32 min
-            # fit in the 60 min of a coverage part and 23 min in the 45 min of the others.
+            # The slowest runner took 1.56 times the minutes plus 9 min of other steps. So 32 min
+            # take 59 of the 90 min of a coverage part, and 23 min take 45 of the 45 min elsewhere.
             for (text, expected) in
                 ((workflow("CI.yml"), jobs_ci), (nightly, [(8, "all", 0.54, 1.0, 23.0)]))
                 jobs = sharded_jobs(text)

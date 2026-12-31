@@ -1251,7 +1251,7 @@ end
     @test isapprox(g.pf, pf; rtol=1.0e-14)
     # A vent that would take more than the free water and the inflow needs a new solve
     vents = ws.hydromech.vents
-    holds() = Erebus._solved_vent_rate_holds(state, coords, cfg, vents)
+    holds() = Erebus._solved_vent_rate_holds(state, coords, cfg, ws.hydromech)
     k = argmax(S)
     divq = Erebus._darcy_divergence(
         g.qxD,

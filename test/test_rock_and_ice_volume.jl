@@ -709,7 +709,7 @@ end
     r = hypot.(core.xm .- cfg.geometry.xcenter, core.ym .- cfg.geometry.ycenter)
     state.dt = 1.0
     vents = hm.vents
-    holds() = Erebus._solved_vent_rate_holds(state, coords, cfg, vents)
+    holds() = Erebus._solved_vent_rate_holds(state, coords, cfg, hm)
     function solve(T)
         core.tkm[rock] .= T
         Erebus._set_vent_water!(hm, state, coords, cfg)

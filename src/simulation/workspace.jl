@@ -222,6 +222,8 @@ mutable struct HydromechanicalLSEWorkspace
     vents::SurfaceVents
     "Melted fraction of the pore water of each marker at the start of the step [-]"
     liquid_m::Vector{Float64}
+    "Trial steam loss per current bulk volume [1/s] at P nodes, or `nothing` for no trial."
+    steam_loss::Union{Nothing,Matrix{Float64}}
     rx_eff::Matrix{Float64}
     ry_eff::Matrix{Float64}
     rx_eff_prev::Matrix{Float64}
@@ -252,6 +254,7 @@ mutable struct HydromechanicalLSEWorkspace
             zeros(Float64, Ny1_val, Nx1_val),
             SurfaceVents(Ny1_val, Nx1_val),
             Float64[],
+            nothing,
             zeros(Float64, Ny1_val, Nx1_val),
             zeros(Float64, Ny1_val, Nx1_val),
             zeros(Float64, Ny1_val, Nx1_val),
