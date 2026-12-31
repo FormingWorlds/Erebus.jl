@@ -73,11 +73,13 @@ A cubic Hermite transition blends porous percolation into droplet settling betwe
 
 ### Conservative Godunov Subcycling in 3-D Spherical Geometry
 
-Because hindered droplet flux rises at low metal fractions and falls again as droplets crowd toward close packing, metal segregation waves steepen into shocks and reverse wave speed inside pooling cores.
-An explicit finite-volume Godunov subcycler advances metal segregation along radial gravity under a characteristic wave-speed time-step bound.
-It stops inflow when the metal volume fraction reaches or exceeds the packing limit.
-An equal volume of displaced silicate flows upward.
-Single segregation steps conserve 3-D spherical iron inventory to better than $10^{-12}$, and full multi-step differentiation runs conserve iron to within $2\times 10^{-6}$.
+At low metal fractions, more drops carry more metal toward the centre.
+At high fractions the drops slow each other down, so a rise in metal fraction can reduce the flux.
+A sharp change in metal fraction can then move outward while the metal flows inward.
+The Godunov method computes fluxes across cell faces and limits the duration of each transport step by the speed of these changes.
+An equal volume of displaced silicate flows outward.
+The [core formation tests](../validation/core_formation.md) report the drift in total metal volume separately for percolation and droplet settling.
+The recorded drift is larger for droplet settling.
 
 ### Metal That Forms in a Full Cell
 
@@ -87,14 +89,14 @@ Both reactions can form metal in place, so no flow brings it there.
 The exchange with molten rock can also use up metal.
 
 The packing limit $\phi_\mathrm{pack} = 0.65$ (config key `phi_pack`) is the metal volume fraction at which the model stops the inflow.
-It limits the flow of metal into a cell, but not the metal that forms there.
-A cell at or above the limit follows 3 rules:
+Metal can still form inside the cell.
+
 - No metal flows in.
 - Liquid metal can flow out into the next cell toward the centre, if that cell is below the limit.
 - The flow never cuts off the extra metal, because the iron formed there.
 
-When metal flow is active, the run stops with a `DomainError` if a metal fraction is not finite, is below 0 or is above 1.
-It also stops at exactly 1 when $\phi_\mathrm{pack} < 1$, because rock without silicate is then an error.
+With metal flow active, the solver rejects a nonfinite fraction or a value outside $[0,1]$ with a `DomainError`.
+It also rejects pure metal when $\phi_\mathrm{pack} < 1$.
 
 **Known limit.** Metal flow moves metal and silicate, but it does not move the iron oxide of the displaced silicate.
 The flow test uses uniform silicate density and uniform oxidised iron per kilogram of dry rock.

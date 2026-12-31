@@ -795,7 +795,7 @@ transition_width = 0.10
 | `v_inf` | `Float64` | `0.0` | m/s | Impactor approach velocity at infinity | $\ge 0$ |
 | `cp_rock` | `Float64` | `1000.0` | $\text{J/(kg K)}$ | Rock specific heat capacity | $> 0$ |
 | `phi_accreted` | `Float64` | `0.35` | - | Initial porosity of accreted rock shell | $\in [0, 1]$ |
-| `Xfe_bulk_accreted` | `Float64` | `0.10` | - | Bulk metallic volume fraction of accreted shell; radionuclide concentrations per phase come from `Xfe_bulk` | $\in [0, 1]$, and at most `coreformation.phi_pack` when metal flow is active |
+| `Xfe_bulk_accreted` | `Float64` | `0.10` | - | Metal volume fraction of the accreted shell. The model uses `Xfe_bulk` for radionuclide concentrations in each phase. | $\in [0, 1]$, and at most `coreformation.phi_pack` when `accretion.active` and either `coreformation.percolation_active` or `coreformation.settling_active` are true |
 | `snowline_coupling` | `Bool` | `true` | - | Couple accreted volatiles to disk water snowline | `true` / `false` |
 | `T_snowline_cond` | `Float64` | `160.0` | K | Water condensation temperature threshold | $> 0$ |
 | `XWsolid_wet` | `Float64` | `0.40` | - | Hydrated silicate fraction outside snowline | $\in [0, 1]$ |

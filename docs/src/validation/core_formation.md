@@ -5,9 +5,11 @@
 This page checks how `Erebus.jl` forms a metal core inside a porous planetesimal.
 We test single reactions and flows as well as full simulations.
 The metal is an iron-nickel-sulfur alloy: it melts before the rock, flows inward, and collects at the centre.
-Validation here means that we run `Erebus.jl` on cases with known answers from closed-form single-step integrals, exact spherical mass balance, and a standalone 1-D spherical finite-volume solver of the same governing porosity, melting, conductivity and drift-flux laws.
-The single-step integrals and isothermal mass-balance radii check `Erebus.jl` against exact formulas independent of the discrete transport scheme, while the 1-D spherical solver checks the full coupled time loop.
-Without these checks, a simulation could leave too much metal in a magma ocean, lose metal mass, omit the metal latent heat, or overheat the core by leaving $^{26}$Al in the metal.
+We compare single steps with exact integrals and core radii from mass balance at constant temperature.
+For the full time loop, we compare the code with a separate one-dimensional (1-D) spherical model.
+It solves the same equations for porosity, melting, heat conduction and metal flow by the finite volume method.
+Errors can leave too much metal in a magma ocean or remove metal from the body.
+They can also change the heat budget through latent heat or the distribution of aluminium-26.
 
 ### The physics in brief
 
@@ -368,7 +370,8 @@ These 32 numbers are fixed-grid regression pins of `solve_core_formation_sphere`
 
 **Why this check exists.**
 The tests detect inflow into a full cell and the loss of metal when the solver corrects a small mass imbalance.
-They also fail if a run stops because a reaction lifts the metal fraction above the packing limit $\phi_{pack} = 0.65$.
+Either error changes how much metal reaches the core.
+The tests also fail if a run stops because a reaction lifts the metal fraction above the packing limit $\phi_{pack} = 0.65$.
 
 **What it tests.**
 The first part puts a cell with a metal fraction of $0.67$ above a cell that is below, at or above the packing limit.
@@ -387,7 +390,9 @@ The second part follows a sphere of $7$ km radius that starts with a metal fract
 
 **How we know the right answer.**
 A face between 2 cells passes the smaller of 2 fluxes: what the upper cell can give and what the lower cell can take.
-Drops that sink through a crowd of other drops carry the relative flux $X_{fe} (1 - X_{fe} / \phi_{pack})^{4.5}$.
+Let $X_{fe}$ be the metal volume fraction.
+Other drops slow the descent.
+The metal volume flux divided by the speed of an isolated drop is $X_{fe} (1 - X_{fe} / \phi_{pack})^{4.5}$.
 This is a hindered settling law of the [Richardson and Zaki (1954)](../reference/bibliography.md#Silicate-Melting-and-Magma-Rheology) type, which the model scales with $\phi_{pack}$.
 The flux has its largest value at $X_{fe} = \phi_{pack} / 5.5 = 0.118$.
 A lower cell below this value takes the largest flux.
@@ -396,13 +401,13 @@ In each reaction we count the iron in metal and oxide per kilogram of dry rock o
 For each flow we count the iron in the whole sphere with the volume weights of the markers.
 We compare the totals before and after each operation separately.
 
+The largest metal fraction in the sphere is a recorded result of this calculation.
+With carbon it rises from `0.65` to `0.65108` during exchange and stays there during the second flow.
+Without carbon it stays at `0.65`.
+Carbon removes ferric iron, so the melt converts some ferrous iron into ferric iron and metal.
+
 **Why it matters.**
-The melt exchange lifts the largest metal fraction from `0.65` to `0.65108` in the run with carbon.
-The carbon removes ferric iron from the rock, and the melt makes new ferric iron from ferrous iron, which also makes metal.
-The second flow moves metal in other cells, but the largest value stays at `0.65108`.
-This number is a recorded result of `Erebus.jl`, and the test pins it.
-Without carbon the largest value stays at `0.65`.
-A cut at $\phi_{pack}$ would take this iron away from the place where it formed.
+A cut at the packing limit would remove iron where it formed and change the composition of the core.
 
 ```@raw html
 <div class="validation-fig-light">
@@ -418,22 +423,20 @@ A cut at $\phi_{pack}$ would take this iron away from the place where it formed.
 ```
 
 **How to read the plot.**
-Panel (a) shows the metal that enters the lower cell, divided by the metal that enters an empty cell.
-The horizontal axis is the metal fraction of the lower cell at the start.
-The line gives the relative flux from the settling law.
-The dots show the calculated gains.
-The test compares gains at $0$ and $0.60$ and checks for zero gain at $0.65$ and $0.68$.
-The other dots show the shape of the curve.
-Panel (b) shows the largest metal fraction in the sphere after steps 2, 3 and 4.
-The blue dots are the run with carbon, and the open green squares are the run without carbon.
-A pass means that the blue dots stay above the packing limit after the second flow, and that the green squares stay on it.
+Panel (a) plots inflow relative to inflow into an empty cell against the initial metal fraction of the lower cell.
+The dots at $0$ and $0.60$ must follow the flux curve, and those at $0.65$ and $0.68$ must show zero inflow.
+The other dots illustrate the curve.
+Panel (b) shows the largest metal fraction after each step.
+The blue circles must rise above the dash-dot packing limit at exchange and stay there after the second flow.
+The open green squares must stay on the limit.
 
 **Known limit.**
 The flow does not move the iron oxide of the displaced silicate.
 The sphere has uniform silicate density and the same amount of oxidised iron per kilogram of dry rock before each flow.
+Under these assumptions the iron balance during flow follows from the metal volume balance.
 The separate checks do not establish conservation over a sequence of reactions and flows.
-As on the main branch, the model uses a fixed aluminium-26 concentration in the silicate.
-It does not track the change in concentration when a reaction changes the silicate volume.
+The model uses a fixed aluminium-26 concentration in the silicate.
+It does not adjust this concentration when a reaction changes the silicate volume.
 
 !!! details "Test details"
     - Reference: relative Richardson-Zaki flux, and the sum of metallic and oxidised iron before each step.

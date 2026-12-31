@@ -47,7 +47,7 @@ $(SIGNATURES)
 - `F_extract_m`: Optional marker cumulative extracted melt fraction vector.
 
 # Returns
-- `Nothing`: Mutates `core.Fm`, `redox_props`, and `Xfe_bulk` in place.
+- `Nothing`: Updates `core.Fm`, `redox_props` and the supplied metal arrays `Xfe_bulk` and `Xfem`.
 """
 function _preupdate_marker_redox!(
     redox_props,

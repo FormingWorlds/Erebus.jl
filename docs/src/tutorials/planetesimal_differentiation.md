@@ -310,6 +310,32 @@ Those elements require a supply from the mineral inventory through `retention.ac
 
 ---
 
+## Form metal inside a full core
+
+Use a separate, prescribed temperature experiment to isolate the effect of organic carbon.
+The experiment compares 2 spheres of radius 7 km.
+Only one contains organic carbon, at 1% of the mass of dry rock.
+The script heats the rock in steps and measures the largest metal volume fraction after each operation.
+It does not calculate the thermal history of either sphere.
+
+Run this command from the repository root with a new output directory.
+
+```bash
+julia --project=. scripts/export_validation_core_packing_data.jl output/packing_example
+```
+
+Open `output/packing_example/packing_share.csv`.
+Compare the rows with and without carbon.
+
+- `first_flow` gives the largest fraction after metal drains inward at 1350 K.
+- `exchange` gives the value after the silicate melts at 1800 K and exchanges iron with the metal.
+- `second_flow` gives the value after another transport step.
+
+Both cores reach the packing limit during the first flow.
+Only the sphere with carbon exceeds it during exchange.
+Check that the excess remains after the second flow.
+The [validation case](../validation/core_formation.md#Metal-in-a-core-that-is-already-full) explains why this metal stays in the core.
+
 ## Related Documentation
 
 - [Iron Core Formation & Metal Segregation (Explanations)](../explanations/core_formation.md)

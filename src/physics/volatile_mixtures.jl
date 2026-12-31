@@ -799,7 +799,7 @@ $(SIGNATURES)
 - `Xfem`: Optional marker molten metallic iron volume fraction array.
 - `Xfe_bulk`: Optional marker bulk metallic iron volume fraction array.
 - `rho_metal`: Metallic iron density [kg/m^3] (default: 7000.0).
-- `phi_pack`: Packing limit for transport [-]. It does not restrict metal formed in place.
+- `phi_pack`: Packing limit for transport [-]. This reaction ignores the argument.
 - `XH2Om`: Optional marker silicate water concentration array [wt%].
 - `XCm`: Optional marker silicate carbon concentration array [ppmw].
 - `XNm`: Optional marker silicate nitrogen concentration array [ppmw].

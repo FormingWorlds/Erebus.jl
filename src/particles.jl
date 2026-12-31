@@ -380,6 +380,8 @@ $(SIGNATURES)
 - With `segregation_redox`, each call sets the metallic iron to the metal mass fraction over the
   molar mass of iron. Metal that flows after the call counts from the next call on.
 - The melt exchange can raise the metal fraction above the packing limit of the core.
+- With both metal arrays present, exchange limits `Xfem` to the new bulk fraction.
+  Recompute the melt fraction from temperature before using it for transport.
 """
 function update_marker_redox!(
     redox_props,
@@ -1150,6 +1152,8 @@ end
 
 Initialize properties on a `MarkerArrays` container across core and active groups.
 Pass `cfg` to set the iron inventory for the assigned metal fraction and material density.
+The solid densities in `cfg.materials.rhosolidm` also set the density of air markers.
+An explicit `rhosolidm_val` overrides these densities.
 """
 function define_markers!(
     markers::MarkerArrays;

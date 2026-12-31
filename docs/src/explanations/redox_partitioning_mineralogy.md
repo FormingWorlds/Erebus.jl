@@ -76,18 +76,21 @@ $$RB = \sum_i n_i \left(z_i - z_{\mathrm{ref},i}\right)$$
 
 Here $n_i$ is the molar inventory of species $i$, $z_i$ is the valence state of its redox-active element, and $z_{\mathrm{ref},i}$ is that element's reference valence (ferrous $\mathrm{Fe^{2+}}$, elemental $\mathrm{C^0}$, sulfide $\mathrm{S^{2-}}$, proton $\mathrm{H^+}$, oxide $\mathrm{O^{2-}}$, and phosphate $\mathrm{P^{5+}}$ in the default mantle frame).
 
-During a simulation, four physical processes evolve the redox state of rock markers:
-- **Serpentinization** oxidizes ferrous iron into magnetite as water hydrates olivine; on markers without a separate trapped-$\mathrm{H_2}$ array, prograde hydration raises the silicate ferric iron share irreversibly as hydration advances.
-- **Core segregation** drains metallic iron out of the parcel without changing the ferric-to-ferrous ratio of the remaining silicate matrix.
-- **Surface venting** removes mobile carbon monoxide, carbon dioxide, and methane gases into the atmosphere, transferring their electron budget from rock to gas.
-- **Organic pyrolysis** decomposes neutral organic carbon into oxidized and reduced carbon gases.
-  Carbon monoxide and carbon dioxide take their oxygen from ferric and ferrous iron, which turn into ferrous and metallic iron.
-  Methane takes neutral hydrogen of the organic matter, so it takes nothing from the iron.
-  Carbon that finds no oxygen stays in the rock as graphite.
+Four processes affect marker redox.
 
-At the start, the metal takes its share of the mass first.
-The silicate that is left holds 15 wt% FeO, with all oxidized iron counted as FeO.
-A marker with metal mass fraction $w$ then holds $(1 - w)\,0.15/M_\mathrm{FeO}$ of oxidized iron in mol per kg of dry rock, with $M_\mathrm{FeO} = 0.071844$ kg/mol.
+- **Serpentinization** forms magnetite as water hydrates olivine.
+  Without a trapped-$\mathrm{H_2}$ array, hydration irreversibly raises the ferric fraction.
+- **Core segregation** drains metal without changing the ferric-to-ferrous ratio in silicate.
+- **Surface venting** transfers carbon monoxide, carbon dioxide, methane and their electron budget to the atmosphere.
+- **Organic pyrolysis** converts neutral carbon into gases and graphite.
+  Carbon monoxide and carbon dioxide take oxygen from iron oxides, reducing ferric iron to ferrous iron and ferrous iron to metal.
+  Carbon without enough oxygen or hydrogen remains as graphite.
+
+### Iron in fresh rock
+
+The silicate contains 15 wt% oxidized iron expressed as FeO.
+If metal accounts for a mass fraction $w$ of dry rock, silicate accounts for $1-w$.
+Each kilogram of dry rock contains $(1-w)\,0.15/M_\mathrm{FeO}$ moles of oxidized iron, where $M_\mathrm{FeO}=0.071844$ kg/mol.
 
 !!! details "16-species `RedoxComponents` struct and marker update rules"
     In `src/redox.jl` (`redox.active = false` by default), `RedoxComponents` tracks 16 molar species ($\mathrm{Fe^0, Fe^{2+}, Fe^{3+}, H_2, H_2O, C^0, CO, CO_2, CH_4, Fe_3C, S^{2-}, S_2, SO_2, SO_4^{2-}, P^{3-}, P^{5+}}$) under `redox.reference = :mantle` or `:crust` ($\mathrm{Fe^{3+}, C^{4+}, S^{6+}}$), with `compute_redox_budget` and `compute_specific_redox_budget` ($RB_M = RB/M$).
@@ -98,6 +101,13 @@ A marker with metal mass fraction $w$ then holds $(1 - w)\,0.15/M_\mathrm{FeO}$ 
     It divides the metal mass fraction by $M_\mathrm{Fe} = 0.055845$ kg/mol.
     Metal that flows in or out changes this inventory at the next redox update.
     Venting satisfies $RB_\mathrm{rock,init} = RB_\mathrm{rock,final} + RB_\mathrm{gas,vented}$.
+
+### Iron and carbon during pyrolysis
+
+Carbon oxidation can produce metal.
+Methane formation uses neutral organic hydrogen and leaves iron unchanged.
+
+!!! details "Electron balance and metal volume"
     With `pyrolysis_redox = true`, the reaction balances $\Delta RB_\mathrm{C} = 2\Delta n_\mathrm{CO} + 4\Delta n_{\mathrm{CO_2}} - 4\Delta n_{\mathrm{CH_4}} + \Delta n_\mathrm{H,org} = -\Delta RB_\mathrm{rock}$.
     Here $\Delta n_\mathrm{H,org} = 4\Delta n_{\mathrm{CH_4}}$ is the neutral hydrogen that the organic matter gives to methane, with 1 electron per atom.
     The inventory of the marker does not count organic hydrogen, so its $RB$ falls by $\Delta n_\mathrm{H,org}$ when methane forms.
@@ -107,15 +117,16 @@ A marker with metal mass fraction $w$ then holds $(1 - w)\,0.15/M_\mathrm{FeO}$ 
 
 **Known limit.**
 The reaction counts carbon and iron per kilogram of dry rock.
-Without silicate volatile arrays the carbon products stay on this basis.
-With these arrays, pyrolysis rescales the stored carbon amounts when the metal fraction increases and silicate remains.
+Carbon stays on this basis without silicate volatile arrays.
+With these arrays, pyrolysis rescales concentrations when the metal fraction rises and the remaining silicate volume fraction exceeds `1e-12`.
+The correction applies to carbon species, water, nitrogen and sulfur, and to refractory carbon, nitrogen and hydrogen.
 The factor $(1 - \phi_\mathrm{old})/(1 - \phi_\mathrm{new})$ uses the metal volume fractions before and after pyrolysis.
 It preserves the product of carbon concentration and silicate volume fraction.
 Iron amounts do not receive this factor.
 The oxygen sum in iron oxide, carbon monoxide and carbon dioxide can therefore change on a dry rock basis.
 Melt exchange changes the silicate volume without this correction to the volatile concentrations.
 
-**Where this is checked.** `test/test_redox.jl`, `test/test_redox_metal.jl` and `test/test_volatile_mixtures.jl`.
+**Where this is checked.** [Metal in a core that is already full](../validation/core_formation.md#Metal-in-a-core-that-is-already-full) and the tests in `test/test_redox.jl`, `test/test_redox_metal.jl` and `test/test_volatile_mixtures.jl`.
 
 ### Sequential Buffer Hand-Off as Metallic Iron Drains
 
