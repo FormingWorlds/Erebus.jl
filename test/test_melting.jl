@@ -3,6 +3,7 @@ using Erebus
 using Erebus.Config
 using Erebus.Physics
 using Erebus.Particles
+using Logging
 using StaticArrays
 using TOML
 
@@ -693,5 +694,221 @@ using TOML
             eta_melt=10.0,
         )
         @test isapprox(etatotalm[1], expected_eta1; rtol=1e-12)
+    end
+
+    # Viscosity of rock markers from the step that gives ETA0 (`compute_marker_properties!`) and
+    # from the step that gives ETA of the next first solve (`update_marker_viscosity!`), with the
+    # same melt fraction and no yielding node.
+    function rock_viscosity_pair(
+        T, type; melting, convection, cold, hot, ice=1.0e12, etamin=1.0e12, fluid=(;)
+    )
+        n = length(T)
+        coords = GridCoordinates(GridConfig(; Nx=17, Ny=17, xsize=10_000.0, ysize=10_000.0))
+        xm, ym, tm, tkm, _, _, etavpm, phim, _, _, _, XWsolidm0, Fm = setup_marker_properties(
+            n, coords
+        )
+        rho, rhocp, eta, hr, k, heat, mobility, = setup_marker_properties_helpers(n)
+        tm .= type
+        tkm .= T
+        phim .= 0.1
+        solid = SVector(cold, cold, 1.0e16)
+        molten = SVector(hot, hot, 1.0e16)
+        frozen = SVector(ice, ice, 1.0e-3)
+        zero3 = zeros(SVector{3,Float64})
+        for m in 1:n
+            compute_marker_properties!(
+                m,
+                tm,
+                tkm,
+                rho,
+                rhocp,
+                eta,
+                hr,
+                k,
+                heat,
+                mobility,
+                zero3,
+                zero3,
+                phim,
+                XWsolidm0,
+                9;
+                Fm=Fm,
+                melting_active=melting,
+                soft_turbulence=convection,
+                etasolidm_val=solid,
+                etasolidmm_val=molten,
+                etafluidm_val=frozen,
+                etamin=etamin,
+                fluid...,
+            )
+        end
+        eta0 = copy(eta)
+        YNY = zeros(coords.Ny, coords.Nx)
+        for m in 1:n
+            update_marker_viscosity!(
+                m,
+                xm,
+                ym,
+                tm,
+                tkm,
+                eta,
+                etavpm,
+                YNY,
+                YNY;
+                coords=coords,
+                Fm=Fm,
+                melting_active=melting,
+                etasolidm=solid,
+                etasolidmm=molten,
+                etafluidm=frozen,
+                etamin=etamin,
+                fluid...,
+            )
+        end
+        return (; eta0, eta, etavp=copy(etavpm))
+    end
+
+    @testset "One viscosity of a rock marker in both marker steps" begin
+        T = sort!([1300.0:1.0:1800.0; prevfloat(1400.0); nextfloat(1400.0)])
+        first_hot = findfirst(>(1400.0), T)
+        for (melting, convection) in ((false, false), (true, false), (true, true)),
+            type in 1:2,
+            (cold, hot) in ((1.0e19, 1.0e19), (1.0e19, 1.0e17), (1.0e19, 1.0e21))
+
+            r = rock_viscosity_pair(T, type; melting, convection, cold, hot)
+            @test isequal(r.eta0, r.eta)
+            @test isequal(r.eta, r.etavp)
+            # Solid rock on both sides of the threshold; the threshold itself is cold
+            @test all(isequal(cold), r.eta[1:(first_hot - 1)])
+            @test isapprox(r.eta[first_hot], hot; rtol=1.0e-12)
+            if melting
+                # 25 % melt: exp(-28 * 0.25) = 9.118819655545162e-4
+                quarter = r.eta[findfirst(>=(1500.0), T)]
+                @test isapprox(quarter, 9.118819655545162e-4 * hot; rtol=1.0e-12)
+                @test issorted(r.eta[first_hot:end]; rev=true)
+            else
+                @test all(isequal(hot), r.eta[first_hot:end])
+            end
+        end
+
+        # Ice and liquid water in the pores: the stiffer of rock and water counts
+        water = [200.0, 273.0, nextfloat(273.0), 300.0]
+        weak = (; melting=false, convection=false, cold=1.0e13, hot=1.0e13)
+        r = rock_viscosity_pair(water, 1; weak..., ice=1.0e14)
+        @test isequal(r.eta0, r.eta)
+        @test isequal(r.eta, [1.0e14, 1.0e14, 1.0e13, 1.0e13])
+        law = (; fluid_viscosity_mode=:constant, fluid_viscosity_eta0=1.0e15)
+        r = rock_viscosity_pair(water, 1; weak..., ice=1.0e14, fluid=law)
+        @test isequal(r.eta0, r.eta)
+        @test isequal(r.eta, [1.0e14, 1.0e14, 1.0e15, 1.0e15])
+    end
+
+    @testset "Melt never stiffens rock and rock without melt keeps its viscosity" begin
+        # Solid rock above solver.etamax, which limits only nodes that yield
+        stiff = 1.0e25
+        @test isequal(compute_melt_weakened_viscosity(stiff, 0.0, 1), stiff)
+        @test isequal(compute_melt_weakened_viscosity(stiff, nextfloat(0.0), 1), stiff)
+        # exp(-28 * 0.1) = 0.06081006262521797
+        weakened = compute_melt_weakened_viscosity(stiff, 0.1, 1)
+        @test isapprox(weakened, 6.081006262521797e23; rtol=1.0e-12)
+        @test abs(weakened - stiff * exp(2.8)) > 1.0e24
+        @test abs(weakened - stiff * exp(-0.28)) > 1.0e24
+        shares = compute_melt_weakened_viscosity.(stiff, 0.0:0.01:1.0, 1)
+        @test issorted(shares; rev=true)
+        @test all(1.0e12 .<= shares .<= stiff)
+
+        # Rock softer than its melt: the melt cannot raise the viscosity
+        soft = compute_melt_weakened_viscosity.(
+            1.0, 0.0:0.1:1.0, 1; eta_melt=10.0, etamin=1e-3
+        )
+        @test isapprox(soft[1], 1.0; rtol=1.0e-12)
+        @test maximum(soft) <= 1.0
+
+        r = rock_viscosity_pair(
+            [1300.0, 1400.0, nextfloat(1400.0), 1440.0],
+            1;
+            melting=true,
+            convection=true,
+            cold=stiff,
+            hot=stiff,
+        )
+        @test isequal(r.eta0, r.eta)
+        @test isapprox(r.eta, [stiff, stiff, stiff, 6.081006262521797e23]; rtol=1.0e-12)
+    end
+
+    @testset "rock_marker_viscosity: solid part, floor and invalid input" begin
+        law = (; etasolidm=SVector(1.0e19, 2.0e19), etasolidmm=SVector(1.0e18, 3.0e19))
+        visc(T, tm, F, f=1.0e-3; kw...) = rock_marker_viscosity(T, tm, F, f; law..., kw...)
+        # Without melting the melt fraction has no effect on hot rock
+        @test isequal(visc(1700.0, 1, 0.75).total, 1.0e18)
+        @test isequal(visc(1700.0, 2, 0.75).solid, 3.0e19)
+        @test isequal(visc(1400.0, 2, 0.0).total, 2.0e19)
+        # The solid part does not include the pore fluid, the total does
+        ice = visc(200.0, 1, 0.0, 5.0e19)
+        @test isequal(ice.solid, 1.0e19) && isequal(ice.total, 5.0e19)
+        # The floor acts on molten rock
+        melt = visc(1800.0, 1, 1.0; melting_active=true)
+        @test isequal(melt.solid, 1.0e12) && isequal(melt.total, 1.0e12)
+        bare = visc(1800.0, 1, 1.0; melting_active=true, etamin=1.0e-6)
+        @test isapprox(bare.total, 10.0; rtol=1.0e-12)
+
+        for T in (0.0, -10.0, NaN, Inf)
+            @test_throws DomainError visc(T, 1, 0.0)
+        end
+        for F in (NaN, Inf), melting_active in (false, true)
+            @test_throws DomainError visc(1500.0, 1, F; melting_active)
+        end
+        for f in (0.0, -1.0, NaN, Inf)
+            @test_throws DomainError visc(1500.0, 1, 0.0, f)
+        end
+        for tm in (0, 3)
+            @test_throws DomainError visc(1500.0, tm, 0.0)
+        end
+        for eta in (0.0, NaN, Inf)
+            @test_throws DomainError visc(1500.0, 1, 0.0; etasolidmm=SVector(eta, eta))
+        end
+    end
+
+    @testset "Hot rock starts a step with ETA equal to ETA0" begin
+        for (melting, convection) in ((false, false), (true, false), (true, true))
+            cfg = override_config(
+                load_config(joinpath(@__DIR__, "..", "configs", "test_quick.toml")),
+                Dict{String,Any}(
+                    "grid.Nx" => 17,
+                    "grid.Ny" => 17,
+                    "melting.active" => melting,
+                    "melting.soft_turbulence" => convection,
+                ),
+            )
+            mktempdir() do dir
+                state, coords, ws, io, _ = init_simulation(cfg; output_path=dir)
+                io === nothing || close(io)
+                core, g = state.markers.core, state.grids
+                rock = findall(<(3), core.tm)
+                T = copy(core.tkm)
+                T[rock] .= range(1300.0, 1800.0; length=length(rock))
+                map_to_grid!() = interpolate_markers_to_grid!(
+                    state,
+                    coords,
+                    cfg;
+                    p2m_workspace=ws.p2m,
+                    thread_buffers=ws.thread_buffers,
+                    interp_arrays=ws.interp_arrays,
+                )
+                core.tkm .= T
+                map_to_grid!()
+                eta0 = copy(core.etatotalm)
+                fill!(g.YNY, 0)
+                Erebus.diffuse_and_update_markers!(state, coords, cfg, ws)
+                @test isequal(core.etatotalm[rock], eta0[rock])
+                # The next step maps ETA from `etavpm` and ETA0 from `etatotalm`
+                core.tkm .= T
+                map_to_grid!()
+                @test count(g.ETA .< g.ETA0) == 0
+                @test all(iszero, g.YNY)
+                softest = melting ? 1.0e12 : 1.0e19
+                @test isequal(extrema(eta0[rock]), (softest, 1.0e19))
+            end
+        end
     end
 end
