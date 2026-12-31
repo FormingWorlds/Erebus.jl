@@ -1431,7 +1431,7 @@ function evaluate_zero_d_accretion_benchmarks()
         ),
         porosity=PorosityConfig(; model=:none),
         coreformation=CoreFormationConfig(;
-            percolation_active=true, settling_active=true, Xfe_bulk=0.18
+            percolation_active=true, settling_active=false, Xfe_bulk=0.18
         ),
         metal_partition=MetalPartitionConfig(; active=true),
         volatiles=VolatilesConfig(;
