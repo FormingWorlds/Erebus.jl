@@ -117,6 +117,19 @@ end
     end
 end
 
+@testset "The water budget bodies use an insulated surface" begin
+    dry = WBV.small_body_config(; WB_DEHYDRATION..., phi0=1.0e-4)
+    vented = WBV.small_body_config(; WB_VENT..., k_rock=1.0e-13)
+    for cfg in (dry, vented, WBV.long_body_config())
+        @test cfg.thermodynamics.surface_temperature === :insulated
+        @test Erebus.check_surface_heat_loss(cfg) === nothing
+        air = wb_with(cfg.thermodynamics; surface_temperature=:sticky_air)
+        @test_throws ArgumentError Erebus.check_surface_heat_loss(
+            wb_with(cfg; thermodynamics=air)
+        )
+    end
+end
+
 @testset "Water budget of a rock body" begin
     @testset "Closed cells: $name" for (name, kwargs, dX_min) in (
         ("hydration", (;), 0.02),
@@ -1149,6 +1162,13 @@ end
     cfg = SimulationConfig(; sections..., coreformation=CoreFormationConfig(; k_metal=40.0))
     data = JLD2.load(file)
     @test !haskey(data, "n_rock_m") && data["timestep"] == 3
+    # The file has the surface `:sticky_air` without heat loss; no other field may differ
+    saved = Erebus._upgrade_reconstructed_config(data["cfg"])
+    @test Erebus.compare_restart_configs(saved, cfg) ==
+        ["thermodynamics.surface_temperature"]
+    @test_throws Erebus.CheckpointError with_logger(NullLogger()) do
+        return Erebus.load_simulation_state(file; current_cfg=cfg)
+    end
     mktempdir() do dir
         with_logger(NullLogger()) do
             state, coords, _ = Erebus.load_simulation_state(

@@ -68,9 +68,15 @@ Standalone constitutive and sweep scripts write diagnostic figures to `output_fi
 | `generate_viscosity_benchmark.py` | `fluid_viscosity_temperature.png`, `fluid_viscosity_temperature.svg` | Temperature-dependent dynamic water viscosity law and physical limits. |
 | `generate_hydrofracture_benchmark.py` | `hydrofracture_verification.png`, `hydrofracture_verification.svg` | Non-linear tensile overpressure hydrofracture permeability jump and upper cap. |
 | `generate_volatile_retention_benchmark.py` | `volatile_retention_benchmark.png` | Volatile retention floor in nominally anhydrous minerals and hydrothermal venting drainage. |
-| `compare_grid_convergence.py` | `hydrothermal_grid_convergence.png` | Numerical grid convergence check across four mesh sizes ($16\times 16$ to $128\times 128$). |
+| `compare_grid_convergence.py` | `hydrothermal_grid_convergence.png` | Comparison of the reaction runs with 32, 64 and 128 cells per side. |
 | `compare_porosity_sweep.py` | `hydrothermal_porosity_sweep.png` | Hydrothermal flow regime changes over initial matrix porosity values. |
 | `plot_reaction_benchmark.py`, `render_movie_frames.py` | `hydrothermal_reaction_128.png`, `<out_name>.mp4`, `<out_name>.gif` | Serpentine reaction summary plots (`export_reaction_data.jl`) and hydrothermal reaction movies (`export_movie_frames.jl`). |
+
+### Heat loss in the reaction runs
+
+`configs/default.toml` and the 8 files `configs/hydrothermal_reaction_*.toml` let heat escape to a disk at 170 K.
+The plot scripts read the output folders that these files name, so compare only runs with the same surface condition.
+For a closed box, set `disk.enabled = false` and `thermodynamics.surface_temperature = "insulated"` in these files.
 
 ## Comparing Two Runs
 

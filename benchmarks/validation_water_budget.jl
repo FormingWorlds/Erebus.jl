@@ -54,7 +54,7 @@ Rock next to air passes no pore water (air permeability 1e-30 m^2), so the vents
 - `n_steps`: Number of steps.
 - `Nx`: Number of basic nodes per side.
 - `spherical`: Spherical face weights of the flow, else planar flow.
-- `surface_temperature`: Rule at the surface; `:insulated` keeps all heat in the box.
+- `surface_temperature`: Rule at the surface; `:insulated` lets no heat out through the surface.
 
 # Returns
 - `SimulationConfig`: Configuration that saves an output and a telemetry row at each step.
@@ -151,6 +151,7 @@ end
 
 Configuration of a dry rock body of 50 km radius with 20 % ice-filled pores, heated by 26Al and
 60Fe from 1.5 Myr on: the ice melts, the rock takes up the water and frees it again near 667 K.
+No heat leaves through the surface; the vented water carries its latent heat away.
 
 # Arguments
 - `Nx`: Number of basic nodes per side.
@@ -182,7 +183,7 @@ function long_body_config(;
             darcy_elimination=true,
             stokes_skip_active=true,
         ),
-        thermodynamics=ThermalConfig(; hr_fe=true),
+        thermodynamics=ThermalConfig(; hr_fe=true, surface_temperature=:insulated),
         poroelasticity=PoroelasticConfig(; hydrofracture=true),
         materials=MaterialConfig(;
             tenssolidm=SVector(tensile, tensile, 1.0e8),

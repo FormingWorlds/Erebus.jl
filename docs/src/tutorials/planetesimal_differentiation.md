@@ -33,7 +33,9 @@ Heating is driven by the short-lived radionuclides $^{26}\text{Al}$ ($t_{1/2} = 
 - Rock matrix heating: $^{26}\text{Al}$ decay power deposits directly into the solid rock matrix.
 - Metallic phase heating: $^{60}\text{Fe}$ decay power follows the iron, which here is all in the metallic phase ($X_{\text{fe,bulk}}$) because the metal holds more iron than CI chondrite.
 
-Because the interior is thermally insulating ($k_{\text{rock}} \approx 2.5\text{ W/(m}\cdot\text{K)}$), internal temperatures rise rapidly while the surface radiates to space.
+Because the interior is thermally insulating ($k_{\text{rock}} \approx 2.5\text{ W/(m}\cdot\text{K)}$), the interior heats rapidly.
+In a real planetesimal the surface loses heat to its surroundings, so a cold crust stays above the hot interior.
+The short benchmark on this page has no heat loss at the surface: it sets `surface_temperature = "insulated"`, which closes the box.
 
 ### 2. Pore Ice Melting and Hydrothermal Circulation ($0.3 \text{ to } 0.8\text{ Ma}$)
 
@@ -254,10 +256,13 @@ In full-scale production simulations integrated through the entire 3.5 Ma differ
 ### Full Multi-Million Year Production Runs
 
 To simulate the complete 0 to 3.5 Ma sequence from a primordial cold start:
+- Remove `surface_temperature = "insulated"` from `[thermodynamics]`.
+  Set `disk.enabled = true` or `thermodynamics.surface_radiation = true`, so that the surface can lose heat.
+  Both use the ambient temperature `disk.t_ambient`, which is 170 K by default.
 - Set `materials.tkm0 = [150.0, 150.0, 150.0]` for an initial cold mixture.
 - Set `time.start_time = 0.0` and `time.endtime = 3.5e6` (years).
 - Set `time.n_steps = 10000` with adaptive timestepping enabled.
-- Enable `[venting]` (`active = true`, `mode = :hydrofracture_gated`) and `[escape]` (`active = true`, `multi_species = true`).
+- Enable `[venting]` (`active = true`, `mode = "hydrofracture_gated"`) and `[escape]` (`active = true`, `multi_species = true`).
 
 ---
 
