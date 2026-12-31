@@ -14,7 +14,7 @@ In the full 6-variable formulation, every grid cell carries six coupled unknowns
 To avoid reallocating sparse matrices on every nonlinear pass, the workspace builds a fixed Compressed Sparse Column (CSC) sparsity pattern once per grid size and refills its non-zero entries in parallel over grid columns.
 
 Two direct lower-upper (LU) factorization engines solve the assembled linear system $\mathbf{L}\mathbf{u} = \mathbf{R}$:
-- **SuiteSparse UMFPACK (default)** uses 1 thread and [checks the scaled residual](#How-UMFPACK-checks-a-solution) of each heat and flow solve.
+- **SuiteSparse UMFPACK (default)** uses 1 thread and [checks the scaled residual](#How-UMFPACK-checks-a-solution) of the heat and flow systems described below.
   It reuses the symbolic analysis across plastic iterations within a step if the pattern of nonzero entries stays the same.
   For bitwise restart continuity, leave `solver.stokes_skip_active = false`, its default.
   With `solver.stokes_skip_active = true`, the first step after a restart requires a full flow solve.
@@ -145,6 +145,11 @@ The acceptance limit is `1.0e-8`.
 The hydrofracture Newton iteration can discard a failed attempt and try another method.
 Its separate check of a candidate requires a residual strictly below the limit.
 The [run summary](../reference/api_simulation.md#UMFPACK-run-summary) includes these linear solves.
+
+The [joint solve](nonlinear_iterations.md#Joint-Solution-of-Flow,-Yield-Viscosity,-and-Fracture-Resistance) checks the linear residual in the flow pass that tests a candidate solution.
+The initial flow estimate, the Newton step and the estimate of perturbation growth use separate factorizations.
+These operations bypass the linear residual check and its counters.
+The joint iteration checks the residual of the coupled flow equations separately.
 
 **Where this is checked.** `test/test_direct_solver_residual.jl` checks the limit and the number of corrections on systems with known solutions.
 
