@@ -455,6 +455,59 @@ function _check_run_allowed(cfg::SimulationConfig)::Nothing
 end
 
 """
+Warn when a rock marker is above `thermodynamics.tmsolidphase` in a run without melting.
+
+$(SIGNATURES)
+
+Such rock takes up no heat of melting and keeps the viscosity of solid rock, so it gets hotter
+and stiffer than rock that melts.
+
+# Arguments
+- `state`: State at the start of the run or at the end of a step.
+- `cfg`: Simulation configuration (`SimulationConfig`).
+
+# Returns
+- `Bool`: Whether the warning was written. A run writes it once.
+"""
+function _warn_unmelted_hot_rock(state::SimulationState, cfg::SimulationConfig)::Bool
+    core = state.markers.core
+    T_solidus = cfg.thermodynamics.tmsolidphase
+    hottest = maximum((T for (T, tm) in zip(core.tkm, core.tm) if tm < 3); init=0.0)
+    hottest > T_solidus || return false
+    @warn "Rock reached $(round(hottest; digits=1)) K in step $(state.timestep), above the solidus \
+          of $T_solidus K. With melting.active = false it takes up no heat of melting and stays \
+          as stiff as solid rock. Set melting.active = true to let rock melt."
+    return true
+end
+
+"""
+Write the messages about the laws of melt before the first step of a run.
+
+$(SIGNATURES)
+
+# Arguments
+- `state`: State at the start of the run.
+- `cfg`: Simulation configuration (`SimulationConfig`).
+
+# Returns
+- `Bool`: Whether the check for hot rock without melting is over: melting is on, or the rock is
+  above the solidus at the start and `_warn_unmelted_hot_rock` has said so.
+"""
+function _write_start_messages(state::SimulationState, cfg::SimulationConfig)::Bool
+    if cfg.magma_transport.compaction_active
+        @warn "Melt flow and eruption use compaction pressure with the wrong sign. \
+              Start a new run with magma_transport.compaction_active = false \
+              and magma_transport.eruption_active = false."
+    end
+    cfg.melting.active || return _warn_unmelted_hot_rock(state, cfg)
+    if !cfg.melting.soft_turbulence
+        @info "melting.soft_turbulence = false: magma does not convect below the grid scale, \
+              so molten bodies can get too hot. Set it to true for this heat loss."
+    end
+    return true
+end
+
+"""
 Advance the simulation with the configuration `cfg`.
 
 Load a file such as `configs/default.toml` with `load_config` or change the surface settings of
@@ -521,11 +574,7 @@ function simulation_loop(
     )
 
     try
-        if cfg.magma_transport.compaction_active
-            @warn "Melt flow and eruption use compaction pressure with the wrong sign. \
-                  Start a new run with magma_transport.compaction_active = false \
-                  and magma_transport.eruption_active = false."
-        end
+        hot_rock_known = _write_start_messages(state, cfg)
         for timestep in start_step_val:cfg.time.n_steps
             state.timestep = timestep
             @timeit state.timer "step" begin
@@ -669,6 +718,7 @@ function simulation_loop(
                 )
                 _replenish_and_telescope_step!(state, coords_ref, cfg, ws, random_markers)
 
+                hot_rock_known = hot_rock_known || _warn_unmelted_hot_rock(state, cfg)
                 # Time progression
                 t_start, state.timesum = state.timesum, state.timesum + state.dt
 
