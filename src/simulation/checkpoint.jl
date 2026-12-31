@@ -68,9 +68,10 @@ end
 """
     _extend_telemetry_columns!(filepath, header) -> Bool
 
-Give a telemetry file whose header is the first part of `header` the missing columns, with
-empty values at the end of each row that is shorter. The name `M_vent_H2O` in an old header stands for
-`M_vent_H2O_dissolved`. Any other file stays as it is.
+Fill missing telemetry columns with empty fields.
+A header can contain the first part of `header`, or all columns except the two water
+diagnostics before the joint solves. The name `M_vent_H2O` stands for
+`M_vent_H2O_dissolved`. Other headers stay unchanged.
 
 # Arguments
 - `filepath`: existing telemetry file
@@ -81,13 +82,24 @@ empty values at the end of each row that is shorter. The name `M_vent_H2O` in an
 """
 function _extend_telemetry_columns!(filepath::AbstractString, header::String)::Bool
     old = replace(readline(filepath), ",M_vent_H2O," => ",M_vent_H2O_dissolved,")
-    startswith(header, old * ",") || return false
-    n_commas = count(==(','), header)
+    old == header && return false
+    water = ",water_budget_remainder,water_counted_per_vented"
+    missing_water = replace(header, water => "") == old
+    missing_water || startswith(header, old * ",") || return false
+    names = split(old, ',')
+    joint = findfirst(==("n_joint_solves"), names)
+    width = count(==(','), header) + 1
     partial = tempname(dirname(abspath(filepath)))
     open(partial, "w") do io
         println(io, header)
         for line in Iterators.drop(eachline(filepath), 1)
-            println(io, line, ","^max(0, n_commas - count(==(','), line)))
+            n = count(==(','), line) + 1
+            if missing_water && joint !== nothing && joint <= n <= length(names)
+                fields = split(line, ',')
+                line = join([fields[1:(joint - 1)]; ""; ""; fields[joint:end]], ",")
+                n += 2
+            end
+            println(io, line, ","^max(0, width - n))
         end
     end
     mv(partial, filepath; force=true)
