@@ -2,11 +2,11 @@
 
 ## What this page checks
 
-This page checks how `Erebus.jl` forms a metal core inside a porous planetesimal.
-We test single reactions and flows as well as full simulations.
+This page checks how `Erebus.jl` forms a metal core inside a porous planetesimal, including metal that a reaction adds to a full core.
 The metal is an iron-nickel-sulfur alloy: it melts before the rock, flows inward, and collects at the centre.
-We compare single steps with exact integrals and core radii from mass balance at constant temperature.
-For the full time loop, we compare the code with a separate one-dimensional (1-D) spherical model.
+Validation means that we run the code where another source gives the right answer, and compare.
+Exact integrals give the result of single time steps, and mass balance gives the core radius at constant temperature.
+For the full time loop, the comparison is a separate one-dimensional (1-D) spherical model.
 It solves the same equations for porosity, melting, heat conduction and metal flow by the finite volume method.
 Errors can leave too much metal in a magma ocean or remove metal from the body.
 They can also change the heat budget through latent heat or the distribution of aluminium-26.
@@ -375,7 +375,7 @@ The tests also fail if a run stops because a reaction lifts the metal fraction a
 
 **What it tests.**
 The first part puts a cell with a metal fraction of $0.67$ above a cell that is below, at or above the packing limit.
-Both cells are molten to $60\%$, so the metal sinks as drops.
+The silicate melt fraction of both cells is $0.60$, so the metal sinks as droplets.
 We measure how much metal the lower cell gains in $10^5$ s.
 The tests repeat this with metal that percolates through solid rock at $1350$ K.
 They also check that the upper cell keeps all metal that does not flow out.
@@ -386,13 +386,13 @@ The second part follows a sphere of $7$ km radius that starts with a metal fract
 1. Organic carbon ($1\%$ of the mass of the dry rock, or none) reacts with the iron oxide of the rock at $1000$ K.
 2. Metal flows inward at $1350$ K and fills the centre up to $\phi_{pack}$.
 3. The rock melts at $1800$ K, and the melt exchanges iron with the metal: $2\,\mathrm{Fe^{3+}} + \mathrm{Fe^0} \rightleftharpoons 3\,\mathrm{Fe^{2+}}$.
-4. The metal that is left outside the centre sinks as drops.
+4. The metal that is left outside the centre sinks as droplets.
 
 **How we know the right answer.**
 A face between 2 cells passes the smaller of 2 fluxes: what the upper cell can give and what the lower cell can take.
 Let $X_{fe}$ be the metal volume fraction.
-Other drops slow the descent.
-The metal volume flux divided by the speed of an isolated drop is $X_{fe} (1 - X_{fe} / \phi_{pack})^{4.5}$.
+Other droplets slow the descent.
+The metal volume flux divided by the speed of an isolated droplet is $X_{fe} (1 - X_{fe} / \phi_{pack})^{4.5}$.
 This is a hindered settling law of the [Richardson and Zaki (1954)](../reference/bibliography.md#Silicate-Melting-and-Magma-Rheology) type, which the model scales with $\phi_{pack}$.
 The flux has its largest value at $X_{fe} = \phi_{pack} / 5.5 = 0.118$.
 A lower cell below this value takes the largest flux.
@@ -401,7 +401,7 @@ In each reaction we count the iron in metal and oxide per kilogram of dry rock o
 For each flow we count the iron in the whole sphere with the volume weights of the markers.
 We compare the totals before and after each operation separately.
 
-The largest metal fraction in the sphere is a recorded result of this calculation.
+The largest metal fraction in the sphere is a recorded result, not an independent answer.
 With carbon it rises from `0.65` to `0.65108` during exchange and stays there during the second flow.
 Without carbon it stays at `0.65`.
 Carbon removes ferric iron, so the melt converts some ferrous iron into ferric iron and metal.
@@ -424,8 +424,9 @@ A cut at the packing limit would remove iron where it formed and change the comp
 
 **How to read the plot.**
 Panel (a) plots inflow relative to inflow into an empty cell against the initial metal fraction of the lower cell.
-The dots at $0$ and $0.60$ must follow the flux curve, and those at $0.65$ and $0.68$ must show zero inflow.
-The other dots illustrate the curve.
+The solid line is the settling law, the dots are `Erebus.jl`, and the dash-dot line is the packing limit.
+The test checks the ratio of the inflows at $0$ and $0.60$, and zero inflow at $0.65$ and $0.68$.
+The inflow at $0.60$ is too small to see, and the other dots illustrate the curve.
 Panel (b) shows the largest metal fraction after each step.
 The blue circles must rise above the dash-dot packing limit at exchange and stay there after the second flow.
 The open green squares must stay on the limit.

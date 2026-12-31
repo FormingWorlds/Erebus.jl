@@ -795,7 +795,7 @@ transition_width = 0.10
 | `v_inf` | `Float64` | `0.0` | m/s | Impactor approach velocity at infinity | $\ge 0$ |
 | `cp_rock` | `Float64` | `1000.0` | $\text{J/(kg K)}$ | Rock specific heat capacity | $> 0$ |
 | `phi_accreted` | `Float64` | `0.35` | - | Initial porosity of accreted rock shell | $\in [0, 1]$ |
-| `Xfe_bulk_accreted` | `Float64` | `0.10` | - | Metal volume fraction of the accreted shell. The model uses `Xfe_bulk` for radionuclide concentrations in each phase. | $\in [0, 1]$, and at most `coreformation.phi_pack` when `accretion.active` and either `coreformation.percolation_active` or `coreformation.settling_active` are true |
+| `Xfe_bulk_accreted` | `Float64` | `0.10` | - | Metal volume fraction of the accreted shell. The model uses `Xfe_bulk` for radionuclide concentrations in each phase. | $\in [0, 1]$, and at most `coreformation.phi_pack` when `accretion.active` is true and `coreformation.percolation_active` or `coreformation.settling_active` is true |
 | `snowline_coupling` | `Bool` | `true` | - | Couple accreted volatiles to disk water snowline | `true` / `false` |
 | `T_snowline_cond` | `Float64` | `160.0` | K | Water condensation temperature threshold | $> 0$ |
 | `XWsolid_wet` | `Float64` | `0.40` | - | Hydrated silicate fraction outside snowline | $\in [0, 1]$ |
@@ -972,7 +972,7 @@ w_graphite_threshold = 1.0e-6
 | `active` | `Bool` | `false` | - | Enable extensive redox budget tracking and local oxygen fugacity buffering ([Evans, 2012](bibliography.md#Thermodynamics,-Redox-Buffers,-and-Gas-Speciation)) | `true` / `false` |
 | `reference` | `Symbol` | `:mantle` | - | Reference electron oxidation state | `:mantle`, `:crust` |
 | `serpentinization_redox` | `Bool` | `true` | - | Couple hydrothermal serpentine formation to Fe oxidation and H2 production | `true` / `false` |
-| `segregation_redox` | `Bool` | `true` | - | Set the metallic iron of each marker from its metal volume, so that drained metal no longer buffers the rock | `true` / `false`; must be `true` when `redox.active` and either `coreformation.percolation_active` or `coreformation.settling_active` are true |
+| `segregation_redox` | `Bool` | `true` | - | Set the metallic iron of each marker from its metal volume, so that drained metal no longer buffers the rock | `true` / `false`; must be `true` when `redox.active` is true and `coreformation.percolation_active` or `coreformation.settling_active` is true |
 | `deltaIW_min` | `Float64` | `-6.0` | log10 | Minimum clamped oxygen fugacity relative to Iron-Wüstite ($\Delta\mathrm{IW}$) | $\le \mathrm{deltaIW\_max}$ |
 | `deltaIW_max` | `Float64` | `6.0` | log10 | Maximum clamped oxygen fugacity relative to Iron-Wüstite ($\Delta\mathrm{IW}$) | $\ge \mathrm{deltaIW\_min}$ |
 | `initial_x_ferric` | `Float64` | `0.05` | - | Initial reference ferric iron molar fraction in silicate ($\mathrm{Fe}^{3+}/\Sigma\mathrm{Fe}$) | $\in [0, 1]$ |
