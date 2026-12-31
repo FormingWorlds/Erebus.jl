@@ -1499,20 +1499,24 @@ end
             # Update these totals only when the checks fail and the coverage times agree
             # with the weights in tools/test_sharding.jl.
             @test sum(weight, validation) ≈ 134.2 rtol = 0.25
-            @test sum(weight, group_files("fast")) ≈ 67.3 rtol = 0.25
+            # The fast group includes 8.2 minutes for the steam loss test.
+            @test sum(weight, group_files("fast")) ≈ 75.5 rtol = 0.25
 
             # Per job: parts, group, minutes per minute of weight for a validation file and for
             # another file, and the limit of the longest part in minutes. Without coverage,
             # the validation files together take about half as long.
             jobs_ci = [
-                (7, "all", 1.0, 1.0, 32.0),
-                (2, "fast", 0.54, 0.6, 23.0),
+                (8, "all", 1.0, 1.0, 32.0),
+                (3, "fast", 0.54, 0.6, 23.0),
                 (4, "validation", 0.54, 0.6, 23.0),
             ]
+            # The MKL job supplies one more coverage file.
+            traces = first(jobs_ci)[1] + 1
+            @test occursin("--expected-shards $traces ", workflow("CI.yml"))
             # The slowest runner took 1.56 times the minutes plus 9 min of other steps. So 32 min
             # take 59 of the 90 min of a coverage part, and 23 min take 45 of the 45 min elsewhere.
             for (text, expected) in
-                ((workflow("CI.yml"), jobs_ci), (nightly, [(8, "all", 0.54, 1.0, 23.0)]))
+                ((workflow("CI.yml"), jobs_ci), (nightly, [(9, "all", 0.54, 1.0, 23.0)]))
                 jobs = sharded_jobs(text)
                 @test [(job.n, job.group) for job in jobs] == [e[1:2] for e in expected]
                 for (job, (_, _, validation_share, other_share, limit)) in
@@ -1541,7 +1545,7 @@ end
             job_text = nightly[(findfirst("\n  test:\n", nightly)[1] + 1):end]
             second_job =
                 rstrip(nightly) * "\n" * replace(job_text, "  test:" => "  extra-job:")
-            @test [(job.n, job.group) for job in sharded_jobs(second_job)] == [(8, "all"), (8, "all")]
+            @test [(job.n, job.group) for job in sharded_jobs(second_job)] == [(9, "all"), (9, "all")]
         end
 
         @testset "check_coverage.jl LCOV shard export, merge, and >90% floor" begin
