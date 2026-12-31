@@ -719,7 +719,8 @@ end
             if iszero(carbon)
                 @test all(isapprox.(reduced, 0.0; atol=1.0e-14))
             else
-                @test minimum(reduced) > 1.0e-3
+                # 0.82 mol of carbon as CO uses all Fe3+ (0.07 mol) and frees 0.78 mol of metal
+                @test all(0.78 .< reduced .< 1.48)
             end
             a.tkm[rock] .= 1350.0
             a.Xfem[rock] .= a.Xfe_bulk[rock]
@@ -981,7 +982,6 @@ end
             Xfem=liquid,
             rhosolid=rs,
             rho_metal=rm,
-            phi_pack=0.60,
         )
         @test only(carbon) < 0.01
         @test g.nFe2_m[1] + g.nFe3_m[1] < initial_silicate

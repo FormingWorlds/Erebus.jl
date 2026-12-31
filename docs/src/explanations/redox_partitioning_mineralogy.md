@@ -109,6 +109,7 @@ Pyrolysis is the breakdown of organic matter by heat.
 Carbon monoxide and carbon dioxide take oxygen from iron oxides, reducing ferric iron to ferrous iron and ferrous iron to metal.
 Methane takes neutral hydrogen of the organic matter, so it leaves iron unchanged.
 A fixed share of the carbon remains as graphite.
+The setting `refractory.f_refr_C` (0.60) gives this share, and also the initial mass fraction of organic carbon.
 So does the carbon meant for carbon monoxide and carbon dioxide that finds no oxygen in the iron oxides.
 
 !!! details "Electron balance and metal volume"
