@@ -1322,16 +1322,19 @@ end
     cfg = WBV.small_body_config(;
         Nx=5, k_rock=1.0e-13, venting=true, X0=0.3, phi0=0.15, dt_yr=3000.0, n_steps=5
     )
-    # The run that wrote the file had this conductivity of metal, and its rock holds no metal
-    # It also had an open surface and an older nitrogen law, so the restart is forced
+    # Match the conductivity in the file even though its rock holds no metal.
     sections = (; (n => getfield(cfg, n) for n in fieldnames(SimulationConfig))...)
     cfg = SimulationConfig(; sections..., coreformation=CoreFormationConfig(; k_metal=40.0))
     data = JLD2.load(file)
     @test !haskey(data, "n_rock_m") && data["timestep"] == 3
-    # The file has the surface `:sticky_air` without heat loss; no other field may differ
+    # Only the surface condition and the nitrogen law and its coefficients differ.
     saved = Erebus._upgrade_reconstructed_config(data["cfg"])
-    @test Erebus.compare_restart_configs(saved, cfg) ==
-        ["thermodynamics.surface_temperature"]
+    @test Erebus.compare_restart_configs(saved, cfg) == [
+        "magma_degassing.nitrogen_law",
+        "thermodynamics.surface_temperature",
+        "volatiles.nitrogen_henry_coeff",
+        "volatiles.nitrogen_nitride_capacity",
+    ]
     @test_throws Erebus.CheckpointError with_logger(NullLogger()) do
         return Erebus.load_simulation_state(file; current_cfg=cfg)
     end
