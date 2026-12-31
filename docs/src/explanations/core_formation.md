@@ -79,7 +79,7 @@ At high fractions the droplets slow each other down, so a rise in metal fraction
 A sharp change in metal fraction can then move outward while the metal flows inward.
 The model therefore splits each time step into shorter transport steps, called subcycles, and the speed of these changes limits their length.
 In each subcycle the Godunov method computes the flux across every cell face, and an equal volume of silicate flows outward.
-The cell volumes and face areas are those of a 3-D sphere.
+With `geometry.spherical_metric = true`, marker weights that grow with the distance from the centre turn the sums over the 2-D grid into volumes of a 3-D sphere.
 The [core formation tests](../validation/core_formation.md) report the drift in total metal volume separately for percolation and droplet settling.
 The recorded drift is larger for droplet settling.
 
