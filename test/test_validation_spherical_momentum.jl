@@ -1105,6 +1105,41 @@ end
         @test maximum(abs, a33[2, 2:(n33 - 1)]) > 1.0e-3 * e33.near
     end
 
+    @testset "UMFPACK residual for weak Darcy flux in case $case" for case in (:A, :B)
+        cfg = SMV.make_config(33; spherical_flow=true, darcy_elimination=false, case)
+        mktempdir() do out
+            state, coords, ws, io, _ = SMV._init_case(cfg, out, case)
+            isnothing(io) || close(io)
+            Erebus.solve_stokes_darcy!(
+                state, coords, cfg, ws; titer=1, dt_step_initial=state.dt
+            )
+            stats = ws.umfpack
+            limit = 1.0e-8
+            @test stats.solves == 1
+            @test iszero(stats.refused)
+            @test stats.max_after <= limit
+            # Rounding and the pivot order decide whether the first solution needs a correction.
+            @test stats.corrected == Int(stats.max_before > limit)
+
+            # Replay the solve with the same factors. Without a correction, the solution must
+            # equal the first one. Each residual call leaves R - L * replay in `work`.
+            replay = ws.hydromech_cache \ ws.R
+            work = similar(replay)
+            L = ws.hydromech.L.cscmatrix
+            residual = Erebus._relative_lse_residual(L, replay, ws.R; work, dof_stride=6)
+            @test isequal(residual, stats.max_before)
+            for _ in 1:2
+                residual > limit || break
+                replay += ws.hydromech_cache \ work
+                residual = Erebus._relative_lse_residual(
+                    L, replay, ws.R; work, dof_stride=6
+                )
+            end
+            @test isequal(replay, ws.S)
+            @test isequal(residual, stats.max_after)
+        end
+    end
+
     # Runs at Nx = 33 and 65 only. The Nx = 129 and order metrics take their recorded
     # values, which `validate_record_dict` checks against their reference and tolerance.
     bench_runs = SMV.evaluate_spherical_momentum_benchmark(; nx_list=(33, 65))

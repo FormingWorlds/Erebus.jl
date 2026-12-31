@@ -765,7 +765,7 @@ function solve_thermal_energy!(
         end
     else
         ws.thermal_cache = _solve_direct_lse!(
-            ws.ST, LT.cscmatrix, ws.RT, ws.thermal_cache, cfg.solver, :thermal
+            ws.ST, LT.cscmatrix, ws.RT, ws.thermal_cache, cfg.solver, :thermal, ws.umfpack
         )
     end
     g.tk2 .= reshape(ws.ST, coords.Ny1, coords.Nx1)
