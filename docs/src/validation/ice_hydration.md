@@ -383,14 +383,16 @@ This case has its own parameters:
 | Reaction values | default: $\Delta H_{WD} = 40$ kJ/mol, $\Delta S_{WD} = 60$ J/(mol K) |
 | Time step, number of steps | at most $1000$ yr, $150$ |
 
-The case also has 13 short runs with closed and with connected cells: hydration, dehydration, an incompressible body, planar flow and vents.
+The 15 short runs include 4 pairs that compare connected cells with closed controls.
+They cover hydration, dehydration, an incompressible body, planar flow and vents.
 Other tests in the same file check where the water goes: a flux through 1 cell face must move the water by 1 cell in the direction of the flux.
 
 **How we know the right answer.**
 Water is conserved.
 No water enters the body, so the sum of the 3 parts must stay at its value at the start, and this law needs no model solution.
 The check reads each saved output and counts the water from the amount of rock, $X_W$ and $\phi$ of each marker.
-It does not use the water budget that the run writes to its telemetry file.
+This sum uses the saved marker data and vented mass.
+A separate check reads the water budget from the saved state and tests its final balance.
 
 **Why it matters.**
 The pore water sets how much water a planetesimal loses to space, and how much heat the flow carries.
@@ -425,7 +427,10 @@ A sum over the whole body also cannot show where the water is, so this case does
 
 !!! details "Test details"
     - Reference: the water at the start, from `water_budget_of_outputs` in `benchmarks/validation_water_budget.jl`.
-    - Tolerance: `5.0e-3` for the heated body, and `1.0e-10` for the 13 short runs.
+    - The relative error of the sum must stay below `5.0e-3` for the heated body and `1.0e-10` for all 15 short runs.
+    - The heated body and 11 short runs must keep the absolute [water budget](../howto/outputs.md#Water-Budget-in-the-Telemetry-File) remainder below `1.0e-12`.
+    - The heated body and 8 short runs also test the limit of `1.0e-3` on the counted fraction.
+    - In the heated body, the final water mass must agree with the marker sum to a relative tolerance of `1.0e-9`.
     - The heated body must also complete all $150$ steps, free more than $90$ percent of its bound water, and vent between $5$ and $100$ percent of the water at the start.
     - Test id: testset "Water budget of a rock body" in `test/test_water_budget.jl`.
     - Command: `julia --project=. -e 'using Test; include("test/test_water_budget.jl")'`.

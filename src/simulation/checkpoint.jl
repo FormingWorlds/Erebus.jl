@@ -50,6 +50,8 @@ function _telemetry_header()
             "water_budget_error",
             "M_H2O_cutoff",
             "M_H2O_to_air",
+            "water_budget_remainder",
+            "water_counted_per_vented",
             "n_joint_solves",
             "n_joint_failed",
             "n_joint_unstable",
@@ -149,6 +151,7 @@ function stream_telemetry_row!(
     water_budget::NamedTuple=zero_water_budget(),
     joint::NamedTuple=_joint_solve_summary(JointSolveRecord[]),
 )
+    parts = water_budget_parts(water_budget)
     println(
         io,
         string(
@@ -195,6 +198,10 @@ function stream_telemetry_row!(
             water_budget.cutoff,
             ",",
             water_budget.to_air,
+            ",",
+            parts.remainder,
+            ",",
+            parts.counted,
             ",",
             joint.n_solves,
             ",",

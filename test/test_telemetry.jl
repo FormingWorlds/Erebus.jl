@@ -35,7 +35,7 @@ using JLD2
             @test length(lines) == 2
 
             header_cols = split(lines[1], ",")
-            @test length(header_cols) == 30
+            @test length(header_cols) == 32
             @test header_cols[1] == "step"
             @test header_cols[2] == "time_Ma"
             @test header_cols[10] == "M_outgassed_total"
@@ -44,11 +44,13 @@ using JLD2
             @test header_cols[17] == "n_flips_last"
             @test header_cols[18] == "n_flips_total"
             @test header_cols[11] == "M_vent_H2O_dissolved"
-            @test header_cols[19:30] == [
+            @test header_cols[19:32] == [
                 "M_vent_H2O_pore",
                 "water_budget_error",
                 "M_H2O_cutoff",
                 "M_H2O_to_air",
+                "water_budget_remainder",
+                "water_counted_per_vented",
                 "n_joint_solves",
                 "n_joint_failed",
                 "n_joint_unstable",
@@ -66,11 +68,11 @@ using JLD2
             @test isapprox(parse(Float64, row_cols[10]), 1.5e15; rtol=1e-6)
             @test parse(Int, row_cols[17]) == 0
             @test parse(Int, row_cols[18]) == 0
-            @test length(row_cols) == 30
-            @test all(isapprox.(parse.(Float64, row_cols[19:22]), 0.0; atol=1.0e-15))
-            @test parse.(Int, row_cols[23:27]) == zeros(Int, 5)
-            @test isapprox(parse(Float64, row_cols[28]), 0.0; atol=1.0e-15)
-            @test row_cols[29:30] == ["0", "none"]
+            @test length(row_cols) == 32
+            @test all(isapprox.(parse.(Float64, row_cols[19:24]), 0.0; atol=1.0e-15))
+            @test parse.(Int, row_cols[25:29]) == zeros(Int, 5)
+            @test isapprox(parse(Float64, row_cols[30]), 0.0; atol=1.0e-15)
+            @test row_cols[31:32] == ["0", "none"]
 
             # Test append=true on existing file
             io_append = init_telemetry(tmpdir, "test_telemetry.csv"; append=true)
@@ -100,12 +102,17 @@ using JLD2
     end
 
     @testset "Water budget in the telemetry row" begin
-        # 10 kg at the start, 2 kg of supply, 3 kg vented, 0.5 kg to air, 0.1 kg cut off
-        wb = (; start=10.0, now=8.6, supplied=2.0, vented=3.0, to_air=0.5, cutoff=0.1)
+        # 10 kg at the start, 2 kg of supply, 3 kg vented, 0.5 kg to air, 0.1 kg cut off, and
+        # 0.6 kg lost without a count
+        wb = (; start=10.0, now=8.0, supplied=2.0, vented=3.0, to_air=0.5, cutoff=0.1)
+        # Water of the next step does not count yet
+        wb = (; wb..., new=7.0, melt_gas=5.0)
         io = IOBuffer()
-        stream_telemetry_row!(io, 1, zeros(14)...; M_vent_pore=3.0, water_budget=wb)
-        cols = parse.(Float64, split(String(take!(io)), ",")[19:22])
-        @test isapprox(cols, [3.0, (0.1 - 0.5) / 12.0, 0.1, 0.5]; rtol=1.0e-12)
+        stream_telemetry_row!(io, 1, zeros(14)...; M_vent_pore=30.0, water_budget=wb)
+        cols = parse.(Float64, split(String(take!(io)), ",")[19:24])
+        @test isapprox(cols[1:4], [30.0, -1.0 / 12.0, 0.1, 0.5]; rtol=1.0e-12)
+        # The counted 0.5 kg and 0.1 kg stand against the 3 kg that the budget vented
+        @test isapprox(cols[5:6], [-0.6 / 12.0, 0.6 / 3.0]; rtol=1.0e-12)
         @test isapprox(cols[2], Erebus.water_budget_error(wb); rtol=1.0e-12)
     end
 
@@ -128,9 +135,9 @@ using JLD2
             close(io)
             lines = readlines(path)
             @test lines[1] == header
-            @test all(l -> count(==(','), l) == 29, lines)
+            @test all(l -> count(==(','), l) == 31, lines)
             # Values of the old rows stay, and the new columns are empty there
-            @test lines[2:4] == rows .* ","^12
+            @test lines[2:4] == rows .* ","^14
             @test length(lines) == 5 && startswith(lines[5], "4,")
             @test read(other, String) == "other data"
             @test length(readdir(tmpdir)) == 2
@@ -142,12 +149,21 @@ using JLD2
             close(init_telemetry(tmpdir; append=true))
             lines = readlines(path)
             @test lines[1] == header && length(lines) == 4
-            @test lines[2:4] == mixed .* [","^14, ","^12, ","^11]
+            @test lines[2:4] == mixed .* [","^16, ","^14, ","^13]
 
             # A file without content gets the header
             write(path, "")
             close(init_telemetry(tmpdir; append=true))
             @test readlines(path) == [header]
+
+            # The water columns stay in place when a restart adds the joint solves.
+            for n in (22, 24)
+                prefix = join(split(header, ",")[1:n], ",")
+                row = join(1:n, ",")
+                write(path, prefix * "\n" * row * "\n")
+                close(init_telemetry(tmpdir; append=true))
+                @test readlines(path) == [header, row * ","^(32 - n)]
+            end
 
             # A file with another header keeps its content
             write(path, "step,my_column\n1,2\n")

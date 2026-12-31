@@ -3262,6 +3262,21 @@ test_name = "test_water_budget.jl"
 
 [[entry]]
 page = "validation/ice_hydration.md"
+number = "1.0e-12"
+test_name = "test_water_budget.jl"
+
+[[entry]]
+page = "validation/ice_hydration.md"
+number = "1.0e-3"
+test_name = "test_water_budget.jl"
+
+[[entry]]
+page = "validation/ice_hydration.md"
+number = "1.0e-9"
+test_name = "test_water_budget.jl"
+
+[[entry]]
+page = "validation/ice_hydration.md"
 number = "0.15"
 test_name = "test_ice_melting_heat.jl"
 
@@ -3714,3 +3729,13 @@ test_name = "test_pore_heat.jl"
 page = "validation/pore_heat.md"
 number = "30"
 test_name = "test_pore_heat.jl"
+
+[[entry]]
+page = "howto/outputs.md"
+number = "1.0e-12"
+test_name = "test_water_budget.jl"
+
+[[entry]]
+page = "howto/outputs.md"
+number = "1.0e-3"
+test_name = "test_water_budget.jl"

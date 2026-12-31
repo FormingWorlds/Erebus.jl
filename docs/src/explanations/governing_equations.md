@@ -118,9 +118,12 @@ Two small numerical changes have their own count:
 - the net flow from nodes with pore water of rock to nodes without it, because air markers hold no water;
 - the water that the porosity limits of the reaction and of the flow add or remove.
 
+The telemetry file gives the size of these 2 changes and, apart from them, the remainder that no count explains.
+
 The code checks 3 parts of a step: the time before the reaction, the reaction with the gas from melt, and the flow with the vents.
 If 1 part changes the water by more than $10^{-10}$ of the total in another way, the run stops with an error.
-The telemetry file reports the budget; [Output Inspection](../howto/outputs.md#Water-Budget-in-the-Telemetry-File) lists the columns.
+Changes that pass this check can add up over many steps, so the remainder at the end of a run has a limit of its own.
+[Output Inspection](../howto/outputs.md#Water-Budget-in-the-Telemetry-File) lists the columns and the limits.
 
 **Known limits.**
 
