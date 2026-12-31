@@ -8,6 +8,32 @@ Pages = ["api_simulation.md"]
 
 ---
 
+## UMFPACK run summary
+
+Erebus reports the UMFPACK checks for flow and heat at the end of the simulation loop.
+The summary includes Newton attempts and excludes gravity.
+The counts start at zero after a restart.
+If no solve reaches the residual check, the log omits this line.
+
+```text
+UMFPACK solves=... corrected=... refused=... max_before=... max_after=...
+```
+
+Both residuals are dimensionless.
+
+| Field | Meaning |
+|---|---|
+| `solves` | Number of linear solves that reached the residual check |
+| `corrected` | Number of solves that passed after at least 1 correction |
+| `refused` | Number of solves that failed the residual check after all permitted corrections or gave a nonfinite result |
+| `max_before` | Largest residual before correction |
+| `max_after` | Largest final residual, including refused solutions |
+
+A singular factorization fails before the residual check and adds no refusal to the count.
+A solve counts once even if it needs 2 corrections.
+A failed Newton attempt can contribute to these counts even when the time step succeeds.
+See [how UMFPACK checks a solution](../explanations/linear_solvers.md#How-UMFPACK-checks-a-solution).
+
 ## Documented Types, Functions, and Constants
 
 ```@autodocs

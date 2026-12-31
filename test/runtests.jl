@@ -21,6 +21,7 @@ unit_tests = [
     "test_threading.jl",
     "test_solver_optimization.jl",
     "test_direct_solver_cache.jl",
+    "test_direct_solver_residual.jl",
     "test_darcy_elimination.jl",
     "test_iterative_solver.jl",
     "test_multigrid.jl",

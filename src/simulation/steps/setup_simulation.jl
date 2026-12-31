@@ -533,7 +533,6 @@ function setup_simulation_workspaces(
         (coreformation_active_val || magma_on) && _sil_volatiles_tracked(cfg)
     redox_on = cfg.redox.active
     alloc_if(cond::Bool) = cond ? zeros(Float64, marknum) : nothing
-
     return SimulationWorkspaces(
         hydromech,
         thermal,
@@ -544,6 +543,7 @@ function setup_simulation_workspaces(
         interp_arrays,
         nothing,
         nothing,
+        UmfpackWorkspace(),
         R,
         S,
         RT,

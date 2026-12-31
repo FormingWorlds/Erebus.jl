@@ -19,6 +19,7 @@ A fault in any group changes the result by many times the grid error, so it show
 The page also checks the stress update that stores $S_{33}$ in `grids.S33` after the solve (cases B and C).
 A fault in this update does not change the flow, but it changes the stored stress.
 Case C also checks the second invariants and the heating that the code computes from $S_{33}$.
+The section "Weak Darcy flux in cases A and B" checks that the linear solver keeps the residual of these 2 cases within its limit.
 
 Each case below says why the check exists, what it tests, how we know the right answer and why it matters.
 The box "Test details" at the end of each case gives the reference, the tolerance, the test ids and the command.
@@ -420,6 +421,108 @@ It tests only $\eta / \zeta = 1$.
       The test `Plastic yield check reads S33 at the basic nodes` checks that the yield check uses $S_{33}$ when it gets it.
       The test `Plastic pass of the solve reads S33 only with the option on` checks that the solve passes $S_{33}$ to the yield check with the option on and not with it off.
     - Command: `julia --project=. tools/check_validation.jl --check`.
+
+## Weak Darcy flux in cases A and B
+
+**Why this check exists.**
+UMFPACK, the default sparse direct solver, corrects a solution that does not satisfy the equations closely enough.
+A fault in this step could stop your run, or leave a water flux without its correction.
+The test fails if the solver refuses case A or B, accepts a residual above its limit, or leaves out or miscounts a correction.
+
+**What it tests.**
+The test solves cases A and B once each, with spherical flow and 33 nodes per side.
+The solver uses 6 unknowns per node: 2 solid velocity components, 2 Darcy flux components, the total pressure and the fluid pressure.
+The scaled residual is the imbalance of an equation relative to the size of its terms, for the worst equation ([residual check](../explanations/linear_solvers.md#How-UMFPACK-checks-a-solution)).
+The solver accepts a solution with a scaled residual at or below `1.0e-8`.
+Rounding and the sparse factors differ between computers, so the first solution can lie on either side of this limit.
+
+On every computer the test checks that:
+
+- the solver makes 1 solve and refuses nothing;
+- the scaled residual of the final solution is at or below `1.0e-8`;
+- the solver counts 1 corrected solve if the first scaled residual is above `1.0e-8`, and 0 otherwise;
+- a repeat of the solve gives the same first and final scaled residuals bit for bit.
+
+The test also compares the final solution bit for bit, and the first residual decides with what:
+
+- where the solver makes a correction, the test repeats it and compares with the corrected solution;
+- where the solver makes none, the test compares with the first solution.
+
+No test checks the error of the Darcy flux.
+The figure shows this error as an example.
+
+**How we know the right answer.**
+The test needs no outside solution.
+The residual follows from the matrix, the solution and the right side.
+The repeat uses the same sparse factors as the solver.
+
+Only the figure needs a reference flux.
+A second sparse solver, SuperLU, factors the same matrix after division of each row by its largest absolute coefficient.
+The reference calculation uses 60-digit decimal arithmetic to update the solution and recompute the residual.
+It checks both the residual and the last change in every field.
+
+**Why it matters.**
+The water flux determines how much water moves between cells.
+A small imbalance in the Darcy equation can mask a large relative error in this flux.
+
+```@raw html
+<div class="validation-fig-light">
+```
+![Peak errors in the horizontal and vertical Darcy fluxes of cases A and B before and after one UMFPACK correction.](../assets/validation_umfpack_flux_light.svg)
+```@raw html
+</div>
+<div class="validation-fig-dark">
+```
+![Peak errors in the horizontal and vertical Darcy fluxes of cases A and B before and after one UMFPACK correction.](../assets/validation_umfpack_flux_dark.svg)
+```@raw html
+</div>
+```
+
+**How to read the plot.**
+Each column shows one flux component, horizontal ($x$) or vertical ($y$), for case A or B.
+The vertical axis gives the dimensionless error ratio on a logarithmic scale.
+This ratio is the largest absolute error of a flux component divided by the peak absolute reference flux of that component.
+Circles show the initial solution and squares show the solution after one correction.
+The tests assert none of these marks.
+All circles lie above 1, so the initial error exceeds the peak flux in each component.
+The squares lie below $10^{-5}$ in this example.
+
+For each case, take the larger of the two component error ratios.
+The values below come from one run with Julia 1.12.7 on x86-64 Linux.
+
+- In case A, the reference flux peaks at $3.65 \times 10^{-20}$ m/s.
+  One correction reduces the error ratio from 26.6 to $4.32 \times 10^{-6}$.
+- In case B, the reference flux peaks at $5.14 \times 10^{-19}$ m/s.
+  One correction reduces the error ratio from 9.03 to $2.91 \times 10^{-6}$.
+
+**Known limit.**
+The ratios depend on floating-point arithmetic and the sparse factors.
+They illustrate the [residual check](../explanations/linear_solvers.md#How-UMFPACK-checks-a-solution) and give no accuracy guarantee for other flows.
+
+!!! details "Test details"
+    - Reference: for the test, the residual of the linear system itself; for the figure only, the SuperLU solution with 60-digit residuals.
+    - Tolerance: 1 solve and no refusal; final scaled residual at or below `1.0e-8`; 1 corrected solve where the first scaled residual is above `1.0e-8` and 0 elsewhere; solution and residuals equal to the repeat bit for bit. The tests impose no limit on the error ratios of the flux.
+    - Test ids: `UMFPACK residual for weak Darcy flux in case A` and `UMFPACK residual for weak Darcy flux in case B`. On every computer, the test set `Residual limit of the direct solvers` checks the correction itself. Its sparse factors leave out known matrix entries, so the first solution needs a correction.
+    - Command: `julia --project=. test/test_validation_spherical_momentum.jl` and `julia --project=. test/test_direct_solver_residual.jl`.
+
+    To compute the flux errors and draw the figure, run these commands from the repository root.
+    Use Julia 1.12 and Python 3.10 or later with NumPy, SciPy and Matplotlib.
+
+    ```bash
+    out=$(mktemp -d)
+    julia --threads=1 --project=. scripts/export_umfpack_flux.jl "$out"
+    python3 scripts/check_umfpack_flux.py "$out" > "$out/flux.txt"
+    cat "$out/flux.txt"
+    python3 scripts/generate_validation_umfpack_figure.py "$out/flux.txt" "$out"
+    ```
+
+    The two SVG files show the result on your computer.
+    Each output row starts with the case, component, peak flux in m/s and the initial and final error ratios.
+    The last two columns give the reference residual and last relative update.
+    Each reference row uses the sum of absolute matrix contributions and the absolute right side as its scale.
+    Each field uses its own peak to scale the last update.
+    Both maxima must be below $10^{-25}$ for the script to report a comparison.
+    The figure illustrates the errors in this run.
 
 ## Conditions of the cases
 
