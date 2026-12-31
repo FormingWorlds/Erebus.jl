@@ -2087,7 +2087,8 @@ function check_metal_redox_coupling(cfg::SimulationConfig)::Nothing
         ArgumentError(
             "Metal flow (coreformation.percolation_active or coreformation.settling_active) " *
             "with redox.active = true needs redox.segregation_redox: otherwise drained " *
-            "rock keeps its metallic iron. Set redox.segregation_redox = true.",
+            "rock keeps its metallic iron. Set redox.segregation_redox = true. To restart " *
+            "from a checkpoint written with false, also pass --force-restart-config.",
         ),
     )
 end

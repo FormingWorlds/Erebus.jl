@@ -618,7 +618,8 @@ Initialize simulation state, coordinates, workspaces, and telemetry stream.
 $(SIGNATURES)
 
 This function does not check that the body can lose heat; `simulation_loop` does that with
-`check_surface_heat_loss`.
+`check_surface_heat_loss`. It checks the core formation settings and the redox coupling of the
+metal, also for a configuration that no file reader has checked.
 """
 function init_simulation(
     cfg::SimulationConfig=default_config();
@@ -641,7 +642,8 @@ function init_simulation(
         )
     end
     _validate_spherical_flow(cfg)
-    _validate_porosity_config(cfg)
+    _validate_coreformation_config(cfg)
+    _validate_porosity_config(cfg; validate_cf=false)
     _validate_surface_temperature(cfg)
     check_metal_redox_coupling(cfg)
     _check_init_direct_solver(cfg)

@@ -489,8 +489,9 @@ $(SIGNATURES)
 
 # Throws
 - `ArgumentError`: If the run cannot lose heat and is not a closed box on purpose
-  (see `check_surface_heat_loss`), or if metal flows in a redox run without
-  `redox.segregation_redox` (see `check_metal_redox_coupling`)
+  (see `check_surface_heat_loss`), if a core formation setting is outside its range, or if
+  metal flows in a redox run without `redox.segregation_redox` (see
+  `check_metal_redox_coupling`)
 """
 function simulation_loop(
     cfg::SimulationConfig=default_config();
