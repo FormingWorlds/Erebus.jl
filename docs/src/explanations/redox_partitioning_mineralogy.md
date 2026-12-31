@@ -108,7 +108,8 @@ Each kilogram of dry rock contains $(1-w)\,0.15/M_\mathrm{FeO}$ moles of oxidize
 Pyrolysis is the breakdown of organic matter by heat.
 Carbon monoxide and carbon dioxide take oxygen from iron oxides, reducing ferric iron to ferrous iron and ferrous iron to metal.
 Methane takes neutral hydrogen of the organic matter, so it leaves iron unchanged.
-A fixed share of the carbon remains as graphite, and so does carbon that finds neither hydrogen nor oxygen.
+A fixed share of the carbon remains as graphite.
+So does the carbon meant for carbon monoxide and carbon dioxide that finds no oxygen in the iron oxides.
 
 !!! details "Electron balance and metal volume"
     With `pyrolysis_redox = true`, the reaction balances $\Delta RB_\mathrm{C} = 2\Delta n_\mathrm{CO} + 4\Delta n_{\mathrm{CO_2}} - 4\Delta n_{\mathrm{CH_4}} + \Delta n_\mathrm{H,org} = -\Delta RB_\mathrm{rock}$.
@@ -122,7 +123,8 @@ A fixed share of the carbon remains as graphite, and so does carbon that finds n
 **Known limit.**
 The reaction counts carbon and iron per kilogram of dry rock.
 New metal reduces the silicate volume.
-If `volatiles.active`, `magma_degassing.active` or `magma_transport.active` is on, pyrolysis then multiplies the volatile concentrations, the graphite and the carbon gases by $(1 - \phi_\mathrm{old})/(1 - \phi_\mathrm{new})$.
+Pyrolysis corrects for this if the run tracks the metal volume and `volatiles.active`, `magma_degassing.active` or `magma_transport.active` is on.
+It then multiplies the volatile concentrations of the silicate, the remaining organic C, N and H, the graphite and the carbon gases by $(1 - \phi_\mathrm{old})/(1 - \phi_\mathrm{new})$.
 Here $\phi_\mathrm{old}$ and $\phi_\mathrm{new}$ are the metal volume fractions before and after pyrolysis.
 Iron amounts are not rescaled, so the oxygen sum in iron oxide and carbon gases can change on a dry rock basis.
 Melt exchange changes the silicate volume without this correction.
