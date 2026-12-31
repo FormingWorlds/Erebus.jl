@@ -113,6 +113,7 @@ Methane formation uses neutral organic hydrogen and leaves iron unchanged.
     The inventory of the marker does not count organic hydrogen, so its $RB$ falls by $\Delta n_\mathrm{H,org}$ when methane forms.
     The bulk metal fraction follows the metallic iron even above the packing limit.
     A reaction stops the run with a `DomainError` if it needs more metal than the marker holds or consumes all its silicate.
+    An excess below $8\epsilon$ kg of metal per kg of dry rock, with the machine precision $\epsilon = 2.2 \times 10^{-16}$, is rounding and leaves no metal.
     The `phi_pack` argument of `update_marker_pyrolysis!` has no effect on a reaction.
 
 **Known limit.**

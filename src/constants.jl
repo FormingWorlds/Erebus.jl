@@ -379,10 +379,12 @@ Metal volume fraction after a reaction changes the metallic iron of a parcel.
 
 # Returns
 - Metal volume fraction after the reaction [-], also above the packing limit.
+  A loss from pure metal that is too small to resolve returns `phi_fe`.
 
 # Throws
 - `DomainError` if `phi_fe` is outside [0, 1], the iron change is nonfinite, or the
-  reaction consumes more metal than the marker holds or leaves no silicate.
+  reaction leaves no silicate or consumes more metal than the marker holds. The latter allows
+  `8 eps() / M_Fe` mol/kg: 16 roundings of `eps() / 2` on a mass fraction of at most 1.
 """
 @inline function metal_fraction_after_reaction(
     phi_fe::Real, dn_fe0::Real, rho_metal::Real, rho_solid::Real
@@ -394,14 +396,13 @@ Metal volume fraction after a reaction changes the metallic iron of a parcel.
     initial = metal_volume_to_mass_fraction(phi_fe, rho_metal, rho_solid)
     w = initial + dn_fe0 * M_Fe
     if dn_fe0 < 0
-        # A complete loss can round below zero on conversion back to mass.
-        available = initial / M_Fe
-        -dn_fe0 <= available || throw(
+        rest = initial / M_Fe + dn_fe0
+        rest >= -8 * eps() / M_Fe || throw(
             DomainError(dn_fe0, "The reaction consumes more metal than the marker holds"),
         )
-        iszero(available + dn_fe0) && return 0.0
-        # Near pure metal both mass fractions can round to 1 despite a loss.
-        w >= 1.0 && phi_fe < 1.0 && return Float64(phi_fe)
+        rest <= 0.0 && return 0.0
+        # Near pure metal the mass fraction can round to 1 despite a loss.
+        w >= 1.0 && return Float64(phi_fe)
     end
     w < 1.0 ||
         throw(DomainError(w, "The reaction needs more silicate than the marker holds"))
