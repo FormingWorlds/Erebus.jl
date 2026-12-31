@@ -81,7 +81,8 @@ Without soft turbulence, the same 1-D setup reaches 1844.6 K at 1.40 Myr (264.0 
 !!! details "The 1-D model with soft-turbulence conductivity"
     Below $\phi_{crit} = 0.40$, the viscosity fit is $\eta_{solid} \exp(-\alpha_\eta F)$ with $\eta_{solid} = 10^{19}$ Pa s and $\alpha_\eta = 28$.
     Above the threshold, the logarithm of viscosity varies linearly with melt fraction toward the liquid value $\eta_{melt} = 10$ Pa s.
-    The solver then limits $\eta_{num}(F)$ to the range $10^{12}$ to $10^{23}$ Pa s.
+    The solver keeps $\eta_{num}(F)$ at or above $10^{12}$ Pa s.
+    The 1-D model also has an upper limit of $10^{23}$ Pa s, which never acts because $\eta_{solid}$ lies below it.
     In the ramp window $F \in (F_{start}, F_{end}] = (0.30, 0.50]$, the reference fluid viscosity $\eta_{fluid}(F)$ blends log-linearly from $\eta_{num}(F)$ to $\eta_{fluid,sil} = 100$ Pa s with $\xi_F = \mathrm{clamp}((F - F_{start}) / (F_{end} - F_{start}), 0, 1)$, so $\eta_{num} / \eta_{fluid} \ge 1$ everywhere.
     With porous lattice conductivity $k_{cond} = k_{porous}(k_{solid}, \phi_d)$, the asymptotic turbulent conductivity is
     $$k_{turb} = \max\left( k_{cond}, \, \mathrm{clamp}\left( k_{cond} \left( \frac{\eta_{num}}{\eta_{fluid}} \right)^\beta, \, k_{floor}, \, k_{cutoff} \right) \right)$$

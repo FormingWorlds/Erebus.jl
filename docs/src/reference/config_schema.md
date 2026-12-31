@@ -87,7 +87,7 @@ Grid resolution and domain dimensions are configured per simulation run and cons
 | `pardiso_max_refine` | `Int` | `20` | - | Maximum iterative refinement steps per Intel oneMKL PARDISO solve (`iparm[8]`). Can change on a restart | $0$ to $30$ |
 | `experimental` | `Bool` | `false` | - | Enable experimental solver modules (`iterative`, `matrix_free`; those solvers also require `geometry.spherical_flow = false`) | `true` / `false` |
 | `etaphikoef` | `Float64` | `1.0` | - | Bulk viscosity scaling factor | $> 0$ |
-| `etamin` | `Float64` | `1.0e+12` | Pa s | Lower shear viscosity cutoff | $> 0$ |
+| `etamin` | `Float64` | `1.0e+12` | Pa s | Lowest shear viscosity of rock markers and of grid nodes that yield | $> 0$ |
 | `etamax` | `Float64` | `1.0e+23` | Pa s | Highest shear viscosity of grid nodes that yield and of the magma around settling iron droplets | $\ge \text{etamin}$ |
 | `hydromech_solver` | `String` / `Symbol` | `"direct"` | - | Hydromechanical linear solver module; `porosity.model = henke2012` and `geometry.spherical_flow = true` require `"direct"`, while `"iterative"` and `"matrix_free"` require `geometry.spherical_flow = false` | `"direct"`, `"iterative"`, `"matrix_free"` |
 | `krylov_method` | `String` / `Symbol` | `"fgmres"` | - | Krylov iterative solver method | `"fgmres"`, `"gmres"`, `"bicgstab"` |

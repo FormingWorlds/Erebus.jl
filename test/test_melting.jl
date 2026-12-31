@@ -867,6 +867,9 @@ using TOML
         )
         thick_water = (
             "melting.active" => true,
+            "melting.alpha_eta" => 30.0,
+            "melting.phi_crit" => 0.35,
+            "melting.eta_melt" => 100.0,
             "solver.etamin" => 1.0,
             "thermodynamics.fluid_viscosity_eta0" => 1.0e6,
             "thermodynamics.fluid_viscosity_Ea" => 2.0e4,
@@ -911,14 +914,15 @@ using TOML
                 fill!(g.YNY, 0)
                 Erebus.diffuse_and_update_markers!(state, coords, cfg, ws)
                 @test isequal(core.etatotalm[rock], eta0[rock])
+                @test isequal(core.etavpm[rock], eta0[rock])
                 # The next step maps ETA from `etavpm` and ETA0 from `etatotalm`
                 core.tkm .= T
                 map_to_grid!()
-                @test isapprox(g.ETA, g.ETA0; rtol=1.0e-12, norm=x -> maximum(abs, x))
+                @test all(isapprox.(g.ETA, g.ETA0; rtol=1.0e-12))
                 @test count(g.ETA .< g.ETA0) == 0
                 @test all(iszero, g.YNY)
                 lo, hi = extrema(eta0[rock])
-                @test isapprox(lo, softest; rtol=1.0e-6) &&
+                @test isapprox(lo, softest; rtol=1.0e-9) &&
                     isapprox(hi, stiffest; rtol=1.0e-12)
             end
         end
