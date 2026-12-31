@@ -31,7 +31,10 @@ Water condenses first in the inner disk, ammonia and carbon dioxide condense at 
 | Carbon monoxide, nitrogen ($\mathrm{CO}$, $\mathrm{N_2}$) | 25 K, 18 K | Cryogenic outer-disk hyper-volatile ices |
 
 !!! details "Pressure-shifted condensation thresholds and marker arrays"
-    Setting `volatile_mixture.active = true` (default `false`; [Configuration Schema](../reference/config_schema.md#volatile_mixture)) runs `evaluate_disk_volatile_condensation` (`src/accretion.jl`) on rock markers (`tm < 3`) to fill the six-element H-C-N-S-P-O ice arrays `X_ice_*_m`.
+    With `volatile_mixture.active = true`, each initial rock marker receives all 8 ice fractions from the [configuration](../reference/config_schema.md#volatile_mixture).
+    For rock added by accretion, `evaluate_disk_volatile_condensation` tests each species against the local disk conditions.
+    New rock receives the configured fraction if the species condenses and zero otherwise.
+    This calculation leaves the ice on existing markers unchanged.
     Disk pressure shifts each threshold to $T_{\mathrm{cond},i}\,p_\mathrm{factor}$ with $p_\mathrm{factor} = \max(0.01, 1 + \alpha_P\ln(\max(P_\mathrm{disk}, 10^{-8})/P_\mathrm{ref}))$ (`alpha_P = 0.0` at `P_ref = 1.0 Pa`), while `accretion.T_snowline_cond = 160.0 K` sets pebble hydration and `compute_snowline_radius` tracks midplane sublimation at $T_\mathrm{sub} = 170\;\text{K}$.
 
 ### Ammonia-Water Freezing Depression and Brine Rheology

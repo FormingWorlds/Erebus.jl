@@ -111,7 +111,10 @@ Because the rate scales as $R^{-3}$, chondrite matrix grains of 0.1 to 0.2 $\mu\
 ## Adaptive backward-Euler time integration
 
 Contact radius $a = 0$ makes the creep rate singular at sintering onset.
-Function `sinter_porosity_step` integrates each marker by adaptive backward-Euler substeps of length $h$ in s, bounded so $\phi$ drops by at most `dphi_max` ($0.01$ default, $\ge 10^{-12}$) per substep:
+The solver limits the porosity drop per substep to `dphi_max` (default 0.01, minimum $10^{-12}$) until it reaches the substep limit.
+The last allowed substep uses all remaining time and can exceed this drop.
+For a substep of length $h$ in seconds, `sinter_porosity_step` uses backward Euler.
+The second expression gives the approximate drop at the onset of sintering.
 
 $$\phi^{k+1} = \phi^{k} - h\,r(\phi^{k+1}), \qquad \Delta\phi(t) \approx \left[(n + 1)K\,t\right]^{1/(n+1)}$$
 
@@ -271,6 +274,10 @@ shell.median, shell.q25, shell.q75   # depths in m
 Full-loop spherical porous-shell benchmarks and the complete unit-test inventory appear in [Porous Shell](../validation/porous_shell.md#Unit-checks-of-the-dry-porosity-laws), while constitutive, Stokes-decoupling, and restart assertions run in `test/test_porosity_henke.jl`.
 
 !!! details "Key pinned unit-test and cross-code replay tolerances (`test/test_porosity_henke.jl`)"
-    - **Constitutive & substep checks:** `BigFloat` grain-cubic root, volume conservation, and $C t^{2/5}$ onset quadrature to `1e-12`; overflow protection throwing within `5 s` and rejecting `dphi_max < 1e-12`; single-step 8-marker-state replay against `i2elvis` (`tools/replay_i2elvis_porosity.jl`) to `1e-6`.
+    - **Constitutive & substep checks:** The grain radius agrees with the `BigFloat` root and the solid volume with its initial value to `1e-12`.
+      For a porosity drop of $10^{-5}$, the relative deviation of the onset law from quadrature must be below `1.0e-4`.
+      For a drop of $10^{-3}$, it must be below `1.0e-2`.
+      The tests require an overflow error within 5 s and reject `dphi_max < 1e-12`.
+      The single-step comparison with `i2elvis` (`tools/replay_i2elvis_porosity.jl`) uses 8 marker states and a relative tolerance of `1e-6`.
     - **Coupled Stokes & restart checks:** `phimin <= 1e-3` domain check; 200 km 4-step time step not below the one of `model = "none"` and less than a `factor 4` above it, with shear heating `< 1e-6 W/m^3`, water-parameter invariance `< 1e-10`, `pfm0` total-pressure tracking `< 1e-6`, and bitwise checkpoint-restart parity.
     - **Command:** `julia --project -t 2 -e 'using Test; include("test/test_porosity_henke.jl")'`

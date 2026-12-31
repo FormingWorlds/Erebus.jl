@@ -28,7 +28,8 @@ As temperatures climb past the silicate solidus (1400 K at zero pressure), rock 
 
 ### Pressure-Dependent Solidus, Liquidus, and Melt Fraction
 
-Parallel linear Clapeyron slopes shift both the silicate solidus $T_s(P)$ and liquidus $T_l(P)$ upward with local pressure while preserving a constant 400 K melting interval width (1400 K to 1800 K at zero pressure).
+A common pressure correction shifts the solidus $T_s(P)$ and liquidus $T_l(P)$ by the same amount.
+The default melting interval extends from 1400 K to 1800 K and the default pressure correction is zero.
 Inside that interval, equilibrium silicate melt fraction $F_m$ ramps linearly from 0 to 1:
 
 $$F_m(T, P) = \mathrm{clamp}\!\left(\frac{T - T_s(P)}{T_l(P) - T_s(P)},\,0,\,1\right)$$
@@ -40,10 +41,13 @@ Inside the melting window, rock markers augment their sensible volumetric heat c
 $$\rho c_{p,\mathrm{eff}} = \rho c_p + \frac{\rho_s L_m}{T_l - T_s}$$
 
 Here $\rho_s$ is solid silicate grain density in $\text{kg/m}^3$ and $L_m$ is silicate latent heat of fusion ($4.0\times 10^5\;\text{J/kg}$ by default).
-Integrating this augmented heat capacity from the solidus to the liquidus absorbs the exact fusion enthalpy $\rho_s L_m$.
+Only the extra heat capacity integrates to the latent heat per unit volume $\rho_s L_m$ between the solidus and liquidus.
+The first term also accounts for sensible heat.
 
 !!! details "Clapeyron parameters, marker guards, and known first-order step lag"
-    With `melting.active = true` (`T_solidus = 1400.0 K`, `T_liquidus = 1800.0 K`, `dpdt_clapeyron = 0.0 K/Pa` default, typical peridotite slope $1.2\times 10^{-7}\;\text{K/Pa}$), $T_s(P) = T_{s,0} + (\mathrm{d}T/\mathrm{d}P)P$ and $T_l(P) = T_{l,0} + (\mathrm{d}T/\mathrm{d}P)P$.
+    With `melting.active = true`, both melting temperatures shift by $(\mathrm{d}T/\mathrm{d}P)\max(0,P)$ relative to their values at zero pressure.
+    The default solidus and liquidus are 1400 K and 1800 K.
+    The default slope `dpdt_clapeyron` is 0 K/Pa.
     `compute_melt_fraction` fixes $F_m = 0$ on sticky air (`tm >= 3`) and throws `DomainError` on non-positive or non-finite temperatures; `rhocp_apparent_silicate` adds $\rho_s L_m/(T_l - T_s)$ strictly on $T_s(P) < T < T_l(P)$.
 
 **Known limit.** Because $\rho c_{p,\mathrm{eff}}$ evaluates at step-start marker temperatures without outer iteration on silicate fusion, crossing $T_s$ or $T_l$ introduces a first-order $\mathcal{O}(\Delta t)$ enthalpy lag bounded by `time.DTmax` ([Nonlinear Iterations & Timesteps](nonlinear_iterations.md#Thermal-Subcycles-and-Apparent-Heat-Capacity-Lag)).
@@ -54,7 +58,8 @@ Integrating this augmented heat capacity from the solidus to the liquidus absorb
 
 ## Magma Suspension Rheology
 
-Matrix shear viscosity weakens exponentially with melt fraction within the stress-supporting crystal-mush regime (dropping nearly five orders of magnitude between 0 and 40 % melt), then transitions log-linearly toward pure liquid magma viscosity above the 40 % disaggregation threshold ([Costa et al., 2009](../reference/bibliography.md#Silicate-Melting-and-Magma-Rheology); [Gerya, 2019](../reference/bibliography.md#Primary-References)):
+Above the disaggregation threshold, the logarithm of viscosity varies linearly with melt fraction toward the pure liquid value.
+Below the threshold, Erebus uses an exponential fit with a model parameter for the slope.
 
 $$\eta(F_m) = \eta_\mathrm{solid}\exp(-\alpha_\eta F_m) \quad \text{for } F_m < \phi_\mathrm{crit}$$
 
@@ -62,7 +67,7 @@ Here $\eta_\mathrm{solid}$ is unmolten rock shear viscosity ($10^{19}\;\text{Pa}
 To keep the monolithic Stokes-Darcy linear system well-conditioned against $10^{19}\;\text{Pa}\cdot\text{s}$ cold crust, the mechanical solver clamps marker viscosity at a numerical floor of $10^{12}\;\text{Pa}\cdot\text{s}$ (whereas iron droplet settling in [Iron Core Formation and Metal Segregation](core_formation.md) uses the Roscoe crystal-suspension curve with its own $0.01\;\text{Pa}\cdot\text{s}$ floor and $10^{23}\;\text{Pa}\cdot\text{s}$ ceiling, bypassing the $10^{12}\;\text{Pa}\cdot\text{s}$ mechanical floor).
 
 !!! details "Disaggregated branch equation and solver viscosity bounds"
-    Below $\phi_\mathrm{crit} = 0.40$ (`melting.phi_crit`), $\alpha_\eta = 28.0$ (`melting.alpha_eta`) reduces $\eta_\mathrm{solid}$ (`etasolidm` or `etasolidmm`) by $e^{-11.2} \approx 1.37\times 10^{-5}$.
+    At the threshold $\phi_\mathrm{crit} = 0.40$, the fit with $\alpha_\eta = 28$ gives a factor $e^{-11.2} \approx 1.37\times 10^{-5}$ before the solver applies its bounds.
     For $F_m \ge \phi_{\mathrm{crit}}$, $\log_{10}\eta(F_m) = \log_{10}\eta(\phi_{\mathrm{crit}}) - [(F_m - \phi_{\mathrm{crit}})/(1 - \phi_{\mathrm{crit}})][\log_{10}\eta(\phi_{\mathrm{crit}}) - \log_{10}\eta_{\mathrm{melt}}]$ (`melting.eta_melt = 10.0 Pa s`), after which mechanical viscosity clamps to $\eta_{\mathrm{num}} = \mathrm{clamp}(\eta(F_m), \eta_{\min}, \eta_{\max})$ (`solver.etamin = 1e12 Pa s`, `solver.etamax = 1e23 Pa s`).
 
 **Where this is checked.** `test/test_melting.jl` and [Cross-Code Verification (i2elvis_planet)](../validation/i2elvis_crosscode.md).

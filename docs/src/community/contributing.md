@@ -77,7 +77,9 @@ Shards with index above the file count of the chosen group finish with zero assi
 ### Static Architecture Ratchet
 
 The repository enforces architectural invariants with `tools/check_architecture.jl`:
-- Function line span and positional argument count cannot exceed tracked baselines in `tools/architecture_baseline.json`.
+- For a tracked function, the line span can exceed its baseline by at most 25 lines.
+  The positional argument count cannot increase.
+  A new function can span at most 400 lines and take at most 12 positional arguments.
 - Global mutable collections (such as `Dict` or `Set`) at top level are forbidden.
 - Random number generation requires explicit RNG passing; bare `rand()` calls outside authorized sampling routines are rejected.
 Verify architecture compliance locally:
@@ -121,5 +123,8 @@ Every mutant must fail its invariant check to confirm test discrimination.
 ### Numerical Reference Runs
 
 Integration tests in `test/test_reference_runs.jl` verify physical solutions against baseline outputs stored in `test/data/reference_runs.json`:
-- Reference simulations track total mass, total thermal energy, peak temperature, core radius, and exsolved volatile mass across multiple timesteps.
+- Each reference simulation checks the final state against `test/data/reference_runs.json`.
+  The mass and thermal energy sums are per unit depth and include air, as does the maximum grid temperature.
+  The test also checks the core radius and cumulative vented mass.
+  All 3 reference cases have zero vented mass, so they cannot test a nonzero loss.
 - Solutions must agree with reference baselines within a relative tolerance of 1.0e-3.

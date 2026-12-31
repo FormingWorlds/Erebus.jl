@@ -94,24 +94,34 @@ exchange_halos!(topo, A; buffer=buf)
 
 ### Distributed Operator Evaluation
 
-Wrap a local `MatrixFreeStokesDarcyOperator` for parallel Krylov iterations:
+Use a local `MatrixFreeStokesDarcyOperator` named `local_op` and the topology `topo` for the same subdomain.
+The input `local_x` is a flat Julia vector with 4 entries per node, including the halo nodes.
+The operator exchanges halo values on a copy of the input.
+Pass the local arrays to `mul!`.
+A `DistributedVector` output does not support the kernel that evaluates the local product.
 
 ```julia
-# Wrap local operator with topology and communication buffer
+using LinearAlgebra
+
 dist_op = DistributedStokesDarcyOperator(local_op, topo)
+local_y = similar(local_x)
+mul!(local_y, dist_op, local_x)
 
-# Allocate distributed solution and source vectors
-x = DistributedVector(local_x, topo, global_length)
-y = similar(x)
-
-# Evaluate matrix-vector product without mutating x
-mul!(y, dist_op, x)
-
-# Compute global inner product and norm from local sub-domain arrays
-# distributed_dot and distributed_norm execute a global MPI reduction
-dot_val = distributed_dot(topo, x.local_data, y.local_data)
-norm_val = distributed_norm(topo, x.local_data)
+dims = (4, local_op.Ny1, local_op.Nx1)
+X = reshape(local_x, dims)
+Y = reshape(local_y, dims)
+dot_val = distributed_dot(topo, X, Y)
+norm_val = distributed_norm(topo, X)
 ```
+
+The first index selects the field, the second the row and the third the column.
+The reductions omit `topo.halo_width` rows and columns on each side, even at a physical boundary.
+For a global sum, count each physical node on exactly one rank.
+The array in the halo exchange example includes both endpoints of each local interval after you exclude the margins.
+With that layout, the sum counts shared nodes more than once.
+Check which rank owns each node before you compute a global residual.
+Include nodes on the outer boundary in this check.
+A reduction on a flat vector includes the halo entries.
 
 ### Migrating Marker Particles
 

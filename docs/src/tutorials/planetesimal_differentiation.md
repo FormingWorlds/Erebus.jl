@@ -1,19 +1,31 @@
 # Tutorial: Planetesimal Differentiation
 
-This tutorial walks through modeling the complete differentiation of an early planetesimal in `Erebus.jl`. The simulation traces the evolution of a cold, homogeneous planetesimal through radiogenic heating, ice melting, hydrothermal circulation, surface hydrofracture venting, silicate rock melting, volatile degassing and atmospheric escape, and Fe-FeS metallic core segregation.
+This tutorial follows the drainage of molten iron and iron sulfide through a preheated planetesimal.
+The benchmark sets a fixed sulfur fraction in the metal and does not track sulfur separately.
+The short benchmark starts above the melting point of the metal but below the silicate solidus.
+The final example describes how to start a separate calculation with ice.
 
 ---
 
 ## Physical Overview
 
-We model a planetesimal with radius $R_{\text{planet}} = 50\,000\text{ m}$ ($100\text{ km}$ diameter) in a $140\,000\text{ m} \times 140\,000\text{ m}$ Cartesian domain. The initial planetesimal represents a primordial carbonaceous mixture:
-- Silicate rock matrix makes up $\sim 50\text{ vol}\%$.
-- Water ice in the pore network makes up $\sim 30\text{ vol}\%$ ($\phi_0 = 0.30$).
-- Dispersed Fe-FeS metal makes up $\sim 20\text{ vol}\%$ ($X_{\text{fe,bulk}} = 0.20$).
-- Initial temperature is $T_0 = 150\text{ K}$ (or preheated to $1350\text{ K}$ in core segregation checks).
+The body has a radius of 50 km in a square domain 140 km across.
+The benchmark starts at 2.25 Ma with an interior temperature of 1350 K.
+The silicate contains no bound water.
+Water in the pores is above its melting point.
+The reference porosity is `thermodynamics.phim0 = 0.20`.
+With `solver.randomize_composition = true`, each rock marker gets a porosity $\phi$ between 0.10 and 0.30.
+
+The density calculation assigns a volume fraction of 0.20 to Fe-FeS metal (`coreformation.Xfe_bulk`).
+It splits the remaining 0.80 between silicate and pore fluid.
+At $\phi = 0.20$, the density weights are 0.64 for silicate, 0.16 for fluid and 0.20 for metal.
+The water budget instead counts pore water over the full marker volume, with weight $\phi$.
+Use the volume of each rock marker to weight its contribution to that budget.
+
+The sketch illustrates a possible outcome of a cold start.
 
 ```text
-    Initial State (t = 0 Ma)              Differentiated State (t = 3.5 Ma)
+    Initial State (t = 0 Ma)              Possible differentiated state
    +------------------------+           +------------------------+
    |                        |           |       Sticky Air       |
    |      Cold Mixture      |   ====>   |  +------------------+  |
@@ -25,9 +37,12 @@ We model a planetesimal with radius $R_{\text{planet}} = 50\,000\text{ m}$ ($100
 
 ---
 
-## The Evolutionary Sequence
+## Processes during a cold start
 
-### 1. Early Radiogenic Heating ($0.0 \text{ to } 0.3\text{ Ma}$)
+Which processes occur depends on the temperature and on the options you enable.
+The short benchmark covers only the preheated case.
+
+### 1. Early Radiogenic Heating
 
 Heating is driven by the short-lived radionuclides $^{26}\text{Al}$ ($t_{1/2} = 0.717\text{ Ma}$) and $^{60}\text{Fe}$ ($t_{1/2} = 2.6\text{ Ma}$):
 - Rock matrix heating: $^{26}\text{Al}$ decay power deposits directly into the solid rock matrix.
@@ -35,26 +50,30 @@ Heating is driven by the short-lived radionuclides $^{26}\text{Al}$ ($t_{1/2} = 
 
 Because the interior is thermally insulating ($k_{\text{rock}} \approx 2.5\text{ W/(m}\cdot\text{K)}$), the interior heats rapidly.
 In a real planetesimal the surface loses heat to its surroundings, so a cold crust stays above the hot interior.
-The short benchmark on this page has no heat loss at the surface: it sets `surface_temperature = "insulated"`, which closes the box.
+No heat crosses the outer walls of the box.
+The short benchmark sets `surface_temperature = "insulated"` to keep the surface heat sinks off.
+Heat can still pass from the hot rock to the cooler air inside the box.
 
-### 2. Pore Ice Melting and Hydrothermal Circulation ($0.3 \text{ to } 0.8\text{ Ma}$)
+### 2. Pore Ice Melting and Hydrothermal Circulation
 
 When the deep interior exceeds $T = 273.15\text{ K}$, pore ice melts to liquid water:
 - Dynamic viscosity drops by 15 orders of magnitude, from ice ($\eta_{\text{ice}} \approx 10^{12}\text{ Pa}\cdot\text{s}$) to liquid water ($\eta_{\text{water}} \approx 10^{-3}\text{ Pa}\cdot\text{s}$).
 - Thermal expansion of water ($\alpha_f \approx 5 \times 10^{-5}\text{ K}^{-1}$) produces Darcy thermal buoyancy, driving convective circulation in the permeable interior.
 
-### 3. Hydrofracture Venting and Cryovolcanism ($0.5 \text{ to } 1.5\text{ Ma}$)
+### 3. Hydrofracture Venting and Cryovolcanism
 
-Fluid heating and prograde dehydration reactions generate high pore fluid pressures ($P_f$). When the effective pressure exceeds the tensile strength of the overlying cold rock lid ($P_t - P_f \le -\sigma_t$), hydraulic fractures breach the cold lid:
+Heating and dehydration can raise the pore pressure $P_f$ above the total pressure $P_t$.
+With hydrofracture active, permeability increases when $P_f - P_t$ exceeds the tensile strength $\sigma_t$ of the rock.
 - Overpressured fluids discharge through surface fractures.
 - The surface vents take liquid water only, so water stays in the body where the outermost rock is frozen ([Ice Stays in the Rock](../explanations/degassing_and_venting.md#Ice-Stays-in-the-Rock)).
 - The vented water takes its heat of evaporation ($L_{\text{vap}} \approx 2.50\times 10^6\text{ J/kg}$) from the rock at the surface, which limits the heating there.
 
-### 4. Silicate Melting and Magma Rheology ($1.0 \text{ to } 2.5\text{ Ma}$)
+### 4. Silicate Melting and Magma Rheology
 
-As temperatures surpass the silicate solidus ($T > 1400\text{ K}$), partial melting of the rock matrix initiates:
-- Solid matrix viscosity decreases by orders of magnitude via the [Costa et al. (2009)](../reference/bibliography.md#Silicate-Melting-and-Magma-Rheology) rheology formulation.
-- A central magma ocean develops beneath the conductive crust.
+The rock starts to melt above the silicate solidus (1400 K at zero pressure).
+- Below a melt fraction of 0.40, viscosity decreases exponentially with melt fraction (`melting.alpha_eta = 28` by default).
+- Above this threshold, the logarithm of viscosity varies linearly with melt fraction toward the liquid value.
+  The mechanical solver limits viscosity to the range from `solver.etamin` to `solver.etamax`.
 
 ### 5. Multi-Species Volatile Degassing and Atmospheric Escape
 
@@ -64,24 +83,34 @@ Dissolved volatiles partition between silicate melt and vapor phases:
 - Homogeneous speciation computes equilibrium abundances for ten gas species ($\text{H}_2$, $\text{H}_2\text{O}$, $\text{CO}$, $\text{CO}_2$, $\text{CH}_4$, $\text{N}_2$, $\text{NH}_3$, $\text{H}_2\text{S}$, $\text{S}_2$, $\text{SO}_2$).
 - Low-gravity escape strips light volatiles through a cubic Hermite transition between sound-speed hydrodynamic blow-off and kinetic Jeans effusion.
 
-### 6. Metallic Core Formation ($1.5 \text{ to } 3.5\text{ Ma}$)
+### 6. Metallic Core Formation
 
 When temperatures reach the Fe-FeS eutectic melting point ($T_{\text{eutectic}} = 1213\text{ K}$):
 1. **Porous Percolation ($F_{\text{silicate}} < F_{\text{settle\_start}} = 0.40$)**: Liquid Fe-FeS drains downward through permeable pore channels in the solid silicate matrix.
 2. **Transition Regime ($0.40 \le F_{\text{silicate}} \le 0.50$)**: A $C^1$-continuous cubic Hermite polynomial smoothly blends percolation and settling velocities as melt pockets coalesce.
 3. **Stokes Droplet Settling ($F_{\text{silicate}} > F_{\text{perc\_end}} = 0.50$)**: In regions where silicates melt extensively into a magma ocean, metal droplets separate and settle rapidly at terminal Stokes velocities modified by Richardson-Zaki hindrance.
-4. **Weber Droplet Equilibrium**: Droplet diameters equilibrate between surface tension and hydrodynamic shear forces.
-5. **Core Compaction**: Settling metal accumulates at the planetary center, packing to $\phi_{\text{pack}} = 0.65$ and releasing gravitational potential energy as dissipation heating.
+4. **Droplet size.** The benchmark selects `coreformation.droplet_size_mode = "capillary_mean"`.
+   Surface tension, density contrast and gravity set the diameter, subject to bounds on the radius.
+5. **Core compaction.** Metal can collect near the centre up to the packing fraction $\phi_{\text{pack}} = 0.65$.
+   Segregation releases gravitational energy as heat.
 
 ---
 
 ## Simulation Configuration
 
-The full 2D evolutionary history of a planetesimal from a cold primordial state ($T_0 = 150\text{ K}$) to complete differentiation spans several million years ($0 \text{ to } 3.5\text{ Ma}$) and requires thousands of computational timesteps on high-performance computing clusters.
+A cold start and a preheated start answer different questions.
+Use a cold start to follow the rock from the onset of radiogenic heating.
 
-To demonstrate the numerical formulation without long execution times, this tutorial uses a focused core formation benchmark (`configs/core_formation_benchmark.toml`). This benchmark initializes the interior in a preheated state ($T = 1350\text{ K}$ above the Fe-FeS eutectic at $t = 2.25\text{ Ma}$) and integrates 5 representative timesteps ($\sim 16\text{ kyr}$) to isolate and verify the Darcy percolation, Stokes settling, and core compaction dynamics.
+For the short benchmark, load `configs/core_formation_benchmark.toml`.
+It requests 5 steps with the metal already above the Fe-FeS eutectic of 1213 K.
+The first step can trigger a warning when the metal transport calculation reaches its limit of 2000 substeps.
+Metal transport then stops for the rest of that trial time step.
+The warning does not stop the simulation.
+In this example the temperature change forces a shorter time step, and the run completes all 5 steps.
+The settling calculation requires a silicate melt fraction of at least 0.40.
+Selecting a droplet law does not guarantee that the body reaches this threshold.
 
-Below is the complete benchmark configuration:
+These are the settings in the benchmark file.
 
 ```toml
 [grid]
@@ -109,10 +138,11 @@ DTmax = 20.0                 # max temperature change per timestep [K]
 start_time = 2.25e6          # initial simulation time [yr] (2.25 Ma)
 endtime = 15.0e6             # maximum simulation time [yr] (15.0 Ma)
 start_step = 1               # starting timestep counter
-n_steps = 5                  # total number of timesteps to run
+n_steps = 5                  # Last step number
 
 [materials]
 tkm0 = [1350.0, 1350.0, 170.0]  # planet interior preheated above Fe-FeS eutectic (1213 K)
+XWsolidm_init = [0.0, 0.0, 0.0]  # No bound water in the rock
 
 [solver]
 max_plastic_iterations = 10000         # maximum inner viscoplastic iterations
@@ -208,15 +238,15 @@ data = load_state("output_core_benchmark/output_00005.jld2")
 # Temperature field on staggered grid [K]
 T_grid = data["tk2"]
 max_T = maximum(T_grid)
-println("Peak interior temperature: ", round(max_T, digits=1), " K")
+println("Maximum grid temperature (including air): ", round(max_T, digits=1), " K")
 
 # Marker metal volume fraction
 Xfe = data["Xfe_bulk"]
-println("Max core metal volume fraction: ", round(maximum(Xfe), digits=3))
+println("Maximum marker metal volume fraction: ", round(maximum(Xfe), digits=3))
 
-# Marker porosity
-phim = data["phim"]
-println("Mean marker porosity: ", round(sum(phim) / length(phim), digits=3))
+# Arithmetic mean over rock markers only
+phim = data["phim"][data["tm"] .< 3]
+println("Mean rock marker porosity: ", round(sum(phim) / length(phim), digits=3))
 
 # Integrated 3D core mass using canonical per-marker volume weighting
 coords = GridCoordinates(cfg.grid)
@@ -246,7 +276,8 @@ budgets = compute_core_volatile_budgets(
 println("Integrated core metal mass: ", round(budgets.M_core_metal, sigdigits=4), " kg")
 ```
 
-In full-scale production simulations integrated through the entire 3.5 Ma differentiation history, the planetesimal evolves into three distinct physical zones:
+For a longer run, inspect the radial profiles for the following possible signs of differentiation.
+
 1. **Central Metallic Core**: Dense Fe-FeS metal pool packed to $\phi_{\text{fe}} \approx 0.65$.
 2. **Depleted Silicate Mantle**: High-temperature partially molten silicate shell stripped of metallic iron.
 3. **Conductive Primordial Crust**: Cold, non-melted exterior retaining primordial ice, phyllosilicates, and fine-grained metal.
@@ -255,14 +286,28 @@ In full-scale production simulations integrated through the entire 3.5 Ma differ
 
 ### Full Multi-Million Year Production Runs
 
-To simulate the complete 0 to 3.5 Ma sequence from a primordial cold start:
+To study a cold start over the first 3.5 Ma, change the benchmark settings as follows.
 - Remove `surface_temperature = "insulated"` from `[thermodynamics]`.
   Set `disk.enabled = true` or `thermodynamics.surface_radiation = true`, so that the surface can lose heat.
   Both use the ambient temperature `disk.t_ambient`, which is 170 K by default.
 - Set `materials.tkm0 = [150.0, 150.0, 150.0]` for an initial cold mixture.
+  Keep `materials.XWsolidm_init = [0.0, 0.0, 0.0]` to start with no chemically bound water in the rock.
+  The cold pores contain ice.
 - Set `time.start_time = 0.0` and `time.endtime = 3.5e6` (years).
-- Set `time.n_steps = 10000` with adaptive timestepping enabled.
-- Enable `[venting]` (`active = true`, `mode = "hydrofracture_gated"`) and `[escape]` (`active = true`, `multi_species = true`).
+- Set `time.n_steps = 10000`.
+  Increase `output.savematstep` if you do not need a checkpoint at every step.
+  The run stops at this step limit or at the end time, whichever comes first.
+- Set `venting.active = true` and `venting.mode = "hydrofracture_gated"`.
+  This surface condition does not enable hydrofracture in the interior, which requires `poroelasticity.hydrofracture = true`.
+- Set `escape.active = true` and `escape.multi_species = true`.
+  Keep all 10 default entries in `escape.species_list`.
+- Set `volatiles.active = true` to track the volatile inventories on the markers.
+  Set `volatiles.initial_water_wtpct = 0.0` to exclude the default 1 wt% of dissolved water.
+- Set `volatiles.speciation_active = true` to calculate the gas composition.
+
+Speciation partitions the available elements among gas species.
+It supplies no carbon, nitrogen or sulfur to the vent flux by itself.
+Those elements require a supply from the mineral inventory through `retention.active` and `retention.venting_drainage_active`.
 
 ---
 
