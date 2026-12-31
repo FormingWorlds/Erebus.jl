@@ -76,13 +76,13 @@ $$RB = \sum_i n_i \left(z_i - z_{\mathrm{ref},i}\right)$$
 
 Here $n_i$ is the molar inventory of species $i$, $z_i$ is the valence state of its redox-active element, and $z_{\mathrm{ref},i}$ is that element's reference valence (ferrous $\mathrm{Fe^{2+}}$, elemental $\mathrm{C^0}$, sulfide $\mathrm{S^{2-}}$, proton $\mathrm{H^+}$, oxide $\mathrm{O^{2-}}$, and phosphate $\mathrm{P^{5+}}$ in the default mantle frame).
 
-Five processes affect the redox state of a marker, a moving point that carries the properties of a piece of rock.
+Five processes affect the redox state of a marker, a moving point that carries rock properties.
 
 - **Serpentinization** forms magnetite as water hydrates olivine.
   Without a trapped-$\mathrm{H_2}$ array, hydration irreversibly raises the ferric fraction.
 - **Core segregation** drains metal without changing the ferric-to-ferrous ratio in silicate.
   A redox run with metal flow needs `redox.segregation_redox = true` and otherwise stops at the start.
-  Without this option, drained rock would keep the iron of its lost metal and its low oxygen fugacity.
+  Drained rock would otherwise keep the low oxygen fugacity of its lost metal.
 - **Melt exchange** converts iron between metal, ferrous and ferric iron in molten silicate ($2\,\mathrm{Fe^{3+}} + \mathrm{Fe^0} \rightleftharpoons 3\,\mathrm{Fe^{2+}}$).
 - **Surface venting** transfers carbon monoxide, carbon dioxide, methane and their electron budget to the atmosphere.
 - **Organic pyrolysis** converts neutral carbon into gases and graphite.
@@ -124,8 +124,7 @@ The reaction counts carbon and iron per kilogram of dry rock.
 New metal reduces the silicate volume.
 If `volatiles.active`, `magma_degassing.active` or `magma_transport.active` is on, pyrolysis then multiplies the concentrations in the silicate by $(1 - \phi_\mathrm{old})/(1 - \phi_\mathrm{new})$.
 Here $\phi_\mathrm{old}$ and $\phi_\mathrm{new}$ are the metal volume fractions before and after pyrolysis.
-Iron amounts do not receive this factor.
-The oxygen sum in iron oxide and carbon gases can therefore change on a dry rock basis.
+Iron amounts do not, so the oxygen sum in iron oxide and carbon gases can change on a dry rock basis.
 Melt exchange changes the silicate volume without this correction.
 
 **Where this is checked.** [Metal in a core that is already full](../validation/core_formation.md#Metal-in-a-core-that-is-already-full) and the tests in `test/test_redox.jl`, `test/test_redox_metal.jl` and `test/test_volatile_mixtures.jl`.
