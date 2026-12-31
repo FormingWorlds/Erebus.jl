@@ -1302,6 +1302,23 @@ end
     @test g.nFe0_m[1] + g.nFe2_m[1] + g.nFe3_m[1] ≈ total rtol = 1e-12
 end
 
+@testset "Drained rock keeps a buffer of absent metal without coupling" begin
+    # 20 % metal by volume in rock with 15 % FeO by mass, before all metal drains away
+    w = 0.20 * 7000.0 / (0.20 * 7000.0 + 0.80 * 3000.0)
+    metal, oxidised = w / 0.055845, (1 - w) * 0.15 / 0.071844
+    offset(sync) = begin
+        redox = RedoxConfig(; active=true, segregation_redox=sync, serpentinization_redox=false)
+        g = setup_marker_redox_properties(1, redox; initial_xfe_bulk=[0.20])
+        update_marker_redox!(g, [1000.0], [1.0e7], redox; Xfe_bulk=[0.0])
+        (only(g.nFe0_m), only(g.deltaIW_m))
+    end
+    @test offset(false)[1] ≈ metal rtol = 1.0e-12
+    @test offset(false)[2] ≈ 2 * log10(oxidised / (metal + oxidised)) atol = 1.0e-12
+    @test -1.6 < offset(false)[2] < -1.5
+    @test iszero(offset(true)[1])
+    @test offset(true)[2] ≈ 0.0 atol = 1.0e-12
+end
+
 @testset "Iron after drainage without redox coupling" begin
     redox = RedoxConfig(;
         active=true, segregation_redox=false, serpentinization_redox=false

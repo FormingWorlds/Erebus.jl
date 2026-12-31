@@ -715,6 +715,57 @@ include("test_helpers.jl")
         @test isapprox(dy_val, 140000.0 / 32; atol=1e-12)
     end
 
+    @testset "Metal flow needs the redox coupling" begin
+        apart = RedoxConfig(; active=true, segregation_redox=false)
+        setup(redox; melt=true, kw...) = SimulationConfig(;
+            redox=redox,
+            melting=MeltingConfig(; active=melt),
+            coreformation=CoreFormationConfig(; kw...),
+            thermodynamics=ThermalConfig(; surface_temperature=:insulated),
+            time=TimeConfig(; n_steps=1),
+        )
+        # Percolation alone needs no melt of the rock
+        for flow in (
+            (; percolation_active=true, melt=false),
+            (; settling_active=true),
+            (; percolation_active=true, settling_active=true),
+        )
+            cfg = setup(apart; flow...)
+            err = @test_throws ArgumentError validate_config(cfg)
+            for key in ("redox.segregation_redox = true", "coreformation.")
+                @test occursin(key, err.value.msg)
+            end
+            @test validate_config(setup(RedoxConfig(; active=true); flow...)) === nothing
+            off = RedoxConfig(; active=false, segregation_redox=false)
+            @test validate_config(setup(off; flow...)) === nothing
+            # A run or a restart stops before it reads a checkpoint or makes a folder
+            mktempdir() do d
+                out = joinpath(d, "run")
+                for restart in ("", joinpath(d, "absent.jld2"))
+                    err = @test_throws ArgumentError simulation_loop(
+                        cfg;
+                        output_path=out,
+                        restart_from=restart,
+                        force_restart_config=true,
+                    )
+                    @test occursin("segregation_redox", err.value.msg)
+                end
+                @test !ispath(out)
+            end
+        end
+        @test validate_config(setup(apart)) === nothing
+        # The file reader applies the same rule
+        text(on) = """
+        [coreformation]
+        percolation_active = true
+        [redox]
+        active = true
+        segregation_redox = $on
+        """
+        @test load_config(text(true)).redox.segregation_redox
+        @test_throws ArgumentError load_config(text(false))
+    end
+
     @testset "RedoxConfig & RefractoryConfig Validation and TOML Roundtrip" begin
         # 1. RedoxConfig constructor validation
         @test_throws ArgumentError RedoxConfig(; reference=:INVALID)
