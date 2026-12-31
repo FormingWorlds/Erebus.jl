@@ -88,14 +88,23 @@ Key `[solver]` settings:
   After refinement, a residual above $10^{-10}$ triggers a new symbolic analysis only if the solve reused the symbolic factorization.
   The solver stops with an error if the final residual exceeds $10^{-8}$.
 
-### If the solver refuses a solution
+---
 
-For rock with a viscosity of $10^{20}$ Pa s, try `solver.direct_solver = "umfpack"` if PARDISO rejects the flow solution.
-In a comparison on a grid with 129 nodes per side, the reference permeability was $10^{-16}$ m$^2$.
-PARDISO rejected the first flow solution with a scaled residual of $9.3 \times 10^{-6}$.
-UMFPACK gave $2.6 \times 10^{-11}$ for the same system.
-UMFPACK also checks the residual against `1.0e-8` and can refuse a solution.
-If the run stops, keep the configuration and the log with the failed step.
+## If the solver refuses a solution
+
+Erebus stops the run when a heat or flow solution misses the residual limit of its solver.
+Only the hydrofracture Newton iteration can try another method first.
+For PARDISO, the error message starts with `Direct MKL PARDISO solver failed (`.
+Its value `rel_res` is the row-scaled backward residual: the imbalance of an equation relative to the size of its terms, for the worst equation.
+
+If PARDISO refuses a solution:
+
+1. Set `solver.direct_solver = "umfpack"`.
+2. Run again, from the last checkpoint if the run wrote one (`output.restart_from`).
+
+UMFPACK runs on 1 thread, so steps on fine grids take longer.
+It has its own residual limit of `1.0e-8` and can also refuse a solution.
+If the run stops again, keep the configuration and the log with the failed step.
 Check the [run summary](../reference/api_simulation.md#UMFPACK-run-summary) and the [residual limit](../explanations/linear_solvers.md#How-UMFPACK-checks-a-solution).
 
 ---

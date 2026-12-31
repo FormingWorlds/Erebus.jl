@@ -1116,9 +1116,12 @@ end
             stats = ws.umfpack
             @test stats.solves == stats.corrected == 1
             @test iszero(stats.refused)
+            # The first solve must miss 1.0e-8, or this test checks no correction.
+            # Measured on Apple Silicon: 4.6e-7 in case A and 1.6e-6 in case B.
             @test stats.max_after <= 1.0e-8 < stats.max_before
 
             # The counter counts corrected solves. Replay one correction to check its depth.
+            # The residual call below leaves R - L * raw in `work`.
             raw = ws.hydromech_cache \ ws.R
             work = similar(raw)
             L = ws.hydromech.L.cscmatrix

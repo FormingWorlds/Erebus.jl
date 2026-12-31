@@ -199,6 +199,7 @@ end
             @test occursin("rel_res=", msg)
             @test Erebus._is_recoverable_hf_newton_error(ErrorException(msg))
             final = Erebus._relative_lse_residual(L, S, R; dof_stride=stride)
+            # 2 corrections leave c^3 / (2 + c). c = 3.2e-3 puts this just above 1.0e-8.
             @test 1.0e-8 < final < (c < 0.01 ? 1.0e-6 : c)
             @test isapprox(S[1], 1.0 - c + c^2; atol=1.0e-14)
         end
