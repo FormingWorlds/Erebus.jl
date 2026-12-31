@@ -738,6 +738,7 @@ include("test_helpers.jl")
             @test validate_config(setup(RedoxConfig(; active=true); flow...)) === nothing
             off = RedoxConfig(; active=false, segregation_redox=false)
             @test validate_config(setup(off; flow...)) === nothing
+            @test Erebus.check_metal_redox_coupling(setup(off; flow...)) === nothing
             # A run or a restart stops before it reads a checkpoint or makes a folder
             mktempdir() do d
                 out = joinpath(d, "run")
