@@ -19,17 +19,64 @@ $$\frac{\partial \sigma'_{ij}}{\partial x_j} - \frac{\partial P_t}{\partial x_i}
 
 Here $\sigma'_{ij}$ is the solid deviatoric stress tensor in Pa, $P_t$ is total mixture pressure in Pa, $g_i$ is gravitational acceleration in $\text{m/s}^2$, and $\rho_\mathrm{total} = (1 - \phi)\rho_s + \phi\rho_f$ is the porosity-weighted bulk density of solid grains ($\rho_s$) and pore fluid ($\rho_f$).
 
-Solid mass continuity links the divergence of solid matrix velocity $\mathbf{v}_s$ to viscous pore compaction, elastic compression, and mineral hydration or dehydration volume changes:
+The rock contracts as pores close or the solid grains compress.
+Reactions can change the volume of the grains.
+The full volume lost as steam enters the rock volume balance.
+Pressure changes can absorb part of the loss, so the rock can contract by less than the volume lost in a short step.
 
-$$\nabla \cdot \mathbf{v}_s = -\frac{P_t - P_f}{\eta_\phi(1 - \phi)} - \beta_d\left(\frac{\Delta P_t}{\Delta t} - K_\mathrm{BW}\frac{\Delta P_f}{\Delta t}\right) + \mathrm{DMP}$$
+The solid volume balance gives the divergence of the rock velocity $\mathbf{v}_s$ in $\text{s}^{-1}$.
 
-Here $P_f$ is pore-fluid pressure in Pa, $\eta_\phi$ is bulk pore-compaction viscosity in $\text{Pa}\cdot\text{s}$, $\beta_d$ is drained skeletal compressibility in $\text{Pa}^{-1}$, $K_\mathrm{BW}$ is the dimensionless Biot-Willis coefficient, and $\mathrm{DMP}$ is the volumetric solid reaction source in $\text{s}^{-1}$ ([Ice, Hydration & Hydrothermal Flow](hydration_and_hydrothermal.md#Kinetic-Relaxation-Modes-and-Coupled-Enthalpy-Volume-Rates)).
+$$\nabla \cdot \mathbf{v}_s = -\frac{P_t - P_f}{\eta_\phi(1 - \phi)} - \beta_d\left(\frac{\Delta P_t}{\Delta t} - K_\mathrm{BW}\frac{\Delta P_f}{\Delta t}\right) + \mathrm{DMP} - S_\mathrm{steam}$$
+
+Here $P_f$ is pore pressure in Pa and $\eta_\phi$ is the bulk viscosity for pore compaction in $\text{Pa}\cdot\text{s}$.
+The drained compressibility of the rock is $\beta_d$ in $\text{Pa}^{-1}$.
+The Biot-Willis coefficient $K_\mathrm{BW}$ is dimensionless.
+The changes in pressure $\Delta P_t$ and $\Delta P_f$ apply over the time step $\Delta t$ in seconds.
+The solid reaction rate $\mathrm{DMP}$ measures the [volume change due to reactions](hydration_and_hydrothermal.md#Kinetic-Relaxation-Modes-and-Coupled-Enthalpy-Volume-Rates) per unit volume in $\text{s}^{-1}$.
+
+The prescribed steam loss rate $S_\mathrm{steam}$ measures the volume lost per second per unit of current bulk volume in $\text{s}^{-1}$.
+The bulk volume includes grains and pores.
+A positive rate favours contraction.
+The model assumes that no steam remains in the pores.
+The fluid equation receives no source from this loss.
+
+Configured runs supply no rate array for steam loss.
+A caller can pass a rate array directly to either pressure assembly as `steam_loss`.
+This call neither checks for rock markers nor controls reuse of a flow solution.
+
+In a simulation, a caller can set `ws.hydromech.steam_loss` before the flow solve.
+The simulation requires rock markers to contribute to each pressure node with a nonzero rate.
+Any array in this field prevents [reuse of the flow solution](nonlinear_iterations.md#Ten-Safety-Conditions-for-Skipping-a-Flow-Solve), even if all rates are zero.
+The solver clears the field when it finishes or rejects a step.
+
+Both assemblies accept nonzero rates only at wet interior pressure nodes.
+The interior excludes the outer two rows and columns on each side.
+A wet node is one that the solver does not mark as dry.
+The simulation marks the whole grid dry only in a run without pore water.
+A wet node can therefore lack water locally.
+The caller must check the available water before it accepts a loss and update the water mass and porosity separately.
+
+!!! details "Errors for a prescribed loss"
+    A rate array or a dry mask of the wrong size raises `DimensionMismatch`.
+    A nonpositive or nonfinite step duration raises `DomainError`.
+    The simulation checks for rock before the assembly checks individual rates.
+    Any nonzero rate at a node without rock raises `ArgumentError` in the simulation.
+    At a rock node, a negative or nonfinite rate or a loss $S_\mathrm{steam}\Delta t \geq 1$ raises `DomainError`.
+    An otherwise valid nonzero rate at a dry node or outside the interior raises `ArgumentError`.
+    An exception leaves the array in the workspace.
+    Call `restore_step_state!` before another attempt.
 
 !!! details "Compaction viscosity and reaction source coupling (`assemble_hydromechanical_lse!`)"
-    Without chemical reactions or compressibility, solid kinematics satisfy $\nabla\cdot\mathbf{v}_s = -\mathrm{D}\ln(1 - \phi)/\mathrm{D}t$.
+    Without reactions, incompressible grains conserve their volume even when steam escapes.
+    For a material volume $V$ that moves with the solid, $(1-\phi)V$ stays constant.
+    Thus $\nabla\cdot\mathbf{v}_s = -\mathrm{D}\ln(1 - \phi)/\mathrm{D}t$.
     In the discrete Stokes-Darcy matrix, $\eta_\phi = \texttt{solver.etaphikoef}\cdot\eta/\phi$, and $\mathrm{DMP}$ evaluates $-\Gamma_\mathrm{mass}/\rho_1^s$ when `reaction.fluid_overpressure_coupling = true` or $(1 - RV)/\Delta t$ when `false` (solid mass-loss rate $\Gamma_\mathrm{mass}$, reacted grain density $\rho_1^s$, bulk density ratio $RV$).
 
 **Where this is checked.** [Spherical Compaction](../validation/spherical_compaction.md) and [Spherical Momentum](../validation/spherical_momentum.md).
+In `test/test_steam_loss.jl`, a sealed cell holds total pressure constant and allows no fluid flow through its faces.
+The test advances the two assembled volume equations directly to check contraction and pore pressure.
+In the free body, the flow solver determines the rock velocity and both pressures.
+The test compares the contraction and pressure terms with the imposed loss.
 
 ### Darcy Pore-Fluid Flux and Fluid Continuity
 

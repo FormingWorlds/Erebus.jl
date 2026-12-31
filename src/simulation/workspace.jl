@@ -213,6 +213,8 @@ mutable struct HydromechanicalLSEWorkspace
     pf_presolve::Matrix{Float64}
     "Pore volume that a vent can drain in 1 step, per cell volume [-]"
     vent_pores::Matrix{Float64}
+    "Trial steam loss per current bulk volume [1/s] at P nodes, or `nothing` for no trial."
+    steam_loss::Union{Nothing,Matrix{Float64}}
     rx_eff::Matrix{Float64}
     ry_eff::Matrix{Float64}
     rx_eff_prev::Matrix{Float64}
@@ -242,6 +244,7 @@ mutable struct HydromechanicalLSEWorkspace
             zeros(Float64, Ny1_val, Nx1_val),
             zeros(Float64, Ny1_val, Nx1_val),
             fill(Inf, Ny1_val, Nx1_val),
+            nothing,
             zeros(Float64, Ny1_val, Nx1_val),
             zeros(Float64, Ny1_val, Nx1_val),
             zeros(Float64, Ny1_val, Nx1_val),

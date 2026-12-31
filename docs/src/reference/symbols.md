@@ -98,6 +98,7 @@ Stages 4, 5, and 6 repeat up to $n_\mathrm{iter}$ (`solver.max_thermochemical_it
 | $\beta_\mathrm{d}$ | Drained porous bulk compressibility | $\text{Pa}^{-1}$ | `assemble_hydromechanical_lse!` (`src/numerics/stokes_darcy.jl`) |
 | $K_\mathrm{BW}$ | Biot-Willis poroelastic coupling coefficient ($1 - \beta_\mathrm{s}/\beta_\mathrm{d}$) | dimensionless | `compute_biot_willis_coefficient` (`src/physics/poroelasticity.jl`) |
 | $\Gamma_\mathrm{r}$ | Reaction solid and pore-fluid volume source rates (`DMP`, `DQPF`) | $\text{s}^{-1}$ | `assemble_hydromechanical_lse!` (`src/numerics/stokes_darcy.jl`) |
+| $S_\mathrm{steam}$ | Prescribed rate of volume loss as steam per current bulk volume (`steam_loss`) | $\text{s}^{-1}$ | `assemble_hydromechanical_lse!` (`src/numerics/stokes_darcy.jl`) |
 | $k, \Delta x$ | Dynamic rock permeability and uniform grid spacing | $\text{m}^2$, $\text{m}$ | `reconstruct_darcy_fluxes!` (`src/numerics/stokes_darcy.jl`) |
 | $\eta_\mathrm{f}, \rho_\mathrm{f}$ | Pore-fluid dynamic viscosity and density | $\text{Pa}\cdot\text{s}$, $\text{kg/m}^3$ | `reconstruct_darcy_fluxes!` (`src/numerics/stokes_darcy.jl`) |
 

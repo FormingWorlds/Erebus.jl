@@ -521,6 +521,7 @@ function restore_step_state!(
     if hasproperty(snapshot.scalars, :stokes_skips_total)
         acc.stokes_skips_total = snapshot.scalars.stokes_skips_total
     end
+    ws.hydromech.steam_loss = nothing
     ws.stokes_skip.blocked_timestep = state.timestep
     if ws.stokes_skip.ref_timestep >= state.timestep
         ws.stokes_skip.has_ref = false
