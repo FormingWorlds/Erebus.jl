@@ -125,8 +125,8 @@ Compute melt-weakened matrix viscosity and suspension transition.
 
 $(SIGNATURES)
 
-Melt never stiffens rock: the result does not exceed `eta_solid`, and rock without melt keeps
-`eta_solid`. `solver.etamax` has no part here, because it limits only nodes that yield.
+Melt never stiffens rock: the result exceeds `eta_solid` only where `etamin` does, and rock
+without melt keeps `eta_solid`. The upper limit `solver.etamax` has no part here.
 
 # Details
 - `eta_solid`: solid rock matrix viscosity [Pa s]

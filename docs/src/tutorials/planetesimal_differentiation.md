@@ -72,7 +72,7 @@ With hydrofracture active, permeability increases when $P_f - P_t$ exceeds the t
 The rock starts to melt above the silicate solidus (1400 K at zero pressure).
 - Below a melt fraction of 0.40, viscosity decreases exponentially with melt fraction (`melting.alpha_eta = 28` by default).
 - Above this threshold, the logarithm of viscosity varies linearly with melt fraction toward the liquid value.
-  The mechanical solver uses no viscosity below `solver.etamin`.
+  Rock never gets a viscosity below `solver.etamin`.
 
 ### 5. Multi-Species Volatile Degassing and Atmospheric Escape
 

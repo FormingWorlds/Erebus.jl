@@ -497,6 +497,12 @@ using TOML
         )
         @test isapprox(eta_07_unclamped, expected_07; rtol=1e-12)
 
+        # Off the midpoint: 1.0e19 exp(-11.2) and 10 Pa s with weights 0.75, 0.25 and 0.3, 0.7
+        for (F, expected) in ((0.55, 7.110929157526128e10), (0.82, 8.725102563826056e4))
+            eta = compute_melt_weakened_viscosity(1.0e19, F, 1; etamin=1.0)
+            @test isapprox(eta, expected; rtol=1e-12)
+        end
+
         # Pure melt limit at F_m = 1.0 reaches eta_melt
         eta_10_unclamped = compute_melt_weakened_viscosity(
             eta_s,
@@ -789,7 +795,7 @@ using TOML
     end
 
     @testset "Melt never stiffens rock and rock without melt keeps its viscosity" begin
-        # Solid rock above solver.etamax, which limits only nodes that yield
+        # Solid rock above solver.etamax, which does not limit markers
         stiff = 1.0e25
         @test isequal(compute_melt_weakened_viscosity(stiff, 0.0, 1), stiff)
         @test isequal(compute_melt_weakened_viscosity(stiff, nextfloat(0.0), 1), stiff)
@@ -853,15 +859,36 @@ using TOML
     end
 
     @testset "Hot rock starts a step with ETA equal to ETA0" begin
-        for (melting, convection) in ((false, false), (true, false), (true, true))
+        # Water stiffer than rock (above 250 K), and water stiffer than molten rock
+        stiff_water = (
+            "thermodynamics.fluid_viscosity_mode" => "constant",
+            "thermodynamics.fluid_viscosity_eta0" => 1.0e20,
+            "thermodynamics.tmfluidphase" => 250.0,
+        )
+        thick_water = (
+            "melting.active" => true,
+            "solver.etamin" => 1.0,
+            "thermodynamics.fluid_viscosity_eta0" => 1.0e6,
+            "thermodynamics.fluid_viscosity_Ea" => 2.0e4,
+            "thermodynamics.fluid_viscosity_T0" => 300.0,
+        )
+        both = ("melting.active" => true, "melting.soft_turbulence" => true)
+        # Settings, coldest rock [K], softest and stiffest rock [Pa s]; the hottest is 1800 K
+        for (settings, T_cold, softest, stiffest) in (
+            (("melting.active" => false,), 1300.0, 1.0e19, 1.0e19),
+            (("melting.active" => true,), 1300.0, 1.0e12, 1.0e19),
+            (both, 1300.0, 1.0e12, 1.0e19),
+            (stiff_water, 240.0, 1.0e19, 1.0e20),
+            (
+                thick_water,
+                1300.0,
+                1.0e6 * exp(2.0e4 / 8.314462618 * (1 / 1800 - 1 / 300)),
+                1.0e19,
+            ),
+        )
             cfg = override_config(
                 load_config(joinpath(@__DIR__, "..", "configs", "test_quick.toml")),
-                Dict{String,Any}(
-                    "grid.Nx" => 17,
-                    "grid.Ny" => 17,
-                    "melting.active" => melting,
-                    "melting.soft_turbulence" => convection,
-                ),
+                Dict{String,Any}("grid.Nx" => 17, "grid.Ny" => 17, settings...),
             )
             mktempdir() do dir
                 state, coords, ws, io, _ = init_simulation(cfg; output_path=dir)
@@ -869,7 +896,7 @@ using TOML
                 core, g = state.markers.core, state.grids
                 rock = findall(<(3), core.tm)
                 T = copy(core.tkm)
-                T[rock] .= range(1300.0, 1800.0; length=length(rock))
+                T[rock] .= range(T_cold, 1800.0; length=length(rock))
                 map_to_grid!() = interpolate_markers_to_grid!(
                     state,
                     coords,
@@ -887,10 +914,12 @@ using TOML
                 # The next step maps ETA from `etavpm` and ETA0 from `etatotalm`
                 core.tkm .= T
                 map_to_grid!()
+                @test isapprox(g.ETA, g.ETA0; rtol=1.0e-12, norm=x -> maximum(abs, x))
                 @test count(g.ETA .< g.ETA0) == 0
                 @test all(iszero, g.YNY)
-                softest = melting ? 1.0e12 : 1.0e19
-                @test isequal(extrema(eta0[rock]), (softest, 1.0e19))
+                lo, hi = extrema(eta0[rock])
+                @test isapprox(lo, softest; rtol=1.0e-6) &&
+                    isapprox(hi, stiffest; rtol=1.0e-12)
             end
         end
     end
@@ -898,29 +927,35 @@ using TOML
     @testset "Messages of a run about rock above the solidus" begin
         # A closed box with 17 nodes; `T` is the start temperature of the rock [K]
         toml = joinpath(@__DIR__, "..", "configs", "magma_ocean_cooling_turb_on_32.toml")
-        function small_box(T; steps=2, settings...)
+        function small_box(T, settings::Pair...)
             return override_config(
                 load_config(toml),
                 Dict{String,Any}(
                     "grid.Nx" => 17,
                     "grid.Ny" => 17,
-                    "time.n_steps" => steps,
+                    "time.n_steps" => 2,
                     "time.dt_initial" => 0.05,
                     "time.dt_longest" => 0.05,
                     "melting.active" => false,
                     "melting.soft_turbulence" => false,
                     "materials.tkm0" => [T, T, 300.0],
                     "output.savematstep" => 1,
-                    (replace(string(k), "__" => ".") => v for (k, v) in settings)...,
+                    settings...,
                 ),
             )
         end
         function messages(f)
             logger = Test.TestLogger(; min_level=Logging.Info)
-            redirect_stderr(() -> with_logger(f, logger), devnull)
-            text(r) =
-                [string(l.message) for l in logger.logs if occursin(r, string(l.message))]
-            return (; hot=text(r"above the solidus"), still=text(r"does not convect"))
+            value = redirect_stderr(() -> with_logger(f, logger), devnull)
+            text(r, level) = [
+                string(l.message) for
+                l in logger.logs if l.level == level && occursin(r, string(l.message))
+            ]
+            return (;
+                value,
+                hot=text(r"above the solidus", Logging.Warn),
+                still=text(r"does not convect", Logging.Info),
+            )
         end
         run_messages(cfg; kw...) = mktempdir() do dir
             return messages(() -> simulation_loop(cfg; output_path=dir, kw...))
@@ -936,16 +971,16 @@ using TOML
         end
 
         # Heated through the solidus by 26Al in step 1
-        long = (; time__dt_initial=100.0, time__dt_longest=100.0)
-        m = run_messages(small_box(1399.95; thermodynamics__hr_al=true, long...))
+        long = ("time.dt_initial" => 100.0, "time.dt_longest" => 100.0)
+        m = run_messages(small_box(1399.95, "thermodynamics.hr_al" => true, long...))
         @test length(m.hot) == 1 && occursin("step 1", only(m.hot))
 
         # Melting without convection says so once; both laws together are silent
-        m = run_messages(small_box(1500.0; melting__active=true))
+        m = run_messages(small_box(1500.0, "melting.active" => true))
         @test isempty(m.hot) && length(m.still) == 1
         @test occursin("melting.soft_turbulence", only(m.still))
         m = run_messages(
-            small_box(1500.0; melting__active=true, melting__soft_turbulence=true)
+            small_box(1500.0, "melting.active" => true, "melting.soft_turbulence" => true)
         )
         @test isempty(m.hot) && isempty(m.still)
 
@@ -953,7 +988,8 @@ using TOML
         mktempdir() do dir
             messages(() -> simulation_loop(cfg; output_path=dir))
             m = run_messages(
-                small_box(1500.0; steps=4); restart_from=joinpath(dir, "output_00002.jld2")
+                small_box(1500.0, "time.n_steps" => 4);
+                restart_from=joinpath(dir, "output_00002.jld2"),
             )
             @test length(m.hot) == 1
             @test occursin("step 2", only(m.hot))
@@ -966,12 +1002,16 @@ using TOML
             io === nothing || close(io)
             core = state.markers.core
             core.tkm[core.tm .== 3] .= 2000.0
-            warned = Ref(true)
-            m = messages(() -> warned[] = Erebus._warn_unmelted_hot_rock(state, cold))
-            @test !warned[] && isempty(m.hot)
-            core.tkm[findfirst(<(3), core.tm)] = nextfloat(1400.0)
-            m = messages(() -> warned[] = Erebus._warn_unmelted_hot_rock(state, cold))
-            @test warned[] && length(m.hot) == 1
+            m = messages(() -> Erebus._warn_unmelted_hot_rock(state, cold))
+            @test !m.value && isempty(m.hot)
+            # 1 hot marker of either rock type is enough
+            hot = findfirst(<(3), core.tm)
+            core.tkm[hot] = nextfloat(1400.0)
+            for type in 1:2
+                core.tm[hot] = type
+                m = messages(() -> Erebus._warn_unmelted_hot_rock(state, cold))
+                @test m.value && length(m.hot) == 1
+            end
         end
     end
 end

@@ -574,7 +574,7 @@ function simulation_loop(
     )
 
     try
-        hot_rock_known = _write_start_messages(state, cfg)
+        hot_check_done = _write_start_messages(state, cfg)
         for timestep in start_step_val:cfg.time.n_steps
             state.timestep = timestep
             @timeit state.timer "step" begin
@@ -718,7 +718,7 @@ function simulation_loop(
                 )
                 _replenish_and_telescope_step!(state, coords_ref, cfg, ws, random_markers)
 
-                hot_rock_known = hot_rock_known || _warn_unmelted_hot_rock(state, cfg)
+                hot_check_done = hot_check_done || _warn_unmelted_hot_rock(state, cfg)
                 # Time progression
                 t_start, state.timesum = state.timesum, state.timesum + state.dt
 

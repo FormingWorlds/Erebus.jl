@@ -52,7 +52,17 @@ function diffuse_and_update_markers!(
 
     g.DT0 .= g.DT
 
-    law = (;
+    tmfluidphase = effective_fluid_melting_temperature(cfg.thermodynamics)
+    update_viscosity!(m) = update_marker_viscosity!(
+        m,
+        core.xm,
+        core.ym,
+        core.tm,
+        core.tkm,
+        core.etatotalm,
+        core.etavpm,
+        g.YNY,
+        g.YNY_inv_ETA;
         coords,
         Fm=core.Fm,
         etamin=cfg.solver.etamin,
@@ -61,7 +71,7 @@ function diffuse_and_update_markers!(
         phi_crit_val=cfg.melting.phi_crit,
         eta_melt_val=cfg.melting.eta_melt,
         tmsolidphase=cfg.thermodynamics.tmsolidphase,
-        tmfluidphase=effective_fluid_melting_temperature(cfg.thermodynamics),
+        tmfluidphase,
         etasolidm=cfg.materials.etasolidm,
         etasolidmm=cfg.materials.etasolidmm,
         etafluidm=cfg.materials.etafluidm,
@@ -72,34 +82,10 @@ function diffuse_and_update_markers!(
     )
     if Threads.nthreads() > 1
         @threads :dynamic for m in 1:marknum
-            update_marker_viscosity!(
-                m,
-                core.xm,
-                core.ym,
-                core.tm,
-                core.tkm,
-                core.etatotalm,
-                core.etavpm,
-                g.YNY,
-                g.YNY_inv_ETA;
-                law...,
-            )
+            update_viscosity!(m)
         end
     else
-        for m in 1:marknum
-            update_marker_viscosity!(
-                m,
-                core.xm,
-                core.ym,
-                core.tm,
-                core.tkm,
-                core.etatotalm,
-                core.etavpm,
-                g.YNY,
-                g.YNY_inv_ETA;
-                law...,
-            )
-        end
+        foreach(update_viscosity!, 1:marknum)
     end
 
     interp_arrays =

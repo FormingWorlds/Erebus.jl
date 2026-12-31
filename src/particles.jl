@@ -2203,8 +2203,8 @@ $(SIGNATURES)
     - YNY_inv_ETA: inverse viscoplastic viscosity at yielding basic nodes
     - Fm: silicate melt fraction of markers from the last property pass, or `nothing`
     - fluid_viscosity_mode, _Ea, _T0, _eta0: law of the pore fluid as in
-      `compute_marker_properties!`, so that both steps give a rock marker the same viscosity
-      ([`rock_marker_viscosity`](@ref))
+      `compute_marker_properties!`, so that both steps give a rock marker of the same
+      temperature and melt fraction the same viscosity ([`rock_marker_viscosity`](@ref))
 
 # Returns
 
