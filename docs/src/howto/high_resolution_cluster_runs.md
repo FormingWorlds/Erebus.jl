@@ -15,7 +15,7 @@ Intel oneMKL PARDISO is a multi-threaded sparse direct solver.
 Erebus calls its 64-bit interface through an optional package extension, `ErebusMKLJllExt`, which activates when you load `MKL_jll`.
 `MKL_jll` is a weak dependency in `Project.toml`, so macOS Apple Silicon and other non-x86 machines do not download Intel MKL binaries during `Pkg.instantiate()`.
 
-The [Linear System Solvers](../explanations/linear_solvers.md#Monolithic-Hydro-Mechanical-System-Assembly) page explains how the solver reuses its symbolic analysis between steps and checks the backward residual of each solve.
+The [Linear System Solvers](../explanations/linear_solvers.md#Monolithic-Hydro-Mechanical-System-Assembly) page explains how PARDISO reuses its symbolic analysis between steps and checks the backward residual of each solve.
 
 ---
 
@@ -87,6 +87,25 @@ Key `[solver]` settings:
   High-contrast poroelastic and ice-hydration systems perturb pivots during static supernodal factorization and need this headroom to reach machine backward accuracy, while well-conditioned solves pay at most `2` passes.
   After refinement, a residual above $10^{-10}$ triggers a new symbolic analysis only if the solve reused the symbolic factorization.
   The solver stops with an error if the final residual exceeds $10^{-8}$.
+
+---
+
+## If the solver refuses a solution
+
+Erebus stops the run when a heat or flow solution misses the residual limit of its solver.
+Only the hydrofracture Newton iteration can try another method first.
+For PARDISO, the error message starts with `Direct MKL PARDISO solver failed (`.
+Its value `rel_res` is the row-scaled backward residual: the imbalance of an equation relative to the size of its terms, for the worst equation.
+
+If PARDISO refuses a solution:
+
+1. Set `solver.direct_solver = "umfpack"`.
+2. Run again, from the last checkpoint if the run wrote one (`output.restart_from`).
+
+UMFPACK runs on 1 thread, so steps on fine grids take longer.
+It has its own residual limit of `1.0e-8` and can also refuse a solution.
+If the run stops again, keep the configuration and the log with the failed step.
+Check the [run summary](../reference/api_simulation.md#UMFPACK-run-summary) and the [residual limit](../explanations/linear_solvers.md#How-UMFPACK-checks-a-solution).
 
 ---
 

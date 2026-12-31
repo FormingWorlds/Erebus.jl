@@ -369,6 +369,31 @@ end
 StokesSkipWorkspace(coords::GridCoordinates) = StokesSkipWorkspace(coords.Ny1, coords.Nx1)
 
 """
+Scratch vectors and residual statistics for direct heat and flow solves.
+
+# Arguments
+- `work`: residual vector in the units of each equation.
+- `scale`: row scales in equation units, then the correction in solution units.
+- `solves`, `corrected` and `refused`: counts of checked, corrected and refused solves.
+- `max_before` and `max_after`: largest dimensionless initial and final residuals.
+
+# Returns
+- A workspace for one simulation. Each solve can reuse both vectors.
+
+# Throws
+- No errors with the default arguments.
+"""
+Base.@kwdef mutable struct UmfpackWorkspace
+    work::Vector{Float64} = Float64[]
+    scale::Vector{Float64} = Float64[]
+    solves::Int = 0
+    corrected::Int = 0
+    refused::Int = 0
+    max_before::Float64 = 0.0
+    max_after::Float64 = 0.0
+end
+
+"""
 Unified container for pre-allocated simulation linear system and marker workspaces.
 
 $(FIELDS)
@@ -383,6 +408,7 @@ mutable struct SimulationWorkspaces
     interp_arrays::NTuple{34,Matrix{Float64}}
     hydromech_cache::Any
     thermal_cache::Any
+    umfpack::UmfpackWorkspace
     R::Vector{Float64}
     S::Vector{Float64}
     RT::Vector{Float64}
