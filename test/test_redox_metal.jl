@@ -908,25 +908,30 @@ end
         @test all(isapprox.(g.nFe3_m[rock] ./ oxidised, 0.08; rtol=1.0e-12))
         # Markers that are defined without a simulation start with the same iron
         foreach(n -> fill!(n, 0.0), (g.nFe0_m, g.nFe2_m, g.nFe3_m))
-        densities = [4000.0, 3500.0, 1.0]
-        Erebus.define_markers!(
-            a;
-            rhosolidm_val=densities,
-            cfg=cfg,
-            coords=co,
-            rplanet_val=cfg.geometry.rplanet,
-            rcrust_val=cfg.geometry.rcrust,
-            Xfe_bulk_val=p,
+        for options in (
+            (;), (; rhosolidm_val=[4000.0, 3500.0, 1.0]), (; rhosolidm_val=(4000, 3500, 1))
         )
-        rock = findall(<(3), a.tm)
-        silicate = (1 - p) .* densities[a.tm[rock]]
-        mass = silicate .+ metal
-        oxidised = g.nFe2_m[rock] .+ g.nFe3_m[rock]
-        iron = oxidised .* mass
-        @test all(isapprox.(mass .* g.nFe0_m[rock] .* 0.055845, metal; rtol=1.0e-12))
-        @test all(isapprox.(g.nFe3_m[rock] ./ oxidised, 0.08; rtol=1.0e-12))
-        @test all(isapprox.(a.Xfe_bulk[rock], p; atol=1.0e-15))
-        @test all(isapprox.(iron .* 0.071844, 0.15 .* silicate; rtol=1.0e-12))
+            densities = collect(get(options, :rhosolidm_val, cfg.materials.rhosolidm))
+            Erebus.define_markers!(
+                a;
+                options...,
+                cfg=cfg,
+                coords=co,
+                rplanet_val=cfg.geometry.rplanet,
+                rcrust_val=cfg.geometry.rcrust,
+                Xfe_bulk_val=p,
+            )
+            rock = findall(<(3), a.tm)
+            silicate = (1 - p) .* densities[a.tm[rock]]
+            mass = silicate .+ metal
+            oxidised = g.nFe2_m[rock] .+ g.nFe3_m[rock]
+            @test !isempty(rock)
+            iron = oxidised .* mass
+            @test all(isapprox.(mass .* g.nFe0_m[rock] .* 0.055845, metal; rtol=1.0e-12))
+            @test all(isapprox.(g.nFe3_m[rock] ./ oxidised, 0.08; rtol=1.0e-12))
+            @test all(isapprox.(a.Xfe_bulk[rock], p; atol=1.0e-15))
+            @test all(isapprox.(iron .* 0.071844, 0.15 .* silicate; rtol=1.0e-12))
+        end
     end
 end
 
@@ -934,20 +939,24 @@ end
     rm, rs = 5450.0, 3300.0
     redox = RedoxConfig(; active=true, serpentinization_redox=false)
     refractory = RefractoryConfig(; active=true, kinetics_active=true)
-    @testset "Initial metal $p at $T K, bulk array $with_bulk" for (p, T, with_bulk) in (
-        (0.20, 1000.0, true),
-        (0.64, 1000.0, true),
-        (0.65, 1000.0, true),
-        (0.64, 1800.0, true),
-        (0.64, 1800.0, false),
-        (0.65, 1800.0, true),
-        (0.65, 1800.0, false),
+    @testset "Initial metal $p at $T K, bulk array $with_bulk" for (
+        p, T, with_bulk, molten
+    ) in (
+        (0.20, 1000.0, true, 0.0),
+        (0.64, 1000.0, true, 0.0),
+        (0.65, 1000.0, true, 0.0),
+        (0.65, 1238.0, true, 0.5),
+        (0.64, 1800.0, true, 1.0),
+        (0.64, 1800.0, false, 1.0),
+        (0.65, 1800.0, true, 1.0),
+        (0.65, 1800.0, false, 1.0),
     )
         g = setup_marker_redox_properties(
             1, redox; initial_xfe_bulk=[p], rhosolid=rs, rho_metal=rm
         )
         bulk = with_bulk ? [p] : nothing
-        liquid = [T > 1500 ? p : 0.0]
+        # At 1238 K the metal is halfway through the 1213 to 1263 K melt interval.
+        liquid = [molten * p]
         carbon = [0.01]
         initial_silicate = g.nFe2_m[1] + g.nFe3_m[1]
         total = g.nFe0_m[1] + initial_silicate
@@ -974,7 +983,7 @@ end
         if p > 0.60
             @test 0.65 < q < 1.0
         end
-        @test only(liquid) ≈ (T > 1500 ? q : 0.0) atol=1.0e-14
+        @test only(liquid) ≈ molten * q atol=1.0e-14
         for pass in 1:2
             if pass == 2
                 update_marker_redox!(
@@ -1114,6 +1123,10 @@ end
     # A metal mass fraction of 1 leaves no silicate
     @test_throws DomainError after(0.0, 1 / Erebus.M_Fe)
     @test_throws DomainError after(0.20, -Inf)
+    @test_throws DomainError after(0.05, -2.0)
+    @test_throws DomainError after(0.0, -1.0)
+    @test after(prevfloat(1.0), -1.0e-18) ≈ prevfloat(1.0) atol = eps()
+    @test after(0.20, -(1090.0 / 3730.0) / Erebus.M_Fe) ≈ 0.0 atol = eps()
     @test_throws DomainError after(-0.1, 0.1)
     @test_throws DomainError after(1.1, -0.1)
 end
@@ -1215,4 +1228,21 @@ end
     @test 0 < bulk[1] < 0.20
     @test liquid[1] ≈ bulk[1] rtol = 1e-12
     @test g.nFe0_m[1] + g.nFe2_m[1] + g.nFe3_m[1] ≈ total rtol = 1e-12
+end
+
+@testset "Iron after drainage without redox coupling" begin
+    redox = RedoxConfig(;
+        active=true, segregation_redox=false, serpentinization_redox=false
+    )
+    g = setup_marker_redox_properties(1, redox; initial_xfe_bulk=[0.20])
+    g.nFe3_m[1] = 1.0
+    before = (only(g.nFe0_m), only(g.nFe2_m), only(g.nFe3_m))
+    bulk = [0.0]
+    update_marker_redox!(g, [1000.0], [1.0e7], redox; Xfe_bulk=bulk)
+    @test only(g.nFe0_m) ≈ before[1] rtol = 1.0e-12
+    @test_throws DomainError update_marker_redox!(
+        g, [1800.0], [1.0e7], redox; Xfe_bulk=bulk, Fm=[1.0]
+    )
+    @test iszero(only(bulk))
+    @test isequal((only(g.nFe0_m), only(g.nFe2_m), only(g.nFe3_m)), before)
 end
