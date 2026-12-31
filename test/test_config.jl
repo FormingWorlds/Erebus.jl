@@ -751,6 +751,8 @@ include("test_helpers.jl")
                     )
                     @test occursin("segregation_redox", err.value.msg)
                 end
+                # The step functions start from this state without the loop
+                @test_throws ArgumentError Erebus.init_simulation(cfg; output_path=out)
                 @test !ispath(out)
             end
         end

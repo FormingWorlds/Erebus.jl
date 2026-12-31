@@ -1163,6 +1163,15 @@ end
     end
 end
 
+@testset "Metal never falls when it forms and never grows when it is lost" begin
+    after(p, dn) = Erebus.metal_fraction_after_reaction(p, dn, 7000.0, 3000.0)
+    shares, amounts = range(0.001, 0.999; length=999), (1.0e-18, 1.0e-16, 1.0e-14, 1.0e-3)
+    @test count(after(p, dn) < p for p in shares, dn in amounts) == 0
+    @test count(after(p, -dn) > p for p in shares, dn in amounts) == 0
+    # A change that the fraction can resolve still counts
+    @test after(0.20, 1.0e-3) > 0.20 > after(0.20, -1.0e-3)
+end
+
 @testset "A loss too small to resolve leaves pure metal unchanged" begin
     after(p, dn) = Erebus.metal_fraction_after_reaction(p, dn, 5450.0, 3300.0)
     @test after(1.0, -1.0e-18) ≈ 1.0 atol = 0.0
@@ -1172,11 +1181,14 @@ end
     @test_throws DomainError after(1.0, 1.0e-3)
 end
 
-@testset "Melt uses up a metal fraction of $p in $k steps" for (p, x, k) in (
-    (0.002, 0.2, 10), (0.01, 0.1, 100), (0.02, 0.5, 100)
-)
+@testset "Melt uses up a metal fraction of $p within $k steps, coupling $sync" for (
+        p, x, k
+    ) in (
+        (0.002, 0.2, 10), (0.01, 0.1, 100), (0.02, 0.5, 100)
+    ),
+    sync in (true, false)
     # Without coupling the marker keeps its moles and its metal volume apart
-    redox = RedoxConfig(; active=true, segregation_redox=false)
+    redox = RedoxConfig(; active=true, segregation_redox=sync)
     metal = [p]
     g = setup_marker_redox_properties(1, redox; initial_xfe_bulk=metal)
     iron = g.nFe0_m[1] + g.nFe2_m[1] + g.nFe3_m[1]
@@ -1307,7 +1319,7 @@ end
     w = 0.20 * 7000.0 / (0.20 * 7000.0 + 0.80 * 3000.0)
     metal, oxidised = w / 0.055845, (1 - w) * 0.15 / 0.071844
     offset(sync) = begin
-        redox = RedoxConfig(; active=true, segregation_redox=sync, serpentinization_redox=false)
+        redox = RedoxConfig(; active=true, segregation_redox=sync)
         g = setup_marker_redox_properties(1, redox; initial_xfe_bulk=[0.20])
         update_marker_redox!(g, [1000.0], [1.0e7], redox; Xfe_bulk=[0.0])
         (only(g.nFe0_m), only(g.deltaIW_m))
