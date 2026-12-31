@@ -64,11 +64,16 @@ Below the threshold, Erebus uses an exponential fit with a model parameter for t
 $$\eta(F_m) = \eta_\mathrm{solid}\exp(-\alpha_\eta F_m) \quad \text{for } F_m < \phi_\mathrm{crit}$$
 
 Here $\eta_\mathrm{solid}$ is unmolten rock shear viscosity ($10^{19}\;\text{Pa}\cdot\text{s}$ reference), $\alpha_\eta = 28$ is the melt-weakening slope, and $\phi_\mathrm{crit} = 0.40$ is the crystal disaggregation threshold.
+Melt never makes rock stiffer than $\eta_\mathrm{solid}$.
+With `melting.active = false` rock does not melt, so it keeps $\eta_\mathrm{solid}$ at every temperature.
+Such a run writes one warning when rock passes the solidus, because the rock then takes up no heat of melting.
 To keep the monolithic Stokes-Darcy linear system well-conditioned against $10^{19}\;\text{Pa}\cdot\text{s}$ cold crust, the mechanical solver clamps marker viscosity at a numerical floor of $10^{12}\;\text{Pa}\cdot\text{s}$ (whereas iron droplet settling in [Iron Core Formation and Metal Segregation](core_formation.md) uses the Roscoe crystal-suspension curve with its own $0.01\;\text{Pa}\cdot\text{s}$ floor and $10^{23}\;\text{Pa}\cdot\text{s}$ ceiling, bypassing the $10^{12}\;\text{Pa}\cdot\text{s}$ mechanical floor).
 
-!!! details "Disaggregated branch equation and solver viscosity bounds"
+!!! details "Disaggregated branch equation and lowest viscosity"
     At the threshold $\phi_\mathrm{crit} = 0.40$, the fit with $\alpha_\eta = 28$ gives a factor $e^{-11.2} \approx 1.37\times 10^{-5}$ before the solver applies its bounds.
-    For $F_m \ge \phi_{\mathrm{crit}}$, $\log_{10}\eta(F_m) = \log_{10}\eta(\phi_{\mathrm{crit}}) - [(F_m - \phi_{\mathrm{crit}})/(1 - \phi_{\mathrm{crit}})][\log_{10}\eta(\phi_{\mathrm{crit}}) - \log_{10}\eta_{\mathrm{melt}}]$ (`melting.eta_melt = 10.0 Pa s`), after which mechanical viscosity clamps to $\eta_{\mathrm{num}} = \mathrm{clamp}(\eta(F_m), \eta_{\min}, \eta_{\max})$ (`solver.etamin = 1e12 Pa s`, `solver.etamax = 1e23 Pa s`).
+    For $F_m \ge \phi_{\mathrm{crit}}$, $\log_{10}\eta(F_m) = \log_{10}\eta(\phi_{\mathrm{crit}}) - [(F_m - \phi_{\mathrm{crit}})/(1 - \phi_{\mathrm{crit}})][\log_{10}\eta(\phi_{\mathrm{crit}}) - \log_{10}\eta_{\mathrm{melt}}]$ (`melting.eta_melt = 10.0 Pa s`), and the mechanical solver uses $\eta_{\mathrm{num}} = \max(\eta_{\min}, \min(\eta_\mathrm{solid}, \eta(F_m)))$ (`solver.etamin = 1e12 Pa s`).
+    A rock marker then gets the largest of $\eta_{\mathrm{num}}$ and the viscosity of its pore fluid or ice (`rock_marker_viscosity`).
+    The upper limit `solver.etamax = 1e23 Pa s` applies only to grid nodes that yield, not to markers.
 
 **Where this is checked.** `test/test_melting.jl` and [Cross-Code Verification (i2elvis_planet)](../validation/i2elvis_crosscode.md).
 
