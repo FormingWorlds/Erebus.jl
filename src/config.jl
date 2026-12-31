@@ -2068,7 +2068,8 @@ $(SIGNATURES)
 
 Without the coupling a marker keeps the iron of metal that has drained away, and its oxygen
 fugacity stays at the buffer of that metal. `validate_config` calls this check for a file,
-and `run_simulation` and `simulation_loop` call it before a new run and before a restart.
+and `run_simulation`, `simulation_loop` and `init_simulation` call it before a new run and
+before a restart.
 
 # Arguments
 - `cfg`: simulation configuration

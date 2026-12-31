@@ -643,6 +643,7 @@ function init_simulation(
     _validate_spherical_flow(cfg)
     _validate_porosity_config(cfg)
     _validate_surface_temperature(cfg)
+    check_metal_redox_coupling(cfg)
     _check_init_direct_solver(cfg)
     coords, formatted_output_path = setup_simulation_grid_and_coords(
         cfg; output_path=output_path
