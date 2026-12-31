@@ -1105,6 +1105,31 @@ end
         @test maximum(abs, a33[2, 2:(n33 - 1)]) > 1.0e-3 * e33.near
     end
 
+    @testset "One UMFPACK correction for weak Darcy flux in case $case" for case in (:A, :B)
+        cfg = SMV.make_config(33; spherical_flow=true, darcy_elimination=false, case)
+        mktempdir() do out
+            state, coords, ws, io, _ = SMV._init_case(cfg, out, case)
+            isnothing(io) || close(io)
+            Erebus.solve_stokes_darcy!(
+                state, coords, cfg, ws; titer=1, dt_step_initial=state.dt
+            )
+            stats = ws.umfpack
+            @test stats.solves == stats.corrected == 1
+            @test iszero(stats.refused)
+            @test stats.max_after <= 1.0e-8 < stats.max_before
+
+            # The counter counts corrected solves. Replay one correction to check its depth.
+            raw = ws.hydromech_cache \ ws.R
+            work = similar(raw)
+            L = ws.hydromech.L.cscmatrix
+            before = Erebus._relative_lse_residual(L, raw, ws.R; work, dof_stride=6)
+            @test isequal(before, stats.max_before)
+            @test isequal(raw + (ws.hydromech_cache \ work), ws.S)
+            final = Erebus._relative_lse_residual(L, ws.S, ws.R; dof_stride=6)
+            @test isequal(final, stats.max_after)
+        end
+    end
+
     # Runs at Nx = 33 and 65 only. The Nx = 129 and order metrics take their recorded
     # values, which `validate_record_dict` checks against their reference and tolerance.
     bench_runs = SMV.evaluate_spherical_momentum_benchmark(; nx_list=(33, 65))

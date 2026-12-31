@@ -424,10 +424,13 @@ It tests only $\eta / \zeta = 1$.
 ## Weak Darcy flux in cases A and B
 
 **Why this check exists.**
-The solid velocity can pass its test even if the error in the water flux exceeds the flux itself.
+The test detects a missed correction or a refusal of either solution.
+It also detects a final residual above the limit.
 
 **What it tests.**
 Use the 6-field system with spherical flow and 33 nodes per side.
+Check that one correction brings the scaled residual down to `1.0e-8` or less in each case.
+The figure illustrates how this correction affects a weak flux.
 Measure the largest absolute error in each Darcy flux component before and after the UMFPACK correction.
 Divide each error by the peak absolute reference flux of that component.
 
@@ -494,10 +497,13 @@ They illustrate the [residual check](../explanations/linear_solvers.md#How-UMFPA
     The tests impose no limit on these error ratios.
 
     The test set `Residual limit of the direct solvers` checks the correction rule against known solutions.
-    The cases here measure the flux error separately.
+    The tests `One UMFPACK correction for weak Darcy flux in case A` and `One UMFPACK correction for weak Darcy flux in case B` check the 33-node solutions.
+    Each case must have 1 corrected solve, no refusal and a final scaled residual at or below `1.0e-8`.
+    The test repeats the first correction with the same factors and compares every solution entry bit for bit.
 
     ```bash
     julia --project=. test/test_direct_solver_residual.jl
+    julia --project=. test/test_validation_spherical_momentum.jl
     ```
 
 ## Conditions of the cases

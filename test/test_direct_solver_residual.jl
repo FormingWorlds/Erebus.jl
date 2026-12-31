@@ -75,6 +75,21 @@ end
         @test isapprox(S, [2.0, 3.0]; rtol=1.0e-14)
     end
 
+    @testset "UMFPACK scratch vectors must leave the solution and right side intact" begin
+        L = spdiagm(0 => [2.0, 3.0])
+        for buffer in (:work, :scale), target in (:solution, :rhs)
+            S = fill(-1.0, 2)
+            R = [4.0, 9.0]
+            stats = Erebus.UmfpackWorkspace()
+            setfield!(stats, buffer, target === :solution ? S : R)
+            factor = lu(spdiagm(0 => copy(R)))
+            @test_throws ArgumentError Erebus._solve_direct_umfpack!(S, L, R, factor; stats)
+            @test isequal(S, fill(-1.0, 2)) && isequal(R, [4.0, 9.0])
+            @test iszero(stats.solves)
+            @test isapprox(factor \ [4.0, 9.0], ones(2); rtol=1.0e-14)
+        end
+    end
+
     @testset "The run retains both residual maxima across solves" begin
         stats = Erebus.UmfpackWorkspace()
         R = ones(24)
@@ -145,12 +160,11 @@ end
         end
     end
 
-    @testset "A chain of $edges weak links in $stride fields" for (tag, elim, stride) in
-                                                                  systems,
-        edges in 1:3
+    @testset "$edges weak links of strength $c in $stride fields" for (tag, elim, stride) in
+                                                                      systems,
+        (edges, c) in ((1, 2.0e-4), (2, 2.0e-4), (3, 0.02), (3, 3.2e-3))
         # The factor drops all links. Each correction transmits the missing
         # contribution through one more link of the triangular system.
-        c = edges == 3 ? 0.02 : 2.0e-4
         L = spdiagm(0 => ones(24))
         for k in 1:edges
             L[1 + stride * (k - 1), 1 + stride * k] = c
@@ -184,7 +198,8 @@ end
             @test startswith(msg, "Direct UMFPACK solver failed (")
             @test occursin("rel_res=", msg)
             @test Erebus._is_recoverable_hf_newton_error(ErrorException(msg))
-            @test 1.0e-8 < Erebus._relative_lse_residual(L, S, R; dof_stride=stride) < c
+            final = Erebus._relative_lse_residual(L, S, R; dof_stride=stride)
+            @test 1.0e-8 < final < (c < 0.01 ? 1.0e-6 : c)
             @test isapprox(S[1], 1.0 - c + c^2; atol=1.0e-14)
         end
         @test issuccess(factor)

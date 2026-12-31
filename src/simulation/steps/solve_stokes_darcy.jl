@@ -347,7 +347,7 @@ $(SIGNATURES)
 
 # Throws
 - `ArgumentError` for a nonpositive field count, an incomplete group of fields
-  or a single buffer for both residuals and row scales.
+  or a scratch vector shared with the other scratch vector, `S` or `R`.
 - `SingularException` if factorization fails on a singular system.
 - `ErrorException` for a nonfinite solution or residual, or a residual above
   `1e-8` after two corrections with the same factors.
@@ -365,6 +365,11 @@ function _solve_direct_umfpack!(
         throw(ArgumentError("Each node must have $dof_stride fields"))
     stats.work !== stats.scale ||
         throw(ArgumentError("The residual and row scales need separate buffers"))
+    for buffer in (stats.work, stats.scale)
+        if buffer === S || buffer === R
+            throw(ArgumentError("UMFPACK scratch vectors must differ from S and R"))
+        end
+    end
     L_umf = if any(iszero, L.nzval)
         dropzeros!(SparseMatrixCSC(L.m, L.n, copy(L.colptr), copy(L.rowval), copy(L.nzval)))
     else
