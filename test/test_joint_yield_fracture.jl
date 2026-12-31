@@ -591,6 +591,57 @@ using .YieldFractureSolveValidation:
         @test n_open == 2 && n_faces == 112
     end
 
+    @testset "Rock and water volumes in the joint solve with steam loss" begin
+        for darcy_elim in (true, false)
+            state, coords, cfg, ws = threshold_column(; darcy_elim)
+            g, hm, po = state.grids, ws.hydromech, cfg.poroelasticity
+            k = CartesianIndex(5, 5)
+            dof = hm.dof_per_node
+            rock = dof * (LinearIndices(g.DMP)[k] - 1) + 3
+            water = rock + dof - 3
+            fill!(g.gx, 0.0)
+            fill!(g.gy, 0.0)
+            g.pr0[k] = g.pf0[k] = 0.0
+            s = zeros(length(g.ETA))
+            r = similar(ws.R)
+            for mode in (:constant, :temperature)
+                thermal = override_config(
+                    cfg, Dict("thermodynamics.pore_properties" => mode)
+                )
+                ctx = Erebus._joint_context(
+                    state,
+                    coords,
+                    thermal,
+                    ws,
+                    po.rx_floor_prefactor / po.k_frac_max,
+                    0.05,
+                    po.betasolid,
+                    po.betafluid,
+                )
+                problem = Erebus._joint_grid_problem(ctx)
+                # Volumes per million units of rock over one step. The two sources
+                # can cancel in the rock row. Only the reaction supplies liquid.
+                hm.steam_loss = zeros(size(g.DMP))
+                for (solid, liquid, loss, net) in (
+                    (0, 0, 0, 0),
+                    (0, 0, 3, -3),
+                    (2, -1, 0, 2),
+                    (2, -1, 3, -1),
+                    (2, -1, 2, 0),
+                )
+                    g.DMP[k] = solid * 1.0e-6 / state.dt
+                    g.DQPF[k] = liquid * 1.0e-6 / state.dt
+                    hm.steam_loss[k] = loss * 1.0e-6 / state.dt
+                    @test problem.residual(r, copy(ws.S), s)
+                    @test isapprox(ws.R[rock] * state.dt, net * 1.0e-6; atol=1.0e-18)
+                    @test isapprox(ws.R[water] * state.dt, liquid * 1.0e-6; atol=1.0e-18)
+                end
+                hm.steam_loss[k] = -1.0e-6 / state.dt
+                @test_throws DomainError problem.residual(r, copy(ws.S), s)
+            end
+        end
+    end
+
     @testset "Both forms of the flow equations reach the same solution" begin
         solutions = map((true, false)) do darcy_elim
             state, coords, cfg, ws = threshold_column(; darcy_elim=darcy_elim)
