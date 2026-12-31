@@ -44,15 +44,29 @@ function error_message(f)
     return ""
 end
 
+"""
+Solve `L * S = R` with UMFPACK through the direct solver of the time step.
+
+# Arguments
+- `S`: solution vector, overwritten.
+- `L`: sparse matrix.
+- `R`: right side.
+- `cache`: UMFPACK factor to reuse, or `nothing`.
+- `tag`: `:thermal` for heat or `:hydromech` for flow.
+- `elim`: `true` for flow with 4 fields per node, `false` for 6.
+
+# Returns
+- The UMFPACK factor of `L`.
+
+# Throws
+- `ErrorException` if the solution or its residual fails the check of the solver.
+"""
+function solve_with!(S, L, R, cache, tag; elim=false)
+    solver = SolverConfig(; direct_solver=:umfpack, darcy_elimination=elim)
+    return Erebus._solve_direct_lse!(S, L, R, cache, solver, tag)
+end
+
 @testset "Residual limit of the direct solvers" begin
-    solve_with(S, L, R, cache, tag; elim=false) = Erebus._solve_direct_lse!(
-        S,
-        L,
-        R,
-        cache,
-        SolverConfig(; direct_solver=:umfpack, darcy_elimination=elim),
-        tag,
-    )
     systems = ((:thermal, false, 1), (:hydromech, true, 4), (:hydromech, false, 6))
 
     @testset "Invalid UMFPACK inputs leave the factors intact" for (stride, shared) in (
@@ -125,7 +139,7 @@ end
         R[2] = 1.0e6
         S = zeros(24)
         factor = lossy_umfpack_factor(L, 1.0e-3)
-        @test solve_with(S, L, R, factor, :thermal) === factor
+        @test solve_with!(S, L, R, factor, :thermal) === factor
         @test isapprox(S[1], 1.0; atol=1.0e-14)
         @test isapprox(Erebus._relative_lse_residual(L, S, R), 2.0e-10; rtol=3.0e-4)
     end
@@ -150,7 +164,7 @@ end
             e = Erebus._relative_lse_residual(L, raw, R; dof_stride=stride)
             @test reinterpret(UInt64, e) == reinterpret(UInt64, c)
             S = zeros(24)
-            @test solve_with(S, L, R, factor, tag; elim=elim) === factor
+            @test solve_with!(S, L, R, factor, tag; elim=elim) === factor
             if c <= limit
                 @test reinterpret(UInt64, S) == reinterpret(UInt64, raw)
             else
@@ -179,7 +193,7 @@ end
         rhs = copy(R)
         S = zeros(24)
         reference = Matrix(L) \ R
-        direct = solve_with(S, L, R, nothing, tag; elim=elim)
+        direct = solve_with!(S, L, R, nothing, tag; elim=elim)
         @test issuccess(direct)
         @test all(isapprox.(S, reference; rtol=1.0e-14))
         factor = lossy_umfpack_factor(L, 0.1)
@@ -188,12 +202,12 @@ end
         @test 1.0e-8 < Erebus._relative_lse_residual(L, raw, R; dof_stride=stride) < c
         fill!(S, 0.0)
         if edges < 3
-            @test solve_with(S, L, R, factor, tag; elim=elim) === factor
+            @test solve_with!(S, L, R, factor, tag; elim=elim) === factor
             @test all(isapprox.(S, reference; rtol=1.0e-14))
             @test Erebus._relative_lse_residual(L, S, R; dof_stride=stride) <= 1.0e-8
         else
             msg = error_message() do
-                solve_with(S, L, R, factor, tag; elim=elim)
+                solve_with!(S, L, R, factor, tag; elim=elim)
             end
             @test startswith(msg, "Direct UMFPACK solver failed (")
             @test occursin("rel_res=", msg)
@@ -221,17 +235,17 @@ end
         R[7] = 1.0e8
         factor = lossy_umfpack_factor(L, 0.1)
         raw = factor \ R
-        first = raw + factor \ (R - L * raw)
-        second = first + factor \ (R - L * first)
+        once = raw + factor \ (R - L * raw)
+        twice = once + factor \ (R - L * once)
         residual(x) = Erebus._relative_lse_residual(L, x, R; dof_stride=4)
         @test 1.0e-8 < residual(raw) < 0.02
-        @test residual(first) <= 1.0e-8
-        @test 1.0e-8 < residual(second) < residual(raw)
-        @test isapprox(second[2] - first[2], 0.0004; atol=1.0e-15)
+        @test residual(once) <= 1.0e-8
+        @test 1.0e-8 < residual(twice) < residual(raw)
+        @test isapprox(twice[2] - once[2], 0.0004; atol=1.0e-15)
         S = zeros(24)
-        @test solve_with(S, L, R, factor, :hydromech; elim=true) === factor
-        @test all(isapprox.(S, first; rtol=1.0e-14, atol=1.0e-15))
-        @test !isapprox(S[2], second[2]; rtol=1.0e-7)
+        @test solve_with!(S, L, R, factor, :hydromech; elim=true) === factor
+        @test all(isapprox.(S, once; rtol=1.0e-14, atol=1.0e-15))
+        @test !isapprox(S[2], twice[2]; rtol=1.0e-7)
     end
 
     @testset "A finite heat solution can overflow the residual scale" begin
@@ -241,7 +255,7 @@ end
         raw = L \ R
         @test all(isfinite, raw)
         @test isinf(Erebus._relative_lse_residual(L, raw, R))
-        msg = error_message(() -> solve_with(S, L, R, nothing, :thermal))
+        msg = error_message(() -> solve_with!(S, L, R, nothing, :thermal))
         @test startswith(msg, "Direct UMFPACK solver failed (")
         @test !Erebus._is_recoverable_hf_newton_error(ErrorException("other error"))
     end
