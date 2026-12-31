@@ -52,6 +52,24 @@ function diffuse_and_update_markers!(
 
     g.DT0 .= g.DT
 
+    law = (;
+        coords,
+        Fm=core.Fm,
+        etamin=cfg.solver.etamin,
+        melting_active=cfg.melting.active,
+        alpha_eta_val=cfg.melting.alpha_eta,
+        phi_crit_val=cfg.melting.phi_crit,
+        eta_melt_val=cfg.melting.eta_melt,
+        tmsolidphase=cfg.thermodynamics.tmsolidphase,
+        tmfluidphase=effective_fluid_melting_temperature(cfg.thermodynamics),
+        etasolidm=cfg.materials.etasolidm,
+        etasolidmm=cfg.materials.etasolidmm,
+        etafluidm=cfg.materials.etafluidm,
+        fluid_viscosity_mode=cfg.thermodynamics.fluid_viscosity_mode,
+        fluid_viscosity_Ea=cfg.thermodynamics.fluid_viscosity_Ea,
+        fluid_viscosity_T0=cfg.thermodynamics.fluid_viscosity_T0,
+        fluid_viscosity_eta0=cfg.thermodynamics.fluid_viscosity_eta0,
+    )
     if Threads.nthreads() > 1
         @threads :dynamic for m in 1:marknum
             update_marker_viscosity!(
@@ -64,20 +82,7 @@ function diffuse_and_update_markers!(
                 core.etavpm,
                 g.YNY,
                 g.YNY_inv_ETA;
-                coords=coords,
-                Fm=core.Fm,
-                etamin=cfg.solver.etamin,
-                etamax=cfg.solver.etamax,
-                melting_active=cfg.melting.active,
-                alpha_eta_val=cfg.melting.alpha_eta,
-                phi_crit_val=cfg.melting.phi_crit,
-                eta_melt_val=cfg.melting.eta_melt,
-                tmsolidphase=cfg.thermodynamics.tmsolidphase,
-                tmfluidphase=effective_fluid_melting_temperature(cfg.thermodynamics),
-                etasolidm=cfg.materials.etasolidm,
-                etasolidmm=cfg.materials.etasolidmm,
-                etafluidm=cfg.materials.etafluidm,
-                etafluidmm=cfg.materials.etafluidmm,
+                law...,
             )
         end
     else
@@ -92,20 +97,7 @@ function diffuse_and_update_markers!(
                 core.etavpm,
                 g.YNY,
                 g.YNY_inv_ETA;
-                coords=coords,
-                Fm=core.Fm,
-                etamin=cfg.solver.etamin,
-                etamax=cfg.solver.etamax,
-                melting_active=cfg.melting.active,
-                alpha_eta_val=cfg.melting.alpha_eta,
-                phi_crit_val=cfg.melting.phi_crit,
-                eta_melt_val=cfg.melting.eta_melt,
-                tmsolidphase=cfg.thermodynamics.tmsolidphase,
-                tmfluidphase=effective_fluid_melting_temperature(cfg.thermodynamics),
-                etasolidm=cfg.materials.etasolidm,
-                etasolidmm=cfg.materials.etasolidmm,
-                etafluidm=cfg.materials.etafluidm,
-                etafluidmm=cfg.materials.etafluidmm,
+                law...,
             )
         end
     end

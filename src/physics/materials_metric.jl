@@ -135,59 +135,65 @@ function ηᶠcur_inv_kᵠ(kϕᵣ, ϕ, ηᶠcur; phim0::Real=phim0)
 end
 
 """
-Compute total rocky marker viscosity based on temperature and material type.
+Compute the viscosity of a rock marker from its temperature, its melt and its pore fluid.
 
 $(SIGNATURES)
 
-# Details
+Rock has the viscosity `etasolidm` up to `tmsolidphase` and `etasolidmm` above it. With melting
+on, the local melt weakens this value ([`compute_melt_weakened_viscosity`](@ref)). With melting
+off, hot rock does not melt and keeps `etasolidmm`.
 
-    - tkmm: marker temperature [K]
-    - tmm: marker type [1, 2]
-    - etamin: viscosity floor [Pa s]
-    - tmsolidphase: solid phase transition temperature [K]
-    - tmfluidphase: fluid phase transition temperature [K]
-    - etasolidm: subsolidus solid rock viscosities [Pa s]
-    - etasolidmm: supersolidus solid rock viscosities [Pa s]
-    - etafluidm: subsolidus fluid viscosities [Pa s]
-    - etafluidmm: supersolidus fluid viscosities [Pa s]
+# Arguments
+- `T`: Temperature [K]
+- `tm`: Rock type (1: core and mantle, 2: crust)
+- `F_m`: Local silicate melt fraction [-]; it counts only with `melting_active`
+- `eta_fluid`: Viscosity of the pore fluid or ice [Pa s]
+
+# Keyword Arguments
+- `melting_active`: Whether rock melts
+- `tmsolidphase`: Temperature above which `etasolidmm` holds [K]
+- `etasolidm`, `etasolidmm`: Viscosities of cold and of hot solid rock per type [Pa s]
+- `alpha_eta`, `phi_crit`, `eta_melt`: Weakening exponent [-], critical melt fraction [-] and
+  viscosity of pure melt [Pa s]
+- `etamin`: Lowest viscosity [Pa s]
 
 # Returns
-    
-    - etatotal: rocky marker temperature-dependent total viscosity 
+- `(; solid, total)`: Viscosity of the rock with its melt, and the largest of `etamin`, this value
+  and `eta_fluid` [Pa s]
+
+# Throws
+- `DomainError`: If `T`, `eta_fluid` or the viscosity of solid rock is not positive and finite, if
+  `F_m` is not finite, or if `tm` is not 1 or 2
 """
-function etatotal_rocks(
-    tkmm,
-    tmm;
-    etamin::Real=1.0e12,
+function rock_marker_viscosity(
+    T::Real,
+    tm::Integer,
+    F_m::Real,
+    eta_fluid::Real;
+    melting_active::Bool=false,
     tmsolidphase::Real=1400.0,
-    tmfluidphase::Real=273.0,
     etasolidm=etasolidm,
     etasolidmm=etasolidmm,
-    etafluidm=etafluidm,
-    etafluidmm=etafluidmm,
     alpha_eta::Real=28.0,
-    T_liquidus::Real=1800.0,
-    melting_active::Bool=false,
+    phi_crit::Real=0.4,
+    eta_melt::Real=10.0,
+    etamin::Real=1.0e12,
 )
-    if tkmm <= 0.0
-        throw(DomainError(tkmm, "Absolute temperature must be positive"))
+    1 <= tm <= 2 || throw(DomainError(tm, "Rock type must be 1 or 2"))
+    isfinite(T) && T > 0.0 ||
+        throw(DomainError(T, "Absolute temperature must be positive and finite"))
+    isfinite(F_m) || throw(DomainError(F_m, "Melt fraction must be finite"))
+    isfinite(eta_fluid) && eta_fluid > 0.0 ||
+        throw(DomainError(eta_fluid, "Fluid viscosity must be positive and finite"))
+    solid = Float64(T > tmsolidphase ? etasolidmm[tm] : etasolidm[tm])
+    isfinite(solid) && solid > 0.0 ||
+        throw(DomainError(solid, "Solid viscosity must be positive and finite"))
+    if melting_active
+        solid = compute_melt_weakened_viscosity(
+            solid, F_m, tm; alpha_eta, phi_crit, eta_melt, etamin
+        )
     end
-    @inbounds etasolidcur = if tkmm > tmsolidphase
-        if etasolidmm[tmm] < etasolidm[tmm]
-            etasolidmm[tmm]
-        elseif melting_active
-            etasolidm[tmm]
-        else
-            Fm_approx = clamp(
-                (tkmm - tmsolidphase) / max(1.0, T_liquidus - tmsolidphase), 0.0, 1.0
-            )
-            max(Float64(etamin), etasolidm[tmm] * exp(-alpha_eta * Fm_approx))
-        end
-    else
-        etasolidm[tmm]
-    end
-    @inbounds etafluidcur = ifelse(tkmm > tmfluidphase, etafluidmm[tmm], etafluidm[tmm])
-    return max(etamin, etasolidcur, etafluidcur)
+    return (; solid, total=max(Float64(etamin), solid, Float64(eta_fluid)))
 end
 
 """

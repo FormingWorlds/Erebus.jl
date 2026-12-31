@@ -409,7 +409,6 @@ using TOML
         phi_crit = 0.4
         eta_melt = 10.0
         etamin = 1.0e12
-        etamax = 1.0e23
 
         # Zero melt: returns unweakened solid viscosity
         @test isapprox(
@@ -421,7 +420,6 @@ using TOML
                 phi_crit=phi_crit,
                 eta_melt=eta_melt,
                 etamin=etamin,
-                etamax=etamax,
             ),
             eta_s;
             rtol=1e-12,
@@ -436,7 +434,6 @@ using TOML
             phi_crit=phi_crit,
             eta_melt=eta_melt,
             etamin=etamin,
-            etamax=etamax,
         )
         expected_02 = eta_s * exp(-alpha_eta * 0.2)
         @test isapprox(eta_02, expected_02; rtol=1e-12)
@@ -451,7 +448,6 @@ using TOML
             phi_crit=phi_crit,
             eta_melt=eta_melt,
             etamin=etamin,
-            etamax=etamax,
         )
         eta_03 = compute_melt_weakened_viscosity(
             eta_s,
@@ -461,7 +457,6 @@ using TOML
             phi_crit=phi_crit,
             eta_melt=eta_melt,
             etamin=etamin,
-            etamax=etamax,
         )
         @test eta_s > eta_01 > eta_02 > eta_03
 
@@ -474,7 +469,6 @@ using TOML
             phi_crit=phi_crit,
             eta_melt=eta_melt,
             etamin=etamin,
-            etamax=etamax,
         )
         eta_ocean = compute_melt_weakened_viscosity(
             eta_s,
@@ -484,7 +478,6 @@ using TOML
             phi_crit=phi_crit,
             eta_melt=eta_melt,
             etamin=etamin,
-            etamax=etamax,
         )
         @test eta_ocean <= eta_crit
         @test eta_ocean >= etamin # Clamped at etamin
@@ -501,7 +494,6 @@ using TOML
             phi_crit=phi_crit,
             eta_melt=eta_melt,
             etamin=1.0,
-            etamax=etamax,
         )
         @test isapprox(eta_07_unclamped, expected_07; rtol=1e-12)
 
@@ -514,11 +506,10 @@ using TOML
             phi_crit=phi_crit,
             eta_melt=eta_melt,
             etamin=1.0,
-            etamax=etamax,
         )
         @test isapprox(eta_10_unclamped, eta_melt; rtol=1e-12)
 
-        # Sticky air (tm == 3): unaffected, returns clamped eta_solid
+        # Sticky air (tm == 3): unaffected by melt
         @test isapprox(
             compute_melt_weakened_viscosity(
                 1.0e16,
@@ -528,7 +519,6 @@ using TOML
                 phi_crit=phi_crit,
                 eta_melt=eta_melt,
                 etamin=etamin,
-                etamax=etamax,
             ),
             1.0e16;
             rtol=1e-12,
@@ -537,7 +527,7 @@ using TOML
         # 3-class discrimination guards
         @test abs(eta_02 - eta_s * exp(+alpha_eta * 0.2)) > 1e18 # Exponent sign guard
         @test eta_02 > 0.0                                       # Positivity
-        @test etamin <= eta_02 <= etamax                         # Clamping bounds
+        @test etamin <= eta_02 <= eta_s                          # Clamping bounds
 
         # Domain error contract: non-finite and non-positive inputs
         @test_throws DomainError compute_melt_weakened_viscosity(eta_s, NaN, 1)
@@ -686,12 +676,7 @@ using TOML
         # Partially molten marker 1 viscosity is weakened relative to sub-solidus marker 2
         @test etatotalm[1] < etatotalm[2]
         expected_eta1 = compute_melt_weakened_viscosity(
-            Erebus.etatotal_rocks(tkm[1], tm[1]; melting_active=true),
-            Fm[1],
-            tm[1];
-            alpha_eta=28.0,
-            phi_crit=0.4,
-            eta_melt=10.0,
+            Erebus.etasolidmm[1], Fm[1], tm[1]; alpha_eta=28.0, phi_crit=0.4, eta_melt=10.0
         )
         @test isapprox(etatotalm[1], expected_eta1; rtol=1e-12)
     end
@@ -811,8 +796,6 @@ using TOML
         # exp(-28 * 0.1) = 0.06081006262521797
         weakened = compute_melt_weakened_viscosity(stiff, 0.1, 1)
         @test isapprox(weakened, 6.081006262521797e23; rtol=1.0e-12)
-        @test abs(weakened - stiff * exp(2.8)) > 1.0e24
-        @test abs(weakened - stiff * exp(-0.28)) > 1.0e24
         shares = compute_melt_weakened_viscosity.(stiff, 0.0:0.01:1.0, 1)
         @test issorted(shares; rev=true)
         @test all(1.0e12 .<= shares .<= stiff)

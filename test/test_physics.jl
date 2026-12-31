@@ -288,38 +288,26 @@ include("test_helpers.jl")
         @test_throws DomainError Erebus.ηᶠcur_inv_kᵠ(k0, 0.2, -eta)
     end # testset "ηᶠcur_inv_kᵠ()"
 
-    @testset "etatotal_rocks(): phase transition and viscosity bounds" begin
-        # Sub-solidus temperatures: rock and ice are solid
-        t_cold = 200.0  # Below water melting point (273 K) and rock solidus (1416 K)
+    @testset "rock_marker_viscosity(): stiffest of rock, pore fluid and floor" begin
         for type in 1:2
-            eta_cold = Erebus.etatotal_rocks(t_cold, type)
-            @test eta_cold >= etamin
-            @test eta_cold >= etasolidm[type]
-            @test eta_cold >= etafluidm[type]
-        end
-
-        # Hydrothermal liquid regime: rock solid, pore water liquid
-        t_hydro = 350.0  # Above water melting, below rock solidus
-        for type in 1:2
-            eta_hydro = Erebus.etatotal_rocks(t_hydro, type)
-            @test eta_hydro >= etamin
-            @test eta_hydro >= etasolidm[type]
-            @test eta_hydro >= etafluidmm[type]
-        end
-
-        # Magma regime: above rock solidus
-        t_magma = 1600.0
-        for type in 1:2
-            eta_magma = Erebus.etatotal_rocks(t_magma, type)
-            @test eta_magma >= etamin
-            @test eta_magma < etasolidm[type]
-            @test eta_magma >= etafluidmm[type]
+            # Cold rock with ice, warm rock with liquid water, hot rock without melting
+            for (T, fluid) in
+                ((200.0, etafluidm), (350.0, etafluidmm), (1600.0, etafluidmm))
+                eta = Erebus.rock_marker_viscosity(T, type, 0.0, fluid[type]).total
+                @test isapprox(eta, etasolidm[type]; rtol=1e-12)
+                @test eta >= max(etamin, fluid[type])
+            end
+            # Magma regime: half molten rock at 1600 K, softer than solid rock
+            magma = Erebus.rock_marker_viscosity(
+                1600.0, type, 0.5, etafluidmm[type]; melting_active=true
+            )
+            @test etafluidmm[type] < etamin <= magma.total < etasolidm[type]
         end
 
         # Error contract: absolute temperature must be positive
-        @test_throws DomainError Erebus.etatotal_rocks(-10.0, 1)
-        @test_throws DomainError Erebus.etatotal_rocks(0.0, 1)
-    end # testset "etatotal_rocks()"
+        @test_throws DomainError Erebus.rock_marker_viscosity(-10.0, 1, 0.0, 1.0e-3)
+        @test_throws DomainError Erebus.rock_marker_viscosity(0.0, 1, 0.0, 1.0e-3)
+    end # testset "rock_marker_viscosity()"
 
     @testset "Q_radiogenic(): half-life and conservation closure" begin
         f = f_al

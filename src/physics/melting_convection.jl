@@ -125,6 +125,9 @@ Compute melt-weakened matrix viscosity and suspension transition.
 
 $(SIGNATURES)
 
+Melt never stiffens rock: the result does not exceed `eta_solid`, and rock without melt keeps
+`eta_solid`. `solver.etamax` has no part here, because it limits only nodes that yield.
+
 # Details
 - `eta_solid`: solid rock matrix viscosity [Pa s]
 - `F_m`: silicate melt fraction in [0, 1]
@@ -133,7 +136,6 @@ $(SIGNATURES)
 - `phi_crit`: rheologically critical melt fraction for disaggregation
 - `eta_melt`: pure liquid melt viscosity limit [Pa s]
 - `etamin`: lower viscosity clamp [Pa s]
-- `etamax`: upper viscosity clamp [Pa s]
 
 # Returns
 - `eta_eff`: effective shear viscosity [Pa s]
@@ -146,7 +148,6 @@ function compute_melt_weakened_viscosity(
     phi_crit::Real=0.4,
     eta_melt::Real=10.0,
     etamin::Real=1.0e12,
-    etamax::Real=1.0e23,
 )
     if !isfinite(F_m)
         throw(DomainError(F_m, "Melt fraction must be finite"))
@@ -154,23 +155,18 @@ function compute_melt_weakened_viscosity(
     if !isfinite(eta_solid) || eta_solid <= 0.0
         throw(DomainError(eta_solid, "Solid viscosity must be positive and finite"))
     end
-    if tm >= 3
-        return clamp(eta_solid, etamin, etamax)
-    end
     F_clamped = clamp(F_m, 0.0, 1.0)
-    if iszero(F_clamped)
-        return clamp(eta_solid, etamin, etamax)
+    if tm >= 3 || iszero(F_clamped)
+        return max(etamin, eta_solid)
     elseif F_clamped < phi_crit
         eta_weak = eta_solid * exp(-alpha_eta * F_clamped)
-        return clamp(eta_weak, etamin, etamax)
     else
         # Critical disaggregation into magma ocean suspension
         eta_at_crit = eta_solid * exp(-alpha_eta * phi_crit)
         frac = (F_clamped - phi_crit) / (1.0 - phi_crit)
-        log_eta = (1.0 - frac) * log(eta_at_crit) + frac * log(eta_melt)
-        eta_susp = exp(log_eta)
-        return clamp(eta_susp, etamin, etamax)
+        eta_weak = exp((1.0 - frac) * log(eta_at_crit) + frac * log(eta_melt))
     end
+    return max(etamin, min(eta_solid, eta_weak))
 end
 
 """

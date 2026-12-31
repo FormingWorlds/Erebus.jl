@@ -1808,7 +1808,6 @@ function compute_marker_properties!(
     phi_crit_val::Real=0.4,
     eta_melt_val::Real=10.0,
     etamin::Real=1.0e12,
-    etamax::Real=1.0e23,
     dpdt_clapeyron_val::Real=0.0,
     soft_turbulence::Bool=false,
     turb_exponent_val::Real=1.0 / 3.0,
@@ -1913,10 +1912,6 @@ function compute_marker_properties!(
 
         rhosolid_eff = rhosolidm0
         rhocpsolid_eff = rhocpsolidm_val[tm[m]]
-        etasolidcur_raw = ifelse(
-            tkm[m] > tmsolidphase_val, etasolidmm_val[tm[m]], etasolidm_val[tm[m]]
-        )
-        etasolidcur = etasolidcur_raw
         F_melt = 0.0
 
         if melting_active
@@ -1944,16 +1939,6 @@ function compute_marker_properties!(
                 L_melt=L_melt_val,
                 active=true,
                 dpdt=dpdt_clapeyron_val,
-            )
-            etasolidcur = compute_melt_weakened_viscosity(
-                etasolidcur,
-                F_melt,
-                tm[m];
-                alpha_eta=alpha_eta_val,
-                phi_crit=phi_crit_val,
-                eta_melt=eta_melt_val,
-                etamin=etamin,
-                etamax=etamax,
             )
 
             if volatiles_active &&
@@ -2010,7 +1995,20 @@ function compute_marker_properties!(
             T0=fluid_viscosity_T0,
             tmfluidphase=tmfluidphase_val,
         )
-        etatotalm[m] = max(etamin, etasolidcur, etafluidcur)
+        etasolidcur, etatotalm[m] = rock_marker_viscosity(
+            tkm[m],
+            tm[m],
+            F_melt,
+            etafluidcur;
+            melting_active=melting_active,
+            tmsolidphase=tmsolidphase_val,
+            etasolidm=etasolidm_val,
+            etasolidmm=etasolidmm_val,
+            alpha_eta=alpha_eta_val,
+            phi_crit=phi_crit_val,
+            eta_melt=eta_melt_val,
+            etamin=etamin,
+        )
         f_D = if compute_hr && reaction_active && phi_dry === nothing
             anhydrous_silicate_volume_fraction(clamp(XWˢm₀[m], 0.0, 1.0))
         else
@@ -2203,6 +2201,10 @@ $(SIGNATURES)
     - etavpm: matrix viscosity of markers
     - YNY: plastic yielding node property at basic nodes
     - YNY_inv_ETA: inverse viscoplastic viscosity at yielding basic nodes
+    - Fm: silicate melt fraction of markers from the last property pass, or `nothing`
+    - fluid_viscosity_mode, _Ea, _T0, _eta0: law of the pore fluid as in
+      `compute_marker_properties!`, so that both steps give a rock marker the same viscosity
+      ([`rock_marker_viscosity`](@ref))
 
 # Returns
 
@@ -2225,13 +2227,15 @@ function update_marker_viscosity!(
     phi_crit_val::Real=0.4,
     eta_melt_val::Real=10.0,
     etamin::Real=1.0e12,
-    etamax::Real=1.0e23,
     tmsolidphase::Real=1400.0,
     tmfluidphase::Real=273.0,
     etasolidm=etasolidm,
     etasolidmm=etasolidmm,
     etafluidm=etafluidm,
-    etafluidmm=etafluidmm,
+    fluid_viscosity_mode::Symbol=:arrhenius,
+    fluid_viscosity_Ea::Real=15.0e3,
+    fluid_viscosity_T0::Real=293.15,
+    fluid_viscosity_eta0::Real=1.0e-3,
 )
     @unpack_coords coords x y dx dy jmin_basic jmax_basic imin_basic imax_basic
     @inbounds i, j, weights = fix_weights(
@@ -2248,31 +2252,30 @@ function update_marker_viscosity!(
     )
     @inbounds if tm[m] < 3
         # rocks: update etatotalm[m] based on current marker temperature
-        eta_rock = etatotal_rocks(
+        eta_fluid = compute_fluid_viscosity(
             tkm[m],
             tm[m];
-            etamin=etamin,
-            tmsolidphase=tmsolidphase,
+            mode=fluid_viscosity_mode,
+            eta0=fluid_viscosity_eta0,
+            eta_ice=etafluidm[tm[m]],
+            Ea=fluid_viscosity_Ea,
+            T0=fluid_viscosity_T0,
             tmfluidphase=tmfluidphase,
+        )
+        etatotalm[m] = rock_marker_viscosity(
+            tkm[m],
+            tm[m],
+            Fm === nothing ? 0.0 : Fm[m],
+            eta_fluid;
+            melting_active=melting_active,
+            tmsolidphase=tmsolidphase,
             etasolidm=etasolidm,
             etasolidmm=etasolidmm,
-            etafluidm=etafluidm,
-            etafluidmm=etafluidmm,
-            melting_active=melting_active,
-        )
-        if melting_active && Fm !== nothing
-            eta_rock = compute_melt_weakened_viscosity(
-                eta_rock,
-                Fm[m],
-                tm[m];
-                alpha_eta=alpha_eta_val,
-                phi_crit=phi_crit_val,
-                eta_melt=eta_melt_val,
-                etamin=etamin,
-                etamax=etamax,
-            )
-        end
-        etatotalm[m] = eta_rock
+            alpha_eta=alpha_eta_val,
+            phi_crit=phi_crit_val,
+            eta_melt=eta_melt_val,
+            etamin=etamin,
+        ).total
         # else
         # air: constant etatotalm[m]=etasolidm[tm[m]] as initialized
         # pass

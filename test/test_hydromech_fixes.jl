@@ -290,35 +290,24 @@ using Erebus
     end
 
     @testset "F23: Matrix melt softening and suspension transition" begin
-        type_rock = 1
-        t_subsolidus = 1300.0
-        t_supersolidus_1 = 1450.0
-        t_supersolidus_2 = 1550.0
-        t_liquidus = 1800.0
-
-        eta_sub = Erebus.etatotal_rocks(t_subsolidus, type_rock)
-        eta_super1 = Erebus.etatotal_rocks(t_supersolidus_1, type_rock)
-        eta_super2 = Erebus.etatotal_rocks(t_supersolidus_2, type_rock)
-        eta_liq = Erebus.etatotal_rocks(t_liquidus, type_rock)
+        # Rock with the melt share of its temperature between 1400 and 1800 K
+        eta(T; kw...) =
+            Erebus.rock_marker_viscosity(T, 1, (T - 1400.0) / 400.0, 1.0e-3; kw...).total
+        eta_sub = eta(1300.0; melting_active=true)
+        eta_super1 = eta(1450.0; melting_active=true)
+        eta_super2 = eta(1550.0; melting_active=true)
+        eta_liq = eta(1800.0; melting_active=true)
 
         # Viscosity decreases monotonically with temperature in supersolidus regime
-        @test eta_sub >= eta_super1
-        @test eta_super1 > eta_super2
-        @test eta_super2 > eta_liq
+        @test eta_sub > eta_super1 > eta_super2 > eta_liq
 
         # Numerical floor respected across all temperatures
-        etamin_val = 1.0e12
-        @test eta_sub >= etamin_val
-        @test eta_super1 >= etamin_val
-        @test eta_super2 >= etamin_val
-        @test isapprox(eta_liq, etamin_val; rtol=1e-12)
+        @test isapprox(eta_liq, 1.0e12; rtol=1e-12)
 
-        # Matrix melt softening bypass when melting_active is true (single source of truth)
-        eta_bypassed = Erebus.etatotal_rocks(
-            t_supersolidus_1, type_rock; melting_active=true
-        )
-        @test isapprox(eta_bypassed, Erebus.etasolidm[type_rock]; rtol=1e-12)
-        @test eta_bypassed > eta_super1
+        # Without melting hot rock stays as stiff as cold rock
+        for T in (1300.0, 1450.0, 1550.0, 1800.0)
+            @test isapprox(eta(T), Erebus.etasolidm[1]; rtol=1e-12)
+        end
     end
 
     @testset "Section 3.6: Grid coordinates, gravity boundary and bilinear interpolation" begin
@@ -415,9 +404,11 @@ using Erebus
         @test coords_sim.Nx == cfg_sim.grid.Nx
         @test coords_sim.Ny == cfg_sim.grid.Ny
 
-        # 2. etatotal_rocks with custom etasolidmm
+        # 2. Rock viscosity with custom etasolidmm
         custom_etasolidmm = [1.0e18, 1.0e18, 1.0e18]
-        eta_custom = Erebus.etatotal_rocks(1500.0, 1; etasolidmm=custom_etasolidmm)
+        eta_custom = Erebus.rock_marker_viscosity(
+            1500.0, 1, 0.0, 1.0e-3; etasolidmm=custom_etasolidmm
+        ).total
         @test isapprox(eta_custom, 1.0e18; rtol=1e-12)
         @test eta_custom < 1.0e19
 
