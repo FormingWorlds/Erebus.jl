@@ -1127,7 +1127,11 @@ end
     @test_throws DomainError after(0.0, -1.0)
     @test after(prevfloat(1.0), -1.0e-18) ≈ prevfloat(1.0) atol = eps()
     available = (1090.0 / 3730.0) / Erebus.M_Fe
-    @test after(0.20, -available) ≈ 0.0 atol = eps()
+    @test iszero(after(0.20, -available))
+    # At 15% metal, conversion from moles back to mass leaves a positive rounding error.
+    inventory = (817.5 / (817.5 + 2805.0)) / Erebus.M_Fe
+    @test iszero(after(0.15, -inventory))
+    @test 0.0 < after(0.15, -0.99 * inventory) < 0.15
     @test_throws DomainError after(0.20, -nextfloat(available))
     @test_throws DomainError after(-0.1, 0.1)
     @test_throws DomainError after(1.1, -0.1)
