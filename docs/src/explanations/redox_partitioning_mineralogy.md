@@ -109,8 +109,8 @@ Pyrolysis is the breakdown of organic matter by heat.
 Carbon monoxide and carbon dioxide take oxygen from iron oxides, reducing ferric iron to ferrous iron and ferrous iron to metal.
 Methane takes neutral hydrogen of the organic matter, so it leaves iron unchanged.
 A fixed share of the carbon remains as graphite.
-The setting `refractory.f_refr_C` (0.60) gives this share, and also the initial mass fraction of organic carbon.
 So does the carbon meant for carbon monoxide and carbon dioxide that finds no oxygen in the iron oxides.
+The setting `refractory.f_refr_C` (default 0.60) gives the fixed share, and also the initial mass fraction of organic carbon.
 
 !!! details "Electron balance and metal volume"
     With `pyrolysis_redox = true`, the reaction balances $\Delta RB_\mathrm{C} = 2\Delta n_\mathrm{CO} + 4\Delta n_{\mathrm{CO_2}} - 4\Delta n_{\mathrm{CH_4}} + \Delta n_\mathrm{H,org} = -\Delta RB_\mathrm{rock}$.
