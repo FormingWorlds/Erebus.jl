@@ -11,13 +11,13 @@ concurrency:
   cancel-in-progress: ${{ startsWith(github.ref, 'refs/pull/') }}
 jobs:
   test:
-    name: Tests & Coverage - Julia 1.12 (shard ${{ matrix.shard }}/7)
+    name: Tests & Coverage - Julia 1.12 (shard ${{ matrix.shard }}/8)
     runs-on: ubuntu-latest
     timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@v4
       - uses: julia-actions/setup-julia@v1
@@ -36,7 +36,7 @@ jobs:
           coverage: true
         env:
           EREBUS_TEST_GROUP: all
-          EREBUS_TEST_SHARD: "${{ matrix.shard }}/7"
+          EREBUS_TEST_SHARD: "${{ matrix.shard }}/8"
       - name: Export shard LCOV trace
         run: julia --project=tools tools/check_coverage.jl --write-lcov "lcov-shard-${{ matrix.shard }}.info" --dirs src,ext
       - name: Upload shard LCOV artifact
@@ -120,7 +120,7 @@ jobs:
           path: lcov-artifacts
           merge-multiple: true
       - name: Merge LCOV traces and enforce >90% coverage floor
-        run: julia --project=tools tools/check_coverage.jl --merge lcov.info --expected-shards 8 lcov-artifacts/lcov-*.info
+        run: julia --project=tools tools/check_coverage.jl --merge lcov.info --expected-shards 9 lcov-artifacts/lcov-*.info
       - name: Upload coverage to Codecov
         if: ${{ !cancelled() }}
         uses: codecov/codecov-action@v5
@@ -131,13 +131,13 @@ jobs:
           fail_ci_if_error: false
 
   test_julia_next:
-    name: Tests - Julia 1.13 Fast (shard ${{ matrix.shard }}/2)
+    name: Tests - Julia 1.13 Fast (shard ${{ matrix.shard }}/3)
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@v4
       - uses: julia-actions/setup-julia@v1
@@ -156,7 +156,7 @@ jobs:
           coverage: false
         env:
           EREBUS_TEST_GROUP: fast
-          EREBUS_TEST_SHARD: "${{ matrix.shard }}/2"
+          EREBUS_TEST_SHARD: "${{ matrix.shard }}/3"
 
   test_julia_next_validation:
     name: Tests - Julia 1.13 Validation (shard ${{ matrix.shard }}/4)
