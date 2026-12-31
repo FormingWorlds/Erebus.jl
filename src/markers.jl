@@ -704,8 +704,8 @@ function init_marker_arrays(
     # Redox group
     if cfg.redox.active
         # Metal-free markers carry the full silicate inventory until their material is set.
-        iron = setup_marker_redox_properties(marknum, cfg.redox; tkm=tkm, pfm=pfm0)
-        redox = RedoxGroup((iron[name] for name in fieldnames(RedoxGroup))...)
+        species = setup_marker_redox_properties(marknum, cfg.redox; tkm=tkm, pfm=pfm0)
+        redox = RedoxGroup((species[name] for name in fieldnames(RedoxGroup))...)
         push!(group_pairs, :redox => redox)
     end
 

@@ -2,7 +2,8 @@
 
 ## What this page checks
 
-This page checks how `Erebus.jl` forms a metal core inside a porous planetesimal during a full simulation.
+This page checks how `Erebus.jl` forms a metal core inside a porous planetesimal.
+We test single reactions and flows as well as full simulations.
 The metal is an iron-nickel-sulfur alloy: it melts before the rock, flows inward, and collects at the centre.
 Validation here means that we run `Erebus.jl` on cases with known answers from closed-form single-step integrals, exact spherical mass balance, and a standalone 1-D spherical finite-volume solver of the same governing porosity, melting, conductivity and drift-flux laws.
 The single-step integrals and isothermal mass-balance radii check `Erebus.jl` against exact formulas independent of the discrete transport scheme, while the 1-D spherical solver checks the full coupled time loop.
@@ -366,8 +367,8 @@ These 32 numbers are fixed-grid regression pins of `solve_core_formation_sphere`
 ## Metal in a core that is already full
 
 **Why this check exists.**
-This check fails if metal flows into a cell that is already full, or if a flow cuts off metal that formed there.
-It also fails if a run stops because a reaction lifts the metal fraction above the packing limit $\phi_{pack} = 0.65$.
+The tests detect inflow into a full cell and the loss of metal when the solver corrects a small mass imbalance.
+They also fail if a run stops because a reaction lifts the metal fraction above the packing limit $\phi_{pack} = 0.65$.
 
 **What it tests.**
 The first part puts a cell with a metal fraction of $0.67$ above a cell that is below, at or above the packing limit.
@@ -375,6 +376,8 @@ Both cells are molten to $60\%$, so the metal sinks as drops.
 We measure how much metal the lower cell gains in $10^5$ s.
 The tests repeat this with metal that percolates through solid rock at $1350$ K.
 They also check that the upper cell keeps all metal that does not flow out.
+A separate test imposes a small imbalance on 2 markers with unequal volumes.
+The correction must restore the total metal volume without filling a marker above the limit.
 The second part follows a sphere of $7$ km radius that starts with a metal fraction of $0.20$:
 
 1. Organic carbon ($1\%$ of the mass of the dry rock, or none) reacts with the iron oxide of the rock at $1000$ K.
@@ -389,7 +392,9 @@ This is a hindered settling law of the [Richardson and Zaki (1954)](../reference
 The flux has its largest value at $X_{fe} = \phi_{pack} / 5.5 = 0.118$.
 A lower cell below this value takes the largest flux.
 A lower cell above it takes the flux of its own metal fraction, and a full cell takes nothing.
-For the sphere, the sum of the iron in metal and in oxide must stay the same in the exchange and in the flow.
+In each reaction we count the iron in metal and oxide per kilogram of dry rock on each marker.
+For each flow we count the iron in the whole sphere with the volume weights of the markers.
+We compare the totals before and after each operation separately.
 
 **Why it matters.**
 The melt exchange lifts the largest metal fraction from `0.65` to `0.65108` in the run with carbon.
@@ -415,20 +420,26 @@ A cut at $\phi_{pack}$ would take this iron away from the place where it formed.
 **How to read the plot.**
 Panel (a) shows the metal that enters the lower cell, divided by the metal that enters an empty cell.
 The horizontal axis is the metal fraction of the lower cell at the start.
-The solid line is the exact flux, and the dots are Erebus.
-A pass means that the dots lie on the line, and that they lie at 0 from the packing limit on.
+The line gives the relative flux from the settling law.
+The dots show the calculated gains.
+The test compares gains at $0$ and $0.60$ and checks for zero gain at $0.65$ and $0.68$.
+The other dots show the shape of the curve.
 Panel (b) shows the largest metal fraction in the sphere after steps 2, 3 and 4.
 The blue dots are the run with carbon, and the open green squares are the run without carbon.
 A pass means that the blue dots stay above the packing limit after the second flow, and that the green squares stay on it.
 
 **Known limit.**
 The flow does not move the iron oxide of the displaced silicate.
-The iron sum over the flow is therefore exact only for rock with the same iron oxide per kg everywhere, as in this sphere.
+The sphere has uniform silicate density and the same amount of oxidised iron per kilogram of dry rock before each flow.
+The separate checks do not establish conservation over a sequence of reactions and flows.
+As on the main branch, the model uses a fixed aluminium-26 concentration in the silicate.
+It does not track the change in concentration when a reaction changes the silicate volume.
 
 !!! details "Test details"
     - Reference: relative Richardson-Zaki flux, and the sum of metallic and oxidised iron before each step.
     - Tolerance: `1.0e-3` relative on the ratio of the inflow at $0$ and at $0.60$; `1.0e-14` absolute on the inflow at $0.65$ and at $0.68$, and on the metal balance of the 2 cells; `1.0e-5` absolute on `0.65108`; `1.0e-12` absolute on the largest value `0.65`; `1.0e-10` relative on metal and iron over the flow and on the iron of each marker over the exchange; `1.0e-12` relative on the iron of a marker over the carbon reaction.
-    - Test id: testsets "Drops sink from rock at 0.67 into the cell below", "Metal formed above the packing limit" and "Carbon reduction conserves iron above the packing limit" in `test/test_redox_metal.jl`.
+    - Weighted correction: relative tolerance `1.0e-12` on the total metal volume and absolute tolerance `1.0e-14` on individual fractions.
+    - Test id: testsets "Drops sink from rock at 0.67 into the cell below", "Metal formed above the packing limit", "Weighted correction with an overfull marker" and "Carbon reduction conserves iron above the packing limit" in `test/test_redox_metal.jl`.
     - Command: `julia --project=. -e 'using Test; include("test/test_redox_metal.jl")'`.
     - Figure: `scripts/export_validation_core_packing_data.jl` measures the values, and `scripts/generate_validation_core_packing_figures.py` draws them.
 
@@ -439,7 +450,7 @@ The iron sum over the flow is therefore exact only for rock with the same iron o
 These simplifications apply to both `Erebus.jl` and the 1-D reference in the cases above that use this reference:
 
 - Liquid metal density is constant at $5450$ kg/m$^3$ (`metal_density_mode = :constant`), and volatile partitioning (`metal_partition.active = false`) and redox buffering (`redox.active = false`) are off; sulfur-dependent alloy equations of state (`:sanloup2000`, `:morard2014`) are explained in [Iron Core Formation & Metal Segregation](../explanations/core_formation.md), and siderophile volatile partitioning is checked in [Volatile Transport, Partitioning & Escape](volatile_transport.md) and explained in [Redox, Partitioning & Mineralogy](../explanations/redox_partitioning_mineralogy.md).
-- Matrix compaction of residual silicate inside the core ($\phi_{pack} = 0.65 \to 1.0$) is not modelled, so cores saturate at $\phi_{pack} = 0.65$.
+- Matrix compaction of residual silicate inside the core ($\phi_{pack} = 0.65 \to 1.0$) is not modelled, so inflow stops at $\phi_{pack} = 0.65$.
 - The bulk rock does not flow: the solver floor viscosity is set to $\eta_{min} = 10^{21}$ Pa s paired with $\eta_{fluid,sil} = 10^{11}$ Pa s, keeping the soft-turbulence conductivity ceiling above $F_{perc\_end} = 0.50$ unchanged while raising the ratio $\eta_{num} / \eta_{fluid,sil}$ over $0.30 < F < 0.50$ (where $\eta_{num} = \max(\eta, \eta_{min})$ is the numerical matrix viscosity; verified by `check_reference_literals_match_config`).
 - Under `porosity.model = "henke2012"`, the outer planetesimal radius $R_p$ stays fixed during pore sintering.
 

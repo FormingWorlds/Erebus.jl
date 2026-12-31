@@ -974,7 +974,7 @@ end
             Xfem=liquid,
             rhosolid=rs,
             rho_metal=rm,
-            phi_pack=0.65,
+            phi_pack=0.60,
         )
         @test only(carbon) < 0.01
         @test g.nFe2_m[1] + g.nFe3_m[1] < initial_silicate
@@ -1126,7 +1126,9 @@ end
     @test_throws DomainError after(0.05, -2.0)
     @test_throws DomainError after(0.0, -1.0)
     @test after(prevfloat(1.0), -1.0e-18) ≈ prevfloat(1.0) atol = eps()
-    @test after(0.20, -(1090.0 / 3730.0) / Erebus.M_Fe) ≈ 0.0 atol = eps()
+    available = (1090.0 / 3730.0) / Erebus.M_Fe
+    @test after(0.20, -available) ≈ 0.0 atol = eps()
+    @test_throws DomainError after(0.20, -nextfloat(available))
     @test_throws DomainError after(-0.1, 0.1)
     @test_throws DomainError after(1.1, -0.1)
 end

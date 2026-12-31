@@ -326,18 +326,19 @@ function _init_fresh_redox_markers!(
 )::Nothing
     cfg.redox.active && haskey(markers.groups, :redox) || return nothing
     core, redox = markers.core, markers.groups.redox
+    xfe = haskey(markers.groups, :metal) ? markers.groups.metal.Xfe_bulk : nothing
     fresh = setup_marker_redox_properties(
         length(core.tm),
         cfg.redox;
-        initial_xfe_bulk=if haskey(markers.groups, :metal)
-            markers.groups.metal.Xfe_bulk
-        else
-            nothing
-        end,
+        initial_xfe_bulk=xfe,
         tkm=core.tkm,
         pfm=core.pfm0,
         tm=core.tm,
-        rhosolidm=densities,
+        rhosolidm=if densities isa AbstractVector{Float64}
+            densities
+        else
+            collect(Float64, densities)
+        end,
         rhosolid=densities[1],
         rho_metal=cfg.coreformation.rho_metal,
     )
@@ -372,8 +373,8 @@ $(SIGNATURES)
 - `nothing`
 
 # Throws
-- `DomainError` if the melt exchange would turn all silicate of a marker into metal. The arrays
-  of this marker keep their values.
+- `DomainError` if the exchange would consume more metal than the marker holds or turn
+  all its silicate into metal. The arrays of this marker keep their values.
 
 # Notes
 - With `segregation_redox`, each call sets the metallic iron to the metal mass fraction over the

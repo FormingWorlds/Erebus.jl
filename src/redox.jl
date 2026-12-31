@@ -633,7 +633,8 @@ volatile gases (CO, CO2, CH4), conserving carbon atoms and extensive electron bu
 - `RedoxComponents`: Updated redox component inventory
 
 # Raises
-- `DomainError`: If inputs are negative, non-finite, violate carbon conservation, or oxidants are exhausted
+- `DomainError` if the organic hydrogen exceeds 4 atoms per methane molecule, amounts
+  are negative or nonfinite, carbon is not conserved or oxidants are exhausted.
 """
 function pyrolyze_redox_budget(
     c::RedoxComponents,

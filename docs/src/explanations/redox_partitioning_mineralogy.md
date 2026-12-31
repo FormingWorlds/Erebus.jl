@@ -93,17 +93,27 @@ A marker with metal mass fraction $w$ then holds $(1 - w)\,0.15/M_\mathrm{FeO}$ 
     In `src/redox.jl` (`redox.active = false` by default), `RedoxComponents` tracks 16 molar species ($\mathrm{Fe^0, Fe^{2+}, Fe^{3+}, H_2, H_2O, C^0, CO, CO_2, CH_4, Fe_3C, S^{2-}, S_2, SO_2, SO_4^{2-}, P^{3-}, P^{5+}}$) under `redox.reference = :mantle` or `:crust` ($\mathrm{Fe^{3+}, C^{4+}, S^{6+}}$), with `compute_redox_budget` and `compute_specific_redox_budget` ($RB_M = RB/M$).
     Standalone operators (`serpentinize_redox_budget`, `segregate_core_redox_budget`, `vent_gas_redox_budget`) conserve closed- and open-system $RB$ to $< 10^{-12}$.
 
-    On time-stepping markers (`src/particles.jl`), `serpentinization_redox = true` raises $\mathrm{Fe^{3+}/(Fe^{2+} + Fe^{3+})}$ toward $x_\mathrm{Fe,init} + 0.5 X_W^s$ (`redox.initial_x_ferric = 0.05`, wet silicate fraction $X_W^s$); `segregation_redox = true` keeps `nFe0_m` at the metal mass fraction of `Xfe_bulk` divided by $M_\mathrm{Fe} = 0.055845$ kg/mol, also after metal flows in; venting satisfies $RB_\mathrm{rock,init} = RB_\mathrm{rock,final} + RB_\mathrm{gas,vented}$; and `pyrolysis_redox = true` balances $\Delta RB_\mathrm{C} = 2\Delta n_\mathrm{CO} + 4\Delta n_{\mathrm{CO_2}} - 4\Delta n_{\mathrm{CH_4}} + \Delta n_\mathrm{H,org} = -\Delta RB_\mathrm{rock}$.
+    On time-stepping markers (`src/particles.jl`), `serpentinization_redox = true` raises $\mathrm{Fe^{3+}/(Fe^{2+} + Fe^{3+})}$ toward $x_\mathrm{Fe,init} + 0.5 X_W^s$ (`redox.initial_x_ferric = 0.05`, wet silicate fraction $X_W^s$).
+    With `segregation_redox = true`, each redox update sets `nFe0_m` from the bulk metal volume fraction `Xfe_bulk`.
+    It divides the metal mass fraction by $M_\mathrm{Fe} = 0.055845$ kg/mol.
+    Metal that flows in or out changes this inventory at the next redox update.
+    Venting satisfies $RB_\mathrm{rock,init} = RB_\mathrm{rock,final} + RB_\mathrm{gas,vented}$.
+    With `pyrolysis_redox = true`, the reaction balances $\Delta RB_\mathrm{C} = 2\Delta n_\mathrm{CO} + 4\Delta n_{\mathrm{CO_2}} - 4\Delta n_{\mathrm{CH_4}} + \Delta n_\mathrm{H,org} = -\Delta RB_\mathrm{rock}$.
     Here $\Delta n_\mathrm{H,org} = 4\Delta n_{\mathrm{CH_4}}$ is the neutral hydrogen that the organic matter gives to methane, with 1 electron per atom.
     The inventory of the marker does not count organic hydrogen, so its $RB$ falls by $\Delta n_\mathrm{H,org}$ when methane forms.
-    The metal fraction `Xfe_bulk` follows the metallic iron, also above the packing limit $\phi_\mathrm{pack}$, and silicate concentrations change by $(1 - \phi_\mathrm{fe,old})/(1 - \phi_\mathrm{fe,new})$.
-    A reaction that would turn all silicate of a marker into metal stops the run with a `DomainError`.
+    The bulk metal fraction follows the metallic iron even above the packing limit.
+    A reaction stops the run with a `DomainError` if it needs more metal than the marker holds or consumes all its silicate.
+    The `phi_pack` argument of `update_marker_pyrolysis!` has no effect on a reaction.
 
-    **Known limit.** The reaction counts carbon and iron per kilogram of dry rock.
-    When silicate volatile arrays are active, the new metal changes the stored carbon amounts to a value per kilogram of silicate, but not the iron amounts.
-    The carbon mass of the planetesimal is then conserved.
-    The sum of the oxygen in iron oxide, carbon monoxide and carbon dioxide grows with the metal that forms.
-    At the packing limit it grows by about 4 % when 1 wt% carbon reacts, and by more with more carbon.
+**Known limit.**
+The reaction counts carbon and iron per kilogram of dry rock.
+Without silicate volatile arrays the carbon products stay on this basis.
+With these arrays, pyrolysis rescales the stored carbon amounts when the metal fraction increases and silicate remains.
+The factor $(1 - \phi_\mathrm{old})/(1 - \phi_\mathrm{new})$ uses the metal volume fractions before and after pyrolysis.
+It preserves the product of carbon concentration and silicate volume fraction.
+Iron amounts do not receive this factor.
+The oxygen sum in iron oxide, carbon monoxide and carbon dioxide can therefore change on a dry rock basis.
+Melt exchange changes the silicate volume without this correction to the volatile concentrations.
 
 **Where this is checked.** `test/test_redox.jl`, `test/test_redox_metal.jl` and `test/test_volatile_mixtures.jl`.
 

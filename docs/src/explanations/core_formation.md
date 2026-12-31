@@ -75,11 +75,11 @@ A cubic Hermite transition blends porous percolation into droplet settling betwe
 
 Because hindered droplet flux rises at low metal fractions and falls again as droplets crowd toward close packing, metal segregation waves steepen into shocks and reverse wave speed inside pooling cores.
 An explicit finite-volume Godunov subcycler advances metal segregation along radial gravity under a characteristic wave-speed time-step bound.
-It lets no metal flow into a cell that holds 65 % metal by volume.
+It stops inflow when the metal volume fraction reaches or exceeds the packing limit.
 An equal volume of displaced silicate flows upward.
 Single segregation steps conserve 3-D spherical iron inventory to better than $10^{-12}$, and full multi-step differentiation runs conserve iron to within $2\times 10^{-6}$.
 
-### Iron That Forms in a Full Core
+### Metal That Forms in a Full Cell
 
 Chemical reactions can form new metal inside rock that is already full of metal.
 Organic carbon takes oxygen from iron oxide, and molten rock exchanges iron with the metal ([Redox, Partitioning & Mineralogy](redox_partitioning_mineralogy.md)).
@@ -97,7 +97,9 @@ When metal flow is active, the run stops with a `DomainError` if a metal fractio
 It also stops at exactly 1 when $\phi_\mathrm{pack} < 1$, because rock without silicate is then an error.
 
 **Known limit.** Metal flow moves metal and silicate, but it does not move the iron oxide of the displaced silicate.
-The iron of the whole planetesimal is therefore conserved over a flow step only when all rock holds the same amount of iron oxide per kilogram.
+The flow test uses uniform silicate density and uniform oxidised iron per kilogram of dry rock.
+With these assumptions the total iron follows from the total metal volume.
+The test does not cover rock with different compositions or densities.
 
 **Where this is checked.** [Metal in a core that is already full](../validation/core_formation.md#Metal-in-a-core-that-is-already-full) and `test/test_redox_metal.jl`.
 
