@@ -972,7 +972,7 @@ w_graphite_threshold = 1.0e-6
 | `active` | `Bool` | `false` | - | Enable extensive redox budget tracking and local oxygen fugacity buffering ([Evans, 2012](bibliography.md#Thermodynamics,-Redox-Buffers,-and-Gas-Speciation)) | `true` / `false` |
 | `reference` | `Symbol` | `:mantle` | - | Reference electron oxidation state | `:mantle`, `:crust` |
 | `serpentinization_redox` | `Bool` | `true` | - | Couple hydrothermal serpentine formation to Fe oxidation and H2 production | `true` / `false` |
-| `segregation_redox` | `Bool` | `true` | - | Couple metallic core segregation to mantle oxidation | `true` / `false` |
+| `segregation_redox` | `Bool` | `true` | - | Set the metallic iron of each marker from its metal volume, so that drained metal no longer buffers the rock | `true` / `false`; must be `true` when `redox.active` and either `coreformation.percolation_active` or `coreformation.settling_active` are true |
 | `deltaIW_min` | `Float64` | `-6.0` | log10 | Minimum clamped oxygen fugacity relative to Iron-Wüstite ($\Delta\mathrm{IW}$) | $\le \mathrm{deltaIW\_max}$ |
 | `deltaIW_max` | `Float64` | `6.0` | log10 | Maximum clamped oxygen fugacity relative to Iron-Wüstite ($\Delta\mathrm{IW}$) | $\ge \mathrm{deltaIW\_min}$ |
 | `initial_x_ferric` | `Float64` | `0.05` | - | Initial reference ferric iron molar fraction in silicate ($\mathrm{Fe}^{3+}/\Sigma\mathrm{Fe}$) | $\in [0, 1]$ |

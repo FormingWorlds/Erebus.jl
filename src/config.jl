@@ -2062,6 +2062,37 @@ function _surface_heat_loss_switches(cfg)
 end
 
 """
+Refuse metal flow in a redox run that does not couple the metallic iron to the metal volume.
+
+$(SIGNATURES)
+
+Without the coupling a marker keeps the iron of metal that has drained away, and its oxygen
+fugacity stays at the buffer of that metal. `validate_config` calls this check for a file,
+and `run_simulation` and `simulation_loop` call it before a new run and before a restart.
+
+# Arguments
+- `cfg`: simulation configuration
+
+# Returns
+- `nothing`
+
+# Throws
+- `ArgumentError`: if `redox.active` is on, `redox.segregation_redox` is off, and
+  `coreformation.percolation_active` or `coreformation.settling_active` is on
+"""
+function check_metal_redox_coupling(cfg::SimulationConfig)::Nothing
+    flow = cfg.coreformation.percolation_active || cfg.coreformation.settling_active
+    (cfg.redox.active && flow && !cfg.redox.segregation_redox) || return nothing
+    return throw(
+        ArgumentError(
+            "Metal flow (coreformation.percolation_active or coreformation.settling_active) " *
+            "with redox.active = true needs redox.segregation_redox: otherwise drained " *
+            "rock keeps its metallic iron. Set redox.segregation_redox = true.",
+        ),
+    )
+end
+
+"""
 Refuse a run that has no way to lose heat, unless its configuration asks for a closed box.
 
 $(SIGNATURES)
@@ -3083,6 +3114,7 @@ function validate_config(cfg::SimulationConfig)
         )
         @check_unit_interval cfg.redox.initial_x_ferric
         @check_unit_interval cfg.redox.w_graphite_threshold
+        check_metal_redox_coupling(cfg)
     end
 
     # Volatile mixture checks

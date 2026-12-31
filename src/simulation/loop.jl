@@ -446,11 +446,13 @@ $(SIGNATURES)
 
 # Throws
 - `ErrorException`: If `mpi.enable` is on.
+- `ArgumentError`: From `check_metal_redox_coupling`, if metal flows without the redox coupling.
 - `ArgumentError`: From `check_surface_heat_loss`, if the run cannot lose heat.
 """
 function _check_run_allowed(cfg::SimulationConfig)::Nothing
     cfg.mpi.enable &&
         error("Distributed execution of simulation_loop is not available in this release.")
+    check_metal_redox_coupling(cfg)
     return check_surface_heat_loss(cfg)
 end
 
@@ -489,7 +491,8 @@ $(SIGNATURES)
 
 # Throws
 - `ArgumentError`: If the run cannot lose heat and is not a closed box on purpose
-  (see `check_surface_heat_loss`)
+  (see `check_surface_heat_loss`), or if metal flows in a redox run without
+  `redox.segregation_redox` (see `check_metal_redox_coupling`)
 """
 function simulation_loop(
     cfg::SimulationConfig=default_config();

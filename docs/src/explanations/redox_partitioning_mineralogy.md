@@ -100,6 +100,7 @@ Each kilogram of dry rock contains $(1-w)\,0.15/M_\mathrm{FeO}$ moles of oxidize
     With `segregation_redox = true`, each redox update sets `nFe0_m` from the bulk metal volume fraction `Xfe_bulk`.
     It divides the metal mass fraction by $M_\mathrm{Fe} = 0.055845$ kg/mol.
     Metal that flows in or out changes this inventory at the next redox update.
+    A redox run with metal flow stops at the start if this option is off, because drained rock would keep the iron of its lost metal and its low oxygen fugacity.
     Venting satisfies $RB_\mathrm{rock,init} = RB_\mathrm{rock,final} + RB_\mathrm{gas,vented}$.
 
 ### Iron and carbon during pyrolysis
