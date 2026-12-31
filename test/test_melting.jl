@@ -894,4 +894,84 @@ using TOML
             end
         end
     end
+
+    @testset "Messages of a run about rock above the solidus" begin
+        # A closed box with 17 nodes; `T` is the start temperature of the rock [K]
+        toml = joinpath(@__DIR__, "..", "configs", "magma_ocean_cooling_turb_on_32.toml")
+        function small_box(T; steps=2, settings...)
+            return override_config(
+                load_config(toml),
+                Dict{String,Any}(
+                    "grid.Nx" => 17,
+                    "grid.Ny" => 17,
+                    "time.n_steps" => steps,
+                    "time.dt_initial" => 0.05,
+                    "time.dt_longest" => 0.05,
+                    "melting.active" => false,
+                    "melting.soft_turbulence" => false,
+                    "materials.tkm0" => [T, T, 300.0],
+                    "output.savematstep" => 1,
+                    (replace(string(k), "__" => ".") => v for (k, v) in settings)...,
+                ),
+            )
+        end
+        function messages(f)
+            logger = Test.TestLogger(; min_level=Logging.Info)
+            redirect_stderr(() -> with_logger(f, logger), devnull)
+            text(r) =
+                [string(l.message) for l in logger.logs if occursin(r, string(l.message))]
+            return (; hot=text(r"above the solidus"), still=text(r"does not convect"))
+        end
+        run_messages(cfg; kw...) = mktempdir() do dir
+            return messages(() -> simulation_loop(cfg; output_path=dir, kw...))
+        end
+
+        # Hot from the start and in each step: 1 warning per run, also for a 2nd run
+        cfg = small_box(1500.0)
+        for _ in 1:2
+            m = run_messages(cfg)
+            @test length(m.hot) == 1 && isempty(m.still)
+            @test occursin("1500.0 K", only(m.hot)) && occursin("1400.0 K", only(m.hot))
+            @test occursin("melting.active = false", only(m.hot))
+        end
+
+        # Heated through the solidus by 26Al in step 1
+        long = (; time__dt_initial=100.0, time__dt_longest=100.0)
+        m = run_messages(small_box(1399.95; thermodynamics__hr_al=true, long...))
+        @test length(m.hot) == 1 && occursin("step 1", only(m.hot))
+
+        # Melting without convection says so once; both laws together are silent
+        m = run_messages(small_box(1500.0; melting__active=true))
+        @test isempty(m.hot) && length(m.still) == 1
+        @test occursin("melting.soft_turbulence", only(m.still))
+        m = run_messages(
+            small_box(1500.0; melting__active=true, melting__soft_turbulence=true)
+        )
+        @test isempty(m.hot) && isempty(m.still)
+
+        # A run that goes on from a hot state warns again, once
+        mktempdir() do dir
+            messages(() -> simulation_loop(cfg; output_path=dir))
+            m = run_messages(
+                small_box(1500.0; steps=4); restart_from=joinpath(dir, "output_00002.jld2")
+            )
+            @test length(m.hot) == 1
+            @test occursin("step 2", only(m.hot))
+        end
+
+        # Rock at the solidus and hot air do not count
+        mktempdir() do dir
+            cold = small_box(1400.0)
+            state, _, _, io, _ = init_simulation(cold; output_path=dir)
+            io === nothing || close(io)
+            core = state.markers.core
+            core.tkm[core.tm .== 3] .= 2000.0
+            warned = Ref(true)
+            m = messages(() -> warned[] = Erebus._warn_unmelted_hot_rock(state, cold))
+            @test !warned[] && isempty(m.hot)
+            core.tkm[findfirst(<(3), core.tm)] = nextfloat(1400.0)
+            m = messages(() -> warned[] = Erebus._warn_unmelted_hot_rock(state, cold))
+            @test warned[] && length(m.hot) == 1
+        end
+    end
 end
