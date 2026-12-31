@@ -1132,9 +1132,75 @@ end
     inventory = (817.5 / (817.5 + 2805.0)) / Erebus.M_Fe
     @test iszero(after(0.15, -inventory))
     @test 0.0 < after(0.15, -0.99 * inventory) < 0.15
-    @test_throws DomainError after(0.20, -nextfloat(available))
     @test_throws DomainError after(-0.1, 0.1)
     @test_throws DomainError after(1.1, -0.1)
+end
+
+@testset "A complete metal loss tolerates rounding only" begin
+    rm, rs = 5450.0, 3300.0
+    after(p, dn) = Erebus.metal_fraction_after_reaction(p, dn, rm, rs)
+    moles(p) = metal_volume_to_mass_fraction(p, rm, rs) / Erebus.M_Fe
+    stops(f) =
+        try
+            f()
+            false
+        catch e
+            e isa DomainError || rethrow()
+            true
+        end
+    # Metal forms and is then used up. The moles kept on the marker carry their own rounding.
+    cycles = [(p, dn) for p in (0.0, 0.01, 0.20, 0.65), dn in 0.001:0.001:1.0]
+    left(p, dn) = after(after(p, dn), -(moles(p) + dn))
+    lost = filter(c -> !stops(() -> left(c...)), cycles)
+    @test length(lost) == length(cycles)
+    # Moles that were rounded down leave at most a trace of metal
+    @test maximum(c -> left(c...), lost) < 8 * eps()
+    # 16 rounded operations on a mass fraction of at most 1 allow 8 eps of excess mass
+    for p in (0.0, 0.01, 0.20, 0.65)
+        limit = moles(p) + 8 * eps() / 0.055845
+        @test iszero(after(p, -prevfloat(limit)))
+        @test_throws DomainError after(p, -nextfloat(limit))
+    end
+end
+
+@testset "A loss too small to resolve leaves pure metal unchanged" begin
+    after(p, dn) = Erebus.metal_fraction_after_reaction(p, dn, 5450.0, 3300.0)
+    @test after(1.0, -1.0e-18) ≈ 1.0 atol = 0.0
+    @test after(1.0, -1.0e-3) < 1.0
+    # Metal that forms where no silicate is left still stops the run
+    @test_throws DomainError after(1.0, 1.0e-18)
+    @test_throws DomainError after(1.0, 1.0e-3)
+end
+
+@testset "Melt uses up a metal fraction of $p in $k steps" for (p, x, k) in (
+    (0.002, 0.2, 10), (0.01, 0.1, 100), (0.02, 0.5, 100)
+)
+    # Without coupling the marker keeps its moles and its metal volume apart
+    redox = RedoxConfig(; active=true, segregation_redox=false)
+    metal = [p]
+    g = setup_marker_redox_properties(1, redox; initial_xfe_bulk=metal)
+    iron = g.nFe0_m[1] + g.nFe2_m[1] + g.nFe3_m[1]
+    stopped = false
+    for i in 1:k
+        try
+            update_marker_redox!(
+                g,
+                [1500.0 + 300.0 * i / k],
+                [1.0e7],
+                redox;
+                Xfe_bulk=metal,
+                Fm=[i / k],
+                XWsolidm=[x],
+            )
+        catch e
+            e isa DomainError || rethrow()
+            stopped = true
+            break
+        end
+    end
+    @test !stopped
+    @test metal[1] ≈ 0.0 atol = 1.0e-15
+    @test g.nFe0_m[1] + g.nFe2_m[1] + g.nFe3_m[1] ≈ iron rtol = 1.0e-12
 end
 
 @testset "Metallic iron follows the metal volume after inflow, CO $co" for co in (0.0, 0.01)
