@@ -703,25 +703,32 @@ end
             r = hypot.(a.xm[rock] .- co.xcenter, a.ym[rock] .- co.ycenter)
             weights = 2 .* max.(r, 0.5e-12 * min(co.dx, co.dy))
             @test !isempty(rock) && maximum(r) <= cfg.geometry.rplanet
+            rho = cfg.materials.rhosolidm[a.tm[rock]]
+            oxide() = g.nFe2_m[rock] .+ g.nFe3_m[rock]
+            # Iron in metal and oxide [mol/kg of dry rock] on each marker
+            function iron()
+                metal = cf.rho_metal .* a.Xfe_bulk[rock]
+                mass = metal .+ rho .* (1 .- a.Xfe_bulk[rock])
+                return oxide() .+ metal ./ mass ./ 0.055845
+            end
             Erebus.interpolate_markers_to_grid!(st, co, cfg)
+            before, reduced = iron(), oxide()
             Erebus.update_pyrolysis!(st, co, cfg)
+            @test all(isapprox.(iron(), before; rtol=1.0e-12))
+            reduced .-= oxide()
+            if iszero(carbon)
+                @test all(isapprox.(reduced, 0.0; atol=1.0e-14))
+            else
+                @test minimum(reduced) > 1.0e-3
+            end
             a.tkm[rock] .= 1350.0
             a.Xfem[rock] .= a.Xfe_bulk[rock]
             for pass in 1:2
                 if pass == 2
                     a.tkm[rock] .= 1800.0
-                    rho = cfg.materials.rhosolidm[a.tm[rock]]
-                    before = copy(a.Xfe_bulk[rock])
-                    silicate = g.nFe2_m[rock] .+ g.nFe3_m[rock]
+                    before = iron()
                     Erebus.interpolate_markers_to_grid!(st, co, cfg)
-                    totals = map(
-                        (before, a.Xfe_bulk[rock]),
-                        (silicate, g.nFe2_m[rock] .+ g.nFe3_m[rock]),
-                    ) do p, n
-                        metal = cf.rho_metal .* p
-                        n .+ metal ./ (metal .+ rho .* (1 .- p)) ./ 0.055845
-                    end
-                    @test all(isapprox.(totals[1], totals[2]; rtol=1.0e-10))
+                    @test all(isapprox.(iron(), before; rtol=1.0e-10))
                     if iszero(carbon)
                         @test maximum(a.Xfe_bulk[rock]) ≈ cf.phi_pack atol=1.0e-12
                     else

@@ -732,7 +732,9 @@ include("test_helpers.jl")
         )
             cfg = setup(apart; flow...)
             err = @test_throws ArgumentError validate_config(cfg)
-            for key in ("redox.segregation_redox = true", "coreformation.")
+            for key in (
+                "redox.segregation_redox = true", "coreformation.", "--force-restart-config"
+            )
                 @test occursin(key, err.value.msg)
             end
             @test validate_config(setup(RedoxConfig(; active=true); flow...)) === nothing
@@ -767,6 +769,32 @@ include("test_helpers.jl")
         """
         @test load_config(text(true)).redox.segregation_redox
         @test_throws ArgumentError load_config(text(false))
+    end
+
+    @testset "A run refuses to start with $key above the packing limit" for (
+        key, metal, accreted
+    ) in (
+        ("Xfe_bulk", 0.80, 0.10), ("Xfe_bulk_accreted", 0.20, 0.70)
+    )
+        # The settings come from Julia, so no file reader has checked them
+        for flow in ((; percolation_active=true), (; settling_active=true))
+            cfg = SimulationConfig(;
+                melting=MeltingConfig(; active=true),
+                coreformation=CoreFormationConfig(; Xfe_bulk=metal, flow...),
+                accretion=AccretionConfig(; active=true, Xfe_bulk_accreted=accreted),
+            )
+            mktempdir() do d
+                out = joinpath(d, "run")
+                for restart in ("", joinpath(d, "absent.jld2"))
+                    err = @test_throws ArgumentError Erebus.init_simulation(
+                        cfg; output_path=out, restart_from=restart
+                    )
+                    @test startswith(err.value.msg, key * " ")
+                    @test occursin("phi_pack", err.value.msg)
+                end
+                @test !ispath(out)
+            end
+        end
     end
 
     @testset "RedoxConfig & RefractoryConfig Validation and TOML Roundtrip" begin
