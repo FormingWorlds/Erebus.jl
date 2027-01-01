@@ -67,6 +67,28 @@ end
     @test all(X -> 0.0 <= X <= maximum(X0) + 1.0e-12, core.XWsolidm[rock])
 end
 
+@testset "Water that the largest porosity cuts off counts where metal moves, limit $phimax" for phimax in
+                                                                                                (
+    0.21, 0.9999
+)
+    cfg = RMV.metal_body_config(; flow=true, reaction=true, X0=0.5, phi0=0.2, T0=1300.0)
+    limits = RMV.with_fields(cfg.poroelasticity; phimax)
+    s = RMV.body_state(RMV.with_fields(cfg; poroelasticity=limits))
+    core, acc = s.state.markers.core, s.state.accumulators
+    water() = Erebus.rock_water_mass(core, core.XWsolidm, core.phim)
+    W0, v0, X0 = water(), copy(core.v_metal_m), sum(core.n_rock_m .* core.XWsolidm)
+    for _ in 1:3
+        RMV.body_step!(s, 1000.0 * RMV.YEAR_S)
+    end
+    @test sum(abs, core.v_metal_m .- v0) > 0.05 * sum(v0)
+    @test sum(core.n_rock_m .* core.XWsolidm) < 0.95 * X0
+    cut = acc.water_budget.cutoff
+    phimax < 0.5 ? (@test cut < -0.01 * W0) : (@test isapprox(cut, 0.0; atol=1.0e-9 * W0))
+    # No vent is open, so the body loses only the water that the limit cuts off
+    @test isapprox(water() - W0, cut; atol=1.0e-10 * W0)
+    @test isapprox(acc.water_budget.now, water(); rtol=1.0e-10)
+end
+
 @testset "The falling metal sets its potential energy free as heat" begin
     coarse, fine = RMV.falling_metal(; Nx=65), RMV.falling_metal(; Nx=129)
     for f in (coarse, fine)
@@ -349,6 +371,32 @@ end
     # The solve counts the heat of fusion of the same pores
     inside = CartesianIndices((2:(coords.Ny1 - 1), 2:(coords.Nx1 - 1)))
     @test maximum(abs, (ws.thermal.phi_rock_p .- pores_p ./ markers_p)[inside]) < 1.0e-12
+end
+
+@testset "The heat of a step counts with the rock from before the metal moved" begin
+    cfg = RMV.metal_body_config(; flow=true, X0=0.5, phi0=0.2, T0=260.0)
+    thermal = RMV.with_fields(cfg.thermodynamics; pore_properties=:temperature)
+    s = RMV.body_state(RMV.with_fields(cfg; thermodynamics=thermal))
+    (; state, coords, ws) = s
+    @test isapprox(s.cfg.solver.dsubgridt, 1.0; rtol=1.0e-12)
+    rock = findall(<(3), state.markers.core.tm)
+    state.markers.core.tkm[rock] .= range(260.0, 290.0, length(rock))
+    foreach(_ -> RMV.body_step!(s, 100.0 * RMV.YEAR_S), 1:2)
+    # The same step again, with a porosity that only the metal changed
+    function temperatures(moved)
+        other, before = deepcopy(state), ws.rock_before
+        # In this time the markers relax to the temperatures of their nodes
+        other.dt = 1.0e6 * RMV.YEAR_S
+        core = other.markers.core
+        copyto!(resize!(before.phim, length(core.phim)), core.phim)
+        moved && (core.phim[rock] .*= 0.5)
+        before.taken = moved
+        Erebus.diffuse_and_update_markers!(other, coords, s.cfg, ws)
+        return core.tkm
+    end
+    T = temperatures(false)
+    @test 1.0e-3 < maximum(abs, T[rock] .- state.markers.core.tkm[rock]) < 100.0
+    @test isapprox(temperatures(true), T; rtol=1.0e-12)
 end
 
 @testset "The record of new bound water stays complete where metal moves" begin

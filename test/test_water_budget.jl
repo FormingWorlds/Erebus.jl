@@ -1249,6 +1249,16 @@ end
     @test solve(true).did_skip_lse
     @test isapprox(g.S_vent_grid, S; rtol=1.0e-14)
     @test isapprox(g.pf, pf; rtol=1.0e-14)
+    # Vents that froze through cannot keep their rate
+    core = state.markers.core
+    rock, T0 = core.tm .< 3, copy(core.tkm)
+    core.tkm[rock] .= 260.0
+    @test !solve(true).did_skip_lse
+    @test iszero(g.S_vent_grid)
+    core.tkm .= T0
+    @test !solve(true).did_skip_lse
+    @test solve(true).did_skip_lse
+    S = copy(g.S_vent_grid)
     # A vent that would take more than the free water and the inflow needs a new solve
     vents = ws.hydromech.vents
     holds() = Erebus._solved_vent_rate_holds(state, coords, cfg, ws.hydromech)

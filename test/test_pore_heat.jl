@@ -157,6 +157,14 @@ end
     @test set(cfg, "thermodynamics.pore_properties" => "constant").thermodynamics.pore_properties ===
         :constant
     @test_throws "pore_properties" set(cfg, "thermodynamics.pore_properties" => "ice")
+    # The pores of the cold compaction hold no water
+    dry = (
+        "porosity.model" => "henke2012",
+        "reaction.active" => false,
+        "materials.XWsolidm_init" => [0.0, 0.0, NaN],
+    )
+    @test set(SimulationConfig(), dry...) isa SimulationConfig
+    @test_throws "needs pore water" set(cfg, dry...)
     # The constants of [materials] would have no effect
     for values in
         ([2.0e6, 1.0e6, 3.0e6], [1.00000001e6, 1.0e6, 3.0e6], [1.0e6, 2.0e6, 3.0e6])

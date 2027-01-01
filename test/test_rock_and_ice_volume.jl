@@ -510,6 +510,16 @@ end
         expected = 1.0e-3 * RIV.ICE_HEAT / capacity * (1.0 - part)
         @test isapprox(300.0 - core.tkm[m], expected; atol=1.0e-10)
     end
+    # More ice than the rock can melt leaves it at the melting point under a warm disk. Under
+    # a cold disk its pore water freezes too, and the rock cools further
+    flood = (; water..., vented_flow_m=300.0 .* water.vented_flow_m)
+    frozen = 280.0 - (0.3 - phi) * RIV.ICE_HEAT / capacity
+    @test frozen < 270.0
+    for (T_disk, T_end) in ((300.0, 273.0), (170.0, frozen))
+        core.tkm[m] = 280.0
+        Erebus._melt_vented_ice!(state, flood, west_in, coords, cfg, ice; T_disk)
+        @test isapprox(core.tkm[m], T_end; rtol=1.0e-9)
+    end
 end
 
 @testset "The inflow of a cell is the inward part of its Darcy flow" begin
@@ -807,6 +817,29 @@ end
     @test iszero(rows[1].vented)
     @test maximum(abs, RIV.WaterBudgetValidation.water_budget_error(rows)) < 1.0e-10
     @test 1.0e-4 < rows[end].vented / rows[1].water < 1.0
+end
+
+@testset "The simulation loop vents the water that was liquid in the pressure solve" begin
+    # The outer rock freezes in the steps, after the solve, and each marker gives its own share
+    base = RIV.small_body_config(; RIV_VENT..., T0=273.1, n_steps=2)
+    cfg = RIV.with_fields(base; venting=VentingConfig(; active=true))
+    state, saved = mktempdir() do dir
+        with_logger(NullLogger()) do
+            redirect_stderr(() -> simulation_loop(cfg; output_path=dir), devnull)
+            files = joinpath.(dir, ("output_00001.jld2", "output_00002.jld2"))
+            state, _, _ = Erebus.load_simulation_state(files[1]; current_cfg=cfg)
+            return state, Erebus.JLD2.load(files[2])
+        end
+    end
+    core, rock = state.markers.core, findall(<(3), state.markers.core.tm)
+    phi, T = copy(core.phim), copy(core.tkm)
+    # The second step of the loop, without the move of the markers
+    RIV.body_step!((; RIV.body_state(cfg)..., state), 3000.0 * RIV.YEAR_S)
+    @test isapprox(state.dt, saved["dt"]; rtol=1.0e-12)
+    @test count(m -> core.tkm[m] < 273.0 < T[m], rock) > 10
+    @test 1.0e-4 < maximum(phi[rock] .- core.phim[rock]) < 0.1
+    @test isapprox(saved["phim"][rock], core.phim[rock]; rtol=1.0e-12)
+    @test isapprox(saved["tkm"][rock], core.tkm[rock]; rtol=1.0e-12)
 end
 
 @testset "The vents leave the exact amount of ice, start at $T0 K" for T0 in

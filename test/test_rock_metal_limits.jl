@@ -284,8 +284,7 @@ end
             ),
         )
     end
-    @test Erebus.validate_config(config()) === nothing ||
-        Erebus.validate_config(config()) isa SimulationConfig
+    @test Erebus.validate_config(config()) === nothing
     @testset "$metal" for metal in (
         (; dT_metal=0.0),
         (; dT_metal=NaN),
