@@ -93,6 +93,27 @@ function _keep_rock_before_exchange!(
 end
 
 """
+Porosity of the markers at the start of the step [-], with which the heat of the step counts.
+
+$(SIGNATURES)
+
+The heat capacities of the step belong to this porosity. Metal that moves writes the porosity
+after the step into `phim` before the thermal solve, and `rock_before` keeps the one of the start.
+
+# Arguments
+- `core`: core marker arrays
+- `ws`: simulation workspaces with `rock_before`, or `nothing`
+
+# Returns
+- `Vector{Float64}`: array of the porosities, not a copy
+"""
+function porosity_at_step_start(
+    core::CoreGroup, ws::Union{Nothing,SimulationWorkspaces}
+)::Vector{Float64}
+    return ws !== nothing && ws.rock_before.taken ? ws.rock_before.phim : core.phim
+end
+
+"""
 Give the markers back the rock from before the metal moved in the last outer iteration.
 
 $(SIGNATURES)
@@ -375,6 +396,7 @@ $(SIGNATURES)
 - `state`: Simulation state container (`SimulationState`).
 - `coords`: Grid coordinates (`GridCoordinates`).
 - `fixed`: Optional `Bool` mask of fixed P-nodes, or `nothing`.
+- `phim`: Porosity of the markers [-].
 
 # Returns
 - `nothing`
@@ -385,6 +407,7 @@ function _compute_rock_pore_fraction!(
     state::SimulationState,
     coords::GridCoordinates,
     fixed,
+    phim::Vector{Float64}=state.markers.core.phim,
 )::Nothing
     fill!(phi_rock_p, 0.0)
     marknum = length(state.markers)
@@ -413,7 +436,7 @@ function _compute_rock_pore_fraction!(
         )
         interpolate_add_to_grid!(i, j, w, 1.0, w_scratch)
         if core.tm[m] < 3
-            interpolate_add_to_grid!(i, j, w, core.phim[m], phi_rock_p)
+            interpolate_add_to_grid!(i, j, w, phim[m], phi_rock_p)
         end
     end
     @inbounds for j in 2:(coords.Nx1 - 1), i in 2:(coords.Ny1 - 1)
@@ -519,7 +542,12 @@ function _prepare_thermal_phase_terms!(
     filling = pore_filling(cfg)
     if titer == 1 && (cfg.thermodynamics.ice_latent_heat || filling !== nothing)
         _compute_rock_pore_fraction!(
-            ws_th.phi_rock_p, ws_th.w_rock_sum, state, coords, fixed
+            ws_th.phi_rock_p,
+            ws_th.w_rock_sum,
+            state,
+            coords,
+            fixed,
+            porosity_at_step_start(state.markers.core, ws),
         )
     end
     if cfg.thermodynamics.ice_latent_heat

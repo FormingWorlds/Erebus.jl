@@ -1,12 +1,14 @@
 # Hydrofracture venting, volatile drainage, and magma ocean degassing step
 
 """
-    vent_and_degas!(state::SimulationState, coords::GridCoordinates, cfg::SimulationConfig; Fm_step_start=nothing, phi_before_melt=nothing, liquid_m=nothing)
+    vent_and_degas!(state::SimulationState, coords::GridCoordinates, cfg::SimulationConfig; Fm_step_start=nothing, phi_step_start=nothing, phi_before_melt=nothing, liquid_m=nothing)
 
 Advance marker thermal state, pore water flow, hydrofracture venting, and magma ocean volatile degassing.
 
-`Fm_step_start` is the melt fraction of the markers at the start of the step [-], and
-`phi_before_melt` their porosity before gas from melt entered the pores [-]. `liquid_m` is the
+`Fm_step_start` is the melt fraction of the markers at the start of the step [-],
+`phi_step_start` the porosity that the heat of the step counts with
+([`porosity_at_step_start`](@ref)) [-], and `phi_before_melt` their porosity before gas from melt
+entered the pores [-]. Without `phi_step_start` the heat counts with `phim`. `liquid_m` is the
 melted fraction of their pore water that the vent rate of the step belongs to [-]. Without it the
 present temperature of the markers gives it, so a caller that has run `diffuse_and_update_markers!`
 must pass it.
@@ -37,6 +39,7 @@ function vent_and_degas!(
     coords::GridCoordinates,
     cfg::SimulationConfig;
     Fm_step_start=nothing,
+    phi_step_start::Union{Nothing,Vector{Float64}}=nothing,
     phi_before_melt::Union{Nothing,Vector{Float64}}=nothing,
     liquid_m::Union{Nothing,Vector{Float64}}=nothing,
 )
@@ -82,7 +85,6 @@ function vent_and_degas!(
     rplanet_val = acc.rplanet
     xcenter_val = acc.xcenter
     ycenter_val = acc.ycenter
-    M_planet_val = acc.M_planet_val
     P_amb_eff = acc.P_amb
 
     T_amb, _, _ = compute_ambient_conditions(
@@ -94,7 +96,6 @@ function vent_and_degas!(
     rhofluidm = cfg.materials.rhofluidm
 
     DT = grids.DT
-    tk1 = grids.tk1
     tk2 = grids.tk2
     S_vent_grid = grids.S_vent_grid
 
@@ -104,7 +105,11 @@ function vent_and_degas!(
     pore_water && _count_reaction_water!(acc, markers.core, cfg, phi_before_melt)
 
     # The first temperature of rock with pore ice belongs to the porosity at the step start
-    T_first = timestep == 1 ? _first_ice_temperatures(state, coords, cfg) : nothing
+    T_first = if timestep == 1
+        _first_ice_temperatures(state, coords, cfg, phi_step_start)
+    else
+        nothing
+    end
 
     # Advance thermal state and pore water
     phim .= phinewm
@@ -494,6 +499,7 @@ the heat capacity `rhocptotalm` also use, so this function runs before the poros
 - `state`: simulation state after the thermal solve of step 1
 - `coords`: grid coordinates
 - `cfg`: simulation configuration
+- `phi_step_start`: porosity of the markers at the start of the step [-], or `nothing` for `phim`
 
 # Returns
 - `Vector{Float64}`: temperature of each marker [K], or `nothing` in a run whose rock
@@ -504,15 +510,20 @@ the heat capacity `rhocptotalm` also use, so this function runs before the poros
   without heat capacity melts or freezes
 """
 function _first_ice_temperatures(
-    state::SimulationState, coords::GridCoordinates, cfg::SimulationConfig
+    state::SimulationState,
+    coords::GridCoordinates,
+    cfg::SimulationConfig,
+    phi_step_start::Union{Nothing,Vector{Float64}}=nothing,
 )::Union{Nothing,Vector{Float64}}
     ice = pore_heat_storage(state.markers, cfg)
-    return ice === nothing ? nothing : _first_ice_temperatures(state, coords, ice)
+    ice === nothing && return nothing
+    phim = phi_step_start === nothing ? state.markers.core.phim : phi_step_start
+    return _first_ice_temperatures(state, coords, ice, phim)
 end
 
 # The type of `ice` depends on the configuration, so its loop is a function of its own
 function _first_ice_temperatures(
-    state::SimulationState, coords::GridCoordinates, ice::NamedTuple
+    state::SimulationState, coords::GridCoordinates, ice::NamedTuple, phim::Vector{Float64}
 )::Vector{Float64}
     core, tk2 = state.markers.core, state.grids.tk2
     T = zeros(length(state.markers))
@@ -524,16 +535,16 @@ function _first_ice_temperatures(
         f = dot4(melted.(grid_vector(i, j, tk2)), w)
         # Rock whose ice agrees with the nodes takes their temperature to the last bit
         ice.filling === nothing && abs(f - melted(T[m])) < 1.0e-12 && continue
-        iszero(core.phim[m]) && continue
+        iszero(phim[m]) && continue
         iszero(core.rhocptotalm[m]) &&
             throw(DomainError(0.0, "rock marker $m needs a heat capacity to melt its ice"))
-        T_latent = ice.heat * core.phim[m] / core.rhocptotalm[m]
+        T_latent = ice.heat * phim[m] / core.rhocptotalm[m]
         if ice.filling === nothing
             T[m] = compute_ice_enthalpy_temperature(
                 T[m] + T_latent * f, T_latent; ice.range...
             )
         else
-            a = core.phim[m] / core.rhocptotalm[m]
+            a = phim[m] / core.rhocptotalm[m]
             rock = (; a, T0=core.tkm[m], latent=T_latent)
             H = map(Tn -> stored_enthalpy(ice, Tn; rock...), grid_vector(i, j, tk2))
             T[m] = stored_enthalpy_temperature(ice, dot4(H, w); rock...)
