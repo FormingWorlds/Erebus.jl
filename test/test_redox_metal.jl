@@ -602,19 +602,20 @@ end
         cfg = CoreFormationConfig(;
             percolation_active=true, settling_active=false, k_metal_ref=1.0e-9
         )
-        # The receiver cell has either two identical markers or one overfull marker.
-        bulk = [donor, p, other]
+        # A third cell above the limit must retain its metal during exchange above it.
+        bulk = [donor, p, other, 0.80]
+        saturate = isapprox(donor, 0.80; atol=eps())
         initial = copy(bulk)
         result = apply_metal_segregation!(
-            fill(2.5 * co.dx, 3),
-            [3.5, 4.5, 4.5] .* co.dy,
-            ones(Int, 3),
-            fill(1350.0, 3),
-            fill(0.05, 3),
+            fill(2.5 * co.dx, 4),
+            [3.5, 4.5, 4.5, 5.5] .* co.dy,
+            ones(Int, 4),
+            fill(1350.0, 4),
+            fill(0.05, 4),
             bulk,
             copy(bulk),
-            3,
-            1.0e3,
+            4,
+            saturate ? 1.0e4 : 1.0e3,
             cfg;
             coords=co,
             xcenter=co.xsize / 2,
@@ -622,13 +623,14 @@ end
             rplanet=1.0e6,
             gx=zeros(co.Ny1, co.Nx1),
             gy=fill(0.1, co.Ny1, co.Nx1),
-            Fm=zeros(3),
+            Fm=zeros(4),
             spherical_metric=false,
             sensible_heat_exchange=false,
             dissipation_heating=false,
         )
         @test result.raw_conservation_rel_error < 1.0e-10
         @test sum(bulk) ≈ sum(initial) rtol=1.0e-10
+        @test bulk[4] ≈ initial[4] atol=1.0e-14
         if other > cfg.phi_pack
             @test bulk[3] ≈ initial[3] atol=1.0e-14
         else
@@ -638,8 +640,12 @@ end
             @test 0 < result.n_subcycles <= cfg.max_subcycles
             @test cfg.phi_pack < bulk[1] < initial[1]
             @test p < bulk[2] <= cfg.phi_pack
+            if saturate
+                @test bulk[2] ≈ cfg.phi_pack atol=1.0e-14
+            end
             @test initial[1] - bulk[1] ≈ (bulk[2] - p) + (bulk[3] - other) atol=1.0e-14
         else
+            @test iszero(result.n_subcycles)
             @test bulk ≈ initial atol=1.0e-14
         end
     end
@@ -785,14 +791,14 @@ end
     end
 end
 
-@testset "Drops sink from rock at 0.67 into the cell below" begin
+@testset "Drops sink from rock at $donor into the cell below" for donor in (0.67, 0.80)
     co = GridCoordinates(GridConfig(; Nx=5, Ny=9, xsize=25000.0, ysize=45000.0))
     cfg = CoreFormationConfig(; percolation_active=true, settling_active=true)
     melt = 0.6
     @test melt > cfg.F_perc_end > cfg.F_settle_start
-    receivers = (0.0, 0.60, 0.65, 0.68)
+    receivers = (0.0, 0.60, 0.65, 0.68, 0.80)
     gains = map(receivers) do p
-        bulk = [0.67, p]
+        bulk = [donor, p]
         result = apply_metal_segregation!(
             fill(2.5 * co.dx, 2),
             [3.5, 4.5] .* co.dy,
@@ -816,11 +822,11 @@ end
             dissipation_heating=false,
         )
         @test result.raw_conservation_rel_error < 1.0e-10
-        @test 0.67 - bulk[1] ≈ bulk[2] - p atol = 1.0e-14
+        @test donor - bulk[1] ≈ bulk[2] - p atol = 1.0e-14
         return bulk[2] - p
     end
     # A full or overfull cell takes nothing
-    @test all(isapprox.(gains[3:4], 0.0; atol=1.0e-14))
+    @test all(isapprox.(gains[3:end], 0.0; atol=1.0e-14))
     # Richardson-Zaki: an empty cell takes the largest flux, a crowded one its own flux
     flux(p) = p * (1 - p / 0.65)^4.5
     @test 1.0e-5 < gains[1] < 1.0e-1
@@ -920,10 +926,10 @@ end
         @test all(isapprox.(mass .* oxidised .* 0.071844, 0.15 .* silicate; rtol=1.0e-12))
         @test all(isapprox.(g.nFe3_m[rock] ./ oxidised, 0.08; rtol=1.0e-12))
         # Markers that are defined without a simulation start with the same iron
-        foreach(n -> fill!(n, 0.0), (g.nFe0_m, g.nFe2_m, g.nFe3_m))
         for options in (
-            (;), (; rhosolidm_val=[4000.0, 3500.0, 1.0]), (; rhosolidm_val=(4000, 3500, 1))
+            (;), (; rhosolidm_val=[4000.0, 3500.0, 3.0]), (; rhosolidm_val=(4100, 3600, 4))
         )
+            foreach(n -> fill!(n, NaN), (a.rhototalm, g.nFe0_m, g.nFe2_m, g.nFe3_m))
             densities = collect(get(options, :rhosolidm_val, cfg.materials.rhosolidm))
             Erebus.define_markers!(
                 a;
@@ -1149,9 +1155,12 @@ end
     @test 0.0 < after(0.15, -0.99 * inventory) < 0.15
     @test_throws DomainError after(-0.1, 0.1)
     @test_throws DomainError after(1.1, -0.1)
-    for rho in (0.0, -5450.0, NaN, Inf, -Inf), dn in (-0.1, 0.0, 0.1)
-        @test_throws DomainError Erebus.metal_fraction_after_reaction(0.20, dn, rho, 3300.0)
-        @test_throws DomainError Erebus.metal_fraction_after_reaction(0.20, dn, 5450.0, rho)
+    invalid = (0.0, -0.0, -5450.0, NaN, Inf, -Inf, big"1e400", big"1e-400")
+    for rho in invalid, dn in (-0.1, 0.0, 0.1)
+        metal_error = DomainError(rho, "Metal density must be finite and positive")
+        rock_error = DomainError(rho, "Silicate density must be finite and positive")
+        @test_throws metal_error Erebus.metal_fraction_after_reaction(0.20, dn, rho, 3300.0)
+        @test_throws rock_error Erebus.metal_fraction_after_reaction(0.20, dn, 5450.0, rho)
     end
 end
 
