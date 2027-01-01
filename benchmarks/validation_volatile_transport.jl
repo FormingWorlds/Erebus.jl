@@ -276,7 +276,7 @@ const SUITE_CASES = (
     ("mo_tf0p35", :mo, 65, 50_000.0, 120_000.0, 0.35, 10_000.0, 55),
     ("mo_tf0p42", :mo, 65, 50_000.0, 120_000.0, 0.42, 10_000.0, 55),
     ("mo_tf2p50", :mo, 65, 50_000.0, 120_000.0, 2.50, 10_000.0, 55),
-    ("hyd_tf1p10", :hyd, 65, 50_000.0, 120_000.0, 1.10, 15_000.0, 70),
+    ("hyd_tf1p10", :hyd, 129, 50_000.0, 120_000.0, 1.10, 15_000.0, 70),
     ("hyd_tf1p35", :hyd, 65, 50_000.0, 120_000.0, 1.35, 15_000.0, 70),
     ("hyd_tf1p65", :hyd, 65, 50_000.0, 120_000.0, 1.65, 15_000.0, 70),
     ("hyd_tf2p10", :hyd, 65, 50_000.0, 120_000.0, 2.10, 15_000.0, 70),
@@ -4279,6 +4279,30 @@ function escaped_share_limit(id::AbstractString)::Float64
 end
 
 """
+    cold_shell_thickness(share, radius) -> Float64
+
+Thickness [m] of the outer shell that holds `share` of the volume of a sphere.
+
+In a hydrous body that gets warm, only this cold shell keeps its bound water, so `share` is the bound
+fraction of the initial mineral water.
+
+# Arguments
+- `share`: Fraction of the volume [-], from 0 to 1.
+- `radius`: Radius of the sphere [m] (`> 0`).
+
+# Returns
+- `Float64`: Thickness of the shell [m], from 0 to `radius`.
+
+# Raises
+- `DomainError`: If `share` is not in [0, 1] or `radius` is not positive and finite.
+"""
+function cold_shell_thickness(share::Real, radius::Real)::Float64
+    0.0 <= share <= 1.0 || throw(DomainError(share, "Require a share from 0 to 1"))
+    0.0 < radius < Inf || throw(DomainError(radius, "Require a finite radius > 0"))
+    return radius * (1.0 - cbrt(1.0 - share))
+end
+
+"""
     metric_limit(id) -> NamedTuple
 
 Return `(; atol, rtol, comparison)` acceptance specification for metric `id`.
@@ -4675,7 +4699,7 @@ function expected_suite_references()::Dict{String,Float64}
     end
 
     for entry in SUITE_CASES
-        tag, _, nx, rp, _, tf_myr, dt_yr, nst = entry
+        tag, _, nx, rp, lbox, tf_myr, dt_yr, nst = entry
         if startswith(tag, "grid_nx")
             r = get_mo(rp, tf_myr, tag)
             out["core_radius_nx$(nx)"] = r.r_core_m
@@ -4698,7 +4722,11 @@ function expected_suite_references()::Dict{String,Float64}
         elseif startswith(tag, "hyd_")
             sfx = tag[5:end]
             r_hy = solve_hydrous_venting_sphere_1d(;
-                R_p=rp, t_form_yr=tf_myr * 1.0e6, dt_yr=dt_yr, n_steps=nst
+                R_p=rp,
+                t_form_yr=tf_myr * 1.0e6,
+                dt_yr=dt_yr,
+                n_steps=nst,
+                vent_depth=1.5 * lbox / (nx - 1),
             )
             out["hyd_f_bound_H2O_$(sfx)"] = r_hy.f_water_retained
             out["hyd_centre_t_final_$(sfx)"] = r_hy.T[1]

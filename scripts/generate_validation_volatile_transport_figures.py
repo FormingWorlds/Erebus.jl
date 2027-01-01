@@ -305,7 +305,7 @@ def build_dichotomy_figure(run_dir: Path, res_map: dict, t: dict):
         mfc="none",
         mew=1.4,
         color=t["blue"],
-        label=r"Bound $\mathrm{H_2O}$ (serpentine, 2-D Nx = 65)",
+        label=r"Bound $\mathrm{H_2O}$ (serpentine, 2-D)",
     )
     ax_a.set_xlabel(r"Formation time after CAIs $t_{\mathrm{form}}$ [Myr]")
     ax_a.set_ylabel(r"Retained $\mathrm{H}$ or bound $\mathrm{H_2O}$ fraction [-]")

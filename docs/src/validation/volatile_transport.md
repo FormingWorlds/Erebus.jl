@@ -294,6 +294,8 @@ The body that forms at `1.10` Myr retains water in its cold outer shell.
 The bound water in the 1-D model would fill a shell `4.2` km thick, about 2 cells on the 65-node grid.
 On that grid the bound fraction exceeds the 1-D value by more than the tolerance of `0.055`.
 Only the 129-node grid meets this tolerance.
+The suite therefore runs this body at `Nx = 129`, where the shell has `4.5` cells.
+The other 4 bodies keep `Nx = 65`, because their cold shells have at least `5.4` cells.
 
 The table compares the fraction of initial mineral water that remains bound after `1.05` Myr.
 The last column gives the water outside the rock at the final step, before any time correction.
