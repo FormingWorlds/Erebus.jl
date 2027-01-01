@@ -374,11 +374,14 @@ Either error changes how much metal reaches the core.
 The tests also fail if a run stops because a reaction lifts the metal fraction above the packing limit $\phi_{pack} = 0.65$.
 
 **What it tests.**
-The first part puts a cell with a metal fraction of $0.67$ above a cell that is below, at or above the packing limit.
-The silicate melt fraction of both cells is $0.60$, so the metal sinks as droplets.
+The upper cell starts with a metal fraction of $0.67$ or $0.80$.
+The cell below it starts below, at or above the packing limit.
+At a silicate melt fraction of $0.60$, the metal sinks as droplets.
 We measure how much metal the lower cell gains in $10^5$ s.
-The tests repeat this with metal that percolates through solid rock at $1350$ K.
-They also check that the upper cell keeps all metal that does not flow out.
+The percolation test uses solid rock at $1350$ K.
+It checks that a cell at $0.80$ can supply metal until the cell below reaches $0.65$.
+A third cell at $0.80$ has no markers below it to receive metal.
+It must retain its metal as the two cells above it exchange metal.
 A separate test imposes a small imbalance on 2 markers with unequal volumes.
 The correction must restore the total metal volume without filling a marker above the limit.
 The second part follows a sphere of $7$ km radius that starts with a metal fraction of $0.20$:
@@ -392,9 +395,11 @@ The second part follows a sphere of $7$ km radius that starts with a metal fract
 A face between 2 cells passes the smaller of 2 fluxes: what the upper cell can give and what the lower cell can take.
 Let $X_{fe}$ be the metal volume fraction.
 Other droplets slow the descent.
+For the droplet flux alone, the solver limits the fraction in each cell to $\phi_{pack}$.
+The markers keep any excess metal until it flows out.
 The metal volume flux divided by the speed of an isolated droplet is $X_{fe} (1 - X_{fe} / \phi_{pack})^{4.5}$.
 This is a hindered settling law of the [Richardson and Zaki (1954)](../reference/bibliography.md#Silicate-Melting-and-Magma-Rheology) type, which the model scales with $\phi_{pack}$.
-The flux has its largest value at $X_{fe} = \phi_{pack} / 5.5 = 0.118$.
+The flux has its largest value at $X_{fe} = \phi_{pack} / 5.5 \approx 0.118$.
 A lower cell below this value takes the largest flux.
 A lower cell above it takes the flux of its own metal fraction, and a full cell takes nothing.
 In each reaction we count the iron in metal and oxide per kilogram of dry rock on each marker.
@@ -423,9 +428,12 @@ A cut at the packing limit would remove iron where it formed and change the comp
 ```
 
 **How to read the plot.**
-Panel (a) plots inflow relative to inflow into an empty cell against the initial metal fraction of the lower cell.
+Panel (a) shows the case in which the upper cell starts at $0.67$.
+The horizontal axis gives the initial metal fraction of the lower cell.
+The vertical axis gives the inflow divided by the inflow into an empty cell.
 The solid line is the settling law, the dots are `Erebus.jl`, and the dash-dot line is the packing limit.
-The test checks the ratio of the inflows at $0$ and $0.60$, and zero inflow at $0.65$ and $0.68$.
+The test compares the ratio of inflows at $0.0$ and $0.60$ with the ratio from the settling law.
+At $0.65$ and $0.68$, the expected inflow is zero.
 The inflow at $0.60$ is too small to see, and the other dots illustrate the curve.
 Panel (b) shows the largest metal fraction after each step.
 The blue circles must rise above the dash-dot packing limit at exchange and stay there after the second flow.
@@ -441,9 +449,14 @@ It does not adjust this concentration when a reaction changes the silicate volum
 
 !!! details "Test details"
     - Reference: relative Richardson-Zaki flux, and the sum of metallic and oxidised iron before each step.
-    - Tolerance: `1.0e-3` relative on the ratio of the inflow at $0$ and at $0.60$; `1.0e-14` absolute on the inflow at $0.65$ and at $0.68$, and on the metal balance of the 2 cells; `1.0e-5` absolute on `0.65108`; `1.0e-12` absolute on the largest value `0.65`; `1.0e-10` relative on metal and iron over the flow and on the iron of each marker over the exchange; `1.0e-12` relative on the iron of a marker over the carbon reaction.
+    - Tolerance: the ratio of the inflows at $0.0$ and $0.60$ has a relative tolerance of `1.0e-3`.
+      The absolute tolerance on zero inflow at $0.65$, $0.68$ and $0.80$ is `1.0e-14`.
+      The same absolute tolerance applies to the metal balance between cells and to the final fractions of $0.65$ and $0.80$ in the percolation test.
+      In the sphere, the absolute tolerances on the largest fraction are `1.0e-5` for `0.65108` and `1.0e-12` for `0.65`.
+      The relative tolerance is `1.0e-10` for metal and iron during flow and for the iron of each marker during melt exchange.
+      The carbon reaction has a relative tolerance of `1.0e-12` on the iron of each marker.
     - Weighted correction: relative tolerance `1.0e-12` on the total metal volume and absolute tolerance `1.0e-14` on individual fractions.
-    - Test id: testsets "Drops sink from rock at 0.67 into the cell below", "Metal formed above the packing limit", "Weighted correction with an overfull marker" and "Carbon reduction conserves iron above the packing limit" in `test/test_redox_metal.jl`.
+    - Test id: testsets "Drops sink from rock at 0.67 into the cell below", "Drops sink from rock at 0.8 into the cell below", "Metal formed above the packing limit", "Carbon reduction conserves iron above the packing limit" and all cases that start with "Weighted correction with an overfull marker" in `test/test_redox_metal.jl`.
     - Command: `julia --project=. -e 'using Test; include("test/test_redox_metal.jl")'`.
     - Figure: `scripts/export_validation_core_packing_data.jl` measures the values, and `scripts/generate_validation_core_packing_figures.py` draws them.
 

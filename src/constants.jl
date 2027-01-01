@@ -376,12 +376,15 @@ Metal volume fraction after a reaction changes the metallic iron of a parcel.
 - `phi_fe`: Metal volume fraction before the reaction [-].
 - `dn_fe0`: Change of metallic iron per mass of dry rock [mol/kg].
 - `rho_metal`, `rho_solid`: Densities of the metal and the silicate [kg/m^3].
+  The mass and volume conversions use a minimum density of 100 kg/m^3 for each phase.
 
 # Returns
 - Metal volume fraction after the reaction [-], also above the packing limit.
   Despite rounding, a gain never lowers the fraction and a loss never raises it.
 
 # Throws
+- `DomainError` if either density is nonfinite or nonpositive in `Float64`, even for
+  zero iron change.
 - `DomainError` if `phi_fe` is outside [0, 1], the iron change is nonfinite, or the
   reaction leaves no silicate or consumes more metal than the marker holds. The latter allows
   `8 eps() / M_Fe` mol/kg: 16 roundings of `eps() / 2` on a mass fraction of at most 1,
@@ -393,8 +396,14 @@ Metal volume fraction after a reaction changes the metallic iron of a parcel.
     0.0 <= phi_fe <= 1.0 ||
         throw(DomainError(phi_fe, "Metal volume fraction must be in [0, 1]"))
     isfinite(dn_fe0) || throw(DomainError(dn_fe0, "Metallic iron change must be finite"))
+    rho_m = Float64(rho_metal)
+    rho_s = Float64(rho_solid)
+    (isfinite(rho_m) && rho_m > 0.0) ||
+        throw(DomainError(rho_metal, "Metal density must be finite and positive"))
+    (isfinite(rho_s) && rho_s > 0.0) ||
+        throw(DomainError(rho_solid, "Silicate density must be finite and positive"))
     iszero(dn_fe0) && return Float64(phi_fe)
-    initial = metal_volume_to_mass_fraction(phi_fe, rho_metal, rho_solid)
+    initial = metal_volume_to_mass_fraction(phi_fe, rho_m, rho_s)
     w = initial + dn_fe0 * M_Fe
     if dn_fe0 < 0
         rest = initial / M_Fe + dn_fe0
@@ -403,9 +412,9 @@ Metal volume fraction after a reaction changes the metallic iron of a parcel.
         )
         rest <= 0.0 && return 0.0
         # Rounding must not turn a small loss into a gain, or a small gain into a loss.
-        return min(Float64(phi_fe), metal_mass_to_volume_fraction(w, rho_metal, rho_solid))
+        return min(Float64(phi_fe), metal_mass_to_volume_fraction(w, rho_m, rho_s))
     end
     w < 1.0 ||
         throw(DomainError(w, "The reaction needs more silicate than the marker holds"))
-    return max(Float64(phi_fe), metal_mass_to_volume_fraction(w, rho_metal, rho_solid))
+    return max(Float64(phi_fe), metal_mass_to_volume_fraction(w, rho_m, rho_s))
 end
