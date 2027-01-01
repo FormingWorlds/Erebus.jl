@@ -771,10 +771,15 @@ include("test_helpers.jl")
         @test_throws ArgumentError load_config(text(false))
     end
 
-    @testset "A run refuses to start with $key above the packing limit" for (
+    @testset "A run rejects invalid $key (initial $metal, accreted $accreted)" for (
         key, metal, accreted
     ) in (
-        ("Xfe_bulk", 0.80, 0.10), ("Xfe_bulk_accreted", 0.20, 0.70)
+        ("Xfe_bulk", 0.80, 0.10),
+        ("Xfe_bulk", -0.1, 0.10),
+        ("Xfe_bulk", NaN, 0.10),
+        ("Xfe_bulk_accreted", 0.20, 0.70),
+        ("Xfe_bulk_accreted", 0.20, -0.1),
+        ("Xfe_bulk_accreted", 0.20, NaN),
     )
         # The settings come from Julia, so no file reader has checked them
         for flow in ((; percolation_active=true), (; settling_active=true))
