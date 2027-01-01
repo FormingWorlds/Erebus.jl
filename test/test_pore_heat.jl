@@ -172,6 +172,14 @@ end
         file = joinpath(dir, "pores.toml")
         write(file, "[thermodynamics]\npore_properties = \"temperature\"\n")
         @test load_config(file).thermodynamics.pore_properties === :temperature
+        # A configuration that no file gave is checked at the start of a run
+        for thermal in (
+            ThermalConfig(; pore_properties=:Temperature),
+            ThermalConfig(; pore_properties=:temperature, rho_ice=917.0),
+        )
+            built = SimulationConfig(; thermodynamics=thermal)
+            @test_throws ArgumentError Erebus.init_simulation(built; output_path=dir)
+        end
     end
 end
 
