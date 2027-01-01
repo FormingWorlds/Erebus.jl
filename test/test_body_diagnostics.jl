@@ -691,16 +691,25 @@ end
     @test isapprox(two.T_formed_mean_K, two.T_mean_rock_K; rtol=1.0e-12)
     @test isapprox(two.formed_cold, 1.0 - v_in / solid; rtol=1.0e-6)
     @test isapprox(two.water_rock_length_m, 4.0 * v_in / solid; rtol=1.0e-6)
-    # Metal adds to the solid volume that weights the peak temperature and water to rock
-    # length. Only silicate contributes to the means for water formation.
-    core.v_metal_m .= ifelse.(.!inside .& rock, core.n_rock_m .* Erebus.VDˢ, 0.0)
-    metal = Erebus._marker_means(s.state.markers)
-    v_metal = 0.5 * (v_all - v_in)
-    T_solid = (solid * T_mean + 300.0 * v_metal) / (solid + v_metal)
-    @test isapprox(metal.T_peak_mean_K, T_solid; rtol=1.0e-6)
-    @test isapprox(metal.water_rock_length_m, 4.0 * v_in / (solid + v_metal); rtol=1.0e-6)
-    @test isapprox(metal.T_formed_mean_K, two.T_formed_mean_K; rtol=1.0e-12)
-    @test isapprox(metal.formed_cold, two.formed_cold; rtol=1.0e-12)
+    # Replace half the silicate in the porous shell with the same volume of metal.
+    # Peak temperature and flux length use the dry volume of both solids.
+    # The other means use the amount of water formed in the silicate.
+    shell = .!inside .& rock
+    core.n_rock_m[shell] .*= 0.5
+    core.v_metal_m[shell] .= core.n_rock_m[shell] .* Erebus.VDˢ
+    s.state.markers.groups.water_rock.WR_flux_m[shell] .= 1.0
+    metal = body_diagnostics(s.state, s.coords, s.cfg)
+    outer = solid - v_in
+    silicate = v_in + 0.5 * outer
+    T_formed = (1000.0 * v_in + 300.0 * 0.5 * outer) / silicate
+    length_mean = (4.0 * v_in + outer) / solid
+    @test isapprox(metal.phi, two.phi; rtol=1.0e-12)
+    @test isapprox(metal.M_rock_kg, silicate * Erebus.MD / Erebus.VDˢ; rtol=0.02)
+    @test isapprox(metal.T_mean_rock_K, T_mean; rtol=1.0e-6)
+    @test isapprox(metal.T_peak_mean_K, T_mean; rtol=1.0e-6)
+    @test isapprox(metal.water_rock_length_m, length_mean; rtol=1.0e-6)
+    @test isapprox(metal.T_formed_mean_K, T_formed; rtol=1.0e-6)
+    @test isapprox(metal.formed_cold, 1.0 - v_in / silicate; rtol=1.0e-6)
 end
 
 @testset "Hydrated rock counts in the means as the dry rock it was" begin
