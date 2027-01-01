@@ -201,7 +201,7 @@ active = true
 !!! warning "Impact heat of a large body"
     The heat of impacts leaves out the water and the ice in the pores of the accreted rock.
     In a run to the full size of the Moon, new rock therefore arrives too warm, by about 150 K at a radius of 1000 km.
-    The [known limits of the pore values](../explanations/hydration_and_hydrothermal.md#Ice-and-Water-in-the-Pores-with-Measured-Heat-Values) give this error for smaller bodies.
+    The [known limits of the pore values](../explanations/hydration_and_hydrothermal.md#Ice-and-Water-in-the-Pores-with-Measured-Heat-Values) give this error for radii of 100 to 1000 km.
 
 Load the configuration and execute the simulation in Julia:
 

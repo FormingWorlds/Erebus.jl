@@ -156,7 +156,7 @@ In 11 other random layouts the second difference reaches 3.3 % with the relaxati
 
 ### Ice and Water in the Pores with Measured Heat Values
 
-Ice and water conduct heat 10 to 110 times worse than the constant that the code uses by default, and they store up to 5 times more heat.
+Above about 120 K, ice and water conduct heat 10 to 110 times worse than the constant that the code uses by default, and they store up to 5 times more heat.
 A body with icy pores therefore keeps its heat longer than the default values show.
 The option `thermodynamics.pore_properties` chooses between the two:
 

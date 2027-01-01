@@ -266,6 +266,10 @@ It also shows how much the result depends on the time step and on the solution t
 
 **What it tests.**
 The body has a radius of 50 km on a grid of 65 by 65 nodes and heats up by radioactive decay.
+Its rock is weak and starts without bound water: the tensile strength is $5\times 10^4$ Pa, and the default is $6\times 10^7$ Pa.
+High pore pressure can open fractures (`poroelasticity.hydrofracture = true`, off by default).
+A step can take over the flow of the step before if little changed (`solver.stokes_skip_active = true`, off by default).
+The record file lists all settings that differ from the defaults.
 With ordinary passes alone this configuration stops at a peak temperature of about 893 K.
 All runs with the joint solve that start there continue to 910 K.
 

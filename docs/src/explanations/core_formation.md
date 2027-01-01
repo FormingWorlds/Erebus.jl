@@ -14,7 +14,7 @@ Configuration options and parameter bounds appear in [Configuration Schema](../r
 ### Eutectic Melting Window and Liquid Alloy Density
 
 Metallic alloy melts progressively across a narrow 50 K eutectic melting window starting at 1213 K, absorbing metal fusion latent heat through an augmented apparent heat capacity.
-The mobile liquid metal volume fraction $\phi_m$ on each rock parcel equals its metal share $X_\mathrm{fe,bulk}$ (metal over metal and dry silicate, by volume; see [Rock That Holds Metal](porosity_sintering.md#Rock-That-Holds-Metal)) multiplied by the temperature-dependent alloy melt fraction $F_\mathrm{fe}(T) \in [0, 1]$:
+The volume fraction $\phi_m$ of mobile liquid metal in the dry solid of each rock parcel equals its metal share $X_\mathrm{fe,bulk}$ (metal over metal and dry silicate, by volume; see [Rock That Holds Metal](porosity_sintering.md#Rock-That-Holds-Metal)) multiplied by the temperature-dependent alloy melt fraction $F_\mathrm{fe}(T) \in [0, 1]$:
 
 $$F_\mathrm{fe}(T) = \mathrm{clamp}\!\left(\frac{T - T_\mathrm{eutectic}}{\Delta T_\mathrm{metal}},\,0,\,1\right), \qquad \phi_m = X_\mathrm{fe,bulk}\,F_\mathrm{fe}(T)$$
 

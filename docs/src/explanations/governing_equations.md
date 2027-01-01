@@ -198,7 +198,7 @@ Changes that pass this check can add up over many steps, so the remainder at the
     The lost share of a node is its lost volume divided by this pore volume, and $f_m$ is the sum of the shares of the 4 nodes with the same weights.
     A node without pore volume has the share 0: its vent takes nothing, and the flow that leaves or enters it counts as flow to air.
     The sum of the losses over the markers therefore equals the sum over the nodes to rounding.
-    The vents of a node take the liquid pore water above `poroelasticity.phimin` first, and then pass on water that flows in during the step.
+    The vents of a node first pass on the water that flows in during the step, and then take the liquid pore water above `poroelasticity.phimin`.
     The divergence uses the face fluxes and the face weights of the solved continuity row.
 
     A marker that fills a gap takes half of the rock of its nearest marker (`replenish_markers!`).

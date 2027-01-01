@@ -291,7 +291,7 @@ It is not the factor by which every error grows.
     If a step is not accepted, the solve halves it, up to 15 lengths in total.
     A step that must lower a residual cannot raise the other one above 1000 times its start value (or 1000 times its limit: 1 for the flow, `solver.yerrmax` for the stress).
     At a limit of the viscosity (`solver.etamin`, `solver.etamax`) the derivative is the one that points into the allowed range.
-    A node at `solver.etamin` with a stress above its yield stress counts as an excess, as in the ordinary loop.
+    In the yield residual that `solver.yerrmax` limits, a node at `solver.etamin` with a stress above its yield stress counts as an excess, as in the ordinary loop.
     The pass matrix acts on $\ln \eta$ of the yielding nodes and $\ln r$ of the open faces, at fixed venting coefficients.
     Nodes at a viscosity limit and faces at the largest fracture permeability do not respond to a small change and are left out.
     It needs one factorisation of the flow matrix and one solution of a linear system for each of these nodes and faces.

@@ -88,7 +88,8 @@ This check fails if any part of a time step turns temperature into heat with a h
 **What it tests.**
 A closed box of rock with $20$ percent of pores warms from $170$ to $300$ K, and then loses the same heat again.
 Its ice melts and freezes on the way.
-We do this with steps of about $1$ and $10$ K, and with fresh water and water that holds $20$ percent of salt.
+We do this with steps of about $10$ K for fresh water and for water that holds $20$ percent of salt.
+For fresh water we repeat it with steps of about $1$ K.
 
 **How we know the right answer.**
 The heat that the box has received sets its temperature.
@@ -137,6 +138,7 @@ A sphere of $50$ km radius with $52$ percent of pores starts frozen at $170$ K, 
 The decay of $^{26}$Al warms it, and its surface stays at $170$ K.
 No water flows and no rock reacts.
 We compare the temperature at the centre and at half the radius for $6$ Myr.
+The automated test covers the first $1.2$ Myr, in which the ice melts.
 The centre of this large body hardly feels the surface, so its temperature shows the heat capacity and not the conductivity.
 A second sphere of $30$ km radius cools by conduction within $4$ Myr, and its temperature depends on the conductivity.
 
@@ -189,7 +191,8 @@ This check fails if flowing water carries too much or too little heat for the he
 **What it tests.**
 A closed square of wet rock is $5$ K warmer at its bottom than at its top.
 Water begins to turn over if the Rayleigh number is above a threshold.
-We give the water a small push and follow its speed $10$ percent below, at and $10$ percent above this threshold.
+We give the water a small push and follow its speed $10$ percent below and $10$ percent above this threshold.
+The figure also shows a run at the threshold.
 
 **How we know the right answer.**
 [Lapwood (1948)](../reference/bibliography.md#Hydrothermal-Convection-and-Fluid-Transport) showed that the threshold is $4\pi^2$.

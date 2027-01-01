@@ -142,7 +142,7 @@ The tables below list the marker update, atmospheric coupling, advection, telesc
 |:---|:---|:---|:---|
 | $T_\mathrm{int}, T_\mathrm{eq}$ | Interior radiating temperature and irradiation equilibrium temperature | $\text{K}$ | `compute_guillot_surface_temperature` (`src/atmosphere.jl`) |
 | $\tau_\mathrm{IR}, f_\gamma(\tau_\mathrm{IR})$ | Thermal infrared optical depth and semi-grey temperature factor | dimensionless | `compute_guillot_surface_temperature` (`src/atmosphere.jl`) |
-| $q_{\mathrm{D,face}}$ | Outward Darcy volume flux across a venting surface face | $\text{m/s}$ | `compute_vent_conductance!` (`src/numerics/thermal.jl`) |
+| $C_\mathrm{face}$ | Hydraulic conductance of a vent at a surface face, per cell volume | $\text{Pa}^{-1}\text{s}^{-1}$ | `compute_vent_conductance!` (`src/numerics/thermal.jl`) |
 | $\phi_\mathrm{min}$ | Minimum residual water-filled rock porosity floor | dimensionless | `poroelasticity.phimin` (`src/config.jl`) |
 | $\Delta t$ | Active computational time step | $\text{s}$ | `state.dt` (`src/simulation/loop.jl`) |
 | $\mathrm{step}$ | Active simulation step index | dimensionless | `state.timestep` (`src/simulation/loop.jl`) |

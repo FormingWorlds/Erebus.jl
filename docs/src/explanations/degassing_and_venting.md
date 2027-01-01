@@ -412,8 +412,9 @@ Any carbon exceeding the surface graphite saturation ceiling accumulates in the 
     The outflow of the solved row and the outflow of the rule then differ by less than $10^{-9}$ of a cell volume in the step.
     If a set of states comes back, each vent that jumps between 2 states is opened.
     If this set was also solved before, or after 20 repeated solutions, the step does not converge, and the run repeats it with a shorter time step.
-    The vents take the free water of the markers first, in proportion to the volume $V_\mathrm{drain}$ of each marker.
-    The rest of the outflow is water that the flow brings in the same step, and it passes through the cell.
+    The vents first take the water that the flow brings in the same step, and it passes through the cell.
+    The rest of the outflow is free water of the markers, in proportion to the volume $V_\mathrm{drain}$ of each marker.
+    In a cell with ice, the markers share the whole outflow in proportion to $V_\mathrm{drain}$, and by their pore volume where this is not enough.
     In the next equation $\rho_f$ is the density of the pore water in $\text{kg/m}^3$.
     `M_vent_total` counts the vented pore water in kg, over the ring length $2 r_m$ of a marker at the distance $r_m$ from the centre; `venting.latent_cooling = true` (default) applies volumetric cooling $Q_\mathrm{lat} = -L_\mathrm{vap}\rho_f S_\mathrm{vent} \le 0$ in $\text{W/m}^3$.
     The vented water is liquid, so it needs the heat of evaporation $L_\mathrm{vap} = L_\mathrm{sub} - L_f = 2.496\times 10^6\;\text{J/kg}$.

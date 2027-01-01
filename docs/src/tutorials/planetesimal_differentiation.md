@@ -16,11 +16,11 @@ Water in the pores is above its melting point.
 The reference porosity is `thermodynamics.phim0 = 0.20`.
 With `solver.randomize_composition = true`, each rock marker gets a porosity $\phi$ between 0.10 and 0.30.
 
-The density calculation assigns a volume fraction of 0.20 to Fe-FeS metal (`coreformation.Xfe_bulk`).
-It splits the remaining 0.80 between silicate and pore fluid.
-At $\phi = 0.20$, the density weights are 0.64 for silicate, 0.16 for fluid and 0.20 for metal.
-The water budget instead counts pore water over the full marker volume, with weight $\phi$.
-Use the volume of each rock marker to weight its contribution to that budget.
+The metal share `coreformation.Xfe_bulk` is the volume of Fe-FeS metal over the volume of metal and dry silicate, here 0.20.
+The pores come on top of this solid.
+At $\phi = 0.20$, dry rock therefore holds 64 percent silicate, 16 percent metal and 20 percent pore fluid by volume.
+The density of the rock and its water budget both use these shares.
+Use the volume of each rock marker to weight its contribution to the water budget.
 
 The sketch illustrates a possible outcome of a cold start.
 
@@ -66,7 +66,7 @@ Heating and dehydration can raise the pore pressure $P_f$ above the total pressu
 With hydrofracture active, permeability increases when $P_f - P_t$ exceeds the tensile strength $\sigma_t$ of the rock.
 - Overpressured fluids discharge through surface fractures.
 - The surface vents take liquid water only, so water stays in the body where the outermost rock is frozen ([Ice Stays in the Rock](../explanations/degassing_and_venting.md#Ice-Stays-in-the-Rock)).
-- The vented water takes its heat of evaporation ($L_{\text{vap}} \approx 2.50\times 10^6\text{ J/kg}$) from the rock at the surface, which limits the heating there.
+- With `venting.active = true` (off in this run), the vented water takes its heat of evaporation ($L_{\text{vap}} \approx 2.50\times 10^6\text{ J/kg}$) from the rock at the surface, which limits the heating there.
 
 ### 4. Silicate Melting and Magma Rheology
 
