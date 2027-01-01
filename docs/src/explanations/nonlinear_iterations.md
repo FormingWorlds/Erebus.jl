@@ -419,14 +419,16 @@ It checks shear viscosity at a cell corner (a basic node) only if the mask inclu
 10. The last step needed no thermal `DTmax` cut.
     If the next full solve shows velocity drift above $2\times 10^{-3}$ cells per step, the solver pauses reuse for at least two steps.
 
+### Extra checks for surface vents
+
 With active surface vents, the set of cells in the body must match that of the last solve.
 A vent cell lies in the body and shares a face with the air.
 Cells with prescribed pressure cannot hold a vent.
-The solver checks these conditions in each vent cell.
+The solver applies the following checks to each vent cell.
 
 - A vent needs a new solve if the last pressure solve used the water-limited state for that vent.
 - At the last vent rate, the outflow over the proposed step must fit the available water supply.
-  This supply equals the free pore water plus the net inflow over the step.
+  The supply is the liquid water available above the minimum porosity plus the net inflow over the step.
   If the outflow exceeds this supply, Erebus solves for flow again.
 - For partly or fully melted pore water, the solver compares the natural logarithms of the melted fractions.
   With the default settings, the absolute difference from the last solve must be at most 0.10.

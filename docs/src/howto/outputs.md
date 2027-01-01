@@ -1,7 +1,8 @@
 # Output Inspection and Checkpoint Resumption
 
 Erebus saves checkpoints in the HDF5-compatible binary format [JLD2.jl](https://github.com/JuliaIO/JLD2.jl).
-The tables in `telemetry.csv`, `body.csv` and `profile.csv` give the time evolution of the body and its radial profiles.
+Set `output.mode` to `"telemetry"` or `"both"` for a time series in `telemetry.csv`.
+Set `output.body_diagnostics = true` for totals in `body.csv` and radial profiles in `profile.csv`.
 Use the checkpoint to inspect individual grid cells and markers or to resume a run.
 
 ---
@@ -113,7 +114,7 @@ println("Pore fluid overpressured cells (peff < 0): ", count(peff .< 0))
 ## Resuming Simulations from Checkpoints
 
 A [compatible checkpoint](#Restart-Semantics-and-Config-Differences) lets you continue a run from the next time step.
-See the [determinism contract](#Determinism-Contract) for the conditions that give bitwise agreement with a continuous run.
+See the [determinism contract](#Determinism-Contract) for the limits on bitwise agreement with a continuous run.
 
 ### 1. Via Command Line
 
@@ -157,14 +158,24 @@ If a write stopped partway through a row, check that row before restart.
 A cut number can look complete once Erebus fills the rest of the row with empty fields.
 The field count alone can also put values under the wrong column names.
 
-At restart, Erebus checks the rows even if the header lists all 32 columns.
+Erebus recognises the 32 column names in order, a prefix of that list, or the list without the 2 water diagnostics.
+The 2 water diagnostics are `water_budget_remainder` and `water_counted_per_vented`.
+At restart, Erebus extends a shorter recognised header to 32 columns and checks the length of each row.
+It also checks rows under the full header.
 It renames `M_vent_H2O` to `M_vent_H2O_dissolved` and leaves missing fields empty.
-In a row with 24 fields, Erebus treats the last 2 as water diagnostics.
-In a row with 30 fields, it treats the last 8 as data from the [joint solves](#Joint-Solves-in-the-Telemetry-File).
-A row cut at either length gets the same treatment.
+
+- In a row with 23 fields, field 23 counts joint solves only under a header with joint solves and no water diagnostics.
+- In a row with 24 fields, Erebus treats the last 2 as water diagnostics.
+- In rows with 25 to 29 fields under a shorter header, joint data start at field 23.
+  Under the full header the values stay in their named columns.
+- In a row with 30 fields, the last 8 give data from the [joint solves](#Joint-Solves-in-the-Telemetry-File).
+
+Erebus applies the same rules to incomplete rows.
 If a 32-field row stops at field 30, Erebus moves fields 23 to 30 two columns to the right.
 
-If Erebus does not recognise the header, it keeps the existing rows and appends new rows with 32 fields.
+If Erebus does not recognise the header, it writes new rows with 32 fields without changing the header.
+If the file lacks a final line break, the first new row joins the last line of the file.
+In this case, select a new `output.telemetry_file` before restart.
 
 ---
 
@@ -315,7 +326,8 @@ With a fixed seed, reproducibility depends on the direct solver and the settings
   In buffered mode, rounding can differ between one thread and several because the code adds marker contributions in a different order.
   This property of marker projection does not guarantee bitwise agreement of the entire simulation.
 - Process isolation: when running parameter sweeps with `run_ensemble`, each ensemble member executes in an isolated worker process with an independent seed (`spec.seed + i`).
-- For bitwise restart continuity, use the default UMFPACK solver and leave `solver.stokes_skip_active = false`.
+- For bitwise restart continuity, keep the same seed and all time and solver settings that affect the calculation.
+  Use the default UMFPACK solver and leave `solver.stokes_skip_active = false`.
   Keep `output.transfer_log_mode` unchanged to preserve the transfer log.
   With flow reuse enabled, a restart always solves for flow on the first step, which a continuous run can skip.
   Parallel PARDISO reductions can also change the last bits after a restart.
@@ -342,7 +354,8 @@ The checkpoint stores these data.
 
 When you resume from a checkpoint:
 - The solver loads the `SimulationState` and `GridCoordinates` directly into memory.
-- Marker generation and seeding routines do not run; the exact pseudo-random generator state (`rng`) restores from the checkpoint.
+- Erebus restores the saved pseudo-random generator state (`rng`) if `solver.seed` stays the same.
+  A different seed starts a new random sequence.
 - Time integration resumes from `timestep = loaded_step + 1`.
 - Grid settings (`Nx`, `Ny`, `xsize`, `ysize`) and `[geometry]` settings must match the checkpoint, also with `--force-restart-config`, or the solver raises a `CheckpointError`.
   `geometry.spherical_flow` takes the value of `geometry.spherical_metric` when the file does not set it; if the checkpoint has `spherical_metric = true` and `spherical_flow = false`, set `geometry.spherical_flow = false` in the restart file.

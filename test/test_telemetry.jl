@@ -214,7 +214,7 @@ using JLD2
                 @test fields == [string.(1:22); ""; ""; string.(23:n); fill("", 30 - n)]
             end
 
-            # A single parent row must trigger the rewrite under the full header.
+            # One 24-field or 30-field row requires a rewrite even under the full header.
             for (input, output) in ((water_row, expected[3]), (row, expected[4]))
                 write(path, header * "\n" * input * "\n")
                 close(init_telemetry(tmpdir; append=true))
