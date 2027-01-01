@@ -691,11 +691,14 @@ end
     @test isapprox(two.T_formed_mean_K, two.T_mean_rock_K; rtol=1.0e-12)
     @test isapprox(two.formed_cold, 1.0 - v_in / solid; rtol=1.0e-6)
     @test isapprox(two.water_rock_length_m, 4.0 * v_in / solid; rtol=1.0e-6)
-    # As much metal as silicate inside: it counts for the solids, but not for the water
-    core.v_metal_m .= ifelse.(inside .& rock, core.n_rock_m .* Erebus.VDˢ, 0.0)
+    # As much metal as silicate in the porous rock: it counts for the solids, but not for the
+    # water
+    core.v_metal_m .= ifelse.(.!inside .& rock, core.n_rock_m .* Erebus.VDˢ, 0.0)
     metal = Erebus._marker_means(s.state.markers)
-    T_solid = (solid * T_mean + 1000.0 * v_in) / (solid + v_in)
+    v_metal = 0.5 * (v_all - v_in)
+    T_solid = (solid * T_mean + 300.0 * v_metal) / (solid + v_metal)
     @test isapprox(metal.T_peak_mean_K, T_solid; rtol=1.0e-6)
+    @test isapprox(metal.water_rock_length_m, 4.0 * v_in / (solid + v_metal); rtol=1.0e-6)
     @test isapprox(metal.T_formed_mean_K, two.T_formed_mean_K; rtol=1.0e-12)
     @test isapprox(metal.formed_cold, two.formed_cold; rtol=1.0e-12)
 end

@@ -89,12 +89,16 @@ end
     @test isapprox(acc.water_budget.now, water(); rtol=1.0e-10)
 end
 
-@testset "Metal that moves in rock with dry pores leaves the water budget empty" begin
-    cfg = RMV.metal_body_config(; flow=true, reaction=false, phi0=1.0e-4, T0=300.0)
+@testset "Metal leaves the budget of dry pores empty, $name" for (name, spherical_flow) in (
+    ("spherical flow", true), ("planar flow", false)
+)
+    small = (; x=0.33, reaction=false, phi0=1.0e-4, T0=300.0)
+    cfg = RMV.metal_body_config(; flow=true, small...)
+    geometry = RMV.with_fields(cfg.geometry; spherical_flow)
     dry = RMV.with_fields(cfg.porosity; model=:henke2012, phi_init=0.3)
     X0 = Erebus.SVector(0.0, 0.0, NaN)
     materials = RMV.with_fields(cfg.materials; XWsolidm_init=X0)
-    s = RMV.body_state(RMV.with_fields(cfg; porosity=dry, materials))
+    s = RMV.body_state(RMV.with_fields(cfg; porosity=dry, materials, geometry))
     core, acc = s.state.markers.core, s.state.accumulators
     core.tkm[core.tm .< 3] .= 1300.0
     v0 = copy(core.v_metal_m)
