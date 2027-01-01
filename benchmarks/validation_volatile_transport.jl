@@ -239,13 +239,10 @@ const HYD_WATER_START_KG =
         ) + HYD_PHI_INIT * RHO_FLUID_HYD
     )
 const SUBTHRESHOLD_ATOL = 1.0e-3
-const ESC_FRAC_ATOL_NX33 = 0.035
-const ESC_FRAC_ATOL_NX65 = 0.020
-const ESC_FRAC_ATOL_NX129 = 0.015
-const ESC_FRAC_ATOL_R35 = 0.050
-const ESC_FRAC_ATOL_R50 = 0.020
-const ESC_FRAC_ATOL_R150 = 1.5e-3
-const ESC_FRAC_ATOL_R300 = 3.5e-4
+# Limits of the escaped share over its 1-D value, see `escaped_share_limit`
+const ESC_FRAC_SHARE_NX33 = 0.50
+const ESC_FRAC_SHARE_NX65 = 0.25
+const ESC_FRAC_SHARE_NX129 = 0.15
 
 const EXPECTED_METRIC_IDS = (
     "enthalpy_residual_1d",
@@ -4252,6 +4249,36 @@ function metric_units(id::AbstractString)::String
 end
 
 """
+    escaped_share_limit(id) -> Float64
+
+Limit [-] of the escaped share `id`: 50, 25 and 15 percent of its pinned 1-D value for 33, 65 and 129
+nodes. The bodies of the radius sweep have 65 nodes.
+
+A limit in proportion to the 1-D value never exceeds half of it, so a run without escape fails on
+every grid. The limits grow with the cell size, as the error of the grid does.
+
+# Arguments
+- `id`: Metric identifier that starts with `esc_frac_total_`.
+
+# Returns
+- `Float64`: Absolute limit [-].
+
+# Raises
+- `ArgumentError`: If `id` is unknown or belongs to another quantity.
+"""
+function escaped_share_limit(id::AbstractString)::Float64
+    startswith(id, "esc_frac_total_") ||
+        throw(ArgumentError("'$id' is no metric of the escaped share"))
+    nx = metric_nx(id)
+    share = if nx <= 33
+        ESC_FRAC_SHARE_NX33
+    else
+        (nx <= 65 ? ESC_FRAC_SHARE_NX65 : ESC_FRAC_SHARE_NX129)
+    end
+    return share * suite_reference_value(id)
+end
+
+"""
     metric_limit(id) -> NamedTuple
 
 Return `(; atol, rtol, comparison)` acceptance specification for metric `id`.
@@ -4317,22 +4344,8 @@ function metric_limit(id::AbstractString)
     end
     startswith(id, "hyd_f_bound_H2O_") &&
         return (; atol=HYD_FBOUND_ATOL, rtol=0.0, comparison="isapprox")
-    if startswith(id, "esc_frac_total_nx")
-        at = if nx <= 33
-            ESC_FRAC_ATOL_NX33
-        else
-            (nx <= 65 ? ESC_FRAC_ATOL_NX65 : ESC_FRAC_ATOL_NX129)
-        end
-        return (; atol=at, rtol=0.0, comparison="isapprox")
-    end
-    id == "esc_frac_total_r35" &&
-        return (; atol=ESC_FRAC_ATOL_R35, rtol=0.0, comparison="isapprox")
-    id == "esc_frac_total_r50" &&
-        return (; atol=ESC_FRAC_ATOL_R50, rtol=0.0, comparison="isapprox")
-    id == "esc_frac_total_r150" &&
-        return (; atol=ESC_FRAC_ATOL_R150, rtol=0.0, comparison="isapprox")
-    id == "esc_frac_total_r300" &&
-        return (; atol=ESC_FRAC_ATOL_R300, rtol=0.0, comparison="isapprox")
+    startswith(id, "esc_frac_total_") &&
+        return (; atol=escaped_share_limit(id), rtol=0.0, comparison="isapprox")
     startswith(id, "closure_") &&
         return (; atol=CLOSURE_DRIFT_LIMIT, rtol=0.0, comparison="le_atol")
     if startswith(id, "hyd_water_added_")
