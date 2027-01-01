@@ -70,11 +70,13 @@ end
 
 Fill missing telemetry columns with empty fields.
 A restart can mix rows from different writers under one header.
-Rows with 24 fields include the water diagnostics, and rows with 30 fields
-include the joint solves instead. A truncated row of either length has the
-same interpretation. Under a shorter header, rows with 25 to 29 fields
-can only come from the joint writer. Under the full header these fields
-follow the column names.
+Rows with 24 fields include the water diagnostics.
+Rows with 30 fields include the joint solves instead.
+A truncated row of either length has the same interpretation.
+In a row with 23 fields, the last field counts joint solves only if the
+header lists joint solves without the water diagnostics.
+For rows with 25 to 29 fields, a shorter header puts joint data in field 23.
+Under the full header these fields follow the column names.
 A header can contain the first part of `header`, or all columns except the two water
 diagnostics before the joint solves. The name `M_vent_H2O` stands for
 `M_vent_H2O_dissolved`. Other headers stay unchanged.

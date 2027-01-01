@@ -1,6 +1,6 @@
 # Running Simulations
 
-This guide covers running `Erebus.jl` simulations from the command-line interface (CLI) and from within the Julia REPL.
+You can run `Erebus.jl` from the command-line interface (CLI) or the interactive Julia prompt (REPL).
 
 ---
 
@@ -46,14 +46,19 @@ julia --project=. launch.jl configs/default.toml --show_timer
 
 ### Forcing Restart Configuration Overrides
 
-When you resume execution from a checkpoint with `--restart`, Erebus compares the current configuration against the configuration saved in the checkpoint.
-You can change `time.n_steps`, `time.endtime`, `time.start_step` and `time.dxymax_air` without `--force-restart-config`.
-The same applies to all `[output]` settings except `track_water_rock_ratio` and `track_hydration_temperature`.
-A change to either tracking option requires `--force-restart-config`.
-Differences in `solver.seed` and the plastic loop acceleration settings (`solver.anderson_depth`, `solver.plastic_stall_passes`, `solver.joint_spread_starts`) are allowed too.
-You can also change `solver.direct_solver`, `solver.pardiso_nthreads`, `solver.pardiso_max_refine` and any solver setting that starts with `stokes_skip_`.
-Fundamental discretization properties (grid resolution `[grid]` and domain geometry `[geometry]`) are invariant across restarts and cannot be overridden.
-The porosity model (`porosity.model`) cannot be overridden either, because a restart cannot add or drop the dry porosity marker arrays.
+At restart, Erebus compares the current settings with those in the checkpoint.
+The comparison includes default values for settings that you omit from the configuration file.
+If a default differs from the saved value, set the saved value explicitly to keep it.
+
+These settings can change without `--force-restart-config`.
+
+- In `[time]`, you can change `n_steps`, `endtime`, `start_step` and `dxymax_air`.
+- In `[output]`, you can change all settings except `track_water_rock_ratio` and `track_hydration_temperature`.
+- In `[solver]`, you can change `seed`, `anderson_depth`, `plastic_stall_passes` and `joint_spread_starts`.
+  You can also change `direct_solver`, `pardiso_nthreads`, `pardiso_max_refine` and any setting that starts with `stokes_skip_`.
+
+The settings in `[grid]` and `[geometry]` must match the checkpoint even with `--force-restart-config`.
+The same applies to `porosity.model` because a restart cannot add or remove the marker arrays for dry porosity.
 Other differences raise a `CheckpointError` unless you supply `--force-restart-config` as in this example.
 
 ```bash
@@ -64,7 +69,7 @@ julia --project=. launch.jl configs/default.toml --restart output/output_00010.j
 
 ## Interactive Julia REPL Workflow
 
-You can load and execute simulations interactively within Julia:
+At the Julia prompt, load the package and check the configuration before you start the simulation.
 
 ```julia
 using Erebus

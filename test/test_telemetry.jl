@@ -214,6 +214,29 @@ using JLD2
                 @test fields == [string.(1:22); ""; ""; string.(23:n); fill("", 30 - n)]
             end
 
+            # A single parent row must trigger the rewrite under the full header.
+            for (input, output) in ((water_row, expected[3]), (row, expected[4]))
+                write(path, header * "\n" * input * "\n")
+                close(init_telemetry(tmpdir; append=true))
+                @test readlines(path) == [header, output]
+            end
+
+            # Field 23 is a joint count only under the joint header.
+            for first_line in headers
+                write(path, first_line * "\n" * join(1:23, ",") * "\n")
+                close(init_telemetry(tmpdir; append=true))
+                last_field = first_line == joint_header ? ",,23" * ","^7 : "23" * ","^9
+                @test readlines(path) == [header, short_row * "," * last_field]
+            end
+
+            # Under a full header, an incomplete row can include both water fields.
+            for n in 25:29
+                input = join(1:n, ",")
+                write(path, header * "\n" * input * "\n")
+                close(init_telemetry(tmpdir; append=true))
+                @test readlines(path) == [header, input * ","^(32 - n)]
+            end
+
             legacy = replace(header, ",M_vent_H2O_dissolved," => ",M_vent_H2O,")
             write(path, legacy * "\n" * complete * "\n")
             close(init_telemetry(tmpdir; append=true))

@@ -1,6 +1,8 @@
 # Output Inspection and Checkpoint Resumption
 
-`Erebus.jl` saves simulation checkpoints in the HDF5-compatible binary format [JLD2.jl](https://github.com/JuliaIO/JLD2.jl). This guide shows how to inspect output fields, post-process data, and resume simulations from saved checkpoints.
+Erebus saves checkpoints in the HDF5-compatible binary format [JLD2.jl](https://github.com/JuliaIO/JLD2.jl).
+The tables in `telemetry.csv`, `body.csv` and `profile.csv` give the time evolution of the body and its radial profiles.
+Use the checkpoint to inspect individual grid cells and markers or to resume a run.
 
 ---
 
@@ -57,7 +59,6 @@ A node at a viscosity limit and a face at the largest permeability do not respon
 A solution without computed eigenvalues is missing in `n_joint_unstable` and `n_joint_tipping`; its log line shows `growth = NaN`.
 A run that ends at `time.endtime` between two rows has the joint solves of its last steps only in the log.
 A run that restarts between two rows starts the counts at 0.
-A run that restarts into an older telemetry file adds the missing columns and leaves them empty in the old rows.
 
 ---
 
@@ -111,7 +112,8 @@ println("Pore fluid overpressured cells (peff < 0): ", count(peff .< 0))
 
 ## Resuming Simulations from Checkpoints
 
-`Erebus.jl` supports exact checkpoint resumption. You can continue execution from any saved checkpoint without recomputing earlier timesteps.
+A [compatible checkpoint](#Restart-Semantics-and-Config-Differences) lets you continue a run from the next time step.
+See the [determinism contract](#Determinism-Contract) for the conditions that give bitwise agreement with a continuous run.
 
 ### 1. Via Command Line
 
@@ -146,7 +148,23 @@ cfg = load_config("configs/hydrothermal_benchmark.toml")
 run_simulation(cfg; restart_from="output_hydrothermal/output_00010.jld2")
 ```
 
-When resuming, the solver reloads all grid fields and marker positions directly into memory, bypasses marker seeding, and resumes stepping forward from `timestep = loaded_step + 1`.
+Erebus loads the grid fields and marker positions from the [checkpoint](#Checkpoint-Contents).
+It resumes at `timestep = loaded_step + 1`.
+
+### Telemetry at restart
+
+If a write stopped partway through a row, check that row before restart.
+A cut number can look complete once Erebus fills the rest of the row with empty fields.
+The field count alone can also put values under the wrong column names.
+
+At restart, Erebus checks the rows even if the header lists all 32 columns.
+It renames `M_vent_H2O` to `M_vent_H2O_dissolved` and leaves missing fields empty.
+In a row with 24 fields, Erebus treats the last 2 as water diagnostics.
+In a row with 30 fields, it treats the last 8 as data from the [joint solves](#Joint-Solves-in-the-Telemetry-File).
+A row cut at either length gets the same treatment.
+If a 32-field row stops at field 30, Erebus moves fields 23 to 30 two columns to the right.
+
+If Erebus does not recognise the header, it keeps the existing rows and appends new rows with 32 fields.
 
 ---
 
@@ -172,7 +190,7 @@ With planar flow (`geometry.spherical_flow = false`) `M_H2O_cutoff` and `M_H2O_t
 The supply is the water that accreted rock and gas from melt or organic matter brought since the start.
 `water_budget_error` shows the net numerical loss or gain of water.
 An error of $10^{-3}$ means that the run gained 0.1 % of the water at the start and the supply.
-The last 2 columns separate the changes that the code counts from the rest of this error.
+`water_budget_remainder` and `water_counted_per_vented` separate the changes that the code counts from the rest of this error.
 
 The remainder is the net change of the water that no count explains.
 In a correct run only rounding is left in it.
@@ -186,7 +204,8 @@ The limit of `water_counted_per_vented` at the end of a run is `1.0e-3`.
 This column can be larger while little water has vented.
 
 The run does not stop at these 2 limits.
-Compare the last 2 columns with them at the last step of the run; `output.telemetrystep = 1` makes sure that this step has a row.
+Compare `water_budget_remainder` and `water_counted_per_vented` with their limits at the last step.
+Set `output.telemetrystep = 1` to include that step even if the run reaches `time.endtime` first.
 The function `check_water_budget` in `benchmarks/validation_water_budget.jl` does this comparison for the water budget of a saved state.
 In each step the run completes the water budget before it moves the markers, fills empty cells with copies of markers and enlarges the box.
 The next step checks the water after these 3 changes, so nothing checks them after the last step.
@@ -194,7 +213,6 @@ With `porosity.model = "henke2012"` the pores hold no water and the run keeps no
 A run that restarts from a checkpoint without a water budget starts the budget at the restart.
 For `check_water_budget`, count only the steps since the budget began.
 Its relative columns then count from the restart, while `M_vent_H2O_pore` keeps the water that vented before.
-A run that restarts into an older telemetry file adds the missing columns, leaves them empty in the old rows, and renames the old column `M_vent_H2O` to `M_vent_H2O_dissolved`.
 
 ---
 
@@ -302,10 +320,18 @@ With a fixed seed, reproducibility depends on the direct solver and the settings
   With flow reuse enabled, a restart always solves for flow on the first step, which a continuous run can skip.
   Parallel PARDISO reductions can also change the last bits after a restart.
 
-### Checkpoint Contents and Schema v2
+### Checkpoint Contents
 
-Binary checkpoint files (`.jld2`) use `schema_version = 2` and store the complete `SimulationState`:
-- Staggered grid fields (`GridArrays`): all 81 mesh arrays including pressure, velocities, Darcy fluxes, stresses, temperatures, and source terms.
+Erebus writes binary checkpoint files (`.jld2`) with `schema_version = 3`.
+Each rock marker stores its metal volume at the reference density in `v_metal_m`.
+The unit is cubic metres for spherical flow, or cubic metres per metre of depth for planar flow.
+A version 2 checkpoint lacks this volume.
+If the rock contains metal, Erebus refuses the restart because it cannot recover the metal volume of each marker.
+For rock without metal, Erebus sets the missing volumes to zero.
+
+The checkpoint stores these data.
+
+- Staggered grid fields (`GridArrays`), including pressure, velocities, Darcy fluxes, stresses, temperatures and source terms.
 - Marker arrays (`MarkerArrays`): core arrays (positions, temperatures, stresses, properties) and all optional chemical/mineral groups.
 - Accumulators (`SimulationAccumulators`): volatile inventories, planetary mass and radius, and core budgets.
 - Atmospheric state (`AtmosphereState`), volatile transfer log (`transfers` dataset of `TransferRecord` entries, bounded per step under the default `output.transfer_log_mode = :summary`, per-marker under `:full`, or empty under `:none`), exact `rng` generator state, and execution `timer`.

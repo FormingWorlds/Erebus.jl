@@ -19,7 +19,8 @@ Two nested fixed-point loops synchronize state-dependent properties within every
 $$\mathrm{YERRNOD} = \sqrt{\frac{1}{N_{\mathrm{yield}}}\sum_{i \in \mathrm{yield}}\left(\sigma_{\mathrm{II},i} - \sigma_{\mathrm{yield},i}\right)^2} < \texttt{yerrmax}$$
 
 The plastic loop can stall, reach the iteration limit or cycle between yield or fracture states.
-With hydrofracturing, pore water and the direct solver, it then tries a [joint solution](#Joint-Solution-of-Flow,-Yield-Viscosity,-and-Fracture-Resistance).
+For rock with pore water and hydrofracturing, Erebus can then try a [joint solve](#Joint-Solution-of-Flow,-Yield-Viscosity,-and-Fracture-Resistance).
+This requires `solver.hydromech_solver = "direct"`, `solver.anderson_depth > 0` and `poroelasticity.theta_frac = 1`.
 If either nonlinear loop fails to converge, the solver restores the state at the start of the step.
 It retries with the smaller of half the target time step and the next step proposed by the solver.
 
@@ -70,8 +71,7 @@ Exiting requires both yield convergence ($\mathrm{YERRNOD} < \texttt{yerrmax}$) 
     The coupled hydrofracture method uses $\max(\mathrm{YERRNOD}/\texttt{yerrmax}, \Delta\ln r / \texttt{hf\_tol})$, with $\texttt{hf\_tol} = 0.05$ by default.
     A decrease counts as progress if it exceeds $10^{-12}$ of the best value at the last such decrease.
     The loop stops after `solver.plastic_stall_passes` consecutive passes without progress (1000 by default).
-    For rock with pore water and hydrofracturing, the direct solver then tries the joint solution.
-    If that fails, the solver restores the snapshot and retries with the smaller of half the target step and the proposed next step.
+    If the [inner loop](#Outer-Thermochemical-and-Inner-Plastic-Loops) cannot use the joint solve or that solve fails, Erebus retries with a shorter step.
     When `venting.active = true`, each pass repeats its linear solve until the state of every vent (closed, open or limited) belongs to the solved pressures (`settle_vents!`), and only then updates the viscosities and the face resistances.
     A surface crack opens with the pressures of the solve before.
 
@@ -388,7 +388,11 @@ If any post-check detects plastic yielding, hydrofracture opening, surface venti
 ### Ten Safety Conditions for Skipping a Flow Solve
 
 On the first outer pass, reuse requires all ten conditions.
-If that pass reuses the flow solution, later passes recheck only condition 5 while reuse continues.
+While reuse continues, each later pass checks condition 5 before it tries reuse again.
+After a full flow solve, all later passes of that step also solve for flow.
+Each attempt to reuse the solution includes checks on the proposed time step, yield and fracture.
+Active surface vents require further checks on every such pass.
+
 The solver checks yield and volume sources across the grid.
 The reference is the last full flow solution that the solver stored for reuse.
 The solver selects pressure nodes in rock and a surrounding layer one cell wide to form a mask.
@@ -412,10 +416,22 @@ It checks shear viscosity at a cell corner (a basic node) only if the mask inclu
    Fluid displacement stays within 0.05 cells in this step alone.
 9. Temperature changes by at most 5 K from the reference.
    Absolute changes in the natural logarithms of porosity and viscosity stay within 0.05 and 0.10, respectively.
-   With surface vents, the logarithm of the liquid fraction of each surface cell must also stay within 0.10.
-   A cell that starts to melt or freezes completely needs a new solve.
 10. The last step needed no thermal `DTmax` cut.
     If the next full solve shows velocity drift above $2\times 10^{-3}$ cells per step, the solver pauses reuse for at least two steps.
+
+With active surface vents, the set of cells in the body must match that of the last solve.
+A vent cell lies in the body and shares a face with the air.
+Cells with prescribed pressure cannot hold a vent.
+The solver checks these conditions in each vent cell.
+
+- A vent needs a new solve if the last pressure solve used the water-limited state for that vent.
+- At the last vent rate, the outflow over the proposed step must fit the available water supply.
+  This supply equals the free pore water plus the net inflow over the step.
+  If the outflow exceeds this supply, Erebus solves for flow again.
+- For partly or fully melted pore water, the solver compares the natural logarithms of the melted fractions.
+  With the default settings, the absolute difference from the last solve must be at most 0.10.
+  A cell that starts to melt or freezes completely needs a new solve.
+  A cell that stays frozen passes this check.
 
 !!! details "Configuration keys and checkpoint state (solver.stokes_skip_active)"
     Enable via `solver.stokes_skip_active = true` (default `false`; [High-Resolution Cluster Runs](../howto/high_resolution_cluster_runs.md)).
