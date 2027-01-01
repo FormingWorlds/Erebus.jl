@@ -388,7 +388,7 @@ None of the 4 papers below describes a limit by the water that a cell can give i
 !!! details "Melted fraction of the markers, rate limit and heat of fusion in the code"
     `pore_liquid_fractions!` evaluates $f$ for each marker from its temperature at the start of the step, and `_melt_vented_ice!` evaluates $f_1$.
     `drainable_pore_volume` gives $V_\mathrm{drain}$, and `pore_water_share!` gives $f_\mathrm{cell}$, the mean of $f$ over the rock markers around a pressure node, weighted with their pore volumes.
-    The vents share their loss over the markers in proportion to $V_\mathrm{drain}$, so a frozen marker loses nothing beside a melted one.
+    In a cell with ice, the markers share the loss by the vents in proportion to $V_\mathrm{drain}$, so a frozen marker loses nothing to a vent while the melted ones beside it hold enough liquid water.
     `_inflow_ice_share` gives $1 - g$ for each pressure node, the mean share of ice in the cells upstream after the thermal solve, weighted with their fluxes into the cell.
     A marker gets the inflow and its ice from the 4 nodes around it.
     `_melt_vented_ice!` takes the heat $\Delta H$ after the marker update, with the heat capacity of the rock and the water that stay.

@@ -143,9 +143,9 @@ The vents take the volume $S_\mathrm{vent} V \Delta t$ from it, with the [vent r
 The markers around the pressure node of the cell share this loss.
 A vent can take the liquid pore water of a marker, down to the smallest porosity `poroelasticity.phimin`.
 In a run with vents, the markers of a cell without ice share the net loss by flow and vents in proportion to this liquid water.
-In a cell with ice they share only the loss by the vents in this way, and the loss by the flow follows their pore volume.
+In a cell with ice they share only the loss by the vents in this way, and the loss or gain by the flow follows their pore volume.
 Where the cell does not hold enough of this liquid water, the rest of the loss follows the pore volume.
-A net gain of water follows the pore volume as well.
+A net gain of a cell without ice follows the pore volume as well.
 Without vents the loss by the flow always follows the pore volume.
 Ice stays in the rock when a vent takes water ([Ice Stays in the Rock](degassing_and_venting.md#Ice-Stays-in-the-Rock)).
 A marker that loses the share $f_m$ of its pore water keeps its rock.
@@ -205,7 +205,8 @@ Changes that pass this check can add up over many steps, so the remainder at the
     Its total loss divided by its pore volume is $f_m$.
     A node without pore volume has the share 0: its vent takes nothing, and the flow that leaves or enters it counts as flow to air.
     The sum of the losses over the markers therefore equals the sum over the nodes to rounding.
-    The vents first pass on the water that flows in during the step, and the rest of their outflow is water that the pores held before.
+    In a cell without ice, the vents first pass on the water that flows into the cell during the step, and the rest of their outflow is water that the pores held before.
+    In a cell with ice, each marker splits its own vented water in this way, with its share of the inflow.
     The divergence uses the face fluxes and the face weights of the solved continuity row.
 
     A marker that fills a gap takes half of the rock of its nearest marker (`replenish_markers!`).
