@@ -117,6 +117,46 @@ const VT_SUITE_RECORD = DEFAULT_VOLATILE_TRANSPORT_SUITE_RECORD
         end
     end
 
+    @testset "The limits of the escaped share reject no escape and twice the escape" begin
+        shares = (
+            "nx33" => 0.50,
+            "nx65" => 0.25,
+            "nx129" => 0.15,
+            "r35" => 0.25,
+            "r50" => 0.25,
+            "r150" => 0.25,
+            "r300" => 0.25,
+        )
+        ids = filter(startswith("esc_frac_total_"), VTV.suite_metric_ids())
+        @test Set(ids) == Set("esc_frac_total_" * first(s) for s in shares)
+        for (tag, share) in shares
+            id = "esc_frac_total_$tag"
+            ref, lim = VTV.suite_reference_value(id), VTV.metric_limit(id)
+            @test isapprox(lim.atol, share * ref; rtol=1.0e-12)
+            @test VTV.metric_passes(ref, ref, lim)
+            @test !VTV.metric_passes(0.0, ref, lim) &&
+                !VTV.metric_passes(2.0 * ref, ref, lim)
+        end
+        @test_throws ArgumentError VTV.escaped_share_limit("core_radius_nx65")
+
+        # The exporter writes no 1-D value that differs from the one behind the limit
+        id = "esc_frac_total_nx65"
+        ref = VTV.suite_reference_value(id)
+        record(reference) = VolatileTransportExport.record_text(;
+            id=VTV.SUITE_RECORD_ID,
+            title="",
+            citation="",
+            comment="",
+            src_commit="",
+            config_sha256="",
+            summary=Dict{String,Any}(),
+            keys=String[],
+            metrics=[(; id, case="grid_nx65", nx=65, value=ref, reference)],
+        )
+        @test only(TOML.parse(record(ref))["metrics"])["status"] == "PASS"
+        @test_throws ArgumentError record(0.9 * ref)
+    end
+
     @testset "Case 1: 0-D Nernst partitioning, C-H-O-N-S graphite equilibrium, and escape" begin
         zd = VTV.evaluate_zero_d_benchmarks()
 
