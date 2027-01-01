@@ -183,8 +183,9 @@ Changes that pass this check can add up over many steps, so the remainder at the
 
 - The first step sets the water at the start, so the check before the reaction begins with the second step.
 - The budget does not check that the melt or the organic matter lost the amount that a source reports.
-- In an ordinary pass, a surface crack can open 1 solve or 1 step late.
-  The solver uses the pressures at the start of the pass to determine whether the crack opens.
+- Each [ordinary pass](degassing_and_venting.md#Boundary-Pressure-Drainage,-Ice-Sealing,-and-Cold-Trap-Back-Pressure) computes the flow at fixed viscosity and resistance.
+  The pressures at its start determine whether a surface crack opens.
+  A surface crack can therefore open a pass or a time step late.
 - The budget counts all pore water with the density of $1000\;\text{kg/m}^3$, also as ice and as hot water.
 - The solid velocity and the volume $n_m V_s / (1 - \phi_m)$ of a marker follow the same reaction, compaction and vents.
   The run does not compare the sum of these volumes with the space of the body on the grid.

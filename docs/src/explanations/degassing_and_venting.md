@@ -279,17 +279,29 @@ A limited cell gives up its free water and passes on all water that flows in.
 The solver fixes the state of each cell, solves the pressures and compares the outflow with the rule above.
 If a cell belongs to another state, it takes this state and the solver repeats the solution.
 The pressure equation, the markers and the counter of the vented water therefore use the same rate.
+
 Vent permeability depends on pressure in `hydrofracture_gated` mode and in `darcy_sink` mode with `poroelasticity.hydrofracture = true`.
-Each ordinary pass sets this permeability from the pressures at the start of the pass.
-The outflow uses the solved pressures.
-The [joint solver for yield and fracture](nonlinear_iterations.md#Joint-Solution-of-Flow,-Yield-Viscosity,-and-Fracture-Resistance) updates the permeability from its own pressure estimates.
+An ordinary pass computes the flow at fixed rock viscosity and resistance to fluid flow.
+Each pass sets vent permeability from the pressures at its start.
+If the solver repeats the pressure solve to settle the vent states, it uses the same initial pressures.
+An open vent discharges at a rate set by the solved pore pressure.
+A limited vent discharges only the available water.
+
+With `poroelasticity.hydrofracture = true`, the direct solver can try a joint solution if the ordinary passes fail.
+The [joint solver for yield and fracture](nonlinear_iterations.md#Joint-Solution-of-Flow,-Yield-Viscosity,-and-Fracture-Resistance) recalculates vent permeability when it checks a candidate solution.
+An ordinary pass then tests the result.
+The outflow must still agree within tolerance when the solver recalculates the permeability from the pressures that this pass returns.
 
 !!! details "Ice-sealing permeability, Clausius-Clapeyron cold trap, and conductance formulas"
-    In `src/physics/disk_venting.jl` and `src/numerics/thermal.jl` (`venting.active = false` by default; `venting.mode = :darcy_sink` or `:hydrofracture_gated`, where hydrofracture opens when Terzaghi pressure $P_t - P_f < -\sigma_t$), `venting.ice_sealing = true` reduces boundary permeability $k_v$ (`1e-11 m^2`) below $T_\mathrm{freeze} = 273.15\;\text{K}$ (`dt_seal = 10.0 K`, floor ratio $r_{\min} = 10^{-6}$) to $k_\mathrm{eff}(T) = k_v[(1 - r_{\min})\exp(-(T_\mathrm{freeze} - T)/\Delta T_\mathrm{seal}) + r_{\min}]$.
+    With `venting.active = true`, the mode `hydrofracture_gated` requires $P_t - P_f \le -\sigma_t$ for a vent to open.
+    Here $P_t$ is the total pressure and $\sigma_t$ is the positive tensile strength of the rock, both in Pa.
+    The mode `darcy_sink` also allows drainage without a fracture.
+    The setting `venting.ice_sealing = true` reduces boundary permeability $k_v$ (`1e-11 m^2`) below $T_\mathrm{freeze} = 273.15\;\text{K}$ (`dt_seal = 10.0 K`, floor ratio $r_{\min} = 10^{-6}$) to $k_\mathrm{eff}(T) = k_v[(1 - r_{\min})\exp(-(T_\mathrm{freeze} - T)/\Delta T_\mathrm{seal}) + r_{\min}]$.
     Face conductance is $C_\mathrm{face} = (k_\mathrm{face}/(\eta_f \Delta^2))\,c_\mathrm{factor}\,f_\mathrm{cell}\,m_F$ (`venting.conductance_factor = 1.0`, melted fraction $f_\mathrm{cell}$ of the pore water of the cell, spherical area weight $m_F$).
     Here $\eta_f$ is the viscosity of liquid water at all temperatures, `materials.etafluidmm[2]`, in $\text{Pa}\cdot\text{s}$.
     Here $\Delta$ is the grid spacing in m.
-    `compute_vent_conductance!` sets the conductance and $P_\mathrm{vent}$ before each solution, and `_add_vent_rows!` adds the outflow to the water equation of the cell.
+    `compute_vent_conductance!` uses the initial pressures of the pass for the conductance.
+    `_add_vent_rows!` adds the outflow to the water equation of the cell.
     The row of a limited cell leaves out $\nabla\cdot\mathbf{q}_D$, because the inflow and the vents cancel.
     The reaction frees water in this row as a mean over the markers around the node, and this mean can exceed the free pores of a cell with little rock.
     The code then uses the freed water for $A$ (`_free_water`), so that no water without a place raises the pressure of the cell.
@@ -392,8 +404,9 @@ None of the 4 papers below describes a limit by the water that a cell can give i
 !!! details "Melted fraction of the markers, rate limit and heat of fusion in the code"
     `pore_liquid_fractions!` evaluates $f$ for each marker from its temperature at the start of the step, and `_melt_vented_ice!` evaluates $f_1$.
     `drainable_pore_volume` gives $V_\mathrm{drain}$, and `pore_water_share!` gives $f_\mathrm{cell}$, the mean of $f$ over the rock markers around a pressure node, weighted with their pore volumes.
-    In a cell with ice, the markers share the loss by the vents in proportion to $V_\mathrm{drain}$.
-    A frozen marker loses no water to a vent while the melted markers beside it hold enough liquid water.
+    In a cell with ice, the markers supply the vent in proportion to $V_\mathrm{drain}$ until this volume runs out.
+    They share any excess loss in proportion to their pore volume.
+    A frozen marker loses no pore water to a vent while the other markers can supply it from their drainable liquid.
     `_inflow_ice_share` gives $1 - g$ for each pressure node, the mean share of ice in the cells upstream after the thermal solve, weighted with their fluxes into the cell.
     A marker gets the inflow and its ice from the 4 nodes around it.
     `_melt_vented_ice!` takes the heat $\Delta H$ after the marker update, with the heat capacity of the rock and the water that stay.
@@ -417,9 +430,10 @@ Any carbon exceeding the surface graphite saturation ceiling accumulates in the 
     The outflow of the solved row and the outflow of the rule then differ by less than $10^{-9}$ of a cell volume in the step.
     If a set of states comes back, each vent that jumps between 2 states is opened.
     If this set was also solved before, or after 20 repeated solutions, the step does not converge, and the run repeats it with a shorter time step.
-    The vents first take the water that the flow brings in the same step, and it passes through the cell.
-    The rest of the outflow is free water of the markers, in proportion to the volume $V_\mathrm{drain}$ of each marker.
-    In a cell with ice, the markers share the whole outflow in proportion to $V_\mathrm{drain}$, and by their pore volume where this is not enough.
+    In a cell without ice, the vents first take water that enters the cell in the same step.
+    In a cell with ice, a marker can use only its own share of the inflow to supply its vent loss.
+    In either case, the pores supply the rest of the vented water.
+    The [water budget](governing_equations.md#Pore-Water-of-the-Rock-Markers-and-the-Water-Budget) describes how the markers share the loss when the available liquid runs out.
     In the next equation $\rho_f$ is the density of the pore water in $\text{kg/m}^3$.
     `M_vent_total` counts the vented pore water in kg, over the ring length $2 r_m$ of a marker at the distance $r_m$ from the centre; `venting.latent_cooling = true` (default) applies volumetric cooling $Q_\mathrm{lat} = -L_\mathrm{vap}\rho_f S_\mathrm{vent} \le 0$ in $\text{W/m}^3$.
     The vented water is liquid, so it needs the heat of evaporation $L_\mathrm{vap} = L_\mathrm{sub} - L_f = 2.496\times 10^6\;\text{J/kg}$.
