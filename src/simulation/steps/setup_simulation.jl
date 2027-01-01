@@ -674,6 +674,7 @@ function init_simulation(
     end
     _validate_spherical_flow(cfg)
     _validate_porosity_config(cfg)
+    _validate_pore_properties(cfg)
     _check_boiling_available(cfg)
     _validate_surface_temperature(cfg)
     _check_init_direct_solver(cfg)
