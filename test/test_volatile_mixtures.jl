@@ -1012,7 +1012,7 @@ using Erebus.Particles
         coords_v = GridCoordinates(5, 5; xsize=1000.0, ysize=1000.0)
         S_vent = fill(1.0e-3, coords_v.Ny1, coords_v.Nx1)
         ret_cfg = RetentionConfig(; active=true, venting_drainage_active=true, chi_vent=1.0)
-        props_b.nCH4_m[1] = 0.01
+        props_b.nCH4_m[1] = 0.0101
         co_before = props_b.nCO_m[1]
         co2_before = props_b.nCO2_m[1]
         ch4_before = props_b.nCH4_m[1]
