@@ -234,15 +234,15 @@ const VT_SUITE_RECORD = DEFAULT_VOLATILE_TRANSPORT_SUITE_RECORD
             @test sum(s) - s[end] <= nst * dt_yr <= sum(s) + 1.0
             @test maximum(s) <= dt_yr * (1.0 + 1.0e-6)
         end
-        # The finest grid takes 125 equal steps. Its temperature limit stays on, and it cut none of them
+        # The finest grid takes 200 equal steps. Its temperature limit stays on, and it cut none of them
         suite_case(tag) = only(filter(c -> c[1] == tag, VTV.SUITE_CASES))
         equal = VTV.suite_mo_config(suite_case("grid_nx129")).time
-        @test equal.n_steps == 125
-        @test isapprox([equal.dt_initial, equal.dt_longest], [4.4e3, 4.4e3]; rtol=1.0e-12)
+        @test equal.n_steps == 200
+        @test isapprox([equal.dt_initial, equal.dt_longest], [2750.0, 2750.0]; rtol=1.0e-12)
         @test isapprox(equal.DTmax, 20.0; rtol=1.0e-12)
         @test equal.endtime - equal.start_time >= 0.55e6
-        @test length(VTV.steps_2d("grid_nx129")) == 125
-        @test all(isapprox.(VTV.steps_2d("grid_nx129"), 4.4e3; rtol=1.0e-6))
+        @test length(VTV.steps_2d("grid_nx129")) == 200
+        @test all(isapprox.(VTV.steps_2d("grid_nx129"), 2750.0; rtol=1.0e-6))
         # The other cases end by time. Half the longest step halves the temperature limit too
         whole, half = (
             VTV.suite_mo_config(suite_case(t)).time for t in ("grid_nx65", "dt_half_nx65")
