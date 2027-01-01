@@ -771,6 +771,7 @@ end
     ("10 K, fresh water", 10.0, 0.0),
     ("10 K, 20 % salt", 10.0, 0.2),
     ("1 K, fresh water", 1.0, 0.0),
+    ("1 K, 20 % salt", 1.0, 0.2),
 )
     r = PHV.heating_cycle(; T_step, salt)
     n = r.steps

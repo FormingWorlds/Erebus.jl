@@ -665,8 +665,8 @@ end
     @test iszero(row.M_pore_water_kg)
     profile = radial_profile(s.state, s.coords, s.cfg; n=3)
     @test all(x -> 0.2 < x.phi < 0.5, profile)
-    # Compact hot metal-bearing rock inside, porous cold rock without metal outside. A marker
-    # keeps its volume, and its solid part is 1 - phi_d of it
+    # Compact hot rock inside, porous cold rock outside. A marker keeps its volume, and its
+    # solid part is 1 - phi_d of it
     core = s.state.markers.core
     c = s.state.accumulators.xcenter
     inside = hypot.(core.xm .- c, core.ym .- c) .< 5.0e3
@@ -691,6 +691,13 @@ end
     @test isapprox(two.T_formed_mean_K, two.T_mean_rock_K; rtol=1.0e-12)
     @test isapprox(two.formed_cold, 1.0 - v_in / solid; rtol=1.0e-6)
     @test isapprox(two.water_rock_length_m, 4.0 * v_in / solid; rtol=1.0e-6)
+    # As much metal as silicate inside: it counts for the solids, but not for the water
+    core.v_metal_m .= ifelse.(inside .& rock, core.n_rock_m .* Erebus.VDˢ, 0.0)
+    metal = Erebus._marker_means(s.state.markers)
+    T_solid = (solid * T_mean + 1000.0 * v_in) / (solid + v_in)
+    @test isapprox(metal.T_peak_mean_K, T_solid; rtol=1.0e-6)
+    @test isapprox(metal.T_formed_mean_K, two.T_formed_mean_K; rtol=1.0e-12)
+    @test isapprox(metal.formed_cold, two.formed_cold; rtol=1.0e-12)
 end
 
 @testset "Hydrated rock counts in the means as the dry rock it was" begin
