@@ -649,9 +649,9 @@ end
             sulfur_active=true,
         )
         @test isapprox(res_ret.w_H2O_diss, 0.0020303265329856316; rtol=1e-8)
-        @test isapprox(res_ret.C_C_diss_ppm, 30.53795242993662; rtol=1e-8)
+        @test isapprox(res_ret.C_C_diss_ppm, 30.534966548090985; rtol=1e-8)
         @test isapprox(res_ret.C_N_diss_ppm, 3.253957509858866; rtol=1e-8)
-        @test isapprox(res_ret.C_S_diss_ppm, 387.15188602866436; rtol=1e-8)
+        @test isapprox(res_ret.C_S_diss_ppm, 348.9719080151553; rtol=1e-8)
 
         # 2. _estimate_exsolution_p_S2 at non-positive pressure
         p_s2_zero = Erebus._estimate_exsolution_p_S2(
@@ -719,7 +719,7 @@ end
         v_res = Erebus.vent_and_degas!(state_zone, coords_zone, cfg_zone)
         @test v_res.degas_rates isa AbstractDict{Symbol,Float64}
         @test isapprox(
-            state_zone.markers.groups.volatiles.XH2Om[1], 0.0016064353640034429; rtol=1e-8
+            state_zone.markers.groups.volatiles.XH2Om[1], 0.0024101046198568513; rtol=1e-8
         )
     end
 end

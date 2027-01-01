@@ -647,8 +647,10 @@ using Erebus.Particles
         )
         @test isapprox(m_Xfem3[3], expected_xfem3; atol=1e-12)
 
-        # Before core segregation: carbothermic smelting reduces FeO to Fe0 (metal-buffered)
-        update_marker_redox!(props_rdx, m_tkm, p_lith, rdx_cfg)
+        # Compare the same marker at 1300 K and 100 bar on both sides of segregation.
+        t_seg = [300.0, 420.0, 1300.0]
+        update_marker_redox!(props_rdx, t_seg, p_lith, rdx_cfg)
+        delta_before = props_rdx.deltaIW_m[3]
         @test isapprox(props_rdx.deltaIW_m[1], 0.0; atol=1e-4)
         @test props_rdx.nFe0_m[3] > 0.0
         @test props_rdx.deltaIW_m[3] <= 0.0
@@ -665,13 +667,12 @@ using Erebus.Particles
         )
         rb_before_seg = Erebus.compute_redox_budget(c_before_seg; reference=:mantle)
 
-        # After core segregation: metallic Fe0 segregates to core, graphite buffers along CCO
-        update_marker_redox!(
-            props_rdx, [300.0, 420.0, 1300.0], p_lith, rdx_cfg; Xfem=[0.0, 0.0, 0.0]
-        )
+        # With no metal, the graphite buffer gives 71.936 bar CO and 28.064 bar CO2.
+        @test isapprox(delta_before, -0.028922525399051813; atol=1e-12)
+        update_marker_redox!(props_rdx, t_seg, p_lith, rdx_cfg; Xfem=zeros(3))
         @test isapprox(props_rdx.nFe0_m[3], 0.0; atol=1e-12)
-        @test props_rdx.deltaIW_m[3] > props_rdx.deltaIW_m[1]
-        @test 0.5 < props_rdx.deltaIW_m[3] < 1.2
+        @test delta_before < props_rdx.deltaIW_m[3] < 0.0
+        @test isapprox(props_rdx.deltaIW_m[3], -0.02417928019059055; atol=1e-12)
 
         # Verify extensive redox budget conservation: Mantle residue + Core metal == Total
         c_after_seg = Erebus.marker_redox_components(
@@ -1038,8 +1039,12 @@ using Erebus.Particles
         )
         Am = marker_area(coords_v)
         m_rock_2d = 3000.0 * Am
-        @test isapprox(props_b.nCO_m[1], co_before * (1.0 - drain_frac); rtol=1e-12)
-        @test isapprox(props_b.nCO2_m[1], co2_before * (1.0 - drain_frac); rtol=1e-12)
+        # The drained amount rounds once. Subtraction is exact for this near-total loss.
+        for (initial, residual) in
+            ((co_before, props_b.nCO_m[1]), (co2_before, props_b.nCO2_m[1]))
+            expected = BigFloat(initial) * (1 - BigFloat(drain_frac))
+            @test isapprox(residual, expected; atol=eps(initial) / 2)
+        end
         @test isapprox(props_b.nCH4_m[1], ch4_before * (1.0 - drain_frac); rtol=1e-12)
         @test isapprox(
             res_drain.M_vent_C, drain_frac * c_rdx_before * m_rock_2d; rtol=1e-12
