@@ -691,8 +691,8 @@ end
     @test isapprox(two.T_formed_mean_K, two.T_mean_rock_K; rtol=1.0e-12)
     @test isapprox(two.formed_cold, 1.0 - v_in / solid; rtol=1.0e-6)
     @test isapprox(two.water_rock_length_m, 4.0 * v_in / solid; rtol=1.0e-6)
-    # As much metal as silicate in the porous rock: it counts for the solids, but not for the
-    # water
+    # Metal adds to the solid volume that weights the peak temperature and water to rock
+    # length. Only silicate contributes to the means for water formation.
     core.v_metal_m .= ifelse.(.!inside .& rock, core.n_rock_m .* Erebus.VDˢ, 0.0)
     metal = Erebus._marker_means(s.state.markers)
     v_metal = 0.5 * (v_all - v_in)

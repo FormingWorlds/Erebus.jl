@@ -248,7 +248,7 @@ const IC_SUITE_RECORD = normpath(
             Xfe_init=0.20,
             sticky_air_dx_m=2000.0,
         )
-        # 1-D cylinder with 120 shells and a random mixture of rock and metal (30 W/(m K)).
+        # 1-D cylinder, 120 shells, random mixture with metal conductivity of 30 W/(m K).
         @test isapprox(s_l3_air.r_core_frac, 0.4334; atol=0.010)
         @test s_l3_air.r_core_frac < s_l3_dir.r_core_frac - 0.05
         @test isapprox(s_l3_air.fe_rel_drift, 0.0; atol=1.0e-12)

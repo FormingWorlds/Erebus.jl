@@ -183,7 +183,8 @@ Changes that pass this check can add up over many steps, so the remainder at the
 
 - The first step sets the water at the start, so the check before the reaction begins with the second step.
 - The budget does not check that the melt or the organic matter lost the amount that a source reports.
-- A crack at the surface opens with the pressures of the solve before, so it can open 1 solve or 1 step late.
+- In an ordinary pass, a surface crack can open 1 solve or 1 step late.
+  The solver uses the pressures at the start of the pass to determine whether the crack opens.
 - The budget counts all pore water with the density of $1000\;\text{kg/m}^3$, also as ice and as hot water.
 - The solid velocity and the volume $n_m V_s / (1 - \phi_m)$ of a marker follow the same reaction, compaction and vents.
   The run does not compare the sum of these volumes with the space of the body on the grid.
@@ -205,7 +206,8 @@ Changes that pass this check can add up over many steps, so the remainder at the
     Its total loss divided by its pore volume is $f_m$.
     A node without pore volume has the share 0: its vent takes nothing, and the flow that leaves or enters it counts as flow to air.
     The sum of the losses over the markers therefore equals the sum over the nodes to rounding.
-    In a cell without ice, the vents first pass on the water that flows into the cell during the step, and the rest of their outflow is water that the pores held before.
+    In a cell without ice, the vents first pass on the water that flows into the cell during the step.
+    The rest of the outflow comes from water already in the pores.
     In a cell with ice, each marker splits its own vented water in this way, with its share of the inflow.
     The divergence uses the face fluxes and the face weights of the solved continuity row.
 

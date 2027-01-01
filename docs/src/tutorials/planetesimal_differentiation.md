@@ -64,7 +64,7 @@ When the deep interior exceeds $T = 273.15\text{ K}$, pore ice melts to liquid w
 
 Heating and dehydration can raise the pore pressure $P_f$ above the total pressure $P_t$.
 With hydrofracture active, permeability increases when $P_f - P_t$ exceeds the tensile strength $\sigma_t$ of the rock.
-- Overpressured fluids discharge through surface fractures.
+- With hydrofracture active, overpressured fluids can discharge through surface fractures.
 - The surface vents take liquid water only, so water stays in the body where the outermost rock is frozen ([Ice Stays in the Rock](../explanations/degassing_and_venting.md#Ice-Stays-in-the-Rock)).
 - With `venting.active = true` (off in this run), the vented water takes its heat of evaporation ($L_{\text{vap}} \approx 2.50\times 10^6\text{ J/kg}$) from the rock at the surface, which limits the heating there.
 
@@ -298,7 +298,8 @@ To study a cold start over the first 3.5 Ma, change the benchmark settings as fo
   Increase `output.savematstep` if you do not need a checkpoint at every step.
   The run stops at this step limit or at the end time, whichever comes first.
 - Set `venting.active = true` and `venting.mode = "darcy_sink"`.
-  This surface condition does not enable hydrofracture in the interior, which requires `poroelasticity.hydrofracture = true`.
+  Liquid water can drain without a fracture.
+  Hydrofracture is off by default at the surface and in the interior.
 - Set `escape.active = true` and `escape.multi_species = true`.
   Keep all 10 default entries in `escape.species_list`.
 - Set `volatiles.active = true` to track the volatile inventories on the markers.
