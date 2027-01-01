@@ -343,6 +343,12 @@ end
     @test isapprox(means.formed_cold, 0.75; rtol=1.0e-12)
     @test isapprox(means.T_formed_mean_K, 323.125; rtol=1.0e-12)
     @test isapprox(means.T_peak_mean_K, 323.125; rtol=1.0e-12)
+    # Metal binds no water, so it has no part in the water that formed
+    core.v_metal_m .= [1.0, 7.0, 0.0] .* Erebus.VDˢ
+    beside = Erebus._marker_means(m)
+    @test isapprox(beside.formed_cold, 0.75; rtol=1.0e-12)
+    @test isapprox(beside.T_formed_mean_K, 323.125; rtol=1.0e-12)
+    @test isapprox(beside.T_peak_mean_K, (4.0 * 323.1 + 8.0 * 323.2) / 12.0; rtol=1.0e-12)
     without = Erebus.init_marker_arrays(3, bd_config(), GridCoordinates(cfg.grid))
     @test Erebus.record_hydration_history!(without) === nothing
     @test !haskey(without.groups, :hydration_history)
