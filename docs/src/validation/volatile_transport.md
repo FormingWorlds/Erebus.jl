@@ -203,12 +203,15 @@ Nitrogen and the escaped share depend on the steps too; for this body, hydrogen 
 In a body that forms earlier, hydrogen depends on the steps too.
 At $t_{\text{form}} = 0.20$ Myr the 1-D model keeps `0.34` of it with `55` steps, `0.29` with `275` steps and `0.28` with `550` steps.
 
-The step control reacts to small rounding differences, so the number of steps can differ between two computers.
-On one computer the run with `Nx = 129` took `166` steps, and `0.0357` of the carbon reached the gas (1-D: `0.0415`).
-On another it took `168` steps, and the share was `0.0379` (1-D: `0.0440`).
-The difference to the 1-D model stayed at 14 %.
+A step that changes the temperature of a cell by more than `20` K is cut and repeated.
+On the finest grid such cuts can be sudden and multiply small rounding differences, so the steps then differ between two computers.
+The run with `Nx = 129` therefore takes `200` equal steps of `2750` yr.
+The same limit of `20` K stays on, and it cuts none of them.
+The 1-D carbon share depends on this choice.
+It is `0.021` with `83` steps without a cut, `0.026` with `125` equal steps, `0.035` with the `200` equal steps, and `0.042` with `166` steps and seven cuts.
+The limit of $f_{\text{outgas,C}}$ at `Nx = 129` is therefore a part of its 1-D value, `9.64` %.
 
-The comparison on this page therefore uses the same sequence of steps in both models.
+The comparison on this page uses the same sequence of steps in both models.
 It checks that both solve the same steps, not that the carbon budget is converged in time.
 
 Inside one step, the two models still differ in one point.
