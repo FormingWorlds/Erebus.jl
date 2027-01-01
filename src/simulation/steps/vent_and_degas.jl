@@ -390,7 +390,8 @@ same step, the marker melts the ice that came with the flow, and no ice of its o
 
 This follows the thermal solve. A marker that froze in the same step gives back the heat of the
 water that left as liquid, and the limit of the temperature change per step does not include this.
-No marker cools below the temperature of the disk; heat that would cool it further is not taken.
+No marker cools below the lowest of 3 temperatures: its own before the vents took water, `T_disk`
+and the start of the melting range. Heat that would cool it further is not taken.
 
 # Arguments
 - `state`: simulation state after the vents took their water; `tkm` of the markers changes

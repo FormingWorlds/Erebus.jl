@@ -89,7 +89,7 @@ This check fails if any part of a time step turns temperature into heat with a h
 A closed box of rock with $20$ percent of pores warms from $170$ to $300$ K, and then loses the same heat again.
 Its ice melts and freezes on the way.
 We do this with steps of about $10$ K for fresh water and for water that holds $20$ percent of salt.
-For fresh water we repeat it with steps of about $1$ K.
+We repeat both with steps of about $1$ K.
 
 **How we know the right answer.**
 The heat that the box has received sets its temperature.
