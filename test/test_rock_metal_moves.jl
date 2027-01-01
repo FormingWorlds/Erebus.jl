@@ -351,6 +351,32 @@ end
     @test maximum(abs, (ws.thermal.phi_rock_p .- pores_p ./ markers_p)[inside]) < 1.0e-12
 end
 
+@testset "The record of new bound water stays complete where metal moves" begin
+    # Molten metal and dry rock below 4 km, rock that binds water above
+    cfg = RMV.metal_body_config(; flow=true, X0=0.0, phi0=0.2, T0=400.0)
+    output = RMV.with_fields(cfg.output; track_hydration_temperature=true)
+    s = RMV.body_state(RMV.with_fields(cfg; output))
+    core, geo = s.state.markers.core, s.cfg.geometry
+    history = s.state.markers.groups.hydration_history
+    rock = findall(<(3), core.tm)
+    r = hypot.(core.xm .- geo.xcenter, core.ym .- geo.ycenter)
+    core.tkm[rock[r[rock] .< 4.0e3]] .= 1300.0
+    formed = 0.0
+    RMV.body_step!(s, 1.0e9)
+    start = RMV.amounts(s)
+    for _ in 1:2
+        silicate, before = copy(core.n_rock_m), copy(history.X_formed_m)
+        RMV.body_step!(s, 1.0e9)
+        formed += sum(silicate .* (history.X_formed_m .- before))
+    end
+    # Moving silicate keeps the sum of the bound water, so the reaction alone changes it. The
+    # little water that moves below 4 km leaves the rock there and does not count as formed.
+    bound = RMV.amounts(s).bound - start.bound
+    @test isapprox(formed, bound; rtol=1.0e-4)
+    x = extrema(s.state.markers.groups.metal.Xfe_bulk[rock])
+    @test !isapprox(x[1], x[2]; atol=0.2)
+end
+
 @testset "Volatiles and core count the silicate and the metal of the markers" begin
     s = RMV.body_state(RMV.metal_body_config(; X0=0.0, phi0=0.2, T0=1300.0))
     (; state, coords, cfg) = s
