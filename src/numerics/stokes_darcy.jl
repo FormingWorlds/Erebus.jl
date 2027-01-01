@@ -151,6 +151,45 @@ holds dry material, which carries no Darcy flux.
     _dry_node(dry_nodes, i1, j1) || _dry_node(dry_nodes, i2, j2)
 
 """
+Check the rate of volume loss before the pressure rows are assembled.
+
+# Arguments
+- `steam_loss`: Volume lost per current bulk volume per second at P nodes, or `nothing`.
+- `dims`: Dimensions of the pressure grid.
+- `dry_nodes`: Flags for nodes without water, or `nothing`.
+- `dt`: Step duration [s].
+
+# Returns
+- `nothing` for an admissible source.
+
+# Throws
+- `DimensionMismatch` for different grid sizes.
+- `DomainError` for an invalid rate, invalid step or loss of the entire cell.
+- `ArgumentError` for a source on a boundary or a node flagged as dry.
+"""
+function _check_steam_loss(steam_loss, dims, dry_nodes, dt)
+    steam_loss === nothing && return nothing
+    isfinite(dt) && dt > 0 ||
+        throw(DomainError(dt, "Steam loss requires a positive finite step"))
+    size(steam_loss) == dims || throw(DimensionMismatch("Steam loss must fit the P grid"))
+    if dry_nodes !== nothing && axes(dry_nodes) != axes(steam_loss)
+        throw(DimensionMismatch("Dry nodes must fit the P grid"))
+    end
+    ny, nx = dims
+    for j in 1:nx, i in 1:ny
+        rate = steam_loss[i, j]
+        iszero(rate) && continue
+        if !(rate > 0 && rate * dt < 1)
+            throw(DomainError(rate, "Invalid steam loss at P node ($i, $j)"))
+        end
+        if !(2 < i < ny - 1 && 2 < j < nx - 1) || _dry_node(dry_nodes, i, j)
+            throw(ArgumentError("Steam loss requires a wet interior node at ($i, $j)"))
+        end
+    end
+    return nothing
+end
+
+"""
 Assemble all 6-variable Stokes-Darcy equations owned by grid column `j` into `sink` and `R`.
 
 $(SIGNATURES)
@@ -191,6 +230,7 @@ function _assemble_hm_6var_column!(sink, R, ctx, j::Int)
         pr0,
         pf0,
         DMP,
+        steam_loss,
         dt,
         betasolid,
         betafluid,
@@ -434,6 +474,7 @@ function _assemble_hm_6var_column!(sink, R, ctx, j::Int)
                     kpf,
                 )
                 R[kpm] = betadrained * (pr0[i, j] - kbw * pf0[i, j]) / dt + DMP[i, j]
+                steam_loss === nothing || (R[kpm] -= steam_loss[i, j])
             end
         end
 
@@ -620,6 +661,11 @@ $(SIGNATURES)
     - coords: grid coordinates
     - L: optional ExtendableSparseMatrix buffer to reuse
     - psurface: surface pressure boundary condition [Pa]
+    - steam_loss: prescribed loss per current bulk volume [1/s] at interior P
+      nodes with a fluid equation, or `nothing`. The caller must restrict the loss
+      to material that supplies water. The dry flags do not identify sticky air.
+      The full loss enters the rock equation alone. Pressure changes can absorb
+      part of the loss, so the rock can contract by less in a short step.
     - spherical_flow: use the spherical slice: weighted continuity rows
       (`flow_metric_face_weights`) and momentum rows with `tau_33` (`_add_spherical_momentum!`);
       needs `xcenter`, `ycenter`
@@ -638,6 +684,10 @@ $(SIGNATURES)
 
     - ArgumentError: `spherical_flow = true` without a finite centre
     - DimensionMismatch: `spherical_flow = true` with `coords` of another grid size
+    - DimensionMismatch: steam and pressure grids differ
+    - DomainError: nonfinite or negative steam rate, or removal of the entire cell
+    - DomainError: nonpositive or nonfinite step with a steam rate array
+    - ArgumentError: steam loss on a dry node or a pressure boundary
 """
 function assemble_hydromechanical_lse!(
     ETA,
@@ -711,12 +761,14 @@ function assemble_hydromechanical_lse!(
     S_vent_out=nothing,
     vent_pores=nothing,
     DQPF::Union{AbstractMatrix{<:Real},Nothing}=nothing,
+    steam_loss::Union{Matrix{Float64},Nothing}=nothing,
     fluid_overpressure_coupling::Bool=true,
     psurface::Real=psurface,
     workspace=nothing,
     dry_nodes::Union{Nothing,AbstractMatrix{Bool}}=nothing,
 )
     Ny1, Nx1 = size(ETAP)
+    _check_steam_loss(steam_loss, (Ny1, Nx1), dry_nodes, dt)
     Nx_val = Nx1 - 1
     Ny_val = Ny1 - 1
     xc_val, yc_val = _assembly_centre(xcenter, ycenter, spherical_flow, coords, (Ny1, Nx1))
@@ -810,6 +862,7 @@ function assemble_hydromechanical_lse!(
         pr0,
         pf0,
         DMP,
+        steam_loss,
         dt,
         betasolid,
         betafluid,
@@ -1161,6 +1214,7 @@ function _assemble_hm_4var_column!(sink, R, ctx, j::Int)
         pr0,
         pf0,
         DMP,
+        steam_loss,
         dt,
         betasolid,
         betafluid,
@@ -1371,6 +1425,7 @@ function _assemble_hm_4var_column!(sink, R, ctx, j::Int)
                     kpf,
                 )
                 R[kpm] = betadrained * (pr0[i, j] - kbw * pf0[i, j]) / dt + DMP[i, j]
+                steam_loss === nothing || (R[kpm] -= steam_loss[i, j])
             end
         end
 
@@ -1465,6 +1520,11 @@ from 6 to 4 unknowns per node: [vx_solid, vy_solid, P_total, P_fluid].
 # Details
 
     - psurface: surface pressure boundary condition [Pa]
+    - steam_loss: prescribed loss per current bulk volume [1/s] at interior P
+      nodes with a fluid equation, or `nothing`. The caller must restrict the loss
+      to material that supplies water. The dry flags do not identify sticky air.
+      The full loss enters the rock equation alone. Pressure changes can absorb
+      part of the loss, so the rock can contract by less in a short step.
     - xcenter, ycenter: planet centre [m], or `nothing` (70 km for the venting term)
     - spherical_flow: use the spherical slice: weighted continuity rows
       (`flow_metric_face_weights`) and momentum rows with `tau_33` (`_add_spherical_momentum!`);
@@ -1478,6 +1538,10 @@ from 6 to 4 unknowns per node: [vx_solid, vy_solid, P_total, P_fluid].
 
     - ArgumentError: `spherical_flow = true` without a finite centre
     - DimensionMismatch: `spherical_flow = true` with `coords` of another grid size
+    - DimensionMismatch: steam and pressure grids differ
+    - DomainError: nonfinite or negative steam rate, or removal of the entire cell
+    - DomainError: nonpositive or nonfinite step with a steam rate array
+    - ArgumentError: steam loss on a dry node or a pressure boundary
 """
 function assemble_hydromechanical_4var_lse!(
     ETA,
@@ -1551,12 +1615,14 @@ function assemble_hydromechanical_4var_lse!(
     S_vent_out=nothing,
     vent_pores=nothing,
     DQPF::Union{AbstractMatrix{<:Real},Nothing}=nothing,
+    steam_loss::Union{Matrix{Float64},Nothing}=nothing,
     fluid_overpressure_coupling::Bool=true,
     psurface::Real=psurface,
     workspace=nothing,
     dry_nodes::Union{Nothing,AbstractMatrix{Bool}}=nothing,
 )
     Ny1, Nx1 = size(ETAP)
+    _check_steam_loss(steam_loss, (Ny1, Nx1), dry_nodes, dt)
     Nx_val = Nx1 - 1
     Ny_val = Ny1 - 1
     xc_val, yc_val = _assembly_centre(xcenter, ycenter, spherical_flow, coords, (Ny1, Nx1))
@@ -1796,6 +1862,7 @@ function assemble_hydromechanical_4var_lse!(
         pr0,
         pf0,
         DMP,
+        steam_loss,
         dt,
         betasolid,
         betafluid,
