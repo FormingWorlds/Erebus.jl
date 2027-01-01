@@ -1085,7 +1085,9 @@ using .YieldFractureSolveValidation:
     end
 
     @testset "A confirming pass can accept an unfinished Newton" begin
-        state, coords, cfg, ws, options = stalled_column()
+        state, coords, cfg, ws, options = stalled_column(;
+            overrides=Dict{String,Any}("solver.direct_solver" => :umfpack)
+        )
         out = Erebus._solve_joint_yield_fracture!(state, coords, cfg, ws; options...)
         @test out.status === :accepted
         # With viscosities 2e-7 beside those of the solution, the flow residual is 20 times
@@ -1110,9 +1112,15 @@ using .YieldFractureSolveValidation:
         @test raw.is_valid && !raw.closed && raw.flow_residual > 1.0e-8
         Erebus._reset_joint_passes!(ws.joint, state.dt)
         Erebus._record_joint_pass!(ws.joint, start, 1.0, state.dt)
+        before = ws.umfpack.solves
         out = Erebus._solve_joint_yield_fracture!(
             state, coords, cfg, ws; options..., max_it=0
         )
+        residual = Erebus._relative_lse_residual(
+            hm.L.cscmatrix, ws.S, ws.R; dof_stride=hm.dof_per_node
+        )
+        @test ws.umfpack.solves == before + 1
+        @test residual <= ws.umfpack.max_after <= 1.0e-8
         record = last(ws.joint.records)
         @test out.status === :accepted && record.iterations == 0
         @test isapprox(record.yield_residual, 0.133; rtol=0.05)

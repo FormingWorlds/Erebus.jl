@@ -253,7 +253,9 @@ end
             @test all(iszero, state.grids.DQPF)
 
             state.dt /= 2
-            Erebus._resolve_shrunk_dt_hydromechanical!(args...; solve...)
+            # The rock row already contains the expected rate before the repeat pass.
+            ws.R[row] = NaN
+            Erebus._solve_pass_again!(args...; solve...)
             @test isapprox(ws.R[row], -rate; rtol=1.0e-10)
             @test isapprox(hm.steam_loss[4, 5], rate; rtol=1.0e-14)
             restore_step_state!(state, Ref(coords), ws, snap)
