@@ -577,7 +577,7 @@ Parameters controlling iron core formation, porous metal percolation, Stokes dro
 | `eta_metal` | `Float64` | `1.0e-2` | Pa s | Dynamic viscosity of liquid metal phase | $> 0$ |
 | `k_metal` | `Float64` | `30.0` | W/(m K) | Thermal conductivity of the metal, a constant; the rock mixes it with the silicate by the rule of Bruggeman | $> 0$ |
 | `rhocp_metal` | `Float64` | `4.0e6` | $\text{J/(m}^3\text{ K)}$ | Volumetric heat capacity of metallic phase | $> 0$ |
-| `Xfe_bulk` | `Float64` | `0.20` | - | Metal share of the rock at the start: volume of metal over the volume of metal and dry silicate, without pores and bound water (`0.20` is 30 % of the weight of the dry solid); also sets the radionuclide concentrations per phase | $\in [0, \phi_{\text{pack}}]$ |
+| `Xfe_bulk` | `Float64` | `0.20` | - | Metal share of the rock at the start: volume of metal over the volume of metal and dry silicate, without pores and bound water (`0.20` is 30 % of the weight of the dry solid); also sets the radionuclide concentrations per phase | $\in [0, 1]$, and $\in [0, \phi_{\text{pack}}]$ with `percolation_active` or `settling_active` |
 | `phi_pack` | `Float64` | `0.65` | - | Maximum packing fraction of segregated core metal | $\in (0, 1]$ |
 | `T_eutectic` | `Float64` | `1213.0` | K | Metallic Fe-Ni-S initial melting temperature (eutectic lowered by Ni, P, C) | $> 0$ |
 | `dT_metal` | `Float64` | `50.0` | K | Temperature range for complete metal melting | $> 0$ |
