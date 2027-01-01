@@ -235,14 +235,14 @@ end
         # The step limit takes the same capacity, so a node at the limit reaches the upstream heat
         T .= 300.0
         T[:, 1:5] .= 480.0
-        qx .= 1.0e-9
+        # Water flows only through the face between the 2 temperatures
+        qx .= 0.0
+        qx[:, 5] .= 1.0e-9
         R = fill(3.5e6, shape)
         phi = fill(0.2, shape)
         rate = fluid_advection_inflow_rate(T, qx, qy, R, filling; coords, phi)
         c = Erebus.pore_heat(filling, 300.0, 480.0) / 180.0
-        @test isapprox(
-            rate, max(c, filling(480.0)) * 1.0e-9 / coords.dx / 3.5e6; rtol=1.0e-12
-        )
+        @test isapprox(rate, c * 1.0e-9 / coords.dx / 3.5e6; rtol=1.0e-12)
         compute_fluid_advection_heat!(Q, T, qx, qy, filling; coords)
         @test isapprox(
             Q[5, 6],
