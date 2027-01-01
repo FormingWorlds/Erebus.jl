@@ -72,7 +72,9 @@ Fill missing telemetry columns with empty fields.
 A restart can mix rows from different writers under one header.
 Rows with 24 fields include the water diagnostics, and rows with 30 fields
 include the joint solves instead. A truncated row of either length has the
-same interpretation. For other short rows the header decides.
+same interpretation. Under a shorter header, rows with 25 to 29 fields
+can only come from the joint writer. Under the full header these fields
+follow the column names.
 A header can contain the first part of `header`, or all columns except the two water
 diagnostics before the joint solves. The name `M_vent_H2O` stands for
 `M_vent_H2O_dissolved`. Other headers stay unchanged.
@@ -85,18 +87,19 @@ diagnostics before the joint solves. The name `M_vent_H2O` stands for
 - `Bool`: `true` if the file was rewritten
 """
 function _extend_telemetry_columns!(filepath::AbstractString, header::String)::Bool
-    old = replace(readline(filepath), ",M_vent_H2O," => ",M_vent_H2O_dissolved,")
+    original = readline(filepath)
+    old = replace(original, ",M_vent_H2O," => ",M_vent_H2O_dissolved,")
     width = count(==(','), header) + 1
     water = ",water_budget_remainder,water_counted_per_vented"
     joint_only = replace(header, water => "") == old
-    if old == header
+    if original == header
         complete = open(filepath) do io
             all(eachline(io; keep=true)) do line
                 return endswith(line, '\n') && count(==(','), line) + 1 >= width
             end
         end
         complete && return false
-    elseif !joint_only && !startswith(header, old * ",")
+    elseif old != header && !joint_only && !startswith(header, old * ",")
         return false
     end
     first_joint = 23  # The joint solve follows the 22 common fields when water is absent.
@@ -105,7 +108,8 @@ function _extend_telemetry_columns!(filepath::AbstractString, header::String)::B
         println(io, header)
         for line in Iterators.drop(eachline(filepath), 1)
             n = count(==(','), line) + 1
-            partial_joint = joint_only && first_joint <= n < 30 && n != 24
+            partial_joint =
+                (joint_only && n == first_joint) || (old != header && 25 <= n < 30)
             if n == 30 || partial_joint
                 fields = split(line, ',')
                 insert!(fields, first_joint, "")
