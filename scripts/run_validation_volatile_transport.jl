@@ -10,7 +10,7 @@ using .VolatileTransportValidation:
     SUITE_CANONICAL_TAG,
     SUITE_CASES,
     SUITE_RESULT_HEADER,
-    make_volatile_case_config,
+    suite_mo_config,
     make_hydrous_venting_config,
     solve_volatile_planetesimal_1d,
     solve_hydrous_venting_sphere_1d,
@@ -147,10 +147,7 @@ function run_suite_entry(outdir::String, entry)
         end
     end
     if kind === :mo
-        cfg = make_volatile_case_config(;
-            Nx=nx, R_p=rp, L_box=lbox, t_form_yr=tf_myr * 1.0e6, dt_yr=dt_yr, n_steps=nst
-        )
-        r = run_volatile_case_2d(cfg)
+        r = run_volatile_case_2d(suite_mo_config(entry))
         write_csv(joinpath(outdir, "steps_$(tag).csv"), "dt_yr", r.steps_yr)
         if startswith(tag, "grid_nx")
             write_csv(

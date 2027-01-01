@@ -223,7 +223,8 @@ const FOUTGAS_ATOL_NX129 = 0.045
 const MO_RETAINED_H_ATOL = 0.070
 const FOUTGAS_C_ATOL_NX33 = 7.5e-3
 const FOUTGAS_C_ATOL_NX65 = 5.5e-3
-const FOUTGAS_C_ATOL_NX129 = 4.0e-3
+# Limit over the 1-D value, which depends on the steps of the run
+const FOUTGAS_C_SHARE_NX129 = 0.0964
 const FOUTGAS_N_ATOL_NX65 = 8.0e-3
 const HYD_FBOUND_ATOL = 0.055
 # Added water stays below a tenth of the tolerance of the bound water, so that it cannot decide it
@@ -269,7 +270,7 @@ const EXPECTED_METRIC_IDS = (
 const SUITE_CASES = (
     ("grid_nx33", :mo, 33, 50_000.0, 120_000.0, 0.35, 10_000.0, 55),
     ("grid_nx65", :mo, 65, 50_000.0, 120_000.0, 0.35, 10_000.0, 55),
-    ("grid_nx129", :mo, 129, 50_000.0, 120_000.0, 0.35, 10_000.0, 55),
+    ("grid_nx129", :mo, 129, 50_000.0, 120_000.0, 0.35, 4_400.0, 125),
     ("dt_half_nx65", :mo, 65, 50_000.0, 120_000.0, 0.35, 5_000.0, 110),
     ("mo_tf0p20", :mo, 65, 50_000.0, 120_000.0, 0.20, 10_000.0, 55),
     ("mo_tf0p27", :mo, 65, 50_000.0, 120_000.0, 0.27, 10_000.0, 55),
@@ -297,6 +298,10 @@ const ESC_SWEEP_RP_KM = Tuple(
 const SUITE_CANONICAL_TAG = Dict{String,String}(
     "mo_tf0p35" => "grid_nx65", "esc_r50" => "grid_nx65"
 )
+
+# Cases with equal steps. In the others the limit of the temperature change cuts the step, and a cut by
+# 20 times multiplies the rounding difference of 2 computers
+const SUITE_EQUAL_STEP_TAGS = ("grid_nx129",)
 
 """
     read_steps_2d(path=STEPS_2D_PATH) -> Dict{String,Vector{Float64}}
@@ -483,10 +488,11 @@ volatile partitioning, equilibrium magma-ocean degassing, and multispecies escap
 - `R_p`: Planetesimal radius [m].
 - `L_box`: Square computational domain width [m] (`> 2 * R_p`).
 - `t_form_yr`: Accretion time after CAI condensation [yr] (`>= 0`).
-- `dt_yr`: Step size [yr] (`> 0`).
+- `dt_yr`: Longest step, and the first one [yr] (`> 0`).
 - `n_steps`: Length of the run in steps of `dt_yr` (`>= 1`).
-- `fixed_steps`: Whether each step has the length `dt_yr`. Else `dt_yr` is the longest step, and a
-  step changes the temperature by at most 20 K, or by less in proportion for `dt_yr` below 10 kyr.
+- `fixed_steps`: Whether the run has `n_steps` steps. Else it ends after the time of `n_steps * dt_yr`.
+- `DTmax_K`: Largest temperature change of a step [K] (`> 0`). A larger one cuts the step. The default
+  is 20 K, or less in proportion for `dt_yr` below 10 kyr, and 2000 K with `fixed_steps`.
 
 # Returns
 - `SimulationConfig`: Validated simulation configuration.
@@ -519,6 +525,11 @@ function make_volatile_case_config(;
     k_metal_ref::Float64=K_METAL_PERM_CASE,
     max_subcycles::Int=MAX_SUBCYCLES_CASE,
     fixed_steps::Bool=false,
+    DTmax_K::Float64=if fixed_steps
+        DT_MAX_K_FIXED
+    else
+        DT_MAX_K_CASE * min(1.0, dt_yr / DT_YR_CASE)
+    end,
     savematstep::Int=(fixed_steps ? n_steps : N_STEPS_CAP_CASE) + 10,
     output_mode::Symbol=:telemetry,
     seed::Int=SEED_CASE,
@@ -529,6 +540,8 @@ function make_volatile_case_config(;
         throw(DomainError((R_p, L_box), "Require R_p > 0 and L_box > 2 * R_p"))
     (isfinite(dt_yr) && dt_yr > 0.0) ||
         throw(DomainError(dt_yr, "dt_yr must be positive and finite"))
+    (isfinite(DTmax_K) && DTmax_K > 0.0) ||
+        throw(DomainError(DTmax_K, "DTmax_K must be positive and finite"))
     (isfinite(t_form_yr) && t_form_yr >= 0.0) ||
         throw(DomainError(t_form_yr, "t_form_yr must be non-negative and finite"))
     M_p = planet_mass_exact(R_p; Xfe=Xfe_bulk, phi=PHI_PORE_MIN)
@@ -552,11 +565,7 @@ function make_volatile_case_config(;
             dt_longest=dt_yr,
             dxymax=0.5,
             dxymax_fluid=1.0,
-            DTmax=if fixed_steps
-                DT_MAX_K_FIXED
-            else
-                DT_MAX_K_CASE * min(1.0, dt_yr / DT_YR_CASE)
-            end,
+            DTmax=DTmax_K,
             n_steps=fixed_steps ? n_steps : N_STEPS_CAP_CASE,
         ),
         solver=SolverConfig(;
@@ -4349,8 +4358,10 @@ function metric_limit(id::AbstractString)
     if startswith(id, "f_outgas_C_")
         at = if nx <= 33
             FOUTGAS_C_ATOL_NX33
+        elseif nx <= 65
+            FOUTGAS_C_ATOL_NX65
         else
-            (nx <= 65 ? FOUTGAS_C_ATOL_NX65 : FOUTGAS_C_ATOL_NX129)
+            FOUTGAS_C_SHARE_NX129 * suite_reference_value(id)
         end
         return (; atol=at, rtol=0.0, comparison="isapprox")
     end
@@ -4525,6 +4536,26 @@ function expected_suite_summary()
     )
 end
 
+"""
+    suite_mo_config(entry) -> SimulationConfig
+
+Configuration of the magma-ocean case `entry` of `SUITE_CASES`.
+
+A case of `SUITE_EQUAL_STEP_TAGS` takes its number of steps, each of the same length. The limit of
+20 K stays on, so a jump of the temperature still cuts a step and the stored steps show it.
+"""
+function suite_mo_config(entry)::SimulationConfig
+    tag, _, Nx, R_p, L_box, t_form_myr, dt_yr, n_steps = entry
+    steps = if tag in SUITE_EQUAL_STEP_TAGS
+        (; fixed_steps=true, DTmax_K=DT_MAX_K_CASE)
+    else
+        (;)
+    end
+    return make_volatile_case_config(;
+        Nx, R_p, L_box, t_form_yr=t_form_myr * 1.0e6, dt_yr, n_steps, steps...
+    )
+end
+
 # Limit and pinned reference of a metric of the suite record, for `suite_digest_text`
 suite_limit(id::AbstractString) = metric_limit(id)
 suite_reference(id::AbstractString) = suite_reference_value(id)
@@ -4539,18 +4570,12 @@ Compute deterministic SHA-256 hex digest over every `SUITE_CASES` `SimulationCon
 """
 function suite_config_sha256(; rules...)::String
     io = IOBuffer()
-    for (tag, kind, nx, rp, lbox, tf_myr, dt_yr, nst) in SUITE_CASES
+    for entry in SUITE_CASES
+        tag, kind, nx, rp, lbox, tf_myr, dt_yr, nst = entry
         n_2d = kind === :mo ? steps_2d(tag) : nst
         println(io, "spec.", tag, "=", (kind, nx, rp, lbox, tf_myr, dt_yr, nst, n_2d))
         cfg_i = if kind === :mo
-            make_volatile_case_config(;
-                Nx=nx,
-                R_p=rp,
-                L_box=lbox,
-                t_form_yr=tf_myr * 1.0e6,
-                dt_yr=dt_yr,
-                n_steps=nst,
-            )
+            suite_mo_config(entry)
         else
             make_hydrous_venting_config(;
                 Nx=nx,
