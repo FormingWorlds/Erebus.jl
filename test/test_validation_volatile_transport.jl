@@ -57,6 +57,9 @@ const VT_SUITE_RECORD = DEFAULT_VOLATILE_TRANSPORT_SUITE_RECORD
         @test_throws DomainError VTV.make_volatile_case_config(; dt_yr=0.0)
         @test_throws DomainError VTV.make_volatile_case_config(; n_steps=0)
         @test_throws DomainError VTV.make_volatile_case_config(; t_form_yr=-1.0)
+        for bad in (0.0, -20.0, NaN)
+            @test_throws DomainError VTV.make_volatile_case_config(; DTmax_K=bad)
+        end
 
         @test_throws DomainError VTV.nernst_partition_1d(:C, -100.0, 1.0e7, -2.0, 0.05)
         @test_throws DomainError VTV.nernst_partition_1d(:C, 1800.0, -1.0, -2.0, 0.05)
@@ -231,6 +234,28 @@ const VT_SUITE_RECORD = DEFAULT_VOLATILE_TRANSPORT_SUITE_RECORD
             @test sum(s) - s[end] <= nst * dt_yr <= sum(s) + 1.0
             @test maximum(s) <= dt_yr * (1.0 + 1.0e-6)
         end
+        # The finest grid takes 125 equal steps. Its temperature limit stays on, and it cut none of them
+        suite_case(tag) = only(filter(c -> c[1] == tag, VTV.SUITE_CASES))
+        equal = VTV.suite_mo_config(suite_case("grid_nx129")).time
+        @test equal.n_steps == 125
+        @test isapprox([equal.dt_initial, equal.dt_longest], [4.4e3, 4.4e3]; rtol=1.0e-12)
+        @test isapprox(equal.DTmax, 20.0; rtol=1.0e-12)
+        @test equal.endtime - equal.start_time >= 0.55e6
+        @test length(VTV.steps_2d("grid_nx129")) == 125
+        @test all(isapprox.(VTV.steps_2d("grid_nx129"), 4.4e3; rtol=1.0e-6))
+        # The other cases end by time. Half the longest step halves the temperature limit too
+        whole, half = (
+            VTV.suite_mo_config(suite_case(t)).time for t in ("grid_nx65", "dt_half_nx65")
+        )
+        @test isapprox([whole.dt_longest, whole.DTmax], [1.0e4, 20.0]; rtol=1.0e-12)
+        @test isapprox([half.dt_longest, half.DTmax], [5.0e3, 10.0]; rtol=1.0e-12)
+        @test whole.n_steps == half.n_steps == VTV.N_STEPS_CAP_CASE
+        # Carbon in the gas grows with the number of steps, so its limit is a share of the 1-D value
+        share(nx) =
+            VTV.metric_limit("f_outgas_C_nx$nx").atol /
+            VTV.suite_reference_value("f_outgas_C_nx$nx")
+        @test isapprox(share(129), 0.0964; rtol=1.0e-12)
+        @test share(129) < share(65) < share(33)
         @test 0.0 <= ref_fine.fe_rel_drift <= 1.0e-12
         # Each degassing solve keeps an element to 1e-10, so the sum over the steps holds no closer
         @test 0.0 <= ref_fine.elem_rel_drift.H <= 1.0e-10
