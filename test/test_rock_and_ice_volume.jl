@@ -873,6 +873,8 @@ end
     :ice,
     :ice_gain,
     :ice_deficit,
+    :ice_gain_above,
+    :ice_deficit_above,
     :unknown,
     :four,
     :corner,
@@ -884,7 +886,7 @@ end
     :empty,
     :joint,
 )
-    # Each marker has 1 m² of solid per metre of depth. The pores hold 0.25 and 1 m².
+    # Each marker has 1 m² of solid per metre of depth.
     (; state, coords) = RIV.vent_state(x -> 300.0)
     core, g = state.markers.core, state.grids
     core.tm .= 3
@@ -894,12 +896,15 @@ end
     core.v_metal_m[1:count_rock] .= 0.0
     core.XWsolidm[1:count_rock] .= 0.0
     core.phim[1:2] .= (0.2, 0.5)
+    # At porosity 1/3, the first pore holds 0.5 m². If melted, 0.25 m² could drain.
+    above = case in (:ice_gain_above, :ice_deficit_above)
+    above && (core.phim[1] = 1.0 / 3)
     case === :empty && (core.phim[2] = 0.2)
     case === :mixed && (core.phim[3] = 0.2)
     core.phinewm .= core.phim
     liquid = case === :unknown ? nothing : ones(length(core.tm))
     case === :ice && (liquid[1] = 0.5)
-    case in (:ice_gain, :ice_deficit) && (liquid[1] = 0.0)
+    (above || case in (:ice_gain, :ice_deficit)) && (liquid[1] = 0.0)
     i = j = case === :corner ? 2 : 4
     x, y = coords.xp[j], coords.yp[i]
     if case === :corner
@@ -930,13 +935,13 @@ end
     elseif case === :mixed
         g.qxD[i, j - 1] = -0.5 * demand / coords.dy
         g.qxD[i, j + 1] = 0.5 * demand / coords.dy
-    elseif case === :ice_deficit
+    elseif case in (:ice_deficit, :ice_deficit_above)
         demand = 0.0
         sink[i, j] = 0.875 / area
-    elseif case in (:gain, :ice_gain, :through, :apart)
+    elseif case in (:gain, :ice_gain, :ice_gain_above, :through, :apart)
         demand = -0.125
         g.qxD[i, j - 1] = -demand / coords.dy
-        case === :ice_gain && (sink[i, j] = 0.1125 / area)
+        case in (:ice_gain, :ice_gain_above) && (sink[i, j] = 0.1125 / area)
         case === :through && (sink[i, j] = -demand / area)
         case === :apart && (sink[i, j + 1] = -demand / area)
     else
@@ -979,7 +984,7 @@ end
         added += extra
     end
     left = core.phim[1:count_rock] ./ (1.0 .- core.phim[1:count_rock])
-    initial = if case === :mixed
+    initial = if case === :mixed || above
         1.5
     elseif case === :empty
         0.5
@@ -996,18 +1001,32 @@ end
         @test isequal(added, 0.07500000000000001)
         @test isequal(left, [0.25, 0.7])
     elseif case === :ice_gain
-        # The frozen marker keeps 1/5 of the inflow.
-        # The other vents its share and 0.0125 m² of its own water.
+        # The frozen marker keeps 0.025 m² of the inflow.
+        # The second marker vents 0.1 m² of inflow and 0.0125 m² of stored water.
         @test isapprox(added, 0.0; atol=1e-13)
         @test isapprox(left, [0.275, 0.9875]; atol=1e-13)
         @test isapprox(water.vented_flow_m, [0.0, 0.1]; atol=1e-13)
         @test isapprox(water.vented_own_m, [0.0, 0.0125]; atol=1e-13)
     elseif case === :ice_deficit
-        # The demand exceeds the available 0.75 m² by 0.125 m². Both pores reach the limit.
+        # The vent takes 0.125 m² more than the available liquid.
+        # The first marker starts at minimum porosity and the second reaches it.
         @test isapprox(added, 0.125; atol=1e-13)
         @test isapprox(left, [0.25, 0.25]; atol=1e-13)
         @test all(iszero, water.vented_flow_m)
         @test isapprox(water.vented_own_m, [0.025, 0.85]; atol=1e-13)
+    elseif case === :ice_gain_above
+        # The frozen marker keeps 1/3 of the inflow. The second vents the full 0.1125 m².
+        @test isapprox(added, 0.0; atol=1e-13)
+        @test isapprox(left, [13.0 / 24, 233.0 / 240]; atol=1e-13)
+        @test isapprox(water.vented_flow_m, [0.0, 1.0 / 12]; atol=1e-13)
+        @test isapprox(water.vented_own_m, [0.0, 7.0 / 240]; atol=1e-13)
+    elseif case === :ice_deficit_above
+        # The pores share the excess loss of 0.125 m² in proportion to their volumes.
+        # Only the second marker reaches minimum porosity.
+        @test isapprox(added, 1.0 / 12; atol=1e-13)
+        @test isapprox(left, [11.0 / 24, 0.25]; atol=1e-13)
+        @test all(iszero, water.vented_flow_m)
+        @test isapprox(water.vented_own_m, [1.0 / 24, 5.0 / 6]; atol=1e-13)
     elseif case === :mixed
         # The left node takes 3/14 of each pore volume. Only marker 2 feeds the right.
         @test isapprox(added, 9.0 / 112; atol=1e-13)

@@ -692,8 +692,8 @@ end
     @test isapprox(two.formed_cold, 1.0 - v_in / solid; rtol=1.0e-6)
     @test isapprox(two.water_rock_length_m, 4.0 * v_in / solid; rtol=1.0e-6)
     # Replace half the silicate in the porous shell with the same volume of metal.
-    # Peak temperature and flux length use the dry volume of both solids.
-    # The other means use the amount of water formed in the silicate.
+    # Mean and peak rock temperatures and flux length use both solids by dry volume.
+    # T_formed_mean_K and formed_cold use the amount of water formed in the silicate.
     shell = .!inside .& rock
     core.n_rock_m[shell] .*= 0.5
     core.v_metal_m[shell] .= core.n_rock_m[shell] .* Erebus.VDˢ

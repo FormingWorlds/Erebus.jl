@@ -288,9 +288,10 @@ An open vent discharges at a rate set by the solved pore pressure.
 A limited vent discharges only the available water.
 
 With `poroelasticity.hydrofracture = true`, the direct solver can try a joint solution if the ordinary passes fail.
-The [joint solver for yield and fracture](nonlinear_iterations.md#Joint-Solution-of-Flow,-Yield-Viscosity,-and-Fracture-Resistance) recalculates vent permeability when it checks a candidate solution.
-An ordinary pass then tests the result.
-The outflow must still agree within tolerance when the solver recalculates the permeability from the pressures that this pass returns.
+An ordinary pass tests the candidate against the [limits for the joint solution](nonlinear_iterations.md#Joint-Solution-of-Flow,-Yield-Viscosity,-and-Fracture-Resistance).
+To accept the candidate directly, the solver recalculates vent permeability from the pressures that this pass returns.
+The new outflow must agree with the outflow of the pass within tolerance.
+If the pass shortens the time step and misses a limit, ordinary passes can resume without this extra outflow check.
 
 !!! details "Ice-sealing permeability, Clausius-Clapeyron cold trap, and conductance formulas"
     With `venting.active = true`, the mode `hydrofracture_gated` requires $P_t - P_f \le -\sigma_t$ for a vent to open.
@@ -300,7 +301,8 @@ The outflow must still agree within tolerance when the solver recalculates the p
     Face conductance is $C_\mathrm{face} = (k_\mathrm{face}/(\eta_f \Delta^2))\,c_\mathrm{factor}\,f_\mathrm{cell}\,m_F$ (`venting.conductance_factor = 1.0`, melted fraction $f_\mathrm{cell}$ of the pore water of the cell, spherical area weight $m_F$).
     Here $\eta_f$ is the viscosity of liquid water at all temperatures, `materials.etafluidmm[2]`, in $\text{Pa}\cdot\text{s}$.
     Here $\Delta$ is the grid spacing in m.
-    `compute_vent_conductance!` uses the initial pressures of the pass for the conductance.
+    `compute_vent_conductance!` sets the conductance and the closing pressure $P_\mathrm{vent}$.
+    In an ordinary pass, the function uses the initial pressures of the pass to calculate the conductance.
     `_add_vent_rows!` adds the outflow to the water equation of the cell.
     The row of a limited cell leaves out $\nabla\cdot\mathbf{q}_D$, because the inflow and the vents cancel.
     The reaction frees water in this row as a mean over the markers around the node, and this mean can exceed the free pores of a cell with little rock.
@@ -432,7 +434,8 @@ Any carbon exceeding the surface graphite saturation ceiling accumulates in the 
     If this set was also solved before, or after 20 repeated solutions, the step does not converge, and the run repeats it with a shorter time step.
     In a cell without ice, the vents first take water that enters the cell in the same step.
     In a cell with ice, a marker can use only its own share of the inflow to supply its vent loss.
-    In either case, the pores supply the rest of the vented water.
+    The code assigns the rest of the vent loss to water stored in the pores.
+    If this loss would reduce porosity below its minimum, the code adds water to restore the minimum and records that addition separately.
     The [water budget](governing_equations.md#Pore-Water-of-the-Rock-Markers-and-the-Water-Budget) describes how the markers share the loss when the available liquid runs out.
     In the next equation $\rho_f$ is the density of the pore water in $\text{kg/m}^3$.
     `M_vent_total` counts the vented pore water in kg, over the ring length $2 r_m$ of a marker at the distance $r_m$ from the centre; `venting.latent_cooling = true` (default) applies volumetric cooling $Q_\mathrm{lat} = -L_\mathrm{vap}\rho_f S_\mathrm{vent} \le 0$ in $\text{W/m}^3$.
