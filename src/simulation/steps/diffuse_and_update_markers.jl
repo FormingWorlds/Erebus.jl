@@ -31,7 +31,8 @@ $(SIGNATURES)
 - `state`: State after the solve; the step changes its markers.
 - `coords`: Grid coordinates.
 - `cfg`: Simulation configuration.
-- `ws`: Workspaces with buffers, or `nothing` to allocate them.
+- `ws`: Workspaces with buffers, or `nothing` to allocate them. A step in which metal moved needs
+  them: they hold the porosity from before, with which the heat of the step counts.
 
 # Returns
 - Named tuple of [`_relax_and_limit_marker_temperatures!`](@ref): the heat that the cooling

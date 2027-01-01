@@ -140,8 +140,11 @@ Only where the new porosity would leave the range from `poroelasticity.phimin` t
 The solved Darcy fluxes carry the volume $(\nabla\cdot\mathbf{q}_D) V \Delta t$ out of a grid cell in a time step.
 Here $V$ is the cell volume in $\text{m}^3$ and $\Delta t$ the time step in s.
 The vents take the volume $S_\mathrm{vent} V \Delta t$ from it, with the [vent rate](degassing_and_venting.md#Boundary-Pressure-Drainage,-Ice-Sealing,-and-Cold-Trap-Back-Pressure) $S_\mathrm{vent}$ in $\text{s}^{-1}$.
-The markers around the pressure node of the cell share the loss by the flow in proportion to their pore volume, and the loss by the vents in proportion to the volume that a vent can take from each of them.
-This volume is the liquid pore water, down to the smallest porosity `poroelasticity.phimin`.
+The markers around the pressure node of the cell share this loss.
+A vent can take the liquid pore water of a marker, down to the smallest porosity `poroelasticity.phimin`.
+In a run with vents, a cell without ice loses the sum of both volumes in proportion to this liquid water.
+In a cell with ice only the loss by the vents follows the liquid water, and the loss by the flow follows the pore volume of the markers.
+Without vents the loss by the flow always follows the pore volume.
 Ice stays in the rock when a vent takes water ([Ice Stays in the Rock](degassing_and_venting.md#Ice-Stays-in-the-Rock)).
 A marker that loses the share $f_m$ of its pore water keeps its rock.
 The share is a number without a unit, and it is negative for a marker that gains water.
@@ -199,6 +202,7 @@ Changes that pass this check can add up over many steps, so the remainder at the
     A node without pore volume has the share 0: its vent takes nothing, and the flow that leaves or enters it counts as flow to air.
     The sum of the losses over the markers therefore equals the sum over the nodes to rounding.
     The vents of a node first pass on the water that flows in during the step, and then take the liquid pore water above `poroelasticity.phimin`.
+    In a cell with ice they take this liquid water first, and pass on inflow only where it is not enough.
     The divergence uses the face fluxes and the face weights of the solved continuity row.
 
     A marker that fills a gap takes half of the rock of its nearest marker (`replenish_markers!`).

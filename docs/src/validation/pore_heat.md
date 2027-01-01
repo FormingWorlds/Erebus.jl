@@ -116,6 +116,7 @@ The horizontal axis is the heat of the rock, and the vertical axis is its temper
 The orange circles belong to the way up and the blue squares to the way down.
 Both must lie on the line of the exact answer.
 The flat part is the melting of the ice, which salt moves to a lower temperature.
+The figure shows steps of about 1 K, and for fresh water also steps of about 10 K as plus signs.
 
 !!! details "Test details"
     - Tolerance: the box ends within 0.001 K of its start, and its heat stays within `1.0e-6` of the supplied heat.

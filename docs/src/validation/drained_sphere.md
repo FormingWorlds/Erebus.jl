@@ -44,7 +44,7 @@ We compare the share of this water that has left the body with the exact solutio
 We also compare the excess pressure $P_f - P_\mathrm{vent}$ at the node closest to the centre, with the pore pressure $P_f$ in Pa.
 The test repeats the run with the centre of the body on a grid node, and 1/4 and 1/2 of a cell away from it.
 In one set of runs the pores hold free water at the start.
-In a second set the smallest porosity `poroelasticity.phimin` equals the porosity of the rock, so the vents can only pass on what flows in.
+In a second set the smallest porosity `poroelasticity.phimin` equals the porosity of the rock, so a vent can give only the water that flows in and the water that its rock frees in the step.
 In a last set the surface of the body lies 1 or 2 cells below its starting radius.
 
 **How we know the right answer.**

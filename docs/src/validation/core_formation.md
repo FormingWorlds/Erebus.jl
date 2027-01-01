@@ -260,7 +260,8 @@ The two effects above do not explain this part, and its cause is open.
 
 **Why this check exists.**
 The pass limits of the cases above are useful only if runs with broken transport or missing latent heat fall outside them.
-A 10-fold permeability drop, disabled percolation, disabled droplet settling, or zero metal latent heat must each produce a shift that fails the nominal tolerances.
+A 10-fold permeability drop, disabled percolation, or zero metal latent heat must each produce a shift that fails the nominal tolerances.
+Disabled droplet settling changes the result less than these tolerances on the coarse grid of the test, so the test compares this run with the run that has settling.
 
 **What it tests.**
 Four coupled 2-D control comparisons run in the test suite:
