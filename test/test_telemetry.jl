@@ -195,13 +195,22 @@ using JLD2
             expected = [
                 header, short_row * ","^10, water_row * ","^8, join(old, ","), complete
             ]
-            for first_line in (join(names[1:22], ","), join(names[1:24], ","), joint_header)
+            headers = (join(names[1:22], ","), join(names[1:24], ","), joint_header, header)
+            for first_line in headers
                 write(path, join([first_line; mixed_rows], "\n") * "\n")
                 close(init_telemetry(tmpdir; append=true))
                 @test readlines(path) == expected
                 close(init_telemetry(tmpdir; append=true))
                 @test readlines(path) == expected
             end
+
+            write(path, header * "\n" * complete)
+            io = init_telemetry(tmpdir; append=true)
+            stream_telemetry_row!(io, 3, zeros(14)...)
+            close(io)
+            lines = readlines(path)
+            @test lines[2] == complete
+            @test length(lines) == 3 && startswith(lines[3], "3,")
 
             # A file with another header keeps its content
             write(path, "step,my_column\n1,2\n")
