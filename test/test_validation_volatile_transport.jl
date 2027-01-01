@@ -240,7 +240,8 @@ const VT_SUITE_RECORD = DEFAULT_VOLATILE_TRANSPORT_SUITE_RECORD
         @test equal.n_steps == 200
         @test isapprox([equal.dt_initial, equal.dt_longest], [2750.0, 2750.0]; rtol=1.0e-12)
         @test isapprox(equal.DTmax, 20.0; rtol=1.0e-12)
-        @test equal.endtime - equal.start_time >= 0.55e6
+        run_yr = min(equal.endtime - equal.start_time, equal.n_steps * equal.dt_longest)
+        @test isapprox(run_yr, 0.55e6; rtol=1.0e-12)
         @test length(VTV.steps_2d("grid_nx129")) == 200
         @test all(isapprox.(VTV.steps_2d("grid_nx129"), 2750.0; rtol=1.0e-6))
         # The other cases end by time. Half the longest step halves the temperature limit too
