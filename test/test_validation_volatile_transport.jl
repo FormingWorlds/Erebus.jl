@@ -258,8 +258,10 @@ const VT_SUITE_RECORD = DEFAULT_VOLATILE_TRANSPORT_SUITE_RECORD
         limit_K(; kw...) = VTV.make_volatile_case_config(; kw...).time.DTmax
         @test isapprox(limit_K(; fixed_steps=true), 2000.0; rtol=1.0e-12)
         @test isapprox(limit_K(; dt_yr=2.0e4), 20.0; rtol=1.0e-12)
-        # A cut step of a run with equal steps is an error. 10,000 yr heat this body by 37 K
-        cut = VTV.make_volatile_case_config(; Nx=17, fixed_steps=true, DTmax_K=20.0, n_steps=2)
+        # A cut step of a run with equal steps is an error. 10,000 yr heat this body by 36 K
+        cut = VTV.make_volatile_case_config(;
+            Nx=17, fixed_steps=true, DTmax_K=20.0, n_steps=2
+        )
         @test_throws ErrorException VTV.run_volatile_case_2d(cut; ref=:none)
         # Carbon in the gas grows with the number of steps, so its limit is a share of the 1-D value
         share(nx) =

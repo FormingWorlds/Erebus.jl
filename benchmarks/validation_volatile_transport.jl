@@ -490,7 +490,8 @@ volatile partitioning, equilibrium magma-ocean degassing, and multispecies escap
 - `t_form_yr`: Accretion time after CAI condensation [yr] (`>= 0`).
 - `dt_yr`: Longest step, and the first one [yr] (`> 0`).
 - `n_steps`: Length of the run in steps of `dt_yr` (`>= 1`).
-- `fixed_steps`: Whether the run has `n_steps` steps. Else it ends after the time of `n_steps * dt_yr`.
+- `fixed_steps`: Whether the run has `n_steps` steps, within 30 Myr. Else it ends after the time of
+  `n_steps * dt_yr`.
 - `DTmax_K`: Largest temperature change of a step [K] (`> 0`). A larger one cuts the step. The default
   is 20 K, or less in proportion for `dt_yr` below 10 kyr, and 2000 K with `fixed_steps`.
 
@@ -4539,13 +4540,24 @@ end
 """
     suite_mo_config(entry) -> SimulationConfig
 
-Configuration of the magma-ocean case `entry` of `SUITE_CASES`.
+Configuration of a magma-ocean case of `SUITE_CASES`.
 
 A case of `SUITE_EQUAL_STEP_TAGS` takes its number of steps, each of the same length. The limit of
-20 K stays on, so a jump of the temperature still cuts a step and the stored steps show it.
+20 K stays on: a jump of the temperature cuts the step, and `run_volatile_case_2d` then stops with
+an error.
+
+# Arguments
+- `entry`: Tuple of `SUITE_CASES` with the kind `:mo`.
+
+# Returns
+- `SimulationConfig`: Validated simulation configuration.
+
+# Raises
+- `ArgumentError`: If `entry` is no magma-ocean case.
 """
 function suite_mo_config(entry)::SimulationConfig
-    tag, _, Nx, R_p, L_box, t_form_myr, dt_yr, n_steps = entry
+    tag, kind, Nx, R_p, L_box, t_form_myr, dt_yr, n_steps = entry
+    kind === :mo || throw(ArgumentError("'$tag' is no magma-ocean case"))
     steps = if tag in SUITE_EQUAL_STEP_TAGS
         (; fixed_steps=true, DTmax_K=DT_MAX_K_CASE)
     else

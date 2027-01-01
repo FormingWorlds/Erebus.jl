@@ -148,7 +148,7 @@ end
 Render a complete validation record TOML file as a string.
 
 # Raises
-- `ArgumentError`: If the 1-D value of an escaped share is not the pinned value behind its limit.
+- `ArgumentError`: If a limit is a share of the pinned 1-D value and `metrics` gives another 1-D value.
 """
 function record_text(;
     id, title, citation, comment, src_commit, config_sha256, summary, keys, metrics
@@ -180,7 +180,7 @@ function record_text(;
         print(io, _format_config_kv(key, summary[key]))
     end
     for m in metrics
-        startswith(m.id, "esc_frac_total_") &&
+        (startswith(m.id, "esc_frac_total_") || m.id == "f_outgas_C_nx129") &&
             !isapprox(m.reference, VTV.suite_reference_value(m.id); rtol=1.0e-9) &&
             throw(
                 ArgumentError("Update the pinned 1-D value of '$(m.id)' before the export")
