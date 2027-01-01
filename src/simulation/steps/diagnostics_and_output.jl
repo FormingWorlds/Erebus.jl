@@ -362,11 +362,12 @@ $(SIGNATURES)
 
 It reads the change of the hydrated fraction since the start of the step, so it is called once
 per accepted step, after the markers have their new temperature and before the start value is
-renewed. It does nothing without
-`output.track_hydration_temperature`.
+renewed. In a step that moved metal the rock before this move holds the change of the reaction.
+It does nothing without `output.track_hydration_temperature`.
 
 # Arguments
 - `markers`: marker arrays; the `:hydration_history` group is updated in place
+- `rock_before`: rock of the markers before the metal moved, or `nothing`
 
 # Keyword Arguments
 - `T_cold`: temperature below which bound water counts as formed cold [K]
@@ -374,15 +375,20 @@ renewed. It does nothing without
 # Returns
 - `nothing`
 """
-function record_hydration_history!(markers::MarkerArrays; T_cold::Float64=323.15)
+function record_hydration_history!(
+    markers::MarkerArrays,
+    rock_before::Union{Nothing,RockBeforeExchange}=nothing;
+    T_cold::Float64=323.15,
+)
     haskey(markers.groups, :hydration_history) || return nothing
     core = markers.core
+    reacted = rock_before !== nothing && rock_before.taken ? rock_before : core
     history = markers.groups.hydration_history
     @inbounds for m in eachindex(core.tm)
         core.tm[m] < 3 || continue
         T = core.tkm[m]
         history.T_peak_m[m] = max(history.T_peak_m[m], T)
-        formed = core.XWsolidm[m] - core.XWsolidm0[m]
+        formed = reacted.XWsolidm[m] - reacted.XWsolidm0[m]
         formed > 0.0 || continue
         history.X_formed_m[m] += formed
         history.XT_formed_m[m] += formed * T

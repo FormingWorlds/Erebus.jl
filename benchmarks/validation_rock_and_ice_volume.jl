@@ -177,7 +177,7 @@ function body_step!(s, dt)::Nothing
             coords,
             cfg;
             Fm_step_start=ws.Fm_step_start,
-            phi_step_start=Erebus.porosity_at_step_start(state.markers.core, ws),
+            ws.rock_before,
             liquid_m=cfg.venting.active ? ws.hydromech.liquid_m : nothing,
         )
     end

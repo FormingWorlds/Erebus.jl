@@ -102,15 +102,15 @@ after the step into `phim` before the thermal solve, and `rock_before` keeps the
 
 # Arguments
 - `core`: core marker arrays
-- `ws`: simulation workspaces with `rock_before`, or `nothing`
+- `rock_before`: rock of the markers before the metal moved, or `nothing`
 
 # Returns
 - `Vector{Float64}`: array of the porosities, not a copy
 """
 function porosity_at_step_start(
-    core::CoreGroup, ws::Union{Nothing,SimulationWorkspaces}
+    core::CoreGroup, rock_before::Union{Nothing,RockBeforeExchange}
 )::Vector{Float64}
-    return ws !== nothing && ws.rock_before.taken ? ws.rock_before.phim : core.phim
+    return rock_before !== nothing && rock_before.taken ? rock_before.phim : core.phim
 end
 
 """
@@ -547,7 +547,7 @@ function _prepare_thermal_phase_terms!(
             state,
             coords,
             fixed,
-            porosity_at_step_start(state.markers.core, ws),
+            porosity_at_step_start(state.markers.core, ws.rock_before),
         )
     end
     if cfg.thermodynamics.ice_latent_heat

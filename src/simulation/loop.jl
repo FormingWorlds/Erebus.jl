@@ -656,7 +656,7 @@ function simulation_loop(
                     coords_ref[],
                     cfg;
                     Fm_step_start=ws.Fm_step_start,
-                    phi_step_start=porosity_at_step_start(state.markers.core, ws),
+                    rock_before=ws.rock_before,
                     phi_before_melt=ws.phim_step_start,
                     liquid_m=ws.hydromech.liquid_m,
                 )

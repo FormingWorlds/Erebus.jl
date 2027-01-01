@@ -186,7 +186,7 @@ function diffuse_and_update_markers!(
         DS33=s33_kw.DS33,
     )
 
-    phim = porosity_at_step_start(core, ws)
+    phim = porosity_at_step_start(core, ws === nothing ? nothing : ws.rock_before)
     return _relax_and_limit_marker_temperatures!(
         state, coords, cfg, TKSUM, RHOCPSUM; phim=phim
     )
