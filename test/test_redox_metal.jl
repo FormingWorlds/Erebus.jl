@@ -590,15 +590,20 @@ using Erebus
 end
 
 @testset "Metal formed above the packing limit" begin
-    @testset "Exchange between adjacent cells, receiver ($p, $other)" for (p, other) in (
-        (0.60, 0.60), (0.60, 0.66), (0.65, 0.65), (0.68, 0.68)
+    @testset "Exchange from $donor to ($p, $other)" for (donor, p, other) in (
+        (0.67, 0.60, 0.60),
+        (0.67, 0.60, 0.66),
+        (0.67, 0.65, 0.65),
+        (0.67, 0.68, 0.68),
+        (0.80, 0.60, 0.60),
+        (0.67, 0.80, 0.80),
     )
         co = GridCoordinates(GridConfig(; Nx=5, Ny=9, xsize=25000.0, ysize=45000.0))
         cfg = CoreFormationConfig(;
             percolation_active=true, settling_active=false, k_metal_ref=1.0e-9
         )
         # The receiver cell has either two identical markers or one overfull marker.
-        bulk = [0.67, p, other]
+        bulk = [donor, p, other]
         initial = copy(bulk)
         result = apply_metal_segregation!(
             fill(2.5 * co.dx, 3),
@@ -881,7 +886,7 @@ end
         output=OutputConfig(; savematstep=1, mode=:both),
         grid=GridConfig(; Nx=17, Ny=17),
         geometry=GeometryConfig(; rplanet=50000.0, rcrust=35000.0),
-        materials=MaterialConfig(; rhosolidm=[3300.0, 2900.0, 1.0]),
+        materials=MaterialConfig(; rhosolidm=[3300.0, 2900.0, 2.0]),
         coreformation=CoreFormationConfig(; percolation_active=true, Xfe_bulk=p),
         redox=RedoxConfig(;
             active=true, serpentinization_redox=false, initial_x_ferric=0.08
@@ -929,6 +934,9 @@ end
                 rcrust_val=cfg.geometry.rcrust,
                 Xfe_bulk_val=p,
             )
+            air = findall(==(3), a.tm)
+            @test !isempty(air)
+            @test all(isapprox.(a.rhototalm[air], densities[3]; rtol=1.0e-14))
             rock = findall(<(3), a.tm)
             silicate = (1 - p) .* densities[a.tm[rock]]
             mass = silicate .+ metal
@@ -1141,6 +1149,10 @@ end
     @test 0.0 < after(0.15, -0.99 * inventory) < 0.15
     @test_throws DomainError after(-0.1, 0.1)
     @test_throws DomainError after(1.1, -0.1)
+    for rho in (0.0, -5450.0, NaN, Inf, -Inf), dn in (-0.1, 0.0, 0.1)
+        @test_throws DomainError Erebus.metal_fraction_after_reaction(0.20, dn, rho, 3300.0)
+        @test_throws DomainError Erebus.metal_fraction_after_reaction(0.20, dn, 5450.0, rho)
+    end
 end
 
 @testset "A complete metal loss tolerates rounding only" begin
