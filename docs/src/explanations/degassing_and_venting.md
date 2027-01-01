@@ -279,6 +279,7 @@ A limited cell gives up its free water and passes on all water that flows in.
 The solver fixes the state of each cell, solves the pressures and compares the outflow with the rule above.
 If a cell belongs to another state, it takes this state and the solver repeats the solution.
 The pressure equation, the markers and the counter of the vented water therefore use the same rate.
+In `hydrofracture_gated` mode and in `darcy_sink` mode with `poroelasticity.hydrofracture = true`, the solver sets vent permeability from the pressures before the solve.
 
 !!! details "Ice-sealing permeability, Clausius-Clapeyron cold trap, and conductance formulas"
     In `src/physics/disk_venting.jl` and `src/numerics/thermal.jl` (`venting.active = false` by default; `venting.mode = :darcy_sink` or `:hydrofracture_gated`, where hydrofracture opens when Terzaghi pressure $P_t - P_f < -\sigma_t$), `venting.ice_sealing = true` reduces boundary permeability $k_v$ (`1e-11 m^2`) below $T_\mathrm{freeze} = 273.15\;\text{K}$ (`dt_seal = 10.0 K`, floor ratio $r_{\min} = 10^{-6}$) to $k_\mathrm{eff}(T) = k_v[(1 - r_{\min})\exp(-(T_\mathrm{freeze} - T)/\Delta T_\mathrm{seal}) + r_{\min}]$.

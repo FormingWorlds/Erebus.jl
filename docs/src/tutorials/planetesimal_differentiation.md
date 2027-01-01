@@ -297,7 +297,7 @@ To study a cold start over the first 3.5 Ma, change the benchmark settings as fo
 - Set `time.n_steps = 10000`.
   Increase `output.savematstep` if you do not need a checkpoint at every step.
   The run stops at this step limit or at the end time, whichever comes first.
-- Set `venting.active = true` and `venting.mode = "hydrofracture_gated"`.
+- Set `venting.active = true` and `venting.mode = "darcy_sink"`.
   This surface condition does not enable hydrofracture in the interior, which requires `poroelasticity.hydrofracture = true`.
 - Set `escape.active = true` and `escape.multi_species = true`.
   Keep all 10 default entries in `escape.species_list`.
