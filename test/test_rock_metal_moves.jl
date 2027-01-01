@@ -287,6 +287,70 @@ end
     @test isapprox(pores[i, j], top / bottom; rtol=1.0e-9)
 end
 
+@testset "Metal that moves keeps the heat of the step, pores $pores, reaction $reaction" for (
+    pores, reaction
+) in (
+    (:constant, true), (:temperature, true), (:temperature, false)
+)
+    # Molten metal moves below 4 km, next to rock with ice
+    cfg = RMV.metal_body_config(; flow=true, X0=0.5, phi0=0.2, T0=260.0, reaction)
+    thermal = RMV.with_fields(cfg.thermodynamics; pore_properties=pores)
+    # Without the relaxation no heat goes from the rock to the air
+    solver = RMV.with_fields(cfg.solver; dsubgridt=0.0)
+    s = RMV.body_state(RMV.with_fields(cfg; thermodynamics=thermal, solver))
+    (; state, coords, ws) = s
+    core, g, geo = state.markers.core, state.grids, s.cfg.geometry
+    rock = findall(<(3), core.tm)
+    r = hypot.(core.xm .- geo.xcenter, core.ym .- geo.ycenter)
+    core.tkm[rock] .= clamp.(1400.0 .- 2.0 .* (r[rock] .- 4.0e3), 260.0, 1400.0)
+    ice = Erebus.pore_heat_storage(state.markers, s.cfg)
+    filling = Erebus.pore_filling(s.cfg)
+    melted(T) = Erebus.compute_ice_liquid_fraction(T; ice.range...)
+    c_pores(T) = filling === nothing ? 0.0 : filling(T)
+    # Heat that 1 m^3 of pores takes beside the one in the heat capacity at T1
+    function of_pores(T1, T2)
+        return ice.heat * (melted(T2) - melted(T1)) +
+               Erebus.excess_pore_heat(filling, T1, T2)
+    end
+    T0 = copy(core.tkm)
+    RMV.body_step!(s, 100.0 * RMV.YEAR_S)
+    if !reaction
+        # The first step gives each marker the heat of its nodes
+        off = maximum(rock) do m
+            i, j, w = Erebus.p_node_weights(core, m, coords)
+            heat(T) = core.rhocptotalm[m] * (T - T0[m]) + 0.2 * of_pores(T0[m], T)
+            return abs(heat(core.tkm[m]) - sum(w .* heat.(Erebus.grid_vector(i, j, g.tk2))))
+        end
+        @test off < 1.0e-9 * ice.heat
+    end
+    phi, T0 = copy(core.phim), copy(core.tkm)
+    RMV.body_step!(s, 100.0 * RMV.YEAR_S)
+    frozen = filter(m -> T0[m] < ice.range.tmfluidphase, rock)
+    # The metal changes the porosity of rock with ice, where the heat of fusion counts
+    moves(m) = !isapprox(core.phim[m], phi[m]; atol=1.0e-4)
+    @test all(moves, frozen) == reaction
+    given = of_pores.(g.tk1, g.tk2)
+    gained = shared = exchanged = 0.0
+    pores_p, markers_p = zero(g.tk1), zero(g.tk1)
+    for m in eachindex(core.tm)
+        i, j, w = Erebus.p_node_weights(core, m, coords)
+        Erebus.interpolate_add_to_grid!(i, j, w, 1.0, markers_p)
+        core.tm[m] < 3 || continue
+        Erebus.interpolate_add_to_grid!(i, j, w, phi[m], pores_p)
+        nodes(v) = Erebus.grid_vector(i, j, v)
+        C = core.rhocptotalm[m] .+ phi[m] .* (c_pores.(nodes(g.tk1)) .- c_pores(T0[m]))
+        heat = core.rhocptotalm[m] * (core.tkm[m] - T0[m])
+        heat += phi[m] * of_pores(T0[m], core.tkm[m])
+        gained += core.w3d_m[m] * heat
+        shared += core.w3d_m[m] * sum(w .* (C .* nodes(g.DT0) .+ phi[m] .* nodes(given)))
+        exchanged += core.w3d_m[m] * abs(heat)
+    end
+    @test isapprox(gained, shared; atol=1.0e-10 * exchanged)
+    # The solve counts the heat of fusion of the same pores
+    inside = CartesianIndices((2:(coords.Ny1 - 1), 2:(coords.Nx1 - 1)))
+    @test maximum(abs, (ws.thermal.phi_rock_p .- pores_p ./ markers_p)[inside]) < 1.0e-12
+end
+
 @testset "Volatiles and core count the silicate and the metal of the markers" begin
     s = RMV.body_state(RMV.metal_body_config(; X0=0.0, phi0=0.2, T0=1300.0))
     (; state, coords, cfg) = s
