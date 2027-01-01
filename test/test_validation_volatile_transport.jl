@@ -445,6 +445,27 @@ const VT_SUITE_RECORD = DEFAULT_VOLATILE_TRANSPORT_SUITE_RECORD
         end
     end
 
+    @testset "The cold shell of each warm hydrous body has at least 4 cells" begin
+        # The shell keeps its bound water. A shell of 2 cells gives the body of 1.10 Myr too much
+        cells = Dict(
+            tag =>
+                VTV.cold_shell_thickness(
+                    VTV.suite_reference_value("hyd_f_bound_H2O_$(tag[5:end])"), rp
+                ) * (nx - 1) / lbox for
+            (tag, kind, nx, rp, lbox) in VTV.SUITE_CASES if kind === :hyd
+        )
+        @test length(cells) == 5 && all(>=(4.0), values(cells))
+        @test isapprox(cells["hyd_tf1p10"], 4.5; atol=0.1)
+        @test isapprox(cells["hyd_tf1p35"], 5.4; atol=0.1)
+        # With all its bound water left the shell reaches the centre, with none left it has no thickness
+        @test isapprox(VTV.cold_shell_thickness(1.0, 5.0e4), 5.0e4; rtol=1.0e-12)
+        @test isapprox(VTV.cold_shell_thickness(0.0, 5.0e4), 0.0; atol=1.0e-9)
+        @test isapprox(VTV.cold_shell_thickness(0.875, 5.0e4), 2.5e4; rtol=1.0e-12)
+        for (share, radius) in ((-0.1, 5.0e4), (1.1, 5.0e4), (NaN, 5.0e4), (0.5, 0.0))
+            @test_throws DomainError VTV.cold_shell_thickness(share, radius)
+        end
+    end
+
     @testset "The 33-node body can supply its water loss above the porosity limit" begin
         r = VTV.run_hydrous_venting_case_2d(
             VTV.make_hydrous_venting_config(; Nx=33, t_form_yr=1.10e6, duration_yr=1.05e6)
@@ -799,10 +820,12 @@ const VT_SUITE_RECORD = DEFAULT_VOLATILE_TRANSPORT_SUITE_RECORD
         @test !ok_cut
         @test any(e -> occursin("Known failure '$cold' is missing", e), errs_cut)
 
-        # Check the bound water and the centre temperature of the earliest hydrous body
-        _, _, nx, rp, lbox, tf_myr, dt_yr, nst = only(
+        # The live run of the earliest hydrous body has 65 nodes, the suite case 129. On 65 nodes its
+        # cold shell is almost 1 cell too thick, and the bound water misses the limit
+        _, _, _, rp, lbox, tf_myr, dt_yr, nst = only(
             filter(c -> c[1] == "hyd_tf1p10", VTV.SUITE_CASES)
         )
+        nx = VTV.NX_REFERENCE
         duration_yr = nst * dt_yr
         live = VTV.run_hydrous_venting_case_2d(
             VTV.make_hydrous_venting_config(;
@@ -811,7 +834,8 @@ const VT_SUITE_RECORD = DEFAULT_VOLATILE_TRANSPORT_SUITE_RECORD
         )
         bound_id = "hyd_f_bound_H2O_tf1p10"
         retained = live.f_water_retained
-        @test VTV.PSV.fits_known_failure(VTV.SUITE_RECORD_ID, bound_id, retained)
+        shell_cells(share) = VTV.cold_shell_thickness(share, rp) * (nx - 1) / lbox
+        @test 0.8 < shell_cells(retained) - shell_cells(sref[bound_id]) < 1.0
         @test !VTV.metric_passes(retained, sref[bound_id], VTV.metric_limit(bound_id))
         for (id, value) in (
             ("hyd_centre_t_final_tf1p10", live.T_centre),
