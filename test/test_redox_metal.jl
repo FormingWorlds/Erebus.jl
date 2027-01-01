@@ -929,6 +929,8 @@ end
         for options in (
             (;), (; rhosolidm_val=[4000.0, 3500.0, 3.0]), (; rhosolidm_val=(4100, 3600, 4))
         )
+            fill!(a.tm, 0)
+            fill!(a.Xfe_bulk, 0.50)
             foreach(n -> fill!(n, NaN), (a.rhototalm, g.nFe0_m, g.nFe2_m, g.nFe3_m))
             densities = collect(get(options, :rhosolidm_val, cfg.materials.rhosolidm))
             Erebus.define_markers!(
@@ -1155,6 +1157,19 @@ end
     @test 0.0 < after(0.15, -0.99 * inventory) < 0.15
     @test_throws DomainError after(-0.1, 0.1)
     @test_throws DomainError after(1.1, -0.1)
+    # Each phase occupies 1 m^3. At the density floor the masses are 100 and 200 kg.
+    # A transfer of 30 kg changes the volumes by 0.30 and 0.15 m^3.
+    dn = 0.10 / 0.055845
+    for rho in (50.0, 100.0)
+        @test Erebus.metal_fraction_after_reaction(0.5, dn, rho, 200.0) ≈ 1.30 / 2.15 rtol =
+            1.0e-12
+        @test Erebus.metal_fraction_after_reaction(0.5, -dn, rho, 200.0) ≈ 0.70 / 1.85 rtol =
+            1.0e-12
+        @test Erebus.metal_fraction_after_reaction(0.5, dn, 200.0, rho) ≈ 1.15 / 1.85 rtol =
+            1.0e-12
+        @test Erebus.metal_fraction_after_reaction(0.5, -dn, 200.0, rho) ≈ 0.85 / 2.15 rtol =
+            1.0e-12
+    end
     invalid = (0.0, -0.0, -5450.0, NaN, Inf, -Inf, big"1e400", big"1e-400")
     for rho in invalid, dn in (-0.1, 0.0, 0.1)
         metal_error = DomainError(rho, "Metal density must be finite and positive")
