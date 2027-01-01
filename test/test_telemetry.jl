@@ -204,6 +204,22 @@ using JLD2
                 @test readlines(path) == expected
             end
 
+            # The water writer stops at column 24. A longer row below a short
+            # header has joint data directly after the common columns.
+            for first_line in headers[1:3], n in 25:29
+                write(path, first_line * "\n" * join(1:n, ",") * "\n")
+                close(init_telemetry(tmpdir; append=true))
+                labels, fields = split.(readlines(path), ',')
+                @test labels == names
+                @test fields == [string.(1:22); ""; ""; string.(23:n); fill("", 30 - n)]
+            end
+
+            legacy = replace(header, ",M_vent_H2O_dissolved," => ",M_vent_H2O,")
+            write(path, legacy * "\n" * complete * "\n")
+            close(init_telemetry(tmpdir; append=true))
+            @test readlines(path) == [header, complete]
+            @test !Erebus._extend_telemetry_columns!(path, header)
+
             write(path, header * "\n" * complete)
             io = init_telemetry(tmpdir; append=true)
             stream_telemetry_row!(io, 3, zeros(14)...)
