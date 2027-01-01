@@ -273,10 +273,11 @@ The masses of H, C, N and S always count the whole sphere.
 | `T_peak_mean_K`, `T_formed_mean_K`, `formed_cold` | Mean of the highest temperatures of the markers, mean temperature at which bound water formed, and the share that formed below 323.15 K, with `track_hydration_temperature` |
 | `H_rock_kg` to `S_vented_kg` | Mass of H, C, N and S in the rock, the metal, the core, the gas and in space, and the mass that the vents removed from the rock. `C_rock_kg` includes graphite, also the graphite that the breakdown of organic matter leaves with `redox.pyrolysis_redox = false`, and with `redox.active` CO, CO2 and CH4. `C_gas_kg` includes the graphite that the gas left on the surface. The rock columns need `volatiles.active`; with only `redox.active` they count the carbon species of the redox module and the H of CH4, and N and S are `NaN`. The vented masses need `volatiles.active` or `redox.active`, and `venting.active`, `retention.active` and `retention.venting_drainage_active` |
 
-`T_mean_rock_K`, `water_rock_length_m`, `T_peak_mean_K`, `T_formed_mean_K` and `formed_cold` are means over the markers with one weight.
+`T_mean_rock_K`, `water_rock_length_m` and `T_peak_mean_K` are means over the markers with one weight.
 This weight is the volume of the solids, silicate and metal, before they take up water.
 `T_mean_K` in `profile.csv` has the same weight.
 So `T_peak_mean_K` is never below `T_mean_rock_K`.
+`T_formed_mean_K` and `formed_cold` count each marker with its silicate, because metal binds no water.
 
 The model has no steam: water above its boiling temperature keeps the properties of liquid water.
 `M_boiling_water_kg` shows how much water this limit affects.
@@ -287,6 +288,7 @@ A checkpoint keeps the temperature history of the hydration.
 A restart that switches on `track_hydration_temperature` needs `--force-restart-config` and starts the history at the restart, with a warning.
 The peak includes the temperature at the start of the run, at accretion for new rock, or at restart for a new history.
 A marker that fills an empty cell inherits the temperature history of the marker it copies.
+Where metal sinks, silicate moves to other markers, but the history stays with the marker in which the water formed.
 When the history starts at a restart, `T_formed_mean_K` and `formed_cold` count only water that forms after the restart.
 With the option on, a checkpoint with only a part of the history arrays raises a `CheckpointError`.
 

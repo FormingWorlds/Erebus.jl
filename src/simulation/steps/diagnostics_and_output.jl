@@ -690,25 +690,27 @@ function _element_reservoirs(
     )
 end
 
-# Means over the solids of the water to rock length and of the hydration history, with the
-# weight of `T_mean_rock_K`; NaN for what the run does not record.
+# Means over the solids of the water to rock length and of the highest temperature, with the
+# weight of `T_mean_rock_K`, and over the silicate for the water that formed in it; NaN for what
+# the run does not record.
 function _marker_means(markers::MarkerArrays)
     core, phi_d = markers.core, dry_porosity(markers)
     rock = findall(<(3), core.tm)
     n = [_solid_amount(core, phi_d, m) for m in rock]
-    total(v) = v === nothing ? NaN : dot(n, view(v, rock))
+    silicate = [_solid_amounts(core, phi_d, m)[1] for m in rock]
+    total(v, weight=n) = v === nothing ? NaN : dot(weight, view(v, rock))
     history(name) =
         if haskey(markers.groups, :hydration_history)
             getproperty(markers.groups.hydration_history, name)
         else
             nothing
         end
-    formed = total(history(:X_formed_m))
+    formed = total(history(:X_formed_m), silicate)
     return (;
         water_rock_length_m=_share(total(water_rock_flux_length(markers)), sum(n)),
         T_peak_mean_K=_share(total(history(:T_peak_m)), sum(n)),
-        T_formed_mean_K=_share(total(history(:XT_formed_m)), formed),
-        formed_cold=_share(total(history(:X_formed_cold_m)), formed),
+        T_formed_mean_K=_share(total(history(:XT_formed_m), silicate), formed),
+        formed_cold=_share(total(history(:X_formed_cold_m), silicate), formed),
     )
 end
 
