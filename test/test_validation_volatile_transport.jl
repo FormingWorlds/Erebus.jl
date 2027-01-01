@@ -57,7 +57,7 @@ const VT_SUITE_RECORD = DEFAULT_VOLATILE_TRANSPORT_SUITE_RECORD
         @test_throws DomainError VTV.make_volatile_case_config(; dt_yr=0.0)
         @test_throws DomainError VTV.make_volatile_case_config(; n_steps=0)
         @test_throws DomainError VTV.make_volatile_case_config(; t_form_yr=-1.0)
-        for bad in (0.0, -20.0, NaN)
+        for bad in (0.0, -20.0, NaN, Inf)
             @test_throws DomainError VTV.make_volatile_case_config(; DTmax_K=bad)
         end
 
@@ -141,11 +141,10 @@ const VT_SUITE_RECORD = DEFAULT_VOLATILE_TRANSPORT_SUITE_RECORD
                 !VTV.metric_passes(2.0 * ref, ref, lim)
         end
         @test_throws ArgumentError VTV.escaped_share_limit("core_radius_nx65")
+        @test_throws ArgumentError VTV.escaped_share_limit("esc_frac_total_r999")
 
         # The exporter writes no 1-D value that differs from the one behind the limit
-        id = "esc_frac_total_nx65"
-        ref = VTV.suite_reference_value(id)
-        record(reference) = VolatileTransportExport.record_text(;
+        record(id, value, reference) = VolatileTransportExport.record_text(;
             id=VTV.SUITE_RECORD_ID,
             title="",
             citation="",
@@ -154,10 +153,13 @@ const VT_SUITE_RECORD = DEFAULT_VOLATILE_TRANSPORT_SUITE_RECORD
             config_sha256="",
             summary=Dict{String,Any}(),
             keys=String[],
-            metrics=[(; id, case="grid_nx65", nx=65, value=ref, reference)],
+            metrics=[(; id, case="grid_nx65", nx=65, value, reference)],
         )
-        @test only(TOML.parse(record(ref))["metrics"])["status"] == "PASS"
-        @test_throws ArgumentError record(0.9 * ref)
+        for id in ("esc_frac_total_nx65", "f_outgas_C_nx129")
+            ref = VTV.suite_reference_value(id)
+            @test only(TOML.parse(record(id, ref, ref))["metrics"])["status"] == "PASS"
+            @test_throws ArgumentError record(id, ref, 0.9 * ref)
+        end
     end
 
     @testset "Case 1: 0-D Nernst partitioning, C-H-O-N-S graphite equilibrium, and escape" begin
@@ -251,6 +253,14 @@ const VT_SUITE_RECORD = DEFAULT_VOLATILE_TRANSPORT_SUITE_RECORD
         @test isapprox([whole.dt_longest, whole.DTmax], [1.0e4, 20.0]; rtol=1.0e-12)
         @test isapprox([half.dt_longest, half.DTmax], [5.0e3, 10.0]; rtol=1.0e-12)
         @test whole.n_steps == half.n_steps == VTV.N_STEPS_CAP_CASE
+        @test_throws ArgumentError VTV.suite_mo_config(suite_case("hyd_tf1p10"))
+        # Equal steps without a limit of their own take the wide one, which cuts no step
+        limit_K(; kw...) = VTV.make_volatile_case_config(; kw...).time.DTmax
+        @test isapprox(limit_K(; fixed_steps=true), 2000.0; rtol=1.0e-12)
+        @test isapprox(limit_K(; dt_yr=2.0e4), 20.0; rtol=1.0e-12)
+        # A cut step of a run with equal steps is an error. 10,000 yr heat this body by 37 K
+        cut = VTV.make_volatile_case_config(; Nx=17, fixed_steps=true, DTmax_K=20.0, n_steps=2)
+        @test_throws ErrorException VTV.run_volatile_case_2d(cut; ref=:none)
         # Carbon in the gas grows with the number of steps, so its limit is a share of the 1-D value
         share(nx) =
             VTV.metric_limit("f_outgas_C_nx$nx").atol /
@@ -486,8 +496,11 @@ const VT_SUITE_RECORD = DEFAULT_VOLATILE_TRANSPORT_SUITE_RECORD
         # With all its bound water left the shell reaches the centre, with none left it has no thickness
         @test isapprox(VTV.cold_shell_thickness(1.0, 5.0e4), 5.0e4; rtol=1.0e-12)
         @test isapprox(VTV.cold_shell_thickness(0.0, 5.0e4), 0.0; atol=1.0e-9)
-        @test isapprox(VTV.cold_shell_thickness(0.875, 5.0e4), 2.5e4; rtol=1.0e-12)
-        for (share, radius) in ((-0.1, 5.0e4), (1.1, 5.0e4), (NaN, 5.0e4), (0.5, 0.0))
+        # A shell from 0.6 to 1 of the radius holds 1 - 0.6^3 of a sphere, and 1 - 0.6^2 of a disk
+        @test isapprox(VTV.cold_shell_thickness(0.784, 5.0e4), 2.0e4; rtol=1.0e-12)
+        bad_share = ((-0.1, 5.0e4), (1.1, 5.0e4), (NaN, 5.0e4))
+        bad_radius = ((0.5, 0.0), (0.5, -5.0e4), (0.5, NaN), (0.5, Inf))
+        for (share, radius) in (bad_share..., bad_radius...)
             @test_throws DomainError VTV.cold_shell_thickness(share, radius)
         end
     end
