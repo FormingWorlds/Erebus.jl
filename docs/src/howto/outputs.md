@@ -357,7 +357,8 @@ When you resume from a checkpoint:
 - Erebus restores the saved pseudo-random generator state (`rng`) if `solver.seed` stays the same.
   A different seed starts a new random sequence.
 - Time integration resumes from `timestep = loaded_step + 1`.
-- Grid settings (`Nx`, `Ny`, `xsize`, `ysize`) and `[geometry]` settings must match the checkpoint, also with `--force-restart-config`, or the solver raises a `CheckpointError`.
+- All settings in `[grid]`, including `markers_per_cell_x` and `markers_per_cell_y`, and all settings in `[geometry]` must match the checkpoint.
+  A difference raises a `CheckpointError`, also with `--force-restart-config`.
   `geometry.spherical_flow` takes the value of `geometry.spherical_metric` when the file does not set it; if the checkpoint has `spherical_metric = true` and `spherical_flow = false`, set `geometry.spherical_flow = false` in the restart file.
 - Configuration comparison verifies configuration compatibility:
   - [Running Simulations](running.md#Forcing-Restart-Configuration-Overrides) lists the output, time and solver settings that can change at restart.
