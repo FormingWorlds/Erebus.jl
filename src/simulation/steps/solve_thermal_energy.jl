@@ -150,7 +150,7 @@ $(SIGNATURES)
 
 Planar water flow counts the water of a marker per metre of depth, but with a spherical metric
 the metal moves between rings of different length. The sum per metre then changes, and the change
-counts as new water of the step.
+counts as new water of the step. Rock with dry pores has no water budget.
 
 # Arguments
 - `state`: simulation state after the metal moved
@@ -175,11 +175,12 @@ function _trade_moved_metal!(
     traded = filter(
         m -> _trades_rock(core, m, Xfe_bulk[m], XWsolidm_new), eachindex(core.tm)
     )
-    _count_reaction_before_trade!(acc, core, cfg, traded)
+    pore_water = has_pore_water(state.markers)
+    pore_water && _count_reaction_before_trade!(acc, core, cfg, traded)
     water() = rock_water_mass(core, core.XWsolidm, core.phinewm; markers=traded)
     before = water()
     trade_silicate_for_metal!(core, Xfe_bulk, XWsolidm_new)
-    if cfg.geometry.spherical_metric && !cfg.geometry.spherical_flow
+    if pore_water && cfg.geometry.spherical_metric && !cfg.geometry.spherical_flow
         wb = acc.water_budget
         acc.water_budget = (; wb..., new=wb.new + water() - before)
     end
