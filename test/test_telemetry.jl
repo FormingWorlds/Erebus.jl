@@ -187,14 +187,21 @@ using JLD2
             @test old[i] == "23" && old[j] == "30"
             @test current[i] == "71" && current[j] == "last"
 
-            # A complete row under the shorter header already has both water fields.
-            complete = join(101:132, ",")
+            # A restart can append rows with a different set of diagnostics.
             short_row = join(1:22, ",")
-            write(path, join([joint_header, short_row, row, complete], "\n") * "\n")
-            close(init_telemetry(tmpdir; append=true))
-            @test readlines(path) == [header, short_row * ","^10, join(old, ","), complete]
-            close(init_telemetry(tmpdir; append=true))
-            @test last(readlines(path)) == complete
+            water_row = join(41:64, ",")
+            complete = join(101:132, ",")
+            mixed_rows = [short_row, water_row, row, complete]
+            expected = [
+                header, short_row * ","^10, water_row * ","^8, join(old, ","), complete
+            ]
+            for first_line in (join(names[1:22], ","), join(names[1:24], ","), joint_header)
+                write(path, join([first_line; mixed_rows], "\n") * "\n")
+                close(init_telemetry(tmpdir; append=true))
+                @test readlines(path) == expected
+                close(init_telemetry(tmpdir; append=true))
+                @test readlines(path) == expected
+            end
 
             # A file with another header keeps its content
             write(path, "step,my_column\n1,2\n")
