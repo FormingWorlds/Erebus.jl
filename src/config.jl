@@ -2062,6 +2062,38 @@ function _surface_heat_loss_switches(cfg)
 end
 
 """
+Refuse metal flow in a redox run that does not couple the metallic iron to the metal volume.
+
+$(SIGNATURES)
+
+Without the coupling a marker keeps the iron of metal that has drained away, and its oxygen
+fugacity stays at the buffer of that metal. `validate_config` calls this check for a file,
+and `init_simulation` calls it before each new run and restart.
+
+# Arguments
+- `cfg`: simulation configuration
+
+# Returns
+- `nothing`
+
+# Throws
+- `ArgumentError`: if `redox.active` is on, `redox.segregation_redox` is off, and
+  `coreformation.percolation_active` or `coreformation.settling_active` is on
+"""
+function check_metal_redox_coupling(cfg::SimulationConfig)::Nothing
+    flow = cfg.coreformation.percolation_active || cfg.coreformation.settling_active
+    (cfg.redox.active && flow && !cfg.redox.segregation_redox) || return nothing
+    return throw(
+        ArgumentError(
+            "Metal flow (coreformation.percolation_active or coreformation.settling_active) " *
+            "with redox.active = true needs redox.segregation_redox: otherwise drained " *
+            "rock keeps its metallic iron. Set redox.segregation_redox = true. To restart " *
+            "from a checkpoint written with false, also pass --force-restart-config.",
+        ),
+    )
+end
+
+"""
 Refuse a run that has no way to lose heat, unless its configuration asks for a closed box.
 
 $(SIGNATURES)
@@ -3083,6 +3115,7 @@ function validate_config(cfg::SimulationConfig)
         )
         @check_unit_interval cfg.redox.initial_x_ferric
         @check_unit_interval cfg.redox.w_graphite_threshold
+        check_metal_redox_coupling(cfg)
     end
 
     # Volatile mixture checks
@@ -3224,8 +3257,8 @@ Validate the `[coreformation]` section and its cross-section preconditions.
 
 # Throws
 - `ArgumentError`: if an active `[coreformation]` field is outside its physical domain,
-  `T_eutectic >= melting.T_solidus[1]` with percolation active, or `melting.active = false`
-  with settling active.
+  `T_eutectic >= melting.T_solidus[1]` with percolation active, `melting.active = false`
+  with settling active, or accreted rock holds more metal than `phi_pack`.
 """
 function _validate_coreformation_config(cfg::SimulationConfig)
     cf = cfg.coreformation
@@ -3261,6 +3294,13 @@ function _validate_coreformation_config(cfg::SimulationConfig)
         )
         (0.0 < cf.phi_pack <= 1.0) ||
             throw(ArgumentError("phi_pack must be in (0, 1], got $(cf.phi_pack)"))
+        cfg.accretion.active &&
+            !(0.0 <= cfg.accretion.Xfe_bulk_accreted <= cf.phi_pack) &&
+            throw(
+                ArgumentError(
+                    "Xfe_bulk_accreted must be in [0, phi_pack] ($([0, cf.phi_pack])), got $(cfg.accretion.Xfe_bulk_accreted)",
+                ),
+            )
         (0.0 <= cf.phi_residual <= cf.phi_crit_perc < cf.phi_pack) || throw(
             ArgumentError(
                 "phi_residual ($(cf.phi_residual)) must be <= phi_crit_perc ($(cf.phi_crit_perc)) < phi_pack ($(cf.phi_pack))",

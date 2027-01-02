@@ -1193,7 +1193,7 @@ using Logging
                 reaction=cfg.reaction,
                 melting=cfg.melting,
                 coreformation=CoreFormationConfig(
-                    percolation_active=true, settling_active=true, Xfe_bulk=0.22
+                    percolation_active=true, settling_active=false, Xfe_bulk=0.22
                 ),
                 output=OutputConfig(savematstep=1, output_dir=output_dir),
             )
@@ -1622,7 +1622,7 @@ using Logging
             @test m_int isa Int
             @test 1 <= m_int <= marknum
             fill!(Xfe_bulk, 0.20)
-            Xfe_bulk[m_int] = 0.80 # exceeds phi_pack = 0.65
+            Xfe_bulk[m_int] = 1.0 # No silicate remains.
             cfg_guard = CoreFormationConfig(percolation_active=true, phi_pack=0.65)
             @test_throws DomainError apply_metal_segregation!(
                 xm,
@@ -4148,7 +4148,7 @@ using Logging
                 cf_off = CoreFormationConfig(;
                     percolation_active=true,
                     settling_active=false,
-                    phi_crit_perc=0.99,
+                    phi_crit_perc=0.60,
                     phi_residual=0.02,
                     k_metal_ref=1.0e-9,
                     segregation_heating=false,

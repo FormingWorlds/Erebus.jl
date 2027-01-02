@@ -76,19 +76,61 @@ $$RB = \sum_i n_i \left(z_i - z_{\mathrm{ref},i}\right)$$
 
 Here $n_i$ is the molar inventory of species $i$, $z_i$ is the valence state of its redox-active element, and $z_{\mathrm{ref},i}$ is that element's reference valence (ferrous $\mathrm{Fe^{2+}}$, elemental $\mathrm{C^0}$, sulfide $\mathrm{S^{2-}}$, proton $\mathrm{H^+}$, oxide $\mathrm{O^{2-}}$, and phosphate $\mathrm{P^{5+}}$ in the default mantle frame).
 
-During a simulation, four physical processes evolve the redox state of rock markers:
-- **Serpentinization** oxidizes ferrous iron into magnetite as water hydrates olivine; on markers without a separate trapped-$\mathrm{H_2}$ array, prograde hydration raises the silicate ferric iron share irreversibly as hydration advances.
-- **Core segregation** drains metallic iron out of the parcel without changing the ferric-to-ferrous ratio of the remaining silicate matrix.
-- **Surface venting** removes mobile carbon monoxide, carbon dioxide, and methane gases into the atmosphere, transferring their electron budget from rock to gas.
-- **Organic pyrolysis** decomposes neutral organic carbon into oxidized and reduced carbon gases; whenever net carbon oxidation releases electrons, ferrous silicate iron reduces to metallic iron.
+Five processes affect the redox state of a marker, a moving point that carries rock properties.
+
+- **Serpentinization** forms magnetite as water hydrates olivine.
+  Without a trapped-$\mathrm{H_2}$ array, hydration irreversibly raises the ferric fraction.
+- **Core segregation** drains metal without changing the ferric-to-ferrous ratio in silicate.
+  A redox run with metal flow needs `redox.segregation_redox = true` and otherwise stops at the start.
+  Drained rock would otherwise keep the low oxygen fugacity of its lost metal.
+- **Melt exchange** converts iron between metal, ferrous and ferric iron in molten silicate ($2\,\mathrm{Fe^{3+}} + \mathrm{Fe^0} \rightleftharpoons 3\,\mathrm{Fe^{2+}}$).
+- **Surface venting** transfers carbon monoxide, carbon dioxide, methane and their electron budget to the atmosphere.
+- **Organic pyrolysis** converts neutral carbon into gases and graphite.
 
 !!! details "16-species `RedoxComponents` struct and marker update rules"
     In `src/redox.jl` (`redox.active = false` by default), `RedoxComponents` tracks 16 molar species ($\mathrm{Fe^0, Fe^{2+}, Fe^{3+}, H_2, H_2O, C^0, CO, CO_2, CH_4, Fe_3C, S^{2-}, S_2, SO_2, SO_4^{2-}, P^{3-}, P^{5+}}$) under `redox.reference = :mantle` or `:crust` ($\mathrm{Fe^{3+}, C^{4+}, S^{6+}}$), with `compute_redox_budget` and `compute_specific_redox_budget` ($RB_M = RB/M$).
     Standalone operators (`serpentinize_redox_budget`, `segregate_core_redox_budget`, `vent_gas_redox_budget`) conserve closed- and open-system $RB$ to $< 10^{-12}$.
 
-    On time-stepping markers (`src/particles.jl`), `serpentinization_redox = true` raises $\mathrm{Fe^{3+}/(Fe^{2+} + Fe^{3+})}$ toward $x_\mathrm{Fe,init} + 0.5 X_W^s$ (`redox.initial_x_ferric = 0.05`, wet silicate fraction $X_W^s$); `segregation_redox = true` synchronizes `nFe0_m` with `Xfe_bulk`; venting satisfies $RB_\mathrm{rock,init} = RB_\mathrm{rock,final} + RB_\mathrm{gas,vented}$; and `pyrolysis_redox = true` balances $\Delta RB_\mathrm{C} = 2\Delta n_\mathrm{CO} + 4\Delta n_{\mathrm{CO_2}} - 4\Delta n_{\mathrm{CH_4}} = -\Delta RB_\mathrm{rock}$, capping reduced metal growth `Xfe_bulk` at $\phi_\mathrm{pack} = 0.65$ and rescaling silicate concentrations by $(1 - \phi_\mathrm{fe,old})/(1 - \phi_\mathrm{fe,new})$.
+    On time-stepping markers (`src/particles.jl`), `serpentinization_redox = true` raises $\mathrm{Fe^{3+}/(Fe^{2+} + Fe^{3+})}$ toward $x_\mathrm{Fe,init} + 0.5 X_W^s$ (`redox.initial_x_ferric = 0.05`, wet silicate fraction $X_W^s$).
+    With `segregation_redox = true`, each redox update sets `nFe0_m` from the bulk metal volume fraction `Xfe_bulk`.
+    It divides the metal mass fraction by $M_\mathrm{Fe} = 0.055845$ kg/mol.
+    Metal that flows in or out changes this inventory at the next redox update.
+    Venting satisfies $RB_\mathrm{rock,init} = RB_\mathrm{rock,final} + RB_\mathrm{gas,vented}$.
 
-**Where this is checked.** `test/test_redox.jl` and `test/test_volatile_mixtures.jl`.
+### Iron in fresh rock
+
+The silicate contains 15 wt% oxidized iron expressed as FeO.
+If metal accounts for a mass fraction $w$ of dry rock, silicate accounts for $1-w$.
+Each kilogram of dry rock contains $(1-w)\,0.15/M_\mathrm{FeO}$ moles of oxidized iron, where $M_\mathrm{FeO}=0.071844$ kg/mol.
+
+### Iron and carbon during pyrolysis
+
+Pyrolysis is the breakdown of organic matter by heat.
+Carbon monoxide and carbon dioxide take oxygen from iron oxides, reducing ferric iron to ferrous iron and ferrous iron to metal.
+Methane takes neutral hydrogen of the organic matter, so it leaves iron unchanged.
+A fixed share of the carbon remains as graphite.
+So does the carbon meant for carbon monoxide and carbon dioxide that finds no oxygen in the iron oxides.
+The setting `refractory.f_refr_C` (default 0.60) gives the fixed share, and also the initial mass fraction of organic carbon.
+
+!!! details "Electron balance and metal volume"
+    With `pyrolysis_redox = true`, the reaction balances $\Delta RB_\mathrm{C} = 2\Delta n_\mathrm{CO} + 4\Delta n_{\mathrm{CO_2}} - 4\Delta n_{\mathrm{CH_4}} + \Delta n_\mathrm{H,org} = -\Delta RB_\mathrm{rock}$.
+    Here $\Delta n_\mathrm{H,org} = 4\Delta n_{\mathrm{CH_4}}$ is the neutral hydrogen that the organic matter gives to methane, with 1 electron per atom.
+    The inventory of the marker does not count organic hydrogen, so its $RB$ falls by $\Delta n_\mathrm{H,org}$ when methane forms.
+    The bulk metal fraction follows the metallic iron even above the packing limit.
+    A reaction that consumes all silicate of a marker stops the run with a `DomainError`.
+    Melt exchange also stops if it needs more metal than the marker holds.
+    An excess of at most $8\epsilon$ kg of metal per kg of dry rock, with the machine precision $\epsilon = 2.2 \times 10^{-16}$, is rounding and leaves no metal.
+
+**Known limit.**
+The reaction counts carbon and iron per kilogram of dry rock.
+New metal reduces the silicate volume.
+Pyrolysis corrects for this if the run tracks the metal volume and `volatiles.active`, `magma_degassing.active` or `magma_transport.active` is on.
+It then multiplies the volatile concentrations of the silicate, the remaining organic C, N and H, the graphite and the carbon gases by $(1 - \phi_\mathrm{old})/(1 - \phi_\mathrm{new})$.
+Here $\phi_\mathrm{old}$ and $\phi_\mathrm{new}$ are the metal volume fractions before and after pyrolysis.
+Iron amounts are not rescaled, so the oxygen sum in iron oxide and carbon gases can change on a dry rock basis.
+Melt exchange changes the silicate volume without this correction.
+
+**Where this is checked.** [Metal in a core that is already full](../validation/core_formation.md#Metal-in-a-core-that-is-already-full) and the tests in `test/test_redox.jl`, `test/test_redox_metal.jl` and `test/test_volatile_mixtures.jl`.
 
 ### Sequential Buffer Hand-Off as Metallic Iron Drains
 
@@ -102,7 +144,7 @@ As core formation removes free metal from a mantle parcel, the mineral equilibri
     $\Delta\mathrm{IW} = w_\mathrm{metal}\Delta\mathrm{IW}_\mathrm{metal} + (1 - w_\mathrm{metal})[w_\mathrm{gr}\Delta\mathrm{IW}_\mathrm{CCO} + (1 - w_\mathrm{gr})\Delta\mathrm{IW}_\mathrm{silicate}]$, using $\Delta\mathrm{IW}_\mathrm{metal} = \mathrm{clamp}(2\log_{10} x_\mathrm{FeO}, \Delta\mathrm{IW}_{\min}, \min(0, \Delta\mathrm{IW}_{\max}))$, $\Delta\mathrm{IW}_\mathrm{silicate} = 4\log_{10}[(n_{\mathrm{Fe^{3+}}}/n_{\mathrm{Fe^{2+}}})/(x_\mathrm{Fe,init}/(1 - x_\mathrm{Fe,init}))]$, $w_\mathrm{metal} = \mathrm{clamp}((n_{\mathrm{Fe^0}}/\sum n_\mathrm{Fe})/10^{-3}, 0, 1)$, and $w_\mathrm{gr} = \mathrm{clamp}(n_{\mathrm{C,gr}} M_\mathrm{C}/w_\mathrm{gr,thresh}, 0, 1)$ (`w_graphite_threshold = 1.0e-6`, $\mathrm{H_2O/H_2}$ fallback when metal, iron oxides, and graphite all vanish).
 
     In `apply_buffer_oxygen!`, positive $\Delta M_\mathrm{O} > 0$ (kg) denotes rock-to-gas oxygen removal, reducing $\mathrm{Fe^{3+}}$ to $\mathrm{Fe^{2+}}$ via $\Delta n_{\mathrm{Fe^{3+}}} = -2\Delta n_{\mathrm{O,spec},k}$ and $\Delta n_{\mathrm{Fe^{2+}}} = +2\Delta n_{\mathrm{O,spec},k}$ (`DomainError` on depletion).
-    For melt fraction $F_m > 0$, `equilibrate_melt_redox_fe!` solves $2\,\mathrm{Fe^{3+}} + \mathrm{Fe^0} \rightleftharpoons 3\,\mathrm{Fe^{2+}}$ along $f_{\mathrm{O}_2}^{1/4}$ scaling at constant total iron, oxygen, and $RB$.
+    For melt fraction $F_m > 0$, `equilibrate_melt_redox_fe` solves $2\,\mathrm{Fe^{3+}} + \mathrm{Fe^0} \rightleftharpoons 3\,\mathrm{Fe^{2+}}$ along $f_{\mathrm{O}_2}^{1/4}$ scaling at constant total iron, oxygen, and $RB$.
 
 **Where this is checked.** `test/test_redox.jl` and `test/test_redox_metal.jl`.
 

@@ -305,6 +305,50 @@ function setup_marker_redox_properties(
 end
 
 """
+Set the iron amounts and the oxygen level of all markers at the start of a simulation.
+
+$(SIGNATURES)
+
+The metal takes its share of the mass first. The silicate that is left holds 15 wt% FeO, so
+call this after the material and the metal fraction of the markers are set. Carbon amounts
+become 0. Markers without a redox group stay unchanged.
+
+# Arguments
+- `markers`: Marker arrays, updated in place.
+- `cfg`: Simulation configuration.
+- `densities`: Solid densities by material [kg/m^3].
+
+# Returns
+- `nothing`
+"""
+function _init_fresh_redox_markers!(
+    markers::MarkerArrays, cfg::SimulationConfig, densities=cfg.materials.rhosolidm
+)::Nothing
+    cfg.redox.active && haskey(markers.groups, :redox) || return nothing
+    core, redox = markers.core, markers.groups.redox
+    xfe = haskey(markers.groups, :metal) ? markers.groups.metal.Xfe_bulk : nothing
+    fresh = setup_marker_redox_properties(
+        length(core.tm),
+        cfg.redox;
+        initial_xfe_bulk=xfe,
+        tkm=core.tkm,
+        pfm=core.pfm0,
+        tm=core.tm,
+        rhosolidm=if densities isa AbstractVector{Float64}
+            densities
+        else
+            collect(Float64, densities)
+        end,
+        rhosolid=densities[1],
+        rho_metal=cfg.coreformation.rho_metal,
+    )
+    for name in fieldnames(RedoxGroup)
+        copyto!(getfield(redox, name), fresh[name])
+    end
+    return nothing
+end
+
+"""
 Dynamically update marker redox inventories and local oxygen fugacity (Evans 2012).
 
 $(SIGNATURES)
@@ -327,6 +371,17 @@ $(SIGNATURES)
 
 # Returns
 - `nothing`
+
+# Throws
+- `DomainError` if the exchange would consume more metal than the marker holds or turn
+  all its silicate into metal. The arrays of this marker keep their values.
+
+# Notes
+- With `segregation_redox`, each call sets the metallic iron to the metal mass fraction over the
+  molar mass of iron. Metal that flows after the call counts from the next call on.
+- The melt exchange can raise the metal fraction above the packing limit of the core.
+- With both metal arrays present, exchange limits `Xfem` to the new bulk fraction.
+  Recompute the melt fraction from temperature before using it for transport.
 """
 function update_marker_redox!(
     redox_props,
@@ -398,7 +453,7 @@ function update_marker_redox!(
 
         # Metal segregation coupling: sync metallic Fe(0) with current metal mass fraction
         if cfg.segregation_redox && w_fe !== nothing
-            n_fe0 = has_pyrolyzed ? min(n_fe0, w_fe / M_Fe) : (w_fe / M_Fe)
+            n_fe0 = w_fe / M_Fe
         end
 
         # Serpentinization oxidation: hydration irreversibly oxidizes Fe2+ to magnetite (Fe3+)
@@ -415,30 +470,30 @@ function update_marker_redox!(
             end
         end
 
-        nFe0_m[m] = n_fe0
-        nFe2_m[m] = n_fe2
-        nFe3_m[m] = n_fe3
-
         T_val = max(100.0, tkm[m])
         P_val = max(0.0, pfm[m])
 
         if Fm !== nothing && Fm[m] > 0.0
-            dn_fe0 = equilibrate_melt_redox_fe!(
-                redox_props,
-                m,
+            out = equilibrate_melt_redox_fe(
+                marker_redox_components(n_fe0, n_fe2, n_fe3),
                 T_val,
                 P_val,
                 clamp(Fm[m], 0.0, 1.0);
                 initial_x_ferric=cfg.initial_x_ferric,
             )
-            n_fe0 = nFe0_m[m]
-            n_fe2 = nFe2_m[m]
-            n_fe3 = nFe3_m[m]
-            if abs(dn_fe0) > 0.0 && Xfe_bulk !== nothing && w_fe !== nothing
-                w_new = clamp(w_fe + dn_fe0 * M_Fe, 0.0, 1.0)
-                Xfe_bulk[m] = metal_mass_to_volume_fraction(w_new, rho_m, rho_s)
+            metal = Xfe_bulk === nothing ? Xfem : Xfe_bulk
+            if metal !== nothing
+                phi = metal_fraction_after_reaction(
+                    metal[m], out.n_Fe0 - n_fe0, rho_m, rho_s
+                )
+                if Xfe_bulk !== nothing && Xfem !== nothing
+                    Xfem[m] = min(Xfem[m], phi)
+                end
+                metal[m] = phi
             end
+            n_fe0, n_fe2, n_fe3 = out.n_Fe0, out.n_Fe2, out.n_Fe3
         end
+        nFe0_m[m], nFe2_m[m], nFe3_m[m] = n_fe0, n_fe2, n_fe3
 
         c = marker_redox_components(
             n_fe0, n_fe2, n_fe3; n_C_graphite=n_c_gr, n_CO=n_co, n_CO2=n_co2, n_CH4=n_ch4
@@ -1096,6 +1151,9 @@ end
     define_markers!(markers::MarkerArrays; kwargs...)
 
 Initialize properties on a `MarkerArrays` container across core and active groups.
+Pass `cfg` to set the iron inventory for the assigned metal fraction and material density.
+The solid densities in `cfg.materials.rhosolidm` also set the density of air markers.
+An explicit `rhosolidm_val` overrides these densities.
 """
 function define_markers!(
     markers::MarkerArrays;
@@ -1116,7 +1174,7 @@ function define_markers!(
     frictsolidm_val=frictsolidm,
     cohessolidm_val=cohessolidm,
     tenssolidm_val=tenssolidm,
-    rhosolidm_val=rhosolidm,
+    rhosolidm_val=cfg === nothing ? rhosolidm : cfg.materials.rhosolidm,
     rhofluidm_val=rhofluidm,
     etasolidm_val=etasolidm,
     rhocpsolidm_val=rhocpsolidm,
@@ -1195,6 +1253,7 @@ function define_markers!(
     if cfg !== nothing && haskey(markers.groups, :hcnspo)
         _init_fresh_hcnspo_markers!(markers.groups.hcnspo, markers.tm, length(markers), cfg)
     end
+    cfg === nothing || _init_fresh_redox_markers!(markers, cfg, rhosolidm_val)
     if haskey(markers.groups, :water_rock)
         fill!(markers.groups.water_rock.WR_flux_m, 0.0)
     end

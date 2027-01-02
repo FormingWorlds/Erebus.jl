@@ -1430,8 +1430,9 @@ function evaluate_zero_d_accretion_benchmarks()
             tkm0=SVector(320.0, 320.0, 170.0), XWsolidm_init=SVector(0.4, 0.4, NaN)
         ),
         porosity=PorosityConfig(; model=:none),
+        # Droplet settling requires silicate melt, which this accretion case omits.
         coreformation=CoreFormationConfig(;
-            percolation_active=true, settling_active=true, Xfe_bulk=0.18
+            percolation_active=true, settling_active=false, Xfe_bulk=0.18
         ),
         metal_partition=MetalPartitionConfig(; active=true),
         volatiles=VolatilesConfig(;

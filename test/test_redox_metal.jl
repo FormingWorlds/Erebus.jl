@@ -588,3 +588,805 @@ using Erebus
         @test isapprox(w_conv, w_cur_4 + dw_fe_4; rtol=1e-12)
     end
 end
+
+@testset "Metal formed above the packing limit" begin
+    @testset "Exchange from $donor to ($p, $other)" for (donor, p, other) in (
+        (0.67, 0.60, 0.60),
+        (0.67, 0.60, 0.66),
+        (0.67, 0.65, 0.65),
+        (0.67, 0.68, 0.68),
+        (0.80, 0.60, 0.60),
+        (0.67, 0.80, 0.80),
+    )
+        co = GridCoordinates(GridConfig(; Nx=5, Ny=9, xsize=25000.0, ysize=45000.0))
+        cfg = CoreFormationConfig(;
+            percolation_active=true, settling_active=false, k_metal_ref=1.0e-9
+        )
+        # A third cell above the limit must retain its metal during exchange above it.
+        bulk = [donor, p, other, 0.80]
+        saturate = isapprox(donor, 0.80; atol=eps())
+        initial = copy(bulk)
+        result = apply_metal_segregation!(
+            fill(2.5 * co.dx, 4),
+            [3.5, 4.5, 4.5, 5.5] .* co.dy,
+            ones(Int, 4),
+            fill(1350.0, 4),
+            fill(0.05, 4),
+            bulk,
+            copy(bulk),
+            4,
+            saturate ? 1.0e4 : 1.0e3,
+            cfg;
+            coords=co,
+            xcenter=co.xsize / 2,
+            ycenter=co.ysize,
+            rplanet=1.0e6,
+            gx=zeros(co.Ny1, co.Nx1),
+            gy=fill(0.1, co.Ny1, co.Nx1),
+            Fm=zeros(4),
+            spherical_metric=false,
+            sensible_heat_exchange=false,
+            dissipation_heating=false,
+        )
+        @test result.raw_conservation_rel_error < 1.0e-10
+        @test sum(bulk) ≈ sum(initial) rtol=1.0e-10
+        @test bulk[4] ≈ initial[4] atol=1.0e-14
+        if other > cfg.phi_pack
+            @test bulk[3] ≈ initial[3] atol=1.0e-14
+        else
+            @test bulk[3] ≈ bulk[2] atol=1.0e-14
+        end
+        if p < cfg.phi_pack
+            @test 0 < result.n_subcycles <= cfg.max_subcycles
+            @test cfg.phi_pack < bulk[1] < initial[1]
+            @test p < bulk[2] <= cfg.phi_pack
+            if saturate
+                @test bulk[2] ≈ cfg.phi_pack atol=1.0e-14
+            end
+            @test initial[1] - bulk[1] ≈ (bulk[2] - p) + (bulk[3] - other) atol=1.0e-14
+        else
+            @test iszero(result.n_subcycles)
+            @test bulk ≈ initial atol=1.0e-14
+        end
+    end
+
+    @testset "Isolated rock with volume fraction $p and limit $limit" for limit in
+                                                                          (0.65, 1.0),
+        p in (0.65, 0.80, prevfloat(1.0), 1.0, 1.01, -eps(), Inf, -Inf, NaN)
+
+        cfg = CoreFormationConfig(; percolation_active=true, phi_pack=limit)
+        co = GridCoordinates(GridConfig(; Nx=5, Ny=5))
+        bulk = [p]
+        args = (
+            [co.xcenter],
+            [co.ycenter],
+            [1],
+            [1350.0],
+            [0.05],
+            bulk,
+            copy(bulk),
+            1,
+            1.0e5,
+            cfg,
+        )
+        if 0 <= p < 1 || (isone(p) && isone(limit))
+            r = apply_metal_segregation!(args...; coords=co)
+            @test iszero(r.raw_conservation_rel_error)
+        else
+            @test_throws DomainError apply_metal_segregation!(args...; coords=co)
+        end
+        @test isequal(only(bulk), p)
+    end
+
+    @testset "Transport on both sides of melt exchange, carbon $carbon" for carbon in
+                                                                            (0.0, 0.01)
+        cfg = SimulationConfig(;
+            grid=GridConfig(; Nx=11, Ny=11, xsize=20000.0, ysize=20000.0),
+            geometry=GeometryConfig(;
+                spherical_metric=true,
+                spherical_flow=true,
+                rplanet=7000.0,
+                rcrust=7000.0,
+                xcenter=10000.0,
+                ycenter=10000.0,
+            ),
+            solver=SolverConfig(; randomize_composition=false, seed=42),
+            reaction=ReactionConfig(; active=false),
+            materials=MaterialConfig(; tkm0=fill(1000.0, 3), XWsolidm_init=zeros(3)),
+            thermodynamics=ThermalConfig(; hr_al=true, hr_fe=false, phim0=0.05),
+            coreformation=CoreFormationConfig(;
+                percolation_active=true, settling_active=true, Xfe_bulk=0.20
+            ),
+            redox=RedoxConfig(; active=true, serpentinization_redox=false),
+            refractory=RefractoryConfig(;
+                active=true, kinetics_active=true, f_refr_C=carbon
+            ),
+            melting=MeltingConfig(; active=true),
+        )
+        mktempdir() do dir
+            st, co, _, io, _ = Erebus.init_simulation(cfg; output_path=dir)
+            io === nothing || close(io)
+            st.dt = 1000.0 * 31557600.0
+            a = st.markers
+            g = a.groups.redox
+            rock = findall(<(3), a.tm)
+            cf = cfg.coreformation
+            r = hypot.(a.xm[rock] .- co.xcenter, a.ym[rock] .- co.ycenter)
+            weights = 2 .* max.(r, 0.5e-12 * min(co.dx, co.dy))
+            @test !isempty(rock) && maximum(r) <= cfg.geometry.rplanet
+            rho = cfg.materials.rhosolidm[a.tm[rock]]
+            oxide() = g.nFe2_m[rock] .+ g.nFe3_m[rock]
+            # Iron in metal and oxide [mol/kg of dry rock] on each marker
+            function iron()
+                metal = cf.rho_metal .* a.Xfe_bulk[rock]
+                mass = metal .+ rho .* (1 .- a.Xfe_bulk[rock])
+                return oxide() .+ metal ./ mass ./ 0.055845
+            end
+            Erebus.interpolate_markers_to_grid!(st, co, cfg)
+            before, reduced = iron(), oxide()
+            Erebus.update_pyrolysis!(st, co, cfg)
+            @test all(isapprox.(iron(), before; rtol=1.0e-12))
+            reduced .-= oxide()
+            if iszero(carbon)
+                @test all(isapprox.(reduced, 0.0; atol=1.0e-14))
+            else
+                # 0.82 mol of carbon as CO uses all Fe3+ (0.07 mol) and frees 0.78 mol of metal
+                @test all(0.78 .< reduced .< 1.48)
+            end
+            a.tkm[rock] .= 1350.0
+            a.Xfem[rock] .= a.Xfe_bulk[rock]
+            for pass in 1:2
+                if pass == 2
+                    a.tkm[rock] .= 1800.0
+                    before = iron()
+                    Erebus.interpolate_markers_to_grid!(st, co, cfg)
+                    @test all(isapprox.(iron(), before; rtol=1.0e-10))
+                    if iszero(carbon)
+                        @test maximum(a.Xfe_bulk[rock]) ≈ cf.phi_pack atol=1.0e-12
+                    else
+                        @test maximum(a.Xfe_bulk[rock]) ≈ 0.65108 atol=1.0e-5
+                    end
+                end
+                initial_p = copy(a.Xfe_bulk[rock])
+                metal = sum(weights .* initial_p)
+                fe2, fe3 = copy(g.nFe2_m[rock]), copy(g.nFe3_m[rock])
+                result = apply_metal_segregation!(
+                    a.xm,
+                    a.ym,
+                    a.tm,
+                    a.tkm,
+                    a.phim,
+                    a.Xfe_bulk,
+                    a.Xfem,
+                    length(a.tm),
+                    5.0e9,
+                    cf;
+                    coords=co,
+                    xcenter=co.xcenter,
+                    ycenter=co.ycenter,
+                    rplanet=cfg.geometry.rplanet,
+                    Fm=a.Fm,
+                )
+                @test result.raw_conservation_rel_error < 1.0e-10
+                @test sum(weights .* a.Xfe_bulk[rock]) ≈ metal rtol=1.0e-10
+                @test isequal(g.nFe2_m[rock], fe2) && isequal(g.nFe3_m[rock], fe3)
+                # The flow conserves total iron for uniform oxidised iron per kg of rock.
+                oxidised = fe2 .+ fe3
+                @test all(isapprox.(oxidised, first(oxidised); atol=1e-12))
+                amounts = map((initial_p, a.Xfe_bulk[rock])) do p
+                    metal_mass = cf.rho_metal .* p
+                    mass = metal_mass .+ cfg.materials.rhosolidm[a.tm[rock]] .* (1 .- p)
+                    sum(weights .* (metal_mass ./ 0.055845 .+ mass .* oxidised))
+                end
+                @test amounts[2] ≈ amounts[1] rtol=1e-10
+                @test 0 < result.n_subcycles <= cf.max_subcycles
+                @test count(.!isequal.(a.Xfe_bulk[rock], initial_p)) > 100
+                if pass == 1 || iszero(carbon)
+                    @test maximum(a.Xfe_bulk[rock]) ≈ cf.phi_pack atol=1e-12
+                else
+                    @test maximum(a.Xfe_bulk[rock]) ≈ 0.65108 atol=1.0e-5
+                end
+            end
+        end
+    end
+end
+
+@testset "Drops sink from rock at $donor into the cell below" for donor in (0.67, 0.80)
+    co = GridCoordinates(GridConfig(; Nx=5, Ny=9, xsize=25000.0, ysize=45000.0))
+    cfg = CoreFormationConfig(; percolation_active=true, settling_active=true)
+    melt = 0.6
+    @test melt > cfg.F_perc_end > cfg.F_settle_start
+    receivers = (0.0, 0.60, 0.65, 0.68, 0.80)
+    gains = map(receivers) do p
+        bulk = [donor, p]
+        result = apply_metal_segregation!(
+            fill(2.5 * co.dx, 2),
+            [3.5, 4.5] .* co.dy,
+            ones(Int, 2),
+            fill(1650.0, 2),
+            fill(0.05, 2),
+            bulk,
+            copy(bulk),
+            2,
+            1.0e5,
+            cfg;
+            coords=co,
+            xcenter=co.xsize / 2,
+            ycenter=co.ysize,
+            rplanet=1.0e6,
+            gx=zeros(co.Ny1, co.Nx1),
+            gy=fill(0.1, co.Ny1, co.Nx1),
+            Fm=fill(melt, 2),
+            spherical_metric=false,
+            sensible_heat_exchange=false,
+            dissipation_heating=false,
+        )
+        @test result.raw_conservation_rel_error < 1.0e-10
+        @test donor - bulk[1] ≈ bulk[2] - p atol = 1.0e-14
+        return bulk[2] - p
+    end
+    # A full or overfull cell takes nothing
+    @test all(isapprox.(gains[3:end], 0.0; atol=1.0e-14))
+    # Richardson-Zaki: an empty cell takes the largest flux, a crowded one its own flux
+    flux(p) = p * (1 - p / 0.65)^4.5
+    @test 1.0e-5 < gains[1] < 1.0e-1
+    @test gains[1] / gains[2] ≈ flux(0.65 / 5.5) / flux(0.60) rtol = 1.0e-3
+end
+
+@testset "Weighted correction with an overfull marker, residual $residual" for residual in (
+    -0.003, 0.003, -0.02
+)
+    # An imposed deficit after drainage must bypass the donor while it remains packed.
+    cfg = CoreFormationConfig(; percolation_active=true)
+    weights = [2.0, 1.0]
+    bulk = [0.68, 0.30]
+    initial = sum(weights .* bulk)
+    cells = [1.36 0.30]
+    raw = Erebus._redistribute_metal_markers!(
+        bulk,
+        copy(bulk),
+        [0.5, 1.5],
+        [0.5, 0.5],
+        [1, 1],
+        2,
+        cells .+ (residual < -0.01 ? [residual 0.0] : [0.0 residual]),
+        cells,
+        zeros(1, 2),
+        [0.0 0.35],
+        [2.0 1.0],
+        cfg;
+        Xfe_H_m=nothing,
+        Xfe_C_m=nothing,
+        Xfe_N_m=nothing,
+        Xfe_S_m=nothing,
+        m_fe_H=zeros(0, 0),
+        m_fe_C=zeros(0, 0),
+        m_fe_N=zeros(0, 0),
+        m_fe_S=zeros(0, 0),
+        track_volatiles=false,
+        xcenter=1.0,
+        ycenter=0.5,
+        rplanet=2.0,
+        dx_val=1.0,
+        dy_val=1.0,
+        Nx_val=2,
+        Ny_val=1,
+        dr_min=1.0,
+        spherical_metric=true,
+        w3d_m=weights,
+    )
+    @test raw ≈ abs(residual) / initial rtol=1.0e-12
+    @test sum(weights .* bulk) ≈ initial rtol=1.0e-12
+    # A small excess can draw from both markers. Only the second has space for a gain.
+    @test 0.68 - abs(residual) / 2 - 1e-14 <= bulk[1] <= 0.68
+    if residual < -0.01
+        @test bulk[1] ≈ 0.67 atol=1e-14
+        @test bulk[2] ≈ 0.32 atol=1e-14
+    elseif residual < 0
+        @test bulk[1] ≈ 0.68 atol=1.0e-14
+    end
+end
+
+@testset "Iron per unit dry mass at initial metal fraction $p" for p in (0.0, 0.10, 0.20)
+    cfg = SimulationConfig(;
+        output=OutputConfig(; savematstep=1, mode=:both),
+        grid=GridConfig(; Nx=17, Ny=17),
+        geometry=GeometryConfig(; rplanet=50000.0, rcrust=35000.0),
+        materials=MaterialConfig(; rhosolidm=[3300.0, 2900.0, 2.0]),
+        coreformation=CoreFormationConfig(; percolation_active=true, Xfe_bulk=p),
+        redox=RedoxConfig(;
+            active=true, serpentinization_redox=false, initial_x_ferric=0.08
+        ),
+    )
+    mktempdir() do dir
+        st, co, _, io, _ = Erebus.init_simulation(cfg; output_path=dir)
+        io === nothing || close(io)
+        a = st.markers
+        g = a.groups.redox
+        rock = findall(<(3), a.tm)
+        saved, _, _ = Erebus.load_simulation_state(joinpath(dir, "output_00000.jld2"))
+        recovered = saved.markers.groups.redox
+        @test isequal(recovered.nFe0_m[rock], g.nFe0_m[rock])
+        @test isequal(recovered.nFe2_m[rock], g.nFe2_m[rock])
+        @test isequal(recovered.nFe3_m[rock], g.nFe3_m[rock])
+        @test isequal(recovered.deltaIW_m[rock], g.deltaIW_m[rock])
+        @test sort(unique(a.tm[rock])) == [1, 2]
+        @test all(isapprox.(a.Xfe_bulk[rock], p; atol=1.0e-15))
+        # Count iron in one cubic metre of dry rock.
+        metal = p * cfg.coreformation.rho_metal
+        silicate = (1 - p) .* cfg.materials.rhosolidm[a.tm[rock]]
+        mass = silicate .+ metal
+        if p > 0
+            silicate_fe = 0.15 .* silicate ./ 0.071844
+            buffer = 2 .* log10.(silicate_fe ./ (metal / 0.055845 .+ silicate_fe))
+            @test all(isapprox.(g.deltaIW_m[rock], buffer; atol=1e-12))
+        end
+        oxidised = g.nFe2_m[rock] .+ g.nFe3_m[rock]
+        @test all(isapprox.(mass .* g.nFe0_m[rock] .* 0.055845, metal; rtol=1.0e-12))
+        @test all(isapprox.(mass .* oxidised .* 0.071844, 0.15 .* silicate; rtol=1.0e-12))
+        @test all(isapprox.(g.nFe3_m[rock] ./ oxidised, 0.08; rtol=1.0e-12))
+        # Markers that are defined without a simulation start with the same iron
+        for options in (
+            (;), (; rhosolidm_val=[4000.0, 3500.0, 3.0]), (; rhosolidm_val=(4100, 3600, 4))
+        )
+            fill!(a.tm, 0)
+            fill!(a.Xfe_bulk, 0.50)
+            foreach(n -> fill!(n, NaN), (a.rhototalm, g.nFe0_m, g.nFe2_m, g.nFe3_m))
+            densities = collect(get(options, :rhosolidm_val, cfg.materials.rhosolidm))
+            Erebus.define_markers!(
+                a;
+                options...,
+                cfg=cfg,
+                coords=co,
+                rplanet_val=cfg.geometry.rplanet,
+                rcrust_val=cfg.geometry.rcrust,
+                Xfe_bulk_val=p,
+            )
+            air = findall(==(3), a.tm)
+            @test !isempty(air)
+            @test all(isapprox.(a.rhototalm[air], densities[3]; rtol=1.0e-14))
+            rock = findall(<(3), a.tm)
+            silicate = (1 - p) .* densities[a.tm[rock]]
+            mass = silicate .+ metal
+            oxidised = g.nFe2_m[rock] .+ g.nFe3_m[rock]
+            @test !isempty(rock)
+            iron = oxidised .* mass
+            @test all(isapprox.(mass .* g.nFe0_m[rock] .* 0.055845, metal; rtol=1.0e-12))
+            @test all(isapprox.(g.nFe3_m[rock] ./ oxidised, 0.08; rtol=1.0e-12))
+            @test all(isapprox.(a.Xfe_bulk[rock], p; atol=1.0e-15))
+            @test all(isapprox.(iron .* 0.071844, 0.15 .* silicate; rtol=1.0e-12))
+        end
+    end
+end
+
+@testset "Carbon reduction conserves iron above the packing limit" begin
+    rm, rs = 5450.0, 3300.0
+    redox = RedoxConfig(; active=true, serpentinization_redox=false)
+    refractory = RefractoryConfig(; active=true, kinetics_active=true)
+    @testset "Initial metal $p at $T K, bulk array $with_bulk" for (
+        p, T, with_bulk, molten
+    ) in (
+        (0.20, 1000.0, true, 0.0),
+        (0.64, 1000.0, true, 0.0),
+        (0.65, 1000.0, true, 0.0),
+        (0.65, 1238.0, true, 0.5),
+        (0.64, 1800.0, true, 1.0),
+        (0.64, 1800.0, false, 1.0),
+        (0.65, 1800.0, true, 1.0),
+        (0.65, 1800.0, false, 1.0),
+    )
+        g = setup_marker_redox_properties(
+            1, redox; initial_xfe_bulk=[p], rhosolid=rs, rho_metal=rm
+        )
+        bulk = with_bulk ? [p] : nothing
+        # At 1238 K the metal is halfway through the 1213 to 1263 K melt interval.
+        liquid = [molten * p]
+        carbon = [0.01]
+        initial_silicate = g.nFe2_m[1] + g.nFe3_m[1]
+        total = g.nFe0_m[1] + initial_silicate
+        update_marker_pyrolysis!(
+            [T],
+            1000.0 * 31557600.0,
+            [0.05],
+            carbon,
+            [0.0],
+            [0.0],
+            refractory;
+            redox_props=g,
+            redox_cfg=redox,
+            Xfe_bulk=bulk,
+            Xfem=liquid,
+            rhosolid=rs,
+            rho_metal=rm,
+        )
+        @test only(carbon) < 0.01
+        @test g.nFe2_m[1] + g.nFe3_m[1] < initial_silicate
+        q = only(with_bulk ? bulk : liquid)
+        @test p < q < 1
+        if p > 0.60
+            @test 0.65 < q < 1.0
+        end
+        @test only(liquid) ≈ molten * q atol=1.0e-14
+        for pass in 1:2
+            if pass == 2
+                update_marker_redox!(
+                    g,
+                    [T],
+                    [1.0e7],
+                    redox;
+                    Xfe_bulk=bulk,
+                    Xfem=liquid,
+                    rhosolid=rs,
+                    rho_metal=rm,
+                    Fm=[0.0],
+                )
+            end
+            current = only(with_bulk ? bulk : liquid)
+            @test current ≈ q atol=1e-14
+            metal = rm * current / (rm * current + rs * (1 - current)) / 0.055845
+            @test only(g.nFe0_m) ≈ metal rtol=1.0e-12
+            @test metal + only(g.nFe2_m) + only(g.nFe3_m) ≈ total rtol=1.0e-12
+        end
+    end
+end
+
+@testset "Oxygen over the breakdown of organic matter at $T K, $hydrogen hydrogen" for T in
+                                                                                       (
+        700.0, 850.0, 1000.0
+    ),
+    hydrogen in (0.0, 0.0007, 0.05)
+
+    rm, rs = 5450.0, 3300.0
+    redox = RedoxConfig(; active=true, serpentinization_redox=false)
+    refractory = RefractoryConfig(; active=true, kinetics_active=true)
+    bulk = [0.20]
+    g = setup_marker_redox_properties(
+        1, redox; initial_xfe_bulk=bulk, rhosolid=rs, rho_metal=rm
+    )
+    # Neutral carbon and hydrogen carry no oxygen, so the rock and the gas share all of it.
+    oxygen() = g.nFe2_m[1] + 1.5 * g.nFe3_m[1] + g.nCO_m[1] + 2 * g.nCO2_m[1]
+    iron() = g.nFe0_m[1] + g.nFe2_m[1] + g.nFe3_m[1]
+    o, fe, fe0 = oxygen(), iron(), g.nFe0_m[1]
+    gas = update_marker_pyrolysis!(
+        [T],
+        1000.0 * 31557600.0,
+        [0.05],
+        [0.01],
+        [0.0],
+        [hydrogen],
+        refractory;
+        redox_props=g,
+        redox_cfg=redox,
+        Xfe_bulk=bulk,
+        Xfem=[0.0],
+        rhosolid=rs,
+        rho_metal=rm,
+    )
+    @test oxygen() ≈ o rtol = 1.0e-12
+    @test iron() ≈ fe rtol = 1.0e-12
+    @test g.nFe0_m[1] >= fe0
+    @test bulk[1] >= 0.20 - 1.0e-14
+    w = metal_volume_to_mass_fraction(bulk[1], rm, rs)
+    @test g.nFe0_m[1] * Erebus.M_Fe ≈ w rtol = 1.0e-12
+    # Methane needs hydrogen and T < 900 K. Its hydrogen leaves the H2 of the gas.
+    if T < 900 && hydrogen > 0
+        @test 1.0e-6 < g.nCH4_m[1] < 0.01 / Erebus.M_C
+    else
+        @test g.nCH4_m[1] ≈ 0.0 atol = 1.0e-15
+    end
+    @test gas.total_dH2_gas + 4 * g.nCH4_m[1] * Erebus.M_H ≈ gas.total_dH_gas atol = 1.0e-14
+end
+
+@testset "Methane forms from organic hydrogen in rock without oxidised iron" begin
+    redox = RedoxConfig(; active=true, serpentinization_redox=false)
+    g = setup_marker_redox_properties(1, redox; initial_xfe_bulk=[0.20])
+    g.nFe2_m[1] = g.nFe3_m[1] = 0.0
+    bulk = [0.20]
+    iron = g.nFe0_m[1]
+    update_marker_pyrolysis!(
+        [700.0],
+        1000.0 * 31557600.0,
+        [0.05],
+        [0.01],
+        [0.0],
+        [0.05],
+        RefractoryConfig(; active=true, kinetics_active=true);
+        redox_props=g,
+        redox_cfg=redox,
+        Xfe_bulk=bulk,
+    )
+    @test 1.0e-3 < g.nCH4_m[1] < 0.01 / Erebus.M_C
+    @test g.nCO_m[1] + g.nCO2_m[1] ≈ 0.0 atol = 1.0e-14
+    @test g.nFe0_m[1] ≈ iron rtol = 1.0e-14
+    @test bulk[1] ≈ 0.20 atol = 1.0e-14
+    # The carbon that finds no oxygen stays as graphite.
+    carbon = g.nC_graphite_m[1] + g.nCH4_m[1]
+    @test carbon * Erebus.M_C ≈ 0.01 rtol = 1.0e-12
+    @test g.nC_graphite_m[1] > 0.6 * carbon
+end
+
+@testset "Carbon takes only the oxygen that the iron holds, $T K" for (T, organic_c, h) in (
+    (1000.0, 0.01, 0.0), (850.0, 0.02, 0.0005)
+)
+    redox = RedoxConfig(; active=true, serpentinization_redox=false)
+    g = setup_marker_redox_properties(1, redox; initial_xfe_bulk=[0.20])
+    g.nFe2_m[1], g.nFe3_m[1] = 0.10, 0.02
+    iron = g.nFe0_m[1]
+    rest = [organic_c]
+    update_marker_pyrolysis!(
+        [T],
+        1000.0 * 31557600.0,
+        [0.05],
+        rest,
+        [0.0],
+        [h],
+        RefractoryConfig(; active=true, kinetics_active=true);
+        redox_props=g,
+        redox_cfg=redox,
+        Xfe_bulk=[0.20],
+    )
+    # FeO holds 1 oxygen per iron and FeO1.5 holds 1.5
+    @test g.nCO_m[1] + 2 * g.nCO2_m[1] ≈ 0.10 + 1.5 * 0.02 rtol = 1.0e-10
+    @test g.nFe2_m[1] + g.nFe3_m[1] ≈ 0.0 atol = 1.0e-12
+    @test g.nFe0_m[1] ≈ iron + 0.12 rtol = 1.0e-12
+    # At 850 K methane takes all organic hydrogen, also when the oxygen is used up
+    @test g.nCH4_m[1] ≈ h / Erebus.M_H / 4 atol = 1.0e-4
+    carbon = g.nC_graphite_m[1] + g.nCO_m[1] + g.nCO2_m[1] + g.nCH4_m[1]
+    @test carbon * Erebus.M_C + rest[1] ≈ organic_c rtol = 1.0e-12
+end
+
+@testset "Metal volume fraction after a change of the metallic iron" begin
+    after(p, dn) = Erebus.metal_fraction_after_reaction(p, dn, 5450.0, 3300.0)
+    # 1 m^3 of rock with 1090 kg of metal and 2640 kg of silicate, 5 % of the mass reacts
+    metal, silicate = 1090.0 + 186.5, 2640.0 - 186.5
+    volumes = (metal / 5450.0, silicate / 3300.0)
+    @test after(0.20, 0.05 / 0.055845) ≈ volumes[1] / sum(volumes) rtol = 1.0e-12
+    @test after(after(0.20, 0.3), -0.3) ≈ 0.20 rtol = 1.0e-12
+    @test after(1.0, 0.0) ≈ 1.0 rtol = 1.0e-15
+    # A metal mass fraction of 1 leaves no silicate
+    @test_throws DomainError after(0.0, 1 / Erebus.M_Fe)
+    @test_throws DomainError after(0.20, -Inf)
+    @test_throws DomainError after(0.05, -2.0)
+    @test_throws DomainError after(0.0, -1.0)
+    @test after(prevfloat(1.0), -1.0e-18) ≈ prevfloat(1.0) atol = eps()
+    available = (1090.0 / 3730.0) / Erebus.M_Fe
+    @test iszero(after(0.20, -available))
+    # At 15% metal, conversion from moles back to mass leaves a positive rounding error.
+    inventory = (817.5 / (817.5 + 2805.0)) / Erebus.M_Fe
+    @test iszero(after(0.15, -inventory))
+    @test 0.0 < after(0.15, -0.99 * inventory) < 0.15
+    @test_throws DomainError after(-0.1, 0.1)
+    @test_throws DomainError after(1.1, -0.1)
+    # Each phase occupies 1 m^3. At the density floor the masses are 100 and 200 kg.
+    # A transfer of 30 kg changes the volumes by 0.30 and 0.15 m^3.
+    dn = 0.10 / 0.055845
+    for rho in (50.0, 100.0)
+        @test Erebus.metal_fraction_after_reaction(0.5, dn, rho, 200.0) ≈ 1.30 / 2.15 rtol =
+            1.0e-12
+        @test Erebus.metal_fraction_after_reaction(0.5, -dn, rho, 200.0) ≈ 0.70 / 1.85 rtol =
+            1.0e-12
+        @test Erebus.metal_fraction_after_reaction(0.5, dn, 200.0, rho) ≈ 1.15 / 1.85 rtol =
+            1.0e-12
+        @test Erebus.metal_fraction_after_reaction(0.5, -dn, 200.0, rho) ≈ 0.85 / 2.15 rtol =
+            1.0e-12
+    end
+    invalid = (0.0, -0.0, -5450.0, NaN, Inf, -Inf, big"1e400", big"1e-400")
+    for rho in invalid, dn in (-0.1, 0.0, 0.1)
+        metal_error = DomainError(rho, "Metal density must be finite and positive")
+        rock_error = DomainError(rho, "Silicate density must be finite and positive")
+        @test_throws metal_error Erebus.metal_fraction_after_reaction(0.20, dn, rho, 3300.0)
+        @test_throws rock_error Erebus.metal_fraction_after_reaction(0.20, dn, 5450.0, rho)
+    end
+end
+
+@testset "A complete metal loss tolerates rounding only" begin
+    rm, rs = 5450.0, 3300.0
+    after(p, dn) = Erebus.metal_fraction_after_reaction(p, dn, rm, rs)
+    moles(p) = metal_volume_to_mass_fraction(p, rm, rs) / Erebus.M_Fe
+    stops(f) =
+        try
+            f()
+            false
+        catch e
+            e isa DomainError || rethrow()
+            true
+        end
+    # Metal forms and is then used up. The moles kept on the marker carry their own rounding.
+    cycles = [(p, dn) for p in (0.0, 0.01, 0.20, 0.65), dn in 0.001:0.001:1.0]
+    left(p, dn) = after(after(p, dn), -(moles(p) + dn))
+    lost = filter(c -> !stops(() -> left(c...)), cycles)
+    @test length(lost) == length(cycles)
+    # Moles that were rounded down leave at most a trace of metal
+    @test maximum(c -> left(c...), lost) < 8 * eps()
+    # 16 rounded operations on a mass fraction of at most 1 allow 8 eps of excess mass
+    for p in (0.0, 0.01, 0.20, 0.65)
+        limit = moles(p) + 8 * eps() / 0.055845
+        @test iszero(after(p, -prevfloat(limit)))
+        @test_throws DomainError after(p, -nextfloat(limit))
+    end
+end
+
+@testset "Metal never falls when it forms and never grows when it is lost" begin
+    after(p, dn) = Erebus.metal_fraction_after_reaction(p, dn, 7000.0, 3000.0)
+    shares, amounts = range(0.001, 0.999; length=999), (1.0e-18, 1.0e-16, 1.0e-14, 1.0e-3)
+    @test count(after(p, dn) < p for p in shares, dn in amounts) == 0
+    @test count(after(p, -dn) > p for p in shares, dn in amounts) == 0
+    # A change that the fraction can resolve still counts
+    @test after(0.20, 1.0e-3) > 0.20 > after(0.20, -1.0e-3)
+end
+
+@testset "A loss too small to resolve leaves pure metal unchanged" begin
+    after(p, dn) = Erebus.metal_fraction_after_reaction(p, dn, 5450.0, 3300.0)
+    @test after(1.0, -1.0e-18) ≈ 1.0 atol = 0.0
+    @test after(1.0, -1.0e-3) < 1.0
+    # Metal that forms where no silicate is left still stops the run
+    @test_throws DomainError after(1.0, 1.0e-18)
+    @test_throws DomainError after(1.0, 1.0e-3)
+end
+
+@testset "Melt uses up a metal fraction of $p within $k steps, coupling $sync" for (
+        p, x, k
+    ) in (
+        (0.002, 0.2, 10), (0.01, 0.1, 100), (0.02, 0.5, 100)
+    ),
+    sync in (true, false)
+    # Without coupling the marker keeps its moles and its metal volume apart
+    redox = RedoxConfig(; active=true, segregation_redox=sync)
+    metal = [p]
+    g = setup_marker_redox_properties(1, redox; initial_xfe_bulk=metal)
+    iron = g.nFe0_m[1] + g.nFe2_m[1] + g.nFe3_m[1]
+    stopped = false
+    for i in 1:k
+        try
+            update_marker_redox!(
+                g,
+                [1500.0 + 300.0 * i / k],
+                [1.0e7],
+                redox;
+                Xfe_bulk=metal,
+                Fm=[i / k],
+                XWsolidm=[x],
+            )
+        catch e
+            e isa DomainError || rethrow()
+            stopped = true
+            break
+        end
+    end
+    @test !stopped
+    @test metal[1] ≈ 0.0 atol = 1.0e-15
+    @test g.nFe0_m[1] + g.nFe2_m[1] + g.nFe3_m[1] ≈ iron rtol = 1.0e-12
+end
+
+@testset "Metallic iron follows the metal volume after inflow, CO $co" for co in (0.0, 0.01)
+    rm, rs = 5450.0, 3300.0
+    redox = RedoxConfig(; active=true, serpentinization_redox=false)
+    g = setup_marker_redox_properties(
+        1, redox; initial_xfe_bulk=[0.20], rhosolid=rs, rho_metal=rm
+    )
+    g.nCO_m[1] = co
+    oxidised = g.nFe2_m[1] + g.nFe3_m[1]
+    for p in (0.65, 0.05)
+        update_marker_redox!(
+            g, [1350.0], [1.0e7], redox; Xfe_bulk=[p], rhosolid=rs, rho_metal=rm
+        )
+        metal = rm * p / (rm * p + rs * (1 - p)) / 0.055845
+        @test g.nFe0_m[1] ≈ metal rtol = 1.0e-12
+        @test g.nFe2_m[1] + g.nFe3_m[1] ≈ oxidised rtol = 1.0e-14
+        @test g.deltaIW_m[1] ≈ 2 * log10(oxidised / (metal + oxidised)) atol = 1.0e-12
+    end
+end
+
+@testset "Melt exchange with only the $name array conserves iron" for name in
+                                                                      (:Xfe_bulk, :Xfem)
+    redox = RedoxConfig(; active=true, serpentinization_redox=false)
+    metal = [0.20]
+    g = setup_marker_redox_properties(1, redox; initial_xfe_bulk=metal)
+    g.nFe2_m[1] += g.nFe3_m[1]
+    g.nFe3_m[1] = 0.0
+    iron() = g.nFe0_m[1] + g.nFe2_m[1] + g.nFe3_m[1]
+    total = iron()
+    for melt in (1.0, 0.0)
+        update_marker_redox!(g, [1800.0], [1.0e7], redox; name => metal, Fm=[melt])
+        w = metal_volume_to_mass_fraction(metal[1], 7000.0, 3000.0)
+        @test g.nFe0_m[1] * Erebus.M_Fe ≈ w rtol = 1.0e-12
+        @test iron() ≈ total rtol = 1.0e-12
+    end
+    @test 0.20 < metal[1] < 0.21
+end
+
+@testset "A reaction stops before it uses up the silicate, $reaction" for reaction in
+                                                                          (:carbon, :melt)
+    # The oxidised iron of 0.03 kg/kg exceeds the mass of the silicate that holds it.
+    redox = RedoxConfig(; active=true, serpentinization_redox=false)
+    start = 0.99999
+    bulk, carbon = [start], [0.01]
+    g = setup_marker_redox_properties(1, redox; initial_xfe_bulk=bulk)
+    g.nFe2_m[1], g.nFe3_m[1] = 0.6, 0.0
+    react!() =
+        if reaction === :carbon
+            update_marker_pyrolysis!(
+                [1000.0],
+                1000.0 * 31557600.0,
+                [0.05],
+                carbon,
+                [0.0],
+                [0.0],
+                RefractoryConfig(; active=true, kinetics_active=true);
+                redox_props=g,
+                redox_cfg=redox,
+                Xfe_bulk=bulk,
+            )
+        else
+            update_marker_redox!(g, [1800.0], [1.0e7], redox; Xfe_bulk=bulk, Fm=[1.0])
+        end
+    before = map(copy, (g.nFe0_m, g.nFe2_m, g.nFe3_m))
+    @test_throws DomainError react!()
+    @test all(isequal.((g.nFe0_m, g.nFe2_m, g.nFe3_m), before))
+    @test bulk[1] ≈ start atol = 1.0e-15
+    @test carbon[1] ≈ 0.01 atol = 1.0e-15
+    # Pure metal without oxidised iron has nothing to react and stays legal.
+    bulk[1] = 1.0
+    g.nFe0_m[1], g.nFe2_m[1], g.nFe3_m[1] = 1 / 0.055845, 0.0, 0.0
+    react!()
+    @test bulk[1] ≈ 1.0 atol = 1.0e-15
+    @test g.nFe0_m[1] * 0.055845 ≈ 1.0 rtol = 1.0e-12
+end
+
+@testset "New markers without metal contain iron in the silicate" begin
+    redox = RedoxConfig(; active=true, initial_x_ferric=0.08)
+    cfg = SimulationConfig(; redox=redox, grid=GridConfig(; Nx=5, Ny=5))
+    co = GridCoordinates(cfg.grid)
+    a = init_marker_arrays(co.Nxm * co.Nym, cfg, co)
+    g = a.groups.redox
+    oxidised = g.nFe2_m .+ g.nFe3_m
+    @test all(isapprox.(oxidised .* 0.071844, 0.15; rtol=1e-12))
+    @test all(isapprox.(g.nFe3_m ./ oxidised, 0.08; rtol=1e-12))
+end
+
+@testset "Molten metal cannot exceed the metal left after oxidation" begin
+    redox = RedoxConfig(; active=true, serpentinization_redox=false)
+    bulk = [0.20]
+    liquid = copy(bulk)
+    g = setup_marker_redox_properties(1, redox; initial_xfe_bulk=bulk)
+    g.nFe3_m[1] = 1.0
+    total = g.nFe0_m[1] + g.nFe2_m[1] + g.nFe3_m[1]
+    update_marker_redox!(g, [1800.0], [1.0e7], redox; Xfe_bulk=bulk, Xfem=liquid, Fm=[1.0])
+    @test 0 < bulk[1] < 0.20
+    @test liquid[1] ≈ bulk[1] rtol = 1e-12
+    @test g.nFe0_m[1] + g.nFe2_m[1] + g.nFe3_m[1] ≈ total rtol = 1e-12
+end
+
+@testset "Drained rock keeps a buffer of absent metal without coupling" begin
+    # 20 % metal by volume in rock with 15 % FeO by mass, before all metal drains away
+    w = 0.20 * 7000.0 / (0.20 * 7000.0 + 0.80 * 3000.0)
+    metal, oxidised = w / 0.055845, (1 - w) * 0.15 / 0.071844
+    offset(sync) = begin
+        redox = RedoxConfig(; active=true, segregation_redox=sync)
+        g = setup_marker_redox_properties(1, redox; initial_xfe_bulk=[0.20])
+        update_marker_redox!(g, [1000.0], [1.0e7], redox; Xfe_bulk=[0.0])
+        (only(g.nFe0_m), only(g.deltaIW_m))
+    end
+    @test offset(false)[1] ≈ metal rtol = 1.0e-12
+    @test offset(false)[2] ≈ 2 * log10(oxidised / (metal + oxidised)) atol = 1.0e-12
+    @test -1.6 < offset(false)[2] < -1.5
+    @test iszero(offset(true)[1])
+    @test offset(true)[2] ≈ 0.0 atol = 1.0e-12
+end
+
+@testset "Iron after drainage without redox coupling" begin
+    redox = RedoxConfig(;
+        active=true, segregation_redox=false, serpentinization_redox=false
+    )
+    g = setup_marker_redox_properties(1, redox; initial_xfe_bulk=[0.20])
+    g.nFe3_m[1] = 1.0
+    before = (only(g.nFe0_m), only(g.nFe2_m), only(g.nFe3_m))
+    bulk = [0.0]
+    update_marker_redox!(g, [1000.0], [1.0e7], redox; Xfe_bulk=bulk)
+    @test only(g.nFe0_m) ≈ before[1] rtol = 1.0e-12
+    @test_throws DomainError update_marker_redox!(
+        g, [1800.0], [1.0e7], redox; Xfe_bulk=bulk, Fm=[1.0]
+    )
+    @test iszero(only(bulk))
+    @test isequal((only(g.nFe0_m), only(g.nFe2_m), only(g.nFe3_m)), before)
+end

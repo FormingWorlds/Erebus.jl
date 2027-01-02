@@ -663,6 +663,9 @@ include("test_helpers.jl")
         @reject_config accretion=AccretionConfig(active=true, phi_accreted=1.2)
         @reject_config accretion=AccretionConfig(active=true, Xfe_bulk_accreted=-0.05)
         @reject_config accretion=AccretionConfig(active=true, Xfe_bulk_accreted=1.05)
+        # Metal flow has no place for accreted rock above the packing limit
+        flow = CoreFormationConfig(; percolation_active=true)
+        @reject_config accretion=AccretionConfig(active=true, Xfe_bulk_accreted=0.66) coreformation=flow
 
         # Invalid volatile abundances
         @reject_config accretion=AccretionConfig(active=true, XC_accreted_ppm=-10.0)
@@ -710,6 +713,93 @@ include("test_helpers.jl")
         @unpack_coords default_coords dx dy
         @test isapprox(dx_val, 140000.0 / 32; atol=1e-12)
         @test isapprox(dy_val, 140000.0 / 32; atol=1e-12)
+    end
+
+    @testset "Metal flow needs the redox coupling" begin
+        apart = RedoxConfig(; active=true, segregation_redox=false)
+        setup(redox; melt=true, kw...) = SimulationConfig(;
+            redox=redox,
+            melting=MeltingConfig(; active=melt),
+            coreformation=CoreFormationConfig(; kw...),
+            thermodynamics=ThermalConfig(; surface_temperature=:insulated),
+            time=TimeConfig(; n_steps=1),
+        )
+        # Percolation alone needs no melt of the rock
+        for flow in (
+            (; percolation_active=true, melt=false),
+            (; settling_active=true),
+            (; percolation_active=true, settling_active=true),
+        )
+            cfg = setup(apart; flow...)
+            err = @test_throws ArgumentError validate_config(cfg)
+            for key in (
+                "redox.segregation_redox = true", "coreformation.", "--force-restart-config"
+            )
+                @test occursin(key, err.value.msg)
+            end
+            @test validate_config(setup(RedoxConfig(; active=true); flow...)) === nothing
+            off = RedoxConfig(; active=false, segregation_redox=false)
+            @test validate_config(setup(off; flow...)) === nothing
+            @test Erebus.check_metal_redox_coupling(setup(off; flow...)) === nothing
+            # A run or a restart stops before it reads a checkpoint or makes a folder
+            mktempdir() do d
+                out = joinpath(d, "run")
+                for restart in ("", joinpath(d, "absent.jld2"))
+                    err = @test_throws ArgumentError simulation_loop(
+                        cfg;
+                        output_path=out,
+                        restart_from=restart,
+                        force_restart_config=true,
+                    )
+                    @test occursin("segregation_redox", err.value.msg)
+                end
+                # The step functions start from this state without the loop
+                @test_throws ArgumentError Erebus.init_simulation(cfg; output_path=out)
+                @test !ispath(out)
+            end
+        end
+        @test validate_config(setup(apart)) === nothing
+        # The file reader applies the same rule
+        text(on) = """
+        [coreformation]
+        percolation_active = true
+        [redox]
+        active = true
+        segregation_redox = $on
+        """
+        @test load_config(text(true)).redox.segregation_redox
+        @test_throws ArgumentError load_config(text(false))
+    end
+
+    @testset "A run rejects invalid $key (initial $metal, accreted $accreted)" for (
+        key, metal, accreted
+    ) in (
+        ("Xfe_bulk", 0.80, 0.10),
+        ("Xfe_bulk", -0.1, 0.10),
+        ("Xfe_bulk", NaN, 0.10),
+        ("Xfe_bulk_accreted", 0.20, 0.70),
+        ("Xfe_bulk_accreted", 0.20, -0.1),
+        ("Xfe_bulk_accreted", 0.20, NaN),
+    )
+        # The settings come from Julia, so no file reader has checked them
+        for flow in ((; percolation_active=true), (; settling_active=true))
+            cfg = SimulationConfig(;
+                melting=MeltingConfig(; active=true),
+                coreformation=CoreFormationConfig(; Xfe_bulk=metal, flow...),
+                accretion=AccretionConfig(; active=true, Xfe_bulk_accreted=accreted),
+            )
+            mktempdir() do d
+                out = joinpath(d, "run")
+                for restart in ("", joinpath(d, "absent.jld2"))
+                    err = @test_throws ArgumentError Erebus.init_simulation(
+                        cfg; output_path=out, restart_from=restart
+                    )
+                    @test startswith(err.value.msg, key * " ")
+                    @test occursin("phi_pack", err.value.msg)
+                end
+                @test !ispath(out)
+            end
+        end
     end
 
     @testset "RedoxConfig & RefractoryConfig Validation and TOML Roundtrip" begin

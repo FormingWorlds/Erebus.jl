@@ -3,7 +3,7 @@
 This tutorial follows the drainage of molten iron and iron sulfide through a preheated planetesimal.
 The benchmark sets a fixed sulfur fraction in the metal and does not track sulfur separately.
 The short benchmark starts above the melting point of the metal but below the silicate solidus.
-The final example describes how to start a separate calculation with ice.
+Two more examples follow: a separate calculation that starts with ice, and metal that forms inside a full core.
 
 ---
 
@@ -90,7 +90,7 @@ When temperatures reach the Fe-FeS eutectic melting point ($T_{\text{eutectic}} 
 3. **Stokes Droplet Settling ($F_{\text{silicate}} > F_{\text{perc\_end}} = 0.50$)**: In regions where silicates melt extensively into a magma ocean, metal droplets separate and settle rapidly at terminal Stokes velocities modified by Richardson-Zaki hindrance.
 4. **Droplet size.** The benchmark selects `coreformation.droplet_size_mode = "capillary_mean"`.
    Surface tension, density contrast and gravity set the diameter, subject to bounds on the radius.
-5. **Core compaction.** Metal can collect near the centre up to the packing fraction $\phi_{\text{pack}} = 0.65$.
+5. **Core compaction.** Flow can fill the centre with metal up to the packing limit $\phi_{\text{pack}} = 0.65$.
    Segregation releases gravitational energy as heat.
 
 ---
@@ -309,6 +309,41 @@ It supplies no carbon, nitrogen or sulfur to the vent flux by itself.
 Those elements require a supply from the mineral inventory through `retention.active` and `retention.venting_drainage_active`.
 
 ---
+
+## Form metal inside a full core
+
+A chemical reaction can form metal in a core that flow has already filled.
+Flow into a cell stops at the packing limit, a metal volume fraction of 0.65.
+This example compares 2 spheres of radius 7 km.
+Only one contains organic carbon, at 1% of the mass of dry rock.
+
+The script sets the temperature by hand and calls the reactions and the flow in turn.
+It does not calculate the thermal history of either sphere.
+
+1. At 1000 K, the organic carbon breaks down and takes oxygen from iron oxide.
+2. At 1350 K, metal flows inward.
+3. At 1800 K, the silicate melts and exchanges iron with the metal.
+4. Metal flows again.
+
+Run this command from the repository root with a new output directory.
+
+```bash
+julia --project=. scripts/export_validation_core_packing_data.jl output/packing_example
+```
+
+The file `output/packing_example/packing_share.csv` then holds these values.
+
+```text
+carbon,first_flow,exchange,second_flow
+0.00,0.650000000000,0.650000000000,0.650000000000
+0.01,0.650000000000,0.651080819746,0.651080819746
+```
+
+The column `carbon` is the initial mass fraction of organic carbon.
+The other columns give the largest metal volume fraction after steps 2, 3 and 4.
+Both cores reach the packing limit during the first flow.
+Only the sphere with carbon exceeds it during the exchange, and the excess remains after the second flow.
+The [validation case](../validation/core_formation.md#Metal-in-a-core-that-is-already-full) explains why this metal stays in the core.
 
 ## Related Documentation
 

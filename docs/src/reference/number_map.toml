@@ -3489,3 +3489,83 @@ test_name = "test_telescoping.jl"
 page = "explanations/telescoping_domain.md"
 number = "1.0e-13"
 test_name = "test_validation_accretion_telescoping.jl"
+
+[[entry]]
+page = "validation/core_formation.md"
+number = "0.65108"
+test_name = "test_redox_metal.jl"
+
+[[entry]]
+page = "validation/core_formation.md"
+number = "0.65"
+test_name = "test_redox_metal.jl"
+
+[[entry]]
+page = "validation/core_formation.md"
+number = "0.67"
+test_name = "test_redox_metal.jl"
+
+[[entry]]
+page = "validation/core_formation.md"
+number = "0.68"
+test_name = "test_redox_metal.jl"
+
+[[entry]]
+page = "validation/core_formation.md"
+number = "0.60"
+test_name = "test_redox_metal.jl"
+
+[[entry]]
+page = "validation/core_formation.md"
+number = "4.5"
+test_name = "test_redox_metal.jl"
+
+[[entry]]
+page = "validation/core_formation.md"
+number = "5.5"
+test_name = "test_redox_metal.jl"
+
+[[entry]]
+page = "validation/core_formation.md"
+number = "1.0e-3"
+test_name = "test_redox_metal.jl"
+
+[[entry]]
+page = "validation/core_formation.md"
+number = "1.0e-14"
+test_name = "test_redox_metal.jl"
+
+[[entry]]
+page = "validation/core_formation.md"
+number = "1.0e-5"
+test_name = "test_redox_metal.jl"
+
+[[entry]]
+page = "validation/core_formation.md"
+number = "1.0e-12"
+test_name = "test_redox_metal.jl"
+
+[[entry]]
+page = "validation/core_formation.md"
+number = "1.0e-10"
+test_name = "test_redox_metal.jl"
+
+[[entry]]
+page = "explanations/core_formation.md"
+number = "0.65"
+test_name = "test_redox_metal.jl"
+
+[[entry]]
+page = "validation/core_formation.md"
+number = "0.0"
+test_name = "test_redox_metal.jl"
+
+[[entry]]
+page = "validation/core_formation.md"
+number = "0.20"
+test_name = "test_redox_metal.jl"
+
+[[entry]]
+page = "validation/core_formation.md"
+number = "0.80"
+test_name = "test_redox_metal.jl"

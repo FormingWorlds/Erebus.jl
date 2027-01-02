@@ -623,6 +623,9 @@ volatile gases (CO, CO2, CH4), conserving carbon atoms and extensive electron bu
 - `delta_n_fe0`: Explicit change in Fe0 moles (default: 0.0)
 - `delta_n_fe2`: Explicit change in Fe2+ moles (default: 0.0)
 - `delta_n_fe3`: Explicit change in Fe3+ moles (default: 0.0)
+- `delta_n_h_organic`: Moles of neutral hydrogen atoms that the organic matter gives to CH4,
+  with 1 electron each (default: 0.0). RB of the inventory falls by this amount, because the
+  inventory does not count organic hydrogen.
 - `auto_balance`: Balance electron deficit by reducing or oxidizing iron/water (default: true)
 - `reference`: Reference state for electron accounting (default: `:mantle`)
 
@@ -630,7 +633,8 @@ volatile gases (CO, CO2, CH4), conserving carbon atoms and extensive electron bu
 - `RedoxComponents`: Updated redox component inventory
 
 # Raises
-- `DomainError`: If inputs are negative, non-finite, violate carbon conservation, or oxidants are exhausted
+- `DomainError` if the organic hydrogen exceeds 4 atoms per methane molecule, amounts
+  are negative or nonfinite, carbon is not conserved or oxidants are exhausted.
 """
 function pyrolyze_redox_budget(
     c::RedoxComponents,
@@ -644,6 +648,7 @@ function pyrolyze_redox_budget(
     delta_n_fe0::Real=0.0,
     delta_n_fe2::Real=0.0,
     delta_n_fe3::Real=0.0,
+    delta_n_h_organic::Real=0.0,
     auto_balance::Bool=true,
     reference::Symbol=:mantle,
 )::RedoxComponents
@@ -684,8 +689,11 @@ function pyrolyze_redox_budget(
     d_h2o = Float64(delta_n_h2o)
 
     # Net electron transfer from carbon oxidation/reduction
-    # nu(CO)=+2, nu(CO2)=+4, nu(CH4)=-4 relative to C0
-    delta_rb_c = 2.0 * d_co + 4.0 * d_co2 - 4.0 * d_ch4
+    # nu(CO)=+2, nu(CO2)=+4, nu(CH4)=-4 relative to C0; organic hydrogen pays 1 e- per atom
+    d_h = Float64(delta_n_h_organic)
+    0.0 <= d_h <= 4.0 * d_ch4 ||
+        throw(DomainError(d_h, "delta_n_h_organic must be in [0, 4 delta_n_ch4], got $d_h"))
+    delta_rb_c = 2.0 * d_co + 4.0 * d_co2 - (4.0 * d_ch4 - d_h)
 
     if auto_balance &&
         d_fe0 == 0.0 &&

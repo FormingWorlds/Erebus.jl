@@ -386,6 +386,7 @@ function setup_simulation_markers_and_state(
         _init_hydrostatic_marker_pressure!(
             core, cfg, marknum, xcenter_val, ycenter_val, rplanet_val
         )
+        _init_fresh_redox_markers!(markers, cfg)
         init_dry_porosity_markers!(markers, cfg, xcenter_val, ycenter_val)
         fill_rock_amounts!(
             core,
@@ -617,7 +618,8 @@ Initialize simulation state, coordinates, workspaces, and telemetry stream.
 $(SIGNATURES)
 
 This function does not check that the body can lose heat; `simulation_loop` does that with
-`check_surface_heat_loss`.
+`check_surface_heat_loss`. It checks the core formation settings and the redox coupling of the
+metal, also for a configuration that no file reader has checked.
 """
 function init_simulation(
     cfg::SimulationConfig=default_config();
@@ -640,8 +642,10 @@ function init_simulation(
         )
     end
     _validate_spherical_flow(cfg)
-    _validate_porosity_config(cfg)
+    _validate_coreformation_config(cfg)
+    _validate_porosity_config(cfg; validate_cf=false)
     _validate_surface_temperature(cfg)
+    check_metal_redox_coupling(cfg)
     _check_init_direct_solver(cfg)
     coords, formatted_output_path = setup_simulation_grid_and_coords(
         cfg; output_path=output_path
